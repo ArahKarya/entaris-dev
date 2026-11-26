@@ -92,7 +92,7 @@ describe('queueEditApproval', () => {
     db.approvalRequest.create = vi.fn(async ({ data }: any) => (created = { id: 'req1', ...data }));
     db.productionRun.findUnique = vi.fn().mockResolvedValue(RUN);
     db.purchaseInvoice.findUnique = vi.fn().mockResolvedValue(PI);
-    db.inventoryItem.findMany = vi.fn().mockResolvedValue([{ id: 'gkp', name: 'GKP' }]);
+    db.inventoryItem.findMany = vi.fn().mockResolvedValue([{ id: 'gkp', name: 'GKP', unit: 'Kg' }, { id: 'brs', name: 'Beras', unit: 'Kg' }]);
     db.user.findUnique = vi.fn().mockResolvedValue({ fullName: 'Staf' });
     db.$transaction = vi.fn(async (fn: any) => fn(db));
     db.fiscalYear.findUnique = vi.fn().mockResolvedValue(FY_2026);

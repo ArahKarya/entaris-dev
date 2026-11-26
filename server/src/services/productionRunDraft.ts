@@ -8,6 +8,7 @@ import type { Prisma } from '@prisma/client';
 import { BusinessError } from '../utils/errors';
 import { generateDocumentNumber } from '../utils/documentNumber';
 import { CreateProductionRunSchema } from '../utils/schemas';
+import { sumKg } from '../utils/massUnits';
 import { getWarehouseStockMap, resolveWarehouseId } from '../utils/warehouseStock';
 import { stockKey } from './inventory/stockLocks';
 import { queueApproval } from './approvalGate';
@@ -190,7 +191,10 @@ export async function postDraftForApproval(tx: Tx, id: string, userId: string) {
   if (!draft) throw new BusinessError('Draft tidak ditemukan.');
   const body = parsePayload(draft.payload);
   await claimDraft(tx, id, 'PendingApproval', userId);
-  const amount = body.inputs.reduce((s, it) => s + Number(it.quantity ?? 0), 0);
+  // The approval amount is the input in kg (E6-R5), as the notification labels it; lines in
+  // another unit are left out.
+  const units = await loadItemNames(tx, body);
+  const amount = sumKg(body.inputs.map((it) => ({ unit: units.get(it.itemId)?.unit, quantity: it.quantity ?? 0 }))).toNumber();
   const request = await queueApproval(tx, {
     documentType: 'ProductionRun',
     payload: draft.payload,

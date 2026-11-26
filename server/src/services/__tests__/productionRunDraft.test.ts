@@ -148,6 +148,20 @@ describe('posting', () => {
     expect(submitRun).not.toHaveBeenCalled();
     await expect(postDraftForApproval(tx, 'd1', 'u1')).rejects.toBeInstanceOf(BusinessError);
   });
+  it('non-bypass: the approval amount is the input in kg (2 Ton + 500 kg; karung left out)', async () => {
+    const payload = { ...BODY, inputs: [{ itemId: 'gkp', quantity: 2 }, { itemId: 'gkg', quantity: 500 }, { itemId: 'krg', quantity: 40 }] };
+    const tx = makeTx({ d1: draftRow({ payload }) });
+    tx.inventoryItem.findMany.mockResolvedValue([
+      { id: 'gkp', name: 'GKP', unit: 'Ton' },
+      { id: 'gkg', name: 'GKG', unit: 'Kg' },
+      { id: 'krg', name: 'Karung', unit: 'Pcs' },
+      { id: 'brs', name: 'Beras', unit: 'kg' },
+      { id: 'sek', name: 'Sekam', unit: 'kg' },
+    ]);
+    const { amount } = await postDraftForApproval(tx, 'd1', 'u1');
+    expect(amount).toBe(2500);
+    expect(tx.approvalRequest.create.mock.calls[0][0].data).toMatchObject({ amount: 2500 });
+  });
   it('rejects an invalid stored payload', async () => {
     await expect(postDraftForApproval(makeTx({ d1: draftRow({ payload: {} }) }), 'd1', 'u1')).rejects.toBeInstanceOf(BusinessError);
   });
