@@ -19,6 +19,7 @@ export interface RunLineOutputCosting {
   persistedUnitPrice: number | null;
   /** The main output price was typed, not back-filled. */
   priceIsManual?: boolean;
+  /** Main output kg over input kg (E6-R5); null for by-products and lines not in a mass unit. */
   yieldPct: number | null;
 }
 

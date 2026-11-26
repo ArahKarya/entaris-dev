@@ -1,13 +1,13 @@
 import { describe, expect, it } from 'vitest';
-import { computeProductionCosting, type ProductionCostingInput } from '../productionCosting';
+import { computeProductionCosting, PRODUCTION_BASIS_NO_MASS, type ProductionCostingInput } from '../productionCosting';
 
 // PRD R1: GKP 1.000 kg @6.000, conversion 300/kg on input qty, bekatul 100 kg at NRV 2.000, beras 600 kg.
 function r1(overrides: Partial<ProductionCostingInput> = {}): ProductionCostingInput {
   return {
-    inputs: [{ quantity: 1000, value: 6_000_000 }],
+    inputs: [{ unit: 'Kg', quantity: 1000, value: 6_000_000 }],
     outputs: [
-      { quantity: 600, unitPrice: null },
-      { quantity: 100, unitPrice: 2000, isByProduct: true },
+      { unit: 'Kg', quantity: 600, unitPrice: null },
+      { unit: 'Kg', quantity: 100, unitPrice: 2000, isByProduct: true },
     ],
     costs: [{ description: 'Giling', costSide: 'InputSide', basis: 'InputQty', rate: 300 }],
     hppOverride: null,
@@ -69,7 +69,7 @@ describe('computeProductionCosting', () => {
 
   it('a typed main price wins; unit_cost_loaded keeps the HPP; the gain above conversion goes to COGS', () => {
     const c = computeProductionCosting(r1({
-      outputs: [{ quantity: 600, unitPrice: 11_000 }, { quantity: 100, unitPrice: 2000, isByProduct: true }],
+      outputs: [{ unit: 'Kg', quantity: 600, unitPrice: 11_000 }, { unit: 'Kg', quantity: 100, unitPrice: 2000, isByProduct: true }],
     }));
     expect(c.computedHpp?.toNumber()).toBe(10166.666667);
     expect(c.outputLines[0]).toMatchObject({ unitCost: 11_000, totalValue: 6_600_000, unitCostLoaded: 10166.666667, persistedUnitPrice: 11_000, priceIsManual: true });
@@ -78,15 +78,15 @@ describe('computeProductionCosting', () => {
 
   it('a typed main price of 0 is back-filled like an empty one', () => {
     const c = computeProductionCosting(r1({
-      outputs: [{ quantity: 600, unitPrice: 0 }, { quantity: 100, unitPrice: 2000, isByProduct: true }],
+      outputs: [{ unit: 'Kg', quantity: 600, unitPrice: 0 }, { unit: 'Kg', quantity: 100, unitPrice: 2000, isByProduct: true }],
     }));
     expect(c.outputLines[0]).toMatchObject({ unitCost: 10166.666667, persistedUnitPrice: 10166.666667 });
   });
 
   it('clamps a negative numerator (NRV above total cost) to 0 and flags it', () => {
     const c = computeProductionCosting({
-      inputs: [{ quantity: 100, value: 100_000 }],
-      outputs: [{ quantity: 60 }, { quantity: 100, unitPrice: 2000, isByProduct: true }],
+      inputs: [{ unit: 'Kg', quantity: 100, value: 100_000 }],
+      outputs: [{ unit: 'Kg', quantity: 60 }, { unit: 'Kg', quantity: 100, unitPrice: 2000, isByProduct: true }],
     });
     expect(c.computedHpp?.toNumber()).toBe(0);
     expect(c.clampedNegativeNumerator).toBe(true);
@@ -118,7 +118,7 @@ describe('computeProductionCosting', () => {
   });
 
   it('zero-cost inputs leave no credit line; the HPP carries the conversion only', () => {
-    const c = computeProductionCosting(r1({ inputs: [{ quantity: 1000, value: 0 }] }));
+    const c = computeProductionCosting(r1({ inputs: [{ unit: 'Kg', quantity: 1000, value: 0 }] }));
     expect(c.inputLines).toEqual([{ unitCost: 0, totalValue: 0 }]);
     expect(c.totalMaterialCost.toNumber()).toBe(0);
     // (0 + 300.000 − 200.000) / 600
@@ -129,11 +129,11 @@ describe('computeProductionCosting', () => {
 
   it('a run with only by-products has no HPP and no yield', () => {
     const c = computeProductionCosting({
-      inputs: [{ quantity: 100, value: 100_000 }],
-      outputs: [{ quantity: 50, unitPrice: 1500, isByProduct: true }],
+      inputs: [{ unit: 'Kg', quantity: 100, value: 100_000 }],
+      outputs: [{ unit: 'Kg', quantity: 50, unitPrice: 1500, isByProduct: true }],
     });
     expect(c.computedHpp).toBeNull();
-    expect(c.yieldPct).toBe(0);
+    expect(c.yieldPct).toBeNull();
     expect(c.outputLines[0]).toEqual({ unitCost: 1500, totalValue: 75_000, unitCostLoaded: 1500, persistedUnitPrice: 1500, priceIsManual: false, yieldPct: null });
     expect(c.journalPlan).toMatchObject({ diff: -25_000, loss: 25_000, toConversion: 0, toCogs: 0 });
   });
@@ -142,8 +142,8 @@ describe('computeProductionCosting', () => {
     // Two lines of one item, the second taking the rest of the book (30.000 kg worth 100.000,00):
     // 33.333,33 and 66.666,67, where 20.000 x 3,333333 would be 66.666,66.
     const c = computeProductionCosting({
-      inputs: [{ quantity: 10_000, value: '33333.33' }, { quantity: 20_000, value: '66666.67' }],
-      outputs: [{ quantity: 20_000 }],
+      inputs: [{ unit: 'Kg', quantity: 10_000, value: '33333.33' }, { unit: 'Kg', quantity: 20_000, value: '66666.67' }],
+      outputs: [{ unit: 'Kg', quantity: 20_000 }],
     });
     expect(c.inputLines).toEqual([{ unitCost: 3.333333, totalValue: 33_333.33 }, { unitCost: 3.333334, totalValue: 66_666.67 }]);
     expect(c.totalMaterialCost.toNumber()).toBe(100_000);
@@ -161,10 +161,85 @@ describe('computeProductionCosting', () => {
 
   it('a balanced run plans no difference lines', () => {
     const c = computeProductionCosting({
-      inputs: [{ quantity: 100, value: 100_000 }],
-      outputs: [{ quantity: 50 }],
+      inputs: [{ unit: 'Kg', quantity: 100, value: 100_000 }],
+      outputs: [{ unit: 'Kg', quantity: 50 }],
     });
     expect(c.computedHpp?.toNumber()).toBe(2000);
     expect(c.journalPlan).toMatchObject({ diff: 0, toConversion: 0, toCogs: 0, loss: 0 });
+  });
+});
+
+describe('computeProductionCosting kg basis (E6-R5)', () => {
+  const conversion = (basis: 'InputQty' | 'OutputQty', rate = 300) => [{ description: 'Giling', costSide: 'InputSide' as const, basis, rate }];
+
+  it('PRD acceptance: gabah 10.000 kg + karung 400 pcs at 300/kg InputQty, beras 6.500 kg -> 3.000.000, yield 65%', () => {
+    const c = computeProductionCosting({
+      inputs: [{ unit: 'Kg', quantity: 10_000, value: 60_000_000 }, { unit: 'Pcs', quantity: 400, value: 400_000 }],
+      outputs: [{ unit: 'Kg', quantity: 6500 }],
+      costs: conversion('InputQty'),
+    });
+    expect(c.basisInputKg.toNumber()).toBe(10_000);
+    expect(c.basisMainOutputKg.toNumber()).toBe(6500);
+    expect(c.resolvedCosts[0]!.qtyBasis.toNumber()).toBe(10_000);
+    expect(c.resolvedCosts[0]!.totalAmount.toNumber()).toBe(3_000_000);
+    expect(c.yieldPct).toBe(65);
+    expect(c.outputLines[0]!.yieldPct).toBe(65);
+    // OEE keeps the raw sums.
+    expect(c.totalInputQty).toBe(10_400);
+  });
+
+  it('PRD acceptance: 2 Ton + 500 kg -> a 2.500 kg basis', () => {
+    const c = computeProductionCosting({
+      inputs: [{ unit: 'Ton', quantity: 2, value: 12_000_000 }, { unit: 'Kg', quantity: 500, value: 3_000_000 }],
+      outputs: [{ unit: 'Kg', quantity: 1500 }],
+      costs: conversion('InputQty'),
+    });
+    expect(c.basisInputKg.toNumber()).toBe(2500);
+    expect(c.resolvedCosts[0]!.totalAmount.toNumber()).toBe(750_000);
+    expect(c.yieldPct).toBe(60);
+  });
+
+  it('PRD acceptance: pcs-only input with an InputQty cost is refused', () => {
+    expect(() => computeProductionCosting({
+      inputs: [{ unit: 'Pcs', quantity: 400, value: 400_000 }],
+      outputs: [{ unit: 'Kg', quantity: 100 }],
+      costs: conversion('InputQty'),
+    })).toThrow(expect.objectContaining({ code: PRODUCTION_BASIS_NO_MASS }));
+  });
+
+  it('an OutputQty cost needs a main output in kg; a by-product in kg does not count', () => {
+    expect(() => computeProductionCosting({
+      inputs: [{ unit: 'Kg', quantity: 100, value: 100_000 }],
+      outputs: [{ unit: 'Karung', quantity: 10 }, { unit: 'Kg', quantity: 20, unitPrice: 1000, isByProduct: true }],
+      costs: conversion('OutputQty'),
+    })).toThrow(expect.objectContaining({ code: PRODUCTION_BASIS_NO_MASS }));
+  });
+
+  it('a Fixed cost needs no mass line; the yield is null without kg on either side', () => {
+    const c = computeProductionCosting({
+      inputs: [{ unit: 'Pcs', quantity: 400, value: 400_000 }],
+      outputs: [{ unit: 'Pcs', quantity: 380 }],
+      costs: [{ description: 'Jahit', costSide: 'InputSide', basis: 'Fixed', rate: 50_000 }],
+    });
+    expect(c.resolvedCosts[0]!.totalAmount.toNumber()).toBe(50_000);
+    expect(c.yieldPct).toBeNull();
+    expect(c.outputLines[0]!.yieldPct).toBeNull();
+  });
+
+  it('OutputQty counts main outputs in kg only (a Kuintal line converted, a sack line left out); line yields per kg', () => {
+    const c = computeProductionCosting({
+      inputs: [{ unit: 'Kg', quantity: 1000, value: 6_000_000 }],
+      outputs: [
+        { unit: 'Kuintal', quantity: 5 },
+        { unit: 'Kg', quantity: 100 },
+        { unit: 'Sak', quantity: 4 },
+        { unit: 'Kg', quantity: 100, unitPrice: 2000, isByProduct: true },
+      ],
+      costs: conversion('OutputQty', 100),
+    });
+    expect(c.basisMainOutputKg.toNumber()).toBe(600);
+    expect(c.resolvedCosts[0]!.totalAmount.toNumber()).toBe(60_000);
+    expect(c.yieldPct).toBe(60);
+    expect(c.outputLines.map((l) => l.yieldPct)).toEqual([50, 10, null, null]);
   });
 });

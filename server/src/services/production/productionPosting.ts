@@ -337,7 +337,8 @@ export interface ProductionEffectsInput {
   hppOverride?: number | null;
   /** The batch link per input (same order), from the cost context. */
   costedInputs: ReadonlyArray<CostedInput>;
-  itemMap: ReadonlyMap<string, { name: string; accountId: string | null }>;
+  /** The run's items; `unit` puts each line on the kg basis (E6-R5). */
+  itemMap: ReadonlyMap<string, { name: string; unit: string | null; accountId: string | null }>;
   /** true for an edit: the journal is the next `-R<n>` revision. */
   revision: boolean;
 }
@@ -383,9 +384,10 @@ export async function postProductionEffectsInTx(tx: Tx, input: ProductionEffects
     quantity: line.quantity,
     sourceMovementId: input.costedInputs[i]!.sourceMovementId,
   })));
+  const unitOf = (line: { itemId: string }) => input.itemMap.get(line.itemId)?.unit ?? null;
   const costing = computeProductionCosting({
-    inputs: input.inputs.map((line, i) => ({ quantity: line.quantity, value: consumed[i]! })),
-    outputs: input.outputs,
+    inputs: input.inputs.map((line, i) => ({ quantity: line.quantity, unit: unitOf(line), value: consumed[i]! })),
+    outputs: input.outputs.map((line) => ({ ...line, unit: unitOf(line) })),
     costs: input.costs,
     hppOverride: input.hppOverride,
   });
