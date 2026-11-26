@@ -459,9 +459,43 @@ export interface ProductionRunDetailsBody {
 export async function clearProductionRunDetails(tx: Tx, runId: string): Promise<void> {
   await tx.productionRunItem.deleteMany({ where: { productionRunId: runId } });
   await tx.productionRunCost.deleteMany({ where: { productionRunId: runId } });
+  await clearProductionRunHeaderDetails(tx, runId);
+}
+
+/** Deletes the rows persistProductionRunHeaderDetails writes (processes and OEE). */
+export async function clearProductionRunHeaderDetails(tx: Tx, runId: string): Promise<void> {
   await tx.productionRunProcess.deleteMany({ where: { productionRunId: runId } });
   await tx.productionDowntime.deleteMany({ where: { productionRunId: runId } });
   await tx.productionRunMachine.deleteMany({ where: { productionRunId: runId } });
+}
+
+/**
+ * Persists the rows of a run that do not carry value: OEE (quality/output from the given line
+ * quantities) and the selected processes. A header-only edit rewrites only these.
+ */
+export async function persistProductionRunHeaderDetails(
+  tx: Tx,
+  runId: string,
+  body: ProductionRunDetailsBody,
+  qty: { inputQty: number; produkQty: number; sampingQty: number },
+): Promise<void> {
+  await persistOeeInTx(tx, runId, {
+    plannedStart: body.plannedStart,
+    plannedEnd: body.plannedEnd,
+    breakStart: body.breakStart,
+    breakEnd: body.breakEnd,
+    runMachines: body.runMachines,
+    downtimes: body.downtimes,
+    ...qty,
+  });
+
+  // Traceability: the master processes run (junction). Dedupe defensively.
+  if (body.processIds && body.processIds.length > 0) {
+    await tx.productionRunProcess.createMany({
+      data: [...new Set(body.processIds)].map((processId) => ({ productionRunId: runId, processId })),
+      skipDuplicates: true,
+    });
+  }
 }
 
 /**
@@ -508,18 +542,6 @@ export async function persistProductionRunDetails(
     });
   }
 
-  await persistOeeInTx(tx, runId, {
-    plannedStart: body.plannedStart,
-    plannedEnd: body.plannedEnd,
-    breakStart: body.breakStart,
-    breakEnd: body.breakEnd,
-    runMachines: body.runMachines,
-    downtimes: body.downtimes,
-    inputQty: costing.totalInputQty,
-    produkQty: costing.totalMainOutputQty,
-    sampingQty: costing.byProductQty,
-  });
-
   await tx.productionRun.update({
     where: { id: runId },
     data: {
@@ -533,11 +555,9 @@ export async function persistProductionRunDetails(
     },
   });
 
-  // Traceability: the master processes run (junction). Dedupe defensively.
-  if (body.processIds && body.processIds.length > 0) {
-    await tx.productionRunProcess.createMany({
-      data: [...new Set(body.processIds)].map((processId) => ({ productionRunId: runId, processId })),
-      skipDuplicates: true,
-    });
-  }
+  await persistProductionRunHeaderDetails(tx, runId, body, {
+    inputQty: costing.totalInputQty,
+    produkQty: costing.totalMainOutputQty,
+    sampingQty: costing.byProductQty,
+  });
 }

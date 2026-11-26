@@ -10,6 +10,8 @@
  *   PRODUCTION_OUTPUT_USED naming that run, and nothing moves;
  * - an edit after a partial sale: the reversal trues up, the new output is posted afresh; the
  *   true-up journal is not JV-<run>-* and stays posted when the run is cancelled later;
+ * - a header-only edit (shift, notes) after a partial sale keeps the posted effects: no true-up,
+ *   no revision journal, the book and COGS unchanged;
  * - a second cancel is refused and reverses nothing again.
  * "Today" (the day of the true-up journal, owner decision #3) is a day of the fixture year
  * (businessToday mocked). Every scenario ends with assertLedgerInvariant (warehouses included).
@@ -251,7 +253,7 @@ d('production cancel and edit after the output went out (E6-R10)', () => {
         code: PRODUCTION_OUTPUT_USED,
         message: `Tidak dapat membatalkan produksi ${run.runNumber}: hasil produksinya sudah dipakai sebagai batch di transaksi lain (${consumer.runNumber}). Batalkan transaksi tersebut dulu.`,
       });
-      const edit = await refusalOf(tx, () => editProductionRunInTx(tx, run.id, { ...runBody(w), notes: 'IT 6.12 edit' }, w.userId));
+      const edit = await refusalOf(tx, () => editProductionRunInTx(tx, run.id, runBody(w, 900), w.userId));
       expect(edit).toMatchObject({
         code: PRODUCTION_OUTPUT_USED,
         message: `Tidak dapat mengedit produksi ${run.runNumber}: hasil produksinya sudah dipakai sebagai batch di transaksi lain (${consumer.runNumber}). Batalkan transaksi tersebut dulu.`,
@@ -262,6 +264,10 @@ d('production cancel and edit after the output went out (E6-R10)', () => {
       }));
       expect(bypass).toMatchObject({ code: PRODUCTION_OUTPUT_USED });
 
+      expect(await bookOf(tx, w.items.beras.id)).toEqual(before);
+      expect((await tx.stockMovement.findUniqueOrThrow({ where: { id: output.id } })).isCancelled).toBe(false);
+      // A header-only edit moves no stock, so the picked batch does not stand in its way.
+      await editProductionRunInTx(tx, run.id, { ...runBody(w), notes: 'IT 6.12 edit' }, w.userId);
       expect(await bookOf(tx, w.items.beras.id)).toEqual(before);
       expect((await tx.stockMovement.findUniqueOrThrow({ where: { id: output.id } })).isCancelled).toBe(false);
       expect((await tx.productionRun.findUniqueOrThrow({ where: { id: run.id } })).isCancelled).toBe(false);
@@ -305,6 +311,31 @@ d('production cancel and edit after the output went out (E6-R10)', () => {
       expect(await trueUpJournals(tx, w, newOutput.id)).toEqual([]);
       expect(await trueUpJournals(tx, w, output.id)).toHaveLength(1);
       expect(money(await glBalance(tx, w.accounts.cogs.id))).toBe('5000000.00');
+    });
+  });
+
+  it('a header-only edit after a partial sale keeps the stock, its value, the average and COGS', async () => {
+    await inWorld(async (tx, w) => {
+      await receiveBeras(tx, w);
+      const run = await produce(tx, w);
+      const output = await berasOutputOf(tx, w, run.id);
+      await sellBeras(tx, w, 500);
+      const before = await bookOf(tx, w.items.beras.id);
+      expect(before).toEqual({ stock: '1500.000', value: '16500000.00', average: '11000.000000' });
+      const cogsBefore = money(await glBalance(tx, w.accounts.cogs.id));
+
+      await editProductionRunInTx(tx, run.id, { ...runBody(w), shift: 'Malam', notes: 'IT 6.12 ganti shift' }, w.userId);
+
+      expect(await bookOf(tx, w.items.beras.id)).toEqual(before);
+      expect(money(await glBalance(tx, w.berasAccount.id))).toBe('16500000.00');
+      expect(money(await glBalance(tx, w.accounts.cogs.id))).toBe(cogsBefore);
+      expect((await berasOutputOf(tx, w, run.id)).id).toBe(output.id);
+      expect(await trueUpJournals(tx, w, output.id)).toEqual([]);
+      expect((await tx.journalEntry.findUniqueOrThrow({ where: { entryNumber: `JV-${run.runNumber}` } })).status).not.toBe('Cancelled');
+      expect(await tx.journalEntry.count({ where: { entryNumber: { startsWith: `JV-${run.runNumber}-R` } } })).toBe(0);
+      const edited = await tx.productionRun.findUniqueOrThrow({ where: { id: run.id } });
+      expect({ shift: edited.shift, notes: edited.notes }).toEqual({ shift: 'Malam', notes: 'IT 6.12 ganti shift' });
+      expect(await tx.productionRunItem.count({ where: { productionRunId: run.id } })).toBe(2);
     });
   });
 

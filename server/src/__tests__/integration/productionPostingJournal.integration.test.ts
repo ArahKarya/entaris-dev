@@ -160,9 +160,10 @@ d('production journals through postJournal', () => {
       await tx.account.update({ where: { id: w.accounts.inventory.id }, data: { balance: { increment: 1000 } } });
       const before = await balances(tx, w);
 
-      await editProductionRunInTx(tx, run.id, r1Body(w), w.userId);
+      // A value edit (the date moves within the period) with the same lines and costs.
+      await editProductionRunInTx(tx, run.id, r1Body(w, { date: worldDate(w, '03-16') }), w.userId);
 
-      // Same body: the revision equals the voided original, so no balance moves.
+      // Same costing: the revision equals the voided original, so no balance moves.
       expect((await journalLinesByRole(tx, w, `JV-${run.runNumber}-R1`)).lines.inventory).toEqual({ debit: 6_300_000, credit: 6_000_000 });
       expect(await balances(tx, w)).toEqual(before);
     });
@@ -189,7 +190,7 @@ d('production journals through postJournal', () => {
       await seedWorldStock(tx, w, 'gkp', 2000, 6000);
       const run = (await submitProductionRunInTx(tx, r1Body(w), w.userId))!;
       await berasOnAccount(tx, w, { isActive: false });
-      await expect(editProductionRunInTx(tx, run.id, r1Body(w), w.userId)).rejects.toMatchObject({ code: ACCOUNT_INACTIVE });
+      await expect(editProductionRunInTx(tx, run.id, r1Body(w, { date: worldDate(w, '03-16') }), w.userId)).rejects.toMatchObject({ code: ACCOUNT_INACTIVE });
     });
   });
 });

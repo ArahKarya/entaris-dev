@@ -306,7 +306,12 @@ d('production on the value ledger (PR-6.4e)', () => {
         where: { referenceType: 'ProductionRun', referenceId: run.id, itemId: w.sekam.id, isCancelled: false },
       });
 
-      await editProductionRunInTx(tx, run.id, { ...body, notes: 'IT 6.4e edit' }, w.userId);
+      // A value edit (less beras; the sekam line is unchanged) reverses and reposts every line.
+      await editProductionRunInTx(tx, run.id, {
+        ...body,
+        outputs: [{ itemId: w.items.beras.id, quantity: 590 }, body.outputs[1]!],
+        notes: 'IT 6.4e edit',
+      }, w.userId);
       // 200 kg @200 after the true-up, plus the 1.000 kg at 0 again.
       expect(await bookOf(tx, w.sekam.id)).toEqual({ stock: '1200.000', value: '40000.00', average: '33.333333' });
       const trueUp = await tx.journalEntry.findFirstOrThrow({
