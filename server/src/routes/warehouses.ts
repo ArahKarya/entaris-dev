@@ -6,6 +6,7 @@ import { AuthRequest, requireCap } from '../middleware/auth';
 import { BusinessError, handleRouteError } from '../utils/errors';
 import { validateBody } from '../utils/validate';
 import { buildStockSnapshot } from '../services/stockSnapshot';
+import { businessToday } from '../utils/businessDate';
 import { translateFields } from '../i18n/translateFields';
 import { requestLanguage } from '../middleware/responseLanguage';
 
@@ -115,13 +116,13 @@ router.get('/', async (req, res) => {
 });
 
 // GET /api/warehouses/stock-snapshot?date=YYYY-MM-DD[&warehouseIds=a,b]
-// Stok per gudang "as of" akhir tanggal tsb, direkonstruksi dari riwayat
-// pergerakan stok. Dipakai untuk unduh stok terakhir per tanggal.
+// Stock per warehouse as of the end of the business day (default today, WIB): quantity from the
+// movement history, value from the inventory value ledger (services/stockSnapshot.ts).
 // NOTE: harus didefinisikan SEBELUM '/:id' agar tidak ketangkap route param.
 router.get('/stock-snapshot', async (req, res) => {
   try {
     const { date, warehouseIds } = req.query;
-    const dateStr = typeof date === 'string' && date ? date : new Date().toISOString().slice(0, 10);
+    const dateStr = typeof date === 'string' && date ? date : businessToday();
     if (isNaN(new Date(dateStr).getTime())) {
       return res.status(400).json({ error: 'Parameter date tidak valid.' });
     }

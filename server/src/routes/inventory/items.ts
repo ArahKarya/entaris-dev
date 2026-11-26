@@ -1,6 +1,7 @@
 import { Router } from 'express';
+import { Prisma } from '@prisma/client';
 import { prisma } from '../../lib/prisma';
-import { AuthRequest } from '../../middleware/auth';
+import { AuthRequest, requirePerm } from '../../middleware/auth';
 import { validateBody } from '../../utils/validate';
 import { clearable } from '../../utils/clearable';
 import { CreateInventoryItemSchema, UpdateInventoryItemSchema } from '../../utils/schemas';
@@ -20,6 +21,8 @@ import {
 import { logger } from '../../lib/logger';
 import { assertItemAccountValid, assertItemChangeAllowed, itemHoldsStock, ITEM_HAS_STOCK } from '../../services/inventory/itemMasterGuard';
 import { batchUnitCosts } from '../../services/inventory/inventoryLedger';
+import { valuedStockCard } from '../../services/inventory/stockAsOf';
+import { businessToday, parseDateParam } from '../../utils/businessDate';
 
 const router = Router();
 
@@ -108,6 +111,58 @@ router.get('/summary', async (req, res) => {
     return res.json(summarizeItems(rows, categoryRows.map((r) => r.category)));
   } catch (error) {
     return handleRouteError(res, error, 'GET /inventory/items/summary', 'Gagal menghitung ringkasan item stok.');
+  }
+});
+
+/** Longest stock card range in days (a year, leap day included). */
+const STOCK_CARD_MAX_DAYS = 366;
+const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+const num = (d: { toNumber(): number } | null) => (d === null ? null : d.toNumber());
+
+// GET /api/inventory/items/:id/stock-card?from&to[&warehouseId]: the valued stock card (E3-R15,
+// services/inventory/stockAsOf.ts). Movement history with values, so it needs the inventory view
+// permission like the movement list, unlike the open item reads above.
+router.get('/:id/stock-card', requirePerm('inventory'), async (req, res) => {
+  try {
+    const itemId = req.params.id as string;
+    const toParam = parseDateParam(req.query.to);
+    const fromParam = parseDateParam(req.query.from);
+    if (toParam === null || fromParam === null) return res.status(400).json({ error: 'Parameter tanggal tidak valid.' });
+    const to = toParam ?? businessToday();
+    const from = fromParam ?? `${to.slice(0, 7)}-01`;
+    if (from > to) return res.status(400).json({ error: 'Tanggal awal tidak boleh sesudah tanggal akhir.' });
+    if ((Date.parse(to) - Date.parse(from)) / 86_400_000 >= STOCK_CARD_MAX_DAYS) {
+      return res.status(400).json({ error: `Rentang kartu stok paling lama ${STOCK_CARD_MAX_DAYS} hari.` });
+    }
+    const rawWarehouse = typeof req.query.warehouseId === 'string' && req.query.warehouseId ? req.query.warehouseId : null;
+    if (rawWarehouse && !UUID_RE.test(rawWarehouse)) return res.status(400).json({ error: 'Gudang tidak ditemukan.' });
+
+    const item = await prisma.inventoryItem.findUnique({ where: { id: itemId }, select: { id: true, code: true, name: true, unit: true } });
+    if (!item) return res.status(404).json({ error: 'Item tidak ditemukan.' });
+    const warehouses = await prisma.warehouse.findMany({ select: { id: true, code: true, name: true } });
+    const warehouseById = new Map(warehouses.map((w) => [w.id, w]));
+    if (rawWarehouse && !warehouseById.has(rawWarehouse)) return res.status(400).json({ error: 'Gudang tidak ditemukan.' });
+
+    // One snapshot of the tables: the closing balance and the rows of the range must agree.
+    const card = await prisma.$transaction(
+      (tx) => valuedStockCard(tx, itemId, { from, to, warehouseId: rawWarehouse }),
+      { isolationLevel: Prisma.TransactionIsolationLevel.RepeatableRead },
+    );
+    return res.json({
+      item, warehouseId: card.warehouseId, from: card.from, to: card.to,
+      valueAvailableFrom: card.valueAvailableFrom,
+      opening: { qty: card.opening.qty.toNumber(), value: num(card.opening.value) },
+      closing: { qty: card.closing.qty.toNumber(), value: num(card.closing.value) },
+      rows: card.rows.map((r) => ({
+        id: r.id, date: r.date, movementNumber: r.movementNumber, movementType: r.movementType,
+        warehouse: r.warehouseId ? warehouseById.get(r.warehouseId) ?? null : null,
+        referenceType: r.referenceType, referenceId: r.referenceId, referenceNumber: r.referenceNumber, notes: r.notes,
+        qty: r.qty.toNumber(), valueDelta: r.valueDelta.toNumber(), unitCost: r.unitCost.toNumber(),
+        balanceQty: r.balanceQty.toNumber(), balanceValue: num(r.balanceValue),
+      })),
+    });
+  } catch (error) {
+    return handleRouteError(res, error, 'GET /inventory/items/:id/stock-card', 'Gagal mengambil kartu stok.');
   }
 });
 
