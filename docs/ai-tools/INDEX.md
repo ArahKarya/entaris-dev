@@ -2,7 +2,7 @@
 
 > Dibangkitkan otomatis — jangan edit manual (`npm run ai-tools:docs`).
 
-Total **515** tool (read 238 · write 165 · critical 112); semuanya aktif secara default (override per tool di Settings → AIRA). Endpoint terlarang: [DENYLIST.md](DENYLIST.md). Istilah: [GLOSARIUM.md](GLOSARIUM.md).
+Total **516** tool (read 239 · write 165 · critical 112); semuanya aktif secara default (override per tool di Settings → AIRA). Endpoint terlarang: [DENYLIST.md](DENYLIST.md). Istilah: [GLOSARIUM.md](GLOSARIUM.md).
 
 ## Toolset
 
@@ -10,7 +10,7 @@ Total **515** tool (read 238 · write 165 · critical 112); semuanya aktif secar
 |---|---|---|---|---|---|
 | [Penjualan](penjualan.md) | 94 | 41 | 35 | 18 | Penawaran, Sales Order, Surat Jalan, Invoice Penjualan, Retur, Uang Muka Pelanggan. |
 | [Pembelian](pembelian.md) | 30 | 13 | 5 | 12 | PO, Penerimaan Barang (STT/BPB), Invoice Pembelian, Uang Muka Vendor. |
-| [Persediaan](persediaan.md) | 35 | 20 | 6 | 9 | Barang, gudang, mutasi stok, transfer, stok opname. |
+| [Persediaan](persediaan.md) | 36 | 21 | 6 | 9 | Barang, gudang, mutasi stok, transfer, stok opname. |
 | [Produksi](produksi.md) | 28 | 13 | 9 | 6 | Draft & posting produksi, standar biaya, proses, mesin. |
 | [Akuntansi](akuntansi.md) | 39 | 17 | 8 | 14 | COA, jurnal, tahun buku, pajak, akun sistem, aset tetap. |
 | [Kas & Bank](kas-bank.md) | 37 | 15 | 13 | 9 | Pembayaran/penerimaan, rekonsiliasi bank, transaksi berulang, uang jaminan proyek. |
@@ -287,6 +287,7 @@ Total **515** tool (read 238 · write 165 · critical 112); semuanya aktif secar
 | [`inv_item_batches`](persediaan.md#inv_item_batches) | persediaan | read | - | Admin, Accountant, StaffProduksi, Viewer | `GET /api/inventory/items/:id/batches` |
 | [`inv_item_create`](persediaan.md#inv_item_create) | persediaan | write | tidak | Admin, Accountant, StaffProduksi | `POST /api/inventory/items` |
 | [`inv_item_delete`](persediaan.md#inv_item_delete) | persediaan | critical | tidak | Admin, Accountant, StaffProduksi | `DELETE /api/inventory/items/:id` |
+| [`inv_item_stock_card`](persediaan.md#inv_item_stock_card) | persediaan | read | - | Admin, Accountant, StaffProduksi, Viewer | `GET /api/inventory/items/:id/stock-card` |
 | [`inv_item_update`](persediaan.md#inv_item_update) | persediaan | write | tidak | Admin, Accountant, StaffProduksi | `PUT /api/inventory/items/:id` |
 | [`inv_items_list`](persediaan.md#inv_items_list) | persediaan | read | - | Admin, Accountant, StaffProduksi, Viewer | `GET /api/inventory/items` |
 | [`inv_items_summary`](persediaan.md#inv_items_summary) | persediaan | read | - | Admin, Accountant, StaffProduksi, Viewer | `GET /api/inventory/items/summary` |

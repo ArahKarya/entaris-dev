@@ -7519,6 +7519,79 @@
       ]
     },
     {
+      "name": "inv_item_stock_card",
+      "group": "Stok & Produksi",
+      "toolset": "persediaan",
+      "module": "inventory",
+      "desc": "Kartu stok bernilai satu item: gerakan stok aktif dalam rentang tanggal (WIB) dengan saldo kuantitas dan saldo nilai buku sesudah tiap gerakan, saldo awal (per akhir hari sebelum tanggal awal) dan saldo akhir (sama dengan snapshot per tanggal akhir). Dengan warehouseId: kuantitas gudang itu dan nilai tiap gerakan, tanpa saldo nilai (nilai dicatat per item, transfer tidak memindah nilai).",
+      "risk": "read",
+      "roles": [
+        "Admin",
+        "Accountant",
+        "StaffProduksi",
+        "Viewer"
+      ],
+      "input": {
+        "id": "string",
+        "from": "date",
+        "to": "date",
+        "warehouseId": "string"
+      },
+      "params": [
+        {
+          "name": "id",
+          "in": "path",
+          "type": "string",
+          "required": true,
+          "description": "UUID item persediaan."
+        },
+        {
+          "name": "from",
+          "in": "query",
+          "type": "date",
+          "required": false,
+          "description": "Tanggal awal (YYYY-MM-DD). Default tanggal 1 bulan tanggal akhir."
+        },
+        {
+          "name": "to",
+          "in": "query",
+          "type": "date",
+          "required": false,
+          "description": "Tanggal akhir (YYYY-MM-DD). Default hari ini (WIB). Rentang paling lama 366 hari."
+        },
+        {
+          "name": "warehouseId",
+          "in": "query",
+          "type": "string",
+          "required": false,
+          "description": "Opsional: UUID gudang; kartu per gudang tanpa saldo nilai."
+        }
+      ],
+      "output": {
+        "card": "object"
+      },
+      "outputSummary": "{item, warehouseId, from, to, valueAvailableFrom, opening:{qty, value}, closing:{qty, value}, rows:[{id, date, movementNumber, movementType, warehouse, referenceType, referenceId, referenceNumber, notes, qty (bertanda), valueDelta (bertanda), unitCost, balanceQty, balanceValue}]}. Nilai null pada kartu per gudang dan untuk tanggal sebelum nilai awal buku nilai item (valueAvailableFrom).",
+      "handler": "GET /api/inventory/items/:id/stock-card",
+      "permAction": "view",
+      "enabled": true,
+      "level": 1,
+      "phase": 1,
+      "prerequisites": [
+        "Item harus ada."
+      ],
+      "errors": [
+        "404: item tidak ditemukan",
+        "400: parameter tanggal tidak valid / tanggal awal sesudah tanggal akhir / rentang lebih dari 366 hari",
+        "400: gudang tidak ditemukan",
+        "400 STOCK_CARD_TOO_MANY_ROWS: lebih dari 2000 gerakan dalam rentang; persempit tanggalnya"
+      ],
+      "related": [
+        "inv_mov_list",
+        "wh_stock_snapshot",
+        "inv_items_list"
+      ]
+    },
+    {
       "name": "inv_items_summary",
       "group": "Stok & Produksi",
       "toolset": "persediaan",
@@ -13282,7 +13355,7 @@
       "group": "Stok & Produksi",
       "toolset": "persediaan",
       "module": "warehouse",
-      "desc": "Snapshot stok per gudang 'as of' akhir tanggal tertentu, direkonstruksi dari riwayat pergerakan stok. Berguna untuk stok historis atau unduh stok akhir periode.",
+      "desc": "Snapshot stok per gudang 'as of' akhir tanggal tertentu (WIB): kuantitas dari riwayat pergerakan stok, nilai dari buku nilai persediaan per tanggal itu (bukan rata-rata hari ini). Nilai barang per gudang mengikuti porsi kuantitasnya. Gudang nonaktif yang masih bersaldo pada tanggal itu ikut tampil. Berguna untuk stok dan nilai historis atau unduh stok akhir periode.",
       "risk": "read",
       "roles": [
         "Admin",
@@ -13313,7 +13386,7 @@
       "output": {
         "snapshot": "array"
       },
-      "outputSummary": "Snapshot stok per gudang per item pada tanggal tersebut.",
+      "outputSummary": "{asOfDate, warehouses:[{warehouseId, code, name, isActive, items:[{itemId, code, name, unit, qty, averageCost, value, valueStatus?, valueAvailableFrom?}], totalValue, itemCount}], grandTotalValue, unassignedValue, valuationNote}. averageCost = nilai buku / stok item per tanggal itu. Tanggal sebelum nilai awal buku nilai item: value dan averageCost null, valueStatus VALUATION_BEFORE_BASELINE, valueAvailableFrom = tanggal pertama nilainya tersedia; qty tetap tepat.",
       "handler": "GET /api/warehouses/stock-snapshot",
       "permAction": "view",
       "enabled": true,
@@ -13325,7 +13398,8 @@
       ],
       "related": [
         "wh_list",
-        "inv_items_list"
+        "inv_items_list",
+        "inv_item_stock_card"
       ]
     },
     {
