@@ -241,8 +241,8 @@ export const DailyReportPDF: React.FC<DailyReportPDFProps> = ({ company, date, d
                       <Text style={[S.cell, { flex: 1 }]}>{it.name}</Text>
                       <Text style={[S.cell, { width: 30, textAlign: 'center', color: C.muted }]}>{it.unit}</Text>
                       <Text style={[S.cellRight, { width: 65, color: it.qty < 0 ? C.red : C.dark }]}>{num(it.qty)}</Text>
-                      <Text style={[S.cellRight, { width: 60, color: C.muted }]}>{it.averageCost > 0 ? pdfNum(Math.round(it.averageCost)) : '—'}</Text>
-                      <Text style={[S.cellRight, { width: 80, color: it.value < 0 ? C.red : C.dark }]}>{it.value !== 0 ? idr(it.value) : '—'}</Text>
+                      <Text style={[S.cellRight, { width: 60, color: C.muted }]}>{it.averageCost != null && it.averageCost > 0 ? pdfNum(Math.round(it.averageCost)) : '—'}</Text>
+                      <Text style={[S.cellRight, { width: 80, color: it.value != null && it.value < 0 ? C.red : C.dark }]}>{it.value != null && it.value !== 0 ? idr(it.value) : '—'}</Text>
                     </View>
                   ))}
                 </View>

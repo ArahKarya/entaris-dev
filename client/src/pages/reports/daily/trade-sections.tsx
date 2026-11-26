@@ -112,14 +112,14 @@ const stockColumns = (t: T): DataColumn<StockItem>[] => [
     header: t('dailyReport.stock.cols.avgCost'),
     numeric: true,
     className: 'text-muted-foreground',
-    render: (i) => (i.averageCost > 0 ? formatUnitCost(i.averageCost, { symbol: false }) : '—'),
+    render: (i) => (i.averageCost !== null && i.averageCost > 0 ? formatUnitCost(i.averageCost, { symbol: false }) : '—'),
   },
   {
     key: 'value',
     header: t('dailyReport.stock.cols.value'),
     numeric: true,
-    className: (i) => cn('whitespace-nowrap', i.value < 0 && 'text-danger-text'),
-    render: (i) => (i.value !== 0 ? formatRupiah(i.value, { negative: 'parens' }) : '—'),
+    className: (i) => cn('whitespace-nowrap', i.value !== null && i.value < 0 && 'text-danger-text'),
+    render: (i) => (i.value !== null && i.value !== 0 ? formatRupiah(i.value, { negative: 'parens' }) : '—'),
   },
 ];
 

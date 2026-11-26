@@ -676,6 +676,7 @@
   "warehouseStock": {
     "negativeStock": "Negative stock",
     "positiveStock": "Positive stock",
+    "valueFrom": "Value available from {{date}} (the inventory value ledger opening value)",
     "otherCategory": "Other",
     "default": "(default)",
     "avgCost": "Avg. Cost (Rp)",

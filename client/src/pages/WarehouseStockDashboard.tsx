@@ -36,8 +36,11 @@ interface SnapshotItem {
   unit: string;
   category?: string | null;
   qty: number;
-  averageCost: number;
-  value: number;
+  /** Unit value as of the date; null when the line has no value. */
+  averageCost: number | null;
+  /** Book value of the line as of the date; null before the item's opening value (valueAvailableFrom). */
+  value: number | null;
+  valueAvailableFrom?: string;
 }
 interface SnapshotWarehouse {
   warehouseId: string;
@@ -116,7 +119,7 @@ function StockQty({ row }: { row: StockRow }) {
       </span>
       {negative && <span className="text-[11px] font-medium leading-4 text-danger-text">{t('warehouseStock.negativeStock')}</span>}
       {/* Mobile: value stacked here because its column is hidden. */}
-      <span className="text-xs text-muted-foreground sm:hidden">{formatRupiah(row.value)}</span>
+      <span className="text-xs text-muted-foreground sm:hidden">{row.value === null ? '—' : formatRupiah(row.value)}</span>
     </div>
   );
 }
@@ -260,7 +263,9 @@ export const WarehouseStockDashboard = () => {
           cellClassName: 'text-muted-foreground',
         },
         cell: ({ row }) =>
-          row.original.averageCost > 0 ? formatUnitCost(row.original.averageCost, { symbol: false }) : '—',
+          row.original.averageCost !== null && row.original.averageCost > 0
+            ? formatUnitCost(row.original.averageCost, { symbol: false })
+            : '—',
       },
       {
         id: 'value',
@@ -269,11 +274,24 @@ export const WarehouseStockDashboard = () => {
         enableSorting: true,
         sortDescFirst: true,
         meta: { align: 'right', hideBelow: 'sm' },
-        cell: ({ row }) => (
-          <span className={cn(row.original.value < 0 ? 'text-danger-text' : 'text-foreground')}>
-            {row.original.value !== 0 ? formatRupiah(row.original.value, { symbol: false }) : '—'}
-          </span>
-        ),
+        cell: ({ row }) => {
+          const { value, valueAvailableFrom } = row.original;
+          if (value === null) {
+            return (
+              <span
+                className="text-muted-foreground"
+                title={valueAvailableFrom ? t('warehouseStock.valueFrom', { date: formatDate(valueAvailableFrom) }) : undefined}
+              >
+                —
+              </span>
+            );
+          }
+          return (
+            <span className={cn(value < 0 ? 'text-danger-text' : 'text-foreground')}>
+              {value !== 0 ? formatRupiah(value, { symbol: false }) : '—'}
+            </span>
+          );
+        },
       },
     ];
     return showWarehouseColumn ? all : all.filter((c) => c.id !== 'warehouse');
@@ -300,6 +318,7 @@ export const WarehouseStockDashboard = () => {
           category: s.category,
           currentStock: s.qty,
           averageCost: s.averageCost,
+          value: s.value,
         })),
       }));
 

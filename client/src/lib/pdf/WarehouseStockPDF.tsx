@@ -65,8 +65,16 @@ export interface WarehouseStockItem {
   unit: string;
   category?: string | null;
   currentStock: number;
-  averageCost: number;
+  /** Unit value; null when the line has no value (a date before the value ledger's opening value). */
+  averageCost: number | null;
+  /** Value of the line as of the date (stock snapshot); omitted, currentStock x averageCost. */
+  value?: number | null;
 }
+
+/** Value of a line: the snapshot's value when given, else stock x unit value; null = no value. */
+const lineValue = (i: WarehouseStockItem): number | null =>
+  i.value !== undefined ? i.value : i.averageCost === null ? null : i.currentStock * i.averageCost;
+const sumValues = (items: WarehouseStockItem[]): number => items.reduce((s, i) => s + (lineValue(i) ?? 0), 0);
 
 export interface WarehouseBlock {
   code: string;
@@ -93,10 +101,7 @@ const WarehouseStockPDF: React.FC<WarehouseStockPDFProps> = ({ warehouses, gener
     (s, w) => s + w.items.filter((i) => i.currentStock < 0).length,
     0,
   );
-  const grandTotalValue = warehouses.reduce(
-    (s, w) => s + w.items.reduce((ws, i) => ws + i.currentStock * i.averageCost, 0),
-    0,
-  );
+  const grandTotalValue = warehouses.reduce((s, w) => s + sumValues(w.items), 0);
   const printDate = pdfDateTime(generatedAt);
   const asOfLabel = asOfDate ? pdfDate(asOfDate) : null;
 
@@ -136,7 +141,7 @@ const WarehouseStockPDF: React.FC<WarehouseStockPDFProps> = ({ warehouses, gener
 
         {/* Per-warehouse blocks */}
         {warehouses.map((w) => {
-          const subtotal = w.items.reduce((s, i) => s + i.currentStock * i.averageCost, 0);
+          const subtotal = sumValues(w.items);
           return (
             <View key={w.code} style={S.warehouseBlock} wrap>
               <View style={S.warehouseHeader} wrap={false}>
@@ -161,7 +166,7 @@ const WarehouseStockPDF: React.FC<WarehouseStockPDFProps> = ({ warehouses, gener
                     <Text style={[S.tableHeaderText, S.colVal]}>{t('common.value')}</Text>
                   </View>
                   {groupByCategory(w.items, (it) => it.category).map((group) => {
-                    const groupVal = group.rows.reduce((s, i) => s + i.currentStock * i.averageCost, 0);
+                    const groupVal = sumValues(group.rows);
                     return (
                       <View key={`${w.code}-${group.label}`}>
                         <View style={S.catHeaderRow} wrap={false}>
@@ -173,7 +178,7 @@ const WarehouseStockPDF: React.FC<WarehouseStockPDFProps> = ({ warehouses, gener
                         {group.rows.map((it, idx) => {
                           const qty = it.currentStock;
                           const cost = it.averageCost;
-                          const val = qty * cost;
+                          const val = lineValue(it);
                           const isNeg = qty < 0;
                           return (
                             <View key={`${w.code}-${it.code}`} style={[S.row, idx % 2 === 1 ? S.rowAlt : {}]} wrap={false}>
@@ -185,10 +190,10 @@ const WarehouseStockPDF: React.FC<WarehouseStockPDFProps> = ({ warehouses, gener
                                 {fmtNum(qty)}
                               </Text>
                               <Text style={[S.cell, S.colCost, { color: C.muted }]}>
-                                {cost > 0 ? pdfFixed(cost, 0) : '—'}
+                                {cost !== null && cost > 0 ? pdfFixed(cost, 0) : '—'}
                               </Text>
-                              <Text style={[S.cell, S.colVal, { color: val < 0 ? C.red : C.dark }]}>
-                                {val !== 0 ? idr(val) : '—'}
+                              <Text style={[S.cell, S.colVal, { color: val !== null && val < 0 ? C.red : C.dark }]}>
+                                {val !== null && val !== 0 ? idr(val) : '—'}
                               </Text>
                             </View>
                           );

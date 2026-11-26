@@ -20,7 +20,8 @@ export interface ProductionRun {
   yieldPct: number | null;
 }
 
-export interface StockItem { code: string; name: string; unit: string; qty: number; averageCost: number; value: number }
+/** averageCost and value are as of the report day; null before the item's value-ledger opening value. */
+export interface StockItem { code: string; name: string; unit: string; qty: number; averageCost: number | null; value: number | null }
 export interface StockWarehouse {
   code: string;
   name: string;
