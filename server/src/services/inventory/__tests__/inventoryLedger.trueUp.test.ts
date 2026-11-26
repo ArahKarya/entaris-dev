@@ -220,6 +220,9 @@ describe('reverseMovement trueUp replay', () => {
     const before = JSON.stringify(store.movements);
     // Without b the second sale goes 10 past zero at the old average: a guess, refused.
     await expect(reverseMovement(tx, b.movement.id, replay)).rejects.toMatchObject({ code: TRUE_UP_UNEXPLAINED, status: 409 });
+    await expect(reverseMovement(tx, b.movement.id, { ...replay, forEdit: true })).rejects.toMatchObject({
+      code: TRUE_UP_UNEXPLAINED, status: 409, message: expect.stringMatching(/^Edit ditolak: tanpa gerakan stok ini/),
+    });
     expect(JSON.stringify(store.movements)).toBe(before);
     expect(book()).toMatchObject({ stock: '0', value: '0.00' });
   });
@@ -293,6 +296,10 @@ describe('reverseMovement trueUp replay', () => {
     const after = await receive(100, 2_400_000); // book 200 @ 18.000
     await ship(100); // 1.800.000
     await expect(reverseMovement(tx, old.movement.id, replay)).rejects.toMatchObject({ code: TRUE_UP_PRE_BASELINE, status: 409 });
+    // An edit's reversal says so (forEdit), with the same code.
+    await expect(reverseMovement(tx, old.movement.id, { ...replay, forEdit: true })).rejects.toMatchObject({
+      code: TRUE_UP_PRE_BASELINE, status: 409, message: expect.stringMatching(/^Edit ditolak: gerakan stok /),
+    });
     expect(store.movements.find((m) => m.id === old.movement.id).isCancelled).toBe(false);
 
     // The row after the baseline: opening 100 / 1.200.000 (12.000), without it the 100 went out at 12.000.
@@ -307,7 +314,12 @@ describe('reverseMovement trueUp replay', () => {
     await ship(50);
     store.items.set(ITEM, { ...store.items.get(ITEM), currentStock: D(170) }); // drift no row explains
     const before = JSON.stringify(store.movements);
-    await expect(reverseMovement(tx, b.movement.id, replay)).rejects.toMatchObject({ code: TRUE_UP_UNEXPLAINED, status: 409 });
+    await expect(reverseMovement(tx, b.movement.id, replay)).rejects.toMatchObject({
+      code: TRUE_UP_UNEXPLAINED, status: 409, message: expect.stringMatching(/^Pembatalan ditolak: riwayat gerakan stok /),
+    });
+    await expect(reverseMovement(tx, b.movement.id, { ...replay, forEdit: true })).rejects.toMatchObject({
+      code: TRUE_UP_UNEXPLAINED, status: 409, message: expect.stringMatching(/^Edit ditolak: riwayat gerakan stok /),
+    });
     expect(JSON.stringify(store.movements)).toBe(before);
   });
 

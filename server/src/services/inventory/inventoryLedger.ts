@@ -515,18 +515,18 @@ const STOCK_EXPLAINED_TOLERANCE = new Decimal('0.0005');
  * replay(without) − (replay(with) − the row's value_delta). Taking the difference of two replays,
  * not of the replay and stock_value, keeps older settlement rows of the book out of it.
  */
-async function replayTrueUp(tx: Tx, movement: StockMovement, item: LockedItem): Promise<Decimal> {
+async function replayTrueUp(tx: Tx, movement: StockMovement, item: LockedItem, forEdit: boolean): Promise<Decimal> {
   if (!(await soldSince(tx, movement))) return new Decimal(0);
   try {
     const withRow = await replayItemValue(tx, movement.itemId);
-    if (!withRow.replayedIds.has(movement.id)) throw withRow.baselineId ? preBaseline(item.name, movement) : unexplained(item.name);
-    if (withRow.stock.minus(item.currentStock).abs().gt(STOCK_EXPLAINED_TOLERANCE)) throw unexplained(item.name);
+    if (!withRow.replayedIds.has(movement.id)) throw withRow.baselineId ? preBaseline(item.name, movement, forEdit) : unexplained(item.name, forEdit);
+    if (withRow.stock.minus(item.currentStock).abs().gt(STOCK_EXPLAINED_TOLERANCE)) throw unexplained(item.name, forEdit);
     const without = await replayItemValue(tx, movement.itemId, { excludeMovementIds: [movement.id] });
-    if (addsNegativeWindow(withRow, without)) throw pricedPastZero(item.name);
+    if (addsNegativeWindow(withRow, without)) throw pricedPastZero(item.name, forEdit);
     return without.value.minus(withRow.value.minus(dec(movement.valueDelta))).toDecimalPlaces(VALUE_DP);
   } catch (e) {
     // A replayed book that values stock on hand below 0 explains nothing either.
-    if (e instanceof BusinessError && e.code === INVENTORY_VALUE_NEGATIVE) throw unexplained(item.name);
+    if (e instanceof BusinessError && e.code === INVENTORY_VALUE_NEGATIVE) throw unexplained(item.name, forEdit);
     throw e;
   }
 }
@@ -537,7 +537,7 @@ async function replayTrueUp(tx: Tx, movement: StockMovement, item: LockedItem): 
  */
 function replaySweep(itemName: string, next: ItemState, opts: ReverseOptions): Decimal {
   const sweepAtZero = opts.sweepAtZero === true;
-  if (next.stock.gt(0) && next.value.lt(0)) throw unexplained(itemName);
+  if (next.stock.gt(0) && next.value.lt(0)) throw unexplained(itemName, opts.forEdit === true);
   if (!next.stock.isZero() || next.value.isZero() || opts.intermediate === true) return new Decimal(0);
   if (!sweepAtZero) throw residueAtZero(itemName, next);
   return next.value;
@@ -593,7 +593,7 @@ export async function reverseMovement(tx: Tx, movementId: string, opts: ReverseO
   const quantity = dec(movement.quantity);
   const qtyDelta = inbound ? quantity.negated() : quantity;
   const valueDelta = dec(movement.valueDelta).negated();
-  const trueUp = opts.trueUp === 'replay' ? await replayTrueUp(tx, movement, item) : new Decimal(0);
+  const trueUp = opts.trueUp === 'replay' ? await replayTrueUp(tx, movement, item, opts.forEdit === true) : new Decimal(0);
   const reversed = stateAfter(item, qtyDelta, valueDelta.plus(trueUp));
   const residue = opts.trueUp === 'replay'
     ? replaySweep(item.name, reversed, opts)
