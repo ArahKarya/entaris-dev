@@ -1,7 +1,13 @@
 import Decimal from 'decimal.js';
 import type { Prisma } from '@prisma/client';
-import { replayWeightedAverage, sortMovementsForReplay, type ReplayMovement } from '../../utils/weightedAverageReplay';
-import { UNIT_COST_DP } from '../inventory/inventoryValueMath';
+import {
+  replayValueRows,
+  replayWeightedAverage,
+  sortMovementsForReplay,
+  type ReplayMovement,
+  type ValueReplayRow,
+} from '../../utils/weightedAverageReplay';
+import { UNIT_COST_DP, VALUE_DP } from '../inventory/inventoryValueMath';
 import { legacyLiveBlend } from '../inventory/manualMovementAudit';
 import { inventoryAccountFor } from '../inventory/itemMasterGuard';
 import { batchUnitCosts } from '../inventory/inventoryLedger';
@@ -147,4 +153,182 @@ export async function findBatchCostRuns(db: Tx): Promise<BatchCostRunReport[]> {
       batchUnitCost: (batchCosts.get(f.sourceMovementId) ?? new Decimal(0)).toFixed(UNIT_COST_DP),
     }))
     .sort((x, y) => x.date.getTime() - y.date.getTime() || x.movementNumber.localeCompare(y.movementNumber));
+}
+
+// ---------------------------------------------------------------------------------------------
+// Production output used before a cancel or edit (E6-R10, PR-6.12)
+// ---------------------------------------------------------------------------------------------
+
+/*
+ * Before PR-6.12 a cancel or edit took a run's output back at its own value even when goods of the
+ * item had gone out since, so what the output changed in the value of those goods stayed in COGS.
+ * Each cancelled output row of a run (an inbound row; an edit cancels the old rows too) that no
+ * true-up row adjusts is checked: when goods of the item went out between the row and its cancel,
+ * the true-up the cancel missed is estimated with the value replay (replayValueRows, the replay of
+ * utils/weightedAverageReplay.ts) as the difference of two replays of the item's active rows from
+ * no stock: without the output, and with it in at its time and taken back exactly at its cancel.
+ * + means the book is short of that value (DR inventory / CR COGS would correct it). The cancel time
+ * is the row's updated_at (the cancel is its last write). Rows the replay cannot value are listed
+ * with a note.
+ */
+
+const QTY_TOLERANCE = new Decimal('0.0005');
+const OUTBOUND = new Set(['Out', 'AdjustmentOut']);
+
+/** A cancelled production output row, with the time it was cancelled. */
+export interface CancelledOutputRow extends ValueReplayRow {
+  cancelledAt: Date;
+}
+
+export interface OutputUsedEstimate {
+  /** Quantity of the item that went out between the output and its cancel. */
+  outboundInWindow: string;
+  /** The true-up the cancel missed, 2 dp (+ into the book); null when the replay cannot value it. */
+  estimatedTrueUp: string | null;
+  note: string;
+}
+
+/**
+ * The estimate for one cancelled output against the item's active rows (pure), or null when no goods
+ * of the item went out between the output and its cancel (the exact reversal was right).
+ */
+export function estimateOutputUsed(
+  active: readonly ValueReplayRow[],
+  output: CancelledOutputRow,
+  currentStock: Decimal.Value,
+): OutputUsedEstimate | null {
+  const windowQty = active
+    .filter((r) => OUTBOUND.has(r.movementType) && r.createdAt > output.createdAt && r.createdAt < output.cancelledAt)
+    .reduce((sum, r) => sum.plus(r.quantity), new Decimal(0));
+  if (windowQty.isZero()) return null;
+  const opening = { stock: new Decimal(0), value: new Decimal(0), average: new Decimal(0) };
+  // The exact take-back of the legacy cancel: the row's quantity and value out, at its cancel time.
+  const takenBack: ValueReplayRow = {
+    ...output,
+    id: `${output.id}:cancel`,
+    movementType: 'In',
+    quantity: new Decimal(output.quantity).negated(),
+    valueDelta: new Decimal(output.valueDelta).negated(),
+    createdAt: output.cancelledAt,
+  };
+  try {
+    const without = replayValueRows(active, opening);
+    const withOutput = replayValueRows([...active, output, takenBack], opening);
+    const explained = without.stock.minus(currentStock).abs().lte(QTY_TOLERANCE);
+    const trueUp = without.value.minus(withOutput.value).toDecimalPlaces(VALUE_DP);
+    const what = trueUp.isZero() ? 'goods went out before the cancel at no value difference' : 'goods went out before the cancel';
+    return {
+      outboundInWindow: windowQty.toString(),
+      estimatedTrueUp: trueUp.toFixed(VALUE_DP),
+      note: explained ? what : `${what}; the movement history does not explain the current stock, estimate only`,
+    };
+  } catch {
+    return { outboundInWindow: windowQty.toString(), estimatedTrueUp: null, note: 'the value replay cannot value this item (stock on hand below 0 value)' };
+  }
+}
+
+export interface OutputUsedReport extends OutputUsedEstimate {
+  movementId: string;
+  movementNumber: string;
+  itemId: string;
+  itemCode: string;
+  runId: string;
+  runNumber: string;
+  /** 'cancelled' (the run) or 'edited' (the run stands; this row was replaced). */
+  runState: 'cancelled' | 'edited';
+  quantity: string;
+  valueDelta: string;
+  postedAt: Date;
+  cancelledAt: Date;
+}
+
+export interface OrphanProductionMovement {
+  movementId: string;
+  movementNumber: string;
+  itemId: string;
+  movementType: string;
+  referenceId: string | null;
+  referenceNumber: string | null;
+  isCancelled: boolean;
+}
+
+export interface ProductionOutputUsedResult {
+  findings: OutputUsedReport[];
+  /** Production movements whose run no longer exists: reported, never reversed through a document. */
+  orphans: OrphanProductionMovement[];
+}
+
+const valueRowSelect = {
+  id: true, movementNumber: true, movementType: true, quantity: true, valueDelta: true, createdAt: true,
+  referenceType: true, referenceId: true,
+  adjustsMovement: { select: { isCancelled: true, referenceType: true, referenceId: true } },
+} as const;
+
+type LoadedValueRow = Prisma.StockMovementGetPayload<{ select: typeof valueRowSelect }>;
+
+/** A loaded row as the value replay reads it; a settlement row of an earlier cancel as replayItemValue marks it. */
+function toValueRow(r: LoadedValueRow): ValueReplayRow {
+  return {
+    id: r.id, movementNumber: r.movementNumber, movementType: r.movementType, createdAt: r.createdAt,
+    quantity: r.quantity.toString(), valueDelta: r.valueDelta.toString(),
+    settlement: r.movementType === 'Revaluation' && r.adjustsMovement?.isCancelled === true
+      && r.adjustsMovement.referenceType === r.referenceType && r.adjustsMovement.referenceId === r.referenceId,
+  };
+}
+
+/** Every cancelled production output whose item went out before the cancel, oldest first, and the orphan production movements. */
+export async function findProductionOutputUsed(db: Tx): Promise<ProductionOutputUsedResult> {
+  const production = await db.stockMovement.findMany({
+    where: { referenceType: 'ProductionRun' },
+    select: {
+      id: true, movementNumber: true, itemId: true, movementType: true, quantity: true, valueDelta: true,
+      createdAt: true, updatedAt: true, isCancelled: true, referenceId: true, referenceNumber: true,
+    },
+  });
+  const runIds = [...new Set(production.flatMap((m) => (m.referenceId ? [m.referenceId] : [])))];
+  const runs = await db.productionRun.findMany({ where: { id: { in: runIds } }, select: { id: true, runNumber: true, isCancelled: true } });
+  const runById = new Map(runs.map((r) => [r.id, r]));
+  const orphans = production
+    .filter((m) => !m.referenceId || !runById.has(m.referenceId))
+    .map((m) => ({
+      movementId: m.id, movementNumber: m.movementNumber, itemId: m.itemId, movementType: m.movementType,
+      referenceId: m.referenceId, referenceNumber: m.referenceNumber, isCancelled: m.isCancelled,
+    }));
+
+  const cancelledOutputs = production.filter((m) => m.isCancelled && (m.movementType === 'In' || m.movementType === 'AdjustmentIn')
+    && m.referenceId && runById.has(m.referenceId));
+  const trued = await db.stockMovement.findMany({
+    where: { adjustsMovementId: { in: cancelledOutputs.map((m) => m.id) }, movementType: 'Revaluation', isCancelled: false },
+    select: { adjustsMovementId: true },
+  });
+  const truedIds = new Set(trued.map((t) => t.adjustsMovementId));
+  const outputs = cancelledOutputs.filter((m) => !truedIds.has(m.id));
+  const itemIds = [...new Set(outputs.map((m) => m.itemId))];
+  if (itemIds.length === 0) return { findings: [], orphans };
+
+  const items = await db.inventoryItem.findMany({ where: { id: { in: itemIds } }, select: { id: true, code: true, currentStock: true } });
+  const itemById = new Map(items.map((i) => [i.id, i]));
+  const findings: OutputUsedReport[] = [];
+  for (const itemId of itemIds) {
+    const active = (await db.stockMovement.findMany({ where: { itemId, isCancelled: false }, select: valueRowSelect })).map(toValueRow);
+    const item = itemById.get(itemId);
+    for (const m of outputs.filter((o) => o.itemId === itemId)) {
+      const estimate = estimateOutputUsed(active, {
+        id: m.id, movementNumber: m.movementNumber, movementType: m.movementType, createdAt: m.createdAt,
+        quantity: m.quantity.toString(), valueDelta: m.valueDelta.toString(), cancelledAt: m.updatedAt,
+      }, item?.currentStock.toString() ?? 0);
+      if (!estimate) continue;
+      const run = runById.get(m.referenceId!)!;
+      findings.push({
+        ...estimate,
+        movementId: m.id, movementNumber: m.movementNumber, itemId, itemCode: item?.code ?? '',
+        runId: run.id, runNumber: run.runNumber, runState: run.isCancelled ? 'cancelled' : 'edited',
+        quantity: m.quantity.toString(), valueDelta: m.valueDelta.toString(), postedAt: m.createdAt, cancelledAt: m.updatedAt,
+      });
+    }
+  }
+  return {
+    findings: findings.sort((x, y) => x.postedAt.getTime() - y.postedAt.getTime() || x.movementNumber.localeCompare(y.movementNumber)),
+    orphans,
+  };
 }
