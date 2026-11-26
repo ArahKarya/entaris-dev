@@ -35,6 +35,7 @@ import {
   type OutputLineItem,
 } from './production/run-form-utils';
 import { todayLocal } from '@/lib/date';
+import { toKg } from '@/lib/massUnits';
 
 interface Props {
   isOpen: boolean;
@@ -391,13 +392,15 @@ export function ProductionRunModal({ isOpen, onClose, items, editRun, prefillPay
     });
   };
 
-  // Yield = main output / total input (by-products excluded).
-  const totalInputQty = inputs.reduce((s, r) => s + (parseFloat(r.quantity) || 0), 0);
-  const totalMainOutputQty = outputs
-    .filter(o => !o.isByProduct)
-    .reduce((s, r) => s + (parseFloat(r.quantity) || 0), 0);
-  const yieldPct = totalInputQty > 0 && totalMainOutputQty > 0
-    ? ((totalMainOutputQty / totalInputQty) * 100).toFixed(1)
+  // Cost bases and yield in kg, as the server (E6-R5): only lines in kg/ton/kuintal count. The HPP
+  // stays per unit of main output (raw quantity). By-products are left out of the yield.
+  const rowKg = (r: { itemId: string; quantity: string }) => toKg(getItemById(r.itemId)?.unit, parseFloat(r.quantity) || 0) ?? 0;
+  const mainOutputs = outputs.filter(o => !o.isByProduct);
+  const inputKg = inputs.reduce((s, r) => s + rowKg(r), 0);
+  const mainOutputKg = mainOutputs.reduce((s, r) => s + rowKg(r), 0);
+  const totalMainOutputQty = mainOutputs.reduce((s, r) => s + (parseFloat(r.quantity) || 0), 0);
+  const yieldPct = inputKg > 0 && mainOutputKg > 0
+    ? ((mainOutputKg / inputKg) * 100).toFixed(1)
     : null;
 
   // Live HPP preview mirrors the server logic: every input at the item average (a picked batch does
@@ -409,8 +412,8 @@ export function ProductionRunModal({ isOpen, onClose, items, editRun, prefillPay
 
   const computeCostTotal = (c: CostLine): number => {
     const rate = parseFloat(c.rate) || 0;
-    if (c.basis === 'InputQty') return rate * totalInputQty;
-    if (c.basis === 'OutputQty') return rate * totalMainOutputQty;
+    if (c.basis === 'InputQty') return rate * inputKg;
+    if (c.basis === 'OutputQty') return rate * mainOutputKg;
     return rate;
   };
 
@@ -600,8 +603,6 @@ export function ProductionRunModal({ isOpen, onClose, items, editRun, prefillPay
     }
   };
 
-  const unit = getItemById(inputs[0]?.itemId)?.unit ?? 'Kg';
-
   return (
     <Dialog open={isOpen} onOpenChange={(open) => !open && !isSubmitting && onClose()}>
       <DialogContent size="lg" className={pinnedDialogClass}>
@@ -683,7 +684,7 @@ export function ProductionRunModal({ isOpen, onClose, items, editRun, prefillPay
               outputs={outputs}
               itemOptions={itemOptions}
               getItemById={getItemById}
-              totalInputQty={totalInputQty}
+              inputKg={inputKg}
               autoHpp={autoHpp}
               onUpdate={updateOutput}
               onAdd={addOutput}
@@ -768,9 +769,8 @@ export function ProductionRunModal({ isOpen, onClose, items, editRun, prefillPay
             {yieldPct !== null && (
               <RunYieldSummary
                 yieldPct={yieldPct}
-                mainOutputQty={totalMainOutputQty}
-                inputQty={totalInputQty}
-                unit={unit}
+                mainOutputKg={mainOutputKg}
+                inputKg={inputKg}
                 hasByproduct={outputs.some((o) => o.isByProduct && parseFloat(o.quantity) > 0)}
               />
             )}

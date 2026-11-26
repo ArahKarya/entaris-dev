@@ -127,3 +127,25 @@ describe('ProductionRunModal: resubmit dengan bypass stok minus tersimpan', () =
     expect(body.payload.negativeStockReason).toBe('Stok fisik sudah ada, belum diinput');
   });
 });
+
+describe('ProductionRunModal: basis kg dan rendemen (E6-R5)', () => {
+  it('karung (Pcs) keluar dari basis: rendemen 65% dari 10.000 kg, baris karung ditandai', async () => {
+    const massItems = [...items, { id: 'i3', name: 'Karung', sku: 'KRG', unit: 'Pcs', currentStock: 400, averageCost: 1000, type: 'PACKAGING' }];
+    const massPayload = {
+      ...payload,
+      inputs: [{ itemId: 'i1', quantity: 10000 }, { itemId: 'i3', quantity: 400 }],
+      outputs: [{ itemId: 'i2', quantity: 6500, unitPrice: 0, isByProduct: false }],
+    };
+    const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    render(
+      <QueryClientProvider client={qc}>
+        <MemoryRouter>
+          <ProductionRunModal isOpen onClose={vi.fn()} items={massItems as never} prefillPayload={massPayload} draft={{ id: 'd1', draftNumber: 'DPR-1' }} />
+        </MemoryRouter>
+      </QueryClientProvider>,
+    );
+    const yieldStatus = await screen.findByText((_, el) => el?.getAttribute('role') === 'status' && /65\.0%/.test(el.textContent ?? ''));
+    expect(yieldStatus.textContent).toMatch(/6[.,]500 \/ 10[.,]000 kg/);
+    expect(screen.getAllByText(/bukan satuan massa|not a mass unit/i)).toHaveLength(1);
+  });
+});

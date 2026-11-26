@@ -53,6 +53,17 @@ describe('prodCostSummary', () => {
       outputs: [{ itemId: 'beras', quantity: 3000 }, { itemId: 'bekatul', quantity: 200, unitPrice: 2000, isByProduct: true }],
       costs: [{ basis: 'InputQty', rate: 300 }, { basis: 'OutputQty', rate: 100 }, { basis: 'Fixed', rate: 50_000 }],
     };
-    expect(prodCostSummary(payload)).toEqual({ byproductValue: 400_000, costTotal: 1_850_000, mainQty: 3000 });
+    expect(prodCostSummary(payload, () => 'Kg')).toEqual({ byproductValue: 400_000, costTotal: 1_850_000, mainQty: 3000 });
+  });
+
+  it('per-quantity costs are per kg: 2 Ton + 500 kg of input and a karung line left out (E6-R5)', () => {
+    const units: Record<string, string> = { gkpTon: 'Ton', gkp: 'Kg', karung: 'Pcs', beras: 'Kg' };
+    const payload = {
+      inputs: [{ itemId: 'gkpTon', quantity: 2 }, { itemId: 'gkp', quantity: 500 }, { itemId: 'karung', quantity: 40 }],
+      outputs: [{ itemId: 'beras', quantity: 1500 }, { itemId: 'karung', quantity: 60 }],
+      costs: [{ basis: 'InputQty', rate: 300 }, { basis: 'OutputQty', rate: 100 }],
+    };
+    // 2.500 kg x 300 + 1.500 kg x 100; the HPP stays per unit of main output (raw qty 1.560).
+    expect(prodCostSummary(payload, (id) => units[id ?? ''] ?? '')).toEqual({ byproductValue: 0, costTotal: 900_000, mainQty: 1560 });
   });
 });

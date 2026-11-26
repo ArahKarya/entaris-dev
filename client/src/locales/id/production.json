@@ -536,6 +536,8 @@
     "hppPerKg": "HPP/kg (Rp)",
     "inputItemLabel": "Item input {{n}}",
     "inputsHeading": "Bahan Input",
+    "notMassBadge": "Bukan satuan massa",
+    "notMassHint": "Satuan item ini bukan kg, ton, atau kuintal, jadi barisnya tidak masuk basis biaya per kg dan rendemen.",
     "nrvPerKg": "NRV/kg (Rp)",
     "nrvPlaceholder": "Nilai NRV per kg",
     "outputItemLabel": "Item output {{n}}",

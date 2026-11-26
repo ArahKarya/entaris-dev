@@ -10,6 +10,7 @@ import { BatchSelect } from '@/components/overlays/BatchSelect';
 import { cn } from '@/lib/utils';
 import { useTranslation } from 'react-i18next';
 import { LOCALE } from '@/lib/format';
+import { kgPerUnit } from '@/lib/massUnits';
 import type { LineItem, OutputLineItem } from './run-form-utils';
 
 interface ItemLike {
@@ -30,6 +31,16 @@ interface InputsSectionProps {
 }
 
 const rowClass = 'rounded-lg border border-border bg-muted/40 p-3';
+
+/** A line whose item unit is not kg/ton/kuintal: left out of the per-kg cost basis and the yield (E6-R5). */
+function NotMassBadge() {
+  const { t } = useTranslation('production');
+  return (
+    <span className="rounded-md bg-muted px-2 py-1 text-xs font-medium text-muted-foreground" title={t('runLinesSections.notMassHint')}>
+      {t('runLinesSections.notMassBadge')}
+    </span>
+  );
+}
 
 export function RunInputsSection({
   inputs, itemOptions, warehouseId, getItemById, onUpdate, onPickBatch, onSplit, onAdd, onRemove,
@@ -88,6 +99,7 @@ export function RunInputsSection({
                   )}
                 </div>
               </div>
+              {item && kgPerUnit(item.unit) == null && <NotMassBadge />}
               {row.itemId && (
                 <div>
                   <span className="mb-1 block text-xs font-semibold text-muted-foreground">{t('runLinesSections.sourceBatch')}</span>
@@ -130,7 +142,8 @@ interface OutputsSectionProps {
   outputs: OutputLineItem[];
   itemOptions: ComboboxOption[];
   getItemById: (id: string) => ItemLike | undefined;
-  totalInputQty: number;
+  /** Input kg (lines in a mass unit only): the line yield's base. */
+  inputKg: number;
   autoHpp: number;
   onUpdate: (idx: number, field: string, value: string | boolean) => void;
   onAdd: () => void;
@@ -138,7 +151,7 @@ interface OutputsSectionProps {
 }
 
 export function RunOutputsSection({
-  outputs, itemOptions, getItemById, totalInputQty, autoHpp, onUpdate, onAdd, onRemove,
+  outputs, itemOptions, getItemById, inputKg, autoHpp, onUpdate, onAdd, onRemove,
 }: OutputsSectionProps) {
   const { t } = useTranslation('production');
   return (
@@ -154,7 +167,8 @@ export function RunOutputsSection({
           const item = getItemById(row.itemId);
           const qty = parseFloat(row.quantity) || 0;
           const price = parseFloat(row.unitPrice) || 0;
-          const rPct = totalInputQty > 0 && qty > 0 && !row.isByProduct ? ((qty / totalInputQty) * 100).toFixed(1) : null;
+          const perKg = item ? kgPerUnit(item.unit) : null;
+          const rPct = inputKg > 0 && qty > 0 && perKg != null && !row.isByProduct ? (((qty * perKg) / inputKg) * 100).toFixed(1) : null;
           const checkId = `run-byproduct-${idx}`;
           return (
             <li
@@ -207,6 +221,7 @@ export function RunOutputsSection({
                 {row.isByProduct && (
                   <span className="rounded-md bg-warning-subtle px-2 py-1 text-xs font-semibold text-warning-text">{t('runLinesSections.byProductBadge')}</span>
                 )}
+                {item && !row.isByProduct && perKg == null && <NotMassBadge />}
               </div>
 
               {/* HPP / unit price row + by-product toggle */}

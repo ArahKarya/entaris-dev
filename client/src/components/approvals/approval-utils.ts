@@ -2,6 +2,7 @@
 
 import i18n from '@/i18n';
 import { LOCALE } from '@/lib/format';
+import { sumKg } from '@/lib/massUnits';
 
 export const fmtNum = (n: number) => n.toLocaleString(LOCALE, { maximumFractionDigits: 3 });
 export const fmtDate = (d: string) =>
@@ -85,20 +86,27 @@ export function resolvePiTotals(
 
 // Production cost summary from the payload: conversion costs and by-product value. Material is
 // valued by the server from the inventory average when the run is posted (E6-R3), so the client
-// never estimates it (a picked batch traces quantity only).
-export function prodCostSummary(payload: any): { byproductValue: number; costTotal: number; mainQty: number } {
+// never estimates it (a picked batch traces quantity only). Per-quantity costs are per kg (E6-R5):
+// `unitOf` gives each item's unit, and lines not in kg/ton/kuintal leave the basis.
+export function prodCostSummary(
+  payload: any,
+  unitOf: (itemId: string | null | undefined) => string,
+): { byproductValue: number; costTotal: number; mainQty: number } {
   const inputs: any[] = payload?.inputs ?? [];
   const outputs: any[] = payload?.outputs ?? [];
   const costs: any[] = payload?.costs ?? [];
-  const mainQty = outputs.filter((o) => !o.isByProduct).reduce((s, o) => s + Number(o.quantity ?? 0), 0);
-  const inputQty = inputs.reduce((s, i) => s + Number(i.quantity ?? 0), 0);
+  const asMass = (l: { itemId?: string | null; quantity?: unknown }) => ({ unit: unitOf(l.itemId), quantity: Number(l.quantity ?? 0) });
+  const mainOutputs = outputs.filter((o) => !o.isByProduct);
+  const mainQty = mainOutputs.reduce((s, o) => s + Number(o.quantity ?? 0), 0);
+  const inputKg = sumKg(inputs.map(asMass));
+  const mainOutputKg = sumKg(mainOutputs.map(asMass));
   const byproductValue = outputs.filter((o) => o.isByProduct).reduce((s, o) => s + Number(o.quantity ?? 0) * Number(o.unitPrice ?? 0), 0);
-  // Biaya: rate × basisQty (InputQty/OutputQty/Fixed).
+  // Biaya: rate × basis kg (InputQty/OutputQty) atau nominal (Fixed).
   let costTotal = 0;
   for (const c of costs) {
     const rate = Number(c.rate ?? 0);
-    if (c.basis === 'InputQty') costTotal += rate * inputQty;
-    else if (c.basis === 'OutputQty') costTotal += rate * mainQty;
+    if (c.basis === 'InputQty') costTotal += rate * inputKg;
+    else if (c.basis === 'OutputQty') costTotal += rate * mainOutputKg;
     else costTotal += rate; // Fixed
   }
   return { byproductValue, costTotal: Math.round(costTotal), mainQty };

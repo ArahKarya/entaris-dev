@@ -186,22 +186,22 @@ export function RunHppSummary(p: HppSummaryProps) {
 
 interface YieldSummaryProps {
   yieldPct: string;
-  mainOutputQty: number;
-  inputQty: number;
-  unit: string;
+  /** Main output and input in kg (lines in a mass unit only). */
+  mainOutputKg: number;
+  inputKg: number;
   hasByproduct: boolean;
 }
 
-export function RunYieldSummary({ yieldPct, mainOutputQty, inputQty, unit, hasByproduct }: YieldSummaryProps) {
+export function RunYieldSummary({ yieldPct, mainOutputKg, inputKg, hasByproduct }: YieldSummaryProps) {
   const { t } = useTranslation('production');
   return (
     <p role="status" className="rounded-lg bg-info-subtle px-4 py-3 text-sm text-info-text">
       <span className="font-semibold">{t('runCostSections.yieldLabel')} </span>
       {yieldPct}%
       <span className="ml-1">
-        ({mainOutputQty.toLocaleString(LOCALE, { maximumFractionDigits: 3 })}
+        ({mainOutputKg.toLocaleString(LOCALE, { maximumFractionDigits: 3 })}
         {' / '}
-        {inputQty.toLocaleString(LOCALE, { maximumFractionDigits: 3 })} {unit})
+        {inputKg.toLocaleString(LOCALE, { maximumFractionDigits: 3 })} kg)
       </span>
       {hasByproduct && <span className="ml-2 text-xs text-warning-text">{t('runCostSections.byProductExcluded')}</span>}
     </p>
