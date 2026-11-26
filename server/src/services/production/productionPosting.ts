@@ -5,7 +5,6 @@ import { journalFamilyWhere } from '../../utils/journalFamily';
 import type { CancelTrail } from '../../utils/cancelClaim';
 import type { JournalLineInput } from '../../utils/journalLineRules';
 import { systemAccounts } from '../systemAccounts';
-import { settleCogsBackfillForItem } from '../cogsBackfillService';
 import { reverseCogsSettlementsByTrigger } from '../cogsBackfillReverse';
 import { persistOeeInTx } from '../oee';
 import { buildProductionRunLineItems } from '../productionRunLines';
@@ -15,6 +14,8 @@ import { postJournal } from '../ledger/postJournal';
 import { productionDiffAccounts } from '../ledger/systemRoleAccounts';
 import { assertStockAvailable, lockInventoryRows, STOCK_INSUFFICIENT, type StockShortage } from '../inventory/stockLocks';
 import { postInbound, postOutbound, reverseDocumentMovements } from '../inventory/inventoryLedger';
+import { postReversalValueJournals } from '../inventory/reversalValueJournal';
+import { consumerDocumentList, findMovementConsumers } from '../inventory/movementConsumers';
 import {
   computeProductionCosting,
   type CostingCostLine,
@@ -33,11 +34,11 @@ import type { CostedInput } from './productionCostContext';
  * value), the actual values into computeProductionCosting, every output in through postInbound at its
  * line value (a by-product at NRV 0 included: it dilutes the average), then the journal of the same
  * amounts; the rounding rest of the plan goes to COGS. Reversal takes every row back at its own
- * value (reverseDocumentMovements).
+ * value (reverseDocumentMovements) with the value true-up of a cancel (E6-R10, PR-6.12).
  *
  * Lock order (services/inventory/stockLocks.ts): the run (submit: its PR number; edit: the run row;
  * cancel: the cancel claim), then lockProductionStockInTx once with every item of the run, old and
- * new, then the SM and JV numbers and the accounts postJournal locks.
+ * new, then the SM and JV numbers (true-up journals first) and the accounts postJournal locks.
  */
 
 type Tx = Prisma.TransactionClient;
@@ -158,6 +159,9 @@ export async function lockProductionStockInTx(
 
 export type ProductionReversalMode = 'edit' | 'cancel';
 
+/** Error code: an output of the run is the picked batch of another document (sourceMovementId). */
+export const PRODUCTION_OUTPUT_USED = 'PRODUCTION_OUTPUT_USED';
+
 export interface ReverseRunOptions {
   /** Edit and cancel word the insufficient-stock error differently. */
   mode: ProductionReversalMode;
@@ -180,25 +184,52 @@ function outputUsedError(mode: ProductionReversalMode, s: StockShortage): Busine
   );
 }
 
+const isInbound = (type: string) => type === 'In' || type === 'AdjustmentIn';
+
 /**
- * Takes the run's active stock movements back through the value ledger, each at its own quantity
- * and value_delta (reverseDocumentMovements): the inputs return the value they took out, the outputs
- * take back the value they put in, which is what the voided journal carried, so book = GL.
- * Reversing the outputs must not drive stock negative at the movement's warehouse (lines of one item
- * summed) unless bypassed, which is logged. An output whose item went out since it was received is
- * refused with REVERSAL_NEEDS_TRUE_UP (value true-up of a run, PR-6.12), also one received at value
- * 0 (a by-product at NRV 0) that diluted the average the later sales were valued at; an edit is
- * refused in its own words. Call it under lockProductionStockInTx.
+ * Refuses an edit or cancel of a run whose output another document picked as its batch
+ * (movementConsumers.ts): the reversal would leave that document pointing at a cancelled batch.
+ * Not covered by the negative-stock bypass. The refusal names the documents.
  */
-export async function reverseRunMovements(tx: Tx, runId: string, opts: ReverseRunOptions): Promise<void> {
+async function assertOutputBatchesUnused(
+  tx: Tx,
+  run: RunRef,
+  outputIds: readonly string[],
+  mode: ProductionReversalMode,
+): Promise<void> {
+  const consumers = await findMovementConsumers(tx, outputIds);
+  if (consumers.length === 0) return;
+  const refs = consumerDocumentList(consumers);
+  throw new BusinessError(
+    mode === 'edit'
+      ? `Tidak dapat mengedit produksi ${run.runNumber}: hasil produksinya sudah dipakai sebagai batch di transaksi lain (${refs}). Batalkan transaksi tersebut dulu.`
+      : `Tidak dapat membatalkan produksi ${run.runNumber}: hasil produksinya sudah dipakai sebagai batch di transaksi lain (${refs}). Batalkan transaksi tersebut dulu.`,
+    PRODUCTION_OUTPUT_USED,
+  );
+}
+
+/**
+ * Takes the run's active stock movements back through the value ledger (reverseDocumentMovements
+ * with trueUp 'replay' and sweepAtZero), then journals the value true-ups (postReversalValueJournals):
+ * the inputs return the value they took out and the outputs take back the value they put in, which
+ * is what the voided journal carried; when goods of an item went out since, what its row changed in
+ * their value comes back against COGS on the day of the reversal (owner decision #3), and value left
+ * at zero stock is swept to COGS. Those journals are numbered JV-YYYYMM-NNNN, not JV-<run>-*, so a
+ * later edit or cancel of the run does not void them, and the true-up rows (Revaluation, same
+ * document) are not reversed again. An output another document picked as its batch refuses first
+ * (PRODUCTION_OUTPUT_USED). Reversing the outputs must not drive stock negative at the movement's
+ * warehouse (lines of one item summed) unless bypassed, which is logged. Call it under
+ * lockProductionStockInTx.
+ */
+export async function reverseRunMovements(tx: Tx, run: RunRef, opts: ReverseRunOptions): Promise<void> {
   const movements = await tx.stockMovement.findMany({
-    where: { referenceType: PRODUCTION_REFERENCE, referenceId: runId, isCancelled: false },
+    where: { referenceType: PRODUCTION_REFERENCE, referenceId: run.id, isCancelled: false },
   });
-  const isIn = (type: string) => type === 'In' || type === 'AdjustmentIn';
+  const outputs = movements.filter((m) => isInbound(m.movementType));
+  await assertOutputBatchesUnused(tx, run, outputs.map((m) => m.id), opts.mode);
   await assertStockAvailable(
     tx,
-    movements.filter((m) => isIn(m.movementType))
-      .map((m) => ({ itemId: m.itemId, warehouseId: m.warehouseId, quantity: m.quantity.toString() })),
+    outputs.map((m) => ({ itemId: m.itemId, warehouseId: m.warehouseId, quantity: m.quantity.toString() })),
     {
       context: `productionRun.${opts.mode}`,
       userId: opts.userId,
@@ -207,7 +238,10 @@ export async function reverseRunMovements(tx: Tx, runId: string, opts: ReverseRu
       error: (s) => outputUsedError(opts.mode, s),
     },
   );
-  await reverseDocumentMovements(tx, { referenceType: PRODUCTION_REFERENCE, referenceId: runId }, { userId: opts.userId, forEdit: opts.mode === 'edit' });
+  const reversed = await reverseDocumentMovements(tx, { referenceType: PRODUCTION_REFERENCE, referenceId: run.id }, {
+    userId: opts.userId, trueUp: 'replay', sweepAtZero: true, forEdit: opts.mode === 'edit',
+  });
+  await postReversalValueJournals(tx, reversed, { userId: opts.userId, documentLabel: `Produksi ${run.runNumber}` });
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -308,12 +342,16 @@ export interface ProductionEffectsInput {
   revision: boolean;
 }
 
-/** Puts every output into stock through postInbound at its line value, then settles earlier negative-stock sales of it. */
+/**
+ * Puts every output into stock through postInbound at its line value. The legacy auto-settlement of
+ * earlier negative-stock sales (cogsBackfillService) no longer runs here (owner decision #6); the
+ * settlements older runs triggered are still reversed with them (reverseProductionEffectsInTx).
+ */
 async function receiveOutputs(tx: Tx, ctx: MovementContext, input: ProductionEffectsInput, costing: ProductionCosting): Promise<void> {
   for (let i = 0; i < input.outputs.length; i++) {
     const output = input.outputs[i]!;
     const { totalValue, unitCostLoaded } = costing.outputLines[i]!;
-    const posted = await postInbound(tx, {
+    await postInbound(tx, {
       ...movementFields(ctx),
       itemId: output.itemId,
       movementType: 'In',
@@ -321,21 +359,12 @@ async function receiveOutputs(tx: Tx, ctx: MovementContext, input: ProductionEff
       value: totalValue,
       unitCostLoaded,
     });
-    await settleCogsBackfillForItem(tx, {
-      itemId: output.itemId,
-      qtyAvailable: output.quantity,
-      unitCostNow: posted.unitCost.toNumber(),
-      userId: input.userId,
-      settleDate: input.date,
-      source: { type: PRODUCTION_REFERENCE, refId: ctx.run.id, refNo: ctx.run.runNumber },
-    });
   }
 }
 
 /**
  * Posts a run's effects in the ledger order of the header: inputs out (valued by the ledger), the
- * costing of those values, outputs in at their line values (settling earlier negative-stock sales of
- * the output), then one journal through postJournal of the same amounts. A plan with no value posts
+ * costing of those values, outputs in at their line values, then one journal through postJournal of the same amounts. A plan with no value posts
  * no journal. Returns the costing, which the caller persists.
  */
 export async function postProductionEffectsInTx(tx: Tx, input: ProductionEffectsInput): Promise<ProductionCosting> {
@@ -395,15 +424,15 @@ export interface ReverseProductionOptions extends ReverseRunOptions {
 }
 
 /**
- * Undoes a run's effects for an edit or a cancel: reverse the COGS auto-settlements it triggered,
- * take its movements back at their own values through the ledger (the averages follow from the
- * restored stock_value; no replay), then void its journals (JV-<run> and its revisions, balances
- * reversed per line).
+ * Undoes a run's effects for an edit or a cancel: reverse the legacy COGS auto-settlements it
+ * triggered, take its movements back at their own values through the ledger with the value true-up
+ * (reverseRunMovements; an edit trues up only here, its new rows are posted afresh), then void its
+ * journals (JV-<run> and its revisions, balances reversed per line; the true-up journals stay).
  */
 export async function reverseProductionEffectsInTx(tx: Tx, run: RunRef, opts: ReverseProductionOptions): Promise<void> {
   // The COGS settlements the run triggered first: they were posted on the book its outputs left.
   await reverseCogsSettlementsByTrigger(tx, PRODUCTION_REFERENCE, run.id);
-  await reverseRunMovements(tx, run.id, opts);
+  await reverseRunMovements(tx, run, opts);
   await cancelJournalsInTx(tx, await findDocumentJournals(tx, productionJournalBase(run.runNumber)), {
     label: 'produksi',
     trail: opts.trail,

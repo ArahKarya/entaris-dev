@@ -7,7 +7,8 @@
  *   without the receipt the 8.000 kg would have gone out past zero with no cost, so the value replay
  *   refuses it (TRUE_UP_UNEXPLAINED, until PR-6.6) and nothing changes;
  * - production run cancel: the same through the body and through ?allowNegativeStock=true (the
- *   output went out since, so with the capability the value ledger refuses it too, until PR-6.12);
+ *   output went out since from no stock before, so with the capability the value true-up refuses
+ *   it too: TRUE_UP_UNEXPLAINED, until PR-6.6);
  * - production run resubmit with the bypass: 403 and the request stays in NeedsRevision without the
  *   capability, Pending with it.
  *
@@ -23,7 +24,7 @@ import { createFiscalYear } from '../helpers/periodFixture';
 import { createCapUser } from '../helpers/rbacFixture';
 import { mapProductionLeafAccounts } from '../helpers/productionFixture';
 import { systemAccounts } from '../../services/systemAccounts';
-import { REVERSAL_NEEDS_TRUE_UP, TRUE_UP_UNEXPLAINED } from '../../services/inventory/inventoryLedger';
+import { TRUE_UP_UNEXPLAINED } from '../../services/inventory/inventoryLedger';
 
 const state = vi.hoisted(() => ({ tx: null as Tx | null }));
 vi.mock('../../lib/prisma', () => ({ prisma: txPrismaProxy(state) }));
@@ -217,18 +218,19 @@ d('production run cancel with the negative-stock bypass', () => {
     });
   });
 
-  it('lets a holder of inventory.negative_stock past the stock check; the value ledger then refuses', async () => {
+  it('lets a holder of inventory.negative_stock past the stock check; the value true-up then refuses', async () => {
     await inRollback(async (tx) => {
       const { warehouseId, clerk, admin } = await setup(tx);
       const { run, output } = await usedRun(tx, warehouseId, clerk);
 
-      // 50 kg of the output went out since: on the value ledger taking its value back needs a value
-      // true-up (PR-6.12), so the cancel is refused until then and nothing changes.
+      // 50 kg of the output went out since and the item held nothing before the run: the replayed
+      // true-up of the cancel (PR-6.12) would send those 50 kg out past zero, a stock <= 0 window the
+      // real history did not have, so it is refused until PR-6.6 and nothing changes.
       const r = await callRoute(productionRunsRouter, 'put', '/:id/cancel', {
         params: { id: run.id }, query: { allowNegativeStock: 'true' }, body: { negativeStockReason: REASON }, userId: admin.userId, role: admin.role,
       });
       expect(r.status, JSON.stringify(r.body)).toBe(409);
-      expect(r.body.code).toBe(REVERSAL_NEEDS_TRUE_UP);
+      expect(r.body.code).toBe(TRUE_UP_UNEXPLAINED);
       expect((await tx.productionRun.findUniqueOrThrow({ where: { id: run.id } })).isCancelled).toBe(false);
       expect(await stockOf(tx, output.id, warehouseId)).toEqual({ item: 10, warehouse: 10 });
     });
