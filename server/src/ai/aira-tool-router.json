@@ -16285,7 +16285,8 @@
         "400 JOURNAL_ALREADY_REVERSED: eksekusi ProductionRunEdit ditolak karena salah satu jurnal run sudah dibalik dengan jurnal lain; periksa/batalkan jurnal pembaliknya dulu, pengajuan tetap Pending",
         "400 MOVEMENT_SOURCE_BATCH_INVALID: eksekusi ProductionRun/ProductionRunEdit ditolak karena batch sumber input ke-N tidak ditemukan, milik item lain, sudah dibatalkan, atau bukan stok masuk; minta pengaju memilih batch masuk aktif item yang sama, pengajuan tetap Pending",
         "400 ACCOUNT_INACTIVE / ACCOUNT_GROUP: eksekusi ProductionRun/ProductionRunEdit ditolak karena akun persediaan item (atau akun INVENTORY bawaan), akun COGS, atau akun PRODUCTION_CONVERSION yang dipakai jurnal tidak aktif atau akun grup; aktifkan akun, ganti akun item, atau petakan peran ke akun detail di Akun Sistem, pengajuan tetap Pending",
-        "409 REVERSAL_NEEDS_TRUE_UP: eksekusi ProductionRunEdit ditolak karena output run itu (juga produk samping bernilai 0) sudah keluar sejak diterima; nilai persediaan perlu dikoreksi akuntan (koreksi otomatis belum tersedia), pengajuan tetap Pending"
+        "400 PRODUCTION_OUTPUT_USED: eksekusi ProductionRunEdit ditolak karena output run itu sudah dipilih sebagai batch dokumen lain yang aktif (pesan menyebut nomornya); batalkan dokumen itu dulu, pengajuan tetap Pending",
+        "409 TRUE_UP_PRE_BASELINE / TRUE_UP_UNEXPLAINED: eksekusi ProductionRunEdit ditolak karena koreksi nilai persediaan pembalikan run tidak bisa dihitung otomatis (gerakan dari sebelum buku nilai, atau riwayat stok tidak menjelaskan stoknya); koreksi lewat jurnal manual akuntan, pengajuan tetap Pending"
       ],
       "related": [
         "appr_request_get",
@@ -31047,7 +31048,7 @@
       "level": 1,
       "phase": 1,
       "draftCapable": true,
-      "postingEffect": "Cabang bypass (Admin): stok input/output lama dibalik persis sebesar nilainya di buku nilai persediaan (ditolak 409 REVERSAL_NEEDS_TRUE_UP bila output, juga produk samping bernilai 0, sudah keluar sejak diterima; berlaku juga untuk edit header saja seperti mesin, shift, atau catatan), jurnal lama dibatalkan, stok & jurnal baru diposting (input dinilai dari buku nilai) (JV-<runNo>-R<n>: DR persediaan output / CR persediaan input; selisih ke CR akun terpetakan PRODUCTION_CONVERSION (bawaan 5.12 Biaya Konversi Dibebankan) atau CR/DR akun terpetakan COGS). Cabang non-bypass: hanya membuat ApprovalRequest ProductionRunEdit (belum ada efek) - efek terjadi saat disetujui.",
+      "postingEffect": "Cabang bypass (Admin): stok input/output lama dibalik persis sebesar nilainya di buku nilai persediaan, dengan koreksi nilai otomatis (true-up) bila barangnya sudah keluar sejak run diposting: jurnal JV-YYYYMM-NNNN bertanggal hari edit, Persediaan lawan COGS, tidak ikut dibatalkan edit berikutnya (berlaku juga untuk edit header saja seperti mesin, shift, atau catatan); jurnal lama dibatalkan, stok & jurnal baru diposting (input dinilai dari buku nilai) (JV-<runNo>-R<n>: DR persediaan output / CR persediaan input; selisih ke CR akun terpetakan PRODUCTION_CONVERSION (bawaan 5.12 Biaya Konversi Dibebankan) atau CR/DR akun terpetakan COGS). Cabang non-bypass: hanya membuat ApprovalRequest ProductionRunEdit (belum ada efek) - efek terjadi saat disetujui.",
       "confirm_template": "Edit Data Produksi {id}? Stok, WAC, dan jurnal akan direvisi (non-Admin: masuk antrian persetujuan).",
       "accessNote": "Role tanpa capability approval.bypass hanya mengantrekan permintaan edit; satu pengajuan Pending per run (409 bila sudah ada).",
       "prerequisites": [
@@ -31065,7 +31066,10 @@
         "400 JOURNAL_ALREADY_REVERSED: salah satu jurnal run sudah dibalik dengan jurnal lain; periksa/batalkan jurnal pembaliknya dulu, tidak ada yang berubah (juga saat disetujui; pengajuan tetap Pending)",
         "400 MOVEMENT_SOURCE_BATCH_INVALID: batch sumber input ke-N tidak ditemukan, milik item lain, sudah dibatalkan, atau bukan stok masuk; pilih batch masuk aktif item yang sama (juga saat disetujui; pengajuan tetap Pending)",
         "400 ACCOUNT_INACTIVE / ACCOUNT_GROUP: akun persediaan item (atau akun INVENTORY bawaan), akun COGS, atau akun PRODUCTION_CONVERSION yang dipakai jurnal revisi tidak aktif atau akun grup; aktifkan akun, ganti akun item, atau petakan peran ke akun detail di Akun Sistem (juga saat disetujui; pengajuan tetap Pending)",
-        "409 REVERSAL_NEEDS_TRUE_UP: output run ini (juga produk samping bernilai 0) sudah keluar sejak diterima, dari gudang dan dokumen mana pun; edit ditolak (juga edit header saja: mesin, shift, catatan) sampai koreksi nilai otomatis tersedia, tidak ada yang berubah (juga saat disetujui; pengajuan tetap Pending)"
+        "400 PRODUCTION_OUTPUT_USED: output run ini sudah dipilih sebagai batch (sourceMovementId) oleh dokumen lain yang aktif; pesan menyebut nomor dokumennya, batalkan dokumen itu dulu (juga saat disetujui; pengajuan tetap Pending)",
+        "409 TRUE_UP_PRE_BASELINE: gerakan stok run ini dicatat sebelum buku nilai dirilis (termasuk nilai awalnya, walau bertanggal sesudahnya) dan barangnya sudah ikut keluar; edit ditolak, koreksi nilainya lewat jurnal manual akuntan (juga saat disetujui; pengajuan tetap Pending)",
+        "409 TRUE_UP_UNEXPLAINED: riwayat gerakan stok item tidak menjelaskan stok dan nilainya saat ini, atau tanpa gerakan run ini barang yang keluar sesudahnya melebihi stok (stok minus); koreksi nilai tidak bisa dihitung otomatis, hubungi akuntan (juga saat disetujui; pengajuan tetap Pending)",
+        "400 PERIOD_LOCKED / PERIOD_CLOSED: hari edit (tanggal jurnal koreksi nilai) di periode terkunci atau tahun buku tertutup, bila pembalikan butuh koreksi nilai"
       ],
       "related": [
         "prod_run_get",
@@ -31077,7 +31081,7 @@
       "group": "Stok & Produksi",
       "toolset": "produksi",
       "module": "production",
-      "desc": "Membatalkan Data Produksi yang sudah diposting: semua pergerakan stok dibalik, tiap baris persis sebesar nilainya di buku nilai persediaan (rata-rata mengikuti nilai buku, tidak dihitung ulang dari riwayat; ditolak 409 REVERSAL_NEEDS_TRUE_UP bila output, juga produk samping bernilai 0, sudah keluar sejak diterima), jurnal JV-<runNo> dan revisinya JV-<runNo>-R<n> dibatalkan (JV-<runNo>0 milik run lain tidak tersentuh) dengan pembatal tercatat, run ditandai batal. Bypass stok minus (allowNegativeStock di body atau query) butuh alasan minimal 10 karakter dan capability inventory.negative_stock.",
+      "desc": "Membatalkan Data Produksi yang sudah diposting: semua pergerakan stok dibalik, tiap baris persis sebesar nilainya di buku nilai persediaan (bila barangnya sudah keluar sejak run diposting, selisih nilainya dikoreksi otomatis ke COGS pada hari pembatalan; ditolak bila output run sudah dipilih sebagai batch dokumen lain), jurnal JV-<runNo> dan revisinya JV-<runNo>-R<n> dibatalkan (JV-<runNo>0 milik run lain tidak tersentuh) dengan pembatal tercatat, run ditandai batal. Bypass stok minus (allowNegativeStock di body atau query) butuh alasan minimal 10 karakter dan capability inventory.negative_stock.",
       "risk": "critical",
       "roles": [
         "Admin",
@@ -31129,7 +31133,7 @@
       "level": 1,
       "phase": 1,
       "draftCapable": false,
-      "postingEffect": "Stok input dikembalikan dan stok output dikurangi, masing-masing persis sebesar nilainya di buku nilai persediaan (ditolak bila stok output tidak cukup kecuali allowNegativeStock); rata-rata mengikuti nilai buku; jurnal produksi Cancelled dan saldo akun dibalik per baris jurnal. Ditolak 409 REVERSAL_NEEDS_TRUE_UP bila output (juga produk samping bernilai 0, yang ikut menurunkan rata-rata) sudah keluar sejak diterima, juga lewat bypass stok minus.",
+      "postingEffect": "Stok input dikembalikan dan stok output dikurangi, masing-masing persis sebesar nilainya di buku nilai persediaan (ditolak bila stok output tidak cukup kecuali allowNegativeStock); rata-rata mengikuti nilai buku. Bila barang item output (juga produk samping bernilai 0) atau input sudah keluar sejak run diposting, selisih nilai yang ikut keluar dikoreksi otomatis (true-up, hasil replay gerakan stok item sejak nilai awal buku nilai): satu jurnal JV-YYYYMM-NNNN per gerakan yang dibalik, bertanggal hari pembalikan, DR/CR Persediaan item lawan akun terpetakan COGS, plus baris Revaluation di run ini; sisa nilai saat stok jadi 0 ikut disapu ke COGS di jurnal yang sama. Jurnal true-up tidak berawalan JV-<runNo>, jadi tidak ikut dibatalkan edit atau pembatalan berikutnya. Jurnal produksi JV-<runNo> dan revisinya Cancelled, saldo akun dibalik per baris jurnal.",
       "confirm_template": "Batalkan Data Produksi {id}? Stok dan jurnal produksi akan dibalik.",
       "prerequisites": [
         "User memiliki capability doc.cancel.",
@@ -31145,7 +31149,10 @@
         "400 PERIOD_CLOSED: tahun buku dokumen atau jurnalnya tertutup (pesan menyebut produksi), koreksi lewat jurnal manual di periode berjalan",
         "400 JOURNAL_ALREADY_REVERSED: salah satu jurnal produksi sudah dibalik dengan jurnal lain; periksa/batalkan jurnal pembaliknya dulu, tidak ada yang berubah",
         "400 PERIOD_LOCKED: tanggal dokumen pada atau sebelum tanggal kunci periode bulanan (period_lock_get); minta pemegang hak period.lock memundurkan kunci",
-        "409 REVERSAL_NEEDS_TRUE_UP: output run ini (juga produk samping bernilai 0) sudah keluar sejak diterima, dari gudang dan dokumen mana pun (juga lewat bypass stok minus); nilai persediaan perlu dikoreksi akuntan (koreksi otomatis belum tersedia)"
+        "400 PRODUCTION_OUTPUT_USED: output run ini sudah dipilih sebagai batch (sourceMovementId) oleh dokumen lain yang aktif (produksi lain, mutasi keluar, transfer, Invoice penjualan); pesan menyebut nomor dokumennya. Batalkan dokumen itu dulu; bypass stok minus tidak berlaku",
+        "409 TRUE_UP_PRE_BASELINE: gerakan stok run ini dicatat sebelum buku nilai dirilis (termasuk nilai awalnya, walau bertanggal sesudahnya) dan barangnya sudah ikut keluar; koreksi nilainya lewat jurnal manual akuntan",
+        "409 TRUE_UP_UNEXPLAINED: riwayat gerakan stok item tidak menjelaskan stok dan nilainya saat ini, atau tanpa gerakan run ini barang yang keluar sesudahnya melebihi stok (stok minus); koreksi nilai tidak bisa dihitung otomatis, hubungi akuntan",
+        "400 PERIOD_LOCKED / PERIOD_CLOSED: hari pembalikan (tanggal jurnal koreksi nilai) di periode terkunci atau tahun buku tertutup, bila pembalikan butuh koreksi nilai"
       ],
       "related": [
         "prod_run_get"
