@@ -53,6 +53,7 @@
     "manualNamePlaceholder": "or enter a name...",
     "targetWarehouse": "Destination warehouse",
     "pickWarehouse": "Select warehouse...",
+    "fromSttLocked": "Item and warehouse follow the goods receipt.",
     "vehicleNo": "Vehicle no.",
     "notes": "Notes",
     "quality": "Quality",
