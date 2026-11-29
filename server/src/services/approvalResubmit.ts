@@ -12,6 +12,11 @@ import { BusinessError } from '../utils/errors';
 import { STALE_STATUS } from '../utils/cancelClaim';
 import { APPROVAL_ALREADY_DECIDED } from './approvalClaim';
 import { assertCostBasesHaveMass, PRODUCTION_BASIS_NO_MASS } from './production/productionCosting';
+import {
+  PRODUCTION_COST_ADHOC_FORBIDDEN,
+  PRODUCTION_COST_STANDARD_INVALID,
+  resolveRunConversionCosts,
+} from './production/productionCostContext';
 import { sumKg } from '../utils/massUnits';
 
 type Db = Prisma.TransactionClient | typeof prisma;
@@ -75,6 +80,26 @@ export async function productionRunResubmitAllowed(role: string, documentType: s
   if (documentType !== 'ProductionRun') return true;
   const allowNegativeStock = (rawPayload as { allowNegativeStock?: unknown } | null)?.allowNegativeStock === true;
   return !(await negativeStockBypassDenied(role, allowNegativeStock));
+}
+
+// A resubmitted production run's cost lines must name valid standards, and a line without one needs
+// the resubmitter to hold production.cost_adhoc (E6-R6), as when posting a draft; the approval checks
+// again with the approver's right. Returns the refusal (400 PRODUCTION_COST_STANDARD_INVALID or 403
+// PRODUCTION_COST_ADHOC_FORBIDDEN) for the route to answer with, null when the payload passes or is
+// not a production run. Call it after resubmitAmount accepted the payload.
+export async function productionRunResubmitCostError(
+  db: Db, documentType: string, rawPayload: unknown, userId: string,
+): Promise<BusinessError | null> {
+  if (documentType !== 'ProductionRun') return null;
+  const parsed = CreateProductionRunSchema.safeParse(rawPayload);
+  if (!parsed.success) return null;
+  try {
+    await resolveRunConversionCosts(db, parsed.data, { actingUserId: userId });
+    return null;
+  } catch (e) {
+    if (e instanceof BusinessError && (e.code === PRODUCTION_COST_STANDARD_INVALID || e.code === PRODUCTION_COST_ADHOC_FORBIDDEN)) return e;
+    throw e;
+  }
 }
 
 // Stores the corrected payload (as sent, not the parsed copy) and sends the request back to Pending.

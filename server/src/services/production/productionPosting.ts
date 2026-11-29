@@ -500,6 +500,32 @@ export async function persistProductionRunHeaderDetails(
   }
 }
 
+/** audit_trail action of a run posted with cost lines that had no master standard (E6-R6). */
+export const PRODUCTION_COST_ADHOC_AUDIT_ACTION = 'PRODUCTION_COST_ADHOC';
+
+/**
+ * One audit_trail row per posting that used production.cost_adhoc, under the user whose right it
+ * was (the poster, or the approver of a queued run). Lines an edit kept as stored are not in `lines`.
+ */
+export async function recordAdhocCostAudit(
+  tx: Tx,
+  args: { run: RunRef; actingUserId: string; lines: ReadonlyArray<CostingCostLine> },
+): Promise<void> {
+  if (args.lines.length === 0) return;
+  await tx.auditLog.create({
+    data: {
+      userId: args.actingUserId,
+      action: PRODUCTION_COST_ADHOC_AUDIT_ACTION,
+      entityType: 'ProductionRun',
+      entityId: args.run.id,
+      newValues: {
+        runNumber: args.run.runNumber,
+        lines: args.lines.map((c) => ({ description: c.description, costSide: c.costSide, basis: c.basis, rate: c.rate })),
+      },
+    },
+  });
+}
+
 /**
  * Persists what the run records besides its stock and journal: line items, cost component
  * snapshots, OEE rows (quality/output derived from the item lines), the yield and HPP breakdown on

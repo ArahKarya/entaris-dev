@@ -7,7 +7,8 @@ import { decideApproval } from '../services/approvalDecision';
 import { buildApprovalComparison, isEditDocumentType, findPendingForTarget } from '../services/approvalEditRequests';
 import { loadApprovalLookups } from '../services/approvalContextLookups';
 import { parseApprovalCheckQuery } from '../utils/approvalCheckQuery';
-import { applyResubmit, productionRunResubmitAllowed, resubmitAmount } from '../services/approvalResubmit';
+import { applyResubmit, productionRunResubmitAllowed, productionRunResubmitCostError, resubmitAmount } from '../services/approvalResubmit';
+import { PRODUCTION_COST_ADHOC_FORBIDDEN } from '../services/production/productionCostContext';
 import { negativeStockForbiddenBody } from '../utils/negativeStockGate';
 import { purchaseInvoiceTotalsView } from '../services/purchaseInvoiceCalc';
 import { CreatePurchaseInvoiceBaseSchema } from '../utils/schemas';
@@ -283,8 +284,11 @@ router.post('/requests', async (req: AuthRequest, res) => {
 });
 
 // HTTP status of a failed decision: 409 when another decision got there first (STALE_STATUS) or
-// still holds the request (APPROVAL_BUSY); every other failure, PERIOD_LOCKED included, stays 400.
-function decisionStatus(code: string | undefined): 400 | 409 {
+// still holds the request (APPROVAL_BUSY); 403 when the approver lacks a right the document needs
+// (an ad-hoc production cost line, PRODUCTION_COST_ADHOC_FORBIDDEN); every other failure,
+// PERIOD_LOCKED included, stays 400.
+function decisionStatus(code: string | undefined): 400 | 403 | 409 {
+  if (code === PRODUCTION_COST_ADHOC_FORBIDDEN) return 403;
   return code === STALE_STATUS || code === APPROVAL_BUSY ? 409 : 400;
 }
 
@@ -352,6 +356,8 @@ router.put('/requests/:id/resubmit', async (req: AuthRequest, res) => {
     if (!(await productionRunResubmitAllowed(req.user!.role, request.documentType, rawPayload))) {
       return res.status(403).json(negativeStockForbiddenBody());
     }
+    const costError = await productionRunResubmitCostError(prisma, request.documentType, rawPayload, req.user!.userId);
+    if (costError) return res.status(costError.status).json({ error: costError.message, code: costError.code });
 
     const updated = await applyResubmit(prisma, request.id, rawPayload, priced.amount);
     logger.info({ requestId: request.id, by: req.user!.userId }, 'Approval resubmitted');

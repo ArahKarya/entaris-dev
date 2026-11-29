@@ -6,6 +6,7 @@ import { BusinessError } from '../utils/errors';
 import { assertPeriodOpen, assertPeriodsOpen } from '../utils/periodGuard';
 import { sumKg } from '../utils/massUnits';
 import { assertCostBasesHaveMass, type CostingCostLine } from './production/productionCosting';
+import { resolveRunConversionCosts, type ScopedRunBody } from './production/productionCostContext';
 import { approvalsLink, GATED_LABELS, type GatedDocumentType } from './approvalGate';
 import { notifyAdmins } from './notificationService';
 
@@ -272,7 +273,7 @@ export async function findPendingForTarget(db: Db, documentType: EditDocumentTyp
 
 export type QueueEditResult =
   | { ok: true; status: 202; body: { pendingApproval: true; request: unknown; message: string } }
-  | { ok: false; status: 400 | 404 | 409; error: string; code?: string };
+  | { ok: false; status: 400 | 403 | 404 | 409; error: string; code?: string };
 
 /**
  * Validasi target di waktu request + tolak duplikat Pending + simpan antrian
@@ -286,13 +287,14 @@ export async function queueEditApproval(
   let prepared: { number: string; before: object; amount: number; summary: string };
   try {
     prepared = documentType === 'ProductionRunEdit'
-      ? await prepareProductionEdit(db, targetId, body)
+      ? await prepareProductionEdit(db, targetId, body, userId)
       : await prepareInvoiceRevise(db, targetId, body);
   } catch (e) {
     if (e instanceof BusinessError) {
       // A missing fiscal year is a 400 with its code, not a missing target.
       const notFound = !e.code && /tidak ditemukan/i.test(e.message);
-      return { ok: false, status: notFound ? 404 : 400, error: e.message, ...(e.code ? { code: e.code } : {}) };
+      const status = e.status === 403 ? 403 : notFound ? 404 : 400;
+      return { ok: false, status, error: e.message, ...(e.code ? { code: e.code } : {}) };
     }
     throw e;
   }
@@ -335,13 +337,14 @@ export async function queueEditApproval(
   };
 }
 
-async function prepareProductionEdit(db: Db, runId: string, rawBody: Body) {
+async function prepareProductionEdit(db: Db, runId: string, rawBody: Body, userId: string) {
   const body = rawBody as ProdBody;
   const run = await db.productionRun.findUnique({
     where: { id: runId },
     select: {
       runNumber: true, date: true, fiscalYearId: true, isCancelled: true, computedHpp: true,
       items: { select: { itemId: true, lineType: true, quantity: true, item: { select: { name: true } } } },
+      runCosts: { select: { standardId: true, description: true, costSide: true, basis: true, rate: true, costAccountId: true } },
     },
   });
   if (!run) throw new BusinessError('Data proses produksi tidak ditemukan.');
@@ -362,6 +365,12 @@ async function prepareProductionEdit(db: Db, runId: string, rawBody: Body) {
     inputs: (body.inputs ?? []).map((i) => ({ unit: unitOf.get(String(i.itemId)) ?? null, quantity: num(i.quantity) })),
     outputs: (body.outputs ?? []).map((o) => ({ unit: unitOf.get(String(o.itemId)) ?? null, quantity: num(o.quantity), isByProduct: o.isByProduct === true })),
     costs: (body.costs ?? []).map((c) => ({ basis: c.basis as CostingCostLine['basis'], description: String(c.description ?? '') })),
+  });
+  // Standards and the sender's production.cost_adhoc right (E6-R6); the approval checks the
+  // approver's. A stored cost line sent back unchanged keeps its rate, as the edit does.
+  await resolveRunConversionCosts(db, rawBody as unknown as ScopedRunBody, {
+    actingUserId: userId,
+    storedCosts: run.runCosts,
   });
   const amount = round(sumKg((body.inputs ?? []).map((i) => ({ unit: unitOf.get(String(i.itemId)), quantity: num(i.quantity) }))).toNumber());
   return { number: run.runNumber, before, amount, summary: `${amount.toLocaleString('id-ID')} kg input baru` };

@@ -32,6 +32,7 @@ import { ACCOUNT_MAPPING_MISSING } from '../../types/systemAccounts';
 import { ACCOUNT_GROUP, ACCOUNT_INACTIVE } from '../../services/ledger/accountGuard';
 import { BusinessError } from '../../utils/errors';
 import { seedStock } from '../helpers/inventoryFixture';
+import { createCostStandard } from '../helpers/productionFixture';
 
 const hasDb = !!process.env.DATABASE_URL;
 const d = hasDb ? describe : describe.skip;
@@ -167,7 +168,7 @@ async function gainRun(tx: Tx) {
       warehouseId: wh.id,
       inputs: [{ itemId: input.id, quantity: 60 }],
       outputs: [{ itemId: output.id, quantity: 60, unitPrice: 20_000 }],
-      costs: [{ description: 'IT conversion', costSide: 'InputSide', basis: 'Fixed', rate: 30_000 }],
+      costs: [await createCostStandard(tx, { name: 'IT conversion', basis: 'Fixed', rate: 30_000 })],
     } as any,
     userId,
   );

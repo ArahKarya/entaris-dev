@@ -4,9 +4,9 @@ import { cancelTrail } from '../utils/cancelClaim';
 import { assertPeriodOpen, assertPeriodsOpen } from '../utils/periodGuard';
 import { resolveWarehouseId } from '../utils/warehouseStock';
 import { logger } from '../lib/logger';
-import type { SubmitProductionRunInput } from './productionRunSubmit';
-import { dropBackfilledOutputPrices, runValueUnchanged } from './productionRunLines';
-import { loadProductionCostContext } from './production/productionCostContext';
+import type { ProductionPostingActor, SubmitProductionRunInput } from './productionRunSubmit';
+import { dropBackfilledOutputPrices, runValueUnchanged, type RunValueSnapshot } from './productionRunLines';
+import { loadProductionCostContext, resolveConversionCosts } from './production/productionCostContext';
 import {
   clearProductionRunDetails,
   clearProductionRunHeaderDetails,
@@ -14,6 +14,7 @@ import {
   persistProductionRunDetails,
   persistProductionRunHeaderDetails,
   postProductionEffectsInTx,
+  recordAdhocCostAudit,
   reverseProductionEffectsInTx,
 } from './production/productionPosting';
 
@@ -54,13 +55,17 @@ const sumQty = (lines: ReadonlyArray<{ quantity: number }>) => lines.reduce((s, 
  * JV-{runNumber}-R{n}: its outputs are received again at the edit, so when goods of an output went
  * out since, the true-up and the new rows set the average from the edit's book. Cancelled runs
  * are rejected. Balances move per journal line, through the cancel model and postJournal.
+ * Conversion cost lines are costed at their standard's rate, except a stored line sent back
+ * unchanged, which keeps its stored rate (E6-R6).
  */
 export async function editProductionRunInTx(
   tx: Tx,
   runId: string,
   submitted: SubmitProductionRunInput,
   userId: string,
+  actor: ProductionPostingActor = {},
 ) {
+  const actingUserId = actor.actingUserId ?? userId;
   // Lock order (productionPosting.ts): the run row first, so a concurrent cancel or edit of the
   // same run waits here and then sees its outcome, then the items.
   await tx.$queryRaw`SELECT id FROM production_runs WHERE id = ${runId} FOR UPDATE`;
@@ -82,7 +87,11 @@ export async function editProductionRunInTx(
     select: { sourceMovementId: true },
   });
   const keepBatchIds = new Set(oldBatchLines.map((l) => l.sourceMovementId!));
-  const body: SubmitProductionRunInput = {
+  const storedCosts = await tx.productionRunCost.findMany({
+    where: { productionRunId: runId },
+    select: { standardId: true, description: true, costSide: true, basis: true, rate: true, costAccountId: true },
+  });
+  const sentBody: SubmitProductionRunInput = {
     ...submitted,
     outputs: dropBackfilledOutputPrices(
       submitted.outputs,
@@ -93,18 +102,26 @@ export async function editProductionRunInTx(
 
   // Old journals and auto-settle are voided and new ones posted on body.date: both periods must be
   // open. Checked before anything is reversed, and again here when an approved edit is executed.
-  const txDate = new Date(body.date);
+  const txDate = new Date(sentBody.date);
   if (isNaN(txDate.getTime())) throw new BusinessError('Format tanggal tidak valid.');
   await assertPeriodsOpen(tx, [{ date: oldRun.date }, { fiscalYearId: oldRun.fiscalYearId, date: oldRun.date }], 'produksi');
   const fiscalYear = await assertPeriodOpen(tx, { date: txDate }, 'produksi');
 
-  const productionWarehouseId = await resolveWarehouseId(tx, body.warehouseId);
+  const productionWarehouseId = await resolveWarehouseId(tx, sentBody.warehouseId);
   if (!productionWarehouseId) {
     throw new BusinessError(
       'Gudang produksi wajib dipilih. Pilih gudang di form atau set salah satu gudang sebagai default.',
     );
   }
-  if (await editKeepsValue(tx, runId, oldRun, { body, txDate, warehouseId: productionWarehouseId })) {
+  const conversion = await resolveConversionCosts(tx, sentBody.costs, {
+    warehouseId: productionWarehouseId,
+    inputItemIds: sentBody.inputs.map((l) => l.itemId),
+    mainOutputItemIds: sentBody.outputs.filter((o) => !o.isByProduct).map((o) => o.itemId),
+    actingUserId,
+    storedCosts,
+  });
+  const body: SubmitProductionRunInput = { ...sentBody, costs: conversion.costs };
+  if (await editKeepsValue(tx, runId, oldRun, storedCosts, { body, txDate, warehouseId: productionWarehouseId })) {
     await tx.productionRun.update({ where: { id: runId }, data: runHeaderData(body) });
     await clearProductionRunHeaderDetails(tx, runId);
     await persistProductionRunHeaderDetails(tx, runId, body, {
@@ -172,6 +189,7 @@ export async function editProductionRunInTx(
   }
 
   await persistProductionRunDetails(tx, runId, { body, warehouseId: productionWarehouseId, costedInputs, costing });
+  await recordAdhocCostAudit(tx, { run: { id: runId, runNumber: oldRun.runNumber }, actingUserId, lines: conversion.adhoc });
 
   return loadEditedRun(tx, runId);
 }
@@ -190,21 +208,16 @@ async function editKeepsValue(
   tx: Tx,
   runId: string,
   oldRun: { date: Date; hppManualOverride: boolean; computedHpp: Prisma.Decimal | null },
+  costs: RunValueSnapshot['costs'],
   next: { body: SubmitProductionRunInput; txDate: Date; warehouseId: string },
 ): Promise<boolean> {
-  const [lines, costs] = await Promise.all([
-    tx.productionRunItem.findMany({
-      where: { productionRunId: runId },
-      select: {
-        itemId: true, lineType: true, quantity: true, unitPrice: true, isByProduct: true,
-        priceIsManual: true, sourceMovementId: true, warehouseId: true,
-      },
-    }),
-    tx.productionRunCost.findMany({
-      where: { productionRunId: runId },
-      select: { standardId: true, description: true, costSide: true, basis: true, rate: true, costAccountId: true },
-    }),
-  ]);
+  const lines = await tx.productionRunItem.findMany({
+    where: { productionRunId: runId },
+    select: {
+      itemId: true, lineType: true, quantity: true, unitPrice: true, isByProduct: true,
+      priceIsManual: true, sourceMovementId: true, warehouseId: true,
+    },
+  });
   return runValueUnchanged(
     { date: oldRun.date, lines, costs, hppManualOverride: oldRun.hppManualOverride, computedHpp: oldRun.computedHpp },
     {

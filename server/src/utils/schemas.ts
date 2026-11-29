@@ -584,8 +584,9 @@ export const UpdateStockMovementSchema = z.object({
 });
 
 // Production Cost Standards (master rate for cost components)
-// basis: InputQty = rate × sum(input qty), OutputQty = rate × main output qty,
-// Fixed = flat per run (rate is the total). costSide picks input vs main output qty.
+// basis: InputQty = rate × input kg, OutputQty = rate × main output kg (lines in kg/ton/kuintal
+// only, E6-R5), Fixed = flat per run (rate is the total). costSide picks input vs main output.
+// A run line that names a standard is costed at its rate, side and basis (E6-R6).
 export const ProductionCostSideEnum = z.enum(['InputSide', 'OutputSide']);
 export const ProductionCostBasisEnum = z.enum(['InputQty', 'OutputQty', 'Fixed']);
 
@@ -757,9 +758,10 @@ export const UpdateRecurringSchema = z.object({
 });
 
 // Production Run
-// Cost component line used at production submit time. The client supplies the
-// rate (often prefilled from a master ProductionCostStandard); the server
-// computes qtyBasis + totalAmount based on `basis`.
+// Cost component line used at production submit time. With standardId the server takes rate,
+// costSide and basis from that active ProductionCostStandard (the values sent are ignored); a line
+// without one is ad hoc and needs production.cost_adhoc (E6-R6). The server computes qtyBasis +
+// totalAmount based on `basis`.
 const ProductionRunCostInputSchema = z.object({
   standardId: z.string().uuid().nullable().optional(),
   description: z.string().min(1, 'Keterangan biaya wajib diisi.'),

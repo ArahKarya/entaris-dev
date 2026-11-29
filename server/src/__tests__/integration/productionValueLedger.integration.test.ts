@@ -218,7 +218,7 @@ d('production on the value ledger (PR-6.4e)', () => {
           { itemId: w.items.beras.id, quantity: 600 },
           { itemId: w.items.bekatul.id, quantity: 100, unitPrice: 2_000, isByProduct: true },
         ],
-        costs: [{ description: 'Konversi', costSide: 'InputSide', basis: 'InputQty', rate: 300 }],
+        costs: [w.standards.konversi],
       }));
 
       const gkpOut = (await rowsOf(tx, run.id)).find((r) => r.itemId === w.items.gkp.id)!;

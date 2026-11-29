@@ -128,7 +128,9 @@ async function executeApprovedDocument(
   if (request.documentType === 'ProductionRun') {
     const parsed = CreateProductionRunSchema.safeParse(request.payload);
     if (!parsed.success) throw new Error('Payload produksi tidak valid: ' + parsed.error.issues[0]?.message);
-    const run = await submitProductionRunInTx(tx, parsed.data as any, creator);
+    // The run is recorded under its requester; the rights the posting checks are the approver's
+    // (owner decision #12: an ad-hoc cost line needs the approver to hold production.cost_adhoc).
+    const run = await submitProductionRunInTx(tx, parsed.data as any, creator, { actingUserId: actorUserId });
     if (!run) throw new Error('Gagal membuat data produksi.');
     // Draft tertaut (bila ada) → Posted; antrian lama tanpa draft = no-op.
     await markDraftPostedByApproval(tx, request.id, { id: run.id, number: run.runNumber }, actorUserId);
@@ -157,7 +159,7 @@ async function executeApprovedDocument(
     if (request.documentType === 'ProductionRunEdit') {
       const parsed = UpdateProductionRunSchema.safeParse(body);
       if (!parsed.success) throw new Error('Payload edit produksi tidak valid: ' + parsed.error.issues[0]?.message);
-      const run = await editProductionRunInTx(tx, targetId, parsed.data, creator);
+      const run = await editProductionRunInTx(tx, targetId, parsed.data, creator, { actingUserId: actorUserId });
       if (!run) throw new Error('Gagal mengedit data produksi.');
       return { id: run.id, number: run.runNumber };
     }
