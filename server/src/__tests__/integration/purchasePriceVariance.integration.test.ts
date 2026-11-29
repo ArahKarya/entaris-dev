@@ -10,6 +10,7 @@
  * - a revision +100/kg with the stock whole (stock >= qtyBasis, owner decision #23) -> batch cost =
  *   effective cost + 100/kg, the STT movement unchanged;
  * - two STT lines of one item on one PI, stock below Σ qty -> the stock is shared, not counted twice;
+ *   revising one of them shares the stock with the unchanged line too, as a resubmit would;
  * - partial billing 600 then 400: each PI splits over the quantity it covers;
  * - two PIs over one STT line, goods out, then the first PI cancelled -> its Revaluation is taken
  *   back with the true-up of its share, the second stays;
@@ -364,6 +365,23 @@ d('purchase price variance on price revision (E3-R10, PR-7.P2)', () => {
       expect((await pnl(tx, w)).ppv).toBe(before.ppv);
     });
   });
+  it('revision of one of two STT lines of one item, stock below Σ qty: the unchanged line keeps its share, as submit splits', async () => {
+    await inWorld(async (tx, w) => {
+      const stt = await receive(tx, w, [500, 500]);
+      const pi = await invoice(tx, w, stt.lines.map((l) => ({ goodsReceiptItemId: l.id, qty: 500, rate: 6_000 })));
+      expect(await revaluedBy(tx, pi.id)).toEqual([]);
+      await sell(tx, w, 400);
+      const before = await pnl(tx, w);
+
+      // +100/kg on line B = +50.000 over 500 kg. Both lines of the item share the 600 kg left
+      // (300 kg each), as a resubmit at these prices would: +30.000 into stock, +20.000 to 5.11.
+      const lineB = await tx.purchaseInvoiceItem.findFirstOrThrow({ where: { purchaseInvoiceId: pi.id, goodsReceiptItemId: stt.lines[1].id } });
+      await revisePurchaseInvoiceInTx(tx, { invoiceId: pi.id, lines: [{ itemId: lineB.id, newRate: 6_100 }], reason: 'Harga final baris B naik' }, w.userId);
+      expect(await revaluedBy(tx, pi.id)).toEqual(['30000.00']);
+      expect(await bookAndGl(tx, w)).toEqual({ stock: '600.000', value: '3630000.00', average: '6050.000000' });
+      expect(await pnl(tx, w)).toEqual({ cogs: before.cogs, ppv: money(new Decimal(before.ppv).plus(20_000)), total: money(new Decimal(before.total).plus(20_000)) });
+    });
+  });
 });
 
 d('purchase invoice cancel with an unkeyed price revision (owner decision #15, PR-7.P2)', () => {
@@ -397,10 +415,11 @@ d('purchase invoice cancel with an unkeyed price revision (owner decision #15, P
       expect(await codeOf(inRouteTx((t) => cancelPurchaseInvoiceInTx(t, pi.id, trail(w))))).toBe(`409 ${PI_LEGACY_REVISION_ACTIVE}`);
       expect((await tx.purchaseInvoice.findUniqueOrThrow({ where: { id: pi.id } })).status).toBe('Submitted');
 
-      await inRouteTx((t) => voidJournalInTx(t, dash, 'jurnal', trail(w)));
+      // The paren journal voided first, so the dash format alone must still refuse the cancel.
+      await inRouteTx((t) => voidJournalInTx(t, paren, 'jurnal', trail(w)));
       expect(await codeOf(inRouteTx((t) => cancelPurchaseInvoiceInTx(t, pi.id, trail(w))))).toBe(`409 ${PI_LEGACY_REVISION_ACTIVE}`);
 
-      await inRouteTx((t) => voidJournalInTx(t, paren, 'jurnal', trail(w)));
+      await inRouteTx((t) => voidJournalInTx(t, dash, 'jurnal', trail(w)));
       await inRouteTx((t) => cancelPurchaseInvoiceInTx(t, pi.id, trail(w)));
       expect((await tx.purchaseInvoice.findUniqueOrThrow({ where: { id: pi.id } })).status).toBe('Cancelled');
       await bookAndGl(tx, w);

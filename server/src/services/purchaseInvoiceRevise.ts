@@ -1,7 +1,7 @@
 // Price revision of a Submitted/Paid purchase invoice whose goods may already be consumed
 // (cancel + recreate could drive stock negative). Delta = (new rate - old rate) x qty. A line with
 // an inventory item follows the one purchase variance rule (services/purchasePriceVariance.ts,
-// E3-R10), per item over all its revised lines at once on the item's global stock: the part for
+// E3-R10), per item over all its lines on the invoice at once on the item's global stock: the part for
 // goods still in stock is a Revaluation of the item through the value ledger (reference
 // 'PurchaseRevision', adjusting the STT movement, which is never rewritten), the rest (goods already
 // gone, or a decrease beyond stock_value) goes to 5.11, never to COGS. A line without item goes to
@@ -144,8 +144,8 @@ export async function revisePurchaseInvoiceInTx(
 
   let totalDelta = new Decimal(0);
   const perLineLog: Array<Record<string, unknown>> = [];
-  // The revised lines of each inventory item, split together on the item's stock (plan §2.5).
-  const varianceByItem = new Map<string, { item: { accountId: string | null }; lines: PurchaseVarianceLine[]; logs: Record<string, unknown>[] }>();
+  // The revised inventory lines (by invoice line id); split per item further down.
+  const revisedInventory = new Map<string, { delta: Decimal; log: Record<string, unknown> }>();
   const addSigned = (accountId: string, v: Decimal) => (v.gt(0) ? addDR(accountId, v) : v.lt(0) ? addCR(accountId, v.abs()) : undefined);
 
   for (const ln of input.lines) {
@@ -164,16 +164,7 @@ export async function revisePurchaseInvoiceInTx(
     const log = { itemName: item.itemName, oldRate: oldRate.toString(), newRate: newRate.toString(), qty: qty.toString() };
 
     if (item.inventoryItemId && item.inventoryItem) {
-      // Spread over the physical quantity the line covers: the STT quantity it bills (refaksi
-      // included), or its own quantity for a line without STT.
-      const qtyBasis = item.receiptQtyCovered ? new Decimal(item.receiptQtyCovered.toString()) : qty;
-      const group = varianceByItem.get(item.inventoryItemId) ?? { item: item.inventoryItem, lines: [], logs: [] };
-      group.lines.push({
-        delta: lineDelta, qtyBasis, adjustsMovementId: item.goodsReceiptItem?.stockMovementId ?? null,
-        notes: `Revisi harga Invoice pembelian ${invoice.invoiceNumber}: ${item.itemName}`,
-      });
-      group.logs.push(log);
-      varianceByItem.set(item.inventoryItemId, group);
+      revisedInventory.set(item.id, { delta: lineDelta, log });
     } else {
       // No inventory item (a service or cost line): to the line's own account when it passes
       // PURCHASE_LINE_RULE, else 5.11 (an old line stored on Persediaan must not move 1.4.x without
@@ -193,6 +184,27 @@ export async function revisePurchaseInvoiceInTx(
     });
   }
 
+  // Every inventory line of a revised item, in invoice order, split together on the item's stock
+  // as submit does (plan §2.5): a line left unchanged keeps its share with delta 0, so a revision
+  // and a cancel + resubmit at the same prices split the same way between 1.4.x and 5.11. Spread
+  // over the physical quantity a line covers: the STT quantity it bills (refaksi included), or its
+  // own quantity for a line without STT.
+  const revisedItemIds = new Set(invoice.items.flatMap((it) => (revisedInventory.has(it.id) && it.inventoryItemId ? [it.inventoryItemId] : [])));
+  const varianceByItem = new Map<string, { item: { accountId: string | null }; lines: PurchaseVarianceLine[]; logs: Array<Record<string, unknown> | null> }>();
+  for (const it of invoice.items) {
+    if (!it.inventoryItemId || !it.inventoryItem || it.isLandedCost || !revisedItemIds.has(it.inventoryItemId)) continue;
+    const qtyBasis = new Decimal((it.receiptQtyCovered ?? it.quantity).toString());
+    const revised = revisedInventory.get(it.id);
+    if (!revised && qtyBasis.lte(0)) continue;
+    const group = varianceByItem.get(it.inventoryItemId) ?? { item: it.inventoryItem, lines: [], logs: [] };
+    group.lines.push({
+      delta: revised?.delta ?? new Decimal(0), qtyBasis, adjustsMovementId: it.goodsReceiptItem?.stockMovementId ?? null,
+      notes: `Revisi harga Invoice pembelian ${invoice.invoiceNumber}: ${it.itemName}`,
+    });
+    group.logs.push(revised?.log ?? null);
+    varianceByItem.set(it.inventoryItemId, group);
+  }
+
   // Part still in stock -> Revaluation + the item's inventory account; part for goods already gone
   // (or a decrease beyond stock_value) -> 5.11 Selisih Harga Pembelian.
   for (const [itemId, group] of varianceByItem) {
@@ -203,12 +215,15 @@ export async function revisePurchaseInvoiceInTx(
     const invAccId = (await inventoryAccountFor(tx, group.item)) ?? defaultInv.id;
     addSigned(invAccId, posted.inventory);
     addSigned(varianceAccount.id, posted.variance);
-    perLineLog.push(...posted.lines.map((postedLine, n) => ({
-      ...group.logs[n],
-      qtyBasis: new Decimal(group.lines[n].qtyBasis).toString(),
-      toStock: postedLine.inventory.toString(),
-      toVariance: postedLine.variance.toString(),
-    })));
+    perLineLog.push(...posted.lines.flatMap((postedLine, n) => {
+      const log = group.logs[n];
+      return log ? [{
+        ...log,
+        qtyBasis: new Decimal(group.lines[n].qtyBasis).toString(),
+        toStock: postedLine.inventory.toString(),
+        toVariance: postedLine.variance.toString(),
+      }] : [];
+    }));
   }
 
   if (totalDelta.isZero()) {
