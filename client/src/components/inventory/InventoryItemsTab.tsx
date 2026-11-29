@@ -6,12 +6,13 @@
 import { useMemo, useState } from 'react';
 import { keepPreviousData, useQuery } from '@tanstack/react-query';
 import type { ColumnDef } from '@tanstack/react-table';
-import { AlertTriangle, Boxes, Download, History, PackageX, Pencil, Plus, Trash2, Wallet } from 'lucide-react';
+import { AlertTriangle, Boxes, Download, History, NotebookTabs, PackageX, Pencil, Plus, Trash2, Wallet } from 'lucide-react';
 import { toast } from 'sonner';
 import { useTranslation } from 'react-i18next';
 import api from '@/lib/api';
 import { exportToExcel } from '@/lib/exportExcel';
 import { formatNumber, formatRupiah, toNumber } from '@/lib/format';
+import { can } from '@/lib/permissions';
 import { statusOptions } from '@/lib/status';
 import { cn } from '@/lib/utils';
 import { useListState } from '@/hooks/useListState';
@@ -29,6 +30,7 @@ import {
 } from '@/components/shared';
 import { SelectFilter, WarehouseFilter } from './filters';
 import { withUnit } from './list-helpers';
+import { ItemStockCardSheet } from './ItemStockCardSheet';
 import {
   ITEM_FILTER_KEYS,
   formatQty,
@@ -54,6 +56,9 @@ const stockValue = (i: InventoryItemRow) => (toNumber(i.currentStock) ?? 0) * (t
 export function InventoryItemsTab({ canEdit, onCreate, onEdit, onDelete, onShowMovements }: InventoryItemsTabProps) {
   const { t } = useTranslation('inventory');
   const list = useListState({ filters: ITEM_FILTER_KEYS, defaultSort: { id: 'currentStock', desc: true } });
+  // The stock card is movement history with values: inventory view, like the movement list.
+  const canViewCard = can('inventory');
+  const [stockCardItem, setStockCardItem] = useState<InventoryItemRow | null>(null);
   // Built per render so labels follow the UI language.
   const stockFilter = statusOptions(STOCK_STATUSES, 'inventory_item');
   const activeFilter = [
@@ -193,6 +198,7 @@ export function InventoryItemsTab({ canEdit, onCreate, onEdit, onDelete, onShowM
               label={t('inventoryItemsTab.rowActions', { code: i.code })}
               actions={[
                 { label: t('inventoryItemsTab.actions.history'), icon: History, onSelect: () => onShowMovements(i) },
+                { label: t('inventoryItemsTab.actions.stockCard'), icon: NotebookTabs, hidden: !canViewCard, onSelect: () => setStockCardItem(i) },
                 { label: t('inventoryItemsTab.actions.edit'), icon: Pencil, hidden: !canEdit, onSelect: () => onEdit(i) },
                 { label: t('inventoryItemsTab.actions.delete'), icon: Trash2, tone: 'danger', hidden: !canEdit, onSelect: () => onDelete(i) },
               ]}
@@ -201,7 +207,7 @@ export function InventoryItemsTab({ canEdit, onCreate, onEdit, onDelete, onShowM
         },
       },
     ],
-    [t, perWarehouse, canEdit, onEdit, onDelete, onShowMovements],
+    [t, perWarehouse, canEdit, canViewCard, onEdit, onDelete, onShowMovements],
   );
 
   return (
@@ -300,7 +306,7 @@ export function InventoryItemsTab({ canEdit, onCreate, onEdit, onDelete, onShowM
           }}
         />
       </div>
+      <ItemStockCardSheet item={stockCardItem} onClose={() => setStockCardItem(null)} />
     </div>
   );
 }
-

@@ -315,6 +315,7 @@
     "totalItemLines": "Total Baris Item",
     "negativeItems": "Item Stok Negatif",
     "grandTotalValue": "Grand Total Nilai",
+    "unassignedValue": "Nilai di Luar Gudang",
     "empty": "Tidak ada stok (semua nol).",
     "docRef": "Stok per Gudang"
   },
@@ -421,6 +422,7 @@
       "itemLines": "Total Baris Item",
       "negativeItems": "Item Stok Negatif",
       "totalValue": "Total Nilai Stok",
+      "unassignedValue": "Nilai di Luar Gudang",
       "empty": "Tidak ada stok pada tanggal ini"
     },
     "finance": {

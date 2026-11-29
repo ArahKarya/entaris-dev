@@ -676,6 +676,7 @@
   "warehouseStock": {
     "negativeStock": "Stok negatif",
     "positiveStock": "Stok positif",
+    "valueFrom": "Nilai tersedia mulai {{date}} (nilai awal buku nilai persediaan)",
     "otherCategory": "Lainnya",
     "default": "(default)",
     "avgCost": "Avg. Cost (Rp)",

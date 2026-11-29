@@ -253,6 +253,12 @@ export const INVENTORY_MESSAGES: MessageDictionary = {
   "Stok sistem {0} item berubah sejak form dibuka ({1}). Muat ulang stok sistem lalu periksa lagi barisnya.": "The system stock of {0} items changed since the form was opened ({1}). Reload the system stock and check those lines again.",
   "Gagal mengambil stok sistem per tanggal.": "Failed to load the system stock as of the date.",
   "'{0}' sudah dihitung di stok opname {1} yang bertanggal sesudahnya. Batalkan stok opname itu dulu, lalu hitung ulang.": "'{0}' was already counted in stock count {1}, dated later. Cancel that stock count first, then count again.",
+  // stock as of a date (E3-R15): services/inventory/stockAsOf.ts, routes/inventory/items.ts (stock card)
+  "Parameter tanggal tidak valid.": "Invalid date parameter.",
+  "Tanggal awal tidak boleh sesudah tanggal akhir.": "The start date cannot be after the end date.",
+  "Rentang kartu stok paling lama {0} hari.": "A stock card covers at most {0} days.",
+  "Kartu stok periode ini berisi {0} gerakan, lebih dari batas {1}. Persempit rentang tanggalnya.": "The stock card of this period has {0} movements, more than the limit of {1}. Narrow the date range.",
+  "Gagal mengambil kartu stok.": "Failed to load the stock card.",
   // edit keeps cost (E3-R8): services/inventory/reversalErrors.ts, services/deliveryOrderEdit.ts
   "Edit ditolak: stok '{0}' menjadi 0 tetapi nilai persediaannya masih {1}, jadi sisa nilai itu perlu dikoreksi. Koreksi nilai otomatis belum tersedia; hubungi akuntan.": "Edit refused: the stock of '{0}' becomes 0 but its inventory value is still {1}, so that remaining value needs a correction. Automatic value correction is not available yet; contact the accountant.",
   "Status surat jalan sudah berubah. Muat ulang halaman lalu coba lagi.": "The delivery order status has changed. Reload the page and try again.",

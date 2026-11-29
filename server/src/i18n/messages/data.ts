@@ -30,6 +30,8 @@ export const DATA_MESSAGES: MessageDictionary = {
   "61-90 hari": "61-90 days",
   ">90 hari": ">90 days",
   // Stock snapshot (services/stockSnapshot.ts)
-  "Kuantitas dihitung tepat dari riwayat pergerakan stok per tanggal. Nilai memakai harga rata-rata (avg cost) terkini sebagai estimasi.":
-    "Quantities are computed exactly from the stock movement history as of the date. Values use the current average cost as an estimate.",
+  "Kuantitas dan nilai dihitung dari riwayat pergerakan stok dan buku nilai persediaan per akhir tanggal. Nilai barang per gudang mengikuti porsi kuantitasnya.":
+    "Quantities and values come from the stock movement history and the inventory value ledger as of the end of the date. An item's value per warehouse follows its share of the quantity.",
+  "Kuantitas dan nilai dihitung dari riwayat pergerakan stok dan buku nilai persediaan per akhir tanggal. Nilai barang per gudang mengikuti porsi kuantitasnya. Barang tanpa nilai: tanggalnya sebelum nilai awal buku nilai, kuantitasnya tetap tepat.":
+    "Quantities and values come from the stock movement history and the inventory value ledger as of the end of the date. An item's value per warehouse follows its share of the quantity. Items without a value: the date is before the value ledger's opening value; their quantity is still exact.",
 };

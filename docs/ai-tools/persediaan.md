@@ -2,11 +2,11 @@
 
 > Dibangkitkan otomatis dari `server/src/ai/aira-tool-router.json` — jangan edit manual. Panduan alur: `docs/ai-tools/_guides/`.
 
-Endpoint MCP target: `/mcp/persediaan` · 35 tool (read 20, write 6, critical 9)
+Endpoint MCP target: `/mcp/persediaan` · 36 tool (read 21, write 6, critical 9)
 
 ## Tujuan
 
-Toolset **persediaan** memberi AIRA kemampuan membaca dan (dengan persetujuan) mengubah data stok: master item, gudang, kartu stok (pergerakan stok), transfer antar gudang, stok opname, serta dashboard persediaan. Semua pembacaan aman dipanggil otomatis; setiap tool yang mengubah stok atau jurnal diklasifikasikan `critical` karena efeknya langsung (tidak ada tahap draft pada pergerakan stok, transfer, maupun opname).
+Toolset **persediaan** memberi AIRA kemampuan membaca dan (dengan persetujuan) mengubah data stok: master item, gudang, kartu stok (pergerakan stok, juga kartu stok bernilai per item `inv_item_stock_card`), transfer antar gudang, stok opname, serta dashboard persediaan. Semua pembacaan aman dipanggil otomatis; setiap tool yang mengubah stok atau jurnal diklasifikasikan `critical` karena efeknya langsung (tidak ada tahap draft pada pergerakan stok, transfer, maupun opname).
 
 ## ALUR BISNIS
 
@@ -77,9 +77,10 @@ Aturan wajib:
 8. **Pembatalan butuh stok di gudangnya**. `inv_mov_cancel`/`inv_mov_update` untuk pergerakan masuk, `opn_cancel` untuk surplus, dan `gr_cancel` ditolak (`STOCK_INSUFFICIENT` / `GR_CANCEL_INSUFFICIENT_STOCK`) bila stok **di gudang mutasi itu** tidak cukup untuk dibalik; stok di gudang lain tidak dihitung. Baris item yang sama dalam satu dokumen dijumlah (juga di `stf_create`). Mutasi lama tanpa gudang dicek terhadap total item.
 9. **Stok sedang diproses (`STOCK_BUSY`, 409)**. Transaksi stok atas item yang sama berjalan berurutan; bila menunggu lebih dari 5 detik, permintaan ditolak tanpa perubahan apa pun. Ulangi sebentar lagi, jangan ubah isinya.
 10. **Hapus master**. `inv_item_delete` menghapus permanen item + pergerakan batalnya, dan ditolak bila ada mutasi aktif/dipakai invoice. `wh_delete` ditolak untuk gudang default/bersaldo/berriwayat; nonaktifkan saja (`wh_update isActive=false`).
-11. **Batch**. `inv_item_batches` melacak pemakaian yang tertaut `sourceMovementId`; stok yang keluar tanpa tautan (SJ, Stok Keluar manual) dikurangkan dari batch tertua, sehingga total sisa batch tidak melebihi stok gudang. Produksi memakai aturan sisa yang sama.
-12. **Data referensi terbuka**. GET items, gudang tidak butuh izin khusus (semua user login boleh membaca) sehingga tool `read` untuk master tersedia bagi semua role; hanya penulisan butuh `edit`.
-13. **Stok minus** (hasil penjualan/produksi dengan bypass) dipantau di dashboard "Stok Minus Aktif"; COGS penjualan yang tertunda diselesaikan otomatis (COGS backfill) ketika stok masuk berikutnya tercatat.
+11. **Stok dan nilai per tanggal**. `wh_stock_snapshot` dan `inv_item_stock_card` membaca nilai dari buku nilai persediaan per tanggal itu, bukan rata-rata hari ini: stok 30 Jun tetap bernilai seperti pada 30 Jun walau rata-ratanya naik sesudahnya. Nilai dicatat per item; nilai per gudang di snapshot adalah porsi kuantitasnya, jadi kartu stok per gudang tidak punya saldo nilai. Untuk tanggal sebelum nilai awal buku nilai item, nilainya `null` (`valueStatus` `VALUATION_BEFORE_BASELINE`, `valueAvailableFrom`): sampaikan bahwa nilainya tidak tersedia, jangan menghitung sendiri dari rata-rata; kuantitasnya tetap tepat.
+12. **Batch**. `inv_item_batches` melacak pemakaian yang tertaut `sourceMovementId`; stok yang keluar tanpa tautan (SJ, Stok Keluar manual) dikurangkan dari batch tertua, sehingga total sisa batch tidak melebihi stok gudang. Produksi memakai aturan sisa yang sama.
+13. **Data referensi terbuka**. GET items, gudang tidak butuh izin khusus (semua user login boleh membaca) sehingga tool `read` untuk master tersedia bagi semua role; hanya penulisan butuh `edit`. Pengecualian: kartu stok bernilai (`inv_item_stock_card`) adalah riwayat pergerakan, jadi butuh izin lihat modul `inventory` seperti `inv_mov_list`.
+14. **Stok minus** (hasil penjualan/produksi dengan bypass) dipantau di dashboard "Stok Minus Aktif"; COGS penjualan yang tertunda diselesaikan otomatis (COGS backfill) ketika stok masuk berikutnya tercatat.
 
 ### Peta istilah
 
@@ -114,6 +115,7 @@ Aturan wajib:
 | [`inv_item_batches`](#inv_item_batches) | read | - | `GET /api/inventory/items/:id/batches` |
 | [`inv_item_create`](#inv_item_create) | write | tidak | `POST /api/inventory/items` |
 | [`inv_item_delete`](#inv_item_delete) | critical | tidak | `DELETE /api/inventory/items/:id` |
+| [`inv_item_stock_card`](#inv_item_stock_card) | read | - | `GET /api/inventory/items/:id/stock-card` |
 | [`inv_item_update`](#inv_item_update) | write | tidak | `PUT /api/inventory/items/:id` |
 | [`inv_items_list`](#inv_items_list) | read | - | `GET /api/inventory/items` |
 | [`inv_items_summary`](#inv_items_summary) | read | - | `GET /api/inventory/items/summary` |
@@ -522,6 +524,60 @@ Aturan wajib:
 - 404: item tidak ditemukan
 
 **Tool terkait:** [`inv_item_update`](#inv_item_update)
+
+### inv_item_stock_card
+
+**Ringkasan:** Kartu stok bernilai satu item: gerakan stok aktif dalam rentang tanggal (WIB) dengan saldo kuantitas dan saldo nilai buku sesudah tiap gerakan, saldo awal (per akhir hari sebelum tanggal awal) dan saldo akhir (sama dengan snapshot per tanggal akhir). Dengan warehouseId: kuantitas gudang itu dan nilai tiap gerakan, tanpa saldo nilai (nilai dicatat per item, transfer tidak memindah nilai).
+
+- **Risk / tier:** `read` / Auto
+- **Roles & izin:** Admin, Accountant, StaffProduksi, Viewer (modul `inventory` / `view`)
+- **Handler:** `GET /api/inventory/items/:id/stock-card` (src/routes/inventory/items.ts)
+- **Status default:** aktif (dapat dinonaktifkan per tool di Settings → AIRA)
+
+**Parameter**
+
+| Nama | Lokasi | Tipe | Wajib | Keterangan |
+|---|---|---|---|---|
+| `id` | path | `string` | ya | UUID item persediaan. |
+| `from` | query | `date` | tidak | Tanggal awal (YYYY-MM-DD). Default tanggal 1 bulan tanggal akhir. |
+| `to` | query | `date` | tidak | Tanggal akhir (YYYY-MM-DD). Default hari ini (WIB). Rentang paling lama 366 hari. |
+| `warehouseId` | query | `string` | tidak | Opsional: UUID gudang; kartu per gudang tanpa saldo nilai. |
+
+**Contoh pemanggilan**
+
+```json
+{
+  "tool": "inv_item_stock_card",
+  "args": {
+    "id": "<id>"
+  }
+}
+```
+
+**Contoh hasil (dipersingkat)**
+
+```json
+{
+  "ok": true,
+  "kind": "read",
+  "data": "<{item, warehouseId, from, to, valueAvailableFrom, opening:{qty, value}, closing:{qty, valu>"
+}
+```
+
+**Isi hasil:** {item, warehouseId, from, to, valueAvailableFrom, opening:{qty, value}, closing:{qty, value}, rows:[{id, date, movementNumber, movementType, warehouse, referenceType, referenceId, referenceNumber, notes, qty (bertanda), valueDelta (bertanda), unitCost, balanceQty, balanceValue}]}. Nilai null pada kartu per gudang dan untuk tanggal sebelum nilai awal buku nilai item (valueAvailableFrom).
+
+**Prasyarat**
+
+- Item harus ada.
+
+**Error umum**
+
+- 404: item tidak ditemukan
+- 400: parameter tanggal tidak valid / tanggal awal sesudah tanggal akhir / rentang lebih dari 366 hari
+- 400: gudang tidak ditemukan
+- 400 STOCK_CARD_TOO_MANY_ROWS: lebih dari 2000 gerakan dalam rentang; persempit tanggalnya
+
+**Tool terkait:** [`inv_mov_list`](#inv_mov_list), [`wh_stock_snapshot`](#wh_stock_snapshot), [`inv_items_list`](#inv_items_list)
 
 ### inv_item_update
 
@@ -1898,7 +1954,7 @@ Aturan wajib:
 
 ### wh_stock_snapshot
 
-**Ringkasan:** Snapshot stok per gudang 'as of' akhir tanggal tertentu, direkonstruksi dari riwayat pergerakan stok. Berguna untuk stok historis atau unduh stok akhir periode.
+**Ringkasan:** Snapshot stok per gudang 'as of' akhir tanggal tertentu (WIB): kuantitas dari riwayat pergerakan stok, nilai dari buku nilai persediaan per tanggal itu (bukan rata-rata hari ini). Nilai barang per gudang mengikuti porsi kuantitasnya. Gudang nonaktif yang masih bersaldo pada tanggal itu ikut tampil. Berguna untuk stok dan nilai historis atau unduh stok akhir periode.
 
 - **Risk / tier:** `read` / Auto
 - **Roles & izin:** Admin, Accountant, StaffProduksi, Viewer (modul `warehouse` / `view`)
@@ -1931,17 +1987,17 @@ Aturan wajib:
 {
   "ok": true,
   "kind": "read",
-  "data": "<Snapshot stok per gudang per item pada tanggal tersebut.>"
+  "data": "<{asOfDate, warehouses:[{warehouseId, code, name, isActive, items:[{itemId, code, name, uni>"
 }
 ```
 
-**Isi hasil:** Snapshot stok per gudang per item pada tanggal tersebut.
+**Isi hasil:** {asOfDate, warehouses:[{warehouseId, code, name, isActive, items:[{itemId, code, name, unit, qty, averageCost, value, valueStatus?, valueAvailableFrom?}], totalValue, itemCount}], grandTotalValue, unassignedValue, valuationNote}. averageCost = nilai buku / stok item per tanggal itu. Tanggal sebelum nilai awal buku nilai item: value dan averageCost null, valueStatus VALUATION_BEFORE_BASELINE, valueAvailableFrom = tanggal pertama nilainya tersedia; qty tetap tepat.
 
 **Error umum**
 
 - 400: parameter date tidak valid
 
-**Tool terkait:** [`wh_list`](#wh_list), [`inv_items_list`](#inv_items_list)
+**Tool terkait:** [`wh_list`](#wh_list), [`inv_items_list`](#inv_items_list), [`inv_item_stock_card`](#inv_item_stock_card)
 
 ### wh_update
 

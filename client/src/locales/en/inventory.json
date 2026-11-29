@@ -61,7 +61,8 @@
     "actions": {
       "delete": "Delete item",
       "edit": "Edit item",
-      "history": "Movement history"
+      "history": "Movement history",
+      "stockCard": "Valued stock card"
     },
     "active": "Active",
     "activeAndInactive": "Active & inactive",
@@ -937,6 +938,26 @@
       "deleteFailed": "Could not delete the warehouse.",
       "deleted": "Warehouse deleted.",
       "toggleFailed": "Could not change the warehouse status."
+    }
+  },
+  "stockCardSheet": {
+    "title": "Valued stock card",
+    "from": "From",
+    "to": "To",
+    "loadError": "Failed to load the stock card.",
+    "loading": "Loading the stock card…",
+    "valueFrom": "Values are available from {{date}} (the inventory value ledger opening value); before that only quantities are shown.",
+    "warehouseNote": "A warehouse card shows this warehouse's quantity and the value of each movement. The value balance is kept per item, so it is not shown per warehouse.",
+    "opening": "Opening balance",
+    "closing": "Closing balance",
+    "empty": "No stock movements in this range.",
+    "columns": {
+      "date": "Date",
+      "movement": "Movement",
+      "qty": "Quantity",
+      "value": "Value",
+      "balanceQty": "Balance ({{unit}})",
+      "balanceValue": "Value balance"
     }
   }
 }

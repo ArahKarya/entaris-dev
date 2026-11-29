@@ -391,6 +391,7 @@
       "itemLines": "Total Baris Item",
       "negative": "Item Stok Negatif",
       "totalValue": "Total Nilai Stok",
+      "unassignedValue": "Nilai di Luar Gudang",
       "empty": "Tidak ada stok pada tanggal ini.",
       "default": "(default)",
       "itemCount_one": "{{count}} item",
