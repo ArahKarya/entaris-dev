@@ -7,7 +7,8 @@
  *   to an invoice through the existing deposit route.
  * - Releasing it cancels the Payment (who and why recorded) and lowers the counter again; a second
  *   release is refused. Releasing an applied or refunded credit is refused and changes nothing;
- *   once the application is cancelled the release goes through. A cash deposit is not a credit.
+ *   once the application is cancelled the release goes through. A cash deposit, or a legacy one
+ *   without a journal link and no purchase return owning it, is not a credit.
  * - The amount must be positive with 2 dp; a Customer has no payable side.
  * - RB-YYYYMM-NNNN continues after the highest purchase return number; a return must have exactly
  *   one source (invoice or STT); the movement reference audit reads the new table.
@@ -120,11 +121,21 @@ async function refusal(tx: Tx, fn: () => Promise<unknown>): Promise<{ code?: str
   throw new Error('expected a refusal');
 }
 
-function credit(tx: Tx, w: World, amount: Decimal.Value = 1_250_000, partyId = w.supplierA.id) {
-  return createVendorCreditInTx(tx, {
-    partyId, amount, date: new Date(day('03-10')), fiscalYearId: w.fyId,
-    referenceNo: `RB-${YEAR}03-0001`, notes: `Kredit dari Retur Pembelian RB-${YEAR}03-0001`, userId: w.userId,
+/** A credit owned by an invoice-source purchase return RB-…-0001, as the return submit (PR-7.12a2) makes it. */
+async function credit(tx: Tx, w: World, amount: Decimal.Value = 1_250_000, partyId = w.supplierA.id) {
+  const date = new Date(day('03-10'));
+  const returnNumber = `RB-${YEAR}03-0001`;
+  const c = await createVendorCreditInTx(tx, {
+    partyId, amount, date, fiscalYearId: w.fyId,
+    referenceNo: returnNumber, notes: `Kredit dari Retur Pembelian ${returnNumber}`, userId: w.userId,
   });
+  await tx.purchaseReturn.create({
+    data: {
+      returnNumber, date, partyId, purchaseInvoiceId: w.invoice.id, fiscalYearId: w.fyId, createdBy: w.userId,
+      creditCreatedAmount: money(amount), vendorDepositId: c.id,
+    },
+  });
+  return c;
 }
 
 async function depositBalance(tx: Tx, partyId: string): Promise<string> {
@@ -251,12 +262,25 @@ d('vendor credit (purchase return credit)', () => {
       expect((await refusal(tx, () => releaseVendorCreditInTx(tx, w.invoice.id))).code).toBe(VENDOR_CREDIT_NOT_CREDIT);
       expect((await tx.payment.findUniqueOrThrow({ where: { id: cashDeposit.id } })).status).toBe('Submitted');
 
+      // A legacy cash deposit has no journalEntryId (its JV-<PAY> journal is unlinked) and no return.
+      const depositAccount = await mappedAccount(tx, 'VENDOR_DEPOSIT');
+      const legacy = await tx.payment.create({
+        data: {
+          paymentNumber: `PAY-${YEAR}03-9001`, date: new Date(day('03-09')), paymentType: 'VendorDeposit',
+          partyId: w.supplierA.id, accountId: depositAccount.id, amount: '500000.00', status: 'Submitted',
+          fiscalYearId: w.fyId, createdBy: w.userId, submittedAt: new Date(),
+        },
+      });
+      await tx.party.update({ where: { id: w.supplierA.id }, data: { depositBalance: { increment: '500000.00' } } });
+      expect((await refusal(tx, () => releaseVendorCreditInTx(tx, legacy.id))).code).toBe(VENDOR_CREDIT_NOT_CREDIT);
+      expect((await tx.payment.findUniqueOrThrow({ where: { id: legacy.id } })).status).toBe('Submitted');
+
       for (const amount of [0, -1, '1000.005']) {
         expect((await refusal(tx, () => credit(tx, w, amount))).code).toBe(VENDOR_CREDIT_AMOUNT);
       }
       const customer = await tx.party.create({ data: { name: `IT-VC Customer ${Date.now()}`, partyType: 'Customer', isActive: true } });
       expect((await refusal(tx, () => credit(tx, w, 1000, customer.id))).code).toBe(PARTY_TYPE_MISMATCH);
-      expect(await depositBalance(tx, w.supplierA.id)).toBe('2000000.00');
+      expect(await depositBalance(tx, w.supplierA.id)).toBe('2500000.00');
     });
   });
 });

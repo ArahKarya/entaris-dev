@@ -2477,9 +2477,9 @@ model PurchaseReturn {
   partyId              String               @map("party_id")
   supplier             Party                @relation(fields: [partyId], references: [id])
   purchaseInvoiceId    String?              @map("purchase_invoice_id")
-  purchaseInvoice      PurchaseInvoice?     @relation(fields: [purchaseInvoiceId], references: [id])
+  purchaseInvoice      PurchaseInvoice?     @relation(fields: [purchaseInvoiceId], references: [id], onDelete: Restrict)
   goodsReceiptId       String?              @map("goods_receipt_id")
-  goodsReceipt         GoodsReceipt?        @relation(fields: [goodsReceiptId], references: [id])
+  goodsReceipt         GoodsReceipt?        @relation(fields: [goodsReceiptId], references: [id], onDelete: Restrict)
   status               DocumentStatus       @default(Submitted)
   apReducedAmount      Decimal              @default(0) @map("ap_reduced_amount") @db.Decimal(15, 2)
   accrualReducedAmount Decimal              @default(0) @map("accrual_reduced_amount") @db.Decimal(15, 2)
@@ -2487,7 +2487,7 @@ model PurchaseReturn {
   inventoryCredit      Decimal              @default(0) @map("inventory_credit") @db.Decimal(15, 2)
   varianceAmount       Decimal              @default(0) @map("variance_amount") @db.Decimal(15, 2)
   vendorDepositId      String?              @unique @map("vendor_deposit_id")
-  vendorDeposit        Payment?             @relation("PurchaseReturnCredit", fields: [vendorDepositId], references: [id])
+  vendorDeposit        Payment?             @relation("PurchaseReturnCredit", fields: [vendorDepositId], references: [id], onDelete: Restrict)
   reason               String?
   notes                String?
   fiscalYearId         String               @map("fiscal_year_id")
@@ -2518,9 +2518,9 @@ model PurchaseReturnItem {
   purchaseReturn        PurchaseReturn       @relation(fields: [purchaseReturnId], references: [id], onDelete: Cascade)
   // The invoice line returned (invoice source) and/or the STT line whose batch the goods leave.
   purchaseInvoiceItemId String?              @map("purchase_invoice_item_id")
-  purchaseInvoiceItem   PurchaseInvoiceItem? @relation(fields: [purchaseInvoiceItemId], references: [id])
+  purchaseInvoiceItem   PurchaseInvoiceItem? @relation(fields: [purchaseInvoiceItemId], references: [id], onDelete: Restrict)
   goodsReceiptItemId    String?              @map("goods_receipt_item_id")
-  goodsReceiptItem      GoodsReceiptItem?    @relation(fields: [goodsReceiptItemId], references: [id])
+  goodsReceiptItem      GoodsReceiptItem?    @relation(fields: [goodsReceiptItemId], references: [id], onDelete: Restrict)
   inventoryItemId       String               @map("inventory_item_id")
   inventoryItem         InventoryItem        @relation(fields: [inventoryItemId], references: [id])
   warehouseId           String               @map("warehouse_id")
@@ -2534,7 +2534,7 @@ model PurchaseReturnItem {
   apAmount              Decimal              @default(0) @map("ap_amount") @db.Decimal(15, 2)
   // The Out movement (postOutbound at average cost) and the value it took out of stock.
   stockMovementId       String?              @unique @map("stock_movement_id")
-  stockMovement         StockMovement?       @relation(fields: [stockMovementId], references: [id])
+  stockMovement         StockMovement?       @relation(fields: [stockMovementId], references: [id], onDelete: Restrict)
   outValue              Decimal              @default(0) @map("out_value") @db.Decimal(15, 2)
   createdAt             DateTime             @default(now()) @map("created_at")
 

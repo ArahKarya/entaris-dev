@@ -25,7 +25,7 @@ type Tx = Prisma.TransactionClient;
 
 /** Error code: a credit must be a positive amount (2 dp). */
 export const VENDOR_CREDIT_AMOUNT = 'VENDOR_CREDIT_AMOUNT';
-/** Error code: the Payment is not a Supplier credit (not a VendorDeposit, or a cash deposit with its own journal). */
+/** Error code: the Payment is not a Supplier credit (not a VendorDeposit owned by a purchase return). */
 export const VENDOR_CREDIT_NOT_CREDIT = 'VENDOR_CREDIT_NOT_CREDIT';
 /** Error code: the credit is already released (its Payment is cancelled). */
 export const VENDOR_CREDIT_RELEASED = 'VENDOR_CREDIT_RELEASED';
@@ -91,8 +91,11 @@ export async function createVendorCreditInTx(tx: Tx, input: CreateVendorCreditIn
 /**
  * Releases a Supplier credit made by createVendorCreditInTx: cancels its Payment and lowers the
  * party's cached deposit balance by its amount. Refused while any of it is applied to an invoice
- * (an active application, offsets included) or refunded: cancel those first. A cash deposit (it has
- * a journal) is refused too, since releasing it here would leave its journal standing.
+ * (an active application, offsets included) or refunded: cancel those first. Only a Payment a
+ * purchase return owns (purchase_returns.vendor_deposit_id) is a credit: a cash deposit is refused,
+ * including a legacy one without journalEntryId whose JV-<PAY> journal stands unlinked
+ * (services/depositCancelGuard.ts), since releasing it here would leave its journal standing.
+ * E5-PR3 widens this to its own credit sources.
  */
 export async function releaseVendorCreditInTx(tx: Tx, paymentId: string, trail?: CancelTrail): Promise<VendorCredit> {
   await tx.$queryRaw`SELECT id FROM payments WHERE id = ${paymentId} FOR UPDATE`;
@@ -101,10 +104,11 @@ export async function releaseVendorCreditInTx(tx: Tx, paymentId: string, trail?:
     select: {
       id: true, paymentNumber: true, paymentType: true, partyId: true, amount: true, refundedAmount: true,
       status: true, journalEntryId: true,
+      purchaseReturnCredit: { select: { id: true } },
       depositApplications: { where: { isCancelled: false }, select: { id: true } },
     },
   });
-  if (!credit || credit.paymentType !== 'VendorDeposit' || credit.journalEntryId !== null) {
+  if (!credit || credit.paymentType !== 'VendorDeposit' || credit.journalEntryId !== null || !credit.purchaseReturnCredit) {
     throw new BusinessError('Pembayaran ini bukan kredit Supplier.', VENDOR_CREDIT_NOT_CREDIT);
   }
   if (credit.status === 'Cancelled') {
