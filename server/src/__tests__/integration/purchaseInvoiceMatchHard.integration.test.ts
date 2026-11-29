@@ -3,7 +3,9 @@
  * through the real STT / PI services and the purchase and approval routes, on a fixture made
  * inside a rollback transaction (helpers/purchaseFlowFixture.ts):
  * - STT 10.000 kg, PI 11.000 kg -> 400 PI_QTY_OVER_RECEIPT; the full 10.000 kg posts;
- * - a line from an STT line of gabah sent as beras, or into another warehouse -> 400 PI_LINE_STT_MISMATCH;
+ * - a line from an STT line of gabah sent as beras, into another warehouse or in Ton -> 400 PI_LINE_STT_MISMATCH;
+ * - the received weight from the form (10000.1 - 0.3 in floats) is compared as stored (3 decimals);
+ * - an invoice with every line at rate 0 still posts its 0 = 0 journal;
  * - an STT line sent without an item next to an STT line with one: the item and warehouse are taken
  *   from the STT, the line is not treated as landed cost, and the journal balances (it used to debit
  *   the line twice, which only the deferred balance trigger caught at COMMIT);
@@ -26,6 +28,7 @@ import {
 } from '../helpers/purchaseFlowFixture';
 import { systemAccounts } from '../../services/systemAccounts';
 import { PI_LINE_STT_MISMATCH, PI_QTY_OVER_RECEIPT } from '../../services/purchaseInvoiceMatch';
+import { submitPurchaseInvoiceInTx } from '../../services/purchaseInvoiceSubmit';
 
 const state = vi.hoisted(() => ({ tx: null as Tx | null, today: null as string | null }));
 vi.mock('../../lib/prisma', () => ({ prisma: txPrismaProxy(state) }));
@@ -144,6 +147,53 @@ d('purchase invoice hard match rules (E5-R11)', () => {
       }));
       expect(warehouse.code).toBe(PI_LINE_STT_MISMATCH);
       expect(await tx.purchaseInvoice.count({ where: { partyId: w.supplierA.id } })).toBe(0);
+    });
+  });
+
+  it('a line from a 10.000 kg STT sent as 11 Ton is refused; a line without a unit stores the STT unit', async () => {
+    await inWorld(async (tx, w) => {
+      const stt = await receive10t(tx, w);
+      const line = stt.lines[0];
+      const ton = await refusal(tx, () => invoiceReceipt(tx, w, {
+        day: day('03-05'), lines: [{ goodsReceiptItemId: line.id, qty: 11, rate: 5_000_000, unit: 'Ton' }],
+      }));
+      expect(ton.code).toBe(PI_LINE_STT_MISMATCH);
+      expect(await tx.purchaseInvoice.count({ where: { partyId: w.supplierA.id } })).toBe(0);
+
+      const payload = invoicePayload(w, { day: day('03-05'), lines: [{ goodsReceiptItemId: line.id, qty: 10_000, rate: 5_000 }] });
+      const pi = await submitPurchaseInvoiceInTx(tx, { ...payload, items: payload.items.map((it) => ({ ...it, unit: null })) }, w.userId);
+      const [stored] = await tx.purchaseInvoiceItem.findMany({ where: { purchaseInvoiceId: pi.id } });
+      expect(stored.unit).toBe(w.item.unit);
+      await assertApClean(tx, [w.supplierA.id]);
+    });
+  });
+
+  it('timbangan 10.000,1 - refaksi 0,3 from the form bills a 9.999,8 kg STT line in full', async () => {
+    await inWorld(async (tx, w) => {
+      const stt = await receiveGoods(tx, w, { day: day('03-02'), lines: [{ qty: 9_999.8, lockedUnitCost: 5_000 }] });
+      const line = stt.lines[0];
+      const payload = invoicePayload(w, { day: day('03-05'), lines: [{ goodsReceiptItemId: line.id, qty: 10_000.1, rate: 5_000 }] });
+      const pi = await submitPurchaseInvoiceInTx(tx, {
+        ...payload, items: payload.items.map((it) => ({ ...it, timbanganTruk: 10_000.1, refaksi: 0.3, timbanganDiterima: 10_000.1 - 0.3 })),
+      }, w.userId);
+      const [stored] = await tx.purchaseInvoiceItem.findMany({ where: { purchaseInvoiceId: pi.id } });
+      expect(stored.quantity.toString()).toBe('9999.8');
+      expect((await tx.goodsReceipt.findUniqueOrThrow({ where: { id: stt.id } })).invoiceId).toBe(pi.id);
+      await assertApClean(tx, [w.supplierA.id]);
+    });
+  });
+
+  it('an invoice whose lines are all at rate 0 still posts (0 = 0 journal), as before', async () => {
+    await inWorld(async (tx, w) => {
+      const pi = await submitPurchaseInvoiceInTx(tx, {
+        date: day('03-05'), partyId: w.supplierA.id,
+        items: [{ itemName: 'Jasa bongkar gratis', quantity: 1, unit: 'jasa', rate: 0, taxPct: 0, pphPct: 0 }],
+      }, w.userId);
+      expect(money(pi.grandTotal.toString())).toBe('0.00');
+      const je = await journalOf(tx, `JV-${pi.invoiceNumber}`);
+      expect(money(je.debit)).toBe('0.00');
+      expect(money(je.credit)).toBe('0.00');
+      await assertApClean(tx, [w.supplierA.id]);
     });
   });
 

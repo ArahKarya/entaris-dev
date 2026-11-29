@@ -1,8 +1,8 @@
 /**
  * Hard rules of matching a purchase invoice to its goods receipts (E5-R11, plan §2.3), with no
- * override: a line billed from an STT line takes the STT's item and warehouse (a different value
- * sent is refused, an empty one is filled), and the invoiced quantity stays within what the STT line
- * has not been billed for yet. The same check runs when a purchase invoice is posted, queued for
+ * override: a line billed from an STT line takes the STT's item, warehouse and unit (a different
+ * value sent is refused, an empty one is filled), and the invoiced quantity, rounded to the 3
+ * decimals the invoice line stores, stays within what the STT line has not been billed for yet. The same check runs when a purchase invoice is posted, queued for
  * approval and resubmitted, so an approver never receives a payload that is bound to fail. The
  * soft rules (price above the PO, over-billing a PO line across invoices) come with 7.8b.
  */
@@ -13,7 +13,7 @@ import { effectiveQuantity } from './purchaseInvoiceCalc';
 
 type Db = Prisma.TransactionClient;
 
-/** Error code (400): a line from an STT names another item or warehouse than the STT line. */
+/** Error code (400): a line from an STT names another item, warehouse or unit than the STT line. */
 export const PI_LINE_STT_MISMATCH = 'PI_LINE_STT_MISMATCH';
 /** Error code (400): the invoiced quantity of an STT line exceeds its unbilled remainder. */
 export const PI_QTY_OVER_RECEIPT = 'PI_QTY_OVER_RECEIPT';
@@ -24,9 +24,13 @@ export interface MatchableLine {
   inventoryItemId?: string | null;
   warehouseId?: string | null;
   quantity: number;
+  unit?: string | null;
   timbanganDiterima?: number | null;
   goodsReceiptItemId?: string | null;
 }
+
+/** Scale of purchase_invoice_items.quantity (Decimal(15,3)): the quantity the rules compare is the one stored. */
+const PI_QTY_DECIMALS = 3;
 
 /** An STT line as the hard rules need it. `billedQty` = Σ quantity of its lines on active invoices. */
 export interface ReceiptLineForMatch {
@@ -42,14 +46,16 @@ export interface ReceiptLineForMatch {
 }
 
 export interface MatchOutcome<L extends MatchableLine> {
-  /** The invoice lines with item and warehouse taken from their STT line (new objects). */
+  /** The invoice lines with item, warehouse and unit taken from their STT line (new objects). */
   lines: L[];
 }
 
 /**
- * Lines linked to an STT line get its item and warehouse; unlinked lines are returned as they are.
- * A linked line that names another item or warehouse, or an STT line that does not exist, throws
- * PI_LINE_STT_MISMATCH. Pure: the input lines are not changed.
+ * Lines linked to an STT line get its item, warehouse and unit; unlinked lines are returned as they
+ * are. A linked line that names another item, warehouse or unit (case and spaces ignored), or an STT
+ * line that does not exist, throws PI_LINE_STT_MISMATCH: the quantity rule compares in the STT unit,
+ * so a line in another unit (11 ton against 10.000 kg) is not converted. Pure: the input lines are
+ * not changed.
  */
 export function resolveLinkedLines<L extends MatchableLine>(
   lines: readonly L[],
@@ -73,7 +79,14 @@ export function resolveLinkedLines<L extends MatchableLine>(
         PI_LINE_STT_MISMATCH,
       );
     }
-    return { ...line, inventoryItemId: stt.inventoryItemId, warehouseId: stt.warehouseId };
+    const unit = line.unit?.trim();
+    if (unit && unit.toLowerCase() !== stt.unit.trim().toLowerCase()) {
+      throw new BusinessError(
+        `Satuan baris invoice dari STT ${stt.sttNumber} harus ${stt.unit}, sesuai STT.`,
+        PI_LINE_STT_MISMATCH,
+      );
+    }
+    return { ...line, inventoryItemId: stt.inventoryItemId, warehouseId: stt.warehouseId, unit: stt.unit };
   });
 }
 
@@ -90,7 +103,8 @@ export function assertWithinUnbilled(
   const invoiced = new Map<string, Decimal>();
   for (const line of lines) {
     if (!line.goodsReceiptItemId) continue;
-    const qty = effectiveQuantity(line);
+    // Rounded like the stored line: 10000.1 - 0.3 from the form is 9999.800000000001, stored 9999.800.
+    const qty = effectiveQuantity(line).toDecimalPlaces(PI_QTY_DECIMALS, Decimal.ROUND_HALF_UP);
     invoiced.set(line.goodsReceiptItemId, (invoiced.get(line.goodsReceiptItemId) ?? new Decimal(0)).plus(qty));
   }
   for (const [id, qty] of invoiced) {

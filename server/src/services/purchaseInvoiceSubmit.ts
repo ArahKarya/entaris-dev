@@ -389,8 +389,12 @@ export async function submitPurchaseInvoiceInTx(
 
   const allJeItems = [...debitJournalItems, ...creditJournalItems];
   // DR = CR before the journal is written (E5-R11), with a clear error instead of the deferred
-  // balance trigger failing the COMMIT. Zero lines are left to the existing writer as before.
-  assertJournalLines(allJeItems, { dropEmptyLines: true });
+  // balance trigger failing the COMMIT. Zero lines are left to the existing writer as before, and
+  // so is a journal with no amount at all (every line at rate 0: 0 = 0, as the old submit wrote it),
+  // which the rule's "at least 2 lines with an amount" would otherwise refuse.
+  if (allJeItems.some((it) => it.debit !== 0 || it.credit !== 0)) {
+    assertJournalLines(allJeItems, { dropEmptyLines: true });
+  }
 
   const journalEntry = await tx.journalEntry.create({
     data: {
