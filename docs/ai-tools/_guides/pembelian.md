@@ -34,7 +34,8 @@ PI (harga aktual + selisih harga + hutang usaha riil)
 - Status: `Draft`, `Submitted`, `PartiallyPaid`, `Paid`, `Overdue`, `Cancelled`. `outstanding` = sisa hutang ke pemasok.
 - PI **standalone**: stok masuk + WAC dibuat oleh PI. PI **tertaut STT** (baris dengan `goodsReceiptItemId`): stok **tidak** dibuat ulang; PI hanya memposting hutang riil dan selisih harga; `STT.invoiceId` terisi.
 - `pi_update` hanya mengubah `notes` dan `dueDate` (bukan baris/harga). Koreksi harga setelah posting = `pi_revise_price`.
-- `pi_match_preview` memberi three-way match PO-STT-faktur untuk draf baris yang belum disimpan; hanya saran, tidak pernah memblokir. `pi_get` menyertakan ringkasan `match` yang sama.
+- Aturan keras baris tertaut STT (dicek saat posting, saat diantrekan untuk persetujuan, dan saat diajukan ulang): barang dan gudang mengikuti baris STT (boleh dikosongkan; nilai lain ditolak `PI_LINE_STT_MISMATCH`), dan qty (timbanganDiterima bila diisi) tidak boleh melebihi sisa baris STT yang belum ditagih (`PI_QTY_OVER_RECEIPT`). Selisih timbangan Supplier yang lebih besar dicatat lewat STT tambahan.
+- `pi_match_preview` memberi three-way match PO-STT-faktur untuk draf baris yang belum disimpan; selisih harga dan qty terhadap PO di sana hanya saran. `pi_get` menyertakan ringkasan `match` yang sama.
 - Pembayaran PI dilakukan lewat toolset **kas-bank** (`pay_record` tipe `Pay`), atau lewat aplikasi uang muka (`vdep_apply`).
 
 **Uang Muka Vendor**
