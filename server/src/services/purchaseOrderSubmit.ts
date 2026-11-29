@@ -5,6 +5,7 @@ import { getOpenFiscalYear } from '../utils/fiscalYear';
 import { logger } from '../lib/logger';
 import { checkPurchaseOrderClosable, checkPurchaseOrderEditable } from './purchaseOrderRules';
 import { purchaseInvoicesOfPoWhere } from './purchaseInvoiceLinks';
+import { lockPurchaseOrder } from './purchasing/purchaseOrderLocks';
 import {
   checkPurchaseOrderCancellable,
   checkPurchaseOrderDeletable,
@@ -241,6 +242,8 @@ export async function deletePurchaseOrderDraftInTx(tx: Tx, poId: string) {
  * Tidak ada GL/stock impact untuk dibatalkan. Draf tidak dibatalkan (hapus).
  */
 export async function cancelPurchaseOrderInTx(tx: Tx, poId: string) {
+  // Header lock first (lock order §1d): an STT submit of this PO holds it, so the cancel waits for it.
+  await lockPurchaseOrder(tx, poId);
   const po = await tx.purchaseOrder.findUnique({ where: { id: poId } });
   if (!po) throw new BusinessError('PO tidak ditemukan.');
   const cancellable = checkPurchaseOrderCancellable(po);
@@ -271,6 +274,8 @@ export async function cancelPurchaseOrderInTx(tx: Tx, poId: string) {
  * total dihitung ulang. Tanpa GL/stok.
  */
 export async function updatePurchaseOrderInTx(tx: Tx, poId: string, body: SubmitPurchaseOrderInput) {
+  // Header lock first: an STT submitted meanwhile is counted below, so lines it received are never replaced.
+  await lockPurchaseOrder(tx, poId);
   const po = await tx.purchaseOrder.findUnique({
     where: { id: poId },
     include: { items: { select: { qtyReceived: true } } },
@@ -332,6 +337,8 @@ export async function updatePurchaseOrderInTx(tx: Tx, poId: string, body: Submit
  * dan PO tidak lagi muncul di pemilih PO pada STT. Tanpa GL/stok.
  */
 export async function closePurchaseOrderInTx(tx: Tx, poId: string, reason: string) {
+  // Header lock first: the quantities read below include an STT submitted meanwhile.
+  await lockPurchaseOrder(tx, poId);
   const po = await tx.purchaseOrder.findUnique({
     where: { id: poId },
     include: { items: { select: { quantity: true, qtyReceived: true } } },
