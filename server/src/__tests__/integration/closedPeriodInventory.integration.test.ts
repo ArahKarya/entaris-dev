@@ -276,7 +276,7 @@ d('closed fiscal year: stock movements', () => {
     await inRollback(async (tx) => {
       const { old, next } = await years(tx);
       const item = await stockItem(tx, 100, 1_000);
-      // The Out goes first: an inbound edited after goods went out needs a value true-up (manual movements: PR-6.5b).
+      // The Out goes first: nothing went out after the inbound row, so its edit needs no value true-up.
       const cancelled = await postMovement(tx, { itemId: item.id, movementType: 'AdjustmentOut', quantity: 5, unitCost: 1_000, date: `${Y + 1}-01-05` });
       const edited = await postMovement(tx, { itemId: item.id, movementType: 'AdjustmentIn', quantity: 10, unitCost: 1_000, date: `${Y + 1}-01-05` });
       // Older edits moved the date across the year end but kept the earlier fiscal year.
@@ -299,12 +299,15 @@ d('closed fiscal year: stock movements', () => {
 });
 
 d('closed fiscal year: stock opname', () => {
-  /** POST /stock-opname on `date` (20 Dec of Y by default), counting `actualStock`; returns the opname and its journals. */
+  /**
+   * POST /stock-opname on `date` (20 Dec of Y by default), counting `actualStock` of an item that
+   * holds 100 there (stockItem); returns the opname and its journals.
+   */
   async function opname(tx: Tx, itemId: string, actualStock: number, date = `${Y}-12-20`) {
     // A Draft opname blocks a new one; set any leftover aside inside the rollback.
     await tx.stockOpname.updateMany({ where: { status: 'Draft' }, data: { status: 'Cancelled' } });
     const r = await callRoute(stockOpnameRouter, 'post', '/', {
-      body: { date, warehouseId, items: [{ itemId, actualStock }] },
+      body: { date, warehouseId, items: [{ itemId, actualStock, expectedSystemStock: 100 }] },
       userId, role,
     });
     expect(r.status, JSON.stringify(r.body)).toBe(201);

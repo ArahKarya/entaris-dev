@@ -7519,6 +7519,79 @@
       ]
     },
     {
+      "name": "inv_item_stock_card",
+      "group": "Stok & Produksi",
+      "toolset": "persediaan",
+      "module": "inventory",
+      "desc": "Kartu stok bernilai satu item: gerakan stok aktif dalam rentang tanggal (WIB) dengan saldo kuantitas dan saldo nilai buku sesudah tiap gerakan, saldo awal (per akhir hari sebelum tanggal awal) dan saldo akhir (sama dengan snapshot per tanggal akhir). Dengan warehouseId: kuantitas gudang itu dan nilai tiap gerakan, tanpa saldo nilai (nilai dicatat per item, transfer tidak memindah nilai).",
+      "risk": "read",
+      "roles": [
+        "Admin",
+        "Accountant",
+        "StaffProduksi",
+        "Viewer"
+      ],
+      "input": {
+        "id": "string",
+        "from": "date",
+        "to": "date",
+        "warehouseId": "string"
+      },
+      "params": [
+        {
+          "name": "id",
+          "in": "path",
+          "type": "string",
+          "required": true,
+          "description": "UUID item persediaan."
+        },
+        {
+          "name": "from",
+          "in": "query",
+          "type": "date",
+          "required": false,
+          "description": "Tanggal awal (YYYY-MM-DD). Default tanggal 1 bulan tanggal akhir."
+        },
+        {
+          "name": "to",
+          "in": "query",
+          "type": "date",
+          "required": false,
+          "description": "Tanggal akhir (YYYY-MM-DD). Default hari ini (WIB). Rentang paling lama 366 hari."
+        },
+        {
+          "name": "warehouseId",
+          "in": "query",
+          "type": "string",
+          "required": false,
+          "description": "Opsional: UUID gudang; kartu per gudang tanpa saldo nilai."
+        }
+      ],
+      "output": {
+        "card": "object"
+      },
+      "outputSummary": "{item, warehouseId, from, to, valueAvailableFrom, opening:{qty, value}, closing:{qty, value}, rows:[{id, date, movementNumber, movementType, warehouse, referenceType, referenceId, referenceNumber, notes, qty (bertanda), valueDelta (bertanda), unitCost, balanceQty, balanceValue}]}. Nilai null pada kartu per gudang dan untuk tanggal sebelum nilai awal buku nilai item (valueAvailableFrom).",
+      "handler": "GET /api/inventory/items/:id/stock-card",
+      "permAction": "view",
+      "enabled": true,
+      "level": 1,
+      "phase": 1,
+      "prerequisites": [
+        "Item harus ada."
+      ],
+      "errors": [
+        "404: item tidak ditemukan",
+        "400: parameter tanggal tidak valid / tanggal awal sesudah tanggal akhir / rentang lebih dari 366 hari",
+        "400: gudang tidak ditemukan",
+        "400 STOCK_CARD_TOO_MANY_ROWS: lebih dari 2000 gerakan dalam rentang; persempit tanggalnya"
+      ],
+      "related": [
+        "inv_mov_list",
+        "wh_stock_snapshot",
+        "inv_items_list"
+      ]
+    },
+    {
       "name": "inv_items_summary",
       "group": "Stok & Produksi",
       "toolset": "persediaan",
@@ -12461,7 +12534,7 @@
       "output": {
         "opname": "object"
       },
-      "outputSummary": "Objek opname dengan baris item (systemStock, actualStock, difference, unitCost, totalValue, movementId).",
+      "outputSummary": "Objek opname dengan baris item yang dikirim (systemStock = stok sistem gudang per tanggal opname, actualStock, difference, unitCost, totalValue, movementId).",
       "handler": "GET /api/stock-opname/:id",
       "permAction": "view",
       "enabled": true,
@@ -12473,6 +12546,55 @@
       "related": [
         "opn_list",
         "opn_cancel"
+      ]
+    },
+    {
+      "name": "opn_system_stock",
+      "group": "Stok & Produksi",
+      "toolset": "persediaan",
+      "module": "stock_opname",
+      "desc": "Stok sistem per tanggal untuk form Stok Opname: stok tiap item aktif di satu gudang per akhir tanggal tertentu (WIB), ditambah item nonaktif yang masih bersaldo pada tanggal itu. Nilainya dikirim balik sebagai expectedSystemStock di opn_create.",
+      "risk": "read",
+      "roles": [
+        "Admin",
+        "Accountant"
+      ],
+      "input": {
+        "warehouseId": "uuid",
+        "date": "date"
+      },
+      "params": [
+        {
+          "name": "warehouseId",
+          "in": "query",
+          "type": "uuid",
+          "required": true,
+          "description": "UUID gudang yang dihitung."
+        },
+        {
+          "name": "date",
+          "in": "query",
+          "type": "date",
+          "required": false,
+          "description": "Tanggal opname (YYYY-MM-DD). Default hari ini (WIB)."
+        }
+      ],
+      "output": {
+        "items": "array"
+      },
+      "outputSummary": "{warehouseId, date, items:[{itemId, code, name, unit, systemStock}]} urut kode item.",
+      "handler": "GET /api/stock-opname/system-stock",
+      "permAction": "view",
+      "enabled": true,
+      "level": 1,
+      "phase": 1,
+      "errors": [
+        "400: gudang opname wajib dipilih / tidak ditemukan",
+        "400: parameter date tidak valid"
+      ],
+      "related": [
+        "opn_create",
+        "opn_list"
       ]
     },
     {
@@ -13233,7 +13355,7 @@
       "group": "Stok & Produksi",
       "toolset": "persediaan",
       "module": "warehouse",
-      "desc": "Snapshot stok per gudang 'as of' akhir tanggal tertentu, direkonstruksi dari riwayat pergerakan stok. Berguna untuk stok historis atau unduh stok akhir periode.",
+      "desc": "Snapshot stok per gudang 'as of' akhir tanggal tertentu (WIB): kuantitas dari riwayat pergerakan stok, nilai dari buku nilai persediaan per tanggal itu (bukan rata-rata hari ini). Nilai barang per gudang mengikuti porsi kuantitasnya. Gudang nonaktif yang masih bersaldo pada tanggal itu ikut tampil. Berguna untuk stok dan nilai historis atau unduh stok akhir periode.",
       "risk": "read",
       "roles": [
         "Admin",
@@ -13264,7 +13386,7 @@
       "output": {
         "snapshot": "array"
       },
-      "outputSummary": "Snapshot stok per gudang per item pada tanggal tersebut.",
+      "outputSummary": "{asOfDate, warehouses:[{warehouseId, code, name, isActive, items:[{itemId, code, name, unit, qty, averageCost, value, valueStatus?, valueAvailableFrom?}], totalValue, itemCount}], grandTotalValue, unassignedValue, valuationNote}. averageCost = nilai buku / stok item per tanggal itu. Tanggal sebelum nilai awal buku nilai item: value dan averageCost null, valueStatus VALUATION_BEFORE_BASELINE, valueAvailableFrom = tanggal pertama nilainya tersedia; qty tetap tepat.",
       "handler": "GET /api/warehouses/stock-snapshot",
       "permAction": "view",
       "enabled": true,
@@ -13276,7 +13398,8 @@
       ],
       "related": [
         "wh_list",
-        "inv_items_list"
+        "inv_items_list",
+        "inv_item_stock_card"
       ]
     },
     {
@@ -13417,7 +13540,7 @@
       "group": "Penjualan",
       "toolset": "penjualan",
       "module": "delivery_order",
-      "desc": "Mengubah field header Surat Jalan saja (catatan, no. mobil, driver, penerima). Tidak mengubah item/qty. Hanya SJ berstatus Submitted.",
+      "desc": "Mengubah field header Surat Jalan saja (catatan, no. mobil, driver, penerima). Tidak mengubah item/qty, pergerakan stok, maupun biayanya. Hanya SJ berstatus Submitted di periode terbuka.",
       "risk": "write",
       "roles": [
         "Admin",
@@ -13482,7 +13605,10 @@
       "confirm_template": "Ubah data header Surat Jalan {id}?",
       "errors": [
         "404: SJ tidak ditemukan.",
-        "400: hanya SJ Submitted yang bisa diedit."
+        "400: hanya SJ Submitted yang bisa diedit.",
+        "400 STALE_STATUS: SJ dibatalkan atau ditagih oleh permintaan lain saat diubah; muat ulang lalu periksa statusnya",
+        "400 PERIOD_CLOSED: tahun buku tertutup, koreksi lewat jurnal manual di periode berjalan",
+        "400 PERIOD_LOCKED: tanggal dokumen pada atau sebelum tanggal kunci periode bulanan (period_lock_get); minta pemegang hak period.lock memundurkan kunci"
       ],
       "related": [
         "do_update"
@@ -27059,7 +27185,7 @@
       "group": "Stok & Produksi",
       "toolset": "persediaan",
       "module": "stock_opname",
-      "desc": "Membuat dan langsung memfinalkan Stok Opname dalam satu langkah (tidak ada tahap draft di API): selisih stok aktual vs sistem langsung menjadi pergerakan penyesuaian stok + jurnal selisih persediaan. Bila unitCost manual diisi dan berbeda dari WAC, nilai persediaan direvaluasi.",
+      "desc": "Membuat dan langsung memfinalkan Stok Opname satu gudang dalam satu langkah (tidak ada tahap draft di API): hanya baris yang diubah yang dikirim, masing-masing dengan stok sistem per tanggal opname yang ditampilkan (ambil dulu lewat opn_system_stock). Selisih stok aktual vs stok sistem per tanggal opname menjadi pergerakan penyesuaian stok bertanggal opname + jurnal selisih persediaan. Revaluasi nilai satuan lewat opname tidak ada lagi.",
       "risk": "critical",
       "roles": [
         "Admin",
@@ -27077,14 +27203,14 @@
           "in": "body",
           "type": "date",
           "required": true,
-          "description": "Tanggal opname (YYYY-MM-DD), harus di tahun fiskal aktif."
+          "description": "Tanggal opname (YYYY-MM-DD), harus di tahun fiskal aktif. Stok sistem dihitung per akhir tanggal ini (WIB)."
         },
         {
           "name": "warehouseId",
           "in": "body",
           "type": "uuid",
-          "required": false,
-          "description": "UUID gudang yang dihitung; bila diisi, stok sistem dibandingkan dengan saldo gudang itu saja."
+          "required": true,
+          "description": "UUID gudang yang dihitung (wajib; satu sesi opname per gudang)."
         },
         {
           "name": "notes",
@@ -27110,14 +27236,14 @@
               "in": "body",
               "type": "number",
               "required": true,
-              "description": "sistem saat ini (artinya user aktif mengetik angka negatif)."
+              "description": "Stok fisik hasil hitung (>= 0)."
             },
             {
-              "name": "unitCost",
+              "name": "expectedSystemStock",
               "in": "body",
               "type": "number",
-              "required": false,
-              "description": "ke nilai ini dan selisih nilainya dijurnal ke akun Selisih Persediaan."
+              "required": true,
+              "description": "Stok sistem per tanggal opname yang ditampilkan saat baris diisi (dari opn_system_stock); beda > 0,0005 dari stok sistem saat posting = 409 OPNAME_STOCK_CHANGED."
             },
             {
               "name": "notes",
@@ -27126,7 +27252,7 @@
               "required": false
             }
           ],
-          "description": "Baris hitung: [{itemId, actualStock, unitCost?, notes?}]. actualStock negatif ditolak bila berbeda dari stok sistem. unitCost opsional = revaluasi nilai satuan."
+          "description": "Hanya baris yang diubah: [{itemId, actualStock, expectedSystemStock, notes?}]; satu item sekali per opname. unitCost ditolak (400)."
         }
       ],
       "output": {
@@ -27140,22 +27266,32 @@
       "level": 1,
       "phase": 1,
       "draftCapable": false,
-      "postingEffect": "Stok gudang & total disesuaikan sebesar selisih (SM AdjustmentIn/Out per item berselisih). GL: surplus = DR Persediaan (akun item atau 1.4.0) / CR Selisih Persediaan (INVENTORY_VARIANCE, default 6.38); defisit = DR Selisih Persediaan / CR Persediaan. Lewat buku nilai persediaan: surplus bernilai qty x biaya baris (ikut rata-rata), defisit dinilai dari buku nilai (bukan unitCost yang diketik). Revaluasi unitCost (sesudah penyesuaian qty): stok terhitung dinilai ulang ke biaya itu (baris Revaluation, selisih nilai ke Selisih Persediaan; porsi yang tidak terserap persediaan ke HPP); tanpa stok tersisa sesudah opname, unitCost yang berbeda dari WAC ditolak (400 OPNAME_REVALUATION_NO_STOCK).",
+      "postingEffect": "Per baris berselisih (stok aktual - stok sistem per tanggal opname): SM AdjustmentIn/Out di gudang opname, bertanggal opname. Lewat buku nilai persediaan: surplus bernilai qty x rata-rata (ikut rata-rata), defisit dinilai dari buku nilai. GL lewat jalur posting bersama (sumber Dokumen sistem, nomor JV-<nomor opname>): surplus = DR Persediaan (akun item atau 1.4.0) / CR Selisih Persediaan (INVENTORY_VARIANCE); defisit = DR Selisih Persediaan / CR Persediaan. Baris tanpa selisih hanya disimpan, tanpa pergerakan dan jurnal.",
       "confirm_template": "Finalkan stok opname tanggal {date} gudang {warehouseId}? Stok dan jurnal selisih akan langsung diposting.",
       "prerequisites": [
         "Tahun fiskal aktif untuk tanggal opname.",
-        "Tidak ada sesi opname berstatus Draft lain."
+        "Tidak ada sesi opname berstatus Draft lain.",
+        "Stok sistem per tanggal tiap baris diambil lewat opn_system_stock tepat sebelum posting.",
+        "Akun Selisih Persediaan (INVENTORY_VARIANCE) dipetakan ke akun rinci tersendiri, bukan akun grup atau akun Pembulatan."
       ],
       "errors": [
         "400: tidak ada tahun fiskal aktif",
         "400: masih ada stok opname Draft",
-        "409 STOCK_BUSY: stok item ini sedang diproses transaksi lain lebih dari 5 detik; coba lagi sebentar lagi",
+        "400: gudang opname wajib dipilih / tidak ditemukan / tidak aktif",
+        "400: nilai satuan tidak dapat diubah lewat stok opname (unitCost dikirim)",
+        "400: stok sistem yang ditampilkan form wajib dikirim (expectedSystemStock kosong)",
         "400: stok aktual tidak boleh negatif",
-        "400 OPNAME_REVALUATION_NO_STOCK: unitCost berbeda dari WAC padahal stok item sesudah opname 0 atau minus; kosongkan unitCost atau samakan dengan WAC",
+        "400: satu item hanya boleh muncul sekali dalam satu stok opname",
         "400: item tidak ditemukan",
+        "409 OPNAME_STOCK_CHANGED: stok sistem per tanggal opname berubah sejak baris diisi; respons memuat items [{itemId, itemName, expectedSystemStock, systemStock}], ambil ulang lewat opn_system_stock lalu periksa barisnya",
+        "409 OPNAME_LATER_COUNT_EXISTS: item sudah dihitung di stok opname aktif gudang yang sama bertanggal sesudahnya; batalkan stok opname itu dulu (nomornya ada di pesan), lalu hitung ulang",
+        "400 STOCK_INSUFFICIENT: opname bertanggal mundur yang defisitnya melebihi stok gudang saat ini",
+        "400 INVENTORY_VARIANCE_UNSAFE: akun Selisih Persediaan dipetakan ke akun grup atau sama dengan akun Pembulatan",
+        "409 STOCK_BUSY: stok item ini sedang diproses transaksi lain lebih dari 5 detik; coba lagi sebentar lagi",
         "400 PERIOD_LOCKED: tanggal dokumen pada atau sebelum tanggal kunci periode bulanan (period_lock_get); minta pemegang hak period.lock memundurkan kunci"
       ],
       "related": [
+        "opn_system_stock",
         "opn_get",
         "opn_cancel",
         "inv_items_list"
@@ -28271,7 +28407,7 @@
       "group": "Penjualan",
       "toolset": "penjualan",
       "module": "delivery_order",
-      "desc": "Mengedit penuh Surat Jalan: pergerakan stok lama dibalik lalu baris baru diterapkan (nomor DO tetap). Hanya SJ Submitted yang belum masuk invoice. Butuh capability doc.cancel.",
+      "desc": "Mengedit penuh Surat Jalan dengan biaya asli dipertahankan (nomor DO tetap): baris lama dan baru dipasangkan per item dan gudang. Baris yang tidak berubah tetap memakai pergerakan stoknya; qty turun dikembalikan pada nilai satuan asli baris itu; qty naik hanya tambahannya dinilai rata-rata saat ini (ditolak bila sudah ada barang masuk item itu sesudah baris dicatat: tambahkan selisihnya sebagai baris baru); baris dihapus dibalik sebesar nilainya; baris baru dinilai rata-rata saat ini. Untuk mengubah header saja (sopir, no. mobil, penerima, catatan) pakai do_patch. Hanya SJ Submitted yang belum masuk invoice. Butuh capability doc.cancel.",
       "risk": "critical",
       "roles": [
         "Admin",
@@ -28414,14 +28550,15 @@
       "level": 1,
       "phase": 1,
       "draftCapable": false,
-      "postingEffect": "Stok: membalik pergerakan keluar lama dan membuat pergerakan keluar baru (stok & WAC per item berubah). TIDAK ada jurnal GL. Bypass stok minus butuh capability inventory.negative_stock (tanpa itu 403, tidak diantrikan).",
-      "confirm_template": "Edit penuh Surat Jalan {id} (stok akan dibalik dan diterapkan ulang)?",
+      "postingEffect": "Stok: hanya selisih qty yang bergerak; pergerakan baris yang qty-nya berubah (atau tanggalnya pindah dalam bulan yang sama) dibatalkan dan diganti satu pergerakan baru bernilai biaya asli + tambahan pada rata-rata saat ini (nilai persediaan dan rata-rata hanya berubah sebesar selisih itu). Tidak ada jurnal GL dokumen; HPP saat ditagih = nilai pergerakan baris SJ. Bila barang item itu sudah keluar sesudah SJ ini, qty yang dikembalikan (baris dihapus atau qty turun) dikoreksi nilainya seperti do_cancel (true-up): satu jurnal JV-YYYYMM-NNNN per baris, bertanggal hari edit, Persediaan lawan COGS, plus baris Revaluation di SJ ini; sisa nilai saat stok jadi 0 ikut disapu ke COGS. Bypass stok minus butuh capability inventory.negative_stock (tanpa itu 403, tidak diantrikan).",
+      "confirm_template": "Edit penuh Surat Jalan {id} (baris yang tidak berubah tetap memakai biaya lama)?",
       "accessNote": "Risiko direklasifikasi dari write (membalik dan menerapkan ulang pergerakan stok).",
       "errors": [
         "400: SJ sudah masuk invoice — batalkan invoice dulu.",
         "400: SJ sudah dibatalkan.",
         "403: bypass stok minus butuh capability.",
-        "400 STOCK_INSUFFICIENT: setelah stok SJ lama dikembalikan, stok gudang sumber tidak cukup untuk baris baru (dijumlah per item per gudang)",
+        "400 STOCK_INSUFFICIENT: stok gudang sumber tidak cukup untuk tambahan qty dan baris baru, sesudah qty yang dikembalikan edit ini (dijumlah per item per gudang; pesan menghitung qty SJ ini di kedua sisi)",
+        "409 OUTBOUND_INCREASE_AFTER_INBOUND: qty baris dinaikkan padahal sudah ada barang masuk atau koreksi nilai item itu sesudah baris dicatat; biarkan qty baris itu dan tambahkan selisihnya sebagai baris baru (dinilai rata-rata saat ini)", "409 TRUE_UP_PRE_BASELINE: baris yang dikembalikan dicatat sebelum buku nilai dirilis dan barangnya sudah ikut keluar; koreksi nilainya lewat jurnal manual akuntan", "409 TRUE_UP_UNEXPLAINED: riwayat gerakan stok item tidak menjelaskan stok dan nilainya saat ini; koreksi nilai tidak bisa dihitung otomatis, hubungi akuntan",
         "409 STOCK_BUSY: stok item ini sedang diproses transaksi lain lebih dari 5 detik; coba lagi sebentar lagi",
         "400 PERIOD_CLOSED: tahun buku tertutup, koreksi lewat jurnal manual di periode berjalan",
         "400 FISCAL_YEAR_MISSING: tanggal baru tidak punya tahun buku",
@@ -30286,7 +30423,7 @@
       "group": "Stok & Produksi",
       "toolset": "persediaan",
       "module": "inventory",
-      "desc": "Mengedit pergerakan stok manual dengan cara membatalkan yang lama (stok dan jurnal dibalik) lalu membuat yang baru; baris lama dibalik persis sebesar nilainya di buku nilai persediaan (rata-rata mengikuti nilai buku, tidak dihitung ulang dari riwayat) dan penyelesaian COGS backfill disesuaikan. BUKAN edit draft. Aturan nilai dan akun lawan sama dengan inv_mov_create: stok keluar dinilai rata-rata item sesudah pembalikan baris lama (unitCost diabaikan), stok masuk wajib unitCost > 0 dan akun lawan. Referensi dokumen diisi sistem: referenceType di input diabaikan dan kolomnya tidak diubah. Mutasi milik dokumen (STT, surat jalan, retur, produksi, opname, transfer, invoice lama) dan saldo awal tidak dapat diedit per baris; ubah dari dokumennya, saldo awal lewat Penyesuaian Stok. Bila jenis baru stok masuk, tautan batch sumber dihapus.",
+      "desc": "Mengedit pergerakan stok manual dengan cara membatalkan yang lama (stok dan jurnal dibalik) lalu membuat yang baru; baris lama dibalik sebesar nilainya di buku nilai persediaan, dengan koreksi nilai otomatis bila barangnya sudah keluar sesudahnya dan penyelesaian COGS backfill disesuaikan. BUKAN edit draft. Aturan nilai dan akun lawan sama dengan inv_mov_create: stok keluar dinilai rata-rata item sesudah pembalikan baris lama (unitCost diabaikan), stok masuk wajib unitCost > 0 dan akun lawan. Referensi dokumen diisi sistem: referenceType di input diabaikan dan kolomnya tidak diubah. Mutasi milik dokumen (STT, surat jalan, retur, produksi, opname, transfer, invoice lama) dan saldo awal tidak dapat diedit per baris; ubah dari dokumennya, saldo awal lewat Penyesuaian Stok. Bila jenis baru stok masuk, tautan batch sumber dihapus.",
       "risk": "critical",
       "roles": [
         "Admin",
@@ -30385,7 +30522,7 @@
       "level": 1,
       "phase": 1,
       "draftCapable": false,
-      "postingEffect": "Pergerakan lama dibatalkan: stok dan nilainya kembali persis, jurnal lama berstatus Cancelled (saldo akun dikurangi per baris). Pergerakan baru (nomor SM baru) dan jurnal baru diposting sesuai isian (DR/CR Persediaan vs akun lawan seperti inv_mov_create; stok keluar dinilai dari nilai persediaan sesudah pembalikan); reverse+settle ulang COGS backfill. Edit stok masuk ditolak 409 REVERSAL_NEEDS_TRUE_UP bila barang item itu sudah keluar sesudahnya.",
+      "postingEffect": "Pergerakan lama dibatalkan: stok dan nilainya kembali persis, jurnal lama berstatus Cancelled (saldo akun dikurangi per baris). Pergerakan baru (nomor SM baru) dan jurnal baru diposting sesuai isian (DR/CR Persediaan vs akun lawan seperti inv_mov_create; stok keluar dinilai dari nilai persediaan sesudah pembalikan); reverse+settle ulang COGS backfill. Bila barang item itu sudah keluar sesudah pergerakan lama, selisih nilai yang ikut keluar dikoreksi otomatis (true-up, hasil replay gerakan stok item sejak nilai awal buku nilai): satu jurnal JV-YYYYMM-NNNN bertanggal hari ini, DR/CR Persediaan item lawan akun terpetakan COGS, plus baris Revaluation; sisa nilai saat stok jadi 0 ikut disapu ke COGS di jurnal yang sama.",
       "confirm_template": "Ubah pergerakan stok {id} menjadi {movementType} {quantity} tanggal {date} (biaya satuan {unitCost}; stok keluar dinilai rata-rata sistem)? Stok dan jurnal lama dibalik lalu dibuat ulang.",
       "prerequisites": [
         "Pergerakan belum dibatalkan.",
@@ -30399,7 +30536,9 @@
         "400 MOVEMENT_DOCUMENT_LOCKED: mutasi milik dokumen (STT, surat jalan, retur, produksi, opname, transfer, invoice lama) atau saldo awal tidak dapat diedit per baris; ubah dari dokumennya, saldo awal lewat Penyesuaian Stok",
         "400: stok masuk ini sudah dipakai sebagai batch sumber transaksi lain (mis. transfer atau stok keluar); batalkan transaksi tersebut dulu",
         "400 STOCK_INSUFFICIENT: stok di gudang mutasi tidak cukup untuk membalik Stok Masuk lama, atau untuk Stok Keluar / Penyesuaian Stok - yang baru (dicek per gudang, bukan total item)",
-        "409 REVERSAL_NEEDS_TRUE_UP: barang item ini sudah keluar sesudah stok masuk ini, atau stok jadi 0 dengan sisa nilai; nilai persediaan perlu dikoreksi akuntan (koreksi otomatis belum tersedia)",
+        "409 TRUE_UP_PRE_BASELINE: gerakan stok dokumen ini dicatat sebelum buku nilai dirilis (termasuk nilai awalnya, walau bertanggal sesudahnya) dan barangnya sudah ikut keluar; koreksi nilainya lewat jurnal manual akuntan",
+        "409 TRUE_UP_UNEXPLAINED: riwayat gerakan stok item tidak menjelaskan stok dan nilainya saat ini, atau tanpa gerakan dokumen ini barang yang keluar sesudahnya melebihi stok (stok minus); koreksi nilai tidak bisa dihitung otomatis, hubungi akuntan",
+        "400 PERIOD_LOCKED / PERIOD_CLOSED: hari pembatalan (tanggal jurnal koreksi nilai) di periode terkunci atau tahun buku tertutup, bila pembatalan butuh koreksi nilai",
         "409 STOCK_BUSY: stok item ini sedang diproses transaksi lain lebih dari 5 detik; coba lagi sebentar lagi",
         "400 PERIOD_CLOSED: tahun buku tertutup, koreksi lewat jurnal manual di periode berjalan",
         "400 FISCAL_YEAR_MISSING: tanggal baru tidak punya tahun buku",
@@ -30451,7 +30590,7 @@
       "level": 1,
       "phase": 1,
       "draftCapable": false,
-      "postingEffect": "Stok dan nilainya dibalik persis (In dikurangi / Out ditambah); jurnal terkait status Cancelled + saldo akun dikurangi per baris jurnal; COGS backfill dibalik. Pembatalan stok masuk ditolak 409 REVERSAL_NEEDS_TRUE_UP bila barang item itu sudah keluar sesudahnya.",
+      "postingEffect": "Stok dan nilainya dibalik persis (In dikurangi / Out ditambah); jurnal terkait status Cancelled + saldo akun dikurangi per baris jurnal; COGS backfill dibalik. Bila barang item itu sudah keluar sesudah pergerakan lama, selisih nilai yang ikut keluar dikoreksi otomatis (true-up, hasil replay gerakan stok item sejak nilai awal buku nilai): satu jurnal JV-YYYYMM-NNNN bertanggal hari ini, DR/CR Persediaan item lawan akun terpetakan COGS, plus baris Revaluation; sisa nilai saat stok jadi 0 ikut disapu ke COGS di jurnal yang sama.",
       "confirm_template": "Batalkan pergerakan stok {id}? Stok dan jurnal akan dibalik.",
       "prerequisites": [
         "User memiliki capability doc.cancel.",
@@ -30464,7 +30603,9 @@
         "400 MOVEMENT_DOCUMENT_LOCKED: mutasi milik dokumen (STT, surat jalan, retur, produksi, opname, transfer, invoice lama) atau saldo awal tidak dapat diedit per baris; ubah dari dokumennya, saldo awal lewat Penyesuaian Stok",
         "400: stok masuk ini sudah dipakai sebagai batch sumber transaksi lain (mis. transfer atau stok keluar); batalkan transaksi tersebut dulu",
         "400 STOCK_INSUFFICIENT: stok di gudang mutasi tidak cukup untuk pembalikan (dicek per gudang, bukan total item)",
-        "409 REVERSAL_NEEDS_TRUE_UP: barang item ini sudah keluar sesudah stok masuk ini, atau stok jadi 0 dengan sisa nilai; nilai persediaan perlu dikoreksi akuntan (koreksi otomatis belum tersedia)",
+        "409 TRUE_UP_PRE_BASELINE: gerakan stok dokumen ini dicatat sebelum buku nilai dirilis (termasuk nilai awalnya, walau bertanggal sesudahnya) dan barangnya sudah ikut keluar; koreksi nilainya lewat jurnal manual akuntan",
+        "409 TRUE_UP_UNEXPLAINED: riwayat gerakan stok item tidak menjelaskan stok dan nilainya saat ini, atau tanpa gerakan dokumen ini barang yang keluar sesudahnya melebihi stok (stok minus); koreksi nilai tidak bisa dihitung otomatis, hubungi akuntan",
+        "400 PERIOD_LOCKED / PERIOD_CLOSED: hari pembatalan (tanggal jurnal koreksi nilai) di periode terkunci atau tahun buku tertutup, bila pembatalan butuh koreksi nilai",
         "409 STOCK_BUSY: stok item ini sedang diproses transaksi lain lebih dari 5 detik; coba lagi sebentar lagi",
         "403: tanpa capability doc.cancel",
         "400 PERIOD_CLOSED: tahun buku tertutup, koreksi lewat jurnal manual di periode berjalan",
@@ -34118,19 +34259,20 @@
       "level": 1,
       "phase": 1,
       "draftCapable": false,
-      "postingEffect": "Stok dibalik sebesar -selisih; baris yang gerakannya sudah batal (data lama) dilewati, tidak dibalik dua kali; pergerakan penyesuaian isCancelled; jurnal selisih persediaan Cancelled dan saldo akun dibalik per baris jurnal. Semua baris opname (termasuk Revaluation) dibalik persis sebesar nilainya di buku nilai persediaan. Ditolak 409 REVERSAL_NEEDS_TRUE_UP bila barang item surplus/revaluasi sudah keluar sejak opname, dan 409 OPNAME_LEGACY_REVALUATION untuk opname lama yang revaluasinya dijurnal tanpa baris Revaluation.",
+      "postingEffect": "Stok dibalik sebesar -selisih; baris yang gerakannya sudah batal (data lama) dilewati, tidak dibalik dua kali; pergerakan penyesuaian isCancelled; jurnal selisih persediaan Cancelled dan saldo akun dibalik per baris jurnal. Semua baris opname dibalik persis sebesar nilainya di buku nilai persediaan; bila barang item sudah keluar sejak opname, selisih nilai yang terbawa keluar dikoreksi (baris Revaluation + jurnal DR/CR Persediaan lawan HPP, bertanggal hari pembatalan), dan sisa nilai saat stok jadi 0 disapu ke HPP. Ditolak 409 OPNAME_LEGACY_REVALUATION untuk opname lama yang revaluasinya dijurnal tanpa baris Revaluation.",
       "confirm_template": "Batalkan stok opname {id}? Penyesuaian stok dan jurnal selisih akan dibalik.",
       "prerequisites": [
         "User memiliki capability doc.cancel.",
         "Stok item saat ini cukup untuk membalik surplus.",
-        "Tahun buku dokumen dan jurnalnya masih terbuka."
+        "Tahun buku dokumen dan jurnalnya masih terbuka; bila ada koreksi nilai, periode hari pembatalan juga terbuka."
       ],
       "errors": [
         "400: stok opname sudah dibatalkan",
         "400 STOCK_INSUFFICIENT: stok gudang opname tidak cukup untuk membalik surplus (dijumlah per item per gudang)",
         "400 STALE_STATUS: permintaan lain (klik ganda/retry) sudah membatalkan opname ini lebih dulu; tidak ada yang dibalik dua kali",
-        "409 REVERSAL_NEEDS_TRUE_UP: barang item surplus atau revaluasi sudah keluar sejak opname; nilai persediaan perlu dikoreksi akuntan (koreksi otomatis belum tersedia)",
         "409 OPNAME_LEGACY_REVALUATION: opname lama berisi revaluasi nilai dari sebelum buku nilai persediaan; minta akuntan membuat jurnal koreksi",
+        "409 TRUE_UP_PRE_BASELINE: baris opname dicatat sebelum buku nilai dirilis dan barangnya sudah keluar; minta akuntan membuat jurnal koreksi",
+        "409 TRUE_UP_UNEXPLAINED: riwayat gerakan stok item tidak menjelaskan stok dan nilainya, koreksi nilai tidak bisa dihitung otomatis",
         "409 STOCK_BUSY: stok item ini sedang diproses transaksi lain lebih dari 5 detik; coba lagi sebentar lagi",
         "403: tanpa capability doc.cancel",
         "400 PERIOD_CLOSED: tahun buku dokumen atau jurnalnya tertutup (pesan menyebut stok opname), koreksi lewat jurnal manual di periode berjalan",

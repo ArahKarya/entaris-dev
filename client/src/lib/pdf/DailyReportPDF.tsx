@@ -212,6 +212,7 @@ export const DailyReportPDF: React.FC<DailyReportPDFProps> = ({ company, date, d
               { label: t('daily.stock.itemLines'), value: String(data.stock.summary.totalItemLines) },
               { label: t('daily.stock.negativeItems'), value: String(data.stock.summary.totalNegative) },
               { label: t('daily.stock.totalValue'), value: idr(data.stock.summary.grandTotalValue) },
+              ...(data.stock.summary.unassignedValue ? [{ label: t('daily.stock.unassignedValue'), value: idr(data.stock.summary.unassignedValue) }] : []),
             ]} />
             <Text style={{ fontSize: 6.5, color: C.faint, fontStyle: 'italic', marginTop: 3, marginBottom: 2, paddingHorizontal: 2 }}>
               {data.stock.valuationNote}
@@ -241,8 +242,8 @@ export const DailyReportPDF: React.FC<DailyReportPDFProps> = ({ company, date, d
                       <Text style={[S.cell, { flex: 1 }]}>{it.name}</Text>
                       <Text style={[S.cell, { width: 30, textAlign: 'center', color: C.muted }]}>{it.unit}</Text>
                       <Text style={[S.cellRight, { width: 65, color: it.qty < 0 ? C.red : C.dark }]}>{num(it.qty)}</Text>
-                      <Text style={[S.cellRight, { width: 60, color: C.muted }]}>{it.averageCost > 0 ? pdfNum(Math.round(it.averageCost)) : '—'}</Text>
-                      <Text style={[S.cellRight, { width: 80, color: it.value < 0 ? C.red : C.dark }]}>{it.value !== 0 ? idr(it.value) : '—'}</Text>
+                      <Text style={[S.cellRight, { width: 60, color: C.muted }]}>{it.averageCost != null && it.averageCost > 0 ? pdfNum(Math.round(it.averageCost)) : '—'}</Text>
+                      <Text style={[S.cellRight, { width: 80, color: it.value != null && it.value < 0 ? C.red : C.dark }]}>{it.value != null && it.value !== 0 ? idr(it.value) : '—'}</Text>
                     </View>
                   ))}
                 </View>

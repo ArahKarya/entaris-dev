@@ -1,6 +1,8 @@
 /**
- * Refusals of inventoryLedger.reverseMovement (the value ledger, E3-R6 / E3-R8): the train guard of
- * a reversal without a true-up, and the two cases a value replay (trueUp 'replay') cannot value.
+ * Refusals of the value ledger (E3-R6 / E3-R8 / E3-R9): of inventoryLedger.reverseMovement and
+ * reviseOutbound, the train guard of a reversal without a true-up, the two cases a value replay
+ * (trueUp 'replay') cannot value and a raised quantity the replay cannot place; of postOutbound and
+ * reviseOutbound, goods past zero stock with no cost to value them at.
  */
 import type { StockMovement } from '@prisma/client';
 import type Decimal from 'decimal.js';
@@ -32,10 +34,44 @@ export const TRUE_UP_PRE_BASELINE = 'TRUE_UP_PRE_BASELINE';
 /**
  * Error code (409) of trueUp 'replay': the replay of the item's rows does not explain its stock (the
  * replayed quantity differs from current_stock, or it values stock on hand below 0), or without the
- * row goods would have gone out past zero where they did not (stock <= 0 windows, PR-6.6). The ledger
- * does not guess a correction.
+ * row goods would have gone out past zero at average 0 where they did not (a row postOutbound now
+ * refuses, NEGATIVE_STOCK_NO_COST), or a Revaluation would have landed at no stock. The ledger does
+ * not guess a correction.
  */
 export const TRUE_UP_UNEXPLAINED = 'TRUE_UP_UNEXPLAINED';
+
+/**
+ * Error code (409) of a document edit that raises an outbound row's quantity after value entered the
+ * item's book (reviseOutbound): the row keeps its place in processing order, so the extra taken out
+ * at the average now would stand before that inbound in every later replay. The extra goes on a line
+ * of its own, posted now at the average now (owner decision #9).
+ */
+export const OUTBOUND_INCREASE_AFTER_INBOUND = 'OUTBOUND_INCREASE_AFTER_INBOUND';
+
+/**
+ * Error code (400) of an outbound row that takes the item below zero stock while its average is 0
+ * (it never had a cost): the goods past zero would go out at no value, and the inbound that later
+ * settles the window would post their whole cost to COGS at once. Refused also through the
+ * negative-stock bypass (owner decision #4).
+ */
+export const NEGATIVE_STOCK_NO_COST = 'NEGATIVE_STOCK_NO_COST';
+
+export function negativeStockNoCost(itemName: string): BusinessError {
+  return new BusinessError(
+    `Stok '${itemName}' tidak bisa dikeluarkan sampai minus: item ini belum pernah punya harga (rata-rata 0), `
+      + 'jadi barang yang keluar melewati 0 tidak punya nilai. Catat dulu barang masuk beserta harganya.',
+    NEGATIVE_STOCK_NO_COST,
+  );
+}
+
+export function increaseAfterInbound(itemName: string): BusinessError {
+  return new BusinessError(
+    `Qty '${itemName}' tidak bisa dinaikkan di baris yang sama: sudah ada barang masuk atau koreksi nilai sesudah baris ini dicatat. `
+      + 'Biarkan qty baris ini, lalu tambahkan selisihnya sebagai baris baru (dinilai rata-rata saat ini).',
+    OUTBOUND_INCREASE_AFTER_INBOUND,
+    409,
+  );
+}
 
 export function needsTrueUp(itemName: string, next: BookState, forEdit = false): BusinessError {
   if (forEdit) {
@@ -55,10 +91,14 @@ export function needsTrueUp(itemName: string, next: BookState, forEdit = false):
 }
 
 /** Stock 0 with value left and no sweep asked: nothing needs to have gone out for this one. */
-export function residueAtZero(itemName: string, next: BookState): BusinessError {
+export function residueAtZero(itemName: string, next: BookState, forEdit = false): BusinessError {
+  const value = next.value.toFixed(VALUE_DP);
   return new BusinessError(
-    `Pembatalan ditolak: stok '${itemName}' menjadi 0 tetapi nilai persediaannya masih ${next.value.toFixed(VALUE_DP)}, `
-      + 'jadi sisa nilai itu perlu dikoreksi. Koreksi nilai otomatis belum tersedia; hubungi akuntan.',
+    forEdit
+      ? `Edit ditolak: stok '${itemName}' menjadi 0 tetapi nilai persediaannya masih ${value}, `
+        + 'jadi sisa nilai itu perlu dikoreksi. Koreksi nilai otomatis belum tersedia; hubungi akuntan.'
+      : `Pembatalan ditolak: stok '${itemName}' menjadi 0 tetapi nilai persediaannya masih ${value}, `
+        + 'jadi sisa nilai itu perlu dikoreksi. Koreksi nilai otomatis belum tersedia; hubungi akuntan.',
     REVERSAL_NEEDS_TRUE_UP,
     409,
   );
@@ -104,7 +144,7 @@ export function unexplained(itemName: string, forEdit = false): BusinessError {
   );
 }
 
-/** Without the row, goods of the item would have gone out past zero (or a Revaluation landed at no stock). */
+/** Without the row, goods of the item would have gone out past zero at no cost (or a Revaluation landed at no stock). */
 export function pricedPastZero(itemName: string, forEdit = false): BusinessError {
   if (forEdit) {
     return new BusinessError(

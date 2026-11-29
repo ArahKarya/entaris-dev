@@ -38,7 +38,7 @@ const emptyDaily = {
   sales: { invoices: [], summary: { count: 0, totalRevenue: 0, totalNewReceivables: 0, totalQty: 0 } },
   purchases: { invoices: [], summary: { count: 0, totalSpend: 0, totalNewPayables: 0, totalQty: 0 } },
   production: { runs: [], summary: { totalRuns: 0, totalInputKg: 0, totalOutputKg: 0, avgYield: null } },
-  stock: { summary: { totalWarehouses: 0, totalItemLines: 0, totalNegative: 0, grandTotalValue: 0 }, warehouses: [], valuationNote: null },
+  stock: { summary: { totalWarehouses: 0, totalItemLines: 0, totalNegative: 0, grandTotalValue: 0, unassignedValue: 0 }, warehouses: [], valuationNote: null },
   finance: { summary: { totalIn: 0, totalOut: 0, netCashFlow: 0 }, manualJournals: 0, cashBankBalances: [], paymentsIn: [], paymentsOut: [] },
   receivables: { summary: { totalOutstanding: 0, totalOverdue: 0, totalCustomers: 0 }, byCustomer: [] },
   payables: { summary: { totalOutstanding: 0, totalOverdue: 0, totalSuppliers: 0 }, bySupplier: [] },
@@ -87,6 +87,14 @@ const cases: Array<[string, () => ReactElement]> = [
       { code: 'G1', name: 'Gudang 1', location: null, isDefault: true, items: [{ code: 'A', name: 'Gabah', unit: 'Kg', category: null, currentStock: 10, averageCost: 5000 }] },
       { code: 'G2', name: 'Gudang 2', location: null, isDefault: false, items: [] },
     ]} />
+  )],
+  ['WarehouseStockPDF (nilai di luar gudang)', () => (
+    <WarehouseStockPDF generatedAt={new Date()} company={company} asOfDate="2026-10-04" unassignedValue={-1250000} warehouses={[
+      { code: 'G1', name: 'Gudang 1', location: null, isDefault: true, items: [{ code: 'A', name: 'Gabah', unit: 'Kg', category: null, currentStock: 10, averageCost: null, value: null }] },
+    ]} />
+  )],
+  ['DailyReportPDF (nilai di luar gudang)', () => (
+    <DailyReportPDF company={company} date={day} data={{ ...emptyDaily, stock: { ...emptyDaily.stock, summary: { ...emptyDaily.stock.summary, grandTotalValue: 5000000, unassignedValue: 5000000 } } }} />
   )],
   ['StockOpnamePDF', () => (
     <StockOpnamePDF opnameNumber="SO-1" date={day} status="Submitted" company={company}

@@ -20,7 +20,8 @@ export interface ProductionRun {
   yieldPct: number | null;
 }
 
-export interface StockItem { code: string; name: string; unit: string; qty: number; averageCost: number; value: number }
+/** averageCost and value are as of the report day; null before the item's value-ledger opening value. */
+export interface StockItem { code: string; name: string; unit: string; qty: number; averageCost: number | null; value: number | null }
 export interface StockWarehouse {
   code: string;
   name: string;
@@ -67,7 +68,8 @@ export interface DailyData {
     runs: ProductionRun[];
   };
   stock?: {
-    summary: { totalWarehouses: number; totalItemLines: number; totalNegative: number; grandTotalValue: number };
+    /** unassignedValue: book value no warehouse holds (stock <= 0, item vs warehouse drift), included in grandTotalValue. */
+    summary: { totalWarehouses: number; totalItemLines: number; totalNegative: number; grandTotalValue: number; unassignedValue: number };
     valuationNote: string;
     warehouses: StockWarehouse[];
   };

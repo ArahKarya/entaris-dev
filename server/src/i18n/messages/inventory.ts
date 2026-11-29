@@ -124,8 +124,6 @@ export const INVENTORY_MESSAGES: MessageDictionary = {
   "Tidak ada tahun fiskal aktif untuk tanggal ini.": "No active fiscal year for this date.",
   "Masih ada stok opname Draft yang belum selesai.": "There is still an unfinished Draft stock count.",
   "Item dengan ID {0} tidak ditemukan.": "Item with ID {0} not found.",
-  "Stok aktual \"{0}\" tidak boleh negatif.": "Actual stock \"{0}\" cannot be negative.",
-  "Gudang opname wajib dipilih. Pilih gudang di form atau set salah satu gudang sebagai default.": "A stock count warehouse is required. Select a warehouse on the form or set one as the default.",
   "Gagal membuat stok opname.": "Failed to create the stock count.",
   "Stok opname sudah dibatalkan.": "Stock count is already cancelled.",
   "Stok opname Draft tidak perlu dibatalkan.": "A Draft stock count does not need to be cancelled.",
@@ -230,7 +228,6 @@ export const INVENTORY_MESSAGES: MessageDictionary = {
   // value ledger (E3-R6), stock count and sales return: routes/stockOpname.ts, services/salesReturnSubmit.ts
   "Stok opname {0} berisi revaluasi nilai dari sebelum buku nilai persediaan, jadi tidak dapat dibatalkan otomatis. Minta akuntan membuat jurnal koreksi.": "Stock count {0} holds a value revaluation from before the inventory value ledger, so it cannot be cancelled automatically. Ask the accountant to post a correcting journal.",
   "Gudang retur untuk '{0}' wajib dipilih.": "Choose the return warehouse for '{0}'.",
-  "Nilai satuan \"{0}\" tidak dapat diubah karena stok setelah opname {1}. Kosongkan nilai satuan atau samakan dengan rata-rata.": "The unit cost of \"{0}\" cannot be changed because the stock after the count is {1}. Clear the unit cost or set it equal to the average.",
   "Satu baris invoice hanya boleh muncul sekali dalam satu retur.": "An invoice line can appear only once in one return.",
   // production costing (E6), batch remainder (E6-R3): services/inventory/batchAvailability.ts
   "Batch {0} (input ke-{1}) tidak berada di gudang produksi {2}. Pilih batch dari gudang produksi.": "Batch {0} (input {1}) is not in the production warehouse {2}. Pick a batch from the production warehouse.",
@@ -248,4 +245,27 @@ export const INVENTORY_MESSAGES: MessageDictionary = {
   "Edit ditolak: gerakan stok {0} '{1}' dicatat sebelum buku nilai dirilis (sudah termasuk nilai awalnya), dan barangnya sudah ikut keluar, jadi koreksi nilainya tidak bisa dihitung otomatis. Minta akuntan membuat jurnal koreksi.": "Edit refused: stock movement {0} of '{1}' was entered before the value ledger was released (it is part of its opening value) and its goods have gone out since, so its value correction cannot be calculated automatically. Ask the accountant to post a correcting journal.",
   "Edit ditolak: riwayat gerakan stok '{0}' tidak menjelaskan stok dan nilainya saat ini, jadi koreksi nilai tidak bisa dihitung otomatis. Hubungi akuntan.": "Edit refused: the stock movement history of '{0}' does not explain its current stock and value, so the value correction cannot be calculated automatically. Contact the accountant.",
   "Edit ditolak: tanpa gerakan stok ini, barang '{0}' yang keluar sesudahnya melebihi stoknya, jadi koreksi nilainya tidak bisa dihitung otomatis. Hubungi akuntan.": "Edit refused: without this stock movement, the goods of '{0}' that went out afterwards exceed its stock, so the value correction cannot be calculated automatically. Contact the accountant.",
+  // opname as-of (E3-R11): utils/schemas.ts (CreateStockOpnameSchema), routes/stockOpname.ts
+  "Stok aktual tidak boleh negatif.": "Actual stock cannot be negative.",
+  "Stok sistem yang ditampilkan form wajib dikirim.": "Send the system stock the form showed.",
+  "Nilai satuan tidak dapat diubah lewat stok opname. Penyesuaian nilai persediaan akan tersedia sebagai dokumen tersendiri.": "A unit cost cannot be changed through a stock count. Inventory value adjustments will be available as a separate document.",
+  "Tanggal wajib diisi (YYYY-MM-DD).": "The date is required (YYYY-MM-DD).",
+  "Gudang opname wajib dipilih.": "Choose the stock count warehouse.",
+  "Satu item hanya boleh muncul sekali dalam satu stok opname.": "An item can appear only once in one stock count.",
+  "Gudang opname tidak ditemukan.": "The stock count warehouse was not found.",
+  "Stok sistem {0} item berubah sejak form dibuka ({1}). Muat ulang stok sistem lalu periksa lagi barisnya.": "The system stock of {0} items changed since the form was opened ({1}). Reload the system stock and check those lines again.",
+  "Gagal mengambil stok sistem per tanggal.": "Failed to load the system stock as of the date.",
+  "'{0}' sudah dihitung di stok opname {1} yang bertanggal sesudahnya. Batalkan stok opname itu dulu, lalu hitung ulang.": "'{0}' was already counted in stock count {1}, dated later. Cancel that stock count first, then count again.",
+  // stock as of a date (E3-R15): services/inventory/stockAsOf.ts, routes/inventory/items.ts (stock card)
+  "Parameter tanggal tidak valid.": "Invalid date parameter.",
+  "Tanggal awal tidak boleh sesudah tanggal akhir.": "The start date cannot be after the end date.",
+  "Rentang kartu stok paling lama {0} hari.": "A stock card covers at most {0} days.",
+  "Kartu stok periode ini berisi {0} gerakan, lebih dari batas {1}. Persempit rentang tanggalnya.": "The stock card of this period has {0} movements, more than the limit of {1}. Narrow the date range.",
+  "Gagal mengambil kartu stok.": "Failed to load the stock card.",
+  // edit keeps cost (E3-R8): services/inventory/reversalErrors.ts, services/deliveryOrderEdit.ts
+  "Edit ditolak: stok '{0}' menjadi 0 tetapi nilai persediaannya masih {1}, jadi sisa nilai itu perlu dikoreksi. Koreksi nilai otomatis belum tersedia; hubungi akuntan.": "Edit refused: the stock of '{0}' becomes 0 but its inventory value is still {1}, so that remaining value needs a correction. Automatic value correction is not available yet; contact the accountant.",
+  "Status surat jalan sudah berubah. Muat ulang halaman lalu coba lagi.": "The delivery order status has changed. Reload the page and try again.",
+  "Qty '{0}' tidak bisa dinaikkan di baris yang sama: sudah ada barang masuk atau koreksi nilai sesudah baris ini dicatat. Biarkan qty baris ini, lalu tambahkan selisihnya sebagai baris baru (dinilai rata-rata saat ini).": "The quantity of '{0}' cannot be raised on the same line: goods came in or a value correction was posted after this line was recorded. Keep this line's quantity and add the difference as a new line (valued at the current average).",
+  // negative stock (E3-R9): services/inventory/reversalErrors.ts, inventoryLedger.ts
+  "Stok '{0}' tidak bisa dikeluarkan sampai minus: item ini belum pernah punya harga (rata-rata 0), jadi barang yang keluar melewati 0 tidak punya nilai. Catat dulu barang masuk beserta harganya.": "The stock of '{0}' cannot go below zero: the item has never had a cost (average 0), so goods going out past zero would carry no value. Record a stock in with its cost first.",
 };
