@@ -5,8 +5,9 @@
  * Form STT dulu selalu kirim lockedUnitCost 0 → provisional = averageCost 0 → ditolak guard WAC,
  * sehingga item baru tidak pernah bisa masuk lewat STT.
  *
- * Kontrak sekarang (provisional cost, urut): harga perkiraan di baris STT → averageCost item →
- * estimatedRate baris PO tertaut. Tetap ditolak bila semuanya 0 (guard WAC dipertahankan).
+ * Kontrak sekarang (provisional cost, urut): harga perkiraan di baris STT → harga bersih baris PO
+ * tertaut (satuan dan item sama, E5-R8; sttPoNetPrice.integration.test.ts) → averageCost item.
+ * Tetap ditolak bila semuanya 0 (guard WAC dipertahankan).
  * PI dari STT mengoreksi ke harga aktual: DR Hutang Belum Tagih @ provisional + selisih ke
  * Persediaan + CR Hutang Usaha @ aktual; averageCost & stock movement ikut harga aktual.
  */

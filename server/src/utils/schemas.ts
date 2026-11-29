@@ -1015,8 +1015,9 @@ const GoodsReceiptItemSchema = z.object({
   itemName: z.string().min(1, 'Nama item wajib diisi.'),
   quantity: z.coerce.number().positive('Jumlah harus lebih dari 0.'),
   unit: z.string().min(1, 'Satuan wajib diisi.'),
-  // Optional: when 0/undefined the current averageCost is the provisional cost for
-  // the accrual and WAC; PI submit posts the difference to Selisih Harga Pembelian.
+  // Optional: when 0/undefined the provisional cost for the accrual and WAC is the net
+  // price of the linked PO line (after discount, before PPN; same unit and item only),
+  // else the current averageCost. PI submit posts the difference to the actual price.
   lockedUnitCost: z.coerce.number().min(0).default(0).optional(),
   description: z.string().nullable().optional(),
   purchaseOrderItemId: z.string().uuid().nullable().optional(),

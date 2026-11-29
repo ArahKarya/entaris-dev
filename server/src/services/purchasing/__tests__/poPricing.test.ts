@@ -1,0 +1,55 @@
+import { describe, it, expect } from 'vitest';
+import { Prisma } from '@prisma/client';
+import { poNetUnitPrice, poReceiptUnitCost, sameUnit } from '../poPricing';
+
+const kg = (extra: Partial<{ estimatedRate: number; discount: number; unit: string; inventoryItemId: string | null }> = {}) => ({
+  estimatedRate: 6_000, discount: 5, unit: 'Kg', inventoryItemId: 'item-1', ...extra,
+});
+
+describe('poNetUnitPrice', () => {
+  it('takes the line discount off the estimated rate (E5-R8 acceptance: 6.000 less 5% = 5.700)', () => {
+    expect(poNetUnitPrice({ estimatedRate: 6_000, discount: 5 }).toFixed(6)).toBe('5700.000000');
+  });
+
+  it('reads Prisma decimals and strings, and a missing discount as 0', () => {
+    expect(poNetUnitPrice({ estimatedRate: new Prisma.Decimal('11500.00'), discount: null }).toNumber()).toBe(11_500);
+    expect(poNetUnitPrice({ estimatedRate: '1000', discount: '12.5' }).toNumber()).toBe(875);
+  });
+
+  it('rounds to the unit-cost scale (6 dp)', () => {
+    expect(poNetUnitPrice({ estimatedRate: 1_234.57, discount: 3.33 }).toFixed(8)).toBe('1193.45881900');
+    expect(poNetUnitPrice({ estimatedRate: 1_000, discount: 33.3333333 }).toFixed(8)).toBe('666.66666700');
+  });
+});
+
+describe('sameUnit', () => {
+  it('ignores case and surrounding spaces only', () => {
+    expect(sameUnit('Kg', ' kg ')).toBe(true);
+    expect(sameUnit('Ton', 'Kg')).toBe(false);
+  });
+});
+
+describe('poReceiptUnitCost', () => {
+  const receipt = { unit: 'kg', inventoryItemId: 'item-1' };
+
+  it('prices a receipt line of the same unit and item at the net PO price', () => {
+    expect(poReceiptUnitCost(kg(), receipt)?.toNumber()).toBe(5_700);
+  });
+
+  it('a PO line without an inventory item prices any item in the same unit', () => {
+    expect(poReceiptUnitCost(kg({ inventoryItemId: null }), { unit: 'Kg', inventoryItemId: 'item-9' })?.toNumber()).toBe(5_700);
+  });
+
+  it('does not apply across units (no conversion: a price per ton must not value kg)', () => {
+    expect(poReceiptUnitCost(kg({ unit: 'Ton', estimatedRate: 6_000_000 }), receipt)).toBeNull();
+  });
+
+  it('does not apply to another inventory item', () => {
+    expect(poReceiptUnitCost(kg({ inventoryItemId: 'item-2' }), receipt)).toBeNull();
+  });
+
+  it('does not apply when the net price is 0 (no rate, or a 100% discount)', () => {
+    expect(poReceiptUnitCost(kg({ estimatedRate: 0 }), receipt)).toBeNull();
+    expect(poReceiptUnitCost(kg({ discount: 100 }), receipt)).toBeNull();
+  });
+});

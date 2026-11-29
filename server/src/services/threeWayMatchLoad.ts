@@ -6,6 +6,7 @@ import type { Prisma } from '@prisma/client';
 import { prisma } from '../lib/prisma';
 import { effectiveQuantity } from './purchaseInvoiceCalc';
 import { computeThreeWayMatch, type MatchLineInput, type MatchResult } from './threeWayMatch';
+import { poNetUnitPrice } from './purchasing/poPricing';
 
 type Db = Prisma.TransactionClient | typeof prisma;
 
@@ -63,7 +64,7 @@ export async function matchPurchaseInvoiceLines(db: Db, lines: MatchInvoiceLine[
       poItemId: po?.id ?? null,
       poNumber: po?.purchaseOrder.poNumber ?? null,
       orderedQty: po ? num(po.quantity) : null,
-      poUnitPrice: po ? num(po.estimatedRate) * (1 - num(po.discount) / 100) : null,
+      poUnitPrice: po ? poNetUnitPrice(po).toNumber() : null,
     };
   });
 

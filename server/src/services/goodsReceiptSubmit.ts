@@ -8,6 +8,7 @@ import { getOpenFiscalYear } from '../utils/fiscalYear';
 import { lockInventoryRows, type LockedItem } from './inventory/stockLocks';
 import { postInbound } from './inventory/inventoryLedger';
 import { UNIT_COST_DP } from './inventory/inventoryValueMath';
+import { poReceiptUnitCost, type PoReceiptLine } from './purchasing/poPricing';
 import { inventoryAccountFor } from './inventory/itemMasterGuard';
 import { updateAccountBalance } from '../utils/accountBalance';
 import { systemAccounts } from './systemAccounts';
@@ -152,17 +153,21 @@ export async function submitGoodsReceiptInTx(
 
   // Each PO-line link must belong to the PO this STT points at; otherwise the
   // receipt would bump qtyReceived on a different PO.
+  // The linked PO lines are loaded once: the ownership check and the provisional cost below.
   const linkedPoItemIds = [...new Set(body.items.map((l) => l.purchaseOrderItemId).filter((v): v is string => !!v))];
+  const poLines = new Map<string, PoReceiptLine>();
   if (linkedPoItemIds.length > 0) {
     if (!body.purchaseOrderId) {
       throw new BusinessError('Baris STT terhubung ke baris PO, tetapi PO tidak dipilih.');
     }
-    const owned = await tx.purchaseOrderItem.count({
+    const owned = await tx.purchaseOrderItem.findMany({
       where: { id: { in: linkedPoItemIds }, purchaseOrderId: body.purchaseOrderId },
+      select: { id: true, estimatedRate: true, discount: true, unit: true, inventoryItemId: true },
     });
-    if (owned !== linkedPoItemIds.length) {
+    if (owned.length !== linkedPoItemIds.length) {
       throw new BusinessError('Ada baris STT yang terhubung ke baris PO lain. Pilih ulang PO agar baris dimuat dari PO tersebut.');
     }
+    for (const { id, ...poLine } of owned) poLines.set(id, poLine);
   }
 
   const accruedAcct = await systemAccounts.getAccount('ACCRUED_PAYABLE');
@@ -209,20 +214,18 @@ export async function submitGoodsReceiptInTx(
     if (!wh) throw new BusinessError(`Gudang tidak ditemukan untuk '${line.itemName}'.`);
 
     const qty = new Decimal(line.quantity);
-    // Provisional cost, in order: price entered on the STT line → item's current averageCost →
-    // linked PO line's estimatedRate. The PI later sets the actual price and posts the variance.
+    // Provisional cost (E5-R8), in order: price entered on the STT line → net price of the linked
+    // PO line (after its discount, before PPN; only in the same unit and for the same item or a PO
+    // line without one, poReceiptUnitCost) → item's current averageCost. The PI later sets the
+    // actual price and posts the variance.
     const provided = Number(line.lockedUnitCost ?? 0);
+    const poLine = line.purchaseOrderItemId ? poLines.get(line.purchaseOrderItemId) : undefined;
     let unitCost = new Decimal(0);
     if (!isCustomerOwned) {
+      const poCost = poLine ? poReceiptUnitCost(poLine, { unit: line.unit, inventoryItemId: invItem.id }) : null;
       if (provided > 0) unitCost = new Decimal(provided);
+      else if (poCost) unitCost = poCost;
       else if (invItem.averageCost.gt(0)) unitCost = invItem.averageCost;
-      else if (line.purchaseOrderItemId) {
-        const poLine = await tx.purchaseOrderItem.findUnique({
-          where: { id: line.purchaseOrderItemId },
-          select: { estimatedRate: true },
-        });
-        if (poLine && Number(poLine.estimatedRate) > 0) unitCost = new Decimal(poLine.estimatedRate.toString());
-      }
     }
     unitCost = unitCost.toDecimalPlaces(UNIT_COST_DP);
     // Customer-owned goods are valued at 0 (not our asset), so the JE is skipped (totalCr = 0).
