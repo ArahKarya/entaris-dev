@@ -772,8 +772,9 @@ const ProductionRunCostInputSchema = z.object({
 const ProductionInputLineSchema = z.object({
   itemId: z.string().min(1, 'Item wajib dipilih.'),
   quantity: z.coerce.number().positive('Kuantitas harus lebih dari 0.'),
-  // Batch picker: the inbound batch the input is taken from, for traceability. The input is
-  // valued from the inventory value ledger; batchUnitCost is a display snapshot only.
+  // Batch picker: the inbound batch the input is taken from, for traceability; its remaining
+  // quantity is checked. The input is valued from the inventory value ledger. batchUnitCost is
+  // still accepted so old drafts and queued approvals stay valid, and ignored (E6-R3).
   sourceMovementId: z.string().uuid().nullable().optional(),
   batchUnitCost: z.coerce.number().min(0).nullable().optional(),
 });
@@ -979,6 +980,14 @@ export const CreateDeliveryOrderSchema = z.object({
       path: ['negativeStockReason'],
     });
   }
+});
+
+// PATCH /delivery-orders/:id: header fields only; a field left out keeps its value.
+export const PatchDeliveryOrderHeaderSchema = z.object({
+  nomorMobil: z.string().max(50).nullable().optional(),
+  driverName: z.string().max(200).nullable().optional(),
+  recipientName: z.string().max(200).nullable().optional(),
+  notes: z.string().nullable().optional(),
 });
 
 // Body for the retroactive "DO dari Invoice" flow. Items are inherited from
