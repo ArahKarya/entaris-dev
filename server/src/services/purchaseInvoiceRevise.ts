@@ -2,7 +2,9 @@
 // (cancel + recreate could drive stock negative). Delta = (new rate - old rate) x qty, split by
 // qty: still in stock -> a Revaluation of the item through the value ledger (postRevaluation,
 // reference 'PurchaseRevision', adjusting the STT movement, which is never rewritten), whose part
-// stock cannot absorb goes to COGS; already out -> 5.11 variance (old COGS untouched). Counter
+// stock cannot absorb goes to COGS; already out -> 5.11 variance (old COGS untouched). A line
+// without item goes to its own account when that passes PURCHASE_LINE_RULE, else 5.11; a
+// landed-cost line is refused (PI_REVISE_LANDED_LINE) and the landed shares stay as posted. Counter
 // entry is always the mapped AP account: delta > 0 CRs it, delta < 0 DRs it. The journal carries
 // sourceKeys.purchaseRevision, so cancelling the invoice voids it with its Revaluation rows.
 
@@ -19,8 +21,23 @@ import { postRevaluation } from './inventory/inventoryLedger';
 import { inventoryAccountFor } from './inventory/itemAccount';
 import { cogsAccountFor } from './ledger/systemRoleAccounts';
 import { sourceKeys } from './ledger/journalSource';
+import { PURCHASE_LINE_RULE, assertPostableAccount } from './ledger/accountGuard';
 
 type Tx = Prisma.TransactionClient;
+
+/** Error code (400): a landed-cost line cannot be revised yet (until the allocation table, 7.11a). */
+export const PI_REVISE_LANDED_LINE = 'PI_REVISE_LANDED_LINE';
+
+/** True when the line account passes PURCHASE_LINE_RULE (the one rule for service-line accounts). */
+async function passesPurchaseLineRule(tx: Tx, accountId: string): Promise<boolean> {
+  try {
+    await assertPostableAccount(tx, accountId, PURCHASE_LINE_RULE);
+    return true;
+  } catch (e) {
+    if (e instanceof BusinessError) return false;
+    throw e;
+  }
+}
 
 export interface ReviseLineInput {
   /** PurchaseInvoiceItem.id */
@@ -119,6 +136,14 @@ export async function revisePurchaseInvoiceInTx(
   for (const ln of input.lines) {
     const item = lineMap.get(ln.itemId);
     if (!item) throw new BusinessError(`Baris invoice ${ln.itemId} tidak ditemukan di PI ini.`);
+    // Its value sits in the STT lines' landed shares (landed_share), which this revision keeps as
+    // posted; revising it needs the allocation table of 7.11a.
+    if (item.isLandedCost) {
+      throw new BusinessError(
+        `Baris biaya perolehan "${item.itemName}" belum bisa direvisi harganya. Batalkan Invoice lalu buat ulang.`,
+        PI_REVISE_LANDED_LINE,
+      );
+    }
 
     const qty = new Decimal(item.quantity.toString());
     const oldRate = new Decimal(item.rate.toString());
@@ -168,9 +193,12 @@ export async function revisePurchaseInvoiceInTx(
         else addCR(cogsId, reval.toCogs.abs());
       }
     } else if (!deltaInStock.isZero()) {
-      // Tidak ada item inventori (jasa/biaya) → masuk variance juga.
-      if (lineDelta.gt(0)) addDR(varianceAccount.id, deltaInStock);
-      else addCR(varianceAccount.id, deltaInStock.abs());
+      // No inventory item (a service or cost line): to the line's own account when it passes
+      // PURCHASE_LINE_RULE, else 5.11 (an old line stored on Persediaan must not move 1.4.x without
+      // stock_value; plan §2.6, owner decision #9).
+      const lineAccountId = (await passesPurchaseLineRule(tx, item.accountId)) ? item.accountId : varianceAccount.id;
+      if (lineDelta.gt(0)) addDR(lineAccountId, deltaInStock);
+      else addCR(lineAccountId, deltaInStock.abs());
     }
 
     // Porsi sudah-keluar → 5.11 Selisih Harga Pembelian (variance).
