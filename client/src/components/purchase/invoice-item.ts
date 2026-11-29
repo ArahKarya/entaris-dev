@@ -64,3 +64,24 @@ export const computeLine = (item: InvoiceItem): LineCalc => {
   return { effectiveQty: qty, subtotal, ppn, pph, hargaAkhir };
 };
 
+
+// Landed-cost spread — mirrors landedCostBasis / allocateLandedCost in
+// server/src/services/purchaseInvoiceCalc.ts (E5-R10): each STT line is weighed by its DPP
+// (subtotal − potonganItem, before PPN/PPh), shares rounded to cents, the remainder on the last line.
+export const landedCostBasis = (item: InvoiceItem): number =>
+  Math.round((computeLine(item).subtotal - item.potonganItem) * 100) / 100;
+
+/** Shares of `pool` per STT line; null when a non-zero pool has no DPP to weigh it by (the server refuses it). */
+export const allocateLandedCost = (lines: InvoiceItem[], pool: number): number[] | null => {
+  if (pool === 0) return lines.map(() => 0);
+  const bases = lines.map(landedCostBasis);
+  const sum = bases.reduce((s, b) => s + b, 0);
+  if (lines.length === 0 || sum <= 0 || bases.some((b) => b < 0)) return null;
+  let allocated = 0;
+  return bases.map((basis, idx) => {
+    if (idx === bases.length - 1) return Math.round((pool - allocated) * 100) / 100;
+    const share = Math.round((pool * basis / sum) * 100) / 100;
+    allocated += share;
+    return share;
+  });
+};
