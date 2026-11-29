@@ -190,9 +190,9 @@ d('delivery order with two Out rows of one item (train review)', () => {
         items: [{ inventoryItemId: w.item.id, warehouseId: w.warehouseA.id, itemName: w.item.name, quantity: 100, unit: 'kg' }],
       }, w.userId);
       const doc = await out(50);
-      // 50 kg in @12.000 (+600.000): -50 kg, -400.000.
+      // 50 kg in @12.000 (+600.000) settles 50 kg of the minus at 12.000 (-100.000 more): -50 kg, -500.000.
       await receiveStock(tx, w, { warehouseId: w.warehouseA.id, qty: 50, avg: 12_000, day: DAY });
-      expect(await bookOf(tx, w.item.id)).toMatchObject({ stock: '-50.000', value: '-400000.00' });
+      expect(await bookOf(tx, w.item.id)).toMatchObject({ stock: '-50.000', value: '-500000.00' });
 
       // Row 1 back: 0 kg with 100.000; row 2 back: 50 kg, 600.000 (average 12.000).
       await inRouteTx((t) => cancelDeliveryOrderInTx(t, doc.id, w.userId));
