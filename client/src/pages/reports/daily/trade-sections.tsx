@@ -136,6 +136,7 @@ export function StockSection({ data }: { data: NonNullable<DailyData['stock']> }
           { label: t('dailyReport.stock.itemLines'), value: s.totalItemLines },
           { label: t('dailyReport.stock.negative'), value: s.totalNegative, valueClassName: s.totalNegative > 0 ? 'text-danger-text' : undefined },
           { label: t('dailyReport.stock.totalValue'), value: rp(s.grandTotalValue) },
+          ...(s.unassignedValue !== 0 ? [{ label: t('dailyReport.stock.unassignedValue'), value: rp(s.unassignedValue) }] : []),
         ]}
       />
       <p className="mb-4 mt-2 text-xs italic text-muted-foreground">{data.valuationNote}</p>

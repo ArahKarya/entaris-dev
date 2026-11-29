@@ -212,6 +212,7 @@ export const DailyReportPDF: React.FC<DailyReportPDFProps> = ({ company, date, d
               { label: t('daily.stock.itemLines'), value: String(data.stock.summary.totalItemLines) },
               { label: t('daily.stock.negativeItems'), value: String(data.stock.summary.totalNegative) },
               { label: t('daily.stock.totalValue'), value: idr(data.stock.summary.grandTotalValue) },
+              ...(data.stock.summary.unassignedValue ? [{ label: t('daily.stock.unassignedValue'), value: idr(data.stock.summary.unassignedValue) }] : []),
             ]} />
             <Text style={{ fontSize: 6.5, color: C.faint, fontStyle: 'italic', marginTop: 3, marginBottom: 2, paddingHorizontal: 2 }}>
               {data.stock.valuationNote}

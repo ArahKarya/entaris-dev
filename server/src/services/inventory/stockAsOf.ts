@@ -102,6 +102,10 @@ export const VALUATION_BEFORE_BASELINE = 'VALUATION_BEFORE_BASELINE';
 /**
  * Business day each item's value is known from: the day of its latest active ValuationBaseline row.
  * An item without one (its value is explained by its movements alone) is absent: known on every day.
+ * The latest, not the first: production gets one row per item from the migration, and a later one
+ * (e3-value-baseline --apply, dev/staging only) exists because the ledger did not explain the book
+ * value, so the walk-back before it is not the book value either. Same start as the replay
+ * (weightedAverageReplay, from the last baseline).
  */
 export async function valuationBaselineDays(db: Db, itemIds?: readonly string[]): Promise<Map<string, string>> {
   if (itemIds?.length === 0) return new Map();

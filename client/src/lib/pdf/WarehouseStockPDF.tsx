@@ -92,16 +92,18 @@ export interface WarehouseStockPDFProps {
   // judul subtitle pakai tanggal ini, bukan waktu cetak.
   asOfDate?: string | null;
   valuationNote?: string | null;
+  /** Book value no warehouse holds (stock snapshot's unassignedValue): shown on its own line, part of the grand total. */
+  unassignedValue?: number;
 }
 
-const WarehouseStockPDF: React.FC<WarehouseStockPDFProps> = ({ warehouses, generatedAt, company, asOfDate, valuationNote }) => {
+const WarehouseStockPDF: React.FC<WarehouseStockPDFProps> = ({ warehouses, generatedAt, company, asOfDate, valuationNote, unassignedValue = 0 }) => {
   const t = pdfT();
   const totalItems = warehouses.reduce((s, w) => s + w.items.length, 0);
   const totalNegative = warehouses.reduce(
     (s, w) => s + w.items.filter((i) => i.currentStock < 0).length,
     0,
   );
-  const grandTotalValue = warehouses.reduce((s, w) => s + sumValues(w.items), 0);
+  const grandTotalValue = warehouses.reduce((s, w) => s + sumValues(w.items), unassignedValue);
   const printDate = pdfDateTime(generatedAt);
   const asOfLabel = asOfDate ? pdfDate(asOfDate) : null;
 
@@ -210,6 +212,13 @@ const WarehouseStockPDF: React.FC<WarehouseStockPDFProps> = ({ warehouses, gener
             </View>
           );
         })}
+
+        {unassignedValue !== 0 && (
+          <View style={S.subtotalRow} wrap={false}>
+            <Text style={S.subtotalLabel}>{t('warehouseStock.unassignedValue')}</Text>
+            <Text style={[S.subtotalValue, { color: unassignedValue < 0 ? C.red : C.dark }]}>{idr(unassignedValue)}</Text>
+          </View>
+        )}
 
         <PdfFooter company={company.name} docRef={t('warehouseStock.docRef')} paddingHorizontal={36} printedAt={printDate} />
       </Page>

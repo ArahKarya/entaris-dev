@@ -56,6 +56,8 @@ interface StockSnapshotResponse {
   asOfDate: string;
   valuationNote: string;
   grandTotalValue: number;
+  /** Book value no warehouse holds (stock <= 0, item vs warehouse drift), included in grandTotalValue. */
+  unassignedValue: number;
   warehouses: SnapshotWarehouse[];
 }
 
@@ -328,6 +330,7 @@ export const WarehouseStockDashboard = () => {
           generatedAt={new Date()}
           asOfDate={snap.asOfDate}
           valuationNote={snap.valuationNote}
+          unassignedValue={snap.unassignedValue}
           company={{
             name: company?.companyName ?? t('warehouseStock.companyFallback'),
             address: company?.address,

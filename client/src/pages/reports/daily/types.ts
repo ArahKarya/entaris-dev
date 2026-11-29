@@ -68,7 +68,8 @@ export interface DailyData {
     runs: ProductionRun[];
   };
   stock?: {
-    summary: { totalWarehouses: number; totalItemLines: number; totalNegative: number; grandTotalValue: number };
+    /** unassignedValue: book value no warehouse holds (stock <= 0, item vs warehouse drift), included in grandTotalValue. */
+    summary: { totalWarehouses: number; totalItemLines: number; totalNegative: number; grandTotalValue: number; unassignedValue: number };
     valuationNote: string;
     warehouses: StockWarehouse[];
   };

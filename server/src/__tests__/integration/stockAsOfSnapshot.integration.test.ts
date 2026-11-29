@@ -9,8 +9,10 @@
  * - a day before the item's baseline: the quantity, no value (VALUATION_BEFORE_BASELINE);
  * - quantity parity of the snapshot with the PR-6.8a walk (qtyAsOfByWarehouse).
  * Plus: a transfer moves value between warehouses by quantity share, an inactive warehouse that
- * holds stock is listed, and the stock card agrees with the snapshot on both ends, item and
- * warehouse. Every scenario ends with assertLedgerInvariant (warehouses included). Fiscal year 2127.
+ * holds stock is listed, the stock card agrees with the snapshot on both ends, item and warehouse,
+ * and value no warehouse holds is its own figure of the snapshot and the daily report and part of
+ * their grand total. Every scenario ends with assertLedgerInvariant (warehouses included). Fiscal
+ * year 2127.
  */
 import { describe, it, expect, beforeAll, afterAll, vi } from 'vitest';
 import { PrismaClient } from '@prisma/client';
@@ -31,6 +33,7 @@ vi.mock('../../lib/prisma', () => ({ prisma: txPrismaProxy(state) }));
 
 import warehousesRouter from '../../routes/warehouses';
 import itemsRouter from '../../routes/inventory/items';
+import operationalRouter from '../../routes/reports/operational';
 
 const hasDb = !!process.env.DATABASE_URL;
 const d = hasDb ? describe : describe.skip;
@@ -240,6 +243,32 @@ d('stock and value as of a date from the value ledger (E3-R15, PR-6.13c)', () =>
         ['In', 1_000, null],
         ['Revaluation', 1_000, 6_000_000],
       ]);
+    });
+  });
+
+  it('value no warehouse holds is in the grand total and on its own in the snapshot and the daily report', async () => {
+    await inWorld(async (tx, w) => {
+      await gkpHistory(tx, w);
+      const on = day('07-10');
+      const before = await snapshot(on);
+      // Value on an item without stock (as a baseline row can leave it): no warehouse holds it.
+      await postRevaluation(tx, {
+        itemId: w.bran.id, date: startOfBusinessDay(day('07-05')), fiscalYearId: w.fyId, createdById: w.userId,
+        delta: 5_000_000, referenceType: 'ValuationBaseline', wholeToInventory: true,
+        notes: 'Nilai tanpa stok (fixture)',
+      });
+      const after = await snapshot(on);
+      expect(after.body.unassignedValue - before.body.unassignedValue).toBeCloseTo(5_000_000, 2);
+      expect(after.body.grandTotalValue - before.body.grandTotalValue).toBeCloseTo(5_000_000, 2);
+      const sumWarehouses = (ws: SnapWarehouse[]) => ws.reduce((s, x) => s + x.totalValue, 0);
+      expect(sumWarehouses(after.warehouses) + after.body.unassignedValue).toBeCloseTo(after.body.grandTotalValue, 2);
+
+      const daily = await callRoute(operationalRouter, 'get', '/daily', { query: { date: on }, userId: w.userId });
+      expect(daily.status, JSON.stringify(daily.body)).toBe(200);
+      const stock = daily.body.stock as { summary: { grandTotalValue: number; unassignedValue: number }; warehouses: { totalValue: number }[] };
+      expect(stock.summary).toMatchObject({ grandTotalValue: after.body.grandTotalValue, unassignedValue: after.body.unassignedValue });
+      const dailyWarehouses = stock.warehouses.reduce((s, x) => s + x.totalValue, 0);
+      expect(dailyWarehouses + stock.summary.unassignedValue).toBeCloseTo(stock.summary.grandTotalValue, 2);
     });
   });
 
