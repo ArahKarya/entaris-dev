@@ -235,7 +235,11 @@ export async function cancelPurchaseInvoiceInTx(
   if (invoice.status === 'Cancelled') throw new BusinessError('Invoice sudah dibatalkan.');
   // First write; any rejection below rolls it back.
   await claimCancel(tx.purchaseInvoice, invoice.id, { status: 'Cancelled', outstanding: 0, cancelledAt: new Date() });
-  if (invoice.status === 'Paid') throw new BusinessError('Invoice sudah lunas, tidak bisa dibatalkan.');
+  // A Rp 0 invoice is Paid without any payment (one status rule with sales, purchaseInvoiceStatus.ts;
+  // e.g. revised down to 0), so it can still be cancelled; the settlement checks below still apply.
+  if (invoice.status === 'Paid' && Number(invoice.grandTotal) !== 0) {
+    throw new BusinessError('Invoice sudah lunas, tidak bisa dibatalkan.');
+  }
   // Also covers the legacy branch below that reverses balances without a journal.
   await assertPeriodOpen(tx, { fiscalYearId: invoice.fiscalYearId, date: invoice.date }, 'invoice');
 

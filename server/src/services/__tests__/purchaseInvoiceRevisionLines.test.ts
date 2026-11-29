@@ -1,5 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import {
+  PI_REVISE_AMOUNT_DRIFT,
   PI_REVISE_LANDED_LINE,
   matchOwnReceiptMovements,
   planPurchaseInvoiceRevision,
@@ -71,6 +72,17 @@ describe('planPurchaseInvoiceRevision (E5-R13)', () => {
     expect(codeOf(() => planPurchaseInvoiceRevision(lines, [{ itemId: 'a', newRate: 1 }, { itemId: 'a', newRate: 2 }]))).toMatch(/lebih dari sekali/);
     expect(codeOf(() => planPurchaseInvoiceRevision(lines, [{ itemId: 'a', newRate: -1 }]))).toMatch(/negatif/);
     expect(codeOf(() => planPurchaseInvoiceRevision(lines, [{ itemId: 'a', newRate: 6_000 }]))).toMatch(/Tidak ada perubahan harga/);
+  });
+
+  it('refuses a revised line whose stored amount left out its own PPN (old revision code): PI_REVISE_AMOUNT_DRIFT', () => {
+    // Revised 5.000 -> 5.500 by the code before 7.10b: amount moved by 5 jt only, not 5,55 jt with PPN.
+    const drifted = line({ id: 'a', quantity: 10_000, rate: 5_500, taxPct: 11, amount: 60_500_000 });
+    expect(codeOf(() => planPurchaseInvoiceRevision([drifted], [{ itemId: 'a', newRate: 5_500, pphPct: 2 }]))).toBe(PI_REVISE_AMOUNT_DRIFT);
+    // Same rate, same terms: refused for the drift, not booked as a 550.000 catch-up.
+    expect(codeOf(() => planPurchaseInvoiceRevision([drifted], [{ itemId: 'a', newRate: 5_500 }]))).toBe(PI_REVISE_AMOUNT_DRIFT);
+    // An unrevised drifted line does not block a revision of another line; a 0,01 rounding gap is not drift.
+    const plan = planPurchaseInvoiceRevision([drifted, line({ id: 'b', amount: 6_000_000.01 })], [{ itemId: 'b', newRate: 6_100 }]);
+    expect(plan.lines.map((l) => l.delta.toFixed(2))).toEqual(['0.00', '99999.99']);
   });
 });
 

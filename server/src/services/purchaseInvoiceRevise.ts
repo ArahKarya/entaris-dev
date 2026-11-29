@@ -37,7 +37,7 @@ import {
   type ReviseLineInput,
 } from './purchaseInvoiceRevisionLines';
 
-export { PI_REVISE_LANDED_LINE, assertNoLandedLineRevised, type ReviseLineInput } from './purchaseInvoiceRevisionLines';
+export { PI_REVISE_AMOUNT_DRIFT, PI_REVISE_LANDED_LINE, assertNoLandedLineRevised, type ReviseLineInput } from './purchaseInvoiceRevisionLines';
 
 type Tx = Prisma.TransactionClient;
 
@@ -223,8 +223,9 @@ export async function revisePurchaseInvoiceInTx(
   }
 
   // Every goods line of an item with a change, split together on the item's stock as submit does
-  // (plan §2.5): a line left unchanged keeps its share with delta 0, so a revision and a cancel +
-  // resubmit at the same prices split the same way. Spread over the physical quantity a line covers
+  // (plan §2.5): a line left unchanged takes part with delta 0, so the item's stock/5.11 split is
+  // the one a cancel + resubmit of these deltas would make (landed shares aside, see
+  // purchaseInvoiceRevisionLines.ts). Spread over the physical quantity a line covers
   // (the STT quantity it bills, refaksi included), or its own quantity for a line without STT.
   const changedItems = new Set(plan.lines.flatMap((p) => (p.kind !== null && p.kind !== 'account' && !p.delta.isZero() ? [p.line.inventoryItemId!] : [])));
   const groups = new Map<string, { accountId: string | null; lines: PurchaseVarianceLine[]; ids: string[] }>();
