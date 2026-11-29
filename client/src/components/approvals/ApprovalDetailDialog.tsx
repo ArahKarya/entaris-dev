@@ -17,6 +17,7 @@ import { pinnedDialogClass, PinnedBody, PinnedFooter, PinnedHeader } from '../ov
 import type { ApprovalRequest } from '../ApprovalPanel';
 import { approvalCostLines, approvalTypeLabel, fmtDate, fmtNum, isAiToolApproval, isEditApprovalType, piLineTotal, prodCostSummary, resolvePiTotals } from './approval-utils';
 import { EditComparisonView } from './EditComparisonView';
+import { QueuedRevisionPreview } from './QueuedRevisionPreview';
 import { AiToolApprovalSummary } from './AiToolApprovalSummary';
 
 export interface ApprovalDetailDialogProps {
@@ -190,12 +191,17 @@ function DetailContent({
         {isAi ? (
           <AiToolApprovalSummary payload={detailReq.payload} status={detailReq.status} />
         ) : isEdit ? (
-          <EditComparisonView
-            comparison={detailCtx?.comparison}
-            loading={detailCtxLoading}
-            amountText={detailReq.documentType === 'ProductionRunEdit' ? `${fmtNum(Number(detailReq.amount ?? 0))} kg` : formatRupiah(Number(detailReq.amount ?? 0))}
-            onViewTarget={onViewDocument ? () => onViewDocument(detailReq) : undefined}
-          />
+          <>
+            <EditComparisonView
+              comparison={detailCtx?.comparison}
+              loading={detailCtxLoading}
+              amountText={detailReq.documentType === 'ProductionRunEdit' ? `${fmtNum(Number(detailReq.amount ?? 0))} kg` : formatRupiah(Number(detailReq.amount ?? 0))}
+              onViewTarget={onViewDocument ? () => onViewDocument(detailReq) : undefined}
+            />
+            {detailReq.documentType === 'PurchaseInvoiceRevisePrice' && detailReq.status === 'Pending' && (
+              <QueuedRevisionPreview invoiceId={detailReq.documentId ?? null} payload={p} />
+            )}
+          </>
         ) : isPO ? (
           detailReq.documentId ? (
             <PurchaseOrderApprovalSummary poId={detailReq.documentId} />

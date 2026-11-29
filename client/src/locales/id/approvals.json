@@ -300,5 +300,13 @@
       "minAmountError": "Isi nominal minimal (0 atau lebih).",
       "requiredRole": "Role yang Dibutuhkan"
     }
+  },
+  "revisePreview": {
+    "title": "Pratinjau revisi",
+    "stored": "Selisih saat diajukan",
+    "latest": "Selisih bila disetujui sekarang",
+    "none": "Tidak tersimpan",
+    "changed": "Hasil hitung sekarang berbeda dari saat diajukan. Persetujuan akan ditolak; minta pengaju mengajukan ulang.",
+    "missing": "Pengajuan ini tidak menyimpan pratinjau. Persetujuan akan ditolak; minta pengaju mengajukan ulang."
   }
 }

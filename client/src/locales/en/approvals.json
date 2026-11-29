@@ -300,5 +300,13 @@
       "minAmountError": "Enter a minimum amount (0 or more).",
       "requiredRole": "Required role"
     }
+  },
+  "revisePreview": {
+    "title": "Revision preview",
+    "stored": "Difference when submitted",
+    "latest": "Difference if approved now",
+    "none": "Not stored",
+    "changed": "The result now differs from the one submitted. Approval will be refused; ask the requester to submit again.",
+    "missing": "This request has no stored preview. Approval will be refused; ask the requester to submit again."
   }
 }
