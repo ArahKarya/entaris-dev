@@ -28,6 +28,8 @@ export interface MatchInvoiceLine {
   /** Rupiah off the line's DPP (purchaseInvoiceCalc.ts). */
   potonganItem?: number | string | { toString(): string } | null;
   goodsReceiptItemId?: string | null;
+  /** E5-R12: a partial billing of the STT line (empty = final). */
+  billingMode?: 'partial' | 'final' | null;
 }
 
 const num = (v: unknown): number => (v == null || v === '' ? 0 : Number(v.toString()));
@@ -120,6 +122,7 @@ export async function matchPurchaseInvoiceLines(
       invoiceQty: qty,
       invoiceUnitPrice: num(l.rate) * (1 - disc / 100) - potonganPerUnit,
       receiptQty: gr ? num(gr.quantity) : null,
+      billingMode: gr ? (l.billingMode ?? null) : null,
       sttNumber: gr?.goodsReceipt.sttNumber ?? null,
       poItemId: po?.id ?? null,
       poNumber: po?.purchaseOrder.poNumber ?? null,

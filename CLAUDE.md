@@ -104,12 +104,12 @@ Each step is **independent** — staff bisa skip PO, atau buat PI standalone
 (legacy mode, masih jalan). Untuk PI yang ter-link ke STT:
 - Stok TIDAK dibuat ulang (sudah dari STT)
 - JV reverse accrual + selisih landed cost ke Persediaan
-- STT.invoiceId di-set
+- Tagihan per baris STT dan qty (E5-R12): baris PI `billingMode` `partial` (tagihan bertahap, tanpa refaksi) atau `final`/kosong (penutup). Status tagihan STT = `goods_receipts.billing_status` (Unbilled/Partial/Billed) + `goods_receipt_items.qty_invoiced`, dihitung ulang oleh `services/purchaseBillingSync.ts` (satu-satunya penulis). `STT.invoiceId` hanya tampilan (PI aktif pertama), jangan dipakai sebagai filter tagihan.
 
 Cancel cascade:
 - PO cancel → STT tetap valid
 - STT cancel → reverse stok + JV. Block kalau invoice link Paid.
-- PI cancel → release STT (clear invoiceId), STT-owned stok tidak terganggu
+- PI cancel → qty yang ditutupnya kembali ke sisa STT (qty_invoiced + billing_status dihitung ulang, invoiceId pindah ke PI aktif lain / kosong); tautan baris PI ke STT TETAP disimpan; STT-owned stok tidak terganggu
 
 Historical PI (sebelum refactor) di-backfill jadi virtual STT (`isLegacyBackfill=true`).
 JV asli tetap apa adanya, stockMovement tetap ref ke PurchaseInvoice.

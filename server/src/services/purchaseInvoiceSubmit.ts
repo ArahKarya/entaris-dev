@@ -17,7 +17,8 @@ import {
 import { lockPurchaseOrderLines } from './purchasing/purchaseOrderLocks';
 import { planPurchaseInvoiceLines } from './purchaseInvoiceLineAccounts';
 import { assertJournalLines } from '../utils/journalLineRules';
-import { assertNoRepeatedReceiptLine } from './purchaseBilling';
+import { assertNoRepeatedReceiptLine, planReceiptBilling, type BillingMode, type ReceiptBillingPlan } from './purchaseBilling';
+import { syncReceiptBillingInTx } from './purchaseBillingSync';
 
 type Tx = Prisma.TransactionClient;
 
@@ -46,6 +47,8 @@ export interface SubmitPurchaseInvoiceInput {
      * movement for this line (STT already did). PI posts variance against
      * STT's provisional cost instead. */
     goodsReceiptItemId?: string | null;
+    /** E5-R12: how an STT-linked line bills its STT line; empty = final (owner decision #13). */
+    billingMode?: BillingMode | null;
     /** E5-R10: the account of a line without item and STT (required unless isLandedCost; PURCHASE_LINE_RULE). */
     accountId?: string | null;
     /** E5-R10: a line without item and STT that is landed cost, spread over the STT lines by DPP. */
@@ -73,8 +76,11 @@ export interface SubmitPurchaseInvoiceOptions {
  * and STT are booked to their own account (PURCHASE_LINE_RULE), except those marked landed cost;
  * the landed-cost lines and a biayaLain without account are spread over the STT lines by DPP
  * (services/purchaseInvoiceLineAccounts.ts, E5-R10). The JE posts DR per item inventory account and
- * per line account / CR AP; nothing falls back to Persediaan. The landed-cost delta of an STT line (invoice amount − the STT's
- * locked cost) is a Revaluation of the received item through the value ledger (postRevaluation,
+ * per line account / CR AP; nothing falls back to Persediaan. An STT line is billed partially or
+ * finally (E5-R12, services/purchaseBilling.ts planReceiptBilling): the invoice line covers part or
+ * all of the STT line's unbilled remainder and reverses that part of its accrual on ACCRUED_PAYABLE;
+ * the STT's qty_invoiced and billing status follow (purchaseBillingSync.ts). The landed-cost delta of
+ * an STT line (invoice amount + landed share − the accrual it reverses) is a Revaluation of the received item through the value ledger (postRevaluation,
  * reference 'PurchaseInvoice', adjusting the STT movement, which is never rewritten): the part stock
  * absorbs goes to the item's inventory account, the rest (no stock left, or a decrease beyond
  * stock_value) to COGS in the same journal. Lines from an STT follow the hard match rules first
@@ -101,8 +107,8 @@ export async function submitPurchaseInvoiceInTx(
   // Lazy-loaded, only needed on the STT-linked path.
   let accruedAccount: { id: string; name: string } | null = null;
 
-  // Pre-validate any STT-linked items. Reject early if STT cancelled,
-  // already invoiced, or supplier mismatch.
+  // Pre-validate any STT-linked items. Reject early if STT cancelled, customer-owned or of another
+  // supplier; a line with nothing left to bill is refused by the hard match rules below.
   const sttItemIds = body.items
     .map((i) => i.goodsReceiptItemId)
     .filter((id): id is string => !!id);
@@ -116,13 +122,12 @@ export async function submitPurchaseInvoiceInTx(
       SELECT id FROM goods_receipts
       WHERE id IN (SELECT goods_receipt_id FROM goods_receipt_items WHERE id IN (${Prisma.join(sttItemIds)}))
       ORDER BY id FOR UPDATE`;
+    // Step 1c: the STT lines whose qty_invoiced this invoice raises. Two invoices on one STT line
+    // queue here, so the second reads the remainder the first committed.
+    await tx.$queryRaw`SELECT id FROM goods_receipt_items WHERE id IN (${Prisma.join(sttItemIds)}) ORDER BY id FOR UPDATE`;
     const sttItems = await tx.goodsReceiptItem.findMany({
       where: { id: { in: sttItemIds } },
-      include: {
-        goodsReceipt: true,
-        // One active invoice line per STT line until partial billing (E5-R12) is written.
-        invoiceItems: { where: { purchaseInvoice: { status: { not: 'Cancelled' } } }, select: { id: true }, take: 1 },
-      },
+      include: { goodsReceipt: true },
     });
     for (const grItem of sttItems) {
       if (grItem.goodsReceipt.status === 'Cancelled') {
@@ -136,11 +141,6 @@ export async function submitPurchaseInvoiceInTx(
       if (grItem.goodsReceipt.partyId !== body.partyId) {
         throw new BusinessError(
           `Supplier baris dari STT ${grItem.goodsReceipt.sttNumber} berbeda dengan supplier invoice.`,
-        );
-      }
-      if (grItem.invoiceItems.length > 0) {
-        throw new BusinessError(
-          `Baris STT ${grItem.goodsReceipt.sttNumber} sudah di-invoice sebelumnya.`,
         );
       }
       sttItemMap.set(grItem.id, grItem);
@@ -206,6 +206,23 @@ export async function submitPurchaseInvoiceInTx(
     kind: plan.kinds[i],
     landedShare: plan.landedShares[i],
   }));
+  // What each STT line bills (E5-R12): covered quantity and the accrual it reverses, after the
+  // accrual the line's other active invoice lines reversed already.
+  const accrualOthers = await accrualReversedByReceiptLine(tx, [...sttItemMap.keys()]);
+  const billing: (ReceiptBillingPlan | null)[] = itemsWithAmount.map((item) => {
+    if (item.kind !== 'receipt') return null;
+    const gri = sttItemMap.get(item.goodsReceiptItemId!);
+    return planReceiptBilling({
+      quantity: new Decimal(gri.quantity.toString()),
+      qtyInvoiced: new Decimal(gri.qtyInvoiced.toString()),
+      qtyReturnedUnbilled: new Decimal(gri.qtyReturnedUnbilled.toString()),
+      lockedUnitCost: new Decimal(gri.lockedUnitCost.toString()),
+      accrualReversedOthers: accrualOthers.get(gri.id) ?? new Decimal(0),
+      accrualReturned: new Decimal(gri.accrualReturned.toString()),
+      billedQty: item.effectiveQty,
+      mode: item.billingMode,
+    });
+  });
   const headerPotongan = totals.potonganItemTotal;
   const grandTotal = totals.grandTotal;
   const grandTotalNum = grandTotal.toNumber();
@@ -246,7 +263,8 @@ export async function submitPurchaseInvoiceInTx(
       createdBy: userId,
       submittedAt: new Date(),
       items: {
-        create: itemsWithAmount.map((item) => {
+        create: itemsWithAmount.map((item, i) => {
+          const plan = billing[i];
           const linkedItem = item.inventoryItemId ? invItemMap.get(item.inventoryItemId) : null;
           // A line booked to its own account keeps it; goods lines take the item account; landed-cost
           // lines end up in the STT items' inventory, so they keep the default inventory account.
@@ -274,6 +292,9 @@ export async function submitPurchaseInvoiceInTx(
             goodsReceiptItemId: item.goodsReceiptItemId || null,
             isLandedCost: item.kind === 'landed',
             landedShare: item.landedShare?.toNumber() ?? null,
+            isFinalBilling: plan?.closes ?? false,
+            receiptQtyCovered: plan?.covered.toString() ?? null,
+            accrualReversed: plan?.accrualReversed.toString() ?? null,
           };
         }),
       },
@@ -286,9 +307,10 @@ export async function submitPurchaseInvoiceInTx(
 
   // DR per account: STT lines post their landed-cost delta to the item's inventory account (the
   // accrual reversal is a separate line), lines with their own account and a biayaLain with account
-  // are booked there. STT-linked lines were accrued at STT submit; the PI reverses the accrual and
-  // posts the landed-cost delta (amount + landed share − provisional) to Persediaan, not 5.11, so the
-  // batch cost reflects the full PI cost (incl. "Resiko Macan" and landed-cost lines / biayaLain).
+  // are booked there. STT-linked lines were accrued at STT submit; the PI reverses the part of the
+  // accrual its lines cover and posts the landed-cost delta (amount + landed share − reversed accrual)
+  // to Persediaan, not 5.11, so the batch cost reflects the full PI cost (incl. "Resiko Macan" and
+  // landed-cost lines / biayaLain).
   const debitByAccount = new Map<string, { amount: Decimal; names: string[] }>();
   // Lines booked to their own account (never inventory: PURCHASE_LINE_RULE), kept apart so their
   // journal lines carry no landed-cost marker (invoiceCancellation.ts LANDED_LINE_MARKERS).
@@ -302,12 +324,12 @@ export async function submitPurchaseInvoiceInTx(
       map.set(accountId, { amount, names: [name] });
     }
   };
-  let accruedReversal = new Decimal(0); // DR Hutang Belum Tagih (provisional total)
+  let accruedReversal = new Decimal(0); // DR Hutang Belum Tagih (Σ accrual reversed per line)
   // Part of the landed-cost deltas stock could not absorb (revaluationSplit): DR (+) / CR (−) COGS.
   let landedToCogs = new Decimal(0);
   const cogsNames: string[] = [];
 
-  for (const line of itemsWithAmount) {
+  for (const [i, line] of itemsWithAmount.entries()) {
     if (line.kind === 'account') {
       addTo(expenseByAccount, line.accountId!, line.computedAmount, line.itemName);
       continue;
@@ -315,16 +337,15 @@ export async function submitPurchaseInvoiceInTx(
     if (line.kind !== 'receipt') continue; // landed: inside the STT lines' shares
 
     // STT booked stock at sttQty (physical qty before refaksi); the paid qty may be smaller but
-    // movement qty stays sttQty. Final price per kg = PI total / sttQty; landed cost adjustment
-    // = effectiveAmount - (sttQty x provisionalCost).
+    // movement qty stays sttQty. The line covers part (partial) or the rest (final, refaksi
+    // included) of the STT line and reverses that part of its accrual; landed cost adjustment
+    // = effectiveAmount − reversed accrual.
     const grItem = sttItemMap.get(line.goodsReceiptItemId!);
-    if (!grItem) continue; // shouldn't happen (pre-validated)
-    const sttQty = new Decimal(grItem.quantity.toString());
-    const provisionalCost = new Decimal(grItem.lockedUnitCost.toString());
-    const provisionalTotal = sttQty.times(provisionalCost).toDecimalPlaces(2);
+    const plan = billing[i];
+    if (!grItem || !plan) continue; // shouldn't happen (pre-validated)
     const effectiveAmount = line.computedAmount.plus(line.landedShare ?? 0);
-    const delta = effectiveAmount.minus(provisionalTotal).toDecimalPlaces(2);
-    accruedReversal = accruedReversal.plus(provisionalTotal);
+    const delta = effectiveAmount.minus(plan.accrualReversed).toDecimalPlaces(2);
+    accruedReversal = accruedReversal.plus(plan.accrualReversed);
     if (delta.isZero()) continue;
 
     // The delta revalues the received item (the STT movement keeps its locked cost). What stock
@@ -396,13 +417,15 @@ export async function submitPurchaseInvoiceInTx(
     else creditJournalItems.push({ accountId: cogsAccount.id, debit: 0, credit: amount, description });
   }
 
-  // STT-linked accrual reversal: DR Hutang Belum Tagih @ provisional total.
+  // STT-linked accrual reversal: DR Hutang Belum Tagih @ Σ accrual reversed. A final billing after
+  // rounded partial ones can take back a cent more than it left (then a CR).
   if (!accruedReversal.isZero() && accruedAccount) {
-    debitJournalItems.push({
+    const amount = accruedReversal.abs().toNumber();
+    (accruedReversal.gt(0) ? debitJournalItems : creditJournalItems).push({
       accountId: accruedAccount.id,
       partyId: body.partyId,
-      debit: accruedReversal.toNumber(),
-      credit: 0,
+      debit: accruedReversal.gt(0) ? amount : 0,
+      credit: accruedReversal.gt(0) ? 0 : amount,
       description: `Reverse accrual STT: ${invoice.invoiceNumber}`,
     });
   }
@@ -458,16 +481,19 @@ export async function submitPurchaseInvoiceInTx(
   await assertPartySideLocked(tx, body.partyId, 'PAYABLE');
   await recalcPartyOutstanding(tx, body.partyId);
 
-  // Mark linked STTs as Invoiced (header-level shortcut).
-  if (sttItemMap.size > 0) {
-    const grIds = Array.from(new Set(
-      Array.from(sttItemMap.values()).map((gri) => gri.goodsReceiptId),
-    ));
-    await tx.goodsReceipt.updateMany({
-      where: { id: { in: grIds }, invoiceId: null },
-      data: { invoiceId: invoice.id, invoicedAt: parsedDate },
-    });
-  }
+  // qty_invoiced of the billed STT lines, the STTs' billing status and their display link (E5-R12).
+  await syncReceiptBillingInTx(tx, Array.from(sttItemMap.values()).map((gri) => gri.goodsReceiptId));
 
   return invoice;
+}
+
+/** Σ accrual_reversed of the active invoice lines on each STT line (before this invoice exists). */
+async function accrualReversedByReceiptLine(tx: Tx, goodsReceiptItemIds: readonly string[]): Promise<Map<string, Decimal>> {
+  if (goodsReceiptItemIds.length === 0) return new Map();
+  const rows = await tx.purchaseInvoiceItem.groupBy({
+    by: ['goodsReceiptItemId'],
+    where: { goodsReceiptItemId: { in: [...goodsReceiptItemIds] }, purchaseInvoice: { status: { not: 'Cancelled' } } },
+    _sum: { accrualReversed: true },
+  });
+  return new Map(rows.map((r) => [r.goodsReceiptItemId!, new Decimal(r._sum.accrualReversed?.toString() ?? 0)]));
 }

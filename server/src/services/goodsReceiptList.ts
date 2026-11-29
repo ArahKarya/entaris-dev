@@ -1,7 +1,9 @@
 /**
- * Goods receipt (STT/BPB) list. Billing state derives from the PI link; `status` accepts Uninvoiced
- * (own stock, needs a PI), Invoiced, CustomerOwned (never invoiced), Submitted (not billed, incl.
- * customer-owned), Cancelled, Draft. Legacy backfill STTs need `includeLegacy=true`.
+ * Goods receipt (STT/BPB) list. Billing state is goods_receipts.billing_status (E5-R12); `status`
+ * accepts Uninvoiced (own stock with something left to bill, partially billed included), Invoiced
+ * (billed at least in part), CustomerOwned (never invoiced), Submitted (something left to bill, incl.
+ * customer-owned), Cancelled, Draft. A partially billed STT is both Uninvoiced and Invoiced. Legacy
+ * backfill STTs need `includeLegacy=true`.
  */
 import { Prisma } from '@prisma/client';
 import { firstString, localDayRange, parseDateParam, type SortSpec } from '../utils/listQuery';
@@ -21,12 +23,12 @@ export const GOODS_RECEIPT_STATUS_FILTERS = [
 export type GoodsReceiptStatusFilter = (typeof GOODS_RECEIPT_STATUS_FILTERS)[number];
 
 const STATUS_WHERE: Record<GoodsReceiptStatusFilter, Prisma.GoodsReceiptWhereInput> = {
-  Uninvoiced: { status: 'Submitted', invoiceId: null, isCustomerOwned: false },
-  Invoiced: { status: 'Submitted', invoiceId: { not: null } },
+  Uninvoiced: { status: 'Submitted', billingStatus: { not: 'Billed' }, isCustomerOwned: false },
+  Invoiced: { status: 'Submitted', billingStatus: { not: 'Unbilled' } },
   CustomerOwned: { status: 'Submitted', isCustomerOwned: true },
   Cancelled: { status: 'Cancelled' },
   Draft: { status: 'Draft' },
-  Submitted: { status: 'Submitted', invoiceId: null },
+  Submitted: { status: 'Submitted', billingStatus: { not: 'Billed' } },
 };
 
 export type GoodsReceiptWhereResult =

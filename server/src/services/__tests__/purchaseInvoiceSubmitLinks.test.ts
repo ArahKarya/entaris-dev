@@ -28,8 +28,13 @@ function grItem(id: string, grId: string, poId: string | null) {
     quantity: 10,
     unit: 'kg',
     warehouse: { name: 'Gudang 1' },
-    invoiceItems: [],
-    goodsReceipt: { id: grId, sttNumber: `STT-${grId}`, status: 'Submitted', isCustomerOwned: false, partyId: 'sup-1', purchaseOrderId: poId },
+    lockedUnitCost: 100,
+    qtyInvoiced: 0,
+    qtyReturnedUnbilled: 0,
+    accrualReturned: 0,
+    goodsReceipt: {
+      id: grId, sttNumber: `STT-${grId}`, status: 'Submitted', isCustomerOwned: false, isLegacyBackfill: false, partyId: 'sup-1', purchaseOrderId: poId,
+    },
   };
 }
 
@@ -134,5 +139,31 @@ describe('submitPurchaseInvoiceInTx document links', () => {
       [grItem('gri-1', 'gr-1', null)],
     );
     expect(data.items.create[0]).toMatchObject({ inventoryItemId: 'inv-1', warehouseId: 'wh-1', goodsReceiptItemId: 'gri-1' });
+  });
+});
+
+describe('submitPurchaseInvoiceInTx billing columns (E5-R12)', () => {
+  it('a partial line covers what it bills and reverses that part of the accrual', async () => {
+    const data = await captureCreate(
+      { ...base, items: [{ ...sttLine('gri-1'), quantity: 6, billingMode: 'partial' }] },
+      [grItem('gri-1', 'gr-1', null)],
+    );
+    expect(data.items.create[0]).toMatchObject({ isFinalBilling: false, receiptQtyCovered: '6', accrualReversed: '600' });
+  });
+
+  it('an empty mode is final: it covers the whole remainder, refaksi included, and closes the line', async () => {
+    const data = await captureCreate(
+      { ...base, items: [{ ...sttLine('gri-1'), quantity: 9 }] },
+      [grItem('gri-1', 'gr-1', null)],
+    );
+    expect(data.items.create[0]).toMatchObject({ isFinalBilling: true, receiptQtyCovered: '10', accrualReversed: '1000' });
+  });
+
+  it('a line without STT carries no billing columns', async () => {
+    const data = await captureCreate(
+      { ...base, items: [sttLine('gri-1'), { itemName: 'Jasa angkut', quantity: 1, rate: 50000, itemType: 'service', accountId: 'acc-exp', billingMode: 'partial' }] },
+      [grItem('gri-1', 'gr-1', null)],
+    );
+    expect(data.items.create[1]).toMatchObject({ isFinalBilling: false, receiptQtyCovered: null, accrualReversed: null });
   });
 });

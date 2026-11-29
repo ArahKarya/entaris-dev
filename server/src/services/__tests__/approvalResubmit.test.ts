@@ -95,6 +95,41 @@ describe('resubmitAmount', () => {
     });
   });
 
+  // E5-R12: the hard rules of 7.9b answer 400 with their code on resubmit, as on posting.
+  const GRI = '3b7e2c1a-9d4f-4a6b-8c2e-1f0a2137b9d1';
+  const receiptDb = (over: Record<string, unknown> = {}) => ({
+    goodsReceiptItem: {
+      findMany: async () => [{
+        id: GRI, itemName: 'Gabah Kering Panen', inventoryItemId: 'inv-1', warehouseId: 'wh-1', quantity: 1000, unit: 'kg',
+        qtyInvoiced: 1000, qtyReturnedUnbilled: 0, goodsReceipt: { sttNumber: 'STT-213701-0001', isLegacyBackfill: false },
+        warehouse: { name: 'Gudang' }, ...over,
+      }],
+    },
+  }) as never;
+  const sttPayload = (over: Record<string, unknown> = {}) =>
+    ({ date: '2137-02-03', partyId: 'p-1', items: [piItem({ goodsReceiptItemId: GRI, ...over })] });
+
+  it('PurchaseInvoice: an STT line another invoice already billed is refused PI_RECEIPT_LINE_BILLED', async () => {
+    expect(await resubmitAmount(receiptDb(), 'PurchaseInvoice', sttPayload())).toMatchObject({ ok: false, code: 'PI_RECEIPT_LINE_BILLED' });
+  });
+
+  it('PurchaseInvoice: a legacy backfill STT is refused PI_RECEIPT_LEGACY_BACKFILL', async () => {
+    const db = receiptDb({ qtyInvoiced: 0, goodsReceipt: { sttNumber: 'STT-213701-0002', isLegacyBackfill: true } });
+    expect(await resubmitAmount(db, 'PurchaseInvoice', sttPayload())).toMatchObject({ ok: false, code: 'PI_RECEIPT_LEGACY_BACKFILL' });
+  });
+
+  it('PurchaseInvoice: a partial billing with refaksi is refused PI_PARTIAL_REFAKSI', async () => {
+    const raw = sttPayload({ quantity: 400, billingMode: 'partial', refaksi: 5 });
+    expect(await resubmitAmount(receiptDb({ qtyInvoiced: 0 }), 'PurchaseInvoice', raw)).toMatchObject({ ok: false, code: 'PI_PARTIAL_REFAKSI' });
+  });
+
+  it('PurchaseInvoice: an STT-linked quantity that rounds to 0.000 is refused by the schema', async () => {
+    expect(await resubmitAmount(receiptDb({ qtyInvoiced: 0 }), 'PurchaseInvoice', sttPayload({ quantity: 0.0004 }))).toEqual({
+      ok: false,
+      error: 'Data invoice tidak valid: Qty baris yang bertaut STT minimal 0,001.',
+    });
+  });
+
   it('PurchaseInvoice: an invalid payload returns the first Zod issue', async () => {
     expect(await resubmitAmount(unitDb, 'PurchaseInvoice', piPayload({ items: [] }))).toEqual({
       ok: false,

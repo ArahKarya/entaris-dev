@@ -1,5 +1,5 @@
 import { reverseCogsSettlementsByTrigger, closeCogsBackfillForSalesInvoice } from './cogsBackfillReverse';
-import type { Prisma } from '@prisma/client';
+import { Prisma } from '@prisma/client';
 import { BusinessError } from '../utils/errors';
 import { updateAccountBalance, recalcPartyOutstanding } from '../utils/accountBalance';
 import { systemAccounts } from './systemAccounts';
@@ -13,6 +13,7 @@ import { postReversalValueJournals } from './inventory/reversalValueJournal';
 import { findDocumentJournals } from './ledger/cancelJournals';
 import { purchaseRevisionPrefix } from './ledger/journalSource';
 import type { NegativeStockBypass } from '../utils/negativeStockGate';
+import { syncReceiptBillingInTx } from './purchaseBillingSync';
 
 type Tx = Prisma.TransactionClient;
 
@@ -176,7 +177,9 @@ export async function cancelSalesInvoiceInTx(
  * receipt, taken back by its value_delta while the voided journal (JV-<no>, or the revision journal
  * keyed sourceKeys.purchaseRevision) reverses the same amount in inventory. When goods of the item
  * went out since its value entered the book, the value they took differently comes back as a
- * true-up against COGS, and value left at zero stock is swept to COGS (E3-R8).
+ * true-up against COGS, and value left at zero stock is swept to COGS (E3-R8). The STTs it bills
+ * keep their link on the invoice lines (history); their qty_invoiced, billing status and display
+ * link are recounted without this invoice (E5-R12), so what it covered can be billed again.
  */
 export async function cancelPurchaseInvoiceInTx(
   tx: Tx,
@@ -208,6 +211,24 @@ export async function cancelPurchaseInvoiceInTx(
   });
   if (activeDepositApps > 0) {
     throw new BusinessError('Invoice memiliki alokasi uang muka aktif. Batalkan alokasi terlebih dahulu.');
+  }
+
+  // Steps 1b and 1c of the purchase lock order (inventory/stockLocks.ts), after the invoice claim and
+  // before the items: the STTs this invoice bills and the lines whose qty_invoiced goes down, so a
+  // submit billing the same lines waits and then reads the remainder given back.
+  const billedLines = await tx.purchaseInvoiceItem.findMany({
+    where: { purchaseInvoiceId: invoice.id, goodsReceiptItemId: { not: null } },
+    select: { goodsReceiptItemId: true, goodsReceiptItem: { select: { goodsReceiptId: true } } },
+  });
+  const receiptLineIds = billedLines.map((l) => l.goodsReceiptItemId!);
+  // An STT whose display link names this invoice is recounted too, lines linked or not.
+  const linkedHeaders = await tx.goodsReceipt.findMany({ where: { invoiceId: invoice.id }, select: { id: true } });
+  const receiptIds = [...new Set([...billedLines.map((l) => l.goodsReceiptItem!.goodsReceiptId), ...linkedHeaders.map((g) => g.id)])];
+  if (receiptIds.length > 0) {
+    await tx.$queryRaw`SELECT id FROM goods_receipts WHERE id IN (${Prisma.join(receiptIds)}) ORDER BY id FOR UPDATE`;
+  }
+  if (receiptLineIds.length > 0) {
+    await tx.$queryRaw`SELECT id FROM goods_receipt_items WHERE id IN (${Prisma.join(receiptLineIds)}) ORDER BY id FOR UPDATE`;
   }
 
   // Only PI-owned rows (standalone/legacy lines, price-delta Revaluations) are reversed; STT-linked
@@ -270,18 +291,9 @@ export async function cancelPurchaseInvoiceInTx(
 
   await reverseCogsSettlementsByTrigger(tx, 'PurchaseInvoice', invoice.id, trail);
 
-  // Release linked STTs for invoicing; their items and stock movements stay untouched.
-  await tx.goodsReceipt.updateMany({
-    where: { invoiceId: invoice.id },
-    data: { invoiceId: null, invoicedAt: null },
-  });
-
-  // Null it so a new invoice can bind the same STT (one invoice line per STT line until partial
-  // billing, E5-R12, keeps the link and recounts qty_invoiced instead).
-  await tx.purchaseInvoiceItem.updateMany({
-    where: { purchaseInvoiceId: invoice.id, goodsReceiptItemId: { not: null } },
-    data: { goodsReceiptItemId: null },
-  });
+  // Give the covered quantity back to the STTs (their items and stock movements stay untouched); the
+  // voided journal already put the reversed accrual back on ACCRUED_PAYABLE. The line links stay.
+  await syncReceiptBillingInTx(tx, receiptIds);
 
   return { id: invoice.id, status: 'Cancelled' };
 }

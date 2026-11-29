@@ -38,12 +38,13 @@ PI (harga aktual + selisih harga + hutang usaha riil)
 - Harga di STT **tidak wajib**. Bila `lockedUnitCost` = 0/kosong, harga provisional = harga bersih baris PO tertaut (`estimatedRate x (1 - diskon/100)`, sebelum PPN; satuan dan item sudah dijamin sama dengan baris PO); STT tanpa PO memakai `averageCost` saat ini. Harga aktual baru muncul di PI.
 - Terkait PO: PO harus `Submitted`, belum ditutup, belum dibatalkan. `qtyReceived` item PO bertambah.
 - **Barang titipan pelanggan** (`isCustomerOwned=true`, jasa repros): nilai dan GL nol, tidak boleh terkait PO, dan tidak pernah ditagih PI. Ditolak (`GR_CUSTOMER_OWNED_OWN_STOCK`) ke item yang punya stok milik perusahaan, dan STT barang perusahaan ditolak dengan kode yang sama ke item yang berisi barang titipan Customer; pakai item terpisah untuk barang titipan.
-- `gr_pending` = STT `Submitted`, belum ditagih (`invoiceId` kosong), bukan legacy, bukan titipan, untuk satu pemasok. Dipakai saat menyusun PI.
-- Filter daftar STT (`status`): `Uninvoiced`, `Invoiced`, `CustomerOwned`, `Cancelled`, `Draft`, `Submitted`. STT virtual hasil backfill PI lama (`isLegacyBackfill=true`) disembunyikan kecuali `includeLegacy=true`.
+- `gr_pending` = STT `Submitted` yang masih punya sisa belum ditagih (status tagihan `Unbilled` atau `Partial`; STT yang baru ditagih sebagian tetap muncul), bukan legacy, bukan titipan, untuk satu pemasok. Dipakai saat menyusun PI.
+- Filter daftar STT (`status`): `Uninvoiced` (masih ada sisa belum ditagih, termasuk yang ditagih sebagian), `Invoiced` (sudah ditagih, penuh atau sebagian), `CustomerOwned`, `Cancelled`, `Draft`, `Submitted`. STT virtual hasil backfill PI lama (`isLegacyBackfill=true`) disembunyikan kecuali `includeLegacy=true`.
 
 **Invoice Pembelian (PI)**
 - Status: `Draft`, `Submitted`, `PartiallyPaid`, `Paid`, `Overdue`, `Cancelled`. `outstanding` = sisa hutang ke pemasok.
-- Barang persediaan masuk hanya lewat STT: baris berbarang tanpa `goodsReceiptItemId` ditolak. PI **tertaut STT** (baris dengan `goodsReceiptItemId`): stok **tidak** dibuat ulang; PI hanya memposting hutang riil dan selisih harga; `STT.invoiceId` terisi. PI tanpa STT hanya berisi baris jasa/biaya.
+- Barang persediaan masuk hanya lewat STT: baris berbarang tanpa `goodsReceiptItemId` ditolak. PI **tertaut STT** (baris dengan `goodsReceiptItemId`): stok **tidak** dibuat ulang; PI hanya memposting hutang riil dan selisih harga; `STT.invoiceId` terisi (Invoice aktif pertama, tampilan saja). PI tanpa STT hanya berisi baris jasa/biaya.
+- **Tagihan bertahap** (`billingMode` per baris STT): satu baris STT boleh ditagih beberapa Invoice. `partial` = tagihan bertahap: menagih qty fisik (tanpa refaksi, kalau tidak `PI_PARTIAL_REFAKSI`), baris STT tetap punya sisa (kecuali qty-nya tepat sisa). `final` = tagihan penutup: menutup seluruh sisa baris STT, boleh lebih kecil karena refaksi. Tanpa `billingMode` = penutup (perilaku lama). Selalu tanyakan dan kirim pilihan ini; baris yang sudah tidak punya sisa ditolak `PI_RECEIPT_LINE_BILLED`, STT backfill legacy ditolak `PI_RECEIPT_LEGACY_BACKFILL`. Status tagihan STT: `Unbilled`, `Partial`, `Billed`.
 - Baris **jasa/biaya** (tanpa `inventoryItemId` dan tanpa `goodsReceiptItemId`, termasuk barang bernama bebas) wajib `accountId`: akun beban atau biaya dibayar dimuka yang aktif dan rinci (daftar: `coa_flat` dengan `rule=purchase_line`). Aset tetap, uang jaminan, uang muka karyawan, akun pajak, akun kontrol, kelompok Persediaan, akun grup dan nonaktif ditolak (`ACCOUNT_*`, `PURCHASE_LINE_INVENTORY`); tanpa akun ditolak `PI_LINE_ACCOUNT_REQUIRED`. Baris jasa tidak pernah masuk Persediaan.
 - **Biaya perolehan** (mis. ongkos angkut gabah): tandai baris jasa `isLandedCost=true` (tanpa akun). Bersama `biayaLain` yang tidak diberi `biayaLainAccountId`, nilainya disebar ke baris STT Invoice yang sama menurut DPP (harga x qty setelah diskon − potongan, tanpa PPN/PPh); sisa pembulatan ke baris STT terakhir. Tanpa baris STT keduanya ditolak (`PI_LANDED_COST_NO_RECEIPT`): pilih akun. `biayaLain` dengan `biayaLainAccountId` diposting ke akun itu dan tidak disebar.
 - PPh pada baris jasa mengurangi nilai beban (belum dicatat sebagai hutang PPh).
@@ -66,9 +67,9 @@ PI (harga aktual + selisih harga + hutang usaha riil)
 | STT submit (`gr_create`) | DR Persediaan (akun item atau 1.4.0) / CR Hutang Pembelian Belum Ditagih (2.2.3, `ACCRUED_PAYABLE`) sebesar qty x harga. Stok dan nilai persediaan masuk, rata-rata dari nilai. Bila stok item sedang minus, bagian yang menutupnya dinilai ulang pada harga STT: jurnal otomatis terpisah HPP lawan Persediaan (baris Revaluation "Penyelesaian Stok Minus"); biaya batch STT tetap harga STT. Titipan pelanggan: nilai dan GL nol |
 | STT batal (`gr_cancel`) | Jurnal `JV-{stt}` dibatalkan (void, tanpa `JV-{stt}-CXL`): ledger-nya batal, saldo 1.4.0 dan Hutang Belum Tagih dibalik per baris; stok dan nilainya dibalik sebesar debit Persediaan jurnal STT; `qtyReceived` PO dikurangi. Ditolak selama ada baris STT yang masih ditagih PI aktif (`GR_LINE_INVOICED`), bila barang item itu sudah keluar sejak STT diterima, selisih nilai yang ikut keluar dikoreksi otomatis (true-up): satu jurnal bertanggal hari pembatalan, Persediaan lawan COGS (409 `TRUE_UP_PRE_BASELINE` untuk gerakan dari sebelum nilai awal buku nilai) |
 | PI tanpa STT (`pi_create`, role bypass) | Hanya baris jasa/biaya: DR akun baris (beban atau biaya dibayar dimuka; negatif = CR) dan DR akun `biayaLainAccountId` / CR Hutang Usaha (2.1.1). Baris item inventori wajib tertaut ke baris STT dan ditolak bila tidak; stok (termasuk penyelesaian stok minus, baris "Penyelesaian Stok Minus") masuk lewat STT, bukan invoice |
-| PI dari STT | DR Hutang Belum Tagih (2.1.5) @ biaya STT / CR Hutang Usaha (2.1.1); stok tidak dibuat ulang. Baris jasa yang bukan biaya perolehan: DR akun barisnya. Selisih (nilai baris + porsi biaya perolehan) vs biaya STT = baris Revaluation buku nilai (mutasi STT tidak ditimpa; biaya batch = nilai STT + Revaluation-nya): porsi terserap stok DR/CR Persediaan, sisanya (stok habis atau penurunan melebihi nilai stok) DR/CR HPP |
+| PI dari STT | DR Hutang Belum Tagih (`ACCRUED_PAYABLE`) sebesar akrual yang dibalik / CR Hutang Usaha (2.1.1); stok tidak dibuat ulang. Tagihan bertahap membalik round(qty tagih x biaya STT, 2); tagihan penutup membalik sisa akrual baris STT (akrual penuh − yang dibalik Invoice aktif lain − retur STT), jadi Hutang Belum Tagih baris itu habis tanpa sisa sen. Baris jasa yang bukan biaya perolehan: DR akun barisnya. Selisih (nilai baris + porsi biaya perolehan) vs akrual yang dibalik = baris Revaluation buku nilai (mutasi STT tidak ditimpa; biaya batch = nilai STT + Revaluation-nya): porsi terserap stok DR/CR Persediaan, sisanya (stok habis atau penurunan melebihi nilai stok) DR/CR HPP |
 | Revisi harga PI (`pi_revise_price`) | Delta = (rate baru - lama) x qty. Porsi masih di stok -> baris Revaluation buku nilai + Persediaan (bagian yang tidak terserap stok -> HPP; rata-rata tidak pernah negatif); porsi sudah keluar -> akun Selisih Harga Pembelian terpetakan (bawaan 5.11). Baris jasa: ke akun barisnya bila lolos aturan akun baris, selain itu (baris lama berakun Persediaan) ke Selisih Harga Pembelian. Baris biaya perolehan ditolak `PI_REVISE_LANDED_LINE`; porsi biaya perolehan baris STT tidak disebar ulang. Lawan selalu Hutang Usaha (akun AP terpetakan, bawaan 2.1.1). Jurnal revisi ikut dibatalkan bila PI dibatalkan |
-| PI batal (`pi_cancel`) | Reverse GL, stok yang dibuat PI dibalik (ditolak `STOCK_INSUFFICIENT` bila gudangnya tidak cukup, kecuali `allowNegativeStock` + alasan dengan capability `inventory.negative_stock`), Revaluation selisih harga milik PI (landed cost dan revisi) dibalik sebesar nilainya dan jurnal revisinya dibatalkan (bila barangnya sudah keluar sejak itu, bagian selisih yang ikut keluar dikoreksi otomatis ke COGS; sisa nilai saat stok 0 disapu ke COGS), STT dilepas (`invoiceId` dikosongkan) |
+| PI batal (`pi_cancel`) | Reverse GL, stok yang dibuat PI dibalik (ditolak `STOCK_INSUFFICIENT` bila gudangnya tidak cukup, kecuali `allowNegativeStock` + alasan dengan capability `inventory.negative_stock`), Revaluation selisih harga milik PI (landed cost dan revisi) dibalik sebesar nilainya dan jurnal revisinya dibatalkan (bila barangnya sudah keluar sejak itu, bagian selisih yang ikut keluar dikoreksi otomatis ke COGS; sisa nilai saat stok 0 disapu ke COGS), qty STT yang ditutupnya kembali menjadi sisa yang bisa ditagih (status tagihan STT dihitung ulang; `invoiceId` STT pindah ke Invoice aktif lain atau dikosongkan; tautan baris Invoice ke STT tetap sebagai riwayat) |
 | Aplikasi uang muka (`vdep_apply`) | DR Hutang Usaha (2.1.1) / CR Uang Muka Vendor (1.3); outstanding PI turun |
 | Refund/offset uang muka (`vdep_refund`) | Offset: DR 2.1.1 / CR 1.3. Refund kas: DR Kas/Bank / CR 1.3 |
 | Batal refund uang muka (`vdep_refund_cancel`) | Jurnal refund kas di-void; `refundedAmount` turun dan saldo uang muka pemasok pulih |
@@ -385,7 +386,7 @@ PPN, PPh dan potongan item dilebur ke nilai baris. Hanya baris `isLandedCost` da
 |---|---|---|---|---|
 | `page` | query | `number` | tidak | Halaman (default 1). |
 | `limit` | query | `number` | tidak | Per halaman (default 50, maksimum 200). |
-| `status` | query | enum: `Uninvoiced`, `Invoiced`, `CustomerOwned`, `Cancelled`, `Draft`, `Submitted` | tidak | Uninvoiced = belum ditagih PI; Invoiced = sudah ditautkan ke PI; CustomerOwned = barang titipan pelanggan. |
+| `status` | query | enum: `Uninvoiced`, `Invoiced`, `CustomerOwned`, `Cancelled`, `Draft`, `Submitted` | tidak | Uninvoiced = masih punya sisa yang belum ditagih PI (termasuk yang ditagih sebagian); Invoiced = sudah ditagih PI, penuh atau sebagian; Submitted = masih punya sisa (termasuk titipan); CustomerOwned = barang titipan pelanggan. |
 | `partyId` | query | `uuid` | tidak | ID pemasok. |
 | `startDate` | query | `date` | tidak | Tanggal dari (YYYY-MM-DD). |
 | `endDate` | query | `date` | tidak | Tanggal sampai (YYYY-MM-DD). |
@@ -425,7 +426,7 @@ PPN, PPh dan potongan item dilebur ke nilai baris. Hanya baris `isLandedCost` da
 
 ### gr_pending
 
-**Ringkasan:** STT milik satu pemasok yang berstatus Submitted dan belum ditagih (belum terhubung ke Invoice Pembelian), tidak termasuk STT legacy dan barang titipan pelanggan. Dipakai untuk memilih STT saat membuat PI.
+**Ringkasan:** STT milik satu pemasok yang berstatus Submitted dan masih punya sisa yang belum ditagih (status tagihan Unbilled atau Partial; STT yang sudah ditagih sebagian tetap muncul), tidak termasuk STT legacy dan barang titipan pelanggan. Dipakai untuk memilih STT saat membuat PI.
 
 - **Risk / tier:** `read` / Auto
 - **Roles & izin:** Admin, Accountant, StaffProduksi, Viewer (modul `goods_receipt` / `view`)
@@ -469,7 +470,7 @@ PPN, PPh dan potongan item dilebur ke nilai baris. Hanya baris `isLandedCost` da
 
 ### pi_cancel
 
-**Ringkasan:** Membatalkan Invoice Pembelian: jurnal faktur dibalik, stok yang dibuat PI dikembalikan, STT terkait dilepas (invoiceId dikosongkan, stok milik STT tidak terganggu). Ditolak bila faktur sudah lunas, punya pembayaran teralokasi, atau punya alokasi uang muka aktif.
+**Ringkasan:** Membatalkan Invoice Pembelian: jurnal faktur dibalik, stok yang dibuat PI dikembalikan, qty STT yang ditutupnya dikembalikan ke sisa belum ditagih (qtyInvoiced dan status tagihan STT dihitung ulang, STT.invoiceId pindah ke Invoice aktif lain atau dikosongkan; tautan baris Invoice ke STT tetap sebagai riwayat; stok milik STT tidak terganggu). Ditolak bila faktur sudah lunas, punya pembayaran teralokasi, atau punya alokasi uang muka aktif.
 
 - **Risk / tier:** `critical` / Wajib-Approve
 - **Draft-capable:** tidak (efek langsung)
@@ -512,7 +513,7 @@ PPN, PPh dan potongan item dilebur ke nilai baris. Hanya baris `isLandedCost` da
 
 **Isi hasil:** { id, status: 'Cancelled' }.
 
-**Efek pembukuan/stok:** Reverse GL faktur (jurnal Cancelled, saldo akun dibalik, outstanding = 0, outstanding pemasok dihitung ulang); stok yang dibuat PI dibalik beserta nilainya, dan baris Revaluation selisih harga milik PI (landed cost/revisi) dibalik sebesar nilainya sehingga nilai persediaan turun sebesar selisih itu; jurnal revisi harga PI ini (sejak buku nilai) ikut dibatalkan; STT terkait kembali 'belum ditagih'. Bila barang item itu sudah keluar sejak nilainya masuk, selisih nilai yang ikut keluar dikoreksi otomatis (true-up, hasil replay gerakan stok item sejak nilai awal buku nilai): satu jurnal JV-YYYYMM-NNNN per gerakan yang dibalik, bertanggal hari pembatalan, DR/CR Persediaan item lawan akun terpetakan COGS, plus baris Revaluation di dokumen ini; sisa nilai saat stok jadi 0 ikut disapu ke COGS di jurnal yang sama.
+**Efek pembukuan/stok:** Reverse GL faktur (jurnal Cancelled, saldo akun dibalik, outstanding = 0, outstanding pemasok dihitung ulang); stok yang dibuat PI dibalik beserta nilainya, dan baris Revaluation selisih harga milik PI (landed cost/revisi) dibalik sebesar nilainya sehingga nilai persediaan turun sebesar selisih itu; jurnal revisi harga PI ini (sejak buku nilai) ikut dibatalkan, sehingga akrual Hutang Belum Tagih yang dibalik Invoice ini kembali; qty STT yang ditutupnya kembali menjadi sisa yang bisa ditagih (status STT Unbilled/Partial). Bila barang item itu sudah keluar sejak nilainya masuk, selisih nilai yang ikut keluar dikoreksi otomatis (true-up, hasil replay gerakan stok item sejak nilai awal buku nilai): satu jurnal JV-YYYYMM-NNNN per gerakan yang dibalik, bertanggal hari pembatalan, DR/CR Persediaan item lawan akun terpetakan COGS, plus baris Revaluation di dokumen ini; sisa nilai saat stok jadi 0 ikut disapu ke COGS di jurnal yang sama.
 
 **Teks konfirmasi:** Batalkan Invoice Pembelian {id}? Jurnal dan stok terkait akan dibalik.
 
@@ -557,7 +558,7 @@ PPN, PPh dan potongan item dilebur ke nilai baris. Hanya baris `isLandedCost` da
 |---|---|---|---|---|
 | `date` | body | `date` | ya | Tanggal faktur (YYYY-MM-DD). |
 | `partyId` | body | `string` | ya | ID pemasok. |
-| `items` | body | `array<object>` | ya | Baris: itemName, quantity, rate wajib (rate boleh negatif untuk potongan jasa); inventoryItemId, warehouseId, goodsReceiptItemId (tautan STT), timbanganDiterima, discount, taxPct, pphPct, potonganItem opsional. Baris bertaut STT mengambil inventoryItemId, warehouseId dan unit dari STT (boleh dikosongkan; bila diisi harus sama, unit tidak dikonversi: STT kg ditagih dalam kg). Baris tanpa barang dan tanpa STT wajib accountId (akun beban/biaya dibayar dimuka), kecuali ditandai isLandedCost. |
+| `items` | body | `array<object>` | ya | Baris: itemName, quantity, rate wajib (rate boleh negatif untuk potongan jasa); inventoryItemId, warehouseId, goodsReceiptItemId (tautan STT), timbanganDiterima, discount, taxPct, pphPct, potonganItem opsional. Baris bertaut STT mengambil inventoryItemId, warehouseId dan unit dari STT (boleh dikosongkan; bila diisi harus sama, unit tidak dikonversi: STT kg ditagih dalam kg) dan memilih billingMode (partial = tagihan bertahap, final = tagihan penutup; kosong = final). Satu baris STT boleh ditagih beberapa Invoice selama masih punya sisa (lihat gr_pending). Baris tanpa barang dan tanpa STT wajib accountId (akun beban/biaya dibayar dimuka), kecuali ditandai isLandedCost. |
 | `items[].itemName` | body | `string` | ya |  |
 | `items[].itemType` | body | enum: `product`, `service` | tidak |  |
 | `items[].inventoryItemId` | body | `uuid` | tidak |  |
@@ -580,6 +581,7 @@ PPN, PPh dan potongan item dilebur ke nilai baris. Hanya baris `isLandedCost` da
 | `items[].nomorMobil` | body | `string` | tidak |  |
 | `items[].potonganItem` | body | `number` | tidak |  |
 | `items[].goodsReceiptItemId` | body | `uuid` | tidak | (STT yang sudah create). PI hanya post AP + variance harga. |
+| `items[].billingMode` | body | enum: `partial`, `final` | tidak | Hanya untuk baris bertaut STT: partial = tagihan bertahap (qty fisik yang ditagih, tanpa refaksi; baris STT tetap punya sisa kecuali qty = sisa), final = tagihan penutup (menutup seluruh sisa baris STT, refaksi boleh). Kosong = final (perilaku lama). Selalu kirim pilihan ini untuk baris STT. |
 | `items[].isLandedCost` | body | `boolean` | tidak | Baris tanpa barang dan tanpa STT yang merupakan biaya perolehan (mis. ongkos angkut): tidak memakai accountId, disebar ke baris STT Invoice yang sama menurut DPP. Butuh baris STT; tidak boleh pada baris berbarang/STT. |
 | `dueDate` | body | `date` | tidak | Tanggal jatuh tempo (opsional). |
 | `notes` | body | `string` | tidak | Catatan bebas. |
@@ -623,7 +625,7 @@ PPN, PPh dan potongan item dilebur ke nilai baris. Hanya baris `isLandedCost` da
 
 **Isi hasil:** Bypass: PI yang dibuat (HTTP 201). Non-bypass: { pendingApproval: true, request, message } (HTTP 202).
 
-**Efek pembukuan/stok:** Cabang non-bypass: tidak ada efek GL/stok sampai disetujui (ApprovalRequest Pending, notifikasi ke Admin). Cabang bypass: CR Hutang Usaha (2.1.1) @ grand total. Baris jasa/biaya tanpa barang dan tanpa STT: DR akun barisnya (akun beban atau biaya dibayar dimuka; negatif = CR), tidak pernah ke Persediaan; biayaLain dengan biayaLainAccountId: DR/CR akun itu. Baris isLandedCost dan biayaLain tanpa akun = biaya perolehan, disebar ke baris STT menurut DPP (harga x qty setelah diskon − potongan, tanpa PPN/PPh), sisa pembulatan ke baris STT terakhir; porsinya tersimpan per baris (landedShare). Baris tertaut STT (goodsReceiptItemId): stok tidak dibuat ulang; DR Hutang Belum Tagih (2.1.5) @ biaya STT; selisih (nilai baris + porsi biaya perolehan − biaya STT) menjadi baris Revaluation di buku nilai persediaan (mutasi STT tidak ditimpa): porsi yang terserap stok DR/CR Persediaan, sisanya (stok habis atau penurunan melebihi nilai stok) DR/CR HPP (akun terpetakan COGS); STT.invoiceId diisi. Baris item inventori tanpa STT ditolak (stok masuk lewat STT). Tidak ada efek posting dari aturan lunak pencocokan: harga di atas harga PO bersih + 2% atau baris PO tertagih melebihi qty PO (termasuk Invoice aktif lain) hanya butuh matchOverrideReason (bypass) atau catatan penyetuju (non-bypass); hasil pencocokan dan alasannya disimpan di Invoice (matchStatus, matchOverrideReason, matchOverrideBy). Harga di bawah PO hanya ditandai
+**Efek pembukuan/stok:** Cabang non-bypass: tidak ada efek GL/stok sampai disetujui (ApprovalRequest Pending, notifikasi ke Admin). Cabang bypass: CR Hutang Usaha (2.1.1) @ grand total. Baris jasa/biaya tanpa barang dan tanpa STT: DR akun barisnya (akun beban atau biaya dibayar dimuka; negatif = CR), tidak pernah ke Persediaan; biayaLain dengan biayaLainAccountId: DR/CR akun itu. Baris isLandedCost dan biayaLain tanpa akun = biaya perolehan, disebar ke baris STT menurut DPP (harga x qty setelah diskon − potongan, tanpa PPN/PPh), sisa pembulatan ke baris STT terakhir; porsinya tersimpan per baris (landedShare). Baris tertaut STT (goodsReceiptItemId): stok tidak dibuat ulang; DR Hutang Belum Tagih (akun terpetakan ACCRUED_PAYABLE) sebesar akrual yang dibalik baris itu: billingMode partial = round(qty tagih x biaya STT, 2) dan baris STT tetap punya sisa; final (atau kosong) = sisa akrual baris STT (akrual penuh − yang sudah dibalik Invoice aktif lain − yang dibalik retur STT), sehingga Hutang Belum Tagih baris itu habis tanpa sisa sen, refaksi termasuk. Selisih (nilai baris + porsi biaya perolehan − akrual yang dibalik) menjadi baris Revaluation di buku nilai persediaan (mutasi STT tidak ditimpa): porsi yang terserap stok DR/CR Persediaan, sisanya (stok habis atau penurunan melebihi nilai stok) DR/CR HPP (akun terpetakan COGS). Qty yang ditutup (receiptQtyCovered) menambah qtyInvoiced baris STT; status tagihan STT menjadi Partial atau Billed; STT.invoiceId = Invoice aktif pertama (tampilan saja). Baris item inventori tanpa STT ditolak (stok masuk lewat STT). Tidak ada efek posting dari aturan lunak pencocokan: harga di atas harga PO bersih + 2% atau baris PO tertagih melebihi qty PO (termasuk Invoice aktif lain) hanya butuh matchOverrideReason (bypass) atau catatan penyetuju (non-bypass); hasil pencocokan dan alasannya disimpan di Invoice (matchStatus, matchOverrideReason, matchOverrideBy). Harga di bawah PO hanya ditandai
 
 **Teks konfirmasi:** Buat Invoice Pembelian dari pemasok {partyId} tanggal {date}, {items} baris. Role non-Admin akan masuk antrian persetujuan. Setujui?
 
@@ -631,14 +633,17 @@ PPN, PPh dan potongan item dilebur ke nilai baris. Hanya baris `isLandedCost` da
 
 - Pemasok aktif
 - Periode fiskal terbuka
-- STT yang ditautkan belum dibatalkan dan belum ditagih
+- STT yang ditautkan belum dibatalkan, bukan STT backfill legacy, dan baris STT-nya masih punya sisa yang belum ditagih (gr_pending)
 - Baris bertaut STT memakai barang, gudang dan satuan STT; qty tidak melebihi sisa STT yang belum ditagih
 - Baris jasa/biaya tanpa barang dan tanpa STT punya accountId (akun beban atau biaya dibayar dimuka) atau isLandedCost; biayaLain tanpa baris STT punya biayaLainAccountId
 - Harga di atas harga PO bersih + 2% atau qty PO tertagih melebihi pesanan: role bypass mengisi matchOverrideReason; role non-bypass masuk antrean dan penyetuju wajib mengisi catatan (minimal 10 karakter)
 
 **Error umum**
 
-- 400: STT sudah dibatalkan / sudah ditagih / pemasok berbeda
+- 400: STT sudah dibatalkan / barang titipan / pemasok berbeda
+- 400 PI_RECEIPT_LINE_BILLED: baris STT sudah tidak punya sisa yang bisa ditagih (sudah ditagih penuh atau ditutup tagihan penutup)
+- 400 PI_PARTIAL_REFAKSI: refaksi pada baris billingMode partial; refaksi hanya pada tagihan penutup
+- 400 PI_RECEIPT_LEGACY_BACKFILL: baris dari STT backfill otomatis Invoice lama; tidak bisa ditagih lagi
 - 400 PI_LINE_STT_MISMATCH: barang, gudang atau satuan baris bertaut STT berbeda dari STT (kosongkan agar diambil dari STT), atau baris STT tidak ditemukan; juga dicek sebelum diantrekan
 - 400 PI_QTY_OVER_RECEIPT: qty baris (timbanganDiterima bila diisi) melebihi sisa baris STT yang belum ditagih; juga dicek sebelum diantrekan dan saat diajukan ulang
 - 400 PI_MATCH_OVERRIDE_REQUIRED: harga bersih baris di atas harga PO bersih + 2%, atau baris PO tertagih melebihi qty PO bersama Invoice aktif lain, tanpa matchOverrideReason minimal 10 karakter (role bypass)
@@ -754,7 +759,7 @@ PPN, PPh dan potongan item dilebur ke nilai baris. Hanya baris `isLandedCost` da
 
 ### pi_match_preview
 
-**Ringkasan:** Pratinjau three-way match (PO - STT - faktur) untuk baris faktur yang belum disimpan; tidak menyimpan apa pun. Over-billing dihitung per baris PO bersama qty Invoice aktif lain (otherBilledQty). Aturan keras berlaku saat pi_create: barang, gudang dan satuan baris bertaut STT harus sama dengan STT, dan qty tidak boleh melebihi sisa STT yang belum ditagih (400 PI_LINE_STT_MISMATCH / PI_QTY_OVER_RECEIPT). Aturan lunak: harga bersih di atas harga PO bersih + 2% atau baris PO tertagih melebihi qty PO (overOrderedQty) butuh matchOverrideReason (role bypass, 400 PI_MATCH_OVERRIDE_REQUIRED) atau catatan penyetuju (non-bypass); harga di bawah PO dan qty di bawah STT hanya ditandai. Baris PO tanpa harga bersih positif tidak dibandingkan harganya; baris STT yang satuannya beda dengan baris PO-nya (STT lama) hanya dicocokkan dengan STT.
+**Ringkasan:** Pratinjau three-way match (PO - STT - faktur) untuk baris faktur yang belum disimpan; tidak menyimpan apa pun. Over-billing dihitung per baris PO bersama qty Invoice aktif lain (otherBilledQty). Aturan keras berlaku saat pi_create: barang, gudang dan satuan baris bertaut STT harus sama dengan STT, dan qty tidak boleh melebihi sisa STT yang belum ditagih (400 PI_LINE_STT_MISMATCH / PI_QTY_OVER_RECEIPT; baris tanpa sisa 400 PI_RECEIPT_LINE_BILLED). Kirim billingMode per baris STT seperti pi_create (partial = tagihan bertahap, final = penutup). Aturan lunak: harga bersih di atas harga PO bersih + 2% atau baris PO tertagih melebihi qty PO (overOrderedQty) butuh matchOverrideReason (role bypass, 400 PI_MATCH_OVERRIDE_REQUIRED) atau catatan penyetuju (non-bypass); harga di bawah PO dan qty di bawah STT hanya ditandai. Baris PO tanpa harga bersih positif tidak dibandingkan harganya; baris STT yang satuannya beda dengan baris PO-nya (STT lama) hanya dicocokkan dengan STT.
 
 - **Risk / tier:** `read` / Auto (POST murni baca)
 - **Roles & izin:** Admin, Accountant, StaffProduksi (modul `purchase_invoice` / `view`)
@@ -765,7 +770,7 @@ PPN, PPh dan potongan item dilebur ke nilai baris. Hanya baris `isLandedCost` da
 
 | Nama | Lokasi | Tipe | Wajib | Keterangan |
 |---|---|---|---|---|
-| `items` | body | `array<object>` | ya | Baris faktur: quantity, rate wajib; itemName, unit, timbanganDiterima, discount, potonganItem, goodsReceiptItemId opsional (maksimum 500). Harga yang dibandingkan dengan PO = DPP per qty dibayar (harga setelah diskon dikurangi potonganItem/qty). |
+| `items` | body | `array<object>` | ya | Baris faktur: quantity, rate wajib; itemName, unit, timbanganDiterima, discount, potonganItem, goodsReceiptItemId, billingMode opsional (maksimum 500). billingMode sama dengan pi_create: baris partial dengan qty di bawah qty STT tidak ditandai selisih qty. Harga yang dibandingkan dengan PO = DPP per qty dibayar (harga setelah diskon dikurangi potonganItem/qty). |
 | `items[].itemName` | body | `string` | tidak |  |
 | `items[].unit` | body | `string` | tidak |  |
 | `items[].quantity` | body | `number` | ya |  |
@@ -774,6 +779,7 @@ PPN, PPh dan potongan item dilebur ke nilai baris. Hanya baris `isLandedCost` da
 | `items[].discount` | body | `number` | tidak |  |
 | `items[].potonganItem` | body | `number` | tidak |  |
 | `items[].goodsReceiptItemId` | body | `uuid` | tidak |  |
+| `items[].billingMode` | body | enum: `partial`, `final` | tidak |  |
 
 **Contoh pemanggilan**
 

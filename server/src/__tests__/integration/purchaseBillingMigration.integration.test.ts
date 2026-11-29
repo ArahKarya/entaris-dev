@@ -2,7 +2,8 @@
  * Integration test: data part of the partial billing migration (E5-R12, PR-7.9a). The SQL is read
  * from prisma/migrations/20261130500000_purchase_partial_billing/migration.sql (its
  * purchase-partial-billing-data markers) and run inside a rollback transaction on STTs billed here
- * by the live submit, which does not write the new columns yet:
+ * by the live submit, with the billing columns it writes since PR-7.9b cleared first (the state of
+ * invoices posted before the migration, asPostedBeforeMigration):
  * - an invoice line on an STT line covers the STT quantity (refaksi included), is final and
  *   reversed round(qty x locked cost, 2), equal to the 2.2.3 debit of its journal;
  * - qty_invoiced per STT line and billing_status per STT (Unbilled / Partial / Billed), the same
@@ -107,6 +108,18 @@ async function failing(fn: (tx: Tx, w: PurchaseFlowWorld) => Promise<void>): Pro
 
 const str = (v: { toString(): string } | null) => (v === null ? null : v.toString());
 
+/**
+ * What the migration finds: invoices posted by the code before it wrote no billing columns. Clears
+ * those the live submit writes since PR-7.9b on the world's invoices and STTs.
+ */
+async function asPostedBeforeMigration(tx: Tx, w: PurchaseFlowWorld): Promise<void> {
+  await tx.purchaseInvoiceItem.updateMany({
+    where: { purchaseInvoice: { fiscalYearId: w.fyId } }, data: { isFinalBilling: false, receiptQtyCovered: null, accrualReversed: null },
+  });
+  await tx.goodsReceiptItem.updateMany({ where: { goodsReceipt: { fiscalYearId: w.fyId } }, data: { qtyInvoiced: 0 } });
+  await tx.goodsReceipt.updateMany({ where: { fiscalYearId: w.fyId }, data: { billingStatus: 'Unbilled' } });
+}
+
 /** The billing columns of the invoice lines on the given STT lines, keyed by STT line id. */
 async function invoiceLines(tx: Tx, griIds: string[]) {
   const rows = await tx.purchaseInvoiceItem.findMany({
@@ -172,6 +185,7 @@ d('purchase partial billing migration data (E5-R12)', () => {
       await tx.goodsReceipt.update({ where: { id: l.id }, data: { isLegacyBackfill: true } });
       await tx.purchaseInvoice.update({ where: { id: piL.id }, data: { isLegacyStockFlow: true } });
 
+      await asPostedBeforeMigration(tx, w);
       await tx.$executeRawUnsafe(dataSql());
 
       const lines = await invoiceLines(tx, [e.lines[0]!.id, l.lines[0]!.id]);
@@ -197,6 +211,7 @@ d('purchase partial billing migration data (E5-R12)', () => {
       await rewriteAccrualDebit(tx, pi.invoiceNumber, 40_000);
       invoiceNumber = pi.invoiceNumber;
       await assertLedgerInvariant(tx, [w.item.id], { warehouses: true });
+      await asPostedBeforeMigration(tx, w);
       await tx.$executeRawUnsafe(dataSql());
     });
     expect(error.message).toMatch(/2\.2\.3 debit matches neither/);
@@ -226,7 +241,7 @@ d('purchase partial billing migration data (E5-R12)', () => {
       // B: refaksi (290 of 300 kg billed) at an odd locked cost -> covers 300, Billed.
       const b = await receiveGoods(tx, w, { day: DAY, lines: [{ qty: 300, lockedUnitCost: 1333.333333 }] });
       const piB = await invoiceReceipt(tx, w, { day: DAY, lines: [{ goodsReceiptItemId: b.lines[0]!.id, qty: 290, rate: 1400 }] });
-      // C: billed then cancelled; its line keeps the link as an older cancel left it -> Unbilled.
+      // C: billed then cancelled; its line keeps the link (as the cancel does since PR-7.9b) -> Unbilled.
       const c = await receiveGoods(tx, w, { day: DAY, lines: [{ qty: 200, lockedUnitCost: 1000 }] });
       const piC = await invoiceReceipt(tx, w, { day: DAY, lines: [{ goodsReceiptItemId: c.lines[0]!.id, qty: 200, rate: 1000 }] });
       await cancelPurchaseInvoiceInTx(tx, piC.id);
@@ -236,7 +251,7 @@ d('purchase partial billing migration data (E5-R12)', () => {
 
       const griIds = [a1!.id, a2!.id, b.lines[0]!.id, c.lines[0]!.id, dd.lines[0]!.id];
       const sttIds = [a.id, b.id, c.id, dd.id];
-      // The 7.9a submit does not write the new columns.
+      await asPostedBeforeMigration(tx, w);
       expect((await invoiceLines(tx, griIds)).every((l) => !l.isFinalBilling && l.receiptQtyCovered === null && l.accrualReversed === null)).toBe(true);
 
       await tx.$executeRawUnsafe(dataSql());
@@ -280,6 +295,7 @@ d('purchase partial billing migration data (E5-R12)', () => {
       await tx.purchaseInvoiceItem.updateMany({ where: { purchaseInvoiceId: second.id }, data: { goodsReceiptItemId: stt.lines[0]!.id } });
       sttNumber = stt.sttNumber;
       await assertLedgerInvariant(tx, [w.item.id], { warehouses: true });
+      await asPostedBeforeMigration(tx, w);
       await tx.$executeRawUnsafe(dataSql());
     });
     expect(error.message).toMatch(/STT line\(s\) on more than one active purchase invoice/);
@@ -294,6 +310,7 @@ d('purchase partial billing migration data (E5-R12)', () => {
       await tx.goodsReceiptItem.update({ where: { id: stt.lines[0]!.id }, data: { qtyReturnedUnbilled: 1 } });
       sttNumber = stt.sttNumber;
       await assertLedgerInvariant(tx, [w.item.id], { warehouses: true });
+      await asPostedBeforeMigration(tx, w);
       await tx.$executeRawUnsafe(dataSql());
     });
     expect(error.message).toMatch(/STT line\(s\) invoiced past their quantity/);

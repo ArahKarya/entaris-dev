@@ -246,7 +246,14 @@ d('STT cancel voids its journal', () => {
       expect((await tx.goodsReceipt.findUniqueOrThrow({ where: { id: stt.id } })).invoiceId).toBe(piA.id);
 
       await cancelPurchaseInvoiceInTx(tx, piA.id);
-      expect((await tx.goodsReceipt.findUniqueOrThrow({ where: { id: stt.id } })).invoiceId).toBeNull();
+      // E5-R12: the display link moves to the other active PI.
+      expect((await tx.goodsReceipt.findUniqueOrThrow({ where: { id: stt.id } })).invoiceId).toBe(piB.id);
+      const viaHeader = await cancelStt(stt.id);
+      expect(viaHeader.status).toBe(400);
+      expect(viaHeader.body.error).toContain(piB.invoiceNumber);
+      // A header link cleared by the cancel of an earlier release (it cleared it whatever other
+      // invoice still billed a line): the line check still refuses.
+      await tx.goodsReceipt.update({ where: { id: stt.id }, data: { invoiceId: null, invoicedAt: null } });
 
       const r = await cancelStt(stt.id);
       expectCode(r, GR_LINE_INVOICED);

@@ -1,7 +1,12 @@
 import { z } from 'zod';
 import { LanguageSchema } from './language';
 import { headerPotonganMismatch } from '../services/purchaseInvoiceCalc';
-import { PI_DUPLICATE_RECEIPT_LINE_MESSAGE, repeatedReceiptLineIds } from '../services/purchaseBilling';
+import {
+  PI_DUPLICATE_RECEIPT_LINE_MESSAGE,
+  PI_RECEIPT_QTY_TOO_SMALL_MESSAGE,
+  receiptLineQtyRoundsToZero,
+  repeatedReceiptLineIds,
+} from '../services/purchaseBilling';
 
 // Rupiah only (E2-R7, E8-R12 stage 1): the books, the company settings and payment requests hold
 // IDR only. A currency field accepts 'IDR' in any case (trimmed and upper-cased) or nothing; any
@@ -283,6 +288,9 @@ const PurchaseInvoiceItemSchema = InvoiceItemSchema.extend({
   // Link ke baris STT/BPB. Kalau di-set: stok TIDAK dibuat ulang oleh PI
   // (STT yang sudah create). PI hanya post AP + variance harga.
   goodsReceiptItemId: z.string().uuid().nullable().optional(),
+  // E5-R12: partial or final billing of the linked STT line; empty = final (owner decision #13).
+  // Ignored on a line without goodsReceiptItemId.
+  billingMode: z.enum(['partial', 'final']).nullable().optional(),
   // E5-R10: a line without item and STT that is landed cost (spread over the STT lines) rather
   // than posted to its own accountId. Accepted, not yet used by the submit (7.7a2).
   isLandedCost: z.boolean().optional(),
@@ -323,6 +331,9 @@ export const CreatePurchaseInvoiceSchema = CreatePurchaseInvoiceBaseSchema.super
   data.items.forEach((item, i) => {
     if (item.goodsReceiptItemId && repeated.has(item.goodsReceiptItemId)) {
       ctx.addIssue({ code: z.ZodIssueCode.custom, message: PI_DUPLICATE_RECEIPT_LINE_MESSAGE, path: ['items', i, 'goodsReceiptItemId'] });
+    }
+    if (receiptLineQtyRoundsToZero(item)) {
+      ctx.addIssue({ code: z.ZodIssueCode.custom, message: PI_RECEIPT_QTY_TOO_SMALL_MESSAGE, path: ['items', i, 'quantity'] });
     }
   });
 });

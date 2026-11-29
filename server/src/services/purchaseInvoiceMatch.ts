@@ -2,8 +2,12 @@
  * Hard rules of matching a purchase invoice to its goods receipts (E5-R11, plan §2.3), with no
  * override: a line billed from an STT line takes the STT's item, warehouse and unit (a different
  * value sent is refused, an empty one is filled), and the invoiced quantity, rounded to the 3
- * decimals the invoice line stores, stays within what the STT line has not been billed for yet. The same check runs when a purchase invoice is posted, queued for
- * approval and resubmitted, so an approver never receives a payload that is bound to fail.
+ * decimals the invoice line stores, stays within what the STT line has not been billed for yet
+ * (R = quantity − qty_invoiced − qty_returned_unbilled, services/purchaseBilling.ts): a line with
+ * nothing left is refused PI_RECEIPT_LINE_BILLED, a legacy backfill STT (its goods came in through
+ * the old invoice itself) PI_RECEIPT_LEGACY_BACKFILL, and a partial billing with refaksi
+ * PI_PARTIAL_REFAKSI. The same check runs when a purchase invoice is posted, queued for approval and
+ * resubmitted, so an approver never receives a payload that is bound to fail.
  *
  * Soft rules (plan §2.3): a net unit price above the net PO price + PI_PRICE_TOLERANCE_PCT, or a PO
  * line billed past its ordered quantity by this and the other active invoices together, needs a
@@ -18,6 +22,7 @@ import { BusinessError } from '../utils/errors';
 import { effectiveQuantity } from './purchaseInvoiceCalc';
 import { matchPurchaseInvoiceLines, type MatchInvoiceLine } from './threeWayMatchLoad';
 import type { MatchResult } from './threeWayMatch';
+import { assertPartialWithoutRefaksi, assertReceiptLineOpen, unbilledRemainder, type BillingMode } from './purchaseBilling';
 
 type Db = Prisma.TransactionClient;
 
@@ -25,6 +30,8 @@ type Db = Prisma.TransactionClient;
 export const PI_LINE_STT_MISMATCH = 'PI_LINE_STT_MISMATCH';
 /** Error code (400): the invoiced quantity of an STT line exceeds its unbilled remainder. */
 export const PI_QTY_OVER_RECEIPT = 'PI_QTY_OVER_RECEIPT';
+/** Error code (400): an invoice line bills an STT line made by the legacy backfill (no accrual of its own). */
+export const PI_RECEIPT_LEGACY_BACKFILL = 'PI_RECEIPT_LEGACY_BACKFILL';
 /** Error code (400): a soft-rule variance posted directly without a reason. */
 export const PI_MATCH_OVERRIDE_REQUIRED = 'PI_MATCH_OVERRIDE_REQUIRED';
 /** Error code (400): a queued invoice with a soft-rule variance approved without an approval note. */
@@ -42,13 +49,16 @@ export interface MatchableLine {
   quantity: number;
   unit?: string | null;
   timbanganDiterima?: number | null;
+  refaksi?: number | null;
   goodsReceiptItemId?: string | null;
+  /** E5-R12: partial or final billing of the STT line; empty = final (owner decision #13). */
+  billingMode?: BillingMode | null;
 }
 
 /** Scale of purchase_invoice_items.quantity (Decimal(15,3)): the quantity the rules compare is the one stored. */
 const PI_QTY_DECIMALS = 3;
 
-/** An STT line as the hard rules need it. `billedQty` = Σ quantity of its lines on active invoices. */
+/** An STT line as the hard rules need it, with its billing columns (E5-R12). */
 export interface ReceiptLineForMatch {
   id: string;
   sttNumber: string;
@@ -58,7 +68,12 @@ export interface ReceiptLineForMatch {
   warehouseName: string;
   quantity: Decimal;
   unit: string;
-  billedQty: Decimal;
+  /** Σ receipt_qty_covered of its lines on active invoices. */
+  qtyInvoiced: Decimal;
+  /** Quantity returned straight from the STT before it was billed (PR-7.12a2). */
+  qtyReturnedUnbilled: Decimal;
+  /** The STT was made by the backfill of a legacy invoice. */
+  isLegacyBackfill: boolean;
 }
 
 export interface MatchOutcome<L extends MatchableLine> {
@@ -106,12 +121,18 @@ export function resolveLinkedLines<L extends MatchableLine>(
   });
 }
 
-/** What an STT line can still be billed for: quantity − Σ quantity of its lines on active invoices. */
-export function unbilledQtyOf(receiptLine: Pick<ReceiptLineForMatch, 'quantity' | 'billedQty'>): Decimal {
-  return receiptLine.quantity.minus(receiptLine.billedQty);
+/** What an STT line can still be billed for: quantity − qty_invoiced − qty_returned_unbilled. */
+export function unbilledQtyOf(
+  receiptLine: Pick<ReceiptLineForMatch, 'quantity' | 'qtyInvoiced' | 'qtyReturnedUnbilled'>,
+): Decimal {
+  return unbilledRemainder(receiptLine);
 }
 
-/** Throws PI_QTY_OVER_RECEIPT when the invoiced quantity of an STT line (all its lines together) exceeds its remainder. */
+/**
+ * Throws PI_RECEIPT_LEGACY_BACKFILL for a legacy backfill STT line, PI_RECEIPT_LINE_BILLED for a line
+ * with nothing left, and PI_QTY_OVER_RECEIPT when the invoiced quantity of an STT line (all its lines
+ * together) exceeds its remainder.
+ */
 export function assertWithinUnbilled(
   lines: readonly MatchableLine[],
   receiptLines: ReadonlyMap<string, ReceiptLineForMatch>,
@@ -126,7 +147,14 @@ export function assertWithinUnbilled(
   for (const [id, qty] of invoiced) {
     const stt = receiptLines.get(id);
     if (!stt) continue; // resolveLinkedLines already refused it
-    const unbilled = Decimal.max(unbilledQtyOf(stt), 0);
+    if (stt.isLegacyBackfill) {
+      throw new BusinessError(
+        `STT ${stt.sttNumber} adalah backfill otomatis dari Invoice lama dan tidak bisa ditagih lagi.`,
+        PI_RECEIPT_LEGACY_BACKFILL,
+      );
+    }
+    assertReceiptLineOpen(stt);
+    const unbilled = unbilledQtyOf(stt);
     if (qty.gt(unbilled)) {
       throw new BusinessError(
         `Qty invoice ${qty.toString()} untuk ${stt.itemName} dari STT ${stt.sttNumber} melebihi sisa yang belum ditagih (${unbilled.toString()} ${stt.unit}).`,
@@ -136,26 +164,19 @@ export function assertWithinUnbilled(
   }
 }
 
-/** Loads the STT lines the invoice lines link to, with the quantity already on active invoices. */
+/** Loads the STT lines the invoice lines link to, with their billing columns. */
 export async function loadReceiptLinesForMatch(db: Db, ids: readonly string[]): Promise<Map<string, ReceiptLineForMatch>> {
   const unique = [...new Set(ids)];
   if (unique.length === 0) return new Map();
-  const [rows, billed] = await Promise.all([
-    db.goodsReceiptItem.findMany({
-      where: { id: { in: unique } },
-      select: {
-        id: true, itemName: true, inventoryItemId: true, warehouseId: true, quantity: true, unit: true,
-        goodsReceipt: { select: { sttNumber: true } },
-        warehouse: { select: { name: true } },
-      },
-    }),
-    db.purchaseInvoiceItem.groupBy({
-      by: ['goodsReceiptItemId'],
-      where: { goodsReceiptItemId: { in: unique }, purchaseInvoice: { status: { not: 'Cancelled' } } },
-      _sum: { quantity: true },
-    }),
-  ]);
-  const billedById = new Map(billed.map((b) => [b.goodsReceiptItemId, new Decimal(b._sum.quantity?.toString() ?? 0)]));
+  const rows = await db.goodsReceiptItem.findMany({
+    where: { id: { in: unique } },
+    select: {
+      id: true, itemName: true, inventoryItemId: true, warehouseId: true, quantity: true, unit: true,
+      qtyInvoiced: true, qtyReturnedUnbilled: true,
+      goodsReceipt: { select: { sttNumber: true, isLegacyBackfill: true } },
+      warehouse: { select: { name: true } },
+    },
+  });
   return new Map(rows.map((r) => [r.id, {
     id: r.id,
     sttNumber: r.goodsReceipt.sttNumber,
@@ -165,19 +186,23 @@ export async function loadReceiptLinesForMatch(db: Db, ids: readonly string[]): 
     warehouseName: r.warehouse.name,
     quantity: new Decimal(r.quantity.toString()),
     unit: r.unit,
-    billedQty: billedById.get(r.id) ?? new Decimal(0),
+    qtyInvoiced: new Decimal(r.qtyInvoiced.toString()),
+    qtyReturnedUnbilled: new Decimal(r.qtyReturnedUnbilled.toString()),
+    isLegacyBackfill: r.goodsReceipt.isLegacyBackfill,
   }]));
 }
 
 /**
  * The hard rules on an invoice payload: resolves item and warehouse of the STT-linked lines and
  * checks their quantities. Call it after the STT headers are locked when posting; the queue and
- * resubmit routes call it in a read transaction. Throws PI_LINE_STT_MISMATCH / PI_QTY_OVER_RECEIPT.
+ * resubmit routes call it in a read transaction. Throws PI_LINE_STT_MISMATCH / PI_QTY_OVER_RECEIPT /
+ * PI_RECEIPT_LINE_BILLED / PI_RECEIPT_LEGACY_BACKFILL / PI_PARTIAL_REFAKSI.
  */
 export async function assertLinkedLinesMatch<L extends MatchableLine>(
   db: Db,
   body: { items: readonly L[] },
 ): Promise<MatchOutcome<L>> {
+  assertPartialWithoutRefaksi(body.items);
   const ids = body.items.map((l) => l.goodsReceiptItemId).filter((id): id is string => !!id);
   if (ids.length === 0) return { lines: [...body.items] };
   const receiptLines = await loadReceiptLinesForMatch(db, ids);

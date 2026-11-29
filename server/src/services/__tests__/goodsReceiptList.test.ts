@@ -21,12 +21,13 @@ describe('buildGoodsReceiptWhere', () => {
       const r = buildGoodsReceiptWhere({ status, includeLegacy: 'true' });
       return r.ok ? r.where : null;
     };
-    expect(where('Uninvoiced')).toEqual({ status: 'Submitted', invoiceId: null, isCustomerOwned: false });
-    expect(where('Invoiced')).toEqual({ status: 'Submitted', invoiceId: { not: null } });
+    // E5-R12: a partially billed STT is both still to bill and invoiced.
+    expect(where('Uninvoiced')).toEqual({ status: 'Submitted', billingStatus: { not: 'Billed' }, isCustomerOwned: false });
+    expect(where('Invoiced')).toEqual({ status: 'Submitted', billingStatus: { not: 'Unbilled' } });
     expect(where('CustomerOwned')).toEqual({ status: 'Submitted', isCustomerOwned: true });
     expect(where('Cancelled')).toEqual({ status: 'Cancelled' });
     // Older callers: "Submitted" = posted and not invoiced (titipan included).
-    expect(where('Submitted')).toEqual({ status: 'Submitted', invoiceId: null });
+    expect(where('Submitted')).toEqual({ status: 'Submitted', billingStatus: { not: 'Billed' } });
   });
 
   it('does not share the status template between calls', () => {
