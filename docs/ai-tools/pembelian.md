@@ -38,7 +38,7 @@ PI (harga aktual + selisih harga + hutang usaha riil)
 - Harga di STT **tidak wajib**. Bila `lockedUnitCost` = 0/kosong, harga provisional = harga bersih baris PO tertaut (`estimatedRate x (1 - diskon/100)`, sebelum PPN; satuan dan item sudah dijamin sama dengan baris PO); STT tanpa PO memakai `averageCost` saat ini. Harga aktual baru muncul di PI.
 - Terkait PO: PO harus `Submitted`, belum ditutup, belum dibatalkan. `qtyReceived` item PO bertambah.
 - **Barang titipan pelanggan** (`isCustomerOwned=true`, jasa repros): nilai dan GL nol, tidak boleh terkait PO, dan tidak pernah ditagih PI. Ditolak (`GR_CUSTOMER_OWNED_OWN_STOCK`) ke item yang punya stok milik perusahaan, dan STT barang perusahaan ditolak dengan kode yang sama ke item yang berisi barang titipan Customer; pakai item terpisah untuk barang titipan.
-- `gr_pending` = STT `Submitted` yang masih punya sisa belum ditagih (status tagihan `Unbilled` atau `Partial`; STT yang baru ditagih sebagian tetap muncul), bukan legacy, bukan titipan, untuk satu pemasok. Dipakai saat menyusun PI.
+- `gr_pending` = STT `Submitted` yang masih punya sisa belum ditagih (status tagihan `Unbilled` atau `Partial`; STT yang baru ditagih sebagian tetap muncul), bukan legacy, bukan titipan, untuk satu pemasok. Dipakai saat menyusun PI. Tiap baris membawa `unbilledQty` (sisa belum ditagih) dan `billingStatus`; baris yang sudah habis ditagih tidak ikut. Qty Invoice per baris paling banyak `unbilledQty`.
 - Filter daftar STT (`status`): `Uninvoiced` (masih ada sisa belum ditagih, termasuk yang ditagih sebagian), `Invoiced` (sudah ditagih, penuh atau sebagian), `CustomerOwned`, `Cancelled`, `Draft`, `Submitted`. STT virtual hasil backfill PI lama (`isLegacyBackfill=true`) disembunyikan kecuali `includeLegacy=true`.
 
 **Invoice Pembelian (PI)**
@@ -456,11 +456,11 @@ PPN, PPh dan potongan item dilebur ke nilai baris. Hanya baris `isLandedCost` da
 {
   "ok": true,
   "kind": "read",
-  "data": "<{ data: STT[] beserta item (inventoryItem, gudang) dan pemasok }, urut tanggal naik.>"
+  "data": "<{ data: STT[] beserta item (inventoryItem, gudang) dan Supplier }, urut tanggal naik. Tiap>"
 }
 ```
 
-**Isi hasil:** { data: STT[] beserta item (inventoryItem, gudang) dan pemasok }, urut tanggal naik.
+**Isi hasil:** { data: STT[] beserta item (inventoryItem, gudang) dan Supplier }, urut tanggal naik. Tiap item membawa unbilledQty (sisa yang belum ditagih = quantity − qtyInvoiced − qtyReturnedUnbilled) dan billingStatus (Unbilled/Partial); baris yang sudah habis ditagih tidak ikut. Untuk tagihan bertahap atau penutup, qty Invoice per baris paling banyak unbilledQty.
 
 **Error umum**
 
@@ -759,7 +759,7 @@ PPN, PPh dan potongan item dilebur ke nilai baris. Hanya baris `isLandedCost` da
 
 ### pi_match_preview
 
-**Ringkasan:** Pratinjau three-way match (PO - STT - faktur) untuk baris faktur yang belum disimpan; tidak menyimpan apa pun. Over-billing dihitung per baris PO bersama qty Invoice aktif lain (otherBilledQty). Aturan keras berlaku saat pi_create: barang, gudang dan satuan baris bertaut STT harus sama dengan STT, dan qty tidak boleh melebihi sisa STT yang belum ditagih (400 PI_LINE_STT_MISMATCH / PI_QTY_OVER_RECEIPT; baris tanpa sisa 400 PI_RECEIPT_LINE_BILLED). Kirim billingMode per baris STT seperti pi_create (partial = tagihan bertahap, final = penutup). Aturan lunak: harga bersih di atas harga PO bersih + 2% atau baris PO tertagih melebihi qty PO (overOrderedQty) butuh matchOverrideReason (role bypass, 400 PI_MATCH_OVERRIDE_REQUIRED) atau catatan penyetuju (non-bypass); harga di bawah PO dan qty di bawah STT hanya ditandai. Baris PO tanpa harga bersih positif tidak dibandingkan harganya; baris STT yang satuannya beda dengan baris PO-nya (STT lama) hanya dicocokkan dengan STT.
+**Ringkasan:** Pratinjau three-way match (PO - STT - faktur) untuk baris faktur yang belum disimpan; tidak menyimpan apa pun. Over-billing dihitung per baris PO bersama qty Invoice aktif lain (otherBilledQty). Aturan keras berlaku saat pi_create: barang, gudang dan satuan baris bertaut STT harus sama dengan STT, dan qty tidak boleh melebihi sisa STT yang belum ditagih (400 PI_LINE_STT_MISMATCH / PI_QTY_OVER_RECEIPT; baris tanpa sisa 400 PI_RECEIPT_LINE_BILLED). Kirim billingMode per baris STT seperti pi_create (partial = tagihan bertahap, final = penutup). Aturan lunak: harga bersih di atas harga PO bersih + 2% atau baris PO tertagih melebihi qty PO (overOrderedQty) butuh matchOverrideReason (role bypass, 400 PI_MATCH_OVERRIDE_REQUIRED) atau catatan penyetuju (non-bypass); harga di bawah PO dan qty di bawah sisa STT hanya ditandai. receiptQty = sisa baris STT yang belum ditagih (qty STT − qty Invoice aktif lain − retur STT), jadi tagihan penutup sebesar sisa itu Sesuai. Baris PO tanpa harga bersih positif tidak dibandingkan harganya; baris STT yang satuannya beda dengan baris PO-nya (STT lama) hanya dicocokkan dengan STT.
 
 - **Risk / tier:** `read` / Auto (POST murni baca)
 - **Roles & izin:** Admin, Accountant, StaffProduksi (modul `purchase_invoice` / `view`)
@@ -770,7 +770,7 @@ PPN, PPh dan potongan item dilebur ke nilai baris. Hanya baris `isLandedCost` da
 
 | Nama | Lokasi | Tipe | Wajib | Keterangan |
 |---|---|---|---|---|
-| `items` | body | `array<object>` | ya | Baris faktur: quantity, rate wajib; itemName, unit, timbanganDiterima, discount, potonganItem, goodsReceiptItemId, billingMode opsional (maksimum 500). billingMode sama dengan pi_create: baris partial dengan qty di bawah qty STT tidak ditandai selisih qty. Harga yang dibandingkan dengan PO = DPP per qty dibayar (harga setelah diskon dikurangi potonganItem/qty). |
+| `items` | body | `array<object>` | ya | Baris faktur: quantity, rate wajib; itemName, unit, timbanganDiterima, discount, potonganItem, goodsReceiptItemId, billingMode opsional (maksimum 500). billingMode sama dengan pi_create: baris partial dengan qty di bawah sisa STT tidak ditandai selisih qty. Harga yang dibandingkan dengan PO = DPP per qty dibayar (harga setelah diskon dikurangi potonganItem/qty). |
 | `items[].itemName` | body | `string` | tidak |  |
 | `items[].unit` | body | `string` | tidak |  |
 | `items[].quantity` | body | `number` | ya |  |

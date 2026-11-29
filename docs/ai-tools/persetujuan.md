@@ -355,11 +355,11 @@ Untuk produksi yang berasal dari draf (`production_run_drafts`): approve membuat
 {
   "ok": true,
   "kind": "read",
-  "data": "<Daftar STT sumber per baris + lampiran terkait. Untuk Invoice Pembelian juga piTotals { su>"
+  "data": "<Daftar STT sumber per baris (sttLines: quantity, qtyInvoiced, qtyReturnedUnbilled, unbille>"
 }
 ```
 
-**Isi hasil:** Daftar STT sumber per baris + lampiran terkait. Untuk Invoice Pembelian juga piTotals { subtotal, potonganItem, biayaLain, grandTotal, headerPotonganMismatch } dengan rumus posting (null untuk tipe lain atau payload tidak valid); headerPotonganMismatch=true berarti approve akan ditolak, minta revisi. accounts { [accountId]: { accountNumber, name } } untuk akun baris tanpa barang dan biayaLainAccountId. Untuk Invoice Pembelian dengan baris tertaut STT juga piMatch { match, variances, noteRequired, minNoteLength }: variances = pelanggaran aturan lunak (harga bersih di atas harga PO bersih + 2%, atau baris PO tertagih melebihi qty PO bersama Invoice aktif lain); noteRequired=true berarti appr_approve wajib membawa notes minimal minNoteLength karakter sebagai alasan (null tanpa baris tertaut STT).
+**Isi hasil:** Daftar STT sumber per baris (sttLines: quantity, qtyInvoiced, qtyReturnedUnbilled, unbilledQty = sisa belum ditagih, billingStatus, invoiceNumbers = Invoice aktif lain yang menagih baris itu; alreadyInvoiced terisi hanya bila baris sudah tidak punya sisa, artinya pengajuan ini akan ditolak PI_RECEIPT_LINE_BILLED) + lampiran terkait. Untuk Invoice Pembelian juga piTotals { subtotal, potonganItem, biayaLain, grandTotal, headerPotonganMismatch } dengan rumus posting (null untuk tipe lain atau payload tidak valid); headerPotonganMismatch=true berarti approve akan ditolak, minta revisi. accounts { [accountId]: { accountNumber, name } } untuk akun baris tanpa barang dan biayaLainAccountId. Untuk Invoice Pembelian dengan baris tertaut STT juga piMatch { match, variances, noteRequired, minNoteLength }: variances = pelanggaran aturan lunak (harga bersih di atas harga PO bersih + 2%, atau baris PO tertagih melebihi qty PO bersama Invoice aktif lain); noteRequired=true berarti appr_approve wajib membawa notes minimal minNoteLength karakter sebagai alasan (null tanpa baris tertaut STT).
 
 **Tool terkait:** [`appr_request_get`](#appr_request_get)
 
