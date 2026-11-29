@@ -9,11 +9,18 @@ import { consumerDocumentList, findMovementConsumers } from './inventory/movemen
 import { cancelJournalsInTx, findDocumentJournals } from './ledger/cancelJournals';
 import { cancelTrail, claimCancel } from '../utils/cancelClaim';
 import { lockPurchaseOrderLines } from './purchasing/purchaseOrderLocks';
+import { findActiveLandedAllocation } from './purchaseLandedCost';
 
 /** Error code: reversal would drive stock negative; the client offers a forced cancel. */
 export const GOODS_RECEIPT_CANCEL_INSUFFICIENT_STOCK = 'GR_CANCEL_INSUFFICIENT_STOCK';
 /** Error code: a line of the STT is still billed by a purchase invoice that is not cancelled. */
 export const GR_LINE_INVOICED = 'GR_LINE_INVOICED';
+/**
+ * Error code (409): landed cost of an active purchase invoice is spread onto a line of the STT
+ * (purchase_landed_cost_allocations, E5-R14); cancelling would leave that Revaluation on a batch
+ * that no longer exists. Cancel that invoice first.
+ */
+export const GR_LANDED_COST_ACTIVE = 'GR_LANDED_COST_ACTIVE';
 
 type Tx = Prisma.TransactionClient;
 
@@ -28,7 +35,8 @@ interface CancelOptions {
 /**
  * Cancel an STT. Rejected for legacy backfill STTs (cancel the PI instead) and while any of its
  * lines is billed by a purchase invoice that is not cancelled (cancel it first; not auto-cancelled
- * because of payment side effects). Reverses its stock movements through the value ledger, voids
+ * because of payment side effects), or while landed cost of an active invoice is spread onto one of
+ * its lines (GR_LANDED_COST_ACTIVE, 409). Reverses its stock movements through the value ledger, voids
  * the STT journal (it and its ledger entries are cancelled and the balances reversed per line; no
  * `-CXL` journal) and decrements PO qtyReceived.
  */
@@ -92,6 +100,17 @@ export async function cancelGoodsReceiptInTx(
       `STT ${stt.sttNumber} masih ditagih di invoice pembelian ${billed.purchaseInvoice.invoiceNumber} (${billed.purchaseInvoice.status}). ` +
         'Batalkan invoice tersebut dulu.',
       GR_LINE_INVOICED,
+    );
+  }
+  // Landed cost spread onto these lines by any invoice (also another Supplier's voucher, PR-7.11b).
+  // Its writer locks this STT header first, so the claim above sees it committed.
+  const landed = await findActiveLandedAllocation(tx, stt.id);
+  if (landed) {
+    throw new BusinessError(
+      `STT ${stt.sttNumber} masih menerima biaya perolehan dari invoice pembelian ${landed.purchaseInvoice.invoiceNumber}. ` +
+        'Batalkan invoice tersebut dulu.',
+      GR_LANDED_COST_ACTIVE,
+      409,
     );
   }
 

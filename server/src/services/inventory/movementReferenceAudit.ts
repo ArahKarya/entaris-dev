@@ -44,7 +44,13 @@ const COLUMNS = Prisma.sql`m.id, m.movement_number AS "movementNumber", m.date, 
   m.movement_type::text AS "movementType", m.quantity::text AS quantity, m.reference_type AS "referenceType",
   m.reference_id AS "referenceId", m.reference_number AS "referenceNumber", m.is_cancelled AS "isCancelled"`;
 
-/** Document type -> SQL that is true when `m.reference_id` names an active document of that type. */
+/** An active purchase invoice: the document of its own rows, price revisions and landed-cost vouchers. */
+const ACTIVE_PURCHASE_INVOICE = Prisma.sql`EXISTS (SELECT 1 FROM purchase_invoices d WHERE d.id = m.reference_id AND d.status::text <> 'Cancelled')`;
+
+/**
+ * Document type -> SQL that is true when `m.reference_id` names an active document of that type.
+ * PurchaseRevision and PurchaseLandedCost rows reference their purchase invoice (E5-R13/R14).
+ */
 const ACTIVE_DOCUMENT: Record<string, Prisma.Sql> = {
   StockTransfer: Prisma.sql`EXISTS (SELECT 1 FROM stock_transfers d WHERE d.id = m.reference_id AND d.status::text <> 'Cancelled')`,
   StockOpname: Prisma.sql`EXISTS (SELECT 1 FROM stock_opnames d WHERE d.id = m.reference_id AND d.status::text <> 'Cancelled')`,
@@ -52,13 +58,16 @@ const ACTIVE_DOCUMENT: Record<string, Prisma.Sql> = {
   GoodsReceipt: Prisma.sql`EXISTS (SELECT 1 FROM goods_receipts d WHERE d.id = m.reference_id AND d.status::text <> 'Cancelled')`,
   DeliveryOrder: Prisma.sql`EXISTS (SELECT 1 FROM delivery_orders d WHERE d.id = m.reference_id AND d.status::text <> 'Cancelled')`,
   SalesReturn: Prisma.sql`EXISTS (SELECT 1 FROM sales_returns d WHERE d.id = m.reference_id AND d.status <> 'Cancelled')`,
-  PurchaseInvoice: Prisma.sql`EXISTS (SELECT 1 FROM purchase_invoices d WHERE d.id = m.reference_id AND d.status::text <> 'Cancelled')`,
+  PurchaseInvoice: ACTIVE_PURCHASE_INVOICE,
+  PurchaseRevision: ACTIVE_PURCHASE_INVOICE,
+  PurchaseLandedCost: ACTIVE_PURCHASE_INVOICE,
   SalesInvoice: Prisma.sql`EXISTS (SELECT 1 FROM sales_invoices d WHERE d.id = m.reference_id AND d.status::text <> 'Cancelled')`,
 };
 
 const DOCUMENT_TABLE: Record<string, string> = {
   StockTransfer: 'stock_transfers', StockOpname: 'stock_opnames', ProductionRun: 'production_runs', GoodsReceipt: 'goods_receipts',
   DeliveryOrder: 'delivery_orders', SalesReturn: 'sales_returns', PurchaseInvoice: 'purchase_invoices', SalesInvoice: 'sales_invoices',
+  PurchaseRevision: 'purchase_invoices', PurchaseLandedCost: 'purchase_invoices',
 };
 
 const CERTAIN_B = new Set(['StockTransfer', 'StockOpname']);
