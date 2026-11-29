@@ -8,7 +8,8 @@ import type { prisma } from '../lib/prisma';
 import { CreateProductionRunSchema, CreatePurchaseInvoiceSchema } from '../utils/schemas';
 import { negativeStockBypassDenied } from '../utils/negativeStockGate';
 import { computePurchaseInvoiceTotals } from './purchaseInvoiceCalc';
-import { PI_LINE_STT_MISMATCH, PI_QTY_OVER_RECEIPT, assertLinkedLinesMatch } from './purchaseInvoiceMatch';
+import { PI_LINE_STT_MISMATCH, PI_QTY_OVER_RECEIPT, PI_RECEIPT_LEGACY_BACKFILL, assertLinkedLinesMatch } from './purchaseInvoiceMatch';
+import { PI_PARTIAL_REFAKSI, PI_RECEIPT_LINE_BILLED } from './purchaseBilling';
 import { PI_LINE_ACCOUNT_REFUSALS, planPurchaseInvoiceLines } from './purchaseInvoiceLineAccounts';
 import { BusinessError } from '../utils/errors';
 import { STALE_STATUS } from '../utils/cancelClaim';
@@ -26,7 +27,14 @@ import { sumKg } from '../utils/massUnits';
 
 type Db = Prisma.TransactionClient | typeof prisma;
 
-const PI_MATCH_REFUSALS = [PI_LINE_STT_MISMATCH, PI_QTY_OVER_RECEIPT, ...PI_LINE_ACCOUNT_REFUSALS];
+const PI_MATCH_REFUSALS = [
+  PI_LINE_STT_MISMATCH,
+  PI_QTY_OVER_RECEIPT,
+  PI_RECEIPT_LINE_BILLED,
+  PI_RECEIPT_LEGACY_BACKFILL,
+  PI_PARTIAL_REFAKSI,
+  ...PI_LINE_ACCOUNT_REFUSALS,
+];
 
 // The hard match rules (E5-R11) and the line accounts (E5-R10) on a resubmitted purchase invoice,
 // as when it was queued: the refusal for the route to answer with (400), null when the lines pass.

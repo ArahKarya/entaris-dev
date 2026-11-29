@@ -1,8 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import Decimal from 'decimal.js';
 import {
-  PI_DUPLICATE_RECEIPT_LINE, PI_RECEIPT_LINE_BILLED, assertNoRepeatedReceiptLine, planReceiptBilling, receiptBillingStatus,
-  receiptLineAccrual, receiptLineBillingStatus, repeatedReceiptLineIds, unbilledRemainder, type ReceiptBillingInput,
+  PI_DUPLICATE_RECEIPT_LINE, PI_RECEIPT_LINE_BILLED, PI_RECEIPT_QTY_TOO_SMALL_MESSAGE, assertNoRepeatedReceiptLine, planReceiptBilling, receiptBillingStatus,
+  receiptLineAccrual, receiptLineBillingStatus, receiptLineQtyRoundsToZero, repeatedReceiptLineIds, unbilledRemainder, type ReceiptBillingInput,
 } from '../purchaseBilling';
 import { CreatePurchaseInvoiceSchema } from '../../utils/schemas';
 
@@ -140,6 +140,17 @@ describe('one invoice line per STT line within an invoice (E5-R12)', () => {
     expect(() => assertNoRepeatedReceiptLine([{ goodsReceiptItemId: GRI }, { goodsReceiptItemId: GRI }]))
       .toThrow(expect.objectContaining({ code: PI_DUPLICATE_RECEIPT_LINE, status: 400 }));
     expect(() => assertNoRepeatedReceiptLine([{ goodsReceiptItemId: GRI }, { goodsReceiptItemId: OTHER }])).not.toThrow();
+  });
+
+  it('CreatePurchaseInvoiceSchema refuses an STT-linked quantity that rounds to 0.000; 0.0005 and unlinked lines pass', () => {
+    const body = (line: Record<string, unknown>) => ({ date: '2137-02-03', partyId: 'sup-1', items: [{ itemName: 'Gabah', rate: 5000, ...line }] });
+    const tiny = CreatePurchaseInvoiceSchema.safeParse(body({ quantity: 0.0004, goodsReceiptItemId: GRI }));
+    expect(tiny.success).toBe(false);
+    expect(tiny.error?.issues.map((i) => [i.path.join('.'), i.message])).toEqual([['items.0.quantity', PI_RECEIPT_QTY_TOO_SMALL_MESSAGE]]);
+    expect(CreatePurchaseInvoiceSchema.safeParse(body({ quantity: 500, timbanganDiterima: 0.0004, goodsReceiptItemId: GRI })).success).toBe(false);
+    expect(CreatePurchaseInvoiceSchema.safeParse(body({ quantity: 0.0005, goodsReceiptItemId: GRI })).success).toBe(true);
+    expect(CreatePurchaseInvoiceSchema.safeParse(body({ quantity: 0.0004, accountId: GRI })).success).toBe(true);
+    expect(receiptLineQtyRoundsToZero({ goodsReceiptItemId: GRI, quantity: 0.0004, timbanganDiterima: 2 })).toBe(false);
   });
 
   it('CreatePurchaseInvoiceSchema refuses two lines on one STT line', () => {

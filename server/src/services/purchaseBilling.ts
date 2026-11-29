@@ -28,6 +28,9 @@ export const PI_PARTIAL_REFAKSI = 'PI_PARTIAL_REFAKSI';
 export const PI_DUPLICATE_RECEIPT_LINE = 'PI_DUPLICATE_RECEIPT_LINE';
 export const PI_DUPLICATE_RECEIPT_LINE_MESSAGE = 'Satu baris STT hanya boleh ditagih oleh satu baris Invoice.';
 
+/** Schema message: an STT-linked line whose quantity rounds to 0.000 (stored to 3 decimals). */
+export const PI_RECEIPT_QTY_TOO_SMALL_MESSAGE = 'Qty baris yang bertaut STT minimal 0,001.';
+
 export type BillingMode = 'partial' | 'final';
 export type ReceiptBillingStatus = 'Unbilled' | 'Partial' | 'Billed';
 
@@ -106,6 +109,20 @@ export function repeatedReceiptLineIds(items: readonly { goodsReceiptItemId?: st
     seen.add(id);
   }
   return [...repeated];
+}
+
+/**
+ * True when a line linked to an STT line bills a quantity (timbanganDiterima when given, as
+ * effectiveQuantity) that is stored as 0.000: it would cover nothing, so the schema refuses it.
+ */
+export function receiptLineQtyRoundsToZero(item: {
+  goodsReceiptItemId?: string | null;
+  quantity: number;
+  timbanganDiterima?: number | null;
+}): boolean {
+  if (!item.goodsReceiptItemId) return false;
+  const qty = item.timbanganDiterima != null && item.timbanganDiterima > 0 ? item.timbanganDiterima : item.quantity;
+  return new Decimal(qty).toDecimalPlaces(QTY_DP, Decimal.ROUND_HALF_UP).lte(0);
 }
 
 /** Throws PI_DUPLICATE_RECEIPT_LINE when one invoice links an STT line on more than one line. */

@@ -1,7 +1,12 @@
 import { z } from 'zod';
 import { LanguageSchema } from './language';
 import { headerPotonganMismatch } from '../services/purchaseInvoiceCalc';
-import { PI_DUPLICATE_RECEIPT_LINE_MESSAGE, repeatedReceiptLineIds } from '../services/purchaseBilling';
+import {
+  PI_DUPLICATE_RECEIPT_LINE_MESSAGE,
+  PI_RECEIPT_QTY_TOO_SMALL_MESSAGE,
+  receiptLineQtyRoundsToZero,
+  repeatedReceiptLineIds,
+} from '../services/purchaseBilling';
 
 // Rupiah only (E2-R7, E8-R12 stage 1): the books, the company settings and payment requests hold
 // IDR only. A currency field accepts 'IDR' in any case (trimmed and upper-cased) or nothing; any
@@ -326,6 +331,9 @@ export const CreatePurchaseInvoiceSchema = CreatePurchaseInvoiceBaseSchema.super
   data.items.forEach((item, i) => {
     if (item.goodsReceiptItemId && repeated.has(item.goodsReceiptItemId)) {
       ctx.addIssue({ code: z.ZodIssueCode.custom, message: PI_DUPLICATE_RECEIPT_LINE_MESSAGE, path: ['items', i, 'goodsReceiptItemId'] });
+    }
+    if (receiptLineQtyRoundsToZero(item)) {
+      ctx.addIssue({ code: z.ZodIssueCode.custom, message: PI_RECEIPT_QTY_TOO_SMALL_MESSAGE, path: ['items', i, 'quantity'] });
     }
   });
 });
