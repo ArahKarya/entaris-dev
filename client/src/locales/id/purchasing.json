@@ -2,7 +2,7 @@
   "threeWayMatch": {
     "title": "Pencocokan PO–STT–Invoice",
     "loading": "Memuat pencocokan",
-    "tolerance": "Toleransi: qty {{qtyPct}}% · harga {{pricePct}}% dari harga PO (setelah diskon). Peringatan saja, tidak memblokir penyimpanan.",
+    "tolerance": "Toleransi: qty {{qtyPct}}% · harga {{pricePct}}% dari harga PO (setelah diskon). Selisih harga dan qty terhadap PO hanya peringatan; qty di atas sisa STT yang belum ditagih ditolak saat menyimpan.",
     "itemFallback": "Item",
     "poRef": "PO {{number}}",
     "sttRef": "STT {{number}}",
@@ -303,7 +303,7 @@
     },
     "variance": {
       "title": "Tetap simpan dengan selisih?",
-      "description": "{{qty}} baris selisih qty dan {{price}} baris selisih harga melebihi toleransi terhadap PO/STT. Invoice tetap bisa disimpan; selisih harga dicatat seperti biasa.",
+      "description": "{{qty}} baris selisih qty dan {{price}} baris selisih harga melebihi toleransi terhadap PO/STT. Selisih harga dan qty terhadap PO tidak menghalangi penyimpanan dan selisih harga dicatat seperti biasa, tetapi qty di atas sisa STT yang belum ditagih ditolak saat menyimpan.",
       "confirm": "Tetap simpan",
       "cancel": "Periksa lagi"
     }

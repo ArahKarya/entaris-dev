@@ -2,7 +2,7 @@
   "threeWayMatch": {
     "title": "PO–Goods Receipt–Invoice match",
     "loading": "Loading match",
-    "tolerance": "Tolerance: qty {{qtyPct}}% · price {{pricePct}}% of the PO price (after discount). Warning only, saving is not blocked.",
+    "tolerance": "Tolerance: qty {{qtyPct}}% · price {{pricePct}}% of the PO price (after discount). Price and quantity variances against the PO are warnings only; a quantity above the unbilled goods receipt remainder is refused on save.",
     "itemFallback": "Item",
     "poRef": "PO {{number}}",
     "sttRef": "GR {{number}}",
@@ -303,7 +303,7 @@
     },
     "variance": {
       "title": "Save with variances?",
-      "description": "{{qty}} qty variance lines and {{price}} price variance lines exceed the tolerance against the PO/goods receipt. The invoice can still be saved; price variances are recorded as usual.",
+      "description": "{{qty}} qty variance lines and {{price}} price variance lines exceed the tolerance against the PO/goods receipt. Price and quantity variances against the PO do not block saving and price variances are recorded as usual, but a quantity above the unbilled goods receipt remainder is refused on save.",
       "confirm": "Save anyway",
       "cancel": "Review again"
     }
