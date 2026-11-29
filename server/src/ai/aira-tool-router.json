@@ -10373,7 +10373,7 @@
       "group": "Pembelian",
       "toolset": "pembelian",
       "module": "purchase_invoice",
-      "desc": "Detail satu Invoice Pembelian: pemasok, baris (dengan STT asal per baris), alokasi pembayaran, aplikasi uang muka vendor, dan ringkasan three-way match PO-STT-faktur.",
+      "desc": "Detail satu Invoice Pembelian: pemasok, baris (dengan STT asal per baris), alokasi pembayaran, aplikasi uang muka vendor, ringkasan three-way match PO-STT-faktur, dan riwayat revisi harga.",
       "risk": "read",
       "roles": [
         "Admin",
@@ -10395,7 +10395,7 @@
       "output": {
         "invoice": "object"
       },
-      "outputSummary": "PI + items(goodsReceiptItem), depositApplications, paymentAllocations, match (ringkasan three-way match, bisa null).",
+      "outputSummary": "PI + items(goodsReceiptItem), depositApplications, paymentAllocations, match (ringkasan three-way match, bisa null), revisions (riwayat revisi harga urut seq: reason, totalDelta, lines, status Active/Cancelled, isLegacy, journalEntry.entryNumber, user.fullName).",
       "handler": "GET /api/purchase/invoices/:id",
       "permAction": "view",
       "enabled": true,
@@ -25602,7 +25602,101 @@
       ],
       "related": [
         "pi_get",
-        "pi_cancel"
+        "pi_cancel",
+        "pi_revise_preview"
+      ]
+    },
+    {
+      "name": "pi_revise_preview",
+      "group": "Pembelian",
+      "toolset": "pembelian",
+      "module": "purchase_invoice",
+      "desc": "Pratinjau revisi harga Invoice Pembelian tanpa menyimpan apa pun: revisi sungguhan (kunci, cek, pembulatan yang sama dengan pi_revise_price) dijalankan dalam transaksi yang dibatalkan, jadi angkanya persis yang akan diposting saat ini. Mengembalikan selisih total, porsi ke Persediaan (stok), ke Selisih Harga Pembelian (5.11) dan ke akun baris jasa, grand total dan sisa hutang baru, serta syarat lama/baru per baris. Tidak pernah mengantrekan persetujuan. Penolakan sama dengan pi_revise_price (mis. REVISION_EXCEEDS_OUTSTANDING, PI_REVISE_LANDED_LINE, PI_REVISE_AMOUNT_DRIFT).",
+      "risk": "read",
+      "roles": [
+        "Admin",
+        "Accountant",
+        "StaffProduksi"
+      ],
+      "input": {
+        "id": "string",
+        "lines": "array<object>"
+      },
+      "params": [
+        {
+          "name": "id",
+          "in": "path",
+          "type": "string",
+          "required": true,
+          "description": "ID invoice pembelian (UUID)."
+        },
+        {
+          "name": "lines",
+          "in": "body",
+          "type": "array<object>",
+          "required": true,
+          "fields": [
+            {
+              "name": "itemId",
+              "in": "body",
+              "type": "uuid",
+              "required": true
+            },
+            {
+              "name": "newRate",
+              "in": "body",
+              "type": "number",
+              "required": true
+            },
+            {
+              "name": "discount",
+              "in": "body",
+              "type": "number",
+              "required": false
+            },
+            {
+              "name": "taxPct",
+              "in": "body",
+              "type": "number",
+              "required": false
+            },
+            {
+              "name": "pphPct",
+              "in": "body",
+              "type": "number",
+              "required": false
+            },
+            {
+              "name": "potonganItem",
+              "in": "body",
+              "type": "number",
+              "required": false
+            }
+          ],
+          "description": "Daftar { itemId (ID baris PI), newRate (harga baru per unit), opsional discount (% 0-100), taxPct (PPN % 0-100), pphPct (PPh % 0-100), potonganItem (rupiah) }, minimal satu; field yang tidak dikirim memakai nilai tersimpan."
+        },
+        {
+          "name": "reason",
+          "in": "body",
+          "type": "string",
+          "required": false,
+          "description": "Opsional, maksimal 500 karakter; hanya menamai jurnal pratinjau, tidak mengubah angka."
+        }
+      ],
+      "output": {
+        "totalDelta": "string"
+      },
+      "outputSummary": "{ seq, entryNumber (nomor JV-<noPI>-REV-<n> yang akan dipakai, null bila tidak ada jurnal), totalDelta, toStock, toVariance, toLineAccounts, grandTotal, outstanding, lines[] { itemId, itemName, old, new (rate, discount, taxPct, pphPct, potonganItem, amount), delta } }.",
+      "handler": "POST /api/purchase/invoices/:id/revise-price/preview",
+      "permAction": "edit",
+      "safeNonGet": true,
+      "enabled": true,
+      "level": 1,
+      "phase": 1,
+      "accessNote": "POST di bawah izin modul purchase_invoice, jadi butuh izin edit walau hanya membaca.",
+      "related": [
+        "pi_revise_price",
+        "pi_get"
       ]
     },
     {
@@ -28730,7 +28824,9 @@
         "400: SJ sudah dibatalkan.",
         "403: bypass stok minus butuh capability.",
         "400 STOCK_INSUFFICIENT: stok gudang sumber tidak cukup untuk tambahan qty dan baris baru, sesudah qty yang dikembalikan edit ini (dijumlah per item per gudang; pesan menghitung qty SJ ini di kedua sisi)",
-        "409 OUTBOUND_INCREASE_AFTER_INBOUND: qty baris dinaikkan padahal sudah ada barang masuk atau koreksi nilai item itu sesudah baris dicatat; biarkan qty baris itu dan tambahkan selisihnya sebagai baris baru (dinilai rata-rata saat ini)", "409 TRUE_UP_PRE_BASELINE: baris yang dikembalikan dicatat sebelum buku nilai dirilis dan barangnya sudah ikut keluar; koreksi nilainya lewat jurnal manual akuntan", "409 TRUE_UP_UNEXPLAINED: riwayat gerakan stok item tidak menjelaskan stok dan nilainya saat ini; koreksi nilai tidak bisa dihitung otomatis, hubungi akuntan",
+        "409 OUTBOUND_INCREASE_AFTER_INBOUND: qty baris dinaikkan padahal sudah ada barang masuk atau koreksi nilai item itu sesudah baris dicatat; biarkan qty baris itu dan tambahkan selisihnya sebagai baris baru (dinilai rata-rata saat ini)",
+        "409 TRUE_UP_PRE_BASELINE: baris yang dikembalikan dicatat sebelum buku nilai dirilis dan barangnya sudah ikut keluar; koreksi nilainya lewat jurnal manual akuntan",
+        "409 TRUE_UP_UNEXPLAINED: riwayat gerakan stok item tidak menjelaskan stok dan nilainya saat ini; koreksi nilai tidak bisa dihitung otomatis, hubungi akuntan",
         "409 STOCK_BUSY: stok item ini sedang diproses transaksi lain lebih dari 5 detik; coba lagi sebentar lagi",
         "400 PERIOD_CLOSED: tahun buku tertutup, koreksi lewat jurnal manual di periode berjalan",
         "400 FISCAL_YEAR_MISSING: tanggal baru tidak punya tahun buku",

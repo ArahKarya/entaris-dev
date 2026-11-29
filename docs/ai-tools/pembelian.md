@@ -2,7 +2,7 @@
 
 > Dibangkitkan otomatis dari `server/src/ai/aira-tool-router.json` — jangan edit manual. Panduan alur: `docs/ai-tools/_guides/`.
 
-Endpoint MCP target: `/mcp/pembelian` · 30 tool (read 13, write 5, critical 12)
+Endpoint MCP target: `/mcp/pembelian` · 31 tool (read 14, write 5, critical 12)
 
 ## Tujuan
 
@@ -81,6 +81,7 @@ PPN, PPh dan potongan item dilebur ke nilai baris. Hanya baris `isLandedCost` da
 
 - **Gate `needsApproval(role)`**: role tanpa capability `approval.bypass` (default hanya Admin yang bypass). Untuk `pi_create` role non-bypass menghasilkan **HTTP 202** `{ pendingApproval: true, request }` dan **tidak ada** dokumen/GL/stok sampai disetujui (`ApprovalRequest` tipe `PurchaseInvoice`; eksekusi memakai pengaju sebagai aktor). Admin langsung memposting.
 - `pi_revise_price` non-bypass: antrian `PurchaseInvoiceRevisePrice` (HTTP 202). Satu permintaan Pending per PI (409 bila duplikat). Saat diajukan revisi dihitung sebagai pratinjau (tanpa efek) dan hasilnya disimpan sebagai `previewTotalDelta` dan `previewLines` (syarat lama/baru dan nilai per baris, ditampilkan ke penyetuju) bersama snapshot `_before`; saat disetujui, hasil yang beda lebih dari Rp 0,01 ditolak `REVISION_PREVIEW_CHANGED`, dan pengajuan lama tanpa pratinjau ditolak `REVISION_PREVIEW_MISSING` (ajukan ulang).
+- Sebelum `pi_revise_price`, `pi_revise_preview` menghitung revisi yang sama tanpa menyimpan apa pun (transaksi dibatalkan) dan tanpa antrian: selisih total, porsi stok/5.11/akun baris jasa, grand total dan sisa hutang baru. Penolakannya sama dengan revisi sungguhan. Riwayat revisi ada di `revisions` pada `pi_get`.
 - PO: persetujuan berbasis `ApprovalRule` (nilai minimum), bukan role. Hasil: PO Draft + `approvalStatus=Pending`.
 - Pembatalan (`po_cancel`, `po_close`, `gr_cancel`, `pi_cancel`, `vdep_apply_cancel`, `vdep_refund_cancel`) butuh capability `doc.cancel` (default hanya Admin). Catatan: `vdep_cancel` (batal uang muka) **tidak** dijaga capability, hanya izin edit modul `vendor_deposit`.
 - STT dan `vdep_apply`/`vdep_refund` tidak melewati antrian approval: langsung memposting.
@@ -116,7 +117,7 @@ PPN, PPh dan potongan item dilebur ke nilai baris. Hanya baris `isLandedCost` da
 | Offset uang muka | `vdep_refund` bagian `offsetAmount` |
 | Three-way match | pencocokan PO - STT - PI (`pi_match_preview`, `match` pada `pi_get`) |
 | Barang titipan | `isCustomerOwned=true` pada STT |
-| Revisi harga | `pi_revise_price` |
+| Revisi harga | `pi_revise_price` (pratinjau `pi_revise_preview`, riwayat `revisions` pada `pi_get`) |
 | Timbangan diterima / refaksi | `timbanganDiterima` / `refaksi` pada baris PI (bahan baku curah) |
 
 ## Daftar tool
@@ -133,6 +134,7 @@ PPN, PPh dan potongan item dilebur ke nilai baris. Hanya baris `isLandedCost` da
 | [`pi_get`](#pi_get) | read | - | `GET /api/purchase/invoices/:id` |
 | [`pi_list`](#pi_list) | read | - | `GET /api/purchase/invoices` |
 | [`pi_match_preview`](#pi_match_preview) | read | - | `POST /api/purchase/invoices/match-preview` |
+| [`pi_revise_preview`](#pi_revise_preview) | read | - | `POST /api/purchase/invoices/:id/revise-price/preview` |
 | [`pi_revise_price`](#pi_revise_price) | critical | ya | `POST /api/purchase/invoices/:id/revise-price` |
 | [`pi_summary`](#pi_summary) | read | - | `GET /api/purchase/invoices/summary` |
 | [`pi_update`](#pi_update) | write | tidak | `PUT /api/purchase/invoices/:id` |
@@ -665,7 +667,7 @@ PPN, PPh dan potongan item dilebur ke nilai baris. Hanya baris `isLandedCost` da
 
 ### pi_get
 
-**Ringkasan:** Detail satu Invoice Pembelian: pemasok, baris (dengan STT asal per baris), alokasi pembayaran, aplikasi uang muka vendor, dan ringkasan three-way match PO-STT-faktur.
+**Ringkasan:** Detail satu Invoice Pembelian: pemasok, baris (dengan STT asal per baris), alokasi pembayaran, aplikasi uang muka vendor, ringkasan three-way match PO-STT-faktur, dan riwayat revisi harga.
 
 - **Risk / tier:** `read` / Auto
 - **Roles & izin:** Admin, Accountant, StaffProduksi (modul `purchase_invoice` / `view`)
@@ -699,7 +701,7 @@ PPN, PPh dan potongan item dilebur ke nilai baris. Hanya baris `isLandedCost` da
 }
 ```
 
-**Isi hasil:** PI + items(goodsReceiptItem), depositApplications, paymentAllocations, match (ringkasan three-way match, bisa null).
+**Isi hasil:** PI + items(goodsReceiptItem), depositApplications, paymentAllocations, match (ringkasan three-way match, bisa null), revisions (riwayat revisi harga urut seq: reason, totalDelta, lines, status Active/Cancelled, isLegacy, journalEntry.entryNumber, user.fullName).
 
 **Error umum**
 
@@ -813,6 +815,61 @@ PPN, PPh dan potongan item dilebur ke nilai baris. Hanya baris `isLandedCost` da
 
 **Tool terkait:** [`pi_create`](#pi_create), [`gr_pending`](#gr_pending)
 
+### pi_revise_preview
+
+**Ringkasan:** Pratinjau revisi harga Invoice Pembelian tanpa menyimpan apa pun: revisi sungguhan (kunci, cek, pembulatan yang sama dengan pi_revise_price) dijalankan dalam transaksi yang dibatalkan, jadi angkanya persis yang akan diposting saat ini. Mengembalikan selisih total, porsi ke Persediaan (stok), ke Selisih Harga Pembelian (5.11) dan ke akun baris jasa, grand total dan sisa hutang baru, serta syarat lama/baru per baris. Tidak pernah mengantrekan persetujuan. Penolakan sama dengan pi_revise_price (mis. REVISION_EXCEEDS_OUTSTANDING, PI_REVISE_LANDED_LINE, PI_REVISE_AMOUNT_DRIFT).
+
+- **Risk / tier:** `read` / Auto (POST murni baca)
+- **Roles & izin:** Admin, Accountant, StaffProduksi (modul `purchase_invoice` / `edit`)
+- **Catatan akses:** POST di bawah izin modul purchase_invoice, jadi butuh izin edit walau hanya membaca.
+- **Handler:** `POST /api/purchase/invoices/:id/revise-price/preview` (src/routes/purchase.ts)
+- **Status default:** aktif (dapat dinonaktifkan per tool di Settings → AIRA)
+
+**Parameter**
+
+| Nama | Lokasi | Tipe | Wajib | Keterangan |
+|---|---|---|---|---|
+| `id` | path | `string` | ya | ID invoice pembelian (UUID). |
+| `lines` | body | `array<object>` | ya | Daftar { itemId (ID baris PI), newRate (harga baru per unit), opsional discount (% 0-100), taxPct (PPN % 0-100), pphPct (PPh % 0-100), potonganItem (rupiah) }, minimal satu; field yang tidak dikirim memakai nilai tersimpan. |
+| `lines[].itemId` | body | `uuid` | ya |  |
+| `lines[].newRate` | body | `number` | ya |  |
+| `lines[].discount` | body | `number` | tidak |  |
+| `lines[].taxPct` | body | `number` | tidak |  |
+| `lines[].pphPct` | body | `number` | tidak |  |
+| `lines[].potonganItem` | body | `number` | tidak |  |
+| `reason` | body | `string` | tidak | Opsional, maksimal 500 karakter; hanya menamai jurnal pratinjau, tidak mengubah angka. |
+
+**Contoh pemanggilan**
+
+```json
+{
+  "tool": "pi_revise_preview",
+  "args": {
+    "id": "<id>",
+    "lines": [
+      {
+        "itemId": "00000000-0000-0000-0000-000000000000",
+        "newRate": 1
+      }
+    ]
+  }
+}
+```
+
+**Contoh hasil (dipersingkat)**
+
+```json
+{
+  "ok": true,
+  "kind": "read",
+  "data": "<{ seq, entryNumber (nomor JV-<noPI>-REV-<n> yang akan dipakai, null bila tidak ada jurnal)>"
+}
+```
+
+**Isi hasil:** { seq, entryNumber (nomor JV-<noPI>-REV-<n> yang akan dipakai, null bila tidak ada jurnal), totalDelta, toStock, toVariance, toLineAccounts, grandTotal, outstanding, lines[] { itemId, itemName, old, new (rate, discount, taxPct, pphPct, potonganItem, amount), delta } }.
+
+**Tool terkait:** [`pi_revise_price`](#pi_revise_price), [`pi_get`](#pi_get)
+
 ### pi_revise_price
 
 **Ringkasan:** Merevisi harga baris Invoice Pembelian yang sudah diposting (Supplier mengoreksi harga): harga, dan opsional diskon, PPN %, PPh % dan potongan per baris; qty tidak bisa direvisi. Nilai baris dihitung ulang penuh dengan rumus Invoice. Selisih dipecah: porsi barang masih di stok masuk ke Persediaan, porsi yang sudah keluar masuk ke akun Selisih Harga Pembelian (terpetakan di Akun Sistem, bawaan 5.11). Untuk role non-bypass hanya mengantrekan ApprovalRequest PurchaseInvoiceRevisePrice (HTTP 202) dengan pratinjau selisih; persetujuan memposting hanya bila hasilnya sama.
@@ -898,7 +955,7 @@ PPN, PPh dan potongan item dilebur ke nilai baris. Hanya baris `isLandedCost` da
 - 400 REVISION_PREVIEW_MISSING: saat disetujui, pengajuan revisi lama tanpa pratinjau tersimpan; tolak lalu ajukan ulang
 - 400 PARTY_TYPE_MISMATCH: pihak Invoice bukan Supplier untuk baris Hutang Usaha
 
-**Tool terkait:** [`pi_get`](#pi_get), [`pi_cancel`](#pi_cancel)
+**Tool terkait:** [`pi_get`](#pi_get), [`pi_cancel`](#pi_cancel), [`pi_revise_preview`](#pi_revise_preview)
 
 ### pi_summary
 
