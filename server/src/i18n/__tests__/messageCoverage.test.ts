@@ -40,6 +40,11 @@ const IGNORED = new Set<string>([
   'planReceiptBilling: billed quantity must be above 0',
   'planReceiptBilling: billed quantity exceeds the unbilled remainder (check assertWithinUnbilled first)',
   'syncReceiptBillingInTx: goods receipt line {0} is billed past its quantity',
+  // Programming errors of the purchase price variance callers (services/purchasePriceVariance.ts), never reach a client.
+  'postPurchaseVarianceInTx: revaluation moved {0}, expected {1}',
+  'splitPriceVariance: stock must be a finite amount',
+  'splitPriceVariance: line {0} delta must be an amount of at most 2 decimals',
+  'splitPriceVariance: line {0} qtyBasis must be above 0',
   // Programming error at module load (duplicate year-close check id), never reaches a client.
   'Close check {0} is already registered',
   // Programming errors of the sourceKey builders (services/ledger/journalSource.ts sourceKeys), never reach a client.
