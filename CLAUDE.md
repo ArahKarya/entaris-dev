@@ -108,10 +108,12 @@ Each step is **independent** — staff bisa skip PO, atau buat PI standalone
 
 Cancel cascade:
 - PO cancel → STT tetap valid
-- STT cancel → reverse stok + JV. Block kalau invoice link Paid.
+- STT cancel → reverse stok + JV. Block kalau invoice link Paid, atau selama ada alokasi biaya perolehan aktif ke barisnya (`GR_LANDED_COST_ACTIVE`, 409)
 - PI cancel → qty yang ditutupnya kembali ke sisa STT (qty_invoiced + billing_status dihitung ulang, invoiceId pindah ke PI aktif lain / kosong); tautan baris PI ke STT TETAP disimpan; STT-owned stok tidak terganggu. Ditolak `PI_LEGACY_REVISION_ACTIVE` (409) selama ada jurnal revisi harga lama tanpa `sourceKey` yang masih aktif
 
-Revisi harga PI (E5-R13, `services/purchaseInvoiceRevise.ts`): nilai baris dihitung ulang penuh (harga, diskon, PPN, PPh, potongan; qty tidak), delta = nilai baru − nilai terposting (`amount` + `landed_share` tersimpan; baris yang `amount`-nya tidak cocok dengan syaratnya sendiri ditolak `PI_REVISE_AMOUNT_DRIFT`), selisih barang lewat `postPurchaseVarianceInTx('PurchaseRevision')`; satu jurnal `JV-<noPI>-REV-<n>` lewat `postJournal`, dicatat di `purchase_invoice_revisions`; sisa hutang lewat `setPurchaseInvoiceOutstandingInTx` (tanpa clamp; revisi turun > sisa hutang ditolak `REVISION_EXCEEDS_OUTSTANDING`). Invoice Rp 0 berstatus Paid tanpa pembayaran dan tetap bisa dibatalkan.
+Revisi harga PI (E5-R13, `services/purchaseInvoiceRevise.ts`): nilai baris dihitung ulang penuh (harga, diskon, PPN, PPh, potongan; qty tidak), delta = nilai baru − nilai terposting (`amount` + `landed_share` tersimpan; baris yang `amount`-nya tidak cocok dengan syaratnya sendiri ditolak `PI_REVISE_AMOUNT_DRIFT`), selisih barang lewat `postPurchaseVarianceInTx('PurchaseRevision')`; selisih baris biaya perolehan yang direvisi dibagi ke baris STT menurut DPP; satu jurnal `JV-<noPI>-REV-<n>` lewat `postJournal`, dicatat di `purchase_invoice_revisions`; sisa hutang lewat `setPurchaseInvoiceOutstandingInTx` (tanpa clamp; revisi turun > sisa hutang ditolak `REVISION_EXCEEDS_OUTSTANDING`). Invoice Rp 0 berstatus Paid tanpa pembayaran dan tetap bisa dibatalkan.
+
+Alokasi biaya perolehan (E5-R14, `services/purchaseLandedCost.ts`): tiap porsi baris `isLandedCost`/`biayaLain` tanpa akun per baris STT tercatat di `purchase_landed_cost_allocations` (submit: `revision_id` NULL; revisi: baris baru untuk selisihnya, baris lama tidak ditimpa), menunjuk Revaluation yang membawanya. Posting tetap di submit/revisi; batal PI hanya menandai `is_cancelled`.
 
 Historical PI (sebelum refactor) di-backfill jadi virtual STT (`isLegacyBackfill=true`).
 JV asli tetap apa adanya, stockMovement tetap ref ke PurchaseInvoice.
