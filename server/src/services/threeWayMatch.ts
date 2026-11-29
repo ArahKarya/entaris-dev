@@ -2,8 +2,8 @@
  * Three-way match (PO ↔ STT ↔ Faktur Pembelian) — pure, non-blocking.
  *
  * Per purchase-invoice line:
- *  - qty: invoice qty vs the linked STT line's received qty (a partial billing, E5-R12, may bill
- *    less without a difference); and, when the STT
+ *  - qty: invoice qty vs what the linked STT line has left to bill, as threeWayMatchLoad.ts reads
+ *    it (a partial billing, E5-R12, may bill less without a difference); and, when the STT
  *    line fulfils a PO line, the invoice qty summed per PO line, plus what other
  *    active invoices already billed on it (`otherBilledQty`), vs ordered qty
  *    (over-billing only — billing less than ordered is normal for partial receipts).

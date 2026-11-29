@@ -21,7 +21,7 @@
   },
   "src/routes/approvals.ts": {
     "@typescript-eslint/no-explicit-any": {
-      "count": 18
+      "count": 16
     }
   },
   "src/routes/attachments.ts": {

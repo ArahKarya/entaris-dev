@@ -3,16 +3,22 @@
  * three-way match (services/threeWayMatch.ts). Read-only. Over-billing counts
  * the quantity other active invoices already billed on each PO line.
  *
+ * The receipt quantity a line is matched against is what the STT line has left to bill (E5-R12,
+ * unbilledRemainder in purchaseBilling.ts) plus what the invoice in view already covered on it: a
+ * second, closing invoice for 400 of a 1.000 kg STT billed 600 before matches 400, not 1.000.
+ *
  * A PO line takes part only in its own unit: an STT line in another unit (linked before receipts
  * refused a unit mismatch) is matched against its STT alone, since there is no unit conversion.
  * The PO price follows the receipt rule of poReceiptUnitCost: a PO line without a positive net
  * price has no price to compare.
  */
 import type { Prisma } from '@prisma/client';
+import Decimal from 'decimal.js';
 import { prisma } from '../lib/prisma';
 import { effectiveQuantity } from './purchaseInvoiceCalc';
 import { computeThreeWayMatch, type MatchLineInput, type MatchResult } from './threeWayMatch';
 import { poNetUnitPrice, sameUnit } from './purchasing/poPricing';
+import { receiptLineBillingView } from './purchaseBilling';
 
 type Db = Prisma.TransactionClient | typeof prisma;
 
@@ -73,6 +79,40 @@ export async function billedQtyByPoLine(
   return out;
 }
 
+/**
+ * Σ receipt_qty_covered per STT line of the lines of `invoiceId` while it is active: a cancelled
+ * invoice already gave its quantity back to qty_invoiced.
+ */
+export async function coveredQtyByReceiptLine(
+  db: Db,
+  invoiceId: string | null | undefined,
+  grItemIds: readonly string[],
+): Promise<Map<string, Decimal>> {
+  if (!invoiceId || grItemIds.length === 0) return new Map();
+  const rows = await db.purchaseInvoiceItem.findMany({
+    where: {
+      purchaseInvoiceId: invoiceId,
+      goodsReceiptItemId: { in: [...new Set(grItemIds)] },
+      purchaseInvoice: { status: { not: 'Cancelled' } },
+    },
+    select: { goodsReceiptItemId: true, receiptQtyCovered: true },
+  });
+  const out = new Map<string, Decimal>();
+  for (const r of rows) {
+    if (!r.goodsReceiptItemId || r.receiptQtyCovered == null) continue;
+    out.set(r.goodsReceiptItemId, (out.get(r.goodsReceiptItemId) ?? new Decimal(0)).plus(r.receiptQtyCovered.toString()));
+  }
+  return out;
+}
+
+/** Remainder of the STT line plus what the invoice in view covered on it (see the header). */
+function receiptQtyInView(
+  gr: { id: string; quantity: Prisma.Decimal; qtyInvoiced: Prisma.Decimal; qtyReturnedUnbilled: Prisma.Decimal },
+  ownCovered: ReadonlyMap<string, Decimal>,
+): number {
+  return receiptLineBillingView(gr).unbilledQty.plus(ownCovered.get(gr.id) ?? 0).toNumber();
+}
+
 export async function matchPurchaseInvoiceLines(
   db: Db,
   lines: MatchInvoiceLine[],
@@ -85,6 +125,8 @@ export async function matchPurchaseInvoiceLines(
         select: {
           id: true,
           quantity: true,
+          qtyInvoiced: true,
+          qtyReturnedUnbilled: true,
           unit: true,
           goodsReceipt: { select: { sttNumber: true } },
           purchaseOrderItem: {
@@ -104,7 +146,10 @@ export async function matchPurchaseInvoiceLines(
   const poOf = (gr: (typeof grItems)[number] | undefined) =>
     gr?.purchaseOrderItem && sameUnit(gr.purchaseOrderItem.unit, gr.unit) ? gr.purchaseOrderItem : null;
   const poItemIds = grItems.map((g) => poOf(g)?.id).filter((x): x is string => !!x);
-  const otherBilled = await billedQtyByPoLine(db, poItemIds, options.excludeInvoiceId);
+  const [otherBilled, ownCovered] = await Promise.all([
+    billedQtyByPoLine(db, poItemIds, options.excludeInvoiceId),
+    coveredQtyByReceiptLine(db, options.excludeInvoiceId, grIds),
+  ]);
 
   const inputs: MatchLineInput[] = lines.map((l, idx) => {
     const gr = l.goodsReceiptItemId ? byId.get(l.goodsReceiptItemId) : undefined;
@@ -121,7 +166,7 @@ export async function matchPurchaseInvoiceLines(
       unit: l.unit ?? null,
       invoiceQty: qty,
       invoiceUnitPrice: num(l.rate) * (1 - disc / 100) - potonganPerUnit,
-      receiptQty: gr ? num(gr.quantity) : null,
+      receiptQty: gr ? receiptQtyInView(gr, ownCovered) : null,
       billingMode: gr ? (l.billingMode ?? null) : null,
       sttNumber: gr?.goodsReceipt.sttNumber ?? null,
       poItemId: po?.id ?? null,
