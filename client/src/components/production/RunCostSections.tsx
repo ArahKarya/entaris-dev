@@ -26,15 +26,19 @@ interface CostSectionProps {
   onUpdate: (idx: number, patch: Partial<CostLine>) => void;
   onPickStandard: (idx: number, standardId: string) => void;
   computeTotal: (c: CostLine) => number;
+  /** production.cost_adhoc: may enter a cost line without a standard (E6-R6). */
+  canAdhoc: boolean;
 }
 
 export function RunCostSection({
-  title, hint, rows, standards, usedStandardIds, onAdd, onRemove, onUpdate, onPickStandard, computeTotal,
+  title, hint, rows, standards, usedStandardIds, onAdd, onRemove, onUpdate, onPickStandard, computeTotal, canAdhoc,
 }: CostSectionProps) {
   const { t } = useTranslation('production');
   const sectionTotal = rows.reduce((s, { c }) => s + computeTotal(c), 0);
-  // "Tambah Biaya" stays enabled even when every standard is used — staff can still enter manually.
-  const hasMoreStandards = standards.length > usedStandardIds.size;
+  // With every standard used, "Tambah Biaya" stays enabled only for an ad-hoc line, which needs the right.
+  // Only offered standards count as used: a stored line on a standard since switched off or out of
+  // scope is not in the list and must not hide a free one.
+  const hasMoreStandards = standards.some((s) => !usedStandardIds.has(s.id));
   return (
     <section aria-label={title}>
       <div className="mb-2 flex items-start justify-between gap-2">
@@ -42,7 +46,7 @@ export function RunCostSection({
           <h3 className="text-xs font-bold uppercase tracking-wide text-foreground">{title}</h3>
           <p className="mt-0.5 text-xs text-muted-foreground">{hint}</p>
         </div>
-        <Button type="button" variant="ghost" size="sm" className="shrink-0" onClick={onAdd}>
+        <Button type="button" variant="ghost" size="sm" className="shrink-0" onClick={onAdd} disabled={!canAdhoc && !hasMoreStandards}>
           <Plus aria-hidden /> {t('runCostSections.addCost')}
         </Button>
       </div>
@@ -51,16 +55,19 @@ export function RunCostSection({
           {rows.map(({ c, idx }) => {
             // Standards used on another row are hidden; this row keeps its own pick.
             const available = standards.filter((s) => !usedStandardIds.has(s.id) || s.id === c.standardId);
+            // The server costs a standard line at the standard's rate, side and basis; a line without
+            // one is ad hoc and editable only with production.cost_adhoc (a stored one can be removed).
+            const locked = !!c.standardId || !canAdhoc;
             return (
               <div key={idx} className="space-y-2 rounded-lg border border-border bg-muted/40 p-3">
                 <div className="grid grid-cols-[minmax(0,1fr)_auto] gap-2 sm:grid-cols-[minmax(0,1fr)_9rem_auto]">
                   <div className="col-span-2 min-w-0 sm:col-span-1">
-                    <Select value={c.standardId || NONE} onValueChange={(v) => onPickStandard(idx, v === NONE ? '' : v)}>
+                    <Select value={c.standardId || (canAdhoc ? NONE : '')} onValueChange={(v) => onPickStandard(idx, v === NONE ? '' : v)}>
                       <SelectTrigger aria-label={t('runCostSections.standardAria', { title, n: idx + 1 })}>
-                        <SelectValue />
+                        <SelectValue placeholder={t('runCostSections.pickStandard')} />
                       </SelectTrigger>
                       <SelectContent>
-                        <SelectItem value={NONE}>{t('runCostSections.manualEntry')}</SelectItem>
+                        {canAdhoc && <SelectItem value={NONE}>{t('runCostSections.manualEntry')}</SelectItem>}
                         {available.map((s) => (
                           <SelectItem key={s.id} value={s.id}>
                             {t('runCostSections.standardOption', { name: s.name, rate: Number(s.defaultRate) })}
@@ -69,7 +76,7 @@ export function RunCostSection({
                       </SelectContent>
                     </Select>
                   </div>
-                  <Select value={c.basis} onValueChange={(v) => onUpdate(idx, { basis: v as CostLine['basis'] })}>
+                  <Select value={c.basis} disabled={locked} onValueChange={(v) => onUpdate(idx, { basis: v as CostLine['basis'] })}>
                     <SelectTrigger aria-label={t('runCostSections.basisAria', { title, n: idx + 1 })}>
                       <SelectValue />
                     </SelectTrigger>
@@ -86,14 +93,17 @@ export function RunCostSection({
                 <div className="grid grid-cols-[minmax(0,1fr)_7rem] items-center gap-2">
                   <Input
                     value={c.description}
-                    onChange={(e) => onUpdate(idx, { description: e.target.value, standardId: '' })}
+                    onChange={(e) => onUpdate(idx, { description: e.target.value })}
+                    disabled={!c.standardId && !canAdhoc}
                     placeholder={t('runCostSections.descriptionPlaceholder')}
                     aria-label={t('runCostSections.descriptionAria', { title, n: idx + 1 })}
                   />
                   <NumberInput
                     step="0.0001"
                     value={c.rate}
-                    onChange={(e) => onUpdate(idx, { rate: e.target.value, standardId: '' })}
+                    onChange={(e) => onUpdate(idx, { rate: e.target.value })}
+                    disabled={locked}
+                    title={c.standardId ? t('runCostSections.rateFromStandard') : undefined}
                     placeholder={t('runCostSections.ratePlaceholder')}
                     aria-label={t('runCostSections.rateAria', { title, n: idx + 1 })}
                     className="h-10 text-right font-mono tabular-nums"
@@ -112,7 +122,7 @@ export function RunCostSection({
       )}
       {!hasMoreStandards && standards.length > 0 && rows.length > 0 && (
         <p className="mt-1.5 text-xs text-muted-foreground">
-          {t('runCostSections.allStandardsUsed')}
+          {t(canAdhoc ? 'runCostSections.allStandardsUsed' : 'runCostSections.allStandardsUsedNoAdhoc')}
         </p>
       )}
     </section>

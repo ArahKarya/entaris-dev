@@ -17,6 +17,8 @@ export interface ProductionWorld {
   /** Leaf accounts everything below posts to; the mapping is pointed at them inside the tx. */
   accounts: { inventory: { id: string }; cogs: { id: string }; conversion: { id: string } };
   items: Record<'gkp' | 'gkg' | 'beras' | 'bekatul' | 'pk' | 'karung', { id: string; name: string }>;
+  /** Master cost standards: 'Konversi', 300 per kg of input, every warehouse (the R1 conversion). */
+  standards: { konversi: StandardCostLine };
 }
 
 async function leaf(tx: Tx, label: string, type: 'ASSET' | 'EXPENSE') {
@@ -54,7 +56,8 @@ async function makeItem(tx: Tx, label: string, unit: string, accountId: string) 
  * Self-contained production fixture, to be built inside a rollback transaction: a fiscal year, two
  * warehouses, leaf accounts for inventory / COGS / conversion (the latter two mapped to the system
  * roles, because a database may map COGS to a group account), and the items of the production
- * scenarios (GKP and GKG paddy, rice, bran, PK, and a Pcs sack). No stock is seeded; use seedStock.
+ * scenarios (GKP and GKG paddy, rice, bran, PK, and a Pcs sack), and the R1 conversion cost standard.
+ * No stock is seeded; use seedStock.
  */
 export async function createProductionWorld(tx: Tx, year: number): Promise<ProductionWorld> {
   await createFiscalYear(tx, { year });
@@ -74,6 +77,7 @@ export async function createProductionWorld(tx: Tx, year: number): Promise<Produ
     makeItem(tx, 'PK', 'Kg', inventory.id),
     makeItem(tx, 'KARUNG', 'Pcs', inventory.id),
   ]);
+  const konversi = await createCostStandard(tx, { name: 'Konversi', basis: 'InputQty', rate: 300 });
   return {
     userId: user.id,
     year,
@@ -81,6 +85,7 @@ export async function createProductionWorld(tx: Tx, year: number): Promise<Produ
     warehouseB,
     accounts: { inventory, cogs, conversion },
     items: { gkp, gkg, beras, bekatul, pk, karung },
+    standards: { konversi },
   };
 }
 
@@ -148,4 +153,46 @@ export async function assertBalancesMatchAle(tx: Tx, world: ProductionWorld) {
     const fromAle = entries.reduce((s, e) => s + computeImpact(acc.rootType, Number(e.debit), Number(e.credit)), 0);
     expect(Number(acc.balance), `balance of ${acc.accountNumber}`).toBeCloseTo(fromAle, 2);
   }
+}
+
+export interface CostStandardSpec {
+  name: string;
+  basis: 'InputQty' | 'OutputQty' | 'Fixed';
+  rate: number;
+  costSide?: 'InputSide' | 'OutputSide';
+  /** Warehouse scope; null (default) = every warehouse. */
+  warehouseId?: string | null;
+  /** Item scope; null (default) = any item. */
+  itemId?: string | null;
+  isActive?: boolean;
+}
+
+/** A run cost line naming a master standard, with the standard's own rate, side and basis. */
+export interface StandardCostLine {
+  standardId: string;
+  description: string;
+  costSide: 'InputSide' | 'OutputSide';
+  basis: 'InputQty' | 'OutputQty' | 'Fixed';
+  rate: number;
+}
+
+/**
+ * A master conversion cost standard (E6-R6), created in `tx`, and the run cost line that names it.
+ * Production runs take their conversion rates from standards; a line without one needs the
+ * production.cost_adhoc right, which the fixture user does not hold on a database without roles (CI).
+ */
+export async function createCostStandard(tx: Tx, spec: CostStandardSpec): Promise<StandardCostLine> {
+  const costSide = spec.costSide ?? 'InputSide';
+  const standard = await tx.productionCostStandard.create({
+    data: {
+      name: spec.name,
+      costSide,
+      basis: spec.basis,
+      defaultRate: spec.rate,
+      warehouseId: spec.warehouseId ?? null,
+      itemId: spec.itemId ?? null,
+      isActive: spec.isActive ?? true,
+    },
+  });
+  return { standardId: standard.id, description: spec.name, costSide, basis: spec.basis, rate: spec.rate };
 }

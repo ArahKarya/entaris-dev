@@ -286,7 +286,7 @@
   },
   "src/components/approvals/ApprovalDetailDialog.tsx": {
     "@typescript-eslint/no-explicit-any": {
-      "count": 10
+      "count": 9
     }
   },
   "src/components/approvals/approval-utils.ts": {

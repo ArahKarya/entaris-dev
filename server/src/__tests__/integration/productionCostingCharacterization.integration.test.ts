@@ -36,6 +36,7 @@ import {
   journalLinesByRole,
   movementsOf,
   assertBalancesMatchAle,
+  createCostStandard,
   type ProductionWorld,
 } from '../helpers/productionFixture';
 
@@ -93,7 +94,7 @@ function r1Body(world: ProductionWorld, over: Partial<SubmitProductionRunInput> 
       { itemId: world.items.beras.id, quantity: 600 },
       { itemId: world.items.bekatul.id, quantity: 100, unitPrice: 2000, isByProduct: true },
     ],
-    costs: [{ description: 'Konversi', costSide: 'InputSide', basis: 'InputQty', rate: 300 }],
+    costs: [world.standards.konversi],
     ...over,
   };
 }
@@ -334,8 +335,8 @@ d('production costing characterization - variants', () => {
       await seedWorldStock(tx, w, 'gkp', 2000, 6000);
       const run = await submit(tx, w, r1Body(w, {
         costs: [
-          { description: 'Tetap', costSide: 'InputSide', basis: 'Fixed', rate: 500_000 },
-          { description: 'Per hasil', costSide: 'OutputSide', basis: 'OutputQty', rate: 100 },
+          await createCostStandard(tx, { name: 'Tetap', basis: 'Fixed', rate: 500_000 }),
+          await createCostStandard(tx, { name: 'Per hasil', costSide: 'OutputSide', basis: 'OutputQty', rate: 100 }),
         ],
       }));
 

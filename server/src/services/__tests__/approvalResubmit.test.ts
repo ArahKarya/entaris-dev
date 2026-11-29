@@ -9,6 +9,7 @@ import {
   applyResubmit,
   productionRunResubmitAllowed,
   productionRunResubmitAmount,
+  productionRunResubmitCostError,
   purchaseInvoiceResubmitAmount,
   resubmitAmount,
 } from '../approvalResubmit';
@@ -53,7 +54,6 @@ const unitDb = {
 } as never;
 const parsedProd = (inputs: Array<{ itemId: string; quantity: number }>, costs: unknown[] = []) =>
   ({ inputs, outputs: [{ itemId: 'out-1', quantity: 600, isByProduct: false }], costs }) as never;
-const inputQtyCost = { description: 'Giling', costSide: 'InputSide', basis: 'InputQty', rate: 300 };
 
 describe('productionRunResubmitAmount', () => {
   it('is the input in kg: 2 Ton + 500 Kg + 40 Pcs -> 2500 (the Pcs and unknown items stay out)', () => {
@@ -65,11 +65,6 @@ describe('productionRunResubmitAmount', () => {
 
   it('is zero without inputs in a mass unit', () => {
     expect(productionRunResubmitAmount(parsedProd([{ itemId: 'in-pcs', quantity: 40 }]), unitOf)).toBe(0);
-  });
-
-  it('refuses a per-kg input cost with no kg input (PRODUCTION_BASIS_NO_MASS)', () => {
-    const payload = parsedProd([{ itemId: 'in-pcs', quantity: 400 }], [inputQtyCost]);
-    expect(() => productionRunResubmitAmount(payload, unitOf)).toThrow(expect.objectContaining({ code: PRODUCTION_BASIS_NO_MASS }));
   });
 });
 
@@ -96,11 +91,6 @@ describe('resubmitAmount', () => {
   it('ProductionRun: the parsed input in kg', async () => {
     const raw = prodPayload([{ itemId: 'in-ton', quantity: '1' }, { itemId: 'in-kg', quantity: 200 }, { itemId: 'in-pcs', quantity: 5 }]);
     expect(await resubmitAmount(unitDb, 'ProductionRun', raw)).toEqual({ ok: true, amount: 1200 });
-  });
-
-  it('ProductionRun: a per-kg cost with no kg input is refused with its code', async () => {
-    const raw = { ...prodPayload([{ itemId: 'in-pcs', quantity: 400 }]), costs: [inputQtyCost] };
-    expect(await resubmitAmount(unitDb, 'ProductionRun', raw)).toMatchObject({ ok: false, code: PRODUCTION_BASIS_NO_MASS });
   });
 
   it('ProductionRun: an invalid payload returns the first Zod issue', async () => {
@@ -167,5 +157,42 @@ describe('productionRunResubmitAllowed', () => {
 
   it('does not gate other document types', async () => {
     await expect(productionRunResubmitAllowed('Staff', 'PurchaseInvoice', bypass)).resolves.toBe(true);
+  });
+});
+
+describe('productionRunResubmitCostError', () => {
+  const STD = '11111111-1111-4111-8111-111111111111';
+  /** unitDb plus one active standard 'Giling' of every warehouse with `basis`, and a user holding production.cost_adhoc. */
+  const costDb = (basis: string) => ({
+    ...(unitDb as object),
+    warehouse: { findFirst: async () => ({ id: 'wh-1' }) },
+    user: { findUnique: async () => ({ role: 'CostAdhoc', isActive: true }) },
+    productionCostStandard: {
+      findMany: async () => [{
+        id: STD, name: 'Giling', isActive: true, costSide: 'InputSide', basis, defaultRate: 300,
+        itemId: null, warehouseId: null, item: null, warehouse: null,
+      }],
+    },
+  }) as never;
+  const sackRun = (cost: Record<string, unknown>) => ({ ...prodPayload([{ itemId: 'in-pcs', quantity: 400 }]), costs: [cost] });
+  roleCaps.CostAdhoc = ['production.cost_adhoc'];
+
+  it('refuses a per-kg cost with no kg input (PRODUCTION_BASIS_NO_MASS)', async () => {
+    const adhoc = { description: 'Giling', costSide: 'InputSide', basis: 'InputQty', rate: 300 };
+    expect(await productionRunResubmitCostError(costDb('InputQty'), 'ProductionRun', sackRun(adhoc), 'u1')).toMatchObject({ code: PRODUCTION_BASIS_NO_MASS });
+  });
+
+  it('checks the standard\'s basis, not the one sent: per-kg standard sent as Fixed is refused', async () => {
+    const sent = { standardId: STD, description: 'Giling', costSide: 'InputSide', basis: 'Fixed', rate: 300 };
+    expect(await productionRunResubmitCostError(costDb('InputQty'), 'ProductionRun', sackRun(sent), 'u1')).toMatchObject({ code: PRODUCTION_BASIS_NO_MASS });
+  });
+
+  it('checks the standard\'s basis, not the one sent: Fixed standard sent as InputQty passes', async () => {
+    const sent = { standardId: STD, description: 'Giling', costSide: 'InputSide', basis: 'InputQty', rate: 300 };
+    expect(await productionRunResubmitCostError(costDb('Fixed'), 'ProductionRun', sackRun(sent), 'u1')).toBeNull();
+  });
+
+  it('is null for other document types', async () => {
+    expect(await productionRunResubmitCostError(costDb('InputQty'), 'PurchaseInvoice', piPayload(), 'u1')).toBeNull();
   });
 });

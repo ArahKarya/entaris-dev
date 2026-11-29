@@ -48,8 +48,12 @@ router.get('/', async (req, res) => {
 });
 
 // POST /api/inventory/production-cost-standards
+// Writing a standard sets the rate every run citing it is costed with (E6-R6), so POST and PUT need
+// the same right as a cost line without one: production.cost_adhoc (owner decision step 6 #12), Admin
+// only by default. Without it a production editor could create or re-rate a standard and cite it.
 router.post(
   '/',
+  requireCap('production.cost_adhoc'),
   async (req, res) => {
     const body = validateBody(CreateProductionCostStandardSchema, req.body, res);
     if (!body) return;
@@ -87,6 +91,7 @@ router.post(
 // PUT /api/inventory/production-cost-standards/:id
 router.put(
   '/:id',
+  requireCap('production.cost_adhoc'),
   async (req, res) => {
     const body = validateBody(UpdateProductionCostStandardSchema, req.body, res);
     if (!body) return;

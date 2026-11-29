@@ -149,3 +149,40 @@ describe('ProductionRunModal: basis kg dan rendemen (E6-R5)', () => {
     expect(screen.getAllByText(/bukan satuan massa|not a mass unit/i)).toHaveLength(1);
   });
 });
+
+describe('ProductionRunModal: tarif dari master standar biaya (E6-R6)', () => {
+  const standard = { id: 's1', name: 'Listrik', description: null, costSide: 'InputSide', basis: 'InputQty', defaultRate: 300, costAccountId: null, itemId: null };
+  const costPayload = {
+    ...payload,
+    costs: [
+      { standardId: 's1', description: 'Listrik', costSide: 'InputSide', basis: 'InputQty', rate: 300 },
+      { standardId: null, description: 'Sewa genset', costSide: 'InputSide', basis: 'Fixed', rate: 250000 },
+    ],
+  };
+
+  function renderCosts() {
+    get.mockImplementation(async (url: string) => (url === '/inventory/production-cost-standards' ? { data: { data: [standard] } } : { data: [] }));
+    const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    render(
+      <QueryClientProvider client={qc}>
+        <MemoryRouter>
+          <ProductionRunModal isOpen onClose={vi.fn()} items={items as never} prefillPayload={costPayload} draft={{ id: 'd1', draftNumber: 'DPR-1' }} />
+        </MemoryRouter>
+      </QueryClientProvider>,
+    );
+  }
+  const rateInput = (n: number) => screen.findByLabelText(new RegExp(`(Rate biaya .* baris ${n}|cost rate, row ${n})$`, 'i'));
+
+  it('tarif baris berstandar tidak bisa diubah; baris ad-hoc terkunci tanpa hak production.cost_adhoc', async () => {
+    renderCosts();
+    expect(await rateInput(1)).toBeDisabled();
+    expect(await rateInput(2)).toBeDisabled();
+  });
+
+  it('pemegang production.cost_adhoc boleh mengubah baris ad-hoc, tidak baris berstandar', async () => {
+    perms.caps = ['production.cost_adhoc'];
+    renderCosts();
+    expect(await rateInput(1)).toBeDisabled();
+    expect(await rateInput(2)).toBeEnabled();
+  });
+});

@@ -161,7 +161,7 @@ export interface RunValueSubmission {
 
 const num = (v: Numeric | null | undefined): string => new Decimal(v == null ? 0 : v.toString()).toString();
 
-interface CostKeyLine {
+export interface CostKeyLine {
   standardId?: string | null;
   description: string;
   costSide: string;
@@ -169,6 +169,10 @@ interface CostKeyLine {
   rate: Numeric;
   costAccountId?: string | null;
 }
+
+/** A cost line as one comparable key: an edit that sends a stored line back unchanged keeps it. */
+export const costLineKey = (c: CostKeyLine): string =>
+  `${c.standardId ?? ''}|${c.description}|${c.costSide}|${c.basis}|${num(c.rate)}|${c.costAccountId ?? ''}`;
 
 /** Lines and costs as sorted keys: the stored line order is not the submitted one. */
 function sortedKeys(keys: string[]): string {
@@ -200,8 +204,7 @@ export function runValueUnchanged(stored: RunValueSnapshot, next: RunValueSubmis
     }),
   ];
   if (sortedKeys(storedLines) !== sortedKeys(nextLines)) return false;
-  const costKey = (c: CostKeyLine) => `${c.standardId ?? ''}|${c.description}|${c.costSide}|${c.basis}|${num(c.rate)}|${c.costAccountId ?? ''}`;
-  if (sortedKeys(stored.costs.map(costKey)) !== sortedKeys((next.costs ?? []).map(costKey))) return false;
+  if (sortedKeys(stored.costs.map(costLineKey)) !== sortedKeys((next.costs ?? []).map(costLineKey))) return false;
   const overridden = next.hppOverride != null && next.hppOverride >= 0;
   if (overridden !== stored.hppManualOverride) return false;
   return !overridden || num(next.hppOverride) === num(stored.computedHpp);

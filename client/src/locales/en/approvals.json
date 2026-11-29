@@ -104,6 +104,7 @@
       "costs": "Cost components",
       "costSideOutput": "output",
       "costSideInput": "input",
+      "rateFromStandard": "rate from standard",
       "machines": "Machines",
       "machineFallback": "(machine)",
       "machineShortFallback": "machine",

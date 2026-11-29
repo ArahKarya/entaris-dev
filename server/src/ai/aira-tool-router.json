@@ -68,7 +68,8 @@
     "inventory.negative_stock",
     "rbac.manage",
     "period.lock",
-    "journal.control"
+    "journal.control",
+    "production.cost_adhoc"
   ],
   "tools": [
     {
@@ -16413,7 +16414,9 @@
         "400 ACCOUNT_INACTIVE / ACCOUNT_GROUP: eksekusi ProductionRun/ProductionRunEdit ditolak karena akun persediaan item (atau akun INVENTORY bawaan), akun COGS, atau akun PRODUCTION_CONVERSION yang dipakai jurnal tidak aktif atau akun grup; aktifkan akun, ganti akun item, atau petakan peran ke akun detail di Akun Sistem, pengajuan tetap Pending",
         "400 PRODUCTION_OUTPUT_USED: eksekusi ProductionRunEdit ditolak karena output run itu sudah dipilih sebagai batch dokumen lain yang aktif (pesan menyebut nomornya); batalkan dokumen itu dulu, pengajuan tetap Pending",
         "409 TRUE_UP_PRE_BASELINE / TRUE_UP_UNEXPLAINED: eksekusi ProductionRunEdit ditolak karena koreksi nilai persediaan pembalikan run tidak bisa dihitung otomatis (gerakan dari sebelum buku nilai, atau riwayat stok tidak menjelaskan stoknya); koreksi lewat jurnal manual akuntan, pengajuan tetap Pending",
-        "409 REVERSAL_NEEDS_TRUE_UP: eksekusi ProductionRunEdit ditolak karena penyelesaian HPP menyusul lama (antrean COGS backfill) yang dipicu run itu tidak bisa dibalik otomatis; koreksi lewat jurnal akuntan, pengajuan tetap Pending"
+        "409 REVERSAL_NEEDS_TRUE_UP: eksekusi ProductionRunEdit ditolak karena penyelesaian HPP menyusul lama (antrean COGS backfill) yang dipicu run itu tidak bisa dibalik otomatis; koreksi lewat jurnal akuntan, pengajuan tetap Pending",
+        "400 PRODUCTION_COST_STANDARD_INVALID: eksekusi ProductionRun/ProductionRunEdit ditolak karena standar biaya di baris biaya sudah tidak aktif, pindah gudang, atau tidak cocok item run; minta pengaju memperbaiki baris biaya, pengajuan tetap Pending",
+        "403 PRODUCTION_COST_ADHOC_FORBIDDEN: eksekusi ProductionRun/ProductionRunEdit dengan baris biaya tanpa standar (ad-hoc) butuh capability production.cost_adhoc pada PENYETUJU (bukan pengaju); pengajuan tetap Pending"
       ],
       "related": [
         "appr_request_get",
@@ -21940,12 +21943,10 @@
       "group": "Stok & Produksi",
       "toolset": "produksi",
       "module": "production",
-      "desc": "Membuat standar biaya produksi (nama, sisi InputSide/OutputSide, basis InputQty/OutputQty/Fixed, tarif default, akun biaya, cakupan item/gudang). Dipakai menghitung HPP loaded pada produksi; tidak menjurnal sendiri.",
+      "desc": "Membuat standar biaya produksi (nama, sisi InputSide/OutputSide, basis InputQty/OutputQty/Fixed, tarif default, akun biaya, cakupan item/gudang). Dipakai menghitung HPP loaded pada produksi; tidak menjurnal sendiri. Butuh capability production.cost_adhoc (default hanya Admin): tarif standar menentukan biaya konversi setiap run yang memakainya.",
       "risk": "write",
       "roles": [
-        "Admin",
-        "Accountant",
-        "StaffProduksi"
+        "Admin"
       ],
       "input": {
         "name": "string",
@@ -22029,6 +22030,7 @@
       "outputSummary": "Standar biaya yang dibuat (201).",
       "handler": "POST /api/inventory/production-cost-standards",
       "permAction": "edit",
+      "requiresCapability": "production.cost_adhoc",
       "enabled": true,
       "level": 1,
       "phase": 1,
@@ -22038,6 +22040,12 @@
       "related": [
         "prod_cost_update",
         "prod_draft_create"
+      ],
+      "prerequisites": [
+        "User memiliki capability production.cost_adhoc."
+      ],
+      "errors": [
+        "403: tanpa capability production.cost_adhoc atau tanpa izin edit modul production"
       ]
     },
     {
@@ -22247,13 +22255,14 @@
           "in": "body",
           "type": "array<object>",
           "required": false,
-          "description": "Komponen biaya konversi (standar biaya) untuk menghitung HPP; tidak menjurnal sendiri.",
+          "description": "Komponen biaya konversi untuk menghitung HPP; tidak menjurnal sendiri. Baris dengan standardId memakai tarif (defaultRate), costSide, dan basis dari standar biaya aktif gudang produksi (atau semua gudang): rate/costSide/basis yang dikirim diabaikan. Baris tanpa standardId (ad-hoc) hanya untuk pemegang production.cost_adhoc dan dicatat di jejak audit. Edit: baris yang dikirim kembali persis seperti tersimpan mempertahankan tarif tersimpannya.",
           "fields": [
             {
               "name": "standardId",
               "in": "body",
               "type": "uuid",
-              "required": false
+              "required": false,
+              "description": "Standar biaya produksi (master). Bila diisi, tarif, costSide, dan basis diambil dari standar itu."
             },
             {
               "name": "description",
@@ -22286,7 +22295,8 @@
               "name": "rate",
               "in": "body",
               "type": "number",
-              "required": true
+              "required": true,
+              "description": "Diabaikan bila standardId diisi (tarif dari standar). Tanpa standardId: tarif ad-hoc, butuh production.cost_adhoc."
             },
             {
               "name": "costAccountId",
@@ -22482,7 +22492,9 @@
       ],
       "errors": [
         "400: validasi payload (mis. alasan bypass < 10 karakter, produk samping tanpa NRV)",
-        "403: tidak berwenang bypass validasi stok"
+        "403: tidak berwenang bypass validasi stok",
+        "400 PRODUCTION_COST_STANDARD_INVALID: baris biaya menyebut standardId yang tidak ada, tidak aktif, milik gudang lain, atau khusus item yang tidak ada di run (InputSide: item input; OutputSide: hasil utama); pilih standar aktif lewat daftar standar biaya produksi",
+        "403 PRODUCTION_COST_ADHOC_FORBIDDEN: baris biaya tanpa standardId (ad-hoc) butuh capability production.cost_adhoc (default hanya Admin) pada user yang menyimpan, mengajukan, atau memposting; pakai standar biaya"
       ],
       "related": [
         "prod_draft_update",
@@ -22531,7 +22543,8 @@
       "prerequisites": [
         "Draft berstatus Draft.",
         "Stok input cukup (kecuali payload allowNegativeStock + capability inventory.negative_stock).",
-        "Tahun fiskal aktif untuk tanggal produksi."
+        "Tahun fiskal aktif untuk tanggal produksi.",
+        "Baris biaya memakai standar biaya aktif; baris ad-hoc hanya bila pemosting (atau penyetuju) punya capability production.cost_adhoc."
       ],
       "errors": [
         "403: hanya pembuat draft yang boleh memostingnya",
@@ -22540,7 +22553,9 @@
         "400 PERIOD_LOCKED: tanggal dokumen pada atau sebelum tanggal kunci periode bulanan (period_lock_get); minta pemegang hak period.lock memundurkan kunci",
         "400 ACCOUNT_MAPPING_MISSING: peran COGS, atau PRODUCTION_CONVERSION saat nilai output melebihi input, belum dipetakan di Akun Sistem; tidak ada jatuhan ke akun lain",
         "400 MOVEMENT_SOURCE_BATCH_INVALID: batch sumber input ke-N tidak ditemukan, milik item lain, sudah dibatalkan, atau bukan stok masuk; pilih batch masuk aktif item yang sama lewat prod_draft_update lalu posting ulang",
-        "400 ACCOUNT_INACTIVE / ACCOUNT_GROUP: akun persediaan item (atau akun INVENTORY bawaan), akun COGS, atau akun PRODUCTION_CONVERSION yang dipakai jurnal tidak aktif atau akun grup; aktifkan akun, ganti akun item, atau petakan peran ke akun detail di Akun Sistem"
+        "400 ACCOUNT_INACTIVE / ACCOUNT_GROUP: akun persediaan item (atau akun INVENTORY bawaan), akun COGS, atau akun PRODUCTION_CONVERSION yang dipakai jurnal tidak aktif atau akun grup; aktifkan akun, ganti akun item, atau petakan peran ke akun detail di Akun Sistem",
+        "400 PRODUCTION_COST_STANDARD_INVALID: baris biaya menyebut standardId yang tidak ada, tidak aktif, milik gudang lain, atau khusus item yang tidak ada di run (InputSide: item input; OutputSide: hasil utama); pilih standar aktif lewat daftar standar biaya produksi (juga saat disetujui, dengan hak penyetuju; pengajuan tetap Pending)",
+        "403 PRODUCTION_COST_ADHOC_FORBIDDEN: baris biaya tanpa standardId (ad-hoc) butuh capability production.cost_adhoc (default hanya Admin) pada user yang menyimpan, mengajukan, atau memposting; pakai standar biaya (juga saat disetujui, dengan hak penyetuju; pengajuan tetap Pending)"
       ],
       "related": [
         "prod_draft_get",
@@ -28228,7 +28243,8 @@
         "400: data invoice tidak valid, termasuk potongan header yang tidak sama dengan jumlah potonganItem per baris",
         "403: bukan pengajuan Anda",
         "403 NEGATIVE_STOCK_FORBIDDEN: payload ProductionRun meminta bypass stok minus (allowNegativeStock) tanpa capability inventory.negative_stock; status tetap Perlu Revisi",
-        "409 STALE_STATUS: pengajuan berubah status sejak dibaca (diajukan ulang/diputuskan bersamaan); tidak ada perubahan"
+        "409 STALE_STATUS: pengajuan berubah status sejak dibaca (diajukan ulang/diputuskan bersamaan); tidak ada perubahan",
+        "400 PRODUCTION_COST_STANDARD_INVALID / 403 PRODUCTION_COST_ADHOC_FORBIDDEN: payload ProductionRun memuat standar biaya yang tidak valid, atau baris biaya ad-hoc tanpa capability production.cost_adhoc pada pengaju ulang; status tetap Perlu Revisi"
       ],
       "related": [
         "appr_request_get",
@@ -30621,12 +30637,10 @@
       "group": "Stok & Produksi",
       "toolset": "produksi",
       "module": "production",
-      "desc": "Mengubah standar biaya produksi. Run lama menyimpan snapshot sehingga tidak terpengaruh; hanya produksi berikutnya.",
+      "desc": "Mengubah standar biaya produksi. Run lama menyimpan snapshot sehingga tidak terpengaruh; hanya produksi berikutnya. Butuh capability production.cost_adhoc (default hanya Admin), juga untuk mengaktifkan/menonaktifkan.",
       "risk": "write",
       "roles": [
-        "Admin",
-        "Accountant",
-        "StaffProduksi"
+        "Admin"
       ],
       "input": {
         "id": "string",
@@ -30722,6 +30736,7 @@
       "outputSummary": "Standar biaya setelah diperbarui.",
       "handler": "PUT /api/inventory/production-cost-standards/:id",
       "permAction": "edit",
+      "requiresCapability": "production.cost_adhoc",
       "enabled": true,
       "level": 1,
       "phase": 1,
@@ -30729,7 +30744,11 @@
       "postingEffect": "Tidak ada efek GL/stok langsung.",
       "confirm_template": "Ubah standar biaya produksi {id}?",
       "errors": [
+        "403: tanpa capability production.cost_adhoc atau tanpa izin edit modul production",
         "404: standar tidak ditemukan"
+      ],
+      "prerequisites": [
+        "User memiliki capability production.cost_adhoc."
       ]
     },
     {
@@ -30965,13 +30984,14 @@
           "in": "body",
           "type": "array<object>",
           "required": false,
-          "description": "GL is NOT posted from these — real expenses still flow via JV/invoice.",
+          "description": "Komponen biaya konversi untuk menghitung HPP; tidak menjurnal sendiri. Baris dengan standardId memakai tarif (defaultRate), costSide, dan basis dari standar biaya aktif gudang produksi (atau semua gudang): rate/costSide/basis yang dikirim diabaikan. Baris tanpa standardId (ad-hoc) hanya untuk pemegang production.cost_adhoc dan dicatat di jejak audit. Edit: baris yang dikirim kembali persis seperti tersimpan mempertahankan tarif tersimpannya.",
           "fields": [
             {
               "name": "standardId",
               "in": "body",
               "type": "uuid",
-              "required": false
+              "required": false,
+              "description": "Standar biaya produksi (master). Bila diisi, tarif, costSide, dan basis diambil dari standar itu."
             },
             {
               "name": "description",
@@ -31004,7 +31024,8 @@
               "name": "rate",
               "in": "body",
               "type": "number",
-              "required": true
+              "required": true,
+              "description": "Diabaikan bila standardId diisi (tarif dari standar). Tanpa standardId: tarif ad-hoc, butuh production.cost_adhoc."
             },
             {
               "name": "costAccountId",
@@ -31212,7 +31233,9 @@
         "409 TRUE_UP_PRE_BASELINE: gerakan stok run ini dicatat sebelum buku nilai dirilis (termasuk nilai awalnya, walau bertanggal sesudahnya) dan barangnya sudah ikut keluar; edit ditolak, koreksi nilainya lewat jurnal manual akuntan (juga saat disetujui; pengajuan tetap Pending)",
         "409 TRUE_UP_UNEXPLAINED: riwayat gerakan stok item tidak menjelaskan stok dan nilainya saat ini, atau tanpa gerakan run ini barang yang keluar sesudahnya melebihi stok (stok minus); koreksi nilai tidak bisa dihitung otomatis, hubungi akuntan (juga saat disetujui; pengajuan tetap Pending)",
         "400 PERIOD_LOCKED / PERIOD_CLOSED: hari edit (tanggal jurnal koreksi nilai) di periode terkunci atau tahun buku tertutup, bila pembalikan butuh koreksi nilai",
-        "409 REVERSAL_NEEDS_TRUE_UP: penyelesaian HPP menyusul lama (antrean COGS backfill) yang dipicu run ini tidak bisa dibalik otomatis (jurnalnya dari sebelum buku nilai, atau barang item itu sudah keluar sesudahnya); koreksi lewat jurnal akuntan (juga saat disetujui; pengajuan tetap Pending)"
+        "409 REVERSAL_NEEDS_TRUE_UP: penyelesaian HPP menyusul lama (antrean COGS backfill) yang dipicu run ini tidak bisa dibalik otomatis (jurnalnya dari sebelum buku nilai, atau barang item itu sudah keluar sesudahnya); koreksi lewat jurnal akuntan (juga saat disetujui; pengajuan tetap Pending)",
+        "400 PRODUCTION_COST_STANDARD_INVALID: baris biaya menyebut standardId yang tidak ada, tidak aktif, milik gudang lain, atau khusus item yang tidak ada di run (InputSide: item input; OutputSide: hasil utama); pilih standar aktif lewat daftar standar biaya produksi (juga saat disetujui, dengan hak penyetuju; pengajuan tetap Pending)",
+        "403 PRODUCTION_COST_ADHOC_FORBIDDEN: baris biaya tanpa standardId (ad-hoc) butuh capability production.cost_adhoc (default hanya Admin) pada user yang menyimpan, mengajukan, atau memposting; pakai standar biaya (juga saat disetujui, dengan hak penyetuju; pengajuan tetap Pending)"
       ],
       "related": [
         "prod_run_get",
@@ -31464,13 +31487,14 @@
           "in": "body",
           "type": "array<object>",
           "required": false,
-          "description": "GL is NOT posted from these — real expenses still flow via JV/invoice.",
+          "description": "Komponen biaya konversi untuk menghitung HPP; tidak menjurnal sendiri. Baris dengan standardId memakai tarif (defaultRate), costSide, dan basis dari standar biaya aktif gudang produksi (atau semua gudang): rate/costSide/basis yang dikirim diabaikan. Baris tanpa standardId (ad-hoc) hanya untuk pemegang production.cost_adhoc dan dicatat di jejak audit. Edit: baris yang dikirim kembali persis seperti tersimpan mempertahankan tarif tersimpannya.",
           "fields": [
             {
               "name": "standardId",
               "in": "body",
               "type": "uuid",
-              "required": false
+              "required": false,
+              "description": "Standar biaya produksi (master). Bila diisi, tarif, costSide, dan basis diambil dari standar itu."
             },
             {
               "name": "description",
@@ -31503,7 +31527,8 @@
               "name": "rate",
               "in": "body",
               "type": "number",
-              "required": true
+              "required": true,
+              "description": "Diabaikan bila standardId diisi (tarif dari standar). Tanpa standardId: tarif ad-hoc, butuh production.cost_adhoc."
             },
             {
               "name": "costAccountId",
@@ -31698,7 +31723,9 @@
       "errors": [
         "403: hanya pembuat draft yang boleh mengubahnya",
         "404: draft tidak ditemukan",
-        "400: draft bukan berstatus Draft"
+        "400: draft bukan berstatus Draft",
+        "400 PRODUCTION_COST_STANDARD_INVALID: baris biaya menyebut standardId yang tidak ada, tidak aktif, milik gudang lain, atau khusus item yang tidak ada di run (InputSide: item input; OutputSide: hasil utama); pilih standar aktif lewat daftar standar biaya produksi",
+        "403 PRODUCTION_COST_ADHOC_FORBIDDEN: baris biaya tanpa standardId (ad-hoc) butuh capability production.cost_adhoc (default hanya Admin) pada user yang menyimpan, mengajukan, atau memposting; pakai standar biaya"
       ],
       "related": [
         "prod_draft_get",

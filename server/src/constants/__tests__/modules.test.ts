@@ -22,3 +22,12 @@ describe('journal.control capability', () => {
     expect(BACKFILL_CAPS.flatMap((b) => b.caps)).not.toContain('journal.control');
   });
 });
+
+// Production cost lines without a master standard (owner decision step 6 #12): Admin only.
+describe('production.cost_adhoc capability', () => {
+  it('is in the catalogue but not a default or backfilled capability of any role', () => {
+    expect(CAPABILITY_KEYS).toContain('production.cost_adhoc');
+    expect(Object.values(DEFAULT_CAPS).flat()).not.toContain('production.cost_adhoc');
+    expect(BACKFILL_CAPS.flatMap((b) => b.caps)).not.toContain('production.cost_adhoc');
+  });
+});

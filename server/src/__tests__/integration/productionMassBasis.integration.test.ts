@@ -34,6 +34,7 @@ import {
   worldDate,
   journalLinesByRole,
   assertBalancesMatchAle,
+  createCostStandard,
   type ProductionWorld,
 } from '../helpers/productionFixture';
 import { seedStock } from '../helpers/inventoryFixture';
@@ -110,7 +111,8 @@ async function refusalOf(tx: Tx, fn: () => Promise<unknown>): Promise<Error & { 
   throw new Error('expected a refusal');
 }
 
-const giling = (basis: 'InputQty' | 'OutputQty' | 'Fixed', rate: number) => ({ description: 'Giling', costSide: 'InputSide' as const, basis, rate });
+/** A 'Giling' cost line from a master standard of that basis and rate (E6-R6). */
+const giling = (tx: Tx, basis: 'InputQty' | 'OutputQty' | 'Fixed', rate: number) => createCostStandard(tx, { name: 'Giling', basis, rate });
 
 async function submit(tx: Tx, w: ProductionWorld, body: Omit<SubmitProductionRunInput, 'date' | 'warehouseId'>) {
   const run = await submitProductionRunInTx(tx, { date: worldDate(w), warehouseId: w.warehouseA.id, ...body }, w.userId);
@@ -139,7 +141,7 @@ d('production kg basis and yield (PR-6.10a)', () => {
       const run = await submit(tx, w, {
         inputs: [{ itemId: w.items.gkp.id, quantity: 10_000 }, { itemId: w.items.karung.id, quantity: 400 }],
         outputs: [{ itemId: w.items.beras.id, quantity: 6_500 }],
-        costs: [giling('InputQty', 300)],
+        costs: [await giling(tx, 'InputQty', 300)],
       });
 
       const stored = await storedRun(tx, run.id);
@@ -164,7 +166,7 @@ d('production kg basis and yield (PR-6.10a)', () => {
       const run = await submit(tx, w, {
         inputs: [{ itemId: w.gkpTon.id, quantity: 2 }, { itemId: w.items.gkp.id, quantity: 500 }],
         outputs: [{ itemId: w.items.beras.id, quantity: 1_500 }, { itemId: w.items.bekatul.id, quantity: 200, unitPrice: 2_000, isByProduct: true }],
-        costs: [giling('InputQty', 300)],
+        costs: [await giling(tx, 'InputQty', 300)],
       });
 
       const stored = await storedRun(tx, run.id);
@@ -181,17 +183,17 @@ d('production kg basis and yield (PR-6.10a)', () => {
       await seedWorldStock(tx, w, 'karung', 400, 1_000);
       await seedWorldStock(tx, w, 'gkp', 1_000, 6_000);
 
-      const pcsOnly = await refusalOf(tx, () => submit(tx, w, {
+      const pcsOnly = await refusalOf(tx, async () => submit(tx, w, {
         inputs: [{ itemId: w.items.karung.id, quantity: 400 }],
         outputs: [{ itemId: w.items.beras.id, quantity: 100 }],
-        costs: [giling('InputQty', 300)],
+        costs: [await giling(tx, 'InputQty', 300)],
       }));
       expect(pcsOnly.code).toBe(PRODUCTION_BASIS_NO_MASS);
 
-      const sackOutput = await refusalOf(tx, () => submit(tx, w, {
+      const sackOutput = await refusalOf(tx, async () => submit(tx, w, {
         inputs: [{ itemId: w.items.gkp.id, quantity: 1_000 }],
         outputs: [{ itemId: w.items.karung.id, quantity: 20 }],
-        costs: [giling('OutputQty', 100)],
+        costs: [await giling(tx, 'OutputQty', 100)],
       }));
       expect(sackOutput.code).toBe(PRODUCTION_BASIS_NO_MASS);
 
@@ -202,7 +204,7 @@ d('production kg basis and yield (PR-6.10a)', () => {
       const run = await submit(tx, w, {
         inputs: [{ itemId: w.items.karung.id, quantity: 400 }],
         outputs: [{ itemId: w.items.beras.id, quantity: 100 }],
-        costs: [giling('Fixed', 50_000)],
+        costs: [await giling(tx, 'Fixed', 50_000)],
       });
       const stored = await storedRun(tx, run.id);
       expect(stored.costs).toEqual([{ qtyBasis: '1.000', totalAmount: '50000.00' }]);
@@ -217,7 +219,7 @@ d('production kg basis and yield (PR-6.10a)', () => {
       const run = await submit(tx, w, {
         inputs: [{ itemId: w.items.gkp.id, quantity: 8_000 }],
         outputs: [{ itemId: w.items.beras.id, quantity: 5_000 }],
-        costs: [giling('InputQty', 300)],
+        costs: [await giling(tx, 'InputQty', 300)],
       });
       expect((await storedRun(tx, run.id)).costs).toEqual([{ qtyBasis: '8000.000', totalAmount: '2400000.00' }]);
 
@@ -226,7 +228,7 @@ d('production kg basis and yield (PR-6.10a)', () => {
         warehouseId: w.warehouseA.id,
         inputs: [{ itemId: w.items.gkp.id, quantity: 10_000 }, { itemId: w.items.karung.id, quantity: 400 }],
         outputs: [{ itemId: w.items.beras.id, quantity: 6_500 }],
-        costs: [giling('InputQty', 300)],
+        costs: [await giling(tx, 'InputQty', 300)],
       }, w.userId);
 
       const stored = await storedRun(tx, run.id);
@@ -242,7 +244,7 @@ d('production kg basis and yield (PR-6.10a)', () => {
       const run = await submit(tx, w, {
         inputs: [{ itemId: w.air.id, quantity: 1_000 }, { itemId: w.items.gkp.id, quantity: 20 }],
         outputs: [{ itemId: w.items.beras.id, quantity: 1_000 }],
-        costs: [giling('Fixed', 50_000)],
+        costs: [await giling(tx, 'Fixed', 50_000)],
       });
       const stored = await storedRun(tx, run.id);
       expect(stored.yieldPct).toBeNull(); // 1.000 / 20 = 5000%

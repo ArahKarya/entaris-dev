@@ -1,7 +1,9 @@
 /**
  * Standard conversion cost rates for loaded HPP/kg. Never posts to the GL and
  * edits do not change historical HPP (each run keeps a snapshot).
- * Delete needs cap('doc.cancel'); the server deactivates a used standard instead.
+ * Creating, editing and (de)activating need cap('production.cost_adhoc'): a standard sets the rate
+ * every run citing it is costed with (E6-R6). Delete needs cap('doc.cancel'); the server deactivates
+ * a used standard instead.
  */
 import { useMemo, useState } from 'react';
 import { keepPreviousData, useQuery, useQueryClient } from '@tanstack/react-query';
@@ -77,8 +79,9 @@ const fmtRate = (v: string | number) => formatRupiah(v, { decimals: Number(v) % 
 export default function ProductionCostStandardsTab() {
   const { t } = useTranslation('production');
   const sideFilter = COST_SIDES.map((value) => ({ value, label: t(`productionCostStandardsTab.side.${value}`) }));
-  const canEdit = can('production', 'edit');
-  const canDelete = canEdit && cap('doc.cancel');
+  const canWrite = can('production', 'edit');
+  const canEdit = canWrite && cap('production.cost_adhoc');
+  const canDelete = canWrite && cap('doc.cancel');
   const queryClient = useQueryClient();
   const [search, setSearch] = useState('');
   const [status, setStatus] = useState<ActiveFilter>('');
