@@ -21,6 +21,10 @@ import { BusinessError } from '../utils/errors';
 /** Error code (400): the STT line has nothing left to bill. */
 export const PI_RECEIPT_LINE_BILLED = 'PI_RECEIPT_LINE_BILLED';
 
+/** Error code (400): one invoice links the same STT line on more than one of its lines. */
+export const PI_DUPLICATE_RECEIPT_LINE = 'PI_DUPLICATE_RECEIPT_LINE';
+export const PI_DUPLICATE_RECEIPT_LINE_MESSAGE = 'Satu baris STT hanya boleh ditagih oleh satu baris Invoice.';
+
 export type BillingMode = 'partial' | 'final';
 export type ReceiptBillingStatus = 'Unbilled' | 'Partial' | 'Billed';
 
@@ -67,21 +71,45 @@ export function unbilledRemainder(line: ReceiptLineQuantities): Decimal {
 }
 
 /**
- * Status of one STT line: Unbilled while nothing is invoiced (also a line fully returned from the
- * STT), Billed when invoiced and nothing remains, Partial otherwise.
+ * Status of one STT line: Billed when nothing remains to bill, invoiced or not (a line fully
+ * returned from the STT is closed too, so it never stays billable), Unbilled while nothing is
+ * invoiced, Partial otherwise.
  */
 export function receiptLineBillingStatus(line: ReceiptLineQuantities): ReceiptBillingStatus {
-  if (line.qtyInvoiced.lte(0)) return 'Unbilled';
-  return unbilledRemainder(line).lte(0) ? 'Billed' : 'Partial';
+  if (unbilledRemainder(line).lte(0)) return 'Billed';
+  return line.qtyInvoiced.lte(0) ? 'Unbilled' : 'Partial';
 }
 
 /**
- * Status of an STT from its lines: Unbilled when no line is invoiced, Billed when some line is and
- * no line has a remainder, Partial otherwise.
+ * Status of an STT from its lines: Billed when no line has a remainder (invoiced or returned from
+ * the STT), Unbilled when no line is invoiced, Partial otherwise.
  */
 export function receiptBillingStatus(lines: readonly ReceiptLineQuantities[]): ReceiptBillingStatus {
-  if (lines.every((l) => l.qtyInvoiced.lte(0))) return 'Unbilled';
-  return lines.every((l) => unbilledRemainder(l).lte(0)) ? 'Billed' : 'Partial';
+  if (lines.every((l) => unbilledRemainder(l).lte(0))) return 'Billed';
+  return lines.every((l) => l.qtyInvoiced.lte(0)) ? 'Unbilled' : 'Partial';
+}
+
+/**
+ * The STT line ids that more than one line of one invoice links. planReceiptBilling plans one
+ * invoice line per STT line: a second line on the same STT line would reverse its accrual again
+ * (the unique constraint on purchase_invoice_items.goods_receipt_item_id refused it until 7.9a).
+ */
+export function repeatedReceiptLineIds(items: readonly { goodsReceiptItemId?: string | null }[]): string[] {
+  const seen = new Set<string>();
+  const repeated = new Set<string>();
+  for (const { goodsReceiptItemId: id } of items) {
+    if (!id) continue;
+    if (seen.has(id)) repeated.add(id);
+    seen.add(id);
+  }
+  return [...repeated];
+}
+
+/** Throws PI_DUPLICATE_RECEIPT_LINE when one invoice links an STT line on more than one line. */
+export function assertNoRepeatedReceiptLine(items: readonly { goodsReceiptItemId?: string | null }[]): void {
+  if (repeatedReceiptLineIds(items).length > 0) {
+    throw new BusinessError(PI_DUPLICATE_RECEIPT_LINE_MESSAGE, PI_DUPLICATE_RECEIPT_LINE);
+  }
 }
 
 /**

@@ -10,6 +10,10 @@
  * - a cancelled invoice whose line still holds the link is not counted;
  * - run twice: the same values;
  * - two active invoice lines on one STT line: RAISE naming the STT; invoiced past the quantity: RAISE.
+ * - accrual_reversed follows what the journal debited on 2.2.3: an invoice posted before d8cacfc4
+ *   reversed invoice quantity x locked cost (refaksi left on 2.2.3), a legacy invoice
+ *   (is_legacy_stock_flow, backfilled STT) reversed nothing; a journal matching neither: RAISE.
+ * The live submit refuses one invoice linking one STT line on two of its lines (2.2.3 untouched).
  * Also findValueBaselineNotes gives one row per STT movement when two invoices bill its line.
  * Fiscal year 2204.
  */
@@ -23,7 +27,8 @@ import Decimal from 'decimal.js';
 import type { Tx } from '../helpers/routeHarness';
 import { assertLedgerInvariant } from '../helpers/ledgerInvariant';
 import {
-  assertApClean, createPurchaseFlowWorld, invoiceReceipt, journalLinesByRole, receiveGoods, type PurchaseFlowWorld,
+  assertApClean, createPurchaseFlowWorld, createPurchaseLineAccount, invoiceReceipt, journalLinesByRole, receiveGoods,
+  type PurchaseFlowWorld,
 } from '../helpers/purchaseFlowFixture';
 import { systemAccounts } from '../../services/systemAccounts';
 import { cancelPurchaseInvoiceInTx } from '../../services/invoiceCancellation';
@@ -128,7 +133,90 @@ async function receipts(tx: Tx, ids: string[]) {
   }]));
 }
 
+/**
+ * Rewrites the 2.2.3 debit of the invoice's journal to `amount`, as an older submit posted it: the
+ * difference moves to a leaf expense line (the old variance) in the journal and in its ledger
+ * entries, so both stay balanced and inventory is untouched.
+ */
+async function rewriteAccrualDebit(tx: Tx, invoiceNumber: string, amount: number) {
+  const je = await tx.journalEntry.findUniqueOrThrow({ where: { entryNumber: `JV-${invoiceNumber}` }, select: { id: true, date: true, fiscalYearId: true } });
+  const accrued = (await tx.systemAccountMapping.findMany({ where: { role: 'ACCRUED_PAYABLE' }, select: { accountId: true } })).map((m) => m.accountId);
+  const line = await tx.journalItem.findFirstOrThrow({ where: { journalEntryId: je.id, accountId: { in: accrued }, debit: { gt: 0 } } });
+  const moved = new Decimal(line.debit.toString()).minus(amount);
+  const expense = await createPurchaseLineAccount(tx);
+  await tx.journalItem.update({ where: { id: line.id }, data: { debit: amount } });
+  await tx.journalItem.create({ data: { journalEntryId: je.id, accountId: expense.id, debit: moved.toNumber(), credit: 0, description: 'old variance' } });
+  const ale = await tx.accountingLedgerEntry.findFirstOrThrow({
+    where: { referenceType: 'JournalEntry', referenceId: je.id, accountId: line.accountId, debit: { gt: 0 } },
+  });
+  await tx.accountingLedgerEntry.update({ where: { id: ale.id }, data: { debit: amount } });
+  await tx.accountingLedgerEntry.create({
+    data: {
+      date: je.date, accountId: expense.id, debit: moved.toNumber(), credit: 0, referenceType: 'JournalEntry', referenceId: je.id,
+      description: 'old variance', fiscalYearId: je.fiscalYearId,
+    },
+  });
+}
+
 d('purchase partial billing migration data (E5-R12)', () => {
+  it('takes the reversed accrual from the journal: invoice quantity before d8cacfc4, 0 for legacy invoices', async () => {
+    await inWorld(async (tx, w) => {
+      // E: refaksi under 844f9c6d: 290 of 300 kg billed, 2.2.3 debited 290 x 1.000; 10.000 stays on 2.2.3.
+      const e = await receiveGoods(tx, w, { day: DAY, lines: [{ qty: 300, lockedUnitCost: 1000 }] });
+      const piE = await invoiceReceipt(tx, w, { day: DAY, lines: [{ goodsReceiptItemId: e.lines[0]!.id, qty: 290, rate: 1000 }] });
+      await rewriteAccrualDebit(tx, piE.invoiceNumber, 290_000);
+      // L: legacy invoice with a backfilled STT: the old journal never touched 2.2.3.
+      const l = await receiveGoods(tx, w, { day: DAY, lines: [{ qty: 100, lockedUnitCost: 1200 }] });
+      const piL = await invoiceReceipt(tx, w, { day: DAY, lines: [{ goodsReceiptItemId: l.lines[0]!.id, qty: 100, rate: 1200 }] });
+      await rewriteAccrualDebit(tx, piL.invoiceNumber, 0);
+      await tx.goodsReceipt.update({ where: { id: l.id }, data: { isLegacyBackfill: true } });
+      await tx.purchaseInvoice.update({ where: { id: piL.id }, data: { isLegacyStockFlow: true } });
+
+      await tx.$executeRawUnsafe(dataSql());
+
+      const lines = await invoiceLines(tx, [e.lines[0]!.id, l.lines[0]!.id]);
+      expect(lines.map(({ purchaseInvoiceId, ...x }) => ({ pi: purchaseInvoiceId, ...x }))).toEqual(expect.arrayContaining([
+        { pi: piE.id, goodsReceiptItemId: e.lines[0]!.id, isFinalBilling: true, receiptQtyCovered: '300', accrualReversed: '290000' },
+        { pi: piL.id, goodsReceiptItemId: l.lines[0]!.id, isFinalBilling: true, receiptQtyCovered: '100', accrualReversed: '0' },
+      ]));
+      for (const pi of [piE, piL]) {
+        const reversed = lines.filter((x) => x.purchaseInvoiceId === pi.id).reduce((sum, x) => sum.plus(x.accrualReversed!), new Decimal(0));
+        expect(reversed.toFixed(2)).toBe((await journalLinesByRole(tx, `JV-${pi.invoiceNumber}`, 'ACCRUED_PAYABLE')).debit.toFixed(2));
+      }
+      const stts = await receipts(tx, [e.id, l.id]);
+      expect([...stts.values()].map((x) => x.billingStatus)).toEqual(['Billed', 'Billed']);
+      await assertApClean(tx, [w.supplierA.id]);
+    });
+  });
+
+  it('raises when the 2.2.3 debit of an invoice matches neither basis, naming the invoice', async () => {
+    let invoiceNumber = '';
+    const error = await failing(async (tx, w) => {
+      const stt = await receiveGoods(tx, w, { day: DAY, lines: [{ qty: 100, lockedUnitCost: 1000 }] });
+      const pi = await invoiceReceipt(tx, w, { day: DAY, lines: [{ goodsReceiptItemId: stt.lines[0]!.id, qty: 100, rate: 1000 }] });
+      await rewriteAccrualDebit(tx, pi.invoiceNumber, 40_000);
+      invoiceNumber = pi.invoiceNumber;
+      await assertLedgerInvariant(tx, [w.item.id], { warehouses: true });
+      await tx.$executeRawUnsafe(dataSql());
+    });
+    expect(error.message).toMatch(/2\.2\.3 debit matches neither/);
+    expect(error.message).toContain(invoiceNumber);
+  });
+
+  it('the submit refuses one invoice with two lines on one STT line and leaves 2.2.3 alone', async () => {
+    await inWorld(async (tx, w) => {
+      const stt = await receiveGoods(tx, w, { day: DAY, lines: [{ qty: 1000, lockedUnitCost: 5000 }] });
+      const gri = stt.lines[0]!.id;
+      const half = { goodsReceiptItemId: gri, qty: 500, rate: 5000 };
+      await expect(invoiceReceipt(tx, w, { day: DAY, lines: [half, half] }))
+        .rejects.toMatchObject({ code: 'PI_DUPLICATE_RECEIPT_LINE' });
+      expect(await tx.purchaseInvoiceItem.count({ where: { goodsReceiptItemId: gri } })).toBe(0);
+      const accrued = await journalLinesByRole(tx, `JV-${stt.sttNumber}`, 'ACCRUED_PAYABLE');
+      expect(accrued.credit.toFixed(2)).toBe('5000000.00');
+      await assertApClean(tx, [w.supplierA.id]);
+    });
+  });
+
   it('backfills covered quantity, reversed accrual, qty_invoiced and billing_status; a second run changes nothing', async () => {
     await inWorld(async (tx, w) => {
       // A: two lines, only the first billed -> Partial.

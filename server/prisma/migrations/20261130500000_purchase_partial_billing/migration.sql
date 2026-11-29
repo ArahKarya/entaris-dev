@@ -95,17 +95,65 @@ BEGIN
     RAISE EXCEPTION 'purchase_partial_billing: STT line(s) on more than one active purchase invoice: %', bad;
   END IF;
 
-  -- (2) Each invoice line of an active invoice on an STT line billed it whole: the old submit
-  -- reversed sttQty x locked cost rounded to 2 places (refaksi included), so the line covers the
-  -- STT quantity and is final.
+  -- (2) Each invoice line of an active invoice on an STT line billed it whole, so it covers the STT
+  -- quantity and is final. accrual_reversed is what its journal (JV-<invoice number>) actually
+  -- debited on 2.2.3, which three generations of the submit wrote differently:
+  --   - since d8cacfc4 (2026-05-22): STT quantity x locked cost, rounded to 2 places (refaksi included);
+  --   - 844f9c6d to d8cacfc4: invoice line quantity (after refaksi) x locked cost; the refaksi part
+  --     of the accrual stayed on 2.2.3;
+  --   - legacy invoices (is_legacy_stock_flow, their STT made by backfill-stt-from-pi with
+  --     is_legacy_backfill): DR Persediaan / CR Hutang Usaha, nothing on 2.2.3, so 0.
+  -- Per invoice, the basis whose total equals the 2.2.3 debit of its journal is taken (2.2.3 = the
+  -- accounts mapped to ACCRUED_PAYABLE now or moved off it). An invoice that matches neither stops
+  -- the migration: the accountant settles it.
+  DROP TABLE IF EXISTS pg_temp.purchase_partial_billing_lines;
+  CREATE TEMP TABLE purchase_partial_billing_lines ON COMMIT DROP AS
+    SELECT pii."id", pi."id" AS pi_id, pi."invoice_number", gri."quantity" AS stt_qty,
+           CASE WHEN gr."is_legacy_backfill" OR pi."is_legacy_stock_flow" THEN 0
+                ELSE ROUND(gri."quantity" * gri."locked_unit_cost", 2) END AS by_stt,
+           CASE WHEN gr."is_legacy_backfill" OR pi."is_legacy_stock_flow" THEN 0
+                ELSE ROUND(pii."quantity" * gri."locked_unit_cost", 2) END AS by_invoice,
+           NULL::text AS basis
+      FROM "purchase_invoice_items" pii
+      JOIN "purchase_invoices" pi ON pi."id" = pii."purchase_invoice_id" AND pi."status"::text <> 'Cancelled'
+      JOIN "goods_receipt_items" gri ON gri."id" = pii."goods_receipt_item_id"
+      JOIN "goods_receipts" gr ON gr."id" = gri."goods_receipt_id"
+     WHERE pii."receipt_qty_covered" IS NULL;
+
+  UPDATE purchase_partial_billing_lines l
+     SET basis = c.basis
+    FROM (
+      SELECT t.pi_id,
+             CASE WHEN COALESCE(p.amount, 0) = SUM(t.by_stt) THEN 'stt'
+                  WHEN COALESCE(p.amount, 0) = SUM(t.by_invoice) THEN 'invoice' END AS basis
+        FROM purchase_partial_billing_lines t
+        LEFT JOIN (
+          SELECT je."entry_number", SUM(ja."debit" - ja."credit") AS amount
+            FROM "journal_entries" je
+            JOIN "journal_entry_accounts" ja ON ja."journal_entry_id" = je."id"
+           WHERE je."status"::text <> 'Cancelled'
+             AND ja."account_id" IN (SELECT "account_id" FROM "system_account_mappings" WHERE "role" = 'ACCRUED_PAYABLE'
+                                     UNION SELECT "from_account_id" FROM "system_account_role_moves" WHERE "role" = 'ACCRUED_PAYABLE')
+           GROUP BY je."entry_number"
+        ) p ON p."entry_number" = 'JV-' || t."invoice_number"
+       GROUP BY t.pi_id, p.amount
+    ) c
+   WHERE c.pi_id = l.pi_id;
+
+  SELECT string_agg(DISTINCT "invoice_number", ', ' ORDER BY "invoice_number")
+    INTO bad
+    FROM purchase_partial_billing_lines
+   WHERE basis IS NULL;
+  IF bad IS NOT NULL THEN
+    RAISE EXCEPTION 'purchase_partial_billing: purchase invoice(s) whose 2.2.3 debit matches neither STT quantity nor invoice quantity x locked cost: %', bad;
+  END IF;
+
   UPDATE "purchase_invoice_items" pii
      SET "is_final_billing" = true,
-         "receipt_qty_covered" = gri."quantity",
-         "accrual_reversed" = ROUND(gri."quantity" * gri."locked_unit_cost", 2)
-    FROM "goods_receipt_items" gri, "purchase_invoices" pi
-   WHERE gri."id" = pii."goods_receipt_item_id"
-     AND pi."id" = pii."purchase_invoice_id" AND pi."status"::text <> 'Cancelled'
-     AND pii."receipt_qty_covered" IS NULL;
+         "receipt_qty_covered" = l.stt_qty,
+         "accrual_reversed" = CASE l.basis WHEN 'stt' THEN l.by_stt ELSE l.by_invoice END
+    FROM purchase_partial_billing_lines l
+   WHERE l."id" = pii."id";
 
   -- (3) qty_invoiced = Σ receipt_qty_covered of the active invoice lines of each STT line.
   UPDATE "goods_receipt_items" gri
@@ -121,14 +169,14 @@ BEGIN
    WHERE s."id" = gri."id" AND gri."qty_invoiced" IS DISTINCT FROM s.qty;
 
   -- (4) billing_status of each STT from its lines (receiptBillingStatus in
-  -- services/purchaseBilling.ts): Unbilled when no line is invoiced, Billed when some line is and
-  -- no line has a remainder (quantity − qty_invoiced − qty_returned_unbilled), Partial otherwise.
+  -- services/purchaseBilling.ts): Billed when no line has a remainder (quantity − qty_invoiced −
+  -- qty_returned_unbilled), invoiced or not, Unbilled when no line is invoiced, Partial otherwise.
   UPDATE "goods_receipts" gr
      SET "billing_status" = s.status::"GoodsReceiptBillingStatus"
     FROM (
       SELECT g."goods_receipt_id" AS id,
-             CASE WHEN bool_and(g."qty_invoiced" <= 0) THEN 'Unbilled'
-                  WHEN bool_and(g."quantity" - g."qty_invoiced" - g."qty_returned_unbilled" <= 0) THEN 'Billed'
+             CASE WHEN bool_and(g."quantity" - g."qty_invoiced" - g."qty_returned_unbilled" <= 0) THEN 'Billed'
+                  WHEN bool_and(g."qty_invoiced" <= 0) THEN 'Unbilled'
                   ELSE 'Partial' END AS status
         FROM "goods_receipt_items" g
        GROUP BY g."goods_receipt_id"

@@ -1,9 +1,10 @@
 import { describe, expect, it } from 'vitest';
 import Decimal from 'decimal.js';
 import {
-  PI_RECEIPT_LINE_BILLED, planReceiptBilling, receiptBillingStatus, receiptLineAccrual, receiptLineBillingStatus,
-  unbilledRemainder, type ReceiptBillingInput,
+  PI_DUPLICATE_RECEIPT_LINE, PI_RECEIPT_LINE_BILLED, assertNoRepeatedReceiptLine, planReceiptBilling, receiptBillingStatus,
+  receiptLineAccrual, receiptLineBillingStatus, repeatedReceiptLineIds, unbilledRemainder, type ReceiptBillingInput,
 } from '../purchaseBilling';
+import { CreatePurchaseInvoiceSchema } from '../../utils/schemas';
 
 const D = (v: Decimal.Value) => new Decimal(v);
 
@@ -107,7 +108,9 @@ describe('billing status (E5-R12)', () => {
 
   it('per line: Unbilled, Partial, Billed', () => {
     expect(receiptLineBillingStatus(q(1000, 0))).toBe('Unbilled');
-    expect(receiptLineBillingStatus(q(1000, 0, 1000))).toBe('Unbilled');
+    // Fully returned from the STT before billing: nothing left to bill, so closed (not billable).
+    expect(receiptLineBillingStatus(q(1000, 0, 1000))).toBe('Billed');
+    expect(receiptLineBillingStatus(q(1000, 0, 400))).toBe('Unbilled');
     expect(receiptLineBillingStatus(q(1000, 600))).toBe('Partial');
     expect(receiptLineBillingStatus(q(1000, 600, 400))).toBe('Billed');
     expect(receiptLineBillingStatus(q(1000, 1000))).toBe('Billed');
@@ -121,5 +124,30 @@ describe('billing status (E5-R12)', () => {
     expect(receiptBillingStatus([q(10, 10), q(5, 5)])).toBe('Billed');
     // A line returned whole from the STT leaves nothing to bill there.
     expect(receiptBillingStatus([q(10, 10), q(5, 0, 5)])).toBe('Billed');
+    // Every line returned whole from the STT, nothing invoiced: closed, so it leaves /pending.
+    expect(receiptBillingStatus([q(10, 0, 10), q(5, 0, 5)])).toBe('Billed');
+    expect(receiptBillingStatus([q(10, 0, 10), q(5, 0)])).toBe('Unbilled');
+  });
+});
+
+describe('one invoice line per STT line within an invoice (E5-R12)', () => {
+  const GRI = '6f1c1d3e-1a2b-4c3d-8e9f-0a1b2c3d4e5f';
+  const OTHER = '7a2d2e4f-2b3c-4d5e-9f0a-1b2c3d4e5f60';
+
+  it('names the STT lines linked by more than one line; service lines and distinct links pass', () => {
+    expect(repeatedReceiptLineIds([{ goodsReceiptItemId: GRI }, { goodsReceiptItemId: OTHER }, { goodsReceiptItemId: null }, {}])).toEqual([]);
+    expect(repeatedReceiptLineIds([{ goodsReceiptItemId: GRI }, { goodsReceiptItemId: OTHER }, { goodsReceiptItemId: GRI }])).toEqual([GRI]);
+    expect(() => assertNoRepeatedReceiptLine([{ goodsReceiptItemId: GRI }, { goodsReceiptItemId: GRI }]))
+      .toThrow(expect.objectContaining({ code: PI_DUPLICATE_RECEIPT_LINE, status: 400 }));
+    expect(() => assertNoRepeatedReceiptLine([{ goodsReceiptItemId: GRI }, { goodsReceiptItemId: OTHER }])).not.toThrow();
+  });
+
+  it('CreatePurchaseInvoiceSchema refuses two lines on one STT line', () => {
+    const line = { itemName: 'Gabah', quantity: 500, rate: 5000, goodsReceiptItemId: GRI };
+    const body = { date: '2204-03-10', partyId: 'sup-1', items: [line, line] };
+    const result = CreatePurchaseInvoiceSchema.safeParse(body);
+    expect(result.success).toBe(false);
+    expect(result.error?.issues.map((i) => i.path.join('.'))).toEqual(['items.0.goodsReceiptItemId', 'items.1.goodsReceiptItemId']);
+    expect(CreatePurchaseInvoiceSchema.safeParse({ ...body, items: [line, { ...line, goodsReceiptItemId: OTHER }] }).success).toBe(true);
   });
 });

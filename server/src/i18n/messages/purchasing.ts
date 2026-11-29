@@ -129,4 +129,5 @@ export const PURCHASING_MESSAGES: MessageDictionary = {
   "Baris biaya perolehan \"{0}\" belum bisa direvisi harganya. Batalkan Invoice lalu buat ulang.": "The price of landed-cost line \"{0}\" cannot be revised yet. Cancel the Invoice and create it again.",
   // partial billing (E5-R12): services/purchaseBilling.ts
   "Baris STT ini sudah tidak punya sisa yang bisa ditagih.": "This goods receipt line has nothing left to bill.",
+  "Satu baris STT hanya boleh ditagih oleh satu baris Invoice.": "A goods receipt line can be billed by only one line of an Invoice.",
 };

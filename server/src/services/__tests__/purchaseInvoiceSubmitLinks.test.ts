@@ -54,6 +54,26 @@ async function captureCreate(input: SubmitPurchaseInvoiceInput, grItems: ReturnT
 const base = { date: '2026-10-10', partyId: 'sup-1' };
 const sttLine = (gri: string) => ({ itemName: 'Gabah', inventoryItemId: 'inv-1', quantity: 10, rate: 100, goodsReceiptItemId: gri });
 
+describe('submitPurchaseInvoiceInTx refuses one STT line twice in one invoice (E5-R12)', () => {
+  it('throws PI_DUPLICATE_RECEIPT_LINE before any lock, read or write', async () => {
+    const create = vi.fn();
+    const queryRaw = vi.fn(async () => []);
+    const tx = {
+      $queryRaw: queryRaw,
+      party: { findUnique: vi.fn(async () => ({ id: 'sup-1', isActive: true })) },
+      goodsReceiptItem: { findMany: vi.fn(async () => [grItem('gri-1', 'gr-1', null)]) },
+      purchaseInvoiceItem: { groupBy: vi.fn(async () => []) },
+      purchaseInvoice: { create },
+    } as unknown as Parameters<typeof submitPurchaseInvoiceInTx>[0];
+    // Two halves of one 10 kg STT line: within the remainder together, yet each would reverse its whole accrual.
+    const half = { ...sttLine('gri-1'), quantity: 5 };
+    await expect(submitPurchaseInvoiceInTx(tx, { ...base, items: [half, half] }, 'user-1'))
+      .rejects.toMatchObject({ code: 'PI_DUPLICATE_RECEIPT_LINE', status: 400 });
+    expect(queryRaw).not.toHaveBeenCalled();
+    expect(create).not.toHaveBeenCalled();
+  });
+});
+
 describe('submitPurchaseInvoiceInTx document links', () => {
   it('sets purchaseOrderId when every billed STT belongs to one PO', async () => {
     const data = await captureCreate(

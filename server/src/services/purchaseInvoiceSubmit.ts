@@ -17,6 +17,7 @@ import {
 import { lockPurchaseOrderLines } from './purchasing/purchaseOrderLocks';
 import { planPurchaseInvoiceLines } from './purchaseInvoiceLineAccounts';
 import { assertJournalLines } from '../utils/journalLineRules';
+import { assertNoRepeatedReceiptLine } from './purchaseBilling';
 
 type Tx = Prisma.TransactionClient;
 
@@ -105,6 +106,8 @@ export async function submitPurchaseInvoiceInTx(
   const sttItemIds = body.items
     .map((i) => i.goodsReceiptItemId)
     .filter((id): id is string => !!id);
+  // Before the locks: a queued payload approved now skips the schema rule.
+  assertNoRepeatedReceiptLine(body.items);
   const sttItemMap = new Map<string, any>();
   if (sttItemIds.length > 0) {
     // Lock the STT headers before reading them: a concurrent STT cancel holds the same row lock,
