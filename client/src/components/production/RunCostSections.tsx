@@ -140,6 +140,12 @@ interface HppSummaryProps {
   autoHpp: number;
   hppOverride: string;
   onHppOverride: (v: string) => void;
+  /** production.hpp_override: may set the HPP by hand (E6-R7). A stored override stays removable without it. */
+  canOverride: boolean;
+  /** The run values its main outputs by hand (override or typed price): the reason is required. */
+  manualValuation: boolean;
+  reason: string;
+  onReason: (v: string) => void;
 }
 
 export function RunHppSummary(p: HppSummaryProps) {
@@ -173,6 +179,7 @@ export function RunHppSummary(p: HppSummaryProps) {
           <Checkbox
             id="run-hpp-override"
             checked={p.hasOverride}
+            disabled={!p.canOverride && !p.hasOverride}
             onCheckedChange={(v) => p.onHppOverride(v === true ? String(p.autoHpp.toFixed(4)) : '')}
           />
           <Label htmlFor="run-hpp-override" className="cursor-pointer text-xs font-normal text-muted-foreground">
@@ -190,6 +197,20 @@ export function RunHppSummary(p: HppSummaryProps) {
           />
         )}
       </div>
+      <p className="text-xs text-muted-foreground">
+        {p.canOverride ? t('runCostSections.hppManualHint') : t('runCostSections.hppOverrideNoRight')}
+      </p>
+      {p.manualValuation && (
+        <Field label={t('runCostSections.hppReason')} required>
+          <Textarea
+            value={p.reason}
+            onChange={(e) => p.onReason(e.target.value)}
+            placeholder={t('runCostSections.hppReasonPlaceholder')}
+            rows={2}
+            maxLength={500}
+          />
+        </Field>
+      )}
     </section>
   );
 }

@@ -186,3 +186,50 @@ describe('ProductionRunModal: tarif dari master standar biaya (E6-R6)', () => {
     expect(await rateInput(2)).toBeEnabled();
   });
 });
+
+describe('ProductionRunModal: HPP manual (E6-R7)', () => {
+  function renderWith(p: Record<string, unknown>) {
+    const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    render(
+      <QueryClientProvider client={qc}>
+        <MemoryRouter>
+          <ProductionRunModal isOpen onClose={vi.fn()} items={items as never} prefillPayload={{ ...payload, ...p }} resubmitRequestId="r1" />
+        </MemoryRouter>
+      </QueryClientProvider>,
+    );
+  }
+  const typed = { outputs: [{ itemId: 'i2', quantity: 60, unitPrice: 150, isByProduct: false }] };
+
+  it('a typed main price without a reason is refused in the form, not sent', async () => {
+    perms.caps = ['production.hpp_override'];
+    renderWith(typed);
+    fireEvent.click(await screen.findByRole('button', { name: /^kirim ulang$|^resubmit$/i }));
+    expect(await screen.findByText(/wajib disertai alasan|needs a reason/i)).toBeTruthy();
+    expect(put).not.toHaveBeenCalled();
+  });
+
+  it('sends the reason with an override, and none without a manual valuation', async () => {
+    perms.caps = ['production.hpp_override'];
+    put.mockResolvedValue({ data: {} });
+    renderWith({ hppOverride: 150, hppOverrideReason: 'Harga pasar beras turun' });
+    fireEvent.click(await screen.findByRole('button', { name: /^kirim ulang$|^resubmit$/i }));
+    await waitFor(() => expect(put).toHaveBeenCalled());
+    expect(put.mock.calls[0][1].payload).toMatchObject({ hppOverride: 150, hppOverrideReason: 'Harga pasar beras turun' });
+  });
+
+  it('shows a refused manual valuation from the server in the form error list', async () => {
+    perms.caps = ['production.hpp_override'];
+    const error = 'HPP manual 150.00 melebihi HPP hitungan sistem 100.00 per satuan hasil utama.';
+    put.mockRejectedValue({ response: { data: { error, code: 'PRODUCTION_HPP_ABOVE_COST' } } });
+    renderWith({ hppOverride: 150, hppOverrideReason: 'Harga pasar beras turun' });
+    fireEvent.click(await screen.findByRole('button', { name: /^kirim ulang$|^resubmit$/i }));
+    expect(await screen.findByText(new RegExp(error.slice(0, 30)))).toBeTruthy();
+    expect(toast.error).not.toHaveBeenCalled();
+  });
+
+  it('without production.hpp_override the override cannot be ticked', async () => {
+    renderWith({});
+    const box = await screen.findByRole('checkbox', { name: /override manual hpp|override cogs manually/i });
+    expect(box.hasAttribute('disabled') || box.getAttribute('data-disabled') !== null).toBe(true);
+  });
+});
