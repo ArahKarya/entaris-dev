@@ -231,7 +231,7 @@ router.get('/requests/:id/context', async (req: AuthRequest, res) => {
     }
     res.json({
       sttLines, stts, requestAttachments: requestAtt, supplier, priceHistory,
-      party: lookups.party, items: lookups.items, costStandards: lookups.costStandards, piTotals, piMatch,
+      party: lookups.party, items: lookups.items, costStandards: lookups.costStandards, accounts: lookups.accounts, piTotals, piMatch,
       comparison: buildApprovalComparison(request),
     });
   } catch (error) {

@@ -8,11 +8,13 @@ import { Plus, Trash2 } from 'lucide-react';
 import { NumberInput } from '@/components/ui/number-input';
 import { Input } from '@/components/ui/input';
 import { Button } from '@/components/ui/button';
+import { Checkbox } from '@/components/ui/checkbox';
 import { formatRupiah } from '@/lib/format';
 import { cn } from '@/lib/utils';
-import { OptionPicker } from '@/components/purchase-cash/OptionPicker';
+import { OptionPicker, type PickerOption } from '@/components/purchase-cash/OptionPicker';
 import { WarehouseField } from '@/components/purchase-cash/WarehouseField';
 import type { InvoiceItem, LineCalc } from './invoice-item';
+import { accountAllowed, type LandedPlan } from './invoice-line-accounts';
 
 interface InventoryOption {
   id: string;
@@ -24,11 +26,15 @@ interface InvoiceLineEditorProps {
   items: InvoiceItem[];
   lineCalcs: LineCalc[];
   inventoryItems: InventoryOption[] | undefined;
-  onUpdate: (index: number, field: keyof InvoiceItem, value: string | number) => void;
+  onUpdate: (index: number, field: keyof InvoiceItem, value: string | number | boolean) => void;
   onSelectInventory: (index: number, inventoryId: string) => void;
   onRemove: (index: number) => void;
   onAddMaterial: () => void;
   onAddService: () => void;
+  /** Accounts a line without item may take (GET /coa/flat?rule=purchase_line); null while loading. */
+  accountOptions: PickerOption[] | null;
+  /** Kinds and landed-cost shares of the lines (planLandedCost). */
+  landed: Pick<LandedPlan, 'hasReceipt' | 'kinds' | 'shares'>;
 }
 
 const numCls = 'num h-10 text-right md:h-9';
@@ -63,8 +69,11 @@ export function InvoiceLineEditor({
   onRemove,
   onAddMaterial,
   onAddService,
+  accountOptions,
+  landed,
 }: InvoiceLineEditorProps) {
   const { t } = useTranslation('purchasing');
+  const allowedIds = accountOptions ? new Set(accountOptions.map((o) => o.value)) : null;
   const clampPct = (v: string) => Math.max(0, Math.min(100, Number(v)));
   return (
     <section aria-labelledby="pi-items-title" className="space-y-3">
@@ -90,6 +99,10 @@ export function InvoiceLineEditor({
           const fromStt = !!item.goodsReceiptItemId;
           const n = idx + 1;
           const k = item.id;
+          const kind = landed.kinds[idx];
+          // A service, or goods by name only: booked to its own account or spread as landed cost (E5-R10).
+          const needsAccount = (kind === 'account' || kind === 'landed') && (isService || item.itemName.trim().length > 0);
+          const share = landed.shares[idx];
           return (
             <li
               key={k}
@@ -151,6 +164,11 @@ export function InvoiceLineEditor({
                       }))}
                     />
                     {fromStt && <p className="text-xs text-muted-foreground">{t('lineEditor.fromSttLocked')}</p>}
+                    {fromStt && share !== null && share !== 0 && (
+                      <p className="text-xs text-muted-foreground">
+                        {t('lineEditor.landedShare', { amount: formatRupiah(share) })}
+                      </p>
+                    )}
                     {!item.inventoryItemId && !fromStt && (
                       <Input
                         aria-label={t('lineEditor.manualNameRow', { n })}
@@ -199,6 +217,19 @@ export function InvoiceLineEditor({
                   )}
                 </Cell>
               </div>
+
+              {needsAccount && (
+                <LineAccountField
+                  item={item}
+                  n={n}
+                  landedCost={kind === 'landed'}
+                  hasReceipt={landed.hasReceipt}
+                  accountOptions={accountOptions}
+                  invalid={!!item.accountId && !accountAllowed(item.accountId, allowedIds)}
+                  onAccount={(v) => onUpdate(idx, 'accountId', v)}
+                  onLanded={(v) => onUpdate(idx, 'isLandedCost', v)}
+                />
+              )}
 
               <div className="grid grid-cols-2 gap-3 sm:grid-cols-4 lg:grid-cols-7">
                 {!isService && (
@@ -282,5 +313,63 @@ export function InvoiceLineEditor({
         })}
       </ul>
     </section>
+  );
+}
+
+interface LineAccountFieldProps {
+  item: InvoiceItem;
+  n: number;
+  landedCost: boolean;
+  hasReceipt: boolean;
+  accountOptions: PickerOption[] | null;
+  /** The picked account is not one PURCHASE_LINE_RULE accepts (e.g. Persediaan on an old invoice). */
+  invalid: boolean;
+  onAccount: (accountId: string) => void;
+  onLanded: (landed: boolean) => void;
+}
+
+/** Account picker and landed-cost mark of a line without inventory item (E5-R10). */
+function LineAccountField({ item, n, landedCost, hasReceipt, accountOptions, invalid, onAccount, onLanded }: LineAccountFieldProps) {
+  const { t } = useTranslation('purchasing');
+  const k = item.id;
+  const hintId = `pi-landed-hint-${k}`;
+  return (
+    <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+      {landedCost ? (
+        <p className="self-center text-xs text-muted-foreground">{t('lineEditor.landedSpread')}</p>
+      ) : (
+        <Cell label={t('lineEditor.accountRequired')} htmlFor={`pi-acc-${k}`}>
+          <OptionPicker
+            id={`pi-acc-${k}`}
+            aria-label={t('lineEditor.accountRow', { n })}
+            aria-invalid={invalid || undefined}
+            aria-required
+            value={item.accountId}
+            onChange={onAccount}
+            options={accountOptions ?? []}
+            loading={accountOptions === null}
+            searchable
+            placeholder={t('lineEditor.pickAccount')}
+          />
+          <p className={cn('text-xs', invalid ? 'text-danger-text' : 'text-muted-foreground')}>
+            {invalid ? t('lineEditor.accountInvalid') : t('lineEditor.accountHint')}
+          </p>
+        </Cell>
+      )}
+      <div className="flex flex-col justify-center gap-1">
+        <label className="flex min-h-11 cursor-pointer items-center gap-2 text-sm text-foreground has-disabled:cursor-not-allowed has-disabled:opacity-60 sm:min-h-0">
+          <Checkbox
+            aria-describedby={hintId}
+            checked={landedCost}
+            disabled={!hasReceipt}
+            onCheckedChange={(v) => onLanded(v === true)}
+          />
+          {t('lineEditor.landedCost')}
+        </label>
+        <p id={hintId} className="text-xs text-muted-foreground">
+          {hasReceipt ? t('lineEditor.landedCostHint') : t('lineEditor.landedCostNeedsReceipt')}
+        </p>
+      </div>
+    </div>
   );
 }

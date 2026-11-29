@@ -126,6 +126,7 @@
       "warnCancelled": "{{stt}} berstatus DIBATALKAN",
       "warnQtyMismatch": "{{stt}}: diterima {{received}} + refaksi {{refaksi}} ≠ STT {{sttQty}}",
       "warnNoStt": "{{item}}: tidak terhubung STT",
+      "warnNoAccount": "{{item}}: tanpa barang dan belum memilih akun",
       "totalReceived": "Total Diterima",
       "truckRefaksi": "truk {{truck}} · refaksi {{refaksi}}",
       "avgPrice": "Harga Rata² / kg",
@@ -172,6 +173,9 @@
       "lineDiscountIncluded": "termasuk potongan baris",
       "headerDiscountMismatch": "Potongan header tidak sama dengan jumlah potongan per baris. Pengajuan ini akan ditolak saat disetujui; minta revisi dan isi potongan di baris item.",
       "otherCosts": "Biaya Lain",
+      "lineAccount": "Akun: {{account}}",
+      "lineLanded": "Biaya perolehan (dibagi ke baris STT)",
+      "otherCostsLanded": "dibagi ke baris STT sebagai biaya perolehan",
       "grandTotal": "Grand Total",
       "estimate": "(estimasi)",
       "matchNote": {

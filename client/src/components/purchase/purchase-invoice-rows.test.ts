@@ -120,4 +120,18 @@ describe('toPurchaseInvoicePrefill', () => {
     const prefill = toPurchaseInvoicePrefill({ items: rows }, { keepLinks: false, newId: () => 'x' });
     expect(prefill.items[0]).toMatchObject({ itemType: 'service', timbanganDiterima: 3 });
   });
+
+  it('carries the account and landed mark of lines without item, and the account of biayaLain (E5-R10)', () => {
+    const rows = [
+      { ...items[0], accountId: 'acc-inventory', isLandedCost: true },
+      { itemName: 'Servis mesin', itemType: 'service', quantity: '1', rate: '5000000', accountId: 'acc-6-1' },
+      { itemName: 'Angkut', itemType: 'service', quantity: '1', rate: '3000000', isLandedCost: true },
+    ];
+    const prefill = toPurchaseInvoicePrefill({ biayaLain: '25000', biayaLainAccountId: 'acc-6-9', items: rows }, { keepLinks: true, newId: () => 'x' });
+    expect(prefill.biayaLainAccountId).toBe('acc-6-9');
+    // A receipt line takes the STT item's account on the server: nothing to carry.
+    expect(prefill.items[0]).toMatchObject({ accountId: '', isLandedCost: false });
+    expect(prefill.items[1]).toMatchObject({ accountId: 'acc-6-1', isLandedCost: false });
+    expect(prefill.items[2]).toMatchObject({ accountId: '', isLandedCost: true });
+  });
 });

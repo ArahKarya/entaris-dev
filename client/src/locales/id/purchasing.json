@@ -63,6 +63,7 @@
     "targetWarehouse": "Gudang Tujuan",
     "pickWarehouse": "Pilih gudang...",
     "fromSttLocked": "Barang dan gudang mengikuti STT.",
+    "landedShare": "Biaya perolehan dari baris lain: {{amount}}",
     "vehicleNo": "No. Mobil",
     "notes": "Catatan",
     "quality": "Kualitas",
@@ -77,7 +78,16 @@
     "unitPriceRow": "Harga per unit baris {{n}}",
     "vatPct": "PPN %",
     "pphPct": "PPh %",
-    "deduction": "Potongan (Rp)"
+    "deduction": "Potongan (Rp)",
+    "accountRequired": "Akun *",
+    "accountRow": "Akun baris {{n}}",
+    "pickAccount": "Pilih akun beban atau biaya dibayar dimuka...",
+    "accountHint": "Akun beban atau biaya dibayar dimuka. Baris tanpa barang tidak masuk Persediaan.",
+    "accountInvalid": "Akun ini tidak bisa dipakai baris Invoice pembelian. Pilih akun beban atau biaya dibayar dimuka.",
+    "landedCost": "Biaya perolehan",
+    "landedCostHint": "Dibagi ke baris dari STT menurut DPP (harga x qty − potongan) dan masuk ke harga barangnya.",
+    "landedCostNeedsReceipt": "Hanya untuk Invoice yang memuat baris dari STT. Tanpa STT, pilih akun.",
+    "landedSpread": "Biaya perolehan: dibagi ke baris dari STT menurut DPP, tanpa akun sendiri."
   },
   "invoiceExport": {
     "overdueStatus": "{{status}} (Jatuh Tempo)",
@@ -289,6 +299,8 @@
     "footerTotal": "Total: {{amount}}",
     "footerOrphan": "Bahan baku harus via STT. Lihat peringatan di atas.",
     "footerIncomplete": "Lengkapi supplier & minimal 1 item",
+    "footerAccount": "Pilih akun untuk setiap baris tanpa barang dan untuk biaya lain.",
+    "footerLandedNoBasis": "Biaya perolehan tidak bisa dibagi: baris dari STT belum punya DPP (harga x qty − potongan).",
     "submit": "Simpan Invoice",
     "supplier": "Supplier",
     "supplierPlaceholder": "Pilih Supplier",
@@ -315,6 +327,8 @@
     "itemSubtotal": "Subtotal Item",
     "otherCosts": "Biaya Lain",
     "otherCostsHint": "Boleh negatif untuk potong tagihan",
+    "otherCostsAccount": "Akun biaya lain *",
+    "otherCostsLanded": "Biaya lain dibagi ke baris dari STT sebagai biaya perolehan.",
     "total": "Total",
     "orphan": {
       "title": "Bahan baku harus via STT / BPB",

@@ -72,6 +72,12 @@ function DetailContent({
   const isPO = detailReq.documentType === 'PurchaseOrder';
   const isEdit = isEditApprovalType(detailReq.documentType);
   const piItems: any[] = p.items ?? [];
+  // Account of a purchase invoice line without item, or of biayaLain (E5-R10), from the context lookups.
+  const accountLabel = (id: unknown): string | null => {
+    if (typeof id !== 'string' || !id) return null;
+    const acc = detailCtx?.accounts?.[id];
+    return acc ? `${acc.accountNumber} · ${acc.name}` : id;
+  };
   const inputs: any[] = p.inputs ?? [];
   const outputs: any[] = p.outputs ?? [];
   // As approving costs them: a line citing a standard at the standard's current numbers (E6-R6).
@@ -365,6 +371,8 @@ function DetailContent({
                     }),
                   );
                 if (!it.goodsReceiptItemId && it.inventoryItemId) warn.push(t('detail.invoice.warnNoStt', { item: it.itemName }));
+                if (!it.goodsReceiptItemId && !it.inventoryItemId && !it.isLandedCost && !it.accountId)
+                  warn.push(t('detail.invoice.warnNoAccount', { item: it.itemName }));
               }
               return (
                 <>
@@ -468,6 +476,11 @@ function DetailContent({
                             <td className="px-2 py-2">
                               <div className="font-medium text-foreground">{it.itemName ?? '—'}</div>
                               {it.warehouseId && <div className="text-xs text-muted-foreground">{warehouseMap[it.warehouseId] ?? t('detail.deliveryOrder.warehouseFallback')}</div>}
+                              {!it.goodsReceiptItemId && !it.inventoryItemId && (it.isLandedCost ? (
+                                <div className="text-xs text-info-text">{t('detail.invoice.lineLanded')}</div>
+                              ) : accountLabel(it.accountId) && (
+                                <div className="text-xs text-muted-foreground">{t('detail.invoice.lineAccount', { account: accountLabel(it.accountId) })}</div>
+                              ))}
                             </td>
                             <td className="px-2 py-2 whitespace-nowrap text-muted-foreground">{it.nomorMobil ?? '—'}</td>
                             <td className="px-2 py-2 text-right tabular-nums">{it.kualitas ?? '—'}</td>
@@ -588,7 +601,14 @@ function DetailContent({
               )}
               {(pi?.biayaLain ?? 0) !== 0 && (
                 <div className="flex justify-between">
-                  <span className="text-muted-foreground">{t('detail.invoice.otherCosts')}</span>
+                  <span className="text-muted-foreground">
+                    {t('detail.invoice.otherCosts')}
+                    <span className="block text-xs">
+                      {accountLabel(p.biayaLainAccountId)
+                        ? t('detail.invoice.lineAccount', { account: accountLabel(p.biayaLainAccountId) })
+                        : piItems.some((it) => it.goodsReceiptItemId) && t('detail.invoice.otherCostsLanded')}
+                    </span>
+                  </span>
                   <span className="font-mono tabular-nums">{formatRupiah(pi?.biayaLain ?? 0)}</span>
                 </div>
               )}
