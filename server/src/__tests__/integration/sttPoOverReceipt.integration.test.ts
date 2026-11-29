@@ -9,7 +9,8 @@
  *   audit_trail row per PO line (remaining, excess, reason); a short reason -> 400; a role without
  *   approval.bypass -> 403 with a reason, 400 GR_OVER_RECEIPT without;
  * - a PO line of another item -> GR_PO_ITEM_MISMATCH, another unit -> GR_PO_UNIT_MISMATCH; a PO line
- *   without an item takes any item in its unit and is logged (owner decision #4);
+ *   without an item takes any item in its unit and is logged (owner decision #4); a line that resolves
+ *   to no PO line (item outside the PO, or only a PO line without an item) -> GR_PO_LINE_REQUIRED;
  * - the request body is not mutated by the PO-line auto link; STT cancel gives the qty back.
  *
  * Races (committed fixtures in fiscal year 2133, deleted after; pattern of
@@ -85,7 +86,7 @@ import { derivePurchaseOrderReceiptStatus } from '../../services/purchaseOrderRu
 import { submitGoodsReceiptInTx, type SubmitGoodsReceiptInput } from '../../services/goodsReceiptSubmit';
 import {
   GR_OVER_RECEIPT, GR_OVER_RECEIPT_AUDIT_ACTION, GR_OVER_RECEIPT_FORBIDDEN, GR_PO_ITEM_MISMATCH, GR_PO_LINE_WITHOUT_ITEM_AUDIT_ACTION,
-  GR_PO_UNIT_MISMATCH,
+  GR_PO_LINE_REQUIRED, GR_PO_UNIT_MISMATCH,
 } from '../../services/purchasing/receiptPoCheck';
 
 const hasDb = !!process.env.DATABASE_URL;
@@ -297,6 +298,38 @@ d('STT against the PO quantity, item and unit (rollback)', () => {
       const audit = await tx.auditLog.findMany({ where: { action: GR_PO_LINE_WITHOUT_ITEM_AUDIT_ACTION, entityId: free } });
       expect(audit).toHaveLength(1);
       expect(audit[0].newValues).toMatchObject({ goodsReceiptId: anyItem.body.id, inventoryItemId: other.id, poNumber: po.poNumber });
+      return [other.id];
+    });
+  });
+
+  it('a line on a PO STT that resolves to no PO line is refused: item outside the PO, or only a PO line without an item', async () => {
+    await inWorld(async (tx, w, a) => {
+      vi.stubEnv('RECEIPT_OVER_TOLERANCE_PCT', '0');
+      const other = await tx.inventoryItem.create({ data: { code: `IT-PO-OUT-${tag()}`, name: `Beras luar PO ${tag()}`, unit: 'Kg', isActive: true } });
+      await seedStock(tx, { itemId: other.id, warehouseId: w.warehouse.id, qty: 100, avg: 9_000, date: day('01-02'), fiscalYearId: w.fyId, userId: w.userId });
+
+      // PO of one line without an inventory item (owner decision #4): never auto-linked.
+      const free = await orderPurchase(tx, w, { day: day('01-03'), lines: [{ qty: 10_000, itemId: null, rate: 6_000 }] });
+      const unlinked = await postStt(a.bypass, sttBody(worldRef(w), free.id, [{ qty: 50_000 }], { overReceiptReason: 'Timbangan supplier lebih berat' }));
+      expect(unlinked.status).toBe(400);
+      expect(unlinked.body).toEqual({
+        error: `Baris STT '${w.item.name}' tidak terhubung ke baris PO ${free.poNumber}. Pilih baris PO untuk baris ini, ` +
+          'tambahkan barang ke PO, atau catat barang di luar PO dengan STT terpisah tanpa PO.',
+        code: GR_PO_LINE_REQUIRED,
+      });
+
+      // PO of the world item only: a line of another item, next to a valid one, refuses the whole STT.
+      const po = await orderPurchase(tx, w, { day: day('01-04'), lines: [{ qty: 10_000, rate: 6_000 }] });
+      const outside = await postStt(a.staff, sttBody(worldRef(w), po.id, [{ qty: 1_000, poLineId: po.items[0].id }, { qty: 5_000, itemId: other.id }]));
+      expect(outside.status).toBe(400);
+      expect(outside.body.code).toBe(GR_PO_LINE_REQUIRED);
+      expect(await tx.goodsReceipt.count({ where: { purchaseOrderId: { in: [free.id, po.id] } } })).toBe(0);
+      expect(await poState(tx, free.id)).toEqual({ status: 'Unreceived', received: ['0.000'] });
+      expect(await poState(tx, po.id)).toEqual({ status: 'Unreceived', received: ['0.000'] });
+
+      // The same goods on an STT without PO stay allowed.
+      const noPo = await postStt(a.staff, sttBody(worldRef(w), null, [{ qty: 5_000, itemId: other.id }]));
+      expect(noPo.status, JSON.stringify(noPo.body)).toBe(201);
       return [other.id];
     });
   });

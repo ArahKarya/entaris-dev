@@ -23,6 +23,8 @@ export const GR_OVER_RECEIPT_FORBIDDEN = 'GR_OVER_RECEIPT_FORBIDDEN';
 export const GR_PO_ITEM_MISMATCH = 'GR_PO_ITEM_MISMATCH';
 /** Error code (400): the STT line is in another unit than its PO line. */
 export const GR_PO_UNIT_MISMATCH = 'GR_PO_UNIT_MISMATCH';
+/** Error code (400): a line of an STT against a PO that resolves to no PO line (an item outside the PO). */
+export const GR_PO_LINE_REQUIRED = 'GR_PO_LINE_REQUIRED';
 
 /** audit_trail action of a receipt past the PO accepted with a reason, one row per PO line. */
 export const GR_OVER_RECEIPT_AUDIT_ACTION = 'GR_OVER_RECEIPT_BYPASS';
@@ -80,6 +82,20 @@ export function assertReceiptLineMatchesPo(line: ReceiptLineRef, poLine: Receipt
       GR_PO_UNIT_MISMATCH,
     );
   }
+}
+
+/**
+ * Throws when a line of an STT against a PO has no PO line: an item outside the PO, or one only a PO
+ * line without an item could take (those are never auto-linked). Without a PO line it would have no
+ * quantity cap and no audit row, so goods past the PO would come in unchecked (owner decisions #1, #6).
+ */
+export function assertReceiptLineOnPo(line: ReceiptLineRef, poNumber: string): void {
+  if (line.purchaseOrderItemId) return;
+  throw new BusinessError(
+    `Baris STT '${line.itemName}' tidak terhubung ke baris PO ${poNumber}. Pilih baris PO untuk baris ini, ` +
+      'tambahkan barang ke PO, atau catat barang di luar PO dengan STT terpisah tanpa PO.',
+    GR_PO_LINE_REQUIRED,
+  );
 }
 
 /**

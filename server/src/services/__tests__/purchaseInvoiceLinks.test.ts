@@ -57,6 +57,8 @@ function countPis(pis: FakePi[], where: ReturnType<typeof purchaseInvoicesOfPoWh
 function makeTx(pis: FakePi[]) {
   const piCount = vi.fn(async ({ where }: { where: ReturnType<typeof purchaseInvoicesOfPoWhere> }) => countPis(pis, where));
   const tx = {
+    // lockPurchaseOrder: the PO header lock, taken before the PO is read.
+    $queryRaw: vi.fn(async () => []),
     purchaseOrder: {
       findUnique: vi.fn(async () => ({
         id: 'po-1',
@@ -90,6 +92,9 @@ describe('updatePurchaseOrderInTx PI guard', () => {
     ]);
     await expect(updatePurchaseOrderInTx(tx, 'po-1', editBody)).rejects.toThrow('Purchase Invoice');
     expect(txRaw.purchaseOrderItem.deleteMany).not.toHaveBeenCalled();
+    // The header is locked before the PO is read.
+    expect(txRaw.$queryRaw).toHaveBeenCalledTimes(1);
+    expect(txRaw.$queryRaw.mock.invocationCallOrder[0]).toBeLessThan(txRaw.purchaseOrder.findUnique.mock.invocationCallOrder[0]);
   });
 
   it('blocks editing a PO billed through an STT line of that PO (no header link)', async () => {

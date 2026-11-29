@@ -109,7 +109,7 @@ export interface ReceiptLineRef {
 /**
  * Lines of an STT that point at a PO but carry no PO-line link: match each one
  * to the PO line with the same inventoryItemId. Exactly one candidate → link it;
- * none → leave unlinked (extra item outside the PO); several → throw (ambiguous).
+ * none → leave unlinked (the STT submit refuses it, GR_PO_LINE_REQUIRED); several → throw (ambiguous).
  * Returns the PO-item id (or null) per input line, same order.
  */
 export function resolvePoItemLinks(

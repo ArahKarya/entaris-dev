@@ -27,7 +27,10 @@ interface PoItemRef {
   id: string;
   inventoryItemId: string | null;
   unit: string;
-  /** quantity − qtyReceived when the PO was loaded (the server re-checks under a lock). */
+  /**
+   * receiptQtyLimit (ordered qty plus the server's receipt tolerance; quantity when absent) −
+   * qtyReceived when the PO was loaded (the server re-checks under a lock).
+   */
   remaining: number;
 }
 
@@ -37,7 +40,7 @@ const toPoItemRef = (i: GoodsReceiptSourcePO['items'][number]): PoItemRef => ({
   id: i.id,
   inventoryItemId: i.inventoryItemId ?? null,
   unit: i.unit,
-  remaining: round3(Number(i.quantity) - Number(i.qtyReceived ?? 0)),
+  remaining: round3(Number(i.receiptQtyLimit ?? i.quantity) - Number(i.qtyReceived ?? 0)),
 });
 
 interface GRItem {
@@ -84,6 +87,8 @@ export interface GoodsReceiptSourcePO {
     unit: string;
     quantity: number | string;
     qtyReceived: number | string;
+    /** Most an STT may bring the line to: quantity plus the receipt tolerance (GET /purchase-orders/:id). */
+    receiptQtyLimit?: number | string;
     description?: string | null;
     /** Harga perkiraan baris PO; setelah diskon menjadi harga sementara baris STT. */
     estimatedRate?: number | string | null;
@@ -321,6 +326,8 @@ const GoodsReceiptModal: React.FC<Props> = ({ onClose, initialPurchaseOrder = nu
   };
   const isOverPo = (ref: PoItemRef | undefined) => !!ref && (incomingByPoLine.get(ref.id) ?? 0) > ref.remaining;
   const anyOverPo = poItemRefs.some(isOverPo);
+  /** A line of an STT against a PO that resolves to no PO line: the server refuses it (GR_PO_LINE_REQUIRED). */
+  const isOffPo = (it: GRItem) => !isCustomerOwned && !!purchaseOrderId && !!it.inventoryItemId && !poLineOf(it);
 
   const mutation = useMutation({
     mutationFn: (data: any) => api.post('/goods-receipts', data),
@@ -345,6 +352,8 @@ const GoodsReceiptModal: React.FC<Props> = ({ onClose, initialPurchaseOrder = nu
     if (validItems.length === 0) return setError(t('receiptForm.errorItems'));
     const missingPrice = validItems.find((it) => needsEstimate(it) && !((it.estimatedCost ?? 0) > 0));
     if (missingPrice) return setError(t('receiptForm.errorEstimatedCost', { name: missingPrice.itemName }));
+    const offPo = validItems.find(isOffPo);
+    if (offPo) return setError(t('receiptForm.overReceipt.errorOffPo', { name: offPo.itemName }));
     const reason = canReceiveOver && anyOverPo ? overReceiptReason.trim() : '';
     if (reason && reason.length < OVER_RECEIPT_REASON_MIN) return setError(t('receiptForm.overReceipt.errorReason'));
 
@@ -467,6 +476,7 @@ const GoodsReceiptModal: React.FC<Props> = ({ onClose, initialPurchaseOrder = nu
             const costText = required ? 'text-warning-text' : 'text-muted-foreground';
             const poRef = poRefOf(it);
             const over = isOverPo(poRef);
+            const offPo = isOffPo(it);
             return (
               <div
                 key={it.id}
@@ -502,13 +512,18 @@ const GoodsReceiptModal: React.FC<Props> = ({ onClose, initialPurchaseOrder = nu
                     inputMode="decimal"
                     value={it.quantity || ''}
                     onChange={(e) => updateItem(idx, { quantity: Number(e.target.value) })}
-                    aria-describedby={poRef ? `gr-qty-po-${it.id}` : undefined}
-                    aria-invalid={over || undefined}
+                    aria-describedby={poRef || offPo ? `gr-qty-po-${it.id}` : undefined}
+                    aria-invalid={over || offPo || undefined}
                     className="num h-10 text-right md:h-9"
                   />
                   {poRef && (
                     <span id={`gr-qty-po-${it.id}`} className={`text-right text-xs ${over ? 'font-medium text-warning-text' : 'text-muted-foreground'}`}>
                       {t(over ? 'receiptForm.overReceipt.lineOver' : 'receiptForm.overReceipt.lineRemaining', { qty: poRef.remaining, unit: poRef.unit })}
+                    </span>
+                  )}
+                  {offPo && (
+                    <span id={`gr-qty-po-${it.id}`} className="text-right text-xs font-medium text-warning-text">
+                      {t('receiptForm.overReceipt.lineOffPo')}
                     </span>
                   )}
                 </div>

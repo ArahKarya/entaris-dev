@@ -251,18 +251,20 @@
     "costNote": "A goods receipt records received quantities only. The actual price is entered when the purchase invoice is created from it. Until then a provisional cost is used: a line from a PO uses the PO price after discount (before VAT) when its unit matches the PO; other lines use the item's current average cost (new items: the Estimated price entered on the line).",
     "replaceLines": {
       "title": "Replace lines with the PO balance?",
-      "description": "The lines you entered will be replaced with {{count}} outstanding lines from {{number}} (item, remaining qty, unit, destination warehouse). Choose Cancel to keep your lines; the PO stays selected but your lines are not linked to the PO lines.",
+      "description": "The lines you entered will be replaced with {{count}} outstanding lines from {{number}} (item, remaining qty, unit, destination warehouse). Choose Cancel to keep your lines; the PO stays selected, your lines link to the PO lines of the same item, and lines with items outside the PO are refused on save.",
       "confirm": "Replace lines"
     },
     "overReceipt": {
       "lineRemaining": "Left on PO: {{qty}} {{unit}}",
       "lineOver": "Exceeds what is left on the PO ({{qty}} {{unit}})",
       "title": "Quantity exceeds what is left on the PO",
-      "staffText": "A receipt above what is left on the PO will be refused. Ask for the PO to be changed first, or reduce the quantity to what is left.",
-      "bypassText": "A receipt above what is left on the PO is refused unless you enter a reason. The reason is logged in the audit trail per PO line.",
+      "staffText": "A receipt above what is left on the PO (tolerance included) will be refused. Ask for the PO to be changed first, or reduce the quantity to what is left.",
+      "bypassText": "A receipt above what is left on the PO (tolerance included) is refused unless you enter a reason. The reason is logged in the audit trail per PO line.",
       "reason": "Reason for receiving more than the PO",
       "reasonPlaceholder": "E.g. the Supplier's weight is higher, the PO will be adjusted (at least 10 characters)",
-      "errorReason": "The reason for receiving more than the PO must be at least 10 characters."
+      "errorReason": "The reason for receiving more than the PO must be at least 10 characters.",
+      "lineOffPo": "Not on the PO",
+      "errorOffPo": "Line '{{name}}' is not on the selected PO. Pick a line from the PO (reload lines from the PO), add the item to the PO, or record goods outside the PO on a separate receipt without a PO."
     }
   },
   "invoiceForm": {

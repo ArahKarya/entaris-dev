@@ -1,7 +1,7 @@
 import { describe, it, expect, afterEach, vi } from 'vitest';
 import { Prisma } from '@prisma/client';
 import {
-  assertReceiptLineMatchesPo, GR_OVER_RECEIPT, GR_PO_ITEM_MISMATCH, GR_PO_UNIT_MISMATCH, overReceiptError, receiptOverages,
+  assertReceiptLineMatchesPo, assertReceiptLineOnPo, GR_OVER_RECEIPT, GR_PO_ITEM_MISMATCH, GR_PO_LINE_REQUIRED, GR_PO_UNIT_MISMATCH, overReceiptError, receiptOverages,
   type ReceiptPoLine,
 } from '../receiptPoCheck';
 
@@ -33,6 +33,19 @@ describe('assertReceiptLineMatchesPo', () => {
   it('refuses another unit: GR_PO_UNIT_MISMATCH (no conversion, owner decision #5)', () => {
     expect(() => assertReceiptLineMatchesPo(line(1), po({ unit: 'Ton' })))
       .toThrow(expect.objectContaining({ code: GR_PO_UNIT_MISMATCH }));
+  });
+});
+
+describe('assertReceiptLineOnPo', () => {
+  it('accepts a line linked to a PO line', () => {
+    expect(() => assertReceiptLineOnPo(line(1), 'PO-1')).not.toThrow();
+  });
+
+  it('refuses a line without a PO line: GR_PO_LINE_REQUIRED naming the PO', () => {
+    for (const purchaseOrderItemId of [null, undefined]) {
+      expect(() => assertReceiptLineOnPo(line(50_000, { purchaseOrderItemId: purchaseOrderItemId as null }), 'PO-1'))
+        .toThrow(expect.objectContaining({ code: GR_PO_LINE_REQUIRED, message: expect.stringContaining("Baris STT 'Gabah' tidak terhubung ke baris PO PO-1.") }));
+    }
   });
 });
 

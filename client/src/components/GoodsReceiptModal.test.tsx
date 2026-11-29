@@ -33,11 +33,18 @@ beforeEach(() => {
   });
 });
 
-const poFor = (item: typeof NEW_ITEM, estimatedRate: number, extra: { discount?: number; unit?: string } = {}): GoodsReceiptSourcePO => ({
+const poFor = (
+  item: typeof NEW_ITEM,
+  estimatedRate: number,
+  extra: { discount?: number; unit?: string; receiptQtyLimit?: number } = {},
+): GoodsReceiptSourcePO => ({
   id: 'po-1',
   partyId: 'sup-1',
   warehouseId: 'wh-1',
-  items: [{ id: 'poi-1', inventoryItemId: item.id, itemName: item.name, unit: extra.unit ?? 'Kg', quantity: 1000, qtyReceived: 0, estimatedRate, discount: extra.discount ?? 0 }],
+  items: [{
+    id: 'poi-1', inventoryItemId: item.id, itemName: item.name, unit: extra.unit ?? 'Kg', quantity: 1000, qtyReceived: 0, estimatedRate,
+    discount: extra.discount ?? 0, receiptQtyLimit: extra.receiptQtyLimit,
+  }],
 });
 
 function renderModal(po: GoodsReceiptSourcePO) {
@@ -121,7 +128,7 @@ describe('GoodsReceiptModal — qty di atas sisa PO (E5-R9)', () => {
 
     fireEvent.change(qtyInput(), { target: { value: '1200' } });
     expect(await screen.findByText('Melebihi sisa PO (1000 Kg)')).toBeInTheDocument();
-    expect(screen.getByText(/STT di atas sisa PO akan ditolak\. Minta PO diubah dulu/)).toBeInTheDocument();
+    expect(screen.getByText(/STT di atas sisa PO \(termasuk toleransi\) akan ditolak\. Minta PO diubah dulu/)).toBeInTheDocument();
     expect(screen.queryByLabelText('Alasan menerima melebihi PO')).not.toBeInTheDocument();
     submit();
     await waitFor(() => expect(post).toHaveBeenCalledTimes(1));
@@ -145,6 +152,30 @@ describe('GoodsReceiptModal — qty di atas sisa PO (E5-R9)', () => {
     submit();
     await waitFor(() => expect(post).toHaveBeenCalledTimes(1));
     expect(post.mock.calls[0][1]).toMatchObject({ overReceiptReason: 'Timbangan Supplier lebih berat' });
+  });
+
+  it('sisa PO memakai batas server (termasuk toleransi): 1.020 dari 1.000 + 2% tidak diberi peringatan', async () => {
+    renderModal(poFor(OLD_ITEM, 6000, { receiptQtyLimit: 1020 }));
+    expect(await screen.findByText('Sisa PO: 1020 Kg')).toBeInTheDocument();
+    fireEvent.change(qtyInput(), { target: { value: '1020' } });
+    expect(screen.queryByText('Qty melebihi sisa PO')).not.toBeInTheDocument();
+    fireEvent.change(qtyInput(), { target: { value: '1021' } });
+    expect(await screen.findByText('Melebihi sisa PO (1020 Kg)')).toBeInTheDocument();
+  });
+
+  it('baris dengan barang di luar PO: ditandai dan tidak dikirim (server menolak GR_PO_LINE_REQUIRED)', async () => {
+    renderModal(poFor(NEW_ITEM, 5000));
+    await screen.findByText('Sisa PO: 1000 Kg');
+    fireEvent.click(screen.getByRole('button', { name: 'Tambah baris' }));
+    fireEvent.click(screen.getAllByRole('combobox', { name: 'Item' })[1]);
+    fireEvent.click(await screen.findByRole('option', { name: /Beras Hajat/ }));
+    expect(await screen.findByText('Tidak ada di PO')).toBeInTheDocument();
+    fireEvent.click(screen.getAllByRole('combobox', { name: 'Gudang' })[1]);
+    fireEvent.click(await screen.findByRole('option', { name: 'Gudang Utama' }));
+    fireEvent.change(screen.getAllByRole('spinbutton', { name: 'Qty' })[1], { target: { value: '500' } });
+    submit();
+    expect(await screen.findByText(/Baris 'Beras Hajat' tidak ada di PO yang dipilih\./)).toBeInTheDocument();
+    expect(post).not.toHaveBeenCalled();
   });
 
   it('qty dalam sisa PO: alasan tidak dikirim walau pernah diisi', async () => {

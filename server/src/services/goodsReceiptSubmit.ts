@@ -11,7 +11,7 @@ import { UNIT_COST_DP } from './inventory/inventoryValueMath';
 import { poReceiptUnitCost, type PoReceiptLine } from './purchasing/poPricing';
 import { lockPurchaseOrder, lockPurchaseOrderLines } from './purchasing/purchaseOrderLocks';
 import {
-  assertReceiptLineMatchesPo, overReceiptError, receiptOverages, writeReceiptPoAudit, type ReceiptPoLine,
+  assertReceiptLineMatchesPo, assertReceiptLineOnPo, overReceiptError, receiptOverages, writeReceiptPoAudit, type ReceiptPoLine,
 } from './purchasing/receiptPoCheck';
 import { inventoryAccountFor } from './inventory/itemMasterGuard';
 import { updateAccountBalance } from '../utils/accountBalance';
@@ -128,8 +128,9 @@ async function linkedToPoLines(tx: Tx, purchaseOrderId: string, items: readonly 
  * linked PO lines get qtyReceived. One JE per STT: DR Persediaan (per inventoryAccountFor) / CR Hutang
  * Belum Tagih (accrual), of the same line values, so book = GL. A customer-owned line comes in at
  * value 0 and is refused into an item that holds own goods (owner decision #5).
- * Against a PO (E5-R9, receiptPoCheck.ts): the PO header and lines are locked first; a line must be
- * for its PO line's item (or a PO line without one) and in its unit, and no PO line may go past its
+ * Against a PO (E5-R9, receiptPoCheck.ts): the PO header and lines are locked first; every line must
+ * resolve to a PO line (an item outside the PO goes on a separate STT without PO), be for its PO line's
+ * item (or a PO line without one) and in its unit, and no PO line may go past its
  * ordered quantity plus tolerance unless `opts.overReceipt` gives a reason.
  * Caller owns the transaction.
  */
@@ -176,7 +177,8 @@ export async function submitGoodsReceiptInTx(
   }
 
   // PO set but a line has no PO-line link → auto-match by inventory item (unique candidate only).
-  // Without this the header links to the PO yet qtyReceived never moves (silent).
+  // Without this the header links to the PO yet qtyReceived never moves (silent); a line still
+  // without one is refused below (assertReceiptLineOnPo).
   const lines = body.purchaseOrderId
     ? await linkedToPoLines(tx, body.purchaseOrderId, body.items)
     : body.items;
@@ -204,6 +206,7 @@ export async function submitGoodsReceiptInTx(
     for (const { id, ...poLine } of owned) poLines.set(id, poLine);
   }
   for (const line of lines) {
+    if (poNumber) assertReceiptLineOnPo(line, poNumber);
     const poLine = line.purchaseOrderItemId ? poLines.get(line.purchaseOrderItemId) : undefined;
     if (poLine) assertReceiptLineMatchesPo(line, poLine);
   }
