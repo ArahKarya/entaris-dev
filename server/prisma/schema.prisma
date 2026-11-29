@@ -176,6 +176,7 @@ model JournalEntry {
   payment                    Payment?
   depositApplication         VendorDepositApplication?
   customerDepositApplication CustomerDepositApplication?
+  purchaseInvoiceRevision    PurchaseInvoiceRevision?
   depreciationEntries        DepreciationEntry[]
   cogsBackfillSettlements    CogsBackfillSettlement[]    @relation("CogsBackfillJE")
   gaVehicleServiceLog        GaVehicleServiceLog?        @relation("GaVehicleServiceJournal")
@@ -728,6 +729,7 @@ model PurchaseInvoice {
   createdBy           String                     @map("created_by")
   user                User                       @relation(fields: [createdBy], references: [id])
   items               PurchaseInvoiceItem[]
+  revisions           PurchaseInvoiceRevision[]
   depositApplications VendorDepositApplication[] @relation("DepositApplied")
   // PO linkage (header shortcut). Lines may still come from STT via per-line link.
   purchaseOrderId     String?                    @map("purchase_order_id")
@@ -814,6 +816,38 @@ model PurchaseInvoiceItem {
   @@index([warehouseId])
   @@index([goodsReceiptItemId])
   @@map("purchase_invoice_items")
+}
+
+/// One price revision of a purchase invoice (E5-R13). seq counts the invoice's revisions from 1 in
+/// the order they were posted. Revisions posted before PR-7.10a are back-filled from their journals
+/// by migration *_purchase_invoice_revisions: lines is then empty, and isLegacy marks a journal
+/// without a sourceKey (cancelling the invoice does not void it).
+model PurchaseInvoiceRevision {
+  id                String                        @id @default(uuid())
+  purchaseInvoiceId String                        @map("purchase_invoice_id")
+  purchaseInvoice   PurchaseInvoice               @relation(fields: [purchaseInvoiceId], references: [id], onDelete: Cascade)
+  seq               Int
+  journalEntryId    String?                       @unique @map("journal_entry_id")
+  journalEntry      JournalEntry?                 @relation(fields: [journalEntryId], references: [id], onDelete: SetNull)
+  reason            String
+  /// Change of the invoice's payable: credit minus debit on the journal's Supplier lines.
+  totalDelta        Decimal                       @map("total_delta") @db.Decimal(15, 2)
+  /// Per-line snapshot (old/new values, landed share, qty basis, stock and variance portions).
+  lines             Json                          @default("[]")
+  status            PurchaseInvoiceRevisionStatus @default(Active)
+  isLegacy          Boolean                       @default(false) @map("is_legacy")
+  cancelledAt       DateTime?                     @map("cancelled_at")
+  createdBy         String                        @map("created_by")
+  user              User                          @relation(fields: [createdBy], references: [id])
+  createdAt         DateTime                      @default(now()) @map("created_at")
+
+  @@unique([purchaseInvoiceId, seq])
+  @@map("purchase_invoice_revisions")
+}
+
+enum PurchaseInvoiceRevisionStatus {
+  Active
+  Cancelled
 }
 
 model Payment {
@@ -986,6 +1020,7 @@ model User {
   journalEntries                      JournalEntry[]
   salesInvoices                       SalesInvoice[]
   purchaseInvoices                    PurchaseInvoice[]
+  purchaseInvoiceRevisions            PurchaseInvoiceRevision[]
   quotations                          Quotation[]                  @relation("QuotationCreator")
   proformaInvoices                    ProformaInvoice[]            @relation("ProformaCreator")
   inquiries                           Inquiry[]                    @relation("InquiryCreator")
