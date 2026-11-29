@@ -3,6 +3,8 @@ import PurchaseOrderApprovalSummary from '../PurchaseOrderApprovalSummary';
 import { ThreeWayMatchPreview } from '../purchase/ThreeWayMatchPanel';
 import AttachmentPreview from '../AttachmentPreview';
 import { Check, Pencil, FileText, AlertTriangle } from 'lucide-react';
+import { useState } from 'react';
+import { Textarea } from '@/components/ui/textarea';
 import { useTranslation } from 'react-i18next';
 import { formatRupiah } from '../../lib/formatters';
 import { LOCALE } from '@/lib/format';
@@ -32,14 +34,15 @@ export interface ApprovalDetailDialogProps {
   onViewDocument?: (req: ApprovalRequest) => void;
   onReject: (id: string) => void;
   onRevision: (id: string) => void;
-  onApprove: (id: string) => void;
+  /** `notes` is the approval note; required as the variance reason when the context says so (E5-R11). */
+  onApprove: (id: string, notes?: string) => void;
 }
 
 export function ApprovalDetailDialog(props: ApprovalDetailDialogProps) {
   const { request, onClose } = props;
   return (
     <Dialog open={request !== null} onOpenChange={(open) => !open && onClose()}>
-      {request && <DetailContent {...props} request={request} />}
+      {request && <DetailContent key={request.id} {...props} request={request} />}
     </Dialog>
   );
 }
@@ -84,6 +87,12 @@ function DetailContent({
   const costSummary = isProd ? prodCostSummary(p, itemUnit, detailCtx?.costStandards) : null;
   const docLabel = approvalTypeLabel(detailReq.documentType);
   const isAi = isAiToolApproval(detailReq.documentType);
+  // Soft match rules (owner decision #7): with a price above the PO or over-billing, the approval
+  // note is required and becomes the invoice's reason.
+  const [approveNote, setApproveNote] = useState('');
+  const noteRequired = !!detailCtx?.piMatch?.noteRequired;
+  const minNote: number = detailCtx?.piMatch?.minNoteLength ?? 10;
+  const noteMissing = noteRequired && approveNote.trim().length < minNote;
 
   return (
     <DialogContent size={isProd || isDO ? 'lg' : 'doc'} className={pinnedDialogClass}>
@@ -517,6 +526,19 @@ function DetailContent({
               </p>
             </div>
             <ThreeWayMatchPreview items={piItems} />
+            {noteRequired && detailReq.status === 'Pending' && isAdmin && (
+              <div role="alert" className="space-y-2 rounded-lg border border-warning/30 bg-warning-subtle p-3 text-xs text-warning-text">
+                <p className="font-medium">{t('detail.invoice.matchNote.title', { count: detailCtx.piMatch.variances?.length ?? 0 })}</p>
+                <Textarea
+                  aria-label={t('detail.invoice.matchNote.label')}
+                  value={approveNote}
+                  onChange={(e) => setApproveNote(e.target.value)}
+                  placeholder={t('detail.invoice.matchNote.placeholder', { min: minNote })}
+                  className="text-xs"
+                  rows={2}
+                />
+              </div>
+            )}
             {/* Lampiran: pengajuan + STT sumber */}
             <div>
               <p className="text-xs font-semibold text-foreground mb-1.5">{t('detail.invoice.attachments')}</p>
@@ -600,8 +622,9 @@ function DetailContent({
             )}
             <Button
               size="sm"
+              disabled={noteMissing}
               onClick={() => {
-                onApprove(detailReq.id);
+                onApprove(detailReq.id, noteRequired ? approveNote.trim() : undefined);
                 onClose();
               }}
             >

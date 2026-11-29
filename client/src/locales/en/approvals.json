@@ -173,7 +173,12 @@
       "headerDiscountMismatch": "The header deduction differs from the sum of the line deductions. Approving will fail; request a revision and enter deductions on the item lines.",
       "otherCosts": "Other costs",
       "grandTotal": "Grand total",
-      "estimate": "(estimate)"
+      "estimate": "(estimate)",
+      "matchNote": {
+        "title": "This Invoice exceeds the PO tolerance ({{count}} line(s)). An approval note is required and becomes the reason for the difference.",
+        "label": "Approval note",
+        "placeholder": "Why the difference from the PO is accepted (at least {{min}} characters)"
+      }
     }
   },
   "aiTool": {

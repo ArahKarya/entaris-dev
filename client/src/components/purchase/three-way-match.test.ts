@@ -4,6 +4,7 @@ import {
   describeMatchLine,
   hasMatchVariance,
   lineStatusMeta,
+  softVarianceCount,
   overallStatusMeta,
   type MatchLine,
   type MatchResult,
@@ -74,5 +75,27 @@ describe('po_overdue notification link', () => {
       '/purchase-orders?po=abc',
     );
     expect(notificationLink({ type: 'po_overdue' }, 'Admin')).toBe('/purchase-orders');
+  });
+});
+
+describe('softVarianceCount (soft match rules)', () => {
+  const result = (lines: MatchLine[]): MatchResult => ({
+    status: 'variance', tolerance: { qtyPct: 0, pricePct: 2 }, lines,
+    summary: { lines: lines.length, matched: 0, qtyVariance: 0, priceVariance: 0, unlinked: 0, priceVarianceAmount: 0 },
+  });
+
+  it('counts a price above the PO, not one below it, and an over-billed PO line once', () => {
+    expect(softVarianceCount(result([
+      line({ key: 'up', status: 'price' }),
+      line({ key: 'down', status: 'price', priceDiff: -300, invoiceUnitPrice: 4700 }),
+      line({ key: 'a', poItemId: 'poi2', status: 'qty', priceDiff: 0, overOrderedQty: 50, otherBilledQty: 80 }),
+      line({ key: 'b', poItemId: 'poi2', status: 'qty', priceDiff: 0, overOrderedQty: 50, otherBilledQty: 80 }),
+    ]))).toBe(2);
+    expect(softVarianceCount(null)).toBe(0);
+  });
+
+  it('names what other invoices billed in the over-billing detail', () => {
+    const details = describeMatchLine(line({ status: 'qty', priceDiff: 0, qtyDiff: 0, overOrderedQty: 50, otherBilledQty: 80 }));
+    expect(details.join(' ')).toMatch(/Invoice lain sudah menagih 80/);
   });
 });

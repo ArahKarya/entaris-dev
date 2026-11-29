@@ -2,7 +2,7 @@
   "threeWayMatch": {
     "title": "PO–Goods Receipt–Invoice match",
     "loading": "Loading match",
-    "tolerance": "Tolerance: qty {{qtyPct}}% · price {{pricePct}}% of the PO price (after discount). Price and quantity variances against the PO are warnings only; a quantity above the unbilled goods receipt remainder is refused on save.",
+    "tolerance": "Tolerance: qty {{qtyPct}}% · price {{pricePct}}% of the PO price (after discount). A quantity above what the goods receipt has not been billed for is refused. A price above tolerance, or a PO line billed past its ordered quantity (other Invoices included), needs a reason, or the approver's note when the Invoice is queued. A price below the PO is only flagged.",
     "itemFallback": "Item",
     "poRef": "PO {{number}}",
     "sttRef": "GR {{number}}",
@@ -19,7 +19,16 @@
       "qty": "Invoice qty {{invoiceQty}} vs GR {{receiptQty}}: {{diff}}",
       "overOrdered": "Exceeds PO qty {{orderedQty}} by {{overQty}}",
       "price": "Invoice price {{invoicePrice}} vs PO {{poPrice}}: {{diff}}",
-      "priceTotal": " · total {{amount}}"
+      "priceTotal": " · total {{amount}}",
+      "overOrderedOther": "Exceeds PO qty {{orderedQty}} by {{overQty}} (other Invoices already billed {{otherQty}})"
+    },
+    "override": {
+      "title": "Reason needed for the difference from the PO",
+      "bypassText": "{{count}} line(s) are priced above the PO tolerance or bill past the PO quantity. Give a reason; it is kept on the Invoice and in the audit trail.",
+      "staffText": "{{count}} line(s) are priced above the PO tolerance or bill past the PO quantity. The Invoice is queued and the approver must write a note as the reason.",
+      "reason": "Reason for the difference from the PO",
+      "reasonPlaceholder": "E.g. price raised as per the Supplier's letter (at least 10 characters)",
+      "errorReason": "The reason for the difference from the PO needs at least 10 characters."
     }
   },
   "shared": {
@@ -315,7 +324,7 @@
     },
     "variance": {
       "title": "Save with variances?",
-      "description": "{{qty}} qty variance lines and {{price}} price variance lines exceed the tolerance against the PO/goods receipt. Price and quantity variances against the PO do not block saving and price variances are recorded as usual, but a quantity above the unbilled goods receipt remainder is refused on save.",
+      "description": "{{qty}} line(s) with a quantity difference and {{price}} line(s) with a price difference exceed the PO/goods receipt tolerance. A price below the PO and a quantity below the goods receipt are only flagged; a price above tolerance or a PO line billed past its ordered quantity needs a reason, and a quantity above what the goods receipt has not been billed for is refused on save.",
       "confirm": "Save anyway",
       "cancel": "Review again"
     }
