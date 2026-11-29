@@ -12,7 +12,7 @@
  * - a role without approval.bypass queuing a service line without account is refused before it is
  *   queued, and so is the resubmit;
  * - a revision of an old service line stored on Persediaan goes to 5.11, of a line on an expense
- *   account to that account; a landed-cost line cannot be revised.
+ *   account to that account; a landed-cost line cannot be revised, nor queued for revision.
  * Every scenario ends with assertLedgerInvariant (warehouses included). Fiscal year 2135.
  */
 import { describe, it, expect, beforeAll, afterAll, vi } from 'vitest';
@@ -373,6 +373,14 @@ d('purchase invoice service lines (E5-R10)', () => {
         invoiceId: landedPi.id, lines: [{ itemId: landedLine.id, newRate: 150_000 }], reason: 'Ongkos angkut naik',
       }, w.userId));
       expect(refused.code).toBe(PI_REVISE_LANDED_LINE);
+      // A role without approval.bypass is refused the same way before anything is queued, so an
+      // approver never receives a revision bound to fail.
+      const requester = await createCapUser(tx, []);
+      const queued = await callRoute(purchaseRouter, 'post', '/:id/revise-price', {
+        params: { id: landedPi.id }, body: { lines: [{ itemId: landedLine.id, newRate: 150_000 }], reason: 'Ongkos angkut naik' }, ...requester,
+      });
+      expect([queued.status, queued.body.code]).toEqual([400, PI_REVISE_LANDED_LINE]);
+      expect(await tx.approvalRequest.count({ where: { requestedBy: requester.userId } })).toBe(0);
       await assertApClean(tx, [w.supplierA.id]);
     });
   });

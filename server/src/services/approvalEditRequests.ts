@@ -18,6 +18,7 @@ import {
 import { UpdateProductionRunSchema } from '../utils/schemas';
 import { approvalsLink, GATED_LABELS, type GatedDocumentType } from './approvalGate';
 import { notifyAdmins } from './notificationService';
+import { assertNoLandedLineRevised } from './purchaseInvoiceRevise';
 
 export const EDIT_DOCUMENT_TYPES = ['ProductionRunEdit', 'PurchaseInvoiceRevisePrice'] as const;
 export type EditDocumentType = (typeof EDIT_DOCUMENT_TYPES)[number];
@@ -435,7 +436,7 @@ async function prepareInvoiceRevise(db: Db, invoiceId: string, rawBody: Body) {
     where: { id: invoiceId },
     select: {
       invoiceNumber: true, status: true, grandTotal: true,
-      items: { select: { id: true, itemName: true, quantity: true, unit: true, rate: true } },
+      items: { select: { id: true, itemName: true, quantity: true, unit: true, rate: true, isLandedCost: true } },
     },
   });
   if (!inv) throw new BusinessError('Invoice pembelian tidak ditemukan.');
@@ -445,6 +446,7 @@ async function prepareInvoiceRevise(db: Db, invoiceId: string, rawBody: Body) {
   for (const l of body.lines ?? []) {
     if (!known.has(String(l.itemId))) throw new BusinessError('Ada baris revisi yang bukan bagian dari invoice ini.');
   }
+  assertNoLandedLineRevised(inv.items, body.lines ?? []);
   const before = buildInvoiceBefore(inv as InvoiceLike);
   const { totalDelta, newTotal } = computeInvoiceRevise(before, rawBody);
   return { number: inv.invoiceNumber, before, amount: newTotal, summary: `selisih Rp ${totalDelta.toLocaleString('id-ID')}` };

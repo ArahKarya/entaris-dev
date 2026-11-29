@@ -16,7 +16,7 @@ Toolset Persetujuan memberi AIRA akses ke antrian approval Entaris: melihat peng
 
 | documentType | Dokumen | Dieksekusi saat approve |
 |--------------|---------|-------------------------|
-| `PurchaseInvoice` | Invoice Pembelian | Faktur dibuat + posting GL (dan stok bila standalone) |
+| `PurchaseInvoice` | Invoice Pembelian | Faktur dibuat + posting GL seperti `pi_create`: baris jasa/biaya ke akunnya sendiri, biaya perolehan disebar ke baris STT menurut DPP; stok tidak pernah masuk lewat Invoice |
 | `ProductionRun` | Data Produksi | Produksi diposting (stok bahan/hasil, WAC) |
 | `SalesReturn` | Retur Penjualan | Retur diposting (stok masuk, pembalikan penjualan/HPP) |
 | `DeliveryOrder` | Surat Jalan | DO dibuat (stok keluar + HPP) |
@@ -146,7 +146,7 @@ Untuk produksi yang berasal dari draf (`production_run_drafts`): approve membuat
 
 **Isi hasil:** { ok, status: "Approved", docNumber, documentType }.
 
-**Efek pembukuan/stok:** Tergantung documentType: PurchaseInvoice → faktur pembelian dibuat+posting (DR Hutang Belum Tagih 2.1.5 / selisih 5.11 / CR Hutang Usaha 2.1.1; atau DR Persediaan 1.4.0 / CR 2.1.1 bila standalone); ProductionRun → produksi diposting (stok bahan keluar, stok hasil masuk, WAC/HPP); SalesReturn → retur (stok masuk + pembalikan penjualan/HPP); DeliveryOrder → surat jalan (stok keluar + HPP); PurchaseOrder → status Draft→Submitted tanpa GL; ProductionRunEdit / PurchaseInvoiceRevisePrice → edit/revisi dieksekusi (koreksi stok/GL). Tipe ai_tool:<nama> (permintaan agen via MCP) → panggilan tersimpan dijalankan sebagai PENGAJU lewat handler aslinya (efek = efek tool tersebut; bila handler menolak, pengajuan kembali Pending).
+**Efek pembukuan/stok:** Tergantung documentType: PurchaseInvoice → faktur pembelian dibuat+posting seperti pi_create (CR Hutang Usaha 2.1.1; baris tertaut STT: DR Hutang Belum Tagih 2.1.5 @ biaya STT, selisih lewat baris Revaluation ke Persediaan/HPP; baris jasa/biaya tanpa barang dan tanpa STT: DR akun barisnya, beban atau biaya dibayar dimuka; baris isLandedCost dan biayaLain tanpa akun disebar ke baris STT menurut DPP; tidak ada yang jatuh ke Persediaan tanpa STT); ProductionRun → produksi diposting (stok bahan keluar, stok hasil masuk, WAC/HPP); SalesReturn → retur (stok masuk + pembalikan penjualan/HPP); DeliveryOrder → surat jalan (stok keluar + HPP); PurchaseOrder → status Draft→Submitted tanpa GL; ProductionRunEdit / PurchaseInvoiceRevisePrice → edit/revisi dieksekusi (koreksi stok/GL). Tipe ai_tool:<nama> (permintaan agen via MCP) → panggilan tersimpan dijalankan sebagai PENGAJU lewat handler aslinya (efek = efek tool tersebut; bila handler menolak, pengajuan kembali Pending).
 
 **Teks konfirmasi:** SETUJUI pengajuan {id} dan jalankan dokumennya? (efek posting sesuai tipe dokumen)
 

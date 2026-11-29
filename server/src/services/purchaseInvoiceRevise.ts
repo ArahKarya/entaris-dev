@@ -28,6 +28,30 @@ type Tx = Prisma.TransactionClient;
 /** Error code (400): a landed-cost line cannot be revised yet (until the allocation table, 7.11a). */
 export const PI_REVISE_LANDED_LINE = 'PI_REVISE_LANDED_LINE';
 
+interface ReviseTargetLine { id: string; itemName: string; isLandedCost: boolean }
+
+/**
+ * Refuses (PI_REVISE_LANDED_LINE) a revision that names a landed-cost line of the invoice: its
+ * value sits in the STT lines' landed shares (landed_share), which a revision keeps as posted;
+ * revising it needs the allocation table of 7.11a. Shared by the post and the approval queue, so
+ * an approver never receives a revision bound to fail. Ids not on the invoice are left to the caller.
+ */
+export function assertNoLandedLineRevised(
+  items: readonly ReviseTargetLine[],
+  lines: ReadonlyArray<{ itemId?: unknown }>,
+): void {
+  const byId = new Map(items.map((it) => [it.id, it]));
+  for (const ln of lines) {
+    const item = byId.get(String(ln.itemId));
+    if (item?.isLandedCost) {
+      throw new BusinessError(
+        `Baris biaya perolehan "${item.itemName}" belum bisa direvisi harganya. Batalkan Invoice lalu buat ulang.`,
+        PI_REVISE_LANDED_LINE,
+      );
+    }
+  }
+}
+
 /** True when the line account passes PURCHASE_LINE_RULE (the one rule for service-line accounts). */
 async function passesPurchaseLineRule(tx: Tx, accountId: string): Promise<boolean> {
   try {
@@ -136,14 +160,7 @@ export async function revisePurchaseInvoiceInTx(
   for (const ln of input.lines) {
     const item = lineMap.get(ln.itemId);
     if (!item) throw new BusinessError(`Baris invoice ${ln.itemId} tidak ditemukan di PI ini.`);
-    // Its value sits in the STT lines' landed shares (landed_share), which this revision keeps as
-    // posted; revising it needs the allocation table of 7.11a.
-    if (item.isLandedCost) {
-      throw new BusinessError(
-        `Baris biaya perolehan "${item.itemName}" belum bisa direvisi harganya. Batalkan Invoice lalu buat ulang.`,
-        PI_REVISE_LANDED_LINE,
-      );
-    }
+    assertNoLandedLineRevised([item], [ln]);
 
     const qty = new Decimal(item.quantity.toString());
     const oldRate = new Decimal(item.rate.toString());

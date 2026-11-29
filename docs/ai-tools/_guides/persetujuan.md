@@ -6,7 +6,7 @@ Toolset Persetujuan memberi AIRA akses ke antrian approval Entaris: melihat peng
 
 | documentType | Dokumen | Dieksekusi saat approve |
 |--------------|---------|-------------------------|
-| `PurchaseInvoice` | Invoice Pembelian | Faktur dibuat + posting GL (dan stok bila standalone) |
+| `PurchaseInvoice` | Invoice Pembelian | Faktur dibuat + posting GL seperti `pi_create`: baris jasa/biaya ke akunnya sendiri, biaya perolehan disebar ke baris STT menurut DPP; stok tidak pernah masuk lewat Invoice |
 | `ProductionRun` | Data Produksi | Produksi diposting (stok bahan/hasil, WAC) |
 | `SalesReturn` | Retur Penjualan | Retur diposting (stok masuk, pembalikan penjualan/HPP) |
 | `DeliveryOrder` | Surat Jalan | DO dibuat (stok keluar + HPP) |
