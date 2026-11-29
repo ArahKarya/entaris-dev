@@ -4,6 +4,7 @@ import { systemAccounts } from '../../services/systemAccounts';
 import { submitPurchaseOrderInTx } from '../../services/purchaseOrderSubmit';
 import { submitGoodsReceiptInTx } from '../../services/goodsReceiptSubmit';
 import { submitPurchaseInvoiceInTx } from '../../services/purchaseInvoiceSubmit';
+import { submitPaymentInTx } from '../../services/paymentSubmit';
 import { findApSubledgerDiffs } from '../../services/ledger/arSubledgerCheck';
 import { createFiscalYear } from './periodFixture';
 
@@ -220,6 +221,19 @@ export interface ServiceLineInput {
 export function piServiceLine(accountId: string, line: ServiceLineInput) {
   const { quantity = 1, ...rest } = line;
   return { itemType: 'service' as const, quantity, ...rest, accountId };
+}
+
+/**
+ * A Pay payment of `amount` from a cash account (1.1.x leaf) through the real service, from Supplier
+ * A unless `partyId` is given: it settles the Supplier's oldest open invoices first (partial
+ * payment of one invoice when it owes more).
+ */
+export async function payPurchaseInvoices(tx: Tx, w: PurchaseFlowWorld, input: { day: string; amount: number; partyId?: string }) {
+  const cash = await tx.account.findFirst({ where: { accountNumber: { startsWith: '1.1.' }, isGroup: false, isActive: true } });
+  if (!cash) throw new Error('No cash account (1.1.x) configured.');
+  return submitPaymentInTx(tx, {
+    date: input.day, partyId: input.partyId ?? w.supplierA.id, paymentType: 'Pay', accountId: cash.id, amount: input.amount,
+  }, w.userId);
 }
 
 /** Fails when the AP subledger of the given Suppliers differs from the GL (findApSubledgerDiffs). */

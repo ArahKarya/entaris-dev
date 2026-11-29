@@ -57,7 +57,7 @@ const MS_PER_DAY = 86_400_000;
  * (new Date('YYYY-MM-DD')) and keeps its UTC calendar day; a negative offset would otherwise move
  * it to the day before.
  */
-function businessDay(date: Date): string {
+export function businessDay(date: Date): string {
   if (date.getTime() % MS_PER_DAY === 0) return date.toISOString().slice(0, 10);
   return businessDayOf(date);
 }

@@ -43,6 +43,11 @@ export interface CreateVendorCreditInput {
   referenceNo: string;
   notes: string;
   userId: string;
+  /**
+   * PAY number taken by the caller before its journal locks account rows (lock order step 3 before
+   * step 4, services/inventory/stockLocks.ts); default: taken here.
+   */
+  paymentNumber?: string;
 }
 
 export interface VendorCredit {
@@ -63,7 +68,7 @@ export async function createVendorCreditInTx(tx: Tx, input: CreateVendorCreditIn
   }
   await assertPartySideLocked(tx, input.partyId, 'PAYABLE');
   const depositAccount = await mappedAccount(tx, 'VENDOR_DEPOSIT');
-  const paymentNumber = await generateDocumentNumber(tx, 'PAY', input.date, input.fiscalYearId);
+  const paymentNumber = input.paymentNumber ?? (await generateDocumentNumber(tx, 'PAY', input.date, input.fiscalYearId));
   const payment = await tx.payment.create({
     data: {
       paymentNumber,

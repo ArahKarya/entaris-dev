@@ -153,4 +153,18 @@ export const PURCHASING_MESSAGES: MessageDictionary = {
   "Kredit Supplier {0} sudah dilepas.": "Supplier credit {0} is already released.",
   "Kredit Supplier {0} sudah dipakai di Invoice. Batalkan penggunaannya terlebih dahulu.": "Supplier credit {0} is already applied to an Invoice. Cancel that application first.",
   "Kredit Supplier {0} sudah di-refund. Batalkan refund-nya terlebih dahulu.": "Supplier credit {0} is already refunded. Cancel the refund first.",
+  // purchase return (E5-R15): services/purchaseReturnSubmit.ts, purchaseReturnSources.ts
+  "Retur Pembelian harus merujuk tepat satu sumber: satu Invoice atau satu STT.": "A purchase return must refer to exactly one source: one Invoice or one goods receipt.",
+  "Pilih minimal satu baris untuk diretur.": "Select at least one line to return.",
+  "Satu baris hanya boleh muncul sekali dalam satu retur.": "A line may appear only once in one return.",
+  "Qty retur harus lebih dari 0 dengan paling banyak 3 desimal.": "The return quantity must be more than 0 with at most 3 decimals.",
+  "Tanggal retur {0} sebelum tanggal {1} ({2}). Retur tidak boleh bertanggal sebelum dokumen sumbernya.": "The return date {0} is before the date of {1} ({2}). A return cannot be dated before its source document.",
+  "Baris retur tidak ada di {0}.": "The return line is not on {0}.",
+  "{0} {1} berstatus {2}, tidak bisa diretur.": "{0} {1} is {2} and cannot be returned.",
+  "Baris \"{0}\" bukan barang persediaan (jasa atau biaya), jadi tidak bisa diretur.": "Line \"{0}\" is not an inventory item (a service or cost), so it cannot be returned.",
+  "Baris \"{0}\" tidak punya gudang, jadi barangnya tidak bisa dikeluarkan.": "Line \"{0}\" has no warehouse, so its goods cannot be taken out.",
+  "Qty retur \"{0}\" ({1}) melebihi sisa yang bisa diretur dari Invoice ini ({2}).": "The return quantity of \"{0}\" ({1}) is more than what is left to return from this Invoice ({2}).",
+  "STT {0} berisi barang titipan Customer, bukan pembelian, jadi tidak bisa diretur ke Supplier.": "Goods receipt {0} holds Customer-owned goods, not a purchase, so it cannot be returned to the Supplier.",
+  "STT {0} adalah backfill otomatis dari Invoice lama. Buat returnya dari Invoice tersebut.": "Goods receipt {0} was created automatically from an old Invoice. Make the return from that Invoice.",
+  "Qty retur \"{0}\" ({1}) melebihi sisa STT yang belum ditagih ({2}). Barang yang sudah ditagih diretur dari Invoice-nya.": "The return quantity of \"{0}\" ({1}) is more than what is left unbilled on the goods receipt ({2}). Goods already billed are returned from their Invoice.",
 };
