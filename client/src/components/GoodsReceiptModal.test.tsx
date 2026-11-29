@@ -6,6 +6,8 @@ const { get, post } = vi.hoisted(() => ({ get: vi.fn(), post: vi.fn() }));
 vi.mock('@/lib/api', () => ({ default: { get, post } }));
 vi.mock('../lib/api', () => ({ default: { get, post } }));
 vi.mock('sonner', () => ({ toast: { success: vi.fn(), error: vi.fn(), info: vi.fn() } }));
+const caps = vi.hoisted(() => new Set<string>());
+vi.mock('@/lib/permissions', () => ({ cap: (name: string) => caps.has(name) }));
 
 import GoodsReceiptModal, { type GoodsReceiptSourcePO } from './GoodsReceiptModal';
 
@@ -18,6 +20,7 @@ beforeAll(() => {
 });
 
 beforeEach(() => {
+  caps.clear();
   get.mockReset();
   post.mockReset();
   post.mockResolvedValue({ data: {} });
@@ -105,5 +108,55 @@ describe('GoodsReceiptModal — harga PO bersih untuk baris PO (E5-R8)', () => {
     submit();
     await waitFor(() => expect(post).toHaveBeenCalledTimes(1));
     expect(sentLine()).toMatchObject({ unit: 'Kg', lockedUnitCost: 0, purchaseOrderItemId: 'poi-1' });
+  });
+});
+
+describe('GoodsReceiptModal — qty di atas sisa PO (E5-R9)', () => {
+  const qtyInput = () => screen.getByRole('spinbutton', { name: 'Qty' });
+
+  it('menampilkan sisa PO; qty di atas sisa memberi peringatan tanpa kolom alasan untuk staf', async () => {
+    renderModal(poFor(OLD_ITEM, 6000));
+    expect(await screen.findByText('Sisa PO: 1000 Kg')).toBeInTheDocument();
+    expect(screen.queryByText('Qty melebihi sisa PO')).not.toBeInTheDocument();
+
+    fireEvent.change(qtyInput(), { target: { value: '1200' } });
+    expect(await screen.findByText('Melebihi sisa PO (1000 Kg)')).toBeInTheDocument();
+    expect(screen.getByText(/STT di atas sisa PO akan ditolak\. Minta PO diubah dulu/)).toBeInTheDocument();
+    expect(screen.queryByLabelText('Alasan menerima melebihi PO')).not.toBeInTheDocument();
+    submit();
+    await waitFor(() => expect(post).toHaveBeenCalledTimes(1));
+    expect(post.mock.calls[0][1]).toMatchObject({ overReceiptReason: null });
+    expect(sentLine()).toMatchObject({ quantity: 1200, purchaseOrderItemId: 'poi-1' });
+  });
+
+  it('pemegang approval.bypass: alasan minimal 10 karakter, lalu dikirim sebagai overReceiptReason', async () => {
+    caps.add('approval.bypass');
+    renderModal(poFor(OLD_ITEM, 6000));
+    await screen.findByText('Sisa PO: 1000 Kg');
+    fireEvent.change(qtyInput(), { target: { value: '1200' } });
+    const reason = await screen.findByLabelText('Alasan menerima melebihi PO');
+
+    fireEvent.change(reason, { target: { value: 'susut' } });
+    submit();
+    expect(await screen.findByText('Alasan menerima melebihi PO minimal 10 karakter.')).toBeInTheDocument();
+    expect(post).not.toHaveBeenCalled();
+
+    fireEvent.change(reason, { target: { value: '  Timbangan Supplier lebih berat  ' } });
+    submit();
+    await waitFor(() => expect(post).toHaveBeenCalledTimes(1));
+    expect(post.mock.calls[0][1]).toMatchObject({ overReceiptReason: 'Timbangan Supplier lebih berat' });
+  });
+
+  it('qty dalam sisa PO: alasan tidak dikirim walau pernah diisi', async () => {
+    caps.add('approval.bypass');
+    renderModal(poFor(OLD_ITEM, 6000));
+    await screen.findByText('Sisa PO: 1000 Kg');
+    fireEvent.change(qtyInput(), { target: { value: '1200' } });
+    fireEvent.change(await screen.findByLabelText('Alasan menerima melebihi PO'), { target: { value: 'Timbangan Supplier lebih berat' } });
+    fireEvent.change(qtyInput(), { target: { value: '900' } });
+    await waitFor(() => expect(screen.queryByText('Qty melebihi sisa PO')).not.toBeInTheDocument());
+    submit();
+    await waitFor(() => expect(post).toHaveBeenCalledTimes(1));
+    expect(post.mock.calls[0][1]).toMatchObject({ overReceiptReason: null });
   });
 });

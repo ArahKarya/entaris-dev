@@ -253,6 +253,16 @@
       "title": "Replace lines with the PO balance?",
       "description": "The lines you entered will be replaced with {{count}} outstanding lines from {{number}} (item, remaining qty, unit, destination warehouse). Choose Cancel to keep your lines; the PO stays selected but your lines are not linked to the PO lines.",
       "confirm": "Replace lines"
+    },
+    "overReceipt": {
+      "lineRemaining": "Left on PO: {{qty}} {{unit}}",
+      "lineOver": "Exceeds what is left on the PO ({{qty}} {{unit}})",
+      "title": "Quantity exceeds what is left on the PO",
+      "staffText": "A receipt above what is left on the PO will be refused. Ask for the PO to be changed first, or reduce the quantity to what is left.",
+      "bypassText": "A receipt above what is left on the PO is refused unless you enter a reason. The reason is logged in the audit trail per PO line.",
+      "reason": "Reason for receiving more than the PO",
+      "reasonPlaceholder": "E.g. the Supplier's weight is higher, the PO will be adjusted (at least 10 characters)",
+      "errorReason": "The reason for receiving more than the PO must be at least 10 characters."
     }
   },
   "invoiceForm": {

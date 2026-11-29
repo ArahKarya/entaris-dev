@@ -253,6 +253,16 @@
       "title": "Ganti baris dengan sisa PO?",
       "description": "Baris yang sudah Anda isi akan diganti dengan {{count}} baris sisa {{number}} (item, qty sisa, satuan, gudang tujuan). Pilih Batal untuk tetap memakai baris Anda; PO tetap terpilih tetapi baris Anda tidak terhubung ke baris PO.",
       "confirm": "Ganti baris"
+    },
+    "overReceipt": {
+      "lineRemaining": "Sisa PO: {{qty}} {{unit}}",
+      "lineOver": "Melebihi sisa PO ({{qty}} {{unit}})",
+      "title": "Qty melebihi sisa PO",
+      "staffText": "STT di atas sisa PO akan ditolak. Minta PO diubah dulu, atau kurangi qty sesuai sisa PO.",
+      "bypassText": "STT di atas sisa PO ditolak kecuali Anda mengisi alasan. Alasan dicatat di jejak audit per baris PO.",
+      "reason": "Alasan menerima melebihi PO",
+      "reasonPlaceholder": "Mis. timbangan Supplier lebih berat, PO akan disesuaikan (minimal 10 karakter)",
+      "errorReason": "Alasan menerima melebihi PO minimal 10 karakter."
     }
   },
   "invoiceForm": {

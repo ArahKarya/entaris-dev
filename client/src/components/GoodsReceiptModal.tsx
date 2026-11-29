@@ -7,6 +7,7 @@ import api from '../lib/api';
 import { Input } from '@/components/ui/input';
 import { Button } from '@/components/ui/button';
 import { Checkbox } from '@/components/ui/checkbox';
+import { Textarea } from '@/components/ui/textarea';
 import { NumberInput } from '@/components/ui/number-input';
 import { Field, DateInput, ConfirmDialog } from '@/components/shared';
 import { FormDialog } from './purchase-cash/FormDialog';
@@ -15,8 +16,29 @@ import { usePartyPicker } from '@/hooks/usePartyPicker';
 import { ErrorAlert, Callout } from './purchase-cash/ErrorAlert';
 import { todayLocal } from '@/lib/date';
 import { poNetPrice, sameUnit } from '@/lib/purchaseOrderCalc';
+import { cap } from '@/lib/permissions';
 
 const UNITS = ['Kg', 'Ton', 'Sak', 'Liter', 'Pcs', 'Box', 'Unit', 'Set', 'Meter'];
+/** Same minimum as the server (routes/goodsReceipts.ts). */
+const OVER_RECEIPT_REASON_MIN = 10;
+
+/** A line of the chosen PO: auto link by item, and what is left to receive on it. */
+interface PoItemRef {
+  id: string;
+  inventoryItemId: string | null;
+  unit: string;
+  /** quantity − qtyReceived when the PO was loaded (the server re-checks under a lock). */
+  remaining: number;
+}
+
+const round3 = (n: number) => Math.round(n * 1000) / 1000;
+
+const toPoItemRef = (i: GoodsReceiptSourcePO['items'][number]): PoItemRef => ({
+  id: i.id,
+  inventoryItemId: i.inventoryItemId ?? null,
+  unit: i.unit,
+  remaining: round3(Number(i.quantity) - Number(i.qtyReceived ?? 0)),
+});
 
 interface GRItem {
   id: string;
@@ -146,9 +168,10 @@ const GoodsReceiptModal: React.FC<Props> = ({ onClose, initialPurchaseOrder = nu
   const [error, setError] = useState('');
   const [loadingPO, setLoadingPO] = useState(false);
   // PO lines waiting for the user to confirm replacing lines they already typed.
-  const [poItemRefs, setPoItemRefs] = useState<Array<{ id: string; inventoryItemId: string | null }>>(
-    () => (initialPurchaseOrder?.items ?? []).map((i) => ({ id: i.id, inventoryItemId: i.inventoryItemId ?? null })),
-  );
+  const [poItemRefs, setPoItemRefs] = useState<PoItemRef[]>(() => (initialPurchaseOrder?.items ?? []).map(toPoItemRef));
+  const [overReceiptReason, setOverReceiptReason] = useState('');
+  // The server takes a reason only from approval.bypass holders (owner decision #6).
+  const canReceiveOver = cap('approval.bypass');
   const [pendingPOLines, setPendingPOLines] = useState<{ poNumber: string; lines: GRItem[] } | null>(null);
 
   /**
@@ -170,7 +193,7 @@ const GoodsReceiptModal: React.FC<Props> = ({ onClose, initialPurchaseOrder = nu
         warehouseId: po.warehouseId ?? null,
         items: po.items ?? [],
       };
-      setPoItemRefs(source.items.map((i) => ({ id: i.id, inventoryItemId: i.inventoryItemId ?? null })));
+      setPoItemRefs(source.items.map(toPoItemRef));
       const lines = itemsFromPO(source);
       if (!lines.some((l) => l.purchaseOrderItemId)) {
         toast.info(t('receiptForm.toastFullyReceived', { number: po.poNumber }));
@@ -274,6 +297,31 @@ const GoodsReceiptModal: React.FC<Props> = ({ onClose, initialPurchaseOrder = nu
   const removeItem = (idx: number) =>
     setItems((prev) => (prev.length > 1 ? prev.filter((_, i) => i !== idx) : prev));
 
+  /**
+   * The PO line a line is received on: its own link while the STT still points at the PO it came
+   * from, else the PO line with the same inventory item (unique candidate only; ambiguous → null,
+   * the backend rejects with a clear message).
+   */
+  const poLineOf = (it: GRItem): string | null => {
+    if (isCustomerOwned || !purchaseOrderId) return null;
+    if (it.purchaseOrderItemId && it.sourcePurchaseOrderId === purchaseOrderId) return it.purchaseOrderItemId;
+    const c = poItemRefs.filter((r) => r.inventoryItemId && r.inventoryItemId === it.inventoryItemId);
+    return c.length === 1 ? c[0].id : null;
+  };
+
+  // Qty of this STT per PO line (lines on one PO line summed, as the server counts them).
+  const incomingByPoLine = new Map<string, number>();
+  for (const it of items) {
+    const line = poLineOf(it);
+    if (line && it.quantity > 0) incomingByPoLine.set(line, round3((incomingByPoLine.get(line) ?? 0) + Number(it.quantity)));
+  }
+  const poRefOf = (it: GRItem) => {
+    const line = poLineOf(it);
+    return line ? poItemRefs.find((r) => r.id === line) : undefined;
+  };
+  const isOverPo = (ref: PoItemRef | undefined) => !!ref && (incomingByPoLine.get(ref.id) ?? 0) > ref.remaining;
+  const anyOverPo = poItemRefs.some(isOverPo);
+
   const mutation = useMutation({
     mutationFn: (data: any) => api.post('/goods-receipts', data),
     onSuccess: () => {
@@ -297,6 +345,8 @@ const GoodsReceiptModal: React.FC<Props> = ({ onClose, initialPurchaseOrder = nu
     if (validItems.length === 0) return setError(t('receiptForm.errorItems'));
     const missingPrice = validItems.find((it) => needsEstimate(it) && !((it.estimatedCost ?? 0) > 0));
     if (missingPrice) return setError(t('receiptForm.errorEstimatedCost', { name: missingPrice.itemName }));
+    const reason = canReceiveOver && anyOverPo ? overReceiptReason.trim() : '';
+    if (reason && reason.length < OVER_RECEIPT_REASON_MIN) return setError(t('receiptForm.overReceipt.errorReason'));
 
     mutation.mutate({
       date,
@@ -318,19 +368,9 @@ const GoodsReceiptModal: React.FC<Props> = ({ onClose, initialPurchaseOrder = nu
         // PO bersih bila satuan & item sama, lalu averageCost.
         lockedUnitCost: needsEstimate(it) || poPriceApplies(it) ? Number(it.estimatedCost ?? 0) : 0,
         description: it.description.trim() || null,
-        // Only keep the PO-line link while the STT still points at the PO the line came from.
-        // Manual/edited lines without a link: match the PO line with the same inventory item
-        // (unique candidate only; ambiguous → leave null, backend rejects with a clear message).
-        purchaseOrderItemId:
-          isCustomerOwned || !purchaseOrderId
-            ? null
-            : it.purchaseOrderItemId && it.sourcePurchaseOrderId === purchaseOrderId
-              ? it.purchaseOrderItemId
-              : (() => {
-                  const c = poItemRefs.filter((r) => r.inventoryItemId && r.inventoryItemId === it.inventoryItemId);
-                  return c.length === 1 ? c[0].id : null;
-                })(),
+        purchaseOrderItemId: poLineOf(it),
       })),
+      overReceiptReason: reason || null,
     });
   };
 
@@ -425,6 +465,8 @@ const GoodsReceiptModal: React.FC<Props> = ({ onClose, initialPurchaseOrder = nu
             const required = needsEstimate(it);
             const priced = poPriceApplies(it);
             const costText = required ? 'text-warning-text' : 'text-muted-foreground';
+            const poRef = poRefOf(it);
+            const over = isOverPo(poRef);
             return (
               <div
                 key={it.id}
@@ -460,8 +502,15 @@ const GoodsReceiptModal: React.FC<Props> = ({ onClose, initialPurchaseOrder = nu
                     inputMode="decimal"
                     value={it.quantity || ''}
                     onChange={(e) => updateItem(idx, { quantity: Number(e.target.value) })}
+                    aria-describedby={poRef ? `gr-qty-po-${it.id}` : undefined}
+                    aria-invalid={over || undefined}
                     className="num h-10 text-right md:h-9"
                   />
+                  {poRef && (
+                    <span id={`gr-qty-po-${it.id}`} className={`text-right text-xs ${over ? 'font-medium text-warning-text' : 'text-muted-foreground'}`}>
+                      {t(over ? 'receiptForm.overReceipt.lineOver' : 'receiptForm.overReceipt.lineRemaining', { qty: poRef.remaining, unit: poRef.unit })}
+                    </span>
+                  )}
                 </div>
                 <div className="flex flex-col gap-1 md:col-span-1">
                   <label htmlFor={`gr-unit-${it.id}`} className={cellLabel}>{t('receiptForm.columns.unit')}</label>
@@ -537,6 +586,24 @@ const GoodsReceiptModal: React.FC<Props> = ({ onClose, initialPurchaseOrder = nu
           </Button>
         </div>
       </section>
+
+      {anyOverPo && (
+        <div role="alert" className="space-y-2 rounded-lg border border-warning/30 bg-warning-subtle p-3 text-sm text-warning-text">
+          <p className="font-medium">{t('receiptForm.overReceipt.title')}</p>
+          <p className="text-xs">{t(canReceiveOver ? 'receiptForm.overReceipt.bypassText' : 'receiptForm.overReceipt.staffText')}</p>
+          {canReceiveOver && (
+            <Field label={t('receiptForm.overReceipt.reason')}>
+              <Textarea
+                value={overReceiptReason}
+                onChange={(e) => setOverReceiptReason(e.target.value)}
+                placeholder={t('receiptForm.overReceipt.reasonPlaceholder')}
+                className="text-xs"
+                rows={2}
+              />
+            </Field>
+          )}
+        </div>
+      )}
 
       <ErrorAlert message={error} />
 
