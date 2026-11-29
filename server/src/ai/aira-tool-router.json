@@ -25234,7 +25234,7 @@
               "description": "(STT yang sudah create). PI hanya post AP + variance harga."
             }
           ],
-          "description": "Baris: itemName, quantity, rate wajib (rate boleh negatif untuk potongan jasa); inventoryItemId, warehouseId, goodsReceiptItemId (tautan STT), timbanganDiterima, discount, taxPct, pphPct, potonganItem opsional. Baris bertaut STT mengambil inventoryItemId dan warehouseId dari STT (boleh dikosongkan; bila diisi harus sama)."
+          "description": "Baris: itemName, quantity, rate wajib (rate boleh negatif untuk potongan jasa); inventoryItemId, warehouseId, goodsReceiptItemId (tautan STT), timbanganDiterima, discount, taxPct, pphPct, potonganItem opsional. Baris bertaut STT mengambil inventoryItemId, warehouseId dan unit dari STT (boleh dikosongkan; bila diisi harus sama, unit tidak dikonversi: STT kg ditagih dalam kg)."
         },
         {
           "name": "dueDate",
@@ -25296,11 +25296,11 @@
         "Pemasok aktif",
         "Periode fiskal terbuka",
         "STT yang ditautkan belum dibatalkan dan belum ditagih",
-        "Baris bertaut STT memakai barang dan gudang STT; qty tidak melebihi sisa STT yang belum ditagih"
+        "Baris bertaut STT memakai barang, gudang dan satuan STT; qty tidak melebihi sisa STT yang belum ditagih"
       ],
       "errors": [
         "400: STT sudah dibatalkan / sudah ditagih / pemasok berbeda",
-        "400 PI_LINE_STT_MISMATCH: barang atau gudang baris bertaut STT berbeda dari STT (kosongkan agar diambil dari STT), atau baris STT tidak ditemukan; juga dicek sebelum diantrekan",
+        "400 PI_LINE_STT_MISMATCH: barang, gudang atau satuan baris bertaut STT berbeda dari STT (kosongkan agar diambil dari STT), atau baris STT tidak ditemukan; juga dicek sebelum diantrekan",
         "400 PI_QTY_OVER_RECEIPT: qty baris (timbanganDiterima bila diisi) melebihi sisa baris STT yang belum ditagih; juga dicek sebelum diantrekan dan saat diajukan ulang",
         "400: potongan header tidak sama dengan jumlah potonganItem per baris (isi potongan di baris item)",
         "202: menunggu persetujuan (bukan error); amount pengajuan = grand total invoice (Σ harga akhir baris + biayaLain)",
@@ -25493,7 +25493,7 @@
       "group": "Pembelian",
       "toolset": "pembelian",
       "module": "purchase_invoice",
-      "desc": "Pratinjau three-way match (PO - STT - faktur) untuk baris faktur yang belum disimpan; tidak menyimpan apa pun. Selisih harga dan qty terhadap PO di sini bersifat saran. Aturan keras berlaku saat pi_create: barang dan gudang baris bertaut STT harus sama dengan STT, dan qty tidak boleh melebihi sisa STT yang belum ditagih (400 PI_LINE_STT_MISMATCH / PI_QTY_OVER_RECEIPT).",
+      "desc": "Pratinjau three-way match (PO - STT - faktur) untuk baris faktur yang belum disimpan; tidak menyimpan apa pun. Selisih harga dan qty terhadap PO di sini bersifat saran. Aturan keras berlaku saat pi_create: barang, gudang dan satuan baris bertaut STT harus sama dengan STT, dan qty tidak boleh melebihi sisa STT yang belum ditagih (400 PI_LINE_STT_MISMATCH / PI_QTY_OVER_RECEIPT).",
       "risk": "read",
       "roles": [
         "Admin",
