@@ -130,4 +130,10 @@ export const PURCHASING_MESSAGES: MessageDictionary = {
   // partial billing (E5-R12): services/purchaseBilling.ts
   "Baris STT ini sudah tidak punya sisa yang bisa ditagih.": "This goods receipt line has nothing left to bill.",
   "Satu baris STT hanya boleh ditagih oleh satu baris Invoice.": "A goods receipt line can be billed by only one line of an Invoice.",
+  // purchase return (E5-R15): services/vendorCredit.ts
+  "Nilai kredit Supplier harus lebih dari 0 dengan paling banyak 2 desimal.": "A Supplier credit must be more than 0 with at most 2 decimals.",
+  "Pembayaran ini bukan kredit Supplier.": "This payment is not a Supplier credit.",
+  "Kredit Supplier {0} sudah dilepas.": "Supplier credit {0} is already released.",
+  "Kredit Supplier {0} sudah dipakai di Invoice. Batalkan penggunaannya terlebih dahulu.": "Supplier credit {0} is already applied to an Invoice. Cancel that application first.",
+  "Kredit Supplier {0} sudah di-refund. Batalkan refund-nya terlebih dahulu.": "Supplier credit {0} is already refunded. Cancel the refund first.",
 };
