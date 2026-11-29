@@ -21135,7 +21135,7 @@
       "group": "Pembelian",
       "toolset": "pembelian",
       "module": "goods_receipt",
-      "desc": "Mencatat Penerimaan Barang (STT/BPB) dari pemasok: langsung memposting stok masuk per gudang dan accrual hutang belum tagih. Boleh terkait PO (menambah qtyReceived PO). Harga item opsional: bila 0, harga provisional = harga bersih baris PO tertaut (setelah diskon, sebelum PPN; hanya bila satuan sama dan item PO sama atau kosong), selain itu averageCost saat ini; harga aktual datang dari PI.",
+      "desc": "Mencatat Penerimaan Barang (STT/BPB) dari pemasok: langsung memposting stok masuk per gudang dan accrual hutang belum tagih. Boleh terkait PO (menambah qtyReceived PO); qty per baris PO tidak boleh melebihi sisa PO (toleransi RECEIPT_OVER_TOLERANCE_PCT, default 0%) kecuali pemegang approval.bypass memberi overReceiptReason, dan barang serta satuan harus sama dengan baris PO (baris PO tanpa barang menerima barang apa pun dengan satuan sama); setiap baris STT terkait PO harus terhubung ke baris PO (purchaseOrderItemId, atau barang yang tepat satu kali ada di PO), barang di luar PO dicatat dengan STT terpisah tanpa PO. Harga item opsional: bila 0, harga provisional = harga bersih baris PO tertaut (setelah diskon, sebelum PPN; hanya bila satuan sama dan item PO sama atau kosong), selain itu averageCost saat ini; harga aktual datang dari PI.",
       "risk": "critical",
       "roles": [
         "Admin",
@@ -21151,7 +21151,8 @@
         "driverName": "string",
         "recipientName": "string",
         "notes": "string",
-        "items": "array<object>"
+        "items": "array<object>",
+        "overReceiptReason": "string"
       },
       "params": [
         {
@@ -21265,6 +21266,13 @@
             }
           ],
           "description": "Baris: inventoryItemId, warehouseId, itemName, quantity, unit wajib; lockedUnitCost harga provisional opsional; purchaseOrderItemId untuk menautkan ke baris PO."
+        },
+        {
+          "name": "overReceiptReason",
+          "in": "body",
+          "type": "string",
+          "required": false,
+          "description": "Alasan menerima melebihi sisa PO (minimal 10 karakter). Hanya untuk role dengan approval.bypass (default Admin); role lain ditolak 403. Tercatat di jejak audit per baris PO. Kosongkan bila qty masih dalam sisa PO."
         }
       ],
       "output": {
@@ -21279,17 +21287,24 @@
       "phase": 3,
       "service": "goodsReceiptSubmit",
       "draftCapable": false,
-      "postingEffect": "Stok masuk (StockMovement In) + stok per gudang bertambah; nilai persediaan item bertambah sebesar qty x harga provisional (lockedUnitCost; bila 0: harga bersih baris PO tertaut setelah diskon dan sebelum PPN bila satuan dan item cocok, selain itu averageCost) dan rata-rata dihitung dari nilai itu. Jurnal: DR Persediaan (akun item atau 1.4.0) / CR Hutang Belum Tagih (2.1.5) sebesar nilai yang sama. qtyReceived item PO bertambah bila terkait PO. Barang titipan Customer (isCustomerOwned): nilai dan GL nol, tidak bisa ditagih, dan ditolak ke item yang punya stok milik perusahaan; barang perusahaan juga ditolak ke item yang berisi barang titipan Customer.",
+      "postingEffect": "Stok masuk (StockMovement In) + stok per gudang bertambah; nilai persediaan item bertambah sebesar qty x harga provisional (lockedUnitCost; bila 0: harga bersih baris PO tertaut setelah diskon dan sebelum PPN bila satuan dan item cocok, selain itu averageCost) dan rata-rata dihitung dari nilai itu. Jurnal: DR Persediaan (akun item atau 1.4.0) / CR Hutang Pembelian Belum Ditagih (2.2.3, Akun Sistem ACCRUED_PAYABLE) sebesar nilai yang sama. qtyReceived item PO bertambah bila terkait PO (header dan baris PO dikunci lebih dulu; STT yang membuat qtyReceived melebihi qty PO x (1 + toleransi) ditolak tanpa efek apa pun, kecuali dengan overReceiptReason). Barang titipan Customer (isCustomerOwned): nilai dan GL nol, tidak bisa ditagih, dan ditolak ke item yang punya stok milik perusahaan; barang perusahaan juga ditolak ke item yang berisi barang titipan Customer.",
       "confirm_template": "Catat penerimaan barang dari pemasok {partyId} tanggal {date}, {items} baris item. Stok dan hutang belum tagih akan dibukukan. Setujui?",
       "prerequisites": [
         "Periode fiskal terbuka",
         "Pemasok & item & gudang aktif",
-        "Jika terkait PO: PO Submitted dan belum ditutup"
+        "Jika terkait PO: PO Submitted dan belum ditutup",
+        "Jika terkait PO: tiap baris terhubung ke baris PO, qty tidak melebihi sisa PO, barang dan satuan sama dengan baris PO"
       ],
       "errors": [
         "400: pemasok tidak aktif/bukan supplier",
         "400: PO sudah dibatalkan/belum dipesan/sudah ditutup",
         "400: item atau gudang tidak ditemukan/tidak aktif",
+        "400 GR_OVER_RECEIPT: qty STT melebihi sisa baris PO (pesan menyebut dipesan, sudah diterima, dan sisa); kurangi qty, minta PO diubah, atau pemegang approval.bypass mengirim overReceiptReason",
+        "400 GR_PO_ITEM_MISMATCH: baris STT terhubung ke baris PO untuk barang lain",
+        "400 GR_PO_UNIT_MISMATCH: satuan baris STT berbeda dengan satuan baris PO (tidak ada konversi satuan)",
+        "400 GR_PO_LINE_REQUIRED: baris STT terkait PO tidak terhubung ke baris PO (barang di luar PO, atau baris PO tanpa barang yang tidak dipilih lewat purchaseOrderItemId); pilih baris PO atau catat dengan STT terpisah tanpa PO",
+        "400: overReceiptReason kurang dari 10 karakter",
+        "403 GR_OVER_RECEIPT_FORBIDDEN: overReceiptReason dikirim oleh role tanpa approval.bypass",
         "400 GR_CUSTOMER_OWNED_OWN_STOCK: STT titipan Customer ke item yang punya stok milik perusahaan, atau STT barang perusahaan ke item yang berisi barang titipan Customer; pakai item terpisah untuk barang titipan",
         "409 STOCK_BUSY: stok item ini sedang diproses transaksi lain lebih dari 5 detik; coba lagi sebentar lagi",
         "400 PERIOD_LOCKED: tanggal dokumen pada atau sebelum tanggal kunci periode bulanan (period_lock_get); minta pemegang hak period.lock memundurkan kunci"

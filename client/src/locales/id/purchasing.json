@@ -252,8 +252,20 @@
     "costNote": "STT hanya mencatat qty barang yang diterima. Harga aktual akan diinput saat Invoice Pembelian dibuat dari STT ini. Sementara harga belum ada, sistem memakai harga sementara: baris dari PO memakai harga PO setelah diskon (sebelum PPN) bila satuannya sama dengan PO; baris lain memakai harga rata-rata item saat ini (item baru: Harga perkiraan yang diisi di baris).",
     "replaceLines": {
       "title": "Ganti baris dengan sisa PO?",
-      "description": "Baris yang sudah Anda isi akan diganti dengan {{count}} baris sisa {{number}} (item, qty sisa, satuan, gudang tujuan). Pilih Batal untuk tetap memakai baris Anda; PO tetap terpilih tetapi baris Anda tidak terhubung ke baris PO.",
+      "description": "Baris yang sudah Anda isi akan diganti dengan {{count}} baris sisa {{number}} (item, qty sisa, satuan, gudang tujuan). Pilih Batal untuk tetap memakai baris Anda; PO tetap terpilih, baris Anda terhubung ke baris PO dengan barang yang sama, dan baris dengan barang di luar PO ditolak saat disimpan.",
       "confirm": "Ganti baris"
+    },
+    "overReceipt": {
+      "lineRemaining": "Sisa PO: {{qty}} {{unit}}",
+      "lineOver": "Melebihi sisa PO ({{qty}} {{unit}})",
+      "title": "Qty melebihi sisa PO",
+      "staffText": "STT di atas sisa PO (termasuk toleransi) akan ditolak. Minta PO diubah dulu, atau kurangi qty sesuai sisa PO.",
+      "bypassText": "STT di atas sisa PO (termasuk toleransi) ditolak kecuali Anda mengisi alasan. Alasan dicatat di jejak audit per baris PO.",
+      "reason": "Alasan menerima melebihi PO",
+      "reasonPlaceholder": "Mis. timbangan Supplier lebih berat, PO akan disesuaikan (minimal 10 karakter)",
+      "errorReason": "Alasan menerima melebihi PO minimal 10 karakter.",
+      "lineOffPo": "Tidak ada di PO",
+      "errorOffPo": "Baris '{{name}}' tidak ada di PO yang dipilih. Pilih baris dari PO (muat ulang baris dari PO), tambahkan barang ke PO, atau catat barang di luar PO dengan STT terpisah tanpa PO."
     }
   },
   "invoiceForm": {

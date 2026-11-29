@@ -8,6 +8,7 @@ import { postReversalValueJournals } from './inventory/reversalValueJournal';
 import { consumerDocumentList, findMovementConsumers } from './inventory/movementConsumers';
 import { cancelJournalsInTx, findDocumentJournals } from './ledger/cancelJournals';
 import { cancelTrail, claimCancel } from '../utils/cancelClaim';
+import { lockPurchaseOrderLines } from './purchasing/purchaseOrderLocks';
 
 /** Error code: reversal would drive stock negative; the client offers a forced cancel. */
 export const GOODS_RECEIPT_CANCEL_INSUFFICIENT_STOCK = 'GR_CANCEL_INSUFFICIENT_STOCK';
@@ -106,6 +107,10 @@ export async function cancelGoodsReceiptInTx(
         'Batalkan transaksi tersebut terlebih dahulu.',
     );
   }
+
+  // The PO lines the cancel gives back qtyReceived to, in id order before the items (lock order §1d
+  // then 2, the order STT submit takes them), so a submit and a cancel of one PO line cannot deadlock.
+  await lockPurchaseOrderLines(tx, stt.items.flatMap((it) => (it.purchaseOrderItemId ? [it.purchaseOrderItemId] : [])));
 
   // Lock the items, then check the reversal per (item, warehouse of the movement), lines of one
   // item summed. allowNegativeStock logs the shortage instead of throwing.

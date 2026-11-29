@@ -9,6 +9,22 @@
  *      items of an edit, both warehouses of a transfer);
  *   3. stock movement and journal numbers (generateDocumentNumber 'SM' / 'JV');
  *   4. the account rows that posting a journal locks (postJournal, updateAccountBalance).
+ * Purchase documents split step 1 into this fixed order; a path may skip a sub-step it does not
+ * need but never go back to an earlier one:
+ *   0.  the supplier deposit / credit `payments` rows it applies, changes or checks, in id order (the
+ *       order deposit-to-PI applications and offsets already take: payments, then purchase_invoices);
+ *   1a. `purchase_invoices` rows (the PI cancelled, revised, paid or returned), in id order;
+ *   1b. `goods_receipts` headers (the STT billed, cancelled, a landed-cost target or returned), in id
+ *       order, STTs of other Suppliers included;
+ *   1c. `goods_receipt_items` whose billed / returned qty changes, in id order;
+ *   1d. the `purchase_orders` header, then its `purchase_order_items` in id order
+ *       (purchasing/purchaseOrderLocks.ts);
+ *   1e. the document's own number lock (STT, RB).
+ * Applied: STT submit 1d -> 1e -> 2; STT cancel claim 1b -> 1d (PO lines) -> 2; PI submit 1b -> 1c ->
+ * 1d (PO lines) -> 2; PI cancel claim 1a -> 1b -> 1c -> 2; price revision 1a -> 1b -> 1c -> 2; return
+ * 1a -> 1b -> 1c -> 1e -> 2; return cancel 0 (its credit payment) -> 1a -> claim -> 1b -> 1c -> 2;
+ * PO cancel / close / edit 1d. The PI number is still taken after lockInventoryRows (only PI submit
+ * takes that series, so there is no cycle), and a payment still locks the PI before the AP account.
  * The fiscal-year share lock of the period guards may come before step 1 or 2: it only conflicts
  * with a year close, which takes no stock lock. A sales return (submit and cancel) and the sales
  * invoice cancel lock the AR account row before their document (lockArThenSalesInvoiceInTx, the

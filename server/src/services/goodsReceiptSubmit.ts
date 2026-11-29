@@ -9,6 +9,10 @@ import { lockInventoryRows, type LockedItem } from './inventory/stockLocks';
 import { postInbound } from './inventory/inventoryLedger';
 import { UNIT_COST_DP } from './inventory/inventoryValueMath';
 import { poReceiptUnitCost, type PoReceiptLine } from './purchasing/poPricing';
+import { lockPurchaseOrder, lockPurchaseOrderLines } from './purchasing/purchaseOrderLocks';
+import {
+  assertReceiptLineMatchesPo, assertReceiptLineOnPo, overReceiptError, receiptOverages, writeReceiptPoAudit, type ReceiptPoLine,
+} from './purchasing/receiptPoCheck';
 import { inventoryAccountFor } from './inventory/itemMasterGuard';
 import { updateAccountBalance } from '../utils/accountBalance';
 import { systemAccounts } from './systemAccounts';
@@ -90,17 +94,51 @@ export interface SubmitGoodsReceiptInput {
   }>;
 }
 
+export interface SubmitGoodsReceiptOptions {
+  /**
+   * Accept lines past the PO's ordered quantity (plus tolerance) with this reason, logged per PO line
+   * in audit_trail. The route passes it only for approval.bypass holders with a reason of >= 10
+   * characters (owner decision #6).
+   */
+  overReceipt?: { reason: string };
+}
+
+type ReceiptLine = SubmitGoodsReceiptInput['items'][number];
+
+/**
+ * The lines with their PO-line link resolved: a line without one gets the PO line of the same
+ * inventory item (unique candidate only, resolvePoItemLinks). Returns new line objects; the input is
+ * left as it is.
+ */
+async function linkedToPoLines(tx: Tx, purchaseOrderId: string, items: readonly ReceiptLine[]): Promise<ReceiptLine[]> {
+  const poItems = await tx.purchaseOrderItem.findMany({
+    where: { purchaseOrderId },
+    select: { id: true, inventoryItemId: true },
+  });
+  const resolved = resolvePoItemLinks([...items], poItems, (l) =>
+    new BusinessError(
+      `Item '${l.itemName}' muncul lebih dari satu kali di PO. Pilih baris PO secara eksplisit (muat ulang baris dari PO).`,
+    ),
+  );
+  return items.map((l, i) => ({ ...l, purchaseOrderItemId: resolved[i] }));
+}
+
 /**
  * Submit an STT/BPB: each line posts an In through the value ledger (postInbound) at its line value,
  * linked PO lines get qtyReceived. One JE per STT: DR Persediaan (per inventoryAccountFor) / CR Hutang
  * Belum Tagih (accrual), of the same line values, so book = GL. A customer-owned line comes in at
  * value 0 and is refused into an item that holds own goods (owner decision #5).
+ * Against a PO (E5-R9, receiptPoCheck.ts): the PO header and lines are locked first; every line must
+ * resolve to a PO line (an item outside the PO goes on a separate STT without PO), be for its PO line's
+ * item (or a PO line without one) and in its unit, and no PO line may go past its
+ * ordered quantity plus tolerance unless `opts.overReceipt` gives a reason.
  * Caller owns the transaction.
  */
 export async function submitGoodsReceiptInTx(
   tx: Tx,
   body: SubmitGoodsReceiptInput,
   userId: string,
+  opts: SubmitGoodsReceiptOptions = {},
 ) {
   const parsedDate = new Date(body.date);
   if (isNaN(parsedDate.getTime())) throw new BusinessError('Format tanggal tidak valid.');
@@ -119,8 +157,11 @@ export async function submitGoodsReceiptInTx(
     throw new BusinessError('STT barang titipan tidak boleh terkait Purchase Order.');
   }
 
-  // PO validation (optional)
+  // PO header first (lock order §1d): its status is read after the lock, so a PO cancelled or closed
+  // concurrently is seen, and two receipts of one PO count its lines one after the other.
+  let poNumber: string | null = null;
   if (body.purchaseOrderId) {
+    await lockPurchaseOrder(tx, body.purchaseOrderId);
     const po = await tx.purchaseOrder.findUnique({ where: { id: body.purchaseOrderId } });
     if (!po) throw new BusinessError('Purchase Order tidak ditemukan.');
     // Only ordered (Submitted), non-closed POs — Draft / pending approval excluded.
@@ -132,43 +173,46 @@ export async function submitGoodsReceiptInTx(
         'Supplier STT berbeda dengan supplier yang ditetapkan di PO. PO ini khusus untuk supplier lain.',
       );
     }
+    poNumber = po.poNumber;
   }
 
   // PO set but a line has no PO-line link → auto-match by inventory item (unique candidate only).
-  // Without this the header links to the PO yet qtyReceived never moves (silent).
-  if (body.purchaseOrderId) {
-    const poItems = await tx.purchaseOrderItem.findMany({
-      where: { purchaseOrderId: body.purchaseOrderId },
-      select: { id: true, inventoryItemId: true },
-    });
-    const resolved = resolvePoItemLinks(body.items, poItems, (l) =>
-      new BusinessError(
-        `Item '${l.itemName}' muncul lebih dari satu kali di PO. Pilih baris PO secara eksplisit (muat ulang baris dari PO).`,
-      ),
-    );
-    body.items.forEach((l, i) => {
-      l.purchaseOrderItemId = resolved[i];
-    });
-  }
+  // Without this the header links to the PO yet qtyReceived never moves (silent); a line still
+  // without one is refused below (assertReceiptLineOnPo).
+  const lines = body.purchaseOrderId
+    ? await linkedToPoLines(tx, body.purchaseOrderId, body.items)
+    : body.items;
 
   // Each PO-line link must belong to the PO this STT points at; otherwise the
   // receipt would bump qtyReceived on a different PO.
-  // The linked PO lines are loaded once: the ownership check and the provisional cost below.
-  const linkedPoItemIds = [...new Set(body.items.map((l) => l.purchaseOrderItemId).filter((v): v is string => !!v))];
-  const poLines = new Map<string, PoReceiptLine>();
+  // The linked PO lines are locked (id order) and loaded once: ownership, item / unit / quantity
+  // against the PO (E5-R9) and the provisional cost below.
+  const linkedPoItemIds = [...new Set(lines.map((l) => l.purchaseOrderItemId).filter((v): v is string => !!v))];
+  const poLines = new Map<string, PoReceiptLine & ReceiptPoLine>();
   if (linkedPoItemIds.length > 0) {
     if (!body.purchaseOrderId) {
       throw new BusinessError('Baris STT terhubung ke baris PO, tetapi PO tidak dipilih.');
     }
+    await lockPurchaseOrderLines(tx, linkedPoItemIds);
     const owned = await tx.purchaseOrderItem.findMany({
       where: { id: { in: linkedPoItemIds }, purchaseOrderId: body.purchaseOrderId },
-      select: { id: true, estimatedRate: true, discount: true, unit: true, inventoryItemId: true },
+      select: {
+        id: true, itemName: true, estimatedRate: true, discount: true, unit: true, inventoryItemId: true, quantity: true, qtyReceived: true,
+      },
     });
     if (owned.length !== linkedPoItemIds.length) {
       throw new BusinessError('Ada baris STT yang terhubung ke baris PO lain. Pilih ulang PO agar baris dimuat dari PO tersebut.');
     }
     for (const { id, ...poLine } of owned) poLines.set(id, poLine);
   }
+  for (const line of lines) {
+    if (poNumber) assertReceiptLineOnPo(line, poNumber);
+    const poLine = line.purchaseOrderItemId ? poLines.get(line.purchaseOrderItemId) : undefined;
+    if (poLine) assertReceiptLineMatchesPo(line, poLine);
+  }
+  const overages = receiptOverages(lines, poLines);
+  const overReceiptReason = opts.overReceipt?.reason.trim() || null;
+  if (overages.length > 0 && !overReceiptReason) throw overReceiptError(overages[0], poNumber ?? '');
 
   const accruedAcct = await systemAccounts.getAccount('ACCRUED_PAYABLE');
 
@@ -192,17 +236,28 @@ export async function submitGoodsReceiptInTx(
     },
   });
 
+  if (poNumber) {
+    await writeReceiptPoAudit(tx, {
+      userId, goodsReceiptId: goodsReceipt.id, sttNumber, poNumber, overages, reason: overReceiptReason,
+      withoutItem: lines.flatMap((l) =>
+        l.purchaseOrderItemId && !poLines.get(l.purchaseOrderItemId)?.inventoryItemId
+          ? [{ purchaseOrderItemId: l.purchaseOrderItemId, inventoryItemId: l.inventoryItemId, itemName: l.itemName }]
+          : [],
+      ),
+    });
+  }
+
   // Lock every line's item (and its row at the line warehouse) once, before the first SM number:
   // the reads inside the loop then see the stock and average no concurrent posting can change.
   await lockInventoryRows(tx, {
-    itemIds: body.items.map((l) => l.inventoryItemId),
-    pairs: body.items.map((l) => ({ itemId: l.inventoryItemId, warehouseId: l.warehouseId })),
+    itemIds: lines.map((l) => l.inventoryItemId),
+    pairs: lines.map((l) => ({ itemId: l.inventoryItemId, warehouseId: l.warehouseId })),
   });
 
   const drByAccount = new Map<string, { amount: Decimal; names: string[] }>();
   let totalCr = new Decimal(0);
 
-  for (const line of body.items) {
+  for (const line of lines) {
     // Read again per line: a line repeating an item sees the book after the earlier line.
     const invItem = (await lockInventoryRows(tx, { itemIds: [line.inventoryItemId] })).items.get(line.inventoryItemId);
     if (!invItem) throw new BusinessError(`Item '${line.itemName}' tidak ditemukan.`);
@@ -355,7 +410,7 @@ export async function submitGoodsReceiptInTx(
   }
 
   logger.info(
-    { sttId: goodsReceipt.id, sttNumber, partyId: body.partyId, totalValue: totalCr.toNumber(), lines: body.items.length },
+    { sttId: goodsReceipt.id, sttNumber, partyId: body.partyId, totalValue: totalCr.toNumber(), lines: lines.length },
     'Goods receipt submitted',
   );
 

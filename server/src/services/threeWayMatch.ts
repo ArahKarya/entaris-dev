@@ -8,15 +8,16 @@
  *  - price: invoice unit price (after line discount, before tax) vs PO
  *    estimated rate (after PO line discount). Only when PO-linked.
  *
- * Tolerances are module constants (CompanySettings has no purchasing-policy
- * slot yet); callers may pass overrides. A difference within tolerance is
- * "Sesuai". The result is advisory: it never blocks saving or posting.
+ * Tolerances come from purchasing/purchaseTolerance.ts (one source with the
+ * receipt quantity cap); callers may pass overrides. A difference within
+ * tolerance is "Sesuai". The result is advisory: it never blocks saving or posting.
  */
+import { PI_PRICE_TOLERANCE_PCT, PI_QTY_TOLERANCE_PCT } from './purchasing/purchaseTolerance';
 
 /** Allowed qty difference, % of the reference qty (0 = must match exactly). */
-export const MATCH_QTY_TOLERANCE_PCT = 0;
+export const MATCH_QTY_TOLERANCE_PCT = PI_QTY_TOLERANCE_PCT.toNumber();
 /** Allowed unit-price difference, % of the PO net unit price. */
-export const MATCH_PRICE_TOLERANCE_PCT = 2;
+export const MATCH_PRICE_TOLERANCE_PCT = PI_PRICE_TOLERANCE_PCT.toNumber();
 
 export interface MatchTolerance {
   qtyPct: number;

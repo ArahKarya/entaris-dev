@@ -1039,6 +1039,9 @@ export const CreateGoodsReceiptSchema = z.object({
   recipientName: z.string().max(200).nullable().optional(),
   notes: z.string().nullable().optional(),
   items: z.array(GoodsReceiptItemSchema).min(1, 'Minimal satu item.'),
+  // Receive past the PO's ordered qty (plus RECEIPT_OVER_TOLERANCE_PCT): approval.bypass holders only,
+  // >= 10 characters (checked in the route), logged per PO line in audit_trail (E5-R9).
+  overReceiptReason: z.string().max(500, 'Alasan maksimal 500 karakter.').nullable().optional(),
 });
 
 // "STT dari PO" — header meta saja, items diturunkan dari PO. lockedUnitCost

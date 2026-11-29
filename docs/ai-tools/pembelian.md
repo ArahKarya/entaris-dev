@@ -34,7 +34,8 @@ PI (harga aktual + selisih harga + hutang usaha riil)
 
 **Penerimaan Barang (STT/BPB)**
 - Nomor `STT-...`. `gr_create` langsung berstatus `Submitted` (tidak ada draft): memposting stok masuk per gudang dan jurnal accrual.
-- Harga di STT **tidak wajib**. Bila `lockedUnitCost` = 0/kosong, harga provisional = harga bersih baris PO tertaut (`estimatedRate x (1 - diskon/100)`, sebelum PPN), asalkan satuan baris STT sama dengan baris PO dan item baris PO sama atau kosong; selain itu `averageCost` saat ini. Harga aktual baru muncul di PI.
+- STT terkait PO dicek terhadap baris PO: setiap baris harus terhubung ke baris PO (`purchaseOrderItemId`, atau otomatis bila barangnya tepat satu kali ada di PO; baris PO tanpa barang selalu dipilih eksplisit), selain itu `GR_PO_LINE_REQUIRED` dan barang di luar PO dicatat dengan STT terpisah tanpa PO; barang harus sama (baris PO tanpa barang menerima barang apa pun, tercatat di jejak audit), satuan harus sama (`GR_PO_UNIT_MISMATCH`; tidak ada konversi satuan, ubah PO ke satuan stok), dan qty per baris PO (baris STT ke baris PO yang sama dijumlah) tidak boleh membuat `qtyReceived` melebihi qty PO x (1 + toleransi `RECEIPT_OVER_TOLERANCE_PCT`, default 0%) (`GR_OVER_RECEIPT`, pesan menyebut sisa). Hanya pemegang `approval.bypass` (default Admin) yang boleh meloloskan dengan `overReceiptReason` minimal 10 karakter; role lain yang mengirim alasan ditolak 403 `GR_OVER_RECEIPT_FORBIDDEN`. Staf yang menerima lebih dari PO meminta PO diubah dulu; jangan mengulang `gr_create` dengan alasan atas nama staf.
+- Harga di STT **tidak wajib**. Bila `lockedUnitCost` = 0/kosong, harga provisional = harga bersih baris PO tertaut (`estimatedRate x (1 - diskon/100)`, sebelum PPN; satuan dan item sudah dijamin sama dengan baris PO); STT tanpa PO memakai `averageCost` saat ini. Harga aktual baru muncul di PI.
 - Terkait PO: PO harus `Submitted`, belum ditutup, belum dibatalkan. `qtyReceived` item PO bertambah.
 - **Barang titipan pelanggan** (`isCustomerOwned=true`, jasa repros): nilai dan GL nol, tidak boleh terkait PO, dan tidak pernah ditagih PI. Ditolak (`GR_CUSTOMER_OWNED_OWN_STOCK`) ke item yang punya stok milik perusahaan, dan STT barang perusahaan ditolak dengan kode yang sama ke item yang berisi barang titipan Customer; pakai item terpisah untuk barang titipan.
 - `gr_pending` = STT `Submitted`, belum ditagih (`invoiceId` kosong), bukan legacy, bukan titipan, untuk satu pemasok. Dipakai saat menyusun PI.
@@ -61,7 +62,7 @@ PI (harga aktual + selisih harga + hutang usaha riil)
 | Langkah | Jurnal / efek |
 |---|---|
 | PO (buat/ubah/ajukan/tutup/batal) | Tidak ada GL, stok, WAC |
-| STT submit (`gr_create`) | DR Persediaan (akun item atau 1.4.0) / CR Hutang Belum Tagih (2.1.5) sebesar qty x harga. Stok dan nilai persediaan masuk, rata-rata dari nilai. Bila stok item sedang minus, bagian yang menutupnya dinilai ulang pada harga STT: jurnal otomatis terpisah HPP lawan Persediaan (baris Revaluation "Penyelesaian Stok Minus"); biaya batch STT tetap harga STT. Titipan pelanggan: nilai dan GL nol |
+| STT submit (`gr_create`) | DR Persediaan (akun item atau 1.4.0) / CR Hutang Pembelian Belum Ditagih (2.2.3, `ACCRUED_PAYABLE`) sebesar qty x harga. Stok dan nilai persediaan masuk, rata-rata dari nilai. Bila stok item sedang minus, bagian yang menutupnya dinilai ulang pada harga STT: jurnal otomatis terpisah HPP lawan Persediaan (baris Revaluation "Penyelesaian Stok Minus"); biaya batch STT tetap harga STT. Titipan pelanggan: nilai dan GL nol |
 | STT batal (`gr_cancel`) | Jurnal `JV-{stt}` dibatalkan (void, tanpa `JV-{stt}-CXL`): ledger-nya batal, saldo 1.4.0 dan Hutang Belum Tagih dibalik per baris; stok dan nilainya dibalik sebesar debit Persediaan jurnal STT; `qtyReceived` PO dikurangi. Ditolak selama ada baris STT yang masih ditagih PI aktif (`GR_LINE_INVOICED`), bila barang item itu sudah keluar sejak STT diterima, selisih nilai yang ikut keluar dikoreksi otomatis (true-up): satu jurnal bertanggal hari pembatalan, Persediaan lawan COGS (409 `TRUE_UP_PRE_BASELINE` untuk gerakan dari sebelum nilai awal buku nilai) |
 | PI tanpa STT (`pi_create`, role bypass) | Hanya baris jasa/biaya: DR akun baris (beban atau biaya dibayar dimuka; negatif = CR) dan DR akun `biayaLainAccountId` / CR Hutang Usaha (2.1.1). Baris item inventori wajib tertaut ke baris STT dan ditolak bila tidak; stok (termasuk penyelesaian stok minus, baris "Penyelesaian Stok Minus") masuk lewat STT, bukan invoice |
 | PI dari STT | DR Hutang Belum Tagih (2.1.5) @ biaya STT / CR Hutang Usaha (2.1.1); stok tidak dibuat ulang. Baris jasa yang bukan biaya perolehan: DR akun barisnya. Selisih (nilai baris + porsi biaya perolehan) vs biaya STT = baris Revaluation buku nilai (mutasi STT tidak ditimpa; biaya batch = nilai STT + Revaluation-nya): porsi terserap stok DR/CR Persediaan, sisanya (stok habis atau penurunan melebihi nilai stok) DR/CR HPP |
@@ -230,7 +231,7 @@ PPN, PPh dan potongan item dilebur ke nilai baris. Hanya baris `isLandedCost` da
 
 ### gr_create
 
-**Ringkasan:** Mencatat Penerimaan Barang (STT/BPB) dari pemasok: langsung memposting stok masuk per gudang dan accrual hutang belum tagih. Boleh terkait PO (menambah qtyReceived PO). Harga item opsional: bila 0, harga provisional = harga bersih baris PO tertaut (setelah diskon, sebelum PPN; hanya bila satuan sama dan item PO sama atau kosong), selain itu averageCost saat ini; harga aktual datang dari PI.
+**Ringkasan:** Mencatat Penerimaan Barang (STT/BPB) dari pemasok: langsung memposting stok masuk per gudang dan accrual hutang belum tagih. Boleh terkait PO (menambah qtyReceived PO); qty per baris PO tidak boleh melebihi sisa PO (toleransi RECEIPT_OVER_TOLERANCE_PCT, default 0%) kecuali pemegang approval.bypass memberi overReceiptReason, dan barang serta satuan harus sama dengan baris PO (baris PO tanpa barang menerima barang apa pun dengan satuan sama); setiap baris STT terkait PO harus terhubung ke baris PO (purchaseOrderItemId, atau barang yang tepat satu kali ada di PO), barang di luar PO dicatat dengan STT terpisah tanpa PO. Harga item opsional: bila 0, harga provisional = harga bersih baris PO tertaut (setelah diskon, sebelum PPN; hanya bila satuan sama dan item PO sama atau kosong), selain itu averageCost saat ini; harga aktual datang dari PI.
 
 - **Risk / tier:** `critical` / Wajib-Approve
 - **Draft-capable:** tidak (efek langsung)
@@ -259,6 +260,7 @@ PPN, PPh dan potongan item dilebur ke nilai baris. Hanya baris `isLandedCost` da
 | `items[].lockedUnitCost` | body | `number` | tidak | Harga provisional per satuan (opsional). 0/kosong = harga bersih baris PO tertaut (estimatedRate x (1 - diskon/100), sebelum PPN; satuan dan item harus sama dengan baris PO, baris PO tanpa item berlaku untuk item apa pun), selain itu averageCost item. PI mengoreksi ke harga aktual. |
 | `items[].description` | body | `string` | tidak |  |
 | `items[].purchaseOrderItemId` | body | `uuid` | tidak |  |
+| `overReceiptReason` | body | `string` | tidak | Alasan menerima melebihi sisa PO (minimal 10 karakter). Hanya untuk role dengan approval.bypass (default Admin); role lain ditolak 403. Tercatat di jejak audit per baris PO. Kosongkan bila qty masih dalam sisa PO. |
 
 **Contoh pemanggilan**
 
@@ -295,7 +297,7 @@ PPN, PPh dan potongan item dilebur ke nilai baris. Hanya baris `isLandedCost` da
 
 **Isi hasil:** STT yang dibuat (id, sttNumber, status Submitted). HTTP 201.
 
-**Efek pembukuan/stok:** Stok masuk (StockMovement In) + stok per gudang bertambah; nilai persediaan item bertambah sebesar qty x harga provisional (lockedUnitCost; bila 0: harga bersih baris PO tertaut setelah diskon dan sebelum PPN bila satuan dan item cocok, selain itu averageCost) dan rata-rata dihitung dari nilai itu. Jurnal: DR Persediaan (akun item atau 1.4.0) / CR Hutang Belum Tagih (2.1.5) sebesar nilai yang sama. qtyReceived item PO bertambah bila terkait PO. Barang titipan Customer (isCustomerOwned): nilai dan GL nol, tidak bisa ditagih, dan ditolak ke item yang punya stok milik perusahaan; barang perusahaan juga ditolak ke item yang berisi barang titipan Customer.
+**Efek pembukuan/stok:** Stok masuk (StockMovement In) + stok per gudang bertambah; nilai persediaan item bertambah sebesar qty x harga provisional (lockedUnitCost; bila 0: harga bersih baris PO tertaut setelah diskon dan sebelum PPN bila satuan dan item cocok, selain itu averageCost) dan rata-rata dihitung dari nilai itu. Jurnal: DR Persediaan (akun item atau 1.4.0) / CR Hutang Pembelian Belum Ditagih (2.2.3, Akun Sistem ACCRUED_PAYABLE) sebesar nilai yang sama. qtyReceived item PO bertambah bila terkait PO (header dan baris PO dikunci lebih dulu; STT yang membuat qtyReceived melebihi qty PO x (1 + toleransi) ditolak tanpa efek apa pun, kecuali dengan overReceiptReason). Barang titipan Customer (isCustomerOwned): nilai dan GL nol, tidak bisa ditagih, dan ditolak ke item yang punya stok milik perusahaan; barang perusahaan juga ditolak ke item yang berisi barang titipan Customer.
 
 **Teks konfirmasi:** Catat penerimaan barang dari pemasok {partyId} tanggal {date}, {items} baris item. Stok dan hutang belum tagih akan dibukukan. Setujui?
 
@@ -304,12 +306,19 @@ PPN, PPh dan potongan item dilebur ke nilai baris. Hanya baris `isLandedCost` da
 - Periode fiskal terbuka
 - Pemasok & item & gudang aktif
 - Jika terkait PO: PO Submitted dan belum ditutup
+- Jika terkait PO: tiap baris terhubung ke baris PO, qty tidak melebihi sisa PO, barang dan satuan sama dengan baris PO
 
 **Error umum**
 
 - 400: pemasok tidak aktif/bukan supplier
 - 400: PO sudah dibatalkan/belum dipesan/sudah ditutup
 - 400: item atau gudang tidak ditemukan/tidak aktif
+- 400 GR_OVER_RECEIPT: qty STT melebihi sisa baris PO (pesan menyebut dipesan, sudah diterima, dan sisa); kurangi qty, minta PO diubah, atau pemegang approval.bypass mengirim overReceiptReason
+- 400 GR_PO_ITEM_MISMATCH: baris STT terhubung ke baris PO untuk barang lain
+- 400 GR_PO_UNIT_MISMATCH: satuan baris STT berbeda dengan satuan baris PO (tidak ada konversi satuan)
+- 400 GR_PO_LINE_REQUIRED: baris STT terkait PO tidak terhubung ke baris PO (barang di luar PO, atau baris PO tanpa barang yang tidak dipilih lewat purchaseOrderItemId); pilih baris PO atau catat dengan STT terpisah tanpa PO
+- 400: overReceiptReason kurang dari 10 karakter
+- 403 GR_OVER_RECEIPT_FORBIDDEN: overReceiptReason dikirim oleh role tanpa approval.bypass
 - 400 GR_CUSTOMER_OWNED_OWN_STOCK: STT titipan Customer ke item yang punya stok milik perusahaan, atau STT barang perusahaan ke item yang berisi barang titipan Customer; pakai item terpisah untuk barang titipan
 - 409 STOCK_BUSY: stok item ini sedang diproses transaksi lain lebih dari 5 detik; coba lagi sebentar lagi
 - 400 PERIOD_LOCKED: tanggal dokumen pada atau sebelum tanggal kunci periode bulanan (period_lock_get); minta pemegang hak period.lock memundurkan kunci

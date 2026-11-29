@@ -15,6 +15,7 @@ import {
 import { derivePurchaseOrderReceiptStatus } from '../services/purchaseOrderRules';
 import { derivePurchaseOrderDisplayStatus } from '../services/purchaseOrderLifecycle';
 import { computePurchaseOrderTotals } from '../services/purchaseOrderCalc';
+import { receiptQtyLimit } from '../services/purchasing/purchaseTolerance';
 import { logger } from '../lib/logger';
 import { businessToday, isPurchaseOrderOverdue } from '../services/purchaseOrderOverdue';
 import { parseListPaging, parseSort } from '../utils/listQuery';
@@ -115,6 +116,9 @@ router.get('/:id', async (req, res) => {
     );
     return res.json({
       ...po,
+      // Most an STT may bring each line to (ordered qty plus the receipt tolerance, purchaseTolerance.ts),
+      // so the STT form shows what is left exactly as the STT submit counts it.
+      items: po.items.map((i) => ({ ...i, receiptQtyLimit: receiptQtyLimit(i.quantity).toString() })),
       receiptStatus: derivePurchaseOrderReceiptStatus(po, po.items),
       displayStatus: derivePurchaseOrderDisplayStatus(po),
       isOverdue: isPurchaseOrderOverdue(po, businessToday()),
