@@ -25397,7 +25397,7 @@
       "group": "Pembelian",
       "toolset": "pembelian",
       "module": "purchase_invoice",
-      "desc": "Membatalkan Invoice Pembelian: jurnal faktur dibalik, stok yang dibuat PI dikembalikan, qty STT yang ditutupnya dikembalikan ke sisa belum ditagih (qtyInvoiced dan status tagihan STT dihitung ulang, STT.invoiceId pindah ke Invoice aktif lain atau dikosongkan; tautan baris Invoice ke STT tetap sebagai riwayat; stok milik STT tidak terganggu). Ditolak bila faktur sudah lunas, punya pembayaran teralokasi, atau punya alokasi uang muka aktif.",
+      "desc": "Membatalkan Invoice Pembelian: jurnal faktur dibalik, stok yang dibuat PI dikembalikan, qty STT yang ditutupnya dikembalikan ke sisa belum ditagih (qtyInvoiced dan status tagihan STT dihitung ulang, STT.invoiceId pindah ke Invoice aktif lain atau dikosongkan; tautan baris Invoice ke STT tetap sebagai riwayat; stok milik STT tidak terganggu). Ditolak bila faktur sudah lunas (kecuali Invoice Rp 0, mis. sesudah direvisi ke 0), punya pembayaran teralokasi, atau punya alokasi uang muka aktif.",
       "risk": "critical",
       "roles": [
         "Admin",
@@ -25486,7 +25486,7 @@
       "group": "Pembelian",
       "toolset": "pembelian",
       "module": "purchase_invoice",
-      "desc": "Merevisi harga baris Invoice Pembelian yang sudah diposting (pemasok mengoreksi harga). Selisih dipecah: porsi barang masih di stok masuk ke Persediaan + koreksi WAC, porsi yang sudah keluar masuk ke akun Selisih Harga Pembelian (terpetakan di Akun Sistem, bawaan 5.11). Untuk role non-bypass hanya mengantrekan ApprovalRequest PurchaseInvoiceRevisePrice (HTTP 202).",
+      "desc": "Merevisi harga baris Invoice Pembelian yang sudah diposting (Supplier mengoreksi harga): harga, dan opsional diskon, PPN %, PPh % dan potongan per baris; qty tidak bisa direvisi. Nilai baris dihitung ulang penuh dengan rumus Invoice. Selisih dipecah: porsi barang masih di stok masuk ke Persediaan, porsi yang sudah keluar masuk ke akun Selisih Harga Pembelian (terpetakan di Akun Sistem, bawaan 5.11). Untuk role non-bypass hanya mengantrekan ApprovalRequest PurchaseInvoiceRevisePrice (HTTP 202).",
       "risk": "critical",
       "roles": [
         "Admin",
@@ -25523,9 +25523,33 @@
               "in": "body",
               "type": "number",
               "required": true
+            },
+            {
+              "name": "discount",
+              "in": "body",
+              "type": "number",
+              "required": false
+            },
+            {
+              "name": "taxPct",
+              "in": "body",
+              "type": "number",
+              "required": false
+            },
+            {
+              "name": "pphPct",
+              "in": "body",
+              "type": "number",
+              "required": false
+            },
+            {
+              "name": "potonganItem",
+              "in": "body",
+              "type": "number",
+              "required": false
             }
           ],
-          "description": "Daftar { itemId (ID baris PI), newRate (harga baru per unit) }, minimal satu."
+          "description": "Daftar { itemId (ID baris PI), newRate (harga baru per unit), opsional discount (% 0-100), taxPct (PPN % 0-100), pphPct (PPh % 0-100), potonganItem (rupiah) }, minimal satu; field yang tidak dikirim memakai nilai tersimpan."
         },
         {
           "name": "reason",
@@ -25538,14 +25562,14 @@
       "output": {
         "status": "string"
       },
-      "outputSummary": "Bypass: hasil revisi (jurnal/penyesuaian). Non-bypass: permintaan persetujuan (HTTP 202).",
+      "outputSummary": "Bypass: Invoice sesudah revisi + `revision` { seq, entryNumber JV-<noPI>-REV-<n>, totalDelta, toStock, toVariance, toLineAccounts, grandTotal, outstanding }. Non-bypass: permintaan persetujuan (HTTP 202).",
       "handler": "POST /api/purchase/invoices/:id/revise-price",
       "permAction": "edit",
       "enabled": true,
       "level": 1,
       "phase": 1,
       "draftCapable": true,
-      "postingEffect": "Cabang bypass: delta = (rate baru - lama) x qty, dibagi per item dengan dasar qty STT yang ditutup baris itu dan batas stok item saat ini; harga naik: CR Hutang Usaha (akun terpetakan) / DR Persediaan (porsi stok, lewat baris Revaluation buku nilai) + DR Selisih Harga Pembelian (akun terpetakan, bawaan 5.11; porsi sudah keluar); harga turun kebalikannya (penurunan melebihi nilai stok ke Selisih Harga Pembelian; rata-rata tidak pernah negatif). Tidak ada yang ke HPP. Baris jasa/biaya tanpa barang: delta ke akun barisnya bila akun itu akun beban/biaya dibayar dimuka (aturan baris Invoice pembelian), selain itu (mis. baris lama berakun Persediaan) ke Selisih Harga Pembelian. Baris biaya perolehan (isLandedCost) belum bisa direvisi; porsi biaya perolehan baris STT tetap seperti saat posting. Jurnal revisi ikut dibatalkan bila PI dibatalkan. Cabang non-bypass: tidak ada efek sampai permintaan disetujui (satu permintaan Pending per PI).",
+      "postingEffect": "Cabang bypass: nilai baru tiap baris yang direvisi dihitung ulang (harga x qty x (1 - diskon), + PPN - PPh - potongan); delta = nilai baru - nilai lama (porsi biaya perolehan baris STT tetap seperti saat posting). Baris barang dibagi per item dengan dasar qty STT yang ditutup baris itu (baris barang Invoice lama tanpa STT: qty barisnya, menyesuaikan mutasi stok masuk Invoice itu) dan batas stok item saat ini; harga naik: CR Hutang Usaha (akun terpetakan, ber-Supplier) / DR Persediaan (porsi stok, lewat baris Revaluation buku nilai) + DR Selisih Harga Pembelian (akun terpetakan, bawaan 5.11; porsi sudah keluar); harga turun kebalikannya (penurunan melebihi nilai stok ke Selisih Harga Pembelian). Tidak ada yang ke HPP. Baris jasa/biaya tanpa barang: delta ke akun barisnya bila akun itu akun beban/biaya dibayar dimuka (aturan baris Invoice pembelian), selain itu (mis. baris lama berakun Persediaan) ke Selisih Harga Pembelian. Satu jurnal JV-<noPI>-REV-<n> bertanggal hari revisi; grand total dan sisa hutang Invoice ikut berubah, status diturunkan dari sisa hutang (Paid yang naik menjadi PartiallyPaid); revisi tercatat di riwayat revisi Invoice. Revisi turun melebihi sisa hutang ditolak. Baris biaya perolehan (isLandedCost) belum bisa direvisi. Jurnal dan riwayat revisi ikut dibatalkan bila PI dibatalkan. Cabang non-bypass: tidak ada efek sampai permintaan disetujui (satu permintaan Pending per PI).",
       "confirm_template": "Revisi harga Invoice Pembelian {id} ({lines} baris). Alasan: {reason}. Setujui?",
       "prerequisites": [
         "PI berstatus Submitted/Paid (belum dibatalkan)",
@@ -25561,7 +25585,11 @@
         "400 ACCOUNT_MAPPING_MISSING: akun sistem Hutang Usaha (AP) atau Selisih Harga Pembelian (PURCHASE_PRICE_VARIANCE) belum dipetakan",
         "400 ACCOUNT_GROUP / ACCOUNT_INACTIVE: akun terpetakan Selisih Harga Pembelian (PURCHASE_PRICE_VARIANCE) berupa akun grup atau nonaktif",
         "400 PI_REVISE_LANDED_LINE: baris biaya perolehan (isLandedCost) belum bisa direvisi harganya; batalkan Invoice lalu buat ulang",
-        "409 STOCK_BUSY: stok item ini sedang diproses transaksi lain lebih dari 5 detik; coba lagi sebentar lagi"
+        "409 STOCK_BUSY: stok item ini sedang diproses transaksi lain lebih dari 5 detik; coba lagi sebentar lagi",
+        "400 REVISION_EXCEEDS_OUTSTANDING: revisi turun melebihi sisa hutang Invoice (termasuk Invoice lunas); belum bisa menjadi kredit Supplier",
+        "400 PI_REVISE_NO_RECEIPT_MOVEMENT: baris barang Invoice lama tanpa STT yang mutasi stok masuknya tidak ada; minta akuntan membuat jurnal koreksi",
+        "400 PI_REVISE_AMOUNT_DRIFT: nilai tersimpan baris yang direvisi tidak sama dengan hitungan syaratnya sendiri (sisa revisi harga versi lama tanpa PPN/PPh/diskon); minta akuntan membuat jurnal koreksi",
+        "400 PARTY_TYPE_MISMATCH: pihak Invoice bukan Supplier untuk baris Hutang Usaha"
       ],
       "related": [
         "pi_get",

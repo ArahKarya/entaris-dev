@@ -68,7 +68,7 @@ PI (harga aktual + selisih harga + hutang usaha riil)
 | STT batal (`gr_cancel`) | Jurnal `JV-{stt}` dibatalkan (void, tanpa `JV-{stt}-CXL`): ledger-nya batal, saldo 1.4.0 dan Hutang Belum Tagih dibalik per baris; stok dan nilainya dibalik sebesar debit Persediaan jurnal STT; `qtyReceived` PO dikurangi. Ditolak selama ada baris STT yang masih ditagih PI aktif (`GR_LINE_INVOICED`), bila barang item itu sudah keluar sejak STT diterima, selisih nilai yang ikut keluar dikoreksi otomatis (true-up): satu jurnal bertanggal hari pembatalan, Persediaan lawan COGS (409 `TRUE_UP_PRE_BASELINE` untuk gerakan dari sebelum nilai awal buku nilai) |
 | PI tanpa STT (`pi_create`, role bypass) | Hanya baris jasa/biaya: DR akun baris (beban atau biaya dibayar dimuka; negatif = CR) dan DR akun `biayaLainAccountId` / CR Hutang Usaha (2.1.1). Baris item inventori wajib tertaut ke baris STT dan ditolak bila tidak; stok (termasuk penyelesaian stok minus, baris "Penyelesaian Stok Minus") masuk lewat STT, bukan invoice |
 | PI dari STT | DR Hutang Belum Tagih (`ACCRUED_PAYABLE`) sebesar akrual yang dibalik / CR Hutang Usaha (2.1.1); stok tidak dibuat ulang. Tagihan bertahap membalik round(qty tagih x biaya STT, 2); tagihan penutup membalik sisa akrual baris STT (akrual penuh − yang dibalik Invoice aktif lain − retur STT), jadi Hutang Belum Tagih baris itu habis tanpa sisa sen. Baris jasa yang bukan biaya perolehan: DR akun barisnya. Selisih harga (nilai baris + porsi biaya perolehan) vs akrual yang dibalik dibagi per item atas semua baris STT item itu sekaligus, dengan qty yang ditutup sebagai dasar dan stok item saat itu sebagai batas: porsi barang yang masih di stok = baris Revaluation buku nilai (mutasi STT tidak ditimpa; biaya batch = nilai buku: nilai STT + Revaluation-nya) DR/CR Persediaan; porsi barang yang sudah keluar (dan penurunan melebihi nilai stok, atau stok minus) DR/CR Selisih Harga Pembelian (akun terpetakan, bawaan 5.11), tidak pernah ke HPP |
-| Revisi harga PI (`pi_revise_price`) | Delta = (rate baru - lama) x qty, dibagi dengan aturan yang sama dengan PI (per item, dasar qty STT yang ditutup baris itu, batas stok item saat ini): porsi masih di stok -> baris Revaluation buku nilai + Persediaan (rata-rata tidak pernah negatif); porsi sudah keluar dan penurunan melebihi nilai stok -> akun Selisih Harga Pembelian terpetakan (bawaan 5.11), tidak pernah ke HPP. Baris jasa: ke akun barisnya bila lolos aturan akun baris, selain itu (baris lama berakun Persediaan) ke Selisih Harga Pembelian. Baris biaya perolehan ditolak `PI_REVISE_LANDED_LINE`; porsi biaya perolehan baris STT tidak disebar ulang. Lawan selalu Hutang Usaha (akun AP terpetakan, bawaan 2.1.1). Jurnal revisi ikut dibatalkan bila PI dibatalkan |
+| Revisi harga PI (`pi_revise_price`) | Nilai baris yang direvisi dihitung ulang penuh (harga, opsional diskon/PPN %/PPh %/potongan; qty tidak bisa direvisi); delta = nilai baru - nilai lama, dibagi dengan aturan yang sama dengan PI (per item, dasar qty STT yang ditutup baris itu, batas stok item saat ini): porsi masih di stok -> baris Revaluation buku nilai + Persediaan (rata-rata tidak pernah negatif); porsi sudah keluar dan penurunan melebihi nilai stok -> akun Selisih Harga Pembelian terpetakan (bawaan 5.11), tidak pernah ke HPP. Baris jasa: ke akun barisnya bila lolos aturan akun baris, selain itu (baris lama berakun Persediaan) ke Selisih Harga Pembelian. Baris biaya perolehan ditolak `PI_REVISE_LANDED_LINE`; porsi biaya perolehan baris STT tidak disebar ulang. Baris barang Invoice lama tanpa STT menyesuaikan mutasi stok masuk Invoice itu (tanpa mutasi: `PI_REVISE_NO_RECEIPT_MOVEMENT`). Baris yang nilai tersimpannya tidak sama dengan hitungan syaratnya sendiri (sisa revisi versi lama) ditolak `PI_REVISE_AMOUNT_DRIFT`. Lawan selalu Hutang Usaha (akun AP terpetakan, bawaan 2.1.1). Satu jurnal `JV-<noPI>-REV-<n>` bertanggal hari revisi; revisi turun melebihi sisa hutang ditolak `REVISION_EXCEEDS_OUTSTANDING`. Jurnal dan riwayat revisi ikut dibatalkan bila PI dibatalkan |
 | PI batal (`pi_cancel`) | Reverse GL, stok yang dibuat PI dibalik (ditolak `STOCK_INSUFFICIENT` bila gudangnya tidak cukup, kecuali `allowNegativeStock` + alasan dengan capability `inventory.negative_stock`), Revaluation selisih harga milik PI (landed cost dan revisi) dibalik sebesar nilainya dan jurnal revisinya dibatalkan (bila barangnya sudah keluar sejak itu, bagian selisih yang ikut keluar dikoreksi otomatis ke COGS; sisa nilai saat stok 0 disapu ke COGS), qty STT yang ditutupnya kembali menjadi sisa yang bisa ditagih (status tagihan STT dihitung ulang; `invoiceId` STT pindah ke Invoice aktif lain atau dikosongkan; tautan baris Invoice ke STT tetap sebagai riwayat). Invoice yang masih punya jurnal revisi harga lama tanpa kunci (dari sebelum buku nilai) ditolak `PI_LEGACY_REVISION_ACTIVE` (409); akuntan membuat jurnal koreksi |
 | Aplikasi uang muka (`vdep_apply`) | DR Hutang Usaha (2.1.1) / CR Uang Muka Vendor (1.3); outstanding PI turun |
 | Refund/offset uang muka (`vdep_refund`) | Offset: DR 2.1.1 / CR 1.3. Refund kas: DR Kas/Bank / CR 1.3 |
@@ -470,7 +470,7 @@ PPN, PPh dan potongan item dilebur ke nilai baris. Hanya baris `isLandedCost` da
 
 ### pi_cancel
 
-**Ringkasan:** Membatalkan Invoice Pembelian: jurnal faktur dibalik, stok yang dibuat PI dikembalikan, qty STT yang ditutupnya dikembalikan ke sisa belum ditagih (qtyInvoiced dan status tagihan STT dihitung ulang, STT.invoiceId pindah ke Invoice aktif lain atau dikosongkan; tautan baris Invoice ke STT tetap sebagai riwayat; stok milik STT tidak terganggu). Ditolak bila faktur sudah lunas, punya pembayaran teralokasi, atau punya alokasi uang muka aktif.
+**Ringkasan:** Membatalkan Invoice Pembelian: jurnal faktur dibalik, stok yang dibuat PI dikembalikan, qty STT yang ditutupnya dikembalikan ke sisa belum ditagih (qtyInvoiced dan status tagihan STT dihitung ulang, STT.invoiceId pindah ke Invoice aktif lain atau dikosongkan; tautan baris Invoice ke STT tetap sebagai riwayat; stok milik STT tidak terganggu). Ditolak bila faktur sudah lunas (kecuali Invoice Rp 0, mis. sesudah direvisi ke 0), punya pembayaran teralokasi, atau punya alokasi uang muka aktif.
 
 - **Risk / tier:** `critical` / Wajib-Approve
 - **Draft-capable:** tidak (efek langsung)
@@ -815,7 +815,7 @@ PPN, PPh dan potongan item dilebur ke nilai baris. Hanya baris `isLandedCost` da
 
 ### pi_revise_price
 
-**Ringkasan:** Merevisi harga baris Invoice Pembelian yang sudah diposting (pemasok mengoreksi harga). Selisih dipecah: porsi barang masih di stok masuk ke Persediaan + koreksi WAC, porsi yang sudah keluar masuk ke akun Selisih Harga Pembelian (terpetakan di Akun Sistem, bawaan 5.11). Untuk role non-bypass hanya mengantrekan ApprovalRequest PurchaseInvoiceRevisePrice (HTTP 202).
+**Ringkasan:** Merevisi harga baris Invoice Pembelian yang sudah diposting (Supplier mengoreksi harga): harga, dan opsional diskon, PPN %, PPh % dan potongan per baris; qty tidak bisa direvisi. Nilai baris dihitung ulang penuh dengan rumus Invoice. Selisih dipecah: porsi barang masih di stok masuk ke Persediaan, porsi yang sudah keluar masuk ke akun Selisih Harga Pembelian (terpetakan di Akun Sistem, bawaan 5.11). Untuk role non-bypass hanya mengantrekan ApprovalRequest PurchaseInvoiceRevisePrice (HTTP 202).
 
 - **Risk / tier:** `critical` / Wajib-Approve
 - **Draft-capable:** ya (hanya membuat draft / pengajuan pending)
@@ -828,9 +828,13 @@ PPN, PPh dan potongan item dilebur ke nilai baris. Hanya baris `isLandedCost` da
 | Nama | Lokasi | Tipe | Wajib | Keterangan |
 |---|---|---|---|---|
 | `id` | path | `string` | ya | ID invoice pembelian (UUID). |
-| `lines` | body | `array<object>` | ya | Daftar { itemId (ID baris PI), newRate (harga baru per unit) }, minimal satu. |
+| `lines` | body | `array<object>` | ya | Daftar { itemId (ID baris PI), newRate (harga baru per unit), opsional discount (% 0-100), taxPct (PPN % 0-100), pphPct (PPh % 0-100), potonganItem (rupiah) }, minimal satu; field yang tidak dikirim memakai nilai tersimpan. |
 | `lines[].itemId` | body | `uuid` | ya |  |
 | `lines[].newRate` | body | `number` | ya |  |
+| `lines[].discount` | body | `number` | tidak |  |
+| `lines[].taxPct` | body | `number` | tidak |  |
+| `lines[].pphPct` | body | `number` | tidak |  |
+| `lines[].potonganItem` | body | `number` | tidak |  |
 | `reason` | body | `string` | ya | Alasan revisi, 10-500 karakter. |
 
 **Contoh pemanggilan**
@@ -863,9 +867,9 @@ PPN, PPh dan potongan item dilebur ke nilai baris. Hanya baris `isLandedCost` da
 }
 ```
 
-**Isi hasil:** Bypass: hasil revisi (jurnal/penyesuaian). Non-bypass: permintaan persetujuan (HTTP 202).
+**Isi hasil:** Bypass: Invoice sesudah revisi + `revision` { seq, entryNumber JV-<noPI>-REV-<n>, totalDelta, toStock, toVariance, toLineAccounts, grandTotal, outstanding }. Non-bypass: permintaan persetujuan (HTTP 202).
 
-**Efek pembukuan/stok:** Cabang bypass: delta = (rate baru - lama) x qty, dibagi per item dengan dasar qty STT yang ditutup baris itu dan batas stok item saat ini; harga naik: CR Hutang Usaha (akun terpetakan) / DR Persediaan (porsi stok, lewat baris Revaluation buku nilai) + DR Selisih Harga Pembelian (akun terpetakan, bawaan 5.11; porsi sudah keluar); harga turun kebalikannya (penurunan melebihi nilai stok ke Selisih Harga Pembelian; rata-rata tidak pernah negatif). Tidak ada yang ke HPP. Baris jasa/biaya tanpa barang: delta ke akun barisnya bila akun itu akun beban/biaya dibayar dimuka (aturan baris Invoice pembelian), selain itu (mis. baris lama berakun Persediaan) ke Selisih Harga Pembelian. Baris biaya perolehan (isLandedCost) belum bisa direvisi; porsi biaya perolehan baris STT tetap seperti saat posting. Jurnal revisi ikut dibatalkan bila PI dibatalkan. Cabang non-bypass: tidak ada efek sampai permintaan disetujui (satu permintaan Pending per PI).
+**Efek pembukuan/stok:** Cabang bypass: nilai baru tiap baris yang direvisi dihitung ulang (harga x qty x (1 - diskon), + PPN - PPh - potongan); delta = nilai baru - nilai lama (porsi biaya perolehan baris STT tetap seperti saat posting). Baris barang dibagi per item dengan dasar qty STT yang ditutup baris itu (baris barang Invoice lama tanpa STT: qty barisnya, menyesuaikan mutasi stok masuk Invoice itu) dan batas stok item saat ini; harga naik: CR Hutang Usaha (akun terpetakan, ber-Supplier) / DR Persediaan (porsi stok, lewat baris Revaluation buku nilai) + DR Selisih Harga Pembelian (akun terpetakan, bawaan 5.11; porsi sudah keluar); harga turun kebalikannya (penurunan melebihi nilai stok ke Selisih Harga Pembelian). Tidak ada yang ke HPP. Baris jasa/biaya tanpa barang: delta ke akun barisnya bila akun itu akun beban/biaya dibayar dimuka (aturan baris Invoice pembelian), selain itu (mis. baris lama berakun Persediaan) ke Selisih Harga Pembelian. Satu jurnal JV-<noPI>-REV-<n> bertanggal hari revisi; grand total dan sisa hutang Invoice ikut berubah, status diturunkan dari sisa hutang (Paid yang naik menjadi PartiallyPaid); revisi tercatat di riwayat revisi Invoice. Revisi turun melebihi sisa hutang ditolak. Baris biaya perolehan (isLandedCost) belum bisa direvisi. Jurnal dan riwayat revisi ikut dibatalkan bila PI dibatalkan. Cabang non-bypass: tidak ada efek sampai permintaan disetujui (satu permintaan Pending per PI).
 
 **Teks konfirmasi:** Revisi harga Invoice Pembelian {id} ({lines} baris). Alasan: {reason}. Setujui?
 
@@ -886,6 +890,10 @@ PPN, PPh dan potongan item dilebur ke nilai baris. Hanya baris `isLandedCost` da
 - 400 ACCOUNT_GROUP / ACCOUNT_INACTIVE: akun terpetakan Selisih Harga Pembelian (PURCHASE_PRICE_VARIANCE) berupa akun grup atau nonaktif
 - 400 PI_REVISE_LANDED_LINE: baris biaya perolehan (isLandedCost) belum bisa direvisi harganya; batalkan Invoice lalu buat ulang
 - 409 STOCK_BUSY: stok item ini sedang diproses transaksi lain lebih dari 5 detik; coba lagi sebentar lagi
+- 400 REVISION_EXCEEDS_OUTSTANDING: revisi turun melebihi sisa hutang Invoice (termasuk Invoice lunas); belum bisa menjadi kredit Supplier
+- 400 PI_REVISE_NO_RECEIPT_MOVEMENT: baris barang Invoice lama tanpa STT yang mutasi stok masuknya tidak ada; minta akuntan membuat jurnal koreksi
+- 400 PI_REVISE_AMOUNT_DRIFT: nilai tersimpan baris yang direvisi tidak sama dengan hitungan syaratnya sendiri (sisa revisi harga versi lama tanpa PPN/PPh/diskon); minta akuntan membuat jurnal koreksi
+- 400 PARTY_TYPE_MISMATCH: pihak Invoice bukan Supplier untuk baris Hutang Usaha
 
 **Tool terkait:** [`pi_get`](#pi_get), [`pi_cancel`](#pi_cancel)
 

@@ -111,6 +111,8 @@ Cancel cascade:
 - STT cancel → reverse stok + JV. Block kalau invoice link Paid.
 - PI cancel → qty yang ditutupnya kembali ke sisa STT (qty_invoiced + billing_status dihitung ulang, invoiceId pindah ke PI aktif lain / kosong); tautan baris PI ke STT TETAP disimpan; STT-owned stok tidak terganggu. Ditolak `PI_LEGACY_REVISION_ACTIVE` (409) selama ada jurnal revisi harga lama tanpa `sourceKey` yang masih aktif
 
+Revisi harga PI (E5-R13, `services/purchaseInvoiceRevise.ts`): nilai baris dihitung ulang penuh (harga, diskon, PPN, PPh, potongan; qty tidak), delta = nilai baru − nilai terposting (`amount` + `landed_share` tersimpan; baris yang `amount`-nya tidak cocok dengan syaratnya sendiri ditolak `PI_REVISE_AMOUNT_DRIFT`), selisih barang lewat `postPurchaseVarianceInTx('PurchaseRevision')`; satu jurnal `JV-<noPI>-REV-<n>` lewat `postJournal`, dicatat di `purchase_invoice_revisions`; sisa hutang lewat `setPurchaseInvoiceOutstandingInTx` (tanpa clamp; revisi turun > sisa hutang ditolak `REVISION_EXCEEDS_OUTSTANDING`). Invoice Rp 0 berstatus Paid tanpa pembayaran dan tetap bisa dibatalkan.
+
 Historical PI (sebelum refactor) di-backfill jadi virtual STT (`isLegacyBackfill=true`).
 JV asli tetap apa adanya, stockMovement tetap ref ke PurchaseInvoice.
 
