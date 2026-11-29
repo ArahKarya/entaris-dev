@@ -1,7 +1,7 @@
 /**
  * Name lookups for the approval detail dialog. Approval payloads store ids only (partyId,
- * production inputs/outputs itemId, cost standardId); resolving them here keeps the dialog
- * independent of capped client-side lists.
+ * production inputs/outputs itemId, cost standardId, purchase invoice line accountId and
+ * biayaLainAccountId); resolving them here keeps the dialog independent of capped client-side lists.
  */
 import type { PrismaClient } from '@prisma/client';
 
@@ -19,16 +19,24 @@ export interface CostStandardLabel {
   isActive: boolean;
 }
 
+/** An account a purchase invoice line or biayaLain is booked to (E5-R10). */
+export interface AccountLabel {
+  accountNumber: string;
+  name: string;
+}
+
 export interface ApprovalLookups {
   party: { id: string; name: string } | null;
   items: Record<string, ItemLabel>;
   costStandards: Record<string, CostStandardLabel>;
+  accounts: Record<string, AccountLabel>;
 }
 
 type LookupDb = {
   party: Pick<PrismaClient['party'], 'findUnique'>;
   inventoryItem: Pick<PrismaClient['inventoryItem'], 'findMany'>;
   productionCostStandard: Pick<PrismaClient['productionCostStandard'], 'findMany'>;
+  account: Pick<PrismaClient['account'], 'findMany'>;
 };
 
 const ITEM_ID_LISTS = ['inputs', 'outputs'] as const;
@@ -55,11 +63,20 @@ export function collectPayloadStandardIds(payload: unknown): string[] {
   return Array.from(new Set(ids.filter(isNonEmptyString)));
 }
 
+/** Distinct accounts a purchase invoice payload books lines or biayaLain to (E5-R10). */
+export function collectPayloadAccountIds(payload: unknown): string[] {
+  if (!payload || typeof payload !== 'object') return [];
+  const { items, biayaLainAccountId } = payload as { items?: unknown; biayaLainAccountId?: unknown };
+  const ids = Array.isArray(items) ? items.map((r) => (r as { accountId?: unknown } | null)?.accountId) : [];
+  return Array.from(new Set([...ids, biayaLainAccountId].filter(isNonEmptyString)));
+}
+
 export async function loadApprovalLookups(db: LookupDb, payload: unknown): Promise<ApprovalLookups> {
   const partyId = payload && typeof payload === 'object' ? (payload as { partyId?: unknown }).partyId : undefined;
   const itemIds = collectPayloadItemIds(payload);
   const standardIds = collectPayloadStandardIds(payload);
-  const [party, rows, standards] = await Promise.all([
+  const accountIds = collectPayloadAccountIds(payload);
+  const [party, rows, standards, accountRows] = await Promise.all([
     isNonEmptyString(partyId) ? db.party.findUnique({ where: { id: partyId }, select: { id: true, name: true } }) : null,
     itemIds.length ? db.inventoryItem.findMany({ where: { id: { in: itemIds } }, select: { id: true, name: true, unit: true } }) : [],
     standardIds.length
@@ -68,10 +85,14 @@ export async function loadApprovalLookups(db: LookupDb, payload: unknown): Promi
         select: { id: true, name: true, costSide: true, basis: true, defaultRate: true, isActive: true },
       })
       : [],
+    accountIds.length
+      ? db.account.findMany({ where: { id: { in: accountIds } }, select: { id: true, accountNumber: true, name: true } })
+      : [],
   ]);
   const items = Object.fromEntries(rows.map((r) => [r.id, { name: r.name, unit: r.unit }]));
   const costStandards = Object.fromEntries(standards.map((s) => [s.id, {
     name: s.name, costSide: s.costSide, basis: s.basis, defaultRate: Number(s.defaultRate), isActive: s.isActive,
   }]));
-  return { party: party ? { id: party.id, name: party.name } : null, items, costStandards };
+  const accounts = Object.fromEntries(accountRows.map((a) => [a.id, { accountNumber: a.accountNumber, name: a.name }]));
+  return { party: party ? { id: party.id, name: party.name } : null, items, costStandards, accounts };
 }

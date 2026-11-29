@@ -358,7 +358,7 @@ Untuk produksi yang berasal dari draf (`production_run_drafts`): approve membuat
 }
 ```
 
-**Isi hasil:** Daftar STT sumber per baris + lampiran terkait. Untuk Invoice Pembelian juga piTotals { subtotal, potonganItem, biayaLain, grandTotal, headerPotonganMismatch } dengan rumus posting (null untuk tipe lain atau payload tidak valid); headerPotonganMismatch=true berarti approve akan ditolak, minta revisi.
+**Isi hasil:** Daftar STT sumber per baris + lampiran terkait. Untuk Invoice Pembelian juga piTotals { subtotal, potonganItem, biayaLain, grandTotal, headerPotonganMismatch } dengan rumus posting (null untuk tipe lain atau payload tidak valid); headerPotonganMismatch=true berarti approve akan ditolak, minta revisi. accounts { [accountId]: { accountNumber, name } } untuk akun baris tanpa barang dan biayaLainAccountId.
 
 **Tool terkait:** [`appr_request_get`](#appr_request_get)
 
