@@ -5,8 +5,9 @@
  * - only NeedsRevision can be resubmitted; a missing payload, an unsupported document type and an
  *   invalid payload are 400 with the old messages, and leave the request untouched;
  * - a purchase invoice goes back to Pending with the raw payload stored and amount = the invoice
- *   grand total (PR-3.5; it was biayaLain alone before); a production run with amount = Σ input
- *   quantity, also when resubmitted by a holder of approval.view_all.
+ *   grand total (PR-3.5; it was biayaLain alone before); a production run with amount = the input
+ *   in kg (PR-6.10a: 2 Ton + 500 Kg + 40 Pcs -> 2.500), also when resubmitted by a holder of
+ *   approval.view_all; a per-kg cost with no kg input is refused PRODUCTION_BASIS_NO_MASS.
  *
  * No fiscal year: resubmit checks no period. Route handlers run through the route harness;
  * everything runs in a rollback transaction.
@@ -76,11 +77,20 @@ const piPayload = (over: Record<string, unknown> = {}) => ({
   ...over,
 });
 
-const prodPayload = () => ({
+const prodPayload = (items: ProdItems = { ton: 'in-1', kg: 'in-2', pcs: 'in-3', out: 'out-1' }) => ({
   date: '2026-05-04',
-  inputs: [{ itemId: 'in-1', quantity: '1000' }, { itemId: 'in-2', quantity: 250 }],
-  outputs: [{ itemId: 'out-1', quantity: 700 }],
+  inputs: [{ itemId: items.ton, quantity: '2' }, { itemId: items.kg, quantity: 500 }, { itemId: items.pcs, quantity: 40 }],
+  outputs: [{ itemId: items.out, quantity: 1_700 }],
 });
+
+type ProdItems = { ton: string; kg: string; pcs: string; out: string };
+
+/** Items in Ton, Kg and Pcs for the input lines, and a Kg output. */
+async function prodItems(tx: Tx): Promise<ProdItems> {
+  const make = async (label: string, unit: string) =>
+    (await tx.inventoryItem.create({ data: { code: `IT-RESUB-${label}-${Date.now()}`, name: `IT resubmit ${label}`, unit, isActive: true } })).id;
+  return { ton: await make('TON', 'Ton'), kg: await make('KG', 'Kg'), pcs: await make('PCS', 'Pcs'), out: await make('OUT', 'Kg') };
+}
 
 /** A request in `status` owned by `owner`, rejected earlier by `rejecter`. */
 async function request(tx: Tx, owner: Actor, rejecter: Actor, over: { documentType?: string; status?: string } = {}) {
@@ -195,22 +205,42 @@ d('PUT /approvals/requests/:id/resubmit', () => {
     });
   });
 
-  it('lets a holder of approval.view_all resubmit a production run; amount = Σ input quantity', async () => {
+  it('lets a holder of approval.view_all resubmit a production run; amount = the input in kg', async () => {
     await inRollback(async (tx) => {
       const owner = await createCapUser(tx, []);
       const approver = await createCapUser(tx, ['approval.decide']);
       const supervisor = await createCapUser(tx, ['approval.view_all']);
       const req = await request(tx, owner, approver, { documentType: 'ProductionRun' });
+      const items = await prodItems(tx);
 
-      const r = await resubmit(req.id, supervisor, { payload: prodPayload() });
+      const r = await resubmit(req.id, supervisor, { payload: prodPayload(items) });
       expect(r.status).toBe(200);
 
       const row = await tx.approvalRequest.findUniqueOrThrow({ where: { id: req.id } });
       expect(row.status).toBe('Pending');
-      expect(Number(row.amount)).toBe(1250);
-      expect(row.payload).toEqual(prodPayload());
+      expect(Number(row.amount)).toBe(2500); // 2 Ton + 500 Kg; the 40 Pcs stay out
+      expect(row.payload).toEqual(prodPayload(items));
       expect(row.rejectedBy).toBeNull();
       expect(row.decidedAt).toBeNull();
+    });
+  });
+
+  it('refuses a resubmitted production run whose per-kg cost has no kg input (PRODUCTION_BASIS_NO_MASS)', async () => {
+    await inRollback(async (tx) => {
+      const owner = await createCapUser(tx, []);
+      const approver = await createCapUser(tx, ['approval.decide']);
+      const req = await request(tx, owner, approver, { documentType: 'ProductionRun' });
+      const items = await prodItems(tx);
+      const payload = {
+        ...prodPayload(items),
+        inputs: [{ itemId: items.pcs, quantity: 400 }],
+        costs: [{ description: 'Giling', costSide: 'InputSide', basis: 'InputQty', rate: 300 }],
+      };
+
+      const r = await resubmit(req.id, owner, { payload });
+      expect(r.status).toBe(400);
+      expect(r.body).toMatchObject({ code: 'PRODUCTION_BASIS_NO_MASS' });
+      await expectUntouched(tx, req.id);
     });
   });
 });

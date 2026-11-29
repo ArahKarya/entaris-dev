@@ -465,7 +465,7 @@
     "itemLabel": "runs",
     "kpi": {
       "avgYield": "Average yield",
-      "avgYieldHint": "weighted by input",
+      "avgYieldHint": "weighted by input kg",
       "byProductHint": "includes {{value}} by-products",
       "cancelledHint": "{{value}} cancelled",
       "postedHint": "posted",
@@ -536,6 +536,8 @@
     "hppPerKg": "COGS/kg (Rp)",
     "inputItemLabel": "Input item {{n}}",
     "inputsHeading": "Input materials",
+    "notMassBadge": "Not a mass unit",
+    "notMassHint": "This item's unit is not kg, ton or kuintal, so the line is left out of the per-kg cost basis and the yield.",
     "nrvPerKg": "NRV/kg (Rp)",
     "nrvPlaceholder": "NRV per kg",
     "outputItemLabel": "Output item {{n}}",

@@ -9,7 +9,8 @@
  * 10.166,666667, 2) = 6.100.000 and nothing is left for COGS (with a 4 dp HPP and a 2 dp unit_cost
  * the value was 6.100.000,02 and the 0,02 landed in COGS). A later PR that changes a number here
  * changes it on purpose, in its own diff: PR-6.4e (production through the value ledger) changed
- * only the picked-batch case, and every case now ends with assertLedgerInvariant.
+ * only the picked-batch case, PR-6.10a (kg basis) only the Pcs input case, and every case now
+ * ends with assertLedgerInvariant.
  *
  * Fixture R1: GKP 1.000 kg @ 6.000, conversion 300/kg on input qty, bekatul 100 kg NRV 2.000,
  * beras 600 kg. Everything runs in a rollback transaction on fixtures made here, fiscal year 2101.
@@ -358,7 +359,7 @@ d('production costing characterization - variants', () => {
     });
   });
 
-  it('counts a Pcs input in the InputQty basis today (no mass conversion yet)', async () => {
+  it('leaves a Pcs input out of the InputQty basis (kg basis, PR-6.10a)', async () => {
     await inWorld(async (tx, w) => {
       await seedWorldStock(tx, w, 'gkp', 2000, 6000);
       await seedWorldStock(tx, w, 'karung', 50, 1000);
@@ -369,12 +370,13 @@ d('production costing characterization - variants', () => {
         ],
       }));
 
-      // 1.010 "units" of input: conversion 303.000; material 6.000.000 + 10.000.
+      // Before PR-6.10a the 10 sacks counted as 10 kg (1.010 "units", conversion 303.000). The basis
+      // is now 1.000 kg: conversion 300.000; the sacks' material 10.000 still loads the HPP.
       const stored = await runRow(tx, run.id);
-      expect(Number(stored.totalCostInputSide)).toBe(303_000);
+      expect(Number(stored.totalCostInputSide)).toBe(300_000);
       expect(Number(stored.totalMaterialCost)).toBe(6_010_000);
       const cost = await tx.productionRunCost.findFirstOrThrow({ where: { productionRunId: run.id } });
-      expect(Number(cost.qtyBasis)).toBe(1010);
+      expect(Number(cost.qtyBasis)).toBe(1000);
       await assertBalancesMatchAle(tx, w);
     });
   });

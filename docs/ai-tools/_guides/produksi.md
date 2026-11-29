@@ -41,13 +41,14 @@ Saat sebuah run diposting (langsung oleh Admin, atau setelah disetujui):
    - Bila pembilang negatif (NRV samping > biaya) HPP dikunci 0 dan dicatat peringatan.
    - `hppOverride` (>= 0) mengunci HPP per kg secara manual.
    - `unitPrice` output utama opsional: bila kosong diisi HPP terhitung.
+   - **Basis biaya konversi dalam kg**: `InputQty` = tarif x total kg bahan input, `OutputQty` = tarif x total kg output utama, `Fixed` = nominal. Satuan item dikonversi ke kg (kg/kilogram x1, kuintal x100, ton x1000; mis. 2 Ton + 500 kg = 2.500 kg); baris bersatuan lain (karung, sak, pcs) tidak ikut basis. Biaya `InputQty`/`OutputQty` pada run tanpa baris bersatuan massa di sisi itu ditolak 400 `PRODUCTION_BASIS_NO_MASS`. `qtyBasis` biaya tersimpan dalam kg.
 4. **Jurnal** `JV-<nomor run>` (seimbang):
    - DR Persediaan setiap item output (akun item atau 1.4.0; harus akun detail aktif, bila tidak jurnal ditolak ACCOUNT_INACTIVE / ACCOUNT_GROUP) sebesar nilai output;
    - CR Persediaan setiap item input sebesar nilai input;
    - selisih nilai (output - input) > 0: CR **5.12 Biaya Konversi Dibebankan ke Persediaan** sebesar min(selisih, total biaya konversi), sisanya CR **5.1 HPP Beras** (atau akun COGS); selisih < 0 (rugi produksi): DR 5.1 HPP Beras.
    - Komponen `costs` hanya memengaruhi HPP; **tidak** membuat jurnal biaya sendiri (biaya riil tetap masuk lewat jurnal/invoice).
    - Produksi **tidak** lagi menyelesaikan antrean COGS backfill lama (penjualan yang dulu keluar saat stok minus; keputusan #6): HPP antrean itu tetap sementara sampai diselesaikan akuntan.
-5. **Yield** = qty output utama / qty total input x 100 (%); disimpan di run. Bila data mesin/waktu diisi, metrik OEE dihitung per mesin.
+5. **Yield** = kg output utama / kg input x 100 (%), hanya dari baris bersatuan massa (mis. gabah 10.000 kg + karung 400 pcs -> beras 6.500 kg = 65%); disimpan di run dan per baris output utama (kosong untuk baris bukan massa). Bila data mesin/waktu diisi, metrik OEE dihitung per mesin (OEE tetap memakai qty apa adanya). Jumlah pada pengajuan persetujuan produksi = kg input.
 
 Edit run (`prod_run_update`): efek lama dibalik (setiap baris stok persis sebesar nilainya di buku nilai, semua jurnal berawalan `JV-<nomor>` dibatalkan), lalu efek baru diterapkan dengan **nomor run yang sama** dan jurnal revisi `JV-<nomor>-R<n>`; output diterima ulang pada hari edit. Edit yang hanya mengubah header (mesin, shift, catatan, waktu OEE, proses) dan tidak mengubah tanggal, gudang, baris input/output, harga, biaya, atau `hppOverride` tidak membalik apa pun: stok, nilai, dan jurnal tetap. Pembatalan (`prod_run_cancel`): stok dan nilai dibalik persis, jurnal (termasuk revisi) dibatalkan. Bila barang output (juga produk samping bernilai 0) atau input sudah keluar sejak run diposting, keduanya mengoreksi nilai yang ikut keluar otomatis (true-up): satu jurnal `JV-YYYYMM-NNNN` per gerakan yang dibalik, bertanggal hari edit/pembatalan, Persediaan item lawan COGS; sisa nilai saat stok jadi 0 ikut disapu ke COGS. Jurnal itu tidak berawalan `JV-<nomor>`, jadi tidak ikut dibatalkan edit atau pembatalan berikutnya. Keduanya ditolak 400 `PRODUCTION_OUTPUT_USED` (menyebut nomor dokumennya) bila output run sudah dipilih sebagai batch dokumen lain yang aktif, juga lewat bypass stok minus, dan 409 `TRUE_UP_PRE_BASELINE` / `TRUE_UP_UNEXPLAINED` bila koreksinya tidak bisa dihitung otomatis (jurnal manual akuntan). Run lama yang dulu menyelesaikan antrean COGS backfill membalik penyelesaian itu lebih dulu; bila tidak bisa dibalik otomatis (jurnalnya dari sebelum buku nilai, atau barangnya sudah keluar sesudahnya) ditolak 409 `REVERSAL_NEEDS_TRUE_UP` (koreksi lewat jurnal akuntan). Run lama yang dibatalkan/diedit sebelum koreksi ini ada didaftar skrip baca-saja `e6-production-output-used`.
 
@@ -86,7 +87,7 @@ Edit run (`prod_run_update`): efek lama dibalik (setiap baris stok persis sebesa
 | Hasil utama / output utama | lineType `Output`, `isByProduct=false` (mis. PK, Beras) |
 | Produk samping | `isByProduct=true` (bekatul, broken, menir, sekam, reject) - wajib punya NRV |
 | NRV (nilai realisasi bersih) | `unitPrice` produk samping |
-| Yield | `yieldPct` = output utama / input x 100 |
+| Yield / rendemen | `yieldPct` = kg output utama / kg input x 100 (baris kg/ton/kuintal saja) |
 | HPP terbebani / loaded HPP | `computedHpp` per kg output utama (+ `hppOverride`) |
 | Biaya konversi | `ProductionRunCost` dari `ProductionCostStandard` (InputSide/OutputSide; basis InputQty/OutputQty/Fixed) |
 | Akun 5.12 | Biaya Konversi Dibebankan ke Persediaan |

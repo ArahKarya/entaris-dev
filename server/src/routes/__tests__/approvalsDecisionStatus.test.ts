@@ -9,7 +9,7 @@ const { decide, findUnique, applyResubmit } = vi.hoisted(() => {
   process.env.JWT_SECRET = 'unit-test-jwt-secret-value-0123456789';
   return { decide: vi.fn(), findUnique: vi.fn(), applyResubmit: vi.fn() };
 });
-vi.mock('../../lib/prisma', () => ({ prisma: { approvalRequest: { findUnique } } }));
+vi.mock('../../lib/prisma', () => ({ prisma: { approvalRequest: { findUnique }, inventoryItem: { findMany: async () => [{ id: 'in-1', unit: 'kg' }, { id: 'out-1', unit: 'kg' }] } } }));
 vi.mock('../../lib/logger', () => ({ logger: { info: vi.fn(), warn: vi.fn(), error: vi.fn() } }));
 vi.mock('../../services/permissionService', () => ({
   hasCap: async (_role: string, cap: string) => cap === 'approval.decide',

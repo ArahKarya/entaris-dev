@@ -80,7 +80,7 @@ function DetailContent({
   const fmtT = (v: any) => (v ? new Date(v).toLocaleString(LOCALE, { day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit' }) : '—');
   const pi = isProd || isDO || isEdit || isAiToolApproval(detailReq.documentType) ? null : resolvePiTotals(detailCtx, p);
   const piFromServer = !!detailCtx?.piTotals;
-  const costSummary = isProd ? prodCostSummary(p) : null;
+  const costSummary = isProd ? prodCostSummary(p, itemUnit) : null;
   const docLabel = approvalTypeLabel(detailReq.documentType);
   const isAi = isAiToolApproval(detailReq.documentType);
 

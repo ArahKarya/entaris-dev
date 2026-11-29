@@ -1,5 +1,5 @@
 /**
- * Production dashboard. Server-side aggregates only; yield is input-weighted.
+ * Production dashboard. Server-side aggregates only; yield is weighted by input kg.
  * Period lives in the URL.
  */
 import { useMemo } from 'react';

@@ -4,6 +4,8 @@
 import type { Prisma } from '@prisma/client';
 import { BusinessError } from '../utils/errors';
 import { assertPeriodOpen, assertPeriodsOpen } from '../utils/periodGuard';
+import { sumKg } from '../utils/massUnits';
+import { assertCostBasesHaveMass, type CostingCostLine } from './production/productionCosting';
 import { approvalsLink, GATED_LABELS, type GatedDocumentType } from './approvalGate';
 import { notifyAdmins } from './notificationService';
 
@@ -62,6 +64,7 @@ interface ProdBody {
   date?: unknown;
   inputs?: Array<{ itemId?: unknown; quantity?: unknown }>;
   outputs?: Array<{ itemId?: unknown; quantity?: unknown; isByProduct?: unknown }>;
+  costs?: Array<{ basis?: unknown; description?: unknown }>;
 }
 interface InvBody { lines?: Array<{ itemId?: unknown; newRate?: unknown }>; reason?: unknown }
 type Body = Record<string, unknown>;
@@ -350,9 +353,17 @@ async function prepareProductionEdit(db: Db, runId: string, rawBody: Body) {
   if (!isNaN(newDate.getTime())) await assertPeriodOpen(db, { date: newDate }, 'produksi');
 
   const ids = Array.from(new Set([...(body.inputs ?? []), ...(body.outputs ?? [])].map((l) => String(l.itemId))));
-  const inv = ids.length ? await db.inventoryItem.findMany({ where: { id: { in: ids } }, select: { id: true, name: true } }) : [];
+  const inv = ids.length ? await db.inventoryItem.findMany({ where: { id: { in: ids } }, select: { id: true, name: true, unit: true } }) : [];
   const before = buildProductionBefore(run as RunLike, Object.fromEntries(inv.map((i) => [i.id, i.name])));
-  const amount = round(sum((body.inputs ?? []).map((i) => num(i.quantity))));
+  // The approval amount is the input in kg (E6-R5): lines in another unit are left out.
+  const unitOf = new Map(inv.map((i) => [i.id, i.unit]));
+  // A per-kg cost with no kg on its side would be refused at approval; refuse it now instead.
+  assertCostBasesHaveMass({
+    inputs: (body.inputs ?? []).map((i) => ({ unit: unitOf.get(String(i.itemId)) ?? null, quantity: num(i.quantity) })),
+    outputs: (body.outputs ?? []).map((o) => ({ unit: unitOf.get(String(o.itemId)) ?? null, quantity: num(o.quantity), isByProduct: o.isByProduct === true })),
+    costs: (body.costs ?? []).map((c) => ({ basis: c.basis as CostingCostLine['basis'], description: String(c.description ?? '') })),
+  });
+  const amount = round(sumKg((body.inputs ?? []).map((i) => ({ unit: unitOf.get(String(i.itemId)), quantity: num(i.quantity) }))).toNumber());
   return { number: run.runNumber, before, amount, summary: `${amount.toLocaleString('id-ID')} kg input baru` };
 }
 

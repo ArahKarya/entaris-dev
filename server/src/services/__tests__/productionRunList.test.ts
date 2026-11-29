@@ -5,6 +5,7 @@ import {
   buildProductionRunWhere,
   productionRunOrderBy,
   summarizeProductionRuns,
+  inputKgByRun,
 } from '../productionRunList';
 
 describe('buildProductionRunWhere', () => {
@@ -44,7 +45,7 @@ describe('productionRunOrderBy', () => {
 });
 
 describe('summarizeProductionRuns', () => {
-  it('sums lines of active runs and input-weights the run yields', () => {
+  it('sums lines of active runs and input-kg-weights the run yields', () => {
     const line = (lineType: string, isByProduct: boolean, qty: string) => ({
       lineType,
       isByProduct,
@@ -58,9 +59,9 @@ describe('summarizeProductionRuns', () => {
         ],
         [line('Input', false, '1000'), line('Output', false, '625'), line('ByProduct', true, '200'), line('Output', true, '50')],
         [
-          { yieldPct: new Prisma.Decimal('60'), inputQty: new Prisma.Decimal('600') },
-          { yieldPct: '65', inputQty: '400' },
-          { yieldPct: null, inputQty: '50' },
+          { yieldPct: new Prisma.Decimal('60'), inputKg: new Prisma.Decimal('600') },
+          { yieldPct: '65', inputKg: '400' },
+          { yieldPct: null, inputKg: '50' },
         ],
         ['Kg', 'Kg'],
       ),
@@ -74,6 +75,21 @@ describe('summarizeProductionRuns', () => {
       yieldPct: 62,
       unit: 'Kg',
     });
+  });
+
+  it('weights a run in Ton by its kg, not its raw quantity: 2 Ton at 65% + 1.000 kg at 50% -> 60%', () => {
+    const group = (productionRunId: string, itemId: string, qty: string) => ({ productionRunId, itemId, _sum: { quantity: new Prisma.Decimal(qty) } });
+    const units: Record<string, string> = { gkpTon: 'Ton', gkp: 'Kg', karung: 'Pcs' };
+    const kg = inputKgByRun(
+      [group('a', 'gkpTon', '2'), group('a', 'karung', '40'), group('b', 'gkp', '1000'), group('c', 'karung', '10')],
+      (id) => units[id] ?? null,
+    );
+    expect([...kg].map(([run, v]) => [run, v.toNumber()])).toEqual([['a', 2000], ['b', 1000]]);
+    const summary = summarizeProductionRuns([], [], [
+      { yieldPct: '65', inputKg: kg.get('a') ?? null },
+      { yieldPct: '50', inputKg: kg.get('b') ?? null },
+    ]);
+    expect(summary.yieldPct).toBe(60);
   });
 
   it('returns a null yield without input', () => {

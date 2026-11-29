@@ -232,6 +232,9 @@ export const INVENTORY_MESSAGES: MessageDictionary = {
   // production costing (E6), batch remainder (E6-R3): services/inventory/batchAvailability.ts
   "Batch {0} (input ke-{1}) tidak berada di gudang produksi {2}. Pilih batch dari gudang produksi.": "Batch {0} (input {1}) is not in the production warehouse {2}. Pick a batch from the production warehouse.",
   "Sisa batch {0} (input ke-{1}) tidak cukup: tersedia {2} {3}, diminta {4} {5}.": "Batch {0} (input {1}) does not hold enough: {2} {3} left, {4} {5} asked.",
+  // production costing (E6), kg basis (E6-R5): services/production/productionCosting.ts
+  "Biaya '{0}' dihitung per kg bahan input, tetapi tidak ada bahan input bersatuan massa (kg, ton, kuintal). Pakai basis tetap atau item bersatuan massa.": "Cost '{0}' is charged per kg of input, but no input is in a mass unit (kg, ton, kuintal). Use a fixed basis or items in a mass unit.",
+  "Biaya '{0}' dihitung per kg hasil utama, tetapi tidak ada hasil utama bersatuan massa (kg, ton, kuintal). Pakai basis tetap atau item bersatuan massa.": "Cost '{0}' is charged per kg of main output, but no main output is in a mass unit (kg, ton, kuintal). Use a fixed basis or items in a mass unit.",
   // production cancel after output used (E6-R10): services/production/productionPosting.ts
   "Tidak dapat mengedit produksi {0}: hasil produksinya sudah dipakai sebagai batch di transaksi lain ({1}). Batalkan transaksi tersebut dulu.": "Cannot edit production run {0}: its output is already the picked batch of other transactions ({1}). Cancel those transactions first.",
   "Tidak dapat membatalkan produksi {0}: hasil produksinya sudah dipakai sebagai batch di transaksi lain ({1}). Batalkan transaksi tersebut dulu.": "Cannot cancel production run {0}: its output is already the picked batch of other transactions ({1}). Cancel those transactions first.",

@@ -1,6 +1,8 @@
 import Decimal from 'decimal.js';
 import { splitProductionDiff } from '../ledger/systemRoleAccounts';
 import { UNIT_COST_DP } from '../inventory/inventoryValueMath';
+import { BusinessError } from '../../utils/errors';
+import { toKg } from '../../utils/massUnits';
 
 /**
  * Production costing (E6-R1): the one home of the run's cost arithmetic. Pure, no database:
@@ -8,9 +10,21 @@ import { UNIT_COST_DP } from '../inventory/inventoryValueMath';
  * value each one actually took out of the book, and posts the outputs and the journal from what this
  * returns. Submit and edit share it, so the back-fill rule for main output prices, the loaded HPP and
  * the journal plan exist only here.
+ *
+ * Conversion cost bases and the yield are in kg (E6-R5): every line converts its item's unit with
+ * toKg (kg, ton, kuintal); a line in another unit (karung, pcs, sak) stays out of both. The raw
+ * quantity sums stay for OEE and the HPP per unit of main output.
  */
 
-export interface CostingInputLine {
+/** Error code (400): a per-quantity conversion cost has no line in a mass unit to charge. */
+export const PRODUCTION_BASIS_NO_MASS = 'PRODUCTION_BASIS_NO_MASS';
+
+/** The item unit of a line, as stored on the item master (free text). */
+export interface CostingLineUnit {
+  unit: string | null;
+}
+
+export interface CostingInputLine extends CostingLineUnit {
   quantity: number;
   /**
    * The value the input took out of stock: −valueDelta of its postOutbound row (E3-R6). Never a
@@ -36,12 +50,13 @@ export interface CostingCostLine {
 
 export interface ProductionCostingInput {
   inputs: ReadonlyArray<CostingInputLine>;
-  outputs: ReadonlyArray<CostingOutputLine>;
+  outputs: ReadonlyArray<CostingOutputLine & CostingLineUnit>;
   costs?: ReadonlyArray<CostingCostLine>;
   hppOverride?: number | null;
 }
 
 export interface ResolvedCostLine extends CostingCostLine {
+  /** kg of input (InputQty) or of main output (OutputQty), 1 for Fixed. */
   qtyBasis: Decimal;
   /** rate x qtyBasis, 4 dp. */
   totalAmount: Decimal;
@@ -65,7 +80,7 @@ export interface CostedOutputLine {
   persistedUnitPrice: number | null;
   /** Main output: the price was typed (> 0), not back-filled with the loaded HPP. Always false for by-products. */
   priceIsManual: boolean;
-  /** Main output qty over total input qty, in percent; null for by-products. */
+  /** Main output kg over input kg, in percent; null for by-products and lines not in a mass unit. */
   yieldPct: number | null;
 }
 
@@ -95,10 +110,15 @@ export interface ProductionCosting {
   inputLines: CostedInputLine[];
   outputLines: CostedOutputLine[];
   resolvedCosts: ResolvedCostLine[];
+  /** Raw quantity sums over every unit (OEE). */
   totalInputQty: number;
   totalMainOutputQty: number;
   byProductQty: number;
-  /** Main output qty over total input qty, in percent; null without input qty. */
+  /** Σ kg of the input lines in a mass unit: the InputQty basis. */
+  basisInputKg: Decimal;
+  /** Σ kg of the main output lines in a mass unit: the OutputQty basis. */
+  basisMainOutputKg: Decimal;
+  /** Main output kg over input kg, in percent (2 dp); null without input kg, without a main output in kg, or above 999.99. */
   yieldPct: number | null;
   totalMaterialCost: Decimal;
   totalCostInputSide: Decimal;
@@ -131,12 +151,64 @@ function sum(values: ReadonlyArray<Decimal>): Decimal {
   return values.reduce((s, v) => s.plus(v), ZERO);
 }
 
-function resolveCosts(costs: ReadonlyArray<CostingCostLine>, inputQty: Decimal, mainOutputQty: Decimal): ResolvedCostLine[] {
+/** Line kg, 0 for a line not in a mass unit. */
+function kgOf(line: { quantity: number } & CostingLineUnit): Decimal {
+  return toKg(line.unit, line.quantity) ?? ZERO;
+}
+
+/** Largest yield production_runs.yield_pct and production_run_items.yield_pct hold (numeric(5,2)). */
+const MAX_STORED_YIELD_PCT = new Decimal('999.99');
+
+/**
+ * Kg yield in percent (2 dp). Null above the stored range: with an input line in another unit (a
+ * Liter of water) left out of the kg basis, the main output can weigh more than ten times the
+ * input kg, and that is not a yield the run can report.
+ */
+function yieldPctOf(outputKg: Decimal, inputKg: Decimal): number | null {
+  const pct = outputKg.div(inputKg).mul(100).toDecimalPlaces(2);
+  return pct.gt(MAX_STORED_YIELD_PCT) ? null : pct.toNumber();
+}
+
+function noMassBasisError(c: Pick<CostingCostLine, 'basis' | 'description'>): BusinessError {
+  return new BusinessError(
+    c.basis === 'InputQty'
+      ? `Biaya '${c.description}' dihitung per kg bahan input, tetapi tidak ada bahan input bersatuan massa (kg, ton, kuintal). Pakai basis tetap atau item bersatuan massa.`
+      : `Biaya '${c.description}' dihitung per kg hasil utama, tetapi tidak ada hasil utama bersatuan massa (kg, ton, kuintal). Pakai basis tetap atau item bersatuan massa.`,
+    PRODUCTION_BASIS_NO_MASS,
+  );
+}
+
+export interface MassBasisCheckInput {
+  inputs: ReadonlyArray<{ quantity: number } & CostingLineUnit>;
+  outputs: ReadonlyArray<{ quantity: number; isByProduct?: boolean } & CostingLineUnit>;
+  costs?: ReadonlyArray<Pick<CostingCostLine, 'basis' | 'description'>>;
+}
+
+/**
+ * The PRODUCTION_BASIS_NO_MASS check on its own, for the paths that queue a run for approval
+ * before it is costed (draft post, edit request, resubmit): a request the approval would refuse
+ * is refused when it is sent. Same rule as computeProductionCosting.
+ */
+export function assertCostBasesHaveMass(input: MassBasisCheckInput): void {
+  const inputKg = sum(input.inputs.map(kgOf));
+  const mainOutputKg = sum(input.outputs.filter((o) => !o.isByProduct).map(kgOf));
+  for (const c of input.costs ?? []) {
+    if (c.basis === 'InputQty' && !inputKg.gt(0)) throw noMassBasisError(c);
+    if (c.basis === 'OutputQty' && !mainOutputKg.gt(0)) throw noMassBasisError(c);
+  }
+}
+
+/**
+ * Cost lines on their kg basis. A per-quantity line whose basis is 0 kg (only karung or pcs on
+ * that side) is refused instead of costing 0: the rate is per kg, and nothing on the run is in kg.
+ */
+function resolveCosts(costs: ReadonlyArray<CostingCostLine>, inputKg: Decimal, mainOutputKg: Decimal): ResolvedCostLine[] {
   return costs.map((c) => {
     let qtyBasis: Decimal;
-    if (c.basis === 'InputQty') qtyBasis = inputQty;
-    else if (c.basis === 'OutputQty') qtyBasis = mainOutputQty;
+    if (c.basis === 'InputQty') qtyBasis = inputKg;
+    else if (c.basis === 'OutputQty') qtyBasis = mainOutputKg;
     else qtyBasis = new Decimal(1); // Fixed: rate IS the total
+    if (c.basis !== 'Fixed' && !qtyBasis.gt(0)) throw noMassBasisError(c);
     return { ...c, qtyBasis, totalAmount: new Decimal(c.rate).mul(qtyBasis).toDecimalPlaces(4) };
   });
 }
@@ -161,7 +233,13 @@ function loadedHpp(hppOverride: number | null | undefined, numerator: Decimal, m
   return { computedHpp: numerator.div(mainOutputQty).toDecimalPlaces(UNIT_COST_DP), hppOverridden: false, clampedNegativeNumerator: false };
 }
 
-function costOutput(o: CostingOutputLine, computedHpp: Decimal | null, totalInputQty: number): CostedOutputLine {
+/** A main output line's kg over the input kg, in percent; null when either side has no kg or above the stored range. */
+function lineYield(o: { quantity: number } & CostingLineUnit, inputKg: Decimal): number | null {
+  const kg = toKg(o.unit, o.quantity);
+  return kg && inputKg.gt(0) ? yieldPctOf(kg, inputKg) : null;
+}
+
+function costOutput(o: CostingOutputLine & CostingLineUnit, computedHpp: Decimal | null, inputKg: Decimal): CostedOutputLine {
   const hppNum = computedHpp ? computedHpp.toNumber() : 0;
   const explicitPrice = o.unitPrice;
   if (o.isByProduct) {
@@ -185,7 +263,7 @@ function costOutput(o: CostingOutputLine, computedHpp: Decimal | null, totalInpu
     unitCostLoaded: computedHpp ? hppNum : null,
     persistedUnitPrice: typed ? explicitPrice : (hppNum > 0 ? hppNum : null),
     priceIsManual: typed,
-    yieldPct: totalInputQty > 0 ? (o.quantity / totalInputQty) * 100 : null,
+    yieldPct: lineYield(o, inputKg),
   };
 }
 
@@ -211,20 +289,21 @@ export function computeProductionCosting(input: ProductionCostingInput): Product
   const byProducts = input.outputs.filter((o) => o.isByProduct);
   const totalInputQty = input.inputs.reduce((s, i) => s + i.quantity, 0);
   const totalMainOutputQty = mainOutputs.reduce((s, o) => s + o.quantity, 0);
-  const inputQtyDec = sum(input.inputs.map((i) => new Decimal(i.quantity)));
   const mainOutputQtyDec = sum(mainOutputs.map((o) => new Decimal(o.quantity)));
+  const basisInputKg = sum(input.inputs.map(kgOf));
+  const basisMainOutputKg = sum(mainOutputs.map(kgOf));
 
   const inputLines = input.inputs.map(costInput);
   const totalMaterialCost = sum(inputLines.map((l) => new Decimal(l.totalValue)));
 
-  const resolvedCosts = resolveCosts(input.costs ?? [], inputQtyDec, mainOutputQtyDec);
+  const resolvedCosts = resolveCosts(input.costs ?? [], basisInputKg, basisMainOutputKg);
   const totalCostInputSide = sum(resolvedCosts.filter((c) => c.costSide === 'InputSide').map((c) => c.totalAmount));
   const totalCostOutputSide = sum(resolvedCosts.filter((c) => c.costSide === 'OutputSide').map((c) => c.totalAmount));
   const totalByproductValue = sum(byProducts.map((o) => new Decimal(o.quantity).mul(new Decimal(o.unitPrice ?? 0))));
 
   const numerator = totalMaterialCost.plus(totalCostInputSide).plus(totalCostOutputSide).minus(totalByproductValue);
   const hpp = loadedHpp(input.hppOverride, numerator, mainOutputQtyDec);
-  const outputLines = input.outputs.map((o) => costOutput(o, hpp.computedHpp, totalInputQty));
+  const outputLines = input.outputs.map((o) => costOutput(o, hpp.computedHpp, basisInputKg));
 
   return {
     inputLines,
@@ -233,7 +312,9 @@ export function computeProductionCosting(input: ProductionCostingInput): Product
     totalInputQty,
     totalMainOutputQty,
     byProductQty: byProducts.reduce((s, o) => s + o.quantity, 0),
-    yieldPct: totalInputQty > 0 ? (totalMainOutputQty / totalInputQty) * 100 : null,
+    basisInputKg,
+    basisMainOutputKg,
+    yieldPct: basisInputKg.gt(0) && basisMainOutputKg.gt(0) ? yieldPctOf(basisMainOutputKg, basisInputKg) : null,
     totalMaterialCost,
     totalCostInputSide,
     totalCostOutputSide,

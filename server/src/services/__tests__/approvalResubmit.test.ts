@@ -13,6 +13,7 @@ import {
   resubmitAmount,
 } from '../approvalResubmit';
 import { BusinessError } from '../../utils/errors';
+import { PRODUCTION_BASIS_NO_MASS } from '../production/productionCosting';
 
 // Characterization tests: they pin the resubmit behaviour as it was in routes/approvals.ts
 // before the extraction. PR-3.4, PR-3.5 and PR-3.7 change these functions on purpose
@@ -41,52 +42,77 @@ describe('purchaseInvoiceResubmitAmount', () => {
   });
 });
 
+const units: Record<string, string> = { 'in-ton': 'Ton', 'in-kg': 'Kg', 'in-pcs': 'Pcs', 'out-1': 'Kg' };
+const unitOf = (itemId: string) => units[itemId] ?? null;
+/** A db whose inventoryItem.findMany answers from `units`. */
+const unitDb = {
+  inventoryItem: {
+    findMany: async ({ where }: { where: { id: { in: string[] } } }) =>
+      where.id.in.filter((id) => id in units).map((id) => ({ id, unit: units[id] })),
+  },
+} as never;
+const parsedProd = (inputs: Array<{ itemId: string; quantity: number }>, costs: unknown[] = []) =>
+  ({ inputs, outputs: [{ itemId: 'out-1', quantity: 600, isByProduct: false }], costs }) as never;
+const inputQtyCost = { description: 'Giling', costSide: 'InputSide', basis: 'InputQty', rate: 300 };
+
 describe('productionRunResubmitAmount', () => {
-  it('sums the input quantities', () => {
-    const payload = { inputs: [{ quantity: 1000 }, { quantity: '250.5' }, {}] };
-    expect(productionRunResubmitAmount(payload as never)).toBe(1250.5);
+  it('is the input in kg: 2 Ton + 500 Kg + 40 Pcs -> 2500 (the Pcs and unknown items stay out)', () => {
+    const payload = parsedProd([
+      { itemId: 'in-ton', quantity: 2 }, { itemId: 'in-kg', quantity: 500 }, { itemId: 'in-pcs', quantity: 40 }, { itemId: 'gone', quantity: 9 },
+    ]);
+    expect(productionRunResubmitAmount(payload, unitOf)).toBe(2500);
   });
 
-  it('is zero without inputs', () => {
-    expect(productionRunResubmitAmount({ inputs: [] } as never)).toBe(0);
+  it('is zero without inputs in a mass unit', () => {
+    expect(productionRunResubmitAmount(parsedProd([{ itemId: 'in-pcs', quantity: 40 }]), unitOf)).toBe(0);
+  });
+
+  it('refuses a per-kg input cost with no kg input (PRODUCTION_BASIS_NO_MASS)', () => {
+    const payload = parsedProd([{ itemId: 'in-pcs', quantity: 400 }], [inputQtyCost]);
+    expect(() => productionRunResubmitAmount(payload, unitOf)).toThrow(expect.objectContaining({ code: PRODUCTION_BASIS_NO_MASS }));
   });
 });
 
 describe('resubmitAmount', () => {
-  it('PurchaseInvoice: the amount is the invoice grand total, not the stripped item.amount', () => {
+  it('PurchaseInvoice: the amount is the invoice grand total, not the stripped item.amount', async () => {
     const raw = piPayload({ items: [piItem({ amount: 1 }), piItem({ quantity: 10, rate: 350_000 })], biayaLain: -15000 });
-    expect(resubmitAmount('PurchaseInvoice', raw)).toEqual({ ok: true, amount: 9_985_000 });
+    expect(await resubmitAmount(unitDb, 'PurchaseInvoice', raw)).toEqual({ ok: true, amount: 9_985_000 });
   });
 
-  it('PurchaseInvoice: a header potongan the lines do not carry is refused', () => {
-    expect(resubmitAmount('PurchaseInvoice', piPayload({ potongan: 500_000 }))).toEqual({
+  it('PurchaseInvoice: a header potongan the lines do not carry is refused', async () => {
+    expect(await resubmitAmount(unitDb, 'PurchaseInvoice', piPayload({ potongan: 500_000 }))).toEqual({
       ok: false,
       error: 'Data invoice tidak valid: Potongan header harus sama dengan jumlah potongan per baris. Isi potongan di baris item.',
     });
   });
 
-  it('PurchaseInvoice: an invalid payload returns the first Zod issue', () => {
-    expect(resubmitAmount('PurchaseInvoice', piPayload({ items: [] }))).toEqual({
+  it('PurchaseInvoice: an invalid payload returns the first Zod issue', async () => {
+    expect(await resubmitAmount(unitDb, 'PurchaseInvoice', piPayload({ items: [] }))).toEqual({
       ok: false,
       error: 'Data invoice tidak valid: Minimal satu item.',
     });
   });
 
-  it('ProductionRun: sums the parsed input quantities', () => {
-    const raw = prodPayload([{ itemId: 'in-1', quantity: '1000' }, { itemId: 'in-2', quantity: 200 }]);
-    expect(resubmitAmount('ProductionRun', raw)).toEqual({ ok: true, amount: 1200 });
+  it('ProductionRun: the parsed input in kg', async () => {
+    const raw = prodPayload([{ itemId: 'in-ton', quantity: '1' }, { itemId: 'in-kg', quantity: 200 }, { itemId: 'in-pcs', quantity: 5 }]);
+    expect(await resubmitAmount(unitDb, 'ProductionRun', raw)).toEqual({ ok: true, amount: 1200 });
   });
 
-  it('ProductionRun: an invalid payload returns the first Zod issue', () => {
-    expect(resubmitAmount('ProductionRun', prodPayload([{ itemId: 'in-1', quantity: 0 }]))).toEqual({
+  it('ProductionRun: a per-kg cost with no kg input is refused with its code', async () => {
+    const raw = { ...prodPayload([{ itemId: 'in-pcs', quantity: 400 }]), costs: [inputQtyCost] };
+    expect(await resubmitAmount(unitDb, 'ProductionRun', raw)).toMatchObject({ ok: false, code: PRODUCTION_BASIS_NO_MASS });
+  });
+
+  it('ProductionRun: an invalid payload returns the first Zod issue', async () => {
+    expect(await resubmitAmount(unitDb, 'ProductionRun', prodPayload([{ itemId: 'in-1', quantity: 0 }]))).toEqual({
       ok: false,
       error: 'Data produksi tidak valid: Kuantitas harus lebih dari 0.',
     });
   });
 
-  it('returns null for every other document type', () => {
+  it('returns null for every other document type', async () => {
     for (const type of ['SalesInvoice', 'DeliveryOrder', 'ProductionRunEdit', 'PurchaseInvoiceRevisePrice', '']) {
-      expect(resubmitAmount(type, piPayload())).toBeNull();
+      expect(await resubmitAmount(unitDb, type, piPayload())).toBeNull();
     }
   });
 });

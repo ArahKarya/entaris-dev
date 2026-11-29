@@ -11,13 +11,15 @@ import { computePurchaseInvoiceTotals } from './purchaseInvoiceCalc';
 import { BusinessError } from '../utils/errors';
 import { STALE_STATUS } from '../utils/cancelClaim';
 import { APPROVAL_ALREADY_DECIDED } from './approvalClaim';
+import { assertCostBasesHaveMass, PRODUCTION_BASIS_NO_MASS } from './production/productionCosting';
+import { sumKg } from '../utils/massUnits';
 
 type Db = Prisma.TransactionClient | typeof prisma;
 
 export type PurchaseInvoiceResubmitPayload = z.infer<typeof CreatePurchaseInvoiceSchema>;
 export type ProductionRunResubmitPayload = z.infer<typeof CreateProductionRunSchema>;
 
-export type ResubmitAmountResult = { ok: true; amount: number } | { ok: false; error: string };
+export type ResubmitAmountResult = { ok: true; amount: number } | { ok: false; error: string; code?: string };
 
 // Approval amount of a resubmitted purchase invoice: the invoice grand total, the same figure
 // POST /purchase/invoices queues and the approval posts.
@@ -25,15 +27,26 @@ export function purchaseInvoiceResubmitAmount(payload: PurchaseInvoiceResubmitPa
   return computePurchaseInvoiceTotals(payload).grandTotal.toNumber();
 }
 
-// Approval amount of a resubmitted production run: Σ input quantity.
-export function productionRunResubmitAmount(payload: ProductionRunResubmitPayload): number {
-  const inputs: ReadonlyArray<{ quantity?: unknown }> = payload.inputs ?? [];
-  return inputs.reduce((s, it) => s + Number(it.quantity ?? 0), 0);
+// Approval amount of a resubmitted production run: Σ input kg (E6-R5), the figure the draft post
+// and the edit request queue. Lines whose item is not in a mass unit (or unknown) are left out.
+// Throws PRODUCTION_BASIS_NO_MASS, like those paths, for a per-kg cost with no kg on its side.
+export function productionRunResubmitAmount(payload: ProductionRunResubmitPayload, unitOf: (itemId: string) => string | null): number {
+  const inputs = payload.inputs.map((l) => ({ unit: unitOf(l.itemId), quantity: l.quantity }));
+  const outputs = payload.outputs.map((l) => ({ unit: unitOf(l.itemId), quantity: l.quantity, isByProduct: l.isByProduct }));
+  assertCostBasesHaveMass({ inputs, outputs, costs: payload.costs });
+  return sumKg(inputs).toNumber();
+}
+
+async function itemUnits(db: Db, payload: ProductionRunResubmitPayload): Promise<(itemId: string) => string | null> {
+  const ids = [...new Set([...payload.inputs, ...payload.outputs].map((l) => l.itemId))];
+  const items = ids.length ? await db.inventoryItem.findMany({ where: { id: { in: ids } }, select: { id: true, unit: true } }) : [];
+  const units = new Map(items.map((i) => [i.id, i.unit]));
+  return (itemId) => units.get(itemId) ?? null;
 }
 
 // Validates the raw payload for the request's document type and returns its approval amount.
 // null = the type cannot be resubmitted (the route answers 400 'Tipe dokumen tidak didukung.').
-export function resubmitAmount(documentType: string, rawPayload: unknown): ResubmitAmountResult | null {
+export async function resubmitAmount(db: Db, documentType: string, rawPayload: unknown): Promise<ResubmitAmountResult | null> {
   if (documentType === 'PurchaseInvoice') {
     const parsed = CreatePurchaseInvoiceSchema.safeParse(rawPayload);
     if (!parsed.success) return { ok: false, error: 'Data invoice tidak valid: ' + parsed.error.issues[0]?.message };
@@ -42,7 +55,12 @@ export function resubmitAmount(documentType: string, rawPayload: unknown): Resub
   if (documentType === 'ProductionRun') {
     const parsed = CreateProductionRunSchema.safeParse(rawPayload);
     if (!parsed.success) return { ok: false, error: 'Data produksi tidak valid: ' + parsed.error.issues[0]?.message };
-    return { ok: true, amount: productionRunResubmitAmount(parsed.data) };
+    try {
+      return { ok: true, amount: productionRunResubmitAmount(parsed.data, await itemUnits(db, parsed.data)) };
+    } catch (e) {
+      if (e instanceof BusinessError && e.code === PRODUCTION_BASIS_NO_MASS) return { ok: false, error: e.message, code: e.code };
+      throw e;
+    }
   }
   return null;
 }

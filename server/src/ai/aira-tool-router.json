@@ -21993,7 +21993,7 @@
             "OutputQty",
             "Fixed"
           ],
-          "description": "InputQty = tarif x total qty input; OutputQty = tarif x total qty output; Fixed = nominal tetap."
+          "description": "InputQty = tarif x total kg input; OutputQty = tarif x total kg output utama; Fixed = nominal tetap. Hanya baris bersatuan kg/ton/kuintal yang dihitung; basis per kg tanpa baris bersatuan massa ditolak (PRODUCTION_BASIS_NO_MASS)."
         },
         {
           "name": "defaultRate",

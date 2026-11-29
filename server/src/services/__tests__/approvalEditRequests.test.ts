@@ -92,7 +92,7 @@ describe('queueEditApproval', () => {
     db.approvalRequest.create = vi.fn(async ({ data }: any) => (created = { id: 'req1', ...data }));
     db.productionRun.findUnique = vi.fn().mockResolvedValue(RUN);
     db.purchaseInvoice.findUnique = vi.fn().mockResolvedValue(PI);
-    db.inventoryItem.findMany = vi.fn().mockResolvedValue([{ id: 'gkp', name: 'GKP' }]);
+    db.inventoryItem.findMany = vi.fn().mockResolvedValue([{ id: 'gkp', name: 'GKP', unit: 'Kg' }, { id: 'brs', name: 'Beras', unit: 'Kg' }]);
     db.user.findUnique = vi.fn().mockResolvedValue({ fullName: 'Staf' });
     db.$transaction = vi.fn(async (fn: any) => fn(db));
     db.fiscalYear.findUnique = vi.fn().mockResolvedValue(FY_2026);
@@ -122,6 +122,17 @@ describe('queueEditApproval', () => {
     arrange();
     const r = await queueEditApproval(db, { documentType: type, targetId: 't', body: type === 'ProductionRunEdit' ? RUN_BODY : PI_BODY, rawBody: {}, userId: 'u' });
     expect(r).toMatchObject({ ok: false, status });
+    expect(db.approvalRequest.create).not.toHaveBeenCalled();
+  });
+  it('rejects a production edit whose per-kg cost has no kg input with PRODUCTION_BASIS_NO_MASS, without queueing', async () => {
+    db.inventoryItem.findMany = vi.fn().mockResolvedValue([{ id: 'krg', name: 'Karung', unit: 'Pcs' }, { id: 'brs', name: 'Beras', unit: 'Kg' }]);
+    const body = {
+      ...RUN_BODY,
+      inputs: [{ itemId: 'krg', quantity: 400 }],
+      costs: [{ description: 'Giling', costSide: 'InputSide', basis: 'InputQty', rate: 300 }],
+    };
+    const r = await queueEditApproval(db, { documentType: 'ProductionRunEdit', targetId: 'run1', body, rawBody: body, userId: 'u1' });
+    expect(r).toMatchObject({ ok: false, status: 400, code: 'PRODUCTION_BASIS_NO_MASS' });
     expect(db.approvalRequest.create).not.toHaveBeenCalled();
   });
   it('rejects a production edit in a closed year with PERIOD_CLOSED, without queueing', async () => {

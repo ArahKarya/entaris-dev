@@ -12,6 +12,7 @@ import {
   postDraftDirect, postDraftForApproval, markDraftPostedByApproval, returnDraftToEditable,
 } from '../productionRunDraft';
 import { BusinessError } from '../../utils/errors';
+import { PRODUCTION_BASIS_NO_MASS } from '../production/productionCosting';
 
 const BODY: any = {
   date: '2026-10-01',
@@ -147,6 +148,35 @@ describe('posting', () => {
     expect(tx.drafts.get('d1')).toMatchObject({ status: 'PendingApproval', approvalRequestId: 'req-1' });
     expect(submitRun).not.toHaveBeenCalled();
     await expect(postDraftForApproval(tx, 'd1', 'u1')).rejects.toBeInstanceOf(BusinessError);
+  });
+  it('non-bypass: the approval amount is the input in kg (2 Ton + 500 kg; karung left out)', async () => {
+    const payload = { ...BODY, inputs: [{ itemId: 'gkp', quantity: 2 }, { itemId: 'gkg', quantity: 500 }, { itemId: 'krg', quantity: 40 }] };
+    const tx = makeTx({ d1: draftRow({ payload }) });
+    tx.inventoryItem.findMany.mockResolvedValue([
+      { id: 'gkp', name: 'GKP', unit: 'Ton' },
+      { id: 'gkg', name: 'GKG', unit: 'Kg' },
+      { id: 'krg', name: 'Karung', unit: 'Pcs' },
+      { id: 'brs', name: 'Beras', unit: 'kg' },
+      { id: 'sek', name: 'Sekam', unit: 'kg' },
+    ]);
+    const { amount } = await postDraftForApproval(tx, 'd1', 'u1');
+    expect(amount).toBe(2500);
+    expect(tx.approvalRequest.create.mock.calls[0][0].data).toMatchObject({ amount: 2500 });
+  });
+  it('non-bypass: a per-kg cost with no kg input is refused before it is queued (PRODUCTION_BASIS_NO_MASS)', async () => {
+    const payload = {
+      ...BODY,
+      inputs: [{ itemId: 'krg', quantity: 400 }],
+      costs: [{ description: 'Giling', costSide: 'InputSide', basis: 'InputQty', rate: 300 }],
+    };
+    const tx = makeTx({ d1: draftRow({ payload }) });
+    tx.inventoryItem.findMany.mockResolvedValue([
+      { id: 'krg', name: 'Karung', unit: 'Pcs' },
+      { id: 'brs', name: 'Beras', unit: 'kg' },
+      { id: 'sek', name: 'Sekam', unit: 'kg' },
+    ]);
+    await expect(postDraftForApproval(tx, 'd1', 'u1')).rejects.toMatchObject({ code: PRODUCTION_BASIS_NO_MASS });
+    expect(tx.approvalRequest.create).not.toHaveBeenCalled();
   });
   it('rejects an invalid stored payload', async () => {
     await expect(postDraftForApproval(makeTx({ d1: draftRow({ payload: {} }) }), 'd1', 'u1')).rejects.toBeInstanceOf(BusinessError);
