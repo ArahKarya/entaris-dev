@@ -772,7 +772,6 @@ export async function reverseMovement(tx: Tx, movementId: string, opts: ReverseO
   const quantity = dec(movement.quantity);
   const qtyDelta = inbound ? quantity.negated() : quantity;
   const valueDelta = dec(movement.valueDelta).negated();
-  const sweepAtZero = opts.sweepAtZero === true;
   const { trueUp, newlySettled } = opts.trueUp === 'replay'
     ? await replayTrueUp(tx, movement, item, opts.forEdit === true)
     : { trueUp: new Decimal(0), newlySettled: [] };
