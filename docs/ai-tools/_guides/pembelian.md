@@ -39,7 +39,8 @@ PI (harga aktual + selisih harga + hutang usaha riil)
 - PPh pada baris jasa mengurangi nilai beban (belum dicatat sebagai hutang PPh).
 - `pi_update` hanya mengubah `notes` dan `dueDate` (bukan baris/harga). Koreksi harga setelah posting = `pi_revise_price`.
 - Aturan keras baris tertaut STT (dicek saat posting, saat diantrekan untuk persetujuan, dan saat diajukan ulang): barang, gudang dan satuan mengikuti baris STT (boleh dikosongkan; nilai lain ditolak `PI_LINE_STT_MISMATCH`, satuan tidak dikonversi), dan qty (timbanganDiterima bila diisi) tidak boleh melebihi sisa baris STT yang belum ditagih (`PI_QTY_OVER_RECEIPT`). Selisih timbangan Supplier yang lebih besar dicatat lewat STT tambahan.
-- `pi_match_preview` memberi three-way match PO-STT-faktur untuk draf baris yang belum disimpan; selisih harga dan qty terhadap PO di sana hanya saran. `pi_get` menyertakan ringkasan `match` yang sama.
+- Aturan lunak terhadap PO (dicek saat posting): harga bersih baris di atas harga PO bersih + 2%, atau baris PO yang tertagih melebihi qty PO bersama Invoice aktif lain. Role bypass wajib mengisi `matchOverrideReason` (minimal 10 karakter, kalau tidak `PI_MATCH_OVERRIDE_REQUIRED`); role lain masuk antrean dan penyetuju wajib menulis catatan minimal 10 karakter yang menjadi alasan (`PI_MATCH_APPROVAL_NOTE_REQUIRED`). Alasan, pemberi alasan, dan hasil pencocokan disimpan di Invoice. Harga di bawah PO dan qty di bawah STT hanya ditandai.
+- `pi_match_preview` memberi three-way match PO-STT-faktur untuk draf baris yang belum disimpan, termasuk qty PO yang sudah ditagih Invoice aktif lain (`otherBilledQty`) dan kelebihannya (`overOrderedQty`); jalankan sebelum `pi_create` untuk tahu apakah alasan dibutuhkan. `pi_get` menyertakan ringkasan `match` yang sama (Invoice itu sendiri tidak dihitung dua kali).
 - Pembayaran PI dilakukan lewat toolset **kas-bank** (`pay_record` tipe `Pay`), atau lewat aplikasi uang muka (`vdep_apply`).
 
 **Uang Muka Vendor**

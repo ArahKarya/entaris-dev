@@ -49,7 +49,8 @@ PI (harga aktual + selisih harga + hutang usaha riil)
 - PPh pada baris jasa mengurangi nilai beban (belum dicatat sebagai hutang PPh).
 - `pi_update` hanya mengubah `notes` dan `dueDate` (bukan baris/harga). Koreksi harga setelah posting = `pi_revise_price`.
 - Aturan keras baris tertaut STT (dicek saat posting, saat diantrekan untuk persetujuan, dan saat diajukan ulang): barang, gudang dan satuan mengikuti baris STT (boleh dikosongkan; nilai lain ditolak `PI_LINE_STT_MISMATCH`, satuan tidak dikonversi), dan qty (timbanganDiterima bila diisi) tidak boleh melebihi sisa baris STT yang belum ditagih (`PI_QTY_OVER_RECEIPT`). Selisih timbangan Supplier yang lebih besar dicatat lewat STT tambahan.
-- `pi_match_preview` memberi three-way match PO-STT-faktur untuk draf baris yang belum disimpan; selisih harga dan qty terhadap PO di sana hanya saran. `pi_get` menyertakan ringkasan `match` yang sama.
+- Aturan lunak terhadap PO (dicek saat posting): harga bersih baris di atas harga PO bersih + 2%, atau baris PO yang tertagih melebihi qty PO bersama Invoice aktif lain. Role bypass wajib mengisi `matchOverrideReason` (minimal 10 karakter, kalau tidak `PI_MATCH_OVERRIDE_REQUIRED`); role lain masuk antrean dan penyetuju wajib menulis catatan minimal 10 karakter yang menjadi alasan (`PI_MATCH_APPROVAL_NOTE_REQUIRED`). Alasan, pemberi alasan, dan hasil pencocokan disimpan di Invoice. Harga di bawah PO dan qty di bawah STT hanya ditandai.
+- `pi_match_preview` memberi three-way match PO-STT-faktur untuk draf baris yang belum disimpan, termasuk qty PO yang sudah ditagih Invoice aktif lain (`otherBilledQty`) dan kelebihannya (`overOrderedQty`); jalankan sebelum `pi_create` untuk tahu apakah alasan dibutuhkan. `pi_get` menyertakan ringkasan `match` yang sama (Invoice itu sendiri tidak dihitung dua kali).
 - Pembayaran PI dilakukan lewat toolset **kas-bank** (`pay_record` tipe `Pay`), atau lewat aplikasi uang muka (`vdep_apply`).
 
 **Uang Muka Vendor**
@@ -587,6 +588,7 @@ PPN, PPh dan potongan item dilebur ke nilai baris. Hanya baris `isLandedCost` da
 | `biayaLain` | body | `number` | tidak | Biaya lain tingkat header (boleh negatif = potongan tagihan). Tanpa biayaLainAccountId: biaya perolehan yang disebar ke baris STT menurut DPP (butuh baris STT). |
 | `biayaLainAccountId` | body | `uuid` | tidak | Akun beban/biaya dibayar dimuka untuk biayaLain (coa_flat rule=purchase_line). Wajib bila biayaLain diisi dan Invoice tanpa baris STT; bila diisi, biayaLain diposting ke akun ini dan tidak disebar. |
 | `potongan` | body | `number` | tidak | Cache jumlah potonganItem per baris; sebaiknya tidak dikirim. Bila dikirim (> 0) wajib sama dengan jumlah potonganItem (toleransi 0,01), kalau tidak ditolak 400. Tidak pernah dikurangkan lagi dari total. |
+| `matchOverrideReason` | body | `string` | tidak | Alasan (minimal 10 karakter, maks. 500) bila Invoice melanggar aturan lunak pencocokan: harga bersih baris di atas harga PO bersih + 2%, atau baris PO tertagih melebihi qty PO bersama Invoice aktif lain (lihat pi_match_preview). Wajib untuk role bypass bila ada pelanggaran; disimpan di Invoice dan jejak audit. Untuk role non-bypass diabaikan saat disetujui: catatan penyetuju yang menjadi alasan. |
 
 **Contoh pemanggilan**
 
@@ -621,7 +623,7 @@ PPN, PPh dan potongan item dilebur ke nilai baris. Hanya baris `isLandedCost` da
 
 **Isi hasil:** Bypass: PI yang dibuat (HTTP 201). Non-bypass: { pendingApproval: true, request, message } (HTTP 202).
 
-**Efek pembukuan/stok:** Cabang non-bypass: tidak ada efek GL/stok sampai disetujui (ApprovalRequest Pending, notifikasi ke Admin). Cabang bypass: CR Hutang Usaha (2.1.1) @ grand total. Baris jasa/biaya tanpa barang dan tanpa STT: DR akun barisnya (akun beban atau biaya dibayar dimuka; negatif = CR), tidak pernah ke Persediaan; biayaLain dengan biayaLainAccountId: DR/CR akun itu. Baris isLandedCost dan biayaLain tanpa akun = biaya perolehan, disebar ke baris STT menurut DPP (harga x qty setelah diskon − potongan, tanpa PPN/PPh), sisa pembulatan ke baris STT terakhir; porsinya tersimpan per baris (landedShare). Baris tertaut STT (goodsReceiptItemId): stok tidak dibuat ulang; DR Hutang Belum Tagih (2.1.5) @ biaya STT; selisih (nilai baris + porsi biaya perolehan − biaya STT) menjadi baris Revaluation di buku nilai persediaan (mutasi STT tidak ditimpa): porsi yang terserap stok DR/CR Persediaan, sisanya (stok habis atau penurunan melebihi nilai stok) DR/CR HPP (akun terpetakan COGS); STT.invoiceId diisi. Baris item inventori tanpa STT ditolak (stok masuk lewat STT)
+**Efek pembukuan/stok:** Cabang non-bypass: tidak ada efek GL/stok sampai disetujui (ApprovalRequest Pending, notifikasi ke Admin). Cabang bypass: CR Hutang Usaha (2.1.1) @ grand total. Baris jasa/biaya tanpa barang dan tanpa STT: DR akun barisnya (akun beban atau biaya dibayar dimuka; negatif = CR), tidak pernah ke Persediaan; biayaLain dengan biayaLainAccountId: DR/CR akun itu. Baris isLandedCost dan biayaLain tanpa akun = biaya perolehan, disebar ke baris STT menurut DPP (harga x qty setelah diskon − potongan, tanpa PPN/PPh), sisa pembulatan ke baris STT terakhir; porsinya tersimpan per baris (landedShare). Baris tertaut STT (goodsReceiptItemId): stok tidak dibuat ulang; DR Hutang Belum Tagih (2.1.5) @ biaya STT; selisih (nilai baris + porsi biaya perolehan − biaya STT) menjadi baris Revaluation di buku nilai persediaan (mutasi STT tidak ditimpa): porsi yang terserap stok DR/CR Persediaan, sisanya (stok habis atau penurunan melebihi nilai stok) DR/CR HPP (akun terpetakan COGS); STT.invoiceId diisi. Baris item inventori tanpa STT ditolak (stok masuk lewat STT). Tidak ada efek posting dari aturan lunak pencocokan: harga di atas harga PO bersih + 2% atau baris PO tertagih melebihi qty PO (termasuk Invoice aktif lain) hanya butuh matchOverrideReason (bypass) atau catatan penyetuju (non-bypass); hasil pencocokan dan alasannya disimpan di Invoice (matchStatus, matchOverrideReason, matchOverrideBy). Harga di bawah PO hanya ditandai
 
 **Teks konfirmasi:** Buat Invoice Pembelian dari pemasok {partyId} tanggal {date}, {items} baris. Role non-Admin akan masuk antrian persetujuan. Setujui?
 
@@ -632,12 +634,15 @@ PPN, PPh dan potongan item dilebur ke nilai baris. Hanya baris `isLandedCost` da
 - STT yang ditautkan belum dibatalkan dan belum ditagih
 - Baris bertaut STT memakai barang, gudang dan satuan STT; qty tidak melebihi sisa STT yang belum ditagih
 - Baris jasa/biaya tanpa barang dan tanpa STT punya accountId (akun beban atau biaya dibayar dimuka) atau isLandedCost; biayaLain tanpa baris STT punya biayaLainAccountId
+- Harga di atas harga PO bersih + 2% atau qty PO tertagih melebihi pesanan: role bypass mengisi matchOverrideReason; role non-bypass masuk antrean dan penyetuju wajib mengisi catatan (minimal 10 karakter)
 
 **Error umum**
 
 - 400: STT sudah dibatalkan / sudah ditagih / pemasok berbeda
 - 400 PI_LINE_STT_MISMATCH: barang, gudang atau satuan baris bertaut STT berbeda dari STT (kosongkan agar diambil dari STT), atau baris STT tidak ditemukan; juga dicek sebelum diantrekan
 - 400 PI_QTY_OVER_RECEIPT: qty baris (timbanganDiterima bila diisi) melebihi sisa baris STT yang belum ditagih; juga dicek sebelum diantrekan dan saat diajukan ulang
+- 400 PI_MATCH_OVERRIDE_REQUIRED: harga bersih baris di atas harga PO bersih + 2%, atau baris PO tertagih melebihi qty PO bersama Invoice aktif lain, tanpa matchOverrideReason minimal 10 karakter (role bypass)
+- 400 PI_MATCH_APPROVAL_NOTE_REQUIRED: saat menyetujui Invoice antrean dengan pelanggaran yang sama, catatan persetujuan kosong atau kurang dari 10 karakter; pengajuan tetap Pending
 - 400 PI_LINE_ACCOUNT_REQUIRED: baris tanpa barang dan tanpa STT tidak punya accountId dan tidak ditandai isLandedCost; juga dicek sebelum diantrekan dan saat diajukan ulang
 - 400 PI_LANDED_COST_NO_RECEIPT: baris isLandedCost, atau biayaLain tanpa biayaLainAccountId, pada Invoice tanpa baris STT
 - 400 PI_LANDED_COST_LINE_INVALID: isLandedCost pada baris berbarang atau bertaut STT
@@ -749,7 +754,7 @@ PPN, PPh dan potongan item dilebur ke nilai baris. Hanya baris `isLandedCost` da
 
 ### pi_match_preview
 
-**Ringkasan:** Pratinjau three-way match (PO - STT - faktur) untuk baris faktur yang belum disimpan; tidak menyimpan apa pun. Selisih harga dan qty terhadap PO di sini bersifat saran. Aturan keras berlaku saat pi_create: barang, gudang dan satuan baris bertaut STT harus sama dengan STT, dan qty tidak boleh melebihi sisa STT yang belum ditagih (400 PI_LINE_STT_MISMATCH / PI_QTY_OVER_RECEIPT).
+**Ringkasan:** Pratinjau three-way match (PO - STT - faktur) untuk baris faktur yang belum disimpan; tidak menyimpan apa pun. Over-billing dihitung per baris PO bersama qty Invoice aktif lain (otherBilledQty). Aturan keras berlaku saat pi_create: barang, gudang dan satuan baris bertaut STT harus sama dengan STT, dan qty tidak boleh melebihi sisa STT yang belum ditagih (400 PI_LINE_STT_MISMATCH / PI_QTY_OVER_RECEIPT). Aturan lunak: harga bersih di atas harga PO bersih + 2% atau baris PO tertagih melebihi qty PO (overOrderedQty) butuh matchOverrideReason (role bypass, 400 PI_MATCH_OVERRIDE_REQUIRED) atau catatan penyetuju (non-bypass); harga di bawah PO dan qty di bawah STT hanya ditandai.
 
 - **Risk / tier:** `read` / Auto (POST murni baca)
 - **Roles & izin:** Admin, Accountant, StaffProduksi (modul `purchase_invoice` / `view`)
@@ -791,11 +796,11 @@ PPN, PPh dan potongan item dilebur ke nilai baris. Hanya baris `isLandedCost` da
 {
   "ok": true,
   "kind": "read",
-  "data": "<Hasil pencocokan per baris (selisih kuantitas/harga terhadap PO dan STT).>"
+  "data": "<Hasil pencocokan per baris (selisih kuantitas/harga terhadap PO dan STT, qty PO yang sudah>"
 }
 ```
 
-**Isi hasil:** Hasil pencocokan per baris (selisih kuantitas/harga terhadap PO dan STT).
+**Isi hasil:** Hasil pencocokan per baris (selisih kuantitas/harga terhadap PO dan STT, qty PO yang sudah ditagih Invoice lain dan kelebihannya).
 
 **Tool terkait:** [`pi_create`](#pi_create), [`gr_pending`](#gr_pending)
 
