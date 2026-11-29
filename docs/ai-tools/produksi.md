@@ -52,6 +52,7 @@ Saat sebuah run diposting (langsung oleh Admin, atau setelah disetujui):
    - `hppOverride` (>= 0) mengunci HPP per kg secara manual.
    - `unitPrice` output utama opsional: bila kosong diisi HPP terhitung.
    - **Basis biaya konversi dalam kg**: `InputQty` = tarif x total kg bahan input, `OutputQty` = tarif x total kg output utama, `Fixed` = nominal. Satuan item dikonversi ke kg (kg/kilogram x1, kuintal x100, ton x1000; mis. 2 Ton + 500 kg = 2.500 kg); baris bersatuan lain (karung, sak, pcs) tidak ikut basis. Biaya `InputQty`/`OutputQty` pada run tanpa baris bersatuan massa di sisi itu ditolak 400 `PRODUCTION_BASIS_NO_MASS`. `qtyBasis` biaya tersimpan dalam kg.
+   - **Tarif dari master standar biaya**: baris biaya dengan `standardId` memakai `defaultRate`, `costSide`, dan `basis` standar itu; nilai yang dikirim diabaikan. Standar harus aktif, gudangnya kosong (semua gudang) atau sama dengan gudang produksi, dan itemnya kosong atau ada di run (InputSide: salah satu item input; OutputSide: salah satu output utama); bila tidak, 400 `PRODUCTION_COST_STANDARD_INVALID`. Baris tanpa `standardId` (ad-hoc) hanya untuk pemegang capability `production.cost_adhoc` (default Admin), dicek pada user yang menyimpan draft, mengajukan, memposting, atau **menyetujui** (bukan pembuatnya); tanpa hak 403 `PRODUCTION_COST_ADHOC_FORBIDDEN`. Posting dengan baris ad-hoc dicatat di jejak audit (`PRODUCTION_COST_ADHOC`). Edit run lama: baris biaya yang dikirim kembali persis seperti tersimpan mempertahankan tarif tersimpannya walau standarnya berubah atau dinonaktifkan. Pilih standar dari daftar standar biaya produksi, jangan mengetik tarif sendiri.
 4. **Jurnal** `JV-<nomor run>` (seimbang):
    - DR Persediaan setiap item output (akun item atau 1.4.0; harus akun detail aktif, bila tidak jurnal ditolak ACCOUNT_INACTIVE / ACCOUNT_GROUP) sebesar nilai output;
    - CR Persediaan setiap item input sebesar nilai input;
@@ -790,12 +791,12 @@ Edit run (`prod_run_update`): efek lama dibalik (setiap baris stok persis sebesa
 | `outputs[].quantity` | body | `number` | ya |  |
 | `outputs[].unitPrice` | body | `number` | tidak |  |
 | `outputs[].isByProduct` | body | `boolean` | tidak |  |
-| `costs` | body | `array<object>` | tidak | Komponen biaya konversi (standar biaya) untuk menghitung HPP; tidak menjurnal sendiri. |
-| `costs[].standardId` | body | `uuid` | tidak |  |
+| `costs` | body | `array<object>` | tidak | Komponen biaya konversi untuk menghitung HPP; tidak menjurnal sendiri. Baris dengan standardId memakai tarif (defaultRate), costSide, dan basis dari standar biaya aktif gudang produksi (atau semua gudang): rate/costSide/basis yang dikirim diabaikan. Baris tanpa standardId (ad-hoc) hanya untuk pemegang production.cost_adhoc dan dicatat di jejak audit. Edit: baris yang dikirim kembali persis seperti tersimpan mempertahankan tarif tersimpannya. |
+| `costs[].standardId` | body | `uuid` | tidak | Standar biaya produksi (master). Bila diisi, tarif, costSide, dan basis diambil dari standar itu. |
 | `costs[].description` | body | `string` | ya |  |
 | `costs[].costSide` | body | enum: `InputSide`, `OutputSide` | ya |  |
 | `costs[].basis` | body | enum: `InputQty`, `OutputQty`, `Fixed` | ya |  |
-| `costs[].rate` | body | `number` | ya |  |
+| `costs[].rate` | body | `number` | ya | Diabaikan bila standardId diisi (tarif dari standar). Tanpa standardId: tarif ad-hoc, butuh production.cost_adhoc. |
 | `costs[].costAccountId` | body | `uuid` | tidak |  |
 | `hppOverride` | body | `number` | tidak | Opsional: kunci HPP per kg output utama (>= 0). |
 | `processIds` | body | `array<uuid>` | tidak | Daftar UUID proses produksi yang dilalui. |
@@ -873,6 +874,8 @@ Edit run (`prod_run_update`): efek lama dibalik (setiap baris stok persis sebesa
 
 - 400: validasi payload (mis. alasan bypass < 10 karakter, produk samping tanpa NRV)
 - 403: tidak berwenang bypass validasi stok
+- 400 PRODUCTION_COST_STANDARD_INVALID: baris biaya menyebut standardId yang tidak ada, tidak aktif, milik gudang lain, atau khusus item yang tidak ada di run (InputSide: item input; OutputSide: hasil utama); pilih standar aktif lewat daftar standar biaya produksi
+- 403 PRODUCTION_COST_ADHOC_FORBIDDEN: baris biaya tanpa standardId (ad-hoc) butuh capability production.cost_adhoc (default hanya Admin) pada user yang menyimpan, mengajukan, atau memposting; pakai standar biaya
 
 **Tool terkait:** [`prod_draft_update`](#prod_draft_update), [`prod_draft_post`](#prod_draft_post), [`prod_draft_list`](#prod_draft_list), [`inv_item_batches`](persediaan.md#inv_item_batches)
 
@@ -1075,6 +1078,7 @@ Edit run (`prod_run_update`): efek lama dibalik (setiap baris stok persis sebesa
 - Draft berstatus Draft.
 - Stok input cukup (kecuali payload allowNegativeStock + capability inventory.negative_stock).
 - Tahun fiskal aktif untuk tanggal produksi.
+- Baris biaya memakai standar biaya aktif; baris ad-hoc hanya bila pemosting (atau penyetuju) punya capability production.cost_adhoc.
 
 **Error umum**
 
@@ -1085,6 +1089,8 @@ Edit run (`prod_run_update`): efek lama dibalik (setiap baris stok persis sebesa
 - 400 ACCOUNT_MAPPING_MISSING: peran COGS, atau PRODUCTION_CONVERSION saat nilai output melebihi input, belum dipetakan di Akun Sistem; tidak ada jatuhan ke akun lain
 - 400 MOVEMENT_SOURCE_BATCH_INVALID: batch sumber input ke-N tidak ditemukan, milik item lain, sudah dibatalkan, atau bukan stok masuk; pilih batch masuk aktif item yang sama lewat prod_draft_update lalu posting ulang
 - 400 ACCOUNT_INACTIVE / ACCOUNT_GROUP: akun persediaan item (atau akun INVENTORY bawaan), akun COGS, atau akun PRODUCTION_CONVERSION yang dipakai jurnal tidak aktif atau akun grup; aktifkan akun, ganti akun item, atau petakan peran ke akun detail di Akun Sistem
+- 400 PRODUCTION_COST_STANDARD_INVALID: baris biaya menyebut standardId yang tidak ada, tidak aktif, milik gudang lain, atau khusus item yang tidak ada di run (InputSide: item input; OutputSide: hasil utama); pilih standar aktif lewat daftar standar biaya produksi (juga saat disetujui, dengan hak penyetuju; pengajuan tetap Pending)
+- 403 PRODUCTION_COST_ADHOC_FORBIDDEN: baris biaya tanpa standardId (ad-hoc) butuh capability production.cost_adhoc (default hanya Admin) pada user yang menyimpan, mengajukan, atau memposting; pakai standar biaya (juga saat disetujui, dengan hak penyetuju; pengajuan tetap Pending)
 
 **Tool terkait:** [`prod_draft_get`](#prod_draft_get), [`prod_run_get`](#prod_run_get), [`prod_run_update`](#prod_run_update)
 
@@ -1120,12 +1126,12 @@ Edit run (`prod_run_update`): efek lama dibalik (setiap baris stok persis sebesa
 | `outputs[].quantity` | body | `number` | ya |  |
 | `outputs[].unitPrice` | body | `number` | tidak |  |
 | `outputs[].isByProduct` | body | `boolean` | tidak |  |
-| `costs` | body | `array<object>` | tidak | GL is NOT posted from these — real expenses still flow via JV/invoice. |
-| `costs[].standardId` | body | `uuid` | tidak |  |
+| `costs` | body | `array<object>` | tidak | Komponen biaya konversi untuk menghitung HPP; tidak menjurnal sendiri. Baris dengan standardId memakai tarif (defaultRate), costSide, dan basis dari standar biaya aktif gudang produksi (atau semua gudang): rate/costSide/basis yang dikirim diabaikan. Baris tanpa standardId (ad-hoc) hanya untuk pemegang production.cost_adhoc dan dicatat di jejak audit. Edit: baris yang dikirim kembali persis seperti tersimpan mempertahankan tarif tersimpannya. |
+| `costs[].standardId` | body | `uuid` | tidak | Standar biaya produksi (master). Bila diisi, tarif, costSide, dan basis diambil dari standar itu. |
 | `costs[].description` | body | `string` | ya |  |
 | `costs[].costSide` | body | enum: `InputSide`, `OutputSide` | ya |  |
 | `costs[].basis` | body | enum: `InputQty`, `OutputQty`, `Fixed` | ya |  |
-| `costs[].rate` | body | `number` | ya |  |
+| `costs[].rate` | body | `number` | ya | Diabaikan bila standardId diisi (tarif dari standar). Tanpa standardId: tarif ad-hoc, butuh production.cost_adhoc. |
 | `costs[].costAccountId` | body | `uuid` | tidak |  |
 | `hppOverride` | body | `number` | tidak | material + costs - byproduct value. |
 | `processIds` | body | `array<uuid>` | tidak | Optional + order-insensitive (multiselect). Empty array = unspecified. |
@@ -1204,6 +1210,8 @@ Edit run (`prod_run_update`): efek lama dibalik (setiap baris stok persis sebesa
 - 403: hanya pembuat draft yang boleh mengubahnya
 - 404: draft tidak ditemukan
 - 400: draft bukan berstatus Draft
+- 400 PRODUCTION_COST_STANDARD_INVALID: baris biaya menyebut standardId yang tidak ada, tidak aktif, milik gudang lain, atau khusus item yang tidak ada di run (InputSide: item input; OutputSide: hasil utama); pilih standar aktif lewat daftar standar biaya produksi
+- 403 PRODUCTION_COST_ADHOC_FORBIDDEN: baris biaya tanpa standardId (ad-hoc) butuh capability production.cost_adhoc (default hanya Admin) pada user yang menyimpan, mengajukan, atau memposting; pakai standar biaya
 
 **Tool terkait:** [`prod_draft_get`](#prod_draft_get), [`prod_draft_post`](#prod_draft_post)
 
@@ -1637,12 +1645,12 @@ Edit run (`prod_run_update`): efek lama dibalik (setiap baris stok persis sebesa
 | `outputs[].quantity` | body | `number` | ya |  |
 | `outputs[].unitPrice` | body | `number` | tidak |  |
 | `outputs[].isByProduct` | body | `boolean` | tidak |  |
-| `costs` | body | `array<object>` | tidak | GL is NOT posted from these — real expenses still flow via JV/invoice. |
-| `costs[].standardId` | body | `uuid` | tidak |  |
+| `costs` | body | `array<object>` | tidak | Komponen biaya konversi untuk menghitung HPP; tidak menjurnal sendiri. Baris dengan standardId memakai tarif (defaultRate), costSide, dan basis dari standar biaya aktif gudang produksi (atau semua gudang): rate/costSide/basis yang dikirim diabaikan. Baris tanpa standardId (ad-hoc) hanya untuk pemegang production.cost_adhoc dan dicatat di jejak audit. Edit: baris yang dikirim kembali persis seperti tersimpan mempertahankan tarif tersimpannya. |
+| `costs[].standardId` | body | `uuid` | tidak | Standar biaya produksi (master). Bila diisi, tarif, costSide, dan basis diambil dari standar itu. |
 | `costs[].description` | body | `string` | ya |  |
 | `costs[].costSide` | body | enum: `InputSide`, `OutputSide` | ya |  |
 | `costs[].basis` | body | enum: `InputQty`, `OutputQty`, `Fixed` | ya |  |
-| `costs[].rate` | body | `number` | ya |  |
+| `costs[].rate` | body | `number` | ya | Diabaikan bila standardId diisi (tarif dari standar). Tanpa standardId: tarif ad-hoc, butuh production.cost_adhoc. |
 | `costs[].costAccountId` | body | `uuid` | tidak |  |
 | `hppOverride` | body | `number` | tidak | material + costs - byproduct value. |
 | `processIds` | body | `array<uuid>` | tidak | Optional + order-insensitive (multiselect). Empty array = unspecified. |
@@ -1734,6 +1742,8 @@ Edit run (`prod_run_update`): efek lama dibalik (setiap baris stok persis sebesa
 - 409 TRUE_UP_UNEXPLAINED: riwayat gerakan stok item tidak menjelaskan stok dan nilainya saat ini, atau tanpa gerakan run ini barang yang keluar sesudahnya melebihi stok (stok minus); koreksi nilai tidak bisa dihitung otomatis, hubungi akuntan (juga saat disetujui; pengajuan tetap Pending)
 - 400 PERIOD_LOCKED / PERIOD_CLOSED: hari edit (tanggal jurnal koreksi nilai) di periode terkunci atau tahun buku tertutup, bila pembalikan butuh koreksi nilai
 - 409 REVERSAL_NEEDS_TRUE_UP: penyelesaian HPP menyusul lama (antrean COGS backfill) yang dipicu run ini tidak bisa dibalik otomatis (jurnalnya dari sebelum buku nilai, atau barang item itu sudah keluar sesudahnya); koreksi lewat jurnal akuntan (juga saat disetujui; pengajuan tetap Pending)
+- 400 PRODUCTION_COST_STANDARD_INVALID: baris biaya menyebut standardId yang tidak ada, tidak aktif, milik gudang lain, atau khusus item yang tidak ada di run (InputSide: item input; OutputSide: hasil utama); pilih standar aktif lewat daftar standar biaya produksi (juga saat disetujui, dengan hak penyetuju; pengajuan tetap Pending)
+- 403 PRODUCTION_COST_ADHOC_FORBIDDEN: baris biaya tanpa standardId (ad-hoc) butuh capability production.cost_adhoc (default hanya Admin) pada user yang menyimpan, mengajukan, atau memposting; pakai standar biaya (juga saat disetujui, dengan hak penyetuju; pengajuan tetap Pending)
 
 **Tool terkait:** [`prod_run_get`](#prod_run_get), [`prod_run_cancel`](#prod_run_cancel)
 

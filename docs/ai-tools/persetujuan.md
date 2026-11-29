@@ -169,6 +169,8 @@ Untuk produksi yang berasal dari draf (`production_run_drafts`): approve membuat
 - 400 PRODUCTION_OUTPUT_USED: eksekusi ProductionRunEdit ditolak karena output run itu sudah dipilih sebagai batch dokumen lain yang aktif (pesan menyebut nomornya); batalkan dokumen itu dulu, pengajuan tetap Pending
 - 409 TRUE_UP_PRE_BASELINE / TRUE_UP_UNEXPLAINED: eksekusi ProductionRunEdit ditolak karena koreksi nilai persediaan pembalikan run tidak bisa dihitung otomatis (gerakan dari sebelum buku nilai, atau riwayat stok tidak menjelaskan stoknya); koreksi lewat jurnal manual akuntan, pengajuan tetap Pending
 - 409 REVERSAL_NEEDS_TRUE_UP: eksekusi ProductionRunEdit ditolak karena penyelesaian HPP menyusul lama (antrean COGS backfill) yang dipicu run itu tidak bisa dibalik otomatis; koreksi lewat jurnal akuntan, pengajuan tetap Pending
+- 400 PRODUCTION_COST_STANDARD_INVALID: eksekusi ProductionRun/ProductionRunEdit ditolak karena standar biaya di baris biaya sudah tidak aktif, pindah gudang, atau tidak cocok item run; minta pengaju memperbaiki baris biaya, pengajuan tetap Pending
+- 403 PRODUCTION_COST_ADHOC_FORBIDDEN: eksekusi ProductionRun/ProductionRunEdit dengan baris biaya tanpa standar (ad-hoc) butuh capability production.cost_adhoc pada PENYETUJU (bukan pengaju); pengajuan tetap Pending
 
 **Tool terkait:** [`appr_request_get`](#appr_request_get), [`appr_reject`](#appr_reject), [`appr_request_revision`](#appr_request_revision)
 
@@ -610,6 +612,7 @@ Untuk produksi yang berasal dari draf (`production_run_drafts`): approve membuat
 - 403: bukan pengajuan Anda
 - 403 NEGATIVE_STOCK_FORBIDDEN: payload ProductionRun meminta bypass stok minus (allowNegativeStock) tanpa capability inventory.negative_stock; status tetap Perlu Revisi
 - 409 STALE_STATUS: pengajuan berubah status sejak dibaca (diajukan ulang/diputuskan bersamaan); tidak ada perubahan
+- 400 PRODUCTION_COST_STANDARD_INVALID / 403 PRODUCTION_COST_ADHOC_FORBIDDEN: payload ProductionRun memuat standar biaya yang tidak valid, atau baris biaya ad-hoc tanpa capability production.cost_adhoc pada pengaju ulang; status tetap Perlu Revisi
 
 **Tool terkait:** [`appr_request_get`](#appr_request_get), [`appr_request_revision`](#appr_request_revision)
 
