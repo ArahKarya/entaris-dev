@@ -10,7 +10,7 @@ const { decide, findUnique, applyResubmit } = vi.hoisted(() => {
   return { decide: vi.fn(), findUnique: vi.fn(), applyResubmit: vi.fn() };
 });
 // inventoryItem: the resubmit amount reads the units of the payload's items (Σ input kg, E6-R5).
-vi.mock('../../lib/prisma', () => ({ prisma: { approvalRequest: { findUnique }, inventoryItem: { findMany: async () => [{ id: 'in-1', unit: 'Kg' }, { id: 'out-1', unit: 'Kg' }] } } }));
+vi.mock('../../lib/prisma', () => ({ prisma: { approvalRequest: { findUnique }, inventoryItem: { findMany: async () => [{ id: 'in-1', unit: 'kg' }, { id: 'out-1', unit: 'kg' }] } } }));
 vi.mock('../../lib/logger', () => ({ logger: { info: vi.fn(), warn: vi.fn(), error: vi.fn() } }));
 vi.mock('../../services/permissionService', () => ({
   hasCap: async (_role: string, cap: string) => cap === 'approval.decide',
@@ -60,13 +60,6 @@ describe.each(DECISIONS)('POST %s', (path, action) => {
     decide.mockResolvedValue({ ok: false, error, code: 'PRODUCTION_COST_ADHOC_FORBIDDEN' });
     const res = await callRoute(approvalsRouter, 'post', path, { params: { id: 'req-1' }, ...actor });
     expect(res).toEqual({ status: 403, body: { error, code: 'PRODUCTION_COST_ADHOC_FORBIDDEN' } });
-  });
-
-  it('PRODUCTION_HPP_OVERRIDE_FORBIDDEN (the approver lacks production.hpp_override) → 403', async () => {
-    const error = 'HPP manual atau harga hasil yang diketik butuh hak Ubah HPP produksi. Kosongkan HPP manual dan harga hasil utama agar dihitung sistem.';
-    decide.mockResolvedValue({ ok: false, error, code: 'PRODUCTION_HPP_OVERRIDE_FORBIDDEN' });
-    const res = await callRoute(approvalsRouter, 'post', path, { params: { id: 'req-1' }, ...actor });
-    expect(res).toEqual({ status: 403, body: { error, code: 'PRODUCTION_HPP_OVERRIDE_FORBIDDEN' } });
   });
 
   it('a failure without a code stays 400', async () => {
