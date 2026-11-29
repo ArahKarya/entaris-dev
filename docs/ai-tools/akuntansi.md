@@ -251,7 +251,7 @@ Pada AIRA, semua tool tulis di toolset ini tier critical: wajib persetujuan manu
 
 ### coa_flat
 
-**Ringkasan:** Daftar akun AKTIF datar (id, nomor, nama, tipe, isGroup) untuk dropdown/pencarian akun. Gunakan untuk mencari accountId sebelum membuat jurnal atau pengajuan.
+**Ringkasan:** Daftar akun AKTIF datar (id, nomor, nama, tipe, isGroup) untuk dropdown/pencarian akun. Gunakan untuk mencari accountId sebelum membuat jurnal atau pengajuan. rule=purchase_line hanya mengembalikan akun yang boleh dipakai baris jasa/biaya Invoice pembelian (akun beban detail aktif atau akun Biaya Dibayar Dimuka; bukan akun kontrol, pajak, aset tetap, uang jaminan, uang muka karyawan, atau kelompok Persediaan).
 
 - **Risk / tier:** `read` / Auto
 - **Roles & izin:** Admin, Accountant, StaffProduksi, Viewer (modul `coa` / `view`)
@@ -259,14 +259,20 @@ Pada AIRA, semua tool tulis di toolset ini tier critical: wajib persetujuan manu
 - **Handler:** `GET /api/coa/flat` (src/routes/coa.ts)
 - **Status default:** aktif (dapat dinonaktifkan per tool di Settings → AIRA)
 
-**Parameter:** tidak ada.
+**Parameter**
+
+| Nama | Lokasi | Tipe | Wajib | Keterangan |
+|---|---|---|---|---|
+| `rule` | query | enum: `purchase_line` | tidak | Opsional: saring ke akun yang diterima aturan posting itu. purchase_line = akun baris jasa/biaya Invoice pembelian. Nilai lain ditolak 400. |
 
 **Contoh pemanggilan**
 
 ```json
 {
   "tool": "coa_flat",
-  "args": {}
+  "args": {
+    "rule": "purchase_line"
+  }
 }
 ```
 

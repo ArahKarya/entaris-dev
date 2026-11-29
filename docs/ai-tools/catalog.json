@@ -3043,7 +3043,7 @@
       "group": "Akuntansi",
       "toolset": "akuntansi",
       "module": "coa",
-      "desc": "Daftar akun AKTIF datar (id, nomor, nama, tipe, isGroup) untuk dropdown/pencarian akun. Gunakan untuk mencari accountId sebelum membuat jurnal atau pengajuan.",
+      "desc": "Daftar akun AKTIF datar (id, nomor, nama, tipe, isGroup) untuk dropdown/pencarian akun. Gunakan untuk mencari accountId sebelum membuat jurnal atau pengajuan. rule=purchase_line hanya mengembalikan akun yang boleh dipakai baris jasa/biaya Invoice pembelian (akun beban detail aktif atau akun Biaya Dibayar Dimuka; bukan akun kontrol, pajak, aset tetap, uang jaminan, uang muka karyawan, atau kelompok Persediaan).",
       "risk": "read",
       "roles": [
         "Admin",
@@ -3051,8 +3051,21 @@
         "StaffProduksi",
         "Viewer"
       ],
-      "input": {},
-      "params": [],
+      "input": {
+        "rule": "enum"
+      },
+      "params": [
+        {
+          "name": "rule",
+          "in": "query",
+          "type": "enum",
+          "required": false,
+          "enum": [
+            "purchase_line"
+          ],
+          "description": "Opsional: saring ke akun yang diterima aturan posting itu. purchase_line = akun baris jasa/biaya Invoice pembelian. Nilai lain ditolak 400."
+        }
+      ],
       "output": {
         "accounts": "array"
       },
@@ -3067,10 +3080,12 @@
         "coa_list",
         "je_create"
       ],
-      "doc": "### coa_flat\n\n**Ringkasan:** Daftar akun AKTIF datar (id, nomor, nama, tipe, isGroup) untuk dropdown/pencarian akun. Gunakan untuk mencari accountId sebelum membuat jurnal atau pengajuan.\n\n- **Risk / tier:** `read` / Auto\n- **Roles & izin:** Admin, Accountant, StaffProduksi, Viewer (modul `coa` / `view`)\n- **Catatan akses:** GET data referensi terbuka bagi semua user login (requireWrite).\n- **Handler:** `GET /api/coa/flat` (src/routes/coa.ts)\n- **Status default:** aktif (dapat dinonaktifkan per tool di Settings → AIRA)\n\n**Parameter:** tidak ada.\n\n**Contoh pemanggilan**\n\n```json\n{\n  \"tool\": \"coa_flat\",\n  \"args\": {}\n}\n```\n\n**Contoh hasil (dipersingkat)**\n\n```json\n{\n  \"ok\": true,\n  \"kind\": \"read\",\n  \"data\": \"<Array akun aktif tanpa hierarki; tiap akun: id, accountNumber, name, accountType, rootType>\"\n}\n```\n\n**Isi hasil:** Array akun aktif tanpa hierarki; tiap akun: id, accountNumber, name, accountType, rootType, isGroup, isActive, balance, partyRole (AR/AP/CUSTOMER_DEPOSIT/VENDOR_DEPOSIT atau null: baris jurnal manual di akun ber-partyRole wajib partyId, akun lain menolak partyId).\n\n**Tool terkait:** [`coa_list`](#coa_list), [`je_create`](#je_create)\n",
+      "doc": "### coa_flat\n\n**Ringkasan:** Daftar akun AKTIF datar (id, nomor, nama, tipe, isGroup) untuk dropdown/pencarian akun. Gunakan untuk mencari accountId sebelum membuat jurnal atau pengajuan. rule=purchase_line hanya mengembalikan akun yang boleh dipakai baris jasa/biaya Invoice pembelian (akun beban detail aktif atau akun Biaya Dibayar Dimuka; bukan akun kontrol, pajak, aset tetap, uang jaminan, uang muka karyawan, atau kelompok Persediaan).\n\n- **Risk / tier:** `read` / Auto\n- **Roles & izin:** Admin, Accountant, StaffProduksi, Viewer (modul `coa` / `view`)\n- **Catatan akses:** GET data referensi terbuka bagi semua user login (requireWrite).\n- **Handler:** `GET /api/coa/flat` (src/routes/coa.ts)\n- **Status default:** aktif (dapat dinonaktifkan per tool di Settings → AIRA)\n\n**Parameter**\n\n| Nama | Lokasi | Tipe | Wajib | Keterangan |\n|---|---|---|---|---|\n| `rule` | query | enum: `purchase_line` | tidak | Opsional: saring ke akun yang diterima aturan posting itu. purchase_line = akun baris jasa/biaya Invoice pembelian. Nilai lain ditolak 400. |\n\n**Contoh pemanggilan**\n\n```json\n{\n  \"tool\": \"coa_flat\",\n  \"args\": {\n    \"rule\": \"purchase_line\"\n  }\n}\n```\n\n**Contoh hasil (dipersingkat)**\n\n```json\n{\n  \"ok\": true,\n  \"kind\": \"read\",\n  \"data\": \"<Array akun aktif tanpa hierarki; tiap akun: id, accountNumber, name, accountType, rootType>\"\n}\n```\n\n**Isi hasil:** Array akun aktif tanpa hierarki; tiap akun: id, accountNumber, name, accountType, rootType, isGroup, isActive, balance, partyRole (AR/AP/CUSTOMER_DEPOSIT/VENDOR_DEPOSIT atau null: baris jurnal manual di akun ber-partyRole wajib partyId, akun lain menolak partyId).\n\n**Tool terkait:** [`coa_list`](#coa_list), [`je_create`](#je_create)\n",
       "example": {
         "tool": "coa_flat",
-        "args": {}
+        "args": {
+          "rule": "purchase_line"
+        }
       }
     },
     {

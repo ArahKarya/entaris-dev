@@ -12,6 +12,7 @@ import { systemAccountRenumberError } from '../utils/systemAccountGuard';
 import { planCreate, planUpdate } from '../services/coa/accountRules';
 import { accountIdsWithLedger, loadStructureFacts, lockAccounts } from '../services/coa/accountStructure';
 import { loadPartyRoleMap } from '../services/ledger/partyRules';
+import { listPostableAccountIds, PURCHASE_LINE_RULE, type PostableRule } from '../services/ledger/accountGuard';
 import { currentPnlYear, currentProfit, pnlPeriodBalances } from '../services/coa/pnlPeriodBalances';
 import { businessToday } from '../utils/businessDate';
 import { hasCap } from '../services/permissionService';
@@ -66,9 +67,20 @@ router.get('/', async (req, res) => {
   }
 });
 
-// GET /api/coa/flat — flat list (for dropdowns)
+/** Posting rules a picker can ask /flat to apply (?rule=...), so it offers only accounts the posting accepts. */
+const LIST_RULES: Readonly<Record<string, PostableRule>> = {
+  // Service / manual-name purchase invoice lines and biayaLain (E5-R10).
+  purchase_line: PURCHASE_LINE_RULE,
+};
+
+// GET /api/coa/flat — flat list (for dropdowns). ?rule=purchase_line keeps only the accounts that rule accepts.
 router.get('/flat', async (req, res) => {
   try {
+    const ruleName = typeof req.query.rule === 'string' ? req.query.rule : undefined;
+    if (req.query.rule !== undefined && (ruleName === undefined || !Object.hasOwn(LIST_RULES, ruleName))) {
+      return res.status(400).json({ error: 'Aturan daftar akun tidak dikenal.' });
+    }
+    const allowedIds = ruleName ? await listPostableAccountIds(prisma, LIST_RULES[ruleName]) : null;
     const accounts = await prisma.account.findMany({
       where: { isActive: true },
       select: {
@@ -82,7 +94,7 @@ router.get('/flat', async (req, res) => {
         balance: true,
       },
     });
-    const withFlag = await withLocked(accounts);
+    const withFlag = await withLocked(allowedIds ? accounts.filter((a) => allowedIds.has(a.id)) : accounts);
     withFlag.sort((a, b) => compareAccountNumber(a.accountNumber, b.accountNumber));
     // partyRole (AR, AP, CUSTOMER_DEPOSIT, VENDOR_DEPOSIT or null) tells a form whether a line on
     // the account takes a party (E2-R4 'strict'); same role map as postJournal. An empty id list

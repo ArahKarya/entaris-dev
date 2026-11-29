@@ -14,11 +14,14 @@ import {
   INVENTORY_ITEM,
   MANUAL_CONTROL_KINDS,
   OPENING_ACCOUNT_RULE,
+  PURCHASE_LINE_INVENTORY,
+  PURCHASE_LINE_RULE,
   TEMPLATE_RULE,
   TAX_ACCOUNT_ROLES,
   assertPostableAccount,
   assertPostableAccounts,
   isControlAccount,
+  listPostableAccountIds,
   manualCancelRule,
   manualJournalRule,
   postableAccountProblem,
@@ -295,5 +298,109 @@ describe('OPENING_ACCOUNT_RULE (E2-R11)', () => {
     expect(check({ accountNumber: '3.2', rootType: 'EQUITY' })).toBeNull();
     expect(check({ accountNumber: '1.6.1', rootType: 'ASSET' })).toBeNull();
     expect(check({ accountNumber: '2.4', rootType: 'LIABILITY' })).toBeNull();
+  });
+});
+
+describe('PURCHASE_LINE_RULE (E5-R10, decision #9)', () => {
+  // A small chart: 1.4 holds the INVENTORY account 1.4.0; 1.5.1 is mapped to PREPAID_EXPENSE.
+  const CHART: (AccountLite & { parentId: string | null })[] = [
+    { ...acc({ id: 'g14', accountNumber: '1.4', name: 'Persediaan', rootType: 'ASSET', isGroup: true }), parentId: null },
+    { ...acc({ id: 'inv', accountNumber: '1.4.0', name: 'Persediaan (Umum)', rootType: 'ASSET' }), parentId: 'g14' },
+    { ...acc({ id: 'inv1', accountNumber: '1.4.1', name: 'Persediaan Gabah', rootType: 'ASSET' }), parentId: 'g14' },
+    { ...acc({ id: 'odd', accountNumber: '1.4.9', name: 'Beban salah tempat', rootType: 'EXPENSE' }), parentId: 'g14' },
+    { ...acc({ id: 'cash', accountNumber: '1.1.1', name: 'Kas Kecil', rootType: 'ASSET' }), parentId: null },
+    { ...acc({ id: 'pre1', accountNumber: '1.5.1', name: 'Sewa Dibayar Dimuka', rootType: 'ASSET' }), parentId: null },
+    { ...acc({ id: 'pre2', accountNumber: '1.5.2', name: 'Asuransi Dibayar Dimuka', rootType: 'ASSET' }), parentId: null },
+    { ...acc({ id: 'emp', accountNumber: '1.5.6', name: 'Uang Muka Karyawan', rootType: 'ASSET' }), parentId: null },
+    { ...acc({ id: 'fa', accountNumber: '1.6.1', name: 'Mesin', rootType: 'ASSET' }), parentId: null },
+    { ...acc({ id: 'ppn', accountNumber: '1.7.1', name: 'PPN Masukan', rootType: 'ASSET' }), parentId: null },
+    { ...acc({ id: 'exp', accountNumber: '6.5', name: 'Beban Pemeliharaan', rootType: 'EXPENSE' }), parentId: null },
+    { ...acc({ id: 'exp-pf', accountNumber: '6.6', name: 'Beban Dibayar Dimuka Ganda', rootType: 'EXPENSE' }), parentId: null },
+    { ...acc({ id: 'grp6', accountNumber: '6', name: 'Beban', rootType: 'EXPENSE', isGroup: true }), parentId: null },
+    { ...acc({ id: 'off', accountNumber: '6.9', name: 'Beban Lama', rootType: 'EXPENSE', isActive: false }), parentId: null },
+    { ...acc({ id: 'rev', accountNumber: '4.1', name: 'Penjualan', rootType: 'REVENUE' }), parentId: null },
+  ];
+  const MAPPINGS = [
+    { role: 'INVENTORY', accountId: 'inv' },
+    { role: 'PREPAID_EXPENSE', accountId: 'pre1' },
+    { role: 'PREPAID_EXPENSE', accountId: 'pre2' },
+    { role: 'EMPLOYEE_ADVANCE', accountId: 'emp' },
+    { role: 'FIXED_ASSET', accountId: 'fa' },
+    { role: 'TAX_INPUT', accountId: 'ppn' },
+    // An expense account mapped as fixed asset too: restricted although its root type passes.
+    { role: 'FIXED_ASSET', accountId: 'exp-pf' },
+  ];
+
+  function chartTx() {
+    return makeAutoTx({
+      'account.findMany': (args: any) => (args?.where?.id?.in ? CHART.filter((a) => args.where.id.in.includes(a.id)) : CHART),
+      'account.findUnique': (args: any) => CHART.find((a) => a.id === args.where.id) ?? null,
+      'systemAccountMapping.findMany': (args: any) => MAPPINGS.filter((m) => args.where.role.in.includes(m.role)),
+      'systemAccountMapping.findFirst': (args: any) => {
+        const m = MAPPINGS.find((x) => x.role === args.where.role);
+        return m ? { account: { parentId: CHART.find((a) => a.id === m.accountId)?.parentId ?? null } } : null;
+      },
+      'inventoryItem.findMany': () => [{ accountId: 'inv1' }],
+    });
+  }
+
+  it('accepts an active detail expense account and the accounts mapped to PREPAID_EXPENSE', async () => {
+    const { tx: t } = chartTx();
+    const map = await assertPostableAccounts(t, ['exp', 'pre1', 'pre2'], PURCHASE_LINE_RULE);
+    expect([...map.keys()].sort()).toEqual(['exp', 'pre1', 'pre2']);
+  });
+
+  it.each([
+    ['1.1.1 cash (ASSET, not prepaid)', 'cash', ACCOUNT_ROOT_TYPE],
+    ['1.4.0 inventory', 'inv', ACCOUNT_ROOT_TYPE],
+    ['1.4.1 item inventory', 'inv1', ACCOUNT_ROOT_TYPE],
+    ['1.4.9 expense inside the inventory group', 'odd', PURCHASE_LINE_INVENTORY],
+    ['1.5.6 employee advance', 'emp', ACCOUNT_ROOT_TYPE],
+    ['1.6.1 fixed asset', 'fa', ACCOUNT_ROOT_TYPE],
+    ['1.7.1 input VAT', 'ppn', ACCOUNT_ROOT_TYPE],
+    ['6.6 expense mapped as fixed asset', 'exp-pf', ACCOUNT_CONTROL],
+    ['6 group', 'grp6', ACCOUNT_GROUP],
+    ['6.9 inactive', 'off', ACCOUNT_INACTIVE],
+    ['4.1 revenue', 'rev', ACCOUNT_ROOT_TYPE],
+    ['a missing account', 'nope', ACCOUNT_NOT_FOUND],
+  ])('refuses %s', async (_name, id, code) => {
+    const { tx: t } = chartTx();
+    expect(await codeOf(assertPostableAccount(t, id, PURCHASE_LINE_RULE))).toBe(code);
+  });
+
+  it('a prepaid account is still refused when it is also a control or restricted account', () => {
+    const prepaid = acc({ accountNumber: '1.5.1', name: 'Sewa Dibayar Dimuka', rootType: 'ASSET' });
+    expect(postableAccountProblem(prepaid, PURCHASE_LINE_RULE, null, ['PREPAID_EXPENSE'])).toBeNull();
+    expect(postableAccountProblem(prepaid, PURCHASE_LINE_RULE, null, [])?.code).toBe(ACCOUNT_ROOT_TYPE);
+    expect(postableAccountProblem(prepaid, PURCHASE_LINE_RULE, ['FIXED_ASSET'], ['PREPAID_EXPENSE'])?.code).toBe(ACCOUNT_CONTROL);
+    expect(postableAccountProblem(prepaid, PURCHASE_LINE_RULE, ['INVENTORY'], ['PREPAID_EXPENSE'])?.code).toBe(ACCOUNT_CONTROL);
+    expect(postableAccountProblem({ ...prepaid, isGroup: true }, PURCHASE_LINE_RULE, null, ['PREPAID_EXPENSE'])?.code).toBe(ACCOUNT_GROUP);
+    expect(postableAccountProblem({ ...prepaid, isActive: false }, PURCHASE_LINE_RULE, null, ['PREPAID_EXPENSE'])?.code).toBe(ACCOUNT_INACTIVE);
+  });
+
+  it('allowRoles reads only the current mapping, and only for a rule that has it', async () => {
+    const { tx: t, fn } = chartTx();
+    await assertPostableAccount(t, 'exp', { label: 'Akun lawan', allowControl: true });
+    expect(fn('systemAccountMapping.findMany')).not.toHaveBeenCalled();
+    await assertPostableAccount(t, 'pre1', PURCHASE_LINE_RULE);
+    expect(fn('systemAccountMapping.findMany')).toHaveBeenCalledWith({
+      where: { role: { in: ['PREPAID_EXPENSE'] } }, select: { role: true, accountId: true },
+    });
+  });
+
+  it('lists exactly the accounts the rule accepts (the picker of GET /coa/flat?rule=purchase_line)', async () => {
+    const { tx: t } = chartTx();
+    expect([...(await listPostableAccountIds(t, PURCHASE_LINE_RULE))].sort()).toEqual(['exp', 'pre1', 'pre2']);
+  });
+
+  it('messages translate to English', () => {
+    const fa = acc({ accountNumber: '6.6', name: 'Beban Ganda' });
+    expect(translateMessage(postableAccountProblem(fa, PURCHASE_LINE_RULE, ['FIXED_ASSET'])!.message, 'en')).toBe(
+      'Purchase Invoice line account: account 6.6 Beban Ganda is a control account (Fixed asset) and cannot be posted to directly. Choose an expense or prepaid expense account.',
+    );
+    const cash = acc({ accountNumber: '1.1.1', name: 'Kas Kecil', rootType: 'ASSET' });
+    expect(translateMessage(postableAccountProblem(cash, PURCHASE_LINE_RULE, null)!.message, 'en')).toBe(
+      'Purchase Invoice line account: account 1.1.1 Kas Kecil is of type ASSET; expected EXPENSE.',
+    );
   });
 });

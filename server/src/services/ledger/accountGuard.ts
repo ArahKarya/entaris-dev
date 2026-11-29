@@ -49,12 +49,21 @@ const KIND_LABELS: Partial<Record<RestrictedKind, string>> = {
   TAX_INPUT: 'PPN Masukan',
   TAX_OUTPUT: 'PPN Keluaran',
   OPENING_EQUITY: 'Ekuitas Saldo Awal',
+  FIXED_ASSET: 'Aset Tetap',
+  PROJECT_GUARANTEE: 'Uang Jaminan Proyek',
+  EMPLOYEE_ADVANCE: 'Uang Muka Karyawan',
 };
 
 export interface PostableRule {
   /** What the account is for, as the message prefix, e.g. "Akun lawan". */
   label: string;
   rootTypes?: readonly RootType[];
+  /**
+   * Accounts currently mapped to one of these roles pass even when their root type is not in
+   * rootTypes (PREPAID_EXPENSE 1.5.x is an ASSET next to the expense accounts). Only the current
+   * mapping counts, not one an account held before a remap. Every other check still applies.
+   */
+  allowRoles?: readonly SystemAccountRole[];
   /** true allows every control and alsoRestrict account; a list allows only those kinds. Default false. */
   allowControl?: boolean | readonly RestrictedKind[];
   /** Extra roles treated like control accounts for this rule, e.g. TAX_ACCOUNT_ROLES for manual journals. */
@@ -179,6 +188,27 @@ export const STOCK_OFFSET_RULE: PostableRule = {
   outsideGroupOf: { role: 'INVENTORY', code: STOCK_OFFSET_INVENTORY },
 };
 
+/** Error code: a purchase invoice line account sits in the inventory account group. */
+export const PURCHASE_LINE_INVENTORY = 'PURCHASE_LINE_INVENTORY';
+
+/**
+ * The account of a purchase invoice line without an inventory item and without an STT line (a
+ * service, or goods by name only), and of biayaLain that is not landed cost (E5-R10, owner decision
+ * #9): an active detail expense account, or an account mapped to PREPAID_EXPENSE. Never a control
+ * or tax account, a fixed asset, project guarantee or employee advance account, nor anything in the
+ * inventory account group. The single rule for these lines; GET /api/coa/flat?rule=purchase_line
+ * lists the accounts it accepts.
+ */
+export const PURCHASE_LINE_RULE: PostableRule = {
+  label: 'Akun baris Invoice pembelian',
+  rootTypes: ['EXPENSE'],
+  allowRoles: ['PREPAID_EXPENSE'],
+  allowControl: false,
+  alsoRestrict: [...TAX_ACCOUNT_ROLES, 'FIXED_ASSET', 'PROJECT_GUARANTEE', 'EMPLOYEE_ADVANCE'],
+  controlHint: 'Pilih akun beban atau biaya dibayar dimuka.',
+  outsideGroupOf: { role: 'INVENTORY', code: PURCHASE_LINE_INVENTORY },
+};
+
 /** System journals whose accounts are all chosen by code (year-end close, reclass target side). Not the cash book or payment requests. */
 export const DOCUMENT_RULE: PostableRule = { label: 'Akun posting', allowControl: true };
 
@@ -247,12 +277,14 @@ function controlAllowed(kind: RestrictedKind, allow: PostableRule['allowControl'
 
 /**
  * Why the account cannot be posted under the rule, or null. `restricted` = its kinds from the
- * control map; the account is postable only when the rule allows every one of them.
+ * control map; the account is postable only when the rule allows every one of them. `mappedRoles` =
+ * the roles the account is mapped to now, read only for rule.allowRoles (loadAllowedRoleAccounts).
  */
 export function postableAccountProblem(
   acc: AccountLite | null,
   rule: PostableRule,
   restricted: readonly RestrictedKind[] | null,
+  mappedRoles: readonly string[] = [],
 ): AccountProblem | null {
   if (!acc) {
     return { code: ACCOUNT_NOT_FOUND, message: `${rule.label}: akun tidak ditemukan.` };
@@ -263,7 +295,8 @@ export function postableAccountProblem(
   if (!acc.isActive && !rule.allowGroupOrInactive) {
     return { code: ACCOUNT_INACTIVE, message: `${rule.label}: akun ${acc.accountNumber} ${acc.name} tidak aktif.` };
   }
-  if (rule.rootTypes && !rule.rootTypes.includes(acc.rootType)) {
+  const roleAllowed = rule.allowRoles?.some((role) => mappedRoles.includes(role)) ?? false;
+  if (rule.rootTypes && !rule.rootTypes.includes(acc.rootType) && !roleAllowed) {
     return {
       code: ACCOUNT_ROOT_TYPE,
       message: `${rule.label}: akun ${acc.accountNumber} ${acc.name} bertipe ${acc.rootType}, seharusnya ${rule.rootTypes.join('/')}.`,
@@ -353,6 +386,19 @@ async function assertWithinGroup(tx: Tx, acc: AccountLite, rule: PostableRule): 
   }
 }
 
+/** Account id -> the roles of rule.allowRoles it is mapped to now (no former mapping). */
+export async function loadAllowedRoleAccounts(
+  tx: Tx,
+  rules: readonly PostableRule[],
+): Promise<Map<string, readonly string[]>> {
+  const roles = [...new Set(rules.flatMap((r) => r.allowRoles ?? []))];
+  const map = new Map<string, string[]>();
+  if (roles.length === 0) return map;
+  const mappings = await tx.systemAccountMapping.findMany({ where: { role: { in: roles } }, select: { role: true, accountId: true } });
+  for (const m of mappings) map.set(m.accountId, [...(map.get(m.accountId) ?? []), m.role]);
+  return map;
+}
+
 /** Loads the accounts and throws BusinessError (with an ACCOUNT_* code) on the first problem. */
 export async function assertPostableAccounts(
   tx: Tx,
@@ -368,13 +414,14 @@ export async function assertPostableAccounts(
   const rules = unique.map(ruleOf);
   const needsControlMap = rules.some((r) => r.allowControl !== true);
   const alsoRestrict = [...new Set(rules.flatMap((r) => r.alsoRestrict ?? []))];
-  const [accounts, control] = await Promise.all([
+  const [accounts, control, allowed] = await Promise.all([
     tx.account.findMany({ where: { id: { in: unique } }, select: ACCOUNT_LITE_SELECT }),
     needsControlMap ? loadControlAccountMap(tx, alsoRestrict) : Promise.resolve(new Map<string, readonly RestrictedKind[]>()),
+    loadAllowedRoleAccounts(tx, rules),
   ]);
   const byId = new Map(accounts.map((a) => [a.id, a]));
   for (const id of unique) {
-    const problem = postableAccountProblem(byId.get(id) ?? null, ruleOf(id), control.get(id) ?? null);
+    const problem = postableAccountProblem(byId.get(id) ?? null, ruleOf(id), control.get(id) ?? null, allowed.get(id) ?? []);
     if (problem) throw new BusinessError(problem.message, problem.code);
     await assertOutsideGroup(tx, byId.get(id)!, ruleOf(id));
     await assertWithinGroup(tx, byId.get(id)!, ruleOf(id));
@@ -386,4 +433,44 @@ export async function assertPostableAccounts(
 export async function assertPostableAccount(tx: Tx, accountId: string, rule: PostableRule): Promise<AccountLite> {
   const map = await assertPostableAccounts(tx, [accountId], rule);
   return map.get(accountId)!;
+}
+
+/** The ids of `root` and every account below it, from a parent map of the whole chart. */
+function subtreeIds(parentOf: ReadonlyMap<string, string | null>, root: string): Set<string> {
+  const ids = new Set<string>();
+  for (const id of parentOf.keys()) {
+    let current: string | null = id;
+    for (let depth = 0; current && depth < MAX_TREE_DEPTH; depth++) {
+      if (current === root) {
+        ids.add(id);
+        break;
+      }
+      current = parentOf.get(current) ?? null;
+    }
+  }
+  return ids;
+}
+
+/**
+ * The active accounts `rule` accepts, in the order the chart query returns them: the same checks as
+ * assertPostableAccounts, for a picker that should offer only those (GET /api/coa/flat?rule=...).
+ */
+export async function listPostableAccountIds(tx: Tx, rule: PostableRule): Promise<Set<string>> {
+  const [accounts, control, allowed] = await Promise.all([
+    tx.account.findMany({ select: { ...ACCOUNT_LITE_SELECT, parentId: true } }),
+    rule.allowControl === true ? Promise.resolve(new Map<string, readonly RestrictedKind[]>()) : loadControlAccountMap(tx, rule.alsoRestrict ?? []),
+    loadAllowedRoleAccounts(tx, [rule]),
+  ]);
+  const parentOf = new Map(accounts.map((a) => [a.id, a.parentId]));
+  const outsideRoot = rule.outsideGroupOf ? await mappedGroupId(tx, rule.outsideGroupOf.role) : null;
+  const withinRoot = rule.withinGroupOf ? await mappedGroupId(tx, rule.withinGroupOf.role) : null;
+  const outside = outsideRoot ? subtreeIds(parentOf, outsideRoot) : new Set<string>();
+  const within = withinRoot ? subtreeIds(parentOf, withinRoot) : null;
+  const ids = new Set<string>();
+  for (const acc of accounts) {
+    if (postableAccountProblem(acc, rule, control.get(acc.id) ?? null, allowed.get(acc.id) ?? [])) continue;
+    if (outside.has(acc.id) || (within && !within.has(acc.id))) continue;
+    ids.add(acc.id);
+  }
+  return ids;
 }
