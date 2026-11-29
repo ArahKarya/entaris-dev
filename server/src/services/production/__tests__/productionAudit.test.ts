@@ -1,5 +1,6 @@
 import { describe, it, expect } from 'vitest';
-import { batchCostFindings, type BatchCostRow } from '../productionAudit';
+import { batchCostFindings, estimateOutputUsed, type BatchCostRow, type CancelledOutputRow } from '../productionAudit';
+import type { ValueReplayRow } from '../../../utils/weightedAverageReplay';
 
 let seq = 0;
 /** A row of item I, posted in call order (createdAt). */
@@ -37,5 +38,40 @@ describe('batch-costed production runs', () => {
   it('flags an input with no costed inbound before it', () => {
     const input = runInput(10, 100, 'gone');
     expect(batchCostFindings([input])).toMatchObject([{ replayedAverage: '0.000000', difference: '1000.00', note: 'no costed inbound before the input (stock may predate its movements)' }]);
+  });
+});
+
+describe('production output used before a cancel (E6-R10)', () => {
+  const at = (s: number) => new Date(1_000 * s);
+  const valueRow = (id: string, movementType: ValueReplayRow['movementType'], quantity: number, valueDelta: number, s: number): ValueReplayRow => ({
+    id, movementNumber: `SM-${id}`, movementType, quantity, valueDelta, createdAt: at(s),
+  });
+  // PRD: beras 1.000 kg @10.000, a run +1.000 @12.000, 500 kg sold, the run cancelled exactly.
+  const stt = valueRow('stt', 'In', 1_000, 10_000_000, 1);
+  const sale = valueRow('sale', 'Out', 500, -5_500_000, 3);
+  const output: CancelledOutputRow = { ...valueRow('out', 'In', 1_000, 12_000_000, 2), cancelledAt: at(4) };
+
+  it('estimates the true-up the exact cancel missed (PRD: +500.000 into the book)', () => {
+    expect(estimateOutputUsed([stt, sale], output, 500)).toEqual({
+      outboundInWindow: '500', estimatedTrueUp: '500000.00', note: 'goods went out before the cancel',
+    });
+  });
+
+  it('is null when nothing of the item went out between the output and its cancel', () => {
+    expect(estimateOutputUsed([stt, { ...sale, createdAt: at(5) }], output, 500)).toBeNull();
+  });
+
+  it('says so when the history does not explain the current stock', () => {
+    expect(estimateOutputUsed([stt, sale], output, 800)).toMatchObject({
+      estimatedTrueUp: '500000.00',
+      note: 'goods went out before the cancel; the movement history does not explain the current stock, estimate only',
+    });
+  });
+
+  it('notes a sale at the same average as no value difference', () => {
+    const sameCost: CancelledOutputRow = { ...output, valueDelta: 10_000_000 };
+    expect(estimateOutputUsed([stt, sale], sameCost, 500)).toMatchObject({
+      estimatedTrueUp: '0.00', note: 'goods went out before the cancel at no value difference',
+    });
   });
 });

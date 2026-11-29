@@ -5,23 +5,55 @@ import { assertPeriodOpen, assertPeriodsOpen } from '../utils/periodGuard';
 import { resolveWarehouseId } from '../utils/warehouseStock';
 import { logger } from '../lib/logger';
 import type { SubmitProductionRunInput } from './productionRunSubmit';
-import { dropBackfilledOutputPrices } from './productionRunLines';
+import { dropBackfilledOutputPrices, runValueUnchanged } from './productionRunLines';
 import { loadProductionCostContext } from './production/productionCostContext';
 import {
   clearProductionRunDetails,
+  clearProductionRunHeaderDetails,
   lockProductionStockInTx,
   persistProductionRunDetails,
+  persistProductionRunHeaderDetails,
   postProductionEffectsInTx,
   reverseProductionEffectsInTx,
 } from './production/productionPosting';
 
 type Tx = Prisma.TransactionClient;
 
+/** The run row's fields an edit sets that carry no value (header and OEE capture). */
+function runHeaderData(body: SubmitProductionRunInput) {
+  return {
+    notes: body.notes || null,
+    referenceType: body.referenceType || null,
+    referenceId: body.referenceId || null,
+    referenceNumber: body.referenceNumber || null,
+    // OEE capture fields, cleared when omitted. Single machineId/startAt/endAt are
+    // kept for backward compat only.
+    machineId: body.machineId ?? null,
+    shift: body.shift ?? null,
+    shiftLead: body.shiftLead ?? null,
+    manpowerCount: body.manpowerCount ?? null,
+    startAt: body.startAt ? new Date(body.startAt) : null,
+    endAt: body.endAt ? new Date(body.endAt) : null,
+    plannedStart: body.plannedStart ? new Date(body.plannedStart) : null,
+    plannedEnd: body.plannedEnd ? new Date(body.plannedEnd) : null,
+    breakStart: body.breakStart ? new Date(body.breakStart) : null,
+    breakEnd: body.breakEnd ? new Date(body.breakEnd) : null,
+    // good_qty/reject_qty columns are unused; OEE quality/output is derived from
+    // the run's item lines (persistOeeInTx).
+  };
+}
+
+const sumQty = (lines: ReadonlyArray<{ quantity: number }>) => lines.reduce((s, l) => s + l.quantity, 0);
+
 /**
- * Edit a production run: undo its effects (movements taken back at their values and journals
- * voided, record kept), then post the new data through the value ledger, costed from the restored
- * book, with a revision journal JV-{runNumber}-R{n}. Cancelled runs are
- * rejected. Balances move per journal line, through the cancel model and postJournal.
+ * Edit a production run. An edit that leaves everything the run is costed from as stored
+ * (runValueUnchanged: machine, shift, notes, OEE times, processes) rewrites only the header and
+ * OEE rows and keeps the posted stock and journal. Any other edit undoes its effects (movements
+ * taken back at their values with the value true-up, journals voided, record kept), then posts the
+ * new data through the value ledger, costed from the restored book, with a revision journal
+ * JV-{runNumber}-R{n}: its outputs are received again at the edit, so when goods of an output went
+ * out since, the true-up and the new rows set the average from the edit's book. Cancelled runs
+ * are rejected. Balances move per journal line, through the cancel model and postJournal.
  */
 export async function editProductionRunInTx(
   tx: Tx,
@@ -72,6 +104,17 @@ export async function editProductionRunInTx(
       'Gudang produksi wajib dipilih. Pilih gudang di form atau set salah satu gudang sebagai default.',
     );
   }
+  if (await editKeepsValue(tx, runId, oldRun, { body, txDate, warehouseId: productionWarehouseId })) {
+    await tx.productionRun.update({ where: { id: runId }, data: runHeaderData(body) });
+    await clearProductionRunHeaderDetails(tx, runId);
+    await persistProductionRunHeaderDetails(tx, runId, body, {
+      inputQty: sumQty(body.inputs),
+      produkQty: sumQty(body.outputs.filter((o) => !o.isByProduct)),
+      sampingQty: sumQty(body.outputs.filter((o) => o.isByProduct)),
+    });
+    return loadEditedRun(tx, runId);
+  }
+
   // One lock for the old run's items and the new lines, before the reversal: the stock checked
   // after the reversal cannot change before commit.
   await lockProductionStockInTx(tx, { runId, warehouseId: productionWarehouseId, inputs: body.inputs, outputs: body.outputs });
@@ -96,28 +139,7 @@ export async function editProductionRunInTx(
 
   await tx.productionRun.update({
     where: { id: runId },
-    data: {
-      date: txDate,
-      notes: body.notes || null,
-      referenceType: body.referenceType || null,
-      referenceId: body.referenceId || null,
-      referenceNumber: body.referenceNumber || null,
-      // OEE capture fields, cleared when omitted. Single machineId/startAt/endAt are
-      // kept for backward compat only.
-      machineId: body.machineId ?? null,
-      shift: body.shift ?? null,
-      shiftLead: body.shiftLead ?? null,
-      manpowerCount: body.manpowerCount ?? null,
-      startAt: body.startAt ? new Date(body.startAt) : null,
-      endAt: body.endAt ? new Date(body.endAt) : null,
-      plannedStart: body.plannedStart ? new Date(body.plannedStart) : null,
-      plannedEnd: body.plannedEnd ? new Date(body.plannedEnd) : null,
-      breakStart: body.breakStart ? new Date(body.breakStart) : null,
-      breakEnd: body.breakEnd ? new Date(body.breakEnd) : null,
-      // good_qty/reject_qty columns are unused; OEE quality/output is derived from
-      // the run's item lines (persistOeeInTx).
-      fiscalYearId: fiscalYear.id,
-    },
+    data: { ...runHeaderData(body), date: txDate, fiscalYearId: fiscalYear.id },
   });
 
   const costing = await postProductionEffectsInTx(tx, {
@@ -151,10 +173,47 @@ export async function editProductionRunInTx(
 
   await persistProductionRunDetails(tx, runId, { body, warehouseId: productionWarehouseId, costedInputs, costing });
 
+  return loadEditedRun(tx, runId);
+}
+
+function loadEditedRun(tx: Tx, runId: string) {
   return tx.productionRun.findUnique({
     where: { id: runId },
     include: {
       items: { include: { item: { select: { id: true, name: true, unit: true, code: true } } } },
     },
   });
+}
+
+/** runValueUnchanged against the stored lines, cost lines and HPP override of the run. */
+async function editKeepsValue(
+  tx: Tx,
+  runId: string,
+  oldRun: { date: Date; hppManualOverride: boolean; computedHpp: Prisma.Decimal | null },
+  next: { body: SubmitProductionRunInput; txDate: Date; warehouseId: string },
+): Promise<boolean> {
+  const [lines, costs] = await Promise.all([
+    tx.productionRunItem.findMany({
+      where: { productionRunId: runId },
+      select: {
+        itemId: true, lineType: true, quantity: true, unitPrice: true, isByProduct: true,
+        priceIsManual: true, sourceMovementId: true, warehouseId: true,
+      },
+    }),
+    tx.productionRunCost.findMany({
+      where: { productionRunId: runId },
+      select: { standardId: true, description: true, costSide: true, basis: true, rate: true, costAccountId: true },
+    }),
+  ]);
+  return runValueUnchanged(
+    { date: oldRun.date, lines, costs, hppManualOverride: oldRun.hppManualOverride, computedHpp: oldRun.computedHpp },
+    {
+      date: next.txDate,
+      warehouseId: next.warehouseId,
+      inputs: next.body.inputs,
+      outputs: next.body.outputs,
+      costs: next.body.costs,
+      hppOverride: next.body.hppOverride,
+    },
+  );
 }

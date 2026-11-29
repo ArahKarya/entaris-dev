@@ -91,7 +91,15 @@ export function residueAtZero(itemName: string, next: BookState, forEdit = false
  * order: the baseline row was written when the value ledger was deployed, so a row entered before
  * that is in its opening value even when dated on or after the baseline date.
  */
-export function preBaseline(itemName: string, movement: StockMovement): BusinessError {
+export function preBaseline(itemName: string, movement: StockMovement, forEdit = false): BusinessError {
+  if (forEdit) {
+    return new BusinessError(
+      `Edit ditolak: gerakan stok ${movement.movementNumber} '${itemName}' dicatat sebelum buku nilai dirilis (sudah termasuk nilai awalnya), `
+        + 'dan barangnya sudah ikut keluar, jadi koreksi nilainya tidak bisa dihitung otomatis. Minta akuntan membuat jurnal koreksi.',
+      TRUE_UP_PRE_BASELINE,
+      409,
+    );
+  }
   return new BusinessError(
     `Pembatalan ditolak: gerakan stok ${movement.movementNumber} '${itemName}' dicatat sebelum buku nilai dirilis (sudah termasuk nilai awalnya), `
       + 'dan barangnya sudah ikut keluar, jadi koreksi nilainya tidak bisa dihitung otomatis. Minta akuntan membuat jurnal koreksi.',
@@ -101,7 +109,15 @@ export function preBaseline(itemName: string, movement: StockMovement): Business
 }
 
 /** The replay does not reproduce the item's stock, or values stock on hand below 0. */
-export function unexplained(itemName: string): BusinessError {
+export function unexplained(itemName: string, forEdit = false): BusinessError {
+  if (forEdit) {
+    return new BusinessError(
+      `Edit ditolak: riwayat gerakan stok '${itemName}' tidak menjelaskan stok dan nilainya saat ini, `
+        + 'jadi koreksi nilai tidak bisa dihitung otomatis. Hubungi akuntan.',
+      TRUE_UP_UNEXPLAINED,
+      409,
+    );
+  }
   return new BusinessError(
     `Pembatalan ditolak: riwayat gerakan stok '${itemName}' tidak menjelaskan stok dan nilainya saat ini, `
       + 'jadi koreksi nilai tidak bisa dihitung otomatis. Hubungi akuntan.',
@@ -111,7 +127,15 @@ export function unexplained(itemName: string): BusinessError {
 }
 
 /** Without the row, goods of the item would have gone out past zero (or a Revaluation landed at no stock). */
-export function pricedPastZero(itemName: string): BusinessError {
+export function pricedPastZero(itemName: string, forEdit = false): BusinessError {
+  if (forEdit) {
+    return new BusinessError(
+      `Edit ditolak: tanpa gerakan stok ini, barang '${itemName}' yang keluar sesudahnya melebihi stoknya, `
+        + 'jadi koreksi nilainya tidak bisa dihitung otomatis. Hubungi akuntan.',
+      TRUE_UP_UNEXPLAINED,
+      409,
+    );
+  }
   return new BusinessError(
     `Pembatalan ditolak: tanpa gerakan stok ini, barang '${itemName}' yang keluar sesudahnya melebihi stoknya, `
       + 'jadi koreksi nilainya tidak bisa dihitung otomatis. Hubungi akuntan.',
