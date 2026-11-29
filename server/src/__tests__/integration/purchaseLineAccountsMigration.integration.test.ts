@@ -2,7 +2,8 @@
  * Integration test: data part of the purchase line accounts migration (E5-R10, PR-7.7a1). The SQL is
  * read from prisma/migrations/20261130100000_purchase_line_accounts/migration.sql (its
  * purchase-line-accounts-data markers) and run inside a rollback transaction on invoices posted here
- * by the live submit, which still spreads the landed-cost pool by amount (canDistribute):
+ * by the live submit with landed-cost lines (equal to the old spread by amount: no tax, no
+ * potongan), then put back in the shape the old submit left (asBeforeLineAccounts):
  * - pool + item lines: the line without item and STT becomes is_landed_cost, and each STT line's
  *   landed_share equals the landed cost its journal posted (its Revaluation), rounding cent included;
  * - a line without item on an invoice without item lines, and a pool that nets to 0: no landed cost,
@@ -103,6 +104,15 @@ async function linesOf(tx: Tx, invoiceId: string) {
   }));
 }
 
+/**
+ * The shape an invoice had before the line-account columns were filled: no landed_share, no
+ * is_landed_cost (the live submit writes both since PR-7.7a2).
+ */
+async function asBeforeLineAccounts<T extends { id: string }>(tx: Tx, invoice: T): Promise<T> {
+  await tx.purchaseInvoiceItem.updateMany({ where: { purchaseInvoiceId: invoice.id }, data: { landedShare: null, isLandedCost: false } });
+  return invoice;
+}
+
 /** Landed cost the old journal posted per STT line: its PurchaseInvoice Revaluation on the STT movement. */
 async function postedShares(tx: Tx, invoiceId: string, lines: { id: string; stockMovementId: string | null }[]) {
   const revals = await tx.stockMovement.findMany({
@@ -123,9 +133,9 @@ d('purchase line accounts migration data (E5-R10)', () => {
       const expense = await createPurchaseLineAccount(tx);
       const base = invoicePayload(w, { day: DAY, lines: stt.lines.map((l) => ({ goodsReceiptItemId: l.id, qty: 100, rate: 1000 })) });
       // Pool 999 (angkut, no item, no STT) + biayaLain 1 = 1.000 over three equal lines: 333,33 / 333,33 / 333,34.
-      const pi = await submitPurchaseInvoiceInTx(tx, {
-        ...base, biayaLain: 1, items: [...base.items, piServiceLine(expense.id, { itemName: 'Angkut gabah', rate: 999 })],
-      }, w.userId);
+      const pi = await asBeforeLineAccounts(tx, await submitPurchaseInvoiceInTx(tx, {
+        ...base, biayaLain: 1, items: [...base.items, piServiceLine(expense.id, { itemName: 'Angkut gabah', rate: 999, isLandedCost: true })],
+      }, w.userId));
 
       const before = await linesOf(tx, pi.id);
       expect(before.every((l) => l.landedShare === null && !l.isLandedCost)).toBe(true);
@@ -165,9 +175,9 @@ d('purchase line accounts migration data (E5-R10)', () => {
       // STT line + 1.000 angkut + biayaLain −1.000: pool 0, the old submit spread nothing.
       const stt = await receiveGoods(tx, w, { day: DAY, lines: [{ qty: 100, lockedUnitCost: 1000 }] });
       const base = invoicePayload(w, { day: DAY, lines: [{ goodsReceiptItemId: stt.lines[0]!.id, qty: 100, rate: 1000 }] });
-      const zero = await submitPurchaseInvoiceInTx(tx, {
-        ...base, biayaLain: -1000, items: [...base.items, piServiceLine(expense.id, { itemName: 'Angkut', rate: 1000 })],
-      }, w.userId);
+      const zero = await asBeforeLineAccounts(tx, await submitPurchaseInvoiceInTx(tx, {
+        ...base, biayaLain: -1000, items: [...base.items, piServiceLine(expense.id, { itemName: 'Angkut', rate: 1000, isLandedCost: true })],
+      }, w.userId));
 
       await tx.$executeRawUnsafe(dataSql());
 
@@ -189,9 +199,9 @@ d('purchase line accounts migration data (E5-R10)', () => {
       const post = async () => {
         const stt = await receiveGoods(tx, w, { day: DAY, lines: [{ qty: 100, lockedUnitCost: 1000 }] });
         const base = invoicePayload(w, { day: DAY, lines: [{ goodsReceiptItemId: stt.lines[0]!.id, qty: 100, rate: 1000 }] });
-        return submitPurchaseInvoiceInTx(tx, {
-          ...base, items: [...base.items, piServiceLine(expense.id, { itemName: 'Angkut', rate: 500 })],
-        }, w.userId);
+        return asBeforeLineAccounts(tx, await submitPurchaseInvoiceInTx(tx, {
+          ...base, items: [...base.items, piServiceLine(expense.id, { itemName: 'Angkut', rate: 500, isLandedCost: true })],
+        }, w.userId));
       };
       const cancelled = await post();
       await cancelPurchaseInvoiceInTx(tx, cancelled.id);
@@ -212,7 +222,7 @@ d('purchase line accounts migration data (E5-R10)', () => {
   it('fills a price-revised invoice without landed cost: its item lines get landed_share 0', async () => {
     await inWorld(async (tx, w) => {
       const stt = await receiveGoods(tx, w, { day: DAY, lines: [{ qty: 100, lockedUnitCost: 1000 }] });
-      const pi = await submitPurchaseInvoiceInTx(tx, invoicePayload(w, { day: DAY, lines: [{ goodsReceiptItemId: stt.lines[0]!.id, qty: 100, rate: 1000 }] }), w.userId);
+      const pi = await asBeforeLineAccounts(tx, await submitPurchaseInvoiceInTx(tx, invoicePayload(w, { day: DAY, lines: [{ goodsReceiptItemId: stt.lines[0]!.id, qty: 100, rate: 1000 }] }), w.userId));
       const line = await tx.purchaseInvoiceItem.findFirstOrThrow({ where: { purchaseInvoiceId: pi.id } });
       await revisePurchaseInvoiceInTx(tx, { invoiceId: pi.id, lines: [{ itemId: line.id, newRate: 1100 }], reason: 'Harga final dari Supplier naik' }, w.userId);
 
@@ -237,7 +247,10 @@ d('purchase line accounts migration data (E5-R10)', () => {
           const base = invoicePayload(w, {
             day: DAY, lines: [{ goodsReceiptItemId: stt.lines[0]!.id, qty: 100, rate: 600 }, { goodsReceiptItemId: stt.lines[1]!.id, qty: 100, rate: 400 }],
           });
-          return submitPurchaseInvoiceInTx(tx, { ...base, items: [...base.items, piServiceLine(expense.id, { itemName: 'Angkut', rate: 10_000 })] }, w.userId);
+          // Unflagged before the revisions: the old revise priced a landed line like any other (to 5.11).
+          return asBeforeLineAccounts(tx, await submitPurchaseInvoiceInTx(tx, {
+            ...base, items: [...base.items, piServiceLine(expense.id, { itemName: 'Angkut', rate: 10_000, isLandedCost: true })],
+          }, w.userId));
         };
         // An item line revised (A 60.000 -> 90.000: the current amounts would give A 6.923,08)...
         const itemRevised = await post();

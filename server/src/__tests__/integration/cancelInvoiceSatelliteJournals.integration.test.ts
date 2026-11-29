@@ -11,6 +11,7 @@ import { PrismaPg } from '@prisma/adapter-pg';
 import { Pool } from 'pg';
 import { submitSalesInvoiceInTx } from '../../services/salesInvoiceSubmit';
 import { submitPurchaseInvoiceInTx } from '../../services/purchaseInvoiceSubmit';
+import { createPurchaseLineAccount, piServiceLine } from '../helpers/purchaseFlowFixture';
 import { cancelSalesInvoiceInTx, cancelPurchaseInvoiceInTx } from '../../services/invoiceCancellation';
 import { updateAccountBalance } from '../../utils/accountBalance';
 import { systemAccounts } from '../../services/systemAccounts';
@@ -164,7 +165,7 @@ d('cancel invoice — satellite journals (-CORR, -WAPU, …)', () => {
         const apBefore = await balance(tx, ap.id);
         const invoice = await submitPurchaseInvoiceInTx(
           tx,
-          { date: new Date().toISOString().slice(0, 10), partyId: party.id, items: [{ itemName: 'Biaya angkutan', quantity: 1, rate: 2_000_000, timbanganDiterima: 1 }] },
+          { date: new Date().toISOString().slice(0, 10), partyId: party.id, items: [piServiceLine((await createPurchaseLineAccount(tx)).id, { itemName: 'Biaya angkutan', rate: 2_000_000, timbanganDiterima: 1 })] },
           userId,
         );
         const exp = await tx.account.findFirst({ where: { rootType: 'EXPENSE', isGroup: false } });

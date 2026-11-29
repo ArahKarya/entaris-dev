@@ -5,6 +5,11 @@ vi.mock('../../utils/fiscalYear', () => ({ getOpenFiscalYear: vi.fn(async () => 
 vi.mock('../../utils/documentNumber', () => ({ generateDocumentNumber: vi.fn(async () => 'PI-202610-0001') }));
 // The received items are locked before the invoice number (value ledger, PR-6.4c3).
 vi.mock('../inventory/stockLocks', () => ({ lockInventoryRows: vi.fn(async () => ({ items: new Map(), stocks: new Map() })) }));
+// Line accounts (E5-R10) pass PURCHASE_LINE_RULE here; the rule has its own tests.
+vi.mock('../ledger/accountGuard', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../ledger/accountGuard')>()),
+  assertPostableAccounts: vi.fn(async () => new Map()),
+}));
 vi.mock('../systemAccounts', () => ({
   systemAccounts: { getAccount: vi.fn(async (role: string) => ({ id: `acc-${role}`, name: role })) },
 }));
@@ -72,14 +77,35 @@ describe('submitPurchaseInvoiceInTx document links', () => {
         ...base,
         items: [
           sttLine('gri-1'),
-          { itemName: 'Jasa angkut', quantity: 1, rate: 50000, itemType: 'service' },
-          { itemName: 'Karung', quantity: 5, rate: 2000, itemType: 'product' },
+          { itemName: 'Jasa angkut', quantity: 1, rate: 50000, itemType: 'service', accountId: 'acc-exp' },
+          { itemName: 'Karung', quantity: 5, rate: 2000, itemType: 'product', isLandedCost: true },
         ],
       },
       [grItem('gri-1', 'gr-1', null)],
     );
     expect(data.purchaseOrderId).toBeNull();
     expect(data.items.create.map((l: { itemType: string }) => l.itemType)).toEqual(['product', 'service', 'product']);
+  });
+
+  it('stores the line account, the landed-cost flag and the STT line share (E5-R10)', async () => {
+    const data = await captureCreate(
+      {
+        ...base,
+        biayaLain: 300,
+        items: [
+          sttLine('gri-1'),
+          { itemName: 'Jasa angkut', quantity: 1, rate: 50000, itemType: 'service', accountId: 'acc-exp' },
+          { itemName: 'Bongkar', quantity: 1, rate: 700, itemType: 'service', isLandedCost: true },
+        ],
+      },
+      [grItem('gri-1', 'gr-1', null)],
+    );
+    expect(data.biayaLainAccountId).toBeNull();
+    expect(data.items.create).toMatchObject([
+      { accountId: 'acc-INVENTORY', isLandedCost: false, landedShare: 1000 },
+      { accountId: 'acc-exp', isLandedCost: false, landedShare: null },
+      { accountId: 'acc-INVENTORY', isLandedCost: true, landedShare: null },
+    ]);
   });
 
   it('stores the STT item and warehouse on a linked line sent without them (E5-R11)', async () => {

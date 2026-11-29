@@ -1,0 +1,91 @@
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+
+const { assertPostableAccounts } = vi.hoisted(() => ({ assertPostableAccounts: vi.fn(async (..._args: unknown[]) => new Map()) }));
+vi.mock('../ledger/accountGuard', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../ledger/accountGuard')>()),
+  assertPostableAccounts,
+}));
+
+import {
+  PI_LANDED_COST_LINE_INVALID,
+  PI_LANDED_COST_NO_RECEIPT,
+  PI_LINE_ACCOUNT_REQUIRED,
+  planPurchaseInvoiceLines,
+  purchaseLineKind,
+} from '../purchaseInvoiceLineAccounts';
+import { PURCHASE_LINE_RULE } from '../ledger/accountGuard';
+
+const db = {} as Parameters<typeof planPurchaseInvoiceLines>[0];
+const gabah = { itemName: 'Gabah', inventoryItemId: 'inv-1', goodsReceiptItemId: 'gri-1', quantity: 10_000, rate: 5000 };
+const karung = { itemName: 'Karung', inventoryItemId: 'inv-2', goodsReceiptItemId: 'gri-2', quantity: 1000, rate: 10_000 };
+const angkut = { itemName: 'Angkut', quantity: 1, rate: 3_000_000, isLandedCost: true };
+const servis = { itemName: 'Servis mesin', quantity: 1, rate: 5_000_000, accountId: 'acc-exp' };
+
+async function codeOf(p: Promise<unknown>): Promise<string | undefined> {
+  try {
+    await p;
+  } catch (e) {
+    return (e as { code?: string }).code;
+  }
+  return 'NO_ERROR';
+}
+
+beforeEach(() => assertPostableAccounts.mockClear());
+
+describe('purchaseLineKind', () => {
+  it('tells STT, inventory, landed and account lines apart', () => {
+    expect(purchaseLineKind(gabah)).toBe('receipt');
+    expect(purchaseLineKind({ itemName: 'x', quantity: 1, rate: 1, inventoryItemId: 'inv-1' })).toBe('inventory');
+    expect(purchaseLineKind(angkut)).toBe('landed');
+    expect(purchaseLineKind(servis)).toBe('account');
+  });
+});
+
+describe('planPurchaseInvoiceLines', () => {
+  it('spreads only the landed-cost lines over the STT lines by DPP; a service line keeps its account', async () => {
+    const plan = await planPurchaseInvoiceLines(db, { items: [gabah, karung, angkut, servis] });
+    expect(plan.kinds).toEqual(['receipt', 'receipt', 'landed', 'account']);
+    expect(plan.landedShares.map((s) => s?.toNumber() ?? null)).toEqual([2_500_000, 500_000, null, null]);
+    expect(plan.landedPool.toNumber()).toBe(3_000_000);
+    expect(assertPostableAccounts).toHaveBeenCalledWith(db, ['acc-exp'], PURCHASE_LINE_RULE);
+  });
+
+  it('a service line that is not landed cost leaves the goods at their own amount', async () => {
+    const plan = await planPurchaseInvoiceLines(db, { items: [gabah, servis] });
+    expect(plan.landedShares.map((s) => s?.toNumber() ?? null)).toEqual([0, null]);
+  });
+
+  it('biayaLain without account is landed cost; with an account it is booked there', async () => {
+    const pooled = await planPurchaseInvoiceLines(db, { items: [gabah], biayaLain: 100_000 });
+    expect(pooled.landedShares[0]!.toNumber()).toBe(100_000);
+    expect(pooled.biayaLainAccountId).toBeNull();
+    const booked = await planPurchaseInvoiceLines(db, { items: [gabah], biayaLain: 100_000, biayaLainAccountId: 'acc-bl' });
+    expect(booked.landedShares[0]!.toNumber()).toBe(0);
+    expect(booked.biayaLainAccountId).toBe('acc-bl');
+    expect(assertPostableAccounts).toHaveBeenLastCalledWith(db, ['acc-bl'], PURCHASE_LINE_RULE);
+  });
+
+  it('ignores the biayaLain account when biayaLain is 0', async () => {
+    const plan = await planPurchaseInvoiceLines(db, { items: [servis], biayaLain: 0, biayaLainAccountId: 'acc-bl' });
+    expect(plan.biayaLainAccountId).toBeNull();
+    expect(assertPostableAccounts).toHaveBeenCalledWith(db, ['acc-exp'], PURCHASE_LINE_RULE);
+  });
+
+  it('refuses a line without item and STT and without account', async () => {
+    expect(await codeOf(planPurchaseInvoiceLines(db, { items: [{ ...servis, accountId: null }] }))).toBe(PI_LINE_ACCOUNT_REQUIRED);
+  });
+
+  it('refuses landed cost without STT lines: a landed line, or biayaLain without account', async () => {
+    expect(await codeOf(planPurchaseInvoiceLines(db, { items: [servis, angkut] }))).toBe(PI_LANDED_COST_NO_RECEIPT);
+    expect(await codeOf(planPurchaseInvoiceLines(db, { items: [servis], biayaLain: 50_000 }))).toBe(PI_LANDED_COST_NO_RECEIPT);
+  });
+
+  it('refuses an STT or goods line marked as landed cost', async () => {
+    expect(await codeOf(planPurchaseInvoiceLines(db, { items: [{ ...gabah, isLandedCost: true }] }))).toBe(PI_LANDED_COST_LINE_INVALID);
+  });
+
+  it('passes the account guard refusal through', async () => {
+    assertPostableAccounts.mockRejectedValueOnce(Object.assign(new Error('grup'), { code: 'ACCOUNT_GROUP' }));
+    expect(await codeOf(planPurchaseInvoiceLines(db, { items: [servis] }))).toBe('ACCOUNT_GROUP');
+  });
+});

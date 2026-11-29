@@ -4,6 +4,11 @@ const { roleCaps } = vi.hoisted(() => ({ roleCaps: {} as Record<string, string[]
 vi.mock('../permissionService', () => ({
   hasCap: async (role: string, cap: string) => (roleCaps[role] ?? []).includes(cap),
 }));
+// The line accounts (E5-R10) pass PURCHASE_LINE_RULE here; the rule has its own tests.
+vi.mock('../ledger/accountGuard', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../ledger/accountGuard')>()),
+  assertPostableAccounts: async () => new Map(),
+}));
 
 import {
   applyResubmit,
@@ -68,9 +73,18 @@ describe('productionRunResubmitAmount', () => {
   });
 });
 
+const EXPENSE_ID = '6f0a7d2e-4b1c-4e8a-9f3d-2c5b8a1e7d40';
+
 describe('resubmitAmount', () => {
+  it('PurchaseInvoice: a line without item, STT and account is refused (E5-R10)', async () => {
+    expect(await resubmitAmount(unitDb, 'PurchaseInvoice', piPayload())).toMatchObject({ ok: false, code: 'PI_LINE_ACCOUNT_REQUIRED' });
+  });
+
   it('PurchaseInvoice: the amount is the invoice grand total, not the stripped item.amount', async () => {
-    const raw = piPayload({ items: [piItem({ amount: 1 }), piItem({ quantity: 10, rate: 350_000 })], biayaLain: -15000 });
+    const raw = piPayload({
+      items: [piItem({ amount: 1, accountId: EXPENSE_ID }), piItem({ quantity: 10, rate: 350_000, accountId: EXPENSE_ID })],
+      biayaLain: -15000, biayaLainAccountId: EXPENSE_ID,
+    });
     expect(await resubmitAmount(unitDb, 'PurchaseInvoice', raw)).toEqual({ ok: true, amount: 9_985_000 });
   });
 

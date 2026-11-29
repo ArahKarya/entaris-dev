@@ -462,7 +462,7 @@ d('closed fiscal year: cash, deposits and returns', () => {
       const supplier = await party(tx, 'Supplier');
       const pi = await submitPurchaseInvoiceInTx(
         tx,
-        { date: `${Y}-12-01`, partyId: supplier.id, items: [{ itemName: 'Jasa angkut', itemType: 'service', quantity: 1, rate: 4_000_000 }] } as any,
+        { date: `${Y}-12-01`, partyId: supplier.id, items: [piServiceLine((await createPurchaseLineAccount(tx)).id, { itemName: 'Jasa angkut', quantity: 1, rate: 4_000_000 })] },
         userId,
       );
       const { payment } = await submitPaymentInTx(

@@ -1,0 +1,140 @@
+/**
+ * Accounts of purchase invoice lines that bring no goods (E5-R10, plan §2.7, owner decisions #9-#11).
+ * A line without inventory item and without STT line (a service, or goods by name only) either is
+ * landed cost (`isLandedCost`, spread over the STT lines of the same invoice by DPP) or is booked to
+ * its own `accountId`, which must pass PURCHASE_LINE_RULE. biayaLain follows the same rule: with
+ * `biayaLainAccountId` it goes to that account, else it is landed cost, which needs STT lines.
+ * Nothing falls back to Persediaan any more. The same check runs when a purchase invoice is posted,
+ * queued for approval and resubmitted, so an approver never receives a payload bound to fail.
+ */
+import type { Prisma } from '@prisma/client';
+import Decimal from 'decimal.js';
+import { BusinessError } from '../utils/errors';
+import {
+  ACCOUNT_CONTROL,
+  ACCOUNT_GROUP,
+  ACCOUNT_INACTIVE,
+  ACCOUNT_NOT_FOUND,
+  ACCOUNT_ROOT_TYPE,
+  PURCHASE_LINE_INVENTORY,
+  PURCHASE_LINE_RULE,
+  assertPostableAccounts,
+} from './ledger/accountGuard';
+import { PI_LANDED_COST_NO_BASIS, allocateLandedCost, computePurchaseItem, type RawPurchaseItemInput } from './purchaseInvoiceCalc';
+
+type Db = Prisma.TransactionClient;
+
+/** Error code (400): a line without item and STT that is not landed cost names no account. */
+export const PI_LINE_ACCOUNT_REQUIRED = 'PI_LINE_ACCOUNT_REQUIRED';
+/** Error code (400): landed cost (a line, or biayaLain without account) on an invoice without STT lines. */
+export const PI_LANDED_COST_NO_RECEIPT = 'PI_LANDED_COST_NO_RECEIPT';
+/** Error code (400): a line with an inventory item or an STT line is marked as landed cost. */
+export const PI_LANDED_COST_LINE_INVALID = 'PI_LANDED_COST_LINE_INVALID';
+
+/** Codes this module refuses a payload with (the resubmit route answers them as 400). */
+export const PI_LINE_ACCOUNT_REFUSALS: readonly string[] = [
+  PI_LINE_ACCOUNT_REQUIRED,
+  PI_LANDED_COST_NO_RECEIPT,
+  PI_LANDED_COST_LINE_INVALID,
+  PI_LANDED_COST_NO_BASIS,
+  ACCOUNT_NOT_FOUND,
+  ACCOUNT_GROUP,
+  ACCOUNT_INACTIVE,
+  ACCOUNT_ROOT_TYPE,
+  ACCOUNT_CONTROL,
+  PURCHASE_LINE_INVENTORY,
+];
+
+/**
+ * receipt = billed from an STT line; inventory = an item without STT (refused by the submit:
+ * goods enter only via STT); landed = spread over the receipt lines; account = booked to its accountId.
+ */
+export type PurchaseLineKind = 'receipt' | 'inventory' | 'landed' | 'account';
+
+export interface AccountableLine extends RawPurchaseItemInput {
+  itemName: string;
+  inventoryItemId?: string | null;
+  goodsReceiptItemId?: string | null;
+  accountId?: string | null;
+  isLandedCost?: boolean;
+}
+
+export interface AccountableInvoice<L extends AccountableLine> {
+  items: readonly L[];
+  biayaLain?: number | null;
+  biayaLainAccountId?: string | null;
+}
+
+export interface PurchaseLinePlan {
+  /** Per input line, in order. */
+  kinds: PurchaseLineKind[];
+  /** Landed-cost share per input line: a Decimal on receipt lines (0 without a pool), null elsewhere. */
+  landedShares: (Decimal | null)[];
+  /** The account biayaLain is booked to; null when it is 0 or landed cost. */
+  biayaLainAccountId: string | null;
+  /** The landed-cost pool: Σ amount of the landed lines + biayaLain without account. */
+  landedPool: Decimal;
+}
+
+export function purchaseLineKind(line: AccountableLine): PurchaseLineKind {
+  if (line.goodsReceiptItemId) return 'receipt';
+  if (line.inventoryItemId) return 'inventory';
+  return line.isLandedCost ? 'landed' : 'account';
+}
+
+/**
+ * Classifies the lines, checks their accounts against PURCHASE_LINE_RULE and spreads the landed
+ * cost over the receipt lines (allocateLandedCost). Reads only (no lock): the accounts are locked
+ * by the journal writer later, in the lock order of services/inventory/stockLocks.ts.
+ */
+export async function planPurchaseInvoiceLines<L extends AccountableLine>(
+  db: Db,
+  body: AccountableInvoice<L>,
+): Promise<PurchaseLinePlan> {
+  const kinds = body.items.map(purchaseLineKind);
+  const hasReceipt = kinds.includes('receipt');
+  const accountIds: string[] = [];
+
+  body.items.forEach((line, i) => {
+    if (line.isLandedCost && (kinds[i] === 'receipt' || kinds[i] === 'inventory')) {
+      throw new BusinessError(
+        `Baris "${line.itemName}" berbarang atau dari STT, jadi tidak bisa ditandai biaya perolehan.`,
+        PI_LANDED_COST_LINE_INVALID,
+      );
+    }
+    if (kinds[i] === 'landed' && !hasReceipt) {
+      throw new BusinessError(
+        `Baris biaya perolehan "${line.itemName}" butuh baris dari STT di Invoice yang sama; tanpa STT pilih akun beban.`,
+        PI_LANDED_COST_NO_RECEIPT,
+      );
+    }
+    if (kinds[i] !== 'account') return;
+    if (!line.accountId) {
+      throw new BusinessError(
+        `Baris "${line.itemName}" tanpa barang persediaan wajib memilih akun beban atau biaya dibayar dimuka.`,
+        PI_LINE_ACCOUNT_REQUIRED,
+      );
+    }
+    accountIds.push(line.accountId);
+  });
+
+  const biayaLain = new Decimal(body.biayaLain ?? 0);
+  const biayaLainAccountId = !biayaLain.isZero() && body.biayaLainAccountId ? body.biayaLainAccountId : null;
+  if (!biayaLain.isZero() && !biayaLainAccountId && !hasReceipt) {
+    throw new BusinessError(
+      'Biaya lain pada Invoice tanpa baris STT wajib memilih akun beban atau biaya dibayar dimuka.',
+      PI_LANDED_COST_NO_RECEIPT,
+    );
+  }
+  if (biayaLainAccountId) accountIds.push(biayaLainAccountId);
+  if (accountIds.length > 0) await assertPostableAccounts(db, accountIds, PURCHASE_LINE_RULE);
+
+  const landedPool = body.items
+    .filter((_, i) => kinds[i] === 'landed')
+    .reduce((sum, line) => sum.plus(computePurchaseItem(line).hargaAkhir), biayaLainAccountId ? new Decimal(0) : biayaLain);
+  const receiptLines = body.items.filter((_, i) => kinds[i] === 'receipt');
+  const shares = allocateLandedCost(receiptLines, landedPool);
+  let next = 0;
+  const landedShares = kinds.map((kind) => (kind === 'receipt' ? shares[next++]! : null));
+  return { kinds, landedShares, biayaLainAccountId, landedPool };
+}

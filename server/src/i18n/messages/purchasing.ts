@@ -111,4 +111,11 @@ export const PURCHASING_MESSAGES: MessageDictionary = {
   "Akun baris Invoice pembelian": "Purchase Invoice line account",
   " Pilih akun beban atau biaya dibayar dimuka.": " Choose an expense or prepaid expense account.",
   "Aturan daftar akun tidak dikenal.": "Unknown account list rule.",
+  // PI line accounts (E5-R10): services/purchaseInvoiceLineAccounts.ts, purchaseInvoiceCalc.ts, purchaseInvoiceRevise.ts
+  "Baris \"{0}\" tanpa barang persediaan wajib memilih akun beban atau biaya dibayar dimuka.": "Line \"{0}\" has no inventory item and needs an expense or prepaid expense account.",
+  "Baris \"{0}\" berbarang atau dari STT, jadi tidak bisa ditandai biaya perolehan.": "Line \"{0}\" has an item or comes from a goods receipt, so it cannot be marked as landed cost.",
+  "Baris biaya perolehan \"{0}\" butuh baris dari STT di Invoice yang sama; tanpa STT pilih akun beban.": "Landed-cost line \"{0}\" needs goods receipt lines on the same Invoice; without a goods receipt choose an expense account.",
+  "Biaya lain pada Invoice tanpa baris STT wajib memilih akun beban atau biaya dibayar dimuka.": "Other costs on an Invoice without goods receipt lines need an expense or prepaid expense account.",
+  "Biaya perolehan tidak bisa dibagi: baris STT tidak punya nilai DPP (harga x qty − potongan) sebagai dasar pembagian.": "Landed cost cannot be spread: the goods receipt lines have no tax base (price x qty − deduction) to weigh it by.",
+  "Baris biaya perolehan \"{0}\" belum bisa direvisi harganya. Batalkan Invoice lalu buat ulang.": "The price of landed-cost line \"{0}\" cannot be revised yet. Cancel the Invoice and create it again.",
 };

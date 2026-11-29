@@ -19,6 +19,7 @@ import { logger } from '../lib/logger';
 import { z } from 'zod';
 import { matchPurchaseInvoiceLines } from '../services/threeWayMatchLoad';
 import { assertLinkedLinesMatch } from '../services/purchaseInvoiceMatch';
+import { planPurchaseInvoiceLines } from '../services/purchaseInvoiceLineAccounts';
 import { PAYMENT_ALLOCATION_PAYMENT_SELECT } from '../services/paymentAllocationDetail';
 import { parseListPaging, parseSort } from '../utils/listQuery';
 import {
@@ -186,9 +187,11 @@ router.post('/', async (req: AuthRequest, res) => {
       // The payload carries no line amounts, so the queue amount (list, notification, dialog)
       // is the invoice grand total computed with the same helper the posting uses.
       const amount = computePurchaseInvoiceTotals(body).grandTotal.toNumber();
-      // The hard match rules run before queueing, so an approver never gets a payload bound to fail.
+      // The hard match rules and the line accounts (E5-R10) run before queueing, so an approver
+      // never gets a payload bound to fail.
       const request = await prisma.$transaction(async (tx) => {
         await assertLinkedLinesMatch(tx, body);
+        await planPurchaseInvoiceLines(tx, body);
         return queueApproval(tx, {
           documentType: 'PurchaseInvoice',
           payload: req.body,
