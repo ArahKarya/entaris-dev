@@ -24,23 +24,24 @@
  * caller only learns the amount from postOutbound, so it posts the journal of −valueDelta after it
  * and links it with linkMovementJournal; no path writes stock_movements outside this module.
  */
-import { Prisma, type PrismaClient, type StockMovement } from '@prisma/client';
+import { Prisma, type StockMovement } from '@prisma/client';
 import Decimal from 'decimal.js';
 import { BusinessError } from '../../utils/errors';
 import { businessToday } from '../../utils/businessDate';
 import { generateDocumentNumber } from '../../utils/documentNumber';
 import { assertPeriodOpen } from '../../utils/periodGuard';
 import { logger } from '../../lib/logger';
-import { addsNegativeWindow, replayItemValue } from '../../utils/weightedAverageReplay';
-import { needsTrueUp, preBaseline, pricedPastZero, residueAtZero, unexplained } from './reversalErrors';
+import { addsNegativeWindow, replayItemValue, type ReplayRevision } from '../../utils/weightedAverageReplay';
+import { increaseAfterInbound, needsTrueUp, preBaseline, pricedPastZero, residueAtZero, unexplained } from './reversalErrors';
 import { lockInventoryRows, stockKey, type LockedItem } from './stockLocks';
 import {
-  INVENTORY_VALUE_NEGATIVE, UNIT_COST_DP, VALUE_DP, averageAfter, invariantTolerance, outboundValue, revaluationSplit,
+  INVENTORY_VALUE_NEGATIVE, UNIT_COST_DP, VALUE_DP, averageAfter, outboundValue, revaluationSplit, revisedOutboundValue,
 } from './inventoryValueMath';
 
 type Tx = Prisma.TransactionClient;
 
-export { REVERSAL_NEEDS_TRUE_UP, TRUE_UP_PRE_BASELINE, TRUE_UP_UNEXPLAINED } from './reversalErrors';
+export { OUTBOUND_INCREASE_AFTER_INBOUND, REVERSAL_NEEDS_TRUE_UP, TRUE_UP_PRE_BASELINE, TRUE_UP_UNEXPLAINED } from './reversalErrors';
+export { assertLedgerInvariant, type LedgerDrift, type LedgerDriftKind } from './ledgerInvariant';
 
 /** Fields of a new movement row; a new movement names its warehouse (OutboundInput has one exception). */
 interface MovementBase {
@@ -428,6 +429,24 @@ async function soldSince(tx: Tx, movement: StockMovement): Promise<boolean> {
 }
 
 /**
+ * True when value entered the item's book at or after the row was posted (a tie counts, as in
+ * soldSince): an active In / AdjustmentIn, or a Revaluation other than the settlement of a cancelled
+ * row of its own document (the rows the replay skips). Goods a raised quantity takes out now at the
+ * average now would stand before that value when the row keeps its createdAt.
+ */
+async function valueEnteredAfter(tx: Tx, movement: StockMovement): Promise<boolean> {
+  const after = { itemId: movement.itemId, isCancelled: false, id: { not: movement.id }, createdAt: { gte: movement.createdAt } };
+  const inbound = await tx.stockMovement.findFirst({ where: { ...after, movementType: { in: ['In', 'AdjustmentIn'] } }, select: { id: true } });
+  if (inbound) return true;
+  const revaluations = await tx.stockMovement.findMany({
+    where: { ...after, movementType: 'Revaluation' },
+    select: { referenceType: true, referenceId: true, adjustsMovement: { select: { isCancelled: true, referenceType: true, referenceId: true } } },
+  });
+  return revaluations.some((r) => !(r.adjustsMovement?.isCancelled
+    && r.adjustsMovement.referenceType === r.referenceType && r.adjustsMovement.referenceId === r.referenceId));
+}
+
+/**
  * The value to sweep after a reversal without trueUp 'replay', or a refusal (train guard); a Revaluation row
  * counts as inbound here:
  * - an inbound reversal that moves value after goods went out (soldSince), except when the stock
@@ -461,7 +480,7 @@ async function reversalSweep(
   const sweptToZero = next.stock.isZero() && sweepAtZero;
   if ((inboundWithValue || dilutedAverage) && !sweptToZero && await soldSince(tx, movement)) throw needsTrueUp(itemName, next, forEdit);
   if (!next.stock.isZero() || next.value.isZero() || opts.intermediate === true) return new Decimal(0);
-  if (!sweepAtZero) throw residueAtZero(itemName, next);
+  if (!sweepAtZero) throw residueAtZero(itemName, next, forEdit);
   return next.value;
 }
 
@@ -487,13 +506,14 @@ async function writeSettlementRow(
   amounts: { trueUp: Decimal; residue: Decimal },
   period: SweepPeriod,
   userId: string,
+  action: 'pembatalan' | 'edit' = 'pembatalan',
 ): Promise<StockMovement> {
   const { date, fiscalYearId } = period;
   const valueDelta = amounts.trueUp.minus(amounts.residue);
   const movementNumber = await generateDocumentNumber(tx, 'SM', date, fiscalYearId);
   const notes = amounts.trueUp.isZero()
-    ? `Sisa nilai saat stok 0 (pembatalan ${movement.movementNumber})`
-    : `Koreksi nilai persediaan (pembatalan ${movement.movementNumber})`;
+    ? `Sisa nilai saat stok 0 (${action} ${movement.movementNumber})`
+    : `Koreksi nilai persediaan (${action} ${movement.movementNumber})`;
   return insertMovement(tx, {
     movementNumber, date, itemId: movement.itemId, warehouseId: null, movementType: 'Revaluation',
     quantity: 0, unitCost: 0, totalValue: valueDelta.abs().toString(), valueDelta: valueDelta.toString(),
@@ -505,40 +525,40 @@ async function writeSettlementRow(
 const STOCK_EXPLAINED_TOLERANCE = new Decimal('0.0005');
 
 /**
- * Value true-up of taking `movement` out of the item's history (trueUp 'replay'), 2 dp, + into the
- * book. 0 when no goods of the item went out since the row's value entered the book: then the exact
- * reversal already leaves the book the row's absence would have. Otherwise the replay with the row
- * must reproduce current_stock (TRUE_UP_UNEXPLAINED) and the row must lie after the baseline
- * (TRUE_UP_PRE_BASELINE), and without the row no goods may go out past zero (or a Revaluation land
- * at no stock) where they did not with it (addsNegativeWindow, TRUE_UP_UNEXPLAINED until PR-6.6);
- * the true-up is what the outbound rows since took differently without it:
- * replay(without) − (replay(with) − the row's value_delta). Taking the difference of two replays,
- * not of the replay and stock_value, keeps older settlement rows of the book out of it.
+ * Value true-up of taking `movement` out of the item's history (trueUp 'replay'), or of re-posting it
+ * at `revised` (reviseOutbound), 2 dp, + into the book. 0 when no goods of the item went out since
+ * the row's value entered the book: then the exact reversal already leaves the book the row's absence
+ * would have. Otherwise the replay with the row must reproduce current_stock (TRUE_UP_UNEXPLAINED)
+ * and the row must lie after the baseline (TRUE_UP_PRE_BASELINE), and without the row (or with the
+ * revised one) no goods may go out past zero (or a Revaluation land at no stock) where they did not
+ * with it (addsNegativeWindow, TRUE_UP_UNEXPLAINED until PR-6.6); the true-up is what the outbound
+ * rows since took differently: replay(other) − (replay(with) − the row's value_delta + the revised
+ * row's). Taking the difference of two replays, not of the replay and stock_value, keeps older
+ * settlement rows of the book out of it.
  */
-async function replayTrueUp(tx: Tx, movement: StockMovement, item: LockedItem, forEdit: boolean): Promise<Decimal> {
+async function replayTrueUp(tx: Tx, movement: StockMovement, item: LockedItem, revised?: Omit<ReplayRevision, 'movementId'>): Promise<Decimal> {
   if (!(await soldSince(tx, movement))) return new Decimal(0);
   try {
     const withRow = await replayItemValue(tx, movement.itemId);
-    if (!withRow.replayedIds.has(movement.id)) throw withRow.baselineId ? preBaseline(item.name, movement, forEdit) : unexplained(item.name, forEdit);
-    if (withRow.stock.minus(item.currentStock).abs().gt(STOCK_EXPLAINED_TOLERANCE)) throw unexplained(item.name, forEdit);
-    const without = await replayItemValue(tx, movement.itemId, { excludeMovementIds: [movement.id] });
-    if (addsNegativeWindow(withRow, without)) throw pricedPastZero(item.name, forEdit);
-    return without.value.minus(withRow.value.minus(dec(movement.valueDelta))).toDecimalPlaces(VALUE_DP);
+    if (!withRow.replayedIds.has(movement.id)) throw withRow.baselineId ? preBaseline(item.name, movement) : unexplained(item.name);
+    if (withRow.stock.minus(item.currentStock).abs().gt(STOCK_EXPLAINED_TOLERANCE)) throw unexplained(item.name);
+    const other = await replayItemValue(tx, movement.itemId, revised
+      ? { revise: { movementId: movement.id, ...revised } }
+      : { excludeMovementIds: [movement.id] });
+    if (addsNegativeWindow(withRow, other)) throw pricedPastZero(item.name);
+    const bookChange = dec(revised?.valueDelta ?? 0).minus(dec(movement.valueDelta));
+    return other.value.minus(withRow.value.plus(bookChange)).toDecimalPlaces(VALUE_DP);
   } catch (e) {
     // A replayed book that values stock on hand below 0 explains nothing either.
-    if (e instanceof BusinessError && e.code === INVENTORY_VALUE_NEGATIVE) throw unexplained(item.name, forEdit);
+    if (e instanceof BusinessError && e.code === INVENTORY_VALUE_NEGATIVE) throw unexplained(item.name);
     throw e;
   }
 }
 
-/**
- * The value to sweep after a replayed reversal: residue at zero stock (sweepAtZero), never stock on
- * hand below 0. An intermediate row of the item waits for its final state, like reversalSweep.
- */
-function replaySweep(itemName: string, next: ItemState, opts: ReverseOptions): Decimal {
-  const sweepAtZero = opts.sweepAtZero === true;
-  if (next.stock.gt(0) && next.value.lt(0)) throw unexplained(itemName, opts.forEdit === true);
-  if (!next.stock.isZero() || next.value.isZero() || opts.intermediate === true) return new Decimal(0);
+/** The value to sweep after a replayed reversal: residue at zero stock (sweepAtZero), never stock on hand below 0. */
+function replaySweep(itemName: string, next: ItemState, sweepAtZero: boolean, intermediate: boolean): Decimal {
+  if (next.stock.gt(0) && next.value.lt(0)) throw unexplained(itemName);
+  if (!next.stock.isZero() || next.value.isZero() || intermediate) return new Decimal(0);
   if (!sweepAtZero) throw residueAtZero(itemName, next);
   return next.value;
 }
@@ -593,10 +613,11 @@ export async function reverseMovement(tx: Tx, movementId: string, opts: ReverseO
   const quantity = dec(movement.quantity);
   const qtyDelta = inbound ? quantity.negated() : quantity;
   const valueDelta = dec(movement.valueDelta).negated();
-  const trueUp = opts.trueUp === 'replay' ? await replayTrueUp(tx, movement, item, opts.forEdit === true) : new Decimal(0);
+  const sweepAtZero = opts.sweepAtZero === true;
+  const trueUp = opts.trueUp === 'replay' ? await replayTrueUp(tx, movement, item) : new Decimal(0);
   const reversed = stateAfter(item, qtyDelta, valueDelta.plus(trueUp));
   const residue = opts.trueUp === 'replay'
-    ? replaySweep(item.name, reversed, opts)
+    ? replaySweep(item.name, reversed, sweepAtZero, opts.intermediate === true)
     : await reversalSweep(tx, movement, item.name, reversed, valueDelta, opts);
   // Every guard runs before the first write: a caller that catches a refusal keeps a whole book.
   const period = trueUp.isZero() && residue.isZero() ? null : await sweepPeriod(tx, opts);
@@ -662,6 +683,100 @@ export async function reverseDocumentMovements(tx: Tx, ref: DocumentRef, opts: R
   return results;
 }
 
+/** A document edit of one outbound row: its new quantity and day; the cost is decided here. */
+export interface ReviseOutboundInput {
+  quantity: Decimal.Value;
+  date: Date;
+  fiscalYearId: string;
+  userId: string;
+  notes?: string | null;
+  /** Taken by the caller after lockInventoryRows; the ledger takes an 'SM' number otherwise. */
+  movementNumber?: string;
+  /**
+   * 'replay': a lower quantity also trues up what the outbound rows since took (ReverseOptions.trueUp),
+   * so the edit leaves the book a cancel and a new note would; sweepAtZero and journalDay as there.
+   */
+  trueUp?: 'none' | 'replay';
+  sweepAtZero?: boolean;
+  journalDay?: string;
+}
+
+export interface RevisedOutbound extends PostedMovement {
+  /** The edited row, now cancelled. */
+  previous: StockMovement;
+  /** What the edit moved into stock_value: + value handed back (lower quantity), − the extra taken out. */
+  change: Decimal;
+  /** As ReverseResult: the value true-up, the zero-stock sweep and their Revaluation row (postReversalValueJournals). */
+  trueUp: Decimal;
+  toCogs: Decimal;
+  sweep: StockMovement | null;
+}
+
+/**
+ * Re-posts an Out / AdjustmentOut row of a document edit at a new quantity and day, keeping the cost
+ * it was posted at (owner decision #9, revisedOutboundValue): an unchanged quantity keeps its value,
+ * a lower one hands the difference back at the row's own unit value, a higher one takes only the
+ * extra out at the book's value now. The row is cancelled and a new one written (a row is never
+ * rewritten) on the same warehouse and document, with the old row's createdAt: in processing order
+ * (replay, sales since) it stands where the goods it kept went out. Only the difference moves stock,
+ * stock_value and the average. The caller checks the stock the extra needs (assertStockAvailable).
+ * A higher quantity is refused once value entered the book after the row (valueEnteredAfter,
+ * OUTBOUND_INCREASE_AFTER_INBOUND): at the row's place the replay would value the extra at the
+ * average before that value, so the extra goes on a row of its own posted now. With trueUp 'replay'
+ * a lower quantity is trued up like a cancel (replayTrueUp of the revised row) and value left at zero
+ * stock swept (sweepAtZero), in one Revaluation row dated journalDay whose journal the caller posts
+ * with postReversalValueJournals.
+ */
+export async function reviseOutbound(tx: Tx, movementId: string, i: ReviseOutboundInput): Promise<RevisedOutbound> {
+  const ref = await tx.stockMovement.findUnique({ where: { id: movementId }, select: { itemId: true, warehouseId: true } });
+  if (!ref) throw new BusinessError('Gerakan stok tidak ditemukan.');
+  if (!ref.warehouseId) throw new Error(`reviseOutbound: movement ${movementId} has no warehouse`);
+  const item = await lockItem(tx, ref.itemId, ref.warehouseId);
+  const movement = await tx.stockMovement.findUniqueOrThrow({ where: { id: movementId } });
+  if (movement.isCancelled) throw new BusinessError('Gerakan stok sudah dibatalkan.');
+  if (!OUTBOUND_TYPES.has(movement.movementType)) throw new Error(`reviseOutbound: ${movement.movementType} is not an outbound type`);
+  const quantity = positiveQuantity(i.quantity, 'reviseOutbound');
+  const oldQty = dec(movement.quantity);
+  const oldValue = dec(movement.valueDelta).negated();
+  const value = revisedOutboundValue(
+    { qty: oldQty, value: oldValue }, quantity, { stock: item.currentStock, stockValue: item.stockValue, avg: item.averageCost },
+  );
+  const qtyDelta = oldQty.minus(quantity);
+  if (qtyDelta.lt(0) && await valueEnteredAfter(tx, movement)) throw increaseAfterInbound(item.name);
+  const change = oldValue.minus(value);
+  const replay = i.trueUp === 'replay' && qtyDelta.gt(0);
+  const trueUp = replay ? await replayTrueUp(tx, movement, item, { quantity, valueDelta: value.negated() }) : new Decimal(0);
+  const next = stateAfter(item, qtyDelta, change.plus(trueUp));
+  // Goods handed back that bring stock to exactly 0 with value left: swept with the true-up, refused
+  // without it (the same refusal as an exact reversal).
+  if (!replay && qtyDelta.gt(0) && next.stock.isZero() && !next.value.isZero()) throw residueAtZero(item.name, next, true);
+  const residue = replay ? replaySweep(item.name, next, i.sweepAtZero === true, false) : new Decimal(0);
+  // Every guard runs before the first write, as in reverseMovement.
+  const period = trueUp.isZero() && residue.isZero() ? null : await sweepPeriod(tx, { userId: i.userId, journalDay: i.journalDay });
+
+  await claimReversal(tx, movement.id);
+  const movementNumber = i.movementNumber ?? await generateDocumentNumber(tx, 'SM', i.date, i.fiscalYearId);
+  const booked = residue.isZero() ? next : { ...next, value: next.value.minus(residue) };
+  await writeStock(tx, movement.itemId, movement.warehouseId, qtyDelta, booked);
+  const unitCost = value.div(quantity).toDecimalPlaces(UNIT_COST_DP);
+  const valueDelta = value.negated();
+  const posted = await insertMovement(tx, {
+    movementNumber, date: i.date, itemId: movement.itemId, warehouseId: movement.warehouseId, movementType: movement.movementType,
+    quantity: quantity.toString(), unitCost: unitCost.toString(), totalValue: value.toString(), valueDelta: valueDelta.toString(),
+    notes: i.notes ?? movement.notes, referenceType: movement.referenceType, referenceId: movement.referenceId,
+    referenceNumber: movement.referenceNumber, offsetAccountId: value.isZero() ? null : movement.offsetAccountId,
+    sourceMovementId: movement.sourceMovementId,
+    unitCostLoaded: movement.unitCostLoaded == null ? null : movement.unitCostLoaded.toString(),
+    fiscalYearId: i.fiscalYearId, createdById: i.userId, createdAt: movement.createdAt,
+  });
+  // After the re-posted row: its number is taken but not in the table until then.
+  const sweep = period ? await writeSettlementRow(tx, movement, { trueUp, residue }, period, i.userId, 'edit') : null;
+  return {
+    movement: posted, previous: { ...movement, isCancelled: true }, change, valueDelta, unitCost, trueUp, toCogs: residue, sweep,
+    stockAfter: booked.stock, stockValueAfter: booked.value, averageCostAfter: booked.average,
+  };
+}
+
 /** The fields of an inbound row its batch cost is computed from. */
 export interface BatchRow {
   id: string;
@@ -711,73 +826,4 @@ export async function refreshAverageCost(tx: Tx, itemId: string): Promise<Decima
     await tx.inventoryItem.update({ where: { id: itemId }, data: { averageCost: average.toString() } });
   }
   return average;
-}
-
-/**
- * Which invariant an item breaks: valueSum (a) stock_value vs Σ active value_delta, average (b)
- * stock > 0 and |stock x average − stock_value| over invariantTolerance, warehouseSum (c, report
- * only) current_stock vs Σ inventory_stocks.
- */
-export type LedgerDriftKind = 'valueSum' | 'average' | 'warehouseSum';
-
-export interface LedgerDrift {
-  itemId: string;
-  code: string;
-  kind: LedgerDriftKind;
-  /** (c) is reported, it does not fail the check. */
-  reportOnly: boolean;
-  /** stock_value for (a) and (b), current_stock for (c). */
-  actual: Decimal;
-  /** Σ active value_delta (a), stock x average (b), Σ inventory_stocks (c). */
-  expected: Decimal;
-  difference: Decimal;
-}
-
-interface InvariantRow {
-  id: string;
-  code: string;
-  stock: string;
-  stock_value: string;
-  average_cost: string;
-  movement_value: string;
-  warehouse_stock: string;
-}
-
-const VALUE_SUM_TOLERANCE = new Decimal('0.005');
-const WAREHOUSE_SUM_TOLERANCE = new Decimal('0.0005');
-
-function driftsOf(r: InvariantRow): LedgerDrift[] {
-  const stock = new Decimal(r.stock);
-  const value = new Decimal(r.stock_value);
-  const drift = (kind: LedgerDriftKind, actual: Decimal, expected: Decimal): LedgerDrift => ({
-    itemId: r.id, code: r.code, kind, reportOnly: kind === 'warehouseSum', actual, expected, difference: actual.minus(expected),
-  });
-  const found: LedgerDrift[] = [];
-  const movementValue = new Decimal(r.movement_value);
-  if (value.minus(movementValue).abs().gt(VALUE_SUM_TOLERANCE)) found.push(drift('valueSum', value, movementValue));
-  const atAverage = stock.times(r.average_cost);
-  if (stock.gt(0) && value.minus(atAverage).abs().gt(invariantTolerance(stock))) found.push(drift('average', value, atAverage));
-  const warehouseStock = new Decimal(r.warehouse_stock);
-  if (stock.minus(warehouseStock).abs().gt(WAREHOUSE_SUM_TOLERANCE)) found.push(drift('warehouseSum', stock, warehouseStock));
-  return found;
-}
-
-/**
- * The value-ledger invariants of the given items (all items when omitted), by item code. Returns the
- * breaks instead of throwing: tests assert through __tests__/helpers/ledgerInvariant.ts, and the
- * health check (PR-6.13a) reports them. Reads only; take lockInventoryRows first for a stable read.
- */
-export async function assertLedgerInvariant(db: Tx | PrismaClient, itemIds?: readonly string[]): Promise<LedgerDrift[]> {
-  if (itemIds && itemIds.length === 0) return [];
-  const filter = itemIds ? Prisma.sql`WHERE i.id = ANY(${[...itemIds]}::text[])` : Prisma.empty;
-  const rows = await db.$queryRaw<InvariantRow[]>`
-    SELECT i.id, i.code, i.current_stock::text AS stock, i.stock_value::text AS stock_value,
-           i.average_cost::text AS average_cost,
-           COALESCE((SELECT SUM(m.value_delta) FROM stock_movements m
-                     WHERE m.item_id = i.id AND m.is_cancelled = false), 0)::text AS movement_value,
-           COALESCE((SELECT SUM(s.current_stock) FROM inventory_stocks s WHERE s.item_id = i.id), 0)::text AS warehouse_stock
-    FROM inventory_items i
-    ${filter}
-    ORDER BY i.code`;
-  return rows.flatMap(driftsOf);
 }
