@@ -18,6 +18,7 @@ import { queueEditApproval } from '../services/approvalEditRequests';
 import { logger } from '../lib/logger';
 import { z } from 'zod';
 import { matchPurchaseInvoiceLines } from '../services/threeWayMatchLoad';
+import { assertLinkedLinesMatch } from '../services/purchaseInvoiceMatch';
 import { PAYMENT_ALLOCATION_PAYMENT_SELECT } from '../services/paymentAllocationDetail';
 import { parseListPaging, parseSort } from '../utils/listQuery';
 import {
@@ -91,7 +92,9 @@ router.get('/summary', async (req, res) => {
 });
 
 // POST /api/purchase/invoices/match-preview — three-way match (PO ↔ STT ↔
-// faktur) for an unsaved payload. Advisory only; never blocks saving.
+// faktur) for an unsaved payload. The variances shown here are advisory; the hard rules (item and
+// warehouse from the STT, quantity within the unbilled remainder) are enforced on save
+// (services/purchaseInvoiceMatch.ts).
 const MatchPreviewSchema = z.object({
   items: z
     .array(
@@ -183,15 +186,17 @@ router.post('/', async (req: AuthRequest, res) => {
       // The payload carries no line amounts, so the queue amount (list, notification, dialog)
       // is the invoice grand total computed with the same helper the posting uses.
       const amount = computePurchaseInvoiceTotals(body).grandTotal.toNumber();
-      const request = await prisma.$transaction((tx) =>
-        queueApproval(tx, {
+      // The hard match rules run before queueing, so an approver never gets a payload bound to fail.
+      const request = await prisma.$transaction(async (tx) => {
+        await assertLinkedLinesMatch(tx, body);
+        return queueApproval(tx, {
           documentType: 'PurchaseInvoice',
           payload: req.body,
           amount,
           requestedBy: req.user!.userId,
           label: 'Invoice Pembelian (menunggu approval)',
-        }),
-      );
+        });
+      });
       const requester = await prisma.user.findUnique({ where: { id: req.user!.userId }, select: { fullName: true } });
       const link = approvalsLink(request.id);
       await notifyAdmins({
