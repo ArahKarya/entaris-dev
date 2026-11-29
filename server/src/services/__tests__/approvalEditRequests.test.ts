@@ -124,16 +124,32 @@ describe('queueEditApproval', () => {
     expect(r).toMatchObject({ ok: false, status });
     expect(db.approvalRequest.create).not.toHaveBeenCalled();
   });
-  it('rejects a production edit whose per-kg cost has no kg input with PRODUCTION_BASIS_NO_MASS, without queueing', async () => {
+  /** A karung-only edit citing standard 'Giling' (active, every warehouse) with `basis`, sent as `sentBasis`. */
+  const sackEdit = (basis: string, sentBasis: string) => {
     db.inventoryItem.findMany = vi.fn().mockResolvedValue([{ id: 'krg', name: 'Karung', unit: 'Pcs' }, { id: 'brs', name: 'Beras', unit: 'Kg' }]);
+    db.warehouse = { findFirst: vi.fn().mockResolvedValue({ id: 'wh-1' }) };
+    db.productionCostStandard = {
+      findMany: vi.fn().mockResolvedValue([{
+        id: '22222222-2222-4222-8222-222222222222', name: 'Giling', isActive: true, costSide: 'InputSide', basis, defaultRate: 300,
+        itemId: null, warehouseId: null, item: null, warehouse: null,
+      }]),
+    };
     const body = {
       ...RUN_BODY,
       inputs: [{ itemId: 'krg', quantity: 400 }],
-      costs: [{ description: 'Giling', costSide: 'InputSide', basis: 'InputQty', rate: 300 }],
+      costs: [{ standardId: '22222222-2222-4222-8222-222222222222', description: 'Giling', costSide: 'InputSide', basis: sentBasis, rate: 300 }],
     };
-    const r = await queueEditApproval(db, { documentType: 'ProductionRunEdit', targetId: 'run1', body, rawBody: body, userId: 'u1' });
+    return queueEditApproval(db, { documentType: 'ProductionRunEdit', targetId: 'run1', body, rawBody: body, userId: 'u1' });
+  };
+  it('rejects a production edit whose per-kg cost has no kg input with PRODUCTION_BASIS_NO_MASS, on the standard\'s basis, without queueing', async () => {
+    // The standard is per kg of input; the Fixed basis the client sent is not the one the approval uses.
+    const r = await sackEdit('InputQty', 'Fixed');
     expect(r).toMatchObject({ ok: false, status: 400, code: 'PRODUCTION_BASIS_NO_MASS' });
     expect(db.approvalRequest.create).not.toHaveBeenCalled();
+  });
+  it('queues a production edit citing a Fixed standard sent as per kg on a karung-only run', async () => {
+    const r = await sackEdit('Fixed', 'InputQty');
+    expect(r.ok).toBe(true);
   });
   it('rejects a production edit in a closed year with PERIOD_CLOSED, without queueing', async () => {
     db.fiscalYear.findUnique = vi.fn().mockResolvedValue({ ...FY_2026, isClosed: true });

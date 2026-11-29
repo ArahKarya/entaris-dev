@@ -4,8 +4,9 @@
  * standard that is inactive, of another warehouse or of an item outside the run is refused (400); a
  * line without a standard needs production.cost_adhoc (403), checked on the user who posts, queues
  * or approves, and every posting that used it leaves an audit row. An edit keeps the stored rate of
- * a cost line it sends back unchanged. Fixture year 2120, everything in a rollback transaction on
- * fixtures made here.
+ * a cost line it sends back unchanged. The queue paths (draft post, resubmit) check the per-kg basis
+ * of the standard, not the one sent. Creating or changing a standard needs production.cost_adhoc too.
+ * Fixture year 2120, everything in a rollback transaction on fixtures made here.
  */
 import { describe, it, expect, beforeAll, afterAll, vi } from 'vitest';
 import { PrismaClient, type Prisma } from '@prisma/client';
@@ -20,6 +21,7 @@ vi.mock('../../lib/prisma', () => ({ prisma: txPrismaProxy(state) }));
 import productionRunsRouter from '../../routes/inventory/productionRuns';
 import productionRunDraftsRouter from '../../routes/inventory/productionRunDrafts';
 import approvalsRouter from '../../routes/approvals';
+import productionCostStandardsRouter from '../../routes/inventory/productionCostStandards';
 import { systemAccounts } from '../../services/systemAccounts';
 import { submitProductionRunInTx, type SubmitProductionRunInput } from '../../services/productionRunSubmit';
 import { editProductionRunInTx } from '../../services/productionRunEdit';
@@ -313,6 +315,64 @@ d('production conversion rates from the cost standards (E6-R6)', () => {
       expect(resubmitted.status).toBe(403);
       expect(resubmitted.body).toMatchObject({ code: PRODUCTION_COST_ADHOC_FORBIDDEN });
       expect((await tx.approvalRequest.findUniqueOrThrow({ where: { id: request.id } })).status).toBe('NeedsRevision');
+    });
+  });
+
+  it('the queue checks the per-kg basis of the standard, not the one sent (draft post and resubmit)', async () => {
+    await inWorld(async (tx, w) => {
+      // Karung only on the input side: a per-kg input cost has no basis there.
+      const sack = (line: CostLine) => body(w, [line], { inputs: [{ itemId: w.items.karung.id, quantity: 100 }] });
+      const perKg = await listrik(tx, w);
+      const fixed = await createCostStandard(tx, { name: 'Genset', basis: 'Fixed', rate: 250_000, warehouseId: w.warehouseA.id });
+      const staff = await createCapUser(tx, []);
+      const approver = await createCapUser(tx, ['approval.decide']);
+      const postDraft = async (line: CostLine) => {
+        const saved = await callRoute(productionRunsRouter, 'post', '/', { body: sack(line), ...staff });
+        expect(saved.status).toBe(201);
+        return callRoute(productionRunDraftsRouter, 'post', '/:id/post', { params: { id: saved.body.draft.id }, ...staff });
+      };
+      const resubmit = async (line: CostLine) => {
+        const request = await tx.approvalRequest.create({
+          data: {
+            documentType: 'ProductionRun', status: 'NeedsRevision', amount: 1, payload: { old: true },
+            requestedBy: staff.userId, rejectedBy: approver.userId, decidedAt: new Date(),
+          },
+        });
+        return callRoute(approvalsRouter, 'put', '/requests/:id/resubmit', { params: { id: request.id }, body: { payload: sack(line) }, ...staff });
+      };
+
+      // A per-kg standard sent as Fixed: the approval would cost it per kg, so the queue refuses it.
+      for (const send of [postDraft, resubmit]) {
+        const refused = await send({ ...perKg, basis: 'Fixed' });
+        expect(refused.status).toBe(400);
+        expect(refused.body).toMatchObject({ code: 'PRODUCTION_BASIS_NO_MASS' });
+      }
+      expect(await tx.approvalRequest.count({ where: { requestedBy: staff.userId, status: 'Pending' } })).toBe(0);
+
+      // A Fixed standard sent as per kg: the approval costs it as Fixed, so the queue takes it.
+      expect((await postDraft({ ...fixed, basis: 'InputQty' })).status).toBe(202);
+      expect((await resubmit({ ...fixed, basis: 'InputQty' })).status).toBe(200);
+      expect(await tx.approvalRequest.count({ where: { requestedBy: staff.userId, status: 'Pending' } })).toBe(2);
+    });
+  });
+
+  it('creating or re-rating a standard needs production.cost_adhoc (403 without it)', async () => {
+    await inWorld(async (tx, w) => {
+      const std = await listrik(tx, w);
+      const staff = await createCapUser(tx, []);
+      const sewa = { name: 'Sewa genset', costSide: 'InputSide', basis: 'Fixed', defaultRate: 50_000_000 };
+
+      const created = await callRoute(productionCostStandardsRouter, 'post', '/', { body: sewa, ...staff });
+      expect(created.status).toBe(403);
+      const rerated = await callRoute(productionCostStandardsRouter, 'put', '/:id', { params: { id: std.standardId }, body: { defaultRate: 3_000 }, ...staff });
+      expect(rerated.status).toBe(403);
+      expect(await tx.productionCostStandard.count({ where: { name: 'Sewa genset' } })).toBe(0);
+      expect(Number((await tx.productionCostStandard.findUniqueOrThrow({ where: { id: std.standardId } })).defaultRate)).toBe(300);
+
+      const holder = await createCapUser(tx, ['production.cost_adhoc']);
+      expect((await callRoute(productionCostStandardsRouter, 'post', '/', { body: sewa, ...holder })).status).toBe(201);
+      expect((await callRoute(productionCostStandardsRouter, 'put', '/:id', { params: { id: std.standardId }, body: { defaultRate: 400 }, ...holder })).status).toBe(200);
+      expect(Number((await tx.productionCostStandard.findUniqueOrThrow({ where: { id: std.standardId } })).defaultRate)).toBe(400);
     });
   });
 });

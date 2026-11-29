@@ -392,10 +392,10 @@ Total **514** tool (read 237 · write 165 · critical 112); semuanya aktif secar
 | [`po_list`](pembelian.md#po_list) | pembelian | read | - | Admin, Accountant, StaffProduksi, Viewer | `GET /api/purchase-orders` |
 | [`po_submit`](pembelian.md#po_submit) | pembelian | write | ya | Admin, Accountant, StaffProduksi | `POST /api/purchase-orders/:id/submit` |
 | [`po_update`](pembelian.md#po_update) | pembelian | write | ya | Admin, Accountant, StaffProduksi | `PUT /api/purchase-orders/:id` |
-| [`prod_cost_create`](produksi.md#prod_cost_create) | produksi | write | tidak | Admin, Accountant, StaffProduksi | `POST /api/inventory/production-cost-standards` |
+| [`prod_cost_create`](produksi.md#prod_cost_create) | produksi | write | tidak | Admin | `POST /api/inventory/production-cost-standards` |
 | [`prod_cost_delete`](produksi.md#prod_cost_delete) | produksi | critical | tidak | Admin, Accountant | `DELETE /api/inventory/production-cost-standards/:id` |
 | [`prod_cost_list`](produksi.md#prod_cost_list) | produksi | read | - | Admin, Accountant, StaffProduksi, Viewer | `GET /api/inventory/production-cost-standards` |
-| [`prod_cost_update`](produksi.md#prod_cost_update) | produksi | write | tidak | Admin, Accountant, StaffProduksi | `PUT /api/inventory/production-cost-standards/:id` |
+| [`prod_cost_update`](produksi.md#prod_cost_update) | produksi | write | tidak | Admin | `PUT /api/inventory/production-cost-standards/:id` |
 | [`prod_dash_oee`](produksi.md#prod_dash_oee) | produksi | read | - | Admin, Accountant, StaffProduksi, Viewer | `GET /api/inventory/dashboard/oee` |
 | [`prod_dash_production`](produksi.md#prod_dash_production) | produksi | read | - | Admin, Accountant, StaffProduksi, Viewer | `GET /api/inventory/dashboard/production` |
 | [`prod_dash_stats`](produksi.md#prod_dash_stats) | produksi | read | - | Admin, Accountant, StaffProduksi, Viewer | `GET /api/inventory/dashboard/production-stats` |

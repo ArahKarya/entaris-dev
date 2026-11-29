@@ -28989,12 +28989,10 @@
       "group": "Stok & Produksi",
       "toolset": "produksi",
       "module": "production",
-      "desc": "Membuat standar biaya produksi (nama, sisi InputSide/OutputSide, basis InputQty/OutputQty/Fixed, tarif default, akun biaya, cakupan item/gudang). Dipakai menghitung HPP loaded pada produksi; tidak menjurnal sendiri.",
+      "desc": "Membuat standar biaya produksi (nama, sisi InputSide/OutputSide, basis InputQty/OutputQty/Fixed, tarif default, akun biaya, cakupan item/gudang). Dipakai menghitung HPP loaded pada produksi; tidak menjurnal sendiri. Butuh capability production.cost_adhoc (default hanya Admin): tarif standar menentukan biaya konversi setiap run yang memakainya.",
       "risk": "write",
       "roles": [
-        "Admin",
-        "Accountant",
-        "StaffProduksi"
+        "Admin"
       ],
       "input": {
         "name": "string",
@@ -29078,6 +29076,7 @@
       "outputSummary": "Standar biaya yang dibuat (201).",
       "handler": "POST /api/inventory/production-cost-standards",
       "permAction": "edit",
+      "requiresCapability": "production.cost_adhoc",
       "enabled": true,
       "level": 1,
       "phase": 1,
@@ -29088,7 +29087,13 @@
         "prod_cost_update",
         "prod_draft_create"
       ],
-      "doc": "### prod_cost_create\n\n**Ringkasan:** Membuat standar biaya produksi (nama, sisi InputSide/OutputSide, basis InputQty/OutputQty/Fixed, tarif default, akun biaya, cakupan item/gudang). Dipakai menghitung HPP loaded pada produksi; tidak menjurnal sendiri.\n\n- **Risk / tier:** `write` / Draft/Approve\n- **Draft-capable:** tidak (efek langsung)\n- **Roles & izin:** Admin, Accountant, StaffProduksi (modul `production` / `edit`)\n- **Handler:** `POST /api/inventory/production-cost-standards` (src/routes/inventory/productionCostStandards.ts)\n- **Status default:** aktif (dapat dinonaktifkan per tool di Settings → AIRA)\n\n**Parameter**\n\n| Nama | Lokasi | Tipe | Wajib | Keterangan |\n|---|---|---|---|---|\n| `name` | body | `string` | ya | Nama. |\n| `description` | body | `string` | tidak | Keterangan. |\n| `costSide` | body | enum: `InputSide`, `OutputSide` | ya | InputSide / OutputSide - sisi biaya. |\n| `basis` | body | enum: `InputQty`, `OutputQty`, `Fixed` | ya | InputQty = tarif x total kg input; OutputQty = tarif x total kg output utama; Fixed = nominal tetap. Hanya baris bersatuan kg/ton/kuintal yang dihitung; basis per kg tanpa baris bersatuan massa ditolak (PRODUCTION_BASIS_NO_MASS). |\n| `defaultRate` | body | `number` | ya | Tarif default (>= 0). |\n| `costAccountId` | body | `uuid` | tidak | Opsional UUID akun beban/biaya. |\n| `itemId` | body | `uuid` | tidak |  |\n| `warehouseId` | body | `uuid` | tidak | gudang produksi yg dipilih, atau yang berlaku semua gudang (null). |\n\n**Contoh pemanggilan**\n\n```json\n{\n  \"tool\": \"prod_cost_create\",\n  \"args\": {\n    \"name\": \"<name>\",\n    \"costSide\": \"InputSide\",\n    \"basis\": \"InputQty\",\n    \"defaultRate\": 1\n  }\n}\n```\n\n**Contoh hasil (dipersingkat)**\n\n```json\n{\n  \"ok\": true,\n  \"kind\": \"action\",\n  \"status\": \"pending_approval\",\n  \"approvalId\": \"<id>\",\n  \"confirm\": \"Buat standar biaya produksi <name> (tarif 1)?\"\n}\n```\n\n**Isi hasil:** Standar biaya yang dibuat (201).\n\n**Efek pembukuan/stok:** Tidak ada efek GL/stok langsung (memengaruhi HPP produksi mendatang).\n\n**Teks konfirmasi:** Buat standar biaya produksi {name} (tarif {defaultRate})?\n\n**Tool terkait:** [`prod_cost_update`](#prod_cost_update), [`prod_draft_create`](#prod_draft_create)\n",
+      "prerequisites": [
+        "User memiliki capability production.cost_adhoc."
+      ],
+      "errors": [
+        "403: tanpa capability production.cost_adhoc atau tanpa izin edit modul production"
+      ],
+      "doc": "### prod_cost_create\n\n**Ringkasan:** Membuat standar biaya produksi (nama, sisi InputSide/OutputSide, basis InputQty/OutputQty/Fixed, tarif default, akun biaya, cakupan item/gudang). Dipakai menghitung HPP loaded pada produksi; tidak menjurnal sendiri. Butuh capability production.cost_adhoc (default hanya Admin): tarif standar menentukan biaya konversi setiap run yang memakainya.\n\n- **Risk / tier:** `write` / Draft/Approve\n- **Draft-capable:** tidak (efek langsung)\n- **Roles & izin:** Admin (modul `production` / `edit`, capability `production.cost_adhoc`)\n- **Handler:** `POST /api/inventory/production-cost-standards` (src/routes/inventory/productionCostStandards.ts)\n- **Status default:** aktif (dapat dinonaktifkan per tool di Settings → AIRA)\n\n**Parameter**\n\n| Nama | Lokasi | Tipe | Wajib | Keterangan |\n|---|---|---|---|---|\n| `name` | body | `string` | ya | Nama. |\n| `description` | body | `string` | tidak | Keterangan. |\n| `costSide` | body | enum: `InputSide`, `OutputSide` | ya | InputSide / OutputSide - sisi biaya. |\n| `basis` | body | enum: `InputQty`, `OutputQty`, `Fixed` | ya | InputQty = tarif x total kg input; OutputQty = tarif x total kg output utama; Fixed = nominal tetap. Hanya baris bersatuan kg/ton/kuintal yang dihitung; basis per kg tanpa baris bersatuan massa ditolak (PRODUCTION_BASIS_NO_MASS). |\n| `defaultRate` | body | `number` | ya | Tarif default (>= 0). |\n| `costAccountId` | body | `uuid` | tidak | Opsional UUID akun beban/biaya. |\n| `itemId` | body | `uuid` | tidak |  |\n| `warehouseId` | body | `uuid` | tidak | gudang produksi yg dipilih, atau yang berlaku semua gudang (null). |\n\n**Contoh pemanggilan**\n\n```json\n{\n  \"tool\": \"prod_cost_create\",\n  \"args\": {\n    \"name\": \"<name>\",\n    \"costSide\": \"InputSide\",\n    \"basis\": \"InputQty\",\n    \"defaultRate\": 1\n  }\n}\n```\n\n**Contoh hasil (dipersingkat)**\n\n```json\n{\n  \"ok\": true,\n  \"kind\": \"action\",\n  \"status\": \"pending_approval\",\n  \"approvalId\": \"<id>\",\n  \"confirm\": \"Buat standar biaya produksi <name> (tarif 1)?\"\n}\n```\n\n**Isi hasil:** Standar biaya yang dibuat (201).\n\n**Efek pembukuan/stok:** Tidak ada efek GL/stok langsung (memengaruhi HPP produksi mendatang).\n\n**Teks konfirmasi:** Buat standar biaya produksi {name} (tarif {defaultRate})?\n\n**Prasyarat**\n\n- User memiliki capability production.cost_adhoc.\n\n**Error umum**\n\n- 403: tanpa capability production.cost_adhoc atau tanpa izin edit modul production\n\n**Tool terkait:** [`prod_cost_update`](#prod_cost_update), [`prod_draft_create`](#prod_draft_create)\n",
       "example": {
         "tool": "prod_cost_create",
         "args": {
@@ -29226,12 +29231,10 @@
       "group": "Stok & Produksi",
       "toolset": "produksi",
       "module": "production",
-      "desc": "Mengubah standar biaya produksi. Run lama menyimpan snapshot sehingga tidak terpengaruh; hanya produksi berikutnya.",
+      "desc": "Mengubah standar biaya produksi. Run lama menyimpan snapshot sehingga tidak terpengaruh; hanya produksi berikutnya. Butuh capability production.cost_adhoc (default hanya Admin), juga untuk mengaktifkan/menonaktifkan.",
       "risk": "write",
       "roles": [
-        "Admin",
-        "Accountant",
-        "StaffProduksi"
+        "Admin"
       ],
       "input": {
         "id": "string",
@@ -29327,6 +29330,7 @@
       "outputSummary": "Standar biaya setelah diperbarui.",
       "handler": "PUT /api/inventory/production-cost-standards/:id",
       "permAction": "edit",
+      "requiresCapability": "production.cost_adhoc",
       "enabled": true,
       "level": 1,
       "phase": 1,
@@ -29334,9 +29338,13 @@
       "postingEffect": "Tidak ada efek GL/stok langsung.",
       "confirm_template": "Ubah standar biaya produksi {id}?",
       "errors": [
+        "403: tanpa capability production.cost_adhoc atau tanpa izin edit modul production",
         "404: standar tidak ditemukan"
       ],
-      "doc": "### prod_cost_update\n\n**Ringkasan:** Mengubah standar biaya produksi. Run lama menyimpan snapshot sehingga tidak terpengaruh; hanya produksi berikutnya.\n\n- **Risk / tier:** `write` / Draft/Approve\n- **Draft-capable:** tidak (efek langsung)\n- **Roles & izin:** Admin, Accountant, StaffProduksi (modul `production` / `edit`)\n- **Handler:** `PUT /api/inventory/production-cost-standards/:id` (src/routes/inventory/productionCostStandards.ts)\n- **Status default:** aktif (dapat dinonaktifkan per tool di Settings → AIRA)\n\n**Parameter**\n\n| Nama | Lokasi | Tipe | Wajib | Keterangan |\n|---|---|---|---|---|\n| `id` | path | `string` | ya | UUID standar biaya. |\n| `name` | body | `string` | tidak | Nama. |\n| `description` | body | `string` | tidak | Keterangan. |\n| `costSide` | body | enum: `InputSide`, `OutputSide` | tidak |  |\n| `basis` | body | enum: `InputQty`, `OutputQty`, `Fixed` | tidak |  |\n| `defaultRate` | body | `number` | tidak |  |\n| `costAccountId` | body | `uuid` | tidak |  |\n| `itemId` | body | `uuid` | tidak |  |\n| `warehouseId` | body | `uuid` | tidak | gudang produksi yg dipilih, atau yang berlaku semua gudang (null). |\n| `isActive` | body | `boolean` | tidak | Status aktif. |\n\n**Contoh pemanggilan**\n\n```json\n{\n  \"tool\": \"prod_cost_update\",\n  \"args\": {\n    \"id\": \"<id>\"\n  }\n}\n```\n\n**Contoh hasil (dipersingkat)**\n\n```json\n{\n  \"ok\": true,\n  \"kind\": \"action\",\n  \"status\": \"pending_approval\",\n  \"approvalId\": \"<id>\",\n  \"confirm\": \"Ubah standar biaya produksi <id>?\"\n}\n```\n\n**Isi hasil:** Standar biaya setelah diperbarui.\n\n**Efek pembukuan/stok:** Tidak ada efek GL/stok langsung.\n\n**Teks konfirmasi:** Ubah standar biaya produksi {id}?\n\n**Error umum**\n\n- 404: standar tidak ditemukan\n",
+      "prerequisites": [
+        "User memiliki capability production.cost_adhoc."
+      ],
+      "doc": "### prod_cost_update\n\n**Ringkasan:** Mengubah standar biaya produksi. Run lama menyimpan snapshot sehingga tidak terpengaruh; hanya produksi berikutnya. Butuh capability production.cost_adhoc (default hanya Admin), juga untuk mengaktifkan/menonaktifkan.\n\n- **Risk / tier:** `write` / Draft/Approve\n- **Draft-capable:** tidak (efek langsung)\n- **Roles & izin:** Admin (modul `production` / `edit`, capability `production.cost_adhoc`)\n- **Handler:** `PUT /api/inventory/production-cost-standards/:id` (src/routes/inventory/productionCostStandards.ts)\n- **Status default:** aktif (dapat dinonaktifkan per tool di Settings → AIRA)\n\n**Parameter**\n\n| Nama | Lokasi | Tipe | Wajib | Keterangan |\n|---|---|---|---|---|\n| `id` | path | `string` | ya | UUID standar biaya. |\n| `name` | body | `string` | tidak | Nama. |\n| `description` | body | `string` | tidak | Keterangan. |\n| `costSide` | body | enum: `InputSide`, `OutputSide` | tidak |  |\n| `basis` | body | enum: `InputQty`, `OutputQty`, `Fixed` | tidak |  |\n| `defaultRate` | body | `number` | tidak |  |\n| `costAccountId` | body | `uuid` | tidak |  |\n| `itemId` | body | `uuid` | tidak |  |\n| `warehouseId` | body | `uuid` | tidak | gudang produksi yg dipilih, atau yang berlaku semua gudang (null). |\n| `isActive` | body | `boolean` | tidak | Status aktif. |\n\n**Contoh pemanggilan**\n\n```json\n{\n  \"tool\": \"prod_cost_update\",\n  \"args\": {\n    \"id\": \"<id>\"\n  }\n}\n```\n\n**Contoh hasil (dipersingkat)**\n\n```json\n{\n  \"ok\": true,\n  \"kind\": \"action\",\n  \"status\": \"pending_approval\",\n  \"approvalId\": \"<id>\",\n  \"confirm\": \"Ubah standar biaya produksi <id>?\"\n}\n```\n\n**Isi hasil:** Standar biaya setelah diperbarui.\n\n**Efek pembukuan/stok:** Tidak ada efek GL/stok langsung.\n\n**Teks konfirmasi:** Ubah standar biaya produksi {id}?\n\n**Prasyarat**\n\n- User memiliki capability production.cost_adhoc.\n\n**Error umum**\n\n- 403: tanpa capability production.cost_adhoc atau tanpa izin edit modul production\n- 404: standar tidak ditemukan\n",
       "example": {
         "tool": "prod_cost_update",
         "args": {

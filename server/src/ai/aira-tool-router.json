@@ -21817,12 +21817,10 @@
       "group": "Stok & Produksi",
       "toolset": "produksi",
       "module": "production",
-      "desc": "Membuat standar biaya produksi (nama, sisi InputSide/OutputSide, basis InputQty/OutputQty/Fixed, tarif default, akun biaya, cakupan item/gudang). Dipakai menghitung HPP loaded pada produksi; tidak menjurnal sendiri.",
+      "desc": "Membuat standar biaya produksi (nama, sisi InputSide/OutputSide, basis InputQty/OutputQty/Fixed, tarif default, akun biaya, cakupan item/gudang). Dipakai menghitung HPP loaded pada produksi; tidak menjurnal sendiri. Butuh capability production.cost_adhoc (default hanya Admin): tarif standar menentukan biaya konversi setiap run yang memakainya.",
       "risk": "write",
       "roles": [
-        "Admin",
-        "Accountant",
-        "StaffProduksi"
+        "Admin"
       ],
       "input": {
         "name": "string",
@@ -21906,6 +21904,7 @@
       "outputSummary": "Standar biaya yang dibuat (201).",
       "handler": "POST /api/inventory/production-cost-standards",
       "permAction": "edit",
+      "requiresCapability": "production.cost_adhoc",
       "enabled": true,
       "level": 1,
       "phase": 1,
@@ -21915,6 +21914,12 @@
       "related": [
         "prod_cost_update",
         "prod_draft_create"
+      ],
+      "prerequisites": [
+        "User memiliki capability production.cost_adhoc."
+      ],
+      "errors": [
+        "403: tanpa capability production.cost_adhoc atau tanpa izin edit modul production"
       ]
     },
     {
@@ -30491,12 +30496,10 @@
       "group": "Stok & Produksi",
       "toolset": "produksi",
       "module": "production",
-      "desc": "Mengubah standar biaya produksi. Run lama menyimpan snapshot sehingga tidak terpengaruh; hanya produksi berikutnya.",
+      "desc": "Mengubah standar biaya produksi. Run lama menyimpan snapshot sehingga tidak terpengaruh; hanya produksi berikutnya. Butuh capability production.cost_adhoc (default hanya Admin), juga untuk mengaktifkan/menonaktifkan.",
       "risk": "write",
       "roles": [
-        "Admin",
-        "Accountant",
-        "StaffProduksi"
+        "Admin"
       ],
       "input": {
         "id": "string",
@@ -30592,6 +30595,7 @@
       "outputSummary": "Standar biaya setelah diperbarui.",
       "handler": "PUT /api/inventory/production-cost-standards/:id",
       "permAction": "edit",
+      "requiresCapability": "production.cost_adhoc",
       "enabled": true,
       "level": 1,
       "phase": 1,
@@ -30599,7 +30603,11 @@
       "postingEffect": "Tidak ada efek GL/stok langsung.",
       "confirm_template": "Ubah standar biaya produksi {id}?",
       "errors": [
+        "403: tanpa capability production.cost_adhoc atau tanpa izin edit modul production",
         "404: standar tidak ditemukan"
+      ],
+      "prerequisites": [
+        "User memiliki capability production.cost_adhoc."
       ]
     },
     {

@@ -77,8 +77,9 @@ export const CAPABILITIES: CapabilityDef[] = [
   // manual journals even with this right (services/ledger/accountGuard.ts manualJournalRule).
   { key: 'journal.control', label: 'Jurnal manual ke akun kontrol (piutang, hutang, persediaan, PPN, hutang belum ditagih)' },
   // Default Admin only, like period.lock (owner decision step 6 #12): cost lines of a production run
-  // without a master standard (services/production/productionCostContext.ts resolveConversionCosts).
-  { key: 'production.cost_adhoc', label: 'Biaya produksi ad-hoc (baris biaya tanpa standar biaya)' },
+  // without a master standard (services/production/productionCostContext.ts resolveConversionCosts),
+  // and creating or changing a master standard (routes/inventory/productionCostStandards.ts).
+  { key: 'production.cost_adhoc', label: 'Biaya produksi ad-hoc (baris biaya tanpa standar biaya; buat/ubah standar biaya)' },
 ];
 
 export const CAPABILITY_KEYS = CAPABILITIES.map((c) => c.key);

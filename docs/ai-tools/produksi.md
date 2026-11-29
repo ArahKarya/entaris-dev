@@ -394,11 +394,11 @@ Edit run (`prod_run_update`): efek lama dibalik (setiap baris stok persis sebesa
 
 ### prod_cost_create
 
-**Ringkasan:** Membuat standar biaya produksi (nama, sisi InputSide/OutputSide, basis InputQty/OutputQty/Fixed, tarif default, akun biaya, cakupan item/gudang). Dipakai menghitung HPP loaded pada produksi; tidak menjurnal sendiri.
+**Ringkasan:** Membuat standar biaya produksi (nama, sisi InputSide/OutputSide, basis InputQty/OutputQty/Fixed, tarif default, akun biaya, cakupan item/gudang). Dipakai menghitung HPP loaded pada produksi; tidak menjurnal sendiri. Butuh capability production.cost_adhoc (default hanya Admin): tarif standar menentukan biaya konversi setiap run yang memakainya.
 
 - **Risk / tier:** `write` / Draft/Approve
 - **Draft-capable:** tidak (efek langsung)
-- **Roles & izin:** Admin, Accountant, StaffProduksi (modul `production` / `edit`)
+- **Roles & izin:** Admin (modul `production` / `edit`, capability `production.cost_adhoc`)
 - **Handler:** `POST /api/inventory/production-cost-standards` (src/routes/inventory/productionCostStandards.ts)
 - **Status default:** aktif (dapat dinonaktifkan per tool di Settings → AIRA)
 
@@ -446,6 +446,14 @@ Edit run (`prod_run_update`): efek lama dibalik (setiap baris stok persis sebesa
 **Efek pembukuan/stok:** Tidak ada efek GL/stok langsung (memengaruhi HPP produksi mendatang).
 
 **Teks konfirmasi:** Buat standar biaya produksi {name} (tarif {defaultRate})?
+
+**Prasyarat**
+
+- User memiliki capability production.cost_adhoc.
+
+**Error umum**
+
+- 403: tanpa capability production.cost_adhoc atau tanpa izin edit modul production
 
 **Tool terkait:** [`prod_cost_update`](#prod_cost_update), [`prod_draft_create`](#prod_draft_create)
 
@@ -550,11 +558,11 @@ Edit run (`prod_run_update`): efek lama dibalik (setiap baris stok persis sebesa
 
 ### prod_cost_update
 
-**Ringkasan:** Mengubah standar biaya produksi. Run lama menyimpan snapshot sehingga tidak terpengaruh; hanya produksi berikutnya.
+**Ringkasan:** Mengubah standar biaya produksi. Run lama menyimpan snapshot sehingga tidak terpengaruh; hanya produksi berikutnya. Butuh capability production.cost_adhoc (default hanya Admin), juga untuk mengaktifkan/menonaktifkan.
 
 - **Risk / tier:** `write` / Draft/Approve
 - **Draft-capable:** tidak (efek langsung)
-- **Roles & izin:** Admin, Accountant, StaffProduksi (modul `production` / `edit`)
+- **Roles & izin:** Admin (modul `production` / `edit`, capability `production.cost_adhoc`)
 - **Handler:** `PUT /api/inventory/production-cost-standards/:id` (src/routes/inventory/productionCostStandards.ts)
 - **Status default:** aktif (dapat dinonaktifkan per tool di Settings → AIRA)
 
@@ -602,8 +610,13 @@ Edit run (`prod_run_update`): efek lama dibalik (setiap baris stok persis sebesa
 
 **Teks konfirmasi:** Ubah standar biaya produksi {id}?
 
+**Prasyarat**
+
+- User memiliki capability production.cost_adhoc.
+
 **Error umum**
 
+- 403: tanpa capability production.cost_adhoc atau tanpa izin edit modul production
 - 404: standar tidak ditemukan
 
 ### prod_dash_oee

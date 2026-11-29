@@ -34,12 +34,8 @@ export function purchaseInvoiceResubmitAmount(payload: PurchaseInvoiceResubmitPa
 
 // Approval amount of a resubmitted production run: Σ input kg (E6-R5), the figure the draft post
 // and the edit request queue. Lines whose item is not in a mass unit (or unknown) are left out.
-// Throws PRODUCTION_BASIS_NO_MASS, like those paths, for a per-kg cost with no kg on its side.
 export function productionRunResubmitAmount(payload: ProductionRunResubmitPayload, unitOf: (itemId: string) => string | null): number {
-  const inputs = payload.inputs.map((l) => ({ unit: unitOf(l.itemId), quantity: l.quantity }));
-  const outputs = payload.outputs.map((l) => ({ unit: unitOf(l.itemId), quantity: l.quantity, isByProduct: l.isByProduct }));
-  assertCostBasesHaveMass({ inputs, outputs, costs: payload.costs });
-  return sumKg(inputs).toNumber();
+  return sumKg(payload.inputs.map((l) => ({ unit: unitOf(l.itemId), quantity: l.quantity }))).toNumber();
 }
 
 async function itemUnits(db: Db, payload: ProductionRunResubmitPayload): Promise<(itemId: string) => string | null> {
@@ -60,12 +56,7 @@ export async function resubmitAmount(db: Db, documentType: string, rawPayload: u
   if (documentType === 'ProductionRun') {
     const parsed = CreateProductionRunSchema.safeParse(rawPayload);
     if (!parsed.success) return { ok: false, error: 'Data produksi tidak valid: ' + parsed.error.issues[0]?.message };
-    try {
-      return { ok: true, amount: productionRunResubmitAmount(parsed.data, await itemUnits(db, parsed.data)) };
-    } catch (e) {
-      if (e instanceof BusinessError && e.code === PRODUCTION_BASIS_NO_MASS) return { ok: false, error: e.message, code: e.code };
-      throw e;
-    }
+    return { ok: true, amount: productionRunResubmitAmount(parsed.data, await itemUnits(db, parsed.data)) };
   }
   return null;
 }
@@ -82,10 +73,14 @@ export async function productionRunResubmitAllowed(role: string, documentType: s
   return !(await negativeStockBypassDenied(role, allowNegativeStock));
 }
 
+const RESUBMIT_COST_REFUSALS = [PRODUCTION_COST_STANDARD_INVALID, PRODUCTION_COST_ADHOC_FORBIDDEN, PRODUCTION_BASIS_NO_MASS];
+
 // A resubmitted production run's cost lines must name valid standards, and a line without one needs
 // the resubmitter to hold production.cost_adhoc (E6-R6), as when posting a draft; the approval checks
-// again with the approver's right. Returns the refusal (400 PRODUCTION_COST_STANDARD_INVALID or 403
-// PRODUCTION_COST_ADHOC_FORBIDDEN) for the route to answer with, null when the payload passes or is
+// again with the approver's right. Then, like the draft post and the edit request, a per-kg cost with
+// no kg on its side is refused, on the basis the approval costs with (the standard's, not the one
+// sent). Returns the refusal (400 PRODUCTION_COST_STANDARD_INVALID, 403 PRODUCTION_COST_ADHOC_FORBIDDEN
+// or 400 PRODUCTION_BASIS_NO_MASS) for the route to answer with, null when the payload passes or is
 // not a production run. Call it after resubmitAmount accepted the payload.
 export async function productionRunResubmitCostError(
   db: Db, documentType: string, rawPayload: unknown, userId: string,
@@ -94,10 +89,17 @@ export async function productionRunResubmitCostError(
   const parsed = CreateProductionRunSchema.safeParse(rawPayload);
   if (!parsed.success) return null;
   try {
-    await resolveRunConversionCosts(db, parsed.data, { actingUserId: userId });
+    const resolved = await resolveRunConversionCosts(db, parsed.data, { actingUserId: userId });
+    if (resolved.costs.length === 0) return null;
+    const unitOf = await itemUnits(db, parsed.data);
+    assertCostBasesHaveMass({
+      inputs: parsed.data.inputs.map((l) => ({ unit: unitOf(l.itemId), quantity: l.quantity })),
+      outputs: parsed.data.outputs.map((l) => ({ unit: unitOf(l.itemId), quantity: l.quantity, isByProduct: l.isByProduct })),
+      costs: resolved.costs,
+    });
     return null;
   } catch (e) {
-    if (e instanceof BusinessError && (e.code === PRODUCTION_COST_STANDARD_INVALID || e.code === PRODUCTION_COST_ADHOC_FORBIDDEN)) return e;
+    if (e instanceof BusinessError && e.code && RESUBMIT_COST_REFUSALS.includes(e.code)) return e;
     throw e;
   }
 }

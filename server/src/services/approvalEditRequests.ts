@@ -5,7 +5,7 @@ import type { Prisma } from '@prisma/client';
 import { BusinessError } from '../utils/errors';
 import { assertPeriodOpen, assertPeriodsOpen } from '../utils/periodGuard';
 import { sumKg } from '../utils/massUnits';
-import { assertCostBasesHaveMass, type CostingCostLine } from './production/productionCosting';
+import { assertCostBasesHaveMass } from './production/productionCosting';
 import { resolveRunConversionCosts, type ScopedRunBody } from './production/productionCostContext';
 import { approvalsLink, GATED_LABELS, type GatedDocumentType } from './approvalGate';
 import { notifyAdmins } from './notificationService';
@@ -360,17 +360,18 @@ async function prepareProductionEdit(db: Db, runId: string, rawBody: Body, userI
   const before = buildProductionBefore(run as RunLike, Object.fromEntries(inv.map((i) => [i.id, i.name])));
   // The approval amount is the input in kg (E6-R5): lines in another unit are left out.
   const unitOf = new Map(inv.map((i) => [i.id, i.unit]));
-  // A per-kg cost with no kg on its side would be refused at approval; refuse it now instead.
+  // Standards and the sender's production.cost_adhoc right (E6-R6); the approval checks the
+  // approver's. A stored cost line sent back unchanged keeps its rate, as the edit does.
+  const resolved = await resolveRunConversionCosts(db, rawBody as unknown as ScopedRunBody, {
+    actingUserId: userId,
+    storedCosts: run.runCosts,
+  });
+  // A per-kg cost with no kg on its side would be refused at approval; refuse it now instead, on
+  // the basis the approval costs with (the standard's or the stored one, not the one sent).
   assertCostBasesHaveMass({
     inputs: (body.inputs ?? []).map((i) => ({ unit: unitOf.get(String(i.itemId)) ?? null, quantity: num(i.quantity) })),
     outputs: (body.outputs ?? []).map((o) => ({ unit: unitOf.get(String(o.itemId)) ?? null, quantity: num(o.quantity), isByProduct: o.isByProduct === true })),
-    costs: (body.costs ?? []).map((c) => ({ basis: c.basis as CostingCostLine['basis'], description: String(c.description ?? '') })),
-  });
-  // Standards and the sender's production.cost_adhoc right (E6-R6); the approval checks the
-  // approver's. A stored cost line sent back unchanged keeps its rate, as the edit does.
-  await resolveRunConversionCosts(db, rawBody as unknown as ScopedRunBody, {
-    actingUserId: userId,
-    storedCosts: run.runCosts,
+    costs: resolved.costs,
   });
   const amount = round(sumKg((body.inputs ?? []).map((i) => ({ unit: unitOf.get(String(i.itemId)), quantity: num(i.quantity) }))).toNumber());
   return { number: run.runNumber, before, amount, summary: `${amount.toLocaleString('id-ID')} kg input baru` };

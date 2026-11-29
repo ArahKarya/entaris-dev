@@ -206,14 +206,15 @@ export async function postDraftForApproval(tx: Tx, id: string, userId: string) {
   // another unit are left out.
   const units = await loadItemNames(tx, body);
   const unitOf = (itemId: string) => units.get(itemId)?.unit ?? null;
-  // A per-kg cost with no kg on its side would be refused at approval; refuse it now instead.
+  // Standards and the poster's production.cost_adhoc right; the approval checks the approver's.
+  const resolved = await resolveRunConversionCosts(tx, body, { actingUserId: userId });
+  // A per-kg cost with no kg on its side would be refused at approval; refuse it now instead, on
+  // the basis the approval costs with (the standard's, not the one sent).
   assertCostBasesHaveMass({
     inputs: body.inputs.map((it) => ({ unit: unitOf(it.itemId), quantity: it.quantity ?? 0 })),
     outputs: body.outputs.map((o) => ({ unit: unitOf(o.itemId), quantity: o.quantity ?? 0, isByProduct: o.isByProduct })),
-    costs: body.costs,
+    costs: resolved.costs,
   });
-  // Standards and the poster's production.cost_adhoc right; the approval checks the approver's.
-  await resolveRunConversionCosts(tx, body, { actingUserId: userId });
   const amount = sumKg(body.inputs.map((it) => ({ unit: unitOf(it.itemId), quantity: it.quantity ?? 0 }))).toNumber();
   const request = await queueApproval(tx, {
     documentType: 'ProductionRun',
