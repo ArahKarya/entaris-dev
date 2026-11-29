@@ -131,25 +131,39 @@ export async function receiveGoods(
   return { id: stt.id, sttNumber: stt.sttNumber, lines };
 }
 
-/** A PI that bills the given STT lines through the real service (no tax), from Supplier A unless `partyId` is given. */
-export function invoiceReceipt(
-  tx: Tx,
-  w: PurchaseFlowWorld,
-  input: {
-    day: string;
-    lines: { goodsReceiptItemId: string; qty: number; rate: number; discount?: number; itemId?: string; unit?: string }[];
-    partyId?: string;
-  },
-) {
-  return submitPurchaseInvoiceInTx(tx, {
+export interface InvoiceLineInput {
+  goodsReceiptItemId: string;
+  qty: number;
+  rate: number;
+  discount?: number;
+  /** Default the world's item / warehouse; null = sent without one (the service takes the STT's). */
+  itemId?: string | null;
+  warehouseId?: string | null;
+  unit?: string;
+}
+
+/** The create payload of a PI billing the given STT lines (no tax), from Supplier A unless `partyId` is given. */
+export function invoicePayload(w: PurchaseFlowWorld, input: { day: string; lines: InvoiceLineInput[]; partyId?: string }) {
+  return {
     date: input.day,
     partyId: input.partyId ?? w.supplierA.id,
     items: input.lines.map((l) => ({
-      itemName: w.item.name, inventoryItemId: l.itemId ?? w.item.id, warehouseId: w.warehouse.id,
+      itemName: w.item.name,
+      inventoryItemId: l.itemId === undefined ? w.item.id : l.itemId,
+      warehouseId: l.warehouseId === undefined ? w.warehouse.id : l.warehouseId,
       quantity: l.qty, unit: l.unit ?? w.item.unit, rate: l.rate, discount: l.discount ?? 0, taxPct: 0, pphPct: 0,
       goodsReceiptItemId: l.goodsReceiptItemId,
     })),
-  }, w.userId);
+  };
+}
+
+/** A PI that bills the given STT lines through the real service (invoicePayload). */
+export function invoiceReceipt(
+  tx: Tx,
+  w: PurchaseFlowWorld,
+  input: { day: string; lines: InvoiceLineInput[]; partyId?: string },
+) {
+  return submitPurchaseInvoiceInTx(tx, invoicePayload(w, input), w.userId);
 }
 
 /**
