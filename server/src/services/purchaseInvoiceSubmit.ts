@@ -11,6 +11,8 @@ import { resolvePurchaseLineType, resolvePurchaseOrderIdFromReceipts } from './p
 import { lockInventoryRows } from './inventory/stockLocks';
 import { postRevaluation } from './inventory/inventoryLedger';
 import { cogsAccountFor } from './ledger/systemRoleAccounts';
+import { assertLinkedLinesMatch } from './purchaseInvoiceMatch';
+import { assertJournalLines } from '../utils/journalLineRules';
 
 type Tx = Prisma.TransactionClient;
 
@@ -55,7 +57,8 @@ export interface SubmitPurchaseInvoiceInput {
  * locked cost) is a Revaluation of the received item through the value ledger (postRevaluation,
  * reference 'PurchaseInvoice', adjusting the STT movement, which is never rewritten): the part stock
  * absorbs goes to the item's inventory account, the rest (no stock left, or a decrease beyond
- * stock_value) to COGS in the same journal.
+ * stock_value) to COGS in the same journal. Lines from an STT follow the hard match rules first
+ * (services/purchaseInvoiceMatch.ts), and the journal is checked DR = CR before it is written.
  */
 export async function submitPurchaseInvoiceInTx(
   tx: Tx,
@@ -115,6 +118,12 @@ export async function submitPurchaseInvoiceInTx(
     }
   }
 
+  // Hard match rules (E5-R11) under the STT header locks: lines from an STT take its item and
+  // warehouse (another value is refused), and their quantity stays within the unbilled remainder.
+  // From here on `lines` replaces body.items, so a linked line sent without an item is not mistaken
+  // for a landed-cost line.
+  const { lines } = await assertLinkedLinesMatch(tx, body);
+
   // Lock the received items before the invoice number, the Revaluation numbers and the journal
   // accounts (LOCK ORDER in services/inventory/stockLocks.ts): the landed-cost Revaluations below
   // read stock and stock_value under it.
@@ -123,7 +132,7 @@ export async function submitPurchaseInvoiceInTx(
 
   // Goods enter only via STT/BPB: every line with inventoryItemId must link to a submitted
   // goodsReceiptItemId (no double stock-in). Service / free-account lines need no link.
-  const orphanInventoryLines = body.items.filter(
+  const orphanInventoryLines = lines.filter(
     (it) => it.inventoryItemId && !it.goodsReceiptItemId,
   );
   if (orphanInventoryLines.length > 0) {
@@ -145,8 +154,8 @@ export async function submitPurchaseInvoiceInTx(
     );
   }
 
-  const totals = computePurchaseInvoiceTotals(body);
-  const itemsWithAmount = body.items.map((item, i) => ({
+  const totals = computePurchaseInvoiceTotals({ ...body, items: lines });
+  const itemsWithAmount = lines.map((item, i) => ({
     ...item,
     effectiveQty: totals.lines[i].effectiveQuantity,
     computedAmount: totals.lines[i].hargaAkhir,
@@ -157,7 +166,7 @@ export async function submitPurchaseInvoiceInTx(
   const invoiceNumber = await generateDocumentNumber(tx, 'PI', parsedDate, fiscalYear.id);
 
   // Pre-fetch inventory items (of the lines and of the received STT lines) to resolve per-item accounts.
-  const invItemIds = [...body.items.map((i) => i.inventoryItemId).filter(Boolean) as string[], ...receivedItemIds];
+  const invItemIds = [...lines.map((i) => i.inventoryItemId).filter(Boolean) as string[], ...receivedItemIds];
   const inventoryItems = invItemIds.length > 0
     ? await tx.inventoryItem.findMany({ where: { id: { in: invItemIds } } })
     : [];
@@ -379,6 +388,9 @@ export async function submitPurchaseInvoiceInTx(
   });
 
   const allJeItems = [...debitJournalItems, ...creditJournalItems];
+  // DR = CR before the journal is written (E5-R11), with a clear error instead of the deferred
+  // balance trigger failing the COMMIT. Zero lines are left to the existing writer as before.
+  assertJournalLines(allJeItems, { dropEmptyLines: true });
 
   const journalEntry = await tx.journalEntry.create({
     data: {

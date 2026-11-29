@@ -101,4 +101,9 @@ export const PURCHASING_MESSAGES: MessageDictionary = {
   "Gudang '{0}' tidak aktif.": "Warehouse '{0}' is inactive.",
   "PO tidak sedang menunggu persetujuan.": "Purchase order is not waiting for approval.",
   "Hanya PO yang sudah dipesan yang bisa ditutup.": "Only ordered purchase orders can be closed.",
+  // PI match (E5-R11): services/purchaseInvoiceMatch.ts
+  "Baris STT untuk \"{0}\" tidak ditemukan.": "The goods receipt line for \"{0}\" was not found.",
+  "Barang baris invoice dari STT {0} harus {1}, sesuai STT.": "The item of the Invoice line from goods receipt {0} must be {1}, as on the goods receipt.",
+  "Gudang baris invoice dari STT {0} harus {1}, sesuai STT.": "The warehouse of the Invoice line from goods receipt {0} must be {1}, as on the goods receipt.",
+  "Qty invoice {0} untuk {1} dari STT {2} melebihi sisa yang belum ditagih ({3} {4}).": "The Invoice quantity {0} for {1} from goods receipt {2} exceeds the unbilled remainder ({3} {4}).",
 };

@@ -18,6 +18,11 @@ function grItem(id: string, grId: string, poId: string | null) {
     id,
     goodsReceiptId: grId,
     inventoryItemId: 'inv-1',
+    warehouseId: 'wh-1',
+    itemName: 'Gabah',
+    quantity: 10,
+    unit: 'kg',
+    warehouse: { name: 'Gudang 1' },
     invoiceItem: null,
     goodsReceipt: { id: grId, sttNumber: `STT-${grId}`, status: 'Submitted', isCustomerOwned: false, partyId: 'sup-1', purchaseOrderId: poId },
   };
@@ -31,7 +36,9 @@ async function captureCreate(input: SubmitPurchaseInvoiceInput, grItems: ReturnT
   const tx = {
     $queryRaw: vi.fn(async () => []),
     party: { findUnique: vi.fn(async () => ({ id: 'sup-1', isActive: true })) },
+    // Read by the submit (header checks) and by the hard match rules (purchaseInvoiceMatch.ts).
     goodsReceiptItem: { findMany: vi.fn(async () => grItems) },
+    purchaseInvoiceItem: { groupBy: vi.fn(async () => []) },
     inventoryItem: { findMany: vi.fn(async () => [{ id: 'inv-1', accountId: null }]) },
     purchaseInvoice: { create },
   } as unknown as Parameters<typeof submitPurchaseInvoiceInTx>[0];
@@ -73,5 +80,13 @@ describe('submitPurchaseInvoiceInTx document links', () => {
     );
     expect(data.purchaseOrderId).toBeNull();
     expect(data.items.create.map((l: { itemType: string }) => l.itemType)).toEqual(['product', 'service', 'product']);
+  });
+
+  it('stores the STT item and warehouse on a linked line sent without them (E5-R11)', async () => {
+    const data = await captureCreate(
+      { ...base, items: [{ itemName: 'Gabah', quantity: 10, rate: 100, goodsReceiptItemId: 'gri-1' }] },
+      [grItem('gri-1', 'gr-1', null)],
+    );
+    expect(data.items.create[0]).toMatchObject({ inventoryItemId: 'inv-1', warehouseId: 'wh-1', goodsReceiptItemId: 'gri-1' });
   });
 });
