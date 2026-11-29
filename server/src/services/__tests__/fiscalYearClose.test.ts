@@ -207,7 +207,7 @@ describe('runCloseChecklist', () => {
     });
 
     it('refuses an id that is unknown or not baseline-aware', () => {
-      expect(() => baselineCaptureChecks(['inventory-vs-gl'])).toThrow(/not a baseline-aware close check/);
+      expect(() => baselineCaptureChecks(['no-such-check'])).toThrow(/not a baseline-aware close check/);
       expect(() => baselineCaptureChecks(['system-accounts'])).toThrow(/not a baseline-aware close check/);
       expect(baselineCaptureChecks().map((c) => c.id)).toEqual(['ledger-balanced', 'ale-vs-journal', 'non-journal-ale-duplicate', blockCheck.id]);
     });

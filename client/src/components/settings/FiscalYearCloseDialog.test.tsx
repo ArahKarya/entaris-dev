@@ -122,12 +122,40 @@ describe('FiscalYearCloseDialog', () => {
       data: list({
         canClose: false,
         blocking: 1,
-        checks: [{ id: 'inventory-vs-gl', severity: 'block', status: 'fail', count: 1, baselinedCount: 0, items: [{ key: 'x', kind: 'Item', label: 'Beras' }] }],
+        checks: [{ id: 'no-such-check', severity: 'block', status: 'fail', count: 1, baselinedCount: 0, items: [{ key: 'x', kind: 'Item', label: 'Beras' }] }],
       }),
     });
     renderDialog();
-    const row = await screen.findByTestId('close-check-inventory-vs-gl');
-    expect(within(row).getByText(/inventory-vs-gl/)).toBeInTheDocument();
+    const row = await screen.findByTestId('close-check-no-such-check');
+    expect(within(row).getByText(/no-such-check/)).toBeInTheDocument();
+  });
+
+  it('labels the inventory vs GL check and its notes in the user language', async () => {
+    get.mockResolvedValue({
+      data: list({
+        canClose: false,
+        blocking: 1,
+        warnings: 1,
+        checks: [
+          {
+            id: 'inventory-vs-gl', severity: 'block', status: 'fail', count: 1, baselinedCount: 0,
+            items: [{ key: 'Account:a1', kind: 'Account', label: '1.4.1 Persediaan Bahan Baku', amount: '1000000.00' }],
+          },
+          {
+            id: 'inventory-vs-gl-notes', severity: 'warn', status: 'fail', count: 1, baselinedCount: 0,
+            items: [{ key: 'Account:a2', kind: 'ValuationBaseline', label: '1.4.2 Persediaan Barang Jadi', date: '2097-01-01' }],
+          },
+        ],
+      }),
+    });
+    renderDialog();
+    const block = await screen.findByTestId('close-check-inventory-vs-gl');
+    expect(within(block).getByText(i18n.t('settings:fiscal.checklist.checks.inventory-vs-gl.title'), { exact: false })).toBeInTheDocument();
+    expect(within(block).getByText('1.4.1 Persediaan Bahan Baku')).toBeInTheDocument();
+    const notes = screen.getByTestId('close-check-inventory-vs-gl-notes');
+    expect(notes.className).toMatch(/warning/);
+    expect(within(notes).getByText(i18n.t('settings:fiscal.checklist.checks.inventory-vs-gl-notes.title'), { exact: false })).toBeInTheDocument();
+    expect(within(notes).queryByText(/inventory-vs-gl-notes/)).not.toBeInTheDocument();
   });
 
   it('shows a missing system-account role in the user language, not the server label', async () => {

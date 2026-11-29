@@ -576,6 +576,14 @@
         "ap-subledger": {
           "title": "Payables match invoices",
           "hint": "The Payable balance of this Supplier in the General Ledger differs from its invoices' outstanding amount and opening payable (today's balances). Correct it with a document or a journal; old differences are in the baseline."
+        },
+        "inventory-vs-gl": {
+          "title": "Inventory matches the General Ledger",
+          "hint": "The balance of this inventory account in the General Ledger at year end differs from the inventory book value (delivery notes not invoiced by year end are taken into account). The System Check shows the details; old differences are in the baseline. When an inventory account was moved after year end, only the total is checked."
+        },
+        "inventory-vs-gl-notes": {
+          "title": "Inventory vs General Ledger: notes",
+          "hint": "These per-account figures are not exact at year end because an inventory account was moved afterwards (only the total blocks), or the inventory value is not available before the date shown (start of the value book)."
         }
       },
       "roles": {
