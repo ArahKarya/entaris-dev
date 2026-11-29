@@ -9,12 +9,14 @@ import { NumberInput } from '@/components/ui/number-input';
 import { Input } from '@/components/ui/input';
 import { Button } from '@/components/ui/button';
 import { Checkbox } from '@/components/ui/checkbox';
-import { formatRupiah } from '@/lib/format';
+import { formatNumber, formatRupiah } from '@/lib/format';
 import { cn } from '@/lib/utils';
 import { OptionPicker, type PickerOption } from '@/components/purchase-cash/OptionPicker';
 import { WarehouseField } from '@/components/purchase-cash/WarehouseField';
-import type { InvoiceItem, LineCalc } from './invoice-item';
+import { ChoiceCards } from '@/components/inventory/master-data-kit';
+import type { BillingMode, InvoiceItem, LineCalc } from './invoice-item';
 import { accountAllowed, type LandedPlan } from './invoice-line-accounts';
+import { billingModeOf, partialClosesLine, receiptBillingIssue } from './receipt-billing';
 
 interface InventoryOption {
   id: string;
@@ -218,6 +220,10 @@ export function InvoiceLineEditor({
                 </Cell>
               </div>
 
+              {fromStt && !isService && (
+                <ReceiptBillingField item={item} n={n} onMode={(mode) => onUpdate(idx, 'billingMode', mode)} />
+              )}
+
               {needsAccount && (
                 <LineAccountField
                   item={item}
@@ -250,6 +256,8 @@ export function InvoiceLineEditor({
                         inputMode="decimal"
                         value={item.refaksi || ''}
                         onChange={(e) => onUpdate(idx, 'refaksi', Number(e.target.value))}
+                        // A partial billing bills the physical quantity; refaksi belongs on the closing one (E5-R12).
+                        disabled={fromStt && billingModeOf(item) === 'partial' && item.refaksi === 0}
                         placeholder="0"
                         className={numCls}
                       />
@@ -313,6 +321,44 @@ export function InvoiceLineEditor({
         })}
       </ul>
     </section>
+  );
+}
+
+interface ReceiptBillingFieldProps {
+  item: InvoiceItem;
+  n: number;
+  onMode: (mode: BillingMode) => void;
+}
+
+/** Partial or closing billing of an STT line, with what is left to bill on it (E5-R12). */
+function ReceiptBillingField({ item, n, onMode }: ReceiptBillingFieldProps) {
+  const { t } = useTranslation('purchasing');
+  const mode = billingModeOf(item);
+  const issue = receiptBillingIssue(item);
+  const remainder = item.receiptRemainder;
+  const qty = (v: number) => formatNumber(v, { maxDecimals: 3 });
+  return (
+    <div className="grid grid-cols-1 gap-2 sm:grid-cols-2 sm:items-center">
+      <ChoiceCards<BillingMode>
+        label={t('lineEditor.billing.modeRow', { n })}
+        value={mode}
+        onChange={onMode}
+        options={[
+          { value: 'final', label: t('lineEditor.billing.final'), hint: t('lineEditor.billing.finalHint') },
+          { value: 'partial', label: t('lineEditor.billing.partial'), hint: t('lineEditor.billing.partialHint') },
+        ]}
+      />
+      <div className="space-y-0.5 text-xs" aria-live="polite">
+        {remainder != null && (
+          <p className="text-muted-foreground">{t('lineEditor.billing.remainder', { qty: qty(remainder), unit: item.unit })}</p>
+        )}
+        {issue === 'overRemainder' && remainder != null && (
+          <p className="font-medium text-danger-text">{t('lineEditor.billing.overRemainder', { qty: qty(remainder), unit: item.unit })}</p>
+        )}
+        {issue === 'partialRefaksi' && <p className="font-medium text-danger-text">{t('lineEditor.billing.partialRefaksi')}</p>}
+        {!issue && partialClosesLine(item) && <p className="text-muted-foreground">{t('lineEditor.billing.partialCloses')}</p>}
+      </div>
+    </div>
   );
 }
 

@@ -171,7 +171,7 @@
   },
   "src/components/PurchaseInvoiceModal.tsx": {
     "@typescript-eslint/no-explicit-any": {
-      "count": 13
+      "count": 8
     }
   },
   "src/components/PurchaseOrderDetailDrawer.tsx": {

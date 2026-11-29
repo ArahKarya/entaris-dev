@@ -115,6 +115,20 @@ describe('toPurchaseInvoicePrefill', () => {
     expect(prefill.items[1]).toMatchObject({ warehouseId: '', goodsReceiptItemId: null });
   });
 
+  it('carries the billing mode of a queued STT line; empty = final (E5-R12)', () => {
+    const rows = [
+      { ...items[0], goodsReceiptItemId: 'gri-1', billingMode: 'partial' },
+      { ...items[0], goodsReceiptItemId: 'gri-2', billingMode: null },
+      { ...items[1] },
+    ];
+    const prefill = toPurchaseInvoicePrefill({ items: rows }, { keepLinks: true, newId: () => 'x' });
+    expect(prefill.items[0]).toMatchObject({ goodsReceiptItemId: 'gri-1', billingMode: 'partial' });
+    expect(prefill.items[1]).toMatchObject({ goodsReceiptItemId: 'gri-2', billingMode: 'final' });
+    expect(prefill.items[2]).not.toHaveProperty('billingMode');
+    const edit = toPurchaseInvoicePrefill({ items: rows }, { keepLinks: false, newId: () => 'x' });
+    expect(edit.items[0]).not.toHaveProperty('billingMode');
+  });
+
   it('uses the stored service type even when the line has a quantity', () => {
     const rows = [{ itemName: 'Jasa bongkar', itemType: 'service', quantity: '3', timbanganDiterima: '3', rate: '10000' }];
     const prefill = toPurchaseInvoicePrefill({ items: rows }, { keepLinks: false, newId: () => 'x' });

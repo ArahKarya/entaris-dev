@@ -30,6 +30,8 @@ export interface PurchaseInvoiceItemRow {
   timbanganDiterima?: Money | null;
   nomorMobil?: string | null;
   goodsReceiptItemId?: string | null;
+  /** Payload of a queued invoice: partial or final billing of the STT line (E5-R12). */
+  billingMode?: string | null;
   accountId?: string | null;
   isLandedCost?: boolean | null;
 }
@@ -137,6 +139,7 @@ export interface PurchaseInvoicePrefillItem {
   potonganItem: number;
   nomorMobil: string;
   goodsReceiptItemId?: string | null;
+  billingMode?: 'partial' | 'final';
   accountId: string;
   isLandedCost: boolean;
 }
@@ -198,7 +201,11 @@ export function toPurchaseInvoicePrefill(
       accountId: it.inventoryItemId || it.goodsReceiptItemId ? '' : (it.accountId ?? ''),
       isLandedCost: !it.inventoryItemId && !it.goodsReceiptItemId && it.isLandedCost === true,
     };
-    return keepLinks ? { ...item, goodsReceiptItemId: it.goodsReceiptItemId ?? null } : item;
+    if (!keepLinks) return item;
+    // A queued STT line keeps its billing mode; an empty one is the final billing, as the server reads it.
+    return it.goodsReceiptItemId
+      ? { ...item, goodsReceiptItemId: it.goodsReceiptItemId, billingMode: it.billingMode === 'partial' ? 'partial' : 'final' }
+      : { ...item, goodsReceiptItemId: null };
   });
   return {
     date: isoDay(source.date),

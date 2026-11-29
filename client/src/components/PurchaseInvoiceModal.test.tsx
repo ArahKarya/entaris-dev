@@ -102,3 +102,79 @@ describe('PurchaseInvoiceModal — akun baris jasa (E5-R10)', () => {
     expect(sentInvoice()).toMatchObject({ biayaLain: 25_000, biayaLainAccountId: null });
   });
 });
+
+describe('PurchaseInvoiceModal — tagihan bertahap (E5-R12)', () => {
+  // STT 1.000 kg, 600 kg already billed partially: 400 kg left to bill.
+  const pending = [
+    {
+      id: 'gr-1',
+      sttNumber: 'STT-202611-0001',
+      date: '2026-11-02',
+      billingStatus: 'Partial',
+      items: [{ id: 'gri-1', itemName: 'Gabah', inventoryItemId: 'gabah', warehouseId: 'wh-1', unit: 'Kg', quantity: '1000', unbilledQty: '400', billingStatus: 'Partial' }],
+    },
+  ];
+
+  beforeEach(() => {
+    const base = get.getMockImplementation()!;
+    get.mockImplementation(async (url: string, ...rest: unknown[]) =>
+      url.startsWith('/goods-receipts/pending') ? { data: { data: pending } } : base(url, ...rest),
+    );
+  });
+
+  async function pickReceipt() {
+    renderModal([defaultItem()]);
+    fireEvent.click(await screen.findByRole('checkbox', { name: /Buat dari STT/ }));
+    const option = await screen.findByRole('checkbox', { name: /STT-202611-0001/ });
+    expect(screen.getByText('Gabah: sisa 400 dari 1.000 Kg')).toBeInTheDocument();
+    expect(screen.getByText('Ditagih Sebagian')).toBeInTheDocument();
+    fireEvent.click(option);
+    fireEvent.change(screen.getByLabelText('Harga per unit baris 1'), { target: { value: '5000' } });
+  }
+
+  it('memuat sisa sebagai qty dan mengirim tagihan penutup secara default', async () => {
+    await pickReceipt();
+    expect(screen.getByLabelText('Diterima (kg) *')).toHaveValue(400);
+    expect(screen.getByText('Sisa belum ditagih: 400 Kg')).toBeInTheDocument();
+    expect(screen.getByRole('radio', { name: /Tagihan penutup/ })).toBeChecked();
+    await waitFor(() => expect(saveButton()).toBeEnabled());
+    fireEvent.click(saveButton());
+
+    await waitFor(() => expect(sentInvoice()).toBeDefined());
+    expect(sentInvoice().items[0]).toMatchObject({ goodsReceiptItemId: 'gri-1', quantity: 400, billingMode: 'final' });
+  });
+
+  it('tagihan bertahap: mengirim mode partial dengan qty sebagian', async () => {
+    await pickReceipt();
+    fireEvent.click(screen.getByRole('radio', { name: /Tagihan bertahap/ }));
+    fireEvent.change(screen.getByLabelText('Diterima (kg) *'), { target: { value: '150' } });
+    // The debounced match preview passes the mode on, so a partial billing is not a quantity variance.
+    await waitFor(() =>
+      expect(post).toHaveBeenCalledWith('/purchase/invoices/match-preview', {
+        items: [expect.objectContaining({ goodsReceiptItemId: 'gri-1', quantity: 150, billingMode: 'partial' })],
+      }),
+    );
+    await waitFor(() => expect(saveButton()).toBeEnabled());
+    fireEvent.click(saveButton());
+
+    await waitFor(() => expect(sentInvoice()).toBeDefined());
+    expect(sentInvoice().items[0]).toMatchObject({ goodsReceiptItemId: 'gri-1', quantity: 150, billingMode: 'partial', refaksi: null });
+  });
+
+  it('qty di atas sisa mengunci simpan', async () => {
+    await pickReceipt();
+    fireEvent.change(screen.getByLabelText('Diterima (kg) *'), { target: { value: '450' } });
+    expect(await screen.findByText('Qty melebihi sisa belum ditagih (400 Kg).')).toBeInTheDocument();
+    expect(screen.getByText('Periksa qty dan jenis tagihan baris dari STT.')).toBeInTheDocument();
+    expect(saveButton()).toBeDisabled();
+  });
+
+  it('beralih ke bertahap menghapus refaksi; refaksi hanya di tagihan penutup', async () => {
+    await pickReceipt();
+    fireEvent.change(screen.getByLabelText('Refaksi (kg)'), { target: { value: '20' } });
+    expect(screen.getByLabelText('Diterima (kg) *')).toHaveValue(400);
+    fireEvent.click(screen.getByRole('radio', { name: /Tagihan bertahap/ }));
+    expect(screen.getByLabelText('Refaksi (kg)')).toHaveValue(null);
+    expect(screen.getByLabelText('Refaksi (kg)')).toBeDisabled();
+  });
+});

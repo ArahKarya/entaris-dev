@@ -10,7 +10,7 @@ import { NumberInput } from '@/components/ui/number-input';
 import { Button } from '@/components/ui/button';
 import { Checkbox } from '@/components/ui/checkbox';
 import { Textarea } from '@/components/ui/textarea';
-import { Field, DateInput, ConfirmDialog } from '@/components/shared';
+import { Field, DateInput, ConfirmDialog, StatusBadge } from '@/components/shared';
 import { FormDialog } from './purchase-cash/FormDialog';
 import { OptionPicker } from './purchase-cash/OptionPicker';
 import { usePartyPicker } from '@/hooks/usePartyPicker';
@@ -22,6 +22,14 @@ import { useMatchPreview } from './purchase/useMatchPreview';
 import { hasMatchVariance, MATCH_OVERRIDE_REASON_MIN, softVarianceCount } from './purchase/three-way-match';
 import { cap } from '@/lib/permissions';
 import { accountAllowed, linePayloadAccount, linesMissingAccount, planLandedCost } from './purchase/invoice-line-accounts';
+import {
+  billingModePayload,
+  receiptBillingIssue,
+  receiptLineRemainder,
+  receiptLinesToItems,
+  withBillingMode,
+  type PendingReceipt,
+} from './purchase/receipt-billing';
 
 const MAX_ATTACHMENTS = 5;
 const MAX_FILE_SIZE = 5 * 1024 * 1024;
@@ -99,11 +107,11 @@ const PurchaseInvoiceModal: React.FC<PurchaseInvoiceModalProps> = ({ isOpen, onC
   );
   const allowedAccountIds = useMemo(() => (accountOptions ? new Set(accountOptions.map((o) => o.value)) : null), [accountOptions]);
 
-  // Pending STTs (sudah submit, belum di-invoice, non-legacy) untuk supplier
-  // yang dipilih. Dipakai oleh toggle "Dari STT/BPB" untuk pre-fill items.
+  // Pending STTs (submitted, something left to bill, non-legacy) of the chosen supplier, each line
+  // with its remainder (E5-R12). Used by the "Dari STT/BPB" toggle to prefill items.
   const { data: pendingSTTs } = useQuery({
     queryKey: ['stt-pending', partyId],
-    queryFn: async () => {
+    queryFn: async (): Promise<PendingReceipt[]> => {
       if (!partyId) return [];
       const res = await api.get(`/goods-receipts/pending?partyId=${partyId}`);
       return res.data.data ?? res.data ?? [];
@@ -116,38 +124,15 @@ const PurchaseInvoiceModal: React.FC<PurchaseInvoiceModalProps> = ({ isOpen, onC
   // (mis. beberapa rit dari supplier yang sama pada tanggal berdekatan).
   const [selectedSTTIds, setSelectedSTTIds] = useState<Set<string>>(new Set());
 
-  const sttLinesOf = (stt: any): InvoiceItem[] =>
-    (stt.items ?? []).map((line: any) => ({
-      id: crypto.randomUUID(),
-      itemType: 'material',
-      itemName: line.itemName,
-      inventoryItemId: line.inventoryItemId ?? '',
-      warehouseId: line.warehouseId ?? '',
-      description: line.description ?? '',
-      unit: line.unit ?? 'Kg',
-      kualitas: '',
-      refaksi: 0,
-      timbanganTruk: 0,
-      timbanganDiterima: Number(line.quantity),
-      rate: 0, // user fill harga aktual di sini
-      taxPct: 0,
-      pphPct: 0,
-      potonganItem: 0,
-      nomorMobil: stt.nomorMobil ?? '',
-      goodsReceiptItemId: line.id,
-      accountId: '',
-      isLandedCost: false,
-    }));
-
   // Toggle satu STT: tambah/hapus baris-barisnya dari daftar item,
   // tanpa mengganggu STT lain yang sudah dicentang lebih dulu.
   const toggleSTT = (sttId: string) => {
-    const stt = (pendingSTTs ?? []).find((s: any) => s.id === sttId);
+    const stt = (pendingSTTs ?? []).find((s) => s.id === sttId);
     if (!stt) return;
     // Updaters stay pure (StrictMode runs them twice in dev): decide once,
     // then update both states; adding skips STT lines already present.
     const wasSelected = selectedSTTIds.has(sttId);
-    const grItemIds = new Set((stt.items ?? []).map((l: any) => l.id));
+    const grItemIds = new Set((stt.items ?? []).map((l) => l.id));
     setSelectedSTTIds((prev) => {
       const next = new Set(prev);
       if (wasSelected) next.delete(sttId);
@@ -163,7 +148,7 @@ const PurchaseInvoiceModal: React.FC<PurchaseInvoiceModalProps> = ({ isOpen, onC
       const base = cur.filter(
         (i) => (i.goodsReceiptItemId || i.itemName || i.rate > 0) && !(i.goodsReceiptItemId && grItemIds.has(i.goodsReceiptItemId)),
       );
-      return [...base, ...sttLinesOf(stt)];
+      return [...base, ...receiptLinesToItems(stt)];
     });
   };
 
@@ -240,6 +225,11 @@ const PurchaseInvoiceModal: React.FC<PurchaseInvoiceModalProps> = ({ isOpen, onC
   const removeItem = (i: number) => setItems(items.filter((_, idx) => idx !== i));
   const updateItem = (i: number, field: keyof InvoiceItem, value: any) => {
     const next = [...items];
+    if (field === 'billingMode') {
+      next[i] = withBillingMode(next[i], value);
+      setItems(next);
+      return;
+    }
     next[i] = { ...next[i], [field]: value };
     // Auto-derive timbanganDiterima when refaksi/timbanganTruk change
     if (field === 'timbanganTruk' || field === 'refaksi') {
@@ -313,6 +303,8 @@ const PurchaseInvoiceModal: React.FC<PurchaseInvoiceModalProps> = ({ isOpen, onC
   const missingAccountLines = linesMissingAccount(items, landed.kinds, allowedAccountIds);
   const biayaLainAccountMissing = landed.biayaLainNeedsAccount && !accountAllowed(biayaLainAccountId, allowedAccountIds);
   const accountsIncomplete = missingAccountLines.length > 0 || biayaLainAccountMissing || landed.unspreadable;
+  // STT lines the server would refuse: above the remainder, or refaksi on a partial billing (E5-R12).
+  const hasBillingIssue = items.some((i) => receiptBillingIssue(i) !== null);
 
   // Payload builder shared by submit and the live three-way match preview.
   const payloadItems = items.map((i, idx) => ({
@@ -334,6 +326,7 @@ const PurchaseInvoiceModal: React.FC<PurchaseInvoiceModalProps> = ({ isOpen, onC
     timbanganDiterima: i.timbanganDiterima || null,
     nomorMobil: i.nomorMobil?.trim() || null,
     goodsReceiptItemId: i.goodsReceiptItemId || null,
+    ...billingModePayload(i),
     ...linePayloadAccount(i, landed.kinds[idx]),
   }));
   const matchItems = payloadItems.map((i) => ({
@@ -345,6 +338,7 @@ const PurchaseInvoiceModal: React.FC<PurchaseInvoiceModalProps> = ({ isOpen, onC
     discount: i.discount,
     potonganItem: i.potonganItem,
     goodsReceiptItemId: i.goodsReceiptItemId,
+    billingMode: i.billingMode,
   }));
   const matchQuery = useMatchPreview(isOpen ? matchItems : null);
   const [confirmVariance, setConfirmVariance] = useState(false);
@@ -379,6 +373,7 @@ const PurchaseInvoiceModal: React.FC<PurchaseInvoiceModalProps> = ({ isOpen, onC
     allRowsValid &&
     !hasOrphanInventory &&
     !accountsIncomplete &&
+    !hasBillingIssue &&
     grandTotal > 0 &&
     !overrideReasonMissing &&
     !mutation.isPending;
@@ -400,11 +395,13 @@ const PurchaseInvoiceModal: React.FC<PurchaseInvoiceModalProps> = ({ isOpen, onC
                 ? t('invoiceForm.footerTotal', { amount: formatRupiah(grandTotal) })
                 : hasOrphanInventory
                   ? t('invoiceForm.footerOrphan')
-                  : landed.unspreadable
-                    ? t('invoiceForm.footerLandedNoBasis')
-                    : accountsIncomplete && allRowsValid
-                      ? t('invoiceForm.footerAccount')
-                      : t('invoiceForm.footerIncomplete')}
+                  : hasBillingIssue
+                    ? t('invoiceForm.footerBilling')
+                    : landed.unspreadable
+                      ? t('invoiceForm.footerLandedNoBasis')
+                      : accountsIncomplete && allRowsValid
+                        ? t('invoiceForm.footerAccount')
+                        : t('invoiceForm.footerIncomplete')}
             </p>
             <div className="flex flex-col-reverse gap-2 sm:flex-row">
               <Button variant="outline" className="h-11 sm:h-9" onClick={onClose} disabled={mutation.isPending}>
@@ -459,16 +456,30 @@ const PurchaseInvoiceModal: React.FC<PurchaseInvoiceModalProps> = ({ isOpen, onC
                       aria-label={t('invoiceForm.pendingReceipts')}
                       className="max-h-40 space-y-1 overflow-y-auto pr-1"
                     >
-                      {(pendingSTTs ?? []).map((s: any) => (
+                      {(pendingSTTs ?? []).map((s) => (
                         <li key={s.id}>
-                          <label className="flex min-h-11 cursor-pointer items-center gap-2 rounded bg-card px-2 py-1.5 text-xs text-foreground hover:bg-accent sm:min-h-0">
-                            <Checkbox checked={selectedSTTIds.has(s.id)} onCheckedChange={() => toggleSTT(s.id)} />
-                            <span className="flex-1">
-                              {t('invoiceForm.receiptOption', {
-                                number: s.sttNumber,
-                                date: new Date(s.date).toLocaleDateString(LOCALE),
-                                count: s.items?.length ?? 0,
-                              })}
+                          <label className="flex min-h-11 cursor-pointer items-start gap-2 rounded bg-card px-2 py-1.5 text-xs text-foreground hover:bg-accent sm:min-h-0">
+                            <Checkbox className="mt-0.5" checked={selectedSTTIds.has(s.id)} onCheckedChange={() => toggleSTT(s.id)} />
+                            <span className="min-w-0 flex-1 space-y-0.5">
+                              <span className="flex flex-wrap items-center gap-1.5">
+                                {t('invoiceForm.receiptOption', {
+                                  number: s.sttNumber,
+                                  date: new Date(s.date).toLocaleDateString(LOCALE),
+                                  count: s.items?.length ?? 0,
+                                })}
+                                {s.billingStatus === 'Partial' && <StatusBadge status="Partial" docType="goods_receipt" />}
+                              </span>
+                              {/* What is left to bill per STT line (E5-R12). */}
+                              {(s.items ?? []).map((l) => (
+                                <span key={l.id} className="block text-muted-foreground">
+                                  {t('invoiceForm.receiptLineRemainder', {
+                                    item: l.itemName ?? '—',
+                                    remainder: formatNumber(receiptLineRemainder(l), { maxDecimals: 3 }),
+                                    quantity: formatNumber(Number(l.quantity), { maxDecimals: 3 }),
+                                    unit: l.unit ?? '',
+                                  })}
+                                </span>
+                              ))}
                             </span>
                           </label>
                         </li>
