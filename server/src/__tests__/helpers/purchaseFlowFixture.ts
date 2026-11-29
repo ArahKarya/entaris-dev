@@ -142,6 +142,10 @@ export interface InvoiceLineInput {
   itemId?: string | null;
   warehouseId?: string | null;
   unit?: string;
+  /** E5-R12: partial / final billing of the STT line; not sent when undefined (an old payload = final). */
+  billingMode?: 'partial' | 'final' | null;
+  /** Refaksi in kg (only a final billing may carry it); not sent when undefined. */
+  refaksi?: number;
 }
 
 /** The create payload of a PI billing the given STT lines (no tax), from Supplier A unless `partyId` is given. */
@@ -155,6 +159,8 @@ export function invoicePayload(w: PurchaseFlowWorld, input: { day: string; lines
       warehouseId: l.warehouseId === undefined ? w.warehouse.id : l.warehouseId,
       quantity: l.qty, unit: l.unit ?? w.item.unit, rate: l.rate, discount: l.discount ?? 0, taxPct: 0, pphPct: 0,
       ...(l.potonganItem === undefined ? {} : { potonganItem: l.potonganItem }),
+      ...(l.billingMode === undefined ? {} : { billingMode: l.billingMode }),
+      ...(l.refaksi === undefined ? {} : { refaksi: l.refaksi }),
       goodsReceiptItemId: l.goodsReceiptItemId,
     })),
   };

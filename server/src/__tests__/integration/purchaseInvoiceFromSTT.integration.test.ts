@@ -397,7 +397,7 @@ d('PI from STT — Phase 3 flow', () => {
           userId,
         );
 
-        // Second PI on same STT line → reject
+        // Second PI on same STT line → reject: the first closed it (E5-R12)
         await expect(submitPurchaseInvoiceInTx(
           tx,
           {
@@ -410,7 +410,7 @@ d('PI from STT — Phase 3 flow', () => {
             }],
           },
           userId,
-        )).rejects.toThrow(/sudah di-invoice/i);
+        )).rejects.toMatchObject({ code: 'PI_RECEIPT_LINE_BILLED' });
 
         throw new RollbackSentinel();
       }, { timeout: 30000 });

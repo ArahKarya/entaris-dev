@@ -21,6 +21,9 @@ import { BusinessError } from '../utils/errors';
 /** Error code (400): the STT line has nothing left to bill. */
 export const PI_RECEIPT_LINE_BILLED = 'PI_RECEIPT_LINE_BILLED';
 
+/** Error code (400): a partial billing line carries refaksi (only a final billing may, decision #13). */
+export const PI_PARTIAL_REFAKSI = 'PI_PARTIAL_REFAKSI';
+
 /** Error code (400): one invoice links the same STT line on more than one of its lines. */
 export const PI_DUPLICATE_RECEIPT_LINE = 'PI_DUPLICATE_RECEIPT_LINE';
 export const PI_DUPLICATE_RECEIPT_LINE_MESSAGE = 'Satu baris STT hanya boleh ditagih oleh satu baris Invoice.';
@@ -112,15 +115,30 @@ export function assertNoRepeatedReceiptLine(items: readonly { goodsReceiptItemId
   }
 }
 
+/** Throws PI_RECEIPT_LINE_BILLED when the STT line has no remainder left to bill. */
+export function assertReceiptLineOpen(line: ReceiptLineQuantities): void {
+  if (unbilledRemainder(line).lte(0)) {
+    throw new BusinessError('Baris STT ini sudah tidak punya sisa yang bisa ditagih.', PI_RECEIPT_LINE_BILLED);
+  }
+}
+
+/**
+ * Throws PI_PARTIAL_REFAKSI when a partial billing line carries refaksi: a partial billing bills the
+ * physical quantity, a weight deduction belongs on the final billing that closes the line (#13).
+ */
+export function assertPartialWithoutRefaksi(items: readonly { billingMode?: BillingMode | null; refaksi?: number | null }[]): void {
+  if (items.some((l) => l.billingMode === 'partial' && (l.refaksi ?? 0) > 0)) {
+    throw new BusinessError('Refaksi hanya boleh pada tagihan penutup, bukan tagihan bertahap.', PI_PARTIAL_REFAKSI);
+  }
+}
+
 /**
  * What one invoice line billing an STT line covers and reverses. Throws PI_RECEIPT_LINE_BILLED
  * when the STT line has no remainder.
  */
 export function planReceiptBilling(input: ReceiptBillingInput): ReceiptBillingPlan {
+  assertReceiptLineOpen(input);
   const remainder = unbilledRemainder(input);
-  if (remainder.lte(0)) {
-    throw new BusinessError('Baris STT ini sudah tidak punya sisa yang bisa ditagih.', PI_RECEIPT_LINE_BILLED);
-  }
   const billedQty = input.billedQty.toDecimalPlaces(QTY_DP, Decimal.ROUND_HALF_UP);
   if (billedQty.lte(0)) {
     throw new Error('planReceiptBilling: billed quantity must be above 0');

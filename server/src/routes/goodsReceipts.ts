@@ -58,7 +58,7 @@ router.get('/', async (req, res) => {
   }
 });
 
-// GET /pending: for PI modal to pick STT not yet invoiced
+// GET /pending: for PI modal to pick STT with something left to bill (Unbilled or Partial, E5-R12)
 router.get('/pending', async (req, res) => {
   try {
     const { partyId } = req.query;
@@ -69,7 +69,7 @@ router.get('/pending', async (req, res) => {
       where: {
         partyId,
         status: 'Submitted',
-        invoiceId: null,
+        billingStatus: { not: 'Billed' },
         isLegacyBackfill: false,
         // STT barang titipan (repros) tidak pernah di-invoice ke PI.
         isCustomerOwned: false,

@@ -2,7 +2,8 @@
  * Three-way match (PO ↔ STT ↔ Faktur Pembelian) — pure, non-blocking.
  *
  * Per purchase-invoice line:
- *  - qty: invoice qty vs the linked STT line's received qty; and, when the STT
+ *  - qty: invoice qty vs the linked STT line's received qty (a partial billing, E5-R12, may bill
+ *    less without a difference); and, when the STT
  *    line fulfils a PO line, the invoice qty summed per PO line, plus what other
  *    active invoices already billed on it (`otherBilledQty`), vs ordered qty
  *    (over-billing only — billing less than ordered is normal for partial receipts).
@@ -52,6 +53,8 @@ export interface MatchLineInput {
   poUnitPrice: number | null;
   /** Qty of this PO line on other active invoices (same value on every line of the PO line); 0 when absent. */
   otherBilledQty?: number | null;
+  /** E5-R12: 'partial' bills part of the STT line, so a quantity below receiptQty is no difference. */
+  billingMode?: 'partial' | 'final' | null;
 }
 
 export type MatchLineStatus = 'match' | 'qty' | 'price' | 'qty_price' | 'unlinked';
@@ -128,7 +131,7 @@ export function computeThreeWayMatch(
       const ref = round(l.receiptQty, 3);
       qtyDiff = round(invoiceQty - ref, 3);
       qtyDiffPct = pctOf(qtyDiff, ref);
-      qtyBad = exceedsTolerance(qtyDiff, ref, tolerance.qtyPct, QTY_EPS);
+      qtyBad = exceedsTolerance(qtyDiff, ref, tolerance.qtyPct, QTY_EPS) && !(l.billingMode === 'partial' && qtyDiff < 0);
     }
 
     let overOrderedQty: number | null = null;

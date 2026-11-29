@@ -5,6 +5,7 @@ import {
   PI_MATCH_APPROVAL_NOTE_REQUIRED,
   PI_MATCH_OVERRIDE_REQUIRED,
   PI_QTY_OVER_RECEIPT,
+  PI_RECEIPT_LEGACY_BACKFILL,
   assertWithinUnbilled,
   resolveMatchOverride,
   softVariancesOf,
@@ -13,10 +14,12 @@ import {
   type ReceiptLineForMatch,
 } from '../purchaseInvoiceMatch';
 import { computeThreeWayMatch, type MatchLineInput } from '../threeWayMatch';
+import { PI_PARTIAL_REFAKSI, PI_RECEIPT_LINE_BILLED, assertPartialWithoutRefaksi } from '../purchaseBilling';
 
 const stt = (over: Partial<ReceiptLineForMatch> = {}): ReceiptLineForMatch => ({
   id: 'gri-1', sttNumber: 'STT-1', itemName: 'Gabah', inventoryItemId: 'gabah', warehouseId: 'wh-1',
-  warehouseName: 'Gudang 1', quantity: new Decimal(10_000), unit: 'kg', billedQty: new Decimal(0), ...over,
+  warehouseName: 'Gudang 1', quantity: new Decimal(10_000), unit: 'kg', qtyInvoiced: new Decimal(0), qtyReturnedUnbilled: new Decimal(0),
+  isLegacyBackfill: false, ...over,
 });
 const receipts = (...rows: ReceiptLineForMatch[]) => new Map(rows.map((r) => [r.id, r]));
 const line = (over: Record<string, unknown> = {}) => ({ itemName: 'Gabah', quantity: 10_000, goodsReceiptItemId: 'gri-1', ...over });
@@ -59,8 +62,15 @@ describe('resolveLinkedLines', () => {
 });
 
 describe('unbilledQtyOf / assertWithinUnbilled', () => {
-  it('is the quantity less what active invoices already bill', () => {
-    expect(unbilledQtyOf(stt({ billedQty: new Decimal(4_000) })).toNumber()).toBe(6_000);
+  it('is the quantity less what active invoices cover and what was returned straight from the STT (E5-R12)', () => {
+    expect(unbilledQtyOf(stt({ qtyInvoiced: new Decimal(4_000) })).toNumber()).toBe(6_000);
+    expect(unbilledQtyOf(stt({ qtyInvoiced: new Decimal(4_000), qtyReturnedUnbilled: new Decimal(1_000) })).toNumber()).toBe(5_000);
+  });
+
+  it('a partial billing of 600 leaves 400: 400 passes, 401 is refused', () => {
+    const after600 = receipts(stt({ quantity: new Decimal(1_000), qtyInvoiced: new Decimal(600) }));
+    expect(() => assertWithinUnbilled([line({ quantity: 400 })], after600)).not.toThrow();
+    expect(codeOf(() => assertWithinUnbilled([line({ quantity: 401 })], after600))).toBe(PI_QTY_OVER_RECEIPT);
   });
 
   it('accepts the full remainder and refuses more (PI 11.000 on STT 10.000)', () => {
@@ -80,8 +90,19 @@ describe('unbilledQtyOf / assertWithinUnbilled', () => {
     expect(codeOf(() => assertWithinUnbilled([line({ quantity: 9999.8006 })], receipt))).toBe(PI_QTY_OVER_RECEIPT);
   });
 
-  it('refuses any quantity on a line already billed in full', () => {
-    expect(codeOf(() => assertWithinUnbilled([line({ quantity: 1 })], receipts(stt({ billedQty: new Decimal(10_000) }))))).toBe(PI_QTY_OVER_RECEIPT);
+  it('refuses any quantity on a line already billed in full with PI_RECEIPT_LINE_BILLED', () => {
+    expect(codeOf(() => assertWithinUnbilled([line({ quantity: 1 })], receipts(stt({ qtyInvoiced: new Decimal(10_000) }))))).toBe(PI_RECEIPT_LINE_BILLED);
+  });
+
+  it('refuses a legacy backfill STT line, which never accrued (its goods came in through the old invoice)', () => {
+    expect(codeOf(() => assertWithinUnbilled([line({ quantity: 1 })], receipts(stt({ isLegacyBackfill: true }))))).toBe(PI_RECEIPT_LEGACY_BACKFILL);
+  });
+});
+
+describe('assertPartialWithoutRefaksi (owner decision #13)', () => {
+  it('refuses refaksi on a partial billing, allows it on a final or empty mode', () => {
+    expect(codeOf(() => assertPartialWithoutRefaksi([{ billingMode: 'partial', refaksi: 20 }]))).toBe(PI_PARTIAL_REFAKSI);
+    expect(() => assertPartialWithoutRefaksi([{ billingMode: 'partial', refaksi: 0 }, { billingMode: 'final', refaksi: 20 }, { refaksi: 5 }])).not.toThrow();
   });
 });
 
@@ -111,6 +132,15 @@ describe('softVariancesOf', () => {
 
   it('a qty below the STT (refaksi) is no soft variance', () => {
     expect(softVariancesOf(computeThreeWayMatch([matchLine({ invoiceQty: 95 })]))).toEqual([]);
+  });
+
+  it('a partial billing below the STT is no quantity difference; a final one is still shown (E5-R12)', () => {
+    const r = computeThreeWayMatch([
+      matchLine({ key: 'p', invoiceQty: 60, billingMode: 'partial' }),
+      matchLine({ key: 'f', invoiceQty: 60, billingMode: 'final', poItemId: 'poi2' }),
+      matchLine({ key: 'over', invoiceQty: 110, receiptQty: 100, orderedQty: 200, billingMode: 'partial', poItemId: 'poi3' }),
+    ]);
+    expect(r.lines.map((l) => l.status)).toEqual(['match', 'qty', 'qty']);
   });
 });
 

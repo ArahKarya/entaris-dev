@@ -283,6 +283,9 @@ const PurchaseInvoiceItemSchema = InvoiceItemSchema.extend({
   // Link ke baris STT/BPB. Kalau di-set: stok TIDAK dibuat ulang oleh PI
   // (STT yang sudah create). PI hanya post AP + variance harga.
   goodsReceiptItemId: z.string().uuid().nullable().optional(),
+  // E5-R12: partial or final billing of the linked STT line; empty = final (owner decision #13).
+  // Ignored on a line without goodsReceiptItemId.
+  billingMode: z.enum(['partial', 'final']).nullable().optional(),
   // E5-R10: a line without item and STT that is landed cost (spread over the STT lines) rather
   // than posted to its own accountId. Accepted, not yet used by the submit (7.7a2).
   isLandedCost: z.boolean().optional(),

@@ -94,8 +94,9 @@ router.get('/summary', async (req, res) => {
 
 // POST /api/purchase/invoices/match-preview — three-way match (PO ↔ STT ↔
 // faktur) for an unsaved payload, counting what other active invoices already billed on each PO
-// line. On save the hard rules (item and warehouse from the STT, quantity within the unbilled
-// remainder) refuse, and the soft ones (price above the PO tolerance, over-billing a PO line) need
+// line. billingMode is passed on: a partial billing below the STT quantity is not a quantity
+// difference (E5-R12). On save the hard rules (item and warehouse from the STT, quantity within the
+// unbilled remainder) refuse, and the soft ones (price above the PO tolerance, over-billing a PO line) need
 // matchOverrideReason or an approval note (services/purchaseInvoiceMatch.ts).
 const MatchPreviewSchema = z.object({
   items: z
@@ -109,6 +110,7 @@ const MatchPreviewSchema = z.object({
         discount: z.coerce.number().min(0).max(100).nullable().optional(),
         potonganItem: z.coerce.number().min(0).nullable().optional(),
         goodsReceiptItemId: z.string().uuid().nullable().optional(),
+        billingMode: z.enum(['partial', 'final']).nullable().optional(),
       }),
     )
     .max(500),
@@ -165,7 +167,9 @@ router.get('/:id', async (req, res) => {
     let match = null;
     try {
       // The invoice's own lines are in the payload already; other invoices on the same PO lines count.
-      match = await matchPurchaseInvoiceLines(prisma, invoice.items, { excludeInvoiceId: invoice.id });
+      // A stored line that did not close its STT line is a partial billing (E5-R12).
+      const lines = invoice.items.map((it) => ({ ...it, billingMode: it.isFinalBilling ? 'final' as const : 'partial' as const }));
+      match = await matchPurchaseInvoiceLines(prisma, lines, { excludeInvoiceId: invoice.id });
     } catch (err) {
       logger.warn({ err, invoiceId: invoice.id }, 'three-way match failed (ignored)');
     }

@@ -79,7 +79,6 @@ export const PURCHASING_MESSAGES: MessageDictionary = {
   "STT {0} sudah dibatalkan.": "Goods receipt {0} is already cancelled.",
   "STT {0} adalah barang titipan customer (repros). Tidak bisa di-invoice sebagai pembelian.": "Goods receipt {0} is customer consignment (reprocessing) and cannot be invoiced as a purchase.",
   "Supplier baris dari STT {0} berbeda dengan supplier invoice.": "The supplier on goods receipt {0} differs from the invoice supplier.",
-  "Baris STT {0} sudah di-invoice sebelumnya.": "Goods receipt line {0} has already been invoiced.",
   "Item inventori \"{0}\" tidak bisa di-invoice langsung. Buat STT / BPB (Bukti Penerimaan Barang) terlebih dahulu. Invoice hanya bisa di-generate dari STT yang sudah submit. Stok masuk lewat STT, bukan invoice.": "Inventory item \"{0}\" cannot be invoiced directly. Create a goods receipt (STT/BPB) first. Invoices can only be generated from a submitted goods receipt. Stock comes in through the goods receipt, not the invoice.",
   "Hanya PO berstatus Draf yang bisa diajukan.": "Only Draft purchase orders can be submitted.",
   "PO sedang menunggu persetujuan.": "Purchase order is waiting for approval.",
@@ -130,4 +129,6 @@ export const PURCHASING_MESSAGES: MessageDictionary = {
   // partial billing (E5-R12): services/purchaseBilling.ts
   "Baris STT ini sudah tidak punya sisa yang bisa ditagih.": "This goods receipt line has nothing left to bill.",
   "Satu baris STT hanya boleh ditagih oleh satu baris Invoice.": "A goods receipt line can be billed by only one line of an Invoice.",
+  "Refaksi hanya boleh pada tagihan penutup, bukan tagihan bertahap.": "A weight deduction (refaksi) is allowed only on a final billing, not on a partial one.",
+  "STT {0} adalah backfill otomatis dari Invoice lama dan tidak bisa ditagih lagi.": "Goods receipt {0} was created automatically from an old Invoice and cannot be billed again.",
 };
