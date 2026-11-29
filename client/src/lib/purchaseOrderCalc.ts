@@ -63,6 +63,20 @@ export function computePoTotals(items: PoLineInput[], otherCosts = 0): PoTotals 
 }
 
 /** Payment term presets (days); 0 = Tunai. */
+/**
+ * Net unit price of a PO line: estimatedRate less the line discount, before PPN, at 6 dp. Mirrors
+ * server/src/services/purchasing/poPricing.ts poNetUnitPrice (the provisional cost of an STT line).
+ */
+export function poNetPrice(line: { estimatedRate?: number | string | null; discount?: number | string | null }): number {
+  const net = Number(line.estimatedRate ?? 0) * (1 - Number(line.discount ?? 0) / 100);
+  return Number.isFinite(net) ? Math.round(net * 1e6) / 1e6 : 0;
+}
+
+/** Same unit of measure, ignoring case and surrounding spaces (server: poPricing sameUnit). */
+export function sameUnit(a: string, b: string): boolean {
+  return a.trim().toLowerCase() === b.trim().toLowerCase();
+}
+
 export const PAYMENT_TERM_PRESETS = [0, 7, 14, 30, 45, 60] as const;
 
 export function paymentTermLabel(days: number | null | undefined): string {

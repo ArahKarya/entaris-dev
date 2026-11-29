@@ -30,11 +30,11 @@ beforeEach(() => {
   });
 });
 
-const poFor = (item: typeof NEW_ITEM, estimatedRate: number): GoodsReceiptSourcePO => ({
+const poFor = (item: typeof NEW_ITEM, estimatedRate: number, extra: { discount?: number; unit?: string } = {}): GoodsReceiptSourcePO => ({
   id: 'po-1',
   partyId: 'sup-1',
   warehouseId: 'wh-1',
-  items: [{ id: 'poi-1', inventoryItemId: item.id, itemName: item.name, unit: 'Kg', quantity: 1000, qtyReceived: 0, estimatedRate }],
+  items: [{ id: 'poi-1', inventoryItemId: item.id, itemName: item.name, unit: extra.unit ?? 'Kg', quantity: 1000, qtyReceived: 0, estimatedRate, discount: extra.discount ?? 0 }],
 });
 
 function renderModal(po: GoodsReceiptSourcePO) {
@@ -65,13 +65,13 @@ describe('GoodsReceiptModal — Harga perkiraan untuk item baru', () => {
     expect(sentLine()).toMatchObject({ inventoryItemId: 'item-new', quantity: 1000, lockedUnitCost: 12000, purchaseOrderItemId: 'poi-1' });
   });
 
-  it('STT dari PO: Harga perkiraan terisi dari harga PO', async () => {
-    renderModal(poFor(NEW_ITEM, 11500));
+  it('STT dari PO: Harga perkiraan terisi dari harga PO setelah diskon', async () => {
+    renderModal(poFor(NEW_ITEM, 12000, { discount: 5 }));
     const price = await screen.findByLabelText(/Harga perkiraan \/ satuan/);
-    expect(price).toHaveValue(11500);
+    expect(price).toHaveValue(11400);
     submit();
     await waitFor(() => expect(post).toHaveBeenCalledTimes(1));
-    expect(sentLine().lockedUnitCost).toBe(11500);
+    expect(sentLine().lockedUnitCost).toBe(11400);
   });
 
   it('item lama (sudah punya harga rata-rata): kolom tidak muncul, server memakai averageCost', async () => {
@@ -81,5 +81,29 @@ describe('GoodsReceiptModal — Harga perkiraan untuk item baru', () => {
     submit();
     await waitFor(() => expect(post).toHaveBeenCalledTimes(1));
     expect(sentLine().lockedUnitCost).toBe(0);
+  });
+});
+
+describe('GoodsReceiptModal — harga PO bersih untuk baris PO (E5-R8)', () => {
+  it('item lama dari PO berdiskon: kolom Harga PO terisi 5.700 (opsional) dan dikirim sebagai lockedUnitCost', async () => {
+    renderModal(poFor(OLD_ITEM, 6000, { discount: 5 }));
+    const price = await screen.findByLabelText(/Harga PO \/ satuan \(setelah diskon\)/);
+    expect(price).toHaveValue(5700);
+    expect(price).not.toBeRequired();
+    expect(screen.getByText(/Harga PO per Kg setelah diskon, sebelum PPN/)).toBeInTheDocument();
+    submit();
+    await waitFor(() => expect(post).toHaveBeenCalledTimes(1));
+    expect(sentLine()).toMatchObject({ inventoryItemId: 'item-old', lockedUnitCost: 5700, purchaseOrderItemId: 'poi-1' });
+  });
+
+  it('satuan diganti dari satuan PO: harga PO tidak dipakai, server memakai averageCost', async () => {
+    renderModal(poFor(OLD_ITEM, 6_000_000, { discount: 5, unit: 'Ton' }));
+    expect(await screen.findByLabelText(/Harga PO \/ satuan/)).toHaveValue(5_700_000);
+    fireEvent.click(screen.getByRole('combobox', { name: 'Satuan' }));
+    fireEvent.click(await screen.findByRole('option', { name: 'Kg' }));
+    await waitFor(() => expect(screen.queryByLabelText(/Harga PO \/ satuan/)).not.toBeInTheDocument());
+    submit();
+    await waitFor(() => expect(post).toHaveBeenCalledTimes(1));
+    expect(sentLine()).toMatchObject({ unit: 'Kg', lockedUnitCost: 0, purchaseOrderItemId: 'poi-1' });
   });
 });

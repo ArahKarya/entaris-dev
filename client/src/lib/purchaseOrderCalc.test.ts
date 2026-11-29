@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { computePoLine, computePoTotals, paymentTermLabel, poDueDate, round2 } from './purchaseOrderCalc';
+import { computePoLine, computePoTotals, paymentTermLabel, poDueDate, poNetPrice, round2, sameUnit } from './purchaseOrderCalc';
 
 describe('round2 (half-up like decimal.js)', () => {
   it('rounds binary-float edge cases up', () => {
@@ -65,5 +65,23 @@ describe('paymentTermLabel in English', () => {
     } finally {
       await i18n.changeLanguage('id');
     }
+  });
+});
+
+describe('poNetPrice — mirrors server poNetUnitPrice (E5-R8)', () => {
+  it('takes the line discount off the rate, before PPN', () => {
+    expect(poNetPrice({ estimatedRate: 6000, discount: 5 })).toBe(5700);
+    expect(poNetPrice({ estimatedRate: '11500.00', discount: null })).toBe(11500);
+    expect(poNetPrice({ estimatedRate: 1000, discount: '12.5' })).toBe(875);
+  });
+
+  it('is 0 without a rate or with a 100% discount', () => {
+    expect(poNetPrice({ estimatedRate: null })).toBe(0);
+    expect(poNetPrice({ estimatedRate: 6000, discount: 100 })).toBe(0);
+  });
+
+  it('sameUnit ignores case and surrounding spaces only', () => {
+    expect(sameUnit('Kg', ' kg')).toBe(true);
+    expect(sameUnit('Ton', 'Kg')).toBe(false);
   });
 });

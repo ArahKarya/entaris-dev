@@ -14,6 +14,7 @@ import { OptionPicker, type PickerOption as SelectOption } from './purchase-cash
 import { usePartyPicker } from '@/hooks/usePartyPicker';
 import { ErrorAlert, Callout } from './purchase-cash/ErrorAlert';
 import { todayLocal } from '@/lib/date';
+import { poNetPrice, sameUnit } from '@/lib/purchaseOrderCalc';
 
 const UNITS = ['Kg', 'Ton', 'Sak', 'Liter', 'Pcs', 'Box', 'Unit', 'Set', 'Meter'];
 
@@ -30,10 +31,12 @@ interface GRItem {
   /** PO the line was prefilled from; the PO-line link is sent only while the STT still points at it. */
   sourcePurchaseOrderId?: string;
   /**
-   * Harga perkiraan per satuan. Hanya ditampilkan & wajib untuk item yang belum punya harga
-   * rata-rata (item baru). Dipakai sebagai provisional cost; Invoice Pembelian mengoreksinya.
+   * Harga sementara per satuan: wajib untuk item yang belum punya harga rata-rata (item baru), dan
+   * terisi dari harga PO bersih untuk baris PO. Invoice Pembelian mengoreksinya.
    */
   estimatedCost?: number;
+  /** The PO line the price came from: it applies only in that unit and to that item (or any item). */
+  poPrice?: { unit: string; inventoryItemId: string | null; net: number };
 }
 
 const defaultItem = (): GRItem => ({
@@ -60,8 +63,10 @@ export interface GoodsReceiptSourcePO {
     quantity: number | string;
     qtyReceived: number | string;
     description?: string | null;
-    /** Harga perkiraan baris PO — default Harga perkiraan STT untuk item baru. */
+    /** Harga perkiraan baris PO; setelah diskon menjadi harga sementara baris STT. */
     estimatedRate?: number | string | null;
+    /** Diskon baris PO dalam persen. */
+    discount?: number | string | null;
   }>;
 }
 
@@ -69,6 +74,16 @@ interface Props {
   onClose: () => void;
   /** Prefill supplier, PO and the PO's outstanding lines (remaining qty). */
   initialPurchaseOrder?: GoodsReceiptSourcePO | null;
+}
+
+/** The line is still in the PO line's unit and for its item (or the PO line has none). */
+const poPriceFits = (it: GRItem): boolean =>
+  !!it.poPrice && sameUnit(it.unit, it.poPrice.unit) && (!it.poPrice.inventoryItemId || it.poPrice.inventoryItemId === it.inventoryItemId);
+
+/** An edit that moves a line off its PO price (unit or item) drops the untouched prefilled price. */
+function withoutStalePoPrice(prev: GRItem, next: GRItem): GRItem {
+  if (!poPriceFits(prev) || poPriceFits(next) || next.estimatedCost !== prev.poPrice?.net) return next;
+  return { ...next, estimatedCost: undefined };
 }
 
 /** True when the user has not entered anything on the line yet. */
@@ -79,18 +94,22 @@ function itemsFromPO(po: GoodsReceiptSourcePO): GRItem[] {
   const lines = po.items
     .map((it) => ({ it, remaining: Number(it.quantity) - Number(it.qtyReceived ?? 0) }))
     .filter(({ remaining }) => remaining > 0)
-    .map(({ it, remaining }) => ({
-      ...defaultItem(),
-      warehouseId: po.warehouseId ?? '',
-      inventoryItemId: it.inventoryItemId ?? '',
-      itemName: it.itemName,
-      unit: it.unit,
-      quantity: Math.round(remaining * 1000) / 1000,
-      description: it.description ?? '',
-      purchaseOrderItemId: it.id,
-      sourcePurchaseOrderId: po.id,
-      estimatedCost: Number(it.estimatedRate ?? 0) > 0 ? Number(it.estimatedRate) : undefined,
-    }));
+    .map(({ it, remaining }) => {
+      const net = poNetPrice(it);
+      return {
+        ...defaultItem(),
+        warehouseId: po.warehouseId ?? '',
+        inventoryItemId: it.inventoryItemId ?? '',
+        itemName: it.itemName,
+        unit: it.unit,
+        quantity: Math.round(remaining * 1000) / 1000,
+        description: it.description ?? '',
+        purchaseOrderItemId: it.id,
+        sourcePurchaseOrderId: po.id,
+        estimatedCost: net > 0 ? net : undefined,
+        poPrice: net > 0 ? { unit: it.unit, inventoryItemId: it.inventoryItemId ?? null, net } : undefined,
+      };
+    });
   return lines.length > 0 ? lines : [defaultItem()];
 }
 
@@ -227,24 +246,28 @@ const GoodsReceiptModal: React.FC<Props> = ({ onClose, initialPurchaseOrder = nu
     return !!meta && !(meta.avgCost > 0);
   };
 
+  /** PO line whose net price is the line's provisional cost: still linked to the chosen PO, same unit and item. */
+  const poPriceApplies = (it: GRItem): boolean =>
+    !isCustomerOwned && !!purchaseOrderId && !!it.purchaseOrderItemId && it.sourcePurchaseOrderId === purchaseOrderId && poPriceFits(it);
+
   const onItemPick = (idx: number, invId: string) => {
     const meta = itemOptions.find((o) => o.value === invId)?.meta;
     setItems((prev) =>
       prev.map((it, i) =>
         i === idx
-          ? {
+          ? withoutStalePoPrice(it, {
               ...it,
               inventoryItemId: invId,
               itemName: meta?.name ?? it.itemName,
               unit: meta?.unit ?? it.unit,
-            }
+            })
           : it,
       ),
     );
   };
 
   const updateItem = (idx: number, patch: Partial<GRItem>) => {
-    setItems((prev) => prev.map((it, i) => (i === idx ? { ...it, ...patch } : it)));
+    setItems((prev) => prev.map((it, i) => (i === idx ? withoutStalePoPrice(it, { ...it, ...patch }) : it)));
   };
 
   const addItem = () => setItems((prev) => [...prev, defaultItem()]);
@@ -290,9 +313,10 @@ const GoodsReceiptModal: React.FC<Props> = ({ onClose, initialPurchaseOrder = nu
         itemName: it.itemName,
         quantity: Number(it.quantity),
         unit: it.unit,
-        // Harga aktual di-set di PI nanti. Item lama: backend pakai averageCost sebagai provisional
-        // cost (0 = pakai averageCost). Item baru tanpa averageCost: kirim Harga perkiraan.
-        lockedUnitCost: needsEstimate(it) ? Number(it.estimatedCost ?? 0) : 0,
+        // Harga aktual di-set di PI nanti. Baris PO: kirim harga sementara (default harga PO bersih).
+        // Item baru tanpa averageCost: kirim Harga perkiraan. Selain itu 0: backend memakai harga
+        // PO bersih bila satuan & item sama, lalu averageCost.
+        lockedUnitCost: needsEstimate(it) || poPriceApplies(it) ? Number(it.estimatedCost ?? 0) : 0,
         description: it.description.trim() || null,
         // Only keep the PO-line link while the STT still points at the PO the line came from.
         // Manual/edited lines without a link: match the PO line with the same inventory item
@@ -382,7 +406,7 @@ const GoodsReceiptModal: React.FC<Props> = ({ onClose, initialPurchaseOrder = nu
         </Field>
       </div>
 
-      {/* Harga & subtotal tidak ditampilkan di STT; harga diisi saat invoice pembelian dibuat. */}
+      {/* Subtotal tidak ditampilkan di STT; harga sementara hanya untuk baris PO dan item baru, harga aktual diisi di Invoice. */}
       <section aria-labelledby="gr-items-title" className="overflow-hidden rounded-xl border border-border">
         <h3 id="gr-items-title" className="bg-muted px-4 py-2.5 text-xs font-semibold uppercase tracking-wide text-muted-foreground">
           {t('receiptForm.itemsTitle', { count: items.length })}
@@ -398,6 +422,9 @@ const GoodsReceiptModal: React.FC<Props> = ({ onClose, initialPurchaseOrder = nu
           </div>
           {items.map((it, idx) => {
             const n = idx + 1;
+            const required = needsEstimate(it);
+            const priced = poPriceApplies(it);
+            const costText = required ? 'text-warning-text' : 'text-muted-foreground';
             return (
               <div
                 key={it.id}
@@ -455,10 +482,20 @@ const GoodsReceiptModal: React.FC<Props> = ({ onClose, initialPurchaseOrder = nu
                     placeholder={t('receiptForm.descriptionPlaceholder')}
                   />
                 </div>
-                {needsEstimate(it) && (
-                  <div className="flex flex-col gap-1 rounded-md bg-warning-subtle px-2 py-2 md:col-span-12 md:flex-row md:items-center md:gap-3">
-                    <label htmlFor={`gr-cost-${it.id}`} className="text-xs font-medium text-warning-text md:whitespace-nowrap">
-                      {t('receiptForm.estimatedCost')} <span aria-hidden>*</span>
+                {(required || priced) && (
+                  <div
+                    className={`flex flex-col gap-1 rounded-md px-2 py-2 md:col-span-12 md:flex-row md:items-center md:gap-3 ${
+                      required ? 'bg-warning-subtle' : 'bg-muted'
+                    }`}
+                  >
+                    <label htmlFor={`gr-cost-${it.id}`} className={`text-xs font-medium md:whitespace-nowrap ${costText}`}>
+                      {required ? (
+                        <>
+                          {t('receiptForm.estimatedCost')} <span aria-hidden>*</span>
+                        </>
+                      ) : (
+                        t('receiptForm.poCost')
+                      )}
                     </label>
                     <NumberInput
                       id={`gr-cost-${it.id}`}
@@ -467,11 +504,13 @@ const GoodsReceiptModal: React.FC<Props> = ({ onClose, initialPurchaseOrder = nu
                       value={it.estimatedCost || ''}
                       onChange={(e) => updateItem(idx, { estimatedCost: Number(e.target.value) })}
                       aria-describedby={`gr-cost-hint-${it.id}`}
-                      required
+                      required={required}
                       className="num h-10 text-right md:h-9 md:w-48"
                     />
-                    <span id={`gr-cost-hint-${it.id}`} className="text-xs text-warning-text">
-                      {t('receiptForm.estimatedCostHint', { unit: it.unit })}
+                    <span id={`gr-cost-hint-${it.id}`} className={`text-xs ${costText}`}>
+                      {required
+                        ? t('receiptForm.estimatedCostHint', { unit: it.unit })
+                        : t('receiptForm.poCostHint', { unit: it.unit })}
                     </span>
                   </div>
                 )}
