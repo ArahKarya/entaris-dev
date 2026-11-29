@@ -1,5 +1,12 @@
 import { describe, expect, it } from 'vitest';
-import { buildProductionRunLineItems, dropBackfilledOutputPrices, type OldOutputLine } from '../productionRunLines';
+import {
+  buildProductionRunLineItems,
+  dropBackfilledOutputPrices,
+  runValueUnchanged,
+  type OldOutputLine,
+  type RunValueSnapshot,
+  type RunValueSubmission,
+} from '../productionRunLines';
 
 describe('buildProductionRunLineItems', () => {
   const base = {
@@ -10,7 +17,7 @@ describe('buildProductionRunLineItems', () => {
       { itemId: 'beras', quantity: 600 },
       { itemId: 'dedak', quantity: 100, isByProduct: true },
     ],
-    batchSnapshots: [{ sourceMovementId: 'sm-batch', batchUnitCost: 6000 }],
+    batchSnapshots: [{ sourceMovementId: 'sm-batch' }],
     inputCosting: [{ unitCost: 5800.5 }],
     outputCosting: [
       { persistedUnitPrice: 9500, priceIsManual: true, yieldPct: 60 },
@@ -25,14 +32,15 @@ describe('buildProductionRunLineItems', () => {
     expect(lines.every((l) => l.productionRunId === 'run-1')).toBe(true);
   });
 
-  it('keeps batch, yield and resolved price semantics; an input is priced at its ledger cost', () => {
+  it('keeps batch, yield and resolved price semantics; an input is priced at its ledger cost, batch line included', () => {
     const [input, main, byProduct] = buildProductionRunLineItems(base);
-    expect(input).toMatchObject({ lineType: 'Input', sourceMovementId: 'sm-batch', batchUnitCost: 6000, unitPrice: 5800.5 });
+    // A picked batch stores the ledger cost it was taken out at, not the batch's own cost (E6-R3).
+    expect(input).toMatchObject({ lineType: 'Input', sourceMovementId: 'sm-batch', batchUnitCost: 5800.5, unitPrice: 5800.5 });
     expect(main).toMatchObject({ lineType: 'Output', unitPrice: 9500, yieldPct: 60, isByProduct: false });
     expect(byProduct).toMatchObject({ lineType: 'ByProduct', unitPrice: 1500, yieldPct: null, isByProduct: true });
   });
 
-  it('falls back to an empty batch snapshot for unpicked inputs', () => {
+  it('stores no batch cost for unpicked inputs', () => {
     const [input] = buildProductionRunLineItems({ ...base, batchSnapshots: [] });
     expect(input).toMatchObject({ sourceMovementId: null, batchUnitCost: null });
   });
@@ -88,5 +96,61 @@ describe('dropBackfilledOutputPrices', () => {
   it('does nothing without an old HPP or a matching old line', () => {
     expect(dropBackfilledOutputPrices([{ itemId: 'a', unitPrice: 5 }], [old('a', 5)], null)[0]!.unitPrice).toBe(5);
     expect(dropBackfilledOutputPrices([{ itemId: 'z', unitPrice: 5 }], [old('a', 5)], 5)[0]!.unitPrice).toBe(5);
+  });
+});
+
+describe('runValueUnchanged', () => {
+  const date = new Date('2123-03-01T00:00:00.000Z');
+  const line = { unitPrice: null, isByProduct: false, priceIsManual: false, sourceMovementId: null, warehouseId: 'wh' };
+  const stored: RunValueSnapshot = {
+    date,
+    lines: [
+      // Stored order differs from the form's; Decimal strings as Prisma returns them.
+      { ...line, itemId: 'dedak', lineType: 'ByProduct', quantity: '50.000', unitPrice: '1500.000000', isByProduct: true },
+      { ...line, itemId: 'beras', lineType: 'Output', quantity: '1000.000', unitPrice: '12000.000000' },
+      { ...line, itemId: 'gabah', lineType: 'Input', quantity: '2000.000', unitPrice: '6000.000000', sourceMovementId: 'b1' },
+    ],
+    costs: [{ standardId: null, description: 'Listrik', costSide: 'InputSide', basis: 'Fixed', rate: '100000.0000', costAccountId: 'acc' }],
+    hppManualOverride: false,
+    computedHpp: '12000.000000',
+  };
+  const next: RunValueSubmission = {
+    date,
+    warehouseId: 'wh',
+    inputs: [{ itemId: 'gabah', quantity: 2000, sourceMovementId: 'b1' }],
+    // Main output back-filled (dropped to null by dropBackfilledOutputPrices): not typed.
+    outputs: [{ itemId: 'beras', quantity: 1000, unitPrice: null }, { itemId: 'dedak', quantity: 50, unitPrice: 1500, isByProduct: true }],
+    costs: [{ description: 'Listrik', costSide: 'InputSide', basis: 'Fixed', rate: 100000, costAccountId: 'acc' }],
+    hppOverride: null,
+  };
+
+  it('is true when only header fields can differ', () => {
+    expect(runValueUnchanged(stored, next)).toBe(true);
+  });
+
+  it.each<[string, Partial<RunValueSubmission>]>([
+    ['the date', { date: new Date('2123-03-02T00:00:00.000Z') }],
+    ['the warehouse', { warehouseId: 'wh2' }],
+    ['an input quantity', { inputs: [{ itemId: 'gabah', quantity: 2000.5, sourceMovementId: 'b1' }] }],
+    ['an input batch', { inputs: [{ itemId: 'gabah', quantity: 2000, sourceMovementId: null }] }],
+    ['a typed main price', { outputs: [{ itemId: 'beras', quantity: 1000, unitPrice: 12000 }, { itemId: 'dedak', quantity: 50, unitPrice: 1500, isByProduct: true }] }],
+    ['a by-product value', { outputs: [{ itemId: 'beras', quantity: 1000 }, { itemId: 'dedak', quantity: 50, unitPrice: 1600, isByProduct: true }] }],
+    ['an extra output', { outputs: [...next.outputs, { itemId: 'menir', quantity: 10, isByProduct: true }] }],
+    ['a cost rate', { costs: [{ description: 'Listrik', costSide: 'InputSide', basis: 'Fixed', rate: 110000, costAccountId: 'acc' }] }],
+    ['a dropped cost line', { costs: [] }],
+    ['an HPP override', { hppOverride: 12000 }],
+  ])('is false when %s changes', (_label, change) => {
+    expect(runValueUnchanged(stored, { ...next, ...change })).toBe(false);
+  });
+
+  it('compares a typed main price and the override exactly', () => {
+    const typed: RunValueSnapshot = {
+      ...stored,
+      lines: stored.lines.map((l) => (l.lineType === 'Output' ? { ...l, priceIsManual: true } : l)),
+      hppManualOverride: true,
+    };
+    const withPrice = { ...next, outputs: [{ itemId: 'beras', quantity: 1000, unitPrice: 12000 }, next.outputs[1]!], hppOverride: 12000 };
+    expect(runValueUnchanged(typed, withPrice)).toBe(true);
+    expect(runValueUnchanged(typed, { ...withPrice, hppOverride: 12000.5 })).toBe(false);
   });
 });

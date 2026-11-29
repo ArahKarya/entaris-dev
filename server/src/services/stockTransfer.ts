@@ -7,6 +7,7 @@ import { claimCancel } from '../utils/cancelClaim';
 import { logger } from '../lib/logger';
 import { assertStockAvailable, lockInventoryRows } from './inventory/stockLocks';
 import { postTransfer, reverseMovement } from './inventory/inventoryLedger';
+import { consumerDocumentList, findMovementConsumers } from './inventory/movementConsumers';
 
 type Tx = Prisma.TransactionClient;
 
@@ -195,22 +196,15 @@ export async function cancelStockTransferInTx(
     );
   }
 
-  // Block when an outbound movement picked one of the TransferIn batches; cancelling would
-  // orphan its cost basis. Same rule as STT cancel; not covered by the negative-stock bypass.
-  if (transferIns.length > 0) {
-    const consumers = await tx.stockMovement.findMany({
-      where: { sourceMovementId: { in: transferIns.map((m) => m.id) }, isCancelled: false },
-      select: { movementNumber: true, referenceNumber: true },
-      take: 5,
-    });
-    if (consumers.length > 0) {
-      const ref = consumers.map((c) => c.referenceNumber || c.movementNumber).join(', ');
-      throw new BusinessError(
-        `Tidak dapat membatalkan transfer ${transfer.transferNumber}: barang yang diterima di gudang tujuan sudah dipakai di transaksi lain (${ref}). ` +
-          'Batalkan transaksi tersebut terlebih dahulu.',
-        STOCK_TRANSFER_CANCEL_BATCH_USED,
-      );
-    }
+  // Block when a document picked one of the TransferIn batches (movementConsumers.ts); cancelling
+  // would orphan its cost basis. Same rule as STT cancel; not covered by the negative-stock bypass.
+  const consumers = await findMovementConsumers(tx, transferIns.map((m) => m.id));
+  if (consumers.length > 0) {
+    throw new BusinessError(
+      `Tidak dapat membatalkan transfer ${transfer.transferNumber}: barang yang diterima di gudang tujuan sudah dipakai di transaksi lain (${consumerDocumentList(consumers)}). ` +
+        'Batalkan transaksi tersebut terlebih dahulu.',
+      STOCK_TRANSFER_CANCEL_BATCH_USED,
+    );
   }
 
   // Lock the items at both warehouses; the destination must still hold what it received (per item,
