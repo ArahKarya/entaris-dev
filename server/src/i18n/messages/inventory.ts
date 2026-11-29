@@ -235,6 +235,20 @@ export const INVENTORY_MESSAGES: MessageDictionary = {
   // production costing (E6), kg basis (E6-R5): services/production/productionCosting.ts
   "Biaya '{0}' dihitung per kg bahan input, tetapi tidak ada bahan input bersatuan massa (kg, ton, kuintal). Pakai basis tetap atau item bersatuan massa.": "Cost '{0}' is charged per kg of input, but no input is in a mass unit (kg, ton, kuintal). Use a fixed basis or items in a mass unit.",
   "Biaya '{0}' dihitung per kg hasil utama, tetapi tidak ada hasil utama bersatuan massa (kg, ton, kuintal). Pakai basis tetap atau item bersatuan massa.": "Cost '{0}' is charged per kg of main output, but no main output is in a mass unit (kg, ton, kuintal). Use a fixed basis or items in a mass unit.",
+  // production costing (E6), cost standards (E6-R6): services/production/productionCostContext.ts
+  "Standar biaya baris ke-{0} ('{1}') tidak ditemukan. Pilih standar biaya dari master.": "The cost standard of cost line {0} ('{1}') was not found. Pick a cost standard from the master list.",
+  "Standar biaya '{0}' tidak aktif. Pilih standar biaya yang aktif.": "Cost standard '{0}' is inactive. Pick an active cost standard.",
+  "Standar biaya '{0}' hanya berlaku di gudang {1}, bukan di gudang produksi run ini.": "Cost standard '{0}' applies only to warehouse {1}, not to this run's production warehouse.",
+  "Standar biaya '{0}' hanya berlaku untuk bahan input '{1}', yang tidak ada di run ini.": "Cost standard '{0}' applies only to input '{1}', which is not in this run.",
+  "Standar biaya '{0}' hanya berlaku untuk hasil utama '{1}', yang tidak ada di run ini.": "Cost standard '{0}' applies only to main output '{1}', which is not in this run.",
+  "Baris biaya '{0}' tanpa standar biaya butuh hak Biaya produksi ad-hoc. Pilih standar biaya dari master.": "Cost line '{0}' has no cost standard, which needs the ad-hoc production cost right. Pick a cost standard from the master list.",
+  // production costing (E6), manual HPP caps (E6-R7): services/production/productionCosting.ts, productionCostContext.ts
+  "HPP manual {0} melebihi HPP hitungan sistem {1} per satuan hasil utama. HPP manual hanya boleh sama atau lebih rendah dari hitungan.": "The manual HPP {0} is above the computed HPP {1} per unit of main output. A manual HPP may only be equal to or below the computed one.",
+  "Nilai produk samping (NRV) {0} melebihi total biaya produksi {1}. Turunkan NRV produk samping.": "The by-product value (NRV) {0} is above the total production cost {1}. Lower the by-product NRV.",
+  "Total nilai hasil utama {0} melebihi biaya produksi dikurangi NRV produk samping {1}. Harga hasil yang diketik hanya boleh sama atau lebih rendah dari hitungan.": "The total main output value {0} is above the production cost less the by-product NRV {1}. Typed output prices may only be equal to or below the computed cost.",
+  "HPP manual atau harga hasil yang diketik wajib disertai alasan (minimal 10 karakter).": "A manual HPP or a typed output price needs a reason (at least 10 characters).",
+  "HPP manual atau harga hasil yang diketik butuh hak Ubah HPP produksi. Kosongkan HPP manual dan harga hasil utama agar dihitung sistem.": "A manual HPP or a typed output price needs the Change production HPP right. Clear the manual HPP and the main output prices to let the system compute them.",
+  "Alasan HPP manual maksimal 500 karakter.": "The manual HPP reason can be at most 500 characters.",
   // production cancel after output used (E6-R10): services/production/productionPosting.ts
   "Tidak dapat mengedit produksi {0}: hasil produksinya sudah dipakai sebagai batch di transaksi lain ({1}). Batalkan transaksi tersebut dulu.": "Cannot edit production run {0}: its output is already the picked batch of other transactions ({1}). Cancel those transactions first.",
   "Tidak dapat membatalkan produksi {0}: hasil produksinya sudah dipakai sebagai batch di transaksi lain ({1}). Batalkan transaksi tersebut dulu.": "Cannot cancel production run {0}: its output is already the picked batch of other transactions ({1}). Cancel those transactions first.",

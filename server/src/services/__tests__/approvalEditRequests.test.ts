@@ -124,16 +124,32 @@ describe('queueEditApproval', () => {
     expect(r).toMatchObject({ ok: false, status });
     expect(db.approvalRequest.create).not.toHaveBeenCalled();
   });
-  it('rejects a production edit whose per-kg cost has no kg input with PRODUCTION_BASIS_NO_MASS, without queueing', async () => {
+  /** A karung-only edit citing standard 'Giling' (active, every warehouse) with `basis`, sent as `sentBasis`. */
+  const sackEdit = (basis: string, sentBasis: string) => {
     db.inventoryItem.findMany = vi.fn().mockResolvedValue([{ id: 'krg', name: 'Karung', unit: 'Pcs' }, { id: 'brs', name: 'Beras', unit: 'Kg' }]);
+    db.warehouse = { findFirst: vi.fn().mockResolvedValue({ id: 'wh-1' }) };
+    db.productionCostStandard = {
+      findMany: vi.fn().mockResolvedValue([{
+        id: '22222222-2222-4222-8222-222222222222', name: 'Giling', isActive: true, costSide: 'InputSide', basis, defaultRate: 300,
+        itemId: null, warehouseId: null, item: null, warehouse: null,
+      }]),
+    };
     const body = {
       ...RUN_BODY,
       inputs: [{ itemId: 'krg', quantity: 400 }],
-      costs: [{ description: 'Giling', costSide: 'InputSide', basis: 'InputQty', rate: 300 }],
+      costs: [{ standardId: '22222222-2222-4222-8222-222222222222', description: 'Giling', costSide: 'InputSide', basis: sentBasis, rate: 300 }],
     };
-    const r = await queueEditApproval(db, { documentType: 'ProductionRunEdit', targetId: 'run1', body, rawBody: body, userId: 'u1' });
+    return queueEditApproval(db, { documentType: 'ProductionRunEdit', targetId: 'run1', body, rawBody: body, userId: 'u1' });
+  };
+  it('rejects a production edit whose per-kg cost has no kg input with PRODUCTION_BASIS_NO_MASS, on the standard\'s basis, without queueing', async () => {
+    // The standard is per kg of input; the Fixed basis the client sent is not the one the approval uses.
+    const r = await sackEdit('InputQty', 'Fixed');
     expect(r).toMatchObject({ ok: false, status: 400, code: 'PRODUCTION_BASIS_NO_MASS' });
     expect(db.approvalRequest.create).not.toHaveBeenCalled();
+  });
+  it('queues a production edit citing a Fixed standard sent as per kg on a karung-only run', async () => {
+    const r = await sackEdit('Fixed', 'InputQty');
+    expect(r.ok).toBe(true);
   });
   it('rejects a production edit in a closed year with PERIOD_CLOSED, without queueing', async () => {
     db.fiscalYear.findUnique = vi.fn().mockResolvedValue({ ...FY_2026, isClosed: true });
@@ -147,6 +163,37 @@ describe('queueEditApproval', () => {
     const r = await queueEditApproval(db, { documentType: 'ProductionRunEdit', targetId: 'run1', body: { ...RUN_BODY, date: '2027-01-05' }, rawBody: {}, userId: 'u1' });
     expect(r).toMatchObject({ ok: false, status: 400, code: 'FISCAL_YEAR_MISSING' });
     expect(db.approvalRequest.create).not.toHaveBeenCalled();
+  });
+  describe('a run with a stored manual HPP (E6-R7)', () => {
+    const WH = '33333333-3333-4333-8333-333333333333';
+    const REASON = 'Harga pasar beras turun bulan ini';
+    const line = { unitPrice: null, isByProduct: false, priceIsManual: false, sourceMovementId: null, warehouseId: WH };
+    const MANUAL_RUN = {
+      ...RUN, computedHpp: 7000, hppManualOverride: true, hppOverridden: true, hppOverrideReason: REASON, runCosts: [],
+      items: [
+        { ...line, itemId: 'gkp', lineType: 'Input', quantity: 1000, item: { name: 'GKP' } },
+        { ...line, itemId: 'brs', lineType: 'Output', quantity: 600, unitPrice: 7000, item: { name: 'Beras' } },
+      ],
+    };
+    const kept = { date: '2026-10-01', warehouseId: WH, inputs: [{ itemId: 'gkp', quantity: 1000 }], outputs: [{ itemId: 'brs', quantity: 600, unitPrice: 7000 }], hppOverride: 7000 };
+    const queue = (body: Record<string, unknown>) =>
+      queueEditApproval(db, { documentType: 'ProductionRunEdit', targetId: 'run1', body: body as never, rawBody: body, userId: 'u1' });
+    beforeEach(() => {
+      db.productionRun.findUnique = vi.fn().mockResolvedValue(MANUAL_RUN);
+    });
+
+    it('queues an edit that keeps the value and the reason without the sender holding production.hpp_override', async () => {
+      expect((await queue({ ...kept, hppOverrideReason: REASON })).ok).toBe(true);
+    });
+    it('refuses a re-costed edit keeping the override from a sender without the right', async () => {
+      const r = await queue({ ...kept, hppOverrideReason: REASON, inputs: [{ itemId: 'gkp', quantity: 1100 }] });
+      expect(r).toMatchObject({ ok: false, status: 403, code: 'PRODUCTION_HPP_OVERRIDE_FORBIDDEN' });
+      expect(db.approvalRequest.create).not.toHaveBeenCalled();
+    });
+    it('refuses a new reason on an otherwise kept valuation from a sender without the right', async () => {
+      const r = await queue({ ...kept, hppOverrideReason: 'koreksi salah input' });
+      expect(r).toMatchObject({ ok: false, status: 403, code: 'PRODUCTION_HPP_OVERRIDE_FORBIDDEN' });
+    });
   });
   it('rejects unknown invoice line', async () => {
     const r = await queueEditApproval(db, { documentType: 'PurchaseInvoiceRevisePrice', targetId: 'i', body: { ...PI_BODY, lines: [{ itemId: 'zzz', newRate: 1 }] }, rawBody: {}, userId: 'u' });

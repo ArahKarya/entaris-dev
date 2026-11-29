@@ -570,6 +570,11 @@ export default function ProductionDetailDrawer({ runId, onClose, onCancel, canCa
                   <p className="text-xs text-success-text pt-1">
                     {t('productionDetailDrawer.hpp.note')}
                   </p>
+                  {run.hppManualOverride && run.hppOverrideReason && (
+                    <p className="text-xs text-foreground pt-1 break-words">
+                      <span className="font-medium">{t('productionDetailDrawer.hpp.overrideReason')}:</span> {run.hppOverrideReason}
+                    </p>
+                  )}
                 </div>
               )}
 
@@ -633,7 +638,8 @@ export default function ProductionDetailDrawer({ runId, onClose, onCancel, canCa
                     {(() => {
                       const cogsId = run.diffAccountIds?.cogs;
                       const conversionId = run.diffAccountIds?.conversion;
-                      const lines = (journal?.items ?? []).filter((it: any) => it.account?.id && (it.account.id === cogsId || it.account.id === conversionId));
+                      const varianceId = run.diffAccountIds?.variance;
+                      const lines = (journal?.items ?? []).filter((it: any) => it.account?.id && [cogsId, conversionId, varianceId].includes(it.account.id));
                       if (lines.length === 0) {
                         return (
                           <div className="border-t border-border pt-2 flex justify-between text-sm">
@@ -651,7 +657,11 @@ export default function ProductionDetailDrawer({ runId, onClose, onCancel, canCa
                             return (
                               <div key={it.id} className="flex justify-between text-sm">
                                 <span className="text-muted-foreground font-medium">
-                                  {it.account.id === conversionId ? t('productionDetailDrawer.glSummary.conversionCharged') : cr ? t('productionDetailDrawer.glSummary.remainderToCogs') : t('productionDetailDrawer.glSummary.productionLoss')}
+                                  {it.account.id === conversionId
+                                    ? t('productionDetailDrawer.glSummary.conversionCharged')
+                                    : it.account.id === varianceId
+                                      ? t('productionDetailDrawer.glSummary.productionVariance')
+                                      : cr ? t('productionDetailDrawer.glSummary.remainderToCogs') : t('productionDetailDrawer.glSummary.productionLoss')}
                                 </span>
                                 <span className={cn('font-mono font-semibold', cr ? 'text-success-text' : 'text-danger-text')}>
                                   {formatRupiah(Number(cr ? it.credit : it.debit))}{cr ? ' (CR)' : ' (DR)'}

@@ -28,6 +28,8 @@ const CAPABILITY_LABELS: Record<string, string> = {
   'inventory.negative_stock': 'boleh membuat stok bernilai negatif',
   'journal.control': 'boleh membuat jurnal manual ke akun kontrol (piutang, hutang, persediaan, PPN, hutang belum ditagih)',
   'period.lock': 'dapat mengunci atau membuka kunci periode bulanan',
+  'production.cost_adhoc': 'boleh menambah baris biaya produksi tanpa standar biaya (ad-hoc) dan membuat/mengubah standar biaya',
+  'production.hpp_override': 'boleh menetapkan HPP produksi manual atau mengetik harga hasil produksi (paling tinggi sebesar hitungan sistem, wajib alasan)',
   'rbac.manage': 'dapat mengelola pengguna, peran, dan token AIRA',
 };
 

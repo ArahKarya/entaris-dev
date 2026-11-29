@@ -77,7 +77,7 @@ const ROLE_GROUPS: { key: RoleGroupKey; roles: string[] }[] = [
   { key: 'revenue', roles: ['SALES', 'SERVICE_REVENUE', 'SALES_DISCOUNT', 'SALES_RETURN'] },
   { key: 'tax', roles: ['TAX_INPUT', 'TAX_OUTPUT', 'INCOME_TAX_EXPENSE'] },
   { key: 'deposits', roles: ['VENDOR_DEPOSIT', 'CUSTOMER_DEPOSIT'] },
-  { key: 'production', roles: ['PRODUCTION_CONVERSION'] },
+  { key: 'production', roles: ['PRODUCTION_CONVERSION', 'PRODUCTION_VARIANCE'] },
   { key: 'fixedAssets', roles: ['FIXED_ASSET', 'ACCUM_DEPRECIATION', 'DEPRECIATION_EXPENSE'] },
   { key: 'bank', roles: ['BANK_CHARGE', 'INTEREST_EXPENSE', 'INTEREST_INCOME'] },
   { key: 'accruals', roles: ['PREPAID_EXPENSE', 'ACCRUED_EXPENSE'] },

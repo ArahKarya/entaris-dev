@@ -10,6 +10,7 @@ import { generateDocumentNumber } from '../utils/documentNumber';
 import { CreateProductionRunSchema } from '../utils/schemas';
 import { sumKg } from '../utils/massUnits';
 import { assertCostBasesHaveMass } from './production/productionCosting';
+import { assertManualHppAllowed, resolveRunConversionCosts } from './production/productionCostContext';
 import { getWarehouseStockMap, resolveWarehouseId } from '../utils/warehouseStock';
 import { stockKey } from './inventory/stockLocks';
 import { queueApproval } from './approvalGate';
@@ -106,7 +107,14 @@ async function describe(tx: Tx, body: Body) {
   return { summary: summary as unknown as Prisma.InputJsonValue, warnings };
 }
 
+/**
+ * Saving a draft already holds its cost lines to the standards and to the saver's
+ * production.cost_adhoc right (E6-R6), and a manual HPP or typed main price to its reason and the
+ * saver's production.hpp_override (E6-R7): posting checks them again with the poster's (or approver's).
+ */
 export async function createDraft(tx: Tx, body: Body, rawBody: unknown, userId: string) {
+  await resolveRunConversionCosts(tx, body, { actingUserId: userId });
+  await assertManualHppAllowed(tx, body, userId);
   const { summary, warnings } = await describe(tx, body);
   const draftNumber = await generateDocumentNumber(tx, 'DPR', new Date(), '');
   const draft = await tx.productionRunDraft.create({
@@ -126,6 +134,8 @@ export async function createDraft(tx: Tx, body: Body, rawBody: unknown, userId: 
 
 /** Update hanya selagi status Draft (atomik lewat updateMany + guard status). */
 export async function updateDraft(tx: Tx, id: string, body: Body, rawBody: unknown, userId: string) {
+  await resolveRunConversionCosts(tx, body, { actingUserId: userId });
+  await assertManualHppAllowed(tx, body, userId);
   const { summary, warnings } = await describe(tx, body);
   const res = await tx.productionRunDraft.updateMany({
     where: { id, status: 'Draft' },
@@ -175,12 +185,15 @@ async function claimDraft(tx: Tx, id: string, toStatus: 'Posted' | 'PendingAppro
   if (res.count === 0) throw new BusinessError(NOT_POSTABLE);
 }
 
-/** Role bypass: klaim + jalankan submitProductionRunInTx dalam tx yang sama. */
+/**
+ * Role bypass: klaim + jalankan submitProductionRunInTx dalam tx yang sama. The run is recorded
+ * under the draft's creator; the rights it checks (production.cost_adhoc) are the poster's.
+ */
 export async function postDraftDirect(tx: Tx, id: string, userId: string) {
   const draft = await tx.productionRunDraft.findUnique({ where: { id } });
   if (!draft) throw new BusinessError('Draft tidak ditemukan.');
   await claimDraft(tx, id, 'Posted', userId);
-  const run = await submitProductionRunInTx(tx, parsePayload(draft.payload), draft.createdById);
+  const run = await submitProductionRunInTx(tx, parsePayload(draft.payload), draft.createdById, { actingUserId: userId });
   if (!run) throw new BusinessError('Gagal membuat data produksi.');
   await tx.productionRunDraft.update({ where: { id }, data: { postedRunId: run.id, postedRunNumber: run.runNumber } });
   return run;
@@ -196,11 +209,15 @@ export async function postDraftForApproval(tx: Tx, id: string, userId: string) {
   // another unit are left out.
   const units = await loadItemNames(tx, body);
   const unitOf = (itemId: string) => units.get(itemId)?.unit ?? null;
-  // A per-kg cost with no kg on its side would be refused at approval; refuse it now instead.
+  // Standards, the poster's production.cost_adhoc right and the manual HPP rule; the approval checks the approver's.
+  const resolved = await resolveRunConversionCosts(tx, body, { actingUserId: userId });
+  await assertManualHppAllowed(tx, body, userId);
+  // A per-kg cost with no kg on its side would be refused at approval; refuse it now instead, on
+  // the basis the approval costs with (the standard's, not the one sent).
   assertCostBasesHaveMass({
     inputs: body.inputs.map((it) => ({ unit: unitOf(it.itemId), quantity: it.quantity ?? 0 })),
     outputs: body.outputs.map((o) => ({ unit: unitOf(o.itemId), quantity: o.quantity ?? 0, isByProduct: o.isByProduct })),
-    costs: body.costs,
+    costs: resolved.costs,
   });
   const amount = sumKg(body.inputs.map((it) => ({ unit: unitOf(it.itemId), quantity: it.quantity ?? 0 }))).toNumber();
   const request = await queueApproval(tx, {

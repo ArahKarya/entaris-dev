@@ -354,6 +354,17 @@ export const SYSTEM_ACCOUNT_ROLES = {
     usage: 'posting' as RoleUsage,
     expectedRootType: 'EXPENSE' as const,
   },
+  // E6-R7: the accountant picks the account (owner decision step 6 #13); production posting needs
+  // it only for a run with a variance, so an unmapped role blocks nothing else.
+  PRODUCTION_VARIANCE: {
+    key: 'PRODUCTION_VARIANCE',
+    label: 'Varians Produksi',
+    description: 'Selisih biaya produksi di atas nilai hasil yang ditetapkan manual (HPP manual atau harga hasil diketik lebih rendah dari hitungan)',
+    multiAccount: false,
+    required: false,
+    usage: 'posting' as RoleUsage,
+    expectedRootType: 'EXPENSE' as const,
+  },
 
   // Selisih Persediaan
   INVENTORY_VARIANCE: {
@@ -420,7 +431,7 @@ export const POSTING_SYSTEM_ROLES = [
   'CASH', 'AR', 'AP', 'INVENTORY', 'SALES', 'SERVICE_REVENUE', 'VENDOR_DEPOSIT', 'CUSTOMER_DEPOSIT',
   'COGS', 'OPENING_EQUITY', 'RETAINED_EARNINGS', 'CURRENT_PROFIT', 'TAX_OUTPUT', 'ACCRUED_PAYABLE',
   'PROJECT_GUARANTEE', 'INVENTORY_VARIANCE', 'OTHER_EXPENSE', 'EMPLOYEE_ADVANCE',
-  'SALES_RETURN', 'PRODUCTION_CONVERSION', 'PURCHASE_PRICE_VARIANCE',
+  'SALES_RETURN', 'PRODUCTION_CONVERSION', 'PRODUCTION_VARIANCE', 'PURCHASE_PRICE_VARIANCE',
 ] as const satisfies readonly SystemAccountRole[];
 
 /**

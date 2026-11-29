@@ -138,7 +138,7 @@ export interface RunValueSnapshot {
     rate: Numeric;
     costAccountId: string | null;
   }>;
-  hppManualOverride: boolean;
+  hppOverridden: boolean;
   computedHpp: Numeric | null;
 }
 
@@ -161,7 +161,7 @@ export interface RunValueSubmission {
 
 const num = (v: Numeric | null | undefined): string => new Decimal(v == null ? 0 : v.toString()).toString();
 
-interface CostKeyLine {
+export interface CostKeyLine {
   standardId?: string | null;
   description: string;
   costSide: string;
@@ -169,6 +169,10 @@ interface CostKeyLine {
   rate: Numeric;
   costAccountId?: string | null;
 }
+
+/** A cost line as one comparable key: an edit that sends a stored line back unchanged keeps it. */
+export const costLineKey = (c: CostKeyLine): string =>
+  `${c.standardId ?? ''}|${c.description}|${c.costSide}|${c.basis}|${num(c.rate)}|${c.costAccountId ?? ''}`;
 
 /** Lines and costs as sorted keys: the stored line order is not the submitted one. */
 function sortedKeys(keys: string[]): string {
@@ -200,9 +204,44 @@ export function runValueUnchanged(stored: RunValueSnapshot, next: RunValueSubmis
     }),
   ];
   if (sortedKeys(storedLines) !== sortedKeys(nextLines)) return false;
-  const costKey = (c: CostKeyLine) => `${c.standardId ?? ''}|${c.description}|${c.costSide}|${c.basis}|${num(c.rate)}|${c.costAccountId ?? ''}`;
-  if (sortedKeys(stored.costs.map(costKey)) !== sortedKeys((next.costs ?? []).map(costKey))) return false;
+  if (sortedKeys(stored.costs.map(costLineKey)) !== sortedKeys((next.costs ?? []).map(costLineKey))) return false;
+  return manualValuationUnchanged(stored, next);
+}
+
+const isMainOutput = (l: { lineType: string; isByProduct: boolean }) => l.lineType === 'Output' && !l.isByProduct;
+
+export interface StoredValuation {
+  lines: ReadonlyArray<Pick<RunValueSnapshot['lines'][number], 'itemId' | 'lineType' | 'quantity' | 'unitPrice' | 'isByProduct' | 'priceIsManual'>>;
+  /** computedHpp was set by hand (production_runs.hpp_overridden), not only typed prices. */
+  hppOverridden: boolean;
+  computedHpp: Numeric | null;
+}
+
+/** A reason sent empty or as stored keeps the stored one; any other is a new reason (E6-R7). */
+export function keepsHppReason(sent: string | null | undefined, stored: string | null): boolean {
+  const reason = sent?.trim();
+  return !reason || reason === (stored ?? '').trim();
+}
+
+/**
+ * True when a submission values the main outputs by hand exactly as the run stored: the same typed
+ * main prices and the same HPP override (or none). hpp_manual_override is set by an override or a
+ * typed price (E6-R7); hpp_overridden tells an override apart, so an override sent equal to a
+ * formula HPP the run did not override counts as a new one. Only part of runValueUnchanged: a kept
+ * valuation re-costed from other inputs, quantities or costs moves the variance, and needs the
+ * reason and production.hpp_override again.
+ */
+export function manualValuationUnchanged(
+  stored: StoredValuation,
+  next: Pick<RunValueSubmission, 'outputs' | 'hppOverride'>,
+): boolean {
+  const storedMain = stored.lines.filter(isMainOutput);
+  const storedTyped = storedMain.filter((l) => l.priceIsManual).map((l) => `${l.itemId}|${num(l.unitPrice)}`);
+  const nextTyped = next.outputs
+    .filter((o) => !o.isByProduct && o.unitPrice != null && o.unitPrice > 0)
+    .map((o) => `${o.itemId}|${num(o.unitPrice)}`);
+  if (sortedKeys(storedTyped) !== sortedKeys(nextTyped)) return false;
   const overridden = next.hppOverride != null && next.hppOverride >= 0;
-  if (overridden !== stored.hppManualOverride) return false;
-  return !overridden || num(next.hppOverride) === num(stored.computedHpp);
+  if (!stored.hppOverridden) return !overridden;
+  return overridden && num(next.hppOverride) === num(stored.computedHpp);
 }

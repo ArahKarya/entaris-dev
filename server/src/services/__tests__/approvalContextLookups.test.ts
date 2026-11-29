@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import { collectPayloadItemIds, loadApprovalLookups } from '../approvalContextLookups';
+import { collectPayloadItemIds, collectPayloadStandardIds, loadApprovalLookups } from '../approvalContextLookups';
 
 function makeDb() {
   return {
@@ -8,6 +8,11 @@ function makeDb() {
       findMany: vi.fn(async () => [
         { id: 'i-1', name: 'Gabah Kering Panen', unit: 'kg' },
         { id: 'i-2', name: 'Beras Premium', unit: 'karung' },
+      ]),
+    },
+    productionCostStandard: {
+      findMany: vi.fn(async () => [
+        { id: 's-1', name: 'Listrik', costSide: 'InputSide', basis: 'InputQty', defaultRate: '300.0000', isActive: true },
       ]),
     },
   };
@@ -42,14 +47,30 @@ describe('loadApprovalLookups', () => {
   it('skips queries when the payload has no party or items', async () => {
     const db = makeDb();
     const out = await loadApprovalLookups(asDb(db), { notes: 'x' });
-    expect(out).toEqual({ party: null, items: {} });
+    expect(out).toEqual({ party: null, items: {}, costStandards: {} });
     expect(db.party.findUnique).not.toHaveBeenCalled();
     expect(db.inventoryItem.findMany).not.toHaveBeenCalled();
+    expect(db.productionCostStandard.findMany).not.toHaveBeenCalled();
   });
 
   it('returns a null party when the id no longer exists', async () => {
     const db = makeDb();
     db.party.findUnique.mockResolvedValueOnce(null as never);
     expect((await loadApprovalLookups(asDb(db), { partyId: 'gone' })).party).toBeNull();
+  });
+
+  it('resolves the cited cost standards with their current rate, side and basis (E6-R6)', async () => {
+    const db = makeDb();
+    const out = await loadApprovalLookups(asDb(db), { costs: [{ standardId: 's-1', rate: 500 }, { standardId: 's-1' }, { description: 'Sewa' }] });
+    expect(out.costStandards).toEqual({ 's-1': { name: 'Listrik', costSide: 'InputSide', basis: 'InputQty', defaultRate: 300, isActive: true } });
+    expect(db.productionCostStandard.findMany).toHaveBeenCalledWith(expect.objectContaining({ where: { id: { in: ['s-1'] } } }));
+  });
+});
+
+describe('collectPayloadStandardIds', () => {
+  it('collects distinct standard ids of the cost lines, skipping ad-hoc lines', () => {
+    expect(collectPayloadStandardIds({ costs: [{ standardId: 'a' }, { standardId: 'a' }, { standardId: null }, null, {}] })).toEqual(['a']);
+    expect(collectPayloadStandardIds({ costs: 'nope' })).toEqual([]);
+    expect(collectPayloadStandardIds(null)).toEqual([]);
   });
 });

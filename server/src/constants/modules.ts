@@ -76,6 +76,13 @@ export const CAPABILITIES: CapabilityDef[] = [
   // Default Admin only, like period.lock (owner decision step 4 #1). Deposit accounts stay closed to
   // manual journals even with this right (services/ledger/accountGuard.ts manualJournalRule).
   { key: 'journal.control', label: 'Jurnal manual ke akun kontrol (piutang, hutang, persediaan, PPN, hutang belum ditagih)' },
+  // Default Admin only, like period.lock (owner decision step 6 #12): cost lines of a production run
+  // without a master standard (services/production/productionCostContext.ts resolveConversionCosts),
+  // and creating or changing a master standard (routes/inventory/productionCostStandards.ts).
+  { key: 'production.cost_adhoc', label: 'Biaya produksi ad-hoc (baris biaya tanpa standar biaya; buat/ubah standar biaya)' },
+  // Default Admin only, like period.lock (owner decision step 6 #13): a production run's HPP set by hand
+  // or a main output price typed, both at most the computed cost (services/production/productionCostContext.ts).
+  { key: 'production.hpp_override', label: 'Ubah HPP produksi (HPP manual atau harga hasil diketik, paling tinggi sebesar hitungan sistem)' },
 ];
 
 export const CAPABILITY_KEYS = CAPABILITIES.map((c) => c.key);

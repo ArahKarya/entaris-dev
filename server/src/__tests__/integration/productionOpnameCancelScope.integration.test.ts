@@ -16,7 +16,7 @@ import { Pool } from 'pg';
 import { callRoute, txPrismaProxy, type Tx } from '../helpers/routeHarness';
 import { createFiscalYear } from '../helpers/periodFixture';
 import { createCapUser } from '../helpers/rbacFixture';
-import { mapProductionLeafAccounts } from '../helpers/productionFixture';
+import { createCostStandard, mapProductionLeafAccounts } from '../helpers/productionFixture';
 import { systemAccounts } from '../../services/systemAccounts';
 
 const state = vi.hoisted(() => ({ tx: null as Tx | null }));
@@ -302,14 +302,19 @@ d('production run revision numbers', () => {
       const base = `JV-${run.runNumber}`;
       expect(await tx.journalEntry.count({ where: { entryNumber: { startsWith: base } } })).toBe(0);
 
-      const edit = (unitPrice: number) => editProductionRunInTx(
+      // Each edit adds a conversion cost (a master standard), so the output carries value and the
+      // revision posts a journal; a typed price above the zero cost would be refused (E6-R7).
+      const edit = async (rate: number) => editProductionRunInTx(
         tx,
         run.id,
-        { date, warehouseId: wh.id, inputs: [{ itemId: input.id, quantity: 100 }], outputs: [{ itemId: output.id, quantity: 60, unitPrice }] },
+        {
+          date, warehouseId: wh.id, inputs: [{ itemId: input.id, quantity: 100 }], outputs: [{ itemId: output.id, quantity: 60 }],
+          costs: [await createCostStandard(tx, { name: `Uji konversi ${rate}`, basis: 'Fixed', rate })],
+        },
         userId,
       );
-      await edit(1_000);
-      await edit(2_000);
+      await edit(60_000);
+      await edit(120_000);
 
       const family = await tx.journalEntry.findMany({
         where: { entryNumber: { startsWith: `${base}-` } },

@@ -86,7 +86,7 @@ function r1Body(world: ProductionWorld, over: Partial<SubmitProductionRunInput> 
       { itemId: world.items.beras.id, quantity: 600 },
       { itemId: world.items.bekatul.id, quantity: 100, unitPrice: 2000, isByProduct: true },
     ],
-    costs: [{ description: 'Konversi', costSide: 'InputSide', basis: 'InputQty', rate: 300 }],
+    costs: [world.standards.konversi],
     ...over,
   };
 }

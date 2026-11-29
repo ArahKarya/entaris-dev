@@ -227,7 +227,7 @@ d('PUT /approvals/requests/:id/resubmit', () => {
 
   it('refuses a resubmitted production run whose per-kg cost has no kg input (PRODUCTION_BASIS_NO_MASS)', async () => {
     await inRollback(async (tx) => {
-      const owner = await createCapUser(tx, []);
+      const owner = await createCapUser(tx, ['production.cost_adhoc']);
       const approver = await createCapUser(tx, ['approval.decide']);
       const req = await request(tx, owner, approver, { documentType: 'ProductionRun' });
       const items = await prodItems(tx);

@@ -5,7 +5,17 @@ import type { Prisma } from '@prisma/client';
 import { BusinessError } from '../utils/errors';
 import { assertPeriodOpen, assertPeriodsOpen } from '../utils/periodGuard';
 import { sumKg } from '../utils/massUnits';
-import { assertCostBasesHaveMass, type CostingCostLine } from './production/productionCosting';
+import { resolveWarehouseId } from '../utils/warehouseStock';
+import { assertCostBasesHaveMass, hasManualValuation } from './production/productionCosting';
+import { assertManualHppAllowed, resolveRunConversionCosts, type ScopedRunBody } from './production/productionCostContext';
+import {
+  dropBackfilledOutputPrices,
+  keepsHppReason,
+  runValueUnchanged,
+  type RunValueSnapshot,
+  type RunValueSubmission,
+} from './productionRunLines';
+import { UpdateProductionRunSchema } from '../utils/schemas';
 import { approvalsLink, GATED_LABELS, type GatedDocumentType } from './approvalGate';
 import { notifyAdmins } from './notificationService';
 
@@ -272,7 +282,7 @@ export async function findPendingForTarget(db: Db, documentType: EditDocumentTyp
 
 export type QueueEditResult =
   | { ok: true; status: 202; body: { pendingApproval: true; request: unknown; message: string } }
-  | { ok: false; status: 400 | 404 | 409; error: string; code?: string };
+  | { ok: false; status: 400 | 403 | 404 | 409; error: string; code?: string };
 
 /**
  * Validasi target di waktu request + tolak duplikat Pending + simpan antrian
@@ -286,13 +296,14 @@ export async function queueEditApproval(
   let prepared: { number: string; before: object; amount: number; summary: string };
   try {
     prepared = documentType === 'ProductionRunEdit'
-      ? await prepareProductionEdit(db, targetId, body)
+      ? await prepareProductionEdit(db, targetId, body, userId)
       : await prepareInvoiceRevise(db, targetId, body);
   } catch (e) {
     if (e instanceof BusinessError) {
       // A missing fiscal year is a 400 with its code, not a missing target.
       const notFound = !e.code && /tidak ditemukan/i.test(e.message);
-      return { ok: false, status: notFound ? 404 : 400, error: e.message, ...(e.code ? { code: e.code } : {}) };
+      const status = e.status === 403 ? 403 : notFound ? 404 : 400;
+      return { ok: false, status, error: e.message, ...(e.code ? { code: e.code } : {}) };
     }
     throw e;
   }
@@ -335,13 +346,22 @@ export async function queueEditApproval(
   };
 }
 
-async function prepareProductionEdit(db: Db, runId: string, rawBody: Body) {
+async function prepareProductionEdit(db: Db, runId: string, rawBody: Body, userId: string) {
   const body = rawBody as ProdBody;
   const run = await db.productionRun.findUnique({
     where: { id: runId },
     select: {
       runNumber: true, date: true, fiscalYearId: true, isCancelled: true, computedHpp: true,
-      items: { select: { itemId: true, lineType: true, quantity: true, item: { select: { name: true } } } },
+      hppOverridden: true, hppOverrideReason: true,
+      items: {
+        select: {
+          itemId: true, lineType: true, quantity: true, unitPrice: true, isByProduct: true, priceIsManual: true,
+          sourceMovementId: true, warehouseId: true,
+          item: { select: { name: true } },
+        },
+        orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
+      },
+      runCosts: { select: { standardId: true, description: true, costSide: true, basis: true, rate: true, costAccountId: true } },
     },
   });
   if (!run) throw new BusinessError('Data proses produksi tidak ditemukan.');
@@ -357,14 +377,56 @@ async function prepareProductionEdit(db: Db, runId: string, rawBody: Body) {
   const before = buildProductionBefore(run as RunLike, Object.fromEntries(inv.map((i) => [i.id, i.name])));
   // The approval amount is the input in kg (E6-R5): lines in another unit are left out.
   const unitOf = new Map(inv.map((i) => [i.id, i.unit]));
-  // A per-kg cost with no kg on its side would be refused at approval; refuse it now instead.
+  // Standards and the sender's production.cost_adhoc right (E6-R6); the approval checks the
+  // approver's. A stored cost line sent back unchanged keeps its rate, as the edit does.
+  const resolved = await resolveRunConversionCosts(db, rawBody as unknown as ScopedRunBody, {
+    actingUserId: userId,
+    storedCosts: run.runCosts,
+  });
+  // A per-kg cost with no kg on its side would be refused at approval; refuse it now instead, on
+  // the basis the approval costs with (the standard's or the stored one, not the one sent).
   assertCostBasesHaveMass({
     inputs: (body.inputs ?? []).map((i) => ({ unit: unitOf.get(String(i.itemId)) ?? null, quantity: num(i.quantity) })),
     outputs: (body.outputs ?? []).map((o) => ({ unit: unitOf.get(String(o.itemId)) ?? null, quantity: num(o.quantity), isByProduct: o.isByProduct === true })),
-    costs: (body.costs ?? []).map((c) => ({ basis: c.basis as CostingCostLine['basis'], description: String(c.description ?? '') })),
+    costs: resolved.costs,
   });
+  await assertEditManualHpp(db, {
+    date: run.date, lines: run.items, costs: run.runCosts, hppOverridden: run.hppOverridden,
+    computedHpp: run.computedHpp, hppOverrideReason: run.hppOverrideReason,
+  }, rawBody, { userId, costs: resolved.costs });
   const amount = round(sumKg((body.inputs ?? []).map((i) => ({ unit: unitOf.get(String(i.itemId)), quantity: num(i.quantity) }))).toNumber());
   return { number: run.runNumber, before, amount, summary: `${amount.toLocaleString('id-ID')} kg input baru` };
+}
+
+type StoredRunValuation = Pick<RunValueSnapshot, 'date' | 'lines' | 'costs' | 'hppOverridden' | 'computedHpp'> & {
+  hppOverrideReason: string | null;
+};
+
+// The sender's reason and production.hpp_override for a manual HPP or typed main price (E6-R7), as
+// the edit itself checks them: back-filled prices sent back are dropped first, and only a run whose
+// value is kept as stored (runValueUnchanged), sent with its stored reason or none, needs no new
+// check. The approval checks the approver's right again.
+async function assertEditManualHpp(
+  db: Db,
+  run: StoredRunValuation,
+  rawBody: Body,
+  sent: { userId: string; costs: NonNullable<RunValueSubmission['costs']> },
+) {
+  const parsed = UpdateProductionRunSchema.safeParse(rawBody);
+  if (!parsed.success) return;
+  const lines = run.lines.map((l) => ({ ...l, unitPrice: l.unitPrice == null ? null : Number(l.unitPrice) }));
+  const body = {
+    ...parsed.data,
+    outputs: dropBackfilledOutputPrices(parsed.data.outputs, lines, run.computedHpp == null ? null : Number(run.computedHpp)),
+  };
+  if (!hasManualValuation(body)) return;
+  const warehouseId = await resolveWarehouseId(db as Prisma.TransactionClient, body.warehouseId);
+  const date = new Date(body.date);
+  const valueKept = warehouseId != null && !isNaN(date.getTime()) && runValueUnchanged(run, {
+    date, warehouseId, inputs: body.inputs, outputs: body.outputs, costs: sent.costs, hppOverride: body.hppOverride,
+  });
+  if (valueKept && keepsHppReason(body.hppOverrideReason, run.hppOverrideReason)) return;
+  await assertManualHppAllowed(db, body, sent.userId);
 }
 
 async function prepareInvoiceRevise(db: Db, invoiceId: string, rawBody: Body) {

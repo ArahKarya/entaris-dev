@@ -3,9 +3,13 @@ import { BusinessError } from '../utils/errors';
 import { generateDocumentNumber } from '../utils/documentNumber';
 import { getOpenFiscalYear } from '../utils/fiscalYear';
 import { resolveWarehouseId } from '../utils/warehouseStock';
-import { logger } from '../lib/logger';
-import { loadProductionCostContext } from './production/productionCostContext';
-import { lockProductionStockInTx, persistProductionRunDetails, postProductionEffectsInTx } from './production/productionPosting';
+import { assertManualHppAllowed, loadProductionCostContext, resolveConversionCosts } from './production/productionCostContext';
+import {
+  lockProductionStockInTx,
+  persistProductionRunDetails,
+  postProductionEffectsInTx,
+  recordAdhocCostAudit,
+} from './production/productionPosting';
 
 type Tx = Prisma.TransactionClient;
 
@@ -25,7 +29,8 @@ export interface SubmitProductionRunInput {
     batchUnitCost?: number | null;
   }>;
   outputs: Array<{ itemId: string; quantity: number; unitPrice?: number | null; isByProduct?: boolean }>;
-  // Cost components + HPP loading
+  // Cost components + HPP loading. A line with standardId is costed at that standard's rate, side
+  // and basis (the sent ones are ignored); a line without one needs production.cost_adhoc (E6-R6).
   costs?: Array<{
     standardId?: string | null;
     description: string;
@@ -35,6 +40,8 @@ export interface SubmitProductionRunInput {
     costAccountId?: string | null;
   }>;
   hppOverride?: number | null;
+  // Why the HPP was set by hand or a main price typed; required (>= 10 characters) with either (E6-R7).
+  hppOverrideReason?: string | null;
   // Traceability: which master processes were run (multi-select, optional).
   processIds?: string[];
   notes?: string | null;
@@ -61,17 +68,28 @@ export interface SubmitProductionRunInput {
   endAt?: Date | string | null;
 }
 
+/** Who the posting acts for, when that is not the run's creator. */
+export interface ProductionPostingActor {
+  /**
+   * Subject of the rights the posting checks (production.cost_adhoc, production.hpp_override): the approver of a queued
+   * run, the user who posts a draft. Defaults to `userId`, the creator the run is recorded under.
+   */
+  actingUserId?: string;
+}
+
 /**
  * Submit a production run: take its PR number, lock its items, load and check it
- * (productionCostContext), create the run, then post its stock through the value ledger, cost it
- * from the values the inputs took out, post the COGS auto-settle and journal JV-<runNumber>
- * (productionPosting), and persist the costing.
+ * (productionCostContext, with the conversion cost rates from the master standards), create the
+ * run, then post its stock through the value ledger, cost it from the values the inputs took out,
+ * post the COGS auto-settle and journal JV-<runNumber> (productionPosting), and persist the costing.
  */
 export async function submitProductionRunInTx(
   tx: Tx,
   body: SubmitProductionRunInput,
   userId: string,
+  actor: ProductionPostingActor = {},
 ) {
+  const actingUserId = actor.actingUserId ?? userId;
   const txDate = new Date(body.date);
   const fiscalYear = await getOpenFiscalYear(tx, txDate, { label: 'produksi' });
 
@@ -93,6 +111,13 @@ export async function submitProductionRunInTx(
     context: 'productionRun.submit',
     userId,
   });
+  const conversion = await resolveConversionCosts(tx, body.costs, {
+    warehouseId: productionWarehouseId,
+    inputItemIds: body.inputs.map((l) => l.itemId),
+    mainOutputItemIds: body.outputs.filter((o) => !o.isByProduct).map((o) => o.itemId),
+    actingUserId,
+  });
+  await assertManualHppAllowed(tx, body, actingUserId);
 
   const run = await tx.productionRun.create({
     data: {
@@ -130,25 +155,13 @@ export async function submitProductionRunInTx(
     userId,
     inputs: body.inputs,
     outputs: body.outputs,
-    costs: body.costs,
+    costs: conversion.costs,
     hppOverride: body.hppOverride,
     costedInputs,
     itemMap,
     revision: false,
   });
-
-  if (costing.clampedNegativeNumerator) {
-    logger.warn(
-      {
-        runNumber,
-        totalMaterialCost: costing.totalMaterialCost.toString(),
-        totalCostInputSide: costing.totalCostInputSide.toString(),
-        totalCostOutputSide: costing.totalCostOutputSide.toString(),
-        totalByproductValue: costing.totalByproductValue.toString(),
-      },
-      'Loaded HPP numerator negative (by-product NRV > total cost) — clamped to 0',
-    );
-  }
+  await recordAdhocCostAudit(tx, { run: { id: run.id, runNumber }, actingUserId, lines: conversion.adhoc });
 
   await persistProductionRunDetails(tx, run.id, { body, warehouseId: productionWarehouseId, costedInputs, costing });
 

@@ -12,6 +12,14 @@ import { BusinessError } from '../utils/errors';
 import { STALE_STATUS } from '../utils/cancelClaim';
 import { APPROVAL_ALREADY_DECIDED } from './approvalClaim';
 import { assertCostBasesHaveMass, PRODUCTION_BASIS_NO_MASS } from './production/productionCosting';
+import {
+  PRODUCTION_COST_ADHOC_FORBIDDEN,
+  PRODUCTION_HPP_OVERRIDE_FORBIDDEN,
+  PRODUCTION_HPP_REASON_REQUIRED,
+  assertManualHppAllowed,
+  PRODUCTION_COST_STANDARD_INVALID,
+  resolveRunConversionCosts,
+} from './production/productionCostContext';
 import { sumKg } from '../utils/massUnits';
 
 type Db = Prisma.TransactionClient | typeof prisma;
@@ -29,12 +37,8 @@ export function purchaseInvoiceResubmitAmount(payload: PurchaseInvoiceResubmitPa
 
 // Approval amount of a resubmitted production run: Σ input kg (E6-R5), the figure the draft post
 // and the edit request queue. Lines whose item is not in a mass unit (or unknown) are left out.
-// Throws PRODUCTION_BASIS_NO_MASS, like those paths, for a per-kg cost with no kg on its side.
 export function productionRunResubmitAmount(payload: ProductionRunResubmitPayload, unitOf: (itemId: string) => string | null): number {
-  const inputs = payload.inputs.map((l) => ({ unit: unitOf(l.itemId), quantity: l.quantity }));
-  const outputs = payload.outputs.map((l) => ({ unit: unitOf(l.itemId), quantity: l.quantity, isByProduct: l.isByProduct }));
-  assertCostBasesHaveMass({ inputs, outputs, costs: payload.costs });
-  return sumKg(inputs).toNumber();
+  return sumKg(payload.inputs.map((l) => ({ unit: unitOf(l.itemId), quantity: l.quantity }))).toNumber();
 }
 
 async function itemUnits(db: Db, payload: ProductionRunResubmitPayload): Promise<(itemId: string) => string | null> {
@@ -55,12 +59,7 @@ export async function resubmitAmount(db: Db, documentType: string, rawPayload: u
   if (documentType === 'ProductionRun') {
     const parsed = CreateProductionRunSchema.safeParse(rawPayload);
     if (!parsed.success) return { ok: false, error: 'Data produksi tidak valid: ' + parsed.error.issues[0]?.message };
-    try {
-      return { ok: true, amount: productionRunResubmitAmount(parsed.data, await itemUnits(db, parsed.data)) };
-    } catch (e) {
-      if (e instanceof BusinessError && e.code === PRODUCTION_BASIS_NO_MASS) return { ok: false, error: e.message, code: e.code };
-      throw e;
-    }
+    return { ok: true, amount: productionRunResubmitAmount(parsed.data, await itemUnits(db, parsed.data)) };
   }
   return null;
 }
@@ -75,6 +74,42 @@ export async function productionRunResubmitAllowed(role: string, documentType: s
   if (documentType !== 'ProductionRun') return true;
   const allowNegativeStock = (rawPayload as { allowNegativeStock?: unknown } | null)?.allowNegativeStock === true;
   return !(await negativeStockBypassDenied(role, allowNegativeStock));
+}
+
+const RESUBMIT_COST_REFUSALS = [
+  PRODUCTION_COST_STANDARD_INVALID, PRODUCTION_COST_ADHOC_FORBIDDEN, PRODUCTION_BASIS_NO_MASS,
+  PRODUCTION_HPP_REASON_REQUIRED, PRODUCTION_HPP_OVERRIDE_FORBIDDEN,
+];
+
+// A resubmitted production run's cost lines must name valid standards, and a line without one needs
+// the resubmitter to hold production.cost_adhoc (E6-R6), as when posting a draft; the approval checks
+// again with the approver's right. Then, like the draft post and the edit request, a per-kg cost with
+// no kg on its side is refused, on the basis the approval costs with (the standard's, not the one
+// sent). A manual HPP or typed main price needs a reason and the resubmitter's production.hpp_override
+// (E6-R7). Returns the refusal (400 PRODUCTION_COST_STANDARD_INVALID, 403 PRODUCTION_COST_ADHOC_FORBIDDEN,
+// 400 PRODUCTION_BASIS_NO_MASS, 400 PRODUCTION_HPP_REASON_REQUIRED or 403 PRODUCTION_HPP_OVERRIDE_FORBIDDEN) for the route to answer with, null when the payload passes or is
+// not a production run. Call it after resubmitAmount accepted the payload.
+export async function productionRunResubmitCostError(
+  db: Db, documentType: string, rawPayload: unknown, userId: string,
+): Promise<BusinessError | null> {
+  if (documentType !== 'ProductionRun') return null;
+  const parsed = CreateProductionRunSchema.safeParse(rawPayload);
+  if (!parsed.success) return null;
+  try {
+    await assertManualHppAllowed(db, parsed.data, userId);
+    const resolved = await resolveRunConversionCosts(db, parsed.data, { actingUserId: userId });
+    if (resolved.costs.length === 0) return null;
+    const unitOf = await itemUnits(db, parsed.data);
+    assertCostBasesHaveMass({
+      inputs: parsed.data.inputs.map((l) => ({ unit: unitOf(l.itemId), quantity: l.quantity })),
+      outputs: parsed.data.outputs.map((l) => ({ unit: unitOf(l.itemId), quantity: l.quantity, isByProduct: l.isByProduct })),
+      costs: resolved.costs,
+    });
+    return null;
+  } catch (e) {
+    if (e instanceof BusinessError && e.code && RESUBMIT_COST_REFUSALS.includes(e.code)) return e;
+    throw e;
+  }
 }
 
 // Stores the corrected payload (as sent, not the parsed copy) and sends the request back to Pending.

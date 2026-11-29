@@ -160,6 +160,7 @@ export const DEMO_MASTER_TABLES = [
   'chat_sessions',
   'machines',
   'production_processes',
+  'production_cost_standards',
   'service_items',
   'inventory_items',
   'parties',

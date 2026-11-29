@@ -4,9 +4,12 @@ import { logger } from '../lib/logger';
 export class BusinessError extends Error {
   /** Stable machine-readable code for clients; the message may be translated. */
   readonly code?: string;
-  /** HTTP status handleRouteError answers with: 400 by default, 409 for a retryable conflict. */
-  readonly status: 400 | 409;
-  constructor(message: string, code?: string, status: 400 | 409 = 400) {
+  /**
+   * HTTP status handleRouteError answers with: 400 by default, 403 for a right the acting user
+   * lacks that only the service can judge, 409 for a retryable conflict.
+   */
+  readonly status: 400 | 403 | 409;
+  constructor(message: string, code?: string, status: 400 | 403 | 409 = 400) {
     super(message);
     this.name = 'BusinessError';
     this.code = code;

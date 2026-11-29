@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { piLineTotal, piTotals, prodCostSummary, resolvePiTotals } from './approval-utils';
+import { approvalCostLines, piLineTotal, piTotals, prodCostSummary, resolvePiTotals } from './approval-utils';
 
 describe('piLineTotal', () => {
   it('uses timbanganDiterima when it is above zero, else quantity', () => {
@@ -65,5 +65,36 @@ describe('prodCostSummary', () => {
     };
     // 2.500 kg x 300 + 1.500 kg x 100; the HPP stays per unit of main output (raw qty 1.560).
     expect(prodCostSummary(payload, (id) => units[id ?? ''] ?? '')).toEqual({ byproductValue: 0, costTotal: 900_000, mainQty: 1560 });
+  });
+
+  it('a line citing an active standard is costed at the standard, not the payload (E6-R6)', () => {
+    const standards = { s1: { name: 'Listrik', costSide: 'InputSide', basis: 'InputQty', defaultRate: 300, isActive: true } };
+    const payload = {
+      inputs: [{ itemId: 'gkp', quantity: 10_000 }],
+      outputs: [{ itemId: 'beras', quantity: 6_000 }],
+      costs: [{ standardId: 's1', description: 'Listrik', basis: 'InputQty', rate: 500 }],
+    };
+    // 300 x 10.000 kg, as the approval posts it; the payload's 500 would show 5.000.000.
+    expect(prodCostSummary(payload, () => 'Kg', standards).costTotal).toBe(3_000_000);
+    expect(prodCostSummary(payload, () => 'Kg').costTotal).toBe(5_000_000);
+  });
+});
+
+describe('approvalCostLines', () => {
+  const standards = {
+    s1: { name: 'Listrik', costSide: 'InputSide', basis: 'InputQty', defaultRate: 300, isActive: true },
+    off: { name: 'Lama', costSide: 'InputSide', basis: 'InputQty', defaultRate: 100, isActive: false },
+  };
+  it("takes an active standard's rate, side and basis and marks the line; other lines keep their own", () => {
+    const lines = approvalCostLines([
+      { standardId: 's1', description: 'Listrik', costSide: 'OutputSide', basis: 'Fixed', rate: 500 },
+      { standardId: 'off', description: 'Lama', costSide: 'InputSide', basis: 'InputQty', rate: 150 },
+      { description: 'Sewa genset', costSide: 'InputSide', basis: 'Fixed', rate: 250_000 },
+    ], standards);
+    expect(lines).toEqual([
+      { description: 'Listrik', costSide: 'InputSide', basis: 'InputQty', rate: 300, fromStandard: true },
+      { description: 'Lama', costSide: 'InputSide', basis: 'InputQty', rate: 150, fromStandard: false },
+      { description: 'Sewa genset', costSide: 'InputSide', basis: 'Fixed', rate: 250_000, fromStandard: false },
+    ]);
   });
 });

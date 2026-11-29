@@ -4,6 +4,7 @@ import { computeImpact } from '../../utils/accountBalance';
 import { systemAccounts } from '../../services/systemAccounts';
 import { createFiscalYear } from './periodFixture';
 import { seedStock } from './inventoryFixture';
+import { createCapUser } from './rbacFixture';
 
 type Tx = Prisma.TransactionClient;
 
@@ -15,8 +16,10 @@ export interface ProductionWorld {
   warehouseA: { id: string };
   warehouseB: { id: string };
   /** Leaf accounts everything below posts to; the mapping is pointed at them inside the tx. */
-  accounts: { inventory: { id: string }; cogs: { id: string }; conversion: { id: string } };
+  accounts: { inventory: { id: string }; cogs: { id: string }; conversion: { id: string }; variance: { id: string } };
   items: Record<'gkp' | 'gkg' | 'beras' | 'bekatul' | 'pk' | 'karung', { id: string; name: string }>;
+  /** Master cost standards: 'Konversi', 300 per kg of input, every warehouse (the R1 conversion). */
+  standards: { konversi: StandardCostLine };
 }
 
 async function leaf(tx: Tx, label: string, type: 'ASSET' | 'EXPENSE') {
@@ -31,17 +34,19 @@ async function mapRole(tx: Tx, role: string, accountId: string) {
 }
 
 /**
- * Points COGS and PRODUCTION_CONVERSION at fresh leaf accounts. Call it only inside a rollback
+ * Points COGS, PRODUCTION_CONVERSION and PRODUCTION_VARIANCE at fresh leaf accounts. Call it only inside a rollback
  * transaction: a database may map COGS to a group account, which production posting refuses.
  * Invalidate the system-account cache again once the transaction has rolled back.
  */
 export async function mapProductionLeafAccounts(tx: Tx) {
   const cogs = await leaf(tx, 'COGS', 'EXPENSE');
   const conversion = await leaf(tx, 'CONV', 'EXPENSE');
+  const variance = await leaf(tx, 'VAR', 'EXPENSE');
   await mapRole(tx, 'COGS', cogs.id);
   await mapRole(tx, 'PRODUCTION_CONVERSION', conversion.id);
+  await mapRole(tx, 'PRODUCTION_VARIANCE', variance.id);
   systemAccounts.invalidateCache();
-  return { cogs, conversion };
+  return { cogs, conversion, variance };
 }
 
 async function makeItem(tx: Tx, label: string, unit: string, accountId: string) {
@@ -54,13 +59,14 @@ async function makeItem(tx: Tx, label: string, unit: string, accountId: string) 
  * Self-contained production fixture, to be built inside a rollback transaction: a fiscal year, two
  * warehouses, leaf accounts for inventory / COGS / conversion (the latter two mapped to the system
  * roles, because a database may map COGS to a group account), and the items of the production
- * scenarios (GKP and GKG paddy, rice, bran, PK, and a Pcs sack). No stock is seeded; use seedStock.
+ * scenarios (GKP and GKG paddy, rice, bran, PK, and a Pcs sack), and the R1 conversion cost standard.
+ * No stock is seeded; use seedStock.
  */
 export async function createProductionWorld(tx: Tx, year: number): Promise<ProductionWorld> {
   await createFiscalYear(tx, { year });
   const user = await tx.user.findFirstOrThrow({ where: { role: 'Admin', isActive: true } });
   const inventory = await leaf(tx, 'INV', 'ASSET');
-  const { cogs, conversion } = await mapProductionLeafAccounts(tx);
+  const { cogs, conversion, variance } = await mapProductionLeafAccounts(tx);
   await mapRole(tx, 'INVENTORY', inventory.id);
   systemAccounts.invalidateCache();
 
@@ -74,13 +80,15 @@ export async function createProductionWorld(tx: Tx, year: number): Promise<Produ
     makeItem(tx, 'PK', 'Kg', inventory.id),
     makeItem(tx, 'KARUNG', 'Pcs', inventory.id),
   ]);
+  const konversi = await createCostStandard(tx, { name: 'Konversi', basis: 'InputQty', rate: 300 });
   return {
     userId: user.id,
     year,
     warehouseA,
     warehouseB,
-    accounts: { inventory, cogs, conversion },
+    accounts: { inventory, cogs, conversion, variance },
     items: { gkp, gkg, beras, bekatul, pk, karung },
+    standards: { konversi },
   };
 }
 
@@ -111,6 +119,7 @@ export async function journalLinesByRole(tx: Tx, world: ProductionWorld, entryNu
     [world.accounts.inventory.id, 'inventory'],
     [world.accounts.cogs.id, 'cogs'],
     [world.accounts.conversion.id, 'conversion'],
+    [world.accounts.variance.id, 'variance'],
   ]);
   const lines: Record<string, { debit: number; credit: number }> = {};
   for (const item of je.items) {
@@ -149,3 +158,59 @@ export async function assertBalancesMatchAle(tx: Tx, world: ProductionWorld) {
     expect(Number(acc.balance), `balance of ${acc.accountNumber}`).toBeCloseTo(fromAle, 2);
   }
 }
+
+export interface CostStandardSpec {
+  name: string;
+  basis: 'InputQty' | 'OutputQty' | 'Fixed';
+  rate: number;
+  costSide?: 'InputSide' | 'OutputSide';
+  /** Warehouse scope; null (default) = every warehouse. */
+  warehouseId?: string | null;
+  /** Item scope; null (default) = any item. */
+  itemId?: string | null;
+  isActive?: boolean;
+}
+
+/** A run cost line naming a master standard, with the standard's own rate, side and basis. */
+export interface StandardCostLine {
+  standardId: string;
+  description: string;
+  costSide: 'InputSide' | 'OutputSide';
+  basis: 'InputQty' | 'OutputQty' | 'Fixed';
+  rate: number;
+}
+
+/**
+ * A master conversion cost standard (E6-R6), created in `tx`, and the run cost line that names it.
+ * Production runs take their conversion rates from standards; a line without one needs the
+ * production.cost_adhoc right, which the fixture user does not hold on a database without roles (CI).
+ */
+export async function createCostStandard(tx: Tx, spec: CostStandardSpec): Promise<StandardCostLine> {
+  const costSide = spec.costSide ?? 'InputSide';
+  const standard = await tx.productionCostStandard.create({
+    data: {
+      name: spec.name,
+      costSide,
+      basis: spec.basis,
+      defaultRate: spec.rate,
+      warehouseId: spec.warehouseId ?? null,
+      itemId: spec.itemId ?? null,
+      isActive: spec.isActive ?? true,
+    },
+  });
+  return { standardId: standard.id, description: spec.name, costSide, basis: spec.basis, rate: spec.rate };
+}
+
+/**
+ * The actor of a posting that sets the HPP by hand or types a main output price (E6-R7): a user
+ * holding production.hpp_override, which the fixture user does not on a database without roles (CI).
+ * Pass it as submit/edit's fourth argument; such a body also needs hppOverrideReason.
+ */
+export async function hppOverrideActor(tx: Tx): Promise<{ actingUserId: string }> {
+  const { userId } = await createCapUser(tx, ['production.hpp_override']);
+  return { actingUserId: userId };
+}
+
+/** A reason that satisfies the manual HPP rule (>= 10 characters). */
+export const HPP_REASON = 'Harga pasar hasil di bawah biaya';
+
