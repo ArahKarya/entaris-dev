@@ -148,6 +148,55 @@ describe('postPurchaseVarianceInTx', () => {
     expect(res.revaluations).toHaveLength(2);
   });
 
+  it('writes no zero Revaluation once an earlier line has taken stock_value to 0', async () => {
+    // 10 kg worth 3.000; two lines of 1.000 kg, each −1.000.000: each line's stock part is −5.000.
+    fakeItem(10, 3000);
+    const res = await postPurchaseVarianceInTx(tx, {
+      ...base,
+      lines: [
+        { delta: -1000000, qtyBasis: 1000, adjustsMovementId: 'sm-a' },
+        { delta: -1000000, qtyBasis: 1000, adjustsMovementId: 'sm-b' },
+      ],
+    });
+    expect(mocks.postRevaluation.mock.calls.map((c) => c[1].adjustsMovementId)).toEqual(['sm-a']);
+    expect(res.lines.map((l) => [num(l.inventory), num(l.variance), l.revaluation === null])).toEqual([
+      [-3000, -997000, false],
+      [0, -1000000, true],
+    ]);
+    expect(Object.is(res.lines[1].inventory.toNumber(), -0)).toBe(false);
+    expect(res.revaluations).toHaveLength(1);
+    expect(num(res.inventory)).toBe(-3000);
+    expect(num(res.variance)).toBe(-1997000);
+  });
+
+  it('gives the same totals whatever the order of mixed-sign lines', async () => {
+    // 10 kg worth 3.000 shared by two 10-kg lines (5 kg each): stock parts −4.000 and +2.500.
+    // Decrease first would clip −4.000 at 3.000 (inventory −500, variance −2.500).
+    const down = { delta: -8000, qtyBasis: 10, adjustsMovementId: 'sm-a' };
+    const up = { delta: 5000, qtyBasis: 10, adjustsMovementId: 'sm-b' };
+    const totals = [];
+    for (const lines of [[down, up], [up, down]]) {
+      mocks.postRevaluation.mockReset();
+      fakeItem(10, 3000);
+      const res = await postPurchaseVarianceInTx(tx, { ...base, lines });
+      expect(mocks.postRevaluation.mock.calls.map((c) => c[1].adjustsMovementId)).toEqual(['sm-b', 'sm-a']);
+      totals.push([num(res.inventory), num(res.variance)]);
+    }
+    expect(totals).toEqual([[-1500, -1500], [-1500, -1500]]);
+  });
+
+  it('keeps the per-line result in input order when increases post first', async () => {
+    fakeItem(10, 3000);
+    const res = await postPurchaseVarianceInTx(tx, {
+      ...base,
+      lines: [
+        { delta: -8000, qtyBasis: 10, adjustsMovementId: 'sm-a' },
+        { delta: 5000, qtyBasis: 10, adjustsMovementId: 'sm-b' },
+      ],
+    });
+    expect(res.lines.map((l) => [num(l.inventory), num(l.variance)])).toEqual([[-4000, -4000], [2500, 2500]]);
+  });
+
   it('refuses an item that does not exist', async () => {
     mocks.lockInventoryRows.mockResolvedValue({ items: new Map(), stocks: new Map() });
     await expect(postPurchaseVarianceInTx(tx, { ...base, lines: [{ delta: 1, qtyBasis: 1, adjustsMovementId: null }] }))

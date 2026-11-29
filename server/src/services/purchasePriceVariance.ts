@@ -19,7 +19,7 @@ import Decimal from 'decimal.js';
 import { BusinessError } from '../utils/errors';
 import { lockInventoryRows } from './inventory/stockLocks';
 import { postRevaluation, type PostedRevaluation } from './inventory/inventoryLedger';
-import { VALUE_DP } from './inventory/inventoryValueMath';
+import { revaluationSplit, VALUE_DP } from './inventory/inventoryValueMath';
 import { postableMappedAccount } from './ledger/systemRoleAccounts';
 import type { MappedAccount } from './systemAccounts';
 
@@ -120,6 +120,7 @@ export interface PostedPurchaseVariance {
   inventory: Decimal;
   /** Σ variance of the lines; inventory + variance = Σ delta. */
   variance: Decimal;
+  /** In posting order (increases first). */
   revaluations: PostedRevaluation[];
   /** Per input line, in input order. */
   lines: PostedVarianceLine[];
@@ -129,22 +130,34 @@ export interface PostedPurchaseVariance {
  * Posts the price variance of one item of one document: call it after lockInventoryRows (the
  * relock here is idempotent and only reads the stock under that lock), once per item per document,
  * with every line of that item. Each line with a stock part gets one Revaluation (delta = toStock,
- * adjusting its receipt movement); a decrease beyond stock_value comes back as toCogs and is added
- * to the line's variance, so nothing of a purchase change reaches COGS here. The caller journals
- * `inventory` to inventoryAccountFor(item) and `variance` to purchaseVarianceAccount, and keeps
- * its own period guard.
+ * adjusting its receipt movement); a decrease beyond stock_value goes to the line's variance, so
+ * nothing of a purchase change reaches COGS here. The caller journals `inventory` to
+ * inventoryAccountFor(item) and `variance` to purchaseVarianceAccount, and keeps its own period
+ * guard.
+ *
+ * Increases post before decreases, so the totals do not depend on the order of the lines: a
+ * decrease is clipped at stock_value only after every increase of the document has landed. The
+ * split is worked out here on a running stock_value (revaluationSplit, the rule postRevaluation
+ * applies), and a line whose stock part stock_value cannot take at all writes no Revaluation.
  */
 export async function postPurchaseVarianceInTx(tx: Tx, i: PurchaseVarianceInput): Promise<PostedPurchaseVariance> {
   const locked = await lockInventoryRows(tx, { itemIds: [i.itemId] });
   const item = locked.items.get(i.itemId);
   if (!item) throw new BusinessError('Item stok tidak ditemukan.');
   const splits = splitPriceVariance({ lines: i.lines, stock: item.currentStock });
+  const order = splits.map((_, index) => index);
+  order.sort((a, b) => Number(splits[a].toStock.lt(0)) - Number(splits[b].toStock.lt(0)) || a - b);
 
-  const lines: PostedVarianceLine[] = [];
-  for (const [index, split] of splits.entries()) {
+  const lines = new Array<PostedVarianceLine>(splits.length);
+  let stockValue = item.stockValue;
+  for (const index of order) {
+    const split = splits[index];
     const line = i.lines[index];
-    if (split.toStock.isZero()) {
-      lines.push({ inventory: new Decimal(0), variance: split.toVariance, revaluation: null });
+    const planned = split.toStock.isZero()
+      ? { toInventory: new Decimal(0), toCogs: new Decimal(0) }
+      : revaluationSplit(item.currentStock, stockValue, split.toStock);
+    if (planned.toInventory.isZero()) {
+      lines[index] = { inventory: new Decimal(0), variance: split.toVariance.plus(split.toStock), revaluation: null };
       continue;
     }
     const revaluation = await postRevaluation(tx, {
@@ -152,12 +165,19 @@ export async function postPurchaseVarianceInTx(tx: Tx, i: PurchaseVarianceInput)
       referenceType: i.referenceType, referenceId: i.referenceId, referenceNumber: i.referenceNumber,
       adjustsMovementId: line.adjustsMovementId, notes: line.notes ?? null,
     });
-    lines.push({ inventory: revaluation.valueDelta, variance: split.toVariance.plus(revaluation.toCogs), revaluation });
+    if (!revaluation.valueDelta.eq(planned.toInventory)) {
+      throw new Error(`postPurchaseVarianceInTx: revaluation moved ${revaluation.valueDelta.toString()}, expected ${planned.toInventory.toString()}`);
+    }
+    stockValue = stockValue.plus(revaluation.valueDelta);
+    lines[index] = { inventory: revaluation.valueDelta, variance: split.toVariance.plus(revaluation.toCogs), revaluation };
   }
   return {
     inventory: lines.reduce((sum, l) => sum.plus(l.inventory), new Decimal(0)),
     variance: lines.reduce((sum, l) => sum.plus(l.variance), new Decimal(0)),
-    revaluations: lines.flatMap((l) => (l.revaluation ? [l.revaluation] : [])),
+    revaluations: order.flatMap((index) => {
+      const { revaluation } = lines[index];
+      return revaluation ? [revaluation] : [];
+    }),
     lines,
   };
 }
