@@ -1,7 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import {
   PI_REVISE_AMOUNT_DRIFT,
-  PI_REVISE_LANDED_LINE,
+  PI_REVISE_LANDED_NO_RECEIPT,
   matchOwnReceiptMovements,
   planPurchaseInvoiceRevision,
   type StoredRevisionLine,
@@ -51,7 +51,7 @@ describe('planPurchaseInvoiceRevision (E5-R13)', () => {
     expect(plan.lines.map((l) => [l.line.id, l.kind, l.delta.toFixed(2), l.next.landedShare.toFixed(2)])).toEqual([
       ['a', 'receipt', '500000.00', '180000.00'],
       ['b', 'receipt', '0.00', '120000.00'],
-      ['h', null, '0.00', '0.00'],
+      ['h', 'landed', '0.00', '0.00'],
     ]);
     expect(plan.totalDelta.toFixed(2)).toBe('500000.00');
   });
@@ -65,9 +65,47 @@ describe('planPurchaseInvoiceRevision (E5-R13)', () => {
     expect(plan.totalDelta.toFixed(2)).toBe('-100000.00');
   });
 
-  it('refuses a landed-cost line, an unknown or repeated line, a negative rate and a revision without change', () => {
+  it('spreads a landed-cost line\'s change over the STT lines by their DPP after the revision, on top of the stored shares (E5-R14)', () => {
+    // Shares as posted 180.000 / 120.000 (amount-weighted backfill); hauling 300.000 -> 450.000 and
+    // line b repriced at the same time: the +150.000 goes by the new DPP 6.000.000 / 4.000.000.
+    const plan = planPurchaseInvoiceRevision([
+      line({ id: 'a', landedShare: 180_000 }),
+      line({ id: 'b', quantity: 500, amount: 3_000_000, landedShare: 120_000 }),
+      line({ id: 'h', inventoryItemId: null, goodsReceiptItemId: null, isLandedCost: true, quantity: 1, rate: 300_000, amount: 300_000, landedShare: null }),
+    ], [{ itemId: 'h', newRate: 450_000 }, { itemId: 'b', newRate: 8_000 }]);
+    expect(plan.lines.map((l) => [l.line.id, l.kind, l.delta.toFixed(2), l.next.landedShare.toFixed(2)])).toEqual([
+      ['a', 'receipt', '90000.00', '270000.00'],
+      ['b', 'receipt', '1060000.00', '180000.00'],
+      ['h', 'landed', '0.00', '0.00'],
+    ]);
+    // Σ delta = the amount changes: +1.000.000 on b, +150.000 on the hauling.
+    expect(plan.totalDelta.toFixed(2)).toBe('1150000.00');
+    expect(plan.landed!.sourceLineIds).toEqual(['h']);
+    expect(plan.landed!.targetLineIds).toEqual(['a', 'b']);
+    expect(plan.landed!.allocation.bySource.map((r) => r.map((v) => v.toFixed(2)))).toEqual([['90000.00', '60000.00']]);
+    expect(plan.lines[2]!.next.amount.toFixed(2)).toBe('450000.00');
+  });
+
+  it('records no spread change when no landed-cost line changes', () => {
+    const plan = planPurchaseInvoiceRevision([
+      line({ id: 'a', landedShare: 100_000 }),
+      line({ id: 'h', inventoryItemId: null, goodsReceiptItemId: null, isLandedCost: true, quantity: 1, rate: 100_000, amount: 100_000, landedShare: null }),
+    ], [{ itemId: 'a', newRate: 6_500 }]);
+    expect(plan.landed).toBeNull();
+    expect(plan.lines[0]!.next.landedShare.toFixed(2)).toBe('100000.00');
+  });
+
+  it('refuses a landed-cost line on an invoice whose goods are not all from STT (PI_REVISE_LANDED_NO_RECEIPT)', () => {
+    const landed = line({ id: 'h', inventoryItemId: null, goodsReceiptItemId: null, isLandedCost: true, quantity: 1, rate: 100_000, amount: 100_000 });
+    const own = line({ id: 'own', goodsReceiptItemId: null });
+    expect(codeOf(() => planPurchaseInvoiceRevision([own, landed], [{ itemId: 'h', newRate: 1 }]))).toBe(PI_REVISE_LANDED_NO_RECEIPT);
+    expect(codeOf(() => planPurchaseInvoiceRevision([line({ id: 'a' }), own, landed], [{ itemId: 'h', newRate: 1 }]))).toBe(PI_REVISE_LANDED_NO_RECEIPT);
+    // The same invoice can still revise its goods line.
+    expect(codeOf(() => planPurchaseInvoiceRevision([own, landed], [{ itemId: 'own', newRate: 6_500 }]))).toBe('NO_ERROR');
+  });
+
+  it('refuses an unknown or repeated line, a negative rate and a revision without change', () => {
     const lines = [line({ id: 'a' }), line({ id: 'h', inventoryItemId: null, goodsReceiptItemId: null, isLandedCost: true })];
-    expect(codeOf(() => planPurchaseInvoiceRevision(lines, [{ itemId: 'h', newRate: 1 }]))).toBe(PI_REVISE_LANDED_LINE);
     expect(codeOf(() => planPurchaseInvoiceRevision(lines, [{ itemId: 'x', newRate: 1 }]))).toMatch(/tidak ditemukan/);
     expect(codeOf(() => planPurchaseInvoiceRevision(lines, [{ itemId: 'a', newRate: 1 }, { itemId: 'a', newRate: 2 }]))).toMatch(/lebih dari sekali/);
     expect(codeOf(() => planPurchaseInvoiceRevision(lines, [{ itemId: 'a', newRate: -1 }]))).toMatch(/negatif/);

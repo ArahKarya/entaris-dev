@@ -12,7 +12,7 @@
  * - a role without approval.bypass queuing a service line without account is refused before it is
  *   queued, and so is the resubmit;
  * - a revision of an old service line stored on Persediaan goes to 5.11, of a line on an expense
- *   account to that account; a landed-cost line cannot be revised, nor queued for revision.
+ *   account to that account; a landed-cost line is revised (since PR-7.11a) and queued for revision.
  * Every scenario ends with assertLedgerInvariant (warehouses included). Fiscal year 2135.
  */
 import { describe, it, expect, beforeAll, afterAll, vi } from 'vitest';
@@ -30,7 +30,7 @@ import {
 } from '../helpers/purchaseFlowFixture';
 import { systemAccounts } from '../../services/systemAccounts';
 import { submitPurchaseInvoiceInTx } from '../../services/purchaseInvoiceSubmit';
-import { PI_REVISE_LANDED_LINE, revisePurchaseInvoiceInTx } from '../../services/purchaseInvoiceRevise';
+import { revisePurchaseInvoiceInTx } from '../../services/purchaseInvoiceRevise';
 import { findInventoryGlDiffs } from '../../services/inventory/inventoryGlCheck';
 import {
   PI_LANDED_COST_NO_RECEIPT, PI_LINE_ACCOUNT_REQUIRED,
@@ -111,18 +111,6 @@ async function inWorld(fn: (tx: Tx, w: World) => Promise<void>) {
 
 const day = (md: string) => `${YEAR}-${md}`;
 const money = (v: Decimal.Value) => new Decimal(v).toFixed(2);
-
-/** Runs fn in a savepoint, so a refused posting leaves the test transaction usable. */
-async function refusal(tx: Tx, fn: () => Promise<unknown>): Promise<{ code?: string; message: string }> {
-  await tx.$executeRawUnsafe('SAVEPOINT pi_service_refusal');
-  try {
-    await fn();
-  } catch (e) {
-    await tx.$executeRawUnsafe('ROLLBACK TO SAVEPOINT pi_service_refusal');
-    return { code: (e as { code?: string }).code, message: (e as Error).message };
-  }
-  throw new Error('expected a refusal');
-}
 
 /** Σ difference of the inventory GL check over every inventory account (book vs GL). */
 async function inventoryGlDifference(tx: Tx): Promise<string> {
@@ -359,7 +347,7 @@ d('purchase invoice service lines (E5-R10)', () => {
       expect([money(expenseLine.debit.toString()), money(expenseLine.credit.toString())]).toEqual(['0.00', '200000.00']);
       expect(je.items.some((i) => i.accountId === w.accounts.ppv.id)).toBe(false);
 
-      // A landed-cost line cannot be revised until the allocation table (7.11a).
+      // A landed-cost line can be revised since the allocation table (7.11a): its change goes to the STT line.
       const stt = await receiveGoods(tx, w, { day: day('03-02'), lines: [{ qty: 1_000, lockedUnitCost: 5_000 }] });
       const landedPi = await submitPurchaseInvoiceInTx(tx, {
         date: day('03-05'), partyId: w.supplierA.id,
@@ -369,18 +357,17 @@ d('purchase invoice service lines (E5-R10)', () => {
         ],
       }, w.userId);
       const landedLine = await tx.purchaseInvoiceItem.findFirstOrThrow({ where: { purchaseInvoiceId: landedPi.id, isLandedCost: true } });
-      const refused = await refusal(tx, () => revisePurchaseInvoiceInTx(tx, {
-        invoiceId: landedPi.id, lines: [{ itemId: landedLine.id, newRate: 150_000 }], reason: 'Ongkos angkut naik',
-      }, w.userId));
-      expect(refused.code).toBe(PI_REVISE_LANDED_LINE);
-      // A role without approval.bypass is refused the same way before anything is queued, so an
-      // approver never receives a revision bound to fail.
+      // A role without approval.bypass queues it (the queue check passes an invoice whose goods come from STT).
       const requester = await createCapUser(tx, []);
       const queued = await callRoute(purchaseRouter, 'post', '/:id/revise-price', {
         params: { id: landedPi.id }, body: { lines: [{ itemId: landedLine.id, newRate: 150_000 }], reason: 'Ongkos angkut naik' }, ...requester,
       });
-      expect([queued.status, queued.body.code]).toEqual([400, PI_REVISE_LANDED_LINE]);
-      expect(await tx.approvalRequest.count({ where: { requestedBy: requester.userId } })).toBe(0);
+      expect(queued.status).toBe(202);
+      expect(await tx.approvalRequest.count({ where: { requestedBy: requester.userId } })).toBe(1);
+      const landedRevised = await revisePurchaseInvoiceInTx(tx, {
+        invoiceId: landedPi.id, lines: [{ itemId: landedLine.id, newRate: 150_000 }], reason: 'Ongkos angkut naik',
+      }, w.userId);
+      expect(landedRevised.revision.totalDelta).toBe('50000.00');
       await assertApClean(tx, [w.supplierA.id]);
     });
   });
