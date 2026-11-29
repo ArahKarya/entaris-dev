@@ -25079,6 +25079,7 @@
         "terms": "string",
         "taxPct": "number",
         "biayaLain": "number",
+        "biayaLainAccountId": "uuid",
         "potongan": "number"
       },
       "params": [
@@ -25141,7 +25142,8 @@
               "name": "accountId",
               "in": "body",
               "type": "uuid",
-              "required": false
+              "required": false,
+              "description": "Wajib untuk baris tanpa inventoryItemId dan tanpa goodsReceiptItemId (jasa, atau barang bernama bebas) kecuali isLandedCost: akun beban atau biaya dibayar dimuka (coa_flat rule=purchase_line). Diabaikan untuk baris berbarang/STT."
             },
             {
               "name": "quantity",
@@ -25245,9 +25247,16 @@
               "type": "uuid",
               "required": false,
               "description": "(STT yang sudah create). PI hanya post AP + variance harga."
+            },
+            {
+              "name": "isLandedCost",
+              "in": "body",
+              "type": "boolean",
+              "required": false,
+              "description": "Baris tanpa barang dan tanpa STT yang merupakan biaya perolehan (mis. ongkos angkut): tidak memakai accountId, disebar ke baris STT Invoice yang sama menurut DPP. Butuh baris STT; tidak boleh pada baris berbarang/STT."
             }
           ],
-          "description": "Baris: itemName, quantity, rate wajib (rate boleh negatif untuk potongan jasa); inventoryItemId, warehouseId, goodsReceiptItemId (tautan STT), timbanganDiterima, discount, taxPct, pphPct, potonganItem opsional. Baris bertaut STT mengambil inventoryItemId, warehouseId dan unit dari STT (boleh dikosongkan; bila diisi harus sama, unit tidak dikonversi: STT kg ditagih dalam kg)."
+          "description": "Baris: itemName, quantity, rate wajib (rate boleh negatif untuk potongan jasa); inventoryItemId, warehouseId, goodsReceiptItemId (tautan STT), timbanganDiterima, discount, taxPct, pphPct, potonganItem opsional. Baris bertaut STT mengambil inventoryItemId, warehouseId dan unit dari STT (boleh dikosongkan; bila diisi harus sama, unit tidak dikonversi: STT kg ditagih dalam kg). Baris tanpa barang dan tanpa STT wajib accountId (akun beban/biaya dibayar dimuka), kecuali ditandai isLandedCost."
         },
         {
           "name": "dueDate",
@@ -25282,7 +25291,14 @@
           "in": "body",
           "type": "number",
           "required": false,
-          "description": "Biaya lain tingkat header (boleh negatif = potongan tagihan)."
+          "description": "Biaya lain tingkat header (boleh negatif = potongan tagihan). Tanpa biayaLainAccountId: biaya perolehan yang disebar ke baris STT menurut DPP (butuh baris STT)."
+        },
+        {
+          "name": "biayaLainAccountId",
+          "in": "body",
+          "type": "uuid",
+          "required": false,
+          "description": "Akun beban/biaya dibayar dimuka untuk biayaLain (coa_flat rule=purchase_line). Wajib bila biayaLain diisi dan Invoice tanpa baris STT; bila diisi, biayaLain diposting ke akun ini dan tidak disebar."
         },
         {
           "name": "potongan",
@@ -25303,18 +25319,24 @@
       "level": 1,
       "phase": 1,
       "draftCapable": true,
-      "postingEffect": "Cabang non-bypass: tidak ada efek GL/stok sampai disetujui (ApprovalRequest Pending, notifikasi ke Admin). Cabang bypass/standalone: DR Persediaan (akun persediaan per item) / CR Hutang Usaha (2.1.1), stok masuk + WAC, penyelesaian backfill COGS stok minus; PPN/PPh/potongan/biaya lain dialokasikan (landed cost). Baris tertaut STT (goodsReceiptItemId): stok tidak dibuat ulang; DR Hutang Belum Tagih (2.1.5) @ biaya STT / CR Hutang Usaha (2.1.1); selisih harga Invoice vs biaya STT menjadi baris Revaluation di buku nilai persediaan (mutasi STT tidak ditimpa): porsi yang terserap stok DR/CR Persediaan, sisanya (stok habis atau penurunan melebihi nilai stok) DR/CR HPP (akun terpetakan COGS); STT.invoiceId diisi.",
+      "postingEffect": "Cabang non-bypass: tidak ada efek GL/stok sampai disetujui (ApprovalRequest Pending, notifikasi ke Admin). Cabang bypass: CR Hutang Usaha (2.1.1) @ grand total. Baris jasa/biaya tanpa barang dan tanpa STT: DR akun barisnya (akun beban atau biaya dibayar dimuka; negatif = CR), tidak pernah ke Persediaan; biayaLain dengan biayaLainAccountId: DR/CR akun itu. Baris isLandedCost dan biayaLain tanpa akun = biaya perolehan, disebar ke baris STT menurut DPP (harga x qty setelah diskon − potongan, tanpa PPN/PPh), sisa pembulatan ke baris STT terakhir; porsinya tersimpan per baris (landedShare). Baris tertaut STT (goodsReceiptItemId): stok tidak dibuat ulang; DR Hutang Belum Tagih (2.1.5) @ biaya STT; selisih (nilai baris + porsi biaya perolehan − biaya STT) menjadi baris Revaluation di buku nilai persediaan (mutasi STT tidak ditimpa): porsi yang terserap stok DR/CR Persediaan, sisanya (stok habis atau penurunan melebihi nilai stok) DR/CR HPP (akun terpetakan COGS); STT.invoiceId diisi. Baris item inventori tanpa STT ditolak (stok masuk lewat STT)",
       "confirm_template": "Buat Invoice Pembelian dari pemasok {partyId} tanggal {date}, {items} baris. Role non-Admin akan masuk antrian persetujuan. Setujui?",
       "prerequisites": [
         "Pemasok aktif",
         "Periode fiskal terbuka",
         "STT yang ditautkan belum dibatalkan dan belum ditagih",
-        "Baris bertaut STT memakai barang, gudang dan satuan STT; qty tidak melebihi sisa STT yang belum ditagih"
+        "Baris bertaut STT memakai barang, gudang dan satuan STT; qty tidak melebihi sisa STT yang belum ditagih",
+        "Baris jasa/biaya tanpa barang dan tanpa STT punya accountId (akun beban atau biaya dibayar dimuka) atau isLandedCost; biayaLain tanpa baris STT punya biayaLainAccountId"
       ],
       "errors": [
         "400: STT sudah dibatalkan / sudah ditagih / pemasok berbeda",
         "400 PI_LINE_STT_MISMATCH: barang, gudang atau satuan baris bertaut STT berbeda dari STT (kosongkan agar diambil dari STT), atau baris STT tidak ditemukan; juga dicek sebelum diantrekan",
         "400 PI_QTY_OVER_RECEIPT: qty baris (timbanganDiterima bila diisi) melebihi sisa baris STT yang belum ditagih; juga dicek sebelum diantrekan dan saat diajukan ulang",
+        "400 PI_LINE_ACCOUNT_REQUIRED: baris tanpa barang dan tanpa STT tidak punya accountId dan tidak ditandai isLandedCost; juga dicek sebelum diantrekan dan saat diajukan ulang",
+        "400 PI_LANDED_COST_NO_RECEIPT: baris isLandedCost, atau biayaLain tanpa biayaLainAccountId, pada Invoice tanpa baris STT",
+        "400 PI_LANDED_COST_LINE_INVALID: isLandedCost pada baris berbarang atau bertaut STT",
+        "400 PI_LANDED_COST_NO_BASIS: ada biaya perolehan tetapi baris STT tidak punya DPP sebagai dasar pembagian",
+        "400 ACCOUNT_ROOT_TYPE / ACCOUNT_CONTROL / ACCOUNT_GROUP / ACCOUNT_INACTIVE / ACCOUNT_NOT_FOUND / PURCHASE_LINE_INVENTORY: accountId atau biayaLainAccountId bukan akun beban/biaya dibayar dimuka yang aktif dan rinci (aset tetap, pajak, akun kontrol, kelompok Persediaan ditolak); pilih dari coa_flat rule=purchase_line",
         "400: potongan header tidak sama dengan jumlah potonganItem per baris (isi potongan di baris item)",
         "202: menunggu persetujuan (bukan error); amount pengajuan = grand total invoice (Σ harga akhir baris + biayaLain)",
         "400 PERIOD_LOCKED: tanggal dokumen pada atau sebelum tanggal kunci periode bulanan (period_lock_get); minta pemegang hak period.lock memundurkan kunci",
@@ -25480,7 +25502,7 @@
       "level": 1,
       "phase": 1,
       "draftCapable": true,
-      "postingEffect": "Cabang bypass: delta = (rate baru - lama) x qty; harga naik: CR Hutang Usaha (akun terpetakan) / DR Persediaan (porsi stok, lewat baris Revaluation buku nilai; bagian yang tidak terserap stok ke HPP) + DR Selisih Harga Pembelian (akun terpetakan, bawaan 5.11; porsi sudah keluar); harga turun kebalikannya (rata-rata tidak pernah negatif). Jurnal revisi ikut dibatalkan bila PI dibatalkan. Cabang non-bypass: tidak ada efek sampai permintaan disetujui (satu permintaan Pending per PI).",
+      "postingEffect": "Cabang bypass: delta = (rate baru - lama) x qty; harga naik: CR Hutang Usaha (akun terpetakan) / DR Persediaan (porsi stok, lewat baris Revaluation buku nilai; bagian yang tidak terserap stok ke HPP) + DR Selisih Harga Pembelian (akun terpetakan, bawaan 5.11; porsi sudah keluar); harga turun kebalikannya (rata-rata tidak pernah negatif). Baris jasa/biaya tanpa barang: delta ke akun barisnya bila akun itu akun beban/biaya dibayar dimuka (aturan baris Invoice pembelian), selain itu (mis. baris lama berakun Persediaan) ke Selisih Harga Pembelian. Baris biaya perolehan (isLandedCost) belum bisa direvisi; porsi biaya perolehan baris STT tetap seperti saat posting. Jurnal revisi ikut dibatalkan bila PI dibatalkan. Cabang non-bypass: tidak ada efek sampai permintaan disetujui (satu permintaan Pending per PI).",
       "confirm_template": "Revisi harga Invoice Pembelian {id} ({lines} baris). Alasan: {reason}. Setujui?",
       "prerequisites": [
         "PI berstatus Submitted/Paid (belum dibatalkan)",
@@ -25494,6 +25516,7 @@
         "400 FISCAL_YEAR_MISSING: tahun buku untuk tanggal revisi belum dibuat",
         "400 PERIOD_LOCKED: tanggal dokumen pada atau sebelum tanggal kunci periode bulanan (period_lock_get); minta pemegang hak period.lock memundurkan kunci",
         "400 ACCOUNT_MAPPING_MISSING: akun sistem Hutang Usaha (AP) atau Selisih Harga Pembelian (PURCHASE_PRICE_VARIANCE) belum dipetakan",
+        "400 PI_REVISE_LANDED_LINE: baris biaya perolehan (isLandedCost) belum bisa direvisi harganya; batalkan Invoice lalu buat ulang",
         "409 STOCK_BUSY: stok item ini sedang diproses transaksi lain lebih dari 5 detik; coba lagi sebentar lagi"
       ],
       "related": [
