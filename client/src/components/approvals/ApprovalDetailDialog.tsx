@@ -1,6 +1,7 @@
 /** Detail dialog for one approval request: submitted payload, supporting context and decision actions. */
 import PurchaseOrderApprovalSummary from '../PurchaseOrderApprovalSummary';
 import { ThreeWayMatchPreview } from '../purchase/ThreeWayMatchPanel';
+import { approvalReceiptQtyMismatch, receiptLineRemainder } from '../purchase/receipt-billing';
 import AttachmentPreview from '../AttachmentPreview';
 import { Check, Pencil, FileText, AlertTriangle } from 'lucide-react';
 import { useState } from 'react';
@@ -361,14 +362,18 @@ function DetailContent({
                 if (sl?.alreadyInvoiced) warn.push(t('detail.invoice.warnAlreadyInvoiced', { stt: sl.sttNumber, invoice: sl.alreadyInvoiced }));
                 if (sl?.sttStatus === 'Cancelled') warn.push(t('detail.invoice.warnCancelled', { stt: sl.sttNumber }));
                 const q = Number(it.timbanganDiterima ?? it.quantity ?? 0);
-                if (sl && Math.abs(q + Number(it.refaksi ?? 0) - Number(sl.quantity)) > 0.5)
+                const refaksi = Number(it.refaksi ?? 0);
+                // Measured against what is left to bill on the STT line (E5-R12), per billing mode.
+                if (sl && approvalReceiptQtyMismatch({ qty: q, refaksi, billingMode: it.billingMode }, sl))
                   warn.push(
-                    t('detail.invoice.warnQtyMismatch', {
-                      stt: sl.sttNumber,
-                      received: fmtNum(q),
-                      refaksi: fmtNum(Number(it.refaksi ?? 0)),
-                      sttQty: fmtNum(Number(sl.quantity)),
-                    }),
+                    it.billingMode === 'partial'
+                      ? t('detail.invoice.warnOverRemainder', { stt: sl.sttNumber, received: fmtNum(q), remainder: fmtNum(receiptLineRemainder(sl)) })
+                      : t('detail.invoice.warnQtyMismatch', {
+                          stt: sl.sttNumber,
+                          received: fmtNum(q),
+                          refaksi: fmtNum(refaksi),
+                          sttQty: fmtNum(receiptLineRemainder(sl)),
+                        }),
                   );
                 if (!it.goodsReceiptItemId && it.inventoryItemId) warn.push(t('detail.invoice.warnNoStt', { item: it.itemName }));
                 if (!it.goodsReceiptItemId && !it.inventoryItemId && !it.isLandedCost && !it.accountId)
@@ -453,7 +458,8 @@ function DetailContent({
                         const last = lastSame ?? hist[0];
                         const rate = Number(it.rate ?? 0);
                         const diff = last ? rate - last.rate : 0;
-                        const qtyMismatch = sl && Math.abs(qty + Number(it.refaksi ?? 0) - Number(sl.quantity)) > 0.5;
+                        const qtyMismatch = sl && approvalReceiptQtyMismatch({ qty, refaksi: Number(it.refaksi ?? 0), billingMode: it.billingMode }, sl);
+                        const remainder = sl ? receiptLineRemainder(sl) : null;
                         const tax: string[] = [];
                         if (Number(it.discount ?? 0) > 0) tax.push(t('detail.invoice.taxDiscount', { value: it.discount }));
                         if (Number(it.taxPct ?? 0) > 0) tax.push(t('detail.invoice.taxPpn', { value: it.taxPct }));
@@ -494,6 +500,14 @@ function DetailContent({
                               {sl && (
                                 <div className={cn('text-xs', qtyMismatch ? 'text-danger-text font-semibold' : 'text-muted-foreground')}>
                                   {t('detail.invoice.sttQty', { qty: fmtNum(Number(sl.quantity)) })}
+                                  {remainder !== null && remainder !== Number(sl.quantity) && (
+                                    <> · {t('detail.invoice.sttRemainder', { qty: fmtNum(remainder) })}</>
+                                  )}
+                                </div>
+                              )}
+                              {it.goodsReceiptItemId && (
+                                <div className="text-xs text-muted-foreground">
+                                  {t(it.billingMode === 'partial' ? 'detail.invoice.billingPartial' : 'detail.invoice.billingFinal')}
                                 </div>
                               )}
                             </td>

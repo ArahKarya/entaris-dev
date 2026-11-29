@@ -125,6 +125,7 @@
       "warnAlreadyInvoiced": "{{stt}} sudah ditagih di {{invoice}}",
       "warnCancelled": "{{stt}} berstatus DIBATALKAN",
       "warnQtyMismatch": "{{stt}}: diterima {{received}} + refaksi {{refaksi}} ≠ STT {{sttQty}}",
+      "warnOverRemainder": "{{stt}}: tagihan bertahap {{received}} melebihi sisa belum ditagih {{remainder}}",
       "warnNoStt": "{{item}}: tidak terhubung STT",
       "warnNoAccount": "{{item}}: tanpa barang dan belum memilih akun",
       "totalReceived": "Total Diterima",
@@ -155,6 +156,9 @@
         "description": "Keterangan"
       },
       "sttQty": "STT {{qty}}",
+      "sttRemainder": "sisa {{qty}}",
+      "billingPartial": "Tagihan bertahap",
+      "billingFinal": "Tagihan penutup",
       "taxDiscount": "disk {{value}}%",
       "taxPpn": "PPN {{value}}%",
       "taxPph": "PPh {{value}}%",

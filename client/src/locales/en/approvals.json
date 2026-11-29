@@ -125,6 +125,7 @@
       "warnAlreadyInvoiced": "{{stt}} is already billed on {{invoice}}",
       "warnCancelled": "{{stt}} is cancelled",
       "warnQtyMismatch": "{{stt}}: received {{received}} + refaksi {{refaksi}} ≠ goods receipt {{sttQty}}",
+      "warnOverRemainder": "{{stt}}: partial billing {{received}} is above what is left to bill ({{remainder}})",
       "warnNoStt": "{{item}}: not linked to a goods receipt",
       "warnNoAccount": "{{item}}: no item and no account chosen",
       "totalReceived": "Total received",
@@ -155,6 +156,9 @@
         "description": "Description"
       },
       "sttQty": "Receipt {{qty}}",
+      "sttRemainder": "{{qty}} left to bill",
+      "billingPartial": "Partial billing",
+      "billingFinal": "Final billing",
       "taxDiscount": "disc {{value}}%",
       "taxPpn": "VAT {{value}}%",
       "taxPph": "WHT {{value}}%",

@@ -1,6 +1,7 @@
 /**
- * Goods receipts (/goods-receipts, STT/BPB). Billing state is derived (Submitted ± purchase-invoice
- * link); customer-owned goods ("Titipan") are never invoiced. The server filter uses the same values.
+ * Goods receipts (/goods-receipts, STT/BPB). Billing state is goods_receipts.billing_status
+ * (Unbilled / Partial / Billed, E5-R12); customer-owned goods ("Titipan") are never invoiced.
+ * The server filter uses the same values; a partly billed STT is both "not billed" and "billed".
  */
 import { useMemo, useState } from 'react';
 import { keepPreviousData, useQuery } from '@tanstack/react-query';
@@ -27,6 +28,7 @@ import {
 } from '@/components/shared';
 import GoodsReceiptModal from '@/components/GoodsReceiptModal';
 import GoodsReceiptDetailDrawer from '@/components/GoodsReceiptDetailDrawer';
+import { goodsReceiptDisplayStatus } from '@/components/purchase/receipt-billing';
 
 interface GoodsReceiptRow {
   id: string;
@@ -34,6 +36,7 @@ interface GoodsReceiptRow {
   date: string;
   status: string;
   isCustomerOwned: boolean;
+  billingStatus?: string | null;
   nomorMobil: string | null;
   supplier?: { id: string; name: string } | null;
   invoice?: { id: string; invoiceNumber: string } | null;
@@ -45,13 +48,6 @@ const ENDPOINT = '/goods-receipts';
 const FILTER_KEYS = ['status', 'partyId', 'startDate', 'endDate'] as const;
 // Filter values are what the API expects; labels match the row badges.
 const STATUS_FILTER_VALUES = ['Uninvoiced', 'Invoiced', 'CustomerOwned', 'Cancelled'];
-
-/** Badge status: Submitted splits into Invoiced / CustomerOwned / Uninvoiced. */
-function goodsReceiptDisplayStatus(row: Pick<GoodsReceiptRow, 'status' | 'invoice' | 'isCustomerOwned'>): string {
-  if (row.status !== 'Submitted') return row.status;
-  if (row.invoice) return 'Invoiced';
-  return row.isCustomerOwned ? 'CustomerOwned' : 'Uninvoiced';
-}
 
 export const GoodsReceipts = () => {
   const { t } = useTranslation('purchasing');

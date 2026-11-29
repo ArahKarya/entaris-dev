@@ -143,3 +143,41 @@ describe('ApprovalDetailDialog: purchase invoice line accounts (E5-R10)', () => 
     expect(screen.getByText(/Servis mesin: tanpa barang dan belum memilih akun/)).toBeInTheDocument();
   });
 });
+
+describe('ApprovalDetailDialog: purchase invoice partial billing (E5-R12)', () => {
+  const invoice = (items: Record<string, unknown>[]): ApprovalRequest => ({
+    ...run({}),
+    documentType: 'PurchaseInvoice',
+    payload: { date: '2026-05-04', partyId: 'sup-1', items },
+  });
+  // STT 1.000 kg of which 600 kg is billed by another invoice: 400 kg left.
+  const ctx = {
+    sttLines: {
+      'gri-1': { sttNumber: 'STT-1', quantity: 1000, unbilledQty: 400, billingStatus: 'Partial', alreadyInvoiced: null },
+    },
+  };
+  const line = (over: Record<string, unknown>) => ({ itemName: 'Gabah', unit: 'Kg', rate: 5000, goodsReceiptItemId: 'gri-1', ...over });
+
+  it('shows the remainder and the mode, without a warning when the closing billing takes the remainder', () => {
+    renderDialog(invoice([line({ quantity: 400, timbanganDiterima: 400, billingMode: 'final' })]), ctx);
+    expect(screen.getByText(/sisa 400/)).toBeInTheDocument();
+    expect(screen.getByText('Tagihan penutup')).toBeInTheDocument();
+    expect(screen.queryByText(/≠ STT/)).not.toBeInTheDocument();
+  });
+
+  it('lets a partial billing stay below the remainder', () => {
+    renderDialog(invoice([line({ quantity: 150, timbanganDiterima: 150, billingMode: 'partial' })]), ctx);
+    expect(screen.getByText('Tagihan bertahap')).toBeInTheDocument();
+    expect(screen.queryByText(/melebihi sisa/)).not.toBeInTheDocument();
+  });
+
+  it('warns when a partial billing is above the remainder, and a closing billing that does not add up', () => {
+    renderDialog(invoice([line({ quantity: 500, timbanganDiterima: 500, billingMode: 'partial' })]), ctx);
+    expect(screen.getByText(/tagihan bertahap 500 melebihi sisa belum ditagih 400/)).toBeInTheDocument();
+  });
+
+  it('measures an old payload without mode as the closing billing against the remainder', () => {
+    renderDialog(invoice([line({ quantity: 1000, timbanganDiterima: 1000 })]), ctx);
+    expect(screen.getByText(/diterima 1\.000 \+ refaksi 0 ≠ STT 400/)).toBeInTheDocument();
+  });
+});
