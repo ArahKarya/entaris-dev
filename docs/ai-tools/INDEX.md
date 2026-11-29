@@ -2,14 +2,14 @@
 
 > Dibangkitkan otomatis — jangan edit manual (`npm run ai-tools:docs`).
 
-Total **516** tool (read 239 · write 165 · critical 112); semuanya aktif secara default (override per tool di Settings → AIRA). Endpoint terlarang: [DENYLIST.md](DENYLIST.md). Istilah: [GLOSARIUM.md](GLOSARIUM.md).
+Total **517** tool (read 240 · write 165 · critical 112); semuanya aktif secara default (override per tool di Settings → AIRA). Endpoint terlarang: [DENYLIST.md](DENYLIST.md). Istilah: [GLOSARIUM.md](GLOSARIUM.md).
 
 ## Toolset
 
 | Toolset | Tool | read | write | critical | Ringkas |
 |---|---|---|---|---|---|
 | [Penjualan](penjualan.md) | 94 | 41 | 35 | 18 | Penawaran, Sales Order, Surat Jalan, Invoice Penjualan, Retur, Uang Muka Pelanggan. |
-| [Pembelian](pembelian.md) | 30 | 13 | 5 | 12 | PO, Penerimaan Barang (STT/BPB), Invoice Pembelian, Uang Muka Vendor. |
+| [Pembelian](pembelian.md) | 31 | 14 | 5 | 12 | PO, Penerimaan Barang (STT/BPB), Invoice Pembelian, Uang Muka Vendor. |
 | [Persediaan](persediaan.md) | 36 | 21 | 6 | 9 | Barang, gudang, mutasi stok, transfer, stok opname. |
 | [Produksi](produksi.md) | 28 | 13 | 9 | 6 | Draft & posting produksi, standar biaya, proses, mesin. |
 | [Akuntansi](akuntansi.md) | 39 | 17 | 8 | 14 | COA, jurnal, tahun buku, pajak, akun sistem, aset tetap. |
@@ -264,6 +264,7 @@ Total **516** tool (read 239 · write 165 · critical 112); semuanya aktif secar
 | [`gr_cancel`](pembelian.md#gr_cancel) | pembelian | critical | tidak | Admin, Accountant | `POST /api/goods-receipts/:id/cancel` |
 | [`gr_create`](pembelian.md#gr_create) | pembelian | critical | tidak | Admin, Accountant, StaffProduksi | `POST /api/goods-receipts` |
 | [`gr_get`](pembelian.md#gr_get) | pembelian | read | - | Admin, Accountant, StaffProduksi, Viewer | `GET /api/goods-receipts/:id` |
+| [`gr_landed_targets`](pembelian.md#gr_landed_targets) | pembelian | read | - | Admin, Accountant, StaffProduksi, Viewer | `GET /api/goods-receipts/landed-targets` |
 | [`gr_list`](pembelian.md#gr_list) | pembelian | read | - | Admin, Accountant, StaffProduksi, Viewer | `GET /api/goods-receipts` |
 | [`gr_pending`](pembelian.md#gr_pending) | pembelian | read | - | Admin, Accountant, StaffProduksi, Viewer | `GET /api/goods-receipts/pending` |
 | [`hc_preview`](sistem.md#hc_preview) | sistem | read | - | Admin | `GET /api/health-check/preview/:check` |
