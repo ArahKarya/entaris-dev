@@ -93,6 +93,11 @@ export interface PurchaseVarianceLine extends VarianceLineInput {
   /** The receipt movement whose value the line changes (Revaluation.adjusts_movement_id). */
   adjustsMovementId: string | null;
   notes?: string | null;
+  /**
+   * The line's own reference type, when one document posts two kinds for one item in one split
+   * (an invoice's STT lines and its cross-Supplier landed-cost targets); the input's otherwise.
+   */
+  referenceType?: PurchaseVarianceReference;
 }
 
 export interface PurchaseVarianceInput {
@@ -162,7 +167,7 @@ export async function postPurchaseVarianceInTx(tx: Tx, i: PurchaseVarianceInput)
     }
     const revaluation = await postRevaluation(tx, {
       itemId: i.itemId, date: i.date, fiscalYearId: i.fiscalYearId, createdById: i.userId, delta: split.toStock,
-      referenceType: i.referenceType, referenceId: i.referenceId, referenceNumber: i.referenceNumber,
+      referenceType: line.referenceType ?? i.referenceType, referenceId: i.referenceId, referenceNumber: i.referenceNumber,
       adjustsMovementId: line.adjustsMovementId, notes: line.notes ?? null,
     });
     if (!revaluation.valueDelta.eq(planned.toInventory)) {

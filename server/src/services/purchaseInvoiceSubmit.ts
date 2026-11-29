@@ -19,7 +19,8 @@ import { planPurchaseInvoiceLines } from './purchaseInvoiceLineAccounts';
 import { assertJournalLines } from '../utils/journalLineRules';
 import { assertNoRepeatedReceiptLine, planReceiptBilling, type BillingMode, type ReceiptBillingPlan } from './purchaseBilling';
 import { syncReceiptBillingInTx } from './purchaseBillingSync';
-import { landedAllocationRows, postLandedAllocations } from './purchaseLandedCost';
+import { landedAllocationRows, postLandedAllocations, type LandedBasis } from './purchaseLandedCost';
+import { externalAllocationRows, externalDeltaByTarget, landedTargetIdsOf } from './purchaseLandedTargets';
 
 type Tx = Prisma.TransactionClient;
 
@@ -54,6 +55,10 @@ export interface SubmitPurchaseInvoiceInput {
     accountId?: string | null;
     /** E5-R10: a line without item and STT that is landed cost, spread over the STT lines by DPP. */
     isLandedCost?: boolean;
+    /** E5-R14: STT lines of any Supplier a landed-cost line is spread over instead of this invoice's own. */
+    landedTargets?: Array<{ goodsReceiptItemId: string }> | null;
+    /** E5-R14: the weight over landedTargets; DPP (default) or QTY. */
+    landedBasis?: LandedBasis | null;
   }>;
   dueDate?: string | null;
   notes?: string | null;
@@ -92,6 +97,11 @@ export interface SubmitPurchaseInvoiceOptions {
  * `options.matchApproved` is set. The journal is checked DR = CR before it is written. Where each
  * landed-cost line and biayaLain went is recorded per STT line in purchase_landed_cost_allocations
  * (services/purchaseLandedCost.ts, E5-R14), with the Revaluation that carried it; posting is the same.
+ * A landed-cost line with `landedTargets` is spread over those STT lines of any Supplier instead
+ * (services/purchaseLandedTargets.ts): their STT headers are locked with this invoice's own (step
+ * 1b), their items join the one lockInventoryRows, and each target's share is a price variance of
+ * its batch ('PurchaseLandedCost', basis its STT quantity) in the same per-item split, the part for
+ * goods gone to 5.11. AP goes to this invoice's Supplier; the targets' accruals are not touched.
  */
 export async function submitPurchaseInvoiceInTx(
   tx: Tx,
@@ -120,13 +130,18 @@ export async function submitPurchaseInvoiceInTx(
   // Before the locks: a queued payload approved now skips the schema rule.
   assertNoRepeatedReceiptLine(body.items);
   const sttItemMap = new Map<string, any>();
-  if (sttItemIds.length > 0) {
-    // Lock the STT headers before reading them: a concurrent STT cancel holds the same row lock,
-    // so this read sees it committed (and rejects), and a later cancel waits and sees the PI link.
+  const headerLineIds = [...sttItemIds, ...landedTargetIdsOf(body.items)];
+  if (headerLineIds.length > 0) {
+    // Lock the STT headers before reading them (step 1b), the billed ones and the landed-cost
+    // targets of any Supplier together by id: a concurrent STT cancel holds the same row lock, so
+    // this read sees it committed (and rejects), and a later cancel waits and sees the PI link or
+    // the allocation row.
     await tx.$queryRaw`
       SELECT id FROM goods_receipts
-      WHERE id IN (SELECT goods_receipt_id FROM goods_receipt_items WHERE id IN (${Prisma.join(sttItemIds)}))
+      WHERE id IN (SELECT goods_receipt_id FROM goods_receipt_items WHERE id IN (${Prisma.join(headerLineIds)}))
       ORDER BY id FOR UPDATE`;
+  }
+  if (sttItemIds.length > 0) {
     // Step 1c: the STT lines whose qty_invoiced this invoice raises. Two invoices on one STT line
     // queue here, so the second reads the remainder the first committed.
     await tx.$queryRaw`SELECT id FROM goods_receipt_items WHERE id IN (${Prisma.join(sttItemIds)}) ORDER BY id FOR UPDATE`;
@@ -170,13 +185,16 @@ export async function submitPurchaseInvoiceInTx(
     reason: body.matchOverrideReason, userId, approval: options.matchApproved,
   });
   const snapshot = soft.match.status === 'unlinked' ? null : matchSnapshot(soft.match, soft.variances, matchOverride);
-  // Line accounts and the landed-cost spread (E5-R10), on the resolved lines.
+  // Line accounts and the landed-cost spread (E5-R10, E5-R14), on the resolved lines.
   const plan = await planPurchaseInvoiceLines(tx, { ...body, items: lines });
 
-  // Lock the received items before the invoice number, the Revaluation numbers and the journal
-  // accounts (LOCK ORDER in services/inventory/stockLocks.ts): the price-variance Revaluations below
-  // read stock and stock_value under it.
-  const receivedItemIds = Array.from(sttItemMap.values()).map((gri) => gri.inventoryItemId as string);
+  // Lock the received items and the landed-cost targets' items before the invoice number, the
+  // Revaluation numbers and the journal accounts (LOCK ORDER in services/inventory/stockLocks.ts):
+  // the price-variance Revaluations below read stock and stock_value under it.
+  const receivedItemIds = [
+    ...Array.from(sttItemMap.values()).map((gri) => gri.inventoryItemId as string),
+    ...Array.from(plan.landedTargets.values()).map((t) => t.inventoryItemId),
+  ];
   await lockInventoryRows(tx, { itemIds: receivedItemIds });
 
   // Goods enter only via STT/BPB: every line with inventoryItemId must link to a submitted
@@ -368,6 +386,20 @@ export async function submitPurchaseInvoiceInTx(
     group.receiptLineIds.push(grItem.id);
     varianceByItem.set(grItem.inventoryItemId, group);
   }
+  // Cross-Supplier landed cost (E5-R14): each target's share changes its batch, in the same split
+  // as this invoice's own STT lines of that item; its own Supplier's accrual is not touched.
+  for (const [targetId, delta] of externalDeltaByTarget(plan.external)) {
+    const target = plan.landedTargets.get(targetId)!;
+    const group = varianceByItem.get(target.inventoryItemId) ?? { lines: [], names: [], receiptLineIds: [] };
+    group.lines.push({
+      delta: delta.toDecimalPlaces(2), qtyBasis: target.quantity, adjustsMovementId: target.stockMovementId,
+      referenceType: 'PurchaseLandedCost',
+      notes: `Biaya perolehan Invoice pembelian ${invoice.invoiceNumber} atas STT ${target.sttNumber}`,
+    });
+    group.names.push(`STT ${target.sttNumber}`);
+    group.receiptLineIds.push(targetId);
+    varianceByItem.set(target.inventoryItemId, group);
+  }
   for (const [itemId, group] of varianceByItem) {
     if (group.lines.every((l) => new Decimal(l.delta).isZero())) continue;
     const posted = await postPurchaseVarianceInTx(tx, {
@@ -396,7 +428,7 @@ export async function submitPurchaseInvoiceInTx(
         const goodsReceiptItemId = lines[i]!.goodsReceiptItemId!;
         return { goodsReceiptItemId, stockMovementId: revaluationOf.get(goodsReceiptItemId) ?? null };
       }),
-    ),
+    ).concat(externalAllocationRows(plan.external, lineIds, revaluationOf)),
   });
   if (plan.biayaLainAccountId) {
     addTo(expenseByAccount, plan.biayaLainAccountId, new Decimal(body.biayaLain ?? 0), 'Biaya lain');

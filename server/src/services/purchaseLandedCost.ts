@@ -13,9 +13,19 @@
  */
 import type { Prisma } from '@prisma/client';
 import Decimal from 'decimal.js';
+import { BusinessError } from '../utils/errors';
 import { allocateLandedCost, landedCostBasis, type RawPurchaseItemInput } from './purchaseInvoiceCalc';
 
 type Tx = Prisma.TransactionClient;
+
+/** How a landed-cost amount is weighed over its targets: DPP, or QTY for a cross-Supplier line (PR-7.11b). */
+export type LandedBasis = 'DPP' | 'QTY';
+
+/**
+ * Error code (400): a price revision of an invoice whose landed cost still sits on another
+ * Supplier's STT lines (owner decision #16: cancel and create the voucher again).
+ */
+export const PI_REVISE_LANDED_EXTERNAL = 'PI_REVISE_LANDED_EXTERNAL';
 
 export interface LandedAllocation {
   /** Per target: what all sources together give it, = allocateLandedCost(targets, Σ sources). */
@@ -49,6 +59,8 @@ export interface LandedAllocationRow {
   /** The landed-cost line; null for biayaLain without own account. */
   purchaseInvoiceItemId: string | null;
   goodsReceiptItemId: string;
+  /** DPP when left out. */
+  basis?: LandedBasis;
   basisValue: Decimal;
   amount: Decimal;
   /** The Revaluation that carried the target line's change; null when stock took none of it. */
@@ -76,8 +88,9 @@ export function landedAllocationRows(
 /**
  * Records allocation rows of an invoice by DPP: the submit's (revisionId null) or a revision's
  * change of the spread. The amounts are already posted by the caller through
- * postPurchaseVarianceInTx (the receipt lines' price variance); PR-7.11b posts the cross-Supplier
- * targets here. Returns the number of rows written.
+ * postPurchaseVarianceInTx (the receipt lines' price variance, and for a cross-Supplier line the
+ * 'PurchaseLandedCost' variance of its targets, services/purchaseLandedTargets.ts). Returns the
+ * number of rows written.
  */
 export async function postLandedAllocations(
   tx: Tx,
@@ -91,7 +104,7 @@ export async function postLandedAllocations(
       goodsReceiptItemId: r.goodsReceiptItemId,
       revisionId: i.revisionId ?? null,
       stockMovementId: r.stockMovementId,
-      basis: 'DPP',
+      basis: r.basis ?? 'DPP',
       basisValue: r.basisValue.toString(),
       amount: r.amount.toFixed(2),
     })),
@@ -118,4 +131,36 @@ export async function findActiveLandedAllocation(tx: Tx, goodsReceiptId: string)
     select: { purchaseInvoice: { select: { invoiceNumber: true } } },
     orderBy: { createdAt: 'asc' },
   });
+}
+
+/**
+ * Active allocation rows of the invoice onto STT lines it does not bill itself (a cross-Supplier
+ * landed-cost line, services/purchaseLandedTargets.ts), as the STT numbers they reach.
+ */
+async function externalAllocationReceipts(db: Tx, purchaseInvoiceId: string) {
+  return db.purchaseLandedCostAllocation.findMany({
+    where: { purchaseInvoiceId, isCancelled: false, goodsReceiptItem: { invoiceItems: { none: { purchaseInvoiceId } } } },
+    select: { goodsReceiptItem: { select: { goodsReceiptId: true, goodsReceipt: { select: { sttNumber: true } } } } },
+  });
+}
+
+/** The STT headers the invoice's cross-Supplier landed cost reaches (step 1b of a cancel), sorted. */
+export async function externalLandedReceiptIds(db: Tx, purchaseInvoiceId: string): Promise<string[]> {
+  const rows = await externalAllocationReceipts(db, purchaseInvoiceId);
+  return [...new Set(rows.map((r) => r.goodsReceiptItem.goodsReceiptId))].sort();
+}
+
+/**
+ * Refuses (PI_REVISE_LANDED_EXTERNAL) a price revision while the invoice has landed cost on another
+ * Supplier's STT lines: a revision only re-spreads over the invoice's own STT lines. Shared by the
+ * post and the approval queue.
+ */
+export async function assertNoExternalLanded(db: Tx, invoice: { id: string; invoiceNumber: string }): Promise<void> {
+  const rows = await externalAllocationReceipts(db, invoice.id);
+  if (rows.length === 0) return;
+  const stts = [...new Set(rows.map((r) => r.goodsReceiptItem.goodsReceipt.sttNumber))].sort().join(', ');
+  throw new BusinessError(
+    `Invoice ${invoice.invoiceNumber} membagi biaya perolehan ke STT Supplier lain (${stts}), jadi harganya tidak bisa direvisi. Batalkan Invoice lalu buat ulang.`,
+    PI_REVISE_LANDED_EXTERNAL,
+  );
 }

@@ -5,7 +5,7 @@ const { notifyAdmins, notifyUsers, editRun, reviseInv, db } = vi.hoisted(() => (
   notifyUsers: vi.fn().mockResolvedValue(1),
   editRun: vi.fn(),
   reviseInv: vi.fn(),
-  db: { approvalRequest: {}, productionRun: {}, purchaseInvoice: {}, inventoryItem: {}, user: {}, transactionAttachment: {}, fiscalYear: {}, $transaction: undefined, $queryRaw: undefined } as any,
+  db: { approvalRequest: {}, productionRun: {}, purchaseInvoice: {}, purchaseLandedCostAllocation: {}, inventoryItem: {}, user: {}, transactionAttachment: {}, fiscalYear: {}, $transaction: undefined, $queryRaw: undefined } as any,
 }));
 vi.mock('../notificationService', () => ({ notifyAdmins: (...a: any[]) => notifyAdmins(...a), notifyUsers: (...a: any[]) => notifyUsers(...a) }));
 vi.mock('../productionRunEdit', () => ({ editProductionRunInTx: (...a: any[]) => editRun(...a) }));
@@ -95,6 +95,7 @@ describe('queueEditApproval', () => {
     db.approvalRequest.create = vi.fn(async ({ data }: any) => (created = { id: 'req1', ...data }));
     db.productionRun.findUnique = vi.fn().mockResolvedValue(RUN);
     db.purchaseInvoice.findUnique = vi.fn().mockResolvedValue(PI);
+    db.purchaseLandedCostAllocation.findMany = vi.fn().mockResolvedValue([]);
     db.inventoryItem.findMany = vi.fn().mockResolvedValue([{ id: 'gkp', name: 'GKP', unit: 'Kg' }, { id: 'brs', name: 'Beras', unit: 'Kg' }]);
     db.user.findUnique = vi.fn().mockResolvedValue({ fullName: 'Staf' });
     db.$transaction = vi.fn(async (fn: any) => fn(db));
@@ -138,6 +139,14 @@ describe('queueEditApproval', () => {
     db.purchaseInvoice.findUnique = vi.fn().mockResolvedValue({ ...PI, items: [landedLine] });
     const r = await queueEditApproval(db, { documentType: 'PurchaseInvoiceRevisePrice', targetId: 'inv1', body: PI_BODY, rawBody: PI_BODY, userId: 'u2' });
     expect(r).toMatchObject({ ok: false, status: 400, code: 'PI_REVISE_LANDED_NO_RECEIPT' });
+    expect(db.approvalRequest.create).not.toHaveBeenCalled();
+  });
+  it('refuses an invoice with landed cost on another Supplier\'s STT before queueing it (PI_REVISE_LANDED_EXTERNAL)', async () => {
+    db.purchaseLandedCostAllocation.findMany = vi.fn().mockResolvedValue([
+      { goodsReceiptItem: { goodsReceiptId: 'gr1', goodsReceipt: { sttNumber: 'STT-1' } } },
+    ]);
+    const r = await queueEditApproval(db, { documentType: 'PurchaseInvoiceRevisePrice', targetId: 'inv1', body: PI_BODY, rawBody: PI_BODY, userId: 'u2' });
+    expect(r).toMatchObject({ ok: false, status: 400, code: 'PI_REVISE_LANDED_EXTERNAL' });
     expect(db.approvalRequest.create).not.toHaveBeenCalled();
   });
   /** A karung-only edit citing standard 'Giling' (active, every warehouse) with `basis`, sent as `sentBasis`. */

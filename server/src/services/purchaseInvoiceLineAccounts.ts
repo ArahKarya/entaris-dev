@@ -4,7 +4,9 @@
  * landed cost (`isLandedCost`, spread over the STT lines of the same invoice by DPP) or is booked to
  * its own `accountId`, which must pass PURCHASE_LINE_RULE. biayaLain follows the same rule: with
  * `biayaLainAccountId` it goes to that account, else it is landed cost, which needs STT lines.
- * Nothing falls back to Persediaan any more. The same check runs when a purchase invoice is posted,
+ * Nothing falls back to Persediaan any more. A landed-cost line that names `landedTargets` is spread
+ * over those STT lines instead, from any Supplier (E5-R14, services/purchaseLandedTargets.ts); it
+ * needs no STT line of its own invoice. The same check runs when a purchase invoice is posted,
  * queued for approval and resubmitted, so an approver never receives a payload bound to fail.
  */
 import type { Prisma } from '@prisma/client';
@@ -22,6 +24,16 @@ import {
 } from './ledger/accountGuard';
 import { PI_LANDED_COST_NO_BASIS, computePurchaseItem, type RawPurchaseItemInput } from './purchaseInvoiceCalc';
 import { allocateLanded, type LandedAllocation } from './purchaseLandedCost';
+import {
+  PI_LANDED_TARGET_AFTER_INVOICE,
+  PI_LANDED_TARGET_INVALID,
+  hasLandedTargets,
+  loadLandedTargets,
+  planExternalLanded,
+  type ExternalLandedSource,
+  type LandedTarget,
+  type LandedTargetsLine,
+} from './purchaseLandedTargets';
 
 type Db = Prisma.TransactionClient;
 
@@ -38,6 +50,8 @@ export const PI_LINE_ACCOUNT_REFUSALS: readonly string[] = [
   PI_LANDED_COST_NO_RECEIPT,
   PI_LANDED_COST_LINE_INVALID,
   PI_LANDED_COST_NO_BASIS,
+  PI_LANDED_TARGET_INVALID,
+  PI_LANDED_TARGET_AFTER_INVOICE,
   ACCOUNT_NOT_FOUND,
   ACCOUNT_GROUP,
   ACCOUNT_INACTIVE,
@@ -52,7 +66,7 @@ export const PI_LINE_ACCOUNT_REFUSALS: readonly string[] = [
  */
 export type PurchaseLineKind = 'receipt' | 'inventory' | 'landed' | 'account';
 
-export interface AccountableLine extends RawPurchaseItemInput {
+export interface AccountableLine extends RawPurchaseItemInput, LandedTargetsLine {
   itemName: string;
   inventoryItemId?: string | null;
   goodsReceiptItemId?: string | null;
@@ -61,6 +75,8 @@ export interface AccountableLine extends RawPurchaseItemInput {
 }
 
 export interface AccountableInvoice<L extends AccountableLine> {
+  /** The invoice date; landed-cost targets must be received on or before it. */
+  date?: string | null;
   items: readonly L[];
   biayaLain?: number | null;
   biayaLainAccountId?: string | null;
@@ -79,6 +95,10 @@ export interface PurchaseLinePlan {
   landedSources: (number | null)[];
   /** The pool per source and receipt line (E5-R14), in receipt-line order; its shares are landedShares. */
   landedAllocation: LandedAllocation;
+  /** Cross-Supplier landed-cost lines (with landedTargets), each spread over its own targets. */
+  external: ExternalLandedSource[];
+  /** The targets those lines name, by STT line id. */
+  landedTargets: Map<string, LandedTarget>;
 }
 
 export function purchaseLineKind(line: AccountableLine): PurchaseLineKind {
@@ -107,7 +127,7 @@ export async function planPurchaseInvoiceLines<L extends AccountableLine>(
         PI_LANDED_COST_LINE_INVALID,
       );
     }
-    if (kinds[i] === 'landed' && !hasReceipt) {
+    if (kinds[i] === 'landed' && !hasReceipt && !hasLandedTargets(line)) {
       throw new BusinessError(
         `Baris biaya perolehan "${line.itemName}" butuh baris dari STT di Invoice yang sama; tanpa STT pilih akun beban.`,
         PI_LANDED_COST_NO_RECEIPT,
@@ -134,8 +154,16 @@ export async function planPurchaseInvoiceLines<L extends AccountableLine>(
   if (biayaLainAccountId) accountIds.push(biayaLainAccountId);
   if (accountIds.length > 0) await assertPostableAccounts(db, accountIds, PURCHASE_LINE_RULE);
 
-  // Pool sources: the landed lines in order, then biayaLain without account.
-  const landedSources: (number | null)[] = kinds.flatMap((kind, i) => (kind === 'landed' ? [i] : []));
+  // Read after the accounts, under the STT header locks of the submit (lock step 1b).
+  const landedTargets = await loadLandedTargets(db, body);
+  const external = planExternalLanded(
+    body.items,
+    body.items.map((line) => computePurchaseItem(line).hargaAkhir),
+    landedTargets,
+  );
+
+  // Pool sources: the landed lines without targets in order, then biayaLain without account.
+  const landedSources: (number | null)[] = kinds.flatMap((kind, i) => (kind === 'landed' && !hasLandedTargets(body.items[i]!) ? [i] : []));
   const sourceAmounts = landedSources.map((i) => computePurchaseItem(body.items[i!]!).hargaAkhir);
   if (!biayaLainAccountId && !biayaLain.isZero()) {
     landedSources.push(null);
@@ -146,5 +174,5 @@ export async function planPurchaseInvoiceLines<L extends AccountableLine>(
   const landedAllocation = allocateLanded(receiptLines, sourceAmounts);
   let next = 0;
   const landedShares = kinds.map((kind) => (kind === 'receipt' ? landedAllocation.shares[next++]! : null));
-  return { kinds, landedShares, biayaLainAccountId, landedPool, landedSources, landedAllocation };
+  return { kinds, landedShares, biayaLainAccountId, landedPool, landedSources, landedAllocation, external, landedTargets };
 }

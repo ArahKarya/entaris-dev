@@ -10,7 +10,8 @@
 // COGS. A line without item goes to its own account when that passes PURCHASE_LINE_RULE, else 5.11.
 // A landed-cost line's change is spread over the STT lines by their DPP (E5-R14) and posts through
 // their deltas; the revision records it per source and STT line in purchase_landed_cost_allocations
-// under its revision id. Counter entry is the mapped AP account.
+// under its revision id. An invoice with landed cost on another Supplier's STT lines (PR-7.11b) is
+// not revised (PI_REVISE_LANDED_EXTERNAL, owner decision #16). Counter entry is the mapped AP account.
 // The journal JV-<invoice>-REV-<seq> goes through postJournal (keyed sourceKeys.purchaseRevision,
 // family of JV-<invoice>, so cancelling the invoice voids it with its Revaluation rows); the
 // revision is recorded in purchase_invoice_revisions. A decrease beyond the outstanding is refused
@@ -32,7 +33,7 @@ import { DOCUMENT_RULE, PURCHASE_LINE_RULE, assertPostableAccount } from './ledg
 import { postJournal } from './ledger/postJournal';
 import { assertPartySideLocked } from './ledger/partySides';
 import { setPurchaseInvoiceOutstandingInTx } from './purchaseInvoiceStatus';
-import { landedAllocationRows, postLandedAllocations } from './purchaseLandedCost';
+import { assertNoExternalLanded, landedAllocationRows, postLandedAllocations } from './purchaseLandedCost';
 import {
   matchOwnReceiptMovements,
   planPurchaseInvoiceRevision,
@@ -40,6 +41,7 @@ import {
   type ReviseLineInput,
 } from './purchaseInvoiceRevisionLines';
 
+export { PI_REVISE_LANDED_EXTERNAL, assertNoExternalLanded } from './purchaseLandedCost';
 export { PI_REVISE_AMOUNT_DRIFT, PI_REVISE_LANDED_NO_RECEIPT, assertLandedLinesRevisable, type ReviseLineInput } from './purchaseInvoiceRevisionLines';
 
 type Tx = Prisma.TransactionClient;
@@ -182,6 +184,7 @@ export async function revisePurchaseInvoiceInTx(
   if (reason.length < 10) throw new BusinessError('Alasan revisi harga wajib diisi (minimal 10 karakter).');
 
   const invoice = await lockAndLoadInvoice(tx, input.invoiceId);
+  await assertNoExternalLanded(tx, invoice);
   const plan = planPurchaseInvoiceRevision(invoice.items, input.lines);
   const totalDelta = plan.totalDelta;
   if (input.expectedTotalDelta != null && totalDelta.minus(input.expectedTotalDelta).abs().gt(PREVIEW_TOLERANCE)) {
