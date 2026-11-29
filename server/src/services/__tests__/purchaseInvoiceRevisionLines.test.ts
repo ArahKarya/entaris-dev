@@ -95,6 +95,28 @@ describe('planPurchaseInvoiceRevision (E5-R13)', () => {
     expect(plan.lines[0]!.next.landedShare.toFixed(2)).toBe('100000.00');
   });
 
+  it('accepts a landed-cost change that cancels out on every STT line: delta 0, the new amounts still stored', () => {
+    const hauling = (id: string, amount: number) => line({ id, inventoryItemId: null, goodsReceiptItemId: null, isLandedCost: true, quantity: 1, rate: amount, amount, landedShare: null });
+    // Hauling 300.000 -> 450.000 while the STT line goes down by the same 150.000.
+    const offset = planPurchaseInvoiceRevision(
+      [line({ id: 'a', rate: 10_000, amount: 10_000_000, landedShare: 300_000 }), hauling('h', 300_000)],
+      [{ itemId: 'h', newRate: 450_000 }, { itemId: 'a', newRate: 9_850 }],
+    );
+    expect(offset.lines.map((l) => [l.line.id, l.delta.toFixed(2), l.next.amount.toFixed(2), l.next.landedShare.toFixed(2)])).toEqual([
+      ['a', '0.00', '9850000.00', '450000.00'],
+      ['h', '0.00', '450000.00', '0.00'],
+    ]);
+    expect(offset.totalDelta.toFixed(2)).toBe('0.00');
+    // Two landed lines moving by +100.000 and −100.000: the pool is 0, both amounts change.
+    const swap = planPurchaseInvoiceRevision(
+      [line({ id: 'a', landedShare: 500_000 }), hauling('h1', 300_000), hauling('h2', 200_000)],
+      [{ itemId: 'h1', newRate: 400_000 }, { itemId: 'h2', newRate: 100_000 }],
+    );
+    expect(swap.totalDelta.toFixed(2)).toBe('0.00');
+    expect(swap.lines.map((l) => l.next.amount.toFixed(2))).toEqual(['6000000.00', '400000.00', '100000.00']);
+    expect(swap.landed!.allocation.bySource.map((r) => r.map((v) => v.toFixed(2)))).toEqual([['100000.00'], ['-100000.00']]);
+  });
+
   it('refuses a landed-cost line on an invoice whose goods are not all from STT (PI_REVISE_LANDED_NO_RECEIPT)', () => {
     const landed = line({ id: 'h', inventoryItemId: null, goodsReceiptItemId: null, isLandedCost: true, quantity: 1, rate: 100_000, amount: 100_000 });
     const own = line({ id: 'own', goodsReceiptItemId: null });

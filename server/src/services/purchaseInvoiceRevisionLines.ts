@@ -211,6 +211,12 @@ function revisedTerms(line: StoredRevisionLine, old: RevisionLineTerms, input: R
   return { ...terms, amount: amountOf(line, terms), landedShare: old.landedShare };
 }
 
+const TERM_KEYS = ['rate', 'discount', 'taxPct', 'pphPct', 'potonganItem', 'amount', 'landedShare'] as const;
+
+function termsChanged(old: RevisionLineTerms, next: RevisionLineTerms): boolean {
+  return TERM_KEYS.some((k) => !old[k].eq(next[k]));
+}
+
 /**
  * The change of the landed-cost lines' amounts spread over the receipt lines by their DPP after the
  * revision; null when no landed amount changed. Pure.
@@ -264,7 +270,9 @@ export function planPurchaseInvoiceRevision(
       : next.amount.plus(next.landedShare).minus(old.amount.plus(old.landedShare)).toDecimalPlaces(2);
     return { line, kind, revised: requested.has(line.id), old, next, delta };
   });
-  if (lines.every((l) => l.delta.isZero())) {
+  // A change is any moved term, amount or landed share, not only a nonzero delta: a landed line's
+  // delta is always 0, and its change can cancel out on every STT line (the journal then stays empty).
+  if (lines.every((l) => !termsChanged(l.old, l.next))) {
     throw new BusinessError('Tidak ada perubahan harga (semua baris sama dengan harga lama).');
   }
   return {

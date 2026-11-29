@@ -871,9 +871,9 @@ model PurchaseLandedCostAllocation {
   goodsReceiptItemId    String                   @map("goods_receipt_item_id")
   goodsReceiptItem      GoodsReceiptItem         @relation(fields: [goodsReceiptItemId], references: [id])
   revisionId            String?                  @map("revision_id")
-  revision              PurchaseInvoiceRevision? @relation(fields: [revisionId], references: [id])
+  revision              PurchaseInvoiceRevision? @relation(fields: [revisionId], references: [id], onDelete: Restrict)
   stockMovementId       String?                  @map("stock_movement_id")
-  stockMovement         StockMovement?           @relation(fields: [stockMovementId], references: [id])
+  stockMovement         StockMovement?           @relation(fields: [stockMovementId], references: [id], onDelete: Restrict)
   /// 'DPP' (the target line's tax base) or 'QTY' (cross-Supplier voucher, PR-7.11b); CHECK in the migration.
   basis                 String
   basisValue            Decimal                  @map("basis_value") @db.Decimal(20, 6)
