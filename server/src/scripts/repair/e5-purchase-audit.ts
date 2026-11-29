@@ -1,7 +1,8 @@
 // Read-only purchase audit for the accountant (plan step 7, PR-7.0; sections in
 // services/purchasing/purchaseAudit.ts): PO over-receipt and counter drift, STT vs PO and invoice
 // vs STT mismatches, service lines posted to inventory, STT billing and the accrual ledger per
-// Supplier, legacy price revisions, return-like manual entries and open discounted PO lines. Its numbers back owner decisions #1-#8, #13-#15,
+// Supplier, legacy price revisions, queued approvals that the coming rules refuse, return-like
+// manual entries and open discounted PO lines. Its numbers back owner decisions #1-#8, #13-#15,
 // #18 and #20-#21 before the step-7 rules ship.
 //
 // Writes nothing (no --apply): every section runs in one READ ONLY repeatable-read transaction, so

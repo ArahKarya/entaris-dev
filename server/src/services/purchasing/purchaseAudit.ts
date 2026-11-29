@@ -10,6 +10,7 @@
 //   pi-service-lines   active invoice lines without item and STT posted to an inventory account
 //   stt-billing        STTs that become Partial; STT lines billed twice; accrual ledger vs STTs per Supplier
 //   legacy-revisions   price revision journals without a source key; revisions active on a cancelled invoice
+//   approval-queue     queued invoices that fail the coming hard rules; every queued price revision
 //   return-like        manual stock-outs and manual "retur" journals to a Supplier
 //   po-discount        open discounted PO lines
 // A section reading a column an older database lacks (a production dump before step 6) reports
@@ -19,6 +20,7 @@ import { Prisma } from '@prisma/client';
 import { businessDayOf } from '../../utils/businessDate';
 import { csvCell } from '../../utils/csv';
 import { MATCH_PRICE_TOLERANCE_PCT } from '../threeWayMatch';
+import { runApprovalQueue } from './purchaseAuditQueue';
 import {
   legacyRevisionsSql, piServiceLinesSql, piSttMismatchSql, poDiscountSql, poOverReceivedSql, returnLikeSql, sttBillingSql, sttPoMismatchSql,
 } from './purchaseAuditSql';
@@ -65,6 +67,12 @@ export const PURCHASE_AUDIT_SECTIONS: readonly PurchaseAuditSection[] = [
   querySection('legacy-revisions', 'Price revision journals without a source key; revisions active on a cancelled invoice',
     [col('journal_entries', 'source_key')],
     () => [legacyRevisionsSql()]),
+  {
+    id: 'approval-queue',
+    title: 'Queued purchase invoices failing the coming hard rules; queued price revisions',
+    requires: [col('approval_requests', 'payload'), col('purchase_invoice_items', 'goods_receipt_item_id')],
+    run: runApprovalQueue,
+  },
   querySection('return-like', 'Manual stock-outs and manual "retur" journals to a Supplier',
     [col('journal_entries', 'source_type'), col('stock_movements', 'offset_account_id')],
     returnLikeSql),

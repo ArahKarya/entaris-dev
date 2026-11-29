@@ -3,8 +3,10 @@ import type { Prisma } from '@prisma/client';
 import {
   PURCHASE_AUDIT_SECTIONS, PURCHASE_AUDIT_SECTION_IDS, parsePurchaseAuditArgs, purchaseAuditCsv, runPurchaseAudit,
 } from '../purchaseAudit';
+import { payloadReceiptLineIds, queuedInvoiceFindings, type QueuedReceiptLine } from '../purchaseAuditQueue';
 import {
-  legacyRevisionsSql, piServiceLinesSql, piSttMismatchSql, poDiscountSql, poOverReceivedSql, returnLikeSql, sttBillingSql, sttPoMismatchSql,
+  approvalQueueSql, legacyRevisionsSql, piServiceLinesSql, piSttMismatchSql, poDiscountSql, poOverReceivedSql, queuedReceiptLinesSql,
+  returnLikeSql, sttBillingSql, sttPoMismatchSql,
 } from '../purchaseAuditSql';
 import type { Tx } from '../purchaseAuditTypes';
 
@@ -26,10 +28,10 @@ describe('parsePurchaseAuditArgs', () => {
 });
 
 describe('section registry', () => {
-  it('has the plan sections, in plan order', () => {
+  it('has the nine plan sections, in plan order', () => {
     expect(PURCHASE_AUDIT_SECTIONS.map((s) => s.id)).toEqual([...PURCHASE_AUDIT_SECTION_IDS]);
     expect(PURCHASE_AUDIT_SECTION_IDS).toEqual([
-      'po-over-received', 'stt-po-mismatch', 'pi-stt-mismatch', 'pi-service-lines', 'stt-billing', 'legacy-revisions', 'return-like', 'po-discount',
+      'po-over-received', 'stt-po-mismatch', 'pi-stt-mismatch', 'pi-service-lines', 'stt-billing', 'legacy-revisions', 'approval-queue', 'return-like', 'po-discount',
     ]);
   });
 });
@@ -38,7 +40,7 @@ describe('query builders', () => {
   it('every query is a plain SELECT (WITH or SELECT), never a write or a lock', () => {
     const all = [
       poOverReceivedSql(), sttPoMismatchSql(), piSttMismatchSql(2), piServiceLinesSql(), ...sttBillingSql(), legacyRevisionsSql(),
-      ...returnLikeSql(), poDiscountSql(),
+      ...returnLikeSql(), poDiscountSql(), approvalQueueSql(), queuedReceiptLinesSql(['a']),
     ];
     for (const q of all) {
       const text = sqlOf(q).trim();
@@ -110,6 +112,51 @@ describe('query builders', () => {
   it('po-discount takes open lines with a discount and the qty still to receive', () => {
     const text = sqlOf(poDiscountSql());
     expect(text).toContain('poi.discount > 0 AND poi.qty_received < poi.quantity AND po.closed_at IS NULL');
+  });
+});
+
+describe('queuedInvoiceFindings', () => {
+  const receipt = (over: Partial<QueuedReceiptLine> = {}): QueuedReceiptLine => ({
+    id: 'gri-1', inventoryItemId: 'item-a', warehouseId: 'wh-1', quantity: '1000.000', sttNumber: 'STT-1', status: 'Submitted', billed: false, ...over,
+  });
+  const map = (...lines: QueuedReceiptLine[]) => new Map(lines.map((l) => [l.id, l]));
+
+  it('finds nothing on a payload that passes every hard rule', () => {
+    const payload = { items: [
+      { goodsReceiptItemId: 'gri-1', inventoryItemId: 'item-a', warehouseId: 'wh-1', quantity: 1000 },
+      { itemName: 'Ongkos angkut', accountId: 'acc-1', quantity: 1 },
+    ] };
+    expect(queuedInvoiceFindings(payload, map(receipt()))).toEqual([]);
+  });
+
+  it('flags a service line without an account and an item line without an STT line', () => {
+    const payload = { items: [{ itemName: 'Jasa', quantity: 1 }, { inventoryItemId: 'item-a', quantity: 5 }, { itemName: 'Jasa 2', quantity: 1 }] };
+    expect(queuedInvoiceFindings(payload, map())).toEqual([
+      { cause: 'service-line-no-account', lines: [1, 3] },
+      { cause: 'item-line-without-receipt', lines: [2] },
+    ]);
+  });
+
+  it('flags item or warehouse mismatch, qty above the STT line (received weight first) and a billed STT line', () => {
+    const payload = { items: [
+      { goodsReceiptItemId: 'gri-1', inventoryItemId: 'item-b', quantity: 900 },
+      { goodsReceiptItemId: 'gri-2', warehouseId: 'wh-9', quantity: 10, timbanganDiterima: '1000.5' },
+    ] };
+    const out = queuedInvoiceFindings(payload, map(receipt(), receipt({ id: 'gri-2', billed: true })));
+    expect(out).toEqual([
+      { cause: 'receipt-item-mismatch', lines: [1, 2] },
+      { cause: 'qty-over-receipt', lines: [2] },
+      { cause: 'receipt-line-billed', lines: [2] },
+    ]);
+  });
+
+  it('flags a missing or cancelled STT line, and survives junk payloads', () => {
+    expect(queuedInvoiceFindings({ items: [{ goodsReceiptItemId: 'nope' }, { goodsReceiptItemId: 'gri-1' }] }, map(receipt({ status: 'Cancelled' }))))
+      .toEqual([{ cause: 'receipt-line-missing', lines: [1, 2] }]);
+    expect(queuedInvoiceFindings(null, map())).toEqual([]);
+    expect(queuedInvoiceFindings({ items: 'x' }, map())).toEqual([]);
+    expect(queuedInvoiceFindings({ items: [null, 3, { goodsReceiptItemId: 'gri-1', quantity: 'abc' }] }, map(receipt()))).toEqual([]);
+    expect(payloadReceiptLineIds({ items: [{ goodsReceiptItemId: 'a' }, { goodsReceiptItemId: '' }, {}] })).toEqual(['a']);
   });
 });
 

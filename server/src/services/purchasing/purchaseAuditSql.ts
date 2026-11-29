@@ -326,3 +326,27 @@ export function poDiscountSql(): Prisma.Sql {
        AND (po.status::text = 'Submitted' OR (po.status::text = 'Draft' AND po.approval_status = 'Pending'))
      ORDER BY po.date, po.po_number, poi.id`;
 }
+
+/** approval-queue: purchase invoice and price revision requests still waiting (Pending / NeedsRevision). */
+export function approvalQueueSql(): Prisma.Sql {
+  return Prisma.sql`
+    SELECT ar.id, ar.document_type AS "documentType", ar.status, ar.document_id AS "documentId", ar.document_number AS "documentNumber",
+           ar.created_at AS "createdAt", ar.payload, u.full_name AS requester
+      FROM approval_requests ar
+      LEFT JOIN users u ON u.id = ar.requested_by
+     WHERE ar.document_type IN ('PurchaseInvoice', 'PurchaseInvoiceRevisePrice') AND ar.status IN ('Pending', 'NeedsRevision')
+     ORDER BY ar.created_at, ar.id`;
+}
+
+/** The STT lines named by queued invoice payloads, with their STT and whether an active invoice line bills them. */
+export function queuedReceiptLinesSql(ids: readonly string[]): Prisma.Sql {
+  return Prisma.sql`
+    SELECT gri.id, gri.inventory_item_id AS "inventoryItemId", gri.warehouse_id AS "warehouseId", gri.quantity::text AS quantity,
+           gr.stt_number AS "sttNumber", gr.status::text AS status,
+           EXISTS (
+             SELECT 1 FROM purchase_invoice_items pii JOIN purchase_invoices pi ON pi.id = pii.purchase_invoice_id
+              WHERE pii.goods_receipt_item_id = gri.id AND pi.status::text <> 'Cancelled'
+           ) AS billed
+      FROM goods_receipt_items gri JOIN goods_receipts gr ON gr.id = gri.goods_receipt_id
+     WHERE gri.id IN (${Prisma.join(ids)})`;
+}

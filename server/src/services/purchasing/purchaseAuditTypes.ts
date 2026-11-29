@@ -13,6 +13,7 @@ export const PURCHASE_AUDIT_SECTION_IDS = [
   'pi-service-lines',
   'stt-billing',
   'legacy-revisions',
+  'approval-queue',
   'return-like',
   'po-discount',
 ] as const;
