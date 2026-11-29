@@ -23,8 +23,8 @@ import { createCapUser } from '../helpers/rbacFixture';
 import { assertLedgerInvariant } from '../helpers/ledgerInvariant';
 import { bookOf } from '../helpers/salesFlowFixture';
 import {
-  assertApClean, createPurchaseFlowWorld, invoicePayload, invoiceReceipt, journalLinesByRole, receiveGoods,
-  type PurchaseFlowWorld,
+  assertApClean, createPurchaseFlowWorld, createPurchaseLineAccount, invoicePayload, invoiceReceipt, journalLinesByRole,
+  piServiceLine, receiveGoods, type PurchaseFlowWorld,
 } from '../helpers/purchaseFlowFixture';
 import { systemAccounts } from '../../services/systemAccounts';
 import { PI_LINE_STT_MISMATCH, PI_QTY_OVER_RECEIPT } from '../../services/purchaseInvoiceMatch';
@@ -187,7 +187,7 @@ d('purchase invoice hard match rules (E5-R11)', () => {
     await inWorld(async (tx, w) => {
       const pi = await submitPurchaseInvoiceInTx(tx, {
         date: day('03-05'), partyId: w.supplierA.id,
-        items: [{ itemName: 'Jasa bongkar gratis', quantity: 1, unit: 'jasa', rate: 0, taxPct: 0, pphPct: 0 }],
+        items: [piServiceLine((await createPurchaseLineAccount(tx)).id, { itemName: 'Jasa bongkar gratis', unit: 'jasa', rate: 0, taxPct: 0, pphPct: 0 })],
       }, w.userId);
       expect(money(pi.grandTotal.toString())).toBe('0.00');
       const je = await journalOf(tx, `JV-${pi.invoiceNumber}`);

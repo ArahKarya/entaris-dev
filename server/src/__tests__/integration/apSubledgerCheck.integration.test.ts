@@ -24,6 +24,7 @@ import { Pool } from 'pg';
 import { callRoute, txPrismaProxy, type RouteResult, type Tx } from '../helpers/routeHarness';
 import { createFiscalYear } from '../helpers/periodFixture';
 import { createCapUser } from '../helpers/rbacFixture';
+import { createPurchaseLineAccount, piServiceLine } from '../helpers/purchaseFlowFixture';
 
 const state = vi.hoisted(() => ({ tx: null as Tx | null }));
 vi.mock('../../lib/prisma', () => ({ prisma: txPrismaProxy(state) }));
@@ -151,8 +152,10 @@ const apJournal = (tx: Tx, b: Books, partyId: string | null, amount: number) => 
 const arJournal = (tx: Tx, b: Books, partyId: string, amount: number, sourceType?: 'MANUAL') =>
   post(tx, b, b.arId, b.contraId, amount, partyId, b.arId, { sourceType });
 
-const invoice = (tx: Tx, partyId: string, amount: number, date = `${Y}-03-01`) =>
-  submitPurchaseInvoiceInTx(tx, { date, partyId, items: [{ itemName: 'IT-AP jasa', itemType: 'service', quantity: 1, rate: amount, timbanganDiterima: 1 }] }, actor.userId);
+const invoice = async (tx: Tx, partyId: string, amount: number, date = `${Y}-03-01`) => {
+  const expense = await createPurchaseLineAccount(tx);
+  return submitPurchaseInvoiceInTx(tx, { date, partyId, items: [piServiceLine(expense.id, { itemName: 'IT-AP jasa', rate: amount, timbanganDiterima: 1 })] }, actor.userId);
+};
 
 const checklist = (tx: Tx, fy: FiscalYear): Promise<CloseChecklist> => runCloseChecklist(tx, fy);
 function check(list: CloseChecklist, id: string): CloseCheckResult {

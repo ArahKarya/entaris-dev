@@ -179,6 +179,40 @@ export async function journalLinesByRole(tx: Tx, entryNumber: string, role: stri
   return { debit: new Decimal(sum._sum.debit?.toString() ?? 0), credit: new Decimal(sum._sum.credit?.toString() ?? 0) };
 }
 
+/**
+ * A leaf expense account for purchase invoice service lines (E5-R10, PURCHASE_LINE_RULE), created in
+ * the caller's transaction; `prepaid` makes it an ASSET account mapped to PREPAID_EXPENSE instead
+ * (added next to any existing mapping of that multi-account role).
+ */
+export async function createPurchaseLineAccount(tx: Tx, opts: { prepaid?: boolean } = {}): Promise<{ id: string }> {
+  if (!opts.prepaid) return leaf(tx, 'EXP', 'EXPENSE');
+  const account = await leaf(tx, 'PRE', 'ASSET');
+  await tx.systemAccountMapping.create({ data: { role: 'PREPAID_EXPENSE', accountId: account.id } });
+  return account;
+}
+
+export interface ServiceLineInput {
+  itemName: string;
+  rate: number;
+  quantity?: number;
+  unit?: string;
+  taxPct?: number;
+  pphPct?: number;
+  potonganItem?: number;
+  timbanganDiterima?: number;
+  /** Landed cost spread over the STT lines (needs STT lines on the invoice; read from 7.7a2 on). */
+  isLandedCost?: boolean;
+}
+
+/**
+ * A purchase invoice line without item and STT (a service, or goods by name only) booked to
+ * `accountId`, which must pass PURCHASE_LINE_RULE (E5-R10): e.g. createPurchaseLineAccount.
+ */
+export function piServiceLine(accountId: string, line: ServiceLineInput) {
+  const { quantity = 1, ...rest } = line;
+  return { itemType: 'service' as const, quantity, ...rest, accountId };
+}
+
 /** Fails when the AP subledger of the given Suppliers differs from the GL (findApSubledgerDiffs). */
 export async function assertApClean(tx: Tx, partyIds: readonly string[]): Promise<void> {
   const diffs = await findApSubledgerDiffs(tx, { partyIds: [...partyIds] });

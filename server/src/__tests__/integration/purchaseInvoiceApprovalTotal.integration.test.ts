@@ -17,6 +17,7 @@ import { Pool } from 'pg';
 import { callRoute, txPrismaProxy, type Tx } from '../helpers/routeHarness';
 import { createCapUser } from '../helpers/rbacFixture';
 import { createFiscalYear } from '../helpers/periodFixture';
+import { createPurchaseLineAccount, piServiceLine } from '../helpers/purchaseFlowFixture';
 
 const state = vi.hoisted(() => ({ tx: null as Tx | null }));
 vi.mock('../../lib/prisma', () => ({ prisma: txPrismaProxy(state) }));
@@ -66,14 +67,14 @@ async function inRollback(fn: (tx: Tx) => Promise<void>) {
   }
 }
 
-/** Service lines (no stock): 6.400.000 after a 100.000 line potongan + 3.600.000 = 10.000.000. */
-function payload(partyId: string, over: Record<string, unknown> = {}) {
+/** Service lines (no stock) on `accountId`: 6.400.000 after a 100.000 line potongan + 3.600.000 = 10.000.000. */
+function payload(partyId: string, accountId: string, over: Record<string, unknown> = {}) {
   return {
     date: `${YEAR}-03-10`,
     partyId,
     items: [
-      { itemName: 'Jasa giling (uji)', itemType: 'service', quantity: 1000, rate: 6500, potonganItem: 100_000 },
-      { itemName: 'Jasa angkut (uji)', itemType: 'service', quantity: 1, rate: 3_600_000 },
+      piServiceLine(accountId, { itemName: 'Jasa giling (uji)', quantity: 1000, rate: 6500, potonganItem: 100_000 }),
+      piServiceLine(accountId, { itemName: 'Jasa angkut (uji)', rate: 3_600_000 }),
     ],
     ...over,
   };
@@ -86,15 +87,16 @@ async function fixture(tx: Tx) {
   });
   const requester = await createCapUser(tx, []);
   const approver = await createCapUser(tx, ['approval.decide', 'approval.view_all']);
-  return { party, requester, approver };
+  const expense = await createPurchaseLineAccount(tx);
+  return { party, requester, approver, expense };
 }
 
 d('purchase invoice approval total', () => {
   it('refuses a header potongan the lines do not carry and queues nothing', async () => {
     await inRollback(async (tx) => {
-      const { party, requester } = await fixture(tx);
+      const { party, requester, expense } = await fixture(tx);
       const r = await callRoute(purchaseRouter, 'post', '/', {
-        body: payload(party.id, { items: [{ itemName: 'Jasa (uji)', itemType: 'service', quantity: 1, rate: 10_000_000 }], potongan: 500_000 }),
+        body: payload(party.id, expense.id, { items: [piServiceLine(expense.id, { itemName: 'Jasa (uji)', rate: 10_000_000 })], potongan: 500_000 }),
         ...requester,
       });
       expect(r.status).toBe(400);
@@ -105,9 +107,9 @@ d('purchase invoice approval total', () => {
 
   it('queues the grand total, keeps it through revise + resubmit, and approve posts the same total', async () => {
     await inRollback(async (tx) => {
-      const { party, requester, approver } = await fixture(tx);
+      const { party, requester, approver, expense } = await fixture(tx);
 
-      const created = await callRoute(purchaseRouter, 'post', '/', { body: payload(party.id), ...requester });
+      const created = await callRoute(purchaseRouter, 'post', '/', { body: payload(party.id, expense.id), ...requester });
       expect(created.status).toBe(202);
       const requestId: string = created.body.request.id;
       const queued = await tx.approvalRequest.findUniqueOrThrow({ where: { id: requestId } });
@@ -128,7 +130,7 @@ d('purchase invoice approval total', () => {
       });
       expect(revise.status).toBe(200);
       const resubmitted = await callRoute(approvalsRouter, 'put', '/requests/:id/resubmit', {
-        params: { id: requestId }, body: { payload: payload(party.id, { biayaLain: 150_000, potongan: 100_000 }) }, ...requester,
+        params: { id: requestId }, body: { payload: payload(party.id, expense.id, { biayaLain: 150_000, biayaLainAccountId: expense.id, potongan: 100_000 }) }, ...requester,
       });
       expect(resubmitted.status).toBe(200);
       const pending = await tx.approvalRequest.findUniqueOrThrow({ where: { id: requestId } });
@@ -145,13 +147,13 @@ d('purchase invoice approval total', () => {
 
   it('context flags an old queued payload whose header potongan differs, and approve refuses it', async () => {
     await inRollback(async (tx) => {
-      const { party, requester, approver } = await fixture(tx);
+      const { party, requester, approver, expense } = await fixture(tx);
       const old = await tx.approvalRequest.create({
         data: {
           documentType: 'PurchaseInvoice',
           status: 'Pending',
           amount: 9_500_000,
-          payload: payload(party.id, { potongan: 500_000 }),
+          payload: payload(party.id, expense.id, { potongan: 500_000 }),
           requestedBy: requester.userId,
         },
       });

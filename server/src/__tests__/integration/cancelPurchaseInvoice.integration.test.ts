@@ -8,6 +8,7 @@ import { PrismaPg } from '@prisma/adapter-pg';
 import { Pool } from 'pg';
 import { submitPurchaseInvoiceInTx } from '../../services/purchaseInvoiceSubmit';
 import { cancelPurchaseInvoiceInTx } from '../../services/invoiceCancellation';
+import { createPurchaseLineAccount, piServiceLine } from '../helpers/purchaseFlowFixture';
 
 const hasDb = !!process.env.DATABASE_URL;
 const d = hasDb ? describe : describe.skip;
@@ -56,12 +57,11 @@ d('cancelPurchaseInvoiceInTx — service-only invoice', () => {
           {
             date: new Date().toISOString().slice(0, 10),
             partyId: party.id,
-            items: [{
+            items: [piServiceLine((await createPurchaseLineAccount(tx)).id, {
               itemName: 'Biaya angkutan (cancel test)',
-              quantity: 1,
               rate: 2_000_000,
               timbanganDiterima: 1,
-            }],
+            })],
           },
           userId,
         );
@@ -111,7 +111,7 @@ d('cancelPurchaseInvoiceInTx — service-only invoice', () => {
           {
             date: new Date().toISOString().slice(0, 10),
             partyId: party.id,
-            items: [{ itemName: 'X', quantity: 1, rate: 100, timbanganDiterima: 1 }],
+            items: [piServiceLine((await createPurchaseLineAccount(tx)).id, { itemName: 'X', rate: 100, timbanganDiterima: 1 })],
           },
           userId,
         );

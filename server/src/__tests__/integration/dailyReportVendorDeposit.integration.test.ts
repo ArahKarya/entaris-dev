@@ -16,6 +16,7 @@ import { Pool } from 'pg';
 import { callRoute, txPrismaProxy, type Tx } from '../helpers/routeHarness';
 import { createCapUser } from '../helpers/rbacFixture';
 import { createFiscalYear } from '../helpers/periodFixture';
+import { createPurchaseLineAccount, piServiceLine } from '../helpers/purchaseFlowFixture';
 
 const state = vi.hoisted(() => ({ tx: null as Tx | null }));
 vi.mock('../../lib/prisma', () => ({ prisma: txPrismaProxy(state) }));
@@ -89,7 +90,7 @@ d('GET /reports/daily supplier deposits', () => {
 
       const invoice = await submitPurchaseInvoiceInTx(
         tx,
-        { date: `${YEAR}-02-02`, partyId: party.id, items: [{ itemName: 'Jasa (uji)', itemType: 'service', quantity: 1, rate: 10_000_000 }] } as never,
+        { date: `${YEAR}-02-02`, partyId: party.id, items: [piServiceLine((await createPurchaseLineAccount(tx)).id, { itemName: 'Jasa (uji)', rate: 10_000_000 })] },
         user.userId,
       );
       await tx.vendorDepositApplication.create({

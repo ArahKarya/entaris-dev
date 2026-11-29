@@ -235,6 +235,11 @@ d('service purchase invoice approved twice at once', () => {
     const supplier = await prisma.party.create({ data: { name: `IT-E7R1-Supplier-${tag()}`, partyType: 'Supplier', isActive: true } });
     base.onCleanup(() => prisma.party.delete({ where: { id: supplier.id } }));
     const ap = await prisma.account.findFirstOrThrow({ where: { accountNumber: await systemAccountNumber(prisma, 'AP') } });
+    // A seeded leaf expense account no role maps (PURCHASE_LINE_RULE): committed fixtures leave the chart as it is.
+    const expense = await prisma.account.findFirstOrThrow({
+      where: { rootType: 'EXPENSE', isGroup: false, isActive: true, systemAccountMappings: { none: {} } },
+      orderBy: { accountNumber: 'asc' },
+    });
     try {
       const request = await prisma.approvalRequest.create({
         data: {
@@ -242,7 +247,7 @@ d('service purchase invoice approved twice at once', () => {
           amount: 10_000_000,
           requestedBy: base.requester.userId,
           status: 'Pending',
-          payload: { date: DAY, partyId: supplier.id, items: [{ itemName: 'Jasa angkut gabah', quantity: 1, unit: 'trip', rate: 10_000_000, taxPct: 11 }] },
+          payload: { date: DAY, partyId: supplier.id, items: [{ itemName: 'Jasa angkut gabah', quantity: 1, unit: 'trip', rate: 10_000_000, taxPct: 11, accountId: expense.id }] },
         },
       });
       base.onCleanup(() => prisma.approvalRequest.delete({ where: { id: request.id } }));
