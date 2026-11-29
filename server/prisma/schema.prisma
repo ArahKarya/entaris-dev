@@ -40,6 +40,7 @@ model Account {
   journalItems                  JournalItem[]
   salesItems                    SalesInvoiceItem[]
   purchaseItems                 PurchaseInvoiceItem[]
+  purchaseInvoicesBiayaLain     PurchaseInvoice[]              @relation("PurchaseInvoiceBiayaLainAccount")
   quotationItems                QuotationItem[]                @relation("QuotationItemAccount")
   proformaItems ProformaInvoiceItem[] @relation("ProformaItemAccount")
   payments                      Payment[]                      @relation("PaymentAccount")
@@ -715,6 +716,10 @@ model PurchaseInvoice {
   taxPct              Decimal                    @default(0) @map("tax_pct") @db.Decimal(5, 2)
   potongan            Decimal                    @default(0) @db.Decimal(15, 2)
   biayaLain           Decimal                    @default(0) @map("biaya_lain") @db.Decimal(15, 2)
+  // Account of biayaLain when it is not landed cost (E5-R10). Null = landed cost when the invoice
+  // has STT lines. Column added by 20261130100000_purchase_line_accounts.
+  biayaLainAccountId  String?                    @map("biaya_lain_account_id")
+  biayaLainAccount    Account?                   @relation("PurchaseInvoiceBiayaLainAccount", fields: [biayaLainAccountId], references: [id])
   dueDate             DateTime?                  @map("due_date")
   notes               String?
   terms               String?
@@ -778,6 +783,13 @@ model PurchaseInvoiceItem {
   accountId          String            @map("account_id")
   account            Account           @relation(fields: [accountId], references: [id])
   description        String?
+  // E5-R10 (20261130100000_purchase_line_accounts): a line without item and STT that is landed cost,
+  // spread over the STT lines instead of posted to its own account.
+  isLandedCost       Boolean           @default(false) @map("is_landed_cost")
+  // Landed cost this item line received at posting (its share of the landed-cost lines and
+  // biayaLain). Backfilled for older invoices with the rule they were posted with; null on
+  // lines without an item and on cancelled invoices from before the column.
+  landedShare        Decimal?          @map("landed_share") @db.Decimal(15, 2)
   // Link ke baris STT yang menyebabkan stok masuk. UNIQUE — tiap baris STT
   // hanya bisa di-invoice sekali. Nullable untuk PI legacy / standalone (no
   // STT existed when invoice was first created).

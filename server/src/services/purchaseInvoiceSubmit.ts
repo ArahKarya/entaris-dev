@@ -41,11 +41,17 @@ export interface SubmitPurchaseInvoiceInput {
      * movement for this line (STT already did). PI posts variance against
      * STT's provisional cost instead. */
     goodsReceiptItemId?: string | null;
+    /** E5-R10, read from 7.7a2 on: the account of a line without item and STT (PURCHASE_LINE_RULE). Ignored for now. */
+    accountId?: string | null;
+    /** E5-R10, read from 7.7a2 on: a line without item and STT that is landed cost. Ignored for now. */
+    isLandedCost?: boolean;
   }>;
   dueDate?: string | null;
   notes?: string | null;
   terms?: string | null;
   biayaLain?: number;
+  /** E5-R10, read from 7.7a2 on: the account of biayaLain when it is not landed cost. Ignored for now. */
+  biayaLainAccountId?: string | null;
   taxPct?: number;
   potongan?: number;
 }

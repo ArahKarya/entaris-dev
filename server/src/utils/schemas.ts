@@ -282,6 +282,9 @@ const PurchaseInvoiceItemSchema = InvoiceItemSchema.extend({
   // Link ke baris STT/BPB. Kalau di-set: stok TIDAK dibuat ulang oleh PI
   // (STT yang sudah create). PI hanya post AP + variance harga.
   goodsReceiptItemId: z.string().uuid().nullable().optional(),
+  // E5-R10: a line without item and STT that is landed cost (spread over the STT lines) rather
+  // than posted to its own accountId. Accepted, not yet used by the submit (7.7a2).
+  isLandedCost: z.boolean().optional(),
 });
 
 // Without the header-potongan rule: the repair script reads old queued payloads with it.
@@ -294,6 +297,8 @@ export const CreatePurchaseInvoiceBaseSchema = z.object({
   terms: z.string().nullable().optional(),
   taxPct: z.coerce.number().min(0).max(100).optional().default(0),
   biayaLain: z.coerce.number().optional().default(0),  // boleh negatif (potongan tagihan)
+  // E5-R10: the account of biayaLain when it is not landed cost. Accepted, not yet used by the submit (7.7a2).
+  biayaLainAccountId: z.string().uuid().nullable().optional(),
   // `potongan` at header level is a derived cache (SUM items.potonganItem).
   // Accept it for backward compat but the service layer recomputes from items.
   potongan: z.coerce.number().min(0).optional().default(0),
