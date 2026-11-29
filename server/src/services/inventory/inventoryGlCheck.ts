@@ -4,7 +4,8 @@
 // notes not yet invoiced (their Out left the book, COGS reaches the ledger with the invoice) and the
 // document-typed ledger rows step 5 detects (services/ledger/nonJournalAle.ts), which are a column of
 // their own so they are not reported twice. Used by the health check (routes/health/inventoryChecks.ts),
-// the read-only audit (scripts/repair/e3-inventory-gl-audit.ts) and, later, the year-close check.
+// the read-only audit (scripts/repair/e3-inventory-gl-audit.ts) and the year-close check
+// (inventoryCloseCheck.ts).
 import { Prisma, type PrismaClient } from '@prisma/client';
 import Decimal from 'decimal.js';
 import { INVENTORY_ITEM, loadControlAccountMap } from '../ledger/accountGuard';

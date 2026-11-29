@@ -1,5 +1,6 @@
 // The plug-in entry point registers the receivable, customer deposit (E4-R3) and payable (PR-5.10) close checks after
-// the built-in ones, as blocking and baseline-aware, and the baseline script can name them.
+// the built-in ones, as blocking and baseline-aware, then inventory vs GL (PR-6.13b) and its warning-only notes, and the
+// baseline script can name the baseline-aware ones.
 import { describe, expect, it } from 'vitest';
 import '../closeCheckPlugins';
 import { Prisma } from '@prisma/client';
@@ -7,10 +8,21 @@ import { baselineCaptureChecks, closeChecks } from '../fiscalYearClose';
 import { subledgerBaselineCovers } from '../ledger/arSubledgerCloseChecks';
 
 describe('close check plug-ins', () => {
-  it('registers ar-subledger, customer-deposit-subledger and ap-subledger after the built-in checks', () => {
+  it('registers the subledger checks, then inventory-vs-gl and its notes, after the built-in checks', () => {
     const ids = closeChecks().map((c) => c.id);
     expect(ids.slice(0, 10)).toContain('do-uninvoiced');
-    expect(ids.slice(10)).toEqual(['ar-subledger', 'customer-deposit-subledger', 'ap-subledger']);
+    expect(ids.slice(10)).toEqual(['ar-subledger', 'customer-deposit-subledger', 'ap-subledger', 'inventory-vs-gl', 'inventory-vs-gl-notes']);
+  });
+
+  it('makes inventory-vs-gl blocking and baseline-aware with the subledger rule, its notes a plain warning', () => {
+    const inventory = closeChecks().filter((c) => c.id.startsWith('inventory-vs-gl'));
+    expect(inventory.map((c) => [c.id, c.severity, !!c.baselineAware])).toEqual([
+      ['inventory-vs-gl', 'block', true],
+      ['inventory-vs-gl-notes', 'warn', false],
+    ]);
+    expect(inventory[0]!.baselineCovers).toBe(subledgerBaselineCovers);
+    expect(baselineCaptureChecks(['inventory-vs-gl']).map((c) => c.id)).toEqual(['inventory-vs-gl']);
+    expect(() => baselineCaptureChecks(['inventory-vs-gl-notes'])).toThrow(/not a baseline-aware close check/);
   });
 
   it('makes all three blocking and baseline-aware', () => {
