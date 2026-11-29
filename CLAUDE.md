@@ -65,7 +65,7 @@ Akun-akun berikut digunakan untuk auto GL posting. Defined in `server/src/consta
 | 4.1 | Penjualan | Auto-credit on sales revenue |
 | 4.2 | Pendapatan Jasa | Service revenue |
 | 5 | Beban Pokok Penjualan | COGS |
-| 5.11 | Selisih Harga Pembelian | Role `PURCHASE_PRICE_VARIANCE` (selisih STT vs PI kini masuk Persediaan, lihat aturan PI dari STT) |
+| 5.11 | Selisih Harga Pembelian | Role `PURCHASE_PRICE_VARIANCE`: porsi selisih harga PI/revisi atas barang yang sudah keluar (porsi yang masih di stok masuk Persediaan), `services/purchasePriceVariance.ts` |
 | 3.1 | Ekuitas Saldo Awal | Opening balance contra account (import/setup) |
 | 3.2 | Laba Ditahan | Retained earnings (year-end closing) |
 | 3.4 | Laba Tahun Berjalan | Computed current year profit |
@@ -76,7 +76,7 @@ Every transaction MUST produce balanced debit/credit GL entries:
 - **Sales Invoice submit** (standalone): DR Piutang (1.2.1) / CR Penjualan (4.1)
 - **Purchase Invoice submit** (legacy/standalone): DR Persediaan (1.4.0) / CR Hutang (2.1.1)
 - **STT/BPB submit** (Phase 2+): DR Persediaan (1.4.0) / CR Hutang Belum Tagih (`ACCRUED_PAYABLE`, default 2.2.3) — accrual
-- **PI submit from STT** (Phase 3+): DR Hutang Belum Tagih (`ACCRUED_PAYABLE`) @ provisional + DR/CR Persediaan @ selisih landed cost (PI aktual − STT provisional) / CR Hutang Usaha (2.1.1)
+- **PI submit from STT** (Phase 3+): DR Hutang Belum Tagih (`ACCRUED_PAYABLE`) @ akrual yang dibalik + selisih harga (PI aktual − akrual) dibagi per item (E3-R10, `services/purchasePriceVariance.ts`): porsi barang masih di stok DR/CR Persediaan (Revaluation), porsi barang sudah keluar DR/CR 5.11 (`PURCHASE_PRICE_VARIANCE`), tidak pernah HPP / CR Hutang Usaha (2.1.1)
 - **Payment receive**: DR Kas/Bank (1.1.x) / CR Piutang (1.2.1)
 - **Payment pay**: DR Hutang (2.1.1) / CR Kas/Bank (1.1.x)
 - **Journal Entry**: Manual balanced entries
@@ -103,13 +103,15 @@ Payment Pay
 Each step is **independent** — staff bisa skip PO, atau buat PI standalone
 (legacy mode, masih jalan). Untuk PI yang ter-link ke STT:
 - Stok TIDAK dibuat ulang (sudah dari STT)
-- JV reverse accrual + selisih landed cost ke Persediaan
+- JV reverse accrual + selisih harga: porsi stok ke Persediaan, porsi terpakai ke 5.11
 - Tagihan per baris STT dan qty (E5-R12): baris PI `billingMode` `partial` (tagihan bertahap, tanpa refaksi) atau `final`/kosong (penutup). Status tagihan STT = `goods_receipts.billing_status` (Unbilled/Partial/Billed) + `goods_receipt_items.qty_invoiced`, dihitung ulang oleh `services/purchaseBillingSync.ts` (satu-satunya penulis). `STT.invoiceId` hanya tampilan (PI aktif pertama), jangan dipakai sebagai filter tagihan.
 
 Cancel cascade:
 - PO cancel → STT tetap valid
 - STT cancel → reverse stok + JV. Block kalau invoice link Paid.
-- PI cancel → qty yang ditutupnya kembali ke sisa STT (qty_invoiced + billing_status dihitung ulang, invoiceId pindah ke PI aktif lain / kosong); tautan baris PI ke STT TETAP disimpan; STT-owned stok tidak terganggu
+- PI cancel → qty yang ditutupnya kembali ke sisa STT (qty_invoiced + billing_status dihitung ulang, invoiceId pindah ke PI aktif lain / kosong); tautan baris PI ke STT TETAP disimpan; STT-owned stok tidak terganggu. Ditolak `PI_LEGACY_REVISION_ACTIVE` (409) selama ada jurnal revisi harga lama tanpa `sourceKey` yang masih aktif
+
+Revisi harga PI (E5-R13, `services/purchaseInvoiceRevise.ts`): nilai baris dihitung ulang penuh (harga, diskon, PPN, PPh, potongan; qty tidak), delta = nilai baru − nilai terposting (`amount` + `landed_share` tersimpan; baris yang `amount`-nya tidak cocok dengan syaratnya sendiri ditolak `PI_REVISE_AMOUNT_DRIFT`), selisih barang lewat `postPurchaseVarianceInTx('PurchaseRevision')`; satu jurnal `JV-<noPI>-REV-<n>` lewat `postJournal`, dicatat di `purchase_invoice_revisions`; sisa hutang lewat `setPurchaseInvoiceOutstandingInTx` (tanpa clamp; revisi turun > sisa hutang ditolak `REVISION_EXCEEDS_OUTSTANDING`). Invoice Rp 0 berstatus Paid tanpa pembayaran dan tetap bisa dibatalkan.
 
 Historical PI (sebelum refactor) di-backfill jadi virtual STT (`isLegacyBackfill=true`).
 JV asli tetap apa adanya, stockMovement tetap ref ke PurchaseInvoice.

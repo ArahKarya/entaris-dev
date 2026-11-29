@@ -9,8 +9,7 @@ import { systemAccounts } from './systemAccounts';
 import { computePurchaseInvoiceTotals } from './purchaseInvoiceCalc';
 import { resolvePurchaseLineType, resolvePurchaseOrderIdFromReceipts } from './purchaseInvoiceLinks';
 import { lockInventoryRows } from './inventory/stockLocks';
-import { postRevaluation } from './inventory/inventoryLedger';
-import { cogsAccountFor } from './ledger/systemRoleAccounts';
+import { postPurchaseVarianceInTx, purchaseVarianceAccount, type PurchaseVarianceLine } from './purchasePriceVariance';
 import {
   assertLinkedLinesMatch, assessSoftMatch, matchSnapshot, recordMatchOverride, resolveMatchOverride, type MatchApproval,
 } from './purchaseInvoiceMatch';
@@ -79,11 +78,13 @@ export interface SubmitPurchaseInvoiceOptions {
  * per line account / CR AP; nothing falls back to Persediaan. An STT line is billed partially or
  * finally (E5-R12, services/purchaseBilling.ts planReceiptBilling): the invoice line covers part or
  * all of the STT line's unbilled remainder and reverses that part of its accrual on ACCRUED_PAYABLE;
- * the STT's qty_invoiced and billing status follow (purchaseBillingSync.ts). The landed-cost delta of
- * an STT line (invoice amount + landed share − the accrual it reverses) is a Revaluation of the received item through the value ledger (postRevaluation,
- * reference 'PurchaseInvoice', adjusting the STT movement, which is never rewritten): the part stock
- * absorbs goes to the item's inventory account, the rest (no stock left, or a decrease beyond
- * stock_value) to COGS in the same journal. Lines from an STT follow the hard match rules first
+ * the STT's qty_invoiced and billing status follow (purchaseBillingSync.ts). The price variance of
+ * an STT line (invoice amount + landed share − the accrual it reverses) follows the one purchase
+ * variance rule (services/purchasePriceVariance.ts, E3-R10), per item over all its STT lines at once
+ * with the covered quantity as basis: the part for goods still in stock is a Revaluation of the item
+ * (reference 'PurchaseInvoice', adjusting the STT movement, which is never rewritten) on the item's
+ * inventory account, the rest (goods already gone, or a decrease beyond stock_value) goes to
+ * PURCHASE_PRICE_VARIANCE (5.11) in the same journal, never to COGS. Lines from an STT follow the hard match rules first
  * (services/purchaseInvoiceMatch.ts), then the soft ones under the PO line locks: a price above the
  * PO tolerance or over-billing a PO line needs `matchOverrideReason`, or the approval note when
  * `options.matchApproved` is set. The journal is checked DR = CR before it is written.
@@ -169,7 +170,7 @@ export async function submitPurchaseInvoiceInTx(
   const plan = await planPurchaseInvoiceLines(tx, { ...body, items: lines });
 
   // Lock the received items before the invoice number, the Revaluation numbers and the journal
-  // accounts (LOCK ORDER in services/inventory/stockLocks.ts): the landed-cost Revaluations below
+  // accounts (LOCK ORDER in services/inventory/stockLocks.ts): the price-variance Revaluations below
   // read stock and stock_value under it.
   const receivedItemIds = Array.from(sttItemMap.values()).map((gri) => gri.inventoryItemId as string);
   await lockInventoryRows(tx, { itemIds: receivedItemIds });
@@ -305,12 +306,12 @@ export async function submitPurchaseInvoiceInTx(
     await recordMatchOverride(tx, { invoiceId: invoice.id, invoiceNumber: invoice.invoiceNumber, snapshot, override: matchOverride });
   }
 
-  // DR per account: STT lines post their landed-cost delta to the item's inventory account (the
-  // accrual reversal is a separate line), lines with their own account and a biayaLain with account
-  // are booked there. STT-linked lines were accrued at STT submit; the PI reverses the part of the
-  // accrual its lines cover and posts the landed-cost delta (amount + landed share − reversed accrual)
-  // to Persediaan, not 5.11, so the batch cost reflects the full PI cost (incl. "Resiko Macan" and
-  // landed-cost lines / biayaLain).
+  // DR per account: STT lines post the stock part of their price variance to the item's inventory
+  // account (the accrual reversal is a separate line), lines with their own account and a biayaLain
+  // with account are booked there. STT-linked lines were accrued at STT submit; the PI reverses the
+  // part of the accrual its lines cover, and the price variance (amount + landed share − reversed
+  // accrual, "Resiko Macan" and landed-cost lines / biayaLain included) is split between the goods
+  // still in stock and PURCHASE_PRICE_VARIANCE (E3-R10).
   const debitByAccount = new Map<string, { amount: Decimal; names: string[] }>();
   // Lines booked to their own account (never inventory: PURCHASE_LINE_RULE), kept apart so their
   // journal lines carry no landed-cost marker (invoiceCancellation.ts LANDED_LINE_MARKERS).
@@ -325,9 +326,12 @@ export async function submitPurchaseInvoiceInTx(
     }
   };
   let accruedReversal = new Decimal(0); // DR Hutang Belum Tagih (Σ accrual reversed per line)
-  // Part of the landed-cost deltas stock could not absorb (revaluationSplit): DR (+) / CR (−) COGS.
-  let landedToCogs = new Decimal(0);
-  const cogsNames: string[] = [];
+  // Part of the price variance for goods already gone or beyond stock_value: DR (+) / CR (−) 5.11.
+  let toVariance = new Decimal(0);
+  const varianceNames: string[] = [];
+  // The STT lines of each received item, all of them in one variance split (plan §2.5): two lines
+  // of one item never count the same stock twice. A line without delta still takes its share.
+  const varianceByItem = new Map<string, { lines: PurchaseVarianceLine[]; names: string[] }>();
 
   for (const [i, line] of itemsWithAmount.entries()) {
     if (line.kind === 'account') {
@@ -338,39 +342,43 @@ export async function submitPurchaseInvoiceInTx(
 
     // STT booked stock at sttQty (physical qty before refaksi); the paid qty may be smaller but
     // movement qty stays sttQty. The line covers part (partial) or the rest (final, refaksi
-    // included) of the STT line and reverses that part of its accrual; landed cost adjustment
-    // = effectiveAmount − reversed accrual.
+    // included) of the STT line and reverses that part of its accrual; price variance
+    // = effectiveAmount − reversed accrual, spread over the covered quantity.
     const grItem = sttItemMap.get(line.goodsReceiptItemId!);
     const plan = billing[i];
     if (!grItem || !plan) continue; // shouldn't happen (pre-validated)
     const effectiveAmount = line.computedAmount.plus(line.landedShare ?? 0);
     const delta = effectiveAmount.minus(plan.accrualReversed).toDecimalPlaces(2);
     accruedReversal = accruedReversal.plus(plan.accrualReversed);
-    if (delta.isZero()) continue;
-
-    // The delta revalues the received item (the STT movement keeps its locked cost). What stock
-    // absorbs goes to the item's inventory account (1.4.x, else default INVENTORY), aggregated per
-    // account; the rest goes to COGS.
-    const reval = await postRevaluation(tx, {
-      itemId: grItem.inventoryItemId, date: parsedDate, fiscalYearId: fiscalYear.id, createdById: userId, delta,
-      referenceType: 'PurchaseInvoice', referenceId: invoice.id, referenceNumber: invoice.invoiceNumber,
-      adjustsMovementId: grItem.stockMovementId ?? null,
+    const group = varianceByItem.get(grItem.inventoryItemId) ?? { lines: [], names: [] };
+    group.lines.push({
+      delta, qtyBasis: plan.covered, adjustsMovementId: grItem.stockMovementId ?? null,
       notes: `Selisih harga Invoice pembelian ${invoice.invoiceNumber} atas STT ${grItem.goodsReceipt.sttNumber}`,
     });
-    if (!reval.toCogs.isZero()) {
-      landedToCogs = landedToCogs.plus(reval.toCogs);
-      cogsNames.push(line.itemName);
+    group.names.push(line.itemName);
+    varianceByItem.set(grItem.inventoryItemId, group);
+  }
+  for (const [itemId, group] of varianceByItem) {
+    if (group.lines.every((l) => new Decimal(l.delta).isZero())) continue;
+    const posted = await postPurchaseVarianceInTx(tx, {
+      itemId, lines: group.lines, referenceType: 'PurchaseInvoice', referenceId: invoice.id,
+      referenceNumber: invoice.invoiceNumber, date: parsedDate, fiscalYearId: fiscalYear.id, userId,
+    });
+    const drAccountId = invItemMap.get(itemId)?.accountId || inventoryAccount.id;
+    for (const [n, postedLine] of posted.lines.entries()) {
+      // A negative part (inventory down) becomes a CR when the journal is built.
+      if (!postedLine.inventory.isZero()) addTo(debitByAccount, drAccountId, postedLine.inventory, `adj-landed ${group.names[n]}`);
+      if (!postedLine.variance.isZero()) {
+        toVariance = toVariance.plus(postedLine.variance);
+        varianceNames.push(group.names[n]);
+      }
     }
-    if (reval.valueDelta.isZero()) continue;
-    const drAccountId = invItemMap.get(grItem.inventoryItemId)?.accountId || inventoryAccount.id;
-    // A negative delta (inventory down) becomes a CR when the journal is built.
-    addTo(debitByAccount, drAccountId, reval.valueDelta, `adj-landed ${line.itemName}`);
   }
   if (plan.biayaLainAccountId) {
     addTo(expenseByAccount, plan.biayaLainAccountId, new Decimal(body.biayaLain ?? 0), 'Biaya lain');
   }
 
-  // Accrual account is needed only for STT-linked lines; landed cost goes to Persediaan, not 5.11.
+  // Accrual account is needed only for STT-linked lines.
   if (!accruedReversal.isZero()) {
     accruedAccount = await systemAccounts.getAccount('ACCRUED_PAYABLE');
   }
@@ -408,13 +416,15 @@ export async function submitPurchaseInvoiceInTx(
     else debitJournalItems.push({ accountId, debit: amount, credit: 0, description });
   }
 
-  // Landed cost on goods already gone (or a decrease beyond their value) goes to COGS.
-  if (!landedToCogs.isZero()) {
-    const cogsAccount = await cogsAccountFor(tx);
-    const amount = landedToCogs.abs().toDecimalPlaces(2).toNumber();
-    const description = `HPP adj. landed cost ${cogsNames.join(', ')}: ${invoice.invoiceNumber}`;
-    if (landedToCogs.gt(0)) debitJournalItems.push({ accountId: cogsAccount.id, debit: amount, credit: 0, description });
-    else creditJournalItems.push({ accountId: cogsAccount.id, debit: 0, credit: amount, description });
+  // Price variance of goods already gone (or a decrease beyond their value) goes to 5.11, resolved
+  // only when there is some: an invoice at the STT cost needs no mapping. The description carries
+  // no landed-cost marker (it moves no stock_value).
+  if (!toVariance.isZero()) {
+    const varianceAccount = await purchaseVarianceAccount(tx);
+    const amount = toVariance.abs().toDecimalPlaces(2).toNumber();
+    const description = `Selisih harga pembelian ${varianceNames.join(', ')}: ${invoice.invoiceNumber}`;
+    if (toVariance.gt(0)) debitJournalItems.push({ accountId: varianceAccount.id, debit: amount, credit: 0, description });
+    else creditJournalItems.push({ accountId: varianceAccount.id, debit: 0, credit: amount, description });
   }
 
   // STT-linked accrual reversal: DR Hutang Belum Tagih @ Σ accrual reversed. A final billing after

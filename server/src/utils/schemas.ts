@@ -1136,12 +1136,20 @@ export const UpdateInvoiceMetaSchema = z.object({
   terms: z.string().max(500).nullable().optional(),
 });
 
+// E5-R13 (owner decision #14): rate plus optional discount / PPN / PPh / potongan per line; the
+// quantity is not revisable. previewTotalDelta is stored by the approval queue (the total the
+// approver saw); sent directly, the revision is refused when it computes another total.
 export const RevisePurchaseInvoiceSchema = z.object({
   lines: z.array(z.object({
     itemId: z.string().uuid('ID baris tidak valid.'),
     newRate: z.coerce.number().min(0, 'Harga baru tidak boleh negatif.'),
+    discount: z.coerce.number().min(0, 'Diskon tidak boleh negatif.').max(100, 'Diskon maksimal 100%.').optional(),
+    taxPct: z.coerce.number().min(0, 'PPN tidak boleh negatif.').max(100, 'PPN maksimal 100%.').optional(),
+    pphPct: z.coerce.number().min(0, 'PPh tidak boleh negatif.').max(100, 'PPh maksimal 100%.').optional(),
+    potonganItem: z.coerce.number().min(0, 'Potongan tidak boleh negatif.').optional(),
   })).min(1, 'Minimal satu baris untuk direvisi.'),
   reason: z.string().min(10, 'Alasan revisi minimal 10 karakter.').max(500),
+  previewTotalDelta: z.coerce.number().finite().optional(),
 });
 
 // Telegram Notifikasi

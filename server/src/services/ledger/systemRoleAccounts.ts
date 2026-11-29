@@ -15,7 +15,7 @@ type Tx = Prisma.TransactionClient;
  * is a group or inactive fails with ACCOUNT_GROUP / ACCOUNT_INACTIVE (400): these journals are
  * written without postJournal, so the check is made here rather than posting onto a group.
  */
-async function postableMappedAccount(tx: Tx, role: SystemAccountRole): Promise<MappedAccount> {
+export async function postableMappedAccount(tx: Tx, role: SystemAccountRole): Promise<MappedAccount> {
   const mapped = await mappedAccount(tx, role);
   const acc = await tx.account.findUnique({
     where: { id: mapped.id },

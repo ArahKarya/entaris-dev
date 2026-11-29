@@ -1,56 +1,85 @@
-// Price revision of a Submitted/Paid purchase invoice whose goods may already be consumed
-// (cancel + recreate could drive stock negative). Delta = (new rate - old rate) x qty, split by
-// qty: still in stock -> a Revaluation of the item through the value ledger (postRevaluation,
-// reference 'PurchaseRevision', adjusting the STT movement, which is never rewritten), whose part
-// stock cannot absorb goes to COGS; already out -> 5.11 variance (old COGS untouched). A line
-// without item goes to its own account when that passes PURCHASE_LINE_RULE, else 5.11; a
-// landed-cost line is refused (PI_REVISE_LANDED_LINE) and the landed shares stay as posted. Counter
-// entry is always the mapped AP account: delta > 0 CRs it, delta < 0 DRs it. The journal carries
-// sourceKeys.purchaseRevision, so cancelling the invoice voids it with its Revaluation rows.
+// Price revision of a Submitted/Paid purchase invoice whose goods may already be consumed (cancel +
+// recreate could drive stock negative), recomputed in full (E5-R13, plan §2.6): each revised line
+// gets its new amount from computePurchaseItem (rate, discount, PPN, PPh, potongan; never the
+// quantity), and its delta is the new effective value minus the posted one (amount + the stored
+// landed_share, services/purchaseInvoiceRevisionLines.ts). A goods line follows the one purchase
+// variance rule (services/purchasePriceVariance.ts, E3-R10), per item over all its goods lines on
+// the invoice at once on the item's global stock: the part for goods still in stock is a Revaluation
+// (reference 'PurchaseRevision', adjusting the STT movement, or for an old invoice without STT the
+// stock-in movement it wrote; the movement is never rewritten), the rest goes to 5.11, never to
+// COGS. A line without item goes to its own account when that passes PURCHASE_LINE_RULE, else 5.11;
+// a landed-cost line is refused (PI_REVISE_LANDED_LINE). Counter entry is the mapped AP account.
+// The journal JV-<invoice>-REV-<seq> goes through postJournal (keyed sourceKeys.purchaseRevision,
+// family of JV-<invoice>, so cancelling the invoice voids it with its Revaluation rows); the
+// revision is recorded in purchase_invoice_revisions. A decrease beyond the outstanding is refused
+// (REVISION_EXCEEDS_OUTSTANDING) until a full vendor credit exists (E5-PR3).
 
-import type { Prisma } from '@prisma/client';
+import { Prisma } from '@prisma/client';
 import Decimal from 'decimal.js';
 import { BusinessError } from '../utils/errors';
-import { updateAccountBalance, recalcPartyOutstanding } from '../utils/accountBalance';
+import { recalcPartyOutstanding } from '../utils/accountBalance';
 import { systemAccounts, mappedAccount } from '../services/systemAccounts';
-import { generateDocumentNumber } from '../utils/documentNumber';
 import { resolveJournalFiscalYear } from '../utils/periodGuard';
 import { logger } from '../lib/logger';
 import { lockInventoryRows } from './inventory/stockLocks';
-import { postRevaluation } from './inventory/inventoryLedger';
 import { inventoryAccountFor } from './inventory/itemAccount';
-import { cogsAccountFor } from './ledger/systemRoleAccounts';
+import { batchUnitCosts } from './inventory/inventoryLedger';
+import { postPurchaseVarianceInTx, purchaseVarianceAccount, type PurchaseVarianceLine } from './purchasePriceVariance';
 import { sourceKeys } from './ledger/journalSource';
-import { PURCHASE_LINE_RULE, assertPostableAccount } from './ledger/accountGuard';
+import { DOCUMENT_RULE, PURCHASE_LINE_RULE, assertPostableAccount } from './ledger/accountGuard';
+import { postJournal } from './ledger/postJournal';
+import { assertPartySideLocked } from './ledger/partySides';
+import { setPurchaseInvoiceOutstandingInTx } from './purchaseInvoiceStatus';
+import {
+  matchOwnReceiptMovements,
+  planPurchaseInvoiceRevision,
+  type PlannedRevisionLine,
+  type ReviseLineInput,
+} from './purchaseInvoiceRevisionLines';
+
+export { PI_REVISE_AMOUNT_DRIFT, PI_REVISE_LANDED_LINE, assertNoLandedLineRevised, type ReviseLineInput } from './purchaseInvoiceRevisionLines';
 
 type Tx = Prisma.TransactionClient;
 
-/** Error code (400): a landed-cost line cannot be revised yet (until the allocation table, 7.11a). */
-export const PI_REVISE_LANDED_LINE = 'PI_REVISE_LANDED_LINE';
+/** Error code (400): a decrease larger than what is still owed on the invoice (no vendor credit yet). */
+export const REVISION_EXCEEDS_OUTSTANDING = 'REVISION_EXCEEDS_OUTSTANDING';
+/** Error code (400): the revision computes another total than the preview the approver saw. */
+export const REVISION_PREVIEW_CHANGED = 'REVISION_PREVIEW_CHANGED';
+/** Error code (400): a queued revision from before the preview was stored; it must be sent again. */
+export const REVISION_PREVIEW_MISSING = 'REVISION_PREVIEW_MISSING';
+/** Error code (400): a goods line of an old invoice without STT whose own stock-in movement is gone. */
+export const PI_REVISE_NO_RECEIPT_MOVEMENT = 'PI_REVISE_NO_RECEIPT_MOVEMENT';
 
-interface ReviseTargetLine { id: string; itemName: string; isLandedCost: boolean }
+/** Largest difference between the stored preview and the posted total (owner decision #14). */
+const PREVIEW_TOLERANCE = new Decimal('0.01');
+
+export interface RevisePurchaseInvoiceInput {
+  invoiceId: string;
+  lines: ReviseLineInput[];
+  reason: string;
+  /** The preview total delta the approver saw (queued revisions); refused when the result differs. */
+  expectedTotalDelta?: number | null;
+}
+
+/** What a revision posted, returned with the invoice (and by the preview). */
+export interface RevisionSummary {
+  seq: number;
+  entryNumber: string | null;
+  totalDelta: string;
+  toStock: string;
+  toVariance: string;
+  toLineAccounts: string;
+  grandTotal: string;
+  outstanding: string;
+}
 
 /**
- * Refuses (PI_REVISE_LANDED_LINE) a revision that names a landed-cost line of the invoice: its
- * value sits in the STT lines' landed shares (landed_share), which a revision keeps as posted;
- * revising it needs the allocation table of 7.11a. Shared by the post and the approval queue, so
- * an approver never receives a revision bound to fail. Ids not on the invoice are left to the caller.
+ * Narration of a price revision journal. The revision backfill (migrations *_purchase_invoice_revisions
+ * and *_purchase_invoice_revisions_backfill) and the cancel guard find a revised invoice by this
+ * prefix: keep 'Revisi harga <invoice number> (' unchanged.
  */
-export function assertNoLandedLineRevised(
-  items: readonly ReviseTargetLine[],
-  lines: ReadonlyArray<{ itemId?: unknown }>,
-): void {
-  const byId = new Map(items.map((it) => [it.id, it]));
-  for (const ln of lines) {
-    const item = byId.get(String(ln.itemId));
-    if (item?.isLandedCost) {
-      throw new BusinessError(
-        `Baris biaya perolehan "${item.itemName}" belum bisa direvisi harganya. Batalkan Invoice lalu buat ulang.`,
-        PI_REVISE_LANDED_LINE,
-      );
-    }
-  }
-}
+export const reviseJournalNarration = (invoiceNumber: string, supplierName: string, reason: string): string =>
+  `Revisi harga ${invoiceNumber} (${supplierName}): ${reason}`;
 
 /** True when the line account passes PURCHASE_LINE_RULE (the one rule for service-line accounts). */
 async function passesPurchaseLineRule(tx: Tx, accountId: string): Promise<boolean> {
@@ -63,70 +92,31 @@ async function passesPurchaseLineRule(tx: Tx, accountId: string): Promise<boolea
   }
 }
 
-export interface ReviseLineInput {
-  /** PurchaseInvoiceItem.id */
-  itemId: string;
-  /** Harga baru per unit (rate). */
-  newRate: number;
-}
-
-export interface RevisePurchaseInvoiceInput {
-  invoiceId: string;
-  lines: ReviseLineInput[];
-  reason: string;
-}
-
-
-/**
- * Hitung berapa qty dari sebuah inbound batch (stockMovement STT) yang SUDAH
- * dikonsumsi (keluar) — via outbound movements yang merujuk sourceMovementId.
- * Sisanya dianggap masih di stok.
- */
-async function consumedQtyOfBatch(tx: Tx, inboundMovementId: string): Promise<Decimal> {
-  const agg = await tx.stockMovement.aggregate({
-    where: { sourceMovementId: inboundMovementId, isCancelled: false },
-    _sum: { quantity: true },
+/** Purchase lock order 1a -> 1b -> 1c -> 2 (services/inventory/stockLocks.ts), then the invoice read under it. */
+async function lockAndLoadInvoice(tx: Tx, invoiceId: string) {
+  await tx.$queryRaw`SELECT id FROM purchase_invoices WHERE id = ${invoiceId} FOR UPDATE`;
+  const links = await tx.purchaseInvoiceItem.findMany({
+    where: { purchaseInvoiceId: invoiceId },
+    select: { inventoryItemId: true, goodsReceiptItemId: true, goodsReceiptItem: { select: { goodsReceiptId: true } } },
   });
-  return new Decimal((agg._sum?.quantity ?? 0).toString());
-}
-
-/**
- * Narration of a price revision journal. The journal names no invoice line, so the value-ledger
- * migration (20261112200000_inventory_value_ledger, step 3) finds a revised invoice by this prefix:
- * keep 'Revisi harga <invoice number> (' unchanged.
- */
-export const reviseJournalNarration = (invoiceNumber: string, supplierName: string, reason: string): string =>
-  `Revisi harga ${invoiceNumber} (${supplierName}): ${reason}`;
-
-export async function revisePurchaseInvoiceInTx(
-  tx: Tx,
-  input: RevisePurchaseInvoiceInput,
-  userId: string,
-) {
-  if (!input.reason || input.reason.trim().length < 10) {
-    throw new BusinessError('Alasan revisi harga wajib diisi (minimal 10 karakter).');
+  const receiptIds = [...new Set(links.flatMap((l) => (l.goodsReceiptItem ? [l.goodsReceiptItem.goodsReceiptId] : [])))];
+  const receiptLineIds = [...new Set(links.flatMap((l) => (l.goodsReceiptItemId ? [l.goodsReceiptItemId] : [])))];
+  if (receiptIds.length > 0) {
+    await tx.$queryRaw`SELECT id FROM goods_receipts WHERE id IN (${Prisma.join(receiptIds)}) ORDER BY id FOR UPDATE`;
   }
-
-  // The invoice row first (step 1 of the lock order in services/inventory/stockLocks.ts, as PI
-  // cancel claims it before its items): a concurrent cancel or revise of this invoice waits here,
-  // and the status read below comes after the lock. Then its items, before reading their stock and
-  // average and before the journal locks its accounts: the WAC correction works on figures no
-  // concurrent posting can change.
-  await tx.$queryRaw`SELECT id FROM purchase_invoices WHERE id = ${input.invoiceId} FOR UPDATE`;
-  const lineItems = await tx.purchaseInvoiceItem.findMany({
-    where: { purchaseInvoiceId: input.invoiceId },
-    select: { inventoryItemId: true },
-  });
-  await lockInventoryRows(tx, { itemIds: lineItems.flatMap((l) => (l.inventoryItemId ? [l.inventoryItemId] : [])) });
+  if (receiptLineIds.length > 0) {
+    await tx.$queryRaw`SELECT id FROM goods_receipt_items WHERE id IN (${Prisma.join(receiptLineIds)}) ORDER BY id FOR UPDATE`;
+  }
+  await lockInventoryRows(tx, { itemIds: links.flatMap((l) => (l.inventoryItemId ? [l.inventoryItemId] : [])) });
 
   const invoice = await tx.purchaseInvoice.findUnique({
-    where: { id: input.invoiceId },
+    where: { id: invoiceId },
     include: {
       supplier: { select: { name: true } },
       items: {
         include: {
           goodsReceiptItem: { select: { stockMovementId: true } },
-          inventoryItem: { select: { id: true, name: true, currentStock: true, accountId: true } },
+          inventoryItem: { select: { id: true, accountId: true } },
         },
       },
     },
@@ -134,206 +124,234 @@ export async function revisePurchaseInvoiceInTx(
   if (!invoice) throw new BusinessError('Invoice pembelian tidak ditemukan.');
   if (invoice.status === 'Cancelled') throw new BusinessError('Invoice sudah dibatalkan, tidak bisa direvisi.');
   if (invoice.status === 'Draft') throw new BusinessError('Invoice masih Draft. Edit langsung, bukan revisi harga.');
+  return invoice;
+}
 
-  // The revision journal is dated now and belongs to the fiscal year of that date, not the
-  // invoice's: a PI from a closed year can still be revised, its correction lands in the open
-  // year. Rejected only when the revision date's own year is closed or missing.
+type LoadedInvoice = Awaited<ReturnType<typeof lockAndLoadInvoice>>;
+
+/**
+ * The movement each goods line adjusts: its STT movement, or for a line without STT (an invoice
+ * that brought its own goods in) the stock-in movement it wrote. A revised line of the latter kind
+ * whose movement is gone (an invoice from before the value ledger) is refused.
+ */
+async function adjustedMovements(tx: Tx, invoice: LoadedInvoice, planned: readonly PlannedRevisionLine[]): Promise<Map<string, string | null>> {
+  const own = planned.filter((p) => p.kind === 'inventory');
+  const movements = own.length === 0 ? [] : await tx.stockMovement.findMany({
+    where: { referenceType: 'PurchaseInvoice', referenceId: invoice.id, movementType: 'In', isCancelled: false },
+    select: { id: true, itemId: true, warehouseId: true, quantity: true },
+    orderBy: { movementNumber: 'asc' },
+  });
+  const byItem = new Map(invoice.items.map((it) => [it.id, it]));
+  const matched = matchOwnReceiptMovements(own.map((p) => byItem.get(p.line.id)!), movements);
+  const out = new Map<string, string | null>();
+  for (const p of planned) {
+    if (p.kind === 'receipt') out.set(p.line.id, byItem.get(p.line.id)?.goodsReceiptItem?.stockMovementId ?? null);
+    if (p.kind !== 'inventory') continue;
+    const movementId = matched.get(p.line.id) ?? null;
+    if (!movementId && !p.delta.isZero()) {
+      throw new BusinessError(
+        `Baris "${p.line.itemName}" tidak punya mutasi stok masuk dari Invoice ini, jadi harganya tidak bisa direvisi. Minta akuntan membuat jurnal koreksi.`,
+        PI_REVISE_NO_RECEIPT_MOVEMENT,
+      );
+    }
+    out.set(p.line.id, movementId);
+  }
+  return out;
+}
+
+interface LinePosting {
+  toStock: Decimal;
+  /** To 5.11: the goods part beyond stock, or a line whose own account fails PURCHASE_LINE_RULE. */
+  toVariance: Decimal;
+  /** To the line's own account (a service line passing PURCHASE_LINE_RULE). */
+  toLineAccount: Decimal;
+  lineAccountId: string | null;
+  revaluationId: string | null;
+  qtyBasis: Decimal | null;
+}
+
+export async function revisePurchaseInvoiceInTx(
+  tx: Tx,
+  input: RevisePurchaseInvoiceInput,
+  userId: string,
+) {
+  const reason = (input.reason ?? '').trim();
+  if (reason.length < 10) throw new BusinessError('Alasan revisi harga wajib diisi (minimal 10 karakter).');
+
+  const invoice = await lockAndLoadInvoice(tx, input.invoiceId);
+  const plan = planPurchaseInvoiceRevision(invoice.items, input.lines);
+  const totalDelta = plan.totalDelta;
+  if (input.expectedTotalDelta != null && totalDelta.minus(input.expectedTotalDelta).abs().gt(PREVIEW_TOLERANCE)) {
+    throw new BusinessError(
+      `Selisih revisi Invoice ${invoice.invoiceNumber} kini Rp ${totalDelta.toFixed(2)}, bukan Rp ${new Decimal(input.expectedTotalDelta).toFixed(2)} seperti saat diajukan. Ajukan ulang revisinya.`,
+      REVISION_PREVIEW_CHANGED,
+    );
+  }
+  const outstanding = new Decimal(invoice.outstanding.toString());
+  if (totalDelta.isNegative() && totalDelta.neg().gt(outstanding)) {
+    throw new BusinessError(
+      `Revisi menurunkan Invoice ${invoice.invoiceNumber} sebesar Rp ${totalDelta.neg().toFixed(2)}, melebihi sisa hutangnya Rp ${outstanding.toFixed(2)}. Revisi turun dibatasi sisa hutang sampai fitur kredit Supplier tersedia.`,
+      REVISION_EXCEEDS_OUTSTANDING,
+    );
+  }
+
+  // Dated now, in the fiscal year of that date (not the invoice's): a PI from a closed year can still
+  // be revised, its correction lands in the open year (owner decision #14).
   const now = new Date();
   const journalFy = await resolveJournalFiscalYear(tx, now);
-
-  const lineMap = new Map(invoice.items.map((it) => [it.id, it]));
-
-  // Resolve accounts once.
-  const varianceAccount = await mappedAccount(tx, 'PURCHASE_PRICE_VARIANCE');
+  const movementOf = await adjustedMovements(tx, invoice, plan.lines);
   const apAccount = await mappedAccount(tx, 'AP');
   const defaultInv = await systemAccounts.getAccount('INVENTORY');
+  const varianceAccountId = (await purchaseVarianceAccount(tx)).id;
 
-  // Journal lines accumulator (net per account → satu baris per akun).
-  const drByAccount = new Map<string, Decimal>();
-  const crByAccount = new Map<string, Decimal>();
-  const addDR = (acc: string, v: Decimal) => drByAccount.set(acc, (drByAccount.get(acc) ?? new Decimal(0)).plus(v));
-  const addCR = (acc: string, v: Decimal) => crByAccount.set(acc, (crByAccount.get(acc) ?? new Decimal(0)).plus(v));
+  const byAccount = new Map<string, Decimal>();
+  const add = (accountId: string, v: Decimal) => byAccount.set(accountId, (byAccount.get(accountId) ?? new Decimal(0)).plus(v));
+  const postings = new Map<string, LinePosting>();
+  const none = (): LinePosting => ({
+    toStock: new Decimal(0), toVariance: new Decimal(0), toLineAccount: new Decimal(0), lineAccountId: null, revaluationId: null, qtyBasis: null,
+  });
 
-  let totalDelta = new Decimal(0);
-  const perLineLog: Array<Record<string, unknown>> = [];
+  // A line without item: its own account when that passes PURCHASE_LINE_RULE, else 5.11 (an old line
+  // stored on Persediaan must not move 1.4.x without stock_value; plan §2.6, owner decision #9).
+  for (const p of plan.lines) {
+    if (p.kind !== 'account' || p.delta.isZero()) continue;
+    const accountId = invoice.items.find((it) => it.id === p.line.id)!.accountId;
+    const own = await passesPurchaseLineRule(tx, accountId);
+    const lineAccountId = own ? accountId : varianceAccountId;
+    add(lineAccountId, p.delta);
+    postings.set(p.line.id, own ? { ...none(), lineAccountId, toLineAccount: p.delta } : { ...none(), lineAccountId, toVariance: p.delta });
+  }
 
-  for (const ln of input.lines) {
-    const item = lineMap.get(ln.itemId);
-    if (!item) throw new BusinessError(`Baris invoice ${ln.itemId} tidak ditemukan di PI ini.`);
-    assertNoLandedLineRevised([item], [ln]);
+  // Every goods line of an item with a change, split together on the item's stock as submit does
+  // (plan §2.5): a line left unchanged takes part with delta 0, so the item's stock/5.11 split is
+  // the one a cancel + resubmit of these deltas would make (landed shares aside, see
+  // purchaseInvoiceRevisionLines.ts). Spread over the physical quantity a line covers
+  // (the STT quantity it bills, refaksi included), or its own quantity for a line without STT.
+  const changedItems = new Set(plan.lines.flatMap((p) => (p.kind !== null && p.kind !== 'account' && !p.delta.isZero() ? [p.line.inventoryItemId!] : [])));
+  const groups = new Map<string, { accountId: string | null; lines: PurchaseVarianceLine[]; ids: string[] }>();
+  for (const p of plan.lines) {
+    if ((p.kind !== 'receipt' && p.kind !== 'inventory') || !changedItems.has(p.line.inventoryItemId!)) continue;
+    const it = invoice.items.find((i) => i.id === p.line.id)!;
+    const qtyBasis = new Decimal((p.kind === 'receipt' ? it.receiptQtyCovered ?? it.quantity : it.quantity).toString());
+    if (p.delta.isZero() && qtyBasis.lte(0)) continue;
+    const group = groups.get(p.line.inventoryItemId!) ?? { accountId: it.inventoryItem?.accountId ?? null, lines: [], ids: [] };
+    group.lines.push({
+      delta: p.delta, qtyBasis, adjustsMovementId: movementOf.get(p.line.id) ?? null,
+      notes: `Revisi harga Invoice pembelian ${invoice.invoiceNumber}: ${it.itemName}`,
+    });
+    group.ids.push(p.line.id);
+    groups.set(p.line.inventoryItemId!, group);
+  }
+  for (const [itemId, group] of groups) {
+    const posted = await postPurchaseVarianceInTx(tx, {
+      itemId, lines: group.lines, referenceType: 'PurchaseRevision', referenceId: invoice.id,
+      referenceNumber: invoice.invoiceNumber, date: now, fiscalYearId: journalFy.id, userId,
+    });
+    add((await inventoryAccountFor(tx, { accountId: group.accountId })) ?? defaultInv.id, posted.inventory);
+    if (!posted.variance.isZero()) add(varianceAccountId, posted.variance);
+    posted.lines.forEach((l, n) => postings.set(group.ids[n], {
+      ...none(), toStock: l.inventory, toVariance: l.variance, revaluationId: l.revaluation?.movement.id ?? null, qtyBasis: new Decimal(group.lines[n].qtyBasis),
+    }));
+  }
+  add(apAccount.id, totalDelta.neg());
 
-    const qty = new Decimal(item.quantity.toString());
-    const oldRate = new Decimal(item.rate.toString());
-    const newRate = new Decimal(ln.newRate);
-    if (newRate.lt(0)) throw new BusinessError('Harga baru tidak boleh negatif.');
-    const lineDelta = newRate.minus(oldRate).mul(qty).toDecimalPlaces(2);
-    if (lineDelta.isZero()) continue; // tidak ada perubahan untuk baris ini
+  const seq = ((await tx.purchaseInvoiceRevision.aggregate({ where: { purchaseInvoiceId: invoice.id }, _max: { seq: true } }))._max.seq ?? 0) + 1;
+  const description = `Revisi harga ${invoice.invoiceNumber}`;
+  const journalLines = [...byAccount].filter(([, v]) => !v.toDecimalPlaces(2).isZero()).map(([accountId, v]) => ({
+    accountId,
+    debit: v.gt(0) ? v.toDecimalPlaces(2).toString() : '0',
+    credit: v.lt(0) ? v.neg().toDecimalPlaces(2).toString() : '0',
+    partyId: accountId === apAccount.id ? invoice.partyId : null,
+    description,
+  }));
+  // Two changes that cancel out on every account (e.g. +x and −x on one item fully in stock) leave
+  // nothing to journal; their Revaluation rows still carry the change and its cancel.
+  const entryNumber = journalLines.length > 0 ? `JV-${invoice.invoiceNumber}-REV-${seq}` : null;
+  const journal = entryNumber ? (await postJournal(tx, {
+    date: now, narration: reviseJournalNarration(invoice.invoiceNumber, invoice.supplier.name, reason), lines: journalLines,
+    sourceType: 'SYSTEM_DOC', sourceKey: sourceKeys.purchaseRevision(invoice.id, entryNumber), createdBy: userId,
+    entryNumber, accountRule: DOCUMENT_RULE, partyRule: 'strict', expectFiscalYearId: journalFy.id,
+  })).journal : null;
 
-    totalDelta = totalDelta.plus(lineDelta);
-
-    // Split qty: berapa masih di stok vs sudah keluar.
-    // Pakai batch tracking jika STT-linked; kalau tidak, fallback ke
-    // currentStock item (kapasitas serap WAC).
-    let qtyInStock = qty; // default: anggap semua masih di stok
-    const invItemId = item.inventoryItemId;
-    const inboundMovId = item.goodsReceiptItem?.stockMovementId ?? null;
-
-    if (inboundMovId) {
-      const consumed = await consumedQtyOfBatch(tx, inboundMovId);
-      qtyInStock = Decimal.max(qty.minus(consumed), new Decimal(0));
-    } else if (invItemId && item.inventoryItem) {
-      // Non-batch: pakai stok terkini sebagai pembatas porsi yg bisa diserap WAC.
-      qtyInStock = Decimal.min(qty, Decimal.max(new Decimal(item.inventoryItem.currentStock.toString()), new Decimal(0)));
-    }
-    const qtyConsumed = qty.minus(qtyInStock);
-
-    // Bagi delta proporsional ke porsi stok vs konsumsi (berdasarkan qty).
-    const deltaPerUnit = newRate.minus(oldRate);
-    const deltaInStock = deltaPerUnit.mul(qtyInStock).toDecimalPlaces(2);
-    const deltaConsumed = lineDelta.minus(deltaInStock); // sisa → variance (hindari rounding leak)
-
-    // Porsi masih-di-stok → Revaluation item (value ledger) + Persediaan; bagian yang tidak bisa
-    // diserap stok (stok <= 0, atau penurunan melebihi stock_value) → HPP.
-    if (!deltaInStock.isZero() && invItemId && item.inventoryItem) {
-      const reval = await postRevaluation(tx, {
-        itemId: invItemId, date: now, fiscalYearId: journalFy.id, createdById: userId, delta: deltaInStock,
-        referenceType: 'PurchaseRevision', referenceId: invoice.id, referenceNumber: invoice.invoiceNumber,
-        adjustsMovementId: inboundMovId,
-        notes: `Revisi harga Invoice pembelian ${invoice.invoiceNumber}: ${item.itemName}`,
-      });
-      const invAccId = (await inventoryAccountFor(tx, item.inventoryItem)) ?? defaultInv.id;
-      if (reval.valueDelta.gt(0)) addDR(invAccId, reval.valueDelta);
-      else if (reval.valueDelta.lt(0)) addCR(invAccId, reval.valueDelta.abs());
-      if (!reval.toCogs.isZero()) {
-        const cogsId = (await cogsAccountFor(tx)).id;
-        if (reval.toCogs.gt(0)) addDR(cogsId, reval.toCogs);
-        else addCR(cogsId, reval.toCogs.abs());
-      }
-    } else if (!deltaInStock.isZero()) {
-      // No inventory item (a service or cost line): to the line's own account when it passes
-      // PURCHASE_LINE_RULE, else 5.11 (an old line stored on Persediaan must not move 1.4.x without
-      // stock_value; plan §2.6, owner decision #9).
-      const lineAccountId = (await passesPurchaseLineRule(tx, item.accountId)) ? item.accountId : varianceAccount.id;
-      if (lineDelta.gt(0)) addDR(lineAccountId, deltaInStock);
-      else addCR(lineAccountId, deltaInStock.abs());
-    }
-
-    // Porsi sudah-keluar → 5.11 Selisih Harga Pembelian (variance).
-    if (!deltaConsumed.isZero()) {
-      if (lineDelta.gt(0)) addDR(varianceAccount.id, deltaConsumed);
-      else addCR(varianceAccount.id, deltaConsumed.abs());
-    }
-
-    // Update baris PI: rate + amount. amount baru = amount lama + lineDelta
-    // (delta murni dari perubahan rate × qty; komponen pajak/potongan lain
-    // tidak ikut berubah di revisi harga sederhana ini).
-    const newAmount = new Decimal(item.amount.toString()).plus(lineDelta).toDecimalPlaces(2);
+  for (const p of plan.lines.filter((l) => l.revised)) {
     await tx.purchaseInvoiceItem.update({
-      where: { id: item.id },
-      data: { rate: newRate.toNumber(), amount: newAmount.toNumber() },
-    });
-
-    perLineLog.push({
-      itemName: item.itemName,
-      oldRate: oldRate.toString(),
-      newRate: newRate.toString(),
-      qty: qty.toString(),
-      qtyInStock: qtyInStock.toString(),
-      qtyConsumed: qtyConsumed.toString(),
-      deltaInStock: deltaInStock.toString(),
-      deltaConsumed: deltaConsumed.toString(),
+      where: { id: p.line.id },
+      data: {
+        rate: p.next.rate.toNumber(), discount: p.next.discount.toNumber(), taxPct: p.next.taxPct.toNumber(),
+        pphPct: p.next.pphPct.toNumber(), potonganItem: p.next.potonganItem.toNumber(), amount: p.next.amount.toNumber(),
+      },
     });
   }
-
-  if (totalDelta.isZero()) {
-    throw new BusinessError('Tidak ada perubahan harga (semua baris sama dengan harga lama).');
-  }
-
-  // Lawan delta → Hutang Usaha (2.1.1).
-  if (totalDelta.gt(0)) addCR(apAccount.id, totalDelta);
-  else addDR(apAccount.id, totalDelta.abs());
-
-  // Build JE lines dari akumulator.
-  const jeItems: { accountId: string; debit: number; credit: number; partyId?: string | null; description: string }[] = [];
-  for (const [accId, v] of drByAccount) {
-    if (v.isZero()) continue;
-    jeItems.push({ accountId: accId, debit: v.toDecimalPlaces(2).toNumber(), credit: 0, partyId: accId === apAccount.id ? invoice.partyId : null, description: `Revisi harga ${invoice.invoiceNumber}` });
-  }
-  for (const [accId, v] of crByAccount) {
-    if (v.isZero()) continue;
-    jeItems.push({ accountId: accId, debit: 0, credit: v.toDecimalPlaces(2).toNumber(), partyId: accId === apAccount.id ? invoice.partyId : null, description: `Revisi harga ${invoice.invoiceNumber}` });
-  }
-
-  // Sanity: JE balance.
-  const sumDr = jeItems.reduce((s, i) => s.plus(i.debit), new Decimal(0));
-  const sumCr = jeItems.reduce((s, i) => s.plus(i.credit), new Decimal(0));
-  if (sumDr.minus(sumCr).abs().gt(0.01)) {
-    throw new BusinessError(`Jurnal revisi tidak balance (DR ${sumDr} vs CR ${sumCr}). Revisi dibatalkan.`);
-  }
-
-  const entryNumber = await generateDocumentNumber(tx, 'JV', now, journalFy.id);
-  const je = await tx.journalEntry.create({
-    data: {
-      entryNumber,
-      sourceType: 'SYSTEM_DOC',
-      sourceKey: sourceKeys.purchaseRevision(invoice.id, entryNumber),
-      date: now,
-      narration: reviseJournalNarration(invoice.invoiceNumber, invoice.supplier.name, input.reason.trim()),
-      status: 'Submitted',
-      submittedAt: now,
-      fiscalYearId: journalFy.id,
-      createdBy: userId,
-      items: { create: jeItems.map((i) => ({ accountId: i.accountId, debit: i.debit, credit: i.credit, partyId: i.partyId ?? null, description: i.description })) },
-    },
-  });
-
-  await tx.accountingLedgerEntry.createMany({
-    data: jeItems.map((i) => ({
-      date: now,
-      accountId: i.accountId,
-      partyId: i.partyId ?? null,
-      debit: i.debit,
-      credit: i.credit,
-      referenceType: 'JournalEntry',
-      referenceId: je.id,
-      description: i.description,
-      fiscalYearId: journalFy.id,
-    })),
-  });
-  for (const i of jeItems) {
-    await updateAccountBalance(tx, i.accountId, i.debit, i.credit);
-  }
-
-  // Update header grandTotal + outstanding.
-  const newGrandTotal = new Decimal(invoice.grandTotal.toString()).plus(totalDelta).toDecimalPlaces(2);
-  const newOutstanding = Decimal.max(
-    new Decimal(invoice.outstanding.toString()).plus(totalDelta),
-    new Decimal(0),
-  ).toDecimalPlaces(2);
-  // Status: kalau outstanding > 0 dan sebelumnya Paid → jadi PartiallyPaid.
-  let newStatus = invoice.status;
-  if (newOutstanding.gt(0) && (invoice.status === 'Paid')) newStatus = 'PartiallyPaid';
-  else if (newOutstanding.isZero() && invoice.status === 'PartiallyPaid') newStatus = 'Paid';
-
+  const balance = await setPurchaseInvoiceOutstandingInTx(tx, invoice.id, { delta: totalDelta, grandTotalDelta: totalDelta });
   await tx.purchaseInvoice.update({
     where: { id: invoice.id },
     data: {
-      grandTotal: newGrandTotal.toNumber(),
-      outstanding: newOutstanding.toNumber(),
-      status: newStatus,
-      notes: (invoice.notes ? invoice.notes + ' | ' : '') + `[Revisi harga ${now.toISOString().slice(0, 10)}] ${input.reason.trim()}`,
+      potongan: plan.potonganTotal.toNumber(),
+      notes: (invoice.notes ? invoice.notes + ' | ' : '') + `[Revisi harga ${now.toISOString().slice(0, 10)}] ${reason}`,
+    },
+  });
+  await assertPartySideLocked(tx, invoice.partyId, 'PAYABLE');
+  await recalcPartyOutstanding(tx, invoice.partyId);
+
+  const snapshot = await revisionSnapshot(tx, plan.lines, postings, movementOf);
+  await tx.purchaseInvoiceRevision.create({
+    data: {
+      purchaseInvoiceId: invoice.id, seq, journalEntryId: journal?.id ?? null, reason, totalDelta: totalDelta.toNumber(),
+      lines: snapshot as unknown as Prisma.InputJsonValue, status: 'Active', isLegacy: false, createdBy: userId,
     },
   });
 
-  await recalcPartyOutstanding(tx, invoice.partyId);
+  const sum = (pick: (p: LinePosting) => Decimal) => [...postings.values()].reduce((s, p) => s.plus(pick(p)), new Decimal(0));
+  const revision: RevisionSummary = {
+    seq, entryNumber, totalDelta: totalDelta.toFixed(2),
+    toStock: sum((p) => p.toStock).toFixed(2), toVariance: sum((p) => p.toVariance).toFixed(2),
+    toLineAccounts: sum((p) => p.toLineAccount).toFixed(2),
+    grandTotal: balance.grandTotal.toFixed(2), outstanding: balance.outstanding.toFixed(2),
+  };
+  logger.info({ invoiceNumber: invoice.invoiceNumber, jvNumber: entryNumber, ...revision, userId }, 'Purchase invoice price revised');
 
-  logger.info(
-    { invoiceNumber: invoice.invoiceNumber, totalDelta: totalDelta.toString(), jvNumber: entryNumber, lines: perLineLog, reason: input.reason.trim(), userId },
-    'Purchase invoice price revised',
-  );
-
-  return tx.purchaseInvoice.findUnique({
+  const updated = await tx.purchaseInvoice.findUniqueOrThrow({
     where: { id: invoice.id },
     include: { items: true, supplier: { select: { name: true } } },
+  });
+  return { ...updated, revision };
+}
+
+/**
+ * Per-line snapshot of purchase_invoice_revisions.lines: old and new terms, delta, qty basis, the
+ * stock and 5.11 parts, the Revaluation, and after posting the batch's book unit cost
+ * (batchUnitCosts, owner decision #23) and the item's average cost.
+ */
+async function revisionSnapshot(
+  tx: Tx,
+  lines: readonly PlannedRevisionLine[],
+  postings: ReadonlyMap<string, LinePosting>,
+  movementOf: ReadonlyMap<string, string | null>,
+) {
+  const touched = lines.filter((p) => p.revised || postings.has(p.line.id));
+  const movementIds = touched.flatMap((p) => { const m = movementOf.get(p.line.id); return m ? [m] : []; });
+  const movements = movementIds.length === 0 ? [] : await tx.stockMovement.findMany({
+    where: { id: { in: movementIds } }, select: { id: true, quantity: true, unitCost: true, totalValue: true, valueDelta: true },
+  });
+  const bookCost = await batchUnitCosts(tx, movements);
+  const itemIds = [...new Set(touched.flatMap((p) => (p.line.inventoryItemId ? [p.line.inventoryItemId] : [])))];
+  const items = itemIds.length === 0 ? [] : await tx.inventoryItem.findMany({ where: { id: { in: itemIds } }, select: { id: true, averageCost: true } });
+  const avgOf = new Map(items.map((i) => [i.id, i.averageCost.toString()]));
+  const terms = (t: PlannedRevisionLine['old']) => ({
+    rate: t.rate.toString(), discount: t.discount.toString(), taxPct: t.taxPct.toString(), pphPct: t.pphPct.toString(),
+    potonganItem: t.potonganItem.toString(), amount: t.amount.toFixed(2), landedShare: t.landedShare.toFixed(2),
+  });
+  return touched.map((p) => {
+    const posting = postings.get(p.line.id);
+    const movementId = movementOf.get(p.line.id) ?? null;
+    return {
+      itemId: p.line.id, itemName: p.line.itemName, kind: p.kind, revised: p.revised,
+      old: terms(p.old), new: terms(p.next), delta: p.delta.toFixed(2),
+      qtyBasis: posting?.qtyBasis?.toString() ?? null,
+      toStock: posting?.toStock.toFixed(2) ?? '0.00', varianceAmount: posting?.toVariance.toFixed(2) ?? '0.00',
+      lineAccountId: posting?.lineAccountId ?? null, revaluationId: posting?.revaluationId ?? null, adjustsMovementId: movementId,
+      bookUnitCost: movementId ? bookCost.get(movementId)?.toString() ?? null : null,
+      averageCost: p.line.inventoryItemId ? avgOf.get(p.line.inventoryItemId) ?? null : null,
+    };
   });
 }

@@ -1,0 +1,105 @@
+import { describe, it, expect } from 'vitest';
+import {
+  PI_REVISE_AMOUNT_DRIFT,
+  PI_REVISE_LANDED_LINE,
+  matchOwnReceiptMovements,
+  planPurchaseInvoiceRevision,
+  type StoredRevisionLine,
+} from '../purchaseInvoiceRevisionLines';
+import { BusinessError } from '../../utils/errors';
+
+const line = (over: Partial<StoredRevisionLine> & { id: string }): StoredRevisionLine => ({
+  itemName: over.id, inventoryItemId: 'item', goodsReceiptItemId: `gri-${over.id}`, isLandedCost: false,
+  quantity: 1_000, rate: 6_000, discount: 0, taxPct: 0, pphPct: 0, potonganItem: 0, amount: 6_000_000, landedShare: 0,
+  ...over,
+});
+
+function codeOf(fn: () => unknown): string | undefined {
+  try {
+    fn();
+  } catch (e) {
+    if (e instanceof BusinessError) return e.code ?? e.message;
+    throw e;
+  }
+  return 'NO_ERROR';
+}
+
+describe('planPurchaseInvoiceRevision (E5-R13)', () => {
+  it('recomputes the revised line with computePurchaseItem: discount, PPN, PPh and potongan', () => {
+    const plan = planPurchaseInvoiceRevision([line({ id: 'a' })], [{ itemId: 'a', newRate: 6_500, discount: 10, taxPct: 11, pphPct: 2, potonganItem: 50_000 }]);
+    // DPP 1.000 x 6.500 x 0,9 = 5.850.000; + PPN 643.500 − PPh 117.000 − 50.000 = 6.326.500.
+    expect(plan.lines[0]!.next.amount.toFixed(2)).toBe('6326500.00');
+    expect(plan.lines[0]!.delta.toFixed(2)).toBe('326500.00');
+    expect(plan.totalDelta.toFixed(2)).toBe('326500.00');
+    expect(plan.potonganTotal.toFixed(2)).toBe('50000.00');
+  });
+
+  it('keeps the stored terms a request leaves out', () => {
+    const plan = planPurchaseInvoiceRevision([line({ id: 'a', taxPct: 11, amount: 6_660_000 })], [{ itemId: 'a', newRate: 6_500 }]);
+    expect(plan.lines[0]!.next.taxPct.toString()).toBe('11');
+    expect(plan.lines[0]!.next.amount.toFixed(2)).toBe('7215000.00');
+    expect(plan.lines[0]!.delta.toFixed(2)).toBe('555000.00');
+  });
+
+  it('uses the stored landed share for the old value and keeps it: an unrevised line has delta 0', () => {
+    // Shares as an amount-weighted backfill left them, not today's DPP weights.
+    const plan = planPurchaseInvoiceRevision([
+      line({ id: 'a', landedShare: 180_000 }),
+      line({ id: 'b', quantity: 500, amount: 3_000_000, landedShare: 120_000 }),
+      line({ id: 'h', inventoryItemId: null, goodsReceiptItemId: null, isLandedCost: true, quantity: 1, rate: 300_000, amount: 300_000, landedShare: null }),
+    ], [{ itemId: 'a', newRate: 6_500 }]);
+    expect(plan.lines.map((l) => [l.line.id, l.kind, l.delta.toFixed(2), l.next.landedShare.toFixed(2)])).toEqual([
+      ['a', 'receipt', '500000.00', '180000.00'],
+      ['b', 'receipt', '0.00', '120000.00'],
+      ['h', null, '0.00', '0.00'],
+    ]);
+    expect(plan.totalDelta.toFixed(2)).toBe('500000.00');
+  });
+
+  it('classifies goods without STT and service lines', () => {
+    const plan = planPurchaseInvoiceRevision([
+      line({ id: 'own', goodsReceiptItemId: null }),
+      line({ id: 'svc', inventoryItemId: null, goodsReceiptItemId: null, quantity: 1, rate: 1_000_000, amount: 1_000_000 }),
+    ], [{ itemId: 'svc', newRate: 900_000 }]);
+    expect(plan.lines.map((l) => l.kind)).toEqual(['inventory', 'account']);
+    expect(plan.totalDelta.toFixed(2)).toBe('-100000.00');
+  });
+
+  it('refuses a landed-cost line, an unknown or repeated line, a negative rate and a revision without change', () => {
+    const lines = [line({ id: 'a' }), line({ id: 'h', inventoryItemId: null, goodsReceiptItemId: null, isLandedCost: true })];
+    expect(codeOf(() => planPurchaseInvoiceRevision(lines, [{ itemId: 'h', newRate: 1 }]))).toBe(PI_REVISE_LANDED_LINE);
+    expect(codeOf(() => planPurchaseInvoiceRevision(lines, [{ itemId: 'x', newRate: 1 }]))).toMatch(/tidak ditemukan/);
+    expect(codeOf(() => planPurchaseInvoiceRevision(lines, [{ itemId: 'a', newRate: 1 }, { itemId: 'a', newRate: 2 }]))).toMatch(/lebih dari sekali/);
+    expect(codeOf(() => planPurchaseInvoiceRevision(lines, [{ itemId: 'a', newRate: -1 }]))).toMatch(/negatif/);
+    expect(codeOf(() => planPurchaseInvoiceRevision(lines, [{ itemId: 'a', newRate: 6_000 }]))).toMatch(/Tidak ada perubahan harga/);
+  });
+
+  it('refuses a revised line whose stored amount left out its own PPN (old revision code): PI_REVISE_AMOUNT_DRIFT', () => {
+    // Revised 5.000 -> 5.500 by the code before 7.10b: amount moved by 5 jt only, not 5,55 jt with PPN.
+    const drifted = line({ id: 'a', quantity: 10_000, rate: 5_500, taxPct: 11, amount: 60_500_000 });
+    expect(codeOf(() => planPurchaseInvoiceRevision([drifted], [{ itemId: 'a', newRate: 5_500, pphPct: 2 }]))).toBe(PI_REVISE_AMOUNT_DRIFT);
+    // Same rate, same terms: refused for the drift, not booked as a 550.000 catch-up.
+    expect(codeOf(() => planPurchaseInvoiceRevision([drifted], [{ itemId: 'a', newRate: 5_500 }]))).toBe(PI_REVISE_AMOUNT_DRIFT);
+    // An unrevised drifted line does not block a revision of another line; a 0,01 rounding gap is not drift.
+    const plan = planPurchaseInvoiceRevision([drifted, line({ id: 'b', amount: 6_000_000.01 })], [{ itemId: 'b', newRate: 6_100 }]);
+    expect(plan.lines.map((l) => l.delta.toFixed(2))).toEqual(['0.00', '99999.99']);
+  });
+});
+
+describe('matchOwnReceiptMovements', () => {
+  it('pairs each line with one movement of the same item, warehouse and quantity, in order', () => {
+    const lines = [
+      { id: 'l1', inventoryItemId: 'i', warehouseId: 'w', quantity: 100 },
+      { id: 'l2', inventoryItemId: 'i', warehouseId: 'w', quantity: 100 },
+      { id: 'l3', inventoryItemId: 'i', warehouseId: 'w', quantity: 50 },
+      { id: 'l4', inventoryItemId: 'i', warehouseId: null, quantity: 70 },
+    ];
+    const movements = [
+      { id: 'm1', itemId: 'i', warehouseId: 'w', quantity: '100.000' },
+      { id: 'm2', itemId: 'i', warehouseId: 'v', quantity: '100.000' },
+      { id: 'm3', itemId: 'i', warehouseId: 'w', quantity: '100.000' },
+      { id: 'm4', itemId: 'i', warehouseId: 'x', quantity: '70.000' },
+    ];
+    expect([...matchOwnReceiptMovements(lines, movements)]).toEqual([['l1', 'm1'], ['l2', 'm3'], ['l4', 'm4']]);
+  });
+});
