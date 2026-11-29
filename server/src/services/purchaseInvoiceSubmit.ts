@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 import { Prisma } from '@prisma/client';
 import Decimal from 'decimal.js';
 import { BusinessError } from '../utils/errors';
@@ -18,6 +19,7 @@ import { planPurchaseInvoiceLines } from './purchaseInvoiceLineAccounts';
 import { assertJournalLines } from '../utils/journalLineRules';
 import { assertNoRepeatedReceiptLine, planReceiptBilling, type BillingMode, type ReceiptBillingPlan } from './purchaseBilling';
 import { syncReceiptBillingInTx } from './purchaseBillingSync';
+import { landedAllocationRows, postLandedAllocations } from './purchaseLandedCost';
 
 type Tx = Prisma.TransactionClient;
 
@@ -87,7 +89,9 @@ export interface SubmitPurchaseInvoiceOptions {
  * PURCHASE_PRICE_VARIANCE (5.11) in the same journal, never to COGS. Lines from an STT follow the hard match rules first
  * (services/purchaseInvoiceMatch.ts), then the soft ones under the PO line locks: a price above the
  * PO tolerance or over-billing a PO line needs `matchOverrideReason`, or the approval note when
- * `options.matchApproved` is set. The journal is checked DR = CR before it is written.
+ * `options.matchApproved` is set. The journal is checked DR = CR before it is written. Where each
+ * landed-cost line and biayaLain went is recorded per STT line in purchase_landed_cost_allocations
+ * (services/purchaseLandedCost.ts, E5-R14), with the Revaluation that carried it; posting is the same.
  */
 export async function submitPurchaseInvoiceInTx(
   tx: Tx,
@@ -227,6 +231,8 @@ export async function submitPurchaseInvoiceInTx(
   const headerPotongan = totals.potonganItemTotal;
   const grandTotal = totals.grandTotal;
   const grandTotalNum = grandTotal.toNumber();
+  // Line ids fixed here, so the landed-cost allocation rows can name their source lines.
+  const lineIds = lines.map(() => randomUUID());
   const invoiceNumber = await generateDocumentNumber(tx, 'PI', parsedDate, fiscalYear.id);
 
   // Pre-fetch inventory items (of the lines and of the received STT lines) to resolve per-item accounts.
@@ -271,6 +277,7 @@ export async function submitPurchaseInvoiceInTx(
           // lines end up in the STT items' inventory, so they keep the default inventory account.
           const itemAccountId = item.kind === 'account' ? item.accountId! : linkedItem?.accountId || inventoryAccount.id;
           return {
+            id: lineIds[i],
             itemName: item.itemName,
             itemType: resolvePurchaseLineType(item),
             inventoryItemId: item.inventoryItemId || null,
@@ -331,7 +338,9 @@ export async function submitPurchaseInvoiceInTx(
   const varianceNames: string[] = [];
   // The STT lines of each received item, all of them in one variance split (plan §2.5): two lines
   // of one item never count the same stock twice. A line without delta still takes its share.
-  const varianceByItem = new Map<string, { lines: PurchaseVarianceLine[]; names: string[] }>();
+  const varianceByItem = new Map<string, { lines: PurchaseVarianceLine[]; names: string[]; receiptLineIds: string[] }>();
+  // The Revaluation that carried each STT line's change (its landed share included), by STT line.
+  const revaluationOf = new Map<string, string | null>();
 
   for (const [i, line] of itemsWithAmount.entries()) {
     if (line.kind === 'account') {
@@ -350,12 +359,13 @@ export async function submitPurchaseInvoiceInTx(
     const effectiveAmount = line.computedAmount.plus(line.landedShare ?? 0);
     const delta = effectiveAmount.minus(plan.accrualReversed).toDecimalPlaces(2);
     accruedReversal = accruedReversal.plus(plan.accrualReversed);
-    const group = varianceByItem.get(grItem.inventoryItemId) ?? { lines: [], names: [] };
+    const group = varianceByItem.get(grItem.inventoryItemId) ?? { lines: [], names: [], receiptLineIds: [] };
     group.lines.push({
       delta, qtyBasis: plan.covered, adjustsMovementId: grItem.stockMovementId ?? null,
       notes: `Selisih harga Invoice pembelian ${invoice.invoiceNumber} atas STT ${grItem.goodsReceipt.sttNumber}`,
     });
     group.names.push(line.itemName);
+    group.receiptLineIds.push(grItem.id);
     varianceByItem.set(grItem.inventoryItemId, group);
   }
   for (const [itemId, group] of varianceByItem) {
@@ -366,6 +376,7 @@ export async function submitPurchaseInvoiceInTx(
     });
     const drAccountId = invItemMap.get(itemId)?.accountId || inventoryAccount.id;
     for (const [n, postedLine] of posted.lines.entries()) {
+      revaluationOf.set(group.receiptLineIds[n]!, postedLine.revaluation?.movement.id ?? null);
       // A negative part (inventory down) becomes a CR when the journal is built.
       if (!postedLine.inventory.isZero()) addTo(debitByAccount, drAccountId, postedLine.inventory, `adj-landed ${group.names[n]}`);
       if (!postedLine.variance.isZero()) {
@@ -374,6 +385,19 @@ export async function submitPurchaseInvoiceInTx(
       }
     }
   }
+  // Where the landed-cost pool went (E5-R14): one row per source and STT line; amounts as posted above.
+  const receiptIndexes = itemsWithAmount.flatMap((line, i) => (line.kind === 'receipt' ? [i] : []));
+  await postLandedAllocations(tx, {
+    purchaseInvoiceId: invoice.id,
+    rows: landedAllocationRows(
+      plan.landedAllocation,
+      plan.landedSources.map((i) => (i === null ? null : lineIds[i]!)),
+      receiptIndexes.map((i) => {
+        const goodsReceiptItemId = lines[i]!.goodsReceiptItemId!;
+        return { goodsReceiptItemId, stockMovementId: revaluationOf.get(goodsReceiptItemId) ?? null };
+      }),
+    ),
+  });
   if (plan.biayaLainAccountId) {
     addTo(expenseByAccount, plan.biayaLainAccountId, new Decimal(body.biayaLain ?? 0), 'Biaya lain');
   }

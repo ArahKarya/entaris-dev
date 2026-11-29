@@ -133,6 +133,7 @@ export const DATA_TABLES = [
   'project_guarantees',
   'purchase_invoice_items',
   'purchase_invoice_revisions',
+  'purchase_landed_cost_allocations',
   'purchase_invoices',
   'purchase_order_items',
   'purchase_orders',
