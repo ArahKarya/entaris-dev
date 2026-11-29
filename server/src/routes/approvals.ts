@@ -346,9 +346,9 @@ router.put('/requests/:id/resubmit', async (req: AuthRequest, res) => {
       return res.status(400).json({ error: 'Payload tidak valid.' });
     }
 
-    const priced = resubmitAmount(request.documentType, rawPayload);
+    const priced = await resubmitAmount(prisma, request.documentType, rawPayload);
     if (!priced) return res.status(400).json({ error: 'Tipe dokumen tidak didukung.' });
-    if (!priced.ok) return res.status(400).json({ error: priced.error });
+    if (!priced.ok) return res.status(400).json({ error: priced.error, ...(priced.code ? { code: priced.code } : {}) });
     if (!(await productionRunResubmitAllowed(req.user!.role, request.documentType, rawPayload))) {
       return res.status(403).json(negativeStockForbiddenBody());
     }

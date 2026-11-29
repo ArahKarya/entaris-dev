@@ -9,6 +9,7 @@
  */
 import { Prisma } from '@prisma/client';
 import { firstString, localDayRange, parseDateParam, type SortSpec } from '../utils/listQuery';
+import { toKg } from '../utils/massUnits';
 
 export const PRODUCTION_RUN_SORT_FIELDS = ['date', 'runNumber', 'yieldPct'] as const;
 export type ProductionRunSortField = (typeof PRODUCTION_RUN_SORT_FIELDS)[number];
@@ -77,10 +78,28 @@ export interface ProductionLineGroup {
   _sum: { quantity: Prisma.Decimal | null };
 }
 
-/** A non-cancelled run's stored yield and its total input quantity. */
+/** A non-cancelled run's stored yield and its input in kg (the yield's own basis, E6-R5). */
 export interface RunYield {
   yieldPct: Prisma.Decimal | number | string | null;
-  inputQty: Prisma.Decimal | number | string | null;
+  inputKg: Prisma.Decimal | number | string | null;
+}
+
+/** Input quantity of one item on one run (groupBy productionRunId + itemId). */
+export interface RunInputGroup {
+  productionRunId: string;
+  itemId: string;
+  _sum: { quantity: Prisma.Decimal | null };
+}
+
+/** Σ input kg per run, lines whose item is not in a mass unit left out (as the stored yield does). */
+export function inputKgByRun(groups: readonly RunInputGroup[], unitOf: (itemId: string) => string | null): Map<string, Prisma.Decimal> {
+  const byRun = new Map<string, Prisma.Decimal>();
+  for (const g of groups) {
+    const kg = toKg(unitOf(g.itemId), g._sum.quantity?.toString() ?? 0);
+    if (!kg) continue;
+    byRun.set(g.productionRunId, (byRun.get(g.productionRunId) ?? new Prisma.Decimal(0)).plus(kg.toString()));
+  }
+  return byRun;
 }
 
 export interface ProductionRunSummary {
@@ -94,7 +113,7 @@ export interface ProductionRunSummary {
   outputQty: number;
   byproductQty: number;
   /**
-   * Input-weighted average of the runs' own yield (Σ yield × input ÷ Σ input,
+   * Input-kg-weighted average of the runs' own yield (Σ yield × input kg ÷ Σ input kg,
    * runs with a yield only) — consistent with the per-run Yield column.
    */
   yieldPct: number | null;
@@ -132,7 +151,7 @@ export function summarizeProductionRuns(
   let weight = new Prisma.Decimal(0);
   for (const y of yields) {
     if (y.yieldPct === null || y.yieldPct === undefined) continue;
-    const w = dec(y.inputQty);
+    const w = dec(y.inputKg);
     if (w.lte(0)) continue;
     weighted = weighted.plus(dec(y.yieldPct).mul(w));
     weight = weight.plus(w);

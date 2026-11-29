@@ -124,6 +124,17 @@ describe('queueEditApproval', () => {
     expect(r).toMatchObject({ ok: false, status });
     expect(db.approvalRequest.create).not.toHaveBeenCalled();
   });
+  it('rejects a production edit whose per-kg cost has no kg input with PRODUCTION_BASIS_NO_MASS, without queueing', async () => {
+    db.inventoryItem.findMany = vi.fn().mockResolvedValue([{ id: 'krg', name: 'Karung', unit: 'Pcs' }, { id: 'brs', name: 'Beras', unit: 'Kg' }]);
+    const body = {
+      ...RUN_BODY,
+      inputs: [{ itemId: 'krg', quantity: 400 }],
+      costs: [{ description: 'Giling', costSide: 'InputSide', basis: 'InputQty', rate: 300 }],
+    };
+    const r = await queueEditApproval(db, { documentType: 'ProductionRunEdit', targetId: 'run1', body, rawBody: body, userId: 'u1' });
+    expect(r).toMatchObject({ ok: false, status: 400, code: 'PRODUCTION_BASIS_NO_MASS' });
+    expect(db.approvalRequest.create).not.toHaveBeenCalled();
+  });
   it('rejects a production edit in a closed year with PERIOD_CLOSED, without queueing', async () => {
     db.fiscalYear.findUnique = vi.fn().mockResolvedValue({ ...FY_2026, isClosed: true });
     db.$queryRaw = vi.fn(async () => [{ is_closed: true }]);

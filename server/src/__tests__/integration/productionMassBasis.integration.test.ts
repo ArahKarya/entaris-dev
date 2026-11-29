@@ -7,14 +7,17 @@
  * - 2 Ton + 500 kg of input -> a 2.500 kg basis, 750.000 at 300/kg;
  * - pcs-only input with an InputQty cost, and a karung-only main output with an OutputQty cost, are
  *   refused PRODUCTION_BASIS_NO_MASS; a Fixed cost on the same run passes;
- * - an edit costs on the kg basis too.
+ * - an edit costs on the kg basis too;
+ * - a kg yield above the numeric(5,2) range (Air 1.000 Liter + Tepung 20 Kg -> 1.000 Kg) is stored
+ *   null instead of overflowing the column;
+ * - the list summary weights each run's yield by its input kg (2 Ton at 65% + 1.000 kg at 50% -> 60%).
  * Each scenario ends with assertLedgerInvariant (warehouses included) and stored balances = ALE.
  */
 import { describe, it, expect, beforeAll, afterAll, vi } from 'vitest';
 import { PrismaClient } from '@prisma/client';
 import { PrismaPg } from '@prisma/adapter-pg';
 import { Pool } from 'pg';
-import { txPrismaProxy, type Tx } from '../helpers/routeHarness';
+import { callRoute, txPrismaProxy, type Tx } from '../helpers/routeHarness';
 import { assertLedgerInvariant } from '../helpers/ledgerInvariant';
 
 const state = vi.hoisted(() => ({ tx: null as Tx | null }));
@@ -24,6 +27,7 @@ import { systemAccounts } from '../../services/systemAccounts';
 import { submitProductionRunInTx, type SubmitProductionRunInput } from '../../services/productionRunSubmit';
 import { editProductionRunInTx } from '../../services/productionRunEdit';
 import { PRODUCTION_BASIS_NO_MASS } from '../../services/production/productionCosting';
+import productionRunsRouter from '../../routes/inventory/productionRuns';
 import {
   createProductionWorld,
   seedWorldStock,
@@ -60,6 +64,7 @@ class RollbackSentinel extends Error {
 /** The world plus a Ton item, all on the fixture's inventory account. */
 interface MassWorld extends ProductionWorld {
   gkpTon: { id: string };
+  air: { id: string };
 }
 
 async function inWorld(fn: (tx: Tx, world: MassWorld) => Promise<void>) {
@@ -72,9 +77,12 @@ async function inWorld(fn: (tx: Tx, world: MassWorld) => Promise<void>) {
         const gkpTon = await tx.inventoryItem.create({
           data: { code: `IT-610A-TON-${Date.now()}`, name: 'IT-6.10a GKP ton', unit: 'Ton', isActive: true, accountId: base.accounts.inventory.id },
         });
-        const world: MassWorld = { ...base, gkpTon };
+        const air = await tx.inventoryItem.create({
+          data: { code: `IT-610A-LTR-${Date.now()}`, name: 'IT-6.10a air', unit: 'Liter', isActive: true, accountId: base.accounts.inventory.id },
+        });
+        const world: MassWorld = { ...base, gkpTon, air };
         await fn(tx, world);
-        await assertLedgerInvariant(tx, [...Object.values(world.items).map((i) => i.id), gkpTon.id], { warehouses: true });
+        await assertLedgerInvariant(tx, [...Object.values(world.items).map((i) => i.id), gkpTon.id, air.id], { warehouses: true });
         await assertBalancesMatchAle(tx, world);
       } finally {
         state.tx = null;
@@ -224,6 +232,44 @@ d('production kg basis and yield (PR-6.10a)', () => {
       const stored = await storedRun(tx, run.id);
       expect(stored.costs).toEqual([{ qtyBasis: '10000.000', totalAmount: '3000000.00' }]);
       expect(stored.yieldPct).toBe('65.00');
+    });
+  });
+
+  it('a kg yield above the stored range is null: Air 1.000 Liter + 20 kg -> 1.000 kg posts instead of overflowing', async () => {
+    await inWorld(async (tx, w) => {
+      await seedStock(tx, { itemId: w.air.id, warehouseId: w.warehouseA.id, qty: 1_000, avg: 10, date: worldDate(w, '01-02'), userId: w.userId });
+      await seedWorldStock(tx, w, 'gkp', 20, 6_000);
+      const run = await submit(tx, w, {
+        inputs: [{ itemId: w.air.id, quantity: 1_000 }, { itemId: w.items.gkp.id, quantity: 20 }],
+        outputs: [{ itemId: w.items.beras.id, quantity: 1_000 }],
+        costs: [giling('Fixed', 50_000)],
+      });
+      const stored = await storedRun(tx, run.id);
+      expect(stored.yieldPct).toBeNull(); // 1.000 / 20 = 5000%
+      expect(stored.lineYield(w.items.beras.id)).toBeNull();
+    });
+  });
+
+  it('the list summary weights each run by its input kg: 2 Ton at 65% + 1.000 kg at 50% -> 60%', async () => {
+    await inWorld(async (tx, w) => {
+      await seedStock(tx, { itemId: w.gkpTon.id, warehouseId: w.warehouseA.id, qty: 2, avg: 6_000_000, date: worldDate(w, '01-02'), userId: w.userId });
+      await seedWorldStock(tx, w, 'gkp', 1_000, 6_000);
+      await seedWorldStock(tx, w, 'karung', 40, 1_000);
+      const tonRun = await submit(tx, w, {
+        inputs: [{ itemId: w.gkpTon.id, quantity: 2 }, { itemId: w.items.karung.id, quantity: 40 }],
+        outputs: [{ itemId: w.items.beras.id, quantity: 1_300 }],
+      });
+      const kgRun = await submit(tx, w, {
+        inputs: [{ itemId: w.items.gkp.id, quantity: 1_000 }],
+        outputs: [{ itemId: w.items.beras.id, quantity: 500 }],
+      });
+      expect((await storedRun(tx, tonRun.id)).yieldPct).toBe('65.00');
+      expect((await storedRun(tx, kgRun.id)).yieldPct).toBe('50.00');
+
+      const day = worldDate(w);
+      const r = await callRoute(productionRunsRouter, 'get', '/summary', { query: { startDate: day, endDate: day }, userId: w.userId });
+      expect(r.status).toBe(200);
+      expect(r.body).toMatchObject({ activeCount: 2, yieldPct: 60 });
     });
   });
 });

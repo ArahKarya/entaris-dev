@@ -465,7 +465,7 @@
     "itemLabel": "proses",
     "kpi": {
       "avgYield": "Yield Rata-rata",
-      "avgYieldHint": "tertimbang input",
+      "avgYieldHint": "tertimbang kg input",
       "byProductHint": "termasuk samping {{value}}",
       "cancelledHint": "{{value}} dibatalkan",
       "postedHint": "diposting",

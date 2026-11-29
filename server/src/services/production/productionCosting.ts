@@ -118,7 +118,7 @@ export interface ProductionCosting {
   basisInputKg: Decimal;
   /** Σ kg of the main output lines in a mass unit: the OutputQty basis. */
   basisMainOutputKg: Decimal;
-  /** Main output kg over input kg, in percent (2 dp); null without input kg or without a main output in kg. */
+  /** Main output kg over input kg, in percent (2 dp); null without input kg, without a main output in kg, or above 999.99. */
   yieldPct: number | null;
   totalMaterialCost: Decimal;
   totalCostInputSide: Decimal;
@@ -156,8 +156,46 @@ function kgOf(line: { quantity: number } & CostingLineUnit): Decimal {
   return toKg(line.unit, line.quantity) ?? ZERO;
 }
 
-function percentOf(part: Decimal, whole: Decimal): number {
-  return part.div(whole).mul(100).toDecimalPlaces(2).toNumber();
+/** Largest yield production_runs.yield_pct and production_run_items.yield_pct hold (numeric(5,2)). */
+const MAX_STORED_YIELD_PCT = new Decimal('999.99');
+
+/**
+ * Kg yield in percent (2 dp). Null above the stored range: with an input line in another unit (a
+ * Liter of water) left out of the kg basis, the main output can weigh more than ten times the
+ * input kg, and that is not a yield the run can report.
+ */
+function yieldPctOf(outputKg: Decimal, inputKg: Decimal): number | null {
+  const pct = outputKg.div(inputKg).mul(100).toDecimalPlaces(2);
+  return pct.gt(MAX_STORED_YIELD_PCT) ? null : pct.toNumber();
+}
+
+function noMassBasisError(c: Pick<CostingCostLine, 'basis' | 'description'>): BusinessError {
+  return new BusinessError(
+    c.basis === 'InputQty'
+      ? `Biaya '${c.description}' dihitung per kg bahan input, tetapi tidak ada bahan input bersatuan massa (kg, ton, kuintal). Pakai basis tetap atau item bersatuan massa.`
+      : `Biaya '${c.description}' dihitung per kg hasil utama, tetapi tidak ada hasil utama bersatuan massa (kg, ton, kuintal). Pakai basis tetap atau item bersatuan massa.`,
+    PRODUCTION_BASIS_NO_MASS,
+  );
+}
+
+export interface MassBasisCheckInput {
+  inputs: ReadonlyArray<{ quantity: number } & CostingLineUnit>;
+  outputs: ReadonlyArray<{ quantity: number; isByProduct?: boolean } & CostingLineUnit>;
+  costs?: ReadonlyArray<Pick<CostingCostLine, 'basis' | 'description'>>;
+}
+
+/**
+ * The PRODUCTION_BASIS_NO_MASS check on its own, for the paths that queue a run for approval
+ * before it is costed (draft post, edit request, resubmit): a request the approval would refuse
+ * is refused when it is sent. Same rule as computeProductionCosting.
+ */
+export function assertCostBasesHaveMass(input: MassBasisCheckInput): void {
+  const inputKg = sum(input.inputs.map(kgOf));
+  const mainOutputKg = sum(input.outputs.filter((o) => !o.isByProduct).map(kgOf));
+  for (const c of input.costs ?? []) {
+    if (c.basis === 'InputQty' && !inputKg.gt(0)) throw noMassBasisError(c);
+    if (c.basis === 'OutputQty' && !mainOutputKg.gt(0)) throw noMassBasisError(c);
+  }
 }
 
 /**
@@ -170,14 +208,7 @@ function resolveCosts(costs: ReadonlyArray<CostingCostLine>, inputKg: Decimal, m
     if (c.basis === 'InputQty') qtyBasis = inputKg;
     else if (c.basis === 'OutputQty') qtyBasis = mainOutputKg;
     else qtyBasis = new Decimal(1); // Fixed: rate IS the total
-    if (c.basis !== 'Fixed' && !qtyBasis.gt(0)) {
-      throw new BusinessError(
-        c.basis === 'InputQty'
-          ? `Biaya '${c.description}' dihitung per kg bahan input, tetapi tidak ada bahan input bersatuan massa (kg, ton, kuintal). Pakai basis tetap atau item bersatuan massa.`
-          : `Biaya '${c.description}' dihitung per kg hasil utama, tetapi tidak ada hasil utama bersatuan massa (kg, ton, kuintal). Pakai basis tetap atau item bersatuan massa.`,
-        PRODUCTION_BASIS_NO_MASS,
-      );
-    }
+    if (c.basis !== 'Fixed' && !qtyBasis.gt(0)) throw noMassBasisError(c);
     return { ...c, qtyBasis, totalAmount: new Decimal(c.rate).mul(qtyBasis).toDecimalPlaces(4) };
   });
 }
@@ -202,10 +233,10 @@ function loadedHpp(hppOverride: number | null | undefined, numerator: Decimal, m
   return { computedHpp: numerator.div(mainOutputQty).toDecimalPlaces(UNIT_COST_DP), hppOverridden: false, clampedNegativeNumerator: false };
 }
 
-/** A main output line's kg over the input kg, in percent; null when either side has no kg. */
+/** A main output line's kg over the input kg, in percent; null when either side has no kg or above the stored range. */
 function lineYield(o: { quantity: number } & CostingLineUnit, inputKg: Decimal): number | null {
   const kg = toKg(o.unit, o.quantity);
-  return kg && inputKg.gt(0) ? percentOf(kg, inputKg) : null;
+  return kg && inputKg.gt(0) ? yieldPctOf(kg, inputKg) : null;
 }
 
 function costOutput(o: CostingOutputLine & CostingLineUnit, computedHpp: Decimal | null, inputKg: Decimal): CostedOutputLine {
@@ -283,7 +314,7 @@ export function computeProductionCosting(input: ProductionCostingInput): Product
     byProductQty: byProducts.reduce((s, o) => s + o.quantity, 0),
     basisInputKg,
     basisMainOutputKg,
-    yieldPct: basisInputKg.gt(0) && basisMainOutputKg.gt(0) ? percentOf(basisMainOutputKg, basisInputKg) : null,
+    yieldPct: basisInputKg.gt(0) && basisMainOutputKg.gt(0) ? yieldPctOf(basisMainOutputKg, basisInputKg) : null,
     totalMaterialCost,
     totalCostInputSide,
     totalCostOutputSide,

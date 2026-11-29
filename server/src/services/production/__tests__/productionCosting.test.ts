@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { computeProductionCosting, PRODUCTION_BASIS_NO_MASS, type ProductionCostingInput } from '../productionCosting';
+import { assertCostBasesHaveMass, computeProductionCosting, PRODUCTION_BASIS_NO_MASS, type ProductionCostingInput } from '../productionCosting';
 
 // PRD R1: GKP 1.000 kg @6.000, conversion 300/kg on input qty, bekatul 100 kg at NRV 2.000, beras 600 kg.
 function r1(overrides: Partial<ProductionCostingInput> = {}): ProductionCostingInput {
@@ -241,5 +241,49 @@ describe('computeProductionCosting kg basis (E6-R5)', () => {
     expect(c.resolvedCosts[0]!.totalAmount.toNumber()).toBe(60_000);
     expect(c.yieldPct).toBe(60);
     expect(c.outputLines.map((l) => l.yieldPct)).toEqual([50, 10, null, null]);
+  });
+
+  it('a yield above the stored range (numeric(5,2)) is null: Air 1.000 Liter + Tepung 20 Kg -> Adonan 1.000 Kg', () => {
+    const c = computeProductionCosting({
+      inputs: [{ unit: 'Liter', quantity: 1000, value: 0 }, { unit: 'Kg', quantity: 20, value: 200_000 }],
+      outputs: [{ unit: 'Kg', quantity: 1000 }],
+      costs: [{ description: 'Tetap', costSide: 'InputSide', basis: 'Fixed', rate: 50_000 }],
+    });
+    expect(c.basisInputKg.toNumber()).toBe(20);
+    expect(c.yieldPct).toBeNull(); // 5000% would overflow production_runs.yield_pct
+    expect(c.outputLines[0]!.yieldPct).toBeNull();
+  });
+
+  it('keeps a yield at the top of the stored range: 999.99%', () => {
+    const c = computeProductionCosting({
+      inputs: [{ unit: 'Kg', quantity: 100, value: 100_000 }],
+      outputs: [{ unit: 'Kg', quantity: 999.99 }],
+    });
+    expect(c.yieldPct).toBe(999.99);
+    expect(c.outputLines[0]!.yieldPct).toBe(999.99);
+  });
+});
+
+describe('assertCostBasesHaveMass', () => {
+  const lines = (unit: string, quantity: number) => [{ unit, quantity }];
+
+  it('refuses an InputQty cost without kg input and an OutputQty cost without a main output in kg', () => {
+    const giling = [{ description: 'Giling', basis: 'InputQty' as const }];
+    expect(() => assertCostBasesHaveMass({ inputs: lines('Pcs', 400), outputs: lines('Kg', 100), costs: giling }))
+      .toThrow(expect.objectContaining({ code: PRODUCTION_BASIS_NO_MASS }));
+    const kemas = [{ description: 'Kemas', basis: 'OutputQty' as const }];
+    expect(() => assertCostBasesHaveMass({
+      inputs: lines('Kg', 100),
+      outputs: [{ unit: 'Karung', quantity: 20 }, { unit: 'Kg', quantity: 10, isByProduct: true }],
+      costs: kemas,
+    })).toThrow(expect.objectContaining({ code: PRODUCTION_BASIS_NO_MASS }));
+  });
+
+  it('passes a Fixed cost, and per-kg costs with kg on their side', () => {
+    expect(() => assertCostBasesHaveMass({ inputs: lines('Pcs', 400), outputs: lines('Sak', 4), costs: [{ description: 'Tetap', basis: 'Fixed' }] })).not.toThrow();
+    expect(() => assertCostBasesHaveMass({
+      inputs: lines('Ton', 1), outputs: lines('Kg', 600),
+      costs: [{ description: 'Giling', basis: 'InputQty' }, { description: 'Kemas', basis: 'OutputQty' }],
+    })).not.toThrow();
   });
 });

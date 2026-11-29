@@ -465,7 +465,7 @@
     "itemLabel": "runs",
     "kpi": {
       "avgYield": "Average yield",
-      "avgYieldHint": "weighted by input",
+      "avgYieldHint": "weighted by input kg",
       "byProductHint": "includes {{value}} by-products",
       "cancelledHint": "{{value}} cancelled",
       "postedHint": "posted",

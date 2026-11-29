@@ -22,6 +22,7 @@ import {
   buildProductionRunWhere,
   productionRunOrderBy,
   summarizeProductionRuns,
+  inputKgByRun,
 } from '../../services/productionRunList';
 
 const router = Router();
@@ -85,7 +86,7 @@ router.get('/summary', async (req, res) => {
       }),
       prisma.productionRun.findMany({ where: activeRuns, select: { id: true, yieldPct: true } }),
       prisma.productionRunItem.groupBy({
-        by: ['productionRunId'],
+        by: ['productionRunId', 'itemId'],
         where: { lineType: 'Input', productionRun: activeRuns },
         _sum: { quantity: true },
       }),
@@ -95,8 +96,14 @@ router.get('/summary', async (req, res) => {
         select: { unit: true },
       }),
     ]);
-    const inputByRun = new Map(inputs.map((i) => [i.productionRunId, i._sum.quantity]));
-    const yields = runs.map((r) => ({ yieldPct: r.yieldPct, inputQty: inputByRun.get(r.id) ?? null }));
+    // The stored yield is a kg ratio, so each run weighs in with its input kg.
+    const inputItemIds = [...new Set(inputs.map((i) => i.itemId))];
+    const inputItems = inputItemIds.length
+      ? await prisma.inventoryItem.findMany({ where: { id: { in: inputItemIds } }, select: { id: true, unit: true } })
+      : [];
+    const unitById = new Map(inputItems.map((i) => [i.id, i.unit]));
+    const kgByRun = inputKgByRun(inputs, (itemId) => unitById.get(itemId) ?? null);
+    const yields = runs.map((r) => ({ yieldPct: r.yieldPct, inputKg: kgByRun.get(r.id) ?? null }));
     return res.json(summarizeProductionRuns(counts, lines, yields, units.map((u) => u.unit)));
   } catch (error) {
     return handleRouteError(res, error, 'GET /inventory/production-runs/summary', 'Gagal menghitung ringkasan proses produksi.');
