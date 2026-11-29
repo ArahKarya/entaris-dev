@@ -56,10 +56,11 @@ describe('renderIdentityBlock', () => {
     expect(t).toContain('dapat membatalkan dokumen');
   });
 
-  it('labels every catalogue capability, journal.control included', async () => {
+  it('labels every catalogue capability, journal.control and production.cost_adhoc included', async () => {
     const { CAPABILITY_KEYS } = await import('../../constants/modules');
     const t = renderIdentityBlock(facts({ capabilities: [...CAPABILITY_KEYS] }), NOW);
     expect(t).toContain('boleh membuat jurnal manual ke akun kontrol');
+    expect(t).toContain('boleh menambah baris biaya produksi tanpa standar biaya');
     for (const key of CAPABILITY_KEYS) expect(t, key).not.toContain(`  - ${key}`);
   });
 
