@@ -2,8 +2,9 @@
  * E5-R13 (PR-7.10a): the data step of migration *_purchase_invoice_revisions records every price
  * revision journal already posted as a purchase_invoice_revisions row. It runs here on journals
  * made in the test, both narration formats, cancelled and reversed journals, with and without a
- * source key, and is run again to show it only adds journals not recorded yet. Fixture year 2203,
- * everything in a rollback transaction.
+ * source key, and is run again to show it only adds journals not recorded yet. PR-7.10b runs the
+ * same block again in *_purchase_invoice_revisions_backfill (checked identical here) to catch the
+ * revisions the old code posted in between. Fixture year 2203, everything in a rollback transaction.
  */
 import { describe, it, expect, beforeAll, afterAll } from 'vitest';
 import { readFileSync, readdirSync } from 'node:fs';
@@ -61,10 +62,11 @@ async function inWorld(fn: (tx: Tx, world: World) => Promise<void>) {
   }
 }
 
-function backfillBlock(): string {
+/** The data block of migration folder *_<suffix> (PR-7.10a: purchase_invoice_revisions; PR-7.10b: …_backfill). */
+function backfillBlock(suffix = '_purchase_invoice_revisions'): string {
   const dir = join(__dirname, '../../../prisma/migrations');
-  const folder = readdirSync(dir).find((n) => n.endsWith('_purchase_invoice_revisions'));
-  if (!folder) throw new Error('migration folder *_purchase_invoice_revisions not found');
+  const folder = readdirSync(dir).find((n) => n.endsWith(suffix));
+  if (!folder) throw new Error(`migration folder *${suffix} not found`);
   const sql = readFileSync(join(dir, folder, 'migration.sql'), 'utf8');
   const block = sql.slice(sql.indexOf('DO $$'));
   expect(block.startsWith('DO $$')).toBe(true);
@@ -229,6 +231,35 @@ d('purchase invoice revisions backfill (E5-R13)', () => {
       expect(rows.slice(0, 2)).toEqual(first);
       expect(rows.map((r) => r.seq)).toEqual([1, 2, 3]);
       expect(rows[2]).toMatchObject({ journalEntryId: later.id, isLegacy: false, reason: 'ketiga' });
+    });
+  });
+
+  it('PR-7.10b runs the same block again: identical text, it catches a journal posted since and skips a revision already recorded', async () => {
+    await inWorld(async (tx, w) => {
+      expect(backfillBlock('_purchase_invoice_revisions_backfill')).toBe(backfillBlock());
+      const pi = await invoice(tx, w, `PI-IT710A-${uniq()}-6`);
+      const name = w.supplierA.name;
+      await journal(tx, w, { narration: reviseJournalNarration(pi.invoiceNumber, name, 'sebelum deploy'), date: `${YEAR}-09-02`, delta: 100, partyId: pi.partyId });
+      await tx.$executeRawUnsafe(backfillBlock());
+
+      // Old code between the two deploys: a journal without a row. New code (PR-7.10b): its own row.
+      const between = await journal(tx, w, {
+        narration: reviseJournalNarration(pi.invoiceNumber, name, 'di antara deploy'), date: `${YEAR}-09-03`,
+        delta: 200, partyId: pi.partyId, sourceKey: (n) => sourceKeys.purchaseRevision(pi.id, n),
+      });
+      await tx.$executeRawUnsafe(backfillBlock('_purchase_invoice_revisions_backfill'));
+      const modern = await journal(tx, w, {
+        narration: reviseJournalNarration(pi.invoiceNumber, name, 'kode baru'), date: `${YEAR}-09-04`,
+        delta: 300, partyId: pi.partyId, sourceKey: (n) => sourceKeys.purchaseRevision(pi.id, n),
+      });
+      await tx.purchaseInvoiceRevision.create({
+        data: { purchaseInvoiceId: pi.id, seq: 3, journalEntryId: modern.id, reason: 'kode baru', totalDelta: 300, createdBy: w.userId },
+      });
+      await tx.$executeRawUnsafe(backfillBlock('_purchase_invoice_revisions_backfill'));
+
+      const rows = await revisionsOf(tx, [pi.id]);
+      expect(rows.map((r) => [r.seq, r.reason, r.isLegacy])).toEqual([[1, 'sebelum deploy', true], [2, 'di antara deploy', false], [3, 'kode baru', false]]);
+      expect(rows[1]!.journalEntryId).toBe(between.id);
     });
   });
 

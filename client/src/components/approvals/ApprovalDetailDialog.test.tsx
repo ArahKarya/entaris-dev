@@ -1,6 +1,10 @@
 import { describe, it, expect, vi } from 'vitest';
 import { fireEvent, render, screen } from '@testing-library/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+
+const { get, post } = vi.hoisted(() => ({ get: vi.fn(async () => ({ data: [] })), post: vi.fn(async () => ({ data: {} })) }));
+vi.mock('@/lib/api', () => ({ default: { get, post } }));
+
 import { ApprovalDetailDialog } from './ApprovalDetailDialog';
 import type { ApprovalRequest } from '../ApprovalPanel';
 
@@ -22,24 +26,27 @@ const run = (payload: Record<string, unknown>): ApprovalRequest => ({
   createdAt: '2026-05-04T01:00:00.000Z',
 });
 
-function renderDialog(request: ApprovalRequest) {
+function renderDialog(request: ApprovalRequest, detailCtx: unknown = null) {
+  const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   return render(
-    <ApprovalDetailDialog
-      request={request}
-      onClose={vi.fn()}
-      isAdmin
-      currentUserId="u2"
-      detailCtx={null}
-      detailCtxLoading={false}
-      partyName={() => '—'}
-      warehouseMap={{}}
-      machineMap={{}}
-      itemName={() => 'Item'}
-      itemUnit={() => 'kg'}
-      onReject={vi.fn()}
-      onRevision={vi.fn()}
-      onApprove={vi.fn()}
-    />,
+    <QueryClientProvider client={qc}>
+      <ApprovalDetailDialog
+        request={request}
+        onClose={vi.fn()}
+        isAdmin
+        currentUserId="u2"
+        detailCtx={detailCtx}
+        detailCtxLoading={false}
+        partyName={() => '—'}
+        warehouseMap={{}}
+        machineMap={{}}
+        itemName={() => 'Item'}
+        itemUnit={() => 'kg'}
+        onReject={vi.fn()}
+        onRevision={vi.fn()}
+        onApprove={vi.fn()}
+      />
+    </QueryClientProvider>,
   );
 }
 
@@ -106,5 +113,71 @@ describe('ApprovalDetailDialog: purchase invoice above the PO (E5-R11)', () => {
     expect(screen.queryByLabelText('Catatan persetujuan')).not.toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: /Setuju/ }));
     expect(onApprove).toHaveBeenCalledWith('r2', undefined);
+  });
+});
+
+describe('ApprovalDetailDialog: purchase invoice line accounts (E5-R10)', () => {
+  const invoice = (payload: Record<string, unknown>): ApprovalRequest => ({
+    ...run({}),
+    documentType: 'PurchaseInvoice',
+    payload: { date: '2026-05-04', partyId: 'sup-1', ...payload },
+  });
+  const ctx = { accounts: { 'acc-6': { accountNumber: '6.1.4', name: 'Beban Pemeliharaan Mesin' }, 'acc-9': { accountNumber: '6.9', name: 'Beban Lain-lain' } } };
+
+  it('shows the account of a service line, the landed mark, and the account of biayaLain', () => {
+    renderDialog(invoice({
+      biayaLain: 25000,
+      biayaLainAccountId: 'acc-9',
+      items: [
+        { itemName: 'Servis mesin', quantity: 1, rate: 5000000, accountId: 'acc-6' },
+        { itemName: 'Angkut', quantity: 1, rate: 3000000, isLandedCost: true },
+      ],
+    }), ctx);
+    expect(screen.getByText('Akun: 6.1.4 · Beban Pemeliharaan Mesin')).toBeInTheDocument();
+    expect(screen.getByText('Biaya perolehan (dibagi ke baris STT)')).toBeInTheDocument();
+    expect(screen.getByText('Akun: 6.9 · Beban Lain-lain')).toBeInTheDocument();
+  });
+
+  it('warns about a line without item and without account', () => {
+    renderDialog(invoice({ items: [{ itemName: 'Servis mesin', quantity: 1, rate: 5000000 }] }), ctx);
+    expect(screen.getByText(/Servis mesin: tanpa barang dan belum memilih akun/)).toBeInTheDocument();
+  });
+});
+
+describe('ApprovalDetailDialog: purchase invoice partial billing (E5-R12)', () => {
+  const invoice = (items: Record<string, unknown>[]): ApprovalRequest => ({
+    ...run({}),
+    documentType: 'PurchaseInvoice',
+    payload: { date: '2026-05-04', partyId: 'sup-1', items },
+  });
+  // STT 1.000 kg of which 600 kg is billed by another invoice: 400 kg left.
+  const ctx = {
+    sttLines: {
+      'gri-1': { sttNumber: 'STT-1', quantity: 1000, unbilledQty: 400, billingStatus: 'Partial', alreadyInvoiced: null },
+    },
+  };
+  const line = (over: Record<string, unknown>) => ({ itemName: 'Gabah', unit: 'Kg', rate: 5000, goodsReceiptItemId: 'gri-1', ...over });
+
+  it('shows the remainder and the mode, without a warning when the closing billing takes the remainder', () => {
+    renderDialog(invoice([line({ quantity: 400, timbanganDiterima: 400, billingMode: 'final' })]), ctx);
+    expect(screen.getByText(/sisa 400/)).toBeInTheDocument();
+    expect(screen.getByText('Tagihan penutup')).toBeInTheDocument();
+    expect(screen.queryByText(/≠ STT/)).not.toBeInTheDocument();
+  });
+
+  it('lets a partial billing stay below the remainder', () => {
+    renderDialog(invoice([line({ quantity: 150, timbanganDiterima: 150, billingMode: 'partial' })]), ctx);
+    expect(screen.getByText('Tagihan bertahap')).toBeInTheDocument();
+    expect(screen.queryByText(/melebihi sisa/)).not.toBeInTheDocument();
+  });
+
+  it('warns when a partial billing is above the remainder, and a closing billing that does not add up', () => {
+    renderDialog(invoice([line({ quantity: 500, timbanganDiterima: 500, billingMode: 'partial' })]), ctx);
+    expect(screen.getByText(/tagihan bertahap 500 melebihi sisa belum ditagih 400/)).toBeInTheDocument();
+  });
+
+  it('measures an old payload without mode as the closing billing against the remainder', () => {
+    renderDialog(invoice([line({ quantity: 1000, timbanganDiterima: 1000 })]), ctx);
+    expect(screen.getByText(/diterima 1\.000 \+ refaksi 0 ≠ STT 400/)).toBeInTheDocument();
   });
 });

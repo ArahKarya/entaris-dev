@@ -124,6 +124,9 @@ d('purchase invoice approval total', () => {
         grandTotal: 10_000_000,
         headerPotonganMismatch: false,
       });
+      // The dialog names the account the service lines are booked to (E5-R10).
+      const account = await tx.account.findUniqueOrThrow({ where: { id: expense.id }, select: { accountNumber: true, name: true } });
+      expect(ctx.body.accounts).toEqual({ [expense.id]: { accountNumber: account.accountNumber, name: account.name } });
 
       const revise = await callRoute(approvalsRouter, 'post', '/requests/:id/request-revision', {
         params: { id: requestId }, body: { notes: 'Tambah biaya bongkar' }, ...approver,

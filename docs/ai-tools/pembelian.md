@@ -2,7 +2,7 @@
 
 > Dibangkitkan otomatis dari `server/src/ai/aira-tool-router.json` — jangan edit manual. Panduan alur: `docs/ai-tools/_guides/`.
 
-Endpoint MCP target: `/mcp/pembelian` · 31 tool (read 14, write 5, critical 12)
+Endpoint MCP target: `/mcp/pembelian` · 32 tool (read 15, write 5, critical 12)
 
 ## Tujuan
 
@@ -38,7 +38,7 @@ PI (harga aktual + selisih harga + hutang usaha riil)
 - Harga di STT **tidak wajib**. Bila `lockedUnitCost` = 0/kosong, harga provisional = harga bersih baris PO tertaut (`estimatedRate x (1 - diskon/100)`, sebelum PPN; satuan dan item sudah dijamin sama dengan baris PO); STT tanpa PO memakai `averageCost` saat ini. Harga aktual baru muncul di PI.
 - Terkait PO: PO harus `Submitted`, belum ditutup, belum dibatalkan. `qtyReceived` item PO bertambah.
 - **Barang titipan pelanggan** (`isCustomerOwned=true`, jasa repros): nilai dan GL nol, tidak boleh terkait PO, dan tidak pernah ditagih PI. Ditolak (`GR_CUSTOMER_OWNED_OWN_STOCK`) ke item yang punya stok milik perusahaan, dan STT barang perusahaan ditolak dengan kode yang sama ke item yang berisi barang titipan Customer; pakai item terpisah untuk barang titipan.
-- `gr_pending` = STT `Submitted` yang masih punya sisa belum ditagih (status tagihan `Unbilled` atau `Partial`; STT yang baru ditagih sebagian tetap muncul), bukan legacy, bukan titipan, untuk satu pemasok. Dipakai saat menyusun PI.
+- `gr_pending` = STT `Submitted` yang masih punya sisa belum ditagih (status tagihan `Unbilled` atau `Partial`; STT yang baru ditagih sebagian tetap muncul), bukan legacy, bukan titipan, untuk satu pemasok. Dipakai saat menyusun PI. Tiap baris membawa `unbilledQty` (sisa belum ditagih) dan `billingStatus`; baris yang sudah habis ditagih tidak ikut. Qty Invoice per baris paling banyak `unbilledQty`.
 - Filter daftar STT (`status`): `Uninvoiced` (masih ada sisa belum ditagih, termasuk yang ditagih sebagian), `Invoiced` (sudah ditagih, penuh atau sebagian), `CustomerOwned`, `Cancelled`, `Draft`, `Submitted`. STT virtual hasil backfill PI lama (`isLegacyBackfill=true`) disembunyikan kecuali `includeLegacy=true`.
 
 **Invoice Pembelian (PI)**
@@ -82,7 +82,8 @@ PPN, PPh dan potongan item dilebur ke nilai baris. Hanya baris `isLandedCost` da
 ### Persetujuan
 
 - **Gate `needsApproval(role)`**: role tanpa capability `approval.bypass` (default hanya Admin yang bypass). Untuk `pi_create` role non-bypass menghasilkan **HTTP 202** `{ pendingApproval: true, request }` dan **tidak ada** dokumen/GL/stok sampai disetujui (`ApprovalRequest` tipe `PurchaseInvoice`; eksekusi memakai pengaju sebagai aktor). Admin langsung memposting.
-- `pi_revise_price` non-bypass: antrian `PurchaseInvoiceRevisePrice` (HTTP 202). Satu permintaan Pending per PI (409 bila duplikat). Payload menyimpan snapshot `_before` untuk perbandingan.
+- `pi_revise_price` non-bypass: antrian `PurchaseInvoiceRevisePrice` (HTTP 202). Satu permintaan Pending per PI (409 bila duplikat). Saat diajukan revisi dihitung sebagai pratinjau (tanpa efek) dan hasilnya disimpan sebagai `previewTotalDelta` dan `previewLines` (syarat lama/baru dan nilai per baris, ditampilkan ke penyetuju) bersama snapshot `_before`; saat disetujui, hasil yang beda lebih dari Rp 0,01 ditolak `REVISION_PREVIEW_CHANGED`, dan pengajuan lama tanpa pratinjau ditolak `REVISION_PREVIEW_MISSING` (ajukan ulang).
+- Sebelum `pi_revise_price`, `pi_revise_preview` menghitung revisi yang sama tanpa menyimpan apa pun (transaksi dibatalkan) dan tanpa antrian: selisih total, porsi stok/5.11/akun baris jasa, grand total dan sisa hutang baru. Penolakannya sama dengan revisi sungguhan. Riwayat revisi ada di `revisions` pada `pi_get`.
 - PO: persetujuan berbasis `ApprovalRule` (nilai minimum), bukan role. Hasil: PO Draft + `approvalStatus=Pending`.
 - Pembatalan (`po_cancel`, `po_close`, `gr_cancel`, `pi_cancel`, `vdep_apply_cancel`, `vdep_refund_cancel`) butuh capability `doc.cancel` (default hanya Admin). Catatan: `vdep_cancel` (batal uang muka) **tidak** dijaga capability, hanya izin edit modul `vendor_deposit`.
 - STT dan `vdep_apply`/`vdep_refund` tidak melewati antrian approval: langsung memposting.
@@ -118,7 +119,7 @@ PPN, PPh dan potongan item dilebur ke nilai baris. Hanya baris `isLandedCost` da
 | Offset uang muka | `vdep_refund` bagian `offsetAmount` |
 | Three-way match | pencocokan PO - STT - PI (`pi_match_preview`, `match` pada `pi_get`) |
 | Barang titipan | `isCustomerOwned=true` pada STT |
-| Revisi harga | `pi_revise_price` |
+| Revisi harga | `pi_revise_price` (pratinjau `pi_revise_preview`, riwayat `revisions` pada `pi_get`) |
 | Timbangan diterima / refaksi | `timbanganDiterima` / `refaksi` pada baris PI (bahan baku curah) |
 
 ## Daftar tool
@@ -136,6 +137,7 @@ PPN, PPh dan potongan item dilebur ke nilai baris. Hanya baris `isLandedCost` da
 | [`pi_get`](#pi_get) | read | - | `GET /api/purchase/invoices/:id` |
 | [`pi_list`](#pi_list) | read | - | `GET /api/purchase/invoices` |
 | [`pi_match_preview`](#pi_match_preview) | read | - | `POST /api/purchase/invoices/match-preview` |
+| [`pi_revise_preview`](#pi_revise_preview) | read | - | `POST /api/purchase/invoices/:id/revise-price/preview` |
 | [`pi_revise_price`](#pi_revise_price) | critical | ya | `POST /api/purchase/invoices/:id/revise-price` |
 | [`pi_summary`](#pi_summary) | read | - | `GET /api/purchase/invoices/summary` |
 | [`pi_update`](#pi_update) | write | tidak | `PUT /api/purchase/invoices/:id` |
@@ -510,11 +512,11 @@ PPN, PPh dan potongan item dilebur ke nilai baris. Hanya baris `isLandedCost` da
 {
   "ok": true,
   "kind": "read",
-  "data": "<{ data: STT[] beserta item (inventoryItem, gudang) dan pemasok }, urut tanggal naik.>"
+  "data": "<{ data: STT[] beserta item (inventoryItem, gudang) dan Supplier }, urut tanggal naik. Tiap>"
 }
 ```
 
-**Isi hasil:** { data: STT[] beserta item (inventoryItem, gudang) dan pemasok }, urut tanggal naik.
+**Isi hasil:** { data: STT[] beserta item (inventoryItem, gudang) dan Supplier }, urut tanggal naik. Tiap item membawa unbilledQty (sisa yang belum ditagih = quantity − qtyInvoiced − qtyReturnedUnbilled) dan billingStatus (Unbilled/Partial); baris yang sudah habis ditagih tidak ikut. Untuk tagihan bertahap atau penutup, qty Invoice per baris paling banyak unbilledQty.
 
 **Error umum**
 
@@ -725,7 +727,7 @@ PPN, PPh dan potongan item dilebur ke nilai baris. Hanya baris `isLandedCost` da
 
 ### pi_get
 
-**Ringkasan:** Detail satu Invoice Pembelian: pemasok, baris (dengan STT asal per baris), alokasi pembayaran, aplikasi uang muka vendor, dan ringkasan three-way match PO-STT-faktur.
+**Ringkasan:** Detail satu Invoice Pembelian: pemasok, baris (dengan STT asal per baris), alokasi pembayaran, aplikasi uang muka vendor, ringkasan three-way match PO-STT-faktur, dan riwayat revisi harga.
 
 - **Risk / tier:** `read` / Auto
 - **Roles & izin:** Admin, Accountant, StaffProduksi (modul `purchase_invoice` / `view`)
@@ -759,7 +761,7 @@ PPN, PPh dan potongan item dilebur ke nilai baris. Hanya baris `isLandedCost` da
 }
 ```
 
-**Isi hasil:** PI + items(goodsReceiptItem), depositApplications, paymentAllocations, match (ringkasan three-way match, bisa null).
+**Isi hasil:** PI + items(goodsReceiptItem), depositApplications, paymentAllocations, match (ringkasan three-way match, bisa null), revisions (riwayat revisi harga urut seq: reason, totalDelta, lines, status Active/Cancelled, isLegacy, journalEntry.entryNumber, user.fullName).
 
 **Error umum**
 
@@ -821,7 +823,7 @@ PPN, PPh dan potongan item dilebur ke nilai baris. Hanya baris `isLandedCost` da
 
 ### pi_match_preview
 
-**Ringkasan:** Pratinjau three-way match (PO - STT - faktur) untuk baris faktur yang belum disimpan; tidak menyimpan apa pun. Over-billing dihitung per baris PO bersama qty Invoice aktif lain (otherBilledQty). Aturan keras berlaku saat pi_create: barang, gudang dan satuan baris bertaut STT harus sama dengan STT, dan qty tidak boleh melebihi sisa STT yang belum ditagih (400 PI_LINE_STT_MISMATCH / PI_QTY_OVER_RECEIPT; baris tanpa sisa 400 PI_RECEIPT_LINE_BILLED). Kirim billingMode per baris STT seperti pi_create (partial = tagihan bertahap, final = penutup). Aturan lunak: harga bersih di atas harga PO bersih + 2% atau baris PO tertagih melebihi qty PO (overOrderedQty) butuh matchOverrideReason (role bypass, 400 PI_MATCH_OVERRIDE_REQUIRED) atau catatan penyetuju (non-bypass); harga di bawah PO dan qty di bawah STT hanya ditandai. Baris PO tanpa harga bersih positif tidak dibandingkan harganya; baris STT yang satuannya beda dengan baris PO-nya (STT lama) hanya dicocokkan dengan STT.
+**Ringkasan:** Pratinjau three-way match (PO - STT - faktur) untuk baris faktur yang belum disimpan; tidak menyimpan apa pun. Over-billing dihitung per baris PO bersama qty Invoice aktif lain (otherBilledQty). Aturan keras berlaku saat pi_create: barang, gudang dan satuan baris bertaut STT harus sama dengan STT, dan qty tidak boleh melebihi sisa STT yang belum ditagih (400 PI_LINE_STT_MISMATCH / PI_QTY_OVER_RECEIPT; baris tanpa sisa 400 PI_RECEIPT_LINE_BILLED). Kirim billingMode per baris STT seperti pi_create (partial = tagihan bertahap, final = penutup). Aturan lunak: harga bersih di atas harga PO bersih + 2% atau baris PO tertagih melebihi qty PO (overOrderedQty) butuh matchOverrideReason (role bypass, 400 PI_MATCH_OVERRIDE_REQUIRED) atau catatan penyetuju (non-bypass); harga di bawah PO dan qty di bawah sisa STT hanya ditandai. receiptQty = sisa baris STT yang belum ditagih (qty STT − qty Invoice aktif lain − retur STT), jadi tagihan penutup sebesar sisa itu Sesuai. Baris PO tanpa harga bersih positif tidak dibandingkan harganya; baris STT yang satuannya beda dengan baris PO-nya (STT lama) hanya dicocokkan dengan STT.
 
 - **Risk / tier:** `read` / Auto (POST murni baca)
 - **Roles & izin:** Admin, Accountant, StaffProduksi (modul `purchase_invoice` / `view`)
@@ -832,7 +834,7 @@ PPN, PPh dan potongan item dilebur ke nilai baris. Hanya baris `isLandedCost` da
 
 | Nama | Lokasi | Tipe | Wajib | Keterangan |
 |---|---|---|---|---|
-| `items` | body | `array<object>` | ya | Baris faktur: quantity, rate wajib; itemName, unit, timbanganDiterima, discount, potonganItem, goodsReceiptItemId, billingMode opsional (maksimum 500). billingMode sama dengan pi_create: baris partial dengan qty di bawah qty STT tidak ditandai selisih qty. Harga yang dibandingkan dengan PO = DPP per qty dibayar (harga setelah diskon dikurangi potonganItem/qty). |
+| `items` | body | `array<object>` | ya | Baris faktur: quantity, rate wajib; itemName, unit, timbanganDiterima, discount, potonganItem, goodsReceiptItemId, billingMode opsional (maksimum 500). billingMode sama dengan pi_create: baris partial dengan qty di bawah sisa STT tidak ditandai selisih qty. Harga yang dibandingkan dengan PO = DPP per qty dibayar (harga setelah diskon dikurangi potonganItem/qty). |
 | `items[].itemName` | body | `string` | tidak |  |
 | `items[].unit` | body | `string` | tidak |  |
 | `items[].quantity` | body | `number` | ya |  |
@@ -873,9 +875,64 @@ PPN, PPh dan potongan item dilebur ke nilai baris. Hanya baris `isLandedCost` da
 
 **Tool terkait:** [`pi_create`](#pi_create), [`gr_pending`](#gr_pending)
 
+### pi_revise_preview
+
+**Ringkasan:** Pratinjau revisi harga Invoice Pembelian tanpa menyimpan apa pun: revisi sungguhan (kunci, cek, pembulatan yang sama dengan pi_revise_price) dijalankan dalam transaksi yang dibatalkan, jadi angkanya persis yang akan diposting saat ini. Mengembalikan selisih total, porsi ke Persediaan (stok), ke Selisih Harga Pembelian (5.11) dan ke akun baris jasa, grand total dan sisa hutang baru, serta syarat lama/baru per baris. Tidak pernah mengantrekan persetujuan. Penolakan sama dengan pi_revise_price (mis. REVISION_EXCEEDS_OUTSTANDING, PI_REVISE_LANDED_LINE, PI_REVISE_AMOUNT_DRIFT).
+
+- **Risk / tier:** `read` / Auto (POST murni baca)
+- **Roles & izin:** Admin, Accountant, StaffProduksi (modul `purchase_invoice` / `edit`)
+- **Catatan akses:** POST di bawah izin modul purchase_invoice, jadi butuh izin edit walau hanya membaca.
+- **Handler:** `POST /api/purchase/invoices/:id/revise-price/preview` (src/routes/purchase.ts)
+- **Status default:** aktif (dapat dinonaktifkan per tool di Settings → AIRA)
+
+**Parameter**
+
+| Nama | Lokasi | Tipe | Wajib | Keterangan |
+|---|---|---|---|---|
+| `id` | path | `string` | ya | ID invoice pembelian (UUID). |
+| `lines` | body | `array<object>` | ya | Daftar { itemId (ID baris PI), newRate (harga baru per unit), opsional discount (% 0-100), taxPct (PPN % 0-100), pphPct (PPh % 0-100), potonganItem (rupiah) }, minimal satu; field yang tidak dikirim memakai nilai tersimpan. |
+| `lines[].itemId` | body | `uuid` | ya |  |
+| `lines[].newRate` | body | `number` | ya |  |
+| `lines[].discount` | body | `number` | tidak |  |
+| `lines[].taxPct` | body | `number` | tidak |  |
+| `lines[].pphPct` | body | `number` | tidak |  |
+| `lines[].potonganItem` | body | `number` | tidak |  |
+| `reason` | body | `string` | tidak | Opsional, maksimal 500 karakter; hanya menamai jurnal pratinjau, tidak mengubah angka. |
+
+**Contoh pemanggilan**
+
+```json
+{
+  "tool": "pi_revise_preview",
+  "args": {
+    "id": "<id>",
+    "lines": [
+      {
+        "itemId": "00000000-0000-0000-0000-000000000000",
+        "newRate": 1
+      }
+    ]
+  }
+}
+```
+
+**Contoh hasil (dipersingkat)**
+
+```json
+{
+  "ok": true,
+  "kind": "read",
+  "data": "<{ seq, entryNumber (nomor JV-<noPI>-REV-<n> yang akan dipakai, null bila tidak ada jurnal)>"
+}
+```
+
+**Isi hasil:** { seq, entryNumber (nomor JV-<noPI>-REV-<n> yang akan dipakai, null bila tidak ada jurnal), totalDelta, toStock, toVariance, toLineAccounts, grandTotal, outstanding, lines[] { itemId, itemName, old, new (rate, discount, taxPct, pphPct, potonganItem, amount), delta } }.
+
+**Tool terkait:** [`pi_revise_price`](#pi_revise_price), [`pi_get`](#pi_get)
+
 ### pi_revise_price
 
-**Ringkasan:** Merevisi harga baris Invoice Pembelian yang sudah diposting (Supplier mengoreksi harga): harga, dan opsional diskon, PPN %, PPh % dan potongan per baris; qty tidak bisa direvisi. Nilai baris dihitung ulang penuh dengan rumus Invoice. Selisih dipecah: porsi barang masih di stok masuk ke Persediaan, porsi yang sudah keluar masuk ke akun Selisih Harga Pembelian (terpetakan di Akun Sistem, bawaan 5.11). Untuk role non-bypass hanya mengantrekan ApprovalRequest PurchaseInvoiceRevisePrice (HTTP 202).
+**Ringkasan:** Merevisi harga baris Invoice Pembelian yang sudah diposting (Supplier mengoreksi harga): harga, dan opsional diskon, PPN %, PPh % dan potongan per baris; qty tidak bisa direvisi. Nilai baris dihitung ulang penuh dengan rumus Invoice. Selisih dipecah: porsi barang masih di stok masuk ke Persediaan, porsi yang sudah keluar masuk ke akun Selisih Harga Pembelian (terpetakan di Akun Sistem, bawaan 5.11). Untuk role non-bypass hanya mengantrekan ApprovalRequest PurchaseInvoiceRevisePrice (HTTP 202) dengan pratinjau selisih; persetujuan memposting hanya bila hasilnya sama.
 
 - **Risk / tier:** `critical` / Wajib-Approve
 - **Draft-capable:** ya (hanya membuat draft / pengajuan pending)
@@ -896,6 +953,7 @@ PPN, PPh dan potongan item dilebur ke nilai baris. Hanya baris `isLandedCost` da
 | `lines[].pphPct` | body | `number` | tidak |  |
 | `lines[].potonganItem` | body | `number` | tidak |  |
 | `reason` | body | `string` | ya | Alasan revisi, 10-500 karakter. |
+| `previewTotalDelta` | body | `number` | tidak | Opsional: selisih total yang diharapkan (pratinjau). Bila dikirim, revisi ditolak REVISION_PREVIEW_CHANGED kalau hasil hitung beda lebih dari Rp 0,01. Antrean persetujuan mengisinya sendiri. |
 
 **Contoh pemanggilan**
 
@@ -927,9 +985,9 @@ PPN, PPh dan potongan item dilebur ke nilai baris. Hanya baris `isLandedCost` da
 }
 ```
 
-**Isi hasil:** Bypass: Invoice sesudah revisi + `revision` { seq, entryNumber JV-<noPI>-REV-<n>, totalDelta, toStock, toVariance, toLineAccounts, grandTotal, outstanding }. Non-bypass: permintaan persetujuan (HTTP 202).
+**Isi hasil:** Bypass: Invoice sesudah revisi + `revision` { seq, entryNumber JV-<noPI>-REV-<n>, totalDelta, toStock, toVariance, toLineAccounts, grandTotal, outstanding, lines }. Non-bypass: permintaan persetujuan (HTTP 202, amount = total Invoice baru menurut pratinjau; payload menyimpan previewTotalDelta dan previewLines per baris).
 
-**Efek pembukuan/stok:** Cabang bypass: nilai baru tiap baris yang direvisi dihitung ulang (harga x qty x (1 - diskon), + PPN - PPh - potongan); delta = nilai baru - nilai lama (porsi biaya perolehan baris STT tetap seperti saat posting, kecuali baris biaya perolehan yang direvisi: selisih nilainya dibagi ke baris STT menurut DPP sesudah revisi dan menjadi bagian delta baris STT itu). Baris barang dibagi per item dengan dasar qty STT yang ditutup baris itu (baris barang Invoice lama tanpa STT: qty barisnya, menyesuaikan mutasi stok masuk Invoice itu) dan batas stok item saat ini; harga naik: CR Hutang Usaha (akun terpetakan, ber-Supplier) / DR Persediaan (porsi stok, lewat baris Revaluation buku nilai) + DR Selisih Harga Pembelian (akun terpetakan, bawaan 5.11; porsi sudah keluar); harga turun kebalikannya (penurunan melebihi nilai stok ke Selisih Harga Pembelian). Tidak ada yang ke HPP. Baris jasa/biaya tanpa barang: delta ke akun barisnya bila akun itu akun beban/biaya dibayar dimuka (aturan baris Invoice pembelian), selain itu (mis. baris lama berakun Persediaan) ke Selisih Harga Pembelian. Satu jurnal JV-<noPI>-REV-<n> bertanggal hari revisi; grand total dan sisa hutang Invoice ikut berubah, status diturunkan dari sisa hutang (Paid yang naik menjadi PartiallyPaid); revisi tercatat di riwayat revisi Invoice. Revisi turun melebihi sisa hutang ditolak. Pembagian selisih baris biaya perolehan per baris STT tercatat di alokasi biaya perolehan Invoice. Jurnal dan riwayat revisi ikut dibatalkan bila PI dibatalkan. Cabang non-bypass: tidak ada efek sampai permintaan disetujui (satu permintaan Pending per PI).
+**Efek pembukuan/stok:** Cabang bypass: nilai baru tiap baris yang direvisi dihitung ulang (harga x qty x (1 - diskon), + PPN - PPh - potongan); delta = nilai baru - nilai lama (porsi biaya perolehan baris STT tetap seperti saat posting, kecuali baris biaya perolehan yang direvisi: selisih nilainya dibagi ke baris STT menurut DPP sesudah revisi dan menjadi bagian delta baris STT itu). Baris barang dibagi per item dengan dasar qty STT yang ditutup baris itu (baris barang Invoice lama tanpa STT: qty barisnya, menyesuaikan mutasi stok masuk Invoice itu) dan batas stok item saat ini; harga naik: CR Hutang Usaha (akun terpetakan, ber-Supplier) / DR Persediaan (porsi stok, lewat baris Revaluation buku nilai) + DR Selisih Harga Pembelian (akun terpetakan, bawaan 5.11; porsi sudah keluar); harga turun kebalikannya (penurunan melebihi nilai stok ke Selisih Harga Pembelian). Tidak ada yang ke HPP. Baris jasa/biaya tanpa barang: delta ke akun barisnya bila akun itu akun beban/biaya dibayar dimuka (aturan baris Invoice pembelian), selain itu (mis. baris lama berakun Persediaan) ke Selisih Harga Pembelian. Satu jurnal JV-<noPI>-REV-<n> bertanggal hari revisi; grand total dan sisa hutang Invoice ikut berubah, status diturunkan dari sisa hutang (Paid yang naik menjadi PartiallyPaid); revisi tercatat di riwayat revisi Invoice. Revisi turun melebihi sisa hutang ditolak. Pembagian selisih baris biaya perolehan per baris STT tercatat di alokasi biaya perolehan Invoice. Jurnal dan riwayat revisi ikut dibatalkan bila PI dibatalkan. Cabang non-bypass: tidak ada efek sampai permintaan disetujui (satu permintaan Pending per PI); saat diajukan revisi dihitung dalam transaksi yang dibatalkan (pratinjau) dan selisihnya disimpan, saat disetujui hasil yang beda lebih dari Rp 0,01 ditolak.
 
 **Teks konfirmasi:** Revisi harga Invoice Pembelian {id} ({lines} baris). Alasan: {reason}. Setujui?
 
@@ -954,9 +1012,11 @@ PPN, PPh dan potongan item dilebur ke nilai baris. Hanya baris `isLandedCost` da
 - 400 REVISION_EXCEEDS_OUTSTANDING: revisi turun melebihi sisa hutang Invoice (termasuk Invoice lunas); belum bisa menjadi kredit Supplier
 - 400 PI_REVISE_NO_RECEIPT_MOVEMENT: baris barang Invoice lama tanpa STT yang mutasi stok masuknya tidak ada; minta akuntan membuat jurnal koreksi
 - 400 PI_REVISE_AMOUNT_DRIFT: nilai tersimpan baris yang direvisi tidak sama dengan hitungan syaratnya sendiri (sisa revisi harga versi lama tanpa PPN/PPh/diskon); minta akuntan membuat jurnal koreksi
+- 400 REVISION_PREVIEW_CHANGED: hasil revisi berbeda dari pratinjau (previewTotalDelta) yang dikirim atau yang dilihat penyetuju; ajukan ulang
+- 400 REVISION_PREVIEW_MISSING: saat disetujui, pengajuan revisi lama tanpa pratinjau tersimpan; tolak lalu ajukan ulang
 - 400 PARTY_TYPE_MISMATCH: pihak Invoice bukan Supplier untuk baris Hutang Usaha
 
-**Tool terkait:** [`pi_get`](#pi_get), [`pi_cancel`](#pi_cancel)
+**Tool terkait:** [`pi_get`](#pi_get), [`pi_cancel`](#pi_cancel), [`pi_revise_preview`](#pi_revise_preview)
 
 ### pi_summary
 

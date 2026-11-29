@@ -164,4 +164,6 @@ export const PURCHASING_MESSAGES: MessageDictionary = {
   "PPh tidak boleh negatif.": "Income tax (PPh) cannot be negative.",
   "PPh maksimal 100%.": "Income tax (PPh) is at most 100%.",
   "Potongan tidak boleh negatif.": "The deduction cannot be negative.",
+  // PI revision preview (E5-R13, PR-7.10c): routes/purchase.ts
+  "Gagal menghitung pratinjau revisi harga.": "Failed to compute the price revision preview.",
 };

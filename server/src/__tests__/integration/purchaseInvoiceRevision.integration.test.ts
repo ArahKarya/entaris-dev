@@ -16,7 +16,10 @@
  * - a revision date in a locked month (2202) -> PERIOD_LOCKED;
  * - an unpaid invoice revised to Rp 0 is Paid without a payment and can still be cancelled;
  * - a line whose stored amount no longer matches its own terms (revised by the code before 7.10b,
- *   PPN left out) -> PI_REVISE_AMOUNT_DRIFT, nothing written.
+ *   PPN left out) -> PI_REVISE_AMOUNT_DRIFT, nothing written;
+ * - the approval queue stores previewTotalDelta (nothing written by the preview); approve posts at
+ *   that total, refuses REVISION_PREVIEW_CHANGED when the invoice changed meanwhile and
+ *   REVISION_PREVIEW_MISSING for a request queued without it.
  * Every scenario ends with assertLedgerInvariant and a clean AP subledger. Fiscal years 2201/2202.
  */
 import { describe, it, expect, beforeAll, afterAll, vi } from 'vitest';
@@ -51,7 +54,7 @@ import { systemAccounts } from '../../services/systemAccounts';
 import { batchUnitCosts } from '../../services/inventory/inventoryLedger';
 import { findInventoryGlAuditRows } from '../../services/inventory/inventoryGlAudit';
 import {
-  PI_REVISE_AMOUNT_DRIFT, PI_REVISE_NO_RECEIPT_MOVEMENT, REVISION_EXCEEDS_OUTSTANDING,
+  PI_REVISE_AMOUNT_DRIFT, PI_REVISE_NO_RECEIPT_MOVEMENT, REVISION_EXCEEDS_OUTSTANDING, REVISION_PREVIEW_CHANGED, REVISION_PREVIEW_MISSING,
   revisePurchaseInvoiceInTx, type ReviseLineInput,
 } from '../../services/purchaseInvoiceRevise';
 import { cancelPurchaseInvoiceInTx } from '../../services/invoiceCancellation';
@@ -60,6 +63,8 @@ import { submitDeliveryOrderInTx } from '../../services/deliveryOrderSubmit';
 import { submitSalesInvoiceInTx } from '../../services/salesInvoiceSubmit';
 import { postJournal } from '../../services/ledger/postJournal';
 import { DOCUMENT_RULE } from '../../services/ledger/accountGuard';
+import { queueEditApproval } from '../../services/approvalEditRequests';
+import { decideApproval } from '../../services/approvalDecision';
 import { PERIOD_LOCKED } from '../../utils/periodGuard';
 import { BusinessError } from '../../utils/errors';
 
@@ -423,6 +428,64 @@ d('purchase invoice revision recomputed in full (E5-R13, PR-7.10b)', () => {
       const header = await tx.purchaseInvoice.findUniqueOrThrow({ where: { id: pi.id } });
       expect(money(header.grandTotal.toString())).toBe('50000000.00');
       expect(await bookAndGl(tx, w)).toEqual(before);
+    });
+  });
+});
+
+d('queued price revisions post at the previewed total (owner decision #14)', () => {
+  async function queued(tx: Tx, w: World) {
+    const stt = await receive(tx, w, [1_000], 6_000);
+    const pi = await invoice(tx, w, [{ goodsReceiptItemId: stt.lines[0].id, qty: 1_000, rate: 6_000 }]);
+    const [line] = await linesOf(tx, pi.id);
+    const body = { lines: [{ itemId: line!.id, newRate: 6_500 }], reason: REASON };
+    const q = await queueEditApproval(appPrisma, { documentType: 'PurchaseInvoiceRevisePrice', targetId: pi.id, body, rawBody: body, userId: w.userId });
+    expect(q.ok).toBe(true);
+    const request = await tx.approvalRequest.findFirstOrThrow({ where: { documentType: 'PurchaseInvoiceRevisePrice', documentId: pi.id, status: 'Pending' } });
+    return { pi, line: line!, request };
+  }
+
+  it('the queue stores previewTotalDelta and writes nothing; approve posts at that total', async () => {
+    await inWorld(async (tx, w) => {
+      const { pi, request } = await queued(tx, w);
+      expect((request.payload as Record<string, unknown>).previewTotalDelta).toBe(500_000);
+      // The approver sees the recomputed terms per line, not rate x qty (previewLines).
+      expect((request.payload as Record<string, unknown>).previewLines).toEqual([expect.objectContaining({
+        old: expect.objectContaining({ rate: '6000', amount: '6000000.00' }), new: expect.objectContaining({ rate: '6500', amount: '6500000.00' }), delta: '500000.00',
+      })]);
+      expect(Number(request.amount)).toBe(6_500_000);
+      expect(await tx.purchaseInvoiceRevision.count({ where: { purchaseInvoiceId: pi.id } })).toBe(0);
+      expect(await revisionRows(tx, pi.id)).toEqual([]);
+      expect(await tx.journalEntry.count({ where: { entryNumber: { startsWith: `JV-${pi.invoiceNumber}-REV-` } } })).toBe(0);
+
+      const decided = await decideApproval({ requestId: request.id, action: 'approve', actorUserId: w.userId });
+      expect(decided).toMatchObject({ ok: true, status: 'Approved' });
+      const [rev] = await tx.purchaseInvoiceRevision.findMany({ where: { purchaseInvoiceId: pi.id } });
+      expect([rev!.seq, money(rev!.totalDelta.toString())]).toEqual([1, '500000.00']);
+      await bookAndGl(tx, w);
+    });
+  });
+
+  it('the invoice revised meanwhile: approve is REVISION_PREVIEW_CHANGED and the request stays Pending', async () => {
+    await inWorld(async (tx, w) => {
+      const { pi, line, request } = await queued(tx, w);
+      await revise(tx, w, pi.id, [{ itemId: line.id, newRate: 6_200 }]);
+
+      const decided = await decideApproval({ requestId: request.id, action: 'approve', actorUserId: w.userId });
+      expect(decided).toMatchObject({ ok: false, code: REVISION_PREVIEW_CHANGED });
+      expect((await tx.approvalRequest.findUniqueOrThrow({ where: { id: request.id } })).status).toBe('Pending');
+      expect(await tx.purchaseInvoiceRevision.count({ where: { purchaseInvoiceId: pi.id } })).toBe(1);
+    });
+  });
+
+  it('a request queued before the preview existed is REVISION_PREVIEW_MISSING (send again)', async () => {
+    await inWorld(async (tx, w) => {
+      const { pi, request } = await queued(tx, w);
+      const { previewTotalDelta: _dropped, ...oldPayload } = request.payload as Record<string, unknown>;
+      await tx.approvalRequest.update({ where: { id: request.id }, data: { payload: oldPayload as never } });
+
+      const decided = await decideApproval({ requestId: request.id, action: 'approve', actorUserId: w.userId });
+      expect(decided).toMatchObject({ ok: false, code: REVISION_PREVIEW_MISSING });
+      expect(await tx.purchaseInvoiceRevision.count({ where: { purchaseInvoiceId: pi.id } })).toBe(0);
     });
   });
 });

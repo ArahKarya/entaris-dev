@@ -1,0 +1,113 @@
+/** State, server preview and submit of the purchase invoice price revision dialog (E5-R13). */
+import { useMemo, useState } from 'react';
+import { useMutation, useQueryClient } from '@tanstack/react-query';
+import { toast } from 'sonner';
+import { useTranslation } from 'react-i18next';
+import api from '@/lib/api';
+import {
+  buildReviseLines, initialReviseForm, setReviseField,
+  type ReviseField, type ReviseForm, type ReviseRequestLine, type ReviseSourceLine,
+} from './revise-price';
+import { useRevisionPreview, type RevisionPreviewState } from './useRevisionPreview';
+
+const MIN_REASON = 10;
+
+interface RevisePayload {
+  lines: ReviseRequestLine[];
+  reason: string;
+  previewTotalDelta?: number;
+}
+
+export interface InvoiceReviseState {
+  open: boolean;
+  openRevise: () => void;
+  close: () => void;
+  form: ReviseForm;
+  setField: (lineId: string, field: ReviseField, value: string) => void;
+  invalidLineIds: readonly string[];
+  /** Number of lines the revision would change. */
+  changedCount: number;
+  reason: string;
+  setReason: (value: string) => void;
+  preview: RevisionPreviewState;
+  pending: boolean;
+  submit: () => void;
+}
+
+export function useInvoiceRevise(invoiceId: string | null, items: readonly ReviseSourceLine[]): InvoiceReviseState {
+  const { t } = useTranslation('sales');
+  const queryClient = useQueryClient();
+  const [open, setOpen] = useState(false);
+  const [form, setForm] = useState<ReviseForm>({});
+  const [reason, setReason] = useState('');
+  const built = useMemo(() => buildReviseLines(items, form), [items, form]);
+  const lines = built.ok ? built.lines : null;
+  const preview = useRevisionPreview(invoiceId, lines, open);
+
+  const close = () => setOpen(false);
+  const reset = () => {
+    setOpen(false);
+    setForm({});
+    setReason('');
+  };
+
+  const mutation = useMutation({
+    mutationFn: (payload: RevisePayload) => api.post(`/purchase/invoices/${invoiceId}/revise-price`, payload),
+    onSuccess: (res) => {
+      if (res.data?.pendingApproval) {
+        // Not applied yet, only queued: no detail refresh.
+        queryClient.invalidateQueries({ queryKey: ['approval-pending', 'PurchaseInvoiceRevisePrice', invoiceId] });
+        queryClient.invalidateQueries({ queryKey: ['approval-requests'] });
+        toast.success(t('invoiceDetailDrawer.toast.sentForApproval'));
+        reset();
+        return;
+      }
+      for (const key of ['purchase-invoice-detail', 'purchase-invoices', 'inventory-items', 'stock-movements', 'journals']) {
+        queryClient.invalidateQueries({ queryKey: key === 'purchase-invoice-detail' ? [key, invoiceId] : [key] });
+      }
+      toast.success(t('invoiceDetailDrawer.toast.priceRevised'));
+      reset();
+    },
+    onError: (err: unknown) => {
+      const data = (err as { response?: { data?: { error?: unknown } } }).response?.data;
+      toast.error(typeof data?.error === 'string' ? data.error : t('invoiceDetailDrawer.toast.reviseFailed'));
+    },
+  });
+
+  const submit = () => {
+    if (!built.ok) {
+      toast.error(t('invoiceDetailDrawer.toast.invalidRevisionTerms'));
+      return;
+    }
+    if (built.lines.length === 0) {
+      toast.error(t('invoiceDetailDrawer.toast.noPriceChanged'));
+      return;
+    }
+    if (reason.trim().length < MIN_REASON) {
+      toast.error(t('invoiceDetailDrawer.toast.reasonTooShort'));
+      return;
+    }
+    // The total shown is the one posted: the server refuses when its result differs (REVISION_PREVIEW_CHANGED).
+    const shown = preview.current && preview.preview ? { previewTotalDelta: Number(preview.preview.totalDelta) } : {};
+    mutation.mutate({ lines: built.lines, reason: reason.trim(), ...shown });
+  };
+
+  return {
+    open,
+    openRevise: () => {
+      setForm(initialReviseForm(items));
+      setReason('');
+      setOpen(true);
+    },
+    close,
+    form,
+    setField: (lineId, field, value) => setForm((prev) => setReviseField(prev, lineId, field, value)),
+    invalidLineIds: built.ok ? [] : built.invalidLineIds,
+    changedCount: built.ok ? built.lines.length : 0,
+    reason,
+    setReason,
+    preview,
+    pending: mutation.isPending,
+    submit,
+  };
+}

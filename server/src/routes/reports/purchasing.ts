@@ -97,12 +97,10 @@ router.get('/supplier-performance', async (req, res) => {
             items: {
               select: {
                 purchaseOrderItemId: true,
-                // The first active invoice line; partial billing (E5-R12) is summed in PR-7.9c.
+                // Every active invoice line: an STT line billed in parts (E5-R12) counts each part.
                 invoiceItems: {
                   where: { purchaseInvoice: { status: { not: 'Cancelled' } } },
                   select: { quantity: true, rate: true, discount: true, purchaseInvoice: { select: { status: true } } },
-                  orderBy: { purchaseInvoice: { invoiceNumber: 'asc' } },
-                  take: 1,
                 },
               },
             },
@@ -121,17 +119,11 @@ router.get('/supplier-performance', async (req, res) => {
       receipts: po.goodsReceipts.map((g) => ({ date: g.date })),
       invoiceLines: po.goodsReceipts.flatMap((g) =>
         g.items.flatMap((gi) => {
-          const line = gi.invoiceItems[0];
-          return gi.purchaseOrderItemId && line && BILLED(line.purchaseInvoice.status)
-            ? [
-                {
-                  purchaseOrderItemId: gi.purchaseOrderItemId,
-                  quantity: line.quantity,
-                  rate: line.rate,
-                  discount: line.discount,
-                },
-              ]
-            : [];
+          const poItemId = gi.purchaseOrderItemId;
+          if (!poItemId) return [];
+          return gi.invoiceItems
+            .filter((line) => BILLED(line.purchaseInvoice.status))
+            .map((line) => ({ purchaseOrderItemId: poItemId, quantity: line.quantity, rate: line.rate, discount: line.discount }));
         }),
       ),
     }));

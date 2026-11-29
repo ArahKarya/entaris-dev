@@ -8,11 +8,15 @@ import { Plus, Trash2 } from 'lucide-react';
 import { NumberInput } from '@/components/ui/number-input';
 import { Input } from '@/components/ui/input';
 import { Button } from '@/components/ui/button';
-import { formatRupiah } from '@/lib/format';
+import { Checkbox } from '@/components/ui/checkbox';
+import { formatNumber, formatRupiah } from '@/lib/format';
 import { cn } from '@/lib/utils';
-import { OptionPicker } from '@/components/purchase-cash/OptionPicker';
+import { OptionPicker, type PickerOption } from '@/components/purchase-cash/OptionPicker';
 import { WarehouseField } from '@/components/purchase-cash/WarehouseField';
-import type { InvoiceItem, LineCalc } from './invoice-item';
+import { ChoiceCards } from '@/components/inventory/master-data-kit';
+import type { BillingMode, InvoiceItem, LineCalc } from './invoice-item';
+import { accountAllowed, type LandedPlan } from './invoice-line-accounts';
+import { billingModeOf, partialClosesLine, receiptBillingIssue } from './receipt-billing';
 
 interface InventoryOption {
   id: string;
@@ -24,11 +28,15 @@ interface InvoiceLineEditorProps {
   items: InvoiceItem[];
   lineCalcs: LineCalc[];
   inventoryItems: InventoryOption[] | undefined;
-  onUpdate: (index: number, field: keyof InvoiceItem, value: string | number) => void;
+  onUpdate: (index: number, field: keyof InvoiceItem, value: string | number | boolean) => void;
   onSelectInventory: (index: number, inventoryId: string) => void;
   onRemove: (index: number) => void;
   onAddMaterial: () => void;
   onAddService: () => void;
+  /** Accounts a line without item may take (GET /coa/flat?rule=purchase_line); null while loading. */
+  accountOptions: PickerOption[] | null;
+  /** Kinds and landed-cost shares of the lines (planLandedCost). */
+  landed: Pick<LandedPlan, 'hasReceipt' | 'kinds' | 'shares'>;
 }
 
 const numCls = 'num h-10 text-right md:h-9';
@@ -63,8 +71,11 @@ export function InvoiceLineEditor({
   onRemove,
   onAddMaterial,
   onAddService,
+  accountOptions,
+  landed,
 }: InvoiceLineEditorProps) {
   const { t } = useTranslation('purchasing');
+  const allowedIds = accountOptions ? new Set(accountOptions.map((o) => o.value)) : null;
   const clampPct = (v: string) => Math.max(0, Math.min(100, Number(v)));
   return (
     <section aria-labelledby="pi-items-title" className="space-y-3">
@@ -90,6 +101,10 @@ export function InvoiceLineEditor({
           const fromStt = !!item.goodsReceiptItemId;
           const n = idx + 1;
           const k = item.id;
+          const kind = landed.kinds[idx];
+          // A service, or goods by name only: booked to its own account or spread as landed cost (E5-R10).
+          const needsAccount = (kind === 'account' || kind === 'landed') && (isService || item.itemName.trim().length > 0);
+          const share = landed.shares[idx];
           return (
             <li
               key={k}
@@ -151,6 +166,11 @@ export function InvoiceLineEditor({
                       }))}
                     />
                     {fromStt && <p className="text-xs text-muted-foreground">{t('lineEditor.fromSttLocked')}</p>}
+                    {fromStt && share !== null && share !== 0 && (
+                      <p className="text-xs text-muted-foreground">
+                        {t('lineEditor.landedShare', { amount: formatRupiah(share) })}
+                      </p>
+                    )}
                     {!item.inventoryItemId && !fromStt && (
                       <Input
                         aria-label={t('lineEditor.manualNameRow', { n })}
@@ -200,6 +220,23 @@ export function InvoiceLineEditor({
                 </Cell>
               </div>
 
+              {fromStt && !isService && (
+                <ReceiptBillingField item={item} n={n} onMode={(mode) => onUpdate(idx, 'billingMode', mode)} />
+              )}
+
+              {needsAccount && (
+                <LineAccountField
+                  item={item}
+                  n={n}
+                  landedCost={kind === 'landed'}
+                  hasReceipt={landed.hasReceipt}
+                  accountOptions={accountOptions}
+                  invalid={!!item.accountId && !accountAllowed(item.accountId, allowedIds)}
+                  onAccount={(v) => onUpdate(idx, 'accountId', v)}
+                  onLanded={(v) => onUpdate(idx, 'isLandedCost', v)}
+                />
+              )}
+
               <div className="grid grid-cols-2 gap-3 sm:grid-cols-4 lg:grid-cols-7">
                 {!isService && (
                   <>
@@ -219,6 +256,8 @@ export function InvoiceLineEditor({
                         inputMode="decimal"
                         value={item.refaksi || ''}
                         onChange={(e) => onUpdate(idx, 'refaksi', Number(e.target.value))}
+                        // A partial billing bills the physical quantity; refaksi belongs on the closing one (E5-R12).
+                        disabled={fromStt && billingModeOf(item) === 'partial' && item.refaksi === 0}
                         placeholder="0"
                         className={numCls}
                       />
@@ -282,5 +321,101 @@ export function InvoiceLineEditor({
         })}
       </ul>
     </section>
+  );
+}
+
+interface ReceiptBillingFieldProps {
+  item: InvoiceItem;
+  n: number;
+  onMode: (mode: BillingMode) => void;
+}
+
+/** Partial or closing billing of an STT line, with what is left to bill on it (E5-R12). */
+function ReceiptBillingField({ item, n, onMode }: ReceiptBillingFieldProps) {
+  const { t } = useTranslation('purchasing');
+  const mode = billingModeOf(item);
+  const issue = receiptBillingIssue(item);
+  const remainder = item.receiptRemainder;
+  const qty = (v: number) => formatNumber(v, { maxDecimals: 3 });
+  return (
+    <div className="grid grid-cols-1 gap-2 sm:grid-cols-2 sm:items-center">
+      <ChoiceCards<BillingMode>
+        label={t('lineEditor.billing.modeRow', { n })}
+        value={mode}
+        onChange={onMode}
+        options={[
+          { value: 'final', label: t('lineEditor.billing.final'), hint: t('lineEditor.billing.finalHint') },
+          { value: 'partial', label: t('lineEditor.billing.partial'), hint: t('lineEditor.billing.partialHint') },
+        ]}
+      />
+      <div className="space-y-0.5 text-xs" aria-live="polite">
+        {remainder != null && (
+          <p className="text-muted-foreground">{t('lineEditor.billing.remainder', { qty: qty(remainder), unit: item.unit })}</p>
+        )}
+        {issue === 'overRemainder' && remainder != null && (
+          <p className="font-medium text-danger-text">{t('lineEditor.billing.overRemainder', { qty: qty(remainder), unit: item.unit })}</p>
+        )}
+        {issue === 'partialRefaksi' && <p className="font-medium text-danger-text">{t('lineEditor.billing.partialRefaksi')}</p>}
+        {!issue && partialClosesLine(item) && <p className="text-muted-foreground">{t('lineEditor.billing.partialCloses')}</p>}
+      </div>
+    </div>
+  );
+}
+
+interface LineAccountFieldProps {
+  item: InvoiceItem;
+  n: number;
+  landedCost: boolean;
+  hasReceipt: boolean;
+  accountOptions: PickerOption[] | null;
+  /** The picked account is not one PURCHASE_LINE_RULE accepts (e.g. Persediaan on an old invoice). */
+  invalid: boolean;
+  onAccount: (accountId: string) => void;
+  onLanded: (landed: boolean) => void;
+}
+
+/** Account picker and landed-cost mark of a line without inventory item (E5-R10). */
+function LineAccountField({ item, n, landedCost, hasReceipt, accountOptions, invalid, onAccount, onLanded }: LineAccountFieldProps) {
+  const { t } = useTranslation('purchasing');
+  const k = item.id;
+  const hintId = `pi-landed-hint-${k}`;
+  return (
+    <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+      {landedCost ? (
+        <p className="self-center text-xs text-muted-foreground">{t('lineEditor.landedSpread')}</p>
+      ) : (
+        <Cell label={t('lineEditor.accountRequired')} htmlFor={`pi-acc-${k}`}>
+          <OptionPicker
+            id={`pi-acc-${k}`}
+            aria-label={t('lineEditor.accountRow', { n })}
+            aria-invalid={invalid || undefined}
+            aria-required
+            value={item.accountId}
+            onChange={onAccount}
+            options={accountOptions ?? []}
+            loading={accountOptions === null}
+            searchable
+            placeholder={t('lineEditor.pickAccount')}
+          />
+          <p className={cn('text-xs', invalid ? 'text-danger-text' : 'text-muted-foreground')}>
+            {invalid ? t('lineEditor.accountInvalid') : t('lineEditor.accountHint')}
+          </p>
+        </Cell>
+      )}
+      <div className="flex flex-col justify-center gap-1">
+        <label className="flex min-h-11 cursor-pointer items-center gap-2 text-sm text-foreground has-disabled:cursor-not-allowed has-disabled:opacity-60 sm:min-h-0">
+          <Checkbox
+            aria-describedby={hintId}
+            checked={landedCost}
+            disabled={!hasReceipt}
+            onCheckedChange={(v) => onLanded(v === true)}
+          />
+          {t('lineEditor.landedCost')}
+        </label>
+        <p id={hintId} className="text-xs text-muted-foreground">
+          {hasReceipt ? t('lineEditor.landedCostHint') : t('lineEditor.landedCostNeedsReceipt')}
+        </p>
+      </div>
+    </div>
   );
 }

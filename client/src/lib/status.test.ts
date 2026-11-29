@@ -140,6 +140,7 @@ describe('purchasing statuses (PO / STT)', () => {
     expect(getStatusMeta('Invoiced', 'goods_receipt')).toEqual({ label: 'Sudah Ditagih', tone: 'success' });
     expect(getStatusMeta('Uninvoiced', 'goods_receipt')).toEqual({ label: 'Belum Ditagih', tone: 'warning' });
     expect(getStatusMeta('CustomerOwned', 'goods_receipt')).toEqual({ label: 'Titipan', tone: 'info' });
+    expect(getStatusMeta('Partial', 'goods_receipt')).toEqual({ label: 'Ditagih Sebagian', tone: 'info' });
     expect(getStatusLabel('Submitted', 'goods_receipt')).toBe('Diposting');
     expect(
       statusOptions(['Uninvoiced', 'Invoiced', 'CustomerOwned', 'Cancelled'], 'goods_receipt').map((o) => o.label),

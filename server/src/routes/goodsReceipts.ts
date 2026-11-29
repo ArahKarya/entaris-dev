@@ -17,6 +17,7 @@ import {
   DEFAULT_GOODS_RECEIPT_SORT,
   GOODS_RECEIPT_SORT_FIELDS,
   goodsReceiptOrderBy,
+  withUnbilledLines,
 } from '../services/goodsReceiptList';
 
 const router = Router();
@@ -81,7 +82,7 @@ router.get('/pending', async (req, res) => {
       },
       orderBy: { date: 'asc' },
     });
-    return res.json({ data });
+    return res.json({ data: data.map(withUnbilledLines) });
   } catch (error) {
     return handleRouteError(res, error, 'GET /goods-receipts/pending', 'Gagal mengambil STT pending.');
   }

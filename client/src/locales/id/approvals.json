@@ -125,7 +125,9 @@
       "warnAlreadyInvoiced": "{{stt}} sudah ditagih di {{invoice}}",
       "warnCancelled": "{{stt}} berstatus DIBATALKAN",
       "warnQtyMismatch": "{{stt}}: diterima {{received}} + refaksi {{refaksi}} ≠ STT {{sttQty}}",
+      "warnOverRemainder": "{{stt}}: tagihan bertahap {{received}} melebihi sisa belum ditagih {{remainder}}",
       "warnNoStt": "{{item}}: tidak terhubung STT",
+      "warnNoAccount": "{{item}}: tanpa barang dan belum memilih akun",
       "totalReceived": "Total Diterima",
       "truckRefaksi": "truk {{truck}} · refaksi {{refaksi}}",
       "avgPrice": "Harga Rata² / kg",
@@ -154,6 +156,9 @@
         "description": "Keterangan"
       },
       "sttQty": "STT {{qty}}",
+      "sttRemainder": "sisa {{qty}}",
+      "billingPartial": "Tagihan bertahap",
+      "billingFinal": "Tagihan penutup",
       "taxDiscount": "disk {{value}}%",
       "taxPpn": "PPN {{value}}%",
       "taxPph": "PPh {{value}}%",
@@ -172,6 +177,9 @@
       "lineDiscountIncluded": "termasuk potongan baris",
       "headerDiscountMismatch": "Potongan header tidak sama dengan jumlah potongan per baris. Pengajuan ini akan ditolak saat disetujui; minta revisi dan isi potongan di baris item.",
       "otherCosts": "Biaya Lain",
+      "lineAccount": "Akun: {{account}}",
+      "lineLanded": "Biaya perolehan (dibagi ke baris STT)",
+      "otherCostsLanded": "dibagi ke baris STT sebagai biaya perolehan",
       "grandTotal": "Grand Total",
       "estimate": "(estimasi)",
       "matchNote": {
@@ -292,5 +300,13 @@
       "minAmountError": "Isi nominal minimal (0 atau lebih).",
       "requiredRole": "Role yang Dibutuhkan"
     }
+  },
+  "revisePreview": {
+    "title": "Pratinjau revisi",
+    "stored": "Selisih saat diajukan",
+    "latest": "Selisih bila disetujui sekarang",
+    "none": "Tidak tersimpan",
+    "changed": "Hasil hitung sekarang berbeda dari saat diajukan. Persetujuan akan ditolak; minta pengaju mengajukan ulang.",
+    "missing": "Pengajuan ini tidak menyimpan pratinjau. Persetujuan akan ditolak; minta pengaju mengajukan ulang."
   }
 }

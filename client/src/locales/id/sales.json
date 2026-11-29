@@ -18,14 +18,15 @@
       "sentForApproval": "Perubahan dikirim untuk persetujuan.",
       "priceRevised": "Harga invoice direvisi. Jurnal selisih sudah diposting.",
       "reviseFailed": "Gagal merevisi harga invoice.",
-      "noPriceChanged": "Tidak ada harga yang diubah.",
+      "noPriceChanged": "Tidak ada harga atau syarat baris yang diubah.",
       "reasonTooShort": "Alasan revisi minimal 10 karakter.",
       "attachmentUploaded": "Lampiran diunggah.",
       "attachmentUploadFailed": "Gagal upload lampiran.",
       "attachmentDeleted": "Lampiran dihapus.",
       "attachmentDeleteFailed": "Gagal hapus lampiran.",
       "mergedReady": "PDF + lampiran siap diunduh.",
-      "mergeFailed": "Gagal menggabungkan PDF."
+      "mergeFailed": "Gagal menggabungkan PDF.",
+      "invalidRevisionTerms": "Periksa nilai revisi: ada yang kosong, negatif, atau persen di atas 100."
     },
     "party": {
       "customer": "Customer",
@@ -141,14 +142,43 @@
   "invoiceRevisePriceDialog": {
     "title": "Revisi Harga Invoice",
     "explainer": "Selisih harga diposting otomatis: porsi barang yang <strong>masih di stok</strong> menyesuaikan nilai Persediaan + harga rata-rata; porsi yang <strong>sudah keluar</strong> (produksi/jual) masuk akun <strong>Selisih Harga Pembelian</strong> (dipetakan di Akun Sistem). Hutang ke supplier ikut disesuaikan.",
-    "oldRate": "Lama: {{value}}",
-    "newRateAria": "Harga baru {{name}}",
-    "newRatePlaceholder": "harga baru",
+    "fields": {
+      "rate": "Harga",
+      "discount": "Diskon %",
+      "taxPct": "PPN %",
+      "pphPct": "PPh %",
+      "potonganItem": "Potongan (Rp)"
+    },
+    "oldValue": "Lama: {{value}}",
+    "fieldAria": "{{field}} baru {{name}}",
+    "landedLine": "Baris biaya perolehan belum bisa direvisi. Batalkan Invoice lalu buat ulang bila perlu.",
+    "invalidLine": "Isi semua nilai baris ini; tidak boleh negatif, dan persen maksimal 100.",
+    "previewEmpty": "Ubah harga atau syarat baris untuk melihat pratinjau dari server.",
     "reason": "Alasan revisi (min 10 karakter)",
     "reasonPlaceholder": "contoh: Supplier koreksi harga gabah dari Rp 5.000 → 5.200 sesuai kesepakatan akhir",
     "cancel": "Batal",
     "saving": "Menyimpan…",
     "save": "Simpan Revisi"
+  },
+  "revisionPreview": {
+    "title": "Pratinjau dari server",
+    "loading": "Menghitung…",
+    "refused": "Revisi ini akan ditolak",
+    "note": "Dihitung server dengan stok dan sisa hutang saat ini; belum ada yang disimpan.",
+    "rows": {
+      "totalDelta": "Selisih Invoice",
+      "toStock": "Ke Persediaan (barang masih di stok)",
+      "toVariance": "Ke Selisih Harga Pembelian (barang sudah keluar)",
+      "toLineAccounts": "Ke akun baris jasa",
+      "grandTotal": "Total Invoice baru",
+      "outstanding": "Sisa hutang baru"
+    }
+  },
+  "invoiceRevisionHistory": {
+    "title": "Riwayat revisi harga",
+    "revision": "Revisi {{seq}}",
+    "cancelled": "Dibatalkan",
+    "legacy": "Versi lama"
   },
   "salesInvoiceModal": {
     "defaultDeductionLabel": "Potongan",

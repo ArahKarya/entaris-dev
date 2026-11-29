@@ -2,14 +2,14 @@
 
 > Dibangkitkan otomatis — jangan edit manual (`npm run ai-tools:docs`).
 
-Total **517** tool (read 240 · write 165 · critical 112); semuanya aktif secara default (override per tool di Settings → AIRA). Endpoint terlarang: [DENYLIST.md](DENYLIST.md). Istilah: [GLOSARIUM.md](GLOSARIUM.md).
+Total **518** tool (read 241 · write 165 · critical 112); semuanya aktif secara default (override per tool di Settings → AIRA). Endpoint terlarang: [DENYLIST.md](DENYLIST.md). Istilah: [GLOSARIUM.md](GLOSARIUM.md).
 
 ## Toolset
 
 | Toolset | Tool | read | write | critical | Ringkas |
 |---|---|---|---|---|---|
 | [Penjualan](penjualan.md) | 94 | 41 | 35 | 18 | Penawaran, Sales Order, Surat Jalan, Invoice Penjualan, Retur, Uang Muka Pelanggan. |
-| [Pembelian](pembelian.md) | 31 | 14 | 5 | 12 | PO, Penerimaan Barang (STT/BPB), Invoice Pembelian, Uang Muka Vendor. |
+| [Pembelian](pembelian.md) | 32 | 15 | 5 | 12 | PO, Penerimaan Barang (STT/BPB), Invoice Pembelian, Uang Muka Vendor. |
 | [Persediaan](persediaan.md) | 36 | 21 | 6 | 9 | Barang, gudang, mutasi stok, transfer, stok opname. |
 | [Produksi](produksi.md) | 28 | 13 | 9 | 6 | Draft & posting produksi, standar biaya, proses, mesin. |
 | [Akuntansi](akuntansi.md) | 39 | 17 | 8 | 14 | COA, jurnal, tahun buku, pajak, akun sistem, aset tetap. |
@@ -384,6 +384,7 @@ Total **517** tool (read 240 · write 165 · critical 112); semuanya aktif secar
 | [`pi_get`](pembelian.md#pi_get) | pembelian | read | - | Admin, Accountant, StaffProduksi | `GET /api/purchase/invoices/:id` |
 | [`pi_list`](pembelian.md#pi_list) | pembelian | read | - | Admin, Accountant, StaffProduksi | `GET /api/purchase/invoices` |
 | [`pi_match_preview`](pembelian.md#pi_match_preview) | pembelian | read | - | Admin, Accountant, StaffProduksi | `POST /api/purchase/invoices/match-preview` |
+| [`pi_revise_preview`](pembelian.md#pi_revise_preview) | pembelian | read | - | Admin, Accountant, StaffProduksi | `POST /api/purchase/invoices/:id/revise-price/preview` |
 | [`pi_revise_price`](pembelian.md#pi_revise_price) | pembelian | critical | ya | Admin, Accountant, StaffProduksi | `POST /api/purchase/invoices/:id/revise-price` |
 | [`pi_summary`](pembelian.md#pi_summary) | pembelian | read | - | Admin, Accountant, StaffProduksi | `GET /api/purchase/invoices/summary` |
 | [`pi_update`](pembelian.md#pi_update) | pembelian | write | tidak | Admin, Accountant, StaffProduksi | `PUT /api/purchase/invoices/:id` |

@@ -1162,6 +1162,12 @@ export const RevisePurchaseInvoiceSchema = z.object({
   previewTotalDelta: z.coerce.number().finite().optional(),
 });
 
+// Preview of a price revision (PR-7.10c): the same lines; the reason may still be empty while the
+// user types (it only names the journal, never changes a figure).
+export const RevisePurchaseInvoicePreviewSchema = RevisePurchaseInvoiceSchema.omit({ previewTotalDelta: true }).extend({
+  reason: z.string().max(500).optional(),
+});
+
 // Telegram Notifikasi
 // botToken opsional saat update (kosong/undefined = pertahankan yang tersimpan).
 export const UpdateTelegramConfigSchema = z.object({
