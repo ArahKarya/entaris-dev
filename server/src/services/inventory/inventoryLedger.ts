@@ -156,6 +156,11 @@ export interface ReverseOptions {
   journalDay?: string;
   /** The reversal undoes a document for an edit: a refusal says so instead of naming a cancel. */
   forEdit?: boolean;
+  /**
+   * Set by reverseDocumentMovements for every row but the last of an item in the document: the state
+   * after it is a step on the way, so the stock-0 residue rule waits for the item's final state.
+   */
+  intermediate?: boolean;
 }
 
 export interface ReverseResult {
@@ -577,7 +582,7 @@ async function reversalSweep(
     && !dec(movement.quantity).isZero() && !next.value.isZero();
   const sweptToZero = next.stock.isZero() && sweepAtZero;
   if ((inboundWithValue || dilutedAverage) && !sweptToZero && await soldSince(tx, movement)) throw needsTrueUp(itemName, next, forEdit);
-  if (!next.stock.isZero() || next.value.isZero()) return new Decimal(0);
+  if (!next.stock.isZero() || next.value.isZero() || opts.intermediate === true) return new Decimal(0);
   if (!sweepAtZero) throw residueAtZero(itemName, next, forEdit);
   return next.value;
 }
@@ -679,19 +684,20 @@ async function replayTrueUp(
   tx: Tx,
   movement: StockMovement,
   item: LockedItem,
+  forEdit: boolean,
   revised?: Omit<ReplayRevision, 'movementId'>,
 ): Promise<ReplayedTrueUp> {
   if (!(await soldSince(tx, movement)) && !(await settledSince(tx, movement))) return { trueUp: new Decimal(0), newlySettled: [] };
   try {
     const withRow = await replayItemValue(tx, movement.itemId);
-    if (!withRow.replayedIds.has(movement.id)) throw withRow.baselineId ? preBaseline(item.name, movement) : unexplained(item.name);
-    if (withRow.stock.minus(item.currentStock).abs().gt(STOCK_EXPLAINED_TOLERANCE)) throw unexplained(item.name);
+    if (!withRow.replayedIds.has(movement.id)) throw withRow.baselineId ? preBaseline(item.name, movement, forEdit) : unexplained(item.name, forEdit);
+    if (withRow.stock.minus(item.currentStock).abs().gt(STOCK_EXPLAINED_TOLERANCE)) throw unexplained(item.name, forEdit);
     const settleNew = { except: withRow.unsettledInbound };
     const other = await replayItemValue(tx, movement.itemId, revised
       ? { revise: { movementId: movement.id, ...revised }, settleNew }
       : { excludeMovementIds: [movement.id], settleNew });
-    if (addsUncostedWindow(withRow, other)) throw pricedPastZero(item.name);
-    if (other.newlySettled.size > 0 && await hasOpenLegacyCogsQueue(tx, movement.itemId)) throw pricedPastZero(item.name);
+    if (addsUncostedWindow(withRow, other)) throw pricedPastZero(item.name, forEdit);
+    if (other.newlySettled.size > 0 && await hasOpenLegacyCogsQueue(tx, movement.itemId)) throw pricedPastZero(item.name, forEdit);
     const bookChange = dec(revised?.valueDelta ?? 0).minus(dec(movement.valueDelta));
     return {
       trueUp: other.value.minus(withRow.value.plus(bookChange)).toDecimalPlaces(VALUE_DP),
@@ -699,16 +705,20 @@ async function replayTrueUp(
     };
   } catch (e) {
     // A replayed book that values stock on hand below 0 explains nothing either.
-    if (e instanceof BusinessError && e.code === INVENTORY_VALUE_NEGATIVE) throw unexplained(item.name);
+    if (e instanceof BusinessError && e.code === INVENTORY_VALUE_NEGATIVE) throw unexplained(item.name, forEdit);
     throw e;
   }
 }
 
-/** The value to sweep after a replayed reversal: residue at zero stock (sweepAtZero), never stock on hand below 0. */
-function replaySweep(itemName: string, next: ItemState, sweepAtZero: boolean): Decimal {
-  if (next.stock.gt(0) && next.value.lt(0)) throw unexplained(itemName);
-  if (!next.stock.isZero() || next.value.isZero()) return new Decimal(0);
-  if (!sweepAtZero) throw residueAtZero(itemName, next);
+/**
+ * The value to sweep after a replayed reversal: residue at zero stock (sweepAtZero), never stock on
+ * hand below 0. An intermediate row of the item waits for its final state, like reversalSweep.
+ */
+function replaySweep(itemName: string, next: ItemState, opts: ReverseOptions): Decimal {
+  const sweepAtZero = opts.sweepAtZero === true;
+  if (next.stock.gt(0) && next.value.lt(0)) throw unexplained(itemName, opts.forEdit === true);
+  if (!next.stock.isZero() || next.value.isZero() || opts.intermediate === true) return new Decimal(0);
+  if (!sweepAtZero) throw residueAtZero(itemName, next, opts.forEdit === true);
   return next.value;
 }
 
@@ -764,11 +774,11 @@ export async function reverseMovement(tx: Tx, movementId: string, opts: ReverseO
   const valueDelta = dec(movement.valueDelta).negated();
   const sweepAtZero = opts.sweepAtZero === true;
   const { trueUp, newlySettled } = opts.trueUp === 'replay'
-    ? await replayTrueUp(tx, movement, item)
+    ? await replayTrueUp(tx, movement, item, opts.forEdit === true)
     : { trueUp: new Decimal(0), newlySettled: [] };
   const reversed = stateAfter(item, qtyDelta, valueDelta.plus(trueUp));
   const residue = opts.trueUp === 'replay'
-    ? replaySweep(item.name, reversed, sweepAtZero)
+    ? replaySweep(item.name, reversed, opts)
     : await reversalSweep(tx, movement, item.name, reversed, valueDelta, opts);
   // Every guard runs before the first write: a caller that catches a refusal keeps a whole book.
   const period = trueUp.isZero() && residue.isZero() && newlySettled.length === 0 ? null : await sweepPeriod(tx, opts);
@@ -827,8 +837,13 @@ export async function reverseDocumentMovements(tx: Tx, ref: DocumentRef, opts: R
     itemIds: owned.map((r) => r.itemId),
     pairs: owned.flatMap((r) => (r.warehouseId ? [{ itemId: r.itemId, warehouseId: r.warehouseId }] : [])),
   });
+  // The stock-0 residue rule judges an item's state after all of the document's rows for it, not
+  // after each: two Out rows of one item can pass through 0 with value left on the way.
+  const lastOfItem = new Map(owned.map((r, i) => [r.itemId, i]));
   const results: ReverseResult[] = [];
-  for (const row of owned) results.push(await reverseMovement(tx, row.id, opts));
+  for (const [i, row] of owned.entries()) {
+    results.push(await reverseMovement(tx, row.id, { ...opts, intermediate: lastOfItem.get(row.itemId) !== i }));
+  }
   return results;
 }
 
@@ -896,13 +911,13 @@ export async function reviseOutbound(tx: Tx, movementId: string, i: ReviseOutbou
   const change = oldValue.minus(value);
   const replay = i.trueUp === 'replay' && qtyDelta.gt(0);
   const { trueUp, newlySettled } = replay
-    ? await replayTrueUp(tx, movement, item, { quantity, valueDelta: value.negated() })
+    ? await replayTrueUp(tx, movement, item, true, { quantity, valueDelta: value.negated() })
     : { trueUp: new Decimal(0), newlySettled: [] };
   const next = stateAfter(item, qtyDelta, change.plus(trueUp));
   // Goods handed back that bring stock to exactly 0 with value left: swept with the true-up, refused
   // without it (the same refusal as an exact reversal).
   if (!replay && qtyDelta.gt(0) && next.stock.isZero() && !next.value.isZero()) throw residueAtZero(item.name, next, true);
-  const residue = replay ? replaySweep(item.name, next, i.sweepAtZero === true) : new Decimal(0);
+  const residue = replay ? replaySweep(item.name, next, { userId: i.userId, sweepAtZero: i.sweepAtZero === true, forEdit: true }) : new Decimal(0);
   // Every guard runs before the first write, as in reverseMovement.
   const period = trueUp.isZero() && residue.isZero() && newlySettled.length === 0
     ? null

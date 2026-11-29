@@ -43,7 +43,7 @@ Master pendukung: `Machine` (kapasitas ideal per jam untuk OEE), `ProductionProc
 
 Saat sebuah run diposting (langsung oleh Admin, atau setelah disetujui):
 
-1. **Input**: stok bahan keluar (SM `Out` per baris input) di gudang run, dinilai dari **buku nilai persediaan** (bagian nilai sebanding qty; baris yang menghabiskan stok membawa sisa nilainya). Batch sumber boleh dipilih (`sourceMovementId`), tetapi hanya untuk penelusuran: `batchUnitCost` dan biaya batch tidak menentukan nilai.
+1. **Input**: stok bahan keluar (SM `Out` per baris input) di gudang run, dinilai dari **buku nilai persediaan** (bagian nilai sebanding qty; baris yang menghabiskan stok membawa sisa nilainya). Batch sumber boleh dipilih (`sourceMovementId`), tetapi hanya untuk penelusuran qty: biaya batch tidak menentukan nilai, dan `batchUnitCost` diabaikan (jangan dikirim). Batch harus berada di **gudang produksi** (`PRODUCTION_BATCH_WAREHOUSE`; edit tetap boleh memakai batch yang sudah dipakai run itu) dan sisanya harus cukup untuk semua baris yang memakainya, dijumlah (`PRODUCTION_BATCH_QTY_INSUFFICIENT`; sisa = `inv_item_batches`, pada edit dihitung setelah pemakaian run itu sendiri dibalik). `batch_unit_cost` baris menyimpan biaya buku nilai yang dipakai.
 2. **Output**: stok produk masuk (SM `In`) sebesar nilai barisnya dan rata-rata item output mengikuti nilai buku. Output **utama** dan **produk samping** (`isByProduct=true`) sama-sama masuk stok; produk samping NRV 0 ikut menurunkan rata-rata (mis. sekam 500 kg senilai 100.000 + 1.000 kg NRV 0 -> rata-rata 66,666667).
 3. **HPP terbebani per kg output utama**:
    `(nilai bahan input + biaya sisi input + biaya sisi output - nilai produk samping) / qty output utama`, dengan nilai bahan = nilai yang benar-benar keluar dari buku nilai.
@@ -56,10 +56,10 @@ Saat sebuah run diposting (langsung oleh Admin, atau setelah disetujui):
    - CR Persediaan setiap item input sebesar nilai input;
    - selisih nilai (output - input) > 0: CR **5.12 Biaya Konversi Dibebankan ke Persediaan** sebesar min(selisih, total biaya konversi), sisanya CR **5.1 HPP Beras** (atau akun COGS); selisih < 0 (rugi produksi): DR 5.1 HPP Beras.
    - Komponen `costs` hanya memengaruhi HPP; **tidak** membuat jurnal biaya sendiri (biaya riil tetap masuk lewat jurnal/invoice).
-5. **COGS backfill**: penjualan yang sebelumnya keluar saat stok minus diselesaikan terhadap output baru.
-6. **Yield** = qty output utama / qty total input x 100 (%); disimpan di run. Bila data mesin/waktu diisi, metrik OEE dihitung per mesin.
+   - Produksi **tidak** lagi menyelesaikan antrean COGS backfill lama (penjualan yang dulu keluar saat stok minus; keputusan #6): HPP antrean itu tetap sementara sampai diselesaikan akuntan.
+5. **Yield** = qty output utama / qty total input x 100 (%); disimpan di run. Bila data mesin/waktu diisi, metrik OEE dihitung per mesin.
 
-Edit run (`prod_run_update`): efek lama dibalik (setiap baris stok persis sebesar nilainya di buku nilai, semua jurnal berawalan `JV-<nomor>` dibatalkan), lalu efek baru diterapkan dengan **nomor run yang sama** dan jurnal revisi `JV-<nomor>-R<n>`. Pembatalan (`prod_run_cancel`): stok dan nilai dibalik persis, jurnal (termasuk revisi) dibatalkan. Keduanya ditolak 409 `REVERSAL_NEEDS_TRUE_UP` bila output run sudah keluar sejak diterima (koreksi nilai otomatis belum tersedia).
+Edit run (`prod_run_update`): efek lama dibalik (setiap baris stok persis sebesar nilainya di buku nilai, semua jurnal berawalan `JV-<nomor>` dibatalkan), lalu efek baru diterapkan dengan **nomor run yang sama** dan jurnal revisi `JV-<nomor>-R<n>`; output diterima ulang pada hari edit. Edit yang hanya mengubah header (mesin, shift, catatan, waktu OEE, proses) dan tidak mengubah tanggal, gudang, baris input/output, harga, biaya, atau `hppOverride` tidak membalik apa pun: stok, nilai, dan jurnal tetap. Pembatalan (`prod_run_cancel`): stok dan nilai dibalik persis, jurnal (termasuk revisi) dibatalkan. Bila barang output (juga produk samping bernilai 0) atau input sudah keluar sejak run diposting, keduanya mengoreksi nilai yang ikut keluar otomatis (true-up): satu jurnal `JV-YYYYMM-NNNN` per gerakan yang dibalik, bertanggal hari edit/pembatalan, Persediaan item lawan COGS; sisa nilai saat stok jadi 0 ikut disapu ke COGS. Jurnal itu tidak berawalan `JV-<nomor>`, jadi tidak ikut dibatalkan edit atau pembatalan berikutnya. Keduanya ditolak 400 `PRODUCTION_OUTPUT_USED` (menyebut nomor dokumennya) bila output run sudah dipilih sebagai batch dokumen lain yang aktif, juga lewat bypass stok minus, dan 409 `TRUE_UP_PRE_BASELINE` / `TRUE_UP_UNEXPLAINED` bila koreksinya tidak bisa dihitung otomatis (jurnal manual akuntan). Run lama yang dulu menyelesaikan antrean COGS backfill membalik penyelesaian itu lebih dulu; bila tidak bisa dibalik otomatis (jurnalnya dari sebelum buku nilai, atau barangnya sudah keluar sesudahnya) ditolak 409 `REVERSAL_NEEDS_TRUE_UP` (koreksi lewat jurnal akuntan). Run lama yang dibatalkan/diedit sebelum koreksi ini ada didaftar skrip baca-saja `e6-production-output-used`.
 
 ### Persetujuan
 
@@ -779,11 +779,11 @@ Edit run (`prod_run_update`): efek lama dibalik (setiap baris stok persis sebesa
 | `referenceType` | body | `string` | tidak |  |
 | `referenceId` | body | `string` | tidak |  |
 | `referenceNumber` | body | `string` | tidak |  |
-| `inputs` | body | `array<object>` | ya | Baris bahan input: [{itemId, quantity, sourceMovementId?(batch), batchUnitCost?}]. |
+| `inputs` | body | `array<object>` | ya | Baris bahan input: [{itemId, quantity, sourceMovementId?(batch)}]. |
 | `inputs[].itemId` | body | `string` | ya |  |
 | `inputs[].quantity` | body | `number` | ya |  |
-| `inputs[].sourceMovementId` | body | `uuid` | tidak | Batch masuk asal input (penelusuran saja; nilai input dari buku nilai persediaan, bukan biaya batch). |
-| `inputs[].batchUnitCost` | body | `number` | tidak |  |
+| `inputs[].sourceMovementId` | body | `uuid` | tidak | Batch masuk asal input (penelusuran qty saja; nilai input dari buku nilai persediaan, bukan biaya batch). Batch harus ada di gudang produksi dan sisanya cukup untuk semua baris yang memakainya; edit tetap boleh memakai batch lama run itu. |
+| `inputs[].batchUnitCost` | body | `number` | tidak | Diabaikan (hanya agar draft lama tetap valid); jangan dikirim. Biaya bahan dihitung server. |
 | `outputs` | body | `array<object>` | ya | Baris output: [{itemId, quantity, unitPrice?, isByProduct}]. Output utama tanpa unitPrice diisi HPP terhitung; produk samping WAJIB unitPrice (NRV). |
 | `outputs[].itemId` | body | `string` | ya |  |
 | `outputs[].quantity` | body | `number` | ya |  |
@@ -1065,7 +1065,7 @@ Edit run (`prod_run_update`): efek lama dibalik (setiap baris stok persis sebesa
 
 **Isi hasil:** Bypass: 201 production run yang dibuat. Non-bypass: 202 {pendingApproval:true, request, message}.
 
-**Efek pembukuan/stok:** Cabang bypass: stok input keluar (SM Out, dinilai dari buku nilai persediaan; batch terpilih hanya penelusuran, tidak menentukan nilai) & output masuk (SM In) sebesar nilai baris, termasuk produk samping NRV 0 yang ikut menurunkan rata-rata; COGS backfill diselesaikan, jurnal JV-<runNo>: DR Persediaan output / CR Persediaan input, selisih nilai CR akun terpetakan PRODUCTION_CONVERSION (bawaan 5.12 Biaya Konversi Dibebankan, s.d. total biaya konversi) dan sisanya CR akun terpetakan COGS (HPP); rugi produksi = DR akun COGS. Cabang non-bypass: hanya membuat ApprovalRequest (tanpa efek stok/GL sampai disetujui).
+**Efek pembukuan/stok:** Cabang bypass: stok input keluar (SM Out, dinilai dari buku nilai persediaan; batch terpilih hanya penelusuran, tidak menentukan nilai) & output masuk (SM In) sebesar nilai baris, termasuk produk samping NRV 0 yang ikut menurunkan rata-rata (antrean COGS backfill lama tidak lagi diselesaikan oleh produksi, keputusan #6), jurnal JV-<runNo>: DR Persediaan output / CR Persediaan input, selisih nilai CR akun terpetakan PRODUCTION_CONVERSION (bawaan 5.12 Biaya Konversi Dibebankan, s.d. total biaya konversi) dan sisanya CR akun terpetakan COGS (HPP); rugi produksi = DR akun COGS. Cabang non-bypass: hanya membuat ApprovalRequest (tanpa efek stok/GL sampai disetujui).
 
 **Teks konfirmasi:** Posting draft produksi {id} menjadi Data Produksi? Stok, WAC, dan jurnal akan terbentuk (non-Admin: masuk antrian persetujuan).
 
@@ -1112,8 +1112,8 @@ Edit run (`prod_run_update`): efek lama dibalik (setiap baris stok persis sebesa
 | `inputs` | body | `array<object>` | ya | Daftar bahan baku/input produksi (array objek). |
 | `inputs[].itemId` | body | `string` | ya |  |
 | `inputs[].quantity` | body | `number` | ya |  |
-| `inputs[].sourceMovementId` | body | `uuid` | tidak | Batch masuk asal input (penelusuran saja; nilai input dari buku nilai persediaan, bukan biaya batch). |
-| `inputs[].batchUnitCost` | body | `number` | tidak |  |
+| `inputs[].sourceMovementId` | body | `uuid` | tidak | Batch masuk asal input (penelusuran qty saja; nilai input dari buku nilai persediaan, bukan biaya batch). Batch harus ada di gudang produksi dan sisanya cukup untuk semua baris yang memakainya; edit tetap boleh memakai batch lama run itu. |
+| `inputs[].batchUnitCost` | body | `number` | tidak | Diabaikan (hanya agar draft lama tetap valid); jangan dikirim. Biaya bahan dihitung server. |
 | `outputs` | body | `array<object>` | ya | Daftar hasil/output produksi (array objek). |
 | `outputs[].itemId` | body | `string` | ya |  |
 | `outputs[].quantity` | body | `number` | ya |  |
@@ -1397,7 +1397,7 @@ Edit run (`prod_run_update`): efek lama dibalik (setiap baris stok persis sebesa
 
 ### prod_run_cancel
 
-**Ringkasan:** Membatalkan Data Produksi yang sudah diposting: semua pergerakan stok dibalik, tiap baris persis sebesar nilainya di buku nilai persediaan (rata-rata mengikuti nilai buku, tidak dihitung ulang dari riwayat; ditolak 409 REVERSAL_NEEDS_TRUE_UP bila output, juga produk samping bernilai 0, sudah keluar sejak diterima), jurnal JV-<runNo> dan revisinya JV-<runNo>-R<n> dibatalkan (JV-<runNo>0 milik run lain tidak tersentuh) dengan pembatal tercatat, run ditandai batal. Bypass stok minus (allowNegativeStock di body atau query) butuh alasan minimal 10 karakter dan capability inventory.negative_stock.
+**Ringkasan:** Membatalkan Data Produksi yang sudah diposting: semua pergerakan stok dibalik, tiap baris persis sebesar nilainya di buku nilai persediaan (bila barangnya sudah keluar sejak run diposting, selisih nilainya dikoreksi otomatis ke COGS pada hari pembatalan; ditolak bila output run sudah dipilih sebagai batch dokumen lain), jurnal JV-<runNo> dan revisinya JV-<runNo>-R<n> dibatalkan (JV-<runNo>0 milik run lain tidak tersentuh) dengan pembatal tercatat, run ditandai batal. Bypass stok minus (allowNegativeStock di body atau query) butuh alasan minimal 10 karakter dan capability inventory.negative_stock.
 
 - **Risk / tier:** `critical` / Wajib-Approve
 - **Draft-capable:** tidak (efek langsung)
@@ -1439,7 +1439,7 @@ Edit run (`prod_run_update`): efek lama dibalik (setiap baris stok persis sebesa
 
 **Isi hasil:** {message: 'Proses produksi berhasil dibatalkan.'}
 
-**Efek pembukuan/stok:** Stok input dikembalikan dan stok output dikurangi, masing-masing persis sebesar nilainya di buku nilai persediaan (ditolak bila stok output tidak cukup kecuali allowNegativeStock); rata-rata mengikuti nilai buku; jurnal produksi Cancelled dan saldo akun dibalik per baris jurnal. Ditolak 409 REVERSAL_NEEDS_TRUE_UP bila output (juga produk samping bernilai 0, yang ikut menurunkan rata-rata) sudah keluar sejak diterima, juga lewat bypass stok minus.
+**Efek pembukuan/stok:** Stok input dikembalikan dan stok output dikurangi, masing-masing persis sebesar nilainya di buku nilai persediaan (ditolak bila stok output tidak cukup kecuali allowNegativeStock); rata-rata mengikuti nilai buku. Bila barang item output (juga produk samping bernilai 0) atau input sudah keluar sejak run diposting, selisih nilai yang ikut keluar dikoreksi otomatis (true-up, hasil replay gerakan stok item sejak nilai awal buku nilai): satu jurnal JV-YYYYMM-NNNN per gerakan yang dibalik, bertanggal hari pembalikan, DR/CR Persediaan item lawan akun terpetakan COGS, plus baris Revaluation di run ini; sisa nilai saat stok jadi 0 ikut disapu ke COGS di jurnal yang sama. Jurnal true-up tidak berawalan JV-<runNo>, jadi tidak ikut dibatalkan edit atau pembatalan berikutnya. Jurnal produksi JV-<runNo> dan revisinya Cancelled, saldo akun dibalik per baris jurnal.
 
 **Teks konfirmasi:** Batalkan Data Produksi {id}? Stok dan jurnal produksi akan dibalik.
 
@@ -1459,7 +1459,11 @@ Edit run (`prod_run_update`): efek lama dibalik (setiap baris stok persis sebesa
 - 400 PERIOD_CLOSED: tahun buku dokumen atau jurnalnya tertutup (pesan menyebut produksi), koreksi lewat jurnal manual di periode berjalan
 - 400 JOURNAL_ALREADY_REVERSED: salah satu jurnal produksi sudah dibalik dengan jurnal lain; periksa/batalkan jurnal pembaliknya dulu, tidak ada yang berubah
 - 400 PERIOD_LOCKED: tanggal dokumen pada atau sebelum tanggal kunci periode bulanan (period_lock_get); minta pemegang hak period.lock memundurkan kunci
-- 409 REVERSAL_NEEDS_TRUE_UP: output run ini (juga produk samping bernilai 0) sudah keluar sejak diterima, dari gudang dan dokumen mana pun (juga lewat bypass stok minus); nilai persediaan perlu dikoreksi akuntan (koreksi otomatis belum tersedia)
+- 400 PRODUCTION_OUTPUT_USED: output run ini sudah dipilih sebagai batch (sourceMovementId) oleh dokumen lain yang aktif (produksi lain, mutasi keluar, transfer, Invoice penjualan); pesan menyebut nomor dokumennya. Batalkan dokumen itu dulu; bypass stok minus tidak berlaku
+- 409 TRUE_UP_PRE_BASELINE: gerakan stok run ini dicatat sebelum buku nilai dirilis (termasuk nilai awalnya, walau bertanggal sesudahnya) dan barangnya sudah ikut keluar; koreksi nilainya lewat jurnal manual akuntan
+- 409 TRUE_UP_UNEXPLAINED: riwayat gerakan stok item tidak menjelaskan stok dan nilainya saat ini, atau tanpa gerakan run ini barang yang keluar sesudahnya melebihi stok (stok minus); koreksi nilai tidak bisa dihitung otomatis, hubungi akuntan
+- 400 PERIOD_LOCKED / PERIOD_CLOSED: hari pembalikan (tanggal jurnal koreksi nilai) di periode terkunci atau tahun buku tertutup, bila pembalikan butuh koreksi nilai
+- 409 REVERSAL_NEEDS_TRUE_UP: penyelesaian HPP menyusul lama (antrean COGS backfill) yang dipicu run ini tidak bisa dibalik otomatis (jurnalnya dari sebelum buku nilai, atau barang item itu sudah keluar sesudahnya); koreksi lewat jurnal akuntan
 
 **Tool terkait:** [`prod_run_get`](#prod_run_get)
 
@@ -1625,8 +1629,8 @@ Edit run (`prod_run_update`): efek lama dibalik (setiap baris stok persis sebesa
 | `inputs` | body | `array<object>` | ya | Baris input baru (menggantikan semua baris lama). |
 | `inputs[].itemId` | body | `string` | ya |  |
 | `inputs[].quantity` | body | `number` | ya |  |
-| `inputs[].sourceMovementId` | body | `uuid` | tidak | Batch masuk asal input (penelusuran saja; nilai input dari buku nilai persediaan, bukan biaya batch). |
-| `inputs[].batchUnitCost` | body | `number` | tidak |  |
+| `inputs[].sourceMovementId` | body | `uuid` | tidak | Batch masuk asal input (penelusuran qty saja; nilai input dari buku nilai persediaan, bukan biaya batch). Batch harus ada di gudang produksi dan sisanya cukup untuk semua baris yang memakainya; edit tetap boleh memakai batch lama run itu. |
+| `inputs[].batchUnitCost` | body | `number` | tidak | Diabaikan (hanya agar draft lama tetap valid); jangan dikirim. Biaya bahan dihitung server. |
 | `outputs` | body | `array<object>` | ya | Baris output baru (menggantikan semua baris lama). |
 | `outputs[].itemId` | body | `string` | ya |  |
 | `outputs[].quantity` | body | `number` | ya |  |
@@ -1703,7 +1707,7 @@ Edit run (`prod_run_update`): efek lama dibalik (setiap baris stok persis sebesa
 
 **Isi hasil:** Bypass: run hasil edit (200). Non-bypass: 202 {pendingApproval, request}.
 
-**Efek pembukuan/stok:** Cabang bypass (Admin): stok input/output lama dibalik persis sebesar nilainya di buku nilai persediaan (ditolak 409 REVERSAL_NEEDS_TRUE_UP bila output, juga produk samping bernilai 0, sudah keluar sejak diterima; berlaku juga untuk edit header saja seperti mesin, shift, atau catatan), jurnal lama dibatalkan, stok & jurnal baru diposting (input dinilai dari buku nilai) (JV-<runNo>-R<n>: DR persediaan output / CR persediaan input; selisih ke CR akun terpetakan PRODUCTION_CONVERSION (bawaan 5.12 Biaya Konversi Dibebankan) atau CR/DR akun terpetakan COGS). Cabang non-bypass: hanya membuat ApprovalRequest ProductionRunEdit (belum ada efek) - efek terjadi saat disetujui.
+**Efek pembukuan/stok:** Cabang bypass (Admin): stok input/output lama dibalik persis sebesar nilainya di buku nilai persediaan, dengan koreksi nilai otomatis (true-up) bila barangnya sudah keluar sejak run diposting: jurnal JV-YYYYMM-NNNN bertanggal hari edit, Persediaan lawan COGS, tidak ikut dibatalkan edit berikutnya; jurnal lama dibatalkan, stok & jurnal baru diposting (input dinilai dari buku nilai) (JV-<runNo>-R<n>: DR persediaan output / CR persediaan input; selisih ke CR akun terpetakan PRODUCTION_CONVERSION (bawaan 5.12 Biaya Konversi Dibebankan) atau CR/DR akun terpetakan COGS); output diterima ulang pada hari edit, jadi bila barangnya sudah keluar, rata-rata baru mengikuti buku sesudah true-up. Edit yang hanya mengubah header (mesin, shift, catatan, waktu OEE, proses) tanpa mengubah tanggal, gudang, baris input/output, harga, biaya, atau hppOverride tidak membalik apa pun: stok, nilai, dan jurnal JV-<runNo> tetap, hanya header dan OEE yang disimpan. Cabang non-bypass: hanya membuat ApprovalRequest ProductionRunEdit (belum ada efek) - efek terjadi saat disetujui.
 
 **Teks konfirmasi:** Edit Data Produksi {id}? Stok, WAC, dan jurnal akan direvisi (non-Admin: masuk antrian persetujuan).
 
@@ -1724,7 +1728,11 @@ Edit run (`prod_run_update`): efek lama dibalik (setiap baris stok persis sebesa
 - 400 JOURNAL_ALREADY_REVERSED: salah satu jurnal run sudah dibalik dengan jurnal lain; periksa/batalkan jurnal pembaliknya dulu, tidak ada yang berubah (juga saat disetujui; pengajuan tetap Pending)
 - 400 MOVEMENT_SOURCE_BATCH_INVALID: batch sumber input ke-N tidak ditemukan, milik item lain, sudah dibatalkan, atau bukan stok masuk; pilih batch masuk aktif item yang sama (juga saat disetujui; pengajuan tetap Pending)
 - 400 ACCOUNT_INACTIVE / ACCOUNT_GROUP: akun persediaan item (atau akun INVENTORY bawaan), akun COGS, atau akun PRODUCTION_CONVERSION yang dipakai jurnal revisi tidak aktif atau akun grup; aktifkan akun, ganti akun item, atau petakan peran ke akun detail di Akun Sistem (juga saat disetujui; pengajuan tetap Pending)
-- 409 REVERSAL_NEEDS_TRUE_UP: output run ini (juga produk samping bernilai 0) sudah keluar sejak diterima, dari gudang dan dokumen mana pun; edit ditolak (juga edit header saja: mesin, shift, catatan) sampai koreksi nilai otomatis tersedia, tidak ada yang berubah (juga saat disetujui; pengajuan tetap Pending)
+- 400 PRODUCTION_OUTPUT_USED: output run ini sudah dipilih sebagai batch (sourceMovementId) oleh dokumen lain yang aktif; pesan menyebut nomor dokumennya, batalkan dokumen itu dulu (juga saat disetujui; pengajuan tetap Pending)
+- 409 TRUE_UP_PRE_BASELINE: gerakan stok run ini dicatat sebelum buku nilai dirilis (termasuk nilai awalnya, walau bertanggal sesudahnya) dan barangnya sudah ikut keluar; edit ditolak, koreksi nilainya lewat jurnal manual akuntan (juga saat disetujui; pengajuan tetap Pending)
+- 409 TRUE_UP_UNEXPLAINED: riwayat gerakan stok item tidak menjelaskan stok dan nilainya saat ini, atau tanpa gerakan run ini barang yang keluar sesudahnya melebihi stok (stok minus); koreksi nilai tidak bisa dihitung otomatis, hubungi akuntan (juga saat disetujui; pengajuan tetap Pending)
+- 400 PERIOD_LOCKED / PERIOD_CLOSED: hari edit (tanggal jurnal koreksi nilai) di periode terkunci atau tahun buku tertutup, bila pembalikan butuh koreksi nilai
+- 409 REVERSAL_NEEDS_TRUE_UP: penyelesaian HPP menyusul lama (antrean COGS backfill) yang dipicu run ini tidak bisa dibalik otomatis (jurnalnya dari sebelum buku nilai, atau barang item itu sudah keluar sesudahnya); koreksi lewat jurnal akuntan (juga saat disetujui; pengajuan tetap Pending)
 
 **Tool terkait:** [`prod_run_get`](#prod_run_get), [`prod_run_cancel`](#prod_run_cancel)
 

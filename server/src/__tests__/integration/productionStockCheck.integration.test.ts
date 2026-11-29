@@ -8,8 +8,8 @@
  * - E3-R3: GKP 700 + 500 from 1.000 -> refused; 800 kg at B (0 there) while A holds 1.000 -> refused;
  * - an edit checks the new inputs after its own reversal, at its (new) warehouse;
  * - reversing an output (cancel, edit) is checked at the movement's warehouse, not the item total;
- *   with the bypass, an output that went out since is refused by the value ledger
- *   (REVERSAL_NEEDS_TRUE_UP, until PR-6.12).
+ *   with the bypass the cancel goes through with the value true-up of PR-6.12 (0 here: the output
+ *   went out at the average it was made at) and leaves warehouse A negative.
  *
  * Committed fixtures (same year, deleted after; no value, so no journal or account balance moves):
  * - two cancels of one run at once: one cancels, the other gets STALE_STATUS, stock reversed once;
@@ -40,7 +40,6 @@ vi.mock('../../lib/prisma', () => ({
 import { logger } from '../../lib/logger';
 import { systemAccounts } from '../../services/systemAccounts';
 import { STOCK_INSUFFICIENT } from '../../services/inventory/stockLocks';
-import { REVERSAL_NEEDS_TRUE_UP } from '../../services/inventory/inventoryLedger';
 import { STALE_STATUS } from '../../utils/cancelClaim';
 import { PERIOD_LOCKED } from '../../utils/periodGuard';
 import { submitProductionRunInTx, type SubmitProductionRunInput } from '../../services/productionRunSubmit';
@@ -231,14 +230,16 @@ d('production input stock at the production warehouse (rollback)', () => {
       expect(await tx.productionRun.findUniqueOrThrow({ where: { id: first.id }, select: { isCancelled: true } }))
         .toEqual({ isCancelled: false });
 
-      // The bypass passes the stock check at A, but the 600 beras of the run went out since: on the
-      // value ledger taking their value back needs a value true-up (PR-6.12), so it is
-      // refused until then and nothing changes, at A or at B.
-      expect(await codeOf(attempt(tx, (t) => cancelProductionRunInTx(t, first.id, {
+      // The bypass passes the stock check at A. The 600 beras of the run went out since, at the
+      // average they were made at (10.000), so the value true-up of the reversal (PR-6.12) is 0:
+      // A goes to −600, B keeps its 1.000, and the item holds 400 kg worth 4.000.000.
+      await attempt(tx, (t) => cancelProductionRunInTx(t, first.id, {
         userId: w.userId, allowNegativeStock: true, negativeStockReason: 'IT 6.2b koreksi produksi',
-      })))).toBe(REVERSAL_NEEDS_TRUE_UP);
-      expect(await stockAt(tx, beras, w.warehouseA.id)).toBe(0);
+      }));
+      expect(await stockAt(tx, beras, w.warehouseA.id)).toBe(-600);
       expect(await stockAt(tx, beras, w.warehouseB.id)).toBe(1000);
+      const item = await tx.inventoryItem.findUniqueOrThrow({ where: { id: beras } });
+      expect([item.currentStock.toFixed(3), item.stockValue.toFixed(2)]).toEqual(['400.000', '4000000.00']);
     });
   });
 });

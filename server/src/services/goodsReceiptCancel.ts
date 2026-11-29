@@ -5,6 +5,7 @@ import { assertPeriodsOpen } from '../utils/periodGuard';
 import { logger } from '../lib/logger';
 import { reverseDocumentMovements } from './inventory/inventoryLedger';
 import { postReversalValueJournals } from './inventory/reversalValueJournal';
+import { consumerDocumentList, findMovementConsumers } from './inventory/movementConsumers';
 import { cancelJournalsInTx, findDocumentJournals } from './ledger/cancelJournals';
 import { cancelTrail, claimCancel } from '../utils/cancelClaim';
 
@@ -93,26 +94,17 @@ export async function cancelGoodsReceiptInTx(
     );
   }
 
-  // Block when an outbound movement already consumes one of these batches (sourceMovementId);
-  // cancelling would orphan its cost basis.
+  // Block when a document already consumes one of these batches (sourceMovementId,
+  // movementConsumers.ts); cancelling would orphan its cost basis.
   const batchMovementIds = stt.items
     .map((it) => it.stockMovement?.id)
     .filter((id): id is string => !!id);
-  if (batchMovementIds.length > 0) {
-    const consumers = await tx.stockMovement.findMany({
-      where: { sourceMovementId: { in: batchMovementIds }, isCancelled: false },
-      select: { movementNumber: true, referenceType: true, referenceNumber: true },
-      take: 5,
-    });
-    if (consumers.length > 0) {
-      const ref = consumers
-        .map((c) => c.referenceNumber || c.movementNumber)
-        .join(', ');
-      throw new BusinessError(
-        `Tidak dapat membatalkan STT ${stt.sttNumber}: barang dari penerimaan ini sudah dipakai di transaksi lain (${ref}). ` +
-          'Batalkan transaksi tersebut terlebih dahulu.',
-      );
-    }
+  const consumers = await findMovementConsumers(tx, batchMovementIds);
+  if (consumers.length > 0) {
+    throw new BusinessError(
+      `Tidak dapat membatalkan STT ${stt.sttNumber}: barang dari penerimaan ini sudah dipakai di transaksi lain (${consumerDocumentList(consumers)}). ` +
+        'Batalkan transaksi tersebut terlebih dahulu.',
+    );
   }
 
   // Lock the items, then check the reversal per (item, warehouse of the movement), lines of one

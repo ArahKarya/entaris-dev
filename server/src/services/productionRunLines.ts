@@ -5,13 +5,13 @@ import Decimal from 'decimal.js';
  * edit share it). Every line carries the production warehouse the run's
  * stock movements used, so the PDF "Gudang Produksi" and the edit prefill
  * can read it from the lines. Prices and yields come from computeProductionCosting: an input line's
- * unit_price is the unit cost the value ledger took it out at; batch_unit_cost stays the batch
- * snapshot the form picked, which no longer values anything (PR-6.4e).
+ * unit_price is the unit cost the value ledger took it out at, and a line that picked a batch
+ * stores that same cost in batch_unit_cost: the batch traces the quantity, it never values it
+ * (E6-R3, PR-6.9).
  */
 
 export interface RunLineBatchSnapshot {
   sourceMovementId: string | null;
-  batchUnitCost: number | null;
 }
 
 export interface RunLineOutputCosting {
@@ -35,23 +35,24 @@ export interface BuildRunLinesArgs {
   outputCosting: ReadonlyArray<RunLineOutputCosting>;
 }
 
-const NO_BATCH: RunLineBatchSnapshot = { sourceMovementId: null, batchUnitCost: null };
+const NO_BATCH: RunLineBatchSnapshot = { sourceMovementId: null };
 
 export function buildProductionRunLineItems(args: BuildRunLinesArgs) {
   const { runId, warehouseId } = args;
   const inputLines = args.inputs.map((inp, idx) => {
     const snapshot = args.batchSnapshots[idx] ?? NO_BATCH;
+    const unitCost = args.inputCosting[idx]?.unitCost ?? null;
     return {
       productionRunId: runId,
       itemId: inp.itemId,
       warehouseId,
       lineType: 'Input',
       quantity: inp.quantity,
-      unitPrice: args.inputCosting[idx]?.unitCost ?? null,
+      unitPrice: unitCost,
       yieldPct: null as number | null,
       isByProduct: false,
       sourceMovementId: snapshot.sourceMovementId,
-      batchUnitCost: snapshot.batchUnitCost,
+      batchUnitCost: snapshot.sourceMovementId ? unitCost : null,
     };
   });
   const outputLines = args.outputs.map((o, idx) => {
@@ -110,4 +111,97 @@ export function dropBackfilledOutputPrices<T extends { itemId: string; unitPrice
     if (!old || old.priceIsManual || o.unitPrice == null) return o;
     return new Decimal(o.unitPrice).minus(oldComputedHpp).abs().lte(BACKFILL_PRICE_TOLERANCE) ? { ...o, unitPrice: null } : o;
   });
+}
+
+/** A stored Decimal (Prisma), a string or a number. */
+type Numeric = string | number | { toString(): string };
+
+/** What an edit compares to tell a header-only edit from one that changes the run's value. */
+export interface RunValueSnapshot {
+  date: Date;
+  lines: ReadonlyArray<{
+    itemId: string;
+    lineType: string;
+    quantity: Numeric;
+    unitPrice: Numeric | null;
+    isByProduct: boolean;
+    priceIsManual: boolean;
+    sourceMovementId: string | null;
+    warehouseId: string | null;
+  }>;
+  costs: ReadonlyArray<{
+    standardId: string | null;
+    description: string;
+    costSide: string;
+    basis: string;
+    rate: Numeric;
+    costAccountId: string | null;
+  }>;
+  hppManualOverride: boolean;
+  computedHpp: Numeric | null;
+}
+
+export interface RunValueSubmission {
+  date: Date;
+  warehouseId: string;
+  inputs: ReadonlyArray<{ itemId: string; quantity: number; sourceMovementId?: string | null }>;
+  /** After dropBackfilledOutputPrices, so a back-filled price reads as not typed. */
+  outputs: ReadonlyArray<{ itemId: string; quantity: number; unitPrice?: number | null; isByProduct?: boolean }>;
+  costs?: ReadonlyArray<{
+    standardId?: string | null;
+    description: string;
+    costSide: string;
+    basis: string;
+    rate: number;
+    costAccountId?: string | null;
+  }>;
+  hppOverride?: number | null;
+}
+
+const num = (v: Numeric | null | undefined): string => new Decimal(v == null ? 0 : v.toString()).toString();
+
+interface CostKeyLine {
+  standardId?: string | null;
+  description: string;
+  costSide: string;
+  basis: string;
+  rate: Numeric;
+  costAccountId?: string | null;
+}
+
+/** Lines and costs as sorted keys: the stored line order is not the submitted one. */
+function sortedKeys(keys: string[]): string {
+  return [...keys].sort().join('\n');
+}
+
+/**
+ * True when an edit leaves everything the run's stock and journal are costed from as stored: the
+ * date, the production warehouse, every input (item, quantity, batch), every output (item,
+ * quantity, by-product, a typed price or none, the by-product value), every cost line and the HPP
+ * override. Such an edit (machine, shift, notes, OEE times, processes) keeps the posted effects:
+ * reversing and reposting them would re-receive the output at the edit's book and move value
+ * between COGS and stock with no economic event. Exact: any difference counts as a value edit.
+ */
+export function runValueUnchanged(stored: RunValueSnapshot, next: RunValueSubmission): boolean {
+  if (stored.date.getTime() !== next.date.getTime()) return false;
+  const storedLines = stored.lines.map((l) => {
+    if (l.lineType === 'Input') return `I|${l.itemId}|${num(l.quantity)}|${l.sourceMovementId ?? ''}|${l.warehouseId ?? ''}`;
+    if (l.isByProduct) return `B|${l.itemId}|${num(l.quantity)}|${num(l.unitPrice)}|${l.warehouseId ?? ''}`;
+    return `O|${l.itemId}|${num(l.quantity)}|${l.priceIsManual ? num(l.unitPrice) : '-'}|${l.warehouseId ?? ''}`;
+  });
+  const wh = next.warehouseId;
+  const nextLines = [
+    ...next.inputs.map((l) => `I|${l.itemId}|${num(l.quantity)}|${l.sourceMovementId ?? ''}|${wh}`),
+    ...next.outputs.map((o) => {
+      if (o.isByProduct) return `B|${o.itemId}|${num(o.quantity)}|${num(o.unitPrice)}|${wh}`;
+      const typed = o.unitPrice != null && o.unitPrice > 0;
+      return `O|${o.itemId}|${num(o.quantity)}|${typed ? num(o.unitPrice) : '-'}|${wh}`;
+    }),
+  ];
+  if (sortedKeys(storedLines) !== sortedKeys(nextLines)) return false;
+  const costKey = (c: CostKeyLine) => `${c.standardId ?? ''}|${c.description}|${c.costSide}|${c.basis}|${num(c.rate)}|${c.costAccountId ?? ''}`;
+  if (sortedKeys(stored.costs.map(costKey)) !== sortedKeys((next.costs ?? []).map(costKey))) return false;
+  const overridden = next.hppOverride != null && next.hppOverride >= 0;
+  if (overridden !== stored.hppManualOverride) return false;
+  return !overridden || num(next.hppOverride) === num(stored.computedHpp);
 }

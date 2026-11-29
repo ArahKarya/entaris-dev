@@ -6,14 +6,15 @@
  *   at 0 -> average 66,666667; a sale of the 1.500 kg (delivery order + invoice) posts COGS 100.000
  *   and leaves stock_value 0 (before, the unvalued receipt skipped the average: 1.500 x 200);
  * - a picked batch @7.000 while the average is 6.000: the input is credited at its ledger value
- *   (6.000.000), the batch stays a back-link and a display snapshot; the cancel takes every row
+ *   (6.000.000), the batch stays a back-link; the cancel takes every row
  *   back at its own value;
  * - two input lines of one item, the second taking the rest of the book: the credits are the
  *   ledger values (33.333,33 + 66.666,67, not 20.000 x 3,333333 = 66.666,66), and the output is
  *   debited exactly that total;
- * - the NRV 0 by-product partly sold (300 of 1.500 kg at the diluted average): cancelling or editing
- *   the run is refused with REVERSAL_NEEDS_TRUE_UP and nothing moves (taken back, the 0-value row
- *   would leave 200 kg worth 80.000 instead of 40.000) until the true-up of PR-6.5a / PR-6.12.
+ * - the NRV 0 by-product partly sold (300 of 1.500 kg at the diluted average): editing the run trues
+ *   up the reversal (PR-6.12): taken back exactly, the 0-value row would leave 200 kg worth 80.000;
+ *   without it the 300 kg would have gone out at 200, so 40.000 goes to COGS and 200 kg @200 stay,
+ *   then the output is posted again; a later cancel with nothing sold since needs no true-up.
  * In every scenario the inventory amount of the run's journal equals Σ value_delta of its rows
  * (book = GL), and each ends with assertLedgerInvariant (warehouses included).
  */
@@ -26,14 +27,19 @@ import { txPrismaProxy, type Tx } from '../helpers/routeHarness';
 import { assertLedgerInvariant } from '../helpers/ledgerInvariant';
 import { seedStock } from '../helpers/inventoryFixture';
 
-const state = vi.hoisted(() => ({ tx: null as Tx | null }));
+const state = vi.hoisted(() => ({ tx: null as Tx | null, today: null as string | null }));
 vi.mock('../../lib/prisma', () => ({ prisma: txPrismaProxy(state) }));
+// The value true-up journal of a reversal is dated "today" (owner decision #3): a day of the fixture year.
+vi.mock('../../utils/businessDate', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('../../utils/businessDate')>();
+  return { ...actual, businessToday: (...args: Parameters<typeof actual.businessToday>) => state.today ?? actual.businessToday(...args) };
+});
 
 import { systemAccounts } from '../../services/systemAccounts';
 import { submitProductionRunInTx, type SubmitProductionRunInput } from '../../services/productionRunSubmit';
 import { cancelProductionRunInTx } from '../../services/productionRunCancel';
 import { editProductionRunInTx } from '../../services/productionRunEdit';
-import { REVERSAL_NEEDS_TRUE_UP } from '../../services/inventory/inventoryLedger';
+import { sourceKeys } from '../../services/ledger/journalSource';
 import { submitDeliveryOrderInTx } from '../../services/deliveryOrderSubmit';
 import { submitSalesInvoiceInTx } from '../../services/salesInvoiceSubmit';
 import {
@@ -76,6 +82,7 @@ async function inWorld(fn: (tx: Tx, world: World) => Promise<void>) {
   try {
     await prisma.$transaction(async (tx) => {
       state.tx = tx;
+      state.today = `${YEAR}-03-25`;
       systemAccounts.invalidateCache();
       try {
         const base = await createProductionWorld(tx, YEAR);
@@ -88,6 +95,7 @@ async function inWorld(fn: (tx: Tx, world: World) => Promise<void>) {
         await assertBalancesMatchAle(tx, world);
       } finally {
         state.tx = null;
+        state.today = null;
         systemAccounts.invalidateCache();
       }
       throw new RollbackSentinel();
@@ -98,21 +106,6 @@ async function inWorld(fn: (tx: Tx, world: World) => Promise<void>) {
 }
 
 const money = (v: Decimal.Value) => new Decimal(v).toFixed(2);
-
-let savepointSeq = 0;
-
-/** The refusal `fn` throws, inside a savepoint so whatever it wrote before the refusal is rolled back as a route's transaction would be. */
-async function refusalOf(tx: Tx, fn: () => Promise<unknown>): Promise<Error & { code?: string; status?: number }> {
-  const name = `pvl_${++savepointSeq}`;
-  await tx.$executeRawUnsafe(`SAVEPOINT ${name}`);
-  try {
-    await fn();
-  } catch (e) {
-    await tx.$executeRawUnsafe(`ROLLBACK TO SAVEPOINT ${name}`);
-    return e as Error & { code?: string; status?: number };
-  }
-  throw new Error('expected a refusal');
-}
 
 /** `qty` at `avg` into warehouse A (seedStock), for an item outside the world's set or an avg with more decimals. */
 function seedAt(tx: Tx, w: World, itemId: string, qty: number, avg: Decimal.Value) {
@@ -231,7 +224,8 @@ d('production on the value ledger (PR-6.4e)', () => {
       const gkpOut = (await rowsOf(tx, run.id)).find((r) => r.itemId === w.items.gkp.id)!;
       expect(gkpOut).toMatchObject({ type: 'Out', valueDelta: '-6000000.00', unitCost: '6000.000000', sourceMovementId: batch });
       const line = await tx.productionRunItem.findFirstOrThrow({ where: { productionRunId: run.id, itemId: w.items.gkp.id } });
-      expect(Number(line.batchUnitCost)).toBe(7_000);
+      // The batch cost column carries the ledger cost the input went out at (PR-6.9).
+      expect(Number(line.batchUnitCost)).toBe(6_000);
       // The line's unit_price is the ledger cost the PDF and detail drawer show.
       expect(Number(line.unitPrice)).toBe(6_000);
       const stored = await tx.productionRun.findUniqueOrThrow({ where: { id: run.id } });
@@ -284,7 +278,7 @@ d('production on the value ledger (PR-6.4e)', () => {
     });
   });
 
-  it('a partly sold NRV 0 by-product: cancel and edit are refused with REVERSAL_NEEDS_TRUE_UP and nothing moves', async () => {
+  it('a partly sold NRV 0 by-product: the edit trues up its reversal (PR-6.12), a later cancel needs none', async () => {
     await inWorld(async (tx, w) => {
       await seedWorldStock(tx, w, 'gkp', 1_000, 6_000);
       await seedAt(tx, w, w.sekam.id, 500, 200);
@@ -307,20 +301,30 @@ d('production on the value ledger (PR-6.4e)', () => {
       // round(100.000 x 300 / 1.500) out; taken back, the 0-value row would leave 200 kg at 80.000 (average 400).
       const before = await bookOf(tx, w.sekam.id);
       expect(before).toEqual({ stock: '1200.000', value: '80000.00', average: '66.666667' });
-      const rowsBefore = await rowsOf(tx, run.id);
 
-      const cancel = await refusalOf(tx, () => cancelProductionRunInTx(tx, run.id, { userId: w.userId, reason: 'IT 6.4e batal' }));
-      expect(cancel).toMatchObject({ code: REVERSAL_NEEDS_TRUE_UP, status: 409 });
-      expect(cancel.message).toMatch(/^Pembatalan ditolak: 'IT-6\.4e SEKAM'/);
+      const sekamIn = await tx.stockMovement.findFirstOrThrow({
+        where: { referenceType: 'ProductionRun', referenceId: run.id, itemId: w.sekam.id, isCancelled: false },
+      });
 
-      const edit = await refusalOf(tx, () => editProductionRunInTx(tx, run.id, { ...body, notes: 'IT 6.4e edit' }, w.userId));
-      expect(edit).toMatchObject({ code: REVERSAL_NEEDS_TRUE_UP, status: 409 });
-      expect(edit.message).toMatch(/^Edit ditolak: 'IT-6\.4e SEKAM'/);
+      // A value edit (less beras; the sekam line is unchanged) reverses and reposts every line.
+      await editProductionRunInTx(tx, run.id, {
+        ...body,
+        outputs: [{ itemId: w.items.beras.id, quantity: 590 }, body.outputs[1]!],
+        notes: 'IT 6.4e edit',
+      }, w.userId);
+      // 200 kg @200 after the true-up, plus the 1.000 kg at 0 again.
+      expect(await bookOf(tx, w.sekam.id)).toEqual({ stock: '1200.000', value: '40000.00', average: '33.333333' });
+      const trueUp = await tx.journalEntry.findFirstOrThrow({
+        where: { sourceKey: sourceKeys.inventoryTrueUp(sekamIn.id), status: { not: 'Cancelled' } },
+      });
+      const lines = await journalLinesByRole(tx, w, trueUp.entryNumber);
+      expect(lines.lines).toEqual({ cogs: { debit: 40_000, credit: 0 }, inventory: { debit: 0, credit: 40_000 } });
+      expect(trueUp.entryNumber.startsWith(`JV-${run.runNumber}`)).toBe(false);
 
-      expect(await bookOf(tx, w.sekam.id)).toEqual(before);
-      expect(await rowsOf(tx, run.id)).toEqual(rowsBefore);
-      expect((await tx.productionRun.findUniqueOrThrow({ where: { id: run.id } })).isCancelled).toBe(false);
-      expect((await journalLinesByRole(tx, w, `JV-${run.runNumber}`)).status).not.toBe('Cancelled');
+      await cancelProductionRunInTx(tx, run.id, { userId: w.userId, reason: 'IT 6.4e batal' });
+      expect(await bookOf(tx, w.sekam.id)).toEqual({ stock: '200.000', value: '40000.00', average: '200.000000' });
+      expect((await journalLinesByRole(tx, w, trueUp.entryNumber)).status).not.toBe('Cancelled');
+      expect((await tx.productionRun.findUniqueOrThrow({ where: { id: run.id } })).isCancelled).toBe(true);
     });
   });
 });
