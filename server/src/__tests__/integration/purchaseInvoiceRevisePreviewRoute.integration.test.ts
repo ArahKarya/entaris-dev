@@ -20,6 +20,7 @@ import { PrismaPg } from '@prisma/adapter-pg';
 import { Pool } from 'pg';
 import { callRoute, txPrismaProxy, type Tx } from '../helpers/routeHarness';
 import { assertLedgerInvariant } from '../helpers/ledgerInvariant';
+import { createCapUser } from '../helpers/rbacFixture';
 import { bookOf, glBalance } from '../helpers/salesFlowFixture';
 import { assertApClean, createPurchaseFlowWorld, invoiceReceipt, receiveGoods, type PurchaseFlowWorld } from '../helpers/purchaseFlowFixture';
 
@@ -174,8 +175,10 @@ d('price revision preview route (E5-R13, PR-7.10c)', () => {
       const preview = await callRoute(purchaseRouter, 'post', PREVIEW, { params: { id: pi.id }, userId: w.userId, body });
       expect(preview.status).toBe(200);
 
+      // The built-in Admin role is not in a seeded database; a role holding the bypass cap posts directly.
+      const poster = await createCapUser(tx, ['approval.bypass']);
       const posted = await callRoute(purchaseRouter, 'post', '/:id/revise-price', {
-        params: { id: pi.id }, userId: w.userId, body: { ...body, previewTotalDelta: Number(preview.body.totalDelta) },
+        params: { id: pi.id }, userId: poster.userId, role: poster.role, body: { ...body, previewTotalDelta: Number(preview.body.totalDelta) },
       });
       expect(posted.status).toBe(200);
       expect(posted.body.revision).toEqual(preview.body);
