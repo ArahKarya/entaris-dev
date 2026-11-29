@@ -59,6 +59,8 @@ type CheckKey =
   | 'arSubledger'
   | 'customerDepositSubledger'
   | 'apSubledger'
+  | 'accruedPayableReceipts'
+  | 'vendorDepositSubledger'
   | 'aleFiscalYear'
   | 'formerRoleAccounts'
   | 'nonJournalAle'
@@ -79,6 +81,8 @@ const CHECKS: Record<string, { key: CheckKey; fixKey?: string }> = {
   'AR vs Subledger': { key: 'arSubledger' },
   'Customer Deposit vs Subledger': { key: 'customerDepositSubledger' },
   'AP vs Subledger': { key: 'apSubledger' },
+  'Accrued Payable vs Receipts': { key: 'accruedPayableReceipts' },
+  'Vendor Deposit vs Subledger': { key: 'vendorDepositSubledger' },
   'ALE vs Fiscal Year': { key: 'aleFiscalYear' },
   'Former Role Accounts': { key: 'formerRoleAccounts' },
   'Non-Journal Ledger Entries': { key: 'nonJournalAle' },

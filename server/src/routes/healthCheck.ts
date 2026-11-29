@@ -21,6 +21,7 @@ import { checkApSubledgerVsGl, checkArSubledgerVsGl, checkCustomerDepositVsGl } 
 import { checkAleFiscalYear } from './health/fiscalYearChecks';
 import { checkFormerRoleAccounts } from './health/formerRoleAccountChecks';
 import { checkInventoryVarianceAccount, checkInventoryVsGl, checkStockValueInvariant } from './health/inventoryChecks';
+import { checkAccruedPayableVsReceipts, checkVendorDepositVsPayments } from './health/purchaseChecks';
 import { FIX_ACTION, previewAccountBalanceDrift, fixAccountBalanceDrift } from './health/fixes';
 
 const router = Router();
@@ -44,6 +45,8 @@ router.get('/', async (_req, res) => {
       checkArSubledgerVsGl(),
       checkCustomerDepositVsGl(),
       checkApSubledgerVsGl(),
+      checkAccruedPayableVsReceipts(),
+      checkVendorDepositVsPayments(),
       checkAleFiscalYear(),
       checkFormerRoleAccounts(),
       checkNonJournalAle(),

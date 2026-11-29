@@ -120,6 +120,11 @@ export const SYSTEM_MESSAGES: MessageDictionary = {
   // health check: AP vs subledger (party sides, E2-R13 / PR-5.10)
   "{0} Supplier: saldo Hutang di Buku Besar berbeda dengan sisa tagihan invoice": "{0} Suppliers: the Payable balance in the General Ledger differs from the invoices' outstanding amount",
   "Saldo Hutang di Buku Besar sama dengan sisa tagihan invoice per Supplier": "The Payable balance in the General Ledger matches the invoices' outstanding amount for every Supplier",
+  // partial billing (E5-R12): health checks of unbilled payables and Supplier deposits, routes/health/purchaseChecks.ts
+  "{0} Supplier: saldo Hutang Belum Ditagih di Buku Besar berbeda dengan STT yang belum ditagih": "{0} Suppliers: the Unbilled Payable balance in the General Ledger differs from the goods receipts not billed yet",
+  "Saldo Hutang Belum Ditagih di Buku Besar sama dengan STT yang belum ditagih per Supplier": "The Unbilled Payable balance in the General Ledger matches the goods receipts not billed yet for every Supplier",
+  "{0} Supplier: saldo Uang Muka Pembelian di Buku Besar atau saldo uang muka tersimpan berbeda dengan sisa uang muka": "{0} Suppliers: the Supplier Deposit balance in the General Ledger or the stored deposit balance differs from the remaining deposits",
+  "Saldo Uang Muka Pembelian di Buku Besar dan saldo uang muka tersimpan sama dengan sisa uang muka per Supplier": "The Supplier Deposit balance in the General Ledger and the stored deposit balance match the remaining deposits for every Supplier",
   // health check: ledger rows vs fiscal year (E2-R5)
   "{0} jurnal: entri Buku Besar tercatat di Tahun Buku yang berbeda dengan tanggal jurnalnya": "{0} journals: General Ledger entries are booked to a Fiscal Year other than the one holding the journal date",
   "Entri Buku Besar semua jurnal tercatat di Tahun Buku sesuai tanggalnya": "General Ledger entries of every journal are booked to the Fiscal Year holding their date",
