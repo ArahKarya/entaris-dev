@@ -68,9 +68,10 @@ function activeCte(accountIds: string[], range: { gte: Date; lt: Date }, documen
 
 /**
  * Ledger sum per party on `accountIds`, signed by `sign` (debit - credit or credit - debit). In a
- * year-scoped run it reads the `active` CTE.
+ * year-scoped run it reads the `active` CTE. Also used by the purchase checks
+ * (services/purchasing/purchaseSubledgerCheck.ts).
  */
-function glCte(accountIds: string[], sign: Prisma.Sql, scope: SubledgerScope): Prisma.Sql {
+export function partyLedgerSql(accountIds: string[], sign: Prisma.Sql, scope: SubledgerScope): Prisma.Sql {
   const accounts = Prisma.join(accountIds);
   const filters: Prisma.Sql[] = [Prisma.sql`ale.is_cancelled = false`, Prisma.sql`ale.account_id IN (${accounts})`];
   if (scope.partyIds) filters.push(Prisma.sql`ale.party_id IN (${Prisma.join(scope.partyIds)})`);
@@ -93,7 +94,7 @@ function glCte(accountIds: string[], sign: Prisma.Sql, scope: SubledgerScope): P
  * Joins the gl and sub CTEs per party and keeps the rows that differ by more than the tolerance.
  * `active` (activeCte) is required in a year-scoped run.
  */
-async function diffs(tx: Tx, gl: Prisma.Sql, sub: Prisma.Sql, scope: SubledgerScope, active: Prisma.Sql | null): Promise<PartySubledgerDiff[]> {
+export async function subledgerDiffs(tx: Tx, gl: Prisma.Sql, sub: Prisma.Sql, scope: SubledgerScope, active: Prisma.Sql | null): Promise<PartySubledgerDiff[]> {
   // In a year-scoped run both sides cover the parties active in the year.
   const withActive = scope.fiscalYear && active ? Prisma.sql`active AS (${active}),` : Prisma.empty;
   const subFilters: Prisma.Sql[] = [];
@@ -143,7 +144,7 @@ async function diffs(tx: Tx, gl: Prisma.Sql, sub: Prisma.Sql, scope: SubledgerSc
 export async function findArSubledgerDiffs(tx: Tx, scope: SubledgerScope = {}): Promise<PartySubledgerDiff[]> {
   const accountIds = await roleAccountIds(tx, 'AR', { includeFormer: true });
   if (accountIds.length === 0 || scope.partyIds?.length === 0) return [];
-  const gl = glCte(accountIds, Prisma.sql`ale.debit - ale.credit`, scope);
+  const gl = partyLedgerSql(accountIds, Prisma.sql`ale.debit - ale.credit`, scope);
   const sub = Prisma.sql`
     SELECT p.id AS party_id,
            COALESCE(inv.outstanding, 0) + COALESCE(adj.amount, 0)
@@ -165,7 +166,7 @@ export async function findArSubledgerDiffs(tx: Tx, scope: SubledgerScope = {}): 
         SELECT party_id FROM sales_invoices
          WHERE status NOT IN ('Draft', 'Cancelled') AND date >= ${scope.fiscalYear.gte} AND date < ${scope.fiscalYear.lt}`)
     : null;
-  return diffs(tx, gl, sub, scope, active);
+  return subledgerDiffs(tx, gl, sub, scope, active);
 }
 
 /**
@@ -181,7 +182,7 @@ export async function findArSubledgerDiffs(tx: Tx, scope: SubledgerScope = {}): 
 export async function findApSubledgerDiffs(tx: Tx, scope: SubledgerScope = {}): Promise<PartySubledgerDiff[]> {
   const accountIds = await roleAccountIds(tx, 'AP', { includeFormer: true });
   if (accountIds.length === 0 || scope.partyIds?.length === 0) return [];
-  const gl = glCte(accountIds, Prisma.sql`ale.credit - ale.debit`, scope);
+  const gl = partyLedgerSql(accountIds, Prisma.sql`ale.credit - ale.debit`, scope);
   const opening = Prisma.sql`CASE WHEN p."partyType" = 'Supplier' THEN p.opening_outstanding - p.opening_receivable
                                   WHEN p."partyType" = 'Both' THEN p.opening_payable
                                   ELSE 0 END`;
@@ -202,7 +203,7 @@ export async function findApSubledgerDiffs(tx: Tx, scope: SubledgerScope = {}): 
         SELECT party_id FROM purchase_invoices
          WHERE status NOT IN ('Draft', 'Cancelled') AND date >= ${scope.fiscalYear.gte} AND date < ${scope.fiscalYear.lt}`)
     : null;
-  return diffs(tx, gl, sub, scope, active);
+  return subledgerDiffs(tx, gl, sub, scope, active);
 }
 
 /**
@@ -216,7 +217,7 @@ export async function findApSubledgerDiffs(tx: Tx, scope: SubledgerScope = {}): 
 export async function findCustomerDepositDiffs(tx: Tx, scope: SubledgerScope = {}): Promise<PartySubledgerDiff[]> {
   const accountIds = await roleAccountIds(tx, 'CUSTOMER_DEPOSIT', { includeFormer: true });
   if (accountIds.length === 0 || scope.partyIds?.length === 0) return [];
-  const gl = glCte(accountIds, Prisma.sql`ale.credit - ale.debit`, scope);
+  const gl = partyLedgerSql(accountIds, Prisma.sql`ale.credit - ale.debit`, scope);
   const sub = Prisma.sql`
     SELECT pay.party_id, SUM(pay.amount - pay.refunded_amount - COALESCE(app.applied, 0)) AS amount
       FROM payments pay
@@ -238,5 +239,5 @@ export async function findCustomerDepositDiffs(tx: Tx, scope: SubledgerScope = {
           JOIN payments pay ON pay.id = cda.deposit_payment_id
          WHERE cda.is_cancelled = false AND cda.applied_at >= ${range.gte} AND cda.applied_at < ${range.lt}`)
     : null;
-  return diffs(tx, gl, sub, scope, active);
+  return subledgerDiffs(tx, gl, sub, scope, active);
 }
