@@ -1,5 +1,10 @@
 import { describe, it, expect, vi } from 'vitest';
 import { render, screen } from '@testing-library/react';
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+
+const { get, post } = vi.hoisted(() => ({ get: vi.fn(async () => ({ data: [] })), post: vi.fn(async () => ({ data: {} })) }));
+vi.mock('@/lib/api', () => ({ default: { get, post } }));
+
 import { ApprovalDetailDialog } from './ApprovalDetailDialog';
 import type { ApprovalRequest } from '../ApprovalPanel';
 
@@ -21,24 +26,27 @@ const run = (payload: Record<string, unknown>): ApprovalRequest => ({
   createdAt: '2026-05-04T01:00:00.000Z',
 });
 
-function renderDialog(request: ApprovalRequest) {
+function renderDialog(request: ApprovalRequest, detailCtx: unknown = null) {
+  const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   return render(
-    <ApprovalDetailDialog
-      request={request}
-      onClose={vi.fn()}
-      isAdmin
-      currentUserId="u2"
-      detailCtx={null}
-      detailCtxLoading={false}
-      partyName={() => '—'}
-      warehouseMap={{}}
-      machineMap={{}}
-      itemName={() => 'Item'}
-      itemUnit={() => 'kg'}
-      onReject={vi.fn()}
-      onRevision={vi.fn()}
-      onApprove={vi.fn()}
-    />,
+    <QueryClientProvider client={qc}>
+      <ApprovalDetailDialog
+        request={request}
+        onClose={vi.fn()}
+        isAdmin
+        currentUserId="u2"
+        detailCtx={detailCtx}
+        detailCtxLoading={false}
+        partyName={() => '—'}
+        warehouseMap={{}}
+        machineMap={{}}
+        itemName={() => 'Item'}
+        itemUnit={() => 'kg'}
+        onReject={vi.fn()}
+        onRevision={vi.fn()}
+        onApprove={vi.fn()}
+      />
+    </QueryClientProvider>,
   );
 }
 
@@ -53,5 +61,33 @@ describe('ApprovalDetailDialog: production run negative-stock bypass', () => {
     renderDialog(run({ allowNegativeStock: false, negativeStockReason: 'tidak dipakai' }));
     expect(screen.queryByText(/Bypass stok minus/)).not.toBeInTheDocument();
     expect(screen.queryByText('tidak dipakai')).not.toBeInTheDocument();
+  });
+});
+
+describe('ApprovalDetailDialog: purchase invoice line accounts (E5-R10)', () => {
+  const invoice = (payload: Record<string, unknown>): ApprovalRequest => ({
+    ...run({}),
+    documentType: 'PurchaseInvoice',
+    payload: { date: '2026-05-04', partyId: 'sup-1', ...payload },
+  });
+  const ctx = { accounts: { 'acc-6': { accountNumber: '6.1.4', name: 'Beban Pemeliharaan Mesin' }, 'acc-9': { accountNumber: '6.9', name: 'Beban Lain-lain' } } };
+
+  it('shows the account of a service line, the landed mark, and the account of biayaLain', () => {
+    renderDialog(invoice({
+      biayaLain: 25000,
+      biayaLainAccountId: 'acc-9',
+      items: [
+        { itemName: 'Servis mesin', quantity: 1, rate: 5000000, accountId: 'acc-6' },
+        { itemName: 'Angkut', quantity: 1, rate: 3000000, isLandedCost: true },
+      ],
+    }), ctx);
+    expect(screen.getByText('Akun: 6.1.4 · Beban Pemeliharaan Mesin')).toBeInTheDocument();
+    expect(screen.getByText('Biaya perolehan (dibagi ke baris STT)')).toBeInTheDocument();
+    expect(screen.getByText('Akun: 6.9 · Beban Lain-lain')).toBeInTheDocument();
+  });
+
+  it('warns about a line without item and without account', () => {
+    renderDialog(invoice({ items: [{ itemName: 'Servis mesin', quantity: 1, rate: 5000000 }] }), ctx);
+    expect(screen.getByText(/Servis mesin: tanpa barang dan belum memilih akun/)).toBeInTheDocument();
   });
 });

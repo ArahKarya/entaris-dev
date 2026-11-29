@@ -126,6 +126,7 @@
       "warnCancelled": "{{stt}} is cancelled",
       "warnQtyMismatch": "{{stt}}: received {{received}} + refaksi {{refaksi}} ≠ goods receipt {{sttQty}}",
       "warnNoStt": "{{item}}: not linked to a goods receipt",
+      "warnNoAccount": "{{item}}: no item and no account chosen",
       "totalReceived": "Total received",
       "truckRefaksi": "truck {{truck}} · refaksi {{refaksi}}",
       "avgPrice": "Avg. price / kg",
@@ -172,6 +173,9 @@
       "lineDiscountIncluded": "line deductions included",
       "headerDiscountMismatch": "The header deduction differs from the sum of the line deductions. Approving will fail; request a revision and enter deductions on the item lines.",
       "otherCosts": "Other costs",
+      "lineAccount": "Account: {{account}}",
+      "lineLanded": "Landed cost (spread over the goods receipt lines)",
+      "otherCostsLanded": "spread over the goods receipt lines as landed cost",
       "grandTotal": "Grand total",
       "estimate": "(estimate)"
     }
