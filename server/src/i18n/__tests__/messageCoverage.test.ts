@@ -36,6 +36,10 @@ const IGNORED = new Set<string>([
   'placeUnplacedStock: quantity must be a non-zero amount',
   'reviseOutbound: movement {0} has no warehouse',
   'reviseOutbound: {0} is not an outbound type',
+  // Programming errors of the purchase price variance callers (services/purchasePriceVariance.ts), never reach a client.
+  'splitPriceVariance: stock must be a finite amount',
+  'splitPriceVariance: line {0} delta must be an amount of at most 2 decimals',
+  'splitPriceVariance: line {0} qtyBasis must be above 0',
   // Programming error at module load (duplicate year-close check id), never reaches a client.
   'Close check {0} is already registered',
   // Programming errors of the sourceKey builders (services/ledger/journalSource.ts sourceKeys), never reach a client.
