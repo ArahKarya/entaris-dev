@@ -19,6 +19,7 @@ import { UpdateProductionRunSchema } from '../utils/schemas';
 import { approvalsLink, GATED_LABELS, type GatedDocumentType } from './approvalGate';
 import { notifyAdmins } from './notificationService';
 import { assertNoLandedLineRevised } from './purchaseInvoiceRevise';
+import { previewPurchaseInvoiceRevision } from './purchaseInvoiceRevisePreview';
 
 export const EDIT_DOCUMENT_TYPES = ['ProductionRunEdit', 'PurchaseInvoiceRevisePrice'] as const;
 export type EditDocumentType = (typeof EDIT_DOCUMENT_TYPES)[number];
@@ -77,7 +78,7 @@ interface ProdBody {
   outputs?: Array<{ itemId?: unknown; quantity?: unknown; isByProduct?: unknown }>;
   costs?: Array<{ basis?: unknown; description?: unknown }>;
 }
-interface InvBody { lines?: Array<{ itemId?: unknown; newRate?: unknown }>; reason?: unknown }
+interface InvBody { lines?: Array<{ itemId?: unknown; newRate?: unknown }>; reason?: unknown; previewTotalDelta?: unknown }
 type Body = Record<string, unknown>;
 
 const num = (v: unknown): number => (v == null ? 0 : Number(v));
@@ -219,7 +220,10 @@ export function computeInvoiceRevise(before: InvoiceBefore, rawBody: Body) {
       delta: round((newRate - (old?.rate ?? 0)) * (old?.quantity ?? 0), 2),
     };
   });
-  const totalDelta = round(sum(lines.map((l) => l.delta)), 2);
+  // The stored preview (the real revision, rolled back: taxes, potongan and stock split included)
+  // when the queue computed one; rate x qty for a request queued before it.
+  const preview = body.previewTotalDelta == null ? null : Number(body.previewTotalDelta);
+  const totalDelta = preview != null && Number.isFinite(preview) ? round(preview, 2) : round(sum(lines.map((l) => l.delta)), 2);
   return { lines, totalDelta, newTotal: round(before.grandTotal + totalDelta, 2) };
 }
 
@@ -244,7 +248,7 @@ export function buildInvoiceReviseComparison(before: InvoiceBefore, body: Body):
       {
         title: 'Ringkasan',
         rows: [
-          { label: 'Total invoice', before: before.grandTotal, after: newTotal, kind: 'currency', changed: totalDelta !== 0, note: 'Estimasi dari selisih harga × qty; pajak/potongan dihitung sistem.' },
+          { label: 'Total invoice', before: before.grandTotal, after: newTotal, kind: 'currency', changed: totalDelta !== 0, note: (body as InvBody).previewTotalDelta == null ? 'Estimasi dari selisih harga × qty; pajak/potongan dihitung sistem.' : 'Pratinjau sistem saat diajukan (pajak dan potongan ikut dihitung); persetujuan ditolak bila hasilnya berubah.' },
           { label: 'Selisih harga', before: 0, after: totalDelta, kind: 'currency', changed: totalDelta !== 0 },
           { label: 'Alasan revisi', before: null, after: String((body as InvBody).reason ?? ''), kind: 'text', changed: false },
         ],
@@ -294,11 +298,11 @@ export async function queueEditApproval(
   params: { documentType: EditDocumentType; targetId: string; body: Body; rawBody: unknown; userId: string },
 ): Promise<QueueEditResult> {
   const { documentType, targetId, body, rawBody, userId } = params;
-  let prepared: { number: string; before: object; amount: number; summary: string };
+  let prepared: { number: string; before: object; amount: number; summary: string; stored?: Record<string, unknown> };
   try {
     prepared = documentType === 'ProductionRunEdit'
       ? await prepareProductionEdit(db, targetId, body, userId)
-      : await prepareInvoiceRevise(db, targetId, body);
+      : await prepareInvoiceRevise(db, targetId, body, userId);
   } catch (e) {
     if (e instanceof BusinessError) {
       // A missing fiscal year is a 400 with its code, not a missing target.
@@ -317,7 +321,7 @@ export async function queueEditApproval(
         documentId: targetId,
         documentNumber: prepared.number,
         amount: prepared.amount,
-        payload: { ...(rawBody as object), [BEFORE_KEY]: prepared.before } as Prisma.InputJsonValue,
+        payload: { ...(rawBody as object), ...prepared.stored, [BEFORE_KEY]: prepared.before } as Prisma.InputJsonValue,
         requestedBy: userId,
         status: 'Pending',
       },
@@ -430,7 +434,12 @@ async function assertEditManualHpp(
   await assertManualHppAllowed(db, body, sent.userId);
 }
 
-async function prepareInvoiceRevise(db: Db, invoiceId: string, rawBody: Body) {
+/**
+ * Checks a revision request and previews it (previewPurchaseInvoiceRevision: the revision run and
+ * rolled back), so a request bound to fail never enters the queue, and stores the preview total as
+ * previewTotalDelta: the approval posts only when it computes the same total (owner decision #14).
+ */
+async function prepareInvoiceRevise(db: typeof import('../lib/prisma').prisma, invoiceId: string, rawBody: Body, userId: string) {
   const body = rawBody as InvBody;
   const inv = await db.purchaseInvoice.findUnique({
     where: { id: invoiceId },
@@ -448,6 +457,12 @@ async function prepareInvoiceRevise(db: Db, invoiceId: string, rawBody: Body) {
   }
   assertNoLandedLineRevised(inv.items, body.lines ?? []);
   const before = buildInvoiceBefore(inv as InvoiceLike);
-  const { totalDelta, newTotal } = computeInvoiceRevise(before, rawBody);
-  return { number: inv.invoiceNumber, before, amount: newTotal, summary: `selisih Rp ${totalDelta.toLocaleString('id-ID')}` };
+  const preview = await previewPurchaseInvoiceRevision(db, {
+    invoiceId, lines: (rawBody as { lines: never }).lines, reason: String(body.reason ?? ''),
+  }, userId);
+  const previewTotalDelta = Number(preview.totalDelta);
+  return {
+    number: inv.invoiceNumber, before, amount: Number(preview.grandTotal),
+    summary: `selisih Rp ${previewTotalDelta.toLocaleString('id-ID')}`, stored: { previewTotalDelta },
+  };
 }

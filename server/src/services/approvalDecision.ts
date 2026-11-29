@@ -13,7 +13,7 @@ import { applyPurchaseOrderApprovalDecisionInTx } from './purchaseOrderSubmit';
 import { CreatePurchaseInvoiceSchema, CreateProductionRunSchema, CreateSalesReturnSchema, CreateDeliveryOrderSchema, UpdateProductionRunSchema, RevisePurchaseInvoiceSchema } from '../utils/schemas';
 import { notifyUsers } from './notificationService';
 import { editProductionRunInTx } from './productionRunEdit';
-import { revisePurchaseInvoiceInTx } from './purchaseInvoiceRevise';
+import { REVISION_PREVIEW_MISSING, revisePurchaseInvoiceInTx } from './purchaseInvoiceRevise';
 import { NOT_POSTABLE, NOT_POSTABLE_CODE, markDraftPostedByApproval, returnDraftToEditable } from './productionRunDraft';
 import { isEditDocumentType, splitStoredPayload } from './approvalEditRequests';
 import { isAiToolDocumentType } from '../mcp/constants';
@@ -168,7 +168,17 @@ async function executeApprovedDocument(
     }
     const parsed = RevisePurchaseInvoiceSchema.safeParse(body);
     if (!parsed.success) throw new Error('Payload revisi harga tidak valid: ' + parsed.error.issues[0]?.message);
-    const inv = await revisePurchaseInvoiceInTx(tx, { invoiceId: targetId, lines: parsed.data.lines, reason: parsed.data.reason }, creator);
+    // Posted only at the total the approver saw (owner decision #14): a request queued before the
+    // preview was stored has none and is sent again.
+    if (parsed.data.previewTotalDelta == null) {
+      throw new BusinessError(
+        'Pengajuan revisi harga ini dibuat sebelum sistem menyimpan pratinjau selisihnya. Tolak pengajuan ini dan minta pengaju mengajukan ulang.',
+        REVISION_PREVIEW_MISSING,
+      );
+    }
+    const inv = await revisePurchaseInvoiceInTx(tx, {
+      invoiceId: targetId, lines: parsed.data.lines, reason: parsed.data.reason, expectedTotalDelta: parsed.data.previewTotalDelta,
+    }, creator);
     if (!inv) throw new Error('Gagal merevisi harga invoice.');
     return { id: inv.id, number: inv.invoiceNumber };
   }

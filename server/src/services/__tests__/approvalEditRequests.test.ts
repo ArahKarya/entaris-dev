@@ -111,10 +111,24 @@ describe('queueEditApproval', () => {
     expect(created.payload[BEFORE_KEY].inputs[0].quantity).toBe(1000);
     expect(notifyAdmins).toHaveBeenCalledWith(expect.objectContaining({ type: 'approval_pending', excludeUserId: 'u1' }));
   });
-  it('queues PI revise with new total as amount', async () => {
+  it('queues PI revise with the previewed new total as amount and stores previewTotalDelta', async () => {
+    // The preview is the real revision run in a transaction that rolls back (PPN included here).
+    reviseInv.mockResolvedValue({ id: 'inv1', invoiceNumber: 'PI-1', revision: { totalDelta: '55500.00', grandTotal: '1055500.00' } });
     const r = await queueEditApproval(db, { documentType: 'PurchaseInvoiceRevisePrice', targetId: 'inv1', body: PI_BODY, rawBody: PI_BODY, userId: 'u2' });
     expect(r.ok).toBe(true);
-    expect(created).toMatchObject({ documentNumber: 'PI-1', amount: 1050000 });
+    expect(created).toMatchObject({ documentNumber: 'PI-1', amount: 1055500 });
+    expect(created.payload.previewTotalDelta).toBe(55500);
+    expect(reviseInv.mock.calls[0][1]).toEqual({ invoiceId: 'inv1', lines: PI_BODY.lines, reason: PI_BODY.reason });
+    expect(reviseInv.mock.calls[0][2]).toBe('u2');
+    const cmp = buildInvoiceReviseComparison(buildInvoiceBefore(PI), created.payload);
+    expect(cmp.sections[0].rows[1].after).toBe(55500);
+  });
+  it('does not queue a revision the preview refuses', async () => {
+    const { BusinessError } = await import('../../utils/errors');
+    reviseInv.mockRejectedValue(new BusinessError('Revisi melebihi sisa hutang.', 'REVISION_EXCEEDS_OUTSTANDING'));
+    const r = await queueEditApproval(db, { documentType: 'PurchaseInvoiceRevisePrice', targetId: 'inv1', body: PI_BODY, rawBody: PI_BODY, userId: 'u2' });
+    expect(r).toMatchObject({ ok: false, status: 400, code: 'REVISION_EXCEEDS_OUTSTANDING' });
+    expect(db.approvalRequest.create).not.toHaveBeenCalled();
   });
   it.each([
     ['cancelled run', () => (db.productionRun.findUnique = vi.fn().mockResolvedValue({ ...RUN, isCancelled: true })), 'ProductionRunEdit', 400],
@@ -258,13 +272,20 @@ describe('decideApproval for edit types', () => {
     expect(tx.approvalRequest.update).toHaveBeenCalledWith({ where: { id: 'r1' }, data: { documentId: 'tid', documentNumber: 'PR-0001' } });
     expect(rolledBack).toBe(false);
   });
-  it('PI revise: runs revise with stored lines/reason', async () => {
-    db.approvalRequest.findUnique = vi.fn().mockResolvedValue(req('PurchaseInvoiceRevisePrice', { ...PI_BODY, [BEFORE_KEY]: buildInvoiceBefore(PI) }, 'inv1'));
+  it('PI revise: runs revise with stored lines/reason and the previewed total', async () => {
+    db.approvalRequest.findUnique = vi.fn().mockResolvedValue(req('PurchaseInvoiceRevisePrice', { ...PI_BODY, previewTotalDelta: 50000, [BEFORE_KEY]: buildInvoiceBefore(PI) }, 'inv1'));
     reviseInv.mockResolvedValue({ id: 'inv1', invoiceNumber: 'PI-1' });
     const r = await decideApproval({ requestId: 'r1', action: 'approve', actorUserId: 'admin' });
     expect(r.ok).toBe(true);
-    expect(reviseInv.mock.calls[0][1]).toEqual({ invoiceId: 'inv1', lines: PI_BODY.lines, reason: PI_BODY.reason });
+    expect(reviseInv.mock.calls[0][1]).toEqual({ invoiceId: 'inv1', lines: PI_BODY.lines, reason: PI_BODY.reason, expectedTotalDelta: 50000 });
     expect(reviseInv.mock.calls[0][2]).toBe('requester');
+  });
+  it('PI revise queued without a preview: REVISION_PREVIEW_MISSING, nothing runs, the request stays Pending', async () => {
+    db.approvalRequest.findUnique = vi.fn().mockResolvedValue(req('PurchaseInvoiceRevisePrice', { ...PI_BODY, [BEFORE_KEY]: buildInvoiceBefore(PI) }, 'inv1'));
+    const r = await decideApproval({ requestId: 'r1', action: 'approve', actorUserId: 'admin' });
+    expect(r).toMatchObject({ ok: false, code: 'REVISION_PREVIEW_MISSING' });
+    expect(reviseInv).not.toHaveBeenCalled();
+    expectStillPending();
   });
   it('state changed since request: error surfaces and request stays Pending', async () => {
     db.approvalRequest.findUnique = vi.fn().mockResolvedValue(req('ProductionRunEdit', RUN_BODY));
