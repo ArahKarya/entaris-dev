@@ -21,6 +21,7 @@ vi.mock('../../lib/prisma', () => ({ prisma: prismaMock }));
 vi.mock('../../lib/logger', () => ({ logger: { info: vi.fn(), warn: vi.fn(), error: vi.fn() } }));
 vi.mock('../../middleware/auth', () => ({
   requireCap: () => (_req: unknown, _res: unknown, next: () => void) => next(),
+  requirePerm: () => (_req: unknown, _res: unknown, next: () => void) => next(),
 }));
 vi.mock('../../services/approvalGate', () => ({ needsApproval: vi.fn(async () => false), queueApproval: vi.fn(), approvalsLink: vi.fn() }));
 vi.mock('../../services/notificationService', () => ({ notifyAdmins: vi.fn() }));
