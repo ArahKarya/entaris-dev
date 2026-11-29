@@ -81,6 +81,8 @@ export function ProductionRunModal({ isOpen, onClose, items, editRun, prefillPay
   const [runMachines, setRunMachines] = useState<MachineLine[]>([]);
   const [downtimes, setDowntimes] = useState<DowntimeLine[]>([]);
   const isAdmin = cap('inventory.negative_stock');
+  // Cost lines without a master standard (E6-R6); the server checks it again on post and approve.
+  const canAdhoc = cap('production.cost_adhoc');
   // A resubmitted payload may carry a bypass this user cannot see or untick;
   // without the capability it is dropped instead of earning a 403 every retry.
   const bypassStock = isAdmin && allowNegativeStock;
@@ -441,6 +443,12 @@ export function ProductionRunModal({ isOpen, onClose, items, editRun, prefillPay
   const outputCostRows = costs
     .map((c, idx) => ({ c, idx }))
     .filter(({ c }) => c.costSide === 'OutputSide');
+  // A standard scoped to an item applies when the run has it on that side (input, or main output),
+  // the rule the server enforces.
+  const inputItemIds = new Set(inputs.map((r) => r.itemId).filter(Boolean));
+  const mainOutputItemIds = new Set(mainOutputs.map((r) => r.itemId).filter(Boolean));
+  const standardsFor = (side: 'InputSide' | 'OutputSide') => standards.filter((s) => s.costSide === side
+    && (!s.itemId || (side === 'InputSide' ? inputItemIds : mainOutputItemIds).has(s.itemId)));
 
 
   const handleSubmit = async (e: React.FormEvent, postAfterSave = false) => {
@@ -730,25 +738,27 @@ export function ProductionRunModal({ isOpen, onClose, items, editRun, prefillPay
               title={t('productionRunModal.inputCostTitle')}
               hint={t('productionRunModal.inputCostHint')}
               rows={inputCostRows}
-              standards={standards.filter((s) => s.costSide === 'InputSide')}
+              standards={standardsFor('InputSide')}
               usedStandardIds={new Set(inputCostRows.map((r) => r.c.standardId).filter(Boolean))}
               onAdd={() => addCost('InputSide')}
               onRemove={removeCost}
               onUpdate={updateCost}
               onPickStandard={applyStandardToCost}
               computeTotal={computeCostTotal}
+              canAdhoc={canAdhoc}
             />
             <RunCostSection
               title={t('productionRunModal.outputCostTitle')}
               hint={t('productionRunModal.outputCostHint')}
               rows={outputCostRows}
-              standards={standards.filter((s) => s.costSide === 'OutputSide')}
+              standards={standardsFor('OutputSide')}
               usedStandardIds={new Set(outputCostRows.map((r) => r.c.standardId).filter(Boolean))}
               onAdd={() => addCost('OutputSide')}
               onRemove={removeCost}
               onUpdate={updateCost}
               onPickStandard={applyStandardToCost}
               computeTotal={computeCostTotal}
+              canAdhoc={canAdhoc}
             />
 
             {(totalMainOutputQty > 0 || costs.length > 0) && (
