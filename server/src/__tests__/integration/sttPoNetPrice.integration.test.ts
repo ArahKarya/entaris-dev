@@ -230,4 +230,29 @@ d('STT provisional cost from the net PO price (E5-R8)', () => {
       return [other.id];
     });
   });
+
+  it('a new item (average 0) on a PO line in ton received in kg without a price is refused, not valued at 0', async () => {
+    await inWorld(day('06-20'), async (tx, w) => {
+      const po = await orderPurchase(tx, w, {
+        day: day('06-03'),
+        lines: [{ qty: 10, unit: 'Ton', rate: 6_000_000, discount: 5 }, { qty: 1_000, rate: 6_000, discount: 5 }],
+      });
+      const tonLine = po.items.find((i) => i.unit === 'Ton')!.id;
+      const kgLine = po.items.find((i) => i.unit === 'Kg')!.id;
+
+      await expect(inRouteTx((t) => receiveGoods(t, w, {
+        day: day('06-04'), purchaseOrderId: po.id, lines: [{ qty: 10_000, unit: 'Kg', purchaseOrderItemId: tonLine }],
+      }))).rejects.toThrow(/Harga satuan untuk .* belum ada/);
+      expect(await tx.goodsReceipt.count({ where: { purchaseOrderId: po.id } })).toBe(0);
+      expect(await bookOf(tx, w.item.id)).toMatchObject({ stock: '0.000', value: '0.00' });
+      const ton = await tx.purchaseOrderItem.findUniqueOrThrow({ where: { id: tonLine } });
+      expect(ton.qtyReceived.toFixed(3)).toBe('0.000');
+
+      // The same new item on the PO line in its own unit takes the net PO price.
+      const stt = await receiveGoods(tx, w, {
+        day: day('06-05'), purchaseOrderId: po.id, lines: [{ qty: 1_000, purchaseOrderItemId: kgLine }],
+      });
+      expect(cost(stt.lines[0].lockedUnitCost.toString())).toBe('5700.000000');
+    });
+  });
 });
