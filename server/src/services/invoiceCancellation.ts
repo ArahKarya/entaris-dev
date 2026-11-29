@@ -48,6 +48,43 @@ async function assertLandedCostBacked(tx: Tx, invoice: { id: string; invoiceNumb
   );
 }
 
+/**
+ * Error code (409): the purchase invoice still has a price revision journal from before the value
+ * ledger (no source key) that is not cancelled. Its delta is in the valuation baseline, not in a
+ * Revaluation row, so cancelling would leave that journal moving Persediaan and Hutang for an
+ * invoice that no longer exists (owner decision step 7 #15).
+ */
+export const PI_LEGACY_REVISION_ACTIVE = 'PI_LEGACY_REVISION_ACTIVE';
+
+/**
+ * The narration prefixes the revision code has written for an invoice: 'Revisi harga <no> (' (the
+ * current reviseJournalNarration, also on keyed revisions) and 'Revisi harga <no> —' (before the
+ * value ledger). Both stop after the number, so PI-…-0004 never matches PI-…-00041.
+ */
+const revisionNarrationPrefixes = (invoiceNumber: string): string[] =>
+  [`Revisi harga ${invoiceNumber} (`, `Revisi harga ${invoiceNumber} —`];
+
+/** Refuses (PI_LEGACY_REVISION_ACTIVE) while an unkeyed revision journal of the invoice is active. */
+async function assertNoLegacyRevisionActive(tx: Tx, invoice: { invoiceNumber: string }): Promise<void> {
+  const legacy = await tx.journalEntry.findMany({
+    where: {
+      sourceKey: null,
+      reversedById: null,
+      status: { notIn: ['Cancelled', 'Draft'] },
+      OR: revisionNarrationPrefixes(invoice.invoiceNumber).map((prefix) => ({ narration: { startsWith: prefix } })),
+    },
+    select: { entryNumber: true },
+    orderBy: { entryNumber: 'asc' },
+  });
+  if (legacy.length === 0) return;
+  throw new BusinessError(
+    `Invoice ${invoice.invoiceNumber} masih punya jurnal revisi harga lama (${legacy.map((j) => j.entryNumber).join(', ')}) `
+      + 'dari sebelum buku nilai persediaan, jadi tidak dapat dibatalkan otomatis. Minta akuntan membuat jurnal koreksi.',
+    PI_LEGACY_REVISION_ACTIVE,
+    409,
+  );
+}
+
 /** Error code: a sales invoice with a return that is not cancelled cannot be cancelled. */
 export const INVOICE_HAS_ACTIVE_RETURNS = 'INVOICE_HAS_ACTIVE_RETURNS';
 
@@ -177,7 +214,9 @@ export async function cancelSalesInvoiceInTx(
  * receipt, taken back by its value_delta while the voided journal (JV-<no>, or the revision journal
  * keyed sourceKeys.purchaseRevision) reverses the same amount in inventory. When goods of the item
  * went out since its value entered the book, the value they took differently comes back as a
- * true-up against COGS, and value left at zero stock is swept to COGS (E3-R8). The STTs it bills
+ * true-up against COGS, and value left at zero stock is swept to COGS (E3-R8). An invoice with an
+ * active price revision journal from before the value ledger (no source key) is refused with
+ * PI_LEGACY_REVISION_ACTIVE (409): the accountant corrects it by a journal. The STTs it bills
  * keep their link on the invoice lines (history); their qty_invoiced, billing status and display
  * link are recounted without this invoice (E5-R12), so what it covered can be billed again.
  */
@@ -258,6 +297,7 @@ export async function cancelPurchaseInvoiceInTx(
   );
 
   await assertLandedCostBacked(tx, invoice);
+  await assertNoLegacyRevisionActive(tx, invoice);
 
   // Both types in one pass, newest first: a revision was posted on the book the landed cost left.
   // Reversed (and any true-up journalled) before the voids below lock accounts (lock order).
@@ -271,8 +311,8 @@ export async function cancelPurchaseInvoiceInTx(
   const jvNumber = `JV-${invoice.invoiceNumber}`;
   const mainExisted = await tx.journalEntry.count({ where: { entryNumber: jvNumber } });
   await cancelDocumentJournals(tx, [jvNumber], trail);
-  // Price revisions on the value ledger carry a key (their 'PurchaseRevision' rows are reversed
-  // below). An older revision journal has none and stays: its delta sits in the valuation baseline.
+  // Price revisions on the value ledger carry a key (their 'PurchaseRevision' rows were reversed
+  // above). An older revision journal has none: an active one refused the cancel above.
   const revisionJournals = await tx.journalEntry.findMany({
     where: { status: { not: 'Cancelled' }, sourceKey: { startsWith: purchaseRevisionPrefix(invoice.id) } },
     include: { items: true },

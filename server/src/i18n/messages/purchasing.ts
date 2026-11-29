@@ -131,4 +131,6 @@ export const PURCHASING_MESSAGES: MessageDictionary = {
   "Satu baris STT hanya boleh ditagih oleh satu baris Invoice.": "A goods receipt line can be billed by only one line of an Invoice.",
   "Refaksi hanya boleh pada tagihan penutup, bukan tagihan bertahap.": "A weight deduction (refaksi) is allowed only on a final billing, not on a partial one.",
   "STT {0} adalah backfill otomatis dari Invoice lama dan tidak bisa ditagih lagi.": "Goods receipt {0} was created automatically from an old Invoice and cannot be billed again.",
+  // price variance (E3-R10): services/invoiceCancellation.ts PI_LEGACY_REVISION_ACTIVE
+  "Invoice {0} masih punya jurnal revisi harga lama ({1}) dari sebelum buku nilai persediaan, jadi tidak dapat dibatalkan otomatis. Minta akuntan membuat jurnal koreksi.": "Invoice {0} still has old price revision journals ({1}) from before the inventory value ledger, so it cannot be cancelled automatically. Ask the accountant for a correcting journal.",
 };
