@@ -750,7 +750,7 @@ export async function reviseOutbound(tx: Tx, movementId: string, i: ReviseOutbou
   // Goods handed back that bring stock to exactly 0 with value left: swept with the true-up, refused
   // without it (the same refusal as an exact reversal).
   if (!replay && qtyDelta.gt(0) && next.stock.isZero() && !next.value.isZero()) throw residueAtZero(item.name, next, true);
-  const residue = replay ? replaySweep(item.name, next, i.sweepAtZero === true) : new Decimal(0);
+  const residue = replay ? replaySweep(item.name, next, i.sweepAtZero === true, false) : new Decimal(0);
   // Every guard runs before the first write, as in reverseMovement.
   const period = trueUp.isZero() && residue.isZero() ? null : await sweepPeriod(tx, { userId: i.userId, journalDay: i.journalDay });
 
