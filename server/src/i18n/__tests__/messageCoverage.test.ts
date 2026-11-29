@@ -37,6 +37,7 @@ const IGNORED = new Set<string>([
   'reviseOutbound: movement {0} has no warehouse',
   'reviseOutbound: {0} is not an outbound type',
   // Programming errors of the purchase price variance callers (services/purchasePriceVariance.ts), never reach a client.
+  'postPurchaseVarianceInTx: revaluation moved {0}, expected {1}',
   'splitPriceVariance: stock must be a finite amount',
   'splitPriceVariance: line {0} delta must be an amount of at most 2 decimals',
   'splitPriceVariance: line {0} qtyBasis must be above 0',
