@@ -12,10 +12,17 @@ const MACHINES = [
   { key: 'huller', code: 'DEMO-HULLER', name: 'Mesin Huller 1', idealRatePerHour: 3000 },
   { key: 'polisher', code: 'DEMO-POLISHER', name: 'Mesin Polisher 1', idealRatePerHour: 2500 },
 ] as const;
+// Conversion costs come from master standards (E6-R6): a cost line without one needs the
+// production.cost_adhoc right, which the staff user posting below does not hold.
+const COST_STANDARDS = [
+  { key: 'upah', name: 'Upah giling', rate: 250 },
+  { key: 'listrik', name: 'Listrik mesin', rate: 120 },
+] as const;
 
 interface PlantMasters {
   processIds: string[];
   machines: Record<string, string>;
+  standards: Record<(typeof COST_STANDARDS)[number]['key'], string>;
 }
 
 async function ensureMasters(ctx: DemoContext): Promise<PlantMasters> {
@@ -38,7 +45,15 @@ async function ensureMasters(ctx: DemoContext): Promise<PlantMasters> {
     await ctx.record('machines', data.id);
     machines[m.key] = data.id;
   }
-  return { processIds, machines };
+  const standards = {} as PlantMasters['standards'];
+  for (const c of COST_STANDARDS) {
+    const { data } = await ctx.api.post<{ id: string }>(ctx.admin, '/inventory/production-cost-standards', {
+      name: c.name, costSide: 'InputSide', basis: 'InputQty', defaultRate: c.rate, warehouseId: ctx.warehouses.plant,
+    });
+    await ctx.record('production_cost_standards', data.id);
+    standards[c.key] = data.id;
+  }
+  return { processIds, machines, standards };
 }
 
 function runBody(ctx: DemoContext, masters: PlantMasters, date: Date, paddyKg: number, downtimeMin: number) {
@@ -54,10 +69,9 @@ function runBody(ctx: DemoContext, masters: PlantMasters, date: Date, paddyKg: n
       { itemId: i.berasMedium.id, quantity: Math.round(paddyKg * 0.22), isByProduct: true, unitPrice: i.berasMedium.cost },
       { itemId: i.dedak.id, quantity: Math.round(paddyKg * 0.1), isByProduct: true, unitPrice: i.dedak.cost },
     ],
-    costs: [
-      { description: 'Upah giling', costSide: 'InputSide', basis: 'InputQty', rate: 250 },
-      { description: 'Listrik mesin', costSide: 'InputSide', basis: 'InputQty', rate: 120 },
-    ],
+    costs: COST_STANDARDS.map((c) => ({
+      standardId: masters.standards[c.key], description: c.name, costSide: 'InputSide', basis: 'InputQty', rate: c.rate,
+    })),
     processIds: masters.processIds,
     plannedStart: at(7),
     plannedEnd: at(16),
