@@ -6643,8 +6643,7 @@
       "roles": [
         "Admin",
         "Accountant",
-        "StaffProduksi",
-        "Viewer"
+        "StaffProduksi"
       ],
       "input": {
         "date": "date",

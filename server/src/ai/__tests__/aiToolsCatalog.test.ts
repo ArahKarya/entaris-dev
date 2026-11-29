@@ -10,6 +10,7 @@ import { DENY_RULES, matchDenylist } from '../catalog/denylist';
 import { diffDocs, generateDocs, loadGeneratorInput } from '../catalog/docsGenerator';
 import { loadRegistry } from '../registry';
 import { TOOLSETS } from '../types';
+import { DEFAULT_MATRIX } from '../../constants/modules';
 
 const key = (method: string, p: string) => `${method} ${normalizeHandlerPath(p)}`;
 const handlerKey = (h: string) => {
@@ -31,6 +32,15 @@ describe('katalog tool — registry valid', () => {
     expect(new Set(tools.map((t) => t.name)).size).toBe(tools.length);
     expect(new Set(tools.map((t) => handlerKey(t.handler))).size).toBe(tools.length);
     expect(tools.filter((t) => !t.enabled).map((t) => t.name)).toEqual([]);
+  });
+
+  it('gr_landed_targets hanya ditawarkan ke role yang lolos kedua izin route-nya (goods_receipt + purchase_invoice)', () => {
+    const tool = tools.find((t) => t.name === 'gr_landed_targets');
+    expect(tool).toBeDefined();
+    for (const role of tool!.roles.filter((r) => r !== 'Admin')) {
+      expect(DEFAULT_MATRIX[role]?.goods_receipt, role).toBeDefined();
+      expect(DEFAULT_MATRIX[role]?.purchase_invoice, role).toBeDefined();
+    }
   });
 });
 

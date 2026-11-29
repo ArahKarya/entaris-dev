@@ -264,7 +264,7 @@ Total **517** tool (read 240 · write 165 · critical 112); semuanya aktif secar
 | [`gr_cancel`](pembelian.md#gr_cancel) | pembelian | critical | tidak | Admin, Accountant | `POST /api/goods-receipts/:id/cancel` |
 | [`gr_create`](pembelian.md#gr_create) | pembelian | critical | tidak | Admin, Accountant, StaffProduksi | `POST /api/goods-receipts` |
 | [`gr_get`](pembelian.md#gr_get) | pembelian | read | - | Admin, Accountant, StaffProduksi, Viewer | `GET /api/goods-receipts/:id` |
-| [`gr_landed_targets`](pembelian.md#gr_landed_targets) | pembelian | read | - | Admin, Accountant, StaffProduksi, Viewer | `GET /api/goods-receipts/landed-targets` |
+| [`gr_landed_targets`](pembelian.md#gr_landed_targets) | pembelian | read | - | Admin, Accountant, StaffProduksi | `GET /api/goods-receipts/landed-targets` |
 | [`gr_list`](pembelian.md#gr_list) | pembelian | read | - | Admin, Accountant, StaffProduksi, Viewer | `GET /api/goods-receipts` |
 | [`gr_pending`](pembelian.md#gr_pending) | pembelian | read | - | Admin, Accountant, StaffProduksi, Viewer | `GET /api/goods-receipts/pending` |
 | [`hc_preview`](sistem.md#hc_preview) | sistem | read | - | Admin | `GET /api/health-check/preview/:check` |

@@ -381,7 +381,7 @@ PPN, PPh dan potongan item dilebur ke nilai baris. Hanya baris `isLandedCost` da
 **Ringkasan:** Baris STT dari Supplier mana pun yang bisa menerima biaya perolehan lintas Supplier (mis. ongkos angkut transporter atas gabah petani): STT Submitted, bukan barang titipan Customer, bukan STT legacy, opsional hanya yang diterima pada atau sebelum tanggal Invoice. Dipakai untuk mengisi landedTargets baris isLandedCost di pi_create.
 
 - **Risk / tier:** `read` / Auto
-- **Roles & izin:** Admin, Accountant, StaffProduksi, Viewer (modul `goods_receipt` / `view`)
+- **Roles & izin:** Admin, Accountant, StaffProduksi (modul `goods_receipt` / `view`)
 - **Catatan akses:** Butuh izin lihat modul Penerimaan Barang dan Invoice Pembelian.
 - **Handler:** `GET /api/goods-receipts/landed-targets` (src/routes/goodsReceipts.ts)
 - **Status default:** aktif (dapat dinonaktifkan per tool di Settings → AIRA)
