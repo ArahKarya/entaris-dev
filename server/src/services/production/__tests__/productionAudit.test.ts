@@ -1,5 +1,12 @@
 import { describe, it, expect } from 'vitest';
-import { batchCostFindings, estimateOutputUsed, type BatchCostRow, type CancelledOutputRow } from '../productionAudit';
+import {
+  batchCostFindings,
+  estimateOutputUsed,
+  outputAboveCostFindings,
+  type BatchCostRow,
+  type CancelledOutputRow,
+  type RunCostRow,
+} from '../productionAudit';
 import type { ValueReplayRow } from '../../../utils/weightedAverageReplay';
 
 let seq = 0;
@@ -75,3 +82,31 @@ describe('production output used before a cancel (E6-R10)', () => {
     });
   });
 });
+
+describe('runs valued above their cost (E6-R7)', () => {
+  const run = (over: Partial<RunCostRow>): RunCostRow => ({
+    runId: 'r1', runNumber: 'PR-1', date: new Date('2026-08-01'), hppManualOverride: false,
+    materialValue: '10000000.00', conversionCost: '2000000.0000', outputValue: '12000000.00', byproductValue: '0', ...over,
+  });
+
+  it('lists a run whose outputs carry more than material + conversion, with the excess', () => {
+    const [f, ...rest] = outputAboveCostFindings([run({ outputValue: '15000000.00', hppManualOverride: true })]);
+    expect(rest).toEqual([]);
+    expect(f).toMatchObject({ totalCost: '12000000.00', outputValue: '15000000.00', excess: '3000000.00', nrvAboveCost: false, note: 'manual HPP above the cost' });
+  });
+
+  it('flags by-product NRV above the total cost, and skips runs at or below the cost (rounding included)', () => {
+    const found = outputAboveCostFindings([
+      run({ runId: 'ok' }),
+      run({ runId: 'cent', outputValue: '12000000.004' }),
+      run({ runId: 'below', outputValue: '11000000.00' }),
+      run({ runId: 'nrv', materialValue: '100000.00', conversionCost: 0, outputValue: '200000.00', byproductValue: '200000.00' }),
+      run({ runId: 'typed', outputValue: '12500000.00' }),
+    ]);
+    expect(found.map((f) => [f.runId, f.excess, f.nrvAboveCost, f.note])).toEqual([
+      ['nrv', '100000.00', true, 'by-product NRV above the total cost'],
+      ['typed', '500000.00', false, 'typed output price above the cost'],
+    ]);
+  });
+});
+
