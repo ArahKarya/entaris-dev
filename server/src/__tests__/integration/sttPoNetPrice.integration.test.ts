@@ -8,8 +8,8 @@
  * - STT -> PI at 5.700 (6.000 less 5%): no Revaluation, accrual cleared, AP clean;
  * - STT -> cancel STT: the book is back where it was;
  * - a receipt from the PO into stock below 0 settles the window at 5.700 (PR-6.6);
- * - the PO price applies only in the PO line's unit and to its item (or a PO line without one):
- *   a PO in ton received in kg, or a PO line of another item, values the receipt at the average.
+ * - the PO price applies only in the PO line's unit and to its item (or a PO line without one); since
+ *   PR-7.6b a PO in ton received in kg, or a PO line of another item, is refused outright.
  * Every scenario ends with assertLedgerInvariant (warehouses included). Fiscal year 2132.
  */
 import { describe, it, expect, beforeAll, afterAll, vi } from 'vitest';
@@ -27,6 +27,7 @@ import {
 } from '../helpers/purchaseFlowFixture';
 import { systemAccounts } from '../../services/systemAccounts';
 import { NEGATIVE_STOCK_SETTLE_REFERENCE } from '../../services/inventory/inventoryValueMath';
+import { GR_PO_ITEM_MISMATCH, GR_PO_UNIT_MISMATCH } from '../../services/purchasing/receiptPoCheck';
 
 const state = vi.hoisted(() => ({ tx: null as Tx | null, today: null as string | null }));
 vi.mock('../../lib/prisma', () => ({ prisma: txPrismaProxy(state) }));
@@ -198,7 +199,7 @@ d('STT provisional cost from the net PO price (E5-R8)', () => {
     });
   });
 
-  it('a PO in ton received in kg, or a PO line of another item, stays at the average; a PO line without an item applies', async () => {
+  it('a PO in ton received in kg, or a PO line of another item, is refused (PR-7.6b); a PO line without an item applies', async () => {
     await inWorld(day('05-20'), async (tx, w) => {
       await seedAverage(tx, w);
       const other = await tx.inventoryItem.create({ data: { code: `PF-OTHER-${w.item.id}`, name: 'Gabah lain', unit: 'Kg', isActive: true } });
@@ -213,25 +214,24 @@ d('STT provisional cost from the net PO price (E5-R8)', () => {
       const byUnitOrItem = (unit: string, itemId: string | null) =>
         po.items.find((i) => i.unit === unit && i.inventoryItemId === itemId)!.id;
 
-      const ton = await receiveGoods(tx, w, {
+      // Before PR-7.6b these came in at the average (4.000), never at the PO price; now they are refused.
+      await expect(inRouteTx((t) => receiveGoods(t, w, {
         day: day('05-04'), purchaseOrderId: po.id, lines: [{ qty: 10_000, unit: 'Kg', purchaseOrderItemId: byUnitOrItem('Ton', w.item.id) }],
-      });
-      expect(cost(ton.lines[0].lockedUnitCost.toString())).toBe('4000.000000');
-
-      const otherItem = await receiveGoods(tx, w, {
+      }))).rejects.toMatchObject({ code: GR_PO_UNIT_MISMATCH });
+      await expect(inRouteTx((t) => receiveGoods(t, w, {
         day: day('05-05'), purchaseOrderId: po.id, lines: [{ qty: 100, purchaseOrderItemId: byUnitOrItem('Kg', other.id) }],
-      });
-      expect(cost(otherItem.lines[0].lockedUnitCost.toString())).toBe('4000.000000');
+      }))).rejects.toMatchObject({ code: GR_PO_ITEM_MISMATCH });
 
       const noItem = await receiveGoods(tx, w, {
         day: day('05-06'), purchaseOrderId: po.id, lines: [{ qty: 100, purchaseOrderItemId: byUnitOrItem('Kg', null) }],
       });
       expect(cost(noItem.lines[0].lockedUnitCost.toString())).toBe('5700.000000');
+      expect(await bookOf(tx, w.item.id)).toMatchObject({ stock: '1100.000' });
       return [other.id];
     });
   });
 
-  it('a new item (average 0) on a PO line in ton received in kg without a price is refused, not valued at 0', async () => {
+  it('a new item (average 0) on a PO line in ton received in kg is refused, not valued at 0', async () => {
     await inWorld(day('06-20'), async (tx, w) => {
       const po = await orderPurchase(tx, w, {
         day: day('06-03'),
@@ -242,7 +242,7 @@ d('STT provisional cost from the net PO price (E5-R8)', () => {
 
       await expect(inRouteTx((t) => receiveGoods(t, w, {
         day: day('06-04'), purchaseOrderId: po.id, lines: [{ qty: 10_000, unit: 'Kg', purchaseOrderItemId: tonLine }],
-      }))).rejects.toThrow(/Harga satuan untuk .* belum ada/);
+      }))).rejects.toMatchObject({ code: GR_PO_UNIT_MISMATCH });
       expect(await tx.goodsReceipt.count({ where: { purchaseOrderId: po.id } })).toBe(0);
       expect(await bookOf(tx, w.item.id)).toMatchObject({ stock: '0.000', value: '0.00' });
       const ton = await tx.purchaseOrderItem.findUniqueOrThrow({ where: { id: tonLine } });
