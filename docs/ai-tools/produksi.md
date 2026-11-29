@@ -48,20 +48,23 @@ Saat sebuah run diposting (langsung oleh Admin, atau setelah disetujui):
 3. **HPP terbebani per kg output utama**:
    `(nilai bahan input + biaya sisi input + biaya sisi output - nilai produk samping) / qty output utama`, dengan nilai bahan = nilai yang benar-benar keluar dari buku nilai.
    - Nilai produk samping = qty x NRV (`unitPrice` produk samping **wajib** diisi, >= 0).
-   - Bila pembilang negatif (NRV samping > biaya) HPP dikunci 0 dan dicatat peringatan.
-   - `hppOverride` (>= 0) mengunci HPP per kg secara manual.
-   - `unitPrice` output utama opsional: bila kosong diisi HPP terhitung.
+   - NRV produk samping di atas total biaya (bahan + konversi) ditolak 400 `PRODUCTION_NRV_ABOVE_COST` (belum ada jasa maklon).
+   - `hppOverride` (>= 0) menetapkan HPP per kg secara manual, **paling tinggi sebesar HPP hitungan**; di atasnya 400 `PRODUCTION_HPP_ABOVE_COST`.
+   - `unitPrice` output utama opsional: bila kosong diisi HPP terhitung. Harga yang diketik boleh membagi biaya tidak rata antarhasil utama, tetapi **total nilainya tidak boleh melebihi biaya dikurangi NRV produk samping** (400 `PRODUCTION_PRICE_ABOVE_COST`). Selisih setengah sen per satuan dianggap pembulatan.
+   - HPP manual atau harga output utama yang diketik wajib `hppOverrideReason` (minimal 10 karakter; 400 `PRODUCTION_HPP_REASON_REQUIRED`) dan capability `production.hpp_override` (default Admin) pada user yang menyimpan draft, mengajukan, memposting, atau **menyetujui** (403 `PRODUCTION_HPP_OVERRIDE_FORBIDDEN`). Run seperti ini ditandai `hppManualOverride`. Edit yang mengirim kembali HPP manual dan harga persis seperti tersimpan tidak dicek ulang dan memakai alasan tersimpan. Biarkan kosong bila tidak ada alasan bisnis: sistem menghitungnya.
    - **Basis biaya konversi dalam kg**: `InputQty` = tarif x total kg bahan input, `OutputQty` = tarif x total kg output utama, `Fixed` = nominal. Satuan item dikonversi ke kg (kg/kilogram x1, kuintal x100, ton x1000; mis. 2 Ton + 500 kg = 2.500 kg); baris bersatuan lain (karung, sak, pcs) tidak ikut basis. Biaya `InputQty`/`OutputQty` pada run tanpa baris bersatuan massa di sisi itu ditolak 400 `PRODUCTION_BASIS_NO_MASS`. `qtyBasis` biaya tersimpan dalam kg.
    - **Tarif dari master standar biaya**: baris biaya dengan `standardId` memakai `defaultRate`, `costSide`, dan `basis` standar itu; nilai yang dikirim diabaikan. Standar harus aktif, gudangnya kosong (semua gudang) atau sama dengan gudang produksi, dan itemnya kosong atau ada di run (InputSide: salah satu item input; OutputSide: salah satu output utama); bila tidak, 400 `PRODUCTION_COST_STANDARD_INVALID`. Baris tanpa `standardId` (ad-hoc) hanya untuk pemegang capability `production.cost_adhoc` (default Admin), dicek pada user yang menyimpan draft, mengajukan, memposting, atau **menyetujui** (bukan pembuatnya); tanpa hak 403 `PRODUCTION_COST_ADHOC_FORBIDDEN`. Posting dengan baris ad-hoc dicatat di jejak audit (`PRODUCTION_COST_ADHOC`). Edit run lama: baris biaya yang dikirim kembali persis seperti tersimpan mempertahankan tarif tersimpannya walau standarnya berubah atau dinonaktifkan. Pilih standar dari daftar standar biaya produksi, jangan mengetik tarif sendiri.
 4. **Jurnal** `JV-<nomor run>` (seimbang):
    - DR Persediaan setiap item output (akun item atau 1.4.0; harus akun detail aktif, bila tidak jurnal ditolak ACCOUNT_INACTIVE / ACCOUNT_GROUP) sebesar nilai output;
    - CR Persediaan setiap item input sebesar nilai input;
-   - selisih nilai (output - input) > 0: CR **5.12 Biaya Konversi Dibebankan ke Persediaan** sebesar min(selisih, total biaya konversi), sisanya CR **5.1 HPP Beras** (atau akun COGS); selisih < 0 (rugi produksi): DR 5.1 HPP Beras.
+   - CR **5.12 Biaya Konversi Dibebankan ke Persediaan** (akun role `PRODUCTION_CONVERSION`) **selalu sebesar total biaya konversi**;
+   - DR akun role **`PRODUCTION_VARIANCE`** (Varians Produksi, dipilih akuntan) sebesar kekurangan nilai hasil utama karena HPP manual atau harga diketik di bawah hitungan; tanpa pemetaan role itu run bervarians ditolak `ACCOUNT_MAPPING_MISSING` (run tanpa varians tidak membutuhkannya);
+   - sisa pembulatan ke akun COGS (CR bila lebih, DR bila kurang); run tanpa hasil utama yang nilai produk sampingnya di bawah biaya: selisihnya DR COGS (rugi produksi).
    - Komponen `costs` hanya memengaruhi HPP; **tidak** membuat jurnal biaya sendiri (biaya riil tetap masuk lewat jurnal/invoice).
    - Produksi **tidak** lagi menyelesaikan antrean COGS backfill lama (penjualan yang dulu keluar saat stok minus; keputusan #6): HPP antrean itu tetap sementara sampai diselesaikan akuntan.
 5. **Yield** = kg output utama / kg input x 100 (%), hanya dari baris bersatuan massa (mis. gabah 10.000 kg + karung 400 pcs -> beras 6.500 kg = 65%); disimpan di run dan per baris output utama (kosong untuk baris bukan massa). Bila data mesin/waktu diisi, metrik OEE dihitung per mesin (OEE tetap memakai qty apa adanya). Jumlah pada pengajuan persetujuan produksi = kg input.
 
-Edit run (`prod_run_update`): efek lama dibalik (setiap baris stok persis sebesar nilainya di buku nilai, semua jurnal berawalan `JV-<nomor>` dibatalkan), lalu efek baru diterapkan dengan **nomor run yang sama** dan jurnal revisi `JV-<nomor>-R<n>`; output diterima ulang pada hari edit. Edit yang hanya mengubah header (mesin, shift, catatan, waktu OEE, proses) dan tidak mengubah tanggal, gudang, baris input/output, harga, biaya, atau `hppOverride` tidak membalik apa pun: stok, nilai, dan jurnal tetap. Pembatalan (`prod_run_cancel`): stok dan nilai dibalik persis, jurnal (termasuk revisi) dibatalkan. Bila barang output (juga produk samping bernilai 0) atau input sudah keluar sejak run diposting, keduanya mengoreksi nilai yang ikut keluar otomatis (true-up): satu jurnal `JV-YYYYMM-NNNN` per gerakan yang dibalik, bertanggal hari edit/pembatalan, Persediaan item lawan COGS; sisa nilai saat stok jadi 0 ikut disapu ke COGS. Jurnal itu tidak berawalan `JV-<nomor>`, jadi tidak ikut dibatalkan edit atau pembatalan berikutnya. Keduanya ditolak 400 `PRODUCTION_OUTPUT_USED` (menyebut nomor dokumennya) bila output run sudah dipilih sebagai batch dokumen lain yang aktif, juga lewat bypass stok minus, dan 409 `TRUE_UP_PRE_BASELINE` / `TRUE_UP_UNEXPLAINED` bila koreksinya tidak bisa dihitung otomatis (jurnal manual akuntan). Run lama yang dulu menyelesaikan antrean COGS backfill membalik penyelesaian itu lebih dulu; bila tidak bisa dibalik otomatis (jurnalnya dari sebelum buku nilai, atau barangnya sudah keluar sesudahnya) ditolak 409 `REVERSAL_NEEDS_TRUE_UP` (koreksi lewat jurnal akuntan). Run lama yang dibatalkan/diedit sebelum koreksi ini ada didaftar skrip baca-saja `e6-production-output-used`.
+Edit run (`prod_run_update`): efek lama dibalik (setiap baris stok persis sebesar nilainya di buku nilai, semua jurnal berawalan `JV-<nomor>` dibatalkan), lalu efek baru diterapkan dengan **nomor run yang sama** dan jurnal revisi `JV-<nomor>-R<n>`; output diterima ulang pada hari edit. Edit yang hanya mengubah header (mesin, shift, catatan, waktu OEE, proses) dan tidak mengubah tanggal, gudang, baris input/output, harga, biaya, `hppOverride`, atau alasannya tidak membalik apa pun: stok, nilai, dan jurnal tetap. Pembatalan (`prod_run_cancel`): stok dan nilai dibalik persis, jurnal (termasuk revisi) dibatalkan. Bila barang output (juga produk samping bernilai 0) atau input sudah keluar sejak run diposting, keduanya mengoreksi nilai yang ikut keluar otomatis (true-up): satu jurnal `JV-YYYYMM-NNNN` per gerakan yang dibalik, bertanggal hari edit/pembatalan, Persediaan item lawan COGS; sisa nilai saat stok jadi 0 ikut disapu ke COGS. Jurnal itu tidak berawalan `JV-<nomor>`, jadi tidak ikut dibatalkan edit atau pembatalan berikutnya. Keduanya ditolak 400 `PRODUCTION_OUTPUT_USED` (menyebut nomor dokumennya) bila output run sudah dipilih sebagai batch dokumen lain yang aktif, juga lewat bypass stok minus, dan 409 `TRUE_UP_PRE_BASELINE` / `TRUE_UP_UNEXPLAINED` bila koreksinya tidak bisa dihitung otomatis (jurnal manual akuntan). Run lama yang dulu menyelesaikan antrean COGS backfill membalik penyelesaian itu lebih dulu; bila tidak bisa dibalik otomatis (jurnalnya dari sebelum buku nilai, atau barangnya sudah keluar sesudahnya) ditolak 409 `REVERSAL_NEEDS_TRUE_UP` (koreksi lewat jurnal akuntan). Run lama yang dibatalkan/diedit sebelum koreksi ini ada didaftar skrip baca-saja `e6-production-output-used`.
 
 ### Persetujuan
 
@@ -811,7 +814,8 @@ Edit run (`prod_run_update`): efek lama dibalik (setiap baris stok persis sebesa
 | `costs[].basis` | body | enum: `InputQty`, `OutputQty`, `Fixed` | ya |  |
 | `costs[].rate` | body | `number` | ya | Diabaikan bila standardId diisi (tarif dari standar). Tanpa standardId: tarif ad-hoc, butuh production.cost_adhoc. |
 | `costs[].costAccountId` | body | `uuid` | tidak |  |
-| `hppOverride` | body | `number` | tidak | Opsional: kunci HPP per kg output utama (>= 0). |
+| `hppOverride` | body | `number` | tidak | Opsional: HPP manual per satuan output utama (>= 0), paling tinggi sebesar HPP hitungan sistem (biaya bahan + konversi − NRV produk samping, dibagi qty hasil utama); di atasnya ditolak 400 PRODUCTION_HPP_ABOVE_COST. Selisih di bawah hitungan dijurnal DR akun terpetakan PRODUCTION_VARIANCE. Butuh capability production.hpp_override dan hppOverrideReason. |
+| `hppOverrideReason` | body | `string` | tidak | Alasan HPP manual atau harga hasil utama yang diketik (minimal 10, maksimal 500 karakter); wajib bila hppOverride diisi atau ada harga output utama > 0. Edit yang mengirim kembali HPP manual dan harga persis seperti tersimpan memakai alasan tersimpan. |
 | `processIds` | body | `array<uuid>` | tidak | Daftar UUID proses produksi yang dilalui. |
 | `plannedStart` | body | `date` | tidak | B2 multi-mesin: jendela shift standar (planned production time) & istirahat. |
 | `plannedEnd` | body | `date` | tidak |  |
@@ -889,6 +893,8 @@ Edit run (`prod_run_update`): efek lama dibalik (setiap baris stok persis sebesa
 - 403: tidak berwenang bypass validasi stok
 - 400 PRODUCTION_COST_STANDARD_INVALID: baris biaya menyebut standardId yang tidak ada, tidak aktif, milik gudang lain, atau khusus item yang tidak ada di run (InputSide: item input; OutputSide: hasil utama); pilih standar aktif lewat daftar standar biaya produksi
 - 403 PRODUCTION_COST_ADHOC_FORBIDDEN: baris biaya tanpa standardId (ad-hoc) butuh capability production.cost_adhoc (default hanya Admin) pada user yang menyimpan, mengajukan, atau memposting; pakai standar biaya
+- 400 PRODUCTION_HPP_REASON_REQUIRED: hppOverride atau harga output utama diketik tanpa hppOverrideReason minimal 10 karakter
+- 403 PRODUCTION_HPP_OVERRIDE_FORBIDDEN: hppOverride atau harga output utama diketik butuh capability production.hpp_override (default hanya Admin) pada user yang menyimpan, mengajukan, atau memposting; kosongkan agar dihitung sistem
 
 **Tool terkait:** [`prod_draft_update`](#prod_draft_update), [`prod_draft_post`](#prod_draft_post), [`prod_draft_list`](#prod_draft_list), [`inv_item_batches`](persediaan.md#inv_item_batches)
 
@@ -1082,7 +1088,7 @@ Edit run (`prod_run_update`): efek lama dibalik (setiap baris stok persis sebesa
 
 **Isi hasil:** Bypass: 201 production run yang dibuat. Non-bypass: 202 {pendingApproval:true, request, message}.
 
-**Efek pembukuan/stok:** Cabang bypass: stok input keluar (SM Out, dinilai dari buku nilai persediaan; batch terpilih hanya penelusuran, tidak menentukan nilai) & output masuk (SM In) sebesar nilai baris, termasuk produk samping NRV 0 yang ikut menurunkan rata-rata (antrean COGS backfill lama tidak lagi diselesaikan oleh produksi, keputusan #6), jurnal JV-<runNo>: DR Persediaan output / CR Persediaan input, selisih nilai CR akun terpetakan PRODUCTION_CONVERSION (bawaan 5.12 Biaya Konversi Dibebankan, s.d. total biaya konversi) dan sisanya CR akun terpetakan COGS (HPP); rugi produksi = DR akun COGS. Cabang non-bypass: hanya membuat ApprovalRequest (tanpa efek stok/GL sampai disetujui).
+**Efek pembukuan/stok:** Cabang bypass: stok input keluar (SM Out, dinilai dari buku nilai persediaan; batch terpilih hanya penelusuran, tidak menentukan nilai) & output masuk (SM In) sebesar nilai baris, termasuk produk samping NRV 0 yang ikut menurunkan rata-rata (antrean COGS backfill lama tidak lagi diselesaikan oleh produksi, keputusan #6), jurnal JV-<runNo>: DR Persediaan output / CR Persediaan input, CR akun terpetakan PRODUCTION_CONVERSION (bawaan 5.12 Biaya Konversi Dibebankan) sebesar total biaya konversi, DR akun terpetakan PRODUCTION_VARIANCE sebesar kekurangan nilai bila HPP manual atau harga output utama diketik di bawah hitungan, sisa pembulatan (atau rugi produksi tanpa hasil utama) ke akun terpetakan COGS (HPP). Nilai output tidak pernah melebihi biaya. Cabang non-bypass: hanya membuat ApprovalRequest (tanpa efek stok/GL sampai disetujui).
 
 **Teks konfirmasi:** Posting draft produksi {id} menjadi Data Produksi? Stok, WAC, dan jurnal akan terbentuk (non-Admin: masuk antrian persetujuan).
 
@@ -1099,11 +1105,17 @@ Edit run (`prod_run_update`): efek lama dibalik (setiap baris stok persis sebesa
 - 400: stok input tidak cukup (draft tetap Draft, lastError terisi)
 - 404: draft tidak ditemukan
 - 400 PERIOD_LOCKED: tanggal dokumen pada atau sebelum tanggal kunci periode bulanan (period_lock_get); minta pemegang hak period.lock memundurkan kunci
-- 400 ACCOUNT_MAPPING_MISSING: peran COGS, atau PRODUCTION_CONVERSION saat nilai output melebihi input, belum dipetakan di Akun Sistem; tidak ada jatuhan ke akun lain
+- 400 ACCOUNT_MAPPING_MISSING: peran COGS (sisa pembulatan atau rugi), PRODUCTION_CONVERSION (run dengan biaya konversi), atau PRODUCTION_VARIANCE (run dengan varians) belum dipetakan di Akun Sistem; tidak ada jatuhan ke akun lain
 - 400 MOVEMENT_SOURCE_BATCH_INVALID: batch sumber input ke-N tidak ditemukan, milik item lain, sudah dibatalkan, atau bukan stok masuk; pilih batch masuk aktif item yang sama lewat prod_draft_update lalu posting ulang
-- 400 ACCOUNT_INACTIVE / ACCOUNT_GROUP: akun persediaan item (atau akun INVENTORY bawaan), akun COGS, atau akun PRODUCTION_CONVERSION yang dipakai jurnal tidak aktif atau akun grup; aktifkan akun, ganti akun item, atau petakan peran ke akun detail di Akun Sistem
+- 400 ACCOUNT_INACTIVE / ACCOUNT_GROUP: akun persediaan item (atau akun INVENTORY bawaan), akun COGS, akun PRODUCTION_CONVERSION, atau akun PRODUCTION_VARIANCE yang dipakai jurnal tidak aktif atau akun grup; aktifkan akun, ganti akun item, atau petakan peran ke akun detail di Akun Sistem
 - 400 PRODUCTION_COST_STANDARD_INVALID: baris biaya menyebut standardId yang tidak ada, tidak aktif, milik gudang lain, atau khusus item yang tidak ada di run (InputSide: item input; OutputSide: hasil utama); pilih standar aktif lewat daftar standar biaya produksi (juga saat disetujui, dengan hak penyetuju; pengajuan tetap Pending)
 - 403 PRODUCTION_COST_ADHOC_FORBIDDEN: baris biaya tanpa standardId (ad-hoc) butuh capability production.cost_adhoc (default hanya Admin) pada user yang menyimpan, mengajukan, atau memposting; pakai standar biaya (juga saat disetujui, dengan hak penyetuju; pengajuan tetap Pending)
+- 400 PRODUCTION_HPP_ABOVE_COST: hppOverride di atas HPP hitungan sistem; HPP manual hanya boleh sama atau lebih rendah
+- 400 PRODUCTION_PRICE_ABOVE_COST: total nilai harga output utama yang diketik melebihi biaya produksi dikurangi NRV produk samping
+- 400 PRODUCTION_NRV_ABOVE_COST: NRV produk samping melebihi total biaya produksi (bahan + konversi); turunkan NRV
+- 400 PRODUCTION_HPP_REASON_REQUIRED: hppOverride atau harga output utama diketik tanpa hppOverrideReason minimal 10 karakter
+- 403 PRODUCTION_HPP_OVERRIDE_FORBIDDEN: hppOverride atau harga output utama diketik butuh capability production.hpp_override (default hanya Admin) pada user yang menyimpan, mengajukan, atau memposting; kosongkan agar dihitung sistem
+- 400 ACCOUNT_MAPPING_MISSING: peran PRODUCTION_VARIANCE belum dipetakan di Akun Sistem padahal run punya varians (HPP manual atau harga diketik di bawah hitungan); minta akuntan memetakannya
 
 **Tool terkait:** [`prod_draft_get`](#prod_draft_get), [`prod_run_get`](#prod_run_get), [`prod_run_update`](#prod_run_update)
 
@@ -1146,7 +1158,8 @@ Edit run (`prod_run_update`): efek lama dibalik (setiap baris stok persis sebesa
 | `costs[].basis` | body | enum: `InputQty`, `OutputQty`, `Fixed` | ya |  |
 | `costs[].rate` | body | `number` | ya | Diabaikan bila standardId diisi (tarif dari standar). Tanpa standardId: tarif ad-hoc, butuh production.cost_adhoc. |
 | `costs[].costAccountId` | body | `uuid` | tidak |  |
-| `hppOverride` | body | `number` | tidak | material + costs - byproduct value. |
+| `hppOverride` | body | `number` | tidak | Opsional: HPP manual per satuan output utama (>= 0), paling tinggi sebesar HPP hitungan sistem (biaya bahan + konversi − NRV produk samping, dibagi qty hasil utama); di atasnya ditolak 400 PRODUCTION_HPP_ABOVE_COST. Selisih di bawah hitungan dijurnal DR akun terpetakan PRODUCTION_VARIANCE. Butuh capability production.hpp_override dan hppOverrideReason. |
+| `hppOverrideReason` | body | `string` | tidak | Alasan HPP manual atau harga hasil utama yang diketik (minimal 10, maksimal 500 karakter); wajib bila hppOverride diisi atau ada harga output utama > 0. Edit yang mengirim kembali HPP manual dan harga persis seperti tersimpan memakai alasan tersimpan. |
 | `processIds` | body | `array<uuid>` | tidak | Optional + order-insensitive (multiselect). Empty array = unspecified. |
 | `plannedStart` | body | `date` | tidak | B2 multi-mesin: jendela shift standar (planned production time) & istirahat. |
 | `plannedEnd` | body | `date` | tidak |  |
@@ -1225,6 +1238,8 @@ Edit run (`prod_run_update`): efek lama dibalik (setiap baris stok persis sebesa
 - 400: draft bukan berstatus Draft
 - 400 PRODUCTION_COST_STANDARD_INVALID: baris biaya menyebut standardId yang tidak ada, tidak aktif, milik gudang lain, atau khusus item yang tidak ada di run (InputSide: item input; OutputSide: hasil utama); pilih standar aktif lewat daftar standar biaya produksi
 - 403 PRODUCTION_COST_ADHOC_FORBIDDEN: baris biaya tanpa standardId (ad-hoc) butuh capability production.cost_adhoc (default hanya Admin) pada user yang menyimpan, mengajukan, atau memposting; pakai standar biaya
+- 400 PRODUCTION_HPP_REASON_REQUIRED: hppOverride atau harga output utama diketik tanpa hppOverrideReason minimal 10 karakter
+- 403 PRODUCTION_HPP_OVERRIDE_FORBIDDEN: hppOverride atau harga output utama diketik butuh capability production.hpp_override (default hanya Admin) pada user yang menyimpan, mengajukan, atau memposting; kosongkan agar dihitung sistem
 
 **Tool terkait:** [`prod_draft_get`](#prod_draft_get), [`prod_draft_post`](#prod_draft_post)
 
@@ -1665,7 +1680,8 @@ Edit run (`prod_run_update`): efek lama dibalik (setiap baris stok persis sebesa
 | `costs[].basis` | body | enum: `InputQty`, `OutputQty`, `Fixed` | ya |  |
 | `costs[].rate` | body | `number` | ya | Diabaikan bila standardId diisi (tarif dari standar). Tanpa standardId: tarif ad-hoc, butuh production.cost_adhoc. |
 | `costs[].costAccountId` | body | `uuid` | tidak |  |
-| `hppOverride` | body | `number` | tidak | material + costs - byproduct value. |
+| `hppOverride` | body | `number` | tidak | Opsional: HPP manual per satuan output utama (>= 0), paling tinggi sebesar HPP hitungan sistem (biaya bahan + konversi − NRV produk samping, dibagi qty hasil utama); di atasnya ditolak 400 PRODUCTION_HPP_ABOVE_COST. Selisih di bawah hitungan dijurnal DR akun terpetakan PRODUCTION_VARIANCE. Butuh capability production.hpp_override dan hppOverrideReason. |
+| `hppOverrideReason` | body | `string` | tidak | Alasan HPP manual atau harga hasil utama yang diketik (minimal 10, maksimal 500 karakter); wajib bila hppOverride diisi atau ada harga output utama > 0. Edit yang mengirim kembali HPP manual dan harga persis seperti tersimpan memakai alasan tersimpan. |
 | `processIds` | body | `array<uuid>` | tidak | Optional + order-insensitive (multiselect). Empty array = unspecified. |
 | `plannedStart` | body | `date` | tidak | B2 multi-mesin: jendela shift standar (planned production time) & istirahat. |
 | `plannedEnd` | body | `date` | tidak |  |
@@ -1729,7 +1745,7 @@ Edit run (`prod_run_update`): efek lama dibalik (setiap baris stok persis sebesa
 
 **Isi hasil:** Bypass: run hasil edit (200). Non-bypass: 202 {pendingApproval, request}.
 
-**Efek pembukuan/stok:** Cabang bypass (Admin): stok input/output lama dibalik persis sebesar nilainya di buku nilai persediaan, dengan koreksi nilai otomatis (true-up) bila barangnya sudah keluar sejak run diposting: jurnal JV-YYYYMM-NNNN bertanggal hari edit, Persediaan lawan COGS, tidak ikut dibatalkan edit berikutnya; jurnal lama dibatalkan, stok & jurnal baru diposting (input dinilai dari buku nilai) (JV-<runNo>-R<n>: DR persediaan output / CR persediaan input; selisih ke CR akun terpetakan PRODUCTION_CONVERSION (bawaan 5.12 Biaya Konversi Dibebankan) atau CR/DR akun terpetakan COGS); output diterima ulang pada hari edit, jadi bila barangnya sudah keluar, rata-rata baru mengikuti buku sesudah true-up. Edit yang hanya mengubah header (mesin, shift, catatan, waktu OEE, proses) tanpa mengubah tanggal, gudang, baris input/output, harga, biaya, atau hppOverride tidak membalik apa pun: stok, nilai, dan jurnal JV-<runNo> tetap, hanya header dan OEE yang disimpan. Cabang non-bypass: hanya membuat ApprovalRequest ProductionRunEdit (belum ada efek) - efek terjadi saat disetujui.
+**Efek pembukuan/stok:** Cabang bypass (Admin): stok input/output lama dibalik persis sebesar nilainya di buku nilai persediaan, dengan koreksi nilai otomatis (true-up) bila barangnya sudah keluar sejak run diposting: jurnal JV-YYYYMM-NNNN bertanggal hari edit, Persediaan lawan COGS, tidak ikut dibatalkan edit berikutnya; jurnal lama dibatalkan, stok & jurnal baru diposting (input dinilai dari buku nilai) (JV-<runNo>-R<n>: DR persediaan output / CR persediaan input; CR akun terpetakan PRODUCTION_CONVERSION (bawaan 5.12 Biaya Konversi Dibebankan) sebesar total biaya konversi, DR akun terpetakan PRODUCTION_VARIANCE untuk kekurangan HPP manual/harga diketik, sisa pembulatan CR/DR akun terpetakan COGS); output diterima ulang pada hari edit, jadi bila barangnya sudah keluar, rata-rata baru mengikuti buku sesudah true-up. Edit yang hanya mengubah header (mesin, shift, catatan, waktu OEE, proses) tanpa mengubah tanggal, gudang, baris input/output, harga, biaya, hppOverride, atau alasannya tidak membalik apa pun: stok, nilai, dan jurnal JV-<runNo> tetap, hanya header dan OEE yang disimpan. Cabang non-bypass: hanya membuat ApprovalRequest ProductionRunEdit (belum ada efek) - efek terjadi saat disetujui.
 
 **Teks konfirmasi:** Edit Data Produksi {id}? Stok, WAC, dan jurnal akan direvisi (non-Admin: masuk antrian persetujuan).
 
@@ -1749,7 +1765,7 @@ Edit run (`prod_run_update`): efek lama dibalik (setiap baris stok persis sebesa
 - 400 PERIOD_LOCKED: tanggal dokumen pada atau sebelum tanggal kunci periode bulanan (period_lock_get); minta pemegang hak period.lock memundurkan kunci
 - 400 JOURNAL_ALREADY_REVERSED: salah satu jurnal run sudah dibalik dengan jurnal lain; periksa/batalkan jurnal pembaliknya dulu, tidak ada yang berubah (juga saat disetujui; pengajuan tetap Pending)
 - 400 MOVEMENT_SOURCE_BATCH_INVALID: batch sumber input ke-N tidak ditemukan, milik item lain, sudah dibatalkan, atau bukan stok masuk; pilih batch masuk aktif item yang sama (juga saat disetujui; pengajuan tetap Pending)
-- 400 ACCOUNT_INACTIVE / ACCOUNT_GROUP: akun persediaan item (atau akun INVENTORY bawaan), akun COGS, atau akun PRODUCTION_CONVERSION yang dipakai jurnal revisi tidak aktif atau akun grup; aktifkan akun, ganti akun item, atau petakan peran ke akun detail di Akun Sistem (juga saat disetujui; pengajuan tetap Pending)
+- 400 ACCOUNT_INACTIVE / ACCOUNT_GROUP: akun persediaan item (atau akun INVENTORY bawaan), akun COGS, akun PRODUCTION_CONVERSION, atau akun PRODUCTION_VARIANCE yang dipakai jurnal revisi tidak aktif atau akun grup; aktifkan akun, ganti akun item, atau petakan peran ke akun detail di Akun Sistem (juga saat disetujui; pengajuan tetap Pending)
 - 400 PRODUCTION_OUTPUT_USED: output run ini sudah dipilih sebagai batch (sourceMovementId) oleh dokumen lain yang aktif; pesan menyebut nomor dokumennya, batalkan dokumen itu dulu (juga saat disetujui; pengajuan tetap Pending)
 - 409 TRUE_UP_PRE_BASELINE: gerakan stok run ini dicatat sebelum buku nilai dirilis (termasuk nilai awalnya, walau bertanggal sesudahnya) dan barangnya sudah ikut keluar; edit ditolak, koreksi nilainya lewat jurnal manual akuntan (juga saat disetujui; pengajuan tetap Pending)
 - 409 TRUE_UP_UNEXPLAINED: riwayat gerakan stok item tidak menjelaskan stok dan nilainya saat ini, atau tanpa gerakan run ini barang yang keluar sesudahnya melebihi stok (stok minus); koreksi nilai tidak bisa dihitung otomatis, hubungi akuntan (juga saat disetujui; pengajuan tetap Pending)
@@ -1757,6 +1773,12 @@ Edit run (`prod_run_update`): efek lama dibalik (setiap baris stok persis sebesa
 - 409 REVERSAL_NEEDS_TRUE_UP: penyelesaian HPP menyusul lama (antrean COGS backfill) yang dipicu run ini tidak bisa dibalik otomatis (jurnalnya dari sebelum buku nilai, atau barang item itu sudah keluar sesudahnya); koreksi lewat jurnal akuntan (juga saat disetujui; pengajuan tetap Pending)
 - 400 PRODUCTION_COST_STANDARD_INVALID: baris biaya menyebut standardId yang tidak ada, tidak aktif, milik gudang lain, atau khusus item yang tidak ada di run (InputSide: item input; OutputSide: hasil utama); pilih standar aktif lewat daftar standar biaya produksi (juga saat disetujui, dengan hak penyetuju; pengajuan tetap Pending)
 - 403 PRODUCTION_COST_ADHOC_FORBIDDEN: baris biaya tanpa standardId (ad-hoc) butuh capability production.cost_adhoc (default hanya Admin) pada user yang menyimpan, mengajukan, atau memposting; pakai standar biaya (juga saat disetujui, dengan hak penyetuju; pengajuan tetap Pending)
+- 400 PRODUCTION_HPP_REASON_REQUIRED: hppOverride atau harga output utama diketik tanpa hppOverrideReason minimal 10 karakter
+- 403 PRODUCTION_HPP_OVERRIDE_FORBIDDEN: hppOverride atau harga output utama diketik butuh capability production.hpp_override (default hanya Admin) pada user yang menyimpan, mengajukan, atau memposting; kosongkan agar dihitung sistem
+- 400 PRODUCTION_HPP_ABOVE_COST: hppOverride di atas HPP hitungan sistem; HPP manual hanya boleh sama atau lebih rendah
+- 400 PRODUCTION_PRICE_ABOVE_COST: total nilai harga output utama yang diketik melebihi biaya produksi dikurangi NRV produk samping
+- 400 PRODUCTION_NRV_ABOVE_COST: NRV produk samping melebihi total biaya produksi (bahan + konversi); turunkan NRV
+- 400 ACCOUNT_MAPPING_MISSING: peran PRODUCTION_VARIANCE belum dipetakan di Akun Sistem padahal run punya varians (HPP manual atau harga diketik di bawah hitungan); minta akuntan memetakannya
 
 **Tool terkait:** [`prod_run_get`](#prod_run_get), [`prod_run_cancel`](#prod_run_cancel)
 
