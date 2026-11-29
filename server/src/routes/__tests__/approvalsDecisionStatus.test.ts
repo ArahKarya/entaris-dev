@@ -10,7 +10,7 @@ const { decide, findUnique, applyResubmit } = vi.hoisted(() => {
   return { decide: vi.fn(), findUnique: vi.fn(), applyResubmit: vi.fn() };
 });
 // inventoryItem: the resubmit amount reads the units of the payload's items (Σ input kg, E6-R5).
-vi.mock('../../lib/prisma', () => ({ prisma: { approvalRequest: { findUnique }, inventoryItem: { findMany: async () => [{ id: 'in-1', unit: 'Kg' }, { id: 'out-1', unit: 'Kg' }] } } }));
+vi.mock('../../lib/prisma', () => ({ prisma: { approvalRequest: { findUnique }, inventoryItem: { findMany: async () => [{ id: 'in-1', unit: 'kg' }, { id: 'out-1', unit: 'kg' }] } } }));
 vi.mock('../../lib/logger', () => ({ logger: { info: vi.fn(), warn: vi.fn(), error: vi.fn() } }));
 vi.mock('../../services/permissionService', () => ({
   hasCap: async (_role: string, cap: string) => cap === 'approval.decide',
