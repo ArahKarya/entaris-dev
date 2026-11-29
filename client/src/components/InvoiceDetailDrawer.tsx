@@ -35,6 +35,8 @@ import { InvoiceSummary } from './invoice-detail/InvoiceSummary';
 import { InvoiceMarginAnalysis } from './invoice-detail/InvoiceMarginAnalysis';
 import { InvoicePaymentTimeline, type PaymentTimelineEntry } from './invoice-detail/InvoicePaymentTimeline';
 import { InvoiceRevisePriceDialog } from './invoice-detail/InvoiceRevisePriceDialog';
+import { InvoiceRevisionHistory } from './invoice-detail/InvoiceRevisionHistory';
+import { useInvoiceRevise } from './invoice-detail/useInvoiceRevise';
 
 interface Props {
   type: 'sales' | 'purchase';
@@ -46,6 +48,9 @@ interface Props {
    */
   onEditFull?: (invoice: any) => void;
 }
+
+/** Stable empty line list while the invoice loads (the revise hook memoizes on it). */
+const NO_ITEMS: never[] = [];
 
 const InvoiceDetailDrawer: React.FC<Props> = ({ type, invoiceId, onClose, onEditFull }) => {
   const { t } = useTranslation('sales');
@@ -67,9 +72,6 @@ const InvoiceDetailDrawer: React.FC<Props> = ({ type, invoiceId, onClose, onEdit
   const [editTerms, setEditTerms] = useState('');
   const [createDOOpen, setCreateDOOpen] = useState(false);
   const [isMerging, setIsMerging] = useState(false);
-  const [reviseOpen, setReviseOpen] = useState(false);
-  const [reviseRates, setReviseRates] = useState<Record<string, string>>({});
-  const [reviseReason, setReviseReason] = useState('');
   const endpoint = isSales ? '/sales/invoices' : '/purchase/invoices';
   const pendingRevise = usePendingApproval('PurchaseInvoiceRevisePrice', isSales ? null : invoiceId);
   const canHaveAttachments = type === 'purchase' || type === 'sales';
@@ -147,54 +149,6 @@ const InvoiceDetailDrawer: React.FC<Props> = ({ type, invoiceId, onClose, onEdit
     onError: (err: any) => toast.error(err.response?.data?.error || t('invoiceDetailDrawer.toast.updateFailed')),
   });
 
-  const reviseMutation = useMutation({
-    mutationFn: (payload: { lines: { itemId: string; newRate: number }[]; reason: string }) =>
-      api.post(`${endpoint}/${invoiceId}/revise-price`, payload),
-    onSuccess: (res) => {
-      if (res.data?.pendingApproval) {
-        // Belum diterapkan: hanya diantrekan → tanpa update optimistis.
-        queryClient.invalidateQueries({ queryKey: ['approval-pending', 'PurchaseInvoiceRevisePrice', invoiceId] });
-        queryClient.invalidateQueries({ queryKey: ['approval-requests'] });
-        toast.success(t('invoiceDetailDrawer.toast.sentForApproval'));
-        setReviseOpen(false);
-        setReviseRates({});
-        setReviseReason('');
-        return;
-      }
-      queryClient.invalidateQueries({ queryKey: ['purchase-invoice-detail', invoiceId] });
-      queryClient.invalidateQueries({ queryKey: ['purchase-invoices'] });
-      queryClient.invalidateQueries({ queryKey: ['inventory-items'] });
-      queryClient.invalidateQueries({ queryKey: ['stock-movements'] });
-      toast.success(t('invoiceDetailDrawer.toast.priceRevised'));
-      setReviseOpen(false);
-      setReviseRates({});
-      setReviseReason('');
-    },
-    onError: (err: any) => toast.error(err.response?.data?.error || t('invoiceDetailDrawer.toast.reviseFailed')),
-  });
-
-  const submitRevise = () => {
-    const lines = items
-      .map((it: any) => {
-        const raw = reviseRates[it.id];
-        if (raw === undefined || raw === '') return null;
-        const newRate = Number(raw);
-        if (!Number.isFinite(newRate) || newRate < 0) return null;
-        if (newRate === Number(it.rate)) return null; // tak berubah
-        return { itemId: it.id, newRate };
-      })
-      .filter(Boolean) as { itemId: string; newRate: number }[];
-    if (lines.length === 0) {
-      toast.error(t('invoiceDetailDrawer.toast.noPriceChanged'));
-      return;
-    }
-    if (reviseReason.trim().length < 10) {
-      toast.error(t('invoiceDetailDrawer.toast.reasonTooShort'));
-      return;
-    }
-    reviseMutation.mutate({ lines, reason: reviseReason.trim() });
-  };
-
   const attachmentRefType = isSales ? 'sales_invoice' : 'purchase_invoice';
   const { data: attachments = [] } = useQuery({
     queryKey: ['invoice-attachments', attachmentRefType, invoiceId],
@@ -243,6 +197,8 @@ const InvoiceDetailDrawer: React.FC<Props> = ({ type, invoiceId, onClose, onEdit
     staleTime: 0,
   });
   const paymentAttachments = relatedAttachments?.payments ?? [];
+
+  const revise = useInvoiceRevise(isSales ? null : invoiceId, invoice?.items ?? NO_ITEMS);
 
   if (!invoiceId) return null;
 
@@ -387,15 +343,6 @@ const InvoiceDetailDrawer: React.FC<Props> = ({ type, invoiceId, onClose, onEdit
   const showMergedPdf = canHaveAttachments && mergedCount > 0;
   const footBtn = 'max-sm:h-11';
 
-  const openRevise = () => {
-    // Prefill dengan harga sekarang.
-    const init: Record<string, string> = {};
-    items.forEach((it: any) => { init[it.id] = String(Number(it.rate)); });
-    setReviseRates(init);
-    setReviseReason('');
-    setReviseOpen(true);
-  };
-
   return (
     <>
       <Sheet open onOpenChange={(open) => !open && onClose()}>
@@ -462,6 +409,13 @@ const InvoiceDetailDrawer: React.FC<Props> = ({ type, invoiceId, onClose, onEdit
                 {!isSales && invoice?.match && (
                   <div className="border-b border-border px-6 py-4">
                     <ThreeWayMatchPanel match={invoice.match} />
+                  </div>
+                )}
+
+                {/* Price revision history (purchase only; `revisions` on GET /:id) */}
+                {!isSales && invoice?.revisions?.length > 0 && (
+                  <div className="border-b border-border px-6 py-4">
+                    <InvoiceRevisionHistory revisions={invoice.revisions} />
                   </div>
                 )}
 
@@ -580,7 +534,7 @@ const InvoiceDetailDrawer: React.FC<Props> = ({ type, invoiceId, onClose, onEdit
                   </Button>
                 )}
                 {!isSales && invoice.status !== 'Cancelled' && invoice.status !== 'Draft' && (
-                  <Button variant="outline" className={footBtn} onClick={openRevise} disabled={!!pendingRevise} title={pendingRevise ? t('invoiceDetailDrawer.awaitingApproval') : t('invoiceDetailDrawer.revisePriceTitle')}>
+                  <Button variant="outline" className={footBtn} onClick={revise.openRevise} disabled={!!pendingRevise} title={pendingRevise ? t('invoiceDetailDrawer.awaitingApproval') : t('invoiceDetailDrawer.revisePriceTitle')}>
                     {t('invoiceDetailDrawer.revisePrice')}
                   </Button>
                 )}
@@ -649,18 +603,7 @@ const InvoiceDetailDrawer: React.FC<Props> = ({ type, invoiceId, onClose, onEdit
 
       {/* Revisi Harga (purchase only) */}
       {!isSales && invoice && (
-        <InvoiceRevisePriceDialog
-          open={reviseOpen}
-          onClose={() => setReviseOpen(false)}
-          invoice={invoice}
-          items={items}
-          rates={reviseRates}
-          onRateChange={(itemId, value) => setReviseRates((p) => ({ ...p, [itemId]: value }))}
-          reason={reviseReason}
-          onReasonChange={setReviseReason}
-          pending={reviseMutation.isPending}
-          onSubmit={submitRevise}
-        />
+        <InvoiceRevisePriceDialog invoice={invoice} items={items} state={revise} />
       )}
 
       <ConfirmDialog
