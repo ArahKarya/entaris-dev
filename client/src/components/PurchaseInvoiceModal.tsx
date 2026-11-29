@@ -315,6 +315,7 @@ const PurchaseInvoiceModal: React.FC<PurchaseInvoiceModalProps> = ({ isOpen, onC
     timbanganDiterima: i.timbanganDiterima,
     rate: i.rate,
     discount: i.discount,
+    potonganItem: i.potonganItem,
     goodsReceiptItemId: i.goodsReceiptItemId,
   }));
   const matchQuery = useMatchPreview(isOpen ? matchItems : null);

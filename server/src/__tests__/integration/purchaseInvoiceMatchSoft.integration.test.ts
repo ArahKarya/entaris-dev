@@ -9,6 +9,8 @@
  *   approving without a note -> 400 PI_MATCH_APPROVAL_NOTE_REQUIRED and the request stays Pending;
  *   with a note it posts and the note is the reason, the approver the one who gave it;
  * - a price below the PO (5.700) or within tolerance (5.900) posts without a reason;
+ * - the invoice price is the DPP per paid kg: 6.300 with a potonganItem of Rp 3.000.000 on 10.000 kg
+ *   is 6.000 and posts without a reason; a PO line priced 0 has no price to compare (as on the STT);
  * - a second invoice on a PO line already billed in full (a second STT received past the PO with a
  *   reason) is held without a reason; the preview counts the other invoice, and the invoice detail
  *   does not count itself twice.
@@ -195,6 +197,36 @@ d('purchase invoice soft match rules (E5-R11)', () => {
       expect(withinRow.matchOverrideReason).toBeNull();
       expect((withinRow.matchStatus as unknown as MatchSnapshot).status).toBe('match');
       expect(po.id).not.toBe(po2.id);
+      await assertApClean(tx, [w.supplierA.id]);
+    });
+  });
+
+  it('compares the DPP per paid kg after potonganItem, and skips the price of a PO line priced 0', async () => {
+    await inWorld(async (tx, w) => {
+      const admin = await createCapUser(tx, ['approval.bypass']);
+      const { line } = await orderAndReceive(tx, w);
+      const lines = [{ goodsReceiptItemId: line.id, qty: 10_000, rate: 6_300, potonganItem: 3_000_000 }];
+      const preview = await callRoute(purchaseRouter, 'post', '/match-preview', { body: { items: invoicePayload(w, { day: day('03-05'), lines }).items }, ...admin });
+      expect(preview.status).toBe(200);
+      expect(preview.body.lines[0]).toMatchObject({ invoiceUnitPrice: 6000, poUnitPrice: 6000, status: 'match' });
+      const net = await postPi(admin, invoicePayload(w, { day: day('03-05'), lines }));
+      expect(net.status).toBe(201);
+      const netRow = await tx.purchaseInvoice.findUniqueOrThrow({ where: { id: net.body.id } });
+      expect(netRow.matchOverrideReason).toBeNull();
+      expect((netRow.matchStatus as unknown as MatchSnapshot).status).toBe('match');
+
+      const unpriced = await orderPurchase(tx, w, { day: day('03-06'), lines: [{ qty: 1_000, rate: 0 }] });
+      const stt = await receiveGoods(tx, w, {
+        day: day('03-06'), purchaseOrderId: unpriced.id,
+        lines: [{ qty: 1_000, lockedUnitCost: 4_000, purchaseOrderItemId: unpriced.items[0].id }],
+      });
+      const free = await postPi(admin, invoicePayload(w, { day: day('03-07'), lines: [{ goodsReceiptItemId: stt.lines[0].id, qty: 1_000, rate: 5_000 }] }));
+      expect(free.status).toBe(201);
+      const freeRow = await tx.purchaseInvoice.findUniqueOrThrow({ where: { id: free.body.id } });
+      expect(freeRow.matchOverrideReason).toBeNull();
+      const snap = freeRow.matchStatus as unknown as MatchSnapshot;
+      expect(snap.variances).toEqual([]);
+      expect(snap.lines[0]).toMatchObject({ poUnitPrice: null, status: 'match' });
       await assertApClean(tx, [w.supplierA.id]);
     });
   });

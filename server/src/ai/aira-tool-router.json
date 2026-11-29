@@ -2028,7 +2028,7 @@
       "output": {
         "data": "object"
       },
-      "outputSummary": "Daftar STT sumber per baris + lampiran terkait. Untuk Invoice Pembelian juga piTotals { subtotal, potonganItem, biayaLain, grandTotal, headerPotonganMismatch } dengan rumus posting (null untuk tipe lain atau payload tidak valid); headerPotonganMismatch=true berarti approve akan ditolak, minta revisi.",
+      "outputSummary": "Daftar STT sumber per baris + lampiran terkait. Untuk Invoice Pembelian juga piTotals { subtotal, potonganItem, biayaLain, grandTotal, headerPotonganMismatch } dengan rumus posting (null untuk tipe lain atau payload tidak valid); headerPotonganMismatch=true berarti approve akan ditolak, minta revisi. Untuk Invoice Pembelian dengan baris tertaut STT juga piMatch { match, variances, noteRequired, minNoteLength }: variances = pelanggaran aturan lunak (harga bersih di atas harga PO bersih + 2%, atau baris PO tertagih melebihi qty PO bersama Invoice aktif lain); noteRequired=true berarti appr_approve wajib membawa notes minimal minNoteLength karakter sebagai alasan (null tanpa baris tertaut STT).",
       "handler": "GET /api/approvals/requests/:id/context",
       "permAction": "view",
       "enabled": true,
@@ -16374,7 +16374,7 @@
       "group": "Akuntansi",
       "toolset": "persetujuan",
       "module": "approvals",
-      "desc": "Menyetujui pengajuan Pending dan MENJALANKAN dokumennya dari payload dengan pengaju sebagai pembuat: dokumen baru dibuat saat ini (approve-before-effect). Catatan opsional (notes).",
+      "desc": "Menyetujui pengajuan Pending dan MENJALANKAN dokumennya dari payload dengan pengaju sebagai pembuat: dokumen baru dibuat saat ini (approve-before-effect). Catatan (notes) opsional, kecuali Invoice Pembelian yang melanggar aturan lunak pencocokan (appr_request_context: piMatch.noteRequired): notes wajib minimal 10 karakter dan menjadi matchOverrideReason Invoice.",
       "risk": "critical",
       "roles": [
         "Admin"
@@ -16396,7 +16396,7 @@
           "in": "body",
           "type": "string",
           "required": false,
-          "description": "Catatan persetujuan."
+          "description": "Catatan persetujuan. Wajib (minimal 10 karakter) bila pengajuan PurchaseInvoice melanggar aturan lunak pencocokan (piMatch.noteRequired di appr_request_context); menjadi matchOverrideReason Invoice."
         }
       ],
       "output": {
@@ -16422,6 +16422,7 @@
         "400: Pengajuan sudah diproses (tanpa code; hanya pengajuan ai_tool:* yang kalah klaim dari persetujuan bersamaan, belum memakai STALE_STATUS); tidak ada efek, muat ulang pengajuan",
         "400: gagal eksekusi dokumen (mis. stok tidak cukup, periode ditutup)",
         "400 PERIOD_CLOSED: eksekusi ditolak karena tahun buku tertutup; pengajuan tetap Pending",
+        "400 PI_MATCH_APPROVAL_NOTE_REQUIRED: Invoice Pembelian melanggar aturan lunak pencocokan (harga di atas PO + 2% atau over-billing baris PO) dan notes kosong atau kurang dari 10 karakter; ulangi dengan notes berisi alasan, pengajuan tetap Pending",
         "400 PERIOD_LOCKED: eksekusi ditolak karena tanggal dokumen ada di periode yang dikunci; pengajuan tetap Pending",
         "400 JOURNAL_ALREADY_REVERSED: eksekusi ProductionRunEdit ditolak karena salah satu jurnal run sudah dibalik dengan jurnal lain; periksa/batalkan jurnal pembaliknya dulu, pengajuan tetap Pending",
         "400 MOVEMENT_SOURCE_BATCH_INVALID: eksekusi ProductionRun/ProductionRunEdit ditolak karena batch sumber input ke-N tidak ditemukan, milik item lain, sudah dibatalkan, atau bukan stok masuk; minta pengaju memilih batch masuk aktif item yang sama, pengajuan tetap Pending",
@@ -25555,7 +25556,7 @@
       "group": "Pembelian",
       "toolset": "pembelian",
       "module": "purchase_invoice",
-      "desc": "Pratinjau three-way match (PO - STT - faktur) untuk baris faktur yang belum disimpan; tidak menyimpan apa pun. Over-billing dihitung per baris PO bersama qty Invoice aktif lain (otherBilledQty). Aturan keras berlaku saat pi_create: barang, gudang dan satuan baris bertaut STT harus sama dengan STT, dan qty tidak boleh melebihi sisa STT yang belum ditagih (400 PI_LINE_STT_MISMATCH / PI_QTY_OVER_RECEIPT). Aturan lunak: harga bersih di atas harga PO bersih + 2% atau baris PO tertagih melebihi qty PO (overOrderedQty) butuh matchOverrideReason (role bypass, 400 PI_MATCH_OVERRIDE_REQUIRED) atau catatan penyetuju (non-bypass); harga di bawah PO dan qty di bawah STT hanya ditandai.",
+      "desc": "Pratinjau three-way match (PO - STT - faktur) untuk baris faktur yang belum disimpan; tidak menyimpan apa pun. Over-billing dihitung per baris PO bersama qty Invoice aktif lain (otherBilledQty). Aturan keras berlaku saat pi_create: barang, gudang dan satuan baris bertaut STT harus sama dengan STT, dan qty tidak boleh melebihi sisa STT yang belum ditagih (400 PI_LINE_STT_MISMATCH / PI_QTY_OVER_RECEIPT). Aturan lunak: harga bersih di atas harga PO bersih + 2% atau baris PO tertagih melebihi qty PO (overOrderedQty) butuh matchOverrideReason (role bypass, 400 PI_MATCH_OVERRIDE_REQUIRED) atau catatan penyetuju (non-bypass); harga di bawah PO dan qty di bawah STT hanya ditandai. Baris PO tanpa harga bersih positif tidak dibandingkan harganya; baris STT yang satuannya beda dengan baris PO-nya (STT lama) hanya dicocokkan dengan STT.",
       "risk": "read",
       "roles": [
         "Admin",
@@ -25609,13 +25610,19 @@
               "required": false
             },
             {
+              "name": "potonganItem",
+              "in": "body",
+              "type": "number",
+              "required": false
+            },
+            {
               "name": "goodsReceiptItemId",
               "in": "body",
               "type": "uuid",
               "required": false
             }
           ],
-          "description": "Baris faktur: quantity, rate wajib; itemName, unit, timbanganDiterima, discount, goodsReceiptItemId opsional (maksimum 500)."
+          "description": "Baris faktur: quantity, rate wajib; itemName, unit, timbanganDiterima, discount, potonganItem, goodsReceiptItemId opsional (maksimum 500). Harga yang dibandingkan dengan PO = DPP per qty dibayar (harga setelah diskon dikurangi potonganItem/qty)."
         }
       ],
       "output": {

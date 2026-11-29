@@ -136,6 +136,8 @@ export interface InvoiceLineInput {
   qty: number;
   rate: number;
   discount?: number;
+  /** Rupiah off the line's DPP; not sent when undefined. */
+  potonganItem?: number;
   /** Default the world's item / warehouse; null = sent without one (the service takes the STT's). */
   itemId?: string | null;
   warehouseId?: string | null;
@@ -152,6 +154,7 @@ export function invoicePayload(w: PurchaseFlowWorld, input: { day: string; lines
       inventoryItemId: l.itemId === undefined ? w.item.id : l.itemId,
       warehouseId: l.warehouseId === undefined ? w.warehouse.id : l.warehouseId,
       quantity: l.qty, unit: l.unit ?? w.item.unit, rate: l.rate, discount: l.discount ?? 0, taxPct: 0, pphPct: 0,
+      ...(l.potonganItem === undefined ? {} : { potonganItem: l.potonganItem }),
       goodsReceiptItemId: l.goodsReceiptItemId,
     })),
   };

@@ -53,6 +53,7 @@ export interface MatchItemPayload {
   timbanganDiterima?: number | null;
   rate: number;
   discount?: number | null;
+  potonganItem?: number | null;
   goodsReceiptItemId?: string | null;
 }
 

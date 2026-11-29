@@ -107,6 +107,7 @@ const MatchPreviewSchema = z.object({
         timbanganDiterima: z.coerce.number().min(0).nullable().optional(),
         rate: z.coerce.number(),
         discount: z.coerce.number().min(0).max(100).nullable().optional(),
+        potonganItem: z.coerce.number().min(0).nullable().optional(),
         goodsReceiptItemId: z.string().uuid().nullable().optional(),
       }),
     )
