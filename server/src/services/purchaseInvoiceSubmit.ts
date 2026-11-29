@@ -115,7 +115,11 @@ export async function submitPurchaseInvoiceInTx(
       ORDER BY id FOR UPDATE`;
     const sttItems = await tx.goodsReceiptItem.findMany({
       where: { id: { in: sttItemIds } },
-      include: { goodsReceipt: true, invoiceItem: { select: { id: true } } },
+      include: {
+        goodsReceipt: true,
+        // One active invoice line per STT line until partial billing (E5-R12) is written.
+        invoiceItems: { where: { purchaseInvoice: { status: { not: 'Cancelled' } } }, select: { id: true }, take: 1 },
+      },
     });
     for (const grItem of sttItems) {
       if (grItem.goodsReceipt.status === 'Cancelled') {
@@ -131,7 +135,7 @@ export async function submitPurchaseInvoiceInTx(
           `Supplier baris dari STT ${grItem.goodsReceipt.sttNumber} berbeda dengan supplier invoice.`,
         );
       }
-      if (grItem.invoiceItem) {
+      if (grItem.invoiceItems.length > 0) {
         throw new BusinessError(
           `Baris STT ${grItem.goodsReceipt.sttNumber} sudah di-invoice sebelumnya.`,
         );

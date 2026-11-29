@@ -143,14 +143,20 @@ router.get('/requests/:id/context', async (req: AuthRequest, res) => {
       select: {
         id: true, description: true, quantity: true, unit: true, lockedUnitCost: true, itemName: true,
         goodsReceipt: { select: { id: true, sttNumber: true, date: true, nomorMobil: true, driverName: true, status: true } },
-        invoiceItem: { select: { purchaseInvoice: { select: { invoiceNumber: true, status: true } } } },
+        // The first active invoice line (an STT line may have several since E5-R12).
+        invoiceItems: {
+          where: { purchaseInvoice: { status: { not: 'Cancelled' } } },
+          select: { purchaseInvoice: { select: { invoiceNumber: true, status: true } } },
+          orderBy: { purchaseInvoice: { invoiceNumber: 'asc' } },
+          take: 1,
+        },
       },
     });
     const sttLines: Record<string, any> = {};
     const sttMap = new Map<string, any>();
     for (const g of gris) {
       const gr: any = g.goodsReceipt;
-      const inv: any = (g as any).invoiceItem?.purchaseInvoice;
+      const inv: any = (g as any).invoiceItems[0]?.purchaseInvoice;
       sttLines[g.id] = {
         sttNumber: gr?.sttNumber, goodsReceiptId: gr?.id, description: g.description,
         sttDate: gr?.date, sttStatus: gr?.status,

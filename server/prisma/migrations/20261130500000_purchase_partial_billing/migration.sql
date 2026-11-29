@@ -1,0 +1,150 @@
+-- E5-R12 (PR-7.9a): partial billing of STT lines (plan step 7 §2.4). Schema and the data the next
+-- PR (7.9b) needs before an STT line can be billed by more than one invoice. No posting changes
+-- here: the submit still refuses a second invoice line on an STT line.
+--   purchase_invoice_items.is_final_billing     the line closed what was left of its STT line;
+--   purchase_invoice_items.receipt_qty_covered  the physical STT quantity the line closes;
+--   purchase_invoice_items.accrual_reversed     the ACCRUED_PAYABLE (2.2.3) amount the line reversed;
+--   goods_receipt_items.qty_invoiced            Σ receipt_qty_covered of its active invoice lines;
+--   goods_receipt_items.qty_returned_unbilled   quantity returned straight from the STT, unbilled;
+--   goods_receipt_items.accrual_returned        the 2.2.3 amount that return took back;
+--   goods_receipts.billing_status               Unbilled / Partial / Billed, from its lines.
+-- The two return columns stay 0 until the purchase return (PR-7.12a2) writes them. The unique
+-- constraint on purchase_invoice_items.goods_receipt_item_id becomes a plain index (1 STT line : N
+-- invoice lines).
+--
+-- goods_receipts, goods_receipt_items and purchase_invoice_items.goods_receipt_item_id (with its
+-- unique constraint, 20260517_add_po_stt_grbpb.sql) come from loose SQL, which runs after this
+-- folder: on a fresh database they are not there yet, so their steps check information_schema and
+-- 20261130500000_purchase_partial_billing_loose.sql repeats them right after the loose file that
+-- creates them (it drops the unique constraint that file just added).
+--
+-- The data part between the purchase-partial-billing-data markers is read by
+-- purchaseBillingMigration.integration.test.ts. Keep it a single DO block and safe to run again: it
+-- only fills invoice lines without receipt_qty_covered and recomputes the STT columns from the
+-- lines. A condition it cannot meet stops it with RAISE EXCEPTION (caught on the dump rehearsal,
+-- §8 item 8), never a silent skip.
+
+CREATE TYPE "GoodsReceiptBillingStatus" AS ENUM ('Unbilled', 'Partial', 'Billed');
+
+ALTER TABLE "purchase_invoice_items" ADD COLUMN "is_final_billing" BOOLEAN NOT NULL DEFAULT false;
+ALTER TABLE "purchase_invoice_items" ADD COLUMN "receipt_qty_covered" DECIMAL(15,3);
+ALTER TABLE "purchase_invoice_items" ADD COLUMN "accrual_reversed" DECIMAL(15,2);
+
+DO $purchase_partial_billing_ddl$
+BEGIN
+  IF EXISTS (SELECT 1 FROM information_schema.tables
+              WHERE table_schema = current_schema() AND table_name = 'goods_receipt_items') THEN
+    ALTER TABLE "goods_receipt_items"
+      ADD COLUMN IF NOT EXISTS "qty_invoiced" DECIMAL(15,3) NOT NULL DEFAULT 0,
+      ADD COLUMN IF NOT EXISTS "qty_returned_unbilled" DECIMAL(15,3) NOT NULL DEFAULT 0,
+      ADD COLUMN IF NOT EXISTS "accrual_returned" DECIMAL(15,2) NOT NULL DEFAULT 0;
+  END IF;
+  IF EXISTS (SELECT 1 FROM information_schema.tables
+              WHERE table_schema = current_schema() AND table_name = 'goods_receipts') THEN
+    ALTER TABLE "goods_receipts"
+      ADD COLUMN IF NOT EXISTS "billing_status" "GoodsReceiptBillingStatus" NOT NULL DEFAULT 'Unbilled';
+  END IF;
+  IF EXISTS (SELECT 1 FROM information_schema.columns
+              WHERE table_schema = current_schema() AND table_name = 'purchase_invoice_items'
+                AND column_name = 'goods_receipt_item_id') THEN
+    -- A constraint (contype u), so DROP INDEX alone is refused; the index goes with it. The DROP
+    -- INDEX covers a database where it was made a bare unique index.
+    ALTER TABLE "purchase_invoice_items" DROP CONSTRAINT IF EXISTS "purchase_invoice_items_goods_receipt_item_id_key";
+    DROP INDEX IF EXISTS "purchase_invoice_items_goods_receipt_item_id_key";
+    CREATE INDEX IF NOT EXISTS "purchase_invoice_items_goods_receipt_item_id_idx" ON "purchase_invoice_items"("goods_receipt_item_id");
+  END IF;
+END
+$purchase_partial_billing_ddl$;
+
+-- purchase-partial-billing-data:begin
+DO $purchase_partial_billing$
+DECLARE
+  bad text;
+BEGIN
+  IF NOT (
+    EXISTS (SELECT 1 FROM information_schema.columns
+             WHERE table_schema = current_schema() AND table_name = 'purchase_invoice_items' AND column_name = 'goods_receipt_item_id')
+    AND EXISTS (SELECT 1 FROM information_schema.columns
+             WHERE table_schema = current_schema() AND table_name = 'goods_receipt_items' AND column_name = 'qty_invoiced')
+    AND EXISTS (SELECT 1 FROM information_schema.columns
+             WHERE table_schema = current_schema() AND table_name = 'goods_receipts' AND column_name = 'billing_status')
+  ) THEN
+    IF EXISTS (SELECT 1 FROM "purchase_invoice_items") THEN
+      RAISE EXCEPTION 'purchase_partial_billing: purchase_invoice_items has rows but the STT tables or goods_receipt_item_id are missing; apply the loose SQL (20260517_add_po_stt_grbpb.sql) first';
+    END IF;
+    RETURN;
+  END IF;
+
+  -- (1) Pre-check: until now an STT line had at most one invoice line (the unique constraint; a
+  -- cancel cleared the link). One with two lines on invoices that are not cancelled cannot be
+  -- told apart into covered quantities: the accountant settles it, never this migration. Lines
+  -- already filled (a second run, or a 7.9b partial billing) are not that case.
+  SELECT string_agg(format('%s line %s (%s)', gr."stt_number", gri."item_name", x.numbers), ', ' ORDER BY gr."stt_number", gri."item_name")
+    INTO bad
+    FROM (
+      SELECT pii."goods_receipt_item_id" AS gri_id, string_agg(pi."invoice_number", ' / ' ORDER BY pi."invoice_number") AS numbers
+        FROM "purchase_invoice_items" pii
+        JOIN "purchase_invoices" pi ON pi."id" = pii."purchase_invoice_id" AND pi."status"::text <> 'Cancelled'
+       WHERE pii."goods_receipt_item_id" IS NOT NULL
+       GROUP BY pii."goods_receipt_item_id"
+      HAVING COUNT(*) > 1 AND bool_or(pii."receipt_qty_covered" IS NULL)
+    ) x
+    JOIN "goods_receipt_items" gri ON gri."id" = x.gri_id
+    JOIN "goods_receipts" gr ON gr."id" = gri."goods_receipt_id";
+  IF bad IS NOT NULL THEN
+    RAISE EXCEPTION 'purchase_partial_billing: STT line(s) on more than one active purchase invoice: %', bad;
+  END IF;
+
+  -- (2) Each invoice line of an active invoice on an STT line billed it whole: the old submit
+  -- reversed sttQty x locked cost rounded to 2 places (refaksi included), so the line covers the
+  -- STT quantity and is final.
+  UPDATE "purchase_invoice_items" pii
+     SET "is_final_billing" = true,
+         "receipt_qty_covered" = gri."quantity",
+         "accrual_reversed" = ROUND(gri."quantity" * gri."locked_unit_cost", 2)
+    FROM "goods_receipt_items" gri, "purchase_invoices" pi
+   WHERE gri."id" = pii."goods_receipt_item_id"
+     AND pi."id" = pii."purchase_invoice_id" AND pi."status"::text <> 'Cancelled'
+     AND pii."receipt_qty_covered" IS NULL;
+
+  -- (3) qty_invoiced = Σ receipt_qty_covered of the active invoice lines of each STT line.
+  UPDATE "goods_receipt_items" gri
+     SET "qty_invoiced" = s.qty
+    FROM (
+      SELECT g."id",
+             COALESCE(SUM(pii."receipt_qty_covered") FILTER (WHERE pi."status"::text <> 'Cancelled'), 0) AS qty
+        FROM "goods_receipt_items" g
+        LEFT JOIN "purchase_invoice_items" pii ON pii."goods_receipt_item_id" = g."id"
+        LEFT JOIN "purchase_invoices" pi ON pi."id" = pii."purchase_invoice_id"
+       GROUP BY g."id"
+    ) s
+   WHERE s."id" = gri."id" AND gri."qty_invoiced" IS DISTINCT FROM s.qty;
+
+  -- (4) billing_status of each STT from its lines (receiptBillingStatus in
+  -- services/purchaseBilling.ts): Unbilled when no line is invoiced, Billed when some line is and
+  -- no line has a remainder (quantity − qty_invoiced − qty_returned_unbilled), Partial otherwise.
+  UPDATE "goods_receipts" gr
+     SET "billing_status" = s.status::"GoodsReceiptBillingStatus"
+    FROM (
+      SELECT g."goods_receipt_id" AS id,
+             CASE WHEN bool_and(g."qty_invoiced" <= 0) THEN 'Unbilled'
+                  WHEN bool_and(g."quantity" - g."qty_invoiced" - g."qty_returned_unbilled" <= 0) THEN 'Billed'
+                  ELSE 'Partial' END AS status
+        FROM "goods_receipt_items" g
+       GROUP BY g."goods_receipt_id"
+    ) s
+   WHERE s.id = gr."id" AND gr."billing_status"::text <> s.status;
+
+  -- (5) Self-check: no STT line is invoiced (and returned) past its quantity.
+  SELECT string_agg(format('%s line %s (quantity %s, invoiced %s, returned %s)', gr."stt_number", g."item_name",
+                           g."quantity", g."qty_invoiced", g."qty_returned_unbilled"), ', ' ORDER BY gr."stt_number", g."item_name")
+    INTO bad
+    FROM "goods_receipt_items" g
+    JOIN "goods_receipts" gr ON gr."id" = g."goods_receipt_id"
+   WHERE g."qty_invoiced" + g."qty_returned_unbilled" > g."quantity";
+  IF bad IS NOT NULL THEN
+    RAISE EXCEPTION 'purchase_partial_billing: STT line(s) invoiced past their quantity: %', bad;
+  END IF;
+END
+$purchase_partial_billing$;
+-- purchase-partial-billing-data:end

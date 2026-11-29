@@ -28,7 +28,7 @@ function grItem(id: string, grId: string, poId: string | null) {
     quantity: 10,
     unit: 'kg',
     warehouse: { name: 'Gudang 1' },
-    invoiceItem: null,
+    invoiceItems: [],
     goodsReceipt: { id: grId, sttNumber: `STT-${grId}`, status: 'Submitted', isCustomerOwned: false, partyId: 'sup-1', purchaseOrderId: poId },
   };
 }

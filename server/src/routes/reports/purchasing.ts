@@ -97,8 +97,12 @@ router.get('/supplier-performance', async (req, res) => {
             items: {
               select: {
                 purchaseOrderItemId: true,
-                invoiceItem: {
+                // The first active invoice line; partial billing (E5-R12) is summed in PR-7.9c.
+                invoiceItems: {
+                  where: { purchaseInvoice: { status: { not: 'Cancelled' } } },
                   select: { quantity: true, rate: true, discount: true, purchaseInvoice: { select: { status: true } } },
+                  orderBy: { purchaseInvoice: { invoiceNumber: 'asc' } },
+                  take: 1,
                 },
               },
             },
@@ -116,18 +120,19 @@ router.get('/supplier-performance', async (req, res) => {
       items: po.items,
       receipts: po.goodsReceipts.map((g) => ({ date: g.date })),
       invoiceLines: po.goodsReceipts.flatMap((g) =>
-        g.items.flatMap((gi) =>
-          gi.purchaseOrderItemId && gi.invoiceItem && BILLED(gi.invoiceItem.purchaseInvoice.status)
+        g.items.flatMap((gi) => {
+          const line = gi.invoiceItems[0];
+          return gi.purchaseOrderItemId && line && BILLED(line.purchaseInvoice.status)
             ? [
                 {
                   purchaseOrderItemId: gi.purchaseOrderItemId,
-                  quantity: gi.invoiceItem.quantity,
-                  rate: gi.invoiceItem.rate,
-                  discount: gi.invoiceItem.discount,
+                  quantity: line.quantity,
+                  rate: line.rate,
+                  discount: line.discount,
                 },
               ]
-            : [],
-        ),
+            : [];
+        }),
       ),
     }));
     return res.json({ rows: buildSupplierPerformance(input) });

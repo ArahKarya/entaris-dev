@@ -164,12 +164,20 @@ export async function findValueBaselineNotes(tx: Tx): Promise<ValueBaselineNotes
           FROM stock_movements sm
           JOIN inventory_items i ON i.id = sm.item_id
           JOIN goods_receipt_items gri ON gri.stock_movement_id = sm.id
-          JOIN purchase_invoice_items pii ON pii.goods_receipt_item_id = gri.id
-          JOIN purchase_invoices pi ON pi.id = pii.purchase_invoice_id AND pi.status::text NOT IN ('Draft', 'Cancelled')
+          -- One row per movement: an STT line may be on several invoices since partial billing
+          -- (E5-R12); the first live one with an old price revision is named.
+          CROSS JOIN LATERAL (
+            SELECT p.invoice_number
+              FROM purchase_invoice_items pii
+              JOIN purchase_invoices p ON p.id = pii.purchase_invoice_id AND p.status::text NOT IN ('Draft', 'Cancelled')
+             WHERE pii.goods_receipt_item_id = gri.id
+               AND EXISTS (SELECT 1 FROM journal_entries je WHERE starts_with(je.narration, 'Revisi harga ' || p.invoice_number || ' ('))
+             ORDER BY p.invoice_number
+             LIMIT 1
+          ) pi
          WHERE sm.movement_type::text = 'In' AND NOT sm.is_cancelled
            AND sm.total_value <> ROUND(gri.locked_unit_cost * sm.quantity, 2)
            AND NOT EXISTS (SELECT 1 FROM stock_movements r WHERE r.adjusts_movement_id = sm.id)
-           AND EXISTS (SELECT 1 FROM journal_entries je WHERE starts_with(je.narration, 'Revisi harga ' || pi.invoice_number || ' ('))
          ORDER BY pi.invoice_number, sm.movement_number`
     : [];
   const after = await tx.$queryRaw<{ itemCode: string; baselineNumber: string; baselineDate: Date; movements: number }[]>`
