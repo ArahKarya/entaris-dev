@@ -61,7 +61,8 @@
     "actions": {
       "delete": "Hapus item",
       "edit": "Edit item",
-      "history": "Riwayat gerakan"
+      "history": "Riwayat gerakan",
+      "stockCard": "Kartu stok bernilai"
     },
     "active": "Aktif",
     "activeAndInactive": "Aktif & nonaktif",
@@ -237,6 +238,7 @@
     "referenceType": {
       "DeliveryOrder": "Surat Jalan",
       "GoodsReceipt": "STT",
+      "NegativeStockSettle": "Penyelesaian Stok Minus",
       "OpeningBalance": "Saldo Awal",
       "ProductionRun": "Proses Produksi",
       "PurchaseInvoice": "Invoice Pembelian",
@@ -936,6 +938,26 @@
       "deleteFailed": "Gagal hapus gudang.",
       "deleted": "Gudang dihapus.",
       "toggleFailed": "Gagal mengubah status gudang."
+    }
+  },
+  "stockCardSheet": {
+    "title": "Kartu stok bernilai",
+    "from": "Dari",
+    "to": "Sampai",
+    "loadError": "Gagal mengambil kartu stok.",
+    "loading": "Memuat kartu stok…",
+    "valueFrom": "Nilai tersedia mulai {{date}} (nilai awal buku nilai persediaan); sebelum itu hanya kuantitas yang ditampilkan.",
+    "warehouseNote": "Kartu per gudang menampilkan kuantitas gudang ini dan nilai tiap gerakan. Saldo nilai dicatat per barang, jadi tidak ditampilkan per gudang.",
+    "opening": "Saldo awal",
+    "closing": "Saldo akhir",
+    "empty": "Tidak ada gerakan stok pada rentang ini.",
+    "columns": {
+      "date": "Tanggal",
+      "movement": "Gerakan",
+      "qty": "Kuantitas",
+      "value": "Nilai",
+      "balanceQty": "Saldo ({{unit}})",
+      "balanceValue": "Saldo nilai"
     }
   }
 }

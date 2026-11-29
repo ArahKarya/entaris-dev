@@ -628,6 +628,8 @@ router.get('/daily', async (req, res) => {
         totalNegative: snapshot.warehouses.reduce(
           (s, w) => s + w.items.filter((i) => i.qty < 0).length, 0),
         grandTotalValue: snapshot.grandTotalValue,
+        // Book value no warehouse holds (stock <= 0 or item vs warehouse drift): part of the total.
+        unassignedValue: snapshot.unassignedValue,
       },
     };
 

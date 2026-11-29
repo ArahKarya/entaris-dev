@@ -315,6 +315,7 @@
     "totalItemLines": "Total Item Lines",
     "negativeItems": "Negative Stock Items",
     "grandTotalValue": "Grand Total Value",
+    "unassignedValue": "Value Not in Any Warehouse",
     "empty": "No stock (all zero).",
     "docRef": "Stock by Warehouse"
   },
@@ -421,6 +422,7 @@
       "itemLines": "Total Item Lines",
       "negativeItems": "Negative Stock Items",
       "totalValue": "Total Stock Value",
+      "unassignedValue": "Value Not in Any Warehouse",
       "empty": "No stock on this date"
     },
     "finance": {

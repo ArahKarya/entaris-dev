@@ -391,6 +391,7 @@
       "itemLines": "Item Lines",
       "negative": "Items with Negative Stock",
       "totalValue": "Total Stock Value",
+      "unassignedValue": "Value Not in Any Warehouse",
       "empty": "No stock on this date.",
       "default": "(default)",
       "itemCount_one": "{{count}} item",

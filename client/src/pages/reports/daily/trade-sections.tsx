@@ -112,14 +112,14 @@ const stockColumns = (t: T): DataColumn<StockItem>[] => [
     header: t('dailyReport.stock.cols.avgCost'),
     numeric: true,
     className: 'text-muted-foreground',
-    render: (i) => (i.averageCost > 0 ? formatUnitCost(i.averageCost, { symbol: false }) : '—'),
+    render: (i) => (i.averageCost !== null && i.averageCost > 0 ? formatUnitCost(i.averageCost, { symbol: false }) : '—'),
   },
   {
     key: 'value',
     header: t('dailyReport.stock.cols.value'),
     numeric: true,
-    className: (i) => cn('whitespace-nowrap', i.value < 0 && 'text-danger-text'),
-    render: (i) => (i.value !== 0 ? formatRupiah(i.value, { negative: 'parens' }) : '—'),
+    className: (i) => cn('whitespace-nowrap', i.value !== null && i.value < 0 && 'text-danger-text'),
+    render: (i) => (i.value !== null && i.value !== 0 ? formatRupiah(i.value, { negative: 'parens' }) : '—'),
   },
 ];
 
@@ -136,6 +136,7 @@ export function StockSection({ data }: { data: NonNullable<DailyData['stock']> }
           { label: t('dailyReport.stock.itemLines'), value: s.totalItemLines },
           { label: t('dailyReport.stock.negative'), value: s.totalNegative, valueClassName: s.totalNegative > 0 ? 'text-danger-text' : undefined },
           { label: t('dailyReport.stock.totalValue'), value: rp(s.grandTotalValue) },
+          ...(s.unassignedValue !== 0 ? [{ label: t('dailyReport.stock.unassignedValue'), value: rp(s.unassignedValue) }] : []),
         ]}
       />
       <p className="mb-4 mt-2 text-xs italic text-muted-foreground">{data.valuationNote}</p>
