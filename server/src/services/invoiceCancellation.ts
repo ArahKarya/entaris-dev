@@ -218,7 +218,8 @@ export async function cancelSalesInvoiceInTx(
  * active price revision journal from before the value ledger (no source key) is refused with
  * PI_LEGACY_REVISION_ACTIVE (409): the accountant corrects it by a journal. The STTs it bills
  * keep their link on the invoice lines (history); their qty_invoiced, billing status and display
- * link are recounted without this invoice (E5-R12), so what it covered can be billed again.
+ * link are recounted without this invoice (E5-R12), so what it covered can be billed again. Its
+ * price revision records (purchase_invoice_revisions) are marked Cancelled.
  */
 export async function cancelPurchaseInvoiceInTx(
   tx: Tx,
@@ -319,6 +320,12 @@ export async function cancelPurchaseInvoiceInTx(
     orderBy: [{ date: 'asc' }, { entryNumber: 'asc' }],
   });
   for (const journal of revisionJournals) await voidJournalInTx(tx, journal, 'jurnal', trail);
+  // Every revision record goes with the invoice (E5-R13): keyed ones were reversed above, an older
+  // one could only get here once its journal was voided or reversed (PI_LEGACY_REVISION_ACTIVE).
+  await tx.purchaseInvoiceRevision.updateMany({
+    where: { purchaseInvoiceId: invoice.id, status: 'Active' },
+    data: { status: 'Cancelled', cancelledAt: new Date() },
+  });
   if (mainExisted === 0) {
     // Legacy fallback for invoices created before per-item JE rows existed.
     const apAccount = await systemAccounts.getAccount('AP');

@@ -133,4 +133,17 @@ export const PURCHASING_MESSAGES: MessageDictionary = {
   "STT {0} adalah backfill otomatis dari Invoice lama dan tidak bisa ditagih lagi.": "Goods receipt {0} was created automatically from an old Invoice and cannot be billed again.",
   // price variance (E3-R10): services/invoiceCancellation.ts PI_LEGACY_REVISION_ACTIVE
   "Invoice {0} masih punya jurnal revisi harga lama ({1}) dari sebelum buku nilai persediaan, jadi tidak dapat dibatalkan otomatis. Minta akuntan membuat jurnal koreksi.": "Invoice {0} still has old price revision journals ({1}) from before the inventory value ledger, so it cannot be cancelled automatically. Ask the accountant for a correcting journal.",
+  // PI revision (E5-R13): services/purchaseInvoiceRevise.ts, purchaseInvoiceRevisionLines.ts, purchaseInvoiceStatus.ts, approvalDecision.ts, approvalEditRequests.ts, utils/schemas.ts
+  "Baris invoice {0} disebut lebih dari sekali dalam revisi.": "Invoice line {0} is named more than once in the revision.",
+  "Baris \"{0}\" tidak punya mutasi stok masuk dari Invoice ini, jadi harganya tidak bisa direvisi. Minta akuntan membuat jurnal koreksi.": "Line \"{0}\" has no stock-in movement from this Invoice, so its price cannot be revised. Ask the accountant for a correcting journal.",
+  "Selisih revisi Invoice {0} kini Rp {1}, bukan Rp {2} seperti saat diajukan. Ajukan ulang revisinya.": "The revision difference of Invoice {0} is now Rp {1}, not Rp {2} as when it was submitted. Submit the revision again.",
+  "Revisi menurunkan Invoice {0} sebesar Rp {1}, melebihi sisa hutangnya Rp {2}. Revisi turun dibatasi sisa hutang sampai fitur kredit Supplier tersedia.": "The revision lowers Invoice {0} by Rp {1}, more than its outstanding payable of Rp {2}. A downward revision is limited to the outstanding until Supplier credit is available.",
+  "Pengajuan revisi harga ini dibuat sebelum sistem menyimpan pratinjau selisihnya. Tolak pengajuan ini dan minta pengaju mengajukan ulang.": "This price revision request was made before the system stored its preview difference. Reject it and ask the requester to submit it again.",
+  "Sisa hutang Invoice {0} akan menjadi Rp {1}, di luar rentang Rp 0 sampai Rp {2}. Periksa data Invoice ini.": "The outstanding payable of Invoice {0} would become Rp {1}, outside the range Rp 0 to Rp {2}. Check this Invoice's data.",
+  "Invoice {0} berstatus {1}, sisa hutangnya tidak bisa diubah.": "Invoice {0} is {1}; its outstanding payable cannot be changed.",
+  "Pratinjau sistem saat diajukan (pajak dan potongan ikut dihitung); persetujuan ditolak bila hasilnya berubah.": "System preview at submission (taxes and deductions included); approval is refused if the result has changed.",
+  "Estimasi dari selisih harga × qty; pajak/potongan dihitung sistem.": "Estimate from price difference × qty; taxes/deductions are computed by the system.",
+  "PPh tidak boleh negatif.": "Income tax (PPh) cannot be negative.",
+  "PPh maksimal 100%.": "Income tax (PPh) is at most 100%.",
+  "Potongan tidak boleh negatif.": "The deduction cannot be negative.",
 };
