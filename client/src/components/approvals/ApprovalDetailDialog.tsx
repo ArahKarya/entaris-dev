@@ -1,6 +1,7 @@
 /** Detail dialog for one approval request: submitted payload, supporting context and decision actions. */
 import PurchaseOrderApprovalSummary from '../PurchaseOrderApprovalSummary';
 import { ThreeWayMatchPreview } from '../purchase/ThreeWayMatchPanel';
+import { approvalReceiptQtyMismatch, receiptLineRemainder } from '../purchase/receipt-billing';
 import AttachmentPreview from '../AttachmentPreview';
 import { Check, Pencil, FileText, AlertTriangle } from 'lucide-react';
 import { useState } from 'react';
@@ -72,6 +73,12 @@ function DetailContent({
   const isPO = detailReq.documentType === 'PurchaseOrder';
   const isEdit = isEditApprovalType(detailReq.documentType);
   const piItems: any[] = p.items ?? [];
+  // Account of a purchase invoice line without item, or of biayaLain (E5-R10), from the context lookups.
+  const accountLabel = (id: unknown): string | null => {
+    if (typeof id !== 'string' || !id) return null;
+    const acc = detailCtx?.accounts?.[id];
+    return acc ? `${acc.accountNumber} · ${acc.name}` : id;
+  };
   const inputs: any[] = p.inputs ?? [];
   const outputs: any[] = p.outputs ?? [];
   // As approving costs them: a line citing a standard at the standard's current numbers (E6-R6).
@@ -355,16 +362,22 @@ function DetailContent({
                 if (sl?.alreadyInvoiced) warn.push(t('detail.invoice.warnAlreadyInvoiced', { stt: sl.sttNumber, invoice: sl.alreadyInvoiced }));
                 if (sl?.sttStatus === 'Cancelled') warn.push(t('detail.invoice.warnCancelled', { stt: sl.sttNumber }));
                 const q = Number(it.timbanganDiterima ?? it.quantity ?? 0);
-                if (sl && Math.abs(q + Number(it.refaksi ?? 0) - Number(sl.quantity)) > 0.5)
+                const refaksi = Number(it.refaksi ?? 0);
+                // Measured against what is left to bill on the STT line (E5-R12), per billing mode.
+                if (sl && approvalReceiptQtyMismatch({ qty: q, refaksi, billingMode: it.billingMode }, sl))
                   warn.push(
-                    t('detail.invoice.warnQtyMismatch', {
-                      stt: sl.sttNumber,
-                      received: fmtNum(q),
-                      refaksi: fmtNum(Number(it.refaksi ?? 0)),
-                      sttQty: fmtNum(Number(sl.quantity)),
-                    }),
+                    it.billingMode === 'partial'
+                      ? t('detail.invoice.warnOverRemainder', { stt: sl.sttNumber, received: fmtNum(q), remainder: fmtNum(receiptLineRemainder(sl)) })
+                      : t('detail.invoice.warnQtyMismatch', {
+                          stt: sl.sttNumber,
+                          received: fmtNum(q),
+                          refaksi: fmtNum(refaksi),
+                          sttQty: fmtNum(receiptLineRemainder(sl)),
+                        }),
                   );
                 if (!it.goodsReceiptItemId && it.inventoryItemId) warn.push(t('detail.invoice.warnNoStt', { item: it.itemName }));
+                if (!it.goodsReceiptItemId && !it.inventoryItemId && !it.isLandedCost && !it.accountId)
+                  warn.push(t('detail.invoice.warnNoAccount', { item: it.itemName }));
               }
               return (
                 <>
@@ -445,7 +458,8 @@ function DetailContent({
                         const last = lastSame ?? hist[0];
                         const rate = Number(it.rate ?? 0);
                         const diff = last ? rate - last.rate : 0;
-                        const qtyMismatch = sl && Math.abs(qty + Number(it.refaksi ?? 0) - Number(sl.quantity)) > 0.5;
+                        const qtyMismatch = sl && approvalReceiptQtyMismatch({ qty, refaksi: Number(it.refaksi ?? 0), billingMode: it.billingMode }, sl);
+                        const remainder = sl ? receiptLineRemainder(sl) : null;
                         const tax: string[] = [];
                         if (Number(it.discount ?? 0) > 0) tax.push(t('detail.invoice.taxDiscount', { value: it.discount }));
                         if (Number(it.taxPct ?? 0) > 0) tax.push(t('detail.invoice.taxPpn', { value: it.taxPct }));
@@ -468,6 +482,11 @@ function DetailContent({
                             <td className="px-2 py-2">
                               <div className="font-medium text-foreground">{it.itemName ?? '—'}</div>
                               {it.warehouseId && <div className="text-xs text-muted-foreground">{warehouseMap[it.warehouseId] ?? t('detail.deliveryOrder.warehouseFallback')}</div>}
+                              {!it.goodsReceiptItemId && !it.inventoryItemId && (it.isLandedCost ? (
+                                <div className="text-xs text-info-text">{t('detail.invoice.lineLanded')}</div>
+                              ) : accountLabel(it.accountId) && (
+                                <div className="text-xs text-muted-foreground">{t('detail.invoice.lineAccount', { account: accountLabel(it.accountId) })}</div>
+                              ))}
                             </td>
                             <td className="px-2 py-2 whitespace-nowrap text-muted-foreground">{it.nomorMobil ?? '—'}</td>
                             <td className="px-2 py-2 text-right tabular-nums">{it.kualitas ?? '—'}</td>
@@ -481,6 +500,14 @@ function DetailContent({
                               {sl && (
                                 <div className={cn('text-xs', qtyMismatch ? 'text-danger-text font-semibold' : 'text-muted-foreground')}>
                                   {t('detail.invoice.sttQty', { qty: fmtNum(Number(sl.quantity)) })}
+                                  {remainder !== null && remainder !== Number(sl.quantity) && (
+                                    <> · {t('detail.invoice.sttRemainder', { qty: fmtNum(remainder) })}</>
+                                  )}
+                                </div>
+                              )}
+                              {it.goodsReceiptItemId && (
+                                <div className="text-xs text-muted-foreground">
+                                  {t(it.billingMode === 'partial' ? 'detail.invoice.billingPartial' : 'detail.invoice.billingFinal')}
                                 </div>
                               )}
                             </td>
@@ -588,7 +615,14 @@ function DetailContent({
               )}
               {(pi?.biayaLain ?? 0) !== 0 && (
                 <div className="flex justify-between">
-                  <span className="text-muted-foreground">{t('detail.invoice.otherCosts')}</span>
+                  <span className="text-muted-foreground">
+                    {t('detail.invoice.otherCosts')}
+                    <span className="block text-xs">
+                      {accountLabel(p.biayaLainAccountId)
+                        ? t('detail.invoice.lineAccount', { account: accountLabel(p.biayaLainAccountId) })
+                        : piItems.some((it) => it.goodsReceiptItemId) && t('detail.invoice.otherCostsLanded')}
+                    </span>
+                  </span>
                   <span className="font-mono tabular-nums">{formatRupiah(pi?.biayaLain ?? 0)}</span>
                 </div>
               )}

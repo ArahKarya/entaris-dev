@@ -30,6 +30,10 @@ export interface PurchaseInvoiceItemRow {
   timbanganDiterima?: Money | null;
   nomorMobil?: string | null;
   goodsReceiptItemId?: string | null;
+  /** Payload of a queued invoice: partial or final billing of the STT line (E5-R12). */
+  billingMode?: string | null;
+  accountId?: string | null;
+  isLandedCost?: boolean | null;
 }
 
 export interface PurchaseInvoiceRow {
@@ -42,6 +46,7 @@ export interface PurchaseInvoiceRow {
   grandTotal: Money;
   outstanding: Money;
   biayaLain?: Money | null;
+  biayaLainAccountId?: string | null;
   notes?: string | null;
   supplier?: { name: string; phone?: string | null } | null;
   items?: PurchaseInvoiceItemRow[];
@@ -134,6 +139,9 @@ export interface PurchaseInvoicePrefillItem {
   potonganItem: number;
   nomorMobil: string;
   goodsReceiptItemId?: string | null;
+  billingMode?: 'partial' | 'final';
+  accountId: string;
+  isLandedCost: boolean;
 }
 
 export interface PurchaseInvoicePrefill {
@@ -142,6 +150,7 @@ export interface PurchaseInvoicePrefill {
   partyId?: string;
   notes?: string;
   biayaLain?: number;
+  biayaLainAccountId?: string;
   items: PurchaseInvoicePrefillItem[];
 }
 
@@ -151,6 +160,7 @@ export interface PrefillSource {
   partyId?: string;
   notes?: string | null;
   biayaLain?: Money | null;
+  biayaLainAccountId?: string | null;
   items?: PurchaseInvoiceItemRow[] | null;
 }
 
@@ -187,8 +197,15 @@ export function toPurchaseInvoicePrefill(
       pphPct: Number(it.pphPct ?? 0),
       potonganItem: Number(it.potonganItem ?? 0),
       nomorMobil: it.nomorMobil ?? '',
+      // The account and landed mark of a line without item (E5-R10); a receipt line takes its STT's.
+      accountId: it.inventoryItemId || it.goodsReceiptItemId ? '' : (it.accountId ?? ''),
+      isLandedCost: !it.inventoryItemId && !it.goodsReceiptItemId && it.isLandedCost === true,
     };
-    return keepLinks ? { ...item, goodsReceiptItemId: it.goodsReceiptItemId ?? null } : item;
+    if (!keepLinks) return item;
+    // A queued STT line keeps its billing mode; an empty one is the final billing, as the server reads it.
+    return it.goodsReceiptItemId
+      ? { ...item, goodsReceiptItemId: it.goodsReceiptItemId, billingMode: it.billingMode === 'partial' ? 'partial' : 'final' }
+      : { ...item, goodsReceiptItemId: null };
   });
   return {
     date: isoDay(source.date),
@@ -196,6 +213,7 @@ export function toPurchaseInvoicePrefill(
     partyId: source.partyId,
     notes: source.notes ?? '',
     biayaLain: Number(source.biayaLain ?? 0),
+    biayaLainAccountId: source.biayaLainAccountId ?? '',
     items,
   };
 }

@@ -16,6 +16,7 @@ import { APPROVAL_BUSY } from '../services/approvalClaim';
 import { STALE_STATUS } from '../utils/cancelClaim';
 import { BusinessError } from '../utils/errors';
 import { approvalMatchView } from '../services/purchaseInvoiceMatch';
+import { receiptLineBillingView } from '../services/purchaseBilling';
 
 const router = Router();
 
@@ -142,13 +143,13 @@ router.get('/requests/:id/context', async (req: AuthRequest, res) => {
       where: { id: { in: griIds } },
       select: {
         id: true, description: true, quantity: true, unit: true, lockedUnitCost: true, itemName: true,
+        qtyInvoiced: true, qtyReturnedUnbilled: true,
         goodsReceipt: { select: { id: true, sttNumber: true, date: true, nomorMobil: true, driverName: true, status: true } },
-        // The first active invoice line (an STT line may have several since E5-R12).
+        // The active invoice lines (an STT line may have several since E5-R12).
         invoiceItems: {
           where: { purchaseInvoice: { status: { not: 'Cancelled' } } },
-          select: { purchaseInvoice: { select: { invoiceNumber: true, status: true } } },
+          select: { purchaseInvoice: { select: { invoiceNumber: true } } },
           orderBy: { purchaseInvoice: { invoiceNumber: 'asc' } },
-          take: 1,
         },
       },
     });
@@ -156,13 +157,18 @@ router.get('/requests/:id/context', async (req: AuthRequest, res) => {
     const sttMap = new Map<string, any>();
     for (const g of gris) {
       const gr: any = g.goodsReceipt;
-      const inv: any = (g as any).invoiceItems[0]?.purchaseInvoice;
+      const invoiceNumbers = g.invoiceItems.map((it) => it.purchaseInvoice.invoiceNumber);
+      const billing = receiptLineBillingView(g);
       sttLines[g.id] = {
         sttNumber: gr?.sttNumber, goodsReceiptId: gr?.id, description: g.description,
         sttDate: gr?.date, sttStatus: gr?.status,
         quantity: Number(g.quantity), unit: g.unit, lockedUnitCost: Number(g.lockedUnitCost),
-        // Baris STT ini sudah dipakai invoice lain (non-cancel) → potensi dobel tagih.
-        alreadyInvoiced: inv && inv.status !== 'Cancelled' ? inv.invoiceNumber : null,
+        // E5-R12: what other invoices billed and what is left to bill.
+        qtyInvoiced: Number(g.qtyInvoiced), qtyReturnedUnbilled: Number(g.qtyReturnedUnbilled),
+        unbilledQty: billing.unbilledQty.toNumber(), billingStatus: billing.billingStatus, invoiceNumbers,
+        // Nothing left to bill on this STT line: the request would bill it twice. A partial billing
+        // by another invoice is no warning; its remainder is in unbilledQty.
+        alreadyInvoiced: billing.billingStatus === 'Billed' ? (invoiceNumbers[0] ?? null) : null,
       };
       if (gr && !sttMap.has(gr.id)) sttMap.set(gr.id, gr);
     }
@@ -231,7 +237,7 @@ router.get('/requests/:id/context', async (req: AuthRequest, res) => {
     }
     res.json({
       sttLines, stts, requestAttachments: requestAtt, supplier, priceHistory,
-      party: lookups.party, items: lookups.items, costStandards: lookups.costStandards, piTotals, piMatch,
+      party: lookups.party, items: lookups.items, costStandards: lookups.costStandards, accounts: lookups.accounts, piTotals, piMatch,
       comparison: buildApprovalComparison(request),
     });
   } catch (error) {

@@ -2028,7 +2028,7 @@
       "output": {
         "data": "object"
       },
-      "outputSummary": "Daftar STT sumber per baris + lampiran terkait. Untuk Invoice Pembelian juga piTotals { subtotal, potonganItem, biayaLain, grandTotal, headerPotonganMismatch } dengan rumus posting (null untuk tipe lain atau payload tidak valid); headerPotonganMismatch=true berarti approve akan ditolak, minta revisi. Untuk Invoice Pembelian dengan baris tertaut STT juga piMatch { match, variances, noteRequired, minNoteLength }: variances = pelanggaran aturan lunak (harga bersih di atas harga PO bersih + 2%, atau baris PO tertagih melebihi qty PO bersama Invoice aktif lain); noteRequired=true berarti appr_approve wajib membawa notes minimal minNoteLength karakter sebagai alasan (null tanpa baris tertaut STT).",
+      "outputSummary": "Daftar STT sumber per baris (sttLines: quantity, qtyInvoiced, qtyReturnedUnbilled, unbilledQty = sisa belum ditagih, billingStatus, invoiceNumbers = Invoice aktif lain yang menagih baris itu; alreadyInvoiced terisi hanya bila baris sudah tidak punya sisa, artinya pengajuan ini akan ditolak PI_RECEIPT_LINE_BILLED) + lampiran terkait. Untuk Invoice Pembelian juga piTotals { subtotal, potonganItem, biayaLain, grandTotal, headerPotonganMismatch } dengan rumus posting (null untuk tipe lain atau payload tidak valid); headerPotonganMismatch=true berarti approve akan ditolak, minta revisi. accounts { [accountId]: { accountNumber, name } } untuk akun baris tanpa barang dan biayaLainAccountId. Untuk Invoice Pembelian dengan baris tertaut STT juga piMatch { match, variances, noteRequired, minNoteLength }: variances = pelanggaran aturan lunak (harga bersih di atas harga PO bersih + 2%, atau baris PO tertagih melebihi qty PO bersama Invoice aktif lain); noteRequired=true berarti appr_approve wajib membawa notes minimal minNoteLength karakter sebagai alasan (null tanpa baris tertaut STT).",
       "handler": "GET /api/approvals/requests/:id/context",
       "permAction": "view",
       "enabled": true,
@@ -6619,7 +6619,7 @@
       "output": {
         "items": "array"
       },
-      "outputSummary": "{ data: STT[] beserta item (inventoryItem, gudang) dan pemasok }, urut tanggal naik.",
+      "outputSummary": "{ data: STT[] beserta item (inventoryItem, gudang) dan Supplier }, urut tanggal naik. Tiap item membawa unbilledQty (sisa yang belum ditagih = quantity − qtyInvoiced − qtyReturnedUnbilled) dan billingStatus (Unbilled/Partial); baris yang sudah habis ditagih tidak ikut. Untuk tagihan bertahap atau penutup, qty Invoice per baris paling banyak unbilledQty.",
       "handler": "GET /api/goods-receipts/pending",
       "permAction": "view",
       "enabled": true,
@@ -25601,7 +25601,7 @@
       "group": "Pembelian",
       "toolset": "pembelian",
       "module": "purchase_invoice",
-      "desc": "Pratinjau three-way match (PO - STT - faktur) untuk baris faktur yang belum disimpan; tidak menyimpan apa pun. Over-billing dihitung per baris PO bersama qty Invoice aktif lain (otherBilledQty). Aturan keras berlaku saat pi_create: barang, gudang dan satuan baris bertaut STT harus sama dengan STT, dan qty tidak boleh melebihi sisa STT yang belum ditagih (400 PI_LINE_STT_MISMATCH / PI_QTY_OVER_RECEIPT; baris tanpa sisa 400 PI_RECEIPT_LINE_BILLED). Kirim billingMode per baris STT seperti pi_create (partial = tagihan bertahap, final = penutup). Aturan lunak: harga bersih di atas harga PO bersih + 2% atau baris PO tertagih melebihi qty PO (overOrderedQty) butuh matchOverrideReason (role bypass, 400 PI_MATCH_OVERRIDE_REQUIRED) atau catatan penyetuju (non-bypass); harga di bawah PO dan qty di bawah STT hanya ditandai. Baris PO tanpa harga bersih positif tidak dibandingkan harganya; baris STT yang satuannya beda dengan baris PO-nya (STT lama) hanya dicocokkan dengan STT.",
+      "desc": "Pratinjau three-way match (PO - STT - faktur) untuk baris faktur yang belum disimpan; tidak menyimpan apa pun. Over-billing dihitung per baris PO bersama qty Invoice aktif lain (otherBilledQty). Aturan keras berlaku saat pi_create: barang, gudang dan satuan baris bertaut STT harus sama dengan STT, dan qty tidak boleh melebihi sisa STT yang belum ditagih (400 PI_LINE_STT_MISMATCH / PI_QTY_OVER_RECEIPT; baris tanpa sisa 400 PI_RECEIPT_LINE_BILLED). Kirim billingMode per baris STT seperti pi_create (partial = tagihan bertahap, final = penutup). Aturan lunak: harga bersih di atas harga PO bersih + 2% atau baris PO tertagih melebihi qty PO (overOrderedQty) butuh matchOverrideReason (role bypass, 400 PI_MATCH_OVERRIDE_REQUIRED) atau catatan penyetuju (non-bypass); harga di bawah PO dan qty di bawah sisa STT hanya ditandai. receiptQty = sisa baris STT yang belum ditagih (qty STT − qty Invoice aktif lain − retur STT), jadi tagihan penutup sebesar sisa itu Sesuai. Baris PO tanpa harga bersih positif tidak dibandingkan harganya; baris STT yang satuannya beda dengan baris PO-nya (STT lama) hanya dicocokkan dengan STT.",
       "risk": "read",
       "roles": [
         "Admin",
@@ -25677,7 +25677,7 @@
               ]
             }
           ],
-          "description": "Baris faktur: quantity, rate wajib; itemName, unit, timbanganDiterima, discount, potonganItem, goodsReceiptItemId, billingMode opsional (maksimum 500). billingMode sama dengan pi_create: baris partial dengan qty di bawah qty STT tidak ditandai selisih qty. Harga yang dibandingkan dengan PO = DPP per qty dibayar (harga setelah diskon dikurangi potonganItem/qty)."
+          "description": "Baris faktur: quantity, rate wajib; itemName, unit, timbanganDiterima, discount, potonganItem, goodsReceiptItemId, billingMode opsional (maksimum 500). billingMode sama dengan pi_create: baris partial dengan qty di bawah sisa STT tidak ditandai selisih qty. Harga yang dibandingkan dengan PO = DPP per qty dibayar (harga setelah diskon dikurangi potonganItem/qty)."
         }
       ],
       "output": {

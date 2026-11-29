@@ -157,10 +157,11 @@ const BY_DOC: Readonly<Partial<Record<DocType, Readonly<Record<string, StatusDef
   },
   journal: { submitted: POSTED },
   payment: { submitted: POSTED },
-  // STT list: billing state derived from the purchase-invoice link.
+  // STT list: billing state from goods_receipts.billing_status (E5-R12).
   goods_receipt: {
     submitted: POSTED,
     invoiced: m('billed', 'success'),
+    partial: m('partiallyBilled', 'info'),
     uninvoiced: m('notBilled', 'warning'),
     customerowned: m('customerOwned', 'info'),
   },
