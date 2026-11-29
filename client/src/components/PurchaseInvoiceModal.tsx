@@ -20,6 +20,7 @@ import { defaultItem, computeLine, type InvoiceItem } from './purchase/invoice-i
 import { ThreeWayMatchPanel } from './purchase/ThreeWayMatchPanel';
 import { useMatchPreview } from './purchase/useMatchPreview';
 import { hasMatchVariance } from './purchase/three-way-match';
+import { accountAllowed, linePayloadAccount, linesMissingAccount, planLandedCost } from './purchase/invoice-line-accounts';
 
 const MAX_ATTACHMENTS = 5;
 const MAX_FILE_SIZE = 5 * 1024 * 1024;
@@ -35,6 +36,7 @@ interface PurchaseInvoiceModalProps {
     partyId?: string;
     notes?: string;
     biayaLain?: number;
+    biayaLainAccountId?: string;
     items?: InvoiceItem[];
   } | null;
   /** Resubmit mode: submit ke endpoint resubmit alih-alih create. */
@@ -48,6 +50,7 @@ const PurchaseInvoiceModal: React.FC<PurchaseInvoiceModalProps> = ({ isOpen, onC
   const [partyId, setPartyId] = useState(prefill?.partyId ?? '');
   const [notes, setNotes] = useState(prefill?.notes ?? '');
   const [biayaLain, setBiayaLain] = useState(prefill?.biayaLain ?? 0);
+  const [biayaLainAccountId, setBiayaLainAccountId] = useState(prefill?.biayaLainAccountId ?? '');
   const [items, setItems] = useState<InvoiceItem[]>(prefill?.items && prefill.items.length > 0 ? prefill.items : [defaultItem()]);
 
   // Reset state when prefill changes (e.g. user edits a different invoice)
@@ -58,6 +61,7 @@ const PurchaseInvoiceModal: React.FC<PurchaseInvoiceModalProps> = ({ isOpen, onC
       setPartyId(prefill.partyId ?? '');
       setNotes(prefill.notes ?? '');
       setBiayaLain(prefill.biayaLain ?? 0);
+      setBiayaLainAccountId(prefill.biayaLainAccountId ?? '');
       if (prefill.items && prefill.items.length > 0) setItems(prefill.items);
     }
   }, [isOpen, prefill]);
@@ -77,6 +81,21 @@ const PurchaseInvoiceModal: React.FC<PurchaseInvoiceModalProps> = ({ isOpen, onC
       return all.filter((i: any) => i.isActive !== false);
     },
   });
+
+  // Accounts a line without item, and biayaLain without STT, may take: the server's PURCHASE_LINE_RULE (E5-R10).
+  const { data: lineAccounts } = useQuery({
+    queryKey: ['coa-flat', 'purchase_line'],
+    queryFn: async () => {
+      const res = await api.get('/coa/flat', { params: { rule: 'purchase_line' } });
+      return res.data as Array<{ id: string; accountNumber: string; name: string }>;
+    },
+    enabled: isOpen,
+  });
+  const accountOptions = useMemo(
+    () => lineAccounts?.map((a) => ({ value: a.id, label: `${a.accountNumber} · ${a.name}` })) ?? null,
+    [lineAccounts],
+  );
+  const allowedAccountIds = useMemo(() => (accountOptions ? new Set(accountOptions.map((o) => o.value)) : null), [accountOptions]);
 
   // Pending STTs (sudah submit, belum di-invoice, non-legacy) untuk supplier
   // yang dipilih. Dipakai oleh toggle "Dari STT/BPB" untuk pre-fill items.
@@ -114,6 +133,8 @@ const PurchaseInvoiceModal: React.FC<PurchaseInvoiceModalProps> = ({ isOpen, onC
       potonganItem: 0,
       nomorMobil: stt.nomorMobil ?? '',
       goodsReceiptItemId: line.id,
+      accountId: '',
+      isLandedCost: false,
     }));
 
   // Toggle satu STT: tambah/hapus baris-barisnya dari daftar item,
@@ -202,6 +223,7 @@ const PurchaseInvoiceModal: React.FC<PurchaseInvoiceModalProps> = ({ isOpen, onC
       setPartyId('');
       setNotes('');
       setBiayaLain(0);
+      setBiayaLainAccountId('');
       setItems([defaultItem()]);
       setStagedFiles([]);
       setError('');
@@ -283,9 +305,14 @@ const PurchaseInvoiceModal: React.FC<PurchaseInvoiceModalProps> = ({ isOpen, onC
     (i) => i.itemType === 'material' && i.inventoryItemId && !i.goodsReceiptItemId,
   );
   const hasOrphanInventory = orphanInventoryLines.length > 0;
+  // Line accounts and landed cost, as the server classifies them (E5-R10).
+  const landed = useMemo(() => planLandedCost(items, biayaLain), [items, biayaLain]);
+  const missingAccountLines = linesMissingAccount(items, landed.kinds, allowedAccountIds);
+  const biayaLainAccountMissing = landed.biayaLainNeedsAccount && !accountAllowed(biayaLainAccountId, allowedAccountIds);
+  const accountsIncomplete = missingAccountLines.length > 0 || biayaLainAccountMissing || landed.unspreadable;
 
   // Payload builder shared by submit and the live three-way match preview.
-  const payloadItems = items.map((i) => ({
+  const payloadItems = items.map((i, idx) => ({
     itemName: i.itemName,
     itemType: i.itemType === 'service' ? 'service' : 'product',
     inventoryItemId: i.inventoryItemId || null,
@@ -304,6 +331,7 @@ const PurchaseInvoiceModal: React.FC<PurchaseInvoiceModalProps> = ({ isOpen, onC
     timbanganDiterima: i.timbanganDiterima || null,
     nomorMobil: i.nomorMobil?.trim() || null,
     goodsReceiptItemId: i.goodsReceiptItemId || null,
+    ...linePayloadAccount(i, landed.kinds[idx]),
   }));
   const matchItems = payloadItems.map((i) => ({
     itemName: i.itemName,
@@ -317,7 +345,16 @@ const PurchaseInvoiceModal: React.FC<PurchaseInvoiceModalProps> = ({ isOpen, onC
   const matchQuery = useMatchPreview(isOpen ? matchItems : null);
   const [confirmVariance, setConfirmVariance] = useState(false);
   const submitPayload = () =>
-    mutation.mutate({ date: invoiceDate, dueDate, partyId, notes, biayaLain, items: payloadItems });
+    mutation.mutate({
+      date: invoiceDate,
+      dueDate,
+      partyId,
+      notes,
+      biayaLain,
+      // With STT lines biayaLain is landed cost; without them it is booked to this account.
+      biayaLainAccountId: landed.biayaLainNeedsAccount ? biayaLainAccountId || null : null,
+      items: payloadItems,
+    });
   const handleSave = () => {
     // Non-blocking three-way match: ask once when a line exceeds tolerance.
     if (hasMatchVariance(matchQuery.data)) setConfirmVariance(true);
@@ -330,6 +367,7 @@ const PurchaseInvoiceModal: React.FC<PurchaseInvoiceModalProps> = ({ isOpen, onC
     items.length > 0 &&
     allRowsValid &&
     !hasOrphanInventory &&
+    !accountsIncomplete &&
     grandTotal > 0 &&
     !mutation.isPending;
 
@@ -350,7 +388,11 @@ const PurchaseInvoiceModal: React.FC<PurchaseInvoiceModalProps> = ({ isOpen, onC
                 ? t('invoiceForm.footerTotal', { amount: formatRupiah(grandTotal) })
                 : hasOrphanInventory
                   ? t('invoiceForm.footerOrphan')
-                  : t('invoiceForm.footerIncomplete')}
+                  : landed.unspreadable
+                    ? t('invoiceForm.footerLandedNoBasis')
+                    : accountsIncomplete && allRowsValid
+                      ? t('invoiceForm.footerAccount')
+                      : t('invoiceForm.footerIncomplete')}
             </p>
             <div className="flex flex-col-reverse gap-2 sm:flex-row">
               <Button variant="outline" className="h-11 sm:h-9" onClick={onClose} disabled={mutation.isPending}>
@@ -454,6 +496,8 @@ const PurchaseInvoiceModal: React.FC<PurchaseInvoiceModalProps> = ({ isOpen, onC
           onRemove={removeItem}
           onAddMaterial={addItem}
           onAddService={addServiceItem}
+          accountOptions={accountOptions}
+          landed={landed}
         />
 
         <section aria-labelledby="pi-docs-title" className="space-y-2">
@@ -554,6 +598,33 @@ const PurchaseInvoiceModal: React.FC<PurchaseInvoiceModalProps> = ({ isOpen, onC
                 />
               </dd>
             </div>
+            {biayaLain !== 0 && (
+              landed.biayaLainNeedsAccount ? (
+                <div className="space-y-1">
+                  <dt className="text-xs text-muted-foreground">
+                    <label htmlFor="pi-biaya-lain-acc">{t('invoiceForm.otherCostsAccount')}</label>
+                  </dt>
+                  <dd>
+                    <OptionPicker
+                      id="pi-biaya-lain-acc"
+                      aria-required
+                      aria-invalid={(!!biayaLainAccountId && biayaLainAccountMissing) || undefined}
+                      value={biayaLainAccountId}
+                      onChange={setBiayaLainAccountId}
+                      options={accountOptions ?? []}
+                      loading={accountOptions === null}
+                      searchable
+                      placeholder={t('lineEditor.pickAccount')}
+                    />
+                  </dd>
+                </div>
+              ) : (
+                <div>
+                  <dt className="sr-only">{t('invoiceForm.otherCostsAccount')}</dt>
+                  <dd className="text-xs text-muted-foreground">{t('invoiceForm.otherCostsLanded')}</dd>
+                </div>
+              )
+            )}
             <div className="flex items-baseline justify-between border-t border-border pt-2.5">
               <dt className="text-sm font-semibold text-foreground">{t('invoiceForm.total')}</dt>
               <dd className="num text-xl font-bold text-primary sm:text-2xl">{formatRupiah(grandTotal)}</dd>

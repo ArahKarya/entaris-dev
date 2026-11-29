@@ -23,6 +23,10 @@ export interface InvoiceItem {
   /** Link ke baris STT/BPB. Kalau di-set: stok tidak dibuat ulang oleh PI
    *  (sudah diset saat STT submit). Diisi otomatis saat user pakai "Dari STT". */
   goodsReceiptItemId?: string | null;
+  /** Account of a line without inventory item and STT line (service / name only); '' = none picked (E5-R10). */
+  accountId: string;
+  /** Such a line is landed cost: spread over the STT lines instead of booked to accountId (E5-R10). */
+  isLandedCost: boolean;
 }
 
 export const defaultItem = (type: ItemType = 'material'): InvoiceItem => ({
@@ -43,6 +47,8 @@ export const defaultItem = (type: ItemType = 'material'): InvoiceItem => ({
   potonganItem: 0,
   nomorMobil: '',
   goodsReceiptItemId: null,
+  accountId: '',
+  isLandedCost: false,
 });
 
 // Per-item calc — mirrors server/src/services/purchaseInvoiceCalc.ts
