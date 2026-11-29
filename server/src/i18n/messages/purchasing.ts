@@ -169,4 +169,10 @@ export const PURCHASING_MESSAGES: MessageDictionary = {
   "STT {0} berisi barang titipan Customer, bukan pembelian, jadi tidak bisa diretur ke Supplier.": "Goods receipt {0} holds Customer-owned goods, not a purchase, so it cannot be returned to the Supplier.",
   "STT {0} adalah backfill otomatis dari Invoice lama. Buat returnya dari Invoice tersebut.": "Goods receipt {0} was created automatically from an old Invoice. Make the return from that Invoice.",
   "Qty retur \"{0}\" ({1}) melebihi sisa STT yang belum ditagih ({2}). Barang yang sudah ditagih diretur dari Invoice-nya.": "The return quantity of \"{0}\" ({1}) is more than what is left unbilled on the goods receipt ({2}). Goods already billed are returned from their Invoice.",
+  // purchase return (E5-R15): services/purchaseReturnCancel.ts, purchaseReturnGuard.ts, depositCancelGuard.ts
+  "Retur Pembelian tidak ditemukan.": "Purchase return not found.",
+  "Retur Pembelian {0} sudah dibatalkan.": "Purchase return {0} is already cancelled.",
+  "Invoice {0} memiliki Retur Pembelian aktif ({1}). Batalkan retur terlebih dahulu.": "Invoice {0} has active purchase returns ({1}). Cancel the returns first.",
+  "Invoice {0} memiliki Retur Pembelian aktif ({1}), jadi harganya tidak bisa direvisi. Batalkan retur terlebih dahulu.": "Invoice {0} has active purchase returns ({1}), so its price cannot be revised. Cancel the returns first.",
+  "Uang muka ini adalah kredit dari Retur Pembelian {0}. Batalkan retur tersebut; kreditnya ikut dilepas.": "This deposit is the credit of purchase return {0}. Cancel that return; its credit is released with it.",
 };

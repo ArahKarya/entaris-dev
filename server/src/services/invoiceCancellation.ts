@@ -15,6 +15,7 @@ import { purchaseRevisionPrefix } from './ledger/journalSource';
 import type { NegativeStockBypass } from '../utils/negativeStockGate';
 import { syncReceiptBillingInTx } from './purchaseBillingSync';
 import { cancelLandedAllocations } from './purchaseLandedCost';
+import { activePurchaseReturnNumbers, assertNoActivePurchaseReturns } from './purchaseReturnGuard';
 
 type Tx = Prisma.TransactionClient;
 
@@ -238,7 +239,8 @@ export async function cancelSalesInvoiceInTx(
  * went out since its value entered the book, the value they took differently comes back as a
  * true-up against COGS, and value left at zero stock is swept to COGS (E3-R8). An invoice with an
  * active price revision journal from before the value ledger (no source key) is refused with
- * PI_LEGACY_REVISION_ACTIVE (409): the accountant corrects it by a journal. The STTs it bills
+ * PI_LEGACY_REVISION_ACTIVE (409): the accountant corrects it by a journal; one with a purchase
+ * return that is not cancelled with PI_HAS_ACTIVE_RETURNS (services/purchaseReturnGuard.ts). The STTs it bills
  * keep their link on the invoice lines (history); their qty_invoiced, billing status and display
  * link are recounted without this invoice (E5-R12), so what it covered can be billed again. Its
  * price revision records (purchase_invoice_revisions) are marked Cancelled, and so are its landed-cost
@@ -258,13 +260,17 @@ export async function cancelPurchaseInvoiceInTx(
   if (invoice.status === 'Cancelled') throw new BusinessError('Invoice sudah dibatalkan.');
   // First write; any rejection below rolls it back.
   await claimCancel(tx.purchaseInvoice, invoice.id, { status: 'Cancelled', outstanding: 0, cancelledAt: new Date() });
+  // The claim holds the invoice row (1a), which a return submit locks first too.
+  const activeReturns = await activePurchaseReturnNumbers(tx, invoice.id);
   // A Rp 0 invoice is Paid without any payment (one status rule with sales, purchaseInvoiceStatus.ts;
   // e.g. revised down to 0), so it can still be cancelled; the settlement checks below still apply.
-  if (invoice.status === 'Paid' && Number(invoice.grandTotal) !== 0) {
+  // A fully returned invoice is Paid too; it gets the "cancel the returns first" answer below instead.
+  if (invoice.status === 'Paid' && Number(invoice.grandTotal) !== 0 && activeReturns.length === 0) {
     throw new BusinessError('Invoice sudah lunas, tidak bisa dibatalkan.');
   }
   // Also covers the legacy branch below that reverses balances without a journal.
   await assertPeriodOpen(tx, { fiscalYearId: invoice.fiscalYearId, date: invoice.date }, 'invoice');
+  assertNoActivePurchaseReturns(invoice, activeReturns, 'cancel');
 
   const allocations = await tx.paymentAllocation.findMany({
     where: { invoiceType: 'PurchaseInvoice', invoiceId: invoice.id },

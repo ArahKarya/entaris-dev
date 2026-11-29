@@ -39,6 +39,28 @@ export async function assertDepositNotFromSalesReturn(tx: Prisma.TransactionClie
   }
 }
 
+/** Error code: the deposit is the Supplier credit of a purchase return; the return's cancel releases it. */
+export const DEPOSIT_CANCEL_PURCHASE_RETURN = 'DEPOSIT_FROM_PURCHASE_RETURN';
+
+/**
+ * Reject cancelling a supplier deposit that is the credit of a purchase return (services/vendorCredit.ts).
+ * It has no journal of its own (the return journal debits Uang Muka Pembelian), so a deposit cancel
+ * would find no journal and reverse the balances as for a legacy deposit, and the return cancel
+ * would later release the same credit again.
+ */
+export async function assertDepositNotFromPurchaseReturn(tx: Prisma.TransactionClient, depositId: string) {
+  const purchaseReturn = await tx.purchaseReturn.findFirst({
+    where: { vendorDepositId: depositId },
+    select: { returnNumber: true },
+  });
+  if (purchaseReturn) {
+    throw new BusinessError(
+      `Uang muka ini adalah kredit dari Retur Pembelian ${purchaseReturn.returnNumber}. Batalkan retur tersebut; kreditnya ikut dilepas.`,
+      DEPOSIT_CANCEL_PURCHASE_RETURN,
+    );
+  }
+}
+
 /** Ledger narrations the deposit create paths have written, as `<prefix>: <paymentNumber>`. */
 const DEPOSIT_NARRATION_PREFIXES: Record<'CustomerDeposit' | 'VendorDeposit', string[]> = {
   CustomerDeposit: ['Uang Muka Pelanggan', 'Saldo Awal Uang Muka Pelanggan'],

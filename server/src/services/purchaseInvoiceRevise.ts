@@ -14,7 +14,8 @@
 // The journal JV-<invoice>-REV-<seq> goes through postJournal (keyed sourceKeys.purchaseRevision,
 // family of JV-<invoice>, so cancelling the invoice voids it with its Revaluation rows); the
 // revision is recorded in purchase_invoice_revisions. A decrease beyond the outstanding is refused
-// (REVISION_EXCEEDS_OUTSTANDING) until a full vendor credit exists (E5-PR3).
+// (REVISION_EXCEEDS_OUTSTANDING) until a full vendor credit exists (E5-PR3). An invoice with a purchase
+// return that is not cancelled is refused (PI_HAS_ACTIVE_RETURNS, services/purchaseReturnGuard.ts).
 
 import { Prisma } from '@prisma/client';
 import Decimal from 'decimal.js';
@@ -33,6 +34,7 @@ import { postJournal } from './ledger/postJournal';
 import { assertPartySideLocked } from './ledger/partySides';
 import { setPurchaseInvoiceOutstandingInTx } from './purchaseInvoiceStatus';
 import { landedAllocationRows, postLandedAllocations } from './purchaseLandedCost';
+import { activePurchaseReturnNumbers, assertNoActivePurchaseReturns } from './purchaseReturnGuard';
 import {
   matchOwnReceiptMovements,
   planPurchaseInvoiceRevision,
@@ -127,6 +129,8 @@ async function lockAndLoadInvoice(tx: Tx, invoiceId: string) {
   if (!invoice) throw new BusinessError('Invoice pembelian tidak ditemukan.');
   if (invoice.status === 'Cancelled') throw new BusinessError('Invoice sudah dibatalkan, tidak bisa direvisi.');
   if (invoice.status === 'Draft') throw new BusinessError('Invoice masih Draft. Edit langsung, bukan revisi harga.');
+  // Under the invoice row lock (1a), which a return submit takes first too (owner decision #19).
+  assertNoActivePurchaseReturns(invoice, await activePurchaseReturnNumbers(tx, invoice.id), 'revise');
   return invoice;
 }
 
