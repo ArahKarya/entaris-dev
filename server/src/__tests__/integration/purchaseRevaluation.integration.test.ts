@@ -6,8 +6,11 @@
  *   Revaluation carries the delta, book = GL of the item account at every step;
  * - a live Revaluation entered the book at the invoice: goods that went out before it leave the
  *   invoice cancel exact, goods that went out after it get the true-up of their share (PR-6.5a);
- * - PI after the goods were all sold: the whole delta goes to COGS, stock_value stays 0;
- * - a revision down beyond the value left: the rest goes to COGS, the average is 0, never negative;
+ * - a live Revaluation carries only the share of the goods still in stock, the rest goes to
+ *   PURCHASE_PRICE_VARIANCE (5.11, E3-R10, PR-7.P2);
+ * - PI after the goods were all sold: the whole delta goes to 5.11, not COGS, stock_value stays 0;
+ * - a revision down with most goods gone: the share of the goods left comes out of stock, the rest
+ *   goes to 5.11, COGS is untouched;
  * - a revision of an STT that carries a backfilled Revaluation: batch cost and average take both,
  *   cancelling the invoice takes both back and voids the revision journal;
  * - cancelling a PI whose revision brought the book below its landed cost takes the rows back newest
@@ -36,6 +39,7 @@ import { postJournal } from '../../services/ledger/postJournal';
 import { DOCUMENT_RULE } from '../../services/ledger/accountGuard';
 import { purchaseRevisionPrefix } from '../../services/ledger/journalSource';
 import { BusinessError } from '../../utils/errors';
+import { purchaseVarianceAccount } from '../../services/purchasePriceVariance';
 
 const state = vi.hoisted(() => ({ tx: null as Tx | null, today: null as string | null }));
 vi.mock('../../lib/prisma', () => ({ prisma: txPrismaProxy(state) }));
@@ -152,6 +156,11 @@ async function batchCost(tx: Tx, movementId: string): Promise<string> {
   return (await batchUnitCosts(tx, [row])).get(movementId)!.toFixed(6);
 }
 
+/** GL balance of the mapped PURCHASE_PRICE_VARIANCE account (5.11). */
+async function varianceBalance(tx: Tx) {
+  return glBalance(tx, (await purchaseVarianceAccount(tx)).id);
+}
+
 /** Goods out through a delivery order billed by an invoice, so the COGS journal moves the GL too. */
 async function sell(tx: Tx, w: SalesFlowWorld, qty: number) {
   const doc = await deliver(tx, w, DAY, [{ qty }]);
@@ -188,59 +197,74 @@ d('purchase invoice landed cost on the value ledger (PR-6.4c3)', () => {
     await inWorld(async (tx, w) => {
       const stt = await receiveStock(tx, w, { warehouseId: w.warehouseA.id, qty: 100, avg: 10_000, day: DAY });
       await sell(tx, w, 10);
-      // +50.000 into the 90 kg left: 900.000 -> 950.000.
+      const varianceBefore = await varianceBalance(tx);
+      // +50.000 over 100 kg, 90 of them left: +45.000 into stock (900.000 -> 945.000), 5.000 to 5.11.
       const pi = await invoiceReceipt(tx, w, stt.goodsReceiptId, 10_500);
-      expect(await bookAndGl(tx, w)).toEqual({ stock: '90.000', value: '950000.00', average: '10555.555556' });
+      expect(await bookAndGl(tx, w)).toEqual({ stock: '90.000', value: '945000.00', average: '10500.000000' });
+      expect(money((await varianceBalance(tx)).minus(varianceBefore))).toBe('5000.00');
 
       await inRouteTx((t) => cancelPurchaseInvoiceInTx(t, pi.id, trail(w)));
       expect(await bookAndGl(tx, w)).toEqual({ stock: '90.000', value: '900000.00', average: '10000.000000' });
+      expect(money((await varianceBalance(tx)).minus(varianceBefore))).toBe('0.00');
 
       const again = await invoiceReceipt(tx, w, stt.goodsReceiptId, 10_500);
       await sell(tx, w, 10);
-      // 10 of the 90 went out at 10.555,555556 (105.555,56), 100.000 without the delta.
-      expect(await bookAndGl(tx, w)).toEqual({ stock: '80.000', value: '844444.44', average: '10555.555500' });
+      // 10 of the 90 went out at 10.500 (105.000), 100.000 without the delta.
+      expect(await bookAndGl(tx, w)).toEqual({ stock: '80.000', value: '840000.00', average: '10500.000000' });
       await inRouteTx((t) => cancelPurchaseInvoiceInTx(t, again.id, trail(w)));
-      // Exact: 844.444,44 − 50.000; the true-up brings the 5.555,56 those 10 took back from COGS.
+      // Exact: 840.000 − 45.000; the true-up brings the 5.000 those 10 took back from COGS.
       expect(await bookAndGl(tx, w)).toEqual({ stock: '80.000', value: '800000.00', average: '10000.000000' });
       expect((await tx.purchaseInvoice.findUniqueOrThrow({ where: { id: again.id } })).status).toBe('Cancelled');
     });
   });
 
-  it('a PI after the goods were all sold sends the whole delta to COGS; stock_value stays 0', async () => {
+  it('a PI after the goods were all sold sends the whole delta to 5.11, not COGS; stock_value stays 0', async () => {
     await inWorld(async (tx, w) => {
       const stt = await receiveStock(tx, w, { warehouseId: w.warehouseA.id, qty: 100, avg: 10_000, day: DAY });
       await sell(tx, w, 100);
       expect(money(await glBalance(tx, w.accounts.cogs.id))).toBe('1000000.00');
+      const varianceBefore = await varianceBalance(tx);
 
       const pi = await invoiceReceipt(tx, w, stt.goodsReceiptId, 10_500);
       expect(await bookAndGl(tx, w)).toEqual({ stock: '0.000', value: '0.00', average: '10000.000000' });
-      expect(money(await glBalance(tx, w.accounts.cogs.id))).toBe('1050000.00');
-      // The row is written with no value: the invoice owns a trace of its COGS line.
-      expect(await revaluationsOf(tx, pi.id)).toEqual([['PurchaseInvoice', '0.00', stt.movementId]]);
+      expect(money(await glBalance(tx, w.accounts.cogs.id))).toBe('1000000.00');
+      expect(money((await varianceBalance(tx)).minus(varianceBefore))).toBe('50000.00');
+      // No stock to re-value: no Revaluation row, and no inventory line in the journal.
+      expect(await revaluationsOf(tx, pi.id)).toEqual([]);
+      const ppvId = (await purchaseVarianceAccount(tx)).id;
       const je = await tx.journalEntry.findUniqueOrThrow({ where: { entryNumber: `JV-${pi.invoiceNumber}` }, include: { items: true } });
-      expect(je.items.filter((i) => i.accountId === w.accounts.cogs.id).map((i) => [money(i.debit.toString()), money(i.credit.toString())]))
+      expect(je.items.filter((i) => i.accountId === ppvId).map((i) => [money(i.debit.toString()), money(i.credit.toString())]))
         .toEqual([['50000.00', '0.00']]);
+      expect(je.items.some((i) => [w.accounts.cogs.id, w.accounts.inventory.id].includes(i.accountId))).toBe(false);
+
+      // The cancel voids the journal: 5.11 back, COGS and the book untouched.
+      await inRouteTx((t) => cancelPurchaseInvoiceInTx(t, pi.id, trail(w)));
+      expect(await bookAndGl(tx, w)).toEqual({ stock: '0.000', value: '0.00', average: '10000.000000' });
+      expect(money((await varianceBalance(tx)).minus(varianceBefore))).toBe('0.00');
+      expect(money(await glBalance(tx, w.accounts.cogs.id))).toBe('1000000.00');
     });
   });
 });
 
 d('purchase invoice price revision on the value ledger (PR-6.4c3)', () => {
-  it('a revision down beyond the value left: the rest goes to COGS and the average is 0, never negative', async () => {
+  it('a revision down with most goods gone: the share of the goods left comes out of stock, the rest goes to 5.11', async () => {
     await inWorld(async (tx, w) => {
       const stt = await receiveStock(tx, w, { warehouseId: w.warehouseA.id, qty: 100, avg: 10_000, day: DAY });
       const pi = await invoiceReceipt(tx, w, stt.goodsReceiptId, 10_000);
-      // The delivery picks no batch, so the revision sees the whole lot as still in stock.
+      // The item's global stock is the basis (the delivery picks no batch): 10 of the 100 kg left.
       await sell(tx, w, 90);
       expect(await bookAndGl(tx, w)).toEqual({ stock: '10.000', value: '100000.00', average: '10000.000000' });
       const cogsBefore = await glBalance(tx, w.accounts.cogs.id);
+      const varianceBefore = await varianceBalance(tx);
 
-      // (1.000 − 10.000) x 100 = −900.000: −100.000 out of the stock left, −800.000 to COGS.
+      // (1.000 − 10.000) x 100 = −900.000: −90.000 out of the 10 kg left, −810.000 to 5.11.
       const line = await tx.purchaseInvoiceItem.findFirstOrThrow({ where: { purchaseInvoiceId: pi.id } });
       await revisePurchaseInvoiceInTx(tx, { invoiceId: pi.id, lines: [{ itemId: line.id, newRate: 1_000 }], reason: 'Harga final dari Supplier turun' }, w.userId);
 
-      expect(await bookAndGl(tx, w)).toEqual({ stock: '10.000', value: '0.00', average: '0.000000' });
-      expect(money((await glBalance(tx, w.accounts.cogs.id)).minus(cogsBefore))).toBe('-800000.00');
-      expect(await revaluationsOf(tx, pi.id)).toEqual([['PurchaseRevision', '-100000.00', stt.movementId]]);
+      expect(await bookAndGl(tx, w)).toEqual({ stock: '10.000', value: '10000.00', average: '1000.000000' });
+      expect(money((await glBalance(tx, w.accounts.cogs.id)).minus(cogsBefore))).toBe('0.00');
+      expect(money((await varianceBalance(tx)).minus(varianceBefore))).toBe('-810000.00');
+      expect(await revaluationsOf(tx, pi.id)).toEqual([['PurchaseRevision', '-90000.00', stt.movementId]]);
       const after = await tx.purchaseInvoice.findUniqueOrThrow({ where: { id: pi.id } });
       expect(money(after.grandTotal.toString())).toBe('100000.00');
     });

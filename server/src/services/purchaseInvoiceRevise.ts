@@ -1,12 +1,14 @@
 // Price revision of a Submitted/Paid purchase invoice whose goods may already be consumed
-// (cancel + recreate could drive stock negative). Delta = (new rate - old rate) x qty, split by
-// qty: still in stock -> a Revaluation of the item through the value ledger (postRevaluation,
-// reference 'PurchaseRevision', adjusting the STT movement, which is never rewritten), whose part
-// stock cannot absorb goes to COGS; already out -> 5.11 variance (old COGS untouched). A line
-// without item goes to its own account when that passes PURCHASE_LINE_RULE, else 5.11; a
-// landed-cost line is refused (PI_REVISE_LANDED_LINE) and the landed shares stay as posted. Counter
-// entry is always the mapped AP account: delta > 0 CRs it, delta < 0 DRs it. The journal carries
-// sourceKeys.purchaseRevision, so cancelling the invoice voids it with its Revaluation rows.
+// (cancel + recreate could drive stock negative). Delta = (new rate - old rate) x qty. A line with
+// an inventory item follows the one purchase variance rule (services/purchasePriceVariance.ts,
+// E3-R10), per item over all its revised lines at once on the item's global stock: the part for
+// goods still in stock is a Revaluation of the item through the value ledger (reference
+// 'PurchaseRevision', adjusting the STT movement, which is never rewritten), the rest (goods already
+// gone, or a decrease beyond stock_value) goes to 5.11, never to COGS. A line without item goes to
+// its own account when that passes PURCHASE_LINE_RULE, else 5.11; a landed-cost line is refused
+// (PI_REVISE_LANDED_LINE) and the landed shares stay as posted. Counter entry is always the mapped
+// AP account: delta > 0 CRs it, delta < 0 DRs it. The journal carries sourceKeys.purchaseRevision,
+// so cancelling the invoice voids it with its Revaluation rows.
 
 import type { Prisma } from '@prisma/client';
 import Decimal from 'decimal.js';
@@ -17,9 +19,8 @@ import { generateDocumentNumber } from '../utils/documentNumber';
 import { resolveJournalFiscalYear } from '../utils/periodGuard';
 import { logger } from '../lib/logger';
 import { lockInventoryRows } from './inventory/stockLocks';
-import { postRevaluation } from './inventory/inventoryLedger';
 import { inventoryAccountFor } from './inventory/itemAccount';
-import { cogsAccountFor } from './ledger/systemRoleAccounts';
+import { postPurchaseVarianceInTx, purchaseVarianceAccount, type PurchaseVarianceLine } from './purchasePriceVariance';
 import { sourceKeys } from './ledger/journalSource';
 import { PURCHASE_LINE_RULE, assertPostableAccount } from './ledger/accountGuard';
 
@@ -78,19 +79,6 @@ export interface RevisePurchaseInvoiceInput {
 
 
 /**
- * Hitung berapa qty dari sebuah inbound batch (stockMovement STT) yang SUDAH
- * dikonsumsi (keluar) — via outbound movements yang merujuk sourceMovementId.
- * Sisanya dianggap masih di stok.
- */
-async function consumedQtyOfBatch(tx: Tx, inboundMovementId: string): Promise<Decimal> {
-  const agg = await tx.stockMovement.aggregate({
-    where: { sourceMovementId: inboundMovementId, isCancelled: false },
-    _sum: { quantity: true },
-  });
-  return new Decimal((agg._sum?.quantity ?? 0).toString());
-}
-
-/**
  * Narration of a price revision journal. The journal names no invoice line, so the value-ledger
  * migration (20261112200000_inventory_value_ledger, step 3) finds a revised invoice by this prefix:
  * keep 'Revisi harga <invoice number> (' unchanged.
@@ -144,7 +132,7 @@ export async function revisePurchaseInvoiceInTx(
   const lineMap = new Map(invoice.items.map((it) => [it.id, it]));
 
   // Resolve accounts once.
-  const varianceAccount = await mappedAccount(tx, 'PURCHASE_PRICE_VARIANCE');
+  const varianceAccount = await purchaseVarianceAccount(tx);
   const apAccount = await mappedAccount(tx, 'AP');
   const defaultInv = await systemAccounts.getAccount('INVENTORY');
 
@@ -156,6 +144,9 @@ export async function revisePurchaseInvoiceInTx(
 
   let totalDelta = new Decimal(0);
   const perLineLog: Array<Record<string, unknown>> = [];
+  // The revised lines of each inventory item, split together on the item's stock (plan §2.5).
+  const varianceByItem = new Map<string, { item: { accountId: string | null }; lines: PurchaseVarianceLine[]; logs: Record<string, unknown>[] }>();
+  const addSigned = (accountId: string, v: Decimal) => (v.gt(0) ? addDR(accountId, v) : v.lt(0) ? addCR(accountId, v.abs()) : undefined);
 
   for (const ln of input.lines) {
     const item = lineMap.get(ln.itemId);
@@ -170,58 +161,26 @@ export async function revisePurchaseInvoiceInTx(
     if (lineDelta.isZero()) continue; // tidak ada perubahan untuk baris ini
 
     totalDelta = totalDelta.plus(lineDelta);
+    const log = { itemName: item.itemName, oldRate: oldRate.toString(), newRate: newRate.toString(), qty: qty.toString() };
 
-    // Split qty: berapa masih di stok vs sudah keluar.
-    // Pakai batch tracking jika STT-linked; kalau tidak, fallback ke
-    // currentStock item (kapasitas serap WAC).
-    let qtyInStock = qty; // default: anggap semua masih di stok
-    const invItemId = item.inventoryItemId;
-    const inboundMovId = item.goodsReceiptItem?.stockMovementId ?? null;
-
-    if (inboundMovId) {
-      const consumed = await consumedQtyOfBatch(tx, inboundMovId);
-      qtyInStock = Decimal.max(qty.minus(consumed), new Decimal(0));
-    } else if (invItemId && item.inventoryItem) {
-      // Non-batch: pakai stok terkini sebagai pembatas porsi yg bisa diserap WAC.
-      qtyInStock = Decimal.min(qty, Decimal.max(new Decimal(item.inventoryItem.currentStock.toString()), new Decimal(0)));
-    }
-    const qtyConsumed = qty.minus(qtyInStock);
-
-    // Bagi delta proporsional ke porsi stok vs konsumsi (berdasarkan qty).
-    const deltaPerUnit = newRate.minus(oldRate);
-    const deltaInStock = deltaPerUnit.mul(qtyInStock).toDecimalPlaces(2);
-    const deltaConsumed = lineDelta.minus(deltaInStock); // sisa → variance (hindari rounding leak)
-
-    // Porsi masih-di-stok → Revaluation item (value ledger) + Persediaan; bagian yang tidak bisa
-    // diserap stok (stok <= 0, atau penurunan melebihi stock_value) → HPP.
-    if (!deltaInStock.isZero() && invItemId && item.inventoryItem) {
-      const reval = await postRevaluation(tx, {
-        itemId: invItemId, date: now, fiscalYearId: journalFy.id, createdById: userId, delta: deltaInStock,
-        referenceType: 'PurchaseRevision', referenceId: invoice.id, referenceNumber: invoice.invoiceNumber,
-        adjustsMovementId: inboundMovId,
+    if (item.inventoryItemId && item.inventoryItem) {
+      // Spread over the physical quantity the line covers: the STT quantity it bills (refaksi
+      // included), or its own quantity for a line without STT.
+      const qtyBasis = item.receiptQtyCovered ? new Decimal(item.receiptQtyCovered.toString()) : qty;
+      const group = varianceByItem.get(item.inventoryItemId) ?? { item: item.inventoryItem, lines: [], logs: [] };
+      group.lines.push({
+        delta: lineDelta, qtyBasis, adjustsMovementId: item.goodsReceiptItem?.stockMovementId ?? null,
         notes: `Revisi harga Invoice pembelian ${invoice.invoiceNumber}: ${item.itemName}`,
       });
-      const invAccId = (await inventoryAccountFor(tx, item.inventoryItem)) ?? defaultInv.id;
-      if (reval.valueDelta.gt(0)) addDR(invAccId, reval.valueDelta);
-      else if (reval.valueDelta.lt(0)) addCR(invAccId, reval.valueDelta.abs());
-      if (!reval.toCogs.isZero()) {
-        const cogsId = (await cogsAccountFor(tx)).id;
-        if (reval.toCogs.gt(0)) addDR(cogsId, reval.toCogs);
-        else addCR(cogsId, reval.toCogs.abs());
-      }
-    } else if (!deltaInStock.isZero()) {
+      group.logs.push(log);
+      varianceByItem.set(item.inventoryItemId, group);
+    } else {
       // No inventory item (a service or cost line): to the line's own account when it passes
       // PURCHASE_LINE_RULE, else 5.11 (an old line stored on Persediaan must not move 1.4.x without
       // stock_value; plan §2.6, owner decision #9).
       const lineAccountId = (await passesPurchaseLineRule(tx, item.accountId)) ? item.accountId : varianceAccount.id;
-      if (lineDelta.gt(0)) addDR(lineAccountId, deltaInStock);
-      else addCR(lineAccountId, deltaInStock.abs());
-    }
-
-    // Porsi sudah-keluar → 5.11 Selisih Harga Pembelian (variance).
-    if (!deltaConsumed.isZero()) {
-      if (lineDelta.gt(0)) addDR(varianceAccount.id, deltaConsumed);
-      else addCR(varianceAccount.id, deltaConsumed.abs());
+      addSigned(lineAccountId, lineDelta);
+      perLineLog.push({ ...log, lineAccountId });
     }
 
     // Update baris PI: rate + amount. amount baru = amount lama + lineDelta
@@ -232,17 +191,24 @@ export async function revisePurchaseInvoiceInTx(
       where: { id: item.id },
       data: { rate: newRate.toNumber(), amount: newAmount.toNumber() },
     });
+  }
 
-    perLineLog.push({
-      itemName: item.itemName,
-      oldRate: oldRate.toString(),
-      newRate: newRate.toString(),
-      qty: qty.toString(),
-      qtyInStock: qtyInStock.toString(),
-      qtyConsumed: qtyConsumed.toString(),
-      deltaInStock: deltaInStock.toString(),
-      deltaConsumed: deltaConsumed.toString(),
+  // Part still in stock -> Revaluation + the item's inventory account; part for goods already gone
+  // (or a decrease beyond stock_value) -> 5.11 Selisih Harga Pembelian.
+  for (const [itemId, group] of varianceByItem) {
+    const posted = await postPurchaseVarianceInTx(tx, {
+      itemId, lines: group.lines, referenceType: 'PurchaseRevision', referenceId: invoice.id,
+      referenceNumber: invoice.invoiceNumber, date: now, fiscalYearId: journalFy.id, userId,
     });
+    const invAccId = (await inventoryAccountFor(tx, group.item)) ?? defaultInv.id;
+    addSigned(invAccId, posted.inventory);
+    addSigned(varianceAccount.id, posted.variance);
+    perLineLog.push(...posted.lines.map((postedLine, n) => ({
+      ...group.logs[n],
+      qtyBasis: new Decimal(group.lines[n].qtyBasis).toString(),
+      toStock: postedLine.inventory.toString(),
+      toVariance: postedLine.variance.toString(),
+    })));
   }
 
   if (totalDelta.isZero()) {
