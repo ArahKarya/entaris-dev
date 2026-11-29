@@ -536,30 +536,36 @@ const STOCK_EXPLAINED_TOLERANCE = new Decimal('0.0005');
  * row's). Taking the difference of two replays, not of the replay and stock_value, keeps older
  * settlement rows of the book out of it.
  */
-async function replayTrueUp(tx: Tx, movement: StockMovement, item: LockedItem, revised?: Omit<ReplayRevision, 'movementId'>): Promise<Decimal> {
+async function replayTrueUp(
+  tx: Tx, movement: StockMovement, item: LockedItem, forEdit: boolean, revised?: Omit<ReplayRevision, 'movementId'>,
+): Promise<Decimal> {
   if (!(await soldSince(tx, movement))) return new Decimal(0);
   try {
     const withRow = await replayItemValue(tx, movement.itemId);
-    if (!withRow.replayedIds.has(movement.id)) throw withRow.baselineId ? preBaseline(item.name, movement) : unexplained(item.name);
-    if (withRow.stock.minus(item.currentStock).abs().gt(STOCK_EXPLAINED_TOLERANCE)) throw unexplained(item.name);
+    if (!withRow.replayedIds.has(movement.id)) throw withRow.baselineId ? preBaseline(item.name, movement, forEdit) : unexplained(item.name, forEdit);
+    if (withRow.stock.minus(item.currentStock).abs().gt(STOCK_EXPLAINED_TOLERANCE)) throw unexplained(item.name, forEdit);
     const other = await replayItemValue(tx, movement.itemId, revised
       ? { revise: { movementId: movement.id, ...revised } }
       : { excludeMovementIds: [movement.id] });
-    if (addsNegativeWindow(withRow, other)) throw pricedPastZero(item.name);
+    if (addsNegativeWindow(withRow, other)) throw pricedPastZero(item.name, forEdit);
     const bookChange = dec(revised?.valueDelta ?? 0).minus(dec(movement.valueDelta));
     return other.value.minus(withRow.value.plus(bookChange)).toDecimalPlaces(VALUE_DP);
   } catch (e) {
     // A replayed book that values stock on hand below 0 explains nothing either.
-    if (e instanceof BusinessError && e.code === INVENTORY_VALUE_NEGATIVE) throw unexplained(item.name);
+    if (e instanceof BusinessError && e.code === INVENTORY_VALUE_NEGATIVE) throw unexplained(item.name, forEdit);
     throw e;
   }
 }
 
-/** The value to sweep after a replayed reversal: residue at zero stock (sweepAtZero), never stock on hand below 0. */
-function replaySweep(itemName: string, next: ItemState, sweepAtZero: boolean, intermediate: boolean): Decimal {
-  if (next.stock.gt(0) && next.value.lt(0)) throw unexplained(itemName);
-  if (!next.stock.isZero() || next.value.isZero() || intermediate) return new Decimal(0);
-  if (!sweepAtZero) throw residueAtZero(itemName, next);
+/**
+ * The value to sweep after a replayed reversal: residue at zero stock (sweepAtZero), never stock on
+ * hand below 0. An intermediate row of the item waits for its final state, like reversalSweep.
+ */
+function replaySweep(itemName: string, next: ItemState, opts: ReverseOptions): Decimal {
+  const sweepAtZero = opts.sweepAtZero === true;
+  if (next.stock.gt(0) && next.value.lt(0)) throw unexplained(itemName, opts.forEdit === true);
+  if (!next.stock.isZero() || next.value.isZero() || opts.intermediate === true) return new Decimal(0);
+  if (!sweepAtZero) throw residueAtZero(itemName, next, opts.forEdit === true);
   return next.value;
 }
 
@@ -613,11 +619,10 @@ export async function reverseMovement(tx: Tx, movementId: string, opts: ReverseO
   const quantity = dec(movement.quantity);
   const qtyDelta = inbound ? quantity.negated() : quantity;
   const valueDelta = dec(movement.valueDelta).negated();
-  const sweepAtZero = opts.sweepAtZero === true;
-  const trueUp = opts.trueUp === 'replay' ? await replayTrueUp(tx, movement, item) : new Decimal(0);
+  const trueUp = opts.trueUp === 'replay' ? await replayTrueUp(tx, movement, item, opts.forEdit === true) : new Decimal(0);
   const reversed = stateAfter(item, qtyDelta, valueDelta.plus(trueUp));
   const residue = opts.trueUp === 'replay'
-    ? replaySweep(item.name, reversed, sweepAtZero, opts.intermediate === true)
+    ? replaySweep(item.name, reversed, opts)
     : await reversalSweep(tx, movement, item.name, reversed, valueDelta, opts);
   // Every guard runs before the first write: a caller that catches a refusal keeps a whole book.
   const period = trueUp.isZero() && residue.isZero() ? null : await sweepPeriod(tx, opts);
@@ -745,12 +750,12 @@ export async function reviseOutbound(tx: Tx, movementId: string, i: ReviseOutbou
   if (qtyDelta.lt(0) && await valueEnteredAfter(tx, movement)) throw increaseAfterInbound(item.name);
   const change = oldValue.minus(value);
   const replay = i.trueUp === 'replay' && qtyDelta.gt(0);
-  const trueUp = replay ? await replayTrueUp(tx, movement, item, { quantity, valueDelta: value.negated() }) : new Decimal(0);
+  const trueUp = replay ? await replayTrueUp(tx, movement, item, true, { quantity, valueDelta: value.negated() }) : new Decimal(0);
   const next = stateAfter(item, qtyDelta, change.plus(trueUp));
   // Goods handed back that bring stock to exactly 0 with value left: swept with the true-up, refused
   // without it (the same refusal as an exact reversal).
   if (!replay && qtyDelta.gt(0) && next.stock.isZero() && !next.value.isZero()) throw residueAtZero(item.name, next, true);
-  const residue = replay ? replaySweep(item.name, next, i.sweepAtZero === true, false) : new Decimal(0);
+  const residue = replay ? replaySweep(item.name, next, { userId: i.userId, sweepAtZero: i.sweepAtZero === true, forEdit: true }) : new Decimal(0);
   // Every guard runs before the first write, as in reverseMovement.
   const period = trueUp.isZero() && residue.isZero() ? null : await sweepPeriod(tx, { userId: i.userId, journalDay: i.journalDay });
 
