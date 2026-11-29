@@ -1548,7 +1548,8 @@ model ProductionRun {
   // totalByproductValue: sum(byproduct.qty × nrvUnitValue)
   // computedHpp: (material + costs - byproductValue) / mainOutputQty
   // hppManualOverride: when true, computedHpp was overridden by user or a main output price was
-  // typed (E6-R7); hppOverrideReason says why (required with either)
+  // typed (E6-R7); hppOverrideReason says why (required with either). hppOverridden: computedHpp
+  // itself was set by hand (an override, not only typed prices)
   totalMaterialCost   Decimal?               @map("total_material_cost") @db.Decimal(20, 4)
   totalCostInputSide  Decimal?               @map("total_cost_input_side") @db.Decimal(20, 4)
   totalCostOutputSide Decimal?               @map("total_cost_output_side") @db.Decimal(20, 4)
@@ -1556,6 +1557,7 @@ model ProductionRun {
   computedHpp         Decimal?               @map("computed_hpp") @db.Decimal(20, 6)
   hppManualOverride   Boolean                @default(false) @map("hpp_manual_override")
   hppOverrideReason   String?                @map("hpp_override_reason")
+  hppOverridden       Boolean                @default(false) @map("hpp_overridden")
   // OEE tracking (Overall Equipment Effectiveness)
   // Semua opsional: run lama / tanpa data OEE tetap valid.
   machineId           String?                @map("machine_id")

@@ -112,7 +112,7 @@ describe('runValueUnchanged', () => {
       { ...line, itemId: 'gabah', lineType: 'Input', quantity: '2000.000', unitPrice: '6000.000000', sourceMovementId: 'b1' },
     ],
     costs: [{ standardId: null, description: 'Listrik', costSide: 'InputSide', basis: 'Fixed', rate: '100000.0000', costAccountId: 'acc' }],
-    hppManualOverride: false,
+    hppOverridden: false,
     computedHpp: '12000.000000',
   };
   const next: RunValueSubmission = {
@@ -148,7 +148,7 @@ describe('runValueUnchanged', () => {
     const typed: RunValueSnapshot = {
       ...stored,
       lines: stored.lines.map((l) => (l.lineType === 'Output' ? { ...l, priceIsManual: true } : l)),
-      hppManualOverride: true,
+      hppOverridden: true,
     };
     const withPrice = { ...next, outputs: [{ itemId: 'beras', quantity: 1000, unitPrice: 12000 }, next.outputs[1]!], hppOverride: 12000 };
     expect(runValueUnchanged(typed, withPrice)).toBe(true);
@@ -165,41 +165,31 @@ describe('manualValuationUnchanged (E6-R7)', () => {
     ({ hppOverride, outputs: [{ itemId: 'beras', quantity: 600, unitPrice: price }, backfilled.outputs[1]!] });
 
   it('a run without a manual valuation is unchanged only without one', () => {
-    const stored = { lines: [main(false), bp], hppManualOverride: false, computedHpp: '10000.000000' };
+    const stored = { lines: [main(false), bp], hppOverridden: false, computedHpp: '10000.000000' };
     expect(manualValuationUnchanged(stored, backfilled)).toBe(true);
     expect(manualValuationUnchanged(stored, typed(9000))).toBe(false);
     expect(manualValuationUnchanged(stored, { ...backfilled, hppOverride: 9000 })).toBe(false);
   });
 
   it('an override is unchanged at the stored HPP, changed when dropped or moved', () => {
-    const stored = { lines: [main(false, '9000.000000'), bp], hppManualOverride: true, computedHpp: '9000.000000' };
+    const stored = { lines: [main(false, '9000.000000'), bp], hppOverridden: true, computedHpp: '9000.000000' };
     expect(manualValuationUnchanged(stored, { ...backfilled, hppOverride: 9000 })).toBe(true);
     expect(manualValuationUnchanged(stored, { ...backfilled, hppOverride: 8000 })).toBe(false);
     expect(manualValuationUnchanged(stored, backfilled)).toBe(false);
   });
 
-  it('typed prices compare exactly; dropping the override is unchanged only when every main output is typed', () => {
-    const allTyped = { lines: [main(true, '9500.000000'), bp], hppManualOverride: true, computedHpp: '10166.666667' };
-    expect(manualValuationUnchanged(allTyped, typed(9500))).toBe(true);
-    expect(manualValuationUnchanged(allTyped, typed(9400))).toBe(false);
-    const mixed = {
-      lines: [main(true, '9500.000000'), { ...main(false), itemId: 'menir' }, bp],
-      hppManualOverride: true,
+  it('typed prices compare exactly; without a stored override, one sent at the stored HPP is new', () => {
+    const typedOnly = {
+      lines: [main(true, '9500.000000', '300.000'), { ...main(false, '10166.666667', '300.000'), itemId: 'menir' }, bp],
+      hppOverridden: false,
       computedHpp: '10166.666667',
     };
-    const mixedNext = { hppOverride: null, outputs: [{ itemId: 'beras', quantity: 300, unitPrice: 9500 }, { itemId: 'menir', quantity: 300, unitPrice: null }] };
-    expect(manualValuationUnchanged(mixed, mixedNext)).toBe(false);
-    expect(manualValuationUnchanged(mixed, { ...mixedNext, hppOverride: 10166.666667 })).toBe(true);
-  });
-
-  it('with the stored cost totals, tells a typed price run from an override by redoing the computed HPP', async () => {
-    // 6.100.000 over 600 kg of main output: 10.166,666667.
-    const totals = { totalMaterialCost: '6000000.0000', totalCostInputSide: '300000.0000', totalCostOutputSide: '0.0000', totalByproductValue: '200000.0000' };
-    const lines = [{ ...main(true, '9500.000000', '300.000'), itemId: 'beras' }, { ...main(false, '10166.666667', '300.000'), itemId: 'menir' }, bp];
     const next = { hppOverride: null, outputs: [{ itemId: 'beras', quantity: 300, unitPrice: 9500 }, { itemId: 'menir', quantity: 300, unitPrice: null }] };
-    const typedOnly = { lines, hppManualOverride: true, computedHpp: '10166.666667', costTotals: totals };
     expect(manualValuationUnchanged(typedOnly, next)).toBe(true);
-    const overridden = { ...typedOnly, computedHpp: '9000.000000' };
+    expect(manualValuationUnchanged(typedOnly, { ...next, outputs: [{ ...next.outputs[0]!, unitPrice: 9400 }, next.outputs[1]!] })).toBe(false);
+    // The form once prefilled computedHpp as an override for typed-price runs: not the stored valuation.
+    expect(manualValuationUnchanged(typedOnly, { ...next, hppOverride: 10166.666667 })).toBe(false);
+    const overridden = { ...typedOnly, hppOverridden: true, computedHpp: '9000.000000' };
     expect(manualValuationUnchanged(overridden, next)).toBe(false);
     expect(manualValuationUnchanged(overridden, { ...next, hppOverride: 9000 })).toBe(true);
   });

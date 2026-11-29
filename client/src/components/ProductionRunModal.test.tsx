@@ -232,4 +232,39 @@ describe('ProductionRunModal: HPP manual (E6-R7)', () => {
     const box = await screen.findByRole('checkbox', { name: /override manual hpp|override cogs manually/i });
     expect(box.hasAttribute('disabled') || box.getAttribute('data-disabled') !== null).toBe(true);
   });
+
+  describe('editing a posted run', () => {
+    const run = (over: Record<string, unknown>) => ({
+      id: 'run1', runNumber: 'PR-1', date: '2026-10-14', notes: '', computedHpp: '120.000000', hppOverrideReason: 'Harga pasar beras turun',
+      items: [
+        { itemId: 'i1', lineType: 'Input', quantity: '100.000', warehouseId: 'w1' },
+        { itemId: 'i2', lineType: 'Output', quantity: '60.000', unitPrice: '110.000000', priceIsManual: true, isByProduct: false, warehouseId: 'w1' },
+      ],
+      runCosts: [],
+      ...over,
+    });
+    function renderEdit(editRun: Record<string, unknown>) {
+      const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+      render(
+        <QueryClientProvider client={qc}>
+          <MemoryRouter>
+            <ProductionRunModal isOpen onClose={vi.fn()} items={items as never} editRun={editRun} />
+          </MemoryRouter>
+        </QueryClientProvider>,
+      );
+    }
+    const overrideBox = () => screen.findByRole('checkbox', { name: /override manual hpp|override cogs manually/i });
+
+    it('a run with only typed main prices opens with the override unticked', async () => {
+      perms.caps = ['production.hpp_override'];
+      renderEdit(run({ hppManualOverride: true, hppOverridden: false }));
+      expect((await overrideBox()).getAttribute('aria-checked')).toBe('false');
+    });
+
+    it('a run with a stored override opens with it ticked', async () => {
+      perms.caps = ['production.hpp_override'];
+      renderEdit(run({ hppManualOverride: true, hppOverridden: true, computedHpp: '100.000000' }));
+      expect((await overrideBox()).getAttribute('aria-checked')).toBe('true');
+    });
+  });
 });

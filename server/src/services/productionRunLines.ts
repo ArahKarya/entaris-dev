@@ -138,9 +138,8 @@ export interface RunValueSnapshot {
     rate: Numeric;
     costAccountId: string | null;
   }>;
-  hppManualOverride: boolean;
+  hppOverridden: boolean;
   computedHpp: Numeric | null;
-  costTotals?: StoredCostTotals | null;
 }
 
 export interface RunValueSubmission {
@@ -211,49 +210,26 @@ export function runValueUnchanged(stored: RunValueSnapshot, next: RunValueSubmis
 
 const isMainOutput = (l: { lineType: string; isByProduct: boolean }) => l.lineType === 'Output' && !l.isByProduct;
 
-/** The cost totals a run stored (production_runs.total_*), from which its computed HPP can be redone. */
-export interface StoredCostTotals {
-  totalMaterialCost: Numeric | null;
-  totalCostInputSide: Numeric | null;
-  totalCostOutputSide: Numeric | null;
-  totalByproductValue: Numeric | null;
-}
-
 export interface StoredValuation {
   lines: ReadonlyArray<Pick<RunValueSnapshot['lines'][number], 'itemId' | 'lineType' | 'quantity' | 'unitPrice' | 'isByProduct' | 'priceIsManual'>>;
-  hppManualOverride: boolean;
+  /** computedHpp was set by hand (production_runs.hpp_overridden), not only typed prices. */
+  hppOverridden: boolean;
   computedHpp: Numeric | null;
-  /** Without them (runs from before the loaded HPP) a stored override cannot be told from typed prices. */
-  costTotals?: StoredCostTotals | null;
 }
 
-const HPP_MATCH = new Decimal('0.000001');
-
-/**
- * Whether the stored computed HPP was an override: it differs from (material + costs − NRV) / main
- * qty redone from the stored totals (productionCosting.ts). An override equal to that HPP values the
- * outputs the same, so it reads as none. Null when the totals are not stored.
- */
-function storedOverride(stored: StoredValuation): boolean | null {
-  const t = stored.costTotals;
-  if (!t || stored.computedHpp == null) return null;
-  const parts = [t.totalMaterialCost, t.totalCostInputSide, t.totalCostOutputSide, t.totalByproductValue];
-  if (parts.some((p) => p == null)) return null;
-  const mainQty = stored.lines.filter(isMainOutput).reduce((sum, l) => sum.plus(num(l.quantity)), new Decimal(0));
-  if (!mainQty.gt(0)) return null;
-  const [material, inputSide, outputSide, byproduct] = parts.map((p) => new Decimal(num(p)));
-  const formula = material!.plus(inputSide!).plus(outputSide!).minus(byproduct!).div(mainQty).toDecimalPlaces(6);
-  return formula.minus(num(stored.computedHpp)).abs().gt(HPP_MATCH);
+/** A reason sent empty or as stored keeps the stored one; any other is a new reason (E6-R7). */
+export function keepsHppReason(sent: string | null | undefined, stored: string | null): boolean {
+  const reason = sent?.trim();
+  return !reason || reason === (stored ?? '').trim();
 }
 
 /**
  * True when a submission values the main outputs by hand exactly as the run stored: the same typed
  * main prices and the same HPP override (or none). hpp_manual_override is set by an override or a
- * typed price (E6-R7); with typed lines stored, an override is told apart by redoing the computed
- * HPP from the stored totals (storedOverride). An override sent equal to the stored HPP gives the
- * same values either way. Without the totals, a dropped override counts as unchanged only when no
- * main output was back-filled. An edit that keeps the valuation needs no new reason or
- * production.hpp_override (like a stored cost line sent back unchanged, E6-R6).
+ * typed price (E6-R7); hpp_overridden tells an override apart, so an override sent equal to a
+ * formula HPP the run did not override counts as a new one. Only part of runValueUnchanged: a kept
+ * valuation re-costed from other inputs, quantities or costs moves the variance, and needs the
+ * reason and production.hpp_override again.
  */
 export function manualValuationUnchanged(
   stored: StoredValuation,
@@ -266,10 +242,6 @@ export function manualValuationUnchanged(
     .map((o) => `${o.itemId}|${num(o.unitPrice)}`);
   if (sortedKeys(storedTyped) !== sortedKeys(nextTyped)) return false;
   const overridden = next.hppOverride != null && next.hppOverride >= 0;
-  if (!stored.hppManualOverride) return !overridden;
-  if (overridden) return num(next.hppOverride) === num(stored.computedHpp);
-  // Stored manual, no override sent now: unchanged when the stored HPP was not an override.
-  const had = storedOverride(stored);
-  if (had !== null) return !had;
-  return storedTyped.length > 0 && storedMain.every((l) => l.priceIsManual);
+  if (!stored.hppOverridden) return !overridden;
+  return overridden && num(next.hppOverride) === num(stored.computedHpp);
 }

@@ -589,6 +589,7 @@ export async function persistProductionRunDetails(
       totalByproductValue: costing.totalByproductValue.toDecimalPlaces(4).toNumber(),
       computedHpp: costing.computedHpp ? costing.computedHpp.toNumber() : null,
       hppManualOverride: costing.manualValuation,
+      hppOverridden: costing.hppOverridden,
       hppOverrideReason: costing.manualValuation ? body.hppOverrideReason?.trim() || null : null,
     },
   });

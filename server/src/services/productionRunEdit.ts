@@ -4,7 +4,7 @@ import { cancelTrail } from '../utils/cancelClaim';
 import { assertPeriodOpen, assertPeriodsOpen } from '../utils/periodGuard';
 import { resolveWarehouseId } from '../utils/warehouseStock';
 import type { ProductionPostingActor, SubmitProductionRunInput } from './productionRunSubmit';
-import { dropBackfilledOutputPrices, manualValuationUnchanged, runValueUnchanged, type RunValueSnapshot } from './productionRunLines';
+import { dropBackfilledOutputPrices, keepsHppReason, runValueUnchanged, type RunValueSnapshot } from './productionRunLines';
 import { assertManualHppAllowed, loadProductionCostContext, resolveConversionCosts } from './production/productionCostContext';
 import {
   clearProductionRunDetails,
@@ -120,20 +120,21 @@ export async function editProductionRunInTx(
     storedCosts,
   });
   const storedLines = await loadValueLines(tx, runId);
-  const stored: Omit<RunValueSnapshot, 'costs'> = {
-    date: oldRun.date, lines: storedLines, hppManualOverride: oldRun.hppManualOverride, computedHpp: oldRun.computedHpp,
-    costTotals: oldRun,
+  const stored: RunValueSnapshot = {
+    date: oldRun.date, lines: storedLines, costs: storedCosts, hppOverridden: oldRun.hppOverridden, computedHpp: oldRun.computedHpp,
   };
-  // A manual valuation sent back as stored keeps its reason and needs no new check (E6-R7); any other
-  // one needs a reason and the acting user's production.hpp_override.
-  const keepsManual = manualValuationUnchanged(stored, sentBody);
+  const costedBody: SubmitProductionRunInput = { ...sentBody, costs: conversion.costs };
+  const valueKept = editKeepsValue(stored, { body: costedBody, txDate, warehouseId: productionWarehouseId });
+  // A manual valuation kept with everything it is costed from keeps its reason and needs no new
+  // check (E6-R7): its variance cannot move. Re-costing it, or a new reason, needs a reason and
+  // the acting user's production.hpp_override.
+  const keepsManual = valueKept && keepsHppReason(sentBody.hppOverrideReason, oldRun.hppOverrideReason);
   const body: SubmitProductionRunInput = {
-    ...sentBody,
-    costs: conversion.costs,
-    hppOverrideReason: keepsManual && !sentBody.hppOverrideReason?.trim() ? oldRun.hppOverrideReason : sentBody.hppOverrideReason,
+    ...costedBody,
+    hppOverrideReason: keepsManual ? oldRun.hppOverrideReason : sentBody.hppOverrideReason,
   };
   if (!keepsManual) await assertManualHppAllowed(tx, body, actingUserId);
-  if (editKeepsValue({ ...stored, costs: storedCosts }, { body, txDate, warehouseId: productionWarehouseId })) {
+  if (valueKept) {
     await tx.productionRun.update({
       where: { id: runId },
       data: { ...runHeaderData(body), ...(oldRun.hppManualOverride ? { hppOverrideReason: body.hppOverrideReason?.trim() || null } : {}) },
@@ -205,7 +206,7 @@ function loadEditedRun(tx: Tx, runId: string) {
   });
 }
 
-/** The stored lines runValueUnchanged and manualValuationUnchanged compare against. */
+/** The stored lines runValueUnchanged compares against. */
 function loadValueLines(tx: Tx, runId: string): Promise<RunValueSnapshot['lines']> {
   return tx.productionRunItem.findMany({
     where: { productionRunId: runId },

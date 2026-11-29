@@ -5,7 +5,7 @@
  * full (2 jt) and debits the 1 jt shortfall to PRODUCTION_VARIANCE, hppManualOverride true; a line
  * price of 13.000 is refused; bekatul NRV 13 jt is refused. A manual valuation needs a reason and
  * production.hpp_override on the user who saves, posts or approves (403); an edit that keeps the
- * stored valuation needs neither. PRODUCTION_VARIANCE is needed only by a run with a variance.
+ * stored valuation, everything it is costed from and its reason needs neither. PRODUCTION_VARIANCE is needed only by a run with a variance.
  * Fixture year 2121, everything in a rollback transaction on fixtures made here.
  */
 import { describe, it, expect, beforeAll, afterAll, vi } from 'vitest';
@@ -233,24 +233,40 @@ d('manual HPP, typed output prices and NRV capped at the cost (E6-R7)', () => {
     });
   });
 
-  it('an edit that keeps the stored override needs no right and keeps the reason; changing it needs both', async () => {
+  it('an edit that keeps the stored override and value needs no right and keeps the reason; re-costing it needs both', async () => {
     await inWorld(async (tx, w) => {
       const run = await submitAs(tx, w, body(w, { hppOverride: 11_000, hppOverrideReason: HPP_REASON }));
       const staff = await createCapUser(tx, []);
+      const holder = await createCapUser(tx, ['production.hpp_override']);
 
       // Header-only edit by a user without the right: effects kept, reason kept.
       await editProductionRunInTx(tx, run.id, body(w, { hppOverride: 11_000, notes: 'shift 2' }), staff.userId);
       let stored = await tx.productionRun.findUniqueOrThrow({ where: { id: run.id } });
-      expect([stored.notes, stored.hppOverrideReason]).toEqual(['shift 2', HPP_REASON]);
+      expect([stored.notes, stored.hppOverrideReason, stored.hppOverridden]).toEqual(['shift 2', HPP_REASON, true]);
       expect(await tx.journalEntry.count({ where: { entryNumber: { startsWith: `JV-${run.runNumber}-R` } } })).toBe(0);
 
-      // A value edit keeping the override: reposted, still no right needed.
+      // Rewriting the reason is a new justification: it needs the right, even on a header-only edit.
+      const rewritten = await refusalOf(tx, () => editProductionRunInTx(tx, run.id, body(w, { hppOverride: 11_000, hppOverrideReason: 'koreksi salah input' }), staff.userId));
+      expect(rewritten).toMatchObject({ code: PRODUCTION_HPP_OVERRIDE_FORBIDDEN, status: 403 });
+      const short = await refusalOf(tx, () => editProductionRunInTx(tx, run.id, body(w, { hppOverride: 11_000, hppOverrideReason: 'x' }), holder.userId));
+      expect(short).toMatchObject({ code: PRODUCTION_HPP_REASON_REQUIRED, status: 400 });
+      expect((await tx.productionRun.findUniqueOrThrow({ where: { id: run.id } })).hppOverrideReason).toBe(HPP_REASON);
+
+      // A value edit keeping the override moves the variance: the user without the right is refused.
       await seedWorldStock(tx, w, 'gkp', 100, 5_000);
-      await editProductionRunInTx(tx, run.id, body(w, { hppOverride: 11_000, inputs: [{ itemId: w.items.gkp.id, quantity: 2_100 }] }), staff.userId);
+      const recost = body(w, { hppOverride: 11_000, inputs: [{ itemId: w.items.gkp.id, quantity: 2_100 }] });
+      const unreasoned = await refusalOf(tx, () => editProductionRunInTx(tx, run.id, recost, staff.userId));
+      expect(unreasoned).toMatchObject({ code: PRODUCTION_HPP_REASON_REQUIRED, status: 400 });
+      // The form prefills the stored reason: sent back with it, the user still needs the right.
+      const kept = await refusalOf(tx, () => editProductionRunInTx(tx, run.id, { ...recost, hppOverrideReason: HPP_REASON }, staff.userId));
+      expect(kept).toMatchObject({ code: PRODUCTION_HPP_OVERRIDE_FORBIDDEN, status: 403 });
+
+      // A holder re-costs it with a reason: 2.100 kg x 5.000 = 10,5 jt + 2 jt; beras at 11 jt -> variance 1,5 jt.
+      const reason = 'Harga pasar turun, input ditambah 100 kg';
+      await editProductionRunInTx(tx, run.id, { ...recost, hppOverrideReason: reason }, holder.userId);
       stored = await tx.productionRun.findUniqueOrThrow({ where: { id: run.id } });
-      expect([stored.hppManualOverride, stored.hppOverrideReason]).toEqual([true, HPP_REASON]);
+      expect([stored.hppManualOverride, stored.hppOverridden, stored.hppOverrideReason]).toEqual([true, true, reason]);
       const { lines } = await journalLinesByRole(tx, w, `JV-${run.runNumber}-R1`);
-      // 2.100 kg x 5.000 = 10,5 jt + 2 jt; beras at 11 jt -> variance 1,5 jt.
       expect(lines.variance).toEqual({ debit: 1_500_000, credit: 0 });
 
       const moved = await refusalOf(tx, () => editProductionRunInTx(tx, run.id, body(w, { hppOverride: 10_000, hppOverrideReason: HPP_REASON, inputs: [{ itemId: w.items.gkp.id, quantity: 2_100 }] }), staff.userId));
@@ -259,8 +275,26 @@ d('manual HPP, typed output prices and NRV capped at the cost (E6-R7)', () => {
       // Dropping the override goes back to the computed HPP with no right and clears the reason.
       await editProductionRunInTx(tx, run.id, body(w, { inputs: [{ itemId: w.items.gkp.id, quantity: 2_100 }] }), staff.userId);
       stored = await tx.productionRun.findUniqueOrThrow({ where: { id: run.id } });
-      expect([stored.hppManualOverride, stored.hppOverrideReason, money(stored.computedHpp)]).toEqual([false, null, '12500.00']);
+      expect([stored.hppManualOverride, stored.hppOverridden, stored.hppOverrideReason, money(stored.computedHpp)]).toEqual([false, false, null, '12500.00']);
       await assertBalancesMatchAle(tx, w);
+    });
+  });
+
+  it('a typed-price run stores no override: its header edit needs no right, an override at its HPP is a new one', async () => {
+    await inWorld(async (tx, w) => {
+      const run = await submitAs(tx, w, body(w, { outputs: [beras(w, 11_000)], hppOverrideReason: HPP_REASON }));
+      let stored = await tx.productionRun.findUniqueOrThrow({ where: { id: run.id } });
+      expect([stored.hppManualOverride, stored.hppOverridden, money(stored.computedHpp)]).toEqual([true, false, '12000.00']);
+      const staff = await createCapUser(tx, []);
+
+      await editProductionRunInTx(tx, run.id, body(w, { outputs: [beras(w, 11_000)], notes: 'shift 3' }), staff.userId);
+      stored = await tx.productionRun.findUniqueOrThrow({ where: { id: run.id } });
+      expect([stored.notes, stored.hppOverrideReason]).toEqual(['shift 3', HPP_REASON]);
+
+      // The stored formula HPP sent as an override (as the form once prefilled it) is not the stored valuation.
+      const phantom = await refusalOf(tx, () => editProductionRunInTx(tx, run.id, body(w, { outputs: [beras(w, 11_000)], hppOverride: 12_000, hppOverrideReason: HPP_REASON }), staff.userId));
+      expect(phantom).toMatchObject({ code: PRODUCTION_HPP_OVERRIDE_FORBIDDEN, status: 403 });
+      expect(await tx.journalEntry.count({ where: { entryNumber: { startsWith: `JV-${run.runNumber}-R` } } })).toBe(0);
     });
   });
 

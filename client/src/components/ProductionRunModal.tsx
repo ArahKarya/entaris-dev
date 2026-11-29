@@ -205,8 +205,9 @@ export function ProductionRunModal({ isOpen, onClose, items, editRun, prefillPay
       } else {
         setCosts([]);
       }
+      // hppManualOverride is also set by typed main prices; only a stored override prefills the field.
       setHppOverride(
-        editRun && editRun.hppManualOverride && editRun.computedHpp != null
+        editRun && editRun.hppOverridden && editRun.computedHpp != null
           ? String(Number(editRun.computedHpp))
           : '',
       );

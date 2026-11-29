@@ -126,10 +126,12 @@ d('production price_is_manual (E6-R8)', () => {
       }), w.userId, await hppOverrideActor(tx)))!;
       expect((await outputLines(tx, run.id))[0]!.priceIsManual).toBe(true);
 
+      // Re-costing a typed price moves its variance: the reason and right again (E6-R7).
       await editProductionRunInTx(tx, run.id, body(w, {
         inputs: [{ itemId: w.items.gkp.id, quantity: 1100 }],
         outputs: [{ itemId: w.items.beras.id, quantity: 600, unitPrice: 9000 }],
-      }), w.userId);
+        hppOverrideReason: HPP_REASON,
+      }), w.userId, await hppOverrideActor(tx));
       const [line] = await outputLines(tx, run.id);
       expect(Number(line!.unitPrice)).toBe(9000);
       expect(line!.priceIsManual).toBe(true);
@@ -172,7 +174,8 @@ d('production price_is_manual (E6-R8)', () => {
       await editProductionRunInTx(tx, run.id, body(w, {
         inputs: [{ itemId: w.items.gkp.id, quantity: 1100 }],
         outputs: sent,
-      }), w.userId);
+        hppOverrideReason: HPP_REASON,
+      }), w.userId, await hppOverrideActor(tx));
       const after = await outputLines(tx, run.id);
       expect(after.filter((l) => l.priceIsManual)).toHaveLength(1);
       const newHpp = Number((await tx.productionRun.findUniqueOrThrow({ where: { id: run.id } })).computedHpp);
@@ -216,7 +219,8 @@ d('production price_is_manual (E6-R8)', () => {
       await editProductionRunInTx(tx, run.id, body(w, {
         inputs: [{ itemId: w.items.gkp.id, quantity: 1100 }],
         outputs: sent,
-      }), w.userId);
+        hppOverrideReason: HPP_REASON,
+      }), w.userId, await hppOverrideActor(tx));
       const after = await outputLines(tx, run.id);
       expect(after.filter((l) => l.priceIsManual).map((l) => Number(l.unitPrice))).toEqual([9000]);
     });
