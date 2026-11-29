@@ -84,17 +84,48 @@ export function resolvePiTotals(
   return { ...local, headerPotonganMismatch: header > 0 && Math.abs(header - local.potonganItem) > 0.01 };
 }
 
+/** A master cost standard from the approval context (E6-R6): its current rate, side and basis. */
+export interface ApprovalCostStandard {
+  name: string;
+  costSide: string;
+  basis: string;
+  defaultRate: number;
+  isActive: boolean;
+}
+
+/** A production cost line as the approval will cost it; fromStandard = rate, side and basis are the standard's. */
+export interface ApprovalCostLine {
+  description: string;
+  costSide: string;
+  basis: string;
+  rate: number;
+  fromStandard: boolean;
+}
+
+// Cost lines of a new production run as approving it costs them (E6-R6): a line citing an active
+// standard takes that standard's current rate, side and basis, whatever the payload carries; any
+// other line keeps its own (an inactive or missing standard is refused when approved).
+export function approvalCostLines(costs: any[] | null | undefined, standards: Record<string, ApprovalCostStandard> | null | undefined): ApprovalCostLine[] {
+  return (costs ?? []).map((c) => {
+    const s = c?.standardId ? standards?.[c.standardId] : undefined;
+    if (s?.isActive) return { description: c.description ?? s.name, costSide: s.costSide, basis: s.basis, rate: s.defaultRate, fromStandard: true };
+    return { description: c?.description ?? '', costSide: c?.costSide, basis: c?.basis, rate: Number(c?.rate ?? 0), fromStandard: false };
+  });
+}
+
 // Production cost summary from the payload: conversion costs and by-product value. Material is
 // valued by the server from the inventory average when the run is posted (E6-R3), so the client
 // never estimates it (a picked batch traces quantity only). Per-quantity costs are per kg (E6-R5):
-// `unitOf` gives each item's unit, and lines not in kg/ton/kuintal leave the basis.
+// `unitOf` gives each item's unit, and lines not in kg/ton/kuintal leave the basis. Cost lines
+// citing a standard are costed at the standard's numbers when `standards` has them (E6-R6).
 export function prodCostSummary(
   payload: any,
   unitOf: (itemId: string | null | undefined) => string,
+  standards?: Record<string, ApprovalCostStandard> | null,
 ): { byproductValue: number; costTotal: number; mainQty: number } {
   const inputs: any[] = payload?.inputs ?? [];
   const outputs: any[] = payload?.outputs ?? [];
-  const costs: any[] = payload?.costs ?? [];
+  const costs = approvalCostLines(payload?.costs, standards);
   const asMass = (l: { itemId?: string | null; quantity?: unknown }) => ({ unit: unitOf(l.itemId), quantity: Number(l.quantity ?? 0) });
   const mainOutputs = outputs.filter((o) => !o.isByProduct);
   const mainQty = mainOutputs.reduce((s, o) => s + Number(o.quantity ?? 0), 0);
@@ -117,6 +148,8 @@ export interface ApprovalLookupContext {
   party?: { id: string; name: string } | null;
   supplier?: { name?: string | null } | null;
   items?: Record<string, { name: string; unit: string }>;
+  /** Cost standards cited by production cost lines, by id. */
+  costStandards?: Record<string, ApprovalCostStandard>;
   /** Purchase invoice totals by the posting formula; null for other types or an invalid payload. */
   piTotals?: ServerPiTotals | null;
 }

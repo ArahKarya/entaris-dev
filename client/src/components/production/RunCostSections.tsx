@@ -36,7 +36,9 @@ export function RunCostSection({
   const { t } = useTranslation('production');
   const sectionTotal = rows.reduce((s, { c }) => s + computeTotal(c), 0);
   // With every standard used, "Tambah Biaya" stays enabled only for an ad-hoc line, which needs the right.
-  const hasMoreStandards = standards.length > usedStandardIds.size;
+  // Only offered standards count as used: a stored line on a standard since switched off or out of
+  // scope is not in the list and must not hide a free one.
+  const hasMoreStandards = standards.some((s) => !usedStandardIds.has(s.id));
   return (
     <section aria-label={title}>
       <div className="mb-2 flex items-start justify-between gap-2">

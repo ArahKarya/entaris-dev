@@ -12,7 +12,7 @@ import { Dialog, DialogContent, DialogDescription, DialogTitle } from '@/compone
 import { StatusBadge } from '@/components/shared';
 import { pinnedDialogClass, PinnedBody, PinnedFooter, PinnedHeader } from '../overlays/dialog-parts';
 import type { ApprovalRequest } from '../ApprovalPanel';
-import { approvalTypeLabel, fmtDate, fmtNum, isAiToolApproval, isEditApprovalType, piLineTotal, prodCostSummary, resolvePiTotals } from './approval-utils';
+import { approvalCostLines, approvalTypeLabel, fmtDate, fmtNum, isAiToolApproval, isEditApprovalType, piLineTotal, prodCostSummary, resolvePiTotals } from './approval-utils';
 import { EditComparisonView } from './EditComparisonView';
 import { AiToolApprovalSummary } from './AiToolApprovalSummary';
 
@@ -71,7 +71,8 @@ function DetailContent({
   const piItems: any[] = p.items ?? [];
   const inputs: any[] = p.inputs ?? [];
   const outputs: any[] = p.outputs ?? [];
-  const costs: any[] = p.costs ?? [];
+  // As approving costs them: a line citing a standard at the standard's current numbers (E6-R6).
+  const costs = approvalCostLines(p.costs, isProd ? detailCtx?.costStandards : null);
   const runMachines: any[] = p.runMachines ?? [];
   const downtimes: any[] = p.downtimes ?? [];
   const processIds: string[] = p.processIds ?? [];
@@ -80,7 +81,7 @@ function DetailContent({
   const fmtT = (v: any) => (v ? new Date(v).toLocaleString(LOCALE, { day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit' }) : '—');
   const pi = isProd || isDO || isEdit || isAiToolApproval(detailReq.documentType) ? null : resolvePiTotals(detailCtx, p);
   const piFromServer = !!detailCtx?.piTotals;
-  const costSummary = isProd ? prodCostSummary(p, itemUnit) : null;
+  const costSummary = isProd ? prodCostSummary(p, itemUnit, detailCtx?.costStandards) : null;
   const docLabel = approvalTypeLabel(detailReq.documentType);
   const isAi = isAiToolApproval(detailReq.documentType);
 
@@ -270,10 +271,11 @@ function DetailContent({
                   {costs.map((c, i) => (
                     <div key={i} className="px-3 py-2 flex items-center justify-between text-xs">
                       <span className="text-foreground">
-                        {c.description ?? '—'} <span className="text-muted-foreground">({c.costSide === 'OutputSide' ? t('detail.production.costSideOutput') : t('detail.production.costSideInput')})</span>
+                        {c.description || '—'} <span className="text-muted-foreground">({c.costSide === 'OutputSide' ? t('detail.production.costSideOutput') : t('detail.production.costSideInput')})</span>
+                        {c.fromStandard && <span className="ml-1.5 text-xs px-1 py-0.5 bg-info-subtle text-info-text rounded font-medium">{t('detail.production.rateFromStandard')}</span>}
                       </span>
                       <span className="font-mono tabular-nums text-muted-foreground">
-                        {formatRupiah(Number(c.rate ?? 0))} <span className="text-muted-foreground">{basisLabel(c.basis)}</span>
+                        {formatRupiah(c.rate)} <span className="text-muted-foreground">{basisLabel(c.basis)}</span>
                       </span>
                     </div>
                   ))}

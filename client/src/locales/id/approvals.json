@@ -104,6 +104,7 @@
       "costs": "Komponen Biaya",
       "costSideOutput": "output",
       "costSideInput": "input",
+      "rateFromStandard": "tarif dari standar",
       "machines": "Mesin",
       "machineFallback": "(mesin)",
       "machineShortFallback": "mesin",

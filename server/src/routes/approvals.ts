@@ -214,7 +214,7 @@ router.get('/requests/:id/context', async (req: AuthRequest, res) => {
     const piTotals = piParsed?.success ? purchaseInvoiceTotalsView(piParsed.data) : null;
     res.json({
       sttLines, stts, requestAttachments: requestAtt, supplier, priceHistory,
-      party: lookups.party, items: lookups.items, piTotals,
+      party: lookups.party, items: lookups.items, costStandards: lookups.costStandards, piTotals,
       comparison: buildApprovalComparison(request),
     });
   } catch (error) {
