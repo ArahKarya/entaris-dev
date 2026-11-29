@@ -131,25 +131,42 @@ export async function receiveGoods(
   return { id: stt.id, sttNumber: stt.sttNumber, lines };
 }
 
-/** A PI that bills the given STT lines through the real service (no tax), from Supplier A unless `partyId` is given. */
-export function invoiceReceipt(
-  tx: Tx,
-  w: PurchaseFlowWorld,
-  input: {
-    day: string;
-    lines: { goodsReceiptItemId: string; qty: number; rate: number; discount?: number; itemId?: string; unit?: string }[];
-    partyId?: string;
-  },
-) {
-  return submitPurchaseInvoiceInTx(tx, {
+export interface InvoiceLineInput {
+  goodsReceiptItemId: string;
+  qty: number;
+  rate: number;
+  discount?: number;
+  /** Rupiah off the line's DPP; not sent when undefined. */
+  potonganItem?: number;
+  /** Default the world's item / warehouse; null = sent without one (the service takes the STT's). */
+  itemId?: string | null;
+  warehouseId?: string | null;
+  unit?: string;
+}
+
+/** The create payload of a PI billing the given STT lines (no tax), from Supplier A unless `partyId` is given. */
+export function invoicePayload(w: PurchaseFlowWorld, input: { day: string; lines: InvoiceLineInput[]; partyId?: string }) {
+  return {
     date: input.day,
     partyId: input.partyId ?? w.supplierA.id,
     items: input.lines.map((l) => ({
-      itemName: w.item.name, inventoryItemId: l.itemId ?? w.item.id, warehouseId: w.warehouse.id,
+      itemName: w.item.name,
+      inventoryItemId: l.itemId === undefined ? w.item.id : l.itemId,
+      warehouseId: l.warehouseId === undefined ? w.warehouse.id : l.warehouseId,
       quantity: l.qty, unit: l.unit ?? w.item.unit, rate: l.rate, discount: l.discount ?? 0, taxPct: 0, pphPct: 0,
+      ...(l.potonganItem === undefined ? {} : { potonganItem: l.potonganItem }),
       goodsReceiptItemId: l.goodsReceiptItemId,
     })),
-  }, w.userId);
+  };
+}
+
+/** A PI that bills the given STT lines through the real service (invoicePayload). */
+export function invoiceReceipt(
+  tx: Tx,
+  w: PurchaseFlowWorld,
+  input: { day: string; lines: InvoiceLineInput[]; partyId?: string },
+) {
+  return submitPurchaseInvoiceInTx(tx, invoicePayload(w, input), w.userId);
 }
 
 /**
@@ -163,6 +180,40 @@ export async function journalLinesByRole(tx: Tx, entryNumber: string, role: stri
     _sum: { debit: true, credit: true },
   });
   return { debit: new Decimal(sum._sum.debit?.toString() ?? 0), credit: new Decimal(sum._sum.credit?.toString() ?? 0) };
+}
+
+/**
+ * A leaf expense account for purchase invoice service lines (E5-R10, PURCHASE_LINE_RULE), created in
+ * the caller's transaction; `prepaid` makes it an ASSET account mapped to PREPAID_EXPENSE instead
+ * (added next to any existing mapping of that multi-account role).
+ */
+export async function createPurchaseLineAccount(tx: Tx, opts: { prepaid?: boolean } = {}): Promise<{ id: string }> {
+  if (!opts.prepaid) return leaf(tx, 'EXP', 'EXPENSE');
+  const account = await leaf(tx, 'PRE', 'ASSET');
+  await tx.systemAccountMapping.create({ data: { role: 'PREPAID_EXPENSE', accountId: account.id } });
+  return account;
+}
+
+export interface ServiceLineInput {
+  itemName: string;
+  rate: number;
+  quantity?: number;
+  unit?: string;
+  taxPct?: number;
+  pphPct?: number;
+  potonganItem?: number;
+  timbanganDiterima?: number;
+  /** Landed cost spread over the STT lines (needs STT lines on the invoice; read from 7.7a2 on). */
+  isLandedCost?: boolean;
+}
+
+/**
+ * A purchase invoice line without item and STT (a service, or goods by name only) booked to
+ * `accountId`, which must pass PURCHASE_LINE_RULE (E5-R10): e.g. createPurchaseLineAccount.
+ */
+export function piServiceLine(accountId: string, line: ServiceLineInput) {
+  const { quantity = 1, ...rest } = line;
+  return { itemType: 'service' as const, quantity, ...rest, accountId };
 }
 
 /** Fails when the AP subledger of the given Suppliers differs from the GL (findApSubledgerDiffs). */

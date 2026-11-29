@@ -11,6 +11,7 @@ import { PrismaClient } from '@prisma/client';
 import { PrismaPg } from '@prisma/adapter-pg';
 import { Pool } from 'pg';
 import { submitPurchaseInvoiceInTx } from '../../services/purchaseInvoiceSubmit';
+import { createPurchaseLineAccount, piServiceLine } from '../helpers/purchaseFlowFixture';
 
 const hasDb = !!process.env.DATABASE_URL;
 const d = hasDb ? describe : describe.skip;
@@ -60,13 +61,12 @@ d('submitPurchaseInvoiceInTx — service-only line', () => {
           {
             date: new Date().toISOString().slice(0, 10),
             partyId: party.id,
-            items: [{
+            items: [piServiceLine((await createPurchaseLineAccount(tx)).id, {
               itemName: 'Biaya angkutan (test)',
-              quantity: 1,
               unit: 'pcs',
               rate: 1_500_000,
               timbanganDiterima: 1,
-            }],
+            })],
           },
           userId,
         );

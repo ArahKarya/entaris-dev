@@ -7,6 +7,8 @@
 import { prisma } from '../lib/prisma';
 import { logger } from '../lib/logger';
 import { hasCap } from './permissionService';
+import { approvalsLink } from './approvalGate';
+import { PI_MATCH_APPROVAL_NOTE_REQUIRED } from './purchaseInvoiceMatch';
 
 const TELEGRAM_API = 'https://api.telegram.org';
 const SEND_TIMEOUT_MS = 5000;
@@ -287,7 +289,8 @@ async function handleApprovalCallback(botToken: string, cb: any): Promise<void> 
     if (!result.ok) {
       void answerCallbackQuery(botToken, cbId, result.error || 'Gagal memproses.');
       if (chatId != null && messageId != null) {
-        void editMessageText(botToken, chatId, messageId, `${escapeHtml(baseText)}\n\n⚠️ ${escapeHtml(result.error || 'Gagal memproses.')}`);
+        const failure = approvalFailureHtml(result.error || 'Gagal memproses.', result.code, requestId);
+        void editMessageText(botToken, chatId, messageId, `${escapeHtml(baseText)}\n\n${failure}`);
       }
       return;
     }
@@ -303,6 +306,18 @@ async function handleApprovalCallback(botToken: string, cb: any): Promise<void> 
   } catch (err) {
     logger.warn({ err }, 'handleApprovalCallback error (diabaikan)');
   }
+}
+
+/**
+ * Warning line for a failed Telegram decision. A purchase invoice past the soft match rules needs
+ * an approval note, which this channel cannot collect: point the approver to the web dialog.
+ */
+export function approvalFailureHtml(error: string, code: string | undefined, requestId: string): string {
+  const line = `⚠️ ${escapeHtml(error)}`;
+  if (code !== PI_MATCH_APPROVAL_NOTE_REQUIRED) return line;
+  const link = approvalsLink(requestId);
+  const where = link ? `<a href="${escapeHtml(link)}">menu Persetujuan</a>` : 'menu Persetujuan';
+  return `${line}\nCatatan tidak bisa diisi lewat Telegram: setujui dari ${where} di web dan tulis alasannya di sana.`;
 }
 
 /**

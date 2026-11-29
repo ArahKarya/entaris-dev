@@ -2,7 +2,8 @@
  * GA bills and purchase invoice price revisions post to the mapped accounts (E5-R3, E2-R9 AP, PR-4.13b).
  *
  * With AP mapped to a detail account other than 2.1.1, a GA vehicle tax bill (purchase invoice
- * path), its payment and a later price revision all land on that account and 2.1.1 stays at 0.
+ * path), its payment and a later price revision all land on that account and 2.1.1 stays at 0; the
+ * revision delta of the expense line goes to its own expense account.
  * An unmapped PURCHASE_PRICE_VARIANCE role fails the revision with ACCOUNT_MAPPING_MISSING.
  *
  * Everything runs in a rollback transaction on fixtures made here, in fiscal year 2163.
@@ -140,14 +141,16 @@ d('GA bills and PI revision post to mapped accounts', () => {
       expect(invoice!.status).toBe('Paid');
 
       clockAt('2163-04-01T03:00:00Z');
-      // Revision: the counter entry goes to the mapped AP, the service delta to the mapped variance account.
+      // Revision: the counter entry goes to the mapped AP, the service delta to the line's expense
+      // account, which passes PURCHASE_LINE_RULE (E5-R10; only a line account outside it goes to 5.11).
       await revisePurchaseInvoiceInTx(
         tx,
         { invoiceId: invoice!.id, lines: [{ itemId: invoice!.items[0].id, newRate: 1_250_000 }], reason: 'Penyesuaian tarif resmi' },
         userId,
       );
       expect(await net(tx, f.ap.id)).toBe(-250_000);
-      expect(await net(tx, f.variance.id)).toBe(250_000);
+      expect(await net(tx, f.expense.id)).toBe(1_250_000);
+      expect(await net(tx, f.variance.id)).toBe(0);
       if (f.defaultAp) expect(await net(tx, f.defaultAp.id)).toBe(defaultBefore);
     });
   });

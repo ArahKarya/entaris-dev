@@ -108,4 +108,26 @@ export const PURCHASING_MESSAGES: MessageDictionary = {
   "Gudang '{0}' tidak aktif.": "Warehouse '{0}' is inactive.",
   "PO tidak sedang menunggu persetujuan.": "Purchase order is not waiting for approval.",
   "Hanya PO yang sudah dipesan yang bisa ditutup.": "Only ordered purchase orders can be closed.",
+  // PI match (E5-R11): services/purchaseInvoiceMatch.ts
+  "Baris STT untuk \"{0}\" tidak ditemukan.": "The goods receipt line for \"{0}\" was not found.",
+  "Barang baris invoice dari STT {0} harus {1}, sesuai STT.": "The item of the Invoice line from goods receipt {0} must be {1}, as on the goods receipt.",
+  "Gudang baris invoice dari STT {0} harus {1}, sesuai STT.": "The warehouse of the Invoice line from goods receipt {0} must be {1}, as on the goods receipt.",
+  "Satuan baris invoice dari STT {0} harus {1}, sesuai STT.": "The unit of the Invoice line from goods receipt {0} must be {1}, as on the goods receipt.",
+  "Qty invoice {0} untuk {1} dari STT {2} melebihi sisa yang belum ditagih ({3} {4}).": "The Invoice quantity {0} for {1} from goods receipt {2} exceeds the unbilled remainder ({3} {4}).",
+  "Invoice ini melebihi toleransi PO ({0} baris harga di atas PO, {1} baris PO tertagih melebihi qty PO). Isi alasan (minimal {2} karakter) untuk tetap menyimpan.": "This Invoice exceeds the PO tolerance ({0} line(s) priced above the PO, {1} PO line(s) billed past the PO quantity). Give a reason (at least {2} characters) to save it anyway.",
+  "Invoice ini melebihi toleransi PO ({0} baris harga di atas PO, {1} baris PO tertagih melebihi qty PO). Catatan persetujuan wajib diisi (minimal {2} karakter) sebagai alasan.": "This Invoice exceeds the PO tolerance ({0} line(s) priced above the PO, {1} PO line(s) billed past the PO quantity). An approval note (at least {2} characters) is required as the reason.",
+  // PI line accounts (E5-R10): PURCHASE_LINE_RULE in services/ledger/accountGuard.ts, routes/coa.ts
+  "Akun baris Invoice pembelian": "Purchase Invoice line account",
+  " Pilih akun beban atau biaya dibayar dimuka.": " Choose an expense or prepaid expense account.",
+  "Aturan daftar akun tidak dikenal.": "Unknown account list rule.",
+  // PI line accounts (E5-R10): services/purchaseInvoiceLineAccounts.ts, purchaseInvoiceCalc.ts, purchaseInvoiceRevise.ts
+  "Baris \"{0}\" tanpa barang persediaan wajib memilih akun beban atau biaya dibayar dimuka.": "Line \"{0}\" has no inventory item and needs an expense or prepaid expense account.",
+  "Baris \"{0}\" berbarang atau dari STT, jadi tidak bisa ditandai biaya perolehan.": "Line \"{0}\" has an item or comes from a goods receipt, so it cannot be marked as landed cost.",
+  "Baris biaya perolehan \"{0}\" butuh baris dari STT di Invoice yang sama; tanpa STT pilih akun beban.": "Landed-cost line \"{0}\" needs goods receipt lines on the same Invoice; without a goods receipt choose an expense account.",
+  "Biaya lain pada Invoice tanpa baris STT wajib memilih akun beban atau biaya dibayar dimuka.": "Other costs on an Invoice without goods receipt lines need an expense or prepaid expense account.",
+  "Biaya perolehan tidak bisa dibagi: baris STT tidak punya nilai DPP (harga x qty − potongan) sebagai dasar pembagian.": "Landed cost cannot be spread: the goods receipt lines have no tax base (price x qty − deduction) to weigh it by.",
+  "Baris biaya perolehan \"{0}\" belum bisa direvisi harganya. Batalkan Invoice lalu buat ulang.": "The price of landed-cost line \"{0}\" cannot be revised yet. Cancel the Invoice and create it again.",
+  // partial billing (E5-R12): services/purchaseBilling.ts
+  "Baris STT ini sudah tidak punya sisa yang bisa ditagih.": "This goods receipt line has nothing left to bill.",
+  "Satu baris STT hanya boleh ditagih oleh satu baris Invoice.": "A goods receipt line can be billed by only one line of an Invoice.",
 };

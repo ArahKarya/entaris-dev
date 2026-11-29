@@ -21,6 +21,8 @@ export interface MatchLine {
   poNumber?: string | null;
   orderedQty: number | null;
   poUnitPrice: number | null;
+  /** Qty of this PO line on other active invoices. */
+  otherBilledQty?: number | null;
   status: MatchLineStatus;
   qtyDiff: number | null;
   qtyDiffPct: number | null;
@@ -51,6 +53,7 @@ export interface MatchItemPayload {
   timbanganDiterima?: number | null;
   rate: number;
   discount?: number | null;
+  potonganItem?: number | null;
   goodsReceiptItemId?: string | null;
 }
 
@@ -86,6 +89,25 @@ export function hasMatchVariance(result: MatchResult | null | undefined): boolea
   return !!result && result.status === 'variance';
 }
 
+/** Minimum length of the override reason / approval note (server MATCH_OVERRIDE_REASON_MIN). */
+export const MATCH_OVERRIDE_REASON_MIN = 10;
+
+/**
+ * Lines breaking a soft rule, as services/purchaseInvoiceMatch.ts softVariancesOf counts them: a
+ * price above the PO beyond tolerance (not below), and over-billing once per PO line. Saving them
+ * needs a reason (approval.bypass) or the approver's note.
+ */
+export function softVarianceCount(result: MatchResult | null | undefined): number {
+  if (!result) return 0;
+  const overBilled = new Set<string>();
+  let price = 0;
+  for (const l of result.lines) {
+    if ((l.status === 'price' || l.status === 'qty_price') && (l.priceDiff ?? 0) > 0) price += 1;
+    if (l.poItemId && (l.overOrderedQty ?? 0) > 0) overBilled.add(l.poItemId);
+  }
+  return price + overBilled.size;
+}
+
 const signed = (n: number, text: string) => (n > 0 ? `+${text}` : text);
 const pct = (p: number | null) => (p == null ? '' : ` (${signed(p, `${formatNumber(p, { maxDecimals: 2 })}%`)})`);
 
@@ -105,10 +127,16 @@ export function describeMatchLine(line: MatchLine): string[] {
   }
   if (line.overOrderedQty != null && line.overOrderedQty > 0) {
     out.push(
-      i18n.t('purchasing:threeWayMatch.detail.overOrdered', {
-        orderedQty: qty(line.orderedQty),
-        overQty: qty(line.overOrderedQty),
-      }),
+      line.otherBilledQty
+        ? i18n.t('purchasing:threeWayMatch.detail.overOrderedOther', {
+            orderedQty: qty(line.orderedQty),
+            otherQty: qty(line.otherBilledQty),
+            overQty: qty(line.overOrderedQty),
+          })
+        : i18n.t('purchasing:threeWayMatch.detail.overOrdered', {
+            orderedQty: qty(line.orderedQty),
+            overQty: qty(line.overOrderedQty),
+          }),
     );
   }
   if ((line.status === 'price' || line.status === 'qty_price') && line.priceDiff != null) {

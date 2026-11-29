@@ -15,6 +15,7 @@ import { Pool } from 'pg';
 import { callRoute, txPrismaProxy, type RouteResult, type Tx } from '../helpers/routeHarness';
 import { createFiscalYear } from '../helpers/periodFixture';
 import { createCapUser } from '../helpers/rbacFixture';
+import { createPurchaseLineAccount, piServiceLine } from '../helpers/purchaseFlowFixture';
 import { BusinessError } from '../../utils/errors';
 import { FISCAL_YEAR_MISSING, PERIOD_CLOSED } from '../../utils/periodGuard';
 
@@ -240,7 +241,7 @@ d('closed fiscal year: sales and purchase invoices', () => {
       const supplier = await party(tx, 'Supplier');
       const pi = await submitPurchaseInvoiceInTx(
         tx,
-        { date: `${Y}-06-10`, partyId: supplier.id, items: [{ itemName: 'Jasa angkut', itemType: 'service', quantity: 1, rate: 3_000_000 }] } as any,
+        { date: `${Y}-06-10`, partyId: supplier.id, items: [piServiceLine((await createPurchaseLineAccount(tx)).id, { itemName: 'Jasa angkut', quantity: 1, rate: 3_000_000 })] },
         userId,
       );
       await close(tx, old);
@@ -260,7 +261,7 @@ d('closed fiscal year: sales and purchase invoices', () => {
       const supplier = await party(tx, 'Supplier');
       const pi = await submitPurchaseInvoiceInTx(
         tx,
-        { date: `${Y}-06-10`, partyId: supplier.id, items: [{ itemName: 'Jasa giling', itemType: 'service', quantity: 10, rate: 1_000_000 }] } as any,
+        { date: `${Y}-06-10`, partyId: supplier.id, items: [piServiceLine((await createPurchaseLineAccount(tx)).id, { itemName: 'Jasa giling', quantity: 10, rate: 1_000_000 })] },
         userId,
       );
       const line = await tx.purchaseInvoiceItem.findFirstOrThrow({ where: { purchaseInvoiceId: pi.id } });
@@ -285,7 +286,7 @@ d('closed fiscal year: sales and purchase invoices', () => {
       const supplier = await party(tx, 'Supplier');
       const pi = await submitPurchaseInvoiceInTx(
         tx,
-        { date: `${Y}-06-10`, partyId: supplier.id, items: [{ itemName: 'Jasa giling', itemType: 'service', quantity: 10, rate: 1_000_000 }] } as any,
+        { date: `${Y}-06-10`, partyId: supplier.id, items: [piServiceLine((await createPurchaseLineAccount(tx)).id, { itemName: 'Jasa giling', quantity: 10, rate: 1_000_000 })] },
         userId,
       );
       const line = await tx.purchaseInvoiceItem.findFirstOrThrow({ where: { purchaseInvoiceId: pi.id } });
@@ -461,7 +462,7 @@ d('closed fiscal year: cash, deposits and returns', () => {
       const supplier = await party(tx, 'Supplier');
       const pi = await submitPurchaseInvoiceInTx(
         tx,
-        { date: `${Y}-12-01`, partyId: supplier.id, items: [{ itemName: 'Jasa angkut', itemType: 'service', quantity: 1, rate: 4_000_000 }] } as any,
+        { date: `${Y}-12-01`, partyId: supplier.id, items: [piServiceLine((await createPurchaseLineAccount(tx)).id, { itemName: 'Jasa angkut', quantity: 1, rate: 4_000_000 })] },
         userId,
       );
       const { payment } = await submitPaymentInTx(

@@ -8,6 +8,7 @@
 //   grandTotal = SUM(hargaAkhir) + biayaLain (the header potongan is never subtracted again)
 
 import Decimal from 'decimal.js';
+import { BusinessError } from '../utils/errors';
 
 export interface RawPurchaseItemInput {
   quantity: number;
@@ -74,6 +75,44 @@ export function computePurchaseItem(
     pphAmount,
     hargaAkhir,
   };
+}
+
+/** Error code (400): landed cost to spread, but the STT lines have no DPP to weigh it by. */
+export const PI_LANDED_COST_NO_BASIS = 'PI_LANDED_COST_NO_BASIS';
+
+/**
+ * Weight of an STT line in the landed-cost spread (E5-R10, owner decision #11): its DPP, the
+ * subtotal after discount minus potonganItem, before PPN and PPh.
+ */
+export function landedCostBasis(input: RawPurchaseItemInput): Decimal {
+  return computePurchaseItem(input).subtotal.minus(D(input.potonganItem ?? 0));
+}
+
+/**
+ * Spreads `pool` (the landed-cost lines plus a biayaLain without its own account) over the STT
+ * lines by landedCostBasis: each share rounded to 2 decimals, the rounding remainder on the last
+ * line, so the shares always add up to the pool. One helper for the submit and later revisions
+ * (plan §2.6, §2.7). A non-zero pool needs every basis >= 0 and their sum > 0, else
+ * PI_LANDED_COST_NO_BASIS. Pure.
+ */
+export function allocateLandedCost(lines: readonly RawPurchaseItemInput[], pool: Decimal.Value): Decimal[] {
+  const total = new Decimal(pool);
+  if (total.isZero()) return lines.map(() => new Decimal(0));
+  const bases = lines.map(landedCostBasis);
+  const sum = bases.reduce((s, b) => s.plus(b), new Decimal(0));
+  if (lines.length === 0 || sum.lte(0) || bases.some((b) => b.isNegative())) {
+    throw new BusinessError(
+      'Biaya perolehan tidak bisa dibagi: baris STT tidak punya nilai DPP (harga x qty − potongan) sebagai dasar pembagian.',
+      PI_LANDED_COST_NO_BASIS,
+    );
+  }
+  let allocated = new Decimal(0);
+  return bases.map((basis, idx) => {
+    if (idx === bases.length - 1) return total.minus(allocated);
+    const share = total.mul(basis).div(sum).toDecimalPlaces(2, Decimal.ROUND_HALF_UP);
+    allocated = allocated.plus(share);
+    return share;
+  });
 }
 
 /**

@@ -2,7 +2,7 @@
   "threeWayMatch": {
     "title": "Pencocokan PO–STT–Invoice",
     "loading": "Memuat pencocokan",
-    "tolerance": "Toleransi: qty {{qtyPct}}% · harga {{pricePct}}% dari harga PO (setelah diskon). Peringatan saja, tidak memblokir penyimpanan.",
+    "tolerance": "Toleransi: qty {{qtyPct}}% · harga {{pricePct}}% dari harga PO (setelah diskon). Qty di atas sisa STT yang belum ditagih ditolak. Harga di atas toleransi atau qty PO yang tertagih melebihi pesanan (termasuk Invoice lain) butuh alasan, atau catatan penyetuju bila Invoice masuk antrean. Harga di bawah PO hanya ditandai.",
     "itemFallback": "Item",
     "poRef": "PO {{number}}",
     "sttRef": "STT {{number}}",
@@ -19,7 +19,16 @@
       "qty": "Qty invoice {{invoiceQty}} vs STT {{receiptQty}}: {{diff}}",
       "overOrdered": "Melebihi qty PO {{orderedQty}} sebesar {{overQty}}",
       "price": "Harga invoice {{invoicePrice}} vs PO {{poPrice}}: {{diff}}",
-      "priceTotal": " · total {{amount}}"
+      "priceTotal": " · total {{amount}}",
+      "overOrderedOther": "Melebihi qty PO {{orderedQty}} sebesar {{overQty}} (Invoice lain sudah menagih {{otherQty}})"
+    },
+    "override": {
+      "title": "Butuh alasan selisih terhadap PO",
+      "bypassText": "{{count}} baris berharga di atas toleransi PO atau menagih melebihi qty PO. Isi alasan; alasan disimpan di Invoice dan jejak audit.",
+      "staffText": "{{count}} baris berharga di atas toleransi PO atau menagih melebihi qty PO. Invoice masuk antrean dan penyetuju wajib mengisi catatan sebagai alasan.",
+      "reason": "Alasan selisih terhadap PO",
+      "reasonPlaceholder": "Mis. harga naik sesuai surat Supplier (minimal 10 karakter)",
+      "errorReason": "Alasan selisih terhadap PO minimal 10 karakter."
     }
   },
   "shared": {
@@ -53,6 +62,7 @@
     "manualNamePlaceholder": "atau nama manual...",
     "targetWarehouse": "Gudang Tujuan",
     "pickWarehouse": "Pilih gudang...",
+    "fromSttLocked": "Barang dan gudang mengikuti STT.",
     "vehicleNo": "No. Mobil",
     "notes": "Catatan",
     "quality": "Kualitas",
@@ -314,7 +324,7 @@
     },
     "variance": {
       "title": "Tetap simpan dengan selisih?",
-      "description": "{{qty}} baris selisih qty dan {{price}} baris selisih harga melebihi toleransi terhadap PO/STT. Invoice tetap bisa disimpan; selisih harga dicatat seperti biasa.",
+      "description": "{{qty}} baris selisih qty dan {{price}} baris selisih harga melebihi toleransi terhadap PO/STT. Harga di bawah PO dan qty di bawah STT hanya ditandai; harga di atas toleransi atau qty PO tertagih melebihi pesanan butuh alasan, dan qty di atas sisa STT yang belum ditagih ditolak saat menyimpan.",
       "confirm": "Tetap simpan",
       "cancel": "Periksa lagi"
     }

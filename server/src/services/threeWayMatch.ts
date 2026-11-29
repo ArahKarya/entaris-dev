@@ -3,14 +3,17 @@
  *
  * Per purchase-invoice line:
  *  - qty: invoice qty vs the linked STT line's received qty; and, when the STT
- *    line fulfils a PO line, the invoice qty summed per PO line vs ordered qty
+ *    line fulfils a PO line, the invoice qty summed per PO line, plus what other
+ *    active invoices already billed on it (`otherBilledQty`), vs ordered qty
  *    (over-billing only — billing less than ordered is normal for partial receipts).
  *  - price: invoice unit price (after line discount, before tax) vs PO
  *    estimated rate (after PO line discount). Only when PO-linked.
  *
  * Tolerances come from purchasing/purchaseTolerance.ts (one source with the
  * receipt quantity cap); callers may pass overrides. A difference within
- * tolerance is "Sesuai". The result is advisory: it never blocks saving or posting.
+ * tolerance is "Sesuai". The result itself decides nothing: the posting reads it
+ * through the soft rules of services/purchaseInvoiceMatch.ts (a price above the
+ * PO or over-billing needs a reason or an approval note).
  */
 import { PI_PRICE_TOLERANCE_PCT, PI_QTY_TOLERANCE_PCT } from './purchasing/purchaseTolerance';
 
@@ -47,6 +50,8 @@ export interface MatchLineInput {
   orderedQty: number | null;
   /** PO net unit price (estimatedRate after PO line discount). */
   poUnitPrice: number | null;
+  /** Qty of this PO line on other active invoices (same value on every line of the PO line); 0 when absent. */
+  otherBilledQty?: number | null;
 }
 
 export type MatchLineStatus = 'match' | 'qty' | 'price' | 'qty_price' | 'unlinked';
@@ -103,10 +108,13 @@ export function computeThreeWayMatch(
   inputs: MatchLineInput[],
   tolerance: MatchTolerance = DEFAULT_MATCH_TOLERANCE,
 ): MatchResult {
-  // Invoice qty summed per PO line (multi-STT: several invoice lines → one PO line).
+  // Invoice qty summed per PO line (multi-STT: several invoice lines → one PO line), on top of what
+  // other active invoices already billed on that PO line.
   const billedPerPoItem = new Map<string, number>();
   for (const l of inputs) {
-    if (l.poItemId) billedPerPoItem.set(l.poItemId, (billedPerPoItem.get(l.poItemId) ?? 0) + l.invoiceQty);
+    if (!l.poItemId) continue;
+    const before = billedPerPoItem.get(l.poItemId) ?? (l.otherBilledQty ?? 0);
+    billedPerPoItem.set(l.poItemId, before + l.invoiceQty);
   }
 
   const lines = inputs.map((l): MatchLineResult => {

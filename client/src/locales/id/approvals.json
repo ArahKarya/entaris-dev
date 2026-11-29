@@ -173,7 +173,12 @@
       "headerDiscountMismatch": "Potongan header tidak sama dengan jumlah potongan per baris. Pengajuan ini akan ditolak saat disetujui; minta revisi dan isi potongan di baris item.",
       "otherCosts": "Biaya Lain",
       "grandTotal": "Grand Total",
-      "estimate": "(estimasi)"
+      "estimate": "(estimasi)",
+      "matchNote": {
+        "title": "Invoice ini melebihi toleransi PO ({{count}} baris). Catatan persetujuan wajib diisi dan menjadi alasan selisih.",
+        "label": "Catatan persetujuan",
+        "placeholder": "Alasan menerima selisih terhadap PO (minimal {{min}} karakter)"
+      }
     }
   },
   "aiTool": {

@@ -423,6 +423,9 @@ export const FINANCE_MESSAGES: MessageDictionary = {
   "Persediaan item": "item inventory",
   "PPN Masukan": "Input VAT",
   "PPN Keluaran": "Output VAT",
+  "Aset Tetap": "Fixed asset",
+  "Uang Jaminan Proyek": "Project guarantee",
+  "Uang Muka Karyawan": "Employee advance",
   // coa structure (E2-R6): services/coa/accountRules.ts, utils/schemas.ts
   "Nomor akun tidak valid. Gunakan angka bertitik dengan digit pertama 1-8, mis. 1.1.6.": "Invalid account number. Use dotted digits starting with 1-8, e.g. 1.1.6.",
   "Nomor akun {0} tidak valid. Gunakan angka bertitik dengan digit pertama 1-8, mis. 1.1.6.": "Invalid account number {0}. Use dotted digits starting with 1-8, e.g. 1.1.6.",

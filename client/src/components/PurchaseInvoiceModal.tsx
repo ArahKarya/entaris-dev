@@ -19,7 +19,8 @@ import { InvoiceLineEditor } from './purchase/InvoiceLineEditor';
 import { defaultItem, computeLine, type InvoiceItem } from './purchase/invoice-item';
 import { ThreeWayMatchPanel } from './purchase/ThreeWayMatchPanel';
 import { useMatchPreview } from './purchase/useMatchPreview';
-import { hasMatchVariance } from './purchase/three-way-match';
+import { hasMatchVariance, MATCH_OVERRIDE_REASON_MIN, softVarianceCount } from './purchase/three-way-match';
+import { cap } from '@/lib/permissions';
 
 const MAX_ATTACHMENTS = 5;
 const MAX_FILE_SIZE = 5 * 1024 * 1024;
@@ -64,6 +65,7 @@ const PurchaseInvoiceModal: React.FC<PurchaseInvoiceModalProps> = ({ isOpen, onC
   const [stagedFiles, setStagedFiles] = useState<File[]>([]);
   const fileInputRef = useRef<HTMLInputElement>(null);
   const [error, setError] = useState('');
+  const [matchOverrideReason, setMatchOverrideReason] = useState('');
 
   const queryClient = useQueryClient();
 
@@ -202,6 +204,7 @@ const PurchaseInvoiceModal: React.FC<PurchaseInvoiceModalProps> = ({ isOpen, onC
       setPartyId('');
       setNotes('');
       setBiayaLain(0);
+      setMatchOverrideReason('');
       setItems([defaultItem()]);
       setStagedFiles([]);
       setError('');
@@ -312,12 +315,22 @@ const PurchaseInvoiceModal: React.FC<PurchaseInvoiceModalProps> = ({ isOpen, onC
     timbanganDiterima: i.timbanganDiterima,
     rate: i.rate,
     discount: i.discount,
+    potonganItem: i.potonganItem,
     goodsReceiptItemId: i.goodsReceiptItemId,
   }));
   const matchQuery = useMatchPreview(isOpen ? matchItems : null);
   const [confirmVariance, setConfirmVariance] = useState(false);
+  // Soft match rules (E5-R11): a price above the PO tolerance or over-billing a PO line needs a
+  // reason from an approval.bypass holder; anyone else is queued and the approver writes the note.
+  const softVariances = softVarianceCount(matchQuery.data);
+  const canOverrideMatch = cap('approval.bypass');
+  const overrideReason = canOverrideMatch && softVariances > 0 ? matchOverrideReason.trim() : '';
+  const overrideReasonMissing = canOverrideMatch && softVariances > 0 && overrideReason.length < MATCH_OVERRIDE_REASON_MIN;
   const submitPayload = () =>
-    mutation.mutate({ date: invoiceDate, dueDate, partyId, notes, biayaLain, items: payloadItems });
+    mutation.mutate({
+      date: invoiceDate, dueDate, partyId, notes, biayaLain, items: payloadItems,
+      matchOverrideReason: overrideReason || null,
+    });
   const handleSave = () => {
     // Non-blocking three-way match: ask once when a line exceeds tolerance.
     if (hasMatchVariance(matchQuery.data)) setConfirmVariance(true);
@@ -331,6 +344,7 @@ const PurchaseInvoiceModal: React.FC<PurchaseInvoiceModalProps> = ({ isOpen, onC
     allRowsValid &&
     !hasOrphanInventory &&
     grandTotal > 0 &&
+    !overrideReasonMissing &&
     !mutation.isPending;
 
   return (
@@ -588,6 +602,29 @@ const PurchaseInvoiceModal: React.FC<PurchaseInvoiceModalProps> = ({ isOpen, onC
 
         {matchItems.some((i) => i.goodsReceiptItemId) && (
           <ThreeWayMatchPanel match={matchQuery.data} loading={matchQuery.isFetching} />
+        )}
+
+        {softVariances > 0 && (
+          <div role="alert" className="space-y-2 rounded-lg border border-warning/30 bg-warning-subtle p-3 text-sm text-warning-text">
+            <p className="font-medium">{t('threeWayMatch.override.title')}</p>
+            <p className="text-xs">
+              {t(canOverrideMatch ? 'threeWayMatch.override.bypassText' : 'threeWayMatch.override.staffText', { count: softVariances })}
+            </p>
+            {canOverrideMatch && (
+              <Field label={t('threeWayMatch.override.reason')}>
+                <Textarea
+                  value={matchOverrideReason}
+                  onChange={(e) => setMatchOverrideReason(e.target.value)}
+                  placeholder={t('threeWayMatch.override.reasonPlaceholder')}
+                  className="text-xs"
+                  rows={2}
+                />
+              </Field>
+            )}
+            {overrideReasonMissing && matchOverrideReason.trim() !== '' && (
+              <p className="text-xs">{t('threeWayMatch.override.errorReason')}</p>
+            )}
+          </div>
         )}
 
         <ErrorAlert message={error} />

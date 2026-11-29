@@ -11,6 +11,13 @@ import { resolvePurchaseLineType, resolvePurchaseOrderIdFromReceipts } from './p
 import { lockInventoryRows } from './inventory/stockLocks';
 import { postRevaluation } from './inventory/inventoryLedger';
 import { cogsAccountFor } from './ledger/systemRoleAccounts';
+import {
+  assertLinkedLinesMatch, assessSoftMatch, matchSnapshot, recordMatchOverride, resolveMatchOverride, type MatchApproval,
+} from './purchaseInvoiceMatch';
+import { lockPurchaseOrderLines } from './purchasing/purchaseOrderLocks';
+import { planPurchaseInvoiceLines } from './purchaseInvoiceLineAccounts';
+import { assertJournalLines } from '../utils/journalLineRules';
+import { assertNoRepeatedReceiptLine } from './purchaseBilling';
 
 type Tx = Prisma.TransactionClient;
 
@@ -39,28 +46,47 @@ export interface SubmitPurchaseInvoiceInput {
      * movement for this line (STT already did). PI posts variance against
      * STT's provisional cost instead. */
     goodsReceiptItemId?: string | null;
+    /** E5-R10: the account of a line without item and STT (required unless isLandedCost; PURCHASE_LINE_RULE). */
+    accountId?: string | null;
+    /** E5-R10: a line without item and STT that is landed cost, spread over the STT lines by DPP. */
+    isLandedCost?: boolean;
   }>;
   dueDate?: string | null;
   notes?: string | null;
   terms?: string | null;
   biayaLain?: number;
+  /** E5-R10: the account of biayaLain; without it biayaLain is landed cost (needs STT lines). */
+  biayaLainAccountId?: string | null;
   taxPct?: number;
   potongan?: number;
+  /** E5-R11: why the invoice may differ from the PO beyond the soft match rules (>= 10 characters). */
+  matchOverrideReason?: string | null;
+}
+
+export interface SubmitPurchaseInvoiceOptions {
+  /** Set when a queued invoice is approved: the approval note stands in for the override reason. */
+  matchApproved?: MatchApproval | null;
 }
 
 /**
- * Submit a purchase invoice: hargaAkhir per item includes PPN/PPh/potonganItem, landed cost
- * (biayaLain + non-linked items) is allocated across STT-linked items, and the JE posts DR per
- * item inventory account / CR AP. The landed-cost delta of an STT line (invoice amount − the STT's
+ * Submit a purchase invoice: hargaAkhir per item includes PPN/PPh/potonganItem. Lines without item
+ * and STT are booked to their own account (PURCHASE_LINE_RULE), except those marked landed cost;
+ * the landed-cost lines and a biayaLain without account are spread over the STT lines by DPP
+ * (services/purchaseInvoiceLineAccounts.ts, E5-R10). The JE posts DR per item inventory account and
+ * per line account / CR AP; nothing falls back to Persediaan. The landed-cost delta of an STT line (invoice amount − the STT's
  * locked cost) is a Revaluation of the received item through the value ledger (postRevaluation,
  * reference 'PurchaseInvoice', adjusting the STT movement, which is never rewritten): the part stock
  * absorbs goes to the item's inventory account, the rest (no stock left, or a decrease beyond
- * stock_value) to COGS in the same journal.
+ * stock_value) to COGS in the same journal. Lines from an STT follow the hard match rules first
+ * (services/purchaseInvoiceMatch.ts), then the soft ones under the PO line locks: a price above the
+ * PO tolerance or over-billing a PO line needs `matchOverrideReason`, or the approval note when
+ * `options.matchApproved` is set. The journal is checked DR = CR before it is written.
  */
 export async function submitPurchaseInvoiceInTx(
   tx: Tx,
   body: SubmitPurchaseInvoiceInput,
   userId: string,
+  options: SubmitPurchaseInvoiceOptions = {},
 ) {
   const parsedDate = new Date(body.date);
   if (isNaN(parsedDate.getTime())) throw new BusinessError('Format tanggal tidak valid.');
@@ -80,6 +106,8 @@ export async function submitPurchaseInvoiceInTx(
   const sttItemIds = body.items
     .map((i) => i.goodsReceiptItemId)
     .filter((id): id is string => !!id);
+  // Before the locks: a queued payload approved now skips the schema rule.
+  assertNoRepeatedReceiptLine(body.items);
   const sttItemMap = new Map<string, any>();
   if (sttItemIds.length > 0) {
     // Lock the STT headers before reading them: a concurrent STT cancel holds the same row lock,
@@ -90,7 +118,11 @@ export async function submitPurchaseInvoiceInTx(
       ORDER BY id FOR UPDATE`;
     const sttItems = await tx.goodsReceiptItem.findMany({
       where: { id: { in: sttItemIds } },
-      include: { goodsReceipt: true, invoiceItem: { select: { id: true } } },
+      include: {
+        goodsReceipt: true,
+        // One active invoice line per STT line until partial billing (E5-R12) is written.
+        invoiceItems: { where: { purchaseInvoice: { status: { not: 'Cancelled' } } }, select: { id: true }, take: 1 },
+      },
     });
     for (const grItem of sttItems) {
       if (grItem.goodsReceipt.status === 'Cancelled') {
@@ -106,14 +138,35 @@ export async function submitPurchaseInvoiceInTx(
           `Supplier baris dari STT ${grItem.goodsReceipt.sttNumber} berbeda dengan supplier invoice.`,
         );
       }
-      if (grItem.invoiceItem) {
+      if (grItem.invoiceItems.length > 0) {
         throw new BusinessError(
           `Baris STT ${grItem.goodsReceipt.sttNumber} sudah di-invoice sebelumnya.`,
         );
       }
       sttItemMap.set(grItem.id, grItem);
     }
+    // Step 1d of the purchase lock order (inventory/stockLocks.ts): the PO lines the STT lines
+    // fulfil, so two invoices over one PO line count each other's quantity (soft rules below).
+    await lockPurchaseOrderLines(
+      tx,
+      sttItems.map((g) => g.purchaseOrderItemId).filter((id): id is string => !!id),
+    );
   }
+
+  // Hard match rules (E5-R11) under the STT header locks: lines from an STT take its item and
+  // warehouse (another value is refused), and their quantity stays within the unbilled remainder.
+  // From here on `lines` replaces body.items, so a linked line sent without an item is not mistaken
+  // for a landed-cost line.
+  const { lines } = await assertLinkedLinesMatch(tx, body);
+  // Soft match rules (E5-R11) under the PO line locks: price above the PO tolerance or a PO line
+  // billed past its quantity needs a reason, or the approval note of a queued invoice.
+  const soft = await assessSoftMatch(tx, lines);
+  const matchOverride = resolveMatchOverride(soft.variances, {
+    reason: body.matchOverrideReason, userId, approval: options.matchApproved,
+  });
+  const snapshot = soft.match.status === 'unlinked' ? null : matchSnapshot(soft.match, soft.variances, matchOverride);
+  // Line accounts and the landed-cost spread (E5-R10), on the resolved lines.
+  const plan = await planPurchaseInvoiceLines(tx, { ...body, items: lines });
 
   // Lock the received items before the invoice number, the Revaluation numbers and the journal
   // accounts (LOCK ORDER in services/inventory/stockLocks.ts): the landed-cost Revaluations below
@@ -123,7 +176,7 @@ export async function submitPurchaseInvoiceInTx(
 
   // Goods enter only via STT/BPB: every line with inventoryItemId must link to a submitted
   // goodsReceiptItemId (no double stock-in). Service / free-account lines need no link.
-  const orphanInventoryLines = body.items.filter(
+  const orphanInventoryLines = lines.filter(
     (it) => it.inventoryItemId && !it.goodsReceiptItemId,
   );
   if (orphanInventoryLines.length > 0) {
@@ -145,11 +198,13 @@ export async function submitPurchaseInvoiceInTx(
     );
   }
 
-  const totals = computePurchaseInvoiceTotals(body);
-  const itemsWithAmount = body.items.map((item, i) => ({
+  const totals = computePurchaseInvoiceTotals({ ...body, items: lines });
+  const itemsWithAmount = lines.map((item, i) => ({
     ...item,
     effectiveQty: totals.lines[i].effectiveQuantity,
     computedAmount: totals.lines[i].hargaAkhir,
+    kind: plan.kinds[i],
+    landedShare: plan.landedShares[i],
   }));
   const headerPotongan = totals.potonganItemTotal;
   const grandTotal = totals.grandTotal;
@@ -157,7 +212,7 @@ export async function submitPurchaseInvoiceInTx(
   const invoiceNumber = await generateDocumentNumber(tx, 'PI', parsedDate, fiscalYear.id);
 
   // Pre-fetch inventory items (of the lines and of the received STT lines) to resolve per-item accounts.
-  const invItemIds = [...body.items.map((i) => i.inventoryItemId).filter(Boolean) as string[], ...receivedItemIds];
+  const invItemIds = [...lines.map((i) => i.inventoryItemId).filter(Boolean) as string[], ...receivedItemIds];
   const inventoryItems = invItemIds.length > 0
     ? await tx.inventoryItem.findMany({ where: { id: { in: invItemIds } } })
     : [];
@@ -180,6 +235,10 @@ export async function submitPurchaseInvoiceInTx(
       taxPct: 0,
       potongan: headerPotongan.toNumber(),
       biayaLain: body.biayaLain ?? 0,
+      biayaLainAccountId: plan.biayaLainAccountId,
+      matchOverrideReason: matchOverride?.reason ?? null,
+      matchOverrideBy: matchOverride?.by ?? null,
+      matchStatus: snapshot ? (snapshot as unknown as Prisma.InputJsonValue) : Prisma.DbNull,
       status: 'Submitted',
       notes: body.notes || null,
       terms: body.terms || null,
@@ -189,7 +248,9 @@ export async function submitPurchaseInvoiceInTx(
       items: {
         create: itemsWithAmount.map((item) => {
           const linkedItem = item.inventoryItemId ? invItemMap.get(item.inventoryItemId) : null;
-          const itemAccountId = linkedItem?.accountId || inventoryAccount.id;
+          // A line booked to its own account keeps it; goods lines take the item account; landed-cost
+          // lines end up in the STT items' inventory, so they keep the default inventory account.
+          const itemAccountId = item.kind === 'account' ? item.accountId! : linkedItem?.accountId || inventoryAccount.id;
           return {
             itemName: item.itemName,
             itemType: resolvePurchaseLineType(item),
@@ -211,113 +272,81 @@ export async function submitPurchaseInvoiceInTx(
             accountId: itemAccountId,
             description: item.description || null,
             goodsReceiptItemId: item.goodsReceiptItemId || null,
+            isLandedCost: item.kind === 'landed',
+            landedShare: item.landedShare?.toNumber() ?? null,
           };
         }),
       },
     },
     include: { supplier: true, items: true },
   });
-
-  // Landed cost allocation.
-  const linkedInvItems = invoice.items.filter((i) => i.inventoryItemId);
-  const nonLinkedInvItems = invoice.items.filter((i) => !i.inventoryItemId);
-  const linkedSubtotal = linkedInvItems.reduce(
-    (s, i) => s.plus(new Decimal(i.amount.toString())), new Decimal(0));
-  const nonLinkedTotal = nonLinkedInvItems.reduce(
-    (s, i) => s.plus(new Decimal(i.amount.toString())), new Decimal(0));
-  const adjustmentRemainder = new Decimal(body.biayaLain ?? 0);
-  const landedCostPool = nonLinkedTotal.plus(adjustmentRemainder);
-  const canDistribute = linkedInvItems.length > 0 && linkedSubtotal.gt(0) && !landedCostPool.isZero();
-
-  const effectiveAmountMap = new Map<string, Decimal>();
-  if (canDistribute) {
-    let allocatedSoFar = new Decimal(0);
-    linkedInvItems.forEach((invItem, idx) => {
-      const original = new Decimal(invItem.amount.toString());
-      let share: Decimal;
-      if (idx === linkedInvItems.length - 1) {
-        share = landedCostPool.minus(allocatedSoFar);
-      } else {
-        share = landedCostPool.mul(original).div(linkedSubtotal).toDecimalPlaces(2, Decimal.ROUND_HALF_UP);
-        allocatedSoFar = allocatedSoFar.plus(share);
-      }
-      effectiveAmountMap.set(invItem.id, original.plus(share));
-    });
+  if (matchOverride && snapshot) {
+    await recordMatchOverride(tx, { invoiceId: invoice.id, invoiceNumber: invoice.invoiceNumber, snapshot, override: matchOverride });
   }
 
-  // DR Persediaan per item account for non-linked lines. STT-linked lines were accrued at STT
-  // submit; PI reverses the accrual and posts the landed-cost delta to Persediaan, not 5.11, so
-  // the batch cost reflects the full PI cost (incl. "Resiko Macan" and header biaya_lain).
+  // DR per account: STT lines post their landed-cost delta to the item's inventory account (the
+  // accrual reversal is a separate line), lines with their own account and a biayaLain with account
+  // are booked there. STT-linked lines were accrued at STT submit; the PI reverses the accrual and
+  // posts the landed-cost delta (amount + landed share − provisional) to Persediaan, not 5.11, so the
+  // batch cost reflects the full PI cost (incl. "Resiko Macan" and landed-cost lines / biayaLain).
   const debitByAccount = new Map<string, { amount: Decimal; names: string[] }>();
+  // Lines booked to their own account (never inventory: PURCHASE_LINE_RULE), kept apart so their
+  // journal lines carry no landed-cost marker (invoiceCancellation.ts LANDED_LINE_MARKERS).
+  const expenseByAccount = new Map<string, { amount: Decimal; names: string[] }>();
+  const addTo = (map: typeof debitByAccount, accountId: string, amount: Decimal, name: string) => {
+    const existing = map.get(accountId);
+    if (existing) {
+      existing.amount = existing.amount.plus(amount);
+      existing.names.push(name);
+    } else {
+      map.set(accountId, { amount, names: [name] });
+    }
+  };
   let accruedReversal = new Decimal(0); // DR Hutang Belum Tagih (provisional total)
   // Part of the landed-cost deltas stock could not absorb (revaluationSplit): DR (+) / CR (−) COGS.
   let landedToCogs = new Decimal(0);
   const cogsNames: string[] = [];
 
-  for (const invItem of invoice.items) {
-    const effective = effectiveAmountMap.get(invItem.id);
-    const amt = effective ?? new Decimal(invItem.amount.toString());
-
-    if (invItem.goodsReceiptItemId) {
-      // STT booked stock at sttQty (physical qty before refaksi); the paid qty may be smaller but
-      // movement qty stays sttQty. Final price per kg = PI total / sttQty; landed cost adjustment
-      // = effectiveAmount - (sttQty x provisionalCost).
-      const grItem = sttItemMap.get(invItem.goodsReceiptItemId);
-      if (!grItem) continue; // shouldn't happen (pre-validated)
-      const sttQty = new Decimal(grItem.quantity.toString());
-      const provisionalCost = new Decimal(grItem.lockedUnitCost.toString());
-      const provisionalTotal = sttQty.times(provisionalCost).toDecimalPlaces(2);
-      const effectiveAmount = amt;
-      const delta = effectiveAmount.minus(provisionalTotal).toDecimalPlaces(2);
-      accruedReversal = accruedReversal.plus(provisionalTotal);
-      if (delta.isZero()) continue;
-
-      // The delta revalues the received item (the STT movement keeps its locked cost). What stock
-      // absorbs goes to the item's inventory account (1.4.x, else default INVENTORY), aggregated per
-      // account like non-linked lines; the rest goes to COGS.
-      const reval = await postRevaluation(tx, {
-        itemId: grItem.inventoryItemId, date: parsedDate, fiscalYearId: fiscalYear.id, createdById: userId, delta,
-        referenceType: 'PurchaseInvoice', referenceId: invoice.id, referenceNumber: invoice.invoiceNumber,
-        adjustsMovementId: grItem.stockMovementId ?? null,
-        notes: `Selisih harga Invoice pembelian ${invoice.invoiceNumber} atas STT ${grItem.goodsReceipt.sttNumber}`,
-      });
-      if (!reval.toCogs.isZero()) {
-        landedToCogs = landedToCogs.plus(reval.toCogs);
-        cogsNames.push(invItem.itemName);
-      }
-      if (reval.valueDelta.isZero()) continue;
-      const drAccountId = invItemMap.get(grItem.inventoryItemId)?.accountId || inventoryAccount.id;
-      const existing = debitByAccount.get(drAccountId);
-      // A negative delta (inventory down) becomes a CR when the journal is built.
-      if (existing) {
-        existing.amount = existing.amount.plus(reval.valueDelta);
-        existing.names.push(`adj-landed ${invItem.itemName}`);
-      } else {
-        debitByAccount.set(drAccountId, { amount: reval.valueDelta, names: [`adj-landed ${invItem.itemName}`] });
-      }
+  for (const line of itemsWithAmount) {
+    if (line.kind === 'account') {
+      addTo(expenseByAccount, line.accountId!, line.computedAmount, line.itemName);
       continue;
     }
+    if (line.kind !== 'receipt') continue; // landed: inside the STT lines' shares
 
-    // Standalone line: DR Persediaan.
-    if (canDistribute && !invItem.inventoryItemId) continue;
-    let drAccountId = inventoryAccount.id;
-    if (invItem.inventoryItemId) {
-      const linkedItem = invItemMap.get(invItem.inventoryItemId);
-      if (linkedItem?.accountId) drAccountId = linkedItem.accountId;
+    // STT booked stock at sttQty (physical qty before refaksi); the paid qty may be smaller but
+    // movement qty stays sttQty. Final price per kg = PI total / sttQty; landed cost adjustment
+    // = effectiveAmount - (sttQty x provisionalCost).
+    const grItem = sttItemMap.get(line.goodsReceiptItemId!);
+    if (!grItem) continue; // shouldn't happen (pre-validated)
+    const sttQty = new Decimal(grItem.quantity.toString());
+    const provisionalCost = new Decimal(grItem.lockedUnitCost.toString());
+    const provisionalTotal = sttQty.times(provisionalCost).toDecimalPlaces(2);
+    const effectiveAmount = line.computedAmount.plus(line.landedShare ?? 0);
+    const delta = effectiveAmount.minus(provisionalTotal).toDecimalPlaces(2);
+    accruedReversal = accruedReversal.plus(provisionalTotal);
+    if (delta.isZero()) continue;
+
+    // The delta revalues the received item (the STT movement keeps its locked cost). What stock
+    // absorbs goes to the item's inventory account (1.4.x, else default INVENTORY), aggregated per
+    // account; the rest goes to COGS.
+    const reval = await postRevaluation(tx, {
+      itemId: grItem.inventoryItemId, date: parsedDate, fiscalYearId: fiscalYear.id, createdById: userId, delta,
+      referenceType: 'PurchaseInvoice', referenceId: invoice.id, referenceNumber: invoice.invoiceNumber,
+      adjustsMovementId: grItem.stockMovementId ?? null,
+      notes: `Selisih harga Invoice pembelian ${invoice.invoiceNumber} atas STT ${grItem.goodsReceipt.sttNumber}`,
+    });
+    if (!reval.toCogs.isZero()) {
+      landedToCogs = landedToCogs.plus(reval.toCogs);
+      cogsNames.push(line.itemName);
     }
-    const existing = debitByAccount.get(drAccountId);
-    if (existing) {
-      existing.amount = existing.amount.plus(amt);
-      existing.names.push(invItem.itemName);
-    } else {
-      debitByAccount.set(drAccountId, { amount: amt, names: [invItem.itemName] });
-    }
+    if (reval.valueDelta.isZero()) continue;
+    const drAccountId = invItemMap.get(grItem.inventoryItemId)?.accountId || inventoryAccount.id;
+    // A negative delta (inventory down) becomes a CR when the journal is built.
+    addTo(debitByAccount, drAccountId, reval.valueDelta, `adj-landed ${line.itemName}`);
   }
-  // Fallback when no linked items: biayaLain → generic inventory account.
-  if (!canDistribute && !adjustmentRemainder.isZero()) {
-    const existing = debitByAccount.get(inventoryAccount.id);
-    if (existing) existing.amount = existing.amount.plus(adjustmentRemainder);
-    else debitByAccount.set(inventoryAccount.id, { amount: new Decimal(adjustmentRemainder), names: ['Biaya tambahan'] });
+  if (plan.biayaLainAccountId) {
+    addTo(expenseByAccount, plan.biayaLainAccountId, new Decimal(body.biayaLain ?? 0), 'Biaya lain');
   }
 
   // Accrual account is needed only for STT-linked lines; landed cost goes to Persediaan, not 5.11.
@@ -349,6 +378,15 @@ export async function submitPurchaseInvoiceInTx(
       description: `Persediaan ${data.names.join(', ')}: ${invoice.invoiceNumber}`,
     }));
 
+  // Lines with their own account: DR, or CR for a negative total (e.g. a deduction for hauling done
+  // with the company's own truck).
+  for (const [accountId, data] of expenseByAccount) {
+    const amount = data.amount.abs().toDecimalPlaces(2).toNumber();
+    const description = `${data.names.join(', ')}: ${invoice.invoiceNumber}`;
+    if (data.amount.isNegative()) creditJournalItems.push({ accountId, debit: 0, credit: amount, description });
+    else debitJournalItems.push({ accountId, debit: amount, credit: 0, description });
+  }
+
   // Landed cost on goods already gone (or a decrease beyond their value) goes to COGS.
   if (!landedToCogs.isZero()) {
     const cogsAccount = await cogsAccountFor(tx);
@@ -379,6 +417,13 @@ export async function submitPurchaseInvoiceInTx(
   });
 
   const allJeItems = [...debitJournalItems, ...creditJournalItems];
+  // DR = CR before the journal is written (E5-R11), with a clear error instead of the deferred
+  // balance trigger failing the COMMIT. Zero lines are left to the existing writer as before, and
+  // so is a journal with no amount at all (every line at rate 0: 0 = 0, as the old submit wrote it),
+  // which the rule's "at least 2 lines with an amount" would otherwise refuse.
+  if (allJeItems.some((it) => it.debit !== 0 || it.credit !== 0)) {
+    assertJournalLines(allJeItems, { dropEmptyLines: true });
+  }
 
   const journalEntry = await tx.journalEntry.create({
     data: {

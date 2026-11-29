@@ -276,7 +276,8 @@ export async function cancelPurchaseInvoiceInTx(
     data: { invoiceId: null, invoicedAt: null },
   });
 
-  // goods_receipt_item_id is @unique: null it so a new invoice can bind the same STT.
+  // Null it so a new invoice can bind the same STT (one invoice line per STT line until partial
+  // billing, E5-R12, keeps the link and recounts qty_invoiced instead).
   await tx.purchaseInvoiceItem.updateMany({
     where: { purchaseInvoiceId: invoice.id, goodsReceiptItemId: { not: null } },
     data: { goodsReceiptItemId: null },

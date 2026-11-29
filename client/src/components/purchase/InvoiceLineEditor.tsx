@@ -86,6 +86,8 @@ export function InvoiceLineEditor({
         {items.map((item, idx) => {
           const calc = lineCalcs[idx];
           const isService = item.itemType === 'service';
+          // A line from an STT keeps the STT's item and warehouse; the server refuses others (E5-R11).
+          const fromStt = !!item.goodsReceiptItemId;
           const n = idx + 1;
           const k = item.id;
           return (
@@ -140,6 +142,7 @@ export function InvoiceLineEditor({
                       id={`pi-inv-${k}`}
                       value={item.inventoryItemId}
                       onChange={(v) => onSelectInventory(idx, v)}
+                      disabled={fromStt}
                       placeholder={t('lineEditor.pickFromStock')}
                       emptyLabel={t('lineEditor.pickFromStock')}
                       options={(inventoryItems ?? []).map((inv) => ({
@@ -147,7 +150,8 @@ export function InvoiceLineEditor({
                         label: inv.code ? `${inv.code} · ${inv.name}` : inv.name,
                       }))}
                     />
-                    {!item.inventoryItemId && (
+                    {fromStt && <p className="text-xs text-muted-foreground">{t('lineEditor.fromSttLocked')}</p>}
+                    {!item.inventoryItemId && !fromStt && (
                       <Input
                         aria-label={t('lineEditor.manualNameRow', { n })}
                         value={item.itemName}
@@ -163,6 +167,7 @@ export function InvoiceLineEditor({
                       id={`pi-wh-${k}`}
                       value={item.warehouseId}
                       onChange={(v) => onUpdate(idx, 'warehouseId', v)}
+                      disabled={fromStt}
                       placeholder={t('lineEditor.pickWarehouse')}
                     />
                   </Cell>

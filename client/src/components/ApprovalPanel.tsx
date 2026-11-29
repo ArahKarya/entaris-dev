@@ -129,7 +129,11 @@ export default function ApprovalPanel({ documentType, onResubmit, onViewDocument
   };
 
   const approveMut = useMutation({
-    mutationFn: async (id: string) => (await api.post(`/approvals/requests/${id}/approve`, { notes: '' })).data,
+    // A list click approves without a note; the detail dialog passes one when the match needs it (E5-R11).
+    mutationFn: async (arg: string | { id: string; notes: string }) => {
+      const { id, notes } = typeof arg === 'string' ? { id: arg, notes: '' } : arg;
+      return (await api.post(`/approvals/requests/${id}/approve`, { notes })).data;
+    },
     onSuccess: (data: any) => {
       toast.success(data?.createdDocument ? t('panel.toast.approvedWithDocument', { number: data.createdDocument.number }) : t('panel.toast.approved'));
       invalidateAll();
@@ -311,7 +315,7 @@ export default function ApprovalPanel({ documentType, onResubmit, onViewDocument
         onViewDocument={onViewDocument}
         onReject={(id) => setReasonModal({ mode: 'reject', id })}
         onRevision={(id) => setReasonModal({ mode: 'revision', id })}
-        onApprove={(id) => approveMut.mutate(id)}
+        onApprove={(id, notes) => approveMut.mutate(notes ? { id, notes } : id)}
       />
     </div>
   );

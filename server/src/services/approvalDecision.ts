@@ -122,7 +122,10 @@ async function executeApprovedDocument(
   if (request.documentType === 'PurchaseInvoice') {
     const parsed = CreatePurchaseInvoiceSchema.safeParse(request.payload);
     if (!parsed.success) throw new Error('Payload invoice tidak valid: ' + parsed.error.issues[0]?.message);
-    const inv = await submitPurchaseInvoiceInTx(tx, parsed.data as any, creator);
+    // The approval note is the reason for a price above the PO or over-billing (owner decision #7).
+    const inv = await submitPurchaseInvoiceInTx(tx, parsed.data as any, creator, {
+      matchApproved: { requestId: request.id, approverId: actorUserId, note },
+    });
     return { id: inv.id, number: inv.invoiceNumber };
   }
   if (request.documentType === 'ProductionRun') {

@@ -40,6 +40,7 @@ model Account {
   journalItems                  JournalItem[]
   salesItems                    SalesInvoiceItem[]
   purchaseItems                 PurchaseInvoiceItem[]
+  purchaseInvoicesBiayaLain     PurchaseInvoice[]              @relation("PurchaseInvoiceBiayaLainAccount")
   quotationItems                QuotationItem[]                @relation("QuotationItemAccount")
   proformaItems ProformaInvoiceItem[] @relation("ProformaItemAccount")
   payments                      Payment[]                      @relation("PaymentAccount")
@@ -716,6 +717,10 @@ model PurchaseInvoice {
   taxPct              Decimal                    @default(0) @map("tax_pct") @db.Decimal(5, 2)
   potongan            Decimal                    @default(0) @db.Decimal(15, 2)
   biayaLain           Decimal                    @default(0) @map("biaya_lain") @db.Decimal(15, 2)
+  // Account of biayaLain when it is not landed cost (E5-R10). Null = landed cost when the invoice
+  // has STT lines. Column added by 20261130100000_purchase_line_accounts.
+  biayaLainAccountId  String?                    @map("biaya_lain_account_id")
+  biayaLainAccount    Account?                   @relation("PurchaseInvoiceBiayaLainAccount", fields: [biayaLainAccountId], references: [id])
   dueDate             DateTime?                  @map("due_date")
   notes               String?
   terms               String?
@@ -742,6 +747,13 @@ model PurchaseInvoice {
   submittedAt         DateTime?                  @map("submitted_at")
   cancelledAt         DateTime?                  @map("cancelled_at")
   isDummy             Boolean                    @default(false) @map("is_dummy")
+  // Soft match rules (E5-R11): why the invoice was posted above the PO price tolerance or past the
+  // PO quantity, and by whom (the poster, or the approver of a queued invoice). Null without variance.
+  matchOverrideReason String?                    @map("match_override_reason")
+  /// Plain user id, no relation (same as JournalEntry.cancelledById).
+  matchOverrideBy     String?                    @map("match_override_by")
+  /// Three-way match snapshot taken when the invoice was posted (services/purchaseInvoiceMatch.ts).
+  matchStatus         Json?                      @map("match_status")
   createdAt           DateTime                   @default(now()) @map("created_at")
   updatedAt           DateTime                   @updatedAt @map("updated_at")
 
@@ -780,15 +792,29 @@ model PurchaseInvoiceItem {
   accountId          String            @map("account_id")
   account            Account           @relation(fields: [accountId], references: [id])
   description        String?
-  // Link ke baris STT yang menyebabkan stok masuk. UNIQUE — tiap baris STT
-  // hanya bisa di-invoice sekali. Nullable untuk PI legacy / standalone (no
-  // STT existed when invoice was first created).
-  goodsReceiptItemId String?           @unique @map("goods_receipt_item_id")
+  // E5-R10 (20261130100000_purchase_line_accounts): a line without item and STT that is landed cost,
+  // spread over the STT lines instead of posted to its own account.
+  isLandedCost       Boolean           @default(false) @map("is_landed_cost")
+  // Landed cost this item line received at posting (its share of the landed-cost lines and
+  // biayaLain). Backfilled for older invoices with the rule they were posted with; null on
+  // lines without an item and on cancelled invoices from before the column.
+  landedShare        Decimal?          @map("landed_share") @db.Decimal(15, 2)
+  // Link ke baris STT yang menyebabkan stok masuk. Nullable untuk PI legacy / standalone (no
+  // STT existed when invoice was first created). E5-R12 (20261130500000_purchase_partial_billing):
+  // no longer unique, an STT line may be billed by several invoice lines (services/purchaseBilling.ts).
+  goodsReceiptItemId String?           @map("goods_receipt_item_id")
   goodsReceiptItem   GoodsReceiptItem? @relation("PILineFromGRLine", fields: [goodsReceiptItemId], references: [id])
+  // The line closed what was left of its STT line (final billing, refaksi included).
+  isFinalBilling     Boolean           @default(false) @map("is_final_billing")
+  // Physical STT quantity the line closes; null on lines without STT.
+  receiptQtyCovered  Decimal?          @map("receipt_qty_covered") @db.Decimal(15, 3)
+  // ACCRUED_PAYABLE (2.2.3) amount the line reversed; null on lines without STT.
+  accrualReversed    Decimal?          @map("accrual_reversed") @db.Decimal(15, 2)
 
   @@index([purchaseInvoiceId])
   @@index([inventoryItemId])
   @@index([warehouseId])
+  @@index([goodsReceiptItemId])
   @@map("purchase_invoice_items")
 }
 
@@ -2284,6 +2310,8 @@ model GoodsReceipt {
   invoiceId        String?            @map("invoice_id")
   invoice          PurchaseInvoice?   @relation("PIFromGR", fields: [invoiceId], references: [id])
   invoicedAt       DateTime?          @map("invoiced_at")
+  // E5-R12: Unbilled / Partial / Billed from the lines (services/purchaseBilling.ts).
+  billingStatus    GoodsReceiptBillingStatus @default(Unbilled) @map("billing_status")
   // True kalau record ini dibuat via backfill script untuk PI legacy.
   // Bedakan dari STT real supaya audit + UI bisa kasih badge yang sesuai.
   isLegacyBackfill Boolean            @default(false) @map("is_legacy_backfill")
@@ -2306,6 +2334,12 @@ model GoodsReceipt {
   @@index([purchaseOrderId])
   @@index([fiscalYearId])
   @@map("goods_receipts")
+}
+
+enum GoodsReceiptBillingStatus {
+  Unbilled
+  Partial
+  Billed
 }
 
 model GoodsReceiptItem {
@@ -2331,8 +2365,14 @@ model GoodsReceiptItem {
   // hanya boleh punya 1 SM aktif.
   stockMovementId     String?              @unique @map("stock_movement_id")
   stockMovement       StockMovement?       @relation("GRLineMovement", fields: [stockMovementId], references: [id])
-  // Back-relation: baris PI yang mengambil baris STT ini untuk di-invoice.
-  invoiceItem         PurchaseInvoiceItem? @relation("PILineFromGRLine")
+  // Back-relation: the invoice lines billing this STT line (E5-R12: possibly several; the active
+  // ones are those whose invoice is not Cancelled).
+  invoiceItems        PurchaseInvoiceItem[] @relation("PILineFromGRLine")
+  // E5-R12 (20261130500000_purchase_partial_billing): Σ receipt_qty_covered of the active invoice
+  // lines, and what a return straight from the STT (before billing) took back (PR-7.12a2).
+  qtyInvoiced         Decimal               @default(0) @map("qty_invoiced") @db.Decimal(15, 3)
+  qtyReturnedUnbilled Decimal               @default(0) @map("qty_returned_unbilled") @db.Decimal(15, 3)
+  accrualReturned     Decimal               @default(0) @map("accrual_returned") @db.Decimal(15, 2)
 
   @@index([goodsReceiptId])
   @@index([inventoryItemId])

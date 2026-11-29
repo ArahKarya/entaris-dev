@@ -8,6 +8,8 @@ import type { prisma } from '../lib/prisma';
 import { CreateProductionRunSchema, CreatePurchaseInvoiceSchema } from '../utils/schemas';
 import { negativeStockBypassDenied } from '../utils/negativeStockGate';
 import { computePurchaseInvoiceTotals } from './purchaseInvoiceCalc';
+import { PI_LINE_STT_MISMATCH, PI_QTY_OVER_RECEIPT, assertLinkedLinesMatch } from './purchaseInvoiceMatch';
+import { PI_LINE_ACCOUNT_REFUSALS, planPurchaseInvoiceLines } from './purchaseInvoiceLineAccounts';
 import { BusinessError } from '../utils/errors';
 import { STALE_STATUS } from '../utils/cancelClaim';
 import { APPROVAL_ALREADY_DECIDED } from './approvalClaim';
@@ -23,6 +25,21 @@ import {
 import { sumKg } from '../utils/massUnits';
 
 type Db = Prisma.TransactionClient | typeof prisma;
+
+const PI_MATCH_REFUSALS = [PI_LINE_STT_MISMATCH, PI_QTY_OVER_RECEIPT, ...PI_LINE_ACCOUNT_REFUSALS];
+
+// The hard match rules (E5-R11) and the line accounts (E5-R10) on a resubmitted purchase invoice,
+// as when it was queued: the refusal for the route to answer with (400), null when the lines pass.
+async function purchaseInvoiceMatchError(db: Db, payload: PurchaseInvoiceResubmitPayload): Promise<BusinessError | null> {
+  try {
+    await assertLinkedLinesMatch(db, payload);
+    await planPurchaseInvoiceLines(db, payload);
+    return null;
+  } catch (e) {
+    if (e instanceof BusinessError && e.code && PI_MATCH_REFUSALS.includes(e.code)) return e;
+    throw e;
+  }
+}
 
 export type PurchaseInvoiceResubmitPayload = z.infer<typeof CreatePurchaseInvoiceSchema>;
 export type ProductionRunResubmitPayload = z.infer<typeof CreateProductionRunSchema>;
@@ -54,6 +71,8 @@ export async function resubmitAmount(db: Db, documentType: string, rawPayload: u
   if (documentType === 'PurchaseInvoice') {
     const parsed = CreatePurchaseInvoiceSchema.safeParse(rawPayload);
     if (!parsed.success) return { ok: false, error: 'Data invoice tidak valid: ' + parsed.error.issues[0]?.message };
+    const matchError = await purchaseInvoiceMatchError(db, parsed.data);
+    if (matchError) return { ok: false, error: matchError.message, code: matchError.code };
     return { ok: true, amount: purchaseInvoiceResubmitAmount(parsed.data) };
   }
   if (documentType === 'ProductionRun') {

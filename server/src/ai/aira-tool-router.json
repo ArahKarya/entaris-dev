@@ -2028,7 +2028,7 @@
       "output": {
         "data": "object"
       },
-      "outputSummary": "Daftar STT sumber per baris + lampiran terkait. Untuk Invoice Pembelian juga piTotals { subtotal, potonganItem, biayaLain, grandTotal, headerPotonganMismatch } dengan rumus posting (null untuk tipe lain atau payload tidak valid); headerPotonganMismatch=true berarti approve akan ditolak, minta revisi.",
+      "outputSummary": "Daftar STT sumber per baris + lampiran terkait. Untuk Invoice Pembelian juga piTotals { subtotal, potonganItem, biayaLain, grandTotal, headerPotonganMismatch } dengan rumus posting (null untuk tipe lain atau payload tidak valid); headerPotonganMismatch=true berarti approve akan ditolak, minta revisi. Untuk Invoice Pembelian dengan baris tertaut STT juga piMatch { match, variances, noteRequired, minNoteLength }: variances = pelanggaran aturan lunak (harga bersih di atas harga PO bersih + 2%, atau baris PO tertagih melebihi qty PO bersama Invoice aktif lain); noteRequired=true berarti appr_approve wajib membawa notes minimal minNoteLength karakter sebagai alasan (null tanpa baris tertaut STT).",
       "handler": "GET /api/approvals/requests/:id/context",
       "permAction": "view",
       "enabled": true,
@@ -2440,7 +2440,7 @@
       "group": "Akuntansi",
       "toolset": "akuntansi",
       "module": "coa",
-      "desc": "Daftar akun AKTIF datar (id, nomor, nama, tipe, isGroup) untuk dropdown/pencarian akun. Gunakan untuk mencari accountId sebelum membuat jurnal atau pengajuan.",
+      "desc": "Daftar akun AKTIF datar (id, nomor, nama, tipe, isGroup) untuk dropdown/pencarian akun. Gunakan untuk mencari accountId sebelum membuat jurnal atau pengajuan. rule=purchase_line hanya mengembalikan akun yang boleh dipakai baris jasa/biaya Invoice pembelian (akun beban detail aktif atau akun Biaya Dibayar Dimuka; bukan akun kontrol, pajak, aset tetap, uang jaminan, uang muka karyawan, atau kelompok Persediaan).",
       "risk": "read",
       "roles": [
         "Admin",
@@ -2448,8 +2448,21 @@
         "StaffProduksi",
         "Viewer"
       ],
-      "input": {},
-      "params": [],
+      "input": {
+        "rule": "enum"
+      },
+      "params": [
+        {
+          "name": "rule",
+          "in": "query",
+          "type": "enum",
+          "required": false,
+          "enum": [
+            "purchase_line"
+          ],
+          "description": "Opsional: saring ke akun yang diterima aturan posting itu. purchase_line = akun baris jasa/biaya Invoice pembelian. Nilai lain ditolak 400."
+        }
+      ],
       "output": {
         "accounts": "array"
       },
@@ -16361,7 +16374,7 @@
       "group": "Akuntansi",
       "toolset": "persetujuan",
       "module": "approvals",
-      "desc": "Menyetujui pengajuan Pending dan MENJALANKAN dokumennya dari payload dengan pengaju sebagai pembuat: dokumen baru dibuat saat ini (approve-before-effect). Catatan opsional (notes).",
+      "desc": "Menyetujui pengajuan Pending dan MENJALANKAN dokumennya dari payload dengan pengaju sebagai pembuat: dokumen baru dibuat saat ini (approve-before-effect). Catatan (notes) opsional, kecuali Invoice Pembelian yang melanggar aturan lunak pencocokan (appr_request_context: piMatch.noteRequired): notes wajib minimal 10 karakter dan menjadi matchOverrideReason Invoice.",
       "risk": "critical",
       "roles": [
         "Admin"
@@ -16383,7 +16396,7 @@
           "in": "body",
           "type": "string",
           "required": false,
-          "description": "Catatan persetujuan."
+          "description": "Catatan persetujuan. Wajib (minimal 10 karakter) bila pengajuan PurchaseInvoice melanggar aturan lunak pencocokan (piMatch.noteRequired di appr_request_context); menjadi matchOverrideReason Invoice."
         }
       ],
       "output": {
@@ -16397,7 +16410,7 @@
       "level": 1,
       "phase": 1,
       "draftCapable": false,
-      "postingEffect": "Tergantung documentType: PurchaseInvoice → faktur pembelian dibuat+posting (DR Hutang Belum Tagih 2.1.5 / selisih 5.11 / CR Hutang Usaha 2.1.1; atau DR Persediaan 1.4.0 / CR 2.1.1 bila standalone); ProductionRun → produksi diposting (stok bahan keluar, stok hasil masuk, WAC/HPP); SalesReturn → retur (stok masuk + pembalikan penjualan/HPP); DeliveryOrder → surat jalan (stok keluar + HPP); PurchaseOrder → status Draft→Submitted tanpa GL; ProductionRunEdit / PurchaseInvoiceRevisePrice → edit/revisi dieksekusi (koreksi stok/GL). Tipe ai_tool:<nama> (permintaan agen via MCP) → panggilan tersimpan dijalankan sebagai PENGAJU lewat handler aslinya (efek = efek tool tersebut; bila handler menolak, pengajuan kembali Pending).",
+      "postingEffect": "Tergantung documentType: PurchaseInvoice → faktur pembelian dibuat+posting seperti pi_create (CR Hutang Usaha 2.1.1; baris tertaut STT: DR Hutang Belum Tagih 2.1.5 @ biaya STT, selisih lewat baris Revaluation ke Persediaan/HPP; baris jasa/biaya tanpa barang dan tanpa STT: DR akun barisnya, beban atau biaya dibayar dimuka; baris isLandedCost dan biayaLain tanpa akun disebar ke baris STT menurut DPP; tidak ada yang jatuh ke Persediaan tanpa STT); ProductionRun → produksi diposting (stok bahan keluar, stok hasil masuk, WAC/HPP); SalesReturn → retur (stok masuk + pembalikan penjualan/HPP); DeliveryOrder → surat jalan (stok keluar + HPP); PurchaseOrder → status Draft→Submitted tanpa GL; ProductionRunEdit / PurchaseInvoiceRevisePrice → edit/revisi dieksekusi (koreksi stok/GL). Tipe ai_tool:<nama> (permintaan agen via MCP) → panggilan tersimpan dijalankan sebagai PENGAJU lewat handler aslinya (efek = efek tool tersebut; bila handler menolak, pengajuan kembali Pending).",
       "confirm_template": "SETUJUI pengajuan {id} dan jalankan dokumennya? (efek posting sesuai tipe dokumen)",
       "prerequisites": [
         "Capability approval.decide.",
@@ -16409,6 +16422,7 @@
         "400: Pengajuan sudah diproses (tanpa code; hanya pengajuan ai_tool:* yang kalah klaim dari persetujuan bersamaan, belum memakai STALE_STATUS); tidak ada efek, muat ulang pengajuan",
         "400: gagal eksekusi dokumen (mis. stok tidak cukup, periode ditutup)",
         "400 PERIOD_CLOSED: eksekusi ditolak karena tahun buku tertutup; pengajuan tetap Pending",
+        "400 PI_MATCH_APPROVAL_NOTE_REQUIRED: Invoice Pembelian melanggar aturan lunak pencocokan (harga di atas PO + 2% atau over-billing baris PO) dan notes kosong atau kurang dari 10 karakter; ulangi dengan notes berisi alasan, pengajuan tetap Pending",
         "400 PERIOD_LOCKED: eksekusi ditolak karena tanggal dokumen ada di periode yang dikunci; pengajuan tetap Pending",
         "400 JOURNAL_ALREADY_REVERSED: eksekusi ProductionRunEdit ditolak karena salah satu jurnal run sudah dibalik dengan jurnal lain; periksa/batalkan jurnal pembaliknya dulu, pengajuan tetap Pending",
         "400 MOVEMENT_SOURCE_BATCH_INVALID: eksekusi ProductionRun/ProductionRunEdit ditolak karena batch sumber input ke-N tidak ditemukan, milik item lain, sudah dibatalkan, atau bukan stok masuk; minta pengaju memilih batch masuk aktif item yang sama, pengajuan tetap Pending",
@@ -25081,7 +25095,9 @@
         "terms": "string",
         "taxPct": "number",
         "biayaLain": "number",
-        "potongan": "number"
+        "biayaLainAccountId": "uuid",
+        "potongan": "number",
+        "matchOverrideReason": "string"
       },
       "params": [
         {
@@ -25143,7 +25159,8 @@
               "name": "accountId",
               "in": "body",
               "type": "uuid",
-              "required": false
+              "required": false,
+              "description": "Wajib untuk baris tanpa inventoryItemId dan tanpa goodsReceiptItemId (jasa, atau barang bernama bebas) kecuali isLandedCost: akun beban atau biaya dibayar dimuka (coa_flat rule=purchase_line). Diabaikan untuk baris berbarang/STT."
             },
             {
               "name": "quantity",
@@ -25247,9 +25264,16 @@
               "type": "uuid",
               "required": false,
               "description": "(STT yang sudah create). PI hanya post AP + variance harga."
+            },
+            {
+              "name": "isLandedCost",
+              "in": "body",
+              "type": "boolean",
+              "required": false,
+              "description": "Baris tanpa barang dan tanpa STT yang merupakan biaya perolehan (mis. ongkos angkut): tidak memakai accountId, disebar ke baris STT Invoice yang sama menurut DPP. Butuh baris STT; tidak boleh pada baris berbarang/STT."
             }
           ],
-          "description": "Baris: itemName, quantity, rate wajib (rate boleh negatif untuk potongan jasa); inventoryItemId, warehouseId, goodsReceiptItemId (tautan STT), timbanganDiterima, discount, taxPct, pphPct, potonganItem opsional."
+          "description": "Baris: itemName, quantity, rate wajib (rate boleh negatif untuk potongan jasa); inventoryItemId, warehouseId, goodsReceiptItemId (tautan STT), timbanganDiterima, discount, taxPct, pphPct, potonganItem opsional. Baris bertaut STT mengambil inventoryItemId, warehouseId dan unit dari STT (boleh dikosongkan; bila diisi harus sama, unit tidak dikonversi: STT kg ditagih dalam kg). Baris tanpa barang dan tanpa STT wajib accountId (akun beban/biaya dibayar dimuka), kecuali ditandai isLandedCost."
         },
         {
           "name": "dueDate",
@@ -25284,7 +25308,14 @@
           "in": "body",
           "type": "number",
           "required": false,
-          "description": "Biaya lain tingkat header (boleh negatif = potongan tagihan)."
+          "description": "Biaya lain tingkat header (boleh negatif = potongan tagihan). Tanpa biayaLainAccountId: biaya perolehan yang disebar ke baris STT menurut DPP (butuh baris STT)."
+        },
+        {
+          "name": "biayaLainAccountId",
+          "in": "body",
+          "type": "uuid",
+          "required": false,
+          "description": "Akun beban/biaya dibayar dimuka untuk biayaLain (coa_flat rule=purchase_line). Wajib bila biayaLain diisi dan Invoice tanpa baris STT; bila diisi, biayaLain diposting ke akun ini dan tidak disebar."
         },
         {
           "name": "potongan",
@@ -25292,6 +25323,13 @@
           "type": "number",
           "required": false,
           "description": "Cache jumlah potonganItem per baris; sebaiknya tidak dikirim. Bila dikirim (> 0) wajib sama dengan jumlah potonganItem (toleransi 0,01), kalau tidak ditolak 400. Tidak pernah dikurangkan lagi dari total."
+        },
+        {
+          "name": "matchOverrideReason",
+          "in": "body",
+          "type": "string",
+          "required": false,
+          "description": "Alasan (minimal 10 karakter, maks. 500) bila Invoice melanggar aturan lunak pencocokan: harga bersih baris di atas harga PO bersih + 2%, atau baris PO tertagih melebihi qty PO bersama Invoice aktif lain (lihat pi_match_preview). Wajib untuk role bypass bila ada pelanggaran; disimpan di Invoice dan jejak audit. Untuk role non-bypass diabaikan saat disetujui: catatan penyetuju yang menjadi alasan."
         }
       ],
       "output": {
@@ -25305,15 +25343,27 @@
       "level": 1,
       "phase": 1,
       "draftCapable": true,
-      "postingEffect": "Cabang non-bypass: tidak ada efek GL/stok sampai disetujui (ApprovalRequest Pending, notifikasi ke Admin). Cabang bypass/standalone: DR Persediaan (akun persediaan per item) / CR Hutang Usaha (2.1.1), stok masuk + WAC, penyelesaian backfill COGS stok minus; PPN/PPh/potongan/biaya lain dialokasikan (landed cost). Baris tertaut STT (goodsReceiptItemId): stok tidak dibuat ulang; DR Hutang Belum Tagih (2.1.5) @ biaya STT / CR Hutang Usaha (2.1.1); selisih harga Invoice vs biaya STT menjadi baris Revaluation di buku nilai persediaan (mutasi STT tidak ditimpa): porsi yang terserap stok DR/CR Persediaan, sisanya (stok habis atau penurunan melebihi nilai stok) DR/CR HPP (akun terpetakan COGS); STT.invoiceId diisi.",
+      "postingEffect": "Cabang non-bypass: tidak ada efek GL/stok sampai disetujui (ApprovalRequest Pending, notifikasi ke Admin). Cabang bypass: CR Hutang Usaha (2.1.1) @ grand total. Baris jasa/biaya tanpa barang dan tanpa STT: DR akun barisnya (akun beban atau biaya dibayar dimuka; negatif = CR), tidak pernah ke Persediaan; biayaLain dengan biayaLainAccountId: DR/CR akun itu. Baris isLandedCost dan biayaLain tanpa akun = biaya perolehan, disebar ke baris STT menurut DPP (harga x qty setelah diskon − potongan, tanpa PPN/PPh), sisa pembulatan ke baris STT terakhir; porsinya tersimpan per baris (landedShare). Baris tertaut STT (goodsReceiptItemId): stok tidak dibuat ulang; DR Hutang Belum Tagih (2.1.5) @ biaya STT; selisih (nilai baris + porsi biaya perolehan − biaya STT) menjadi baris Revaluation di buku nilai persediaan (mutasi STT tidak ditimpa): porsi yang terserap stok DR/CR Persediaan, sisanya (stok habis atau penurunan melebihi nilai stok) DR/CR HPP (akun terpetakan COGS); STT.invoiceId diisi. Baris item inventori tanpa STT ditolak (stok masuk lewat STT). Tidak ada efek posting dari aturan lunak pencocokan: harga di atas harga PO bersih + 2% atau baris PO tertagih melebihi qty PO (termasuk Invoice aktif lain) hanya butuh matchOverrideReason (bypass) atau catatan penyetuju (non-bypass); hasil pencocokan dan alasannya disimpan di Invoice (matchStatus, matchOverrideReason, matchOverrideBy). Harga di bawah PO hanya ditandai",
       "confirm_template": "Buat Invoice Pembelian dari pemasok {partyId} tanggal {date}, {items} baris. Role non-Admin akan masuk antrian persetujuan. Setujui?",
       "prerequisites": [
         "Pemasok aktif",
         "Periode fiskal terbuka",
-        "STT yang ditautkan belum dibatalkan dan belum ditagih"
+        "STT yang ditautkan belum dibatalkan dan belum ditagih",
+        "Baris bertaut STT memakai barang, gudang dan satuan STT; qty tidak melebihi sisa STT yang belum ditagih",
+        "Baris jasa/biaya tanpa barang dan tanpa STT punya accountId (akun beban atau biaya dibayar dimuka) atau isLandedCost; biayaLain tanpa baris STT punya biayaLainAccountId",
+        "Harga di atas harga PO bersih + 2% atau qty PO tertagih melebihi pesanan: role bypass mengisi matchOverrideReason; role non-bypass masuk antrean dan penyetuju wajib mengisi catatan (minimal 10 karakter)"
       ],
       "errors": [
         "400: STT sudah dibatalkan / sudah ditagih / pemasok berbeda",
+        "400 PI_LINE_STT_MISMATCH: barang, gudang atau satuan baris bertaut STT berbeda dari STT (kosongkan agar diambil dari STT), atau baris STT tidak ditemukan; juga dicek sebelum diantrekan",
+        "400 PI_QTY_OVER_RECEIPT: qty baris (timbanganDiterima bila diisi) melebihi sisa baris STT yang belum ditagih; juga dicek sebelum diantrekan dan saat diajukan ulang",
+        "400 PI_MATCH_OVERRIDE_REQUIRED: harga bersih baris di atas harga PO bersih + 2%, atau baris PO tertagih melebihi qty PO bersama Invoice aktif lain, tanpa matchOverrideReason minimal 10 karakter (role bypass)",
+        "400 PI_MATCH_APPROVAL_NOTE_REQUIRED: saat menyetujui Invoice antrean dengan pelanggaran yang sama, catatan persetujuan kosong atau kurang dari 10 karakter; pengajuan tetap Pending",
+        "400 PI_LINE_ACCOUNT_REQUIRED: baris tanpa barang dan tanpa STT tidak punya accountId dan tidak ditandai isLandedCost; juga dicek sebelum diantrekan dan saat diajukan ulang",
+        "400 PI_LANDED_COST_NO_RECEIPT: baris isLandedCost, atau biayaLain tanpa biayaLainAccountId, pada Invoice tanpa baris STT",
+        "400 PI_LANDED_COST_LINE_INVALID: isLandedCost pada baris berbarang atau bertaut STT",
+        "400 PI_LANDED_COST_NO_BASIS: ada biaya perolehan tetapi baris STT tidak punya DPP sebagai dasar pembagian",
+        "400 ACCOUNT_ROOT_TYPE / ACCOUNT_CONTROL / ACCOUNT_GROUP / ACCOUNT_INACTIVE / ACCOUNT_NOT_FOUND / PURCHASE_LINE_INVENTORY: accountId atau biayaLainAccountId bukan akun beban/biaya dibayar dimuka yang aktif dan rinci (aset tetap, pajak, akun kontrol, kelompok Persediaan ditolak); pilih dari coa_flat rule=purchase_line",
         "400: potongan header tidak sama dengan jumlah potonganItem per baris (isi potongan di baris item)",
         "202: menunggu persetujuan (bukan error); amount pengajuan = grand total invoice (Σ harga akhir baris + biayaLain)",
         "400 PERIOD_LOCKED: tanggal dokumen pada atau sebelum tanggal kunci periode bulanan (period_lock_get); minta pemegang hak period.lock memundurkan kunci",
@@ -25479,7 +25529,7 @@
       "level": 1,
       "phase": 1,
       "draftCapable": true,
-      "postingEffect": "Cabang bypass: delta = (rate baru - lama) x qty; harga naik: CR Hutang Usaha (akun terpetakan) / DR Persediaan (porsi stok, lewat baris Revaluation buku nilai; bagian yang tidak terserap stok ke HPP) + DR Selisih Harga Pembelian (akun terpetakan, bawaan 5.11; porsi sudah keluar); harga turun kebalikannya (rata-rata tidak pernah negatif). Jurnal revisi ikut dibatalkan bila PI dibatalkan. Cabang non-bypass: tidak ada efek sampai permintaan disetujui (satu permintaan Pending per PI).",
+      "postingEffect": "Cabang bypass: delta = (rate baru - lama) x qty; harga naik: CR Hutang Usaha (akun terpetakan) / DR Persediaan (porsi stok, lewat baris Revaluation buku nilai; bagian yang tidak terserap stok ke HPP) + DR Selisih Harga Pembelian (akun terpetakan, bawaan 5.11; porsi sudah keluar); harga turun kebalikannya (rata-rata tidak pernah negatif). Baris jasa/biaya tanpa barang: delta ke akun barisnya bila akun itu akun beban/biaya dibayar dimuka (aturan baris Invoice pembelian), selain itu (mis. baris lama berakun Persediaan) ke Selisih Harga Pembelian. Baris biaya perolehan (isLandedCost) belum bisa direvisi; porsi biaya perolehan baris STT tetap seperti saat posting. Jurnal revisi ikut dibatalkan bila PI dibatalkan. Cabang non-bypass: tidak ada efek sampai permintaan disetujui (satu permintaan Pending per PI).",
       "confirm_template": "Revisi harga Invoice Pembelian {id} ({lines} baris). Alasan: {reason}. Setujui?",
       "prerequisites": [
         "PI berstatus Submitted/Paid (belum dibatalkan)",
@@ -25493,6 +25543,7 @@
         "400 FISCAL_YEAR_MISSING: tahun buku untuk tanggal revisi belum dibuat",
         "400 PERIOD_LOCKED: tanggal dokumen pada atau sebelum tanggal kunci periode bulanan (period_lock_get); minta pemegang hak period.lock memundurkan kunci",
         "400 ACCOUNT_MAPPING_MISSING: akun sistem Hutang Usaha (AP) atau Selisih Harga Pembelian (PURCHASE_PRICE_VARIANCE) belum dipetakan",
+        "400 PI_REVISE_LANDED_LINE: baris biaya perolehan (isLandedCost) belum bisa direvisi harganya; batalkan Invoice lalu buat ulang",
         "409 STOCK_BUSY: stok item ini sedang diproses transaksi lain lebih dari 5 detik; coba lagi sebentar lagi"
       ],
       "related": [
@@ -25505,7 +25556,7 @@
       "group": "Pembelian",
       "toolset": "pembelian",
       "module": "purchase_invoice",
-      "desc": "Pratinjau three-way match (PO - STT - faktur) untuk baris faktur yang belum disimpan. Hanya bersifat saran (advisory) dan tidak pernah memblokir penyimpanan; tidak menyimpan apa pun.",
+      "desc": "Pratinjau three-way match (PO - STT - faktur) untuk baris faktur yang belum disimpan; tidak menyimpan apa pun. Over-billing dihitung per baris PO bersama qty Invoice aktif lain (otherBilledQty). Aturan keras berlaku saat pi_create: barang, gudang dan satuan baris bertaut STT harus sama dengan STT, dan qty tidak boleh melebihi sisa STT yang belum ditagih (400 PI_LINE_STT_MISMATCH / PI_QTY_OVER_RECEIPT). Aturan lunak: harga bersih di atas harga PO bersih + 2% atau baris PO tertagih melebihi qty PO (overOrderedQty) butuh matchOverrideReason (role bypass, 400 PI_MATCH_OVERRIDE_REQUIRED) atau catatan penyetuju (non-bypass); harga di bawah PO dan qty di bawah STT hanya ditandai. Baris PO tanpa harga bersih positif tidak dibandingkan harganya; baris STT yang satuannya beda dengan baris PO-nya (STT lama) hanya dicocokkan dengan STT.",
       "risk": "read",
       "roles": [
         "Admin",
@@ -25559,19 +25610,25 @@
               "required": false
             },
             {
+              "name": "potonganItem",
+              "in": "body",
+              "type": "number",
+              "required": false
+            },
+            {
               "name": "goodsReceiptItemId",
               "in": "body",
               "type": "uuid",
               "required": false
             }
           ],
-          "description": "Baris faktur: quantity, rate wajib; itemName, unit, timbanganDiterima, discount, goodsReceiptItemId opsional (maksimum 500)."
+          "description": "Baris faktur: quantity, rate wajib; itemName, unit, timbanganDiterima, discount, potonganItem, goodsReceiptItemId opsional (maksimum 500). Harga yang dibandingkan dengan PO = DPP per qty dibayar (harga setelah diskon dikurangi potonganItem/qty)."
         }
       ],
       "output": {
         "data": "object"
       },
-      "outputSummary": "Hasil pencocokan per baris (selisih kuantitas/harga terhadap PO dan STT).",
+      "outputSummary": "Hasil pencocokan per baris (selisih kuantitas/harga terhadap PO dan STT, qty PO yang sudah ditagih Invoice lain dan kelebihannya).",
       "handler": "POST /api/purchase/invoices/match-preview",
       "permAction": "view",
       "safeNonGet": true,

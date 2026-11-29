@@ -36,6 +36,9 @@ const IGNORED = new Set<string>([
   'placeUnplacedStock: quantity must be a non-zero amount',
   'reviseOutbound: movement {0} has no warehouse',
   'reviseOutbound: {0} is not an outbound type',
+  // Programming errors of the partial billing callers (services/purchaseBilling.ts), never reach a client.
+  'planReceiptBilling: billed quantity must be above 0',
+  'planReceiptBilling: billed quantity exceeds the unbilled remainder (check assertWithinUnbilled first)',
   // Programming error at module load (duplicate year-close check id), never reaches a client.
   'Close check {0} is already registered',
   // Programming errors of the sourceKey builders (services/ledger/journalSource.ts sourceKeys), never reach a client.

@@ -17,6 +17,7 @@ import { PrismaPg } from '@prisma/adapter-pg';
 import { Pool } from 'pg';
 import type { Tx } from '../helpers/routeHarness';
 import { createCapUser } from '../helpers/rbacFixture';
+import { createPurchaseLineAccount, piServiceLine } from '../helpers/purchaseFlowFixture';
 import { applyPiApprovalAmountFixes, planPiApprovalAmountFixes } from '../../services/piApprovalAmountRepair';
 
 const hasDb = !!process.env.DATABASE_URL;
@@ -51,30 +52,30 @@ async function inRollback(fn: (tx: Tx) => Promise<void>) {
   }
 }
 
-/** Grand total 10.000.000 (6.400.000 after a 100.000 line potongan + 3.600.000). */
-const piPayload = (over: Record<string, unknown> = {}) => ({
+/** Grand total 10.000.000 (6.400.000 after a 100.000 line potongan + 3.600.000), lines on `accountId`. */
+const piPayload = (accountId: string, over: Record<string, unknown> = {}) => ({
   date: '2026-03-10',
   partyId: 'p-it-e5',
   items: [
-    { itemName: 'Gabah (uji)', quantity: 1000, rate: 6500, potonganItem: 100_000 },
-    { itemName: 'Jasa angkut (uji)', itemType: 'service', quantity: 1, rate: 3_600_000 },
+    { itemName: 'Gabah (uji)', quantity: 1000, rate: 6500, potonganItem: 100_000, accountId },
+    piServiceLine(accountId, { itemName: 'Jasa angkut (uji)', rate: 3_600_000 }),
   ],
   ...over,
 });
 
-async function seed(tx: Tx) {
+async function seed(tx: Tx, accountId: string) {
   const owner = await createCapUser(tx, []);
   const make = (status: string, amount: number | null, payload: object, documentType = 'PurchaseInvoice') =>
     tx.approvalRequest.create({ data: { documentType, status, amount, payload, requestedBy: owner.userId } });
   return {
     // Old queue amount: header potongan subtracted a second time.
-    doubleCut: await make('Pending', 9_900_000, piPayload({ potongan: 100_000 })),
+    doubleCut: await make('Pending', 9_900_000, piPayload(accountId, { potongan: 100_000 })),
     // Old resubmit amount: biayaLain alone.
-    resubmitted: await make('NeedsRevision', 50_000, piPayload({ biayaLain: 50_000 })),
-    correct: await make('Pending', 10_000_000, piPayload()),
-    mismatch: await make('Pending', 9_500_000, piPayload({ potongan: 500_000 })),
+    resubmitted: await make('NeedsRevision', 50_000, piPayload(accountId, { biayaLain: 50_000, biayaLainAccountId: accountId })),
+    correct: await make('Pending', 10_000_000, piPayload(accountId)),
+    mismatch: await make('Pending', 9_500_000, piPayload(accountId, { potongan: 500_000 })),
     invalid: await make('Pending', 1, { date: '2026-03-10', partyId: 'p', items: [] }),
-    decided: await make('Approved', 1, piPayload()),
+    decided: await make('Approved', 1, piPayload(accountId)),
     otherType: await make('Pending', 1, { inputs: [] }, 'ProductionRun'),
   };
 }
@@ -82,7 +83,8 @@ async function seed(tx: Tx) {
 d('e5-pi-approval-amount core', () => {
   it('plans fixes and manual-look rows for open purchase invoice requests only', async () => {
     await inRollback(async (tx) => {
-      const r = await seed(tx);
+      const expense = await createPurchaseLineAccount(tx);
+      const r = await seed(tx, expense.id);
       const ids = new Set(Object.values(r).map((x) => x.id));
       const plan = (await planPiApprovalAmountFixes(tx)).filter((row) => ids.has(row.requestId));
       const byId = new Map(plan.map((row) => [row.requestId, row]));
@@ -101,7 +103,8 @@ d('e5-pi-approval-amount core', () => {
 
   it('apply needs an approver and changes only the amount of the fix rows', async () => {
     await inRollback(async (tx) => {
-      const r = await seed(tx);
+      const expense = await createPurchaseLineAccount(tx);
+      const r = await seed(tx, expense.id);
       const ids = new Set(Object.values(r).map((x) => x.id));
       const plan = (await planPiApprovalAmountFixes(tx)).filter((row) => ids.has(row.requestId));
 
@@ -121,7 +124,7 @@ d('e5-pi-approval-amount core', () => {
       expect(Number((await tx.approvalRequest.findUniqueOrThrow({ where: { id: r.resubmitted.id } })).amount)).toBe(50_000);
       const mismatch = await tx.approvalRequest.findUniqueOrThrow({ where: { id: r.mismatch.id } });
       expect(Number(mismatch.amount)).toBe(9_500_000);
-      expect(mismatch.payload).toEqual(piPayload({ potongan: 500_000 }));
+      expect(mismatch.payload).toEqual(piPayload(expense.id, { potongan: 500_000 }));
       expect(Number((await tx.approvalRequest.findUniqueOrThrow({ where: { id: r.invalid.id } })).amount)).toBe(1);
 
       // The approver is recorded in the database, one audit row per corrected request only.

@@ -25,6 +25,7 @@ import { Pool } from 'pg';
 import { callRoute, txPrismaProxy, type RouteResult, type Tx } from '../helpers/routeHarness';
 import { createFiscalYear } from '../helpers/periodFixture';
 import { createCapUser } from '../helpers/rbacFixture';
+import { createPurchaseLineAccount, piServiceLine } from '../helpers/purchaseFlowFixture';
 
 const state = vi.hoisted(() => ({ tx: null as Tx | null }));
 vi.mock('../../lib/prisma', () => ({ prisma: txPrismaProxy(state) }));
@@ -333,7 +334,10 @@ async function invoiceOf(tx: Tx, side: Side, partyId: string): Promise<string> {
   const items = [{ itemName: 'Jasa uji menu jurnal', itemType: 'service', quantity: 1, rate: 4_000_000 }];
   const inv = side === 'customer'
     ? await submitSalesInvoiceInTx(tx, { date: `${Y}-03-01`, partyId, items } as any, actor.userId)
-    : await submitPurchaseInvoiceInTx(tx, { date: `${Y}-03-01`, partyId, items } as any, actor.userId);
+    : await submitPurchaseInvoiceInTx(tx, {
+      date: `${Y}-03-01`, partyId,
+      items: [piServiceLine((await createPurchaseLineAccount(tx)).id, { itemName: 'Jasa uji menu jurnal', rate: 4_000_000 })],
+    }, actor.userId);
   return inv.id;
 }
 

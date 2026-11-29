@@ -19,6 +19,12 @@ vi.mock('../../middleware/auth', () => ({
 vi.mock('../../services/approvalGate', () => ({ needsApproval: vi.fn(async () => false), queueApproval: vi.fn(), approvalsLink: vi.fn() }));
 vi.mock('../../services/notificationService', () => ({ notifyAdmins: vi.fn() }));
 vi.mock('../../services/threeWayMatchLoad', () => ({ matchPurchaseInvoiceLines: vi.fn(async () => null) }));
+// The line-account rule (E5-R10) reads accounts from the database; it has its own tests, the queue
+// amount is what is asserted here.
+vi.mock('../../services/purchaseInvoiceLineAccounts', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../../services/purchaseInvoiceLineAccounts')>()),
+  planPurchaseInvoiceLines: vi.fn(async () => ({})),
+}));
 
 import purchaseRouter from '../purchase';
 import { needsApproval, queueApproval } from '../../services/approvalGate';

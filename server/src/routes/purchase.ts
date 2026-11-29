@@ -18,6 +18,8 @@ import { queueEditApproval } from '../services/approvalEditRequests';
 import { logger } from '../lib/logger';
 import { z } from 'zod';
 import { matchPurchaseInvoiceLines } from '../services/threeWayMatchLoad';
+import { assertLinkedLinesMatch } from '../services/purchaseInvoiceMatch';
+import { planPurchaseInvoiceLines } from '../services/purchaseInvoiceLineAccounts';
 import { PAYMENT_ALLOCATION_PAYMENT_SELECT } from '../services/paymentAllocationDetail';
 import { parseListPaging, parseSort } from '../utils/listQuery';
 import {
@@ -91,7 +93,10 @@ router.get('/summary', async (req, res) => {
 });
 
 // POST /api/purchase/invoices/match-preview — three-way match (PO ↔ STT ↔
-// faktur) for an unsaved payload. Advisory only; never blocks saving.
+// faktur) for an unsaved payload, counting what other active invoices already billed on each PO
+// line. On save the hard rules (item and warehouse from the STT, quantity within the unbilled
+// remainder) refuse, and the soft ones (price above the PO tolerance, over-billing a PO line) need
+// matchOverrideReason or an approval note (services/purchaseInvoiceMatch.ts).
 const MatchPreviewSchema = z.object({
   items: z
     .array(
@@ -102,6 +107,7 @@ const MatchPreviewSchema = z.object({
         timbanganDiterima: z.coerce.number().min(0).nullable().optional(),
         rate: z.coerce.number(),
         discount: z.coerce.number().min(0).max(100).nullable().optional(),
+        potonganItem: z.coerce.number().min(0).nullable().optional(),
         goodsReceiptItemId: z.string().uuid().nullable().optional(),
       }),
     )
@@ -158,7 +164,8 @@ router.get('/:id', async (req, res) => {
     // Additive: three-way match summary. A failure here must not break the detail.
     let match = null;
     try {
-      match = await matchPurchaseInvoiceLines(prisma, invoice.items);
+      // The invoice's own lines are in the payload already; other invoices on the same PO lines count.
+      match = await matchPurchaseInvoiceLines(prisma, invoice.items, { excludeInvoiceId: invoice.id });
     } catch (err) {
       logger.warn({ err, invoiceId: invoice.id }, 'three-way match failed (ignored)');
     }
@@ -183,15 +190,19 @@ router.post('/', async (req: AuthRequest, res) => {
       // The payload carries no line amounts, so the queue amount (list, notification, dialog)
       // is the invoice grand total computed with the same helper the posting uses.
       const amount = computePurchaseInvoiceTotals(body).grandTotal.toNumber();
-      const request = await prisma.$transaction((tx) =>
-        queueApproval(tx, {
+      // The hard match rules and the line accounts (E5-R10) run before queueing, so an approver
+      // never gets a payload bound to fail.
+      const request = await prisma.$transaction(async (tx) => {
+        await assertLinkedLinesMatch(tx, body);
+        await planPurchaseInvoiceLines(tx, body);
+        return queueApproval(tx, {
           documentType: 'PurchaseInvoice',
           payload: req.body,
           amount,
           requestedBy: req.user!.userId,
           label: 'Invoice Pembelian (menunggu approval)',
-        }),
-      );
+        });
+      });
       const requester = await prisma.user.findUnique({ where: { id: req.user!.userId }, select: { fullName: true } });
       const link = approvalsLink(request.id);
       await notifyAdmins({

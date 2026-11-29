@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import { LanguageSchema } from './language';
 import { headerPotonganMismatch } from '../services/purchaseInvoiceCalc';
+import { PI_DUPLICATE_RECEIPT_LINE_MESSAGE, repeatedReceiptLineIds } from '../services/purchaseBilling';
 
 // Rupiah only (E2-R7, E8-R12 stage 1): the books, the company settings and payment requests hold
 // IDR only. A currency field accepts 'IDR' in any case (trimmed and upper-cased) or nothing; any
@@ -282,6 +283,9 @@ const PurchaseInvoiceItemSchema = InvoiceItemSchema.extend({
   // Link ke baris STT/BPB. Kalau di-set: stok TIDAK dibuat ulang oleh PI
   // (STT yang sudah create). PI hanya post AP + variance harga.
   goodsReceiptItemId: z.string().uuid().nullable().optional(),
+  // E5-R10: a line without item and STT that is landed cost (spread over the STT lines) rather
+  // than posted to its own accountId. Accepted, not yet used by the submit (7.7a2).
+  isLandedCost: z.boolean().optional(),
 });
 
 // Without the header-potongan rule: the repair script reads old queued payloads with it.
@@ -294,9 +298,15 @@ export const CreatePurchaseInvoiceBaseSchema = z.object({
   terms: z.string().nullable().optional(),
   taxPct: z.coerce.number().min(0).max(100).optional().default(0),
   biayaLain: z.coerce.number().optional().default(0),  // boleh negatif (potongan tagihan)
+  // E5-R10: the account of biayaLain when it is not landed cost. Accepted, not yet used by the submit (7.7a2).
+  biayaLainAccountId: z.string().uuid().nullable().optional(),
   // `potongan` at header level is a derived cache (SUM items.potonganItem).
   // Accept it for backward compat but the service layer recomputes from items.
   potongan: z.coerce.number().min(0).optional().default(0),
+  // E5-R11: why the invoice may be above the PO price tolerance or bill a PO line past its quantity
+  // (>= 10 characters when it matters; services/purchaseInvoiceMatch.ts). Ignored when a queued
+  // invoice is approved: the approval note is the reason then.
+  matchOverrideReason: z.string().max(500, 'Alasan maksimal 500 karakter.').nullable().optional(),
 });
 
 // A header potongan that disagrees with the lines is refused rather than silently dropped, so
@@ -309,6 +319,12 @@ export const CreatePurchaseInvoiceSchema = CreatePurchaseInvoiceBaseSchema.super
       path: ['potongan'],
     });
   }
+  const repeated = new Set(repeatedReceiptLineIds(data.items));
+  data.items.forEach((item, i) => {
+    if (item.goodsReceiptItemId && repeated.has(item.goodsReceiptItemId)) {
+      ctx.addIssue({ code: z.ZodIssueCode.custom, message: PI_DUPLICATE_RECEIPT_LINE_MESSAGE, path: ['items', i, 'goodsReceiptItemId'] });
+    }
+  });
 });
 
 // Payment

@@ -18,6 +18,7 @@ import { PrismaPg } from '@prisma/adapter-pg';
 import { Pool } from 'pg';
 import { callRoute, txPrismaProxy, type RouteResult, type Tx } from '../helpers/routeHarness';
 import { createCapUser } from '../helpers/rbacFixture';
+import { createPurchaseLineAccount } from '../helpers/purchaseFlowFixture';
 
 const state = vi.hoisted(() => ({ tx: null as Tx | null }));
 vi.mock('../../lib/prisma', () => ({ prisma: txPrismaProxy(state) }));
@@ -66,14 +67,16 @@ async function inRollback(fn: (tx: Tx) => Promise<void>) {
 
 type Actor = { userId: string; role: string };
 
-const piPayload = (over: Record<string, unknown> = {}) => ({
+/** Lines without item and STT, and the biayaLain without STT, carry `accountId` (E5-R10; null where the test stops earlier). */
+const piPayload = (over: Record<string, unknown> = {}, accountId: string | null = null) => ({
   date: '2026-05-04',
   partyId: 'p-it-resubmit',
   items: [
-    { itemName: 'Gabah Kering Panen', quantity: 1000, rate: 6500, amount: 6_500_000 },
-    { itemName: 'Ongkos bongkar', itemType: 'service', quantity: 1, rate: 150000, amount: 150000 },
+    { itemName: 'Gabah Kering Panen', quantity: 1000, rate: 6500, amount: 6_500_000, accountId },
+    { itemName: 'Ongkos bongkar', itemType: 'service', quantity: 1, rate: 150000, amount: 150000, accountId },
   ],
   biayaLain: -25000,
+  biayaLainAccountId: accountId,
   ...over,
 });
 
@@ -189,7 +192,7 @@ d('PUT /approvals/requests/:id/resubmit', () => {
       const owner = await createCapUser(tx, []);
       const approver = await createCapUser(tx, ['approval.decide']);
       const req = await request(tx, owner, approver);
-      const payload = piPayload();
+      const payload = piPayload({}, (await createPurchaseLineAccount(tx)).id);
 
       const r = await resubmit(req.id, owner, { payload });
       expect(r.status).toBe(200);

@@ -1,9 +1,12 @@
 import { describe, it, expect } from 'vitest';
 import {
+  allocateLandedCost,
   computePurchaseInvoiceTotals,
   computePurchaseItem,
   effectiveQuantity,
   headerPotonganMismatch,
+  landedCostBasis,
+  PI_LANDED_COST_NO_BASIS,
   POTONGAN_TOLERANCE,
   purchaseInvoiceTotalsView,
   sumPotonganItem,
@@ -241,5 +244,51 @@ describe('purchaseInvoiceTotalsView', () => {
       grandTotal: 6_350_000,
       headerPotonganMismatch: true,
     });
+  });
+});
+
+describe('landedCostBasis (E5-R10, DPP)', () => {
+  it('is the subtotal after discount minus potonganItem, without PPN and PPh', () => {
+    const basis = landedCostBasis({ quantity: 1000, rate: 6000, discount: 10, taxPct: 11, pphPct: 2, potonganItem: 100_000 });
+    expect(basis.toNumber()).toBe(5_300_000);
+  });
+});
+
+describe('allocateLandedCost', () => {
+  const gabah = { quantity: 10_000, rate: 5000 }; // DPP 50 jt
+  const karung = { quantity: 1000, rate: 10_000, taxPct: 11 }; // DPP 10 jt (PPN not in the weight)
+
+  it('spreads by DPP: angkut 3 jt over gabah 50 jt + karung 10 jt gives karung 500 rb', () => {
+    const shares = allocateLandedCost([gabah, karung], 3_000_000);
+    expect(shares.map((s) => s.toNumber())).toEqual([2_500_000, 500_000]);
+  });
+
+  it('puts the rounding remainder on the last line, so the shares add up to the pool', () => {
+    const lines = [{ quantity: 1, rate: 1 }, { quantity: 1, rate: 1 }, { quantity: 1, rate: 1 }];
+    const shares = allocateLandedCost(lines, 1000);
+    expect(shares.map((s) => s.toNumber())).toEqual([333.33, 333.33, 333.34]);
+  });
+
+  it('spreads a negative pool the same way', () => {
+    expect(allocateLandedCost([gabah, karung], -60_000).map((s) => s.toNumber())).toEqual([-50_000, -10_000]);
+  });
+
+  it('gives 0 to every line without a pool, even without a basis', () => {
+    expect(allocateLandedCost([{ quantity: 1, rate: 0 }], 0).map((s) => s.toNumber())).toEqual([0]);
+    expect(allocateLandedCost([], 0)).toEqual([]);
+  });
+
+  it('refuses a pool without a basis to weigh it by', () => {
+    const code = (fn: () => unknown) => {
+      try {
+        fn();
+      } catch (e) {
+        return (e as { code?: string }).code;
+      }
+      return 'NO_ERROR';
+    };
+    expect(code(() => allocateLandedCost([{ quantity: 1, rate: 0 }], 100))).toBe(PI_LANDED_COST_NO_BASIS);
+    expect(code(() => allocateLandedCost([], 100))).toBe(PI_LANDED_COST_NO_BASIS);
+    expect(code(() => allocateLandedCost([gabah, { quantity: 1, rate: 100, potonganItem: 500 }], 100))).toBe(PI_LANDED_COST_NO_BASIS);
   });
 });

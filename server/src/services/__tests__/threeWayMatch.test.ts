@@ -90,4 +90,15 @@ describe('computeThreeWayMatch', () => {
     expect(r.status).toBe('match');
     expect(computeThreeWayMatch([r.lines[1]]).status).toBe('unlinked');
   });
+
+  it('counts what other invoices billed on the PO line once, on top of this invoice', () => {
+    const r = computeThreeWayMatch([
+      line({ key: 'a', invoiceQty: 3000, receiptQty: 3000, orderedQty: 10_000, otherBilledQty: 8000 }),
+      line({ key: 'b', invoiceQty: 1000, receiptQty: 1000, orderedQty: 10_000, otherBilledQty: 8000 }),
+    ]);
+    expect(r.lines.map((l) => l.overOrderedQty)).toEqual([2000, 2000]);
+    expect(r.lines.map((l) => l.status)).toEqual(['qty', 'qty']);
+    const within = computeThreeWayMatch([line({ invoiceQty: 2000, receiptQty: 2000, orderedQty: 10_000, otherBilledQty: 8000 })]);
+    expect(within.lines[0]).toMatchObject({ status: 'match', overOrderedQty: null });
+  });
 });

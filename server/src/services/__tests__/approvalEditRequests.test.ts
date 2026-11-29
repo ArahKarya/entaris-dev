@@ -9,7 +9,10 @@ const { notifyAdmins, notifyUsers, editRun, reviseInv, db } = vi.hoisted(() => (
 }));
 vi.mock('../notificationService', () => ({ notifyAdmins: (...a: any[]) => notifyAdmins(...a), notifyUsers: (...a: any[]) => notifyUsers(...a) }));
 vi.mock('../productionRunEdit', () => ({ editProductionRunInTx: (...a: any[]) => editRun(...a) }));
-vi.mock('../purchaseInvoiceRevise', () => ({ revisePurchaseInvoiceInTx: (...a: any[]) => reviseInv(...a) }));
+vi.mock('../purchaseInvoiceRevise', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../purchaseInvoiceRevise')>()),
+  revisePurchaseInvoiceInTx: (...a: any[]) => reviseInv(...a),
+}));
 vi.mock('../purchaseInvoiceSubmit', () => ({ submitPurchaseInvoiceInTx: vi.fn() }));
 vi.mock('../productionRunSubmit', () => ({ submitProductionRunInTx: vi.fn() }));
 vi.mock('../salesReturnSubmit', () => ({ submitSalesReturnInTx: vi.fn() }));
@@ -41,7 +44,7 @@ const RUN_BODY = {
 };
 const PI = {
   invoiceNumber: 'PI-1', status: 'Submitted', grandTotal: 1000000,
-  items: [{ id: '11111111-1111-4111-8111-111111111111', itemName: 'GKP', quantity: 100, unit: 'kg', rate: 10000 }],
+  items: [{ id: '11111111-1111-4111-8111-111111111111', itemName: 'GKP', quantity: 100, unit: 'kg', rate: 10000, isLandedCost: false }],
 };
 const PI_BODY = { lines: [{ itemId: '11111111-1111-4111-8111-111111111111', newRate: 10500 }], reason: 'Koreksi harga supplier' };
 
@@ -122,6 +125,12 @@ describe('queueEditApproval', () => {
     arrange();
     const r = await queueEditApproval(db, { documentType: type, targetId: 't', body: type === 'ProductionRunEdit' ? RUN_BODY : PI_BODY, rawBody: {}, userId: 'u' });
     expect(r).toMatchObject({ ok: false, status });
+    expect(db.approvalRequest.create).not.toHaveBeenCalled();
+  });
+  it('refuses a revision of a landed-cost line before queueing it (PI_REVISE_LANDED_LINE)', async () => {
+    db.purchaseInvoice.findUnique = vi.fn().mockResolvedValue({ ...PI, items: [{ ...PI.items[0], itemName: 'Angkut', isLandedCost: true }] });
+    const r = await queueEditApproval(db, { documentType: 'PurchaseInvoiceRevisePrice', targetId: 'inv1', body: PI_BODY, rawBody: PI_BODY, userId: 'u2' });
+    expect(r).toMatchObject({ ok: false, status: 400, code: 'PI_REVISE_LANDED_LINE' });
     expect(db.approvalRequest.create).not.toHaveBeenCalled();
   });
   /** A karung-only edit citing standard 'Giling' (active, every warehouse) with `basis`, sent as `sentBasis`. */
