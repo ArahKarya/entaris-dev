@@ -127,4 +127,6 @@ export const PURCHASING_MESSAGES: MessageDictionary = {
   "Biaya lain pada Invoice tanpa baris STT wajib memilih akun beban atau biaya dibayar dimuka.": "Other costs on an Invoice without goods receipt lines need an expense or prepaid expense account.",
   "Biaya perolehan tidak bisa dibagi: baris STT tidak punya nilai DPP (harga x qty − potongan) sebagai dasar pembagian.": "Landed cost cannot be spread: the goods receipt lines have no tax base (price x qty − deduction) to weigh it by.",
   "Baris biaya perolehan \"{0}\" belum bisa direvisi harganya. Batalkan Invoice lalu buat ulang.": "The price of landed-cost line \"{0}\" cannot be revised yet. Cancel the Invoice and create it again.",
+  // partial billing (E5-R12): services/purchaseBilling.ts
+  "Baris STT ini sudah tidak punya sisa yang bisa ditagih.": "This goods receipt line has nothing left to bill.",
 };
