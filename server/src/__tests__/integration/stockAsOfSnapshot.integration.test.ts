@@ -21,6 +21,7 @@ import { Pool } from 'pg';
 import { callRoute, txPrismaProxy, type Tx } from '../helpers/routeHarness';
 import { assertLedgerInvariant } from '../helpers/ledgerInvariant';
 import { seedStock } from '../helpers/inventoryFixture';
+import { createCapUser } from '../helpers/rbacFixture';
 import { createSalesFlowWorld, receiveStock, type SalesFlowWorld } from '../helpers/salesFlowFixture';
 import { submitStockTransferInTx } from '../../services/stockTransfer';
 import { postRevaluation } from '../../services/inventory/inventoryLedger';
@@ -61,6 +62,8 @@ class RollbackSentinel extends Error {
 interface World extends SalesFlowWorld {
   /** A second item on the same inventory account, valued from a baseline on 1 Mar. */
   bran: { id: string };
+  /** A user holding the inventory view right, for the stock card route (requirePerm). */
+  viewer: { userId: string; role: string };
 }
 
 async function inWorld(fn: (tx: Tx, w: World) => Promise<void>) {
@@ -72,7 +75,8 @@ async function inWorld(fn: (tx: Tx, w: World) => Promise<void>) {
         const bran = await tx.inventoryItem.create({
           data: { code: `SA-BKT-${Date.now().toString(36)}`, name: 'Bekatul SA', unit: 'kg', isActive: true, accountId: base.accounts.inventory.id },
         });
-        const w = { ...base, bran: { id: bran.id } };
+        const viewer = await createCapUser(tx, [], { perms: { inventory: 'view' } });
+        const w = { ...base, bran: { id: bran.id }, viewer };
         await fn(tx, w);
         await assertLedgerInvariant(tx, [w.item.id, w.bran.id], { warehouses: true });
       } finally {
@@ -120,7 +124,7 @@ async function snapshot(on: string, warehouseIds?: string[]) {
 }
 
 async function stockCard(w: World, itemId: string, query: Record<string, string>) {
-  const res = await callRoute(itemsRouter, 'get', '/:id/stock-card', { params: { id: itemId }, query, userId: w.userId });
+  const res = await callRoute(itemsRouter, 'get', '/:id/stock-card', { params: { id: itemId }, query, userId: w.viewer.userId, role: w.viewer.role });
   expect(res.status, JSON.stringify(res.body)).toBe(200);
   return res.body;
 }
@@ -274,8 +278,8 @@ d('stock and value as of a date from the value ledger (E3-R15, PR-6.13c)', () =>
 
   it('refuses a reversed or too long range', async () => {
     await inWorld(async (_tx, w) => {
-      const reversed = await callRoute(itemsRouter, 'get', '/:id/stock-card', { params: { id: w.item.id }, query: { from: day('07-01'), to: day('06-01') }, userId: w.userId });
-      const long = await callRoute(itemsRouter, 'get', '/:id/stock-card', { params: { id: w.item.id }, query: { from: day('01-01'), to: `${YEAR + 1}-01-02` }, userId: w.userId });
+      const reversed = await callRoute(itemsRouter, 'get', '/:id/stock-card', { params: { id: w.item.id }, query: { from: day('07-01'), to: day('06-01') }, userId: w.viewer.userId, role: w.viewer.role });
+      const long = await callRoute(itemsRouter, 'get', '/:id/stock-card', { params: { id: w.item.id }, query: { from: day('01-01'), to: `${YEAR + 1}-01-02` }, userId: w.viewer.userId, role: w.viewer.role });
       expect([reversed.status, long.status]).toEqual([400, 400]);
     });
   });
