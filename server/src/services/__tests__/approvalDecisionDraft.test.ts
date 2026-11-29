@@ -203,7 +203,7 @@ describe('decideApproval x production draft', () => {
       documentType: 'PurchaseInvoiceRevisePrice',
       documentId: 'pi-1',
       requestedBy: 'u1',
-      payload: { lines: [{ itemId: '6f1d2c3b-4a5e-4f60-8a7b-9c0d1e2f3a4b', newRate: 5000 }], reason: 'Harga final supplier' },
+      payload: { lines: [{ itemId: '6f1d2c3b-4a5e-4f60-8a7b-9c0d1e2f3a4b', newRate: 5000 }], reason: 'Harga final supplier', previewTotalDelta: -100000 },
     });
     vi.mocked(revisePurchaseInvoiceInTx).mockRejectedValue(
       new BusinessError('Tahun buku 2026 sudah ditutup; jurnal di periode ini tidak bisa diposting.', 'PERIOD_CLOSED'),

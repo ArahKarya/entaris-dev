@@ -61,6 +61,26 @@ export interface RevisePurchaseInvoiceInput {
   expectedTotalDelta?: number | null;
 }
 
+/** Terms of a revised line before or after the revision, as decimal strings. */
+export interface RevisionLineTermsView {
+  rate: string;
+  discount: string;
+  taxPct: string;
+  pphPct: string;
+  potonganItem: string;
+  amount: string;
+}
+
+/** A line named in the revision: what the approver sees per line (stored by the queue as previewLines). */
+export interface RevisionSummaryLine {
+  itemId: string;
+  itemName: string;
+  old: RevisionLineTermsView;
+  new: RevisionLineTermsView;
+  /** New effective value − posted one (amount + landed share), 2 dp. */
+  delta: string;
+}
+
 /** What a revision posted, returned with the invoice (and by the preview). */
 export interface RevisionSummary {
   seq: number;
@@ -71,7 +91,14 @@ export interface RevisionSummary {
   toLineAccounts: string;
   grandTotal: string;
   outstanding: string;
+  /** The revised lines, old and new terms. */
+  lines: RevisionSummaryLine[];
 }
+
+const termsView = (t: PlannedRevisionLine['old']): RevisionLineTermsView => ({
+  rate: t.rate.toString(), discount: t.discount.toString(), taxPct: t.taxPct.toString(), pphPct: t.pphPct.toString(),
+  potonganItem: t.potonganItem.toString(), amount: t.amount.toFixed(2),
+});
 
 /**
  * Narration of a price revision journal. The revision backfill (migrations *_purchase_invoice_revisions
@@ -307,8 +334,12 @@ export async function revisePurchaseInvoiceInTx(
     toStock: sum((p) => p.toStock).toFixed(2), toVariance: sum((p) => p.toVariance).toFixed(2),
     toLineAccounts: sum((p) => p.toLineAccount).toFixed(2),
     grandTotal: balance.grandTotal.toFixed(2), outstanding: balance.outstanding.toFixed(2),
+    lines: plan.lines.filter((p) => p.revised).map((p) => ({
+      itemId: p.line.id, itemName: p.line.itemName, old: termsView(p.old), new: termsView(p.next), delta: p.delta.toFixed(2),
+    })),
   };
-  logger.info({ invoiceNumber: invoice.invoiceNumber, jvNumber: entryNumber, ...revision, userId }, 'Purchase invoice price revised');
+  const { lines: _lines, ...logged } = revision;
+  logger.info({ invoiceNumber: invoice.invoiceNumber, jvNumber: entryNumber, ...logged, userId }, 'Purchase invoice price revised');
 
   const updated = await tx.purchaseInvoice.findUniqueOrThrow({
     where: { id: invoice.id },

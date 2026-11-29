@@ -250,8 +250,9 @@ router.put('/:id', async (req: AuthRequest, res) => {
   }
 });
 
-// POST /api/purchase/invoices/:id/revise-price — revisi harga (supplier koreksi)
-// Delta di-split: porsi stok → Persediaan+WAC, porsi sudah-keluar → 5.11.
+// POST /api/purchase/invoices/:id/revise-price — price revision (Supplier correction), recomputed in
+// full (services/purchaseInvoiceRevise.ts). Non-bypass roles queue it with the previewed total.
+// Goods delta split: stock part → Persediaan (Revaluation), part already gone → 5.11.
 router.post('/:id/revise-price', async (req: AuthRequest, res) => {
   const body = validateBody(RevisePurchaseInvoiceSchema, req.body, res);
   if (!body) return;
@@ -262,7 +263,9 @@ router.post('/:id/revise-price', async (req: AuthRequest, res) => {
       return q.ok ? res.status(q.status).json(q.body) : res.status(q.status).json({ error: q.error, ...(q.code ? { code: q.code } : {}) });
     }
     const result = await prisma.$transaction(
-      (tx) => revisePurchaseInvoiceInTx(tx, { invoiceId: req.params.id as string, lines: body.lines, reason: body.reason }, req.user!.userId),
+      (tx) => revisePurchaseInvoiceInTx(tx, {
+        invoiceId: req.params.id as string, lines: body.lines, reason: body.reason, expectedTotalDelta: body.previewTotalDelta ?? null,
+      }, req.user!.userId),
       { timeout: 30000 },
     );
     logger.info({ invoiceId: req.params.id, userId: req.user!.userId }, 'Purchase invoice price revised via API');
