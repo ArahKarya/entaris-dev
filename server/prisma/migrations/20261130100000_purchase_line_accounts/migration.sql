@@ -55,6 +55,26 @@ BEGIN
   CREATE TEMP TABLE "_pla_distributed" ON COMMIT DROP AS
   SELECT * FROM "_pla_invoices" WHERE item_lines > 0 AND item_total > 0 AND pool <> 0;
 
+  -- The old price revision (services/purchaseInvoiceRevise.ts before 7.10b) rewrote a line's amount
+  -- in place and never spread the pool again, so the shares of a revised invoice with item lines and
+  -- a pool (or a line without item, whose amount a revision may have taken to or from 0) cannot be
+  -- read back from the amounts now stored. A revision journal carries the invoice in its source_key,
+  -- or in its narration before source keys (reviseJournalNarration). Those invoices stop the
+  -- migration for the accountant to settle, instead of being filled with shares the JV never posted.
+  SELECT string_agg(pi."invoice_number", ', ' ORDER BY pi."invoice_number")
+    INTO bad
+    FROM "_pla_invoices" i
+    JOIN "purchase_invoices" pi ON pi."id" = i.invoice_id
+   WHERE i.item_lines > 0
+     AND (i.pool <> 0 OR EXISTS (SELECT 1 FROM "purchase_invoice_items" n
+                                  WHERE n."purchase_invoice_id" = i.invoice_id AND n."inventory_item_id" IS NULL))
+     AND EXISTS (SELECT 1 FROM "journal_entries" je
+                  WHERE starts_with(je."source_key", 'PURCHASE_REVISION:' || pi."id" || ':')
+                     OR starts_with(je."narration", 'Revisi harga ' || pi."invoice_number" || ' ('));
+  IF bad IS NOT NULL THEN
+    RAISE EXCEPTION 'purchase_line_accounts: price-revised invoice(s) with landed cost, their posted landed_share cannot be read back from the revised amounts: %', bad;
+  END IF;
+
   -- (1) The lines without item and STT of those invoices were landed cost.
   UPDATE "purchase_invoice_items" pii
      SET "is_landed_cost" = true
@@ -64,8 +84,8 @@ BEGIN
 
   -- (2) Each item line got pool x amount / item_total rounded to 2 places (half away from zero, as
   -- Decimal.ROUND_HALF_UP), and the last item line the rest. "Last" is the order the submit read
-  -- the lines back in, which is their insertion order (ctid); a line rewritten later by a price
-  -- revision may sit elsewhere, which only moves a rounding cent between lines.
+  -- the lines back in, which is their insertion order (ctid). A revised invoice no longer gets here
+  -- (above); a line some other UPDATE rewrote may sit elsewhere, which only moves a rounding cent.
   WITH ranked AS (
     SELECT pii."id", d.invoice_id, d.pool,
            CASE WHEN ROW_NUMBER() OVER (PARTITION BY d.invoice_id ORDER BY pii.ctid DESC) = 1 THEN NULL
