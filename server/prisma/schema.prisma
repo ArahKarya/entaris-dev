@@ -732,6 +732,7 @@ model PurchaseInvoice {
   items               PurchaseInvoiceItem[]
   revisions           PurchaseInvoiceRevision[]
   returns             PurchaseReturn[]
+  landedAllocations   PurchaseLandedCostAllocation[]
   depositApplications VendorDepositApplication[] @relation("DepositApplied")
   // PO linkage (header shortcut). Lines may still come from STT via per-line link.
   purchaseOrderId     String?                    @map("purchase_order_id")
@@ -813,6 +814,8 @@ model PurchaseInvoiceItem {
   receiptQtyCovered  Decimal?          @map("receipt_qty_covered") @db.Decimal(15, 3)
   // ACCRUED_PAYABLE (2.2.3) amount the line reversed; null on lines without STT.
   accrualReversed    Decimal?          @map("accrual_reversed") @db.Decimal(15, 2)
+  // E5-R14: where this landed-cost line was spread (services/purchaseLandedCost.ts).
+  landedAllocations  PurchaseLandedCostAllocation[]
 
   @@index([purchaseInvoiceId])
   @@index([inventoryItemId])
@@ -843,6 +846,7 @@ model PurchaseInvoiceRevision {
   createdBy         String                        @map("created_by")
   user              User                          @relation(fields: [createdBy], references: [id])
   createdAt         DateTime                      @default(now()) @map("created_at")
+  landedAllocations PurchaseLandedCostAllocation[]
 
   @@unique([purchaseInvoiceId, seq])
   @@map("purchase_invoice_revisions")
@@ -851,6 +855,40 @@ model PurchaseInvoiceRevision {
 enum PurchaseInvoiceRevisionStatus {
   Active
   Cancelled
+}
+
+/// Where a landed-cost amount of a purchase invoice went (E5-R14, migration
+/// *_purchase_landed_cost_allocations, services/purchaseLandedCost.ts). Source = a landed-cost line
+/// (purchaseInvoiceItemId), or the invoice's biayaLain without own account when that is null;
+/// target = an STT line; revisionId null for the submit's spread, else the revision whose change of
+/// the spread the row records (earlier rows are never rewritten). Partial unique indexes in the
+/// migration keep one row per (source, target, revision). Posting stays with the invoice: the row
+/// names the Revaluation that carried the amount (null when the whole amount went to 5.11).
+model PurchaseLandedCostAllocation {
+  id                    String                   @id @default(uuid())
+  purchaseInvoiceId     String                   @map("purchase_invoice_id")
+  purchaseInvoice       PurchaseInvoice          @relation(fields: [purchaseInvoiceId], references: [id], onDelete: Cascade)
+  purchaseInvoiceItemId String?                  @map("purchase_invoice_item_id")
+  purchaseInvoiceItem   PurchaseInvoiceItem?     @relation(fields: [purchaseInvoiceItemId], references: [id], onDelete: Cascade)
+  // FK added by the migration only when goods_receipt_items exists, else by its _loose.sql pair.
+  goodsReceiptItemId    String                   @map("goods_receipt_item_id")
+  goodsReceiptItem      GoodsReceiptItem         @relation(fields: [goodsReceiptItemId], references: [id])
+  revisionId            String?                  @map("revision_id")
+  revision              PurchaseInvoiceRevision? @relation(fields: [revisionId], references: [id], onDelete: Restrict)
+  stockMovementId       String?                  @map("stock_movement_id")
+  stockMovement         StockMovement?           @relation(fields: [stockMovementId], references: [id], onDelete: Restrict)
+  /// 'DPP' (the target line's tax base) or 'QTY' (cross-Supplier voucher, PR-7.11b); CHECK in the migration.
+  basis                 String
+  basisValue            Decimal                  @map("basis_value") @db.Decimal(20, 6)
+  amount                Decimal                  @db.Decimal(20, 2)
+  isCancelled           Boolean                  @default(false) @map("is_cancelled")
+  cancelledAt           DateTime?                @map("cancelled_at")
+  createdAt             DateTime                 @default(now()) @map("created_at")
+
+  @@unique([purchaseInvoiceItemId, goodsReceiptItemId, revisionId], map: "purchase_landed_cost_allocations_line_target_revision_key")
+  @@index([purchaseInvoiceId])
+  @@index([goodsReceiptItemId])
+  @@map("purchase_landed_cost_allocations")
 }
 
 model Payment {
@@ -1483,6 +1521,7 @@ model StockMovement {
   adjustsMovementId         String?             @map("adjusts_movement_id")
   adjustsMovement           StockMovement?      @relation("MovementAdjusts", fields: [adjustsMovementId], references: [id])
   adjustingMovements        StockMovement[]     @relation("MovementAdjusts")
+  landedAllocations         PurchaseLandedCostAllocation[]
   createdAt                 DateTime            @default(now()) @map("created_at")
   updatedAt                 DateTime            @updatedAt @map("updated_at")
 
@@ -2385,6 +2424,8 @@ model GoodsReceiptItem {
   qtyInvoiced         Decimal               @default(0) @map("qty_invoiced") @db.Decimal(15, 3)
   qtyReturnedUnbilled Decimal               @default(0) @map("qty_returned_unbilled") @db.Decimal(15, 3)
   accrualReturned     Decimal               @default(0) @map("accrual_returned") @db.Decimal(15, 2)
+  // E5-R14: landed cost spread to this line (an STT cannot be cancelled while one is active).
+  landedAllocations   PurchaseLandedCostAllocation[]
 
   @@index([goodsReceiptId])
   @@index([inventoryItemId])

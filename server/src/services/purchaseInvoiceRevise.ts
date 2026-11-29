@@ -7,8 +7,10 @@
 // the invoice at once on the item's global stock: the part for goods still in stock is a Revaluation
 // (reference 'PurchaseRevision', adjusting the STT movement, or for an old invoice without STT the
 // stock-in movement it wrote; the movement is never rewritten), the rest goes to 5.11, never to
-// COGS. A line without item goes to its own account when that passes PURCHASE_LINE_RULE, else 5.11;
-// a landed-cost line is refused (PI_REVISE_LANDED_LINE). Counter entry is the mapped AP account.
+// COGS. A line without item goes to its own account when that passes PURCHASE_LINE_RULE, else 5.11.
+// A landed-cost line's change is spread over the STT lines by their DPP (E5-R14) and posts through
+// their deltas; the revision records it per source and STT line in purchase_landed_cost_allocations
+// under its revision id. Counter entry is the mapped AP account.
 // The journal JV-<invoice>-REV-<seq> goes through postJournal (keyed sourceKeys.purchaseRevision,
 // family of JV-<invoice>, so cancelling the invoice voids it with its Revaluation rows); the
 // revision is recorded in purchase_invoice_revisions. A decrease beyond the outstanding is refused
@@ -30,6 +32,7 @@ import { DOCUMENT_RULE, PURCHASE_LINE_RULE, assertPostableAccount } from './ledg
 import { postJournal } from './ledger/postJournal';
 import { assertPartySideLocked } from './ledger/partySides';
 import { setPurchaseInvoiceOutstandingInTx } from './purchaseInvoiceStatus';
+import { landedAllocationRows, postLandedAllocations } from './purchaseLandedCost';
 import {
   matchOwnReceiptMovements,
   planPurchaseInvoiceRevision,
@@ -37,7 +40,7 @@ import {
   type ReviseLineInput,
 } from './purchaseInvoiceRevisionLines';
 
-export { PI_REVISE_AMOUNT_DRIFT, PI_REVISE_LANDED_LINE, assertNoLandedLineRevised, type ReviseLineInput } from './purchaseInvoiceRevisionLines';
+export { PI_REVISE_AMOUNT_DRIFT, PI_REVISE_LANDED_NO_RECEIPT, assertLandedLinesRevisable, type ReviseLineInput } from './purchaseInvoiceRevisionLines';
 
 type Tx = Prisma.TransactionClient;
 
@@ -227,10 +230,11 @@ export async function revisePurchaseInvoiceInTx(
   // the one a cancel + resubmit of these deltas would make (landed shares aside, see
   // purchaseInvoiceRevisionLines.ts). Spread over the physical quantity a line covers
   // (the STT quantity it bills, refaksi included), or its own quantity for a line without STT.
-  const changedItems = new Set(plan.lines.flatMap((p) => (p.kind !== null && p.kind !== 'account' && !p.delta.isZero() ? [p.line.inventoryItemId!] : [])));
+  const isGoods = (p: PlannedRevisionLine) => p.kind === 'receipt' || p.kind === 'inventory';
+  const changedItems = new Set(plan.lines.flatMap((p) => (isGoods(p) && !p.delta.isZero() ? [p.line.inventoryItemId!] : [])));
   const groups = new Map<string, { accountId: string | null; lines: PurchaseVarianceLine[]; ids: string[] }>();
   for (const p of plan.lines) {
-    if ((p.kind !== 'receipt' && p.kind !== 'inventory') || !changedItems.has(p.line.inventoryItemId!)) continue;
+    if (!isGoods(p) || !changedItems.has(p.line.inventoryItemId!)) continue;
     const it = invoice.items.find((i) => i.id === p.line.id)!;
     const qtyBasis = new Decimal((p.kind === 'receipt' ? it.receiptQtyCovered ?? it.quantity : it.quantity).toString());
     if (p.delta.isZero() && qtyBasis.lte(0)) continue;
@@ -273,12 +277,18 @@ export async function revisePurchaseInvoiceInTx(
     entryNumber, accountRule: DOCUMENT_RULE, partyRule: 'strict', expectFiscalYearId: journalFy.id,
   })).journal : null;
 
-  for (const p of plan.lines.filter((l) => l.revised)) {
+  // Revised lines take their new terms; a receipt line whose landed share moved takes the new share.
+  for (const p of plan.lines) {
+    const shareMoved = !p.next.landedShare.eq(p.old.landedShare);
+    if (!p.revised && !shareMoved) continue;
     await tx.purchaseInvoiceItem.update({
       where: { id: p.line.id },
       data: {
-        rate: p.next.rate.toNumber(), discount: p.next.discount.toNumber(), taxPct: p.next.taxPct.toNumber(),
-        pphPct: p.next.pphPct.toNumber(), potonganItem: p.next.potonganItem.toNumber(), amount: p.next.amount.toNumber(),
+        ...(p.revised ? {
+          rate: p.next.rate.toNumber(), discount: p.next.discount.toNumber(), taxPct: p.next.taxPct.toNumber(),
+          pphPct: p.next.pphPct.toNumber(), potonganItem: p.next.potonganItem.toNumber(), amount: p.next.amount.toNumber(),
+        } : {}),
+        ...(shareMoved ? { landedShare: p.next.landedShare.toNumber() } : {}),
       },
     });
   }
@@ -294,12 +304,25 @@ export async function revisePurchaseInvoiceInTx(
   await recalcPartyOutstanding(tx, invoice.partyId);
 
   const snapshot = await revisionSnapshot(tx, plan.lines, postings, movementOf);
-  await tx.purchaseInvoiceRevision.create({
+  const record = await tx.purchaseInvoiceRevision.create({
     data: {
       purchaseInvoiceId: invoice.id, seq, journalEntryId: journal?.id ?? null, reason, totalDelta: totalDelta.toNumber(),
       lines: snapshot as unknown as Prisma.InputJsonValue, status: 'Active', isLegacy: false, createdBy: userId,
     },
   });
+  // The change of the landed-cost spread, per revised landed line and STT line, with the
+  // Revaluation of this revision that carried the STT line's delta (E5-R14).
+  if (plan.landed) {
+    const byLine = new Map(invoice.items.map((it) => [it.id, it]));
+    await postLandedAllocations(tx, {
+      purchaseInvoiceId: invoice.id,
+      revisionId: record.id,
+      rows: landedAllocationRows(plan.landed.allocation, plan.landed.sourceLineIds, plan.landed.targetLineIds.map((id) => ({
+        goodsReceiptItemId: byLine.get(id)!.goodsReceiptItemId!,
+        stockMovementId: postings.get(id)?.revaluationId ?? null,
+      }))),
+    });
+  }
 
   const sum = (pick: (p: LinePosting) => Decimal) => [...postings.values()].reduce((s, p) => s.plus(pick(p)), new Decimal(0));
   const revision: RevisionSummary = {

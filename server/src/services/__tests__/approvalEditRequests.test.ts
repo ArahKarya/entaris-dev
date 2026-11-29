@@ -127,10 +127,17 @@ describe('queueEditApproval', () => {
     expect(r).toMatchObject({ ok: false, status });
     expect(db.approvalRequest.create).not.toHaveBeenCalled();
   });
-  it('refuses a revision of a landed-cost line before queueing it (PI_REVISE_LANDED_LINE)', async () => {
-    db.purchaseInvoice.findUnique = vi.fn().mockResolvedValue({ ...PI, items: [{ ...PI.items[0], itemName: 'Angkut', isLandedCost: true }] });
+  const landedLine = { ...PI.items[0], itemName: 'Angkut', isLandedCost: true, inventoryItemId: null, goodsReceiptItemId: null };
+  const sttLine = { id: '33333333-3333-4333-8333-333333333333', itemName: 'GKP', quantity: 100, unit: 'kg', rate: 10000, isLandedCost: false, inventoryItemId: 'gkp', goodsReceiptItemId: 'gri1' };
+  it('queues a revision of a landed-cost line on an invoice whose goods come from STT lines (E5-R14)', async () => {
+    db.purchaseInvoice.findUnique = vi.fn().mockResolvedValue({ ...PI, items: [sttLine, landedLine] });
     const r = await queueEditApproval(db, { documentType: 'PurchaseInvoiceRevisePrice', targetId: 'inv1', body: PI_BODY, rawBody: PI_BODY, userId: 'u2' });
-    expect(r).toMatchObject({ ok: false, status: 400, code: 'PI_REVISE_LANDED_LINE' });
+    expect(r.ok).toBe(true);
+  });
+  it('refuses a landed-cost line of an invoice without STT lines before queueing it (PI_REVISE_LANDED_NO_RECEIPT)', async () => {
+    db.purchaseInvoice.findUnique = vi.fn().mockResolvedValue({ ...PI, items: [landedLine] });
+    const r = await queueEditApproval(db, { documentType: 'PurchaseInvoiceRevisePrice', targetId: 'inv1', body: PI_BODY, rawBody: PI_BODY, userId: 'u2' });
+    expect(r).toMatchObject({ ok: false, status: 400, code: 'PI_REVISE_LANDED_NO_RECEIPT' });
     expect(db.approvalRequest.create).not.toHaveBeenCalled();
   });
   /** A karung-only edit citing standard 'Giling' (active, every warehouse) with `basis`, sent as `sentBasis`. */

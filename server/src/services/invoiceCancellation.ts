@@ -14,14 +14,24 @@ import { findDocumentJournals } from './ledger/cancelJournals';
 import { purchaseRevisionPrefix } from './ledger/journalSource';
 import type { NegativeStockBypass } from '../utils/negativeStockGate';
 import { syncReceiptBillingInTx } from './purchaseBillingSync';
+import { cancelLandedAllocations } from './purchaseLandedCost';
 
 type Tx = Prisma.TransactionClient;
 
 /**
  * reference_type of the rows a purchase invoice owns: its legacy receipts and the Revaluation rows of
- * its landed-cost delta ('PurchaseInvoice') and of its price revisions ('PurchaseRevision', PR-6.4c3).
+ * its landed-cost delta ('PurchaseInvoice'), of its price revisions ('PurchaseRevision', PR-6.4c3)
+ * and of a cross-Supplier landed-cost voucher ('PurchaseLandedCost', PR-7.11b). The cancel reverses
+ * all of them in one pass, newest first.
  */
-const PURCHASE_INVOICE_ROW_TYPES = ['PurchaseInvoice', 'PurchaseRevision'] as const;
+const PURCHASE_INVOICE_ROW_TYPES = ['PurchaseInvoice', 'PurchaseRevision', 'PurchaseLandedCost'] as const;
+
+/**
+ * The row types that can carry the landed-cost delta of the invoice journal (JV-<no>, marked
+ * LANDED_LINE_MARKERS): the submit's and a voucher's. A revision journal carries no marker, so its
+ * rows never back that delta.
+ */
+const LANDED_ROW_TYPES = ['PurchaseInvoice', 'PurchaseLandedCost'] as const;
 
 /** Description markers of the inventory lines a purchase invoice journals for its landed-cost delta. */
 const LANDED_LINE_MARKERS = ['adj-landed ', 'Persediaan adj. landed cost'];
@@ -30,16 +40,28 @@ const LANDED_LINE_MARKERS = ['adj-landed ', 'Persediaan adj. landed cost'];
  * A purchase invoice from before the value ledger that was also revised has no Revaluation row for
  * its landed-cost delta (the migration left that delta in the valuation baseline), yet its journal
  * carries the inventory line. Voiding the journal would move the GL alone, so the cancel is refused
- * and the accountant corrects it by a journal.
+ * and the accountant corrects it by a journal. The same holds when an active landed-cost allocation
+ * row (purchase_landed_cost_allocations, E5-R14) names a Revaluation that is no longer an active row
+ * of this invoice. An allocation without Revaluation (stock took none of it, all to 5.11) needs none.
  */
 async function assertLandedCostBacked(tx: Tx, invoice: { id: string; invoiceNumber: string }): Promise<void> {
   const journals = await findDocumentJournals(tx, `JV-${invoice.invoiceNumber}`);
   const carriesLanded = journals.some((j) => j.items.some((line) => LANDED_LINE_MARKERS.some((m) => line.description?.includes(m))));
-  if (!carriesLanded) return;
-  const rows = await tx.stockMovement.count({
-    where: { referenceType: 'PurchaseInvoice', referenceId: invoice.id, movementType: 'Revaluation' },
+  const allocated = await tx.purchaseLandedCostAllocation.findMany({
+    where: { purchaseInvoiceId: invoice.id, isCancelled: false, stockMovementId: { not: null } },
+    select: { stockMovementId: true },
   });
-  if (rows > 0) return;
+  const movementIds = [...new Set(allocated.map((a) => a.stockMovementId!))];
+  const rowsBacked = !carriesLanded || (await tx.stockMovement.count({
+    where: { referenceType: { in: [...LANDED_ROW_TYPES] }, referenceId: invoice.id, movementType: 'Revaluation' },
+  })) > 0;
+  const allocationsBacked = movementIds.length === 0 || (await tx.stockMovement.count({
+    where: {
+      id: { in: movementIds }, referenceType: { in: [...PURCHASE_INVOICE_ROW_TYPES] }, referenceId: invoice.id,
+      movementType: 'Revaluation', isCancelled: false,
+    },
+  })) === movementIds.length;
+  if (rowsBacked && allocationsBacked) return;
   throw new BusinessError(
     `Invoice ${invoice.invoiceNumber} berisi selisih landed cost dari sebelum buku nilai persediaan, jadi tidak dapat dibatalkan otomatis. `
       + 'Minta akuntan membuat jurnal koreksi.',
@@ -219,7 +241,8 @@ export async function cancelSalesInvoiceInTx(
  * PI_LEGACY_REVISION_ACTIVE (409): the accountant corrects it by a journal. The STTs it bills
  * keep their link on the invoice lines (history); their qty_invoiced, billing status and display
  * link are recounted without this invoice (E5-R12), so what it covered can be billed again. Its
- * price revision records (purchase_invoice_revisions) are marked Cancelled.
+ * price revision records (purchase_invoice_revisions) are marked Cancelled, and so are its landed-cost
+ * allocation rows (purchase_landed_cost_allocations).
  */
 export async function cancelPurchaseInvoiceInTx(
   tx: Tx,
@@ -330,6 +353,8 @@ export async function cancelPurchaseInvoiceInTx(
     where: { purchaseInvoiceId: invoice.id, status: 'Active' },
     data: { status: 'Cancelled', cancelledAt: new Date() },
   });
+  // Its landed-cost allocation rows went back with the Revaluation rows above (E5-R14): marked only.
+  await cancelLandedAllocations(tx, invoice.id);
   if (mainExisted === 0) {
     // Legacy fallback for invoices created before per-item JE rows existed.
     const apAccount = await systemAccounts.getAccount('AP');

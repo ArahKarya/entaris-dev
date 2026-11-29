@@ -125,7 +125,9 @@ export const PURCHASING_MESSAGES: MessageDictionary = {
   "Baris biaya perolehan \"{0}\" butuh baris dari STT di Invoice yang sama; tanpa STT pilih akun beban.": "Landed-cost line \"{0}\" needs goods receipt lines on the same Invoice; without a goods receipt choose an expense account.",
   "Biaya lain pada Invoice tanpa baris STT wajib memilih akun beban atau biaya dibayar dimuka.": "Other costs on an Invoice without goods receipt lines need an expense or prepaid expense account.",
   "Biaya perolehan tidak bisa dibagi: baris STT tidak punya nilai DPP (harga x qty − potongan) sebagai dasar pembagian.": "Landed cost cannot be spread: the goods receipt lines have no tax base (price x qty − deduction) to weigh it by.",
-  "Baris biaya perolehan \"{0}\" belum bisa direvisi harganya. Batalkan Invoice lalu buat ulang.": "The price of landed-cost line \"{0}\" cannot be revised yet. Cancel the Invoice and create it again.",
+  // landed cost (E5-R14): services/purchaseInvoiceRevisionLines.ts, goodsReceiptCancel.ts
+  "Baris biaya perolehan \"{0}\" ada di Invoice lama yang barangnya tidak semua dari STT, jadi harganya tidak bisa direvisi. Batalkan Invoice lalu buat ulang.": "Landed-cost line \"{0}\" is on an old Invoice whose goods do not all come from goods receipts, so its price cannot be revised. Cancel the Invoice and create it again.",
+  "STT {0} masih menerima biaya perolehan dari invoice pembelian {1}. Batalkan invoice tersebut dulu.": "Goods receipt {0} still carries landed cost from purchase invoice {1}. Cancel that invoice first.",
   // partial billing (E5-R12): services/purchaseBilling.ts
   "Baris STT ini sudah tidak punya sisa yang bisa ditagih.": "This goods receipt line has nothing left to bill.",
   "Satu baris STT hanya boleh ditagih oleh satu baris Invoice.": "A goods receipt line can be billed by only one line of an Invoice.",

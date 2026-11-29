@@ -20,7 +20,8 @@ import {
   PURCHASE_LINE_RULE,
   assertPostableAccounts,
 } from './ledger/accountGuard';
-import { PI_LANDED_COST_NO_BASIS, allocateLandedCost, computePurchaseItem, type RawPurchaseItemInput } from './purchaseInvoiceCalc';
+import { PI_LANDED_COST_NO_BASIS, computePurchaseItem, type RawPurchaseItemInput } from './purchaseInvoiceCalc';
+import { allocateLanded, type LandedAllocation } from './purchaseLandedCost';
 
 type Db = Prisma.TransactionClient;
 
@@ -74,6 +75,10 @@ export interface PurchaseLinePlan {
   biayaLainAccountId: string | null;
   /** The landed-cost pool: Σ amount of the landed lines + biayaLain without account. */
   landedPool: Decimal;
+  /** Per pool source in allocation order: the input line index of a landed line, null for biayaLain. */
+  landedSources: (number | null)[];
+  /** The pool per source and receipt line (E5-R14), in receipt-line order; its shares are landedShares. */
+  landedAllocation: LandedAllocation;
 }
 
 export function purchaseLineKind(line: AccountableLine): PurchaseLineKind {
@@ -129,12 +134,17 @@ export async function planPurchaseInvoiceLines<L extends AccountableLine>(
   if (biayaLainAccountId) accountIds.push(biayaLainAccountId);
   if (accountIds.length > 0) await assertPostableAccounts(db, accountIds, PURCHASE_LINE_RULE);
 
-  const landedPool = body.items
-    .filter((_, i) => kinds[i] === 'landed')
-    .reduce((sum, line) => sum.plus(computePurchaseItem(line).hargaAkhir), biayaLainAccountId ? new Decimal(0) : biayaLain);
+  // Pool sources: the landed lines in order, then biayaLain without account.
+  const landedSources: (number | null)[] = kinds.flatMap((kind, i) => (kind === 'landed' ? [i] : []));
+  const sourceAmounts = landedSources.map((i) => computePurchaseItem(body.items[i!]!).hargaAkhir);
+  if (!biayaLainAccountId && !biayaLain.isZero()) {
+    landedSources.push(null);
+    sourceAmounts.push(biayaLain);
+  }
+  const landedPool = sourceAmounts.reduce((sum, a) => sum.plus(a), new Decimal(0));
   const receiptLines = body.items.filter((_, i) => kinds[i] === 'receipt');
-  const shares = allocateLandedCost(receiptLines, landedPool);
+  const landedAllocation = allocateLanded(receiptLines, sourceAmounts);
   let next = 0;
-  const landedShares = kinds.map((kind) => (kind === 'receipt' ? shares[next++]! : null));
-  return { kinds, landedShares, biayaLainAccountId, landedPool };
+  const landedShares = kinds.map((kind) => (kind === 'receipt' ? landedAllocation.shares[next++]! : null));
+  return { kinds, landedShares, biayaLainAccountId, landedPool, landedSources, landedAllocation };
 }
