@@ -369,11 +369,11 @@ d('closed fiscal year: production runs', () => {
     const output = await stockItem(tx, 0, 0);
     const pr = await submitProductionRunInTx(
       tx,
-      { date, warehouseId, inputs: [{ itemId: input.id, quantity: 100 }], outputs: [{ itemId: output.id, quantity: 60, unitPrice: 9_000 }] },
+      { date, warehouseId, inputs: [{ itemId: input.id, quantity: 100 }], outputs: [{ itemId: output.id, quantity: 60 }] },
       userId,
     );
     if (!pr) throw new Error('Production run was not created.');
-    return { pr, itemIds: [input.id, output.id], body: { date, warehouseId, inputs: [{ itemId: input.id, quantity: 80 }], outputs: [{ itemId: output.id, quantity: 50, unitPrice: 9_000 }] } };
+    return { pr, itemIds: [input.id, output.id], body: { date, warehouseId, inputs: [{ itemId: input.id, quantity: 80 }], outputs: [{ itemId: output.id, quantity: 50 }] } };
   }
 
   it('rejects cancelling a run of 20 Dec', async () => {

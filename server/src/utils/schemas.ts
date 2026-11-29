@@ -820,8 +820,11 @@ export const CreateProductionRunSchema = z.object({
   // Cost components for loaded HPP, snapshotted at submit (later master edits do
   // not change history). No GL is posted from these; real expenses go via JV/invoice.
   costs: z.array(ProductionRunCostInputSchema).optional().default([]),
-  // User override for computedHpp; otherwise it is material + costs - byproduct value.
+  // User override for computedHpp; otherwise it is material + costs - byproduct value. An override or a
+  // typed main output price may not exceed the computed cost and needs production.hpp_override and a
+  // reason of at least 10 characters (E6-R7; checked by the service, so queued payloads still parse).
   hppOverride: z.coerce.number().min(0).nullable().optional(),
+  hppOverrideReason: z.string().trim().max(500, 'Alasan HPP manual maksimal 500 karakter.').nullable().optional(),
   // Traceability: list of process master ids that this run went through.
   // Optional + order-insensitive (multiselect). Empty array = unspecified.
   processIds: z.array(z.string().uuid()).optional().default([]),

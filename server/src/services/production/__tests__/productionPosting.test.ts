@@ -3,7 +3,7 @@ import { validateJournalLines } from '../../../utils/journalLineRules';
 import { computeProductionCosting } from '../productionCosting';
 import { productionJournalLines, type ProductionAccounts } from '../productionPosting';
 
-const accounts: ProductionAccounts = { inputs: ['inv-gkp'], outputs: ['inv-beras', 'inv-bekatul'], cogsId: 'cogs', conversionId: 'conv' };
+const accounts: ProductionAccounts = { inputs: ['inv-gkp'], outputs: ['inv-beras', 'inv-bekatul'], cogsId: 'cogs', conversionId: 'conv', varianceId: 'var' };
 const names = { inputNames: ['GKP'], outputNames: ['Beras', 'Bekatul'], runNumber: 'PR-1' };
 
 /** PRD R1: 1.000 kg GKP @ 6.000 -> 600 kg beras + 100 kg bekatul NRV 2.000, conversion 300/kg. */
@@ -28,26 +28,34 @@ describe('productionJournalLines', () => {
     expect(validateJournalLines(lines).ok).toBe(true);
   });
 
-  it('a gain above the conversion cost credits the rest to COGS', () => {
-    // Typed main price 11.000: output 6.600.000 + 200.000 against 6.000.000 -> 300.000 conversion, 500.000 COGS.
-    const plan = computeProductionCosting({
+  it('a typed main price above the cost is refused before any line is planned', () => {
+    expect(() => computeProductionCosting({
       inputs: [{ unit: 'Kg', quantity: 1000, value: 6_000_000 }],
       outputs: [{ unit: 'Kg', quantity: 600, unitPrice: 11_000 }, { unit: 'Kg', quantity: 100, unitPrice: 2000, isByProduct: true }],
       costs: [{ description: 'Konversi', costSide: 'InputSide', basis: 'InputQty', rate: 300 }],
-    }).journalPlan;
-    const lines = productionJournalLines({ plan, accounts, ...names });
-    expect(lines.filter((l) => l.accountId === 'conv' || l.accountId === 'cogs')).toEqual([
+    })).toThrow(expect.objectContaining({ code: 'PRODUCTION_PRICE_ABOVE_COST' }));
+  });
+
+  it('an override below cost: the conversion credited in full, the shortfall DR variance, nothing to COGS', () => {
+    // 600 x 9.000 = 5.400.000 against 6.100.000 at the computed HPP -> variance 700.000.
+    const lines = productionJournalLines({ plan: r1({ hppOverride: 9000 }).journalPlan, accounts, ...names });
+    expect(lines.filter((l) => ['conv', 'var', 'cogs'].includes(l.accountId))).toEqual([
       { accountId: 'conv', debit: 0, credit: 300_000, description: 'Biaya konversi dibebankan: PR-1' },
-      { accountId: 'cogs', debit: 0, credit: 500_000, description: 'HPP konversi produksi: PR-1' },
+      { accountId: 'var', debit: 700_000, credit: 0, description: 'Varians produksi (HPP manual): PR-1' },
     ]);
     expect(validateJournalLines(lines).ok).toBe(true);
   });
 
-  it('a loss (override below cost) is one COGS debit and no conversion credit', () => {
-    const lines = productionJournalLines({ plan: r1({ hppOverride: 9000 }).journalPlan, accounts, ...names });
-    expect(lines.filter((l) => l.accountId === 'conv')).toEqual([]);
-    expect(lines.filter((l) => l.accountId === 'cogs')).toEqual([
-      { accountId: 'cogs', debit: 400_000, credit: 0, description: 'HPP rugi produksi: PR-1' },
+  it('a run without a main output debits its loss to COGS after the full conversion credit', () => {
+    const plan = computeProductionCosting({
+      inputs: [{ unit: 'Kg', quantity: 100, value: 100_000 }],
+      outputs: [{ unit: 'Kg', quantity: 50, unitPrice: 1500, isByProduct: true }],
+      costs: [{ description: 'Konversi', costSide: 'InputSide', basis: 'InputQty', rate: 100 }],
+    }).journalPlan;
+    const lines = productionJournalLines({ plan, accounts, ...names });
+    expect(lines.filter((l) => ['conv', 'var', 'cogs'].includes(l.accountId))).toEqual([
+      { accountId: 'conv', debit: 0, credit: 10_000, description: 'Biaya konversi dibebankan: PR-1' },
+      { accountId: 'cogs', debit: 35_000, credit: 0, description: 'HPP rugi produksi: PR-1' },
     ]);
     expect(validateJournalLines(lines).ok).toBe(true);
   });

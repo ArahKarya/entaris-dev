@@ -6,7 +6,9 @@ import { BusinessError } from '../utils/errors';
 import { assertPeriodOpen, assertPeriodsOpen } from '../utils/periodGuard';
 import { sumKg } from '../utils/massUnits';
 import { assertCostBasesHaveMass } from './production/productionCosting';
-import { resolveRunConversionCosts, type ScopedRunBody } from './production/productionCostContext';
+import { assertManualHppAllowed, resolveRunConversionCosts, type ScopedRunBody } from './production/productionCostContext';
+import { dropBackfilledOutputPrices, manualValuationUnchanged, type StoredCostTotals } from './productionRunLines';
+import { UpdateProductionRunSchema } from '../utils/schemas';
 import { approvalsLink, GATED_LABELS, type GatedDocumentType } from './approvalGate';
 import { notifyAdmins } from './notificationService';
 
@@ -343,7 +345,14 @@ async function prepareProductionEdit(db: Db, runId: string, rawBody: Body, userI
     where: { id: runId },
     select: {
       runNumber: true, date: true, fiscalYearId: true, isCancelled: true, computedHpp: true,
-      items: { select: { itemId: true, lineType: true, quantity: true, item: { select: { name: true } } } },
+      hppManualOverride: true, totalMaterialCost: true, totalCostInputSide: true, totalCostOutputSide: true, totalByproductValue: true,
+      items: {
+        select: {
+          itemId: true, lineType: true, quantity: true, unitPrice: true, isByProduct: true, priceIsManual: true,
+          item: { select: { name: true } },
+        },
+        orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
+      },
       runCosts: { select: { standardId: true, description: true, costSide: true, basis: true, rate: true, costAccountId: true } },
     },
   });
@@ -373,8 +382,33 @@ async function prepareProductionEdit(db: Db, runId: string, rawBody: Body, userI
     outputs: (body.outputs ?? []).map((o) => ({ unit: unitOf.get(String(o.itemId)) ?? null, quantity: num(o.quantity), isByProduct: o.isByProduct === true })),
     costs: resolved.costs,
   });
+  await assertEditManualHpp(db, run, rawBody, userId);
   const amount = round(sumKg((body.inputs ?? []).map((i) => ({ unit: unitOf.get(String(i.itemId)), quantity: num(i.quantity) }))).toNumber());
   return { number: run.runNumber, before, amount, summary: `${amount.toLocaleString('id-ID')} kg input baru` };
+}
+
+type StoredRunValuation = StoredCostTotals & {
+  hppManualOverride: boolean;
+  computedHpp: Prisma.Decimal | null;
+  items: Array<{
+    itemId: string; lineType: string; quantity: Prisma.Decimal; unitPrice: Prisma.Decimal | null; isByProduct: boolean; priceIsManual: boolean;
+  }>;
+};
+
+// The sender's reason and production.hpp_override for a manual HPP or typed main price (E6-R7), as
+// the edit itself checks them: back-filled prices sent back are dropped first, and a valuation sent
+// back as stored needs no new check. The approval checks the approver's right again.
+async function assertEditManualHpp(db: Db, run: StoredRunValuation, rawBody: Body, userId: string) {
+  const parsed = UpdateProductionRunSchema.safeParse(rawBody);
+  if (!parsed.success) return;
+  const lines = run.items.map((l) => ({ ...l, unitPrice: l.unitPrice == null ? null : Number(l.unitPrice) }));
+  const body = {
+    ...parsed.data,
+    outputs: dropBackfilledOutputPrices(parsed.data.outputs, lines, run.computedHpp == null ? null : Number(run.computedHpp)),
+  };
+  const stored = { lines: run.items, hppManualOverride: run.hppManualOverride, computedHpp: run.computedHpp, costTotals: run };
+  if (manualValuationUnchanged(stored, body)) return;
+  await assertManualHppAllowed(db, body, userId);
 }
 
 async function prepareInvoiceRevise(db: Db, invoiceId: string, rawBody: Body) {

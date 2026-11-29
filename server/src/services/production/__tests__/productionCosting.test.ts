@@ -1,5 +1,13 @@
 import { describe, expect, it } from 'vitest';
-import { assertCostBasesHaveMass, computeProductionCosting, PRODUCTION_BASIS_NO_MASS, type ProductionCostingInput } from '../productionCosting';
+import {
+  assertCostBasesHaveMass,
+  computeProductionCosting,
+  PRODUCTION_BASIS_NO_MASS,
+  PRODUCTION_HPP_ABOVE_COST,
+  PRODUCTION_NRV_ABOVE_COST,
+  PRODUCTION_PRICE_ABOVE_COST,
+  type ProductionCostingInput,
+} from '../productionCosting';
 
 // PRD R1: GKP 1.000 kg @6.000, conversion 300/kg on input qty, bekatul 100 kg at NRV 2.000, beras 600 kg.
 function r1(overrides: Partial<ProductionCostingInput> = {}): ProductionCostingInput {
@@ -24,7 +32,7 @@ describe('computeProductionCosting', () => {
     expect(c.totalByproductValue.toNumber()).toBe(200_000);
     expect(c.computedHpp?.toNumber()).toBe(10166.666667);
     expect(c.hppOverridden).toBe(false);
-    expect(c.clampedNegativeNumerator).toBe(false);
+    expect(c.manualValuation).toBe(false);
     expect(c.yieldPct).toBeCloseTo(60, 6);
     expect(c.totalInputQty).toBe(1000);
     expect(c.totalMainOutputQty).toBe(600);
@@ -47,17 +55,31 @@ describe('computeProductionCosting', () => {
       inputCredits: [{ index: 0, amount: 6_000_000 }],
       outputDebits: [{ index: 0, amount: 6_100_000 }, { index: 1, amount: 200_000 }],
       toConversion: 300_000,
+      toVariance: 0,
       toCogs: 0,
       loss: 0,
     });
   });
 
-  it('takes an override verbatim; the shortfall is a loss', () => {
+  it('takes an override below the computed HPP; the shortfall is the variance, the conversion credited in full', () => {
     const c = computeProductionCosting(r1({ hppOverride: 9000 }));
     expect(c.computedHpp?.toNumber()).toBe(9000);
     expect(c.hppOverridden).toBe(true);
     expect(c.outputLines[0]).toMatchObject({ unitCost: 9000, totalValue: 5_400_000, unitCostLoaded: 9000, persistedUnitPrice: 9000, priceIsManual: false });
-    expect(c.journalPlan).toMatchObject({ diff: -400_000, toConversion: 0, toCogs: 0, loss: 400_000 });
+    expect(c.manualValuation).toBe(true);
+    expect(c.journalPlan).toMatchObject({ diff: -400_000, toConversion: 300_000, toVariance: 700_000, toCogs: 0, loss: 0 });
+  });
+
+  it('refuses an override above the computed HPP; half a cent per unit above is rounding, not a refusal', () => {
+    expect(() => computeProductionCosting(r1({ hppOverride: 10_170 }))).toThrow(expect.objectContaining({ code: PRODUCTION_HPP_ABOVE_COST }));
+    // 10.166,67 typed for 10.166,666667: 600 x 10.166,67 = 6.100.002 -> the 2,00 above is a COGS rounding credit.
+    const c = computeProductionCosting(r1({ hppOverride: 10_166.67 }));
+    expect(c.journalPlan).toMatchObject({ toConversion: 300_000, toVariance: 0, toCogs: 2, loss: 0 });
+  });
+
+  it('an override at the computed HPP posts no variance', () => {
+    const c = computeProductionCosting(r1({ hppOverride: 10_166.666667 }));
+    expect(c.journalPlan).toMatchObject({ toConversion: 300_000, toVariance: 0, toCogs: 0, loss: 0 });
   });
 
   it('an override of 0 still counts as overridden', () => {
@@ -67,13 +89,46 @@ describe('computeProductionCosting', () => {
     expect(c.outputLines[0]).toMatchObject({ unitCost: 0, totalValue: 0, unitCostLoaded: 0, persistedUnitPrice: null });
   });
 
-  it('a typed main price wins; unit_cost_loaded keeps the HPP; the gain above conversion goes to COGS', () => {
-    const c = computeProductionCosting(r1({
+  it('refuses a typed main price above the cost (PRODUCTION_PRICE_ABOVE_COST)', () => {
+    expect(() => computeProductionCosting(r1({
       outputs: [{ unit: 'Kg', quantity: 600, unitPrice: 11_000 }, { unit: 'Kg', quantity: 100, unitPrice: 2000, isByProduct: true }],
+    }))).toThrow(expect.objectContaining({ code: PRODUCTION_PRICE_ABOVE_COST }));
+  });
+
+  it('a typed main price below the cost wins; unit_cost_loaded keeps the HPP; the shortfall is the variance', () => {
+    const c = computeProductionCosting(r1({
+      outputs: [{ unit: 'Kg', quantity: 600, unitPrice: 10_000 }, { unit: 'Kg', quantity: 100, unitPrice: 2000, isByProduct: true }],
     }));
     expect(c.computedHpp?.toNumber()).toBe(10166.666667);
-    expect(c.outputLines[0]).toMatchObject({ unitCost: 11_000, totalValue: 6_600_000, unitCostLoaded: 10166.666667, persistedUnitPrice: 11_000, priceIsManual: true });
-    expect(c.journalPlan).toMatchObject({ diff: 800_000, toConversion: 300_000, toCogs: 500_000, loss: 0 });
+    expect(c.hppOverridden).toBe(false);
+    expect(c.manualValuation).toBe(true);
+    expect(c.outputLines[0]).toMatchObject({ unitCost: 10_000, totalValue: 6_000_000, unitCostLoaded: 10166.666667, persistedUnitPrice: 10_000, priceIsManual: true });
+    expect(c.journalPlan).toMatchObject({ diff: 200_000, toConversion: 300_000, toVariance: 100_000, toCogs: 0, loss: 0 });
+  });
+
+  it('typed prices may split the cost unevenly between main outputs, within its total', () => {
+    // Cost less NRV 6.100.000 over 600 kg: premium 300 kg at 12.000 and medium 300 kg at 8.000 = 6.000.000.
+    const outputs = (premium: number) => [
+      { unit: 'Kg', quantity: 300, unitPrice: premium },
+      { unit: 'Kg', quantity: 300, unitPrice: 8_000 },
+      { unit: 'Kg', quantity: 100, unitPrice: 2000, isByProduct: true },
+    ];
+    const c = computeProductionCosting(r1({ outputs: outputs(12_000) }));
+    expect(c.journalPlan).toMatchObject({ toConversion: 300_000, toVariance: 100_000, toCogs: 0, loss: 0 });
+    expect(() => computeProductionCosting(r1({ outputs: outputs(12_400) }))).toThrow(expect.objectContaining({ code: PRODUCTION_PRICE_ABOVE_COST }));
+  });
+
+  it('a typed price on one main output and a back-filled other: only the typed one makes the variance', () => {
+    const c = computeProductionCosting(r1({
+      outputs: [
+        { unit: 'Kg', quantity: 300, unitPrice: 9_000 },
+        { unit: 'Kg', quantity: 300 },
+        { unit: 'Kg', quantity: 100, unitPrice: 2000, isByProduct: true },
+      ],
+    }));
+    expect(c.outputLines[1]).toMatchObject({ unitCost: 10166.666667, priceIsManual: false });
+    // 300 x (10.166,666667 − 9.000) = 350.000
+    expect(c.journalPlan).toMatchObject({ toVariance: 350_000, toCogs: 0, loss: 0 });
   });
 
   it('a typed main price of 0 is back-filled like an empty one', () => {
@@ -81,25 +136,19 @@ describe('computeProductionCosting', () => {
       outputs: [{ unit: 'Kg', quantity: 600, unitPrice: 0 }, { unit: 'Kg', quantity: 100, unitPrice: 2000, isByProduct: true }],
     }));
     expect(c.outputLines[0]).toMatchObject({ unitCost: 10166.666667, persistedUnitPrice: 10166.666667 });
+    expect(c.manualValuation).toBe(false);
   });
 
-  it('clamps a negative numerator (NRV above total cost) to 0 and flags it', () => {
-    const c = computeProductionCosting({
-      inputs: [{ unit: 'Kg', quantity: 100, value: 100_000 }],
-      outputs: [{ unit: 'Kg', quantity: 60 }, { unit: 'Kg', quantity: 100, unitPrice: 2000, isByProduct: true }],
+  it('refuses by-product NRV above the total cost (PRD: NRV bekatul 13 jt over a 12 jt run); NRV equal to it passes', () => {
+    const run = (nrv: number) => computeProductionCosting({
+      inputs: [{ unit: 'Kg', quantity: 2000, value: 10_000_000 }],
+      outputs: [{ unit: 'Kg', quantity: 1000 }, { unit: 'Kg', quantity: 1000, unitPrice: nrv, isByProduct: true }],
+      costs: [{ description: 'Konversi', costSide: 'InputSide', basis: 'Fixed', rate: 2_000_000 }],
     });
+    expect(() => run(13_000)).toThrow(expect.objectContaining({ code: PRODUCTION_NRV_ABOVE_COST }));
+    const c = run(12_000);
     expect(c.computedHpp?.toNumber()).toBe(0);
-    expect(c.clampedNegativeNumerator).toBe(true);
-    expect(c.hppOverridden).toBe(false);
-    expect(c.outputLines[0]).toEqual({ unitCost: 0, totalValue: 0, unitCostLoaded: 0, persistedUnitPrice: null, priceIsManual: false, yieldPct: 60 });
-    expect(c.journalPlan).toEqual({
-      diff: 100_000,
-      inputCredits: [{ index: 0, amount: 100_000 }],
-      outputDebits: [{ index: 1, amount: 200_000 }],
-      toConversion: 0,
-      toCogs: 100_000,
-      loss: 0,
-    });
+    expect(c.journalPlan).toMatchObject({ toConversion: 2_000_000, toVariance: 0, toCogs: 0, loss: 0 });
   });
 
   it('OutputQty uses the main output qty and Fixed takes the rate as the total', () => {
@@ -135,7 +184,7 @@ describe('computeProductionCosting', () => {
     expect(c.computedHpp).toBeNull();
     expect(c.yieldPct).toBeNull();
     expect(c.outputLines[0]).toEqual({ unitCost: 1500, totalValue: 75_000, unitCostLoaded: 1500, persistedUnitPrice: 1500, priceIsManual: false, yieldPct: null });
-    expect(c.journalPlan).toMatchObject({ diff: -25_000, loss: 25_000, toConversion: 0, toCogs: 0 });
+    expect(c.journalPlan).toMatchObject({ diff: -25_000, loss: 25_000, toConversion: 0, toVariance: 0, toCogs: 0 });
   });
 
   it('takes each input at the value the ledger took out, not quantity x an average', () => {
@@ -154,6 +203,7 @@ describe('computeProductionCosting', () => {
       inputCredits: [{ index: 0, amount: 33_333.33 }, { index: 1, amount: 66_666.67 }],
       outputDebits: [{ index: 0, amount: 100_000 }],
       toConversion: 0,
+      toVariance: 0,
       toCogs: 0,
       loss: 0,
     });

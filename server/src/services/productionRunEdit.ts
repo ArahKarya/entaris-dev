@@ -3,10 +3,9 @@ import { BusinessError } from '../utils/errors';
 import { cancelTrail } from '../utils/cancelClaim';
 import { assertPeriodOpen, assertPeriodsOpen } from '../utils/periodGuard';
 import { resolveWarehouseId } from '../utils/warehouseStock';
-import { logger } from '../lib/logger';
 import type { ProductionPostingActor, SubmitProductionRunInput } from './productionRunSubmit';
-import { dropBackfilledOutputPrices, runValueUnchanged, type RunValueSnapshot } from './productionRunLines';
-import { loadProductionCostContext, resolveConversionCosts } from './production/productionCostContext';
+import { dropBackfilledOutputPrices, manualValuationUnchanged, runValueUnchanged, type RunValueSnapshot } from './productionRunLines';
+import { assertManualHppAllowed, loadProductionCostContext, resolveConversionCosts } from './production/productionCostContext';
 import {
   clearProductionRunDetails,
   clearProductionRunHeaderDetails,
@@ -120,9 +119,25 @@ export async function editProductionRunInTx(
     actingUserId,
     storedCosts,
   });
-  const body: SubmitProductionRunInput = { ...sentBody, costs: conversion.costs };
-  if (await editKeepsValue(tx, runId, oldRun, storedCosts, { body, txDate, warehouseId: productionWarehouseId })) {
-    await tx.productionRun.update({ where: { id: runId }, data: runHeaderData(body) });
+  const storedLines = await loadValueLines(tx, runId);
+  const stored: Omit<RunValueSnapshot, 'costs'> = {
+    date: oldRun.date, lines: storedLines, hppManualOverride: oldRun.hppManualOverride, computedHpp: oldRun.computedHpp,
+    costTotals: oldRun,
+  };
+  // A manual valuation sent back as stored keeps its reason and needs no new check (E6-R7); any other
+  // one needs a reason and the acting user's production.hpp_override.
+  const keepsManual = manualValuationUnchanged(stored, sentBody);
+  const body: SubmitProductionRunInput = {
+    ...sentBody,
+    costs: conversion.costs,
+    hppOverrideReason: keepsManual && !sentBody.hppOverrideReason?.trim() ? oldRun.hppOverrideReason : sentBody.hppOverrideReason,
+  };
+  if (!keepsManual) await assertManualHppAllowed(tx, body, actingUserId);
+  if (editKeepsValue({ ...stored, costs: storedCosts }, { body, txDate, warehouseId: productionWarehouseId })) {
+    await tx.productionRun.update({
+      where: { id: runId },
+      data: { ...runHeaderData(body), ...(oldRun.hppManualOverride ? { hppOverrideReason: body.hppOverrideReason?.trim() || null } : {}) },
+    });
     await clearProductionRunHeaderDetails(tx, runId);
     await persistProductionRunHeaderDetails(tx, runId, body, {
       inputQty: sumQty(body.inputs),
@@ -175,19 +190,6 @@ export async function editProductionRunInTx(
     revision: true,
   });
 
-  if (costing.clampedNegativeNumerator) {
-    logger.warn(
-      {
-        runId,
-        totalMaterialCost: costing.totalMaterialCost.toString(),
-        totalCostInputSide: costing.totalCostInputSide.toString(),
-        totalCostOutputSide: costing.totalCostOutputSide.toString(),
-        totalByproductValue: costing.totalByproductValue.toString(),
-      },
-      'Edit: loaded HPP numerator negative (by-product NRV > total cost) — clamped to 0',
-    );
-  }
-
   await persistProductionRunDetails(tx, runId, { body, warehouseId: productionWarehouseId, costedInputs, costing });
   await recordAdhocCostAudit(tx, { run: { id: runId, runNumber: oldRun.runNumber }, actingUserId, lines: conversion.adhoc });
 
@@ -203,30 +205,28 @@ function loadEditedRun(tx: Tx, runId: string) {
   });
 }
 
-/** runValueUnchanged against the stored lines, cost lines and HPP override of the run. */
-async function editKeepsValue(
-  tx: Tx,
-  runId: string,
-  oldRun: { date: Date; hppManualOverride: boolean; computedHpp: Prisma.Decimal | null },
-  costs: RunValueSnapshot['costs'],
-  next: { body: SubmitProductionRunInput; txDate: Date; warehouseId: string },
-): Promise<boolean> {
-  const lines = await tx.productionRunItem.findMany({
+/** The stored lines runValueUnchanged and manualValuationUnchanged compare against. */
+function loadValueLines(tx: Tx, runId: string): Promise<RunValueSnapshot['lines']> {
+  return tx.productionRunItem.findMany({
     where: { productionRunId: runId },
     select: {
       itemId: true, lineType: true, quantity: true, unitPrice: true, isByProduct: true,
       priceIsManual: true, sourceMovementId: true, warehouseId: true,
     },
   });
-  return runValueUnchanged(
-    { date: oldRun.date, lines, costs, hppManualOverride: oldRun.hppManualOverride, computedHpp: oldRun.computedHpp },
-    {
-      date: next.txDate,
-      warehouseId: next.warehouseId,
-      inputs: next.body.inputs,
-      outputs: next.body.outputs,
-      costs: next.body.costs,
-      hppOverride: next.body.hppOverride,
-    },
-  );
+}
+
+/** runValueUnchanged against the stored lines, cost lines and HPP override of the run. */
+function editKeepsValue(
+  stored: RunValueSnapshot,
+  next: { body: SubmitProductionRunInput; txDate: Date; warehouseId: string },
+): boolean {
+  return runValueUnchanged(stored, {
+    date: next.txDate,
+    warehouseId: next.warehouseId,
+    inputs: next.body.inputs,
+    outputs: next.body.outputs,
+    costs: next.body.costs,
+    hppOverride: next.body.hppOverride,
+  });
 }

@@ -8,7 +8,7 @@ import { SYSTEM_ACCOUNT_ROLES, type SystemAccountRole } from '../../types/system
 type Tx = Prisma.TransactionClient;
 
 /**
- * Posting accounts for COGS, sales returns and the production conversion credit. All three come
+ * Posting accounts for COGS, sales returns and the production difference lines. All of them come
  * from the system account mapping (read through `tx`); no account number is hardcoded, so an
  * accountant who remaps a role sees the next posting follow it. An unmapped role throws
  * ACCOUNT_MAPPING_MISSING (400) instead of falling back to another account. A mapped account that
@@ -38,37 +38,51 @@ export function productionConversionAccount(tx: Tx): Promise<MappedAccount> {
   return postableMappedAccount(tx, 'PRODUCTION_CONVERSION');
 }
 
+export function productionVarianceAccount(tx: Tx): Promise<MappedAccount> {
+  return postableMappedAccount(tx, 'PRODUCTION_VARIANCE');
+}
+
 export interface ProductionDiffSplit {
-  /** Credit to the PRODUCTION_CONVERSION account (conversion cost absorbed into inventory). */
+  /** CR PRODUCTION_CONVERSION: always the full conversion cost total (PSAK 14, E6-R7). */
   toConversion: number;
-  /** Remainder of a positive difference, credited to the COGS account. */
+  /** DR PRODUCTION_VARIANCE: the cost a manual HPP or typed main price left out of the outputs. */
+  toVariance: number;
+  /** CR COGS: a positive rest (rounding, until E6-PR11 moves it to the rounding account). */
   toCogs: number;
+  /** DR COGS: a negative rest (rounding, or a loss: outputs valued below the cost with no manual price). */
+  loss: number;
 }
 
 /**
- * Splits a positive output-minus-input value difference: up to the conversion cost goes to the
- * conversion account (PSAK 14), the remainder to COGS. A non-positive difference is a production
- * loss, handled by the caller as a COGS debit.
+ * Splits a run's value difference (Σ output − Σ input, 2 dp) into journal lines. The conversion cost
+ * total is credited in full, the variance (>= 0, the shortfall a manual valuation left) is debited to
+ * PRODUCTION_VARIANCE, and what is left (diff − conversion + variance) goes to COGS: a credit when
+ * positive, a debit when negative. With the costing caps in place the rest is rounding, or a loss
+ * on a run without a main output.
  */
-export function splitProductionDiff(diff: number, conversionCost: number): ProductionDiffSplit {
-  if (!(diff > 0)) return { toConversion: 0, toCogs: 0 };
-  const toConversion = Math.min(diff, Math.max(conversionCost, 0));
-  const toCogs = new Decimal(diff).minus(toConversion).toDecimalPlaces(2).toNumber();
-  return { toConversion, toCogs };
+export function splitProductionDiff(diff: number, conversionCost: number, variance = 0): ProductionDiffSplit {
+  const toConversion = Math.max(conversionCost, 0);
+  const toVariance = Math.max(variance, 0);
+  const rest = new Decimal(diff).minus(toConversion).plus(toVariance).toDecimalPlaces(2).toNumber();
+  return { toConversion, toVariance, toCogs: rest > 0 ? rest : 0, loss: rest < 0 ? -rest : 0 };
 }
 
 export interface ProductionDiffAccounts {
-  cogs: MappedAccount;
+  cogs: MappedAccount | null;
   conversion: MappedAccount | null;
+  variance: MappedAccount | null;
 }
 
 /**
- * Accounts a production run needs for its value difference. COGS is always required. The
- * conversion account is required only for a gain (diff > 0): a run with a gain and no
- * PRODUCTION_CONVERSION mapping fails with a clear error, never posts the whole gain to COGS.
+ * Accounts a production run's difference lines need, each only when its line is there: COGS for a
+ * rest, PRODUCTION_CONVERSION for a conversion credit, PRODUCTION_VARIANCE for a variance (owner
+ * decision step 6 #13: the accountant maps it; a run without a variance never needs it). A missing
+ * mapping fails with a clear error, never moves the amount to another account.
  */
-export async function productionDiffAccounts(tx: Tx, diff: number): Promise<ProductionDiffAccounts> {
-  const cogs = await cogsAccountFor(tx);
-  if (!(diff > 0)) return { cogs, conversion: null };
-  return { cogs, conversion: await productionConversionAccount(tx) };
+export async function productionDiffAccounts(tx: Tx, split: ProductionDiffSplit): Promise<ProductionDiffAccounts> {
+  return {
+    cogs: split.toCogs > 0 || split.loss > 0 ? await cogsAccountFor(tx) : null,
+    conversion: split.toConversion > 0 ? await productionConversionAccount(tx) : null,
+    variance: split.toVariance > 0 ? await productionVarianceAccount(tx) : null,
+  };
 }

@@ -89,7 +89,7 @@ d('editProductionRunInTx — single input / single output', () => {
             date: new Date().toISOString().slice(0, 10),
             warehouseId,
             inputs: [{ itemId: inputItem.id, quantity: 60 }],
-            outputs: [{ itemId: outputItem.id, quantity: 50, unitPrice: 11_000 }],
+            outputs: [{ itemId: outputItem.id, quantity: 50 }],
           },
           userId,
         );
@@ -110,7 +110,7 @@ d('editProductionRunInTx — single input / single output', () => {
             date: new Date().toISOString().slice(0, 10),
             warehouseId,
             inputs: [{ itemId: inputItem.id, quantity: 80 }],
-            outputs: [{ itemId: outputItem.id, quantity: 70, unitPrice: 12_000 }],
+            outputs: [{ itemId: outputItem.id, quantity: 70 }],
           },
           userId,
         );
@@ -182,7 +182,7 @@ d('editProductionRunInTx — single input / single output', () => {
             date: new Date().toISOString().slice(0, 10),
             warehouseId,
             inputs: [{ itemId: inputItem.id, quantity: 10 }],
-            outputs: [{ itemId: outputItem.id, quantity: 8, unitPrice: 1500 }],
+            outputs: [{ itemId: outputItem.id, quantity: 8 }],
           },
           userId,
         );
@@ -202,7 +202,7 @@ d('editProductionRunInTx — single input / single output', () => {
               date: new Date().toISOString().slice(0, 10),
               warehouseId,
               inputs: [{ itemId: inputItem.id, quantity: 5 }],
-              outputs: [{ itemId: outputItem.id, quantity: 4, unitPrice: 1500 }],
+              outputs: [{ itemId: outputItem.id, quantity: 4 }],
             },
             userId,
           ),

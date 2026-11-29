@@ -14,10 +14,29 @@ import { toKg } from '../../utils/massUnits';
  * Conversion cost bases and the yield are in kg (E6-R5): every line converts its item's unit with
  * toKg (kg, ton, kuintal); a line in another unit (karung, pcs, sak) stays out of both. The raw
  * quantity sums stay for OEE and the HPP per unit of main output.
+ *
+ * Caps (E6-R7, owner decision step 6 #13): the outputs never carry more than the run cost. By-product
+ * NRV above the total cost, an HPP override above the computed HPP, and typed main output prices
+ * whose total exceeds the cost less the NRV are refused; what a manual valuation leaves below the
+ * cost is the variance, debited to PRODUCTION_VARIANCE. The right and the reason a manual valuation
+ * needs are checked by the caller (productionCostContext.ts assertManualHppAllowed).
  */
 
 /** Error code (400): a per-quantity conversion cost has no line in a mass unit to charge. */
 export const PRODUCTION_BASIS_NO_MASS = 'PRODUCTION_BASIS_NO_MASS';
+
+/** Error code (400): an HPP override above the HPP computed from the run's cost. */
+export const PRODUCTION_HPP_ABOVE_COST = 'PRODUCTION_HPP_ABOVE_COST';
+/** Error code (400): typed main output prices worth more than the run cost less the by-product NRV. */
+export const PRODUCTION_PRICE_ABOVE_COST = 'PRODUCTION_PRICE_ABOVE_COST';
+/** Error code (400): by-product NRV above the run's total cost (no toll milling yet, owner decision #13). */
+export const PRODUCTION_NRV_ABOVE_COST = 'PRODUCTION_NRV_ABOVE_COST';
+
+/**
+ * Half a cent per unit: a manual price typed at the computed HPP rounded to cents still passes. What
+ * that rounding puts above the cost is a rounding rest of the journal (COGS), never a variance.
+ */
+export const MANUAL_PRICE_TOLERANCE = new Decimal('0.005');
 
 /** The item unit of a line, as stored on the item master (free text). */
 export interface CostingLineUnit {
@@ -98,11 +117,13 @@ export interface ProductionJournalPlan {
   inputCredits: JournalPlanLine[];
   /** DR per output, at its received value. */
   outputDebits: JournalPlanLine[];
-  /** CR PRODUCTION_CONVERSION: a positive difference up to the conversion cost total. */
+  /** CR PRODUCTION_CONVERSION: the full conversion cost total. */
   toConversion: number;
-  /** CR COGS: the rest of a positive difference. */
+  /** DR PRODUCTION_VARIANCE: the cost a manual HPP or typed main price left out of the main outputs. */
+  toVariance: number;
+  /** CR COGS: a positive rounding rest. */
   toCogs: number;
-  /** DR COGS: a negative difference (production loss). */
+  /** DR COGS: a negative rest (rounding, or a loss on a run without a main output). */
   loss: number;
 }
 
@@ -126,9 +147,10 @@ export interface ProductionCosting {
   totalByproductValue: Decimal;
   /** Loaded HPP per unit of main output (UNIT_COST_DP); null when not overridden and no main output qty. */
   computedHpp: Decimal | null;
+  /** An HPP override was given. */
   hppOverridden: boolean;
-  /** By-product NRV exceeded the total cost, so the HPP was clamped to 0 (the caller logs it). */
-  clampedNegativeNumerator: boolean;
+  /** An override or a typed main output price set the main outputs' value (production_runs.hpp_manual_override). */
+  manualValuation: boolean;
   journalPlan: ProductionJournalPlan;
 }
 
@@ -213,24 +235,81 @@ function resolveCosts(costs: ReadonlyArray<CostingCostLine>, inputKg: Decimal, m
   });
 }
 
-interface LoadedHpp {
-  computedHpp: Decimal | null;
-  hppOverridden: boolean;
-  clampedNegativeNumerator: boolean;
+const fmt = (d: Decimal, dp: number) => d.toFixed(dp);
+
+/** HPP per unit of main output from the cost (UNIT_COST_DP); null without a main output qty. */
+function formulaHppOf(numerator: Decimal, mainOutputQty: Decimal): Decimal | null {
+  return mainOutputQty.gt(0) ? numerator.div(mainOutputQty).toDecimalPlaces(UNIT_COST_DP) : null;
 }
 
 /**
- * Loaded HPP per unit of main output: an override (>= 0) verbatim, else (material + costs −
- * by-product NRV) / main qty. A negative numerator (NRV above total cost) would give a negative
- * HPP and corrupt the main output's WAC and GL, so it is clamped to 0 and flagged.
+ * Loaded HPP per unit of main output: an override (>= 0), at most the computed HPP (within
+ * MANUAL_PRICE_TOLERANCE), else (material + costs − by-product NRV) / main qty. Without a main
+ * output the override has no line to value and is kept as given.
  */
-function loadedHpp(hppOverride: number | null | undefined, numerator: Decimal, mainOutputQty: Decimal): LoadedHpp {
-  if (hppOverride != null && hppOverride >= 0) {
-    return { computedHpp: new Decimal(hppOverride), hppOverridden: true, clampedNegativeNumerator: false };
+function loadedHpp(hppOverride: number | null | undefined, formulaHpp: Decimal | null): Decimal | null {
+  if (hppOverride == null || hppOverride < 0) return formulaHpp;
+  const override = new Decimal(hppOverride);
+  if (formulaHpp && override.gt(formulaHpp.plus(MANUAL_PRICE_TOLERANCE))) {
+    throw new BusinessError(
+      `HPP manual ${fmt(override, 2)} melebihi HPP hitungan sistem ${fmt(formulaHpp, 2)} per satuan hasil utama. HPP manual hanya boleh sama atau lebih rendah dari hitungan.`,
+      PRODUCTION_HPP_ABOVE_COST,
+    );
   }
-  if (!mainOutputQty.gt(0)) return { computedHpp: null, hppOverridden: false, clampedNegativeNumerator: false };
-  if (numerator.lt(0)) return { computedHpp: ZERO, hppOverridden: false, clampedNegativeNumerator: true };
-  return { computedHpp: numerator.div(mainOutputQty).toDecimalPlaces(UNIT_COST_DP), hppOverridden: false, clampedNegativeNumerator: false };
+  return override;
+}
+
+/** By-product NRV may carry at most the total cost (owner decision #13: no toll milling run yet). */
+function assertNrvWithinCost(totalByproductValue: Decimal, totalCost: Decimal): void {
+  if (!totalByproductValue.gt(totalCost)) return;
+  throw new BusinessError(
+    `Nilai produk samping (NRV) ${fmt(totalByproductValue, 2)} melebihi total biaya produksi ${fmt(totalCost, 2)}. Turunkan NRV produk samping.`,
+    PRODUCTION_NRV_ABOVE_COST,
+  );
+}
+
+/** A main output line whose price was typed (> 0), not left to the back-fill. */
+export function isTypedMainPrice(o: Pick<CostingOutputLine, 'unitPrice' | 'isByProduct'>): boolean {
+  return !o.isByProduct && o.unitPrice != null && o.unitPrice > 0;
+}
+const isTyped = isTypedMainPrice;
+
+/** The run's main outputs are valued by hand: an HPP override, or a typed main output price. */
+export function hasManualValuation(body: {
+  hppOverride?: number | null;
+  outputs: ReadonlyArray<Pick<CostingOutputLine, 'unitPrice' | 'isByProduct'>>;
+}): boolean {
+  return (body.hppOverride != null && body.hppOverride >= 0) || body.outputs.some(isTypedMainPrice);
+}
+
+/**
+ * The variance of the main outputs: their value at the computed HPP (line by line, as the back-fill
+ * rounds it) less the value they enter stock at. Typed prices may split the cost between outputs
+ * unevenly, but their total may not exceed it (PRODUCTION_PRICE_ABOVE_COST); the half-cent tolerance
+ * per unit priced by hand is rounding. Zero without a manual valuation.
+ */
+function mainOutputVariance(
+  outputs: ReadonlyArray<CostingOutputLine>,
+  lines: ReadonlyArray<CostedOutputLine>,
+  formulaHpp: Decimal | null,
+  overridden: boolean,
+): Decimal {
+  const main = outputs.map((o, i) => ({ o, line: lines[i]! })).filter(({ o }) => !o.isByProduct);
+  if (!formulaHpp || main.length === 0) return ZERO;
+  const typed = main.some(({ o }) => isTyped(o));
+  if (!typed && !overridden) return ZERO;
+  const atCost = sum(main.map(({ o }) => new Decimal(lineValue(o.quantity, formulaHpp.toNumber()))));
+  const actual = sum(main.map(({ line }) => new Decimal(line.totalValue)));
+  const manualQty = sum(main.filter(({ o }) => overridden || isTyped(o)).map(({ o }) => new Decimal(o.quantity)));
+  const allowed = atCost.plus(manualQty.mul(MANUAL_PRICE_TOLERANCE)).toDecimalPlaces(2);
+  if (typed && actual.gt(allowed)) {
+    throw new BusinessError(
+      `Total nilai hasil utama ${fmt(actual, 2)} melebihi biaya produksi dikurangi NRV produk samping ${fmt(atCost, 2)}. Harga hasil yang diketik hanya boleh sama atau lebih rendah dari hitungan.`,
+      PRODUCTION_PRICE_ABOVE_COST,
+    );
+  }
+  const variance = atCost.minus(actual).toDecimalPlaces(2);
+  return variance.gt(0) ? variance : ZERO;
 }
 
 /** A main output line's kg over the input kg, in percent; null when either side has no kg or above the stored range. */
@@ -269,10 +348,15 @@ function costOutput(o: CostingOutputLine & CostingLineUnit, computedHpp: Decimal
 
 /**
  * Journal plan: CR each input and DR each output at its value (zero-value lines left out); the
- * output-minus-input difference goes up to the conversion cost total to CR PRODUCTION_CONVERSION
- * (PSAK 14), the rest to CR COGS, and a production loss to DR COGS.
+ * conversion cost total CR PRODUCTION_CONVERSION in full (PSAK 14), the variance DR
+ * PRODUCTION_VARIANCE, and the rounding rest (or a loss) to COGS (splitProductionDiff).
  */
-function journalPlanOf(inputLines: CostedInputLine[], outputLines: CostedOutputLine[], conversionTotal: Decimal): ProductionJournalPlan {
+function journalPlanOf(
+  inputLines: CostedInputLine[],
+  outputLines: CostedOutputLine[],
+  conversionTotal: Decimal,
+  variance: Decimal,
+): ProductionJournalPlan {
   const positive = (lines: ReadonlyArray<{ totalValue: number }>): JournalPlanLine[] =>
     lines.flatMap((l, index) => (l.totalValue > 0 ? [{ index, amount: l.totalValue }] : []));
   const inputCredits = positive(inputLines);
@@ -280,8 +364,8 @@ function journalPlanOf(inputLines: CostedInputLine[], outputLines: CostedOutputL
   const totalIn = sum(inputCredits.map((l) => new Decimal(l.amount)));
   const totalOut = sum(outputDebits.map((l) => new Decimal(l.amount)));
   const diff = totalOut.minus(totalIn).toDecimalPlaces(2).toNumber();
-  const { toConversion, toCogs } = splitProductionDiff(diff, conversionTotal.toDecimalPlaces(2).toNumber());
-  return { diff, inputCredits, outputDebits, toConversion, toCogs, loss: diff < 0 ? Math.abs(diff) : 0 };
+  const split = splitProductionDiff(diff, conversionTotal.toDecimalPlaces(2).toNumber(), variance.toNumber());
+  return { diff, inputCredits, outputDebits, ...split };
 }
 
 export function computeProductionCosting(input: ProductionCostingInput): ProductionCosting {
@@ -301,9 +385,13 @@ export function computeProductionCosting(input: ProductionCostingInput): Product
   const totalCostOutputSide = sum(resolvedCosts.filter((c) => c.costSide === 'OutputSide').map((c) => c.totalAmount));
   const totalByproductValue = sum(byProducts.map((o) => new Decimal(o.quantity).mul(new Decimal(o.unitPrice ?? 0))));
 
-  const numerator = totalMaterialCost.plus(totalCostInputSide).plus(totalCostOutputSide).minus(totalByproductValue);
-  const hpp = loadedHpp(input.hppOverride, numerator, mainOutputQtyDec);
-  const outputLines = input.outputs.map((o) => costOutput(o, hpp.computedHpp, basisInputKg));
+  const totalCost = totalMaterialCost.plus(totalCostInputSide).plus(totalCostOutputSide);
+  assertNrvWithinCost(totalByproductValue, totalCost);
+  const formulaHpp = formulaHppOf(totalCost.minus(totalByproductValue), mainOutputQtyDec);
+  const hppOverridden = input.hppOverride != null && input.hppOverride >= 0;
+  const computedHpp = loadedHpp(input.hppOverride, formulaHpp);
+  const outputLines = input.outputs.map((o) => costOutput(o, computedHpp, basisInputKg));
+  const variance = mainOutputVariance(input.outputs, outputLines, formulaHpp, hppOverridden);
 
   return {
     inputLines,
@@ -319,7 +407,9 @@ export function computeProductionCosting(input: ProductionCostingInput): Product
     totalCostInputSide,
     totalCostOutputSide,
     totalByproductValue,
-    ...hpp,
-    journalPlan: journalPlanOf(inputLines, outputLines, totalCostInputSide.plus(totalCostOutputSide)),
+    computedHpp,
+    hppOverridden,
+    manualValuation: hasManualValuation(input),
+    journalPlan: journalPlanOf(inputLines, outputLines, totalCostInputSide.plus(totalCostOutputSide), variance),
   };
 }

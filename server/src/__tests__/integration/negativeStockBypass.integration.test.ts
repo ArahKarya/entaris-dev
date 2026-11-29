@@ -192,7 +192,7 @@ d('production run cancel with the negative-stock bypass', () => {
     const output = await stockItem(tx, warehouseId, 0, 0);
     const run = await submitProductionRunInTx(
       tx,
-      { date: `${Y}-03-10`, warehouseId, inputs: [{ itemId: input.id, quantity: 100 }], outputs: [{ itemId: output.id, quantity: 60, unitPrice: 9_000 }] },
+      { date: `${Y}-03-10`, warehouseId, inputs: [{ itemId: input.id, quantity: 100 }], outputs: [{ itemId: output.id, quantity: 60 }] },
       who.userId,
     );
     if (!run) throw new Error('Production run was not created.');

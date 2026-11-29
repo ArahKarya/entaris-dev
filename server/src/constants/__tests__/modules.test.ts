@@ -31,3 +31,12 @@ describe('production.cost_adhoc capability', () => {
     expect(BACKFILL_CAPS.flatMap((b) => b.caps)).not.toContain('production.cost_adhoc');
   });
 });
+
+// Manual production HPP and typed output prices (owner decision step 6 #13): Admin only.
+describe('production.hpp_override capability', () => {
+  it('is in the catalogue but not a default or backfilled capability of any role', () => {
+    expect(CAPABILITY_KEYS).toContain('production.hpp_override');
+    expect(Object.values(DEFAULT_CAPS).flat()).not.toContain('production.hpp_override');
+    expect(BACKFILL_CAPS.flatMap((b) => b.caps)).not.toContain('production.hpp_override');
+  });
+});

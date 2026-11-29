@@ -4,7 +4,7 @@
  * - COGS mapped to a fixture account and HPP Beras (5.1) inactive: the sales invoice COGS journal
  *   debits the mapped account, never 5.1; the sales return reversal credits it.
  * - SALES_RETURN mapped to a fixture account: the return debits it, not 4.3.
- * - PRODUCTION_CONVERSION unmapped and a production gain: ACCOUNT_MAPPING_MISSING.
+ * - PRODUCTION_CONVERSION unmapped and a run with a conversion cost: ACCOUNT_MAPPING_MISSING.
  * - A database still mapping PRODUCTION_CONVERSION to 6.39: the loose SQL moves it to 5.12 once
  *   (second run changes nothing), a mapping the accountant chose is left alone, and the conversion
  *   cost is then credited to 5.12 by a production run.
@@ -156,8 +156,11 @@ async function codeOf(p: Promise<unknown>): Promise<string | undefined> {
   return 'NO_ERROR';
 }
 
-/** 60 kg in at 10.000, 60 kg out at 20.000 with a 30.000 fixed conversion cost: a gain well over it. */
-async function gainRun(tx: Tx) {
+/**
+ * 60 kg in at 10.000 with a 30.000 fixed conversion cost, 60 kg out back-filled at the cost (630.000): the
+ * conversion is credited in full (E6-R7; a typed price above the cost is refused).
+ */
+async function conversionRun(tx: Tx) {
   const wh = await warehouse(tx);
   const input = await stockedItem(tx, wh.id, 100, 10_000, 'IN');
   const output = await stockedItem(tx, wh.id, 0, 0, 'OUT');
@@ -167,7 +170,7 @@ async function gainRun(tx: Tx) {
       date: `${Y}-03-05`,
       warehouseId: wh.id,
       inputs: [{ itemId: input.id, quantity: 60 }],
-      outputs: [{ itemId: output.id, quantity: 60, unitPrice: 20_000 }],
+      outputs: [{ itemId: output.id, quantity: 60 }],
       costs: [await createCostStandard(tx, { name: 'IT conversion', basis: 'Fixed', rate: 30_000 })],
     } as any,
     userId,
@@ -279,27 +282,27 @@ d('COGS and sales return post to mapped accounts', () => {
 });
 
 d('production conversion posts to the mapped account', () => {
-  it('fails with ACCOUNT_MAPPING_MISSING for a gain when PRODUCTION_CONVERSION is unmapped', async () => {
+  it('fails with ACCOUNT_MAPPING_MISSING for a conversion credit when PRODUCTION_CONVERSION is unmapped', async () => {
     await inRollback(async (tx) => {
       const cogs = await fixtureAccount(tx, 'COGS', 'EXPENSE');
       await mapRole(tx, 'COGS', cogs.id);
       await mapRole(tx, 'PRODUCTION_CONVERSION', null);
-      expect(await codeOf(gainRun(tx))).toBe(ACCOUNT_MAPPING_MISSING);
+      expect(await codeOf(conversionRun(tx))).toBe(ACCOUNT_MAPPING_MISSING);
     });
   });
 
-  it('credits the conversion cost to the mapped account and the rest to COGS', async () => {
+  it('credits the full conversion cost to the mapped account; no COGS rest when the outputs carry the cost', async () => {
     await inRollback(async (tx) => {
       const cogs = await fixtureAccount(tx, 'COGS', 'EXPENSE');
       const conv = await fixtureAccount(tx, 'CONV', 'EXPENSE');
       await mapRole(tx, 'COGS', cogs.id);
       await mapRole(tx, 'PRODUCTION_CONVERSION', conv.id);
-      const run = await gainRun(tx);
+      const run = await conversionRun(tx);
       const convLine = await lineOn(tx, `JV-${run!.runNumber}`, conv.id);
       expect(convLine.credit).toBe(30_000);
       expect(convLine.debit).toBe(0);
       const cogsLine = await lineOn(tx, `JV-${run!.runNumber}`, cogs.id);
-      expect(cogsLine.credit).toBeGreaterThan(0);
+      expect(cogsLine).toMatchObject({ debit: 0, credit: 0 });
     });
   });
 });
@@ -328,7 +331,7 @@ d('production_conversion_mapping loose SQL', () => {
 
       const cogs = await fixtureAccount(tx, 'COGS', 'EXPENSE');
       await mapRole(tx, 'COGS', cogs.id);
-      const run = await gainRun(tx);
+      const run = await conversionRun(tx);
       const line = await lineOn(tx, `JV-${run!.runNumber}`, target.id);
       expect(line.credit).toBe(30_000);
       expect(line.accountIds).not.toContain(legacy.id);
