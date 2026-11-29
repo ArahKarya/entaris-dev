@@ -97,7 +97,7 @@ d('submitProductionRunInTx — single input / single output', () => {
             date: new Date().toISOString().slice(0, 10),
             warehouseId,
             inputs: [{ itemId: inputItem.id, quantity: 60 }],
-            outputs: [{ itemId: outputItem.id, quantity: 50, unitPrice: 11_000 }],
+            outputs: [{ itemId: outputItem.id, quantity: 50 }],
           },
           userId,
         );
@@ -114,10 +114,10 @@ d('submitProductionRunInTx — single input / single output', () => {
         });
         expect(Number(inputStockAfter!.currentStock)).toBe(40);
 
-        // Output stock: 0 + 50 = 50, WAC = 11_000 (only source so far)
+        // Output stock: 0 + 50 = 50 at the loaded HPP 600_000 / 50 = 12_000 (only source so far)
         const outputAfter = await tx.inventoryItem.findUnique({ where: { id: outputItem.id } });
         expect(Number(outputAfter!.currentStock)).toBe(50);
-        expect(Number(outputAfter!.averageCost)).toBe(11_000);
+        expect(Number(outputAfter!.averageCost)).toBe(12_000);
 
         // Stock movements: 1 Out for input, 1 In for output, both tagged.
         const movements = await tx.stockMovement.findMany({
@@ -134,8 +134,7 @@ d('submitProductionRunInTx — single input / single output', () => {
         expect(Number(into!.quantity)).toBe(50);
 
         // JE balanced (DB constraint would have rejected otherwise).
-        // Sum DR (output 50 * 11_000 = 550_000) should equal sum CR
-        // (input 60 * 10_000 = 600_000 + balancing HPP 50_000 DR).
+        // Sum DR (output 50 * 12_000 = 600_000) should equal sum CR (input 60 * 10_000 = 600_000).
         const je = await tx.journalEntry.findUnique({
           where: { entryNumber: `JV-${run!.runNumber}` },
           include: { items: true },
@@ -182,7 +181,7 @@ d('submitProductionRunInTx — single input / single output', () => {
             date: new Date().toISOString().slice(0, 10),
             warehouseId,
             inputs: [{ itemId: inputItem.id, quantity: 100 }], // 100 > 10
-            outputs: [{ itemId: outputItem.id, quantity: 50, unitPrice: 6_000 }],
+            outputs: [{ itemId: outputItem.id, quantity: 50 }],
           },
           userId,
         );

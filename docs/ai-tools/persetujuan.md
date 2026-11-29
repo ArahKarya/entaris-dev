@@ -165,12 +165,14 @@ Untuk produksi yang berasal dari draf (`production_run_drafts`): approve membuat
 - 400 PERIOD_LOCKED: eksekusi ditolak karena tanggal dokumen ada di periode yang dikunci; pengajuan tetap Pending
 - 400 JOURNAL_ALREADY_REVERSED: eksekusi ProductionRunEdit ditolak karena salah satu jurnal run sudah dibalik dengan jurnal lain; periksa/batalkan jurnal pembaliknya dulu, pengajuan tetap Pending
 - 400 MOVEMENT_SOURCE_BATCH_INVALID: eksekusi ProductionRun/ProductionRunEdit ditolak karena batch sumber input ke-N tidak ditemukan, milik item lain, sudah dibatalkan, atau bukan stok masuk; minta pengaju memilih batch masuk aktif item yang sama, pengajuan tetap Pending
-- 400 ACCOUNT_INACTIVE / ACCOUNT_GROUP: eksekusi ProductionRun/ProductionRunEdit ditolak karena akun persediaan item (atau akun INVENTORY bawaan), akun COGS, atau akun PRODUCTION_CONVERSION yang dipakai jurnal tidak aktif atau akun grup; aktifkan akun, ganti akun item, atau petakan peran ke akun detail di Akun Sistem, pengajuan tetap Pending
+- 400 ACCOUNT_INACTIVE / ACCOUNT_GROUP: eksekusi ProductionRun/ProductionRunEdit ditolak karena akun persediaan item (atau akun INVENTORY bawaan), akun COGS, akun PRODUCTION_CONVERSION, atau akun PRODUCTION_VARIANCE yang dipakai jurnal tidak aktif atau akun grup; aktifkan akun, ganti akun item, atau petakan peran ke akun detail di Akun Sistem, pengajuan tetap Pending
 - 400 PRODUCTION_OUTPUT_USED: eksekusi ProductionRunEdit ditolak karena output run itu sudah dipilih sebagai batch dokumen lain yang aktif (pesan menyebut nomornya); batalkan dokumen itu dulu, pengajuan tetap Pending
 - 409 TRUE_UP_PRE_BASELINE / TRUE_UP_UNEXPLAINED: eksekusi ProductionRunEdit ditolak karena koreksi nilai persediaan pembalikan run tidak bisa dihitung otomatis (gerakan dari sebelum buku nilai, atau riwayat stok tidak menjelaskan stoknya); koreksi lewat jurnal manual akuntan, pengajuan tetap Pending
 - 409 REVERSAL_NEEDS_TRUE_UP: eksekusi ProductionRunEdit ditolak karena penyelesaian HPP menyusul lama (antrean COGS backfill) yang dipicu run itu tidak bisa dibalik otomatis; koreksi lewat jurnal akuntan, pengajuan tetap Pending
 - 400 PRODUCTION_COST_STANDARD_INVALID: eksekusi ProductionRun/ProductionRunEdit ditolak karena standar biaya di baris biaya sudah tidak aktif, pindah gudang, atau tidak cocok item run; minta pengaju memperbaiki baris biaya, pengajuan tetap Pending
 - 403 PRODUCTION_COST_ADHOC_FORBIDDEN: eksekusi ProductionRun/ProductionRunEdit dengan baris biaya tanpa standar (ad-hoc) butuh capability production.cost_adhoc pada PENYETUJU (bukan pengaju); pengajuan tetap Pending
+- 400 PRODUCTION_HPP_ABOVE_COST / PRODUCTION_PRICE_ABOVE_COST / PRODUCTION_NRV_ABOVE_COST / PRODUCTION_HPP_REASON_REQUIRED: eksekusi ProductionRun/ProductionRunEdit ditolak karena HPP manual, harga output utama, atau NRV produk samping melebihi biaya, atau tanpa alasan; pengajuan tetap Pending
+- 403 PRODUCTION_HPP_OVERRIDE_FORBIDDEN: eksekusi ProductionRun/ProductionRunEdit dengan HPP manual atau harga output utama diketik butuh capability production.hpp_override pada PENYETUJU (bukan pengaju); pengajuan tetap Pending
 
 **Tool terkait:** [`appr_request_get`](#appr_request_get), [`appr_reject`](#appr_reject), [`appr_request_revision`](#appr_request_revision)
 
@@ -613,6 +615,7 @@ Untuk produksi yang berasal dari draf (`production_run_drafts`): approve membuat
 - 403 NEGATIVE_STOCK_FORBIDDEN: payload ProductionRun meminta bypass stok minus (allowNegativeStock) tanpa capability inventory.negative_stock; status tetap Perlu Revisi
 - 409 STALE_STATUS: pengajuan berubah status sejak dibaca (diajukan ulang/diputuskan bersamaan); tidak ada perubahan
 - 400 PRODUCTION_COST_STANDARD_INVALID / 403 PRODUCTION_COST_ADHOC_FORBIDDEN: payload ProductionRun memuat standar biaya yang tidak valid, atau baris biaya ad-hoc tanpa capability production.cost_adhoc pada pengaju ulang; status tetap Perlu Revisi
+- 400 PRODUCTION_HPP_REASON_REQUIRED / 403 PRODUCTION_HPP_OVERRIDE_FORBIDDEN: payload ProductionRun memuat HPP manual atau harga output utama diketik tanpa alasan, atau tanpa capability production.hpp_override pada pengaju ulang; status tetap Perlu Revisi
 
 **Tool terkait:** [`appr_request_get`](#appr_request_get), [`appr_request_revision`](#appr_request_revision)
 

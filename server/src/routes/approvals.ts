@@ -8,7 +8,7 @@ import { buildApprovalComparison, isEditDocumentType, findPendingForTarget } fro
 import { loadApprovalLookups } from '../services/approvalContextLookups';
 import { parseApprovalCheckQuery } from '../utils/approvalCheckQuery';
 import { applyResubmit, productionRunResubmitAllowed, productionRunResubmitCostError, resubmitAmount } from '../services/approvalResubmit';
-import { PRODUCTION_COST_ADHOC_FORBIDDEN } from '../services/production/productionCostContext';
+import { PRODUCTION_COST_ADHOC_FORBIDDEN, PRODUCTION_HPP_OVERRIDE_FORBIDDEN } from '../services/production/productionCostContext';
 import { negativeStockForbiddenBody } from '../utils/negativeStockGate';
 import { purchaseInvoiceTotalsView } from '../services/purchaseInvoiceCalc';
 import { CreatePurchaseInvoiceBaseSchema } from '../utils/schemas';
@@ -285,10 +285,11 @@ router.post('/requests', async (req: AuthRequest, res) => {
 
 // HTTP status of a failed decision: 409 when another decision got there first (STALE_STATUS) or
 // still holds the request (APPROVAL_BUSY); 403 when the approver lacks a right the document needs
-// (an ad-hoc production cost line, PRODUCTION_COST_ADHOC_FORBIDDEN); every other failure,
+// (an ad-hoc production cost line, PRODUCTION_COST_ADHOC_FORBIDDEN; a manual production HPP or typed
+// output price, PRODUCTION_HPP_OVERRIDE_FORBIDDEN); every other failure,
 // PERIOD_LOCKED included, stays 400.
 function decisionStatus(code: string | undefined): 400 | 403 | 409 {
-  if (code === PRODUCTION_COST_ADHOC_FORBIDDEN) return 403;
+  if (code === PRODUCTION_COST_ADHOC_FORBIDDEN || code === PRODUCTION_HPP_OVERRIDE_FORBIDDEN) return 403;
   return code === STALE_STATUS || code === APPROVAL_BUSY ? 409 : 400;
 }
 

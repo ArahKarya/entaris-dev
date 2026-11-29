@@ -62,6 +62,13 @@ describe.each(DECISIONS)('POST %s', (path, action) => {
     expect(res).toEqual({ status: 403, body: { error, code: 'PRODUCTION_COST_ADHOC_FORBIDDEN' } });
   });
 
+  it('PRODUCTION_HPP_OVERRIDE_FORBIDDEN (the approver lacks production.hpp_override) → 403', async () => {
+    const error = 'HPP manual atau harga hasil yang diketik butuh hak Ubah HPP produksi. Kosongkan HPP manual dan harga hasil utama agar dihitung sistem.';
+    decide.mockResolvedValue({ ok: false, error, code: 'PRODUCTION_HPP_OVERRIDE_FORBIDDEN' });
+    const res = await callRoute(approvalsRouter, 'post', path, { params: { id: 'req-1' }, ...actor });
+    expect(res).toEqual({ status: 403, body: { error, code: 'PRODUCTION_HPP_OVERRIDE_FORBIDDEN' } });
+  });
+
   it('a failure without a code stays 400', async () => {
     decide.mockResolvedValue({ ok: false, error: 'Alasan revisi wajib diisi.' });
     const res = await callRoute(approvalsRouter, 'post', path, { params: { id: 'req-1' }, ...actor });

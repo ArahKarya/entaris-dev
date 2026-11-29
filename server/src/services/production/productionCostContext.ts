@@ -6,7 +6,7 @@ import { assertStockAvailable, STOCK_INSUFFICIENT } from '../inventory/stockLock
 import { hasCap } from '../permissionService';
 import { costLineKey, type CostKeyLine } from '../productionRunLines';
 import { resolveWarehouseId } from '../../utils/warehouseStock';
-import type { CostingCostLine } from './productionCosting';
+import { hasManualValuation, type CostingCostLine, type CostingOutputLine } from './productionCosting';
 
 type Tx = Prisma.TransactionClient;
 
@@ -19,9 +19,10 @@ type Tx = Prisma.TransactionClient;
  * call it once, under lockProductionStockInTx and at the point where the stock they check is current
  * (edit: after its old movements are reversed).
  *
- * resolveConversionCosts (E6-R6) locks the conversion cost rates to the master standards: every path
- * that posts or queues a run calls it with the user whose right counts (submit/edit: the poster,
- * approve: the approver, queue: the sender).
+ * resolveConversionCosts (E6-R6) locks the conversion cost rates to the master standards, and
+ * assertManualHppAllowed (E6-R7) holds a manual HPP or typed main price to its reason and right:
+ * every path that posts or queues a run calls both with the user whose right counts (submit/edit:
+ * the poster, approve: the approver, queue: the sender).
  */
 
 export interface ContextInputLine {
@@ -267,7 +268,7 @@ export async function resolveConversionCosts(
         rate: Number(s.defaultRate),
       });
     } else {
-      mayAdhoc ??= await actingUserMayAdhoc(db, scope.actingUserId);
+      mayAdhoc ??= await actingUserHasCap(db, scope.actingUserId, PRODUCTION_COST_ADHOC_CAP);
       if (!mayAdhoc) {
         throw new BusinessError(
           `Baris biaya '${c.description}' tanpa standar biaya butuh hak Biaya produksi ad-hoc. Pilih standar biaya dari master.`,
@@ -282,9 +283,9 @@ export async function resolveConversionCosts(
   return { costs: out, adhoc };
 }
 
-async function actingUserMayAdhoc(db: CostDb, userId: string): Promise<boolean> {
+async function actingUserHasCap(db: Pick<Tx, 'user'>, userId: string, capability: string): Promise<boolean> {
   const user = await db.user.findUnique({ where: { id: userId }, select: { role: true, isActive: true } });
-  return !!user && user.isActive && (await hasCap(user.role, PRODUCTION_COST_ADHOC_CAP));
+  return !!user && user.isActive && (await hasCap(user.role, capability));
 }
 
 /** A payload's lines, as the cost scope reads them. */
@@ -311,4 +312,44 @@ export async function resolveRunConversionCosts(
     mainOutputItemIds: body.outputs.filter((o) => !o.isByProduct).map((o) => o.itemId),
     ...actor,
   });
+}
+
+// ---------------------------------------------------------------------------------------------
+// Manual HPP and typed main output prices (E6-R7, owner decision #13)
+// ---------------------------------------------------------------------------------------------
+
+/** Error code (400): a manual HPP or typed main price without a reason of HPP_REASON_MIN_LENGTH characters. */
+export const PRODUCTION_HPP_REASON_REQUIRED = 'PRODUCTION_HPP_REASON_REQUIRED';
+/** Error code (403): a manual HPP or typed main price, and the acting user lacks production.hpp_override. */
+export const PRODUCTION_HPP_OVERRIDE_FORBIDDEN = 'PRODUCTION_HPP_OVERRIDE_FORBIDDEN';
+/** Capability for a manual HPP or a typed main output price (Admin by default). */
+export const PRODUCTION_HPP_OVERRIDE_CAP = 'production.hpp_override';
+export const HPP_REASON_MIN_LENGTH = 10;
+
+export interface ManualHppBody {
+  hppOverride?: number | null;
+  hppOverrideReason?: string | null;
+  outputs: ReadonlyArray<Pick<CostingOutputLine, 'unitPrice' | 'isByProduct'>>;
+}
+
+/**
+ * A run whose main outputs are valued by hand (hasManualValuation) needs a reason of at least
+ * HPP_REASON_MIN_LENGTH characters (400) and the acting user's production.hpp_override (403). The cap
+ * itself (at most the computed cost) is computeProductionCosting's. Read-only; no-op otherwise.
+ */
+export async function assertManualHppAllowed(db: Pick<Tx, 'user'>, body: ManualHppBody, actingUserId: string): Promise<void> {
+  if (!hasManualValuation(body)) return;
+  if ((body.hppOverrideReason?.trim().length ?? 0) < HPP_REASON_MIN_LENGTH) {
+    throw new BusinessError(
+      'HPP manual atau harga hasil yang diketik wajib disertai alasan (minimal 10 karakter).',
+      PRODUCTION_HPP_REASON_REQUIRED,
+    );
+  }
+  if (!(await actingUserHasCap(db, actingUserId, PRODUCTION_HPP_OVERRIDE_CAP))) {
+    throw new BusinessError(
+      'HPP manual atau harga hasil yang diketik butuh hak Ubah HPP produksi. Kosongkan HPP manual dan harga hasil utama agar dihitung sistem.',
+      PRODUCTION_HPP_OVERRIDE_FORBIDDEN,
+      403,
+    );
+  }
 }

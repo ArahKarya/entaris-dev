@@ -25,6 +25,8 @@ import {
   worldDate,
   movementsOf,
   assertBalancesMatchAle,
+  hppOverrideActor,
+  HPP_REASON,
   type ProductionWorld,
 } from '../helpers/productionFixture';
 import { assertLedgerInvariant } from '../helpers/ledgerInvariant';
@@ -117,17 +119,21 @@ d('production price_is_manual (E6-R8)', () => {
   it('keeps a typed price through an edit and flags it manual', async () => {
     await inWorld(async (tx, w) => {
       await seedWorldStock(tx, w, 'gkp', 2000, 6000);
+      // A typed price at most the computed HPP (E6-R7), with its reason and right.
       const run = (await submitProductionRunInTx(tx, body(w, {
-        outputs: [{ itemId: w.items.beras.id, quantity: 600, unitPrice: 12000 }],
-      }), w.userId))!;
+        outputs: [{ itemId: w.items.beras.id, quantity: 600, unitPrice: 9000 }],
+        hppOverrideReason: HPP_REASON,
+      }), w.userId, await hppOverrideActor(tx)))!;
       expect((await outputLines(tx, run.id))[0]!.priceIsManual).toBe(true);
 
+      // Re-costing a typed price moves its variance: the reason and right again (E6-R7).
       await editProductionRunInTx(tx, run.id, body(w, {
         inputs: [{ itemId: w.items.gkp.id, quantity: 1100 }],
-        outputs: [{ itemId: w.items.beras.id, quantity: 600, unitPrice: 12000 }],
-      }), w.userId);
+        outputs: [{ itemId: w.items.beras.id, quantity: 600, unitPrice: 9000 }],
+        hppOverrideReason: HPP_REASON,
+      }), w.userId, await hppOverrideActor(tx));
       const [line] = await outputLines(tx, run.id);
-      expect(Number(line!.unitPrice)).toBe(12000);
+      expect(Number(line!.unitPrice)).toBe(9000);
       expect(line!.priceIsManual).toBe(true);
     });
   });
@@ -156,7 +162,7 @@ d('production price_is_manual (E6-R8)', () => {
         { itemId: w.items.beras.id, quantity: 200, ...(price2 ? { unitPrice: price2 } : {}) },
         { itemId: w.items.beras.id, quantity: 200 },
       ];
-      const run = (await submitProductionRunInTx(tx, body(w, { outputs: three(15000) }), w.userId))!;
+      const run = (await submitProductionRunInTx(tx, body(w, { outputs: three(9000), hppOverrideReason: HPP_REASON }), w.userId, await hppOverrideActor(tx)))!;
       expect((await outputLines(tx, run.id)).map((l) => l.priceIsManual).sort()).toEqual([false, false, true]);
 
       // The second line carries its typed price, the others the old back-filled HPP.
@@ -164,11 +170,12 @@ d('production price_is_manual (E6-R8)', () => {
       const lines = await outputLines(tx, run.id);
       const typedIdx = lines.findIndex((l) => l.priceIsManual);
       const sent = lines.map((l) => ({ itemId: l.itemId, quantity: Number(l.quantity), unitPrice: Number(l.unitPrice) }));
-      expect(sent[typedIdx]!.unitPrice).toBe(15000);
+      expect(sent[typedIdx]!.unitPrice).toBe(9000);
       await editProductionRunInTx(tx, run.id, body(w, {
         inputs: [{ itemId: w.items.gkp.id, quantity: 1100 }],
         outputs: sent,
-      }), w.userId);
+        hppOverrideReason: HPP_REASON,
+      }), w.userId, await hppOverrideActor(tx));
       const after = await outputLines(tx, run.id);
       expect(after.filter((l) => l.priceIsManual)).toHaveLength(1);
       const newHpp = Number((await tx.productionRun.findUniqueOrThrow({ where: { id: run.id } })).computedHpp);
@@ -180,13 +187,15 @@ d('production price_is_manual (E6-R8)', () => {
   it('refills a back-filled price when the HPP override changes on edit', async () => {
     await inWorld(async (tx, w) => {
       await seedWorldStock(tx, w, 'gkp', 2000, 6000);
-      const run = (await submitProductionRunInTx(tx, body(w, { hppOverride: 10000 }), w.userId))!;
+      const actor = await hppOverrideActor(tx);
+      const run = (await submitProductionRunInTx(tx, body(w, { hppOverride: 10000, hppOverrideReason: HPP_REASON }), w.userId, actor))!;
       const [first] = await outputLines(tx, run.id);
       expect(first!.priceIsManual).toBe(false);
       await editProductionRunInTx(tx, run.id, body(w, {
         hppOverride: 9000,
+        hppOverrideReason: HPP_REASON,
         outputs: [{ itemId: w.items.beras.id, quantity: 600, unitPrice: Number(first!.unitPrice) }],
-      }), w.userId);
+      }), w.userId, actor);
       const [line] = await outputLines(tx, run.id);
       expect(Number(line!.unitPrice)).toBe(9000);
       const mv = (await movementsOf(tx, run.id, { activeOnly: true })).find((m) => m.itemId === w.items.beras.id)!;
@@ -200,18 +209,20 @@ d('production price_is_manual (E6-R8)', () => {
       const run = (await submitProductionRunInTx(tx, body(w, {
         outputs: [
           { itemId: w.items.beras.id, quantity: 200 },
-          { itemId: w.items.beras.id, quantity: 200, unitPrice: 15000 },
+          { itemId: w.items.beras.id, quantity: 200, unitPrice: 9000 },
           { itemId: w.items.beras.id, quantity: 200 },
         ],
-      }), w.userId))!;
+        hppOverrideReason: HPP_REASON,
+      }), w.userId, await hppOverrideActor(tx)))!;
       const lines = await outputLines(tx, run.id);
       const sent = lines.map((l) => ({ itemId: l.itemId, quantity: Number(l.quantity), unitPrice: Number(l.unitPrice) }));
       await editProductionRunInTx(tx, run.id, body(w, {
         inputs: [{ itemId: w.items.gkp.id, quantity: 1100 }],
         outputs: sent,
-      }), w.userId);
+        hppOverrideReason: HPP_REASON,
+      }), w.userId, await hppOverrideActor(tx));
       const after = await outputLines(tx, run.id);
-      expect(after.filter((l) => l.priceIsManual).map((l) => Number(l.unitPrice))).toEqual([15000]);
+      expect(after.filter((l) => l.priceIsManual).map((l) => Number(l.unitPrice))).toEqual([9000]);
     });
   });
 

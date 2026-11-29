@@ -33,7 +33,8 @@ import type { CostedInput } from './productionCostContext';
  * (E3-R6, PR-6.4e) in a fixed order: every input out through postOutbound (the ledger decides its
  * value), the actual values into computeProductionCosting, every output in through postInbound at its
  * line value (a by-product at NRV 0 included: it dilutes the average), then the journal of the same
- * amounts; the rounding rest of the plan goes to COGS. Reversal takes every row back at its own
+ * amounts: the conversion total CR PRODUCTION_CONVERSION, a manual valuation's variance DR
+ * PRODUCTION_VARIANCE (E6-R7), the rounding rest to COGS. Reversal takes every row back at its own
  * value (reverseDocumentMovements) with the value true-up of a cancel (E6-R10, PR-6.12).
  *
  * Lock order (services/inventory/stockLocks.ts): the run (submit: its PR number; edit: the run row;
@@ -253,10 +254,12 @@ export interface ProductionAccounts {
   inputs: string[];
   /** Account per output line (same order). */
   outputs: string[];
-  /** COGS, needed whenever the plan has a difference. */
+  /** COGS, needed only for a rounding rest or a loss. */
   cogsId: string | null;
-  /** PRODUCTION_CONVERSION, needed only for a gain. */
+  /** PRODUCTION_CONVERSION, needed only for a conversion credit. */
   conversionId: string | null;
+  /** PRODUCTION_VARIANCE, needed only for a variance. */
+  varianceId: string | null;
 }
 
 /** Accounts the run's journal posts to. The account rule itself is postJournal's (DOCUMENT_RULE). */
@@ -271,18 +274,20 @@ export async function resolveProductionAccounts(
 ): Promise<ProductionAccounts> {
   const defaultInventoryId = (await systemAccounts.getAccount('INVENTORY')).id;
   const accountOf = (line: { itemId: string }) => args.itemMap.get(line.itemId)?.accountId || defaultInventoryId;
-  const diff = args.plan.diff === 0 ? null : await productionDiffAccounts(tx, args.plan.diff);
+  const diff = await productionDiffAccounts(tx, args.plan);
   return {
     inputs: args.inputs.map(accountOf),
     outputs: args.outputs.map(accountOf),
-    cogsId: diff?.cogs.id ?? null,
-    conversionId: diff?.conversion?.id ?? null,
+    cogsId: diff.cogs?.id ?? null,
+    conversionId: diff.conversion?.id ?? null,
+    varianceId: diff.variance?.id ?? null,
   };
 }
 
 /**
  * Journal lines of a run from its costing plan: CR each input and DR each output on its account,
- * then the difference to PRODUCTION_CONVERSION / COGS. Pure; an empty plan gives no lines.
+ * then the difference to PRODUCTION_CONVERSION / PRODUCTION_VARIANCE / COGS. Pure; an empty plan
+ * gives no lines.
  */
 export function productionJournalLines(args: {
   plan: ProductionJournalPlan;
@@ -306,12 +311,14 @@ export function productionJournalLines(args: {
       description: `Produksi masuk ${args.outputNames[index] ?? ''}: ${runNumber}`,
     })),
   ];
-  if (plan.diff === 0) return lines;
   if (plan.toConversion > 0) {
     lines.push({ accountId: accounts.conversionId!, debit: 0, credit: plan.toConversion, description: `Biaya konversi dibebankan: ${runNumber}` });
   }
+  if (plan.toVariance > 0) {
+    lines.push({ accountId: accounts.varianceId!, debit: plan.toVariance, credit: 0, description: `Varians produksi (HPP manual): ${runNumber}` });
+  }
   if (plan.toCogs > 0) {
-    lines.push({ accountId: accounts.cogsId!, debit: 0, credit: plan.toCogs, description: `HPP konversi produksi: ${runNumber}` });
+    lines.push({ accountId: accounts.cogsId!, debit: 0, credit: plan.toCogs, description: `Selisih pembulatan produksi: ${runNumber}` });
   }
   if (plan.loss > 0) {
     lines.push({ accountId: accounts.cogsId!, debit: plan.loss, credit: 0, description: `HPP rugi produksi: ${runNumber}` });
@@ -455,6 +462,8 @@ export interface ProductionRunDetailsBody {
   breakEnd?: Date | string | null;
   runMachines?: Array<{ machineId: string; startAt?: Date | string | null; endAt?: Date | string | null }>;
   downtimes?: Array<{ machineId?: string | null; category: string; reason?: string | null; durationMin: number }>;
+  /** Why the HPP was set by hand or a main price typed (E6-R7); stored only with a manual valuation. */
+  hppOverrideReason?: string | null;
 }
 
 /** Deletes the detail rows persistProductionRunDetails writes, before an edit re-persists them. */
@@ -579,7 +588,9 @@ export async function persistProductionRunDetails(
       totalCostOutputSide: costing.totalCostOutputSide.toDecimalPlaces(4).toNumber(),
       totalByproductValue: costing.totalByproductValue.toDecimalPlaces(4).toNumber(),
       computedHpp: costing.computedHpp ? costing.computedHpp.toNumber() : null,
-      hppManualOverride: costing.hppOverridden,
+      hppManualOverride: costing.manualValuation,
+      hppOverridden: costing.hppOverridden,
+      hppOverrideReason: costing.manualValuation ? body.hppOverrideReason?.trim() || null : null,
     },
   });
 

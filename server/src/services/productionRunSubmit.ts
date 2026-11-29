@@ -3,8 +3,7 @@ import { BusinessError } from '../utils/errors';
 import { generateDocumentNumber } from '../utils/documentNumber';
 import { getOpenFiscalYear } from '../utils/fiscalYear';
 import { resolveWarehouseId } from '../utils/warehouseStock';
-import { logger } from '../lib/logger';
-import { loadProductionCostContext, resolveConversionCosts } from './production/productionCostContext';
+import { assertManualHppAllowed, loadProductionCostContext, resolveConversionCosts } from './production/productionCostContext';
 import {
   lockProductionStockInTx,
   persistProductionRunDetails,
@@ -41,6 +40,8 @@ export interface SubmitProductionRunInput {
     costAccountId?: string | null;
   }>;
   hppOverride?: number | null;
+  // Why the HPP was set by hand or a main price typed; required (>= 10 characters) with either (E6-R7).
+  hppOverrideReason?: string | null;
   // Traceability: which master processes were run (multi-select, optional).
   processIds?: string[];
   notes?: string | null;
@@ -70,7 +71,7 @@ export interface SubmitProductionRunInput {
 /** Who the posting acts for, when that is not the run's creator. */
 export interface ProductionPostingActor {
   /**
-   * Subject of the rights the posting checks (production.cost_adhoc): the approver of a queued
+   * Subject of the rights the posting checks (production.cost_adhoc, production.hpp_override): the approver of a queued
    * run, the user who posts a draft. Defaults to `userId`, the creator the run is recorded under.
    */
   actingUserId?: string;
@@ -116,6 +117,7 @@ export async function submitProductionRunInTx(
     mainOutputItemIds: body.outputs.filter((o) => !o.isByProduct).map((o) => o.itemId),
     actingUserId,
   });
+  await assertManualHppAllowed(tx, body, actingUserId);
 
   const run = await tx.productionRun.create({
     data: {
@@ -160,19 +162,6 @@ export async function submitProductionRunInTx(
     revision: false,
   });
   await recordAdhocCostAudit(tx, { run: { id: run.id, runNumber }, actingUserId, lines: conversion.adhoc });
-
-  if (costing.clampedNegativeNumerator) {
-    logger.warn(
-      {
-        runNumber,
-        totalMaterialCost: costing.totalMaterialCost.toString(),
-        totalCostInputSide: costing.totalCostInputSide.toString(),
-        totalCostOutputSide: costing.totalCostOutputSide.toString(),
-        totalByproductValue: costing.totalByproductValue.toString(),
-      },
-      'Loaded HPP numerator negative (by-product NRV > total cost) — clamped to 0',
-    );
-  }
 
   await persistProductionRunDetails(tx, run.id, { body, warehouseId: productionWarehouseId, costedInputs, costing });
 

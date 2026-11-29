@@ -192,6 +192,13 @@ describe('productionRunResubmitCostError', () => {
     expect(await productionRunResubmitCostError(costDb('Fixed'), 'ProductionRun', sackRun(sent), 'u1')).toBeNull();
   });
 
+  it('refuses a typed main price without a reason, and without production.hpp_override (E6-R7)', async () => {
+    const typed = { ...prodPayload([{ itemId: 'in-kg', quantity: 100 }]), outputs: [{ itemId: 'out-1', quantity: 60, unitPrice: 9000 }] };
+    expect(await productionRunResubmitCostError(costDb('Fixed'), 'ProductionRun', typed, 'u1')).toMatchObject({ code: 'PRODUCTION_HPP_REASON_REQUIRED' });
+    expect(await productionRunResubmitCostError(costDb('Fixed'), 'ProductionRun', { ...typed, hppOverrideReason: 'Harga pasar turun tajam' }, 'u1'))
+      .toMatchObject({ code: 'PRODUCTION_HPP_OVERRIDE_FORBIDDEN', status: 403 });
+  });
+
   it('is null for other document types', async () => {
     expect(await productionRunResubmitCostError(costDb('InputQty'), 'PurchaseInvoice', piPayload(), 'u1')).toBeNull();
   });

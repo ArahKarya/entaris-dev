@@ -53,6 +53,12 @@ interface Props {
 const DRAFTS_ENDPOINT = '/inventory/production-runs/drafts';
 const today = () => todayLocal();
 
+/** Server refusals of a manual valuation (E6-R7), shown in the form's error list. */
+const HPP_REFUSALS = new Set([
+  'PRODUCTION_HPP_ABOVE_COST', 'PRODUCTION_PRICE_ABOVE_COST', 'PRODUCTION_NRV_ABOVE_COST',
+  'PRODUCTION_HPP_REASON_REQUIRED', 'PRODUCTION_HPP_OVERRIDE_FORBIDDEN',
+]);
+
 export function ProductionRunModal({ isOpen, onClose, items, editRun, prefillPayload, resubmitRequestId, draft }: Props) {
   const { t } = useTranslation('production');
   const queryClient = useQueryClient();
@@ -64,6 +70,7 @@ export function ProductionRunModal({ isOpen, onClose, items, editRun, prefillPay
   const [outputs, setOutputs] = useState<OutputLineItem[]>([{ itemId: '', quantity: '', unitPrice: '', isByProduct: false }]);
   const [costs, setCosts] = useState<CostLine[]>([]);
   const [hppOverride, setHppOverride] = useState<string>('');
+  const [hppOverrideReason, setHppOverrideReason] = useState('');
   // Traceability: selected master process IDs (multiselect, optional)
   const [processIds, setProcessIds] = useState<string[]>([]);
   const [allowNegativeStock, setAllowNegativeStock] = useState(false);
@@ -83,6 +90,8 @@ export function ProductionRunModal({ isOpen, onClose, items, editRun, prefillPay
   const isAdmin = cap('inventory.negative_stock');
   // Cost lines without a master standard (E6-R6); the server checks it again on post and approve.
   const canAdhoc = cap('production.cost_adhoc');
+  // A manual HPP or typed main output price (E6-R7); the server checks it again on post and approve.
+  const canOverrideHpp = cap('production.hpp_override');
   // A resubmitted payload may carry a bypass this user cannot see or untick;
   // without the capability it is dropped instead of earning a 403 every retry.
   const bypassStock = isAdmin && allowNegativeStock;
@@ -124,6 +133,7 @@ export function ProductionRunModal({ isOpen, onClose, items, editRun, prefillPay
             }))
           : []);
         setHppOverride(p.hppOverride != null ? String(Number(p.hppOverride)) : '');
+        setHppOverrideReason(p.hppOverrideReason ?? '');
         setProcessIds(Array.isArray(p.processIds) ? p.processIds : []);
         setShift(p.shift ?? '');
         setShiftLead(p.shiftLead ?? '');
@@ -195,11 +205,13 @@ export function ProductionRunModal({ isOpen, onClose, items, editRun, prefillPay
       } else {
         setCosts([]);
       }
+      // hppManualOverride is also set by typed main prices; only a stored override prefills the field.
       setHppOverride(
-        editRun && editRun.hppManualOverride && editRun.computedHpp != null
+        editRun && editRun.hppOverridden && editRun.computedHpp != null
           ? String(Number(editRun.computedHpp))
           : '',
       );
+      setHppOverrideReason(editRun?.hppOverrideReason ?? '');
       if (editRun && Array.isArray(editRun.runProcesses)) {
         setProcessIds(
           editRun.runProcesses
@@ -436,6 +448,8 @@ export function ProductionRunModal({ isOpen, onClose, items, editRun, prefillPay
     ? (totalMaterialCostPreview + totalCostInputSidePreview + totalCostOutputSidePreview - totalByproductValuePreview) / totalMainOutputQty
     : 0;
   const previewHpp = hasOverride ? overrideNum : autoHpp;
+  // The main outputs are valued by hand: an override or a typed main price (> 0) needs a reason.
+  const manualValuation = hasOverride || mainOutputs.some((o) => (parseFloat(o.unitPrice) || 0) > 0);
 
   const inputCostRows = costs
     .map((c, idx) => ({ c, idx }))
@@ -469,6 +483,9 @@ export function ProductionRunModal({ isOpen, onClose, items, editRun, prefillPay
         errs.push(t('productionRunModal.errors.byProductNrv', { n: i + 1 }));
       }
     });
+    if (manualValuation && hppOverrideReason.trim().length < 10) {
+      errs.push(t('productionRunModal.errors.hppReason'));
+    }
     if (bypassStock && negativeStockReason.trim().length < 10) {
       errs.push(t('productionRunModal.errors.bypassReason'));
     }
@@ -517,6 +534,7 @@ export function ProductionRunModal({ isOpen, onClose, items, editRun, prefillPay
             costAccountId: c.costAccountId || null,
           })),
         hppOverride: hasOverride ? overrideNum : null,
+        hppOverrideReason: manualValuation ? hppOverrideReason.trim() : null,
         processIds: processIds,
         // OEE capture (all optional)
         plannedStart: plannedStart ? new Date(plannedStart).toISOString() : null,
@@ -605,6 +623,12 @@ export function ProductionRunModal({ isOpen, onClose, items, editRun, prefillPay
       }
       onClose();
     } catch (err: any) {
+      // A refused manual HPP, typed price or NRV (E6-R7) shows next to the form, where it is fixed.
+      const code: string | undefined = err.response?.data?.code;
+      if (code && HPP_REFUSALS.has(code) && err.response?.data?.error) {
+        setErrors([err.response.data.error]);
+        return;
+      }
       toast.error(err.response?.data?.error || (editRun ? t('productionRunModal.toast.editFailed') : resubmitRequestId ? t('productionRunModal.toast.resubmitFailed') : t('productionRunModal.toast.saveDraftFailed')));
     } finally {
       setIsSubmitting(false);
@@ -773,6 +797,10 @@ export function ProductionRunModal({ isOpen, onClose, items, editRun, prefillPay
                 autoHpp={autoHpp}
                 hppOverride={hppOverride}
                 onHppOverride={setHppOverride}
+                canOverride={canOverrideHpp}
+                manualValuation={manualValuation}
+                reason={hppOverrideReason}
+                onReason={setHppOverrideReason}
               />
             )}
 

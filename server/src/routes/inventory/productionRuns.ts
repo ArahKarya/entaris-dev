@@ -198,13 +198,14 @@ router.get('/:id', async (req, res) => {
 
     // Accounts the value difference was posted to, so the drawer picks its lines by account, not by number.
     const diffMaps = await prisma.systemAccountMapping.findMany({
-      where: { role: { in: ['COGS', 'PRODUCTION_CONVERSION'] } },
+      where: { role: { in: ['COGS', 'PRODUCTION_CONVERSION', 'PRODUCTION_VARIANCE'] } },
       orderBy: { sortOrder: 'asc' },
       select: { role: true, accountId: true },
     });
     const diffAccountIds = {
       cogs: diffMaps.find((m) => m.role === 'COGS')?.accountId ?? null,
       conversion: diffMaps.find((m) => m.role === 'PRODUCTION_CONVERSION')?.accountId ?? null,
+      variance: diffMaps.find((m) => m.role === 'PRODUCTION_VARIANCE')?.accountId ?? null,
     };
 
     return res.json({ ...run, journal: journal || null, glSummary, diffAccountIds });

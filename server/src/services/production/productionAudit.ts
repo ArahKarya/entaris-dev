@@ -332,3 +332,108 @@ export async function findProductionOutputUsed(db: Tx): Promise<ProductionOutput
     orphans,
   };
 }
+
+// ---------------------------------------------------------------------------------------------
+// Runs valued above their cost (E6-R7, PR-6.11a)
+// ---------------------------------------------------------------------------------------------
+
+/*
+ * Before PR-6.11a an HPP override, a typed main output price and by-product NRV were taken as given,
+ * so a run could put more value into stock than it took out plus its conversion cost; the excess was
+ * credited to the conversion account up to the conversion total and the rest to COGS. Each active run
+ * is compared from its own rows: cost = the value its inputs took out (−value_delta of its active Out
+ * rows) + its stored conversion costs; output value = Σ value_delta of its active inbound rows.
+ */
+
+/** A run's own numbers, as findOutputAboveCost loads them. */
+export interface RunCostRow {
+  runId: string;
+  runNumber: string;
+  date: Date;
+  hppManualOverride: boolean;
+  /** Σ −value_delta of the run's active Out rows. */
+  materialValue: Decimal.Value;
+  /** Stored conversion cost totals (input and output side); null counts as 0. */
+  conversionCost: Decimal.Value;
+  /** Σ value_delta of the run's active inbound rows, main and by-product. */
+  outputValue: Decimal.Value;
+  /** Σ value_delta of the active inbound rows of its by-product lines. */
+  byproductValue: Decimal.Value;
+}
+
+export interface OutputAboveCostFinding {
+  runId: string;
+  runNumber: string;
+  date: Date;
+  hppManualOverride: boolean;
+  totalCost: string;
+  outputValue: string;
+  byproductValue: string;
+  /** outputValue − totalCost, 2 dp (> 0: the value the run put into stock above its cost). */
+  excess: string;
+  nrvAboveCost: boolean;
+  note: string;
+}
+
+/** Runs whose outputs carry more than their cost, or whose by-products alone do (pure). Rounding (< 0.01) is not listed. */
+export function outputAboveCostFindings(rows: readonly RunCostRow[]): OutputAboveCostFinding[] {
+  const out: OutputAboveCostFinding[] = [];
+  for (const r of rows) {
+    const totalCost = new Decimal(r.materialValue).plus(r.conversionCost);
+    const outputValue = new Decimal(r.outputValue);
+    const byproduct = new Decimal(r.byproductValue);
+    const excess = outputValue.minus(totalCost).toDecimalPlaces(VALUE_DP);
+    const nrvAboveCost = byproduct.gt(totalCost);
+    if (!excess.gte('0.01') && !nrvAboveCost) continue;
+    out.push({
+      runId: r.runId,
+      runNumber: r.runNumber,
+      date: r.date,
+      hppManualOverride: r.hppManualOverride,
+      totalCost: totalCost.toFixed(VALUE_DP),
+      outputValue: outputValue.toFixed(VALUE_DP),
+      byproductValue: byproduct.toFixed(VALUE_DP),
+      excess: excess.toFixed(VALUE_DP),
+      nrvAboveCost,
+      note: nrvAboveCost
+        ? 'by-product NRV above the total cost'
+        : r.hppManualOverride ? 'manual HPP above the cost' : 'typed output price above the cost',
+    });
+  }
+  return out;
+}
+
+/** Every active run valued above its cost, oldest first. */
+export async function findOutputAboveCost(db: Tx): Promise<OutputAboveCostFinding[]> {
+  const runs = await db.productionRun.findMany({
+    where: { isCancelled: false },
+    select: {
+      id: true, runNumber: true, date: true, hppManualOverride: true, totalCostInputSide: true, totalCostOutputSide: true,
+      items: { where: { isByProduct: true }, select: { itemId: true } },
+    },
+  });
+  if (runs.length === 0) return [];
+  const movements = await db.stockMovement.findMany({
+    where: { referenceType: 'ProductionRun', referenceId: { in: runs.map((r) => r.id) }, isCancelled: false },
+    select: { referenceId: true, itemId: true, movementType: true, valueDelta: true },
+  });
+  const byRun = new Map<string, typeof movements>();
+  for (const m of movements) byRun.set(m.referenceId!, [...(byRun.get(m.referenceId!) ?? []), m]);
+  const rows: RunCostRow[] = runs.map((r) => {
+    const own = byRun.get(r.id) ?? [];
+    const byproductItems = new Set(r.items.map((i) => i.itemId));
+    const inbound = own.filter((m) => m.movementType === 'In' || m.movementType === 'AdjustmentIn');
+    const sumOf = (ms: typeof own) => ms.reduce((s, m) => s.plus(m.valueDelta.toString()), new Decimal(0));
+    return {
+      runId: r.id,
+      runNumber: r.runNumber,
+      date: r.date,
+      hppManualOverride: r.hppManualOverride,
+      materialValue: sumOf(own.filter((m) => m.movementType === 'Out')).negated(),
+      conversionCost: new Decimal(r.totalCostInputSide?.toString() ?? 0).plus(r.totalCostOutputSide?.toString() ?? 0),
+      outputValue: sumOf(inbound),
+      byproductValue: sumOf(inbound.filter((m) => byproductItems.has(m.itemId))),
+    };
+  });
+  return outputAboveCostFindings(rows).sort((x, y) => x.date.getTime() - y.date.getTime() || x.runNumber.localeCompare(y.runNumber));
+}

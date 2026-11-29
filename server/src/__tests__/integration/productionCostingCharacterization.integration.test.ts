@@ -9,8 +9,8 @@
  * 10.166,666667, 2) = 6.100.000 and nothing is left for COGS (with a 4 dp HPP and a 2 dp unit_cost
  * the value was 6.100.000,02 and the 0,02 landed in COGS). A later PR that changes a number here
  * changes it on purpose, in its own diff: PR-6.4e (production through the value ledger) changed
- * only the picked-batch case, PR-6.10a (kg basis) only the Pcs input case, and every case now
- * ends with assertLedgerInvariant.
+ * only the picked-batch case, PR-6.10a (kg basis) only the Pcs input case, PR-6.11a (E6-R7 caps)
+ * the override, typed price and NRV-above-cost cases, and every case now ends with assertLedgerInvariant.
  *
  * Fixture R1: GKP 1.000 kg @ 6.000, conversion 300/kg on input qty, bekatul 100 kg NRV 2.000,
  * beras 600 kg. Everything runs in a rollback transaction on fixtures made here, fiscal year 2101.
@@ -37,6 +37,8 @@ import {
   movementsOf,
   assertBalancesMatchAle,
   createCostStandard,
+  hppOverrideActor,
+  HPP_REASON,
   type ProductionWorld,
 } from '../helpers/productionFixture';
 
@@ -100,9 +102,25 @@ function r1Body(world: ProductionWorld, over: Partial<SubmitProductionRunInput> 
 }
 
 async function submit(tx: Tx, world: ProductionWorld, body: SubmitProductionRunInput) {
-  const run = await submitProductionRunInTx(tx, body, world.userId);
+  // A manual valuation needs production.hpp_override (E6-R7), which the fixture user may not hold.
+  const run = await submitProductionRunInTx(tx, body, world.userId, await hppOverrideActor(tx));
   expect(run).not.toBeNull();
   return run!;
+}
+
+let savepointSeq = 0;
+
+/** The refusal `fn` throws, inside a savepoint so what it wrote first is rolled back as the route's transaction would be. */
+async function refusalOf(tx: Tx, fn: () => Promise<unknown>): Promise<Error & { code?: string }> {
+  const name = `chr_${++savepointSeq}`;
+  await tx.$executeRawUnsafe(`SAVEPOINT ${name}`);
+  try {
+    await fn();
+  } catch (e) {
+    await tx.$executeRawUnsafe(`ROLLBACK TO SAVEPOINT ${name}`);
+    return e as Error & { code?: string };
+  }
+  throw new Error('expected a refusal');
 }
 
 const itemState = async (tx: Tx, itemId: string) => {
@@ -252,10 +270,10 @@ d('production costing characterization - PRD R1 fixture', () => {
 });
 
 d('production costing characterization - variants', () => {
-  it('HPP override is taken verbatim and the shortfall is a COGS debit', async () => {
+  it('an HPP override below the computed one: the conversion credited in full, the shortfall DR variance (PR-6.11a)', async () => {
     await inWorld(async (tx, w) => {
       await seedWorldStock(tx, w, 'gkp', 2000, 6000);
-      const run = await submit(tx, w, r1Body(w, { hppOverride: 9000 }));
+      const run = await submit(tx, w, r1Body(w, { hppOverride: 9000, hppOverrideReason: HPP_REASON }));
 
       const stored = await runRow(tx, run.id);
       expect(Number(stored.computedHpp)).toBe(9000);
@@ -263,46 +281,53 @@ d('production costing characterization - variants', () => {
       const beras = (await movementsOf(tx, run.id)).find((m) => m.itemId === w.items.beras.id)!;
       expect(beras).toMatchObject({ unitCost: 9000, totalValue: 5_400_000, unitCostLoaded: 9000 });
 
-      // Output 5.400.000 + 200.000 against 6.000.000 input: a 400.000 loss, no conversion credit.
+      // Output 5.400.000 + 200.000 against 6.000.000 + 300.000 of cost: 700.000 below the cost at the
+      // computed HPP (600 x 10.166,666667 = 6.100.000).
       const jv = await journalLinesByRole(tx, w, `JV-${run.runNumber}`);
       expect(jv.lines.inventory).toEqual({ debit: 5_600_000, credit: 6_000_000 });
-      expect(jv.lines.cogs).toEqual({ debit: 400_000, credit: 0 });
-      expect(jv.lines.conversion).toBeUndefined();
+      expect(jv.lines.conversion).toEqual({ debit: 0, credit: 300_000 });
+      expect(jv.lines.variance).toEqual({ debit: 700_000, credit: 0 });
+      expect(jv.lines.cogs).toBeUndefined();
       expect(await lineOf(tx, run.id, w.items.beras.id)).toMatchObject({ unitPrice: 9000 });
       expect((await itemState(tx, w.items.beras.id)).averageCost).toBe(9000);
       await assertBalancesMatchAle(tx, w);
     });
   });
 
-  it('an explicit main output price wins over the computed HPP; unit_cost_loaded keeps the HPP', async () => {
+  it('an explicit main output price above the computed HPP is refused; below it wins, unit_cost_loaded keeps the HPP', async () => {
     await inWorld(async (tx, w) => {
       await seedWorldStock(tx, w, 'gkp', 2000, 6000);
-      const run = await submit(tx, w, r1Body(w, {
+      const withPrice = (unitPrice: number) => r1Body(w, {
         outputs: [
-          { itemId: w.items.beras.id, quantity: 600, unitPrice: 11_000 },
+          { itemId: w.items.beras.id, quantity: 600, unitPrice },
           { itemId: w.items.bekatul.id, quantity: 100, unitPrice: 2000, isByProduct: true },
         ],
-      }));
+        hppOverrideReason: HPP_REASON,
+      });
+      expect(await refusalOf(tx, () => submit(tx, w, withPrice(11_000)))).toMatchObject({ code: 'PRODUCTION_PRICE_ABOVE_COST' });
+      const run = await submit(tx, w, withPrice(10_000));
 
       expect(Number((await runRow(tx, run.id)).computedHpp)).toBe(10166.666667);
+      expect((await runRow(tx, run.id)).hppManualOverride).toBe(true);
       const beras = (await movementsOf(tx, run.id)).find((m) => m.itemId === w.items.beras.id)!;
-      expect(beras).toMatchObject({ unitCost: 11_000, totalValue: 6_600_000, unitCostLoaded: 10166.666667 });
+      expect(beras).toMatchObject({ unitCost: 10_000, totalValue: 6_000_000, unitCostLoaded: 10166.666667 });
 
-      // Gain 800.000: the conversion cost (300.000) first, the other 500.000 to COGS.
+      // 600 x (10.166,666667 − 10.000) = 100.000 below the cost; the conversion credited in full.
       const jv = await journalLinesByRole(tx, w, `JV-${run.runNumber}`);
-      expect(jv.lines.inventory).toEqual({ debit: 6_800_000, credit: 6_000_000 });
+      expect(jv.lines.inventory).toEqual({ debit: 6_200_000, credit: 6_000_000 });
       expect(jv.lines.conversion).toEqual({ debit: 0, credit: 300_000 });
-      expect(jv.lines.cogs).toEqual({ debit: 0, credit: 500_000 });
-      expect(await lineOf(tx, run.id, w.items.beras.id)).toMatchObject({ unitPrice: 11_000 });
-      expect((await itemState(tx, w.items.beras.id)).averageCost).toBe(11_000);
+      expect(jv.lines.variance).toEqual({ debit: 100_000, credit: 0 });
+      expect(jv.lines.cogs).toBeUndefined();
+      expect(await lineOf(tx, run.id, w.items.beras.id)).toMatchObject({ unitPrice: 10_000 });
+      expect((await itemState(tx, w.items.beras.id)).averageCost).toBe(10_000);
       await assertBalancesMatchAle(tx, w);
     });
   });
 
-  it('by-product NRV above total cost clamps the HPP to 0 and leaves the main output unvalued', async () => {
+  it('by-product NRV above the total cost is refused and nothing is posted (PR-6.11a; was clamped to HPP 0)', async () => {
     await inWorld(async (tx, w) => {
       await seedWorldStock(tx, w, 'gkp', 500, 1000);
-      const run = await submit(tx, w, {
+      expect(await refusalOf(tx, () => submit(tx, w, {
         date: worldDate(w),
         warehouseId: w.warehouseA.id,
         inputs: [{ itemId: w.items.gkp.id, quantity: 100 }],
@@ -310,23 +335,9 @@ d('production costing characterization - variants', () => {
           { itemId: w.items.beras.id, quantity: 60 },
           { itemId: w.items.bekatul.id, quantity: 100, unitPrice: 2000, isByProduct: true },
         ],
-      });
-
-      const stored = await runRow(tx, run.id);
-      expect(Number(stored.computedHpp)).toBe(0);
-      expect(stored.hppManualOverride).toBe(false);
-      const beras = (await movementsOf(tx, run.id)).find((m) => m.itemId === w.items.beras.id)!;
-      expect(beras).toMatchObject({ unitCost: 0, totalValue: 0, unitCostLoaded: 0 });
-      // No price is persisted for a zero HPP and the average is not touched by an unvalued receipt.
-      expect(await lineOf(tx, run.id, w.items.beras.id)).toMatchObject({ unitPrice: null });
-      expect(await itemState(tx, w.items.beras.id)).toEqual({ currentStock: 60, averageCost: 0, warehouseSum: 60 });
-
-      // Only the by-product (200.000) is debited against 100.000 of input: 100.000 gain to COGS.
-      const jv = await journalLinesByRole(tx, w, `JV-${run.runNumber}`);
-      expect(jv.lines.inventory).toEqual({ debit: 200_000, credit: 100_000 });
-      expect(jv.lines.cogs).toEqual({ debit: 0, credit: 100_000 });
-      expect(jv.lines.conversion).toBeUndefined();
-      await assertBalancesMatchAle(tx, w);
+      }))).toMatchObject({ code: 'PRODUCTION_NRV_ABOVE_COST' });
+      expect(await itemState(tx, w.items.gkp.id)).toEqual({ currentStock: 500, averageCost: 1000, warehouseSum: 500 });
+      expect(await itemState(tx, w.items.beras.id)).toEqual({ currentStock: 0, averageCost: 0, warehouseSum: 0 });
     });
   });
 

@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import {
   buildProductionRunLineItems,
   dropBackfilledOutputPrices,
+  manualValuationUnchanged,
   runValueUnchanged,
   type OldOutputLine,
   type RunValueSnapshot,
@@ -111,7 +112,7 @@ describe('runValueUnchanged', () => {
       { ...line, itemId: 'gabah', lineType: 'Input', quantity: '2000.000', unitPrice: '6000.000000', sourceMovementId: 'b1' },
     ],
     costs: [{ standardId: null, description: 'Listrik', costSide: 'InputSide', basis: 'Fixed', rate: '100000.0000', costAccountId: 'acc' }],
-    hppManualOverride: false,
+    hppOverridden: false,
     computedHpp: '12000.000000',
   };
   const next: RunValueSubmission = {
@@ -147,10 +148,50 @@ describe('runValueUnchanged', () => {
     const typed: RunValueSnapshot = {
       ...stored,
       lines: stored.lines.map((l) => (l.lineType === 'Output' ? { ...l, priceIsManual: true } : l)),
-      hppManualOverride: true,
+      hppOverridden: true,
     };
     const withPrice = { ...next, outputs: [{ itemId: 'beras', quantity: 1000, unitPrice: 12000 }, next.outputs[1]!], hppOverride: 12000 };
     expect(runValueUnchanged(typed, withPrice)).toBe(true);
     expect(runValueUnchanged(typed, { ...withPrice, hppOverride: 12000.5 })).toBe(false);
   });
 });
+
+describe('manualValuationUnchanged (E6-R7)', () => {
+  const main = (priceIsManual: boolean, unitPrice: string | null = '10000.000000', quantity = '600.000') =>
+    ({ itemId: 'beras', lineType: 'Output', quantity, unitPrice, isByProduct: false, priceIsManual });
+  const bp = { itemId: 'dedak', lineType: 'ByProduct', quantity: '50.000', unitPrice: '1500.000000', isByProduct: true, priceIsManual: false };
+  const backfilled = { hppOverride: null, outputs: [{ itemId: 'beras', quantity: 600, unitPrice: null }, { itemId: 'dedak', quantity: 50, unitPrice: 1500, isByProduct: true }] };
+  const typed = (price: number, hppOverride: number | null = null) =>
+    ({ hppOverride, outputs: [{ itemId: 'beras', quantity: 600, unitPrice: price }, backfilled.outputs[1]!] });
+
+  it('a run without a manual valuation is unchanged only without one', () => {
+    const stored = { lines: [main(false), bp], hppOverridden: false, computedHpp: '10000.000000' };
+    expect(manualValuationUnchanged(stored, backfilled)).toBe(true);
+    expect(manualValuationUnchanged(stored, typed(9000))).toBe(false);
+    expect(manualValuationUnchanged(stored, { ...backfilled, hppOverride: 9000 })).toBe(false);
+  });
+
+  it('an override is unchanged at the stored HPP, changed when dropped or moved', () => {
+    const stored = { lines: [main(false, '9000.000000'), bp], hppOverridden: true, computedHpp: '9000.000000' };
+    expect(manualValuationUnchanged(stored, { ...backfilled, hppOverride: 9000 })).toBe(true);
+    expect(manualValuationUnchanged(stored, { ...backfilled, hppOverride: 8000 })).toBe(false);
+    expect(manualValuationUnchanged(stored, backfilled)).toBe(false);
+  });
+
+  it('typed prices compare exactly; without a stored override, one sent at the stored HPP is new', () => {
+    const typedOnly = {
+      lines: [main(true, '9500.000000', '300.000'), { ...main(false, '10166.666667', '300.000'), itemId: 'menir' }, bp],
+      hppOverridden: false,
+      computedHpp: '10166.666667',
+    };
+    const next = { hppOverride: null, outputs: [{ itemId: 'beras', quantity: 300, unitPrice: 9500 }, { itemId: 'menir', quantity: 300, unitPrice: null }] };
+    expect(manualValuationUnchanged(typedOnly, next)).toBe(true);
+    expect(manualValuationUnchanged(typedOnly, { ...next, outputs: [{ ...next.outputs[0]!, unitPrice: 9400 }, next.outputs[1]!] })).toBe(false);
+    // The form once prefilled computedHpp as an override for typed-price runs: not the stored valuation.
+    expect(manualValuationUnchanged(typedOnly, { ...next, hppOverride: 10166.666667 })).toBe(false);
+    const overridden = { ...typedOnly, hppOverridden: true, computedHpp: '9000.000000' };
+    expect(manualValuationUnchanged(overridden, next)).toBe(false);
+    expect(manualValuationUnchanged(overridden, { ...next, hppOverride: 9000 })).toBe(true);
+  });
+});
+
