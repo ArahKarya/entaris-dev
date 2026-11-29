@@ -59,6 +59,8 @@ services:
       # Zona waktu proses server (log, jadwal cron). Batas hari laporan,
       # tahun buku dan nomor dokumen memakai APP_UTC_OFFSET, bukan TZ.
       TZ: "${TZ:-Asia/Jakarta}"
+      # Toleransi STT di atas qty PO dalam persen (default 0 = ditolak; Admin dengan alasan tetap bisa).
+      RECEIPT_OVER_TOLERANCE_PCT: "${RECEIPT_OVER_TOLERANCE_PCT:-0}"
       NODE_ENV: "production"
       UPLOADS_DIR: "/app/uploads"
       # Backup (Pengaturan > Backup). BACKUP_DIR harus tetap di dalam volume `backups` agar

@@ -5,6 +5,8 @@ import { validateBody } from '../utils/validate';
 import { CancelReasonSchema, CreateGoodsReceiptSchema } from '../utils/schemas';
 import { handleRouteError } from '../utils/errors';
 import { submitGoodsReceiptInTx } from '../services/goodsReceiptSubmit';
+import { GR_OVER_RECEIPT_FORBIDDEN } from '../services/purchasing/receiptPoCheck';
+import { hasCap } from '../services/permissionService';
 import { cancelGoodsReceiptInTx } from '../services/goodsReceiptCancel';
 import { logger } from '../lib/logger';
 import { negativeStockBypassDenied, negativeStockForbiddenBody } from '../utils/negativeStockGate';
@@ -17,6 +19,9 @@ import {
 } from '../services/goodsReceiptList';
 
 const router = Router();
+
+/** Minimum length of the reason for receiving past a PO (same as the negative-stock reason). */
+const OVER_RECEIPT_REASON_MIN = 10;
 
 // GET / list
 // Query: page, limit (≤200), status (see services/goodsReceiptList), partyId,
@@ -110,12 +115,21 @@ router.get('/:id', async (req, res) => {
 
 // POST / submit
 router.post('/', async (req: AuthRequest, res) => {
-  const body = validateBody(CreateGoodsReceiptSchema, req.body, res);
-  if (!body) return;
+  const parsed = validateBody(CreateGoodsReceiptSchema, req.body, res);
+  if (!parsed) return;
+  const { overReceiptReason: rawReason, ...body } = parsed;
 
   try {
+    // Receiving past the PO (owner decision #6): approval.bypass and a reason; staff ask for the PO to be changed.
+    const overReceiptReason = rawReason?.trim() || null;
+    if (overReceiptReason !== null && overReceiptReason.length < OVER_RECEIPT_REASON_MIN) {
+      return res.status(400).json({ error: 'Alasan menerima melebihi PO wajib diisi (minimal 10 karakter).' });
+    }
+    if (overReceiptReason !== null && !(await hasCap(req.user!.role, 'approval.bypass'))) {
+      return res.status(403).json({ error: 'Anda tidak berwenang menerima barang melebihi PO.', code: GR_OVER_RECEIPT_FORBIDDEN });
+    }
     const result = await prisma.$transaction(
-      (tx) => submitGoodsReceiptInTx(tx, body, req.user!.userId),
+      (tx) => submitGoodsReceiptInTx(tx, body, req.user!.userId, overReceiptReason ? { overReceipt: { reason: overReceiptReason } } : {}),
       { timeout: 30000 },
     );
     logger.info({ sttId: result.id, userId: req.user!.userId }, 'Goods receipt submitted via API');
