@@ -17,7 +17,10 @@
  *   value per physical kg of that line;
  * - a return dated before its invoice or STT -> 400 PURCHASE_RETURN_BEFORE_SOURCE;
  * - refusals: quantity over what is left per source, a line twice, two sources, customer-owned goods,
- *   a service line, too little stock in the warehouse, a closed period.
+ *   a service line, too little stock in the warehouse, a closed period;
+ * - lock order against a Pay to the same Supplier: the Pay locks the Supplier's open invoices before
+ *   its PAY number and the AP account row, the order a return takes them in (the race with committed
+ *   fixtures is PR-7.12b's).
  * Every scenario ends with assertLedgerInvariant, a clean AP subledger and clean Hutang Belum
  * Ditagih / Uang Muka Pembelian checks (PR-7.9e) for the Supplier.
  */
@@ -41,6 +44,7 @@ vi.mock('../../lib/prisma', () => ({ prisma: txPrismaProxy(state) }));
 import { systemAccounts, mappedAccount } from '../../services/systemAccounts';
 import { submitGoodsReceiptInTx } from '../../services/goodsReceiptSubmit';
 import { submitPurchaseInvoiceInTx } from '../../services/purchaseInvoiceSubmit';
+import { submitPaymentInTx } from '../../services/paymentSubmit';
 import { postOutbound } from '../../services/inventory/inventoryLedger';
 import { findInventoryGlDiffs, isInventoryGlBreak } from '../../services/inventory/inventoryGlCheck';
 import {
@@ -174,6 +178,40 @@ async function expectBookIsGl(tx: Tx, w: PurchaseFlowWorld, seededValue = 0) {
 async function receive(tx: Tx, w: PurchaseFlowWorld, qty: number, cost = 5_000, md = '03-02') {
   const stt = await receiveGoods(tx, w, { day: day(md), lines: [{ qty, lockedUnitCost: cost }] });
   return { ...stt, lineId: stt.lines[0].id };
+}
+
+/**
+ * The tx with every raw statement and account row update recorded in call order: 'pi-lock' (the
+ * purchase_invoices FOR UPDATE), 'advisory' (a document number lock) and 'ap-update'.
+ */
+function recordLocks(tx: Tx, apAccountId: string): { tx: Tx; events: string[] } {
+  const events: string[] = [];
+  const raw = (sql: unknown) => {
+    const text = Array.isArray(sql) ? sql.join('?') : String(sql);
+    if (/FROM purchase_invoices[\s\S]*FOR UPDATE/.test(text)) events.push('pi-lock');
+    else if (text.includes('pg_advisory_xact_lock')) events.push('advisory');
+  };
+  const account = new Proxy(tx.account, {
+    get(target, key, receiver) {
+      const value = Reflect.get(target, key, receiver);
+      if (key !== 'update') return typeof value === 'function' ? value.bind(target) : value;
+      return (args: { where: { id?: string } }) => {
+        if (args.where.id === apAccountId) events.push('ap-update');
+        return target.update(args as never);
+      };
+    },
+  });
+  const proxy = new Proxy(tx, {
+    get(target, key, receiver) {
+      if (key === 'account') return account;
+      const value = Reflect.get(target, key, receiver);
+      if ((key === '$queryRaw' || key === '$executeRaw') && typeof value === 'function') {
+        return (sql: unknown, ...rest: unknown[]) => { raw(sql); return value.call(target, sql, ...rest); };
+      }
+      return typeof value === 'function' ? value.bind(target) : value;
+    },
+  });
+  return { tx: proxy, events };
 }
 
 d('purchase return submit', () => {
@@ -376,6 +414,31 @@ d('purchase return submit', () => {
       expect(closed.code).toBe(PERIOD_CLOSED);
       await tx.fiscalYear.update({ where: { id: w.fyId }, data: { isClosed: false } });
       expect(await tx.purchaseReturn.count({ where: { partyId: w.supplierA.id } })).toBe(0);
+    });
+  });
+  it('a Pay locks the Supplier\'s open invoices before its PAY number and the AP account, as a return does', async () => {
+    await inWorld(async (tx, w) => {
+      const stt = await receive(tx, w, 1_000);
+      const pi = await invoiceReceipt(tx, w, { day: day('03-05'), lines: [{ goodsReceiptItemId: stt.lineId, qty: 1_000, rate: 5_000 }] });
+      const ap = await mappedAccount(tx, 'AP');
+      const cash = await tx.account.findFirstOrThrow({ where: { accountNumber: { startsWith: '1.1.' }, isGroup: false, isActive: true } });
+      const rec = recordLocks(tx, ap.id);
+      await submitPaymentInTx(rec.tx, {
+        date: day('03-06'), partyId: w.supplierA.id, paymentType: 'Pay', accountId: cash.id, amount: 1 * JT,
+      }, w.userId);
+      const first = (e: string) => rec.events.indexOf(e);
+      // The PAY number is the first advisory lock of a Pay.
+      expect(first('pi-lock')).toBeGreaterThanOrEqual(0);
+      expect(first('pi-lock')).toBeLessThan(first('advisory'));
+      expect(first('advisory')).toBeLessThan(first('ap-update'));
+      expect(await invoiceState(tx, pi.id)).toMatchObject({ outstanding: money(4 * JT), status: 'PartiallyPaid' });
+
+      // The return then takes the invoice, the RB number and later AP in the same order.
+      const piLine = (await invoiceState(tx, pi.id)).items[0];
+      const ret = recordLocks(tx, ap.id);
+      await fromInvoice(ret.tx, w, { day: day('03-10'), invoiceId: pi.id, lines: [{ id: piLine.id, qty: 100 }] });
+      expect(ret.events.indexOf('pi-lock')).toBe(0);
+      expect(await invoiceState(tx, pi.id)).toMatchObject({ outstanding: money(3.5 * JT), status: 'PartiallyPaid' });
     });
   });
 });

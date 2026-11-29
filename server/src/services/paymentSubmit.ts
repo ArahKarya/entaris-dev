@@ -87,6 +87,12 @@ export async function submitPaymentInTx(
 
   const proformaInvoiceId = await proformaTagOf(tx, body);
 
+  // A Pay locks the Supplier's open invoices (step 1a, services/inventory/stockLocks.ts) before its
+  // PAY number and the AP account row. A purchase return, invoice cancel or price revision holds its
+  // invoice row and then takes a PAY number or posts to AP; a Pay that took those first and the
+  // invoices last could deadlock against it (40P01).
+  if (body.paymentType === 'Pay') await lockOpenPurchaseInvoices(tx, body.partyId);
+
   const paymentNumber = await generateDocumentNumber(tx, 'PAY', parsedDate, fiscalYear.id);
   const numAmount = body.amount;
 
@@ -540,6 +546,11 @@ async function submitOpeningDepositInTx(tx: Tx, body: SubmitPaymentInput, parsed
   return { payment: outcome.payment, party, unallocatedAmount: 0 };
 }
 
+/** The Supplier's open purchase invoices, FOR UPDATE in id order (what a Pay may allocate to). */
+async function lockOpenPurchaseInvoices(tx: Tx, partyId: string): Promise<void> {
+  await tx.$queryRaw`SELECT id FROM purchase_invoices WHERE party_id = ${partyId} AND status IN ('Submitted', 'PartiallyPaid', 'Overdue') ORDER BY id FOR UPDATE`;
+}
+
 /**
  * Auto-allocate a Receive/Pay payment to outstanding invoices (oldest-first).
  * Locks invoice rows with FOR UPDATE to prevent concurrent allocation drift.
@@ -581,7 +592,7 @@ async function autoAllocatePayment(
       });
     }
   } else {
-    await tx.$queryRaw`SELECT id FROM purchase_invoices WHERE party_id = ${partyId} AND status IN ('Submitted', 'PartiallyPaid', 'Overdue') FOR UPDATE`;
+    await lockOpenPurchaseInvoices(tx, partyId); // already held since the start of the Pay
     const invoices = await tx.purchaseInvoice.findMany({
       where: { partyId, status: { in: ['Submitted', 'PartiallyPaid', 'Overdue'] } },
       orderBy: { date: 'asc' },

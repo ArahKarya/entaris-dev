@@ -24,7 +24,10 @@
  * 1d (PO lines) -> 2; PI cancel claim 1a -> 1b -> 1c -> 2; price revision 1a -> 1b -> 1c -> 2; return
  * 1a -> 1b -> 1c -> 1e -> 2; return cancel 0 (its credit payment) -> 1a -> claim -> 1b -> 1c -> 2;
  * PO cancel / close / edit 1d. The PI number is still taken after lockInventoryRows (only PI submit
- * takes that series, so there is no cycle), and a payment still locks the PI before the AP account.
+ * takes that series, so there is no cycle). A Pay locks its Supplier's open PIs (1a, id order) before
+ * its PAY number and the AP account row (services/paymentSubmit.ts), so a return that holds its PI
+ * and then takes a PAY number for a Supplier credit, or posts to AP, waits for it instead of
+ * deadlocking. The vendor refund still updates AP before the PIs it reopens (E5-PR3).
  * The fiscal-year share lock of the period guards may come before step 1 or 2: it only conflicts
  * with a year close, which takes no stock lock. A sales return (submit and cancel) and the sales
  * invoice cancel lock the AR account row before their document (lockArThenSalesInvoiceInTx, the
