@@ -302,6 +302,10 @@ export const CreatePurchaseInvoiceBaseSchema = z.object({
   // `potongan` at header level is a derived cache (SUM items.potonganItem).
   // Accept it for backward compat but the service layer recomputes from items.
   potongan: z.coerce.number().min(0).optional().default(0),
+  // E5-R11: why the invoice may be above the PO price tolerance or bill a PO line past its quantity
+  // (>= 10 characters when it matters; services/purchaseInvoiceMatch.ts). Ignored when a queued
+  // invoice is approved: the approval note is the reason then.
+  matchOverrideReason: z.string().max(500, 'Alasan maksimal 500 karakter.').nullable().optional(),
 });
 
 // A header potongan that disagrees with the lines is refused rather than silently dropped, so

@@ -93,9 +93,10 @@ router.get('/summary', async (req, res) => {
 });
 
 // POST /api/purchase/invoices/match-preview — three-way match (PO ↔ STT ↔
-// faktur) for an unsaved payload. The variances shown here are advisory; the hard rules (item and
-// warehouse from the STT, quantity within the unbilled remainder) are enforced on save
-// (services/purchaseInvoiceMatch.ts).
+// faktur) for an unsaved payload, counting what other active invoices already billed on each PO
+// line. On save the hard rules (item and warehouse from the STT, quantity within the unbilled
+// remainder) refuse, and the soft ones (price above the PO tolerance, over-billing a PO line) need
+// matchOverrideReason or an approval note (services/purchaseInvoiceMatch.ts).
 const MatchPreviewSchema = z.object({
   items: z
     .array(
@@ -162,7 +163,8 @@ router.get('/:id', async (req, res) => {
     // Additive: three-way match summary. A failure here must not break the detail.
     let match = null;
     try {
-      match = await matchPurchaseInvoiceLines(prisma, invoice.items);
+      // The invoice's own lines are in the payload already; other invoices on the same PO lines count.
+      match = await matchPurchaseInvoiceLines(prisma, invoice.items, { excludeInvoiceId: invoice.id });
     } catch (err) {
       logger.warn({ err, invoiceId: invoice.id }, 'three-way match failed (ignored)');
     }

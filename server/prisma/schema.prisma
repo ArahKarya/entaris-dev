@@ -745,6 +745,13 @@ model PurchaseInvoice {
   submittedAt         DateTime?                  @map("submitted_at")
   cancelledAt         DateTime?                  @map("cancelled_at")
   isDummy             Boolean                    @default(false) @map("is_dummy")
+  // Soft match rules (E5-R11): why the invoice was posted above the PO price tolerance or past the
+  // PO quantity, and by whom (the poster, or the approver of a queued invoice). Null without variance.
+  matchOverrideReason String?                    @map("match_override_reason")
+  /// Plain user id, no relation (same as JournalEntry.cancelledById).
+  matchOverrideBy     String?                    @map("match_override_by")
+  /// Three-way match snapshot taken when the invoice was posted (services/purchaseInvoiceMatch.ts).
+  matchStatus         Json?                      @map("match_status")
   createdAt           DateTime                   @default(now()) @map("created_at")
   updatedAt           DateTime                   @updatedAt @map("updated_at")
 

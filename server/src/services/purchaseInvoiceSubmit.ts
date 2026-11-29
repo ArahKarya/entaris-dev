@@ -11,7 +11,10 @@ import { resolvePurchaseLineType, resolvePurchaseOrderIdFromReceipts } from './p
 import { lockInventoryRows } from './inventory/stockLocks';
 import { postRevaluation } from './inventory/inventoryLedger';
 import { cogsAccountFor } from './ledger/systemRoleAccounts';
-import { assertLinkedLinesMatch } from './purchaseInvoiceMatch';
+import {
+  assertLinkedLinesMatch, assessSoftMatch, matchSnapshot, recordMatchOverride, resolveMatchOverride, type MatchApproval,
+} from './purchaseInvoiceMatch';
+import { lockPurchaseOrderLines } from './purchasing/purchaseOrderLocks';
 import { planPurchaseInvoiceLines } from './purchaseInvoiceLineAccounts';
 import { assertJournalLines } from '../utils/journalLineRules';
 
@@ -55,6 +58,13 @@ export interface SubmitPurchaseInvoiceInput {
   biayaLainAccountId?: string | null;
   taxPct?: number;
   potongan?: number;
+  /** E5-R11: why the invoice may differ from the PO beyond the soft match rules (>= 10 characters). */
+  matchOverrideReason?: string | null;
+}
+
+export interface SubmitPurchaseInvoiceOptions {
+  /** Set when a queued invoice is approved: the approval note stands in for the override reason. */
+  matchApproved?: MatchApproval | null;
 }
 
 /**
@@ -67,12 +77,15 @@ export interface SubmitPurchaseInvoiceInput {
  * reference 'PurchaseInvoice', adjusting the STT movement, which is never rewritten): the part stock
  * absorbs goes to the item's inventory account, the rest (no stock left, or a decrease beyond
  * stock_value) to COGS in the same journal. Lines from an STT follow the hard match rules first
- * (services/purchaseInvoiceMatch.ts), and the journal is checked DR = CR before it is written.
+ * (services/purchaseInvoiceMatch.ts), then the soft ones under the PO line locks: a price above the
+ * PO tolerance or over-billing a PO line needs `matchOverrideReason`, or the approval note when
+ * `options.matchApproved` is set. The journal is checked DR = CR before it is written.
  */
 export async function submitPurchaseInvoiceInTx(
   tx: Tx,
   body: SubmitPurchaseInvoiceInput,
   userId: string,
+  options: SubmitPurchaseInvoiceOptions = {},
 ) {
   const parsedDate = new Date(body.date);
   if (isNaN(parsedDate.getTime())) throw new BusinessError('Format tanggal tidak valid.');
@@ -125,6 +138,12 @@ export async function submitPurchaseInvoiceInTx(
       }
       sttItemMap.set(grItem.id, grItem);
     }
+    // Step 1d of the purchase lock order (inventory/stockLocks.ts): the PO lines the STT lines
+    // fulfil, so two invoices over one PO line count each other's quantity (soft rules below).
+    await lockPurchaseOrderLines(
+      tx,
+      sttItems.map((g) => g.purchaseOrderItemId).filter((id): id is string => !!id),
+    );
   }
 
   // Hard match rules (E5-R11) under the STT header locks: lines from an STT take its item and
@@ -132,6 +151,13 @@ export async function submitPurchaseInvoiceInTx(
   // From here on `lines` replaces body.items, so a linked line sent without an item is not mistaken
   // for a landed-cost line.
   const { lines } = await assertLinkedLinesMatch(tx, body);
+  // Soft match rules (E5-R11) under the PO line locks: price above the PO tolerance or a PO line
+  // billed past its quantity needs a reason, or the approval note of a queued invoice.
+  const soft = await assessSoftMatch(tx, lines);
+  const matchOverride = resolveMatchOverride(soft.variances, {
+    reason: body.matchOverrideReason, userId, approval: options.matchApproved,
+  });
+  const snapshot = soft.match.status === 'unlinked' ? null : matchSnapshot(soft.match, soft.variances, matchOverride);
   // Line accounts and the landed-cost spread (E5-R10), on the resolved lines.
   const plan = await planPurchaseInvoiceLines(tx, { ...body, items: lines });
 
@@ -203,6 +229,9 @@ export async function submitPurchaseInvoiceInTx(
       potongan: headerPotongan.toNumber(),
       biayaLain: body.biayaLain ?? 0,
       biayaLainAccountId: plan.biayaLainAccountId,
+      matchOverrideReason: matchOverride?.reason ?? null,
+      matchOverrideBy: matchOverride?.by ?? null,
+      matchStatus: snapshot ? (snapshot as unknown as Prisma.InputJsonValue) : Prisma.DbNull,
       status: 'Submitted',
       notes: body.notes || null,
       terms: body.terms || null,
@@ -244,6 +273,9 @@ export async function submitPurchaseInvoiceInTx(
     },
     include: { supplier: true, items: true },
   });
+  if (matchOverride && snapshot) {
+    await recordMatchOverride(tx, { invoiceId: invoice.id, invoiceNumber: invoice.invoiceNumber, snapshot, override: matchOverride });
+  }
 
   // DR per account: STT lines post their landed-cost delta to the item's inventory account (the
   // accrual reversal is a separate line), lines with their own account and a biayaLain with account

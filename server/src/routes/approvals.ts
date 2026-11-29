@@ -15,6 +15,7 @@ import { CreatePurchaseInvoiceBaseSchema } from '../utils/schemas';
 import { APPROVAL_BUSY } from '../services/approvalClaim';
 import { STALE_STATUS } from '../utils/cancelClaim';
 import { BusinessError } from '../utils/errors';
+import { approvalMatchView } from '../services/purchaseInvoiceMatch';
 
 const router = Router();
 
@@ -212,9 +213,19 @@ router.get('/requests/:id/context', async (req: AuthRequest, res) => {
     // null for other types and for a payload that no longer parses.
     const piParsed = request.documentType === 'PurchaseInvoice' ? CreatePurchaseInvoiceBaseSchema.safeParse(payload) : null;
     const piTotals = piParsed?.success ? purchaseInvoiceTotalsView(piParsed.data) : null;
+    // The soft match rules as approving would read them (other active invoices on the same PO lines
+    // included): with a variance the approval note is required and becomes the reason (decision #7).
+    let piMatch: Awaited<ReturnType<typeof approvalMatchView>> = null;
+    if (piParsed?.success) {
+      try {
+        piMatch = await approvalMatchView(prisma, piParsed.data.items);
+      } catch (err) {
+        logger.warn({ err, requestId: request.id }, 'approval three-way match failed (ignored)');
+      }
+    }
     res.json({
       sttLines, stts, requestAttachments: requestAtt, supplier, priceHistory,
-      party: lookups.party, items: lookups.items, costStandards: lookups.costStandards, piTotals,
+      party: lookups.party, items: lookups.items, costStandards: lookups.costStandards, piTotals, piMatch,
       comparison: buildApprovalComparison(request),
     });
   } catch (error) {

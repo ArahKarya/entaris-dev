@@ -114,6 +114,8 @@ export const PURCHASING_MESSAGES: MessageDictionary = {
   "Gudang baris invoice dari STT {0} harus {1}, sesuai STT.": "The warehouse of the Invoice line from goods receipt {0} must be {1}, as on the goods receipt.",
   "Satuan baris invoice dari STT {0} harus {1}, sesuai STT.": "The unit of the Invoice line from goods receipt {0} must be {1}, as on the goods receipt.",
   "Qty invoice {0} untuk {1} dari STT {2} melebihi sisa yang belum ditagih ({3} {4}).": "The Invoice quantity {0} for {1} from goods receipt {2} exceeds the unbilled remainder ({3} {4}).",
+  "Invoice ini melebihi toleransi PO ({0} baris harga di atas PO, {1} baris PO tertagih melebihi qty PO). Isi alasan (minimal {2} karakter) untuk tetap menyimpan.": "This Invoice exceeds the PO tolerance ({0} line(s) priced above the PO, {1} PO line(s) billed past the PO quantity). Give a reason (at least {2} characters) to save it anyway.",
+  "Invoice ini melebihi toleransi PO ({0} baris harga di atas PO, {1} baris PO tertagih melebihi qty PO). Catatan persetujuan wajib diisi (minimal {2} karakter) sebagai alasan.": "This Invoice exceeds the PO tolerance ({0} line(s) priced above the PO, {1} PO line(s) billed past the PO quantity). An approval note (at least {2} characters) is required as the reason.",
   // PI line accounts (E5-R10): PURCHASE_LINE_RULE in services/ledger/accountGuard.ts, routes/coa.ts
   "Akun baris Invoice pembelian": "Purchase Invoice line account",
   " Pilih akun beban atau biaya dibayar dimuka.": " Choose an expense or prepaid expense account.",

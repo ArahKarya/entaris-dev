@@ -2,12 +2,17 @@ import Decimal from 'decimal.js';
 import { describe, expect, it } from 'vitest';
 import {
   PI_LINE_STT_MISMATCH,
+  PI_MATCH_APPROVAL_NOTE_REQUIRED,
+  PI_MATCH_OVERRIDE_REQUIRED,
   PI_QTY_OVER_RECEIPT,
   assertWithinUnbilled,
+  resolveMatchOverride,
+  softVariancesOf,
   resolveLinkedLines,
   unbilledQtyOf,
   type ReceiptLineForMatch,
 } from '../purchaseInvoiceMatch';
+import { computeThreeWayMatch, type MatchLineInput } from '../threeWayMatch';
 
 const stt = (over: Partial<ReceiptLineForMatch> = {}): ReceiptLineForMatch => ({
   id: 'gri-1', sttNumber: 'STT-1', itemName: 'Gabah', inventoryItemId: 'gabah', warehouseId: 'wh-1',
@@ -77,5 +82,57 @@ describe('unbilledQtyOf / assertWithinUnbilled', () => {
 
   it('refuses any quantity on a line already billed in full', () => {
     expect(codeOf(() => assertWithinUnbilled([line({ quantity: 1 })], receipts(stt({ billedQty: new Decimal(10_000) }))))).toBe(PI_QTY_OVER_RECEIPT);
+  });
+});
+
+const matchLine = (over: Partial<MatchLineInput> = {}): MatchLineInput => ({
+  key: 'l1', itemName: 'Gabah', invoiceQty: 100, invoiceUnitPrice: 6000, receiptQty: 100, sttNumber: 'STT-1',
+  poItemId: 'poi1', poNumber: 'PO-1', orderedQty: 100, poUnitPrice: 6000, otherBilledQty: 0, ...over,
+});
+
+describe('softVariancesOf', () => {
+  it('counts a price above the PO beyond tolerance, not one below it or within it', () => {
+    const r = computeThreeWayMatch([
+      matchLine({ key: 'up', invoiceUnitPrice: 6300 }),
+      matchLine({ key: 'down', invoiceUnitPrice: 5700, poItemId: 'poi2' }),
+      matchLine({ key: 'within', invoiceUnitPrice: 6120, poItemId: 'poi3' }),
+    ]);
+    expect(r.lines.map((l) => l.status)).toEqual(['price', 'price', 'match']);
+    expect(softVariancesOf(r).map((v) => [v.kind, v.key])).toEqual([['price', 'up']]);
+  });
+
+  it('counts an over-billed PO line once, however many invoice lines it has', () => {
+    const r = computeThreeWayMatch([
+      matchLine({ key: 'a', invoiceQty: 60, receiptQty: 60, otherBilledQty: 50 }),
+      matchLine({ key: 'b', invoiceQty: 40, receiptQty: 40, otherBilledQty: 50 }),
+    ]);
+    expect(softVariancesOf(r)).toMatchObject([{ kind: 'overBilled', key: 'a', otherBilledQty: 50, overOrderedQty: 50 }]);
+  });
+
+  it('a qty below the STT (refaksi) is no soft variance', () => {
+    expect(softVariancesOf(computeThreeWayMatch([matchLine({ invoiceQty: 95 })]))).toEqual([]);
+  });
+});
+
+describe('resolveMatchOverride', () => {
+  const variances = softVariancesOf(computeThreeWayMatch([matchLine({ invoiceUnitPrice: 6300 })]));
+  const approval = (note: string) => ({ requestId: 'req-1', approverId: 'approver', note });
+
+  it('needs nothing without variances', () => {
+    expect(resolveMatchOverride([], { userId: 'u1' })).toBeNull();
+  });
+
+  it('takes the poster reason of >= 10 characters, trimmed', () => {
+    expect(codeOf(() => resolveMatchOverride(variances, { userId: 'u1' }))).toBe(PI_MATCH_OVERRIDE_REQUIRED);
+    expect(codeOf(() => resolveMatchOverride(variances, { userId: 'u1', reason: '  naik  ' }))).toBe(PI_MATCH_OVERRIDE_REQUIRED);
+    expect(resolveMatchOverride(variances, { userId: 'u1', reason: ' Harga naik sesuai surat ' }))
+      .toEqual({ reason: 'Harga naik sesuai surat', by: 'u1', via: 'reason', requestId: null });
+  });
+
+  it('on approval the note is the reason, the payload reason does not stand in for it', () => {
+    expect(codeOf(() => resolveMatchOverride(variances, { userId: 'u1', reason: 'Harga naik sesuai surat', approval: approval('ok') })))
+      .toBe(PI_MATCH_APPROVAL_NOTE_REQUIRED);
+    expect(resolveMatchOverride(variances, { userId: 'u1', approval: approval('Disetujui, harga pasar naik') }))
+      .toEqual({ reason: 'Disetujui, harga pasar naik', by: 'approver', via: 'approval', requestId: 'req-1' });
   });
 });
