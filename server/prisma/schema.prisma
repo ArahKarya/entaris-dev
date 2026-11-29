@@ -110,6 +110,7 @@ model Party {
   purchaseOrders         PurchaseOrder[]         @relation("PurchaseOrderSupplier")
   goodsReceipts          GoodsReceipt[]          @relation("GoodsReceiptSupplier")
   salesReturns           SalesReturn[]
+  purchaseReturns        PurchaseReturn[]
   projectGuarantees      ProjectGuarantee[]      @relation("ProjectGuaranteeParty")
   ledgerEntries          AccountingLedgerEntry[]
   createdAt              DateTime                @default(now()) @map("created_at")
@@ -730,6 +731,7 @@ model PurchaseInvoice {
   user                User                       @relation(fields: [createdBy], references: [id])
   items               PurchaseInvoiceItem[]
   revisions           PurchaseInvoiceRevision[]
+  returns             PurchaseReturn[]
   depositApplications VendorDepositApplication[] @relation("DepositApplied")
   // PO linkage (header shortcut). Lines may still come from STT via per-line link.
   purchaseOrderId     String?                    @map("purchase_order_id")
@@ -804,6 +806,7 @@ model PurchaseInvoiceItem {
   // no longer unique, an STT line may be billed by several invoice lines (services/purchaseBilling.ts).
   goodsReceiptItemId String?           @map("goods_receipt_item_id")
   goodsReceiptItem   GoodsReceiptItem? @relation("PILineFromGRLine", fields: [goodsReceiptItemId], references: [id])
+  returnItems        PurchaseReturnItem[]
   // The line closed what was left of its STT line (final billing, refaksi included).
   isFinalBilling     Boolean           @default(false) @map("is_final_billing")
   // Physical STT quantity the line closes; null on lines without STT.
@@ -870,6 +873,8 @@ model Payment {
   splits                      PaymentSplit[]
   depositApplications         VendorDepositApplication[]   @relation("DepositApplications")
   customerDepositApplications CustomerDepositApplication[] @relation("CustomerDepositApplications")
+  // The purchase return whose Supplier credit this VendorDeposit holds (services/vendorCredit.ts).
+  purchaseReturnCredit        PurchaseReturn?              @relation("PurchaseReturnCredit")
   journalEntryId              String?                      @unique @map("journal_entry_id")
   journalEntry                JournalEntry?                @relation(fields: [journalEntryId], references: [id])
   // Optional: kalau pembayaran ini uang muka (CustomerDeposit) untuk SO tertentu.
@@ -942,6 +947,7 @@ model FiscalYear {
   inquiries        Inquiry[]               @relation("InquiryFiscalYear")
   payments         Payment[]
   stockMovements   StockMovement[]
+  purchaseReturns  PurchaseReturn[]
   productionRuns   ProductionRun[]
   stockOpnames     StockOpname[]
   stockTransfers   StockTransfer[]         @relation("TransferFiscalYear")
@@ -1021,6 +1027,7 @@ model User {
   salesInvoices                       SalesInvoice[]
   purchaseInvoices                    PurchaseInvoice[]
   purchaseInvoiceRevisions            PurchaseInvoiceRevision[]
+  purchaseReturns                     PurchaseReturn[]
   quotations                          Quotation[]                  @relation("QuotationCreator")
   proformaInvoices                    ProformaInvoice[]            @relation("ProformaCreator")
   inquiries                           Inquiry[]                    @relation("InquiryCreator")
@@ -1296,6 +1303,7 @@ model Warehouse {
   opnames              StockOpname[]            @relation("OpnameWarehouse")
   deliveryOrderItems   DeliveryOrderItem[]      @relation("DOLineWarehouse")
   goodsReceiptItems    GoodsReceiptItem[]       @relation("GRItemWarehouse")
+  purchaseReturnItems  PurchaseReturnItem[]
   costStandards        ProductionCostStandard[] @relation("WarehouseCostStandards")
   purchaseOrders       PurchaseOrder[]          @relation("PurchaseOrderWarehouse")
   createdAt            DateTime                 @default(now()) @map("created_at")
@@ -1355,6 +1363,7 @@ model InventoryItem {
   salesOrderItems      SalesOrderItem[]         @relation("SOItemInventory")
   purchaseOrderItems   PurchaseOrderItem[]      @relation("POItemInventory")
   goodsReceiptItems    GoodsReceiptItem[]       @relation("GRItemInventory")
+  purchaseReturnItems  PurchaseReturnItem[]
   costStandards        ProductionCostStandard[] @relation("ItemCostStandards")
   createdAt            DateTime                 @default(now()) @map("created_at")
   updatedAt            DateTime                 @updatedAt @map("updated_at")
@@ -1465,6 +1474,7 @@ model StockMovement {
   consumingMovements        StockMovement[]     @relation("BatchSource")
   deliveryOrderItem         DeliveryOrderItem?  @relation("DOLineMovement")
   goodsReceiptItem          GoodsReceiptItem?   @relation("GRLineMovement")
+  purchaseReturnItem        PurchaseReturnItem?
   productionInputBatchUsage ProductionRunItem[] @relation("ProductionInputBatch")
   consumingSalesItems       SalesInvoiceItem[]  @relation("SalesBatchSource")
   consumingTransferItems    StockTransferItem[] @relation("TransferBatchSource")
@@ -2316,6 +2326,7 @@ model GoodsReceipt {
   // Bedakan dari STT real supaya audit + UI bisa kasih badge yang sesuai.
   isLegacyBackfill Boolean            @default(false) @map("is_legacy_backfill")
   items            GoodsReceiptItem[]
+  returns          PurchaseReturn[]
   fiscalYearId     String             @map("fiscal_year_id")
   fiscalYear       FiscalYear         @relation("GoodsReceiptFY", fields: [fiscalYearId], references: [id])
   createdBy        String             @map("created_by")
@@ -2368,6 +2379,7 @@ model GoodsReceiptItem {
   // Back-relation: the invoice lines billing this STT line (E5-R12: possibly several; the active
   // ones are those whose invoice is not Cancelled).
   invoiceItems        PurchaseInvoiceItem[] @relation("PILineFromGRLine")
+  returnItems         PurchaseReturnItem[]
   // E5-R12 (20261130500000_purchase_partial_billing): Σ receipt_qty_covered of the active invoice
   // lines, and what a return straight from the STT (before billing) took back (PR-7.12a2).
   qtyInvoiced         Decimal               @default(0) @map("qty_invoiced") @db.Decimal(15, 3)
@@ -2450,6 +2462,87 @@ model SalesReturnItem {
   @@index([salesReturnId])
   @@index([salesInvoiceItemId])
   @@map("sales_return_items")
+}
+
+// Retur Pembelian (E5-R15, 20261130620000_purchase_returns). Goods go back to the Supplier from
+// exactly one source: a purchase invoice (purchaseInvoiceId) or an STT not billed yet
+// (goodsReceiptId); the table CHECK enforces one. The submit (PR-7.12a2) posts JV-<returnNumber>:
+// DR AP (apReducedAmount) + DR VENDOR_DEPOSIT (creditCreatedAmount, the Supplier credit held by the
+// vendorDeposit Payment, services/vendorCredit.ts) + DR ACCRUED_PAYABLE (accrualReducedAmount) / CR
+// inventory (inventoryCredit = Σ outValue); varianceAmount (signed) goes to PURCHASE_PRICE_VARIANCE.
+model PurchaseReturn {
+  id                   String               @id @default(uuid())
+  returnNumber         String               @unique @map("return_number")
+  date                 DateTime
+  partyId              String               @map("party_id")
+  supplier             Party                @relation(fields: [partyId], references: [id])
+  purchaseInvoiceId    String?              @map("purchase_invoice_id")
+  purchaseInvoice      PurchaseInvoice?     @relation(fields: [purchaseInvoiceId], references: [id])
+  goodsReceiptId       String?              @map("goods_receipt_id")
+  goodsReceipt         GoodsReceipt?        @relation(fields: [goodsReceiptId], references: [id])
+  status               DocumentStatus       @default(Submitted)
+  apReducedAmount      Decimal              @default(0) @map("ap_reduced_amount") @db.Decimal(15, 2)
+  accrualReducedAmount Decimal              @default(0) @map("accrual_reduced_amount") @db.Decimal(15, 2)
+  creditCreatedAmount  Decimal              @default(0) @map("credit_created_amount") @db.Decimal(15, 2)
+  inventoryCredit      Decimal              @default(0) @map("inventory_credit") @db.Decimal(15, 2)
+  varianceAmount       Decimal              @default(0) @map("variance_amount") @db.Decimal(15, 2)
+  vendorDepositId      String?              @unique @map("vendor_deposit_id")
+  vendorDeposit        Payment?             @relation("PurchaseReturnCredit", fields: [vendorDepositId], references: [id])
+  reason               String?
+  notes                String?
+  fiscalYearId         String               @map("fiscal_year_id")
+  fiscalYear           FiscalYear           @relation(fields: [fiscalYearId], references: [id])
+  createdBy            String               @map("created_by")
+  user                 User                 @relation(fields: [createdBy], references: [id])
+  items                PurchaseReturnItem[]
+  submittedAt          DateTime?            @map("submitted_at")
+  cancelledAt          DateTime?            @map("cancelled_at")
+  /// Plain user id, no relation (same as JournalEntry.cancelledById).
+  cancelledById        String?              @map("cancelled_by_id")
+  cancelReason         String?              @map("cancel_reason")
+  createdAt            DateTime             @default(now()) @map("created_at")
+  updatedAt            DateTime             @updatedAt @map("updated_at")
+
+  @@index([partyId])
+  @@index([purchaseInvoiceId])
+  @@index([goodsReceiptId])
+  @@index([status])
+  @@index([date])
+  @@index([fiscalYearId])
+  @@map("purchase_returns")
+}
+
+model PurchaseReturnItem {
+  id                    String               @id @default(uuid())
+  purchaseReturnId      String               @map("purchase_return_id")
+  purchaseReturn        PurchaseReturn       @relation(fields: [purchaseReturnId], references: [id], onDelete: Cascade)
+  // The invoice line returned (invoice source) and/or the STT line whose batch the goods leave.
+  purchaseInvoiceItemId String?              @map("purchase_invoice_item_id")
+  purchaseInvoiceItem   PurchaseInvoiceItem? @relation(fields: [purchaseInvoiceItemId], references: [id])
+  goodsReceiptItemId    String?              @map("goods_receipt_item_id")
+  goodsReceiptItem      GoodsReceiptItem?    @relation(fields: [goodsReceiptItemId], references: [id])
+  inventoryItemId       String               @map("inventory_item_id")
+  inventoryItem         InventoryItem        @relation(fields: [inventoryItemId], references: [id])
+  warehouseId           String               @map("warehouse_id")
+  warehouse             Warehouse            @relation(fields: [warehouseId], references: [id])
+  itemName              String               @map("item_name")
+  unit                  String
+  // Physical quantity in the stock unit.
+  quantity              Decimal              @db.Decimal(15, 3)
+  // Payable value per unit (invoice line amount / receipt_qty_covered, or the STT locked cost).
+  apUnitValue           Decimal              @default(0) @map("ap_unit_value") @db.Decimal(20, 6)
+  apAmount              Decimal              @default(0) @map("ap_amount") @db.Decimal(15, 2)
+  // The Out movement (postOutbound at average cost) and the value it took out of stock.
+  stockMovementId       String?              @unique @map("stock_movement_id")
+  stockMovement         StockMovement?       @relation(fields: [stockMovementId], references: [id])
+  outValue              Decimal              @default(0) @map("out_value") @db.Decimal(15, 2)
+  createdAt             DateTime             @default(now()) @map("created_at")
+
+  @@index([purchaseReturnId])
+  @@index([purchaseInvoiceItemId])
+  @@index([goodsReceiptItemId])
+  @@index([inventoryItemId])
+  @@map("purchase_return_items")
 }
 
 // Uang Jaminan Proyek (Project Guarantee)

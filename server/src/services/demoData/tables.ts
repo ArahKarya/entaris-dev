@@ -136,6 +136,8 @@ export const DATA_TABLES = [
   'purchase_invoices',
   'purchase_order_items',
   'purchase_orders',
+  'purchase_return_items',
+  'purchase_returns',
   'quotation_items',
   'quotations',
   'recurring_templates',
