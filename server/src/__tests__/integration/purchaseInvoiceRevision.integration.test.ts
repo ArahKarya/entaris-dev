@@ -448,6 +448,10 @@ d('queued price revisions post at the previewed total (owner decision #14)', () 
     await inWorld(async (tx, w) => {
       const { pi, request } = await queued(tx, w);
       expect((request.payload as Record<string, unknown>).previewTotalDelta).toBe(500_000);
+      // The approver sees the recomputed terms per line, not rate x qty (previewLines).
+      expect((request.payload as Record<string, unknown>).previewLines).toEqual([expect.objectContaining({
+        old: expect.objectContaining({ rate: '6000', amount: '6000000.00' }), new: expect.objectContaining({ rate: '6500', amount: '6500000.00' }), delta: '500000.00',
+      })]);
       expect(Number(request.amount)).toBe(6_500_000);
       expect(await tx.purchaseInvoiceRevision.count({ where: { purchaseInvoiceId: pi.id } })).toBe(0);
       expect(await revisionRows(tx, pi.id)).toEqual([]);

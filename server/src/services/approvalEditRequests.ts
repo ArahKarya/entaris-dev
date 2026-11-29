@@ -78,7 +78,13 @@ interface ProdBody {
   outputs?: Array<{ itemId?: unknown; quantity?: unknown; isByProduct?: unknown }>;
   costs?: Array<{ basis?: unknown; description?: unknown }>;
 }
-interface InvBody { lines?: Array<{ itemId?: unknown; newRate?: unknown }>; reason?: unknown; previewTotalDelta?: unknown }
+interface InvBody {
+  lines?: Array<{ itemId?: unknown; newRate?: unknown }>;
+  reason?: unknown;
+  previewTotalDelta?: unknown;
+  /** Per revised line, old and new terms from the queue's preview (RevisionSummaryLine). */
+  previewLines?: unknown;
+}
 type Body = Record<string, unknown>;
 
 const num = (v: unknown): number => (v == null ? 0 : Number(v));
@@ -227,17 +233,58 @@ export function computeInvoiceRevise(before: InvoiceBefore, rawBody: Body) {
   return { lines, totalDelta, newTotal: round(before.grandTotal + totalDelta, 2) };
 }
 
+type PreviewTerms = Record<'rate' | 'discount' | 'taxPct' | 'pphPct' | 'potonganItem' | 'amount', unknown>;
+interface PreviewLine { itemId?: unknown; itemName?: unknown; old?: Partial<PreviewTerms>; new?: Partial<PreviewTerms> }
+
+/** The terms a revision can change besides the rate (owner decision #14), shown only when they move. */
+const PREVIEW_TERM_ROWS: ReadonlyArray<{ key: keyof PreviewTerms; label: string; kind: ComparisonRow['kind'] }> = [
+  { key: 'discount', label: 'diskon', kind: 'percent' },
+  { key: 'taxPct', label: 'PPN', kind: 'percent' },
+  { key: 'pphPct', label: 'PPh', kind: 'percent' },
+  { key: 'potonganItem', label: 'potongan', kind: 'currency' },
+];
+
+/**
+ * Per-line rows from the stored preview: rate and amount of every revised line (the amount the
+ * revision computes, taxes and potongan included) and each other term that changes, so the approver
+ * sees a PPN or potongan change even when the rate stays.
+ */
+function previewLineRows(before: InvoiceBefore, previewLines: readonly PreviewLine[]) {
+  const byId = new Map(before.lines.map((l) => [l.itemId, l]));
+  const pair = (a: unknown, b: unknown) => ({ before: num(a), after: num(b), changed: num(a) !== num(b) });
+  const rateRows: ComparisonRow[] = [];
+  const valueRows: ComparisonRow[] = [];
+  for (const l of previewLines) {
+    const stored = byId.get(String(l.itemId));
+    const name = String(l.itemName ?? stored?.itemName ?? 'Baris tidak dikenal');
+    rateRows.push({ label: `${name} · harga per ${stored?.unit || 'unit'}`, kind: 'currency', ...pair(l.old?.rate, l.new?.rate) });
+    for (const term of PREVIEW_TERM_ROWS) {
+      const row = pair(l.old?.[term.key], l.new?.[term.key]);
+      if (row.changed) rateRows.push({ label: `${name} · ${term.label}`, kind: term.kind, ...row });
+    }
+    const qty = stored ? ` (${stored.quantity.toLocaleString('id-ID')} ${stored.unit})` : '';
+    valueRows.push({ label: `${name} · nilai${qty}`.trim(), kind: 'currency', ...pair(l.old?.amount, l.new?.amount) });
+  }
+  return { rateRows, valueRows };
+}
+
 export function buildInvoiceReviseComparison(before: InvoiceBefore, body: Body): ApprovalComparison {
   const { lines, totalDelta, newTotal } = computeInvoiceRevise(before, body);
-  const rateRows: ComparisonRow[] = lines.map((l) => ({
-    label: `${l.itemName} · harga per ${l.unit || 'unit'}`,
-    before: l.oldRate, after: l.newRate, kind: 'currency', changed: l.oldRate !== l.newRate,
-  }));
-  const valueRows: ComparisonRow[] = lines.map((l) => ({
-    label: `${l.itemName} · nilai (${l.quantity.toLocaleString('id-ID')} ${l.unit})`.trim(),
-    before: round(l.oldRate * l.quantity, 2), after: round(l.newRate * l.quantity, 2), kind: 'currency',
-    changed: l.oldRate !== l.newRate,
-  }));
+  const previewLines = (body as InvBody).previewLines;
+  const { rateRows, valueRows } = Array.isArray(previewLines)
+    ? previewLineRows(before, previewLines as PreviewLine[])
+    : {
+      // A request queued before the preview: rate x qty only (approval refuses it, REVISION_PREVIEW_MISSING).
+      rateRows: lines.map((l): ComparisonRow => ({
+        label: `${l.itemName} · harga per ${l.unit || 'unit'}`,
+        before: l.oldRate, after: l.newRate, kind: 'currency', changed: l.oldRate !== l.newRate,
+      })),
+      valueRows: lines.map((l): ComparisonRow => ({
+        label: `${l.itemName} · nilai (${l.quantity.toLocaleString('id-ID')} ${l.unit})`.trim(),
+        before: round(l.oldRate * l.quantity, 2), after: round(l.newRate * l.quantity, 2), kind: 'currency',
+        changed: l.oldRate !== l.newRate,
+      })),
+    };
   return {
     title: 'Revisi Harga Invoice Pembelian',
     targetNumber: before.invoiceNumber,
@@ -253,7 +300,7 @@ export function buildInvoiceReviseComparison(before: InvoiceBefore, body: Body):
           { label: 'Alasan revisi', before: null, after: String((body as InvBody).reason ?? ''), kind: 'text', changed: false },
         ],
       },
-      { title: 'Harga per baris', rows: rateRows },
+      { title: 'Harga dan syarat per baris', rows: rateRows },
       { title: 'Nilai per baris', rows: valueRows },
     ],
   };
@@ -463,6 +510,6 @@ async function prepareInvoiceRevise(db: typeof import('../lib/prisma').prisma, i
   const previewTotalDelta = Number(preview.totalDelta);
   return {
     number: inv.invoiceNumber, before, amount: Number(preview.grandTotal),
-    summary: `selisih Rp ${previewTotalDelta.toLocaleString('id-ID')}`, stored: { previewTotalDelta },
+    summary: `selisih Rp ${previewTotalDelta.toLocaleString('id-ID')}`, stored: { previewTotalDelta, previewLines: preview.lines },
   };
 }
