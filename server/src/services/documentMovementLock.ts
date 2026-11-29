@@ -11,6 +11,7 @@ const DOCUMENT_LABELS: Record<string, { label: string; page: string }> = {
   GoodsReceipt: { label: 'STT', page: 'STT' },
   DeliveryOrder: { label: 'surat jalan', page: 'Surat Jalan' },
   SalesReturn: { label: 'retur penjualan', page: 'Retur Penjualan' },
+  PurchaseReturn: { label: 'retur pembelian', page: 'Retur Pembelian' },
   ProductionRun: { label: 'proses produksi', page: 'Produksi' },
   StockOpname: { label: 'stok opname', page: 'Stok Opname' },
   StockTransfer: { label: 'transfer stok', page: 'Transfer Stok' },

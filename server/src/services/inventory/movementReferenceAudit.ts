@@ -52,6 +52,7 @@ const ACTIVE_DOCUMENT: Record<string, Prisma.Sql> = {
   GoodsReceipt: Prisma.sql`EXISTS (SELECT 1 FROM goods_receipts d WHERE d.id = m.reference_id AND d.status::text <> 'Cancelled')`,
   DeliveryOrder: Prisma.sql`EXISTS (SELECT 1 FROM delivery_orders d WHERE d.id = m.reference_id AND d.status::text <> 'Cancelled')`,
   SalesReturn: Prisma.sql`EXISTS (SELECT 1 FROM sales_returns d WHERE d.id = m.reference_id AND d.status <> 'Cancelled')`,
+  PurchaseReturn: Prisma.sql`EXISTS (SELECT 1 FROM purchase_returns d WHERE d.id = m.reference_id AND d.status::text <> 'Cancelled')`,
   PurchaseInvoice: Prisma.sql`EXISTS (SELECT 1 FROM purchase_invoices d WHERE d.id = m.reference_id AND d.status::text <> 'Cancelled')`,
   SalesInvoice: Prisma.sql`EXISTS (SELECT 1 FROM sales_invoices d WHERE d.id = m.reference_id AND d.status::text <> 'Cancelled')`,
 };
@@ -59,6 +60,7 @@ const ACTIVE_DOCUMENT: Record<string, Prisma.Sql> = {
 const DOCUMENT_TABLE: Record<string, string> = {
   StockTransfer: 'stock_transfers', StockOpname: 'stock_opnames', ProductionRun: 'production_runs', GoodsReceipt: 'goods_receipts',
   DeliveryOrder: 'delivery_orders', SalesReturn: 'sales_returns', PurchaseInvoice: 'purchase_invoices', SalesInvoice: 'sales_invoices',
+  PurchaseReturn: 'purchase_returns',
 };
 
 const CERTAIN_B = new Set(['StockTransfer', 'StockOpname']);

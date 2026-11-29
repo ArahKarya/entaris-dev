@@ -5,7 +5,7 @@ import { translateMessage } from '../../i18n/translateMessage';
 const mov = (referenceType: string | null, referenceId: string | null, movementType = 'In') => ({ referenceType, referenceId, movementType });
 
 const DOCUMENT_TYPES = [
-  'GoodsReceipt', 'DeliveryOrder', 'SalesReturn', 'ProductionRun', 'StockOpname', 'StockTransfer', 'PurchaseInvoice', 'SalesInvoice',
+  'GoodsReceipt', 'DeliveryOrder', 'SalesReturn', 'ProductionRun', 'StockOpname', 'StockTransfer', 'PurchaseInvoice', 'SalesInvoice', 'PurchaseReturn',
 ];
 
 describe('documentMovementLockMessage', () => {
