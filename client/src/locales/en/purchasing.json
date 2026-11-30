@@ -838,6 +838,7 @@
     "toast": {
       "created": "Purchase return posted.",
       "pendingApproval": "Purchase return is waiting for approval.",
+      "resubmitted": "Purchase return resubmitted for approval.",
       "createFailed": "Could not save the purchase return."
     },
     "cancel": "Cancel",

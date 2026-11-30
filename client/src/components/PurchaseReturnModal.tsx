@@ -29,6 +29,7 @@ import {
   returnSummary,
   typedQty,
   type EligibleReturnLine,
+  type ReturnResubmitDraft,
   type EligibleReturnSource,
   type ReturnSourceKind,
 } from '@/components/purchase/purchase-return-lines';
@@ -36,6 +37,8 @@ import {
 export interface PurchaseReturnPrefill {
   kind: ReturnSourceKind;
   sourceId: string;
+  /** Resubmit mode: the queued request sent back for revision, reopened with its payload. */
+  resubmit?: { requestId: string; draft: ReturnResubmitDraft } | null;
 }
 
 interface Props {
@@ -93,16 +96,17 @@ export default function PurchaseReturnModal({ open, onClose, prefill }: Props) {
 
   // Reset the form each time it opens (or its source changes while open), during render rather than
   // in an effect so the first paint already shows the new source.
-  const openKey = open ? `${prefill?.kind ?? ''}:${prefill?.sourceId ?? ''}` : null;
+  const resubmit = prefill?.resubmit ?? null;
+  const openKey = open ? `${prefill?.kind ?? ''}:${prefill?.sourceId ?? ''}:${resubmit?.requestId ?? ''}` : null;
   const [openedFor, setOpenedFor] = useState<string | null>(null);
   if (openKey !== openedFor) {
     setOpenedFor(openKey);
     if (openKey !== null) {
       setKind(prefill?.kind ?? 'invoice');
       setSourceId(prefill?.sourceId ?? '');
-      setDate(todayLocal());
-      setReason('');
-      setQty({});
+      setDate(resubmit?.draft.date || todayLocal());
+      setReason(resubmit?.draft.reason ?? '');
+      setQty(resubmit?.draft.qty ?? {});
     }
   }
 
@@ -127,13 +131,18 @@ export default function PurchaseReturnModal({ open, onClose, prefill }: Props) {
       if (!eligible) throw new Error(t('purchaseReturnForm.errors.noSource'));
       const body = buildReturnBody(eligible, qty, { date, reason });
       if (body.items.length === 0) throw new Error(t('purchaseReturnForm.errors.noLines'));
-      return (await api.post('/purchase/returns', body)).data as { pendingApproval?: boolean };
+      if (resubmit) {
+        const payload = resubmit.draft.notes ? { ...body, notes: resubmit.draft.notes } : body;
+        await api.put(`/approvals/requests/${resubmit.requestId}/resubmit`, { payload });
+        return { resubmitted: true };
+      }
+      return (await api.post('/purchase/returns', body)).data as { pendingApproval?: boolean; resubmitted?: boolean };
     },
     onSuccess: (res) => {
-      for (const key of ['purchase-returns', 'purchase-invoices', 'goods-receipts', 'goods-receipt-detail', 'purchase-return-eligible', 'vendor-deposits', 'inventory-items', 'stock-movements']) {
+      for (const key of ['approval-requests', 'purchase-returns', 'purchase-invoices', 'goods-receipts', 'goods-receipt-detail', 'purchase-return-eligible', 'vendor-deposits', 'inventory-items', 'stock-movements']) {
         queryClient.invalidateQueries({ queryKey: [key] });
       }
-      toast.success(res?.pendingApproval ? t('purchaseReturnForm.toast.pendingApproval') : t('purchaseReturnForm.toast.created'));
+      toast.success(t(`purchaseReturnForm.toast.${res?.resubmitted ? 'resubmitted' : res?.pendingApproval ? 'pendingApproval' : 'created'}`));
       onClose();
     },
     onError: (err: unknown) => toast.error(errorText(err, t('purchaseReturnForm.toast.createFailed'))),

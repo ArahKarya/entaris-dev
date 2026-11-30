@@ -34,6 +34,8 @@ type StatusKey = typeof STATUS_TABS[number];
 interface Props {
   documentType?: string | string[]; // undefined = semua tipe
   onResubmit?: (req: ApprovalRequest) => void;
+  /** Document types onResubmit can reopen (undefined = every type the panel lists). */
+  resubmitTypes?: readonly string[];
   onViewDocument?: (req: ApprovalRequest) => void;
   // Deep-link dari notifikasi: id pengajuan yg langsung dibuka detailnya.
   focusRequestId?: string;
@@ -44,7 +46,7 @@ interface Props {
  * Reusable approval panel. Decisions need cap approval.decide; the requester can
  * edit and resubmit a request that needs revision.
  */
-export default function ApprovalPanel({ documentType, onResubmit, onViewDocument, focusRequestId, onFocusHandled }: Props) {
+export default function ApprovalPanel({ documentType, onResubmit, resubmitTypes, onViewDocument, focusRequestId, onFocusHandled }: Props) {
   const { t } = useTranslation('approvals');
   const qc = useQueryClient();
   const isAdmin = cap('approval.decide');
@@ -53,6 +55,8 @@ export default function ApprovalPanel({ documentType, onResubmit, onViewDocument
   }, []);
 
   const [status, setStatus] = useState<StatusKey>('Pending');
+  const resubmitFor = (req: ApprovalRequest | null) =>
+    req && (!resubmitTypes || resubmitTypes.includes(req.documentType)) ? onResubmit : undefined;
   const [detailReq, setDetailReq] = useState<ApprovalRequest | null>(null);
   const [reasonModal, setReasonModal] = useState<{ mode: 'reject' | 'revision'; id: string } | null>(null);
 
@@ -261,8 +265,8 @@ export default function ApprovalPanel({ documentType, onResubmit, onViewDocument
                       </Button>
                     </>
                   )}
-                  {ownNeedsRevision && onResubmit && (
-                    <Button size="sm" onClick={() => onResubmit(req)}>
+                  {ownNeedsRevision && resubmitFor(req) && (
+                    <Button size="sm" onClick={() => resubmitFor(req)?.(req)}>
                       <Pencil aria-hidden /> {t('actions.editResubmit')}
                     </Button>
                   )}
@@ -311,7 +315,7 @@ export default function ApprovalPanel({ documentType, onResubmit, onViewDocument
         machineMap={machineMap}
         itemName={itemName}
         itemUnit={itemUnit}
-        onResubmit={onResubmit}
+        onResubmit={resubmitFor(detailReq)}
         onViewDocument={onViewDocument}
         onReject={(id) => setReasonModal({ mode: 'reject', id })}
         onRevision={(id) => setReasonModal({ mode: 'revision', id })}

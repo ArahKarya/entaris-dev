@@ -143,3 +143,37 @@ export type BlockedHint = (typeof BLOCKED_HINTS)[number];
 
 export const blockedHint = (code: string | null | undefined): BlockedHint | null =>
   code && (BLOCKED_HINTS as readonly string[]).includes(code) ? (code as BlockedHint) : null;
+
+/** The form state a queued return sent back for revision reopens with (PUT /approvals/requests/:id/resubmit). */
+export interface ReturnResubmitDraft {
+  kind: ReturnSourceKind;
+  sourceId: string;
+  date: string;
+  reason: string;
+  notes: string | null;
+  qty: Record<string, string>;
+}
+
+/**
+ * Reads a PurchaseReturn approval payload (CreatePurchaseReturnSchema) back into form state. The qty
+ * map uses lineKey: the invoice line id for an invoice source, the STT line id for an STT source.
+ * null = the payload names no source, so there is nothing to reopen.
+ */
+export function returnResubmitDraft(payload: unknown): ReturnResubmitDraft | null {
+  const p = (payload ?? {}) as Partial<PurchaseReturnBody> & { notes?: string | null; purchaseInvoiceId?: string | null; goodsReceiptId?: string | null };
+  const kind: ReturnSourceKind | null = p.purchaseInvoiceId ? 'invoice' : p.goodsReceiptId ? 'receipt' : null;
+  const sourceId = p.purchaseInvoiceId ?? p.goodsReceiptId;
+  if (!kind || !sourceId) return null;
+  const qty = Object.fromEntries((Array.isArray(p.items) ? p.items : []).flatMap((item): Array<[string, string]> => {
+    const key = kind === 'invoice' ? item?.purchaseInvoiceItemId : item?.goodsReceiptItemId;
+    return key && Number(item.quantity) > 0 ? [[key, String(item.quantity)]] : [];
+  }));
+  return {
+    kind,
+    sourceId,
+    date: typeof p.date === 'string' ? p.date : '',
+    reason: typeof p.reason === 'string' ? p.reason : '',
+    notes: typeof p.notes === 'string' ? p.notes : null,
+    qty,
+  };
+}

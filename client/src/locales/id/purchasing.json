@@ -838,6 +838,7 @@
     "toast": {
       "created": "Retur Pembelian diposting.",
       "pendingApproval": "Retur Pembelian menunggu persetujuan.",
+      "resubmitted": "Retur Pembelian diajukan ulang untuk persetujuan.",
       "createFailed": "Gagal menyimpan Retur Pembelian."
     },
     "cancel": "Batal",

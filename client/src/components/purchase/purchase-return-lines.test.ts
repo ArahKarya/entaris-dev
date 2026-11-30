@@ -6,6 +6,7 @@ import {
   isOverRemaining,
   lineKey,
   returnSummary,
+  returnResubmitDraft,
   returnTotal,
   type EligibleReturnLine,
   type EligibleReturnSource,
@@ -93,5 +94,24 @@ describe('line rules', () => {
 describe('returnTotal', () => {
   it('adds the payable, accrual and credit parts of a posted return', () => {
     expect(returnTotal({ apReducedAmount: '1000000.10', accrualReducedAmount: 0, creditCreatedAmount: '1500000.20' })).toBe(2500000.3);
+  });
+});
+
+describe('returnResubmitDraft', () => {
+  it('reopens an invoice return with its date, reason, notes and quantities keyed like the form', () => {
+    expect(returnResubmitDraft({
+      date: '2026-11-18', purchaseInvoiceId: 'pi-1', reason: 'basah', notes: 'catatan',
+      items: [{ purchaseInvoiceItemId: 'pii-1', quantity: 500 }, { purchaseInvoiceItemId: 'pii-2', quantity: 0 }],
+    })).toEqual({ kind: 'invoice', sourceId: 'pi-1', date: '2026-11-18', reason: 'basah', notes: 'catatan', qty: { 'pii-1': '500' } });
+  });
+
+  it('reopens an STT return by its STT line ids', () => {
+    expect(returnResubmitDraft({ date: '2026-11-18', goodsReceiptId: 'gr-1', reason: null, items: [{ goodsReceiptItemId: 'gri-1', quantity: 12.5 }] }))
+      .toEqual({ kind: 'receipt', sourceId: 'gr-1', date: '2026-11-18', reason: '', notes: null, qty: { 'gri-1': '12.5' } });
+  });
+
+  it('gives nothing to reopen when the payload names no source', () => {
+    expect(returnResubmitDraft({ items: [] })).toBeNull();
+    expect(returnResubmitDraft(null)).toBeNull();
   });
 });

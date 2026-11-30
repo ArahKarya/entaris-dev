@@ -33,6 +33,8 @@ import ApprovalPanel, { type ApprovalRequest } from '@/components/ApprovalPanel'
 import InvoiceDetailDrawer from '@/components/InvoiceDetailDrawer';
 import ProductionDetailDrawer from '@/components/ProductionDetailDrawer';
 import PurchaseOrderDetailDrawer from '@/components/PurchaseOrderDetailDrawer';
+import PurchaseReturnModal, { type PurchaseReturnPrefill } from '@/components/PurchaseReturnModal';
+import { returnResubmitDraft } from '@/components/purchase/purchase-return-lines';
 
 interface ApprovalRule {
   id: string;
@@ -53,6 +55,9 @@ const isRuleDocType = (value: string): value is RuleDocType => (DOC_TYPES as rea
 
 const ROLES = ['Admin', 'Accountant'];
 
+/** Requests this inbox can reopen for resubmit; the other types resubmit from their own page. */
+const RESUBMIT_TYPES = ['PurchaseReturn'] as const;
+
 const docTypeLabel = (value: string): string => (isRuleDocType(value) ? i18n.t(`approvals:ruleDocTypes.${value}`) : value);
 
 export default function ApprovalsPage() {
@@ -71,6 +76,16 @@ export default function ApprovalsPage() {
   const [viewInvoiceId, setViewInvoiceId] = useState<string | null>(null);
   const [viewRunId, setViewRunId] = useState<string | null>(null);
   const [viewPoId, setViewPoId] = useState<string | null>(null);
+  const [returnPrefill, setReturnPrefill] = useState<PurchaseReturnPrefill | null>(null);
+
+  const resubmitReturn = (req: ApprovalRequest) => {
+    const draft = returnResubmitDraft(req.payload);
+    if (!draft) {
+      toast.error(t('page.toast.resubmitUnreadable'));
+      return;
+    }
+    setReturnPrefill({ kind: draft.kind, sourceId: draft.sourceId, resubmit: { requestId: req.id, draft } });
+  };
 
   const changeTab = (next: string) => {
     setSearchParams((prev) => {
@@ -190,6 +205,8 @@ export default function ApprovalsPage() {
         <ApprovalPanel
           focusRequestId={focusRequestId}
           onFocusHandled={clearFocus}
+          onResubmit={resubmitReturn}
+          resubmitTypes={RESUBMIT_TYPES}
           onViewDocument={(req: ApprovalRequest) => {
             if (!req.documentId) return;
             if (req.documentType === 'PurchaseInvoice' || req.documentType === 'PurchaseInvoiceRevisePrice') setViewInvoiceId(req.documentId);
@@ -244,6 +261,7 @@ export default function ApprovalsPage() {
       <InvoiceDetailDrawer type="purchase" invoiceId={viewInvoiceId} onClose={() => setViewInvoiceId(null)} />
       <ProductionDetailDrawer runId={viewRunId} onClose={() => setViewRunId(null)} />
       <PurchaseOrderDetailDrawer poId={viewPoId} onClose={() => setViewPoId(null)} />
+      <PurchaseReturnModal open={returnPrefill !== null} prefill={returnPrefill} onClose={() => setReturnPrefill(null)} />
     </Tabs>
   );
 }

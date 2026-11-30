@@ -2,8 +2,8 @@ import { describe, it, expect, vi, beforeAll, beforeEach } from 'vitest';
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 
-const { get, post } = vi.hoisted(() => ({ get: vi.fn(), post: vi.fn() }));
-vi.mock('@/lib/api', () => ({ default: { get, post } }));
+const { get, post, put } = vi.hoisted(() => ({ get: vi.fn(), post: vi.fn(), put: vi.fn() }));
+vi.mock('@/lib/api', () => ({ default: { get, post, put } }));
 const toast = vi.hoisted(() => ({ success: vi.fn(), error: vi.fn(), info: vi.fn() }));
 vi.mock('sonner', () => ({ toast }));
 vi.mock('@/lib/date', async (orig) => ({ ...(await orig<typeof import('@/lib/date')>()), todayLocal: () => '2026-11-20' }));
@@ -35,6 +35,7 @@ let source: EligibleReturnSource;
 beforeEach(() => {
   get.mockReset();
   post.mockReset();
+  put.mockReset();
   toast.success.mockReset();
   post.mockResolvedValue({ status: 201, data: { id: 'ret-1' } });
   get.mockImplementation(async (url: string) => {
@@ -149,5 +150,27 @@ describe('PurchaseReturnModal', () => {
     fireEvent.click(within(group).getByRole('radio', { name: 'Dari STT belum ditagih' }));
     await waitFor(() => expect(get).toHaveBeenCalledWith('/goods-receipts?status=Uninvoiced&limit=200'));
     expect(within(group).getByRole('radio', { name: 'Dari STT belum ditagih' })).toHaveAttribute('aria-checked', 'true');
+  });
+
+  it('resubmit mode reopens the queued payload and sends the corrected return to the request, not as a new one', async () => {
+    source = eligible('invoice', 20_000_000, [line()]);
+    put.mockResolvedValue({ data: { id: 'req-1', status: 'Pending' } });
+    const onClose = renderModal({
+      kind: 'invoice', sourceId: 'pi-1',
+      resubmit: { requestId: 'req-1', draft: { kind: 'invoice', sourceId: 'pi-1', date: '2026-11-18', reason: 'basah', notes: 'n1', qty: { 'pii-1': '500' } } },
+    });
+    const input = await qtyInput();
+    expect(input).toHaveValue(500);
+    expect(screen.getByRole('textbox', { name: 'Alasan' })).toHaveValue('basah');
+
+    fireEvent.change(input, { target: { value: '400' } });
+    fireEvent.click(saveButton());
+    await waitFor(() => expect(put).toHaveBeenCalledTimes(1));
+    expect(put).toHaveBeenCalledWith('/approvals/requests/req-1/resubmit', {
+      payload: { date: '2026-11-18', purchaseInvoiceId: 'pi-1', reason: 'basah', notes: 'n1', items: [{ purchaseInvoiceItemId: 'pii-1', quantity: 400 }] },
+    });
+    expect(post).not.toHaveBeenCalled();
+    await waitFor(() => expect(onClose).toHaveBeenCalled());
+    expect(toast.success).toHaveBeenCalledWith('Retur Pembelian diajukan ulang untuk persetujuan.');
   });
 });

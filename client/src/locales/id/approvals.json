@@ -273,6 +273,7 @@
     },
     "toast": {
       "ruleDeleted": "Aturan dihapus.",
+      "resubmitUnreadable": "Data pengajuan tidak bisa dibuka ulang. Buat Retur Pembelian baru.",
       "ruleCreated": "Aturan dibuat.",
       "ruleCreateFailed": "Gagal membuat aturan"
     },

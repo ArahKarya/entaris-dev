@@ -273,6 +273,7 @@
     },
     "toast": {
       "ruleDeleted": "Rule deleted.",
+      "resubmitUnreadable": "This request cannot be reopened. Create a new purchase return.",
       "ruleCreated": "Rule created.",
       "ruleCreateFailed": "Could not create the rule"
     },
