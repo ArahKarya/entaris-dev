@@ -165,8 +165,15 @@ describe('queueEditApproval', () => {
   const sttLine = { id: '33333333-3333-4333-8333-333333333333', itemName: 'GKP', quantity: 100, unit: 'kg', rate: 10000, isLandedCost: false, inventoryItemId: 'gkp', goodsReceiptItemId: 'gri1' };
   it('queues a revision of a landed-cost line on an invoice whose goods come from STT lines (E5-R14)', async () => {
     db.purchaseInvoice.findUnique = vi.fn().mockResolvedValue({ ...PI, items: [sttLine, landedLine] });
+    // Queueing runs the revision preview (decision #14), so the landed line reaches it instead of a refusal.
+    reviseInv.mockResolvedValue({
+      id: 'inv1', invoiceNumber: 'PI-1', revision: { totalDelta: '50000.00', grandTotal: '1050000.00', lines: [PREVIEW_LINE] },
+    });
     const r = await queueEditApproval(db, { documentType: 'PurchaseInvoiceRevisePrice', targetId: 'inv1', body: PI_BODY, rawBody: PI_BODY, userId: 'u2' });
     expect(r.ok).toBe(true);
+    expect(reviseInv).toHaveBeenCalledTimes(1);
+    expect(created).toMatchObject({ documentType: 'PurchaseInvoiceRevisePrice', documentId: 'inv1', amount: 1050000 });
+    expect(created.payload.previewTotalDelta).toBe(50000);
   });
   it('refuses a landed-cost line of an invoice without STT lines before queueing it (PI_REVISE_LANDED_NO_RECEIPT)', async () => {
     db.purchaseInvoice.findUnique = vi.fn().mockResolvedValue({ ...PI, items: [landedLine] });
