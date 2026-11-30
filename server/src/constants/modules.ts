@@ -24,6 +24,7 @@ export const MODULES: ModuleDef[] = [
   { key: 'purchase_order', label: 'Pesanan Pembelian (PO)', group: 'Pembelian' },
   { key: 'goods_receipt', label: 'Penerimaan Barang (BPB/STT)', group: 'Pembelian' },
   { key: 'purchase_invoice', label: 'Invoice Pembelian', group: 'Pembelian' },
+  { key: 'purchase_return', label: 'Retur Pembelian', group: 'Pembelian' },
   { key: 'vendor_deposit', label: 'Uang Muka Vendor', group: 'Pembelian' },
   { key: 'inventory', label: 'Stok & Gudang', group: 'Stok & Produksi' },
   { key: 'stock_transfer', label: 'Transfer Stok', group: 'Stok & Produksi' },
@@ -110,7 +111,7 @@ export const DEFAULT_MATRIX: Record<string, Record<string, PermAction>> = {
   Accountant: {
     sales_order: 'edit', delivery_order: 'edit', sales_invoice: 'edit', quotation: 'edit', proforma_invoice: 'edit', crm: 'edit',
     sales_return: 'edit', customer_deposit: 'edit',
-    purchase_order: 'edit', goods_receipt: 'edit', purchase_invoice: 'edit', vendor_deposit: 'edit',
+    purchase_order: 'edit', goods_receipt: 'edit', purchase_invoice: 'edit', purchase_return: 'edit', vendor_deposit: 'edit',
     inventory: 'edit', stock_transfer: 'edit', stock_opname: 'edit', production: 'edit', warehouse: 'edit',
     payment: 'edit', reconciliation: 'edit', recurring: 'edit', project_guarantee: 'edit', payment_request: 'edit',
     coa: 'view', journal: 'edit', fixed_assets: 'edit', approvals: 'edit',
@@ -118,7 +119,7 @@ export const DEFAULT_MATRIX: Record<string, Record<string, PermAction>> = {
   },
   StaffProduksi: {
     sales_order: 'edit', delivery_order: 'edit', sales_return: 'edit',
-    purchase_order: 'edit', goods_receipt: 'edit', purchase_invoice: 'edit', vendor_deposit: 'view',
+    purchase_order: 'edit', goods_receipt: 'edit', purchase_invoice: 'edit', purchase_return: 'edit', vendor_deposit: 'view',
     inventory: 'edit', stock_transfer: 'edit', production: 'edit', warehouse: 'view',
     approvals: 'edit', parties: 'edit',
   },
@@ -133,8 +134,11 @@ export const DEFAULT_MATRIX: Record<string, Record<string, PermAction>> = {
 /**
  * Modules whose DEFAULT_MATRIX permissions ensureRbacSeed backfills into existing system roles, once per key
  * (only when no RolePermission exists for it) so permissions an Admin revoked are not restored on every boot.
+ * purchase_return follows purchase_invoice (owner decision #19); on an existing database the loose SQL
+ * 20261130900000_purchase_return_permissions.sql copies it to every role first, so this only fills a
+ * database whose roles had no purchase_invoice rows.
  */
-export const BACKFILL_MODULES: string[] = ['project_guarantee', 'payment_request', 'crm'];
+export const BACKFILL_MODULES: string[] = ['project_guarantee', 'payment_request', 'crm', 'purchase_return'];
 
 /** Default capabilities per non-super built-in role. */
 export const DEFAULT_CAPS: Record<string, string[]> = {
