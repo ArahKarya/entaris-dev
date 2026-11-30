@@ -16,7 +16,8 @@
  *     the difference on 5.11; the payable lines carry the Supplier;
  *   - lowers the invoice outstanding (setPurchaseInvoiceOutstandingInTx) or, for an STT return,
  *     raises qty_returned_unbilled / accrual_returned and recounts the STT billing status.
- * Revaluations of the invoice are not taken back. Not reachable by users yet (routes: PR-7.12c).
+ * Revaluations of the invoice are not taken back. Called by POST /api/purchase/returns
+ * (routes/purchaseReturns.ts) and by the approval of a queued return (services/approvalDecision.ts).
  */
 import { Prisma } from '@prisma/client';
 import Decimal from 'decimal.js';
@@ -189,14 +190,30 @@ async function applyInvoiceReturn(tx: Tx, source: ReturnSource, head: {
   return credit?.id ?? null;
 }
 
-export async function submitPurchaseReturnInTx(tx: Tx, body: SubmitPurchaseReturnInput, userId: string) {
+/** Steps 1a-1c of the purchase lock order, the source read under them, then the date and period rules. */
+async function loadCheckedSource(tx: Tx, body: SubmitPurchaseReturnInput) {
   const { date, quantities } = parseInput(body);
-  // Steps 1a-1c of the purchase lock order, then the source read under them.
   const source = body.purchaseInvoiceId
     ? await loadInvoiceSource(tx, body.purchaseInvoiceId, body.items, quantities)
     : await loadReceiptSource(tx, body.goodsReceiptId!, body.items, quantities);
   assertNotBeforeSource(date, source);
   const fiscalYear = await assertPeriodOpen(tx, { date }, 'retur');
+  return { date, source, fiscalYear };
+}
+
+/**
+ * The checks of a submit without its writes, for a return queued for approval or resubmitted
+ * (routes/purchaseReturns.ts, services/approvalResubmit.ts): the same refusals as the submit except
+ * the stock, which is checked when the approval posts. Returns the payable value given back (Σ of the
+ * lines' AP / Hutang Belum Ditagih value), the amount the approver sees.
+ */
+export async function previewPurchaseReturnInTx(tx: Tx, body: SubmitPurchaseReturnInput): Promise<{ amount: Decimal; sourceNumber: string }> {
+  const { source } = await loadCheckedSource(tx, body);
+  return { amount: source.lines.reduce((s, l) => s.plus(l.apAmount), new Decimal(0)), sourceNumber: source.number };
+}
+
+export async function submitPurchaseReturnInTx(tx: Tx, body: SubmitPurchaseReturnInput, userId: string) {
+  const { date, source, fiscalYear } = await loadCheckedSource(tx, body);
   const returnNumber = await generateDocumentNumber(tx, 'RB', date, fiscalYear.id); // 1e
   const locked = await lockAndCheckStock(tx, source.lines, userId); // 2
 
