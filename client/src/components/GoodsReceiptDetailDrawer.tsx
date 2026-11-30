@@ -18,6 +18,7 @@ import { useCompanyPDF } from '../lib/pdf/useCompanyPDF';
 import AttachmentUpload from './AttachmentUpload';
 import AttachmentPreview from './AttachmentPreview';
 import { cap } from '../lib/permissions';
+import { ReceiptLandedCosts } from './purchase/ReceiptLandedCosts';
 
 interface Props {
   sttId: string | null;
@@ -265,6 +266,8 @@ const GoodsReceiptDetailDrawer: React.FC<Props> = ({ sttId, onClose }) => {
                 </table>
               </div>
             </section>
+
+            <ReceiptLandedCosts lines={items} />
 
             <section>
               <h3 className={sectionTitle}>{t('receiptDetail.notes')}</h3>

@@ -1,7 +1,11 @@
 // Rice-mill purchase invoice item.
 // Flow: timbanganTruk (info only) → refaksi (kg deducted) → timbanganDiterima (net received)
 // → rate → ppn/pph → potonganItem → hargaAkhir.
+import type { LandedBasis, LandedTargetRef } from './landed-targets';
+
 export type ItemType = 'material' | 'service';
+/** How a line billing an STT line bills it (E5-R12): part of the remainder, or the closing billing. */
+export type BillingMode = 'partial' | 'final';
 
 export interface InvoiceItem {
   id: string;
@@ -23,6 +27,18 @@ export interface InvoiceItem {
   /** Link ke baris STT/BPB. Kalau di-set: stok tidak dibuat ulang oleh PI
    *  (sudah diset saat STT submit). Diisi otomatis saat user pakai "Dari STT". */
   goodsReceiptItemId?: string | null;
+  /** STT lines only: partial or final (closing) billing; unset = final, as the server reads it (E5-R12). */
+  billingMode?: BillingMode;
+  /** STT lines only: what is left to bill on the STT line (GET /goods-receipts/pending); null = unknown. */
+  receiptRemainder?: number | null;
+  /** Account of a line without inventory item and STT line (service / name only); '' = none picked (E5-R10). */
+  accountId: string;
+  /** Such a line is landed cost: spread over the STT lines instead of booked to accountId (E5-R10). */
+  isLandedCost: boolean;
+  /** Landed-cost line spread over STT lines it picked, of any Supplier; unset = this invoice's STT lines (E5-R14). */
+  landedTargets?: LandedTargetRef[] | null;
+  /** How such a line is weighed over its targets; unset = DPP. */
+  landedBasis?: LandedBasis | null;
 }
 
 export const defaultItem = (type: ItemType = 'material'): InvoiceItem => ({
@@ -43,6 +59,8 @@ export const defaultItem = (type: ItemType = 'material'): InvoiceItem => ({
   potonganItem: 0,
   nomorMobil: '',
   goodsReceiptItemId: null,
+  accountId: '',
+  isLandedCost: false,
 });
 
 // Per-item calc — mirrors server/src/services/purchaseInvoiceCalc.ts

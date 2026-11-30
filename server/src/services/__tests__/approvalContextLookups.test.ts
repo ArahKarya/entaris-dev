@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import { collectPayloadItemIds, collectPayloadStandardIds, loadApprovalLookups } from '../approvalContextLookups';
+import { collectPayloadAccountIds, collectPayloadItemIds, collectPayloadStandardIds, loadApprovalLookups } from '../approvalContextLookups';
 
 function makeDb() {
   return {
@@ -13,6 +13,12 @@ function makeDb() {
     productionCostStandard: {
       findMany: vi.fn(async () => [
         { id: 's-1', name: 'Listrik', costSide: 'InputSide', basis: 'InputQty', defaultRate: '300.0000', isActive: true },
+      ]),
+    },
+    account: {
+      findMany: vi.fn(async () => [
+        { id: 'a-1', accountNumber: '6.1.4', name: 'Beban Pemeliharaan Mesin' },
+        { id: 'a-2', accountNumber: '6.9', name: 'Beban Lain-lain' },
       ]),
     },
   };
@@ -47,8 +53,9 @@ describe('loadApprovalLookups', () => {
   it('skips queries when the payload has no party or items', async () => {
     const db = makeDb();
     const out = await loadApprovalLookups(asDb(db), { notes: 'x' });
-    expect(out).toEqual({ party: null, items: {}, costStandards: {} });
+    expect(out).toEqual({ party: null, items: {}, costStandards: {}, accounts: {} });
     expect(db.party.findUnique).not.toHaveBeenCalled();
+    expect(db.account.findMany).not.toHaveBeenCalled();
     expect(db.inventoryItem.findMany).not.toHaveBeenCalled();
     expect(db.productionCostStandard.findMany).not.toHaveBeenCalled();
   });
@@ -72,5 +79,24 @@ describe('collectPayloadStandardIds', () => {
     expect(collectPayloadStandardIds({ costs: [{ standardId: 'a' }, { standardId: 'a' }, { standardId: null }, null, {}] })).toEqual(['a']);
     expect(collectPayloadStandardIds({ costs: 'nope' })).toEqual([]);
     expect(collectPayloadStandardIds(null)).toEqual([]);
+  });
+});
+
+describe('purchase invoice line accounts (E5-R10)', () => {
+  it('collects distinct line accounts and the biayaLain account, skipping lines without one', () => {
+    const payload = { items: [{ accountId: 'a-1' }, { accountId: 'a-1' }, { accountId: null }, null, {}], biayaLainAccountId: 'a-2' };
+    expect(collectPayloadAccountIds(payload)).toEqual(['a-1', 'a-2']);
+    expect(collectPayloadAccountIds({ items: 'nope', biayaLainAccountId: '' })).toEqual([]);
+    expect(collectPayloadAccountIds(null)).toEqual([]);
+  });
+
+  it('resolves account number and name for the approval dialog', async () => {
+    const db = makeDb();
+    const out = await loadApprovalLookups(asDb(db), { items: [{ accountId: 'a-1' }], biayaLainAccountId: 'a-2' });
+    expect(out.accounts).toEqual({
+      'a-1': { accountNumber: '6.1.4', name: 'Beban Pemeliharaan Mesin' },
+      'a-2': { accountNumber: '6.9', name: 'Beban Lain-lain' },
+    });
+    expect(db.account.findMany).toHaveBeenCalledWith(expect.objectContaining({ where: { id: { in: ['a-1', 'a-2'] } } }));
   });
 });

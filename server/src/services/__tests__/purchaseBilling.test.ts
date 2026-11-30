@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import Decimal from 'decimal.js';
 import {
   PI_DUPLICATE_RECEIPT_LINE, PI_RECEIPT_LINE_BILLED, PI_RECEIPT_QTY_TOO_SMALL_MESSAGE, assertNoRepeatedReceiptLine, planReceiptBilling, receiptBillingStatus,
-  receiptLineAccrual, receiptLineBillingStatus, receiptLineQtyRoundsToZero, repeatedReceiptLineIds, unbilledRemainder, type ReceiptBillingInput,
+  receiptLineAccrual, receiptLineBillingStatus, receiptLineBillingView, receiptLineQtyRoundsToZero, repeatedReceiptLineIds, unbilledRemainder, type ReceiptBillingInput,
 } from '../purchaseBilling';
 import { CreatePurchaseInvoiceSchema } from '../../utils/schemas';
 
@@ -160,5 +160,22 @@ describe('one invoice line per STT line within an invoice (E5-R12)', () => {
     expect(result.success).toBe(false);
     expect(result.error?.issues.map((i) => i.path.join('.'))).toEqual(['items.0.goodsReceiptItemId', 'items.1.goodsReceiptItemId']);
     expect(CreatePurchaseInvoiceSchema.safeParse({ ...body, items: [line, { ...line, goodsReceiptItemId: OTHER }] }).success).toBe(true);
+  });
+});
+
+describe('receiptLineBillingView: what the read paths show (E5-R12, PR-7.9c)', () => {
+  it('STT 1.000 billed 600 has 400 left and is Partial', () => {
+    const view = receiptLineBillingView({ quantity: '1000.000', qtyInvoiced: '600.000', qtyReturnedUnbilled: '0.000' });
+    expect([view.unbilledQty.toString(), view.billingStatus]).toEqual(['400', 'Partial']);
+  });
+
+  it('takes a return straight from the STT off the remainder', () => {
+    const view = receiptLineBillingView({ quantity: 1000, qtyInvoiced: 0, qtyReturnedUnbilled: 100 });
+    expect([view.unbilledQty.toString(), view.billingStatus]).toEqual(['900', 'Unbilled']);
+  });
+
+  it('never shows a remainder below 0', () => {
+    const view = receiptLineBillingView({ quantity: 1000, qtyInvoiced: 1000, qtyReturnedUnbilled: 100 });
+    expect([view.unbilledQty.toString(), view.billingStatus]).toEqual(['0', 'Billed']);
   });
 });

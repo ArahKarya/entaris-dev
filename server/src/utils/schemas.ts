@@ -294,6 +294,10 @@ const PurchaseInvoiceItemSchema = InvoiceItemSchema.extend({
   // E5-R10: a line without item and STT that is landed cost (spread over the STT lines) rather
   // than posted to its own accountId. Accepted, not yet used by the submit (7.7a2).
   isLandedCost: z.boolean().optional(),
+  // E5-R14: STT lines of any Supplier a landed-cost line is spread over instead of the invoice's own
+  // STT lines (services/purchaseLandedTargets.ts), weighed by landedBasis (DPP when left out).
+  landedTargets: z.array(z.object({ goodsReceiptItemId: z.string().uuid() })).max(200, 'Maksimal 200 STT tujuan.').nullable().optional(),
+  landedBasis: z.enum(['DPP', 'QTY']).nullable().optional(),
 });
 
 // Without the header-potongan rule: the repair script reads old queued payloads with it.
@@ -331,6 +335,12 @@ export const CreatePurchaseInvoiceSchema = CreatePurchaseInvoiceBaseSchema.super
   data.items.forEach((item, i) => {
     if (item.goodsReceiptItemId && repeated.has(item.goodsReceiptItemId)) {
       ctx.addIssue({ code: z.ZodIssueCode.custom, message: PI_DUPLICATE_RECEIPT_LINE_MESSAGE, path: ['items', i, 'goodsReceiptItemId'] });
+    }
+    if ((item.landedTargets?.length ?? 0) > 0 && !item.isLandedCost) {
+      ctx.addIssue({ code: z.ZodIssueCode.custom, message: 'STT tujuan hanya untuk baris biaya perolehan.', path: ['items', i, 'landedTargets'] });
+    }
+    if (item.landedBasis && (item.landedTargets?.length ?? 0) === 0) {
+      ctx.addIssue({ code: z.ZodIssueCode.custom, message: 'Dasar pembagian hanya untuk baris biaya perolehan yang memilih STT tujuan.', path: ['items', i, 'landedBasis'] });
     }
     if (receiptLineQtyRoundsToZero(item)) {
       ctx.addIssue({ code: z.ZodIssueCode.custom, message: PI_RECEIPT_QTY_TOO_SMALL_MESSAGE, path: ['items', i, 'quantity'] });
@@ -1150,6 +1160,12 @@ export const RevisePurchaseInvoiceSchema = z.object({
   })).min(1, 'Minimal satu baris untuk direvisi.'),
   reason: z.string().min(10, 'Alasan revisi minimal 10 karakter.').max(500),
   previewTotalDelta: z.coerce.number().finite().optional(),
+});
+
+// Preview of a price revision (PR-7.10c): the same lines; the reason may still be empty while the
+// user types (it only names the journal, never changes a figure).
+export const RevisePurchaseInvoicePreviewSchema = RevisePurchaseInvoiceSchema.omit({ previewTotalDelta: true }).extend({
+  reason: z.string().max(500).optional(),
 });
 
 // Telegram Notifikasi

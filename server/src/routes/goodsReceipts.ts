@@ -1,6 +1,6 @@
 import { Router } from 'express';
 import { prisma } from '../lib/prisma';
-import { AuthRequest, requireCap } from '../middleware/auth';
+import { AuthRequest, requireCap, requirePerm } from '../middleware/auth';
 import { validateBody } from '../utils/validate';
 import { CancelReasonSchema, CreateGoodsReceiptSchema } from '../utils/schemas';
 import { handleRouteError } from '../utils/errors';
@@ -10,12 +10,14 @@ import { hasCap } from '../services/permissionService';
 import { cancelGoodsReceiptInTx } from '../services/goodsReceiptCancel';
 import { logger } from '../lib/logger';
 import { negativeStockBypassDenied, negativeStockForbiddenBody } from '../utils/negativeStockGate';
-import { parseListPaging, parseSort } from '../utils/listQuery';
+import { parseDateParam, parseListPaging, parseSort } from '../utils/listQuery';
+import { listLandedTargets } from '../services/purchaseLandedTargets';
 import {
   buildGoodsReceiptWhere,
   DEFAULT_GOODS_RECEIPT_SORT,
   GOODS_RECEIPT_SORT_FIELDS,
   goodsReceiptOrderBy,
+  withUnbilledLines,
 } from '../services/goodsReceiptList';
 
 const router = Router();
@@ -80,9 +82,32 @@ router.get('/pending', async (req, res) => {
       },
       orderBy: { date: 'asc' },
     });
-    return res.json({ data });
+    return res.json({ data: data.map(withUnbilledLines) });
   } catch (error) {
     return handleRouteError(res, error, 'GET /goods-receipts/pending', 'Gagal mengambil STT pending.');
+  }
+});
+
+// GET /landed-targets: STT lines of any Supplier a landed-cost line of a purchase invoice may be
+// spread over (E5-R14, PR-7.11b). Query: date (invoice date, YYYY-MM-DD: STTs on or before it),
+// partyId (the STT's Supplier), search (STT number / item name), limit (≤200). → { data }
+// Besides goods_receipt view (the mount), purchase_invoice view: it lists every Supplier's STTs
+// for an invoice line.
+router.get('/landed-targets', requirePerm('purchase_invoice'), async (req, res) => {
+  try {
+    const query = req.query as Record<string, unknown>;
+    const date = parseDateParam(query.date);
+    if (date === null) return res.status(400).json({ error: 'Format tanggal tidak valid (YYYY-MM-DD).' });
+    const { limit } = parseListPaging(query, { defaultLimit: 50, maxLimit: 200 });
+    const data = await listLandedTargets(prisma, {
+      date,
+      partyId: typeof query.partyId === 'string' && query.partyId ? query.partyId : undefined,
+      search: typeof query.search === 'string' ? query.search : undefined,
+      limit,
+    });
+    return res.json({ data });
+  } catch (error) {
+    return handleRouteError(res, error, 'GET /goods-receipts/landed-targets', 'Gagal mengambil STT tujuan biaya perolehan.');
   }
 });
 
@@ -98,6 +123,16 @@ router.get('/:id', async (req, res) => {
             warehouse: true,
             stockMovement: true,
             purchaseOrderItem: true,
+            // Landed cost this line takes from purchase invoices (E5-R14), cancelled ones included, oldest first.
+            landedAllocations: {
+              select: {
+                id: true, basis: true, amount: true, isCancelled: true, createdAt: true,
+                revision: { select: { seq: true } },
+                purchaseInvoiceItem: { select: { itemName: true } },
+                purchaseInvoice: { select: { id: true, invoiceNumber: true, status: true, date: true, supplier: { select: { id: true, name: true } } } },
+              },
+              orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
+            },
           },
         },
         supplier: true,

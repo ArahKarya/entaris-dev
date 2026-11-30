@@ -4,13 +4,16 @@ import { prisma } from '../lib/prisma';
 import { AuthRequest, requireCap } from '../middleware/auth';
 import { validateBody } from '../utils/validate';
 import { clearable } from '../utils/clearable';
-import { CancelReasonSchema, CreatePurchaseInvoiceSchema, RevisePurchaseInvoiceSchema, UpdateInvoiceMetaSchema } from '../utils/schemas';
+import {
+  CancelReasonSchema, CreatePurchaseInvoiceSchema, RevisePurchaseInvoicePreviewSchema, RevisePurchaseInvoiceSchema, UpdateInvoiceMetaSchema,
+} from '../utils/schemas';
 import { cancelTrail } from '../utils/cancelClaim';
 import { handleRouteError } from '../utils/errors';
 import { cancelPurchaseInvoiceInTx } from '../services/invoiceCancellation';
 import { negativeStockBypassDenied, negativeStockForbiddenBody } from '../utils/negativeStockGate';
 import { submitPurchaseInvoiceInTx } from '../services/purchaseInvoiceSubmit';
 import { revisePurchaseInvoiceInTx } from '../services/purchaseInvoiceRevise';
+import { previewPurchaseInvoiceRevision } from '../services/purchaseInvoiceRevisePreview';
 import { computePurchaseInvoiceTotals } from '../services/purchaseInvoiceCalc';
 import { needsApproval, queueApproval, approvalsLink } from '../services/approvalGate';
 import { notifyAdmins } from '../services/notificationService';
@@ -32,6 +35,9 @@ import {
 } from '../services/purchaseInvoiceList';
 
 const router = Router();
+
+/** Stand-in reason for a preview asked before the user typed one (it only names the rolled-back journal). */
+const PREVIEW_REASON = 'Pratinjau revisi harga';
 
 // GET /api/purchase/invoices
 // Query: page, limit (≤500), status, partyId, startDate, endDate (YYYY-MM-DD),
@@ -153,6 +159,29 @@ router.get('/:id', async (req, res) => {
           },
           orderBy: { appliedAt: 'asc' },
         },
+        // Price revision history (E5-R13), cancelled and legacy ones included, oldest first.
+        revisions: {
+          select: {
+            id: true, seq: true, reason: true, totalDelta: true, lines: true, status: true, isLegacy: true, createdAt: true, cancelledAt: true,
+            journalEntry: { select: { id: true, entryNumber: true } },
+            user: { select: { fullName: true } },
+          },
+          orderBy: { seq: 'asc' },
+        },
+        // Landed-cost allocations (E5-R14) per line and target STT line, cancelled ones included, oldest first.
+        landedAllocations: {
+          select: {
+            id: true, purchaseInvoiceItemId: true, basis: true, basisValue: true, amount: true, isCancelled: true, createdAt: true,
+            revision: { select: { seq: true } },
+            goodsReceiptItem: {
+              select: {
+                id: true, itemName: true, quantity: true, unit: true,
+                goodsReceipt: { select: { id: true, sttNumber: true, date: true, partyId: true, supplier: { select: { id: true, name: true } } } },
+              },
+            },
+          },
+          orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
+        },
       },
     });
     if (!invoice) return res.status(404).json({ error: 'Invoice tidak ditemukan.' });
@@ -250,8 +279,9 @@ router.put('/:id', async (req: AuthRequest, res) => {
   }
 });
 
-// POST /api/purchase/invoices/:id/revise-price — revisi harga (supplier koreksi)
-// Delta di-split: porsi stok → Persediaan+WAC, porsi sudah-keluar → 5.11.
+// POST /api/purchase/invoices/:id/revise-price — price revision (Supplier correction), recomputed in
+// full (services/purchaseInvoiceRevise.ts). Non-bypass roles queue it with the previewed total.
+// Goods delta split: stock part → Persediaan (Revaluation), part already gone → 5.11.
 router.post('/:id/revise-price', async (req: AuthRequest, res) => {
   const body = validateBody(RevisePurchaseInvoiceSchema, req.body, res);
   if (!body) return;
@@ -262,13 +292,33 @@ router.post('/:id/revise-price', async (req: AuthRequest, res) => {
       return q.ok ? res.status(q.status).json(q.body) : res.status(q.status).json({ error: q.error, ...(q.code ? { code: q.code } : {}) });
     }
     const result = await prisma.$transaction(
-      (tx) => revisePurchaseInvoiceInTx(tx, { invoiceId: req.params.id as string, lines: body.lines, reason: body.reason }, req.user!.userId),
+      (tx) => revisePurchaseInvoiceInTx(tx, {
+        invoiceId: req.params.id as string, lines: body.lines, reason: body.reason, expectedTotalDelta: body.previewTotalDelta ?? null,
+      }, req.user!.userId),
       { timeout: 30000 },
     );
     logger.info({ invoiceId: req.params.id, userId: req.user!.userId }, 'Purchase invoice price revised via API');
     return res.json(result);
   } catch (error) {
     return handleRouteError(res, error, 'POST /purchase/invoices/:id/revise-price', 'Gagal merevisi harga invoice.');
+  }
+});
+
+// POST /api/purchase/invoices/:id/revise-price/preview — what the revision would post now: the real
+// revision run in a rolled-back transaction (previewPurchaseInvoiceRevision, the same function the
+// approval queue stores as previewTotalDelta). Writes nothing and never queues; a refusal comes back
+// as the revision would raise it. → RevisionSummary (totalDelta, toStock, toVariance, toLineAccounts,
+// grandTotal, outstanding, lines).
+router.post('/:id/revise-price/preview', async (req: AuthRequest, res) => {
+  const body = validateBody(RevisePurchaseInvoicePreviewSchema, req.body, res);
+  if (!body) return;
+  try {
+    const preview = await previewPurchaseInvoiceRevision(prisma, {
+      invoiceId: req.params.id as string, lines: body.lines, reason: body.reason?.trim() || PREVIEW_REASON,
+    }, req.user!.userId);
+    return res.json(preview);
+  } catch (error) {
+    return handleRouteError(res, error, 'POST /purchase/invoices/:id/revise-price/preview', 'Gagal menghitung pratinjau revisi harga.');
   }
 });
 

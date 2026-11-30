@@ -55,6 +55,8 @@ export interface MatchItemPayload {
   discount?: number | null;
   potonganItem?: number | null;
   goodsReceiptItemId?: string | null;
+  /** Partial or final billing of the STT line; a partial billing below the STT quantity is no variance (E5-R12). */
+  billingMode?: 'partial' | 'final' | null;
 }
 
 type StatusMetaKey = { key: 'match' | 'qty' | 'price' | 'qtyPrice' | 'unlinked' | 'variance' | 'notLinked'; tone: MatchTone };

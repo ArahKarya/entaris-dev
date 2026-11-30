@@ -128,6 +128,21 @@ export const PURCHASING_MESSAGES: MessageDictionary = {
   // landed cost (E5-R14): services/purchaseInvoiceRevisionLines.ts, goodsReceiptCancel.ts
   "Baris biaya perolehan \"{0}\" ada di Invoice lama yang barangnya tidak semua dari STT, jadi harganya tidak bisa direvisi. Batalkan Invoice lalu buat ulang.": "Landed-cost line \"{0}\" is on an old Invoice whose goods do not all come from goods receipts, so its price cannot be revised. Cancel the Invoice and create it again.",
   "STT {0} masih menerima biaya perolehan dari invoice pembelian {1}. Batalkan invoice tersebut dulu.": "Goods receipt {0} still carries landed cost from purchase invoice {1}. Cancel that invoice first.",
+  // landed cost (E5-R14), cross-Supplier voucher: services/purchaseLandedTargets.ts, purchaseLandedCost.ts, routes/goodsReceipts.ts, utils/schemas.ts
+  "Baris \"{0}\" bukan biaya perolehan, jadi tidak bisa memilih STT tujuan.": "Line \"{0}\" is not landed cost, so it cannot choose target goods receipts.",
+  "Baris biaya perolehan \"{0}\" memilih satu baris STT lebih dari sekali.": "Landed-cost line \"{0}\" chooses one goods receipt line more than once.",
+  "Baris STT tujuan biaya perolehan tidak ditemukan.": "The target goods receipt line of the landed cost was not found.",
+  "STT {0} tidak berstatus Submitted, jadi tidak bisa menerima biaya perolehan.": "Goods receipt {0} is not Submitted, so it cannot take landed cost.",
+  "STT {0} adalah barang titipan customer, jadi tidak bisa menerima biaya perolehan.": "Goods receipt {0} holds Customer-owned goods, so it cannot take landed cost.",
+  "STT {0} adalah backfill otomatis dari Invoice lama, jadi tidak bisa menerima biaya perolehan.": "Goods receipt {0} is an automatic backfill of an old Invoice, so it cannot take landed cost.",
+  "STT {0} ditagih Invoice ini; biaya perolehannya pakai baris biaya perolehan tanpa STT tujuan.": "Goods receipt {0} is billed by this Invoice; give it landed cost with a landed-cost line without target goods receipts.",
+  "STT {0} diterima sesudah tanggal Invoice, jadi tidak bisa menerima biaya perolehannya.": "Goods receipt {0} was received after the Invoice date, so it cannot take its landed cost.",
+  "Invoice {0} membagi biaya perolehan ke STT Supplier lain ({1}), jadi harganya tidak bisa direvisi. Batalkan Invoice lalu buat ulang.": "Invoice {0} spreads landed cost onto another Supplier's goods receipts ({1}), so its price cannot be revised. Cancel the Invoice and create it again.",
+  "STT tujuan hanya untuk baris biaya perolehan.": "Target goods receipts are only for landed-cost lines.",
+  "Dasar pembagian hanya untuk baris biaya perolehan yang memilih STT tujuan.": "A spread basis is only for landed-cost lines that choose target goods receipts.",
+  "Maksimal 200 STT tujuan.": "At most 200 target goods receipts.",
+  "Format tanggal tidak valid (YYYY-MM-DD).": "Invalid date format (YYYY-MM-DD).",
+  "Gagal mengambil STT tujuan biaya perolehan.": "Failed to load the target goods receipts for landed cost.",
   // partial billing (E5-R12): services/purchaseBilling.ts
   "Baris STT ini sudah tidak punya sisa yang bisa ditagih.": "This goods receipt line has nothing left to bill.",
   "Satu baris STT hanya boleh ditagih oleh satu baris Invoice.": "A goods receipt line can be billed by only one line of an Invoice.",
@@ -175,4 +190,6 @@ export const PURCHASING_MESSAGES: MessageDictionary = {
   "Invoice {0} memiliki Retur Pembelian aktif ({1}). Batalkan retur terlebih dahulu.": "Invoice {0} has active purchase returns ({1}). Cancel the returns first.",
   "Invoice {0} memiliki Retur Pembelian aktif ({1}), jadi harganya tidak bisa direvisi. Batalkan retur terlebih dahulu.": "Invoice {0} has active purchase returns ({1}), so its price cannot be revised. Cancel the returns first.",
   "Uang muka ini adalah kredit dari Retur Pembelian {0}. Batalkan retur tersebut; kreditnya ikut dilepas.": "This deposit is the credit of purchase return {0}. Cancel that return; its credit is released with it.",
+  // PI revision preview (E5-R13, PR-7.10c): routes/purchase.ts
+  "Gagal menghitung pratinjau revisi harga.": "Failed to compute the price revision preview.",
 };

@@ -39,6 +39,7 @@ import {
   num,
   toPurchaseInvoiceExportRows,
   toPurchaseInvoicePrefill,
+  type PrefillSource,
   type PurchaseInvoicePrefill,
   type PurchaseInvoiceRow,
   type PurchaseInvoiceSummary,
@@ -108,12 +109,17 @@ export const PurchaseInvoices = () => {
     setIsModalOpen(true);
   };
 
-  // "Edit lengkap": cancel the old invoice, then open the modal prefilled with its data.
+  // "Edit lengkap": cancel the old invoice, then open the modal prefilled with its data. The detail
+  // is read first, while its landed-cost allocations are active, so a voucher keeps its targets.
   const performEditFull = async (invoice: PurchaseInvoiceRow) => {
     try {
+      const { data: detail } = await api.get<PrefillSource>(`${ENDPOINT}/${invoice.id}`);
       await api.post(`${ENDPOINT}/${invoice.id}/cancel`);
       toast.success(t('invoiceList.toastRecreate', { number: invoice.invoiceNumber }));
-      setEditPrefill(toPurchaseInvoicePrefill(invoice, { keepLinks: false }));
+      setEditPrefill(toPurchaseInvoicePrefill(
+        { ...invoice, items: detail.items ?? invoice.items, landedAllocations: detail.landedAllocations },
+        { keepLinks: false },
+      ));
       setSelectedId(null);
       setIsModalOpen(true);
       queryClient.invalidateQueries({ queryKey: ['purchase-invoices'] });

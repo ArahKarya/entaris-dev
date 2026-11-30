@@ -115,9 +115,83 @@ describe('toPurchaseInvoicePrefill', () => {
     expect(prefill.items[1]).toMatchObject({ warehouseId: '', goodsReceiptItemId: null });
   });
 
+  it('carries the billing mode of a queued STT line; empty = final (E5-R12)', () => {
+    const rows = [
+      { ...items[0], goodsReceiptItemId: 'gri-1', billingMode: 'partial' },
+      { ...items[0], goodsReceiptItemId: 'gri-2', billingMode: null },
+      { ...items[1] },
+    ];
+    const prefill = toPurchaseInvoicePrefill({ items: rows }, { keepLinks: true, newId: () => 'x' });
+    expect(prefill.items[0]).toMatchObject({ goodsReceiptItemId: 'gri-1', billingMode: 'partial' });
+    expect(prefill.items[1]).toMatchObject({ goodsReceiptItemId: 'gri-2', billingMode: 'final' });
+    expect(prefill.items[2]).not.toHaveProperty('billingMode');
+    const edit = toPurchaseInvoicePrefill({ items: rows }, { keepLinks: false, newId: () => 'x' });
+    expect(edit.items[0]).not.toHaveProperty('billingMode');
+  });
+
   it('uses the stored service type even when the line has a quantity', () => {
     const rows = [{ itemName: 'Jasa bongkar', itemType: 'service', quantity: '3', timbanganDiterima: '3', rate: '10000' }];
     const prefill = toPurchaseInvoicePrefill({ items: rows }, { keepLinks: false, newId: () => 'x' });
     expect(prefill.items[0]).toMatchObject({ itemType: 'service', timbanganDiterima: 3 });
+  });
+
+  it('carries the account and landed mark of lines without item, and the account of biayaLain (E5-R10)', () => {
+    const rows = [
+      { ...items[0], accountId: 'acc-inventory', isLandedCost: true },
+      { itemName: 'Servis mesin', itemType: 'service', quantity: '1', rate: '5000000', accountId: 'acc-6-1' },
+      { itemName: 'Angkut', itemType: 'service', quantity: '1', rate: '3000000', isLandedCost: true },
+    ];
+    const prefill = toPurchaseInvoicePrefill({ biayaLain: '25000', biayaLainAccountId: 'acc-6-9', items: rows }, { keepLinks: true, newId: () => 'x' });
+    expect(prefill.biayaLainAccountId).toBe('acc-6-9');
+    // A receipt line takes the STT item's account on the server: nothing to carry.
+    expect(prefill.items[0]).toMatchObject({ accountId: '', isLandedCost: false });
+    expect(prefill.items[1]).toMatchObject({ accountId: 'acc-6-1', isLandedCost: false });
+    expect(prefill.items[2]).toMatchObject({ accountId: '', isLandedCost: true });
+  });
+
+  it('a queued cross-Supplier landed-cost line keeps its target ids and basis (E5-R14)', () => {
+    const rows = [
+      { itemName: 'Angkut gabah', itemType: 'service', quantity: 1, rate: 3_000_000, isLandedCost: true, landedTargets: [{ goodsReceiptItemId: 'gri-farmer' }], landedBasis: 'QTY' },
+      { itemName: 'Angkut lain', itemType: 'service', quantity: 1, rate: 1000, isLandedCost: true, landedTargets: [{ goodsReceiptItemId: 'gri-x' }] },
+    ];
+    const prefill = toPurchaseInvoicePrefill({ items: rows }, { keepLinks: true, newId: () => 'x' });
+    expect(prefill.items[0]).toMatchObject({ isLandedCost: true, landedTargets: [{ goodsReceiptItemId: 'gri-farmer' }], landedBasis: 'QTY' });
+    expect(prefill.items[1]).toMatchObject({ landedBasis: 'DPP' });
+    const edit = toPurchaseInvoicePrefill({ items: rows }, { keepLinks: false, newId: () => 'x' });
+    expect(edit.items[0]).not.toHaveProperty('landedTargets');
+  });
+
+  it('"Edit lengkap" brings a voucher line\'s targets back from its active allocations (E5-R14)', () => {
+    const alloc = (line: string, target: string, patch: { basis?: string; isCancelled?: boolean } = {}) => ({
+      purchaseInvoiceItemId: line, basis: patch.basis ?? 'QTY', isCancelled: patch.isCancelled ?? false, goodsReceiptItem: { id: target },
+    });
+    const rows = [
+      { id: 'line-gabah', ...items[0], goodsReceiptItemId: 'gri-own' },
+      { id: 'line-haul', itemName: 'Angkut gabah', itemType: 'service', quantity: 1, rate: 3_000_000, isLandedCost: true },
+      { id: 'line-own', itemName: 'Bongkar', itemType: 'service', quantity: 1, rate: 100_000, isLandedCost: true },
+      { id: 'line-fee', itemName: 'Servis', itemType: 'service', quantity: 1, rate: 5000, accountId: 'acc-6-1' },
+    ];
+    const landedAllocations = [
+      alloc('line-haul', 'gri-farmer-a'),
+      alloc('line-haul', 'gri-farmer-b'),
+      // A revision's allocation on a target already listed, and one it cancelled.
+      alloc('line-haul', 'gri-farmer-a'),
+      alloc('line-haul', 'gri-gone', { isCancelled: true }),
+      // Spread over the invoice's own STT line: nothing picked.
+      alloc('line-own', 'gri-own', { basis: 'DPP' }),
+    ];
+    const edit = toPurchaseInvoicePrefill({ items: rows, landedAllocations }, { keepLinks: false, newId: () => 'x' });
+    expect(edit.items[1]).toMatchObject({
+      isLandedCost: true,
+      goodsReceiptItemId: null,
+      landedTargets: [{ goodsReceiptItemId: 'gri-farmer-a' }, { goodsReceiptItemId: 'gri-farmer-b' }],
+      landedBasis: 'QTY',
+    });
+    expect(edit.items[2]).toMatchObject({ isLandedCost: true });
+    expect(edit.items[2]).not.toHaveProperty('landedTargets');
+    expect(edit.items[3]).toMatchObject({ isLandedCost: false, accountId: 'acc-6-1' });
+    expect(edit.items[3]).not.toHaveProperty('landedTargets');
+    // Without allocations (a list row) nothing is invented.
+    expect(toPurchaseInvoicePrefill({ items: rows }, { keepLinks: false, newId: () => 'x' }).items[1]).not.toHaveProperty('landedTargets');
   });
 });

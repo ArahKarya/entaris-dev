@@ -1,5 +1,9 @@
 /* eslint-disable @typescript-eslint/no-explicit-any -- API payloads are untyped (same as the legacy drawer) */
-/** "Revisi Harga" dialog (purchase invoices only). State + validation live in InvoiceDetailDrawer. */
+/**
+ * "Revisi Harga" dialog (purchase invoices only, E5-R13): per line the price and optionally
+ * discount, PPN, PPh and deduction; the quantity is never revised. The server preview below shows
+ * what posting would write. State lives in useInvoiceRevise.
+ */
 import { Trans, useTranslation } from 'react-i18next';
 import { LOCALE } from '@/lib/format';
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from '@/components/ui/dialog';
@@ -13,37 +17,26 @@ import {
   FormDialogHeader,
 } from '@/components/sales-a/overlay-parts';
 import { formDialogClass, formShellClass, numberInputClass } from '@/components/sales-a/overlay-classes';
+import { REVISE_FIELDS, isRevisable, type ReviseField } from './revise-price';
+import type { InvoiceReviseState } from './useInvoiceRevise';
+import { RevisionPreviewPanel } from './RevisionPreviewPanel';
 
 interface InvoiceRevisePriceDialogProps {
-  open: boolean;
-  onClose: () => void;
   invoice: any;
   items: any[];
-  rates: Record<string, string>;
-  onRateChange: (itemId: string, value: string) => void;
-  reason: string;
-  onReasonChange: (value: string) => void;
-  pending: boolean;
-  onSubmit: () => void;
+  state: InvoiceReviseState;
 }
 
-export function InvoiceRevisePriceDialog({
-  open,
-  onClose,
-  invoice,
-  items,
-  rates,
-  onRateChange,
-  reason,
-  onReasonChange,
-  pending,
-  onSubmit,
-}: InvoiceRevisePriceDialogProps) {
+const fmt = (v: unknown) => Number(v ?? 0).toLocaleString(LOCALE, { maximumFractionDigits: 6 });
+
+export function InvoiceRevisePriceDialog({ invoice, items, state }: InvoiceRevisePriceDialogProps) {
   const { t } = useTranslation('sales');
+  const { open, close, form, setField, invalidLineIds, changedCount, reason, setReason, preview, pending, submit } = state;
+  const fieldLabel = (f: ReviseField) => t(`invoiceRevisePriceDialog.fields.${f}`);
   return (
-    <Dialog open={open} onOpenChange={(next) => !next && !pending && onClose()}>
-      <DialogContent className={`${formDialogClass} sm:max-w-2xl`}>
-        <form noValidate onSubmit={(e) => { e.preventDefault(); onSubmit(); }} className={formShellClass}>
+    <Dialog open={open} onOpenChange={(next) => !next && !pending && close()}>
+      <DialogContent className={`${formDialogClass} sm:max-w-3xl`}>
+        <form noValidate onSubmit={(e) => { e.preventDefault(); submit(); }} className={formShellClass}>
           <FormDialogHeader>
             <DialogTitle>{t('invoiceRevisePriceDialog.title')}</DialogTitle>
             <DialogDescription>
@@ -57,42 +50,48 @@ export function InvoiceRevisePriceDialog({
             </p>
             <ul className="space-y-2">
               {items.map((it: any) => {
-                const oldRate = Number(it.rate);
-                const qty = Number(it.quantity);
-                const raw = rates[it.id] ?? String(oldRate);
-                const newRate = Number(raw);
-                const delta = Number.isFinite(newRate) ? (newRate - oldRate) * qty : 0;
+                const entry = form[it.id];
+                const invalid = invalidLineIds.includes(it.id);
                 return (
                   <li key={it.id} className="rounded-lg border border-border p-3">
-                    <div className="mb-1.5 flex items-center justify-between gap-2">
+                    <div className="mb-2 flex items-center justify-between gap-2">
                       <span className="text-xs font-medium text-foreground">{it.itemName}</span>
-                      <span className="text-[11px] text-muted-foreground">{qty.toLocaleString(LOCALE)} {it.unit}</span>
+                      <span className="text-[11px] text-muted-foreground">{Number(it.quantity).toLocaleString(LOCALE)} {it.unit}</span>
                     </div>
-                    <div className="flex flex-wrap items-center gap-2 text-xs">
-                      <span className="text-muted-foreground">{t('invoiceRevisePriceDialog.oldRate', { value: oldRate.toLocaleString(LOCALE) })}</span>
-                      <span aria-hidden className="text-muted-foreground">→</span>
-                      <NumberInput
-                        aria-label={t('invoiceRevisePriceDialog.newRateAria', { name: it.itemName })}
-                        value={raw}
-                        min={0}
-                        onChange={(e) => onRateChange(it.id, e.target.value)}
-                        className={`${numberInputClass} w-36`}
-                        placeholder={t('invoiceRevisePriceDialog.newRatePlaceholder')}
-                      />
-                      {delta !== 0 && (
-                        <span className={`ml-auto font-medium tabular-nums ${delta > 0 ? 'text-danger-text' : 'text-success-text'}`}>
-                          {delta > 0 ? '+' : ''}{delta.toLocaleString(LOCALE, { maximumFractionDigits: 2 })}
-                        </span>
-                      )}
-                    </div>
+                    {!isRevisable(it) || !entry ? (
+                      <p className="text-xs text-muted-foreground">{t('invoiceRevisePriceDialog.landedLine')}</p>
+                    ) : (
+                      <div className="grid grid-cols-2 gap-2 sm:grid-cols-5">
+                        {REVISE_FIELDS.map((f) => (
+                          <Field
+                            key={f}
+                            label={fieldLabel(f)}
+                            hint={t('invoiceRevisePriceDialog.oldValue', { value: fmt(it[f]) })}
+                            className={f === 'rate' ? 'col-span-2 sm:col-span-1' : undefined}
+                          >
+                            <NumberInput
+                              aria-label={t('invoiceRevisePriceDialog.fieldAria', { field: fieldLabel(f), name: it.itemName })}
+                              aria-invalid={invalid || undefined}
+                              value={entry[f]}
+                              min={0}
+                              max={f === 'rate' || f === 'potonganItem' ? undefined : 100}
+                              onChange={(e) => setField(it.id, f, e.target.value)}
+                              className={numberInputClass}
+                            />
+                          </Field>
+                        ))}
+                      </div>
+                    )}
+                    {invalid && <p role="alert" className="mt-1.5 text-xs text-danger-text">{t('invoiceRevisePriceDialog.invalidLine')}</p>}
                   </li>
                 );
               })}
             </ul>
+            <RevisionPreviewPanel state={preview} emptyText={t('invoiceRevisePriceDialog.previewEmpty')} />
             <Field label={t('invoiceRevisePriceDialog.reason')} required>
               <Textarea
                 value={reason}
-                onChange={(e) => onReasonChange(e.target.value)}
+                onChange={(e) => setReason(e.target.value)}
                 rows={2}
                 placeholder={t('invoiceRevisePriceDialog.reasonPlaceholder')}
               />
@@ -100,8 +99,8 @@ export function InvoiceRevisePriceDialog({
           </FormDialogBody>
 
           <FormDialogFooter>
-            <FooterButton variant="ghost" onClick={onClose} disabled={pending}>{t('invoiceRevisePriceDialog.cancel')}</FooterButton>
-            <FooterButton type="submit" loading={pending}>
+            <FooterButton variant="ghost" onClick={close} disabled={pending}>{t('invoiceRevisePriceDialog.cancel')}</FooterButton>
+            <FooterButton type="submit" loading={pending} disabled={changedCount === 0 || !!preview.error}>
               {pending ? t('invoiceRevisePriceDialog.saving') : t('invoiceRevisePriceDialog.save')}
             </FooterButton>
           </FormDialogFooter>

@@ -95,6 +95,32 @@ export function receiptBillingStatus(lines: readonly ReceiptLineQuantities[]): R
   return lines.every((l) => l.qtyInvoiced.lte(0)) ? 'Unbilled' : 'Partial';
 }
 
+type DecimalLike = Decimal.Value | { toString(): string };
+
+/** What the read paths show of an STT line (E5-R12): its remainder and status. */
+export interface ReceiptLineBillingView {
+  /** R, never below 0. */
+  unbilledQty: Decimal;
+  billingStatus: ReceiptBillingStatus;
+}
+
+/** The remainder and status of a stored STT line (Prisma decimals or numbers). */
+export function receiptLineBillingView(line: {
+  quantity: DecimalLike;
+  qtyInvoiced: DecimalLike;
+  qtyReturnedUnbilled: DecimalLike;
+}): ReceiptLineBillingView {
+  const quantities: ReceiptLineQuantities = {
+    quantity: new Decimal(line.quantity.toString()),
+    qtyInvoiced: new Decimal(line.qtyInvoiced.toString()),
+    qtyReturnedUnbilled: new Decimal(line.qtyReturnedUnbilled.toString()),
+  };
+  return {
+    unbilledQty: Decimal.max(unbilledRemainder(quantities), 0),
+    billingStatus: receiptLineBillingStatus(quantities),
+  };
+}
+
 /**
  * The STT line ids that more than one line of one invoice links. planReceiptBilling plans one
  * invoice line per STT line: a second line on the same STT line would reverse its accrual again

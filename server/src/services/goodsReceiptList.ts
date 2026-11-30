@@ -7,6 +7,7 @@
  */
 import { Prisma } from '@prisma/client';
 import { firstString, localDayRange, parseDateParam, type SortSpec } from '../utils/listQuery';
+import { receiptLineBillingView, type ReceiptLineBillingView } from './purchaseBilling';
 
 export const GOODS_RECEIPT_SORT_FIELDS = ['date', 'sttNumber', 'supplier'] as const;
 export type GoodsReceiptSortField = (typeof GOODS_RECEIPT_SORT_FIELDS)[number];
@@ -82,4 +83,23 @@ export function goodsReceiptOrderBy(
     field === 'supplier' ? { supplier: { name: dir } } : { [field]: dir };
   // Stable tie-breaker so rows never jump between pages.
   return field === 'sttNumber' ? [primary] : [primary, { sttNumber: dir }];
+}
+
+type PendingLine = Parameters<typeof receiptLineBillingView>[0];
+
+/** An STT of /pending whose lines carry their remainder. */
+export type WithUnbilledLines<T extends { items: PendingLine[] }> = Omit<T, 'items'> & {
+  items: Array<T['items'][number] & ReceiptLineBillingView>;
+};
+
+/**
+ * An STT of /pending with its lines that still have something to bill, each with unbilledQty
+ * (quantity − qtyInvoiced − qtyReturnedUnbilled) and billingStatus (E5-R12). A line of a Partial STT
+ * that is billed in full is left out: billing it again is refused (PI_RECEIPT_LINE_BILLED).
+ */
+export function withUnbilledLines<T extends { items: PendingLine[] }>(stt: T): WithUnbilledLines<T> {
+  const items = stt.items
+    .map((line) => ({ ...line, ...receiptLineBillingView(line) }))
+    .filter((line) => line.unbilledQty.gt(0));
+  return { ...stt, items };
 }

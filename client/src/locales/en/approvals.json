@@ -125,7 +125,9 @@
       "warnAlreadyInvoiced": "{{stt}} is already billed on {{invoice}}",
       "warnCancelled": "{{stt}} is cancelled",
       "warnQtyMismatch": "{{stt}}: received {{received}} + refaksi {{refaksi}} ≠ goods receipt {{sttQty}}",
+      "warnOverRemainder": "{{stt}}: partial billing {{received}} is above what is left to bill ({{remainder}})",
       "warnNoStt": "{{item}}: not linked to a goods receipt",
+      "warnNoAccount": "{{item}}: no item and no account chosen",
       "totalReceived": "Total received",
       "truckRefaksi": "truck {{truck}} · refaksi {{refaksi}}",
       "avgPrice": "Avg. price / kg",
@@ -154,6 +156,9 @@
         "description": "Description"
       },
       "sttQty": "Receipt {{qty}}",
+      "sttRemainder": "{{qty}} left to bill",
+      "billingPartial": "Partial billing",
+      "billingFinal": "Final billing",
       "taxDiscount": "disc {{value}}%",
       "taxPpn": "VAT {{value}}%",
       "taxPph": "WHT {{value}}%",
@@ -172,6 +177,9 @@
       "lineDiscountIncluded": "line deductions included",
       "headerDiscountMismatch": "The header deduction differs from the sum of the line deductions. Approving will fail; request a revision and enter deductions on the item lines.",
       "otherCosts": "Other costs",
+      "lineAccount": "Account: {{account}}",
+      "lineLanded": "Landed cost (spread over the goods receipt lines)",
+      "otherCostsLanded": "spread over the goods receipt lines as landed cost",
       "grandTotal": "Grand total",
       "estimate": "(estimate)",
       "matchNote": {
@@ -292,5 +300,13 @@
       "minAmountError": "Enter a minimum amount (0 or more).",
       "requiredRole": "Required role"
     }
+  },
+  "revisePreview": {
+    "title": "Revision preview",
+    "stored": "Difference when submitted",
+    "latest": "Difference if approved now",
+    "none": "Not stored",
+    "changed": "The result now differs from the one submitted. Approval will be refused; ask the requester to submit again.",
+    "missing": "This request has no stored preview. Approval will be refused; ask the requester to submit again."
   }
 }

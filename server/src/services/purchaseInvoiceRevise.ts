@@ -10,7 +10,8 @@
 // COGS. A line without item goes to its own account when that passes PURCHASE_LINE_RULE, else 5.11.
 // A landed-cost line's change is spread over the STT lines by their DPP (E5-R14) and posts through
 // their deltas; the revision records it per source and STT line in purchase_landed_cost_allocations
-// under its revision id. Counter entry is the mapped AP account.
+// under its revision id. An invoice with landed cost on another Supplier's STT lines (PR-7.11b) is
+// not revised (PI_REVISE_LANDED_EXTERNAL, owner decision #16). Counter entry is the mapped AP account.
 // The journal JV-<invoice>-REV-<seq> goes through postJournal (keyed sourceKeys.purchaseRevision,
 // family of JV-<invoice>, so cancelling the invoice voids it with its Revaluation rows); the
 // revision is recorded in purchase_invoice_revisions. A decrease beyond the outstanding is refused
@@ -33,7 +34,7 @@ import { DOCUMENT_RULE, PURCHASE_LINE_RULE, assertPostableAccount } from './ledg
 import { postJournal } from './ledger/postJournal';
 import { assertPartySideLocked } from './ledger/partySides';
 import { setPurchaseInvoiceOutstandingInTx } from './purchaseInvoiceStatus';
-import { landedAllocationRows, postLandedAllocations } from './purchaseLandedCost';
+import { assertNoExternalLanded, landedAllocationRows, postLandedAllocations } from './purchaseLandedCost';
 import { activePurchaseReturnNumbers, assertNoActivePurchaseReturns } from './purchaseReturnGuard';
 import {
   matchOwnReceiptMovements,
@@ -42,6 +43,7 @@ import {
   type ReviseLineInput,
 } from './purchaseInvoiceRevisionLines';
 
+export { PI_REVISE_LANDED_EXTERNAL, assertNoExternalLanded } from './purchaseLandedCost';
 export { PI_REVISE_AMOUNT_DRIFT, PI_REVISE_LANDED_NO_RECEIPT, assertLandedLinesRevisable, type ReviseLineInput } from './purchaseInvoiceRevisionLines';
 
 type Tx = Prisma.TransactionClient;
@@ -66,6 +68,26 @@ export interface RevisePurchaseInvoiceInput {
   expectedTotalDelta?: number | null;
 }
 
+/** Terms of a revised line before or after the revision, as decimal strings. */
+export interface RevisionLineTermsView {
+  rate: string;
+  discount: string;
+  taxPct: string;
+  pphPct: string;
+  potonganItem: string;
+  amount: string;
+}
+
+/** A line named in the revision: what the approver sees per line (stored by the queue as previewLines). */
+export interface RevisionSummaryLine {
+  itemId: string;
+  itemName: string;
+  old: RevisionLineTermsView;
+  new: RevisionLineTermsView;
+  /** New effective value − posted one (amount + landed share), 2 dp. */
+  delta: string;
+}
+
 /** What a revision posted, returned with the invoice (and by the preview). */
 export interface RevisionSummary {
   seq: number;
@@ -76,7 +98,14 @@ export interface RevisionSummary {
   toLineAccounts: string;
   grandTotal: string;
   outstanding: string;
+  /** The revised lines, old and new terms. */
+  lines: RevisionSummaryLine[];
 }
+
+const termsView = (t: PlannedRevisionLine['old']): RevisionLineTermsView => ({
+  rate: t.rate.toString(), discount: t.discount.toString(), taxPct: t.taxPct.toString(), pphPct: t.pphPct.toString(),
+  potonganItem: t.potonganItem.toString(), amount: t.amount.toFixed(2),
+});
 
 /**
  * Narration of a price revision journal. The revision backfill (migrations *_purchase_invoice_revisions
@@ -186,6 +215,7 @@ export async function revisePurchaseInvoiceInTx(
   if (reason.length < 10) throw new BusinessError('Alasan revisi harga wajib diisi (minimal 10 karakter).');
 
   const invoice = await lockAndLoadInvoice(tx, input.invoiceId);
+  await assertNoExternalLanded(tx, invoice);
   const plan = planPurchaseInvoiceRevision(invoice.items, input.lines);
   const totalDelta = plan.totalDelta;
   if (input.expectedTotalDelta != null && totalDelta.minus(input.expectedTotalDelta).abs().gt(PREVIEW_TOLERANCE)) {
@@ -334,8 +364,12 @@ export async function revisePurchaseInvoiceInTx(
     toStock: sum((p) => p.toStock).toFixed(2), toVariance: sum((p) => p.toVariance).toFixed(2),
     toLineAccounts: sum((p) => p.toLineAccount).toFixed(2),
     grandTotal: balance.grandTotal.toFixed(2), outstanding: balance.outstanding.toFixed(2),
+    lines: plan.lines.filter((p) => p.revised).map((p) => ({
+      itemId: p.line.id, itemName: p.line.itemName, old: termsView(p.old), new: termsView(p.next), delta: p.delta.toFixed(2),
+    })),
   };
-  logger.info({ invoiceNumber: invoice.invoiceNumber, jvNumber: entryNumber, ...revision, userId }, 'Purchase invoice price revised');
+  const { lines: _lines, ...logged } = revision;
+  logger.info({ invoiceNumber: invoice.invoiceNumber, jvNumber: entryNumber, ...logged, userId }, 'Purchase invoice price revised');
 
   const updated = await tx.purchaseInvoice.findUniqueOrThrow({
     where: { id: invoice.id },

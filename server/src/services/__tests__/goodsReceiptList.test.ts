@@ -4,6 +4,7 @@ import {
   DEFAULT_GOODS_RECEIPT_SORT,
   GOODS_RECEIPT_SORT_FIELDS,
   goodsReceiptOrderBy,
+  withUnbilledLines,
 } from '../goodsReceiptList';
 import { parseSort } from '../../utils/listQuery';
 
@@ -83,5 +84,33 @@ describe('goodsReceiptOrderBy', () => {
     expect(parseSort('nomorMobil', GOODS_RECEIPT_SORT_FIELDS, DEFAULT_GOODS_RECEIPT_SORT)).toEqual(
       DEFAULT_GOODS_RECEIPT_SORT,
     );
+  });
+});
+
+const line = (id: string, quantity: number, qtyInvoiced: number, qtyReturnedUnbilled = 0) => ({
+  id, quantity, qtyInvoiced, qtyReturnedUnbilled, itemName: 'Gabah',
+});
+
+describe('withUnbilledLines: /pending lines with their remainder (E5-R12, PR-7.9c)', () => {
+  it('adds unbilledQty and billingStatus per line and keeps the header', () => {
+    const stt = { id: 'stt-1', sttNumber: 'STT-1', items: [line('a', 1000, 600), line('b', 200, 0, 50)] };
+    const out = withUnbilledLines(stt);
+    expect(out.sttNumber).toBe('STT-1');
+    expect(out.items.map((l) => [l.id, l.unbilledQty.toString(), l.billingStatus, l.itemName])).toEqual([
+      ['a', '400', 'Partial', 'Gabah'],
+      ['b', '150', 'Unbilled', 'Gabah'],
+    ]);
+  });
+
+  it('drops a line billed in full and does not touch the input', () => {
+    const stt = { id: 'stt-1', items: [line('a', 300, 300), line('b', 200, 0)] };
+    const out = withUnbilledLines(stt);
+    expect(out.items.map((l) => l.id)).toEqual(['b']);
+    expect(stt.items).toHaveLength(2);
+    expect(stt.items[0]).not.toHaveProperty('unbilledQty');
+  });
+
+  it('drops a line returned in full from the STT', () => {
+    expect(withUnbilledLines({ items: [line('a', 300, 0, 300)] }).items).toEqual([]);
   });
 });

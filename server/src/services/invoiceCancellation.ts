@@ -14,7 +14,7 @@ import { findDocumentJournals } from './ledger/cancelJournals';
 import { purchaseRevisionPrefix } from './ledger/journalSource';
 import type { NegativeStockBypass } from '../utils/negativeStockGate';
 import { syncReceiptBillingInTx } from './purchaseBillingSync';
-import { cancelLandedAllocations } from './purchaseLandedCost';
+import { cancelLandedAllocations, externalLandedReceiptIds } from './purchaseLandedCost';
 import { activePurchaseReturnNumbers, assertNoActivePurchaseReturns } from './purchaseReturnGuard';
 
 type Tx = Prisma.TransactionClient;
@@ -297,8 +297,10 @@ export async function cancelPurchaseInvoiceInTx(
   // An STT whose display link names this invoice is recounted too, lines linked or not.
   const linkedHeaders = await tx.goodsReceipt.findMany({ where: { invoiceId: invoice.id }, select: { id: true } });
   const receiptIds = [...new Set([...billedLines.map((l) => l.goodsReceiptItem!.goodsReceiptId), ...linkedHeaders.map((g) => g.id)])];
-  if (receiptIds.length > 0) {
-    await tx.$queryRaw`SELECT id FROM goods_receipts WHERE id IN (${Prisma.join(receiptIds)}) ORDER BY id FOR UPDATE`;
+  // The other Suppliers' STTs its landed cost reaches (PR-7.11b) are locked with them, by id.
+  const headerIds = [...new Set([...receiptIds, ...(await externalLandedReceiptIds(tx, invoice.id))])];
+  if (headerIds.length > 0) {
+    await tx.$queryRaw`SELECT id FROM goods_receipts WHERE id IN (${Prisma.join(headerIds)}) ORDER BY id FOR UPDATE`;
   }
   if (receiptLineIds.length > 0) {
     await tx.$queryRaw`SELECT id FROM goods_receipt_items WHERE id IN (${Prisma.join(receiptLineIds)}) ORDER BY id FOR UPDATE`;
