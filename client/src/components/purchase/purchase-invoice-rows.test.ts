@@ -160,4 +160,38 @@ describe('toPurchaseInvoicePrefill', () => {
     const edit = toPurchaseInvoicePrefill({ items: rows }, { keepLinks: false, newId: () => 'x' });
     expect(edit.items[0]).not.toHaveProperty('landedTargets');
   });
+
+  it('"Edit lengkap" brings a voucher line\'s targets back from its active allocations (E5-R14)', () => {
+    const alloc = (line: string, target: string, patch: { basis?: string; isCancelled?: boolean } = {}) => ({
+      purchaseInvoiceItemId: line, basis: patch.basis ?? 'QTY', isCancelled: patch.isCancelled ?? false, goodsReceiptItem: { id: target },
+    });
+    const rows = [
+      { id: 'line-gabah', ...items[0], goodsReceiptItemId: 'gri-own' },
+      { id: 'line-haul', itemName: 'Angkut gabah', itemType: 'service', quantity: 1, rate: 3_000_000, isLandedCost: true },
+      { id: 'line-own', itemName: 'Bongkar', itemType: 'service', quantity: 1, rate: 100_000, isLandedCost: true },
+      { id: 'line-fee', itemName: 'Servis', itemType: 'service', quantity: 1, rate: 5000, accountId: 'acc-6-1' },
+    ];
+    const landedAllocations = [
+      alloc('line-haul', 'gri-farmer-a'),
+      alloc('line-haul', 'gri-farmer-b'),
+      // A revision's allocation on a target already listed, and one it cancelled.
+      alloc('line-haul', 'gri-farmer-a'),
+      alloc('line-haul', 'gri-gone', { isCancelled: true }),
+      // Spread over the invoice's own STT line: nothing picked.
+      alloc('line-own', 'gri-own', { basis: 'DPP' }),
+    ];
+    const edit = toPurchaseInvoicePrefill({ items: rows, landedAllocations }, { keepLinks: false, newId: () => 'x' });
+    expect(edit.items[1]).toMatchObject({
+      isLandedCost: true,
+      goodsReceiptItemId: null,
+      landedTargets: [{ goodsReceiptItemId: 'gri-farmer-a' }, { goodsReceiptItemId: 'gri-farmer-b' }],
+      landedBasis: 'QTY',
+    });
+    expect(edit.items[2]).toMatchObject({ isLandedCost: true });
+    expect(edit.items[2]).not.toHaveProperty('landedTargets');
+    expect(edit.items[3]).toMatchObject({ isLandedCost: false, accountId: 'acc-6-1' });
+    expect(edit.items[3]).not.toHaveProperty('landedTargets');
+    // Without allocations (a list row) nothing is invented.
+    expect(toPurchaseInvoicePrefill({ items: rows }, { keepLinks: false, newId: () => 'x' }).items[1]).not.toHaveProperty('landedTargets');
+  });
 });

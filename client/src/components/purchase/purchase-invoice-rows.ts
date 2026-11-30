@@ -11,6 +11,7 @@ import type { LandedBasis, LandedTargetRef } from './landed-targets';
 type Money = string | number;
 
 export interface PurchaseInvoiceItemRow {
+  id?: string;
   itemName?: string | null;
   /** Stored line type ('product' | 'service'); older rows may lack it. */
   itemType?: string | null;
@@ -168,7 +169,49 @@ export interface PrefillSource {
   biayaLain?: Money | null;
   biayaLainAccountId?: string | null;
   items?: PurchaseInvoiceItemRow[] | null;
+  /** `landedAllocations` of GET /purchase/invoices/:id, read by "Edit lengkap" (E5-R14). */
+  landedAllocations?: readonly PrefillLandedAllocation[] | null;
 }
+
+/** The fields of a stored landed-cost allocation the prefill reads. */
+export interface PrefillLandedAllocation {
+  purchaseInvoiceItemId: string | null;
+  basis: string;
+  isCancelled: boolean;
+  goodsReceiptItem: { id: string };
+}
+
+interface PickedTargets {
+  targets: LandedTargetRef[];
+  basis: LandedBasis;
+}
+
+/**
+ * Targets a stored landed-cost line picked, per line id, from its active allocations: those on STT
+ * lines outside the invoice's own (a line spread over its own STT lines picked nothing). "Edit
+ * lengkap" brings them back so the re-created voucher still reaches stock value.
+ */
+function pickedTargetsByLine(source: PrefillSource): Map<string, PickedTargets> {
+  const own = new Set((source.items ?? []).map((it) => it.goodsReceiptItemId).filter(Boolean));
+  const byLine = new Map<string, PickedTargets>();
+  for (const a of source.landedAllocations ?? []) {
+    const targetId = a.goodsReceiptItem.id;
+    if (a.isCancelled || !a.purchaseInvoiceItemId || own.has(targetId)) continue;
+    const entry = byLine.get(a.purchaseInvoiceItemId) ?? { targets: [], basis: a.basis === 'QTY' ? 'QTY' : 'DPP' };
+    if (!entry.targets.some((t) => t.goodsReceiptItemId === targetId)) {
+      byLine.set(a.purchaseInvoiceItemId, { ...entry, targets: [...entry.targets, { goodsReceiptItemId: targetId }] });
+    }
+  }
+  return byLine;
+}
+
+/** A cross-Supplier landed-cost line with its target ids (the picker fills the rest) and basis. */
+const withLandedTargets = (item: PurchaseInvoicePrefillItem, picked: PickedTargets): PurchaseInvoicePrefillItem => ({
+  ...item,
+  goodsReceiptItemId: null,
+  landedTargets: picked.targets,
+  landedBasis: picked.basis,
+});
 
 const isoDay = (value: string | null | undefined) =>
   value ? new Date(value).toISOString().split('T')[0] : undefined;
@@ -176,12 +219,14 @@ const isoDay = (value: string | null | undefined) =>
 /**
  * Modal prefill from an invoice ("Edit lengkap") or an approval payload
  * (resubmit). `keepLinks` carries the warehouse and STT line links over —
- * only the approval payload does that; "Edit lengkap" never did.
+ * only the approval payload does that; "Edit lengkap" never did. A cross-Supplier landed-cost
+ * line keeps its targets either way: from the queued payload, or from the invoice's allocations.
  */
 export function toPurchaseInvoicePrefill(
   source: PrefillSource,
   { keepLinks, newId = () => crypto.randomUUID() }: { keepLinks: boolean; newId?: () => string },
 ): PurchaseInvoicePrefill {
+  const pickedByLine = keepLinks ? null : pickedTargetsByLine(source);
   const items = (source.items ?? []).map((it): PurchaseInvoicePrefillItem => {
     // Stored 'service' type, or the legacy no-weight heuristic for older rows.
     const isService =
@@ -207,20 +252,21 @@ export function toPurchaseInvoicePrefill(
       accountId: it.inventoryItemId || it.goodsReceiptItemId ? '' : (it.accountId ?? ''),
       isLandedCost: !it.inventoryItemId && !it.goodsReceiptItemId && it.isLandedCost === true,
     };
-    if (!keepLinks) return item;
+    if (!keepLinks) {
+      const picked = item.isLandedCost && it.id ? pickedByLine?.get(it.id) : undefined;
+      return picked ? withLandedTargets(item, picked) : item;
+    }
     // A queued STT line keeps its billing mode; an empty one is the final billing, as the server reads it.
     if (it.goodsReceiptItemId) {
       return { ...item, goodsReceiptItemId: it.goodsReceiptItemId, billingMode: it.billingMode === 'partial' ? 'partial' : 'final' };
     }
-    // A queued cross-Supplier landed-cost line keeps its targets (ids; the picker fills the rest) and basis.
+    // A queued cross-Supplier landed-cost line keeps its targets and basis.
     const targets = item.isLandedCost ? (it.landedTargets ?? []) : [];
     return targets.length > 0
-      ? {
-        ...item,
-        goodsReceiptItemId: null,
-        landedTargets: targets.map((x) => ({ goodsReceiptItemId: x.goodsReceiptItemId })),
-        landedBasis: it.landedBasis === 'QTY' ? 'QTY' : 'DPP',
-      }
+      ? withLandedTargets(item, {
+        targets: targets.map((x) => ({ goodsReceiptItemId: x.goodsReceiptItemId })),
+        basis: it.landedBasis === 'QTY' ? 'QTY' : 'DPP',
+      })
       : { ...item, goodsReceiptItemId: null };
   });
   return {
