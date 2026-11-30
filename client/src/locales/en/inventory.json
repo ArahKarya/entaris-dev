@@ -209,7 +209,8 @@
         "StockOpname": "stock count",
         "StockTransfer": "stock transfer",
         "PurchaseInvoice": "purchase invoice",
-        "SalesInvoice": "sales invoice"
+        "SalesInvoice": "sales invoice",
+        "PurchaseReturn": "purchase return"
       },
       "editFromDocument": "Movements from a {{doc}} can only be changed or cancelled on the {{page}} page.",
       "openingBalance": "Opening balance movements cannot be changed per row. Correct opening stock with a stock adjustment.",
@@ -223,7 +224,8 @@
         "StockOpname": "Stock Count",
         "StockTransfer": "Stock Transfer",
         "PurchaseInvoice": "Invoice",
-        "SalesInvoice": "Invoice"
+        "SalesInvoice": "Invoice",
+        "PurchaseReturn": "Purchase Returns"
       }
     },
     "movementType": {
@@ -242,6 +244,7 @@
       "OpeningBalance": "Opening balance",
       "ProductionRun": "Production run",
       "PurchaseInvoice": "Purchase Invoice",
+      "PurchaseReturn": "Purchase Return",
       "SalesInvoice": "Sales Invoice",
       "SalesReturn": "Sales Return",
       "StockDriftRepair": "Warehouse drift repair",

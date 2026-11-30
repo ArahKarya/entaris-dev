@@ -105,6 +105,7 @@ const REFERENCE_TYPES = [
   'PurchaseInvoice',
   'SalesInvoice',
   'SalesReturn',
+  'PurchaseReturn',
   'DeliveryOrder',
   'ProductionRun',
   'StockOpname',
@@ -179,7 +180,8 @@ export function movementValueText(
 
 /** Documents that write their own movements (server: services/documentMovementLock.ts). */
 const LOCKING_DOCUMENTS = [
-  'GoodsReceipt', 'DeliveryOrder', 'SalesReturn', 'ProductionRun', 'StockOpname', 'StockTransfer', 'PurchaseInvoice', 'SalesInvoice',
+  'GoodsReceipt', 'DeliveryOrder', 'SalesReturn', 'PurchaseReturn', 'ProductionRun', 'StockOpname', 'StockTransfer', 'PurchaseInvoice',
+  'SalesInvoice',
 ] as const;
 type LockingDocument = (typeof LOCKING_DOCUMENTS)[number];
 const isLockingDocument = (type: string): type is LockingDocument => (LOCKING_DOCUMENTS as readonly string[]).includes(type);

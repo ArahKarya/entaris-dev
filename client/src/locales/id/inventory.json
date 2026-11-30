@@ -209,7 +209,8 @@
         "StockOpname": "stok opname",
         "StockTransfer": "transfer stok",
         "PurchaseInvoice": "invoice pembelian",
-        "SalesInvoice": "invoice penjualan"
+        "SalesInvoice": "invoice penjualan",
+        "PurchaseReturn": "retur pembelian"
       },
       "editFromDocument": "Gerakan dari {{doc}} hanya bisa diubah atau dibatalkan lewat halaman {{page}}.",
       "openingBalance": "Gerakan saldo awal tidak bisa diubah per baris. Koreksi stok awal lewat Penyesuaian Stok.",
@@ -223,7 +224,8 @@
         "StockOpname": "Stok Opname",
         "StockTransfer": "Transfer Stok",
         "PurchaseInvoice": "Invoice",
-        "SalesInvoice": "Invoice"
+        "SalesInvoice": "Invoice",
+        "PurchaseReturn": "Retur Pembelian"
       }
     },
     "movementType": {
@@ -242,6 +244,7 @@
       "OpeningBalance": "Saldo Awal",
       "ProductionRun": "Proses Produksi",
       "PurchaseInvoice": "Invoice Pembelian",
+      "PurchaseReturn": "Retur Pembelian",
       "SalesInvoice": "Invoice Penjualan",
       "SalesReturn": "Retur Penjualan",
       "StockDriftRepair": "Perbaikan Selisih Gudang",

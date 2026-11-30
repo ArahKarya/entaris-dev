@@ -4,7 +4,7 @@ import { toast } from 'sonner';
 import { Trans, useTranslation } from 'react-i18next';
 import { PDFDownloadLink } from '@react-pdf/renderer';
 import {
-  User, Calendar, Package, Loader2, XCircle, FileDown, FileText, Truck,
+  User, Calendar, Package, Loader2, XCircle, FileDown, FileText, Truck, Undo2,
 } from 'lucide-react';
 import api from '../lib/api';
 import { cn } from '@/lib/utils';
@@ -17,8 +17,9 @@ import GoodsReceiptPDF from '../lib/pdf/GoodsReceiptPDF';
 import { useCompanyPDF } from '../lib/pdf/useCompanyPDF';
 import AttachmentUpload from './AttachmentUpload';
 import AttachmentPreview from './AttachmentPreview';
-import { cap } from '../lib/permissions';
+import { can, cap } from '../lib/permissions';
 import { ReceiptLandedCosts } from './purchase/ReceiptLandedCosts';
+import PurchaseReturnModal from './PurchaseReturnModal';
 
 interface Props {
   sttId: string | null;
@@ -32,10 +33,12 @@ const GoodsReceiptDetailDrawer: React.FC<Props> = ({ sttId, onClose }) => {
   const [confirmCancel, setConfirmCancel] = useState(false);
   // Set when the cancel failed for insufficient stock: inventory.negative_stock may force it with a reason.
   const [overrideMessage, setOverrideMessage] = useState<string | null>(null);
+  const [returnOpen, setReturnOpen] = useState(false);
 
   const canCancel = cap('doc.cancel');
   // The server refuses the forced cancel without this capability (Admin by default).
   const canForceNegative = cap('inventory.negative_stock');
+  const canReturn = can('purchase_return', 'edit');
 
   const { data: doc, isLoading } = useQuery({
     queryKey: ['goods-receipt-detail', sttId],
@@ -109,6 +112,10 @@ const GoodsReceiptDetailDrawer: React.FC<Props> = ({ sttId, onClose }) => {
     />
   ) : null;
 
+  // Only what is not billed yet goes back from the STT; the billed part is returned from its invoice.
+  const returnable = rawStatus === 'Submitted' && doc && !doc.isCustomerOwned && !doc.isLegacyBackfill && doc.billingStatus !== 'Billed';
+  const returnPrefill = React.useMemo(() => (sttId ? { kind: 'receipt' as const, sourceId: sttId } : null), [sttId]);
+
   const pdfFileName = doc ? `${doc.sttNumber}.pdf` : 'stt.pdf';
 
   const dt = 'text-xs text-muted-foreground';
@@ -151,6 +158,11 @@ const GoodsReceiptDetailDrawer: React.FC<Props> = ({ sttId, onClose }) => {
                     </>
                   )}
                 </PDFDownloadLink>
+              )}
+              {returnable && canReturn && (
+                <Button variant="outline" className="h-11 sm:h-9" onClick={() => setReturnOpen(true)}>
+                  <Undo2 aria-hidden /> {t('receiptDetail.createReturn')}
+                </Button>
               )}
               {status === 'Submitted' && canCancel && !doc.isLegacyBackfill && (
                 <Button
@@ -304,6 +316,8 @@ const GoodsReceiptDetailDrawer: React.FC<Props> = ({ sttId, onClose }) => {
           </div>
         )}
       </DetailSheet>
+
+      <PurchaseReturnModal open={returnOpen} prefill={returnPrefill} onClose={() => setReturnOpen(false)} />
 
       <ConfirmDialog
         open={confirmCancel}

@@ -1,5 +1,6 @@
 /** Detail dialog for one approval request: submitted payload, supporting context and decision actions. */
 import PurchaseOrderApprovalSummary from '../PurchaseOrderApprovalSummary';
+import { PurchaseReturnApprovalSummary } from './PurchaseReturnApprovalSummary';
 import { ThreeWayMatchPreview } from '../purchase/ThreeWayMatchPanel';
 import { approvalReceiptQtyMismatch, receiptLineRemainder } from '../purchase/receipt-billing';
 import AttachmentPreview from '../AttachmentPreview';
@@ -72,6 +73,7 @@ function DetailContent({
   const isProd = detailReq.documentType === 'ProductionRun';
   const isDO = detailReq.documentType === 'DeliveryOrder';
   const isPO = detailReq.documentType === 'PurchaseOrder';
+  const isPurchaseReturn = detailReq.documentType === 'PurchaseReturn';
   const isEdit = isEditApprovalType(detailReq.documentType);
   const piItems: any[] = p.items ?? [];
   // Account of a purchase invoice line without item, or of biayaLain (E5-R10), from the context lookups.
@@ -90,7 +92,7 @@ function DetailContent({
   const basisLabel = (basis: unknown): string =>
     basis === 'InputQty' || basis === 'OutputQty' || basis === 'Fixed' ? t(`detail.basis.${basis}`) : String(basis ?? '');
   const fmtT = (v: any) => (v ? new Date(v).toLocaleString(LOCALE, { day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit' }) : '—');
-  const pi = isProd || isDO || isEdit || isAiToolApproval(detailReq.documentType) ? null : resolvePiTotals(detailCtx, p);
+  const pi = isProd || isDO || isEdit || isPurchaseReturn || isAiToolApproval(detailReq.documentType) ? null : resolvePiTotals(detailCtx, p);
   const piFromServer = !!detailCtx?.piTotals;
   const costSummary = isProd ? prodCostSummary(p, itemUnit, detailCtx?.costStandards) : null;
   const docLabel = approvalTypeLabel(detailReq.documentType);
@@ -206,6 +208,8 @@ function DetailContent({
           detailReq.documentId ? (
             <PurchaseOrderApprovalSummary poId={detailReq.documentId} />
           ) : null
+        ) : isPurchaseReturn ? (
+          <PurchaseReturnApprovalSummary payload={p} />
         ) : isDO ? (
           <>
             {p.negativeStockReason && (

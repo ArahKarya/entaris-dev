@@ -7,7 +7,8 @@
     "PurchaseOrder": "Purchase Order",
     "ProductionRunEdit": "Edit Data Produksi",
     "PurchaseInvoiceRevisePrice": "Revisi Harga Invoice Pembelian",
-    "aiTool": "Permintaan AIRA"
+    "aiTool": "Permintaan AIRA",
+    "PurchaseReturn": "Retur Pembelian"
   },
   "ruleDocTypes": {
     "PurchaseInvoice": "Invoice Pembelian",
@@ -187,6 +188,11 @@
         "label": "Catatan persetujuan",
         "placeholder": "Alasan menerima selisih terhadap PO (minimal {{min}} karakter)"
       }
+    },
+    "purchaseReturn": {
+      "source": "Sumber:",
+      "reason": "Alasan:",
+      "note": "Nilai perkiraan; dihitung ulang dari dokumen sumber saat disetujui."
     }
   },
   "aiTool": {

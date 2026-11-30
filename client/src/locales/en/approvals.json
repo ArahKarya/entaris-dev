@@ -7,7 +7,8 @@
     "PurchaseOrder": "Purchase Order",
     "ProductionRunEdit": "Production Data Edit",
     "PurchaseInvoiceRevisePrice": "Purchase Invoice Price Revision",
-    "aiTool": "AIRA Request"
+    "aiTool": "AIRA Request",
+    "PurchaseReturn": "Purchase Return"
   },
   "ruleDocTypes": {
     "PurchaseInvoice": "Purchase Invoice",
@@ -187,6 +188,11 @@
         "label": "Approval note",
         "placeholder": "Why the difference from the PO is accepted (at least {{min}} characters)"
       }
+    },
+    "purchaseReturn": {
+      "source": "Source:",
+      "reason": "Reason:",
+      "note": "Estimated values; recomputed from the source document when approved."
     }
   },
   "aiTool": {

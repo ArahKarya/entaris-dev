@@ -35,6 +35,8 @@ describe('movement rules', () => {
     expect(movementCancelBlock(row('ProductionRun', 'pr-1'))).toMatch(/halaman Produksi/);
     expect(movementCancelBlock(row('StockOpname', 'so-1'))).toMatch(/Stok Opname/);
     expect(movementCancelBlock(row('SalesReturn', 'sr-1'))).toMatch(/retur penjualan/);
+    expect(movementCancelBlock(row('PurchaseReturn', 'pr-1'))).toMatch(/retur pembelian .*halaman Retur Pembelian/);
+    expect(referenceTypeLabel('PurchaseReturn')).toBe('Retur Pembelian');
     expect(movementCancelBlock(row('SalesInvoice', 'si-1'))).toMatch(/invoice penjualan/);
   });
 

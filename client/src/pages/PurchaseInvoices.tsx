@@ -6,7 +6,7 @@ import { useMemo, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { keepPreviousData, useQuery, useQueryClient } from '@tanstack/react-query';
 import type { ColumnDef } from '@tanstack/react-table';
-import { AlertTriangle, CheckCircle2, Download, Eye, PencilLine, Plus, Receipt, Wallet } from 'lucide-react';
+import { AlertTriangle, CheckCircle2, Download, Eye, PencilLine, Plus, Receipt, Undo2, Wallet } from 'lucide-react';
 import { toast } from 'sonner';
 import { useTranslation } from 'react-i18next';
 import api from '@/lib/api';
@@ -48,6 +48,8 @@ import PurchaseInvoiceModal from '@/components/PurchaseInvoiceModal';
 import ApprovalPanel, { type ApprovalRequest } from '@/components/ApprovalPanel';
 import InvoiceDetailDrawer from '@/components/InvoiceDetailDrawer';
 import PaymentModal from '@/components/PaymentModal';
+import PurchaseReturnModal, { type PurchaseReturnPrefill } from '@/components/PurchaseReturnModal';
+import { RETURNABLE_INVOICE_STATUSES } from '@/components/purchase/purchase-return-lines';
 
 type Tab = 'list' | 'approval';
 
@@ -86,9 +88,11 @@ export const PurchaseInvoices = () => {
   const [editConfirmTarget, setEditConfirmTarget] = useState<PurchaseInvoiceRow | null>(null);
   const [resubmitId, setResubmitId] = useState<string | null>(null);
   const [exporting, setExporting] = useState(false);
+  const [returnPrefill, setReturnPrefill] = useState<PurchaseReturnPrefill | null>(null);
 
   const canCreate = can('purchase_invoice', 'edit');
   const canPay = can('payment', 'edit');
+  const canReturn = can('purchase_return', 'edit');
   // "Edit lengkap" cancels the invoice first, which needs the cancel capability.
   const canRecreate = canCreate && cap('doc.cancel');
 
@@ -282,13 +286,19 @@ export const PurchaseInvoices = () => {
                   hidden: !canRecreate || !canEditFull(inv),
                   onSelect: () => setEditConfirmTarget(inv),
                 },
+                {
+                  label: t('invoiceList.actions.createReturn'),
+                  icon: Undo2,
+                  hidden: !canReturn || !RETURNABLE_INVOICE_STATUSES.has(inv.status),
+                  onSelect: () => setReturnPrefill({ kind: 'invoice', sourceId: inv.id }),
+                },
               ]}
             />
           );
         },
       },
     ],
-    [canRecreate, t],
+    [canRecreate, canReturn, t],
   );
 
   const kpiMoney = (v: number | undefined) => (v === undefined ? '—' : formatRupiah(v, { compact: true }));
@@ -435,6 +445,8 @@ export const PurchaseInvoices = () => {
       />
 
       <PaymentModal isOpen={isPayOpen} onClose={() => setIsPayOpen(false)} defaultType="Pay" />
+
+      <PurchaseReturnModal open={returnPrefill !== null} prefill={returnPrefill} onClose={() => setReturnPrefill(null)} />
 
       <ConfirmDialog
         open={editConfirmTarget !== null}
