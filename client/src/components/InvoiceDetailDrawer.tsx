@@ -36,6 +36,7 @@ import { InvoiceMarginAnalysis } from './invoice-detail/InvoiceMarginAnalysis';
 import { InvoicePaymentTimeline, type PaymentTimelineEntry } from './invoice-detail/InvoicePaymentTimeline';
 import { InvoiceRevisePriceDialog } from './invoice-detail/InvoiceRevisePriceDialog';
 import { InvoiceRevisionHistory } from './invoice-detail/InvoiceRevisionHistory';
+import { InvoiceLandedAllocations } from './invoice-detail/InvoiceLandedAllocations';
 import { useInvoiceRevise } from './invoice-detail/useInvoiceRevise';
 
 interface Props {
@@ -416,6 +417,13 @@ const InvoiceDetailDrawer: React.FC<Props> = ({ type, invoiceId, onClose, onEdit
                 {!isSales && invoice?.revisions?.length > 0 && (
                   <div className="border-b border-border px-6 py-4">
                     <InvoiceRevisionHistory revisions={invoice.revisions} />
+                  </div>
+                )}
+
+                {/* Landed-cost allocations (purchase only; `landedAllocations` on GET /:id, E5-R14) */}
+                {!isSales && invoice?.landedAllocations?.length > 0 && (
+                  <div className="border-b border-border px-6 py-4">
+                    <InvoiceLandedAllocations allocations={invoice.landedAllocations} items={items} partyId={invoice.partyId} />
                   </div>
                 )}
 
