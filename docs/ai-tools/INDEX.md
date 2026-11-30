@@ -2,14 +2,14 @@
 
 > Dibangkitkan otomatis — jangan edit manual (`npm run ai-tools:docs`).
 
-Total **518** tool (read 241 · write 165 · critical 112); semuanya aktif secara default (override per tool di Settings → AIRA). Endpoint terlarang: [DENYLIST.md](DENYLIST.md). Istilah: [GLOSARIUM.md](GLOSARIUM.md).
+Total **523** tool (read 244 · write 165 · critical 114); semuanya aktif secara default (override per tool di Settings → AIRA). Endpoint terlarang: [DENYLIST.md](DENYLIST.md). Istilah: [GLOSARIUM.md](GLOSARIUM.md).
 
 ## Toolset
 
 | Toolset | Tool | read | write | critical | Ringkas |
 |---|---|---|---|---|---|
 | [Penjualan](penjualan.md) | 94 | 41 | 35 | 18 | Penawaran, Sales Order, Surat Jalan, Invoice Penjualan, Retur, Uang Muka Pelanggan. |
-| [Pembelian](pembelian.md) | 32 | 15 | 5 | 12 | PO, Penerimaan Barang (STT/BPB), Invoice Pembelian, Uang Muka Vendor. |
+| [Pembelian](pembelian.md) | 37 | 18 | 5 | 14 | PO, Penerimaan Barang (STT/BPB), Invoice Pembelian, Uang Muka Vendor. |
 | [Persediaan](persediaan.md) | 36 | 21 | 6 | 9 | Barang, gudang, mutasi stok, transfer, stok opname. |
 | [Produksi](produksi.md) | 28 | 13 | 9 | 6 | Draft & posting produksi, standar biaya, proses, mesin. |
 | [Akuntansi](akuntansi.md) | 39 | 17 | 8 | 14 | COA, jurnal, tahun buku, pajak, akun sistem, aset tetap. |
@@ -396,6 +396,11 @@ Total **518** tool (read 241 · write 165 · critical 112); semuanya aktif secar
 | [`po_list`](pembelian.md#po_list) | pembelian | read | - | Admin, Accountant, StaffProduksi, Viewer | `GET /api/purchase-orders` |
 | [`po_submit`](pembelian.md#po_submit) | pembelian | write | ya | Admin, Accountant, StaffProduksi | `POST /api/purchase-orders/:id/submit` |
 | [`po_update`](pembelian.md#po_update) | pembelian | write | ya | Admin, Accountant, StaffProduksi | `PUT /api/purchase-orders/:id` |
+| [`pret_cancel`](pembelian.md#pret_cancel) | pembelian | critical | tidak | Admin, Accountant | `POST /api/purchase/returns/:id/cancel` |
+| [`pret_create`](pembelian.md#pret_create) | pembelian | critical | ya | Admin, Accountant, StaffProduksi | `POST /api/purchase/returns` |
+| [`pret_eligible`](pembelian.md#pret_eligible) | pembelian | read | - | Admin, Accountant, StaffProduksi | `GET /api/purchase/returns/eligible/:sourceId` |
+| [`pret_get`](pembelian.md#pret_get) | pembelian | read | - | Admin, Accountant, StaffProduksi | `GET /api/purchase/returns/:id` |
+| [`pret_list`](pembelian.md#pret_list) | pembelian | read | - | Admin, Accountant, StaffProduksi | `GET /api/purchase/returns` |
 | [`prod_cost_create`](produksi.md#prod_cost_create) | produksi | write | tidak | Admin | `POST /api/inventory/production-cost-standards` |
 | [`prod_cost_delete`](produksi.md#prod_cost_delete) | produksi | critical | tidak | Admin, Accountant | `DELETE /api/inventory/production-cost-standards/:id` |
 | [`prod_cost_list`](produksi.md#prod_cost_list) | produksi | read | - | Admin, Accountant, StaffProduksi, Viewer | `GET /api/inventory/production-cost-standards` |

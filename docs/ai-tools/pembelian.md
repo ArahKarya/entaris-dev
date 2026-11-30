@@ -2,11 +2,11 @@
 
 > Dibangkitkan otomatis dari `server/src/ai/aira-tool-router.json` — jangan edit manual. Panduan alur: `docs/ai-tools/_guides/`.
 
-Endpoint MCP target: `/mcp/pembelian` · 32 tool (read 15, write 5, critical 12)
+Endpoint MCP target: `/mcp/pembelian` · 37 tool (read 18, write 5, critical 14)
 
 ## Tujuan
 
-Toolset **pembelian** memungkinkan AIRA melihat dan menjalankan rantai pengadaan Entaris: Purchase Order (PO), Penerimaan Barang (STT/BPB), Invoice Pembelian (PI), dan Uang Muka Vendor. Tool baca (daftar, detail, ringkasan, pratinjau three-way match) aman dipanggil otomatis. Tool tulis membuat dokumen perencanaan atau posting ke stok dan buku besar, sehingga setiap penulisan melewati konfirmasi/persetujuan; pembatalan dan pembayaran selalu bertingkat kritis.
+Toolset **pembelian** memungkinkan AIRA melihat dan menjalankan rantai pengadaan Entaris: Purchase Order (PO), Penerimaan Barang (STT/BPB), Invoice Pembelian (PI), Retur Pembelian (RB), dan Uang Muka Vendor. Tool baca (daftar, detail, ringkasan, pratinjau three-way match) aman dipanggil otomatis. Tool tulis membuat dokumen perencanaan atau posting ke stok dan buku besar, sehingga setiap penulisan melewati konfirmasi/persetujuan; pembatalan dan pembayaran selalu bertingkat kritis.
 
 ## ALUR BISNIS
 
@@ -21,6 +21,7 @@ STT/BPB (stok masuk + accrual hutang belum tagih)
   -> (opsional, tautan goodsReceiptItemId pada baris PI)
 PI (harga aktual + selisih harga + hutang usaha riil)
   -> Pembayaran "Pay" (toolset kas-bank, tool pay_record)
+STT (belum ditagih) atau PI -> Retur Pembelian (RB)
 ```
 
 **Purchase Order (PO)**
@@ -55,6 +56,13 @@ PI (harga aktual + selisih harga + hutang usaha riil)
 - `pi_match_preview` memberi three-way match PO-STT-faktur untuk draf baris yang belum disimpan, termasuk qty PO yang sudah ditagih Invoice aktif lain (`otherBilledQty`) dan kelebihannya (`overOrderedQty`); jalankan sebelum `pi_create` untuk tahu apakah alasan dibutuhkan. `pi_get` menyertakan ringkasan `match` yang sama (Invoice itu sendiri tidak dihitung dua kali).
 - Pembayaran PI dilakukan lewat toolset **kas-bank** (`pay_record` tipe `Pay`), atau lewat aplikasi uang muka (`vdep_apply`).
 
+**Retur Pembelian (RB)**
+- Satu retur merujuk tepat satu sumber: satu Invoice (barang yang sudah ditagih, `purchaseInvoiceId` + `purchaseInvoiceItemId` per baris) atau satu STT (hanya sisa yang belum ditagih, `goodsReceiptId` + `goodsReceiptItemId`). Barang STT yang sudah ditagih diretur dari Invoice-nya (`PURCHASE_RETURN_OVER_UNBILLED`). Qty dalam satuan stok. Selalu jalankan `pret_eligible` (id Invoice atau STT) dulu: `remaining` per baris, `apUnitValue`, `earliestReturnDate`, dan `blockedCode` per baris/dokumen.
+- Nilai hutang per qty: nilai baris Invoice / qty fisik yang ditutup baris itu (tagihan bertahap dan refaksi dinilai benar), atau biaya STT untuk retur dari STT. Porsi biaya perolehan tidak dikembalikan.
+- Tanggal tidak boleh sebelum Invoice/STT sumbernya (`PURCHASE_RETURN_BEFORE_SOURCE`); barangnya harus ada di gudang (tanpa bypass stok minus). Baris jasa, titipan Customer, dan STT backfill legacy tidak bisa diretur.
+- Kelebihan atas sisa hutang Invoice menjadi kredit Supplier (Payment `VendorDeposit`, nomor `referenceNo` = RB) yang muncul di `vdep_list` dan dipakai lewat `vdep_apply` atau direfund lewat `vdep_refund`. Tidak ada refund kas langsung dari retur; kredit itu tidak bisa dibatalkan lewat `vdep_cancel` (`DEPOSIT_FROM_PURCHASE_RETURN`), batalkan returnya.
+- Selama ada retur aktif: `pi_cancel` dan `pi_revise_price` ditolak `PI_HAS_ACTIVE_RETURNS`, dan `gr_cancel` atas STT yang barangnya diretur ditolak dengan pesan yang menyebut nomor RB. `pret_cancel` ditolak bila kreditnya sudah dipakai/direfund (`VENDOR_CREDIT_APPLIED` / `VENDOR_CREDIT_REFUNDED`).
+
 **Uang Muka Vendor**
 - Uang muka dibuat lewat `pay_record` dengan `paymentType=VendorDeposit` (toolset kas-bank), bukan lewat toolset ini. Toolset ini melihat saldo, mengaplikasikan, membatalkan, dan menyelesaikan (refund/offset).
 - `vdep_apply` mengaplikasikan sisa uang muka ke PI pemasok yang sama; `vdep_refund` menyelesaikan sisa lewat offset ke hutang (FIFO PI terlama) dan/atau pengembalian kas.
@@ -72,6 +80,8 @@ PI (harga aktual + selisih harga + hutang usaha riil)
 | Voucher biaya perolehan lintas Supplier (`pi_create`, baris `isLandedCost` + `landedTargets`) | CR Hutang Usaha (Supplier Invoice ini). Per item STT tujuan (semua tujuan item itu sekaligus, dasar qty STT tujuan, batas stok item): porsi barang yang masih di stok = baris Revaluation `PurchaseLandedCost` atas mutasi STT tujuan (mutasi tidak ditimpa; biaya batch = nilai buku) DR Persediaan item; porsi barang yang sudah keluar DR Selisih Harga Pembelian (5.11), tidak pernah ke HPP. Hutang Belum Tagih Supplier STT tidak tersentuh. Batal voucher membalik Revaluation-nya (barang yang keluar sesudahnya: true-up ke HPP) |
 | Revisi harga PI (`pi_revise_price`) | Nilai baris yang direvisi dihitung ulang penuh (harga, opsional diskon/PPN %/PPh %/potongan; qty tidak bisa direvisi); delta = nilai baru - nilai lama, dibagi dengan aturan yang sama dengan PI (per item, dasar qty STT yang ditutup baris itu, batas stok item saat ini): porsi masih di stok -> baris Revaluation buku nilai + Persediaan (rata-rata tidak pernah negatif); porsi sudah keluar dan penurunan melebihi nilai stok -> akun Selisih Harga Pembelian terpetakan (bawaan 5.11), tidak pernah ke HPP. Baris jasa: ke akun barisnya bila lolos aturan akun baris, selain itu (baris lama berakun Persediaan) ke Selisih Harga Pembelian. Baris biaya perolehan boleh direvisi: selisih nilainya dibagi ke baris STT menurut DPP sesudah revisi (porsi lama tetap) dan tercatat di alokasi biaya perolehan Invoice per revisi; di Invoice lama yang barangnya tidak semua dari STT ditolak `PI_REVISE_LANDED_NO_RECEIPT`. Revisi baris lain tidak menyebar ulang porsi biaya perolehan. Baris barang Invoice lama tanpa STT menyesuaikan mutasi stok masuk Invoice itu (tanpa mutasi: `PI_REVISE_NO_RECEIPT_MOVEMENT`). Baris yang nilai tersimpannya tidak sama dengan hitungan syaratnya sendiri (sisa revisi versi lama) ditolak `PI_REVISE_AMOUNT_DRIFT`. Lawan selalu Hutang Usaha (akun AP terpetakan, bawaan 2.1.1). Satu jurnal `JV-<noPI>-REV-<n>` bertanggal hari revisi; revisi turun melebihi sisa hutang ditolak `REVISION_EXCEEDS_OUTSTANDING`. Jurnal dan riwayat revisi ikut dibatalkan bila PI dibatalkan |
 | PI batal (`pi_cancel`) | Reverse GL, stok yang dibuat PI dibalik (ditolak `STOCK_INSUFFICIENT` bila gudangnya tidak cukup, kecuali `allowNegativeStock` + alasan dengan capability `inventory.negative_stock`), Revaluation selisih harga milik PI (landed cost dan revisi) dibalik sebesar nilainya dan jurnal revisinya dibatalkan (bila barangnya sudah keluar sejak itu, bagian selisih yang ikut keluar dikoreksi otomatis ke COGS; sisa nilai saat stok 0 disapu ke COGS), qty STT yang ditutupnya kembali menjadi sisa yang bisa ditagih (status tagihan STT dihitung ulang; `invoiceId` STT pindah ke Invoice aktif lain atau dikosongkan; tautan baris Invoice ke STT tetap sebagai riwayat; alokasi biaya perolehannya ditandai batal). Invoice yang masih punya jurnal revisi harga lama tanpa kunci (dari sebelum buku nilai) ditolak `PI_LEGACY_REVISION_ACTIVE` (409); akuntan membuat jurnal koreksi |
+| Retur Pembelian (`pret_create`, role bypass) | Stok keluar pada rata-rata item (batch = mutasi STT sumber). JV-RB: sumber Invoice DR Hutang Usaha (ber-Supplier) sampai sisa hutang Invoice + DR Uang Muka Pembelian (1.3, kredit Supplier) untuk kelebihannya; sumber STT DR Hutang Belum Ditagih (2.2.3, ber-Supplier). CR Persediaan sebesar nilai keluar; selisih rata-rata vs nilai hutang ke Selisih Harga Pembelian (5.11). Revaluation Invoice tidak dibalik |
+| Batal retur pembelian (`pret_cancel`) | Mutasi keluar dibalik (barang yang keluar lagi sejak retur: true-up ke COGS pada hari pembatalan), JV-RB di-void, sisa hutang Invoice naik lagi, kredit Supplier dilepas (depositBalance turun); retur dari STT mengembalikan qty yang bisa ditagih |
 | Aplikasi uang muka (`vdep_apply`) | DR Hutang Usaha (2.1.1) / CR Uang Muka Vendor (1.3); outstanding PI turun |
 | Refund/offset uang muka (`vdep_refund`) | Offset: DR 2.1.1 / CR 1.3. Refund kas: DR Kas/Bank / CR 1.3 |
 | Batal refund uang muka (`vdep_refund_cancel`) | Jurnal refund kas di-void; `refundedAmount` turun dan saldo uang muka pemasok pulih |
@@ -84,14 +94,15 @@ PPN, PPh dan potongan item dilebur ke nilai baris. Hanya baris `isLandedCost` da
 - **Gate `needsApproval(role)`**: role tanpa capability `approval.bypass` (default hanya Admin yang bypass). Untuk `pi_create` role non-bypass menghasilkan **HTTP 202** `{ pendingApproval: true, request }` dan **tidak ada** dokumen/GL/stok sampai disetujui (`ApprovalRequest` tipe `PurchaseInvoice`; eksekusi memakai pengaju sebagai aktor). Admin langsung memposting.
 - `pi_revise_price` non-bypass: antrian `PurchaseInvoiceRevisePrice` (HTTP 202). Satu permintaan Pending per PI (409 bila duplikat). Saat diajukan revisi dihitung sebagai pratinjau (tanpa efek) dan hasilnya disimpan sebagai `previewTotalDelta` dan `previewLines` (syarat lama/baru dan nilai per baris, ditampilkan ke penyetuju) bersama snapshot `_before`; saat disetujui, hasil yang beda lebih dari Rp 0,01 ditolak `REVISION_PREVIEW_CHANGED`, dan pengajuan lama tanpa pratinjau ditolak `REVISION_PREVIEW_MISSING` (ajukan ulang).
 - Sebelum `pi_revise_price`, `pi_revise_preview` menghitung revisi yang sama tanpa menyimpan apa pun (transaksi dibatalkan) dan tanpa antrian: selisih total, porsi stok/5.11/akun baris jasa, grand total dan sisa hutang baru. Penolakannya sama dengan revisi sungguhan. Riwayat revisi ada di `revisions` pada `pi_get`.
+- `pret_create` non-bypass: antrian `PurchaseReturn` (HTTP 202) sesudah cek yang sama dengan posting kecuali stok; nilai dihitung ulang dari sumbernya saat disetujui (penolakan saat itu membuat pengajuan tetap Pending). Pengajuan yang diminta revisi bisa diajukan ulang dengan payload yang diperbaiki.
 - PO: persetujuan berbasis `ApprovalRule` (nilai minimum), bukan role. Hasil: PO Draft + `approvalStatus=Pending`.
-- Pembatalan (`po_cancel`, `po_close`, `gr_cancel`, `pi_cancel`, `vdep_apply_cancel`, `vdep_refund_cancel`) butuh capability `doc.cancel` (default hanya Admin). Catatan: `vdep_cancel` (batal uang muka) **tidak** dijaga capability, hanya izin edit modul `vendor_deposit`.
+- Pembatalan (`po_cancel`, `po_close`, `gr_cancel`, `pi_cancel`, `pret_cancel`, `vdep_apply_cancel`, `vdep_refund_cancel`) butuh capability `doc.cancel` (default hanya Admin). Catatan: `vdep_cancel` (batal uang muka) **tidak** dijaga capability, hanya izin edit modul `vendor_deposit`.
 - STT dan `vdep_apply`/`vdep_refund` tidak melewati antrian approval: langsung memposting.
 
 ### Jebakan umum
 
 - **STT tidak punya harga wajib.** Jangan menyimpulkan nilai persediaan dari STT; nilai aktual ada di PI. Selisih antara harga provisional STT dan harga PI masuk ke 5.11.
-- **Membatalkan STT yang sudah ditagih** ditolak sampai PI-nya dibatalkan; PI yang sudah punya pembayaran teralokasi atau uang muka aktif juga tidak bisa dibatalkan (batalkan pembayaran/aplikasi dulu). Urutan pembatalan: pembayaran/aplikasi uang muka -> PI -> STT.
+- **Membatalkan STT yang sudah ditagih** ditolak sampai PI-nya dibatalkan; PI yang sudah punya pembayaran teralokasi atau uang muka aktif juga tidak bisa dibatalkan (batalkan pembayaran/aplikasi dulu). Urutan pembatalan: pembayaran/aplikasi uang muka -> Retur Pembelian -> PI -> STT.
 - `gr_cancel` menolak bila stok tidak cukup untuk dibalikkan (barang sudah dipakai/dijual). Opsi `allowNegativeStock` + `negativeStockReason` (min 10 karakter) hanya untuk override Admin, dan bila barang item itu sudah keluar, selisih nilainya dikoreksi otomatis (true-up) ke COGS pada hari pembatalan.
 - STT titipan pelanggan tidak muncul di `gr_pending` dan tidak bisa ditagih; jangan menaut ke PO.
 - PO Draft tidak dibatalkan, tetapi dihapus; PO Submitted tidak dihapus, tetapi dibatalkan atau ditutup.
@@ -115,6 +126,8 @@ PPN, PPh dan potongan item dilebur ke nilai baris. Hanya baris `isLandedCost` da
 | Selisih Harga Pembelian | akun 5.11 (varian harga STT vs PI, revisi harga) |
 | Persediaan | akun 1.4.0 (atau akun persediaan per item) |
 | WAC / HPP rata-rata | `averageCost` item (weighted average cost) |
+| Retur Pembelian / RB | `PurchaseReturn`, nomor `RB-...`, jurnal `JV-RB-...`; modul izin `purchase_return` |
+| Kredit Supplier dari retur | `Payment` `VendorDeposit` dengan `referenceNo` = nomor RB (`vendorDepositId` pada retur) |
 | Uang Muka Vendor / DP Vendor | akun 1.3, `Payment` tipe `VendorDeposit` |
 | Offset uang muka | `vdep_refund` bagian `offsetAmount` |
 | Three-way match | pencocokan PO - STT - PI (`pi_match_preview`, `match` pada `pi_get`) |
@@ -149,6 +162,11 @@ PPN, PPh dan potongan item dilebur ke nilai baris. Hanya baris `isLandedCost` da
 | [`po_list`](#po_list) | read | - | `GET /api/purchase-orders` |
 | [`po_submit`](#po_submit) | write | ya | `POST /api/purchase-orders/:id/submit` |
 | [`po_update`](#po_update) | write | ya | `PUT /api/purchase-orders/:id` |
+| [`pret_cancel`](#pret_cancel) | critical | tidak | `POST /api/purchase/returns/:id/cancel` |
+| [`pret_create`](#pret_create) | critical | ya | `POST /api/purchase/returns` |
+| [`pret_eligible`](#pret_eligible) | read | - | `GET /api/purchase/returns/eligible/:sourceId` |
+| [`pret_get`](#pret_get) | read | - | `GET /api/purchase/returns/:id` |
+| [`pret_list`](#pret_list) | read | - | `GET /api/purchase/returns` |
 | [`vdep_apply`](#vdep_apply) | critical | tidak | `POST /api/vendor-deposits/apply` |
 | [`vdep_apply_cancel`](#vdep_apply_cancel) | critical | tidak | `POST /api/vendor-deposits/apply/:id/cancel` |
 | [`vdep_balance`](#vdep_balance) | read | - | `GET /api/vendor-deposits/balance/:partyId` |
@@ -235,6 +253,7 @@ PPN, PPh dan potongan item dilebur ke nilai baris. Hanya baris `isLandedCost` da
 - 409 TRUE_UP_PRE_BASELINE: gerakan stok dokumen ini dicatat sebelum buku nilai dirilis (termasuk nilai awalnya, walau bertanggal sesudahnya) dan barangnya sudah ikut keluar; koreksi nilainya lewat jurnal manual akuntan
 - 409 TRUE_UP_UNEXPLAINED: riwayat gerakan stok item tidak menjelaskan stok dan nilainya saat ini, atau tanpa gerakan dokumen ini barang yang keluar sesudahnya melebihi stok (stok minus); koreksi nilai tidak bisa dihitung otomatis, hubungi akuntan
 - 400 PERIOD_LOCKED / PERIOD_CLOSED: hari pembatalan (tanggal jurnal koreksi nilai) di periode terkunci atau tahun buku tertutup, bila pembatalan butuh koreksi nilai
+- 400: barang STT sudah dipakai dokumen lain (pesan menyebut nomornya, mis. Retur Pembelian RB-...); batalkan dokumen itu dulu (pret_cancel untuk retur)
 
 **Tool terkait:** [`pi_cancel`](#pi_cancel), [`gr_get`](#gr_get)
 
@@ -526,7 +545,7 @@ PPN, PPh dan potongan item dilebur ke nilai baris. Hanya baris `isLandedCost` da
 
 ### pi_cancel
 
-**Ringkasan:** Membatalkan Invoice Pembelian: jurnal faktur dibalik, stok yang dibuat PI dikembalikan, qty STT yang ditutupnya dikembalikan ke sisa belum ditagih (qtyInvoiced dan status tagihan STT dihitung ulang, STT.invoiceId pindah ke Invoice aktif lain atau dikosongkan; tautan baris Invoice ke STT tetap sebagai riwayat; stok milik STT tidak terganggu). Ditolak bila faktur sudah lunas (kecuali Invoice Rp 0, mis. sesudah direvisi ke 0), punya pembayaran teralokasi, atau punya alokasi uang muka aktif.
+**Ringkasan:** Membatalkan Invoice Pembelian: jurnal faktur dibalik, stok yang dibuat PI dikembalikan, qty STT yang ditutupnya dikembalikan ke sisa belum ditagih (qtyInvoiced dan status tagihan STT dihitung ulang, STT.invoiceId pindah ke Invoice aktif lain atau dikosongkan; tautan baris Invoice ke STT tetap sebagai riwayat; stok milik STT tidak terganggu). Ditolak bila faktur sudah lunas (kecuali Invoice Rp 0, mis. sesudah direvisi ke 0), punya pembayaran teralokasi, atau punya alokasi uang muka aktif, atau punya Retur Pembelian aktif (batalkan returnya dulu).
 
 - **Risk / tier:** `critical` / Wajib-Approve
 - **Draft-capable:** tidak (efek langsung)
@@ -597,6 +616,7 @@ PPN, PPh dan potongan item dilebur ke nilai baris. Hanya baris `isLandedCost` da
 - 409 TRUE_UP_PRE_BASELINE: gerakan stok dokumen ini dicatat sebelum buku nilai dirilis (termasuk nilai awalnya, walau bertanggal sesudahnya) dan barangnya sudah ikut keluar; koreksi nilainya lewat jurnal manual akuntan
 - 409 TRUE_UP_UNEXPLAINED: riwayat gerakan stok item tidak menjelaskan stok dan nilainya saat ini, atau tanpa gerakan dokumen ini barang yang keluar sesudahnya melebihi stok (stok minus); koreksi nilai tidak bisa dihitung otomatis, hubungi akuntan
 - 400 PERIOD_LOCKED / PERIOD_CLOSED: hari pembatalan (tanggal jurnal koreksi nilai) di periode terkunci atau tahun buku tertutup, bila pembatalan butuh koreksi nilai
+- 400 PI_HAS_ACTIVE_RETURNS: Invoice punya Retur Pembelian aktif (pesan menyebut nomor RB); batalkan returnya dulu (pret_cancel)
 
 **Tool terkait:** [`pay_cancel`](kas-bank.md#pay_cancel), [`vdep_apply_cancel`](#vdep_apply_cancel), [`gr_cancel`](#gr_cancel)
 
@@ -1015,6 +1035,7 @@ PPN, PPh dan potongan item dilebur ke nilai baris. Hanya baris `isLandedCost` da
 - 400 REVISION_PREVIEW_CHANGED: hasil revisi berbeda dari pratinjau (previewTotalDelta) yang dikirim atau yang dilihat penyetuju; ajukan ulang
 - 400 REVISION_PREVIEW_MISSING: saat disetujui, pengajuan revisi lama tanpa pratinjau tersimpan; tolak lalu ajukan ulang
 - 400 PARTY_TYPE_MISMATCH: pihak Invoice bukan Supplier untuk baris Hutang Usaha
+- 400 PI_HAS_ACTIVE_RETURNS: Invoice punya Retur Pembelian aktif; harganya tidak bisa direvisi sebelum returnya dibatalkan (pret_cancel)
 
 **Tool terkait:** [`pi_get`](#pi_get), [`pi_cancel`](#pi_cancel), [`pi_revise_preview`](#pi_revise_preview)
 
@@ -1605,6 +1626,299 @@ PPN, PPh dan potongan item dilebur ke nilai baris. Hanya baris `isLandedCost` da
 
 **Tool terkait:** [`po_get`](#po_get), [`po_submit`](#po_submit)
 
+### pret_cancel
+
+**Ringkasan:** Membatalkan Retur Pembelian: stok yang keluar dikembalikan, jurnal JV-<RB> di-void, sisa hutang Invoice naik lagi, kredit Supplier dilepas (depositBalance turun), retur dari STT mengembalikan qty yang bisa ditagih. Ditolak bila kredit Supplier dari retur sudah dipakai atau di-refund.
+
+- **Risk / tier:** `critical` / Wajib-Approve
+- **Draft-capable:** tidak (efek langsung)
+- **Roles & izin:** Admin, Accountant (modul `purchase_return` / `edit`, capability `doc.cancel`)
+- **Catatan akses:** Butuh capability doc.cancel (default Admin dan Accountant).
+- **Handler:** `POST /api/purchase/returns/:id/cancel` (src/routes/purchaseReturns.ts)
+- **Status default:** aktif (dapat dinonaktifkan per tool di Settings → AIRA)
+
+**Parameter**
+
+| Nama | Lokasi | Tipe | Wajib | Keterangan |
+|---|---|---|---|---|
+| `id` | path | `string` | ya | ID retur pembelian (UUID). |
+| `reason` | body | `string` | tidak | Alasan pembatalan opsional (maks. 500 karakter); disimpan bersama ID pembatal di retur, jurnal dan kreditnya. |
+
+**Contoh pemanggilan**
+
+```json
+{
+  "tool": "pret_cancel",
+  "args": {
+    "id": "<id>"
+  }
+}
+```
+
+**Contoh hasil (dipersingkat)**
+
+```json
+{
+  "ok": true,
+  "kind": "action",
+  "status": "pending_approval",
+  "approvalId": "<id>",
+  "confirm": "Batalkan Retur Pembelian <id>? Stok, jurnal dan kredit Supplier dibalik."
+}
+```
+
+**Isi hasil:** { id, returnNumber, status: 'Cancelled' }.
+
+**Efek pembukuan/stok:** Mutasi keluar retur dibalik lewat buku nilai (stok dan nilai persediaan masuk lagi sebesar nilai keluarnya); bila barang item itu sudah keluar lagi sejak retur, selisih nilai yang ikut keluar dikoreksi otomatis (true-up): satu jurnal JV-YYYYMM-NNNN per gerakan, bertanggal hari pembatalan, Persediaan item lawan akun terpetakan COGS. JV-<RB> di-void (ledger batal, saldo akun dibalik). Sumber Invoice: sisa hutang naik sebesar bagian Hutang Usaha, Payment kredit Supplier dibatalkan dan depositBalance turun; sumber STT: qty_returned_unbilled dan accrual_returned turun, status tagihan STT dihitung ulang.
+
+**Teks konfirmasi:** Batalkan Retur Pembelian {id}? Stok, jurnal dan kredit Supplier dibalik.
+
+**Prasyarat**
+
+- Retur berstatus Submitted.
+- Kredit Supplier dari retur (bila ada) belum dipakai (vdep_apply) atau di-refund; batalkan dulu.
+- Tahun buku dan periode retur masih terbuka.
+
+**Error umum**
+
+- 404: retur pembelian tidak ditemukan
+- 400 PURCHASE_RETURN_CANCELLED: retur sudah dibatalkan
+- 400 VENDOR_CREDIT_APPLIED: kredit Supplier dari retur sudah dipakai di Invoice; batalkan aplikasinya dulu (vdep_apply_cancel)
+- 400 VENDOR_CREDIT_REFUNDED: kredit Supplier dari retur sudah di-refund; batalkan refund-nya dulu (vdep_refund_cancel)
+- 409 STOCK_BUSY: stok item ini sedang diproses transaksi lain lebih dari 5 detik; coba lagi sebentar lagi
+- 400 PERIOD_CLOSED: tahun buku tertutup, koreksi lewat jurnal manual di periode berjalan
+- 400 PERIOD_LOCKED: tanggal dokumen pada atau sebelum tanggal kunci periode bulanan (period_lock_get); minta pemegang hak period.lock memundurkan kunci
+- 400: alasan pembatalan maksimal 500 karakter
+- 409 TRUE_UP_PRE_BASELINE: gerakan stok dicatat sebelum buku nilai dirilis dan barangnya sudah ikut keluar; koreksi nilainya lewat jurnal manual akuntan
+- 409 TRUE_UP_UNEXPLAINED: riwayat gerakan stok item tidak menjelaskan stok dan nilainya; koreksi nilai tidak bisa dihitung otomatis, hubungi akuntan
+- 403: tanpa capability doc.cancel
+
+**Tool terkait:** [`pret_get`](#pret_get), [`vdep_apply_cancel`](#vdep_apply_cancel)
+
+### pret_create
+
+**Ringkasan:** Membuat Retur Pembelian (nomor RB otomatis) dari tepat satu sumber: satu Invoice Pembelian (barang yang sudah ditagih) atau satu STT (barang yang belum ditagih). Qty dalam satuan stok. Role tanpa capability approval.bypass hanya mengajukan approval (HTTP 202) sesudah cek yang sama dengan posting kecuali stok; dokumen dibuat saat disetujui. Role bypass langsung memposting.
+
+- **Risk / tier:** `critical` / Wajib-Approve
+- **Draft-capable:** ya (hanya membuat draft / pengajuan pending)
+- **Roles & izin:** Admin, Accountant, StaffProduksi (modul `purchase_return` / `edit`)
+- **Catatan akses:** Role tanpa approval.bypass hanya mengantrikan approval; keputusan oleh pemegang approval.decide. Modul izin purchase_return (bawaan mengikuti izin Invoice pembelian).
+- **Handler:** `POST /api/purchase/returns` (src/routes/purchaseReturns.ts)
+- **Status default:** aktif (dapat dinonaktifkan per tool di Settings → AIRA)
+
+**Parameter**
+
+| Nama | Lokasi | Tipe | Wajib | Keterangan |
+|---|---|---|---|---|
+| `date` | body | `date` | ya | Tanggal retur (YYYY-MM-DD); tidak boleh sebelum tanggal Invoice/STT sumbernya. |
+| `purchaseInvoiceId` | body | `string` | tidak | ID Invoice Pembelian sumber. Isi ini ATAU goodsReceiptId. |
+| `goodsReceiptId` | body | `string` | tidak | ID STT sumber (hanya sisa yang belum ditagih). Isi ini ATAU purchaseInvoiceId. |
+| `items` | body | `array<object>` | ya | Baris retur: purchaseInvoiceItemId (sumber Invoice) atau goodsReceiptItemId (sumber STT), dan quantity (satuan stok, <= remaining dari pret_eligible, maks 3 desimal). Satu baris sumber hanya sekali. |
+| `items[].purchaseInvoiceItemId` | body | `string` | tidak |  |
+| `items[].goodsReceiptItemId` | body | `string` | tidak |  |
+| `items[].quantity` | body | `number` | ya |  |
+| `reason` | body | `string` | tidak | Alasan retur (maks 500 karakter). |
+| `notes` | body | `string` | tidak | Catatan bebas. |
+
+**Contoh pemanggilan**
+
+```json
+{
+  "tool": "pret_create",
+  "args": {
+    "date": "2026-01-31",
+    "items": [
+      {
+        "quantity": 1
+      }
+    ]
+  }
+}
+```
+
+**Contoh hasil (dipersingkat)**
+
+```json
+{
+  "ok": true,
+  "kind": "action",
+  "status": "pending_approval",
+  "approvalId": "<id>",
+  "confirm": "Buat Retur Pembelian tanggal 2026-01-31 dari Invoice {purchaseInvoiceId} / STT {goodsReceiptId}?"
+}
+```
+
+**Isi hasil:** 201: PurchaseReturn terposting (apReducedAmount, creditCreatedAmount, accrualReducedAmount, inventoryCredit, varianceAmount, vendorDepositId). 202: { pendingApproval, request } bila perlu persetujuan (amount = nilai hutang yang dikembalikan).
+
+**Efek pembukuan/stok:** Cabang langsung (role bypass): stok keluar lewat buku nilai persediaan pada rata-rata item (batch = mutasi STT sumber, atau mutasi masuk Invoice lama tanpa STT); tanpa bypass stok minus. Satu jurnal JV-<RB>: sumber Invoice: DR Hutang Usaha (akun terpetakan AP, ber-Supplier) sebesar nilai hutang baris (nilai baris Invoice / qty fisik yang ditutup baris itu x qty retur) sampai sisa hutang Invoice, kelebihannya DR Uang Muka Pembelian (VENDOR_DEPOSIT, bawaan 1.3) sebagai kredit Supplier (Payment VendorDeposit, depositBalance Supplier naik, bisa dipakai lewat vdep_apply atau direfund); sumber STT: DR Hutang Pembelian Belum Ditagih (ACCRUED_PAYABLE, bawaan 2.2.3, ber-Supplier) @ biaya STT, qty itu tidak bisa ditagih lagi. CR Persediaan (akun item) sebesar nilai keluar rata-rata; selisih rata-rata vs nilai hutang ke Selisih Harga Pembelian (bawaan 5.11). Sisa hutang Invoice turun; porsi biaya perolehan dan Revaluation Invoice tidak dibalik. Cabang non-bypass: hanya ApprovalRequest PurchaseReturn (belum ada efek GL/stok).
+
+**Teks konfirmasi:** Buat Retur Pembelian tanggal {date} dari Invoice {purchaseInvoiceId} / STT {goodsReceiptId}?
+
+**Prasyarat**
+
+- Invoice tidak Draft/Cancelled; STT Submitted, bukan titipan Customer, bukan backfill legacy.
+- Qty retur <= remaining (cek pret_eligible).
+- Barangnya masih ada di gudang baris sumber.
+- Akun AP, VENDOR_DEPOSIT, ACCRUED_PAYABLE dan PURCHASE_PRICE_VARIANCE terpetakan di Akun Sistem.
+
+**Error umum**
+
+- 400 PURCHASE_RETURN_SOURCE: tidak ada sumber, atau Invoice dan STT sekaligus
+- 400 PURCHASE_RETURN_QTY: tanpa baris, atau qty tidak > 0 / lebih dari 3 desimal
+- 400 PURCHASE_RETURN_DUPLICATE_LINE: satu baris sumber muncul lebih dari sekali; gabungkan qty-nya
+- 400 PURCHASE_RETURN_BEFORE_SOURCE: tanggal retur sebelum tanggal Invoice atau STT sumbernya
+- 400 PURCHASE_RETURN_SOURCE_STATUS: Invoice Draft/Cancelled atau STT bukan Submitted
+- 400 PURCHASE_RETURN_LINE_NOT_FOUND: baris bukan milik sumber
+- 400 PURCHASE_RETURN_SERVICE_LINE: baris jasa/biaya tanpa barang persediaan
+- 400 PURCHASE_RETURN_NO_WAREHOUSE: baris tanpa gudang
+- 400 PURCHASE_RETURN_OVER_INVOICE: qty melebihi sisa yang bisa diretur dari baris Invoice
+- 400 PURCHASE_RETURN_OVER_UNBILLED: qty melebihi sisa STT yang belum ditagih; barang yang sudah ditagih diretur dari Invoice-nya
+- 400 PURCHASE_RETURN_CUSTOMER_OWNED: STT barang titipan Customer
+- 400 PURCHASE_RETURN_LEGACY_RECEIPT: STT backfill legacy; retur dari Invoice lamanya
+- 400 STOCK_INSUFFICIENT: stok gudang tidak cukup (tanpa bypass stok minus)
+- 409 STOCK_BUSY: stok item ini sedang diproses transaksi lain lebih dari 5 detik; coba lagi sebentar lagi
+- 400 ACCOUNT_MAPPING_MISSING: peran AP, VENDOR_DEPOSIT, ACCRUED_PAYABLE atau PURCHASE_PRICE_VARIANCE belum dipetakan
+- 400 PERIOD_CLOSED: tahun buku tertutup, koreksi lewat jurnal manual di periode berjalan
+- 400 PERIOD_LOCKED: tanggal dokumen pada atau sebelum tanggal kunci periode bulanan (period_lock_get); minta pemegang hak period.lock memundurkan kunci
+
+**Tool terkait:** [`pret_eligible`](#pret_eligible), [`pret_cancel`](#pret_cancel), [`vdep_apply`](#vdep_apply)
+
+### pret_eligible
+
+**Ringkasan:** Baris yang masih bisa diretur dari satu Invoice Pembelian atau satu STT (id salah satunya): qty yang ditutup/diterima, sudah diretur, sisa, nilai hutang per unit, gudang, dan kode penolakan per baris atau per dokumen. Dari STT hanya sisa yang belum ditagih; yang sudah ditagih diretur dari Invoice-nya (daftar per baris). Dipakai sebelum pret_create.
+
+- **Risk / tier:** `read` / Auto
+- **Roles & izin:** Admin, Accountant, StaffProduksi (modul `purchase_return` / `view`)
+- **Handler:** `GET /api/purchase/returns/eligible/:sourceId` (src/routes/purchaseReturns.ts)
+- **Status default:** aktif (dapat dinonaktifkan per tool di Settings → AIRA)
+
+**Parameter**
+
+| Nama | Lokasi | Tipe | Wajib | Keterangan |
+|---|---|---|---|---|
+| `sourceId` | path | `string` | ya | ID Invoice Pembelian atau ID STT (UUID). |
+
+**Contoh pemanggilan**
+
+```json
+{
+  "tool": "pret_eligible",
+  "args": {
+    "sourceId": "<id>"
+  }
+}
+```
+
+**Contoh hasil (dipersingkat)**
+
+```json
+{
+  "ok": true,
+  "kind": "read",
+  "data": "<{ source{kind invoice|receipt,id,number,status,date,earliestReturnDate,outstanding,supplie>"
+}
+```
+
+**Isi hasil:** { source{kind invoice|receipt,id,number,status,date,earliestReturnDate,outstanding,supplier,blockedCode}, lines[{purchaseInvoiceItemId,goodsReceiptItemId,sttNumber,itemName,quantity,billedQty,alreadyReturned,remaining,apUnitValue,blockedCode,invoices}] }.
+
+**Error umum**
+
+- 404: Invoice pembelian atau STT tidak ditemukan.
+
+**Tool terkait:** [`pret_create`](#pret_create)
+
+### pret_get
+
+**Ringkasan:** Detail satu Retur Pembelian: baris (qty, nilai hutang per unit, nilai keluar persediaan), Invoice atau STT sumber, kredit Supplier (Uang Muka Pembelian) bila ada, dan jurnal JV-<nomor RB> (akun debit/kredit).
+
+- **Risk / tier:** `read` / Auto
+- **Roles & izin:** Admin, Accountant, StaffProduksi (modul `purchase_return` / `view`)
+- **Handler:** `GET /api/purchase/returns/:id` (src/routes/purchaseReturns.ts)
+- **Status default:** aktif (dapat dinonaktifkan per tool di Settings → AIRA)
+
+**Parameter**
+
+| Nama | Lokasi | Tipe | Wajib | Keterangan |
+|---|---|---|---|---|
+| `id` | path | `string` | ya | ID retur pembelian (UUID). |
+
+**Contoh pemanggilan**
+
+```json
+{
+  "tool": "pret_get",
+  "args": {
+    "id": "<id>"
+  }
+}
+```
+
+**Contoh hasil (dipersingkat)**
+
+```json
+{
+  "ok": true,
+  "kind": "read",
+  "data": "<PurchaseReturn lengkap + vendorDeposit (kredit) + journal (items per akun) bila ada.>"
+}
+```
+
+**Isi hasil:** PurchaseReturn lengkap + vendorDeposit (kredit) + journal (items per akun) bila ada.
+
+**Error umum**
+
+- 404: retur pembelian tidak ditemukan.
+
+### pret_list
+
+**Ringkasan:** Daftar Retur Pembelian (nomor RB) dengan paging. Filter: status, Supplier, Invoice atau STT sumber, rentang tanggal, pencarian nomor retur/Supplier/Invoice/STT.
+
+- **Risk / tier:** `read` / Auto
+- **Roles & izin:** Admin, Accountant, StaffProduksi (modul `purchase_return` / `view`)
+- **Handler:** `GET /api/purchase/returns` (src/routes/purchaseReturns.ts)
+- **Status default:** aktif (dapat dinonaktifkan per tool di Settings → AIRA)
+
+**Parameter**
+
+| Nama | Lokasi | Tipe | Wajib | Keterangan |
+|---|---|---|---|---|
+| `page` | query | `number` | tidak | Nomor halaman. |
+| `limit` | query | `number` | tidak | Baris per halaman (maks 200). |
+| `status` | query | enum: `Draft`, `Submitted`, `Cancelled` | tidak | Status retur. |
+| `partyId` | query | `uuid` | tidak | ID Supplier. |
+| `purchaseInvoiceId` | query | `uuid` | tidak | ID Invoice Pembelian sumber retur. |
+| `goodsReceiptId` | query | `uuid` | tidak | ID STT sumber retur. |
+| `startDate` | query | `date` | tidak | Tanggal awal. |
+| `endDate` | query | `date` | tidak | Tanggal akhir. |
+| `search` | query | `string` | tidak | Cari nomor retur / Supplier / nomor Invoice / nomor STT. |
+| `sort` | query | `string` | tidak | date \| returnNumber \| supplier; awalan '-' = menurun. |
+
+**Contoh pemanggilan**
+
+```json
+{
+  "tool": "pret_list",
+  "args": {
+    "page": 1,
+    "limit": 1
+  }
+}
+```
+
+**Contoh hasil (dipersingkat)**
+
+```json
+{
+  "ok": true,
+  "kind": "read",
+  "data": "<{ data: PurchaseReturn[], total, page, limit }: returnNumber, Supplier, Invoice/STT sumber>"
+}
+```
+
+**Isi hasil:** { data: PurchaseReturn[], total, page, limit }: returnNumber, Supplier, Invoice/STT sumber, apReducedAmount, creditCreatedAmount, accrualReducedAmount, inventoryCredit, varianceAmount, status.
+
+**Tool terkait:** [`pret_get`](#pret_get), [`pret_eligible`](#pret_eligible)
+
 ### vdep_apply
 
 **Ringkasan:** Mengaplikasikan sebagian/seluruh sisa uang muka vendor untuk melunasi Invoice Pembelian pemasok yang sama. Mengurangi outstanding faktur (status menjadi PartiallyPaid/Paid) dan saldo uang muka.
@@ -1770,7 +2084,7 @@ PPN, PPh dan potongan item dilebur ke nilai baris. Hanya baris `isLandedCost` da
 
 ### vdep_cancel
 
-**Ringkasan:** Membatalkan uang muka vendor: jurnal pembukuan dibalik. Ditolak bila uang muka sudah diaplikasikan ke Invoice (batalkan aplikasinya dulu) atau sudah pernah di-refund. Butuh capability doc.cancel.
+**Ringkasan:** Membatalkan uang muka vendor: jurnal pembukuan dibalik. Ditolak bila uang muka sudah diaplikasikan ke Invoice (batalkan aplikasinya dulu) atau sudah pernah di-refund. Kredit Supplier dari Retur Pembelian tidak bisa dibatalkan di sini (batalkan returnya). Butuh capability doc.cancel.
 
 - **Risk / tier:** `critical` / Wajib-Approve
 - **Draft-capable:** tidak (efek langsung)
@@ -1830,6 +2144,7 @@ PPN, PPh dan potongan item dilebur ke nilai baris. Hanya baris `isLandedCost` da
 - 400 DEPOSIT_REFUNDED: uang muka sudah di-refund sebagian; tidak bisa dibatalkan, sisanya tetap bisa dipakai atau di-refund (atau batalkan refundnya dulu lewat vdep_refund_cancel)
 - 403: tanpa capability doc.cancel
 - 400: alasan pembatalan maksimal 500 karakter
+- 400 DEPOSIT_FROM_PURCHASE_RETURN: uang muka ini adalah kredit Supplier dari Retur Pembelian; batalkan returnya (pret_cancel), kreditnya ikut dilepas
 
 **Tool terkait:** [`vdep_apply_cancel`](#vdep_apply_cancel), [`pay_record`](kas-bank.md#pay_record)
 
