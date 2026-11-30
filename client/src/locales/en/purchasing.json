@@ -229,7 +229,8 @@
       "confirm": "Force cancel",
       "reasonLabel": "Reason for forced cancellation",
       "reasonPlaceholder": "Enter a reason (min 10 characters)…"
-    }
+    },
+    "createReturn": "Return to Supplier"
   },
   "receiptForm": {
     "toastFullyReceived": "All lines of {{number}} are fully received.",
@@ -640,7 +641,8 @@
     "rowActions": "Actions for {{number}}",
     "actions": {
       "view": "View details",
-      "editFull": "Full edit"
+      "editFull": "Full edit",
+      "createReturn": "Create return"
     },
     "title": "Purchase Invoices",
     "description": "Manage purchase invoices and payables to suppliers.",
@@ -777,5 +779,146 @@
     "revision": "(revision {{seq}})",
     "cancelled": "Cancelled",
     "activeTotal": "Active total: {{amount}}. While any is active, this goods receipt cannot be cancelled."
+  },
+  "purchaseReturnForm": {
+    "title": "Purchase Return",
+    "description": "Send goods back to the Supplier from a purchase Invoice, or from a receipt (STT) not billed yet.",
+    "kind": {
+      "invoice": "From an Invoice",
+      "receipt": "From an unbilled STT"
+    },
+    "fields": {
+      "sourceKind": "Return source",
+      "invoice": "Purchase Invoice",
+      "invoicePlaceholder": "Choose an Invoice",
+      "receipt": "STT",
+      "receiptPlaceholder": "Choose an STT",
+      "date": "Return date",
+      "dateHint": "Earliest {{date}} (the source document date).",
+      "reason": "Reason",
+      "reasonPlaceholder": "E.g. damaged goods, quality not as agreed"
+    },
+    "supplier": "Supplier:",
+    "outstanding": "Invoice outstanding:",
+    "loading": "Loading lines…",
+    "table": {
+      "label": "Returnable lines",
+      "item": "Item",
+      "quantity": {
+        "invoice": "Qty billed",
+        "receipt": "Qty received"
+      },
+      "remaining": "Left to return",
+      "unitValue": "Payable value / unit",
+      "returnQty": "Return qty",
+      "returnQtyFor": "Return qty for {{name}}",
+      "max": "At most {{qty}} {{unit}}",
+      "billedVia": "{{qty}} {{unit}} already billed on {{invoices}}: return that part from its Invoice."
+    },
+    "blocked": {
+      "PURCHASE_RETURN_SERVICE_LINE": "Service or cost lines cannot be returned.",
+      "PURCHASE_RETURN_NO_WAREHOUSE": "A line without a warehouse cannot be returned.",
+      "PURCHASE_RETURN_SOURCE_STATUS": "This document is not posted or is cancelled, so it cannot be returned.",
+      "PURCHASE_RETURN_CUSTOMER_OWNED": "A receipt of Customer-owned goods cannot be returned to the Supplier.",
+      "PURCHASE_RETURN_LEGACY_RECEIPT": "A receipt migrated from old data: return it from its Invoice."
+    },
+    "summary": {
+      "total": "Return value (estimate)",
+      "apReduce": "Lowers the Invoice payable",
+      "credit": "Becomes a Supplier credit (Purchase Deposit)",
+      "accrualReduce": "Lowers Unbilled Purchase Payable",
+      "note": "Goods leave at the average cost when posted; the difference from the payable value goes to Purchase Price Variance."
+    },
+    "errors": {
+      "noSource": "Choose an Invoice or an STT first.",
+      "noLines": "Enter a return qty on at least one line.",
+      "beforeSource": "The return date cannot be before {{date}}.",
+      "loadFailed": "Could not load the returnable lines."
+    },
+    "toast": {
+      "created": "Purchase return posted.",
+      "pendingApproval": "Purchase return is waiting for approval.",
+      "createFailed": "Could not save the purchase return."
+    },
+    "cancel": "Cancel",
+    "save": "Save Return",
+    "saving": "Saving…"
+  },
+  "purchaseReturnList": {
+    "title": "Purchase Returns",
+    "description": "Goods sent back to Suppliers: they lower stock and the payable, or become a Supplier credit.",
+    "create": "New Return",
+    "searchLabel": "Search purchase returns",
+    "searchPlaceholder": "Search return number, Supplier, Invoice or STT",
+    "tableLabel": "Purchase return list",
+    "itemLabel": "return",
+    "columns": {
+      "number": "Number",
+      "date": "Date",
+      "supplier": "Supplier",
+      "source": "Source",
+      "total": "Return Value",
+      "apReduced": "Payable Lowered",
+      "credit": "Supplier Credit",
+      "status": "Status",
+      "actions": "Actions"
+    },
+    "rowActions": "Actions for {{number}}",
+    "actions": {
+      "view": "View details",
+      "cancel": "Cancel return"
+    },
+    "empty": {
+      "title": "No purchase returns yet",
+      "description": "Goods you return to Suppliers will show up here.",
+      "action": "Create the first return"
+    },
+    "confirm": {
+      "title": "Cancel return {{number}}?",
+      "description": "The goods come back into stock, the Invoice payable goes up again and the Supplier credit is released. Refused once that credit is used or refunded.",
+      "confirm": "Cancel Return",
+      "cancel": "Back",
+      "reasonLabel": "Cancellation reason",
+      "reasonPlaceholder": "E.g. wrong qty, goods not returned after all"
+    },
+    "toast": {
+      "cancelled": "Purchase return cancelled.",
+      "cancelFailed": "Could not cancel the purchase return."
+    }
+  },
+  "purchaseReturnDetail": {
+    "fallbackTitle": "Purchase Return",
+    "description": "Goods returned to the Supplier",
+    "loading": "Loading return…",
+    "notFound": "Return not found.",
+    "supplier": "Supplier",
+    "date": "Date",
+    "source": "Source",
+    "creditDoc": "Supplier credit",
+    "amountsTitle": "Values",
+    "amounts": {
+      "apReduced": "Lowers the Invoice payable",
+      "accrualReduced": "Lowers Unbilled Purchase Payable",
+      "credit": "Supplier credit (Purchase Deposit)",
+      "inventoryCredit": "Inventory value out",
+      "variance": "Purchase Price Variance"
+    },
+    "itemsTitle": "Goods ({{count}})",
+    "itemsTable": "Returned goods",
+    "columns": {
+      "item": "Item",
+      "qty": "Qty",
+      "apAmount": "Payable value",
+      "outValue": "Value out",
+      "account": "Account",
+      "debit": "Debit",
+      "credit": "Credit"
+    },
+    "journalTitle": "Journal {{number}}",
+    "journalVoid": "(void)",
+    "journalTable": "Return journal lines",
+    "reason": "Reason",
+    "cancel": "Cancel Return",
+    "cancelledNotice": "This return is cancelled. Reason: {{reason}}"
   }
 }

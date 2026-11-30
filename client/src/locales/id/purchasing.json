@@ -229,7 +229,8 @@
       "confirm": "Paksa Batalkan",
       "reasonLabel": "Alasan pembatalan paksa",
       "reasonPlaceholder": "Tuliskan alasan (min 10 karakter)…"
-    }
+    },
+    "createReturn": "Retur ke Supplier"
   },
   "receiptForm": {
     "toastFullyReceived": "Semua baris {{number}} sudah diterima penuh.",
@@ -640,7 +641,8 @@
     "rowActions": "Aksi untuk {{number}}",
     "actions": {
       "view": "Lihat detail",
-      "editFull": "Edit lengkap"
+      "editFull": "Edit lengkap",
+      "createReturn": "Buat retur"
     },
     "title": "Invoice Pembelian",
     "description": "Kelola invoice pembelian dan hutang ke supplier.",
@@ -777,5 +779,146 @@
     "revision": "(revisi {{seq}})",
     "cancelled": "Dibatalkan",
     "activeTotal": "Total aktif: {{amount}}. Selama ada yang aktif, STT ini tidak bisa dibatalkan."
+  },
+  "purchaseReturnForm": {
+    "title": "Retur Pembelian",
+    "description": "Kembalikan barang ke Supplier dari Invoice pembelian, atau dari STT yang belum ditagih.",
+    "kind": {
+      "invoice": "Dari Invoice",
+      "receipt": "Dari STT belum ditagih"
+    },
+    "fields": {
+      "sourceKind": "Sumber retur",
+      "invoice": "Invoice pembelian",
+      "invoicePlaceholder": "Pilih Invoice",
+      "receipt": "STT",
+      "receiptPlaceholder": "Pilih STT",
+      "date": "Tanggal retur",
+      "dateHint": "Paling awal {{date}} (tanggal dokumen sumber).",
+      "reason": "Alasan",
+      "reasonPlaceholder": "Mis. barang rusak, mutu tidak sesuai"
+    },
+    "supplier": "Supplier:",
+    "outstanding": "Sisa hutang Invoice:",
+    "loading": "Memuat baris…",
+    "table": {
+      "label": "Baris yang bisa diretur",
+      "item": "Item",
+      "quantity": {
+        "invoice": "Qty ditagih",
+        "receipt": "Qty diterima"
+      },
+      "remaining": "Sisa bisa diretur",
+      "unitValue": "Nilai hutang / satuan",
+      "returnQty": "Qty retur",
+      "returnQtyFor": "Qty retur {{name}}",
+      "max": "Maksimal {{qty}} {{unit}}",
+      "billedVia": "{{qty}} {{unit}} sudah ditagih di {{invoices}}: retur bagian itu dari Invoice-nya."
+    },
+    "blocked": {
+      "PURCHASE_RETURN_SERVICE_LINE": "Baris jasa atau biaya tidak bisa diretur.",
+      "PURCHASE_RETURN_NO_WAREHOUSE": "Baris tanpa gudang tidak bisa diretur.",
+      "PURCHASE_RETURN_SOURCE_STATUS": "Dokumen ini belum diposting atau sudah dibatalkan, jadi tidak bisa diretur.",
+      "PURCHASE_RETURN_CUSTOMER_OWNED": "STT barang titipan Customer tidak bisa diretur ke Supplier.",
+      "PURCHASE_RETURN_LEGACY_RECEIPT": "STT hasil migrasi data lama: retur lewat Invoice-nya."
+    },
+    "summary": {
+      "total": "Nilai retur (perkiraan)",
+      "apReduce": "Mengurangi hutang Invoice",
+      "credit": "Menjadi kredit Supplier (Uang Muka Pembelian)",
+      "accrualReduce": "Mengurangi Hutang Pembelian Belum Ditagih",
+      "note": "Barang keluar dengan harga rata-rata saat diposting; selisihnya terhadap nilai hutang dicatat ke Selisih Harga Pembelian."
+    },
+    "errors": {
+      "noSource": "Pilih Invoice atau STT dulu.",
+      "noLines": "Isi qty retur minimal satu baris.",
+      "beforeSource": "Tanggal retur tidak boleh sebelum {{date}}.",
+      "loadFailed": "Gagal memuat baris yang bisa diretur."
+    },
+    "toast": {
+      "created": "Retur Pembelian diposting.",
+      "pendingApproval": "Retur Pembelian menunggu persetujuan.",
+      "createFailed": "Gagal menyimpan Retur Pembelian."
+    },
+    "cancel": "Batal",
+    "save": "Simpan Retur",
+    "saving": "Menyimpan…"
+  },
+  "purchaseReturnList": {
+    "title": "Retur Pembelian",
+    "description": "Barang yang dikembalikan ke Supplier: mengurangi stok, hutang, atau menjadi kredit Supplier.",
+    "create": "Buat Retur",
+    "searchLabel": "Cari retur pembelian",
+    "searchPlaceholder": "Cari nomor retur, Supplier, Invoice, atau STT",
+    "tableLabel": "Daftar retur pembelian",
+    "itemLabel": "retur",
+    "columns": {
+      "number": "Nomor",
+      "date": "Tanggal",
+      "supplier": "Supplier",
+      "source": "Sumber",
+      "total": "Nilai Retur",
+      "apReduced": "Kurangi Hutang",
+      "credit": "Kredit Supplier",
+      "status": "Status",
+      "actions": "Aksi"
+    },
+    "rowActions": "Aksi untuk {{number}}",
+    "actions": {
+      "view": "Lihat detail",
+      "cancel": "Batalkan retur"
+    },
+    "empty": {
+      "title": "Belum ada retur pembelian",
+      "description": "Retur barang ke Supplier yang Anda catat akan muncul di sini.",
+      "action": "Buat retur pertama"
+    },
+    "confirm": {
+      "title": "Batalkan retur {{number}}?",
+      "description": "Barang masuk kembali ke stok, hutang Invoice naik lagi, dan kredit Supplier dilepas. Ditolak bila kredit itu sudah dipakai atau di-refund.",
+      "confirm": "Batalkan Retur",
+      "cancel": "Kembali",
+      "reasonLabel": "Alasan pembatalan",
+      "reasonPlaceholder": "Mis. salah qty, barang batal dikembalikan"
+    },
+    "toast": {
+      "cancelled": "Retur Pembelian dibatalkan.",
+      "cancelFailed": "Gagal membatalkan Retur Pembelian."
+    }
+  },
+  "purchaseReturnDetail": {
+    "fallbackTitle": "Retur Pembelian",
+    "description": "Detail retur barang ke Supplier",
+    "loading": "Memuat retur…",
+    "notFound": "Retur tidak ditemukan.",
+    "supplier": "Supplier",
+    "date": "Tanggal",
+    "source": "Sumber",
+    "creditDoc": "Kredit Supplier",
+    "amountsTitle": "Nilai",
+    "amounts": {
+      "apReduced": "Mengurangi hutang Invoice",
+      "accrualReduced": "Mengurangi Hutang Pembelian Belum Ditagih",
+      "credit": "Kredit Supplier (Uang Muka Pembelian)",
+      "inventoryCredit": "Nilai persediaan keluar",
+      "variance": "Selisih Harga Pembelian"
+    },
+    "itemsTitle": "Barang ({{count}})",
+    "itemsTable": "Barang yang diretur",
+    "columns": {
+      "item": "Item",
+      "qty": "Qty",
+      "apAmount": "Nilai hutang",
+      "outValue": "Nilai keluar",
+      "account": "Akun",
+      "debit": "Debit",
+      "credit": "Kredit"
+    },
+    "journalTitle": "Jurnal {{number}}",
+    "journalVoid": "(dibatalkan)",
+    "journalTable": "Baris jurnal retur",
+    "reason": "Alasan",
+    "cancel": "Batalkan Retur",
+    "cancelledNotice": "Retur ini sudah dibatalkan. Alasan: {{reason}}"
   }
 }
