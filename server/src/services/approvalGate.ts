@@ -7,7 +7,7 @@ import { hasCap } from './permissionService';
 type Tx = Prisma.TransactionClient;
 
 export const GATED_DOCUMENT_TYPES = [
-  'PurchaseInvoice', 'ProductionRun', 'SalesReturn', 'DeliveryOrder',
+  'PurchaseInvoice', 'ProductionRun', 'SalesReturn', 'DeliveryOrder', 'PurchaseReturn',
   // Mutasi dokumen yang sudah ada (lihat approvalEditRequests.ts).
   'ProductionRunEdit', 'PurchaseInvoiceRevisePrice',
 ] as const;
@@ -18,6 +18,7 @@ const GATED_LABELS: Record<GatedDocumentType, string> = {
   ProductionRun: 'Data Produksi',
   SalesReturn: 'Retur Penjualan',
   DeliveryOrder: 'Surat Jalan',
+  PurchaseReturn: 'Retur Pembelian',
   ProductionRunEdit: 'Edit Data Produksi',
   PurchaseInvoiceRevisePrice: 'Revisi Harga Invoice Pembelian',
 };

@@ -16,7 +16,7 @@
  *     released (depositBalance down) and the Supplier's outstanding is recounted;
  *   - an STT return: qty_returned_unbilled / accrual_returned go back down and the STT billing
  *     status is recounted, so the quantity can be billed again.
- * Not reachable by users yet (routes: PR-7.12c).
+ * Called by POST /api/purchase/returns/:id/cancel (routes/purchaseReturns.ts, doc.cancel).
  */
 import { Prisma } from '@prisma/client';
 import Decimal from 'decimal.js';

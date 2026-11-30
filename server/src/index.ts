@@ -71,6 +71,7 @@ import deliveryOrderRoutes from './routes/deliveryOrders';
 import temporaryDeliveryNoteRoutes from './routes/temporaryDeliveryNotes';
 import salesOrderRoutes from './routes/salesOrders';
 import salesReturnRoutes from './routes/salesReturns';
+import purchaseReturnRoutes from './routes/purchaseReturns';
 import goodsReceiptRoutes from './routes/goodsReceipts';
 import purchaseOrderRoutes from './routes/purchaseOrders';
 import { startScheduler } from './jobs/scheduler';
@@ -228,6 +229,7 @@ app.use('/api/journals', requirePerm('journal'), journalRoutes);
 app.use('/api/cash-book-drafts', requirePerm('journal'), cashBookDraftRoutes); // Draft Buku Kas: izin = Jurnal Umum
 app.use('/api/sales/invoices', requirePerm('sales_invoice'), salesRoutes);
 app.use('/api/purchase/invoices', requirePerm('purchase_invoice'), purchaseRoutes);
+app.use('/api/purchase/returns', requirePerm('purchase_return'), purchaseReturnRoutes);
 app.use('/api/payments', requirePerm('payment'), paymentRoutes);
 app.use('/api/reports', requirePerm('reports'), reportRoutes);
 app.use('/api/reconciliation', requirePerm('reconciliation'), reconciliationRoutes);

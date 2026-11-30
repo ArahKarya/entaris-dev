@@ -25,6 +25,7 @@ const NOT_FOUND: Record<AttachmentRefType, string> = {
   proforma_invoice: 'Proforma Invoice tidak ditemukan.',
   purchase_order: 'Pesanan pembelian (PO) tidak ditemukan.',
   sales_return: 'Retur penjualan tidak ditemukan.',
+  purchase_return: 'Retur Pembelian tidak ditemukan.',
   stock_transfer: 'Transfer stok tidak ditemukan.',
   stock_opname: 'Stok opname tidak ditemukan.',
   production_run: 'Produksi tidak ditemukan.',
@@ -47,6 +48,7 @@ export async function referenceExists(referenceType: AttachmentRefType, id: stri
     case 'proforma_invoice': return !!(await prisma.proformaInvoice.findUnique(where));
     case 'purchase_order': return !!(await prisma.purchaseOrder.findUnique(where));
     case 'sales_return': return !!(await prisma.salesReturn.findUnique(where));
+    case 'purchase_return': return !!(await prisma.purchaseReturn.findUnique(where));
     case 'stock_transfer': return !!(await prisma.stockTransfer.findUnique(where));
     case 'stock_opname': return !!(await prisma.stockOpname.findUnique(where));
     case 'production_run': return !!(await prisma.productionRun.findUnique(where));

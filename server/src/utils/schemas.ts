@@ -131,6 +131,26 @@ export const CreateSalesReturnSchema = z.object({
   notes: z.string().nullable().optional(),
 });
 
+// Retur Pembelian (purchase return, E5-R15): one source, an invoice or an STT (owner decision #18).
+// The client sends only the source lines and quantities in the stock unit; values come from the
+// source under its locks (services/purchaseReturnSubmit.ts), which also checks one source only.
+export const PurchaseReturnItemSchema = z.object({
+  purchaseInvoiceItemId: z.string().min(1).nullable().optional(),
+  goodsReceiptItemId: z.string().min(1).nullable().optional(),
+  quantity: z.coerce.number().positive('Qty retur harus > 0.'),
+}).refine((l) => !!l.purchaseInvoiceItemId !== !!l.goodsReceiptItemId, {
+  message: 'Setiap baris retur merujuk tepat satu baris: baris Invoice atau baris STT.',
+});
+
+export const CreatePurchaseReturnSchema = z.object({
+  date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'Format tanggal harus YYYY-MM-DD.'),
+  purchaseInvoiceId: z.string().min(1).nullable().optional(),
+  goodsReceiptId: z.string().min(1).nullable().optional(),
+  items: z.array(PurchaseReturnItemSchema).min(1, 'Minimal satu baris retur.'),
+  reason: z.string().trim().max(500, 'Alasan retur maksimal 500 karakter.').nullable().optional(),
+  notes: z.string().max(1000).nullable().optional(),
+});
+
 // Quotation
 // Non-binding offer document. No GL impact until converted to a Sales Invoice.
 // Items mirror InvoiceItemSchema (product/service, qty, rate, discount, tax/pph).

@@ -192,4 +192,16 @@ export const PURCHASING_MESSAGES: MessageDictionary = {
   "Uang muka ini adalah kredit dari Retur Pembelian {0}. Batalkan retur tersebut; kreditnya ikut dilepas.": "This deposit is the credit of purchase return {0}. Cancel that return; its credit is released with it.",
   // PI revision preview (E5-R13, PR-7.10c): routes/purchase.ts
   "Gagal menghitung pratinjau revisi harga.": "Failed to compute the price revision preview.",
+  // purchase return (E5-R15, PR-7.12c): routes/purchaseReturns.ts, utils/schemas.ts, approvalDecision.ts, approvalResubmit.ts
+  "Setiap baris retur merujuk tepat satu baris: baris Invoice atau baris STT.": "Each return line refers to exactly one line: an Invoice line or a goods receipt line.",
+  "Alasan retur maksimal 500 karakter.": "The return reason is at most 500 characters.",
+  "Gagal mengambil data retur pembelian.": "Failed to load purchase returns.",
+  "Invoice pembelian atau STT tidak ditemukan.": "Purchase invoice or goods receipt not found.",
+  "Gagal mengambil baris yang bisa diretur.": "Failed to load the lines that can be returned.",
+  "Gagal mengambil detail retur pembelian.": "Failed to load the purchase return.",
+  "Retur Pembelian dari {0} menunggu persetujuan Anda.{1}": "Purchase return from {0} is waiting for your approval.{1}",
+  "Gagal menyimpan retur pembelian.": "Failed to save the purchase return.",
+  "Gagal membatalkan retur pembelian.": "Failed to cancel the purchase return.",
+  "Payload retur pembelian tidak valid: {0}": "Invalid purchase return payload: {0}",
+  "Data retur pembelian tidak valid: {0}": "Invalid purchase return data: {0}",
 };

@@ -9,8 +9,9 @@ import { submitPurchaseInvoiceInTx } from './purchaseInvoiceSubmit';
 import { submitProductionRunInTx } from './productionRunSubmit';
 import { submitSalesReturnInTx } from './salesReturnSubmit';
 import { submitDeliveryOrderInTx } from './deliveryOrderSubmit';
+import { submitPurchaseReturnInTx } from './purchaseReturnSubmit';
 import { applyPurchaseOrderApprovalDecisionInTx } from './purchaseOrderSubmit';
-import { CreatePurchaseInvoiceSchema, CreateProductionRunSchema, CreateSalesReturnSchema, CreateDeliveryOrderSchema, UpdateProductionRunSchema, RevisePurchaseInvoiceSchema } from '../utils/schemas';
+import { CreatePurchaseInvoiceSchema, CreateProductionRunSchema, CreateSalesReturnSchema, CreateDeliveryOrderSchema, UpdateProductionRunSchema, RevisePurchaseInvoiceSchema, CreatePurchaseReturnSchema } from '../utils/schemas';
 import { notifyUsers } from './notificationService';
 import { editProductionRunInTx } from './productionRunEdit';
 import { REVISION_PREVIEW_MISSING, revisePurchaseInvoiceInTx } from './purchaseInvoiceRevise';
@@ -144,6 +145,13 @@ async function executeApprovedDocument(
     if (!parsed.success) throw new Error('Payload retur tidak valid: ' + parsed.error.issues[0]?.message);
     const ret = await submitSalesReturnInTx(tx, parsed.data as any, creator);
     if (!ret) throw new Error('Gagal membuat retur penjualan.');
+    return { id: ret.id, number: ret.returnNumber };
+  }
+  if (request.documentType === 'PurchaseReturn') {
+    const parsed = CreatePurchaseReturnSchema.safeParse(request.payload);
+    if (!parsed.success) throw new Error('Payload retur pembelian tidak valid: ' + parsed.error.issues[0]?.message);
+    // Values and limits are taken again from the source under its locks; a refusal keeps the request Pending.
+    const ret = await submitPurchaseReturnInTx(tx, parsed.data, creator);
     return { id: ret.id, number: ret.returnNumber };
   }
   if (request.documentType === 'DeliveryOrder') {

@@ -6,14 +6,14 @@
 // writes to the database.
 //
 // Two kinds of candidates, for requests that create a document (PurchaseInvoice, ProductionRun,
-// SalesReturn, DeliveryOrder):
+// SalesReturn, DeliveryOrder, PurchaseReturn):
 // - duplicate: an Approved request's document has a twin of the same type with the same creator
 //   (the requester), party key, business day and total quantity, created within ±10 minutes of the
 //   decision and not the document of any approval request;
 // - pending_with_document: a Pending request whose payload (creator, party, day, total quantity)
 //   matches a document created after the request and not the document of any approval request.
-// The party key is the source invoice for a SalesReturn (its payload has no partyId) and the
-// party otherwise; a purchase invoice line counts its weighed quantity when one was typed.
+// The party key is the source invoice for a SalesReturn (its payload has no partyId), the source
+// invoice or STT for a PurchaseReturn, and the party otherwise; a purchase invoice line counts its weighed quantity when one was typed.
 // Two genuine documents with equal values in the same window are reported too: candidates only.
 //
 // Usage (from server/, DATABASE_URL set):
@@ -25,7 +25,7 @@ import { prisma } from '../../lib/prisma';
 import { csvCell } from '../../utils/csv';
 import { businessDayOf } from '../../utils/businessDate';
 
-export const CREATING_TYPES = ['PurchaseInvoice', 'ProductionRun', 'SalesReturn', 'DeliveryOrder'] as const;
+export const CREATING_TYPES = ['PurchaseInvoice', 'ProductionRun', 'SalesReturn', 'DeliveryOrder', 'PurchaseReturn'] as const;
 export type CreatingType = (typeof CREATING_TYPES)[number];
 
 export const WINDOW_MS = 10 * 60 * 1000;
@@ -45,7 +45,8 @@ export interface DocRow {
   id: string;
   number: string;
   createdBy: string;
-  // Source sales invoice for a SalesReturn, party otherwise (null for a ProductionRun).
+  // Source sales invoice for a SalesReturn, source invoice or STT for a PurchaseReturn, party
+  // otherwise (null for a ProductionRun).
   partyKey: string | null;
   day: string;
   qty: number;
@@ -77,9 +78,11 @@ function payloadQty(type: CreatingType, payload: Record<string, unknown>): numbe
   }, 0);
 }
 
-// Same key as loadDocs stores: the source invoice for a SalesReturn, the party otherwise.
+// Same key as loadDocs stores: the source document for a return, the party otherwise.
 function payloadPartyKey(type: CreatingType, payload: Record<string, unknown>): string | null {
-  const key = type === 'SalesReturn' ? payload.salesInvoiceId : payload.partyId;
+  const key = type === 'SalesReturn' ? payload.salesInvoiceId
+    : type === 'PurchaseReturn' ? (payload.purchaseInvoiceId ?? payload.goodsReceiptId)
+    : payload.partyId;
   return typeof key === 'string' ? key : null;
 }
 
@@ -144,7 +147,7 @@ const sumQty = (items: ReadonlyArray<{ quantity: unknown }>) => items.reduce((s,
 // Documents created by the given users (requesters), one query per type.
 async function loadDocs(creators: string[]): Promise<Map<CreatingType, DocRow[]>> {
   const day = (d: Date) => businessDayOf(d);
-  const [pis, runs, returns, dos] = await Promise.all([
+  const [pis, runs, returns, dos, purchaseReturns] = await Promise.all([
     prisma.purchaseInvoice.findMany({
       where: { createdBy: { in: creators } },
       select: { id: true, invoiceNumber: true, createdBy: true, partyId: true, date: true, createdAt: true, status: true, items: { select: { quantity: true } } },
@@ -161,12 +164,17 @@ async function loadDocs(creators: string[]): Promise<Map<CreatingType, DocRow[]>
       where: { createdBy: { in: creators } },
       select: { id: true, doNumber: true, createdBy: true, partyId: true, date: true, createdAt: true, status: true, items: { select: { quantity: true } } },
     }),
+    prisma.purchaseReturn.findMany({
+      where: { createdBy: { in: creators } },
+      select: { id: true, returnNumber: true, createdBy: true, purchaseInvoiceId: true, goodsReceiptId: true, date: true, createdAt: true, status: true, items: { select: { quantity: true } } },
+    }),
   ]);
   return new Map<CreatingType, DocRow[]>([
     ['PurchaseInvoice', pis.map((d) => ({ id: d.id, number: d.invoiceNumber, createdBy: d.createdBy, partyKey: d.partyId, day: day(d.date), qty: sumQty(d.items), createdAt: d.createdAt, cancelled: d.status === 'Cancelled' }))],
     ['ProductionRun', runs.map((d) => ({ id: d.id, number: d.runNumber, createdBy: d.createdById, partyKey: null, day: day(d.date), qty: sumQty(d.items), createdAt: d.createdAt, cancelled: d.isCancelled }))],
     ['SalesReturn', returns.map((d) => ({ id: d.id, number: d.returnNumber, createdBy: d.createdBy, partyKey: d.salesInvoiceId, day: day(d.date), qty: sumQty(d.items), createdAt: d.createdAt, cancelled: d.status === 'Cancelled' }))],
     ['DeliveryOrder', dos.map((d) => ({ id: d.id, number: d.doNumber, createdBy: d.createdBy, partyKey: d.partyId, day: day(d.date), qty: sumQty(d.items), createdAt: d.createdAt, cancelled: d.status === 'Cancelled' }))],
+    ['PurchaseReturn', purchaseReturns.map((d) => ({ id: d.id, number: d.returnNumber, createdBy: d.createdBy, partyKey: d.purchaseInvoiceId ?? d.goodsReceiptId, day: day(d.date), qty: sumQty(d.items), createdAt: d.createdAt, cancelled: d.status === 'Cancelled' }))],
   ]);
 }
 

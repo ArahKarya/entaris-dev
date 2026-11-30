@@ -52,6 +52,7 @@ const ID_BY_RESOURCE: Record<string, Source> = {
   'payment-requests': { model: 'paymentRequest', fields: ['number'] },
   'goods-receipts': { model: 'goodsReceipt', fields: ['sttNumber'] },
   'sales-returns': { model: 'salesReturn', fields: ['returnNumber'] },
+  'purchase/returns': { model: 'purchaseReturn', fields: ['returnNumber'] },
   journals: { model: 'journalEntry', fields: ['entryNumber'] },
   'fiscal-years': { model: 'fiscalYear', fields: ['name'], ambiguous: true },
   parties: PARTY,

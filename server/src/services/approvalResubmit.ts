@@ -5,9 +5,10 @@
 import type { ApprovalRequest, Prisma } from '@prisma/client';
 import type { z } from 'zod';
 import type { prisma } from '../lib/prisma';
-import { CreateProductionRunSchema, CreatePurchaseInvoiceSchema } from '../utils/schemas';
+import { CreateProductionRunSchema, CreatePurchaseInvoiceSchema, CreatePurchaseReturnSchema } from '../utils/schemas';
 import { negativeStockBypassDenied } from '../utils/negativeStockGate';
 import { computePurchaseInvoiceTotals } from './purchaseInvoiceCalc';
+import { previewPurchaseReturnInTx } from './purchaseReturnSubmit';
 import { PI_LINE_STT_MISMATCH, PI_QTY_OVER_RECEIPT, PI_RECEIPT_LEGACY_BACKFILL, assertLinkedLinesMatch } from './purchaseInvoiceMatch';
 import { PI_PARTIAL_REFAKSI, PI_RECEIPT_LINE_BILLED } from './purchaseBilling';
 import { PI_LINE_ACCOUNT_REFUSALS, planPurchaseInvoiceLines } from './purchaseInvoiceLineAccounts';
@@ -73,6 +74,21 @@ async function itemUnits(db: Db, payload: ProductionRunResubmitPayload): Promise
   return (itemId) => units.get(itemId) ?? null;
 }
 
+// Approval amount of a resubmitted purchase return: the payable value it gives back, after the
+// same checks as when it was queued (routes/purchaseReturns.ts). The source loader takes row locks,
+// so it runs in a transaction of its own when `db` is the client; a refusal is answered with 400.
+async function purchaseReturnResubmitAmount(db: Db, payload: z.infer<typeof CreatePurchaseReturnSchema>): Promise<ResubmitAmountResult> {
+  try {
+    const preview = '$transaction' in db
+      ? await db.$transaction((tx) => previewPurchaseReturnInTx(tx, payload))
+      : await previewPurchaseReturnInTx(db, payload);
+    return { ok: true, amount: preview.amount.toNumber() };
+  } catch (e) {
+    if (e instanceof BusinessError) return { ok: false, error: e.message, code: e.code };
+    throw e;
+  }
+}
+
 // Validates the raw payload for the request's document type and returns its approval amount.
 // null = the type cannot be resubmitted (the route answers 400 'Tipe dokumen tidak didukung.').
 export async function resubmitAmount(db: Db, documentType: string, rawPayload: unknown): Promise<ResubmitAmountResult | null> {
@@ -82,6 +98,11 @@ export async function resubmitAmount(db: Db, documentType: string, rawPayload: u
     const matchError = await purchaseInvoiceMatchError(db, parsed.data);
     if (matchError) return { ok: false, error: matchError.message, code: matchError.code };
     return { ok: true, amount: purchaseInvoiceResubmitAmount(parsed.data) };
+  }
+  if (documentType === 'PurchaseReturn') {
+    const parsed = CreatePurchaseReturnSchema.safeParse(rawPayload);
+    if (!parsed.success) return { ok: false, error: 'Data retur pembelian tidak valid: ' + parsed.error.issues[0]?.message };
+    return purchaseReturnResubmitAmount(db, parsed.data);
   }
   if (documentType === 'ProductionRun') {
     const parsed = CreateProductionRunSchema.safeParse(rawPayload);

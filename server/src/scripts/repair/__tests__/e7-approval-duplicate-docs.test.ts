@@ -79,6 +79,18 @@ describe('findCandidates: Pending requests', () => {
     expect(rows.map((r) => r.candidateId)).toEqual(['sr-1']);
   });
 
+  it('matches a purchase return on its source invoice or STT', () => {
+    const fromInvoice = { date: '2026-05-04', purchaseInvoiceId: 'pi-1', items: [{ purchaseInvoiceItemId: 'pil-1', quantity: 500 }] };
+    const fromReceipt = { date: '2026-05-04', goodsReceiptId: 'gr-1', items: [{ goodsReceiptItemId: 'grl-1', quantity: 500 }] };
+    const rb = (id: string, partyKey: string) => doc({ id, number: id, partyKey, qty: 500, createdAt: at(2) });
+    const docs = docsOf('PurchaseReturn', [rb('rb-pi', 'pi-1'), rb('rb-gr', 'gr-1'), rb('rb-other', 'pi-2')]);
+    const rows = findCandidates(
+      [{ ...pending(fromInvoice), documentType: 'PurchaseReturn' }, { ...pending(fromReceipt), id: 'req-2', documentType: 'PurchaseReturn' }],
+      docs, new Set(),
+    );
+    expect(rows.map((r) => [r.requestId, r.candidateId])).toEqual([['req-1', 'rb-pi'], ['req-2', 'rb-gr']]);
+  });
+
   it('counts the weighed quantity of a purchase invoice line when it is set', () => {
     const payload = { date: '2026-05-04', partyId: 'sup-1', items: [{ quantity: 10_000, timbanganDiterima: 9_800 }, { quantity: 200, timbanganDiterima: 0 }] };
     const rows = findCandidates([pending(payload)], docsOf('PurchaseInvoice', [doc({ qty: 10_000, createdAt: at(1) }), doc({ id: 'pi-2', qty: 10_200, createdAt: at(1) })]), new Set());
