@@ -6,6 +6,7 @@
 import i18n from '@/i18n';
 import { formatDate, toNumber } from '@/lib/format';
 import { getStatusLabel } from '@/lib/status';
+import type { LandedBasis, LandedTargetRef } from './landed-targets';
 
 type Money = string | number;
 
@@ -34,6 +35,9 @@ export interface PurchaseInvoiceItemRow {
   billingMode?: string | null;
   accountId?: string | null;
   isLandedCost?: boolean | null;
+  /** Payload of a queued invoice: STT lines of any Supplier a landed-cost line is spread over (E5-R14). */
+  landedTargets?: { goodsReceiptItemId: string }[] | null;
+  landedBasis?: string | null;
 }
 
 export interface PurchaseInvoiceRow {
@@ -142,6 +146,8 @@ export interface PurchaseInvoicePrefillItem {
   billingMode?: 'partial' | 'final';
   accountId: string;
   isLandedCost: boolean;
+  landedTargets?: LandedTargetRef[] | null;
+  landedBasis?: LandedBasis | null;
 }
 
 export interface PurchaseInvoicePrefill {
@@ -203,8 +209,18 @@ export function toPurchaseInvoicePrefill(
     };
     if (!keepLinks) return item;
     // A queued STT line keeps its billing mode; an empty one is the final billing, as the server reads it.
-    return it.goodsReceiptItemId
-      ? { ...item, goodsReceiptItemId: it.goodsReceiptItemId, billingMode: it.billingMode === 'partial' ? 'partial' : 'final' }
+    if (it.goodsReceiptItemId) {
+      return { ...item, goodsReceiptItemId: it.goodsReceiptItemId, billingMode: it.billingMode === 'partial' ? 'partial' : 'final' };
+    }
+    // A queued cross-Supplier landed-cost line keeps its targets (ids; the picker fills the rest) and basis.
+    const targets = item.isLandedCost ? (it.landedTargets ?? []) : [];
+    return targets.length > 0
+      ? {
+        ...item,
+        goodsReceiptItemId: null,
+        landedTargets: targets.map((x) => ({ goodsReceiptItemId: x.goodsReceiptItemId })),
+        landedBasis: it.landedBasis === 'QTY' ? 'QTY' : 'DPP',
+      }
       : { ...item, goodsReceiptItemId: null };
   });
   return {

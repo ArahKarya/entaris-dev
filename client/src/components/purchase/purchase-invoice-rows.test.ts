@@ -148,4 +148,16 @@ describe('toPurchaseInvoicePrefill', () => {
     expect(prefill.items[1]).toMatchObject({ accountId: 'acc-6-1', isLandedCost: false });
     expect(prefill.items[2]).toMatchObject({ accountId: '', isLandedCost: true });
   });
+
+  it('a queued cross-Supplier landed-cost line keeps its target ids and basis (E5-R14)', () => {
+    const rows = [
+      { itemName: 'Angkut gabah', itemType: 'service', quantity: 1, rate: 3_000_000, isLandedCost: true, landedTargets: [{ goodsReceiptItemId: 'gri-farmer' }], landedBasis: 'QTY' },
+      { itemName: 'Angkut lain', itemType: 'service', quantity: 1, rate: 1000, isLandedCost: true, landedTargets: [{ goodsReceiptItemId: 'gri-x' }] },
+    ];
+    const prefill = toPurchaseInvoicePrefill({ items: rows }, { keepLinks: true, newId: () => 'x' });
+    expect(prefill.items[0]).toMatchObject({ isLandedCost: true, landedTargets: [{ goodsReceiptItemId: 'gri-farmer' }], landedBasis: 'QTY' });
+    expect(prefill.items[1]).toMatchObject({ landedBasis: 'DPP' });
+    const edit = toPurchaseInvoicePrefill({ items: rows }, { keepLinks: false, newId: () => 'x' });
+    expect(edit.items[0]).not.toHaveProperty('landedTargets');
+  });
 });

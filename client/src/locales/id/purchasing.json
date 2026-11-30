@@ -97,7 +97,7 @@
     "accountInvalid": "Akun ini tidak bisa dipakai baris Invoice pembelian. Pilih akun beban atau biaya dibayar dimuka.",
     "landedCost": "Biaya perolehan",
     "landedCostHint": "Dibagi ke baris dari STT menurut DPP (harga x qty − potongan) dan masuk ke harga barangnya.",
-    "landedCostNeedsReceipt": "Hanya untuk Invoice yang memuat baris dari STT. Tanpa STT, pilih akun.",
+    "landedCostNeedsReceipt": "Tanpa baris dari STT di Invoice ini, biaya perolehan dibagi ke STT yang dipilih (Supplier mana pun). Selain itu, pilih akun.",
     "landedSpread": "Biaya perolehan: dibagi ke baris dari STT menurut DPP, tanpa akun sendiri."
   },
   "invoiceExport": {
@@ -354,7 +354,8 @@
       "description": "{{qty}} baris selisih qty dan {{price}} baris selisih harga melebihi toleransi terhadap PO/STT. Harga di bawah PO dan qty di bawah STT hanya ditandai; harga di atas toleransi atau qty PO tertagih melebihi pesanan butuh alasan, dan qty di atas sisa STT yang belum ditagih ditolak saat menyimpan.",
       "confirm": "Tetap simpan",
       "cancel": "Periksa lagi"
-    }
+    },
+    "footerLandedTargets": "Pilih STT tujuan untuk baris biaya perolehan, dan pastikan pembagiannya bisa dihitung."
   },
   "poTerm": {
     "cash": "Tunai",
@@ -726,5 +727,55 @@
       "confirm": "Ya, Batalkan"
     }
   },
-  "documentDetails": "Rincian dokumen"
+  "documentDetails": "Rincian dokumen",
+  "landedTargets": {
+    "spreadRow": "Pembagian biaya perolehan baris {{n}}",
+    "spreadInvoice": "STT di Invoice ini",
+    "spreadTargets": "STT pilihan",
+    "spreadTargetsHint": "Dibagi ke baris STT yang dipilih, dari Supplier mana pun (mis. ongkos angkut gabah petani).",
+    "basisRow": "Dasar pembagian baris {{n}}",
+    "basisDpp": "DPP",
+    "basisDppHint": "Menurut nilai STT (qty x harga STT).",
+    "basisQty": "Qty",
+    "basisQtyHint": "Menurut qty fisik STT.",
+    "searchLabel": "Cari STT tujuan",
+    "searchPlaceholder": "Nomor STT atau nama barang",
+    "listLabel": "STT tujuan baris {{n}}",
+    "option": "{{number}} · {{date}} · {{supplier}}",
+    "optionLine": "{{item}} · {{qty}} {{unit}} · nilai {{value}}",
+    "carried": "Sudah menerima biaya perolehan {{amount}}",
+    "empty": "Tidak ada STT yang bisa menerima biaya perolehan sampai tanggal Invoice.",
+    "loadError": "Gagal memuat STT tujuan.",
+    "noneSelected": "Pilih minimal satu STT tujuan.",
+    "previewTitle": "Pratinjau pembagian baris {{n}}",
+    "unresolved": "STT terpilih",
+    "unresolvedHint": "Detail STT terpilih belum dimuat; cari STT itu agar pembagiannya bisa dihitung.",
+    "noBasis": "Biaya perolehan tidak bisa dibagi: STT tujuan tidak punya nilai atau qty.",
+    "remove": "Hapus STT tujuan {{number}}"
+  },
+  "landedAllocations": {
+    "title": "Alokasi biaya perolehan",
+    "activeTotal": "Aktif: {{amount}}",
+    "otherCosts": "Biaya lain",
+    "otherSupplier": "Supplier lain",
+    "revision": "Revisi {{seq}}",
+    "cancelled": "Dibatalkan",
+    "basisDpp": "Dasar DPP: {{amount}}",
+    "basisQty": "Dasar qty: {{qty}} {{unit}}"
+  },
+  "receiptLanded": {
+    "title": "Biaya perolehan diterima",
+    "table": "Tabel biaya perolehan yang diterima STT",
+    "columns": {
+      "invoice": "Invoice",
+      "cost": "Biaya",
+      "line": "Baris STT",
+      "basis": "Dasar",
+      "amount": "Jumlah"
+    },
+    "otherCosts": "Biaya lain",
+    "revision": "(revisi {{seq}})",
+    "cancelled": "Dibatalkan",
+    "activeTotal": "Total aktif: {{amount}}. Selama ada yang aktif, STT ini tidak bisa dibatalkan."
+  }
 }

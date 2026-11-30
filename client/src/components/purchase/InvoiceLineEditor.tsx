@@ -17,6 +17,8 @@ import { ChoiceCards } from '@/components/inventory/master-data-kit';
 import type { BillingMode, InvoiceItem, LineCalc } from './invoice-item';
 import { accountAllowed, type LandedPlan } from './invoice-line-accounts';
 import { billingModeOf, partialClosesLine, receiptBillingIssue } from './receipt-billing';
+import { usesLandedTargets } from './landed-targets';
+import { LandedTargetsField } from './LandedTargetsField';
 
 interface InventoryOption {
   id: string;
@@ -29,6 +31,10 @@ interface InvoiceLineEditorProps {
   lineCalcs: LineCalc[];
   inventoryItems: InventoryOption[] | undefined;
   onUpdate: (index: number, field: keyof InvoiceItem, value: string | number | boolean) => void;
+  /** Several fields of one line at once (the landed-cost target fields, E5-R14). */
+  onPatch: (index: number, patch: Partial<InvoiceItem>) => void;
+  /** Invoice date (YYYY-MM-DD): landed-cost targets must be received on or before it. */
+  invoiceDate: string;
   onSelectInventory: (index: number, inventoryId: string) => void;
   onRemove: (index: number) => void;
   onAddMaterial: () => void;
@@ -36,7 +42,7 @@ interface InvoiceLineEditorProps {
   /** Accounts a line without item may take (GET /coa/flat?rule=purchase_line); null while loading. */
   accountOptions: PickerOption[] | null;
   /** Kinds and landed-cost shares of the lines (planLandedCost). */
-  landed: Pick<LandedPlan, 'hasReceipt' | 'kinds' | 'shares'>;
+  landed: Pick<LandedPlan, 'hasReceipt' | 'kinds' | 'shares' | 'targetShares'>;
 }
 
 const numCls = 'num h-10 text-right md:h-9';
@@ -67,6 +73,8 @@ export function InvoiceLineEditor({
   lineCalcs,
   inventoryItems,
   onUpdate,
+  onPatch,
+  invoiceDate,
   onSelectInventory,
   onRemove,
   onAddMaterial,
@@ -77,6 +85,7 @@ export function InvoiceLineEditor({
   const { t } = useTranslation('purchasing');
   const allowedIds = accountOptions ? new Set(accountOptions.map((o) => o.value)) : null;
   const clampPct = (v: string) => Math.max(0, Math.min(100, Number(v)));
+  const ownReceiptLines = new Set(items.flatMap((i) => (i.goodsReceiptItemId ? [i.goodsReceiptItemId] : [])));
   return (
     <section aria-labelledby="pi-items-title" className="space-y-3">
       <div className="flex flex-wrap items-center justify-between gap-2">
@@ -233,7 +242,20 @@ export function InvoiceLineEditor({
                   accountOptions={accountOptions}
                   invalid={!!item.accountId && !accountAllowed(item.accountId, allowedIds)}
                   onAccount={(v) => onUpdate(idx, 'accountId', v)}
-                  onLanded={(v) => onUpdate(idx, 'isLandedCost', v)}
+                  onPatch={(patch) => onPatch(idx, patch)}
+                />
+              )}
+
+              {needsAccount && kind === 'landed' && usesLandedTargets(item) && (
+                <LandedTargetsField
+                  itemId={k}
+                  n={n}
+                  invoiceDate={invoiceDate}
+                  targets={item.landedTargets ?? []}
+                  basis={item.landedBasis}
+                  excludeIds={ownReceiptLines}
+                  shares={landed.targetShares[idx] ?? null}
+                  onChange={(patch) => onPatch(idx, patch)}
                 />
               )}
 
@@ -371,18 +393,41 @@ interface LineAccountFieldProps {
   /** The picked account is not one PURCHASE_LINE_RULE accepts (e.g. Persediaan on an old invoice). */
   invalid: boolean;
   onAccount: (accountId: string) => void;
-  onLanded: (landed: boolean) => void;
+  onPatch: (patch: Partial<InvoiceItem>) => void;
 }
 
-/** Account picker and landed-cost mark of a line without inventory item (E5-R10). */
-function LineAccountField({ item, n, landedCost, hasReceipt, accountOptions, invalid, onAccount, onLanded }: LineAccountFieldProps) {
+type LandedSpread = 'invoice' | 'targets';
+
+/**
+ * Account picker and landed-cost mark of a line without inventory item (E5-R10). A landed-cost line
+ * spreads over this invoice's STT lines or over STT lines it picks from any Supplier (E5-R14); without
+ * STT lines on the invoice only the picked ones are left.
+ */
+function LineAccountField({ item, n, landedCost, hasReceipt, accountOptions, invalid, onAccount, onPatch }: LineAccountFieldProps) {
   const { t } = useTranslation('purchasing');
   const k = item.id;
   const hintId = `pi-landed-hint-${k}`;
+  const spread: LandedSpread = usesLandedTargets(item) ? 'targets' : 'invoice';
+  const onLanded = (on: boolean) =>
+    onPatch(on
+      ? { isLandedCost: true, landedTargets: hasReceipt ? (item.landedTargets ?? null) : (item.landedTargets ?? []) }
+      : { isLandedCost: false, landedTargets: null, landedBasis: null });
+  const onSpread = (v: LandedSpread) =>
+    onPatch(v === 'targets' ? { landedTargets: item.landedTargets ?? [] } : { landedTargets: null, landedBasis: null });
   return (
     <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-      {landedCost ? (
-        <p className="self-center text-xs text-muted-foreground">{t('lineEditor.landedSpread')}</p>
+      {landedCost && hasReceipt ? (
+        <ChoiceCards<LandedSpread>
+          label={t('landedTargets.spreadRow', { n })}
+          value={spread}
+          onChange={onSpread}
+          options={[
+            { value: 'invoice', label: t('landedTargets.spreadInvoice'), hint: t('lineEditor.landedSpread') },
+            { value: 'targets', label: t('landedTargets.spreadTargets'), hint: t('landedTargets.spreadTargetsHint') },
+          ]}
+        />
+      ) : landedCost ? (
+        <p className="self-center text-xs text-muted-foreground">{t('landedTargets.spreadTargetsHint')}</p>
       ) : (
         <Cell label={t('lineEditor.accountRequired')} htmlFor={`pi-acc-${k}`}>
           <OptionPicker
@@ -404,12 +449,7 @@ function LineAccountField({ item, n, landedCost, hasReceipt, accountOptions, inv
       )}
       <div className="flex flex-col justify-center gap-1">
         <label className="flex min-h-11 cursor-pointer items-center gap-2 text-sm text-foreground has-disabled:cursor-not-allowed has-disabled:opacity-60 sm:min-h-0">
-          <Checkbox
-            aria-describedby={hintId}
-            checked={landedCost}
-            disabled={!hasReceipt}
-            onCheckedChange={(v) => onLanded(v === true)}
-          />
+          <Checkbox aria-describedby={hintId} checked={landedCost} onCheckedChange={(v) => onLanded(v === true)} />
           {t('lineEditor.landedCost')}
         </label>
         <p id={hintId} className="text-xs text-muted-foreground">

@@ -241,6 +241,8 @@ const PurchaseInvoiceModal: React.FC<PurchaseInvoiceModalProps> = ({ isOpen, onC
     }
     setItems(next);
   };
+  const patchItem = (i: number, patch: Partial<InvoiceItem>) =>
+    setItems((cur) => cur.map((item, idx) => (idx === i ? { ...item, ...patch } : item)));
   const selectInventoryItem = (idx: number, inventoryId: string) => {
     const inv = inventoryItems?.find((i: any) => i.id === inventoryId);
     const next = [...items];
@@ -302,7 +304,7 @@ const PurchaseInvoiceModal: React.FC<PurchaseInvoiceModalProps> = ({ isOpen, onC
   const landed = useMemo(() => planLandedCost(items, biayaLain), [items, biayaLain]);
   const missingAccountLines = linesMissingAccount(items, landed.kinds, allowedAccountIds);
   const biayaLainAccountMissing = landed.biayaLainNeedsAccount && !accountAllowed(biayaLainAccountId, allowedAccountIds);
-  const accountsIncomplete = missingAccountLines.length > 0 || biayaLainAccountMissing || landed.unspreadable;
+  const accountsIncomplete = missingAccountLines.length > 0 || biayaLainAccountMissing || landed.unspreadable || landed.targetsIncomplete;
   // STT lines the server would refuse: above the remainder, or refaksi on a partial billing (E5-R12).
   const hasBillingIssue = items.some((i) => receiptBillingIssue(i) !== null);
 
@@ -399,9 +401,11 @@ const PurchaseInvoiceModal: React.FC<PurchaseInvoiceModalProps> = ({ isOpen, onC
                     ? t('invoiceForm.footerBilling')
                     : landed.unspreadable
                       ? t('invoiceForm.footerLandedNoBasis')
-                      : accountsIncomplete && allRowsValid
-                        ? t('invoiceForm.footerAccount')
-                        : t('invoiceForm.footerIncomplete')}
+                      : landed.targetsIncomplete
+                        ? t('invoiceForm.footerLandedTargets')
+                        : accountsIncomplete && allRowsValid
+                          ? t('invoiceForm.footerAccount')
+                          : t('invoiceForm.footerIncomplete')}
             </p>
             <div className="flex flex-col-reverse gap-2 sm:flex-row">
               <Button variant="outline" className="h-11 sm:h-9" onClick={onClose} disabled={mutation.isPending}>
@@ -515,6 +519,8 @@ const PurchaseInvoiceModal: React.FC<PurchaseInvoiceModalProps> = ({ isOpen, onC
           lineCalcs={lineCalcs}
           inventoryItems={inventoryItems}
           onUpdate={(i, field, value) => updateItem(i, field, value)}
+          onPatch={patchItem}
+          invoiceDate={invoiceDate}
           onSelectInventory={selectInventoryItem}
           onRemove={removeItem}
           onAddMaterial={addItem}

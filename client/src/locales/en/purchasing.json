@@ -97,7 +97,7 @@
     "accountInvalid": "This account cannot be used on a purchase Invoice line. Choose an expense or prepaid expense account.",
     "landedCost": "Landed cost",
     "landedCostHint": "Spread over the goods receipt lines by tax base (price x qty − deduction) and added to the cost of their goods.",
-    "landedCostNeedsReceipt": "Only on an Invoice with goods receipt lines. Without a goods receipt, choose an account.",
+    "landedCostNeedsReceipt": "Without goods receipt lines on this Invoice, landed cost is spread over the goods receipts you choose (any Supplier). Otherwise, choose an account.",
     "landedSpread": "Landed cost: spread over the goods receipt lines by tax base, without an account of its own."
   },
   "invoiceExport": {
@@ -354,7 +354,8 @@
       "description": "{{qty}} line(s) with a quantity difference and {{price}} line(s) with a price difference exceed the PO/goods receipt tolerance. A price below the PO and a quantity below the goods receipt are only flagged; a price above tolerance or a PO line billed past its ordered quantity needs a reason, and a quantity above what the goods receipt has not been billed for is refused on save.",
       "confirm": "Save anyway",
       "cancel": "Review again"
-    }
+    },
+    "footerLandedTargets": "Choose target goods receipts for the landed-cost line and make sure its spread can be computed."
   },
   "poTerm": {
     "cash": "Cash",
@@ -726,5 +727,55 @@
       "confirm": "Yes, cancel"
     }
   },
-  "documentDetails": "Document details"
+  "documentDetails": "Document details",
+  "landedTargets": {
+    "spreadRow": "Landed cost spread of line {{n}}",
+    "spreadInvoice": "Goods receipts on this Invoice",
+    "spreadTargets": "Chosen goods receipts",
+    "spreadTargetsHint": "Spread over the goods receipt lines you choose, of any Supplier (e.g. hauling a farmer's paddy).",
+    "basisRow": "Spread basis of line {{n}}",
+    "basisDpp": "Tax base",
+    "basisDppHint": "By goods receipt value (qty x goods receipt cost).",
+    "basisQty": "Qty",
+    "basisQtyHint": "By physical goods receipt quantity.",
+    "searchLabel": "Find target goods receipts",
+    "searchPlaceholder": "Goods receipt number or item name",
+    "listLabel": "Target goods receipts of line {{n}}",
+    "option": "{{number}} · {{date}} · {{supplier}}",
+    "optionLine": "{{item}} · {{qty}} {{unit}} · value {{value}}",
+    "carried": "Already carries landed cost of {{amount}}",
+    "empty": "No goods receipt up to the Invoice date can take landed cost.",
+    "loadError": "Failed to load the target goods receipts.",
+    "noneSelected": "Choose at least one target goods receipt.",
+    "previewTitle": "Spread preview of line {{n}}",
+    "unresolved": "Chosen goods receipt",
+    "unresolvedHint": "The details of a chosen goods receipt are not loaded yet; search for it so its share can be computed.",
+    "noBasis": "Landed cost cannot be spread: the target goods receipts have no value or quantity.",
+    "remove": "Remove target goods receipt {{number}}"
+  },
+  "landedAllocations": {
+    "title": "Landed cost allocations",
+    "activeTotal": "Active: {{amount}}",
+    "otherCosts": "Other costs",
+    "otherSupplier": "Other Supplier",
+    "revision": "Revision {{seq}}",
+    "cancelled": "Cancelled",
+    "basisDpp": "Tax base: {{amount}}",
+    "basisQty": "Qty basis: {{qty}} {{unit}}"
+  },
+  "receiptLanded": {
+    "title": "Landed cost received",
+    "table": "Landed cost received by the goods receipt",
+    "columns": {
+      "invoice": "Invoice",
+      "cost": "Cost",
+      "line": "Goods receipt line",
+      "basis": "Basis",
+      "amount": "Amount"
+    },
+    "otherCosts": "Other costs",
+    "revision": "(revision {{seq}})",
+    "cancelled": "Cancelled",
+    "activeTotal": "Active total: {{amount}}. While any is active, this goods receipt cannot be cancelled."
+  }
 }

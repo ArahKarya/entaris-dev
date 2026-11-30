@@ -68,3 +68,39 @@ describe('linesMissingAccount / linePayloadAccount', () => {
     expect(linePayloadAccount(stt({ rate: 1, accountId: 'acc-6' }), 'receipt')).toEqual({ accountId: null, isLandedCost: false });
   });
 });
+
+describe('cross-Supplier landed cost (E5-R14)', () => {
+  const target = {
+    goodsReceiptItemId: 'gri-farmer', goodsReceiptId: 'stt-farmer', sttNumber: 'STT-1', date: '2026-11-10', supplier: { id: 'a', name: 'Petani A' },
+    itemName: 'Gabah', quantity: '10000', unit: 'Kg', lockedUnitCost: '5000', value: '50000000.00', landedCarried: '0.00',
+  };
+  const haul = (over: Partial<InvoiceItem>) => service({ itemName: 'Angkut', rate: 3_000_000, isLandedCost: true, landedTargets: [target], ...over });
+
+  it('a landed line with targets is landed without STT lines on the invoice', () => {
+    expect(lineKind(haul({}), false)).toBe('landed');
+    expect(lineKind(haul({ landedTargets: null }), false)).toBe('account');
+  });
+
+  it('a hauler\'s invoice: the whole line goes to the picked STT line, nothing to the invoice pool', () => {
+    const plan = planLandedCost([haul({})], 0);
+    expect(plan.kinds).toEqual(['landed']);
+    expect(plan.pool).toBe(0);
+    expect(plan.targetShares).toEqual([[3_000_000]]);
+    expect(plan.targetsIncomplete).toBe(false);
+    expect(linePayloadAccount(haul({}), 'landed')).toEqual({
+      accountId: null, isLandedCost: true, landedTargets: [{ goodsReceiptItemId: 'gri-farmer' }], landedBasis: 'DPP',
+    });
+  });
+
+  it('beside own STT lines: the target line stays out of the pool spread over them', () => {
+    const items = [stt({ timbanganDiterima: 100, rate: 1000 }), haul({}), service({ rate: 50_000, isLandedCost: true })];
+    const plan = planLandedCost(items, 0);
+    expect(plan.pool).toBe(50_000);
+    expect(plan.shares).toEqual([50_000, null, null]);
+    expect(plan.targetShares).toEqual([null, [3_000_000], null]);
+  });
+
+  it('no target picked yet is incomplete', () => {
+    expect(planLandedCost([haul({ landedTargets: [] })], 0).targetsIncomplete).toBe(true);
+  });
+});

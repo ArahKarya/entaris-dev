@@ -1,6 +1,8 @@
 // Rice-mill purchase invoice item.
 // Flow: timbanganTruk (info only) → refaksi (kg deducted) → timbanganDiterima (net received)
 // → rate → ppn/pph → potonganItem → hargaAkhir.
+import type { LandedBasis, LandedTargetRef } from './landed-targets';
+
 export type ItemType = 'material' | 'service';
 /** How a line billing an STT line bills it (E5-R12): part of the remainder, or the closing billing. */
 export type BillingMode = 'partial' | 'final';
@@ -33,6 +35,10 @@ export interface InvoiceItem {
   accountId: string;
   /** Such a line is landed cost: spread over the STT lines instead of booked to accountId (E5-R10). */
   isLandedCost: boolean;
+  /** Landed-cost line spread over STT lines it picked, of any Supplier; unset = this invoice's STT lines (E5-R14). */
+  landedTargets?: LandedTargetRef[] | null;
+  /** How such a line is weighed over its targets; unset = DPP. */
+  landedBasis?: LandedBasis | null;
 }
 
 export const defaultItem = (type: ItemType = 'material'): InvoiceItem => ({
