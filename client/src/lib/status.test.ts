@@ -136,6 +136,10 @@ describe('purchasing statuses (PO / STT)', () => {
     expect(getStatusLabel('Cancelled', 'purchase_order')).toBe('Dibatalkan');
   });
 
+  it('labels purchase return statuses', () => {
+    expect(statusOptions(['Submitted', 'Cancelled'], 'purchase_return').map((o) => o.label)).toEqual(['Diposting', 'Dibatalkan']);
+  });
+
   it('labels the derived goods receipt (STT) billing statuses', () => {
     expect(getStatusMeta('Invoiced', 'goods_receipt')).toEqual({ label: 'Sudah Ditagih', tone: 'success' });
     expect(getStatusMeta('Uninvoiced', 'goods_receipt')).toEqual({ label: 'Belum Ditagih', tone: 'warning' });

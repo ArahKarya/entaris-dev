@@ -27,6 +27,7 @@ export type DocType =
   | 'purchase_order'
   | 'goods_receipt'
   | 'purchase_invoice'
+  | 'purchase_return'
   | 'payment'
   | 'journal'
   | 'stock_opname'
@@ -176,6 +177,7 @@ const BY_DOC: Readonly<Partial<Record<DocType, Readonly<Record<string, StatusDef
   stock_opname: { submitted: POSTED },
   stock_transfer: { submitted: POSTED },
   sales_return: { submitted: POSTED },
+  purchase_return: { submitted: POSTED },
   // Uang muka: usage states derived server-side from applied/refunded amounts.
   deposit: {
     active: m('active', 'info'),

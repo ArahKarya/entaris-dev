@@ -191,6 +191,7 @@ export const ROUTES: readonly RouteEntry[] = [
   r({ path: '/purchase-orders', labelKey: 'nav.purchaseOrders', shortLabel: 'PO', section: 'purchasing', icon: ClipboardList, module: 'purchase_order', keywords: ['po', 'purchase order', 'pesanan pembelian'] }),
   r({ path: '/goods-receipts', labelKey: 'nav.goodsReceipts', shortLabel: 'STT', section: 'purchasing', icon: PackageCheck, module: 'goods_receipt', keywords: ['bpb', 'stt', 'goods receipt', 'terima barang'] }),
   r({ path: '/purchase', labelKey: 'nav.purchaseInvoices', section: 'purchasing', icon: ReceiptText, module: 'purchase_invoice', keywords: ['faktur pembelian', 'invoice pembelian', 'purchase invoice', 'tagihan vendor', 'tagihan supplier', 'hutang'] }),
+  r({ path: '/purchase-returns', labelKey: 'nav.purchaseReturns', section: 'purchasing', icon: Undo2, module: 'purchase_return', keywords: ['retur pembelian', 'purchase return', 'retur supplier', 'kembalikan barang', 'rb'] }),
   r({ path: '/vendor-deposits', labelKey: 'nav.supplierDeposits', section: 'purchasing', icon: Wallet2, module: 'vendor_deposit', keywords: ['dp vendor', 'deposit vendor', 'uang muka vendor', 'uang muka pemasok', 'vendor deposit', 'supplier deposit'] }),
 
   // Kas & Bank

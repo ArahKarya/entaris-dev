@@ -20,6 +20,7 @@ const Quotations = lazyPage(() => import('./pages/Quotations'));
 const ProformaInvoices = lazyPage(() => import('./pages/ProformaInvoices'));
 const SalesOrders = lazyPage(() => import('./pages/SalesOrders'));
 const SalesReturnsPage = lazyPage(() => import('./pages/SalesReturnsPage'));
+const PurchaseReturnsPage = lazyPage(() => import('./pages/PurchaseReturnsPage'));
 const Inquiries = lazyPage(() => import('./pages/Inquiries'));
 const CrmFollowups = lazyPage(() => import('./pages/crm/CrmFollowups'));
 const CustomerOverview = lazyPage(() => import('./pages/crm/CustomerOverview'));
@@ -103,6 +104,7 @@ const ROUTE_PRELOAD: Record<string, () => void> = {
   '/sales-orders': SalesOrders.preload,
   '/sales-returns': SalesReturnsPage.preload,
   '/purchase': PurchaseInvoices.preload,
+  '/purchase-returns': PurchaseReturnsPage.preload,
   '/payments': Payments.preload,
   '/cash-book-drafts': CashBookDrafts.preload,
   '/vendor-deposits': VendorDeposits.preload,
@@ -236,6 +238,7 @@ function App() {
             <Route path="/sales-orders" element={<PermRoute module="sales_order"><SalesOrders /></PermRoute>} />
             <Route path="/sales-returns" element={<PermRoute module="sales_return"><SalesReturnsPage /></PermRoute>} />
             <Route path="/purchase" element={<PermRoute module="purchase_invoice"><PurchaseInvoices /></PermRoute>} />
+            <Route path="/purchase-returns" element={<PermRoute module="purchase_return"><PurchaseReturnsPage /></PermRoute>} />
             <Route path="/payments" element={<PermRoute module="payment"><Payments /></PermRoute>} />
             <Route path="/cash-book-drafts" element={<PermRoute module="journal"><CashBookDrafts /></PermRoute>} />
             <Route path="/cash-book-drafts/:id" element={<PermRoute module="journal"><CashBookDraftReview /></PermRoute>} />

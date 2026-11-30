@@ -31,6 +31,7 @@
     "purchaseOrders": "Purchase Order",
     "goodsReceipts": "Penerimaan Barang",
     "purchaseInvoices": "Invoice Pembelian",
+    "purchaseReturns": "Retur Pembelian",
     "supplierDeposits": "Uang Muka Supplier",
     "payments": "Transaksi Kas & Bank",
     "cashBookDrafts": "Draft Buku Kas",
