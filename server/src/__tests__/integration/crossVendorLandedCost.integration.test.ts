@@ -206,6 +206,20 @@ async function sell(tx: Tx, w: World, qty: number) {
   }, w.userId);
 }
 
+/** A row of `landedAllocations` on GET /purchase/invoices/:id. */
+interface InvoiceAllocationBody {
+  purchaseInvoiceItemId: string; basis: string; basisValue: string; amount: string; isCancelled: boolean;
+  revision: { seq: number } | null;
+  goodsReceiptItem: { id: string; goodsReceipt: { sttNumber: string; supplier: { id: string } } };
+}
+
+/** A row of `items[].landedAllocations` on GET /goods-receipts/:id. */
+interface ReceiptAllocationBody {
+  basis: string; amount: string; isCancelled: boolean;
+  purchaseInvoice: { invoiceNumber: string; supplier: { id: string } };
+  purchaseInvoiceItem: { itemName: string } | null;
+}
+
 /** Farmer A's STT of 10.000 kg paddy @5.000 (50 jt accrued to A). */
 function paddyFromA(tx: Tx, w: World) {
   return receiveGoods(tx, w, { day: DAY, lines: [{ qty: 10_000, lockedUnitCost: 5_000 }] });
@@ -401,6 +415,31 @@ d('cross-Supplier landed-cost voucher (E5-R14, PR-7.11b)', () => {
 
       const bad = await callRoute(goodsReceiptsRouter, 'get', '/landed-targets', { query: { date: '10-03-2206' }, ...viewer });
       expect(bad.status).toBe(400);
+    });
+  });
+
+  it('the invoice and STT details show the allocations of a voucher (PR-7.11c)', async () => {
+    await inWorld(async (tx, w) => {
+      const stt = await paddyFromA(tx, w);
+      const line = stt.lines[0];
+      const pi = await voucher(tx, w, { amount: 3_000_000, targets: [line.id], basis: 'QTY' });
+      const viewer = await createCapUser(tx, [], { perms: { purchase_invoice: 'view', goods_receipt: 'view' } });
+
+      const [haul] = await tx.purchaseInvoiceItem.findMany({ where: { purchaseInvoiceId: pi.id } });
+      const invoice = await callRoute(purchaseRouter, 'get', '/:id', { params: { id: pi.id }, ...viewer });
+      expect(invoice.status).toBe(200);
+      const rows = invoice.body.landedAllocations as InvoiceAllocationBody[];
+      expect(rows.map((r) => [
+        r.purchaseInvoiceItemId, r.basis, money(r.basisValue), money(r.amount), r.isCancelled, r.revision,
+        r.goodsReceiptItem.id, r.goodsReceiptItem.goodsReceipt.sttNumber, r.goodsReceiptItem.goodsReceipt.supplier.id,
+      ])).toEqual([[haul!.id, 'QTY', '10000.00', '3000000.00', false, null, line.id, stt.sttNumber, w.supplierA.id]]);
+
+      await inRouteTx((t) => cancelPurchaseInvoiceInTx(t, pi.id, trail(w)));
+      const receipt = await callRoute(goodsReceiptsRouter, 'get', '/:id', { params: { id: stt.id }, ...viewer });
+      expect(receipt.status).toBe(200);
+      const taken = (receipt.body.items as Array<{ landedAllocations: ReceiptAllocationBody[] }>)[0]!.landedAllocations;
+      expect(taken.map((r) => [r.basis, money(r.amount), r.isCancelled, r.purchaseInvoice.invoiceNumber, r.purchaseInvoice.supplier.id, r.purchaseInvoiceItem.itemName]))
+        .toEqual([['QTY', '3000000.00', true, pi.invoiceNumber, w.supplierB.id, 'Angkut gabah']]);
     });
   });
 });

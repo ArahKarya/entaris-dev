@@ -168,6 +168,20 @@ router.get('/:id', async (req, res) => {
           },
           orderBy: { seq: 'asc' },
         },
+        // Landed-cost allocations (E5-R14) per line and target STT line, cancelled ones included, oldest first.
+        landedAllocations: {
+          select: {
+            id: true, purchaseInvoiceItemId: true, basis: true, basisValue: true, amount: true, isCancelled: true, createdAt: true,
+            revision: { select: { seq: true } },
+            goodsReceiptItem: {
+              select: {
+                id: true, itemName: true, quantity: true, unit: true,
+                goodsReceipt: { select: { id: true, sttNumber: true, date: true, partyId: true, supplier: { select: { id: true, name: true } } } },
+              },
+            },
+          },
+          orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
+        },
       },
     });
     if (!invoice) return res.status(404).json({ error: 'Invoice tidak ditemukan.' });

@@ -6577,7 +6577,7 @@
       "output": {
         "goodsReceipt": "object"
       },
-      "outputSummary": "Objek STT lengkap dengan items, supplier, invoice{id,invoiceNumber,status,grandTotal}, purchaseOrder, user.",
+      "outputSummary": "Objek STT lengkap dengan items (tiap baris dengan landedAllocations: biaya perolehan yang diterima baris itu dari Invoice pembelian, termasuk yang dibatalkan: basis DPP/QTY, amount, isCancelled, revision.seq, purchaseInvoice{invoiceNumber,status,supplier}, purchaseInvoiceItem.itemName), supplier, invoice{id,invoiceNumber,status,grandTotal}, purchaseOrder, user.",
       "handler": "GET /api/goods-receipts/:id",
       "permAction": "view",
       "enabled": true,
@@ -10439,7 +10439,7 @@
       "group": "Pembelian",
       "toolset": "pembelian",
       "module": "purchase_invoice",
-      "desc": "Detail satu Invoice Pembelian: pemasok, baris (dengan STT asal per baris), alokasi pembayaran, aplikasi uang muka vendor, ringkasan three-way match PO-STT-faktur, dan riwayat revisi harga.",
+      "desc": "Detail satu Invoice Pembelian: pemasok, baris (dengan STT asal per baris), alokasi pembayaran, aplikasi uang muka vendor, ringkasan three-way match PO-STT-faktur, riwayat revisi harga, dan alokasi biaya perolehan ke baris STT (termasuk STT Supplier lain).",
       "risk": "read",
       "roles": [
         "Admin",
@@ -10461,7 +10461,7 @@
       "output": {
         "invoice": "object"
       },
-      "outputSummary": "PI + items(goodsReceiptItem), depositApplications, paymentAllocations, match (ringkasan three-way match, bisa null), revisions (riwayat revisi harga urut seq: reason, totalDelta, lines, status Active/Cancelled, isLegacy, journalEntry.entryNumber, user.fullName).",
+      "outputSummary": "PI + items(goodsReceiptItem), depositApplications, paymentAllocations, match (ringkasan three-way match, bisa null), revisions (riwayat revisi harga urut seq: reason, totalDelta, lines, status Active/Cancelled, isLegacy, journalEntry.entryNumber, user.fullName), landedAllocations (alokasi biaya perolehan per baris Invoice dan baris STT tujuan, termasuk yang dibatalkan: basis DPP/QTY, basisValue, amount, isCancelled, revision.seq bila dari revisi, goodsReceiptItem{itemName,quantity,unit,goodsReceipt{sttNumber,date,supplier}}).",
       "handler": "GET /api/purchase/invoices/:id",
       "permAction": "view",
       "enabled": true,

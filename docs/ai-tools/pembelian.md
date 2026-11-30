@@ -366,11 +366,11 @@ PPN, PPh dan potongan item dilebur ke nilai baris. Hanya baris `isLandedCost` da
 {
   "ok": true,
   "kind": "read",
-  "data": "<Objek STT lengkap dengan items, supplier, invoice{id,invoiceNumber,status,grandTotal}, pur>"
+  "data": "<Objek STT lengkap dengan items (tiap baris dengan landedAllocations: biaya perolehan yang >"
 }
 ```
 
-**Isi hasil:** Objek STT lengkap dengan items, supplier, invoice{id,invoiceNumber,status,grandTotal}, purchaseOrder, user.
+**Isi hasil:** Objek STT lengkap dengan items (tiap baris dengan landedAllocations: biaya perolehan yang diterima baris itu dari Invoice pembelian, termasuk yang dibatalkan: basis DPP/QTY, amount, isCancelled, revision.seq, purchaseInvoice{invoiceNumber,status,supplier}, purchaseInvoiceItem.itemName), supplier, invoice{id,invoiceNumber,status,grandTotal}, purchaseOrder, user.
 
 **Error umum**
 
@@ -727,7 +727,7 @@ PPN, PPh dan potongan item dilebur ke nilai baris. Hanya baris `isLandedCost` da
 
 ### pi_get
 
-**Ringkasan:** Detail satu Invoice Pembelian: pemasok, baris (dengan STT asal per baris), alokasi pembayaran, aplikasi uang muka vendor, ringkasan three-way match PO-STT-faktur, dan riwayat revisi harga.
+**Ringkasan:** Detail satu Invoice Pembelian: pemasok, baris (dengan STT asal per baris), alokasi pembayaran, aplikasi uang muka vendor, ringkasan three-way match PO-STT-faktur, riwayat revisi harga, dan alokasi biaya perolehan ke baris STT (termasuk STT Supplier lain).
 
 - **Risk / tier:** `read` / Auto
 - **Roles & izin:** Admin, Accountant, StaffProduksi (modul `purchase_invoice` / `view`)
@@ -761,7 +761,7 @@ PPN, PPh dan potongan item dilebur ke nilai baris. Hanya baris `isLandedCost` da
 }
 ```
 
-**Isi hasil:** PI + items(goodsReceiptItem), depositApplications, paymentAllocations, match (ringkasan three-way match, bisa null), revisions (riwayat revisi harga urut seq: reason, totalDelta, lines, status Active/Cancelled, isLegacy, journalEntry.entryNumber, user.fullName).
+**Isi hasil:** PI + items(goodsReceiptItem), depositApplications, paymentAllocations, match (ringkasan three-way match, bisa null), revisions (riwayat revisi harga urut seq: reason, totalDelta, lines, status Active/Cancelled, isLegacy, journalEntry.entryNumber, user.fullName), landedAllocations (alokasi biaya perolehan per baris Invoice dan baris STT tujuan, termasuk yang dibatalkan: basis DPP/QTY, basisValue, amount, isCancelled, revision.seq bila dari revisi, goodsReceiptItem{itemName,quantity,unit,goodsReceipt{sttNumber,date,supplier}}).
 
 **Error umum**
 

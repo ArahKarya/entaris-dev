@@ -123,6 +123,16 @@ router.get('/:id', async (req, res) => {
             warehouse: true,
             stockMovement: true,
             purchaseOrderItem: true,
+            // Landed cost this line takes from purchase invoices (E5-R14), cancelled ones included, oldest first.
+            landedAllocations: {
+              select: {
+                id: true, basis: true, amount: true, isCancelled: true, createdAt: true,
+                revision: { select: { seq: true } },
+                purchaseInvoiceItem: { select: { itemName: true } },
+                purchaseInvoice: { select: { id: true, invoiceNumber: true, status: true, date: true, supplier: { select: { id: true, name: true } } } },
+              },
+              orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
+            },
           },
         },
         supplier: true,
