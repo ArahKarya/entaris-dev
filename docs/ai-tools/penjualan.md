@@ -3813,7 +3813,7 @@ Tool `crm_*` (modul `crm`) membantu sales yang sibuk agar tidak ada prospek atau
 
 ### si_cancel
 
-**Ringkasan:** Membatalkan Invoice Penjualan: jurnal penjualan & HPP dibalik, stok dikembalikan, DO terkait dilepas. Ditolak bila masih punya retur aktif (batalkan returnya dulu), sudah lunas (kecuali Rp 0), punya alokasi pembayaran, atau alokasi uang muka aktif.
+**Ringkasan:** Membatalkan Invoice Penjualan: jurnal penjualan & HPP dibalik, stok dikembalikan, Surat Jalan terkait dilepas (bisa ditagih ulang), kecuali Surat Jalan yang dibuat dari invoice itu (/from-invoice) yang ikut dibatalkan. Ditolak bila masih punya retur aktif (batalkan returnya dulu), sudah lunas (kecuali Rp 0), punya alokasi pembayaran, atau alokasi uang muka aktif.
 
 - **Risk / tier:** `critical` / Wajib-Approve
 - **Draft-capable:** tidak (efek langsung)
@@ -3879,7 +3879,7 @@ Tool `crm_*` (modul `crm`) membantu sales yang sibuk agar tidak ada prospek atau
 
 ### si_create
 
-**Ringkasan:** Membuat dan LANGSUNG memposting Invoice Penjualan (nomor SI otomatis): jurnal piutang/pendapatan/PPN/PPh, stok keluar untuk baris inventori (kecuali baris dari Surat Jalan), dan jurnal HPP. Tidak ada status draft.
+**Ringkasan:** Membuat dan LANGSUNG memposting Invoice Penjualan (nomor SI otomatis) dari Surat Jalan: jurnal piutang/pendapatan/PPN/PPh dan jurnal HPP dari nilai Surat Jalan. Baris barang wajib dari Surat Jalan, dan tiap Surat Jalan ditagih utuh. Tidak ada status draft.
 
 - **Risk / tier:** `critical` / Wajib-Approve
 - **Draft-capable:** tidak (efek langsung)
@@ -3954,7 +3954,7 @@ Tool `crm_*` (modul `crm`) membantu sales yang sibuk agar tidak ada prospek atau
 
 **Isi hasil:** SalesInvoice yang dibuat (invoiceNumber, status, items, customer, grandTotal).
 
-**Efek pembukuan/stok:** GL: DR 1.2.1 Piutang Usaha (grand total) [+ DR 1.5.4 PPh dibayar dimuka bila pphPct>0; akun 1.5.4 hilang = 400, tidak dilewati] / CR akun pendapatan per baris (4.1 Penjualan, 4.2 Pendapatan Jasa, atau akun item jasa/kustom) + CR PPN Keluaran. HPP: DR akun terpetakan COGS / CR Persediaan (WAC; baris dari DO: HPP = seluruh nilai mutasi Keluar SJ itu, berapa pun qty invoice-nya, juga untuk item nonaktif). Stok: pergerakan Keluar & stok turun; stok minus butuh allowNegativeStock+capability. Status Submitted (Paid bila grand total 0). DO terkait ditandai Invoiced.
+**Efek pembukuan/stok:** GL: DR 1.2.1 Piutang Usaha (grand total) [+ DR 1.5.4 PPh dibayar dimuka bila pphPct>0; akun 1.5.4 hilang = 400, tidak dilewati] / CR akun pendapatan per baris (4.1 Penjualan, 4.2 Pendapatan Jasa, atau akun item jasa/kustom) + CR PPN Keluaran. HPP: DR akun terpetakan COGS / CR Persediaan sebesar nilai mutasi Keluar Surat Jalan per baris (juga untuk item nonaktif); unitCostLoaded baris = HPP / qty. Tidak ada stok keluar di invoice (barang keluar lewat Surat Jalan). Status Submitted (Paid bila grand total 0). Surat Jalan yang ditagih ditandai Invoiced.
 
 **Teks konfirmasi:** Terbitkan Invoice Penjualan untuk pelanggan {partyId} tanggal {date} (jurnal & stok langsung diposting)?
 
@@ -3962,13 +3962,18 @@ Tool `crm_*` (modul `crm`) membantu sales yang sibuk agar tidak ada prospek atau
 
 - Tahun fiskal terbuka.
 - Pelanggan aktif.
-- Stok cukup (kecuali bypass).
+- Setiap Surat Jalan yang ditagih dimuat utuh: semua barisnya (termasuk baris non-persediaan seperti karung, harga boleh 0) dengan barang, qty, gudang, dan satuan yang sama. Untuk menagih sebagian, ubah Surat Jalan dulu (do_update) selama belum ditagih.
+- Surat Jalan milik Customer invoice dan bertanggal <= tanggal invoice.
 
 **Error umum**
 
 - 400: pelanggan tidak ditemukan/tidak aktif.
-- 400: stok tidak cukup.
 - 400: baris SJ sudah dibatalkan, sudah masuk invoice lain, atau sudah diganti edit SJ (dicek saat SJ dikunci; dua invoice atas satu SJ: yang kedua ditolak)
+- 400 DELIVERY_BILLING_INCOMPLETE: ada baris Surat Jalan yang tidak dimuat; muat semua barisnya atau ubah Surat Jalan dulu
+- 400 DELIVERY_BILLING_LINE_MISMATCH: barang, qty, gudang, atau satuan baris berbeda dari Surat Jalan, atau satu baris SJ dimuat dua kali
+- 400 DELIVERY_BILLING_CUSTOMER_MISMATCH: Surat Jalan milik Customer lain
+- 400 DELIVERY_BILLING_DATE_BEFORE_NOTE: tanggal invoice sebelum tanggal Surat Jalan
+- 400 DELIVERY_BILLING_NO_MOVEMENT: baris persediaan Surat Jalan tanpa pergerakan stok keluar aktif dari Surat Jalan itu (HPP tidak diketahui); hubungi akuntan
 - 409 STOCK_BUSY: surat jalan yang ditagih sedang dikunci transaksi lain (batal/edit SJ atau invoice lain) dan terjadi deadlock; coba lagi sebentar lagi
 - 400 PERIOD_LOCKED: tanggal dokumen pada atau sebelum tanggal kunci periode bulanan (period_lock_get); minta pemegang hak period.lock memundurkan kunci
 - 400 ACCOUNT_MAPPING_MISSING: peran COGS belum dipetakan di Akun Sistem (juga untuk invoice tanpa HPP); akun 1.5.4 hilang bila pphPct>0 juga ditolak
