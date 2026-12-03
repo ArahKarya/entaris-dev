@@ -115,7 +115,8 @@ export const INVOICE_HAS_ACTIVE_RETURNS = 'INVOICE_HAS_ACTIVE_RETURNS';
  * Cancel a sales invoice: cancel its JE, COGS JE and their -suffixed satellites (balances reversed per JE item account, so
  * per-item COGS sub-accounts are restored), reverse its own stock movements through the value
  * ledger (quantity and value; when goods of the item went out after them, a true-up against COGS,
- * E3-R8; delivery-order movements stay with the note), recompute party outstanding. Rejected with PERIOD_CLOSED when the invoice's fiscal year, or that of any journal
+ * E3-R8; delivery-order movements stay with the note, which goes back to unbilled, while a note
+ * made from the invoice is cancelled with it), recompute party outstanding. Rejected with PERIOD_CLOSED when the invoice's fiscal year, or that of any journal
  * it voids, is closed, and then with INVOICE_HAS_ACTIVE_RETURNS while a return is not cancelled.
  * `trail` (who and why) is stored on the voided journals. Caller owns the transaction.
  */
@@ -209,23 +210,47 @@ export async function cancelSalesInvoiceInTx(
   // auto-settle JVs, otherwise later stock-ins keep moving inventory value into HPP.
   await closeCogsBackfillForSalesInvoice(tx, invoice.id, trail);
 
-  // Release linked Delivery Orders back to Submitted state so they can be
-  // billed by another invoice. Their stock movements remain valid.
-  await tx.deliveryOrder.updateMany({
-    where: { invoiceId: invoice.id },
-    data: { invoiceId: null, invoicedAt: null },
-  });
-
-  // delivery_order_item_id is @unique: null it so a new invoice can bind the same DO.
-  // Lines are kept for the audit trail.
-  await tx.salesInvoiceItem.updateMany({
-    where: { salesInvoiceId: invoice.id, deliveryOrderItemId: { not: null } },
-    data: { deliveryOrderItemId: null },
-  });
+  await settleBilledDeliveryOrdersInTx(tx, invoice.id);
 
   await recalcPartyOutstanding(tx, invoice.partyId);
 
   return { id: invoice.id, status: 'Cancelled' };
+}
+
+/**
+ * The delivery notes of a cancelled sales invoice (locked by the caller). A note made afterwards
+ * from the invoice (`/from-invoice`, services/deliveryOrderFromInvoice.ts) points at the invoice's
+ * own Out movements, which the cancel has just reversed: billed again it would post no COGS for
+ * goods that are back in stock, so it is cancelled with the invoice and keeps its links (S-30).
+ * Only its status changes, with no stock or journal, so a note in a locked period is cancelled
+ * too (plan step 8 decision #8). Every other note goes back to Submitted, unbilled; its stock
+ * movements stay valid, and the invoice lines drop their link (delivery_order_item_id is @unique)
+ * so a new invoice can bill it. The lines themselves are kept for the audit trail.
+ */
+async function settleBilledDeliveryOrdersInTx(tx: Tx, invoiceId: string): Promise<void> {
+  const notes = await tx.deliveryOrder.findMany({
+    where: { invoiceId },
+    select: { id: true, items: { select: { stockMovement: { select: { referenceType: true, referenceId: true } } } } },
+  });
+  const fromInvoice = notes
+    .filter((n) => n.items.some((l) => l.stockMovement?.referenceType === 'SalesInvoice' && l.stockMovement.referenceId === invoiceId))
+    .map((n) => n.id);
+  if (fromInvoice.length > 0) {
+    await tx.deliveryOrder.updateMany({
+      where: { id: { in: fromInvoice }, status: { not: 'Cancelled' } },
+      data: { status: 'Cancelled', cancelledAt: new Date() },
+    });
+  }
+  const released = notes.map((n) => n.id).filter((id) => !fromInvoice.includes(id));
+  if (released.length === 0) return;
+  await tx.deliveryOrder.updateMany({
+    where: { id: { in: released } },
+    data: { invoiceId: null, invoicedAt: null },
+  });
+  await tx.salesInvoiceItem.updateMany({
+    where: { salesInvoiceId: invoiceId, deliveryOrderItem: { deliveryOrderId: { in: released } } },
+    data: { deliveryOrderItemId: null },
+  });
 }
 
 /**
