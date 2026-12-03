@@ -9703,6 +9703,8 @@
             "CustomerDeposit",
             "VendorRefund",
             "CustomerRefund",
+            "VendorDepositRefund",
+            "CustomerDepositRefund",
             "Transfer",
             "Expense",
             "JournalIn"
@@ -24476,7 +24478,7 @@
       "group": "Bank & Kas",
       "toolset": "kas-bank",
       "module": "payment",
-      "desc": "Membatalkan pembayaran Receive/Pay: alokasi dibalik (outstanding invoice dipulihkan, saldo awal pihak yang diambil sisa pembayaran dikembalikan ke sisinya), jurnal pembayaran dibatalkan (void) dan saldo akun dibalik persis per baris jurnalnya. Uang muka dan refund tidak bisa dibatalkan di sini (pakai endpoint uang muka; refund lewat jurnal koreksi manual).",
+      "desc": "Membatalkan pembayaran Receive/Pay: alokasi dibalik (outstanding invoice dipulihkan, saldo awal pihak yang diambil sisa pembayaran dikembalikan ke sisinya), jurnal pembayaran dibatalkan (void) dan saldo akun dibalik persis per baris jurnalnya. Uang muka, refund uang muka, dan refund tidak bisa dibatalkan di sini (uang muka dan refund uang muka lewat menu Uang Muka; refund lewat jurnal koreksi manual).",
       "risk": "critical",
       "roles": [
         "Admin",
@@ -24519,6 +24521,7 @@
       "errors": [
         "400: Pembayaran sudah dibatalkan",
         "400: Gunakan endpoint Uang Muka untuk membatalkan deposit",
+        "400 DEPOSIT_REFUND_USE_DEPOSIT_MODULE: pembayaran ini refund uang muka (VendorDepositRefund/CustomerDepositRefund); batalkan dari menu Uang Muka Supplier/Customer",
         "400: Refund belum mendukung cancel otomatis",
         "400 PERIOD_CLOSED: tahun buku tertutup, koreksi lewat jurnal manual di periode berjalan",
         "400 PERIOD_LOCKED: tanggal dokumen pada atau sebelum tanggal kunci periode bulanan (period_lock_get); minta pemegang hak period.lock memundurkan kunci",

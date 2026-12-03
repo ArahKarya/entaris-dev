@@ -2,7 +2,8 @@
  * Cash & bank ledger (GET /api/payments/ledger[/summary]): one row per cash movement, merged
  * server-side so it pages as a whole. Sources: every Payment, plus each journal line on a non-group
  * 1.1 account of a non-cancelled entry that is not "JV-PAY…" and not linked to a Payment.
- * Money in: Receive / CustomerDeposit / VendorRefund payments and cash debits; the rest is out.
+ * Money in: Receive / CustomerDeposit / VendorRefund / VendorDepositRefund payments and cash debits;
+ * the rest is out.
  * Journal kind: "Transfer" (pinbuk) when the entry has a cash line on the other side, else
  * "Expense" (credit) or "JournalIn" (debit). Read-only; SQL parameterized, ORDER BY whitelisted.
  */
@@ -17,8 +18,11 @@ export const JOURNAL_KINDS = ['Transfer', 'Expense', 'JournalIn'] as const;
 export const CASH_LEDGER_KINDS = [...Object.values(PaymentType), ...JOURNAL_KINDS] as const;
 export type CashLedgerKind = PaymentType | (typeof JOURNAL_KINDS)[number];
 
-/** Payment types that bring money into a cash/bank account. */
-export const INFLOW_PAYMENT_TYPES: readonly PaymentType[] = ['Receive', 'CustomerDeposit', 'VendorRefund'];
+/**
+ * Payment types that bring money into a cash/bank account. A Supplier paying a deposit back
+ * (VendorDepositRefund) is money in; a deposit paid back to a Customer (CustomerDepositRefund) is out.
+ */
+export const INFLOW_PAYMENT_TYPES: readonly PaymentType[] = ['Receive', 'CustomerDeposit', 'VendorRefund', 'VendorDepositRefund'];
 
 export const CASH_LEDGER_DIRECTIONS = ['in', 'out'] as const;
 export type CashDirection = (typeof CASH_LEDGER_DIRECTIONS)[number];

@@ -414,6 +414,8 @@
       "CustomerDeposit": "Customer Deposit",
       "VendorRefund": "Supplier refund",
       "CustomerRefund": "Customer refund",
+      "VendorDepositRefund": "Supplier deposit refund",
+      "CustomerDepositRefund": "Customer deposit refund",
       "Transfer": "Bank transfer",
       "Expense": "Cash out (journal)",
       "JournalIn": "Cash in (journal)"

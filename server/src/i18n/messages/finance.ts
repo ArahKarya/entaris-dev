@@ -127,6 +127,9 @@ export const FINANCE_MESSAGES: MessageDictionary = {
   "Gunakan endpoint Uang Muka Supplier untuk membatalkan deposit.": "Use the Supplier Deposit endpoint to cancel a deposit.",
   "Gunakan endpoint Uang Muka Customer untuk membatalkan deposit.": "Use the Customer Deposit endpoint to cancel a deposit.",
   "Refund belum mendukung cancel otomatis. Buat jurnal koreksi manual untuk membatalkan refund ini.": "Refunds cannot be cancelled automatically yet. Create a manual correcting journal to reverse this refund.",
+  // deposit settlement (E5-R6/R7, E4-R7/R8): a deposit refund Payment is cancelled from its deposit (routes/payments.ts)
+  "Refund Uang Muka Supplier dibatalkan dari menu Uang Muka Supplier.": "A Supplier deposit refund is cancelled from the Supplier Deposits menu.",
+  "Refund Uang Muka Customer dibatalkan dari menu Uang Muka Customer.": "A Customer deposit refund is cancelled from the Customer Deposits menu.",
   "Gagal membatalkan pembayaran.": "Failed to cancel the payment.",
   "Gagal mengambil data uang jaminan.": "Failed to load guarantee deposits.",
   "Gagal menghitung ringkasan uang jaminan.": "Failed to compute the guarantee deposit summary.",

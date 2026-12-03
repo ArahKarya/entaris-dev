@@ -780,7 +780,7 @@ Akun kas/bank yang valid = akun detail (non-grup) bernomor 1.1.x (Kas Kecil, BRI
 
 ### pay_cancel
 
-**Ringkasan:** Membatalkan pembayaran Receive/Pay: alokasi dibalik (outstanding invoice dipulihkan, saldo awal pihak yang diambil sisa pembayaran dikembalikan ke sisinya), jurnal pembayaran dibatalkan (void) dan saldo akun dibalik persis per baris jurnalnya. Uang muka dan refund tidak bisa dibatalkan di sini (pakai endpoint uang muka; refund lewat jurnal koreksi manual).
+**Ringkasan:** Membatalkan pembayaran Receive/Pay: alokasi dibalik (outstanding invoice dipulihkan, saldo awal pihak yang diambil sisa pembayaran dikembalikan ke sisinya), jurnal pembayaran dibatalkan (void) dan saldo akun dibalik persis per baris jurnalnya. Uang muka, refund uang muka, dan refund tidak bisa dibatalkan di sini (uang muka dan refund uang muka lewat menu Uang Muka; refund lewat jurnal koreksi manual).
 
 - **Risk / tier:** `critical` / Wajib-Approve
 - **Draft-capable:** tidak (efek langsung)
@@ -833,6 +833,7 @@ Akun kas/bank yang valid = akun detail (non-grup) bernomor 1.1.x (Kas Kecil, BRI
 
 - 400: Pembayaran sudah dibatalkan
 - 400: Gunakan endpoint Uang Muka untuk membatalkan deposit
+- 400 DEPOSIT_REFUND_USE_DEPOSIT_MODULE: pembayaran ini refund uang muka (VendorDepositRefund/CustomerDepositRefund); batalkan dari menu Uang Muka Supplier/Customer
 - 400: Refund belum mendukung cancel otomatis
 - 400 PERIOD_CLOSED: tahun buku tertutup, koreksi lewat jurnal manual di periode berjalan
 - 400 PERIOD_LOCKED: tanggal dokumen pada atau sebelum tanggal kunci periode bulanan (period_lock_get); minta pemegang hak period.lock memundurkan kunci
@@ -936,7 +937,7 @@ Akun kas/bank yang valid = akun detail (non-grup) bernomor 1.1.x (Kas Kecil, BRI
 | `page` | query | `number` | tidak | Halaman (default 1). |
 | `limit` | query | `number` | tidak | Per halaman (default 25, maksimum 500). |
 | `search` | query | `string` | tidak | Cari nomor/pihak/keterangan. |
-| `type` | query | enum: `Receive`, `Pay`, `VendorDeposit`, `CustomerDeposit`, `VendorRefund`, `CustomerRefund`, `Transfer`, `Expense`, `JournalIn` | tidak | Jenis transaksi (Transfer = pindah buku, Expense/JournalIn = dari jurnal). |
+| `type` | query | enum: `Receive`, `Pay`, `VendorDeposit`, `CustomerDeposit`, `VendorRefund`, `CustomerRefund`, `VendorDepositRefund`, `CustomerDepositRefund`, `Transfer`, `Expense`, `JournalIn` | tidak | Jenis transaksi (Transfer = pindah buku, Expense/JournalIn = dari jurnal). |
 | `direction` | query | enum: `in`, `out` | tidak | in = uang masuk; out = uang keluar. |
 | `status` | query | enum: `Draft`, `Submitted`, `Cancelled` | tidak | Status dokumen. |
 | `partyId` | query | `string` | tidak | ID pihak. |

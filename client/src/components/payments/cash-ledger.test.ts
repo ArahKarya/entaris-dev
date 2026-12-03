@@ -36,6 +36,8 @@ describe('kind labels', () => {
   it('labels every payment type and journal kind', () => {
     for (const k of [...PAYMENT_KINDS, ...JOURNAL_KINDS]) expect(KIND_LABEL[k]).toBeTruthy();
     expect(kindLabel('Transfer')).toBe('Pinbuk');
+    expect(kindLabel('VendorDepositRefund')).toBe('Refund Uang Muka Supplier');
+    expect(kindLabel('CustomerDepositRefund')).toBe('Refund Uang Muka Customer');
     expect(kindLabel('Unknown')).toBe('Unknown');
   });
 });
@@ -64,6 +66,8 @@ describe('cancelRoute', () => {
   it('sends deposits and journals to their own modules', () => {
     expect(cancelRoute({ source: 'payment', kind: 'VendorDeposit' })).toMatchObject({ kind: 'redirect', path: '/vendor-deposits' });
     expect(cancelRoute({ source: 'payment', kind: 'CustomerDeposit' })).toMatchObject({ kind: 'redirect', path: '/customer-deposits' });
+    expect(cancelRoute({ source: 'payment', kind: 'VendorDepositRefund' })).toMatchObject({ kind: 'redirect', path: '/vendor-deposits' });
+    expect(cancelRoute({ source: 'payment', kind: 'CustomerDepositRefund' })).toMatchObject({ kind: 'redirect', path: '/customer-deposits' });
     for (const kind of JOURNAL_KINDS) {
       expect(cancelRoute({ source: 'journal', kind })).toMatchObject({ kind: 'redirect', path: '/gl' });
     }
@@ -107,5 +111,14 @@ describe('toExportRows', () => {
       Masuk: '',
       Keluar: 750000,
     });
+  });
+
+  it('exports a deposit refund in the column of its server direction', () => {
+    const [vendor, customer] = toExportRows([
+      row({ kind: 'VendorDepositRefund', direction: 'in', amount: 400000 }),
+      row({ kind: 'CustomerDepositRefund', direction: 'out', amount: 250000 }),
+    ]);
+    expect(vendor).toMatchObject({ Tipe: 'Refund Uang Muka Supplier', Arah: 'Masuk', Masuk: 400000, Keluar: '' });
+    expect(customer).toMatchObject({ Tipe: 'Refund Uang Muka Customer', Arah: 'Keluar', Masuk: '', Keluar: 250000 });
   });
 });

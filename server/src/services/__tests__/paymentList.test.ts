@@ -52,7 +52,10 @@ describe('buildCashLedgerFilter', () => {
       expect(buildCashLedgerFilter({ type: kind }).ok).toBe(true);
     }
     expect(CASH_LEDGER_KINDS).toEqual(
-      expect.arrayContaining(['Receive', 'Pay', 'VendorDeposit', 'CustomerDeposit', 'VendorRefund', 'CustomerRefund', 'Transfer', 'Expense', 'JournalIn']),
+      expect.arrayContaining([
+        'Receive', 'Pay', 'VendorDeposit', 'CustomerDeposit', 'VendorRefund', 'CustomerRefund',
+        'VendorDepositRefund', 'CustomerDepositRefund', 'Transfer', 'Expense', 'JournalIn',
+      ]),
     );
   });
 
@@ -153,7 +156,12 @@ describe('cashLedgerOrderBySql', () => {
 
 describe('INFLOW_PAYMENT_TYPES', () => {
   it('lists the payment types that bring money in', () => {
-    expect([...INFLOW_PAYMENT_TYPES].sort()).toEqual(['CustomerDeposit', 'Receive', 'VendorRefund']);
+    expect([...INFLOW_PAYMENT_TYPES].sort()).toEqual(['CustomerDeposit', 'Receive', 'VendorDepositRefund', 'VendorRefund']);
+  });
+
+  it('counts a Supplier deposit paid back as money in and a Customer deposit paid back as money out', () => {
+    expect(INFLOW_PAYMENT_TYPES).toContain('VendorDepositRefund');
+    expect(INFLOW_PAYMENT_TYPES).not.toContain('CustomerDepositRefund');
   });
 });
 

@@ -25,6 +25,9 @@ import {
   summarizeCashLedgerQuery,
 } from '../services/paymentList';
 
+/** A deposit refund Payment is cancelled from its deposit module, not here (plan step 8 §2.6). */
+export const DEPOSIT_REFUND_USE_DEPOSIT_MODULE = 'DEPOSIT_REFUND_USE_DEPOSIT_MODULE';
+
 const router = Router();
 
 // GET /api/payments
@@ -199,6 +202,13 @@ router.post('/:id/cancel', requireCap('doc.cancel'), async (req: AuthRequest, re
       }
       if (payment.paymentType === 'CustomerDeposit') {
         throw new BusinessError('Gunakan endpoint Uang Muka Customer untuk membatalkan deposit.');
+      }
+      // A deposit refund is undone from its deposit (plan step 8 §2.6), like the deposit itself.
+      if (payment.paymentType === 'VendorDepositRefund') {
+        throw new BusinessError('Refund Uang Muka Supplier dibatalkan dari menu Uang Muka Supplier.', DEPOSIT_REFUND_USE_DEPOSIT_MODULE);
+      }
+      if (payment.paymentType === 'CustomerDepositRefund') {
+        throw new BusinessError('Refund Uang Muka Customer dibatalkan dari menu Uang Muka Customer.', DEPOSIT_REFUND_USE_DEPOSIT_MODULE);
       }
       if (payment.paymentType === 'VendorRefund' || payment.paymentType === 'CustomerRefund') {
         throw new BusinessError(

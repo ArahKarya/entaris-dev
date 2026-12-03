@@ -7,7 +7,15 @@ import { formatDate, toNumber } from '@/lib/format';
 import { getStatusLabel, type DocType } from '@/lib/status';
 import i18n from '@/i18n';
 
-export type PaymentKind = 'Receive' | 'Pay' | 'VendorDeposit' | 'CustomerDeposit' | 'VendorRefund' | 'CustomerRefund';
+export type PaymentKind =
+  | 'Receive'
+  | 'Pay'
+  | 'VendorDeposit'
+  | 'CustomerDeposit'
+  | 'VendorRefund'
+  | 'CustomerRefund'
+  | 'VendorDepositRefund'
+  | 'CustomerDepositRefund';
 export type JournalKind = 'Transfer' | 'Expense' | 'JournalIn';
 export type CashLedgerKind = PaymentKind | JournalKind;
 export type CashDirection = 'in' | 'out';
@@ -52,6 +60,8 @@ const ALL_KINDS: readonly CashLedgerKind[] = [
   'CustomerDeposit',
   'VendorRefund',
   'CustomerRefund',
+  'VendorDepositRefund',
+  'CustomerDepositRefund',
   'Transfer',
   'Expense',
   'JournalIn',
@@ -72,6 +82,8 @@ export const PAYMENT_KINDS: readonly PaymentKind[] = [
   'CustomerDeposit',
   'VendorRefund',
   'CustomerRefund',
+  'VendorDepositRefund',
+  'CustomerDepositRefund',
 ];
 export const JOURNAL_KINDS: readonly JournalKind[] = ['Transfer', 'Expense', 'JournalIn'];
 
@@ -97,7 +109,8 @@ export type CancelRoute =
   | { kind: 'redirect'; path: string; label: string; message: string };
 
 export function cancelRoute(row: Pick<CashLedgerRow, 'source' | 'kind'>): CancelRoute {
-  if (row.kind === 'VendorDeposit') {
+  // A deposit refund is cancelled with its deposit, in the deposit module (the server refuses it here).
+  if (row.kind === 'VendorDeposit' || row.kind === 'VendorDepositRefund') {
     return {
       kind: 'redirect',
       path: '/vendor-deposits',
@@ -105,7 +118,7 @@ export function cancelRoute(row: Pick<CashLedgerRow, 'source' | 'kind'>): Cancel
       message: i18n.t('finance:cashLedger.cancel.vendorDepositMessage'),
     };
   }
-  if (row.kind === 'CustomerDeposit') {
+  if (row.kind === 'CustomerDeposit' || row.kind === 'CustomerDepositRefund') {
     return {
       kind: 'redirect',
       path: '/customer-deposits',
