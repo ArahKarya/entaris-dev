@@ -913,6 +913,12 @@ model Payment {
   customerDepositApplications CustomerDepositApplication[] @relation("CustomerDepositApplications")
   // The purchase return whose Supplier credit this VendorDeposit holds (services/vendorCredit.ts).
   purchaseReturnCredit        PurchaseReturn?              @relation("PurchaseReturnCredit")
+  /// The Payment this one derives from (plan step 8 §2.6), read by paymentType: a deposit refund ->
+  /// its deposit (CHECK: required), a VendorRefund/CustomerRefund -> the payment it refunds, a
+  /// VendorDeposit/CustomerDeposit overpayment credit -> its Pay/Receive. NO ACTION on delete.
+  sourcePaymentId             String?                      @map("source_payment_id")
+  sourcePayment               Payment?                     @relation("PaymentSource", fields: [sourcePaymentId], references: [id], onDelete: NoAction)
+  derivedPayments             Payment[]                    @relation("PaymentSource")
   journalEntryId              String?                      @unique @map("journal_entry_id")
   journalEntry                JournalEntry?                @relation(fields: [journalEntryId], references: [id])
   // Optional: kalau pembayaran ini uang muka (CustomerDeposit) untuk SO tertentu.
@@ -937,6 +943,7 @@ model Payment {
   @@index([date])
   @@index([fiscalYearId])
   @@index([proformaInvoiceId])
+  @@index([sourcePaymentId])
   @@map("payments")
 }
 
@@ -1299,6 +1306,9 @@ enum PaymentType {
   CustomerDeposit
   VendorRefund
   CustomerRefund
+  /// Deposit refunds as Payment rows (plan step 8 §2.6); source_payment_id names the deposit.
+  VendorDepositRefund
+  CustomerDepositRefund
 }
 
 enum UserRole {
