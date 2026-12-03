@@ -36,9 +36,11 @@ export const ACCOUNT_GROUP = 'ACCOUNT_GROUP';
 export const ACCOUNT_INACTIVE = 'ACCOUNT_INACTIVE';
 export const ACCOUNT_ROOT_TYPE = 'ACCOUNT_ROOT_TYPE';
 export const ACCOUNT_CONTROL = 'ACCOUNT_CONTROL';
+export const ACCOUNT_ROLE_REQUIRED = 'ACCOUNT_ROLE_REQUIRED';
 
 /** Indonesian names for the error message (each has an exact i18n entry). */
 const KIND_LABELS: Partial<Record<RestrictedKind, string>> = {
+  CASH: 'Kas & Bank',
   AR: 'Piutang Usaha',
   AP: 'Hutang Usaha',
   VENDOR_DEPOSIT: 'Uang Muka Supplier',
@@ -64,6 +66,17 @@ export interface PostableRule {
    * mapping counts, not one an account held before a remap. Every other check still applies.
    */
   allowRoles?: readonly SystemAccountRole[];
+  /**
+   * Like allowRoles, for an account the chart names but no role maps: an account with one of these
+   * numbers passes even when its root type is not in rootTypes (WITHHELD_TAX_ACCOUNT_NUMBER).
+   */
+  allowAccountNumbers?: readonly string[];
+  /**
+   * The account must be mapped to one of these roles now (CASH for a cash or bank account), matched
+   * by account id, never by number prefix. Refused with ACCOUNT_ROLE_REQUIRED. Every other check
+   * still applies.
+   */
+  requireRoles?: readonly SystemAccountRole[];
   /** true allows every control and alsoRestrict account; a list allows only those kinds. Default false. */
   allowControl?: boolean | readonly RestrictedKind[];
   /** Extra roles treated like control accounts for this rule, e.g. TAX_ACCOUNT_ROLES for manual journals. */
@@ -209,6 +222,86 @@ export const PURCHASE_LINE_RULE: PostableRule = {
   outsideGroupOf: { role: 'INVENTORY', code: PURCHASE_LINE_INVENTORY },
 };
 
+/**
+ * The withheld income tax account (PPh 23 Penjualan). It has no role yet: the sales invoice posts
+ * to it by number (services/salesInvoiceSubmit.ts), so the rules that accept it name it the same way.
+ */
+export const WITHHELD_TAX_ACCOUNT_NUMBER = '1.5.4';
+
+/**
+ * The revenue account of a sales invoice line and of a service item (E4-R11, plan step 8 §2.9): an
+ * active detail revenue account, never a control or tax account. GET /api/coa/flat?rule=sales_line
+ * lists the accounts it accepts.
+ */
+export const SALES_LINE_RULE: PostableRule = {
+  label: 'Akun pendapatan baris penjualan',
+  rootTypes: ['REVENUE'],
+  allowControl: false,
+  alsoRestrict: TAX_ACCOUNT_ROLES,
+  controlHint: 'Pilih akun pendapatan.',
+};
+
+/**
+ * A split line of a payment (E5-R4, owner decision #11): an account mapped to CASH (by id, not by
+ * number prefix) or an active detail expense or revenue account. Never a control account
+ * (receivable, payable, deposits, GRNI, inventory, item inventory) nor a tax account. The caller
+ * checks that at least one split is a cash account. GET /api/coa/flat?rule=payment_split lists the
+ * accounts it accepts.
+ */
+export const PAYMENT_SPLIT_RULE: PostableRule = {
+  label: 'Akun split pembayaran',
+  rootTypes: ['EXPENSE', 'REVENUE'],
+  allowRoles: ['CASH'],
+  allowControl: false,
+  alsoRestrict: TAX_ACCOUNT_ROLES,
+  controlHint: 'Gunakan modul Pembayaran atau Uang Muka untuk akun kontrol; akun pajak belum boleh di split.',
+};
+
+/**
+ * PAYMENT_SPLIT_RULE plus the withheld income tax account, for the debit splits of a Receive only:
+ * the income tax a Customer withholds when paying (PPh 23). Pass it per account through lineRules.
+ */
+export const PAYMENT_SPLIT_RECEIVE_DEBIT_RULE: PostableRule = {
+  ...PAYMENT_SPLIT_RULE,
+  allowAccountNumbers: [WITHHELD_TAX_ACCOUNT_NUMBER],
+};
+
+const CASH_BOOK_CONTROL_HINT = 'Buku Kas tidak boleh memakai akun kontrol; gunakan modul Pembayaran, Uang Muka, atau Persediaan.';
+const CASH_BOOK_NO_TAX_RIGHT_HINT = 'Buku Kas tidak boleh memakai akun kontrol; akun pajak butuh hak Jurnal ke akun kontrol (journal.control).';
+
+/**
+ * The counter account of a cash book row (E7-R7, owner decision #28). Like manualJournalRule, except
+ * that control accounts are refused whatever the poster's rights; tax accounts still need
+ * journal.control. GET /api/coa/flat?rule=cash_book lists the accounts it accepts for the caller.
+ */
+export function cashBookRule(canControl: boolean): PostableRule {
+  return {
+    label: 'Akun Buku Kas',
+    allowControl: canControl ? TAX_ACCOUNT_ROLES : false,
+    alsoRestrict: TAX_ACCOUNT_ROLES,
+    controlHint: canControl ? CASH_BOOK_CONTROL_HINT : CASH_BOOK_NO_TAX_RIGHT_HINT,
+  };
+}
+
+/**
+ * The GA vehicle service journal (E7-R6): debit an active detail expense account, credit an account
+ * mapped to CASH (by id). Neither side takes a control or tax account.
+ */
+export const GA_VEHICLE_RULE = {
+  debit: {
+    label: 'Akun beban kendaraan',
+    rootTypes: ['EXPENSE'],
+    allowControl: false,
+    alsoRestrict: TAX_ACCOUNT_ROLES,
+  },
+  credit: {
+    label: 'Akun sumber dana kendaraan',
+    requireRoles: ['CASH'],
+    allowControl: false,
+    alsoRestrict: TAX_ACCOUNT_ROLES,
+  },
+} as const satisfies Record<'debit' | 'credit', PostableRule>;
+
 /** System journals whose accounts are all chosen by code (year-end close, reclass target side). Not the cash book or payment requests. */
 export const DOCUMENT_RULE: PostableRule = { label: 'Akun posting', allowControl: true };
 
@@ -278,7 +371,8 @@ function controlAllowed(kind: RestrictedKind, allow: PostableRule['allowControl'
 /**
  * Why the account cannot be posted under the rule, or null. `restricted` = its kinds from the
  * control map; the account is postable only when the rule allows every one of them. `mappedRoles` =
- * the roles the account is mapped to now, read only for rule.allowRoles (loadAllowedRoleAccounts).
+ * the roles the account is mapped to now, read only for rule.allowRoles and rule.requireRoles
+ * (loadAllowedRoleAccounts).
  */
 export function postableAccountProblem(
   acc: AccountLite | null,
@@ -295,11 +389,19 @@ export function postableAccountProblem(
   if (!acc.isActive && !rule.allowGroupOrInactive) {
     return { code: ACCOUNT_INACTIVE, message: `${rule.label}: akun ${acc.accountNumber} ${acc.name} tidak aktif.` };
   }
-  const roleAllowed = rule.allowRoles?.some((role) => mappedRoles.includes(role)) ?? false;
+  const roleAllowed = (rule.allowRoles?.some((role) => mappedRoles.includes(role)) ?? false)
+    || (rule.allowAccountNumbers?.includes(acc.accountNumber) ?? false);
   if (rule.rootTypes && !rule.rootTypes.includes(acc.rootType) && !roleAllowed) {
     return {
       code: ACCOUNT_ROOT_TYPE,
       message: `${rule.label}: akun ${acc.accountNumber} ${acc.name} bertipe ${acc.rootType}, seharusnya ${rule.rootTypes.join('/')}.`,
+    };
+  }
+  if (rule.requireRoles && !rule.requireRoles.some((role) => mappedRoles.includes(role))) {
+    const roleLabels = rule.requireRoles.map((role) => KIND_LABELS[role] ?? role).join('/');
+    return {
+      code: ACCOUNT_ROLE_REQUIRED,
+      message: `${rule.label}: akun ${acc.accountNumber} ${acc.name} tidak dipetakan sebagai akun ${roleLabels} di Akun Sistem.`,
     };
   }
   return restrictedKindProblem(acc, rule, restricted);
@@ -386,12 +488,12 @@ async function assertWithinGroup(tx: Tx, acc: AccountLite, rule: PostableRule): 
   }
 }
 
-/** Account id -> the roles of rule.allowRoles it is mapped to now (no former mapping). */
+/** Account id -> the roles of rule.allowRoles and rule.requireRoles it is mapped to now (no former mapping). */
 export async function loadAllowedRoleAccounts(
   tx: Tx,
   rules: readonly PostableRule[],
 ): Promise<Map<string, readonly string[]>> {
-  const roles = [...new Set(rules.flatMap((r) => r.allowRoles ?? []))];
+  const roles = [...new Set(rules.flatMap((r) => [...(r.allowRoles ?? []), ...(r.requireRoles ?? [])]))];
   const map = new Map<string, string[]>();
   if (roles.length === 0) return map;
   const mappings = await tx.systemAccountMapping.findMany({ where: { role: { in: roles } }, select: { role: true, accountId: true } });
