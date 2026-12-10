@@ -1,25 +1,49 @@
 import { Prisma } from '@prisma/client';
-import { generateDocumentNumber } from '../utils/documentNumber';
-import { getOpenFiscalYear } from '../utils/fiscalYear';
-import { updateBalancesForItems } from '../utils/accountBalance';
 import { BusinessError } from '../utils/errors';
 import { voidJournalInTx } from '../utils/journalCancel';
 import { mappedAccount } from './systemAccounts';
+import { can } from './permissionService';
+import { PR_MODULE } from './paymentRequestRules';
+import { postJournal } from './ledger/postJournal';
+import { GA_VEHICLE_RULE } from './ledger/accountGuard';
 
 /**
- * Post EAM vehicle service cost: DR expense (default 6.7) / CR cash-bank (mapped CASH) or the mapped AP account.
- * One journal per service log (unique journal_entry_id); imported logs (source != 'EAM') are
- * never posted because they are already in the GL.
+ * Post EAM vehicle service cost: DR expense (default 6.7) / CR an account mapped to CASH, through
+ * postJournal under GA_VEHICLE_RULE (E7-R6). One journal per service log (unique journal_entry_id);
+ * imported logs (source != 'EAM') are never posted because they are already in the GL, and a log
+ * billed on a purchase invoice is posted and cancelled only through the EAM bill queue
+ * (services/gaFinance.ts). Posting or cancelling here needs payment_request edit
+ * (assertCanPostVehicleJournal), the same right as the EAM bill queue.
  */
 
 export const DEFAULT_VEHICLE_EXPENSE_ACCOUNT = '6.7'; // Beban Pemeliharaan Kendaraan
 export const FUEL_EXPENSE_ACCOUNT = '6.3'; // Beban Bensin, Parkir, Tol Kendaraan
 
+export const GA_VEHICLE_JOURNAL_FORBIDDEN = 'GA_VEHICLE_JOURNAL_FORBIDDEN';
+export const GA_VEHICLE_LOG_INVOICED = 'GA_VEHICLE_LOG_INVOICED';
+
 export interface PostVehicleServiceJournalArgs {
   serviceLogId: string;
   accountId?: string | null; // akun beban (debit)
-  creditAccountId?: string | null; // akun kas/bank/hutang (kredit)
+  creditAccountId?: string | null; // akun kas/bank (kredit)
   userId: string;
+}
+
+/** Throws 403 unless the role may edit payment requests (copy of requireFinance, routes/paymentRequestEam.ts). */
+export async function assertCanPostVehicleJournal(roleKey: string | undefined): Promise<void> {
+  let allowed = false;
+  try {
+    allowed = !!roleKey && (await can(roleKey, PR_MODULE, 'edit'));
+  } catch {
+    // a failed permission lookup denies, as requireFinance does
+  }
+  if (!allowed) {
+    throw new BusinessError(
+      'Posting dan pembatalan jurnal servis kendaraan hanya untuk pemegang izin edit Pengajuan Dana.',
+      GA_VEHICLE_JOURNAL_FORBIDDEN,
+      403,
+    );
+  }
 }
 
 async function resolveAccountByNumber(tx: Prisma.TransactionClient, accountNumber: string) {
@@ -35,6 +59,27 @@ async function resolveAccountByNumber(tx: Prisma.TransactionClient, accountNumbe
   return acc;
 }
 
+/** Locks the service log row so two posts or a post and a cancel of one log run one after the other. */
+async function lockServiceLog(tx: Prisma.TransactionClient, serviceLogId: string): Promise<void> {
+  await tx.$queryRaw`SELECT id FROM ga_vehicle_service_logs WHERE id = ${serviceLogId} FOR UPDATE`;
+}
+
+/** Refuses a log billed on a purchase invoice: its journal is the invoice's, undone with the invoice. */
+async function assertNotInvoiced(
+  tx: Prisma.TransactionClient,
+  purchaseInvoiceId: string | null,
+): Promise<void> {
+  if (!purchaseInvoiceId) return;
+  const inv = await tx.purchaseInvoice.findUnique({
+    where: { id: purchaseInvoiceId },
+    select: { invoiceNumber: true },
+  });
+  throw new BusinessError(
+    `Service log ini ditagih lewat Invoice pembelian ${inv?.invoiceNumber ?? purchaseInvoiceId}. Posting dan pembatalannya lewat Pengajuan Dana → Tagihan EAM.`,
+    GA_VEHICLE_LOG_INVOICED,
+  );
+}
+
 /**
  * Membuat jurnal untuk sebuah service log. Dipanggil di dalam transaksi.
  * Mengembalikan JournalEntry yang dibuat.
@@ -43,6 +88,7 @@ export async function postVehicleServiceJournalInTx(
   tx: Prisma.TransactionClient,
   args: PostVehicleServiceJournalArgs,
 ) {
+  await lockServiceLog(tx, args.serviceLogId);
   const log = await tx.gaVehicleServiceLog.findUnique({
     where: { id: args.serviceLogId },
     include: {
@@ -51,6 +97,7 @@ export async function postVehicleServiceJournalInTx(
   });
   if (!log) throw new BusinessError('Service log tidak ditemukan.');
 
+  await assertNotInvoiced(tx, log.purchaseInvoiceId);
   if (log.journalEntryId) {
     throw new BusinessError(
       'Service log ini sudah memiliki jurnal. Batalkan jurnal lama sebelum posting ulang.',
@@ -62,101 +109,45 @@ export async function postVehicleServiceJournalInTx(
     );
   }
 
-  const biaya = log.biaya != null ? Number(log.biaya) : 0;
-  if (!(biaya > 0)) {
+  const biaya = log.biaya ?? new Prisma.Decimal(0);
+  if (!biaya.gt(0)) {
     throw new BusinessError('Biaya service harus lebih besar dari 0 untuk diposting ke jurnal.');
   }
 
-  // Akun beban (debit)
-  let debitAccountId = args.accountId ?? null;
-  if (!debitAccountId) {
-    const fallbackNumber =
-      log.jenisService === 'LAINNYA' ? DEFAULT_VEHICLE_EXPENSE_ACCOUNT : DEFAULT_VEHICLE_EXPENSE_ACCOUNT;
-    debitAccountId = (await resolveAccountByNumber(tx, fallbackNumber)).id;
-  }
-
-  // Akun kredit (sumber dana)
-  let creditAccountId = args.creditAccountId ?? null;
-  if (!creditAccountId) {
-    creditAccountId = (await mappedAccount(tx, 'CASH')).id;
-  }
-
+  const debitAccountId = args.accountId || (await resolveAccountByNumber(tx, DEFAULT_VEHICLE_EXPENSE_ACCOUNT)).id;
+  const creditAccountId = args.creditAccountId || (await mappedAccount(tx, 'CASH')).id;
   if (debitAccountId === creditAccountId) {
     throw new BusinessError('Akun beban dan akun sumber dana tidak boleh sama.');
   }
 
-  const [debitAcc, creditAcc] = await Promise.all([
-    tx.account.findUnique({
-      where: { id: debitAccountId },
-      select: { id: true, isGroup: true, accountNumber: true, name: true, rootType: true },
-    }),
-    tx.account.findUnique({
-      where: { id: creditAccountId },
-      select: { id: true, isGroup: true, accountNumber: true, name: true, rootType: true },
-    }),
-  ]);
-  if (!debitAcc || debitAcc.isGroup) throw new BusinessError('Akun beban tidak valid (harus akun detail).');
-  if (!creditAcc || creditAcc.isGroup) throw new BusinessError('Akun sumber dana tidak valid (harus akun detail).');
-
-  const parsedDate = new Date(log.tanggal);
-  const fiscalYear = await getOpenFiscalYear(tx, parsedDate);
-  const entryNumber = await generateDocumentNumber(tx, 'JV', parsedDate, fiscalYear.id);
-
   const plat = log.asset?.name ?? log.asset?.code ?? '-';
   const narration = `Biaya service kendaraan ${plat}: ${log.deskripsi}${log.bengkel ? ` (${log.bengkel})` : ''}`;
 
-  const journalEntry = await tx.journalEntry.create({
-    data: {
-      entryNumber,
-      date: parsedDate,
-      narration,
-      status: 'Submitted',
-      fiscalYearId: fiscalYear.id,
-      createdBy: args.userId,
-      submittedAt: new Date(),
-      items: {
-        create: [
-          { accountId: debitAcc.id, debit: biaya, credit: 0, description: narration },
-          { accountId: creditAcc.id, debit: 0, credit: biaya, description: narration },
-        ],
-      },
-    },
-    include: { items: true },
+  // Debit under GA_VEHICLE_RULE.debit (EXPENSE), credit under GA_VEHICLE_RULE.credit (mapped CASH).
+  const { journal } = await postJournal(tx, {
+    date: new Date(log.tanggal),
+    narration,
+    lines: [
+      { accountId: debitAccountId, debit: biaya, credit: 0, description: narration },
+      { accountId: creditAccountId, debit: 0, credit: biaya, description: narration },
+    ],
+    sourceType: 'SYSTEM_DOC',
+    createdBy: args.userId,
+    accountRule: GA_VEHICLE_RULE.debit,
+    lineRules: new Map([[creditAccountId, GA_VEHICLE_RULE.credit]]),
+    partyRule: 'strict',
   });
-
-  await tx.accountingLedgerEntry.createMany({
-    data: journalEntry.items.map((item) => ({
-      date: parsedDate,
-      accountId: item.accountId,
-      partyId: null,
-      debit: item.debit,
-      credit: item.credit,
-      referenceType: 'JournalEntry',
-      referenceId: journalEntry.id,
-      description: narration,
-      fiscalYearId: fiscalYear.id,
-    })),
-  });
-
-  await updateBalancesForItems(
-    tx,
-    journalEntry.items.map((i) => ({
-      accountId: i.accountId,
-      debit: Number(i.debit),
-      credit: Number(i.credit),
-    })),
-  );
 
   await tx.gaVehicleServiceLog.update({
     where: { id: log.id },
     data: {
-      journalEntryId: journalEntry.id,
-      accountId: debitAcc.id,
-      creditAccountId: creditAcc.id,
+      journalEntryId: journal.id,
+      accountId: debitAccountId,
+      creditAccountId,
     },
   });
 
-  return journalEntry;
+  return journal;
 }
 
 /**
@@ -168,11 +159,14 @@ export async function cancelVehicleServiceJournalInTx(
   tx: Prisma.TransactionClient,
   serviceLogId: string,
 ) {
+  await lockServiceLog(tx, serviceLogId);
   const log = await tx.gaVehicleServiceLog.findUnique({
     where: { id: serviceLogId },
-    select: { id: true, journalEntryId: true },
+    select: { id: true, journalEntryId: true, purchaseInvoiceId: true },
   });
   if (!log) throw new BusinessError('Service log tidak ditemukan.');
+  // Voiding the invoice's journal here would leave the invoice Submitted with its full outstanding (G-31).
+  await assertNotInvoiced(tx, log.purchaseInvoiceId);
   if (!log.journalEntryId) throw new BusinessError('Service log ini belum memiliki jurnal.');
 
   const entry = await tx.journalEntry.findUnique({

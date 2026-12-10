@@ -492,6 +492,9 @@ export const FINANCE_MESSAGES: MessageDictionary = {
   // GA vehicle (E7-R6): GA_VEHICLE_RULE
   "Akun beban kendaraan": "Vehicle expense account",
   "Akun sumber dana kendaraan": "Vehicle funding account",
+  // GA vehicle (E7-R6): services/gaVehicleServiceJournal.ts, routes/ga/vehicle.ts
+  "Posting dan pembatalan jurnal servis kendaraan hanya untuk pemegang izin edit Pengajuan Dana.": "Posting and cancelling a vehicle service journal requires edit rights on Payment Requests.",
+  "Service log ini ditagih lewat Invoice pembelian {0}. Posting dan pembatalannya lewat Pengajuan Dana → Tagihan EAM.": "This service log is billed on purchase Invoice {0}. Post and cancel it through Payment Requests → EAM Bills.",
   // cash book (E7-R7/R8): cashBookRule
   "Akun Buku Kas": "Cash book account",
   " Buku Kas tidak boleh memakai akun kontrol; gunakan modul Pembayaran, Uang Muka, atau Persediaan.": " The cash book cannot use control accounts; use the Payments, Deposits or Inventory module.",

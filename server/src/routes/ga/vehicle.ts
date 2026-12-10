@@ -11,7 +11,11 @@ import { z } from 'zod';
 import { prisma } from '../../lib/prisma';
 import { parseCategoryKind, resolveCategoryIds } from '../../services/gaCategoryKind';
 import { AuthRequest } from '../../middleware/auth';
-import { postVehicleServiceJournalInTx, cancelVehicleServiceJournalInTx } from '../../services/gaVehicleServiceJournal';
+import {
+  assertCanPostVehicleJournal,
+  cancelVehicleServiceJournalInTx,
+  postVehicleServiceJournalInTx,
+} from '../../services/gaVehicleServiceJournal';
 import {
   buildFleetRows,
   filterFleetRows,
@@ -80,6 +84,9 @@ const VehicleServiceLogSchema = z.object({
   accountId: z.string().uuid().optional().nullable(),
   creditAccountId: z.string().uuid().optional().nullable(),
 });
+
+// POST .../services/:sid/journal: both accounts optional (default 6.7 / the mapped CASH account).
+const VehicleServiceJournalSchema = VehicleServiceLogSchema.pick({ accountId: true, creditAccountId: true });
 
 const VehicleServiceRequestSchema = z.object({
   jenisService: z.enum(VEHICLE_SERVICE_TYPES),
@@ -369,6 +376,8 @@ router.post('/assets/:id/services', async (req: AuthRequest, res) => {
   }
 
   try {
+    // Checked before the log is written, so a refused posting leaves no log behind (E7-R6).
+    if (wantJournal) await assertCanPostVehicleJournal(req.user?.role);
     const created = await prisma.$transaction(async (tx) => {
       const log = await tx.gaVehicleServiceLog.create({
         data: {
@@ -414,8 +423,10 @@ router.post('/assets/:id/services', async (req: AuthRequest, res) => {
 
 // POST /ga/vehicle/assets/:id/services/:sid/journal — posting menyusul untuk log yang belum berjurnal
 router.post('/assets/:id/services/:sid/journal', async (req: AuthRequest, res) => {
-  const body = req.body ?? {};
+  const body = validateBody(VehicleServiceJournalSchema, req.body ?? {}, res);
+  if (!body) return;
   try {
+    await assertCanPostVehicleJournal(req.user?.role);
     const entry = await prisma.$transaction(async (tx) => {
       return postVehicleServiceJournalInTx(tx, {
         serviceLogId: String(req.params.sid),
@@ -433,6 +444,7 @@ router.post('/assets/:id/services/:sid/journal', async (req: AuthRequest, res) =
 // DELETE .../journal — batalkan jurnal service log (soft-cancel + lepas tautan)
 router.delete('/assets/:id/services/:sid/journal', async (req: AuthRequest, res) => {
   try {
+    await assertCanPostVehicleJournal(req.user?.role);
     const entry = await prisma.$transaction(async (tx) => {
       return cancelVehicleServiceJournalInTx(tx, String(req.params.sid));
     }, { timeout: 20000 });
