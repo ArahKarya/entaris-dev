@@ -1085,12 +1085,12 @@ Akun kas/bank yang valid = akun detail (non-grup) bernomor 1.1.x (Kas Kecil, BRI
 | `partyId` | body | `uuid` | ya | ID pelanggan/pemasok. |
 | `amount` | body | `number` | ya | Jumlah Rp > 0. |
 | `paymentType` | body | enum: `Receive`, `Pay`, `VendorDeposit`, `CustomerDeposit`, `VendorRefund`, `CustomerRefund` | ya | Receive \| Pay \| VendorDeposit \| CustomerDeposit \| VendorRefund \| CustomerRefund. |
-| `accountId` | body | `uuid` | ya | Akun kas/bank (harus akun kas 1.1.x bila tanpa splits). |
+| `accountId` | body | `uuid` | ya | Akun kas/bank: harus akun yang dipetakan sebagai Kas & Bank di Akun Sistem (dicocokkan per akun, bukan awalan nomor; 1.1.10 bukan akun kas walaupun 1.1.1 akun kas). Wajib juga saat memakai splits. |
 | `allocations` | body | `array<object>` | tidak | Alokasi manual ke invoice: { invoiceType (SalesInvoice\|PurchaseInvoice), invoiceId, amount }. Kosong = otomatis ke invoice terlama. |
 | `allocations[].invoiceType` | body | enum: `SalesInvoice`, `PurchaseInvoice` | ya |  |
 | `allocations[].invoiceId` | body | `uuid` | ya |  |
 | `allocations[].amount` | body | `number` | ya |  |
-| `splits` | body | `array<object>` | tidak | Pecahan multi-akun { accountId, amount, notes }; total harus sama dengan amount. |
+| `splits` | body | `array<object>` | tidak | Pecahan multi-akun { accountId, amount, notes } untuk Receive/Pay; total harus sama dengan amount. Akun split: akun Kas & Bank (dipetakan di Akun Sistem) atau akun beban/pendapatan detail aktif; minimal satu split akun Kas & Bank. Ditolak: akun kontrol (Piutang, Hutang, Uang Muka, Hutang Belum Ditagih, Persediaan), akun pajak, akun grup, akun nonaktif. Receive saja: boleh akun PPh 23 dipotong Customer (1.5.4). Pilih akun lewat coa_flat rule=payment_split (Pay) atau rule=payment_split_receive (Receive). |
 | `splits[].accountId` | body | `uuid` | ya |  |
 | `splits[].amount` | body | `number` | ya |  |
 | `splits[].notes` | body | `string` | tidak |  |
@@ -1142,7 +1142,9 @@ Akun kas/bank yang valid = akun detail (non-grup) bernomor 1.1.x (Kas Kecil, BRI
 **Error umum**
 
 - 400: Total split tidak sama dengan jumlah pembayaran
-- 400: Akun yang dipilih bukan akun kas/bank
+- 400 PAYMENT_ACCOUNT_NOT_CASH: Akun yang dipilih bukan akun kas/bank (accountId tidak dipetakan sebagai Kas & Bank di Akun Sistem)
+- 400 ACCOUNT_ROOT_TYPE / ACCOUNT_CONTROL / ACCOUNT_GROUP / ACCOUNT_INACTIVE / ACCOUNT_NOT_FOUND: akun split tidak boleh dipakai (bukan Kas & Bank atau beban/pendapatan detail aktif; akun kontrol, pajak, grup, nonaktif; 1.5.4 hanya di Receive)
+- 400 PAYMENT_SPLIT_NO_CASH: tidak ada split yang akun Kas & Bank
 - 400: Uang muka hanya dapat dibuat untuk Supplier
 - 400: Nilai refund melebihi alokasi pembayaran asal
 - 400 OPENING_DATE_MISMATCH: isOpeningBalance dengan date selain tanggal cut-over saldo awal

@@ -24342,7 +24342,7 @@
           "in": "body",
           "type": "uuid",
           "required": true,
-          "description": "Akun kas/bank (harus akun kas 1.1.x bila tanpa splits)."
+          "description": "Akun kas/bank: harus akun yang dipetakan sebagai Kas & Bank di Akun Sistem (dicocokkan per akun, bukan awalan nomor; 1.1.10 bukan akun kas walaupun 1.1.1 akun kas). Wajib juga saat memakai splits."
         },
         {
           "name": "allocations",
@@ -24400,7 +24400,7 @@
               "required": false
             }
           ],
-          "description": "Pecahan multi-akun { accountId, amount, notes }; total harus sama dengan amount."
+          "description": "Pecahan multi-akun { accountId, amount, notes } untuk Receive/Pay; total harus sama dengan amount. Akun split: akun Kas & Bank (dipetakan di Akun Sistem) atau akun beban/pendapatan detail aktif; minimal satu split akun Kas & Bank. Ditolak: akun kontrol (Piutang, Hutang, Uang Muka, Hutang Belum Ditagih, Persediaan), akun pajak, akun grup, akun nonaktif. Receive saja: boleh akun PPh 23 dipotong Customer (1.5.4). Pilih akun lewat coa_flat rule=payment_split (Pay) atau rule=payment_split_receive (Receive)."
         },
         {
           "name": "referenceNo",
@@ -24459,7 +24459,9 @@
       ],
       "errors": [
         "400: Total split tidak sama dengan jumlah pembayaran",
-        "400: Akun yang dipilih bukan akun kas/bank",
+        "400 PAYMENT_ACCOUNT_NOT_CASH: Akun yang dipilih bukan akun kas/bank (accountId tidak dipetakan sebagai Kas & Bank di Akun Sistem)",
+        "400 ACCOUNT_ROOT_TYPE / ACCOUNT_CONTROL / ACCOUNT_GROUP / ACCOUNT_INACTIVE / ACCOUNT_NOT_FOUND: akun split tidak boleh dipakai (bukan Kas & Bank atau beban/pendapatan detail aktif; akun kontrol, pajak, grup, nonaktif; 1.5.4 hanya di Receive)",
+        "400 PAYMENT_SPLIT_NO_CASH: tidak ada split yang akun Kas & Bank",
         "400: Uang muka hanya dapat dibuat untuk Supplier",
         "400: Nilai refund melebihi alokasi pembayaran asal",
         "400 OPENING_DATE_MISMATCH: isOpeningBalance dengan date selain tanggal cut-over saldo awal",
