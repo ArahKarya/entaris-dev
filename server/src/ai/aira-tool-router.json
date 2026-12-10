@@ -910,7 +910,7 @@
       "group": "EAM",
       "toolset": "aset-umum",
       "module": "ga_vehicle",
-      "desc": "Membatalkan (soft-cancel) jurnal log servis dan melepas tautannya sehingga log bisa diubah/diposting ulang.",
+      "desc": "Membatalkan (soft-cancel) jurnal log servis dan melepas tautannya sehingga log bisa diubah/diposting ulang. Log yang ditagih lewat Invoice pembelian dibatalkan lewat Tagihan EAM (eambill_cancel), bukan di sini.",
       "risk": "critical",
       "roles": [
         "Admin"
@@ -947,10 +947,13 @@
       "draftCapable": false,
       "postingEffect": "Void jurnal DR beban / CR kas-bank yang pernah diposting (reversal).",
       "confirm_template": "BATALKAN jurnal log servis {sid} kendaraan {id}. Setujui?",
+      "accessNote": "Posting/batal jurnal butuh izin payment_request edit (Keuangan); tanpa izin itu 403 GA_VEHICLE_JOURNAL_FORBIDDEN.",
       "related": [
         "ga_veh_post_service_journal"
       ],
       "errors": [
+        "403 GA_VEHICLE_JOURNAL_FORBIDDEN: tanpa izin payment_request edit",
+        "400 GA_VEHICLE_LOG_INVOICED: log ditagih lewat Invoice pembelian; batalkan lewat Tagihan EAM (eambill_cancel), yang ikut membatalkan Invoice-nya",
         "400 PERIOD_CLOSED: tahun buku tertutup, koreksi lewat jurnal manual di periode berjalan",
         "400 PERIOD_LOCKED: tanggal dokumen pada atau sebelum tanggal kunci periode bulanan (period_lock_get); minta pemegang hak period.lock memundurkan kunci"
       ],
@@ -20817,7 +20820,7 @@
           "in": "body",
           "type": "uuid",
           "required": false,
-          "description": "Akun kas/bank/hutang (kredit) — hanya bila postJournal."
+          "description": "Akun kas/bank yang dipetakan ke peran CASH di Akun Sistem (kredit) — hanya bila postJournal."
         }
       ],
       "output": {
@@ -20830,12 +20833,17 @@
       "level": 1,
       "phase": 1,
       "draftCapable": true,
-      "postingEffect": "Default: tidak ada GL (menunggu antrian Tagihan EAM). Bila postJournal=true: DR akun beban (default 6.7 Beban Pemeliharaan Kendaraan atau accountId) / CR Kas-Bank (default akun Kas terpetakan di Akun Sistem atau creditAccountId).",
+      "postingEffect": "Default: tidak ada GL (menunggu antrian Tagihan EAM). Bila postJournal=true (butuh izin payment_request edit, dicek sebelum log disimpan): DR akun beban EXPENSE (default 6.7 Beban Pemeliharaan Kendaraan atau accountId) / CR akun berperan CASH di Akun Sistem (default akun CASH pertama atau creditAccountId).",
       "confirm_template": "Catat servis {jenisService} kendaraan {id} tgl {tanggal}, biaya Rp {biaya}, posting jurnal: {postJournal}. Setujui?",
+      "accessNote": "Posting/batal jurnal butuh izin payment_request edit (Keuangan); tanpa izin itu 403 GA_VEHICLE_JOURNAL_FORBIDDEN.",
       "errors": [
         "400: Biaya harus > 0 untuk diposting ke jurnal",
         "400: Akun 6.7 tidak ditemukan di COA",
-        "400 ACCOUNT_MAPPING_MISSING: peran CASH belum dipetakan di Akun Sistem (bila creditAccountId kosong)"
+        "400 ACCOUNT_MAPPING_MISSING: peran CASH belum dipetakan di Akun Sistem (bila creditAccountId kosong)",
+        "403 GA_VEHICLE_JOURNAL_FORBIDDEN: postJournal=true tanpa izin payment_request edit; log tidak disimpan",
+        "400 ACCOUNT_ROOT_TYPE: akun debit bukan akun beban (EXPENSE)",
+        "400 ACCOUNT_ROLE_REQUIRED: akun kredit tidak dipetakan sebagai Kas & Bank (CASH) di Akun Sistem",
+        "400 PERIOD_CLOSED: tahun buku tanggal servis tertutup"
       ],
       "related": [
         "ga_veh_post_service_journal"
@@ -20846,7 +20854,7 @@
       "group": "EAM",
       "toolset": "aset-umum",
       "module": "ga_vehicle",
-      "desc": "Memposting jurnal biaya untuk log servis EAM yang belum berjurnal (1 log = maksimal 1 jurnal). Log historis (source IMPORT/WORK_ORDER) tidak boleh diposting.",
+      "desc": "Memposting jurnal biaya untuk log servis EAM yang belum berjurnal (1 log = maksimal 1 jurnal). Log historis (source IMPORT/WORK_ORDER) dan log yang ditagih lewat Invoice pembelian (Tagihan EAM) tidak boleh diposting.",
       "risk": "critical",
       "roles": [
         "Admin"
@@ -20877,14 +20885,14 @@
           "in": "body",
           "type": "string",
           "required": false,
-          "description": "Akun beban (debit); default 6.7."
+          "description": "Akun beban EXPENSE (debit); default 6.7."
         },
         {
           "name": "creditAccountId",
           "in": "body",
           "type": "string",
           "required": false,
-          "description": "Akun kas/bank (kredit); bila kosong dipakai akun CASH terpetakan di Akun Sistem."
+          "description": "Akun kas/bank berperan CASH di Akun Sistem (kredit); bila kosong dipakai akun CASH terpetakan."
         }
       ],
       "output": {
@@ -20897,12 +20905,18 @@
       "level": 2,
       "phase": 1,
       "draftCapable": false,
-      "postingEffect": "DR akun beban (default 6.7 Beban Pemeliharaan Kendaraan) / CR Kas-Bank (default akun Kas terpetakan di Akun Sistem) senilai biaya log. Jalur resmi pembayaran tetap lewat Pengajuan Pembayaran > Tagihan EAM.",
+      "postingEffect": "DR akun beban EXPENSE (default 6.7 Beban Pemeliharaan Kendaraan) / CR akun berperan CASH di Akun Sistem (default akun CASH terpetakan) senilai biaya log. Jalur resmi pembayaran tetap lewat Pengajuan Pembayaran > Tagihan EAM.",
       "confirm_template": "Posting jurnal biaya servis {sid} kendaraan {id}. Setujui?",
+      "accessNote": "Posting/batal jurnal butuh izin payment_request edit (Keuangan); tanpa izin itu 403 GA_VEHICLE_JOURNAL_FORBIDDEN.",
       "errors": [
+        "403 GA_VEHICLE_JOURNAL_FORBIDDEN: tanpa izin payment_request edit",
         "400: Service log sudah memiliki jurnal",
+        "400 GA_VEHICLE_LOG_INVOICED: log ditagih lewat Invoice pembelian; posting/batal lewat Tagihan EAM (eambill_pay/eambill_cancel)",
         "400: Service log bersumber IMPORT/WORK_ORDER tidak dapat diposting",
         "400: Biaya harus > 0",
+        "400 ACCOUNT_ROOT_TYPE: akun debit bukan akun beban (EXPENSE)",
+        "400 ACCOUNT_ROLE_REQUIRED: akun kredit tidak dipetakan sebagai Kas & Bank (CASH) di Akun Sistem",
+        "400 PERIOD_CLOSED: tahun buku tanggal servis tertutup",
         "400 PERIOD_LOCKED: tanggal dokumen pada atau sebelum tanggal kunci periode bulanan (period_lock_get); minta pemegang hak period.lock memundurkan kunci"
       ],
       "related": [
