@@ -54,6 +54,8 @@ const KIND_LABELS: Partial<Record<RestrictedKind, string>> = {
   FIXED_ASSET: 'Aset Tetap',
   PROJECT_GUARANTEE: 'Uang Jaminan Proyek',
   EMPLOYEE_ADVANCE: 'Uang Muka Karyawan',
+  SALES_RETURN: 'Retur Penjualan',
+  SALES_DISCOUNT: 'Diskon Penjualan',
 };
 
 export interface PostableRule {
@@ -230,15 +232,17 @@ export const WITHHELD_TAX_ACCOUNT_NUMBER = '1.5.4';
 
 /**
  * The revenue account of a sales invoice line and of a service item (E4-R11, plan step 8 §2.9): an
- * active detail revenue account, never a control or tax account. GET /api/coa/flat?rule=sales_line
- * lists the accounts it accepts.
+ * active detail revenue account, never a control or tax account, nor the contra-revenue accounts
+ * mapped to SALES_RETURN or SALES_DISCOUNT (a line credited there would understate gross sales and
+ * leave a credit on the returns or discount account). GET /api/coa/flat?rule=sales_line lists the
+ * accounts it accepts.
  */
 export const SALES_LINE_RULE: PostableRule = {
   label: 'Akun pendapatan baris penjualan',
   rootTypes: ['REVENUE'],
   allowControl: false,
-  alsoRestrict: TAX_ACCOUNT_ROLES,
-  controlHint: 'Pilih akun pendapatan.',
+  alsoRestrict: [...TAX_ACCOUNT_ROLES, 'SALES_RETURN', 'SALES_DISCOUNT'],
+  controlHint: 'Pilih akun pendapatan; retur dan diskon penjualan dicatat lewat Retur Penjualan dan potongan Invoice.',
 };
 
 /**
@@ -260,6 +264,7 @@ export const PAYMENT_SPLIT_RULE: PostableRule = {
 /**
  * PAYMENT_SPLIT_RULE plus the withheld income tax account, for the debit splits of a Receive only:
  * the income tax a Customer withholds when paying (PPh 23). Pass it per account through lineRules.
+ * GET /api/coa/flat?rule=payment_split_receive lists the accounts it accepts.
  */
 export const PAYMENT_SPLIT_RECEIVE_DEBIT_RULE: PostableRule = {
   ...PAYMENT_SPLIT_RULE,

@@ -13,7 +13,7 @@ import { planCreate, planUpdate } from '../services/coa/accountRules';
 import { accountIdsWithLedger, loadStructureFacts, lockAccounts } from '../services/coa/accountStructure';
 import { loadPartyRoleMap } from '../services/ledger/partyRules';
 import {
-  cashBookRule, listPostableAccountIds, PAYMENT_SPLIT_RULE, PURCHASE_LINE_RULE, SALES_LINE_RULE, type PostableRule,
+  cashBookRule, listPostableAccountIds, PAYMENT_SPLIT_RECEIVE_DEBIT_RULE, PAYMENT_SPLIT_RULE, PURCHASE_LINE_RULE, SALES_LINE_RULE, type PostableRule,
 } from '../services/ledger/accountGuard';
 import { currentPnlYear, currentProfit, pnlPeriodBalances } from '../services/coa/pnlPeriodBalances';
 import { businessToday } from '../utils/businessDate';
@@ -78,8 +78,11 @@ const LIST_RULES: Readonly<Record<string, PostableRule | ((canControl: boolean) 
   purchase_line: PURCHASE_LINE_RULE,
   // Sales invoice lines and service items (E4-R11).
   sales_line: SALES_LINE_RULE,
-  // Payment splits (E5-R4); the withheld tax account of a Receive debit split is not offered.
+  // Payment splits (E5-R4): the splits of a Pay, and any split that is not a Receive debit.
   payment_split: PAYMENT_SPLIT_RULE,
+  // The debit splits of a Receive (every Receive split): payment_split plus the withheld tax
+  // account 1.5.4, for the PPh 23 a Customer withholds when paying (owner decision #11).
+  payment_split_receive: PAYMENT_SPLIT_RECEIVE_DEBIT_RULE,
   // Cash book counter accounts (E7-R7): tax accounts only for a journal.control holder.
   cash_book: cashBookRule,
 };

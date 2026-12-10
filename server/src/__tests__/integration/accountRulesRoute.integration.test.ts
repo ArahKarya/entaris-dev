@@ -1,11 +1,14 @@
 /**
  * Integration test: the step 8 account rule pickers (plan §2.9, PR-8.F3) on a real chart.
- * GET /api/coa/flat?rule=sales_line|payment_split|cash_book lists exactly the accounts
- * SALES_LINE_RULE, PAYMENT_SPLIT_RULE and cashBookRule accept:
- * - sales_line: active detail revenue accounts, no group, expense or tax account;
+ * GET /api/coa/flat?rule=sales_line|payment_split|payment_split_receive|cash_book lists exactly the
+ * accounts SALES_LINE_RULE, PAYMENT_SPLIT_RULE, PAYMENT_SPLIT_RECEIVE_DEBIT_RULE and cashBookRule accept:
+ * - sales_line: active detail revenue accounts, no group, expense, tax or contra-revenue account
+ *   (SALES_RETURN, SALES_DISCOUNT);
  * - payment_split: accounts mapped to CASH (by id; an account that only shares a CASH account's
  *   number prefix is left out), expense and revenue accounts; no control, tax, liability or plain
  *   asset account, and not the withheld tax account 1.5.4 (accepted only on a Receive debit split);
+ * - payment_split_receive: payment_split plus 1.5.4, for the splits of a Receive
+ *   (PAYMENT_SPLIT_RECEIVE_DEBIT_RULE, owner decision #11);
  * - cash_book: no control account whatever the caller's rights; tax accounts only for a
  *   journal.control holder.
  * Every fixture lives in a rollback transaction. Account numbers carry the fixture year 2335.
@@ -92,17 +95,23 @@ async function roleIds(tx: Tx, roles: readonly string[]): Promise<Set<string>> {
 }
 
 d('GET /api/coa/flat step 8 account rule pickers (PR-8.F3)', () => {
-  it('sales_line: active detail revenue accounts only, never a tax account', async () => {
+  it('sales_line: active detail revenue accounts only, never a tax or contra-revenue account', async () => {
     await inTx(async (tx) => {
       const revenue = await account(tx, 'REVENUE');
       const revenueGroup = await account(tx, 'REVENUE', { isGroup: true });
       const expense = await account(tx, 'EXPENSE');
       const revenueAsTax = await account(tx, 'REVENUE', { role: 'TAX_OUTPUT' });
+      const salesReturn = await account(tx, 'REVENUE', { role: 'SALES_RETURN' });
+      const salesDiscount = await account(tx, 'REVENUE', { role: 'SALES_DISCOUNT' });
 
       const rows = await listed('sales_line');
       const ids = new Set(rows.map((a) => a.id));
       expect(ids.has(revenue.id)).toBe(true);
-      for (const id of [revenueGroup.id, expense.id, revenueAsTax.id]) expect(ids.has(id)).toBe(false);
+      for (const id of [revenueGroup.id, expense.id, revenueAsTax.id, salesReturn.id, salesDiscount.id]) expect(ids.has(id)).toBe(false);
+      // Every contra-revenue mapping is left out, the seed's own (4.3, 4.4) included.
+      const contra = await roleIds(tx, ['SALES_RETURN', 'SALES_DISCOUNT']);
+      expect(contra.size).toBeGreaterThanOrEqual(2);
+      expect(rows.filter((a) => contra.has(a.id))).toEqual([]);
       expect(rows.length).toBeGreaterThan(0);
       expect(rows.every((a) => a.rootType === 'REVENUE' && !a.isGroup && a.isActive)).toBe(true);
       const taxIds = await roleIds(tx, TAX_ACCOUNT_ROLES);
@@ -141,6 +150,30 @@ d('GET /api/coa/flat step 8 account rule pickers (PR-8.F3)', () => {
       // Every active detail CASH account the seed maps is offered.
       const activeCash = await tx.account.findMany({ where: { id: { in: [...cashIds] }, isActive: true, isGroup: false }, select: { id: true } });
       expect(activeCash.filter((a) => !ids.has(a.id))).toEqual([]);
+    });
+  });
+
+  it('payment_split_receive: payment_split plus the withheld tax account 1.5.4', async () => {
+    await inTx(async (tx) => {
+      // The seed creates 1.5.4; make sure it is there and active inside the rollback.
+      const existing = await tx.account.findFirst({ where: { accountNumber: WITHHELD_TAX_ACCOUNT_NUMBER }, select: { id: true } });
+      const withheld = existing
+        ? await tx.account.update({ where: { id: existing.id }, data: { isActive: true, isGroup: false }, select: { id: true } })
+        : await account(tx, 'ASSET', { number: WITHHELD_TAX_ACCOUNT_NUMBER });
+      const cash = await account(tx, 'ASSET', { role: 'CASH' });
+      const expense = await account(tx, 'EXPENSE');
+      const plainAsset = await account(tx, 'ASSET');
+      const expenseAsTax = await account(tx, 'EXPENSE', { role: 'TAX_INPUT' });
+
+      const base = new Set((await listed('payment_split')).map((a) => a.id));
+      const rows = await listed('payment_split_receive');
+      const ids = new Set(rows.map((a) => a.id));
+      expect(base.has(withheld.id)).toBe(false);
+      expect(ids.has(withheld.id)).toBe(true);
+      for (const id of [cash.id, expense.id]) expect(ids.has(id)).toBe(true);
+      for (const id of [plainAsset.id, expenseAsTax.id]) expect(ids.has(id)).toBe(false);
+      // Exactly the payment_split list plus 1.5.4.
+      expect([...ids].sort()).toEqual([...base, withheld.id].sort());
     });
   });
 
