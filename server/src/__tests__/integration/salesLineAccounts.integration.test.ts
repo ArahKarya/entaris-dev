@@ -11,7 +11,9 @@
  * - a service item on an expense account (saved before this rule): 400 ACCOUNT_ROOT_TYPE, and
  *   POST /service-items refuses the same account;
  * - a line on an active revenue account: CR that account 5.000.000, DR AR 5.000.000;
- * - an unknown account, an unknown service item: 400, no fallback to Penjualan;
+ * - an unknown account, an unknown service item (with or without an account on the line): 400,
+ *   no fallback to Penjualan;
+ * - biaya lain on a zero-amount line goes to SALES; an inactive SALES account: 400 ACCOUNT_INACTIVE;
  * - the sales discount account (contra revenue): 400 ACCOUNT_CONTROL, on a line and on a service item;
  * - a service item whose revenue account was deactivated after it was saved: 400 ACCOUNT_INACTIVE;
  * - lines without an account: a service to SERVICE_REVENUE, goods by name to SALES, as before.
@@ -192,6 +194,30 @@ d('sales invoice line accounts (E4-R11, PR-8.V1)', () => {
     await inTx(async (tx, w) => {
       await expectRefused(tx, w, await postInvoice(w, { itemType: 'service', accountId: MISSING_ID }), ACCOUNT_NOT_FOUND);
       await expectRefused(tx, w, await postInvoice(w, { itemType: 'service', serviceItemId: MISSING_ID }), SALES_LINE_SERVICE_NOT_FOUND);
+    });
+  });
+
+  it('an unknown service item is refused with its code even when the line also carries a valid account', async () => {
+    await inTx(async (tx, w) => {
+      const revenue = await account(tx, 'REVENUE', 'JASA-HAPUS');
+      const res = await postInvoice(w, { itemType: 'service', serviceItemId: MISSING_ID, accountId: revenue.id });
+      await expectRefused(tx, w, res, SALES_LINE_SERVICE_NOT_FOUND);
+      expect(res.body.error).toContain('Baris 1 (Baris uji)');
+    });
+  });
+
+  it('biaya lain of 100.000 on a zero-amount line is refused when it would go to an inactive SALES account', async () => {
+    await inTx(async (tx, w) => {
+      await tx.account.update({ where: { id: w.sales.id }, data: { isActive: false } });
+      const res = await callRoute(salesRouter, 'post', '/', {
+        userId: w.userId,
+        body: {
+          date: DAY, partyId: w.customer.id, biayaLain: 100_000,
+          items: [{ itemName: 'Jasa gratis', itemType: 'service', quantity: 1, rate: 0 }],
+        },
+      });
+      await expectRefused(tx, w, res, ACCOUNT_INACTIVE);
+      expect(res.body.error).toContain('Potongan/biaya lain');
     });
   });
 

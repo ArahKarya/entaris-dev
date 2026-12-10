@@ -105,14 +105,15 @@ export async function submitSalesInvoiceInTx(
       .toNumber();
 
     // An unknown account or service is refused, never replaced by Penjualan (E4-R11); every line
-    // account passes SALES_LINE_RULE below.
+    // account passes SALES_LINE_RULE below. The service is looked up even when the line also
+    // carries an account (the invoice modal sends both), so a deleted service is a coded 400.
     let lineAccountId = salesAccount.id;
-    if (item.accountId) {
-      lineAccountId = item.accountId;
-    } else if (item.serviceItemId) {
+    if (item.serviceItemId) {
       const svc = serviceItemMap.get(item.serviceItemId);
       if (!svc) throw new BusinessError(`Baris ${index + 1} (${item.itemName}): layanan tidak ditemukan.`, SALES_LINE_SERVICE_NOT_FOUND);
-      lineAccountId = svc.accountId;
+      lineAccountId = item.accountId || svc.accountId;
+    } else if (item.accountId) {
+      lineAccountId = item.accountId;
     } else if (item.itemType === 'service') {
       lineAccountId = serviceRevenueAccount.id;
     }
@@ -137,7 +138,24 @@ export async function submitSalesInvoiceInTx(
     });
   }
 
-  await assertSalesLineAccountsInTx(tx, resolvedItems);
+  // Revenue per account; potongan/biayaLain go to the largest one (SALES when no line amount is
+  // positive), chosen here so that account is checked with the lines before anything is written.
+  const revenueByAccount = new Map<string, Decimal>();
+  for (const ri of resolvedItems) {
+    const prev = revenueByAccount.get(ri.accountId) ?? new Decimal(0);
+    revenueByAccount.set(ri.accountId, prev.plus(new Decimal(ri.amount)));
+  }
+  const adjustmentAmount = new Decimal(body.biayaLain ?? 0).minus(new Decimal(body.potongan ?? 0));
+  let adjustmentAccountId: string | null = null;
+  if (!adjustmentAmount.isZero()) {
+    adjustmentAccountId = salesAccount.id;
+    let maxAmount = new Decimal(0);
+    for (const [accId, amt] of revenueByAccount) {
+      if (amt.greaterThan(maxAmount)) { maxAmount = amt; adjustmentAccountId = accId; }
+    }
+  }
+
+  await assertSalesLineAccountsInTx(tx, resolvedItems, adjustmentAccountId);
 
   // Goods leave only via Surat Jalan: every line with inventoryItemId must link to a submitted
   // deliveryOrderItemId (no double stock-out). Service / free-account lines need no link.
@@ -240,22 +258,10 @@ export async function submitSalesInvoiceInTx(
     include: { customer: true, items: true },
   });
 
-  // Build multi-account revenue JE.
-  const revenueByAccount = new Map<string, Decimal>();
-  for (const ri of resolvedItems) {
-    const prev = revenueByAccount.get(ri.accountId) ?? new Decimal(0);
-    revenueByAccount.set(ri.accountId, prev.plus(new Decimal(ri.amount)));
-  }
-  // potongan/biayaLain → allocate to the largest revenue account so JE balances.
-  const adjustmentAmount = new Decimal(body.biayaLain ?? 0).minus(new Decimal(body.potongan ?? 0));
-  if (!adjustmentAmount.isZero()) {
-    let primaryAccountId = salesAccount.id;
-    let maxAmount = new Decimal(0);
-    for (const [accId, amt] of revenueByAccount) {
-      if (amt.greaterThan(maxAmount)) { maxAmount = amt; primaryAccountId = accId; }
-    }
-    const prev = revenueByAccount.get(primaryAccountId) ?? new Decimal(0);
-    revenueByAccount.set(primaryAccountId, prev.plus(adjustmentAmount));
+  // Build multi-account revenue JE; potongan/biayaLain go to the account chosen above so it balances.
+  if (adjustmentAccountId) {
+    const prev = revenueByAccount.get(adjustmentAccountId) ?? new Decimal(0);
+    revenueByAccount.set(adjustmentAccountId, prev.plus(adjustmentAmount));
   }
 
   const creditJournalItems: Array<{ accountId: string; debit: number; credit: number; description: string }> = [];
@@ -442,22 +448,26 @@ export async function submitSalesInvoiceInTx(
 /**
  * Every revenue account the lines credit passes SALES_LINE_RULE (E4-R11), a service item's account
  * included: it was checked when the service was saved, but may have been deactivated or regrouped
- * since. Read without a row lock (accounts are locked last, plan step 8 §2.2). The message names
- * the first line that uses the refused account.
+ * since. The potongan/biayaLain account is checked too when no line uses it (SALES, when no line
+ * amount is positive). Read without a row lock (accounts are locked last, plan step 8 §2.2). The
+ * message names the first line that uses the refused account.
  */
 async function assertSalesLineAccountsInTx(
   tx: Tx,
   lines: ReadonlyArray<{ accountId: string; itemName: string }>,
+  adjustmentAccountId: string | null,
 ): Promise<void> {
   const checked = new Set<string>();
-  for (const [index, line] of lines.entries()) {
-    if (checked.has(line.accountId)) continue;
-    checked.add(line.accountId);
+  const targets = lines.map((line, index) => ({ accountId: line.accountId, label: `Baris ${index + 1} (${line.itemName})` }));
+  if (adjustmentAccountId) targets.push({ accountId: adjustmentAccountId, label: 'Potongan/biaya lain' });
+  for (const target of targets) {
+    if (checked.has(target.accountId)) continue;
+    checked.add(target.accountId);
     try {
-      await assertPostableAccount(tx, line.accountId, SALES_LINE_RULE);
+      await assertPostableAccount(tx, target.accountId, SALES_LINE_RULE);
     } catch (error) {
       if (!(error instanceof BusinessError)) throw error;
-      throw new BusinessError(`Baris ${index + 1} (${line.itemName}): ${error.message}`, error.code, error.status);
+      throw new BusinessError(`${target.label}: ${error.message}`, error.code, error.status);
     }
   }
 }
