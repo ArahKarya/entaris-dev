@@ -8,18 +8,25 @@ import {
   ACCOUNT_GROUP,
   ACCOUNT_INACTIVE,
   ACCOUNT_NOT_FOUND,
+  ACCOUNT_ROLE_REQUIRED,
   ACCOUNT_ROOT_TYPE,
   CONTROL_ACCOUNT_ROLES,
   DOCUMENT_RULE,
+  GA_VEHICLE_RULE,
   INVENTORY_ITEM,
   MANUAL_CONTROL_KINDS,
   OPENING_ACCOUNT_RULE,
+  PAYMENT_SPLIT_RECEIVE_DEBIT_RULE,
+  PAYMENT_SPLIT_RULE,
   PURCHASE_LINE_INVENTORY,
   PURCHASE_LINE_RULE,
+  SALES_LINE_RULE,
   TEMPLATE_RULE,
   TAX_ACCOUNT_ROLES,
+  WITHHELD_TAX_ACCOUNT_NUMBER,
   assertPostableAccount,
   assertPostableAccounts,
+  cashBookRule,
   isControlAccount,
   listPostableAccountIds,
   manualCancelRule,
@@ -401,6 +408,265 @@ describe('PURCHASE_LINE_RULE (E5-R10, decision #9)', () => {
     const cash = acc({ accountNumber: '1.1.1', name: 'Kas Kecil', rootType: 'ASSET' });
     expect(translateMessage(postableAccountProblem(cash, PURCHASE_LINE_RULE, null)!.message, 'en')).toBe(
       'Purchase Invoice line account: account 1.1.1 Kas Kecil is of type ASSET; expected EXPENSE.',
+    );
+  });
+});
+
+describe('step 8 account rules (plan §2.9): SALES_LINE, PAYMENT_SPLIT, cash book, GA vehicle', () => {
+  // A small chart: 1.1.1 and 1.1.2 are mapped to CASH; 1.1.10 only shares the 1.1.1 prefix. 1.5.4 is
+  // the withheld income tax account the chart names without a role.
+  const CHART: (AccountLite & { parentId: string | null })[] = [
+    { ...acc({ id: 'g11', accountNumber: '1.1', name: 'Kas dan Bank', rootType: 'ASSET', isGroup: true }), parentId: null },
+    { ...acc({ id: 'cash', accountNumber: '1.1.1', name: 'Petty Cash', rootType: 'ASSET' }), parentId: 'g11' },
+    { ...acc({ id: 'bank', accountNumber: '1.1.2', name: 'Bank BRI', rootType: 'ASSET' }), parentId: 'g11' },
+    { ...acc({ id: 'cash10', accountNumber: '1.1.10', name: 'Kas Proyek', rootType: 'ASSET' }), parentId: 'g11' },
+    { ...acc({ id: 'cashOff', accountNumber: '1.1.3', name: 'Bank Lama', rootType: 'ASSET', isActive: false }), parentId: 'g11' },
+    { ...acc({ id: 'ar', accountNumber: '1.2.1', name: 'Piutang Usaha', rootType: 'ASSET' }), parentId: null },
+    { ...acc({ id: 'vdep', accountNumber: '1.3.1', name: 'Uang Muka Supplier', rootType: 'ASSET' }), parentId: null },
+    { ...acc({ id: 'inv', accountNumber: '1.4.0', name: 'Persediaan (Umum)', rootType: 'ASSET' }), parentId: null },
+    { ...acc({ id: 'inv1', accountNumber: '1.4.1', name: 'Persediaan Gabah', rootType: 'ASSET' }), parentId: null },
+    { ...acc({ id: 'ppnIn', accountNumber: '1.5.3', name: 'PPN Masukan', rootType: 'ASSET' }), parentId: null },
+    { ...acc({ id: 'pph', accountNumber: '1.5.4', name: 'PPh 23 Penjualan', rootType: 'ASSET' }), parentId: null },
+    { ...acc({ id: 'ap', accountNumber: '2.1.1', name: 'Hutang Usaha', rootType: 'LIABILITY' }), parentId: null },
+    { ...acc({ id: 'grni', accountNumber: '2.1.2', name: 'Hutang Belum Tagih', rootType: 'LIABILITY' }), parentId: null },
+    { ...acc({ id: 'cdep', accountNumber: '2.1.5', name: 'Uang Muka Customer', rootType: 'LIABILITY' }), parentId: null },
+    { ...acc({ id: 'ppnOut', accountNumber: '2.2.1', name: 'PPN Keluaran', rootType: 'LIABILITY' }), parentId: null },
+    { ...acc({ id: 'loan', accountNumber: '2.3.1', name: 'Hutang Bank', rootType: 'LIABILITY' }), parentId: null },
+    { ...acc({ id: 'g4', accountNumber: '4', name: 'Pendapatan', rootType: 'REVENUE', isGroup: true }), parentId: null },
+    { ...acc({ id: 'rev', accountNumber: '4.1', name: 'Penjualan', rootType: 'REVENUE' }), parentId: 'g4' },
+    { ...acc({ id: 'revOff', accountNumber: '4.9', name: 'Penjualan Lama', rootType: 'REVENUE', isActive: false }), parentId: 'g4' },
+    // Contra-revenue accounts: refused on a sales line, accepted on a payment split (a discount
+    // granted when the Customer pays) and on the cash book.
+    { ...acc({ id: 'ret', accountNumber: '4.3', name: 'Retur Penjualan', rootType: 'REVENUE' }), parentId: 'g4' },
+    { ...acc({ id: 'disc', accountNumber: '4.4', name: 'Diskon Penjualan', rootType: 'REVENUE' }), parentId: 'g4' },
+    { ...acc({ id: 'other', accountNumber: '7.1', name: 'Pendapatan Lain', rootType: 'REVENUE' }), parentId: null },
+    { ...acc({ id: 'exp', accountNumber: '6.1', name: 'Beban Admin Bank', rootType: 'EXPENSE' }), parentId: null },
+    // An expense account mapped as input VAT: refused by every rule that restricts tax accounts.
+    { ...acc({ id: 'taxExp', accountNumber: '6.7', name: 'Beban PPN', rootType: 'EXPENSE' }), parentId: null },
+  ];
+  const MAPPINGS = [
+    { role: 'CASH', accountId: 'cash' },
+    { role: 'CASH', accountId: 'bank' },
+    { role: 'CASH', accountId: 'cashOff' },
+    { role: 'AR', accountId: 'ar' },
+    { role: 'AP', accountId: 'ap' },
+    { role: 'VENDOR_DEPOSIT', accountId: 'vdep' },
+    { role: 'CUSTOMER_DEPOSIT', accountId: 'cdep' },
+    { role: 'ACCRUED_PAYABLE', accountId: 'grni' },
+    { role: 'INVENTORY', accountId: 'inv' },
+    { role: 'TAX_INPUT', accountId: 'ppnIn' },
+    { role: 'TAX_INPUT', accountId: 'taxExp' },
+    { role: 'TAX_OUTPUT', accountId: 'ppnOut' },
+    { role: 'SALES', accountId: 'rev' },
+    { role: 'SALES_RETURN', accountId: 'ret' },
+    { role: 'SALES_DISCOUNT', accountId: 'disc' },
+  ];
+
+  function chartTx() {
+    return makeAutoTx({
+      'account.findMany': (args: any) => (args?.where?.id?.in ? CHART.filter((a) => args.where.id.in.includes(a.id)) : CHART),
+      'account.findUnique': (args: any) => CHART.find((a) => a.id === args.where.id) ?? null,
+      'systemAccountMapping.findMany': (args: any) => MAPPINGS.filter((m) => args.where.role.in.includes(m.role)),
+      'inventoryItem.findMany': () => [{ accountId: 'inv1' }],
+    });
+  }
+  async function codeFor(id: string, r: Parameters<typeof assertPostableAccount>[2]) {
+    const { tx: t } = chartTx();
+    return codeOf(assertPostableAccount(t, id, r));
+  }
+  async function listed(r: Parameters<typeof listPostableAccountIds>[1]) {
+    const { tx: t } = chartTx();
+    return [...(await listPostableAccountIds(t, r))].sort();
+  }
+
+  describe('SALES_LINE_RULE (E4-R11)', () => {
+    it.each([
+      ['6.1 expense', 'exp', ACCOUNT_ROOT_TYPE],
+      ['1.1.1 cash', 'cash', ACCOUNT_ROOT_TYPE],
+      ['2.2.1 output VAT', 'ppnOut', ACCOUNT_ROOT_TYPE],
+      ['4 group', 'g4', ACCOUNT_GROUP],
+      ['4.9 inactive', 'revOff', ACCOUNT_INACTIVE],
+      ['a missing account', 'nope', ACCOUNT_NOT_FOUND],
+    ])('refuses %s', async (_name, id, code) => {
+      expect(await codeFor(id, SALES_LINE_RULE)).toBe(code);
+    });
+
+    it('accepts active detail revenue accounts, the SALES account included; never a control or tax kind', async () => {
+      expect(await codeFor('rev', SALES_LINE_RULE)).toBeUndefined();
+      expect(await codeFor('other', SALES_LINE_RULE)).toBeUndefined();
+      const rev = acc({ accountNumber: '4.2', name: 'Pendapatan Jasa', rootType: 'REVENUE' });
+      expect(postableAccountProblem(rev, SALES_LINE_RULE, ['TAX_OUTPUT'])?.code).toBe(ACCOUNT_CONTROL);
+      expect(postableAccountProblem(rev, SALES_LINE_RULE, ['AR'])?.code).toBe(ACCOUNT_CONTROL);
+      expect(SALES_LINE_RULE.alsoRestrict).toEqual(TAX_ACCOUNT_ROLES);
+    });
+
+    // Plan §2.9 names no contra-revenue refusal, and the service item rule in use today
+    // (routes/serviceItems.ts SERVICE_REVENUE_RULE) accepts these accounts: a service item or a draft
+    // invoice line on 4.3 or 4.4 must keep saving once 8.V1 switches to this rule.
+    it('accepts the revenue accounts mapped to SALES_RETURN and SALES_DISCOUNT, like the service item rule today', async () => {
+      expect(await codeFor('ret', SALES_LINE_RULE)).toBeUndefined();
+      expect(await codeFor('disc', SALES_LINE_RULE)).toBeUndefined();
+    });
+
+    it('lists exactly the accounts the rule accepts (GET /coa/flat?rule=sales_line)', async () => {
+      expect(await listed(SALES_LINE_RULE)).toEqual(['disc', 'other', 'ret', 'rev']);
+    });
+  });
+
+  describe('PAYMENT_SPLIT_RULE (E5-R4, E4-R11 split, decision #11)', () => {
+    it.each([
+      ['1.2.1 receivable', 'ar', ACCOUNT_ROOT_TYPE],
+      ['2.1.1 payable', 'ap', ACCOUNT_ROOT_TYPE],
+      ['1.3.1 supplier deposit', 'vdep', ACCOUNT_ROOT_TYPE],
+      ['2.1.5 customer deposit', 'cdep', ACCOUNT_ROOT_TYPE],
+      ['2.1.2 GRNI', 'grni', ACCOUNT_ROOT_TYPE],
+      ['1.4.0 inventory', 'inv', ACCOUNT_ROOT_TYPE],
+      ['1.4.1 item inventory', 'inv1', ACCOUNT_ROOT_TYPE],
+      ['1.5.3 input VAT', 'ppnIn', ACCOUNT_ROOT_TYPE],
+      ['6.7 expense mapped as input VAT', 'taxExp', ACCOUNT_CONTROL],
+      ['1.5.4 withheld tax (outside a Receive debit)', 'pph', ACCOUNT_ROOT_TYPE],
+      ['1.1.10, which only shares the 1.1.1 prefix', 'cash10', ACCOUNT_ROOT_TYPE],
+      ['2.3.1 bank loan', 'loan', ACCOUNT_ROOT_TYPE],
+      ['1.1 group', 'g11', ACCOUNT_GROUP],
+      ['1.1.3 inactive cash', 'cashOff', ACCOUNT_INACTIVE],
+      ['4.9 inactive revenue', 'revOff', ACCOUNT_INACTIVE],
+    ])('refuses %s', async (_name, id, code) => {
+      expect(await codeFor(id, PAYMENT_SPLIT_RULE)).toBe(code);
+    });
+
+    it('accepts the accounts mapped to CASH (by id) and active detail expense or revenue accounts', async () => {
+      const { tx: t } = chartTx();
+      const map = await assertPostableAccounts(t, ['bank', 'cash', 'exp', 'rev', 'other'], PAYMENT_SPLIT_RULE);
+      expect([...map.keys()].sort()).toEqual(['bank', 'cash', 'exp', 'other', 'rev']);
+    });
+
+    it('a CASH account that is also a control kind is still refused', () => {
+      const bank = acc({ accountNumber: '1.1.2', name: 'Bank BRI', rootType: 'ASSET' });
+      expect(postableAccountProblem(bank, PAYMENT_SPLIT_RULE, null, ['CASH'])).toBeNull();
+      expect(postableAccountProblem(bank, PAYMENT_SPLIT_RULE, ['AR'], ['CASH'])?.code).toBe(ACCOUNT_CONTROL);
+      expect(postableAccountProblem(bank, PAYMENT_SPLIT_RULE, ['TAX_INPUT'], ['CASH'])?.code).toBe(ACCOUNT_CONTROL);
+    });
+
+    it('the Receive debit rule adds only 1.5.4, still active and detail; every other refusal stays', async () => {
+      expect(WITHHELD_TAX_ACCOUNT_NUMBER).toBe('1.5.4');
+      expect(await codeFor('pph', PAYMENT_SPLIT_RECEIVE_DEBIT_RULE)).toBeUndefined();
+      for (const id of ['ppnIn', 'cash10', 'ar', 'cdep', 'loan']) {
+        expect(await codeFor(id, PAYMENT_SPLIT_RECEIVE_DEBIT_RULE), id).toBe(await codeFor(id, PAYMENT_SPLIT_RULE));
+      }
+      const pph = acc({ accountNumber: '1.5.4', name: 'PPh 23 Penjualan', rootType: 'ASSET' });
+      expect(postableAccountProblem({ ...pph, isActive: false }, PAYMENT_SPLIT_RECEIVE_DEBIT_RULE, null)?.code).toBe(ACCOUNT_INACTIVE);
+      expect(postableAccountProblem({ ...pph, isGroup: true }, PAYMENT_SPLIT_RECEIVE_DEBIT_RULE, null)?.code).toBe(ACCOUNT_GROUP);
+      expect(postableAccountProblem(pph, PAYMENT_SPLIT_RECEIVE_DEBIT_RULE, ['TAX_INPUT'])?.code).toBe(ACCOUNT_CONTROL);
+    });
+
+    it('a caller gives the Receive debit lines their own rule through lineRules', async () => {
+      const { tx: t } = chartTx();
+      const lineRules = new Map([['pph', PAYMENT_SPLIT_RECEIVE_DEBIT_RULE]]);
+      const map = await assertPostableAccounts(t, ['bank', 'pph'], PAYMENT_SPLIT_RULE, { lineRules });
+      expect([...map.keys()].sort()).toEqual(['bank', 'pph']);
+      expect(await codeOf(assertPostableAccounts(chartTx().tx, ['bank', 'pph'], PAYMENT_SPLIT_RULE))).toBe(ACCOUNT_ROOT_TYPE);
+    });
+
+    it('lists exactly the accounts the rule accepts (GET /coa/flat?rule=payment_split), without 1.5.4', async () => {
+      expect(await listed(PAYMENT_SPLIT_RULE)).toEqual(['bank', 'cash', 'disc', 'exp', 'other', 'ret', 'rev']);
+      expect(await listed(PAYMENT_SPLIT_RECEIVE_DEBIT_RULE)).toEqual(['bank', 'cash', 'disc', 'exp', 'other', 'pph', 'ret', 'rev']);
+    });
+  });
+
+  describe('cashBookRule (E7-R7, decision #28)', () => {
+    const controls = ['ar', 'ap', 'vdep', 'cdep', 'grni', 'inv', 'inv1'];
+
+    it('refuses every control account, with or without journal.control', async () => {
+      for (const canControl of [false, true]) {
+        for (const id of controls) expect(await codeFor(id, cashBookRule(canControl)), `${id} ${canControl}`).toBe(ACCOUNT_CONTROL);
+      }
+      // The difference from a manual journal: journal.control opens AR there, never here.
+      expect(await codeFor('ar', manualJournalRule(true))).toBeUndefined();
+    });
+
+    it('tax accounts follow journal.control, as on a manual journal', async () => {
+      for (const id of ['ppnIn', 'ppnOut', 'taxExp']) {
+        expect(await codeFor(id, cashBookRule(false)), id).toBe(ACCOUNT_CONTROL);
+        expect(await codeFor(id, cashBookRule(true)), id).toBeUndefined();
+      }
+    });
+
+    it('accepts any other active detail account, whatever its root type', async () => {
+      for (const id of ['cash', 'bank', 'cash10', 'pph', 'loan', 'rev', 'exp']) {
+        expect(await codeFor(id, cashBookRule(false)), id).toBeUndefined();
+      }
+      expect(await codeFor('g11', cashBookRule(true))).toBe(ACCOUNT_GROUP);
+      expect(await codeFor('revOff', cashBookRule(true))).toBe(ACCOUNT_INACTIVE);
+    });
+
+    it('lists exactly the accounts the rule accepts (GET /coa/flat?rule=cash_book)', async () => {
+      const plain = ['bank', 'cash', 'cash10', 'disc', 'exp', 'loan', 'other', 'pph', 'ret', 'rev'];
+      expect(await listed(cashBookRule(false))).toEqual(plain);
+      expect(await listed(cashBookRule(true))).toEqual([...plain, 'ppnIn', 'ppnOut', 'taxExp'].sort());
+    });
+  });
+
+  describe('GA_VEHICLE_RULE (E7-R6)', () => {
+    it.each([
+      ['4.1 revenue', 'rev', ACCOUNT_ROOT_TYPE],
+      ['1.1.1 cash', 'cash', ACCOUNT_ROOT_TYPE],
+      ['6.7 expense mapped as input VAT', 'taxExp', ACCOUNT_CONTROL],
+      ['4 group', 'g4', ACCOUNT_GROUP],
+    ])('debit refuses %s', async (_name, id, code) => {
+      expect(await codeFor(id, GA_VEHICLE_RULE.debit)).toBe(code);
+    });
+
+    it.each([
+      ['1.1.10, which only shares the 1.1.1 prefix', 'cash10', ACCOUNT_ROLE_REQUIRED],
+      ['6.1 expense', 'exp', ACCOUNT_ROLE_REQUIRED],
+      ['1.2.1 receivable', 'ar', ACCOUNT_ROLE_REQUIRED],
+      ['1.1.3 inactive cash', 'cashOff', ACCOUNT_INACTIVE],
+      ['1.1 group', 'g11', ACCOUNT_GROUP],
+    ])('credit refuses %s', async (_name, id, code) => {
+      expect(await codeFor(id, GA_VEHICLE_RULE.credit)).toBe(code);
+    });
+
+    it('debit takes an active detail expense account, credit an account mapped to CASH', async () => {
+      expect(await codeFor('exp', GA_VEHICLE_RULE.debit)).toBeUndefined();
+      expect(await codeFor('cash', GA_VEHICLE_RULE.credit)).toBeUndefined();
+      expect(await codeFor('bank', GA_VEHICLE_RULE.credit)).toBeUndefined();
+      expect(await listed(GA_VEHICLE_RULE.credit)).toEqual(['bank', 'cash']);
+    });
+
+    it('requireRoles reads only the current mapping', () => {
+      const bank = acc({ accountNumber: '1.1.2', name: 'Bank BRI', rootType: 'ASSET' });
+      expect(postableAccountProblem(bank, GA_VEHICLE_RULE.credit, null, ['CASH'])).toBeNull();
+      expect(postableAccountProblem(bank, GA_VEHICLE_RULE.credit, null, [])?.code).toBe(ACCOUNT_ROLE_REQUIRED);
+      expect(postableAccountProblem(bank, GA_VEHICLE_RULE.credit, ['AR'], ['CASH'])?.code).toBe(ACCOUNT_CONTROL);
+    });
+  });
+
+  it('messages translate to English', () => {
+    const exp = acc({ accountNumber: '6.1', name: 'Beban Admin Bank' });
+    const ar = acc({ accountNumber: '1.2.1', name: 'Piutang Dagang', rootType: 'ASSET' });
+    const ppn = acc({ accountNumber: '1.5.3', name: 'PPN Masukan Impor', rootType: 'ASSET' });
+    const en = (p: ReturnType<typeof postableAccountProblem>) => translateMessage(p!.message, 'en');
+    expect(en(postableAccountProblem(exp, SALES_LINE_RULE, null))).toBe(
+      'Sales line revenue account: account 6.1 Beban Admin Bank is of type EXPENSE; expected REVENUE.',
+    );
+    const vatRev = acc({ accountNumber: '4.8', name: 'PPN Jual', rootType: 'REVENUE' });
+    expect(en(postableAccountProblem(vatRev, SALES_LINE_RULE, ['TAX_OUTPUT']))).toBe(
+      'Sales line revenue account: account 4.8 PPN Jual is a control account (Output VAT) and cannot be posted to directly. Choose a revenue account.',
+    );
+    expect(en(postableAccountProblem(ar, PAYMENT_SPLIT_RULE, null))).toBe(
+      'Payment split account: account 1.2.1 Piutang Dagang is of type ASSET; expected EXPENSE/REVENUE.',
+    );
+    expect(en(postableAccountProblem(ar, cashBookRule(true), ['AR']))).toBe(
+      'Cash book account: account 1.2.1 Piutang Dagang is a control account (Accounts Receivable) and cannot be posted to directly. The cash book cannot use control accounts; use the Payments, Deposits or Inventory module.',
+    );
+    expect(en(postableAccountProblem(ppn, cashBookRule(false), ['TAX_INPUT']))).toBe(
+      'Cash book account: account 1.5.3 PPN Masukan Impor is a control account (Input VAT) and cannot be posted to directly. The cash book cannot use control accounts; tax accounts require the Journal to control accounts right (journal.control).',
+    );
+    expect(en(postableAccountProblem(exp, GA_VEHICLE_RULE.credit, null))).toBe(
+      'Vehicle funding account: account 6.1 Beban Admin Bank is not mapped as a Cash & Bank account in System Accounts.',
+    );
+    expect(en(postableAccountProblem(ar, GA_VEHICLE_RULE.debit, null))).toBe(
+      'Vehicle expense account: account 1.2.1 Piutang Dagang is of type ASSET; expected EXPENSE.',
     );
   });
 });

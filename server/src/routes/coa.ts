@@ -12,7 +12,9 @@ import { systemAccountRenumberError } from '../utils/systemAccountGuard';
 import { planCreate, planUpdate } from '../services/coa/accountRules';
 import { accountIdsWithLedger, loadStructureFacts, lockAccounts } from '../services/coa/accountStructure';
 import { loadPartyRoleMap } from '../services/ledger/partyRules';
-import { listPostableAccountIds, PURCHASE_LINE_RULE, type PostableRule } from '../services/ledger/accountGuard';
+import {
+  cashBookRule, listPostableAccountIds, PAYMENT_SPLIT_RECEIVE_DEBIT_RULE, PAYMENT_SPLIT_RULE, PURCHASE_LINE_RULE, SALES_LINE_RULE, type PostableRule,
+} from '../services/ledger/accountGuard';
 import { currentPnlYear, currentProfit, pnlPeriodBalances } from '../services/coa/pnlPeriodBalances';
 import { businessToday } from '../utils/businessDate';
 import { hasCap } from '../services/permissionService';
@@ -67,20 +69,37 @@ router.get('/', async (req, res) => {
   }
 });
 
-/** Posting rules a picker can ask /flat to apply (?rule=...), so it offers only accounts the posting accepts. */
-const LIST_RULES: Readonly<Record<string, PostableRule>> = {
+/**
+ * Posting rules a picker can ask /flat to apply (?rule=...), so it offers only accounts the posting
+ * accepts. A function takes whether the caller holds journal.control.
+ */
+const LIST_RULES: Readonly<Record<string, PostableRule | ((canControl: boolean) => PostableRule)>> = {
   // Service / manual-name purchase invoice lines and biayaLain (E5-R10).
   purchase_line: PURCHASE_LINE_RULE,
+  // Sales invoice lines and service items (E4-R11).
+  sales_line: SALES_LINE_RULE,
+  // Payment splits (E5-R4): the splits of a Pay, and any split that is not a Receive debit.
+  payment_split: PAYMENT_SPLIT_RULE,
+  // The debit splits of a Receive (every Receive split): payment_split plus the withheld tax
+  // account 1.5.4, for the PPh 23 a Customer withholds when paying (owner decision #11).
+  payment_split_receive: PAYMENT_SPLIT_RECEIVE_DEBIT_RULE,
+  // Cash book counter accounts (E7-R7): tax accounts only for a journal.control holder.
+  cash_book: cashBookRule,
 };
 
-// GET /api/coa/flat — flat list (for dropdowns). ?rule=purchase_line keeps only the accounts that rule accepts.
-router.get('/flat', async (req, res) => {
+async function resolveListRule(req: AuthRequest, name: string): Promise<PostableRule> {
+  const rule = LIST_RULES[name];
+  return typeof rule === 'function' ? rule(await hasCap(req.user!.role, 'journal.control')) : rule;
+}
+
+// GET /api/coa/flat — flat list (for dropdowns). ?rule=<LIST_RULES key> keeps only the accounts that rule accepts.
+router.get('/flat', async (req: AuthRequest, res) => {
   try {
     const ruleName = typeof req.query.rule === 'string' ? req.query.rule : undefined;
     if (req.query.rule !== undefined && (ruleName === undefined || !Object.hasOwn(LIST_RULES, ruleName))) {
       return res.status(400).json({ error: 'Aturan daftar akun tidak dikenal.' });
     }
-    const allowedIds = ruleName ? await listPostableAccountIds(prisma, LIST_RULES[ruleName]) : null;
+    const allowedIds = ruleName ? await listPostableAccountIds(prisma, await resolveListRule(req, ruleName)) : null;
     const accounts = await prisma.account.findMany({
       where: { isActive: true },
       select: {
