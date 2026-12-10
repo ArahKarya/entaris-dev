@@ -247,7 +247,8 @@ export function InvoiceLineRow({
         <span className="text-sm font-medium tabular-nums text-foreground">{formatRupiah(lineAmount)}</span>
       </td>
       <td className="px-2 py-3 text-center">
-        {canRemove && (
+        {/* A Surat Jalan is billed whole: its lines leave only by unselecting the note in the picker. */}
+        {canRemove && !fromDO && (
           <Button
             variant="ghost"
             size="icon-sm"

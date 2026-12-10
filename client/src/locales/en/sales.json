@@ -90,6 +90,7 @@
     "fromDO": "From delivery order",
     "fromDOHint": "(the delivery order was shipped earlier)",
     "empty": "No open delivery orders for this customer.",
+    "wholeHint": "A delivery order is billed whole: all its lines go on this invoice. To bill part of it, edit the delivery order first.",
     "selectAria": "Select delivery order {{number}}",
     "itemCount_one": "{{count}} item",
     "itemCount_other": "{{count}} items",
@@ -200,7 +201,8 @@
     "customerRefNo": "PO / quotation reference no. (optional)",
     "customerRefNoHint": "Printed on the invoice as the buyer reference. VAT and income tax are set per item line.",
     "customerRefNoPlaceholder": "e.g. PO-2026-001 or QO-202604-0012",
-    "fromDONotice": "Items are pulled from the selected delivery orders. Stock is not reduced again when the invoice is submitted. COGS uses the unit cost locked on the delivery order.",
+    "fromDONotice": "Items are pulled from the selected delivery orders. Stock is not reduced again when the invoice is submitted. COGS comes from the delivery order's stock movement. A delivery order is billed whole: its items and quantities are fixed, and its lines leave only together, by unticking the delivery order above.",
+    "noteAfterInvoice": "The Invoice date is before the date of delivery order {{numbers}}. Set the Invoice date on or after the delivery order date.",
     "itemsTitle": "Items / services",
     "addRow": "Add row",
     "itemsTableLabel": "Invoice items and services",
@@ -244,6 +246,7 @@
     "footer": {
       "total": "Total: {{amount}}",
       "orphan": "Inventory items must go through a delivery order. See the warning above.",
+      "noteAfterInvoice": "The Invoice date is before a delivery order date. See the warning above.",
       "incomplete": "Choose a customer and add at least 1 item to continue"
     },
     "saving": "Saving…",
