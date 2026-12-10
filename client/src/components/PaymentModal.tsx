@@ -73,14 +73,14 @@ const PaymentModal: React.FC<PaymentModalProps> = ({ isOpen, onClose, defaultTyp
   const partyType = isReceiveFlow ? 'Customer' : 'Supplier';
   const partyPicker = usePartyPicker({ type: partyType, selectedId: partyId || null, enabled: isOpen });
 
-  // Cash/Bank accounts (ASSET type, non-group, account numbers starting with 1.1.1 or 1.1.2)
+  // Cash/Bank accounts: only accounts mapped to Kas & Bank in System Accounts (matched by id on the
+  // server, never by number prefix). Also tells which split rows are cash.
   const { data: cashAccounts } = useQuery({
-    queryKey: ['cash-accounts'],
+    queryKey: ['coa-flat', 'payment_account'],
     queryFn: async () => {
-      const res = await api.get('/coa/flat');
+      const res = await api.get('/coa/flat', { params: { rule: 'payment_account' } });
       const all: any[] = res.data.data ?? res.data;
-      // Return non-group asset accounts that are typically cash/bank (1.1.x)
-      return all.filter((a: any) => !a.isGroup && a.accountType === 'ASSET' && a.accountNumber.startsWith('1.1'));
+      return all.filter((a: any) => !a.isGroup);
     },
     enabled: isOpen,
   });
@@ -256,8 +256,8 @@ const PaymentModal: React.FC<PaymentModalProps> = ({ isOpen, onClose, defaultTyp
       partyId,
       amount: numAmount,
       paymentType,
-      // For split mode the server still requires a cash accountId on the row; use the first split
-      // on a cash account as the "primary" cash reference.
+      // For split mode the server requires accountId to be one of the cash splits; use the first
+      // split on a cash account as the "primary" cash reference.
       accountId: splitMode ? primarySplitAccountId() : accountId,
       referenceNo: referenceNo || null,
       notes: notes || null,
