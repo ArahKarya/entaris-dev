@@ -12,6 +12,8 @@
  * - A refund against its source reopens the invoice as before, but as a negative row of the refund
  *   dated the refund's date; the source row stays whole and the refund names it in source_payment_id.
  *   The limit counts earlier refunds; cancelling the source reverses the net only.
+ * - A refund that leaves one cent settled still blocks the invoice cancel (the payment cancel would
+ *   push that cent back onto a cancelled invoice); the invoice detail lists each payment's net.
  * - A refund that gives the opening back: the party opening audit stays match with the net consumed,
  *   and a party type change no longer sees the undirected opening as used by a payment.
  * - The required-trigger health check turns red when an allocation trigger is dropped.
@@ -39,6 +41,8 @@ import { partyTypeChangeProblems } from '../../services/ledger/partySides';
 import { checkRequiredTriggers } from '../../routes/health/schemaGuards';
 import { updateAccountBalance } from '../../utils/accountBalance';
 import paymentsRouter from '../../routes/payments';
+import salesRouter from '../../routes/sales';
+import purchaseRouter from '../../routes/purchase';
 
 const hasDb = !!process.env.DATABASE_URL;
 const d = hasDb ? describe : describe.skip;
@@ -245,6 +249,54 @@ d('payment allocation soft cancel (PR-8.P2)', () => {
         [payment.id, 10 * JT, dateOnly('03-01')],
         [r.payment.id, -4 * JT, dateOnly('04-05')],
       ]);
+      await assertArApClean(tx, [w.supplierA.id]);
+    });
+  });
+
+  it('a 99.99 refund on a 100.00 Receive leaves 0.01 settled: the sales invoice cannot be cancelled; the detail shows the net', async () => {
+    await inRollback(async (tx, w) => {
+      const actor = await createCapUser(tx, ['doc.cancel']);
+      const si = await salesInvoice(tx, w, { day: day('02-10'), amount: 100 });
+      const { payment } = await receive(tx, w, { day: day('03-01'), amount: 100 });
+      const r = await refund(tx, w, 'CustomerRefund', '04-05', 99.99, payment.id);
+      expect(await outstandingSI(tx, si.id)).toEqual({ status: 'PartiallyPaid', outstanding: 99.99 });
+
+      const detail = await callRoute(salesRouter, 'get', '/:id', { params: { id: si.id }, ...actor });
+      expect(detail.status).toBe(200);
+      expect(detail.body.paymentAllocations.map((a: { paymentId: string; allocatedAmount: string }) => [a.paymentId, Number(a.allocatedAmount)]))
+        .toEqual([[payment.id, 0.01]]);
+
+      // In a savepoint: the cancel claims the row before its checks, and the caller rolls back.
+      const blocked = await attempt(tx, () => cancelSalesInvoiceInTx(tx, si.id));
+      expect(blocked.message).toMatch(/pembayaran teralokasi/);
+      await assertArApClean(tx, [w.customerA.id]);
+      // Cancelling the Receive puts the cent back on the live invoice; then the invoice cancels.
+      // (The refund journal stays until PR-8.P5, so AR is not checked after this point.)
+      const cancelled = await cancelPayment(actor, payment.id);
+      expect(cancelled.status, JSON.stringify(cancelled.body)).toBe(200);
+      expect(await outstandingSI(tx, si.id)).toEqual({ status: 'Submitted', outstanding: 100 });
+      await expect(cancelSalesInvoiceInTx(tx, si.id)).resolves.toMatchObject({ status: 'Cancelled' });
+      expect((await rowsOf(tx, { paymentId: r.payment.id })).map((x) => x.isCancelled)).toEqual([true]);
+    });
+  });
+
+  it('a 99.99 refund on a 100.00 Pay leaves 0.01 settled: the purchase invoice cannot be cancelled; a full refund nets out of the detail', async () => {
+    await inRollback(async (tx, w) => {
+      const actor = await createCapUser(tx, ['doc.cancel']);
+      const pi = await purchaseInvoice(tx, w, { day: day('02-10'), amount: 100 });
+      const { payment } = await pay(tx, w, { day: day('03-01'), amount: 100 });
+      await refund(tx, w, 'VendorRefund', '04-05', 99.99, payment.id);
+      const after = await tx.purchaseInvoice.findUniqueOrThrow({ where: { id: pi.id } });
+      expect([after.status, after.outstanding.toNumber()]).toEqual(['PartiallyPaid', 99.99]);
+      const blocked = await attempt(tx, () => cancelPurchaseInvoiceInTx(tx, pi.id));
+      expect(blocked.message).toMatch(/pembayaran teralokasi/);
+
+      // The last cent refunded: the net is 0, the detail lists no payment and the invoice cancels.
+      await refund(tx, w, 'VendorRefund', '04-06', 0.01, payment.id);
+      const detail = await callRoute(purchaseRouter, 'get', '/:id', { params: { id: pi.id }, ...actor });
+      expect(detail.status).toBe(200);
+      expect(detail.body.paymentAllocations).toEqual([]);
+      await expect(cancelPurchaseInvoiceInTx(tx, pi.id)).resolves.toMatchObject({ status: 'Cancelled' });
       await assertArApClean(tx, [w.supplierA.id]);
     });
   });

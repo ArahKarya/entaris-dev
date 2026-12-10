@@ -9,7 +9,7 @@ import { cancelTrail } from '../utils/cancelClaim';
 import { handleRouteError } from '../utils/errors';
 import { cancelSalesInvoiceInTx } from '../services/invoiceCancellation';
 import { submitSalesInvoiceInTx } from '../services/salesInvoiceSubmit';
-import { PAYMENT_ALLOCATION_PAYMENT_SELECT } from '../services/paymentAllocationDetail';
+import { foldRefundRowsIntoSources, PAYMENT_ALLOCATION_PAYMENT_SELECT } from '../services/paymentAllocationDetail';
 import { logger } from '../lib/logger';
 import { parseListPaging, parseSort } from '../utils/listQuery';
 import {
@@ -141,11 +141,12 @@ router.get('/:id', async (req, res) => {
 
     // Get payment allocations for this invoice — with splits so the PDF can
     // break down cash vs. non-cash portions (commission, discount, etc).
-    const allocations = await prisma.paymentAllocation.findMany({
+    // Each payment's net settlement: a refund's negative row is subtracted from its source's row.
+    const allocations = foldRefundRowsIntoSources(await prisma.paymentAllocation.findMany({
       where: { invoiceType: 'SalesInvoice', invoiceId: invoice.id, isCancelled: false },
       include: { payment: { select: PAYMENT_ALLOCATION_PAYMENT_SELECT } },
       orderBy: { payment: { date: 'asc' } },
-    });
+    }));
 
     // Get customer deposit applications for this invoice
     // Sertakan yang dibatalkan juga (read-only) agar riwayat/kronologi

@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import { PAYMENT_ALLOCATION_PAYMENT_SELECT, withAllocationInvoiceNumbers } from '../paymentAllocationDetail';
+import { foldRefundRowsIntoSources, PAYMENT_ALLOCATION_PAYMENT_SELECT, withAllocationInvoiceNumbers } from '../paymentAllocationDetail';
 
 function makeDb() {
   return {
@@ -46,8 +46,45 @@ describe('PAYMENT_ALLOCATION_PAYMENT_SELECT', () => {
     expect(PAYMENT_ALLOCATION_PAYMENT_SELECT).toMatchObject({
       notes: true,
       status: true,
+      sourcePaymentId: true,
       account: { select: { accountNumber: true, name: true, rootType: true } },
       splits: { select: { amount: true, account: { select: { accountNumber: true } } } },
     });
+  });
+});
+
+describe('foldRefundRowsIntoSources', () => {
+  const row = (id: string, paymentId: string, amount: string, sourcePaymentId: string | null = null) =>
+    ({ id, paymentId, allocatedAmount: amount, payment: { id: paymentId, paymentNumber: paymentId.toUpperCase(), sourcePaymentId } });
+  const shape = (rows: ReturnType<typeof row>[]) => rows.map((r) => [r.id, r.allocatedAmount.toString()]);
+
+  it('subtracts a refund row from its source payment, as the invoice detail showed before (10 jt - 3 jt)', () => {
+    const rows = [row('a1', 'pay-1', '10000000'), row('a2', 'pay-2', '-3000000', 'pay-1')];
+    const out = foldRefundRowsIntoSources(rows);
+    expect(shape(out)).toEqual([['a1', '7000000']]);
+    expect(out[0]!.payment.paymentNumber).toBe('PAY-1');
+    expect(rows[0]!.allocatedAmount).toBe('10000000');
+  });
+
+  it('sums several refunds and drops a source refunded in full', () => {
+    expect(shape(foldRefundRowsIntoSources([
+      row('a1', 'pay-1', '100.00'), row('a2', 'pay-2', '-99.99', 'pay-1'), row('a3', 'pay-3', '50.00'),
+    ]))).toEqual([['a1', '0.01'], ['a3', '50.00']]);
+    expect(shape(foldRefundRowsIntoSources([
+      row('a1', 'pay-1', '100.00'), row('a2', 'pay-2', '-99.99', 'pay-1'), row('a3', 'pay-3', '-0.01', 'pay-1'),
+    ]))).toEqual([]);
+  });
+
+  it('carries what one source row cannot hold to its next row on the invoice', () => {
+    expect(shape(foldRefundRowsIntoSources([
+      row('a1', 'pay-1', '40'), row('a2', 'pay-1', '60'), row('a3', 'pay-2', '-70', 'pay-1'),
+    ]))).toEqual([['a2', '30']]);
+  });
+
+  it('leaves rows without a refund untouched, and a negative row whose source is not listed', () => {
+    const rows = [row('a1', 'pay-1', '25'), row('a2', 'pay-9', '-5', 'pay-gone')];
+    const out = foldRefundRowsIntoSources(rows);
+    expect(out[0]).toBe(rows[0]);
+    expect(shape(out)).toEqual([['a1', '25'], ['a2', '-5']]);
   });
 });

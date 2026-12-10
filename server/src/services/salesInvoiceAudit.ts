@@ -17,7 +17,7 @@
 import Decimal from 'decimal.js';
 import type { InvoiceStatus, Prisma } from '@prisma/client';
 import type { prisma } from '../lib/prisma';
-import { deriveSalesInvoiceStatus, OUTSTANDING_TOLERANCE, resyncSalesInvoiceStatusInTx } from './salesInvoiceStatus';
+import { deriveSalesInvoiceStatus, resyncSalesInvoiceStatusInTx } from './salesInvoiceStatus';
 
 type Db = Prisma.TransactionClient | typeof prisma;
 
@@ -138,11 +138,11 @@ async function cancelledWithSettlements(db: Db, invoiceIds?: string[]): Promise<
       select: { invoiceId: true, allocatedAmount: true, payment: { select: { paymentNumber: true } } },
     });
     for (const inv of page) {
-      // A refund's negative rows net against its source (plan step 8 §2.6): settled only while the net is above rounding.
+      // A refund's negative rows net against its source (plan step 8 §2.6): settled while the net is above zero (the invoice cancel's rule).
       const own = allocs.filter((a) => a.invoiceId === inv.id);
       const net = own.reduce((sum, a) => sum.plus(a.allocatedAmount.toString()), new Decimal(0));
       const docs = [
-        ...(net.gt(OUTSTANDING_TOLERANCE) ? own.map((a) => a.payment.paymentNumber) : []),
+        ...(net.gt(0) ? own.map((a) => a.payment.paymentNumber) : []),
         ...inv.depositApplications.map((a) => a.depositPayment.paymentNumber),
       ];
       if (docs.length > 0) found.push({ inv, docs: [...new Set(docs)].sort() });
