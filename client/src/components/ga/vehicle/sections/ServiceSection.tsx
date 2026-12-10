@@ -5,6 +5,7 @@ import type { ColumnDef } from '@tanstack/react-table';
 import { Check, ClipboardList, FileCheck2, Plus, RotateCcw, Trash2, X } from 'lucide-react';
 import { toast } from 'sonner';
 import api from '@/lib/api';
+import { can } from '@/lib/permissions';
 import { formatDate, formatNumber, formatRupiah, toNumber } from '@/lib/format';
 import { Button } from '@/components/ui/button';
 import { ConfirmDialog, DataTable, DateInput, RowActions, StatusBadge } from '@/components/shared';
@@ -87,7 +88,9 @@ export function ServiceSection({ assetId, canEdit, canApprove }: VehicleContext)
     onError: (e) => toast.error(apiError(e, t('vehicleSections.service.rejectFailed'))),
   });
 
-  const canPost = (l: ServiceLog) => canEdit && !l.journalEntry && (!l.source || l.source === 'EAM') && Number(l.biaya ?? 0) > 0;
+  // Posting needs payment_request edit on the server (E7-R6); a log billed on an invoice is posted from the EAM bill queue.
+  const canPostJournal = canEdit && can('payment_request', 'edit');
+  const canPost = (l: ServiceLog) => canPostJournal && !l.journalEntry && !l.purchaseInvoiceId && (!l.source || l.source === 'EAM') && Number(l.biaya ?? 0) > 0;
 
   const logColumns = useMemo<ColumnDef<ServiceLog>[]>(
     () => [
@@ -163,9 +166,9 @@ export function ServiceSection({ assetId, canEdit, canApprove }: VehicleContext)
         },
       },
     ],
-    // canPost depends on canEdit only.
+    // canPost depends on canEdit and canPostJournal only.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [canEdit, postJournal.isPending, t],
+    [canEdit, canPostJournal, postJournal.isPending, t],
   );
 
   const requestColumns = useMemo<ColumnDef<ServiceRequest>[]>(

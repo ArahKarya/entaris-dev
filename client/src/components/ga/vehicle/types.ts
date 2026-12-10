@@ -52,6 +52,8 @@ export interface ServiceLog {
   biaya: Money | null;
   source?: string | null;
   journalEntry?: { entryNumber: string } | null;
+  /** Set when the log is billed on a purchase invoice (EAM bill queue); its journal is the invoice's. */
+  purchaseInvoiceId?: string | null;
   account?: { accountNumber: string; name: string } | null;
 }
 
