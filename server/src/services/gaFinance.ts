@@ -460,12 +460,19 @@ export async function cancelServiceLogInvoiceInTx(tx: Tx, id: string) {
   if (!log.journalEntryId) throw new BusinessError('Service log ini belum memiliki jurnal.');
 
   if (log.purchaseInvoiceId) {
+    // The log lock does not stop a payment, which locks the invoice row only: lock it before reading,
+    // so a payment that got there first is seen here and one that comes later waits for this cancel.
+    await tx.$queryRaw`SELECT id FROM purchase_invoices WHERE id = ${log.purchaseInvoiceId} FOR UPDATE`;
     const inv = await tx.purchaseInvoice.findUnique({
       where: { id: log.purchaseInvoiceId },
       select: { id: true, grandTotal: true, outstanding: true, status: true, invoiceNumber: true },
     });
     if (inv && inv.status !== 'Cancelled') {
-      if (Number(inv.outstanding) !== Number(inv.grandTotal)) {
+      const [allocations, depositApps] = await Promise.all([
+        tx.paymentAllocation.count({ where: { invoiceType: 'PurchaseInvoice', invoiceId: inv.id } }),
+        tx.vendorDepositApplication.count({ where: { purchaseInvoiceId: inv.id, isCancelled: false } }),
+      ]);
+      if (!inv.outstanding.equals(inv.grandTotal) || allocations > 0 || depositApps > 0) {
         throw new BusinessError(
           `Invoice ${inv.invoiceNumber} sudah dibayar sebagian/lunas. Batalkan pembayarannya dulu di modul Pembayaran.`,
         );

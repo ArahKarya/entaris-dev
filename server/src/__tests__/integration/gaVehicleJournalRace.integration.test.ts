@@ -6,7 +6,9 @@
  *   second expense booking, no orphaned journal);
  * - the EAM bill queue cancel started during a direct cancel refuses "belum memiliki jurnal" and
  *   leaves the journal alone;
- * - editing biaya or deleting the log during a direct post is refused, the log keeps its value.
+ * - editing biaya or deleting the log during a direct post is refused, the log keeps its value;
+ * - the EAM cancel started while a payment holds the log's purchase invoice waits for that payment
+ *   and refuses the paid invoice (no live allocation left on a Cancelled invoice).
  * The holder stands in for the direct post or cancel: it takes the same lock and writes the same
  * link, with a Draft journal without lines so no balance moves.
  *
@@ -75,11 +77,13 @@ async function stillPending(p: Promise<unknown>, ms = 300): Promise<boolean> {
 }
 
 /** A committed EAM log of 3 jt (linked to the Draft journal when `posted`); `cleanup` deletes all of it. */
-async function seedLog(opts: { posted?: boolean } = {}) {
+async function seedLog(opts: { posted?: boolean; invoiced?: boolean } = {}) {
   const t = tag();
   const fy = await createFiscalYear(prisma as unknown as Tx, { year: YEAR });
   const cleanup = async () => {
     await prisma.gaVehicleServiceLog.deleteMany({ where: { asset: { code: `IT${YEAR}-GA-${t}` } } });
+    await prisma.purchaseInvoice.deleteMany({ where: { invoiceNumber: `IT${YEAR}-PI-${t}` } });
+    await prisma.party.deleteMany({ where: { name: `IT${YEAR}-Bengkel-${t}` } });
     await prisma.gaVehicleData.deleteMany({ where: { asset: { code: `IT${YEAR}-GA-${t}` } } });
     await prisma.gaAsset.deleteMany({ where: { code: `IT${YEAR}-GA-${t}` } });
     await prisma.gaBranch.deleteMany({ where: { code: `IT${YEAR}-GAB-${t}` } });
@@ -94,13 +98,24 @@ async function seedLog(opts: { posted?: boolean } = {}) {
     const journal = await prisma.journalEntry.create({
       data: { entryNumber: `IT${YEAR}-JV-${t}`, date: new Date(`${YEAR}-03-10`), fiscalYearId: fy.id, createdBy: userId, narration: 'IT race' },
     });
+    // The billed state only (no lines, Draft journal): the cancel reads status and outstanding.
+    const invoice = opts.invoiced
+      ? await prisma.purchaseInvoice.create({
+        data: {
+          invoiceNumber: `IT${YEAR}-PI-${t}`, date: new Date(`${YEAR}-03-10`), fiscalYearId: fy.id, createdBy: userId,
+          partyId: (await prisma.party.create({ data: { name: `IT${YEAR}-Bengkel-${t}`, partyType: 'Supplier' } })).id,
+          status: 'Submitted', grandTotal: BIAYA, outstanding: BIAYA,
+        },
+      })
+      : null;
     const log = await prisma.gaVehicleServiceLog.create({
       data: {
         assetId: asset.id, tanggal: new Date(`${YEAR}-03-10`), jenisService: 'OLI', deskripsi: 'Ganti oli', biaya: BIAYA, source: 'EAM',
-        journalEntryId: opts.posted ? journal.id : null,
+        journalEntryId: opts.posted || invoice ? journal.id : null,
+        purchaseInvoiceId: invoice?.id ?? null,
       },
     });
-    return { assetId: asset.id, logId: log.id, journalId: journal.id, cleanup };
+    return { assetId: asset.id, logId: log.id, journalId: journal.id, invoiceId: invoice?.id ?? null, cleanup };
   } catch (e) {
     await cleanup();
     throw e;
@@ -196,6 +211,37 @@ d('GA vehicle service log writers racing each other (E7-R6)', () => {
       expect(res.status).toBe(400);
       expect(res.body.error).toMatch(/sudah diposting ke jurnal/);
       expect(await prisma.gaVehicleServiceLog.count({ where: { id: f.logId } })).toBe(1);
+    } finally {
+      await f.cleanup();
+    }
+  });
+
+  it('the EAM cancel started while a payment holds the invoice waits and refuses the paid invoice', async () => {
+    const f = await seedLog({ invoiced: true });
+    try {
+      // Stands in for a payment submit: it locks the Supplier's open invoices and settles this one.
+      let release!: () => void;
+      const held = new Promise<void>((r) => { release = r; });
+      let locked!: () => void;
+      const isLocked = new Promise<void>((r) => { locked = r; });
+      const payment = prisma.$transaction(async (t) => {
+        await t.$queryRaw`SELECT id FROM purchase_invoices WHERE id = ${f.invoiceId} FOR UPDATE`;
+        await t.purchaseInvoice.update({ where: { id: f.invoiceId! }, data: { status: 'Paid', outstanding: 0 } });
+        locked();
+        await held;
+      }, { timeout: 20000 });
+      await isLocked;
+      const cancel = prisma.$transaction((t) => cancelServiceLogInvoiceInTx(t, f.logId), { timeout: 20000 });
+      expect(await stillPending(cancel)).toBe(true);
+      release();
+      await payment;
+      await expect(cancel).rejects.toThrow(/sudah dibayar sebagian\/lunas/);
+      const inv = await prisma.purchaseInvoice.findUniqueOrThrow({ where: { id: f.invoiceId! } });
+      expect([inv.status, Number(inv.outstanding)]).toEqual(['Paid', 0]);
+      const log = await prisma.gaVehicleServiceLog.findUniqueOrThrow({ where: { id: f.logId } });
+      expect([log.journalEntryId, log.purchaseInvoiceId]).toEqual([f.journalId, f.invoiceId]);
+      const je = await prisma.journalEntry.findUniqueOrThrow({ where: { id: f.journalId } });
+      expect(je.cancelledAt).toBeNull();
     } finally {
       await f.cleanup();
     }
