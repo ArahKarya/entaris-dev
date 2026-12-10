@@ -276,7 +276,9 @@ const CASH_BOOK_NO_TAX_RIGHT_HINT = 'Buku Kas tidak boleh memakai akun kontrol; 
 
 /**
  * The counter account of a cash book row (E7-R7, owner decision #28). Like manualJournalRule, except
- * that control accounts are refused whatever the poster's rights; tax accounts still need
+ * that control accounts are refused whatever the poster's rights, and so is every account in the
+ * inventory account group (1.4.1 next to the INVENTORY account 1.4.0, even with no item on it):
+ * stock is bought through Purchasing. Both are refused with ACCOUNT_CONTROL. Tax accounts still need
  * journal.control. GET /api/coa/flat?rule=cash_book lists the accounts it accepts for the caller.
  */
 export function cashBookRule(canControl: boolean): PostableRule {
@@ -285,6 +287,7 @@ export function cashBookRule(canControl: boolean): PostableRule {
     allowControl: canControl ? TAX_ACCOUNT_ROLES : false,
     alsoRestrict: TAX_ACCOUNT_ROLES,
     controlHint: canControl ? CASH_BOOK_CONTROL_HINT : CASH_BOOK_NO_TAX_RIGHT_HINT,
+    outsideGroupOf: { role: 'INVENTORY', code: ACCOUNT_CONTROL },
   };
 }
 
@@ -469,28 +472,29 @@ async function isInSubtree(tx: Tx, accountId: string, groupId: string): Promise<
   return false;
 }
 
-async function assertOutsideGroup(tx: Tx, acc: AccountLite, rule: PostableRule): Promise<void> {
+/** Why the account breaks rule.outsideGroupOf or rule.withinGroupOf, or null. */
+async function groupProblem(tx: Tx, acc: AccountLite, rule: PostableRule): Promise<AccountProblem | null> {
   const outside = rule.outsideGroupOf;
-  if (!outside) return;
-  const groupId = await mappedGroupId(tx, outside.role);
-  if (groupId && (await isInSubtree(tx, acc.id, groupId))) {
-    throw new BusinessError(
-      `${rule.label}: akun ${acc.accountNumber} ${acc.name} berada di kelompok akun ${KIND_LABELS[outside.role] ?? outside.role}.`,
-      outside.code,
-    );
+  if (outside) {
+    const groupId = await mappedGroupId(tx, outside.role);
+    if (groupId && (await isInSubtree(tx, acc.id, groupId))) {
+      return {
+        code: outside.code,
+        message: `${rule.label}: akun ${acc.accountNumber} ${acc.name} berada di kelompok akun ${KIND_LABELS[outside.role] ?? outside.role}.`,
+      };
+    }
   }
-}
-
-async function assertWithinGroup(tx: Tx, acc: AccountLite, rule: PostableRule): Promise<void> {
   const within = rule.withinGroupOf;
-  if (!within) return;
-  const groupId = await mappedGroupId(tx, within.role);
-  if (groupId && !(await isInSubtree(tx, acc.id, groupId))) {
-    throw new BusinessError(
-      `${rule.label}: akun ${acc.accountNumber} ${acc.name} bukan bagian dari kelompok akun ${KIND_LABELS[within.role] ?? within.role}.`,
-      within.code,
-    );
+  if (within) {
+    const groupId = await mappedGroupId(tx, within.role);
+    if (groupId && !(await isInSubtree(tx, acc.id, groupId))) {
+      return {
+        code: within.code,
+        message: `${rule.label}: akun ${acc.accountNumber} ${acc.name} bukan bagian dari kelompok akun ${KIND_LABELS[within.role] ?? within.role}.`,
+      };
+    }
   }
+  return null;
 }
 
 /** Account id -> the roles of rule.allowRoles and rule.requireRoles it is mapped to now (no former mapping). */
@@ -506,6 +510,36 @@ export async function loadAllowedRoleAccounts(
   return map;
 }
 
+interface AccountCheck {
+  byId: Map<string, AccountLite>;
+  /** The first problem of each refused account, in `ids` order; accepted accounts are absent. */
+  problems: Map<string, AccountProblem>;
+}
+
+async function checkAccounts(
+  tx: Tx,
+  unique: readonly string[],
+  ruleOf: (id: string) => PostableRule,
+): Promise<AccountCheck> {
+  const rules = unique.map(ruleOf);
+  const needsControlMap = rules.some((r) => r.allowControl !== true);
+  const alsoRestrict = [...new Set(rules.flatMap((r) => r.alsoRestrict ?? []))];
+  const [accounts, control, allowed] = await Promise.all([
+    tx.account.findMany({ where: { id: { in: [...unique] } }, select: ACCOUNT_LITE_SELECT }),
+    needsControlMap ? loadControlAccountMap(tx, alsoRestrict) : Promise.resolve(new Map<string, readonly RestrictedKind[]>()),
+    loadAllowedRoleAccounts(tx, rules),
+  ]);
+  const byId = new Map(accounts.map((a) => [a.id, a]));
+  const problems = new Map<string, AccountProblem>();
+  for (const id of unique) {
+    const acc = byId.get(id) ?? null;
+    const problem = postableAccountProblem(acc, ruleOf(id), control.get(id) ?? null, allowed.get(id) ?? [])
+      ?? (acc ? await groupProblem(tx, acc, ruleOf(id)) : null);
+    if (problem) problems.set(id, problem);
+  }
+  return { byId, problems };
+}
+
 /** Loads the accounts and throws BusinessError (with an ACCOUNT_* code) on the first problem. */
 export async function assertPostableAccounts(
   tx: Tx,
@@ -517,23 +551,25 @@ export async function assertPostableAccounts(
   if (opts.lockRows && unique.length > 0) {
     await tx.$queryRaw`SELECT id FROM accounts WHERE id IN (${Prisma.join([...unique].sort())}) ORDER BY id FOR UPDATE`;
   }
-  const ruleOf = (id: string): PostableRule => opts.lineRules?.get(id) ?? rule;
-  const rules = unique.map(ruleOf);
-  const needsControlMap = rules.some((r) => r.allowControl !== true);
-  const alsoRestrict = [...new Set(rules.flatMap((r) => r.alsoRestrict ?? []))];
-  const [accounts, control, allowed] = await Promise.all([
-    tx.account.findMany({ where: { id: { in: unique } }, select: ACCOUNT_LITE_SELECT }),
-    needsControlMap ? loadControlAccountMap(tx, alsoRestrict) : Promise.resolve(new Map<string, readonly RestrictedKind[]>()),
-    loadAllowedRoleAccounts(tx, rules),
-  ]);
-  const byId = new Map(accounts.map((a) => [a.id, a]));
-  for (const id of unique) {
-    const problem = postableAccountProblem(byId.get(id) ?? null, ruleOf(id), control.get(id) ?? null, allowed.get(id) ?? []);
-    if (problem) throw new BusinessError(problem.message, problem.code);
-    await assertOutsideGroup(tx, byId.get(id)!, ruleOf(id));
-    await assertWithinGroup(tx, byId.get(id)!, ruleOf(id));
-  }
+  const { byId, problems } = await checkAccounts(tx, unique, (id) => opts.lineRules?.get(id) ?? rule);
+  const [first] = problems.values();
+  if (first) throw new BusinessError(first.message, first.code);
   return byId;
+}
+
+/**
+ * The same checks as assertPostableAccounts, without locking or throwing: account id -> why `rule`
+ * refuses it. Accepted accounts are absent. For callers that report a problem per line instead of
+ * failing the whole request (the cash book rows).
+ */
+export async function findAccountProblems(
+  tx: Tx,
+  ids: readonly string[],
+  rule: PostableRule,
+): Promise<Map<string, AccountProblem>> {
+  const unique = [...new Set(ids)];
+  if (unique.length === 0) return new Map();
+  return (await checkAccounts(tx, unique, () => rule)).problems;
 }
 
 /** Single-account form of assertPostableAccounts. */
