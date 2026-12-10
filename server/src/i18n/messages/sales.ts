@@ -188,6 +188,9 @@ export const SALES_MESSAGES: MessageDictionary = {
   "Gudang baris \"{0}\" di Invoice berbeda dari Surat Jalan {1}.": "The warehouse of line \"{0}\" on the Invoice differs from Delivery Order {1}.",
   "Satuan baris \"{0}\" di Invoice berbeda dari Surat Jalan {1}.": "The unit of line \"{0}\" on the Invoice differs from Delivery Order {1}.",
   "Baris \"{0}\" di Surat Jalan {1} tidak punya pergerakan stok keluar aktif dari Surat Jalan itu, jadi HPP-nya tidak diketahui.": "Line \"{0}\" of Delivery Order {1} has no active stock-out movement of that Delivery Order, so its COGS is unknown.",
+  // delivery note from an invoice (plan step 8 decision #8): services/deliveryOrderFromInvoice.ts
+  "Invoice {0} ditagih dari Surat Jalan; Surat Jalan tidak bisa dibuat dari invoice ini.": "Invoice {0} was billed from Delivery Orders; a Delivery Order cannot be made from this invoice.",
+  "Invoice {0} tidak punya pergerakan stok keluar aktif sendiri; Surat Jalan dari invoice hanya untuk invoice penjualan langsung lama. Buat Surat Jalan biasa lalu tagih dari Surat Jalan itu.": "Invoice {0} has no active stock-out movement of its own; a Delivery Order from an invoice is only for old direct-sale invoices. Create a regular Delivery Order and bill from it.",
   "Status pesanan tidak dikenal.": "Unknown order status.",
   "Retur sudah dibatalkan.": "Return is already cancelled.",
   "Kredit customer dari retur ini sudah dipakai di invoice lain. Batalkan penggunaan kredit terlebih dahulu.": "Customer credit from this return has been used on another invoice. Cancel that credit usage first.",
