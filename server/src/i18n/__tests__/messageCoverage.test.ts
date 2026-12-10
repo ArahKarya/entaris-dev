@@ -57,8 +57,10 @@ const IGNORED = new Set<string>([
   '--apply needs --approved-by "<accountant name>"',
   'No active Admin user to record the audit rows under.',
   // Refusals of the read-only ledger audit command line (scripts/repair/e2-ledger-audit.ts,
-  // services/ledger/ledgerAudit/args.ts) and of the read-only purchase audit command line
-  // (scripts/repair/e5-purchase-audit.ts, services/purchasing/purchaseAudit.ts), CLI only.
+  // services/ledger/ledgerAudit/args.ts), of the read-only purchase audit command line
+  // (scripts/repair/e5-purchase-audit.ts, services/purchasing/purchaseAudit.ts) and of the read-only
+  // sales, payment and deposit audit (scripts/repair/e8-sales-payment-audit.ts,
+  // services/audit/salesPaymentAudit.ts), CLI only.
   '{0} needs a value',
   'Unknown section {0} (known: {1})',
   '--since needs a date as YYYY-MM-DD, got {0}',
