@@ -15,6 +15,12 @@ export const SALES_PAYMENT_AUDIT_SECTION_IDS = [
   'return-credit',
   'sales-accounts',
   'sales-totals',
+  'payment-splits',
+  'allocation-history',
+  'overpayment',
+  'refund-unsourced',
+  'deposits',
+  'small-remainders',
   'invoice-status',
   'so-links',
 ] as const;
@@ -66,4 +72,8 @@ export interface SalesPaymentAuditSectionResult {
 
 export const SALES_PAYMENT_AUDIT_CSV_COLUMNS = ['section', 'cause', 'key', 'document', 'date', 'party', 'amount', 'detail'] as const;
 
+/** Upper bound of the small-remainder section (owner decision #15 default: Rp 10.000). */
+export const SMALL_REMAINDER_MAX = 10_000;
+
 export const ALLOCATION_SOFT_CANCEL: ColumnRef = { table: 'payment_allocations', column: 'is_cancelled' };
+export const PAYMENT_SOURCE_LINK: ColumnRef = { table: 'payments', column: 'source_payment_id' };

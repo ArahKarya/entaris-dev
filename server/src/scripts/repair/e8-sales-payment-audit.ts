@@ -1,7 +1,9 @@
 // Read-only sales, payment and deposit audit for the accountant (plan step 8, PR-8.0a; sections in
 // services/audit/salesPaymentAudit.ts): Surat Jalan billing, return credit above money received,
-// revenue accounts, document totals, invoice status and Sales Order links. Its numbers back owner
-// decisions #1-#2, #4-#8, #10 and #32 before the step-8 rules ship (plan §8 item 2).
+// revenue accounts, document totals, payment split accounts, deleted allocation history,
+// overpayments, unsourced refunds, deposits, small remainders, invoice status and Sales Order
+// links. Its numbers back owner decisions #1-#2, #4-#8, #10-#16, #19-#20, #22 and #32 before the
+// step-8 rules ship (plan §8 item 2).
 //
 // Writes nothing (no --apply): every section runs in one READ ONLY repeatable-read transaction, so
 // all of them see one snapshot. Run it on a restored copy of the latest production dump. A section
@@ -12,7 +14,7 @@
 // Exit code: 0 done (findings are not failures), 2 error.
 //
 // Usage (from server/, DATABASE_URL set):
-//   node dist/scripts/repair/e8-sales-payment-audit.js [--out sales-payment-audit.csv] [--section sales-totals]
+//   node dist/scripts/repair/e8-sales-payment-audit.js [--out sales-payment-audit.csv] [--section deposits]
 //   (or `npx tsx src/scripts/repair/e8-sales-payment-audit.ts …` from a source checkout)
 
 import { writeFileSync } from 'node:fs';

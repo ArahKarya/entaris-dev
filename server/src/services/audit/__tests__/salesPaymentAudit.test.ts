@@ -4,18 +4,21 @@ import {
   SALES_PAYMENT_AUDIT_SECTIONS, SALES_PAYMENT_AUDIT_SECTION_IDS, parseSalesPaymentAuditArgs, runSalesPaymentAudit, salesPaymentAuditCsv,
 } from '../salesPaymentAudit';
 import {
+  allocationHistorySql, depositsSql, overpaymentSql, paymentSplitsSql, refundUnsourcedSql, smallRemaindersSql,
+} from '../salesPaymentAuditPaymentSql';
+import {
   deliveryBillingSql, purchaseInvoiceStatusSql, returnCreditSql, salesAccountsSql, salesTotalsSql, soLinksSql,
 } from '../salesPaymentAuditSql';
 import type { Tx } from '../salesPaymentAuditTypes';
 
 const sqlOf = (q: Prisma.Sql) => q.sql.replace(/\s+/g, ' ');
-const off = { softCancel: false };
-const on = { softCancel: true };
+const off = { softCancel: false, sourceLink: false };
+const on = { softCancel: true, sourceLink: true };
 
 describe('parseSalesPaymentAuditArgs', () => {
   it('reads --out and repeatable --section, keeping each section once', () => {
-    expect(parseSalesPaymentAuditArgs(['--out', 'a.csv', '--section', 'sales-totals', '--section', 'so-links', '--section', 'sales-totals']))
-      .toEqual({ out: 'a.csv', sections: ['sales-totals', 'so-links'] });
+    expect(parseSalesPaymentAuditArgs(['--out', 'a.csv', '--section', 'deposits', '--section', 'so-links', '--section', 'deposits']))
+      .toEqual({ out: 'a.csv', sections: ['deposits', 'so-links'] });
     expect(parseSalesPaymentAuditArgs([])).toEqual({ out: null, sections: [] });
   });
 
@@ -28,10 +31,11 @@ describe('parseSalesPaymentAuditArgs', () => {
 });
 
 describe('section registry', () => {
-  it('has the six sales sections, in plan order', () => {
+  it('has the twelve plan sections, in plan order', () => {
     expect(SALES_PAYMENT_AUDIT_SECTIONS.map((s) => s.id)).toEqual([...SALES_PAYMENT_AUDIT_SECTION_IDS]);
     expect(SALES_PAYMENT_AUDIT_SECTION_IDS).toEqual([
-      'delivery-billing', 'return-credit', 'sales-accounts', 'sales-totals', 'invoice-status', 'so-links',
+      'delivery-billing', 'return-credit', 'sales-accounts', 'sales-totals', 'payment-splits', 'allocation-history', 'overpayment',
+      'refund-unsourced', 'deposits', 'small-remainders', 'invoice-status', 'so-links',
     ]);
   });
 });
@@ -39,7 +43,9 @@ describe('section registry', () => {
 describe('query builders', () => {
   it('every query is a plain SELECT (WITH or SELECT), never a write or a lock', () => {
     const all = [
-      deliveryBillingSql(), returnCreditSql(off), returnCreditSql(on), salesAccountsSql(), salesTotalsSql(), soLinksSql(), purchaseInvoiceStatusSql(),
+      deliveryBillingSql(), returnCreditSql(off), returnCreditSql(on), salesAccountsSql(), salesTotalsSql(), soLinksSql(),
+      paymentSplitsSql(), allocationHistorySql(), overpaymentSql(off), overpaymentSql(on), refundUnsourcedSql(off), refundUnsourcedSql(on),
+      depositsSql({ purchaseReturns: false }), depositsSql({ purchaseReturns: true }), smallRemaindersSql(10000), purchaseInvoiceStatusSql(),
     ];
     for (const q of all) {
       const text = sqlOf(q).trim();
@@ -60,6 +66,27 @@ describe('query builders', () => {
   it('soft-cancelled allocations are left out only once the column exists', () => {
     expect(sqlOf(returnCreditSql(off))).not.toContain('pa.is_cancelled');
     expect(sqlOf(returnCreditSql(on))).toContain('NOT pa.is_cancelled');
+    expect(sqlOf(overpaymentSql(off))).not.toContain('pa.is_cancelled');
+    expect(sqlOf(overpaymentSql(on))).toContain('NOT pa.is_cancelled');
+  });
+
+  it('the source payment link counts deposit credits and sourced refunds only once the column exists', () => {
+    expect(sqlOf(overpaymentSql(off))).not.toContain('source_payment_id');
+    expect(sqlOf(overpaymentSql(on))).toContain('c.source_payment_id = p.id');
+    expect(sqlOf(refundUnsourcedSql(off))).not.toContain('source_payment_id');
+    expect(sqlOf(refundUnsourcedSql(on))).toContain('f.source_payment_id IS NULL');
+    expect(sqlOf(refundUnsourcedSql(on))).toContain('rf.source_payment_id IS NULL');
+  });
+
+  it('deposits reads purchase return credits only when the step-7 table is there', () => {
+    expect(sqlOf(depositsSql({ purchaseReturns: false }))).not.toContain('purchase_returns');
+    expect(sqlOf(depositsSql({ purchaseReturns: true }))).toContain('purchase_returns');
+  });
+
+  it('payment-splits binds the control and tax roles and the withheld tax account number', () => {
+    const q = paymentSplitsSql();
+    expect(q.values).toEqual(expect.arrayContaining(['AR', 'AP', 'VENDOR_DEPOSIT', 'CUSTOMER_DEPOSIT', 'ACCRUED_PAYABLE', 'INVENTORY', 'TAX_INPUT', 'TAX_OUTPUT', '1.5.4', 'CASH']));
+    expect(sqlOf(q)).toContain("LIKE ca.\"accountNumber\" || '%'");
   });
 
   it('sales-totals recomputes Sales Order, quotation and proforma totals with PPN before the header discount', () => {
@@ -69,6 +96,9 @@ describe('query builders', () => {
     expect(text).toContain("d.grand_total < 0 AND d.status::text <> 'Cancelled'");
   });
 
+  it('small-remainders binds the upper bound', () => {
+    expect(smallRemaindersSql(10000).values).toContain(10000);
+  });
 });
 
 describe('runSalesPaymentAudit', () => {
@@ -81,7 +111,7 @@ describe('runSalesPaymentAudit', () => {
     expect(queryRaw).toHaveBeenCalledTimes(1);
   });
 
-  it('probes the optional columns too, adapts the query to them and dates rows by business day', async () => {
+  it('leaves soft-cancelled allocations in when the column is missing (return-credit)', async () => {
     const queryRaw = vi.fn()
       .mockResolvedValueOnce([
         { name: 'sales_returns.credit_created_amount' }, { name: 'sales_returns.customer_deposit_id' }, { name: 'customer_deposit_applications.is_cancelled' },
@@ -96,19 +126,38 @@ describe('runSalesPaymentAudit', () => {
     expect(results[0]!.unavailable).toBeNull();
     expect(results[0]!.rows).toEqual([expect.objectContaining({ section: 'return-credit', key: 'si-1', date: '2301-03-02' })]);
   });
+
+  it('probes the optional columns too, adapts the query to them and dates rows by business day', async () => {
+    const queryRaw = vi.fn()
+      .mockResolvedValueOnce([
+        { name: 'payments.refunded_amount' }, { name: 'payments.journal_entry_id' }, { name: 'payment_allocations.invoice_type' },
+        { name: 'payment_allocations.is_cancelled' },
+      ])
+      .mockResolvedValueOnce([{
+        key: 'pay-1', document: 'PAY-1', date: new Date('2301-03-01T17:30:00.000Z'), party: 'C', amount: '5.00', cause: 'unallocated-remainder', detail: 'd',
+      }]);
+    const results = await runSalesPaymentAudit({ $queryRaw: queryRaw } as unknown as Tx, { only: ['overpayment'] });
+    const [strings, ...values] = queryRaw.mock.calls[0]! as [TemplateStringsArray, ...unknown[]];
+    expect(Prisma.sql(strings, ...values).values).toEqual(expect.arrayContaining(['payments', 'source_payment_id', 'payment_allocations', 'is_cancelled']));
+    const sql = sqlOf(queryRaw.mock.calls[1]![0] as Prisma.Sql);
+    expect(sql).toContain('NOT pa.is_cancelled');
+    expect(sql).not.toContain('source_payment_id');
+    expect(results[0]!.unavailable).toBeNull();
+    expect(results[0]!.rows).toEqual([expect.objectContaining({ section: 'overpayment', key: 'pay-1', date: '2301-03-02' })]);
+  });
 });
 
 describe('salesPaymentAuditCsv', () => {
   it('writes one header, the rows, and one not-available row per missing section', () => {
     const csv = salesPaymentAuditCsv([
-      { id: 'sales-totals', title: 't', unavailable: null, rows: [{
-        section: 'sales-totals', cause: 'negative-total', key: 'k', document: 'SI-1', date: '2301-03-02', party: 'CV "A"', amount: '-5.00', detail: 'a, b',
+      { id: 'deposits', title: 't', unavailable: null, rows: [{
+        section: 'deposits', cause: 'deposit-balance-negative', key: 'k', document: 'PAY-1', date: '2301-03-02', party: 'CV "A"', amount: '-5.00', detail: 'a, b',
       }] },
       { id: 'so-links', title: 't', unavailable: ['delivery_orders.sales_order_id'], rows: [] },
     ]);
     expect(csv.split('\n')).toEqual([
       'section,cause,key,document,date,party,amount,detail',
-      `sales-totals,negative-total,k,SI-1,2301-03-02,"CV ""A""",'-5.00,"a, b"`,
+      `deposits,deposit-balance-negative,k,PAY-1,2301-03-02,"CV ""A""",'-5.00,"a, b"`,
       'so-links,not-available,,,,,,missing columns: delivery_orders.sales_order_id',
       '',
     ]);

@@ -1,19 +1,25 @@
 // Core of scripts/repair/e8-sales-payment-audit.ts: the read-only sales, payment and deposit audit
 // the accountant reviews before step 8 ships the rules that refuse sales, payment and deposit
-// documents (plan PR-8.0a, §8 item 2). This part (8.0a1) holds the sales sections; the payment and
-// deposit sections follow in 8.0a2. Nothing is written and nothing is repaired: legacy data is
+// documents (plan PR-8.0a, §8 item 2). Nothing is written and nothing is repaired: legacy data is
 // corrected by manual journals or the existing repair modes, with the accountant's approval. Sections:
 //   delivery-billing    billed notes with unbilled lines, invoice lines differing from their note,
 //                       notes made from an invoice released by its cancel, pending lines without item
 //   return-credit       return credit above the money received on the invoice
 //   sales-accounts      invoice lines and service items not on an active detail REVENUE account
 //   sales-totals        negative totals, Sales Order line amounts, totals changed by the shared formula
+//   payment-splits      splits on accounts the split rule refuses; payments not on a CASH account
+//   allocation-history  cancelled Receive/Pay whose allocations were deleted
+//   overpayment         unallocated remainder per payment; AR credit / AP debit balances per party
+//   refund-unsourced    refunds without a source; payments a legacy refund reduced in place
+//   deposits            refund/cancel conflicts, application dates, journal-less deposits, refund
+//                       journals, over-used deposits, reversed deposit balances
+//   small-remainders    open invoices with Rp 0,01 - 10.000 left
 //   invoice-status      sales invoice audit (salesInvoiceAudit.ts, not copied) plus purchase invoices
 //                       out of range or with a status their outstanding does not derive
 //   so-links            note lines on an ambiguous or foreign Sales Order line; Customer differs from SO
 // A section reading a column an older database lacks (a production dump at step 5) reports "not
-// available" instead of failing; a later-step column (soft-cancelled allocations) only refines a
-// query when present. The column probe is the purchase audit's.
+// available" instead of failing; later-step columns (soft-cancelled allocations, source payment,
+// purchase returns) only refine a query when present. The column probe is the purchase audit's.
 
 import { Prisma } from '@prisma/client';
 import { businessDayOf } from '../../utils/businessDate';
@@ -21,10 +27,13 @@ import { csvCell } from '../../utils/csv';
 import { missingColumns } from '../purchasing/purchaseAudit';
 import { auditSalesInvoices } from '../salesInvoiceAudit';
 import {
+  allocationHistorySql, depositsSql, overpaymentSql, paymentSplitsSql, refundUnsourcedSql, smallRemaindersSql,
+} from './salesPaymentAuditPaymentSql';
+import {
   deliveryBillingSql, purchaseInvoiceStatusSql, returnCreditSql, salesAccountsSql, salesTotalsSql, soLinksSql,
 } from './salesPaymentAuditSql';
 import {
-  ALLOCATION_SOFT_CANCEL, SALES_PAYMENT_AUDIT_CSV_COLUMNS, SALES_PAYMENT_AUDIT_SECTION_IDS,
+  ALLOCATION_SOFT_CANCEL, PAYMENT_SOURCE_LINK, SALES_PAYMENT_AUDIT_CSV_COLUMNS, SALES_PAYMENT_AUDIT_SECTION_IDS, SMALL_REMAINDER_MAX,
   type AuditContext, type ColumnRef, type RawAuditRow, type SalesPaymentAuditRow, type SalesPaymentAuditSection,
   type SalesPaymentAuditSectionId, type SalesPaymentAuditSectionResult, type Tx,
 } from './salesPaymentAuditTypes';
@@ -34,6 +43,9 @@ export { SALES_PAYMENT_AUDIT_SECTION_IDS } from './salesPaymentAuditTypes';
 
 const col = (table: string, column: string): ColumnRef => ({ table, column });
 const refName = (r: ColumnRef) => `${r.table}.${r.column}`;
+
+/** Supplier return credits (step 7); checked in deposits when the table is there. */
+export const PURCHASE_RETURN_CREDIT = col('purchase_returns', 'vendor_deposit_id');
 
 /** Runs the queries in order and tags their rows with the section. */
 async function rowsOf(tx: Tx, section: SalesPaymentAuditSectionId, queries: readonly Prisma.Sql[]): Promise<SalesPaymentAuditRow[]> {
@@ -50,6 +62,8 @@ const querySection = (
   optional: readonly ColumnRef[] = [],
 ): SalesPaymentAuditSection => ({ id, title, requires, optional, run: (tx, ctx) => rowsOf(tx, id, queries(ctx)) });
 
+const paymentOpts = (ctx: AuditContext) => ({ softCancel: ctx.has(ALLOCATION_SOFT_CANCEL), sourceLink: ctx.has(PAYMENT_SOURCE_LINK) });
+
 /** invoice-status: the sales invoice audit's rows (status, outstanding, cancelled with returns or settlements), then the purchase side. */
 async function runInvoiceStatus(tx: Tx): Promise<SalesPaymentAuditRow[]> {
   const sales = (await auditSalesInvoices(tx)).map((r): SalesPaymentAuditRow => ({
@@ -65,6 +79,8 @@ async function runInvoiceStatus(tx: Tx): Promise<SalesPaymentAuditRow[]> {
   return [...sales, ...(await rowsOf(tx, 'invoice-status', [purchaseInvoiceStatusSql()]))];
 }
 
+const PAYMENT_BASE = [col('payments', 'refunded_amount'), col('payments', 'journal_entry_id'), col('payment_allocations', 'invoice_type')];
+
 export const SALES_PAYMENT_AUDIT_SECTIONS: readonly SalesPaymentAuditSection[] = [
   querySection('delivery-billing', 'Surat Jalan billing: unbilled lines, lines differing from the invoice, released from-invoice notes, pending lines without item',
     [col('delivery_order_items', 'stock_movement_id'), col('sales_invoice_items', 'delivery_order_item_id'), col('stock_movements', 'reference_type')],
@@ -78,6 +94,23 @@ export const SALES_PAYMENT_AUDIT_SECTIONS: readonly SalesPaymentAuditSection[] =
   querySection('sales-totals', 'Negative totals, Sales Order line amounts, totals changed by the shared formula (decision #32)',
     [col('sales_orders', 'grand_total'), col('quotation_items', 'pph_pct'), col('proforma_invoice_items', 'pph_pct'), col('proforma_invoices', 'grand_total')],
     () => [salesTotalsSql()]),
+  querySection('payment-splits', 'Payment splits on accounts the split rule refuses; payments not on a CASH account (decision #11)',
+    [...PAYMENT_BASE, col('payment_splits', 'account_id')],
+    () => [paymentSplitsSql()]),
+  querySection('allocation-history', 'Cancelled Receive/Pay whose allocations were deleted (decision #16)',
+    [...PAYMENT_BASE, col('payments', 'cancelled_at')],
+    () => [allocationHistorySql()]),
+  querySection('overpayment', 'Unallocated remainder per payment; AR credit and AP debit balances per party (decision #12)',
+    PAYMENT_BASE, (ctx) => [overpaymentSql(paymentOpts(ctx))], [ALLOCATION_SOFT_CANCEL, PAYMENT_SOURCE_LINK]),
+  querySection('refund-unsourced', 'Refunds without a source payment; payments a legacy refund reduced in place (decision #13)',
+    PAYMENT_BASE, (ctx) => [refundUnsourcedSql(paymentOpts(ctx))], [ALLOCATION_SOFT_CANCEL, PAYMENT_SOURCE_LINK]),
+  querySection('deposits', 'Deposits: refunded/cancelled conflicts, application dates, journal-less deposits, refund journals, reversed balances',
+    [...PAYMENT_BASE, col('sales_returns', 'customer_deposit_id'), col('customer_deposit_applications', 'journal_entry_id'),
+      col('vendor_deposit_applications', 'journal_entry_id'), col('journal_entries', 'source_type'), col('journal_entries', 'source_key')],
+    (ctx) => [depositsSql({ purchaseReturns: ctx.has(PURCHASE_RETURN_CREDIT) })], [PURCHASE_RETURN_CREDIT]),
+  querySection('small-remainders', `Open invoices with 0.01 - ${SMALL_REMAINDER_MAX} outstanding (decision #15)`,
+    [col('sales_invoices', 'outstanding'), col('purchase_invoices', 'outstanding')],
+    () => [smallRemaindersSql(SMALL_REMAINDER_MAX)]),
   {
     id: 'invoice-status',
     title: 'Invoice status and outstanding (sales invoice audit) and purchase invoices outside 0..grand total',
