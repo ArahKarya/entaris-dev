@@ -14,7 +14,10 @@
  * - another warehouse, one line twice, an inventory line without the note's movement: 400; lines
  *   without warehouse and unit take the note's;
  * - a note made from a legacy direct-sale invoice (`/from-invoice`): cancelling the invoice cancels
- *   the note with it (S-30), and it cannot be billed again; a normal note goes back to unbilled.
+ *   the note with it (S-30), also when its line matches no movement, its Surat Jalan Sementara is
+ *   Open again, and it cannot be billed again; a normal note goes back to unbilled;
+ * - a non-inventory note billed before PR-8.S1 (invoice line linked, note not): the cancel drops
+ *   the link and the note is billed again.
  * Every stock scenario ends with assertLedgerInvariant.
  *
  * Committed fixtures (same year, deleted after; pattern of deliveryInvoiceLocks): an invoice cancel
@@ -84,6 +87,7 @@ import salesRouter from '../../routes/sales';
 import deliveryOrdersRouter from '../../routes/deliveryOrders';
 import { submitSalesInvoiceInTx, type SubmitSalesInvoiceInput } from '../../services/salesInvoiceSubmit';
 import { cancelSalesInvoiceInTx } from '../../services/invoiceCancellation';
+import { createTemporaryNoteInTx, getTemporaryNote, linkTemporaryNoteToExistingDoInTx } from '../../services/temporaryDeliveryNote';
 import {
   DELIVERY_BILLING_CUSTOMER_MISMATCH, DELIVERY_BILLING_DATE_BEFORE_NOTE, DELIVERY_BILLING_INCOMPLETE,
   DELIVERY_BILLING_LINE_MISMATCH, DELIVERY_BILLING_NO_MOVEMENT,
@@ -322,8 +326,16 @@ d('an invoice bills each Surat Jalan whole (rollback)', () => {
       expect(await bookOf(tx, w.item.id)).toEqual({ stock: '800.000', value: '8000000.00', average: '10000.000000' });
       const fromInvoice = await tx.deliveryOrder.findUniqueOrThrow({ where: { id: legacy.deliveryOrderId }, include: { items: true } });
       expect(fromInvoice.invoiceId).toBe(legacy.invoiceId);
+      // A Surat Jalan Sementara linked to the note afterwards.
+      const temporary = await createTemporaryNoteInTx(tx, {
+        date: DAY, partyId: w.customer.id, items: [{ inventoryItemId: w.item.id, quantity: 200, unit: 'kg' }],
+      }, w.userId);
+      await linkTemporaryNoteToExistingDoInTx(tx, temporary!.id, legacy.deliveryOrderId);
+      expect(await getTemporaryNote(tx, temporary!.id)).toMatchObject({ status: 'Linked', deliveryOrderId: legacy.deliveryOrderId });
 
       await cancelSalesInvoiceInTx(tx, legacy.invoiceId, { cancelledById: w.userId, cancelReason: null });
+      // Open again, as the note's own cancel leaves it.
+      expect(await getTemporaryNote(tx, temporary!.id)).toMatchObject({ status: 'Open', deliveryOrderId: null });
       // The invoice's Out is reversed; the note is cancelled with it and keeps its links.
       expect(await bookOf(tx, w.item.id)).toEqual({ stock: '1000.000', value: '10000000.00', average: '10000.000000' });
       expect((await tx.stockMovement.findUniqueOrThrow({ where: { id: legacy.movementId } })).isCancelled).toBe(true);
@@ -345,6 +357,38 @@ d('an invoice bills each Surat Jalan whole (rollback)', () => {
       const again = await invoice(tx, w, billLinesOf(note, 13_000));
       expect((await tx.deliveryOrder.findUniqueOrThrow({ where: { id: note.id } })).invoiceId).toBe(again.id);
       expect(await cogsJournal(tx, again.invoiceNumber)).toEqual({ status: 'Submitted', debit: '1000000.00' });
+    });
+  });
+
+  it('a note from a legacy invoice whose line matches no movement (qty revised) is cancelled with the invoice too', async () => {
+    await inWorld(async (tx, w) => {
+      await stockedWorldItem(tx, w, 1_000, 10_000);
+      const legacy = await legacyDirectSaleWithNote(tx, w, { day: DAY, qty: 100, billedQty: 90, rate: 12_000 });
+      const fromInvoice = await tx.deliveryOrder.findUniqueOrThrow({ where: { id: legacy.deliveryOrderId }, include: { items: true } });
+      expect(fromInvoice.items.map((l) => l.stockMovementId)).toEqual([null]);
+
+      await cancelSalesInvoiceInTx(tx, legacy.invoiceId, { cancelledById: w.userId, cancelReason: null });
+      expect(await bookOf(tx, w.item.id)).toEqual({ stock: '1000.000', value: '10000000.00', average: '10000.000000' });
+      expect(await tx.deliveryOrder.findUniqueOrThrow({ where: { id: legacy.deliveryOrderId } }))
+        .toMatchObject({ status: 'Cancelled', invoiceId: legacy.invoiceId });
+      const rebill = await refusal(tx, () => invoice(tx, w, billLinesOf(fromInvoice, 12_000)));
+      expect(rebill.message).toMatch(/^Surat Jalan .+ sudah dibatalkan dan tidak bisa di-invoice\.$/);
+    });
+  });
+
+  it('a non-inventory note billed before PR-8.S1 without its link is billable again after the invoice is cancelled', async () => {
+    await inWorld(async (tx, w) => {
+      const note = await deliverLines(tx, w, DAY, [{ itemId: null, name: 'Karung 50 kg', qty: 50, unit: 'pcs' }]);
+      const old = await invoice(tx, w, billLinesOf(note, 1_000));
+      // The old submit linked the invoice line but not the note of non-inventory lines.
+      await tx.deliveryOrder.update({ where: { id: note.id }, data: { invoiceId: null, invoicedAt: null } });
+
+      await cancelSalesInvoiceInTx(tx, old.id, { cancelledById: w.userId, cancelReason: null });
+      expect((await tx.salesInvoiceItem.findFirstOrThrow({ where: { salesInvoiceId: old.id } })).deliveryOrderItemId).toBeNull();
+      expect(await tx.deliveryOrder.findUniqueOrThrow({ where: { id: note.id } })).toMatchObject({ status: 'Submitted', invoiceId: null });
+
+      const again = await invoice(tx, w, billLinesOf(note, 1_000));
+      expect((await tx.deliveryOrder.findUniqueOrThrow({ where: { id: note.id } })).invoiceId).toBe(again.id);
     });
   });
 });

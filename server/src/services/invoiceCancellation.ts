@@ -16,6 +16,8 @@ import type { NegativeStockBypass } from '../utils/negativeStockGate';
 import { syncReceiptBillingInTx } from './purchaseBillingSync';
 import { cancelLandedAllocations, externalLandedReceiptIds } from './purchaseLandedCost';
 import { activePurchaseReturnNumbers, assertNoActivePurchaseReturns } from './purchaseReturnGuard';
+import { unlinkTemporaryNotesFromDoInTx } from './temporaryDeliveryNote';
+import { recomputeDeliveredQtyInTx } from './salesOrderDelivery';
 
 type Tx = Prisma.TransactionClient;
 
@@ -219,36 +221,51 @@ export async function cancelSalesInvoiceInTx(
 
 /**
  * The delivery notes of a cancelled sales invoice (locked by the caller). A note made afterwards
- * from the invoice (`/from-invoice`, services/deliveryOrderFromInvoice.ts) points at the invoice's
- * own Out movements, which the cancel has just reversed: billed again it would post no COGS for
- * goods that are back in stock, so it is cancelled with the invoice and keeps its links (S-30).
- * Only its status changes, with no stock or journal, so a note in a locked period is cancelled
- * too (plan step 8 decision #8). Every other note goes back to Submitted, unbilled; its stock
- * movements stay valid, and the invoice lines drop their link (delivery_order_item_id is @unique)
- * so a new invoice can bill it. The lines themselves are kept for the audit trail.
+ * from the invoice (`/from-invoice`, services/deliveryOrderFromInvoice.ts) moved no stock of its
+ * own: its lines point at the invoice's Out movements, which the cancel has just reversed, or at
+ * none when the invoice qty was revised after the movement. Billed again it would post no COGS for
+ * goods that are back in stock, so it is cancelled with the invoice and keeps its links (S-30),
+ * and its Surat Jalan Sementara are Open again as on the note's own cancel. Only its status
+ * changes, with no stock or journal, so a note in a locked period is cancelled too (plan step 8
+ * decision #8). Every other note goes back to Submitted, unbilled; its stock movements stay valid.
+ * Every invoice line outside the cancelled notes drops its link (delivery_order_item_id is
+ * @unique), also one to a note the invoice never linked (a non-inventory note billed before
+ * PR-8.S1), so a new invoice can bill it. The lines themselves are kept for the audit trail.
  */
 async function settleBilledDeliveryOrdersInTx(tx: Tx, invoiceId: string): Promise<void> {
   const notes = await tx.deliveryOrder.findMany({
     where: { invoiceId },
-    select: { id: true, items: { select: { stockMovement: { select: { referenceType: true, referenceId: true } } } } },
+    select: {
+      id: true, salesOrderId: true, status: true,
+      items: { select: { inventoryItemId: true, stockMovement: { select: { referenceType: true, referenceId: true } } } },
+    },
   });
-  const fromInvoice = notes
-    .filter((n) => n.items.some((l) => l.stockMovement?.referenceType === 'SalesInvoice' && l.stockMovement.referenceId === invoiceId))
-    .map((n) => n.id);
-  if (fromInvoice.length > 0) {
-    await tx.deliveryOrder.updateMany({
-      where: { id: { in: fromInvoice }, status: { not: 'Cancelled' } },
-      data: { status: 'Cancelled', cancelledAt: new Date() },
-    });
+  const movedStock = new Set((await tx.stockMovement.findMany({
+    where: { referenceType: 'DeliveryOrder', referenceId: { in: notes.map((n) => n.id) }, isCancelled: false },
+    select: { referenceId: true },
+  })).map((sm) => sm.referenceId));
+  const fromInvoiceNotes = notes.filter((n) =>
+    n.items.some((l) => l.stockMovement?.referenceType === 'SalesInvoice' && l.stockMovement.referenceId === invoiceId)
+    || (n.items.some((l) => l.inventoryItemId) && !movedStock.has(n.id)));
+  const fromInvoice = fromInvoiceNotes.map((n) => n.id);
+  for (const note of fromInvoiceNotes.filter((n) => n.status !== 'Cancelled')) {
+    await tx.deliveryOrder.update({ where: { id: note.id }, data: { status: 'Cancelled', cancelledAt: new Date() } });
+    await unlinkTemporaryNotesFromDoInTx(tx, note.id);
+    if (note.salesOrderId) await recomputeDeliveredQtyInTx(tx, note.salesOrderId);
   }
   const released = notes.map((n) => n.id).filter((id) => !fromInvoice.includes(id));
-  if (released.length === 0) return;
-  await tx.deliveryOrder.updateMany({
-    where: { id: { in: released } },
-    data: { invoiceId: null, invoicedAt: null },
-  });
+  if (released.length > 0) {
+    await tx.deliveryOrder.updateMany({
+      where: { id: { in: released } },
+      data: { invoiceId: null, invoicedAt: null },
+    });
+  }
   await tx.salesInvoiceItem.updateMany({
-    where: { salesInvoiceId: invoiceId, deliveryOrderItem: { deliveryOrderId: { in: released } } },
+    where: {
+      salesInvoiceId: invoiceId,
+      deliveryOrderItemId: { not: null },
+      NOT: { deliveryOrderItem: { deliveryOrderId: { in: fromInvoice } } },
+    },
     data: { deliveryOrderItemId: null },
   });
 }

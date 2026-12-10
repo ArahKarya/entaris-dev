@@ -159,16 +159,19 @@ export function billLinesOf(doc: NoteForBilling, rate: number): SubmitSalesInvoi
  * A legacy direct-sale invoice (from before sales went through the Surat Jalan): an invoice line of
  * the world's item and an Out movement owned by the invoice ('SalesInvoice', through the value
  * ledger), then the note made afterwards from it by the real `/from-invoice` service, whose line
- * points at that movement. No journal: the tests look at stock and the note.
+ * points at that movement. No journal: the tests look at stock and the note. `billedQty`: the
+ * invoice line's qty differs from its movement's (a -CORR-QTY revision), so the note line matches
+ * no movement and keeps none.
  */
 export async function legacyDirectSaleWithNote(
   tx: Tx,
   w: SalesFlowWorld,
-  input: { day: string; qty: number; rate: number; warehouseId?: string },
+  input: { day: string; qty: number; rate: number; warehouseId?: string; billedQty?: number },
 ): Promise<{ invoiceId: string; deliveryOrderId: string; movementId: string }> {
   const warehouseId = input.warehouseId ?? w.warehouseA.id;
   const date = new Date(input.day);
-  const amount = new Decimal(input.qty).times(input.rate).toNumber();
+  const billedQty = input.billedQty ?? input.qty;
+  const amount = new Decimal(billedQty).times(input.rate).toNumber();
   const sales = await systemAccounts.getAccount('SALES');
   const invoice = await tx.salesInvoice.create({
     data: {
@@ -177,7 +180,7 @@ export async function legacyDirectSaleWithNote(
       items: {
         create: [{
           itemName: w.item.name, itemType: 'product', inventoryItemId: w.item.id, warehouseId,
-          quantity: input.qty, unit: 'kg', rate: input.rate, amount, accountId: sales.id,
+          quantity: billedQty, unit: 'kg', rate: input.rate, amount, accountId: sales.id,
         }],
       },
     },
