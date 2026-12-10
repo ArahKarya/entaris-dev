@@ -26,8 +26,6 @@ interface RevenueAccount {
   id: string;
   accountNumber: string;
   name: string;
-  rootType: string;
-  isGroup: boolean;
 }
 
 const NO_ACCOUNT = '__none';
@@ -51,12 +49,12 @@ export function ServiceItemModal({ editService, onClose }: ServiceItemModalProps
   const [serviceSaving, setServiceSaving] = useState(false);
   const [showErrors, setShowErrors] = useState(false);
 
+  // Accounts a service may be sold on: the server's SALES_LINE_RULE (E4-R11), the rule the invoice checks too.
   const { data: revenueAccounts } = useQuery({
-    queryKey: ['revenue-accounts'],
+    queryKey: ['coa-flat', 'sales_line'],
     queryFn: async () => {
-      const res = await api.get('/coa/flat');
-      const all: RevenueAccount[] = res.data.data ?? res.data;
-      return all.filter((a) => a.rootType === 'REVENUE' && !a.isGroup);
+      const res = await api.get('/coa/flat', { params: { rule: 'sales_line' } });
+      return (res.data.data ?? res.data) as RevenueAccount[];
     },
   });
 
