@@ -23,7 +23,8 @@ export const WITHHELD_TAX_NUMBER = '1.5.4';
 
 const tolerance = Prisma.sql`${OUTSTANDING_TOLERANCE.toString()}::numeric`;
 const roleList = (roles: readonly string[]) => Prisma.join(roles.map((r) => Prisma.sql`${r}`));
-const mappedTo = (account: Prisma.Sql, roles: readonly string[]) =>
+/** The account is mapped under one of the roles (system_account_mappings). */
+export const mappedTo = (account: Prisma.Sql, roles: readonly string[]): Prisma.Sql =>
   Prisma.sql`EXISTS (SELECT 1 FROM system_account_mappings m WHERE m.account_id = ${account} AND m.role IN (${roleList(roles)}))`;
 
 /** Remainder of a live Receive/Pay: amount less its live allocations (Opening* included) and, once linked, its deposit credits (CTE `rem`). */
