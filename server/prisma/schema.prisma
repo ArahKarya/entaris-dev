@@ -1103,6 +1103,7 @@ model User {
   crmOwnedParties                     Party[]                      @relation("PartySalesOwner")
   crmOwnedInquiries                   Inquiry[]                    @relation("InquirySalesOwner")
   crmActivities                       CrmActivity[]                @relation("CrmActivityCreator")
+  idempotencyKeys                     IdempotencyKey[]
   createdAt                           DateTime                     @default(now()) @map("created_at")
   updatedAt                           DateTime                     @updatedAt @map("updated_at")
 
@@ -4025,6 +4026,29 @@ model McpCallLog {
   @@index([tool])
   @@index([tokenId])
   @@map("mcp_call_logs")
+}
+
+/// Idempotency-Key claims of non-GET /api requests (E7-R3, middleware/idempotency.ts). Written
+/// outside every document transaction; purged after 7 days.
+model IdempotencyKey {
+  id             String   @id @default(uuid())
+  userId         String   @map("user_id")
+  user           User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  key            String
+  method         String
+  path           String
+  requestHash    String   @map("request_hash")
+  /// inflight | done | abandoned (CHECK in the migration)
+  status         String   @default("inflight")
+  responseStatus Int?     @map("response_status")
+  /// redacted 2xx body for replay; above 64 KB only { id, truncated: true }
+  responseBody   Json?    @map("response_body")
+  createdAt      DateTime @default(now()) @map("created_at")
+  updatedAt      DateTime @default(now()) @updatedAt @map("updated_at")
+
+  @@unique([userId, key])
+  @@index([createdAt])
+  @@map("idempotency_keys")
 }
 
 /// Nonce actor assertion yang sudah dipakai (sekali pakai). Disimpan di DB agar atomik
