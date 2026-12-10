@@ -9,6 +9,7 @@ import { submitDeliveryOrderInTx } from '../services/deliveryOrderSubmit';
 import { cancelDeliveryOrderInTx } from '../services/deliveryOrderCancel';
 import { editDeliveryOrderHeaderInTx, editDeliveryOrderInTx } from '../services/deliveryOrderEdit';
 import { createDeliveryOrderFromInvoiceInTx } from '../services/deliveryOrderFromInvoice';
+import { isDeliveryOrderBillable } from '../services/deliveryOrderBilling';
 import { CreateDOFromInvoiceSchema, PatchDeliveryOrderHeaderSchema } from '../utils/schemas';
 import { logger } from '../lib/logger';
 import { parseListPaging, parseSort } from '../utils/listQuery';
@@ -65,25 +66,37 @@ router.get('/', async (req, res) => {
 });
 
 // GET /pending
-// Used by the invoice modal to pick DOs that still need billing.
+// Used by the invoice modal to pick DOs that still need billing. Only notes an invoice can bill
+// whole (services/deliveryOrderBilling.ts): every inventory line has the active Out movement the
+// note itself posted. A note made from an invoice, or one whose movement was cancelled, is left out.
 router.get('/pending', async (req, res) => {
   try {
     const { partyId } = req.query;
     if (!partyId || typeof partyId !== 'string') {
       return res.status(400).json({ error: 'partyId wajib diisi.' });
     }
-    const data = await prisma.deliveryOrder.findMany({
+    const notes = await prisma.deliveryOrder.findMany({
       where: { partyId, status: 'Submitted', invoiceId: null },
       include: {
         // salesOrderItem → harga jual & diskon dari SO, supaya baris invoice
         // dari Surat Jalan terisi otomatis (bukan rate 0).
-        items: { include: { inventoryItem: true, salesOrderItem: { select: { rate: true, discount: true } } } },
+        items: {
+          orderBy: { id: 'asc' },
+          include: {
+            inventoryItem: true,
+            salesOrderItem: { select: { rate: true, discount: true } },
+            stockMovement: { select: { isCancelled: true, referenceType: true, referenceId: true } },
+          },
+        },
         customer: { select: { id: true, name: true } },
         // salesOrder → No. PO pelanggan (customerRefNo) / No. SO utk auto-isi ref invoice.
         salesOrder: { select: { soNumber: true, customerRefNo: true } },
       },
-      orderBy: { date: 'asc' },
+      orderBy: [{ date: 'asc' }, { doNumber: 'asc' }],
     });
+    const data = notes
+      .filter(isDeliveryOrderBillable)
+      .map((note) => ({ ...note, items: note.items.map(({ stockMovement: _movement, ...line }) => line) }));
     return res.json(data);
   } catch (error) {
     return handleRouteError(res, error, 'GET /delivery-orders/pending', 'Gagal mengambil daftar surat jalan tertunda.');

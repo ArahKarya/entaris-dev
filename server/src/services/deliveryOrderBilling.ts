@@ -56,6 +56,31 @@ export interface DeliveryCoverage {
 
 const sameUnit = (a: string, b: string) => a.trim().toLowerCase() === b.trim().toLowerCase();
 
+interface MovementRef {
+  isCancelled: boolean;
+  referenceType: string | null;
+  referenceId: string | null;
+}
+
+/** The movement is an active one the note itself posted (not one of an invoice it was made from). */
+function isOwnActiveMovement(noteId: string, movement: MovementRef): boolean {
+  return !movement.isCancelled && movement.referenceType === 'DeliveryOrder' && movement.referenceId === noteId;
+}
+
+/**
+ * Whether an unbilled, Submitted note can be billed whole (`GET /delivery-orders/pending`): every
+ * inventory line has the active Out movement the note itself posted, so its COGS is known. A
+ * non-inventory line needs none (plan step 8 decision #7); a note without lines has nothing to bill. Status, Customer and date are the
+ * caller's filter and the submit's check.
+ */
+export function isDeliveryOrderBillable(note: {
+  id: string;
+  items: ReadonlyArray<{ inventoryItemId: string | null; stockMovement: MovementRef | null }>;
+}): boolean {
+  return note.items.length > 0 && note.items.every((line) =>
+    !line.inventoryItemId || (line.stockMovement !== null && isOwnActiveMovement(note.id, line.stockMovement)));
+}
+
 /**
  * Checks the billed lines against their notes and returns what each line takes from its note.
  * Throws BusinessError (400) on the first rule broken. Run under the notes' row locks.
@@ -148,7 +173,7 @@ function sourceOf(note: NoteWithLines, noteLine: NoteWithLines['items'][number],
     return { warehouseId: noteLine.warehouseId, unit: noteLine.unit, cogs: new Decimal(0), unitCostLoaded: null };
   }
   const movement = noteLine.stockMovement;
-  if (!movement || movement.isCancelled || movement.referenceType !== 'DeliveryOrder' || movement.referenceId !== note.id) {
+  if (!movement || !isOwnActiveMovement(note.id, movement)) {
     throw new BusinessError(
       `Baris "${noteLine.itemName}" di Surat Jalan ${note.doNumber} tidak punya pergerakan stok keluar aktif dari Surat Jalan itu, jadi HPP-nya tidak diketahui.`,
       DELIVERY_BILLING_NO_MOVEMENT,
