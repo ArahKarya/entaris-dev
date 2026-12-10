@@ -9,6 +9,7 @@ import { pollTelegramUpdates } from '../services/telegramService';
 import { purgeExpiredNonces } from '../mcp/tokenService';
 import { purgeArchivedChatSessions } from '../services/chat/retention';
 import { runCrmMorningReminder } from '../services/crm/morningReminder';
+import { purgeExpiredIdempotencyKeys } from '../middleware/idempotency';
 
 /**
  * Postgres advisory lock with a stable bigint key per job, so two instances never run
@@ -145,6 +146,20 @@ export function startScheduler(): void {
         }
       });
     }),
+  );
+
+  // Daily 03:45 Asia/Jakarta: Idempotency-Key claims are kept 7 days (E7-R3, owner decision #29).
+  tasks.push(
+    cron.schedule('45 3 * * *', () => {
+      void withAdvisoryLock(BigInt('123456789007'), async () => {
+        try {
+          const deleted = await purgeExpiredIdempotencyKeys();
+          if (deleted > 0) logger.info({ deleted }, 'Purged expired idempotency keys');
+        } catch (err) {
+          logger.error({ err }, 'Idempotency key purge failed');
+        }
+      });
+    }, { timezone: 'Asia/Jakarta' }),
   );
 
   // Run quotation sweeper once at startup to catch anything missed during downtime.

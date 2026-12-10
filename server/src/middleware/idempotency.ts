@@ -1,0 +1,239 @@
+import { createHash, randomUUID } from 'crypto';
+import { Prisma } from '@prisma/client';
+import type { Response, NextFunction } from 'express';
+import type { AuthRequest } from './auth';
+import { prisma } from '../lib/prisma';
+import { logger } from '../lib/logger';
+import { redactSecrets } from '../utils/redact';
+
+// Idempotency-Key (E7-R3, owner decision #29): global and opt-in. A non-GET /api request that
+// carries the header claims (user, key) in idempotency_keys before the handler runs, outside any
+// document transaction (a claim written inside one would vanish on rollback). A 2xx answer is
+// stored, redacted and capped, and replayed to a retry with the same body; a retry while the first
+// still runs gets 409, the same key with another body or route 422. A 4xx/5xx deletes the claim so
+// the corrected form can be sent again with its key. The server runs as one instance, so a claim
+// still inflight from before this process started was cut off by a restart: boot marks it
+// abandoned and the next request with that key and body runs again.
+// Mounted after auditTrailMiddleware: a replay sets res.locals.idempotentReplay so it is not audited twice.
+
+export const IDEMPOTENCY_HEADER = 'idempotency-key';
+export const IDEMPOTENCY_KEY_INVALID = 'IDEMPOTENCY_KEY_INVALID';
+export const IDEMPOTENCY_IN_FLIGHT = 'IDEMPOTENCY_IN_FLIGHT';
+export const IDEMPOTENCY_KEY_REUSED = 'IDEMPOTENCY_KEY_REUSED';
+
+/** Stored response bodies above this size keep only the document id (replayed in that compact form). */
+export const MAX_STORED_BODY_BYTES = 64 * 1024;
+/** Claims older than this are purged by the scheduler. */
+export const RETENTION_DAYS = 7;
+
+const KEY_RE = /^[A-Za-z0-9:._-]{1,200}$/;
+const CLAIMED_METHODS: ReadonlySet<string> = new Set(['POST', 'PUT', 'PATCH', 'DELETE']);
+
+/**
+ * Posting routes (path below /api) that should carry a key. During the transition a request to
+ * one of them without the header still runs and is only logged; a later PR makes the key required.
+ */
+const POSTING_ROUTES: readonly RegExp[] = [
+  /^\/payments$/,
+  /^\/(customer|vendor)-deposits\/apply$/,
+  /^\/(customer|vendor)-deposits\/[^/]+\/refund$/,
+  /^\/goods-receipts$/,
+  /^\/sales\/invoices$/,
+  /^\/purchase\/invoices$/,
+  /^\/purchase\/invoices\/[^/]+\/revise-price$/,
+  /^\/purchase\/returns$/,
+  /^\/purchase\/returns\/[^/]+\/cancel$/,
+  /^\/journals$/,
+  /^\/delivery-orders$/,
+  /^\/delivery-orders\/from-invoice\/[^/]+$/,
+  /^\/temporary-delivery-notes$/,
+  /^\/sales-returns$/,
+  /^\/inventory\/production-runs$/,
+  /^\/inventory\/production-runs\/drafts\/[^/]+\/post$/,
+  /^\/inventory\/movements$/,
+  /^\/stock-transfers$/,
+  /^\/fixed-assets\/import$/,
+  /^\/fixed-assets\/depreciate-bulk$/,
+  /^\/fixed-assets\/[^/]+\/(depreciate|dispose)$/,
+  /^\/cash-book-drafts\/[^/]+\/post$/,
+  /^\/payment-requests\/[^/]+\/pay$/,
+  /^\/payment-requests\/[^/]+\/settlement\/post$/,
+  /^\/payment-requests\/eam\/[^/]+\/[^/]+\/pay$/,
+  /^\/project-guarantees$/,
+  /^\/project-guarantees\/[^/]+\/settle$/,
+  /^\/recurring\/[^/]+\/execute$/,
+  /^\/ga\/vehicle\/assets\/[^/]+\/services$/,
+  /^\/ga\/vehicle\/assets\/[^/]+\/services\/[^/]+\/journal$/,
+];
+
+/** The path below /api without query string or trailing slash. */
+export function apiPath(originalUrl: string): string {
+  return originalUrl.split('?')[0].replace(/\/+$/, '').replace(/^\/api(?=\/|$)/, '');
+}
+
+export function isPostingRoute(method: string, path: string): boolean {
+  return method === 'POST' && POSTING_ROUTES.some((re) => re.test(path));
+}
+
+/** JSON with object keys sorted at every level, so key order does not change the hash. */
+function canonicalJson(value: unknown): string {
+  if (Array.isArray(value)) return `[${value.map(canonicalJson).join(',')}]`;
+  if (value !== null && typeof value === 'object') {
+    const entries = Object.keys(value as Record<string, unknown>)
+      .sort()
+      .filter((k) => (value as Record<string, unknown>)[k] !== undefined)
+      .map((k) => `${JSON.stringify(k)}:${canonicalJson((value as Record<string, unknown>)[k])}`);
+    return `{${entries.join(',')}}`;
+  }
+  return JSON.stringify(value ?? null);
+}
+
+export function requestHash(body: unknown): string {
+  return createHash('sha256').update(canonicalJson(body)).digest('hex');
+}
+
+/** The body kept for replay: redacted, and above the cap only the document id. */
+export function storedBody(body: unknown): Prisma.InputJsonValue {
+  const redacted = (redactSecrets(body) ?? null) as Prisma.InputJsonValue;
+  const size = Buffer.byteLength(JSON.stringify(redacted) ?? 'null', 'utf8');
+  if (size <= MAX_STORED_BODY_BYTES) return redacted;
+  const id = body && typeof body === 'object' ? (body as { id?: unknown }).id : undefined;
+  return { id: typeof id === 'string' || typeof id === 'number' ? String(id) : null, truncated: true };
+}
+
+type Claim =
+  | { kind: 'claimed'; id: string }
+  | { kind: 'replay'; status: number; body: unknown }
+  | { kind: 'inflight' }
+  | { kind: 'mismatch' };
+
+interface ClaimInput { userId: string; key: string; method: string; path: string; hash: string }
+
+/**
+ * Claims (user, key). INSERT ... ON CONFLICT DO NOTHING rather than catching P2002, so a lost race
+ * never aborts the surrounding connection's transaction (tests run the chain inside one).
+ */
+async function claim(input: ClaimInput): Promise<Claim> {
+  const id = randomUUID();
+  const now = new Date();
+  const { count } = await prisma.idempotencyKey.createMany({
+    data: [{ id, userId: input.userId, key: input.key, method: input.method, path: input.path, requestHash: input.hash, status: 'inflight', createdAt: now, updatedAt: now }],
+    skipDuplicates: true,
+  });
+  if (count === 1) return { kind: 'claimed', id };
+
+  const existing = await prisma.idempotencyKey.findUnique({ where: { userId_key: { userId: input.userId, key: input.key } } });
+  // Deleted between the two statements (its request failed): the caller may simply retry.
+  if (!existing) return { kind: 'inflight' };
+  if (existing.requestHash !== input.hash || existing.method !== input.method || existing.path !== input.path) return { kind: 'mismatch' };
+  if (existing.status === 'done') return { kind: 'replay', status: existing.responseStatus ?? 200, body: existing.responseBody };
+  if (existing.status === 'abandoned') {
+    const retaken = await prisma.idempotencyKey.updateMany({
+      where: { id: existing.id, status: 'abandoned' },
+      data: { status: 'inflight', createdAt: now, responseStatus: null, responseBody: Prisma.DbNull },
+    });
+    if (retaken.count === 1) return { kind: 'claimed', id: existing.id };
+  }
+  return { kind: 'inflight' };
+}
+
+/** Settles a claim from the response: 2xx stores it for replay, anything else releases the key. */
+async function settle(id: string, status: number, body: Prisma.InputJsonValue | null, route: string): Promise<void> {
+  try {
+    if (status >= 200 && status < 300) {
+      await prisma.idempotencyKey.update({
+        where: { id },
+        data: { status: 'done', responseStatus: status, responseBody: body ?? Prisma.DbNull },
+      });
+    } else {
+      await prisma.idempotencyKey.deleteMany({ where: { id } });
+    }
+  } catch (err) {
+    // The claim stays inflight: retries get 409 until a restart releases it, never a second posting now.
+    logger.error({ err, claimId: id, route, status }, 'Idempotency claim could not be settled');
+  }
+}
+
+export const idempotencyMiddleware = async (req: AuthRequest, res: Response, next: NextFunction) => {
+  const user = req.user;
+  if (!user || !CLAIMED_METHODS.has(req.method)) return next();
+  const path = apiPath(req.originalUrl);
+  const header = req.get(IDEMPOTENCY_HEADER);
+
+  if (header === undefined) {
+    if (isPostingRoute(req.method, path)) {
+      logger.info({ route: `${req.method} ${path}`, userId: user.userId, via: user.via ?? null, requestId: res.locals.requestId }, 'Posting request without Idempotency-Key');
+    }
+    return next();
+  }
+  if (!KEY_RE.test(header)) {
+    return res.status(400).json({ error: 'Idempotency-Key tidak valid: 1-200 karakter huruf, angka, titik dua, titik, garis bawah, atau tanda hubung.', code: IDEMPOTENCY_KEY_INVALID });
+  }
+  // Multipart bodies are not parsed yet here, so their hash would not tell two uploads apart.
+  if (req.is('multipart/form-data')) return next();
+
+  const route = `${req.method} ${path}`;
+  let result: Claim;
+  try {
+    result = await claim({ userId: user.userId, key: header, method: req.method, path, hash: requestHash(req.body) });
+  } catch (err) {
+    return next(err);
+  }
+
+  if (result.kind === 'mismatch') {
+    return res.status(422).json({ error: 'Idempotency-Key ini sudah dipakai untuk permintaan lain. Buka ulang form lalu kirim lagi.', code: IDEMPOTENCY_KEY_REUSED });
+  }
+  if (result.kind === 'inflight') {
+    return res.status(409).json({ error: 'Permintaan yang sama masih diproses. Tunggu sebentar lalu muat ulang data.', code: IDEMPOTENCY_IN_FLIGHT });
+  }
+  if (result.kind === 'replay') {
+    res.locals.idempotentReplay = true;
+    res.setHeader('Idempotent-Replayed', 'true');
+    logger.info({ route, userId: user.userId, requestId: res.locals.requestId }, 'Idempotent replay');
+    if (result.body === null || result.body === undefined) return res.status(result.status).end();
+    return res.status(result.status).json(result.body);
+  }
+
+  const claimId = result.id;
+  let settled = false;
+  const innerJson = res.json.bind(res);
+  res.json = function (body) {
+    if (settled) return innerJson(body);
+    settled = true;
+    const status = res.statusCode;
+    const kept = status >= 200 && status < 300 ? storedBody(body) : null;
+    // Held until the claim is settled, so a client that saw this response replays it on retry.
+    void settle(claimId, status, kept, route).then(() => {
+      res.statusCode = status;
+      innerJson(body);
+    });
+    return res;
+  };
+  // Responses sent without res.json (send/end/204): stored without a body, replayed as status only.
+  res.on('finish', () => {
+    if (settled) return;
+    settled = true;
+    void settle(claimId, res.statusCode, null, route);
+  });
+  next();
+};
+
+/**
+ * Boot: claims still inflight from before this process started belong to a request a restart cut
+ * off. Marks them abandoned so the next request with that key runs again instead of 409 forever.
+ */
+export async function releaseOrphanedClaims(processStartedAt: Date): Promise<number> {
+  const { count } = await prisma.idempotencyKey.updateMany({
+    where: { status: 'inflight', createdAt: { lt: processStartedAt } },
+    data: { status: 'abandoned' },
+  });
+  if (count > 0) logger.warn({ released: count }, 'Released idempotency claims left inflight by a previous process');
+  return count;
+}
+
+/** Scheduler: deletes claims older than RETENTION_DAYS. */
+export async function purgeExpiredIdempotencyKeys(now: Date = new Date()): Promise<number> {
+  const cutoff = new Date(now.getTime() - RETENTION_DAYS * 24 * 60 * 60 * 1000);
+  const { count } = await prisma.idempotencyKey.deleteMany({ where: { createdAt: { lt: cutoff } } });
+  return count;
+}

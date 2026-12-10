@@ -1,0 +1,231 @@
+import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { EventEmitter } from 'node:events';
+
+const m = vi.hoisted(() => ({
+  createMany: vi.fn(),
+  findUnique: vi.fn(),
+  update: vi.fn(),
+  updateMany: vi.fn(),
+  deleteMany: vi.fn(),
+  info: vi.fn(),
+  warn: vi.fn(),
+  error: vi.fn(),
+}));
+vi.mock('../../lib/prisma', () => ({
+  prisma: { idempotencyKey: { createMany: m.createMany, findUnique: m.findUnique, update: m.update, updateMany: m.updateMany, deleteMany: m.deleteMany } },
+}));
+vi.mock('../../lib/logger', () => ({ logger: { info: m.info, warn: m.warn, error: m.error } }));
+
+import {
+  IDEMPOTENCY_IN_FLIGHT, IDEMPOTENCY_KEY_INVALID, IDEMPOTENCY_KEY_REUSED, MAX_STORED_BODY_BYTES,
+  apiPath, idempotencyMiddleware, isPostingRoute, purgeExpiredIdempotencyKeys, releaseOrphanedClaims, requestHash, storedBody,
+} from '../idempotency';
+
+function fakeRes() {
+  const sent: Array<{ status: number; body: unknown }> = [];
+  const headers: Record<string, string> = {};
+  const res: any = Object.assign(new EventEmitter(), {
+    statusCode: 200,
+    locals: {},
+    setHeader(name: string, value: string) { headers[name] = value; },
+    status(code: number) { this.statusCode = code; return this; },
+    json(body: unknown) { sent.push({ status: this.statusCode, body }); return this; },
+    end() { sent.push({ status: this.statusCode, body: undefined }); return this; },
+  });
+  return { res, sent, headers };
+}
+
+function fakeReq(over: { method?: string; url?: string; key?: string; body?: unknown; multipart?: boolean; user?: unknown } = {}) {
+  const headers: Record<string, string | undefined> = { 'idempotency-key': over.key };
+  return {
+    user: over.user === undefined ? { userId: 'u1', role: 'Admin' } : over.user,
+    method: over.method ?? 'POST',
+    originalUrl: over.url ?? '/api/payments',
+    body: over.body ?? { amount: 25_000_000, partyId: 'c1' },
+    get: (name: string) => headers[name.toLowerCase()],
+    is: (type: string) => (over.multipart && type === 'multipart/form-data' ? type : false),
+  } as any;
+}
+
+const flush = () => new Promise((r) => setImmediate(r));
+
+async function run(req: any, res: any) {
+  const next = vi.fn();
+  await idempotencyMiddleware(req, res, next);
+  return next;
+}
+
+const row = (over: Record<string, unknown> = {}) => ({
+  id: 'k1', userId: 'u1', key: 'key-1', method: 'POST', path: '/payments',
+  requestHash: requestHash({ amount: 25_000_000, partyId: 'c1' }), status: 'done', responseStatus: 201, responseBody: { id: 'p1' },
+  ...over,
+});
+
+beforeEach(() => {
+  vi.clearAllMocks();
+  m.createMany.mockResolvedValue({ count: 1 });
+  m.update.mockResolvedValue({});
+  m.deleteMany.mockResolvedValue({ count: 1 });
+  m.updateMany.mockResolvedValue({ count: 1 });
+});
+
+describe('helpers', () => {
+  it('strips /api, the query string and a trailing slash', () => {
+    expect(apiPath('/api/payments/?x=1')).toBe('/payments');
+    expect(apiPath('/api/customer-deposits/abc/refund')).toBe('/customer-deposits/abc/refund');
+  });
+
+  it('knows the posting routes, POST only', () => {
+    expect(isPostingRoute('POST', '/payments')).toBe(true);
+    expect(isPostingRoute('POST', '/inventory/production-runs/drafts/d1/post')).toBe(true);
+    expect(isPostingRoute('POST', '/vendor-deposits/v1/refund')).toBe(true);
+    expect(isPostingRoute('POST', '/payments/p1/cancel')).toBe(false);
+    expect(isPostingRoute('PUT', '/payments')).toBe(false);
+  });
+
+  it('hashes bodies independently of key order', () => {
+    expect(requestHash({ a: 1, b: { c: 2, d: [1, 2] } })).toBe(requestHash({ b: { d: [1, 2], c: 2 }, a: 1 }));
+    expect(requestHash({ a: 1 })).not.toBe(requestHash({ a: 2 }));
+    expect(requestHash({ a: [1, 2] })).not.toBe(requestHash({ a: [2, 1] }));
+  });
+
+  it('redacts secrets and keeps only the id above 64 KB', () => {
+    expect(storedBody({ id: 'p1', token: 'abc' })).toEqual({ id: 'p1', token: '[REDACTED]' });
+    const big = { id: 'p2', rows: 'x'.repeat(MAX_STORED_BODY_BYTES) };
+    expect(storedBody(big)).toEqual({ id: 'p2', truncated: true });
+    expect(storedBody(['x'.repeat(MAX_STORED_BODY_BYTES)])).toEqual({ id: null, truncated: true });
+  });
+});
+
+describe('idempotencyMiddleware', () => {
+  it('passes reads and unauthenticated requests through untouched', async () => {
+    for (const req of [fakeReq({ method: 'GET', key: 'k' }), fakeReq({ user: null, key: 'k' })]) {
+      const { res } = fakeRes();
+      expect(await run(req, res)).toHaveBeenCalledOnce();
+    }
+    expect(m.createMany).not.toHaveBeenCalled();
+  });
+
+  it('runs a posting request without a key and logs it (transition)', async () => {
+    const { res } = fakeRes();
+    expect(await run(fakeReq(), res)).toHaveBeenCalledOnce();
+    expect(m.info).toHaveBeenCalledWith(expect.objectContaining({ route: 'POST /payments', userId: 'u1' }), 'Posting request without Idempotency-Key');
+    expect(m.createMany).not.toHaveBeenCalled();
+  });
+
+  it('does not log non-posting requests without a key', async () => {
+    const { res } = fakeRes();
+    await run(fakeReq({ url: '/api/parties' }), res);
+    expect(m.info).not.toHaveBeenCalled();
+  });
+
+  it('rejects a malformed key with 400', async () => {
+    const { res, sent } = fakeRes();
+    const next = await run(fakeReq({ key: 'has space' }), res);
+    expect(next).not.toHaveBeenCalled();
+    expect(sent[0]).toMatchObject({ status: 400, body: { code: IDEMPOTENCY_KEY_INVALID } });
+  });
+
+  it('skips multipart uploads', async () => {
+    const { res } = fakeRes();
+    expect(await run(fakeReq({ key: 'k1', multipart: true }), res)).toHaveBeenCalledOnce();
+    expect(m.createMany).not.toHaveBeenCalled();
+  });
+
+  it('claims, stores the 2xx response before sending it', async () => {
+    const { res, sent } = fakeRes();
+    const next = await run(fakeReq({ key: 'approval:abc' }), res);
+    expect(next).toHaveBeenCalledOnce();
+    expect(m.createMany.mock.calls[0][0]).toMatchObject({ skipDuplicates: true, data: [{ userId: 'u1', key: 'approval:abc', method: 'POST', path: '/payments', status: 'inflight' }] });
+    res.status(201).json({ id: 'p1', secret: 's' });
+    expect(sent).toEqual([]);
+    await flush();
+    expect(m.update).toHaveBeenCalledWith(expect.objectContaining({ data: { status: 'done', responseStatus: 201, responseBody: { id: 'p1', secret: '[REDACTED]' } } }));
+    expect(sent).toEqual([{ status: 201, body: { id: 'p1', secret: 's' } }]);
+  });
+
+  it('releases the claim on a 4xx/5xx', async () => {
+    for (const status of [400, 500]) {
+      vi.clearAllMocks();
+      m.createMany.mockResolvedValue({ count: 1 });
+      const { res, sent } = fakeRes();
+      await run(fakeReq({ key: 'k1' }), res);
+      res.status(status).json({ error: 'x' });
+      await flush();
+      expect(m.deleteMany).toHaveBeenCalledOnce();
+      expect(m.update).not.toHaveBeenCalled();
+      expect(sent).toEqual([{ status, body: { error: 'x' } }]);
+    }
+  });
+
+  it('settles a response sent without res.json on finish', async () => {
+    const { res } = fakeRes();
+    await run(fakeReq({ key: 'k1' }), res);
+    res.statusCode = 204;
+    res.emit('finish');
+    await flush();
+    expect(m.update).toHaveBeenCalledWith(expect.objectContaining({ data: expect.objectContaining({ status: 'done', responseStatus: 204 }) }));
+  });
+
+  it('replays a stored response and marks it for the audit trail', async () => {
+    m.createMany.mockResolvedValue({ count: 0 });
+    m.findUnique.mockResolvedValue(row());
+    const { res, sent, headers } = fakeRes();
+    const next = await run(fakeReq({ key: 'key-1' }), res);
+    expect(next).not.toHaveBeenCalled();
+    expect(sent).toEqual([{ status: 201, body: { id: 'p1' } }]);
+    expect(res.locals.idempotentReplay).toBe(true);
+    expect(headers['Idempotent-Replayed']).toBe('true');
+  });
+
+  it('answers 422 for the same key with another body or route', async () => {
+    m.createMany.mockResolvedValue({ count: 0 });
+    for (const existing of [row({ requestHash: 'other' }), row({ path: '/journals' })]) {
+      m.findUnique.mockResolvedValue(existing);
+      const { res, sent } = fakeRes();
+      await run(fakeReq({ key: 'key-1' }), res);
+      expect(sent[0]).toMatchObject({ status: 422, body: { code: IDEMPOTENCY_KEY_REUSED } });
+    }
+  });
+
+  it('answers 409 while the first request still runs', async () => {
+    m.createMany.mockResolvedValue({ count: 0 });
+    m.findUnique.mockResolvedValue(row({ status: 'inflight', responseStatus: null, responseBody: null }));
+    const { res, sent } = fakeRes();
+    await run(fakeReq({ key: 'key-1' }), res);
+    expect(sent[0]).toMatchObject({ status: 409, body: { code: IDEMPOTENCY_IN_FLIGHT } });
+  });
+
+  it('takes over an abandoned claim with the same body', async () => {
+    m.createMany.mockResolvedValue({ count: 0 });
+    m.findUnique.mockResolvedValue(row({ status: 'abandoned', responseStatus: null, responseBody: null }));
+    const { res } = fakeRes();
+    const next = await run(fakeReq({ key: 'key-1' }), res);
+    expect(next).toHaveBeenCalledOnce();
+    expect(m.updateMany.mock.calls[0][0].where).toEqual({ id: 'k1', status: 'abandoned' });
+  });
+
+  it('answers 409 when another request took the abandoned claim first', async () => {
+    m.createMany.mockResolvedValue({ count: 0 });
+    m.findUnique.mockResolvedValue(row({ status: 'abandoned' }));
+    m.updateMany.mockResolvedValue({ count: 0 });
+    const { res, sent } = fakeRes();
+    await run(fakeReq({ key: 'key-1' }), res);
+    expect(sent[0]).toMatchObject({ status: 409 });
+  });
+});
+
+describe('maintenance', () => {
+  it('marks inflight claims older than the process start abandoned', async () => {
+    m.updateMany.mockResolvedValue({ count: 2 });
+    const start = new Date('2326-01-01T00:00:00Z');
+    expect(await releaseOrphanedClaims(start)).toBe(2);
+    expect(m.updateMany).toHaveBeenCalledWith({ where: { status: 'inflight', createdAt: { lt: start } }, data: { status: 'abandoned' } });
+  });
+
+  it('purges claims older than 7 days', async () => {
+    m.deleteMany.mockResolvedValue({ count: 3 });
+    expect(await purgeExpiredIdempotencyKeys(new Date('2326-01-08T00:00:00Z'))).toBe(3);
+    expect(m.deleteMany).toHaveBeenCalledWith({ where: { createdAt: { lt: new Date('2326-01-01T00:00:00Z') } } });
+  });
+});

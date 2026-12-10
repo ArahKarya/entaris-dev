@@ -7,6 +7,7 @@ import rateLimit from 'express-rate-limit';
 import path from 'path';
 import { authMiddleware, requireAnyPerm, requirePerm, requireWrite } from './middleware/auth';
 import { auditTrailMiddleware } from './middleware/auditTrail';
+import { idempotencyMiddleware, releaseOrphanedClaims } from './middleware/idempotency';
 import { responseLanguage } from './middleware/responseLanguage';
 import { logger } from './lib/logger';
 
@@ -195,6 +196,9 @@ app.use('/api/public', publicRoutes);
 app.use('/api/ga/public', gaPublicQrRoutes); // GA: QR publik (tanpa auth)
 app.use('/api/files', fileDownloadRoutes); // unduh via tiket bertanda tangan (agen MCP, tanpa cookie); ACL dicek ulang
 
+// Idempotency claims created before this instant belong to an earlier process (released at boot).
+const PROCESS_STARTED_AT = new Date();
+
 // Changes on every process start (every deploy); the client VersionWatcher uses it to prompt a reload.
 const BUILD_VERSION = `${Date.now()}`;
 logger.info({ buildVersion: BUILD_VERSION }, 'Build version stamped for this process');
@@ -207,6 +211,8 @@ app.get('/api/version', (_req, res) => {
 // Protected Routes
 app.use('/api', authMiddleware);
 app.use('/api', auditTrailMiddleware);
+// Opt-in Idempotency-Key for every non-GET request (E7-R3); after the audit trail so a replay can skip it.
+app.use('/api', idempotencyMiddleware);
 
 // requirePerm(module): GET needs view, writes need edit. requireWrite(module): GET open (reference data), writes need edit.
 // Routers mounted without a gate check permissions per endpoint; sensitive actions use requireCap in the route file.
@@ -356,6 +362,10 @@ app.listen(port, () => {
   // A demo-data batch runs in this process; one still 'running' at boot was cut off by a restart.
   failOrphanedDemoBatches().catch((err) => {
     logger.error({ err }, 'failOrphanedDemoBatches failed');
+  });
+  // One instance: an Idempotency-Key claim still inflight from before this process started was cut off by a restart.
+  releaseOrphanedClaims(PROCESS_STARTED_AT).catch((err) => {
+    logger.error({ err }, 'releaseOrphanedClaims failed');
   });
 
   // All background jobs go through the central scheduler; Postgres advisory locks let only one replica run each tick.

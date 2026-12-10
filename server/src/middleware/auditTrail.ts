@@ -107,7 +107,8 @@ export const auditTrailMiddleware = async (req: AuthRequest, res: Response, next
       return originalJson(body);
     }
 
-    if (status < 200 || status >= 300) return originalJson(body);
+    // An Idempotency-Key replay (middleware/idempotency.ts) repeats a response already audited.
+    if (status < 200 || status >= 300 || res.locals.idempotentReplay) return originalJson(body);
 
     const persist = async () => {
       try {

@@ -91,6 +91,16 @@ describe('auditTrailMiddleware', () => {
     expect(sent).toEqual([{ status: 400, body: { error: 'nope' } }]);
   });
 
+  it('does not audit an Idempotency-Key replay again', async () => {
+    const { res, sent } = fakeRes();
+    await mount(fakeReq(), res);
+    res.locals.idempotentReplay = true;
+    res.status(201).json({ id: 'p1' });
+    await flush();
+    expect(m.create).not.toHaveBeenCalled();
+    expect(sent).toEqual([{ status: 201, body: { id: 'p1' } }]);
+  });
+
   it('holds a 201 response until the audit row is written', async () => {
     const write = deferred();
     m.create.mockReturnValueOnce(write.promise);
