@@ -15,7 +15,7 @@ import { getOpenFiscalYear } from '../utils/fiscalYear';
 import { PERIOD_BUSY } from '../utils/periodGuard';
 import { buildRowJournalLines, descriptionPattern, isAdvanceType, isTxnType, type JournalLineDraft } from '../utils/cashBookRules';
 import { assertCashAccount, postJournalInTx } from './paymentRequestService';
-import { cashBookRule, findAccountProblems } from './ledger/accountGuard';
+import { cashBookJournalRule, cashBookRule, findAccountProblems } from './ledger/accountGuard';
 import { EDITABLE_STATUSES, RowErrorsError, dayString } from './cashBookDraft';
 
 type Tx = Prisma.TransactionClient;
@@ -136,12 +136,13 @@ async function postInTx(tx: Tx, id: string, userId: string, { partial, canContro
   if (failed.length > 0 && (!partial || valid.length === 0)) throw new PostBlockedError(failed);
 
   const now = new Date();
+  const journalRule = cashBookJournalRule(canControl);
   const journals: PostResult['journals'] = [];
   let totalAmount = 0;
   for (const v of valid) {
     const journal = await postJournalInTx(tx, {
       date: v.row.rowDate, narration: v.narration, fiscalYearId: v.fiscalYearId, actorId: userId, now, lines: v.lines,
-      sourceType: 'CASH_BOOK', accountRule: rule,
+      sourceType: 'CASH_BOOK', accountRule: journalRule,
     });
     await tx.cashBookDraftRow.update({ where: { id: v.row.id }, data: { journalEntryId: journal.id, postedAt: now, error: null } });
     journals.push({ rowIdx: v.row.idx, journalEntryId: journal.id, entryNumber: journal.entryNumber });

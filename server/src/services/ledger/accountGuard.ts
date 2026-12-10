@@ -292,6 +292,16 @@ export function cashBookRule(canControl: boolean): PostableRule {
 }
 
 /**
+ * Every line of a cash book journal (the cash account, the counter account, the employee advance):
+ * cashBookRule without the inventory group check. That check is for the counter account only, which
+ * findAccountProblems runs before posting; a chart may map INVENTORY to an account straight under
+ * 1 or 1.1, whose group then holds the cash account too.
+ */
+export function cashBookJournalRule(canControl: boolean): PostableRule {
+  return { ...cashBookRule(canControl), outsideGroupOf: undefined };
+}
+
+/**
  * The GA vehicle service journal (E7-R6): debit an active detail expense account, credit an account
  * mapped to CASH (by id). Neither side takes a control or tax account.
  */

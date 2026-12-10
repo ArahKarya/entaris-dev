@@ -212,6 +212,38 @@ d('posting a cash book draft (E7-R7 acceptance)', () => {
     });
   });
 
+  it('the inventory group check is on the counter account only: a cash account inside that group still posts', async () => {
+    await inRollback(async (tx) => {
+      const b = await books(tx);
+      // A chart whose INVENTORY account shares its group with the cash account (as when both sit
+      // straight under 1 or 1.1).
+      const group = await tx.account.create({
+        data: { name: `IT-CBC Aset ${Y}`, accountNumber: `1.IT${Y}-${tag()}`, accountType: 'ASSET', rootType: 'ASSET', isGroup: true },
+      });
+      await tx.account.update({ where: { id: b.cashId }, data: { parentId: group.id } });
+      const detail = (name: string) => tx.account.create({
+        data: { name: `IT-CBC ${name} ${Y}`, accountNumber: `1.IT${Y}-${tag()}`, accountType: 'ASSET', rootType: 'ASSET', parentId: group.id },
+      });
+      const inventory = await detail('Persediaan');
+      const sibling = await detail('Lain');
+      const mapping = await tx.systemAccountMapping.findFirstOrThrow({ where: { role: 'INVENTORY' }, orderBy: [{ sortOrder: 'asc' }, { createdAt: 'asc' }] });
+      await tx.systemAccountMapping.update({ where: { id: mapping.id }, data: { accountId: inventory.id } });
+
+      const user = await createCapUser(tx, []);
+      const id = await draft(tx, b, user.userId, [
+        { direction: 'keluar', txnType: 'pengeluaran', accountId: b.expenseId, amount: '200000' },
+        { direction: 'keluar', txnType: 'uang_muka', accountId: b.advanceId, amount: '300000' },
+        { direction: 'keluar', txnType: 'pengeluaran', accountId: sibling.id, amount: '400000' },
+      ]);
+      const res = await post(id, user, true);
+      expect(res.status).toBe(200);
+      expect(res.body).toMatchObject({ status: 'PartiallyPosted', postedCount: 2, totalAmount: 500000 });
+      expect(res.body.failed).toEqual([{ idx: 3, code: 'ACCOUNT_CONTROL', error: expect.stringContaining('berada di kelompok akun Persediaan') }]);
+      expect(await balance(tx, b.cashId)).toBe('-500000');
+      expect(await balance(tx, sibling.id)).toBe('0');
+    });
+  });
+
   it('a tax account still follows journal.control', async () => {
     await inRollback(async (tx) => {
       const b = await books(tx);

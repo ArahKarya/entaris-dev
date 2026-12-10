@@ -582,6 +582,8 @@ describe('postCashBookDraft', () => {
       const [, first] = postJournal.mock.calls[0] as [unknown, any];
       expect(first.lines[0]).toMatchObject({ accountId: 'acc-vat-in', debit: 100 });
       expect(first.accountRule.allowControl).toEqual(['TAX_INPUT', 'TAX_OUTPUT']);
+      // The inventory group check is for the counter account only (findAccountProblems), not the cash line.
+      expect(first.accountRule.outsideGroupOf).toBeUndefined();
     });
 
     it('a customer deposit account is refused even with journal.control', async () => {
