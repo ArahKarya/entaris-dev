@@ -2441,7 +2441,7 @@
       "group": "Akuntansi",
       "toolset": "akuntansi",
       "module": "coa",
-      "desc": "Daftar akun AKTIF datar (id, nomor, nama, tipe, isGroup) untuk dropdown/pencarian akun. Gunakan untuk mencari accountId sebelum membuat jurnal atau pengajuan. rule=purchase_line hanya mengembalikan akun yang boleh dipakai baris jasa/biaya Invoice pembelian (akun beban detail aktif atau akun Biaya Dibayar Dimuka; bukan akun kontrol, pajak, aset tetap, uang jaminan, uang muka karyawan, atau kelompok Persediaan). rule=sales_line: akun pendapatan detail aktif (baris Invoice penjualan dan item layanan); bukan akun pajak, Retur Penjualan, atau Diskon Penjualan. rule=payment_split: akun Kas & Bank (yang dipetakan di Akun Sistem) atau akun beban/pendapatan detail aktif untuk split pembayaran; bukan akun kontrol atau pajak. rule=payment_split_receive: sama dengan payment_split ditambah akun PPh 23 dipotong Customer (1.5.4), untuk split penerimaan (Receive). rule=cash_book: akun lawan Buku Kas; akun kontrol tidak pernah muncul, akun pajak hanya bagi pemegang hak journal.control.",
+      "desc": "Daftar akun AKTIF datar (id, nomor, nama, tipe, isGroup) untuk dropdown/pencarian akun. Gunakan untuk mencari accountId sebelum membuat jurnal atau pengajuan. rule=purchase_line hanya mengembalikan akun yang boleh dipakai baris jasa/biaya Invoice pembelian (akun beban detail aktif atau akun Biaya Dibayar Dimuka; bukan akun kontrol, pajak, aset tetap, uang jaminan, uang muka karyawan, atau kelompok Persediaan). rule=sales_line: akun pendapatan detail aktif (baris Invoice penjualan dan item layanan); bukan akun pajak, Retur Penjualan, atau Diskon Penjualan. rule=payment_split: akun Kas & Bank (yang dipetakan di Akun Sistem) atau akun beban/pendapatan detail aktif untuk split pembayaran; bukan akun kontrol atau pajak. rule=payment_split_receive: sama dengan payment_split ditambah akun PPh 23 dipotong Customer (1.5.4), untuk split penerimaan (Receive). rule=cash_book: akun lawan Buku Kas; akun kontrol tidak pernah muncul, akun pajak hanya bagi pemegang hak journal.control. rule=payment_account: hanya akun Kas & Bank detail aktif yang dipetakan di Akun Sistem, untuk accountId pay_record (semua jenis, termasuk uang muka dan refund).",
       "risk": "read",
       "roles": [
         "Admin",
@@ -2463,9 +2463,10 @@
             "sales_line",
             "payment_split",
             "payment_split_receive",
-            "cash_book"
+            "cash_book",
+            "payment_account"
           ],
-          "description": "Opsional: saring ke akun yang diterima aturan posting itu. purchase_line = akun baris jasa/biaya Invoice pembelian; sales_line = akun pendapatan baris Invoice penjualan; payment_split = akun split pembayaran; payment_split_receive = akun split penerimaan dari Customer (payment_split ditambah akun PPh 23 dipotong 1.5.4); cash_book = akun lawan Buku Kas (menurut hak pengguna). Nilai lain ditolak 400."
+          "description": "Opsional: saring ke akun yang diterima aturan posting itu. purchase_line = akun baris jasa/biaya Invoice pembelian; sales_line = akun pendapatan baris Invoice penjualan; payment_split = akun split pembayaran; payment_split_receive = akun split penerimaan dari Customer (payment_split ditambah akun PPh 23 dipotong 1.5.4); cash_book = akun lawan Buku Kas (menurut hak pengguna); payment_account = akun Kas & Bank untuk accountId pembayaran. Nilai lain ditolak 400."
         }
       ],
       "output": {
@@ -24342,7 +24343,7 @@
           "in": "body",
           "type": "uuid",
           "required": true,
-          "description": "Akun kas/bank: harus akun yang dipetakan sebagai Kas & Bank di Akun Sistem (dicocokkan per akun, bukan awalan nomor; 1.1.10 bukan akun kas walaupun 1.1.1 akun kas). Wajib juga saat memakai splits."
+          "description": "Akun kas/bank: harus akun yang dipetakan sebagai Kas & Bank di Akun Sistem (dicocokkan per akun, bukan awalan nomor; 1.1.10 bukan akun kas walaupun 1.1.1 akun kas), detail dan aktif; pilih lewat coa_flat rule=payment_account. Wajib juga saat memakai splits, dan harus salah satu split akun Kas & Bank."
         },
         {
           "name": "allocations",
@@ -24462,6 +24463,8 @@
         "400 PAYMENT_ACCOUNT_NOT_CASH: Akun yang dipilih bukan akun kas/bank (accountId tidak dipetakan sebagai Kas & Bank di Akun Sistem)",
         "400 ACCOUNT_ROOT_TYPE / ACCOUNT_CONTROL / ACCOUNT_GROUP / ACCOUNT_INACTIVE / ACCOUNT_NOT_FOUND: akun split tidak boleh dipakai (bukan Kas & Bank atau beban/pendapatan detail aktif; akun kontrol, pajak, grup, nonaktif; 1.5.4 hanya di Receive)",
         "400 PAYMENT_SPLIT_NO_CASH: tidak ada split yang akun Kas & Bank",
+        "400 PAYMENT_ACCOUNT_NOT_SPLIT: dengan splits, accountId bukan salah satu split akun Kas & Bank",
+        "400 ACCOUNT_INACTIVE / ACCOUNT_GROUP: accountId akun Kas & Bank yang nonaktif atau akun grup",
         "400: Uang muka hanya dapat dibuat untuk Supplier",
         "400: Nilai refund melebihi alokasi pembayaran asal",
         "400 OPENING_DATE_MISMATCH: isOpeningBalance dengan date selain tanggal cut-over saldo awal",

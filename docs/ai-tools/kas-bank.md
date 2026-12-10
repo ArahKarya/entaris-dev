@@ -1085,7 +1085,7 @@ Akun kas/bank yang valid = akun detail (non-grup) bernomor 1.1.x (Kas Kecil, BRI
 | `partyId` | body | `uuid` | ya | ID pelanggan/pemasok. |
 | `amount` | body | `number` | ya | Jumlah Rp > 0. |
 | `paymentType` | body | enum: `Receive`, `Pay`, `VendorDeposit`, `CustomerDeposit`, `VendorRefund`, `CustomerRefund` | ya | Receive \| Pay \| VendorDeposit \| CustomerDeposit \| VendorRefund \| CustomerRefund. |
-| `accountId` | body | `uuid` | ya | Akun kas/bank: harus akun yang dipetakan sebagai Kas & Bank di Akun Sistem (dicocokkan per akun, bukan awalan nomor; 1.1.10 bukan akun kas walaupun 1.1.1 akun kas). Wajib juga saat memakai splits. |
+| `accountId` | body | `uuid` | ya | Akun kas/bank: harus akun yang dipetakan sebagai Kas & Bank di Akun Sistem (dicocokkan per akun, bukan awalan nomor; 1.1.10 bukan akun kas walaupun 1.1.1 akun kas), detail dan aktif; pilih lewat coa_flat rule=payment_account. Wajib juga saat memakai splits, dan harus salah satu split akun Kas & Bank. |
 | `allocations` | body | `array<object>` | tidak | Alokasi manual ke invoice: { invoiceType (SalesInvoice\|PurchaseInvoice), invoiceId, amount }. Kosong = otomatis ke invoice terlama. |
 | `allocations[].invoiceType` | body | enum: `SalesInvoice`, `PurchaseInvoice` | ya |  |
 | `allocations[].invoiceId` | body | `uuid` | ya |  |
@@ -1145,6 +1145,8 @@ Akun kas/bank yang valid = akun detail (non-grup) bernomor 1.1.x (Kas Kecil, BRI
 - 400 PAYMENT_ACCOUNT_NOT_CASH: Akun yang dipilih bukan akun kas/bank (accountId tidak dipetakan sebagai Kas & Bank di Akun Sistem)
 - 400 ACCOUNT_ROOT_TYPE / ACCOUNT_CONTROL / ACCOUNT_GROUP / ACCOUNT_INACTIVE / ACCOUNT_NOT_FOUND: akun split tidak boleh dipakai (bukan Kas & Bank atau beban/pendapatan detail aktif; akun kontrol, pajak, grup, nonaktif; 1.5.4 hanya di Receive)
 - 400 PAYMENT_SPLIT_NO_CASH: tidak ada split yang akun Kas & Bank
+- 400 PAYMENT_ACCOUNT_NOT_SPLIT: dengan splits, accountId bukan salah satu split akun Kas & Bank
+- 400 ACCOUNT_INACTIVE / ACCOUNT_GROUP: accountId akun Kas & Bank yang nonaktif atau akun grup
 - 400: Uang muka hanya dapat dibuat untuk Supplier
 - 400: Nilai refund melebihi alokasi pembayaran asal
 - 400 OPENING_DATE_MISMATCH: isOpeningBalance dengan date selain tanggal cut-over saldo awal
