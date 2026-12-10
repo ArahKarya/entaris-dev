@@ -60,7 +60,8 @@ const IGNORED = new Set<string>([
   // services/ledger/ledgerAudit/args.ts), of the read-only purchase audit command line
   // (scripts/repair/e5-purchase-audit.ts, services/purchasing/purchaseAudit.ts) and of the read-only
   // sales, payment and deposit audit (scripts/repair/e8-sales-payment-audit.ts,
-  // services/audit/salesPaymentAudit.ts), CLI only.
+  // services/audit/salesPaymentAudit.ts) and of the read-only controls audit
+  // (scripts/repair/e8-controls-audit.ts, services/audit/controlsAudit.ts), CLI only.
   '{0} needs a value',
   'Unknown section {0} (known: {1})',
   '--since needs a date as YYYY-MM-DD, got {0}',
