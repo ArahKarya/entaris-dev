@@ -85,15 +85,18 @@ const PaymentModal: React.FC<PaymentModalProps> = ({ isOpen, onClose, defaultTyp
     enabled: isOpen,
   });
 
-  // All non-group accounts (for split rows — allows cash + expense + others)
+  // Split row accounts: only what the server accepts on a split (cash accounts mapped in System
+  // Accounts, active detail expense/revenue). Every Receive split is a debit, so a Receive also
+  // offers the withheld tax account 1.5.4 (PPh 23 the Customer withholds).
+  const splitRule = paymentType === 'Receive' ? 'payment_split_receive' : 'payment_split';
   const { data: allAccounts } = useQuery({
-    queryKey: ['all-accounts-flat'],
+    queryKey: ['coa-flat', splitRule],
     queryFn: async () => {
-      const res = await api.get('/coa/flat');
+      const res = await api.get('/coa/flat', { params: { rule: splitRule } });
       const all: any[] = res.data.data ?? res.data;
       return all.filter((a: any) => !a.isGroup && a.isActive !== false);
     },
-    enabled: isOpen,
+    enabled: isOpen && splitMode,
   });
 
   // Refund sources: direct payments (refunded via /payments) and deposits (refunded
@@ -246,14 +249,16 @@ const PaymentModal: React.FC<PaymentModalProps> = ({ isOpen, onClose, defaultTyp
       return;
     }
 
+    const primarySplitAccountId = () =>
+      (splits.find((sp) => cashAccounts?.some((a: { id: string }) => a.id === sp.accountId)) ?? splits[0]).accountId;
     const payload: any = {
       date,
       partyId,
       amount: numAmount,
       paymentType,
-      // For split mode the server still requires accountId on the row;
-      // use the first split's account as the "primary" cash reference.
-      accountId: splitMode ? splits[0].accountId : accountId,
+      // For split mode the server still requires a cash accountId on the row; use the first split
+      // on a cash account as the "primary" cash reference.
+      accountId: splitMode ? primarySplitAccountId() : accountId,
       referenceNo: referenceNo || null,
       notes: notes || null,
     };
