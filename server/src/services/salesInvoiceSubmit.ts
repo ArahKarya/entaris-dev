@@ -10,8 +10,12 @@ import { cogsAccountFor } from './ledger/systemRoleAccounts';
 import { inventoryAccountFor } from './inventory/itemMasterGuard';
 import { logger } from '../lib/logger';
 import { assertDeliveryCoverageInTx, type DeliveryCoverage } from './deliveryOrderBilling';
+import { assertPostableAccount, SALES_LINE_RULE } from './ledger/accountGuard';
 
 type Tx = Prisma.TransactionClient;
+
+/** Error code: a line names a service item that does not exist. */
+export const SALES_LINE_SERVICE_NOT_FOUND = 'SALES_LINE_SERVICE_NOT_FOUND';
 
 // Mirrors the Zod-parsed body from CreateSalesInvoiceSchema. Kept inline to
 // avoid pulling Zod's inferred type into the service signature (the route
@@ -74,26 +78,13 @@ export async function submitSalesInvoiceInTx(
   const serviceRevenueAccount = await systemAccounts.getAccount('SERVICE_REVENUE');
   const cogsAccount = await cogsAccountFor(tx);
 
-  // Pre-fetch all referenced account/serviceItem rows in batch — avoids
-  // 2N findUnique calls inside the transaction.
-  const customAccountIds = [...new Set(
-    body.items.map((i) => i.accountId).filter((id): id is string => !!id),
-  )];
+  // Pre-fetch the referenced service items in one query.
   const serviceItemIds = [...new Set(
     body.items.map((i) => i.serviceItemId).filter((id): id is string => !!id),
   )];
-  const [customAccounts, serviceItemsBatch] = await Promise.all([
-    customAccountIds.length
-      ? tx.account.findMany({ where: { id: { in: customAccountIds } }, select: { id: true } })
-      : Promise.resolve([]),
-    serviceItemIds.length
-      ? tx.serviceItem.findMany({
-          where: { id: { in: serviceItemIds } },
-          select: { id: true, accountId: true },
-        })
-      : Promise.resolve([]),
-  ]);
-  const customAccountSet = new Set(customAccounts.map((a) => a.id));
+  const serviceItemsBatch = serviceItemIds.length
+    ? await tx.serviceItem.findMany({ where: { id: { in: serviceItemIds } }, select: { id: true, accountId: true } })
+    : [];
   const serviceItemMap = new Map(serviceItemsBatch.map((s) => [s.id, s]));
 
   const resolvedItems: Array<{
@@ -106,19 +97,22 @@ export async function submitSalesInvoiceInTx(
     sourceMovementId: string | null;  // batch picker
   }> = [];
 
-  for (const item of body.items) {
+  for (const [index, item] of body.items.entries()) {
     const itemAmount = new Decimal(item.quantity)
       .mul(new Decimal(item.rate))
       .mul(new Decimal(1).minus(new Decimal(item.discount ?? 0).div(100)))
       .toDecimalPlaces(2, Decimal.ROUND_HALF_UP)
       .toNumber();
 
+    // An unknown account or service is refused, never replaced by Penjualan (E4-R11); every line
+    // account passes SALES_LINE_RULE below.
     let lineAccountId = salesAccount.id;
-    if (item.accountId && customAccountSet.has(item.accountId)) {
+    if (item.accountId) {
       lineAccountId = item.accountId;
     } else if (item.serviceItemId) {
       const svc = serviceItemMap.get(item.serviceItemId);
-      if (svc) lineAccountId = svc.accountId;
+      if (!svc) throw new BusinessError(`Baris ${index + 1} (${item.itemName}): layanan tidak ditemukan.`, SALES_LINE_SERVICE_NOT_FOUND);
+      lineAccountId = svc.accountId;
     } else if (item.itemType === 'service') {
       lineAccountId = serviceRevenueAccount.id;
     }
@@ -142,6 +136,8 @@ export async function submitSalesInvoiceInTx(
       sourceMovementId: item.sourceMovementId || null,
     });
   }
+
+  await assertSalesLineAccountsInTx(tx, resolvedItems);
 
   // Goods leave only via Surat Jalan: every line with inventoryItemId must link to a submitted
   // deliveryOrderItemId (no double stock-out). Service / free-account lines need no link.
@@ -441,4 +437,27 @@ export async function submitSalesInvoiceInTx(
   }
 
   return invoice;
+}
+
+/**
+ * Every revenue account the lines credit passes SALES_LINE_RULE (E4-R11), a service item's account
+ * included: it was checked when the service was saved, but may have been deactivated or regrouped
+ * since. Read without a row lock (accounts are locked last, plan step 8 §2.2). The message names
+ * the first line that uses the refused account.
+ */
+async function assertSalesLineAccountsInTx(
+  tx: Tx,
+  lines: ReadonlyArray<{ accountId: string; itemName: string }>,
+): Promise<void> {
+  const checked = new Set<string>();
+  for (const [index, line] of lines.entries()) {
+    if (checked.has(line.accountId)) continue;
+    checked.add(line.accountId);
+    try {
+      await assertPostableAccount(tx, line.accountId, SALES_LINE_RULE);
+    } catch (error) {
+      if (!(error instanceof BusinessError)) throw error;
+      throw new BusinessError(`Baris ${index + 1} (${line.itemName}): ${error.message}`, error.code, error.status);
+    }
+  }
 }
