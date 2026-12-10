@@ -486,26 +486,30 @@ describe('step 8 account rules (plan §2.9): SALES_LINE, PAYMENT_SPLIT, cash boo
       ['2.2.1 output VAT', 'ppnOut', ACCOUNT_ROOT_TYPE],
       ['4 group', 'g4', ACCOUNT_GROUP],
       ['4.9 inactive', 'revOff', ACCOUNT_INACTIVE],
-      ['4.3 sales return (contra revenue)', 'ret', ACCOUNT_CONTROL],
-      ['4.4 sales discount (contra revenue)', 'disc', ACCOUNT_CONTROL],
       ['a missing account', 'nope', ACCOUNT_NOT_FOUND],
     ])('refuses %s', async (_name, id, code) => {
       expect(await codeFor(id, SALES_LINE_RULE)).toBe(code);
     });
 
-    it('accepts active detail revenue accounts, the SALES account included; never a control, tax or contra-revenue kind', async () => {
+    it('accepts active detail revenue accounts, the SALES account included; never a control or tax kind', async () => {
       expect(await codeFor('rev', SALES_LINE_RULE)).toBeUndefined();
       expect(await codeFor('other', SALES_LINE_RULE)).toBeUndefined();
       const rev = acc({ accountNumber: '4.2', name: 'Pendapatan Jasa', rootType: 'REVENUE' });
       expect(postableAccountProblem(rev, SALES_LINE_RULE, ['TAX_OUTPUT'])?.code).toBe(ACCOUNT_CONTROL);
       expect(postableAccountProblem(rev, SALES_LINE_RULE, ['AR'])?.code).toBe(ACCOUNT_CONTROL);
-      expect(postableAccountProblem(rev, SALES_LINE_RULE, ['SALES_RETURN'])?.code).toBe(ACCOUNT_CONTROL);
-      expect(postableAccountProblem(rev, SALES_LINE_RULE, ['SALES_DISCOUNT'])?.code).toBe(ACCOUNT_CONTROL);
-      expect(SALES_LINE_RULE.alsoRestrict).toEqual([...TAX_ACCOUNT_ROLES, 'SALES_RETURN', 'SALES_DISCOUNT']);
+      expect(SALES_LINE_RULE.alsoRestrict).toEqual(TAX_ACCOUNT_ROLES);
+    });
+
+    // Plan §2.9 names no contra-revenue refusal, and the service item rule in use today
+    // (routes/serviceItems.ts SERVICE_REVENUE_RULE) accepts these accounts: a service item or a draft
+    // invoice line on 4.3 or 4.4 must keep saving once 8.V1 switches to this rule.
+    it('accepts the revenue accounts mapped to SALES_RETURN and SALES_DISCOUNT, like the service item rule today', async () => {
+      expect(await codeFor('ret', SALES_LINE_RULE)).toBeUndefined();
+      expect(await codeFor('disc', SALES_LINE_RULE)).toBeUndefined();
     });
 
     it('lists exactly the accounts the rule accepts (GET /coa/flat?rule=sales_line)', async () => {
-      expect(await listed(SALES_LINE_RULE)).toEqual(['other', 'rev']);
+      expect(await listed(SALES_LINE_RULE)).toEqual(['disc', 'other', 'ret', 'rev']);
     });
   });
 
@@ -645,11 +649,10 @@ describe('step 8 account rules (plan §2.9): SALES_LINE, PAYMENT_SPLIT, cash boo
     expect(en(postableAccountProblem(exp, SALES_LINE_RULE, null))).toBe(
       'Sales line revenue account: account 6.1 Beban Admin Bank is of type EXPENSE; expected REVENUE.',
     );
-    const ret = acc({ accountNumber: '4.3', name: 'Retur Jual', rootType: 'REVENUE' });
-    expect(en(postableAccountProblem(ret, SALES_LINE_RULE, ['SALES_RETURN']))).toBe(
-      'Sales line revenue account: account 4.3 Retur Jual is a control account (Sales Return) and cannot be posted to directly. Choose a revenue account; sales returns and discounts are recorded through Sales Return and the Invoice discount.',
+    const vatRev = acc({ accountNumber: '4.8', name: 'PPN Jual', rootType: 'REVENUE' });
+    expect(en(postableAccountProblem(vatRev, SALES_LINE_RULE, ['TAX_OUTPUT']))).toBe(
+      'Sales line revenue account: account 4.8 PPN Jual is a control account (Output VAT) and cannot be posted to directly. Choose a revenue account.',
     );
-    expect(en(postableAccountProblem(ret, SALES_LINE_RULE, ['SALES_DISCOUNT']))).toContain('(Sales discount)');
     expect(en(postableAccountProblem(ar, PAYMENT_SPLIT_RULE, null))).toBe(
       'Payment split account: account 1.2.1 Piutang Dagang is of type ASSET; expected EXPENSE/REVENUE.',
     );
