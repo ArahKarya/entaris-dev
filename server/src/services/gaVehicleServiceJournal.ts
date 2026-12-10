@@ -59,8 +59,12 @@ async function resolveAccountByNumber(tx: Prisma.TransactionClient, accountNumbe
   return acc;
 }
 
-/** Locks the service log row so two posts or a post and a cancel of one log run one after the other. */
-async function lockServiceLog(tx: Prisma.TransactionClient, serviceLogId: string): Promise<void> {
+/**
+ * Locks the service log row. Every writer of its journal or invoice link takes it first (the posts
+ * and cancels here, the EAM bill queue invoice path in gaFinance.ts, the log edit and delete
+ * routes), so two of them on one log run one after the other.
+ */
+export async function lockServiceLog(tx: Prisma.TransactionClient, serviceLogId: string): Promise<void> {
   await tx.$queryRaw`SELECT id FROM ga_vehicle_service_logs WHERE id = ${serviceLogId} FOR UPDATE`;
 }
 

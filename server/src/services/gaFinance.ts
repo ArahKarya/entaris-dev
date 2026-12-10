@@ -7,6 +7,7 @@ import { assertPartySideLocked } from './ledger/partySides';
 import { BusinessError } from '../utils/errors';
 import { mappedAccount } from './systemAccounts';
 import { voidJournalInTx } from '../utils/journalCancel';
+import { lockServiceLog } from './gaVehicleServiceJournal';
 
 /**
  * GA/EAM bill posting (vehicle tax, EAM service logs, spare-part MRs). Two paths:
@@ -398,6 +399,8 @@ export async function cancelVehicleTaxPaymentInTx(tx: Tx, id: string) {
 // Service log (purchase invoice path; the journal path is in gaVehicleServiceJournal)
 
 export async function payServiceLogViaInvoiceInTx(tx: Tx, args: PayGaBillArgs) {
+  // Log row first, as the direct post does: a post racing this one sees the other's journal.
+  await lockServiceLog(tx, args.id);
   const log = await tx.gaVehicleServiceLog.findUnique({
     where: { id: args.id },
     include: { asset: { select: { code: true, name: true } } },
@@ -451,6 +454,7 @@ export async function payServiceLogViaInvoiceInTx(tx: Tx, args: PayGaBillArgs) {
 }
 
 export async function cancelServiceLogInvoiceInTx(tx: Tx, id: string) {
+  await lockServiceLog(tx, id);
   const log = await tx.gaVehicleServiceLog.findUnique({ where: { id } });
   if (!log) throw new BusinessError('Service log tidak ditemukan.');
   if (!log.journalEntryId) throw new BusinessError('Service log ini belum memiliki jurnal.');
