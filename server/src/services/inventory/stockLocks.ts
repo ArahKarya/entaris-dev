@@ -1,39 +1,73 @@
 /**
  * Row locks and the stock-availability check for every writer of stock (E3-R3).
  *
- * LOCK ORDER (one order for the whole app; a path that takes these in another order can deadlock
- * against one that follows it, and Postgres then aborts one of them with 40P01):
- *   1. the document: its header row lock or cancel claim (claimCancel, SELECT ... FOR UPDATE), and
- *      a document-number advisory lock taken for the document itself (STT, ST, SO, ...);
+ * LOCK ORDER (one order for the whole app, plan step 8 §2.2; a path that takes these in another
+ * order can deadlock against one that follows it, and Postgres then aborts one of them with 40P01).
+ * A path may skip a step it does not need but never go back to an earlier one:
+ *   0. the `payments` rows it uses, changes or checks: deposits, credits, the source payment of a
+ *      refund or overpayment credit, refunds. A Payment cancel claim (claimCancel) is part of this
+ *      step. A parent before its children (a deposit before its refunds; a source payment before its
+ *      overpayment credit and refunds): several parents in one SELECT ... ORDER BY id FOR UPDATE,
+ *      their children after them in id order (never by comparing a parent's UUID with a child's: a
+ *      parent can have the larger id). A Payment the path creates (refund, credit) is not locked;
+ *   1. the document:
+ *      - Customer side: the AR account row (lockArThenSalesInvoiceInTx), then `sales_invoices` in id
+ *        order, then `delivery_orders` headers in id order (invoice cancel), then the document's own
+ *        row, cancel claim or number lock (return, adjustment; RN / ARJ);
+ *      - Supplier side, in this fixed order:
+ *        1a. `purchase_invoices` rows (the PI cancelled, revised, paid or returned), in id order;
+ *        1b. `goods_receipts` headers (the STT billed, cancelled, a landed-cost target or returned),
+ *            in id order, STTs of other Suppliers included;
+ *        1c. `goods_receipt_items` whose billed / returned qty changes, in id order;
+ *        1d. the `purchase_orders` header, then its `purchase_order_items` in id order
+ *            (purchasing/purchaseOrderLocks.ts);
+ *        1e. the document's own number lock (STT, RB);
+ *        the AP account row stays in step 4, after the PIs;
+ *      - any other document: its header row lock or cancel claim (claimCancel, SELECT ... FOR
+ *        UPDATE), and a document-number advisory lock taken for the document itself (STT, ST, SO, ...);
  *   2. lockInventoryRows, ONCE per transaction, with every item the operation touches (old and new
  *      items of an edit, both warehouses of a transfer);
- *   3. stock movement and journal numbers (generateDocumentNumber 'SM' / 'JV');
- *   4. the account rows that posting a journal locks (postJournal, updateAccountBalance).
- * Purchase documents split step 1 into this fixed order; a path may skip a sub-step it does not
- * need but never go back to an earlier one:
- *   0.  the supplier deposit / credit `payments` rows it applies, changes or checks, in id order (the
- *       order deposit-to-PI applications and offsets already take: payments, then purchase_invoices);
- *   1a. `purchase_invoices` rows (the PI cancelled, revised, paid or returned), in id order;
- *   1b. `goods_receipts` headers (the STT billed, cancelled, a landed-cost target or returned), in id
- *       order, STTs of other Suppliers included;
- *   1c. `goods_receipt_items` whose billed / returned qty changes, in id order;
- *   1d. the `purchase_orders` header, then its `purchase_order_items` in id order
- *       (purchasing/purchaseOrderLocks.ts);
- *   1e. the document's own number lock (STT, RB).
- * Applied: STT submit 1d -> 1e -> 2; STT cancel claim 1b -> 1d (PO lines) -> 2; PI submit 1b -> 1c ->
- * 1d (PO lines) -> 2; PI cancel claim 1a -> 1b -> 1c -> 2; price revision 1a -> 1b -> 1c -> 2; return
- * 1a -> 1b -> 1c -> 1e -> 2; return cancel 0 (its credit payment) -> 1a -> claim -> 1b -> 1c -> 2;
- * PO cancel / close / edit 1d. The PI number is still taken after lockInventoryRows (only PI submit
- * takes that series, so there is no cycle). A Pay locks its Supplier's open PIs (1a, id order) before
- * its PAY number and the AP account row (services/paymentSubmit.ts), so a return that holds its PI
- * and then takes a PAY number for a Supplier credit, or posts to AP, waits for it instead of
- * deadlocking. The vendor refund still updates AP before the PIs it reopens (E5-PR3).
+ *   3. payment, stock movement and journal numbers (generateDocumentNumber 'PAY' / 'SM' / 'JV' /
+ *      'ARJ'); an overpayment credit takes its second PAY number here;
+ *   4. the other account rows that posting a journal locks (postJournal, updateAccountBalance).
  * The fiscal-year share lock of the period guards may come before step 1 or 2: it only conflicts
- * with a year close, which takes no stock lock. A sales return (submit and cancel) and the sales
- * invoice cancel lock the AR account row before their document (lockArThenSalesInvoiceInTx, the
- * order payments take), so for them that row is part of step 1: no path may lock AR while it holds
- * item rows unless it locked AR first. Delivery notes are documents of the invoice that bills them
- * (sales invoice submit and cancel lock them in id order before any item or account).
+ * with a year close, which takes no stock lock. No path may lock AR while it holds item rows unless
+ * it locked AR first. Delivery notes are documents of the invoice that bills them (sales invoice
+ * submit and cancel lock them in id order before any item or account). The Idempotency-Key claim
+ * (PR-8.C3) is written outside the document transaction and is not part of this order.
+ *
+ * Applied (each PR that moves a path onto this order updates its line; "not yet" marks the gap):
+ * - STT submit 1d -> 1e -> 2; STT cancel claim 1b -> 1d (PO lines) -> 2; PI submit 1b -> 1c -> 1d
+ *   (PO lines) -> 2; PI cancel claim 1a -> 1b -> 1c -> 2; price revision 1a -> 1b -> 1c -> 2 (its downward credit,
+ *   PR-8.P9: -> PAY number 3 -> accounts, the credit created, not locked); purchase return
+ *   1a -> 1b -> 1c -> 1e -> 2; purchase return cancel 0 (its credit payment) -> 1a -> claim -> 1b ->
+ *   1c -> 2; PO cancel / close / edit 1d. The PI number is still taken after lockInventoryRows (only
+ *   PI submit takes that series, so there is no cycle).
+ * - Pay: its Supplier's open PIs (1a, id order) -> PAY number -> journal (AP) (services/paymentSubmit.ts),
+ *   so a purchase return that holds its PI and then takes a PAY number for a Supplier credit, or
+ *   posts to AP, waits for it instead of deadlocking.
+ * - Receive: not yet (PR-8.P3a): the AR row is locked by its journal, then the invoices without
+ *   ORDER BY; target AR -> SI in id order -> PAY number (+ credit PAY) -> journal -> allocations.
+ * - Receive / Pay cancel: not yet (PR-8.P3b, PR-8.P4): invoices before AR (routes/payments.ts);
+ *   target the payment and its credit (0) -> AR -> SI in id order, or PI in id order (1a) -> void.
+ * - Payment refund: not yet (PR-8.P5): the vendor refund still updates AP before the PIs it reopens;
+ *   target source payment (0) -> AR + SI in id order, or PI in id order -> number -> accounts.
+ * - Deposit apply / offset: not yet (Supplier PR-8.D1a / PR-8.D2, Customer PR-8.D1b / PR-8.D2): the
+ *   Customer side takes the Payment -> invoices -> AR, the Supplier offset locks open PIs without
+ *   ORDER BY; target deposit (0) -> AR -> SI in id order, or PI in id order (1a) -> number -> accounts,
+ *   a FIFO offset locking every open invoice of the party dated on or before the offset first.
+ * - Deposit apply / offset cancel: not yet (PR-8.D1a, PR-8.D1b): the application row, then its
+ *   journal void (deposit and AR/AP accounts), then the invoice; target deposit (0) -> AR -> SI, or
+ *   PI (1a) -> application claim -> journal void.
+ * - Deposit refund and its cancel: not yet (PR-8.D3a, refund as a Payment); target deposit (0) ->
+ *   [cancel: the refund Payment (0, child)] -> number -> accounts.
+ * - Sales return submit: AR -> SI -> items -> numbers -> accounts; its Customer credit is created
+ *   (services/depositCredit.ts), not locked.
+ * - Sales return cancel: not yet (PR-8.D4): AR + SI, then its credit Payment near the end; target its
+ *   credit payment (0) -> AR -> SI -> claim -> items -> accounts.
+ * - Sales invoice submit: delivery notes in id order -> SI number -> accounts. Sales invoice cancel:
+ *   AR -> SI -> claim -> delivery notes in id order -> items -> accounts.
+ * - AR adjustment (close remainder, PR-8.P8) and its cancel: AR -> SI -> ARJ number -> accounts.
  *
  * The rows are locked FOR NO KEY UPDATE, the lock a plain UPDATE of current_stock takes: stock
  * writers still exclude each other and the item master edit (FOR UPDATE), but a document line that
