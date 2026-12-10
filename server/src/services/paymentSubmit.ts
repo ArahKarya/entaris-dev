@@ -43,6 +43,9 @@ export interface SubmitPaymentInput {
   proformaInvoiceId?: string | null;
 }
 
+/** A refund dated before the business day of the payment it reverses (plan step 8 §2.6). */
+export const REFUND_BEFORE_SOURCE = 'REFUND_BEFORE_SOURCE';
+
 /**
  * Submit a payment. Journal by paymentType:
  *   - VendorDeposit:   DR Uang Muka Vendor / CR Kas
@@ -306,6 +309,16 @@ export async function submitPaymentInTx(
         throw new BusinessError(`Pembayaran asal harus bertipe ${expectedType}.`);
       }
       if (source.status !== 'Submitted') throw new BusinessError('Pembayaran asal sudah dibatalkan.');
+      // Its negative rows and journal may not settle before the source did, or the active rows of an
+      // invoice as of a date in between would sum below zero.
+      const refundDay = businessDayOf(parsedDate);
+      const sourceDay = businessDayOf(source.date);
+      if (refundDay < sourceDay) {
+        throw new BusinessError(
+          `Tanggal refund ${refundDay} sebelum tanggal pembayaran asal ${source.paymentNumber} (${sourceDay}). Refund tidak boleh bertanggal sebelum pembayaran yang dikembalikan.`,
+          REFUND_BEFORE_SOURCE,
+        );
+      }
 
       const allocationDate = businessDateValue(parsedDate);
       const net = await netPaymentAllocationsInTx(tx, source.id);

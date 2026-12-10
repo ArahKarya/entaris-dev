@@ -16,6 +16,9 @@
  *   push that cent back onto a cancelled invoice); the invoice detail lists each payment's net.
  * - A refund that gives the opening back: the party opening audit stays match with the net consumed,
  *   and a party type change no longer sees the undirected opening as used by a payment.
+ * - A refund may not be dated before its source payment (REFUND_BEFORE_SOURCE).
+ * - A Receive with a commission split: the payment detail and the sales invoice list's deductionTotal
+ *   follow its net settlement, as the invoice detail does; a full refund drops it from both.
  * - The required-trigger health check turns red when an allocation trigger is dropped.
  */
 import { describe, it, expect, beforeAll, afterAll, vi } from 'vitest';
@@ -23,6 +26,7 @@ import { PrismaClient } from '@prisma/client';
 import { PrismaPg } from '@prisma/adapter-pg';
 import { Pool } from 'pg';
 import { callRoute, txPrismaProxy, type Tx } from '../helpers/routeHarness';
+import { BusinessError } from '../../utils/errors';
 import { createCapUser } from '../helpers/rbacFixture';
 import {
   assertArApClean, createPaymentFlowWorld, pay, purchaseInvoice, receive, salesInvoice, type PaymentFlowWorld,
@@ -33,7 +37,7 @@ vi.mock('../../lib/prisma', () => ({ prisma: txPrismaProxy(state) }));
 
 import { invalidatePermissionCache } from '../../services/permissionService';
 import { mappedAccount, systemAccounts } from '../../services/systemAccounts';
-import { submitPaymentInTx } from '../../services/paymentSubmit';
+import { REFUND_BEFORE_SOURCE, submitPaymentInTx } from '../../services/paymentSubmit';
 import { cancelPurchaseInvoiceInTx, cancelSalesInvoiceInTx } from '../../services/invoiceCancellation';
 import { setOpeningBalanceInTx } from '../../services/ledger/openingBalance';
 import { planPartyOpeningAudit } from '../../services/ledger/partyOpeningAudit';
@@ -346,6 +350,65 @@ d('payment allocation soft cancel (PR-8.P2)', () => {
       expect(await holds()).toContain(usedHold);
       await refund(tx, w, 'CustomerRefund', '04-05', 8 * JT, taken.payment.id, u.id);
       expect(await holds()).not.toContain(usedHold);
+    });
+  });
+
+  it('a refund dated before its source payment is refused; one on the same day passes', async () => {
+    await inRollback(async (tx, w) => {
+      const si = await salesInvoice(tx, w, { day: day('10-01'), amount: 10 * JT });
+      const { payment } = await receive(tx, w, { day: day('10-10'), amount: 10 * JT });
+      let code: string | undefined;
+      const early = await attempt(tx, () => refund(tx, w, 'CustomerRefund', '10-05', 3 * JT, payment.id)
+        .catch((e: unknown) => { code = e instanceof BusinessError ? e.code : undefined; throw e; }));
+      expect(early.refused).toBe(true);
+      expect(code).toBe(REFUND_BEFORE_SOURCE);
+      expect(early.message).toContain(`sebelum tanggal pembayaran asal ${payment.paymentNumber} (${day('10-10')})`);
+      expect(await outstandingSI(tx, si.id)).toEqual({ status: 'Paid', outstanding: 0 });
+      expect(await rowsOf(tx, { invoiceId: si.id })).toHaveLength(1);
+
+      const sameDay = await refund(tx, w, 'CustomerRefund', '10-10', 3 * JT, payment.id);
+      expect((await rowsOf(tx, { paymentId: sameDay.payment.id })).map((r) => [r.allocatedAmount.toNumber(), r.allocationDate]))
+        .toEqual([[-3 * JT, dateOnly('10-10')]]);
+      await assertArApClean(tx, [w.customerA.id]);
+    });
+  });
+
+  it('a Receive with a commission split: the payment detail and the list deduction follow its net settlement', async () => {
+    await inRollback(async (tx, w) => {
+      const actor = await createCapUser(tx, ['doc.cancel']);
+      const si = await salesInvoice(tx, w, { day: day('05-01'), amount: 10 * JT });
+      const { payment } = await submitPaymentInTx(tx, {
+        date: day('05-10'), partyId: w.customerA.id, paymentType: 'Receive', accountId: w.accounts.cash.id, amount: 10 * JT,
+        splits: [{ accountId: w.accounts.cash.id, amount: 9.5 * JT }, { accountId: w.accounts.rounding.id, amount: 0.5 * JT, notes: 'komisi' }],
+      }, w.userId);
+      const deduction = async () => {
+        const list = await callRoute(salesRouter, 'get', '/', { query: { partyId: w.customerA.id }, ...actor });
+        expect(list.status, JSON.stringify(list.body)).toBe(200);
+        return list.body.data.find((i: { id: string }) => i.id === si.id).deductionTotal;
+      };
+      const detailOf = async (id: string) => {
+        const res = await callRoute(paymentsRouter, 'get', '/:id', { params: { id }, ...actor });
+        expect(res.status).toBe(200);
+        return res.body.allocations.map((a: { invoiceId: string; allocatedAmount: string; invoiceNumber: string }) =>
+          [a.invoiceId, Number(a.allocatedAmount), a.invoiceNumber]);
+      };
+      expect(await deduction()).toBe(0.5 * JT);
+
+      // A partial refund: the source detail shows its net, as the invoice detail does; the refund
+      // lists its own negative row; the split still counts (the payment still settles the invoice).
+      const part = await refund(tx, w, 'CustomerRefund', '05-15', 3 * JT, payment.id);
+      expect(await detailOf(payment.id)).toEqual([[si.id, 7 * JT, si.invoiceNumber]]);
+      expect(await detailOf(part.payment.id)).toEqual([[si.id, -3 * JT, si.invoiceNumber]]);
+      expect(await deduction()).toBe(0.5 * JT);
+
+      // Refunded in full: the payment settles nothing, in the list, the payment detail and the invoice detail.
+      await refund(tx, w, 'CustomerRefund', '05-16', 7 * JT, payment.id);
+      expect(await outstandingSI(tx, si.id)).toEqual({ status: 'Submitted', outstanding: 10 * JT });
+      expect(await detailOf(payment.id)).toEqual([]);
+      expect(await deduction()).toBe(0);
+      const invoice = await callRoute(salesRouter, 'get', '/:id', { params: { id: si.id }, ...actor });
+      expect(invoice.body.paymentAllocations).toEqual([]);
+      await assertArApClean(tx, [w.customerA.id]);
     });
   });
 

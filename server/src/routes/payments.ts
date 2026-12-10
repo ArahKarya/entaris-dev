@@ -14,7 +14,7 @@ import { logger } from '../lib/logger';
 import { systemAccounts } from '../services/systemAccounts';
 import { netPaymentAllocationsInTx, submitPaymentInTx } from '../services/paymentSubmit';
 import { setSalesInvoiceOutstandingInTx } from '../services/salesInvoiceStatus';
-import { withAllocationInvoiceNumbers } from '../services/paymentAllocationDetail';
+import { netOfRefundRows, withAllocationInvoiceNumbers } from '../services/paymentAllocationDetail';
 import { isOpeningAllocation, restorePartyOpening } from '../services/ledger/partyOpeningConsumption';
 import { parseListPaging, parseSort } from '../utils/listQuery';
 import {
@@ -151,7 +151,18 @@ router.get('/:id', async (req, res) => {
       },
     });
     if (!payment) return res.status(404).json({ error: 'Pembayaran tidak ditemukan.' });
-    const allocations = await withAllocationInvoiceNumbers(prisma, payment.allocations);
+    // A Receive/Pay lists what it still settles: its refunds' negative rows are folded in, as the
+    // invoice detail does (plan step 8 §2.6). A refund lists its own negative rows.
+    const refundRows = payment.paymentType === 'Receive' || payment.paymentType === 'Pay'
+      ? await prisma.paymentAllocation.findMany({
+          where: {
+            isCancelled: false,
+            payment: { sourcePaymentId: payment.id, paymentType: { in: ['VendorRefund', 'CustomerRefund'] }, status: { not: 'Cancelled' } },
+          },
+          select: { invoiceType: true, invoiceId: true, allocatedAmount: true },
+        })
+      : [];
+    const allocations = await withAllocationInvoiceNumbers(prisma, netOfRefundRows(payment.allocations, refundRows));
     return res.json({ ...payment, allocations });
   } catch (error) {
     logger.error({ error }, 'GET /payments/:id error');

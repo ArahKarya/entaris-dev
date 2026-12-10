@@ -49,7 +49,9 @@ router.get('/', async (req, res) => {
     ]);
 
     // Attach deductionTotal: sum of payment splits routed to non-cash accounts
-    // (commission, discount, etc) per invoice. Single batched query.
+    // (commission, discount, etc) per invoice. Single batched query. A payment counts only while
+    // it still settles the invoice: its active rows there plus its refunds' negative rows (plan
+    // step 8 §2.6) above zero, the rule the invoice detail folds by (foldRefundRowsIntoSources).
     const invoiceIds = invoices.map((i) => i.id);
     let deductionMap: Record<string, number> = {};
     if (invoiceIds.length > 0) {
@@ -65,6 +67,18 @@ router.get('/', async (req, res) => {
           AND pa.invoice_id IN (${Prisma.join(invoiceIds)})
           AND p.status != 'Cancelled'
           AND a."accountNumber" NOT LIKE '1.1%'
+          AND (
+            SELECT COALESCE(SUM(n.allocated_amount), 0)
+            FROM payment_allocations n
+            JOIN payments np ON np.id = n.payment_id
+            WHERE n.is_cancelled = false
+              AND n.invoice_type = pa.invoice_type
+              AND n.invoice_id = pa.invoice_id
+              AND (n.payment_id = p.id
+                   OR (np.source_payment_id = p.id
+                       AND np.payment_type IN ('VendorRefund', 'CustomerRefund')
+                       AND np.status != 'Cancelled'))
+          ) > 0
         GROUP BY pa.invoice_id
       `;
       deductionMap = Object.fromEntries(rows.map((r) => [r.invoice_id, Number(r.total)]));

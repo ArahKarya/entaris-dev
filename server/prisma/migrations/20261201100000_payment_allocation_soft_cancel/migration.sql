@@ -1,8 +1,8 @@
 -- E7-R14 allocation part (PR-8.P2, plan step 8 §2.7): payment_allocations keeps its history.
 --   allocation_date   the accounting date of the row: the payment's date, or the refund's date for
 --                     the negative rows a refund writes (§2.6). Backfilled from payments.date as a
---                     business day (WIB, +07:00, the default of APP_UTC_OFFSET). Rows a refund used
---                     to cut in place keep the payment's date (owner decision #16).
+--                     business day whatever APP_UTC_OFFSET the install runs (see the backfill).
+--                     Rows a refund used to cut in place keep the payment's date (owner decision #16).
 --   is_cancelled      a cancelled payment marks its rows instead of deleting them; every reader
 --                     filters is_cancelled = false (guard: paymentAllocationReaders.test.ts).
 --   cancelled_at / cancelled_by_id   who marked the row (plain user id, as payments.cancelled_by_id).
@@ -35,13 +35,30 @@ ALTER TABLE "payment_allocations"
   ADD COLUMN IF NOT EXISTS "cancelled_at" TIMESTAMPTZ(6),
   ADD COLUMN IF NOT EXISTS "cancelled_by_id" TEXT;
 
--- payments.date is a timestamp without zone holding UTC; a document dated at local midnight
--- (17:00 UTC the day before) and one at UTC midnight both land on their business day.
-UPDATE "payment_allocations" pa
-   SET "allocation_date" = ((p."date" AT TIME ZONE 'UTC') AT TIME ZONE INTERVAL '+07:00')::date
-  FROM "payments" p
- WHERE p."id" = pa."payment_id"
-   AND pa."allocation_date" IS NULL;
+-- payments.date is a timestamp without zone holding UTC. A payment is stored at UTC midnight of its
+-- day or at local midnight (the day before at 24:00 minus the offset: 17:00 for WIB +07:00, 16:00
+-- WITA, 15:00 WIT). Both shapes land on their business day by adding 12 hours, for any offset from
+-- +00:00 to +12:00, so the backfill does not depend on APP_UTC_OFFSET. Any other time of day is read
+-- at entaris.app_utc_offset when the deploy set it (ALTER DATABASE ... SET, MIGRATION.md), else at
+-- +07:00, the default of APP_UTC_OFFSET.
+DO $$
+DECLARE
+  utc_offset TEXT := COALESCE(NULLIF(current_setting('entaris.app_utc_offset', true), ''), '+07:00');
+BEGIN
+  IF utc_offset !~ '^[+-](0[0-9]|1[0-4]):[0-5][0-9]$' THEN
+    RAISE EXCEPTION 'entaris.app_utc_offset must be an offset such as +08:00, got %', utc_offset;
+  END IF;
+  UPDATE "payment_allocations" pa
+     SET "allocation_date" = CASE
+           WHEN p."date" = date_trunc('hour', p."date")
+                AND (EXTRACT(HOUR FROM p."date") = 0 OR EXTRACT(HOUR FROM p."date") >= 12)
+             THEN (p."date" + INTERVAL '12 hours')::date
+           ELSE ((p."date" AT TIME ZONE 'UTC') AT TIME ZONE utc_offset::interval)::date
+         END
+    FROM "payments" p
+   WHERE p."id" = pa."payment_id"
+     AND pa."allocation_date" IS NULL;
+END $$;
 
 ALTER TABLE "payment_allocations" ALTER COLUMN "allocation_date" SET NOT NULL;
 
