@@ -181,6 +181,11 @@ export const SALES_MESSAGES: MessageDictionary = {
   "Status pesanan tidak dikenal.": "Unknown order status.",
   "Retur sudah dibatalkan.": "Return is already cancelled.",
   "Kredit customer dari retur ini sudah dipakai di invoice lain. Batalkan penggunaan kredit terlebih dahulu.": "Customer credit from this return has been used on another invoice. Cancel that credit usage first.",
+  // Customer credit (E5-R5/E4-R10 foundation): services/depositCredit.ts
+  "Nilai kredit Customer harus lebih dari 0 dengan paling banyak 2 desimal.": "A Customer credit must be more than 0 with at most 2 decimals.",
+  "Pembayaran ini bukan kredit Customer.": "This payment is not a Customer credit.",
+  "Kredit Customer {0} sudah dilepas.": "Customer credit {0} is already released.",
+  "Kredit Customer {0} sudah di-refund. Batalkan refund-nya terlebih dahulu.": "Customer credit {0} is already refunded. Cancel the refund first.",
   "Status retur tidak dikenal.": "Unknown return status.",
   "Invoice sudah dibatalkan, tidak bisa diretur.": "Invoice is cancelled and cannot be returned.",
   "Invoice masih draft, belum bisa diretur.": "Invoice is still a draft and cannot be returned yet.",

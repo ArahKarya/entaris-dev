@@ -9,6 +9,7 @@ import { cogsAccountFor, salesReturnAccount } from './ledger/systemRoleAccounts'
 import { logger } from '../lib/logger';
 import { lockArThenSalesInvoiceInTx, setSalesInvoiceOutstandingInTx } from './salesInvoiceStatus';
 import { lockInventoryRows } from './inventory/stockLocks';
+import { createDepositCreditInTx } from './depositCredit';
 import { postInbound } from './inventory/inventoryLedger';
 import { inventoryAccountFor } from './inventory/itemAccount';
 import { UNIT_COST_DP, VALUE_DP } from './inventory/inventoryValueMath';
@@ -382,34 +383,18 @@ export async function submitSalesReturnInTx(
   }
   await recalcPartyOutstanding(tx, invoice.partyId);
 
-  // Credit portion → CustomerDeposit Payment (no own JE; liability already CR'd)
-  let customerDepositId: string | null = null;
+  // Credit portion → Customer credit (services/depositCredit.ts): a CustomerDeposit Payment without
+  // a journal of its own (the liability is already CR'd above) that raises the cached deposit
+  // balance, so the invoice UI offers 'Gunakan Uang Muka' for it. The return row owns it.
   if (creditPortionNum > 0) {
     const paymentNumber = await generateDocumentNumber(tx, 'PAY', parsedDate, fiscalYear.id);
-    const deposit = await tx.payment.create({
-      data: {
-        paymentNumber,
-        date: parsedDate,
-        paymentType: 'CustomerDeposit',
-        partyId: invoice.partyId,
-        accountId: customerDepositAccount.id,
-        amount: creditPortionNum,
-        status: 'Submitted',
-        referenceNo: returnNumber,
-        notes: `Kredit dari Retur Penjualan ${returnNumber} (invoice ${invoice.invoiceNumber})`,
-        fiscalYearId: fiscalYear.id,
-        createdBy: userId,
-        submittedAt: new Date(),
-      },
+    const credit = await createDepositCreditInTx(tx, {
+      side: 'CUSTOMER', source: { kind: 'SalesReturn' }, partyId: invoice.partyId, amount: creditPortion,
+      date: parsedDate, fiscalYearId: fiscalYear.id, referenceNo: returnNumber,
+      notes: `Kredit dari Retur Penjualan ${returnNumber} (invoice ${invoice.invoiceNumber})`,
+      userId, paymentNumber,
     });
-    customerDepositId = deposit.id;
-    await tx.salesReturn.update({ where: { id: salesReturn.id }, data: { customerDepositId } });
-    // Keep the cached deposit balance on the party in sync so the invoice UI
-    // can offer 'Gunakan Uang Muka' for credit created by this return.
-    await tx.party.update({
-      where: { id: invoice.partyId },
-      data: { customerDepositBalance: { increment: creditPortionNum } },
-    });
+    await tx.salesReturn.update({ where: { id: salesReturn.id }, data: { customerDepositId: credit.id } });
   }
 
   // Stock-in + COGS reversal for restock lines

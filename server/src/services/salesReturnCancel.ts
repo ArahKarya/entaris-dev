@@ -9,6 +9,7 @@ import { assertStockAvailable, lockInventoryRows } from './inventory/stockLocks'
 import { reverseDocumentMovements } from './inventory/inventoryLedger';
 import { postReversalValueJournals } from './inventory/reversalValueJournal';
 import type { NegativeStockBypass } from '../utils/negativeStockGate';
+import { assertDepositCreditReleasableInTx, releaseDepositCreditInTx } from './depositCredit';
 
 type Tx = Prisma.TransactionClient;
 
@@ -22,7 +23,7 @@ type Tx = Prisma.TransactionClient;
  *     warehouse no longer holds it (opts bypass); when goods of the item went out since, the value
  *     they took differently comes back as a true-up against COGS (E3-R8)
  *   - restore the original invoice's outstanding by arReducedAmount
- *   - cancel the linked CustomerDeposit Payment (blocked if already applied)
+ *   - release the linked Customer credit (services/depositCredit.ts; blocked if already applied)
  *   - recompute party outstanding
  * Rejected with PERIOD_CLOSED when the return's fiscal year, or a journal's, is closed.
  * `trail` (who and why) is stored on the voided journals and the cancelled deposit.
@@ -51,16 +52,10 @@ export async function cancelSalesReturnInTx(
   await claimCancel(tx.salesReturn, ret.id, { status: 'Cancelled', cancelledAt: new Date() });
   await assertPeriodOpen(tx, { fiscalYearId: ret.fiscalYearId, date: ret.date }, 'retur');
 
-  // Block if the credit (customer deposit) it created has been applied.
+  // Block if the credit (customer deposit) it created has been applied. A refunded credit still
+  // goes (checkRefunded false, plan step 8 §2.4) until PR-8.D4 changes that with its lock order.
   if (ret.customerDepositId) {
-    const appliedCount = await tx.customerDepositApplication.count({
-      where: { depositPaymentId: ret.customerDepositId, isCancelled: false },
-    });
-    if (appliedCount > 0) {
-      throw new BusinessError(
-        'Kredit customer dari retur ini sudah dipakai di invoice lain. Batalkan penggunaan kredit terlebih dahulu.',
-      );
-    }
+    await assertDepositCreditReleasableInTx(tx, ret.customerDepositId, { side: 'CUSTOMER', checkRefunded: false });
   }
 
   // Lock the restocked items before the journals lock their accounts (lock order in
@@ -106,17 +101,10 @@ export async function cancelSalesReturnInTx(
     await setSalesInvoiceOutstandingInTx(tx, ret.salesInvoiceId, { delta: ret.arReducedAmount.toString() });
   }
 
-  // Cancel the customer-deposit Payment (liability already reversed via main JE).
+  // Release the Customer credit (liability already reversed via main JE): its Payment cancelled,
+  // the cached deposit balance down. Same place as before, so the lock order is unchanged.
   if (ret.customerDepositId) {
-    const dep = await tx.payment.update({
-      where: { id: ret.customerDepositId },
-      data: { status: 'Cancelled', cancelledAt: new Date(), ...trail },
-    });
-    // Mirror of submitSalesReturnInTx: roll back the cached deposit balance.
-    await tx.party.update({
-      where: { id: ret.partyId },
-      data: { customerDepositBalance: { decrement: Number(dep.amount) } },
-    });
+    await releaseDepositCreditInTx(tx, ret.customerDepositId, { side: 'CUSTOMER', trail, checkRefunded: false });
   }
 
   await recalcPartyOutstanding(tx, ret.partyId);
