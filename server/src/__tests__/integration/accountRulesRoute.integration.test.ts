@@ -3,8 +3,9 @@
  * GET /api/coa/flat?rule=sales_line|payment_split|payment_split_receive|cash_book|payment_account lists
  * exactly the accounts SALES_LINE_RULE, PAYMENT_SPLIT_RULE, PAYMENT_SPLIT_RECEIVE_DEBIT_RULE,
  * cashBookRule and PAYMENT_ACCOUNT_RULE accept:
- * - sales_line: active detail revenue accounts, no group, expense, tax or contra-revenue account
- *   (SALES_RETURN, SALES_DISCOUNT);
+ * - sales_line: active detail revenue accounts, no group, expense or tax account; the revenue
+ *   accounts mapped to SALES_RETURN and SALES_DISCOUNT stay listed (plan §2.9, as the service item
+ *   rule accepts them today);
  * - payment_split: accounts mapped to CASH (by id; an account that only shares a CASH account's
  *   number prefix is left out), expense and revenue accounts; no control, tax, liability or plain
  *   asset account, and not the withheld tax account 1.5.4 (accepted only on a Receive debit split);
@@ -98,7 +99,7 @@ async function roleIds(tx: Tx, roles: readonly string[]): Promise<Set<string>> {
 }
 
 d('GET /api/coa/flat step 8 account rule pickers (PR-8.F3)', () => {
-  it('sales_line: active detail revenue accounts only, never a tax or contra-revenue account', async () => {
+  it('sales_line: active detail revenue accounts only, never a tax account; contra-revenue accounts stay listed', async () => {
     await inTx(async (tx) => {
       const revenue = await account(tx, 'REVENUE');
       const revenueGroup = await account(tx, 'REVENUE', { isGroup: true });
@@ -110,11 +111,19 @@ d('GET /api/coa/flat step 8 account rule pickers (PR-8.F3)', () => {
       const rows = await listed('sales_line');
       const ids = new Set(rows.map((a) => a.id));
       expect(ids.has(revenue.id)).toBe(true);
-      for (const id of [revenueGroup.id, expense.id, revenueAsTax.id, salesReturn.id, salesDiscount.id]) expect(ids.has(id)).toBe(false);
-      // Every contra-revenue mapping is left out, the seed's own (4.3, 4.4) included.
+      for (const id of [revenueGroup.id, expense.id, revenueAsTax.id]) expect(ids.has(id)).toBe(false);
+      // Every active detail revenue account mapped to SALES_RETURN or SALES_DISCOUNT is listed, the
+      // seed's own (4.3, 4.4) included: a service item or draft invoice line on one keeps saving.
+      expect(ids.has(salesReturn.id)).toBe(true);
+      expect(ids.has(salesDiscount.id)).toBe(true);
       const contra = await roleIds(tx, ['SALES_RETURN', 'SALES_DISCOUNT']);
       expect(contra.size).toBeGreaterThanOrEqual(2);
-      expect(rows.filter((a) => contra.has(a.id))).toEqual([]);
+      const contraPostable = await tx.account.findMany({
+        where: { id: { in: [...contra] }, rootType: 'REVENUE', isGroup: false, isActive: true },
+        select: { id: true },
+      });
+      expect(contraPostable.length).toBeGreaterThanOrEqual(2);
+      for (const { id } of contraPostable) expect(ids.has(id)).toBe(true);
       expect(rows.length).toBeGreaterThan(0);
       expect(rows.every((a) => a.rootType === 'REVENUE' && !a.isGroup && a.isActive)).toBe(true);
       const taxIds = await roleIds(tx, TAX_ACCOUNT_ROLES);

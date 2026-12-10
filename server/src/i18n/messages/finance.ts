@@ -487,8 +487,7 @@ export const FINANCE_MESSAGES: MessageDictionary = {
   "Kas & Bank": "Cash & Bank",
   // sales accounts/totals (E4-R11/R12): SALES_LINE_RULE
   "Akun pendapatan baris penjualan": "Sales line revenue account",
-  " Pilih akun pendapatan; retur dan diskon penjualan dicatat lewat Retur Penjualan dan potongan Invoice.": " Choose a revenue account; sales returns and discounts are recorded through Sales Return and the Invoice discount.",
-  "Diskon Penjualan": "Sales discount",
+  " Pilih akun pendapatan.": " Choose a revenue account.",
   // split accounts (E5-R4): PAYMENT_SPLIT_RULE
   "Akun kas/bank pembayaran": "Payment cash/bank account",
   "Akun split pembayaran": "Payment split account",
