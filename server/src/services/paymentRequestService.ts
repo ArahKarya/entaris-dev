@@ -405,7 +405,7 @@ export async function postJournalInTx(
     sourceType?: JournalSourceType;
     /**
      * Default PAYMENT_REQUEST_RULE: payment request and settlement lines carry expense accounts that
-     * people pick, so no control or tax accounts. The cash book passes manualJournalRule.
+     * people pick, so no control or tax accounts. The cash book passes cashBookRule.
      */
     accountRule?: PostableRule;
   },
