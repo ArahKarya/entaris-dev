@@ -655,6 +655,34 @@ describe('step 8 account rules (plan §2.9): SALES_LINE, PAYMENT_SPLIT, cash boo
         expect(await findAccountProblems(groupTx(), [], cashBookRule(true))).toEqual(new Map());
       });
 
+      it('skips the group check when INVENTORY sits in a group that also holds a cash or employee advance account', async () => {
+        // A forked chart: Persediaan 1.1.5 straight under 1.1, next to Kas 1.1.1 and a prepaid account.
+        const shallow: (AccountLite & { parentId: string | null })[] = [
+          { ...acc({ id: 'g11', accountNumber: '1.1', name: 'Aset Lancar', rootType: 'ASSET', isGroup: true }), parentId: null },
+          { ...acc({ id: 'kas', accountNumber: '1.1.1', name: 'Kas', rootType: 'ASSET' }), parentId: 'g11' },
+          { ...acc({ id: 'bca', accountNumber: '1.1.3', name: 'Bank BCA', rootType: 'ASSET' }), parentId: 'g11' },
+          { ...acc({ id: 'pre', accountNumber: '1.1.4', name: 'Sewa Dibayar di Muka', rootType: 'ASSET' }), parentId: 'g11' },
+          { ...acc({ id: 'inv', accountNumber: '1.1.5', name: 'Persediaan', rootType: 'ASSET' }), parentId: 'g11' },
+        ];
+        const shallowTx = (mappings: { role: string; accountId: string }[]) => makeAutoTx({
+          'account.findMany': (args: any) => (args?.where?.id?.in ? shallow.filter((a) => args.where.id.in.includes(a.id)) : shallow),
+          'account.findUnique': (args: any) => shallow.find((a) => a.id === args.where.id) ?? null,
+          'systemAccountMapping.findMany': (args: any) => mappings.filter((m) => args.where.role.in.includes(m.role)),
+          'systemAccountMapping.findFirst': (args: any) => {
+            const m = mappings.find((x) => x.role === args.where.role);
+            return m ? { account: { parentId: shallow.find((a) => a.id === m.accountId)?.parentId ?? null } } : null;
+          },
+        }).tx;
+        const withCash = [{ role: 'INVENTORY', accountId: 'inv' }, { role: 'CASH', accountId: 'kas' }];
+        await expect(assertPostableAccounts(shallowTx(withCash), ['bca', 'pre'], cashBookRule(true))).resolves.toBeInstanceOf(Map);
+        expect(await findAccountProblems(shallowTx(withCash), ['bca', 'pre', 'inv'], cashBookRule(true)))
+          .toEqual(new Map([['inv', expect.objectContaining({ code: ACCOUNT_CONTROL, message: expect.stringContaining('akun kontrol Persediaan') })]]));
+        expect(await listPostableAccountIds(shallowTx(withCash), cashBookRule(true))).toEqual(new Set(['kas', 'bca', 'pre']));
+        // Without a cash or employee advance account in it, the group is the inventory group again.
+        await expect(assertPostableAccount(shallowTx([{ role: 'INVENTORY', accountId: 'inv' }]), 'pre', cashBookRule(true)))
+          .rejects.toMatchObject({ code: ACCOUNT_CONTROL, message: expect.stringContaining('berada di kelompok akun Persediaan') });
+      });
+
       it('assertPostableAccounts still throws the first problem in the order the ids are given', async () => {
         await expect(assertPostableAccounts(groupTx(), ['exp', 'raw', 'ar'], cashBookRule(true))).rejects.toMatchObject({ message: expect.stringContaining('1.4.1') });
         await expect(assertPostableAccounts(groupTx(), ['exp', 'ar', 'raw'], cashBookRule(true))).rejects.toMatchObject({ message: expect.stringContaining('1.2.1') });

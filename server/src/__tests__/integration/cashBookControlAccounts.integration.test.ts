@@ -212,7 +212,7 @@ d('posting a cash book draft (E7-R7 acceptance)', () => {
     });
   });
 
-  it('the inventory group check is on the counter account only: a cash account inside that group still posts', async () => {
+  it('a group that also holds the cash account is not the inventory group: the cash line and a sibling counter account post', async () => {
     await inRollback(async (tx) => {
       const b = await books(tx);
       // A chart whose INVENTORY account shares its group with the cash account (as when both sit
@@ -237,10 +237,13 @@ d('posting a cash book draft (E7-R7 acceptance)', () => {
       ]);
       const res = await post(id, user, true);
       expect(res.status).toBe(200);
-      expect(res.body).toMatchObject({ status: 'PartiallyPosted', postedCount: 2, totalAmount: 500000 });
-      expect(res.body.failed).toEqual([{ idx: 3, code: 'ACCOUNT_CONTROL', error: expect.stringContaining('berada di kelompok akun Persediaan') }]);
-      expect(await balance(tx, b.cashId)).toBe('-500000');
-      expect(await balance(tx, sibling.id)).toBe('0');
+      expect(res.body).toMatchObject({ status: 'Posted', postedCount: 3, totalAmount: 900000, failed: [] });
+      expect(await balance(tx, b.cashId)).toBe('-900000');
+      expect(await balance(tx, sibling.id)).toBe('400000');
+      // The INVENTORY account itself is still a control account.
+      const second = await draft(tx, b, user.userId, [{ direction: 'keluar', txnType: 'pengeluaran', accountId: inventory.id, amount: '100000' }]);
+      const refused = await post(second, user, true);
+      expect(refused.body.failed).toEqual([{ idx: 1, code: 'ACCOUNT_CONTROL', error: expect.stringContaining('akun kontrol Persediaan') }]);
     });
   });
 

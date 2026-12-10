@@ -455,7 +455,12 @@ export async function updateDraftRows(tx: Tx, id: string, patches: RowPatch[]) {
   const errors: string[] = [];
   let controlErrors = 0;
   const updates: Array<{ id: string; data: Prisma.CashBookDraftRowUpdateInput }> = [];
-  const control = await loadControlProblems(tx, patches.map((p) => p.accountId).filter((a): a is string => !!a));
+  // The stored account counts too: a patch of only txnType, direction or reviewed keeps it (a row
+  // saved before E7-R7, or an account that became a control account through a remap).
+  const control = await loadControlProblems(
+    tx,
+    patches.flatMap((p) => [p.accountId, byId.get(p.id)?.accountId]).filter((a): a is string => !!a),
+  );
 
   for (const p of patches) {
     const row = byId.get(p.id);
@@ -537,6 +542,12 @@ export async function updateDraftRows(tx: Tx, id: string, patches: RowPatch[]) {
       if (acc) data.confidence = 1;
     }
     if (p.reviewed) {
+      const kept = !accountTouched && row.accountId ? control.get(row.accountId) : undefined;
+      if (kept) {
+        errors.push(`${at}: ${kept.message}`);
+        controlErrors += 1;
+        continue;
+      }
       data.userEdited = true;
       data.needsReview = false;
     }

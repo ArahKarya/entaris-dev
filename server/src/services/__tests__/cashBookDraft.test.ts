@@ -371,6 +371,22 @@ describe('editing', () => {
     expect(draftRows(tx)[0].accountId).toBe('acc-vat-in');
   });
 
+  it('refuses a type-only edit or a confirm of a row that already holds a control account (saved before E7-R7)', async () => {
+    const { tx, id, rows } = await seeded();
+    tx.rows.get(rows[1].id).accountId = 'acc-ar';
+    tx.rows.get(rows[1].id).needsReview = true;
+    for (const patch of [{ id: rows[1].id, txnType: 'lainnya' as const }, { id: rows[1].id, reviewed: true }]) {
+      const err = await updateDraftRows(tx, id, [patch]).catch((e) => e);
+      expect(err).toBeInstanceOf(RowErrorsError);
+      expect(err.code).toBe('ACCOUNT_CONTROL');
+      expect(err.rowErrors).toEqual([expect.stringMatching(/^Baris 2: Akun Buku Kas: akun 1\.2\.1 Piutang Usaha adalah akun kontrol/)]);
+      expect(draftRows(tx)[1]).toMatchObject({ txnType: 'pemasukan', needsReview: true });
+    }
+    // Picking a valid account in the same patch clears it.
+    await updateDraftRows(tx, id, [{ id: rows[1].id, txnType: 'lainnya', accountId: 'acc-sales' }]);
+    expect(draftRows(tx)[1]).toMatchObject({ txnType: 'lainnya', accountId: 'acc-sales', needsReview: false });
+  });
+
   it('refuses to edit a row that already has a journal', async () => {
     const { tx, id, rows } = await seeded();
     tx.rows.get(rows[0].id).journalEntryId = 'je-1';

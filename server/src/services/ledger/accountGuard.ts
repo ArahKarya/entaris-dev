@@ -93,9 +93,11 @@ export interface PostableRule {
    * The account must not be the parent group of the account mapped to `role`, nor sit anywhere
    * below it (1.4 for the INVENTORY account 1.4.0), so an unmapped sibling of the inventory
    * accounts is refused too. Without a mapping or a mapped account that has a parent, no group can
-   * be named and the restriction does not apply. Refused with `code`.
+   * be named and the restriction does not apply. Refused with `code`. `unlessHolds`: the restriction
+   * does not apply either when an account mapped to one of these roles sits in that group, which is
+   * then not a dedicated one (INVENTORY mapped straight under 1 or 1.1, next to the cash accounts).
    */
-  outsideGroupOf?: { role: SystemAccountRole; code: string };
+  outsideGroupOf?: { role: SystemAccountRole; code: string; unlessHolds?: readonly SystemAccountRole[] };
   /**
    * The account must be the parent group of the account mapped to `role`, or sit anywhere below it
    * (1.4 for the INVENTORY account 1.4.0). Without a mapping or a mapped account that has a parent,
@@ -275,7 +277,8 @@ const CASH_BOOK_NO_TAX_RIGHT_HINT = 'Buku Kas tidak boleh memakai akun kontrol; 
  * The counter account of a cash book row (E7-R7, owner decision #28). Like manualJournalRule, except
  * that control accounts are refused whatever the poster's rights, and so is every account in the
  * inventory account group (1.4.1 next to the INVENTORY account 1.4.0, even with no item on it):
- * stock is bought through Purchasing. Both are refused with ACCOUNT_CONTROL. Tax accounts still need
+ * stock is bought through Purchasing. Both are refused with ACCOUNT_CONTROL. The group check is skipped
+ * when the group also holds a CASH or EMPLOYEE_ADVANCE account. Tax accounts still need
  * journal.control. GET /api/coa/flat?rule=cash_book lists the accounts it accepts for the caller.
  */
 export function cashBookRule(canControl: boolean): PostableRule {
@@ -284,7 +287,7 @@ export function cashBookRule(canControl: boolean): PostableRule {
     allowControl: canControl ? TAX_ACCOUNT_ROLES : false,
     alsoRestrict: TAX_ACCOUNT_ROLES,
     controlHint: canControl ? CASH_BOOK_CONTROL_HINT : CASH_BOOK_NO_TAX_RIGHT_HINT,
-    outsideGroupOf: { role: 'INVENTORY', code: ACCOUNT_CONTROL },
+    outsideGroupOf: { role: 'INVENTORY', code: ACCOUNT_CONTROL, unlessHolds: ['CASH', 'EMPLOYEE_ADVANCE'] },
   };
 }
 
@@ -468,6 +471,15 @@ async function mappedGroupId(tx: Tx, role: SystemAccountRole): Promise<string | 
   return mapping?.account.parentId ?? null;
 }
 
+/** The group rule.outsideGroupOf names, or null when none applies (see its `unlessHolds`). */
+async function outsideGroupId(tx: Tx, spec: NonNullable<PostableRule['outsideGroupOf']>): Promise<string | null> {
+  const groupId = await mappedGroupId(tx, spec.role);
+  if (!groupId || !spec.unlessHolds?.length) return groupId;
+  const held = await tx.systemAccountMapping.findMany({ where: { role: { in: [...spec.unlessHolds] } }, select: { accountId: true } });
+  for (const m of held) if (await isInSubtree(tx, m.accountId, groupId)) return null;
+  return groupId;
+}
+
 /** True when the account is `groupId` or sits anywhere below it in the chart. */
 async function isInSubtree(tx: Tx, accountId: string, groupId: string): Promise<boolean> {
   let current: string | null = accountId;
@@ -483,7 +495,7 @@ async function isInSubtree(tx: Tx, accountId: string, groupId: string): Promise<
 async function groupProblem(tx: Tx, acc: AccountLite, rule: PostableRule): Promise<AccountProblem | null> {
   const outside = rule.outsideGroupOf;
   if (outside) {
-    const groupId = await mappedGroupId(tx, outside.role);
+    const groupId = await outsideGroupId(tx, outside);
     if (groupId && (await isInSubtree(tx, acc.id, groupId))) {
       return {
         code: outside.code,
@@ -612,7 +624,7 @@ export async function listPostableAccountIds(tx: Tx, rule: PostableRule): Promis
     loadAllowedRoleAccounts(tx, [rule]),
   ]);
   const parentOf = new Map(accounts.map((a) => [a.id, a.parentId]));
-  const outsideRoot = rule.outsideGroupOf ? await mappedGroupId(tx, rule.outsideGroupOf.role) : null;
+  const outsideRoot = rule.outsideGroupOf ? await outsideGroupId(tx, rule.outsideGroupOf) : null;
   const withinRoot = rule.withinGroupOf ? await mappedGroupId(tx, rule.withinGroupOf.role) : null;
   const outside = outsideRoot ? subtreeIds(parentOf, outsideRoot) : new Set<string>();
   const within = withinRoot ? subtreeIds(parentOf, withinRoot) : null;
