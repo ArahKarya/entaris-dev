@@ -199,7 +199,7 @@ Aturan penting: seluruh jurnal satu transaksi seimbang dan diposting satu jurnal
 **Error umum**
 
 - 400: tagihan belum diposting
-- 400: faktur sudah dibayar
+- 400: faktur sudah dibayar (sebagian/lunas, ada alokasi pembayaran atau alokasi uang muka aktif)
 - 400 PERIOD_CLOSED: tahun buku tertutup, koreksi lewat jurnal manual di periode berjalan
 - 400 PERIOD_LOCKED: tanggal dokumen pada atau sebelum tanggal kunci periode bulanan (period_lock_get); minta pemegang hak period.lock memundurkan kunci
 
@@ -326,6 +326,8 @@ Aturan penting: seluruh jurnal satu transaksi seimbang dan diposting satu jurnal
 - 400 ACCOUNT_MAPPING_MISSING: peran AP (PURCHASE_INVOICE) atau CASH (JOURNAL tanpa akun sumber) belum dipetakan di Akun Sistem
 - 400 PERIOD_LOCKED: tanggal dokumen pada atau sebelum tanggal kunci periode bulanan (period_lock_get); minta pemegang hak period.lock memundurkan kunci
 - 400 PARTY_TYPE_MISMATCH: vendor PURCHASE_INVOICE bertipe Customer tidak punya sisi Hutang; pilih Supplier atau Both
+- 400 ACCOUNT_ROOT_TYPE: SERVICE_LOG JOURNAL dengan akun debit bukan akun beban (EXPENSE)
+- 400 ACCOUNT_ROLE_REQUIRED: SERVICE_LOG JOURNAL dengan akun kredit yang tidak dipetakan sebagai Kas & Bank (CASH) di Akun Sistem
 
 **Tool terkait:** [`eambill_list`](#eambill_list), [`eambill_cancel`](#eambill_cancel)
 

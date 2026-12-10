@@ -82,11 +82,14 @@ export function EamBillPayDialog({ bill, onClose, onSuccess }: EamBillPayDialogP
     enabled: open,
   });
   const accounts = accountsQuery.data;
+  // A service log paid by journal posts under the vehicle journal rule (E7-R6): debit an EXPENSE
+  // account, credit an account mapped to CASH. Other bill kinds keep the wider lists.
+  const vehicleJournal = bill?.kind === 'SERVICE_LOG' && method === 'JOURNAL';
   const systemQuery = useQuery({
     queryKey: ['system-accounts'],
     queryFn: async () =>
       (await api.get<{ mappings: Record<string, Array<{ accountId: string; accountNumber: string; accountName: string }>> }>('/system-accounts')).data,
-    enabled: open && method === 'PURCHASE_INVOICE',
+    enabled: open && (method === 'PURCHASE_INVOICE' || vehicleJournal),
     retry: false,
   });
 
@@ -108,13 +111,26 @@ export function EamBillPayDialog({ bill, onClose, onSuccess }: EamBillPayDialogP
 
   const apMapped = systemQuery.data?.mappings.AP?.[0];
   const expenseAccounts = useMemo(
-    () => (accounts ?? []).filter((a) => a.accountType === 'EXPENSE' || a.accountNumber.startsWith('1.3')),
-    [accounts],
+    () => (accounts ?? []).filter((a) => a.accountType === 'EXPENSE' || (!vehicleJournal && a.accountNumber.startsWith('1.3'))),
+    [accounts, vehicleJournal],
   );
-  const cashAccounts = useMemo(
-    () => (accounts ?? []).filter((a) => a.accountType === 'ASSET' && a.accountNumber.startsWith('1.1')),
-    [accounts],
-  );
+  const cashMapped = systemQuery.data?.mappings.CASH;
+  const cashAccounts = useMemo(() => {
+    if (vehicleJournal) {
+      const mapped = new Set((cashMapped ?? []).map((m) => m.accountId));
+      return (accounts ?? []).filter((a) => mapped.has(a.id));
+    }
+    return (accounts ?? []).filter((a) => a.accountType === 'ASSET' && a.accountNumber.startsWith('1.1'));
+  }, [accounts, cashMapped, vehicleJournal]);
+
+  // Switching to a narrower list drops a pick it no longer offers.
+  useEffect(() => {
+    if (!accounts) return;
+    if (accountId && !expenseAccounts.some((a) => a.id === accountId)) setAccountId('');
+    if (creditAccountId && !cashAccounts.some((a) => a.id === creditAccountId)) setCreditAccountId('');
+    // Only when the offered lists change.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [expenseAccounts, cashAccounts]);
 
   const mutation = useMutation({
     mutationFn: () =>
