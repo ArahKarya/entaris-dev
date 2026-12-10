@@ -479,6 +479,23 @@ export const FINANCE_MESSAGES: MessageDictionary = {
   // OPENING_ACCOUNT_RULE (opening balance of an account, plan step 5 §2.4)
   "Akun saldo awal": "Opening balance account",
   " Saldo awal piutang, hutang, dan uang muka diisi lewat saldo awal pihak; persediaan lewat impor stok awal.": " Receivable, payable and deposit openings are set through the party opening balance; inventory through the opening stock import.",
+  // Account guard requireRoles (services/ledger/accountGuard.ts); {3} is the role name.
+  "{0}: akun {1} {2} tidak dipetakan sebagai akun {3} di Akun Sistem.": "{0}: account {1} {2} is not mapped as a {3} account in System Accounts.",
+  "Kas & Bank": "Cash & Bank",
+  // sales accounts/totals (E4-R11/R12): SALES_LINE_RULE
+  "Akun pendapatan baris penjualan": "Sales line revenue account",
+  " Pilih akun pendapatan; retur dan diskon penjualan dicatat lewat Retur Penjualan dan potongan Invoice.": " Choose a revenue account; sales returns and discounts are recorded through Sales Return and the Invoice discount.",
+  "Diskon Penjualan": "Sales discount",
+  // split accounts (E5-R4): PAYMENT_SPLIT_RULE
+  "Akun split pembayaran": "Payment split account",
+  " Gunakan modul Pembayaran atau Uang Muka untuk akun kontrol; akun pajak belum boleh di split.": " Use the Payments or Deposits module for control accounts; tax accounts cannot be used on a split yet.",
+  // GA vehicle (E7-R6): GA_VEHICLE_RULE
+  "Akun beban kendaraan": "Vehicle expense account",
+  "Akun sumber dana kendaraan": "Vehicle funding account",
+  // cash book (E7-R7/R8): cashBookRule
+  "Akun Buku Kas": "Cash book account",
+  " Buku Kas tidak boleh memakai akun kontrol; gunakan modul Pembayaran, Uang Muka, atau Persediaan.": " The cash book cannot use control accounts; use the Payments, Deposits or Inventory module.",
+  " Buku Kas tidak boleh memakai akun kontrol; akun pajak butuh hak Jurnal ke akun kontrol (journal.control).": " The cash book cannot use control accounts; tax accounts require the Journal to control accounts right (journal.control).",
   // journal lines (E2-R3, utils/journalLineRules.ts); {0} = "debit" / "kredit".
   "Baris {0}: {1}": "Line {0}: {1}",
   "kredit": "credit",
