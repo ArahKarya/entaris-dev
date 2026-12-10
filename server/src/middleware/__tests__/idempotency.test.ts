@@ -35,13 +35,14 @@ function fakeRes() {
   return { res, sent, headers };
 }
 
-function fakeReq(over: { method?: string; url?: string; key?: string; body?: unknown; multipart?: boolean; user?: unknown } = {}) {
+function fakeReq(over: { method?: string; url?: string; key?: string; body?: unknown; query?: Record<string, unknown>; multipart?: boolean; user?: unknown } = {}) {
   const headers: Record<string, string | undefined> = { 'idempotency-key': over.key };
   return {
     user: over.user === undefined ? { userId: 'u1', role: 'Admin' } : over.user,
     method: over.method ?? 'POST',
     originalUrl: over.url ?? '/api/payments',
     body: over.body ?? { amount: 25_000_000, partyId: 'c1' },
+    query: over.query ?? {},
     get: (name: string) => headers[name.toLowerCase()],
     is: (type: string) => (over.multipart && type === 'multipart/form-data' ? type : false),
   } as any;
@@ -87,6 +88,12 @@ describe('helpers', () => {
     expect(requestHash({ a: 1, b: { c: 2, d: [1, 2] } })).toBe(requestHash({ b: { d: [1, 2], c: 2 }, a: 1 }));
     expect(requestHash({ a: 1 })).not.toBe(requestHash({ a: 2 }));
     expect(requestHash({ a: [1, 2] })).not.toBe(requestHash({ a: [2, 1] }));
+  });
+
+  it('adds a non-empty query string to the hash', () => {
+    expect(requestHash({ a: 1 }, {})).toBe(requestHash({ a: 1 }));
+    expect(requestHash({ a: 1 }, { preview: 'true' })).not.toBe(requestHash({ a: 1 }));
+    expect(requestHash({ a: 1 }, { x: '1', preview: 'true' })).toBe(requestHash({ a: 1 }, { preview: 'true', x: '1' }));
   });
 
   it('redacts secrets and keeps only the id above 64 KB', () => {
@@ -156,6 +163,27 @@ describe('idempotencyMiddleware', () => {
       expect(m.update).not.toHaveBeenCalled();
       expect(sent).toEqual([{ status, body: { error: 'x' } }]);
     }
+  });
+
+  it('keeps the first res.json when an error handler answers again', async () => {
+    const { res, sent } = fakeRes();
+    await run(fakeReq({ key: 'k1' }), res);
+    res.status(201).json({ id: 'p1' });
+    res.status(500).json({ error: 'late' });
+    await flush();
+    expect(sent).toEqual([{ status: 201, body: { id: 'p1' } }]);
+    expect(m.update).toHaveBeenCalledWith(expect.objectContaining({ data: { status: 'done', responseStatus: 201, responseBody: { id: 'p1' } } }));
+    expect(m.deleteMany).not.toHaveBeenCalled();
+    expect(m.warn).toHaveBeenCalledOnce();
+  });
+
+  it('answers 422 for the same key and body with another query string', async () => {
+    m.createMany.mockResolvedValue({ count: 0 });
+    m.findUnique.mockResolvedValue(row({ path: '/import/coa', requestHash: requestHash({ amount: 25_000_000, partyId: 'c1' }, { preview: 'true' }) }));
+    const { res, sent } = fakeRes();
+    const next = await run(fakeReq({ key: 'key-1', url: '/api/import/coa' }), res);
+    expect(next).not.toHaveBeenCalled();
+    expect(sent[0]).toMatchObject({ status: 422, body: { code: IDEMPOTENCY_KEY_REUSED } });
   });
 
   it('settles a response sent without res.json on finish', async () => {

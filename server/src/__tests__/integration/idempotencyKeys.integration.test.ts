@@ -105,6 +105,12 @@ function buildApp() {
     await stub.gate?.promise;
     res.status(201).json({ id: `it2326-slow-${stub.runs}` });
   });
+  // Commits, answers 201, then a late error path answers 500 on the same response.
+  r.post('/twice', (_req, res) => {
+    stub.runs += 1;
+    res.status(201).json({ id: `it2326-twice-${stub.runs}` });
+    res.status(500).json({ error: 'late' });
+  });
   app.use('/api/it2326', r);
   return app;
 }
@@ -272,6 +278,30 @@ d('Idempotency-Key middleware (committed, stub routes)', () => {
     const second = await post('/it2326/echo', { note: 'audit' }, key);
     expect(second.replayed).toBe(true);
     expect(await real().auditLog.count({ where: { entityType: 'it2326', entityId: first.body.id } })).toBe(1);
+  });
+
+  it('keeps the first response when the handler answers again: client sees 201, one audit row, claim done', async () => {
+    const key = newKey();
+    const first = await post('/it2326/twice', { n: 1 }, key);
+    expect(first.status, JSON.stringify(first.body)).toBe(201);
+    expect(first.body.id).toMatch(/^it2326-twice-/);
+    expect(await real().auditLog.count({ where: { entityType: 'it2326', entityId: first.body.id } })).toBe(1);
+    const stored = await real().idempotencyKey.findUniqueOrThrow({ where: { userId_key: { userId: adminId, key } } });
+    expect(stored).toMatchObject({ status: 'done', responseStatus: 201, responseBody: { id: first.body.id } });
+  });
+
+  it('the same key and body with another query string is refused 422, not replayed', async () => {
+    const key = newKey();
+    const runsBefore = stub.runs;
+    const preview = await post('/it2326/echo?preview=true', { note: 'q' }, key);
+    expect(preview.status).toBe(201);
+    const commit = await post('/it2326/echo', { note: 'q' }, key);
+    expect(commit.status).toBe(422);
+    expect(commit.body.code).toBe(IDEMPOTENCY_KEY_REUSED);
+    expect(commit.replayed).toBe(false);
+    const again = await post('/it2326/echo?preview=true', { note: 'q' }, key);
+    expect(again).toMatchObject({ status: 201, replayed: true, body: { id: preview.body.id } });
+    expect(stub.runs).toBe(runsBefore + 1);
   });
 
   it('stores secrets redacted and a response over 64 KB as its id only', async () => {

@@ -88,8 +88,13 @@ function canonicalJson(value: unknown): string {
   return JSON.stringify(value ?? null);
 }
 
-export function requestHash(body: unknown): string {
-  return createHash('sha256').update(canonicalJson(body)).digest('hex');
+/**
+ * Hash of what the request asks for: the body and, when present, the query string, which the path
+ * comparison leaves out (`?preview=true` and the commit on the same route must not share a replay).
+ */
+export function requestHash(body: unknown, query?: Record<string, unknown>): string {
+  const payload = !query || Object.keys(query).length === 0 ? canonicalJson(body) : canonicalJson({ body, query });
+  return createHash('sha256').update(payload).digest('hex');
 }
 
 /** The body kept for replay: redacted, and above the cap only the document id. */
@@ -175,7 +180,7 @@ export const idempotencyMiddleware = async (req: AuthRequest, res: Response, nex
   const route = `${req.method} ${path}`;
   let result: Claim;
   try {
-    result = await claim({ userId: user.userId, key: header, method: req.method, path, hash: requestHash(req.body) });
+    result = await claim({ userId: user.userId, key: header, method: req.method, path, hash: requestHash(req.body, req.query as Record<string, unknown>) });
   } catch (err) {
     return next(err);
   }
@@ -198,7 +203,12 @@ export const idempotencyMiddleware = async (req: AuthRequest, res: Response, nex
   let settled = false;
   const innerJson = res.json.bind(res);
   res.json = function (body) {
-    if (settled) return innerJson(body);
+    if (settled) {
+      // The first res.json wins, as in auditTrail: a later status(500).json(...) from an error handler
+      // must not replace the held response of a committed posting (nor skip its audit row).
+      logger.warn({ route, requestId: res.locals.requestId }, 'Extra res.json after the idempotent response was held; ignored');
+      return res;
+    }
     settled = true;
     const status = res.statusCode;
     const kept = status >= 200 && status < 300 ? storedBody(body) : null;
