@@ -22,7 +22,9 @@ import { MoneyInput } from '@/components/payment-requests/MoneyInput';
 import { ReviewTable } from '@/components/cash-book/ReviewTable';
 import { SourceChip } from '@/components/cash-book/SourceChip';
 import {
+  CB_ACCOUNT_RULE,
   CB_ENDPOINT,
+  counterAccountOptions,
   errorLines,
   isEditableStatus,
   isRowLocked,
@@ -86,17 +88,26 @@ export const CashBookDraftReview = () => {
   const accounts = accountsQuery.data;
   const editable = canEdit && !!draft && isEditableStatus(draft.status);
 
+  // The row picker offers only the accounts the cash book rule accepts for this user (E7-R7).
+  const ruleQuery = useQuery({
+    queryKey: ['coa-flat', CB_ACCOUNT_RULE],
+    queryFn: async () => (await api.get<Array<{ id: string }>>('/coa/flat', { params: { rule: CB_ACCOUNT_RULE } })).data,
+    staleTime: 60_000,
+  });
+  const allowedIds = useMemo(() => (ruleQuery.data ? new Set(ruleQuery.data.map((a) => a.id)) : null), [ruleQuery.data]);
   const accountOptions = useMemo<ComboboxOption[]>(
-    () => (accounts?.accounts ?? []).map((a) => ({ value: a.id, label: `${a.code} · ${a.name}` })),
-    [accounts],
+    () => counterAccountOptions(accounts?.accounts ?? [], allowedIds),
+    [accounts, allowedIds],
   );
+  // Labels come from the whole catalog, so a row already on a refused account still shows its name.
+  const catalogOptions = useMemo(() => counterAccountOptions(accounts?.accounts ?? [], null), [accounts]);
   const cashOptions = useMemo(
     () => (accounts?.cashAccounts ?? []).map((a) => ({ value: a.id, label: `${a.code} · ${a.name}` })),
     [accounts],
   );
   const labelOf = useCallback(
-    (accId: string) => accountOptions.find((o) => o.value === accId)?.label.replace(' · ', ' ') ?? null,
-    [accountOptions],
+    (accId: string) => catalogOptions.find((o) => o.value === accId)?.label.replace(' · ', ' ') ?? null,
+    [catalogOptions],
   );
   const advanceId = accounts?.rules.advanceAccountId ?? null;
 

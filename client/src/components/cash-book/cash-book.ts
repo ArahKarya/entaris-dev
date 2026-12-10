@@ -42,6 +42,23 @@ export interface AccountsResponse {
   limits: { maxRows: number; reviewThreshold: number };
 }
 
+/** The accounts GET /coa/flat?rule=cash_book returns: what the server's cash book rule accepts for this user. */
+export const CB_ACCOUNT_RULE = 'cash_book';
+
+/**
+ * Counter accounts the row picker offers: the catalog filtered to the ids the cash book rule accepts
+ * (no control account nor inventory group; tax accounts only with journal.control, E7-R7). Until
+ * that list is loaded (null) the whole catalog is offered; posting checks the rule again.
+ */
+export function counterAccountOptions(
+  accounts: readonly CounterAccount[],
+  allowedIds: ReadonlySet<string> | null,
+): Array<{ value: string; label: string }> {
+  return accounts
+    .filter((a) => !allowedIds || allowedIds.has(a.id))
+    .map((a) => ({ value: a.id, label: `${a.code} · ${a.name}` }));
+}
+
 export interface DraftRow {
   id: string;
   idx: number;
