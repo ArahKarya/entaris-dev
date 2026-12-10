@@ -14,6 +14,7 @@ import { consumePartyOpening, isOpeningAllocation, paymentOpeningSide, restorePa
 import {
   assertPostableAccounts,
   loadAllowedRoleAccounts,
+  PAYMENT_ACCOUNT_RULE,
   PAYMENT_SPLIT_RECEIVE_DEBIT_RULE,
   PAYMENT_SPLIT_RULE,
 } from './ledger/accountGuard';
@@ -53,6 +54,8 @@ export interface SubmitPaymentInput {
 export const PAYMENT_ACCOUNT_NOT_CASH = 'PAYMENT_ACCOUNT_NOT_CASH';
 /** Error code: no split of a Receive/Pay is a cash or bank account. */
 export const PAYMENT_SPLIT_NO_CASH = 'PAYMENT_SPLIT_NO_CASH';
+/** Error code: a Receive/Pay with splits names a payment account that is not one of its cash splits. */
+export const PAYMENT_ACCOUNT_NOT_SPLIT = 'PAYMENT_ACCOUNT_NOT_SPLIT';
 
 /**
  * The given accounts mapped to CASH now, matched by account id (never by number prefix: 1.1.10 is
@@ -64,17 +67,39 @@ async function cashAccountIdsOf(tx: Tx, accountIds: readonly string[]): Promise<
 }
 
 /**
+ * The payment account (body.accountId) of every payment type: mapped to CASH by id
+ * (PAYMENT_ACCOUNT_NOT_CASH), then PAYMENT_ACCOUNT_RULE for an active detail account.
+ */
+async function assertPaymentAccount(tx: Tx, accountId: string): Promise<void> {
+  if (!(await cashAccountIdsOf(tx, [accountId])).has(accountId)) {
+    throw new BusinessError('Akun yang dipilih bukan akun kas/bank.', PAYMENT_ACCOUNT_NOT_CASH);
+  }
+  await assertPostableAccounts(tx, [accountId], PAYMENT_ACCOUNT_RULE);
+}
+
+/**
  * Split accounts of a Receive/Pay (E5-R4, owner decision #11): every split passes
  * PAYMENT_SPLIT_RULE (cash, or an active detail expense or revenue account; never a control, tax,
  * group or inactive account) and at least one split is a cash account. Every Receive split is a
  * debit, so it may also take the withheld tax account 1.5.4 (PPh 23 the Customer withholds); a Pay
- * split is a credit and may not.
+ * split is a credit and may not. The payment account must be one of the cash splits: the Kas & Bank
+ * ledger and the legacy no-journal cancel read Payment.accountId, so it has to be an account the
+ * journal touches.
  */
-async function assertSplitAccounts(tx: Tx, paymentType: PaymentType, accountIds: readonly string[]): Promise<void> {
+async function assertSplitAccounts(
+  tx: Tx,
+  paymentType: PaymentType,
+  accountIds: readonly string[],
+  paymentAccountId: string,
+): Promise<void> {
   const rule = paymentType === 'Receive' ? PAYMENT_SPLIT_RECEIVE_DEBIT_RULE : PAYMENT_SPLIT_RULE;
   await assertPostableAccounts(tx, accountIds, rule);
-  if ((await cashAccountIdsOf(tx, accountIds)).size === 0) {
+  const cashIds = await cashAccountIdsOf(tx, accountIds);
+  if (cashIds.size === 0) {
     throw new BusinessError('Minimal satu split pembayaran harus akun Kas & Bank.', PAYMENT_SPLIT_NO_CASH);
+  }
+  if (!cashIds.has(paymentAccountId)) {
+    throw new BusinessError('Akun pembayaran harus salah satu split akun Kas & Bank.', PAYMENT_ACCOUNT_NOT_SPLIT);
   }
 }
 
@@ -115,9 +140,7 @@ export async function submitPaymentInTx(
   const fiscalYear = await getOpenFiscalYear(tx, parsedDate);
   const bankAccount = await tx.account.findUnique({ where: { id: body.accountId } });
   if (!bankAccount) throw new BusinessError('Akun kas/bank tidak ditemukan.');
-  if (!(await cashAccountIdsOf(tx, [body.accountId])).has(body.accountId)) {
-    throw new BusinessError('Akun yang dipilih bukan akun kas/bank.', PAYMENT_ACCOUNT_NOT_CASH);
-  }
+  await assertPaymentAccount(tx, body.accountId);
 
   const party = await tx.party.findUnique({ where: { id: body.partyId } });
   if (!party) throw new BusinessError('Data mitra tidak ditemukan.');
@@ -422,7 +445,7 @@ export async function submitPaymentInTx(
     );
   }
 
-  await assertSplitAccounts(tx, body.paymentType, splits.map((sp) => sp.accountId));
+  await assertSplitAccounts(tx, body.paymentType, splits.map((sp) => sp.accountId), body.accountId);
 
   if (useSplits) {
     await tx.paymentSplit.createMany({

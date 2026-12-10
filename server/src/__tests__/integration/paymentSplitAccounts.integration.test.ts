@@ -11,7 +11,10 @@
  *   tax account 1.5.4 (PPh 23 the Customer withholds) is accepted. A Pay split to 1.5.4 is refused.
  * - The cash account is matched by id (CASH role), not by number prefix: an account 1.1.10 next to
  *   the CASH account 1.1.1 is refused as a split and as the payment account.
- * - At least one split must be a cash account (PAYMENT_SPLIT_NO_CASH).
+ * - At least one split must be a cash account (PAYMENT_SPLIT_NO_CASH), and the payment account must be
+ *   one of the cash splits (PAYMENT_ACCOUNT_NOT_SPLIT): Petty Cash as the payment account with
+ *   splits BCA + Beban Admin is refused. A CASH-mapped account that is inactive is refused as the
+ *   payment account of a deposit too.
  * - POST /api/payments answers 400 with the guard's code.
  */
 import { describe, it, expect, beforeAll, afterAll, vi } from 'vitest';
@@ -29,7 +32,7 @@ vi.mock('../../lib/prisma', () => ({ prisma: txPrismaProxy(state) }));
 import { invalidatePermissionCache } from '../../services/permissionService';
 import { systemAccounts } from '../../services/systemAccounts';
 import {
-  PAYMENT_ACCOUNT_NOT_CASH, PAYMENT_SPLIT_NO_CASH, submitPaymentInTx, type PaymentSplit,
+  PAYMENT_ACCOUNT_NOT_CASH, PAYMENT_ACCOUNT_NOT_SPLIT, PAYMENT_SPLIT_NO_CASH, submitPaymentInTx, type PaymentSplit,
 } from '../../services/paymentSubmit';
 import {
   ACCOUNT_GROUP, ACCOUNT_INACTIVE, ACCOUNT_ROOT_TYPE, WITHHELD_TAX_ACCOUNT_NUMBER,
@@ -110,6 +113,14 @@ async function account(tx: Tx, rootType: RootType, opts: { number?: string; isAc
       parentId: opts.parentId ?? null,
     },
   });
+}
+
+/** A new cash account of its own, mapped to CASH inside the rollback transaction. */
+async function mappedCashAccount(tx: Tx, opts: { isActive?: boolean } = {}) {
+  const created = await account(tx, 'ASSET', opts);
+  await tx.systemAccountMapping.create({ data: { role: 'CASH', accountId: created.id, sortOrder: 900 } });
+  systemAccounts.invalidateCache();
+  return created;
 }
 
 const mappedAccountId = async (tx: Tx, role: string) =>
@@ -285,6 +296,51 @@ d('payment split accounts (PR-8.P1)', () => {
       const err = await refusal(tx, () => submit(tx, w, 'Pay', 10 * JT, [{ accountId: expense.id, amount: 10 * JT }]));
       expect(err).toEqual({ code: PAYMENT_SPLIT_NO_CASH, message: 'Minimal satu split pembayaran harus akun Kas & Bank.' });
       await assertArApClean(tx, [w.supplierA.id]);
+    });
+  });
+
+  it('the payment account must be one of the cash splits', async () => {
+    await inRollback(async (tx, w) => {
+      await purchaseInvoice(tx, w, { day: day('02-01'), amount: 10 * JT });
+      const pettyCash = await mappedCashAccount(tx);
+      const adminFee = await account(tx, 'EXPENSE');
+      // Petty Cash would be stored as Payment.accountId while the journal credits only BCA and Beban Admin.
+      const err = await refusal(tx, () => submit(tx, w, 'Pay', 10 * JT, [
+        { accountId: w.accounts.cash.id, amount: 9_990_000 },
+        { accountId: adminFee.id, amount: 10_000 },
+      ], pettyCash.id));
+      expect(err).toEqual({ code: PAYMENT_ACCOUNT_NOT_SPLIT, message: 'Akun pembayaran harus salah satu split akun Kas & Bank.' });
+      // Naming an expense split as the payment account is refused as not cash.
+      const asExpense = await refusal(tx, () => submit(tx, w, 'Pay', 10 * JT, [
+        { accountId: w.accounts.cash.id, amount: 9_990_000 },
+        { accountId: adminFee.id, amount: 10_000 },
+      ], adminFee.id));
+      expect(asExpense?.code).toBe(PAYMENT_ACCOUNT_NOT_CASH);
+      expect(await tx.payment.count({ where: { partyId: w.supplierA.id } })).toBe(0);
+
+      // Either cash split may be the payment account.
+      const { payment } = await submit(tx, w, 'Pay', 10 * JT, [
+        { accountId: adminFee.id, amount: 10_000 },
+        { accountId: pettyCash.id, amount: 9_990_000 },
+      ], pettyCash.id);
+      expect(payment.accountId).toBe(pettyCash.id);
+      expect(totals(await journalLines(tx, payment.id))).toEqual({ debit: 10 * JT, credit: 10 * JT });
+      await assertArApClean(tx, [w.supplierA.id]);
+    });
+  });
+
+  it('an inactive CASH-mapped account is refused as the payment account of every type', async () => {
+    await inRollback(async (tx, w) => {
+      const closedBank = await mappedCashAccount(tx, { isActive: false });
+      const deposit = await refusal(tx, () => submitPaymentInTx(tx, {
+        date: day('03-01'), partyId: w.customerA.id, paymentType: 'CustomerDeposit', accountId: closedBank.id, amount: 1 * JT,
+      }, w.userId));
+      expect(deposit?.code).toBe(ACCOUNT_INACTIVE);
+      await salesInvoice(tx, w, { day: day('02-01'), amount: 10 * JT });
+      const receive = await refusal(tx, () => submit(tx, w, 'Receive', 10 * JT, [], closedBank.id));
+      expect(receive?.code).toBe(ACCOUNT_INACTIVE);
+      expect(await tx.payment.count({ where: { accountId: closedBank.id } })).toBe(0);
+      await assertArApClean(tx, [w.customerA.id]);
     });
   });
 

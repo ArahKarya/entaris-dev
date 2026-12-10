@@ -490,9 +490,11 @@ export const FINANCE_MESSAGES: MessageDictionary = {
   " Pilih akun pendapatan; retur dan diskon penjualan dicatat lewat Retur Penjualan dan potongan Invoice.": " Choose a revenue account; sales returns and discounts are recorded through Sales Return and the Invoice discount.",
   "Diskon Penjualan": "Sales discount",
   // split accounts (E5-R4): PAYMENT_SPLIT_RULE
+  "Akun kas/bank pembayaran": "Payment cash/bank account",
   "Akun split pembayaran": "Payment split account",
   " Gunakan modul Pembayaran atau Uang Muka untuk akun kontrol; akun pajak belum boleh di split.": " Use the Payments or Deposits module for control accounts; tax accounts cannot be used on a split yet.",
   "Minimal satu split pembayaran harus akun Kas & Bank.": "At least one payment split must be a Cash & Bank account.",
+  "Akun pembayaran harus salah satu split akun Kas & Bank.": "The payment account must be one of the Cash & Bank splits.",
   // GA vehicle (E7-R6): GA_VEHICLE_RULE
   "Akun beban kendaraan": "Vehicle expense account",
   "Akun sumber dana kendaraan": "Vehicle funding account",

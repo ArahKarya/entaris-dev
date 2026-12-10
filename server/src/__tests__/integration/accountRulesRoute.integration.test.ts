@@ -1,7 +1,8 @@
 /**
  * Integration test: the step 8 account rule pickers (plan §2.9, PR-8.F3) on a real chart.
- * GET /api/coa/flat?rule=sales_line|payment_split|payment_split_receive|cash_book lists exactly the
- * accounts SALES_LINE_RULE, PAYMENT_SPLIT_RULE, PAYMENT_SPLIT_RECEIVE_DEBIT_RULE and cashBookRule accept:
+ * GET /api/coa/flat?rule=sales_line|payment_split|payment_split_receive|cash_book|payment_account lists
+ * exactly the accounts SALES_LINE_RULE, PAYMENT_SPLIT_RULE, PAYMENT_SPLIT_RECEIVE_DEBIT_RULE,
+ * cashBookRule and PAYMENT_ACCOUNT_RULE accept:
  * - sales_line: active detail revenue accounts, no group, expense, tax or contra-revenue account
  *   (SALES_RETURN, SALES_DISCOUNT);
  * - payment_split: accounts mapped to CASH (by id; an account that only shares a CASH account's
@@ -10,7 +11,9 @@
  * - payment_split_receive: payment_split plus 1.5.4, for the splits of a Receive
  *   (PAYMENT_SPLIT_RECEIVE_DEBIT_RULE, owner decision #11);
  * - cash_book: no control account whatever the caller's rights; tax accounts only for a
- *   journal.control holder.
+ *   journal.control holder;
+ * - payment_account (PAYMENT_ACCOUNT_RULE, PR-8.P1): exactly the active detail accounts mapped to
+ *   CASH, for the cash/bank picker of a payment or deposit.
  * Every fixture lives in a rollback transaction. Account numbers carry the fixture year 2335.
  */
 import { describe, it, expect, beforeAll, afterAll, vi } from 'vitest';
@@ -208,6 +211,25 @@ d('GET /api/coa/flat step 8 account rule pickers (PR-8.F3)', () => {
         expect(plainIds.has(id)).toBe(false);
         expect(controllerIds.has(id)).toBe(true);
       }
+    });
+  });
+
+  it('payment_account: exactly the active detail CASH accounts, no prefix match or expense', async () => {
+    await inTx(async (tx) => {
+      const cash = await account(tx, 'ASSET', { role: 'CASH' });
+      const expense = await account(tx, 'EXPENSE');
+      const firstCash = await tx.systemAccountMapping.findFirst({
+        where: { role: 'CASH', accountId: { not: cash.id } }, select: { account: { select: { accountNumber: true } } },
+      });
+      const prefixTwin = await account(tx, 'ASSET', { number: `${firstCash?.account.accountNumber ?? cash.accountNumber}${YEAR}${++seq}` });
+
+      const rows = await listed('payment_account');
+      const ids = new Set(rows.map((a) => a.id));
+      expect(ids.has(cash.id)).toBe(true);
+      for (const id of [expense.id, prefixTwin.id]) expect(ids.has(id)).toBe(false);
+      const cashIds = await roleIds(tx, ['CASH']);
+      const activeCash = await tx.account.findMany({ where: { id: { in: [...cashIds] }, isActive: true, isGroup: false }, select: { id: true } });
+      expect([...ids].sort()).toEqual(activeCash.map((a) => a.id).sort());
     });
   });
 
