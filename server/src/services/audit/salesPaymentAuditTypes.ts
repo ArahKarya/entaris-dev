@@ -67,6 +67,8 @@ export interface SalesPaymentAuditSectionResult {
   title: string;
   /** Missing `table.column` names when the database is too old for the section, else null. */
   unavailable: string[] | null;
+  /** The database's message when the section's query failed (an older schema the probe missed), else null. */
+  failed: string | null;
   rows: SalesPaymentAuditRow[];
 }
 

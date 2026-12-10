@@ -8,7 +8,7 @@
 //   sales-accounts      invoice lines and service items not on an active detail REVENUE account
 //   sales-totals        negative totals, Sales Order line amounts, totals changed by the shared formula
 //   payment-splits      splits on accounts the split rule refuses; payments not on a CASH account
-//   allocation-history  cancelled Receive/Pay whose allocations were deleted
+//   allocation-history  cancelled Receive/Pay without allocation rows (deleted by the cancel, or none)
 //   overpayment         unallocated remainder per payment; AR credit / AP debit balances per party
 //   refund-unsourced    refunds without a source; payments a legacy refund reduced in place
 //   deposits            refund/cancel conflicts, application dates, journal-less deposits, refund
@@ -20,6 +20,9 @@
 // A section reading a column an older database lacks (a production dump at step 5) reports "not
 // available" instead of failing; later-step columns (soft-cancelled allocations, source payment,
 // purchase returns) only refine a query when present. The column probe is the purchase audit's.
+// The probe lists the columns that tell schema generations apart, not every column a query reads,
+// so each section also runs under a savepoint: a query that still fails on an older schema reports
+// the section "failed" with the database's message, and the sections after it run as usual.
 
 import { Prisma } from '@prisma/client';
 import { businessDayOf } from '../../utils/businessDate';
@@ -97,7 +100,7 @@ export const SALES_PAYMENT_AUDIT_SECTIONS: readonly SalesPaymentAuditSection[] =
   querySection('payment-splits', 'Payment splits on accounts the split rule refuses; payments not on a CASH account (decision #11)',
     [...PAYMENT_BASE, col('payment_splits', 'account_id')],
     () => [paymentSplitsSql()]),
-  querySection('allocation-history', 'Cancelled Receive/Pay whose allocations were deleted (decision #16)',
+  querySection('allocation-history', 'Cancelled Receive/Pay without allocation rows: deleted by the cancel, or never allocated (decision #16)',
     [...PAYMENT_BASE, col('payments', 'cancelled_at')],
     () => [allocationHistorySql()]),
   querySection('overpayment', 'Unallocated remainder per payment; AR credit and AP debit balances per party (decision #12)',
@@ -135,19 +138,36 @@ export async function runSalesPaymentAudit(
   for (const s of chosen) {
     const lacking = s.requires.map(refName).filter((n) => missing.has(n));
     results.push(lacking.length > 0
-      ? { id: s.id, title: s.title, unavailable: lacking, rows: [] }
-      : { id: s.id, title: s.title, unavailable: null, rows: await s.run(tx, ctx) });
+      ? { id: s.id, title: s.title, unavailable: lacking, failed: null, rows: [] }
+      : { id: s.id, title: s.title, unavailable: null, ...(await runGuarded(tx, s, ctx)) });
   }
   return results;
 }
 
-/** One CSV for the accountant; a section that is not available gets one 'not-available' row. */
+/** Runs one section under a savepoint, so an error it hits leaves the snapshot usable for the next one. */
+async function runGuarded(
+  tx: Tx, s: SalesPaymentAuditSection, ctx: AuditContext,
+): Promise<Pick<SalesPaymentAuditSectionResult, 'failed' | 'rows'>> {
+  await tx.$executeRaw`SAVEPOINT sales_payment_audit_section`;
+  try {
+    const rows = await s.run(tx, ctx);
+    await tx.$executeRaw`RELEASE SAVEPOINT sales_payment_audit_section`;
+    return { failed: null, rows };
+  } catch (e) {
+    await tx.$executeRaw`ROLLBACK TO SAVEPOINT sales_payment_audit_section`;
+    return { failed: (e instanceof Error ? e.message : String(e)).replace(/\s+/g, ' ').trim(), rows: [] };
+  }
+}
+
+const statusRow = (id: SalesPaymentAuditSectionId, cause: string, detail: string): SalesPaymentAuditRow =>
+  ({ section: id, cause, key: '', document: '', date: null, party: null, amount: null, detail });
+
+/** One CSV for the accountant; a section that is not available or failed gets one row saying so. */
 export function salesPaymentAuditCsv(results: readonly SalesPaymentAuditSectionResult[]): string {
   const lines = results.flatMap((s) => {
     const rows: SalesPaymentAuditRow[] = s.unavailable
-      ? [{ section: s.id, cause: 'not-available', key: '', document: '', date: null, party: null, amount: null,
-        detail: `missing columns: ${s.unavailable.join(', ')}` }]
-      : s.rows;
+      ? [statusRow(s.id, 'not-available', `missing columns: ${s.unavailable.join(', ')}`)]
+      : s.failed !== null ? [statusRow(s.id, 'failed', s.failed)] : s.rows;
     return rows.map((r) => SALES_PAYMENT_AUDIT_CSV_COLUMNS.map((c) => csvCell(r[c])).join(','));
   });
   return `${[SALES_PAYMENT_AUDIT_CSV_COLUMNS.join(','), ...lines].join('\n')}\n`;

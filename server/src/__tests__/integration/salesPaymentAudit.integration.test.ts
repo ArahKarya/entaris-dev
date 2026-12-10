@@ -5,10 +5,11 @@
  * Fixture year 2301, created inside one rollback transaction. The delivery, invoice and Receive flows
  * run through the real services (stock in through seedStock, the ledger invariant is asserted);
  * the legacy states older code left behind (a direct sale and its from-invoice note, returns, Sales Orders, refunds, deposits, applications,
- * purchase invoices, a refund journal) are written as rows directly, without ledger entries. The
- * audit then runs after SET TRANSACTION READ ONLY, so any write by a section would fail the test.
- * Assertions are limited to the fixture rows (keys): each section reports its fixture row(s) with
- * the expected cause.
+ * purchase invoices, refund and application journals) are written as rows directly, without ledger
+ * entries; the reversed party balances are one balanced journal with its ledger pairs. The audit then
+ * runs after SET TRANSACTION READ ONLY, so any write by a section would fail the test. Assertions are
+ * limited to the fixture rows (keys): each section reports its fixture row(s) with the expected
+ * cause. A second run renames a column no probe covers and checks that only its section fails.
  */
 import { describe, it, expect, beforeAll, afterAll, vi } from 'vitest';
 import { PrismaClient } from '@prisma/client';
@@ -26,6 +27,7 @@ import { systemAccounts } from '../../services/systemAccounts';
 import { createManualMovementInTx } from '../../services/inventory/manualMovement';
 import { submitPaymentInTx } from '../../services/paymentSubmit';
 import { runSalesPaymentAudit, type SalesPaymentAuditRow, type SalesPaymentAuditSectionResult } from '../../services/audit/salesPaymentAudit';
+import { WITHHELD_TAX_NUMBER } from '../../services/audit/salesPaymentAuditPaymentSql';
 
 const Y = 2301;
 const hasDb = !!process.env.DATABASE_URL;
@@ -149,6 +151,16 @@ async function buildWorld(tx: Tx) {
   await tx.paymentSplit.create({ data: { paymentId: split.id, accountId: arId, amount: 700 } });
   const notCash = await payment('NC', { paymentType: 'Receive', amount: 300, accountId: expense.id, partyId: otherCustomer.id });
   const cancelled = await payment('CX', { paymentType: 'Receive', amount: 200, status: 'Cancelled', partyId: otherCustomer.id });
+  // A Receive on an unmapped child of the CASH account (today's prefix match lets it through) and a split on the withheld tax account.
+  const cash = await tx.account.findUniqueOrThrow({ where: { id: cashId } });
+  const cashChild = await tx.account.create({ data: {
+    name: `Kas cabang uji ${tag}`, accountNumber: `${cash.accountNumber}.IT${tag}`, accountType: cash.accountType, rootType: 'ASSET',
+  } });
+  const byPrefix = await payment('PX', { paymentType: 'Receive', amount: 150, accountId: cashChild.id, partyId: otherCustomer.id });
+  const withheldPayment = await payment('WH', { paymentType: 'Receive', amount: 100, partyId: otherCustomer.id });
+  const withheldSplit = await tx.paymentSplit.create({ data: {
+    paymentId: withheldPayment.id, accountId: (await tx.account.findFirstOrThrow({ where: { accountNumber: WITHHELD_TAX_NUMBER } })).id, amount: 100,
+  } });
 
   // Deposits: cancelled yet refunded; live without a journal, applied before the invoice and above its amount; a refund journal.
   const refunded = await payment('D1', { paymentType: 'CustomerDeposit', amount: 400, status: 'Cancelled', refundedAmount: 100 });
@@ -160,6 +172,40 @@ async function buildWorld(tx: Tx) {
     ...base, entryNumber: `JV-${tag}-RF`, date: at('03-20'), status: 'Submitted', narration: `Refund UM Pelanggan: ${deposit.paymentNumber} - uji`,
     items: { create: [{ accountId: expense.id, debit: 50, credit: 0 }, { accountId: cashId, debit: 0, credit: 50 }] },
   } });
+  // An application dated the day before its journal, and a return credit (a deposit made by a return) without a journal.
+  const depositAccountId = await mappedAccountId(tx, 'CUSTOMER_DEPOSIT');
+  const laterDeposit = await payment('D3', { paymentType: 'CustomerDeposit', amount: 500, date: '01-06' });
+  const applicationJournal = await tx.journalEntry.create({ data: {
+    ...base, entryNumber: `JV-${tag}-AP`, date: at('03-06'), status: 'Submitted', narration: `Aplikasi UM uji ${tag}`,
+    items: { create: [{ accountId: depositAccountId, debit: 100, credit: 0 }, { accountId: arId, debit: 0, credit: 100 }] },
+  } });
+  const lateApplication = await tx.customerDepositApplication.create({ data: {
+    depositPaymentId: laterDeposit.id, salesInvoiceId: billed.id, appliedAmount: 100, appliedAt: at('03-05'), journalEntryId: applicationJournal.id,
+    createdBy: w.userId,
+  } });
+  const returnCredit = await payment('RC', { paymentType: 'CustomerDeposit', amount: 80, date: '03-17' });
+  await tx.salesReturn.create({ data: {
+    ...base, returnNumber: `RN-${tag}-C`, date: at('03-17'), partyId: w.customer.id, salesInvoiceId: billed.id,
+    subtotal: 80, totalReturn: 80, creditCreatedAmount: 80, customerDepositId: returnCredit.id,
+  } });
+
+  // Party balances on the wrong side, as balanced ledger pairs: Customer B's deposit in debit, Supplier B's AP in debit.
+  const apId = await mappedAccountId(tx, 'AP');
+  const otherSupplier = await tx.party.create({ data: { name: `IT-SPA Supplier B ${tag}`, partyType: 'Supplier' } });
+  const balanceJournal = await tx.journalEntry.create({ data: {
+    ...base, entryNumber: `JV-${tag}-BR`, date: at('03-25'), status: 'Submitted', narration: `Saldo terbalik uji ${tag}`,
+    items: { create: [
+      { accountId: depositAccountId, debit: 250, credit: 0 }, { accountId: cashId, debit: 0, credit: 250 },
+      { accountId: apId, debit: 150, credit: 0 }, { accountId: cashId, debit: 0, credit: 150 },
+    ] },
+  } });
+  const ledgerLine = (accountId: string, partyId: string | null, debit: number, credit: number) => ({
+    date: at('03-25'), accountId, partyId, debit, credit, referenceType: 'JournalEntry', referenceId: balanceJournal.id, fiscalYearId: w.fyId,
+  });
+  await tx.accountingLedgerEntry.createMany({ data: [
+    ledgerLine(depositAccountId, otherCustomer.id, 250, 0), ledgerLine(cashId, null, 0, 250),
+    ledgerLine(apId, otherSupplier.id, 150, 0), ledgerLine(cashId, null, 0, 150),
+  ] });
 
   // Purchase invoices: a small remainder still Submitted, and one outstanding above its total.
   const pi = (n: string, grandTotal: number, outstanding: number) => tx.purchaseInvoice.create({ data: {
@@ -170,7 +216,8 @@ async function buildWorld(tx: Tx) {
 
   return {
     w, note, noteLines, billed, billedLine, direct, fromInvoice, receive, refund, legacy, salesReturn, service, so, legacyNote, split, notCash,
-    cancelled, refunded, deposit, application, refundJournal, piSmall, piOver, otherCustomer,
+    cancelled, refunded, deposit, application, refundJournal, piSmall, piOver, otherCustomer, byPrefix, withheldSplit, lateApplication,
+    returnCredit, otherSupplier,
   };
 }
 
@@ -188,7 +235,7 @@ d('sales, payment and deposit audit (read-only)', () => {
 
       await tx.$executeRaw`SET TRANSACTION READ ONLY`;
       const results = await runSalesPaymentAudit(tx);
-      expect(results.map((s) => s.unavailable)).toEqual(results.map(() => null));
+      expect(results.map((s) => [s.id, s.unavailable, s.failed])).toEqual(results.map((s) => [s.id, null, null]));
 
       // delivery-billing: line 2 of the note never billed, line 1 billed at 8 of 10; the from-invoice note pending again; the itemless legacy line.
       expect(causesOf(results, 'delivery-billing', f.noteLines[1]!.id)).toEqual(['invoiced-line-unbilled']);
@@ -214,14 +261,18 @@ d('sales, payment and deposit audit (read-only)', () => {
       expect(causesOf(results, 'payment-splits', (await tx.paymentSplit.findFirstOrThrow({ where: { paymentId: f.split.id } })).id)).toEqual(['split-control-account']);
       expect(causesOf(results, 'payment-splits', f.notCash.id)).toEqual(['payment-account-not-cash']);
       expect(causesOf(results, 'payment-splits', f.receive.id)).toEqual([]);
+      // A child of the CASH account passes today only by its number prefix; the withheld tax split on a Receive is listed apart.
+      expect(causesOf(results, 'payment-splits', f.byPrefix.id)).toEqual(['cash-by-prefix-only']);
+      expect(causesOf(results, 'payment-splits', f.withheldSplit.id)).toEqual(['split-withheld-tax-receive']);
 
       // allocation-history: the cancelled Receive has no allocation rows.
-      expect(causesOf(results, 'allocation-history', f.cancelled.id)).toEqual(['cancelled-allocations-deleted']);
+      expect(causesOf(results, 'allocation-history', f.cancelled.id)).toEqual(['cancelled-without-allocation-rows']);
       expect(causesOf(results, 'allocation-history', f.receive.id)).toEqual([]);
 
       // overpayment: Rp 1.000 left on the Receive, and the Customer's AR is Rp 1.000 in credit.
       expect(rowOf(results, 'overpayment', f.receive.id, 'unallocated-remainder')?.amount).toBe('1000.00');
       expect(rowOf(results, 'overpayment', f.w.customer.id, 'ar-credit-balance')?.amount).toBe('-1000.00');
+      expect(rowOf(results, 'overpayment', f.otherSupplier.id, 'ap-debit-balance')?.amount).toBe('-150.00');
 
       // refund-unsourced: the refund has no source, and the Receive's remainder may be a refund in place.
       expect(causesOf(results, 'refund-unsourced', f.refund.id)).toEqual(['refund-without-source']);
@@ -233,6 +284,9 @@ d('sales, payment and deposit audit (read-only)', () => {
       expect(rowOf(results, 'deposits', f.deposit.id, 'deposit-balance-negative')?.amount).toBe('-50.00');
       expect(causesOf(results, 'deposits', f.application.id)).toEqual(['applied-before-invoice']);
       expect(rowOf(results, 'deposits', f.refundJournal.id, 'refund-as-journal')?.detail).toContain(f.deposit.paymentNumber);
+      expect(causesOf(results, 'deposits', f.lateApplication.id)).toEqual(['applied-at-not-journal-date']);
+      expect(causesOf(results, 'deposits', f.returnCredit.id)).toEqual(['return-credit-without-journal']);
+      expect(rowOf(results, 'deposits', f.otherCustomer.id, 'party-deposit-balance-reversed')?.amount).toBe('-250.00');
 
       // small-remainders and invoice-status.
       expect(rowOf(results, 'small-remainders', f.piSmall.id, 'small-remainder')?.amount).toBe('5000.00');
@@ -246,6 +300,23 @@ d('sales, payment and deposit audit (read-only)', () => {
 
       // The audit really ran read-only: the same transaction refuses a write (and is then rolled back).
       await expect(tx.$executeRaw`UPDATE parties SET name = name WHERE id = ${f.w.customer.id}`).rejects.toThrow(/read-only/);
+    });
+  });
+
+  it('a query failing on a column the probe does not cover fails its section only; the next section still runs', async () => {
+    await inRollback(async (tx) => {
+      const f = await buildWorld(tx);
+      await assertLedgerInvariant(tx, [f.w.item.id]);
+      // An older schema without a column sales-totals reads but does not probe (rolled back with the fixture).
+      await tx.$executeRaw`ALTER TABLE sales_order_items RENAME COLUMN amount TO amount_before_rename`;
+
+      await tx.$executeRaw`SET TRANSACTION READ ONLY`;
+      const results = await runSalesPaymentAudit(tx, { only: ['sales-totals', 'so-links'] });
+      expect(results.map((s) => [s.id, s.unavailable])).toEqual([['sales-totals', null], ['so-links', null]]);
+      expect(results[0]!.failed).toMatch(/amount/);
+      expect(results[0]!.rows).toEqual([]);
+      expect(results[1]!.failed).toBeNull();
+      expect(causesOf(results, 'so-links', f.legacyNote.id)).toEqual(['note-customer-differs-from-so']);
     });
   });
 });

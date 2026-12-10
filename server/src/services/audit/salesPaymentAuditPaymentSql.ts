@@ -100,12 +100,18 @@ export function paymentSplitsSql(): Prisma.Sql {
   return ordered([splits, notCash]);
 }
 
-/** allocation-history: cancelled Receive/Pay without allocation rows (a cancel deleted them before soft-cancel). */
+/**
+ * allocation-history: cancelled Receive/Pay without allocation rows. Before soft-cancel a cancel
+ * deleted them, so a payment that once settled invoices and one that never had an allocation look
+ * the same: the posting credits AR (debits AP) with the whole amount either way and nothing else
+ * records the allocations. The cause says only what is known; the count is an upper bound of the
+ * history lost (decision #16).
+ */
 export function allocationHistorySql(): Prisma.Sql {
   return ordered([Prisma.sql`
     SELECT p.id AS key, p.payment_number AS document, p.date AS "date", pt.name AS party, p.amount::text AS amount,
-           'cancelled-allocations-deleted'::text AS cause,
-           format('%s cancelled%s; its allocations, if any, are gone', p.payment_type,
+           'cancelled-without-allocation-rows'::text AS cause,
+           format('%s cancelled%s; no allocation rows left: deleted by the cancel or never allocated (cannot be told apart)', p.payment_type,
              CASE WHEN p.cancelled_at IS NULL THEN '' ELSE ' on ' || ${bday(Prisma.sql`p.cancelled_at`)}::text END) AS detail
       FROM payments p
       LEFT JOIN parties pt ON pt.id = p.party_id

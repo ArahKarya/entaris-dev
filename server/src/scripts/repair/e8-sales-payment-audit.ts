@@ -7,11 +7,13 @@
 //
 // Writes nothing (no --apply): every section runs in one READ ONLY repeatable-read transaction, so
 // all of them see one snapshot. Run it on a restored copy of the latest production dump. A section
-// that needs a column the dump does not have yet prints "not available" and the run goes on.
+// that needs a column the dump does not have yet prints "not available" and the run goes on; a
+// section whose query still fails on that schema prints "failed" with the database's message (it
+// runs under a savepoint) and the run goes on too. Migrate the dump first to get every section.
 // With --out it writes one CSV, otherwise it prints the summary and the first rows of each section.
 //
 // Options: --out file.csv   --section <id> (repeatable; all sections without it)
-// Exit code: 0 done (findings are not failures), 2 error.
+// Exit code: 0 done (findings are not failures), 1 done but a section failed, 2 error.
 //
 // Usage (from server/, DATABASE_URL set):
 //   node dist/scripts/repair/e8-sales-payment-audit.js [--out sales-payment-audit.csv] [--section deposits]
@@ -42,6 +44,10 @@ async function main(): Promise<number> {
       console.log(`${s.id}: not available (missing columns: ${s.unavailable.join(', ')}) - ${s.title}`);
       continue;
     }
+    if (s.failed !== null) {
+      console.log(`${s.id}: failed (${s.failed}) - ${s.title}`);
+      continue;
+    }
     console.log(`${s.id}: ${s.rows.length} row(s) - ${s.title}`);
     for (const r of s.rows.slice(0, SHOWN)) {
       console.log(`    ${r.cause.padEnd(38)} ${r.document.padEnd(22)} ${(r.amount ?? '').padStart(16)}  ${r.detail}`);
@@ -49,7 +55,7 @@ async function main(): Promise<number> {
     if (s.rows.length > SHOWN) console.log(`    … ${s.rows.length - SHOWN} more${opts.out ? ' (see the CSV)' : ' (use --out)'}`);
   }
   console.log('Read only: nothing written.');
-  return 0;
+  return results.some((s) => s.failed !== null) ? 1 : 0;
 }
 
 main()

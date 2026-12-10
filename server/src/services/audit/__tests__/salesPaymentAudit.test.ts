@@ -104,9 +104,9 @@ describe('query builders', () => {
 describe('runSalesPaymentAudit', () => {
   it('reports a section whose columns are missing as not available and does not run it', async () => {
     const queryRaw = vi.fn().mockResolvedValueOnce([{ name: 'delivery_order_items.sales_order_item_id' }]);
-    const results = await runSalesPaymentAudit({ $queryRaw: queryRaw } as unknown as Tx, { only: ['so-links'] });
+    const results = await runSalesPaymentAudit({ $queryRaw: queryRaw, $executeRaw: vi.fn() } as unknown as Tx, { only: ['so-links'] });
     expect(results).toEqual([{
-      id: 'so-links', title: SALES_PAYMENT_AUDIT_SECTIONS.at(-1)!.title, unavailable: ['delivery_orders.sales_order_id'], rows: [],
+      id: 'so-links', title: SALES_PAYMENT_AUDIT_SECTIONS.at(-1)!.title, unavailable: ['delivery_orders.sales_order_id'], failed: null, rows: [],
     }]);
     expect(queryRaw).toHaveBeenCalledTimes(1);
   });
@@ -119,7 +119,7 @@ describe('runSalesPaymentAudit', () => {
       .mockResolvedValueOnce([{
         key: 'si-1', document: 'SI-1', date: new Date('2301-03-01T17:30:00.000Z'), party: 'C', amount: '5.00', cause: 'credit-above-received', detail: 'd',
       }]);
-    const results = await runSalesPaymentAudit({ $queryRaw: queryRaw } as unknown as Tx, { only: ['return-credit'] });
+    const results = await runSalesPaymentAudit({ $queryRaw: queryRaw, $executeRaw: vi.fn() } as unknown as Tx, { only: ['return-credit'] });
     const [strings, ...values] = queryRaw.mock.calls[0]! as [TemplateStringsArray, ...unknown[]];
     expect(Prisma.sql(strings, ...values).values).toEqual(expect.arrayContaining(['payment_allocations', 'is_cancelled']));
     expect(sqlOf(queryRaw.mock.calls[1]![0] as Prisma.Sql)).not.toContain('pa.is_cancelled');
@@ -136,7 +136,7 @@ describe('runSalesPaymentAudit', () => {
       .mockResolvedValueOnce([{
         key: 'pay-1', document: 'PAY-1', date: new Date('2301-03-01T17:30:00.000Z'), party: 'C', amount: '5.00', cause: 'unallocated-remainder', detail: 'd',
       }]);
-    const results = await runSalesPaymentAudit({ $queryRaw: queryRaw } as unknown as Tx, { only: ['overpayment'] });
+    const results = await runSalesPaymentAudit({ $queryRaw: queryRaw, $executeRaw: vi.fn() } as unknown as Tx, { only: ['overpayment'] });
     const [strings, ...values] = queryRaw.mock.calls[0]! as [TemplateStringsArray, ...unknown[]];
     expect(Prisma.sql(strings, ...values).values).toEqual(expect.arrayContaining(['payments', 'source_payment_id', 'payment_allocations', 'is_cancelled']));
     const sql = sqlOf(queryRaw.mock.calls[1]![0] as Prisma.Sql);
@@ -145,20 +145,42 @@ describe('runSalesPaymentAudit', () => {
     expect(results[0]!.unavailable).toBeNull();
     expect(results[0]!.rows).toEqual([expect.objectContaining({ section: 'overpayment', key: 'pay-1', date: '2301-03-02' })]);
   });
+
+  it('reports a section whose query fails as failed, rolls back to its savepoint and runs the next section', async () => {
+    const statements: string[] = [];
+    const executeRaw = vi.fn((strings: TemplateStringsArray) => { statements.push(strings.join('')); return Promise.resolve(0); });
+    const present = SALES_PAYMENT_AUDIT_SECTIONS.filter((s) => s.id === 'sales-totals' || s.id === 'so-links')
+      .flatMap((s) => s.requires).map((r) => ({ name: `${r.table}.${r.column}` }));
+    const queryRaw = vi.fn()
+      .mockResolvedValueOnce(present)
+      .mockRejectedValueOnce(new Error('Raw query failed.\n  column l.amount does not exist'))
+      .mockResolvedValueOnce([{ key: 'dol-1', document: 'DO-1', date: null, party: 'C', amount: null, cause: 'so-line-ambiguous-item', detail: 'd' }]);
+    const results = await runSalesPaymentAudit({ $queryRaw: queryRaw, $executeRaw: executeRaw } as unknown as Tx, { only: ['sales-totals', 'so-links'] });
+    expect(results.map((r) => [r.id, r.failed, r.rows.length])).toEqual([
+      ['sales-totals', 'Raw query failed. column l.amount does not exist', 0],
+      ['so-links', null, 1],
+    ]);
+    expect(statements).toEqual([
+      'SAVEPOINT sales_payment_audit_section', 'ROLLBACK TO SAVEPOINT sales_payment_audit_section',
+      'SAVEPOINT sales_payment_audit_section', 'RELEASE SAVEPOINT sales_payment_audit_section',
+    ]);
+  });
 });
 
 describe('salesPaymentAuditCsv', () => {
-  it('writes one header, the rows, and one not-available row per missing section', () => {
+  it('writes one header, the rows, and one row per section that is not available or failed', () => {
     const csv = salesPaymentAuditCsv([
-      { id: 'deposits', title: 't', unavailable: null, rows: [{
+      { id: 'deposits', title: 't', unavailable: null, failed: null, rows: [{
         section: 'deposits', cause: 'deposit-balance-negative', key: 'k', document: 'PAY-1', date: '2301-03-02', party: 'CV "A"', amount: '-5.00', detail: 'a, b',
       }] },
-      { id: 'so-links', title: 't', unavailable: ['delivery_orders.sales_order_id'], rows: [] },
+      { id: 'so-links', title: 't', unavailable: ['delivery_orders.sales_order_id'], failed: null, rows: [] },
+      { id: 'sales-totals', title: 't', unavailable: null, failed: 'column l.amount does not exist', rows: [] },
     ]);
     expect(csv.split('\n')).toEqual([
       'section,cause,key,document,date,party,amount,detail',
       `deposits,deposit-balance-negative,k,PAY-1,2301-03-02,"CV ""A""",'-5.00,"a, b"`,
       'so-links,not-available,,,,,,missing columns: delivery_orders.sales_order_id',
+      'sales-totals,failed,,,,,,column l.amount does not exist',
       '',
     ]);
   });
