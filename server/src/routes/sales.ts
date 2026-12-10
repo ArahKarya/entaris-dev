@@ -61,6 +61,7 @@ router.get('/', async (req, res) => {
         JOIN payment_splits ps ON ps.payment_id = p.id
         JOIN accounts a ON a.id = ps.account_id
         WHERE pa.invoice_type = 'SalesInvoice'
+          AND pa.is_cancelled = false
           AND pa.invoice_id IN (${Prisma.join(invoiceIds)})
           AND p.status != 'Cancelled'
           AND a."accountNumber" NOT LIKE '1.1%'
@@ -141,7 +142,7 @@ router.get('/:id', async (req, res) => {
     // Get payment allocations for this invoice — with splits so the PDF can
     // break down cash vs. non-cash portions (commission, discount, etc).
     const allocations = await prisma.paymentAllocation.findMany({
-      where: { invoiceType: 'SalesInvoice', invoiceId: invoice.id },
+      where: { invoiceType: 'SalesInvoice', invoiceId: invoice.id, isCancelled: false },
       include: { payment: { select: PAYMENT_ALLOCATION_PAYMENT_SELECT } },
       orderBy: { payment: { date: 'asc' } },
     });

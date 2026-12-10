@@ -17,7 +17,7 @@
 import Decimal from 'decimal.js';
 import type { InvoiceStatus, Prisma } from '@prisma/client';
 import type { prisma } from '../lib/prisma';
-import { deriveSalesInvoiceStatus, resyncSalesInvoiceStatusInTx } from './salesInvoiceStatus';
+import { deriveSalesInvoiceStatus, OUTSTANDING_TOLERANCE, resyncSalesInvoiceStatusInTx } from './salesInvoiceStatus';
 
 type Db = Prisma.TransactionClient | typeof prisma;
 
@@ -91,7 +91,7 @@ async function expectedOutstanding(db: Db, invoices: readonly InvoiceLite[]): Pr
   const [allocs, returns, apps] = await Promise.all([
     db.paymentAllocation.groupBy({
       by: ['invoiceId'],
-      where: { invoiceType: 'SalesInvoice', invoiceId: { in: ids }, payment: { status: { not: 'Cancelled' } } },
+      where: { invoiceType: 'SalesInvoice', invoiceId: { in: ids }, isCancelled: false, payment: { status: { not: 'Cancelled' } } },
       _sum: { allocatedAmount: true },
     }),
     db.salesReturn.groupBy({
@@ -134,12 +134,15 @@ async function cancelledWithSettlements(db: Db, invoiceIds?: string[]): Promise<
     if (page.length === 0) break;
     cursor = page[page.length - 1]!.id;
     const allocs = await db.paymentAllocation.findMany({
-      where: { invoiceType: 'SalesInvoice', invoiceId: { in: page.map((i) => i.id) }, payment: { status: { not: 'Cancelled' } } },
-      select: { invoiceId: true, payment: { select: { paymentNumber: true } } },
+      where: { invoiceType: 'SalesInvoice', invoiceId: { in: page.map((i) => i.id) }, isCancelled: false, payment: { status: { not: 'Cancelled' } } },
+      select: { invoiceId: true, allocatedAmount: true, payment: { select: { paymentNumber: true } } },
     });
     for (const inv of page) {
+      // A refund's negative rows net against its source (plan step 8 §2.6): settled only while the net is above rounding.
+      const own = allocs.filter((a) => a.invoiceId === inv.id);
+      const net = own.reduce((sum, a) => sum.plus(a.allocatedAmount.toString()), new Decimal(0));
       const docs = [
-        ...allocs.filter((a) => a.invoiceId === inv.id).map((a) => a.payment.paymentNumber),
+        ...(net.gt(OUTSTANDING_TOLERANCE) ? own.map((a) => a.payment.paymentNumber) : []),
         ...inv.depositApplications.map((a) => a.depositPayment.paymentNumber),
       ];
       if (docs.length > 0) found.push({ inv, docs: [...new Set(docs)].sort() });
@@ -189,7 +192,7 @@ export async function auditSalesInvoices(db: Db, opts: { invoiceIds?: string[] }
   const settledRows = await cancelledWithSettlements(db, opts.invoiceIds);
 
   const zeroAllocs = await db.paymentAllocation.findMany({
-    where: { invoiceType: 'SalesInvoice', allocatedAmount: 0, ...(opts.invoiceIds ? { invoiceId: { in: opts.invoiceIds } } : {}) },
+    where: { invoiceType: 'SalesInvoice', allocatedAmount: 0, isCancelled: false, ...(opts.invoiceIds ? { invoiceId: { in: opts.invoiceIds } } : {}) },
     select: { invoiceId: true, payment: { select: { paymentNumber: true } } },
   });
   const zeroInvoices = zeroAllocs.length === 0 ? [] : await db.salesInvoice.findMany({

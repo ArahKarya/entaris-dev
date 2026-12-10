@@ -968,6 +968,16 @@ model PaymentAllocation {
   invoiceType     String  @map("invoice_type")
   invoiceId       String  @map("invoice_id")
   allocatedAmount Decimal @map("allocated_amount") @db.Decimal(15, 2)
+  /// Accounting date (business day): the payment's date, or the refund's date for a refund's negative
+  /// row (plan step 8 §2.6/§2.7). Write it with businessDateValue (utils/businessDate.ts).
+  allocationDate  DateTime  @map("allocation_date") @db.Date
+  /// Append-only (trigger, migration 20261201100000): a cancel marks the row; every reader filters
+  /// isCancelled false (guard src/__tests__/paymentAllocationReaders.test.ts). Partial index
+  /// payment_allocations_active_invoice_idx (invoice_type, invoice_id) WHERE NOT is_cancelled is SQL only.
+  isCancelled     Boolean   @default(false) @map("is_cancelled")
+  cancelledAt     DateTime? @map("cancelled_at") @db.Timestamptz(6)
+  /// Plain user id, no relation (same as Payment.cancelledById).
+  cancelledById   String?   @map("cancelled_by_id")
 
   @@index([paymentId])
   @@index([invoiceType, invoiceId])

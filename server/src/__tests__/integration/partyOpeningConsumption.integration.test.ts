@@ -25,6 +25,7 @@ import { Pool } from 'pg';
 import { callRoute, txPrismaProxy, type Tx } from '../helpers/routeHarness';
 import { createCapUser } from '../helpers/rbacFixture';
 import { createFiscalYear } from '../helpers/periodFixture';
+import { purgePayments } from '../helpers/paymentPurge';
 
 const state = vi.hoisted(() => ({ tx: null as Tx | null }));
 vi.mock('../../lib/prisma', () => ({ prisma: txPrismaProxy(state) }));
@@ -127,7 +128,7 @@ async function columns(tx: Tx, id: string) {
 }
 
 const allocations = async (tx: Tx, paymentId: string) =>
-  (await tx.paymentAllocation.findMany({ where: { paymentId }, orderBy: { invoiceType: 'asc' } }))
+  (await tx.paymentAllocation.findMany({ where: { paymentId, isCancelled: false }, orderBy: { invoiceType: 'asc' } }))
     .map((a) => [a.invoiceType, a.invoiceId, a.allocatedAmount.toFixed(2)]);
 
 /** An opening journal of the old party import: Dr AR (party) / Cr opening equity, sourceType OPENING, no key. */
@@ -182,10 +183,12 @@ d('party opening consumption (2158)', () => {
       const c = await party(tx, 'Customer');
       await setOpening(tx, c.id, 'AR', 50 * JT);
       const paid = await pay(tx, c.id, 'Receive', 10 * JT);
-      await pay(tx, c.id, 'CustomerRefund', 4 * JT, paid.payment.id);
+      const refund = await pay(tx, c.id, 'CustomerRefund', 4 * JT, paid.payment.id);
       expect(await columns(tx, c.id)).toMatchObject({ openingReceivable: '44000000.00', openingOutstanding: '44000000.00', receivable: '44000000.00' });
       expect(await partyLedger(tx, c.id, 'AR')).toBe('44000000.00');
-      expect(await allocations(tx, paid.payment.id)).toEqual([['OpeningReceivable', c.id, '6000000.00']]);
+      // The source row stays; the refund owns a negative row in the same bucket (plan step 8 §2.6).
+      expect(await allocations(tx, paid.payment.id)).toEqual([['OpeningReceivable', c.id, '10000000.00']]);
+      expect(await allocations(tx, refund.payment.id)).toEqual([['OpeningReceivable', c.id, '-4000000.00']]);
       expect(await findArSubledgerDiffs(tx, { partyIds: [c.id] })).toEqual([]);
       // More than the source payment took is still refused.
       await expect(pay(tx, c.id, 'CustomerRefund', 7 * JT, paid.payment.id)).rejects.toThrow(/melebihi/);
@@ -272,8 +275,7 @@ d('party opening consumption (committed rows)', () => {
 
   afterAll(async () => {
     if (!hasDb) return;
-    await prisma.paymentAllocation.deleteMany({ where: { paymentId: { in: created.paymentIds } } });
-    await prisma.payment.deleteMany({ where: { id: { in: created.paymentIds } } });
+    await purgePayments(prisma, { id: { in: created.paymentIds } });
     if (created.partyId) await prisma.party.delete({ where: { id: created.partyId } });
     if (created.fyId) await prisma.fiscalYear.delete({ where: { id: created.fyId } });
   });
@@ -297,8 +299,8 @@ d('party opening consumption (committed rows)', () => {
     const [a, b] = created.paymentIds;
     let second: Promise<Prisma.Decimal> | null = null;
     const first = await prisma.$transaction(async (tx) => {
-      const taken = await consumePartyOpening(tx, a, p.id, 'RECEIVABLE', 70);
-      second = prisma.$transaction((t) => consumePartyOpening(t, b, p.id, 'RECEIVABLE', 70));
+      const taken = await consumePartyOpening(tx, a, p.id, 'RECEIVABLE', 70, new Date(`${Y}-02-01`));
+      second = prisma.$transaction((t) => consumePartyOpening(t, b, p.id, 'RECEIVABLE', 70, new Date(`${Y}-02-01`)));
       await new Promise((r) => setTimeout(r, 300));
       return taken;
     }, { timeout: 20000 });

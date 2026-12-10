@@ -141,6 +141,7 @@ d('cancelPurchaseInvoiceInTx — service-only invoice', () => {
             invoiceType: 'PurchaseInvoice',
             invoiceId: invoice.id,
             allocatedAmount: 100,
+            allocationDate: invoice.date,
           },
         });
 

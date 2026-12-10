@@ -165,6 +165,8 @@ export const SYSTEM_MESSAGES: MessageDictionary = {
   "{0} trigger database hilang; {1}. Setelah restore cadangan lama, mulai ulang aplikasi; bila tetap merah, jalankan ulang SQL migrasi trigger sesuai MIGRATION.md (bagian Migrasi trigger).": "{0} database triggers are missing; {1}. After restoring an older backup, restart the app; if the check stays red, re-run the trigger migration SQL as described in MIGRATION.md (section Migrasi trigger).",
   "{0} trigger database nonaktif; {1}. Aktifkan lagi dengan ALTER TABLE <tabel> ENABLE TRIGGER <nama> untuk: {2}.": "{0} database triggers are disabled; {1}. Re-enable them with ALTER TABLE <table> ENABLE TRIGGER <name> for: {2}.",
   "jejak audit bisa diubah": "the audit trail can be changed",
+  // health checks: schema guards, payment allocation history (E7-R14)
+  "riwayat alokasi pembayaran bisa diubah": "the payment allocation history can be changed",
   "Semua trigger database aktif": "All database triggers are active",
   "partyType \"{0}\" tidak valid. Gunakan: Customer, Supplier, atau Both.": "partyType \"{0}\" is invalid. Use: Customer, Supplier or Both.",
   "depositBalance \"{0}\" bukan angka valid.": "depositBalance \"{0}\" is not a valid number.",

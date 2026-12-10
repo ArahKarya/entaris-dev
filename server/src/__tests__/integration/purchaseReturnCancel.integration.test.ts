@@ -29,6 +29,7 @@ import { Pool } from 'pg';
 import { callRoute, type RouteResult, type Tx } from '../helpers/routeHarness';
 import { createCapUser } from '../helpers/rbacFixture';
 import { createFiscalYear } from '../helpers/periodFixture';
+import { purgePayments } from '../helpers/paymentPurge';
 import { assertLedgerInvariant } from '../helpers/ledgerInvariant';
 import { seedStock } from '../helpers/inventoryFixture';
 import { bookOf, glBalance } from '../helpers/salesFlowFixture';
@@ -473,8 +474,7 @@ async function committedSetup() {
     const journalIds = (await prisma.journalEntry.findMany({ where: journalWhere, select: { id: true } })).map((j) => j.id);
     await prisma.vendorDepositApplication.deleteMany({ where: { depositPayment: { partyId } } });
     await prisma.purchaseReturn.deleteMany({ where: { partyId } });
-    await prisma.paymentAllocation.deleteMany({ where: { payment: { partyId } } });
-    await prisma.payment.deleteMany({ where: { partyId } });
+    await purgePayments(prisma, { partyId });
     await prisma.goodsReceipt.updateMany({ where: { partyId }, data: { invoiceId: null } });
     await prisma.purchaseInvoiceItem.deleteMany({ where: { purchaseInvoice: { partyId } } });
     await prisma.purchaseInvoice.deleteMany({ where: { partyId } });

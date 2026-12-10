@@ -10,6 +10,8 @@
 //   OpeningUnassigned                   the undirected rest (opening_outstanding alone)
 // Cancelling the payment (routes/payments.ts) and a refund against it (services/paymentSubmit.ts) put
 // the amount back into the same bucket through adjustPartyOpening, the one writer (partySides.ts).
+// A cancel marks the payment's rows is_cancelled; a refund adds a negative row of its own in the same
+// bucket (plan step 8 §2.6), so the active rows of a bucket add up to what is still taken.
 // These types are written by the server only; the allocation input of POST /payments still takes
 // SalesInvoice / PurchaseInvoice alone (utils/schemas.ts).
 import { Prisma, type PartyType } from '@prisma/client';
@@ -68,7 +70,8 @@ export function planOpeningConsumption(c: OpeningColumns, side: PartySide, amoun
 
 /**
  * Takes up to `amount` from the party's opening on `side` (see planOpeningConsumption) under the
- * party row lock and records one allocation per bucket on the payment. Returns the total taken.
+ * party row lock and records one allocation per bucket on the payment, dated `allocationDate` (a
+ * date-only value, utils/businessDate.ts businessDateValue). Returns the total taken.
  */
 export async function consumePartyOpening(
   tx: Tx,
@@ -76,6 +79,7 @@ export async function consumePartyOpening(
   partyId: string,
   side: PartySide,
   amount: Prisma.Decimal.Value,
+  allocationDate: Date,
 ): Promise<Dec> {
   const rows = await tx.$queryRaw<{ party_type: PartyType; opening_receivable: string; opening_payable: string; opening_outstanding: string }[]>`
     SELECT "partyType" AS party_type, opening_receivable::text, opening_payable::text, opening_outstanding::text
@@ -94,7 +98,7 @@ export async function consumePartyOpening(
     const got = (await adjustPartyOpening(tx, partyId, bucket, want.neg())).neg();
     if (!got.gt(0)) continue;
     await tx.paymentAllocation.create({
-      data: { paymentId, invoiceType: OPENING_ALLOCATION_TYPE[bucket], invoiceId: partyId, allocatedAmount: got },
+      data: { paymentId, invoiceType: OPENING_ALLOCATION_TYPE[bucket], invoiceId: partyId, allocatedAmount: got, allocationDate },
     });
     taken = taken.plus(got);
   }

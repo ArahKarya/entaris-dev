@@ -166,6 +166,9 @@ router.post('/delete-dummy', requirePerm('settings'), async (req: AuthRequest, r
 
       // Deletion order follows FK constraints: allocations, payments, ledger, journals, invoices, runs, parties last.
       if (paymentIds.length > 0) {
+        // payment_allocations is append-only (trigger, E7-R14); deleting dummy payments is one of its
+        // exceptions and sets entaris.audit_purge for this transaction only.
+        await tx.$executeRawUnsafe(`SELECT set_config('entaris.audit_purge', 'on', true)`);
         await tx.paymentAllocation.deleteMany({ where: { paymentId: { in: paymentIds } } });
         results.payments = (await tx.payment.deleteMany({ where: { id: { in: paymentIds } } })).count;
       }

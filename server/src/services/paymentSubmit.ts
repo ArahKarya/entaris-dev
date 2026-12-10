@@ -8,7 +8,7 @@ import { getOpenFiscalYear } from '../utils/fiscalYear';
 import { systemAccounts } from './systemAccounts';
 import { logger } from '../lib/logger';
 import { OUTSTANDING_TOLERANCE, setSalesInvoiceOutstandingInTx } from './salesInvoiceStatus';
-import { businessDayOf } from '../utils/businessDate';
+import { businessDateValue, businessDayOf } from '../utils/businessDate';
 import { setOpeningBalanceInTx } from './ledger/openingBalance';
 import { consumePartyOpening, isOpeningAllocation, paymentOpeningSide, restorePartyOpening } from './ledger/partyOpeningConsumption';
 
@@ -51,9 +51,11 @@ export interface SubmitPaymentInput {
  *     the cut-over date (another date is OPENING_DATE_MISMATCH), keyed per party, and it replaces
  *     the party's earlier opening deposit of that kind instead of adding to it
  *   - VendorRefund:    DR Bank / CR Hutang Usaha — supplier returns money;
- *                      optionally reduces a source Pay payment's allocations (invoices
- *                      first, then what it took from the opening)
+ *                      optionally against a source Pay (source_payment_id): negative
+ *                      allocation rows of the refund reopen its invoices first, then give
+ *                      back what it took from the opening; the source rows stay as they are
  *   - CustomerRefund:  DR Piutang Usaha / CR Bank — we return money to customer
+ *                      (against a source Receive the same way as VendorRefund)
  *   - Receive:         DR Kas (multi-split) / CR Piutang Usaha — auto-allocate
  *                      to oldest open sales invoices
  *   - Pay:             DR Hutang Usaha / CR Kas (multi-split) — auto-allocate
@@ -290,16 +292,14 @@ export async function submitPaymentInTx(
     await updateAccountBalance(tx, bankItem.accountId, Number(bankItem.debit), Number(bankItem.credit));
     await updateAccountBalance(tx, liabAssetItem.accountId, Number(liabAssetItem.debit), Number(liabAssetItem.credit));
 
-    // Link to source payment: reduce its allocations and restore invoice
-    // outstanding starting from newest invoice. Throws if refund exceeds
-    // available allocations.
+    // Link to the source payment: reopen its invoices (newest net amount first), then give back what
+    // it took from the party's opening. The source rows are never changed (plan step 8 §2.6): the
+    // refund writes negative rows of its own, dated the refund's date, so the active rows per target
+    // add up to what is still settled. Throws if the refund exceeds what the source still has.
     if (body.refundSourcePaymentId) {
       const expectedType = isVendorRefund ? 'Pay' : 'Receive';
       // Read under the lock taken above: status and allocations as the last cancel or refund left them.
-      const source = await tx.payment.findUnique({
-        where: { id: body.refundSourcePaymentId },
-        include: { allocations: true },
-      });
+      const source = await tx.payment.findUnique({ where: { id: body.refundSourcePaymentId } });
       if (!source) throw new BusinessError('Pembayaran asal tidak ditemukan.');
       if (source.partyId !== body.partyId) throw new BusinessError('Pembayaran asal bukan dari pihak yang sama.');
       if (source.paymentType !== expectedType) {
@@ -307,27 +307,19 @@ export async function submitPaymentInTx(
       }
       if (source.status !== 'Submitted') throw new BusinessError('Pembayaran asal sudah dibatalkan.');
 
+      const allocationDate = businessDateValue(parsedDate);
+      const net = await netPaymentAllocationsInTx(tx, source.id);
+      const byAmountDesc = (a: NetAllocation, b: NetAllocation) => b.amount.comparedTo(a.amount);
       let remaining = new Decimal(numAmount);
       const expectedInvoiceType = isVendorRefund ? 'PurchaseInvoice' : 'SalesInvoice';
-      const sortedAllocs = [...source.allocations]
-        .filter((a) => a.invoiceType === expectedInvoiceType)
-        .sort((a, b) => Number(b.allocatedAmount) - Number(a.allocatedAmount));
-
-      for (const alloc of sortedAllocs) {
+      for (const alloc of net.filter((a) => a.invoiceType === expectedInvoiceType).sort(byAmountDesc)) {
         if (remaining.lte(0)) break;
-        const allocAmount = new Decimal(alloc.allocatedAmount.toString());
-        const reverseAmt = Decimal.min(remaining, allocAmount);
+        if (alloc.amount.lte(0)) continue;
+        const reverseAmt = Decimal.min(remaining, alloc.amount);
         remaining = remaining.minus(reverseAmt);
-        const newAlloc = allocAmount.minus(reverseAmt);
-
-        if (newAlloc.lte(new Decimal('0.01'))) {
-          await tx.paymentAllocation.delete({ where: { id: alloc.id } });
-        } else {
-          await tx.paymentAllocation.update({
-            where: { id: alloc.id },
-            data: { allocatedAmount: newAlloc.toNumber() },
-          });
-        }
+        await tx.paymentAllocation.create({
+          data: { paymentId: payment.id, invoiceType: alloc.invoiceType, invoiceId: alloc.invoiceId, allocatedAmount: reverseAmt.neg().toFixed(2), allocationDate },
+        });
 
         if (isVendorRefund) {
           const inv = await tx.purchaseInvoice.findUnique({ where: { id: alloc.invoiceId } });
@@ -347,20 +339,14 @@ export async function submitPaymentInTx(
       }
 
       // Then what the source payment took from the party's opening, back into the same bucket.
-      const openingAllocs = source.allocations
-        .filter((a) => isOpeningAllocation(a.invoiceType))
-        .sort((a, b) => Number(b.allocatedAmount) - Number(a.allocatedAmount));
-      for (const alloc of openingAllocs) {
+      for (const alloc of net.filter((a) => isOpeningAllocation(a.invoiceType)).sort(byAmountDesc)) {
         if (remaining.lte(0)) break;
-        const allocAmount = new Decimal(alloc.allocatedAmount.toString());
-        const reverseAmt = Decimal.min(remaining, allocAmount);
+        if (alloc.amount.lte(0)) continue;
+        const reverseAmt = Decimal.min(remaining, alloc.amount);
         remaining = remaining.minus(reverseAmt);
-        const newAlloc = allocAmount.minus(reverseAmt);
-        if (newAlloc.lte(new Decimal('0.01'))) {
-          await tx.paymentAllocation.delete({ where: { id: alloc.id } });
-        } else {
-          await tx.paymentAllocation.update({ where: { id: alloc.id }, data: { allocatedAmount: newAlloc.toFixed(2) } });
-        }
+        await tx.paymentAllocation.create({
+          data: { paymentId: payment.id, invoiceType: alloc.invoiceType, invoiceId: alloc.invoiceId, allocatedAmount: reverseAmt.neg().toFixed(2), allocationDate },
+        });
         await restorePartyOpening(tx, body.partyId, alloc.invoiceType, reverseAmt.toFixed(2));
       }
 
@@ -371,7 +357,12 @@ export async function submitPaymentInTx(
       }
     }
 
-    await tx.payment.update({ where: { id: payment.id }, data: { journalEntryId: journalEntry.id } });
+    // The source link is written once the source passed the checks above (a missing id would
+    // otherwise surface as a foreign key error instead of the message).
+    await tx.payment.update({
+      where: { id: payment.id },
+      data: { journalEntryId: journalEntry.id, sourcePaymentId: body.refundSourcePaymentId ?? null },
+    });
     await assertPartySideLocked(tx, body.partyId, isVendorRefund ? 'PAYABLE' : 'RECEIVABLE');
     await recalcPartyOutstanding(tx, body.partyId);
     return { payment, party, unallocatedAmount: 0 };
@@ -486,6 +477,7 @@ export async function submitPaymentInTx(
     body.partyId,
     body.paymentType,
     numAmount,
+    businessDateValue(parsedDate),
   );
 
   // The unallocated remainder takes the party's opening on the payment's side (receivable for a
@@ -493,7 +485,7 @@ export async function submitPaymentInTx(
   // back (plan step 5 PR-5.13).
   if (unallocatedAmount > 0.01) {
     const side = paymentOpeningSide(body.paymentType === 'Receive' ? 'Receive' : 'Pay');
-    const taken = await consumePartyOpening(tx, payment.id, body.partyId, side, unallocatedAmount.toFixed(2));
+    const taken = await consumePartyOpening(tx, payment.id, body.partyId, side, unallocatedAmount.toFixed(2), businessDateValue(parsedDate));
     const finalUnallocated = new Decimal(unallocatedAmount).minus(taken.toString());
     if (finalUnallocated.gt(new Decimal('0.01'))) {
       logger.warn({ paymentId: payment.id, unallocatedAmount: finalUnallocated.toNumber() }, 'Overpayment: sisa pembayaran tidak teralokasi');
@@ -562,6 +554,7 @@ async function autoAllocatePayment(
   partyId: string,
   paymentType: string,
   amount: number,
+  allocationDate: Date,
 ): Promise<number> {
   let remaining = new Decimal(amount);
 
@@ -588,6 +581,7 @@ async function autoAllocatePayment(
           invoiceType: 'SalesInvoice',
           invoiceId: inv.id,
           allocatedAmount: allocate.toNumber(),
+          allocationDate,
         },
       });
     }
@@ -616,10 +610,50 @@ async function autoAllocatePayment(
           invoiceType: 'PurchaseInvoice',
           invoiceId: inv.id,
           allocatedAmount: allocate.toNumber(),
+          allocationDate,
         },
       });
     }
   }
 
   return remaining.gt(0) ? remaining.toNumber() : 0;
+}
+
+/** One allocation target of a payment, netted (plan step 8 §2.6/§2.7). */
+export interface NetAllocation {
+  invoiceType: string;
+  invoiceId: string;
+  /** Active rows of the payment plus the negative rows of its active refunds. */
+  amount: Decimal;
+  /** The active rows behind `amount`, the payment's own and its refunds'. */
+  rowIds: string[];
+}
+
+/**
+ * The active allocations of a Receive/Pay per target (invoice or opening bucket), less what its
+ * active refunds took back with their negative rows. A refund from before PR-8.P2 cut the source rows
+ * in place and has no rows; both shapes net the same. Order: first row date, then id.
+ * Moves to services/paymentAllocation.ts with PR-8.P3a/8.P3b.
+ */
+export async function netPaymentAllocationsInTx(tx: Tx, paymentId: string): Promise<NetAllocation[]> {
+  const rows = await tx.paymentAllocation.findMany({
+    where: {
+      isCancelled: false,
+      OR: [
+        { paymentId },
+        { payment: { sourcePaymentId: paymentId, paymentType: { in: ['VendorRefund', 'CustomerRefund'] }, status: { not: 'Cancelled' } } },
+      ],
+    },
+    orderBy: [{ allocationDate: 'asc' }, { id: 'asc' }],
+  });
+  const byTarget = new Map<string, NetAllocation>();
+  for (const row of rows) {
+    const key = `${row.invoiceType}:${row.invoiceId}`;
+    const prev = byTarget.get(key);
+    const amount = new Decimal(row.allocatedAmount.toString());
+    byTarget.set(key, prev
+      ? { ...prev, amount: prev.amount.plus(amount), rowIds: [...prev.rowIds, row.id] }
+      : { invoiceType: row.invoiceType, invoiceId: row.invoiceId, amount, rowIds: [row.id] });
+  }
+  return [...byTarget.values()];
 }

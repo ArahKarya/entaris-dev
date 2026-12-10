@@ -6,7 +6,7 @@ import { systemAccounts } from './systemAccounts';
 import { cancelDocumentJournals, voidJournalInTx } from '../utils/journalCancel';
 import { assertPeriodOpen } from '../utils/periodGuard';
 import { claimCancel, type CancelTrail } from '../utils/cancelClaim';
-import { lockArThenSalesInvoiceInTx } from './salesInvoiceStatus';
+import { lockArThenSalesInvoiceInTx, OUTSTANDING_TOLERANCE } from './salesInvoiceStatus';
 import { assertStockAvailable, lockInventoryRows } from './inventory/stockLocks';
 import { REVERSAL_NEEDS_TRUE_UP, reverseDocumentMovements } from './inventory/inventoryLedger';
 import { postReversalValueJournals } from './inventory/reversalValueJournal';
@@ -156,10 +156,7 @@ export async function cancelSalesInvoiceInTx(
     );
   }
 
-  const allocations = await tx.paymentAllocation.findMany({
-    where: { invoiceType: 'SalesInvoice', invoiceId: invoice.id },
-  });
-  if (allocations.length > 0) {
+  if ((await netSettledByPayments(tx, 'SalesInvoice', invoice.id)).gt(OUTSTANDING_TOLERANCE.toString())) {
     throw new BusinessError('Invoice memiliki pembayaran teralokasi. Batalkan pembayaran terlebih dahulu.');
   }
 
@@ -272,10 +269,7 @@ export async function cancelPurchaseInvoiceInTx(
   await assertPeriodOpen(tx, { fiscalYearId: invoice.fiscalYearId, date: invoice.date }, 'invoice');
   assertNoActivePurchaseReturns(invoice, activeReturns, 'cancel');
 
-  const allocations = await tx.paymentAllocation.findMany({
-    where: { invoiceType: 'PurchaseInvoice', invoiceId: invoice.id },
-  });
-  if (allocations.length > 0) {
+  if ((await netSettledByPayments(tx, 'PurchaseInvoice', invoice.id)).gt(OUTSTANDING_TOLERANCE.toString())) {
     throw new BusinessError('Invoice memiliki pembayaran teralokasi. Batalkan pembayaran terlebih dahulu.');
   }
 
@@ -380,4 +374,17 @@ export async function cancelPurchaseInvoiceInTx(
   await syncReceiptBillingInTx(tx, receiptIds);
 
   return { id: invoice.id, status: 'Cancelled' };
+}
+
+/**
+ * What payments still settle on an invoice: its active allocation rows, a refund's negative rows
+ * included (plan step 8 §2.6). A payment that was cancelled marked its rows, and one refunded in
+ * full nets to zero; neither keeps the invoice from being cancelled.
+ */
+async function netSettledByPayments(tx: Prisma.TransactionClient, invoiceType: 'SalesInvoice' | 'PurchaseInvoice', invoiceId: string): Promise<Prisma.Decimal> {
+  const sum = await tx.paymentAllocation.aggregate({
+    where: { invoiceType, invoiceId, isCancelled: false },
+    _sum: { allocatedAmount: true },
+  });
+  return new Prisma.Decimal(sum._sum.allocatedAmount ?? 0);
 }

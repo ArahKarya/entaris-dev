@@ -12,7 +12,7 @@ import { assertPeriodOpen } from '../utils/periodGuard';
 import { cancelJournalsInTx } from '../services/ledger/cancelJournals';
 import { logger } from '../lib/logger';
 import { systemAccounts } from '../services/systemAccounts';
-import { submitPaymentInTx } from '../services/paymentSubmit';
+import { netPaymentAllocationsInTx, submitPaymentInTx } from '../services/paymentSubmit';
 import { setSalesInvoiceOutstandingInTx } from '../services/salesInvoiceStatus';
 import { withAllocationInvoiceNumbers } from '../services/paymentAllocationDetail';
 import { isOpeningAllocation, restorePartyOpening } from '../services/ledger/partyOpeningConsumption';
@@ -144,7 +144,7 @@ router.get('/:id', async (req, res) => {
         party: true,
         account: true,
         splits: { include: { account: true } },
-        allocations: true,
+        allocations: { where: { isCancelled: false } },
         journalEntry: {
           include: { items: { include: { account: true } } },
         },
@@ -216,14 +216,15 @@ router.post('/:id/cancel', requireCap('doc.cancel'), async (req: AuthRequest, re
         );
       }
 
-      // Receive / Pay cancel branch
-      // Reverse payment allocations
-      const allocations = await tx.paymentAllocation.findMany({
-        where: { paymentId: payment.id },
-      });
+      // Receive / Pay cancel branch. Per target the net of the payment's active rows and its refunds'
+      // negative rows goes back to the invoice (the opening below); then all of those rows are marked
+      // cancelled, never deleted (E7-R14, plan step 8 §2.7). A refund against this payment keeps its
+      // journal, as before PR-8.P2 (PR-8.P5 rejects this cancel while a refund is active).
+      const allocations = await netPaymentAllocationsInTx(tx, payment.id);
 
       for (const alloc of allocations) {
-        const allocAmt = new Decimal(alloc.allocatedAmount.toString());
+        if (!alloc.amount.gt(0)) continue;
+        const allocAmt = alloc.amount;
         if (alloc.invoiceType === 'SalesInvoice') {
           await setSalesInvoiceOutstandingInTx(tx, alloc.invoiceId, { delta: allocAmt });
         } else if (alloc.invoiceType === 'PurchaseInvoice') {
@@ -239,8 +240,13 @@ router.post('/:id/cancel', requireCap('doc.cancel'), async (req: AuthRequest, re
         }
       }
 
-      // Delete allocations
-      await tx.paymentAllocation.deleteMany({ where: { paymentId: payment.id } });
+      const rowIds = allocations.flatMap((a) => a.rowIds);
+      if (rowIds.length > 0) {
+        await tx.paymentAllocation.updateMany({
+          where: { id: { in: rowIds }, isCancelled: false },
+          data: { isCancelled: true, cancelledAt: new Date(), cancelledById: trail.cancelledById },
+        });
+      }
 
       // Void the payment's journal: its ledger entries are cancelled and account balances reversed
       // per journal line, so an AR/AP remap after posting cannot move the wrong account (P-11).
@@ -267,8 +273,8 @@ router.post('/:id/cancel', requireCap('doc.cancel'), async (req: AuthRequest, re
       // After the journal void: the AR/AP account rows are locked before the party row, the order
       // payment submit and the opening balance save use, so a concurrent one cannot deadlock (40P01).
       for (const alloc of allocations) {
-        if (!isOpeningAllocation(alloc.invoiceType)) continue;
-        await restorePartyOpening(tx, payment.partyId, alloc.invoiceType, new Decimal(alloc.allocatedAmount.toString()).toFixed(2));
+        if (!isOpeningAllocation(alloc.invoiceType) || !alloc.amount.gt(0)) continue;
+        await restorePartyOpening(tx, payment.partyId, alloc.invoiceType, alloc.amount.toFixed(2));
       }
 
       // Recalc party outstanding from invoice data (source of truth)

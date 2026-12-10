@@ -187,7 +187,7 @@ router.get('/:id', async (req, res) => {
     if (!invoice) return res.status(404).json({ error: 'Invoice tidak ditemukan.' });
 
     const allocations = await prisma.paymentAllocation.findMany({
-      where: { invoiceType: 'PurchaseInvoice', invoiceId: invoice.id },
+      where: { invoiceType: 'PurchaseInvoice', invoiceId: invoice.id, isCancelled: false },
       include: { payment: { select: PAYMENT_ALLOCATION_PAYMENT_SELECT } },
       orderBy: { payment: { date: 'asc' } },
     });

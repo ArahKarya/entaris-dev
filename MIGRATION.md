@@ -140,6 +140,25 @@ dimulai ulang, karena migrasi baru berjalan lagi saat boot. Migrasi SQL lepas ya
 `audit_trail` wajib menjalankan `SELECT set_config('entaris.audit_purge', 'on', true)` di awal
 transaksinya sendiri (`BEGIN; ... COMMIT;`), seperti `20261003000000_scrub_ai_service_token_audit.sql`.
 
+### Migrasi trigger alokasi pembayaran (`20261201100000_payment_allocation_soft_cancel`)
+
+Migrasi ini menambah kolom `allocation_date`, `is_cancelled`, `cancelled_at`, `cancelled_by_id` di
+`payment_allocations`, mengisi `allocation_date` dari tanggal pembayaran (hari bisnis WIB), lalu
+membuat dua trigger agar baris alokasi tidak bisa dihapus atau diubah (batal pembayaran hanya
+menandai `is_cancelled`). Migrasi berhenti dengan `RAISE` bila ada alokasi yang pembayarannya hilang.
+Penyebab gagal lain sama dengan trigger jejak audit: user database aplikasi bukan pemilik tabel.
+Langkah perbaikannya sama (ganti nama tabel dan folder migrasinya). SQL migrasi ini aman diulang,
+jadi trigger yang hilang dipulihkan dengan:
+
+```bash
+docker compose run --rm app sh -c "cd /app/server && npx prisma db execute --schema prisma/schema.prisma --file prisma/migrations/20261201100000_payment_allocation_soft_cancel/migration.sql"
+```
+
+Trigger nonaktif diaktifkan lagi dengan `ALTER TABLE payment_allocations ENABLE TRIGGER
+payment_allocations_append_only_update;` (dan `..._delete`). Hapus data dummy dan pembersih fixture
+tes memakai `SELECT set_config('entaris.audit_purge', 'on', true)` di transaksinya sendiri; reset data
+memakai TRUNCATE yang tidak dicegat trigger baris.
+
 ### Migrasi trigger buku besar (`ledger_balance_triggers`)
 
 Migrasi ini (belum dirilis; di-gate di rencana langkah 5) hanya DDL: dua trigger tertunda yang
