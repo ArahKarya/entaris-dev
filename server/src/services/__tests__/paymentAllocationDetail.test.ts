@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import { foldRefundRowsIntoSources, PAYMENT_ALLOCATION_PAYMENT_SELECT, withAllocationInvoiceNumbers } from '../paymentAllocationDetail';
+import { foldRefundRowsIntoSources, netOfRefundRows, PAYMENT_ALLOCATION_PAYMENT_SELECT, withAllocationInvoiceNumbers } from '../paymentAllocationDetail';
 
 function makeDb() {
   return {
@@ -86,5 +86,31 @@ describe('foldRefundRowsIntoSources', () => {
     const out = foldRefundRowsIntoSources(rows);
     expect(out[0]).toBe(rows[0]);
     expect(shape(out)).toEqual([['a1', '25'], ['a2', '-5']]);
+  });
+});
+
+describe('netOfRefundRows', () => {
+  const own = (id: string, invoiceId: string, amount: string, invoiceType = 'SalesInvoice') =>
+    ({ id, paymentId: 'pay-1', invoiceType, invoiceId, allocatedAmount: amount });
+  const back = (invoiceId: string, amount: string, invoiceType = 'SalesInvoice') => ({ invoiceType, invoiceId, allocatedAmount: amount });
+  const shape = (rows: ReturnType<typeof own>[]) => rows.map((r) => [r.id, r.allocatedAmount.toString()]);
+
+  it('shows a Receive refunded in part at its net, per invoice (10 jt - 3 jt), as the invoice detail does', () => {
+    const rows = [own('a1', 'inv-1', '10000000'), own('a2', 'inv-2', '5000000')];
+    const out = netOfRefundRows(rows, [back('inv-1', '-3000000')]);
+    expect(shape(out)).toEqual([['a1', '7000000'], ['a2', '5000000']]);
+    expect(rows[0]!.allocatedAmount).toBe('10000000');
+  });
+
+  it('drops a target refunded in full and keeps an opening bucket apart from an invoice of the same id', () => {
+    expect(shape(netOfRefundRows(
+      [own('a1', 'inv-1', '100.00'), own('a2', 'party-1', '20', 'OpeningReceivable')],
+      [back('inv-1', '-99.99'), back('inv-1', '-0.01'), back('party-1', '-5', 'OpeningReceivable')],
+    ))).toEqual([['a2', '15']]);
+  });
+
+  it('returns the rows as they are without refunds', () => {
+    const rows = [own('a1', 'inv-1', '25')];
+    expect(netOfRefundRows(rows, [])).toEqual(rows);
   });
 });

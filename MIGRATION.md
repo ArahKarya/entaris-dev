@@ -159,6 +159,18 @@ payment_allocations_append_only_update;` (dan `..._delete`). Hapus data dummy da
 tes memakai `SELECT set_config('entaris.audit_purge', 'on', true)` di transaksinya sendiri; reset data
 memakai TRUNCATE yang tidak dicegat trigger baris.
 
+`allocation_date` baris lama diisi dari tanggal pembayaran. Tanggal yang tersimpan di tengah malam UTC
+atau tengah malam lokal (pukul 17:00, 16:00, atau 15:00 UTC hari sebelumnya untuk WIB, WITA, atau WIT)
+jatuh pada hari yang benar untuk `APP_UTC_OFFSET` apa pun. Jam lain dibaca pada +07:00. Instalasi WITA
+atau WIT yang punya pembayaran dengan jam lain menyetel zonanya (sebagai superuser) sebelum migrasi ini
+berjalan:
+
+```sql
+ALTER DATABASE <nama_database> SET entaris.app_utc_offset = '+08:00';
+```
+
+Setelah migrasi berjalan, tanggal itu tidak bisa diubah lewat aplikasi karena trigger menolaknya.
+
 ### Migrasi trigger buku besar (`ledger_balance_triggers`)
 
 Migrasi ini (belum dirilis; di-gate di rencana langkah 5) hanya DDL: dua trigger tertunda yang

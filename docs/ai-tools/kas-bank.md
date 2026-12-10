@@ -914,7 +914,7 @@ Akun kas/bank yang valid = akun detail (non-grup) bernomor 1.1.x (Kas Kecil, BRI
 }
 ```
 
-**Isi hasil:** Payment lengkap + party, account, splits, allocations (invoiceType SalesInvoice/PurchaseInvoice dengan invoiceNumber, atau OpeningReceivable/OpeningPayable/OpeningUnassigned = bagian yang mengurangi saldo awal pihak, invoiceId = id pihak, invoiceNumber null; hanya alokasi aktif: pembayaran yang dibatalkan tidak punya alokasi aktif; refund punya alokasi bernilai negatif ke Invoice yang dibukanya kembali), journalEntry.items.
+**Isi hasil:** Payment lengkap + party, account, splits, allocations (invoiceType SalesInvoice/PurchaseInvoice dengan invoiceNumber, atau OpeningReceivable/OpeningPayable/OpeningUnassigned = bagian yang mengurangi saldo awal pihak, invoiceId = id pihak, invoiceNumber null; hanya alokasi aktif: pembayaran yang dibatalkan tidak punya alokasi aktif; refund punya alokasi bernilai negatif ke Invoice yang dibukanya kembali; alokasi Receive/Pay ditampilkan bersih setelah dikurangi refund-nya, target yang direfund penuh tidak tampil), journalEntry.items.
 
 **Error umum**
 
