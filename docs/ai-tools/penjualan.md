@@ -1640,7 +1640,7 @@ Tool `crm_*` (modul `crm`) membantu sales yang sibuk agar tidak ada prospek atau
 
 ### do_from_invoice
 
-**Ringkasan:** Membuat Surat Jalan retroaktif dari Invoice Penjualan yang sudah ada (jual langsung, SJ menyusul). Tidak menggerakkan stok lagi dan langsung tertaut ke invoice.
+**Ringkasan:** Membuat Surat Jalan retroaktif dari Invoice Penjualan lama yang dijual langsung (invoice itu sendiri punya mutasi stok keluar aktif; SJ menyusul). Tidak menggerakkan stok lagi dan langsung tertaut ke invoice. Invoice yang ditagih dari Surat Jalan ditolak.
 
 - **Risk / tier:** `write` / Draft/Approve
 - **Draft-capable:** tidak (efek langsung)
@@ -1692,11 +1692,13 @@ Tool `crm_*` (modul `crm`) membantu sales yang sibuk agar tidak ada prospek atau
 **Prasyarat**
 
 - Invoice belum dibatalkan dan belum punya SJ.
+- Invoice penjualan langsung lama: punya mutasi stok keluar aktif sendiri dan tidak ada baris yang ditagih dari Surat Jalan.
 
 **Error umum**
 
 - 400: invoice sudah dibatalkan.
 - 400: invoice sudah punya Surat Jalan.
+- 400 DELIVERY_FROM_INVOICE_NOT_DIRECT_SALE: invoice tidak punya mutasi stok keluar aktif sendiri, atau barisnya ditagih dari Surat Jalan; buat Surat Jalan biasa lalu tagih dari situ
 - 400 PERIOD_LOCKED: tanggal dokumen pada atau sebelum tanggal kunci periode bulanan (period_lock_get); minta pemegang hak period.lock memundurkan kunci
 
 **Tool terkait:** [`si_create`](#si_create)
@@ -1852,7 +1854,7 @@ Tool `crm_*` (modul `crm`) membantu sales yang sibuk agar tidak ada prospek atau
 
 ### do_pending
 
-**Ringkasan:** Daftar Surat Jalan Submitted milik satu pelanggan yang belum ditagihkan (invoiceId kosong), lengkap dengan harga dari SO — dasar untuk membuat invoice dari SJ.
+**Ringkasan:** Daftar Surat Jalan Submitted milik satu pelanggan yang belum ditagihkan (invoiceId kosong) dan bisa ditagih utuh (tiap baris persediaan punya mutasi keluar aktif milik SJ itu sendiri), lengkap dengan harga dari SO — dasar untuk membuat invoice dari SJ. Muat semua baris tiap SJ yang dipilih ke si_create.
 
 - **Risk / tier:** `read` / Auto
 - **Roles & izin:** Admin, Accountant, StaffProduksi, Viewer (modul `delivery_order` / `view`)

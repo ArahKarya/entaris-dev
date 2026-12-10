@@ -3497,7 +3497,7 @@
       "group": "Penjualan",
       "toolset": "penjualan",
       "module": "delivery_order",
-      "desc": "Daftar Surat Jalan Submitted milik satu pelanggan yang belum ditagihkan (invoiceId kosong), lengkap dengan harga dari SO — dasar untuk membuat invoice dari SJ.",
+      "desc": "Daftar Surat Jalan Submitted milik satu pelanggan yang belum ditagihkan (invoiceId kosong) dan bisa ditagih utuh (tiap baris persediaan punya mutasi keluar aktif milik SJ itu sendiri), lengkap dengan harga dari SO — dasar untuk membuat invoice dari SJ. Muat semua baris tiap SJ yang dipilih ke si_create.",
       "risk": "read",
       "roles": [
         "Admin",
@@ -17589,7 +17589,7 @@
       "group": "Penjualan",
       "toolset": "penjualan",
       "module": "delivery_order",
-      "desc": "Membuat Surat Jalan retroaktif dari Invoice Penjualan yang sudah ada (jual langsung, SJ menyusul). Tidak menggerakkan stok lagi dan langsung tertaut ke invoice.",
+      "desc": "Membuat Surat Jalan retroaktif dari Invoice Penjualan lama yang dijual langsung (invoice itu sendiri punya mutasi stok keluar aktif; SJ menyusul). Tidak menggerakkan stok lagi dan langsung tertaut ke invoice. Invoice yang ditagih dari Surat Jalan ditolak.",
       "risk": "write",
       "roles": [
         "Admin",
@@ -17658,11 +17658,13 @@
       "postingEffect": "Tidak ada efek GL/stok/WAC (stok & HPP sudah dipotong oleh invoice). Hanya membuat dokumen SJ Submitted tertaut invoice.",
       "confirm_template": "Buat Surat Jalan retroaktif dari invoice {invoiceId} tanggal {date}?",
       "prerequisites": [
-        "Invoice belum dibatalkan dan belum punya SJ."
+        "Invoice belum dibatalkan dan belum punya SJ.",
+        "Invoice penjualan langsung lama: punya mutasi stok keluar aktif sendiri dan tidak ada baris yang ditagih dari Surat Jalan."
       ],
       "errors": [
         "400: invoice sudah dibatalkan.",
         "400: invoice sudah punya Surat Jalan.",
+        "400 DELIVERY_FROM_INVOICE_NOT_DIRECT_SALE: invoice tidak punya mutasi stok keluar aktif sendiri, atau barisnya ditagih dari Surat Jalan; buat Surat Jalan biasa lalu tagih dari situ",
         "400 PERIOD_LOCKED: tanggal dokumen pada atau sebelum tanggal kunci periode bulanan (period_lock_get); minta pemegang hak period.lock memundurkan kunci"
       ],
       "related": [
