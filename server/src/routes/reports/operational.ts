@@ -6,6 +6,7 @@ import { logger } from '../../lib/logger';
 import { systemAccounts } from '../../services/systemAccounts';
 import { buildStockSnapshot } from '../../services/stockSnapshot';
 import { buildDailyVendorDeposits } from '../../services/vendorDepositList';
+import { isInflowPaymentType } from '../../services/paymentList';
 import { translateMessage } from '../../i18n/translateMessage';
 import { requestLanguage } from '../../middleware/responseLanguage';
 import { asOfBound, businessDayRange, businessToday, reportRange } from '../../utils/businessDate';
@@ -525,8 +526,9 @@ router.get('/daily', async (req, res) => {
       },
     };
 
-    const paymentsIn = paymentsData.filter((p) => p.paymentType === 'Receive' || p.paymentType === 'CustomerDeposit');
-    const paymentsOut = paymentsData.filter((p) => p.paymentType === 'Pay' || p.paymentType === 'VendorDeposit');
+    // Every payment moves cash: in per INFLOW_PAYMENT_TYPES, every other type out (refunds included).
+    const paymentsIn = paymentsData.filter((p) => isInflowPaymentType(p.paymentType));
+    const paymentsOut = paymentsData.filter((p) => !isInflowPaymentType(p.paymentType));
     const finance = {
       paymentsIn: paymentsIn.map((p) => ({
         paymentNumber: p.paymentNumber,

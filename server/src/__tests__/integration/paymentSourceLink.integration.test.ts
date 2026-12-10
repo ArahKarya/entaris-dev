@@ -13,6 +13,9 @@
  *   leaves it Submitted.
  * - Receive / Pay / deposits through the real services keep AR, AP and deposits equal to the GL
  *   (assertArApClean).
+ * - GET /reports/daily and GET /dashboard/cash-flow count every payment type: in per
+ *   INFLOW_PAYMENT_TYPES (a Supplier deposit refund is in), every other type out (a Customer deposit
+ *   refund is out).
  */
 import { describe, it, expect, beforeAll, afterAll, vi } from 'vitest';
 import { PrismaClient, type PaymentType } from '@prisma/client';
@@ -31,6 +34,8 @@ vi.mock('../../lib/prisma', () => ({ prisma: txPrismaProxy(state) }));
 import { invalidatePermissionCache } from '../../services/permissionService';
 import { systemAccounts } from '../../services/systemAccounts';
 import paymentsRouter from '../../routes/payments';
+import operationalRouter from '../../routes/reports/operational';
+import dashboardRouter from '../../routes/dashboard';
 
 const hasDb = !!process.env.DATABASE_URL;
 const d = hasDb ? describe : describe.skip;
@@ -163,6 +168,44 @@ d('payments.source_payment_id and deposit refund types (PR-8.F1)', () => {
         expect(after.status).toBe('Submitted');
         expect(after.cancelledAt).toBeNull();
       }
+    });
+  });
+
+  it('counts deposit refunds and refunds in the daily report and the dashboard cash flow by direction', async () => {
+    await inRollback(async (tx, w) => {
+      const user = await createCapUser(tx, []);
+      const when = new Date(`${day('03-20')}T03:00:00Z`);
+      const row = (paymentType: PaymentType, partyId: string, amount: number, sourcePaymentId: string | null = null) =>
+        tx.payment.create({
+          data: {
+            paymentNumber: `IT-PL-${tag()}`, date: when, paymentType, partyId, accountId: w.accounts.cash.id, amount,
+            status: 'Submitted', createdBy: w.userId, fiscalYearId: w.fyId, sourcePaymentId,
+          },
+        });
+      const cdep = await row('CustomerDeposit', w.customerA.id, 2_000_000);
+      const vdep = await row('VendorDeposit', w.supplierA.id, 600_000);
+      await row('Receive', w.customerA.id, 1_000_000);
+      await row('Pay', w.supplierA.id, 500_000);
+      await row('VendorRefund', w.supplierA.id, 300_000);
+      await row('CustomerRefund', w.customerA.id, 70_000);
+      const vref = await row('VendorDepositRefund', w.supplierA.id, 400_000, vdep.id);
+      const cref = await row('CustomerDepositRefund', w.customerA.id, 80_000, cdep.id);
+
+      const daily = await callRoute(operationalRouter, 'get', '/daily', { query: { date: day('03-20') }, ...user });
+      expect(daily.status).toBe(200);
+      const numbers = (rows: Array<{ paymentNumber: string }>) => rows.map((p) => p.paymentNumber);
+      expect(numbers(daily.body.finance.paymentsIn)).toContain(vref.paymentNumber);
+      expect(numbers(daily.body.finance.paymentsOut)).toContain(cref.paymentNumber);
+      expect(daily.body.finance.paymentsIn).toHaveLength(4);
+      expect(daily.body.finance.paymentsOut).toHaveLength(4);
+      expect(daily.body.finance.summary).toEqual({ totalIn: 3_700_000, totalOut: 1_250_000, netCashFlow: 2_450_000 });
+
+      const flow = await callRoute(dashboardRouter, 'get', '/cash-flow', {
+        query: { startDate: day('03-20'), endDate: day('03-20') }, ...user,
+      });
+      expect(flow.status).toBe(200);
+      expect(flow.body.days).toEqual([{ date: day('03-20'), cashIn: 3_700_000, cashOut: 1_250_000 }]);
+      expect(flow.body.net).toBe(2_450_000);
     });
   });
 

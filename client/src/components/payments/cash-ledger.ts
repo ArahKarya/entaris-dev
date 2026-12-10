@@ -87,6 +87,16 @@ export const PAYMENT_KINDS: readonly PaymentKind[] = [
 ];
 export const JOURNAL_KINDS: readonly JournalKind[] = ['Transfer', 'Expense', 'JournalIn'];
 
+/**
+ * Payment kinds that bring money in; every other kind is money out. Mirrors INFLOW_PAYMENT_TYPES in
+ * server/src/services/paymentList.ts (a Supplier deposit refund is in, a Customer deposit refund out).
+ */
+export const INFLOW_PAYMENT_KINDS: readonly PaymentKind[] = ['Receive', 'CustomerDeposit', 'VendorRefund', 'VendorDepositRefund'];
+
+export function isInflowPaymentKind(kind: string): boolean {
+  return (INFLOW_PAYMENT_KINDS as readonly string[]).includes(kind);
+}
+
 export const DIRECTION_LABEL: Readonly<Record<CashDirection, string>> = {
   get in() {
     return i18n.t('finance:cashLedger.direction.in');

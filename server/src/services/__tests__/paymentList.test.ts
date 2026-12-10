@@ -9,6 +9,7 @@ import {
   DEFAULT_CASH_LEDGER_SORT,
   escapeLike,
   INFLOW_PAYMENT_TYPES,
+  isInflowPaymentType,
   mapCashLedgerRow,
   summarizeCashLedger,
   type CashLedgerFilter,
@@ -162,6 +163,15 @@ describe('INFLOW_PAYMENT_TYPES', () => {
   it('counts a Supplier deposit paid back as money in and a Customer deposit paid back as money out', () => {
     expect(INFLOW_PAYMENT_TYPES).toContain('VendorDepositRefund');
     expect(INFLOW_PAYMENT_TYPES).not.toContain('CustomerDepositRefund');
+  });
+
+  it('isInflowPaymentType sorts every payment type into in or out', () => {
+    for (const type of ['Receive', 'CustomerDeposit', 'VendorRefund', 'VendorDepositRefund']) {
+      expect(isInflowPaymentType(type)).toBe(true);
+    }
+    for (const type of ['Pay', 'VendorDeposit', 'CustomerRefund', 'CustomerDepositRefund', 'Unknown']) {
+      expect(isInflowPaymentType(type)).toBe(false);
+    }
   });
 });
 

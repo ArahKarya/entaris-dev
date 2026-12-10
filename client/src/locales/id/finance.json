@@ -1102,7 +1102,12 @@
       "Pay": "Bayar Hutang",
       "VendorDeposit": "Uang Muka Supplier",
       "Expense": "Pengeluaran",
-      "Transfer": "Pemindahbukuan"
+      "Transfer": "Pemindahbukuan",
+      "CustomerDeposit": "Uang Muka Customer",
+      "VendorRefund": "Refund Supplier",
+      "CustomerRefund": "Refund Customer",
+      "VendorDepositRefund": "Refund Uang Muka Supplier",
+      "CustomerDepositRefund": "Refund Uang Muka Customer"
     },
     "toast": {
       "uploaded": "Lampiran diunggah.",

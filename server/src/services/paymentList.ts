@@ -24,6 +24,11 @@ export type CashLedgerKind = PaymentType | (typeof JOURNAL_KINDS)[number];
  */
 export const INFLOW_PAYMENT_TYPES: readonly PaymentType[] = ['Receive', 'CustomerDeposit', 'VendorRefund', 'VendorDepositRefund'];
 
+/** Whether a payment of this type brings money in (INFLOW_PAYMENT_TYPES); every other type is money out. */
+export function isInflowPaymentType(type: string): boolean {
+  return (INFLOW_PAYMENT_TYPES as readonly string[]).includes(type);
+}
+
 export const CASH_LEDGER_DIRECTIONS = ['in', 'out'] as const;
 export type CashDirection = (typeof CASH_LEDGER_DIRECTIONS)[number];
 

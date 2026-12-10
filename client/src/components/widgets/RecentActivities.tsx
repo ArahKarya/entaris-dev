@@ -3,6 +3,7 @@ import { useTranslation } from 'react-i18next';
 import { formatRupiah, formatDate } from '@/lib/format';
 import { cn } from '@/lib/utils';
 import { WidgetCard } from '../dashboard-kit/WidgetCard';
+import { isInflowPaymentKind } from '../payments/cash-ledger';
 
 interface Payment {
   id: string;
@@ -35,7 +36,7 @@ export default function RecentActivities({ data, isLoading, isError, onRetry }: 
     >
       <ul className="space-y-2.5">
         {(data ?? []).map((a) => {
-          const receive = a.paymentType === 'Receive';
+          const receive = isInflowPaymentKind(a.paymentType);
           const Icon = receive ? ArrowDownRight : ArrowUpRight;
           return (
             <li key={a.id} className="flex items-center gap-3">

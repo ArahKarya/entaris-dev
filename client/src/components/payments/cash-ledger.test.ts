@@ -4,6 +4,7 @@ import {
   KIND_LABEL,
   PAYMENT_KINDS,
   cancelRoute,
+  isInflowPaymentKind,
   kindLabel,
   signedPrefix,
   statusDocType,
@@ -120,5 +121,14 @@ describe('toExportRows', () => {
     ]);
     expect(vendor).toMatchObject({ Tipe: 'Refund Uang Muka Supplier', Arah: 'Masuk', Masuk: 400000, Keluar: '' });
     expect(customer).toMatchObject({ Tipe: 'Refund Uang Muka Customer', Arah: 'Keluar', Masuk: '', Keluar: 250000 });
+  });
+});
+
+describe('isInflowPaymentKind', () => {
+  it('sorts every payment kind into in or out like the server INFLOW_PAYMENT_TYPES', () => {
+    expect(PAYMENT_KINDS.filter(isInflowPaymentKind).sort()).toEqual(['CustomerDeposit', 'Receive', 'VendorDepositRefund', 'VendorRefund']);
+    expect(isInflowPaymentKind('VendorDepositRefund')).toBe(true);
+    expect(isInflowPaymentKind('CustomerDepositRefund')).toBe(false);
+    expect(isInflowPaymentKind('Transfer')).toBe(false);
   });
 });
