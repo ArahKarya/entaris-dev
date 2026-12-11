@@ -1574,13 +1574,14 @@ Tool `crm_*` (modul `crm`) membantu sales yang sibuk agar tidak ada prospek atau
 | `driverName` | body | `string` | tidak |  |
 | `recipientName` | body | `string` | tidak |  |
 | `notes` | body | `string` | tidak | Catatan bebas. |
-| `items` | body | `array<object>` | ya | Baris SJ: inventoryItemId, warehouseId, itemName, quantity, unit, description. |
+| `items` | body | `array<object>` | ya | Baris SJ: inventoryItemId, warehouseId, itemName, quantity, unit, description. salesOrderItemId tidak dipakai di sini (SJ dari Sales Order dibuat lewat so_generate_do). |
 | `items[].inventoryItemId` | body | `uuid` | tidak |  |
 | `items[].warehouseId` | body | `uuid` | tidak |  |
 | `items[].itemName` | body | `string` | ya |  |
 | `items[].quantity` | body | `number` | ya |  |
 | `items[].unit` | body | `string` | ya |  |
 | `items[].description` | body | `string` | tidak |  |
+| `items[].salesOrderItemId` | body | `uuid` | tidak |  |
 | `allowNegativeStock` | body | `boolean` | tidak | Izinkan stok minus (diantrikan approval bila tanpa capability). |
 | `negativeStockReason` | body | `string` | tidak | Alasan stok minus (ikut ke notifikasi approval). |
 | `temporaryNoteIds` | body | `array<string>` | tidak | Surat Jalan Sementara (Open) pelanggan yang ditautkan. |
@@ -1635,6 +1636,7 @@ Tool `crm_*` (modul `crm`) membantu sales yang sibuk agar tidak ada prospek atau
 - 400: item perlu gudang sumber.
 - 400: pelanggan tidak aktif.
 - 400 PERIOD_LOCKED: tanggal dokumen pada atau sebelum tanggal kunci periode bulanan (period_lock_get); minta pemegang hak period.lock memundurkan kunci
+- 400 DO_SO_LINE_INVALID: baris membawa salesOrderItemId padahal SJ standalone tidak berasal dari Sales Order; buat SJ dari Sales Order lewat so_generate_do
 
 **Tool terkait:** [`do_pending`](#do_pending), [`si_create`](#si_create), [`tdn_linkable`](#tdn_linkable)
 
@@ -1896,7 +1898,7 @@ Tool `crm_*` (modul `crm`) membantu sales yang sibuk agar tidak ada prospek atau
 
 ### do_update
 
-**Ringkasan:** Mengedit penuh Surat Jalan dengan biaya asli dipertahankan (nomor DO tetap): baris lama dan baru dipasangkan per item dan gudang. Baris yang tidak berubah tetap memakai pergerakan stoknya; qty turun dikembalikan pada nilai satuan asli baris itu; qty naik hanya tambahannya dinilai rata-rata saat ini (ditolak bila sudah ada barang masuk item itu sesudah baris dicatat: tambahkan selisihnya sebagai baris baru); baris dihapus dibalik sebesar nilainya; baris baru dinilai rata-rata saat ini. Untuk mengubah header saja (sopir, no. mobil, penerima, catatan) pakai do_patch. Hanya SJ Submitted yang belum masuk invoice. Butuh capability doc.cancel.
+**Ringkasan:** Mengedit penuh Surat Jalan dengan biaya asli dipertahankan (nomor DO tetap): baris lama dan baru dipasangkan per item dan gudang. Baris yang tidak berubah tetap memakai pergerakan stoknya; qty turun dikembalikan pada nilai satuan asli baris itu; qty naik hanya tambahannya dinilai rata-rata saat ini (ditolak bila sudah ada barang masuk item itu sesudah baris dicatat: tambahkan selisihnya sebagai baris baru); baris dihapus dibalik sebesar nilainya; baris baru dinilai rata-rata saat ini. Untuk mengubah header saja (sopir, no. mobil, penerima, catatan) pakai do_patch. Hanya SJ Submitted yang belum masuk invoice. Customer SJ dari Sales Order atau yang tertaut Surat Jalan Sementara tidak bisa diganti. Butuh capability doc.cancel.
 
 - **Risk / tier:** `critical` / Wajib-Approve
 - **Draft-capable:** tidak (efek langsung)
@@ -1916,13 +1918,14 @@ Tool `crm_*` (modul `crm`) membantu sales yang sibuk agar tidak ada prospek atau
 | `driverName` | body | `string` | tidak |  |
 | `recipientName` | body | `string` | tidak |  |
 | `notes` | body | `string` | tidak | Catatan bebas. |
-| `items` | body | `array<object>` | ya | Seluruh baris baru (menggantikan baris lama). |
+| `items` | body | `array<object>` | ya | Seluruh baris baru (menggantikan baris lama). Untuk SJ dari Sales Order kirim salesOrderItemId tiap baris (lihat detail SJ, items[].salesOrderItemId): baris tanpa salesOrderItemId hanya ditautkan bila Sales Order punya tepat satu baris barang itu; delivered qty SO dihitung ulang dari tautan ini. |
 | `items[].inventoryItemId` | body | `uuid` | tidak |  |
 | `items[].warehouseId` | body | `uuid` | tidak |  |
 | `items[].itemName` | body | `string` | ya |  |
 | `items[].quantity` | body | `number` | ya |  |
 | `items[].unit` | body | `string` | ya |  |
 | `items[].description` | body | `string` | tidak |  |
+| `items[].salesOrderItemId` | body | `uuid` | tidak |  |
 | `allowNegativeStock` | body | `boolean` | tidak | ADMIN ONLY bypass — wajib isi negativeStockReason. Enforced di route handler. |
 | `negativeStockReason` | body | `string` | tidak |  |
 | `temporaryNoteIds` | body | `array<string>` | tidak | Surat Jalan Sementara yang ditautkan ke DO resmi ini (opsional) |
@@ -1986,6 +1989,9 @@ Tool `crm_*` (modul `crm`) membantu sales yang sibuk agar tidak ada prospek atau
 - 400 ACCOUNT_MAPPING_MISSING: peran COGS, atau PRODUCTION_CONVERSION saat nilai output melebihi input, belum dipetakan di Akun Sistem
 - 400 PERIOD_LOCKED: tanggal dokumen pada atau sebelum tanggal kunci periode bulanan (period_lock_get); minta pemegang hak period.lock memundurkan kunci
 - 400 DO_MONTH_CHANGE: tanggal SJ tidak boleh pindah bulan; batalkan lalu buat SJ baru di bulan tujuan
+- 400 DO_CUSTOMER_LOCKED: Customer SJ dari Sales Order atau yang tertaut Surat Jalan Sementara tidak bisa diganti; batalkan SJ lalu buat yang baru
+- 400 DO_SO_LINE_AMBIGUOUS: baris tanpa salesOrderItemId sementara Sales Order punya lebih dari satu baris barang itu; kirim salesOrderItemId baris itu
+- 400 DO_SO_LINE_INVALID: salesOrderItemId bukan baris Sales Order SJ ini, barangnya beda, atau SJ tidak berasal dari Sales Order
 - 403: tanpa capability doc.cancel
 
 **Tool terkait:** [`do_patch`](#do_patch), [`do_cancel`](#do_cancel)
