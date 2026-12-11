@@ -18,6 +18,10 @@
  * - The route passes allocations and overpayment through to the service.
  * - Committed race (own rows, deleted after): two Receives of the same Customer at once lock AR then
  *   the invoices in id order; the second waits, then settles the next invoice, no 40P01.
+ * - Committed lock-order guards: a Receive waits on AR before it takes any invoice or the PAY number
+ *   (a writer that holds AR and then takes both does not deadlock against it); a Receive and a
+ *   CustomerRefund queued behind AR in the same month both pass (the refund locks its source and AR
+ *   before its PAY number), no 40P01.
  */
 import { describe, it, expect, beforeAll, afterAll, vi } from 'vitest';
 import { PrismaClient } from '@prisma/client';
@@ -70,6 +74,7 @@ import { submitPaymentInTx, type SubmitPaymentInput } from '../../services/payme
 import { submitSalesInvoiceInTx } from '../../services/salesInvoiceSubmit';
 import { cancelSalesInvoiceInTx } from '../../services/invoiceCancellation';
 import { setOpeningBalanceInTx } from '../../services/ledger/openingBalance';
+import { generateDocumentNumber } from '../../utils/documentNumber';
 import paymentsRouter from '../../routes/payments';
 
 const hasDb = !!process.env.DATABASE_URL;
@@ -334,6 +339,17 @@ async function stillPending(p: Promise<unknown>, ms = 300): Promise<boolean> {
 }
 
 /**
+ * Waits for every racing transaction before it reports the first failure: a cleanup that ran while
+ * one was still open would miss the rows it commits after.
+ */
+async function settleAll<T extends readonly unknown[]>(ps: { [K in keyof T]: Promise<T[K]> }): Promise<T> {
+  const out = await Promise.allSettled(ps);
+  const failed = out.find((r): r is PromiseRejectedResult => r.status === 'rejected');
+  if (failed) throw failed.reason;
+  return out.map((r) => (r as PromiseFulfilledResult<unknown>).value) as unknown as T;
+}
+
+/**
  * Committed fixture, year 2307: a Customer with two 5 jt invoices (1 and 2 Oct), on a cash account of
  * its own. Deletes its rows and restores the balances of the shared accounts (AR and the revenue
  * accounts the invoices post to) at cleanup.
@@ -397,7 +413,7 @@ async function committedSetup() {
         systemAccounts.invalidateCache();
       }
     }, { timeout: 30000 });
-    return { db, customer, cash: cashGroup.id, user, first, second, cleanup };
+    return { db, customer, cash: cashGroup.id, user, fy, first, second, cleanup };
   } catch (e) {
     await cleanup();
     throw e;
@@ -424,7 +440,7 @@ d('payment allocation: Receive lock order (committed race, PR-8.P3a)', () => {
       const secondReceive = prisma.$transaction((tx) => submitPaymentInTx(tx as Tx, body, f.user.id), { timeout: 30000 });
       expect(await stillPending(secondReceive)).toBe(true);
       release();
-      const [a, b] = await Promise.all([firstReceive, secondReceive]);
+      const [a, b] = await settleAll([firstReceive, secondReceive] as const);
 
       const rows = await prisma.paymentAllocation.findMany({ where: { paymentId: { in: [a.payment.id, b.payment.id] } } });
       expect(rows.map((r) => [r.paymentId, r.invoiceId, r.allocatedAmount.toNumber()]).sort())
@@ -433,6 +449,84 @@ d('payment allocation: Receive lock order (committed race, PR-8.P3a)', () => {
         const inv = await prisma.salesInvoice.findUniqueOrThrow({ where: { id } });
         expect([inv.status, new Decimal(inv.outstanding.toString()).toNumber()]).toEqual(['Paid', 0]);
       }
+      await assertArApClean(f.db, [f.customer.id]);
+    } finally {
+      await f.cleanup();
+    }
+  });
+
+  it('a Receive waits on AR before any invoice or the PAY number: a writer holding AR that then takes both does not deadlock', async () => {
+    const f = await committedSetup();
+    try {
+      const ar = await systemAccounts.getAccount('AR');
+      let release!: () => void;
+      const held = new Promise<void>((r) => { release = r; });
+      let lockedNow!: () => void;
+      const locked = new Promise<void>((r) => { lockedNow = r; });
+
+      // An AR -> SI writer (return, invoice cancel, deposit apply) that also takes a PAY number of the
+      // month. Had the Receive locked an invoice or the PAY number before AR, the writer's later
+      // requests would close a cycle with it and Postgres would abort one of them (40P01).
+      const writer = prisma.$transaction(async (tx) => {
+        await tx.$queryRaw`SELECT id FROM accounts WHERE id = ${ar.id} FOR UPDATE`;
+        lockedNow();
+        await held;
+        await tx.$queryRaw`SELECT id FROM sales_invoices WHERE id IN (${f.first.id}, ${f.second.id}) ORDER BY id FOR UPDATE`;
+        await generateDocumentNumber(tx as Tx, 'PAY', new Date(day('10-05')), f.fy.id);
+        throw new RollbackSentinel();
+      }, { timeout: 30000 }).catch((e: unknown) => { if (!(e instanceof RollbackSentinel)) throw e; });
+      await locked;
+      const receive = prisma.$transaction((tx) => submitPaymentInTx(tx as Tx, {
+        date: day('10-05'), partyId: f.customer.id, paymentType: 'Receive', accountId: f.cash, amount: 5 * JT,
+      }, f.user.id), { timeout: 30000 });
+      expect(await stillPending(receive)).toBe(true);
+      release();
+      const [, r] = await settleAll([writer, receive] as const);
+
+      const rows = await prisma.paymentAllocation.findMany({ where: { paymentId: r.payment.id } });
+      expect(rows.map((x) => [x.invoiceId, x.allocatedAmount.toNumber()])).toEqual([[f.first.id, 5 * JT]]);
+      await assertArApClean(f.db, [f.customer.id]);
+    } finally {
+      await f.cleanup();
+    }
+  });
+
+  it('a Receive and a CustomerRefund queued behind AR in the same month both pass, no 40P01', async () => {
+    const f = await committedSetup();
+    try {
+      const ar = await systemAccounts.getAccount('AR');
+      const receiveBody = { date: day('10-05'), partyId: f.customer.id, paymentType: 'Receive' as const, accountId: f.cash, amount: 5 * JT };
+      const source = await prisma.$transaction((tx) => submitPaymentInTx(tx as Tx, receiveBody, f.user.id), { timeout: 30000 });
+
+      let release!: () => void;
+      const held = new Promise<void>((r) => { release = r; });
+      let lockedNow!: () => void;
+      const locked = new Promise<void>((r) => { lockedNow = r; });
+      const gate = prisma.$transaction(async (tx) => {
+        await tx.$queryRaw`SELECT id FROM accounts WHERE id = ${ar.id} FOR UPDATE`;
+        lockedNow();
+        await held;
+      }, { timeout: 30000 });
+      await locked;
+
+      // AR is one row for every Customer. The Receive queues on it first; a refund that took the
+      // PAY number of the month before AR would then hold what the Receive needs next while it waits
+      // on AR behind the Receive.
+      const receive = prisma.$transaction((tx) => submitPaymentInTx(tx as Tx, receiveBody, f.user.id), { timeout: 30000 });
+      expect(await stillPending(receive)).toBe(true);
+      const refund = prisma.$transaction((tx) => submitPaymentInTx(tx as Tx, {
+        date: day('10-06'), partyId: f.customer.id, paymentType: 'CustomerRefund', accountId: f.cash, amount: 2 * JT,
+        refundSourcePaymentId: source.payment.id,
+      }, f.user.id), { timeout: 30000 });
+      expect(await stillPending(refund)).toBe(true);
+      release();
+      const [, r, refunded] = await settleAll([gate, receive, refund] as const);
+
+      const rows = await prisma.paymentAllocation.findMany({ where: { paymentId: { in: [r.payment.id, refunded.payment.id] } } });
+      expect(rows.map((x) => [x.paymentId, x.invoiceId, x.allocatedAmount.toNumber()]).sort())
+        .toEqual([[r.payment.id, f.second.id, 5 * JT], [refunded.payment.id, f.first.id, -2 * JT]].sort());
+      const first = await prisma.salesInvoice.findUniqueOrThrow({ where: { id: f.first.id } });
+      expect([first.status, new Decimal(first.outstanding.toString()).toNumber()]).toEqual(['PartiallyPaid', 2 * JT]);
       await assertArApClean(f.db, [f.customer.id]);
     } finally {
       await f.cleanup();

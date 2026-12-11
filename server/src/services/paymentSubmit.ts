@@ -112,6 +112,7 @@ export async function submitPaymentInTx(
   const allocationPlan = allocationSide
     ? await lockAndPlanAllocation(tx, body, allocationSide, parsedDate)
     : null;
+  if (body.paymentType === 'CustomerRefund') await lockCustomerRefundSourceAndAr(tx, body.refundSourcePaymentId);
 
   const paymentNumber = await generateDocumentNumber(tx, 'PAY', parsedDate, fiscalYear.id);
   const numAmount = body.amount;
@@ -252,7 +253,8 @@ export async function submitPaymentInTx(
 
     // Lock the source payment before any account row: a cancel of it claims the same row first, so
     // the two serialize (a cancelled payment cannot also be refunded, nor its opening restored twice)
-    // and keep the payment-then-accounts order of the cancel route.
+    // and keep the payment-then-accounts order of the cancel route. A CustomerRefund already holds it
+    // (lockCustomerRefundSourceAndAr, before its number).
     if (body.refundSourcePaymentId) {
       await tx.$queryRaw`SELECT id FROM payments WHERE id = ${body.refundSourcePaymentId} FOR UPDATE`;
     }
@@ -581,6 +583,23 @@ async function lockAndPlanAllocation(tx: Tx, body: SubmitPaymentInput, side: All
   return planPaymentAllocationInTx(tx, {
     side, partyId: body.partyId, paymentDate, amount: body.amount, explicit: body.allocations,
   });
+}
+
+/**
+ * A CustomerRefund locks its source payment (step 0), then AR and the sales invoices the source still
+ * settles in id order, before its PAY number (plan step 8 §2.2; the rest of the refund order, cancel
+ * and the vendor side, is PR-8.P5). A Receive holds AR while it waits on the PAY number of its month;
+ * a refund that took the number first and AR at its journal could deadlock against it (40P01)
+ * whatever the Customer, AR being one row.
+ */
+async function lockCustomerRefundSourceAndAr(tx: Tx, sourcePaymentId: string | null | undefined): Promise<void> {
+  if (!sourcePaymentId) {
+    await lockArThenSalesInvoiceInTx(tx, []);
+    return;
+  }
+  await tx.$queryRaw`SELECT id FROM payments WHERE id = ${sourcePaymentId} FOR UPDATE`;
+  const net = await netPaymentAllocationsInTx(tx, sourcePaymentId);
+  await lockArThenSalesInvoiceInTx(tx, net.filter((a) => a.invoiceType === 'SalesInvoice' && a.amount.gt(0)).map((a) => a.invoiceId));
 }
 
 /** One allocation target of a payment, netted (plan step 8 §2.6/§2.7). */

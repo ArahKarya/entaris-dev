@@ -51,8 +51,11 @@
  *   (services/paymentSubmit.ts lockAndPlanAllocation); its overpayment credit PAY joins with PR-8.P4.
  * - Receive / Pay cancel: not yet (PR-8.P3b, PR-8.P4): invoices before AR (routes/payments.ts);
  *   target the payment and its credit (0) -> AR -> SI in id order, or PI in id order (1a) -> void.
- * - Payment refund: not yet (PR-8.P5): the vendor refund still updates AP before the PIs it reopens;
- *   target source payment (0) -> AR + SI in id order, or PI in id order -> number -> accounts.
+ * - Customer refund: source payment (0) -> AR -> the sales invoices the source still settles, in id
+ *   order -> PAY number -> journal (services/paymentSubmit.ts lockCustomerRefundSourceAndAr, PR-8.P3a,
+ *   so it cannot cycle with a Receive on AR and the PAY number of the month).
+ * - Vendor refund: not yet (PR-8.P5): it takes its PAY number, then updates AP before the PIs it
+ *   reopens; target source payment (0) -> PI in id order -> number -> accounts.
  * - Deposit apply / offset: not yet (Supplier PR-8.D1a / PR-8.D2, Customer PR-8.D1b / PR-8.D2): the
  *   Customer side takes the Payment -> invoices -> AR, the Supplier offset locks open PIs without
  *   ORDER BY; target deposit (0) -> AR -> SI in id order, or PI in id order (1a) -> number -> accounts,
