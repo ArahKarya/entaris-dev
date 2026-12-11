@@ -70,6 +70,8 @@ interface Props {
     driverName: string | null;
     recipientName: string | null;
     notes: string | null;
+    /** Sales Order the note was made from: its customer is fixed and each line keeps its SO line. */
+    salesOrderId?: string | null;
     items: Array<{
       id: string;
       inventoryItemId: string | null;
@@ -78,6 +80,7 @@ interface Props {
       quantity: number;
       unit: string;
       description: string | null;
+      salesOrderItemId?: string | null;
     }>;
   };
 }
@@ -103,6 +106,7 @@ const DeliveryOrderModal: React.FC<Props> = ({ onClose, editDO }) => {
           quantity: Number(it.quantity),
           unit: it.unit,
           description: it.description ?? '',
+          salesOrderItemId: it.salesOrderItemId ?? undefined,
         }))
       : [defaultItem()],
   );
@@ -110,6 +114,8 @@ const DeliveryOrderModal: React.FC<Props> = ({ onClose, editDO }) => {
   const [negativeStockReason, setNegativeStockReason] = useState('');
   const isAdmin = cap('inventory.negative_stock');
   const [salesOrderId, setSalesOrderId] = useState('');
+  // A note made from a Sales Order keeps its customer (the server refuses a change).
+  const customerLocked = !!editDO?.salesOrderId;
   const [error, setError] = useState('');
   // Surat Jalan Sementara yang ditautkan ke DO resmi ini
   const [tempNoteIds, setTempNoteIds] = useState<string[]>([]);
@@ -295,10 +301,12 @@ const DeliveryOrderModal: React.FC<Props> = ({ onClose, editDO }) => {
   const selectInventoryItem = (idx: number, inventoryId: string) => {
     const inv = inventoryItems?.find((i: any) => i.id === inventoryId);
     const next = [...items];
+    // On edit a line that changes item no longer delivers its SO line (the server would refuse it).
+    const soLink = isEdit && inventoryId !== next[idx].inventoryItemId ? undefined : next[idx].salesOrderItemId;
     if (inv) {
-      next[idx] = { ...next[idx], inventoryItemId: inventoryId, itemName: inv.name, unit: inv.unit || 'Kg' };
+      next[idx] = { ...next[idx], inventoryItemId: inventoryId, itemName: inv.name, unit: inv.unit || 'Kg', salesOrderItemId: soLink };
     } else {
-      next[idx] = { ...next[idx], inventoryItemId: '', itemName: '' };
+      next[idx] = { ...next[idx], inventoryItemId: '', itemName: '', salesOrderItemId: soLink };
     }
     setItems(next);
   };
@@ -441,6 +449,8 @@ const DeliveryOrderModal: React.FC<Props> = ({ onClose, editDO }) => {
           quantity: Number(i.quantity),
           unit: i.unit,
           description: i.description.trim() || null,
+          // An edit keeps each line on its own SO line (two lines of one item are told apart).
+          ...(isEdit && i.salesOrderItemId ? { salesOrderItemId: i.salesOrderItemId } : {}),
         })),
       },
     });
@@ -480,7 +490,11 @@ const DeliveryOrderModal: React.FC<Props> = ({ onClose, editDO }) => {
                     )}
                   </Field>
                 )}
-                <Field label={t('deliveryOrderModal.fields.customer')} required>
+                <Field
+                  label={t('deliveryOrderModal.fields.customer')}
+                  required
+                  hint={customerLocked ? t('deliveryOrderModal.fields.customerLockedHint') : undefined}
+                >
                   {() => (
                     <PickerSelect
                       aria-label={t('deliveryOrderModal.fields.customer')}
@@ -488,7 +502,7 @@ const DeliveryOrderModal: React.FC<Props> = ({ onClose, editDO }) => {
                       value={partyId}
                       onChange={setPartyId}
                       placeholder={t('deliveryOrderModal.fields.customerPlaceholder')}
-                      disabled={!!salesOrderId}
+                      disabled={!!salesOrderId || customerLocked}
                     />
                   )}
                 </Field>

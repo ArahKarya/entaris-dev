@@ -449,6 +449,7 @@
       "fromSoHint": "Baris diisi dari sisa SO. Surat Jalan akan mengurangi SO & memperbarui statusnya.",
       "fromSoAria": "Tarik dari Sales Order",
       "fromSoPlaceholder": "Tanpa SO (kirim bebas)",
+      "customerLockedHint": "Customer mengikuti Sales Order asal dan tidak bisa diganti.",
       "customer": "Customer",
       "customerPlaceholder": "Pilih Customer",
       "date": "Tanggal",

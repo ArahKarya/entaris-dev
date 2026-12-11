@@ -37,11 +37,21 @@ function serve() {
   });
 }
 
-function renderEdit() {
+// A note made from a Sales Order with two lines of the same rice (1.000 and 100 kg).
+const EDIT_SO_DO = {
+  ...EDIT_DO,
+  salesOrderId: 'so-1',
+  items: [
+    { ...EDIT_DO.items[0]!, id: 'l-1', quantity: 1000, salesOrderItemId: 'soi-1' },
+    { ...EDIT_DO.items[0]!, id: 'l-2', quantity: 100, salesOrderItemId: 'soi-2' },
+  ],
+};
+
+function renderEdit(editDO: typeof EDIT_DO | typeof EDIT_SO_DO = EDIT_DO) {
   const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   return render(
     <QueryClientProvider client={qc}>
-      <DeliveryOrderModal onClose={() => undefined} editDO={EDIT_DO} />
+      <DeliveryOrderModal onClose={() => undefined} editDO={editDO} />
     </QueryClientProvider>,
   );
 }
@@ -78,5 +88,25 @@ describe('DeliveryOrderModal — edit', () => {
     expect(endpoint).toBe('/delivery-orders/do-1');
     expect(body.items).toEqual([expect.objectContaining({ inventoryItemId: 'inv-1', warehouseId: 'w-1', quantity: 120 })]);
     expect(patch).not.toHaveBeenCalled();
+  });
+
+  it('sends no Sales Order line link for a standalone note', async () => {
+    renderEdit();
+    fireEvent.change(await screen.findByDisplayValue('100'), { target: { value: '120' } });
+    await submit();
+    await waitFor(() => expect(put).toHaveBeenCalledTimes(1));
+    expect(put.mock.calls[0]![1].items[0]).not.toHaveProperty('salesOrderItemId');
+  });
+
+  it('keeps each line of a note made from a Sales Order on its own SO line, and locks the customer', async () => {
+    renderEdit(EDIT_SO_DO);
+    expect(await screen.findByText(/mengikuti Sales Order asal/i)).toBeInTheDocument();
+    fireEvent.change(await screen.findByDisplayValue('100'), { target: { value: '90' } });
+    await submit();
+    await waitFor(() => expect(put).toHaveBeenCalledTimes(1));
+    expect(put.mock.calls[0]![1].items).toEqual([
+      expect.objectContaining({ quantity: 1000, salesOrderItemId: 'soi-1' }),
+      expect.objectContaining({ quantity: 90, salesOrderItemId: 'soi-2' }),
+    ]);
   });
 });
