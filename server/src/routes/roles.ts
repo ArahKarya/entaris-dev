@@ -3,17 +3,30 @@
 
 import { Router } from 'express';
 import { prisma } from '../lib/prisma';
-import { AuthRequest, requireCap, requirePerm } from '../middleware/auth';
+import type { NextFunction, Response } from 'express';
+import { AuthRequest, requireCap } from '../middleware/auth';
 import { handleRouteError } from '../utils/errors';
-import { invalidatePermissionCache } from '../services/permissionService';
+import { can, hasCap, invalidatePermissionCache } from '../services/permissionService';
 import { MODULES, MODULE_KEYS, CAPABILITIES, CAPABILITY_KEYS } from '../constants/modules';
 import { logger } from '../lib/logger';
 
 const router = Router();
 
+// The role list of the user form (module 'users') and of the approval rule form (approval.manage_rules,
+// E7-R2: the approver role must be an existing role key, custom roles included).
+async function canListAssignableRoles(req: AuthRequest, res: Response, next: NextFunction) {
+  try {
+    const role = req.user?.role;
+    if (role && ((await can(role, 'users', 'view')) || (await hasCap(role, 'approval.manage_rules')))) return next();
+    return res.status(403).json({ error: 'Akses ditolak: Tidak memiliki izin.' });
+  } catch {
+    return res.status(403).json({ error: 'Akses ditolak: Tidak memiliki izin.' });
+  }
+}
+
 // GET /api/roles/assignable — daftar ringkas role (key+name) utk dropdown pilih
-// role saat buat/edit user. Cukup izin modul 'users' (tak perlu rbac.manage).
-router.get('/assignable', requirePerm('users'), async (_req, res) => {
+// role saat buat/edit user dan role penyetuju aturan approval (tak perlu rbac.manage).
+router.get('/assignable', canListAssignableRoles, async (_req, res) => {
   try {
     const roles = await prisma.role.findMany({
       where: { isActive: true },
