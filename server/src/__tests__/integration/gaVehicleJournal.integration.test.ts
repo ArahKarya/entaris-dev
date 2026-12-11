@@ -7,6 +7,8 @@
  *   mapped to CASH;
  * - a log billed on a purchase invoice (Rp 3.000.000) is never posted or cancelled here: the
  *   invoice stays Submitted with its outstanding, its journal stays, the AP subledger stays clean;
+ * - the bill queue cancel of a log billed on a purchase invoice whose price was revised (3 jt to
+ *   2,5 jt) cancels the invoice with its revision journal, so the AP subledger stays equal to the GL;
  * - a log dated in a closed fiscal year is refused (PERIOD_CLOSED).
  * Every fixture lives in a rollback transaction. Fixture year 2328.
  */
@@ -19,7 +21,8 @@ import { createCapUser } from '../helpers/rbacFixture';
 import { createFiscalYear } from '../helpers/periodFixture';
 import { assertApClean } from '../helpers/purchaseFlowFixture';
 import { systemAccounts } from '../../services/systemAccounts';
-import { payServiceLogViaInvoiceInTx } from '../../services/gaFinance';
+import { cancelServiceLogInvoiceInTx, payServiceLogViaInvoiceInTx } from '../../services/gaFinance';
+import { revisePurchaseInvoiceInTx } from '../../services/purchaseInvoiceRevise';
 import { ACCOUNT_ROLE_REQUIRED, ACCOUNT_ROOT_TYPE } from '../../services/ledger/accountGuard';
 import { GA_VEHICLE_JOURNAL_FORBIDDEN, GA_VEHICLE_LOG_INVOICED } from '../../services/gaVehicleServiceJournal';
 import { PERIOD_CLOSED } from '../../utils/periodGuard';
@@ -234,6 +237,40 @@ d('GA vehicle service journal (E7-R6)', () => {
       expect([after.journalEntryId, after.purchaseInvoiceId]).toEqual([billed.journalEntryId, billed.purchaseInvoiceId]);
       await assertApClean(tx, [supplier.id]);
     });
+  });
+
+  it('the bill queue cancel of a revised invoice voids the revision journal with the invoice', async () => {
+    // The revision is dated now: keep it in the fixture year.
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(new Date(`${YEAR}-04-10T03:00:00Z`));
+    try {
+      await inTx(async (tx) => {
+        const w = await world(tx);
+        const supplier = await tx.party.create({ data: { name: `IT-${YEAR} Bengkel ${tag()}`, partyType: 'Supplier', isActive: true } });
+        const log = await serviceLog(tx, w, INVOICE_AMOUNT);
+        await payServiceLogViaInvoiceInTx(tx, {
+          kind: 'SERVICE_LOG', id: log.id, method: 'PURCHASE_INVOICE', accountId: w.expense.id, partyId: supplier.id, userId: w.finance.userId,
+        });
+        const billed = await tx.gaVehicleServiceLog.findUniqueOrThrow({ where: { id: log.id } });
+        const pi = await tx.purchaseInvoice.findUniqueOrThrow({ where: { id: billed.purchaseInvoiceId! }, include: { items: true } });
+        await revisePurchaseInvoiceInTx(tx, {
+          invoiceId: pi.id, lines: [{ itemId: pi.items[0].id, newRate: 2_500_000 }], reason: 'Diskon bengkel susulan',
+        }, w.finance.userId);
+        const revision = await tx.journalEntry.findFirstOrThrow({ where: { narration: { startsWith: `Revisi harga ${pi.invoiceNumber} (` } } });
+
+        await cancelServiceLogInvoiceInTx(tx, log.id);
+
+        const after = await tx.purchaseInvoice.findUniqueOrThrow({ where: { id: pi.id } });
+        expect([after.status, Number(after.outstanding)]).toEqual(['Cancelled', 0]);
+        expect((await tx.journalEntry.findUniqueOrThrow({ where: { id: billed.journalEntryId! } })).status).toBe('Cancelled');
+        expect((await tx.journalEntry.findUniqueOrThrow({ where: { id: revision.id } })).status).toBe('Cancelled');
+        const unlinked = await tx.gaVehicleServiceLog.findUniqueOrThrow({ where: { id: log.id } });
+        expect([unlinked.journalEntryId, unlinked.purchaseInvoiceId]).toEqual([null, null]);
+        await assertApClean(tx, [supplier.id]);
+      });
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it('refuses posting a log dated in a closed fiscal year', async () => {

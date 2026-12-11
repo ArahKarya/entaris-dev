@@ -13,7 +13,8 @@
  * link, with a Draft journal without lines so no balance moves.
  *
  * The races need committed rows on several connections, so the fixtures are created for real in
- * fixture year 2328 and deleted after (pattern of fixedAssetDepreciationRace.integration.test.ts).
+ * fixture year 2357 (its own, §6.3; 2328 is the rollback file's) and deleted after (pattern of
+ * fixedAssetDepreciationRace.integration.test.ts).
  */
 import { describe, it, expect, beforeAll, afterAll, vi } from 'vitest';
 import { PrismaClient } from '@prisma/client';
@@ -43,7 +44,7 @@ import { lockServiceLog } from '../../services/gaVehicleServiceJournal';
 
 const hasDb = !!process.env.DATABASE_URL;
 const d = hasDb ? describe : describe.skip;
-const YEAR = 2328;
+const YEAR = 2357;
 const BIAYA = 3_000_000;
 
 let prisma: PrismaClient;

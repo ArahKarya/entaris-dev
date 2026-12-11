@@ -8,6 +8,7 @@ import { BusinessError } from '../utils/errors';
 import { mappedAccount } from './systemAccounts';
 import { voidJournalInTx } from '../utils/journalCancel';
 import { lockServiceLog } from './gaVehicleServiceJournal';
+import { cancelPurchaseInvoiceInTx } from './invoiceCancellation';
 
 /**
  * GA/EAM bill posting (vehicle tax, EAM service logs, spare-part MRs). Two paths:
@@ -468,19 +469,15 @@ export async function cancelServiceLogInvoiceInTx(tx: Tx, id: string) {
       select: { id: true, grandTotal: true, outstanding: true, status: true, invoiceNumber: true },
     });
     if (inv && inv.status !== 'Cancelled') {
-      const [allocations, depositApps] = await Promise.all([
-        tx.paymentAllocation.count({ where: { invoiceType: 'PurchaseInvoice', invoiceId: inv.id } }),
-        tx.vendorDepositApplication.count({ where: { purchaseInvoiceId: inv.id, isCancelled: false } }),
-      ]);
-      if (!inv.outstanding.equals(inv.grandTotal) || allocations > 0 || depositApps > 0) {
+      if (!inv.outstanding.equals(inv.grandTotal)) {
         throw new BusinessError(
           `Invoice ${inv.invoiceNumber} sudah dibayar sebagian/lunas. Batalkan pembayarannya dulu di modul Pembayaran.`,
         );
       }
-      await tx.purchaseInvoice.update({
-        where: { id: inv.id },
-        data: { status: 'Cancelled', cancelledAt: new Date(), outstanding: 0 },
-      });
+      // The purchase module's cancel: it also voids the invoice's price revision journals and checks
+      // the period, returns, allocations and deposit applications. It voids the submit journal (the
+      // log's journalEntryId) too, so the void below finds it cancelled already.
+      await cancelPurchaseInvoiceInTx(tx, inv.id);
     }
   }
 
