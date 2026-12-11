@@ -402,13 +402,13 @@ export const CreatePaymentSchema = z.object({
   proformaInvoiceId: z.string().uuid().nullable().optional(),
 });
 
-// Vendor Deposit Application
 /** Accounting date of a deposit application (YYYY-MM-DD); the route defaults it to today's business day. */
 const DepositApplyDateSchema = z
   .string()
   .regex(/^\d{4}-\d{2}-\d{2}$/, 'Format tanggal harus YYYY-MM-DD.')
   .refine((d) => !Number.isNaN(Date.parse(`${d}T00:00:00.000Z`)) && new Date(`${d}T00:00:00.000Z`).toISOString().startsWith(d), 'Format tanggal harus YYYY-MM-DD.');
 
+// Vendor Deposit Application
 export const ApplyVendorDepositSchema = z.object({
   depositPaymentId: z.string().uuid('ID deposit harus UUID yang valid.'),
   purchaseInvoiceId: z.string().uuid('ID invoice harus UUID yang valid.'),
@@ -421,6 +421,7 @@ export const ApplyCustomerDepositSchema = z.object({
   depositPaymentId: z.string().uuid('ID deposit harus UUID yang valid.'),
   salesInvoiceId: z.string().uuid('ID invoice harus UUID yang valid.'),
   amount: z.coerce.number().positive('Jumlah harus lebih dari 0.'),
+  date: DepositApplyDateSchema.optional(),
 });
 
 // Customer Deposit Refund / Offset

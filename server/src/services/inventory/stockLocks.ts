@@ -52,16 +52,14 @@
  *   target the payment and its credit (0) -> AR -> SI in id order, or PI in id order (1a) -> void.
  * - Payment refund: not yet (PR-8.P5): the vendor refund still updates AP before the PIs it reopens;
  *   target source payment (0) -> AR + SI in id order, or PI in id order -> number -> accounts.
- * - Supplier deposit apply: deposit (0) -> PI (1a) -> JV number -> accounts (services/depositSettlement.ts).
- * - Deposit apply / offset: not yet (Customer PR-8.D1b, offsets PR-8.D2): the Customer side takes the
- *   Payment -> invoices -> AR, the Supplier offset locks open PIs without ORDER BY; target deposit (0)
- *   -> AR -> SI in id order, or PI in id order (1a) -> number -> accounts, a FIFO offset locking every
- *   open invoice of the party dated on or before the offset first.
- * - Supplier deposit apply cancel: deposit (0) -> PI (1a) -> application claim -> journal void
+ * - Deposit apply: deposit (0) -> AR -> SI (Customer), or PI (1a) (Supplier) -> JV number -> accounts
  *   (services/depositSettlement.ts).
- * - Customer deposit apply / offset cancel: not yet (PR-8.D1b): the application row, then its
- *   journal void (deposit and AR accounts), then the invoice; target deposit (0) -> AR -> SI ->
- *   application claim -> journal void.
+ * - Deposit offset: not yet (PR-8.D2): the Customer offset takes the Payment -> invoices -> AR, the
+ *   Supplier offset locks open PIs without ORDER BY; target deposit (0) -> AR -> SI in id order, or PI
+ *   in id order (1a) -> number -> accounts, a FIFO offset locking every open invoice of the party
+ *   dated on or before the offset first.
+ * - Deposit apply / offset cancel: deposit (0) -> AR -> SI (Customer), or PI (1a) (Supplier) ->
+ *   application claim -> journal void (services/depositSettlement.ts).
  * - Deposit refund and its cancel: not yet (PR-8.D3a, refund as a Payment); target deposit (0) ->
  *   [cancel: the refund Payment (0, child)] -> number -> accounts.
  * - Sales return submit: AR -> SI -> items -> numbers -> accounts; its Customer credit is created

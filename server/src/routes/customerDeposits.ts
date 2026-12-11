@@ -9,9 +9,9 @@ import { getOpenFiscalYear } from '../utils/fiscalYear';
 import { validateBody } from '../utils/validate';
 import { ApplyCustomerDepositSchema, CancelReasonSchema, RefundCustomerDepositSchema } from '../utils/schemas';
 import { BusinessError, handleRouteError } from '../utils/errors';
-import { voidDepositApplicationJournalInTx } from '../services/depositApplicationCancel';
-import { cancelTrail, claimCancel } from '../utils/cancelClaim';
-import { assertPeriodOpen } from '../utils/periodGuard';
+import { applyDepositInTx, cancelApplicationInTx, depositRemaining } from '../services/depositSettlement';
+import { businessToday } from '../utils/businessDate';
+import { cancelTrail } from '../utils/cancelClaim';
 import { systemAccounts } from '../services/systemAccounts';
 import { setSalesInvoiceOutstandingInTx } from '../services/salesInvoiceStatus';
 import { cancelDepositPaymentInTx } from '../services/depositCancel';
@@ -157,8 +157,7 @@ router.get('/balance/:partyId', async (req, res) => {
         (sum, app) => sum.plus(new Decimal(app.appliedAmount.toString())),
         new Decimal(0)
       );
-      const refunded = new Decimal((d as any).refundedAmount?.toString() ?? '0');
-      const remaining = new Decimal(d.amount.toString()).minus(totalApplied).minus(refunded);
+      const remaining = depositRemaining({ ...d, applications: d.customerDepositApplications });
       return {
         id: d.id,
         paymentNumber: d.paymentNumber,
@@ -196,113 +195,20 @@ router.patch('/:id/cancel', requireCap('doc.cancel'), async (req: AuthRequest, r
   }
 });
 
-// POST /api/customer-deposits/apply — apply deposit to sales invoice
+// POST /api/customer-deposits/apply — apply deposit to sales invoice (services/depositSettlement.ts)
 router.post('/apply', async (req: AuthRequest, res) => {
   const body = validateBody(ApplyCustomerDepositSchema, req.body, res);
   if (!body) return;
 
   try {
-    const result = await prisma.$transaction(async (tx: Prisma.TransactionClient) => {
-      // Lock rows to prevent concurrent application
-      await tx.$queryRaw`SELECT id FROM payments WHERE id = ${body.depositPaymentId} FOR UPDATE`;
-      await tx.$queryRaw`SELECT id FROM sales_invoices WHERE id = ${body.salesInvoiceId} FOR UPDATE`;
-
-      const deposit = await tx.payment.findUnique({
-        where: { id: body.depositPaymentId },
-        include: { customerDepositApplications: { where: { isCancelled: false } } },
-      });
-      if (!deposit) throw new BusinessError('Deposit tidak ditemukan.');
-      if (deposit.paymentType !== 'CustomerDeposit') throw new BusinessError('Pembayaran bukan tipe Uang Muka Customer.');
-      if (deposit.status !== 'Submitted') throw new BusinessError('Deposit sudah dibatalkan.');
-
-      const invoice = await tx.salesInvoice.findUnique({
-        where: { id: body.salesInvoiceId },
-        include: { customer: true },
-      });
-      if (!invoice) throw new BusinessError('Invoice penjualan tidak ditemukan.');
-      if (invoice.status === 'Cancelled') throw new BusinessError('Invoice sudah dibatalkan.');
-      if (invoice.status === 'Paid') throw new BusinessError('Invoice sudah lunas.');
-
-      if (deposit.partyId !== invoice.partyId) {
-        throw new BusinessError('Deposit dan invoice harus dari customer yang sama.');
-      }
-
-      const totalApplied = deposit.customerDepositApplications.reduce(
-        (sum, app) => sum.plus(new Decimal(app.appliedAmount.toString())),
-        new Decimal(0)
-      );
-      const depositRemaining = new Decimal(deposit.amount.toString()).minus(totalApplied);
-      const invoiceOutstanding = new Decimal(invoice.outstanding.toString());
-      const applyAmount = new Decimal(body.amount);
-
-      if (applyAmount.gt(depositRemaining)) {
-        throw new BusinessError(`Sisa deposit hanya Rp ${depositRemaining.toFixed(2)}. Tidak cukup.`);
-      }
-      if (applyAmount.gt(invoiceOutstanding)) {
-        throw new BusinessError(`Sisa outstanding invoice hanya Rp ${invoiceOutstanding.toFixed(2)}.`);
-      }
-
-      const parsedDate = new Date();
-      const fiscalYear = await getOpenFiscalYear(tx, parsedDate);
-
-      const arAccount = await systemAccounts.getAccount('AR');
-      const depositAccount = await systemAccounts.getAccount('CUSTOMER_DEPOSIT');
-
-      const applyAmountNum = applyAmount.toNumber();
-
-      // Create journal: DR Uang Muka Pelanggan / CR Piutang Usaha
-      const jvNumber = await generateDocumentNumber(tx, 'JV', parsedDate, fiscalYear.id);
-      const journalEntry = await tx.journalEntry.create({
-        data: {
-          entryNumber: jvNumber,
-          date: parsedDate,
-          narration: `Aplikasi Uang Muka Pelanggan: ${deposit.paymentNumber} → ${invoice.invoiceNumber}`,
-          status: 'Submitted',
-          fiscalYearId: fiscalYear.id,
-          createdBy: req.user!.userId,
-          submittedAt: new Date(),
-          items: {
-            create: [
-              { accountId: depositAccount.id, partyId: invoice.partyId, debit: applyAmountNum, credit: 0, description: `Aplikasi UM Pelanggan: ${deposit.paymentNumber}` },
-              { accountId: arAccount.id, partyId: invoice.partyId, debit: 0, credit: applyAmountNum, description: `Aplikasi UM Pelanggan: ${deposit.paymentNumber}` },
-            ],
-          },
-        },
-      });
-
-      await tx.accountingLedgerEntry.createMany({
-        data: [
-          { date: parsedDate, accountId: depositAccount.id, partyId: invoice.partyId, debit: applyAmountNum, credit: 0, referenceType: 'JournalEntry', referenceId: journalEntry.id, description: `Aplikasi UM Pelanggan: ${deposit.paymentNumber}`, fiscalYearId: fiscalYear.id },
-          { date: parsedDate, accountId: arAccount.id, partyId: invoice.partyId, debit: 0, credit: applyAmountNum, referenceType: 'JournalEntry', referenceId: journalEntry.id, description: `Aplikasi UM Pelanggan: ${deposit.paymentNumber}`, fiscalYearId: fiscalYear.id },
-        ],
-      });
-
-      await updateAccountBalance(tx, depositAccount.id, applyAmountNum, 0);  // DR liability (reduce)
-      await updateAccountBalance(tx, arAccount.id, 0, applyAmountNum);       // CR AR (reduce)
-
-      // Update invoice outstanding
-      await setSalesInvoiceOutstandingInTx(tx, invoice.id, { delta: applyAmount.neg() });
-
-      // Update party balances
-      await tx.party.update({
-        where: { id: invoice.partyId },
-        data: { customerDepositBalance: { decrement: applyAmountNum } },
-      });
-      await recalcPartyOutstanding(tx, invoice.partyId);
-
-      // Create application record
-      const application = await tx.customerDepositApplication.create({
-        data: {
-          depositPaymentId: deposit.id,
-          salesInvoiceId: invoice.id,
-          appliedAmount: applyAmountNum,
-          journalEntryId: journalEntry.id,
-          createdBy: req.user!.userId,
-        },
-      });
-
-      return application;
-    }, { timeout: 15000 });
+    const result = await prisma.$transaction((tx: Prisma.TransactionClient) => applyDepositInTx(tx, {
+      side: 'CUSTOMER',
+      depositId: body.depositPaymentId,
+      invoiceId: body.salesInvoiceId,
+      amount: body.amount,
+      date: body.date ?? businessToday(),
+      userId: req.user!.userId,
+    }), { timeout: 15000 });
 
     return res.status(201).json(result);
   } catch (error: any) {
@@ -310,52 +216,16 @@ router.post('/apply', async (req: AuthRequest, res) => {
   }
 });
 
-// POST /api/customer-deposits/apply/:id/cancel — cancel deposit application
+// POST /api/customer-deposits/apply/:id/cancel — cancel deposit application (services/depositSettlement.ts)
 router.post('/apply/:id/cancel', requireCap('doc.cancel'), async (req: AuthRequest, res) => {
   const body = validateBody(CancelReasonSchema, req.body ?? {}, res);
   if (!body) return;
   try {
-    const result = await prisma.$transaction(async (tx: Prisma.TransactionClient) => {
-      const applicationId = req.params.id as string;
-      // Row lock: a second concurrent cancel waits here, then sees isCancelled.
-      await tx.$queryRaw`SELECT id FROM customer_deposit_applications WHERE id = ${applicationId} FOR UPDATE`;
-      const application = await tx.customerDepositApplication.findUnique({
-        where: { id: applicationId },
-        include: {
-          depositPayment: true,
-          salesInvoice: { include: { customer: true } },
-          journalEntry: { include: { items: true } },
-        },
-      });
-      if (!application) throw new BusinessError('Aplikasi uang muka tidak ditemukan.');
-      if (application.isCancelled) throw new BusinessError('Aplikasi sudah dibatalkan.');
-      await claimCancel(tx.customerDepositApplication, application.id, { isCancelled: true, cancelledAt: new Date() });
-
-      const applyAmount = new Decimal(application.appliedAmount.toString());
-      const applyAmountNum = applyAmount.toNumber();
-
-      // Void the application journal; rejected when its fiscal year (the apply date's) is closed,
-      // or when it was already cancelled (the old Journal menu already reversed the deposit balance).
-      // Legacy applications without a journal are checked against the apply date's year.
-      if (application.journalEntry) {
-        await voidDepositApplicationJournalInTx(tx, application.journalEntry, cancelTrail(req.user!.userId, body.reason));
-      } else {
-        await assertPeriodOpen(tx, { date: application.appliedAt }, 'uang muka');
-      }
-
-      // Restore invoice outstanding (read again under its row lock, not from the include above)
-      const invoice = application.salesInvoice;
-      await setSalesInvoiceOutstandingInTx(tx, invoice.id, { delta: applyAmount });
-
-      // Restore party balances
-      await tx.party.update({
-        where: { id: invoice.partyId },
-        data: { customerDepositBalance: { increment: applyAmountNum } },
-      });
-      await recalcPartyOutstanding(tx, invoice.partyId);
-
-      return { id: application.id, status: 'Cancelled' };
-    }, { timeout: 15000 });
+    const result = await prisma.$transaction((tx: Prisma.TransactionClient) => cancelApplicationInTx(tx, {
+      side: 'CUSTOMER',
+      applicationId: req.params.id as string,
+      trail: cancelTrail(req.user!.userId, body.reason),
+    }), { timeout: 15000 });
 
     return res.json(result);
   } catch (error: any) {
@@ -385,12 +255,7 @@ router.post('/:id/refund', async (req: AuthRequest, res) => {
       if (deposit.paymentType !== 'CustomerDeposit') throw new BusinessError('Bukan tipe uang muka customer.');
       if (deposit.status !== 'Submitted') throw new BusinessError('Uang muka sudah dibatalkan.');
 
-      const totalApplied = deposit.customerDepositApplications.reduce(
-        (sum, app) => sum.plus(new Decimal(app.appliedAmount.toString())),
-        new Decimal(0),
-      );
-      const alreadyRefunded = new Decimal(deposit.refundedAmount.toString());
-      const remaining = new Decimal(deposit.amount.toString()).minus(totalApplied).minus(alreadyRefunded);
+      const remaining = depositRemaining({ ...deposit, applications: deposit.customerDepositApplications });
 
       const offsetReq = new Decimal(body.offsetAmount);
       const cashReq = new Decimal(body.cashAmount);
