@@ -7,7 +7,7 @@ import rateLimit from 'express-rate-limit';
 import path from 'path';
 import { authMiddleware, requireAnyPerm, requirePerm, requireWrite } from './middleware/auth';
 import { auditTrailMiddleware } from './middleware/auditTrail';
-import { idempotencyMiddleware, releaseOrphanedClaims } from './middleware/idempotency';
+import { drainPendingSettles, idempotencyMiddleware, releaseOrphanedClaims } from './middleware/idempotency';
 import { responseLanguage } from './middleware/responseLanguage';
 import { logger } from './lib/logger';
 
@@ -344,9 +344,8 @@ app.use((err: any, req: express.Request, res: express.Response, _next: express.N
 
 // Process Handlers
 process.on('unhandledRejection', (reason) => logger.error({ reason }, 'Unhandled rejection'));
-process.on('SIGTERM', () => { logger.info('SIGTERM received, shutting down'); process.exit(0); });
 
-app.listen(port, () => {
+const httpServer = app.listen(port, () => {
   logger.info(`Server running at http://localhost:${port}`);
   systemAccounts.validateStartup().catch((err) => {
     logger.error({ err }, 'System account mapping validation failed');
@@ -371,3 +370,24 @@ app.listen(port, () => {
   // All background jobs go through the central scheduler; Postgres advisory locks let only one replica run each tick.
   startScheduler();
 });
+
+/** How long shutdown waits for running requests, then again for their idempotency claims to settle. */
+const SHUTDOWN_GRACE_MS = 8_000;
+let shuttingDown = false;
+
+// Stop taking requests and let the running ones finish, so a posting that committed also settles its
+// Idempotency-Key claim (E7-R3) instead of being left inflight and then abandoned by the next boot.
+function shutdown(signal: NodeJS.Signals) {
+  if (shuttingDown) return;
+  shuttingDown = true;
+  logger.info({ signal }, 'Shutting down');
+  const closed = new Promise<void>((resolve) => { httpServer.close(() => resolve()); });
+  httpServer.closeIdleConnections();
+  const grace = new Promise<void>((resolve) => { setTimeout(resolve, SHUTDOWN_GRACE_MS).unref(); });
+  Promise.race([closed, grace])
+    .then(() => drainPendingSettles(SHUTDOWN_GRACE_MS))
+    .catch((err) => logger.error({ err }, 'Graceful shutdown failed'))
+    .finally(() => process.exit(0));
+}
+process.on('SIGTERM', shutdown);
+process.on('SIGINT', shutdown);

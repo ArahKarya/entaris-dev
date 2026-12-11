@@ -17,8 +17,8 @@ vi.mock('../../lib/prisma', () => ({
 vi.mock('../../lib/logger', () => ({ logger: { info: m.info, warn: m.warn, error: m.error } }));
 
 import {
-  IDEMPOTENCY_IN_FLIGHT, IDEMPOTENCY_KEY_INVALID, IDEMPOTENCY_KEY_REUSED, MAX_STORED_BODY_BYTES,
-  apiPath, idempotencyMiddleware, isPostingRoute, purgeExpiredIdempotencyKeys, releaseOrphanedClaims, requestHash, storedBody,
+  IDEMPOTENCY_IN_FLIGHT, IDEMPOTENCY_KEY_INVALID, IDEMPOTENCY_KEY_REUSED, IDEMPOTENCY_NEEDS_CHECK, MAX_STORED_BODY_BYTES,
+  apiPath, drainPendingSettles, idempotencyMiddleware, isPostingRoute, purgeExpiredIdempotencyKeys, releaseOrphanedClaims, requestHash, storedBody,
 } from '../idempotency';
 
 function fakeRes() {
@@ -224,22 +224,52 @@ describe('idempotencyMiddleware', () => {
     expect(sent[0]).toMatchObject({ status: 409, body: { code: IDEMPOTENCY_IN_FLIGHT } });
   });
 
-  it('takes over an abandoned claim with the same body', async () => {
+  it('never runs the handler again for an abandoned claim (it may have committed): 409 NEEDS_CHECK', async () => {
     m.createMany.mockResolvedValue({ count: 0 });
     m.findUnique.mockResolvedValue(row({ status: 'abandoned', responseStatus: null, responseBody: null }));
-    const { res } = fakeRes();
+    const { res, sent } = fakeRes();
     const next = await run(fakeReq({ key: 'key-1' }), res);
-    expect(next).toHaveBeenCalledOnce();
-    expect(m.updateMany.mock.calls[0][0].where).toEqual({ id: 'k1', status: 'abandoned' });
+    expect(next).not.toHaveBeenCalled();
+    expect(sent).toEqual([{ status: 409, body: expect.objectContaining({ code: IDEMPOTENCY_NEEDS_CHECK }) }]);
+    expect(m.updateMany).not.toHaveBeenCalled();
   });
 
-  it('answers 409 when another request took the abandoned claim first', async () => {
-    m.createMany.mockResolvedValue({ count: 0 });
-    m.findUnique.mockResolvedValue(row({ status: 'abandoned' }));
-    m.updateMany.mockResolvedValue({ count: 0 });
+  it('a body that cannot be stored (BigInt) still lets the error handler answer 500 and releases the claim', async () => {
     const { res, sent } = fakeRes();
     await run(fakeReq({ key: 'key-1' }), res);
-    expect(sent[0]).toMatchObject({ status: 409 });
+    res.status(201);
+    expect(() => res.json({ id: 'p1', count: 1n })).toThrow(TypeError);
+    // The global error handler's answer goes through the same wrapper and is not dropped.
+    res.status(500).json({ error: 'Terjadi kesalahan pada server.' });
+    await flush();
+    expect(sent).toEqual([{ status: 500, body: { error: 'Terjadi kesalahan pada server.' } }]);
+    expect(m.deleteMany).toHaveBeenCalledWith({ where: { id: expect.any(String) } });
+    expect(m.update).not.toHaveBeenCalled();
+  });
+
+  it('shutdown waits for a settle still running', async () => {
+    let finish!: () => void;
+    m.update.mockReturnValue(new Promise((r) => { finish = () => r({}); }));
+    const { res, sent } = fakeRes();
+    await run(fakeReq({ key: 'key-1' }), res);
+    res.status(201).json({ id: 'p1' });
+    let drained = false;
+    const drain = drainPendingSettles(5_000).then(() => { drained = true; });
+    await flush();
+    expect(drained).toBe(false);
+    finish();
+    await drain;
+    expect(drained).toBe(true);
+    await flush();
+    expect(sent).toEqual([{ status: 201, body: { id: 'p1' } }]);
+  });
+
+  it('shutdown stops waiting after the timeout', async () => {
+    m.update.mockReturnValue(new Promise(() => {}));
+    const { res } = fakeRes();
+    await run(fakeReq({ key: 'key-1' }), res);
+    res.status(201).json({ id: 'p1' });
+    await expect(drainPendingSettles(10)).resolves.toBeUndefined();
   });
 });
 

@@ -13,13 +13,17 @@ import { redactSecrets } from '../utils/redact';
 // still runs gets 409, the same key with another body or route 422. A 4xx/5xx deletes the claim so
 // the corrected form can be sent again with its key. The server runs as one instance, so a claim
 // still inflight from before this process started was cut off by a restart: boot marks it
-// abandoned and the next request with that key and body runs again.
+// abandoned. The cut may have come after the handler committed and before the claim was settled,
+// so an abandoned claim never runs the handler again: it answers 409 IDEMPOTENCY_NEEDS_CHECK and
+// the caller checks the data first (a reopened form sends a new key; AIRA's resolve-check
+// `belum_tercatat` deletes the claim). Shutdown drains pending settles to keep that window small.
 // Mounted after auditTrailMiddleware: a replay sets res.locals.idempotentReplay so it is not audited twice.
 
 export const IDEMPOTENCY_HEADER = 'idempotency-key';
 export const IDEMPOTENCY_KEY_INVALID = 'IDEMPOTENCY_KEY_INVALID';
 export const IDEMPOTENCY_IN_FLIGHT = 'IDEMPOTENCY_IN_FLIGHT';
 export const IDEMPOTENCY_KEY_REUSED = 'IDEMPOTENCY_KEY_REUSED';
+export const IDEMPOTENCY_NEEDS_CHECK = 'IDEMPOTENCY_NEEDS_CHECK';
 
 /** Stored response bodies above this size keep only the document id (replayed in that compact form). */
 export const MAX_STORED_BODY_BYTES = 64 * 1024;
@@ -110,6 +114,7 @@ type Claim =
   | { kind: 'claimed'; id: string }
   | { kind: 'replay'; status: number; body: unknown }
   | { kind: 'inflight' }
+  | { kind: 'needsCheck' }
   | { kind: 'mismatch' };
 
 interface ClaimInput { userId: string; key: string; method: string; path: string; hash: string }
@@ -132,18 +137,26 @@ async function claim(input: ClaimInput): Promise<Claim> {
   if (!existing) return { kind: 'inflight' };
   if (existing.requestHash !== input.hash || existing.method !== input.method || existing.path !== input.path) return { kind: 'mismatch' };
   if (existing.status === 'done') return { kind: 'replay', status: existing.responseStatus ?? 200, body: existing.responseBody };
-  if (existing.status === 'abandoned') {
-    const retaken = await prisma.idempotencyKey.updateMany({
-      where: { id: existing.id, status: 'abandoned' },
-      data: { status: 'inflight', createdAt: now, responseStatus: null, responseBody: Prisma.DbNull },
-    });
-    if (retaken.count === 1) return { kind: 'claimed', id: existing.id };
-  }
+  // Cut off by a restart, possibly after its handler committed: never run it a second time.
+  if (existing.status === 'abandoned') return { kind: 'needsCheck' };
   return { kind: 'inflight' };
 }
 
+/** Settles still running, so shutdown can wait for them (see drainPendingSettles). */
+const pendingSettles = new Set<Promise<void>>();
+
 /** Settles a claim from the response: 2xx stores it for replay, anything else releases the key. */
 async function settle(id: string, status: number, body: Prisma.InputJsonValue | null, route: string): Promise<void> {
+  const pending = settleClaim(id, status, body, route);
+  pendingSettles.add(pending);
+  try {
+    await pending;
+  } finally {
+    pendingSettles.delete(pending);
+  }
+}
+
+async function settleClaim(id: string, status: number, body: Prisma.InputJsonValue | null, route: string): Promise<void> {
   try {
     if (status >= 200 && status < 300) {
       await prisma.idempotencyKey.update({
@@ -154,7 +167,7 @@ async function settle(id: string, status: number, body: Prisma.InputJsonValue | 
       await prisma.idempotencyKey.deleteMany({ where: { id } });
     }
   } catch (err) {
-    // The claim stays inflight: retries get 409 until a restart releases it, never a second posting now.
+    // The claim stays inflight: retries get 409, and after a restart 409 NEEDS_CHECK, never a second posting.
     logger.error({ err, claimId: id, route, status }, 'Idempotency claim could not be settled');
   }
 }
@@ -191,6 +204,10 @@ export const idempotencyMiddleware = async (req: AuthRequest, res: Response, nex
   if (result.kind === 'inflight') {
     return res.status(409).json({ error: 'Permintaan yang sama masih diproses. Tunggu sebentar lalu muat ulang data.', code: IDEMPOTENCY_IN_FLIGHT });
   }
+  if (result.kind === 'needsCheck') {
+    logger.warn({ route, userId: user.userId, requestId: res.locals.requestId }, 'Idempotency claim abandoned by a restart; not run again');
+    return res.status(409).json({ error: 'Permintaan dengan key ini terputus sebelum selesai dan mungkin sudah tercatat. Muat ulang data dan periksa sebelum mengirim lagi.', code: IDEMPOTENCY_NEEDS_CHECK });
+  }
   if (result.kind === 'replay') {
     res.locals.idempotentReplay = true;
     res.setHeader('Idempotent-Replayed', 'true');
@@ -209,9 +226,11 @@ export const idempotencyMiddleware = async (req: AuthRequest, res: Response, nex
       logger.warn({ route, requestId: res.locals.requestId }, 'Extra res.json after the idempotent response was held; ignored');
       return res;
     }
-    settled = true;
     const status = res.statusCode;
+    // Serialised before the response is marked held: a body that cannot be stored (BigInt, a cycle)
+    // throws here and the error handler's 500 still goes through this wrapper and releases the claim.
     const kept = status >= 200 && status < 300 ? storedBody(body) : null;
+    settled = true;
     // Held until the claim is settled, so a client that saw this response replays it on retry.
     void settle(claimId, status, kept, route).then(() => {
       res.statusCode = status;
@@ -229,8 +248,21 @@ export const idempotencyMiddleware = async (req: AuthRequest, res: Response, nex
 };
 
 /**
+ * Shutdown: waits up to timeoutMs for claims still being settled, so a request whose handler
+ * already committed is not left inflight (and then abandoned) by the exit.
+ */
+export async function drainPendingSettles(timeoutMs: number): Promise<void> {
+  if (pendingSettles.size === 0) return;
+  let timer: NodeJS.Timeout | undefined;
+  const timeout = new Promise<void>((resolve) => { timer = setTimeout(resolve, timeoutMs); });
+  await Promise.race([Promise.allSettled([...pendingSettles]).then(() => undefined), timeout]);
+  clearTimeout(timer);
+}
+
+/**
  * Boot: claims still inflight from before this process started belong to a request a restart cut
- * off. Marks them abandoned so the next request with that key runs again instead of 409 forever.
+ * off, perhaps after its handler committed. Marks them abandoned: a retry with that key gets
+ * 409 IDEMPOTENCY_NEEDS_CHECK instead of the plain inflight 409, and never runs the handler again.
  */
 export async function releaseOrphanedClaims(processStartedAt: Date): Promise<number> {
   const { count } = await prisma.idempotencyKey.updateMany({

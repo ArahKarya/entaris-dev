@@ -84,6 +84,7 @@ export const SYSTEM_MESSAGES: MessageDictionary = {
   "Idempotency-Key tidak valid: 1-200 karakter huruf, angka, titik dua, titik, garis bawah, atau tanda hubung.": "Invalid Idempotency-Key: 1-200 characters of letters, digits, colon, dot, underscore or hyphen.",
   "Idempotency-Key ini sudah dipakai untuk permintaan lain. Buka ulang form lalu kirim lagi.": "This Idempotency-Key was already used for another request. Reopen the form and send it again.",
   "Permintaan yang sama masih diproses. Tunggu sebentar lalu muat ulang data.": "The same request is still being processed. Wait a moment, then reload the data.",
+  "Permintaan dengan key ini terputus sebelum selesai dan mungkin sudah tercatat. Muat ulang data dan periksa sebelum mengirim lagi.": "The request with this key was cut off before it finished and may already be recorded. Reload the data and check before sending again.",
   // end idempotency (E7-R3)
   // backup (E7-R12): safety backups before restore/reset, all-or-nothing restore, upload limits
   "Ukuran file backup melebihi 500 MB.": "The backup file is larger than 500 MB.",

@@ -54,7 +54,7 @@ vi.mock('../../lib/prisma', async () => {
 import { logger } from '../../lib/logger';
 import { auditTrailMiddleware } from '../../middleware/auditTrail';
 import {
-  IDEMPOTENCY_IN_FLIGHT, IDEMPOTENCY_KEY_REUSED, idempotencyMiddleware, releaseOrphanedClaims,
+  IDEMPOTENCY_IN_FLIGHT, IDEMPOTENCY_KEY_REUSED, IDEMPOTENCY_NEEDS_CHECK, idempotencyMiddleware, releaseOrphanedClaims,
 } from '../../middleware/idempotency';
 import type { AuthRequest } from '../../middleware/auth';
 import paymentsRouter from '../../routes/payments';
@@ -63,6 +63,7 @@ import { systemAccounts } from '../../services/systemAccounts';
 import { wipeDemoData } from '../../services/demoData/wipe';
 import { createFiscalYear } from '../helpers/periodFixture';
 import { purgeAuditRows } from '../helpers/auditPurge';
+import { glBalance } from '../helpers/salesFlowFixture';
 
 const hasDb = !!process.env.DATABASE_URL;
 const d = hasDb ? describe : describe.skip;
@@ -183,6 +184,7 @@ d('Idempotency-Key on POST /payments (E7-R3 acceptance, rollback)', () => {
       const before = await tx.salesInvoice.findUniqueOrThrow({ where: { id: invoice.id }, select: { outstanding: true } });
       expect(before.outstanding.toFixed(2)).toBe('30000000.00');
 
+      const cashBefore = await glBalance(tx, cash.id);
       const body = { date: `${Y}-03-10`, partyId: customer.id, paymentType: 'Receive', accountId: cash.id, amount: 25 * JT };
       const key = newKey();
       const first = await post('/payments', body, key);
@@ -222,6 +224,19 @@ d('Idempotency-Key on POST /payments (E7-R3 acceptance, rollback)', () => {
       expect(await tx.payment.count({ where: { partyId: customer.id } })).toBe(2);
       const paidDown = await tx.salesInvoice.findUniqueOrThrow({ where: { id: invoice.id }, select: { outstanding: true } });
       expect(paidDown.outstanding.toFixed(2)).toBe('4000000.00');
+
+      // The GL took 25 + 1 jt, not 51: each payment journal is balanced and the cash account moved once per payment.
+      const paid = await tx.payment.findMany({ where: { partyId: customer.id } });
+      expect(paid.every((p) => p.journalEntryId)).toBe(true);
+      for (const p of paid) {
+        const sum = await tx.accountingLedgerEntry.aggregate({
+          where: { referenceType: 'JournalEntry', referenceId: p.journalEntryId!, isCancelled: false },
+          _sum: { debit: true, credit: true },
+        });
+        expect(sum._sum.debit?.toFixed(2), `journal of ${p.paymentNumber}`).toBe(p.amount.toFixed(2));
+        expect(sum._sum.credit?.toFixed(2), `journal of ${p.paymentNumber}`).toBe(p.amount.toFixed(2));
+      }
+      expect((await glBalance(tx, cash.id)).minus(cashBefore).toFixed(2)).toBe('26000000.00');
     });
   });
 
@@ -322,7 +337,7 @@ d('Idempotency-Key middleware (committed, stub routes)', () => {
     expect(bigReplay).toMatchObject({ status: 201, replayed: true, body: { id: big.body.id, truncated: true } });
   });
 
-  it('boot releases inflight claims created before the process started; newer ones still answer 409', async () => {
+  it('boot marks inflight claims from before the process started abandoned; a retry is not run again (NEEDS_CHECK)', async () => {
     const startedAt = new Date();
     const oldKey = newKey();
     const newKeyValue = newKey();
@@ -335,10 +350,16 @@ d('Idempotency-Key middleware (committed, stub routes)', () => {
     expect((await real().idempotencyKey.findUniqueOrThrow({ where: { userId_key: { userId: adminId, key: oldKey } } })).status).toBe('abandoned');
     expect((await real().idempotencyKey.findUniqueOrThrow({ where: { userId_key: { userId: adminId, key: newKeyValue } } })).status).toBe('inflight');
 
+    // The cut-off request may have committed before its claim was settled: the handler must not run again.
+    const runsBefore = stub.runs;
     const retried = await post('/it2326/echo', { note: 'boot' }, oldKey);
-    expect(retried.status).toBe(201);
-    expect(retried.replayed).toBe(false);
+    expect(retried.status).toBe(409);
+    expect(retried.body.code).toBe(IDEMPOTENCY_NEEDS_CHECK);
+    expect(stub.runs).toBe(runsBefore);
+    expect((await real().idempotencyKey.findUniqueOrThrow({ where: { userId_key: { userId: adminId, key: oldKey } } })).status).toBe('abandoned');
     const blocked = await post('/it2326/echo', { note: 'boot' }, newKeyValue);
     expect(blocked.status).toBe(409);
+    expect(blocked.body.code).toBe(IDEMPOTENCY_IN_FLIGHT);
+    expect(stub.runs).toBe(runsBefore);
   });
 });
