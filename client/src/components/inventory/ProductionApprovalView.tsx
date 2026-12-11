@@ -1,12 +1,13 @@
 /** Queue summary strip around the shared <ApprovalPanel/>; counts reuse its cached responses. */
-import type { ReactNode } from 'react';
+import { useMemo, type ReactNode } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
 import { Clock3, Hourglass, RotateCcw } from 'lucide-react';
-import { cap } from '@/lib/permissions';
 import { formatNumber } from '@/lib/format';
 import { cn } from '@/lib/utils';
+import { decisionAccess, decisionViewer, showsDecisionButtons } from '@/components/approvals/decision-access';
 import {
+  APPROVAL_PAGE_CAP,
   approvalRequestsKey,
   fetchApprovalRequests,
   formatQueueCount,
@@ -63,7 +64,12 @@ export function ProductionApprovalView({ children }: { children: ReactNode }) {
   const revision = useQueue('NeedsRevision');
   const pendingRows = pending.data ?? [];
   const oldest = oldestWaitingDays(pendingRows);
-  const decider = cap('approval.decide');
+  const viewer = useMemo(() => decisionViewer(), []);
+  const decider = viewer.mayDecide;
+  // A decider counts what they can decide: not their own requests (unless super-admin, with a
+  // reason) nor those waiting for another role (E7-R2). The cap marker follows the unfiltered page.
+  const awaiting = decider ? pendingRows.filter((r) => showsDecisionButtons(decisionAccess(r, viewer))).length : pendingRows.length;
+  const awaitingLabel = pendingRows.length >= APPROVAL_PAGE_CAP ? formatQueueCount(APPROVAL_PAGE_CAP) : formatQueueCount(awaiting);
 
   return (
     <div className="space-y-4">
@@ -74,8 +80,8 @@ export function ProductionApprovalView({ children }: { children: ReactNode }) {
         <Metric
           icon={Hourglass}
           label={decider ? t('productionQueue.awaitingDecision') : t('productionQueue.yourPending')}
-          value={pending.data ? formatQueueCount(pendingRows.length) : '—'}
-          tone={pendingRows.length > 0 ? 'warning' : undefined}
+          value={pending.data ? awaitingLabel : '—'}
+          tone={awaiting > 0 ? 'warning' : undefined}
         />
         <Metric
           icon={RotateCcw}

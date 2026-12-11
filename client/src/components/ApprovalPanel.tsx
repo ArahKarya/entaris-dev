@@ -5,9 +5,9 @@ import { toast } from 'sonner';
 import { useTranslation } from 'react-i18next';
 import api from '../lib/api';
 import { cn } from '../lib/utils';
-import { cap } from '../lib/permissions';
 import { ApprovalDetailDialog } from './approvals/ApprovalDetailDialog';
 import { fmtDate, fmtNum, approvalTypeLabel, approvalLabels, isAiToolApproval, isEditApprovalType } from './approvals/approval-utils';
+import { decisionAccess, decisionViewer, SELF_DECISION_REASON_MIN, type DecisionAccess } from './approvals/decision-access';
 import { Button } from '@/components/ui/button';
 import { ConfirmDialog, LoadingState, StatusBadge } from '@/components/shared';
 
@@ -21,6 +21,8 @@ export interface ApprovalRequest {
   payload?: any;
   notes: string | null;
   requestedBy: string;
+  /** Role that decides the request, recorded when it was made (null: the active rule decides). */
+  requiredRole?: string | null;
   requester: { fullName: string; role: string };
   approver?: { fullName: string } | null;
   rejecter?: { fullName: string } | null;
@@ -43,22 +45,25 @@ interface Props {
 }
 
 /**
- * Reusable approval panel. Decisions need cap approval.decide; the requester can
- * edit and resubmit a request that needs revision.
+ * Reusable approval panel. Decisions need the approvals edit right and approval.decide, and never
+ * show on one's own request (a super-admin decides it with a reason) or on a request waiting for
+ * another role (E7-R2, decision-access.ts); the requester can edit and resubmit a request that needs
+ * revision.
  */
 export default function ApprovalPanel({ documentType, onResubmit, resubmitTypes, onViewDocument, focusRequestId, onFocusHandled }: Props) {
   const { t } = useTranslation('approvals');
   const qc = useQueryClient();
-  const isAdmin = cap('approval.decide');
-  const currentUserId = useMemo(() => {
-    try { return JSON.parse(localStorage.getItem('user') || 'null')?.id ?? null; } catch { return null; }
-  }, []);
+  const viewer = useMemo(() => decisionViewer(), []);
+  const currentUserId = viewer.userId;
+  const accessOf = (req: ApprovalRequest): DecisionAccess => decisionAccess(req, viewer);
+  const isSelf = (req: ApprovalRequest | null): boolean => !!req && accessOf(req).kind === 'selfWithReason';
 
   const [status, setStatus] = useState<StatusKey>('Pending');
   const resubmitFor = (req: ApprovalRequest | null) =>
     req && (!resubmitTypes || resubmitTypes.includes(req.documentType)) ? onResubmit : undefined;
   const [detailReq, setDetailReq] = useState<ApprovalRequest | null>(null);
-  const [reasonModal, setReasonModal] = useState<{ mode: 'reject' | 'revision'; id: string } | null>(null);
+  // `self`: a super-admin deciding their own request; the reason is required and approving asks for it too.
+  const [reasonModal, setReasonModal] = useState<{ mode: 'approve' | 'reject' | 'revision'; id: string; self: boolean } | null>(null);
 
   // Detail pendukung dialog: STT sumber per baris + lampiran pengajuan & STT.
   const { data: detailCtx, isLoading: detailCtxLoading } = useQuery<any>({
@@ -159,7 +164,8 @@ export default function ApprovalPanel({ documentType, onResubmit, resubmitTypes,
 
   const submitReason = (txt: string) => {
     if (!reasonModal) return;
-    if (reasonModal.mode === 'reject') rejectMut.mutate({ id: reasonModal.id, notes: txt });
+    if (reasonModal.mode === 'approve') approveMut.mutate({ id: reasonModal.id, notes: txt });
+    else if (reasonModal.mode === 'reject') rejectMut.mutate({ id: reasonModal.id, notes: txt });
     else revisionMut.mutate({ id: reasonModal.id, notes: txt });
     setReasonModal(null); setDetailReq(null);
   };
@@ -206,6 +212,8 @@ export default function ApprovalPanel({ documentType, onResubmit, resubmitTypes,
             const ownNeedsRevision = req.status === 'NeedsRevision' && req.requestedBy === currentUserId;
             const docLabel = approvalTypeLabel(req.documentType);
             const isAi = isAiToolApproval(req.documentType);
+            const access = req.status === 'Pending' ? accessOf(req) : null;
+            const self = access?.kind === 'selfWithReason';
             return (
               <li key={req.id} className="flex flex-col gap-3 p-4 sm:flex-row sm:items-start">
                 <div className="min-w-0 flex-1 space-y-1">
@@ -233,6 +241,10 @@ export default function ApprovalPanel({ documentType, onResubmit, resubmitTypes,
                   <p className="text-xs text-muted-foreground">
                     {t('panel.requestedBy', { name: req.requester.fullName, role: req.requester.role })} · <span className="num">{fmtDate(req.createdAt)}</span>
                   </p>
+                  {access?.kind === 'own' && <p className="text-xs text-muted-foreground">{t('panel.decision.own')}</p>}
+                  {access?.kind === 'otherRole' && (
+                    <p className="text-xs text-muted-foreground">{t('panel.decision.otherRole', { role: access.requiredRole })}</p>
+                  )}
                   {/* Reason (reject / revision) */}
                   {(req.status === 'Rejected' || req.status === 'NeedsRevision') && req.notes && (
                     <p className="mt-1.5 rounded-md border border-warning/30 bg-warning-subtle px-2.5 py-1.5 text-xs text-warning-text">
@@ -244,20 +256,25 @@ export default function ApprovalPanel({ documentType, onResubmit, resubmitTypes,
                   <Button size="sm" variant="outline" onClick={() => setDetailReq(req)} aria-label={t('panel.detailAria', { type: docLabel })}>
                     <Eye aria-hidden /> {t('actions.detail')}
                   </Button>
-                  {isAdmin && req.status === 'Pending' && (
+                  {(access?.kind === 'decide' || self) && (
                     <>
-                      <Button size="sm" onClick={() => approveMut.mutate(req.id)} disabled={busy} loading={approveMut.isPending && approveMut.variables === req.id}>
+                      <Button
+                        size="sm"
+                        onClick={() => (self ? setReasonModal({ mode: 'approve', id: req.id, self }) : approveMut.mutate(req.id))}
+                        disabled={busy}
+                        loading={approveMut.isPending && approveMut.variables === req.id}
+                      >
                         {!(approveMut.isPending && approveMut.variables === req.id) && <Check aria-hidden />} {t('actions.approve')}
                       </Button>
                       {!isEditApprovalType(req.documentType) && !isAi && (
-                        <Button size="sm" variant="outline" onClick={() => setReasonModal({ mode: 'revision', id: req.id })} disabled={busy}>
+                        <Button size="sm" variant="outline" onClick={() => setReasonModal({ mode: 'revision', id: req.id, self })} disabled={busy}>
                           <Pencil aria-hidden /> {t('actions.requestEdit')}
                         </Button>
                       )}
                       <Button
                         size="sm"
                         variant="outline"
-                        onClick={() => setReasonModal({ mode: 'reject', id: req.id })}
+                        onClick={() => setReasonModal({ mode: 'reject', id: req.id, self })}
                         disabled={busy}
                         className="text-danger-text hover:bg-danger-subtle"
                       >
@@ -282,22 +299,23 @@ export default function ApprovalPanel({ documentType, onResubmit, resubmitTypes,
         </ul>
       )}
 
-      {/* Reason dialog (Tolak / Minta Edit) — reason required, min 5 characters */}
+      {/* Reason dialog (Tolak / Minta Edit; Setuju on a super-admin's own request): reason required,
+          min 5 characters, or SELF_DECISION_REASON_MIN on one's own request (recorded in the audit trail). */}
       <ConfirmDialog
         open={reasonModal !== null}
         onOpenChange={(open) => !open && setReasonModal(null)}
         tone={reasonModal?.mode === 'reject' ? 'danger' : 'default'}
-        title={reasonModal?.mode === 'revision' ? t('panel.reasonDialog.revisionTitle') : t('panel.reasonDialog.rejectTitle')}
+        title={t(`panel.reasonDialog.${reasonModal?.mode ?? 'reject'}Title`)}
         description={
-          reasonModal?.mode === 'revision'
-            ? t('panel.reasonDialog.revisionDescription')
-            : t('panel.reasonDialog.rejectDescription')
+          reasonModal?.self
+            ? t('panel.reasonDialog.selfDescription', { min: SELF_DECISION_REASON_MIN })
+            : t(`panel.reasonDialog.${reasonModal?.mode ?? 'reject'}Description`)
         }
-        confirmLabel={reasonModal?.mode === 'revision' ? t('actions.requestEdit') : t('actions.reject')}
+        confirmLabel={reasonModal?.mode === 'approve' ? t('actions.approve') : reasonModal?.mode === 'revision' ? t('actions.requestEdit') : t('actions.reject')}
         requireReason={{
-          label: t('panel.reasonDialog.reasonLabel'),
-          minLength: 5,
-          placeholder: reasonModal?.mode === 'revision' ? t('panel.reasonDialog.revisionPlaceholder') : t('panel.reasonDialog.rejectPlaceholder'),
+          label: reasonModal?.self ? t('panel.reasonDialog.selfReasonLabel', { min: SELF_DECISION_REASON_MIN }) : t('panel.reasonDialog.reasonLabel'),
+          minLength: reasonModal?.self ? SELF_DECISION_REASON_MIN : 5,
+          placeholder: t(`panel.reasonDialog.${reasonModal?.mode ?? 'reject'}Placeholder`),
         }}
         loading={busy}
         onConfirm={(reason) => submitReason(reason ?? '')}
@@ -306,7 +324,7 @@ export default function ApprovalPanel({ documentType, onResubmit, resubmitTypes,
       <ApprovalDetailDialog
         request={detailReq}
         onClose={() => setDetailReq(null)}
-        isAdmin={isAdmin}
+        decision={detailReq?.status === 'Pending' ? accessOf(detailReq) : { kind: 'none' }}
         currentUserId={currentUserId}
         detailCtx={detailCtx}
         detailCtxLoading={detailCtxLoading}
@@ -317,8 +335,8 @@ export default function ApprovalPanel({ documentType, onResubmit, resubmitTypes,
         itemUnit={itemUnit}
         onResubmit={resubmitFor(detailReq)}
         onViewDocument={onViewDocument}
-        onReject={(id) => setReasonModal({ mode: 'reject', id })}
-        onRevision={(id) => setReasonModal({ mode: 'revision', id })}
+        onReject={(id) => setReasonModal({ mode: 'reject', id, self: isSelf(detailReq) })}
+        onRevision={(id) => setReasonModal({ mode: 'revision', id, self: isSelf(detailReq) })}
         onApprove={(id, notes) => approveMut.mutate(notes ? { id, notes } : id)}
       />
     </div>

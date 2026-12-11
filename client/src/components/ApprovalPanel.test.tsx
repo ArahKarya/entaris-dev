@@ -1,9 +1,9 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { fireEvent, render, screen } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 
-const { get } = vi.hoisted(() => ({ get: vi.fn() }));
-vi.mock('@/lib/api', () => ({ default: { get, post: vi.fn(), put: vi.fn() } }));
+const { get, post } = vi.hoisted(() => ({ get: vi.fn(), post: vi.fn() }));
+vi.mock('@/lib/api', () => ({ default: { get, post, put: vi.fn() } }));
 
 import ApprovalPanel, { type ApprovalRequest } from './ApprovalPanel';
 
@@ -50,5 +50,63 @@ describe('ApprovalPanel resubmitTypes', () => {
     expect(buttons).toHaveLength(1);
     fireEvent.click(buttons[0]);
     expect(onResubmit).toHaveBeenCalledWith(expect.objectContaining({ id: 'req-ret' }));
+  });
+});
+
+// E7-R2: a decider never sees decision buttons on their own request nor on one that waits for another
+// role; a super-admin's own request asks for a reason of >= 10 characters, sent as the note.
+describe('ApprovalPanel decision buttons', () => {
+  const pending = (id: string, requestedBy: string, requiredRole: string | null = null): ApprovalRequest => ({
+    ...request(id, 'PurchaseOrder'),
+    status: 'Pending',
+    notes: null,
+    requestedBy,
+    requiredRole,
+  });
+
+  function stubUser(user: Record<string, unknown>) {
+    vi.stubGlobal('localStorage', { getItem: (k: string) => (k === 'user' ? JSON.stringify(user) : null), setItem: vi.fn(), removeItem: vi.fn() });
+  }
+
+  function renderPanel(rows: ApprovalRequest[]) {
+    get.mockImplementation(async (url: string) => ({ data: url === '/approvals/requests' ? rows : [] }));
+    post.mockReset();
+    post.mockResolvedValue({ data: {} });
+    const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    render(
+      <QueryClientProvider client={qc}>
+        <ApprovalPanel />
+      </QueryClientProvider>,
+    );
+  }
+
+  const decider = { id: 'u-acc', role: 'Accountant', permissions: { approvals: { view: true, edit: true } }, caps: ['approval.decide'] };
+
+  it('hides the buttons on the decider\'s own request and on one waiting for another role', async () => {
+    stubUser(decider);
+    renderPanel([pending('own', 'u-acc'), pending('dir', 'u-staff', 'Direktur'), pending('mine', 'u-staff', 'Accountant')]);
+    await screen.findByText('Pengajuan Anda: diputus oleh orang lain.');
+    expect(screen.getByText('Menunggu keputusan role Direktur.')).toBeInTheDocument();
+    expect(screen.getAllByRole('button', { name: /Setuju/ })).toHaveLength(1);
+    expect(screen.getAllByRole('button', { name: /Tolak/ })).toHaveLength(1);
+  });
+
+  it('shows no buttons without the approvals edit right', async () => {
+    stubUser({ ...decider, permissions: { approvals: { view: true, edit: false } } });
+    renderPanel([pending('a', 'u-staff')]);
+    await screen.findByText('Purchase Order');
+    expect(screen.queryByRole('button', { name: /Setuju/ })).not.toBeInTheDocument();
+  });
+
+  it('asks a super-admin for a reason before approving their own request', async () => {
+    stubUser({ id: 'u-admin', role: 'Admin', isSuperAdmin: true });
+    renderPanel([pending('own-po', 'u-admin')]);
+    fireEvent.click(await screen.findByRole('button', { name: /Setuju/ }));
+    expect(post).not.toHaveBeenCalled();
+    const reason = await screen.findByLabelText(/Alasan memutus pengajuan sendiri/);
+    fireEvent.change(reason, { target: { value: 'Belum ada penyetuju kedua' } });
+    // The confirm dialog renders last (portal), after the list button of the same name.
+    fireEvent.click(screen.getAllByRole('button', { name: /Setuju/ }).at(-1)!);
+    await waitFor(() => expect(post).toHaveBeenCalledWith('/approvals/requests/own-po/approve', { notes: 'Belum ada penyetuju kedua' }));
   });
 });

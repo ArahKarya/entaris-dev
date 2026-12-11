@@ -17,7 +17,12 @@
     "PaymentRequest": "Payment Request (Director stage)",
     "SalesInvoice": "Sales Invoice",
     "Payment": "Payment",
-    "JournalEntry": "General Journal"
+    "JournalEntry": "General Journal",
+    "PurchaseInvoiceRevisePrice": "Purchase Invoice Price Revision",
+    "PurchaseReturn": "Purchase Return",
+    "ProductionRunEdit": "Production Data Edit",
+    "DeliveryOrder": "Delivery Order",
+    "SalesReturn": "Sales Return"
   },
   "lookup": {
     "partyFallback": "(partner {{id}})",
@@ -69,7 +74,16 @@
       "rejectDescription": "The request is rejected for good. Staff must submit a new one to continue.",
       "reasonLabel": "Reason (min. 5 characters)",
       "revisionPlaceholder": "e.g. Wrong rate, correct it to match the PO",
-      "rejectPlaceholder": "e.g. Invalid supplier"
+      "rejectPlaceholder": "e.g. Invalid supplier",
+      "approveTitle": "Approve your own request",
+      "approveDescription": "The request is approved and its document is processed.",
+      "approvePlaceholder": "e.g. No second approver yet, the PO is urgent for production",
+      "selfDescription": "This is your own request. A reason of at least {{min}} characters is required and is recorded in the audit trail.",
+      "selfReasonLabel": "Reason for deciding your own request (min. {{min}} characters)"
+    },
+    "decision": {
+      "own": "Your request: someone else decides it.",
+      "otherRole": "Waiting for a decision by the {{role}} role."
     }
   },
   "detail": {
@@ -193,6 +207,12 @@
       "source": "Source:",
       "reason": "Reason:",
       "note": "Estimated values; recomputed from the source document when approved."
+    },
+    "selfDecision": {
+      "title": "Your own request",
+      "description": "Approving your own request requires a reason of at least {{min}} characters. The reason is recorded in the audit trail.",
+      "label": "Reason for approving your own request",
+      "placeholder": "Write a reason (min. {{min}} characters)"
     }
   },
   "aiTool": {
@@ -264,7 +284,7 @@
   },
   "page": {
     "title": "Approval",
-    "description": "Review document requests awaiting a decision and set the amount thresholds that require approval.",
+    "description": "Review document requests awaiting a decision and set which role decides high-value requests.",
     "addRule": "Add rule",
     "tabsLabel": "Approval view",
     "tabs": {
@@ -284,14 +304,15 @@
       "minAmountUnit": "(Rp)",
       "approverRole": "Approver role",
       "status": "Status",
-      "actions": "Actions"
+      "actions": "Actions",
+      "unusedType": "Unused: this type never creates a request."
     },
     "rowActionsLabel": "Actions for the {{type}} rule",
     "deleteRule": "Delete rule",
     "tableLabel": "Approval rules",
     "itemLabel": "rules",
     "emptyTitle": "No approval rules yet",
-    "emptyDescription": "Without rules, documents are processed right away without waiting for approval.",
+    "emptyDescription": "Without rules, requests are decided by anyone allowed to approve, and Purchase Orders are processed right away.",
     "emptyAction": "Add rule",
     "deleteDialog": {
       "title": "Delete approval rule",
@@ -300,12 +321,17 @@
     },
     "form": {
       "title": "Add approval rule",
-      "description": "Documents with an amount at or above this threshold must be approved before they are processed.",
+      "description": "Requests with an amount at or above this threshold can only be decided by the chosen role. Purchase Orders with that amount must also be approved before they are processed.",
       "documentType": "Document type",
       "minAmount": "Min. amount (Rp)",
       "minAmountPlaceholder": "e.g. 10000000",
       "minAmountError": "Enter a minimum amount (0 or more).",
-      "requiredRole": "Required role"
+      "requiredRole": "Required role",
+      "requiredRoleHint": "The role chosen when a request is made stays in force, even if the rule changes later.",
+      "requiredRolePlaceholder": "Choose a role",
+      "requiredRoleError": "Choose the approver role.",
+      "rolesLoading": "Loading roles…",
+      "rolesLoadError": "The role list could not be loaded. Try opening this form again."
     }
   },
   "revisePreview": {

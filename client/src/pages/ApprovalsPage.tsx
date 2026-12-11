@@ -48,12 +48,21 @@ type Tab = 'requests' | 'rules';
 
 const TAB_PARAM = 'tab';
 
-/** Document types a rule can target (API values); labels live in `approvals:ruleDocTypes.*`. */
-const DOC_TYPES = ['PurchaseInvoice', 'ProductionRun', 'PurchaseOrder', 'PaymentRequest', 'SalesInvoice', 'Payment', 'JournalEntry'] as const;
-type RuleDocType = (typeof DOC_TYPES)[number];
-const isRuleDocType = (value: string): value is RuleDocType => (DOC_TYPES as readonly string[]).includes(value);
-
-const ROLES = ['Admin', 'Accountant'];
+/**
+ * Document types a rule can target (owner decision #27), the same list as the server's
+ * APPROVAL_RULE_DOCUMENT_TYPES (utils/approvalRuleSchemas.ts): the types that make an approval request
+ * and the director step of a payment request. Labels live in `approvals:ruleDocTypes.*`.
+ */
+const DOC_TYPES = [
+  'PurchaseOrder', 'PaymentRequest', 'PurchaseInvoice', 'PurchaseInvoiceRevisePrice', 'PurchaseReturn',
+  'ProductionRun', 'ProductionRunEdit', 'DeliveryOrder', 'SalesReturn',
+] as const;
+/** Types older rules may still carry; no request uses them, so the rule has no effect. Shown, never offered. */
+const UNUSED_DOC_TYPES = ['SalesInvoice', 'Payment', 'JournalEntry'] as const;
+type RuleDocType = (typeof DOC_TYPES)[number] | (typeof UNUSED_DOC_TYPES)[number];
+const isRuleDocType = (value: string): value is RuleDocType =>
+  (DOC_TYPES as readonly string[]).includes(value) || (UNUSED_DOC_TYPES as readonly string[]).includes(value);
+const isUnusedDocType = (value: string): boolean => (UNUSED_DOC_TYPES as readonly string[]).includes(value);
 
 /** Requests this inbox can reopen for resubmit; the other types resubmit from their own page. */
 const RESUBMIT_TYPES = ['PurchaseReturn'] as const;
@@ -64,9 +73,9 @@ export default function ApprovalsPage() {
   const { t } = useTranslation('approvals');
   const qc = useQueryClient();
   const [searchParams, setSearchParams] = useSearchParams();
-  // Rules endpoints are gated by the approval.decide capability (server); writes
-  // also need edit permission on the approvals module.
-  const canViewRules = cap('approval.decide');
+  // Rules endpoints are gated by the approval.manage_rules capability (server, E7-R2: Admin only by
+  // default; deciding stays approval.decide); writes also need edit permission on the approvals module.
+  const canViewRules = cap('approval.manage_rules');
   const canManageRules = canViewRules && can('approvals', 'edit');
   const tab: Tab = canViewRules && searchParams.get(TAB_PARAM) === 'rules' ? 'rules' : 'requests';
   const focusRequestId = searchParams.get('request') ?? undefined;
@@ -124,6 +133,7 @@ export default function ApprovalsPage() {
         cell: ({ row }) => (
           <div className="flex flex-col gap-0.5">
             <span className="font-medium text-foreground">{docTypeLabel(row.original.documentType)}</span>
+            {isUnusedDocType(row.original.documentType) && <span className="text-xs text-muted-foreground">{t('page.columns.unusedType')}</span>}
             {/* Mobile: role stacked here because its column is hidden. */}
             <span className="text-xs text-muted-foreground sm:hidden">{t('page.columns.byRole', { role: row.original.requiredRole })}</span>
           </div>
@@ -266,6 +276,12 @@ export default function ApprovalsPage() {
   );
 }
 
+/** GET /roles/assignable row: active roles, key is what a rule stores. */
+interface RoleOption {
+  key: string;
+  name: string;
+}
+
 interface RuleFormDialogProps {
   open: boolean;
   onClose: () => void;
@@ -276,25 +292,27 @@ function RuleFormDialog({ open, onClose }: RuleFormDialogProps) {
   const qc = useQueryClient();
   const [documentType, setDocumentType] = useState<string>(DOC_TYPES[0]);
   const [minAmount, setMinAmount] = useState('');
-  const [requiredRole, setRequiredRole] = useState(ROLES[0]);
+  const [requiredRole, setRequiredRole] = useState('');
   const [touched, setTouched] = useState(false);
-  // Custom roles (e.g. Direktur) are listed when the user may read /roles (rbac.manage).
+  // The active roles, custom ones (e.g. Direktur) included: /roles/assignable is open to
+  // approval.manage_rules. The server refuses a key that is not an existing role.
   const rolesQuery = useQuery({
-    queryKey: ['roles', 'rule-options'],
-    queryFn: async () => ((await api.get('/roles')).data as Array<{ key: string; isActive?: boolean }>).filter((r) => r.isActive !== false).map((r) => r.key),
-    enabled: open && cap('rbac.manage'),
+    queryKey: ['roles', 'assignable'],
+    queryFn: async () => (await api.get('/roles/assignable')).data as RoleOption[],
+    enabled: open,
     retry: false,
     staleTime: 5 * 60_000,
   });
-  const roleOptions = rolesQuery.data?.length ? rolesQuery.data : ROLES;
+  const roleOptions = rolesQuery.data ?? [];
 
   const amountError =
     touched && (minAmount.trim() === '' || Number(minAmount) < 0) ? t('page.form.minAmountError') : undefined;
+  const roleError = touched && !requiredRole ? t('page.form.requiredRoleError') : undefined;
 
   const reset = () => {
     setDocumentType(DOC_TYPES[0]);
     setMinAmount('');
-    setRequiredRole(ROLES[0]);
+    setRequiredRole('');
     setTouched(false);
   };
 
@@ -306,13 +324,14 @@ function RuleFormDialog({ open, onClose }: RuleFormDialogProps) {
       reset();
       onClose();
     },
-    onError: () => toast.error(t('page.toast.ruleCreateFailed')),
+    // The server names what is wrong (document type, amount, unknown role).
+    onError: (e: { response?: { data?: { error?: string } } }) => toast.error(e?.response?.data?.error || t('page.toast.ruleCreateFailed')),
   });
 
   const handleSubmit = (e: FormEvent<HTMLFormElement>) => {
     e.preventDefault();
     setTouched(true);
-    if (minAmount.trim() === '' || Number(minAmount) < 0) return;
+    if (minAmount.trim() === '' || Number(minAmount) < 0 || !requiredRole) return;
     createRuleMut.mutate({ documentType, minAmount: Number(minAmount), requiredRole });
   };
 
@@ -362,16 +381,21 @@ function RuleFormDialog({ open, onClose }: RuleFormDialogProps) {
                 placeholder={t('page.form.minAmountPlaceholder')}
               />
             </Field>
-            <Field label={t('page.form.requiredRole')} required>
+            <Field
+              label={t('page.form.requiredRole')}
+              required
+              error={rolesQuery.isError ? t('page.form.rolesLoadError') : roleError}
+              hint={t('page.form.requiredRoleHint')}
+            >
               {(control) => (
-                <Select value={requiredRole} onValueChange={setRequiredRole}>
+                <Select value={requiredRole} onValueChange={setRequiredRole} disabled={rolesQuery.isLoading || rolesQuery.isError}>
                   <SelectTrigger {...control}>
-                    <SelectValue />
+                    <SelectValue placeholder={rolesQuery.isLoading ? t('page.form.rolesLoading') : t('page.form.requiredRolePlaceholder')} />
                   </SelectTrigger>
                   <SelectContent>
                     {roleOptions.map((r) => (
-                      <SelectItem key={r} value={r}>
-                        {r}
+                      <SelectItem key={r.key} value={r.key}>
+                        {r.name === r.key ? r.key : `${r.name} (${r.key})`}
                       </SelectItem>
                     ))}
                   </SelectContent>

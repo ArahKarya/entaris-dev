@@ -17,7 +17,12 @@
     "PaymentRequest": "Pengajuan Pembayaran (tahap Direktur)",
     "SalesInvoice": "Invoice Penjualan",
     "Payment": "Pembayaran",
-    "JournalEntry": "Jurnal Umum"
+    "JournalEntry": "Jurnal Umum",
+    "PurchaseInvoiceRevisePrice": "Revisi Harga Invoice Pembelian",
+    "PurchaseReturn": "Retur Pembelian",
+    "ProductionRunEdit": "Edit Data Produksi",
+    "DeliveryOrder": "Surat Jalan",
+    "SalesReturn": "Retur Penjualan"
   },
   "lookup": {
     "partyFallback": "(pihak {{id}})",
@@ -69,7 +74,16 @@
       "rejectDescription": "Pengajuan ditolak permanen. Staff perlu mengajukan baru jika ingin lanjut.",
       "reasonLabel": "Alasan (min 5 karakter)",
       "revisionPlaceholder": "contoh: Harga rate salah, perbaiki sesuai PO",
-      "rejectPlaceholder": "contoh: Supplier tidak valid"
+      "rejectPlaceholder": "contoh: Supplier tidak valid",
+      "approveTitle": "Setujui Pengajuan Sendiri",
+      "approveDescription": "Pengajuan disetujui dan dokumennya diproses.",
+      "approvePlaceholder": "contoh: Belum ada penyetuju kedua, PO mendesak untuk produksi",
+      "selfDescription": "Ini pengajuan Anda sendiri. Alasan minimal {{min}} karakter wajib diisi dan tercatat di jejak audit.",
+      "selfReasonLabel": "Alasan memutus pengajuan sendiri (min {{min}} karakter)"
+    },
+    "decision": {
+      "own": "Pengajuan Anda: diputus oleh orang lain.",
+      "otherRole": "Menunggu keputusan role {{role}}."
     }
   },
   "detail": {
@@ -193,6 +207,12 @@
       "source": "Sumber:",
       "reason": "Alasan:",
       "note": "Nilai perkiraan; dihitung ulang dari dokumen sumber saat disetujui."
+    },
+    "selfDecision": {
+      "title": "Pengajuan Anda sendiri",
+      "description": "Menyetujui pengajuan sendiri wajib disertai alasan minimal {{min}} karakter. Alasan tercatat di jejak audit.",
+      "label": "Alasan menyetujui pengajuan sendiri",
+      "placeholder": "Tulis alasan (min {{min}} karakter)"
     }
   },
   "aiTool": {
@@ -264,7 +284,7 @@
   },
   "page": {
     "title": "Persetujuan",
-    "description": "Tinjau pengajuan dokumen yang menunggu keputusan dan atur batas nominal yang wajib disetujui.",
+    "description": "Tinjau pengajuan dokumen yang menunggu keputusan dan atur role yang memutus pengajuan bernominal besar.",
     "addRule": "Tambah Aturan",
     "tabsLabel": "Tampilan persetujuan",
     "tabs": {
@@ -284,14 +304,15 @@
       "minAmountUnit": "(Rp)",
       "approverRole": "Role Penyetuju",
       "status": "Status",
-      "actions": "Aksi"
+      "actions": "Aksi",
+      "unusedType": "Tidak dipakai: tipe ini tidak pernah membuat pengajuan."
     },
     "rowActionsLabel": "Aksi untuk aturan {{type}}",
     "deleteRule": "Hapus aturan",
     "tableLabel": "Daftar aturan persetujuan",
     "itemLabel": "aturan",
     "emptyTitle": "Belum ada aturan persetujuan",
-    "emptyDescription": "Tanpa aturan, dokumen langsung diproses tanpa menunggu persetujuan.",
+    "emptyDescription": "Tanpa aturan, pengajuan diputus oleh siapa saja yang berhak menyetujui, dan Purchase Order langsung diproses.",
     "emptyAction": "Tambah aturan",
     "deleteDialog": {
       "title": "Hapus Aturan Approval",
@@ -300,12 +321,17 @@
     },
     "form": {
       "title": "Tambah Aturan Approval",
-      "description": "Dokumen dengan nominal sama atau di atas batas ini harus disetujui sebelum diproses.",
+      "description": "Pengajuan dengan nominal sama atau di atas batas ini hanya bisa diputus oleh role yang dipilih. Purchase Order dengan nominal itu juga wajib disetujui sebelum diproses.",
       "documentType": "Tipe Dokumen",
       "minAmount": "Min. Nominal (Rp)",
       "minAmountPlaceholder": "Mis: 10000000",
       "minAmountError": "Isi nominal minimal (0 atau lebih).",
-      "requiredRole": "Role yang Dibutuhkan"
+      "requiredRole": "Role yang Dibutuhkan",
+      "requiredRoleHint": "Role yang dipilih saat pengajuan dibuat tetap berlaku, walau aturan diubah kemudian.",
+      "requiredRolePlaceholder": "Pilih role",
+      "requiredRoleError": "Pilih role penyetuju.",
+      "rolesLoading": "Memuat role…",
+      "rolesLoadError": "Daftar role tidak bisa dimuat. Coba buka ulang form ini."
     }
   },
   "revisePreview": {

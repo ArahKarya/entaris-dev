@@ -7,6 +7,7 @@ vi.mock('@/lib/api', () => ({ default: { get, post } }));
 
 import { ApprovalDetailDialog } from './ApprovalDetailDialog';
 import type { ApprovalRequest } from '../ApprovalPanel';
+import type { DecisionAccess } from './decision-access';
 
 // The approver only needs approval.decide, and approving runs the payload as is: a production run
 // that asks for the negative-stock bypass must say so in the dialog.
@@ -26,14 +27,14 @@ const run = (payload: Record<string, unknown>): ApprovalRequest => ({
   createdAt: '2026-05-04T01:00:00.000Z',
 });
 
-function renderDialog(request: ApprovalRequest, detailCtx: unknown = null) {
+function renderDialog(request: ApprovalRequest, detailCtx: unknown = null, decision: DecisionAccess = { kind: 'decide' }, onApprove = vi.fn()) {
   const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   return render(
     <QueryClientProvider client={qc}>
       <ApprovalDetailDialog
         request={request}
         onClose={vi.fn()}
-        isAdmin
+        decision={decision}
         currentUserId="u2"
         detailCtx={detailCtx}
         detailCtxLoading={false}
@@ -44,7 +45,7 @@ function renderDialog(request: ApprovalRequest, detailCtx: unknown = null) {
         itemUnit={() => 'kg'}
         onReject={vi.fn()}
         onRevision={vi.fn()}
-        onApprove={vi.fn()}
+        onApprove={onApprove}
       />
     </QueryClientProvider>,
   );
@@ -78,7 +79,7 @@ describe('ApprovalDetailDialog: purchase invoice above the PO (E5-R11)', () => {
         <ApprovalDetailDialog
           request={invoice}
           onClose={vi.fn()}
-          isAdmin
+          decision={{ kind: 'decide' }}
           currentUserId="u2"
           detailCtx={detailCtx}
           detailCtxLoading={false}
@@ -179,5 +180,36 @@ describe('ApprovalDetailDialog: purchase invoice partial billing (E5-R12)', () =
   it('measures an old payload without mode as the closing billing against the remainder', () => {
     renderDialog(invoice([line({ quantity: 1000, timbanganDiterima: 1000 })]), ctx);
     expect(screen.getByText(/diterima 1\.000 \+ refaksi 0 ≠ STT 400/)).toBeInTheDocument();
+  });
+});
+
+describe('ApprovalDetailDialog: who decides (E7-R2)', () => {
+  const po: ApprovalRequest = { ...run({}), id: 'r9', documentType: 'PurchaseOrder', amount: 80_000_000, payload: {} };
+
+  it('shows no decision on the user\'s own request', () => {
+    renderDialog(po, null, { kind: 'own' });
+    expect(screen.queryByRole('button', { name: /Setuju/ })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /Tolak/ })).not.toBeInTheDocument();
+    expect(screen.getByText('Pengajuan Anda: diputus oleh orang lain.')).toBeInTheDocument();
+  });
+
+  it('names the role a request waits for', () => {
+    renderDialog(po, null, { kind: 'otherRole', requiredRole: 'Direktur' });
+    expect(screen.queryByRole('button', { name: /Setuju/ })).not.toBeInTheDocument();
+    expect(screen.getByText('Menunggu keputusan role Direktur.')).toBeInTheDocument();
+  });
+
+  it('lets a super-admin approve their own request only with a reason of >= 10 characters', () => {
+    const onApprove = vi.fn();
+    renderDialog(po, null, { kind: 'selfWithReason' }, onApprove);
+    const approve = screen.getByRole('button', { name: /Setuju/ });
+    expect(approve).toBeDisabled();
+    const reason = screen.getByLabelText('Alasan menyetujui pengajuan sendiri');
+    fireEvent.change(reason, { target: { value: 'mendesak' } });
+    expect(approve).toBeDisabled();
+    fireEvent.change(reason, { target: { value: ' Belum ada penyetuju kedua ' } });
+    expect(approve).toBeEnabled();
+    fireEvent.click(approve);
+    expect(onApprove).toHaveBeenCalledWith('r9', 'Belum ada penyetuju kedua');
   });
 });
