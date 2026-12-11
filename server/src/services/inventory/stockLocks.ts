@@ -49,8 +49,10 @@
  * - Receive: AR -> the chosen sales invoices (or, without a choice, every open invoice of the
  *   Customer) in id order -> allocation plan -> PAY number -> journal -> allocations
  *   (services/paymentSubmit.ts lockAndPlanAllocation); its overpayment credit PAY joins with PR-8.P4.
- * - Receive / Pay cancel: not yet (PR-8.P3b, PR-8.P4): invoices before AR (routes/payments.ts);
- *   target the payment and its credit (0) -> AR -> SI in id order, or PI in id order (1a) -> void.
+ * - Receive / Pay cancel: the payment's cancel claim (0) -> AR -> the sales invoices it settles in id
+ *   order, or the purchase invoices it settles in id order (1a) -> journal void (accounts) ->
+ *   allocation reversal and the party opening (routes/payments.ts, services/paymentAllocation.ts
+ *   lockPaymentReversalInTx, PR-8.P3b); its overpayment credit joins step 0 with PR-8.P4.
  * - Customer refund: source payment (0) -> AR -> the sales invoices the source still settles, in id
  *   order -> PAY number -> journal (services/paymentSubmit.ts lockCustomerRefundSourceAndAr, PR-8.P3a,
  *   so it cannot cycle with a Receive on AR and the PAY number of the month).

@@ -6,14 +6,14 @@ import { assertPartySideLocked } from './ledger/partySides';
 import { generateDocumentNumber } from '../utils/documentNumber';
 import { getOpenFiscalYear } from '../utils/fiscalYear';
 import { systemAccounts } from './systemAccounts';
-import { logger } from '../lib/logger';
 import { lockArThenSalesInvoiceInTx, setSalesInvoiceOutstandingInTx } from './salesInvoiceStatus';
 import { businessDateValue, businessDayOf } from '../utils/businessDate';
 import { setOpeningBalanceInTx } from './ledger/openingBalance';
 import { isOpeningAllocation, restorePartyOpening } from './ledger/partyOpeningConsumption';
+import { setPurchaseInvoiceOutstandingInTx } from './purchaseInvoiceStatus';
 import {
-  PAYMENT_ALLOCATION_NOT_ALLOWED, applyPaymentAllocationInTx, planPaymentAllocationInTx,
-  type AllocationSide, type ExplicitAllocationInput, type PaymentAllocationPlan,
+  PAYMENT_ALLOCATION_NOT_ALLOWED, allocationSideOfPayment, applyPaymentAllocationInTx, netPaymentAllocationsInTx,
+  planPaymentAllocationInTx, type AllocationSide, type ExplicitAllocationInput, type NetAllocation, type PaymentAllocationPlan,
 } from './paymentAllocation';
 
 type Tx = Prisma.TransactionClient;
@@ -50,7 +50,10 @@ export interface SubmitPaymentInput {
    * FIFO (plan step 8 §2.3). Refused on the other payment types.
    */
   allocations?: readonly ExplicitAllocationInput[];
-  /** What to do with a remainder no invoice or opening takes (PR-8.P3b / PR-8.P4); not read yet. */
+  /**
+   * Receive / Pay: a remainder no invoice or opening takes. Empty or 'reject' refuses it
+   * (PAYMENT_OVERPAYMENT); 'deposit' is refused too until PR-8.P4 makes it a deposit.
+   */
   overpayment?: 'reject' | 'deposit';
 }
 
@@ -75,7 +78,8 @@ export const REFUND_BEFORE_SOURCE = 'REFUND_BEFORE_SOURCE';
  *   - Pay:             DR Hutang Usaha / CR Kas (multi-split) — the same over purchase invoices
  * Allocation is services/paymentAllocation.ts. Receive/Pay return the remainder no invoice took: it
  * takes the party's opening on the payment's side (an Opening* allocation,
- * services/ledger/partyOpeningConsumption.ts); what is left is logged as an overpayment.
+ * services/ledger/partyOpeningConsumption.ts); more than 0.01 left after that is refused
+ * (PAYMENT_OVERPAYMENT, decision #12).
  */
 export async function submitPaymentInTx(
   tx: Tx,
@@ -102,7 +106,7 @@ export async function submitPaymentInTx(
 
   const proformaInvoiceId = await proformaTagOf(tx, body);
 
-  const allocationSide = allocationSideOf(body.paymentType);
+  const allocationSide = allocationSideOfPayment(body.paymentType);
   if (!allocationSide && body.allocations && body.allocations.length > 0) {
     throw new BusinessError(
       'Alokasi Invoice hanya berlaku untuk penerimaan (Receive) dan pembayaran (Pay).',
@@ -351,21 +355,8 @@ export async function submitPaymentInTx(
           data: { paymentId: payment.id, invoiceType: alloc.invoiceType, invoiceId: alloc.invoiceId, allocatedAmount: reverseAmt.neg().toFixed(2), allocationDate },
         });
 
-        if (isVendorRefund) {
-          const inv = await tx.purchaseInvoice.findUnique({ where: { id: alloc.invoiceId } });
-          if (inv) {
-            const newOutstanding = new Decimal(inv.outstanding.toString()).plus(reverseAmt);
-            const newStatus = newOutstanding.gte(new Decimal(inv.grandTotal.toString()))
-              ? 'Submitted'
-              : 'PartiallyPaid';
-            await tx.purchaseInvoice.update({
-              where: { id: inv.id },
-              data: { outstanding: newOutstanding.toNumber(), status: newStatus },
-            });
-          }
-        } else {
-          await setSalesInvoiceOutstandingInTx(tx, alloc.invoiceId, { delta: reverseAmt });
-        }
+        if (isVendorRefund) await setPurchaseInvoiceOutstandingInTx(tx, alloc.invoiceId, { delta: reverseAmt });
+        else await setSalesInvoiceOutstandingInTx(tx, alloc.invoiceId, { delta: reverseAmt });
       }
 
       // Then what the source payment took from the party's opening, back into the same bucket.
@@ -503,20 +494,21 @@ export async function submitPaymentInTx(
 
   // The remainder takes the party's opening on the payment's side (receivable for a Receive,
   // payable for a Pay), recorded as Opening* allocations so a cancel or a refund puts it back (plan
-  // step 5 PR-5.13).
+  // step 5 PR-5.13). Anything left after that is refused: the journal credits AR / debits AP for the
+  // whole amount, and an unallocated rest would leave the GL apart from the subledger (§2.4).
+  // Receive posts to the receivable side, Pay to the payable side; checked under the party row lock
+  // (after the account rows, as the opening below takes it) before a remainder is judged, so a Pay to
+  // a Customer is refused for its side, not as an overpayment.
+  await assertPartySideLocked(tx, body.partyId, body.paymentType === 'Receive' ? 'RECEIVABLE' : 'PAYABLE');
   let unallocatedAmount = 0;
   if (allocationSide && allocationPlan) {
-    const { unallocated } = await applyPaymentAllocationInTx(tx, payment.id, {
+    await applyPaymentAllocationInTx(tx, payment.id, {
       side: allocationSide, partyId: body.partyId, plan: allocationPlan, allocationDate: businessDateValue(parsedDate),
+      overpayment: body.overpayment,
     });
-    if (unallocated.gt(new Decimal('0.01'))) {
-      logger.warn({ paymentId: payment.id, unallocatedAmount: unallocated.toNumber() }, 'Overpayment: sisa pembayaran tidak teralokasi');
-    }
     unallocatedAmount = allocationPlan.remainder.gt(0) ? allocationPlan.remainder.toNumber() : 0;
   }
 
-  // Receive posts to the receivable side, Pay to the payable side; re-read under the party row lock.
-  await assertPartySideLocked(tx, body.partyId, body.paymentType === 'Receive' ? 'RECEIVABLE' : 'PAYABLE');
   await recalcPartyOutstanding(tx, body.partyId);
   return { payment, party, unallocatedAmount };
 }
@@ -561,9 +553,6 @@ async function submitOpeningDepositInTx(tx: Tx, body: SubmitPaymentInput, parsed
   return { payment: outcome.payment, party, unallocatedAmount: 0 };
 }
 
-const allocationSideOf = (paymentType: PaymentType): AllocationSide | null =>
-  paymentType === 'Receive' ? 'RECEIVABLE' : paymentType === 'Pay' ? 'PAYABLE' : null;
-
 /**
  * Locks the invoices a Receive / Pay may settle, then plans its allocation, before the PAY number and
  * any account row (plan step 8 §2.2, services/inventory/stockLocks.ts):
@@ -600,43 +589,4 @@ async function lockCustomerRefundSourceAndAr(tx: Tx, sourcePaymentId: string | n
   await tx.$queryRaw`SELECT id FROM payments WHERE id = ${sourcePaymentId} FOR UPDATE`;
   const net = await netPaymentAllocationsInTx(tx, sourcePaymentId);
   await lockArThenSalesInvoiceInTx(tx, net.filter((a) => a.invoiceType === 'SalesInvoice' && a.amount.gt(0)).map((a) => a.invoiceId));
-}
-
-/** One allocation target of a payment, netted (plan step 8 §2.6/§2.7). */
-export interface NetAllocation {
-  invoiceType: string;
-  invoiceId: string;
-  /** Active rows of the payment plus the negative rows of its active refunds. */
-  amount: Decimal;
-  /** The active rows behind `amount`, the payment's own and its refunds'. */
-  rowIds: string[];
-}
-
-/**
- * The active allocations of a Receive/Pay per target (invoice or opening bucket), less what its
- * active refunds took back with their negative rows. A refund from before PR-8.P2 cut the source rows
- * in place and has no rows; both shapes net the same. Order: first row date, then id.
- * Moves to services/paymentAllocation.ts with PR-8.P3a/8.P3b.
- */
-export async function netPaymentAllocationsInTx(tx: Tx, paymentId: string): Promise<NetAllocation[]> {
-  const rows = await tx.paymentAllocation.findMany({
-    where: {
-      isCancelled: false,
-      OR: [
-        { paymentId },
-        { payment: { sourcePaymentId: paymentId, paymentType: { in: ['VendorRefund', 'CustomerRefund'] }, status: { not: 'Cancelled' } } },
-      ],
-    },
-    orderBy: [{ allocationDate: 'asc' }, { id: 'asc' }],
-  });
-  const byTarget = new Map<string, NetAllocation>();
-  for (const row of rows) {
-    const key = `${row.invoiceType}:${row.invoiceId}`;
-    const prev = byTarget.get(key);
-    const amount = new Decimal(row.allocatedAmount.toString());
-    byTarget.set(key, prev
-      ? { ...prev, amount: prev.amount.plus(amount), rowIds: [...prev.rowIds, row.id] }
-      : { invoiceType: row.invoiceType, invoiceId: row.invoiceId, amount, rowIds: [row.id] });
-  }
-  return [...byTarget.values()];
 }

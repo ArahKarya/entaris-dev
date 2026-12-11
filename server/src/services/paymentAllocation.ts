@@ -1,16 +1,18 @@
 // Payment allocation for Receive and Pay (plan step 8 §2.3): the one helper both sides use. A
 // payment either names its invoices (`explicit`, checked and taken as given, no FIFO) or leaves them
 // to FIFO (oldest first, never an invoice dated after the payment). What is left takes the party's
-// opening on the payment's side; the rest stays unallocated (refused or made a deposit from
-// PR-8.P3b / PR-8.P4). Outstanding moves only through the invoice status helpers.
+// opening on the payment's side; a remainder after that is refused (PAYMENT_OVERPAYMENT, PR-8.P3b;
+// made a deposit on request from PR-8.P4). A cancel reverses it here too. Outstanding moves only
+// through the invoice status helpers.
 
 import Decimal from 'decimal.js';
-import type { Prisma } from '@prisma/client';
+import { Prisma } from '@prisma/client';
 import { BusinessError } from '../utils/errors';
 import { businessDayOf } from '../utils/businessDate';
-import { OUTSTANDING_TOLERANCE, setSalesInvoiceOutstandingInTx } from './salesInvoiceStatus';
+import type { CancelTrail } from '../utils/cancelClaim';
+import { OUTSTANDING_TOLERANCE, lockArThenSalesInvoiceInTx, setSalesInvoiceOutstandingInTx } from './salesInvoiceStatus';
 import { setPurchaseInvoiceOutstandingInTx } from './purchaseInvoiceStatus';
-import { consumePartyOpening } from './ledger/partyOpeningConsumption';
+import { consumePartyOpening, isOpeningAllocation, restorePartyOpening } from './ledger/partyOpeningConsumption';
 
 type Tx = Prisma.TransactionClient;
 
@@ -44,6 +46,10 @@ export const PAYMENT_ALLOCATION_INVOICE_NOT_OPEN = 'PAYMENT_ALLOCATION_INVOICE_N
 export const PAYMENT_ALLOCATION_AFTER_PAYMENT = 'PAYMENT_ALLOCATION_AFTER_PAYMENT';
 export const PAYMENT_ALLOCATION_EXCEEDS_OUTSTANDING = 'PAYMENT_ALLOCATION_EXCEEDS_OUTSTANDING';
 export const PAYMENT_ALLOCATION_EXCEEDS_AMOUNT = 'PAYMENT_ALLOCATION_EXCEEDS_AMOUNT';
+/** A Receive / Pay leaves more than 0.01 no invoice or opening takes (decision #12), HTTP 400. */
+export const PAYMENT_OVERPAYMENT = 'PAYMENT_OVERPAYMENT';
+/** `overpayment: 'deposit'` for such a remainder: not available until PR-8.P4, HTTP 400. */
+export const PAYMENT_OVERPAYMENT_MODE_UNAVAILABLE = 'PAYMENT_OVERPAYMENT_MODE_UNAVAILABLE';
 
 const OPEN_STATUSES = ['Submitted', 'PartiallyPaid', 'Overdue'] as const;
 const INVOICE_TYPE: Readonly<Record<AllocationSide, 'SalesInvoice' | 'PurchaseInvoice'>> = {
@@ -200,13 +206,16 @@ async function planExplicit(
 /**
  * Writes a plan for a new Receive / Pay: one payment_allocations row per line (allocation_date =
  * the payment's business day) with the invoice outstanding moved by its status helper, then the
- * remainder against the party's opening on the payment's side (Opening* rows). Returns what the
- * opening took and what is still unallocated.
+ * remainder against the party's opening on the payment's side (Opening* rows). More than 0.01 left
+ * after that is refused (plan step 8 §2.4, decision #12): PAYMENT_OVERPAYMENT with the amount, or
+ * PAYMENT_OVERPAYMENT_MODE_UNAVAILABLE when the caller asked for a deposit (PR-8.P4). The caller's
+ * transaction rolls back what was written. Returns what the opening took and what is left (at most
+ * 0.01).
  */
 export async function applyPaymentAllocationInTx(
   tx: Tx,
   paymentId: string,
-  i: { side: AllocationSide; partyId: string; plan: PaymentAllocationPlan; allocationDate: Date },
+  i: { side: AllocationSide; partyId: string; plan: PaymentAllocationPlan; allocationDate: Date; overpayment?: 'reject' | 'deposit' },
 ): Promise<{ openingTaken: Decimal; unallocated: Decimal }> {
   const invoiceType = INVOICE_TYPE[i.side];
   for (const line of i.plan.lines) {
@@ -219,5 +228,118 @@ export async function applyPaymentAllocationInTx(
   if (!i.plan.remainder.gt(OUTSTANDING_TOLERANCE)) return { openingTaken: new Decimal(0), unallocated: i.plan.remainder };
   const taken = await consumePartyOpening(tx, paymentId, i.partyId, i.side, i.plan.remainder.toFixed(2), i.allocationDate);
   const openingTaken = new Decimal(taken.toString());
-  return { openingTaken, unallocated: i.plan.remainder.minus(openingTaken) };
+  const unallocated = i.plan.remainder.minus(openingTaken);
+  if (unallocated.gt(OUTSTANDING_TOLERANCE)) refuseOverpayment(unallocated, i.overpayment);
+  return { openingTaken, unallocated };
+}
+
+function refuseOverpayment(unallocated: Decimal, mode: 'reject' | 'deposit' | undefined): never {
+  if (mode === 'deposit') {
+    throw new BusinessError(
+      `Sisa pembayaran Rp ${unallocated.toFixed(2)} belum bisa dijadikan uang muka. Kurangi jumlah pembayaran atau pilih Invoice yang dilunasi.`,
+      PAYMENT_OVERPAYMENT_MODE_UNAVAILABLE,
+    );
+  }
+  throw new BusinessError(
+    `Sisa pembayaran Rp ${unallocated.toFixed(2)} tidak teralokasi ke Invoice maupun saldo awal (Invoice bertanggal sesudah tanggal pembayaran tidak ikut dilunasi). Kurangi jumlah pembayaran atau pilih Invoice yang dilunasi.`,
+    PAYMENT_OVERPAYMENT,
+  );
+}
+
+/** One allocation target of a payment, netted (plan step 8 §2.6/§2.7). */
+export interface NetAllocation {
+  invoiceType: string;
+  invoiceId: string;
+  /** Active rows of the payment plus the negative rows of its active refunds. */
+  amount: Decimal;
+  /** The active rows behind `amount`, the payment's own and its refunds'. */
+  rowIds: string[];
+}
+
+/**
+ * The active allocations of a Receive/Pay per target (invoice or opening bucket), less what its
+ * active refunds took back with their negative rows. A refund from before PR-8.P2 cut the source rows
+ * in place and has no rows; both shapes net the same. Order: first row date, then id.
+ */
+export async function netPaymentAllocationsInTx(tx: Tx, paymentId: string): Promise<NetAllocation[]> {
+  const rows = await tx.paymentAllocation.findMany({
+    where: {
+      isCancelled: false,
+      OR: [
+        { paymentId },
+        { payment: { sourcePaymentId: paymentId, paymentType: { in: ['VendorRefund', 'CustomerRefund'] }, status: { not: 'Cancelled' } } },
+      ],
+    },
+    orderBy: [{ allocationDate: 'asc' }, { id: 'asc' }],
+  });
+  const byTarget = new Map<string, NetAllocation>();
+  for (const row of rows) {
+    const key = `${row.invoiceType}:${row.invoiceId}`;
+    const prev = byTarget.get(key);
+    const amount = new Decimal(row.allocatedAmount.toString());
+    byTarget.set(key, prev
+      ? { ...prev, amount: prev.amount.plus(amount), rowIds: [...prev.rowIds, row.id] }
+      : { invoiceType: row.invoiceType, invoiceId: row.invoiceId, amount, rowIds: [row.id] });
+  }
+  return [...byTarget.values()];
+}
+
+/** The side a Receive / Pay settles; null for the other payment types. */
+export const allocationSideOfPayment = (paymentType: string): AllocationSide | null =>
+  paymentType === 'Receive' ? 'RECEIVABLE' : paymentType === 'Pay' ? 'PAYABLE' : null;
+
+/**
+ * Locks what cancelling a Receive / Pay moves, after its cancel claim (step 0) and before its
+ * journal void (plan step 8 §2.2, services/inventory/stockLocks.ts): a Receive locks the AR account
+ * row, then the sales invoices it still settles in id order; a Pay locks the purchase invoices it
+ * still settles in id order (step 1a), its AP row staying with the journal void (step 4). A Receive,
+ * return, invoice cancel or deposit apply takes AR before its invoice; a cancel that reopened the
+ * invoice first and reached AR at the void could deadlock against it (40P01).
+ */
+export async function lockPaymentReversalInTx(tx: Tx, side: AllocationSide, net: readonly NetAllocation[]): Promise<void> {
+  const ids = net.filter((a) => a.invoiceType === INVOICE_TYPE[side] && a.amount.gt(0)).map((a) => a.invoiceId);
+  if (side === 'RECEIVABLE') {
+    await lockArThenSalesInvoiceInTx(tx, ids);
+    return;
+  }
+  if (ids.length > 0) await tx.$queryRaw`SELECT id FROM purchase_invoices WHERE id IN (${Prisma.join(ids)}) ORDER BY id FOR UPDATE`;
+}
+
+/** What a cancel gave back per target: the invoice reopened or the opening bucket restored. */
+export interface ReversedAllocation {
+  invoiceType: string;
+  invoiceId: string;
+  amount: Decimal;
+}
+
+/**
+ * Reverses the allocation of a cancelled Receive / Pay (plan step 8 §2.3/§2.7): per target the net
+ * of its active rows and its refunds' negative rows goes back to the invoice through its status
+ * helper (out of [0, grand total] is INVOICE_OUTSTANDING_RANGE), all those rows are marked cancelled,
+ * never deleted, and what it took from the party's opening goes back to the same bucket. Call after
+ * lockPaymentReversalInTx and the journal void: the opening is a party row, locked after the account
+ * rows as payment submit does.
+ */
+export async function reversePaymentAllocationInTx(tx: Tx, paymentId: string, trail: CancelTrail): Promise<ReversedAllocation[]> {
+  const payment = await tx.payment.findUniqueOrThrow({ where: { id: paymentId }, select: { partyId: true } });
+  const net = await netPaymentAllocationsInTx(tx, paymentId);
+  const reversed: ReversedAllocation[] = [];
+  for (const a of net) {
+    if (!a.amount.gt(0)) continue;
+    if (a.invoiceType === 'SalesInvoice') await setSalesInvoiceOutstandingInTx(tx, a.invoiceId, { delta: a.amount });
+    else if (a.invoiceType === 'PurchaseInvoice') await setPurchaseInvoiceOutstandingInTx(tx, a.invoiceId, { delta: a.amount });
+    else if (!isOpeningAllocation(a.invoiceType)) continue;
+    reversed.push({ invoiceType: a.invoiceType, invoiceId: a.invoiceId, amount: a.amount });
+  }
+  const rowIds = net.flatMap((a) => a.rowIds);
+  if (rowIds.length > 0) {
+    await tx.paymentAllocation.updateMany({
+      where: { id: { in: rowIds }, isCancelled: false },
+      data: { isCancelled: true, cancelledAt: new Date(), cancelledById: trail.cancelledById },
+    });
+  }
+  for (const a of reversed) {
+    if (isOpeningAllocation(a.invoiceType)) await restorePartyOpening(tx, payment.partyId, a.invoiceType, a.amount.toFixed(2));
+  }
+  return reversed;
 }
