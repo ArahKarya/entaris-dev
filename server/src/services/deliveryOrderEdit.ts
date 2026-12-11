@@ -4,7 +4,7 @@ import { BusinessError } from '../utils/errors';
 import { businessYearMonth } from '../utils/businessDate';
 import { assertPeriodOpen } from '../utils/periodGuard';
 import { resolveWarehouseId } from '../utils/warehouseStock';
-import { recomputeDeliveredQtyInTx, relinkDoItemsToSOInTx } from './salesOrderDelivery';
+import { recomputeDeliveredQtyInTx, resolveSoLinksInTx } from './salesOrderDelivery';
 import { logger } from '../lib/logger';
 import { STALE_STATUS } from '../utils/cancelClaim';
 import { assertStockAvailable, lockInventoryRows, STOCK_INSUFFICIENT, type StockNeed } from './inventory/stockLocks';
@@ -20,6 +20,31 @@ const formatQty = (d: Decimal) => d.toNumber().toLocaleString('id-ID', { maximum
 
 /** Error code: an edit may not move a delivery note to another business month. */
 export const DELIVERY_ORDER_MONTH_CHANGE = 'DO_MONTH_CHANGE';
+/** Error code: the customer of a note made from a Sales Order or a Surat Jalan Sementara is fixed. */
+export const DELIVERY_ORDER_CUSTOMER_LOCKED = 'DO_CUSTOMER_LOCKED';
+
+/**
+ * A note made from a Sales Order, or one a Surat Jalan Sementara is linked to, keeps its customer
+ * (E4-R14): both documents belong to that customer, and moving the note would bill the goods to
+ * another one. A standalone note may move to another customer.
+ */
+async function assertCustomerChangeable(tx: Tx, doc: { id: string; partyId: string; salesOrderId: string | null }, partyId: string) {
+  if (partyId === doc.partyId) return;
+  if (doc.salesOrderId) {
+    throw new BusinessError(
+      'Customer surat jalan yang berasal dari Sales Order tidak bisa diganti. Batalkan surat jalan ini lalu buat yang baru untuk Customer lain.',
+      DELIVERY_ORDER_CUSTOMER_LOCKED,
+    );
+  }
+  const notes = await tx.$queryRaw<{ n: number }[]>`
+    SELECT count(*)::int AS n FROM temporary_delivery_notes WHERE delivery_order_id = ${doc.id} AND status = 'Linked'`;
+  if ((notes[0]?.n ?? 0) > 0) {
+    throw new BusinessError(
+      'Customer surat jalan yang tertaut Surat Jalan Sementara tidak bisa diganti. Batalkan surat jalan ini lalu buat yang baru untuk Customer lain.',
+      DELIVERY_ORDER_CUSTOMER_LOCKED,
+    );
+  }
+}
 
 /** Old lines whose movement is an active Out on a warehouse, for planDeliveryOrderEdit. */
 function oldStockLines(lines: readonly DeliveryOrderItem[], movements: readonly StockMovement[]): EditOldLine[] {
@@ -106,7 +131,10 @@ export async function editDeliveryOrderInTx(
     orderBy: [{ createdAt: 'desc' }, { movementNumber: 'desc' }],
   });
 
-  // Customer may change as long as the party is Customer/Both (same rule as submit).
+  // Customer may change on a standalone note, as long as the party is Customer/Both (same rule as
+  // submit). Each line's Sales Order link is settled before any stock write.
+  await assertCustomerChangeable(tx, oldDo, body.partyId);
+  const soLinks = await resolveSoLinksInTx(tx, oldDo.salesOrderId, body.items);
   const party = await tx.party.findUnique({ where: { id: body.partyId } });
   if (!party) throw new BusinessError('Data customer tidak ditemukan.');
   if (!party.isActive) throw new BusinessError('Customer sudah tidak aktif.');
@@ -229,7 +257,8 @@ export async function editDeliveryOrderInTx(
     userId, documentLabel: `Surat Jalan ${oldDo.doNumber} (edit)`,
   });
 
-  // Header is reused (preserves doNumber); the lines are written again in body order.
+  // Header is reused (preserves doNumber); the lines are written again in body order, each with
+  // its Sales Order link.
   await tx.deliveryOrderItem.deleteMany({ where: { deliveryOrderId: doId } });
   for (const [i, it] of body.items.entries()) {
     await tx.deliveryOrderItem.create({
@@ -242,15 +271,13 @@ export async function editDeliveryOrderInTx(
         unit: it.unit,
         description: it.description ?? null,
         stockMovementId: movementByLine.get(i) ?? null,
+        salesOrderItemId: soLinks[i] ?? null,
       },
     });
   }
 
-  // Recreated lines lose their SO link: restore it and re-derive SO delivered_qty + status.
-  if (oldDo.salesOrderId) {
-    await relinkDoItemsToSOInTx(tx, doId);
-    await recomputeDeliveredQtyInTx(tx, oldDo.salesOrderId);
-  }
+  // SO delivered_qty + status follow the recreated lines.
+  if (oldDo.salesOrderId) await recomputeDeliveredQtyInTx(tx, oldDo.salesOrderId);
 
   logger.info(
     { doId, doNumber: oldDo.doNumber, items: body.items.length, partyId: body.partyId },

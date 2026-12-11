@@ -29,7 +29,7 @@ vi.mock('../systemAccounts', () => ({
 vi.mock('../temporaryDeliveryNote', () => ({ linkTemporaryNotesToDoInTx: vi.fn(async () => undefined) }));
 vi.mock('../salesOrderDelivery', () => ({
   recomputeDeliveredQtyInTx: vi.fn(async () => undefined),
-  relinkDoItemsToSOInTx: vi.fn(async () => undefined),
+  resolveSoLinksInTx: vi.fn(async (_tx: unknown, _soId: unknown, lines: readonly unknown[]) => lines.map(() => null)),
 }));
 
 import { submitGoodsReceiptInTx } from '../goodsReceiptSubmit';
