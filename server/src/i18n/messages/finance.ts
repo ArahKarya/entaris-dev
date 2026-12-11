@@ -313,6 +313,7 @@ export const FINANCE_MESSAGES: MessageDictionary = {
   "Pembayaran asal harus bertipe {0}.": "Original payment must be of type {0}.",
   "Pembayaran asal sudah dibatalkan.": "Original payment is already cancelled.",
   "Nilai refund ({0}) melebihi total alokasi pembayaran asal yang tersedia.": "Refund amount ({0}) exceeds the available allocation of the original payment.",
+  "Tanggal refund {0} sebelum tanggal pembayaran asal {1} ({2}). Refund tidak boleh bertanggal sebelum pembayaran yang dikembalikan.": "Refund date {0} is before the date of the original payment {1} ({2}). A refund cannot be dated before the payment it returns.",
   "Total split ({0}) tidak sama dengan jumlah pembayaran ({1}).": "Split total ({0}) does not match the payment amount ({1}).",
   "Status uang jaminan tidak dikenal.": "Unknown guarantee deposit status.",
   "Jenis jaminan tidak dikenal.": "Unknown guarantee type.",

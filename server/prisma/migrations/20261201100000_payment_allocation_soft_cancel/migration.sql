@@ -35,24 +35,37 @@ ALTER TABLE "payment_allocations"
   ADD COLUMN IF NOT EXISTS "cancelled_at" TIMESTAMPTZ(6),
   ADD COLUMN IF NOT EXISTS "cancelled_by_id" TEXT;
 
--- payments.date is a timestamp without zone holding UTC. A payment is stored at UTC midnight of its
--- day or at local midnight (the day before at 24:00 minus the offset: 17:00 for WIB +07:00, 16:00
--- WITA, 15:00 WIT). Both shapes land on their business day by adding 12 hours, for any offset from
--- +00:00 to +12:00, so the backfill does not depend on APP_UTC_OFFSET. Any other time of day is read
--- at entaris.app_utc_offset when the deploy set it (ALTER DATABASE ... SET, MIGRATION.md), else at
--- +07:00, the default of APP_UTC_OFFSET.
+-- payments.date is a timestamp without zone holding UTC. A payment stored at UTC midnight keeps its
+-- day; any other time is read at entaris.app_utc_offset (ALTER DATABASE ... SET, MIGRATION.md), else
+-- at +07:00, the default of APP_UTC_OFFSET: local midnight (17:00 the day before for WIB) and a real
+-- time of day both land on the day businessDayOf gives them. Unset, a whole hour from 12:00 to 23:00
+-- other than 17:00 is either a real WIB time or the local midnight of another zone (16:00 WITA, 15:00
+-- WIT); reading it at the wrong offset would move it a day and the trigger below keeps that date, so
+-- the backfill refuses until the deploy names the zone (+07:00 included).
 DO $$
 DECLARE
-  utc_offset TEXT := COALESCE(NULLIF(current_setting('entaris.app_utc_offset', true), ''), '+07:00');
+  configured TEXT := NULLIF(current_setting('entaris.app_utc_offset', true), '');
+  utc_offset TEXT := COALESCE(configured, '+07:00');
+  ambiguous INT;
 BEGIN
   IF utc_offset !~ '^[+-](0[0-9]|1[0-4]):[0-5][0-9]$' THEN
     RAISE EXCEPTION 'entaris.app_utc_offset must be an offset such as +08:00, got %', utc_offset;
   END IF;
+  IF configured IS NULL THEN
+    SELECT COUNT(*) INTO ambiguous
+      FROM "payment_allocations" pa
+      JOIN "payments" p ON p."id" = pa."payment_id"
+     WHERE pa."allocation_date" IS NULL
+       AND p."date" = date_trunc('hour', p."date")
+       AND EXTRACT(HOUR FROM p."date") BETWEEN 12 AND 23
+       AND EXTRACT(HOUR FROM p."date") <> 17;
+    IF ambiguous > 0 THEN
+      RAISE EXCEPTION 'payment_allocations: % row(s) belong to a payment dated on a whole hour between 12:00 and 23:00 UTC; set entaris.app_utc_offset (ALTER DATABASE ... SET, +07:00 for WIB) before this migration', ambiguous;
+    END IF;
+  END IF;
   UPDATE "payment_allocations" pa
      SET "allocation_date" = CASE
-           WHEN p."date" = date_trunc('hour', p."date")
-                AND (EXTRACT(HOUR FROM p."date") = 0 OR EXTRACT(HOUR FROM p."date") >= 12)
-             THEN (p."date" + INTERVAL '12 hours')::date
+           WHEN p."date" = date_trunc('day', p."date") THEN p."date"::date
            ELSE ((p."date" AT TIME ZONE 'UTC') AT TIME ZONE utc_offset::interval)::date
          END
     FROM "payments" p
