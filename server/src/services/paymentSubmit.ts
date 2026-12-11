@@ -7,10 +7,14 @@ import { generateDocumentNumber } from '../utils/documentNumber';
 import { getOpenFiscalYear } from '../utils/fiscalYear';
 import { systemAccounts } from './systemAccounts';
 import { logger } from '../lib/logger';
-import { OUTSTANDING_TOLERANCE, setSalesInvoiceOutstandingInTx } from './salesInvoiceStatus';
+import { lockArThenSalesInvoiceInTx, setSalesInvoiceOutstandingInTx } from './salesInvoiceStatus';
 import { businessDateValue, businessDayOf } from '../utils/businessDate';
 import { setOpeningBalanceInTx } from './ledger/openingBalance';
-import { consumePartyOpening, isOpeningAllocation, paymentOpeningSide, restorePartyOpening } from './ledger/partyOpeningConsumption';
+import { isOpeningAllocation, restorePartyOpening } from './ledger/partyOpeningConsumption';
+import {
+  PAYMENT_ALLOCATION_NOT_ALLOWED, applyPaymentAllocationInTx, planPaymentAllocationInTx,
+  type AllocationSide, type ExplicitAllocationInput, type PaymentAllocationPlan,
+} from './paymentAllocation';
 
 type Tx = Prisma.TransactionClient;
 
@@ -41,6 +45,13 @@ export interface SubmitPaymentInput {
   refundSourcePaymentId?: string | null;
   salesOrderId?: string | null;
   proformaInvoiceId?: string | null;
+  /**
+   * Receive / Pay: the invoices to settle. Undefined = FIFO; sent (even empty) = exactly these, no
+   * FIFO (plan step 8 §2.3). Refused on the other payment types.
+   */
+  allocations?: readonly ExplicitAllocationInput[];
+  /** What to do with a remainder no invoice or opening takes (PR-8.P3b / PR-8.P4); not read yet. */
+  overpayment?: 'reject' | 'deposit';
 }
 
 /** A refund dated before the business day of the payment it reverses (plan step 8 §2.6). */
@@ -59,13 +70,12 @@ export const REFUND_BEFORE_SOURCE = 'REFUND_BEFORE_SOURCE';
  *                      back what it took from the opening; the source rows stay as they are
  *   - CustomerRefund:  DR Piutang Usaha / CR Bank — we return money to customer
  *                      (against a source Receive the same way as VendorRefund)
- *   - Receive:         DR Kas (multi-split) / CR Piutang Usaha — auto-allocate
- *                      to oldest open sales invoices
- *   - Pay:             DR Hutang Usaha / CR Kas (multi-split) — auto-allocate
- *                      to oldest open purchase invoices
- * Receive/Pay return the unallocated remainder: it takes the party's opening on the payment's side
- * (an Opening* allocation, services/ledger/partyOpeningConsumption.ts); what is left is logged as
- * an overpayment.
+ *   - Receive:         DR Kas (multi-split) / CR Piutang Usaha — allocated to the chosen
+ *                      sales invoices, or FIFO to the oldest open ones dated on or before it
+ *   - Pay:             DR Hutang Usaha / CR Kas (multi-split) — the same over purchase invoices
+ * Allocation is services/paymentAllocation.ts. Receive/Pay return the remainder no invoice took: it
+ * takes the party's opening on the payment's side (an Opening* allocation,
+ * services/ledger/partyOpeningConsumption.ts); what is left is logged as an overpayment.
  */
 export async function submitPaymentInTx(
   tx: Tx,
@@ -92,11 +102,16 @@ export async function submitPaymentInTx(
 
   const proformaInvoiceId = await proformaTagOf(tx, body);
 
-  // A Pay locks the Supplier's open invoices (step 1a, services/inventory/stockLocks.ts) before its
-  // PAY number and the AP account row. A purchase return, invoice cancel or price revision holds its
-  // invoice row and then takes a PAY number or posts to AP; a Pay that took those first and the
-  // invoices last could deadlock against it (40P01).
-  if (body.paymentType === 'Pay') await lockOpenPurchaseInvoices(tx, body.partyId);
+  const allocationSide = allocationSideOf(body.paymentType);
+  if (!allocationSide && body.allocations && body.allocations.length > 0) {
+    throw new BusinessError(
+      'Alokasi Invoice hanya berlaku untuk penerimaan (Receive) dan pembayaran (Pay).',
+      PAYMENT_ALLOCATION_NOT_ALLOWED,
+    );
+  }
+  const allocationPlan = allocationSide
+    ? await lockAndPlanAllocation(tx, body, allocationSide, parsedDate)
+    : null;
 
   const paymentNumber = await generateDocumentNumber(tx, 'PAY', parsedDate, fiscalYear.id);
   const numAmount = body.amount;
@@ -484,25 +499,18 @@ export async function submitPaymentInTx(
 
   await tx.payment.update({ where: { id: payment.id }, data: { journalEntryId: journalEntry.id } });
 
-  const unallocatedAmount = await autoAllocatePayment(
-    tx,
-    payment.id,
-    body.partyId,
-    body.paymentType,
-    numAmount,
-    businessDateValue(parsedDate),
-  );
-
-  // The unallocated remainder takes the party's opening on the payment's side (receivable for a
-  // Receive, payable for a Pay), recorded as Opening* allocations so a cancel or a refund puts it
-  // back (plan step 5 PR-5.13).
-  if (unallocatedAmount > 0.01) {
-    const side = paymentOpeningSide(body.paymentType === 'Receive' ? 'Receive' : 'Pay');
-    const taken = await consumePartyOpening(tx, payment.id, body.partyId, side, unallocatedAmount.toFixed(2), businessDateValue(parsedDate));
-    const finalUnallocated = new Decimal(unallocatedAmount).minus(taken.toString());
-    if (finalUnallocated.gt(new Decimal('0.01'))) {
-      logger.warn({ paymentId: payment.id, unallocatedAmount: finalUnallocated.toNumber() }, 'Overpayment: sisa pembayaran tidak teralokasi');
+  // The remainder takes the party's opening on the payment's side (receivable for a Receive,
+  // payable for a Pay), recorded as Opening* allocations so a cancel or a refund puts it back (plan
+  // step 5 PR-5.13).
+  let unallocatedAmount = 0;
+  if (allocationSide && allocationPlan) {
+    const { unallocated } = await applyPaymentAllocationInTx(tx, payment.id, {
+      side: allocationSide, partyId: body.partyId, plan: allocationPlan, allocationDate: businessDateValue(parsedDate),
+    });
+    if (unallocated.gt(new Decimal('0.01'))) {
+      logger.warn({ paymentId: payment.id, unallocatedAmount: unallocated.toNumber() }, 'Overpayment: sisa pembayaran tidak teralokasi');
     }
+    unallocatedAmount = allocationPlan.remainder.gt(0) ? allocationPlan.remainder.toNumber() : 0;
   }
 
   // Receive posts to the receivable side, Pay to the payable side; re-read under the party row lock.
@@ -551,85 +559,28 @@ async function submitOpeningDepositInTx(tx: Tx, body: SubmitPaymentInput, parsed
   return { payment: outcome.payment, party, unallocatedAmount: 0 };
 }
 
-/** The Supplier's open purchase invoices, FOR UPDATE in id order (what a Pay may allocate to). */
-async function lockOpenPurchaseInvoices(tx: Tx, partyId: string): Promise<void> {
-  await tx.$queryRaw`SELECT id FROM purchase_invoices WHERE party_id = ${partyId} AND status IN ('Submitted', 'PartiallyPaid', 'Overdue') ORDER BY id FOR UPDATE`;
-}
+const allocationSideOf = (paymentType: PaymentType): AllocationSide | null =>
+  paymentType === 'Receive' ? 'RECEIVABLE' : paymentType === 'Pay' ? 'PAYABLE' : null;
 
 /**
- * Auto-allocate a Receive/Pay payment to outstanding invoices (oldest-first).
- * Locks invoice rows with FOR UPDATE to prevent concurrent allocation drift.
- * Returns the unallocated remainder.
+ * Locks the invoices a Receive / Pay may settle, then plans its allocation, before the PAY number and
+ * any account row (plan step 8 §2.2, services/inventory/stockLocks.ts):
+ * - Receive: the AR account row, then the chosen sales invoices (or, without a choice, every open
+ *   invoice of the Customer) in id order. A return, invoice cancel or deposit-apply cancel holds AR
+ *   and then its invoice; a Receive that took the invoices before AR could deadlock against it.
+ * - Pay: the Supplier's open purchase invoices in id order (step 1a), before its PAY number and the AP
+ *   row. A purchase return, invoice cancel or price revision holds its invoice and then takes a PAY
+ *   number or posts to AP.
  */
-async function autoAllocatePayment(
-  tx: Tx,
-  paymentId: string,
-  partyId: string,
-  paymentType: string,
-  amount: number,
-  allocationDate: Date,
-): Promise<number> {
-  let remaining = new Decimal(amount);
-
-  if (paymentType === 'Receive') {
-    await tx.$queryRaw`SELECT id FROM sales_invoices WHERE party_id = ${partyId} AND status IN ('Submitted', 'PartiallyPaid', 'Overdue') FOR UPDATE`;
-    // Nothing left to pay (e.g. a legacy Submitted invoice emptied by a full return) gets no
-    // allocation: a Rp 0 allocation would only flip its status.
-    const invoices = await tx.salesInvoice.findMany({
-      where: { partyId, status: { in: ['Submitted', 'PartiallyPaid', 'Overdue'] }, outstanding: { gt: OUTSTANDING_TOLERANCE.toNumber() } },
-      orderBy: { date: 'asc' },
-    });
-
-    for (const inv of invoices) {
-      if (remaining.lte(0)) break;
-      const outstanding = new Decimal(inv.outstanding.toString());
-      if (outstanding.lte(OUTSTANDING_TOLERANCE)) continue;
-      const allocate = Decimal.min(remaining, outstanding);
-      remaining = remaining.minus(allocate);
-
-      await setSalesInvoiceOutstandingInTx(tx, inv.id, { delta: allocate.neg() });
-      await tx.paymentAllocation.create({
-        data: {
-          paymentId,
-          invoiceType: 'SalesInvoice',
-          invoiceId: inv.id,
-          allocatedAmount: allocate.toNumber(),
-          allocationDate,
-        },
-      });
-    }
+async function lockAndPlanAllocation(tx: Tx, body: SubmitPaymentInput, side: AllocationSide, paymentDate: Date): Promise<PaymentAllocationPlan> {
+  if (side === 'RECEIVABLE') {
+    await lockArThenSalesInvoiceInTx(tx, body.allocations ? body.allocations.map((a) => a.invoiceId) : { openOfPartyId: body.partyId });
   } else {
-    await lockOpenPurchaseInvoices(tx, partyId); // already held since the start of the Pay
-    const invoices = await tx.purchaseInvoice.findMany({
-      where: { partyId, status: { in: ['Submitted', 'PartiallyPaid', 'Overdue'] } },
-      orderBy: { date: 'asc' },
-    });
-
-    for (const inv of invoices) {
-      if (remaining.lte(0)) break;
-      const outstanding = new Decimal(inv.outstanding.toString());
-      const allocate = Decimal.min(remaining, outstanding);
-      remaining = remaining.minus(allocate);
-      const newOutstanding = outstanding.minus(allocate);
-      const newStatus = newOutstanding.lte(new Decimal('0.01')) ? 'Paid' : 'PartiallyPaid';
-
-      await tx.purchaseInvoice.update({
-        where: { id: inv.id },
-        data: { outstanding: newOutstanding.toNumber(), status: newStatus },
-      });
-      await tx.paymentAllocation.create({
-        data: {
-          paymentId,
-          invoiceType: 'PurchaseInvoice',
-          invoiceId: inv.id,
-          allocatedAmount: allocate.toNumber(),
-          allocationDate,
-        },
-      });
-    }
+    await tx.$queryRaw`SELECT id FROM purchase_invoices WHERE party_id = ${body.partyId} AND status IN ('Submitted', 'PartiallyPaid', 'Overdue') ORDER BY id FOR UPDATE`;
   }
-
-  return remaining.gt(0) ? remaining.toNumber() : 0;
+  return planPaymentAllocationInTx(tx, {
+    side, partyId: body.partyId, paymentDate, amount: body.amount, explicit: body.allocations,
+  });
 }
 
 /** One allocation target of a payment, netted (plan step 8 §2.6/§2.7). */

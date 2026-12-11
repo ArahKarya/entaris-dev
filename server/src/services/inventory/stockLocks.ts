@@ -46,8 +46,9 @@
  * - Pay: its Supplier's open PIs (1a, id order) -> PAY number -> journal (AP) (services/paymentSubmit.ts),
  *   so a purchase return that holds its PI and then takes a PAY number for a Supplier credit, or
  *   posts to AP, waits for it instead of deadlocking.
- * - Receive: not yet (PR-8.P3a): the AR row is locked by its journal, then the invoices without
- *   ORDER BY; target AR -> SI in id order -> PAY number (+ credit PAY) -> journal -> allocations.
+ * - Receive: AR -> the chosen sales invoices (or, without a choice, every open invoice of the
+ *   Customer) in id order -> allocation plan -> PAY number -> journal -> allocations
+ *   (services/paymentSubmit.ts lockAndPlanAllocation); its overpayment credit PAY joins with PR-8.P4.
  * - Receive / Pay cancel: not yet (PR-8.P3b, PR-8.P4): invoices before AR (routes/payments.ts);
  *   target the payment and its credit (0) -> AR -> SI in id order, or PI in id order (1a) -> void.
  * - Payment refund: not yet (PR-8.P5): the vendor refund still updates AP before the PIs it reopens;

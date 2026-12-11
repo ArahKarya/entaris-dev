@@ -1,0 +1,223 @@
+// Payment allocation for Receive and Pay (plan step 8 §2.3): the one helper both sides use. A
+// payment either names its invoices (`explicit`, checked and taken as given, no FIFO) or leaves them
+// to FIFO (oldest first, never an invoice dated after the payment). What is left takes the party's
+// opening on the payment's side; the rest stays unallocated (refused or made a deposit from
+// PR-8.P3b / PR-8.P4). Outstanding moves only through the invoice status helpers.
+
+import Decimal from 'decimal.js';
+import type { Prisma } from '@prisma/client';
+import { BusinessError } from '../utils/errors';
+import { businessDayOf } from '../utils/businessDate';
+import { OUTSTANDING_TOLERANCE, setSalesInvoiceOutstandingInTx } from './salesInvoiceStatus';
+import { setPurchaseInvoiceOutstandingInTx } from './purchaseInvoiceStatus';
+import { consumePartyOpening } from './ledger/partyOpeningConsumption';
+
+type Tx = Prisma.TransactionClient;
+
+export type AllocationSide = 'RECEIVABLE' | 'PAYABLE';
+
+export interface AllocationLine {
+  invoiceId: string;
+  amount: Decimal;
+}
+
+/** An allocation the caller chose (body `allocations`); `invoiceType` must match the payment's side. */
+export interface ExplicitAllocationInput {
+  invoiceType?: string;
+  invoiceId: string;
+  amount: Decimal.Value;
+}
+
+export interface PaymentAllocationPlan {
+  lines: AllocationLine[];
+  /** amount − Σ lines: what goes to the party's opening, then stays unallocated. */
+  remainder: Decimal;
+}
+
+/** Error codes of a chosen allocation (body `allocations`), all HTTP 400. */
+export const PAYMENT_ALLOCATION_NOT_ALLOWED = 'PAYMENT_ALLOCATION_NOT_ALLOWED';
+export const PAYMENT_ALLOCATION_INVALID = 'PAYMENT_ALLOCATION_INVALID';
+export const PAYMENT_ALLOCATION_DUPLICATE = 'PAYMENT_ALLOCATION_DUPLICATE';
+export const PAYMENT_ALLOCATION_INVOICE_NOT_FOUND = 'PAYMENT_ALLOCATION_INVOICE_NOT_FOUND';
+export const PAYMENT_ALLOCATION_PARTY_MISMATCH = 'PAYMENT_ALLOCATION_PARTY_MISMATCH';
+export const PAYMENT_ALLOCATION_INVOICE_NOT_OPEN = 'PAYMENT_ALLOCATION_INVOICE_NOT_OPEN';
+export const PAYMENT_ALLOCATION_AFTER_PAYMENT = 'PAYMENT_ALLOCATION_AFTER_PAYMENT';
+export const PAYMENT_ALLOCATION_EXCEEDS_OUTSTANDING = 'PAYMENT_ALLOCATION_EXCEEDS_OUTSTANDING';
+export const PAYMENT_ALLOCATION_EXCEEDS_AMOUNT = 'PAYMENT_ALLOCATION_EXCEEDS_AMOUNT';
+
+const OPEN_STATUSES = ['Submitted', 'PartiallyPaid', 'Overdue'] as const;
+const INVOICE_TYPE: Readonly<Record<AllocationSide, 'SalesInvoice' | 'PurchaseInvoice'>> = {
+  RECEIVABLE: 'SalesInvoice',
+  PAYABLE: 'PurchaseInvoice',
+};
+
+interface OpenInvoice {
+  id: string;
+  invoiceNumber: string;
+  partyId: string;
+  status: string;
+  date: Date;
+  outstanding: Prisma.Decimal;
+}
+
+const invoiceSelect = { id: true, invoiceNumber: true, partyId: true, status: true, date: true, outstanding: true } as const;
+const fifoOrder = [
+  { date: 'asc' as const },
+  { dueDate: { sort: 'asc' as const, nulls: 'last' as const } },
+  { invoiceNumber: 'asc' as const },
+  { id: 'asc' as const },
+];
+
+function readInvoices(tx: Tx, side: AllocationSide, where: Prisma.SalesInvoiceWhereInput & Prisma.PurchaseInvoiceWhereInput, ordered: boolean): Promise<OpenInvoice[]> {
+  const orderBy = ordered ? fifoOrder : undefined;
+  return side === 'RECEIVABLE'
+    ? tx.salesInvoice.findMany({ where, select: invoiceSelect, orderBy })
+    : tx.purchaseInvoice.findMany({ where, select: invoiceSelect, orderBy });
+}
+
+const money = (v: Decimal.Value) => new Decimal(v).toDecimalPlaces(2);
+
+/**
+ * The invoices a Receive / Pay settles, read after the caller locked them (AR then the sales
+ * invoices in id order, or the Supplier's open purchase invoices in id order).
+ *
+ * `explicit` sent (an empty array included): no FIFO. Each line must be an invoice of this side and
+ * party, open with more than 0.01 outstanding, dated on or before the payment, at most its
+ * outstanding, once per invoice, and the lines may not add up to more than the payment; otherwise
+ * 400 PAYMENT_ALLOCATION_*. `explicit` undefined (an old payload, AIRA without a choice): FIFO by
+ * date, due date, number, id, skipping invoices with 0.01 or less outstanding and invoices dated
+ * after the payment (E4-R9: a Receive on 5 Oct does not settle an invoice of 10 Oct).
+ */
+export async function planPaymentAllocationInTx(tx: Tx, i: {
+  side: AllocationSide;
+  partyId: string;
+  paymentDate: Date;
+  amount: Decimal.Value;
+  explicit?: readonly ExplicitAllocationInput[];
+}): Promise<PaymentAllocationPlan> {
+  const amount = money(i.amount);
+  const paymentDay = businessDayOf(i.paymentDate);
+  const lines = i.explicit === undefined
+    ? await planFifo(tx, i.side, i.partyId, paymentDay, amount)
+    : await planExplicit(tx, i.side, i.partyId, paymentDay, amount, i.explicit);
+  const allocated = lines.reduce((s, l) => s.plus(l.amount), new Decimal(0));
+  return { lines, remainder: amount.minus(allocated) };
+}
+
+async function planFifo(tx: Tx, side: AllocationSide, partyId: string, paymentDay: string, amount: Decimal): Promise<AllocationLine[]> {
+  const invoices = await readInvoices(tx, side, {
+    partyId,
+    status: { in: [...OPEN_STATUSES] },
+    outstanding: { gt: OUTSTANDING_TOLERANCE.toNumber() },
+  }, true);
+  const lines: AllocationLine[] = [];
+  let remaining = amount;
+  for (const inv of invoices) {
+    if (remaining.lte(0)) break;
+    if (businessDayOf(inv.date) > paymentDay) continue;
+    const take = Decimal.min(remaining, new Decimal(inv.outstanding.toString()));
+    lines.push({ invoiceId: inv.id, amount: take });
+    remaining = remaining.minus(take);
+  }
+  return lines;
+}
+
+/** Shape checks that need no invoice row: a positive amount, no invoice twice, Σ <= amount. */
+function checkExplicitShape(side: AllocationSide, amount: Decimal, explicit: readonly ExplicitAllocationInput[]): AllocationLine[] {
+  const seen = new Set<string>();
+  const lines = explicit.map((a) => {
+    if (a.invoiceType !== undefined && a.invoiceType !== INVOICE_TYPE[side]) {
+      throw new BusinessError(
+        side === 'RECEIVABLE'
+          ? 'Penerimaan dari Customer hanya bisa dialokasikan ke Invoice penjualan.'
+          : 'Pembayaran ke Supplier hanya bisa dialokasikan ke Invoice pembelian.',
+        PAYMENT_ALLOCATION_INVALID,
+      );
+    }
+    const lineAmount = money(a.amount);
+    if (!lineAmount.gt(0)) throw new BusinessError('Nilai alokasi harus lebih dari 0.', PAYMENT_ALLOCATION_INVALID);
+    if (seen.has(a.invoiceId)) throw new BusinessError('Invoice yang sama dipilih lebih dari sekali.', PAYMENT_ALLOCATION_DUPLICATE);
+    seen.add(a.invoiceId);
+    return { invoiceId: a.invoiceId, amount: lineAmount };
+  });
+  const total = lines.reduce((s, l) => s.plus(l.amount), new Decimal(0));
+  if (total.gt(amount)) {
+    throw new BusinessError(
+      `Total alokasi (${total.toFixed(2)}) melebihi jumlah pembayaran (${amount.toFixed(2)}).`,
+      PAYMENT_ALLOCATION_EXCEEDS_AMOUNT,
+    );
+  }
+  return lines;
+}
+
+async function planExplicit(
+  tx: Tx,
+  side: AllocationSide,
+  partyId: string,
+  paymentDay: string,
+  amount: Decimal,
+  explicit: readonly ExplicitAllocationInput[],
+): Promise<AllocationLine[]> {
+  const lines = checkExplicitShape(side, amount, explicit);
+  if (lines.length === 0) return [];
+  const found = await readInvoices(tx, side, { id: { in: lines.map((l) => l.invoiceId) } }, false);
+  const byId = new Map(found.map((inv) => [inv.id, inv]));
+  for (const line of lines) {
+    const inv = byId.get(line.invoiceId);
+    if (!inv) throw new BusinessError('Invoice yang dipilih untuk alokasi tidak ditemukan.', PAYMENT_ALLOCATION_INVOICE_NOT_FOUND);
+    if (inv.partyId !== partyId) {
+      throw new BusinessError(
+        side === 'RECEIVABLE'
+          ? `Invoice ${inv.invoiceNumber} bukan milik Customer penerimaan ini.`
+          : `Invoice ${inv.invoiceNumber} bukan milik Supplier pembayaran ini.`,
+        PAYMENT_ALLOCATION_PARTY_MISMATCH,
+      );
+    }
+    const outstanding = new Decimal(inv.outstanding.toString());
+    if (!(OPEN_STATUSES as readonly string[]).includes(inv.status) || outstanding.lte(OUTSTANDING_TOLERANCE)) {
+      throw new BusinessError(
+        `Invoice ${inv.invoiceNumber} berstatus ${inv.status} dengan sisa Rp ${outstanding.toFixed(2)}, tidak bisa menerima alokasi.`,
+        PAYMENT_ALLOCATION_INVOICE_NOT_OPEN,
+      );
+    }
+    const invoiceDay = businessDayOf(inv.date);
+    if (invoiceDay > paymentDay) {
+      throw new BusinessError(
+        `Invoice ${inv.invoiceNumber} bertanggal ${invoiceDay}, sesudah tanggal pembayaran ${paymentDay}.`,
+        PAYMENT_ALLOCATION_AFTER_PAYMENT,
+      );
+    }
+    if (line.amount.gt(outstanding)) {
+      throw new BusinessError(
+        `Alokasi Rp ${line.amount.toFixed(2)} melebihi sisa Invoice ${inv.invoiceNumber} (Rp ${outstanding.toFixed(2)}).`,
+        PAYMENT_ALLOCATION_EXCEEDS_OUTSTANDING,
+      );
+    }
+  }
+  return lines;
+}
+
+/**
+ * Writes a plan for a new Receive / Pay: one payment_allocations row per line (allocation_date =
+ * the payment's business day) with the invoice outstanding moved by its status helper, then the
+ * remainder against the party's opening on the payment's side (Opening* rows). Returns what the
+ * opening took and what is still unallocated.
+ */
+export async function applyPaymentAllocationInTx(
+  tx: Tx,
+  paymentId: string,
+  i: { side: AllocationSide; partyId: string; plan: PaymentAllocationPlan; allocationDate: Date },
+): Promise<{ openingTaken: Decimal; unallocated: Decimal }> {
+  const invoiceType = INVOICE_TYPE[i.side];
+  for (const line of i.plan.lines) {
+    if (i.side === 'RECEIVABLE') await setSalesInvoiceOutstandingInTx(tx, line.invoiceId, { delta: line.amount.neg() });
+    else await setPurchaseInvoiceOutstandingInTx(tx, line.invoiceId, { delta: line.amount.neg() });
+    await tx.paymentAllocation.create({
+      data: { paymentId, invoiceType, invoiceId: line.invoiceId, allocatedAmount: line.amount.toFixed(2), allocationDate: i.allocationDate },
+    });
+  }
+  if (!i.plan.remainder.gt(OUTSTANDING_TOLERANCE)) return { openingTaken: new Decimal(0), unallocated: i.plan.remainder };
+  const taken = await consumePartyOpening(tx, paymentId, i.partyId, i.side, i.plan.remainder.toFixed(2), i.allocationDate);
+  const openingTaken = new Decimal(taken.toString());
+  return { openingTaken, unallocated: i.plan.remainder.minus(openingTaken) };
+}

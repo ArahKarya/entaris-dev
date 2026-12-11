@@ -387,7 +387,10 @@ export const CreatePaymentSchema = z.object({
   amount: z.coerce.number().positive('Jumlah harus lebih dari 0.'),
   paymentType: z.enum(['Receive', 'Pay', 'VendorDeposit', 'CustomerDeposit', 'VendorRefund', 'CustomerRefund']),
   accountId: z.string().min(1, 'Akun kas/bank wajib dipilih.'),
+  // Receive/Pay: absent = FIFO to the oldest open invoices; sent (even empty) = exactly these.
   allocations: z.array(AllocationSchema).optional(),
+  // Receive/Pay: what happens to a remainder no invoice or opening takes (PR-8.P3b / PR-8.P4).
+  overpayment: z.enum(['reject', 'deposit']).optional(),
   splits: z.array(PaymentSplitSchema).optional(),
   referenceNo: z.string().nullable().optional(),
   notes: z.string().nullable().optional(),
