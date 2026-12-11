@@ -108,7 +108,7 @@ PPN, PPh dan potongan item dilebur ke nilai baris. Hanya baris `isLandedCost` da
 - PO Draft tidak dibatalkan, tetapi dihapus; PO Submitted tidak dihapus, tetapi dibatalkan atau ditutup.
 - `po_close` tidak mengubah `status` (tetap `Submitted`); gunakan `receiptStatus=closed` atau `closedAt` untuk mengenalinya.
 - `pi_create` bisa mengembalikan 202 (antrian) alih-alih dokumen. Jangan menganggap PI sudah ada sebelum disetujui.
-- `vdep_apply` mensyaratkan pemasok uang muka dan PI sama, serta jumlah tidak melebihi sisa uang muka maupun outstanding PI.
+- `vdep_apply` mensyaratkan pemasok uang muka dan PI sama, serta jumlah tidak melebihi sisa uang muka maupun outstanding PI. `date` (default hari ini) adalah tanggal akuntansi aplikasi dan jurnalnya: tidak boleh sebelum tanggal uang muka, sebelum tanggal Invoice, atau sesudah hari ini, dan tahun bukunya harus terbuka.
 - Format tanggal selalu `YYYY-MM-DD`. ID bertipe UUID kecuali dinyatakan lain.
 - Yang **tidak ada** di kode saat ini: tool khusus persetujuan PO tahap lanjut (approval-nya lewat `ApprovalRule` + toolset persetujuan), outstanding PO dan kinerja pemasok ada di toolset **laporan** (`/api/reports/po-outstanding`, `/api/reports/supplier-performance`), bukan di toolset ini.
 
@@ -1921,7 +1921,7 @@ PPN, PPh dan potongan item dilebur ke nilai baris. Hanya baris `isLandedCost` da
 
 ### vdep_apply
 
-**Ringkasan:** Mengaplikasikan sebagian/seluruh sisa uang muka vendor untuk melunasi Invoice Pembelian pemasok yang sama. Mengurangi outstanding faktur (status menjadi PartiallyPaid/Paid) dan saldo uang muka.
+**Ringkasan:** Mengaplikasikan sebagian/seluruh sisa uang muka vendor untuk melunasi Invoice Pembelian pemasok yang sama pada tanggal tertentu (tanggal akuntansi, default hari ini). Mengurangi outstanding faktur (status menjadi PartiallyPaid/Paid) dan saldo uang muka.
 
 - **Risk / tier:** `critical` / Wajib-Approve
 - **Draft-capable:** tidak (efek langsung)
@@ -1936,6 +1936,7 @@ PPN, PPh dan potongan item dilebur ke nilai baris. Hanya baris `isLandedCost` da
 | `depositPaymentId` | body | `uuid` | ya | ID pembayaran uang muka vendor (status Submitted). |
 | `purchaseInvoiceId` | body | `uuid` | ya | ID invoice pembelian tujuan (belum Paid/Cancelled, pemasok sama). |
 | `amount` | body | `number` | ya | Jumlah (Rp) > 0, tidak melebihi sisa uang muka maupun outstanding faktur. |
+| `date` | body | `date` | tidak | Tanggal aplikasi YYYY-MM-DD (tanggal jurnal dan appliedAt). Default hari ini; tidak boleh sebelum tanggal uang muka, sebelum tanggal Invoice, atau sesudah hari ini. |
 
 **Contoh pemanggilan**
 
@@ -1958,15 +1959,15 @@ PPN, PPh dan potongan item dilebur ke nilai baris. Hanya baris `isLandedCost` da
   "kind": "action",
   "status": "pending_approval",
   "approvalId": "<id>",
-  "confirm": "Aplikasikan Rp 1 dari uang muka 00000000-0000-0000-0000-000000000000 ke Invoice Pembelian 00000000-0000-0000-0000-000000000000. Setujui?"
+  "confirm": "Aplikasikan Rp 1 dari uang muka 00000000-0000-0000-0000-000000000000 ke Invoice Pembelian 00000000-0000-0000-0000-000000000000 pada tanggal {date}. Setujui?"
 }
 ```
 
 **Isi hasil:** VendorDepositApplication yang dibuat (id, appliedAmount, journalEntryId). HTTP 201.
 
-**Efek pembukuan/stok:** Jurnal: DR Hutang Usaha (2.1.1) / CR Uang Muka Vendor (1.3) sebesar amount. outstanding PI turun (status PartiallyPaid/Paid), depositBalance pemasok turun, VendorDepositApplication dibuat.
+**Efek pembukuan/stok:** Jurnal bertanggal date (sumber DEPOSIT_OFFSET): DR Hutang Usaha (2.1.1) / CR Uang Muka Vendor (1.3) sebesar amount, keduanya ber-Supplier. outstanding PI turun (status PartiallyPaid/Paid), depositBalance pemasok turun, VendorDepositApplication dibuat dengan appliedAt = date.
 
-**Teks konfirmasi:** Aplikasikan Rp {amount} dari uang muka {depositPaymentId} ke Invoice Pembelian {purchaseInvoiceId}. Setujui?
+**Teks konfirmasi:** Aplikasikan Rp {amount} dari uang muka {depositPaymentId} ke Invoice Pembelian {purchaseInvoiceId} pada tanggal {date}. Setujui?
 
 **Error umum**
 
@@ -1974,6 +1975,12 @@ PPN, PPh dan potongan item dilebur ke nilai baris. Hanya baris `isLandedCost` da
 - 400: Sisa deposit tidak cukup
 - 400: Sisa outstanding invoice kurang
 - 400: Invoice sudah lunas/dibatalkan
+- 400 DEPOSIT_APPLY_BEFORE_DEPOSIT: tanggal aplikasi sebelum tanggal uang muka
+- 400 DEPOSIT_APPLY_BEFORE_INVOICE: tanggal aplikasi sebelum tanggal Invoice
+- 400 DEPOSIT_APPLY_FUTURE_DATE: tanggal aplikasi sesudah hari ini
+- 400 INVOICE_OUTSTANDING_RANGE: Invoice Draft/Cancelled atau sisa hutangnya akan keluar dari rentang 0 sampai grand total
+- 400 PERIOD_CLOSED: tahun buku tanggal aplikasi tertutup
+- 400 PARTY_TYPE_MISMATCH: pemasok uang muka tidak bertipe Supplier
 - 400 PERIOD_LOCKED: tanggal dokumen pada atau sebelum tanggal kunci periode bulanan (period_lock_get); minta pemegang hak period.lock memundurkan kunci
 
 **Tool terkait:** [`vdep_balance`](#vdep_balance), [`vdep_apply_cancel`](#vdep_apply_cancel), [`pi_get`](#pi_get)
@@ -2035,6 +2042,8 @@ PPN, PPh dan potongan item dilebur ke nilai baris. Hanya baris `isLandedCost` da
 - 400: Aplikasi sudah dibatalkan (juga hasil klik ganda/retry: permintaan kedua menunggu yang pertama selesai; tidak ada yang dibalik dua kali)
 - 400 PERIOD_CLOSED: tahun buku tertutup, koreksi lewat jurnal manual di periode berjalan
 - 400 DEPOSIT_APPLICATION_JOURNAL_CANCELLED: jurnal aplikasi sudah dibatalkan di luar modul Uang Muka (menu Jurnal lama): jurnal dan saldo uang muka mitra sudah dibalik, tetapi outstanding invoice dan aplikasinya tidak; aplikasi tidak dibatalkan lagi, akuntan mengoreksi outstanding invoice
+- 400 STALE_STATUS: aplikasi dibatalkan permintaan lain pada saat yang sama
+- 400 INVOICE_OUTSTANDING_RANGE: sisa hutang Invoice akan melebihi grand total (data Invoice perlu dicek)
 - 400 FISCAL_YEAR_MISSING: aplikasi lama tanpa jurnal yang tanggal aplikasinya tidak punya tahun buku
 - 400 PERIOD_LOCKED: tanggal dokumen pada atau sebelum tanggal kunci periode bulanan (period_lock_get); minta pemegang hak period.lock memundurkan kunci
 - 403: tanpa capability doc.cancel

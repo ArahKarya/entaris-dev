@@ -28330,7 +28330,7 @@
       "group": "Pembelian",
       "toolset": "pembelian",
       "module": "vendor_deposit",
-      "desc": "Mengaplikasikan sebagian/seluruh sisa uang muka vendor untuk melunasi Invoice Pembelian pemasok yang sama. Mengurangi outstanding faktur (status menjadi PartiallyPaid/Paid) dan saldo uang muka.",
+      "desc": "Mengaplikasikan sebagian/seluruh sisa uang muka vendor untuk melunasi Invoice Pembelian pemasok yang sama pada tanggal tertentu (tanggal akuntansi, default hari ini). Mengurangi outstanding faktur (status menjadi PartiallyPaid/Paid) dan saldo uang muka.",
       "risk": "critical",
       "roles": [
         "Admin",
@@ -28339,7 +28339,8 @@
       "input": {
         "depositPaymentId": "uuid",
         "purchaseInvoiceId": "uuid",
-        "amount": "number"
+        "amount": "number",
+        "date": "date"
       },
       "params": [
         {
@@ -28362,6 +28363,13 @@
           "type": "number",
           "required": true,
           "description": "Jumlah (Rp) > 0, tidak melebihi sisa uang muka maupun outstanding faktur."
+        },
+        {
+          "name": "date",
+          "in": "body",
+          "type": "date",
+          "required": false,
+          "description": "Tanggal aplikasi YYYY-MM-DD (tanggal jurnal dan appliedAt). Default hari ini; tidak boleh sebelum tanggal uang muka, sebelum tanggal Invoice, atau sesudah hari ini."
         }
       ],
       "output": {
@@ -28374,13 +28382,19 @@
       "level": 1,
       "phase": 1,
       "draftCapable": false,
-      "postingEffect": "Jurnal: DR Hutang Usaha (2.1.1) / CR Uang Muka Vendor (1.3) sebesar amount. outstanding PI turun (status PartiallyPaid/Paid), depositBalance pemasok turun, VendorDepositApplication dibuat.",
-      "confirm_template": "Aplikasikan Rp {amount} dari uang muka {depositPaymentId} ke Invoice Pembelian {purchaseInvoiceId}. Setujui?",
+      "postingEffect": "Jurnal bertanggal date (sumber DEPOSIT_OFFSET): DR Hutang Usaha (2.1.1) / CR Uang Muka Vendor (1.3) sebesar amount, keduanya ber-Supplier. outstanding PI turun (status PartiallyPaid/Paid), depositBalance pemasok turun, VendorDepositApplication dibuat dengan appliedAt = date.",
+      "confirm_template": "Aplikasikan Rp {amount} dari uang muka {depositPaymentId} ke Invoice Pembelian {purchaseInvoiceId} pada tanggal {date}. Setujui?",
       "errors": [
         "400: Deposit dan invoice harus dari supplier yang sama",
         "400: Sisa deposit tidak cukup",
         "400: Sisa outstanding invoice kurang",
         "400: Invoice sudah lunas/dibatalkan",
+        "400 DEPOSIT_APPLY_BEFORE_DEPOSIT: tanggal aplikasi sebelum tanggal uang muka",
+        "400 DEPOSIT_APPLY_BEFORE_INVOICE: tanggal aplikasi sebelum tanggal Invoice",
+        "400 DEPOSIT_APPLY_FUTURE_DATE: tanggal aplikasi sesudah hari ini",
+        "400 INVOICE_OUTSTANDING_RANGE: Invoice Draft/Cancelled atau sisa hutangnya akan keluar dari rentang 0 sampai grand total",
+        "400 PERIOD_CLOSED: tahun buku tanggal aplikasi tertutup",
+        "400 PARTY_TYPE_MISMATCH: pemasok uang muka tidak bertipe Supplier",
         "400 PERIOD_LOCKED: tanggal dokumen pada atau sebelum tanggal kunci periode bulanan (period_lock_get); minta pemegang hak period.lock memundurkan kunci"
       ],
       "related": [
@@ -28439,6 +28453,8 @@
         "400: Aplikasi sudah dibatalkan (juga hasil klik ganda/retry: permintaan kedua menunggu yang pertama selesai; tidak ada yang dibalik dua kali)",
         "400 PERIOD_CLOSED: tahun buku tertutup, koreksi lewat jurnal manual di periode berjalan",
         "400 DEPOSIT_APPLICATION_JOURNAL_CANCELLED: jurnal aplikasi sudah dibatalkan di luar modul Uang Muka (menu Jurnal lama): jurnal dan saldo uang muka mitra sudah dibalik, tetapi outstanding invoice dan aplikasinya tidak; aplikasi tidak dibatalkan lagi, akuntan mengoreksi outstanding invoice",
+        "400 STALE_STATUS: aplikasi dibatalkan permintaan lain pada saat yang sama",
+        "400 INVOICE_OUTSTANDING_RANGE: sisa hutang Invoice akan melebihi grand total (data Invoice perlu dicek)",
         "400 FISCAL_YEAR_MISSING: aplikasi lama tanpa jurnal yang tanggal aplikasinya tidak punya tahun buku",
         "400 PERIOD_LOCKED: tanggal dokumen pada atau sebelum tanggal kunci periode bulanan (period_lock_get); minta pemegang hak period.lock memundurkan kunci",
         "403: tanpa capability doc.cancel",
