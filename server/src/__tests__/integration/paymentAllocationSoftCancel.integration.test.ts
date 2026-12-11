@@ -19,9 +19,14 @@
  * - A refund may not be dated before its source payment (REFUND_BEFORE_SOURCE).
  * - A Receive with a commission split: the payment detail and the sales invoice list's deductionTotal
  *   follow its net settlement, as the invoice detail does; a full refund drops it from both.
+ * - The allocation_date backfill keeps UTC midnight on its day, reads any other time at
+ *   entaris.app_utc_offset (a 21:00 WIB payment stays on its day) and, with no zone set, refuses a
+ *   whole hour that could be another zone's midnight.
  * - The required-trigger health check turns red when an allocation trigger is dropped.
  */
 import { describe, it, expect, beforeAll, afterAll, vi } from 'vitest';
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { PrismaClient } from '@prisma/client';
 import { PrismaPg } from '@prisma/adapter-pg';
 import { Pool } from 'pg';
@@ -409,6 +414,50 @@ d('payment allocation soft cancel (PR-8.P2)', () => {
       const invoice = await callRoute(salesRouter, 'get', '/:id', { params: { id: si.id }, ...actor });
       expect(invoice.body.paymentAllocations).toEqual([]);
       await assertArApClean(tx, [w.customerA.id]);
+    });
+  });
+
+  it('the allocation_date backfill reads a time of day at the install offset and refuses ambiguous whole hours without one', async () => {
+    await inRollback(async (tx, w) => {
+      const ids: string[] = [];
+      for (let i = 0; i < 4; i++) {
+        await salesInvoice(tx, w, { day: day('03-01'), amount: JT });
+        ids.push((await receive(tx, w, { day: day('03-31'), amount: JT })).payment.id);
+      }
+      const [evening, utcMidnight, wibMidnight, witaMidnight] = ids;
+      const stamps: [string, string][] = [
+        [evening!, `${day('03-31')} 14:00:00`], // 21:00 WIB, a real time on the hour
+        [utcMidnight!, `${day('03-31')} 00:00:00`],
+        [wibMidnight!, `${day('03-30')} 17:00:00`],
+        [witaMidnight!, `${day('03-30')} 16:00:00`],
+      ];
+      for (const [id, ts] of stamps) await tx.$executeRawUnsafe(`UPDATE payments SET date = TIMESTAMP '${ts}' WHERE id = '${id}'`);
+
+      await tx.$executeRawUnsafe(`SELECT set_config('entaris.audit_purge', 'on', true)`);
+      await tx.$executeRawUnsafe(`ALTER TABLE payment_allocations ALTER COLUMN allocation_date DROP NOT NULL`);
+      const blocks = readFileSync(join(__dirname, '../../../prisma/migrations/20261201100000_payment_allocation_soft_cancel/migration.sql'), 'utf8')
+        .match(/DO \$\$[\s\S]*?END \$\$;/g) ?? [];
+      const backfill = blocks.find((b) => b.includes('SET "allocation_date"'));
+      expect(backfill).toBeDefined();
+      const run = async (offset: string, paymentIds: string[]) => {
+        await tx.$executeRawUnsafe(`UPDATE payment_allocations SET allocation_date = NULL WHERE payment_id IN (${paymentIds.map((id) => `'${id}'`).join(', ')})`);
+        await tx.$executeRawUnsafe(`SELECT set_config('entaris.app_utc_offset', '${offset}', true)`);
+        return attempt(tx, async () => {
+          await tx.$executeRawUnsafe(backfill!);
+          const rows = await tx.paymentAllocation.findMany({ where: { paymentId: { in: paymentIds } } });
+          expect(rows.map((r) => r.allocationDate), offset).toEqual(paymentIds.map(() => dateOnly('03-31')));
+        });
+      };
+
+      // UTC midnight and WIB local midnight need no configured zone.
+      expect(await run('', [utcMidnight!, wibMidnight!])).toEqual({ refused: false, message: '' });
+      // 14:00 UTC is 21:00 WIB on 31 Mar, not local midnight: unset it is ambiguous, at +07:00 it stays on its day.
+      const unset = await run('', [evening!]);
+      expect(unset.refused).toBe(true);
+      expect(unset.message).toContain('set entaris.app_utc_offset');
+      expect(await run('+07:00', [evening!, utcMidnight!, wibMidnight!])).toEqual({ refused: false, message: '' });
+      // WITA local midnight lands on its day once the install names its zone.
+      expect(await run('+08:00', [witaMidnight!, utcMidnight!])).toEqual({ refused: false, message: '' });
     });
   });
 

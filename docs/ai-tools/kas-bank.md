@@ -1097,7 +1097,7 @@ Akun kas/bank yang valid = akun detail (non-grup) bernomor 1.1.x (Kas Kecil, BRI
 | `referenceNo` | body | `string` | tidak |  |
 | `notes` | body | `string` | tidak | Catatan bebas. |
 | `isOpeningBalance` | body | `boolean` | tidak | VendorDeposit/CustomerDeposit saja: true = saldo awal uang muka pihak per tanggal cut-over (lawan Ekuitas Saldo Awal 3.1, accountId diabaikan). date wajib sama dengan tanggal cut-over (cutoverDate di coa_get_opening). Nilai ini MENGGANTI saldo awal uang muka pihak itu yang sudah ada, bukan menambah; nilai yang sama tidak menulis apa pun. |
-| `refundSourcePaymentId` | body | `uuid` | tidak | Refund: ID pembayaran asal yang dikoreksi sebagian. |
+| `refundSourcePaymentId` | body | `uuid` | tidak | Refund: ID pembayaran asal yang dikoreksi sebagian. Tanggal refund (date) sama dengan tanggal pembayaran asal atau sesudahnya. |
 | `salesOrderId` | body | `uuid` | tidak | CustomerDeposit: tautkan uang muka ke Sales Order. |
 
 **Contoh pemanggilan**
@@ -1145,6 +1145,7 @@ Akun kas/bank yang valid = akun detail (non-grup) bernomor 1.1.x (Kas Kecil, BRI
 - 400: Akun yang dipilih bukan akun kas/bank
 - 400: Uang muka hanya dapat dibuat untuk Supplier
 - 400: Nilai refund melebihi alokasi pembayaran asal
+- 400 REFUND_BEFORE_SOURCE: tanggal refund sebelum tanggal pembayaran asal; pakai tanggal pembayaran asal atau sesudahnya, jangan diulang dengan tanggal yang sama
 - 400 OPENING_DATE_MISMATCH: isOpeningBalance dengan date selain tanggal cut-over saldo awal
 - 400 OPENING_IN_USE: uang muka saldo awal yang lama sudah dipakai di Invoice, di-refund, atau berasal dari retur; tidak bisa diganti
 - 400 OPENING_LEGACY_REVIEW: pihak masih punya jurnal saldo awal uang muka lama tanpa kunci yang bukan milik Payment; akuntan menjalankan audit saldo awal dulu
