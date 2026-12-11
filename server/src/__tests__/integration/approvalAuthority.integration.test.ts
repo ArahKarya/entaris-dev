@@ -8,6 +8,8 @@
  * - A purchase invoice of 40 jt (no rule) sent back for revision and resubmitted at 100 jt + PPN
  *   11% = 111 jt takes the director role from the rule PurchaseInvoice >= 100 jt; only the
  *   requester may resubmit (approval.view_all is not enough).
+ * - A decision checked against the request before it was sent back and resubmitted cannot claim
+ *   the resubmitted one (the claim matches amount, role and payload), on the web and AIRA paths.
  * - An AIRA request snapshots its role in mcp/queue.ts and its owner may not approve it.
  * - An edit request (price revision) snapshots its role.
  * - An old request with required_role NULL is decided by the active rule.
@@ -34,6 +36,8 @@ import { decideApproval } from '../../services/approvalDecision';
 import { handleApprovalCallback } from '../../services/telegramService';
 import { submitPurchaseOrderInTx } from '../../services/purchaseOrderSubmit';
 import { queueToolCall } from '../../mcp/queue';
+import { approveQueuedToolCall } from '../../mcp/approve';
+import { claimApprovalDecision } from '../../services/approvalClaim';
 import { CreatePurchaseOrderSchema } from '../../utils/schemas';
 import { SELF_DECISION_AUDIT_ACTION } from '../../services/approvalAuthority';
 import approvalsRouter from '../../routes/approvals';
@@ -230,6 +234,63 @@ d('approval authority (E7-R2)', () => {
       expect(approved.status).toBe(200);
       const invoice = await tx.purchaseInvoice.findFirstOrThrow({ where: { partyId: w.supplier.id } });
       expect(Number(invoice.grandTotal)).toBe(111_000_000);
+    });
+  });
+
+  it('a decision checked before a revision and resubmit cannot claim the resubmitted request (web and AIRA)', async () => {
+    await inRollback(async (tx) => {
+      const w = await world(tx);
+      await tx.approvalRule.create({ data: { documentType: 'PurchaseInvoice', minAmount: 0, requiredRole: w.accountant.role } });
+      await tx.approvalRule.create({ data: { documentType: 'PurchaseInvoice', minAmount: 50_000_000, requiredRole: w.director.role } });
+      const requester = await createCapUser(tx, []);
+      const expense = await createPurchaseLineAccount(tx);
+      const pi = (rate: number, taxPct: number) => ({
+        date: `${YEAR}-03-12`, partyId: w.supplier.id,
+        items: [piServiceLine(expense.id, { itemName: 'Jasa konsultan ABA (uji)', rate, taxPct })],
+      });
+      const created = await callRoute(purchaseRouter, 'post', '/', { body: pi(40_000_000, 0), ...requester });
+      expect(created.status).toBe(202);
+      const requestId: string = created.body.request.id;
+      // The accountant's approval read this row and passed assertCanDecide, then waited.
+      const stale = await tx.approvalRequest.findUniqueOrThrow({ where: { id: requestId } });
+      expect(stale.requiredRole).toBe(w.accountant.role);
+      const second = `it-e7r2-acc-${tag()}`;
+      const accountant2 = await tx.user.create({
+        data: { username: second, fullName: `Uji ${second}`, email: `${second}@test.invalid`, passwordHash: '-', role: w.accountant.role },
+      });
+
+      // Another accountant asks for a revision meanwhile.
+      const revise = await callRoute(approvalsRouter, 'post', '/requests/:id/request-revision', {
+        params: { id: requestId }, body: { notes: 'Nilai kontrak berubah' }, userId: accountant2.id, role: w.accountant.role,
+      });
+      expect(revise.status).toBe(200);
+      const resubmitted = await callRoute(approvalsRouter, 'put', '/requests/:id/resubmit', {
+        params: { id: requestId }, body: { payload: pi(100_000_000, 11) }, ...requester,
+      });
+      expect(resubmitted.status).toBe(200);
+
+      // Pending again, but with another amount, role and payload: the stale claim fails.
+      await expect(claimApprovalDecision(tx, stale, { status: 'Approved', approvedBy: w.accountant.userId, decidedAt: new Date() }))
+        .rejects.toMatchObject({ code: 'STALE_STATUS' });
+      const pending = await tx.approvalRequest.findUniqueOrThrow({ where: { id: requestId } });
+      expect([pending.status, Number(pending.amount), pending.requiredRole, pending.approvedBy]).toEqual(['Pending', 111_000_000, w.director.role, null]);
+      expect(await tx.purchaseInvoice.count({ where: { partyId: w.supplier.id } })).toBe(0);
+
+      // The AIRA claim (Pending -> Executing) carries the same snapshot.
+      await tx.approvalRule.create({ data: { documentType: 'ai_tool:party_create', minAmount: 0, requiredRole: w.director.role } });
+      const owner = await tx.user.findUniqueOrThrow({ where: { id: requester.userId } });
+      const { approvalId } = await queueToolCall({
+        tool: { name: 'party_create', handler: 'POST /api/parties', risk: 'write' },
+        args: { name: 'Customer AIRA ABA (uji)', partyType: 'Customer' },
+        actor: { id: owner.id, fullName: owner.fullName, role: owner.role, airaJabatan: null },
+        tokenName: 'it-token', channel: null,
+      });
+      const staleAira = await tx.approvalRequest.findUniqueOrThrow({ where: { id: approvalId } });
+      await tx.approvalRequest.update({ where: { id: approvalId }, data: { requiredRole: w.accountant.role } });
+      const outcome = await approveQueuedToolCall(staleAira, w.director.userId, '');
+      expect(outcome).toMatchObject({ ok: false, error: 'Pengajuan sudah diproses.' });
+      expect(await statusOf(tx, approvalId)).toBe('Pending');
+      expect(await tx.party.count({ where: { name: 'Customer AIRA ABA (uji)' } })).toBe(0);
     });
   });
 

@@ -2,8 +2,14 @@
 // transaction: `updateMany` filtered on the exact from-status, so a second decision that read the
 // same Pending row waits for the row lock, re-evaluates the filter after the first commits, finds
 // nothing and fails before any document, stock or journal moves.
+//
+// The filter also carries the amount, required role and payload the decider was checked against
+// (approvalAuthority.assertCanDecide runs on the row read before the transaction). A request asked
+// for a revision and resubmitted in between is Pending again, but with another amount, role or
+// payload: the stale decision then fails instead of approving the new request with the old
+// authority check and posting the old payload.
 
-import type { Prisma } from '@prisma/client';
+import { Prisma, type ApprovalRequest } from '@prisma/client';
 import { BusinessError } from '../utils/errors';
 import { STALE_STATUS } from '../utils/cancelClaim';
 
@@ -23,18 +29,32 @@ export interface ApprovalDecisionClaim {
   decidedAt: Date;
 }
 
+/** The fields of a request a decision was checked against and will execute. */
+export type ApprovalDecisionSnapshot = Pick<ApprovalRequest, 'id' | 'amount' | 'requiredRole' | 'payload'>;
+
+/** updateMany filter matching `request` only while it still has the snapshot's amount, role and payload. */
+export function approvalSnapshotWhere(request: ApprovalDecisionSnapshot, status: string): Prisma.ApprovalRequestWhereInput {
+  return {
+    id: request.id,
+    status,
+    amount: request.amount,
+    requiredRole: request.requiredRole,
+    payload: request.payload === null ? { equals: Prisma.AnyNull } : { equals: request.payload as Prisma.InputJsonValue },
+  };
+}
+
 /**
  * Moves the request from `from` to the decided status, or throws STALE_STATUS when another
- * decision got there first. Not `{ not: <target> }` like claimCancel: that would let a Rejected
- * request become Approved. `from` stays a parameter for decisions out of other statuses.
+ * decision got there first or the request changed since `request` was read. Not
+ * `{ not: <target> }` like claimCancel: that would let a Rejected request become Approved. `from` stays a parameter for decisions out of other statuses.
  */
 export async function claimApprovalDecision(
   tx: Tx,
-  id: string,
+  request: ApprovalDecisionSnapshot,
   data: ApprovalDecisionClaim,
   from = 'Pending',
 ): Promise<void> {
-  const res = await tx.approvalRequest.updateMany({ where: { id, status: from }, data });
+  const res = await tx.approvalRequest.updateMany({ where: approvalSnapshotWhere(request, from), data });
   if (res.count !== 1) throw new BusinessError(APPROVAL_ALREADY_DECIDED, STALE_STATUS);
 }
 

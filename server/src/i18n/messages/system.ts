@@ -530,6 +530,7 @@ export const SYSTEM_MESSAGES: MessageDictionary = {
   "Tipe dokumen aturan harus salah satu dari: {0}.": "The rule document type must be one of: {0}.",
   "Nilai minimum harus berupa angka.": "The minimum amount must be a number.",
   "Nilai minimum tidak boleh negatif.": "The minimum amount cannot be negative.",
+  "Nilai minimum paling banyak 2 angka desimal.": "The minimum amount can have at most 2 decimal places.",
   "Peran penyetuju wajib diisi.": "The approver role is required.",
   "Status aktif harus true atau false.": "The active status must be true or false.",
 };

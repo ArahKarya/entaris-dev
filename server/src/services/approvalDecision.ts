@@ -104,7 +104,7 @@ export async function decideApproval(input: DecideApprovalInput): Promise<Decide
 // A failed execution rolls the claim back too, so the request stays Pending and can be approved again.
 async function approveInTx(request: ApprovalRequest, actorUserId: string, note: string): Promise<CreatedDoc | null> {
   return prisma.$transaction(async (tx) => {
-    await claimApprovalDecision(tx, request.id, {
+    await claimApprovalDecision(tx, request, {
       status: 'Approved',
       approvedBy: actorUserId,
       ...(note ? { notes: note } : {}),
@@ -220,7 +220,7 @@ async function rejectInTx(
     const hasDraft = request.documentType === 'ProductionRun'
       && (await tx.productionRunDraft.count({ where: { approvalRequestId: request.id, status: 'PendingApproval' } })) > 0;
     const status = action === 'reject' || hasDraft ? 'Rejected' : 'NeedsRevision';
-    await claimApprovalDecision(tx, request.id, {
+    await claimApprovalDecision(tx, request, {
       status,
       rejectedBy: actorUserId, // NeedsRevision: reuse kolom utk catat siapa minta revisi
       ...(note ? { notes: note } : {}),

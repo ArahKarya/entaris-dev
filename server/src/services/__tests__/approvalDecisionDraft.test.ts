@@ -57,7 +57,9 @@ const PAYLOAD = {
   inputs: [{ itemId: 'gkp', quantity: 1000 }],
   outputs: [{ itemId: 'brs', quantity: 600 }],
 };
-const REQ = { id: 'req-1', status: 'Pending', documentType: 'ProductionRun', requestedBy: 'u1', payload: PAYLOAD };
+const REQ = { id: 'req-1', status: 'Pending', documentType: 'ProductionRun', requestedBy: 'u1', payload: PAYLOAD, amount: null, requiredRole: null };
+// The claim matches the row the decision was checked against (approvalClaim.approvalSnapshotWhere).
+const CLAIM_WHERE = { id: 'req-1', status: 'Pending', amount: null, requiredRole: null, payload: { equals: PAYLOAD } };
 
 beforeEach(() => {
   vi.clearAllMocks();
@@ -91,7 +93,7 @@ describe('decideApproval x production draft', () => {
     await decideApproval({ requestId: 'req-1', action: 'approve', actorUserId: 'admin', note: ' ok ' });
     expect(order).toEqual(['claim', 'submit', 'document']);
     expect(tx.approvalRequest.updateMany).toHaveBeenCalledWith({
-      where: { id: 'req-1', status: 'Pending' },
+      where: CLAIM_WHERE,
       data: { status: 'Approved', approvedBy: 'admin', notes: 'ok', decidedAt: expect.any(Date) },
     });
     expect(tx.approvalRequest.update).toHaveBeenCalledWith({ where: { id: 'req-1' }, data: { documentId: 'run-1', documentNumber: 'PR-1' } });
@@ -154,7 +156,7 @@ describe('decideApproval x production draft', () => {
     expect(returnDraft).toHaveBeenCalledWith(tx, 'req-1', 'Data keliru', 'Ditolak');
     expect(submitRun).not.toHaveBeenCalled();
     expect(tx.approvalRequest.updateMany).toHaveBeenCalledWith({
-      where: { id: 'req-1', status: 'Pending' },
+      where: CLAIM_WHERE,
       data: { status: 'Rejected', rejectedBy: 'admin', notes: 'Data keliru', decidedAt: expect.any(Date) },
     });
     expect(txLog).toEqual(['commit']);
