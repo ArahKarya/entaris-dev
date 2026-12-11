@@ -28330,7 +28330,7 @@
       "group": "Pembelian",
       "toolset": "pembelian",
       "module": "vendor_deposit",
-      "desc": "Mengaplikasikan sebagian/seluruh sisa uang muka vendor untuk melunasi Invoice Pembelian pemasok yang sama pada tanggal tertentu (tanggal akuntansi, default hari ini). Mengurangi outstanding faktur (status menjadi PartiallyPaid/Paid) dan saldo uang muka.",
+      "desc": "Mengaplikasikan sebagian/seluruh sisa uang muka vendor untuk melunasi Invoice Pembelian pemasok yang sama pada tanggal tertentu (tanggal akuntansi, wajib diisi). Mengurangi outstanding faktur (status menjadi PartiallyPaid/Paid) dan saldo uang muka.",
       "risk": "critical",
       "roles": [
         "Admin",
@@ -28368,8 +28368,8 @@
           "name": "date",
           "in": "body",
           "type": "date",
-          "required": false,
-          "description": "Tanggal aplikasi YYYY-MM-DD (tanggal jurnal dan appliedAt). Default hari ini; tidak boleh sebelum tanggal uang muka, sebelum tanggal Invoice, atau sesudah hari ini."
+          "required": true,
+          "description": "Tanggal aplikasi YYYY-MM-DD (tanggal jurnal dan appliedAt). Wajib lewat AIRA agar kartu persetujuan dan jurnal memakai tanggal yang sama (bukan hari persetujuan); tanyakan ke pengguna, umumnya hari ini. Tidak boleh sebelum tanggal uang muka, sebelum tanggal Invoice, atau sesudah hari ini."
         }
       ],
       "output": {

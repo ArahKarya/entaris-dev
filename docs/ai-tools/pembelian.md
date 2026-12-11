@@ -1921,7 +1921,7 @@ PPN, PPh dan potongan item dilebur ke nilai baris. Hanya baris `isLandedCost` da
 
 ### vdep_apply
 
-**Ringkasan:** Mengaplikasikan sebagian/seluruh sisa uang muka vendor untuk melunasi Invoice Pembelian pemasok yang sama pada tanggal tertentu (tanggal akuntansi, default hari ini). Mengurangi outstanding faktur (status menjadi PartiallyPaid/Paid) dan saldo uang muka.
+**Ringkasan:** Mengaplikasikan sebagian/seluruh sisa uang muka vendor untuk melunasi Invoice Pembelian pemasok yang sama pada tanggal tertentu (tanggal akuntansi, wajib diisi). Mengurangi outstanding faktur (status menjadi PartiallyPaid/Paid) dan saldo uang muka.
 
 - **Risk / tier:** `critical` / Wajib-Approve
 - **Draft-capable:** tidak (efek langsung)
@@ -1936,7 +1936,7 @@ PPN, PPh dan potongan item dilebur ke nilai baris. Hanya baris `isLandedCost` da
 | `depositPaymentId` | body | `uuid` | ya | ID pembayaran uang muka vendor (status Submitted). |
 | `purchaseInvoiceId` | body | `uuid` | ya | ID invoice pembelian tujuan (belum Paid/Cancelled, pemasok sama). |
 | `amount` | body | `number` | ya | Jumlah (Rp) > 0, tidak melebihi sisa uang muka maupun outstanding faktur. |
-| `date` | body | `date` | tidak | Tanggal aplikasi YYYY-MM-DD (tanggal jurnal dan appliedAt). Default hari ini; tidak boleh sebelum tanggal uang muka, sebelum tanggal Invoice, atau sesudah hari ini. |
+| `date` | body | `date` | ya | Tanggal aplikasi YYYY-MM-DD (tanggal jurnal dan appliedAt). Wajib lewat AIRA agar kartu persetujuan dan jurnal memakai tanggal yang sama (bukan hari persetujuan); tanyakan ke pengguna, umumnya hari ini. Tidak boleh sebelum tanggal uang muka, sebelum tanggal Invoice, atau sesudah hari ini. |
 
 **Contoh pemanggilan**
 
@@ -1946,7 +1946,8 @@ PPN, PPh dan potongan item dilebur ke nilai baris. Hanya baris `isLandedCost` da
   "args": {
     "depositPaymentId": "00000000-0000-0000-0000-000000000000",
     "purchaseInvoiceId": "00000000-0000-0000-0000-000000000000",
-    "amount": 1
+    "amount": 1,
+    "date": "2026-01-31"
   }
 }
 ```
@@ -1959,7 +1960,7 @@ PPN, PPh dan potongan item dilebur ke nilai baris. Hanya baris `isLandedCost` da
   "kind": "action",
   "status": "pending_approval",
   "approvalId": "<id>",
-  "confirm": "Aplikasikan Rp 1 dari uang muka 00000000-0000-0000-0000-000000000000 ke Invoice Pembelian 00000000-0000-0000-0000-000000000000 pada tanggal {date}. Setujui?"
+  "confirm": "Aplikasikan Rp 1 dari uang muka 00000000-0000-0000-0000-000000000000 ke Invoice Pembelian 00000000-0000-0000-0000-000000000000 pada tanggal 2026-01-31. Setujui?"
 }
 ```
 
