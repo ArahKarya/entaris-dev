@@ -160,13 +160,21 @@ tes memakai `SELECT set_config('entaris.audit_purge', 'on', true)` di transaksin
 memakai TRUNCATE yang tidak dicegat trigger baris.
 
 `allocation_date` baris lama diisi dari tanggal pembayaran. Tanggal yang tersimpan di tengah malam UTC
-atau tengah malam lokal (pukul 17:00, 16:00, atau 15:00 UTC hari sebelumnya untuk WIB, WITA, atau WIT)
-jatuh pada hari yang benar untuk `APP_UTC_OFFSET` apa pun. Jam lain dibaca pada +07:00. Instalasi WITA
-atau WIT yang punya pembayaran dengan jam lain menyetel zonanya (sebagai superuser) sebelum migrasi ini
-berjalan:
+tetap pada harinya; jam lain dibaca pada `entaris.app_utc_offset`, atau +07:00 bila tidak disetel,
+sama dengan hari bisnis aplikasi. Instalasi WITA atau WIT menyetel zonanya (sebagai superuser) sebelum
+migrasi ini berjalan:
 
 ```sql
 ALTER DATABASE <nama_database> SET entaris.app_utc_offset = '+08:00';
+```
+
+Bila zona tidak disetel dan ada pembayaran yang tersimpan tepat pada jam bulat antara 12:00 dan 23:00
+UTC selain 17:00, migrasi berhenti dengan pesan `set entaris.app_utc_offset`: jam itu bisa jam WIB
+sungguhan atau tengah malam zona lain (16:00 WITA, 15:00 WIT). Setel zona instalasi (juga `'+07:00'`
+untuk WIB), tandai migrasinya gagal lalu jalankan ulang deploy (SQL-nya aman diulang):
+
+```bash
+docker compose run --rm app sh -c "cd /app/server && npx prisma migrate resolve --rolled-back 20261201100000_payment_allocation_soft_cancel"
 ```
 
 Setelah migrasi berjalan, tanggal itu tidak bisa diubah lewat aplikasi karena trigger menolaknya.

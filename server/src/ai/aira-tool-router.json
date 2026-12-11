@@ -24428,7 +24428,7 @@
           "in": "body",
           "type": "uuid",
           "required": false,
-          "description": "Refund: ID pembayaran asal yang dikoreksi sebagian."
+          "description": "Refund: ID pembayaran asal yang dikoreksi sebagian. Tanggal refund (date) sama dengan tanggal pembayaran asal atau sesudahnya."
         },
         {
           "name": "salesOrderId",
@@ -24467,6 +24467,7 @@
         "400 ACCOUNT_INACTIVE / ACCOUNT_GROUP: accountId akun Kas & Bank yang nonaktif atau akun grup",
         "400: Uang muka hanya dapat dibuat untuk Supplier",
         "400: Nilai refund melebihi alokasi pembayaran asal",
+        "400 REFUND_BEFORE_SOURCE: tanggal refund sebelum tanggal pembayaran asal; pakai tanggal pembayaran asal atau sesudahnya, jangan diulang dengan tanggal yang sama",
         "400 OPENING_DATE_MISMATCH: isOpeningBalance dengan date selain tanggal cut-over saldo awal",
         "400 OPENING_IN_USE: uang muka saldo awal yang lama sudah dipakai di Invoice, di-refund, atau berasal dari retur; tidak bisa diganti",
         "400 OPENING_LEGACY_REVIEW: pihak masih punya jurnal saldo awal uang muka lama tanpa kunci yang bukan milik Payment; akuntan menjalankan audit saldo awal dulu",
