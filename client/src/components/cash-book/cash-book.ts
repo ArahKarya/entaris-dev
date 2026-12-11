@@ -59,6 +59,24 @@ export function counterAccountOptions(
     .map((a) => ({ value: a.id, label: `${a.code} · ${a.name}` }));
 }
 
+/**
+ * Picker options for one row. A row already on an account the rule refuses (the engine's
+ * proposal, or a row saved before E7-R7) keeps that account in its list, marked `refused`,
+ * so the cell shows the account's name and the refusal is visible before posting.
+ * Nothing is marked until both lists are loaded (`ready`).
+ */
+export function rowAccountOptions(
+  options: ReadonlyArray<{ value: string; label: string; hint?: string }>,
+  row: Pick<DraftRow, 'accountId' | 'accountCode' | 'accountLabel'>,
+  ready: boolean,
+  refusedHint: string,
+): { options: Array<{ value: string; label: string; hint?: string }>; refused: boolean } {
+  const { accountId } = row;
+  if (!ready || !accountId || options.some((o) => o.value === accountId)) return { options: [...options], refused: false };
+  const label = row.accountLabel ?? row.accountCode ?? accountId;
+  return { options: [{ value: accountId, label, hint: refusedHint }, ...options], refused: true };
+}
+
 export interface DraftRow {
   id: string;
   idx: number;

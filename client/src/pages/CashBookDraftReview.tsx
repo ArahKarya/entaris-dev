@@ -99,7 +99,8 @@ export const CashBookDraftReview = () => {
     () => counterAccountOptions(accounts?.accounts ?? [], allowedIds),
     [accounts, allowedIds],
   );
-  // Labels come from the whole catalog, so a row already on a refused account still shows its name.
+  // Labels come from the whole catalog, so read-only rows on a refused account still show its name;
+  // editable rows get that account back in their own picker, marked (rowAccountOptions).
   const catalogOptions = useMemo(() => counterAccountOptions(accounts?.accounts ?? [], null), [accounts]);
   const cashOptions = useMemo(
     () => (accounts?.cashAccounts ?? []).map((a) => ({ value: a.id, label: `${a.code} · ${a.name}` })),
@@ -393,6 +394,7 @@ export const CashBookDraftReview = () => {
         rows={visible}
         editable={editable}
         options={accountOptions}
+        optionsReady={!!accounts && allowedIds !== null}
         selected={selected}
         allSelected={allSelected}
         onSelect={onSelect}

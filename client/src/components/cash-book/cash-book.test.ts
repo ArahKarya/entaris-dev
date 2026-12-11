@@ -6,6 +6,7 @@ import {
   liveTotals,
   mergeEdit,
   pendingRows,
+  rowAccountOptions,
   toPatches,
   typeFitsDirection,
   typesFor,
@@ -140,5 +141,27 @@ describe('counterAccountOptions (E7-R7)', () => {
 
   it('offers the whole catalog until the rule list is loaded', () => {
     expect(counterAccountOptions(catalog, null).map((o) => o.value)).toEqual(['exp', 'ar', 'raw']);
+  });
+});
+
+describe('rowAccountOptions (E7-R7)', () => {
+  const allowed = [{ value: 'exp', label: '6.1 · Beban Internet' }];
+
+  it('keeps a stored refused account in the row list, named and marked', () => {
+    const res = rowAccountOptions(allowed, { accountId: 'ar', accountCode: '1.2.1', accountLabel: '1.2.1 Piutang Usaha' }, true, 'tidak diizinkan');
+    expect(res.refused).toBe(true);
+    expect(res.options[0]).toEqual({ value: 'ar', label: '1.2.1 Piutang Usaha', hint: 'tidak diizinkan' });
+    expect(res.options.slice(1)).toEqual(allowed);
+  });
+
+  it('falls back to the code, then the id, when the row has no label', () => {
+    expect(rowAccountOptions(allowed, { accountId: 'ar', accountCode: '1.2.1', accountLabel: null }, true, 'x').options[0].label).toBe('1.2.1');
+    expect(rowAccountOptions(allowed, { accountId: 'ar', accountCode: null, accountLabel: null }, true, 'x').options[0].label).toBe('ar');
+  });
+
+  it('marks nothing for an allowed account, an empty row or while the lists load', () => {
+    expect(rowAccountOptions(allowed, { accountId: 'exp', accountCode: '6.1', accountLabel: '6.1 Beban Internet' }, true, 'x')).toEqual({ options: allowed, refused: false });
+    expect(rowAccountOptions(allowed, { accountId: null, accountCode: null, accountLabel: null }, true, 'x').refused).toBe(false);
+    expect(rowAccountOptions([], { accountId: 'ar', accountCode: '1.2.1', accountLabel: null }, false, 'x')).toEqual({ options: [], refused: false });
   });
 });
