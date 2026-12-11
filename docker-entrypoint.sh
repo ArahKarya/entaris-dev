@@ -83,6 +83,8 @@ cleanup() {
   echo ""
   echo "[APP] Shutting down..."
   kill $NODE_PID 2>/dev/null
+  # Node drains running requests and their Idempotency-Key settles first; they still need the database.
+  wait $NODE_PID 2>/dev/null
   su-exec postgres pg_ctl -D "$PGDATA" stop -w -m fast
   echo "[APP] Stopped. Goodbye!"
   exit 0

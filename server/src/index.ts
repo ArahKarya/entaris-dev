@@ -371,8 +371,14 @@ const httpServer = app.listen(port, () => {
   startScheduler();
 });
 
-/** How long shutdown waits for running requests, then again for their idempotency claims to settle. */
-const SHUTDOWN_GRACE_MS = 8_000;
+/**
+ * Shutdown budget shared by the running requests and then their idempotency settles. The settles
+ * always get SETTLE_DRAIN_MIN_MS, so the process exits within about 9 s. Whatever stops it must wait
+ * longer before SIGKILL: deploy.sh starts pm2 with --kill-timeout 15000 (pm2's default is 1.6 s),
+ * docker-compose.yml sets stop_grace_period 15s.
+ */
+const SHUTDOWN_BUDGET_MS = 8_000;
+const SETTLE_DRAIN_MIN_MS = 1_000;
 let shuttingDown = false;
 
 // Stop taking requests and let the running ones finish, so a posting that committed also settles its
@@ -381,11 +387,12 @@ function shutdown(signal: NodeJS.Signals) {
   if (shuttingDown) return;
   shuttingDown = true;
   logger.info({ signal }, 'Shutting down');
+  const deadline = Date.now() + SHUTDOWN_BUDGET_MS;
   const closed = new Promise<void>((resolve) => { httpServer.close(() => resolve()); });
   httpServer.closeIdleConnections();
-  const grace = new Promise<void>((resolve) => { setTimeout(resolve, SHUTDOWN_GRACE_MS).unref(); });
+  const grace = new Promise<void>((resolve) => { setTimeout(resolve, SHUTDOWN_BUDGET_MS).unref(); });
   Promise.race([closed, grace])
-    .then(() => drainPendingSettles(SHUTDOWN_GRACE_MS))
+    .then(() => drainPendingSettles(Math.max(deadline - Date.now(), SETTLE_DRAIN_MIN_MS)))
     .catch((err) => logger.error({ err }, 'Graceful shutdown failed'))
     .finally(() => process.exit(0));
 }

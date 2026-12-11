@@ -43,6 +43,8 @@ services:
   app:
     build: .
     restart: unless-stopped
+    # Shutdown lets running requests and their Idempotency-Key settles finish (about 9 s, server/src/index.ts).
+    stop_grace_period: 15s
     ports:
       - "127.0.0.1:${PORT:-3001}:3001"
     environment:

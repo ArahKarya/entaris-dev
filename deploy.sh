@@ -18,6 +18,9 @@
 set -e
 
 APP_NAME="keuangan-erp"
+# The server drains running requests and their Idempotency-Key settles on SIGINT for about 9 s
+# (server/src/index.ts). pm2 sends SIGKILL after kill_timeout (default 1.6 s), so it must be longer.
+PM2_KILL_TIMEOUT_MS=15000
 
 stop_app() {
   if command -v pm2 &> /dev/null; then
@@ -132,9 +135,28 @@ cd ..
 
 # Try PM2 first, then systemd, then just show instructions
 if command -v pm2 &> /dev/null; then
-  pm2 restart "$APP_NAME" 2>/dev/null || pm2 start server/dist/index.js --name "$APP_NAME"
+  pm2 restart "$APP_NAME" 2>/dev/null || pm2 start server/dist/index.js --name "$APP_NAME" --kill-timeout "$PM2_KILL_TIMEOUT_MS"
   pm2 save
   echo "✅ Server started via PM2"
+  # pm2 keeps kill_timeout from the first `pm2 start`; `pm2 restart` does not change it. A process
+  # started before this setting existed still gets SIGKILL 1.6 s after `pm2 stop`, which cuts the
+  # shutdown drain. Recreating it is a one-time manual step, because it drops the stored env and options.
+  KILL_TIMEOUT_NOW=$(pm2 jlist 2>/dev/null | node -e "
+    let s = '';
+    process.stdin.on('data', (d) => { s += d; }).on('end', () => {
+      try {
+        const app = JSON.parse(s.slice(s.indexOf('['))).find((p) => p.name === process.argv[1]);
+        console.log(app ? (app.pm2_env.kill_timeout ?? 1600) : 'none');
+      } catch { console.log('unknown'); }
+    });
+  " "$APP_NAME" 2>/dev/null || echo "unknown")
+  if [ "$KILL_TIMEOUT_NOW" = "unknown" ]; then
+    echo "⚠️  Could not read pm2 kill_timeout of $APP_NAME; it must be at least $PM2_KILL_TIMEOUT_MS ms."
+  elif [ "$KILL_TIMEOUT_NOW" != "none" ] && [ "$KILL_TIMEOUT_NOW" -lt "$PM2_KILL_TIMEOUT_MS" ]; then
+    echo "⚠️  pm2 kill_timeout of $APP_NAME is ${KILL_TIMEOUT_NOW} ms; shutdown needs $PM2_KILL_TIMEOUT_MS ms."
+    echo "   Recreate it once, from this directory and with the same env as before:"
+    echo "     pm2 delete $APP_NAME && pm2 start server/dist/index.js --name $APP_NAME --kill-timeout $PM2_KILL_TIMEOUT_MS && pm2 save"
+  fi
 elif systemctl list-unit-files "$APP_NAME.service" 2>/dev/null | grep -q "$APP_NAME"; then
   sudo systemctl restart "$APP_NAME"
   echo "✅ Server started via systemd"
@@ -142,7 +164,7 @@ else
   echo "⚠️  No process manager detected."
   echo "   Start manually:  cd server && node dist/index.js"
   echo "   Or install PM2:  npm install -g pm2"
-  echo "                    pm2 start server/dist/index.js --name keuangan-erp"
+  echo "                    pm2 start server/dist/index.js --name keuangan-erp --kill-timeout $PM2_KILL_TIMEOUT_MS"
   echo "                    pm2 save && pm2 startup"
 fi
 
