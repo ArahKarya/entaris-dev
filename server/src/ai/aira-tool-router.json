@@ -17248,7 +17248,7 @@
       "group": "Penjualan",
       "toolset": "penjualan",
       "module": "customer_deposit",
-      "desc": "Memakai uang muka pelanggan untuk melunasi (sebagian) Invoice Penjualan. Memposting jurnal; outstanding & status invoice diperbarui.",
+      "desc": "Memakai uang muka pelanggan untuk melunasi (sebagian) Invoice Penjualan pada tanggal tertentu (tanggal akuntansi, wajib diisi). Memposting jurnal; outstanding & status invoice diperbarui.",
       "risk": "critical",
       "roles": [
         "Admin",
@@ -17257,7 +17257,8 @@
       "input": {
         "depositPaymentId": "uuid",
         "salesInvoiceId": "uuid",
-        "amount": "number"
+        "amount": "number",
+        "date": "date"
       },
       "params": [
         {
@@ -17279,7 +17280,14 @@
           "in": "body",
           "type": "number",
           "required": true,
-          "description": "Nominal (Rupiah)."
+          "description": "Nominal (Rupiah) > 0, tidak melebihi sisa uang muka (jumlah dikurangi aplikasi aktif dan refund) maupun outstanding Invoice."
+        },
+        {
+          "name": "date",
+          "in": "body",
+          "type": "date",
+          "required": true,
+          "description": "Tanggal aplikasi YYYY-MM-DD (tanggal jurnal dan appliedAt). Wajib lewat AIRA agar kartu persetujuan dan jurnal memakai tanggal yang sama (bukan hari persetujuan); tanyakan ke pengguna, umumnya hari ini. Tidak boleh sebelum tanggal uang muka, sebelum tanggal Invoice, atau sesudah hari ini."
         }
       ],
       "output": {
@@ -17292,18 +17300,23 @@
       "level": 1,
       "phase": 1,
       "draftCapable": false,
-      "postingEffect": "GL: DR 2.1.2 Uang Muka Pelanggan / CR 1.2.1 Piutang Usaha sebesar amount. Invoice.outstanding berkurang (status PartiallyPaid/Paid) dan dibuat CustomerDepositApplication.",
-      "confirm_template": "Pakai uang muka {depositPaymentId} Rp {amount} untuk invoice {salesInvoiceId}?",
+      "postingEffect": "Jurnal bertanggal date (sumber DEPOSIT_OFFSET): DR 2.1.2 Uang Muka Pelanggan / CR 1.2.1 Piutang Usaha sebesar amount, keduanya ber-Customer. Invoice.outstanding berkurang (status PartiallyPaid/Paid), customerDepositBalance pelanggan turun, dan dibuat CustomerDepositApplication dengan appliedAt = date.",
+      "confirm_template": "Pakai uang muka {depositPaymentId} Rp {amount} untuk invoice {salesInvoiceId} pada tanggal {date}?",
       "accessNote": "Risiko direklasifikasi dari write: memposting jurnal.",
       "prerequisites": [
         "Deposit Submitted dan pelanggan sama dengan invoice.",
         "Invoice belum Cancelled/Paid."
       ],
       "errors": [
-        "400: sisa deposit tidak cukup.",
+        "400: sisa deposit tidak cukup (bagian yang sudah direfund tidak bisa dipakai lagi).",
         "400: melebihi outstanding invoice.",
         "400: deposit dan invoice harus dari pelanggan yang sama.",
         "400: invoice sudah lunas/dibatalkan.",
+        "400 DEPOSIT_APPLY_BEFORE_DEPOSIT: tanggal aplikasi sebelum tanggal uang muka",
+        "400 DEPOSIT_APPLY_BEFORE_INVOICE: tanggal aplikasi sebelum tanggal Invoice",
+        "400 DEPOSIT_APPLY_FUTURE_DATE: tanggal aplikasi sesudah hari ini",
+        "400 PERIOD_CLOSED: tahun buku tanggal aplikasi tertutup",
+        "400 PARTY_TYPE_MISMATCH: pelanggan uang muka tidak bertipe Customer",
         "400 PERIOD_LOCKED: tanggal dokumen pada atau sebelum tanggal kunci periode bulanan (period_lock_get); minta pemegang hak period.lock memundurkan kunci",
         "400 INVOICE_OUTSTANDING_RANGE: sisa tagihan Invoice penjualan akan keluar dari rentang 0 sampai grand total, atau Invoice berstatus Draft/Cancelled. Tanda data lama rusak; jangan diulang, minta akuntan memeriksa Invoice itu (laporan skrip e4-sales-invoice-audit)"
       ],
@@ -17362,6 +17375,7 @@
         "400: aplikasi sudah dibatalkan (juga hasil klik ganda/retry: permintaan kedua menunggu yang pertama selesai; tidak ada yang dibalik dua kali)",
         "400 PERIOD_CLOSED: tahun buku tertutup, koreksi lewat jurnal manual di periode berjalan",
         "400 DEPOSIT_APPLICATION_JOURNAL_CANCELLED: jurnal aplikasi sudah dibatalkan di luar modul Uang Muka (menu Jurnal lama): jurnal dan saldo uang muka mitra sudah dibalik, tetapi outstanding invoice dan aplikasinya tidak; aplikasi tidak dibatalkan lagi, akuntan mengoreksi outstanding invoice",
+        "400 STALE_STATUS: aplikasi dibatalkan permintaan lain pada saat yang sama",
         "400 FISCAL_YEAR_MISSING: aplikasi lama tanpa jurnal yang tanggal aplikasinya tidak punya tahun buku",
         "400 PERIOD_LOCKED: tanggal dokumen pada atau sebelum tanggal kunci periode bulanan (period_lock_get); minta pemegang hak period.lock memundurkan kunci",
         "400 INVOICE_OUTSTANDING_RANGE: sisa tagihan Invoice penjualan akan keluar dari rentang 0 sampai grand total, atau Invoice berstatus Draft/Cancelled. Tanda data lama rusak; jangan diulang, minta akuntan memeriksa Invoice itu (laporan skrip e4-sales-invoice-audit)",
