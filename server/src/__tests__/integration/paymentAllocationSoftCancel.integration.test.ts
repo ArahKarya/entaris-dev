@@ -173,8 +173,10 @@ d('payment allocation soft cancel (PR-8.P2)', () => {
       const actor = await createCapUser(tx, ['doc.cancel']);
       const pi = await purchaseInvoice(tx, w, { day: day('02-10'), amount: 6 * JT });
       const { payment } = await pay(tx, w, { day: day('03-01'), amount: 6 * JT });
-      // Still settled: refused.
-      await expect(cancelPurchaseInvoiceInTx(tx, pi.id)).rejects.toThrow(/pembayaran teralokasi|lunas/);
+      // Still settled: refused. In a savepoint: the cancel claims the row before its checks, and the
+      // caller rolls back (the Pay cancel below refuses to move a Cancelled invoice).
+      const blocked = await attempt(tx, () => cancelPurchaseInvoiceInTx(tx, pi.id));
+      expect(blocked.message).toMatch(/pembayaran teralokasi|lunas/);
       expect((await cancelPayment(actor, payment.id)).status).toBe(200);
       expect((await rowsOf(tx, { paymentId: payment.id })).map((r) => r.isCancelled)).toEqual([true]);
       await expect(cancelPurchaseInvoiceInTx(tx, pi.id)).resolves.toMatchObject({ status: 'Cancelled' });

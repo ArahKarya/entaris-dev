@@ -30,6 +30,7 @@ import { systemAccounts } from '../../services/systemAccounts';
 import { submitSalesInvoiceInTx } from '../../services/salesInvoiceSubmit';
 import { submitSalesReturnInTx } from '../../services/salesReturnSubmit';
 import { submitPaymentInTx } from '../../services/paymentSubmit';
+import { setOpeningBalanceInTx } from '../../services/ledger/openingBalance';
 import {
   SALES_INVOICE_STATUS_AUDIT_ACTION,
   applySalesInvoiceStatusFixes,
@@ -93,6 +94,10 @@ async function customer(tx: Tx): Promise<string> {
   return (await tx.party.create({ data: { name: `IT-E4A Customer ${tag()}`, partyType: 'Customer' } })).id;
 }
 
+/** A receivable opening that takes a fixture Receive whole (a remainder is refused since PR-8.P3b). */
+const openingOf = (tx: Tx, partyId: string, amount: number) =>
+  setOpeningBalanceInTx(tx, { target: { kind: 'PARTY', partyId, subledger: 'AR' }, amount: String(amount), userId: actor.userId });
+
 const invoice = (tx: Tx, partyId: string, amount: number, date = `${Y}-07-01`) =>
   submitSalesInvoiceInTx(
     tx,
@@ -135,10 +140,12 @@ d('legacy sales invoice report and status repair (E4)', () => {
       // Consistent: not reported.
       const clean = await invoice(tx, c, 1 * JT, `${Y}-07-04`);
       // A Rp 0 allocation left by the old auto-allocation (the payment itself is another
-      // customer's, unallocated, so the fixtures above keep their figures).
+      // customer's, taken by its opening, so the fixtures above keep their figures).
+      const payer = await customer(tx);
+      await openingOf(tx, payer, 1 * JT);
       const { payment } = await submitPaymentInTx(
         tx,
-        { date: `${Y}-07-20`, partyId: await customer(tx), paymentType: 'Receive', accountId: cashAccountId, amount: 1 * JT },
+        { date: `${Y}-07-20`, partyId: payer, paymentType: 'Receive', accountId: cashAccountId, amount: 1 * JT },
         actor.userId,
       );
       await tx.paymentAllocation.create({ data: { paymentId: payment.id, invoiceType: 'SalesInvoice', invoiceId: returned.id, allocatedAmount: 0, allocationDate: new Date(`${Y}-07-20`) } });
@@ -207,8 +214,10 @@ d('legacy sales invoice report and status repair (E4)', () => {
       const paid = await invoice(tx, c, 2 * JT);
       const applied = await invoice(tx, c, 1 * JT, `${Y}-07-02`);
       const voided = await invoice(tx, c, 1 * JT, `${Y}-07-03`);
-      // Documents of another customer, unallocated, then linked by hand as pre-guard code left them.
+      // Documents of another customer, taken by its opening, then linked by hand as pre-guard code
+      // left them.
       const other = await customer(tx);
+      await openingOf(tx, other, 3 * JT);
       const receive = (amount: number, paymentType: 'Receive' | 'CustomerDeposit' = 'Receive') =>
         submitPaymentInTx(tx, { date: `${Y}-07-20`, partyId: other, paymentType, accountId: cashAccountId, amount }, actor.userId);
       const { payment: live } = await receive(2 * JT);
