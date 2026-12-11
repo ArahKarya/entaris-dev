@@ -13,6 +13,9 @@ import { assertDepositCreditReleasableInTx, releaseDepositCreditInTx } from './d
 
 type Tx = Prisma.TransactionClient;
 
+/** The checks the return cancel has always made on its credit (no change of behavior in PR-8.F2). */
+const CUSTOMER_CREDIT_RELEASE = { side: 'CUSTOMER', checkRefunded: false, allowReleased: true } as const;
+
 /**
  * Cancel a sales return + reverse every side-effect it created (mirror of
  * invoiceCancellation):
@@ -53,9 +56,10 @@ export async function cancelSalesReturnInTx(
   await assertPeriodOpen(tx, { fiscalYearId: ret.fiscalYearId, date: ret.date }, 'retur');
 
   // Block if the credit (customer deposit) it created has been applied. A refunded credit still
-  // goes (checkRefunded false, plan step 8 §2.4) until PR-8.D4 changes that with its lock order.
+  // goes (checkRefunded false, plan step 8 §2.4) until PR-8.D4 changes that with its lock order;
+  // so does a legacy credit already cancelled from the deposit menu (allowReleased).
   if (ret.customerDepositId) {
-    await assertDepositCreditReleasableInTx(tx, ret.customerDepositId, { side: 'CUSTOMER', checkRefunded: false });
+    await assertDepositCreditReleasableInTx(tx, ret.customerDepositId, CUSTOMER_CREDIT_RELEASE);
   }
 
   // Lock the restocked items before the journals lock their accounts (lock order in
@@ -104,7 +108,7 @@ export async function cancelSalesReturnInTx(
   // Release the Customer credit (liability already reversed via main JE): its Payment cancelled,
   // the cached deposit balance down. Same place as before, so the lock order is unchanged.
   if (ret.customerDepositId) {
-    await releaseDepositCreditInTx(tx, ret.customerDepositId, { side: 'CUSTOMER', trail, checkRefunded: false });
+    await releaseDepositCreditInTx(tx, ret.customerDepositId, { ...CUSTOMER_CREDIT_RELEASE, trail });
   }
 
   await recalcPartyOutstanding(tx, ret.partyId);
