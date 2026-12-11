@@ -141,7 +141,7 @@ d('purchase invoice soft match rules (E5-R11)', () => {
   it('staff queue PI 6.300; approving needs a note of >= 10 characters, which becomes the reason', async () => {
     await inWorld(async (tx, w) => {
       const staff = await createCapUser(tx, []);
-      const approver = await createCapUser(tx, ['approval.decide', 'approval.view_all']);
+      const approver = await createCapUser(tx, ['approval.decide', 'approval.view_all'], { perms: { approvals: 'edit' } });
       const { line } = await orderAndReceive(tx, w);
       const queued = await postPi(staff, invoicePayload(w, { day: day('03-05'), lines: [{ goodsReceiptItemId: line.id, qty: 10_000, rate: 6_300 }] }));
       expect(queued.status).toBe(202);

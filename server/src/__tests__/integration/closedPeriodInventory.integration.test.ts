@@ -455,7 +455,9 @@ d('closed fiscal year: production runs', () => {
       expect(await tx.approvalRequest.count({ where: { documentType: 'ProductionRunEdit', documentId: pr.id } })).toBe(1);
 
       const before = await snapshot(tx, itemIds, jeIds);
-      const decided = await decideApproval({ requestId: request.id, action: 'approve', actorUserId: userId });
+      // Someone else decides: deciding one's own request is refused before the period check (E7-R2).
+      const decider = await createCapUser(tx, ['approval.decide'], { perms: { approvals: 'edit' } });
+      const decided = await decideApproval({ requestId: request.id, action: 'approve', actorUserId: decider.userId });
       expect(decided).toMatchObject({ ok: false, code: PERIOD_CLOSED });
       expect((await tx.approvalRequest.findUniqueOrThrow({ where: { id: request.id } })).status).toBe('Pending');
       expect(await snapshot(tx, itemIds, jeIds)).toEqual(before);

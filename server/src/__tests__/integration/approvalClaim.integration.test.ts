@@ -111,13 +111,13 @@ async function stillPending(p: Promise<unknown>, ms = 300): Promise<boolean> {
 
 /**
  * Committed fixture: fiscal year 2196, a requester without capabilities and a separate approver
- * holding approval.decide (approving one's own request stays possible today, but the test must
+ * holding approval.decide and the approvals module right (approving one's own request is refused since E7-R2; the test must
  * not depend on it). `cleanup` deletes everything created in the year and restores account balances.
  */
 async function seedBase() {
   const fy = await createFiscalYear(prisma as unknown as Tx, { year: Y });
   const requester = await createCapUser(prisma as unknown as Tx, []);
-  const approver = await createCapUser(prisma as unknown as Tx, ['approval.decide']);
+  const approver = await createCapUser(prisma as unknown as Tx, ['approval.decide'], { perms: { approvals: 'edit' } });
   const balances = await prisma.account.findMany({ select: { id: true, balance: true } });
   const extra: Array<() => Promise<unknown>> = [];
   const cleanup = async () => {

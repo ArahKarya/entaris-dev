@@ -233,14 +233,14 @@ d('production conversion rates from the cost standards (E6-R6)', () => {
         data: { documentType: 'ProductionRun', status: 'Pending', amount: 10_000, payload: body(w, [adhoc]) as unknown as Prisma.InputJsonValue, requestedBy: w.userId },
       });
 
-      const approver = await createCapUser(tx, ['approval.decide']);
+      const approver = await createCapUser(tx, ['approval.decide'], { perms: { approvals: 'edit' } });
       const refused = await callRoute(approvalsRouter, 'post', '/requests/:id/approve', { params: { id: request.id }, ...approver });
       expect(refused.status).toBe(403);
       expect(refused.body).toMatchObject({ code: PRODUCTION_COST_ADHOC_FORBIDDEN });
       expect((await tx.approvalRequest.findUniqueOrThrow({ where: { id: request.id } })).status).toBe('Pending');
       expect(await tx.productionRun.count({ where: IN_YEAR })).toBe(0);
 
-      const holder = await createCapUser(tx, ['approval.decide', 'production.cost_adhoc']);
+      const holder = await createCapUser(tx, ['approval.decide', 'production.cost_adhoc'], { perms: { approvals: 'edit' } });
       const approved = await callRoute(approvalsRouter, 'post', '/requests/:id/approve', { params: { id: request.id }, ...holder });
       expect(approved.status).toBe(200);
       const run = await tx.productionRun.findFirstOrThrow({ where: IN_YEAR });
