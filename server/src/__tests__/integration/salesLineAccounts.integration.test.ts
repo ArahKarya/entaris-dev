@@ -17,6 +17,10 @@
  * - a revenue account mapped to TAX_OUTPUT: 400 ACCOUNT_CONTROL, on a line and on a service item;
  * - the sales discount account (contra revenue) stays accepted (plan §2.9): CR that account;
  * - a service item whose revenue account was deactivated after it was saved: 400 ACCOUNT_INACTIVE;
+ * - a service item deleted through the UI (soft delete, isActive=false): 400, not billed;
+ * - an invoice made from a Quotation or a Sent Proforma whose stored line account is a group
+ *   account (older modals looked 4.1/4.2 up by number): the convert payload carries no account, so
+ *   the lines go to the SALES / SERVICE_REVENUE roles instead of a stuck 400 ACCOUNT_GROUP;
  * - lines without an account: a service to SERVICE_REVENUE, goods by name to SALES, as before.
  */
 import { describe, it, expect, beforeAll, afterAll, vi } from 'vitest';
@@ -30,6 +34,8 @@ vi.mock('../../lib/prisma', () => ({ prisma: txPrismaProxy(state) }));
 
 import salesRouter from '../../routes/sales';
 import serviceItemsRouter from '../../routes/serviceItems';
+import quotationsRouter from '../../routes/quotations';
+import proformaInvoicesRouter from '../../routes/proformaInvoices';
 import { SALES_LINE_SERVICE_NOT_FOUND } from '../../services/salesInvoiceSubmit';
 import { ACCOUNT_CONTROL, ACCOUNT_INACTIVE, ACCOUNT_NOT_FOUND, ACCOUNT_ROOT_TYPE } from '../../services/ledger/accountGuard';
 import { systemAccounts } from '../../services/systemAccounts';
@@ -69,11 +75,13 @@ interface World extends SalesFlowWorld {
 }
 
 let seq = 0;
-async function account(tx: Tx, rootType: RootType, label: string, opts: { role?: string; isActive?: boolean } = {}) {
+async function account(
+  tx: Tx, rootType: RootType, label: string, opts: { role?: string; isActive?: boolean; isGroup?: boolean } = {},
+) {
   const created = await tx.account.create({
     data: {
       name: `IT-${Y} ${label}`, accountNumber: `IT${Y}-${label}-${Date.now()}-${++seq}`,
-      accountType: rootType, rootType, isActive: opts.isActive ?? true,
+      accountType: rootType, rootType, isActive: opts.isActive ?? true, isGroup: opts.isGroup ?? false,
     },
     select: { id: true },
   });
@@ -277,6 +285,74 @@ d('sales invoice line accounts (E4-R11, PR-8.V1)', () => {
       expect(Number(rows.find((r) => r.accountId === w.serviceRevenue.id)!.credit)).toBe(3 * JT);
       expect(Number(rows.find((r) => r.accountId === w.sales.id)!.credit)).toBe(2 * JT);
       expect(Number(rows.find((r) => r.accountId === w.ar.id)!.debit)).toBe(5 * JT);
+    });
+  });
+  it('a service item deleted through the UI (isActive=false) is refused with its code, not billed', async () => {
+    await inTx(async (tx, w) => {
+      const revenue = await account(tx, 'REVENUE', 'GILING');
+      const svc = await serviceItem(tx, revenue.id);
+      const deleted = await callRoute(serviceItemsRouter, 'delete', '/:id', { userId: w.userId, params: { id: svc.id } });
+      expect(deleted.status).toBeLessThan(300);
+      expect((await tx.serviceItem.findUniqueOrThrow({ where: { id: svc.id } })).isActive).toBe(false);
+      const res = await postInvoice(w, { itemType: 'service', serviceItemId: svc.id, accountId: revenue.id });
+      await expectRefused(tx, w, res, SALES_LINE_SERVICE_NOT_FOUND);
+      expect(res.body.error).toContain('Baris 1 (Baris uji): layanan sudah tidak aktif');
+    });
+  });
+
+  /** Posts the items of a convert payload the way the Quotation / Proforma drawers do. */
+  async function invoiceFromPayload(w: World, payload: { items: Line[] }): Promise<RouteResult> {
+    return callRoute(salesRouter, 'post', '/', {
+      userId: w.userId, body: { date: DAY, partyId: w.customer.id, items: payload.items },
+    });
+  }
+
+  const docLines = (groupId: string) => [
+    { itemName: 'Beras', itemType: 'product', quantity: 1, rate: 3 * JT, accountId: groupId },
+    { itemName: 'Jasa sortir', itemType: 'service', quantity: 1, rate: 2 * JT, accountId: groupId },
+  ];
+
+  async function expectRoleAccounts(tx: Tx, w: World, res: RouteResult) {
+    expect(res.status).toBe(201);
+    const rows = await revenueRows(tx, res.body.invoiceNumber);
+    expect(Number(rows.find((r) => r.accountId === w.sales.id)!.credit)).toBe(3 * JT);
+    expect(Number(rows.find((r) => r.accountId === w.serviceRevenue.id)!.credit)).toBe(2 * JT);
+    expect(Number(rows.find((r) => r.accountId === w.ar.id)!.debit)).toBe(5 * JT);
+  }
+
+  it('an invoice from a Quotation whose line account is a group account uses the role accounts', async () => {
+    await inTx(async (tx, w) => {
+      const group = await account(tx, 'REVENUE', 'GRUP-QO', { isGroup: true });
+      const created = await callRoute(quotationsRouter, 'post', '/', {
+        userId: w.userId,
+        body: { date: DAY, validUntil: DAY, partyId: w.customer.id, items: docLines(group.id) },
+      });
+      expect(created.status).toBe(201);
+      await tx.quotation.update({ where: { id: created.body.id }, data: { status: 'Accepted' } });
+      const payload = await callRoute(quotationsRouter, 'get', '/:id/convert-payload', {
+        userId: w.userId, params: { id: created.body.id },
+      });
+      expect(payload.status).toBe(200);
+      expect(payload.body.items.map((it: Line) => it.accountId)).toEqual([null, null]);
+      await expectRoleAccounts(tx, w, await invoiceFromPayload(w, payload.body));
+    });
+  });
+
+  it('an invoice from a Sent Proforma whose line account is a group account uses the role accounts', async () => {
+    await inTx(async (tx, w) => {
+      const group = await account(tx, 'REVENUE', 'GRUP-PRO', { isGroup: true });
+      const created = await callRoute(proformaInvoicesRouter, 'post', '/', {
+        userId: w.userId,
+        body: { date: DAY, validUntil: DAY, partyId: w.customer.id, items: docLines(group.id) },
+      });
+      expect(created.status).toBe(201);
+      await tx.proformaInvoice.update({ where: { id: created.body.id }, data: { status: 'Sent' } });
+      const payload = await callRoute(proformaInvoicesRouter, 'get', '/:id/convert-payload', {
+        userId: w.userId, params: { id: created.body.id },
+      });
+      expect(payload.status).toBe(200);
+      expect(payload.body.items.map((it: Line) => it.accountId)).toEqual([null, null]);
+      await expectRoleAccounts(tx, w, await invoiceFromPayload(w, payload.body));
     });
   });
 });

@@ -34,6 +34,15 @@ describe('translateMessage', () => {
     );
   });
 
+  it('translates the potongan/biaya lain prefix of a refused sales account, like a line prefix', () => {
+    expect(
+      translateMessage('Potongan/biaya lain: Akun pendapatan baris penjualan: akun 4.1 Penjualan tidak aktif.', 'en'),
+    ).toBe('Discount/other charges: Sales line revenue account: account 4.1 Penjualan is inactive.');
+    expect(translateMessage('Baris 1 (Jasa giling): layanan sudah tidak aktif.', 'en')).toBe(
+      'Line 1 (Jasa giling): the service is no longer active.',
+    );
+  });
+
   it('names Surat Jalan "Delivery Order" in the movement lock, as the glossary does', () => {
     expect(
       translateMessage('Gerakan stok dari surat jalan tidak dapat diedit per baris. Ubah atau batalkan dokumennya dari halaman Surat Jalan.', 'en'),

@@ -191,7 +191,7 @@
   },
   "src/components/QuotationModal.tsx": {
     "@typescript-eslint/no-explicit-any": {
-      "count": 14
+      "count": 12
     }
   },
   "src/components/ReconciliationModal.tsx": {

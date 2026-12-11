@@ -211,7 +211,9 @@ export const SALES_MESSAGES: MessageDictionary = {
   "Status surat jalan sementara tidak dikenal.": "Unknown temporary delivery note status.",
   // sales accounts/totals (E4-R11/R12): services/salesInvoiceSubmit.ts line accounts (SALES_LINE_RULE)
   "Baris {0} ({1}): layanan tidak ditemukan.": "Line {0} ({1}): service not found.",
+  "Baris {0} ({1}): layanan sudah tidak aktif.": "Line {0} ({1}): the service is no longer active.",
   "Baris {0} ({1}): {2}": "Line {0} ({1}): {2}",
+  "Potongan/biaya lain: {0}": "Discount/other charges: {0}",
   // invoice status (E4-R1)
   "Invoice {0} berstatus {1}, sisa tagihannya tidak bisa diubah.": "Invoice {0} is {1}; its outstanding amount cannot be changed.",
   "Sisa tagihan Invoice {0} akan menjadi Rp {1}, di luar rentang Rp 0 sampai Rp {2}. Periksa data Invoice ini.": "The outstanding amount of invoice {0} would become Rp {1}, outside the range Rp 0 to Rp {2}. Check this invoice's data.",

@@ -83,7 +83,7 @@ export async function submitSalesInvoiceInTx(
     body.items.map((i) => i.serviceItemId).filter((id): id is string => !!id),
   )];
   const serviceItemsBatch = serviceItemIds.length
-    ? await tx.serviceItem.findMany({ where: { id: { in: serviceItemIds } }, select: { id: true, accountId: true } })
+    ? await tx.serviceItem.findMany({ where: { id: { in: serviceItemIds } }, select: { id: true, accountId: true, isActive: true } })
     : [];
   const serviceItemMap = new Map(serviceItemsBatch.map((s) => [s.id, s]));
 
@@ -106,11 +106,13 @@ export async function submitSalesInvoiceInTx(
 
     // An unknown account or service is refused, never replaced by Penjualan (E4-R11); every line
     // account passes SALES_LINE_RULE below. The service is looked up even when the line also
-    // carries an account (the invoice modal sends both), so a deleted service is a coded 400.
+    // carries an account (the invoice modal sends both), so a missing or deleted (soft-deleted,
+    // isActive=false) service is a coded 400.
     let lineAccountId = salesAccount.id;
     if (item.serviceItemId) {
       const svc = serviceItemMap.get(item.serviceItemId);
       if (!svc) throw new BusinessError(`Baris ${index + 1} (${item.itemName}): layanan tidak ditemukan.`, SALES_LINE_SERVICE_NOT_FOUND);
+      if (!svc.isActive) throw new BusinessError(`Baris ${index + 1} (${item.itemName}): layanan sudah tidak aktif.`, SALES_LINE_SERVICE_NOT_FOUND);
       lineAccountId = item.accountId || svc.accountId;
     } else if (item.accountId) {
       lineAccountId = item.accountId;
