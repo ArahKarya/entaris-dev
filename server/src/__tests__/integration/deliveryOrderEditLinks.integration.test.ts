@@ -11,6 +11,7 @@
  *   the item; two candidates are refused (DO_SO_LINE_AMBIGUOUS) and nothing changes;
  * - a salesOrderItemId of another Sales Order, of another item, or on a standalone note is refused
  *   (DO_SO_LINE_INVALID).
+ * Edits run as a role holding only doc.cancel (helpers/rbacFixture.ts).
  * Every scenario ends with assertLedgerInvariant (warehouses included). Fiscal year 2320.
  */
 import { describe, it, expect, beforeAll, afterAll, vi } from 'vitest';
@@ -20,6 +21,7 @@ import { Pool } from 'pg';
 import { callRoute, txPrismaProxy, type Tx } from '../helpers/routeHarness';
 import { assertLedgerInvariant } from '../helpers/ledgerInvariant';
 import { seedStock } from '../helpers/inventoryFixture';
+import { createCapUser } from '../helpers/rbacFixture';
 import { createSalesFlowWorld, deliver, type SalesFlowWorld } from '../helpers/salesFlowFixture';
 import { systemAccounts } from '../../services/systemAccounts';
 import { createTemporaryNoteInTx } from '../../services/temporaryDeliveryNote';
@@ -59,6 +61,8 @@ class RollbackSentinel extends Error {
 interface World extends SalesFlowWorld {
   otherCustomer: { id: string };
   otherItem: { id: string; name: string };
+  /** A role holding only doc.cancel, which PUT /delivery-orders/:id requires. */
+  editor: { userId: string; role: string };
 }
 
 async function inWorld(fn: (tx: Tx, w: World) => Promise<void>) {
@@ -71,7 +75,8 @@ async function inWorld(fn: (tx: Tx, w: World) => Promise<void>) {
         const other = await tx.inventoryItem.create({
           data: { code: `E1-${base.item.id.slice(0, 8)}`, name: `Jagung E1 ${base.item.id.slice(0, 8)}`, unit: 'kg', isActive: true, accountId: base.accounts.inventory.id },
         });
-        const w: World = { ...base, otherCustomer, otherItem: { id: other.id, name: other.name } };
+        const editor = await createCapUser(tx, ['doc.cancel']);
+        const w: World = { ...base, otherCustomer, otherItem: { id: other.id, name: other.name }, editor };
         for (const itemId of [w.item.id, w.otherItem.id]) {
           await seedStock(tx, { itemId, warehouseId: w.warehouseA.id, qty: 5_000, avg: 10_000, date: DAY, fiscalYearId: w.fyId, userId: w.userId });
         }
@@ -126,7 +131,7 @@ type EditLine = { qty: number; salesOrderItemId?: string; itemId?: string; name?
 function putEdit(w: World, doId: string, opts: { partyId?: string; date?: string; lines: EditLine[] }) {
   return callRoute(deliveryOrdersRouter, 'put', '/:id', {
     params: { id: doId },
-    userId: w.userId,
+    ...w.editor,
     body: {
       date: opts.date ?? LATER,
       partyId: opts.partyId ?? w.customer.id,
