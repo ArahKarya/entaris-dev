@@ -21,7 +21,9 @@
  * Every stock scenario ends with assertLedgerInvariant.
  *
  * Committed fixtures (same year, deleted after; pattern of deliveryInvoiceLocks): an invoice cancel
- * and an invoice submit of another note at once, either first, both go through without a deadlock.
+ * and an invoice submit of another note at once, either first, both go through without a deadlock;
+ * `/from-invoice` and the cancel of that legacy invoice at once: either the cancel waits and cancels
+ * the new note with the invoice (S-30), or the cancel commits first and the note is refused.
  */
 import { describe, it, expect, beforeAll, afterAll, vi } from 'vitest';
 import { PrismaClient } from '@prisma/client';
@@ -98,6 +100,7 @@ import { assertLedgerInvariant } from '../helpers/ledgerInvariant';
 import { seedStock } from '../helpers/inventoryFixture';
 import { createFiscalYear } from '../helpers/periodFixture';
 import { createCapUser } from '../helpers/rbacFixture';
+import { postOutbound } from '../../services/inventory/inventoryLedger';
 import {
   addItem, billLinesOf, bookOf, createSalesFlowWorld, deliverLines, legacyDirectSaleWithNote, type SalesFlowWorld,
 } from '../helpers/salesFlowFixture';
@@ -458,7 +461,32 @@ async function committedSetup() {
     await prisma.role.delete({ where: { key: actor.role } });
     invalidatePermissionCache();
   };
-  return { db, beras, delivered, postInvoice, cancelInvoice, cleanup };
+  /** A legacy direct-sale invoice of `qty` beras with its own Out movement (no journal, average 0). */
+  const legacyInvoice = async (qty: number) => prisma.$transaction(async (tx) => {
+    const sales = await systemAccounts.getAccount('SALES');
+    const date = new Date(DAY);
+    const inv = await tx.salesInvoice.create({
+      data: {
+        invoiceNumber: `SI-LEGACY-S1-${tag()}`, date, partyId: customer.id, grandTotal: 0, outstanding: 0,
+        status: 'Submitted', fiscalYearId: fy.id, createdBy: actor.userId, submittedAt: date,
+        items: {
+          create: [{
+            itemName: beras.name, itemType: 'product', inventoryItemId: beras.id, warehouseId: warehouse.id,
+            quantity: qty, unit: 'kg', rate: 0, amount: 0, accountId: sales.id,
+          }],
+        },
+      },
+    });
+    await postOutbound(tx, {
+      itemId: beras.id, warehouseId: warehouse.id, movementType: 'Out', quantity: qty, date, fiscalYearId: fy.id,
+      createdById: actor.userId, referenceType: 'SalesInvoice', referenceId: inv.id, referenceNumber: inv.invoiceNumber,
+    });
+    return inv.id;
+  });
+  const noteFromInvoice = (invoiceId: string) =>
+    callRoute(deliveryOrdersRouter, 'post', '/from-invoice/:invoiceId', { params: { invoiceId }, body: { date: DAY }, ...as });
+
+  return { db, beras, delivered, postInvoice, cancelInvoice, legacyInvoice, noteFromInvoice, cleanup };
 }
 
 /** Starts `p` and reports whether it settled within `ms`; the racing request must be waiting. */
@@ -506,6 +534,36 @@ d('invoice cancel against an invoice submit of another note (committed fixtures)
 
         expect(await prisma.deliveryOrder.findUniqueOrThrow({ where: { id: doA } })).toMatchObject({ status: 'Submitted', invoiceId: null });
         expect((await prisma.deliveryOrder.findUniqueOrThrow({ where: { id: doB } })).invoiceId).toBe(s.body.id);
+        await assertLedgerInvariant(f.db, [f.beras.id], { warehouses: true });
+      } finally {
+        await f.cleanup();
+      }
+    });
+  }
+});
+
+d('a note made from a legacy invoice against the cancel of that invoice (committed fixtures)', () => {
+  for (const noteFirst of [true, false]) {
+    it(`${noteFirst ? 'note first: the cancel waits and cancels the note with the invoice' : 'cancel first: the note is refused'}`, async () => {
+      invalidatePermissionCache();
+      systemAccounts.invalidateCache();
+      const f = await committedSetup();
+      try {
+        const invoiceId = await f.legacyInvoice(200);
+        const cancel = () => f.cancelInvoice(invoiceId);
+        const note = () => f.noteFromInvoice(invoiceId);
+        const [n, c] = noteFirst ? await race(note, cancel) : (await race(cancel, note)).reverse();
+        expect(c.status, JSON.stringify(c.body)).toBe(200);
+        const notes = await prisma.deliveryOrder.findMany({ where: { invoiceId } });
+        if (noteFirst) {
+          expect(n.status, JSON.stringify(n.body)).toBe(201);
+          expect(notes.map((x) => ({ id: x.id, status: x.status }))).toEqual([{ id: n.body.id, status: 'Cancelled' }]);
+        } else {
+          expect(n.status, JSON.stringify(n.body)).toBe(400);
+          expect(n.body.error).toMatch(/^Invoice .+ sudah dibatalkan\.$/);
+          expect(notes).toEqual([]);
+        }
+        expect(await bookOf(f.db, f.beras.id)).toMatchObject({ stock: '1000.000' });
         await assertLedgerInvariant(f.db, [f.beras.id], { warehouses: true });
       } finally {
         await f.cleanup();
