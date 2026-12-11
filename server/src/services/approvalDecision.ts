@@ -19,6 +19,7 @@ import { NOT_POSTABLE, NOT_POSTABLE_CODE, markDraftPostedByApproval, returnDraft
 import { isEditDocumentType, splitStoredPayload } from './approvalEditRequests';
 import { isAiToolDocumentType } from '../mcp/constants';
 import { STALE_STATUS } from '../utils/cancelClaim';
+import { assertCanDecide, SELF_DECISION_AUDIT_ACTION } from './approvalAuthority';
 import {
   APPROVAL_ALREADY_DECIDED, APPROVAL_BUSY, APPROVAL_BUSY_MESSAGE, claimApprovalDecision, isTransactionBusyError,
 } from './approvalClaim';
@@ -54,6 +55,8 @@ const DECISION_TX_TIMEOUT_MS = 30_000;
  * web + Telegram) never both take effect: the loser gets STALE_STATUS and nothing moves. Approve runs
  * the stored submit payload (effects happen only now); revise requires `note`. The requester is
  * notified after commit; a failure there no longer turns a committed decision into ok:false.
+ * Who may decide is checked first (approvalAuthority.assertCanDecide): a refusal is ok:false with an
+ * APPROVAL_* code that the route answers with 403.
  */
 export async function decideApproval(input: DecideApprovalInput): Promise<DecideApprovalResult> {
   const { requestId, action, actorUserId } = input;
@@ -63,20 +66,30 @@ export async function decideApproval(input: DecideApprovalInput): Promise<Decide
     if (!request) return { ok: false, error: 'Pengajuan tidak ditemukan.' };
     if (request.status !== 'Pending') return { ok: false, error: APPROVAL_ALREADY_DECIDED, code: STALE_STATUS };
     if (action === 'revise' && !note) return { ok: false, error: 'Alasan revisi wajib diisi.' };
+    // E7-R2: who may decide, before the AIRA branch, the claim and any document lock. The note is the
+    // reason a super-admin gives to decide their own request.
+    const { selfDecisionReason } = await assertCanDecide(prisma, request, actorUserId, { reason: note });
+    const recordSelf = (status: string) => (selfDecisionReason
+      ? afterDecision(() => recordSelfDecision(request, action, status, actorUserId, selfDecisionReason))
+      : Promise.resolve());
 
     if (action === 'approve' && isAiToolDocumentType(request.documentType)) {
       // Permintaan agen (MCP): jalankan panggilan tersimpan sebagai aktor asli lewat handler internal.
       const { approveQueuedToolCall } = await import('../mcp/approve');
-      return approveQueuedToolCall(request, actorUserId, note);
+      const outcome = await approveQueuedToolCall(request, actorUserId, note);
+      if (outcome.ok) await recordSelf('Approved');
+      return outcome;
     }
 
     if (action === 'approve') {
       const createdDoc = await approveInTx(request, actorUserId, note);
+      await recordSelf('Approved');
       await afterDecision(() => afterApprove(request, createdDoc, actorUserId));
       return { ok: true, status: 'Approved', docNumber: createdDoc?.number, documentType: request.documentType };
     }
 
     const decided = await rejectInTx(request, action, actorUserId, note);
+    await recordSelf(decided.status);
     await afterDecision(() => afterReject(request, action, decided, actorUserId, note));
     return { ok: true, status: decided.status, documentType: request.documentType };
   } catch (error: any) {
@@ -232,6 +245,28 @@ async function afterDecision(work: () => Promise<void>): Promise<void> {
   } catch (e) {
     logger.error(e, 'decideApproval: post-commit work failed (decision already committed)');
   }
+}
+
+// A super-admin decided their own request (owner decision #24): one audit_trail row with the reason,
+// whichever way the decision came (web, Telegram, AIRA). Written after commit like the HTTP audit
+// row, and fail-open the same way: afterDecision logs a failure.
+async function recordSelfDecision(
+  request: ApprovalRequest, action: ApprovalAction, status: string, actorUserId: string, reason: string,
+): Promise<void> {
+  await prisma.auditLog.create({
+    data: {
+      userId: actorUserId,
+      action: SELF_DECISION_AUDIT_ACTION,
+      entityType: 'approvals',
+      entityId: request.id,
+      newValues: {
+        decision: action, status, reason,
+        documentType: request.documentType, documentNumber: request.documentNumber,
+        amount: request.amount == null ? null : request.amount.toString(),
+      },
+    },
+  });
+  logger.warn({ requestId: request.id, actorUserId, action }, 'Approval decided by its own requester (super-admin with a reason)');
 }
 
 async function afterApprove(request: ApprovalRequest, createdDoc: CreatedDoc | null, actorUserId: string): Promise<void> {

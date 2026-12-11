@@ -3,6 +3,7 @@
 
 import type { Prisma } from '@prisma/client';
 import { hasCap } from './permissionService';
+import { snapshotRequiredRoleInTx } from './approvalAuthority';
 
 type Tx = Prisma.TransactionClient;
 
@@ -60,6 +61,7 @@ export async function queueApproval(
       amount: params.amount,
       payload: params.payload as Prisma.InputJsonValue,
       requestedBy: params.requestedBy,
+      requiredRole: await snapshotRequiredRoleInTx(tx, params.documentType, params.amount),
       status: 'Pending',
     },
   });

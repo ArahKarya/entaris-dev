@@ -520,4 +520,16 @@ export const SYSTEM_MESSAGES: MessageDictionary = {
   "Maksimal 100 baris realisasi.": "At most 100 actual lines.",
   "Alasan minimal 3 karakter.": "Reason must be at least 3 characters.",
   "Kode hanya huruf besar, angka, _ atau -.": "Code may contain only uppercase letters, numbers, _ or -.",
+  // approval authority (E7-R2): services/approvalAuthority.ts, routes/approvals.ts, utils/approvalRuleSchemas.ts
+  "Anda tidak berwenang memutus pengajuan.": "You are not allowed to decide requests.",
+  "Pengajuan Anda sendiri harus diputus orang lain.": "Your own request must be decided by someone else.",
+  "Memutus pengajuan sendiri wajib disertai alasan minimal {0} karakter.": "Deciding your own request requires a reason of at least {0} characters.",
+  "Pengajuan ini harus diputus oleh peran {0}.": "This request must be decided by the {0} role.",
+  "Peran {0} tidak ditemukan.": "Role {0} not found.",
+  "Aturan approval tidak ditemukan.": "Approval rule not found.",
+  "Tipe dokumen aturan harus salah satu dari: {0}.": "The rule document type must be one of: {0}.",
+  "Nilai minimum harus berupa angka.": "The minimum amount must be a number.",
+  "Nilai minimum tidak boleh negatif.": "The minimum amount cannot be negative.",
+  "Peran penyetuju wajib diisi.": "The approver role is required.",
+  "Status aktif harus true atau false.": "The active status must be true or false.",
 };

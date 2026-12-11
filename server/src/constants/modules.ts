@@ -67,7 +67,10 @@ export interface CapabilityDef {
 
 export const CAPABILITIES: CapabilityDef[] = [
   { key: 'doc.cancel', label: 'Batalkan / finalisasi dokumen (cancel, hapus posting, finalize opname, tutup buku)' },
-  { key: 'approval.decide', label: 'Putuskan pengajuan (setujui/tolak/minta revisi) + kelola aturan approval' },
+  { key: 'approval.decide', label: 'Putuskan pengajuan orang lain (setujui/tolak/minta revisi), sesuai peran penyetuju di aturan approval' },
+  // Default Admin only, like period.lock (E7-R2, owner decision step 8 #26): not in DEFAULT_CAPS and no
+  // BACKFILL_CAPS entry, so a custom role that managed rules through approval.decide loses it.
+  { key: 'approval.manage_rules', label: 'Kelola aturan approval (tipe dokumen, nilai minimum, peran penyetuju)' },
   { key: 'approval.bypass', label: 'Lewati antrian approval (pengajuan langsung diproses)' },
   { key: 'approval.view_all', label: 'Lihat semua pengajuan (bukan hanya milik sendiri)' },
   { key: 'inventory.negative_stock', label: 'Bypass validasi stok minus' },

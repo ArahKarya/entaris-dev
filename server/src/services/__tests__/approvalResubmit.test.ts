@@ -164,22 +164,22 @@ describe('applyResubmit', () => {
     return { db, updateMany, findUniqueOrThrow };
   };
 
-  it('stores the raw payload and amount, moves NeedsRevision back to Pending and returns the re-read row', async () => {
+  it('stores the raw payload, amount and required role, moves NeedsRevision back to Pending and returns the re-read row', async () => {
     const row = { id: 'req-1', status: 'Pending', amount: 1200 };
     const { db, updateMany, findUniqueOrThrow } = fakeDb(1, row);
     const rawPayload = { date: '2026-05-04', items: [{ amount: 9 }], extra: 'kept' };
 
-    await expect(applyResubmit(db, 'req-1', rawPayload, 1200)).resolves.toBe(row);
+    await expect(applyResubmit(db, 'req-1', rawPayload, 1200, 'Direktur')).resolves.toBe(row);
     expect(updateMany).toHaveBeenCalledWith({
       where: { id: 'req-1', status: 'NeedsRevision' },
-      data: { payload: rawPayload, amount: 1200, status: 'Pending', rejectedBy: null, decidedAt: null },
+      data: { payload: rawPayload, amount: 1200, requiredRole: 'Direktur', status: 'Pending', rejectedBy: null, decidedAt: null },
     });
     expect(findUniqueOrThrow).toHaveBeenCalledWith({ where: { id: 'req-1' } });
   });
 
   it('throws STALE_STATUS when the request is no longer NeedsRevision, without reading it back', async () => {
     const { db, findUniqueOrThrow } = fakeDb(0);
-    const err = await applyResubmit(db, 'req-1', { a: 1 }, 5).catch((e) => e);
+    const err = await applyResubmit(db, 'req-1', { a: 1 }, 5, null).catch((e) => e);
     expect(err).toBeInstanceOf(BusinessError);
     expect(err).toMatchObject({ code: 'STALE_STATUS', message: 'Pengajuan sudah diproses.' });
     expect(findUniqueOrThrow).not.toHaveBeenCalled();

@@ -21,6 +21,12 @@ vi.mock('../purchaseOrderSubmit', () => ({ applyPurchaseOrderApprovalDecisionInT
 vi.mock('../permissionService', () => ({ hasCap: vi.fn() }));
 
 vi.mock('../../lib/prisma', () => ({ prisma: db }));
+// Who may decide is approvalAuthority's own test (approvalAuthority.test.ts); here every actor may.
+vi.mock('../approvalAuthority', async (orig) => ({
+  ...(await orig<typeof import('../approvalAuthority')>()),
+  assertCanDecide: async () => ({ selfDecisionReason: null }),
+  snapshotRequiredRoleInTx: async () => null,
+}));
 
 import {
   buildProductionBefore, buildProductionEditComparison, buildInvoiceBefore, buildInvoiceReviseComparison,

@@ -17,6 +17,7 @@ import {
 } from './productionRunLines';
 import { UpdateProductionRunSchema } from '../utils/schemas';
 import { approvalsLink, GATED_LABELS, type GatedDocumentType } from './approvalGate';
+import { snapshotRequiredRoleInTx } from './approvalAuthority';
 import { notifyAdmins } from './notificationService';
 import { assertLandedLinesRevisable, assertNoExternalLanded } from './purchaseInvoiceRevise';
 import { previewPurchaseInvoiceRevision } from './purchaseInvoiceRevisePreview';
@@ -370,6 +371,7 @@ export async function queueEditApproval(
         amount: prepared.amount,
         payload: { ...(rawBody as object), ...prepared.stored, [BEFORE_KEY]: prepared.before } as Prisma.InputJsonValue,
         requestedBy: userId,
+        requiredRole: await snapshotRequiredRoleInTx(tx, documentType, prepared.amount),
         status: 'Pending',
       },
     });

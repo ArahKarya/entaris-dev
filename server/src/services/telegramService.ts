@@ -6,7 +6,7 @@
 
 import { prisma } from '../lib/prisma';
 import { logger } from '../lib/logger';
-import { hasCap } from './permissionService';
+import { canDecideApprovals } from './approvalAuthority';
 import { approvalsLink } from './approvalGate';
 import { PI_MATCH_APPROVAL_NOTE_REQUIRED } from './purchaseInvoiceMatch';
 
@@ -232,10 +232,11 @@ export async function getBotUsername(): Promise<string | null> {
 
 /**
  * Tangani penekanan tombol approval (apv:<action>:<reqId>).
- * Security: the presser must be an active linked user (telegramChatId = from.id) with
- * capability approval.decide. Never throws.
+ * Security: the presser must be an active linked user (telegramChatId = from.id) with the
+ * approvals module edit right and capability approval.decide; decideApproval then applies the same
+ * authority check as the web (E7-R2). Never throws. Exported for tests.
  */
-async function handleApprovalCallback(botToken: string, cb: any): Promise<void> {
+export async function handleApprovalCallback(botToken: string, cb: any): Promise<void> {
   try {
     const cbId: string = cb.id;
     const data: string = cb.data ?? '';
@@ -259,8 +260,9 @@ async function handleApprovalCallback(botToken: string, cb: any): Promise<void> 
           select: { id: true, role: true, isActive: true, fullName: true },
         })
       : null;
-    // Requires an active user with capability approval.decide.
-    if (!user || !user.isActive || !(await hasCap(user.role, 'approval.decide'))) {
+    // Requires an active user with the approvals module edit right and approval.decide, like the web
+    // routes (E7-R2). Who may decide this request is checked again by decideApproval (assertCanDecide).
+    if (!user || !user.isActive || !(await canDecideApprovals(user.role))) {
       void answerCallbackQuery(botToken, cbId, 'Anda tidak berwenang menyetujui pengajuan.');
       return;
     }
