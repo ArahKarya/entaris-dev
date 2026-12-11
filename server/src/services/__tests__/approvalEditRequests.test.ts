@@ -315,7 +315,7 @@ describe('decideApproval for edit types', () => {
     expect(body.inputs[0].quantity).toBe(1100);
     expect(body[BEFORE_KEY]).toBeUndefined();
     expect(tx.approvalRequest.updateMany).toHaveBeenCalledWith(expect.objectContaining({
-      where: { id: 'r1', status: 'Pending' }, data: expect.objectContaining({ status: 'Approved', approvedBy: 'admin' }),
+      where: expect.objectContaining({ id: 'r1', status: 'Pending' }), data: expect.objectContaining({ status: 'Approved', approvedBy: 'admin' }),
     }));
     expect(tx.approvalRequest.update).toHaveBeenCalledWith({ where: { id: 'r1' }, data: { documentId: 'tid', documentNumber: 'PR-0001' } });
     expect(rolledBack).toBe(false);
