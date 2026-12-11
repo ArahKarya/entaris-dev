@@ -102,7 +102,7 @@
       "outputSummary": "{ success: true }.",
       "handler": "DELETE /api/approvals/rules/:id",
       "permAction": "edit",
-      "requiresCapability": "approval.decide",
+      "requiresCapability": "approval.manage_rules",
       "enabled": true,
       "level": 1,
       "phase": 1,
@@ -2057,7 +2057,7 @@
       "outputSummary": "Array aturan terurut documentType lalu minAmount.",
       "handler": "GET /api/approvals/rules",
       "permAction": "view",
-      "requiresCapability": "approval.decide",
+      "requiresCapability": "approval.manage_rules",
       "enabled": true,
       "level": 1,
       "phase": 1,
@@ -16464,7 +16464,7 @@
           "in": "body",
           "type": "string",
           "required": false,
-          "description": "Catatan persetujuan. Wajib (minimal 10 karakter) bila pengajuan PurchaseInvoice melanggar aturan lunak pencocokan (piMatch.noteRequired di appr_request_context); menjadi matchOverrideReason Invoice."
+          "description": "Catatan persetujuan. Wajib (minimal 10 karakter) bila pengajuan PurchaseInvoice melanggar aturan lunak pencocokan (piMatch.noteRequired di appr_request_context); menjadi matchOverrideReason Invoice. Juga wajib (minimal 10 karakter) sebagai alasan bila super-admin menyetujui pengajuannya sendiri."
         }
       ],
       "output": {
@@ -16481,10 +16481,14 @@
       "postingEffect": "Tergantung documentType: PurchaseInvoice → faktur pembelian dibuat+posting seperti pi_create (CR Hutang Usaha 2.1.1; baris tertaut STT: DR Hutang Belum Tagih 2.1.5 @ biaya STT, selisih lewat baris Revaluation ke Persediaan/HPP; baris jasa/biaya tanpa barang dan tanpa STT: DR akun barisnya, beban atau biaya dibayar dimuka; baris isLandedCost dan biayaLain tanpa akun disebar ke baris STT menurut DPP; tidak ada yang jatuh ke Persediaan tanpa STT); ProductionRun → produksi diposting (stok bahan keluar, stok hasil masuk, WAC/HPP); SalesReturn → retur (stok masuk + pembalikan penjualan/HPP); DeliveryOrder → surat jalan (stok keluar + HPP); PurchaseReturn → retur pembelian diposting seperti pret_create (stok keluar rata-rata, JV-RB: DR Hutang Usaha/Uang Muka Pembelian atau Hutang Belum Ditagih / CR Persediaan, selisih ke 5.11; nilai dihitung ulang dari sumbernya saat disetujui); PurchaseOrder → status Draft→Submitted tanpa GL; ProductionRunEdit / PurchaseInvoiceRevisePrice → edit/revisi dieksekusi (koreksi stok/GL). Tipe ai_tool:<nama> (permintaan agen via MCP) → panggilan tersimpan dijalankan sebagai PENGAJU lewat handler aslinya (efek = efek tool tersebut; bila handler menolak, pengajuan kembali Pending).",
       "confirm_template": "SETUJUI pengajuan {id} dan jalankan dokumennya? (efek posting sesuai tipe dokumen)",
       "prerequisites": [
-        "Capability approval.decide.",
+        "Capability approval.decide dan izin modul approvals (edit).",
+        "Bukan pengaju pengajuan itu (kecuali super-admin dengan alasan minimal 10 karakter di notes), dan peran aktor = requiredRole pengajuan (atau aturan aktif yang cocok bila kosong) atau super-admin.",
         "Pengajuan berstatus Pending (diklaim atomik: dua keputusan bersamaan tidak pernah sama-sama dijalankan)."
       ],
       "errors": [
+        "403 APPROVAL_SELF_DECISION: pengajuan ini diajukan oleh aktor sendiri (termasuk permintaan AIRA milik pemilik akun AIRA); minta pemutus lain. Super-admin boleh memutus pengajuannya sendiri hanya dengan notes berisi alasan minimal 10 karakter, yang dicatat di jejak audit; pengajuan tetap Pending",
+        "403 APPROVAL_ROLE_REQUIRED: aturan approval mewajibkan peran penyetuju lain (requiredRole dicatat saat pengajuan dibuat/diajukan ulang); minta pemegang peran itu atau super-admin, pengajuan tetap Pending",
+        "403 APPROVAL_NOT_PERMITTED: aktor tidak aktif atau tidak punya izin modul approvals (edit) dan capability approval.decide",
         "409 STALE_STATUS: pengajuan sudah diproses orang lain (disetujui/ditolak/diminta revisi lebih dulu); tidak ada efek, muat ulang pengajuan",
         "409 APPROVAL_BUSY: pengajuan sedang diproses keputusan lain; coba lagi sebentar lagi",
         "400: Pengajuan sudah diproses (tanpa code; hanya pengajuan ai_tool:* yang kalah klaim dari persetujuan bersamaan, belum memakai STALE_STATUS); tidak ada efek, muat ulang pengajuan",
@@ -16553,10 +16557,14 @@
       "postingEffect": "Tidak ada efek GL/stok (dokumen tidak pernah dibuat).",
       "confirm_template": "TOLAK pengajuan {id}? Alasan: {notes}",
       "prerequisites": [
-        "Capability approval.decide.",
+        "Capability approval.decide dan izin modul approvals (edit).",
+        "Bukan pengaju pengajuan itu (kecuali super-admin dengan alasan minimal 10 karakter di notes), dan peran aktor = requiredRole pengajuan (atau aturan aktif yang cocok bila kosong) atau super-admin.",
         "Pengajuan berstatus Pending."
       ],
       "errors": [
+        "403 APPROVAL_SELF_DECISION: pengajuan ini diajukan oleh aktor sendiri (termasuk permintaan AIRA milik pemilik akun AIRA); minta pemutus lain. Super-admin boleh memutus pengajuannya sendiri hanya dengan notes berisi alasan minimal 10 karakter, yang dicatat di jejak audit; pengajuan tetap Pending",
+        "403 APPROVAL_ROLE_REQUIRED: aturan approval mewajibkan peran penyetuju lain (requiredRole dicatat saat pengajuan dibuat/diajukan ulang); minta pemegang peran itu atau super-admin, pengajuan tetap Pending",
+        "403 APPROVAL_NOT_PERMITTED: aktor tidak aktif atau tidak punya izin modul approvals (edit) dan capability approval.decide",
         "409 STALE_STATUS: pengajuan sudah diproses orang lain (disetujui/ditolak/diminta revisi lebih dulu); tidak ada efek, muat ulang pengajuan",
         "409 APPROVAL_BUSY: pengajuan sedang diproses keputusan lain; coba lagi sebentar lagi"
       ],
@@ -16609,6 +16617,9 @@
       "postingEffect": "Tidak ada efek GL/stok.",
       "confirm_template": "Minta revisi pengajuan {id}: {notes}",
       "errors": [
+        "403 APPROVAL_SELF_DECISION: pengajuan ini diajukan oleh aktor sendiri (termasuk permintaan AIRA milik pemilik akun AIRA); minta pemutus lain. Super-admin boleh memutus pengajuannya sendiri hanya dengan notes berisi alasan minimal 10 karakter, yang dicatat di jejak audit; pengajuan tetap Pending",
+        "403 APPROVAL_ROLE_REQUIRED: aturan approval mewajibkan peran penyetuju lain (requiredRole dicatat saat pengajuan dibuat/diajukan ulang); minta pemegang peran itu atau super-admin, pengajuan tetap Pending",
+        "403 APPROVAL_NOT_PERMITTED: aktor tidak aktif atau tidak punya izin modul approvals (edit) dan capability approval.decide",
         "400: Alasan revisi wajib diisi",
         "409 STALE_STATUS: pengajuan sudah diproses orang lain (disetujui/ditolak/diminta revisi lebih dulu); tidak ada efek, muat ulang pengajuan",
         "409 APPROVAL_BUSY: pengajuan sedang diproses keputusan lain; coba lagi sebentar lagi"
@@ -16616,6 +16627,11 @@
       "related": [
         "appr_resubmit",
         "appr_approve"
+      ],
+      "prerequisites": [
+        "Capability approval.decide dan izin modul approvals (edit).",
+        "Bukan pengaju pengajuan itu (kecuali super-admin dengan alasan minimal 10 karakter di notes), dan peran aktor = requiredRole pengajuan (atau aturan aktif yang cocok bila kosong) atau super-admin.",
+        "Pengajuan berstatus Pending."
       ]
     },
     {
@@ -16623,7 +16639,7 @@
       "group": "Akuntansi",
       "toolset": "persetujuan",
       "module": "approvals",
-      "desc": "Membuat aturan approval baru (documentType + ambang minAmount + role penyetuju). Mengubah kontrol persetujuan perusahaan; hanya pemegang capability approval.decide.",
+      "desc": "Membuat aturan approval baru (documentType + ambang minAmount + role penyetuju). Mengubah kontrol persetujuan perusahaan: requiredRole menentukan siapa yang boleh memutus pengajuan bernilai >= minAmount (dicatat pada pengajuan saat dibuat). Hanya pemegang capability approval.manage_rules (default Admin).",
       "risk": "critical",
       "roles": [
         "Admin"
@@ -16639,21 +16655,21 @@
           "in": "body",
           "type": "string",
           "required": true,
-          "description": "Tipe dokumen yang diatur (mis. PaymentRequest, PurchaseInvoice)."
+          "description": "Tipe dokumen yang diatur: PurchaseOrder, PaymentRequest, PurchaseInvoice, ProductionRun, SalesReturn, DeliveryOrder, PurchaseReturn, ProductionRunEdit, PurchaseInvoiceRevisePrice."
         },
         {
           "name": "minAmount",
           "in": "body",
           "type": "number",
           "required": true,
-          "description": "Ambang nominal minimum aturan berlaku."
+          "description": "Ambang nominal minimum aturan berlaku (>= 0)."
         },
         {
           "name": "requiredRole",
           "in": "body",
           "type": "string",
           "required": true,
-          "description": "Peran yang wajib menyetujui (mis. Admin)."
+          "description": "Key peran yang wajib memutus (harus peran yang ada, mis. Admin)."
         }
       ],
       "output": {
@@ -16662,7 +16678,7 @@
       "outputSummary": "Aturan yang dibuat.",
       "handler": "POST /api/approvals/rules",
       "permAction": "edit",
-      "requiresCapability": "approval.decide",
+      "requiresCapability": "approval.manage_rules",
       "enabled": true,
       "level": 1,
       "phase": 1,
@@ -16672,6 +16688,9 @@
       "related": [
         "appr_rules_list",
         "appr_rule_update"
+      ],
+      "errors": [
+        "400: documentType di luar daftar, minAmount negatif/bukan angka, requiredRole kosong atau bukan key peran yang ada"
       ]
     },
     {
@@ -28582,7 +28601,7 @@
       "draftCapable": true,
       "postingEffect": "Tidak ada efek GL/stok; hanya mengembalikan antrian ke Pending.",
       "confirm_template": "Ajukan ulang pengajuan {id} dengan payload yang sudah diperbaiki?",
-      "accessNote": "Hanya pemilik pengajuan (atau pemegang approval.view_all).",
+      "accessNote": "Hanya pengaju pengajuan itu (approval.view_all tidak cukup). Peran penyetuju dihitung ulang dari nilai baru.",
       "errors": [
         "400: hanya status Perlu Revisi",
         "400: tipe dokumen tidak didukung",
@@ -28603,7 +28622,7 @@
       "group": "Akuntansi",
       "toolset": "persetujuan",
       "module": "approvals",
-      "desc": "Mengubah aturan approval (documentType, minAmount, requiredRole, isActive). Catatan kode: body dikirim penuh; field yang tidak dikirim bisa menimpa nilai dengan kosong, kirim semua field.",
+      "desc": "Mengubah aturan approval (documentType, minAmount, requiredRole, isActive). Hanya field yang dikirim yang berubah (kirim isActive saja untuk menonaktifkan). Pengajuan yang sudah menunggu tetap memakai peran penyetuju yang dicatat saat dibuat.",
       "risk": "critical",
       "roles": [
         "Admin"
@@ -28627,22 +28646,22 @@
           "name": "documentType",
           "in": "body",
           "type": "string",
-          "required": true,
-          "description": "Tipe dokumen."
+          "required": false,
+          "description": "Tipe dokumen (daftar sama dengan appr_rule_create)."
         },
         {
           "name": "minAmount",
           "in": "body",
           "type": "number",
-          "required": true,
-          "description": "Ambang nominal."
+          "required": false,
+          "description": "Ambang nominal (>= 0)."
         },
         {
           "name": "requiredRole",
           "in": "body",
           "type": "string",
-          "required": true,
-          "description": "Peran penyetuju."
+          "required": false,
+          "description": "Key peran penyetuju (harus peran yang ada)."
         },
         {
           "name": "isActive",
@@ -28658,7 +28677,7 @@
       "outputSummary": "Aturan setelah diubah.",
       "handler": "PUT /api/approvals/rules/:id",
       "permAction": "edit",
-      "requiresCapability": "approval.decide",
+      "requiresCapability": "approval.manage_rules",
       "enabled": true,
       "level": 1,
       "phase": 1,
@@ -28667,6 +28686,10 @@
       "confirm_template": "Ubah aturan approval {id} (ambang {minAmount}, peran {requiredRole}, aktif {isActive})?",
       "related": [
         "appr_rules_list"
+      ],
+      "errors": [
+        "400: documentType di luar daftar, minAmount negatif/bukan angka, requiredRole bukan key peran yang ada",
+        "404: aturan tidak ditemukan"
       ]
     },
     {

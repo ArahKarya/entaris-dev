@@ -6,7 +6,7 @@ Endpoint MCP target: `/mcp/persetujuan` · 14 tool (read 6, write 2, critical 6)
 
 ## Tujuan
 
-Toolset Persetujuan memberi AIRA akses ke antrian approval Entaris: melihat pengajuan yang menunggu keputusan, memeriksa perbandingan sebelum/sesudah, memutuskan (setujui, tolak, minta revisi), mengajukan ulang setelah revisi, dan mengelola aturan approval. Persetujuan di sini adalah gerbang "approve-before-effect": dokumen penting BELUM dibuat sampai disetujui, sehingga keputusan menyetujui langsung memicu posting stok dan jurnal. Karena itu tool keputusan bertier critical dan hanya untuk pemegang capability `approval.decide`. Persetujuan Pengajuan Pembayaran (atasan, Keuangan, direktur) punya alur sendiri di toolset Pengajuan Pembayaran.
+Toolset Persetujuan memberi AIRA akses ke antrian approval Entaris: melihat pengajuan yang menunggu keputusan, memeriksa perbandingan sebelum/sesudah, memutuskan (setujui, tolak, minta revisi), mengajukan ulang setelah revisi, dan mengelola aturan approval. Persetujuan di sini adalah gerbang "approve-before-effect": dokumen penting BELUM dibuat sampai disetujui, sehingga keputusan menyetujui langsung memicu posting stok dan jurnal. Karena itu tool keputusan bertier critical dan hanya untuk pemegang capability `approval.decide` yang bukan pengaju pengajuan itu. Persetujuan Pengajuan Pembayaran (atasan, Keuangan, direktur) punya alur sendiri di toolset Pengajuan Pembayaran.
 
 ## ALUR BISNIS
 
@@ -33,9 +33,15 @@ Dokumen dibuat dengan pengaju sebagai pembuatnya (audit menunjuk si penginput), 
 1. `appr_requests_list` / `appr_request_get` untuk melihat antrian dan payload; `appr_request_context` untuk info pendukung (STT sumber, lampiran).
 2. Untuk tipe edit, `appr_request_get` menyertakan `comparison` (sebelum/sesudah). Payload adalah body asli ditambah `_before` (snapshot untuk perbandingan, dibuang sebelum validasi).
 3. `appr_approve` mengeksekusi dokumen; `appr_reject` menolak final; `appr_request_revision` meminta revisi (alasan WAJIB).
-4. Pengaju memperbaiki lalu memanggil `appr_resubmit` (PUT; hanya `PurchaseInvoice` dan `ProductionRun`).
+4. Pengaju memperbaiki lalu memanggil `appr_resubmit` (PUT; hanya `PurchaseInvoice` dan `ProductionRun`). Hanya pengaju sendiri yang boleh mengajukan ulang; `approval.view_all` tidak cukup.
 
-**Aturan approval (`ApprovalRule`).** `documentType` + `minAmount` + `requiredRole`. Dipakai oleh `appr_check` dan `appr_request_create` (jalur generik), serta tahap direktur Pengajuan Pembayaran (documentType `PaymentRequest`; aturan aktif dengan `minAmount` tertinggi yang ≤ total menang). Mengelola aturan butuh `approval.decide`.
+**Siapa yang boleh memutus (E7-R2).** Satu pemeriksaan untuk web, Telegram, dan AIRA, dijalankan sebelum apa pun:
+- aktor aktif, punya izin modul `approvals` (edit) dan capability `approval.decide`; bila tidak: 403 `APPROVAL_NOT_PERMITTED`;
+- aktor bukan pengaju pengajuan itu, termasuk permintaan AIRA (`ai_tool:*`) milik pemilik akun AIRA sendiri: 403 `APPROVAL_SELF_DECISION`. Super-admin boleh memutus pengajuannya sendiri hanya dengan `notes` berisi alasan minimal 10 karakter; alasannya dicatat di jejak audit (aksi `APPROVAL_SELF_DECISION`);
+- peran aktor sama dengan `requiredRole` pengajuan, atau aktor super-admin: bila tidak, 403 `APPROVAL_ROLE_REQUIRED`. `requiredRole` dicatat saat pengajuan dibuat atau diajukan ulang, dari aturan aktif yang cocok; pengajuan tanpa catatan (lama, atau tidak ada aturan saat dibuat) memakai aturan aktif saat diputus.
+Jangan mencoba memutus pengajuan milik pengguna yang sedang dilayani; beri tahu bahwa pemutus lain diperlukan.
+
+**Aturan approval (`ApprovalRule`).** `documentType` + `minAmount` + `requiredRole`. Dipakai oleh `appr_check` dan `appr_request_create` (jalur generik), serta tahap direktur Pengajuan Pembayaran (documentType `PaymentRequest`; aturan aktif dengan `minAmount` tertinggi yang ≤ total menang). Aturan juga menentukan peran yang boleh memutus pengajuan tipe itu (lihat di atas), untuk semua tipe di daftar: `PurchaseOrder`, `PaymentRequest`, `PurchaseInvoice`, `ProductionRun`, `SalesReturn`, `DeliveryOrder`, `PurchaseReturn`, `ProductionRunEdit`, `PurchaseInvoiceRevisePrice`. Mengelola aturan butuh capability `approval.manage_rules` (default hanya Admin).
 
 **Penanda status dokumen.** `appr_pending` (documentType edit + documentId) menjawab apakah dokumen punya pengajuan edit Pending, dipakai untuk badge dan mengunci tombol edit. Hanya satu pengajuan Pending per target (409 bila ganda).
 
@@ -51,7 +57,7 @@ Untuk produksi yang berasal dari draf (`production_run_drafts`): approve membuat
 
 ### Persetujuan
 
-- Capability `approval.decide`: memutuskan dan mengelola aturan. `approval.view_all`: melihat seluruh antrian (tanpa itu hanya pengajuan milik sendiri; pengajuan orang lain terlihat 404). `approval.bypass`: lolos gerbang (dokumen dibuat langsung).
+- Capability `approval.decide`: memutuskan pengajuan orang lain. `approval.manage_rules`: mengelola aturan. `approval.view_all`: melihat seluruh antrian (tanpa itu hanya pengajuan milik sendiri; pengajuan orang lain terlihat 404). `approval.bypass`: lolos gerbang (dokumen dibuat langsung).
 - Modul RBAC `approvals` (view/edit) menjadi syarat semua endpoint di mount ini. Akibatnya Viewer tidak bisa memanggil endpoint apa pun di sini.
 - Menambah aksi finansial baru pada dokumen yang sudah ada harus melewati `needsApproval` dan tipe edit baru, bukan hanya `requireCap`.
 - Tipe edit tidak bisa "Minta Edit"/resubmit; hanya `PurchaseInvoice` dan `ProductionRun` yang bisa diajukan ulang.
@@ -61,7 +67,8 @@ Untuk produksi yang berasal dari draf (`production_run_drafts`): approve membuat
 
 - **Approve = posting nyata.** Periksa `appr_request_get` (payload dan comparison) sebelum `appr_approve`; kegagalan eksekusi (stok kurang, periode tertutup) mengembalikan 400 dan pengajuan tetap Pending.
 - **`appr_request_revision` pada produksi dari draf** menghasilkan status Rejected, bukan NeedsRevision, karena draf yang dikembalikan menjadi sumber perbaikan.
-- **`appr_rule_update`** menyimpan semua field dari body; field yang tidak dikirim dapat menimpa nilai dengan kosong. Kirim lengkap.
+- **`appr_rule_update`** hanya mengubah field yang dikirim. Pengajuan yang sudah menunggu tetap memakai `requiredRole` yang dicatat saat dibuat.
+- **Memutus pengajuan sendiri** ditolak 403 `APPROVAL_SELF_DECISION`; jangan mengulang dengan alasan buatan, minta pemutus lain.
 - **`appr_request_create`** hanya membuat pengajuan jika ada aturan aktif yang cocok (jika tidak: `required:false`); ia tidak membawa payload dokumen. Jalur normal dibuat otomatis dari endpoint dokumen.
 - **`GET /approvals/check`** hanya menjawab apakah aturan ada; gerbang sebenarnya untuk 4 tipe dokumen ditentukan role pengaju, bukan nominal.
 - **Aturan approval adalah kontrol internal**; mengubahnya melonggarkan atau mengetatkan persetujuan semua dokumen/pengajuan berikutnya. Diklasifikasi critical.
@@ -80,6 +87,8 @@ Untuk produksi yang berasal dari draf (`production_run_drafts`): approve membuat
 | Lewati antrian | capability `approval.bypass` |
 | Lihat semua pengajuan | capability `approval.view_all` |
 | Putuskan pengajuan | capability `approval.decide` |
+| Kelola aturan approval | capability `approval.manage_rules` |
+| Peran penyetuju pengajuan | `ApprovalRequest.requiredRole` |
 | Draf produksi | `production_run_drafts`, `DPR-YYYYMM-NNNN` |
 | STT / BPB | Surat Terima Timbang / Bukti Penerimaan Barang (`GoodsReceipt`) |
 
@@ -119,7 +128,7 @@ Untuk produksi yang berasal dari draf (`production_run_drafts`): approve membuat
 | Nama | Lokasi | Tipe | Wajib | Keterangan |
 |---|---|---|---|---|
 | `id` | path | `string` | ya | ID dokumen/rekaman (UUID). |
-| `notes` | body | `string` | tidak | Catatan persetujuan. Wajib (minimal 10 karakter) bila pengajuan PurchaseInvoice melanggar aturan lunak pencocokan (piMatch.noteRequired di appr_request_context); menjadi matchOverrideReason Invoice. |
+| `notes` | body | `string` | tidak | Catatan persetujuan. Wajib (minimal 10 karakter) bila pengajuan PurchaseInvoice melanggar aturan lunak pencocokan (piMatch.noteRequired di appr_request_context); menjadi matchOverrideReason Invoice. Juga wajib (minimal 10 karakter) sebagai alasan bila super-admin menyetujui pengajuannya sendiri. |
 
 **Contoh pemanggilan**
 
@@ -152,11 +161,15 @@ Untuk produksi yang berasal dari draf (`production_run_drafts`): approve membuat
 
 **Prasyarat**
 
-- Capability approval.decide.
+- Capability approval.decide dan izin modul approvals (edit).
+- Bukan pengaju pengajuan itu (kecuali super-admin dengan alasan minimal 10 karakter di notes), dan peran aktor = requiredRole pengajuan (atau aturan aktif yang cocok bila kosong) atau super-admin.
 - Pengajuan berstatus Pending (diklaim atomik: dua keputusan bersamaan tidak pernah sama-sama dijalankan).
 
 **Error umum**
 
+- 403 APPROVAL_SELF_DECISION: pengajuan ini diajukan oleh aktor sendiri (termasuk permintaan AIRA milik pemilik akun AIRA); minta pemutus lain. Super-admin boleh memutus pengajuannya sendiri hanya dengan notes berisi alasan minimal 10 karakter, yang dicatat di jejak audit; pengajuan tetap Pending
+- 403 APPROVAL_ROLE_REQUIRED: aturan approval mewajibkan peran penyetuju lain (requiredRole dicatat saat pengajuan dibuat/diajukan ulang); minta pemegang peran itu atau super-admin, pengajuan tetap Pending
+- 403 APPROVAL_NOT_PERMITTED: aktor tidak aktif atau tidak punya izin modul approvals (edit) dan capability approval.decide
 - 409 STALE_STATUS: pengajuan sudah diproses orang lain (disetujui/ditolak/diminta revisi lebih dulu); tidak ada efek, muat ulang pengajuan
 - 409 APPROVAL_BUSY: pengajuan sedang diproses keputusan lain; coba lagi sebentar lagi
 - 400: Pengajuan sudah diproses (tanpa code; hanya pengajuan ai_tool:* yang kalah klaim dari persetujuan bersamaan, belum memakai STALE_STATUS); tidak ada efek, muat ulang pengajuan
@@ -313,11 +326,15 @@ Untuk produksi yang berasal dari draf (`production_run_drafts`): approve membuat
 
 **Prasyarat**
 
-- Capability approval.decide.
+- Capability approval.decide dan izin modul approvals (edit).
+- Bukan pengaju pengajuan itu (kecuali super-admin dengan alasan minimal 10 karakter di notes), dan peran aktor = requiredRole pengajuan (atau aturan aktif yang cocok bila kosong) atau super-admin.
 - Pengajuan berstatus Pending.
 
 **Error umum**
 
+- 403 APPROVAL_SELF_DECISION: pengajuan ini diajukan oleh aktor sendiri (termasuk permintaan AIRA milik pemilik akun AIRA); minta pemutus lain. Super-admin boleh memutus pengajuannya sendiri hanya dengan notes berisi alasan minimal 10 karakter, yang dicatat di jejak audit; pengajuan tetap Pending
+- 403 APPROVAL_ROLE_REQUIRED: aturan approval mewajibkan peran penyetuju lain (requiredRole dicatat saat pengajuan dibuat/diajukan ulang); minta pemegang peran itu atau super-admin, pengajuan tetap Pending
+- 403 APPROVAL_NOT_PERMITTED: aktor tidak aktif atau tidak punya izin modul approvals (edit) dan capability approval.decide
 - 409 STALE_STATUS: pengajuan sudah diproses orang lain (disetujui/ditolak/diminta revisi lebih dulu); tidak ada efek, muat ulang pengajuan
 - 409 APPROVAL_BUSY: pengajuan sedang diproses keputusan lain; coba lagi sebentar lagi
 
@@ -510,8 +527,17 @@ Untuk produksi yang berasal dari draf (`production_run_drafts`): approve membuat
 
 **Teks konfirmasi:** Minta revisi pengajuan {id}: {notes}
 
+**Prasyarat**
+
+- Capability approval.decide dan izin modul approvals (edit).
+- Bukan pengaju pengajuan itu (kecuali super-admin dengan alasan minimal 10 karakter di notes), dan peran aktor = requiredRole pengajuan (atau aturan aktif yang cocok bila kosong) atau super-admin.
+- Pengajuan berstatus Pending.
+
 **Error umum**
 
+- 403 APPROVAL_SELF_DECISION: pengajuan ini diajukan oleh aktor sendiri (termasuk permintaan AIRA milik pemilik akun AIRA); minta pemutus lain. Super-admin boleh memutus pengajuannya sendiri hanya dengan notes berisi alasan minimal 10 karakter, yang dicatat di jejak audit; pengajuan tetap Pending
+- 403 APPROVAL_ROLE_REQUIRED: aturan approval mewajibkan peran penyetuju lain (requiredRole dicatat saat pengajuan dibuat/diajukan ulang); minta pemegang peran itu atau super-admin, pengajuan tetap Pending
+- 403 APPROVAL_NOT_PERMITTED: aktor tidak aktif atau tidak punya izin modul approvals (edit) dan capability approval.decide
 - 400: Alasan revisi wajib diisi
 - 409 STALE_STATUS: pengajuan sudah diproses orang lain (disetujui/ditolak/diminta revisi lebih dulu); tidak ada efek, muat ulang pengajuan
 - 409 APPROVAL_BUSY: pengajuan sedang diproses keputusan lain; coba lagi sebentar lagi
@@ -566,7 +592,7 @@ Untuk produksi yang berasal dari draf (`production_run_drafts`): approve membuat
 - **Risk / tier:** `write` / Draft/Approve
 - **Draft-capable:** ya (hanya membuat draft / pengajuan pending)
 - **Roles & izin:** Admin, Accountant, StaffProduksi (modul `approvals` / `edit`)
-- **Catatan akses:** Hanya pemilik pengajuan (atau pemegang approval.view_all).
+- **Catatan akses:** Hanya pengaju pengajuan itu (approval.view_all tidak cukup). Peran penyetuju dihitung ulang dari nilai baru.
 - **Handler:** `PUT /api/approvals/requests/:id/resubmit` (src/routes/approvals.ts)
 - **Status default:** aktif (dapat dinonaktifkan per tool di Settings → AIRA)
 
@@ -622,11 +648,11 @@ Untuk produksi yang berasal dari draf (`production_run_drafts`): approve membuat
 
 ### appr_rule_create
 
-**Ringkasan:** Membuat aturan approval baru (documentType + ambang minAmount + role penyetuju). Mengubah kontrol persetujuan perusahaan; hanya pemegang capability approval.decide.
+**Ringkasan:** Membuat aturan approval baru (documentType + ambang minAmount + role penyetuju). Mengubah kontrol persetujuan perusahaan: requiredRole menentukan siapa yang boleh memutus pengajuan bernilai >= minAmount (dicatat pada pengajuan saat dibuat). Hanya pemegang capability approval.manage_rules (default Admin).
 
 - **Risk / tier:** `critical` / Wajib-Approve
 - **Draft-capable:** tidak (efek langsung)
-- **Roles & izin:** Admin (modul `approvals` / `edit`, capability `approval.decide`)
+- **Roles & izin:** Admin (modul `approvals` / `edit`, capability `approval.manage_rules`)
 - **Handler:** `POST /api/approvals/rules` (src/routes/approvals.ts)
 - **Status default:** aktif (dapat dinonaktifkan per tool di Settings → AIRA)
 
@@ -634,9 +660,9 @@ Untuk produksi yang berasal dari draf (`production_run_drafts`): approve membuat
 
 | Nama | Lokasi | Tipe | Wajib | Keterangan |
 |---|---|---|---|---|
-| `documentType` | body | `string` | ya | Tipe dokumen yang diatur (mis. PaymentRequest, PurchaseInvoice). |
-| `minAmount` | body | `number` | ya | Ambang nominal minimum aturan berlaku. |
-| `requiredRole` | body | `string` | ya | Peran yang wajib menyetujui (mis. Admin). |
+| `documentType` | body | `string` | ya | Tipe dokumen yang diatur: PurchaseOrder, PaymentRequest, PurchaseInvoice, ProductionRun, SalesReturn, DeliveryOrder, PurchaseReturn, ProductionRunEdit, PurchaseInvoiceRevisePrice. |
+| `minAmount` | body | `number` | ya | Ambang nominal minimum aturan berlaku (>= 0). |
+| `requiredRole` | body | `string` | ya | Key peran yang wajib memutus (harus peran yang ada, mis. Admin). |
 
 **Contoh pemanggilan**
 
@@ -669,6 +695,10 @@ Untuk produksi yang berasal dari draf (`production_run_drafts`): approve membuat
 
 **Teks konfirmasi:** Buat aturan approval {documentType} mulai {minAmount} oleh peran {requiredRole}?
 
+**Error umum**
+
+- 400: documentType di luar daftar, minAmount negatif/bukan angka, requiredRole kosong atau bukan key peran yang ada
+
 **Tool terkait:** [`appr_rules_list`](#appr_rules_list), [`appr_rule_update`](#appr_rule_update)
 
 ### appr_rule_delete
@@ -677,7 +707,7 @@ Untuk produksi yang berasal dari draf (`production_run_drafts`): approve membuat
 
 - **Risk / tier:** `critical` / Wajib-Approve
 - **Draft-capable:** tidak (efek langsung)
-- **Roles & izin:** Admin (modul `approvals` / `edit`, capability `approval.decide`)
+- **Roles & izin:** Admin (modul `approvals` / `edit`, capability `approval.manage_rules`)
 - **Handler:** `DELETE /api/approvals/rules/:id` (src/routes/approvals.ts)
 - **Status default:** aktif (dapat dinonaktifkan per tool di Settings → AIRA)
 
@@ -720,11 +750,11 @@ Untuk produksi yang berasal dari draf (`production_run_drafts`): approve membuat
 
 ### appr_rule_update
 
-**Ringkasan:** Mengubah aturan approval (documentType, minAmount, requiredRole, isActive). Catatan kode: body dikirim penuh; field yang tidak dikirim bisa menimpa nilai dengan kosong, kirim semua field.
+**Ringkasan:** Mengubah aturan approval (documentType, minAmount, requiredRole, isActive). Hanya field yang dikirim yang berubah (kirim isActive saja untuk menonaktifkan). Pengajuan yang sudah menunggu tetap memakai peran penyetuju yang dicatat saat dibuat.
 
 - **Risk / tier:** `critical` / Wajib-Approve
 - **Draft-capable:** tidak (efek langsung)
-- **Roles & izin:** Admin (modul `approvals` / `edit`, capability `approval.decide`)
+- **Roles & izin:** Admin (modul `approvals` / `edit`, capability `approval.manage_rules`)
 - **Handler:** `PUT /api/approvals/rules/:id` (src/routes/approvals.ts)
 - **Status default:** aktif (dapat dinonaktifkan per tool di Settings → AIRA)
 
@@ -733,9 +763,9 @@ Untuk produksi yang berasal dari draf (`production_run_drafts`): approve membuat
 | Nama | Lokasi | Tipe | Wajib | Keterangan |
 |---|---|---|---|---|
 | `id` | path | `string` | ya | ID dokumen/rekaman (UUID). |
-| `documentType` | body | `string` | ya | Tipe dokumen. |
-| `minAmount` | body | `number` | ya | Ambang nominal. |
-| `requiredRole` | body | `string` | ya | Peran penyetuju. |
+| `documentType` | body | `string` | tidak | Tipe dokumen (daftar sama dengan appr_rule_create). |
+| `minAmount` | body | `number` | tidak | Ambang nominal (>= 0). |
+| `requiredRole` | body | `string` | tidak | Key peran penyetuju (harus peran yang ada). |
 | `isActive` | body | `boolean` | tidak | Aktif/nonaktif aturan. |
 
 **Contoh pemanggilan**
@@ -744,10 +774,7 @@ Untuk produksi yang berasal dari draf (`production_run_drafts`): approve membuat
 {
   "tool": "appr_rule_update",
   "args": {
-    "id": "<id>",
-    "documentType": "<documentType>",
-    "minAmount": 1,
-    "requiredRole": "<requiredRole>"
+    "id": "<id>"
   }
 }
 ```
@@ -760,7 +787,7 @@ Untuk produksi yang berasal dari draf (`production_run_drafts`): approve membuat
   "kind": "action",
   "status": "pending_approval",
   "approvalId": "<id>",
-  "confirm": "Ubah aturan approval <id> (ambang 1, peran <requiredRole>, aktif {isActive})?"
+  "confirm": "Ubah aturan approval <id> (ambang {minAmount}, peran {requiredRole}, aktif {isActive})?"
 }
 ```
 
@@ -770,6 +797,11 @@ Untuk produksi yang berasal dari draf (`production_run_drafts`): approve membuat
 
 **Teks konfirmasi:** Ubah aturan approval {id} (ambang {minAmount}, peran {requiredRole}, aktif {isActive})?
 
+**Error umum**
+
+- 400: documentType di luar daftar, minAmount negatif/bukan angka, requiredRole bukan key peran yang ada
+- 404: aturan tidak ditemukan
+
 **Tool terkait:** [`appr_rules_list`](#appr_rules_list)
 
 ### appr_rules_list
@@ -777,7 +809,7 @@ Untuk produksi yang berasal dari draf (`production_run_drafts`): approve membuat
 **Ringkasan:** Daftar aturan approval (documentType, minAmount, requiredRole, isActive) yang menentukan dokumen/nominal mana yang butuh persetujuan; dipakai juga untuk tahap direktur Pengajuan Pembayaran (documentType PaymentRequest).
 
 - **Risk / tier:** `read` / Auto
-- **Roles & izin:** Admin (modul `approvals` / `view`, capability `approval.decide`)
+- **Roles & izin:** Admin (modul `approvals` / `view`, capability `approval.manage_rules`)
 - **Handler:** `GET /api/approvals/rules` (src/routes/approvals.ts)
 - **Status default:** aktif (dapat dinonaktifkan per tool di Settings → AIRA)
 
