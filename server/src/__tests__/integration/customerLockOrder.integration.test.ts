@@ -1,0 +1,313 @@
+/**
+ * Integration test: Customer-side lock order of the deposit apply and its cancel against a Receive
+ * and against each other (plan step 8 §2.2, PR-8.D1b), on committed fixtures of fiscal year 2332 that
+ * the test deletes again. Owned by PR-8.D1b only.
+ *
+ * Every race pauses the first transaction right after it locked the sales invoice, starts the second
+ * (which must wait), then lets the first go on to the accounts it posts. With the order
+ * deposit (0) -> AR -> SI -> accounts both finish and neither gets 40P01. Under the old order (the
+ * apply locked the invoice before AR; the cancel voided its journal, locking the deposit and AR
+ * accounts in id order, before the invoice) the waiting side could hold the deposit account the first
+ * one still needed. Each case runs once with the Customer deposit account's id below the AR account's
+ * id and once above it, since the journal locks its accounts in id order.
+ *
+ * Cases: apply vs Receive (either first); cancel of an application vs the apply of a second deposit to
+ * the same Invoice (either first; the apply posts AR -> SI -> deposit account, the pattern of a
+ * Receive that keeps its overpayment as a deposit, PR-8.P4); cancel vs Receive.
+ */
+import { describe, it, expect, beforeAll, afterAll, vi } from 'vitest';
+import Decimal from 'decimal.js';
+import { randomBytes } from 'node:crypto';
+import { PrismaClient, type SystemAccountMapping } from '@prisma/client';
+import { PrismaPg } from '@prisma/adapter-pg';
+import { Pool } from 'pg';
+import type { Tx } from '../helpers/routeHarness';
+import { createFiscalYear } from '../helpers/periodFixture';
+import { assertArApClean } from '../helpers/paymentFlowFixture';
+
+const state = vi.hoisted(() => ({
+  client: null as PrismaClient | null,
+  /** Set: the next transaction that locks a sales invoice runs this right after that lock. */
+  pauseAfterInvoiceLock: null as null | (() => Promise<void>),
+}));
+
+/** The app's prisma: committed transactions on the test client, with the pause hook on $queryRaw. */
+vi.mock('../../lib/prisma', () => ({
+  prisma: new Proxy({} as PrismaClient, {
+    get: (_target, key: string) => {
+      const client = state.client;
+      if (!client) throw new Error('customerLockOrder test: no client');
+      if (key === '$transaction') {
+        return (fn: (t: Tx) => Promise<unknown>, opts?: { timeout?: number }) =>
+          client.$transaction((t) => fn(withPause(t as Tx)), opts);
+      }
+      const value = (client as unknown as Record<string, unknown>)[key];
+      return typeof value === 'function' ? (value as (...a: unknown[]) => unknown).bind(client) : value;
+    },
+  }),
+}));
+
+function withPause(tx: Tx): Tx {
+  return new Proxy(tx, {
+    get(target, key, receiver) {
+      const value = Reflect.get(target, key, receiver);
+      if (key === '$queryRaw' && typeof value === 'function') {
+        return async (sql: unknown, ...rest: unknown[]) => {
+          const result = await value.call(target, sql, ...rest);
+          const text = Array.isArray(sql) ? sql.join('?') : String(sql);
+          const hook = state.pauseAfterInvoiceLock;
+          if (hook && /FROM sales_invoices[\s\S]*FOR UPDATE/.test(text)) {
+            state.pauseAfterInvoiceLock = null;
+            await hook();
+          }
+          return result;
+        };
+      }
+      return typeof value === 'function' ? value.bind(target) : value;
+    },
+  });
+}
+
+import { prisma as appPrisma } from '../../lib/prisma';
+import { systemAccounts } from '../../services/systemAccounts';
+import { submitSalesInvoiceInTx } from '../../services/salesInvoiceSubmit';
+import { submitPaymentInTx } from '../../services/paymentSubmit';
+import { applyDepositInTx, cancelApplicationInTx } from '../../services/depositSettlement';
+import { cancelTrail } from '../../utils/cancelClaim';
+
+const hasDb = !!process.env.DATABASE_URL;
+const d = hasDb ? describe : describe.skip;
+
+/** Unique fixture year of this file (plan step 8 §6.3). */
+const YEAR = 2332;
+const day = (md: string) => `${YEAR}-${md}`;
+const money = (v: Decimal.Value) => new Decimal(v).toFixed(2);
+const JT = 1_000_000;
+
+let prisma: PrismaClient;
+let pool: Pool;
+
+beforeAll(async () => {
+  if (!hasDb) return;
+  pool = new Pool({ connectionString: process.env.DATABASE_URL });
+  prisma = new PrismaClient({ adapter: new PrismaPg(pool as any) });
+  state.client = prisma;
+});
+
+afterAll(async () => {
+  state.client = null;
+  if (prisma) await prisma.$disconnect();
+  if (pool) await pool.end();
+});
+
+type Outcome = { ok: true } | { ok: false; code?: string; message: string };
+
+const outcome = (p: Promise<unknown>): Promise<Outcome> => p.then(
+  () => ({ ok: true as const }),
+  (e: { code?: string; message: string }) => ({ ok: false as const, code: e.code, message: e.message }),
+);
+
+/** Reports whether `p` is still pending after `ms`: the second transaction must be waiting. */
+async function stillPending(p: Promise<unknown>, ms = 300): Promise<boolean> {
+  let settled = false;
+  void p.finally(() => { settled = true; }).catch(() => undefined);
+  await new Promise((r) => setTimeout(r, ms));
+  return !settled;
+}
+
+/**
+ * Starts `first`, pauses it right after its sales invoice lock, starts `second` (which must wait),
+ * then lets `first` post. Both outcomes are returned once both transactions ended.
+ */
+async function race(first: () => Promise<Outcome>, second: () => Promise<Outcome>): Promise<[Outcome, Outcome]> {
+  let release!: () => void;
+  const held = new Promise<void>((r) => { release = r; });
+  let reachedNow!: () => void;
+  const reached = new Promise<void>((r) => { reachedNow = r; });
+  state.pauseAfterInvoiceLock = async () => {
+    reachedNow();
+    await held;
+  };
+  const a = first();
+  await reached;
+  const b = second();
+  expect(await stillPending(b)).toBe(true);
+  release();
+  return Promise.all([a, b]);
+}
+
+/** A UUID that sorts before (low) or after (high) every other account id. */
+/** Roles the fixture maps to its own leaf accounts; the previous rows are put back at cleanup. */
+const MAPPED_ROLES = ['CUSTOMER_DEPOSIT', 'COGS'];
+
+const edgeId = (edge: 'low' | 'high') => {
+  const tail = randomBytes(6).toString('hex');
+  return edge === 'low' ? `00000000-0000-4000-8000-${tail}` : `ffffffff-ffff-4fff-bfff-${tail}`;
+};
+
+/**
+ * Committed fixture, year 2332: a Customer, a Customer deposit account whose id sorts `edge` of the AR
+ * account's (mapped to CUSTOMER_DEPOSIT for the test) and a leaf COGS account, two deposits of 30 jt (1 Mar) and an Invoice
+ * of 100 jt (5 Mar), and one application of 10 jt of the first deposit (31 Mar). The previous mapping
+ * and the shared account balances are restored at cleanup.
+ */
+async function committedSetup(edge: 'low' | 'high') {
+  const db = prisma as unknown as Tx;
+  const ar = await systemAccounts.getAccount('AR');
+  const cash = await prisma.account.findFirst({ where: { accountNumber: { startsWith: '1.1.' }, isGroup: false, isActive: true } });
+  if (!cash) throw new Error('No cash account (1.1.x) configured.');
+  const balances = await prisma.account.findMany({ where: { id: { in: [ar.id, cash.id] } }, select: { id: true, balance: true } });
+  const mappings: SystemAccountMapping[] = await prisma.systemAccountMapping.findMany({ where: { role: { in: MAPPED_ROLES } } });
+  const user = await prisma.user.findFirstOrThrow({ where: { role: 'Admin', isActive: true }, orderBy: { createdAt: 'asc' } });
+  const fy = await createFiscalYear(db, { year: YEAR });
+  const t = `${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
+  const depositAccount = await prisma.account.create({
+    data: { id: edgeId(edge), name: `IT-LOCK UM ${t}`, accountNumber: `IT-LOCK-UM-${t}`, accountType: 'LIABILITY', rootType: 'LIABILITY' },
+  });
+  expect(edge === 'low' ? depositAccount.id < ar.id : depositAccount.id > ar.id).toBe(true);
+  // A database may map COGS to a group account, which the sales invoice submit refuses.
+  const cogsAccount = await prisma.account.create({
+    data: { name: `IT-LOCK HPP ${t}`, accountNumber: `IT-LOCK-COGS-${t}`, accountType: 'EXPENSE', rootType: 'EXPENSE' },
+  });
+  const customer = await prisma.party.create({ data: { name: `IT-LOCK Customer ${t}`, partyType: 'Customer', isActive: true } });
+
+  /** Deletes by the Customer, the fiscal year and the deposit account; runs as well when the setup fails halfway. */
+  const cleanup = async () => {
+    state.pauseAfterInvoiceLock = null;
+    const partyId = customer.id;
+    const journalWhere = { OR: [{ fiscalYearId: fy.id }, { items: { some: { partyId } } }, { items: { some: { accountId: depositAccount.id } } }] };
+    const journalIds = (await prisma.journalEntry.findMany({ where: journalWhere, select: { id: true } })).map((j) => j.id);
+    await prisma.customerDepositApplication.deleteMany({ where: { depositPayment: { partyId } } });
+    await prisma.paymentAllocation.deleteMany({ where: { payment: { partyId } } });
+    await prisma.paymentSplit.deleteMany({ where: { payment: { partyId } } });
+    await prisma.payment.deleteMany({ where: { partyId } });
+    await prisma.salesInvoiceItem.deleteMany({ where: { salesInvoice: { partyId } } });
+    await prisma.salesInvoice.deleteMany({ where: { partyId } });
+    await prisma.accountingLedgerEntry.deleteMany({
+      where: { OR: [{ fiscalYearId: fy.id }, { partyId }, { accountId: depositAccount.id }, { referenceId: { in: journalIds } }] },
+    });
+    await prisma.journalItem.deleteMany({ where: { journalEntryId: { in: journalIds } } });
+    await prisma.journalEntry.deleteMany({ where: { id: { in: journalIds } } });
+    await prisma.systemAccountMapping.deleteMany({ where: { role: { in: MAPPED_ROLES } } });
+    for (const m of mappings) await prisma.systemAccountMapping.create({ data: m });
+    await prisma.account.deleteMany({ where: { id: { in: [depositAccount.id, cogsAccount.id] } } });
+    await prisma.party.delete({ where: { id: partyId } });
+    // Net zero when the test passes; restores the shared accounts when it fails halfway.
+    for (const b of balances) await prisma.account.update({ where: { id: b.id }, data: { balance: b.balance } });
+    await prisma.fiscalYear.delete({ where: { id: fy.id } });
+    systemAccounts.invalidateCache();
+  };
+
+  const committed = <T>(fn: (tx: Tx) => Promise<T>) => prisma.$transaction((tx) => fn(tx as Tx), { timeout: 30000 });
+  const build = async () => {
+    await prisma.systemAccountMapping.deleteMany({ where: { role: { in: MAPPED_ROLES } } });
+    await prisma.systemAccountMapping.create({ data: { role: 'CUSTOMER_DEPOSIT', accountId: depositAccount.id } });
+    await prisma.systemAccountMapping.create({ data: { role: 'COGS', accountId: cogsAccount.id } });
+    systemAccounts.invalidateCache();
+    const deposit = (amount: number) => committed((tx) => submitPaymentInTx(tx, {
+      date: day('03-01'), partyId: customer.id, paymentType: 'CustomerDeposit', accountId: cash.id, amount,
+    }, user.id));
+    const dp1 = await deposit(30 * JT);
+    const dp2 = await deposit(30 * JT);
+    const invoice = await committed((tx) => submitSalesInvoiceInTx(tx, {
+      date: day('03-05'), partyId: customer.id,
+      items: [{ itemName: 'IT-LOCK jasa', itemType: 'service', quantity: 1, rate: 100 * JT }],
+    }, user.id));
+    const application = await committed((tx) => applyDepositInTx(tx, {
+      side: 'CUSTOMER', depositId: dp1.payment.id, invoiceId: invoice.id, amount: 10 * JT, date: day('03-31'), userId: user.id,
+    }));
+    return { dp2, invoice, application };
+  };
+
+  let built: Awaited<ReturnType<typeof build>>;
+  try {
+    built = await build();
+  } catch (e) {
+    await cleanup();
+    throw e;
+  }
+  const { dp2, invoice, application } = built;
+
+  const applySecond = () => outcome(appPrisma.$transaction((tx: Tx) => applyDepositInTx(tx, {
+    side: 'CUSTOMER', depositId: dp2.payment.id, invoiceId: invoice.id, amount: 20 * JT, date: day('03-31'), userId: user.id,
+  }), { timeout: 30000 }));
+  const cancelFirst = () => outcome(appPrisma.$transaction((tx: Tx) => cancelApplicationInTx(tx, {
+    side: 'CUSTOMER', applicationId: application.id, trail: cancelTrail(user.id, 'uji urutan kunci'),
+  }), { timeout: 30000 }));
+  const receive = () => outcome(appPrisma.$transaction((tx: Tx) => submitPaymentInTx(tx, {
+    date: day('04-01'), partyId: customer.id, paymentType: 'Receive', accountId: cash.id, amount: 15 * JT,
+  }, user.id), { timeout: 30000 }));
+
+  const outstanding = async () => money((await prisma.salesInvoice.findUniqueOrThrow({ where: { id: invoice.id } })).outstanding.toString());
+  const counter = async () => money((await prisma.party.findUniqueOrThrow({ where: { id: customer.id } })).customerDepositBalance.toString());
+  const assertClean = () => assertArApClean(db, [customer.id]);
+
+  return { applySecond, cancelFirst, receive, outstanding, counter, assertClean, cleanup };
+}
+
+type Fixture = Awaited<ReturnType<typeof committedSetup>>;
+
+/** Runs `fn` on a fresh committed fixture with only the Date clock in the fixture year, then deletes it. */
+async function withFixture(edge: 'low' | 'high', fn: (f: Fixture) => Promise<void>) {
+  vi.useFakeTimers({ toFake: ['Date'] });
+  vi.setSystemTime(new Date(`${day('06-30')}T12:00:00+07:00`));
+  try {
+    const f = await committedSetup(edge);
+    try {
+      expect(await f.outstanding()).toBe('90000000.00');
+      await fn(f);
+      await f.assertClean();
+    } finally {
+      await f.cleanup();
+    }
+  } finally {
+    vi.useRealTimers();
+  }
+}
+
+const OK = { ok: true };
+
+d.each([
+  ['below', 'low'],
+  ['above', 'high'],
+] as const)('Customer lock order with the deposit account id %s the AR account id (committed fixtures)', (_label, edge) => {
+  it('apply first, then a Receive of the same Customer: both pass, no 40P01', async () => {
+    await withFixture(edge, async (f) => {
+      expect(await race(f.applySecond, f.receive)).toEqual([OK, OK]);
+      expect(await f.outstanding()).toBe('55000000.00');
+      expect(await f.counter()).toBe('30000000.00');
+    });
+  });
+
+  it('Receive first, then the apply: both pass, no 40P01', async () => {
+    await withFixture(edge, async (f) => {
+      expect(await race(f.receive, f.applySecond)).toEqual([OK, OK]);
+      expect(await f.outstanding()).toBe('55000000.00');
+      expect(await f.counter()).toBe('30000000.00');
+    });
+  });
+
+  it('application cancel first, then the apply of a second deposit to the same Invoice: both pass', async () => {
+    await withFixture(edge, async (f) => {
+      expect(await race(f.cancelFirst, f.applySecond)).toEqual([OK, OK]);
+      expect(await f.outstanding()).toBe('80000000.00');
+      expect(await f.counter()).toBe('40000000.00');
+    });
+  });
+
+  it('apply of a second deposit first, then the application cancel: both pass', async () => {
+    await withFixture(edge, async (f) => {
+      expect(await race(f.applySecond, f.cancelFirst)).toEqual([OK, OK]);
+      expect(await f.outstanding()).toBe('80000000.00');
+      expect(await f.counter()).toBe('40000000.00');
+    });
+  });
+
+  it('application cancel first, then a Receive: both pass', async () => {
+    await withFixture(edge, async (f) => {
+      expect(await race(f.cancelFirst, f.receive)).toEqual([OK, OK]);
+      expect(await f.outstanding()).toBe('85000000.00');
+      expect(await f.counter()).toBe('60000000.00');
+    });
+  });
+});

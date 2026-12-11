@@ -45,7 +45,6 @@ import {
 import { adjustPartyOpening } from '../../services/ledger/partySides';
 import { sourceKeys, type OpeningPartyKind } from '../../services/ledger/journalSource';
 import { PERIOD_CLOSED } from '../../utils/periodGuard';
-import { businessDayOf } from '../../utils/businessDate';
 import { submitPaymentInTx } from '../../services/paymentSubmit';
 import { submitSalesInvoiceInTx } from '../../services/salesInvoiceSubmit';
 import paymentsRouter from '../../routes/payments';
@@ -127,13 +126,6 @@ const columns = (tx: Tx, id: string) =>
 
 const postPayment = (body: Record<string, unknown>) =>
   callRoute(paymentsRouter, 'post', '/', { userId: actor.userId, role: actor.role, body });
-
-/** The deposit apply route dates its journal today. */
-async function ensureOpenToday(tx: Tx) {
-  const today = new Date();
-  const open = await tx.fiscalYear.findFirst({ where: { startDate: { lte: today }, endDate: { gte: today }, isClosed: false } });
-  if (!open) await createFiscalYear(tx, { year: Number(businessDayOf(today).slice(0, 4)) });
-}
 
 /**
  * A supplier deposit of the deposit screen's opening branch posted before the payment-to-journal
@@ -258,10 +250,13 @@ d('party opening balance (2156)', () => {
         { date: `${Y}-03-01`, partyId: c.id, items: [{ itemName: 'IT2156 jasa', itemType: 'service', quantity: 1, rate: 10 * JT }] } as any,
         actor.userId,
       );
-      await ensureOpenToday(tx);
+      // A dated apply may not be after today (PR-8.D1b): the clock moves to the fixture year.
+      vi.useFakeTimers({ toFake: ['Date'] });
+      vi.setSystemTime(new Date(`${Y}-04-01T12:00:00+07:00`));
       const applied = await callRoute(customerDepositsRouter, 'post', '/apply', {
-        userId: actor.userId, role: actor.role, body: { depositPaymentId: out.payment!.id, salesInvoiceId: si.id, amount: 4 * JT },
-      });
+        userId: actor.userId, role: actor.role,
+        body: { depositPaymentId: out.payment!.id, salesInvoiceId: si.id, amount: 4 * JT, date: `${Y}-03-01` },
+      }).finally(() => vi.useRealTimers());
       expect(applied.status, JSON.stringify(applied.body)).toBeLessThan(300);
       await expect(setParty(tx, c.id, 'CDEP', 12 * JT)).rejects.toMatchObject({ code: OPENING_IN_USE });
       expect((await tx.payment.findUniqueOrThrow({ where: { id: out.payment!.id } })).status).toBe('Submitted');

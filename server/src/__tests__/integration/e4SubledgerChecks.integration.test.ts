@@ -218,12 +218,13 @@ d('AR and customer deposit vs subledger (E4-R3)', () => {
         { date: `${Y}-03-06`, partyId: c, paymentType: 'CustomerDeposit', accountId: cashAccountId, amount: 5 * JT },
         actor.userId,
       );
-      // The apply route dates its journal today, so a year must be open for today.
-      await ensureOpenToday(tx);
+      // A dated apply may not be after today (PR-8.D1b): the clock moves to the fixture year.
+      vi.useFakeTimers({ toFake: ['Date'] });
+      vi.setSystemTime(new Date(`${Y}-04-01T12:00:00+07:00`));
       const applied = await callRoute(customerDepositsRouter, 'post', '/apply', {
-        body: { depositPaymentId: deposit.id, salesInvoiceId: invoice.id, amount: 2 * JT },
+        body: { depositPaymentId: deposit.id, salesInvoiceId: invoice.id, amount: 2 * JT, date: `${Y}-03-06` },
         ...actor,
-      });
+      }).finally(() => vi.useRealTimers());
       expect(applied.status, JSON.stringify(applied.body)).toBeLessThan(300);
 
       const inv = await tx.salesInvoice.findUniqueOrThrow({ where: { id: invoice.id } });
