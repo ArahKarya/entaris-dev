@@ -7,6 +7,7 @@ import { findApSubledgerDiffs, findArSubledgerDiffs, findCustomerDepositDiffs } 
 import { findVendorDepositCounterDiffs, findVendorDepositDiffs } from '../../services/purchasing/purchaseSubledgerCheck';
 import { createFiscalYear } from './periodFixture';
 import { createPurchaseLineAccount, piServiceLine } from './purchaseFlowFixture';
+import { mappedCashAccountId } from './systemAccountNumbers';
 
 type Tx = Prisma.TransactionClient;
 
@@ -66,14 +67,7 @@ async function party(tx: Tx, label: string, partyType: 'Customer' | 'Supplier'):
 export async function createPaymentFlowWorld(tx: Tx, year: number): Promise<PaymentFlowWorld> {
   const fy = await createFiscalYear(tx, { year });
   const user = await tx.user.findFirstOrThrow({ where: { role: 'Admin', isActive: true }, orderBy: { createdAt: 'asc' } });
-  // Payments match their cash account by id (the CASH role), never by number prefix (PR-8.P1).
-  const cashMapping = await tx.systemAccountMapping.findFirst({
-    where: { role: 'CASH', account: { isGroup: false, isActive: true } },
-    orderBy: { sortOrder: 'asc' },
-    select: { accountId: true },
-  });
-  if (!cashMapping) throw new Error('No account mapped to CASH.');
-  const cash = { id: cashMapping.accountId };
+  const cash = { id: await mappedCashAccountId(tx) };
   const customerDeposit = await leaf(tx, 'CDEP', 'LIABILITY');
   const vendorDeposit = await leaf(tx, 'VDEP', 'ASSET');
   const rounding = await leaf(tx, 'RND', 'EXPENSE');

@@ -15,6 +15,8 @@
  *   one of the cash splits (PAYMENT_ACCOUNT_NOT_SPLIT): Petty Cash as the payment account with
  *   splits BCA + Beban Admin is refused. A CASH-mapped account that is inactive is refused as the
  *   payment account of a deposit too.
+ * - The shared test helper mappedCashAccountId picks an active CASH-mapped leaf: other suites pay with it,
+ *   so they do not depend on every 1.1.x leaf being mapped to CASH and active.
  * - POST /api/payments answers 400 with the guard's code.
  */
 import { describe, it, expect, beforeAll, afterAll, vi } from 'vitest';
@@ -25,6 +27,7 @@ import { callRoute, txPrismaProxy, type Tx } from '../helpers/routeHarness';
 import {
   assertArApClean, createPaymentFlowWorld, purchaseInvoice, salesInvoice, type PaymentFlowWorld,
 } from '../helpers/paymentFlowFixture';
+import { mappedCashAccountId } from '../helpers/systemAccountNumbers';
 
 const state = vi.hoisted(() => ({ tx: null as Tx | null }));
 vi.mock('../../lib/prisma', () => ({ prisma: txPrismaProxy(state) }));
@@ -340,6 +343,30 @@ d('payment split accounts (PR-8.P1)', () => {
       const receive = await refusal(tx, () => submit(tx, w, 'Receive', 10 * JT, [], closedBank.id));
       expect(receive?.code).toBe(ACCOUNT_INACTIVE);
       expect(await tx.payment.count({ where: { accountId: closedBank.id } })).toBe(0);
+      await assertArApClean(tx, [w.customerA.id]);
+    });
+  });
+
+  it('the shared test cash account is an active CASH-mapped leaf, never a prefix lookalike or an inactive mapping', async () => {
+    await inRollback(async (tx, w) => {
+      const cash = await tx.account.findUniqueOrThrow({ where: { id: w.accounts.cash.id } });
+      const lookalikeNumber = `${cash.accountNumber}0`;
+      if (!(await tx.account.findUnique({ where: { accountNumber: lookalikeNumber } }))) {
+        await account(tx, 'ASSET', { number: lookalikeNumber, parentId: cash.parentId ?? undefined });
+      }
+      // Sorted first, but inactive: the helper skips it.
+      const closedBank = await account(tx, 'ASSET', { isActive: false });
+      await tx.systemAccountMapping.create({ data: { role: 'CASH', accountId: closedBank.id, sortOrder: -1 } });
+      systemAccounts.invalidateCache();
+
+      const picked = await mappedCashAccountId(tx);
+      expect(picked).not.toBe(closedBank.id);
+      const mapped = await tx.systemAccountMapping.findFirstOrThrow({ where: { role: 'CASH', accountId: picked }, include: { account: true } });
+      expect(mapped.account).toMatchObject({ isActive: true, isGroup: false });
+
+      await salesInvoice(tx, w, { day: day('02-01'), amount: 10 * JT });
+      const { payment } = await submit(tx, w, 'Receive', 10 * JT, [], picked);
+      expect(payment.accountId).toBe(picked);
       await assertArApClean(tx, [w.customerA.id]);
     });
   });

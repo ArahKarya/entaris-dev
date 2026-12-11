@@ -16,6 +16,7 @@ import { Pool } from 'pg';
 import { submitSalesInvoiceInTx } from '../../services/salesInvoiceSubmit';
 import { submitPurchaseInvoiceInTx } from '../../services/purchaseInvoiceSubmit';
 import { createPurchaseLineAccount, piServiceLine } from '../helpers/purchaseFlowFixture';
+import { mappedCashAccountId } from '../helpers/systemAccountNumbers';
 import { submitPaymentInTx } from '../../services/paymentSubmit';
 
 const hasDb = !!process.env.DATABASE_URL;
@@ -36,13 +37,7 @@ beforeAll(async () => {
   if (!user) throw new Error('No admin user.');
   userId = user.id;
 
-  // An account mapped to CASH: the service matches the cash account by id, not by number prefix.
-  const cash = await prisma.systemAccountMapping.findFirst({
-    where: { role: 'CASH', account: { isGroup: false, isActive: true } },
-    orderBy: { sortOrder: 'asc' },
-  });
-  if (!cash) throw new Error('No account mapped to CASH.');
-  cashAccountId = cash.accountId;
+  cashAccountId = await mappedCashAccountId(prisma);
 });
 
 afterAll(async () => {

@@ -18,6 +18,7 @@ import { createCapUser } from '../helpers/rbacFixture';
 import { createPurchaseLineAccount, piServiceLine } from '../helpers/purchaseFlowFixture';
 import { BusinessError } from '../../utils/errors';
 import { FISCAL_YEAR_MISSING, PERIOD_CLOSED } from '../../utils/periodGuard';
+import { mappedCashAccountId } from '../helpers/systemAccountNumbers';
 
 const state = vi.hoisted(() => ({ tx: null as Tx | null }));
 vi.mock('../../lib/prisma', () => ({ prisma: txPrismaProxy(state) }));
@@ -55,9 +56,7 @@ beforeAll(async () => {
   const user = await prisma.user.findFirst({ where: { role: 'Admin', isActive: true } });
   if (!user) throw new Error('No admin user.');
   userId = user.id;
-  const cash = await prisma.account.findFirst({ where: { accountNumber: { startsWith: '1.1.' }, isGroup: false } });
-  if (!cash) throw new Error('No cash account (1.1.x) configured.');
-  cashAccountId = cash.id;
+  cashAccountId = await mappedCashAccountId(prisma);
 });
 
 afterAll(async () => {

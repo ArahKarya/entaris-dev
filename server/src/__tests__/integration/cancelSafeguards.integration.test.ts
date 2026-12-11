@@ -24,6 +24,7 @@ import { callRoute, txPrismaProxy, type Tx } from '../helpers/routeHarness';
 import { createFiscalYear } from '../helpers/periodFixture';
 import { createCapUser } from '../helpers/rbacFixture';
 import { BusinessError } from '../../utils/errors';
+import { mappedCashAccountId } from '../helpers/systemAccountNumbers';
 
 const state = vi.hoisted(() => ({ tx: null as Tx | null }));
 vi.mock('../../lib/prisma', () => ({ prisma: txPrismaProxy(state) }));
@@ -67,9 +68,7 @@ beforeAll(async () => {
   const wh = await prisma.warehouse.findFirst({ where: { isActive: true }, orderBy: { code: 'asc' } });
   if (!wh) throw new Error('No active warehouse.');
   warehouseId = wh.id;
-  const cash = await prisma.account.findFirst({ where: { accountNumber: { startsWith: '1.1.' }, isGroup: false } });
-  if (!cash) throw new Error('No cash account (1.1.x) configured.');
-  cashAccountId = cash.id;
+  cashAccountId = await mappedCashAccountId(prisma);
 });
 
 afterAll(async () => {

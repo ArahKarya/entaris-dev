@@ -24,6 +24,7 @@ import { callRoute, txPrismaProxy, type Tx } from '../helpers/routeHarness';
 import { createCapUser } from '../helpers/rbacFixture';
 import { assertLedgerInvariant } from '../helpers/ledgerInvariant';
 import { createPurchaseFlowWorld, invoiceReceipt, receiveGoods, type PurchaseFlowWorld } from '../helpers/purchaseFlowFixture';
+import { mappedCashAccountId } from '../helpers/systemAccountNumbers';
 
 const state = vi.hoisted(() => ({ tx: null as Tx | null }));
 vi.mock('../../lib/prisma', () => ({ prisma: txPrismaProxy(state) }));
@@ -80,8 +81,7 @@ async function inWorld(fn: (tx: Tx, w: World) => Promise<void>) {
       try {
         const base = await createPurchaseFlowWorld(tx, YEAR);
         const actor = await createCapUser(tx, ['doc.cancel']);
-        const cash = await tx.account.findFirst({ where: { accountNumber: { startsWith: '1.1.' }, isGroup: false, isActive: true } });
-        if (!cash) throw new Error('No cash account (1.1.x) configured.');
+        const cash = { id: await mappedCashAccountId(tx) };
         const stt = await receiveGoods(tx, base, { day: day('03-02'), lines: [{ qty: 1000, lockedUnitCost: 5000 }] });
         const pi = await invoiceReceipt(tx, base, { day: day('03-05'), lines: [{ goodsReceiptItemId: stt.lines[0].id, qty: 1000, rate: 5000 }] });
         const w: World = { ...base, actor, invoice: { id: pi.id, invoiceNumber: pi.invoiceNumber }, cashAccountId: cash.id };
