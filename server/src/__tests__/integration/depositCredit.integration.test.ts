@@ -7,7 +7,8 @@
  * - A return cancel releases the credit (Payment cancelled with who and why, counter down).
  * - The helper refuses to release a credit that is applied, refunded or already released, or a
  *   Payment that is no credit of that side; a sales return credit that is refunded is still released
- *   by the return cancel (checkRefunded false: today's behavior until PR-8.D4).
+ *   by the return cancel (checkRefunded false: today's behavior until PR-8.D4), and a legacy credit
+ *   already cancelled from the deposit menu does not lock its return (allowReleased).
  * Every scenario runs in a rollback transaction on fixtures made here (purchaseFlowFixture,
  * salesFlowFixture), fiscal year 2304, and ends with assertLedgerInvariant and assertArApClean; the
  * refunded sales credit scenario instead asserts that its Customer deposit gap is the only difference.
@@ -367,6 +368,30 @@ d('sales return credit through the helper', () => {
       expect((await refusal(tx, () => releaseDepositCreditInTx(tx, credit.id, { side: 'CUSTOMER', checkRefunded: false }))).code)
         .toBe(CUSTOMER_CREDIT_RELEASED);
       return { itemId: w.item.id, partyIds: [w.customer.id], knownCustomerDepositGap: '-100000.00' };
+    });
+  });
+
+  it('the return cancel still goes when its credit was cancelled from the deposit menu (legacy data), without lowering the counter again', async () => {
+    await inTx(async (tx) => {
+      const w = await salesWorld(tx);
+      const sale = await soldAndPaid(tx, w);
+      const rn = await salesReturn(tx, w, sale);
+      const credit = await creditOf(tx, rn.id);
+      // The legacy shape: before DEPOSIT_FROM_SALES_RETURN (Oct 2026) the deposit menu cancelled the
+      // journal-less credit on its own, Payment Cancelled and counter down.
+      await tx.payment.update({ where: { id: credit.id }, data: { status: 'Cancelled', cancelledAt: new Date(day('03-12')) } });
+      await tx.party.update({ where: { id: w.customer.id }, data: { customerDepositBalance: { decrement: '300000.00' } } });
+      expect((await refusal(tx, () => releaseDepositCreditInTx(tx, credit.id, { side: 'CUSTOMER', checkRefunded: false }))).code)
+        .toBe(CUSTOMER_CREDIT_RELEASED);
+
+      await cancelSalesReturnInTx(tx, rn.id, trail(w.userId));
+      expect((await tx.salesReturn.findUniqueOrThrow({ where: { id: rn.id } })).status).toBe('Cancelled');
+      const left = await tx.payment.findUniqueOrThrow({ where: { id: credit.id } });
+      // Left as the deposit menu cancelled it: no second cancel trail, no second counter decrement.
+      expect(left).toMatchObject({ status: 'Cancelled', cancelledById: null, cancelReason: null });
+      expect((await counters(tx, w.customer.id)).customer).toBe('0.00');
+      expect(money((await tx.salesInvoice.findUniqueOrThrow({ where: { id: sale.invoice.id } })).outstanding.toString())).toBe('300000.00');
+      return { itemId: w.item.id, partyIds: [w.customer.id] };
     });
   });
 });

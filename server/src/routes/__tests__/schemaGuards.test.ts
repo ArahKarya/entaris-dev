@@ -4,6 +4,7 @@ const db = vi.hoisted(() => ({ queryRaw: vi.fn() }));
 vi.mock('../../lib/prisma', () => ({ prisma: { $queryRaw: db.queryRaw } }));
 
 import { REQUIRED_TRIGGERS as GUARDS, checkRequiredTriggers, type RequiredTrigger } from '../health/schemaGuards';
+import { translateMessage } from '../../i18n/translateMessage';
 
 const REQUIRED_TRIGGERS = GUARDS as RequiredTrigger[];
 /** The payment_allocations triggers fire unless a case names them (E7-R14). */
@@ -74,5 +75,31 @@ describe('checkRequiredTriggers', () => {
     expect(r.status).toBe('error');
     expect(r.details).toEqual([{ table: 'payment_allocations', name: 'payment_allocations_append_only_delete', problem: 'missing' }]);
     expect(r.message).toMatch(/^1 trigger database hilang; riwayat alokasi pembayaran bisa diubah\./);
+  });
+
+  it('translates the joined purposes when triggers on both tables are missing', async () => {
+    db.queryRaw.mockResolvedValue([]);
+    const r = await checkRequiredTriggers();
+    expect(r.message).toMatch(/^4 trigger database hilang; jejak audit bisa diubah, riwayat alokasi pembayaran bisa diubah\./);
+    expect(translateMessage(r.message, 'en')).toBe('4 database triggers are missing; the audit trail and the payment allocation history can be changed. After restoring an older backup, restart the app; if the check stays red, re-run the trigger migration SQL as described in MIGRATION.md (section Migrasi trigger).');
+  });
+
+  it('has an English message for every combination of broken trigger purposes', async () => {
+    // One trigger per distinct purpose; every non-empty subset of them goes missing, disabled, or both.
+    const byPurpose = [...new Map(REQUIRED_TRIGGERS.map((t) => [t.purpose, t])).values()];
+    const purposes = byPurpose.map((t) => t.purpose);
+    for (let mask = 1; mask < 2 ** byPurpose.length; mask += 1) {
+      const broken = byPurpose.filter((_, i) => mask & (2 ** i));
+      for (const state of ['missing', 'disabled'] as const) {
+        const brokenNames = new Set(broken.map((t) => t.name));
+        db.queryRaw.mockResolvedValue(REQUIRED_TRIGGERS
+          .filter((t) => state === 'disabled' || !brokenNames.has(t.name))
+          .map((t) => ({ table: t.table, name: t.name, enabled: brokenNames.has(t.name) ? 'D' : 'O' })));
+        const r = await checkRequiredTriggers();
+        const english = translateMessage(r.message, 'en');
+        expect(english, r.message).not.toBe(r.message);
+        for (const purpose of purposes) expect(english, r.message).not.toContain(purpose);
+      }
+    }
   });
 });
