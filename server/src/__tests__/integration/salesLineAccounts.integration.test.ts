@@ -14,7 +14,8 @@
  * - an unknown account, an unknown service item (with or without an account on the line): 400,
  *   no fallback to Penjualan;
  * - biaya lain on a zero-amount line goes to SALES; an inactive SALES account: 400 ACCOUNT_INACTIVE;
- * - the sales discount account (contra revenue): 400 ACCOUNT_CONTROL, on a line and on a service item;
+ * - a revenue account mapped to TAX_OUTPUT: 400 ACCOUNT_CONTROL, on a line and on a service item;
+ * - the sales discount account (contra revenue) stays accepted (plan §2.9): CR that account;
  * - a service item whose revenue account was deactivated after it was saved: 400 ACCOUNT_INACTIVE;
  * - lines without an account: a service to SERVICE_REVENUE, goods by name to SALES, as before.
  */
@@ -221,15 +222,29 @@ d('sales invoice line accounts (E4-R11, PR-8.V1)', () => {
     });
   });
 
-  it('the sales discount account is refused on a line and on a service item', async () => {
+  it('a revenue account mapped as a tax account is refused on a line and on a service item', async () => {
     await inTx(async (tx, w) => {
-      const discount = await account(tx, 'REVENUE', 'DISKON', { role: 'SALES_DISCOUNT' });
-      await expectRefused(tx, w, await postInvoice(w, { itemType: 'service', accountId: discount.id }), ACCOUNT_CONTROL);
+      const tax = await account(tx, 'REVENUE', 'PPN', { role: 'TAX_OUTPUT' });
+      await expectRefused(tx, w, await postInvoice(w, { itemType: 'service', accountId: tax.id }), ACCOUNT_CONTROL);
       const created = await callRoute(serviceItemsRouter, 'post', '/', {
-        userId: w.userId, body: { code: `SV${Y}-DISC-${++seq}`, name: 'Jasa diskon', unit: 'ls', accountId: discount.id },
+        userId: w.userId, body: { code: `SV${Y}-TAX-${++seq}`, name: 'Jasa pajak', unit: 'ls', accountId: tax.id },
       });
       expect(created.status).toBe(400);
       expect(created.body.code).toBe(ACCOUNT_CONTROL);
+    });
+  });
+
+  it('the sales discount account (contra revenue) stays accepted on a line and on a service item', async () => {
+    await inTx(async (tx, w) => {
+      const discount = await account(tx, 'REVENUE', 'DISKON', { role: 'SALES_DISCOUNT' });
+      const res = await postInvoice(w, { itemType: 'service', accountId: discount.id });
+      expect(res.status).toBe(201);
+      const rows = await revenueRows(tx, res.body.invoiceNumber);
+      expect(Number(rows.find((r) => r.accountId === discount.id)!.credit)).toBe(5 * JT);
+      const created = await callRoute(serviceItemsRouter, 'post', '/', {
+        userId: w.userId, body: { code: `SV${Y}-DISC-${++seq}`, name: 'Jasa diskon', unit: 'ls', accountId: discount.id },
+      });
+      expect(created.status).toBe(201);
     });
   });
 

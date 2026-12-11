@@ -534,7 +534,7 @@ Toolset **master-data** mengelola data induk mitra bisnis: **Pelanggan & Vendor*
 **Error umum**
 
 - 409/400: kode sudah dipakai.
-- 400: ACCOUNT_GROUP / ACCOUNT_ROOT_TYPE / ACCOUNT_INACTIVE / ACCOUNT_CONTROL: akun pendapatan harus akun REVENUE detail aktif, bukan akun pajak, Retur Penjualan, atau Diskon Penjualan (aturan sales_line, sama dengan baris Invoice; daftar akun yang diterima: GET /api/coa/flat?rule=sales_line)
+- 400: ACCOUNT_GROUP / ACCOUNT_ROOT_TYPE / ACCOUNT_INACTIVE / ACCOUNT_CONTROL: akun pendapatan harus akun REVENUE detail aktif, bukan akun kontrol atau pajak (aturan sales_line, sama dengan baris Invoice; daftar akun yang diterima: GET /api/coa/flat?rule=sales_line)
 
 ### svc_delete
 
@@ -681,5 +681,5 @@ Toolset **master-data** mengelola data induk mitra bisnis: **Pelanggan & Vendor*
 
 **Error umum**
 
-- 400: ACCOUNT_GROUP / ACCOUNT_ROOT_TYPE / ACCOUNT_INACTIVE / ACCOUNT_CONTROL: akun pendapatan harus akun REVENUE detail aktif, bukan akun pajak, Retur Penjualan, atau Diskon Penjualan (aturan sales_line, sama dengan baris Invoice; daftar akun yang diterima: GET /api/coa/flat?rule=sales_line)
+- 400: ACCOUNT_GROUP / ACCOUNT_ROOT_TYPE / ACCOUNT_INACTIVE / ACCOUNT_CONTROL: akun pendapatan harus akun REVENUE detail aktif, bukan akun kontrol atau pajak (aturan sales_line, sama dengan baris Invoice; daftar akun yang diterima: GET /api/coa/flat?rule=sales_line)
 

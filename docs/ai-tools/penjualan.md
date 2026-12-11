@@ -3900,7 +3900,7 @@ Tool `crm_*` (modul `crm`) membantu sales yang sibuk agar tidak ada prospek atau
 | `items[].inventoryItemId` | body | `uuid` | tidak |  |
 | `items[].warehouseId` | body | `uuid` | tidak | multi-warehouse: source for SI, destination for PI |
 | `items[].serviceItemId` | body | `uuid` | tidak |  |
-| `items[].accountId` | body | `uuid` | tidak | Akun pendapatan baris (aturan sales_line: akun REVENUE detail aktif, bukan pajak/Retur/Diskon Penjualan; daftar: GET /api/coa/flat?rule=sales_line). Kosong: akun item jasa, lalu 4.2 Pendapatan Jasa (jasa) atau 4.1 Penjualan. |
+| `items[].accountId` | body | `uuid` | tidak | Akun pendapatan baris (aturan sales_line: akun REVENUE detail aktif, bukan akun kontrol atau pajak; daftar: GET /api/coa/flat?rule=sales_line). Kosong: akun item jasa, lalu 4.2 Pendapatan Jasa (jasa) atau 4.1 Penjualan. |
 | `items[].quantity` | body | `number` | ya |  |
 | `items[].unit` | body | `string` | tidak |  |
 | `items[].rate` | body | `number` | ya |  |
@@ -3968,7 +3968,7 @@ Tool `crm_*` (modul `crm`) membantu sales yang sibuk agar tidak ada prospek atau
 **Error umum**
 
 - 400: pelanggan tidak ditemukan/tidak aktif.
-- 400 ACCOUNT_NOT_FOUND / ACCOUNT_GROUP / ACCOUNT_INACTIVE / ACCOUNT_ROOT_TYPE / ACCOUNT_CONTROL: akun pendapatan baris (accountId, akun item jasa, atau akun Penjualan/Pendapatan Jasa di Akun Sistem) tidak lolos aturan sales_line: harus akun REVENUE detail aktif, bukan akun pajak, Retur Penjualan, atau Diskon Penjualan. Pesan menyebut nomor baris; pilih akun dari GET /api/coa/flat?rule=sales_line atau perbaiki akun item jasa
+- 400 ACCOUNT_NOT_FOUND / ACCOUNT_GROUP / ACCOUNT_INACTIVE / ACCOUNT_ROOT_TYPE / ACCOUNT_CONTROL: akun pendapatan baris (accountId, akun item jasa, atau akun Penjualan/Pendapatan Jasa di Akun Sistem) tidak lolos aturan sales_line: harus akun REVENUE detail aktif, bukan akun kontrol atau pajak. Pesan menyebut nomor baris; pilih akun dari GET /api/coa/flat?rule=sales_line atau perbaiki akun item jasa
 - 400 SALES_LINE_SERVICE_NOT_FOUND: serviceItemId baris tidak ditemukan
 - 400: baris SJ sudah dibatalkan, sudah masuk invoice lain, atau sudah diganti edit SJ (dicek saat SJ dikunci; dua invoice atas satu SJ: yang kedua ditolak)
 - 400 DELIVERY_BILLING_INCOMPLETE: ada baris Surat Jalan yang tidak dimuat; muat semua barisnya atau ubah Surat Jalan dulu
