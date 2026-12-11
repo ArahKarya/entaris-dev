@@ -17,10 +17,10 @@ import { randomUUID } from 'node:crypto';
 import Decimal from 'decimal.js';
 import type { Prisma, VendorDepositApplication } from '@prisma/client';
 import { BusinessError } from '../utils/errors';
-import { businessDayOf, businessToday } from '../utils/businessDate';
+import { businessToday } from '../utils/businessDate';
 import { recalcPartyOutstanding } from '../utils/accountBalance';
 import { claimCancel, type CancelTrail } from '../utils/cancelClaim';
-import { assertPeriodOpen } from '../utils/periodGuard';
+import { assertPeriodOpen, businessDay } from '../utils/periodGuard';
 import { postJournal } from './ledger/postJournal';
 import { DOCUMENT_RULE } from './ledger/accountGuard';
 import { sourceKeys } from './ledger/journalSource';
@@ -73,16 +73,20 @@ export interface ApplyDepositInput {
   userId: string;
 }
 
-/** Refuses a date before the deposit or the invoice, or after today (business days). */
-function assertApplyDate(day: string, deposit: { paymentNumber: string; date: Date }, invoice: { invoiceNumber: string; date: Date }): void {
-  const depositDay = businessDayOf(deposit.date);
+/**
+ * Refuses a date before the deposit or the invoice, or after today (business days). Stored dates
+ * are read with periodGuard's businessDay, as postJournal reads the journal date: a date-only value
+ * at UTC midnight keeps its calendar day under a negative offset.
+ */
+export function assertApplyDate(day: string, deposit: { paymentNumber: string; date: Date }, invoice: { invoiceNumber: string; date: Date }): void {
+  const depositDay = businessDay(deposit.date);
   if (day < depositDay) {
     throw new BusinessError(
       `Tanggal aplikasi ${day} sebelum tanggal Uang Muka ${deposit.paymentNumber} (${depositDay}).`,
       DEPOSIT_APPLY_BEFORE_DEPOSIT,
     );
   }
-  const invoiceDay = businessDayOf(invoice.date);
+  const invoiceDay = businessDay(invoice.date);
   if (day < invoiceDay) {
     throw new BusinessError(
       `Tanggal aplikasi ${day} sebelum tanggal Invoice ${invoice.invoiceNumber} (${invoiceDay}).`,
