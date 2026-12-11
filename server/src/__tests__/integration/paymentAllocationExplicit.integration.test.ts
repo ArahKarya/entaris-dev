@@ -5,8 +5,8 @@
  * Fixture year 2307 (unique to this file). The cases run in a rollback transaction built by
  * __tests__/helpers/paymentFlowFixture.ts and end with assertArApClean.
  * - E4-R9: INV-A 1 Oct 5 jt, INV-B 10 Oct 5 jt. A 5 jt Receive with allocations [INV-B] settles
- *   INV-B only; a 5 jt Receive on 5 Oct without allocations settles INV-A only (FIFO skips an invoice
- *   dated after the payment).
+ *   INV-B only; an 8 jt Receive on 5 Oct without allocations settles INV-A only and puts the rest on
+ *   the opening (FIFO skips an invoice dated after the payment).
  * - E5-R5: PI-A (Sept) and PI-B (Oct) 5 jt each, a 5 jt Pay with allocations [PI-B]: PI-B Paid, PI-A
  *   still 5 jt.
  * - A Receive larger than the chosen INV-B: INV-A is not touched, the rest takes the opening; sent
@@ -176,14 +176,17 @@ d('payment allocation: chosen invoices and FIFO (PR-8.P3a)', () => {
       expect(chosen.unallocatedAmount).toBe(0);
       await assertArApClean(tx, [w.customerA.id]);
 
-      // Another Customer, the same two invoices: a 5 Oct Receive without allocations takes INV-A only.
+      // Another Customer, the same two invoices: an 8 jt Receive on 5 Oct without allocations takes
+      // INV-A, skips INV-B (dated after the payment) and puts the 3 jt left on the opening.
       const c = w.customerB.id;
+      await receivableOpening(tx, w, c, 3 * JT);
       const a2 = await salesInvoice(tx, w, { day: day('10-01'), amount: 5 * JT, partyId: c });
       const b2 = await salesInvoice(tx, w, { day: day('10-10'), amount: 5 * JT, partyId: c });
-      const fifo = await receive(tx, w, { day: day('10-05'), amount: 5 * JT, partyId: c });
+      const fifo = await receive(tx, w, { day: day('10-05'), amount: 8 * JT, partyId: c });
       expect(await siState(tx, a2.id)).toEqual({ status: 'Paid', outstanding: 0 });
       expect(await siState(tx, b2.id)).toEqual({ status: 'Submitted', outstanding: 5 * JT });
-      expect(await rowsOf(tx, fifo.payment.id)).toEqual([['SalesInvoice', a2.id, 5 * JT]]);
+      expect(await rowsOf(tx, fifo.payment.id)).toEqual([['SalesInvoice', a2.id, 5 * JT], ['OpeningReceivable', c, 3 * JT]]);
+      expect(fifo.unallocatedAmount).toBe(3 * JT);
       await assertArApClean(tx, [w.customerA.id, c]);
     });
   });
