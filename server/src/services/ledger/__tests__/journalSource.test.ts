@@ -155,6 +155,7 @@ describe('sourceKeys', () => {
   it('builds each key in the step 4 format', () => {
     expect(sourceKeys.close('fy-1')).toBe('FY_CLOSE:fy-1');
     expect(sourceKeys.depositRefund('pay-1')).toBe('DEPOSIT_REFUND:pay-1');
+    expect(sourceKeys.depositApplication('app-1')).toBe('DEPOSIT_APPLICATION:app-1');
     expect(sourceKeys.recurring('tpl-1', '2170-03-31')).toBe('RECURRING:tpl-1:2170-03-31');
     expect(sourceKeys.importGroup('0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef', 3)).toBe('IMPORT:0123456789abcdef:3');
     expect(sourceKeys.remap('AR', 'acc-old', 'acc-new', '2170-03-31')).toBe('REMAP:AR:acc-old:acc-new:21700331');

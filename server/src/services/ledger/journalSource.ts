@@ -52,6 +52,8 @@ export const sourceKeys = {
   close: (fiscalYearId: string): string => `FY_CLOSE:${keyPart(fiscalYearId)}`,
   /** Refund journal of a customer or supplier deposit. */
   depositRefund: (depositId: string): string => `DEPOSIT_REFUND:${keyPart(depositId)}`,
+  /** One application of a customer or supplier deposit to an invoice (services/depositSettlement.ts). */
+  depositApplication: (applicationId: string): string => `DEPOSIT_APPLICATION:${keyPart(applicationId)}`,
   /** One run of a recurring template on its business day. */
   recurring: (templateId: string, runDay: Date | string): string => `RECURRING:${keyPart(templateId)}:${dayPart(runDay)}`,
   /** Journal group n (1-based) of an imported file, keyed by the file's SHA-256 (first 16 hex chars). */

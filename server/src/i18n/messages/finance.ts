@@ -130,6 +130,10 @@ export const FINANCE_MESSAGES: MessageDictionary = {
   // deposit settlement (E5-R6/R7, E4-R7/R8): a deposit refund Payment is cancelled from its deposit (routes/payments.ts)
   "Refund Uang Muka Supplier dibatalkan dari menu Uang Muka Supplier.": "A Supplier deposit refund is cancelled from the Supplier Deposits menu.",
   "Refund Uang Muka Customer dibatalkan dari menu Uang Muka Customer.": "A Customer deposit refund is cancelled from the Customer Deposits menu.",
+  // deposit settlement (E5-R6/R7, E4-R7/R8): a deposit application is dated (services/depositSettlement.ts)
+  "Tanggal aplikasi {0} sebelum tanggal Uang Muka {1} ({2}).": "Application date {0} is before the date of deposit {1} ({2}).",
+  "Tanggal aplikasi {0} sebelum tanggal Invoice {1} ({2}).": "Application date {0} is before the date of Invoice {1} ({2}).",
+  "Tanggal aplikasi {0} melewati hari ini ({1}).": "Application date {0} is after today ({1}).",
   "Gagal membatalkan pembayaran.": "Failed to cancel the payment.",
   "Gagal mengambil data uang jaminan.": "Failed to load guarantee deposits.",
   "Gagal menghitung ringkasan uang jaminan.": "Failed to compute the guarantee deposit summary.",
