@@ -10,9 +10,9 @@ import ProformaModal from './ProformaModal';
 
 type EditTarget = NonNullable<React.ComponentProps<typeof ProformaModal>['editTarget']>;
 
-const coa = [
-  { id: 'rev-4-1', accountNumber: '4.1', name: 'Penjualan', isGroup: false },
-  { id: 'rev-4-2', accountNumber: '4.2', name: 'Pendapatan Jasa', isGroup: false },
+/** Layanan aktif tanpa akun sendiri: invoice yang memetakan ke peran SERVICE_REVENUE. */
+const services = [
+  { id: 'svc-1', code: 'JS-01', name: 'Jasa Giling', unit: 'Jam', accountId: null, isActive: true },
 ];
 
 beforeAll(() => {
@@ -24,7 +24,7 @@ beforeEach(() => {
   get.mockReset();
   post.mockReset();
   get.mockImplementation(async (url: string) => {
-    if (url === '/coa/flat') return { data: coa };
+    if (url.startsWith('/service-items')) return { data: { data: services } };
     return { data: { data: [] } };
   });
   post.mockResolvedValue({ data: { id: 'pf1' } });
@@ -40,23 +40,26 @@ const fromSalesOrder: EditTarget = {
 };
 
 describe('ProformaModal: prefill dari Sales Order tanpa akun pendapatan', () => {
-  it('memakai akun default 4.1 (barang) dan 4.2 (jasa), tidak menolak dengan "belum punya akun pendapatan"', async () => {
+  it('mengirim accountId null (akun ditentukan invoice dari peran) tanpa mencari akun 4.1/4.2 lewat /coa/flat', async () => {
     const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
     render(
       <QueryClientProvider client={qc}>
         <ProformaModal isOpen onClose={vi.fn()} editTarget={fromSalesOrder} />
       </QueryClientProvider>,
     );
-    await waitFor(() => expect(get).toHaveBeenCalledWith('/coa/flat'));
-    // akun default tersedia setelah COA termuat
-    await new Promise((r) => setTimeout(r, 50));
+    await waitFor(() => expect(get).toHaveBeenCalledWith('/service-items?isActive=true'));
     const submit = await screen.findByRole('button', { name: /simpan|buat|save|create/i });
     fireEvent.click(submit);
 
     await waitFor(() => expect(post).toHaveBeenCalled());
-    expect(screen.queryByText(/belum punya akun pendapatan/i)).toBeNull();
+    expect(screen.queryByRole('alert')).toBeNull();
+    expect(screen.queryByText(/belum punya akun pendapatan|has no revenue account/i)).toBeNull();
+    expect(get).not.toHaveBeenCalledWith('/coa/flat');
     const [url, body] = post.mock.calls[0];
     expect(url).toBe('/proforma-invoices');
-    expect(body.items.map((i: { accountId: string }) => i.accountId)).toEqual(['rev-4-1', 'rev-4-2']);
+    expect(body.items.map((i: { itemType: string; accountId: string | null }) => [i.itemType, i.accountId])).toEqual([
+      ['product', null],
+      ['service', null],
+    ]);
   });
 });

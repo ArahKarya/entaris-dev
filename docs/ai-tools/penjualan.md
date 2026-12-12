@@ -3969,7 +3969,7 @@ Tool `crm_*` (modul `crm`) membantu sales yang sibuk agar tidak ada prospek atau
 
 - 400: pelanggan tidak ditemukan/tidak aktif.
 - 400 ACCOUNT_NOT_FOUND / ACCOUNT_GROUP / ACCOUNT_INACTIVE / ACCOUNT_ROOT_TYPE / ACCOUNT_CONTROL: akun pendapatan baris (accountId, akun item jasa, atau akun Penjualan/Pendapatan Jasa di Akun Sistem) tidak lolos aturan sales_line: harus akun REVENUE detail aktif, bukan akun kontrol atau pajak. Pesan menyebut nomor baris; pilih akun dari GET /api/coa/flat?rule=sales_line atau perbaiki akun item jasa
-- 400 SALES_LINE_SERVICE_NOT_FOUND: serviceItemId baris tidak ditemukan
+- 400 SALES_LINE_SERVICE_NOT_FOUND: serviceItemId baris tidak ditemukan, atau layanan sudah dihapus/nonaktif (juga dari payload konversi Proforma/Penawaran); aktifkan lagi layanan atau ganti baris
 - 400: baris SJ sudah dibatalkan, sudah masuk invoice lain, atau sudah diganti edit SJ (dicek saat SJ dikunci; dua invoice atas satu SJ: yang kedua ditolak)
 - 400 DELIVERY_BILLING_INCOMPLETE: ada baris Surat Jalan yang tidak dimuat; muat semua barisnya atau ubah Surat Jalan dulu
 - 400 DELIVERY_BILLING_LINE_MISMATCH: barang, qty, gudang, atau satuan baris berbeda dari Surat Jalan, atau satu baris SJ dimuat dua kali
