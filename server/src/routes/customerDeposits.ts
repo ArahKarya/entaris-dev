@@ -3,7 +3,7 @@ import { Prisma } from '@prisma/client';
 import Decimal from 'decimal.js';
 import { prisma } from '../lib/prisma';
 import { AuthRequest, requireCap } from '../middleware/auth';
-import { updateAccountBalance, recalcPartyOutstanding } from '../utils/accountBalance';
+import { applyAccountImpacts, recalcPartyOutstanding } from '../utils/accountBalance';
 import { generateDocumentNumber } from '../utils/documentNumber';
 import { getOpenFiscalYear } from '../utils/fiscalYear';
 import { validateBody } from '../utils/validate';
@@ -203,9 +203,11 @@ router.post('/apply', async (req: AuthRequest, res) => {
 
   try {
     const result = await prisma.$transaction(async (tx: Prisma.TransactionClient) => {
-      // Lock rows to prevent concurrent application
+      // Deposit (0) -> AR -> the invoice (stockLocks.ts step 1), like a Receive: an apply that locked
+      // the invoice or the deposit account before AR could deadlock against a Receive holding AR
+      // (a Receive in deposit mode posts the deposit account too).
       await tx.$queryRaw`SELECT id FROM payments WHERE id = ${body.depositPaymentId} FOR UPDATE`;
-      await tx.$queryRaw`SELECT id FROM sales_invoices WHERE id = ${body.salesInvoiceId} FOR UPDATE`;
+      await lockArThenSalesInvoiceInTx(tx, body.salesInvoiceId);
 
       const deposit = await tx.payment.findUnique({
         where: { id: body.depositPaymentId },
@@ -277,8 +279,10 @@ router.post('/apply', async (req: AuthRequest, res) => {
         ],
       });
 
-      await updateAccountBalance(tx, depositAccount.id, applyAmountNum, 0);  // DR liability (reduce)
-      await updateAccountBalance(tx, arAccount.id, 0, applyAmountNum);       // CR AR (reduce)
+      await applyAccountImpacts(tx, [
+        { accountId: depositAccount.id, debit: applyAmountNum, credit: 0 }, // DR liability (reduce)
+        { accountId: arAccount.id, debit: 0, credit: applyAmountNum },      // CR AR (reduce)
+      ]);
 
       // Update invoice outstanding
       await setSalesInvoiceOutstandingInTx(tx, invoice.id, { delta: applyAmount.neg() });
@@ -317,6 +321,16 @@ router.post('/apply/:id/cancel', requireCap('doc.cancel'), async (req: AuthReque
   try {
     const result = await prisma.$transaction(async (tx: Prisma.TransactionClient) => {
       const applicationId = req.params.id as string;
+      // Deposit (0) -> AR -> the invoice -> the application, before the journal void posts the deposit
+      // account and AR: a cancel that voided first held the deposit account while a Receive in deposit
+      // mode, holding AR, waited for it (40P01). The ids read here never change.
+      const keys = await tx.customerDepositApplication.findUnique({
+        where: { id: applicationId },
+        select: { depositPaymentId: true, salesInvoiceId: true },
+      });
+      if (!keys) throw new BusinessError('Aplikasi uang muka tidak ditemukan.');
+      await tx.$queryRaw`SELECT id FROM payments WHERE id = ${keys.depositPaymentId} FOR UPDATE`;
+      await lockArThenSalesInvoiceInTx(tx, keys.salesInvoiceId);
       // Row lock: a second concurrent cancel waits here, then sees isCancelled.
       await tx.$queryRaw`SELECT id FROM customer_deposit_applications WHERE id = ${applicationId} FOR UPDATE`;
       const application = await tx.customerDepositApplication.findUnique({
@@ -458,8 +472,10 @@ router.post('/:id/refund', async (req: AuthRequest, res) => {
             ],
           });
 
-          await updateAccountBalance(tx, depositAccount.id, applyNum, 0);
-          await updateAccountBalance(tx, arAccount.id, 0, applyNum);
+          await applyAccountImpacts(tx, [
+            { accountId: depositAccount.id, debit: applyNum, credit: 0 },
+            { accountId: arAccount.id, debit: 0, credit: applyNum },
+          ]);
 
           await setSalesInvoiceOutstandingInTx(tx, inv.id, { delta: apply.neg() });
 
@@ -526,8 +542,11 @@ router.post('/:id/refund', async (req: AuthRequest, res) => {
           ],
         });
 
-        await updateAccountBalance(tx, depositAccount.id, cashNum, 0);
-        await updateAccountBalance(tx, cashAccount.id, 0, cashNum);
+        // Id order, like a Receive that posts the deposit account and cash (plan step 8 §2.2 step 4).
+        await applyAccountImpacts(tx, [
+          { accountId: depositAccount.id, debit: cashNum, credit: 0 },
+          { accountId: cashAccount.id, debit: 0, credit: cashNum },
+        ]);
 
         await tx.party.update({
           where: { id: deposit.partyId },

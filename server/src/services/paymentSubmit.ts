@@ -1,7 +1,7 @@
 import type { Prisma } from '@prisma/client';
 import Decimal from 'decimal.js';
 import { BusinessError } from '../utils/errors';
-import { updateAccountBalance, recalcPartyOutstanding } from '../utils/accountBalance';
+import { applyAccountImpacts, recalcPartyOutstanding } from '../utils/accountBalance';
 import { assertPartySideLocked } from './ledger/partySides';
 import { generateDocumentNumber } from '../utils/documentNumber';
 import { getOpenFiscalYear } from '../utils/fiscalYear';
@@ -201,8 +201,10 @@ export async function submitPaymentInTx(
       ],
     });
 
-    await updateAccountBalance(tx, depositAccount.id, numAmount, 0);
-    await updateAccountBalance(tx, creditAccountId, 0, numAmount);
+    await applyAccountImpacts(tx, [
+      { accountId: depositAccount.id, debit: numAmount, credit: 0 },
+      { accountId: creditAccountId, debit: 0, credit: numAmount },
+    ]);
 
     await assertPartySideLocked(tx, body.partyId, 'PAYABLE');
     await tx.party.update({
@@ -252,8 +254,10 @@ export async function submitPaymentInTx(
       ],
     });
 
-    await updateAccountBalance(tx, debitAccountId, numAmount, 0);
-    await updateAccountBalance(tx, depositAccount.id, 0, numAmount);
+    await applyAccountImpacts(tx, [
+      { accountId: debitAccountId, debit: numAmount, credit: 0 },
+      { accountId: depositAccount.id, debit: 0, credit: numAmount },
+    ]);
 
     await assertPartySideLocked(tx, body.partyId, 'RECEIVABLE');
     await tx.party.update({
@@ -333,8 +337,7 @@ export async function submitPaymentInTx(
       })),
     });
 
-    await updateAccountBalance(tx, bankItem.accountId, Number(bankItem.debit), Number(bankItem.credit));
-    await updateAccountBalance(tx, liabAssetItem.accountId, Number(liabAssetItem.debit), Number(liabAssetItem.credit));
+    await applyAccountImpacts(tx, [bankItem, liabAssetItem]);
 
     // Link to the source payment: reopen its invoices (newest net amount first), then give back what
     // it took from the party's opening. The source rows are never changed (plan step 8 §2.6): the
@@ -519,9 +522,10 @@ export async function submitPaymentInTx(
     ],
   });
 
-  for (const it of [...splitItems, ...partyItems]) {
-    await updateAccountBalance(tx, it.accountId, Number(it.debit), Number(it.credit));
-  }
+  // Account rows in id order (plan step 8 §2.2 step 4), AR already held for a Receive: the deposit
+  // line puts the deposit account in this journal, and the deposit submit, refund and cancel writers
+  // post that account and cash in id order too, so a line-order update could deadlock against them.
+  await applyAccountImpacts(tx, [...splitItems, ...partyItems]);
 
   await tx.payment.update({ where: { id: payment.id }, data: { journalEntryId: journalEntry.id } });
 

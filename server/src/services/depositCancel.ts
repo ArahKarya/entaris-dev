@@ -3,7 +3,7 @@
 // service (services/ledger/openingBalance.ts) replaces an opening deposit through the same steps.
 // The full deposit settlement (cancel and refund, E5-R6) builds on this module, not beside it.
 import type { Prisma } from '@prisma/client';
-import { updateAccountBalance } from '../utils/accountBalance';
+import { applyAccountImpacts } from '../utils/accountBalance';
 import { BusinessError } from '../utils/errors';
 import { voidJournalInTx } from '../utils/journalCancel';
 import { claimCancel, type CancelTrail } from '../utils/cancelClaim';
@@ -98,15 +98,13 @@ export async function cancelDepositPaymentInTx(
     // Never add a [BATAL] reversal JV: there is no original to pair it with.
     const depositAccount = await systemAccounts.getAccount(cfg.role);
     const openingEquityAccount = await systemAccounts.getAccount('OPENING_EQUITY');
-    if (side === 'CUSTOMER') {
-      // Reverse: DR Customer Deposit / CR Ekuitas Saldo Awal
-      await updateAccountBalance(tx, depositAccount.id, depositAmount, 0);
-      await updateAccountBalance(tx, openingEquityAccount.id, 0, depositAmount);
-    } else {
-      // Reverse: CR Vendor Deposit / DR Ekuitas Saldo Awal
-      await updateAccountBalance(tx, depositAccount.id, 0, depositAmount);
-      await updateAccountBalance(tx, openingEquityAccount.id, depositAmount, 0);
-    }
+    // Customer: DR Customer Deposit / CR Ekuitas Saldo Awal; Supplier: CR Vendor Deposit / DR Ekuitas
+    // Saldo Awal. In account id order, like the journal void above.
+    const depositDebit = side === 'CUSTOMER' ? depositAmount : 0;
+    await applyAccountImpacts(tx, [
+      { accountId: depositAccount.id, debit: depositDebit, credit: depositAmount - depositDebit },
+      { accountId: openingEquityAccount.id, debit: depositAmount - depositDebit, credit: depositDebit },
+    ]);
   }
 
   // Restore party deposit balance
