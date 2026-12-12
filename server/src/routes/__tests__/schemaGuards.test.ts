@@ -4,10 +4,15 @@ const db = vi.hoisted(() => ({ queryRaw: vi.fn() }));
 vi.mock('../../lib/prisma', () => ({ prisma: { $queryRaw: db.queryRaw } }));
 
 import { REQUIRED_TRIGGERS as GUARDS, checkRequiredTriggers, type RequiredTrigger } from '../health/schemaGuards';
+import { translateMessage } from '../../i18n/translateMessage';
 
 const REQUIRED_TRIGGERS = GUARDS as RequiredTrigger[];
-const rows = (enabled: Record<string, string>) =>
-  REQUIRED_TRIGGERS.filter((t) => enabled[t.name] !== undefined).map((t) => ({ table: t.table, name: t.name, enabled: enabled[t.name] }));
+/** The document_revisions trigger fires unless a case names it (E7-R14). */
+const DOCUMENT_REVISION_TRIGGERS: Record<string, string> = { document_revisions_append_only_row: 'O' };
+const rows = (enabled: Record<string, string>) => {
+  const state: Record<string, string> = { ...DOCUMENT_REVISION_TRIGGERS, ...enabled };
+  return REQUIRED_TRIGGERS.filter((t) => state[t.name] !== undefined).map((t) => ({ table: t.table, name: t.name, enabled: state[t.name] }));
+};
 
 beforeEach(() => db.queryRaw.mockReset());
 
@@ -44,14 +49,10 @@ describe('checkRequiredTriggers', () => {
     const extra = { table: 'accounting_ledger_entries', name: 'trg_example', purpose: 'buku besar bisa tidak seimbang' };
     REQUIRED_TRIGGERS.push(extra);
     try {
-      db.queryRaw.mockResolvedValue([
-        { table: 'audit_trail', name: 'audit_trail_append_only_row', enabled: 'O' },
-        { table: 'audit_trail', name: 'audit_trail_append_only_truncate', enabled: 'O' },
-        { table: extra.table, name: extra.name, enabled: 'D' },
-      ]);
+      db.queryRaw.mockResolvedValue(rows({ audit_trail_append_only_row: 'O', audit_trail_append_only_truncate: 'O', [extra.name]: 'D' }));
       const r = await checkRequiredTriggers();
       expect(r.message).toBe('1 trigger database nonaktif; buku besar bisa tidak seimbang. Aktifkan lagi dengan ALTER TABLE <tabel> ENABLE TRIGGER <nama> untuk: accounting_ledger_entries.trg_example.');
-      expect(db.queryRaw.mock.calls.at(-1)?.[1]).toEqual(['audit_trail', 'accounting_ledger_entries']);
+      expect(db.queryRaw.mock.calls.at(-1)?.[1]).toEqual(['audit_trail', 'document_revisions', 'accounting_ledger_entries']);
     } finally {
       REQUIRED_TRIGGERS.pop();
     }
@@ -62,5 +63,39 @@ describe('checkRequiredTriggers', () => {
     const r = await checkRequiredTriggers();
     expect(r.count).toBe(2);
     expect(r.message).toMatch(/^1 trigger database hilang dan 1 nonaktif;.*MIGRATION\.md/);
+  });
+
+  it('names the document revision archive when its trigger is missing', async () => {
+    db.queryRaw.mockResolvedValue(rows({ audit_trail_append_only_row: 'O', audit_trail_append_only_truncate: 'O' })
+      .filter((r) => r.name !== 'document_revisions_append_only_row'));
+    const r = await checkRequiredTriggers();
+    expect(r.status).toBe('error');
+    expect(r.details).toEqual([{ table: 'document_revisions', name: 'document_revisions_append_only_row', problem: 'missing' }]);
+    expect(r.message).toMatch(/^1 trigger database hilang; arsip revisi dokumen bisa diubah\./);
+  });
+
+  it('translates the joined purposes when triggers on both tables are missing', async () => {
+    db.queryRaw.mockResolvedValue([]);
+    const r = await checkRequiredTriggers();
+    expect(r.message).toMatch(/^3 trigger database hilang; jejak audit bisa diubah, arsip revisi dokumen bisa diubah\./);
+    expect(translateMessage(r.message, 'en')).toBe('3 database triggers are missing; the audit trail can be changed, and the document revision archive can be changed. After restoring an older backup, restart the app; if the check stays red, re-run the trigger migration SQL as described in MIGRATION.md (section Migrasi trigger).');
+  });
+
+  it('has an English message for every combination of broken trigger purposes', async () => {
+    // One trigger per distinct purpose; every non-empty subset of them goes missing or disabled.
+    const byPurpose = [...new Map(REQUIRED_TRIGGERS.map((t) => [t.purpose, t])).values()];
+    const purposes = byPurpose.map((t) => t.purpose);
+    for (let mask = 1; mask < 2 ** byPurpose.length; mask += 1) {
+      const brokenNames = new Set(byPurpose.filter((_, i) => mask & (2 ** i)).map((t) => t.name));
+      for (const state of ['missing', 'disabled'] as const) {
+        db.queryRaw.mockResolvedValue(REQUIRED_TRIGGERS
+          .filter((t) => state === 'disabled' || !brokenNames.has(t.name))
+          .map((t) => ({ table: t.table, name: t.name, enabled: brokenNames.has(t.name) ? 'D' : 'O' })));
+        const r = await checkRequiredTriggers();
+        const english = translateMessage(r.message, 'en');
+        expect(english, r.message).not.toBe(r.message);
+        for (const purpose of purposes) expect(english, r.message).not.toContain(purpose);
+      }
+    }
   });
 });

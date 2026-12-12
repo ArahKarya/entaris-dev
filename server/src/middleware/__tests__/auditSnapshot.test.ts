@@ -40,6 +40,10 @@ describe('matchSnapshotTarget (default registry)', () => {
     expect(matchSnapshotTarget('PUT', `/api/inventory/items/${ID}`)?.entry.prefix).toBe('inventory/items');
     expect(matchSnapshotTarget('PUT', `/api/tax/config/${ID}`)?.entry.prefix).toBe('tax/config');
     expect(matchSnapshotTarget('PUT', `/api/purchase/invoices/${ID}`)?.entry.prefix).toBe('purchase/invoices');
+    // A production run edit or cancel keeps the run header (E7-R14); drafts keep their own entry.
+    expect(matchSnapshotTarget('PUT', `/api/inventory/production-runs/${ID}`)?.entry.prefix).toBe('inventory/production-runs');
+    expect(matchSnapshotTarget('PUT', `/api/inventory/production-runs/${ID}/cancel`)?.entry.prefix).toBe('inventory/production-runs');
+    expect(matchSnapshotTarget('POST', `/api/inventory/production-runs/drafts/${ID}/post`)?.entry.prefix).toBe('inventory/production-runs/drafts');
   });
 
   it('skips non-uuid ids, unknown routes, reads and deep paths', () => {

@@ -10,6 +10,7 @@ import { FISCAL_YEAR_MISSING, PERIOD_CLOSED, assertPeriodOpen, fiscalYearRange }
 import { SAFETY_BACKUP_FAILED, createBackup, invalidateRuntimeCaches } from '../../services/backupService';
 import { canManageDemoData } from '../../services/demoData/guard';
 import { resetTables } from '../../services/demoData/tables';
+import { DOCUMENT_REVISION_TYPES } from '../../services/documentRevisions';
 import { DUMMY_GROUP_SHARED, assertNoSharedLedgerGroups } from '../../services/dummyLedgerGroups';
 import { DUMMY_LEDGER_MARKERS, matchGenericDummyJournals, specificDummyNarrations } from '../../services/dummyJournalMatch';
 
@@ -189,6 +190,10 @@ router.post('/delete-dummy', requirePerm('settings'), async (req: AuthRequest, r
       }
 
       if (prodRunIds.length > 0) {
+        // document_revisions is append-only (trigger, E7-R14); the archived edits of dummy runs go
+        // with them, under entaris.audit_purge for this transaction only.
+        await tx.$executeRawUnsafe(`SELECT set_config('entaris.audit_purge', 'on', true)`);
+        await tx.documentRevision.deleteMany({ where: { documentType: DOCUMENT_REVISION_TYPES.productionRun, documentId: { in: prodRunIds } } });
         await tx.productionRunItem.deleteMany({ where: { productionRunId: { in: prodRunIds } } });
         results.productionRuns = (await tx.productionRun.deleteMany({ where: { id: { in: prodRunIds } } })).count;
       }

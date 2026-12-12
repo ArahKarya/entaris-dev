@@ -7,6 +7,7 @@ import type { JournalLineInput } from '../../utils/journalLineRules';
 import { systemAccounts } from '../systemAccounts';
 import { reverseCogsSettlementsByTrigger } from '../cogsBackfillReverse';
 import { persistOeeInTx } from '../oee';
+import { archiveDocumentRevisionInTx, DOCUMENT_REVISION_TYPES } from '../documentRevisions';
 import { buildProductionRunLineItems } from '../productionRunLines';
 import { DOCUMENT_RULE } from '../ledger/accountGuard';
 import { cancelJournalsInTx, findDocumentJournals } from '../ledger/cancelJournals';
@@ -466,15 +467,53 @@ export interface ProductionRunDetailsBody {
   hppOverrideReason?: string | null;
 }
 
-/** Deletes the detail rows persistProductionRunDetails writes, before an edit re-persists them. */
-export async function clearProductionRunDetails(tx: Tx, runId: string): Promise<void> {
-  await tx.productionRunItem.deleteMany({ where: { productionRunId: runId } });
-  await tx.productionRunCost.deleteMany({ where: { productionRunId: runId } });
-  await clearProductionRunHeaderDetails(tx, runId);
+/** Who replaces a run's detail rows: the archived revision is written under this user (E7-R14). */
+export interface ClearRunDetailsBy {
+  userId: string;
 }
 
-/** Deletes the rows persistProductionRunHeaderDetails writes (processes and OEE). */
-export async function clearProductionRunHeaderDetails(tx: Tx, runId: string): Promise<void> {
+const byCreation = [{ createdAt: 'asc' as const }, { id: 'asc' as const }];
+
+/**
+ * Archives the run row and the detail rows an edit is about to delete into document_revisions
+ * (E7-R14). `lines`: the material and cost lines go too (a full edit); a header-only edit
+ * replaces only processes and OEE rows.
+ */
+async function archiveRunDetails(tx: Tx, runId: string, by: ClearRunDetailsBy, lines: boolean): Promise<void> {
+  const where = { productionRunId: runId };
+  // One query at a time: an interactive transaction runs on one connection.
+  const run = await tx.productionRun.findUniqueOrThrow({ where: { id: runId } });
+  const processes = await tx.productionRunProcess.findMany({ where, orderBy: byCreation });
+  const downtimes = await tx.productionDowntime.findMany({ where, orderBy: byCreation });
+  const machines = await tx.productionRunMachine.findMany({ where, orderBy: byCreation });
+  const items = lines ? await tx.productionRunItem.findMany({ where, orderBy: byCreation }) : null;
+  const costs = lines ? await tx.productionRunCost.findMany({ where, orderBy: byCreation }) : null;
+  await archiveDocumentRevisionInTx(tx, {
+    documentType: DOCUMENT_REVISION_TYPES.productionRun,
+    documentId: runId,
+    rows: { run, processes, downtimes, machines, ...(lines ? { items, costs } : {}) },
+    createdBy: by.userId,
+  });
+}
+
+/**
+ * Deletes the detail rows persistProductionRunDetails writes, before an edit re-persists them,
+ * after archiving them (E7-R14).
+ */
+export async function clearProductionRunDetails(tx: Tx, runId: string, by: ClearRunDetailsBy): Promise<void> {
+  await archiveRunDetails(tx, runId, by, true);
+  await tx.productionRunItem.deleteMany({ where: { productionRunId: runId } });
+  await tx.productionRunCost.deleteMany({ where: { productionRunId: runId } });
+  await deleteRunHeaderDetails(tx, runId);
+}
+
+/** Deletes the rows persistProductionRunHeaderDetails writes (processes and OEE), after archiving them. */
+export async function clearProductionRunHeaderDetails(tx: Tx, runId: string, by: ClearRunDetailsBy): Promise<void> {
+  await archiveRunDetails(tx, runId, by, false);
+  await deleteRunHeaderDetails(tx, runId);
+}
+
+async function deleteRunHeaderDetails(tx: Tx, runId: string): Promise<void> {
   await tx.productionRunProcess.deleteMany({ where: { productionRunId: runId } });
   await tx.productionDowntime.deleteMany({ where: { productionRunId: runId } });
   await tx.productionRunMachine.deleteMany({ where: { productionRunId: runId } });

@@ -1898,6 +1898,24 @@ model ProductionRunProcess {
   @@map("production_run_processes")
 }
 
+/// Append-only archive of the detail rows an edit replaces (E7-R14, services/documentRevisions.ts).
+/// Trigger document_revisions_append_only_row refuses UPDATE and DELETE (migration 20261201900000_document_revisions).
+/// No foreign keys: the archive outlives the document and the user.
+model DocumentRevision {
+  id           String   @id @default(uuid())
+  /// 'ProductionRun'
+  documentType String   @map("document_type")
+  documentId   String   @map("document_id")
+  /// 1, 2, ... per document, in the order of the edits
+  revisionNo   Int      @map("revision_no")
+  rows         Json
+  createdBy    String   @map("created_by")
+  createdAt    DateTime @default(now()) @map("created_at")
+
+  @@unique([documentType, documentId, revisionNo])
+  @@map("document_revisions")
+}
+
 enum StockOpnameStatus {
   Draft
   Submitted
