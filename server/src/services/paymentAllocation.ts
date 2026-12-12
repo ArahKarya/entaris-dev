@@ -1,9 +1,9 @@
 // Payment allocation for Receive and Pay (plan step 8 §2.3): the one helper both sides use. A
 // payment either names its invoices (`explicit`, checked and taken as given, no FIFO) or leaves them
 // to FIFO (oldest first, never an invoice dated after the payment). What is left takes the party's
-// opening on the payment's side; a remainder after that is refused (PAYMENT_OVERPAYMENT, PR-8.P3b;
-// made a deposit on request from PR-8.P4). A cancel reverses it here too. Outstanding moves only
-// through the invoice status helpers.
+// opening on the payment's side; a remainder after that is refused (PAYMENT_OVERPAYMENT, PR-8.P3b)
+// unless the caller asked for a deposit (`overpayment: 'deposit'`, PR-8.P4: planOverpaymentDepositInTx).
+// A cancel reverses it here too. Outstanding moves only through the invoice status helpers.
 
 import Decimal from 'decimal.js';
 import { Prisma } from '@prisma/client';
@@ -12,7 +12,7 @@ import { businessDayOf } from '../utils/businessDate';
 import type { CancelTrail } from '../utils/cancelClaim';
 import { OUTSTANDING_TOLERANCE, lockArThenSalesInvoiceInTx, setSalesInvoiceOutstandingInTx } from './salesInvoiceStatus';
 import { setPurchaseInvoiceOutstandingInTx } from './purchaseInvoiceStatus';
-import { consumePartyOpening, isOpeningAllocation, restorePartyOpening } from './ledger/partyOpeningConsumption';
+import { consumePartyOpening, isOpeningAllocation, planOpeningConsumption, restorePartyOpening } from './ledger/partyOpeningConsumption';
 
 type Tx = Prisma.TransactionClient;
 
@@ -46,10 +46,13 @@ export const PAYMENT_ALLOCATION_INVOICE_NOT_OPEN = 'PAYMENT_ALLOCATION_INVOICE_N
 export const PAYMENT_ALLOCATION_AFTER_PAYMENT = 'PAYMENT_ALLOCATION_AFTER_PAYMENT';
 export const PAYMENT_ALLOCATION_EXCEEDS_OUTSTANDING = 'PAYMENT_ALLOCATION_EXCEEDS_OUTSTANDING';
 export const PAYMENT_ALLOCATION_EXCEEDS_AMOUNT = 'PAYMENT_ALLOCATION_EXCEEDS_AMOUNT';
-/** A Receive / Pay leaves more than 0.01 no invoice or opening takes (decision #12), HTTP 400. */
+/**
+ * A Receive / Pay leaves more than 0.01 no invoice or opening takes and the caller did not ask for a
+ * deposit (decision #12), HTTP 400.
+ */
 export const PAYMENT_OVERPAYMENT = 'PAYMENT_OVERPAYMENT';
-/** `overpayment: 'deposit'` for such a remainder: not available until PR-8.P4, HTTP 400. */
-export const PAYMENT_OVERPAYMENT_MODE_UNAVAILABLE = 'PAYMENT_OVERPAYMENT_MODE_UNAVAILABLE';
+
+export type OverpaymentMode = 'reject' | 'deposit';
 
 const OPEN_STATUSES = ['Submitted', 'PartiallyPaid', 'Overdue'] as const;
 const INVOICE_TYPE: Readonly<Record<AllocationSide, 'SalesInvoice' | 'PurchaseInvoice'>> = {
@@ -204,18 +207,40 @@ async function planExplicit(
 }
 
 /**
+ * The part of a planned Receive / Pay that becomes a deposit (plan step 8 §2.4, decision #12): with
+ * `overpayment: 'deposit'`, what the invoices leave and the party's opening on the payment's side
+ * cannot take; 0 otherwise, or when that is 0.01 or less. Read after the invoice locks and before the
+ * PAY numbers and the journal, which posts it to the deposit account; the opening is read without the
+ * party lock (a party row is locked after the account rows), and applyPaymentAllocationInTx takes
+ * only the rest from it, so a concurrent change of the opening can only leave a remainder it refuses.
+ */
+export async function planOverpaymentDepositInTx(tx: Tx, i: {
+  side: AllocationSide; partyId: string; plan: PaymentAllocationPlan; overpayment?: OverpaymentMode;
+}): Promise<Decimal> {
+  if (i.overpayment !== 'deposit' || !i.plan.remainder.gt(OUTSTANDING_TOLERANCE)) return new Decimal(0);
+  const party = await tx.party.findUnique({
+    where: { id: i.partyId },
+    select: { partyType: true, openingReceivable: true, openingPayable: true, openingOutstanding: true },
+  });
+  if (!party) return new Decimal(0);
+  const opening = planOpeningConsumption(party, i.side, i.plan.remainder.toFixed(2));
+  const deposit = i.plan.remainder.minus(opening.side.toString()).minus(opening.unassigned.toString());
+  return deposit.gt(OUTSTANDING_TOLERANCE) ? deposit : new Decimal(0);
+}
+
+/**
  * Writes a plan for a new Receive / Pay: one payment_allocations row per line (allocation_date =
  * the payment's business day) with the invoice outstanding moved by its status helper, then the
- * remainder against the party's opening on the payment's side (Opening* rows). More than 0.01 left
- * after that is refused (plan step 8 §2.4, decision #12): PAYMENT_OVERPAYMENT with the amount, or
- * PAYMENT_OVERPAYMENT_MODE_UNAVAILABLE when the caller asked for a deposit (PR-8.P4). The caller's
- * transaction rolls back what was written. Returns what the opening took and what is left (at most
- * 0.01).
+ * remainder less `deposit` (planOverpaymentDepositInTx; the caller posts and records that part as a
+ * deposit) against the party's opening on the payment's side (Opening* rows). More than 0.01 left
+ * after that is refused with PAYMENT_OVERPAYMENT and the amount (plan step 8 §2.4, decision #12); the
+ * caller's transaction rolls back what was written. Returns what the opening took and what is left
+ * (at most 0.01).
  */
 export async function applyPaymentAllocationInTx(
   tx: Tx,
   paymentId: string,
-  i: { side: AllocationSide; partyId: string; plan: PaymentAllocationPlan; allocationDate: Date; overpayment?: 'reject' | 'deposit' },
+  i: { side: AllocationSide; partyId: string; plan: PaymentAllocationPlan; allocationDate: Date; deposit?: Decimal },
 ): Promise<{ openingTaken: Decimal; unallocated: Decimal }> {
   const invoiceType = INVOICE_TYPE[i.side];
   for (const line of i.plan.lines) {
@@ -225,25 +250,18 @@ export async function applyPaymentAllocationInTx(
       data: { paymentId, invoiceType, invoiceId: line.invoiceId, allocatedAmount: line.amount.toFixed(2), allocationDate: i.allocationDate },
     });
   }
-  if (!i.plan.remainder.gt(OUTSTANDING_TOLERANCE)) return { openingTaken: new Decimal(0), unallocated: i.plan.remainder };
-  const taken = await consumePartyOpening(tx, paymentId, i.partyId, i.side, i.plan.remainder.toFixed(2), i.allocationDate);
+  const forOpening = i.plan.remainder.minus(i.deposit ?? 0);
+  if (!forOpening.gt(OUTSTANDING_TOLERANCE)) return { openingTaken: new Decimal(0), unallocated: forOpening };
+  const taken = await consumePartyOpening(tx, paymentId, i.partyId, i.side, forOpening.toFixed(2), i.allocationDate);
   const openingTaken = new Decimal(taken.toString());
-  const unallocated = i.plan.remainder.minus(openingTaken);
-  if (unallocated.gt(OUTSTANDING_TOLERANCE)) refuseOverpayment(unallocated, i.overpayment);
-  return { openingTaken, unallocated };
-}
-
-function refuseOverpayment(unallocated: Decimal, mode: 'reject' | 'deposit' | undefined): never {
-  if (mode === 'deposit') {
+  const unallocated = forOpening.minus(openingTaken);
+  if (unallocated.gt(OUTSTANDING_TOLERANCE)) {
     throw new BusinessError(
-      `Sisa pembayaran Rp ${unallocated.toFixed(2)} belum bisa dijadikan uang muka. Kurangi jumlah pembayaran atau pilih Invoice yang dilunasi.`,
-      PAYMENT_OVERPAYMENT_MODE_UNAVAILABLE,
+      `Sisa pembayaran Rp ${unallocated.toFixed(2)} tidak teralokasi ke Invoice maupun saldo awal (Invoice bertanggal sesudah tanggal pembayaran tidak ikut dilunasi). Kurangi jumlah pembayaran, pilih Invoice yang dilunasi, atau jadikan sisanya uang muka.`,
+      PAYMENT_OVERPAYMENT,
     );
   }
-  throw new BusinessError(
-    `Sisa pembayaran Rp ${unallocated.toFixed(2)} tidak teralokasi ke Invoice maupun saldo awal (Invoice bertanggal sesudah tanggal pembayaran tidak ikut dilunasi). Kurangi jumlah pembayaran atau pilih Invoice yang dilunasi.`,
-    PAYMENT_OVERPAYMENT,
-  );
+  return { openingTaken, unallocated };
 }
 
 /** One allocation target of a payment, netted (plan step 8 §2.6/§2.7). */

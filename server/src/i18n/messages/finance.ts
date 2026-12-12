@@ -328,8 +328,10 @@ export const FINANCE_MESSAGES: MessageDictionary = {
   "Invoice {0} berstatus {1} dengan sisa Rp {2}, tidak bisa menerima alokasi.": "Invoice {0} is {1} with Rp {2} outstanding and cannot take an allocation.",
   "Invoice {0} bertanggal {1}, sesudah tanggal pembayaran {2}.": "Invoice {0} is dated {1}, after the payment date {2}.",
   "Alokasi Rp {0} melebihi sisa Invoice {1} (Rp {2}).": "The allocation of Rp {0} exceeds the outstanding of Invoice {1} (Rp {2}).",
-  "Sisa pembayaran Rp {0} tidak teralokasi ke Invoice maupun saldo awal (Invoice bertanggal sesudah tanggal pembayaran tidak ikut dilunasi). Kurangi jumlah pembayaran atau pilih Invoice yang dilunasi.": "Rp {0} of the payment is not allocated to any Invoice or the opening balance (Invoices dated after the payment date are not settled). Lower the payment amount or choose the Invoices it settles.",
-  "Sisa pembayaran Rp {0} belum bisa dijadikan uang muka. Kurangi jumlah pembayaran atau pilih Invoice yang dilunasi.": "The Rp {0} left of the payment cannot be made a deposit yet. Lower the payment amount or choose the Invoices it settles.",
+  // overpayment/refund (E4-R10): services/paymentAllocation.ts, services/depositCredit.ts, services/depositCancelGuard.ts
+  "Sisa pembayaran Rp {0} tidak teralokasi ke Invoice maupun saldo awal (Invoice bertanggal sesudah tanggal pembayaran tidak ikut dilunasi). Kurangi jumlah pembayaran, pilih Invoice yang dilunasi, atau jadikan sisanya uang muka.": "Rp {0} of the payment is not allocated to any Invoice or the opening balance (Invoices dated after the payment date are not settled). Lower the payment amount, choose the Invoices it settles, or make the rest a deposit (Uang Muka).",
+  "Kredit Customer {0} sudah dipakai di Invoice. Batalkan penggunaannya terlebih dahulu.": "Customer credit {0} is already applied to an Invoice. Cancel that application first.",
+  "Uang muka ini adalah kelebihan bayar dari pembayaran {0}. Batalkan pembayaran tersebut; uang mukanya ikut dilepas.": "This deposit (Uang Muka) is the overpaid rest of payment {0}. Cancel that payment; the deposit is released with it.",
   "Jenis pembayaran ini tidak bisa dibatalkan di sini.": "This payment type cannot be cancelled here.",
   "Status uang jaminan tidak dikenal.": "Unknown guarantee deposit status.",
   "Jenis jaminan tidak dikenal.": "Unknown guarantee type.",

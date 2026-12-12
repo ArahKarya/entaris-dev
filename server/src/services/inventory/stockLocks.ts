@@ -43,16 +43,20 @@
  *   1a -> 1b -> 1c -> 1e -> 2; purchase return cancel 0 (its credit payment) -> 1a -> claim -> 1b ->
  *   1c -> 2; PO cancel / close / edit 1d. The PI number is still taken after lockInventoryRows (only
  *   PI submit takes that series, so there is no cycle).
- * - Pay: its Supplier's open PIs (1a, id order) -> PAY number -> journal (AP) (services/paymentSubmit.ts),
- *   so a purchase return that holds its PI and then takes a PAY number for a Supplier credit, or
- *   posts to AP, waits for it instead of deadlocking.
+ * - Pay: its Supplier's open PIs (1a, id order) -> PAY number (+ the PAY number of an overpayment
+ *   credit) -> journal (AP, VENDOR_DEPOSIT) -> allocations and the party opening -> the credit,
+ *   created, not locked (services/paymentSubmit.ts, PR-8.P4), so a purchase return that holds its PI
+ *   and then takes a PAY number for a Supplier credit, or posts to AP, waits for it instead of
+ *   deadlocking.
  * - Receive: AR -> the chosen sales invoices (or, without a choice, every open invoice of the
- *   Customer) in id order -> allocation plan -> PAY number -> journal -> allocations
- *   (services/paymentSubmit.ts lockAndPlanAllocation); its overpayment credit PAY joins with PR-8.P4.
- * - Receive / Pay cancel: the payment's cancel claim (0) -> AR -> the sales invoices it settles in id
- *   order, or the purchase invoices it settles in id order (1a) -> journal void (accounts) ->
- *   allocation reversal and the party opening (routes/payments.ts, services/paymentAllocation.ts
- *   lockPaymentReversalInTx, PR-8.P3b); its overpayment credit joins step 0 with PR-8.P4.
+ *   Customer) in id order -> allocation plan -> PAY number (+ the PAY number of an overpayment
+ *   credit, PR-8.P4) -> journal (CUSTOMER_DEPOSIT among the accounts) -> allocations -> the credit,
+ *   created, not locked (services/paymentSubmit.ts lockAndPlanAllocation).
+ * - Receive / Pay cancel: the payment's cancel claim (0) -> its overpayment credits (0, children, id
+ *   order: lockPaymentCreditsInTx, PR-8.P4) -> AR -> the sales invoices it settles in id order, or
+ *   the purchase invoices it settles in id order (1a) -> journal void (accounts) -> allocation
+ *   reversal and the party opening -> credit release (party) (routes/payments.ts,
+ *   services/paymentAllocation.ts lockPaymentReversalInTx, PR-8.P3b).
  * - Customer refund: source payment (0) -> AR -> the sales invoices the source still settles, in id
  *   order -> PAY number -> journal (services/paymentSubmit.ts lockCustomerRefundSourceAndAr, PR-8.P3a,
  *   so it cannot cycle with a Receive on AR and the PAY number of the month).

@@ -5,7 +5,8 @@ import { updateAccountBalance, recalcPartyOutstanding } from '../utils/accountBa
 import { assertPartySideLocked } from './ledger/partySides';
 import { generateDocumentNumber } from '../utils/documentNumber';
 import { getOpenFiscalYear } from '../utils/fiscalYear';
-import { systemAccounts } from './systemAccounts';
+import { mappedAccount, systemAccounts } from './systemAccounts';
+import { createDepositCreditInTx, type DepositCredit } from './depositCredit';
 import { lockArThenSalesInvoiceInTx, setSalesInvoiceOutstandingInTx } from './salesInvoiceStatus';
 import { businessDateValue, businessDayOf } from '../utils/businessDate';
 import { setOpeningBalanceInTx } from './ledger/openingBalance';
@@ -13,7 +14,8 @@ import { isOpeningAllocation, restorePartyOpening } from './ledger/partyOpeningC
 import { setPurchaseInvoiceOutstandingInTx } from './purchaseInvoiceStatus';
 import {
   PAYMENT_ALLOCATION_NOT_ALLOWED, allocationSideOfPayment, applyPaymentAllocationInTx, netPaymentAllocationsInTx,
-  planPaymentAllocationInTx, type AllocationSide, type ExplicitAllocationInput, type NetAllocation, type PaymentAllocationPlan,
+  planOverpaymentDepositInTx, planPaymentAllocationInTx, type AllocationSide, type ExplicitAllocationInput, type NetAllocation,
+  type OverpaymentMode, type PaymentAllocationPlan,
 } from './paymentAllocation';
 
 type Tx = Prisma.TransactionClient;
@@ -52,9 +54,9 @@ export interface SubmitPaymentInput {
   allocations?: readonly ExplicitAllocationInput[];
   /**
    * Receive / Pay: a remainder no invoice or opening takes. Empty or 'reject' refuses it
-   * (PAYMENT_OVERPAYMENT); 'deposit' is refused too until PR-8.P4 makes it a deposit.
+   * (PAYMENT_OVERPAYMENT); 'deposit' makes it a deposit of the party (plan step 8 §2.4).
    */
-  overpayment?: 'reject' | 'deposit';
+  overpayment?: OverpaymentMode;
 }
 
 /** A refund dated before the business day of the payment it reverses (plan step 8 §2.6). */
@@ -75,11 +77,14 @@ export const REFUND_BEFORE_SOURCE = 'REFUND_BEFORE_SOURCE';
  *                      (against a source Receive the same way as VendorRefund)
  *   - Receive:         DR Kas (multi-split) / CR Piutang Usaha — allocated to the chosen
  *                      sales invoices, or FIFO to the oldest open ones dated on or before it
- *   - Pay:             DR Hutang Usaha / CR Kas (multi-split) — the same over purchase invoices
- * Allocation is services/paymentAllocation.ts. Receive/Pay return the remainder no invoice took: it
- * takes the party's opening on the payment's side (an Opening* allocation,
- * services/ledger/partyOpeningConsumption.ts); more than 0.01 left after that is refused
- * (PAYMENT_OVERPAYMENT, decision #12).
+ *                      [/ CR Uang Muka Customer (partyId) for an overpaid rest made a deposit]
+ *   - Pay:             DR Hutang Usaha [+ DR Uang Muka Supplier (partyId)] / CR Kas (multi-split)
+ *                      — the same over purchase invoices
+ * Allocation is services/paymentAllocation.ts. The remainder no invoice took takes the party's opening
+ * on the payment's side (an Opening* allocation, services/ledger/partyOpeningConsumption.ts); more
+ * than 0.01 left after that is refused (PAYMENT_OVERPAYMENT, decision #12) unless `overpayment` is
+ * 'deposit': then that rest is posted on the deposit line of the same journal and held as a deposit
+ * credit (services/depositCredit.ts, source_payment_id = this payment) with a second PAY number.
  */
 export async function submitPaymentInTx(
   tx: Tx,
@@ -92,6 +97,8 @@ export async function submitPaymentInTx(
   openingTakenAmount: number;
   /** Receive/Pay: what no Invoice and no opening took; at most 0.01, as more is refused. */
   unallocatedAmount: number;
+  /** Receive/Pay with `overpayment: 'deposit'`: the deposit credit the overpaid rest became. */
+  depositCredit: DepositCredit | null;
 }> {
   const parsedDate = new Date(body.date);
   if (isNaN(parsedDate.getTime())) throw new BusinessError('Format tanggal tidak valid.');
@@ -124,6 +131,9 @@ export async function submitPaymentInTx(
     ? await lockAndPlanAllocation(tx, body, allocationSide, parsedDate)
     : null;
   if (body.paymentType === 'CustomerRefund') await lockCustomerRefundSourceAndAr(tx, body.refundSourcePaymentId);
+  const depositAmount = allocationSide && allocationPlan
+    ? await planOverpaymentDepositInTx(tx, { side: allocationSide, partyId: body.partyId, plan: allocationPlan, overpayment: body.overpayment })
+    : new Decimal(0);
 
   const paymentNumber = await generateDocumentNumber(tx, 'PAY', parsedDate, fiscalYear.id);
   const numAmount = body.amount;
@@ -149,6 +159,9 @@ export async function submitPaymentInTx(
       submittedAt: new Date(),
     },
   });
+  // The deposit credit's PAY number joins the payment's (lock order step 3), before any account row;
+  // taken once the payment row holds the first number, as the series continues after its maximum.
+  const creditNumber = depositAmount.gt(0) ? await generateDocumentNumber(tx, 'PAY', parsedDate, fiscalYear.id) : null;
 
   // VendorDeposit
   if (body.paymentType === 'VendorDeposit') {
@@ -198,7 +211,7 @@ export async function submitPaymentInTx(
     });
 
     await tx.payment.update({ where: { id: payment.id }, data: { journalEntryId: journalEntry.id } });
-    return { payment, party, openingTakenAmount: 0, unallocatedAmount: 0 };
+    return { payment, party, openingTakenAmount: 0, unallocatedAmount: 0, depositCredit: null };
   }
 
   // CustomerDeposit
@@ -249,7 +262,7 @@ export async function submitPaymentInTx(
     });
 
     await tx.payment.update({ where: { id: payment.id }, data: { journalEntryId: journalEntry.id } });
-    return { payment, party, openingTakenAmount: 0, unallocatedAmount: 0 };
+    return { payment, party, openingTakenAmount: 0, unallocatedAmount: 0, depositCredit: null };
   }
 
   // VendorRefund / CustomerRefund
@@ -393,7 +406,7 @@ export async function submitPaymentInTx(
     });
     await assertPartySideLocked(tx, body.partyId, isVendorRefund ? 'PAYABLE' : 'RECEIVABLE');
     await recalcPartyOutstanding(tx, body.partyId);
-    return { payment, party, openingTakenAmount: 0, unallocatedAmount: 0 };
+    return { payment, party, openingTakenAmount: 0, unallocatedAmount: 0, depositCredit: null };
   }
 
   // Receive / Pay
@@ -436,21 +449,35 @@ export async function submitPaymentInTx(
     credit: body.paymentType === 'Receive' ? 0 : sp.amount,
     description: `Pembayaran: ${paymentNumber}${sp.notes ? ` (${sp.notes})` : ''}`,
   }));
+  // AR / AP takes what the invoices and the opening settle; an overpaid rest made a deposit goes on
+  // the side's deposit account with the party (plan step 8 §2.4), in the same journal.
+  const settledAmount = new Decimal(numAmount).minus(depositAmount).toNumber();
   const arApItem = body.paymentType === 'Receive'
     ? {
         accountId: arAccount.id,
         partyId: body.partyId,
         debit: 0,
-        credit: numAmount,
+        credit: settledAmount,
         description: `Pembayaran: ${paymentNumber}`,
       }
     : {
         accountId: apAccount.id,
         partyId: body.partyId,
-        debit: numAmount,
+        debit: settledAmount,
         credit: 0,
         description: `Pembayaran: ${paymentNumber}`,
       };
+  const depositItem = creditNumber
+    ? {
+        accountId: (await mappedAccount(tx, body.paymentType === 'Receive' ? 'CUSTOMER_DEPOSIT' : 'VENDOR_DEPOSIT')).id,
+        partyId: body.partyId,
+        debit: body.paymentType === 'Receive' ? 0 : depositAmount.toNumber(),
+        credit: body.paymentType === 'Receive' ? depositAmount.toNumber() : 0,
+        description: `Kelebihan bayar ${paymentNumber} menjadi uang muka ${creditNumber}`,
+      }
+    : null;
+  // A payment made a deposit whole (no invoice, no opening) has no AR / AP line.
+  const partyItems = depositItem ? [...(settledAmount > 0 ? [arApItem] : []), depositItem] : [arApItem];
 
   const journalEntry = await tx.journalEntry.create({
     data: {
@@ -461,7 +488,7 @@ export async function submitPaymentInTx(
       fiscalYearId: fiscalYear.id,
       createdBy: userId,
       submittedAt: new Date(),
-      items: { create: [...splitItems, arApItem] },
+      items: { create: [...splitItems, ...partyItems] },
     },
   });
 
@@ -478,31 +505,30 @@ export async function submitPaymentInTx(
         description: it.description,
         fiscalYearId: fiscalYear.id,
       })),
-      {
+      ...partyItems.map((it) => ({
         date: parsedDate,
-        accountId: arApItem.accountId,
-        partyId: arApItem.partyId,
-        debit: Number(arApItem.debit),
-        credit: Number(arApItem.credit),
+        accountId: it.accountId,
+        partyId: it.partyId,
+        debit: Number(it.debit),
+        credit: Number(it.credit),
         referenceType: 'JournalEntry',
         referenceId: journalEntry.id,
-        description: arApItem.description,
+        description: it.description,
         fiscalYearId: fiscalYear.id,
-      },
+      })),
     ],
   });
 
-  for (const it of splitItems) {
+  for (const it of [...splitItems, ...partyItems]) {
     await updateAccountBalance(tx, it.accountId, Number(it.debit), Number(it.credit));
   }
-  await updateAccountBalance(tx, arApItem.accountId, Number(arApItem.debit), Number(arApItem.credit));
 
   await tx.payment.update({ where: { id: payment.id }, data: { journalEntryId: journalEntry.id } });
 
-  // The remainder takes the party's opening on the payment's side (receivable for a Receive,
-  // payable for a Pay), recorded as Opening* allocations so a cancel or a refund puts it back (plan
-  // step 5 PR-5.13). Anything left after that is refused: the journal credits AR / debits AP for the
-  // whole amount, and an unallocated rest would leave the GL apart from the subledger (§2.4).
+  // The remainder (less a deposit) takes the party's opening on the payment's side (receivable for a
+  // Receive, payable for a Pay), recorded as Opening* allocations so a cancel or a refund puts it back
+  // (plan step 5 PR-5.13). Anything left after that is refused: the journal credits AR / debits AP for
+  // all but the deposit, and an unallocated rest would leave the GL apart from the subledger (§2.4).
   // Receive posts to the receivable side, Pay to the payable side; checked under the party row lock
   // (after the account rows, as the opening below takes it) before a remainder is judged, so a Pay to
   // a Customer is refused for its side, not as an overpayment.
@@ -512,14 +538,32 @@ export async function submitPaymentInTx(
   if (allocationSide && allocationPlan) {
     const applied = await applyPaymentAllocationInTx(tx, payment.id, {
       side: allocationSide, partyId: body.partyId, plan: allocationPlan, allocationDate: businessDateValue(parsedDate),
-      overpayment: body.overpayment,
+      deposit: depositAmount,
     });
     openingTakenAmount = applied.openingTaken.toNumber();
     unallocatedAmount = applied.unallocated.gt(0) ? applied.unallocated.toNumber() : 0;
   }
 
+  // The deposit credit of the overpaid rest: a deposit Payment without a journal of its own (the
+  // deposit line above posts it), owned by this payment through source_payment_id. Cancelling this
+  // payment releases it (routes/payments.ts); the deposit menus refuse to cancel it.
+  const depositCredit = creditNumber
+    ? await createDepositCreditInTx(tx, {
+        side: body.paymentType === 'Receive' ? 'CUSTOMER' : 'VENDOR',
+        source: { kind: 'Payment', sourcePaymentId: payment.id },
+        partyId: body.partyId,
+        amount: depositAmount.toFixed(2),
+        date: parsedDate,
+        fiscalYearId: fiscalYear.id,
+        referenceNo: paymentNumber,
+        notes: `Kelebihan bayar ${paymentNumber}`,
+        userId,
+        paymentNumber: creditNumber,
+      })
+    : null;
+
   await recalcPartyOutstanding(tx, body.partyId);
-  return { payment, party, openingTakenAmount, unallocatedAmount };
+  return { payment, party, openingTakenAmount, unallocatedAmount, depositCredit };
 }
 
 type SubmittedPayment = Awaited<ReturnType<typeof submitPaymentInTx>>;
@@ -559,7 +603,7 @@ async function submitOpeningDepositInTx(tx: Tx, body: SubmitPaymentInput, parsed
     },
   });
   if (!outcome.payment) throw new BusinessError('Saldo awal uang muka tidak tercatat.');
-  return { payment: outcome.payment, party, openingTakenAmount: 0, unallocatedAmount: 0 };
+  return { payment: outcome.payment, party, openingTakenAmount: 0, unallocatedAmount: 0, depositCredit: null };
 }
 
 /**

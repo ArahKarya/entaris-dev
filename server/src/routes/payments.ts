@@ -13,6 +13,7 @@ import { cancelJournalsInTx } from '../services/ledger/cancelJournals';
 import { logger } from '../lib/logger';
 import { systemAccounts } from '../services/systemAccounts';
 import { submitPaymentInTx } from '../services/paymentSubmit';
+import { assertDepositCreditReleasableInTx, lockPaymentCreditsInTx, releaseDepositCreditInTx } from '../services/depositCredit';
 import {
   allocationSideOfPayment, lockPaymentReversalInTx, netPaymentAllocationsInTx, reversePaymentAllocationInTx,
 } from '../services/paymentAllocation';
@@ -179,11 +180,14 @@ router.post('/', async (req: AuthRequest, res) => {
   if (!body) return;
 
   try {
-    const { payment, party, openingTakenAmount, unallocatedAmount } = await prisma.$transaction(
+    const { payment, party, openingTakenAmount, unallocatedAmount, depositCredit } = await prisma.$transaction(
       (tx) => submitPaymentInTx(tx, body, req.user!.userId),
       { timeout: 15000 },
     );
-    return res.status(201).json({ ...payment, party, openingTakenAmount, unallocatedAmount });
+    return res.status(201).json({
+      ...payment, party, openingTakenAmount, unallocatedAmount,
+      depositCredit: depositCredit ? { ...depositCredit, amount: depositCredit.amount.toNumber() } : null,
+    });
   } catch (error: any) {
     return handleRouteError(res, error, 'POST /payments', 'Gagal menyimpan pembayaran.');
   }
@@ -228,13 +232,19 @@ router.post('/:id/cancel', requireCap('doc.cancel'), async (req: AuthRequest, re
         );
       }
 
-      // Receive / Pay cancel branch, in the lock order of plan step 8 §2.2: the claim above (step 0),
-      // then AR and the sales invoices it settles (Receive) or its purchase invoices (Pay) in id
-      // order, then the journal void. The allocation is reversed after the void (the opening is a
-      // party row, locked after the account rows). A refund against this payment keeps its journal,
-      // as before PR-8.P2 (PR-8.P5 rejects this cancel while a refund is active).
+      // Receive / Pay cancel branch, in the lock order of plan step 8 §2.2: the claim above and then
+      // its deposit credits (step 0, parent before children), then AR and the sales invoices it
+      // settles (Receive) or its purchase invoices (Pay) in id order, then the journal void. The
+      // allocation is reversed and the credits released after the void (the opening and the deposit
+      // counter are party rows, locked after the account rows). A refund against this payment keeps
+      // its journal, as before PR-8.P2 (PR-8.P5 rejects this cancel while a refund is active).
       const side = allocationSideOfPayment(payment.paymentType);
       if (!side) throw new BusinessError('Jenis pembayaran ini tidak bisa dibatalkan di sini.');
+      const creditSide = side === 'RECEIVABLE' ? 'CUSTOMER' : 'VENDOR';
+      // An overpaid rest made a deposit goes with the payment; refused while that deposit is applied
+      // to an Invoice or refunded (cancel those first).
+      const creditIds = await lockPaymentCreditsInTx(tx, payment.id);
+      for (const creditId of creditIds) await assertDepositCreditReleasableInTx(tx, creditId, { side: creditSide });
       await lockPaymentReversalInTx(tx, side, await netPaymentAllocationsInTx(tx, payment.id));
 
       // Void the payment's journal: its ledger entries are cancelled and account balances reversed
@@ -264,6 +274,7 @@ router.post('/:id/cancel', requireCap('doc.cancel'), async (req: AuthRequest, re
       // AR/AP account rows are locked before the party row, the order payment submit and the opening
       // balance save use, so a concurrent one cannot deadlock (40P01).
       await reversePaymentAllocationInTx(tx, payment.id, trail);
+      for (const creditId of creditIds) await releaseDepositCreditInTx(tx, creditId, { side: creditSide, trail });
 
       // Recalc party outstanding from invoice data (source of truth)
       await recalcPartyOutstanding(tx, payment.partyId);

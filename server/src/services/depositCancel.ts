@@ -10,7 +10,8 @@ import { claimCancel, type CancelTrail } from '../utils/cancelClaim';
 import { assertPeriodOpen, type PeriodGuardOptions } from '../utils/periodGuard';
 import { systemAccounts } from './systemAccounts';
 import {
-  assertDepositNotFromPurchaseReturn, assertDepositNotFromSalesReturn, assertDepositNotRefunded, findUnlinkedDepositJournal,
+  assertDepositNotFromPayment, assertDepositNotFromPurchaseReturn, assertDepositNotFromSalesReturn, assertDepositNotRefunded,
+  findUnlinkedDepositJournal,
 } from './depositCancelGuard';
 
 type Tx = Prisma.TransactionClient;
@@ -37,7 +38,8 @@ export interface CancelledDeposit {
 
 /**
  * Cancels the deposit payment `depositId` in the caller's transaction: row lock, claim, refuse when it
- * is applied to an invoice, refunded or created by a sales return (customer) or a purchase return (supplier credit), period check, void its
+ * is applied to an invoice, refunded, created by a sales return (customer) or a purchase return (supplier credit), or the
+ * credit of an overpaid Receive / Pay, period check, void its
  * journal in place (or reverse the balances of a legacy deposit without a journal), and lower the
  * party's deposit balance by its amount.
  */
@@ -72,6 +74,7 @@ export async function cancelDepositPaymentInTx(
   assertDepositNotRefunded(deposit);
   if (side === 'CUSTOMER') await assertDepositNotFromSalesReturn(tx, deposit.id);
   else await assertDepositNotFromPurchaseReturn(tx, deposit.id);
+  await assertDepositNotFromPayment(tx, deposit.id);
 
   // The journal's year when there is one; legacy deposits without a journal use their own.
   await assertPeriodOpen(

@@ -7,14 +7,16 @@
  * already posts the deposit account with the party's partyId.
  *
  * The one credit helper of the app. Sources today: a purchase return (services/purchaseReturnSubmit.ts,
- * through the services/vendorCredit.ts wrapper) and a sales return (services/salesReturnSubmit.ts).
- * Each source owns its credit through its own marker, which the source writes after the create:
- * purchase_returns.vendor_deposit_id, sales_returns.customer_deposit_id. Only a Payment its source
- * owns is a credit; a cash deposit never is.
+ * through the services/vendorCredit.ts wrapper), a sales return (services/salesReturnSubmit.ts) and
+ * the overpaid rest of a Receive / Pay (services/paymentSubmit.ts, PR-8.P4). Each source owns its
+ * credit through its own marker: purchase_returns.vendor_deposit_id and
+ * sales_returns.customer_deposit_id, written by the return after the create, or the credit's own
+ * payments.source_payment_id pointing at the Receive (Customer) or Pay (Supplier) it came from. Only a
+ * Payment its source owns is a credit; a cash deposit never is.
  *
- * Lock order (services/inventory/stockLocks.ts): the release locks the Payment row (step 0), then the
- * party; the create makes a new Payment (nothing to lock) and locks the party, after the caller's
- * document, inventory and number locks.
+ * Lock order (services/inventory/stockLocks.ts): the release locks the Payment row (step 0, a source
+ * payment before its credits: lockPaymentCreditsInTx), then the party; the create makes a new Payment
+ * (nothing to lock) and locks the party, after the caller's document, inventory and number locks.
  */
 import Decimal from 'decimal.js';
 import type { Prisma } from '@prisma/client';
@@ -51,14 +53,22 @@ export type CreditSide = 'VENDOR' | 'CUSTOMER';
 
 /**
  * What a credit comes from. A return links its credit on its own row after the create, so it needs
- * no id here; sources that mark the Payment itself (overpayment, price revision) add theirs.
+ * no id here; sources that mark the Payment itself add theirs: an overpaid Receive (Customer) or Pay
+ * (Supplier) is stored as the credit's source_payment_id.
  */
-export type CreditSource = { kind: 'PurchaseReturn' } | { kind: 'SalesReturn' };
+export type CreditSource =
+  | { kind: 'PurchaseReturn' }
+  | { kind: 'SalesReturn' }
+  | { kind: 'Payment'; sourcePaymentId: string };
 
-const SOURCE_SIDE: Readonly<Record<CreditSource['kind'], CreditSide>> = {
-  PurchaseReturn: 'VENDOR',
-  SalesReturn: 'CUSTOMER',
+const SOURCE_SIDES: Readonly<Record<CreditSource['kind'], readonly CreditSide[]>> = {
+  PurchaseReturn: ['VENDOR'],
+  SalesReturn: ['CUSTOMER'],
+  Payment: ['VENDOR', 'CUSTOMER'],
 };
+
+/** The payment type whose overpaid rest is a credit of the side. */
+const SOURCE_PAYMENT_TYPE: Readonly<Record<CreditSide, 'Pay' | 'Receive'>> = { VENDOR: 'Pay', CUSTOMER: 'Receive' };
 
 export interface CreateDepositCreditInput {
   side: CreditSide;
@@ -111,7 +121,7 @@ const vendor = (side: CreditSide) => side === 'VENDOR';
  */
 export async function createDepositCreditInTx(tx: Tx, input: CreateDepositCreditInput): Promise<DepositCredit> {
   const { side } = input;
-  if (SOURCE_SIDE[input.source.kind] !== side) {
+  if (!SOURCE_SIDES[input.source.kind].includes(side)) {
     throw new Error(`createDepositCreditInTx: a ${input.source.kind} credit is not a ${side} credit`);
   }
   const amount = new Decimal(input.amount);
@@ -137,6 +147,7 @@ export async function createDepositCreditInTx(tx: Tx, input: CreateDepositCredit
       status: 'Submitted',
       referenceNo: input.referenceNo,
       notes: input.notes,
+      sourcePaymentId: input.source.kind === 'Payment' ? input.source.sourcePaymentId : null,
       fiscalYearId: input.fiscalYearId,
       createdBy: input.userId,
       submittedAt: new Date(),
@@ -165,14 +176,16 @@ async function loadCredit(tx: Tx, paymentId: string, side: CreditSide) {
       id: true, paymentNumber: true, paymentType: true, partyId: true, amount: true, refundedAmount: true,
       status: true, journalEntryId: true,
       purchaseReturnCredit: { select: { id: true } },
+      sourcePayment: { select: { paymentType: true } },
       depositApplications: { where: { isCancelled: false }, select: { id: true } },
       customerDepositApplications: { where: { isCancelled: false }, select: { id: true } },
     },
   });
+  const fromPayment = credit?.sourcePayment?.paymentType === SOURCE_PAYMENT_TYPE[side];
   const owned = !credit ? false : vendor(side)
-    ? credit.paymentType === 'VendorDeposit' && credit.purchaseReturnCredit !== null
+    ? credit.paymentType === 'VendorDeposit' && (credit.purchaseReturnCredit !== null || fromPayment)
     : credit.paymentType === 'CustomerDeposit'
-      && (await tx.salesReturn.count({ where: { customerDepositId: credit.id } })) > 0;
+      && (fromPayment || (await tx.salesReturn.count({ where: { customerDepositId: credit.id } })) > 0);
   if (!credit || !owned || credit.journalEntryId !== null) {
     throw new BusinessError(
       vendor(side) ? 'Pembayaran ini bukan kredit Supplier.' : 'Pembayaran ini bukan kredit Customer.',
@@ -197,8 +210,10 @@ function assertReleasable(credit: LoadedCredit, opts: ReleaseDepositCreditOption
     throw new BusinessError(
       vendor(side)
         ? `Kredit Supplier ${credit.paymentNumber} sudah dipakai di Invoice. Batalkan penggunaannya terlebih dahulu.`
-        // The sales return cancel's message before this helper (kept: no change of behavior in PR-8.F2).
-        : 'Kredit customer dari retur ini sudah dipakai di invoice lain. Batalkan penggunaan kredit terlebih dahulu.',
+        : credit.sourcePayment
+          ? `Kredit Customer ${credit.paymentNumber} sudah dipakai di Invoice. Batalkan penggunaannya terlebih dahulu.`
+          // The sales return cancel's message before this helper (kept: no change of behavior in PR-8.F2).
+          : 'Kredit customer dari retur ini sudah dipakai di invoice lain. Batalkan penggunaan kredit terlebih dahulu.',
       vendor(side) ? VENDOR_CREDIT_APPLIED : CUSTOMER_CREDIT_APPLIED,
     );
   }
@@ -245,4 +260,20 @@ export async function releaseDepositCreditInTx(tx: Tx, paymentId: string, opts: 
       : { customerDepositBalance: { decrement: amount.toFixed(2) } },
   });
   return { id: credit.id, paymentNumber: credit.paymentNumber, amount };
+}
+
+/**
+ * Locks the active credits an overpaid Receive / Pay made (payments.source_payment_id), in id order,
+ * after the caller locked or claimed the source payment (lock order step 0: a parent before its
+ * children), and returns their ids. A cancel of the source releases them with
+ * releaseDepositCreditInTx; refunds of the source are not credits and are not returned.
+ */
+export async function lockPaymentCreditsInTx(tx: Tx, sourcePaymentId: string): Promise<string[]> {
+  const rows = await tx.$queryRaw<{ id: string }[]>`
+    SELECT id FROM payments
+     WHERE source_payment_id = ${sourcePaymentId}
+       AND payment_type IN ('CustomerDeposit', 'VendorDeposit')
+       AND status <> 'Cancelled'
+     ORDER BY id FOR UPDATE`;
+  return rows.map((r) => r.id);
 }

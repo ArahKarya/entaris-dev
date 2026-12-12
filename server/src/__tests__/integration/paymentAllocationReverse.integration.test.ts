@@ -6,8 +6,8 @@
  * Fixture year 2333 (unique to this file). The rollback cases run in a transaction built by
  * __tests__/helpers/paymentFlowFixture.ts and end with assertArApClean.
  * - A Receive on 5 Oct with an invoice of 10 Oct and no allocations: 400 PAYMENT_OVERPAYMENT, nothing
- *   written; the same for a Pay. `overpayment: 'deposit'` with a remainder: 400
- *   PAYMENT_OVERPAYMENT_MODE_UNAVAILABLE (PR-8.P4); without a remainder it passes.
+ *   written; the same for a Pay. `overpayment: 'deposit'` without a remainder passes as a plain
+ *   Receive (the deposit itself: paymentOverpaymentDeposit.integration.test.ts, PR-8.P4).
  * - Cancelling a Receive / a Pay gives the outstanding back (a purchase invoice whose outstanding is
  *   back at its grand total is Submitted again, not PartiallyPaid) and the opening it took; its rows
  *   stay, marked cancelled.
@@ -163,7 +163,7 @@ d('payment remainder refused (PR-8.P3b)', () => {
     });
   });
 
-  it('a remainder after the chosen invoices and the opening is refused; asking for a deposit is not available yet', async () => {
+  it('a remainder after the chosen invoices and the opening is refused; without a remainder the deposit mode makes no deposit', async () => {
     await inRollback(async (tx, w) => {
       await opening(tx, w, 'AR', w.customerA.id, 1 * JT);
       const inv = await salesInvoice(tx, w, { day: day('10-01'), amount: 5 * JT });
@@ -174,9 +174,6 @@ d('payment remainder refused (PR-8.P3b)', () => {
       expect(rejected.status).toBe(400);
       expect(rejected.body.code).toBe('PAYMENT_OVERPAYMENT');
       expect(rejected.body.error).toContain('1000000.00');
-      const deposit = await callRoute(paymentsRouter, 'post', '/', { body: { ...base, overpayment: 'deposit' }, userId: w.userId });
-      expect(deposit.status).toBe(400);
-      expect(deposit.body.code).toBe('PAYMENT_OVERPAYMENT_MODE_UNAVAILABLE');
       expect(await siState(tx, inv.id)).toEqual({ status: 'Submitted', outstanding: 5 * JT });
 
       // Invoice 5 jt + opening 1 jt take a 6 jt Receive whole: no remainder, the mode is not read.
@@ -184,6 +181,7 @@ d('payment remainder refused (PR-8.P3b)', () => {
       expect(exact.status, JSON.stringify(exact.body)).toBe(201);
       // The response tells the opening's share apart from a remainder, which is refused above.
       expect([exact.body.openingTakenAmount, exact.body.unallocatedAmount]).toEqual([1 * JT, 0]);
+      expect(exact.body.depositCredit).toBeNull();
       expect(await rowsOf(tx, exact.body.id)).toEqual([['SalesInvoice', 5 * JT, false], ['OpeningReceivable', 1 * JT, false]]);
       await assertArApClean(tx, [w.customerA.id]);
     });
