@@ -1092,7 +1092,7 @@
       "group": "Stok & Produksi",
       "toolset": "persediaan",
       "module": "inventory",
-      "desc": "Menghapus PERMANEN master item beserta seluruh baris pergerakan stok-nya yang sudah dibatalkan. Ditolak bila item punya mutasi stok aktif, masih memiliki stok (termasuk negatif; ITEM_HAS_STOCK) atau sudah dipakai di invoice penjualan/pembelian; gunakan inv_item_update isActive=false untuk menonaktifkan.",
+      "desc": "Menghapus PERMANEN master item yang belum pernah punya mutasi stok. Ditolak ITEM_HAS_MOVEMENTS bila item pernah punya mutasi stok, termasuk yang sudah dibatalkan (riwayat stok tidak dihapus), masih memiliki stok (termasuk negatif; ITEM_HAS_STOCK) atau sudah dipakai di invoice penjualan/pembelian; gunakan inv_item_update isActive=false untuk menonaktifkan.",
       "risk": "critical",
       "roles": [
         "Admin",
@@ -1121,10 +1121,10 @@
       "level": 1,
       "phase": 1,
       "draftCapable": false,
-      "postingEffect": "Tidak ada jurnal. Hard delete master item + baris stock_movements berstatus batal milik item (tidak dapat dikembalikan).",
+      "postingEffect": "Tidak ada jurnal. Hard delete master item tanpa riwayat mutasi stok (tidak dapat dikembalikan); baris stock_movements tidak pernah ikut dihapus.",
       "confirm_template": "HAPUS PERMANEN item {id}? Tindakan ini tidak dapat dibatalkan.",
       "errors": [
-        "400: item punya mutasi stok aktif",
+        "400 ITEM_HAS_MOVEMENTS: item pernah punya mutasi stok (termasuk yang dibatalkan); nonaktifkan item lewat inv_item_update isActive=false",
         "400: ITEM_HAS_STOCK: item masih memiliki stok (termasuk negatif)",
         "400: item sudah dipakai di invoice",
         "404: item tidak ditemukan"
@@ -31568,7 +31568,7 @@
       "level": 1,
       "phase": 1,
       "draftCapable": true,
-      "postingEffect": "Cabang bypass (Admin): stok input/output lama dibalik persis sebesar nilainya di buku nilai persediaan, dengan koreksi nilai otomatis (true-up) bila barangnya sudah keluar sejak run diposting: jurnal JV-YYYYMM-NNNN bertanggal hari edit, Persediaan lawan COGS, tidak ikut dibatalkan edit berikutnya; jurnal lama dibatalkan, stok & jurnal baru diposting (input dinilai dari buku nilai) (JV-<runNo>-R<n>: DR persediaan output / CR persediaan input; CR akun terpetakan PRODUCTION_CONVERSION (bawaan 5.12 Biaya Konversi Dibebankan) sebesar total biaya konversi, DR akun terpetakan PRODUCTION_VARIANCE untuk kekurangan HPP manual/harga diketik, sisa pembulatan CR/DR akun terpetakan COGS); output diterima ulang pada hari edit, jadi bila barangnya sudah keluar, rata-rata baru mengikuti buku sesudah true-up. Edit yang hanya mengubah header (mesin, shift, catatan, waktu OEE, proses) tanpa mengubah tanggal, gudang, baris input/output, harga, biaya, hppOverride, atau alasannya tidak membalik apa pun: stok, nilai, dan jurnal JV-<runNo> tetap, hanya header dan OEE yang disimpan. Cabang non-bypass: hanya membuat ApprovalRequest ProductionRunEdit (belum ada efek) - efek terjadi saat disetujui.",
+      "postingEffect": "Cabang bypass (Admin): stok input/output lama dibalik persis sebesar nilainya di buku nilai persediaan, dengan koreksi nilai otomatis (true-up) bila barangnya sudah keluar sejak run diposting: jurnal JV-YYYYMM-NNNN bertanggal hari edit, Persediaan lawan COGS, tidak ikut dibatalkan edit berikutnya; jurnal lama dibatalkan, stok & jurnal baru diposting (input dinilai dari buku nilai) (JV-<runNo>-R<n>: DR persediaan output / CR persediaan input; CR akun terpetakan PRODUCTION_CONVERSION (bawaan 5.12 Biaya Konversi Dibebankan) sebesar total biaya konversi, DR akun terpetakan PRODUCTION_VARIANCE untuk kekurangan HPP manual/harga diketik, sisa pembulatan CR/DR akun terpetakan COGS); output diterima ulang pada hari edit, jadi bila barangnya sudah keluar, rata-rata baru mengikuti buku sesudah true-up. Edit yang hanya mengubah header (mesin, shift, catatan, waktu OEE, proses) tanpa mengubah tanggal, gudang, baris input/output, harga, biaya, hppOverride, atau alasannya tidak membalik apa pun: stok, nilai, dan jurnal JV-<runNo> tetap, hanya header dan OEE yang disimpan. Setiap edit menyalin header run dan baris lama yang diganti (bahan/hasil, biaya, proses, downtime, mesin; edit header hanya proses dan OEE) ke arsip revisi document_revisions (hanya-tambah) sebelum dihapus. Cabang non-bypass: hanya membuat ApprovalRequest ProductionRunEdit (belum ada efek) - efek terjadi saat disetujui.",
       "confirm_template": "Edit Data Produksi {id}? Stok, WAC, dan jurnal akan direvisi (non-Admin: masuk antrian persetujuan).",
       "accessNote": "Role tanpa capability approval.bypass hanya mengantrekan permintaan edit; satu pengajuan Pending per run (409 bila sudah ada).",
       "prerequisites": [
