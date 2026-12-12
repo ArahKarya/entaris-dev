@@ -144,6 +144,7 @@
     "cancelled": "Dibatalkan",
     "cancelAria": "Batalkan penyesuaian {{number}}",
     "close": "Tutup sisa {{amount}}",
+    "pending": "Tutup sisa menunggu persetujuan",
     "confirmClose": {
       "title": "Tutup sisa tagihan?",
       "description": "Sisa {{amount}} dicatat sebagai Penyesuaian Piutang (DR Pembulatan / CR Piutang) dan Invoice menjadi lunas. Selama penyesuaian aktif, Invoice tidak bisa dibatalkan atau diretur.",
@@ -155,6 +156,7 @@
       "confirm": "Batalkan penyesuaian"
     },
     "toast": {
+      "queued": "Tutup sisa tagihan dikirim untuk persetujuan.",
       "closed": "Sisa tagihan ditutup.",
       "closeFailed": "Gagal menutup sisa tagihan.",
       "cancelled": "Penyesuaian piutang dibatalkan.",
@@ -1789,7 +1791,8 @@
     "marginAnalysis": "Analisis margin",
     "totalQty": "Total Qty",
     "paidPercent": "Persentase terbayar",
-    "payment": "Pembayaran"
+    "payment": "Pembayaran",
+    "arAdjustment": "Penyesuaian piutang"
   },
   "proformaModal": {
     "defaults": {

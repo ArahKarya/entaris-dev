@@ -8,7 +8,8 @@
     "ProductionRunEdit": "Production Data Edit",
     "PurchaseInvoiceRevisePrice": "Purchase Invoice Price Revision",
     "aiTool": "AIRA Request",
-    "PurchaseReturn": "Purchase Return"
+    "PurchaseReturn": "Purchase Return",
+    "SalesInvoiceCloseRemainder": "Sales Invoice Remainder Close"
   },
   "ruleDocTypes": {
     "PurchaseInvoice": "Purchase Invoice",

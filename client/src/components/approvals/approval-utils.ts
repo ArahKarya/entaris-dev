@@ -18,6 +18,7 @@ const REQUEST_DOC_TYPES = [
   'ProductionRunEdit',
   'PurchaseInvoiceRevisePrice',
   'PurchaseReturn',
+  'SalesInvoiceCloseRemainder',
 ] as const;
 type RequestDocType = (typeof REQUEST_DOC_TYPES)[number];
 const isRequestDocType = (t: string): t is RequestDocType => (REQUEST_DOC_TYPES as readonly string[]).includes(t);
@@ -26,7 +27,8 @@ const isRequestDocType = (t: string): t is RequestDocType => (REQUEST_DOC_TYPES 
 export const docTypeLabel = (t: string): string => (isRequestDocType(t) ? i18n.t(`approvals:docTypes.${t}`) : t);
 
 /** Pengajuan yang MENGUBAH dokumen existing (bukan membuat baru) → tampil sebagai perbandingan. */
-export const isEditApprovalType = (t: string) => t === 'ProductionRunEdit' || t === 'PurchaseInvoiceRevisePrice';
+export const isEditApprovalType = (t: string) =>
+  t === 'ProductionRunEdit' || t === 'PurchaseInvoiceRevisePrice' || t === 'SalesInvoiceCloseRemainder';
 
 /** Permintaan dari agen AIRA lewat MCP (documentType `ai_tool:<nama>`): dijalankan sebagai pengaju saat disetujui. */
 export const isAiToolApproval = (t: string) => t.startsWith('ai_tool:');

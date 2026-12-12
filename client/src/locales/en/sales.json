@@ -144,6 +144,7 @@
     "cancelled": "Cancelled",
     "cancelAria": "Cancel adjustment {{number}}",
     "close": "Close remainder {{amount}}",
+    "pending": "Remainder close awaiting approval",
     "confirmClose": {
       "title": "Close the remaining balance?",
       "description": "The remaining {{amount}} is recorded as a receivable adjustment (DR Rounding / CR Receivable) and the Invoice becomes paid. While the adjustment is active, the Invoice cannot be cancelled or returned.",
@@ -155,6 +156,7 @@
       "confirm": "Cancel adjustment"
     },
     "toast": {
+      "queued": "Remainder close sent for approval.",
       "closed": "Remaining balance closed.",
       "closeFailed": "Failed to close the remaining balance.",
       "cancelled": "Receivable adjustment cancelled.",
@@ -1789,7 +1791,8 @@
     "marginAnalysis": "Margin analysis",
     "totalQty": "Total qty",
     "paidPercent": "Percentage paid",
-    "payment": "Payment"
+    "payment": "Payment",
+    "arAdjustment": "Receivable adjustment"
   },
   "proformaModal": {
     "defaults": {

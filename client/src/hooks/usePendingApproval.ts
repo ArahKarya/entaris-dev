@@ -1,7 +1,7 @@
 import { useQuery } from '@tanstack/react-query';
 import api from '@/lib/api';
 
-export type EditApprovalType = 'ProductionRunEdit' | 'PurchaseInvoiceRevisePrice';
+export type EditApprovalType = 'ProductionRunEdit' | 'PurchaseInvoiceRevisePrice' | 'SalesInvoiceCloseRemainder';
 
 /**
  * Cheap lookup (one indexed query): is there a Pending approval request that

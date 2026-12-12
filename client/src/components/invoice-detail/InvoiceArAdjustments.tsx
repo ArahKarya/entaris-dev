@@ -34,10 +34,12 @@ interface InvoiceArAdjustmentsProps {
   onCancel?: (adjustmentId: string) => Promise<unknown>;
   closing?: boolean;
   cancelling?: boolean;
+  /** A queued close (SalesInvoiceCloseRemainder) waits for approval: the button is disabled. */
+  pendingApproval?: boolean;
 }
 
 export function InvoiceArAdjustments({
-  adjustments, outstanding, limit, invoiceCancelled, onClose, onCancel, closing = false, cancelling = false,
+  adjustments, outstanding, limit, invoiceCancelled, onClose, onCancel, closing = false, cancelling = false, pendingApproval = false,
 }: InvoiceArAdjustmentsProps) {
   const { t } = useTranslation('sales');
   const [confirmClose, setConfirmClose] = useState(false);
@@ -81,8 +83,9 @@ export function InvoiceArAdjustments({
         </>
       )}
       {closable && (
-        <Button variant="outline" className="w-full" onClick={() => setConfirmClose(true)}>
-          <Scissors aria-hidden /> {t('invoiceArAdjustments.close', { amount: formatRupiah(outstanding) })}
+        <Button variant="outline" className="w-full" disabled={pendingApproval} onClick={() => setConfirmClose(true)}>
+          <Scissors aria-hidden />{' '}
+          {pendingApproval ? t('invoiceArAdjustments.pending') : t('invoiceArAdjustments.close', { amount: formatRupiah(outstanding) })}
         </Button>
       )}
 

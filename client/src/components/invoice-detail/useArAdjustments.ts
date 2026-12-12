@@ -16,7 +16,8 @@ function errorText(err: unknown, fallback: string): string {
 
 /**
  * Close remainder of a sales invoice and its cancel (E4-R15). Both move the outstanding, the
- * status and the Customer balance, and post or void a journal, so all of those are refreshed.
+ * status and the Customer balance, and post or void a journal, so all of those are refreshed. A
+ * close by a role without approval.bypass comes back 202 (queued, SalesInvoiceCloseRemainder).
  */
 export function useArAdjustments(invoiceId: string | null) {
   const { t } = useTranslation('sales');
@@ -29,7 +30,14 @@ export function useArAdjustments(invoiceId: string | null) {
   };
   const close = useMutation({
     mutationFn: (amount: number) => api.post(`/sales/invoices/${invoiceId}/close-remainder`, { amount }),
-    onSuccess: () => {
+    onSuccess: (res) => {
+      if (res.data?.pendingApproval) {
+        // A role without approval.bypass only queued it: nothing posted yet.
+        queryClient.invalidateQueries({ queryKey: ['approval-pending', 'SalesInvoiceCloseRemainder', invoiceId] });
+        queryClient.invalidateQueries({ queryKey: ['approval-requests'] });
+        toast.success(t('invoiceArAdjustments.toast.queued'));
+        return;
+      }
       refresh();
       toast.success(t('invoiceArAdjustments.toast.closed'));
     },

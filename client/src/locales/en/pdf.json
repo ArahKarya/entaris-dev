@@ -120,6 +120,7 @@
     "netTotal": "NET TOTAL",
     "paymentStatus": "PAYMENT STATUS",
     "paidCash": "Paid by cash/bank",
+    "arAdjustment": "Receivable adjustment",
     "paidDeposit": "Paid from deposit",
     "outstanding": "Amount Due",
     "paidInFull": "PAID",

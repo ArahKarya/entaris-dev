@@ -24,6 +24,14 @@ describe('InvoiceArAdjustments: tutup sisa', () => {
     await waitFor(() => expect(onClose).toHaveBeenCalledWith(6_500));
   });
 
+  it('mengunci tombol tutup selama pengajuan tutup sisa menunggu persetujuan', () => {
+    const onClose = vi.fn();
+    render(<InvoiceArAdjustments adjustments={[]} outstanding={6_500} limit={10_000} invoiceCancelled={false} onClose={onClose} pendingApproval />);
+    const button = screen.getByRole('button') as HTMLButtonElement;
+    expect(button.disabled).toBe(true);
+    expect(button.textContent).toMatch(/(menunggu persetujuan|awaiting approval)/i);
+  });
+
   it('tidak menampilkan apa pun di atas batas tanpa penyesuaian', () => {
     const { container } = render(<InvoiceArAdjustments adjustments={[]} outstanding={15_000} limit={10_000} invoiceCancelled={false} onClose={vi.fn()} />);
     expect(container.firstChild).toBeNull();

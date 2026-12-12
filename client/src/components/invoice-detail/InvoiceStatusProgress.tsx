@@ -15,6 +15,8 @@ interface InvoiceStatusProgressProps {
   outstanding: number;
   paidFromCash: number;
   paidFromDeposit: number;
+  /** Active receivable adjustments (Tutup sisa): settled but not received. */
+  paidFromAdjustment?: number;
 }
 
 export function InvoiceStatusProgress({
@@ -27,6 +29,7 @@ export function InvoiceStatusProgress({
   outstanding,
   paidFromCash,
   paidFromDeposit,
+  paidFromAdjustment = 0,
 }: InvoiceStatusProgressProps) {
   return (
     <div className="border-b border-border px-6 pb-4 pt-5">
@@ -54,7 +57,7 @@ export function InvoiceStatusProgress({
           className="h-2 w-full overflow-hidden rounded-sm bg-muted"
         >
           <div
-            className={cn('h-full rounded-sm transition-all', paidPct >= 100 ? 'bg-success' : paidPct > 0 ? 'bg-warning' : 'bg-border')}
+            className={cn('h-full rounded-sm transition-all', paidPct >= 100 || (outstanding <= 0 && paidAmount + paidFromAdjustment > 0) ? 'bg-success' : paidPct > 0 ? 'bg-warning' : 'bg-border')}
             style={{ width: `${Math.min(paidPct, 100)}%` }}
           />
         </div>
@@ -62,13 +65,18 @@ export function InvoiceStatusProgress({
           <span>{paidPct}% terbayar</span>
           {outstanding > 0 && <span className="font-medium text-danger-text">Sisa: {formatRupiah(outstanding)}</span>}
         </div>
-        {(paidFromCash > 0 || paidFromDeposit > 0) && (
+        {(paidFromCash > 0 || paidFromDeposit > 0 || paidFromAdjustment > 0) && (
           <div className="flex flex-wrap items-center gap-3 pt-1 text-xs text-muted-foreground">
             {paidFromCash > 0 && (
               <span>Tunai/Bank: <span className="tabular-nums text-foreground">{formatRupiah(paidFromCash)}</span></span>
             )}
             {paidFromDeposit > 0 && (
               <span>Uang Muka: <span className="tabular-nums text-foreground">{formatRupiah(paidFromDeposit)}</span></span>
+            )}
+            {paidFromAdjustment > 0 && (
+              <span>
+                {i18n.t('sales:invoiceExtras.arAdjustment')}: <span className="tabular-nums text-foreground">{formatRupiah(paidFromAdjustment)}</span>
+              </span>
             )}
           </div>
         )}

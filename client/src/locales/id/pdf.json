@@ -120,6 +120,7 @@
     "netTotal": "NET TOTAL",
     "paymentStatus": "STATUS PEMBAYARAN",
     "paidCash": "Bayar Tunai/Bank",
+    "arAdjustment": "Penyesuaian Piutang",
     "paidDeposit": "Bayar Uang Muka",
     "outstanding": "Sisa Tagihan",
     "paidInFull": "LUNAS",
