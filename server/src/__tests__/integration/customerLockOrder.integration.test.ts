@@ -17,8 +17,10 @@
  * deposit vs the receivables offset of the first (POST /customer-deposits/:id/refund, either first;
  * the offset used to lock the open invoices before AR and post the deposit account before AR); apply
  * and offset vs a manual journal on AR in the same month (either first; the journal used to take the
- * JV number before AR, while the apply and the offset hold AR when they take theirs). A journal that
- * goes first pauses right after its first account row lock instead of an invoice lock.
+ * JV number before AR, while the apply and the offset hold AR when they take theirs); apply vs a
+ * journal import whose first group is not on AR and whose second is (either first; the import took
+ * the first group's JV number, held until commit, before the second group locked AR). A journal or
+ * import that goes first pauses right after its first account row lock instead of an invoice lock.
  * The cancel vs apply case stands in for cancel vs a Receive in deposit mode, which PR-8.P4 adds
  * here once that mode exists (plan step 8, Review PR-8.D1b).
  */
@@ -31,11 +33,14 @@ import { Pool } from 'pg';
 import type { Tx } from '../helpers/routeHarness';
 import { createFiscalYear } from '../helpers/periodFixture';
 import { assertArApClean } from '../helpers/paymentFlowFixture';
+import { createCapUser } from '../helpers/rbacFixture';
 
 const state = vi.hoisted(() => ({
   client: null as PrismaClient | null,
   /** Set: the next raw query matching `pattern` (a row lock) runs `hook` right after it. */
   pause: null as null | { pattern: RegExp; hook: () => Promise<void> },
+  /** Rows of the next journal import (the file reader is replaced). */
+  rows: [] as Record<string, string>[],
 }));
 
 /** The app's prisma: committed transactions on the test client, with the pause hook on $queryRaw. */
@@ -52,6 +57,12 @@ vi.mock('../../lib/prisma', () => ({
       return typeof value === 'function' ? (value as (...a: unknown[]) => unknown).bind(client) : value;
     },
   }),
+}));
+
+vi.mock('../../routes/import/shared', () => ({
+  upload: { single: () => (req: { file?: unknown }, _res: unknown, next: () => void) => { req.file = { buffer: Buffer.from(''), originalname: 'x.csv' }; next(); } },
+  parseFileDetailed: vi.fn(async () => ({ rows: state.rows, numericCells: state.rows.map(() => ({})) })),
+  sanitizeCellValue: (v: unknown) => String(v ?? '').trim(),
 }));
 
 function withPause(tx: Tx): Tx {
@@ -83,6 +94,7 @@ import { applyDepositInTx, cancelApplicationInTx } from '../../services/depositS
 import { cancelTrail } from '../../utils/cancelClaim';
 import { createManualJournalInTx } from '../../services/manualJournal';
 import customerDepositsRouter from '../../routes/customerDeposits';
+import importJournalsRouter from '../../routes/import/journals';
 import { callRoute } from '../helpers/routeHarness';
 
 const hasDb = !!process.env.DATABASE_URL;
@@ -146,7 +158,12 @@ async function race(first: () => Promise<Outcome>, second: () => Promise<Outcome
     },
   };
   const a = first();
-  await reached;
+  // A first transaction that ends before its pause (e.g. refused) fails here instead of hanging.
+  const early = await Promise.race([reached.then(() => null), a]);
+  if (early) {
+    state.pause = null;
+    throw new Error(`race: the first transaction ended before its pause: ${JSON.stringify(early)}`);
+  }
   const b = second();
   expect(await stillPending(b)).toBe(true);
   release();
@@ -192,6 +209,8 @@ async function committedSetup(edge: 'low' | 'high') {
     data: { name: `IT-LOCK Pendapatan ${t}`, accountNumber: `IT-LOCK-INC-${t}`, accountType: 'REVENUE', rootType: 'REVENUE' },
   });
   const customer = await prisma.party.create({ data: { name: `IT-LOCK Customer ${t}`, partyType: 'Customer', isActive: true } });
+  /** The importer: its own role with the journal right (the built-in roles are not in a CI database). */
+  let importer: { userId: string; role: string } | null = null;
 
   /** Deletes by the Customer, the fiscal year and the deposit account; runs as well when the setup fails halfway. */
   const cleanup = async () => {
@@ -224,6 +243,10 @@ async function committedSetup(edge: 'low' | 'high') {
       systemAccounts.invalidateCache();
     }
     await prisma.account.deleteMany({ where: { id: { in: fixtureAccountIds } } });
+    if (importer) {
+      await prisma.user.delete({ where: { id: importer.userId } });
+      await prisma.role.delete({ where: { key: importer.role } }); // permissions and capabilities cascade
+    }
     await prisma.party.delete({ where: { id: partyId } });
     await prisma.fiscalYear.delete({ where: { id: fy.id } });
   };
@@ -234,6 +257,7 @@ async function committedSetup(edge: 'low' | 'high') {
     await prisma.systemAccountMapping.create({ data: { role: 'CUSTOMER_DEPOSIT', accountId: depositAccount.id } });
     await prisma.systemAccountMapping.create({ data: { role: 'COGS', accountId: cogsAccount.id } });
     systemAccounts.invalidateCache();
+    importer = await createCapUser(db, ['journal.control'], { perms: { journal: 'edit' } });
     const deposit = (amount: number) => committed((tx) => submitPaymentInTx(tx, {
       date: day('03-01'), partyId: customer.id, paymentType: 'CustomerDeposit', accountId: cash.id, amount,
     }, user.id));
@@ -285,11 +309,29 @@ async function committedSetup(edge: 'low' | 'high') {
     ],
   }, { userId: user.id, sourceType: 'MANUAL', canControl: true }), { timeout: 30000 }));
 
+  /**
+   * A journal import of two groups in the apply's JV month: 10 Mar DR cash / CR income (no AR), then
+   * 12 Mar DR AR (the Customer) / CR income, 1 jt each. The first group's JV number stays locked
+   * until commit, so the import must lock AR before it, not at the second group.
+   */
+  const importArJournals = async (): Promise<Outcome> => {
+    const row = (date: string, narration: string, accountNumber: string, debit: number, credit: number, partyCode = '') =>
+      ({ date, narration, accountNumber, debit: String(debit), credit: String(credit), description: '', ref: '', partyCode });
+    state.rows = [
+      row(day('03-10'), 'IT-LOCK impor kas', cash.accountNumber, JT, 0),
+      row(day('03-10'), 'IT-LOCK impor kas', incomeAccount.accountNumber, 0, JT),
+      row(day('03-12'), 'IT-LOCK impor piutang', ar.accountNumber, JT, 0, customer.name),
+      row(day('03-12'), 'IT-LOCK impor piutang', incomeAccount.accountNumber, 0, JT),
+    ];
+    const r = await callRoute(importJournalsRouter, 'post', '/journals', importer!);
+    return r.status === 200 && r.body?.success === 2 ? { ok: true } : { ok: false, message: `${r.status} ${JSON.stringify(r.body)}` };
+  };
+
   const outstanding = async () => money((await prisma.salesInvoice.findUniqueOrThrow({ where: { id: invoice.id } })).outstanding.toString());
   const counter = async () => money((await prisma.party.findUniqueOrThrow({ where: { id: customer.id } })).customerDepositBalance.toString());
   const assertClean = () => assertArApClean(db, [customer.id]);
 
-  return { applySecond, cancelFirst, receive, offsetFirst, manualArJournal, outstanding, counter, assertClean, cleanup };
+  return { applySecond, cancelFirst, receive, offsetFirst, manualArJournal, importArJournals, outstanding, counter, assertClean, cleanup };
 }
 
 type Fixture = Awaited<ReturnType<typeof committedSetup>>;
@@ -385,6 +427,22 @@ d.each([
   it('manual journal on AR first, then the apply: both pass', async () => {
     await withFixture(edge, async (f) => {
       expect(await race(f.manualArJournal, f.applySecond, ACCOUNT_LOCK)).toEqual([OK, OK]);
+      expect(await f.outstanding()).toBe('70000000.00');
+      expect(await f.counter()).toBe('30000000.00');
+    });
+  });
+
+  it('journal import [no AR, AR] first, then the apply in the same month: both pass, no 40P01', async () => {
+    await withFixture(edge, async (f) => {
+      expect(await race(f.importArJournals, f.applySecond, ACCOUNT_LOCK)).toEqual([OK, OK]);
+      expect(await f.outstanding()).toBe('70000000.00');
+      expect(await f.counter()).toBe('30000000.00');
+    });
+  });
+
+  it('apply first, then a journal import [no AR, AR] in the same month: both pass', async () => {
+    await withFixture(edge, async (f) => {
+      expect(await race(f.applySecond, f.importArJournals)).toEqual([OK, OK]);
       expect(await f.outstanding()).toBe('70000000.00');
       expect(await f.counter()).toBe('30000000.00');
     });

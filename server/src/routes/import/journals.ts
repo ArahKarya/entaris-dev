@@ -14,6 +14,7 @@ import {
   type AccountLite,
 } from '../../services/ledger/accountGuard';
 import { createManualJournalInTx } from '../../services/manualJournal';
+import { lockArAccounts } from '../../services/ledger/postJournal';
 import { sourceKeys } from '../../services/ledger/journalSource';
 import {
   checkGroupLines,
@@ -118,6 +119,9 @@ router.post(
         const ready = todo;
         if (isPreview || errors.length > 0) return { errors, ready, skipped, posted: [] };
 
+        // AR before the first JV number: each journal keeps its number locked until commit, so a later
+        // journal on AR would lock AR after an earlier number, the reverse of the Customer deposit apply.
+        await lockArAccounts(tx, ready.flatMap((k) => k.lines.map((l) => accountIds.get(l.accountId)!)));
         const posted: ImportOutcome['posted'] = [];
         for (const { group, lines, sourceKey } of ready) {
           const { journal } = await createManualJournalInTx(

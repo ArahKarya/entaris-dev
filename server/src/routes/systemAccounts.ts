@@ -5,6 +5,7 @@ import { AuthRequest } from '../middleware/auth';
 import { BusinessError, handleRouteError } from '../utils/errors';
 import { systemAccounts } from '../services/systemAccounts';
 import { postableAccountProblem } from '../services/ledger/accountGuard';
+import { lockArAccounts } from '../services/ledger/postJournal';
 import { changedMappings, findRoleConflict, resultingMappings } from '../services/systemAccountMappingRules';
 import {
   AccountHasBalanceError,
@@ -229,6 +230,9 @@ router.put('/', async (req: AuthRequest, res: Response) => {
       assertTransferAllowed(reclass, transferBalance);
       const moving = reclass.filter(hasResidue);
       await assertInventoryItemsFollow(tx, moving);
+      // AR before the first reclass JV number (a later plan's journal would lock AR after an earlier
+      // plan's number, the reverse of the Customer deposit apply); see lockArAccounts.
+      await lockArAccounts(tx, moving.flatMap((p) => [p.from.id, p.to.id]));
       const posted: RemapTransfer[] = [];
       for (const plan of moving) {
         posted.push(await applyRemap(tx, plan, { actorId: req.user!.userId, reason: reason ?? '' }));

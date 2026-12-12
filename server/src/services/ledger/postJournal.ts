@@ -80,11 +80,17 @@ async function assertPartyLines(tx: Tx, lines: readonly NormalizedJournalLine[],
   });
 }
 
-/** Locks the lines' accounts mapped to AR (id order); nothing when no line is on AR. */
-async function lockArLines(tx: Tx, lines: readonly NormalizedJournalLine[]): Promise<void> {
-  const lineIds = new Set(lines.map((l) => l.accountId));
+/**
+ * Locks the accounts among `accountIds` mapped to AR (id order); nothing when none is. postJournal
+ * does this for its own lines. A transaction that posts several journals (the journal import, the
+ * system account remap) calls it once with the accounts of all of them before the first: an earlier
+ * journal holds its JV number (advisory lock, until commit) when a later one would lock AR.
+ */
+export async function lockArAccounts(tx: Tx, accountIds: Iterable<string>): Promise<void> {
+  const ids = new Set(accountIds);
+  if (ids.size === 0) return;
   const mappings = await tx.systemAccountMapping.findMany({ where: { role: 'AR' }, select: { accountId: true } });
-  await lockAccounts(tx, mappings.map((m) => m.accountId).filter((id) => lineIds.has(id)));
+  await lockAccounts(tx, mappings.map((m) => m.accountId).filter((id) => ids.has(id)));
 }
 
 export async function postJournal(tx: Tx, input: PostJournalInput): Promise<PostedJournal> {
@@ -102,7 +108,7 @@ export async function postJournal(tx: Tx, input: PostJournalInput): Promise<Post
   // takes generateDocumentNumber first and then updates balances, so the opposite order deadlocks.
   // AR is the exception: the Customer deposit apply and offset, invoice cancel and return cancel hold
   // the AR row when they take a JV number (step 8 §2.2), so a journal on AR locks it before the number.
-  if (input.entryNumber === undefined) await lockArLines(tx, lines);
+  if (input.entryNumber === undefined) await lockArAccounts(tx, lines.map((l) => l.accountId));
   const entryNumber = input.entryNumber ?? (await generateDocumentNumber(tx, 'JV', input.date, fiscalYear.id));
 
   const accounts = await assertPostableAccounts(tx, lines.map((l) => l.accountId), input.accountRule, {

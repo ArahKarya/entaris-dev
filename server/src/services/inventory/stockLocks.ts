@@ -74,6 +74,8 @@
  * - Any journal on AR that takes its own JV number (manual, import, recurring, the AR party opening):
  *   AR -> JV number -> the other accounts (services/ledger/postJournal.ts, PR-8.D1b), since the
  *   Customer deposit apply, invoice cancel and return cancel hold AR when they take a JV number.
+ *   A transaction that posts several journals (the journal import, the system account remap) takes
+ *   AR before its first JV number (lockArAccounts), since each number stays locked until commit.
  *
  * The rows are locked FOR NO KEY UPDATE, the lock a plain UPDATE of current_stock takes: stock
  * writers still exclude each other and the item master edit (FOR UPDATE), but a document line that
