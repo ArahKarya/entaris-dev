@@ -1620,6 +1620,11 @@ model CashBookDraftRow {
   journalEntryId String?       @map("journal_entry_id")
   postedAt       DateTime?     @map("posted_at")
   error          String?
+  // E7-R8: JV / Payment numbers already in the ledger for this cash account, day, amount and side.
+  // Posting refuses the row until a user confirms it (duplicate_ack_by has a FK to users in SQL only).
+  duplicateRef   String?       @map("duplicate_ref")
+  duplicateAckBy String?       @map("duplicate_ack_by")
+  duplicateAckAt DateTime?     @map("duplicate_ack_at") @db.Timestamptz(6)
 
   @@unique([draftId, idx])
   @@index([journalEntryId])
