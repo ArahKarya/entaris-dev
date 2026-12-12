@@ -8,9 +8,11 @@
  *
  * The one credit helper of the app. Sources today: a purchase return (services/purchaseReturnSubmit.ts,
  * through the services/vendorCredit.ts wrapper), a sales return (services/salesReturnSubmit.ts) and
- * the overpaid rest of a Receive / Pay (services/paymentSubmit.ts, PR-8.P4). Each source owns its
- * credit through its own marker: purchase_returns.vendor_deposit_id and
- * sales_returns.customer_deposit_id, written by the return after the create, or the credit's own
+ * the overpaid rest of a Receive / Pay (services/paymentSubmit.ts, PR-8.P4) and a price revision
+ * that lowers a purchase invoice by more than its outstanding (services/purchaseInvoiceRevise.ts,
+ * PR-8.P9). Each source owns its credit through its own marker: purchase_returns.vendor_deposit_id,
+ * sales_returns.customer_deposit_id and purchase_invoice_revisions.credit_payment_id, written by the
+ * document after the create, or the credit's own
  * payments.source_payment_id pointing at the Receive (Customer) or Pay (Supplier) it came from. Only a
  * Payment its source owns is a credit; a cash deposit never is.
  *
@@ -30,7 +32,7 @@ type Tx = Prisma.TransactionClient;
 
 /** Error code: a Supplier credit must be a positive amount (2 dp). */
 export const VENDOR_CREDIT_AMOUNT = 'VENDOR_CREDIT_AMOUNT';
-/** Error code: the Payment is not a Supplier credit (not a VendorDeposit owned by a purchase return). */
+/** Error code: the Payment is not a Supplier credit (not a VendorDeposit owned by a return, revision or Pay). */
 export const VENDOR_CREDIT_NOT_CREDIT = 'VENDOR_CREDIT_NOT_CREDIT';
 /** Error code: the Supplier credit is already released (its Payment is cancelled). */
 export const VENDOR_CREDIT_RELEASED = 'VENDOR_CREDIT_RELEASED';
@@ -52,19 +54,21 @@ export const CUSTOMER_CREDIT_REFUNDED = 'CUSTOMER_CREDIT_REFUNDED';
 export type CreditSide = 'VENDOR' | 'CUSTOMER';
 
 /**
- * What a credit comes from. A return links its credit on its own row after the create, so it needs
- * no id here; sources that mark the Payment itself add theirs: an overpaid Receive (Customer) or Pay
- * (Supplier) is stored as the credit's source_payment_id.
+ * What a credit comes from. A return or a price revision links its credit on its own row after the
+ * create, so it needs no id here; sources that mark the Payment itself add theirs: an overpaid
+ * Receive (Customer) or Pay (Supplier) is stored as the credit's source_payment_id.
  */
 export type CreditSource =
   | { kind: 'PurchaseReturn' }
   | { kind: 'SalesReturn' }
-  | { kind: 'Payment'; sourcePaymentId: string };
+  | { kind: 'Payment'; sourcePaymentId: string }
+  | { kind: 'PurchaseRevision' };
 
 const SOURCE_SIDES: Readonly<Record<CreditSource['kind'], readonly CreditSide[]>> = {
   PurchaseReturn: ['VENDOR'],
   SalesReturn: ['CUSTOMER'],
   Payment: ['VENDOR', 'CUSTOMER'],
+  PurchaseRevision: ['VENDOR'],
 };
 
 /** The payment type whose overpaid rest is a credit of the side. */
@@ -176,6 +180,7 @@ async function loadCredit(tx: Tx, paymentId: string, side: CreditSide) {
       id: true, paymentNumber: true, paymentType: true, partyId: true, amount: true, refundedAmount: true,
       status: true, journalEntryId: true,
       purchaseReturnCredit: { select: { id: true } },
+      purchaseRevisionCredit: { select: { id: true } },
       sourcePayment: { select: { paymentType: true } },
       depositApplications: { where: { isCancelled: false }, select: { id: true } },
       customerDepositApplications: { where: { isCancelled: false }, select: { id: true } },
@@ -183,7 +188,8 @@ async function loadCredit(tx: Tx, paymentId: string, side: CreditSide) {
   });
   const fromPayment = credit?.sourcePayment?.paymentType === SOURCE_PAYMENT_TYPE[side];
   const owned = !credit ? false : vendor(side)
-    ? credit.paymentType === 'VendorDeposit' && (credit.purchaseReturnCredit !== null || fromPayment)
+    ? credit.paymentType === 'VendorDeposit'
+      && (credit.purchaseReturnCredit !== null || credit.purchaseRevisionCredit !== null || fromPayment)
     : credit.paymentType === 'CustomerDeposit'
       && (fromPayment || (await tx.salesReturn.count({ where: { customerDepositId: credit.id } })) > 0);
   if (!credit || !owned || credit.journalEntryId !== null) {

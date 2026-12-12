@@ -84,6 +84,28 @@ export async function assertDepositNotFromPayment(tx: Prisma.TransactionClient, 
   }
 }
 
+/** Error code: the deposit is the Supplier credit of a downward price revision; a cancel of the invoice's settlement releases it. */
+export const DEPOSIT_CANCEL_PURCHASE_REVISION = 'DEPOSIT_FROM_PURCHASE_REVISION';
+
+/**
+ * Reject cancelling a supplier deposit that is the credit of a price revision (PR-8.P9,
+ * services/purchaseRevisionCredit.ts). It has no journal of its own (the revision journal debits
+ * Uang Muka Pembelian) and a negative allocation row on the invoice: cancelling the Pay or deposit
+ * application of that invoice releases it with its journal and row.
+ */
+export async function assertDepositNotFromRevision(tx: Prisma.TransactionClient, depositId: string) {
+  const revision = await tx.purchaseInvoiceRevision.findFirst({
+    where: { creditPaymentId: depositId },
+    select: { purchaseInvoice: { select: { invoiceNumber: true } } },
+  });
+  if (revision) {
+    throw new BusinessError(
+      `Uang muka ini adalah kredit Supplier dari revisi harga Invoice ${revision.purchaseInvoice.invoiceNumber}. Batalkan pembayaran atau alokasi uang muka Invoice tersebut; kredit yang belum dipakai ikut dilepas.`,
+      DEPOSIT_CANCEL_PURCHASE_REVISION,
+    );
+  }
+}
+
 /** Ledger narrations the deposit create paths have written, as `<prefix>: <paymentNumber>`. */
 const DEPOSIT_NARRATION_PREFIXES: Record<'CustomerDeposit' | 'VendorDeposit', string[]> = {
   CustomerDeposit: ['Uang Muka Pelanggan', 'Saldo Awal Uang Muka Pelanggan'],

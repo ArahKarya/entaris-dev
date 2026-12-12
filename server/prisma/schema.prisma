@@ -847,6 +847,10 @@ model PurchaseInvoiceRevision {
   user              User                          @relation(fields: [createdBy], references: [id])
   createdAt         DateTime                      @default(now()) @map("created_at")
   landedAllocations PurchaseLandedCostAllocation[]
+  /// The Supplier credit for the part of a decrease beyond the outstanding (PR-8.P9): a VendorDeposit
+  /// without a journal of its own, released when a cancel takes the over-settlement back. NO ACTION on delete.
+  creditPaymentId   String?                       @unique @map("credit_payment_id")
+  creditPayment     Payment?                      @relation("PurchaseRevisionCredit", fields: [creditPaymentId], references: [id], onDelete: NoAction)
 
   @@unique([purchaseInvoiceId, seq])
   @@map("purchase_invoice_revisions")
@@ -913,6 +917,8 @@ model Payment {
   customerDepositApplications CustomerDepositApplication[] @relation("CustomerDepositApplications")
   // The purchase return whose Supplier credit this VendorDeposit holds (services/vendorCredit.ts).
   purchaseReturnCredit        PurchaseReturn?              @relation("PurchaseReturnCredit")
+  // The price revision whose Supplier credit this VendorDeposit holds (PR-8.P9, services/purchaseRevisionCredit.ts).
+  purchaseRevisionCredit      PurchaseInvoiceRevision?     @relation("PurchaseRevisionCredit")
   /// The Payment this one derives from (plan step 8 §2.6), read by paymentType: a deposit refund ->
   /// its deposit (CHECK: required), a VendorRefund/CustomerRefund -> the payment it refunds, a
   /// VendorDeposit/CustomerDeposit overpayment credit -> its Pay/Receive. NO ACTION on delete.

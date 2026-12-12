@@ -16,6 +16,10 @@ import { systemAccounts } from '../services/systemAccounts';
 import { cancelDepositPaymentInTx } from '../services/depositCancel';
 import { cancelDepositRefundInTx, depositRefundSourceKey, listDepositRefunds } from '../services/depositRefundCancel';
 import { logger } from '../lib/logger';
+import {
+  lockRevisionCreditsInTx, planRevisionCreditReleaseInTx, releaseRevisionCreditsInTx, revisionCreditAccountIds,
+} from '../services/purchaseRevisionCredit';
+import { lockAccounts } from '../services/coa/accountStructure';
 import { parseListPaging, parseSort } from '../utils/listQuery';
 import {
   buildVendorDepositWhere,
@@ -341,23 +345,40 @@ router.post('/apply/:id/cancel', requireCap('doc.cancel'), async (req: AuthReque
       if (!application) throw new BusinessError('Aplikasi uang muka tidak ditemukan.');
       if (application.isCancelled) throw new BusinessError('Aplikasi sudah dibatalkan.');
       await claimCancel(tx.vendorDepositApplication, application.id, { isCancelled: true, cancelledAt: new Date() });
+      const trail = cancelTrail(req.user!.userId, body.reason);
 
       const applyAmount = new Decimal(application.appliedAmount.toString());
       const applyAmountNum = applyAmount.toNumber();
+
+      // A price revision of the invoice that made a Supplier credit (PR-8.P9): the credit is the
+      // over-settlement this cancel takes back. Its Payment (step 0), then the invoice (1a); an unused
+      // credit is released, a used one that the reopening would exceed refuses the cancel.
+      const reopen = new Map([[application.purchaseInvoiceId, applyAmount]]);
+      const revisionCredits = await lockRevisionCreditsInTx(tx, [application.purchaseInvoiceId]);
+      await tx.$queryRaw`SELECT id FROM purchase_invoices WHERE id = ${application.purchaseInvoiceId} FOR UPDATE`;
+      const creditReleases = await planRevisionCreditReleaseInTx(tx, revisionCredits, reopen);
+      if (creditReleases.length > 0) {
+        await lockAccounts(tx, [
+          ...(application.journalEntry?.items.map((it) => it.accountId) ?? []), ...(await revisionCreditAccountIds(tx, creditReleases)),
+        ]);
+      }
 
       // Void the application journal; rejected when its fiscal year (the apply date's) is closed,
       // or when it was already cancelled (the old Journal menu already reversed the deposit balance).
       // Legacy applications without a journal are checked against the apply date's year.
       if (application.journalEntry) {
-        await voidDepositApplicationJournalInTx(tx, application.journalEntry, cancelTrail(req.user!.userId, body.reason));
+        await voidDepositApplicationJournalInTx(tx, application.journalEntry, trail);
       } else {
         await assertPeriodOpen(tx, { date: application.appliedAt }, 'uang muka');
       }
+      const released = (await releaseRevisionCreditsInTx(tx, creditReleases, { userId: req.user!.userId, trail }))
+        .get(application.purchaseInvoiceId) ?? new Decimal(0);
 
-      // Restore invoice outstanding
-      const invoice = application.purchaseInvoice;
-      const newOutstanding = new Decimal(invoice.outstanding.toString()).plus(applyAmount);
-      const newStatus = newOutstanding.gte(new Decimal(invoice.grandTotal.toString())) ? 'Submitted' : 'PartiallyPaid';
+      // Restore invoice outstanding (read again under its lock), less a released revision credit
+      const invoice = await tx.purchaseInvoice.findUniqueOrThrow({ where: { id: application.purchaseInvoiceId } });
+      const newOutstanding = new Decimal(invoice.outstanding.toString()).plus(applyAmount).minus(released);
+      const newStatus = newOutstanding.lte(0.01) ? 'Paid'
+        : newOutstanding.gte(new Decimal(invoice.grandTotal.toString())) ? 'Submitted' : 'PartiallyPaid';
       await tx.purchaseInvoice.update({
         where: { id: invoice.id },
         data: { outstanding: newOutstanding.toNumber(), status: newStatus },

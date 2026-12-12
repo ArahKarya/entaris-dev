@@ -54,10 +54,12 @@
  *   credit, PR-8.P4) -> journal (cash, CUSTOMER_DEPOSIT in id order) -> allocations -> the credit,
  *   created, not locked (services/paymentSubmit.ts lockAndPlanAllocation).
  * - Receive / Pay cancel: the payment's cancel claim (0) -> its overpayment credits (0, children, id
- *   order: lockPaymentCreditsInTx, PR-8.P4) -> AR -> the sales invoices it settles in id order, or
- *   the purchase invoices it settles in id order (1a) -> journal void (accounts) -> allocation
- *   reversal and the party opening -> credit release (party) (routes/payments.ts,
- *   services/paymentAllocation.ts lockPaymentReversalInTx, PR-8.P3b).
+ *   order: lockPaymentCreditsInTx, PR-8.P4) -> the price revision credits of the purchase invoices
+ *   it settles (0, id order: lockRevisionCreditsInTx, PR-8.P9) -> AR -> the sales invoices it settles
+ *   in id order, or the purchase invoices it settles in id order (1a) -> journal void and revision
+ *   credit release journal (accounts, locked together in id order) -> allocation reversal and the
+ *   party opening -> credit release (party) (routes/payments.ts, services/paymentAllocation.ts
+ *   lockPaymentReversalInTx, PR-8.P3b).
  * - Customer refund: source payment (0) -> AR -> the sales invoices the source still settles, in id
  *   order -> PAY number -> journal (services/paymentSubmit.ts lockCustomerRefundSourceAndAr, PR-8.P3a,
  *   so it cannot cycle with a Receive on AR and the PAY number of the month).
@@ -73,8 +75,9 @@
  *   a FIFO offset locking every open invoice of the party dated on or before the offset first.
  * - Deposit apply / offset cancel: Customer deposit (0) -> AR -> SI -> application row and claim ->
  *   journal void (routes/customerDeposits.ts, PR-8.P4, so it cannot cycle with a Receive in deposit
- *   mode); Supplier not yet (PR-8.D1a): the application row, then its journal void, then the
- *   invoice; target deposit (0) -> AR -> SI, or
+ *   mode); Supplier not yet (PR-8.D1a): the application row and claim, then the price revision
+ *   credits of the invoice (0, PR-8.P9), the invoice (1a), its journal void and revision credit
+ *   release (accounts, together in id order); target deposit (0) -> AR -> SI, or
  *   PI (1a) -> application claim -> journal void.
  * - Deposit refund and its cancel: deposit (0) -> JV number -> accounts (PR-8.P4); not yet as a
  *   Payment (PR-8.D3a); target deposit (0) ->

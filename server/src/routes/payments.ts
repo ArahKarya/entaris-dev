@@ -18,6 +18,10 @@ import {
   allocationSideOfPayment, lockPaymentReversalInTx, netPaymentAllocationsInTx, reversePaymentAllocationInTx,
 } from '../services/paymentAllocation';
 import { netOfRefundRows, withAllocationInvoiceNumbers } from '../services/paymentAllocationDetail';
+import {
+  lockRevisionCreditsInTx, planRevisionCreditReleaseInTx, releaseRevisionCreditsInTx, revisionCreditAccountIds,
+} from '../services/purchaseRevisionCredit';
+import { lockAccounts } from '../services/coa/accountStructure';
 import { parseListPaging, parseSort } from '../utils/listQuery';
 import {
   buildCashLedgerFilter,
@@ -245,7 +249,17 @@ router.post('/:id/cancel', requireCap('doc.cancel'), async (req: AuthRequest, re
       // to an Invoice or refunded (cancel those first).
       const creditIds = await lockPaymentCreditsInTx(tx, payment.id);
       for (const creditId of creditIds) await assertDepositCreditReleasableInTx(tx, creditId, { side: creditSide });
-      await lockPaymentReversalInTx(tx, side, await netPaymentAllocationsInTx(tx, payment.id));
+      const net = await netPaymentAllocationsInTx(tx, payment.id);
+      // A Pay on a purchase invoice whose price revision made a Supplier credit (PR-8.P9): the credit
+      // is the over-settlement this cancel takes back. Its Payment is locked with the other payments
+      // (step 0), then the invoices (1a); an unused credit is released, a used one that the reopening
+      // would exceed refuses the cancel (PI_REVISION_CREDIT_ACTIVE).
+      const reopenPi = new Map(side === 'PAYABLE'
+        ? net.filter((a) => a.invoiceType === 'PurchaseInvoice' && a.amount.gt(0)).map((a) => [a.invoiceId, a.amount] as const)
+        : []);
+      const revisionCredits = await lockRevisionCreditsInTx(tx, [...reopenPi.keys()]);
+      await lockPaymentReversalInTx(tx, side, net);
+      const creditReleases = await planRevisionCreditReleaseInTx(tx, revisionCredits, reopenPi);
 
       // Void the payment's journal: its ledger entries are cancelled and account balances reversed
       // per journal line, so an AR/AP remap after posting cannot move the wrong account (P-11).
@@ -253,6 +267,10 @@ router.post('/:id/cancel', requireCap('doc.cancel'), async (req: AuthRequest, re
         where: payment.journalEntryId ? { id: payment.journalEntryId } : { entryNumber: `JV-${payment.paymentNumber}` },
         include: { items: true },
       });
+      // The void and the credit release journal lock their account rows together, in id order.
+      if (creditReleases.length > 0) {
+        await lockAccounts(tx, [...(journal?.items.map((it) => it.accountId) ?? []), ...(await revisionCreditAccountIds(tx, creditReleases))]);
+      }
       if (journal) {
         const voided = await cancelJournalsInTx(tx, [journal], { label: 'pembayaran', trail });
         if (voided.length === 0) {
@@ -273,7 +291,8 @@ router.post('/:id/cancel', requireCap('doc.cancel'), async (req: AuthRequest, re
       // the party's opening goes back into the same bucket (PR-5.13). After the journal void: the
       // AR/AP account rows are locked before the party row, the order payment submit and the opening
       // balance save use, so a concurrent one cannot deadlock (40P01).
-      await reversePaymentAllocationInTx(tx, payment.id, trail);
+      const creditReleased = await releaseRevisionCreditsInTx(tx, creditReleases, { userId: req.user!.userId, trail });
+      await reversePaymentAllocationInTx(tx, payment.id, trail, { creditReleased });
       for (const creditId of creditIds) await releaseDepositCreditInTx(tx, creditId, { side: creditSide, trail });
 
       // Recalc party outstanding from invoice data (source of truth)

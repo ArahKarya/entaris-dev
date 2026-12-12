@@ -10,8 +10,8 @@ import { claimCancel, type CancelTrail } from '../utils/cancelClaim';
 import { assertPeriodOpen, type PeriodGuardOptions } from '../utils/periodGuard';
 import { systemAccounts } from './systemAccounts';
 import {
-  assertDepositNotFromPayment, assertDepositNotFromPurchaseReturn, assertDepositNotFromSalesReturn, assertDepositNotRefunded,
-  findUnlinkedDepositJournal,
+  assertDepositNotFromPayment, assertDepositNotFromPurchaseReturn, assertDepositNotFromRevision, assertDepositNotFromSalesReturn,
+  assertDepositNotRefunded, findUnlinkedDepositJournal,
 } from './depositCancelGuard';
 
 type Tx = Prisma.TransactionClient;
@@ -73,7 +73,10 @@ export async function cancelDepositPaymentInTx(
   }
   assertDepositNotRefunded(deposit);
   if (side === 'CUSTOMER') await assertDepositNotFromSalesReturn(tx, deposit.id);
-  else await assertDepositNotFromPurchaseReturn(tx, deposit.id);
+  else {
+    await assertDepositNotFromPurchaseReturn(tx, deposit.id);
+    await assertDepositNotFromRevision(tx, deposit.id);
+  }
   await assertDepositNotFromPayment(tx, deposit.id);
 
   // The journal's year when there is one; legacy deposits without a journal use their own.

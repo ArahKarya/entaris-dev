@@ -14,14 +14,19 @@
 // not revised (PI_REVISE_LANDED_EXTERNAL, owner decision #16). Counter entry is the mapped AP account.
 // The journal JV-<invoice>-REV-<seq> goes through postJournal (keyed sourceKeys.purchaseRevision,
 // family of JV-<invoice>, so cancelling the invoice voids it with its Revaluation rows); the
-// revision is recorded in purchase_invoice_revisions. A decrease beyond the outstanding is refused
-// (REVISION_EXCEEDS_OUTSTANDING) until a full vendor credit exists (E5-PR3). An invoice with a purchase
+// revision is recorded in purchase_invoice_revisions. A decrease beyond the outstanding takes the
+// outstanding to 0 and the rest becomes a Supplier credit (PR-8.P9, owner decision #17): the journal
+// debits VENDOR_DEPOSIT with the Supplier for it, a VendorDeposit Payment without journal holds it
+// (createDepositCreditInTx, PAY number taken before the journal locks accounts), the revision owns it
+// (credit_payment_id), and a negative allocation row of the credit on the invoice keeps the active
+// rows at grand total minus outstanding (services/purchaseRevisionCredit.ts). An invoice with a purchase
 // return that is not cancelled is refused (PI_HAS_ACTIVE_RETURNS, services/purchaseReturnGuard.ts).
 
 import { Prisma } from '@prisma/client';
 import Decimal from 'decimal.js';
 import { BusinessError } from '../utils/errors';
 import { recalcPartyOutstanding } from '../utils/accountBalance';
+import { generateDocumentNumber } from '../utils/documentNumber';
 import { systemAccounts, mappedAccount } from '../services/systemAccounts';
 import { resolveJournalFiscalYear } from '../utils/periodGuard';
 import { logger } from '../lib/logger';
@@ -34,6 +39,8 @@ import { DOCUMENT_RULE, PURCHASE_LINE_RULE, assertPostableAccount } from './ledg
 import { postJournal } from './ledger/postJournal';
 import { assertPartySideLocked } from './ledger/partySides';
 import { setPurchaseInvoiceOutstandingInTx } from './purchaseInvoiceStatus';
+import { createDepositCreditInTx } from './depositCredit';
+import { recordRevisionCreditAllocationInTx } from './paymentAllocation';
 import { assertNoExternalLanded, landedAllocationRows, postLandedAllocations } from './purchaseLandedCost';
 import { activePurchaseReturnNumbers, assertNoActivePurchaseReturns } from './purchaseReturnGuard';
 import {
@@ -48,8 +55,6 @@ export { PI_REVISE_AMOUNT_DRIFT, PI_REVISE_LANDED_NO_RECEIPT, assertLandedLinesR
 
 type Tx = Prisma.TransactionClient;
 
-/** Error code (400): a decrease larger than what is still owed on the invoice (no vendor credit yet). */
-export const REVISION_EXCEEDS_OUTSTANDING = 'REVISION_EXCEEDS_OUTSTANDING';
 /** Error code (400): the revision computes another total than the preview the approver saw. */
 export const REVISION_PREVIEW_CHANGED = 'REVISION_PREVIEW_CHANGED';
 /** Error code (400): a queued revision from before the preview was stored; it must be sent again. */
@@ -96,6 +101,10 @@ export interface RevisionSummary {
   toStock: string;
   toVariance: string;
   toLineAccounts: string;
+  /** The part of a decrease beyond the outstanding that became a Supplier credit (PR-8.P9), 2 dp. */
+  toCredit: string;
+  /** PAY number of that credit; null without one. */
+  creditPaymentNumber: string | null;
   grandTotal: string;
   outstanding: string;
   /** The revised lines, old and new terms. */
@@ -224,13 +233,11 @@ export async function revisePurchaseInvoiceInTx(
       REVISION_PREVIEW_CHANGED,
     );
   }
+  // What the outstanding cannot absorb of a decrease becomes a Supplier credit (PR-8.P9).
   const outstanding = new Decimal(invoice.outstanding.toString());
-  if (totalDelta.isNegative() && totalDelta.neg().gt(outstanding)) {
-    throw new BusinessError(
-      `Revisi menurunkan Invoice ${invoice.invoiceNumber} sebesar Rp ${totalDelta.neg().toFixed(2)}, melebihi sisa hutangnya Rp ${outstanding.toFixed(2)}. Revisi turun dibatasi sisa hutang sampai fitur kredit Supplier tersedia.`,
-      REVISION_EXCEEDS_OUTSTANDING,
-    );
-  }
+  const toCredit = totalDelta.isNegative() && totalDelta.neg().gt(outstanding)
+    ? totalDelta.neg().minus(outstanding).toDecimalPlaces(2)
+    : new Decimal(0);
 
   // Dated now, in the fiscal year of that date (not the invoice's): a PI from a closed year can still
   // be revised, its correction lands in the open year (owner decision #14).
@@ -291,7 +298,11 @@ export async function revisePurchaseInvoiceInTx(
       ...none(), toStock: l.inventory, toVariance: l.variance, revaluationId: l.revaluation?.movement.id ?? null, qtyBasis: new Decimal(group.lines[n].qtyBasis),
     }));
   }
-  add(apAccount.id, totalDelta.neg());
+  add(apAccount.id, totalDelta.neg().minus(toCredit));
+  const creditAccount = toCredit.gt(0) ? await mappedAccount(tx, 'VENDOR_DEPOSIT') : null;
+  if (creditAccount) add(creditAccount.id, toCredit);
+  // Lock order step 3: the credit's PAY number before the journal locks account rows.
+  const creditNumber = creditAccount ? await generateDocumentNumber(tx, 'PAY', now, journalFy.id) : null;
 
   const seq = ((await tx.purchaseInvoiceRevision.aggregate({ where: { purchaseInvoiceId: invoice.id }, _max: { seq: true } }))._max.seq ?? 0) + 1;
   const description = `Revisi harga ${invoice.invoiceNumber}`;
@@ -299,7 +310,7 @@ export async function revisePurchaseInvoiceInTx(
     accountId,
     debit: v.gt(0) ? v.toDecimalPlaces(2).toString() : '0',
     credit: v.lt(0) ? v.neg().toDecimalPlaces(2).toString() : '0',
-    partyId: accountId === apAccount.id ? invoice.partyId : null,
+    partyId: accountId === apAccount.id || accountId === creditAccount?.id ? invoice.partyId : null,
     description,
   }));
   // Two changes that cancel out on every account (e.g. +x and −x on one item fully in stock) leave
@@ -326,7 +337,7 @@ export async function revisePurchaseInvoiceInTx(
       },
     });
   }
-  const balance = await setPurchaseInvoiceOutstandingInTx(tx, invoice.id, { delta: totalDelta, grandTotalDelta: totalDelta });
+  const balance = await setPurchaseInvoiceOutstandingInTx(tx, invoice.id, { delta: totalDelta.plus(toCredit), grandTotalDelta: totalDelta });
   await tx.purchaseInvoice.update({
     where: { id: invoice.id },
     data: {
@@ -336,14 +347,23 @@ export async function revisePurchaseInvoiceInTx(
   });
   await assertPartySideLocked(tx, invoice.partyId, 'PAYABLE');
   await recalcPartyOutstanding(tx, invoice.partyId);
+  const credit = creditNumber ? await createDepositCreditInTx(tx, {
+    side: 'VENDOR', source: { kind: 'PurchaseRevision' }, partyId: invoice.partyId, amount: toCredit, date: now,
+    fiscalYearId: journalFy.id, referenceNo: invoice.invoiceNumber, paymentNumber: creditNumber, userId,
+    notes: `Kredit Supplier dari revisi harga ${invoice.invoiceNumber} (${entryNumber}): ${reason}`,
+  }) : null;
 
   const snapshot = await revisionSnapshot(tx, plan.lines, postings, movementOf);
   const record = await tx.purchaseInvoiceRevision.create({
     data: {
       purchaseInvoiceId: invoice.id, seq, journalEntryId: journal?.id ?? null, reason, totalDelta: totalDelta.toNumber(),
       lines: snapshot as unknown as Prisma.InputJsonValue, status: 'Active', isLegacy: false, createdBy: userId,
+      creditPaymentId: credit?.id ?? null,
     },
   });
+  if (credit) {
+    await recordRevisionCreditAllocationInTx(tx, { creditPaymentId: credit.id, invoiceId: invoice.id, amount: toCredit, allocationDate: now });
+  }
   // The change of the landed-cost spread, per revised landed line and STT line, with the
   // Revaluation of this revision that carried the STT line's delta (E5-R14).
   if (plan.landed) {
@@ -363,6 +383,7 @@ export async function revisePurchaseInvoiceInTx(
     seq, entryNumber, totalDelta: totalDelta.toFixed(2),
     toStock: sum((p) => p.toStock).toFixed(2), toVariance: sum((p) => p.toVariance).toFixed(2),
     toLineAccounts: sum((p) => p.toLineAccount).toFixed(2),
+    toCredit: toCredit.toFixed(2), creditPaymentNumber: credit?.paymentNumber ?? null,
     grandTotal: balance.grandTotal.toFixed(2), outstanding: balance.outstanding.toFixed(2),
     lines: plan.lines.filter((p) => p.revised).map((p) => ({
       itemId: p.line.id, itemName: p.line.itemName, old: termsView(p.old), new: termsView(p.next), delta: p.delta.toFixed(2),
