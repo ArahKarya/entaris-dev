@@ -61,8 +61,9 @@
  *   PI (1a) -> application claim -> journal void.
  * - Deposit refund and its cancel: not yet (PR-8.D3a, refund as a Payment); target deposit (0) ->
  *   [cancel: the refund Payment (0, child)] -> number -> accounts.
- * - Sales return submit: AR -> SI -> items -> numbers -> accounts; its Customer credit is created
- *   (services/depositCredit.ts), not locked.
+ * - Sales return submit: AR -> SI -> items -> numbers -> accounts; the money received on the invoice
+ *   (allocations, Uang Muka applications) is read after AR -> SI (services/salesReturnPlan.ts, PR-8.R2);
+ *   its Customer credit is created (services/depositCredit.ts), not locked.
  * - Sales return cancel: not yet (PR-8.D4): AR + SI, then its credit Payment near the end; target its
  *   credit payment (0) -> AR -> SI -> claim -> items -> accounts.
  * - Sales invoice submit: delivery notes in id order -> SI number -> accounts. Sales invoice cancel:

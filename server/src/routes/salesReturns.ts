@@ -6,6 +6,7 @@ import { CancelReasonSchema, CreateSalesReturnSchema } from '../utils/schemas';
 import { cancelTrail } from '../utils/cancelClaim';
 import { handleRouteError } from '../utils/errors';
 import { estimateSalesReturnAmount, submitSalesReturnInTx } from '../services/salesReturnSubmit';
+import { planSalesReturnInTx, salesReturnPreviewBody } from '../services/salesReturnPlan';
 import { cancelSalesReturnInTx } from '../services/salesReturnCancel';
 import { negativeStockBypassDenied, negativeStockForbiddenBody } from '../utils/negativeStockGate';
 import { needsApproval, queueApproval, approvalsLink } from '../services/approvalGate';
@@ -155,7 +156,7 @@ router.post('/', async (req: AuthRequest, res) => {
         queueApproval(tx, {
           documentType: 'SalesReturn',
           payload: req.body,
-          // Shown to the approver; the posted value is recomputed from the invoice at approval.
+          // Shown to the approver: the preview's total; the posted value is recomputed at approval.
           amount: await estimateSalesReturnAmount(tx, body),
           requestedBy: req.user!.userId,
           label: 'Retur Penjualan (menunggu approval)',
@@ -180,6 +181,19 @@ router.post('/', async (req: AuthRequest, res) => {
     return res.status(201).json(result);
   } catch (error: any) {
     return handleRouteError(res, error, 'POST /sales-returns', 'Gagal menyimpan retur penjualan.');
+  }
+});
+
+// POST /api/sales-returns/preview: the values a return would post now (E4-R5), nothing saved.
+// Same body and refusals as POST /; the values of a return queued for approval come from the same plan.
+router.post('/preview', async (req: AuthRequest, res) => {
+  const body = validateBody(CreateSalesReturnSchema, req.body, res);
+  if (!body) return;
+  try {
+    const plan = await prisma.$transaction((tx) => planSalesReturnInTx(tx, body, { lock: false }));
+    return res.json(salesReturnPreviewBody(plan));
+  } catch (error: unknown) {
+    return handleRouteError(res, error, 'POST /sales-returns/preview', 'Gagal menghitung pratinjau retur penjualan.');
   }
 });
 

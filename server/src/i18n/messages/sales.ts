@@ -204,6 +204,9 @@ export const SALES_MESSAGES: MessageDictionary = {
   "Surat jalan resmi tidak ditemukan.": "Official delivery order not found.",
   "Surat jalan resmi {0} tidak aktif (status {1}).": "Official delivery order {0} is inactive (status {1}).",
   "Status surat jalan sementara tidak dikenal.": "Unknown temporary delivery note status.",
+  // sales return values (E4-R5/R6): services/salesReturnPlan.ts
+  "Nilai retur Rp {0} melebihi sisa tagihan Invoice {1} (Rp {2}) ditambah uang yang sudah diterima dan belum dikembalikan (Rp {3}). Kurangi qty retur atau minta akuntan memeriksa Invoice ini.": "The return value Rp {0} exceeds the outstanding amount of invoice {1} (Rp {2}) plus the money received and not yet given back (Rp {3}). Lower the return quantity or ask an accountant to check this invoice.",
+  "Gagal menghitung pratinjau retur penjualan.": "Failed to compute the sales return preview.",
   // invoice status (E4-R1)
   "Invoice {0} berstatus {1}, sisa tagihannya tidak bisa diubah.": "Invoice {0} is {1}; its outstanding amount cannot be changed.",
   "Sisa tagihan Invoice {0} akan menjadi Rp {1}, di luar rentang Rp 0 sampai Rp {2}. Periksa data Invoice ini.": "The outstanding amount of invoice {0} would become Rp {1}, outside the range Rp 0 to Rp {2}. Check this invoice's data.",

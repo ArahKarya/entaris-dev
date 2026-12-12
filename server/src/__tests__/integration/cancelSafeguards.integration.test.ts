@@ -471,8 +471,8 @@ d('deposit created by a sales return', () => {
         { date: `${Y}-06-01`, partyId: customer.id, items: [{ itemName: 'Jasa uji retur', itemType: 'service', quantity: 1, rate: 1_000_000 }] } as any,
         userId,
       );
-      // Already paid, so the whole return becomes customer credit.
-      await tx.salesInvoice.update({ where: { id: invoice.id }, data: { outstanding: 0 } });
+      // Already paid, so the whole return becomes customer credit (capped by the money received, E4-R5).
+      await submitPaymentInTx(tx, { date: `${Y}-06-05`, partyId: customer.id, paymentType: 'Receive', accountId: cashAccountId, amount: 1_000_000 }, userId);
       const line = await tx.salesInvoiceItem.findFirstOrThrow({ where: { salesInvoiceId: invoice.id } });
       const ret = await submitSalesReturnInTx(
         tx,

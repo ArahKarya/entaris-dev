@@ -3,95 +3,50 @@ import Decimal from 'decimal.js';
 import { BusinessError } from '../utils/errors';
 import { updateAccountBalance, recalcPartyOutstanding } from '../utils/accountBalance';
 import { generateDocumentNumber } from '../utils/documentNumber';
-import { getOpenFiscalYear } from '../utils/fiscalYear';
 import { systemAccounts } from './systemAccounts';
 import { cogsAccountFor, salesReturnAccount } from './ledger/systemRoleAccounts';
 import { logger } from '../lib/logger';
-import { lockArThenSalesInvoiceInTx, setSalesInvoiceOutstandingInTx } from './salesInvoiceStatus';
+import { setSalesInvoiceOutstandingInTx } from './salesInvoiceStatus';
 import { lockInventoryRows } from './inventory/stockLocks';
 import { createDepositCreditInTx } from './depositCredit';
 import { postInbound } from './inventory/inventoryLedger';
 import { inventoryAccountFor } from './inventory/itemAccount';
-import { UNIT_COST_DP, VALUE_DP } from './inventory/inventoryValueMath';
-import { returnLineAmount, returnLineValue, returnTotal, type ReturnedFromDelivery } from './salesReturnLines';
-import { allocateLargestRemainder } from './salesInvoiceMath';
+import { planSalesReturnInTx, type SubmitSalesReturnInput } from './salesReturnPlan';
+
+export { SALES_RETURN_DUPLICATE_LINE, type SubmitSalesReturnInput } from './salesReturnPlan';
 
 type Tx = Prisma.TransactionClient;
 
-/** Error code (400): a return request lists the same invoice line twice. */
-export const SALES_RETURN_DUPLICATE_LINE = 'SALES_RETURN_DUPLICATE_LINE';
-
-// Mirrors CreateSalesReturnSchema (already Zod-validated at the route).
-export interface SubmitSalesReturnInput {
-  salesInvoiceId: string;
-  date: string;
-  items: Array<{
-    salesInvoiceItemId: string;
-    quantity: number;
-    restock?: boolean;
-    warehouseId?: string | null;
-  }>;
-  reason?: string | null;
-  notes?: string | null;
-}
-
-/** Σ quantity and value_delta of the active restocked returns of each invoice line. */
-async function returnedFromDelivery(tx: Tx, invoiceItemIds: string[]): Promise<Map<string, ReturnedFromDelivery>> {
-  const prior = await tx.salesReturnItem.findMany({
-    where: {
-      salesInvoiceItemId: { in: invoiceItemIds }, restock: true, stockMovementId: { not: null },
-      salesReturn: { status: { not: 'Cancelled' } },
-    },
-    select: { salesInvoiceItemId: true, stockMovementId: true },
-  });
-  const movements = await tx.stockMovement.findMany({
-    where: { id: { in: prior.map((p) => p.stockMovementId!) }, isCancelled: false },
-    select: { id: true, quantity: true, valueDelta: true },
-  });
-  const byId = new Map(movements.map((m) => [m.id, m]));
-  const out = new Map<string, ReturnedFromDelivery>();
-  for (const p of prior) {
-    const m = byId.get(p.stockMovementId!);
-    if (!m) continue;
-    const sum = out.get(p.salesInvoiceItemId) ?? { quantity: new Decimal(0), value: new Decimal(0) };
-    out.set(p.salesInvoiceItemId, {
-      quantity: sum.quantity.plus(m.quantity.toString()), value: sum.value.plus(m.valueDelta.toString()),
-    });
-  }
-  return out;
-}
-
 /**
- * Value a return would have when posted, priced from the invoice lines like submitSalesReturnInTx.
- * Used to show the amount of a return that waits for approval; unknown lines count as zero.
+ * Value of a return queued for approval: the total the submit would post now (planSalesReturnInTx,
+ * the preview's numbers), so the approver sees the posted amount. A return the submit would refuse
+ * is refused here too.
  */
 export async function estimateSalesReturnAmount(
   tx: Prisma.TransactionClient,
-  body: Pick<SubmitSalesReturnInput, 'salesInvoiceId' | 'items'>,
+  body: SubmitSalesReturnInput,
 ): Promise<number> {
-  const ids = body.items.map((l) => l.salesInvoiceItemId);
-  const src = await tx.salesInvoiceItem.findMany({
-    where: { id: { in: ids }, salesInvoiceId: body.salesInvoiceId },
-    select: { id: true, rate: true, discount: true, taxPct: true },
-  });
-  const byId = new Map(src.map((s) => [s.id, s]));
-  const total = returnTotal(
-    body.items.flatMap((l) => {
-      const s = byId.get(l.salesInvoiceItemId);
-      return s ? [{ amount: returnLineAmount(l.quantity, Number(s.rate), Number(s.discount)), taxPct: Number(s.taxPct) }] : [];
-    }),
-  );
-  // Display only: an absurd quantity must not block queueing (approval validates and rejects it).
-  return Number.isFinite(total) && total >= 0 && total < 1e15 ? total : 0;
+  return (await planSalesReturnInTx(tx, body, { lock: false })).totalReturn.toNumber();
+}
+
+/** The PPh 23 account the invoice debits (services/salesInvoiceSubmit.ts), found the same way. */
+async function pphAccountId(tx: Tx): Promise<string> {
+  const account = await tx.account.findFirst({ where: { accountNumber: '1.5.4' } });
+  if (!account) {
+    throw new BusinessError('Akun "1.5.4 PPh 23 Penjualan" tidak ditemukan di bagan akun; PPh penjualan tidak bisa dijurnal.');
+  }
+  return account.id;
 }
 
 /**
- * Submit a sales return (credit note) against one sales invoice.
+ * Submit a sales return (credit note) against one sales invoice, with the values of
+ * planSalesReturnInTx (services/salesReturnPlan.ts, E4-R5/E4-R6).
  *
  * Posts, inside the caller's $transaction:
- *   - main JE (JV-RN-...): DR 4.3 Retur Penjualan (subtotal) + DR PPN Keluaran
- *     (tax) / CR Piutang (porsi yang mengurangi outstanding) + CR Uang Muka
- *     Pelanggan (sisa → kredit pelanggan)
+ *   - main JE (JV-RN-...): DR Retur Penjualan (DPP neto: amount less the potongan share plus the
+ *     biaya lain share) + DR PPN Keluaran (the invoice PPN share) / CR Piutang (the part that lowers
+ *     the outstanding) + CR 1.5.4 PPh 23 (the invoice PPh share, mirrored) + CR Uang Muka Pelanggan
+ *     (the rest, never more than the money received on the invoice)
  *   - for restock lines: an In through the value ledger (referenceType 'SalesReturn'), which
  *     blends into the average (E3-R7), and a COGS-reversal JE (JV-COGS-RN-...): DR Persediaan /
  *     CR HPP of the same value (returnLineValue)
@@ -103,52 +58,16 @@ export async function submitSalesReturnInTx(
   body: SubmitSalesReturnInput,
   userId: string,
 ) {
-  const parsedDate = new Date(body.date);
-  if (isNaN(parsedDate.getTime())) throw new BusinessError('Format tanggal tidak valid.');
-  const fiscalYear = await getOpenFiscalYear(tx, parsedDate);
-
-  // Row lock before reading: the AR split below uses the current outstanding, and a concurrent
-  // invoice cancel either finishes first (this return then sees Cancelled) or waits for this one
-  // (and then sees an active return). AR row first, like payment submit, so the two cannot deadlock.
-  await lockArThenSalesInvoiceInTx(tx, body.salesInvoiceId);
-  const invoice = await tx.salesInvoice.findUnique({
-    where: { id: body.salesInvoiceId },
-    include: {
-      customer: true,
-      items: {
-        include: {
-          deliveryOrderItem: { include: { stockMovement: true } },
-          inventoryItem: { select: { id: true, name: true, accountId: true, averageCost: true, isActive: true } },
-        },
-      },
-    },
-  });
-  if (!invoice) throw new BusinessError('Invoice penjualan tidak ditemukan.');
-  if (invoice.status === 'Cancelled') throw new BusinessError('Invoice sudah dibatalkan, tidak bisa diretur.');
-  if (invoice.status === 'Draft') throw new BusinessError('Invoice masih draft, belum bisa diretur.');
-
-  // One return line per invoice line: the qty guard and the value cap below read earlier returns
-  // per invoice line, and each return item is linked to its own In by invoice line.
-  const seenLines = new Set<string>();
-  for (const line of body.items) {
-    if (seenLines.has(line.salesInvoiceItemId)) {
-      throw new BusinessError('Satu baris invoice hanya boleh muncul sekali dalam satu retur.', SALES_RETURN_DUPLICATE_LINE);
-    }
-    seenLines.add(line.salesInvoiceItemId);
+  // AR row and invoice locked inside the plan, before its reads (stockLocks.ts step 1).
+  const plan = await planSalesReturnInTx(tx, body, { lock: true });
+  const { date: parsedDate, invoice, lines: resolved } = plan;
+  const fiscalYear = { id: plan.fiscalYearId };
+  if (plan.residual.gt(0)) {
+    logger.warn(
+      { invoice: invoice.invoiceNumber, residual: plan.residual.toFixed(2) },
+      'Sales return leaves invoice potongan/PPh untaken (earlier returns posted before E4-R5 took none)',
+    );
   }
-
-  // Already-returned quantity per invoice line (non-cancelled returns) — guard.
-  const priorReturns = await tx.salesReturnItem.groupBy({
-    by: ['salesInvoiceItemId'],
-    where: {
-      salesInvoiceItemId: { in: invoice.items.map((i) => i.id) },
-      salesReturn: { status: { not: 'Cancelled' } },
-    },
-    _sum: { quantity: true },
-  });
-  const returnedMap = new Map<string, number>(
-    priorReturns.map((r) => [r.salesInvoiceItemId, Number(r._sum.quantity ?? 0)]),
-  );
 
   // System / contra accounts.
   const arAccount = await systemAccounts.getAccount('AR');
@@ -156,103 +75,15 @@ export async function submitSalesReturnInTx(
   const cogsAccount = await cogsAccountFor(tx);
   const returAccount = await salesReturnAccount(tx);
 
-  // Resolve & validate each return line
-  const resolved: Array<{
-    salesInvoiceItemId: string;
-    inventoryItemId: string | null;
-    warehouseId: string | null;
-    accountId: string;
-    itemName: string;
-    quantity: number;
-    unit: string;
-    rate: number;
-    discount: number;
-    amount: number;
-    taxPct: number;
-    restock: boolean;
-    unitCostLoaded: number | null;
-    /** What the restock puts into the book and the COGS reversal debits to inventory (2 dp). */
-    value: Decimal;
-  }> = [];
-  const returned = await returnedFromDelivery(tx, invoice.items.map((i) => i.id));
-
-  for (const line of body.items) {
-    const src = invoice.items.find((i) => i.id === line.salesInvoiceItemId);
-    if (!src) {
-      throw new BusinessError(`Baris invoice tidak ditemukan (id=${line.salesInvoiceItemId}).`);
-    }
-    const alreadyReturned = returnedMap.get(src.id) ?? 0;
-    const remaining = new Decimal(src.quantity.toString()).minus(alreadyReturned).toNumber();
-    if (line.quantity > remaining + 1e-9) {
-      throw new BusinessError(
-        `Qty retur "${src.itemName}" (${line.quantity}) melebihi sisa yang bisa diretur (${remaining}).`,
-      );
-    }
-
-    const discount = Number(src.discount);
-    const rate = Number(src.rate);
-    const amount = returnLineAmount(line.quantity, rate, discount);
-
-    const restock = line.restock !== false && !!src.inventoryItemId;
-
-    // Value of the line: its share of the value the delivery note's Out took out of the book (the
-    // invoice's COGS), capped by what earlier restocked returns left of it. A line billed without
-    // a note (legacy direct sale) falls back to its loaded cost, then the current average. Only a
-    // restocked line posts it (and counts against the cap); a damaged one keeps it for display.
-    const delivery = src.deliveryOrderItem?.stockMovement;
-    let value = new Decimal(0);
-    if (delivery) {
-      if (!delivery.isCancelled) {
-        const prior = returned.get(src.id) ?? { quantity: new Decimal(0), value: new Decimal(0) };
-        value = returnLineValue(line.quantity, { quantity: delivery.quantity.toString(), value: new Decimal(delivery.valueDelta.toString()).negated() }, prior);
-      }
-    } else if (src.inventoryItemId) {
-      const legacyCost = src.unitCostLoaded != null ? new Decimal(src.unitCostLoaded.toString()) : Decimal.max(0, src.inventoryItem?.averageCost.toString() ?? 0);
-      value = legacyCost.times(line.quantity).toDecimalPlaces(VALUE_DP);
-    }
-    const warehouseId = line.warehouseId || src.warehouseId || delivery?.warehouseId || null;
-    if (restock && !warehouseId) throw new BusinessError(`Gudang retur untuk '${src.itemName}' wajib dipilih.`);
-
-    resolved.push({
-      salesInvoiceItemId: src.id,
-      inventoryItemId: src.inventoryItemId,
-      warehouseId,
-      accountId: src.accountId,
-      itemName: src.itemName,
-      quantity: line.quantity,
-      unit: src.unit,
-      rate,
-      discount,
-      amount,
-      taxPct: Number(src.taxPct),
-      restock,
-      unitCostLoaded: src.inventoryItemId && line.quantity > 0 ? value.div(line.quantity).toDecimalPlaces(UNIT_COST_DP).toNumber() : null,
-      value,
-    });
-  }
-
-  // Totals
-  const subtotal = resolved.reduce((s, r) => s.plus(new Decimal(r.amount)), new Decimal(0));
-  const taxAmount = resolved
-    .reduce((s, r) => s.plus(new Decimal(r.amount).mul(new Decimal(r.taxPct).div(100))), new Decimal(0))
-    .toDecimalPlaces(2, Decimal.ROUND_HALF_UP);
-  // Net values per line (E4-R5) as this submit still posts them: no header discount, other charges
-  // or PPh yet (PR-8.R2), the PPN rounded once in the header split over the lines.
-  const taxShares = allocateLargestRemainder(taxAmount, resolved.map((r) => new Decimal(r.amount).times(r.taxPct)));
-  const totalReturn = new Decimal(returnTotal(resolved));
-  const totalReturnNum = totalReturn.toNumber();
-  // Retur qty-only (rate 0, mis. barang titipan pelanggan) valid selama minimal 1
-  // baris punya qty>0 — hanya mengembalikan stok fisik, tanpa nilai piutang/kredit.
-  const hasReturnedQty = resolved.some((r) => r.quantity > 0);
-  if (totalReturnNum < 0) throw new BusinessError('Nilai retur tidak boleh negatif.');
-  if (totalReturnNum === 0 && !hasReturnedQty) throw new BusinessError('Pilih minimal satu baris dengan qty > 0.');
-
-  // AR vs credit split
-  const outstanding = new Decimal(invoice.outstanding.toString());
-  const arReduce = Decimal.min(totalReturn, outstanding).toDecimalPlaces(2);
+  const subtotal = plan.subtotal;
+  const taxAmount = plan.taxAmount;
+  const totalReturnNum = plan.totalReturn.toNumber();
+  const arReduce = plan.arReduce;
   const arReduceNum = arReduce.toNumber();
-  const creditPortion = totalReturn.minus(arReduce).toDecimalPlaces(2);
+  const creditPortion = plan.credit;
   const creditPortionNum = creditPortion.toNumber();
+  const pphAmountNum = plan.pphAmount.toNumber();
+  const pphAccount = pphAmountNum > 0 ? await pphAccountId(tx) : null;
 
   // Lock the restocked items (and their rows at the return warehouses) before the RN number and
   // the journal's account locks (lock order in services/inventory/stockLocks.ts).
@@ -270,8 +101,9 @@ export async function submitSalesReturnInTx(
       partyId: invoice.partyId,
       salesInvoiceId: invoice.id,
       status: 'Submitted',
-      subtotal: subtotal.toDecimalPlaces(2).toNumber(),
+      subtotal: subtotal.toNumber(),
       taxAmount: taxAmount.toNumber(),
+      pphAmount: pphAmountNum,
       totalReturn: totalReturnNum,
       arReducedAmount: arReduceNum,
       creditCreatedAmount: creditPortionNum,
@@ -281,7 +113,7 @@ export async function submitSalesReturnInTx(
       createdBy: userId,
       submittedAt: new Date(),
       items: {
-        create: resolved.map((r, i) => ({
+        create: resolved.map((r) => ({
           salesInvoiceItemId: r.salesInvoiceItemId,
           inventoryItemId: r.inventoryItemId,
           warehouseId: r.warehouseId,
@@ -291,12 +123,12 @@ export async function submitSalesReturnInTx(
           unit: r.unit,
           rate: r.rate,
           discount: r.discount,
-          amount: r.amount,
+          amount: r.amount.toNumber(),
           taxPct: r.taxPct,
-          adjustmentShare: 0,
-          netAmount: r.amount,
-          taxAmount: taxShares[i]!.toNumber(),
-          pphAmount: 0,
+          adjustmentShare: r.adjustmentShare.toNumber(),
+          netAmount: r.netAmount.toNumber(),
+          taxAmount: r.taxAmount.toNumber(),
+          pphAmount: r.pphAmount.toNumber(),
           restock: r.restock,
           unitCostLoaded: r.unitCostLoaded,
         })),
@@ -307,7 +139,7 @@ export async function submitSalesReturnInTx(
 
   // Main reversal JE (JV-RN-...)
   const jeItems: Array<{ accountId: string; debit: number; credit: number; description: string; partyId?: string }> = [
-    { accountId: returAccount.id, debit: subtotal.toDecimalPlaces(2).toNumber(), credit: 0, description: `Retur Penjualan: ${returnNumber}` },
+    { accountId: returAccount.id, debit: subtotal.toNumber(), credit: 0, description: `Retur Penjualan: ${returnNumber}` },
   ];
   const taxAmountNum = taxAmount.toNumber();
   if (taxAmountNum > 0) {
@@ -316,6 +148,9 @@ export async function submitSalesReturnInTx(
   }
   if (arReduceNum > 0) {
     jeItems.push({ accountId: arAccount.id, partyId: invoice.partyId, debit: 0, credit: arReduceNum, description: `Pengurang Piutang (retur): ${returnNumber}` });
+  }
+  if (pphAccount) {
+    jeItems.push({ accountId: pphAccount, debit: 0, credit: pphAmountNum, description: `PPh Penjualan (retur): ${returnNumber}` });
   }
   if (creditPortionNum > 0) {
     jeItems.push({ accountId: customerDepositAccount.id, partyId: invoice.partyId, debit: 0, credit: creditPortionNum, description: `Kredit pelanggan dari retur: ${returnNumber}` });
@@ -326,7 +161,7 @@ export async function submitSalesReturnInTx(
     data: {
       entryNumber: jvNumber,
       date: parsedDate,
-      narration: `Retur Penjualan: ${returnNumber} - ${invoice.customer.name}`,
+      narration: `Retur Penjualan: ${returnNumber} - ${invoice.customerName}`,
       status: 'Submitted',
       fiscalYearId: fiscalYear.id,
       createdBy: userId,
@@ -374,8 +209,7 @@ export async function submitSalesReturnInTx(
   for (const r of resolved) {
     if (!r.restock || !r.inventoryItemId) continue;
     const ri = returnItemByInvLine.get(r.salesInvoiceItemId);
-    const invItem = invoice.items.find((i) => i.id === r.salesInvoiceItemId)!.inventoryItem;
-    const acctId = invItem ? await inventoryAccountFor(tx, invItem) : null;
+    const acctId = await inventoryAccountFor(tx, { accountId: r.itemAccountId });
     if (!acctId) throw new BusinessError('Akun Persediaan belum dipetakan di Akun Sistem.');
 
     // In through the value ledger at the line's value: it blends into the average (E3-R7), and the
@@ -425,7 +259,7 @@ export async function submitSalesReturnInTx(
       data: {
         entryNumber: cogsJv,
         date: parsedDate,
-        narration: `Balik HPP Retur Penjualan: ${returnNumber} - ${invoice.customer.name}`,
+        narration: `Balik HPP Retur Penjualan: ${returnNumber} - ${invoice.customerName}`,
         status: 'Submitted',
         fiscalYearId: fiscalYear.id,
         createdBy: userId,
