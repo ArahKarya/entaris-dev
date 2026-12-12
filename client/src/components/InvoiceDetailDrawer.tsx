@@ -11,7 +11,7 @@ import { Button, buttonVariants } from '@/components/ui/button';
 import { Sheet, SheetBody, SheetContent, SheetDescription, SheetFooter, SheetHeader, SheetTitle } from '@/components/ui/sheet';
 import { Textarea } from '@/components/ui/textarea';
 import { ConfirmDialog, LoadingState } from '@/components/shared';
-import { cap } from '@/lib/permissions';
+import { can, cap } from '@/lib/permissions';
 import { useCompanyPDF } from '../lib/pdf/useCompanyPDF';
 import { mergeInvoicePdfWithAttachments } from '../lib/pdf/mergePdfWithAttachments';
 import type { AttachmentRef } from '../lib/pdf/mergePdfWithAttachments';
@@ -37,6 +37,8 @@ import { InvoicePaymentTimeline, type PaymentTimelineEntry } from './invoice-det
 import { InvoiceRevisePriceDialog } from './invoice-detail/InvoiceRevisePriceDialog';
 import { InvoiceRevisionHistory } from './invoice-detail/InvoiceRevisionHistory';
 import { InvoiceLandedAllocations } from './invoice-detail/InvoiceLandedAllocations';
+import { InvoiceArAdjustments } from './invoice-detail/InvoiceArAdjustments';
+import { useArAdjustments } from './invoice-detail/useArAdjustments';
 import { useInvoiceRevise } from './invoice-detail/useInvoiceRevise';
 
 interface Props {
@@ -137,6 +139,8 @@ const InvoiceDetailDrawer: React.FC<Props> = ({ type, invoiceId, onClose, onEdit
     },
     onError: (err: any) => toast.error(err.response?.data?.error || t('invoiceDetailDrawer.toast.depositAppCancelFailed')),
   });
+
+  const arAdjustments = useArAdjustments(isSales ? invoiceId : null);
 
   const editMutation = useMutation({
     mutationFn: (data: { notes: string; dueDate: string | null; terms: string | null }) =>
@@ -460,6 +464,19 @@ const InvoiceDetailDrawer: React.FC<Props> = ({ type, invoiceId, onClose, onEdit
                   invoiceCancelled={invoice.status === 'Cancelled'}
                   onCancelDepositApp={canCancelDocs ? setCancelDepositAppId : undefined}
                 />
+
+                {isSales && (
+                  <InvoiceArAdjustments
+                    adjustments={invoice.arAdjustments ?? []}
+                    outstanding={outstanding}
+                    limit={Number(invoice.closeRemainderLimit ?? 0)}
+                    invoiceCancelled={invoice.status === 'Cancelled'}
+                    onClose={can('sales_invoice', 'edit') ? (amount) => arAdjustments.close.mutateAsync(amount) : undefined}
+                    onCancel={canCancelDocs ? (id) => arAdjustments.cancel.mutateAsync(id) : undefined}
+                    closing={arAdjustments.close.isPending}
+                    cancelling={arAdjustments.cancel.isPending}
+                  />
+                )}
 
                 {/* Apply Deposit Banner (has outstanding) */}
                 {outstanding > 0.01 && invoice.status !== 'Cancelled' && (

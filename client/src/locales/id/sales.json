@@ -139,6 +139,28 @@
     "cancelAllocationAria": "Batalkan alokasi uang muka {{label}}",
     "cancelAllocation": "Batalkan alokasi uang muka"
   },
+  "invoiceArAdjustments": {
+    "title": "Penyesuaian piutang",
+    "cancelled": "Dibatalkan",
+    "cancelAria": "Batalkan penyesuaian {{number}}",
+    "close": "Tutup sisa {{amount}}",
+    "confirmClose": {
+      "title": "Tutup sisa tagihan?",
+      "description": "Sisa {{amount}} dicatat sebagai Penyesuaian Piutang (DR Pembulatan / CR Piutang) dan Invoice menjadi lunas. Selama penyesuaian aktif, Invoice tidak bisa dibatalkan atau diretur.",
+      "confirm": "Tutup sisa"
+    },
+    "confirmCancel": {
+      "title": "Batalkan penyesuaian piutang?",
+      "description": "Jurnal penyesuaian dibatalkan dan sisa tagihan Invoice dibuka lagi.",
+      "confirm": "Batalkan penyesuaian"
+    },
+    "toast": {
+      "closed": "Sisa tagihan ditutup.",
+      "closeFailed": "Gagal menutup sisa tagihan.",
+      "cancelled": "Penyesuaian piutang dibatalkan.",
+      "cancelFailed": "Gagal membatalkan penyesuaian piutang."
+    }
+  },
   "invoiceRevisePriceDialog": {
     "title": "Revisi Harga Invoice",
     "explainer": "Selisih harga diposting otomatis: porsi barang yang <strong>masih di stok</strong> menyesuaikan nilai Persediaan + harga rata-rata; porsi yang <strong>sudah keluar</strong> (produksi/jual) masuk akun <strong>Selisih Harga Pembelian</strong> (dipetakan di Akun Sistem). Hutang ke supplier ikut disesuaikan.",

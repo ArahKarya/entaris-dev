@@ -39,15 +39,17 @@ interface CompanyForm {
   logoUrl: string | null;
   logoUrlDark: string | null;
   defaultLanguage: Language;
+  /** Largest sales invoice remainder "Tutup sisa" may close (E4-R15), as typed. */
+  smallBalanceLimit: string;
 }
 type CompanyErrors = Partial<Record<keyof CompanyForm, string>>;
 type LogoKey = 'logoUrl' | 'logoUrlDark';
-type TextKey = Exclude<keyof CompanyForm, LogoKey | 'defaultLanguage'>;
+type TextKey = Exclude<keyof CompanyForm, LogoKey | 'defaultLanguage' | 'smallBalanceLimit'>;
 
 const DEFAULT_SIGNATURES = ['Disiapkan oleh', 'Disetujui oleh', 'Diterima oleh'];
 const EMPTY_FORM: CompanyForm = {
   companyName: '', address: '', phone: '', email: '', taxId: '', logoUrl: null, logoUrlDark: null,
-  defaultLanguage: DEFAULT_LANGUAGE,
+  defaultLanguage: DEFAULT_LANGUAGE, smallBalanceLimit: '10000',
 };
 const DEFAULT_INVOICE: InvoiceFormatSettings = {
   sales: { bankAccounts: '', footerNote: '', showSignature: true, signatureLabels: DEFAULT_SIGNATURES },
@@ -70,6 +72,8 @@ function validate(f: CompanyForm, t: TFunction<'settings'>): CompanyErrors {
   const errors: CompanyErrors = {};
   if (!f.companyName.trim()) errors.companyName = t('company.errors.nameRequired');
   if (f.email.trim() && !EMAIL_RE.test(f.email.trim())) errors.email = t('company.errors.emailInvalid');
+  const limit = Number(f.smallBalanceLimit);
+  if (f.smallBalanceLimit.trim() === '' || !Number.isFinite(limit) || limit < 0) errors.smallBalanceLimit = t('company.errors.smallBalanceLimitInvalid');
   return errors;
 }
 
@@ -84,6 +88,7 @@ function formFromSettings(settings: any, prev: CompanyForm): CompanyForm {
     logoUrl: settings.logoUrl || null,
     logoUrlDark: settings.logoUrlDark || null,
     defaultLanguage: normalizeLanguage(settings.defaultLanguage),
+    smallBalanceLimit: settings.smallBalanceLimit != null ? String(Number(settings.smallBalanceLimit)) : prev.smallBalanceLimit,
   };
 }
 
@@ -278,6 +283,20 @@ export const CompanySettingsTab: React.FC = () => {
                 value={invoiceSettings.sales?.footerNote || ''}
                 onChange={(e) => updateInvoiceSetting('sales', 'footerNote', e.target.value)}
                 placeholder={t('company.salesInvoice.footerPlaceholder')}
+              />
+            </Field>
+            <Field
+              label={t('company.salesInvoice.smallBalanceLimit')}
+              hint={t('company.salesInvoice.smallBalanceLimitHint')}
+              error={errors.smallBalanceLimit}
+            >
+              <Input
+                type="number"
+                min={0}
+                step="1"
+                inputMode="numeric"
+                value={formData.smallBalanceLimit}
+                onChange={(e) => handleChange('smallBalanceLimit', e.target.value)}
               />
             </Field>
             <SignatureSettings

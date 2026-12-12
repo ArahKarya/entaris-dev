@@ -55,7 +55,8 @@
     },
     "errors": {
       "nameRequired": "Nama perusahaan wajib diisi.",
-      "emailInvalid": "Format email tidak valid."
+      "emailInvalid": "Format email tidak valid.",
+      "smallBalanceLimitInvalid": "Batas tutup sisa harus angka 0 atau lebih."
     },
     "fields": {
       "companyName": {
@@ -111,6 +112,8 @@
       "bankAccounts": "Info rekening bank",
       "bankAccountsHint": "Ditampilkan di invoice penjualan untuk membantu customer melakukan pembayaran.",
       "bankAccountsPlaceholder": "BRI: 0123-4567-8901 a.n. Nama Perusahaan Anda\nMandiri: 1234-5678-9012 a.n. Nama Perusahaan Anda",
+      "smallBalanceLimit": "Batas tutup sisa Invoice (Rp)",
+      "smallBalanceLimitHint": "Sisa tagihan Invoice Penjualan sebesar ini atau kurang boleh ditutup dengan Penyesuaian Piutang (DR Pembulatan / CR Piutang). Bawaan Rp 10.000.",
       "footerPlaceholder": "Terima kasih atas kepercayaan Anda."
     },
     "purchaseInvoice": {
