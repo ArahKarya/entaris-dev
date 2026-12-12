@@ -159,7 +159,7 @@ d('party opening consumption (2158)', () => {
       const c = await party(tx, 'Customer');
       await setOpening(tx, c.id, 'AR', 50 * JT);
       const paid = await pay(tx, c.id, 'Receive', 10 * JT);
-      expect(paid.unallocatedAmount).toBe(10 * JT);
+      expect([paid.openingTakenAmount, paid.unallocatedAmount]).toEqual([10 * JT, 0]);
       expect(await columns(tx, c.id)).toMatchObject({ openingReceivable: '40000000.00', openingOutstanding: '40000000.00', receivable: '40000000.00' });
       expect(await partyLedger(tx, c.id, 'AR')).toBe('40000000.00');
       expect(await allocations(tx, paid.payment.id)).toEqual([['OpeningReceivable', c.id, '10000000.00']]);

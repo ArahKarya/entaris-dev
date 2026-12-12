@@ -179,11 +179,11 @@ router.post('/', async (req: AuthRequest, res) => {
   if (!body) return;
 
   try {
-    const { payment, party, unallocatedAmount } = await prisma.$transaction(
+    const { payment, party, openingTakenAmount, unallocatedAmount } = await prisma.$transaction(
       (tx) => submitPaymentInTx(tx, body, req.user!.userId),
       { timeout: 15000 },
     );
-    return res.status(201).json({ ...payment, party, unallocatedAmount });
+    return res.status(201).json({ ...payment, party, openingTakenAmount, unallocatedAmount });
   } catch (error: any) {
     return handleRouteError(res, error, 'POST /payments', 'Gagal menyimpan pembayaran.');
   }

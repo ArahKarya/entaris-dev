@@ -24450,7 +24450,7 @@
         "number": "string",
         "status": "string"
       },
-      "outputSummary": "Payment yang dibuat + party + unallocatedAmount. HTTP 201.",
+      "outputSummary": "Payment yang dibuat + party + openingTakenAmount (bagian Receive/Pay yang mengurangi saldo awal pihak) + unallocatedAmount (sisa yang tidak teralokasi, paling banyak Rp 0,01 karena sisa lebih besar ditolak). HTTP 201.",
       "handler": "POST /api/payments",
       "permAction": "edit",
       "enabled": true,

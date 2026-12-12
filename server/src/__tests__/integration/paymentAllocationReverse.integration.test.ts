@@ -178,6 +178,8 @@ d('payment remainder refused (PR-8.P3b)', () => {
       // Invoice 5 jt + opening 1 jt take a 6 jt Receive whole: no remainder, the mode is not read.
       const exact = await callRoute(paymentsRouter, 'post', '/', { body: { ...base, amount: 6 * JT, overpayment: 'deposit' }, userId: w.userId });
       expect(exact.status, JSON.stringify(exact.body)).toBe(201);
+      // The response tells the opening's share apart from a remainder, which is refused above.
+      expect([exact.body.openingTakenAmount, exact.body.unallocatedAmount]).toEqual([1 * JT, 0]);
       expect(await rowsOf(tx, exact.body.id)).toEqual([['SalesInvoice', 5 * JT, false], ['OpeningReceivable', 1 * JT, false]]);
       await assertArApClean(tx, [w.customerA.id]);
     });

@@ -85,7 +85,14 @@ export async function submitPaymentInTx(
   tx: Tx,
   body: SubmitPaymentInput,
   userId: string,
-): Promise<{ payment: Awaited<ReturnType<Tx['payment']['create']>>; party: Awaited<ReturnType<Tx['party']['findUnique']>>; unallocatedAmount: number }> {
+): Promise<{
+  payment: Awaited<ReturnType<Tx['payment']['create']>>;
+  party: Awaited<ReturnType<Tx['party']['findUnique']>>;
+  /** Receive/Pay: the part that went to the party's opening (Opening* rows). */
+  openingTakenAmount: number;
+  /** Receive/Pay: what no Invoice and no opening took; at most 0.01, as more is refused. */
+  unallocatedAmount: number;
+}> {
   const parsedDate = new Date(body.date);
   if (isNaN(parsedDate.getTime())) throw new BusinessError('Format tanggal tidak valid.');
 
@@ -191,7 +198,7 @@ export async function submitPaymentInTx(
     });
 
     await tx.payment.update({ where: { id: payment.id }, data: { journalEntryId: journalEntry.id } });
-    return { payment, party, unallocatedAmount: 0 };
+    return { payment, party, openingTakenAmount: 0, unallocatedAmount: 0 };
   }
 
   // CustomerDeposit
@@ -242,7 +249,7 @@ export async function submitPaymentInTx(
     });
 
     await tx.payment.update({ where: { id: payment.id }, data: { journalEntryId: journalEntry.id } });
-    return { payment, party, unallocatedAmount: 0 };
+    return { payment, party, openingTakenAmount: 0, unallocatedAmount: 0 };
   }
 
   // VendorRefund / CustomerRefund
@@ -386,7 +393,7 @@ export async function submitPaymentInTx(
     });
     await assertPartySideLocked(tx, body.partyId, isVendorRefund ? 'PAYABLE' : 'RECEIVABLE');
     await recalcPartyOutstanding(tx, body.partyId);
-    return { payment, party, unallocatedAmount: 0 };
+    return { payment, party, openingTakenAmount: 0, unallocatedAmount: 0 };
   }
 
   // Receive / Pay
@@ -500,17 +507,19 @@ export async function submitPaymentInTx(
   // (after the account rows, as the opening below takes it) before a remainder is judged, so a Pay to
   // a Customer is refused for its side, not as an overpayment.
   await assertPartySideLocked(tx, body.partyId, body.paymentType === 'Receive' ? 'RECEIVABLE' : 'PAYABLE');
+  let openingTakenAmount = 0;
   let unallocatedAmount = 0;
   if (allocationSide && allocationPlan) {
-    await applyPaymentAllocationInTx(tx, payment.id, {
+    const applied = await applyPaymentAllocationInTx(tx, payment.id, {
       side: allocationSide, partyId: body.partyId, plan: allocationPlan, allocationDate: businessDateValue(parsedDate),
       overpayment: body.overpayment,
     });
-    unallocatedAmount = allocationPlan.remainder.gt(0) ? allocationPlan.remainder.toNumber() : 0;
+    openingTakenAmount = applied.openingTaken.toNumber();
+    unallocatedAmount = applied.unallocated.gt(0) ? applied.unallocated.toNumber() : 0;
   }
 
   await recalcPartyOutstanding(tx, body.partyId);
-  return { payment, party, unallocatedAmount };
+  return { payment, party, openingTakenAmount, unallocatedAmount };
 }
 
 type SubmittedPayment = Awaited<ReturnType<typeof submitPaymentInTx>>;
@@ -550,7 +559,7 @@ async function submitOpeningDepositInTx(tx: Tx, body: SubmitPaymentInput, parsed
     },
   });
   if (!outcome.payment) throw new BusinessError('Saldo awal uang muka tidak tercatat.');
-  return { payment: outcome.payment, party, unallocatedAmount: 0 };
+  return { payment: outcome.payment, party, openingTakenAmount: 0, unallocatedAmount: 0 };
 }
 
 /**

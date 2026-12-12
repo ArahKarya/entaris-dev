@@ -173,7 +173,7 @@ d('payment allocation: chosen invoices and FIFO (PR-8.P3a)', () => {
       expect(await siState(tx, b.id)).toEqual({ status: 'Paid', outstanding: 0 });
       expect(await siState(tx, a.id)).toEqual({ status: 'Submitted', outstanding: 5 * JT });
       expect(await rowsOf(tx, chosen.payment.id)).toEqual([['SalesInvoice', b.id, 5 * JT]]);
-      expect(chosen.unallocatedAmount).toBe(0);
+      expect([chosen.openingTakenAmount, chosen.unallocatedAmount]).toEqual([0, 0]);
       await assertArApClean(tx, [w.customerA.id]);
 
       // Another Customer, the same two invoices: an 8 jt Receive on 5 Oct without allocations takes
@@ -186,7 +186,7 @@ d('payment allocation: chosen invoices and FIFO (PR-8.P3a)', () => {
       expect(await siState(tx, a2.id)).toEqual({ status: 'Paid', outstanding: 0 });
       expect(await siState(tx, b2.id)).toEqual({ status: 'Submitted', outstanding: 5 * JT });
       expect(await rowsOf(tx, fifo.payment.id)).toEqual([['SalesInvoice', a2.id, 5 * JT], ['OpeningReceivable', c, 3 * JT]]);
-      expect(fifo.unallocatedAmount).toBe(3 * JT);
+      expect([fifo.openingTakenAmount, fifo.unallocatedAmount]).toEqual([3 * JT, 0]);
       await assertArApClean(tx, [w.customerA.id, c]);
     });
   });
@@ -224,11 +224,11 @@ d('payment allocation: chosen invoices and FIFO (PR-8.P3a)', () => {
       await receivableOpening(tx, w, w.customerA.id, 10 * JT);
       const a = await salesInvoice(tx, w, { day: day('10-01'), amount: 5 * JT });
       const b = await salesInvoice(tx, w, { day: day('10-10'), amount: 5 * JT });
-      const { payment, unallocatedAmount } = await receiveWith(tx, w, { date: day('10-12'), amount: 8 * JT, allocations: [si(b.id, 5 * JT)] });
+      const { payment, openingTakenAmount, unallocatedAmount } = await receiveWith(tx, w, { date: day('10-12'), amount: 8 * JT, allocations: [si(b.id, 5 * JT)] });
       expect(await siState(tx, b.id)).toEqual({ status: 'Paid', outstanding: 0 });
       expect(await siState(tx, a.id)).toEqual({ status: 'Submitted', outstanding: 5 * JT });
       expect(await rowsOf(tx, payment.id)).toEqual([['SalesInvoice', b.id, 5 * JT], ['OpeningReceivable', w.customerA.id, 3 * JT]]);
-      expect(unallocatedAmount).toBe(3 * JT);
+      expect([openingTakenAmount, unallocatedAmount]).toEqual([3 * JT, 0]);
       await assertArApClean(tx, [w.customerA.id]);
 
       const empty = await receiveWith(tx, w, { date: day('10-12'), amount: 2 * JT, allocations: [] });
