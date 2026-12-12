@@ -494,6 +494,10 @@ export const FINANCE_MESSAGES: MessageDictionary = {
   // GA vehicle (E7-R6): services/gaVehicleServiceJournal.ts, routes/ga/vehicle.ts
   "Posting dan pembatalan jurnal servis kendaraan hanya untuk pemegang izin edit Pengajuan Dana.": "Posting and cancelling a vehicle service journal requires edit rights on Payment Requests.",
   "Service log ini ditagih lewat Invoice pembelian {0}. Posting dan pembatalannya lewat Pengajuan Dana → Tagihan EAM.": "This service log is billed on purchase Invoice {0}. Post and cancel it through Payment Requests → EAM Bills.",
+  // GA vehicle (E7-R6): services/gaFinance.ts, services/gaVehicleServiceJournal.ts
+  "Membatalkan invoice {0} memerlukan hak batal dokumen (doc.cancel).": "Cancelling invoice {0} requires the document cancel permission (doc.cancel).",
+  "Jurnal service kendaraan selalu memakai biaya service log. Ubah biaya di service log, atau pakai metode Invoice.": "The vehicle service journal always uses the service log's cost. Change the cost on the service log, or use the Invoice method.",
+  "Jurnal service kendaraan selalu bertanggal service log. Ubah tanggal di service log, atau pakai metode Invoice.": "The vehicle service journal always uses the service log's date. Change the date on the service log, or use the Invoice method.",
   // cash book (E7-R7/R8): cashBookRule
   "Akun Buku Kas": "Cash book account",
   " Buku Kas tidak boleh memakai akun kontrol; gunakan modul Pembayaran, Uang Muka, atau Persediaan.": " The cash book cannot use control accounts; use the Payments, Deposits or Inventory module.",
