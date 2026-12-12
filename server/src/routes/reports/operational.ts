@@ -526,9 +526,16 @@ router.get('/daily', async (req, res) => {
       },
     };
 
-    // Every payment moves cash: in per INFLOW_PAYMENT_TYPES, every other type out (refunds included).
-    const paymentsIn = paymentsData.filter((p) => isInflowPaymentType(p.paymentType));
-    const paymentsOut = paymentsData.filter((p) => !isInflowPaymentType(p.paymentType));
+    // Payments on a cash/bank account move cash: in per INFLOW_PAYMENT_TYPES, every other type out
+    // (refunds included). A deposit credit (a return's credit or an overpaid Receive / Pay) sits on the
+    // deposit account without cash and is left out, the rule of the cash & bank ledger
+    // (paymentOnCashAccountSql); with no CASH mapping every payment counts, as before.
+    const cashPrefixes = await systemAccounts.getCashAccountNumbers();
+    const cashPayments = cashPrefixes.length === 0
+      ? paymentsData
+      : paymentsData.filter((p) => cashPrefixes.some((prefix) => (p.account?.accountNumber ?? '').startsWith(prefix)));
+    const paymentsIn = cashPayments.filter((p) => isInflowPaymentType(p.paymentType));
+    const paymentsOut = cashPayments.filter((p) => !isInflowPaymentType(p.paymentType));
     const finance = {
       paymentsIn: paymentsIn.map((p) => ({
         paymentNumber: p.paymentNumber,

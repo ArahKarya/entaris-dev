@@ -15,7 +15,8 @@
  *   source cancel releases the deposit. A refunded deposit blocks the cancel of its Pay too.
  * - Cancelling the deposit from the deposit menu: 400 DEPOSIT_FROM_PAYMENT on both sides.
  * - Cash & bank ledger: the Receive of 10 jt with a 2 jt deposit adds 10 jt in, not 12 jt; a sales
- *   return credit is not money in.
+ *   return credit is not money in. The daily report (GET /reports/daily) counts the same: the
+ *   Receive's and the Pay's deposit credits are neither in nor out.
  */
 import { describe, it, expect, beforeAll, afterAll, vi } from 'vitest';
 import { PrismaClient } from '@prisma/client';
@@ -40,6 +41,7 @@ import { findCustomerDepositDiffs } from '../../services/ledger/arSubledgerCheck
 import paymentsRouter from '../../routes/payments';
 import customerDepositsRouter from '../../routes/customerDeposits';
 import vendorDepositsRouter from '../../routes/vendorDeposits';
+import operationalRouter from '../../routes/reports/operational';
 
 const hasDb = !!process.env.DATABASE_URL;
 const d = hasDb ? describe : describe.skip;
@@ -298,6 +300,23 @@ d('overpayment made a deposit (PR-8.P4)', () => {
       const { rows, total } = await listCashLedger(tx, filter, { field: 'date', dir: 'asc' }, { skip: 0, take: 10 });
       expect(total).toBe(1);
       expect(rows.map((r) => [r.number, r.direction, r.amount])).toEqual([[res.body.paymentNumber, 'in', 10 * JT]]);
+    });
+  });
+
+  it('daily report: a Receive of 10 jt and a Pay of 12 jt, each with a 2 jt deposit credit, are 10 jt in and 12 jt out', async () => {
+    await inRollback(async (tx, w) => {
+      await salesInvoice(tx, w, { day: day('03-01'), amount: 8 * JT });
+      await purchaseInvoice(tx, w, { day: day('03-01'), amount: 10 * JT });
+      const receive = await record(w, 'Receive', day('03-05'), 10 * JT, { overpayment: 'deposit' });
+      const pay = await record(w, 'Pay', day('03-05'), 12 * JT, { overpayment: 'deposit' });
+      expect([receive.status, pay.status]).toEqual([201, 201]);
+
+      const daily = await callRoute(operationalRouter, 'get', '/daily', { query: { date: day('03-05') }, userId: w.userId, role: 'Admin' });
+      expect(daily.status, JSON.stringify(daily.body)).toBe(200);
+      const { finance } = daily.body;
+      expect(finance.paymentsIn.map((p: { paymentNumber: string; amount: number }) => [p.paymentNumber, p.amount])).toEqual([[receive.body.paymentNumber, 10 * JT]]);
+      expect(finance.paymentsOut.map((p: { paymentNumber: string; amount: number }) => [p.paymentNumber, p.amount])).toEqual([[pay.body.paymentNumber, 12 * JT]]);
+      expect(finance.summary).toMatchObject({ totalIn: 10 * JT, totalOut: 12 * JT, netCashFlow: -2 * JT });
     });
   });
 });
