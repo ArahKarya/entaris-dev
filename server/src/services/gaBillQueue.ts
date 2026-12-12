@@ -4,6 +4,7 @@ import Decimal from 'decimal.js';
 import type { Prisma } from '@prisma/client';
 import { prisma } from '../lib/prisma';
 import { BusinessError } from '../utils/errors';
+import type { CancelTrail } from '../utils/cancelClaim';
 import { firstString, localDayRange, parseDateParam, type SortSpec } from '../utils/listQuery';
 import {
   payVehicleTaxInTx,
@@ -272,12 +273,14 @@ export function payGaBill(kindRaw: string, billId: string, input: EamPayInput, u
     if (kind === 'VEHICLE_TAX') return payVehicleTaxInTx(tx, { ...args, kind: 'VEHICLE_TAX' });
     if (kind === 'SERVICE_LOG') {
       if (input.method === 'PURCHASE_INVOICE') return payServiceLogViaInvoiceInTx(tx, { ...args, kind: 'SERVICE_LOG' });
-      // Direct journal path keeps using the long-tested service.
+      // Direct journal path keeps using the long-tested service; it posts the log's own biaya and
+      // tanggal, so a different amount or date sent here is refused there instead of dropped.
       return postVehicleServiceJournalInTx(tx, {
         serviceLogId: billId,
         accountId: input.accountId!,
         creditAccountId: input.creditAccountId!,
         userId,
+        expected: { amount: input.amount, date: input.date },
       });
     }
     if (kind === 'MATERIAL_REQUEST') return payMaterialRequestInTx(tx, { ...args, kind: 'MATERIAL_REQUEST' });
@@ -285,12 +288,19 @@ export function payGaBill(kindRaw: string, billId: string, input: EamPayInput, u
   }, BILL_TX_OPTS);
 }
 
-export function cancelGaBill(kindRaw: string, id: string) {
+export interface EamCancelInput {
+  /** Who cancels and why; stored on the voided journals. */
+  trail: CancelTrail;
+  /** The user holds doc.cancel: needed to cancel a service log's purchase invoice. */
+  canCancelInvoice: boolean;
+}
+
+export function cancelGaBill(kindRaw: string, id: string, input: EamCancelInput) {
   const kind = kindRaw.toUpperCase();
   return prisma.$transaction(async (tx: Prisma.TransactionClient) => {
-    if (kind === 'VEHICLE_TAX') return cancelVehicleTaxPaymentInTx(tx, id);
-    if (kind === 'SERVICE_LOG') return cancelServiceLogInvoiceInTx(tx, id);
-    if (kind === 'MATERIAL_REQUEST') return cancelMaterialRequestPaymentInTx(tx, id);
+    if (kind === 'VEHICLE_TAX') return cancelVehicleTaxPaymentInTx(tx, id, input.trail);
+    if (kind === 'SERVICE_LOG') return cancelServiceLogInvoiceInTx(tx, id, input);
+    if (kind === 'MATERIAL_REQUEST') return cancelMaterialRequestPaymentInTx(tx, id, input.trail);
     throw new BusinessError(`Jenis tagihan "${kind}" tidak dikenal.`);
   }, BILL_TX_OPTS);
 }

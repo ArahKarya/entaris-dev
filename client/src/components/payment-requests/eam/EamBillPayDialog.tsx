@@ -123,6 +123,13 @@ export function EamBillPayDialog({ bill, onClose, onSuccess }: EamBillPayDialogP
     return (accounts ?? []).filter((a) => a.accountType === 'ASSET' && a.accountNumber.startsWith('1.1'));
   }, [accounts, cashMapped, vehicleJournal]);
 
+  // The vehicle journal posts the log's own biaya and tanggal (the server refuses others): show those.
+  useEffect(() => {
+    if (!bill || !vehicleJournal) return;
+    setAmount(bill.amount || '');
+    setDate(toIsoDay(bill.date));
+  }, [bill, vehicleJournal]);
+
   // Switching to a narrower list drops a pick it no longer offers.
   useEffect(() => {
     if (!accounts) return;
@@ -231,17 +238,19 @@ export function EamBillPayDialog({ bill, onClose, onSuccess }: EamBillPayDialogP
 
               <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
                 <Field label={t('shared.date')}>
-                  {(control) => <DateInput id={control.id} value={date} onChange={setDate} />}
+                  {(control) => <DateInput id={control.id} value={date} onChange={setDate} disabled={vehicleJournal} />}
                 </Field>
                 <Field label={t('eamBills.pay.amount')}>
                   <NumberInput
                     className={`${controlBase} h-10 px-3 md:h-9`}
                     inputMode="decimal"
                     value={amount}
+                    disabled={vehicleJournal}
                     onChange={(e) => setAmount(e.target.value === '' ? '' : Number(e.target.value))}
                   />
                 </Field>
               </div>
+              {vehicleJournal && <p className="-mt-2 text-xs text-muted-foreground">{t('eamBills.pay.vehicleJournalFixed')}</p>}
 
               <AccountPicker
                 label={t('eamBills.pay.expenseAccount')}

@@ -1,5 +1,6 @@
 import { Prisma } from '@prisma/client';
 import { BusinessError } from '../utils/errors';
+import { businessDayOf } from '../utils/businessDate';
 import { voidJournalInTx } from '../utils/journalCancel';
 import { mappedAccount } from './systemAccounts';
 import { can } from './permissionService';
@@ -21,12 +22,16 @@ export const FUEL_EXPENSE_ACCOUNT = '6.3'; // Beban Bensin, Parkir, Tol Kendaraa
 
 export const GA_VEHICLE_JOURNAL_FORBIDDEN = 'GA_VEHICLE_JOURNAL_FORBIDDEN';
 export const GA_VEHICLE_LOG_INVOICED = 'GA_VEHICLE_LOG_INVOICED';
+/** Error code: the caller asked for an amount or date other than the log's own; the journal posts only those. */
+export const GA_VEHICLE_JOURNAL_VALUE_FIXED = 'GA_VEHICLE_JOURNAL_VALUE_FIXED';
 
 export interface PostVehicleServiceJournalArgs {
   serviceLogId: string;
   accountId?: string | null; // akun beban (debit)
   creditAccountId?: string | null; // akun kas/bank (kredit)
   userId: string;
+  /** Amount/date the caller showed the user (bill queue); refused unless equal to the log's biaya/tanggal. */
+  expected?: { amount?: number | null; date?: string | null };
 }
 
 /** Throws 403 unless the role may edit payment requests (copy of requireFinance, routes/paymentRequestEam.ts). */
@@ -84,6 +89,24 @@ async function assertNotInvoiced(
   );
 }
 
+/** The journal always posts the log's biaya on its tanggal; another amount or date is refused, never dropped. */
+function assertExpectedValues(biaya: Prisma.Decimal, tanggal: Date, expected: PostVehicleServiceJournalArgs['expected']) {
+  if (expected?.amount != null && !biaya.equals(new Prisma.Decimal(String(expected.amount)))) {
+    throw new BusinessError(
+      'Jurnal service kendaraan selalu memakai biaya service log. Ubah biaya di service log, atau pakai metode Invoice.',
+      GA_VEHICLE_JOURNAL_VALUE_FIXED,
+    );
+  }
+  // tanggal is stored at UTC midnight of the typed day; the bill queue shows that day.
+  const day = expected?.date?.slice(0, 10);
+  if (day && day !== tanggal.toISOString().slice(0, 10) && day !== businessDayOf(tanggal)) {
+    throw new BusinessError(
+      'Jurnal service kendaraan selalu bertanggal service log. Ubah tanggal di service log, atau pakai metode Invoice.',
+      GA_VEHICLE_JOURNAL_VALUE_FIXED,
+    );
+  }
+}
+
 /**
  * Membuat jurnal untuk sebuah service log. Dipanggil di dalam transaksi.
  * Mengembalikan JournalEntry yang dibuat.
@@ -117,6 +140,7 @@ export async function postVehicleServiceJournalInTx(
   if (!biaya.gt(0)) {
     throw new BusinessError('Biaya service harus lebih besar dari 0 untuk diposting ke jurnal.');
   }
+  assertExpectedValues(biaya, log.tanggal, args.expected);
 
   const debitAccountId = args.accountId || (await resolveAccountByNumber(tx, DEFAULT_VEHICLE_EXPENSE_ACCOUNT)).id;
   const creditAccountId = args.creditAccountId || (await mappedAccount(tx, 'CASH')).id;

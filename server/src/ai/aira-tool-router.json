@@ -24112,7 +24112,8 @@
       ],
       "input": {
         "kind": "string",
-        "id": "string"
+        "id": "string",
+        "reason": "string"
       },
       "params": [
         {
@@ -24128,6 +24129,13 @@
           "type": "string",
           "required": true,
           "description": "ID dokumen/rekaman (UUID)."
+        },
+        {
+          "name": "reason",
+          "in": "body",
+          "type": "string",
+          "required": false,
+          "description": "Alasan pembatalan (maks. 500 karakter), disimpan di jurnal yang di-void."
         }
       ],
       "output": {
@@ -24142,8 +24150,9 @@
       "draftCapable": false,
       "postingEffect": "Void jurnal / pembatalan faktur pembelian yang dibuat saat posting; saldo akun kembali. Faktur yang sudah dibayar tidak dapat dibatalkan sebelum pembayaran dibatalkan.",
       "confirm_template": "BATALKAN posting Tagihan EAM {kind} {id}?",
-      "accessNote": "Hanya Keuangan: izin payment_request edit pada seluruh endpoint /payment-requests/eam.",
+      "accessNote": "Hanya Keuangan: izin payment_request edit pada seluruh endpoint /payment-requests/eam. Membatalkan faktur pembelian service log juga butuh capability doc.cancel (sama dengan batal faktur di modul Pembelian).",
       "errors": [
+        "403 GA_SERVICE_LOG_INVOICE_CANCEL_FORBIDDEN: SERVICE_LOG yang ditagih lewat faktur pembelian, pengguna tanpa doc.cancel",
         "400: tagihan belum diposting",
         "400: faktur sudah dibayar (sebagian/lunas, ada alokasi pembayaran atau alokasi uang muka aktif)",
         "400 PERIOD_CLOSED: tahun buku tertutup, koreksi lewat jurnal manual di periode berjalan",
@@ -24231,14 +24240,14 @@
           "in": "body",
           "type": "number",
           "required": false,
-          "description": "Override nominal (default dari dokumen EAM)."
+          "description": "Override nominal (default dari dokumen EAM). SERVICE_LOG JOURNAL selalu memakai biaya service log; nilai lain ditolak."
         },
         {
           "name": "date",
           "in": "body",
           "type": "date",
           "required": false,
-          "description": "Tanggal transaksi (default tanggal dokumen)."
+          "description": "Tanggal transaksi (default tanggal dokumen). SERVICE_LOG JOURNAL selalu bertanggal service log; tanggal lain ditolak."
         },
         {
           "name": "dueDate",
@@ -24282,7 +24291,8 @@
         "400 PERIOD_LOCKED: tanggal dokumen pada atau sebelum tanggal kunci periode bulanan (period_lock_get); minta pemegang hak period.lock memundurkan kunci",
         "400 PARTY_TYPE_MISMATCH: vendor PURCHASE_INVOICE bertipe Customer tidak punya sisi Hutang; pilih Supplier atau Both",
         "400 ACCOUNT_ROOT_TYPE: SERVICE_LOG JOURNAL dengan akun debit bukan akun beban (EXPENSE)",
-        "400 ACCOUNT_ROLE_REQUIRED: SERVICE_LOG JOURNAL dengan akun kredit yang tidak dipetakan sebagai Kas & Bank (CASH) di Akun Sistem"
+        "400 ACCOUNT_ROLE_REQUIRED: SERVICE_LOG JOURNAL dengan akun kredit yang tidak dipetakan sebagai Kas & Bank (CASH) di Akun Sistem",
+        "400 GA_VEHICLE_JOURNAL_VALUE_FIXED: SERVICE_LOG JOURNAL dengan amount/date selain biaya/tanggal service log; ubah service log-nya atau pakai PURCHASE_INVOICE"
       ],
       "related": [
         "eambill_list",

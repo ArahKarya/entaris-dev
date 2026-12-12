@@ -56,6 +56,20 @@ describe('EamBillPayDialog: akun jurnal service kendaraan (E7-R6)', () => {
     expect(offered(0)).toEqual(['6.7']);
   });
 
+  it('SERVICE_LOG JOURNAL mengunci nilai dan tanggal ke service log', async () => {
+    renderDialog('SERVICE_LOG');
+    await waitFor(() => expect(offered(1)).toEqual(['1.1.1']));
+    const amount = document.querySelector<HTMLInputElement>('input[inputmode="decimal"]')!;
+    expect(amount.disabled).toBe(true);
+    expect(amount.value.replace(/\D/g, '')).toBe('3000000');
+  });
+
+  it('MATERIAL_REQUEST JOURNAL membiarkan nilai diubah', async () => {
+    renderDialog('MATERIAL_REQUEST');
+    await waitFor(() => expect(offered(0)).toEqual(['6.7', '1.3.2']));
+    expect(document.querySelector<HTMLInputElement>('input[inputmode="decimal"]')!.disabled).toBe(false);
+  });
+
   it('jenis lain tetap menawarkan daftar lama', async () => {
     renderDialog('MATERIAL_REQUEST');
     await waitFor(() => expect(offered(0)).toEqual(['6.7', '1.3.2']));

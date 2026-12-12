@@ -6,7 +6,11 @@ import type { Server } from 'node:http';
 vi.mock('../../lib/prisma', () => ({ prisma: {} }));
 vi.mock('../../lib/logger', () => ({ logger: { info: vi.fn(), warn: vi.fn(), error: vi.fn() } }));
 const can = vi.fn(async (role: string, mod: string, action: string) => role === 'Accountant' && mod === 'payment_request' && action === 'edit');
-vi.mock('../../services/permissionService', () => ({ can: (...a: [string, string, string]) => can(...a) }));
+const hasCap = vi.fn(async (role: string, cap: string) => role === 'Accountant' && cap === 'doc.cancel');
+vi.mock('../../services/permissionService', () => ({
+  can: (...a: [string, string, string]) => can(...a),
+  hasCap: (...a: [string, string]) => hasCap(...a),
+}));
 const loadGaBills = vi.fn(async (..._a: unknown[]) => [
   { kind: 'VEHICLE_TAX', id: '1', ref: 'PKB', date: new Date('2026-09-01'), assetCode: null, assetName: 'A', description: 'd1', amount: 100, journalEntry: null, purchaseInvoice: null },
   { kind: 'SERVICE_LOG', id: '2', ref: 'S', date: new Date('2026-09-02'), assetCode: null, assetName: 'B', description: 'd2', amount: 50, journalEntry: null, purchaseInvoice: null },
@@ -95,7 +99,11 @@ describe('/payment-requests/eam (finance)', () => {
     });
     expect(res.status).toBe(200);
     expect(payGaBill).toHaveBeenCalledWith('VEHICLE_TAX', '1', expect.objectContaining({ method: 'JOURNAL' }), 'u1');
-    expect((await call('/SERVICE_LOG/2/cancel', { method: 'POST' })).status).toBe(200);
-    expect(cancelGaBill).toHaveBeenCalledWith('SERVICE_LOG', '2');
+    expect((await call('/SERVICE_LOG/2/cancel', { method: 'POST', body: JSON.stringify({ reason: ' Salah bengkel ' }) })).status).toBe(200);
+    expect(cancelGaBill).toHaveBeenCalledWith('SERVICE_LOG', '2', {
+      trail: { cancelledById: 'u1', cancelReason: 'Salah bengkel' },
+      canCancelInvoice: true,
+    });
+    expect(hasCap).toHaveBeenLastCalledWith('Accountant', 'doc.cancel');
   });
 });

@@ -166,7 +166,7 @@ d('GA vehicle service log writers racing each other (E7-R6)', () => {
     const f = await seedLog({ posted: true });
     try {
       const holder = await holdLog(f.logId, null);
-      const cancel = prisma.$transaction((t) => cancelServiceLogInvoiceInTx(t, f.logId), { timeout: 20000 });
+      const cancel = prisma.$transaction((t) => cancelServiceLogInvoiceInTx(t, f.logId, { canCancelInvoice: true }), { timeout: 20000 });
       expect(await stillPending(cancel)).toBe(true);
       holder.release();
       await holder.done;
@@ -232,7 +232,7 @@ d('GA vehicle service log writers racing each other (E7-R6)', () => {
         await held;
       }, { timeout: 20000 });
       await isLocked;
-      const cancel = prisma.$transaction((t) => cancelServiceLogInvoiceInTx(t, f.logId), { timeout: 20000 });
+      const cancel = prisma.$transaction((t) => cancelServiceLogInvoiceInTx(t, f.logId, { canCancelInvoice: true }), { timeout: 20000 });
       expect(await stillPending(cancel)).toBe(true);
       release();
       await payment;

@@ -9,6 +9,10 @@
  *   invoice stays Submitted with its outstanding, its journal stays, the AP subledger stays clean;
  * - the bill queue cancel of a log billed on a purchase invoice whose price was revised (3 jt to
  *   2,5 jt) cancels the invoice with its revision journal, so the AP subledger stays equal to the GL;
+ *   the voided journals carry the user and reason; without doc.cancel (asked by the purchase
+ *   module's cancel) it is refused with 403 and nothing changes;
+ * - the bill queue posts a service log by journal at its own biaya and tanggal: another amount
+ *   (2,5 jt for 3 jt) or date is refused, never dropped;
  * - a log dated in a closed fiscal year is refused (PERIOD_CLOSED).
  * Every fixture lives in a rollback transaction. Fixture year 2328.
  */
@@ -21,16 +25,21 @@ import { createCapUser } from '../helpers/rbacFixture';
 import { createFiscalYear } from '../helpers/periodFixture';
 import { assertApClean } from '../helpers/purchaseFlowFixture';
 import { systemAccounts } from '../../services/systemAccounts';
-import { cancelServiceLogInvoiceInTx, payServiceLogViaInvoiceInTx } from '../../services/gaFinance';
+import { GA_SERVICE_LOG_INVOICE_CANCEL_FORBIDDEN, payServiceLogViaInvoiceInTx } from '../../services/gaFinance';
 import { revisePurchaseInvoiceInTx } from '../../services/purchaseInvoiceRevise';
 import { ACCOUNT_ROLE_REQUIRED, ACCOUNT_ROOT_TYPE } from '../../services/ledger/accountGuard';
-import { GA_VEHICLE_JOURNAL_FORBIDDEN, GA_VEHICLE_LOG_INVOICED } from '../../services/gaVehicleServiceJournal';
+import {
+  GA_VEHICLE_JOURNAL_FORBIDDEN,
+  GA_VEHICLE_JOURNAL_VALUE_FIXED,
+  GA_VEHICLE_LOG_INVOICED,
+} from '../../services/gaVehicleServiceJournal';
 import { PERIOD_CLOSED } from '../../utils/periodGuard';
 
 const state = vi.hoisted(() => ({ tx: null as Tx | null }));
 vi.mock('../../lib/prisma', () => ({ prisma: txPrismaProxy(state) }));
 
 import vehicleRouter from '../../routes/ga/vehicle';
+import eamRouter from '../../routes/paymentRequestEam';
 
 const hasDb = !!process.env.DATABASE_URL;
 const d = hasDb ? describe : describe.skip;
@@ -81,6 +90,7 @@ interface World {
   expense: { id: string };
   cash: { id: string };
   finance: { userId: string; role: string };
+  financeCancel: { userId: string; role: string };
   gaOnly: { userId: string; role: string };
 }
 
@@ -103,8 +113,9 @@ async function world(tx: Tx, opts: { closed?: boolean } = {}): Promise<World> {
   await tx.systemAccountMapping.create({ data: { role: 'CASH', accountId: cash.id } });
   systemAccounts.invalidateCache();
   const finance = await createCapUser(tx, [], { perms: { ga_vehicle: 'edit', payment_request: 'edit' } });
+  const financeCancel = await createCapUser(tx, ['doc.cancel'], { perms: { ga_vehicle: 'edit', payment_request: 'edit' } });
   const gaOnly = await createCapUser(tx, [], { perms: { ga_vehicle: 'edit' } });
-  return { assetId: asset.id, expense, cash, finance, gaOnly };
+  return { assetId: asset.id, expense, cash, finance, financeCancel, gaOnly };
 }
 
 async function serviceLog(tx: Tx, w: World, biaya = 750_000) {
@@ -121,6 +132,25 @@ function postJournalRoute(w: World, user: { userId: string; role: string }, sid:
 
 function cancelJournalRoute(w: World, user: { userId: string; role: string }, sid: string) {
   return callRoute(vehicleRouter, 'delete', journalPath, { ...user, params: { id: w.assetId, sid } });
+}
+
+function billQueueCancel(user: { userId: string; role: string }, id: string, body: Record<string, unknown> = {}) {
+  return callRoute(eamRouter, 'post', '/:kind/:id/cancel', { ...user, params: { kind: 'SERVICE_LOG', id }, body });
+}
+
+function billQueuePay(user: { userId: string; role: string }, id: string, body: Record<string, unknown>) {
+  return callRoute(eamRouter, 'post', '/:kind/:id/pay', { ...user, params: { kind: 'SERVICE_LOG', id }, body });
+}
+
+/** A service log of Rp 3.000.000 billed on a purchase invoice of a new Supplier. */
+async function invoicedLog(tx: Tx, w: World) {
+  const supplier = await tx.party.create({ data: { name: `IT-${YEAR} Bengkel ${tag()}`, partyType: 'Supplier', isActive: true } });
+  const log = await serviceLog(tx, w, INVOICE_AMOUNT);
+  await payServiceLogViaInvoiceInTx(tx, {
+    kind: 'SERVICE_LOG', id: log.id, method: 'PURCHASE_INVOICE', accountId: w.expense.id, partyId: supplier.id, userId: w.finance.userId,
+  });
+  const billed = await tx.gaVehicleServiceLog.findUniqueOrThrow({ where: { id: log.id } });
+  return { supplier, log, billed };
 }
 
 d('GA vehicle service journal (E7-R6)', () => {
@@ -246,24 +276,22 @@ d('GA vehicle service journal (E7-R6)', () => {
     try {
       await inTx(async (tx) => {
         const w = await world(tx);
-        const supplier = await tx.party.create({ data: { name: `IT-${YEAR} Bengkel ${tag()}`, partyType: 'Supplier', isActive: true } });
-        const log = await serviceLog(tx, w, INVOICE_AMOUNT);
-        await payServiceLogViaInvoiceInTx(tx, {
-          kind: 'SERVICE_LOG', id: log.id, method: 'PURCHASE_INVOICE', accountId: w.expense.id, partyId: supplier.id, userId: w.finance.userId,
-        });
-        const billed = await tx.gaVehicleServiceLog.findUniqueOrThrow({ where: { id: log.id } });
+        const { supplier, log, billed } = await invoicedLog(tx, w);
         const pi = await tx.purchaseInvoice.findUniqueOrThrow({ where: { id: billed.purchaseInvoiceId! }, include: { items: true } });
         await revisePurchaseInvoiceInTx(tx, {
           invoiceId: pi.id, lines: [{ itemId: pi.items[0].id, newRate: 2_500_000 }], reason: 'Diskon bengkel susulan',
         }, w.finance.userId);
         const revision = await tx.journalEntry.findFirstOrThrow({ where: { narration: { startsWith: `Revisi harga ${pi.invoiceNumber} (` } } });
 
-        await cancelServiceLogInvoiceInTx(tx, log.id);
+        const res = await billQueueCancel(w.financeCancel, log.id, { reason: 'Salah bengkel' });
+        expect(res.status).toBe(200);
 
         const after = await tx.purchaseInvoice.findUniqueOrThrow({ where: { id: pi.id } });
         expect([after.status, Number(after.outstanding)]).toEqual(['Cancelled', 0]);
-        expect((await tx.journalEntry.findUniqueOrThrow({ where: { id: billed.journalEntryId! } })).status).toBe('Cancelled');
-        expect((await tx.journalEntry.findUniqueOrThrow({ where: { id: revision.id } })).status).toBe('Cancelled');
+        for (const id of [billed.journalEntryId!, revision.id]) {
+          const je = await tx.journalEntry.findUniqueOrThrow({ where: { id } });
+          expect([je.status, je.cancelledById, je.cancelReason]).toEqual(['Cancelled', w.financeCancel.userId, 'Salah bengkel']);
+        }
         const unlinked = await tx.gaVehicleServiceLog.findUniqueOrThrow({ where: { id: log.id } });
         expect([unlinked.journalEntryId, unlinked.purchaseInvoiceId]).toEqual([null, null]);
         await assertApClean(tx, [supplier.id]);
@@ -271,6 +299,48 @@ d('GA vehicle service journal (E7-R6)', () => {
     } finally {
       vi.useRealTimers();
     }
+  });
+
+  it('the bill queue refuses cancelling a service log invoice without doc.cancel', async () => {
+    await inTx(async (tx) => {
+      const w = await world(tx);
+      const { supplier, log, billed } = await invoicedLog(tx, w);
+
+      const res = await billQueueCancel(w.finance, log.id, { reason: 'Salah bengkel' });
+      expect(res.status).toBe(403);
+      expect(res.body.code).toBe(GA_SERVICE_LOG_INVOICE_CANCEL_FORBIDDEN);
+
+      const pi = await tx.purchaseInvoice.findUniqueOrThrow({ where: { id: billed.purchaseInvoiceId! } });
+      expect([pi.status, Number(pi.outstanding)]).toEqual(['Submitted', INVOICE_AMOUNT]);
+      expect((await tx.journalEntry.findUniqueOrThrow({ where: { id: billed.journalEntryId! } })).status).toBe('Submitted');
+      const kept = await tx.gaVehicleServiceLog.findUniqueOrThrow({ where: { id: log.id } });
+      expect([kept.journalEntryId, kept.purchaseInvoiceId]).toEqual([billed.journalEntryId, billed.purchaseInvoiceId]);
+      await assertApClean(tx, [supplier.id]);
+    });
+  });
+
+  it('the bill queue journal posts the log biaya and tanggal and refuses another amount or date', async () => {
+    await inTx(async (tx) => {
+      const w = await world(tx);
+      const log = await serviceLog(tx, w, INVOICE_AMOUNT);
+      const pick = { method: 'JOURNAL', accountId: w.expense.id, creditAccountId: w.cash.id };
+
+      for (const changed of [{ amount: 2_500_000, date: DAY }, { amount: INVOICE_AMOUNT, date: `${YEAR}-05-02` }]) {
+        const res = await billQueuePay(w.finance, log.id, { ...pick, ...changed });
+        expect(res.status).toBe(400);
+        expect(res.body.code).toBe(GA_VEHICLE_JOURNAL_VALUE_FIXED);
+      }
+      expect((await tx.gaVehicleServiceLog.findUniqueOrThrow({ where: { id: log.id } })).journalEntryId).toBeNull();
+
+      const res = await billQueuePay(w.finance, log.id, { ...pick, amount: INVOICE_AMOUNT, date: DAY });
+      expect(res.status).toBe(200);
+      const linked = await tx.gaVehicleServiceLog.findUniqueOrThrow({ where: { id: log.id } });
+      const je = await tx.journalEntry.findUniqueOrThrow({ where: { id: linked.journalEntryId! }, include: { items: true } });
+      expect(je.date.toISOString().slice(0, 10)).toBe(DAY);
+      expect(je.items.map((i) => [i.accountId, Number(i.debit), Number(i.credit)]).sort()).toEqual(
+        [[w.expense.id, INVOICE_AMOUNT, 0], [w.cash.id, 0, INVOICE_AMOUNT]].sort(),
+      );
+    });
   });
 
   it('refuses posting a log dated in a closed fiscal year', async () => {

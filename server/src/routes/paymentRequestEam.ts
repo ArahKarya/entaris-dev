@@ -8,14 +8,15 @@
 //   GET  /               paged list  { data, total, page, limit }
 //   GET  /summary        { pendingCount, pendingAmount, matchedCount, matchedAmount }
 //   POST /:kind/:id/pay  { method: JOURNAL | PURCHASE_INVOICE, accountId, ... }
-//   POST /:kind/:id/cancel
+//   POST /:kind/:id/cancel  { reason? }; a service log's purchase invoice also needs doc.cancel
 import { Router, type NextFunction, type Response } from 'express';
 import type { AuthRequest } from '../middleware/auth';
 import { validateBody } from '../utils/validate';
 import { handleRouteError } from '../utils/errors';
 import { parseListPaging, parseSort } from '../utils/listQuery';
-import { EamPaySchema } from '../utils/schemas';
-import { can } from '../services/permissionService';
+import { CancelReasonSchema, EamPaySchema } from '../utils/schemas';
+import { can, hasCap } from '../services/permissionService';
+import { cancelTrail } from '../utils/cancelClaim';
 import { PR_MODULE } from '../services/paymentRequestRules';
 import {
   DEFAULT_EAM_SORT,
@@ -82,7 +83,14 @@ router.post('/:kind/:id/pay', async (req: AuthRequest, res) => {
 
 router.post('/:kind/:id/cancel', async (req: AuthRequest, res) => {
   try {
-    const result = await cancelGaBill(String(req.params.kind), String(req.params.id));
+    const body = validateBody(CancelReasonSchema, req.body ?? {}, res);
+    if (!body) return;
+    // Cancelling a service log's purchase invoice runs the purchase module's cancel, which asks for
+    // doc.cancel there (routes/purchase.ts); the service refuses it without.
+    const result = await cancelGaBill(String(req.params.kind), String(req.params.id), {
+      trail: cancelTrail(req.user!.userId, body.reason),
+      canCancelInvoice: await hasCap(req.user!.role, 'doc.cancel'),
+    });
     return res.json({ success: true, data: result });
   } catch (error) {
     return handleRouteError(res, error, 'POST /payment-requests/eam/:kind/:id/cancel', 'Gagal membatalkan posting tagihan EAM.');

@@ -151,7 +151,7 @@ Aturan penting: seluruh jurnal satu transaksi seimbang dan diposting satu jurnal
 - **Risk / tier:** `critical` / Wajib-Approve
 - **Draft-capable:** tidak (efek langsung)
 - **Roles & izin:** Admin, Accountant (modul `payment_request` / `edit`)
-- **Catatan akses:** Hanya Keuangan: izin payment_request edit pada seluruh endpoint /payment-requests/eam.
+- **Catatan akses:** Hanya Keuangan: izin payment_request edit pada seluruh endpoint /payment-requests/eam. Membatalkan faktur pembelian service log juga butuh capability doc.cancel (sama dengan batal faktur di modul Pembelian).
 - **Handler:** `POST /api/payment-requests/eam/:kind/:id/cancel` (src/routes/paymentRequestEam.ts)
 - **Status default:** aktif (dapat dinonaktifkan per tool di Settings → AIRA)
 
@@ -161,6 +161,7 @@ Aturan penting: seluruh jurnal satu transaksi seimbang dan diposting satu jurnal
 |---|---|---|---|---|
 | `kind` | path | `string` | ya | Jenis rekaman (nilai valid mengikuti skema/endpoint). |
 | `id` | path | `string` | ya | ID dokumen/rekaman (UUID). |
+| `reason` | body | `string` | tidak | Alasan pembatalan (maks. 500 karakter), disimpan di jurnal yang di-void. |
 
 **Contoh pemanggilan**
 
@@ -198,6 +199,7 @@ Aturan penting: seluruh jurnal satu transaksi seimbang dan diposting satu jurnal
 
 **Error umum**
 
+- 403 GA_SERVICE_LOG_INVOICE_CANCEL_FORBIDDEN: SERVICE_LOG yang ditagih lewat faktur pembelian, pengguna tanpa doc.cancel
 - 400: tagihan belum diposting
 - 400: faktur sudah dibayar (sebagian/lunas, ada alokasi pembayaran atau alokasi uang muka aktif)
 - 400 PERIOD_CLOSED: tahun buku tertutup, koreksi lewat jurnal manual di periode berjalan
@@ -275,8 +277,8 @@ Aturan penting: seluruh jurnal satu transaksi seimbang dan diposting satu jurnal
 | `accountId` | body | `string` | tidak | Akun beban (default per jenis bila kosong). |
 | `creditAccountId` | body | `string` | tidak | Akun kas/bank (hanya JOURNAL). |
 | `partyId` | body | `string` | tidak | Vendor (wajib untuk PURCHASE_INVOICE). |
-| `amount` | body | `number` | tidak | Override nominal (default dari dokumen EAM). |
-| `date` | body | `date` | tidak | Tanggal transaksi (default tanggal dokumen). |
+| `amount` | body | `number` | tidak | Override nominal (default dari dokumen EAM). SERVICE_LOG JOURNAL selalu memakai biaya service log; nilai lain ditolak. |
+| `date` | body | `date` | tidak | Tanggal transaksi (default tanggal dokumen). SERVICE_LOG JOURNAL selalu bertanggal service log; tanggal lain ditolak. |
 | `dueDate` | body | `date` | tidak | Jatuh tempo faktur. |
 | `notes` | body | `string` | tidak | Catatan. |
 
@@ -328,6 +330,7 @@ Aturan penting: seluruh jurnal satu transaksi seimbang dan diposting satu jurnal
 - 400 PARTY_TYPE_MISMATCH: vendor PURCHASE_INVOICE bertipe Customer tidak punya sisi Hutang; pilih Supplier atau Both
 - 400 ACCOUNT_ROOT_TYPE: SERVICE_LOG JOURNAL dengan akun debit bukan akun beban (EXPENSE)
 - 400 ACCOUNT_ROLE_REQUIRED: SERVICE_LOG JOURNAL dengan akun kredit yang tidak dipetakan sebagai Kas & Bank (CASH) di Akun Sistem
+- 400 GA_VEHICLE_JOURNAL_VALUE_FIXED: SERVICE_LOG JOURNAL dengan amount/date selain biaya/tanggal service log; ubah service log-nya atau pakai PURCHASE_INVOICE
 
 **Tool terkait:** [`eambill_list`](#eambill_list), [`eambill_cancel`](#eambill_cancel)
 
