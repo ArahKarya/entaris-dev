@@ -35697,7 +35697,7 @@
       "group": "Bank & Kas",
       "toolset": "kas-bank",
       "module": "journal",
-      "desc": "Satu Draft Buku Kas lengkap: header, semua baris (jenis, akun, keyakinan, penanda perlu ditinjau + alasan, duplikat, skip, nomor jurnal bila sudah diposting), total masuk/keluar, jumlah perlu ditinjau dan cek saldo (saldo awal + masuk - keluar vs saldo akhir).",
+      "desc": "Satu Draft Buku Kas lengkap: header, semua baris (jenis, akun, keyakinan, penanda perlu ditinjau + alasan, duplikat, cocok dengan buku besar (duplicateRef + konfirmasinya), skip, nomor jurnal bila sudah diposting), total masuk/keluar, jumlah perlu ditinjau dan cek saldo (saldo awal + masuk - keluar vs saldo akhir).",
       "risk": "read",
       "roles": [
         "Admin",
@@ -35719,7 +35719,7 @@
       "output": {
         "data": "object"
       },
-      "outputSummary": "Draft + rows[] + totals + needsReviewCount + duplicateCount + balance{checked, ok, difference, warning}.",
+      "outputSummary": "Draft + rows[] (termasuk duplicateRef, duplicateAckAt, duplicateAckByName) + totals + needsReviewCount + duplicateCount + ledgerDuplicateCount (baris cocok buku besar yang belum dikonfirmasi) + balance{checked, ok, difference, warning}.",
       "handler": "GET /api/cash-book-drafts/:id",
       "permAction": "view",
       "enabled": true,
@@ -36375,6 +36375,62 @@
       ]
     },
     {
+      "name": "kas_draft_konfirmasi_duplikat",
+      "group": "Bank & Kas",
+      "toolset": "kas-bank",
+      "module": "journal",
+      "desc": "Menegaskan bahwa satu baris Draft Buku Kas yang cocok dengan entri buku besar (duplicateRef: jurnal JV atau Payment di akun kas yang sama, tanggal, nominal, dan arah sama) adalah transaksi lain, sehingga baris itu boleh diposting. Kecocokan dihitung ulang dulu; konfirmasi hanya berlaku untuk nomor yang cocok saat ini dan hilang bila tanggal, nominal, arah, atau akun kas berubah. Tanyakan pengguna dulu: bila transaksi itu memang sudah tercatat (mis. pembayaran yang sama), lewati barisnya (kas_draft_ubah_baris skip=true), jangan dikonfirmasi.",
+      "risk": "write",
+      "roles": [
+        "Admin",
+        "Accountant"
+      ],
+      "input": {
+        "id": "string",
+        "rowId": "string"
+      },
+      "params": [
+        {
+          "name": "id",
+          "in": "path",
+          "type": "string",
+          "required": true,
+          "description": "UUID draft buku kas."
+        },
+        {
+          "name": "rowId",
+          "in": "path",
+          "type": "string",
+          "required": true,
+          "description": "UUID baris draft (rows[].id dari kas_draft_get)."
+        }
+      ],
+      "output": {
+        "data": "object"
+      },
+      "outputSummary": "{ idx, duplicateRef, draft } (draft terbaru).",
+      "handler": "POST /api/cash-book-drafts/:id/rows/:rowId/ack-duplicate",
+      "permAction": "edit",
+      "enabled": true,
+      "level": 2,
+      "phase": 2,
+      "draftCapable": false,
+      "postingEffect": "Tidak ada efek GL/stok/saldo; mencatat siapa dan kapan baris dikonfirmasi. Baris itu lalu bisa diposting oleh kas_draft_posting.",
+      "confirm_template": "Tegaskan baris {rowId} pada draft buku kas {id} BUKAN transaksi yang sudah tercatat di buku besar?",
+      "accessNote": "Pemegang izin edit modul Jurnal. Aktor AIRA level Standar lewat antrian persetujuan, karena konfirmasi ini membuka posting baris yang mungkin ganda.",
+      "errors": [
+        "400: draft sudah Posted/Discarded",
+        "400: baris tidak ditemukan atau sudah diposting",
+        "400 CASH_BOOK_NO_LEDGER_MATCH: baris tidak cocok dengan entri buku besar mana pun; tidak ada yang perlu dikonfirmasi",
+        "403: tidak punya izin Jurnal (edit)"
+      ],
+      "related": [
+        "kas_draft_get",
+        "kas_draft_posting",
+        "kas_draft_ubah_baris"
+      ]
+    },
+    {
       "name": "kas_draft_posting",
       "group": "Bank & Kas",
       "toolset": "kas-bank",
@@ -36408,7 +36464,7 @@
       "output": {
         "data": "object"
       },
-      "outputSummary": "{ status, postedCount, totalAmount, journals[{rowIdx, journalEntryId, entryNumber}], failed[{idx, error, code?}], learned }. code diisi untuk masalah akun (mis. ACCOUNT_CONTROL).",
+      "outputSummary": "{ status, postedCount, totalAmount, journals[{rowIdx, journalEntryId, entryNumber}], failed[{idx, error, code?, duplicateRef?}], learned }. code diisi untuk masalah akun (mis. ACCOUNT_CONTROL) dan CASH_BOOK_LEDGER_DUPLICATE.",
       "handler": "POST /api/cash-book-drafts/:id/post",
       "permAction": "edit",
       "enabled": true,
@@ -36422,12 +36478,14 @@
         "Draft berstatus Draft atau Sebagian Diposting.",
         "Setiap baris non-skip punya akun lawan valid (detail, aktif, bukan akun kas).",
         "Tidak ada baris ke akun kontrol (piutang, hutang, uang muka Customer/Supplier, hutang belum ditagih, persediaan) atau ke kelompok akun Persediaan; baris ke akun PPN hanya untuk pemegang journal.control (Admin).",
+        "Baris yang cocok dengan entri buku besar (duplicateRef: jurnal atau Payment di akun kas yang sama, tanggal, nominal, dan arah sama) sudah dikonfirmasi lewat kas_draft_konfirmasi_duplikat.",
         "Tahun buku terbuka untuk tanggal tiap baris."
       ],
       "errors": [
         "400: baris bermasalah - tidak ada yang diposting; body { error, rowErrors[], failed[{idx, error, code?}], code? }. code hanya diisi bila semua baris gagal dengan kode yang sama (mis. ACCOUNT_CONTROL)",
         "400 ACCOUNT_CONTROL (per baris): akun lawan adalah akun kontrol atau berada di kelompok akun Persediaan (selalu ditolak), atau akun PPN dan pemosting tidak punya journal.control. Tanpa partial: tidak ada yang diposting, kode ada di failed[].code (dan di code bila semua baris gagal karena ini). Mode partial: baris itu gagal dengan failed[].code = ACCOUNT_CONTROL di respons 200, baris lain tetap diposting",
         "400 ACCOUNT_NOT_FOUND / ACCOUNT_GROUP / ACCOUNT_INACTIVE (per baris): akun lawan tidak ada, akun grup, atau tidak aktif; kode di failed[].code seperti ACCOUNT_CONTROL",
+        "400 CASH_BOOK_LEDGER_DUPLICATE (per baris): baris mungkin sudah tercatat di buku besar (failed[].duplicateRef = nomor JV/Payment) dan belum dikonfirmasi untuk kecocokan itu; dicek ulang saat posting, jadi Payment yang dicatat sesudah draft dibuat juga tertangkap. Mode partial: baris itu gagal di respons 200, baris lain tetap diposting",
         "400: draft sudah diposting",
         "400: tahun buku ditutup untuk tanggal baris",
         "400 PERIOD_LOCKED: tanggal baris pada atau sebelum tanggal kunci periode bulanan (mode partial: baris itu gagal, baris lain tetap diposting)",
@@ -36436,7 +36494,8 @@
       "related": [
         "kas_draft_get",
         "kas_draft_ubah_baris",
-        "je_cancel"
+        "je_cancel",
+        "kas_draft_konfirmasi_duplikat"
       ]
     },
     {
