@@ -262,6 +262,9 @@ d('payment cancel through the allocation helper (PR-8.P3b)', () => {
 
       // Broken data: the invoice shows more outstanding than its payments leave.
       await tx.purchaseInvoice.update({ where: { id: pi.id }, data: { outstanding: 4 * JT } });
+      // The refund goes first (PR-8.P5: a Pay with an active refund is not cancelled): 4 − 2 = 2 jt.
+      expect((await cancelPayment(actor, refund.payment.id)).status).toBe(200);
+      expect(await piState(tx, pi.id)).toEqual({ status: 'PartiallyPaid', outstanding: 2 * JT });
       const refused = await cancelPayment(actor, payment.id);
       expect(refused.status).toBe(400);
       expect(refused.body.code).toBe('INVOICE_OUTSTANDING_RANGE');

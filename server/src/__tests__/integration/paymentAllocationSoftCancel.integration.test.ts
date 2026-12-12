@@ -238,14 +238,17 @@ d('payment allocation soft cancel (PR-8.P2)', () => {
       const over = await attempt(tx, () => refund(tx, w, 'CustomerRefund', '04-06', 8 * JT, payment.id));
       expect(over.refused).toBe(true);
       expect(over.message).toMatch(/melebihi/);
-      await refund(tx, w, 'CustomerRefund', '04-06', 2 * JT, payment.id);
+      const second = await refund(tx, w, 'CustomerRefund', '04-06', 2 * JT, payment.id);
       expect(await outstandingSI(tx, si.id)).toEqual({ status: 'PartiallyPaid', outstanding: 5 * JT });
 
-      // Cancelling the source reverses the 5 jt net only (as the old in-place rows did) and marks
-      // every row, its refunds' included; the refund journals stay (closed by PR-8.P5).
+      // The source cancel waits for its refunds (PR-8.P5); each refund cancel marks its own row and
+      // settles the invoice again, then the source cancel reverses the rest and marks its row.
+      expect((await cancelPayment(actor, payment.id)).body.code).toBe('PAYMENT_HAS_ACTIVE_REFUND');
+      for (const r of [second, first]) expect((await cancelPayment(actor, r.payment.id)).status).toBe(200);
       expect((await cancelPayment(actor, payment.id)).status).toBe(200);
       expect(await outstandingSI(tx, si.id)).toEqual({ status: 'Submitted', outstanding: 10 * JT });
       expect((await rowsOf(tx, { invoiceId: si.id })).map((r) => r.isCancelled)).toEqual([true, true, true]);
+      await assertArApClean(tx, [w.customerA.id]);
     });
   });
 
@@ -281,13 +284,14 @@ d('payment allocation soft cancel (PR-8.P2)', () => {
       const blocked = await attempt(tx, () => cancelSalesInvoiceInTx(tx, si.id));
       expect(blocked.message).toMatch(/pembayaran teralokasi/);
       await assertArApClean(tx, [w.customerA.id]);
-      // Cancelling the Receive puts the cent back on the live invoice; then the invoice cancels.
-      // (The refund journal stays until PR-8.P5, so AR is not checked after this point.)
+      // Cancelling the refund, then the Receive, puts the invoice back whole; then the invoice cancels.
+      expect((await cancelPayment(actor, r.payment.id)).status).toBe(200);
       const cancelled = await cancelPayment(actor, payment.id);
       expect(cancelled.status, JSON.stringify(cancelled.body)).toBe(200);
       expect(await outstandingSI(tx, si.id)).toEqual({ status: 'Submitted', outstanding: 100 });
       await expect(cancelSalesInvoiceInTx(tx, si.id)).resolves.toMatchObject({ status: 'Cancelled' });
       expect((await rowsOf(tx, { paymentId: r.payment.id })).map((x) => x.isCancelled)).toEqual([true]);
+      await assertArApClean(tx, [w.customerA.id]);
     });
   });
 
