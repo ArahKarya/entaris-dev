@@ -13,6 +13,7 @@ import type { CancelTrail } from '../utils/cancelClaim';
 import { OUTSTANDING_TOLERANCE, lockArThenSalesInvoiceInTx, setSalesInvoiceOutstandingInTx } from './salesInvoiceStatus';
 import { setPurchaseInvoiceOutstandingInTx } from './purchaseInvoiceStatus';
 import { consumePartyOpening, isOpeningAllocation, planOpeningConsumption, restorePartyOpening } from './ledger/partyOpeningConsumption';
+import { findApSubledgerDiffs, findArSubledgerDiffs } from './ledger/arSubledgerCheck';
 
 type Tx = Prisma.TransactionClient;
 
@@ -311,10 +312,17 @@ const CREDIT_TYPES = ['VendorDeposit', 'CustomerDeposit'] as const;
  * deposit credits (an overpaid rest made a deposit, PR-8.P4) − Σ the part of its active refunds that
  * reopened nothing (refund amount + its negative rows). A remainder from before PR-8.P3b was only
  * logged and stayed in AR/AP; a refund may give it back without reopening an invoice. Never below 0.
- * Read under the source payment lock. The one formula for this rest: refund limit, readers and audit.
+ *
+ * Capped at the credit the party really has on that side (partySideCreditInTx). A source can lack
+ * rows for money that is not in AR/AP: a remainder that cut opening_outstanding before PR-5.13 wrote
+ * no Opening* row, and a refund from before PR-8.P2 cut or deleted the source rows in place without a
+ * source link. The formula reads both as a rest; refunding it would pay out again with no row behind
+ * it. `postedRefund`: the refund journal the caller already posted for the party (DR AR / CR AP).
+ * Read under the source payment lock and the AR/AP account lock. The one formula for this rest:
+ * refund limit, readers and audit.
  */
-export async function sourceUnallocatedInTx(tx: Tx, sourcePaymentId: string): Promise<Decimal> {
-  const source = await tx.payment.findUniqueOrThrow({ where: { id: sourcePaymentId }, select: { amount: true } });
+export async function sourceUnallocatedInTx(tx: Tx, sourcePaymentId: string, opts: { postedRefund?: Decimal.Value } = {}): Promise<Decimal> {
+  const source = await tx.payment.findUniqueOrThrow({ where: { id: sourcePaymentId }, select: { amount: true, partyId: true, paymentType: true } });
   const own = await tx.paymentAllocation.aggregate({ where: { paymentId: sourcePaymentId, isCancelled: false }, _sum: { allocatedAmount: true } });
   const children = await tx.payment.findMany({
     where: { sourcePaymentId, status: { not: 'Cancelled' }, paymentType: { in: [...REFUND_TYPES, ...CREDIT_TYPES] } },
@@ -328,7 +336,25 @@ export async function sourceUnallocatedInTx(tx: Tx, sourcePaymentId: string): Pr
       for (const row of child.allocations) rest = rest.minus(row.allocatedAmount.toString());
     }
   }
-  return Decimal.max(rest, 0);
+  if (!rest.gt(0)) return new Decimal(0);
+  const side = allocationSideOfPayment(source.paymentType);
+  if (!side || !source.partyId) return new Decimal(0);
+  const credit = (await partySideCreditInTx(tx, side, source.partyId)).plus(opts.postedRefund ?? 0);
+  return Decimal.max(Decimal.min(rest, credit), 0);
+}
+
+/**
+ * The party's credit on a side: its subledger (invoice outstanding + opening + manual adjustment)
+ * less its AR balance in the GL (Supplier: less its AP balance), as the health check
+ * (services/ledger/arSubledgerCheck.ts) compares them. A Receive / Pay that left money in AR/AP with
+ * no row shows up here; 0 when the two agree within 0.01.
+ */
+async function partySideCreditInTx(tx: Tx, side: AllocationSide, partyId: string): Promise<Decimal> {
+  const diffs = side === 'RECEIVABLE'
+    ? await findArSubledgerDiffs(tx, { partyIds: [partyId] })
+    : await findApSubledgerDiffs(tx, { partyIds: [partyId] });
+  const diff = diffs.find((d) => d.partyId === partyId);
+  return diff ? new Decimal(diff.difference.toString()).neg() : new Decimal(0);
 }
 
 /** The side a Receive / Pay settles; null for the other payment types. */

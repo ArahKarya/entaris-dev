@@ -337,6 +337,7 @@ export const FINANCE_MESSAGES: MessageDictionary = {
   "Pembayaran ini punya refund aktif ({0}). Batalkan refund tersebut terlebih dahulu.": "This payment has active refunds ({0}). Cancel those refunds first.",
   "Invoice {0} sudah dilunasi lagi atau dibatalkan (sisa Rp {1}), tidak cukup untuk menerima kembali Rp {2} dari refund ini. Batalkan pelunasan yang lain terlebih dahulu.": "Invoice {0} was settled again or cancelled (Rp {1} outstanding), not enough to take back Rp {2} from this refund. Cancel the other settlement first.",
   "Saldo awal yang dikembalikan refund {0} (Rp {1}) sudah dipakai pembayaran lain; tersisa Rp {2}. Batalkan pembayaran yang memakainya terlebih dahulu.": "The opening balance refund {0} gave back (Rp {1}) was already taken by another payment; Rp {2} is left. Cancel the payment that took it first.",
+  "Refund {0} tidak menunjuk pembayaran asal (dibuat sebelum refund wajib bersumber) dan tidak bisa dibatalkan otomatis. Buat jurnal koreksi manual untuk membatalkan refund ini.": "Refund {0} names no original payment (made before refunds had to name one) and cannot be cancelled automatically. Post a manual correcting journal to undo this refund.",
   "Status uang jaminan tidak dikenal.": "Unknown guarantee deposit status.",
   "Jenis jaminan tidak dikenal.": "Unknown guarantee type.",
   "Status rekonsiliasi tidak dikenal.": "Unknown reconciliation status.",

@@ -14,6 +14,10 @@
  *   rest (PR-8.P4) is not refundable again here.
  * - A refund cancel whose reopened invoice was settled again: 400 REFUND_INVOICE_RESETTLED; whose
  *   given-back opening another Receive took: 400 REFUND_OPENING_CONSUMED.
+ * - No tolerance on the limit: a cent above what the source holds is 400.
+ * - Legacy shapes the rest formula would misread are capped at the party's AR credit: a Receive whose
+ *   remainder cut the opening before PR-5.13 with no Opening* row, and a refund from before PR-8.P2
+ *   that cut the source row in place without a source link (its cancel: 400 REFUND_UNSOURCED_MANUAL).
  * - Committed races: a refund against a Receive vs that Receive's cancel, both orders, and a refund
  *   cancel vs another refund of the same source; no 40P01.
  */
@@ -72,6 +76,7 @@ import { setOpeningBalanceInTx } from '../../services/ledger/openingBalance';
 import { sourceUnallocatedInTx } from '../../services/paymentAllocation';
 import {
   PAYMENT_HAS_ACTIVE_REFUND, REFUND_EXCEEDS_SOURCE, REFUND_INVOICE_RESETTLED, REFUND_OPENING_CONSUMED, REFUND_SOURCE_REQUIRED,
+  REFUND_UNSOURCED_MANUAL,
 } from '../../services/paymentRefund';
 import paymentsRouter from '../../routes/payments';
 
@@ -144,6 +149,16 @@ const piState = async (tx: Tx, id: string) => {
   const pi = await tx.purchaseInvoice.findUniqueOrThrow({ where: { id } });
   return { status: pi.status, outstanding: pi.outstanding.toNumber() };
 };
+
+/** Rewrites allocation rows into a pre-PR-8.P2 shape; the append-only trigger lets a purge through. */
+async function asLegacyRows(tx: Tx, fn: () => Promise<unknown>) {
+  await tx.$executeRaw`SELECT set_config('entaris.audit_purge', 'on', true)`;
+  try {
+    await fn();
+  } finally {
+    await tx.$executeRaw`SELECT set_config('entaris.audit_purge', 'off', true)`;
+  }
+}
 
 /** The party's balance on a system account in the active ledger (debit − credit). */
 async function glBalance(tx: Tx, partyId: string, role: 'AR' | 'AP') {
@@ -330,6 +345,73 @@ d('sourced payment refund (PR-8.P5)', () => {
       expect((await cancelPayment(actor, payment.id)).status).toBe(200);
       expect((await tx.party.findUniqueOrThrow({ where: { id: c } })).openingReceivable.toNumber()).toBe(10 * JT);
       await assertArApClean(tx, [c]);
+    });
+  });
+
+  it('a refund may not exceed what the source holds by a cent: the whole amount is posted', async () => {
+    await inRollback(async (tx, w) => {
+      const si = await salesInvoice(tx, w, { day: day('02-10'), amount: 10 * JT });
+      const { payment } = await receive(tx, w, { day: day('03-01'), amount: 10 * JT });
+      const over = await refundRoute(w, 'CustomerRefund', '04-05', 10 * JT + 0.01, payment.id);
+      expect(over.status).toBe(400);
+      expect(over.body.code).toBe(REFUND_EXCEEDS_SOURCE);
+      expect(await siState(tx, si.id)).toEqual({ status: 'Paid', outstanding: 0 });
+      await assertArApClean(tx, [w.customerA.id]);
+    });
+  });
+
+  it('a Receive whose remainder cut the opening before PR-5.13 (no Opening* row) has no rest to refund', async () => {
+    await inRollback(async (tx, w) => {
+      await tx.companySettings.upsert({ where: { slug: 'default' }, update: {}, create: { slug: 'default', companyName: '' } });
+      await tx.$executeRaw`UPDATE company_settings SET cutover_date = ${day('01-01')}::date WHERE slug = 'default'`;
+      const c = w.customerA.id;
+      await setOpeningBalanceInTx(tx, { target: { kind: 'PARTY', partyId: c, subledger: 'AR' }, amount: String(5 * JT), userId: w.userId });
+      const { payment } = await receive(tx, w, { day: day('03-01'), amount: 5 * JT });
+      // The old shape: opening_outstanding cut, no Opening* row behind it.
+      await asLegacyRows(tx, () => tx.paymentAllocation.deleteMany({ where: { paymentId: payment.id } }));
+      expect((await tx.party.findUniqueOrThrow({ where: { id: c } })).openingReceivable.toNumber()).toBe(0);
+      await assertArApClean(tx, [c]);
+      expect((await sourceUnallocatedInTx(tx, payment.id)).toNumber()).toBe(0);
+
+      const res = await refundRoute(w, 'CustomerRefund', '04-05', 5 * JT, payment.id);
+      expect(res.status).toBe(400);
+      expect(res.body.code).toBe(REFUND_EXCEEDS_SOURCE);
+      expect(await glBalance(tx, c, 'AR')).toBe(0);
+      await assertArApClean(tx, [c]);
+    });
+  });
+
+  it('a refund from before PR-8.P2 (source row cut in place, no link): no second payout of it, and its cancel is refused', async () => {
+    await inRollback(async (tx, w, actor) => {
+      const si = await salesInvoice(tx, w, { day: day('02-10'), amount: 10 * JT });
+      const { payment } = await receive(tx, w, { day: day('03-01'), amount: 10 * JT });
+      // Built as an old refund was: its 3 jt cut the source row to 7 jt in place, no row of its own, no source.
+      const legacy = await refundRoute(w, 'CustomerRefund', '04-05', 3 * JT, payment.id);
+      expect(legacy.status, JSON.stringify(legacy.body)).toBe(201);
+      await asLegacyRows(tx, async () => {
+        await tx.paymentAllocation.deleteMany({ where: { paymentId: legacy.body.id } });
+        await tx.paymentAllocation.updateMany({ where: { paymentId: payment.id }, data: { allocatedAmount: 7 * JT } });
+      });
+      await tx.payment.update({ where: { id: legacy.body.id }, data: { sourcePaymentId: null } });
+      expect(await siState(tx, si.id)).toEqual({ status: 'PartiallyPaid', outstanding: 3 * JT });
+      await assertArApClean(tx, [w.customerA.id]);
+      expect((await sourceUnallocatedInTx(tx, payment.id)).toNumber()).toBe(0);
+
+      // Only the 7 jt the source still settles is refundable, and it reopens the invoice.
+      const over = await refundRoute(w, 'CustomerRefund', '04-06', 7 * JT + 0.01, payment.id);
+      expect(over.status).toBe(400);
+      expect(over.body.code).toBe(REFUND_EXCEEDS_SOURCE);
+      const again = await refundRoute(w, 'CustomerRefund', '04-06', 3 * JT, payment.id);
+      expect(again.status, JSON.stringify(again.body)).toBe(201);
+      expect(await siState(tx, si.id)).toEqual({ status: 'PartiallyPaid', outstanding: 6 * JT });
+      await assertArApClean(tx, [w.customerA.id]);
+
+      const blocked = await cancelPayment(actor, legacy.body.id);
+      expect(blocked.status).toBe(400);
+      expect(blocked.body.code).toBe(REFUND_UNSOURCED_MANUAL);
+      expect((await tx.payment.findUniqueOrThrow({ where: { id: legacy.body.id } })).status).toBe('Submitted');
+      expect(await siState(tx, si.id)).toEqual({ status: 'PartiallyPaid', outstanding: 6 * JT });
+      await assertArApClean(tx, [w.customerA.id]);
     });
   });
 });

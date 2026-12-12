@@ -24554,6 +24554,7 @@
         "400 PAYMENT_HAS_ACTIVE_REFUND: Receive/Pay ini punya refund aktif (pesan menyebut nomornya); batalkan refund itu dulu lewat pay_cancel",
         "400 REFUND_INVOICE_RESETTLED: batal refund ditolak karena Invoice yang dibukanya sudah dilunasi lagi atau dibatalkan; batalkan pelunasan lain itu dulu",
         "400 REFUND_OPENING_CONSUMED: batal refund ditolak karena saldo awal yang dikembalikannya sudah dipakai pembayaran lain; batalkan pembayaran itu dulu",
+        "400 REFUND_UNSOURCED_MANUAL: refund lama tanpa pembayaran asal tidak bisa dibatalkan otomatis; arahkan pengguna membuat jurnal koreksi manual (toolset akuntansi)",
         "400 PERIOD_CLOSED: tahun buku tertutup, koreksi lewat jurnal manual di periode berjalan",
         "400 PERIOD_LOCKED: tanggal dokumen pada atau sebelum tanggal kunci periode bulanan (period_lock_get); minta pemegang hak period.lock memundurkan kunci",
         "400 STALE_STATUS: permintaan lain (klik ganda/retry) sudah membatalkan dokumen ini lebih dulu; tidak ada yang dibalik dua kali. Muat ulang lalu periksa statusnya.",

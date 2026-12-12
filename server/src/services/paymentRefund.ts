@@ -34,6 +34,8 @@ export const REFUND_BEFORE_SOURCE = 'REFUND_BEFORE_SOURCE';
 export const REFUND_INVOICE_RESETTLED = 'REFUND_INVOICE_RESETTLED';
 /** A refund cancel whose given-back opening another payment already took, HTTP 400. */
 export const REFUND_OPENING_CONSUMED = 'REFUND_OPENING_CONSUMED';
+/** A refund cancel without a source (before PR-8.P2: it cut the source rows in place), HTTP 400. */
+export const REFUND_UNSOURCED_MANUAL = 'REFUND_UNSOURCED_MANUAL';
 /** A Receive / Pay cancel while one of its refunds is active (cancel the refund first), HTTP 400. */
 export const PAYMENT_HAS_ACTIVE_REFUND = 'PAYMENT_HAS_ACTIVE_REFUND';
 
@@ -117,13 +119,18 @@ export interface RefundableOfSource {
   total: Decimal;
 }
 
-/** Read under the source lock (lockRefundSourceInTx). */
-export async function refundableOfSourceInTx(tx: Tx, side: AllocationSide, sourcePaymentId: string): Promise<RefundableOfSource> {
+/**
+ * Read under the source lock (lockRefundSourceInTx). `postedRefund`: the new refund's journal, already
+ * posted for the party (sourceUnallocatedInTx caps the rest at the party's credit before it).
+ */
+export async function refundableOfSourceInTx(
+  tx: Tx, side: AllocationSide, sourcePaymentId: string, opts: { postedRefund?: Decimal.Value } = {},
+): Promise<RefundableOfSource> {
   const net = (await netPaymentAllocationsInTx(tx, sourcePaymentId)).filter((a) => a.amount.gt(0));
   const byAmountDesc = (a: NetAllocation, b: NetAllocation) => b.amount.comparedTo(a.amount);
   const invoices = net.filter((a) => a.invoiceType === INVOICE_TYPE[side]).sort(byAmountDesc);
   const openings = net.filter((a) => isOpeningAllocation(a.invoiceType)).sort(byAmountDesc);
-  const unallocated = await sourceUnallocatedInTx(tx, sourcePaymentId);
+  const unallocated = await sourceUnallocatedInTx(tx, sourcePaymentId, opts);
   const total = [...invoices, ...openings].reduce((s, a) => s.plus(a.amount), unallocated);
   return { unallocated, invoices, openings, total };
 }
@@ -139,8 +146,10 @@ export async function refundableOfSourceInTx(tx: Tx, side: AllocationSide, sourc
 export async function applyRefundToSourceInTx(tx: Tx, i: SourceCheck & { refundPaymentId: string; amount: Decimal.Value }): Promise<void> {
   const source = await checkedSourceInTx(tx, i);
   const amount = new Decimal(i.amount).toDecimalPlaces(2);
-  const refundable = await refundableOfSourceInTx(tx, i.side, source.id);
-  if (amount.minus(refundable.total).gt(OUTSTANDING_TOLERANCE)) {
+  const refundable = await refundableOfSourceInTx(tx, i.side, source.id, { postedRefund: amount });
+  // No tolerance: the journal posts the whole amount, so a cent above what the parts give back
+  // would stay in AR/AP with no row behind it.
+  if (amount.gt(refundable.total)) {
     throw new BusinessError(
       `Nilai refund (${amount.toFixed(2)}) melebihi yang masih bisa direfund dari pembayaran asal ${source.paymentNumber} (Rp ${refundable.total.toFixed(2)}).`,
       REFUND_EXCEEDS_SOURCE,
@@ -189,6 +198,7 @@ interface RefundToCancel {
   paymentNumber: string;
   partyId: string;
   journalEntryId: string | null;
+  sourcePaymentId: string | null;
 }
 
 async function assertInvoicesCanSettleAgainInTx(tx: Tx, side: AllocationSide, rows: readonly { invoiceId: string; amount: Decimal }[]): Promise<void> {
@@ -211,12 +221,20 @@ async function assertInvoicesCanSettleAgainInTx(tx: Tx, side: AllocationSide, ro
  * or those purchase invoices, in id order; refuses REFUND_INVOICE_RESETTLED when one was settled again
  * meanwhile; voids its journal; settles those invoices again and marks its rows cancelled; then takes
  * the opening it gave back again, refused REFUND_OPENING_CONSUMED when another payment took it. A
- * refund whose rows a source cancel already marked (before PR-8.P5), or one without a source, only
- * has its journal voided: that is what closes the AR/AP it left behind.
+ * refund whose rows a source cancel already marked (before PR-8.P5) only has its journal voided: that
+ * is what closes the AR/AP it left behind. A refund without a source (before PR-8.P2) is refused
+ * REFUND_UNSOURCED_MANUAL: it reopened its invoices by cutting the source rows in place, which a void
+ * cannot undo (decision #13 leaves those refunds as they are).
  */
 export async function cancelPaymentRefundInTx(tx: Tx, refund: RefundToCancel, trail: CancelTrail): Promise<void> {
   const side = refundSideOfPayment(refund.paymentType);
   if (!side) throw new BusinessError('Jenis pembayaran ini tidak bisa dibatalkan di sini.');
+  if (!refund.sourcePaymentId) {
+    throw new BusinessError(
+      `Refund ${refund.paymentNumber} tidak menunjuk pembayaran asal (dibuat sebelum refund wajib bersumber) dan tidak bisa dibatalkan otomatis. Buat jurnal koreksi manual untuk membatalkan refund ini.`,
+      REFUND_UNSOURCED_MANUAL,
+    );
+  }
   const rows = await tx.paymentAllocation.findMany({ where: { paymentId: refund.id, isCancelled: false }, orderBy: { id: 'asc' } });
   const invoiceRows = rows
     .filter((r) => r.invoiceType === INVOICE_TYPE[side])
