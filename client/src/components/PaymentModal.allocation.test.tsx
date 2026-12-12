@@ -151,6 +151,30 @@ describe('PaymentModal allocation picker', () => {
     expect(within(done).getByText(/PAY-2020-0002/)).toBeTruthy();
   });
 
+  it('a failed open-Invoice read says why Save is off and loads again on retry', async () => {
+    let fail = true;
+    get.mockImplementation(async (url: string) => {
+      if (url === `/parties/${customer.id}/open-invoices`) {
+        if (fail) throw Object.assign(new Error('Server error'), { response: { status: 500 } });
+        return { data: { data: OPEN, total: OPEN.length } };
+      }
+      if (url === '/coa/flat') return { data: { data: [CASH] } };
+      return { data: { data: [] } };
+    });
+    const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    render(<QueryClientProvider client={qc}><PaymentModal isOpen onClose={vi.fn()} defaultType="Receive" /></QueryClientProvider>);
+    fireEvent.change(screen.getByLabelText(tf('paymentModal.choose')), { target: { value: customer.id } });
+
+    expect(await screen.findByText(tf('paymentModal.allocation.loadFailed'))).toBeTruthy();
+    expect(screen.queryByRole('region', { name: tf('paymentModal.openInvoicesList') })).toBeNull();
+    expect((saveButton() as HTMLButtonElement).disabled).toBe(true);
+
+    fail = false;
+    fireEvent.click(screen.getByRole('button', { name: tf('paymentModal.allocation.loadRetry') }));
+    await screen.findByRole('region', { name: tf('paymentModal.openInvoicesList') });
+    expect(screen.queryByText(tf('paymentModal.allocation.loadFailed'))).toBeNull();
+  });
+
   it('a stale-list refusal reloads the open Invoices', async () => {
     post.mockRejectedValueOnce({ response: { data: { error: 'Invoice sudah lunas.', code: 'PAYMENT_ALLOCATION_INVOICE_NOT_OPEN' } } });
     await openForm('Receive', 5_000_000);

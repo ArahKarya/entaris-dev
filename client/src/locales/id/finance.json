@@ -1262,7 +1262,9 @@
       "toOpeningPayable": "Ke saldo hutang tanpa Invoice",
       "excess": "Kelebihan bayar",
       "overAmount": "Alokasi melebihi jumlah pembayaran sebesar {{amount}}.",
-      "staleList": "Daftar Invoice terbuka sudah dimuat ulang. Periksa lagi alokasinya lalu simpan."
+      "staleList": "Daftar Invoice terbuka sudah dimuat ulang. Periksa lagi alokasinya lalu simpan.",
+      "loadFailed": "Daftar Invoice terbuka gagal dimuat, jadi pembayaran belum bisa dialokasikan.",
+      "loadRetry": "Muat ulang"
     },
     "overpayment": {
       "legend": "Kelebihan bayar",

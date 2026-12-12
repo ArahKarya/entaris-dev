@@ -1262,7 +1262,9 @@
       "toOpeningPayable": "To payables without an Invoice",
       "excess": "Overpayment",
       "overAmount": "The allocation exceeds the payment amount by {{amount}}.",
-      "staleList": "The open Invoice list has been reloaded. Check the allocation again, then save."
+      "staleList": "The open Invoice list has been reloaded. Check the allocation again, then save.",
+      "loadFailed": "The open Invoice list could not be loaded, so the payment cannot be allocated yet.",
+      "loadRetry": "Load again"
     },
     "overpayment": {
       "legend": "Overpayment",

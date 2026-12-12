@@ -177,7 +177,12 @@ const PaymentModal: React.FC<PaymentModalProps> = ({ isOpen, onClose, defaultTyp
   // Open invoices for selected party: the allocation picker of a Receive / Pay, a list for a refund.
   // Every open invoice of the side, without the invoice list's page limit, so the balance without an
   // invoice is right.
-  const { data: openInvoices, refetch: refetchOpenInvoices } = useQuery({
+  const {
+    data: openInvoices,
+    refetch: refetchOpenInvoices,
+    isError: openInvoicesFailed,
+    isFetching: openInvoicesFetching,
+  } = useQuery({
     queryKey: ['open-invoices', partyId, paymentType],
     queryFn: async () => {
       const res = await api.get(`/parties/${partyId}/open-invoices`, {
@@ -468,6 +473,23 @@ const PaymentModal: React.FC<PaymentModalProps> = ({ isOpen, onClose, defaultTyp
           />
         </Field>
       </div>
+
+      {/* Without the list the picker cannot build its allocations and Save stays off, so say why. */}
+      {isAllocationFlow && partyId && !openInvoices && openInvoicesFailed && (
+        <Callout tone="danger" icon={<span className="sr-only">{t('paymentModal.srWarning')}</span>}>
+          <p>{t('paymentModal.allocation.loadFailed')}</p>
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            className="mt-2 min-h-11 sm:min-h-0"
+            disabled={openInvoicesFetching}
+            onClick={() => void refetchOpenInvoices()}
+          >
+            {t('paymentModal.allocation.loadRetry')}
+          </Button>
+        </Callout>
+      )}
 
       {partyId && openInvoices && (
         <div className="space-y-2">
