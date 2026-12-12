@@ -59,8 +59,8 @@ Yang dilakukan server (deterministik, bukan LLM):
 | `Pay` | DR Hutang Usaha (2.1.1) / CR Kas/Bank (per split); outstanding Purchase Invoice turun. Dengan `overpayment: "deposit"`: sisanya DR Uang Muka Vendor (1.3) ber-partyId |
 | `VendorDeposit` | DR Uang Muka Vendor (1.3) / CR Kas-Bank (atau CR Ekuitas Saldo Awal 3.1 bila `isOpeningBalance`) |
 | `CustomerDeposit` | DR Kas-Bank / CR Uang Muka Pelanggan (2.1.2) (atau saldo awal) |
-| `VendorRefund` | DR Bank / CR Hutang Usaha; boleh menunjuk pembayaran asal (`refundSourcePaymentId`): Invoice-nya dibuka kembali lewat baris alokasi negatif milik refund, alokasi asal tetap utuh |
-| `CustomerRefund` | DR Piutang Usaha / CR Bank; dengan `refundSourcePaymentId` sama seperti `VendorRefund` |
+| `VendorRefund` | DR Bank / CR Hutang Usaha; **wajib** menunjuk pembayaran asal `Pay` (`refundSourcePaymentId`, tanpa itu `REFUND_SOURCE_REQUIRED`): sisa tak teralokasi pembayaran asal dikembalikan dulu tanpa membuka Invoice, lalu Invoice-nya dibuka kembali lewat baris alokasi negatif milik refund, lalu saldo awal yang diambilnya; alokasi asal tetap utuh. Lebih dari batas: `REFUND_EXCEEDS_SOURCE` |
+| `CustomerRefund` | DR Piutang Usaha / CR Bank; wajib menunjuk pembayaran asal `Receive`, selebihnya sama seperti `VendorRefund` |
 | Setor uang jaminan | DR Uang Jaminan Proyek (1.8) / CR Kas-Bank. Baris jurnal **tanpa** partyId (agar piutang pihak tidak terdistorsi) |
 | Settlement jaminan | DR Kas-Bank (dikembalikan) + DR Akun Beban (hangus; default Beban Lain-lain, harus EXPENSE non-grup) / CR Uang Jaminan (1.8) |
 | Eksekusi template `journal` | Jurnal Umum `Submitted` sesuai baris template; saldo akun diperbarui |
@@ -82,7 +82,7 @@ Akun kas/bank yang valid = akun detail (non-grup) bernomor 1.1.x (Kas Kecil, BRI
 ### Jebakan umum
 
 - **Salah jenis pembayaran = jurnal terbalik.** Pastikan `Receive` (pelanggan membayar kita) vs `Pay` (kita membayar pemasok). Uang muka dan refund punya jenis sendiri.
-- `pay_cancel` hanya untuk `Receive`/`Pay`. Uang muka dibatalkan lewat tool uang muka (`vdep_cancel` di toolset pembelian atau pembatalan uang muka pelanggan di penjualan); refund belum bisa dibatalkan otomatis - buat jurnal koreksi manual (toolset akuntansi).
+- `pay_cancel` untuk `Receive`/`Pay` dan refund (`VendorRefund`/`CustomerRefund`). `Receive`/`Pay` yang punya refund aktif ditolak `PAYMENT_HAS_ACTIVE_REFUND`: batalkan refund-nya dulu. Batal refund ditolak `REFUND_INVOICE_RESETTLED` bila Invoice yang dibukanya sudah dilunasi lagi, atau `REFUND_OPENING_CONSUMED` bila saldo awal yang dikembalikannya sudah dipakai pembayaran lain. Uang muka dibatalkan lewat tool uang muka (`vdep_cancel` di toolset pembelian atau pembatalan uang muka pelanggan di penjualan).
 - Pembayaran yang dibatalkan harus dilakukan **sebelum** membatalkan invoice yang dibayarnya (invoice dengan alokasi pembayaran tidak bisa dibatalkan).
 - `splits` harus berjumlah sama persis (toleransi 0,01) dengan `amount`. Akun split boleh akun beban (mis. komisi), tetapi akun utama tanpa split harus akun kas.
 - `pay_list` hanya paging dasar; untuk laporan arus kas pakai `pay_ledger` + `pay_ledger_summary`. Perhatikan `pay_cash_journals` dibatasi 100 baris.
