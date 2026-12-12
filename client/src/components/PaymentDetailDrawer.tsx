@@ -8,6 +8,8 @@ import {
   TrendingDown, TrendingUp, ArrowRightLeft, Upload,
 } from 'lucide-react';
 import { cn } from '@/lib/utils';
+import { can, cap } from '@/lib/permissions';
+import { refundErrorMessage } from '@/lib/refundErrors';
 import api from '../lib/api';
 import { formatRupiah, formatDate } from '@/lib/format';
 import { Button } from '@/components/ui/button';
@@ -52,6 +54,10 @@ const ALLOCATION_LABEL_KEY = {
 } as const;
 type AllocationType = keyof typeof ALLOCATION_LABEL_KEY;
 const OPENING_ALLOCATION_TYPES = new Set(['OpeningReceivable', 'OpeningPayable', 'OpeningUnassigned']);
+
+/** A sourced Customer / Supplier refund is cancelled here (PR-8.P5); one without a source needs a manual journal. */
+const isCancellableRefund = (p: { paymentType: string; status: string; sourcePaymentId?: string | null }) =>
+  (p.paymentType === 'CustomerRefund' || p.paymentType === 'VendorRefund') && p.status === 'Submitted' && !!p.sourcePaymentId;
 
 const PaymentDetailDrawer: React.FC<Props> = ({ paymentId, onClose }) => {
   const { t } = useTranslation('finance');
@@ -102,6 +108,22 @@ const PaymentDetailDrawer: React.FC<Props> = ({ paymentId, onClose }) => {
     onError: () => toast.error(t('paymentDetailDrawer.toast.deleteFailed')),
   });
 
+  const cancelRefundMutation = useMutation({
+    mutationFn: (id: string) => api.post(`/payments/${id}/cancel`),
+    onSuccess: () => {
+      toast.success(t('paymentDetailDrawer.cancelRefund.done'));
+      setConfirmCancelRefund(false);
+      for (const key of ['payment-detail', 'payments', 'payment-refundable', 'sales-invoices', 'purchase-invoices', 'parties', 'dashboard']) {
+        queryClient.invalidateQueries({ queryKey: [key] });
+      }
+    },
+    onError: (err: unknown) => {
+      setConfirmCancelRefund(false);
+      toast.error(refundErrorMessage(err, t('paymentDetailDrawer.cancelRefund.failed')));
+    },
+  });
+
+  const [confirmCancelRefund, setConfirmCancelRefund] = useState(false);
   const [dragOver, setDragOver] = useState(false);
   const [deleteTarget, setDeleteTarget] = useState<{ id: string; name: string } | null>(null);
 
@@ -117,6 +139,7 @@ const PaymentDetailDrawer: React.FC<Props> = ({ paymentId, onClose }) => {
   };
 
   const tc = payment ? paymentTypeConfig(payment.paymentType) : typeConfig.Receive;
+  const canCancelRefund = !!payment && isCancellableRefund(payment) && can('payment', 'edit') && cap('doc.cancel');
   const sectionTitle = 'mb-2 flex items-center gap-1 text-xs font-semibold uppercase tracking-wide text-muted-foreground';
   const tableRegion =
     'overflow-x-auto rounded-lg border border-border focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring';
@@ -130,6 +153,11 @@ const PaymentDetailDrawer: React.FC<Props> = ({ paymentId, onClose }) => {
         title={payment?.paymentNumber ?? t('paymentDetailDrawer.loadingTitle')}
         badge={payment && <StatusBadge status={payment.status} docType="payment" />}
         description={payment ? t('paymentDetailDrawer.description') : t('paymentDetailDrawer.loadingDescription')}
+        footer={canCancelRefund ? (
+          <Button variant="danger" className="h-11 sm:h-9" onClick={() => setConfirmCancelRefund(true)}>
+            {t('paymentDetailDrawer.cancelRefund.button')}
+          </Button>
+        ) : undefined}
       >
         {isLoading ? (
           <LoadingState label={t('paymentDetailDrawer.loading')} />
@@ -340,6 +368,16 @@ const PaymentDetailDrawer: React.FC<Props> = ({ paymentId, onClose }) => {
         )}
       </DetailSheet>
 
+      <ConfirmDialog
+        open={confirmCancelRefund}
+        onOpenChange={(o) => !o && setConfirmCancelRefund(false)}
+        tone="danger"
+        title={t('paymentDetailDrawer.cancelRefund.title', { number: payment?.paymentNumber ?? '' })}
+        description={t('paymentDetailDrawer.cancelRefund.description')}
+        confirmLabel={t('paymentDetailDrawer.cancelRefund.confirm')}
+        loading={cancelRefundMutation.isPending}
+        onConfirm={() => (payment ? cancelRefundMutation.mutate(payment.id) : undefined)}
+      />
       <ConfirmDialog
         open={!!deleteTarget}
         onOpenChange={(o) => !o && setDeleteTarget(null)}
