@@ -275,8 +275,12 @@ router.post('/:id/refund', async (req: AuthRequest, res) => {
       let cashJournalId: string | null = null;
 
       // Offset against receivables (FIFO, oldest first).
+      // Lock order deposit (0) -> AR -> invoices in id order -> accounts, like the apply
+      // (services/depositSettlement.ts), so an offset and an apply never hold AR and an invoice
+      // the other way round (step 8 §2.2).
       if (offsetReq.gt(0)) {
-        await tx.$queryRaw`SELECT id FROM sales_invoices WHERE party_id = ${deposit.partyId} AND status IN ('Submitted','PartiallyPaid','Overdue') FOR UPDATE`;
+        await tx.$queryRaw`SELECT id FROM accounts WHERE id = ${arAccount.id} FOR UPDATE`;
+        await tx.$queryRaw`SELECT id FROM sales_invoices WHERE party_id = ${deposit.partyId} AND status IN ('Submitted','PartiallyPaid','Overdue') ORDER BY id FOR UPDATE`;
 
         const invoices = await tx.salesInvoice.findMany({
           where: {

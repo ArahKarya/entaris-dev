@@ -13,7 +13,11 @@
  *
  * Cases: apply vs Receive (either first); cancel of an application vs the apply of a second deposit to
  * the same Invoice (either first; the apply posts AR -> SI -> deposit account, the pattern of a
- * Receive that keeps its overpayment as a deposit, PR-8.P4); cancel vs Receive.
+ * Receive that keeps its overpayment as a deposit, PR-8.P4); cancel vs Receive; apply of the second
+ * deposit vs the receivables offset of the first (POST /customer-deposits/:id/refund, either first;
+ * the offset used to lock the open invoices before AR and post the deposit account before AR).
+ * The cancel vs apply case stands in for cancel vs a Receive in deposit mode, which PR-8.P4 adds
+ * here once that mode exists (plan step 8, Review PR-8.D1b).
  */
 import { describe, it, expect, beforeAll, afterAll, vi } from 'vitest';
 import Decimal from 'decimal.js';
@@ -74,6 +78,8 @@ import { submitSalesInvoiceInTx } from '../../services/salesInvoiceSubmit';
 import { submitPaymentInTx } from '../../services/paymentSubmit';
 import { applyDepositInTx, cancelApplicationInTx } from '../../services/depositSettlement';
 import { cancelTrail } from '../../utils/cancelClaim';
+import customerDepositsRouter from '../../routes/customerDeposits';
+import { callRoute } from '../helpers/routeHarness';
 
 const hasDb = !!process.env.DATABASE_URL;
 const d = hasDb ? describe : describe.skip;
@@ -216,7 +222,7 @@ async function committedSetup(edge: 'low' | 'high') {
     const application = await committed((tx) => applyDepositInTx(tx, {
       side: 'CUSTOMER', depositId: dp1.payment.id, invoiceId: invoice.id, amount: 10 * JT, date: day('03-31'), userId: user.id,
     }));
-    return { dp2, invoice, application };
+    return { dp1, dp2, invoice, application };
   };
 
   let built: Awaited<ReturnType<typeof build>>;
@@ -226,7 +232,7 @@ async function committedSetup(edge: 'low' | 'high') {
     await cleanup();
     throw e;
   }
-  const { dp2, invoice, application } = built;
+  const { dp1, dp2, invoice, application } = built;
 
   const applySecond = () => outcome(appPrisma.$transaction((tx: Tx) => applyDepositInTx(tx, {
     side: 'CUSTOMER', depositId: dp2.payment.id, invoiceId: invoice.id, amount: 20 * JT, date: day('03-31'), userId: user.id,
@@ -238,11 +244,19 @@ async function committedSetup(edge: 'low' | 'high') {
     date: day('04-01'), partyId: customer.id, paymentType: 'Receive', accountId: cash.id, amount: 15 * JT,
   }, user.id), { timeout: 30000 }));
 
+  const offsetFirst = async (): Promise<Outcome> => {
+    const r = await callRoute(customerDepositsRouter, 'post', '/:id/refund', {
+      params: { id: dp1.payment.id }, userId: user.id,
+      body: { date: day('03-31'), offsetAmount: 5 * JT, cashAmount: 0 },
+    });
+    return r.status === 200 ? { ok: true } : { ok: false, message: `${r.status} ${JSON.stringify(r.body)}` };
+  };
+
   const outstanding = async () => money((await prisma.salesInvoice.findUniqueOrThrow({ where: { id: invoice.id } })).outstanding.toString());
   const counter = async () => money((await prisma.party.findUniqueOrThrow({ where: { id: customer.id } })).customerDepositBalance.toString());
   const assertClean = () => assertArApClean(db, [customer.id]);
 
-  return { applySecond, cancelFirst, receive, outstanding, counter, assertClean, cleanup };
+  return { applySecond, cancelFirst, receive, offsetFirst, outstanding, counter, assertClean, cleanup };
 }
 
 type Fixture = Awaited<ReturnType<typeof committedSetup>>;
@@ -308,6 +322,22 @@ d.each([
       expect(await race(f.cancelFirst, f.receive)).toEqual([OK, OK]);
       expect(await f.outstanding()).toBe('85000000.00');
       expect(await f.counter()).toBe('60000000.00');
+    });
+  });
+
+  it('receivables offset of the first deposit first, then the apply of the second: both pass, no 40P01', async () => {
+    await withFixture(edge, async (f) => {
+      expect(await race(f.offsetFirst, f.applySecond)).toEqual([OK, OK]);
+      expect(await f.outstanding()).toBe('65000000.00');
+      expect(await f.counter()).toBe('25000000.00');
+    });
+  });
+
+  it('apply of the second deposit first, then the receivables offset of the first: both pass', async () => {
+    await withFixture(edge, async (f) => {
+      expect(await race(f.applySecond, f.offsetFirst)).toEqual([OK, OK]);
+      expect(await f.outstanding()).toBe('65000000.00');
+      expect(await f.counter()).toBe('25000000.00');
     });
   });
 });
