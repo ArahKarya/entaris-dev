@@ -58,7 +58,20 @@
     "empty": "This supplier has no active deposits.",
     "choose": "Choose deposit",
     "ofAmount": "of {{amount}}",
-    "amount": "Amount to apply (Rp)"
+    "amount": "Amount to apply (Rp)",
+    "date": "Application date",
+    "dateIssues": {
+      "required": "Enter the application date.",
+      "beforeFloor": "The application date cannot be before {{floor}} (the deposit or Invoice date, whichever is later).",
+      "future": "The application date cannot be after today."
+    },
+    "errorHints": {
+      "beforeDeposit": "Pick a date on or after the deposit date.",
+      "beforeInvoice": "Pick a date on or after the Invoice date.",
+      "future": "Pick today or an earlier date.",
+      "periodClosed": "The fiscal year of that date is closed; pick a date in an open year.",
+      "periodLocked": "The period of that date is locked; pick a date after the lock date."
+    }
   },
   "attachmentPicker": {
     "errors": {

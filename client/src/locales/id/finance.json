@@ -58,7 +58,20 @@
     "empty": "Tidak ada deposit aktif untuk supplier ini.",
     "choose": "Pilih Deposit",
     "ofAmount": "dari {{amount}}",
-    "amount": "Jumlah yang diaplikasikan (Rp)"
+    "amount": "Jumlah yang diaplikasikan (Rp)",
+    "date": "Tanggal aplikasi",
+    "dateIssues": {
+      "required": "Isi tanggal aplikasi.",
+      "beforeFloor": "Tanggal aplikasi tidak boleh sebelum {{floor}} (tanggal Uang Muka atau Invoice, mana yang lebih akhir).",
+      "future": "Tanggal aplikasi tidak boleh melewati hari ini."
+    },
+    "errorHints": {
+      "beforeDeposit": "Pilih tanggal pada atau sesudah tanggal Uang Muka.",
+      "beforeInvoice": "Pilih tanggal pada atau sesudah tanggal Invoice.",
+      "future": "Pilih tanggal hari ini atau sebelumnya.",
+      "periodClosed": "Tahun buku untuk tanggal itu sudah ditutup; pilih tanggal di tahun yang masih terbuka.",
+      "periodLocked": "Periode untuk tanggal itu sudah dikunci; pilih tanggal sesudah tanggal kunci."
+    }
   },
   "attachmentPicker": {
     "errors": {

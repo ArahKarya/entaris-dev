@@ -84,6 +84,10 @@
       "confirm": "Paksa Batalkan",
       "reasonLabel": "Alasan pembatalan paksa",
       "reasonPlaceholder": "Tuliskan alasan (min 10 karakter)…"
+    },
+    "depositAppErrorHints": {
+      "periodClosed": "Tahun buku tanggal aplikasi ini sudah ditutup; buka kembali tahun bukunya dulu.",
+      "periodLocked": "Periode tanggal aplikasi ini sudah dikunci; buka kunci periodenya dulu."
     }
   },
   "invoiceDOPicker": {
@@ -1501,7 +1505,20 @@
     },
     "cancel": "Batal",
     "saving": "Menyimpan…",
-    "apply": "Aplikasikan"
+    "apply": "Aplikasikan",
+    "date": "Tanggal aplikasi",
+    "dateIssues": {
+      "required": "Isi tanggal aplikasi.",
+      "beforeFloor": "Tanggal aplikasi tidak boleh sebelum {{floor}} (tanggal Uang Muka atau Invoice, mana yang lebih akhir).",
+      "future": "Tanggal aplikasi tidak boleh melewati hari ini."
+    },
+    "errorHints": {
+      "beforeDeposit": "Pilih tanggal pada atau sesudah tanggal Uang Muka.",
+      "beforeInvoice": "Pilih tanggal pada atau sesudah tanggal Invoice.",
+      "future": "Pilih tanggal hari ini atau sebelumnya.",
+      "periodClosed": "Tahun buku untuk tanggal itu sudah ditutup; pilih tanggal di tahun yang masih terbuka.",
+      "periodLocked": "Periode untuk tanggal itu sudah dikunci; pilih tanggal sesudah tanggal kunci."
+    }
   },
   "customerDepositModal": {
     "title": "Uang Muka Customer",

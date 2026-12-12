@@ -8,7 +8,9 @@ import { cn } from '@/lib/utils';
 import { Button } from '@/components/ui/button';
 import { NumberInput } from '@/components/ui/number-input';
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from '@/components/ui/dialog';
-import { Field, LoadingState } from '@/components/shared';
+import { DateInput, Field, LoadingState } from '@/components/shared';
+import { todayLocal } from '@/lib/date';
+import { applyDateFloor, applyDateIssue, applyErrorHintKey } from '@/lib/depositApplyDate';
 import { FormError, OverlayBody, OverlayFooter, OverlayHeader } from './sales/dialog-parts-b';
 import { dialogShellClass } from './sales/dialog-classes-b';
 
@@ -18,14 +20,17 @@ interface ApplyCustomerDepositModalProps {
   salesInvoiceId: string;
   partyId: string;
   invoiceOutstanding: number;
+  /** Invoice date: the application date may not fall before it. */
+  invoiceDate: string;
 }
 
 const ApplyCustomerDepositModal: React.FC<ApplyCustomerDepositModalProps> = ({
-  isOpen, onClose, salesInvoiceId, partyId, invoiceOutstanding,
+  isOpen, onClose, salesInvoiceId, partyId, invoiceOutstanding, invoiceDate,
 }) => {
   const { t } = useTranslation('sales');
   const [selectedDepositId, setSelectedDepositId] = useState('');
   const [amount, setAmount] = useState<number | ''>('');
+  const [date, setDate] = useState(() => todayLocal());
   const [error, setError] = useState('');
 
   const queryClient = useQueryClient();
@@ -63,17 +68,26 @@ const ApplyCustomerDepositModal: React.FC<ApplyCustomerDepositModalProps> = ({
       queryClient.invalidateQueries({ queryKey: ['parties'] });
       onClose();
     },
-    onError: (err: any) => setError(err.response?.data?.error || t('applyCustomerDepositModal.errors.applyFailed')),
+    onError: (err: any) => {
+      const message: string = err.response?.data?.error || t('applyCustomerDepositModal.errors.applyFailed');
+      const hint = applyErrorHintKey(err.response?.data?.code);
+      setError(hint ? `${message} ${t(`applyCustomerDepositModal.errorHints.${hint}`)}` : message);
+    },
   });
 
+  const selectedDeposit = deposits?.data?.find((d: { id: string; date?: string }) => d.id === selectedDepositId);
+  const today = todayLocal();
+  const dateFloor = applyDateFloor(selectedDeposit?.date ?? null, invoiceDate);
+  const dateIssue = applyDateIssue(date, dateFloor, today);
   const numAmount = Number(amount) || 0;
-  const canSubmit = selectedDepositId && numAmount > 0 && !mutation.isPending;
+  const canSubmit = selectedDepositId && numAmount > 0 && !dateIssue && !mutation.isPending;
 
   const handleSubmit = () => {
     mutation.mutate({
       depositPaymentId: selectedDepositId,
       salesInvoiceId,
       amount: numAmount,
+      date,
     });
   };
 
@@ -149,15 +163,24 @@ const ApplyCustomerDepositModal: React.FC<ApplyCustomerDepositModalProps> = ({
                 </div>
 
                 {selectedDepositId && (
-                  <Field label={t('applyCustomerDepositModal.amount')} required>
-                    <NumberInput
-                      value={amount}
-                      onChange={(e) => setAmount(e.target.value === '' ? '' : Number(e.target.value))}
-                      placeholder="0"
-                      min={0}
-                      className="h-10 text-right tabular-nums md:h-9"
-                    />
-                  </Field>
+                  <>
+                    <Field
+                      label={t('applyCustomerDepositModal.date')}
+                      required
+                      error={dateIssue ? t(`applyCustomerDepositModal.dateIssues.${dateIssue}`, { floor: dateFloor ? formatDate(`${dateFloor}T00:00:00`) : '' }) : undefined}
+                    >
+                      <DateInput value={date} onChange={setDate} min={dateFloor ?? undefined} max={today} required />
+                    </Field>
+                    <Field label={t('applyCustomerDepositModal.amount')} required>
+                      <NumberInput
+                        value={amount}
+                        onChange={(e) => setAmount(e.target.value === '' ? '' : Number(e.target.value))}
+                        placeholder="0"
+                        min={0}
+                        className="h-10 text-right tabular-nums md:h-9"
+                      />
+                    </Field>
+                  </>
                 )}
               </>
             )}

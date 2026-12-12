@@ -84,6 +84,10 @@
       "confirm": "Force cancel",
       "reasonLabel": "Reason for forced cancellation",
       "reasonPlaceholder": "Enter a reason (min 10 characters)…"
+    },
+    "depositAppErrorHints": {
+      "periodClosed": "The fiscal year of this application date is closed; reopen that year first.",
+      "periodLocked": "The period of this application date is locked; unlock the period first."
     }
   },
   "invoiceDOPicker": {
@@ -1501,7 +1505,20 @@
     },
     "cancel": "Cancel",
     "saving": "Saving…",
-    "apply": "Apply"
+    "apply": "Apply",
+    "date": "Application date",
+    "dateIssues": {
+      "required": "Enter the application date.",
+      "beforeFloor": "The application date cannot be before {{floor}} (the deposit or Invoice date, whichever is later).",
+      "future": "The application date cannot be after today."
+    },
+    "errorHints": {
+      "beforeDeposit": "Pick a date on or after the deposit date.",
+      "beforeInvoice": "Pick a date on or after the Invoice date.",
+      "future": "Pick today or an earlier date.",
+      "periodClosed": "The fiscal year of that date is closed; pick a date in an open year.",
+      "periodLocked": "The period of that date is locked; pick a date after the lock date."
+    }
   },
   "customerDepositModal": {
     "title": "Customer Deposit",
