@@ -9649,7 +9649,7 @@
       "group": "Bank & Kas",
       "toolset": "kas-bank",
       "module": "payment",
-      "desc": "Daftar Transaksi Kas & Bank gabungan: pembayaran dan baris jurnal pada akun kas/bank dalam satu daftar ber-paging. Filter tipe, arah masuk/keluar, status, pihak, rekening, tanggal, dan pencarian.",
+      "desc": "Daftar Transaksi Kas & Bank gabungan: pembayaran dan baris jurnal pada akun kas/bank dalam satu daftar ber-paging. Filter tipe, arah masuk/keluar, status, pihak, rekening, tanggal, dan pencarian. Hanya pembayaran pada akun kas/bank yang ikut: uang muka dari retur atau kelebihan bayar (tercatat di akun Uang Muka) tidak dihitung sebagai uang masuk/keluar.",
       "risk": "read",
       "roles": [
         "Admin",
@@ -9792,7 +9792,7 @@
       "group": "Bank & Kas",
       "toolset": "kas-bank",
       "module": "payment",
-      "desc": "Ringkasan Transaksi Kas & Bank (jumlah transaksi, uang masuk, uang keluar, netto) untuk filter yang sama dengan pay_ledger.",
+      "desc": "Ringkasan Transaksi Kas & Bank (jumlah transaksi, uang masuk, uang keluar, netto) untuk filter yang sama dengan pay_ledger. Hanya pembayaran pada akun kas/bank yang ikut: uang muka dari retur atau kelebihan bayar (tercatat di akun Uang Muka) tidak dihitung sebagai uang masuk/keluar.",
       "risk": "read",
       "roles": [
         "Admin",
@@ -13610,13 +13610,15 @@
         "400 DEPOSIT_REFUNDED: uang muka sudah di-refund sebagian; tidak bisa dibatalkan, sisanya tetap bisa dipakai atau di-refund (atau batalkan refundnya dulu lewat cdep_refund_cancel)",
         "400 DEPOSIT_FROM_SALES_RETURN: uang muka berasal dari Retur Penjualan; batalkan retur tersebut, uang mukanya ikut dibatalkan",
         "403: tanpa capability doc.cancel",
-        "400: alasan pembatalan maksimal 500 karakter"
+        "400: alasan pembatalan maksimal 500 karakter",
+        "400 DEPOSIT_FROM_PAYMENT: uang muka ini adalah sisa kelebihan bayar sebuah Receive/Pay; batalkan pembayaran asalnya (pay_cancel), uang mukanya ikut dilepas"
       ],
       "prerequisites": [
         "Tahun buku dokumen dan jurnalnya masih terbuka.",
         "Belum ada refund (refundedAmount = 0).",
         "Bukan uang muka hasil Retur Penjualan (yang itu dibatalkan lewat retur).",
-        "User memiliki capability doc.cancel."
+        "User memiliki capability doc.cancel.",
+        "Bukan uang muka dari kelebihan bayar Receive (yang itu dilepas lewat pembatalan pembayaran asalnya)."
       ]
     },
     {
@@ -16359,7 +16361,8 @@
         "400 DEPOSIT_REFUNDED: uang muka sudah di-refund sebagian; tidak bisa dibatalkan, sisanya tetap bisa dipakai atau di-refund (atau batalkan refundnya dulu lewat vdep_refund_cancel)",
         "403: tanpa capability doc.cancel",
         "400: alasan pembatalan maksimal 500 karakter",
-        "400 DEPOSIT_FROM_PURCHASE_RETURN: uang muka ini adalah kredit Supplier dari Retur Pembelian; batalkan returnya (pret_cancel), kreditnya ikut dilepas"
+        "400 DEPOSIT_FROM_PURCHASE_RETURN: uang muka ini adalah kredit Supplier dari Retur Pembelian; batalkan returnya (pret_cancel), kreditnya ikut dilepas",
+        "400 DEPOSIT_FROM_PAYMENT: uang muka ini adalah sisa kelebihan bayar sebuah Receive/Pay; batalkan pembayaran asalnya (pay_cancel), uang mukanya ikut dilepas"
       ],
       "related": [
         "vdep_apply_cancel",
@@ -16368,7 +16371,8 @@
       "prerequisites": [
         "Tahun buku dokumen dan jurnalnya masih terbuka.",
         "Belum ada refund (refundedAmount = 0).",
-        "User memiliki capability doc.cancel."
+        "User memiliki capability doc.cancel.",
+        "Bukan uang muka dari kelebihan bayar Pay (yang itu dilepas lewat pembatalan pembayaran asalnya)."
       ]
     },
     {
@@ -24370,7 +24374,7 @@
               "required": true
             }
           ],
-          "description": "Receive/Pay saja: alokasi pilihan { invoiceType (SalesInvoice untuk Receive, PurchaseInvoice untuk Pay), invoiceId, amount > 0 }. Invoice milik pihak yang sama, terbuka (Submitted/PartiallyPaid/Overdue) dengan sisa > 0,01, bertanggal sama atau sebelum date, amount <= sisanya, tiap Invoice sekali, total <= amount. Dikirim (termasuk []) = hanya Invoice ini, tanpa FIFO; sisanya ke saldo awal pihak. Tidak dikirim = FIFO ke Invoice terlama (tanggal, jatuh tempo, nomor) yang bertanggal sama atau sebelum date. Sisa sesudah Invoice dan saldo awal (> Rp 0,01) ditolak, jadi amount tidak boleh melebihi yang bisa dilunasi."
+          "description": "Receive/Pay saja: alokasi pilihan { invoiceType (SalesInvoice untuk Receive, PurchaseInvoice untuk Pay), invoiceId, amount > 0 }. Invoice milik pihak yang sama, terbuka (Submitted/PartiallyPaid/Overdue) dengan sisa > 0,01, bertanggal sama atau sebelum date, amount <= sisanya, tiap Invoice sekali, total <= amount. Dikirim (termasuk []) = hanya Invoice ini, tanpa FIFO; sisanya ke saldo awal pihak. Tidak dikirim = FIFO ke Invoice terlama (tanggal, jatuh tempo, nomor) yang bertanggal sama atau sebelum date. Sisa sesudah Invoice dan saldo awal (> Rp 0,01) ditolak, kecuali overpayment = deposit."
         },
         {
           "name": "overpayment",
@@ -24381,7 +24385,7 @@
             "reject",
             "deposit"
           ],
-          "description": "Receive/Pay: perlakuan sisa yang tidak terserap Invoice maupun saldo awal. Kosong atau reject = ditolak 400 PAYMENT_OVERPAYMENT. deposit (jadikan uang muka) belum tersedia: ditolak 400 PAYMENT_OVERPAYMENT_MODE_UNAVAILABLE bila ada sisa."
+          "description": "Receive/Pay: perlakuan sisa yang tidak terserap Invoice maupun saldo awal. Kosong atau reject = ditolak 400 PAYMENT_OVERPAYMENT. deposit = sisa itu dijadikan Uang Muka pihak (Uang Muka Customer untuk Receive, Uang Muka Supplier untuk Pay) dengan nomor PAY kedua; pakai hanya bila pengguna memilih menjadikan sisa uang muka."
         },
         {
           "name": "splits",
@@ -24450,7 +24454,7 @@
         "number": "string",
         "status": "string"
       },
-      "outputSummary": "Payment yang dibuat + party + openingTakenAmount (bagian Receive/Pay yang mengurangi saldo awal pihak) + unallocatedAmount (sisa yang tidak teralokasi, paling banyak Rp 0,01 karena sisa lebih besar ditolak). HTTP 201.",
+      "outputSummary": "Payment yang dibuat + party + openingTakenAmount (bagian Receive/Pay yang mengurangi saldo awal pihak) + unallocatedAmount (sisa yang tidak teralokasi, paling banyak Rp 0,01 karena sisa lebih besar ditolak) + depositCredit ({ id, paymentNumber, amount } uang muka dari sisa bila overpayment = deposit, selain itu null). HTTP 201.",
       "handler": "POST /api/payments",
       "permAction": "edit",
       "enabled": true,
@@ -24458,7 +24462,7 @@
       "phase": 2,
       "service": "paymentSubmit",
       "draftCapable": false,
-      "postingEffect": "Receive: DR Kas/Bank (per split) / CR Piutang Usaha (1.2.1), outstanding SI turun. Pay: DR Hutang Usaha (2.1.1) / CR Kas/Bank (per split), outstanding PI turun. VendorDeposit: DR Uang Muka Supplier (1.3) / CR Kas-Bank. CustomerDeposit: DR Kas-Bank / CR Uang Muka Customer (2.1.2). isOpeningBalance (uang muka saldo awal): satu jurnal JV- bersumber OPENING berkunci per pihak (OPENING:PARTY:<id>:VDEP|CDEP) bertanggal cut-over, VendorDeposit DR Uang Muka Supplier / CR Ekuitas Saldo Awal 3.1, CustomerDeposit DR 3.1 / CR Uang Muka Customer, dengan Payment uang muka baru; uang muka saldo awal pihak itu yang lama (berkunci, atau dari layar uang muka/impor lama) dibatalkan dulu (Payment Cancelled + jurnal void, bukan dihapus). VendorRefund: DR Bank / CR Hutang Usaha. CustomerRefund: DR Piutang Usaha / CR Bank; dengan refundSourcePaymentId (disimpan sebagai pembayaran asal refund) Invoice pembayaran asal dibuka kembali (Invoice dulu, lalu saldo awal yang diambilnya dipulihkan) lewat baris alokasi bernilai negatif milik refund bertanggal refund; alokasi pembayaran asal tidak diubah, dan batasnya = alokasi aktif pembayaran asal dikurangi refund sebelumnya. Sisa Receive/Pay yang tidak teralokasi ke Invoice mengurangi saldo awal pihak di sisi pembayaran saja (Receive: saldo awal piutang, Pay: saldo awal hutang; mitra Both tidak pernah memotong sisi lain), dicatat sebagai alokasi OpeningReceivable/OpeningPayable/OpeningUnassigned (invoiceId = id pihak); sisa yang masih ada sesudah itu (> Rp 0,01) ditolak PAYMENT_OVERPAYMENT dan tidak ada yang diposting.",
+      "postingEffect": "Receive: DR Kas/Bank (per split) / CR Piutang Usaha (1.2.1), outstanding SI turun. Pay: DR Hutang Usaha (2.1.1) / CR Kas/Bank (per split), outstanding PI turun. VendorDeposit: DR Uang Muka Supplier (1.3) / CR Kas-Bank. CustomerDeposit: DR Kas-Bank / CR Uang Muka Customer (2.1.2). isOpeningBalance (uang muka saldo awal): satu jurnal JV- bersumber OPENING berkunci per pihak (OPENING:PARTY:<id>:VDEP|CDEP) bertanggal cut-over, VendorDeposit DR Uang Muka Supplier / CR Ekuitas Saldo Awal 3.1, CustomerDeposit DR 3.1 / CR Uang Muka Customer, dengan Payment uang muka baru; uang muka saldo awal pihak itu yang lama (berkunci, atau dari layar uang muka/impor lama) dibatalkan dulu (Payment Cancelled + jurnal void, bukan dihapus). VendorRefund: DR Bank / CR Hutang Usaha. CustomerRefund: DR Piutang Usaha / CR Bank; dengan refundSourcePaymentId (disimpan sebagai pembayaran asal refund) Invoice pembayaran asal dibuka kembali (Invoice dulu, lalu saldo awal yang diambilnya dipulihkan) lewat baris alokasi bernilai negatif milik refund bertanggal refund; alokasi pembayaran asal tidak diubah, dan batasnya = alokasi aktif pembayaran asal dikurangi refund sebelumnya. Sisa Receive/Pay yang tidak teralokasi ke Invoice mengurangi saldo awal pihak di sisi pembayaran saja (Receive: saldo awal piutang, Pay: saldo awal hutang; mitra Both tidak pernah memotong sisi lain), dicatat sebagai alokasi OpeningReceivable/OpeningPayable/OpeningUnassigned (invoiceId = id pihak); sisa yang masih ada sesudah itu (> Rp 0,01) ditolak PAYMENT_OVERPAYMENT dan tidak ada yang diposting, kecuali overpayment = deposit: sisa itu masuk jurnal yang sama sebagai CR Uang Muka Customer (Receive: DR Kas / CR Piutang sebesar yang teralokasi + saldo awal / CR Uang Muka Customer sisa) atau DR Uang Muka Supplier (Pay: DR Hutang teralokasi + saldo awal + DR Uang Muka Supplier sisa / CR Kas), ber-partyId, dan dicatat sebagai Payment CustomerDeposit/VendorDeposit bernomor PAY kedua tanpa jurnal sendiri (pembayaran asal disimpan sebagai sumbernya), saldo uang muka pihak naik. Uang muka itu bisa dipakai di Invoice atau di-refund lewat menu Uang Muka, dan dilepas saat pembayaran asal dibatalkan.",
       "confirm_template": "Catat {paymentType} Rp {amount} untuk pihak {partyId} tanggal {date} lewat akun {accountId}. Jurnal akan diposting. Setujui?",
       "prerequisites": [
         "Periode fiskal terbuka",
@@ -24480,8 +24484,7 @@
         "400 PAYMENT_ALLOCATION_INVOICE_NOT_OPEN: Invoice di allocations berstatus Draft/Paid/Cancelled atau sisanya 0; ambil daftar Invoice terbuka dulu",
         "400 PAYMENT_ALLOCATION_AFTER_PAYMENT: Invoice di allocations bertanggal sesudah date",
         "400 PAYMENT_ALLOCATION_EXCEEDS_OUTSTANDING: amount alokasi melebihi sisa Invoice itu",
-        "400 PAYMENT_OVERPAYMENT: Receive/Pay menyisakan jumlah yang tidak terserap Invoice (dipilih atau FIFO, hanya yang bertanggal sama atau sebelum date) maupun saldo awal pihak; pesan menyebut sisanya. Kurangi amount atau pilih Invoice lain, jangan diulang dengan nilai yang sama",
-        "400 PAYMENT_OVERPAYMENT_MODE_UNAVAILABLE: overpayment = deposit dikirim padahal ada sisa; menjadikan sisa uang muka belum tersedia, kurangi amount",
+        "400 PAYMENT_OVERPAYMENT: Receive/Pay menyisakan jumlah yang tidak terserap Invoice (dipilih atau FIFO, hanya yang bertanggal sama atau sebelum date) maupun saldo awal pihak, dan overpayment bukan deposit; pesan menyebut sisanya. Kurangi amount, pilih Invoice lain, atau kirim overpayment = deposit bila pengguna memilih menjadikan sisanya uang muka; jangan diulang dengan nilai yang sama",
         "400 OPENING_DATE_MISMATCH: isOpeningBalance dengan date selain tanggal cut-over saldo awal",
         "400 OPENING_IN_USE: uang muka saldo awal yang lama sudah dipakai di Invoice, di-refund, atau berasal dari retur; tidak bisa diganti",
         "400 OPENING_LEGACY_REVIEW: pihak masih punya jurnal saldo awal uang muka lama tanpa kunci yang bukan milik Payment; akuntan menjalankan audit saldo awal dulu",
@@ -24502,7 +24505,7 @@
       "group": "Bank & Kas",
       "toolset": "kas-bank",
       "module": "payment",
-      "desc": "Membatalkan pembayaran Receive/Pay: alokasi dibalik (outstanding invoice dipulihkan, saldo awal pihak yang diambil sisa pembayaran dikembalikan ke sisinya) dan baris alokasinya ditandai batal (riwayat tetap tersimpan, tidak dihapus), jurnal pembayaran dibatalkan (void) dan saldo akun dibalik persis per baris jurnalnya. Uang muka, refund uang muka, dan refund tidak bisa dibatalkan di sini (uang muka dan refund uang muka lewat menu Uang Muka; refund lewat jurnal koreksi manual).",
+      "desc": "Membatalkan pembayaran Receive/Pay: alokasi dibalik (outstanding invoice dipulihkan, saldo awal pihak yang diambil sisa pembayaran dikembalikan ke sisinya) dan baris alokasinya ditandai batal (riwayat tetap tersimpan, tidak dihapus), jurnal pembayaran dibatalkan (void) dan saldo akun dibalik persis per baris jurnalnya; uang muka dari kelebihan bayarnya ikut dilepas (ditolak bila sudah dipakai di Invoice atau di-refund). Uang muka, refund uang muka, dan refund tidak bisa dibatalkan di sini (uang muka dan refund uang muka lewat menu Uang Muka; refund lewat jurnal koreksi manual).",
       "risk": "critical",
       "roles": [
         "Admin",
@@ -24539,7 +24542,7 @@
       "level": 1,
       "phase": 2,
       "draftCapable": false,
-      "postingEffect": "Jurnal pembayaran dibatalkan (void, tanpa jurnal balik): ledger-nya ditandai batal dan saldo akun dibalik per baris jurnal, jadi akun Piutang/Hutang yang dipulihkan adalah akun saat posting walaupun pemetaan Akun Sistem sudah berubah. Pembayaran lama tanpa jurnal dibalik dari nominal dan pemetaan Piutang/Hutang saat ini. Outstanding invoice terkait naik kembali sebesar alokasi bersih (alokasi pembayaran dikurangi refund-nya), status invoice diturunkan ulang dari sisanya (Invoice pembelian yang sisanya kembali sama dengan grand total menjadi Submitted, bukan PartiallyPaid), dan baris alokasi pembayaran beserta baris negatif refund-nya ditandai batal; alokasi saldo awal (OpeningReceivable/OpeningPayable/OpeningUnassigned) dikembalikan ke saldo awal pihak, sehingga piutang/hutang pihak kembali sama dengan Buku Besar.",
+      "postingEffect": "Jurnal pembayaran dibatalkan (void, tanpa jurnal balik): ledger-nya ditandai batal dan saldo akun dibalik per baris jurnal, jadi akun Piutang/Hutang yang dipulihkan adalah akun saat posting walaupun pemetaan Akun Sistem sudah berubah. Pembayaran lama tanpa jurnal dibalik dari nominal dan pemetaan Piutang/Hutang saat ini. Outstanding invoice terkait naik kembali sebesar alokasi bersih (alokasi pembayaran dikurangi refund-nya), status invoice diturunkan ulang dari sisanya (Invoice pembelian yang sisanya kembali sama dengan grand total menjadi Submitted, bukan PartiallyPaid), dan baris alokasi pembayaran beserta baris negatif refund-nya ditandai batal; alokasi saldo awal (OpeningReceivable/OpeningPayable/OpeningUnassigned) dikembalikan ke saldo awal pihak, sehingga piutang/hutang pihak kembali sama dengan Buku Besar. Uang muka dari sisa kelebihan bayar (overpayment = deposit) dilepas: Payment uang mukanya Cancelled dan saldo uang muka pihak turun; baris Uang Muka di jurnal pembayaran ikut ter-void.",
       "confirm_template": "Batalkan pembayaran {id}? Alokasi dan jurnal akan dibalik.",
       "accessNote": "Butuh capability doc.cancel (default Admin dan Accountant).",
       "errors": [
@@ -24551,6 +24554,8 @@
         "400 PERIOD_LOCKED: tanggal dokumen pada atau sebelum tanggal kunci periode bulanan (period_lock_get); minta pemegang hak period.lock memundurkan kunci",
         "400 STALE_STATUS: permintaan lain (klik ganda/retry) sudah membatalkan dokumen ini lebih dulu; tidak ada yang dibalik dua kali. Muat ulang lalu periksa statusnya.",
         "400 INVOICE_OUTSTANDING_RANGE: sisa tagihan Invoice penjualan atau sisa hutang Invoice pembelian akan keluar dari rentang 0 sampai grand total, atau Invoice berstatus Draft/Cancelled. Tanda data lama rusak; jangan diulang, minta akuntan memeriksa Invoice itu (laporan skrip e4-sales-invoice-audit)",
+        "400 CUSTOMER_CREDIT_APPLIED / VENDOR_CREDIT_APPLIED: uang muka dari kelebihan bayar pembayaran ini sudah dipakai di Invoice; batalkan penggunaannya dulu (cdep_apply_cancel / vdep_apply_cancel)",
+        "400 CUSTOMER_CREDIT_REFUNDED / VENDOR_CREDIT_REFUNDED: uang muka dari kelebihan bayar pembayaran ini sudah di-refund; batalkan refund-nya dulu",
         "400: alasan pembatalan maksimal 500 karakter"
       ],
       "related": [

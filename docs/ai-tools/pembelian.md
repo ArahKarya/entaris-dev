@@ -2133,6 +2133,7 @@ PPN, PPh dan potongan item dilebur ke nilai baris. Hanya baris `isLandedCost` da
 - Tahun buku dokumen dan jurnalnya masih terbuka.
 - Belum ada refund (refundedAmount = 0).
 - User memiliki capability doc.cancel.
+- Bukan uang muka dari kelebihan bayar Pay (yang itu dilepas lewat pembatalan pembayaran asalnya).
 
 **Error umum**
 
@@ -2145,6 +2146,7 @@ PPN, PPh dan potongan item dilebur ke nilai baris. Hanya baris `isLandedCost` da
 - 403: tanpa capability doc.cancel
 - 400: alasan pembatalan maksimal 500 karakter
 - 400 DEPOSIT_FROM_PURCHASE_RETURN: uang muka ini adalah kredit Supplier dari Retur Pembelian; batalkan returnya (pret_cancel), kreditnya ikut dilepas
+- 400 DEPOSIT_FROM_PAYMENT: uang muka ini adalah sisa kelebihan bayar sebuah Receive/Pay; batalkan pembayaran asalnya (pay_cancel), uang mukanya ikut dilepas
 
 **Tool terkait:** [`vdep_apply_cancel`](#vdep_apply_cancel), [`pay_record`](kas-bank.md#pay_record)
 

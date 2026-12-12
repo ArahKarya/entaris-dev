@@ -437,6 +437,7 @@ Tool `crm_*` (modul `crm`) membantu sales yang sibuk agar tidak ada prospek atau
 - Belum ada refund (refundedAmount = 0).
 - Bukan uang muka hasil Retur Penjualan (yang itu dibatalkan lewat retur).
 - User memiliki capability doc.cancel.
+- Bukan uang muka dari kelebihan bayar Receive (yang itu dilepas lewat pembatalan pembayaran asalnya).
 
 **Error umum**
 
@@ -449,6 +450,7 @@ Tool `crm_*` (modul `crm`) membantu sales yang sibuk agar tidak ada prospek atau
 - 400 DEPOSIT_FROM_SALES_RETURN: uang muka berasal dari Retur Penjualan; batalkan retur tersebut, uang mukanya ikut dibatalkan
 - 403: tanpa capability doc.cancel
 - 400: alasan pembatalan maksimal 500 karakter
+- 400 DEPOSIT_FROM_PAYMENT: uang muka ini adalah sisa kelebihan bayar sebuah Receive/Pay; batalkan pembayaran asalnya (pay_cancel), uang mukanya ikut dilepas
 
 ### cdep_list
 
