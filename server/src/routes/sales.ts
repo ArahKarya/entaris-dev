@@ -4,11 +4,12 @@ import { prisma } from '../lib/prisma';
 import { AuthRequest, requireCap } from '../middleware/auth';
 import { validateBody } from '../utils/validate';
 import { clearable } from '../utils/clearable';
-import { CancelReasonSchema, CreateSalesInvoiceSchema, UpdateInvoiceMetaSchema } from '../utils/schemas';
+import { CancelReasonSchema, CloseInvoiceRemainderSchema, CreateSalesInvoiceSchema, UpdateInvoiceMetaSchema } from '../utils/schemas';
 import { cancelTrail } from '../utils/cancelClaim';
 import { handleRouteError } from '../utils/errors';
 import { cancelSalesInvoiceInTx } from '../services/invoiceCancellation';
 import { submitSalesInvoiceInTx } from '../services/salesInvoiceSubmit';
+import { cancelArAdjustmentInTx, closeInvoiceRemainderInTx, smallBalanceLimitOf } from '../services/arAdjustment';
 import { foldRefundRowsIntoSources, PAYMENT_ALLOCATION_PAYMENT_SELECT, withCashAccountFlags } from '../services/paymentAllocationDetail';
 import { systemAccounts } from '../services/systemAccounts';
 import { logger } from '../lib/logger';
@@ -182,7 +183,16 @@ router.get('/:id', async (req, res) => {
       orderBy: { appliedAt: 'asc' },
     });
 
-    return res.json({ ...invoice, paymentAllocations: allocations, depositApplications });
+    // Receivable adjustments (close remainder, E4-R15), cancelled ones included for the history, and
+    // the limit the close button checks against.
+    const arAdjustments = await prisma.arAdjustment.findMany({
+      where: { salesInvoiceId: invoice.id },
+      select: { id: true, adjustmentNumber: true, date: true, amount: true, status: true, reason: true, account: { select: { accountNumber: true, name: true } } },
+      orderBy: { adjustmentNumber: 'asc' },
+    });
+    const closeRemainderLimit = (await smallBalanceLimitOf(prisma)).toFixed(2);
+
+    return res.json({ ...invoice, paymentAllocations: allocations, depositApplications, arAdjustments, closeRemainderLimit });
   } catch (error) {
     logger.error({ error }, 'GET /sales/invoices/:id error');
     return res.status(500).json({ error: 'Gagal mengambil detail invoice.' });
@@ -241,6 +251,39 @@ router.post('/:id/cancel', requireCap('doc.cancel'), async (req: AuthRequest, re
     return res.json(result);
   } catch (error: any) {
     return handleRouteError(res, error, 'POST /sales/invoices/:id/cancel', 'Gagal membatalkan invoice.');
+  }
+});
+
+// POST /api/sales/invoices/:id/close-remainder — close a small remainder with a receivable
+// adjustment (E4-R15): DR Pembulatan / CR Piutang for the whole outstanding, at most the company
+// limit. Body { date?, amount?, reason? }.
+router.post('/:id/close-remainder', async (req: AuthRequest, res) => {
+  const body = validateBody(CloseInvoiceRemainderSchema, req.body ?? {}, res);
+  if (!body) return;
+  try {
+    const result = await prisma.$transaction(
+      (tx) => closeInvoiceRemainderInTx(tx, req.params.id as string, body, req.user!.userId),
+      { timeout: 15000 },
+    );
+    return res.status(201).json(result);
+  } catch (error) {
+    return handleRouteError(res, error, 'POST /sales/invoices/:id/close-remainder', 'Gagal menutup sisa tagihan.');
+  }
+});
+
+// POST /api/sales/invoices/:id/close-remainder/:adjustmentId/cancel — cancel a receivable
+// adjustment: its journal is voided and the invoice owes the amount again.
+router.post('/:id/close-remainder/:adjustmentId/cancel', requireCap('doc.cancel'), async (req: AuthRequest, res) => {
+  const body = validateBody(CancelReasonSchema, req.body ?? {}, res);
+  if (!body) return;
+  try {
+    const result = await prisma.$transaction(
+      (tx) => cancelArAdjustmentInTx(tx, req.params.id as string, req.params.adjustmentId as string, cancelTrail(req.user!.userId, body.reason)),
+      { timeout: 15000 },
+    );
+    return res.json(result);
+  } catch (error) {
+    return handleRouteError(res, error, 'POST /sales/invoices/:id/close-remainder/:adjustmentId/cancel', 'Gagal membatalkan penyesuaian piutang.');
   }
 });
 

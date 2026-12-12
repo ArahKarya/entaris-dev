@@ -7,6 +7,7 @@ import { cancelDocumentJournals, voidJournalInTx } from '../utils/journalCancel'
 import { assertPeriodOpen } from '../utils/periodGuard';
 import { claimCancel, type CancelTrail } from '../utils/cancelClaim';
 import { lockArThenSalesInvoiceInTx } from './salesInvoiceStatus';
+import { assertNoActiveArAdjustment, INVOICE_HAS_AR_ADJUSTMENT } from './arAdjustment';
 import { assertStockAvailable, lockInventoryRows } from './inventory/stockLocks';
 import { REVERSAL_NEEDS_TRUE_UP, reverseDocumentMovements } from './inventory/inventoryLedger';
 import { postReversalValueJournals } from './inventory/reversalValueJournal';
@@ -135,6 +136,9 @@ export async function cancelSalesInvoiceInTx(
   if (invoice.status === 'Cancelled') throw new BusinessError('Invoice sudah dibatalkan.');
   // First write; any rejection below rolls it back.
   await claimCancel(tx.salesInvoice, invoice.id, { status: 'Cancelled', outstanding: 0, cancelledAt: new Date() });
+  // Read under the AR -> invoice locks a close remainder takes too. Voiding the invoice journal under
+  // an active adjustment would leave its AR credit behind (AR GL below the subledger, E4-R15).
+  await assertNoActiveArAdjustment(tx, invoice, INVOICE_HAS_AR_ADJUSTMENT);
   // Counted under the row locks: a return being submitted holds them (submitSalesReturnInTx takes
   // the same ones), so this cancel waits for it and the count sees it.
   const activeReturns = await tx.salesReturn.count({

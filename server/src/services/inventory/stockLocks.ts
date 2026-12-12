@@ -67,7 +67,9 @@
  *   credit payment (0) -> AR -> SI -> claim -> items -> accounts.
  * - Sales invoice submit: delivery notes in id order -> SI number -> accounts. Sales invoice cancel:
  *   AR -> SI -> claim -> delivery notes in id order -> items -> accounts.
- * - AR adjustment (close remainder, PR-8.P8) and its cancel: AR -> SI -> ARJ number -> accounts.
+ * - AR adjustment (close remainder, PR-8.P8) and its cancel: AR -> SI -> ARJ number -> accounts
+ *   (services/arAdjustment.ts). The sales invoice cancel and the sales return submit read the active
+ *   adjustments under their own AR -> SI locks.
  *
  * The rows are locked FOR NO KEY UPDATE, the lock a plain UPDATE of current_stock takes: stock
  * writers still exclude each other and the item master edit (FOR UPDATE), but a document line that

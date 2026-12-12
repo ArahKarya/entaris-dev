@@ -384,9 +384,10 @@ export const SYSTEM_ACCOUNT_ROLES = {
     description: 'Akun untuk pembulatan dan selisih kecil yang tidak material',
     multiAccount: false,
     required: false,
-    // Manual journals only; the Inventory Variance guard (services/inventory/varianceAccount.ts)
-    // reads it just to refuse sharing an account with INVENTORY_VARIANCE (owner decision #2).
-    usage: 'manual' as RoleUsage,
+    // Debited by the receivable adjustment that closes a small remainder (services/arAdjustment.ts,
+    // E4-R15). It never shares an account with INVENTORY_VARIANCE: the variance guard
+    // (services/inventory/varianceAccount.ts) and the close both refuse that (owner decisions #2, #15).
+    usage: 'posting' as RoleUsage,
     expectedRootType: 'EXPENSE' as const,
   },
 
@@ -431,7 +432,7 @@ export const POSTING_SYSTEM_ROLES = [
   'CASH', 'AR', 'AP', 'INVENTORY', 'SALES', 'SERVICE_REVENUE', 'VENDOR_DEPOSIT', 'CUSTOMER_DEPOSIT',
   'COGS', 'OPENING_EQUITY', 'RETAINED_EARNINGS', 'CURRENT_PROFIT', 'TAX_OUTPUT', 'ACCRUED_PAYABLE',
   'PROJECT_GUARANTEE', 'INVENTORY_VARIANCE', 'OTHER_EXPENSE', 'EMPLOYEE_ADVANCE',
-  'SALES_RETURN', 'PRODUCTION_CONVERSION', 'PRODUCTION_VARIANCE', 'PURCHASE_PRICE_VARIANCE',
+  'SALES_RETURN', 'PRODUCTION_CONVERSION', 'PRODUCTION_VARIANCE', 'PURCHASE_PRICE_VARIANCE', 'ROUNDING_ACCOUNT',
 ] as const satisfies readonly SystemAccountRole[];
 
 /**

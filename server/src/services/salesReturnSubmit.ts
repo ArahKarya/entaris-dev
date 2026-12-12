@@ -8,6 +8,7 @@ import { systemAccounts } from './systemAccounts';
 import { cogsAccountFor, salesReturnAccount } from './ledger/systemRoleAccounts';
 import { logger } from '../lib/logger';
 import { lockArThenSalesInvoiceInTx, setSalesInvoiceOutstandingInTx } from './salesInvoiceStatus';
+import { assertNoActiveArAdjustment, SALES_RETURN_HAS_AR_ADJUSTMENT } from './arAdjustment';
 import { lockInventoryRows } from './inventory/stockLocks';
 import { createDepositCreditInTx } from './depositCredit';
 import { postInbound } from './inventory/inventoryLedger';
@@ -166,6 +167,9 @@ export async function submitSalesReturnInTx(
   if (!invoice) throw new BusinessError('Invoice penjualan tidak ditemukan.');
   if (invoice.status === 'Cancelled') throw new BusinessError('Invoice sudah dibatalkan, tidak bisa diretur.');
   if (invoice.status === 'Draft') throw new BusinessError('Invoice masih draft, belum bisa diretur.');
+  // A closed remainder is no money received: the return credit split cannot account for it (plan
+  // step 8 §2.10), so the adjustment is cancelled first. Read under the AR -> invoice locks above.
+  await assertNoActiveArAdjustment(tx, invoice, SALES_RETURN_HAS_AR_ADJUSTMENT);
 
   // One return line per invoice line: the qty guard and the value cap below read earlier returns
   // per invoice line, and each return item is linked to its own In by invoice line.
