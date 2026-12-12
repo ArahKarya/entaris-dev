@@ -2,7 +2,7 @@ import { Router, type Request } from 'express';
 import { Prisma } from '@prisma/client';
 import { prisma } from '../lib/prisma';
 import { systemAccounts } from '../services/systemAccounts';
-import { INFLOW_PAYMENT_TYPES } from '../services/paymentList';
+import { INFLOW_PAYMENT_TYPES, paymentOnCashAccountSql } from '../services/paymentList';
 import { logger } from '../lib/logger';
 import fixedAssetsRouter from './dashboard/fixedAssets';
 import { requestLanguage } from '../middleware/responseLanguage';
@@ -448,16 +448,19 @@ router.get('/cash-flow', async (req, res) => {
     if (!range) return;
 
     // Bucket by WIB business day (YYYY-MM-DD); offset is a bound parameter, hence GROUP BY 1.
-    // In per INFLOW_PAYMENT_TYPES; every other payment type (deposits and refunds too) is out.
+    // In per INFLOW_PAYMENT_TYPES; every other payment type (deposits and refunds too) is out. A deposit
+    // credit (a return's or an overpaid rest's) sits on the deposit account and moves no cash.
     const inflow = Prisma.join(INFLOW_PAYMENT_TYPES);
     const rows = await prisma.$queryRaw<Array<{ day: string; cash_in: number; cash_out: number }>>`
       SELECT to_char(${sqlBusinessTs(Prisma.sql`p.date`)}, 'YYYY-MM-DD') AS day,
              COALESCE(SUM(CASE WHEN p.payment_type::text IN (${inflow}) THEN p.amount ELSE 0 END), 0) AS cash_in,
              COALESCE(SUM(CASE WHEN p.payment_type::text NOT IN (${inflow}) THEN p.amount ELSE 0 END), 0) AS cash_out
         FROM payments p
+        JOIN accounts a ON a.id = p.account_id
        WHERE p.date >= ${range.gte}
          AND p.date < ${range.lt}
          AND p.status = 'Submitted'
+         AND ${paymentOnCashAccountSql('a')}
        GROUP BY 1
        ORDER BY 1
     `;

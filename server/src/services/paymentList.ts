@@ -1,7 +1,9 @@
 /**
  * Cash & bank ledger (GET /api/payments/ledger[/summary]): one row per cash movement, merged
- * server-side so it pages as a whole. Sources: every Payment, plus each journal line on a non-group
- * 1.1 account of a non-cancelled entry that is not "JV-PAY…" and not linked to a Payment.
+ * server-side so it pages as a whole. Sources: every Payment on a cash/bank account (paymentOnCashAccountSql:
+ * a deposit credit of a return or an overpaid rest sits on the deposit account and moves no cash), plus
+ * each journal line on a non-group 1.1 account of a non-cancelled entry that is not "JV-PAY…" and not
+ * linked to a Payment.
  * Money in: Receive / CustomerDeposit / VendorRefund / VendorDepositRefund payments and cash debits;
  * the rest is out.
  * Journal kind: "Transfer" (pinbuk) when the entry has a cash line on the other side, else
@@ -152,6 +154,26 @@ export function cashLedgerOrderBySql(sort: SortSpec<CashLedgerSortField>): Prism
 const CASH_ACCOUNT_PREFIX = '1.1%';
 
 /**
+ * True for a payment whose account (`accountAlias`."accountNumber") is a cash/bank account: the
+ * number starts with the number of an account mapped to the CASH role, the rule payment submit
+ * checks (systemAccounts.isCashAccount). A deposit credit (services/depositCredit.ts: a return's
+ * credit or an overpaid Receive / Pay, plan step 8 §2.4) is a Payment on the deposit account without
+ * cash: counting it would show a Receive of 10 with a credit of 2 as 12 in. With no CASH mapping at
+ * all every payment counts, as before.
+ */
+export function paymentOnCashAccountSql(accountAlias: string): Prisma.Sql {
+  const accountNumber = Prisma.raw(`${accountAlias}."accountNumber"`);
+  return Prisma.sql`(
+    NOT EXISTS (SELECT 1 FROM system_account_mappings cm WHERE cm.role = 'CASH')
+    OR EXISTS (
+      SELECT 1 FROM system_account_mappings cm
+        JOIN accounts ca ON ca.id = cm.account_id
+       WHERE cm.role = 'CASH' AND left(${accountNumber}, length(ca."accountNumber")) = ca."accountNumber"
+    )
+  )`;
+}
+
+/**
  * The unified ledger as a CTE. Columns:
  *   source, id, journal_entry_id, date, number, party_id, party_name,
  *   party_type, kind, direction, amount, status, account_id, account_name,
@@ -180,6 +202,7 @@ export const CASH_LEDGER_CTE = Prisma.sql`
     FROM payments p
     JOIN parties pt ON pt.id = p.party_id
     JOIN accounts a ON a.id = p.account_id
+    WHERE ${paymentOnCashAccountSql('a')}
     UNION ALL
     SELECT
       'journal'::text,
