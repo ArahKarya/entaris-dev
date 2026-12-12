@@ -58,11 +58,15 @@
  *   the purchase invoices it settles in id order (1a) -> journal void (accounts) -> allocation
  *   reversal and the party opening -> credit release (party) (routes/payments.ts,
  *   services/paymentAllocation.ts lockPaymentReversalInTx, PR-8.P3b).
- * - Customer refund: source payment (0) -> AR -> the sales invoices the source still settles, in id
- *   order -> PAY number -> journal (services/paymentSubmit.ts lockCustomerRefundSourceAndAr, PR-8.P3a,
- *   so it cannot cycle with a Receive on AR and the PAY number of the month).
- * - Vendor refund: not yet (PR-8.P5): it takes its PAY number, then updates AP before the PIs it
- *   reopens; target source payment (0) -> PI in id order -> number -> accounts.
+ * - Customer / Vendor refund: source payment (0) -> AR -> the sales invoices the source still
+ *   settles, in id order, or the purchase invoices it still settles in id order (1a) -> PAY number ->
+ *   journal (accounts) -> reopened invoices and the party opening (services/paymentRefund.ts
+ *   lockRefundSourceInTx, PR-8.P3a customer, PR-8.P5 vendor), so it cannot cycle with a Receive / Pay
+ *   on AR or the PIs and the PAY number of the month.
+ * - Refund cancel: source payment (0, the parent) -> the refund's cancel claim (0, the child) -> AR ->
+ *   the sales invoices it reopened in id order, or those purchase invoices in id order (1a) ->
+ *   journal void (accounts) -> invoices settled again -> the party opening taken again
+ *   (routes/payments.ts, services/paymentRefund.ts cancelPaymentRefundInTx, PR-8.P5).
  * - Customer deposit offset (refund with offset): deposit (0) -> AR -> every open invoice of the
  *   Customer in id order -> JV numbers -> accounts (routes/customerDeposits.ts, PR-8.P3b, so it cannot
  *   cycle with a Receive or its cancel); the date bound of the FIFO joins with PR-8.D2.

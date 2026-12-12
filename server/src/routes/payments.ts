@@ -18,6 +18,9 @@ import {
   allocationSideOfPayment, lockPaymentReversalInTx, netPaymentAllocationsInTx, reversePaymentAllocationInTx,
 } from '../services/paymentAllocation';
 import { netOfRefundRows, withAllocationInvoiceNumbers } from '../services/paymentAllocationDetail';
+import {
+  assertNoActiveRefundInTx, cancelPaymentRefundInTx, lockRefundParentInTx, refundSideOfPayment,
+} from '../services/paymentRefund';
 import { parseListPaging, parseSort } from '../utils/listQuery';
 import {
   buildCashLedgerFilter,
@@ -206,6 +209,10 @@ router.post('/:id/cancel', requireCap('doc.cancel'), async (req: AuthRequest, re
       });
       if (!payment) throw new BusinessError('Pembayaran tidak ditemukan.');
       if (payment.status === 'Cancelled') throw new BusinessError('Pembayaran sudah dibatalkan.');
+      // A refund's source is its parent (lock order step 0): locked before the refund's claim, as a
+      // refund against it locks it first.
+      const isRefund = refundSideOfPayment(payment.paymentType) !== null;
+      if (isRefund) await lockRefundParentInTx(tx, payment);
       // First write: a concurrent second cancel gets STALE_STATUS instead of reopening the invoices
       // and reversing the balances again. The rejections below roll the claim back.
       await claimCancel(tx.payment, payment.id, { status: 'Cancelled', cancelledAt: new Date(), ...trail });
@@ -226,10 +233,10 @@ router.post('/:id/cancel', requireCap('doc.cancel'), async (req: AuthRequest, re
       if (payment.paymentType === 'CustomerDepositRefund') {
         throw new BusinessError('Refund Uang Muka Customer dibatalkan dari menu Uang Muka Customer.', DEPOSIT_REFUND_USE_DEPOSIT_MODULE);
       }
-      if (payment.paymentType === 'VendorRefund' || payment.paymentType === 'CustomerRefund') {
-        throw new BusinessError(
-          'Refund belum mendukung cancel otomatis. Buat jurnal koreksi manual untuk membatalkan refund ini.',
-        );
+      if (isRefund) {
+        await cancelPaymentRefundInTx(tx, payment, trail);
+        await recalcPartyOutstanding(tx, payment.partyId);
+        return { id: payment.id, status: 'Cancelled' };
       }
 
       // Receive / Pay cancel branch, in the lock order of plan step 8 §2.2: the claim above and then
@@ -237,9 +244,10 @@ router.post('/:id/cancel', requireCap('doc.cancel'), async (req: AuthRequest, re
       // settles (Receive) or its purchase invoices (Pay) in id order, then the journal void. The
       // allocation is reversed and the credits released after the void (the opening and the deposit
       // counter are party rows, locked after the account rows). A refund against this payment keeps
-      // its journal, as before PR-8.P2 (PR-8.P5 rejects this cancel while a refund is active).
+      // its journal (S-22), so the cancel is refused while one is active: cancel the refund first.
       const side = allocationSideOfPayment(payment.paymentType);
       if (!side) throw new BusinessError('Jenis pembayaran ini tidak bisa dibatalkan di sini.');
+      await assertNoActiveRefundInTx(tx, payment.id);
       const creditSide = side === 'RECEIVABLE' ? 'CUSTOMER' : 'VENDOR';
       // An overpaid rest made a deposit goes with the payment; refused while that deposit is applied
       // to an Invoice or refunded (cancel those first).

@@ -126,7 +126,6 @@ export const FINANCE_MESSAGES: MessageDictionary = {
   "Pembayaran sudah dibatalkan.": "Payment is already cancelled.",
   "Gunakan endpoint Uang Muka Supplier untuk membatalkan deposit.": "Use the Supplier Deposit endpoint to cancel a deposit.",
   "Gunakan endpoint Uang Muka Customer untuk membatalkan deposit.": "Use the Customer Deposit endpoint to cancel a deposit.",
-  "Refund belum mendukung cancel otomatis. Buat jurnal koreksi manual untuk membatalkan refund ini.": "Refunds cannot be cancelled automatically yet. Create a manual correcting journal to reverse this refund.",
   // deposit settlement (E5-R6/R7, E4-R7/R8): a deposit refund Payment is cancelled from its deposit (routes/payments.ts)
   "Refund Uang Muka Supplier dibatalkan dari menu Uang Muka Supplier.": "A Supplier deposit refund is cancelled from the Supplier Deposits menu.",
   "Refund Uang Muka Customer dibatalkan dari menu Uang Muka Customer.": "A Customer deposit refund is cancelled from the Customer Deposits menu.",
@@ -312,7 +311,6 @@ export const FINANCE_MESSAGES: MessageDictionary = {
   "Pembayaran asal bukan dari pihak yang sama.": "Original payment is not from the same party.",
   "Pembayaran asal harus bertipe {0}.": "Original payment must be of type {0}.",
   "Pembayaran asal sudah dibatalkan.": "Original payment is already cancelled.",
-  "Nilai refund ({0}) melebihi total alokasi pembayaran asal yang tersedia.": "Refund amount ({0}) exceeds the available allocation of the original payment.",
   "Tanggal refund {0} sebelum tanggal pembayaran asal {1} ({2}). Refund tidak boleh bertanggal sebelum pembayaran yang dikembalikan.": "Refund date {0} is before the date of the original payment {1} ({2}). A refund cannot be dated before the payment it returns.",
   "Total split ({0}) tidak sama dengan jumlah pembayaran ({1}).": "Split total ({0}) does not match the payment amount ({1}).",
   // payment allocation (E5-R5/E4-R9): services/paymentAllocation.ts, services/paymentSubmit.ts
@@ -333,6 +331,12 @@ export const FINANCE_MESSAGES: MessageDictionary = {
   "Kredit Customer {0} sudah dipakai di Invoice. Batalkan penggunaannya terlebih dahulu.": "Customer credit {0} is already applied to an Invoice. Cancel that application first.",
   "Uang muka ini adalah kelebihan bayar dari pembayaran {0}. Batalkan pembayaran tersebut; uang mukanya ikut dilepas.": "This deposit (Uang Muka) is the overpaid rest of payment {0}. Cancel that payment; the deposit is released with it.",
   "Jenis pembayaran ini tidak bisa dibatalkan di sini.": "This payment type cannot be cancelled here.",
+  // sourced refund (E4-R10): services/paymentRefund.ts
+  "Refund wajib menunjuk pembayaran asalnya (penerimaan untuk refund Customer, pembayaran untuk refund Supplier).": "A refund must name its original payment (the receipt for a Customer refund, the payment for a Supplier refund).",
+  "Nilai refund ({0}) melebihi yang masih bisa direfund dari pembayaran asal {1} (Rp {2}).": "Refund amount ({0}) exceeds what can still be refunded from original payment {1} (Rp {2}).",
+  "Pembayaran ini punya refund aktif ({0}). Batalkan refund tersebut terlebih dahulu.": "This payment has active refunds ({0}). Cancel those refunds first.",
+  "Invoice {0} sudah dilunasi lagi atau dibatalkan (sisa Rp {1}), tidak cukup untuk menerima kembali Rp {2} dari refund ini. Batalkan pelunasan yang lain terlebih dahulu.": "Invoice {0} was settled again or cancelled (Rp {1} outstanding), not enough to take back Rp {2} from this refund. Cancel the other settlement first.",
+  "Saldo awal yang dikembalikan refund {0} (Rp {1}) sudah dipakai pembayaran lain; tersisa Rp {2}. Batalkan pembayaran yang memakainya terlebih dahulu.": "The opening balance refund {0} gave back (Rp {1}) was already taken by another payment; Rp {2} is left. Cancel the payment that took it first.",
   "Status uang jaminan tidak dikenal.": "Unknown guarantee deposit status.",
   "Jenis jaminan tidak dikenal.": "Unknown guarantee type.",
   "Status rekonsiliasi tidak dikenal.": "Unknown reconciliation status.",

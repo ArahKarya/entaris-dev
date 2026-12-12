@@ -7,16 +7,15 @@ import { generateDocumentNumber } from '../utils/documentNumber';
 import { getOpenFiscalYear } from '../utils/fiscalYear';
 import { mappedAccount, systemAccounts } from './systemAccounts';
 import { createDepositCreditInTx, type DepositCredit } from './depositCredit';
-import { lockArThenSalesInvoiceInTx, setSalesInvoiceOutstandingInTx } from './salesInvoiceStatus';
+import { lockArThenSalesInvoiceInTx } from './salesInvoiceStatus';
 import { businessDateValue, businessDayOf } from '../utils/businessDate';
 import { setOpeningBalanceInTx } from './ledger/openingBalance';
-import { isOpeningAllocation, restorePartyOpening } from './ledger/partyOpeningConsumption';
-import { setPurchaseInvoiceOutstandingInTx } from './purchaseInvoiceStatus';
 import {
-  PAYMENT_ALLOCATION_NOT_ALLOWED, allocationSideOfPayment, applyPaymentAllocationInTx, netPaymentAllocationsInTx,
-  planOverpaymentDepositInTx, planPaymentAllocationInTx, type AllocationSide, type ExplicitAllocationInput, type NetAllocation,
+  PAYMENT_ALLOCATION_NOT_ALLOWED, allocationSideOfPayment, applyPaymentAllocationInTx,
+  planOverpaymentDepositInTx, planPaymentAllocationInTx, type AllocationSide, type ExplicitAllocationInput,
   type OverpaymentMode, type PaymentAllocationPlan,
 } from './paymentAllocation';
+import { applyRefundToSourceInTx, lockRefundSourceInTx, refundSideOfPayment, requireRefundSource } from './paymentRefund';
 
 type Tx = Prisma.TransactionClient;
 
@@ -59,8 +58,7 @@ export interface SubmitPaymentInput {
   overpayment?: OverpaymentMode;
 }
 
-/** A refund dated before the business day of the payment it reverses (plan step 8 §2.6). */
-export const REFUND_BEFORE_SOURCE = 'REFUND_BEFORE_SOURCE';
+export { REFUND_BEFORE_SOURCE } from './paymentRefund';
 
 /**
  * Submit a payment. Journal by paymentType:
@@ -69,12 +67,13 @@ export const REFUND_BEFORE_SOURCE = 'REFUND_BEFORE_SOURCE';
  *   - an opening deposit (isOpeningBalance) goes to the opening balance service instead: dated on
  *     the cut-over date (another date is OPENING_DATE_MISMATCH), keyed per party, and it replaces
  *     the party's earlier opening deposit of that kind instead of adding to it
- *   - VendorRefund:    DR Bank / CR Hutang Usaha — supplier returns money;
- *                      optionally against a source Pay (source_payment_id): negative
- *                      allocation rows of the refund reopen its invoices first, then give
+ *   - VendorRefund:    DR Bank / CR Hutang Usaha — supplier returns money of a source Pay
+ *                      (required, source_payment_id): its unallocated rest first, then
+ *                      negative allocation rows of the refund reopen its invoices, then give
  *                      back what it took from the opening; the source rows stay as they are
- *   - CustomerRefund:  DR Piutang Usaha / CR Bank — we return money to customer
- *                      (against a source Receive the same way as VendorRefund)
+ *                      (services/paymentRefund.ts)
+ *   - CustomerRefund:  DR Piutang Usaha / CR Bank — we return money of a source Receive
+ *                      the same way as VendorRefund
  *   - Receive:         DR Kas (multi-split) / CR Piutang Usaha — allocated to the chosen
  *                      sales invoices, or FIFO to the oldest open ones dated on or before it
  *                      [/ CR Uang Muka Customer (partyId) for an overpaid rest made a deposit]
@@ -130,7 +129,9 @@ export async function submitPaymentInTx(
   const allocationPlan = allocationSide
     ? await lockAndPlanAllocation(tx, body, allocationSide, parsedDate)
     : null;
-  if (body.paymentType === 'CustomerRefund') await lockCustomerRefundSourceAndAr(tx, body.refundSourcePaymentId);
+  const refundSide = refundSideOfPayment(body.paymentType);
+  const refundSourceId = refundSide ? requireRefundSource(body.refundSourcePaymentId) : null;
+  if (refundSide && refundSourceId) await lockRefundSourceInTx(tx, refundSide, refundSourceId);
   const depositAmount = allocationSide && allocationPlan
     ? await planOverpaymentDepositInTx(tx, { side: allocationSide, partyId: body.partyId, plan: allocationPlan, overpayment: body.overpayment })
     : new Decimal(0);
@@ -279,14 +280,6 @@ export async function submitPaymentInTx(
       throw new BusinessError('Refund customer hanya berlaku untuk Customer.');
     }
 
-    // Lock the source payment before any account row: a cancel of it claims the same row first, so
-    // the two serialize (a cancelled payment cannot also be refunded, nor its opening restored twice)
-    // and keep the payment-then-accounts order of the cancel route. A CustomerRefund already holds it
-    // (lockCustomerRefundSourceAndAr, before its number).
-    if (body.refundSourcePaymentId) {
-      await tx.$queryRaw`SELECT id FROM payments WHERE id = ${body.refundSourcePaymentId} FOR UPDATE`;
-    }
-
     const liabAssetAccount = isVendorRefund
       ? await systemAccounts.getAccount('AP')
       : await systemAccounts.getAccount('AR');
@@ -339,73 +332,20 @@ export async function submitPaymentInTx(
 
     await applyAccountImpacts(tx, [bankItem, liabAssetItem]);
 
-    // Link to the source payment: reopen its invoices (newest net amount first), then give back what
-    // it took from the party's opening. The source rows are never changed (plan step 8 §2.6): the
-    // refund writes negative rows of its own, dated the refund's date, so the active rows per target
-    // add up to what is still settled. Throws if the refund exceeds what the source still has.
-    if (body.refundSourcePaymentId) {
-      const expectedType = isVendorRefund ? 'Pay' : 'Receive';
-      // Read under the lock taken above: status and allocations as the last cancel or refund left them.
-      const source = await tx.payment.findUnique({ where: { id: body.refundSourcePaymentId } });
-      if (!source) throw new BusinessError('Pembayaran asal tidak ditemukan.');
-      if (source.partyId !== body.partyId) throw new BusinessError('Pembayaran asal bukan dari pihak yang sama.');
-      if (source.paymentType !== expectedType) {
-        throw new BusinessError(`Pembayaran asal harus bertipe ${expectedType}.`);
-      }
-      if (source.status !== 'Submitted') throw new BusinessError('Pembayaran asal sudah dibatalkan.');
-      // Its negative rows and journal may not settle before the source did, or the active rows of an
-      // invoice as of a date in between would sum below zero.
-      const refundDay = businessDayOf(parsedDate);
-      const sourceDay = businessDayOf(source.date);
-      if (refundDay < sourceDay) {
-        throw new BusinessError(
-          `Tanggal refund ${refundDay} sebelum tanggal pembayaran asal ${source.paymentNumber} (${sourceDay}). Refund tidak boleh bertanggal sebelum pembayaran yang dikembalikan.`,
-          REFUND_BEFORE_SOURCE,
-        );
-      }
-
-      const allocationDate = businessDateValue(parsedDate);
-      const net = await netPaymentAllocationsInTx(tx, source.id);
-      const byAmountDesc = (a: NetAllocation, b: NetAllocation) => b.amount.comparedTo(a.amount);
-      let remaining = new Decimal(numAmount);
-      const expectedInvoiceType = isVendorRefund ? 'PurchaseInvoice' : 'SalesInvoice';
-      for (const alloc of net.filter((a) => a.invoiceType === expectedInvoiceType).sort(byAmountDesc)) {
-        if (remaining.lte(0)) break;
-        if (alloc.amount.lte(0)) continue;
-        const reverseAmt = Decimal.min(remaining, alloc.amount);
-        remaining = remaining.minus(reverseAmt);
-        await tx.paymentAllocation.create({
-          data: { paymentId: payment.id, invoiceType: alloc.invoiceType, invoiceId: alloc.invoiceId, allocatedAmount: reverseAmt.neg().toFixed(2), allocationDate },
-        });
-
-        if (isVendorRefund) await setPurchaseInvoiceOutstandingInTx(tx, alloc.invoiceId, { delta: reverseAmt });
-        else await setSalesInvoiceOutstandingInTx(tx, alloc.invoiceId, { delta: reverseAmt });
-      }
-
-      // Then what the source payment took from the party's opening, back into the same bucket.
-      for (const alloc of net.filter((a) => isOpeningAllocation(a.invoiceType)).sort(byAmountDesc)) {
-        if (remaining.lte(0)) break;
-        if (alloc.amount.lte(0)) continue;
-        const reverseAmt = Decimal.min(remaining, alloc.amount);
-        remaining = remaining.minus(reverseAmt);
-        await tx.paymentAllocation.create({
-          data: { paymentId: payment.id, invoiceType: alloc.invoiceType, invoiceId: alloc.invoiceId, allocatedAmount: reverseAmt.neg().toFixed(2), allocationDate },
-        });
-        await restorePartyOpening(tx, body.partyId, alloc.invoiceType, reverseAmt.toFixed(2));
-      }
-
-      if (remaining.gt(new Decimal('0.01'))) {
-        throw new BusinessError(
-          `Nilai refund (${numAmount}) melebihi total alokasi pembayaran asal yang tersedia.`,
-        );
-      }
+    // Give back what the source still holds: its unallocated rest, its invoices, its opening; the
+    // source rows are never changed (plan step 8 §2.6). Throws if the refund exceeds that.
+    if (refundSide && refundSourceId) {
+      await applyRefundToSourceInTx(tx, {
+        side: refundSide, sourcePaymentId: refundSourceId, partyId: body.partyId, date: parsedDate,
+        refundPaymentId: payment.id, amount: numAmount,
+      });
     }
 
     // The source link is written once the source passed the checks above (a missing id would
     // otherwise surface as a foreign key error instead of the message).
     await tx.payment.update({
       where: { id: payment.id },
-      data: { journalEntryId: journalEntry.id, sourcePaymentId: body.refundSourcePaymentId ?? null },
+      data: { journalEntryId: journalEntry.id, sourcePaymentId: refundSourceId },
     });
     await assertPartySideLocked(tx, body.partyId, isVendorRefund ? 'PAYABLE' : 'RECEIVABLE');
     await recalcPartyOutstanding(tx, body.partyId);
@@ -629,21 +569,4 @@ async function lockAndPlanAllocation(tx: Tx, body: SubmitPaymentInput, side: All
   return planPaymentAllocationInTx(tx, {
     side, partyId: body.partyId, paymentDate, amount: body.amount, explicit: body.allocations,
   });
-}
-
-/**
- * A CustomerRefund locks its source payment (step 0), then AR and the sales invoices the source still
- * settles in id order, before its PAY number (plan step 8 §2.2; the rest of the refund order, cancel
- * and the vendor side, is PR-8.P5). A Receive holds AR while it waits on the PAY number of its month;
- * a refund that took the number first and AR at its journal could deadlock against it (40P01)
- * whatever the Customer, AR being one row.
- */
-async function lockCustomerRefundSourceAndAr(tx: Tx, sourcePaymentId: string | null | undefined): Promise<void> {
-  if (!sourcePaymentId) {
-    await lockArThenSalesInvoiceInTx(tx, []);
-    return;
-  }
-  await tx.$queryRaw`SELECT id FROM payments WHERE id = ${sourcePaymentId} FOR UPDATE`;
-  const net = await netPaymentAllocationsInTx(tx, sourcePaymentId);
-  await lockArThenSalesInvoiceInTx(tx, net.filter((a) => a.invoiceType === 'SalesInvoice' && a.amount.gt(0)).map((a) => a.invoiceId));
 }

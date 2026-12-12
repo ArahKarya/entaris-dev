@@ -302,6 +302,35 @@ export async function netPaymentAllocationsInTx(tx: Tx, paymentId: string): Prom
   return [...byTarget.values()];
 }
 
+const REFUND_TYPES = ['VendorRefund', 'CustomerRefund'] as const;
+const CREDIT_TYPES = ['VendorDeposit', 'CustomerDeposit'] as const;
+
+/**
+ * What of a Receive / Pay no invoice, opening or deposit credit holds and no refund gave back yet
+ * (plan step 8 §2.6, PR-8.P5): amount − Σ its own active rows (Opening* included) − Σ its active
+ * deposit credits (an overpaid rest made a deposit, PR-8.P4) − Σ the part of its active refunds that
+ * reopened nothing (refund amount + its negative rows). A remainder from before PR-8.P3b was only
+ * logged and stayed in AR/AP; a refund may give it back without reopening an invoice. Never below 0.
+ * Read under the source payment lock. The one formula for this rest: refund limit, readers and audit.
+ */
+export async function sourceUnallocatedInTx(tx: Tx, sourcePaymentId: string): Promise<Decimal> {
+  const source = await tx.payment.findUniqueOrThrow({ where: { id: sourcePaymentId }, select: { amount: true } });
+  const own = await tx.paymentAllocation.aggregate({ where: { paymentId: sourcePaymentId, isCancelled: false }, _sum: { allocatedAmount: true } });
+  const children = await tx.payment.findMany({
+    where: { sourcePaymentId, status: { not: 'Cancelled' }, paymentType: { in: [...REFUND_TYPES, ...CREDIT_TYPES] } },
+    select: { amount: true, paymentType: true, allocations: { where: { isCancelled: false }, select: { allocatedAmount: true } } },
+  });
+  let rest = new Decimal(source.amount.toString()).minus((own._sum.allocatedAmount ?? 0).toString());
+  for (const child of children) {
+    rest = rest.minus(child.amount.toString());
+    // A refund's negative rows reopened invoices or the opening; only the rest of it came out of here.
+    if ((REFUND_TYPES as readonly string[]).includes(child.paymentType)) {
+      for (const row of child.allocations) rest = rest.minus(row.allocatedAmount.toString());
+    }
+  }
+  return Decimal.max(rest, 0);
+}
+
 /** The side a Receive / Pay settles; null for the other payment types. */
 export const allocationSideOfPayment = (paymentType: string): AllocationSide | null =>
   paymentType === 'Receive' ? 'RECEIVABLE' : paymentType === 'Pay' ? 'PAYABLE' : null;
