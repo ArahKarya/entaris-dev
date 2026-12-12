@@ -58,8 +58,11 @@
  *   so it cannot cycle with a Receive on AR and the PAY number of the month).
  * - Vendor refund: not yet (PR-8.P5): it takes its PAY number, then updates AP before the PIs it
  *   reopens; target source payment (0) -> PI in id order -> number -> accounts.
- * - Deposit apply / offset: not yet (Supplier PR-8.D1a / PR-8.D2, Customer PR-8.D1b / PR-8.D2): the
- *   Customer side takes the Payment -> invoices -> AR, the Supplier offset locks open PIs without
+ * - Customer deposit offset (refund with offset): deposit (0) -> AR -> every open invoice of the
+ *   Customer in id order -> JV numbers -> accounts (routes/customerDeposits.ts, PR-8.P3b, so it cannot
+ *   cycle with a Receive or its cancel); the date bound of the FIFO joins with PR-8.D2.
+ * - Deposit apply / offset: not yet (Supplier PR-8.D1a / PR-8.D2, Customer apply PR-8.D1b): the
+ *   Customer apply takes the Payment -> invoice -> AR, the Supplier offset locks open PIs without
  *   ORDER BY; target deposit (0) -> AR -> SI in id order, or PI in id order (1a) -> number -> accounts,
  *   a FIFO offset locking every open invoice of the party dated on or before the offset first.
  * - Deposit apply / offset cancel: not yet (PR-8.D1a, PR-8.D1b): the application row, then its

@@ -15,6 +15,9 @@
  *   with INVOICE_OUTSTANDING_RANGE; a vendor refund reopens its purchase invoice through the helper.
  * - Committed race (own rows, deleted after): a Receive and a cancel of another Receive of the same
  *   Customer, queued behind AR in either order, both pass, no 40P01.
+ * - Committed race: a deposit refund that offsets receivables and the cancel of a Receive of the same
+ *   Customer, both queued behind an invoice the Receive settles, pass with no 40P01 (the offset takes
+ *   AR before the invoices, like the cancel).
  */
 import { describe, it, expect, beforeAll, afterAll, vi } from 'vitest';
 import { PrismaClient } from '@prisma/client';
@@ -68,6 +71,7 @@ import { submitPaymentInTx, type SubmitPaymentInput } from '../../services/payme
 import { submitSalesInvoiceInTx } from '../../services/salesInvoiceSubmit';
 import { setOpeningBalanceInTx } from '../../services/ledger/openingBalance';
 import paymentsRouter from '../../routes/payments';
+import customerDepositsRouter from '../../routes/customerDeposits';
 
 const hasDb = !!process.env.DATABASE_URL;
 const d = hasDb ? describe : describe.skip;
@@ -293,13 +297,14 @@ async function settleAll<T extends readonly unknown[]>(ps: { [K in keyof T]: Pro
 
 /**
  * Committed fixture, year 2333: a Customer with two 5 jt invoices (1 and 2 Oct) and a committed 5 jt
- * Receive that settles the first, on a cash account of its own, and a user holding doc.cancel.
- * Deletes its rows and restores the balances of the shared accounts (AR and the revenue accounts the
- * invoices post to) at cleanup.
+ * Receive (`settle`, 5 jt by default) that settles the first, on a cash account of its own, and a
+ * user holding doc.cancel. Deletes its rows (deposit applications included) and restores the balances
+ * of the shared accounts (AR, Customer deposit and the revenue accounts the invoices post to) at
+ * cleanup.
  */
-async function committedSetup() {
+async function committedSetup(settle = 5 * JT) {
   const db = prisma as unknown as Tx;
-  const shared = await Promise.all((['AR', 'SALES', 'SERVICE_REVENUE'] as const).map((r) => systemAccounts.getAccount(r)));
+  const shared = await Promise.all((['AR', 'SALES', 'SERVICE_REVENUE', 'CUSTOMER_DEPOSIT'] as const).map((r) => systemAccounts.getAccount(r)));
   const balances = await prisma.account.findMany({ where: { id: { in: shared.map((a) => a.id) } }, select: { id: true, balance: true } });
   const t = `${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
   const fy = await createFiscalYear(db, { year: Y });
@@ -314,6 +319,7 @@ async function committedSetup() {
     const partyId = customer.id;
     const journalWhere = { OR: [{ fiscalYearId: fy.id }, { items: { some: { partyId } } }] };
     const journalIds = (await prisma.journalEntry.findMany({ where: journalWhere, select: { id: true } })).map((j) => j.id);
+    await prisma.customerDepositApplication.deleteMany({ where: { depositPayment: { partyId } } });
     await purgePayments(prisma, { partyId });
     await prisma.salesInvoiceItem.deleteMany({ where: { salesInvoice: { partyId } } });
     await prisma.salesInvoice.deleteMany({ where: { partyId } });
@@ -361,8 +367,8 @@ async function committedSetup() {
       }
     }, { timeout: 30000 });
     const receiveBody = { date: day('10-05'), partyId: customer.id, paymentType: 'Receive' as const, accountId: cashGroup.id, amount: 5 * JT };
-    const settled = await prisma.$transaction((tx) => submitPaymentInTx(tx as Tx, receiveBody, user.id), { timeout: 30000 });
-    return { db, customer, user, canceller, first, second, receiveBody, settled: settled.payment, cleanup };
+    const settled = await prisma.$transaction((tx) => submitPaymentInTx(tx as Tx, { ...receiveBody, amount: settle }, user.id), { timeout: 30000 });
+    return { db, customer, user, canceller, cashGroup, first, second, receiveBody, settled: settled.payment, cleanup };
   } catch (e) {
     await cleanup();
     throw e;
@@ -436,6 +442,46 @@ d('payment cancel lock order (committed race, PR-8.P3b)', () => {
       const [, c, r] = await settleAll([gate, cancel, receiving] as const);
       expect([cancelWaited, receiveWaited]).toEqual([true, true]);
       await expectSettledOnce(f, c.status, r.payment.id);
+    } finally {
+      await f.cleanup();
+    }
+  });
+
+  it('a deposit offset queued on an invoice and the cancel of a Receive that settles it both pass, no 40P01', async () => {
+    // 4 jt on the 1 Oct invoice: 1 jt left, so the offset's FIFO covers it as well as the 2 Oct one.
+    const f = await committedSetup(4 * JT);
+    try {
+      const admin = { userId: f.user.id, role: 'Admin' };
+      const deposit = await prisma.$transaction((tx) => submitPaymentInTx(tx as Tx, {
+        date: day('10-03'), partyId: f.customer.id, paymentType: 'CustomerDeposit', accountId: f.cashGroup.id, amount: 5 * JT,
+      }, f.user.id), { timeout: 30000 });
+      let release!: () => void;
+      const held = new Promise<void>((r) => { release = r; });
+      let lockedNow!: () => void;
+      const locked = new Promise<void>((r) => { lockedNow = r; });
+      const gate = prisma.$transaction(async (tx) => {
+        await tx.$queryRaw`SELECT id FROM sales_invoices WHERE id = ${f.first.id} FOR UPDATE`;
+        lockedNow();
+        await held;
+      }, { timeout: 30000 });
+      await locked;
+
+      // The offset queues first. Had it locked the open invoices before AR, it would get the 1 Oct
+      // invoice at release and then wait for AR, held by the cancel that waits for that invoice.
+      const offset = callRoute(customerDepositsRouter, 'post', '/:id/refund', {
+        params: { id: deposit.payment.id }, body: { date: day('10-06'), offsetAmount: 2 * JT, cashAmount: 0 }, ...admin,
+      });
+      const offsetWaited = await stillPending(offset);
+      const cancel = callRoute(paymentsRouter, 'post', '/:id/cancel', { params: { id: f.settled.id }, body: { reason: 'IT2333' }, ...f.canceller });
+      const cancelWaited = await stillPending(cancel);
+      release();
+      const [, o, c] = await settleAll([gate, offset, cancel] as const);
+      expect([offsetWaited, cancelWaited]).toEqual([true, true]);
+      expect([o.status, c.status]).toEqual([200, 200]);
+      // Offset first (1 jt + 1 jt), then the cancel gives the 1 Oct invoice its 4 jt back.
+      const out = async (id: string) => (await prisma.salesInvoice.findUniqueOrThrow({ where: { id } })).outstanding.toNumber();
+      expect([await out(f.first.id), await out(f.second.id)]).toEqual([4 * JT, 4 * JT]);
+      await assertArApClean(f.db, [f.customer.id]);
     } finally {
       await f.cleanup();
     }

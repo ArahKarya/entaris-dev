@@ -13,7 +13,7 @@ import { voidDepositApplicationJournalInTx } from '../services/depositApplicatio
 import { cancelTrail, claimCancel } from '../utils/cancelClaim';
 import { assertPeriodOpen } from '../utils/periodGuard';
 import { systemAccounts } from '../services/systemAccounts';
-import { setSalesInvoiceOutstandingInTx } from '../services/salesInvoiceStatus';
+import { lockArThenSalesInvoiceInTx, setSalesInvoiceOutstandingInTx } from '../services/salesInvoiceStatus';
 import { cancelDepositPaymentInTx } from '../services/depositCancel';
 import { cancelDepositRefundInTx, depositRefundSourceKey, listDepositRefunds } from '../services/depositRefundCancel';
 import { logger } from '../lib/logger';
@@ -409,9 +409,11 @@ router.post('/:id/refund', async (req: AuthRequest, res) => {
       const createdApplications: string[] = [];
       let cashJournalId: string | null = null;
 
-      // Offset against receivables (FIFO, oldest first).
+      // Offset against receivables (FIFO, oldest first). Deposit (0) -> AR -> the Customer's open
+      // invoices in id order, like a Receive and its cancel (stockLocks.ts step 1): an offset that
+      // locked the invoices first could hold one while a cancel holding AR waits for it (40P01).
       if (offsetReq.gt(0)) {
-        await tx.$queryRaw`SELECT id FROM sales_invoices WHERE party_id = ${deposit.partyId} AND status IN ('Submitted','PartiallyPaid','Overdue') FOR UPDATE`;
+        await lockArThenSalesInvoiceInTx(tx, { openOfPartyId: deposit.partyId });
 
         const invoices = await tx.salesInvoice.findMany({
           where: {
