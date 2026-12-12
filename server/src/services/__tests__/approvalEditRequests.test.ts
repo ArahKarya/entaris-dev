@@ -145,9 +145,9 @@ describe('queueEditApproval', () => {
   });
   it('does not queue a revision the preview refuses', async () => {
     const { BusinessError } = await import('../../utils/errors');
-    reviseInv.mockRejectedValue(new BusinessError('Revisi melebihi sisa hutang.', 'REVISION_EXCEEDS_OUTSTANDING'));
+    reviseInv.mockRejectedValue(new BusinessError('Invoice memiliki Retur Pembelian aktif.', 'PI_HAS_ACTIVE_RETURNS'));
     const r = await queueEditApproval(db, { documentType: 'PurchaseInvoiceRevisePrice', targetId: 'inv1', body: PI_BODY, rawBody: PI_BODY, userId: 'u2' });
-    expect(r).toMatchObject({ ok: false, status: 400, code: 'REVISION_EXCEEDS_OUTSTANDING' });
+    expect(r).toMatchObject({ ok: false, status: 400, code: 'PI_HAS_ACTIVE_RETURNS' });
     expect(db.approvalRequest.create).not.toHaveBeenCalled();
   });
   it.each([

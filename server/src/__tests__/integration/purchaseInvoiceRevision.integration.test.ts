@@ -7,7 +7,8 @@
  *   Σ Revaluation) / qty with the stock whole (owner decision #23); a second revision with PPN
  *   recomputes the amount; numbers JV-<PI>-REV-1, -REV-2; purchase_invoice_revisions rows; the
  *   inventory/GL audit has nothing to report (rev: grouping);
- * - a paid invoice revised down 1 jt -> 400 REVISION_EXCEEDS_OUTSTANDING;
+ * - a paid invoice revised down 1 jt: the 1 jt becomes a Supplier credit (PR-8.P9; the settlement
+ *   side is covered by revisionVendorCredit.integration.test.ts), the stock side is unchanged;
  * - +5 jt with goods gone, then the invoice cancelled: symmetric, book = GL, revision Cancelled;
  * - two STT lines + a landed-cost line, only line A revised: no Revaluation for line B, landed
  *   shares kept, for a new invoice and for shares as the 7.7a1 backfill stored them;
@@ -54,7 +55,7 @@ import { systemAccounts } from '../../services/systemAccounts';
 import { batchUnitCosts } from '../../services/inventory/inventoryLedger';
 import { findInventoryGlAuditRows } from '../../services/inventory/inventoryGlAudit';
 import {
-  PI_REVISE_AMOUNT_DRIFT, PI_REVISE_NO_RECEIPT_MOVEMENT, REVISION_EXCEEDS_OUTSTANDING, REVISION_PREVIEW_CHANGED, REVISION_PREVIEW_MISSING,
+  PI_REVISE_AMOUNT_DRIFT, PI_REVISE_NO_RECEIPT_MOVEMENT, REVISION_PREVIEW_CHANGED, REVISION_PREVIEW_MISSING,
   revisePurchaseInvoiceInTx, type ReviseLineInput,
 } from '../../services/purchaseInvoiceRevise';
 import { cancelPurchaseInvoiceInTx } from '../../services/invoiceCancellation';
@@ -239,16 +240,18 @@ d('purchase invoice revision recomputed in full (E5-R13, PR-7.10b)', () => {
     });
   });
 
-  it('a paid invoice revised down 1 jt is REVISION_EXCEEDS_OUTSTANDING (400) and nothing is written', async () => {
+  it('a paid invoice revised down 1 jt makes a 1 jt Supplier credit; the stock side is the same as without it', async () => {
     await inWorld(async (tx, w) => {
       const stt = await receive(tx, w, [1_000], 6_000);
       const pi = await invoice(tx, w, [{ goodsReceiptItemId: stt.lines[0].id, qty: 1_000, rate: 6_000 }]);
       const [line] = await linesOf(tx, pi.id);
       await tx.$executeRawUnsafe('SAVEPOINT rev_paid');
       await tx.purchaseInvoice.update({ where: { id: pi.id }, data: { outstanding: 0, status: 'Paid' } });
-      expect(await codeOf(revise(tx, w, pi.id, [{ itemId: line!.id, newRate: 5_000 }]))).toBe(`400 ${REVISION_EXCEEDS_OUTSTANDING}`);
-      expect(await tx.purchaseInvoiceRevision.count({ where: { purchaseInvoiceId: pi.id } })).toBe(0);
-      expect(await revisionRows(tx, pi.id)).toEqual([]);
+      const revised = await revise(tx, w, pi.id, [{ itemId: line!.id, newRate: 5_000 }]);
+      expect(revised.revision).toMatchObject({ totalDelta: '-1000000.00', toStock: '-1000000.00', toCredit: '1000000.00', outstanding: '0.00' });
+      const rev = await tx.purchaseInvoiceRevision.findFirstOrThrow({ where: { purchaseInvoiceId: pi.id }, include: { creditPayment: true } });
+      expect([rev.creditPayment?.paymentType, Number(rev.creditPayment?.amount)]).toEqual(['VendorDeposit', 1_000_000]);
+      expect(await revisionRows(tx, pi.id)).toEqual([['-1000000.00', stt.lines[0].stockMovementId]]);
       await tx.$executeRawUnsafe('ROLLBACK TO SAVEPOINT rev_paid');
     });
   });

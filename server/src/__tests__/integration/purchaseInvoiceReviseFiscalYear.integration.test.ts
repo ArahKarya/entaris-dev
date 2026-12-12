@@ -5,8 +5,9 @@
  * journal and its ledger rows must carry the 2172 year, even though the invoice belongs to 2171, which may be closed. A closed or missing year of the revision date
  * rejects the revision before anything is written; the monthly lock is honoured.
  * The revision journal is numbered JV-<invoice>-REV-<n> whatever its date (E5-R13, PR-7.10b). The
- * last cases cover two revision details owned by E5: a decrease beyond the outstanding is refused
- * (REVISION_EXCEEDS_OUTSTANDING), and a receipt from a closed year is revalued in the revision year.
+ * last cases cover two revision details owned by E5: a decrease beyond the outstanding makes a
+ * Supplier credit in the revision year (PR-8.P9, revisionVendorCredit.integration.test.ts covers it
+ * in full), and a receipt from a closed year is revalued in the revision year.
  */
 import { describe, it, expect, beforeAll, afterAll, afterEach, vi } from 'vitest';
 import { PrismaClient } from '@prisma/client';
@@ -16,7 +17,7 @@ import { type Tx } from '../helpers/routeHarness';
 import { createFiscalYear } from '../helpers/periodFixture';
 import { BusinessError } from '../../utils/errors';
 import { FISCAL_YEAR_MISSING, PERIOD_CLOSED, PERIOD_LOCKED } from '../../utils/periodGuard';
-import { REVISION_EXCEEDS_OUTSTANDING, revisePurchaseInvoiceInTx } from '../../services/purchaseInvoiceRevise';
+import { revisePurchaseInvoiceInTx } from '../../services/purchaseInvoiceRevise';
 import { seedStock } from '../helpers/inventoryFixture';
 
 const hasDb = !!process.env.DATABASE_URL;
@@ -204,23 +205,29 @@ d('purchase invoice revision: fiscal year of the revision journal', () => {
 });
 
 d('purchase invoice revision: details owned by E5', () => {
-  it('a decrease beyond the outstanding is REVISION_EXCEEDS_OUTSTANDING and nothing is written', async () => {
+  it('down to the outstanding exactly leaves no credit; a decrease beyond it makes a Supplier credit in the revision year', async () => {
     await inRollback(async (tx) => {
       const y1 = await createFiscalYear(tx, { year: 2171 });
       const y2 = await createFiscalYear(tx, { year: 2172 });
-      // 10 jt invoice, 8 jt already paid: 2 jt outstanding; a 4 jt decrease is beyond it.
+      // 10 jt invoice, 8 jt already paid: 2 jt outstanding.
       const { invoice, line } = await serviceInvoice(tx, y1.id, { outstanding: 2_000_000 });
       clockAt('2172-02-10T03:00:00Z');
 
-      expect(await codeOf(revise(tx, invoice.id, line.id, 6_000_000))).toBe(REVISION_EXCEEDS_OUTSTANDING);
-      expect(await journalsOf(tx, [y1.id, y2.id])).toHaveLength(0);
-      const after = await tx.purchaseInvoice.findUniqueOrThrow({ where: { id: invoice.id }, include: { items: true } });
-      expect([Number(after.grandTotal), Number(after.outstanding), Number(after.items[0]!.rate)]).toEqual([10_000_000, 2_000_000, 10_000_000]);
-
-      // Down to the outstanding exactly is allowed: the invoice is then Paid.
-      await revise(tx, invoice.id, line.id, 8_000_000);
+      // Down to the outstanding exactly: the invoice is Paid, no credit.
+      const exact = await revise(tx, invoice.id, line.id, 8_000_000);
+      expect([exact.revision.toCredit, exact.revision.creditPaymentNumber]).toEqual(['0.00', null]);
       const paid = await tx.purchaseInvoice.findUniqueOrThrow({ where: { id: invoice.id } });
       expect([Number(paid.grandTotal), Number(paid.outstanding), paid.status]).toEqual([8_000_000, 0, 'Paid']);
+
+      // 2 jt further down: all of it becomes a Supplier credit dated in 2172 (the credit's PAY number too).
+      const beyond = await revise(tx, invoice.id, line.id, 6_000_000);
+      expect([beyond.revision.toCredit, beyond.revision.outstanding, beyond.revision.grandTotal]).toEqual(['2000000.00', '0.00', '6000000.00']);
+      const credit = await tx.payment.findUniqueOrThrow({ where: { paymentNumber: beyond.revision.creditPaymentNumber! } });
+      expect([credit.paymentType, credit.fiscalYearId, Number(credit.amount)]).toEqual(['VendorDeposit', y2.id, 2_000_000]);
+      expect((await journalsOf(tx, [y2.id])).map((j) => j.entryNumber).sort()).toEqual([
+        `JV-${invoice.invoiceNumber}-REV-1`, `JV-${invoice.invoiceNumber}-REV-2`,
+      ]);
+      expect(await journalsOf(tx, [y1.id])).toHaveLength(0);
     });
   });
 
