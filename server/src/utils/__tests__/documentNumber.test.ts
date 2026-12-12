@@ -137,6 +137,7 @@ describe('generateDocumentNumber — table routing', () => {
     ['PSN', '"sales_orders"', '"so_number"'],
     ['RN', '"sales_returns"', '"return_number"'],
     ['RB', '"purchase_returns"', '"return_number"'],
+    ['ARJ', '"ar_adjustments"', '"adjustment_number"'],
     ['UJ', '"project_guarantees"', '"guarantee_number"'],
     ['PP', '"payment_requests"', '"number"'],
     ['DPR', '"production_run_drafts"', '"draft_number"'],

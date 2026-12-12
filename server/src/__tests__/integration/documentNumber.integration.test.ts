@@ -109,7 +109,7 @@ d('generateDocumentNumber numeric suffix', () => {
   });
 
   it.each([
-    'SI', 'PI', 'PAY', 'SM', 'PR', 'SO', 'QO', 'PRO', 'INQ', 'ST', 'DO', 'STT', 'PO', 'PSN', 'RN', 'RB', 'UJ', 'PP', 'DPR', 'DKB', 'JV', 'OB',
+    'SI', 'PI', 'PAY', 'SM', 'PR', 'SO', 'QO', 'PRO', 'INQ', 'ST', 'DO', 'STT', 'PO', 'PSN', 'RN', 'RB', 'ARJ', 'UJ', 'PP', 'DPR', 'DKB', 'JV', 'OB',
   ] as const)('reads the %s series from its real table', async (prefix) => {
     await inRollback(async (tx) => {
       const fy = await openFiscalYear(tx);

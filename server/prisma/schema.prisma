@@ -58,6 +58,7 @@ model Account {
   gaVehicleServiceExpense       GaVehicleServiceLog[]          @relation("GaVehicleServiceExpense")
   gaVehicleTaxExpense           GaVehicleTax[]                 @relation("GaVehicleTaxExpense")
   gaVehicleTaxCredit            GaVehicleTax[]                 @relation("GaVehicleTaxCredit")
+  arAdjustments                 ArAdjustment[]
   gaMaterialRequestExpense      GaMaterialRequest[]            @relation("GaMaterialRequestExpense")
   gaMaterialRequestCredit       GaMaterialRequest[]            @relation("GaMaterialRequestCredit")
   gaVehicleServiceCredit        GaVehicleServiceLog[]          @relation("GaVehicleServiceCredit")
@@ -111,6 +112,7 @@ model Party {
   goodsReceipts          GoodsReceipt[]          @relation("GoodsReceiptSupplier")
   salesReturns           SalesReturn[]
   purchaseReturns        PurchaseReturn[]
+  arAdjustments          ArAdjustment[]
   projectGuarantees      ProjectGuarantee[]      @relation("ProjectGuaranteeParty")
   ledgerEntries          AccountingLedgerEntry[]
   createdAt              DateTime                @default(now()) @map("created_at")
@@ -178,6 +180,7 @@ model JournalEntry {
   depositApplication         VendorDepositApplication?
   customerDepositApplication CustomerDepositApplication?
   purchaseInvoiceRevision    PurchaseInvoiceRevision?
+  arAdjustment               ArAdjustment?
   depreciationEntries        DepreciationEntry[]
   cogsBackfillSettlements    CogsBackfillSettlement[]    @relation("CogsBackfillJE")
   gaVehicleServiceLog        GaVehicleServiceLog?        @relation("GaVehicleServiceJournal")
@@ -253,6 +256,7 @@ model SalesInvoice {
   proformaConverted   ProformaInvoice?             @relation("ProformaConvertedTo")
   deliveryOrders      DeliveryOrder[]              @relation("DeliveryOrderInvoice")
   returns             SalesReturn[]
+  arAdjustments       ArAdjustment[]
   submittedAt         DateTime?                    @map("submitted_at")
   cancelledAt         DateTime?                    @map("cancelled_at")
   isDummy             Boolean                      @default(false) @map("is_dummy")
@@ -1003,6 +1007,7 @@ model FiscalYear {
   payments         Payment[]
   stockMovements   StockMovement[]
   purchaseReturns  PurchaseReturn[]
+  arAdjustments    ArAdjustment[]
   productionRuns   ProductionRun[]
   stockOpnames     StockOpname[]
   stockTransfers   StockTransfer[]         @relation("TransferFiscalYear")
@@ -1083,6 +1088,7 @@ model User {
   purchaseInvoices                    PurchaseInvoice[]
   purchaseInvoiceRevisions            PurchaseInvoiceRevision[]
   purchaseReturns                     PurchaseReturn[]
+  arAdjustments                       ArAdjustment[]
   quotations                          Quotation[]                  @relation("QuotationCreator")
   proformaInvoices                    ProformaInvoice[]            @relation("ProformaCreator")
   inquiries                           Inquiry[]                    @relation("InquiryCreator")
@@ -1246,6 +1252,8 @@ model CompanySettings {
   /// Cut-over date of every opening balance (E2-R11): set once by the first opening balance posted
   /// (services/ledger/openingBalance.ts), the start of the earliest open fiscal year then. NULL = not yet.
   cutoverDate          DateTime? @map("cutover_date") @db.Date
+  /// Largest remainder one receivable adjustment may close (E4-R15, owner decision #15).
+  smallBalanceLimit    Decimal   @default(10000) @map("small_balance_limit") @db.Decimal(15, 2)
 
   @@map("company_settings")
 }
@@ -2571,6 +2579,46 @@ model PurchaseReturn {
   @@index([date])
   @@index([fiscalYearId])
   @@map("purchase_returns")
+}
+
+/// Receivable adjustment (Penyesuaian Piutang, ARJ-YYYYMM-NNNN, E4-R15): closes a small sales invoice
+/// remainder with DR ROUNDING_ACCOUNT / CR AR (party) through postJournal (SYSTEM_DOC). The invoice
+/// outstanding moves through setSalesInvoiceOutstandingInTx; while one is active the invoice cannot
+/// be cancelled or returned (services/arAdjustment.ts). kind: SmallBalance (WriteOff and Recovery
+/// are reserved, CHECK in the migration).
+model ArAdjustment {
+  id               String         @id @default(uuid())
+  adjustmentNumber String         @unique @map("adjustment_number")
+  kind             String         @default("SmallBalance")
+  date             DateTime
+  salesInvoiceId   String         @map("sales_invoice_id")
+  salesInvoice     SalesInvoice   @relation(fields: [salesInvoiceId], references: [id], onDelete: Restrict)
+  partyId          String         @map("party_id")
+  customer         Party          @relation(fields: [partyId], references: [id])
+  amount           Decimal        @db.Decimal(15, 2)
+  accountId        String         @map("account_id")
+  account          Account        @relation(fields: [accountId], references: [id])
+  reason           String?
+  journalEntryId   String         @unique @map("journal_entry_id")
+  journalEntry     JournalEntry   @relation(fields: [journalEntryId], references: [id])
+  status           DocumentStatus @default(Submitted)
+  fiscalYearId     String         @map("fiscal_year_id")
+  fiscalYear       FiscalYear     @relation(fields: [fiscalYearId], references: [id])
+  createdBy        String         @map("created_by")
+  user             User           @relation(fields: [createdBy], references: [id])
+  cancelledAt      DateTime?      @map("cancelled_at")
+  /// Plain user id, no relation (same as JournalEntry.cancelledById).
+  cancelledById    String?        @map("cancelled_by_id")
+  cancelReason     String?        @map("cancel_reason")
+  createdAt        DateTime       @default(now()) @map("created_at")
+  updatedAt        DateTime       @updatedAt @map("updated_at")
+
+  @@index([salesInvoiceId])
+  @@index([partyId])
+  @@index([status])
+  @@index([date])
+  @@index([fiscalYearId])
+  @@map("ar_adjustments")
 }
 
 model PurchaseReturnItem {

@@ -12,7 +12,7 @@ import { businessYearMonth } from './businessDate';
  */
 export async function generateDocumentNumber(
   tx: Prisma.TransactionClient,
-  prefix: 'JV' | 'SI' | 'PI' | 'PAY' | 'SM' | 'PR' | 'OB' | 'SO' | 'QO' | 'INQ' | 'ST' | 'DO' | 'STT' | 'PO' | 'PSN' | 'RN' | 'RB' | 'UJ' | 'PP' | 'DPR' | 'DKB' | 'PRO',
+  prefix: 'JV' | 'SI' | 'PI' | 'PAY' | 'SM' | 'PR' | 'OB' | 'SO' | 'QO' | 'INQ' | 'ST' | 'DO' | 'STT' | 'PO' | 'PSN' | 'RN' | 'RB' | 'UJ' | 'PP' | 'DPR' | 'DKB' | 'PRO' | 'ARJ',
   date: Date,
   fiscalYearId: string
 ): Promise<string> {
@@ -80,6 +80,7 @@ const SERIES_SOURCE: Record<DocumentPrefix, { table: Prisma.Sql; column: Prisma.
   PSN: source('sales_orders', 'so_number'),
   RN: source('sales_returns', 'return_number'),
   RB: source('purchase_returns', 'return_number'),
+  ARJ: source('ar_adjustments', 'adjustment_number'),
   UJ: source('project_guarantees', 'guarantee_number'),
   PP: source('payment_requests', 'number'),
   DPR: source('production_run_drafts', 'draft_number'),

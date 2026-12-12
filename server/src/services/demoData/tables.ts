@@ -62,6 +62,7 @@ export const KEEP_TABLES = [
 export const DATA_TABLES = [
   'accounting_ledger_entries',
   'approval_requests',
+  'ar_adjustments',
   'bank_reconciliation_items',
   'bank_reconciliations',
   'cash_book_draft_rows',
