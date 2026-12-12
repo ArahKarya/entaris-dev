@@ -5,6 +5,7 @@ import {
 import { C, BADGE, FOOTER_SPACE } from './theme';
 import { pdfDate, pdfNum, pdfRp, pdfT, type PdfT } from './pdfFormat';
 import { PdfFooter, PdfHeader, PdfSignatureBlock } from './kit';
+import { splitShare } from '../invoiceDeductions';
 
 // Register fonts (Helvetica is built-in: no download needed)
 Font.registerHyphenationCallback((word) => [word]);
@@ -138,6 +139,8 @@ export interface PaymentSplitBreakdown {
   accountNumber: string;
   accountName: string;
   rootType: string;
+  /** Cash/bank by the CASH role (invoice detail); a split off cash is a deduction. */
+  isCash?: boolean;
   amount: number | string;
   notes?: string | null;
 }
@@ -147,7 +150,7 @@ export interface PaymentBreakdown {
   amount: number | string;
   referenceNo?: string | null;
   notes?: string | null;
-  primaryAccount?: { accountNumber: string; name: string; rootType: string } | null;
+  primaryAccount?: { accountNumber: string; name: string; rootType: string; isCash?: boolean } | null;
   splits: PaymentSplitBreakdown[];
   allocatedAmount: number | string;
 }
@@ -422,16 +425,16 @@ const InvoicePDF: React.FC<InvoicePDFProps> = (props) => {
         {/* Deductions from payment (commission/discount from non-cash splits) */}
         {(() => {
           if (!payments || payments.length === 0) return null;
-          // Aggregate non-cash splits by account
+          // Aggregate non-cash splits by account, each by the share of its payment on this invoice (E4-R13)
           const grouped = new Map<string, { label: string; accountNumber: string; total: number }>();
           for (const p of payments) {
             for (const s of p.splits ?? []) {
               const acc = s.accountNumber ?? '';
-              if (acc.startsWith('1.1')) continue; // skip cash/bank
-              const amt = Number(s.amount);
+              if (s.isCash) continue; // skip cash/bank (CASH role)
+              const amt = splitShare(Number(s.amount), Number(p.allocatedAmount), Number(p.amount));
               if (!(amt > 0)) continue;
               const existing = grouped.get(acc);
-              if (existing) existing.total += amt;
+              if (existing) existing.total = Math.round((existing.total + amt) * 100) / 100;
               else grouped.set(acc, { label: s.accountName, accountNumber: acc, total: amt });
             }
           }
@@ -540,13 +543,14 @@ const InvoicePDF: React.FC<InvoicePDFProps> = (props) => {
               let nonCashTotal = 0;
               for (const p of payments) {
                 if (p.splits && p.splits.length > 0) {
+                  // Each split by the share of its payment on this invoice (E4-R13).
                   for (const s of p.splits) {
-                    const isCashLike = s.accountNumber?.startsWith('1.1');
-                    if (isCashLike) cashTotal += Number(s.amount);
-                    else nonCashTotal += Number(s.amount);
+                    const amt = splitShare(Number(s.amount), Number(p.allocatedAmount), Number(p.amount));
+                    if (s.isCash) cashTotal += amt;
+                    else nonCashTotal += amt;
                   }
                 } else {
-                  const isCashLike = p.primaryAccount?.accountNumber?.startsWith('1.1');
+                  const isCashLike = p.primaryAccount?.isCash;
                   const amt = Number(p.allocatedAmount);
                   if (isCashLike) cashTotal += amt;
                   else nonCashTotal += amt;
