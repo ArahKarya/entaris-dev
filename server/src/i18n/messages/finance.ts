@@ -501,6 +501,8 @@ export const FINANCE_MESSAGES: MessageDictionary = {
   "Baris {0}: sudah diposting dan tidak bisa diubah.": "Line {0}: already posted and cannot be changed.",
   "Baris {0} tidak cocok dengan entri buku besar mana pun; tidak ada yang perlu dikonfirmasi.": "Line {0} does not match any general ledger entry; there is nothing to confirm.",
   "Gagal mengonfirmasi baris draft.": "Failed to confirm the draft line.",
+  "Baris {0}: kecocokan buku besar berubah menjadi {1}; periksa lagi sebelum mengonfirmasi.": "Line {0}: the general ledger match changed to {1}; review it again before confirming.",
+  "Nomor buku besar yang dikonfirmasi wajib diisi.": "The general ledger number being confirmed is required.",
   // journal lines (E2-R3, utils/journalLineRules.ts); {0} = "debit" / "kredit".
   "Baris {0}: {1}": "Line {0}: {1}",
   "kredit": "credit",

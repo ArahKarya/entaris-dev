@@ -59,7 +59,7 @@ Yang dilakukan server (deterministik, bukan LLM):
 - Akun usulan engine (atau pola terpelajari) yang merupakan akun kontrol atau akun di kelompok Persediaan dibuang: baris ditandai perlu ditinjau dengan alasan "akun kontrol, pakai modul Pembayaran".
 - **Pola terpelajari** dipakai bila engine tak memberi akun atau keyakinannya rendah; akun berkeyakinan tinggi dari engine tidak pernah ditimpa diam-diam (hanya dicatat di `reason`). Satu koreksi manusia = keyakinan 0,65 (tetap perlu ditinjau); dua kali 0,75; tiga kali atau lebih 0,85.
 - **Duplikat**: tanggal + nominal + arah + keterangan sama dengan baris di draft/posting lain pada akun kas yang sama (atau baris sebelumnya di draft yang sama) -> `kemungkinan duplikat` + perlu ditinjau.
-- **Sudah di buku besar** (E7-R8): baris yang cocok dengan entri buku besar aktif di akun kas yang sama, pada hari bisnis yang sama, dengan nominal dan arah sama persis (kas masuk = debit kas, kas keluar = kredit kas) mendapat `duplicateRef` = nomor JV (mis. `JV-PAY-...`) atau nomor Payment, alasan `mungkin sudah tercatat di buku besar (...)`, dan perlu ditinjau. Jurnal dari Buku Kas sendiri tidak dihitung. Posting menolak baris itu `CASH_BOOK_LEDGER_DUPLICATE` sampai pengguna menegaskan bahwa itu transaksi lain (`kas_draft_konfirmasi_duplikat`); bila transaksinya memang sudah tercatat, lewati barisnya (`skip=true`). Kecocokan dihitung ulang saat posting, dan konfirmasi hilang bila tanggal, nominal, arah, atau akun kas berubah.
+- **Sudah di buku besar** (E7-R8): baris yang cocok dengan entri buku besar aktif di akun kas yang sama, pada hari bisnis yang sama, dengan nominal dan arah sama persis (kas masuk = debit kas, kas keluar = kredit kas) mendapat `duplicateRef` = nomor JV (mis. `JV-PAY-...`) atau nomor Payment, alasan `mungkin sudah tercatat di buku besar (...)`, dan perlu ditinjau. Jurnal dari Buku Kas sendiri tidak dihitung. Posting menolak baris itu `CASH_BOOK_LEDGER_DUPLICATE` sampai pengguna menegaskan bahwa itu transaksi lain (`kas_draft_konfirmasi_duplikat` dengan `duplicateRef` yang ditunjukkan ke pengguna; bila kecocokan sudah berubah ditolak `CASH_BOOK_LEDGER_REF_CHANGED` dengan nomor terkini, tanyakan lagi ke pengguna); bila transaksinya memang sudah tercatat, lewati barisnya (`skip=true`). Kecocokan dihitung ulang saat posting, dan konfirmasi hilang bila tanggal, nominal, arah, atau akun kas berubah.
 - Baris tak valid (nominal <= 0, masuk dan keluar sekaligus, tanggal salah, keterangan kosong, lebih dari 300 baris) membuat **seluruh panggilan ditolak** dengan `rowErrors` berindeks baris; perbaiki dan kirim ulang.
 
 ### Aturan posting
@@ -437,7 +437,7 @@ Akun kas/bank yang valid = akun detail (non-grup) bernomor 1.1.x (Kas Kecil, BRI
 
 ### kas_draft_konfirmasi_duplikat
 
-**Ringkasan:** Menegaskan bahwa satu baris Draft Buku Kas yang cocok dengan entri buku besar (duplicateRef: jurnal JV atau Payment di akun kas yang sama, tanggal, nominal, dan arah sama) adalah transaksi lain, sehingga baris itu boleh diposting. Kecocokan dihitung ulang dulu; konfirmasi hanya berlaku untuk nomor yang cocok saat ini dan hilang bila tanggal, nominal, arah, atau akun kas berubah. Tanyakan pengguna dulu: bila transaksi itu memang sudah tercatat (mis. pembayaran yang sama), lewati barisnya (kas_draft_ubah_baris skip=true), jangan dikonfirmasi.
+**Ringkasan:** Menegaskan bahwa satu baris Draft Buku Kas yang cocok dengan entri buku besar (duplicateRef: jurnal JV atau Payment di akun kas yang sama, tanggal, nominal, dan arah sama) adalah transaksi lain, sehingga baris itu boleh diposting. Kecocokan dihitung ulang dulu dan harus sama dengan duplicateRef yang dikirim (nomor yang dilihat pengguna); konfirmasi hanya berlaku untuk nomor itu dan hilang bila tanggal, nominal, arah, atau akun kas berubah. Tanyakan pengguna dulu: bila transaksi itu memang sudah tercatat (mis. pembayaran yang sama), lewati barisnya (kas_draft_ubah_baris skip=true), jangan dikonfirmasi.
 
 - **Risk / tier:** `write` / Draft/Approve
 - **Draft-capable:** tidak (efek langsung)
@@ -452,6 +452,7 @@ Akun kas/bank yang valid = akun detail (non-grup) bernomor 1.1.x (Kas Kecil, BRI
 |---|---|---|---|---|
 | `id` | path | `string` | ya | UUID draft buku kas. |
 | `rowId` | path | `string` | ya | UUID baris draft (rows[].id dari kas_draft_get). |
+| `duplicateRef` | body | `string` | ya | Nomor JV/Payment yang ditunjukkan ke pengguna (rows[].duplicateRef dari kas_draft_get). Bila kecocokan saat ini berbeda, konfirmasi ditolak 409 CASH_BOOK_LEDGER_REF_CHANGED. |
 
 **Contoh pemanggilan**
 
@@ -460,7 +461,8 @@ Akun kas/bank yang valid = akun detail (non-grup) bernomor 1.1.x (Kas Kecil, BRI
   "tool": "kas_draft_konfirmasi_duplikat",
   "args": {
     "id": "<id>",
-    "rowId": "<id>"
+    "rowId": "<id>",
+    "duplicateRef": "<duplicateRef>"
   }
 }
 ```
@@ -473,7 +475,7 @@ Akun kas/bank yang valid = akun detail (non-grup) bernomor 1.1.x (Kas Kecil, BRI
   "kind": "action",
   "status": "pending_approval",
   "approvalId": "<id>",
-  "confirm": "Tegaskan baris <id> pada draft buku kas <id> BUKAN transaksi yang sudah tercatat di buku besar?"
+  "confirm": "Tegaskan baris <id> pada draft buku kas <id> BUKAN transaksi <duplicateRef> yang sudah tercatat di buku besar?"
 }
 ```
 
@@ -481,13 +483,15 @@ Akun kas/bank yang valid = akun detail (non-grup) bernomor 1.1.x (Kas Kecil, BRI
 
 **Efek pembukuan/stok:** Tidak ada efek GL/stok/saldo; mencatat siapa dan kapan baris dikonfirmasi. Baris itu lalu bisa diposting oleh kas_draft_posting.
 
-**Teks konfirmasi:** Tegaskan baris {rowId} pada draft buku kas {id} BUKAN transaksi yang sudah tercatat di buku besar?
+**Teks konfirmasi:** Tegaskan baris {rowId} pada draft buku kas {id} BUKAN transaksi {duplicateRef} yang sudah tercatat di buku besar?
 
 **Error umum**
 
 - 400: draft sudah Posted/Discarded
 - 400: baris tidak ditemukan atau sudah diposting
 - 400 CASH_BOOK_NO_LEDGER_MATCH: baris tidak cocok dengan entri buku besar mana pun; tidak ada yang perlu dikonfirmasi
+- 409 CASH_BOOK_LEDGER_REF_CHANGED: kecocokan buku besar baris berbeda dari duplicateRef yang dikirim (mis. Payment baru dicatat sesudah draft dilihat); body { error, code, duplicateRef } berisi nomor terkini. Tunjukkan nomor baru ke pengguna dan tanyakan lagi, jangan langsung dikonfirmasi ulang
+- 400: duplicateRef kosong
 - 403: tidak punya izin Jurnal (edit)
 
 **Tool terkait:** [`kas_draft_get`](#kas_draft_get), [`kas_draft_posting`](#kas_draft_posting), [`kas_draft_ubah_baris`](#kas_draft_ubah_baris)

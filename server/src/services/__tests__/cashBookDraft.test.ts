@@ -489,7 +489,7 @@ describe('postCashBookDraft', () => {
     const first = draftRows(tx)[0];
     expect(first).toMatchObject({ duplicateRef: 'JV-PAY-9', duplicateAckAt: null, needsReview: true });
 
-    expect(await ackLedgerDuplicate(tx, id, first.id, 'checker')).toEqual({ idx: 1, duplicateRef: 'JV-PAY-9' });
+    expect(await ackLedgerDuplicate(tx, id, first.id, 'JV-PAY-9', 'checker')).toEqual({ idx: 1, duplicateRef: 'JV-PAY-9' });
     expect(draftRows(tx)[0]).toMatchObject({ duplicateAckBy: 'checker', duplicateAckAt: expect.any(Date) });
     const res = await postCashBookDraft(db, id, 'poster-1');
     expect(res).toMatchObject({ status: 'Posted', postedCount: 3, failed: [] });
@@ -498,10 +498,28 @@ describe('postCashBookDraft', () => {
   it('a confirmation needs a match on an unposted row (E7-R8)', async () => {
     const { tx, id } = await seeded();
     const [first] = draftRows(tx);
-    await expect(ackLedgerDuplicate(tx, id, first.id, 'checker')).rejects.toMatchObject({ code: 'CASH_BOOK_NO_LEDGER_MATCH' });
-    await expect(ackLedgerDuplicate(tx, id, 'nope', 'checker')).rejects.toThrow('Baris draft buku kas tidak ditemukan.');
+    const none = await ackLedgerDuplicate(tx, id, first.id, 'JV-PAY-9', 'checker');
+    expect(none).toMatchObject({ idx: 1, duplicateRef: null, refused: { code: 'CASH_BOOK_NO_LEDGER_MATCH' } });
+    await expect(ackLedgerDuplicate(tx, id, 'nope', 'JV-PAY-9', 'checker')).rejects.toThrow('Baris draft buku kas tidak ditemukan.');
     tx.rows.get(first.id).journalEntryId = 'je-x';
-    await expect(ackLedgerDuplicate(tx, id, first.id, 'checker')).rejects.toThrow('Baris 1: sudah diposting');
+    await expect(ackLedgerDuplicate(tx, id, first.id, 'JV-PAY-9', 'checker')).rejects.toThrow('Baris 1: sudah diposting');
+  });
+
+  it('a confirmation for a ref that is no longer the match is refused and stores nothing (E7-R8)', async () => {
+    const { db, tx, id } = await seeded();
+    tx.ledger.push({ date: new Date('2026-10-03T00:00:00.000Z'), debit: 0, credit: 100, referenceType: 'JournalEntry', referenceId: 'PAY-9' });
+    await postCashBookDraft(db, id, 'poster-1').catch(() => undefined);
+    const first = draftRows(tx)[0];
+    expect(first.duplicateRef).toBe('JV-PAY-9');
+    // Another journal of the same day and amount lands after the user saw JV-PAY-9.
+    tx.ledger.push({ date: new Date('2026-10-03T00:00:00.000Z'), debit: 0, credit: 100, referenceType: 'JournalEntry', referenceId: 'PAY-10' });
+    const res = await ackLedgerDuplicate(tx, id, first.id, 'JV-PAY-9', 'checker');
+    expect(res).toMatchObject({ idx: 1, duplicateRef: 'JV-PAY-10, JV-PAY-9' });
+    expect(res.refused).toMatchObject({ code: 'CASH_BOOK_LEDGER_REF_CHANGED', status: 409, duplicateRef: 'JV-PAY-10, JV-PAY-9' });
+    expect(draftRows(tx)[0]).toMatchObject({ duplicateRef: 'JV-PAY-10, JV-PAY-9', duplicateAckBy: null, duplicateAckAt: null });
+    postJournal.mockClear();
+    await expect(postCashBookDraft(db, id, 'poster-1')).rejects.toMatchObject({ code: 'CASH_BOOK_LEDGER_DUPLICATE' });
+    expect(postJournal).not.toHaveBeenCalled();
   });
 
   it('is idempotent: a second post is refused and writes no journals', async () => {

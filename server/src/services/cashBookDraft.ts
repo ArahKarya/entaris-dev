@@ -31,7 +31,7 @@ import {
 } from '../utils/cashBookRules';
 import { assertCashAccount, resolveAdvanceAccountId } from './paymentRequestService';
 import { ACCOUNT_CONTROL, cashBookRule, findAccountProblems, type AccountProblem } from './ledger/accountGuard';
-import { CASH_BOOK_NO_LEDGER_MATCH, ledgerDuplicateReason, loadLedgerMatches, refreshDraftLedgerDuplicates } from './cashBookLedgerMatch';
+import { CASH_BOOK_NO_LEDGER_MATCH, LedgerRefChangedError, ledgerDuplicateReason, loadLedgerMatches, refreshDraftLedgerDuplicates } from './cashBookLedgerMatch';
 
 type Tx = Prisma.TransactionClient;
 
@@ -585,7 +585,23 @@ export async function updateDraftRows(tx: Tx, id: string, patches: RowPatch[]) {
  * A user confirms that a row matching the ledger (E7-R8) is a different transaction, so posting may
  * take it. The match is recomputed first: the confirmation is stored for the ref the user saw now.
  */
-export async function ackLedgerDuplicate(tx: Tx, id: string, rowId: string, userId: string) {
+export type AckLedgerDuplicateResult =
+  | { idx: number; duplicateRef: string; refused?: undefined }
+  | { idx: number; duplicateRef: string | null; refused: BusinessError };
+
+/**
+ * Confirm that a row matching the ledger is another transaction. `expectedRef` is the duplicate_ref the
+ * user (or the AIRA approver) saw; the match is recomputed first and the confirmation is only stored
+ * when it is still that ref. A changed or vanished match comes back as `refused` instead of a throw,
+ * so the caller commits the recomputed ref (the next read shows it) and then answers with the error.
+ */
+export async function ackLedgerDuplicate(
+  tx: Tx,
+  id: string,
+  rowId: string,
+  expectedRef: string,
+  userId: string,
+): Promise<AckLedgerDuplicateResult> {
   await loadEditable(tx, id);
   const before = await tx.cashBookDraftRow.findFirst({ where: { id: rowId, draftId: id }, select: { idx: true, journalEntryId: true } });
   if (!before) throw new BusinessError('Baris draft buku kas tidak ditemukan.');
@@ -593,7 +609,11 @@ export async function ackLedgerDuplicate(tx: Tx, id: string, rowId: string, user
   await refreshDraftLedgerDuplicates(tx, id);
   const row = await tx.cashBookDraftRow.findUniqueOrThrow({ where: { id: rowId }, select: { idx: true, duplicateRef: true } });
   if (!row.duplicateRef) {
-    throw new BusinessError(`Baris ${row.idx} tidak cocok dengan entri buku besar mana pun; tidak ada yang perlu dikonfirmasi.`, CASH_BOOK_NO_LEDGER_MATCH);
+    const refused = new BusinessError(`Baris ${row.idx} tidak cocok dengan entri buku besar mana pun; tidak ada yang perlu dikonfirmasi.`, CASH_BOOK_NO_LEDGER_MATCH);
+    return { idx: row.idx, duplicateRef: null, refused };
+  }
+  if (row.duplicateRef !== expectedRef.trim()) {
+    return { idx: row.idx, duplicateRef: row.duplicateRef, refused: new LedgerRefChangedError(row.idx, row.duplicateRef) };
   }
   await tx.cashBookDraftRow.update({ where: { id: rowId }, data: { duplicateAckBy: userId, duplicateAckAt: new Date(), error: null } });
   return { idx: row.idx, duplicateRef: row.duplicateRef };

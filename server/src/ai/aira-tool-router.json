@@ -36379,7 +36379,7 @@
       "group": "Bank & Kas",
       "toolset": "kas-bank",
       "module": "journal",
-      "desc": "Menegaskan bahwa satu baris Draft Buku Kas yang cocok dengan entri buku besar (duplicateRef: jurnal JV atau Payment di akun kas yang sama, tanggal, nominal, dan arah sama) adalah transaksi lain, sehingga baris itu boleh diposting. Kecocokan dihitung ulang dulu; konfirmasi hanya berlaku untuk nomor yang cocok saat ini dan hilang bila tanggal, nominal, arah, atau akun kas berubah. Tanyakan pengguna dulu: bila transaksi itu memang sudah tercatat (mis. pembayaran yang sama), lewati barisnya (kas_draft_ubah_baris skip=true), jangan dikonfirmasi.",
+      "desc": "Menegaskan bahwa satu baris Draft Buku Kas yang cocok dengan entri buku besar (duplicateRef: jurnal JV atau Payment di akun kas yang sama, tanggal, nominal, dan arah sama) adalah transaksi lain, sehingga baris itu boleh diposting. Kecocokan dihitung ulang dulu dan harus sama dengan duplicateRef yang dikirim (nomor yang dilihat pengguna); konfirmasi hanya berlaku untuk nomor itu dan hilang bila tanggal, nominal, arah, atau akun kas berubah. Tanyakan pengguna dulu: bila transaksi itu memang sudah tercatat (mis. pembayaran yang sama), lewati barisnya (kas_draft_ubah_baris skip=true), jangan dikonfirmasi.",
       "risk": "write",
       "roles": [
         "Admin",
@@ -36387,7 +36387,8 @@
       ],
       "input": {
         "id": "string",
-        "rowId": "string"
+        "rowId": "string",
+        "duplicateRef": "string"
       },
       "params": [
         {
@@ -36403,6 +36404,13 @@
           "type": "string",
           "required": true,
           "description": "UUID baris draft (rows[].id dari kas_draft_get)."
+        },
+        {
+          "name": "duplicateRef",
+          "in": "body",
+          "type": "string",
+          "required": true,
+          "description": "Nomor JV/Payment yang ditunjukkan ke pengguna (rows[].duplicateRef dari kas_draft_get). Bila kecocokan saat ini berbeda, konfirmasi ditolak 409 CASH_BOOK_LEDGER_REF_CHANGED."
         }
       ],
       "output": {
@@ -36416,12 +36424,14 @@
       "phase": 2,
       "draftCapable": false,
       "postingEffect": "Tidak ada efek GL/stok/saldo; mencatat siapa dan kapan baris dikonfirmasi. Baris itu lalu bisa diposting oleh kas_draft_posting.",
-      "confirm_template": "Tegaskan baris {rowId} pada draft buku kas {id} BUKAN transaksi yang sudah tercatat di buku besar?",
+      "confirm_template": "Tegaskan baris {rowId} pada draft buku kas {id} BUKAN transaksi {duplicateRef} yang sudah tercatat di buku besar?",
       "accessNote": "Pemegang izin edit modul Jurnal. Aktor AIRA level Standar lewat antrian persetujuan, karena konfirmasi ini membuka posting baris yang mungkin ganda.",
       "errors": [
         "400: draft sudah Posted/Discarded",
         "400: baris tidak ditemukan atau sudah diposting",
         "400 CASH_BOOK_NO_LEDGER_MATCH: baris tidak cocok dengan entri buku besar mana pun; tidak ada yang perlu dikonfirmasi",
+        "409 CASH_BOOK_LEDGER_REF_CHANGED: kecocokan buku besar baris berbeda dari duplicateRef yang dikirim (mis. Payment baru dicatat sesudah draft dilihat); body { error, code, duplicateRef } berisi nomor terkini. Tunjukkan nomor baru ke pengguna dan tanyakan lagi, jangan langsung dikonfirmasi ulang",
+        "400: duplicateRef kosong",
         "403: tidak punya izin Jurnal (edit)"
       ],
       "related": [

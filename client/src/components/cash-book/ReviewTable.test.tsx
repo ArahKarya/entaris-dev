@@ -41,7 +41,7 @@ describe('ReviewTable ledger duplicates (E7-R8)', () => {
     renderTable([row()], { onAck, busyId: null });
     expect(screen.getByText('Sudah di buku besar? JV-PAY-2610-0001')).toBeTruthy();
     fireEvent.click(screen.getByRole('button', { name: 'Tegaskan baris 1 bukan transaksi JV-PAY-2610-0001' }));
-    expect(onAck).toHaveBeenCalledWith('r1');
+    expect(onAck).toHaveBeenCalledWith({ rowId: 'r1', duplicateRef: 'JV-PAY-2610-0001' });
   });
 
   it('asks to save first while there are unsaved edits', () => {

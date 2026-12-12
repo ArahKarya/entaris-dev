@@ -19,9 +19,15 @@ import { cn } from '@/lib/utils';
 import { MoneyInput } from '@/components/payment-requests/MoneyInput';
 import { TXN_LABEL, awaitsLedgerAck, confidencePercent, isAdvanceType, rowAccountOptions, typesFor, type DraftRow, type RowEdit, type TxnType } from './cash-book';
 
+/** The row being confirmed and the ledger ref shown on it; the server refuses the confirmation if the match changed. */
+export interface LedgerAckRequest {
+  rowId: string;
+  duplicateRef: string;
+}
+
 /** "Bukan duplikat" for ledger matches: `onAck` is null while there are unsaved edits; `busyId` is the row being confirmed. */
 export interface LedgerAckProps {
-  onAck: ((rowId: string) => void) | null;
+  onAck: ((request: LedgerAckRequest) => void) | null;
   busyId: string | null;
 }
 
@@ -81,7 +87,7 @@ function LedgerDuplicate({ row, canEdit, ledgerAck }: { row: DraftRow; canEdit: 
           aria-label={t('reviewTable.ledgerDuplicate.confirmLabel', { n: row.idx, ref })}
           title={ledgerAck.onAck ? undefined : t('reviewTable.ledgerDuplicate.saveFirst')}
           disabled={!ledgerAck.onAck || ledgerAck.busyId !== null}
-          onClick={() => ledgerAck.onAck?.(row.id)}
+          onClick={() => ledgerAck.onAck?.({ rowId: row.id, duplicateRef: ref })}
         >
           {t('reviewTable.ledgerDuplicate.confirm')}
         </Button>

@@ -9,6 +9,7 @@ import { AuthRequest } from '../middleware/auth';
 import { validateBody } from '../utils/validate';
 import { BusinessError, handleRouteError } from '../utils/errors';
 import {
+  AckCashBookDuplicateSchema,
   AppendCashBookRowsSchema,
   CreateCashBookDraftSchema,
   PostCashBookDraftSchema,
@@ -31,6 +32,7 @@ import {
   type DraftActor,
 } from '../services/cashBookDraft';
 import { postCashBookDraft } from '../services/cashBookDraftPost';
+import { LedgerRefChangedError } from '../services/cashBookLedgerMatch';
 import {
   TXN_TYPE_GUIDE,
   buildDraftWhere,
@@ -50,6 +52,9 @@ function fail(res: Response, error: unknown, context: string, fallback: string) 
       ...(error.code ? { code: error.code } : {}),
       ...(error.failed ? { failed: error.failed } : {}),
     });
+  }
+  if (error instanceof LedgerRefChangedError) {
+    return res.status(error.status).json({ error: error.message, code: error.code, duplicateRef: error.duplicateRef });
   }
   return handleRouteError(res, error, context, fallback);
 }
@@ -189,11 +194,16 @@ router.post('/:id/rows', async (req, res) => {
 });
 
 // POST /:id/rows/:rowId/ack-duplicate — konfirmasi baris yang cocok dengan buku besar adalah transaksi lain (E7-R8).
+// {duplicateRef}: nomor yang dilihat pengguna; kecocokan yang sudah berubah ditolak 409 CASH_BOOK_LEDGER_REF_CHANGED.
 router.post('/:id/rows/:rowId/ack-duplicate', async (req: AuthRequest, res) => {
+  const body = validateBody(AckCashBookDuplicateSchema, req.body ?? {}, res);
+  if (!body) return;
   try {
     const id = req.params.id as string;
     const rowId = req.params.rowId as string;
-    const result = await prisma.$transaction((tx) => ackLedgerDuplicate(tx, id, rowId, req.user!.userId), TX_OPTS);
+    // The recomputed ref is committed even when the confirmation is refused, so the next read shows it.
+    const { refused, ...result } = await prisma.$transaction((tx) => ackLedgerDuplicate(tx, id, rowId, body.duplicateRef, req.user!.userId), TX_OPTS);
+    if (refused) throw refused;
     return res.json({ ...result, draft: await getCashBookDraftDetail(prisma, id) });
   } catch (error) {
     return fail(res, error, 'POST /cash-book-drafts/:id/rows/:rowId/ack-duplicate', 'Gagal mengonfirmasi baris draft.');

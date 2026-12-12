@@ -10,7 +10,8 @@
  * number, or by its Payment number for the older Payment entries that have no journal.
  *
  * Posting refuses a matched row until a user confirms it is a different transaction
- * (duplicate_ack_by/at), and the confirmation only holds for the ref it was given on.
+ * (duplicate_ack_by/at), and the confirmation only holds for the ref it was given on. The confirmation
+ * names the ref the user saw, so a match that changed in between is refused instead of confirmed.
  */
 import type { Prisma } from '@prisma/client';
 import Decimal from 'decimal.js';
@@ -24,6 +25,16 @@ type Tx = Prisma.TransactionClient;
 export const CASH_BOOK_LEDGER_DUPLICATE = 'CASH_BOOK_LEDGER_DUPLICATE';
 /** Confirmation asked for a row that matches no ledger entry. */
 export const CASH_BOOK_NO_LEDGER_MATCH = 'CASH_BOOK_NO_LEDGER_MATCH';
+/** Confirmation sent for a ref that is no longer the row's match (409); the body carries the current one. */
+export const CASH_BOOK_LEDGER_REF_CHANGED = 'CASH_BOOK_LEDGER_REF_CHANGED';
+
+/** The row's match changed since the user saw it: they review the new ref before confirming. */
+export class LedgerRefChangedError extends BusinessError {
+  constructor(idx: number, public readonly duplicateRef: string) {
+    super(`Baris ${idx}: kecocokan buku besar berubah menjadi ${duplicateRef}; periksa lagi sebelum mengonfirmasi.`, CASH_BOOK_LEDGER_REF_CHANGED, 409);
+    this.name = 'LedgerRefChangedError';
+  }
+}
 /** Row reason prefix; the client shows the ref next to it. */
 export const LEDGER_DUPLICATE_REASON = 'mungkin sudah tercatat di buku besar';
 

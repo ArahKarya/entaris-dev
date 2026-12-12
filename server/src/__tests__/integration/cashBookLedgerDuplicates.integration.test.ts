@@ -14,7 +14,10 @@
  *   seen like any Payment, the cash book's own journals and cancelled entries are not matches, and an
  *   older Payment entry without a journal is named by its Payment number;
  * - a match found only at posting is refused and stored on the row; a confirmation holds only for
- *   the ref it was given on (an amount edit clears it).
+ *   the ref it was given on (an amount edit clears it);
+ * - the confirmation names the ref the user saw: a Payment recorded between the review and the
+ *   confirmation is refused (409 CASH_BOOK_LEDGER_REF_CHANGED with the current ref), nothing is
+ *   confirmed and posting is still refused.
  */
 import { describe, it, expect, beforeAll, afterAll, vi } from 'vitest';
 import { PrismaClient } from '@prisma/client';
@@ -29,7 +32,7 @@ vi.mock('../../lib/prisma', () => ({ prisma: txPrismaProxy(state) }));
 
 import cashBookDraftsRouter from '../../routes/cashBookDrafts';
 import { submitPaymentInTx, type PaymentType } from '../../services/paymentSubmit';
-import { CASH_BOOK_LEDGER_DUPLICATE, CASH_BOOK_NO_LEDGER_MATCH, LEDGER_DUPLICATE_REASON } from '../../services/cashBookLedgerMatch';
+import { CASH_BOOK_LEDGER_DUPLICATE, CASH_BOOK_LEDGER_REF_CHANGED, CASH_BOOK_NO_LEDGER_MATCH, LEDGER_DUPLICATE_REASON, formatLedgerRefs } from '../../services/cashBookLedgerMatch';
 
 const hasDb = !!process.env.DATABASE_URL;
 const d = hasDb ? describe : describe.skip;
@@ -105,8 +108,8 @@ async function createDraft(w: World, rows: RowInput[]) {
 
 const post = (w: World, id: string, partial?: boolean) =>
   callRoute(cashBookDraftsRouter, 'post', '/:id/post', { ...w.user, params: { id }, body: partial === undefined ? {} : { partial } });
-const ack = (w: World, id: string, rowId: string) =>
-  callRoute(cashBookDraftsRouter, 'post', '/:id/rows/:rowId/ack-duplicate', { ...w.user, params: { id, rowId } });
+const ack = (w: World, id: string, rowId: string, duplicateRef: string) =>
+  callRoute(cashBookDraftsRouter, 'post', '/:id/rows/:rowId/ack-duplicate', { ...w.user, params: { id, rowId }, body: { duplicateRef } });
 const rowOf = (tx: Tx, id: string) => tx.cashBookDraftRow.findUniqueOrThrow({ where: { id } });
 const jvOf = async (tx: Tx, paymentNumber: string) => (await tx.journalEntry.findUniqueOrThrow({ where: { entryNumber: `JV-${paymentNumber}` } })).entryNumber;
 
@@ -137,7 +140,7 @@ d('cash book rows already in the ledger (E7-R8 acceptance)', () => {
       expect(await tx.cashBookDraftRow.count({ where: { draftId: draft.id, journalEntryId: { not: null } } })).toBe(0);
       expect((await tx.cashBookDraft.findUniqueOrThrow({ where: { id: draft.id } })).status).toBe('Draft');
 
-      const confirmed = await ack(w, draft.id, first.id);
+      const confirmed = await ack(w, draft.id, first.id, jv);
       expect(confirmed.status, JSON.stringify(confirmed.body)).toBe(200);
       expect(confirmed.body).toMatchObject({ idx: 1, duplicateRef: jv, draft: { ledgerDuplicateCount: 0 } });
       expect(await rowOf(tx, first.id)).toMatchObject({ duplicateRef: jv, duplicateAckBy: w.user.userId, duplicateAckAt: expect.any(Date) });
@@ -159,9 +162,9 @@ d('cash book rows already in the ledger (E7-R8 acceptance)', () => {
       ]);
       const [first, second] = draft.rows;
 
-      const nothing = await ack(w, draft.id, second.id);
+      const nothing = await ack(w, draft.id, second.id, jv);
       expect(nothing).toMatchObject({ status: 400, body: { code: CASH_BOOK_NO_LEDGER_MATCH } });
-      expect(await ack(w, draft.id, first.id)).toMatchObject({ status: 200 });
+      expect(await ack(w, draft.id, first.id, jv)).toMatchObject({ status: 200 });
 
       const edit = (amount: number) => callRoute(cashBookDraftsRouter, 'put', '/:id/rows', { ...w.user, params: { id: draft.id }, body: { rows: [{ id: first.id, amount }] } });
       expect((await edit(15_000_001)).status).toBe(200);
@@ -231,7 +234,31 @@ d('cash book rows already in the ledger (E7-R8 acceptance)', () => {
       const partial = await post(w, draft.id, true);
       expect(partial.status).toBe(200);
       expect(partial.body).toMatchObject({ status: 'PartiallyPosted', postedCount: 1, failed: [{ idx: 1, code: CASH_BOOK_LEDGER_DUPLICATE }] });
-      expect(await ack(w, draft.id, draft.rows[0].id)).toMatchObject({ status: 200 });
+      expect(await ack(w, draft.id, draft.rows[0].id, jv)).toMatchObject({ status: 200 });
+      expect((await post(w, draft.id)).body).toMatchObject({ status: 'Posted', postedCount: 1 });
+    });
+  });
+  it('a confirmation sent for the ref the user saw is refused when another Payment matched in between', async () => {
+    await inRollback(async (tx) => {
+      const w = await world(tx);
+      const first = await jvOf(tx, (await pay(tx, w, OCT10, 15_000_000)).paymentNumber);
+      const draft = await createDraft(w, [{ date: OCT10, masuk: 15_000_000, txnType: 'pemasukan' }]);
+      const row = draft.rows[0];
+      expect(row.duplicateRef).toBe(first);
+
+      // The reviewer sees only `first`; the same receipt is then recorded as another Payment.
+      const second = await jvOf(tx, (await pay(tx, w, OCT10, 15_000_000)).paymentNumber);
+      const both = formatLedgerRefs([first, second]);
+
+      const stale = await ack(w, draft.id, row.id, first);
+      expect(stale.status, JSON.stringify(stale.body)).toBe(409);
+      expect(stale.body).toMatchObject({ code: CASH_BOOK_LEDGER_REF_CHANGED, duplicateRef: both, error: expect.stringContaining(second) });
+      expect(await rowOf(tx, row.id)).toMatchObject({ duplicateRef: both, duplicateAckBy: null, duplicateAckAt: null });
+      expect((await post(w, draft.id)).body).toMatchObject({ code: CASH_BOOK_LEDGER_DUPLICATE, failed: [{ idx: 1, duplicateRef: both }] });
+      expect(await tx.cashBookDraftRow.count({ where: { draftId: draft.id, journalEntryId: { not: null } } })).toBe(0);
+
+      expect((await ack(w, draft.id, row.id, '  ')).status).toBe(400);
+      expect(await ack(w, draft.id, row.id, both)).toMatchObject({ status: 200, body: { idx: 1, duplicateRef: both } });
       expect((await post(w, draft.id)).body).toMatchObject({ status: 'Posted', postedCount: 1 });
     });
   });
