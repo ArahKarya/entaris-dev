@@ -156,10 +156,7 @@ export async function cancelSalesInvoiceInTx(
     );
   }
 
-  const allocations = await tx.paymentAllocation.findMany({
-    where: { invoiceType: 'SalesInvoice', invoiceId: invoice.id },
-  });
-  if (allocations.length > 0) {
+  if ((await netSettledByPayments(tx, 'SalesInvoice', invoice.id)).gt(0)) {
     throw new BusinessError('Invoice memiliki pembayaran teralokasi. Batalkan pembayaran terlebih dahulu.');
   }
 
@@ -272,10 +269,7 @@ export async function cancelPurchaseInvoiceInTx(
   await assertPeriodOpen(tx, { fiscalYearId: invoice.fiscalYearId, date: invoice.date }, 'invoice');
   assertNoActivePurchaseReturns(invoice, activeReturns, 'cancel');
 
-  const allocations = await tx.paymentAllocation.findMany({
-    where: { invoiceType: 'PurchaseInvoice', invoiceId: invoice.id },
-  });
-  if (allocations.length > 0) {
+  if ((await netSettledByPayments(tx, 'PurchaseInvoice', invoice.id)).gt(0)) {
     throw new BusinessError('Invoice memiliki pembayaran teralokasi. Batalkan pembayaran terlebih dahulu.');
   }
 
@@ -380,4 +374,19 @@ export async function cancelPurchaseInvoiceInTx(
   await syncReceiptBillingInTx(tx, receiptIds);
 
   return { id: invoice.id, status: 'Cancelled' };
+}
+
+/**
+ * What payments still settle on an invoice: its active allocation rows, a refund's negative rows
+ * included (plan step 8 §2.6). A payment that was cancelled marked its rows, and one refunded in
+ * full nets to zero; neither keeps the invoice from being cancelled. Any net above zero does, even
+ * one cent: the payment cancel and the refund reverse every positive net onto the invoice, and a
+ * cancelled invoice cannot take it back.
+ */
+async function netSettledByPayments(tx: Prisma.TransactionClient, invoiceType: 'SalesInvoice' | 'PurchaseInvoice', invoiceId: string): Promise<Prisma.Decimal> {
+  const sum = await tx.paymentAllocation.aggregate({
+    where: { invoiceType, invoiceId, isCancelled: false },
+    _sum: { allocatedAmount: true },
+  });
+  return new Prisma.Decimal(sum._sum.allocatedAmount ?? 0);
 }

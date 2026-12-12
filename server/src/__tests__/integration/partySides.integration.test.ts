@@ -111,7 +111,7 @@ async function books(tx: Tx): Promise<Books> {
         },
       });
       if (allocated > 0) {
-        await tx.paymentAllocation.create({ data: { paymentId: pay.id, invoiceType: 'SalesInvoice', invoiceId: `it2154-${tag()}`, allocatedAmount: allocated } });
+        await tx.paymentAllocation.create({ data: { paymentId: pay.id, invoiceType: 'SalesInvoice', invoiceId: `it2154-${tag()}`, allocatedAmount: allocated, allocationDate: DAY } });
       }
     },
   };

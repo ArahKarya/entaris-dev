@@ -7,8 +7,12 @@
  *    allocation to its invoice number for the payment detail. A Receive/Pay remainder that took the
  *    party's opening (OpeningReceivable / OpeningPayable / OpeningUnassigned, invoiceId = the party,
  *    services/ledger/partyOpeningConsumption.ts) has no number; the client labels it by type.
+ *  - foldRefundRowsIntoSources: an invoice detail shows each payment's net settlement; a refund's
+ *    negative row (plan step 8 §2.6) is subtracted from its source payment's row there.
+ *  - netOfRefundRows: the same fold for a payment detail, per target, so a Receive/Pay shows what it
+ *    still settles, as the invoice detail does.
  */
-import type { Prisma, PrismaClient } from '@prisma/client';
+import { Prisma, type PrismaClient } from '@prisma/client';
 
 const ACCOUNT_SELECT = { id: true, accountNumber: true, name: true, rootType: true } as const;
 
@@ -20,6 +24,7 @@ export const PAYMENT_ALLOCATION_PAYMENT_SELECT = {
   referenceNo: true,
   notes: true,
   status: true,
+  sourcePaymentId: true,
   account: { select: ACCOUNT_SELECT },
   splits: { select: { id: true, amount: true, notes: true, account: { select: ACCOUNT_SELECT } } },
 } satisfies Prisma.PaymentSelect;
@@ -55,4 +60,64 @@ export async function withAllocationInvoiceNumbers<T extends AllocationRef>(
     ...purchases.map((r) => [`PurchaseInvoice:${r.id}`, r.invoiceNumber] as const),
   ]);
   return allocations.map((a) => ({ ...a, invoiceNumber: numbers.get(`${a.invoiceType}:${a.invoiceId}`) ?? null }));
+}
+
+export interface InvoiceAllocationRow {
+  paymentId: string;
+  allocatedAmount: Prisma.Decimal | number | string;
+  payment: { sourcePaymentId?: string | null };
+}
+
+/**
+ * The append-only model keeps a refunded payment's row whole and gives the refund a negative row of
+ * its own. The invoice detail (Rincian Pembayaran, the invoice PDF, the drawer timeline) lists what
+ * each payment still settles, as it did when a refund cut the source row down: a refund row is
+ * subtracted from its source payment's row, and a source refunded in full drops out. A negative row
+ * whose source is not in the list stays as it is. Returns new objects; the input is not changed.
+ */
+export function foldRefundRowsIntoSources<T extends InvoiceAllocationRow>(rows: readonly T[]): T[] {
+  const isRefundRow = (r: T) => Boolean(r.payment.sourcePaymentId) && new Prisma.Decimal(r.allocatedAmount.toString()).isNegative();
+  const sourceIds = new Set(rows.filter((r) => !isRefundRow(r)).map((r) => r.paymentId));
+  const refunded = new Map<string, Prisma.Decimal>();
+  for (const r of rows) {
+    if (!isRefundRow(r) || !sourceIds.has(r.payment.sourcePaymentId!)) continue;
+    const key = r.payment.sourcePaymentId!;
+    refunded.set(key, (refunded.get(key) ?? new Prisma.Decimal(0)).plus(r.allocatedAmount.toString()));
+  }
+  return rows.flatMap((r) => {
+    if (isRefundRow(r) && sourceIds.has(r.payment.sourcePaymentId!)) return [];
+    const back = refunded.get(r.paymentId);
+    if (!back) return [r];
+    // A source with more rows on this invoice takes what one row cannot hold on the next.
+    const net = new Prisma.Decimal(r.allocatedAmount.toString()).plus(back);
+    refunded.set(r.paymentId, Prisma.Decimal.min(net, 0));
+    return net.gt(0) ? [{ ...r, allocatedAmount: net }] : [];
+  });
+}
+
+type AllocationAmountRow = AllocationRef & { allocatedAmount: Prisma.Decimal | number | string };
+
+/**
+ * A payment's own active rows less the negative rows of its active refunds, per target (invoice or
+ * opening bucket), by the rule of foldRefundRowsIntoSources: a row refunded in full drops out. Rows
+ * of a payment without refunds come back as they are. Returns new objects in the input order.
+ */
+export function netOfRefundRows<T extends AllocationRef & { id: string; paymentId: string; allocatedAmount: Prisma.Decimal | number | string }>(
+  own: readonly T[],
+  refundRows: readonly AllocationAmountRow[],
+): T[] {
+  if (refundRows.length === 0) return [...own];
+  const key = (r: AllocationRef) => `${r.invoiceType}:${r.invoiceId}`;
+  const net = new Map<string, Prisma.Decimal>();
+  for (const target of new Set(own.map(key))) {
+    const rows = [
+      ...own.filter((r) => key(r) === target).map((r) => ({ id: r.id, paymentId: r.paymentId, allocatedAmount: r.allocatedAmount, payment: { sourcePaymentId: null } })),
+      ...refundRows.filter((r) => key(r) === target).map((r) => ({ id: '', paymentId: '', allocatedAmount: r.allocatedAmount, payment: { sourcePaymentId: own[0]!.paymentId } })),
+    ];
+    for (const r of foldRefundRowsIntoSources(rows)) net.set(r.id, new Prisma.Decimal(r.allocatedAmount.toString()));
+  }
+  return own.flatMap((r) => {
+    const amount = net.get(r.id);
+    return amount ? [{ ...r, allocatedAmount: amount }] : [];
+  });
 }

@@ -62,6 +62,7 @@ describe('opening allocation types', () => {
 });
 
 describe('consumePartyOpening / restorePartyOpening', () => {
+  const DAY = new Date('2026-02-01T00:00:00.000Z');
   /** $queryRaw: first call the locked row, then one adjustPartyOpening result per bucket. */
   const fakeTx = (row: Record<string, string> | null, changes: string[]) => {
     const queue = [row ? [row] : [], ...changes.map((change) => [{ change }])];
@@ -73,18 +74,19 @@ describe('consumePartyOpening / restorePartyOpening', () => {
 
   it('records one allocation per bucket for what was actually taken', async () => {
     const tx = fakeTx({ party_type: 'Customer', opening_receivable: '10.00', opening_payable: '0.00', opening_outstanding: '40.00' }, ['-10.00', '-15.00']);
-    const taken = await consumePartyOpening(tx as any, 'pay1', 'c1', 'RECEIVABLE', 25);
+    const taken = await consumePartyOpening(tx as any, 'pay1', 'c1', 'RECEIVABLE', 25, DAY);
     expect(taken.toFixed(2)).toBe('25.00');
     expect(tx.paymentAllocation.create.mock.calls.map(([a]) => [a.data.invoiceType, a.data.invoiceId, new Prisma.Decimal(a.data.allocatedAmount).toFixed(2)]))
       .toEqual([['OpeningReceivable', 'c1', '10.00'], ['OpeningUnassigned', 'c1', '15.00']]);
+    expect(tx.paymentAllocation.create.mock.calls.map(([a]) => a.data.allocationDate)).toEqual([DAY, DAY]);
   });
 
   it('records nothing when the opening is empty or the party is gone', async () => {
     const empty = fakeTx({ party_type: 'Customer', opening_receivable: '0.00', opening_payable: '0.00', opening_outstanding: '0.00' }, []);
-    expect((await consumePartyOpening(empty as any, 'pay1', 'c1', 'RECEIVABLE', 25)).toFixed(2)).toBe('0.00');
+    expect((await consumePartyOpening(empty as any, 'pay1', 'c1', 'RECEIVABLE', 25, DAY)).toFixed(2)).toBe('0.00');
     expect(empty.paymentAllocation.create).not.toHaveBeenCalled();
     const gone = fakeTx(null, []);
-    expect((await consumePartyOpening(gone as any, 'pay1', 'x', 'PAYABLE', 25)).toFixed(2)).toBe('0.00');
+    expect((await consumePartyOpening(gone as any, 'pay1', 'x', 'PAYABLE', 25, DAY)).toFixed(2)).toBe('0.00');
   });
 
   it('restores into the allocation bucket and ignores invoice allocations', async () => {

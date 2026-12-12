@@ -29,6 +29,15 @@ export function businessDayOf(instant: Date, offset: string = businessUtcOffset(
   return toLocal(instant, offset).toISOString().slice(0, 10);
 }
 
+/**
+ * The business day of an instant as a date-only value (UTC midnight), for a `@db.Date` column:
+ * Prisma stores the UTC date, so a document dated at local midnight (17:00 UTC the day before)
+ * would land a day early without this.
+ */
+export function businessDateValue(instant: Date, offset: string = businessUtcOffset()): Date {
+  return new Date(`${businessDayOf(instant, offset)}T00:00:00.000Z`);
+}
+
 /** Today's business day. */
 export function businessToday(now: Date = new Date(), offset: string = businessUtcOffset()): string {
   return businessDayOf(now, offset);

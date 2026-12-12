@@ -59,8 +59,8 @@ Yang dilakukan server (deterministik, bukan LLM):
 | `Pay` | DR Hutang Usaha (2.1.1) / CR Kas/Bank (per split); outstanding Purchase Invoice turun |
 | `VendorDeposit` | DR Uang Muka Vendor (1.3) / CR Kas-Bank (atau CR Ekuitas Saldo Awal 3.1 bila `isOpeningBalance`) |
 | `CustomerDeposit` | DR Kas-Bank / CR Uang Muka Pelanggan (2.1.2) (atau saldo awal) |
-| `VendorRefund` | DR Bank / CR Hutang Usaha; boleh mengurangi alokasi pembayaran asal (`refundSourcePaymentId`) |
-| `CustomerRefund` | DR Piutang Usaha / CR Bank |
+| `VendorRefund` | DR Bank / CR Hutang Usaha; boleh menunjuk pembayaran asal (`refundSourcePaymentId`): Invoice-nya dibuka kembali lewat baris alokasi negatif milik refund, alokasi asal tetap utuh |
+| `CustomerRefund` | DR Piutang Usaha / CR Bank; dengan `refundSourcePaymentId` sama seperti `VendorRefund` |
 | Setor uang jaminan | DR Uang Jaminan Proyek (1.8) / CR Kas-Bank. Baris jurnal **tanpa** partyId (agar piutang pihak tidak terdistorsi) |
 | Settlement jaminan | DR Kas-Bank (dikembalikan) + DR Akun Beban (hangus; default Beban Lain-lain, harus EXPENSE non-grup) / CR Uang Jaminan (1.8) |
 | Eksekusi template `journal` | Jurnal Umum `Submitted` sesuai baris template; saldo akun diperbarui |

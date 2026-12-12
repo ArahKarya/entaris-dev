@@ -218,13 +218,17 @@ export async function loadPartyOpeningFigures(tx: Tx, partyIds?: readonly string
        WHERE payment_type::text IN ('Receive', 'Pay')
        GROUP BY party_id
     ),
+    -- A refund's negative Opening* rows count on the side of the payment it refunds (plan step 8 §2.6):
+    -- a CustomerRefund of a Receive on the receivable side, a VendorRefund of a Pay on the payable side.
     consumed AS (
       SELECT pay.party_id,
-             COALESCE(SUM(pa.allocated_amount) FILTER (WHERE pay.payment_type::text = 'Receive'), 0) AS receivable,
-             COALESCE(SUM(pa.allocated_amount) FILTER (WHERE pay.payment_type::text = 'Pay'), 0) AS payable
+             COALESCE(SUM(pa.allocated_amount) FILTER (WHERE COALESCE(src.payment_type, pay.payment_type)::text = 'Receive'), 0) AS receivable,
+             COALESCE(SUM(pa.allocated_amount) FILTER (WHERE COALESCE(src.payment_type, pay.payment_type)::text = 'Pay'), 0) AS payable
         FROM payment_allocations pa
         JOIN payments pay ON pay.id = pa.payment_id
+        LEFT JOIN payments src ON src.id = pay.source_payment_id
        WHERE pay.status::text <> 'Cancelled'
+         AND pa.is_cancelled = false
          AND pa.invoice_type IN ('OpeningReceivable', 'OpeningPayable', 'OpeningUnassigned')
        GROUP BY pay.party_id
     ),

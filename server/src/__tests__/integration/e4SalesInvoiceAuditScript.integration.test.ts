@@ -141,7 +141,7 @@ d('legacy sales invoice report and status repair (E4)', () => {
         { date: `${Y}-07-20`, partyId: await customer(tx), paymentType: 'Receive', accountId: cashAccountId, amount: 1 * JT },
         actor.userId,
       );
-      await tx.paymentAllocation.create({ data: { paymentId: payment.id, invoiceType: 'SalesInvoice', invoiceId: returned.id, allocatedAmount: 0 } });
+      await tx.paymentAllocation.create({ data: { paymentId: payment.id, invoiceType: 'SalesInvoice', invoiceId: returned.id, allocatedAmount: 0, allocationDate: new Date(`${Y}-07-20`) } });
 
       const ids = [returned.id, drifted.id, cancelled.id, clean.id];
       const rows = await auditSalesInvoices(tx, { invoiceIds: ids });
@@ -214,8 +214,8 @@ d('legacy sales invoice report and status repair (E4)', () => {
       const { payment: live } = await receive(2 * JT);
       const { payment: dead } = await receive(1 * JT);
       const { payment: deposit } = await receive(1 * JT, 'CustomerDeposit');
-      await tx.paymentAllocation.create({ data: { paymentId: live.id, invoiceType: 'SalesInvoice', invoiceId: paid.id, allocatedAmount: 2 * JT } });
-      await tx.paymentAllocation.create({ data: { paymentId: dead.id, invoiceType: 'SalesInvoice', invoiceId: voided.id, allocatedAmount: 1 * JT } });
+      await tx.paymentAllocation.create({ data: { paymentId: live.id, invoiceType: 'SalesInvoice', invoiceId: paid.id, allocatedAmount: 2 * JT, allocationDate: new Date(`${Y}-07-20`) } });
+      await tx.paymentAllocation.create({ data: { paymentId: dead.id, invoiceType: 'SalesInvoice', invoiceId: voided.id, allocatedAmount: 1 * JT, allocationDate: new Date(`${Y}-07-20`) } });
       await tx.payment.update({ where: { id: dead.id }, data: { status: 'Cancelled' } });
       await tx.customerDepositApplication.create({ data: { depositPaymentId: deposit.id, salesInvoiceId: applied.id, appliedAmount: 1 * JT, createdBy: actor.userId } });
       await tx.customerDepositApplication.create({

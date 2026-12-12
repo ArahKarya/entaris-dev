@@ -3,6 +3,7 @@ import { Prisma } from '@prisma/client';
 import {
   addDays,
   asOfBound,
+  businessDateValue,
   businessDayOf,
   businessDayRange,
   businessMonthRange,
@@ -15,6 +16,14 @@ import {
 
 // Every case pins the offset (or APP_UTC_OFFSET) so results never depend on the host TZ.
 const WIB = '+07:00';
+
+describe('businessDateValue', () => {
+  it('stores the business day as UTC midnight, for local and UTC midnight documents alike', () => {
+    expect(businessDateValue(new Date('2026-08-09T17:00:00.000Z'), WIB).toISOString()).toBe('2026-08-10T00:00:00.000Z');
+    expect(businessDateValue(new Date('2026-08-10T00:00:00.000Z'), WIB).toISOString()).toBe('2026-08-10T00:00:00.000Z');
+    expect(businessDateValue(new Date('2026-08-10T16:59:59.000Z'), WIB).toISOString()).toBe('2026-08-10T00:00:00.000Z');
+  });
+});
 
 describe('businessDayOf / businessToday', () => {
   it('reads the calendar day in the business offset, not UTC or host time', () => {

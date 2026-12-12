@@ -140,6 +140,45 @@ dimulai ulang, karena migrasi baru berjalan lagi saat boot. Migrasi SQL lepas ya
 `audit_trail` wajib menjalankan `SELECT set_config('entaris.audit_purge', 'on', true)` di awal
 transaksinya sendiri (`BEGIN; ... COMMIT;`), seperti `20261003000000_scrub_ai_service_token_audit.sql`.
 
+### Migrasi trigger alokasi pembayaran (`20261201100000_payment_allocation_soft_cancel`)
+
+Migrasi ini menambah kolom `allocation_date`, `is_cancelled`, `cancelled_at`, `cancelled_by_id` di
+`payment_allocations`, mengisi `allocation_date` dari tanggal pembayaran (hari bisnis WIB), lalu
+membuat dua trigger agar baris alokasi tidak bisa dihapus atau diubah (batal pembayaran hanya
+menandai `is_cancelled`). Migrasi berhenti dengan `RAISE` bila ada alokasi yang pembayarannya hilang.
+Penyebab gagal lain sama dengan trigger jejak audit: user database aplikasi bukan pemilik tabel.
+Langkah perbaikannya sama (ganti nama tabel dan folder migrasinya). SQL migrasi ini aman diulang,
+jadi trigger yang hilang dipulihkan dengan:
+
+```bash
+docker compose run --rm app sh -c "cd /app/server && npx prisma db execute --schema prisma/schema.prisma --file prisma/migrations/20261201100000_payment_allocation_soft_cancel/migration.sql"
+```
+
+Trigger nonaktif diaktifkan lagi dengan `ALTER TABLE payment_allocations ENABLE TRIGGER
+payment_allocations_append_only_update;` (dan `..._delete`). Hapus data dummy dan pembersih fixture
+tes memakai `SELECT set_config('entaris.audit_purge', 'on', true)` di transaksinya sendiri; reset data
+memakai TRUNCATE yang tidak dicegat trigger baris.
+
+`allocation_date` baris lama diisi dari tanggal pembayaran. Tanggal yang tersimpan di tengah malam UTC
+tetap pada harinya; jam lain dibaca pada `entaris.app_utc_offset`, atau +07:00 bila tidak disetel,
+sama dengan hari bisnis aplikasi. Instalasi WITA atau WIT menyetel zonanya (sebagai superuser) sebelum
+migrasi ini berjalan:
+
+```sql
+ALTER DATABASE <nama_database> SET entaris.app_utc_offset = '+08:00';
+```
+
+Bila zona tidak disetel dan ada pembayaran yang tersimpan tepat pada jam bulat antara 12:00 dan 23:00
+UTC selain 17:00, migrasi berhenti dengan pesan `set entaris.app_utc_offset`: jam itu bisa jam WIB
+sungguhan atau tengah malam zona lain (16:00 WITA, 15:00 WIT). Setel zona instalasi (juga `'+07:00'`
+untuk WIB), tandai migrasinya gagal lalu jalankan ulang deploy (SQL-nya aman diulang):
+
+```bash
+docker compose run --rm app sh -c "cd /app/server && npx prisma migrate resolve --rolled-back 20261201100000_payment_allocation_soft_cancel"
+```
+
+Setelah migrasi berjalan, tanggal itu tidak bisa diubah lewat aplikasi karena trigger menolaknya.
+
 ### Migrasi trigger buku besar (`ledger_balance_triggers`)
 
 Migrasi ini (belum dirilis; di-gate di rencana langkah 5) hanya DDL: dua trigger tertunda yang
