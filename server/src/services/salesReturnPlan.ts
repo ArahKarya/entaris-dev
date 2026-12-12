@@ -5,7 +5,8 @@
  *
  * - Each line takes the quantity share of its invoice line's amount, of its share of the invoice
  *   potongan and biaya lain (DPP neto), and of the PPN and PPh the invoice header posted
- *   (services/salesInvoiceMath.ts); the return that closes a line takes what is left of each.
+ *   (services/salesInvoiceMath.ts); the return that closes a line takes what is left of each. An
+ *   invoice from before per-line PPN booked its header PPN as revenue, so its return does too.
  * - The return value lowers AR down to the invoice outstanding, then becomes a Customer credit up
  *   to the money received on the invoice; a value past both is refused (owner decision #6).
  * - A restocked line goes back to the warehouse given on the return line, else the one its
@@ -18,7 +19,9 @@ import { getOpenFiscalYear } from '../utils/fiscalYear';
 import { lockArThenSalesInvoiceInTx } from './salesInvoiceStatus';
 import { UNIT_COST_DP, VALUE_DP } from './inventory/inventoryValueMath';
 import { returnLineValue, type ReturnedFromDelivery } from './salesReturnLines';
-import { allocateInvoiceAdjustments, salesReturnValues, splitReturnCredit, type ReturnedOfLine } from './salesInvoiceMath';
+import {
+  allocateInvoiceAdjustments, salesReturnValues, splitReturnCredit, type InvoiceAdjustments, type ReturnedOfLine,
+} from './salesInvoiceMath';
 
 type Tx = Prisma.TransactionClient;
 
@@ -28,6 +31,8 @@ export const SALES_RETURN_DUPLICATE_LINE = 'SALES_RETURN_DUPLICATE_LINE';
 export const SALES_RETURN_WAREHOUSE_REQUIRED = 'SALES_RETURN_WAREHOUSE_REQUIRED';
 /** Error code (400): the return value is above the invoice outstanding plus the money received on it. */
 export const SALES_RETURN_EXCEEDS_RECEIVED = 'SALES_RETURN_EXCEEDS_RECEIVED';
+/** Error code (400): the invoice grand total does not match its lines and header (not a pre-per-line-PPN invoice). */
+export const SALES_RETURN_INVOICE_TOTAL_MISMATCH = 'SALES_RETURN_INVOICE_TOTAL_MISMATCH';
 
 // Mirrors CreateSalesReturnSchema (already Zod-validated at the route).
 export interface SubmitSalesReturnInput {
@@ -141,13 +146,17 @@ async function returnedOfLines(tx: Tx, invoiceItemIds: string[]): Promise<Map<st
 }
 
 /**
- * Money received on the invoice (plan §2.10): Σ its payment allocations (a payment refund lowers its
- * source allocation in place) plus Σ its active Uang Muka applications, and the credit earlier
- * active returns of it already gave back. An AR adjustment is not money received.
+ * Money received on the invoice (plan §2.10): Σ its active payment allocations (refund rows are
+ * negative, so the sum is net; a cancelled payment keeps its rows with is_cancelled) plus Σ its
+ * active Uang Muka applications, and the credit earlier active returns of it already gave back. An
+ * AR adjustment is not money received.
  */
 async function receivedOnInvoice(tx: Tx, invoiceId: string): Promise<{ received: Decimal; alreadyCredited: Decimal }> {
   const [allocated, applied, credited] = await Promise.all([
-    tx.paymentAllocation.aggregate({ where: { invoiceType: 'SalesInvoice', invoiceId }, _sum: { allocatedAmount: true } }),
+    tx.paymentAllocation.aggregate({
+      where: { invoiceType: 'SalesInvoice', invoiceId, isCancelled: false, payment: { status: { not: 'Cancelled' } } },
+      _sum: { allocatedAmount: true },
+    }),
     tx.customerDepositApplication.aggregate({ where: { salesInvoiceId: invoiceId, isCancelled: false }, _sum: { appliedAmount: true } }),
     tx.salesReturn.aggregate({ where: { salesInvoiceId: invoiceId, status: { not: 'Cancelled' } }, _sum: { creditCreatedAmount: true } }),
   ]);
@@ -209,12 +218,29 @@ function assertNoDuplicateLines(items: SubmitSalesReturnInput['items']): void {
   }
 }
 
+/**
+ * The invoice's values split over its lines, checked against the grand total it posted. An invoice
+ * from before per-line PPN (header tax_pct set, its lines at 0) posted grandTotal − subtotal on the
+ * largest revenue account, not on PPN Keluaran: that difference is taken back as part of the line
+ * adjustment, so a full return closes it at 0 and debits the account it credited. Any other
+ * mismatch is refused, since the return could not mirror what the invoice posted.
+ */
+function invoiceAdjustments(invoice: LoadedInvoice): InvoiceAdjustments {
+  const lines = invoice.items.map((i) => ({ amount: i.amount.toString(), taxPct: i.taxPct.toString(), pphPct: i.pphPct.toString() }));
+  const posted = allocateInvoiceAdjustments({ lines, potongan: invoice.potongan.toString(), biayaLain: invoice.biayaLain.toString() });
+  const drift = dec(invoice.grandTotal).minus(posted.grandTotal);
+  if (drift.isZero()) return posted;
+  if (!dec(invoice.taxPct).isZero()) {
+    return allocateInvoiceAdjustments({ lines, potongan: invoice.potongan.toString(), biayaLain: dec(invoice.biayaLain).plus(drift) });
+  }
+  throw new BusinessError(
+    `Total Invoice ${invoice.invoiceNumber} (Rp ${dec(invoice.grandTotal).toFixed(2)}) tidak sama dengan jumlah barisnya (Rp ${posted.grandTotal.toFixed(2)}), sehingga retur tidak bisa dihitung. Minta akuntan memeriksa Invoice ini.`,
+    SALES_RETURN_INVOICE_TOTAL_MISMATCH,
+  );
+}
+
 function planLines(invoice: LoadedInvoice, body: SubmitSalesReturnInput, prior: Map<string, ReturnedOfLine>, returned: Map<string, ReturnedFromDelivery>): SalesReturnPlanLine[] {
-  const adjustments = allocateInvoiceAdjustments({
-    lines: invoice.items.map((i) => ({ amount: i.amount.toString(), taxPct: i.taxPct.toString(), pphPct: i.pphPct.toString() })),
-    potongan: invoice.potongan.toString(),
-    biayaLain: invoice.biayaLain.toString(),
-  });
+  const adjustments = invoiceAdjustments(invoice);
   return body.items.map((line) => {
     const index = invoice.items.findIndex((i) => i.id === line.salesInvoiceItemId);
     const src = invoice.items[index];

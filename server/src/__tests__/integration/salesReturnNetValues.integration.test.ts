@@ -10,7 +10,11 @@
  * - returning a two-line invoice with rounded PPN, potongan and biaya lain in two steps closes it at
  *   exactly 0 and takes back exactly its revenue and PPN;
  * - a whole return of an invoice settled by an Uang Muka application: credit = the money received,
- *   not refused; a value past the outstanding plus the money received is refused.
+ *   not refused; a value past the outstanding plus the money received is refused, and a cancelled
+ *   Receive (its allocation kept with is_cancelled) is not money received;
+ * - an invoice from before per-line PPN (header tax_pct, lines at 0, the PPN booked as revenue)
+ *   returned whole: DR Retur 11,1 jt, CR AR 11,1 jt, closed at 0; an invoice whose grand total does
+ *   not match its lines is refused.
  * Every case ends with assertLedgerInvariant (stock from seedStock) and assertArApClean.
  * Fiscal year 2317.
  */
@@ -35,12 +39,15 @@ import { systemAccounts } from '../../services/systemAccounts';
 import { invalidatePermissionCache } from '../../services/permissionService';
 import { salesReturnAccount } from '../../services/ledger/systemRoleAccounts';
 import { submitSalesReturnInTx, type SubmitSalesReturnInput } from '../../services/salesReturnSubmit';
-import { SALES_RETURN_EXCEEDS_RECEIVED, SALES_RETURN_WAREHOUSE_REQUIRED } from '../../services/salesReturnPlan';
+import {
+  SALES_RETURN_EXCEEDS_RECEIVED, SALES_RETURN_INVOICE_TOTAL_MISMATCH, SALES_RETURN_WAREHOUSE_REQUIRED,
+} from '../../services/salesReturnPlan';
 import { submitPaymentInTx } from '../../services/paymentSubmit';
 import { BusinessError } from '../../utils/errors';
 import { businessDayOf } from '../../utils/businessDate';
 import salesReturnsRouter from '../../routes/salesReturns';
 import customerDepositsRouter from '../../routes/customerDeposits';
+import paymentsRouter from '../../routes/payments';
 
 const hasDb = !!process.env.DATABASE_URL;
 const d = hasDb ? describe : describe.skip;
@@ -358,5 +365,68 @@ d('sales return net values (E4-R5/E4-R6)', () => {
       expect([ret.arReducedAmount, ret.creditCreatedAmount].map((v) => v.toFixed(2))).toEqual([money(4 * JT), money(4 * JT)]);
     }, { invariants: false });
     // No invariants: the outstanding written by hand above breaks the AR subledger on purpose.
+  });
+
+  it('a cancelled Receive is not money received: its kept allocation does not raise the credit cap', async () => {
+    await inWorld(async (tx, w) => {
+      const { invoice, lines } = await billed(tx, w, [100], { rate: 100_000 });
+      const { payment } = await submitPaymentInTx(tx, {
+        date: DAY, partyId: w.customer.id, paymentType: 'Receive', accountId: w.cashId, amount: 10 * JT,
+      }, w.poster.userId);
+      await ensureOpenToday(tx);
+      const canceller = await createCapUser(tx, ['doc.cancel']);
+      const cancelled = await callRoute(paymentsRouter, 'post', '/:id/cancel', { params: { id: payment.id }, body: { reason: 'IT2317' }, ...canceller });
+      expect(cancelled.status, JSON.stringify(cancelled.body)).toBeLessThan(300);
+      expect(await tx.paymentAllocation.count({ where: { paymentId: payment.id, isCancelled: true } })).toBe(1);
+      expect(await invoiceState(tx, invoice.id)).toEqual({ status: 'Submitted', outstanding: money(10 * JT) });
+      // Legacy drift: the outstanding is 0 although nothing is received any more.
+      await tx.salesInvoice.update({ where: { id: invoice.id }, data: { outstanding: 0 } });
+      const body = returnBody(invoice.id, lines, [100]);
+      const preview = await callRoute(salesReturnsRouter, 'post', '/preview', { body, ...w.poster });
+      expect(preview.status).toBe(400);
+      expect(preview.body.code).toBe(SALES_RETURN_EXCEEDS_RECEIVED);
+      expect(await codeOf(submitSalesReturnInTx(tx, body, w.poster.userId))).toBe(SALES_RETURN_EXCEEDS_RECEIVED);
+    }, { invariants: false });
+    // No invariants: the outstanding written by hand above breaks the AR subledger on purpose.
+  });
+
+  it('an invoice from before per-line PPN returned whole takes its header PPN back from revenue and closes at 0', async () => {
+    await inWorld(async (tx, w) => {
+      // The legacy journal: AR 11,1 jt / revenue 11,1 jt (header PPN on the largest revenue account),
+      // posted here as biaya lain, then the header rewritten to the legacy shape.
+      const { invoice, lines } = await billed(tx, w, [100], { rate: 100_000, biayaLain: 1.1 * JT });
+      await tx.salesInvoice.update({ where: { id: invoice.id }, data: { taxPct: 11, biayaLain: 0 } });
+      expect(invoice.grandTotal.toFixed(2)).toBe(money(11.1 * JT));
+      const body = returnBody(invoice.id, lines, [100]);
+
+      const preview = await callRoute(salesReturnsRouter, 'post', '/preview', { body, ...w.poster });
+      expect(preview.status, JSON.stringify(preview.body)).toBe(200);
+      expect(preview.body).toMatchObject({
+        grossAmount: money(10 * JT), adjustment: money(1.1 * JT), subtotal: money(11.1 * JT), taxAmount: '0.00',
+        totalReturn: money(11.1 * JT), arReduce: money(11.1 * JT), credit: '0.00',
+      });
+      const ret = (await submitSalesReturnInTx(tx, body, w.poster.userId))!;
+      const a = await accounts(tx);
+      expect(Object.fromEntries(await journalByAccount(tx, `JV-${ret.returnNumber}`))).toEqual({
+        [a.retur]: { debit: money(11.1 * JT), credit: '0.00' },
+        [a.ar]: { debit: '0.00', credit: money(11.1 * JT) },
+      });
+      expect(await invoiceState(tx, invoice.id)).toEqual({ status: 'Paid', outstanding: '0.00' });
+    });
+  });
+
+  it('refuses a return on an invoice whose grand total does not match its lines', async () => {
+    await inWorld(async (tx, w) => {
+      const { invoice, lines } = await billed(tx, w, [100], { rate: 100_000, taxPct: 11 });
+      // Corrupt header: no legacy tax_pct, yet the grand total is 1 jt above the lines.
+      await tx.salesInvoice.update({ where: { id: invoice.id }, data: { grandTotal: 12.1 * JT, outstanding: 12.1 * JT } });
+      const body = returnBody(invoice.id, lines, [10]);
+      const preview = await callRoute(salesReturnsRouter, 'post', '/preview', { body, ...w.poster });
+      expect(preview.status).toBe(400);
+      expect(preview.body.code).toBe(SALES_RETURN_INVOICE_TOTAL_MISMATCH);
+      expect(await codeOf(submitSalesReturnInTx(tx, body, w.poster.userId))).toBe(SALES_RETURN_INVOICE_TOTAL_MISMATCH);
+      expect(await tx.salesReturn.count({ where: { salesInvoiceId: invoice.id } })).toBe(0);
+    }, { invariants: false });
+    // No invariants: the grand total written by hand above breaks the AR subledger on purpose.
   });
 });

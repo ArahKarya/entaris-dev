@@ -12233,6 +12233,7 @@
         "400 SALES_RETURN_WAREHOUSE_REQUIRED: baris restock tanpa gudang di retur, Surat Jalan asal, maupun baris Invoice.",
         "400 SALES_RETURN_EXCEEDS_RECEIVED: nilai retur melebihi sisa tagihan ditambah uang yang sudah diterima (data lama).",
         "400 SALES_RETURN_DUPLICATE_LINE: satu baris invoice muncul lebih dari sekali dalam items.",
+        "400 SALES_RETURN_INVOICE_TOTAL_MISMATCH: grand total Invoice tidak sama dengan baris dan header-nya (data rusak); minta akuntan memeriksa Invoice.",
         "400: qty retur melebihi sisa yang bisa diretur, atau invoice Draft/Cancelled."
       ],
       "related": [
@@ -27167,6 +27168,7 @@
         "400: invoice sudah dibatalkan.",
         "400 SALES_RETURN_WAREHOUSE_REQUIRED: gudang retur wajib dipilih untuk baris restock (bila Surat Jalan asal dan baris Invoice juga tanpa gudang).",
         "400 SALES_RETURN_EXCEEDS_RECEIVED: nilai retur melebihi sisa tagihan Invoice ditambah uang yang sudah diterima dan belum dikembalikan (hanya data lama); kurangi qty atau minta akuntan memeriksa Invoice.",
+        "400 SALES_RETURN_INVOICE_TOTAL_MISMATCH: grand total Invoice tidak sama dengan baris dan header-nya (data rusak); minta akuntan memeriksa Invoice. Invoice lama ber-PPN header (sebelum PPN per baris) tetap bisa diretur: PPN-nya dulu dibukukan ke pendapatan, jadi ikut dibalik ke Retur Penjualan.",
         "409 STOCK_BUSY: stok item ini sedang diproses transaksi lain lebih dari 5 detik; coba lagi sebentar lagi",
         "400 ACCOUNT_MAPPING_MISSING: peran SALES_RETURN atau COGS belum dipetakan di Akun Sistem",
         "400 PERIOD_LOCKED: tanggal dokumen pada atau sebelum tanggal kunci periode bulanan (period_lock_get); minta pemegang hak period.lock memundurkan kunci",
