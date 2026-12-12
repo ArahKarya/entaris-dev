@@ -14,6 +14,7 @@ import { postInbound } from './inventory/inventoryLedger';
 import { inventoryAccountFor } from './inventory/itemAccount';
 import { UNIT_COST_DP, VALUE_DP } from './inventory/inventoryValueMath';
 import { returnLineAmount, returnLineValue, returnTotal, type ReturnedFromDelivery } from './salesReturnLines';
+import { allocateLargestRemainder } from './salesInvoiceMath';
 
 type Tx = Prisma.TransactionClient;
 
@@ -235,6 +236,9 @@ export async function submitSalesReturnInTx(
   const taxAmount = resolved
     .reduce((s, r) => s.plus(new Decimal(r.amount).mul(new Decimal(r.taxPct).div(100))), new Decimal(0))
     .toDecimalPlaces(2, Decimal.ROUND_HALF_UP);
+  // Net values per line (E4-R5) as this submit still posts them: no header discount, other charges
+  // or PPh yet (PR-8.R2), the PPN rounded once in the header split over the lines.
+  const taxShares = allocateLargestRemainder(taxAmount, resolved.map((r) => new Decimal(r.amount).times(r.taxPct)));
   const totalReturn = new Decimal(returnTotal(resolved));
   const totalReturnNum = totalReturn.toNumber();
   // Retur qty-only (rate 0, mis. barang titipan pelanggan) valid selama minimal 1
@@ -277,7 +281,7 @@ export async function submitSalesReturnInTx(
       createdBy: userId,
       submittedAt: new Date(),
       items: {
-        create: resolved.map((r) => ({
+        create: resolved.map((r, i) => ({
           salesInvoiceItemId: r.salesInvoiceItemId,
           inventoryItemId: r.inventoryItemId,
           warehouseId: r.warehouseId,
@@ -289,6 +293,10 @@ export async function submitSalesReturnInTx(
           discount: r.discount,
           amount: r.amount,
           taxPct: r.taxPct,
+          adjustmentShare: 0,
+          netAmount: r.amount,
+          taxAmount: taxShares[i]!.toNumber(),
+          pphAmount: 0,
           restock: r.restock,
           unitCostLoaded: r.unitCostLoaded,
         })),

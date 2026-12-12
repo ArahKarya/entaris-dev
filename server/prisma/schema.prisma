@@ -2462,6 +2462,8 @@ model SalesReturn {
   status              String            @default("Submitted")
   subtotal            Decimal           @db.Decimal(15, 2)
   taxAmount           Decimal           @default(0) @map("tax_amount") @db.Decimal(15, 2)
+  // PPh of the invoice the return mirrors (Σ of its lines, E4-R5).
+  pphAmount           Decimal           @default(0) @map("pph_amount") @db.Decimal(15, 2)
   totalReturn         Decimal           @map("total_return") @db.Decimal(15, 2)
   // Split: berapa yang mengurangi piutang vs jadi kredit (uang muka) pelanggan.
   arReducedAmount     Decimal           @default(0) @map("ar_reduced_amount") @db.Decimal(15, 2)
@@ -2503,6 +2505,12 @@ model SalesReturnItem {
   discount           Decimal          @default(0) @db.Decimal(5, 2)
   amount             Decimal          @db.Decimal(15, 2)
   taxPct             Decimal          @default(0) @map("tax_pct") @db.Decimal(5, 2)
+  // Net values (E4-R5, services/salesInvoiceMath.ts): the line's share of the invoice's biaya lain
+  // − potongan, amount + that share (DPP neto), and its share of the return's PPN and PPh.
+  adjustmentShare    Decimal          @default(0) @map("adjustment_share") @db.Decimal(15, 2)
+  netAmount          Decimal          @default(0) @map("net_amount") @db.Decimal(15, 2)
+  taxAmount          Decimal          @default(0) @map("tax_amount") @db.Decimal(15, 2)
+  pphAmount          Decimal          @default(0) @map("pph_amount") @db.Decimal(15, 2)
   // true = barang masuk stok kembali (layak jual) + balik HPP; false = rusak.
   restock            Boolean          @default(true)
   // Cost HPP asli (dari DO stockMovement / unitCostLoaded / averageCost).
