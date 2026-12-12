@@ -10,6 +10,8 @@ import { handleRouteError } from '../utils/errors';
 import { cancelSalesInvoiceInTx } from '../services/invoiceCancellation';
 import { submitSalesInvoiceInTx } from '../services/salesInvoiceSubmit';
 import { cancelArAdjustmentInTx, closeInvoiceRemainderInTx, smallBalanceLimitOf } from '../services/arAdjustment';
+import { needsApproval } from '../services/approvalGate';
+import { queueEditApproval } from '../services/approvalEditRequests';
 import { foldRefundRowsIntoSources, PAYMENT_ALLOCATION_PAYMENT_SELECT, withCashAccountFlags } from '../services/paymentAllocationDetail';
 import { systemAccounts } from '../services/systemAccounts';
 import { logger } from '../lib/logger';
@@ -256,11 +258,18 @@ router.post('/:id/cancel', requireCap('doc.cancel'), async (req: AuthRequest, re
 
 // POST /api/sales/invoices/:id/close-remainder — close a small remainder with a receivable
 // adjustment (E4-R15): DR Pembulatan / CR Piutang for the whole outstanding, at most the company
-// limit. Body { date?, amount?, reason? }.
+// limit. Body { date?, amount?, reason? }. A role without approval.bypass only queues it (202,
+// SalesInvoiceCloseRemainder): a new financial action on an existing document.
 router.post('/:id/close-remainder', async (req: AuthRequest, res) => {
   const body = validateBody(CloseInvoiceRemainderSchema, req.body ?? {}, res);
   if (!body) return;
   try {
+    if (await needsApproval(req.user!.role)) {
+      const q = await queueEditApproval(prisma, {
+        documentType: 'SalesInvoiceCloseRemainder', targetId: req.params.id as string, body, rawBody: req.body ?? {}, userId: req.user!.userId,
+      });
+      return q.ok ? res.status(q.status).json(q.body) : res.status(q.status).json({ error: q.error, ...(q.code ? { code: q.code } : {}) });
+    }
     const result = await prisma.$transaction(
       (tx) => closeInvoiceRemainderInTx(tx, req.params.id as string, body, req.user!.userId),
       { timeout: 15000 },

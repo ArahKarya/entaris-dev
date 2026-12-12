@@ -1,4 +1,5 @@
-// Approval gate for edits to existing documents (ProductionRunEdit, PurchaseInvoiceRevisePrice).
+// Approval gate for edits to existing documents (ProductionRunEdit, PurchaseInvoiceRevisePrice,
+// SalesInvoiceCloseRemainder).
 // documentId/documentNumber are set at request time; payload = original body + `_before` snapshot.
 
 import type { Prisma } from '@prisma/client';
@@ -20,8 +21,9 @@ import { approvalsLink, GATED_LABELS, type GatedDocumentType } from './approvalG
 import { notifyAdmins } from './notificationService';
 import { assertLandedLinesRevisable, assertNoExternalLanded } from './purchaseInvoiceRevise';
 import { previewPurchaseInvoiceRevision } from './purchaseInvoiceRevisePreview';
+import { buildCloseRemainderComparison, prepareCloseRemainderApproval, type CloseRemainderBefore } from './arAdjustmentApproval';
 
-export const EDIT_DOCUMENT_TYPES = ['ProductionRunEdit', 'PurchaseInvoiceRevisePrice'] as const;
+export const EDIT_DOCUMENT_TYPES = ['ProductionRunEdit', 'PurchaseInvoiceRevisePrice', 'SalesInvoiceCloseRemainder'] as const;
 export type EditDocumentType = (typeof EDIT_DOCUMENT_TYPES)[number];
 
 export function isEditDocumentType(t: unknown): t is EditDocumentType {
@@ -46,7 +48,7 @@ export interface ComparisonSection { title: string; rows: ComparisonRow[] }
 export interface ApprovalComparison {
   title: string;
   targetNumber: string | null;
-  targetType: 'ProductionRun' | 'PurchaseInvoice';
+  targetType: 'ProductionRun' | 'PurchaseInvoice' | 'SalesInvoice';
   targetId: string | null;
   amountLabel: string;
   sections: ComparisonSection[];
@@ -315,13 +317,21 @@ export function buildApprovalComparison(
   if (!before) return null;
   const cmp = request.documentType === 'ProductionRunEdit'
     ? buildProductionEditComparison(before as ProductionBefore, body)
-    : buildInvoiceReviseComparison(before as InvoiceBefore, body);
+    : request.documentType === 'SalesInvoiceCloseRemainder'
+      ? buildCloseRemainderComparison(before as CloseRemainderBefore, body)
+      : buildInvoiceReviseComparison(before as InvoiceBefore, body);
   return { ...cmp, targetId: request.documentId, targetNumber: request.documentNumber ?? cmp.targetNumber };
 }
 
 // Antrian
 
 type Db = Prisma.TransactionClient | typeof import('../lib/prisma').prisma;
+
+const EDIT_QUEUED_MESSAGES: Record<EditDocumentType, string> = {
+  ProductionRunEdit: 'Perubahan data produksi menunggu persetujuan manajer sebelum diproses.',
+  PurchaseInvoiceRevisePrice: 'Revisi harga menunggu persetujuan manajer sebelum diproses.',
+  SalesInvoiceCloseRemainder: 'Tutup sisa tagihan menunggu persetujuan manajer sebelum diproses.',
+};
 
 export const PENDING_EXISTS_MESSAGE = 'Sudah ada pengajuan yang menunggu persetujuan untuk dokumen ini. Tunggu keputusan manajer terlebih dahulu.';
 
@@ -349,7 +359,9 @@ export async function queueEditApproval(
   try {
     prepared = documentType === 'ProductionRunEdit'
       ? await prepareProductionEdit(db, targetId, body, userId)
-      : await prepareInvoiceRevise(db, targetId, body, userId);
+      : documentType === 'SalesInvoiceCloseRemainder'
+        ? await prepareCloseRemainderApproval(db, targetId, body)
+        : await prepareInvoiceRevise(db, targetId, body, userId);
   } catch (e) {
     if (e instanceof BusinessError) {
       // A missing fiscal year is a 400 with its code, not a missing target.
@@ -391,9 +403,7 @@ export async function queueEditApproval(
     body: {
       pendingApproval: true,
       request,
-      message: documentType === 'ProductionRunEdit'
-        ? 'Perubahan data produksi menunggu persetujuan manajer sebelum diproses.'
-        : 'Revisi harga menunggu persetujuan manajer sebelum diproses.',
+      message: EDIT_QUEUED_MESSAGES[documentType],
     },
   };
 }

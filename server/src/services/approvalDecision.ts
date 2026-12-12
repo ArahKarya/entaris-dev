@@ -11,12 +11,13 @@ import { submitSalesReturnInTx } from './salesReturnSubmit';
 import { submitDeliveryOrderInTx } from './deliveryOrderSubmit';
 import { submitPurchaseReturnInTx } from './purchaseReturnSubmit';
 import { applyPurchaseOrderApprovalDecisionInTx } from './purchaseOrderSubmit';
-import { CreatePurchaseInvoiceSchema, CreateProductionRunSchema, CreateSalesReturnSchema, CreateDeliveryOrderSchema, UpdateProductionRunSchema, RevisePurchaseInvoiceSchema, CreatePurchaseReturnSchema } from '../utils/schemas';
+import { CreatePurchaseInvoiceSchema, CreateProductionRunSchema, CreateSalesReturnSchema, CreateDeliveryOrderSchema, UpdateProductionRunSchema, RevisePurchaseInvoiceSchema, CreatePurchaseReturnSchema, CloseInvoiceRemainderSchema } from '../utils/schemas';
 import { notifyUsers } from './notificationService';
 import { editProductionRunInTx } from './productionRunEdit';
 import { REVISION_PREVIEW_MISSING, revisePurchaseInvoiceInTx } from './purchaseInvoiceRevise';
 import { NOT_POSTABLE, NOT_POSTABLE_CODE, markDraftPostedByApproval, returnDraftToEditable } from './productionRunDraft';
 import { isEditDocumentType, splitStoredPayload } from './approvalEditRequests';
+import { closeInvoiceRemainderInTx } from './arAdjustment';
 import { isAiToolDocumentType } from '../mcp/constants';
 import { STALE_STATUS } from '../utils/cancelClaim';
 import {
@@ -162,7 +163,7 @@ async function executeApprovedDocument(
     if (!doDoc) throw new Error('Gagal membuat surat jalan.');
     return { id: doDoc.id, number: doDoc.doNumber };
   }
-  if (request.documentType === 'ProductionRunEdit' || request.documentType === 'PurchaseInvoiceRevisePrice') {
+  if (isEditDocumentType(request.documentType)) {
     // Mutasi dokumen existing: payload = body asli + snapshot `_before` (dibuang).
     const targetId = request.documentId;
     if (!targetId) throw new Error('Pengajuan tidak memiliki dokumen target.');
@@ -173,6 +174,15 @@ async function executeApprovedDocument(
       const run = await editProductionRunInTx(tx, targetId, parsed.data, creator, { actingUserId: actorUserId });
       if (!run) throw new Error('Gagal mengedit data produksi.');
       return { id: run.id, number: run.runNumber };
+    }
+    if (request.documentType === 'SalesInvoiceCloseRemainder') {
+      const parsed = CloseInvoiceRemainderSchema.safeParse(body);
+      if (!parsed.success) throw new Error('Payload tutup sisa tidak valid: ' + parsed.error.issues[0]?.message);
+      // Closed only at the outstanding the queue stored: a payment in between is refused
+      // (AR_ADJUSTMENT_AMOUNT_CHANGED) and the request stays Pending.
+      if (parsed.data.amount === undefined) throw new Error('Pengajuan tutup sisa tidak menyimpan jumlah sisa tagihan.');
+      const closed = await closeInvoiceRemainderInTx(tx, targetId, parsed.data, creator);
+      return { id: closed.invoice.id, number: closed.invoice.invoiceNumber };
     }
     const parsed = RevisePurchaseInvoiceSchema.safeParse(body);
     if (!parsed.success) throw new Error('Payload revisi harga tidak valid: ' + parsed.error.issues[0]?.message);

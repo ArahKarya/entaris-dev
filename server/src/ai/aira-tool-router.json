@@ -1874,7 +1874,7 @@
       "group": "Akuntansi",
       "toolset": "persetujuan",
       "module": "approvals",
-      "desc": "Memeriksa apakah sebuah dokumen sedang punya pengajuan edit yang Pending (untuk badge \"Menunggu persetujuan\" dan mengunci tombol edit). Hanya untuk tipe edit ProductionRunEdit atau PurchaseInvoiceRevisePrice.",
+      "desc": "Memeriksa apakah sebuah dokumen sedang punya pengajuan edit yang Pending (untuk badge \"Menunggu persetujuan\" dan mengunci tombol edit). Hanya untuk tipe edit ProductionRunEdit, PurchaseInvoiceRevisePrice atau SalesInvoiceCloseRemainder.",
       "risk": "read",
       "roles": [
         "Admin",
@@ -1893,16 +1893,17 @@
           "required": true,
           "enum": [
             "ProductionRunEdit",
-            "PurchaseInvoiceRevisePrice"
+            "PurchaseInvoiceRevisePrice",
+            "SalesInvoiceCloseRemainder"
           ],
-          "description": "ProductionRunEdit atau PurchaseInvoiceRevisePrice."
+          "description": "ProductionRunEdit, PurchaseInvoiceRevisePrice atau SalesInvoiceCloseRemainder."
         },
         {
           "name": "documentId",
           "in": "query",
           "type": "string",
           "required": true,
-          "description": "ID dokumen target (production run / purchase invoice)."
+          "description": "ID dokumen target (production run / purchase invoice / sales invoice)."
         }
       ],
       "output": {
@@ -1965,7 +1966,7 @@
       "group": "Akuntansi",
       "toolset": "persetujuan",
       "module": "approvals",
-      "desc": "Detail satu pengajuan approval beserta payload dan objek comparison (sebelum/sesudah untuk tipe edit ProductionRunEdit & PurchaseInvoiceRevisePrice).",
+      "desc": "Detail satu pengajuan approval beserta payload dan objek comparison (sebelum/sesudah untuk tipe edit ProductionRunEdit, PurchaseInvoiceRevisePrice & SalesInvoiceCloseRemainder).",
       "risk": "read",
       "roles": [
         "Admin",
@@ -16541,7 +16542,7 @@
       "level": 1,
       "phase": 1,
       "draftCapable": false,
-      "postingEffect": "Tergantung documentType: PurchaseInvoice → faktur pembelian dibuat+posting seperti pi_create (CR Hutang Usaha 2.1.1; baris tertaut STT: DR Hutang Belum Tagih 2.1.5 @ biaya STT, selisih lewat baris Revaluation ke Persediaan/HPP; baris jasa/biaya tanpa barang dan tanpa STT: DR akun barisnya, beban atau biaya dibayar dimuka; baris isLandedCost dan biayaLain tanpa akun disebar ke baris STT menurut DPP; tidak ada yang jatuh ke Persediaan tanpa STT); ProductionRun → produksi diposting (stok bahan keluar, stok hasil masuk, WAC/HPP); SalesReturn → retur (stok masuk + pembalikan penjualan/HPP); DeliveryOrder → surat jalan (stok keluar + HPP); PurchaseReturn → retur pembelian diposting seperti pret_create (stok keluar rata-rata, JV-RB: DR Hutang Usaha/Uang Muka Pembelian atau Hutang Belum Ditagih / CR Persediaan, selisih ke 5.11; nilai dihitung ulang dari sumbernya saat disetujui); PurchaseOrder → status Draft→Submitted tanpa GL; ProductionRunEdit / PurchaseInvoiceRevisePrice → edit/revisi dieksekusi (koreksi stok/GL). Tipe ai_tool:<nama> (permintaan agen via MCP) → panggilan tersimpan dijalankan sebagai PENGAJU lewat handler aslinya (efek = efek tool tersebut; bila handler menolak, pengajuan kembali Pending).",
+      "postingEffect": "Tergantung documentType: PurchaseInvoice → faktur pembelian dibuat+posting seperti pi_create (CR Hutang Usaha 2.1.1; baris tertaut STT: DR Hutang Belum Tagih 2.1.5 @ biaya STT, selisih lewat baris Revaluation ke Persediaan/HPP; baris jasa/biaya tanpa barang dan tanpa STT: DR akun barisnya, beban atau biaya dibayar dimuka; baris isLandedCost dan biayaLain tanpa akun disebar ke baris STT menurut DPP; tidak ada yang jatuh ke Persediaan tanpa STT); ProductionRun → produksi diposting (stok bahan keluar, stok hasil masuk, WAC/HPP); SalesReturn → retur (stok masuk + pembalikan penjualan/HPP); DeliveryOrder → surat jalan (stok keluar + HPP); PurchaseReturn → retur pembelian diposting seperti pret_create (stok keluar rata-rata, JV-RB: DR Hutang Usaha/Uang Muka Pembelian atau Hutang Belum Ditagih / CR Persediaan, selisih ke 5.11; nilai dihitung ulang dari sumbernya saat disetujui); PurchaseOrder → status Draft→Submitted tanpa GL; ProductionRunEdit / PurchaseInvoiceRevisePrice → edit/revisi dieksekusi (koreksi stok/GL); SalesInvoiceCloseRemainder → tutup sisa seperti si_close_remainder sebesar sisa tagihan yang disimpan saat pengajuan (ditolak AR_ADJUSTMENT_AMOUNT_CHANGED bila sisa tagihan berubah). Tipe ai_tool:<nama> (permintaan agen via MCP) → panggilan tersimpan dijalankan sebagai PENGAJU lewat handler aslinya (efek = efek tool tersebut; bila handler menolak, pengajuan kembali Pending).",
       "confirm_template": "SETUJUI pengajuan {id} dan jalankan dokumennya? (efek posting sesuai tipe dokumen)",
       "prerequisites": [
         "Capability approval.decide.",
@@ -27535,7 +27536,7 @@
       "group": "Penjualan",
       "toolset": "penjualan",
       "module": "sales_invoice",
-      "desc": "Menutup sisa kecil Invoice Penjualan yang tidak akan dibayar Customer (selisih transfer, pembulatan) dengan dokumen Penyesuaian Piutang ARJ-YYYYMM-NNNN. Jumlahnya selalu seluruh sisa tagihan (outstanding) saat diproses, paling banyak batas tutup sisa perusahaan (bawaan Rp 10.000, closeRemainderLimit di si_get). Invoice menjadi Paid. Selama penyesuaian aktif, Invoice tidak bisa dibatalkan atau diretur.",
+      "desc": "Menutup sisa kecil Invoice Penjualan yang tidak akan dibayar Customer (selisih transfer, pembulatan) dengan dokumen Penyesuaian Piutang ARJ-YYYYMM-NNNN. Jumlahnya selalu seluruh sisa tagihan (outstanding) saat diproses, paling banyak batas tutup sisa perusahaan (bawaan Rp 10.000, closeRemainderLimit di si_get). Invoice menjadi Paid. Selama penyesuaian aktif, Invoice tidak bisa dibatalkan atau diretur. Role tanpa approval.bypass hanya mengajukan: 202 pendingApproval (SalesInvoiceCloseRemainder), dieksekusi saat disetujui sebesar sisa tagihan yang dilihat saat pengajuan.",
       "risk": "write",
       "roles": [
         "Admin",
@@ -27560,7 +27561,7 @@
           "in": "body",
           "type": "date",
           "required": false,
-          "description": "Tanggal penyesuaian YYYY-MM-DD; bawaan hari ini. Tidak boleh sebelum tanggal Invoice atau sesudah hari ini."
+          "description": "Tanggal penyesuaian YYYY-MM-DD; bawaan hari ini. Tidak boleh sebelum tanggal Invoice, sebelum pelunasan terakhirnya, atau sesudah hari ini."
         },
         {
           "name": "amount",
@@ -27582,7 +27583,7 @@
         "journalEntryNumber": "string",
         "invoice": "object"
       },
-      "outputSummary": "201: { adjustment {id, adjustmentNumber, amount, date, status}, journalEntryNumber, invoice {id, outstanding: '0.00', status: 'Paid'} }.",
+      "outputSummary": "201: { adjustment {id, adjustmentNumber, amount, date, status}, journalEntryNumber, invoice {id, invoiceNumber, outstanding: '0.00', status: 'Paid'} }. 202 (role tanpa approval.bypass): { pendingApproval: true, request, message }.",
       "handler": "POST /api/sales/invoices/:id/close-remainder",
       "permAction": "edit",
       "enabled": true,
@@ -27595,10 +27596,11 @@
         "400 AR_ADJUSTMENT_NOTHING_OPEN: Invoice Draft/Cancelled atau tidak punya sisa tagihan",
         "400 AR_ADJUSTMENT_ABOVE_LIMIT: sisa tagihan melebihi batas tutup sisa perusahaan (Pengaturan Perusahaan); tagih atau terima pembayarannya dengan pay_record",
         "400 AR_ADJUSTMENT_AMOUNT_CHANGED: amount tidak sama dengan sisa tagihan saat ini (ada pembayaran lain); baca ulang si_get",
-        "400 AR_ADJUSTMENT_DATE_RANGE: tanggal sebelum tanggal Invoice atau sesudah hari ini",
+        "400 AR_ADJUSTMENT_DATE_RANGE: tanggal sebelum tanggal Invoice, sebelum pelunasan terakhir Invoice (pembayaran, retur, aplikasi uang muka), atau sesudah hari ini",
         "400 AR_ADJUSTMENT_ROUNDING_SHARED: akun Pembulatan sama dengan akun Selisih Persediaan; minta akuntan memetakan akun Pembulatan tersendiri",
         "400 ACCOUNT_MAPPING_MISSING: peran ROUNDING_ACCOUNT atau AR belum dipetakan di Akun Sistem",
-        "400 PERIOD_CLOSED / PERIOD_LOCKED: tanggal penyesuaian di tahun buku tertutup atau periode terkunci"
+        "400 PERIOD_CLOSED / PERIOD_LOCKED: tanggal penyesuaian di tahun buku tertutup atau periode terkunci",
+        "409: sudah ada pengajuan tutup sisa yang menunggu persetujuan untuk Invoice ini (appr_pending)"
       ],
       "prerequisites": [
         "Sisa tagihan > 0 dan <= batas tutup sisa.",

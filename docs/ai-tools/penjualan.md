@@ -3886,7 +3886,7 @@ Tool `crm_*` (modul `crm`) membantu sales yang sibuk agar tidak ada prospek atau
 
 ### si_close_remainder
 
-**Ringkasan:** Menutup sisa kecil Invoice Penjualan yang tidak akan dibayar Customer (selisih transfer, pembulatan) dengan dokumen Penyesuaian Piutang ARJ-YYYYMM-NNNN. Jumlahnya selalu seluruh sisa tagihan (outstanding) saat diproses, paling banyak batas tutup sisa perusahaan (bawaan Rp 10.000, closeRemainderLimit di si_get). Invoice menjadi Paid. Selama penyesuaian aktif, Invoice tidak bisa dibatalkan atau diretur.
+**Ringkasan:** Menutup sisa kecil Invoice Penjualan yang tidak akan dibayar Customer (selisih transfer, pembulatan) dengan dokumen Penyesuaian Piutang ARJ-YYYYMM-NNNN. Jumlahnya selalu seluruh sisa tagihan (outstanding) saat diproses, paling banyak batas tutup sisa perusahaan (bawaan Rp 10.000, closeRemainderLimit di si_get). Invoice menjadi Paid. Selama penyesuaian aktif, Invoice tidak bisa dibatalkan atau diretur. Role tanpa approval.bypass hanya mengajukan: 202 pendingApproval (SalesInvoiceCloseRemainder), dieksekusi saat disetujui sebesar sisa tagihan yang dilihat saat pengajuan.
 
 - **Risk / tier:** `write` / Draft/Approve
 - **Draft-capable:** tidak (efek langsung)
@@ -3899,7 +3899,7 @@ Tool `crm_*` (modul `crm`) membantu sales yang sibuk agar tidak ada prospek atau
 | Nama | Lokasi | Tipe | Wajib | Keterangan |
 |---|---|---|---|---|
 | `id` | path | `string` | ya | ID invoice penjualan. |
-| `date` | body | `date` | tidak | Tanggal penyesuaian YYYY-MM-DD; bawaan hari ini. Tidak boleh sebelum tanggal Invoice atau sesudah hari ini. |
+| `date` | body | `date` | tidak | Tanggal penyesuaian YYYY-MM-DD; bawaan hari ini. Tidak boleh sebelum tanggal Invoice, sebelum pelunasan terakhirnya, atau sesudah hari ini. |
 | `amount` | body | `number` | tidak | Sisa tagihan yang dilihat pengguna; bila dikirim harus sama dengan outstanding saat diproses (bila tidak, ditolak AR_ADJUSTMENT_AMOUNT_CHANGED). |
 | `reason` | body | `string` | tidak | Alasan opsional (maks. 500 karakter). |
 
@@ -3926,7 +3926,7 @@ Tool `crm_*` (modul `crm`) membantu sales yang sibuk agar tidak ada prospek atau
 }
 ```
 
-**Isi hasil:** 201: { adjustment {id, adjustmentNumber, amount, date, status}, journalEntryNumber, invoice {id, outstanding: '0.00', status: 'Paid'} }.
+**Isi hasil:** 201: { adjustment {id, adjustmentNumber, amount, date, status}, journalEntryNumber, invoice {id, invoiceNumber, outstanding: '0.00', status: 'Paid'} }. 202 (role tanpa approval.bypass): { pendingApproval: true, request, message }.
 
 **Efek pembukuan/stok:** Jurnal JV-ARJ-YYYYMM-NNNN (SYSTEM_DOC) sebesar seluruh sisa tagihan: DR akun terpetakan ROUNDING_ACCOUNT (Pembulatan) / CR Piutang (peran AR, dengan Customer). Outstanding Invoice menjadi 0 dan status Paid; saldo piutang Customer dihitung ulang.
 
@@ -3942,10 +3942,11 @@ Tool `crm_*` (modul `crm`) membantu sales yang sibuk agar tidak ada prospek atau
 - 400 AR_ADJUSTMENT_NOTHING_OPEN: Invoice Draft/Cancelled atau tidak punya sisa tagihan
 - 400 AR_ADJUSTMENT_ABOVE_LIMIT: sisa tagihan melebihi batas tutup sisa perusahaan (Pengaturan Perusahaan); tagih atau terima pembayarannya dengan pay_record
 - 400 AR_ADJUSTMENT_AMOUNT_CHANGED: amount tidak sama dengan sisa tagihan saat ini (ada pembayaran lain); baca ulang si_get
-- 400 AR_ADJUSTMENT_DATE_RANGE: tanggal sebelum tanggal Invoice atau sesudah hari ini
+- 400 AR_ADJUSTMENT_DATE_RANGE: tanggal sebelum tanggal Invoice, sebelum pelunasan terakhir Invoice (pembayaran, retur, aplikasi uang muka), atau sesudah hari ini
 - 400 AR_ADJUSTMENT_ROUNDING_SHARED: akun Pembulatan sama dengan akun Selisih Persediaan; minta akuntan memetakan akun Pembulatan tersendiri
 - 400 ACCOUNT_MAPPING_MISSING: peran ROUNDING_ACCOUNT atau AR belum dipetakan di Akun Sistem
 - 400 PERIOD_CLOSED / PERIOD_LOCKED: tanggal penyesuaian di tahun buku tertutup atau periode terkunci
+- 409: sudah ada pengajuan tutup sisa yang menunggu persetujuan untuk Invoice ini (appr_pending)
 
 **Tool terkait:** [`si_get`](#si_get), [`si_close_remainder_cancel`](#si_close_remainder_cancel), [`pay_record`](kas-bank.md#pay_record), [`si_cancel`](#si_cancel)
 

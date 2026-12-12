@@ -12,6 +12,10 @@
 //     returned (SALES_RETURN_HAS_AR_ADJUSTMENT): both read it under the same locks. Without the first,
 //     pay -> close -> cancel payment -> cancel invoice would void the invoice journal and leave the
 //     adjustment's AR credit behind, with the AR GL below the subledger.
+//   - a role without approval.bypass only queues the close (SalesInvoiceCloseRemainder,
+//     services/arAdjustmentApproval.ts): it is a new financial action on an existing document. The
+//     queue stores the outstanding it saw, and the approval closes only that amount;
+//   - the close is dated no earlier than the last settlement that left the remainder.
 // The adjustment is a document, not a manual party adjustment (services/ledger/partyAdjustments.ts):
 // the subledger already follows the lower outstanding, so the AR checks stay as they are.
 
@@ -98,16 +102,86 @@ export async function assertNoActiveArAdjustment(
   );
 }
 
-/** The business day of the close: default today, never before the invoice, never after today. */
-function closeDay(input: string | undefined, invoice: { invoiceNumber: string; date: Date }): string {
+/**
+ * The last business day a settlement of the invoice is dated: active payment allocations (their
+ * allocation date), active sales returns and active deposit applications. null when none.
+ */
+export async function lastSettlementDayOf(db: Tx, invoiceId: string): Promise<string | null> {
+  const allocation = await db.paymentAllocation.findFirst({
+    where: { invoiceType: 'SalesInvoice', invoiceId, isCancelled: false },
+    orderBy: { allocationDate: 'desc' }, select: { allocationDate: true },
+  });
+  const salesReturn = await db.salesReturn.findFirst({
+    where: { salesInvoiceId: invoiceId, status: { not: 'Cancelled' } },
+    orderBy: { date: 'desc' }, select: { date: true },
+  });
+  const application = await db.customerDepositApplication.findFirst({
+    where: { salesInvoiceId: invoiceId, isCancelled: false },
+    orderBy: { appliedAt: 'desc' }, select: { appliedAt: true },
+  });
+  const days = [allocation?.allocationDate, salesReturn?.date, application?.appliedAt]
+    .filter((d): d is Date => d != null)
+    .map((d) => businessDayOf(d));
+  return days.length ? days.reduce((a, b) => (a > b ? a : b)) : null;
+}
+
+/**
+ * The business day of the close: default today, never before the invoice, never before the last
+ * settlement that left the remainder (the write-off belongs to the period the remainder exists in),
+ * never after today.
+ */
+function closeDay(input: string | undefined, invoice: { invoiceNumber: string; date: Date }, lastSettlementDay: string | null): string {
   const today = businessToday();
   const day = input ?? today;
   const invoiceDay = businessDayOf(invoice.date);
   if (day < invoiceDay) {
     throw new BusinessError(`Tanggal penyesuaian ${day} sebelum tanggal Invoice ${invoice.invoiceNumber} (${invoiceDay}).`, AR_ADJUSTMENT_DATE_RANGE);
   }
+  if (lastSettlementDay && day < lastSettlementDay) {
+    throw new BusinessError(
+      `Tanggal penyesuaian ${day} sebelum pelunasan terakhir Invoice ${invoice.invoiceNumber} (${lastSettlementDay}). Sisa tagihan baru ada sejak tanggal itu.`,
+      AR_ADJUSTMENT_DATE_RANGE,
+    );
+  }
   if (day > today) throw new BusinessError(`Tanggal penyesuaian ${day} melewati hari ini (${today}).`, AR_ADJUSTMENT_DATE_RANGE);
   return day;
+}
+
+interface ClosableInvoice {
+  id: string;
+  invoiceNumber: string;
+  date: Date;
+  status: string;
+  outstanding: Prisma.Decimal | Decimal.Value;
+}
+
+/**
+ * The one check of a close, shared by the close itself (under the AR -> invoice locks) and the
+ * approval queue (no locks; the approval runs the close and checks again). Returns the amount (the
+ * whole outstanding) and the business day.
+ */
+export async function assertRemainderClosable(
+  tx: Tx, invoice: ClosableInvoice, input: CloseRemainderInput,
+): Promise<{ amount: Decimal; day: string }> {
+  const amount = new Decimal(invoice.outstanding.toString());
+  if (invoice.status === 'Draft' || invoice.status === 'Cancelled' || amount.lte(0)) {
+    throw new BusinessError(`Invoice ${invoice.invoiceNumber} tidak punya sisa tagihan untuk ditutup.`, AR_ADJUSTMENT_NOTHING_OPEN);
+  }
+  if (input.amount !== undefined && !amount.eq(new Decimal(input.amount))) {
+    throw new BusinessError(
+      `Sisa tagihan Invoice ${invoice.invoiceNumber} sekarang Rp ${amount.toFixed(2)}, bukan Rp ${new Decimal(input.amount).toFixed(2)}. Muat ulang lalu periksa lagi.`,
+      AR_ADJUSTMENT_AMOUNT_CHANGED,
+    );
+  }
+  const limit = await smallBalanceLimitOf(tx);
+  if (amount.gt(limit)) {
+    throw new BusinessError(
+      `Sisa tagihan Invoice ${invoice.invoiceNumber} Rp ${amount.toFixed(2)} melebihi batas tutup sisa Rp ${limit.toFixed(2)}.`,
+      AR_ADJUSTMENT_ABOVE_LIMIT,
+    );
+  }
+  const day = closeDay(input.date, invoice, await lastSettlementDayOf(tx, invoice.id));
+  return { amount, day };
 }
 
 /** ROUNDING_ACCOUNT, refused while it is also the Inventory Variance account (real shrinkage must stay apart). */
@@ -127,7 +201,7 @@ async function roundingAccount(tx: Tx) {
  * Closes the whole outstanding of a sales invoice as a small balance (E4-R15): DR ROUNDING_ACCOUNT /
  * CR AR (Customer) through postJournal, outstanding to 0 (status Paid), one ar_adjustments row.
  * Refused when nothing is open, above the limit, when `amount` is given and differs from the
- * outstanding, or outside [invoice date, today]. Caller owns the transaction.
+ * outstanding, or outside [max(invoice date, last settlement), today]. Caller owns the transaction.
  */
 export async function closeInvoiceRemainderInTx(tx: Tx, invoiceId: string, input: CloseRemainderInput, userId: string) {
   await lockArThenSalesInvoiceInTx(tx, invoiceId);
@@ -136,24 +210,7 @@ export async function closeInvoiceRemainderInTx(tx: Tx, invoiceId: string, input
     select: { id: true, invoiceNumber: true, date: true, status: true, outstanding: true, partyId: true, customer: { select: { name: true } } },
   });
   if (!invoice) throw new BusinessError('Invoice tidak ditemukan.');
-  const amount = new Decimal(invoice.outstanding.toString());
-  if (invoice.status === 'Draft' || invoice.status === 'Cancelled' || amount.lte(0)) {
-    throw new BusinessError(`Invoice ${invoice.invoiceNumber} tidak punya sisa tagihan untuk ditutup.`, AR_ADJUSTMENT_NOTHING_OPEN);
-  }
-  if (input.amount !== undefined && !amount.eq(new Decimal(input.amount))) {
-    throw new BusinessError(
-      `Sisa tagihan Invoice ${invoice.invoiceNumber} sekarang Rp ${amount.toFixed(2)}, bukan Rp ${new Decimal(input.amount).toFixed(2)}. Muat ulang lalu periksa lagi.`,
-      AR_ADJUSTMENT_AMOUNT_CHANGED,
-    );
-  }
-  const limit = await smallBalanceLimitOf(tx);
-  if (amount.gt(limit)) {
-    throw new BusinessError(
-      `Sisa tagihan Invoice ${invoice.invoiceNumber} Rp ${amount.toFixed(2)} melebihi batas tutup sisa Rp ${limit.toFixed(2)}.`,
-      AR_ADJUSTMENT_ABOVE_LIMIT,
-    );
-  }
-  const day = closeDay(input.date, invoice);
+  const { amount, day } = await assertRemainderClosable(tx, invoice, input);
   const date = new Date(day);
   const fiscalYear = await assertPeriodOpen(tx, { date }, 'invoice');
   const rounding = await roundingAccount(tx);
@@ -181,7 +238,10 @@ export async function closeInvoiceRemainderInTx(tx: Tx, invoiceId: string, input
     },
   });
   await recalcPartyOutstanding(tx, invoice.partyId);
-  return { adjustment, journalEntryNumber: journal.entryNumber, invoice: { id: invoice.id, outstanding: '0.00', status } };
+  return {
+    adjustment, journalEntryNumber: journal.entryNumber,
+    invoice: { id: invoice.id, invoiceNumber: invoice.invoiceNumber, outstanding: '0.00', status },
+  };
 }
 
 /**

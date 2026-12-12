@@ -12,8 +12,11 @@
  * - A return on a closed invoice: 400 SALES_RETURN_HAS_AR_ADJUSTMENT; after the adjustment is
  *   cancelled the return goes through.
  * - The sales invoice audit (invoice-status) reports no outstanding mismatch for a closed invoice.
- * - Refusals: amount changed, date outside [invoice date, today], rounding shared with inventory
- *   variance, cancel without doc.cancel, a second cancel.
+ * - Refusals: amount changed, date outside [invoice date, today] or before the last settlement,
+ *   rounding shared with inventory variance, cancel without doc.cancel, a second cancel.
+ * - Approval gate: a role without approval.bypass only queues the close (202,
+ *   SalesInvoiceCloseRemainder, one Pending per invoice); the approval closes the stored outstanding
+ *   as the requester, and is refused (still Pending) when a payment moved the outstanding.
  * - "Hapus data uji coba" still empties the data tables after an adjustment exists.
  * Every money scenario ends with assertArApClean.
  */
@@ -35,6 +38,7 @@ import { systemAccounts } from '../../services/systemAccounts';
 import { submitSalesReturnInTx } from '../../services/salesReturnSubmit';
 import { auditSalesInvoices } from '../../services/salesInvoiceAudit';
 import { wipeDemoData } from '../../services/demoData/wipe';
+import { decideApproval } from '../../services/approvalDecision';
 import salesRouter from '../../routes/sales';
 import paymentsRouter from '../../routes/payments';
 
@@ -65,8 +69,11 @@ class RollbackSentinel extends Error {
 }
 
 interface Actors {
+  /** sales_invoice edit + approval.bypass: closes directly. */
   clerk: { userId: string; role: string };
   canceller: { userId: string; role: string };
+  /** sales_invoice edit without approval.bypass: only queues the close. */
+  requester: { userId: string; role: string };
 }
 
 async function inRollback(fn: (tx: Tx, w: PaymentFlowWorld, actors: Actors) => Promise<void>) {
@@ -79,9 +86,10 @@ async function inRollback(fn: (tx: Tx, w: PaymentFlowWorld, actors: Actors) => P
       vi.setSystemTime(new Date(`${TODAY}T05:00:00Z`));
       try {
         const w = await createPaymentFlowWorld(tx, Y);
-        const clerk = await createCapUser(tx, [], { perms: { sales_invoice: 'edit' } });
-        const canceller = await createCapUser(tx, ['doc.cancel'], { perms: { sales_invoice: 'edit', payment: 'edit' } });
-        await fn(tx, w, { clerk, canceller });
+        const clerk = await createCapUser(tx, ['approval.bypass'], { perms: { sales_invoice: 'edit' } });
+        const canceller = await createCapUser(tx, ['doc.cancel', 'approval.bypass'], { perms: { sales_invoice: 'edit', payment: 'edit' } });
+        const requester = await createCapUser(tx, [], { perms: { sales_invoice: 'edit' } });
+        await fn(tx, w, { clerk, canceller, requester });
       } finally {
         vi.useRealTimers();
         state.tx = null;
@@ -231,6 +239,8 @@ d('receivable adjustments: close small remainder (PR-8.P8)', () => {
       await expectCode({ amount: 5_000 }, 'AR_ADJUSTMENT_AMOUNT_CHANGED');
       await expectCode({ date: day('02-28') }, 'AR_ADJUSTMENT_DATE_RANGE');
       await expectCode({ date: day('07-01') }, 'AR_ADJUSTMENT_DATE_RANGE');
+      // After the invoice (03-01) but before the payment (03-10) that left the remainder.
+      await expectCode({ date: day('03-05') }, 'AR_ADJUSTMENT_DATE_RANGE');
 
       await tx.systemAccountMapping.deleteMany({ where: { role: 'INVENTORY_VARIANCE' } });
       await tx.systemAccountMapping.create({ data: { role: 'INVENTORY_VARIANCE', accountId: w.accounts.rounding.id } });
@@ -242,6 +252,69 @@ d('receivable adjustments: close small remainder (PR-8.P8)', () => {
       await receive(tx, w, { day: day('03-12'), amount: 50_000, partyId: w.customerB.id });
       await expectCode({}, 'AR_ADJUSTMENT_NOTHING_OPEN', settled.id);
       await assertArApClean(tx, [w.customerA.id, w.customerB.id]);
+    });
+  });
+
+  it('dates the close no earlier than the last settlement: the payment day closes, the day before is refused', async () => {
+    await inRollback(async (tx, w, { clerk }) => {
+      const { si } = await paidInvoice(tx, w, 106_500, 100_000);
+      const before = await closeRemainder(clerk, si.id, { date: day('03-09') });
+      expect(before.status).toBe(400);
+      expect(before.body.code).toBe('AR_ADJUSTMENT_DATE_RANGE');
+      expect(await tx.arAdjustment.count({ where: { salesInvoiceId: si.id } })).toBe(0);
+
+      const closed = await closeRemainder(clerk, si.id, { date: day('03-10') });
+      expect(closed.status, JSON.stringify(closed.body)).toBe(201);
+      const adjustment = await tx.arAdjustment.findUniqueOrThrow({ where: { id: closed.body.adjustment.id } });
+      expect(adjustment.date.toISOString().slice(0, 10)).toBe(day('03-10'));
+      await assertArApClean(tx, [w.customerA.id]);
+    });
+  });
+
+  it('a role without approval.bypass queues the close; the approval closes it as the requester', async () => {
+    await inRollback(async (tx, w, { clerk, requester }) => {
+      const { si } = await paidInvoice(tx, w, 100_000, 93_500);
+      const queued = await closeRemainder(requester, si.id, { reason: 'selisih transfer' });
+      expect(queued.status, JSON.stringify(queued.body)).toBe(202);
+      expect(queued.body.pendingApproval).toBe(true);
+      expect(await tx.arAdjustment.count({ where: { salesInvoiceId: si.id } })).toBe(0);
+      expect(await invoiceRow(tx, si.id)).toMatchObject({ status: 'PartiallyPaid' });
+      const request = await tx.approvalRequest.findFirstOrThrow({
+        where: { documentType: 'SalesInvoiceCloseRemainder', documentId: si.id, status: 'Pending' },
+      });
+      expect(request).toMatchObject({ requestedBy: requester.userId, documentNumber: si.invoiceNumber });
+      expect(Number(request.amount)).toBe(6_500);
+      expect(request.payload).toMatchObject({ amount: '6500.00', reason: 'selisih transfer' });
+
+      // One Pending request per invoice; a request bound to fail never enters the queue.
+      expect((await closeRemainder(requester, si.id)).status).toBe(409);
+      const refused = await closeRemainder(requester, si.id, { date: day('03-05') });
+      expect(refused.status).toBe(400);
+      expect(refused.body.code).toBe('AR_ADJUSTMENT_DATE_RANGE');
+
+      const decided = await decideApproval({ requestId: request.id, action: 'approve', actorUserId: clerk.userId });
+      expect(decided, JSON.stringify(decided)).toMatchObject({ ok: true, status: 'Approved', docNumber: si.invoiceNumber });
+      const adjustment = await tx.arAdjustment.findFirstOrThrow({ where: { salesInvoiceId: si.id } });
+      expect(adjustment).toMatchObject({ status: 'Submitted', createdBy: requester.userId, reason: 'selisih transfer' });
+      expect(adjustment.amount.toString()).toBe('6500');
+      expect(await invoiceRow(tx, si.id)).toMatchObject({ status: 'Paid' });
+      await assertArApClean(tx, [w.customerA.id]);
+    });
+  });
+
+  it('the approval is refused while a payment moved the outstanding; the request stays Pending', async () => {
+    await inRollback(async (tx, w, { clerk, requester }) => {
+      const { si } = await paidInvoice(tx, w, 100_000, 93_500);
+      expect((await closeRemainder(requester, si.id)).status).toBe(202);
+      const request = await tx.approvalRequest.findFirstOrThrow({ where: { documentType: 'SalesInvoiceCloseRemainder', documentId: si.id } });
+      await receive(tx, w, { day: day('03-20'), amount: 1_000 });
+      expect((await invoiceRow(tx, si.id)).outstanding.toString()).toBe('5500');
+
+      const decided = await decideApproval({ requestId: request.id, action: 'approve', actorUserId: clerk.userId });
+      expect(decided).toMatchObject({ ok: false, code: 'AR_ADJUSTMENT_AMOUNT_CHANGED' });
+      expect((await tx.approvalRequest.findUniqueOrThrow({ where: { id: request.id } })).status).toBe('Pending');
+      expect(await tx.arAdjustment.count({ where: { salesInvoiceId: si.id } })).toBe(0);
+      await assertArApClean(tx, [w.customerA.id]);
     });
   });
 
