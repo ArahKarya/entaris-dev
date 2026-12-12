@@ -196,6 +196,9 @@ export const SYSTEM_MESSAGES: MessageDictionary = {
   "Pihak tidak ditemukan.": "Party not found.",
   "Data pihak tidak ditemukan.": "Party data not found.",
   "Gagal mengupdate data pihak.": "Failed to update the party.",
+  // payment allocation (E5-R5/E4-R9): open invoices of a party (E4-R13, routes/parties.ts, services/openInvoices.ts)
+  "Parameter side harus sales atau purchase.": "The side parameter must be sales or purchase.",
+  "Gagal mengambil daftar Invoice terbuka.": "Failed to load the open Invoices.",
   // party sides (E2-R13): party type change guard (services/ledger/partySides.ts, PR-5.10); side and hold names translate inside the pattern.
   "Tipe mitra tidak bisa diubah menjadi {0}: sisi {1} masih punya {2}. Selesaikan atau pindahkan lewat dokumen atau jurnal dulu.": "The partner type cannot be changed to {0}: the {1} side still has {2}. Settle it or move it with a document or a journal first.",
   "Piutang": "Receivable",
