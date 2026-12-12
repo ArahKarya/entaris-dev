@@ -92,6 +92,10 @@ export interface DraftRow {
   needsReview: boolean;
   reason: string | null;
   isDuplicate: boolean;
+  /** JV / Payment numbers of a matching ledger entry (E7-R8); posting needs a confirmation for them. */
+  duplicateRef: string | null;
+  duplicateAckAt: string | null;
+  duplicateAckByName: string | null;
   skip: boolean;
   userEdited: boolean;
   journalEntryId: string | null;
@@ -129,6 +133,7 @@ export interface DraftDetail {
   totals: { masuk: number; keluar: number; rowCount: number; activeCount: number };
   needsReviewCount: number;
   duplicateCount: number;
+  ledgerDuplicateCount: number;
   balance: BalanceCheck;
 }
 
@@ -255,6 +260,10 @@ export function liveBalance(opening: number | null, closing: number | null, tota
 
 /** Rows still to be posted (not skipped, no journal yet). */
 export const pendingRows = (rows: readonly DraftRow[]): DraftRow[] => rows.filter((r) => !r.skip && !r.journalEntryId);
+
+/** A row to post that matches the ledger and has no confirmation yet: posting refuses it (E7-R8). */
+export const awaitsLedgerAck = (row: Pick<DraftRow, 'duplicateRef' | 'duplicateAckAt' | 'skip' | 'journalEntryId'>): boolean =>
+  !!row.duplicateRef && !row.duplicateAckAt && !row.skip && !row.journalEntryId;
 
 /** Server error body → readable lines (rowErrors when present). */
 export function errorLines(err: unknown, fallback: string): string[] {

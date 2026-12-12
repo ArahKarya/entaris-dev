@@ -19,11 +19,12 @@ import { Switch } from '@/components/ui/switch';
 import { ComboboxFilter, ConfirmDialog, DateInput, EmptyState, Field, LoadingState, PageHeader, StatCard, StatusBadge, type ComboboxOption } from '@/components/shared';
 import { ComboField } from '@/components/fixed-assets/ComboField';
 import { MoneyInput } from '@/components/payment-requests/MoneyInput';
-import { ReviewTable } from '@/components/cash-book/ReviewTable';
+import { ReviewTable, type LedgerAckProps } from '@/components/cash-book/ReviewTable';
 import { SourceChip } from '@/components/cash-book/SourceChip';
 import {
   CB_ACCOUNT_RULE,
   CB_ENDPOINT,
+  awaitsLedgerAck,
   counterAccountOptions,
   errorLines,
   isEditableStatus,
@@ -123,6 +124,7 @@ export const CashBookDraftReview = () => {
   const balance = useMemo(() => liveBalance(opening, closing, totals), [opening, closing, totals]);
   const reviewCount = useMemo(() => pendingRows(rows).filter((r) => r.needsReview).length, [rows]);
   const duplicateCount = useMemo(() => pendingRows(rows).filter((r) => r.isDuplicate).length, [rows]);
+  const ledgerCount = useMemo(() => rows.filter(awaitsLedgerAck).length, [rows]);
   const toPost = useMemo(() => pendingRows(rows), [rows]);
   const postTotals = useMemo(() => liveTotals(toPost), [toPost]);
 
@@ -186,6 +188,22 @@ export const CashBookDraftReview = () => {
     },
   });
 
+  // "Bukan duplikat" (E7-R8): the server recomputes the match and stores the confirmation for it.
+  const ack = useMutation({
+    mutationFn: async (rowId: string) => (await api.post<{ idx: number }>(`${CB_ENDPOINT}/${id}/rows/${rowId}/ack-duplicate`)).data,
+    onSuccess: async (res) => {
+      await refresh();
+      toast.success(t('cashBookDraftReview.toast.ackDone', { n: res.idx }));
+    },
+    onError: (err) => toast.error(errorLines(err, t('cashBookDraftReview.toast.ackFailed'))[0]),
+  });
+  const ackRow = ack.mutate;
+  // Unsaved edits may change the day, amount or side the match is about, so they are saved first.
+  const ledgerAck = useMemo<LedgerAckProps>(
+    () => ({ onAck: dirty ? null : ackRow, busyId: ack.isPending ? ack.variables ?? null : null }),
+    [dirty, ackRow, ack.isPending, ack.variables],
+  );
+
   const discard = useMutation({
     mutationFn: async () => api.post(`${CB_ENDPOINT}/${id}/discard`),
     onSuccess: async () => {
@@ -227,6 +245,7 @@ export const CashBookDraftReview = () => {
   const postWarnings: string[] = [];
   if (reviewCount > 0) postWarnings.push(t('cashBookDraftReview.warnings.review', { count: reviewCount }));
   if (duplicateCount > 0) postWarnings.push(t('cashBookDraftReview.warnings.duplicate', { count: duplicateCount }));
+  if (ledgerCount > 0) postWarnings.push(t('cashBookDraftReview.warnings.ledgerDuplicate', { count: ledgerCount }));
   if (balance.checked && !balance.ok) postWarnings.push(t('cashBookDraftReview.warnings.balance', { amount: rupiah(balance.difference ?? 0) }));
   const cashLabel = draft.cashAccount ? `${draft.cashAccount.accountNumber} ${draft.cashAccount.name}` : '—';
 
@@ -400,6 +419,7 @@ export const CashBookDraftReview = () => {
         onSelect={onSelect}
         onSelectAll={onSelectAll}
         onEdit={onEdit}
+        ledgerAck={ledgerAck}
       />
 
       {editable && (

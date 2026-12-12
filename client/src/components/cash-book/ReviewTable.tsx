@@ -2,12 +2,14 @@
  * Editable review table of a Draft Buku Kas. Rows arrive with the user's pending edits
  * already applied (see cash-book.withEdit); every change goes up through onEdit. The table
  * sits in a focusable scroll region so it stays usable at 390px. "Ragu" (doubtful) and
- * "Duplikat?" are text + icon markers, never colour alone; the reason is expandable.
+ * "Duplikat?" are text + icon markers, never colour alone; the reason is expandable. A row that
+ * matches the general ledger (E7-R8) names the JV / Payment and offers "Bukan duplikat", which posting needs.
  */
 import { memo, useCallback, useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
-import { AlertTriangle, ChevronDown, ChevronRight, Copy } from 'lucide-react';
+import { AlertTriangle, BookCheck, ChevronDown, ChevronRight, Copy } from 'lucide-react';
+import { Button } from '@/components/ui/button';
 import { ComboboxFilter, type ComboboxOption } from '@/components/shared';
 import { Checkbox } from '@/components/ui/checkbox';
 import { Input } from '@/components/ui/input';
@@ -15,7 +17,13 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@
 import { formatNumber } from '@/lib/format';
 import { cn } from '@/lib/utils';
 import { MoneyInput } from '@/components/payment-requests/MoneyInput';
-import { TXN_LABEL, confidencePercent, isAdvanceType, rowAccountOptions, typesFor, type DraftRow, type RowEdit, type TxnType } from './cash-book';
+import { TXN_LABEL, awaitsLedgerAck, confidencePercent, isAdvanceType, rowAccountOptions, typesFor, type DraftRow, type RowEdit, type TxnType } from './cash-book';
+
+/** "Bukan duplikat" for ledger matches: `onAck` is null while there are unsaved edits; `busyId` is the row being confirmed. */
+export interface LedgerAckProps {
+  onAck: ((rowId: string) => void) | null;
+  busyId: string | null;
+}
 
 interface TableProps {
   rows: readonly DraftRow[];
@@ -28,6 +36,7 @@ interface TableProps {
   onSelect: (id: string, checked: boolean) => void;
   onSelectAll: (checked: boolean) => void;
   onEdit: (id: string, change: RowEdit) => void;
+  ledgerAck: LedgerAckProps;
 }
 
 interface RowProps {
@@ -40,11 +49,48 @@ interface RowProps {
   onSelect: (id: string, checked: boolean) => void;
   onToggle: (id: string) => void;
   onEdit: (id: string, change: RowEdit) => void;
+  ledgerAck: LedgerAckProps;
 }
 
 const TH = 'px-2 py-2 text-left font-medium whitespace-nowrap';
 
-const ReviewRow = memo(function ReviewRow({ row, editable, options, optionsReady, selected, expanded, onSelect, onToggle, onEdit }: RowProps) {
+function LedgerDuplicate({ row, canEdit, ledgerAck }: { row: DraftRow; canEdit: boolean; ledgerAck: LedgerAckProps }) {
+  const { t } = useTranslation('finance');
+  if (!row.duplicateRef || row.journalEntryId) return null;
+  const ref = row.duplicateRef;
+  if (row.duplicateAckAt) {
+    return (
+      <span className="inline-flex items-center gap-1 rounded-sm bg-muted px-1.5 py-0.5 font-medium text-muted-foreground">
+        <BookCheck className="size-3" aria-hidden />
+        <span className="num">{ref}</span>: {t('reviewTable.ledgerDuplicate.confirmed', { name: row.duplicateAckByName ?? '—' })}
+      </span>
+    );
+  }
+  return (
+    <>
+      <span className="inline-flex items-center gap-1 rounded-sm bg-danger-subtle px-1.5 py-0.5 font-medium text-danger-text">
+        <AlertTriangle className="size-3" aria-hidden />
+        {t('reviewTable.ledgerDuplicate.badge', { ref })}
+      </span>
+      {canEdit && awaitsLedgerAck(row) && (
+        <Button
+          type="button"
+          size="sm"
+          variant="outline"
+          className="h-6 px-2 text-xs"
+          aria-label={t('reviewTable.ledgerDuplicate.confirmLabel', { n: row.idx, ref })}
+          title={ledgerAck.onAck ? undefined : t('reviewTable.ledgerDuplicate.saveFirst')}
+          disabled={!ledgerAck.onAck || ledgerAck.busyId !== null}
+          onClick={() => ledgerAck.onAck?.(row.id)}
+        >
+          {t('reviewTable.ledgerDuplicate.confirm')}
+        </Button>
+      )}
+    </>
+  );
+}
+
+const ReviewRow = memo(function ReviewRow({ row, editable, options, optionsReady, selected, expanded, onSelect, onToggle, onEdit, ledgerAck }: RowProps) {
   const { t } = useTranslation('finance');
   const locked = !!row.journalEntryId;
   const canEdit = editable && !locked;
@@ -94,6 +140,7 @@ const ReviewRow = memo(function ReviewRow({ row, editable, options, optionsReady
                 {t('reviewTable.duplicate')}
               </span>
             )}
+            <LedgerDuplicate row={row} canEdit={canEdit} ledgerAck={ledgerAck} />
             {locked && row.journalNumber && (
               <Link to={`/gl?q=${encodeURIComponent(row.journalNumber)}`} className="num font-medium text-primary underline-offset-2 hover:underline">
                 {row.journalNumber}
@@ -184,7 +231,7 @@ const ReviewRow = memo(function ReviewRow({ row, editable, options, optionsReady
   );
 });
 
-export function ReviewTable({ rows, editable, options, optionsReady, selected, allSelected, onSelect, onSelectAll, onEdit }: TableProps) {
+export function ReviewTable({ rows, editable, options, optionsReady, selected, allSelected, onSelect, onSelectAll, onEdit, ledgerAck }: TableProps) {
   const { t } = useTranslation('finance');
   const [expanded, setExpanded] = useState<ReadonlySet<string>>(new Set());
   const toggle = useCallback((id: string) => {
@@ -231,6 +278,7 @@ export function ReviewTable({ rows, editable, options, optionsReady, selected, a
               onSelect={onSelect}
               onToggle={toggle}
               onEdit={onEdit}
+              ledgerAck={ledgerAck}
             />
           ))}
           {rows.length === 0 && (

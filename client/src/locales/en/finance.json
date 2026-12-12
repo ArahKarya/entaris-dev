@@ -205,7 +205,9 @@
       "partiallyPosted_one": "{{count, number}} journal created; {{failed}} rows not posted yet.",
       "partiallyPosted_other": "{{count, number}} journals created; {{failed}} rows not posted yet.",
       "bulkApplied_one": "Account applied to {{count}} row. Save your changes to keep it.",
-      "bulkApplied_other": "Account applied to {{count}} rows. Save your changes to keep it."
+      "bulkApplied_other": "Account applied to {{count}} rows. Save your changes to keep it.",
+      "ackDone": "Row {{n}} confirmed as not a duplicate.",
+      "ackFailed": "Could not confirm the row."
     },
     "rowProblem": "Row {{n}}: {{error}}",
     "loading": "Loading cash book draft…",
@@ -220,7 +222,9 @@
       "review_one": "{{count, number}} row is still marked Unsure / needs review.",
       "review_other": "{{count, number}} rows are still marked Unsure / need review.",
       "duplicate_one": "{{count, number}} row is marked as a possible duplicate.",
-      "duplicate_other": "{{count, number}} rows are marked as possible duplicates."
+      "duplicate_other": "{{count, number}} rows are marked as possible duplicates.",
+      "ledgerDuplicate_one": "{{count, number}} row may already be in the general ledger and is not confirmed; it is refused on posting.",
+      "ledgerDuplicate_other": "{{count, number}} rows may already be in the general ledger and are not confirmed; they are refused on posting."
     },
     "title": "Draft {{number}}",
     "subtitle": "{{title}} · page {{date}} · cash {{cash}}",
@@ -2210,7 +2214,14 @@
       "confidence": "Confidence",
       "skip": "Skip"
     },
-    "noRows": "No rows match the filter."
+    "noRows": "No rows match the filter.",
+    "ledgerDuplicate": {
+      "badge": "Already in the ledger? {{ref}}",
+      "confirm": "Not a duplicate",
+      "confirmLabel": "Confirm row {{n}} is not transaction {{ref}}",
+      "confirmed": "Confirmed not a duplicate ({{name}})",
+      "saveFirst": "Save your changes before confirming."
+    }
   },
   "settleGuaranteeModal": {
     "saved": "Guarantee settlement saved.",
