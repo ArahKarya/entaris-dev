@@ -3,13 +3,13 @@ import { Prisma } from '@prisma/client';
 import Decimal from 'decimal.js';
 import { prisma } from '../lib/prisma';
 import { AuthRequest, requireCap } from '../middleware/auth';
-import { updateAccountBalance, recalcPartyOutstanding } from '../utils/accountBalance';
+import { updateAccountBalance } from '../utils/accountBalance';
 import { generateDocumentNumber } from '../utils/documentNumber';
 import { getOpenFiscalYear } from '../utils/fiscalYear';
 import { validateBody } from '../utils/validate';
 import { ApplyVendorDepositSchema, CancelReasonSchema, RefundVendorDepositSchema } from '../utils/schemas';
 import { BusinessError, handleRouteError } from '../utils/errors';
-import { applyDepositInTx, cancelApplicationInTx, depositRemaining } from '../services/depositSettlement';
+import { applyDepositInTx, cancelApplicationInTx, depositRemaining, offsetDepositInTx } from '../services/depositSettlement';
 import { businessToday } from '../utils/businessDate';
 import { cancelTrail } from '../utils/cancelClaim';
 import { systemAccounts } from '../services/systemAccounts';
@@ -236,9 +236,9 @@ router.post('/apply/:id/cancel', requireCap('doc.cancel'), async (req: AuthReque
   }
 });
 
-// POST /api/vendor-deposits/:id/refund — selesaikan sisa uang muka via
-// offset hutang (FIFO ke purchase invoice terlama) dan/atau refund kas dari
-// vendor (vendor mengembalikan DP ke rekening kita).
+// POST /api/vendor-deposits/:id/refund — selesaikan sisa uang muka via offset hutang
+// (services/depositSettlement.ts: bertanggal, ke Invoice yang dipilih atau FIFO) dan/atau refund kas
+// dari vendor (vendor mengembalikan DP ke rekening kita).
 router.post('/:id/refund', async (req: AuthRequest, res) => {
   const body = validateBody(RefundVendorDepositSchema, req.body, res);
   if (!body) return;
@@ -268,104 +268,25 @@ router.post('/:id/refund', async (req: AuthRequest, res) => {
         throw new BusinessError(`Total ${totalReq.toFixed(2)} melebihi sisa uang muka ${remaining.toFixed(2)}.`);
       }
 
-      const parsedDate = new Date(body.date);
-      if (isNaN(parsedDate.getTime())) throw new BusinessError('Format tanggal tidak valid.');
-      const fiscalYear = await getOpenFiscalYear(tx, parsedDate);
-
-      const depositAccount = await systemAccounts.getAccount('VENDOR_DEPOSIT');
-      const apAccount = await systemAccounts.getAccount('AP');
-
-      const createdApplications: string[] = [];
+      // Offset against payables: deposit (0) -> the chosen or open PIs in id order (1a) -> accounts,
+      // dated body.date (step 8 §2.2, §2.5).
+      const applications = offsetReq.gt(0) || body.allocations?.length
+        ? await offsetDepositInTx(tx, {
+          side: 'VENDOR',
+          depositId,
+          date: body.date,
+          amount: offsetReq,
+          allocations: body.allocations,
+          userId: req.user!.userId,
+        })
+        : [];
       let cashJournalId: string | null = null;
-
-      // Offset against payables (FIFO, oldest first).
-      if (offsetReq.gt(0)) {
-        await tx.$queryRaw`SELECT id FROM purchase_invoices WHERE party_id = ${deposit.partyId} AND status IN ('Submitted','PartiallyPaid','Overdue') FOR UPDATE`;
-
-        const invoices = await tx.purchaseInvoice.findMany({
-          where: {
-            partyId: deposit.partyId,
-            status: { in: ['Submitted', 'PartiallyPaid', 'Overdue'] },
-          },
-          orderBy: { date: 'asc' },
-        });
-
-        let remainingOffset = offsetReq;
-        for (const inv of invoices) {
-          if (remainingOffset.lte(0)) break;
-          const invOut = new Decimal(inv.outstanding.toString());
-          if (invOut.lte(0)) continue;
-          const apply = Decimal.min(invOut, remainingOffset);
-          const applyNum = apply.toNumber();
-
-          const jvNumber = await generateDocumentNumber(tx, 'JV', parsedDate, fiscalYear.id);
-          const je = await tx.journalEntry.create({
-            data: {
-              entryNumber: jvNumber,
-              date: parsedDate,
-              narration: `Offset UM Vendor: ${deposit.paymentNumber} → ${inv.invoiceNumber}`,
-              status: 'Submitted',
-              fiscalYearId: fiscalYear.id,
-              createdBy: req.user!.userId,
-              submittedAt: new Date(),
-              sourceType: 'DEPOSIT_OFFSET',
-              items: {
-                create: [
-                  { accountId: apAccount.id, partyId: deposit.partyId, debit: applyNum, credit: 0, description: `Offset hutang: ${inv.invoiceNumber}` },
-                  { accountId: depositAccount.id, partyId: deposit.partyId, debit: 0, credit: applyNum, description: `Offset UM Vendor: ${deposit.paymentNumber}` },
-                ],
-              },
-            },
-          });
-
-          await tx.accountingLedgerEntry.createMany({
-            data: [
-              { date: parsedDate, accountId: apAccount.id, partyId: deposit.partyId, debit: applyNum, credit: 0, referenceType: 'JournalEntry', referenceId: je.id, description: `Offset hutang: ${inv.invoiceNumber}`, fiscalYearId: fiscalYear.id },
-              { date: parsedDate, accountId: depositAccount.id, partyId: deposit.partyId, debit: 0, credit: applyNum, referenceType: 'JournalEntry', referenceId: je.id, description: `Offset UM Vendor: ${deposit.paymentNumber}`, fiscalYearId: fiscalYear.id },
-            ],
-          });
-
-          await updateAccountBalance(tx, apAccount.id, applyNum, 0);
-          await updateAccountBalance(tx, depositAccount.id, 0, applyNum);
-
-          const newOut = invOut.minus(apply);
-          await tx.purchaseInvoice.update({
-            where: { id: inv.id },
-            data: {
-              outstanding: newOut.toNumber(),
-              status: newOut.lte(new Decimal('0.01')) ? 'Paid' : 'PartiallyPaid',
-            },
-          });
-
-          const app = await tx.vendorDepositApplication.create({
-            data: {
-              depositPaymentId: deposit.id,
-              purchaseInvoiceId: inv.id,
-              appliedAmount: applyNum,
-              journalEntryId: je.id,
-              createdBy: req.user!.userId,
-            },
-          });
-          createdApplications.push(app.id);
-
-          await tx.party.update({
-            where: { id: deposit.partyId },
-            data: { depositBalance: { decrement: applyNum } },
-          });
-
-          remainingOffset = remainingOffset.minus(apply);
-        }
-
-        if (remainingOffset.gt(new Decimal('0.01'))) {
-          throw new BusinessError(
-            `Hutang supplier tidak cukup untuk offset. Sisa offset yang tidak teralokasi: Rp ${remainingOffset.toFixed(2)}.`,
-          );
-        }
-        await recalcPartyOutstanding(tx, deposit.partyId);
-      }
 
       // Vendor mengembalikan kas DP ke rekening kita: DR Bank/Kas / CR Uang Muka Pembelian.
       if (cashReq.gt(0)) {
+        const parsedDate = new Date(body.date);
+        const fiscalYear = await getOpenFiscalYear(tx, parsedDate);
+        const depositAccount = await systemAccounts.getAccount('VENDOR_DEPOSIT');
         const cashAccount = await tx.account.findUnique({ where: { id: body.cashAccountId! } });
         if (!cashAccount) throw new BusinessError('Akun kas/bank tidak ditemukan.');
         const isCash = await systemAccounts.isCashAccount(cashAccount.accountNumber);
@@ -419,7 +340,7 @@ router.post('/:id/refund', async (req: AuthRequest, res) => {
         message: 'Uang muka supplier diselesaikan.',
         offsetApplied: offsetReq.toNumber(),
         cashRefunded: cashReq.toNumber(),
-        applications: createdApplications,
+        applications: applications.map((a) => a.id),
         cashJournalId,
       };
     }, { timeout: 20000 });

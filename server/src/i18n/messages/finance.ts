@@ -134,6 +134,11 @@ export const FINANCE_MESSAGES: MessageDictionary = {
   "Tanggal aplikasi {0} sebelum tanggal Uang Muka {1} ({2}).": "Application date {0} is before the date of deposit {1} ({2}).",
   "Tanggal aplikasi {0} sebelum tanggal Invoice {1} ({2}).": "Application date {0} is before the date of Invoice {1} ({2}).",
   "Tanggal aplikasi {0} melewati hari ini ({1}).": "Application date {0} is after today ({1}).",
+  // deposit settlement (E5-R6/R7, E4-R7/R8): a deposit offset settles the chosen Invoices (services/depositSettlement.ts)
+  "Invoice {0} dipilih lebih dari sekali.": "Invoice {0} is chosen more than once.",
+  "Invoice {0} tidak terbuka untuk offset.": "Invoice {0} is not open for an offset.",
+  "Sisa outstanding Invoice {0} hanya Rp {1}.": "Invoice {0} has only Rp {1} outstanding.",
+  "Jumlah per Invoice Rp {0} tidak sama dengan jumlah offset Rp {1}.": "The amounts per Invoice, Rp {0}, do not equal the offset amount Rp {1}.",
   "Gagal membatalkan pembayaran.": "Failed to cancel the payment.",
   "Gagal mengambil data uang jaminan.": "Failed to load guarantee deposits.",
   "Gagal menghitung ringkasan uang jaminan.": "Failed to compute the guarantee deposit summary.",

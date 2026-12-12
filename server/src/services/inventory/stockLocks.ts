@@ -54,12 +54,10 @@
  *   target source payment (0) -> AR + SI in id order, or PI in id order -> number -> accounts.
  * - Deposit apply: deposit (0) -> AR -> SI (Customer), or PI (1a) (Supplier) -> JV number -> accounts
  *   (services/depositSettlement.ts).
- * - Deposit offset: the Customer offset takes deposit (0) -> AR -> every open SI of the Customer in
- *   id order -> accounts (routes/customerDeposits.ts, since PR-8.D1b, so it never meets the apply the
- *   other way round); not yet (PR-8.D2): the Supplier offset locks open PIs without ORDER BY, and
- *   neither is dated or a service yet; target deposit (0) -> AR -> SI in id order, or PI
- *   in id order (1a) -> number -> accounts, a FIFO offset locking every open invoice of the party
- *   dated on or before the offset first.
+ * - Deposit offset: deposit (0) -> AR -> SI in id order (Customer), or PI in id order (1a)
+ *   (Supplier) -> JV numbers -> accounts (services/depositSettlement.ts offsetDepositInTx, PR-8.D2).
+ *   An offset to chosen invoices locks those; a FIFO offset locks every open invoice of the party
+ *   dated on or before the offset before it reads and picks any, so its choice is never stale.
  * - Deposit apply / offset cancel: deposit (0) -> AR -> SI (Customer), or PI (1a) (Supplier) ->
  *   application claim -> journal void (services/depositSettlement.ts).
  * - Deposit refund and its cancel: not yet (PR-8.D3a, refund as a Payment); target deposit (0) ->

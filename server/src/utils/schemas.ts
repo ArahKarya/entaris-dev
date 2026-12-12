@@ -424,13 +424,23 @@ export const ApplyCustomerDepositSchema = z.object({
   date: DepositApplyDateSchema.optional(),
 });
 
+// Invoices a deposit offset settles, each with its amount (they must add up to offsetAmount);
+// absent = FIFO over the party's open invoices dated on or before the offset (services/depositSettlement.ts).
+const DepositOffsetAllocationsSchema = z
+  .array(z.object({
+    invoiceId: z.string().uuid('ID invoice harus UUID yang valid.'),
+    amount: z.coerce.number().positive('Jumlah harus lebih dari 0.'),
+  }))
+  .optional();
+
 // Customer Deposit Refund / Offset
-// Settles the remaining deposit by offsetting receivables (FIFO, oldest invoice
-// first) and/or a cash refund; at least one of offsetAmount / cashAmount > 0.
+// Settles the remaining deposit by offsetting receivables (dated; the chosen invoices, or FIFO by due
+// date) and/or a cash refund; at least one of offsetAmount / cashAmount > 0.
 export const RefundCustomerDepositSchema = z
   .object({
-    date: z.string().min(1, 'Tanggal wajib diisi.'),
+    date: DepositApplyDateSchema,
     offsetAmount: z.coerce.number().min(0).default(0),
+    allocations: DepositOffsetAllocationsSchema,
     cashAmount: z.coerce.number().min(0).default(0),
     cashAccountId: z.string().uuid().optional().nullable(),
     notes: z.string().optional().nullable(),
@@ -444,12 +454,13 @@ export const RefundCustomerDepositSchema = z
   });
 
 // Vendor Deposit Refund / Offset
-// Settles the remaining deposit by offsetting payables (FIFO, oldest purchase
-// invoice first) and/or a cash refund.
+// Settles the remaining deposit by offsetting payables (dated; the chosen purchase invoices, or FIFO
+// by due date) and/or a cash refund.
 export const RefundVendorDepositSchema = z
   .object({
-    date: z.string().min(1, 'Tanggal wajib diisi.'),
+    date: DepositApplyDateSchema,
     offsetAmount: z.coerce.number().min(0).default(0),
+    allocations: DepositOffsetAllocationsSchema,
     cashAmount: z.coerce.number().min(0).default(0),
     cashAccountId: z.string().uuid().optional().nullable(),
     notes: z.string().optional().nullable(),
