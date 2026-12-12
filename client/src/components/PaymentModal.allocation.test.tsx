@@ -1,0 +1,162 @@
+// PR-8.P7 (E4-R9 / E4-R10 / E5-R5): the payment form proposes allocations oldest first, lets the
+// user change them, always sends the full `allocations` list with an `overpayment` mode, and offers
+// "make it a deposit" for a rest that no Invoice or opening balance takes (decision #12).
+import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import i18n from '@/i18n';
+
+const { get, post } = vi.hoisted(() => ({ get: vi.fn(), post: vi.fn() }));
+vi.mock('../lib/api', () => ({ default: { get, post } }));
+
+// Native selects instead of the Radix/cmdk picker, labelled by their placeholder.
+vi.mock('./purchase-cash/OptionPicker', () => ({
+  OptionPicker: ({ value, onChange, options, placeholder }: any) => (
+    <select aria-label={placeholder} value={value} onChange={(e) => onChange(e.target.value)}>
+      <option value="">-</option>
+      {options.map((o: any) => <option key={o.value} value={o.value}>{o.label}</option>)}
+    </select>
+  ),
+}));
+
+// The attachment section after saving reads its own endpoints; not under test here.
+vi.mock('./AttachmentPreview', () => ({ default: () => null }));
+vi.mock('./AttachmentUpload', () => ({ default: () => null }));
+
+// Dated well before today, so the form's default date (today) may settle both.
+const OPEN = [
+  { id: 'inv-a', invoiceNumber: 'INV-A', date: '2020-01-01', outstanding: '5000000' },
+  { id: 'inv-b', invoiceNumber: 'INV-B', date: '2020-01-03', outstanding: '5000000' },
+];
+const customer = { id: 'c1', name: 'PT Pelanggan Setia', partyType: 'Customer', receivableOutstanding: 10_000_000, payableOutstanding: 10_000_000 };
+const CASH = { id: 'acc-bank', accountNumber: '1.1.2', name: 'Bank', accountType: 'ASSET', isGroup: false, isActive: true };
+
+vi.mock('@/hooks/usePartyPicker', () => ({
+  usePartyPicker: ({ selectedId }: { selectedId?: string | null }) => ({
+    pickerProps: { options: [{ value: customer.id, label: customer.name }], onSearchChange: () => {}, loading: false },
+    options: [],
+    parties: [customer],
+    selectedParty: selectedId === customer.id ? customer : null,
+    total: 1,
+    isLoading: false,
+  }),
+}));
+
+import PaymentModal from './PaymentModal';
+
+const tf = i18n.getFixedT(null, 'finance') as unknown as (key: string, opts?: Record<string, unknown>) => string;
+
+let openInvoices = OPEN;
+
+beforeEach(() => {
+  openInvoices = OPEN;
+  get.mockReset();
+  post.mockReset();
+  get.mockImplementation(async (url: string) => {
+    if (url === `/parties/${customer.id}/open-invoices`) return { data: { data: openInvoices, total: openInvoices.length } };
+    if (url === '/coa/flat') return { data: { data: [CASH] } };
+    return { data: { data: [] } };
+  });
+  post.mockResolvedValue({ data: { id: 'pay-1', depositCredit: null } });
+});
+
+async function openForm(type: 'Receive' | 'Pay', amount: number) {
+  const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  render(<QueryClientProvider client={qc}><PaymentModal isOpen onClose={vi.fn()} defaultType={type} /></QueryClientProvider>);
+  fireEvent.change(screen.getByLabelText(tf('paymentModal.choose')), { target: { value: customer.id } });
+  await screen.findByRole('region', { name: tf('paymentModal.openInvoicesList') });
+  await waitFor(() => expect(screen.getByRole('option', { name: /1\.1\.2/ })).toBeTruthy());
+  fireEvent.change(screen.getByLabelText(tf('paymentModal.chooseAccount')), { target: { value: CASH.id } });
+  fireEvent.change(screen.getByLabelText(tf('paymentModal.amount')), { target: { value: String(amount) } });
+}
+
+const saveButton = () => screen.getByRole('button', { name: tf('paymentModal.save') });
+const amountInput = (n: string) => screen.getByLabelText(tf('paymentModal.allocation.rowAmount', { number: n })) as HTMLInputElement;
+
+describe('PaymentModal allocation picker', () => {
+  it('proposes oldest first and sends the full list with overpayment "reject"', async () => {
+    await openForm('Receive', 7_000_000);
+    expect(amountInput('INV-A').value).toBe('5000000');
+    expect(amountInput('INV-B').value).toBe('2000000');
+
+    fireEvent.click(saveButton());
+    await waitFor(() => expect(post).toHaveBeenCalledTimes(1));
+    expect(post).toHaveBeenCalledWith('/payments', expect.objectContaining({
+      paymentType: 'Receive',
+      amount: 7_000_000,
+      allocations: [{ invoiceId: 'inv-a', amount: 5_000_000 }, { invoiceId: 'inv-b', amount: 2_000_000 }],
+      overpayment: 'reject',
+    }));
+  });
+
+  it('INV-B only: the rest shows the mode choice, blocks saving until "make it a deposit", then sends allocations + overpayment', async () => {
+    await openForm('Receive', 10_000_000);
+    expect(screen.queryByRole('radio')).toBeNull();
+
+    fireEvent.click(screen.getByRole('checkbox', { name: tf('paymentModal.allocation.rowSelect', { number: 'INV-A' }) }));
+    expect(amountInput('INV-A').value).toBe('');
+    expect(amountInput('INV-B').value).toBe('5000000');
+
+    const deposit = screen.getByRole('radio', { name: new RegExp(tf('paymentModal.overpayment.depositCustomer').replace(/[()]/g, '\\$&')) });
+    const choice = screen.getByRole('group', { name: tf('paymentModal.overpayment.legend') });
+    expect(within(choice).getAllByText(/5\.000\.000/).length).toBeGreaterThan(0);
+    expect((saveButton() as HTMLButtonElement).disabled).toBe(true);
+
+    fireEvent.click(deposit);
+    expect((saveButton() as HTMLButtonElement).disabled).toBe(false);
+    fireEvent.click(saveButton());
+    await waitFor(() => expect(post).toHaveBeenCalledTimes(1));
+    const body = post.mock.calls[0][1];
+    expect(body.allocations).toEqual([{ invoiceId: 'inv-b', amount: 5_000_000 }]);
+    expect(body.overpayment).toBe('deposit');
+  });
+
+  it('a typed amount above the outstanding blocks saving', async () => {
+    await openForm('Pay', 5_000_000);
+    fireEvent.change(amountInput('INV-A'), { target: { value: '6000000' } });
+    expect(screen.getByText(tf('paymentModal.allocation.rowInvalid'))).toBeTruthy();
+    expect((saveButton() as HTMLButtonElement).disabled).toBe(true);
+  });
+
+  it('never proposes an Invoice dated after the payment and sends an empty list when nothing is chosen', async () => {
+    openInvoices = [{ id: 'inv-late', invoiceNumber: 'INV-LATE', date: '2999-01-01', outstanding: '5000000' }];
+    await openForm('Pay', 1_000_000);
+    expect(amountInput('INV-LATE').disabled).toBe(true);
+    // 10 jt payable - 5 jt on the Invoice = 5 jt opening, which takes the whole payment.
+    expect(screen.queryByRole('radio')).toBeNull();
+    fireEvent.click(saveButton());
+    await waitFor(() => expect(post).toHaveBeenCalledTimes(1));
+    expect(post.mock.calls[0][1]).toEqual(expect.objectContaining({ allocations: [], overpayment: 'reject' }));
+  });
+
+  it('a PAYMENT_OVERPAYMENT refusal shows the server message and offers the deposit choice', async () => {
+    post.mockRejectedValueOnce({ response: { data: { error: 'Sisa pembayaran Rp 1000000.00 tidak teralokasi.', code: 'PAYMENT_OVERPAYMENT' } } });
+    openInvoices = [{ id: 'inv-a', invoiceNumber: 'INV-A', date: '2020-01-01', outstanding: '5000000' }];
+    await openForm('Receive', 6_000_000);
+    // The form believes the 5 jt opening takes the 1 jt rest.
+    expect(screen.queryByRole('radio')).toBeNull();
+    fireEvent.click(saveButton());
+    expect(await screen.findByText('Sisa pembayaran Rp 1000000.00 tidak teralokasi.')).toBeTruthy();
+    expect(screen.getByText(tf('paymentModal.overpayment.titleServer'))).toBeTruthy();
+
+    post.mockResolvedValueOnce({ data: { id: 'pay-2', depositCredit: { id: 'dep-1', paymentNumber: 'PAY-2020-0002', amount: 1_000_000 } } });
+    fireEvent.click(screen.getByRole('radio', { name: new RegExp(tf('paymentModal.overpayment.depositCustomer').replace(/[()]/g, '\\$&')) }));
+    fireEvent.click(saveButton());
+    await waitFor(() => expect(post).toHaveBeenCalledTimes(2));
+    expect(post.mock.calls[1][1]).toEqual(expect.objectContaining({
+      allocations: [{ invoiceId: 'inv-a', amount: 5_000_000 }],
+      overpayment: 'deposit',
+    }));
+    const done = await screen.findByText(/PAY-2020-0002/);
+    expect(within(done).getByText(/PAY-2020-0002/)).toBeTruthy();
+  });
+
+  it('a stale-list refusal reloads the open Invoices', async () => {
+    post.mockRejectedValueOnce({ response: { data: { error: 'Invoice sudah lunas.', code: 'PAYMENT_ALLOCATION_INVOICE_NOT_OPEN' } } });
+    await openForm('Receive', 5_000_000);
+    const reads = get.mock.calls.filter(([url]) => url === `/parties/${customer.id}/open-invoices`).length;
+    fireEvent.click(saveButton());
+    expect(await screen.findByText(new RegExp(tf('paymentModal.allocation.staleList').slice(0, 30)))).toBeTruthy();
+    await waitFor(() => expect(get.mock.calls.filter(([url]) => url === `/parties/${customer.id}/open-invoices`).length).toBeGreaterThan(reads));
+  });
+});

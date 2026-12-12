@@ -1245,7 +1245,37 @@
     },
     "saved": "Saved",
     "transferProof": "Transfer receipt attachment",
-    "depositRefundSaved": "Deposit refund saved. The supplier deposit balance has been reduced."
+    "depositRefundSaved": "Deposit refund saved. The supplier deposit balance has been reduced.",
+    "allocation": {
+      "section": "Allocation to Invoices",
+      "legend": "Invoices this payment settles",
+      "fifoHint": "Filled in automatically from the oldest Invoice. Change an amount or tick a box to choose yourself.",
+      "manualHint": "Chosen manually. Only the Invoices and amounts in this list are settled.",
+      "refill": "Refill from the oldest Invoice",
+      "rowSelect": "Settle {{number}}",
+      "rowAmount": "Amount for {{number}}",
+      "outstanding": "{{amount}} outstanding",
+      "afterPayment": "dated after the payment",
+      "rowInvalid": "An Invoice amount may not exceed its outstanding, and an Invoice dated after the payment date cannot be settled.",
+      "allocated": "Allocated to Invoices",
+      "toOpeningReceivable": "To receivables without an Invoice",
+      "toOpeningPayable": "To payables without an Invoice",
+      "excess": "Overpayment",
+      "overAmount": "The allocation exceeds the payment amount by {{amount}}.",
+      "staleList": "The open Invoice list has been reloaded. Check the allocation again, then save."
+    },
+    "overpayment": {
+      "legend": "Overpayment",
+      "title": "An overpayment of {{amount}} goes to no Invoice and no opening balance.",
+      "titleServer": "The server refused the unallocated rest of the payment. Choose how to handle it.",
+      "reject": "Change the amount or the Invoices",
+      "rejectHint": "The payment cannot be saved while there is an overpayment.",
+      "depositCustomer": "Make it a Customer deposit (Uang Muka)",
+      "depositSupplier": "Make it a Supplier deposit (Uang Muka)",
+      "depositHintCustomer": "The {{amount}} overpayment is recorded as a Customer deposit (Uang Muka) with its own PAY number, to use on a later Invoice or refund.",
+      "depositHintSupplier": "The {{amount}} overpayment is recorded as a Supplier deposit (Uang Muka) with its own PAY number, to use on a later Invoice or refund."
+    },
+    "depositCreated": "Deposit (Uang Muka) {{number}} of {{amount}} created from the overpayment."
   },
   "paymentRequest": {
     "kind": {

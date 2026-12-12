@@ -18,8 +18,21 @@ import { ErrorAlert, Callout } from './purchase-cash/ErrorAlert';
 import AttachmentUpload from './AttachmentUpload';
 import AttachmentPreview from './AttachmentPreview';
 import { todayLocal } from '@/lib/date';
+import {
+  allocationPayload, fifoAllocations, invalidAllocationIds, overpaymentMode, summarizeAllocation, ALLOCATION_TOLERANCE,
+  type AllocationLines, type OpenInvoiceRow,
+} from '@/lib/paymentAllocation';
+import { AllocationPicker, OverpaymentChoice } from './payments/AllocationPicker';
 
 type PaymentType = 'Receive' | 'Pay' | 'VendorRefund' | 'CustomerRefund';
+
+// Allocation errors that mean the open Invoice list the form showed is out of date.
+const STALE_ALLOCATION_CODES = new Set([
+  'PAYMENT_ALLOCATION_INVOICE_NOT_FOUND',
+  'PAYMENT_ALLOCATION_INVOICE_NOT_OPEN',
+  'PAYMENT_ALLOCATION_EXCEEDS_OUTSTANDING',
+  'PAYMENT_ALLOCATION_AFTER_PAYMENT',
+]);
 
 interface PaymentModalProps {
   isOpen: boolean;
@@ -45,6 +58,12 @@ const PaymentModal: React.FC<PaymentModalProps> = ({ isOpen, onClose, defaultTyp
   const [refundSourcePaymentId, setRefundSourcePaymentId] = useState<string>('');
   const [error, setError] = useState('');
   const [savedId, setSavedId] = useState<string | null>(null);
+  // Receive / Pay allocation (PR-8.P7): null = follow the oldest-first proposal; set once the user edits.
+  const [manualLines, setManualLines] = useState<AllocationLines | null>(null);
+  const [depositChosen, setDepositChosen] = useState(false);
+  // Shown after a PAYMENT_OVERPAYMENT refusal even when the form's own estimate saw no excess.
+  const [serverOverpayment, setServerOverpayment] = useState(false);
+  const [savedDeposit, setSavedDeposit] = useState<{ paymentNumber: string; amount: number } | null>(null);
 
   const queryClient = useQueryClient();
 
@@ -63,11 +82,27 @@ const PaymentModal: React.FC<PaymentModalProps> = ({ isOpen, onClose, defaultTyp
       setRefundSourcePaymentId('');
       setError('');
       setSavedId(null);
+      setManualLines(null);
+      setDepositChosen(false);
+      setServerOverpayment(false);
+      setSavedDeposit(null);
     }
   }, [isOpen, defaultType]);
 
+  // A new party or payment type starts again from the proposal.
+  const resetAllocation = () => {
+    setManualLines(null);
+    setDepositChosen(false);
+    setServerOverpayment(false);
+  };
+  const choosePartyId = (id: string) => {
+    setPartyId(id);
+    resetAllocation();
+  };
+
   const isReceiveFlow = paymentType === 'Receive' || paymentType === 'CustomerRefund';
   const isRefund = paymentType === 'VendorRefund' || paymentType === 'CustomerRefund';
+  const isAllocationFlow = paymentType === 'Receive' || paymentType === 'Pay';
 
   // Parties — filter by type based on payment direction
   const partyType = isReceiveFlow ? 'Customer' : 'Supplier';
@@ -139,15 +174,16 @@ const PaymentModal: React.FC<PaymentModalProps> = ({ isOpen, onClose, defaultTyp
   const selectedSource = sourcePayments?.find((p: any) => p.id === refundSourcePaymentId);
   const isDepositRefund = selectedSource?.kind === 'deposit';
 
-  // Open invoices for selected party (for display only — server auto-allocates). Every open invoice
-  // of the side, without the invoice list's page limit, so the balance without an invoice is right.
-  const { data: openInvoices } = useQuery({
+  // Open invoices for selected party: the allocation picker of a Receive / Pay, a list for a refund.
+  // Every open invoice of the side, without the invoice list's page limit, so the balance without an
+  // invoice is right.
+  const { data: openInvoices, refetch: refetchOpenInvoices } = useQuery({
     queryKey: ['open-invoices', partyId, paymentType],
     queryFn: async () => {
       const res = await api.get(`/parties/${partyId}/open-invoices`, {
         params: { side: isReceiveFlow ? 'sales' : 'purchase' },
       });
-      return res.data.data as Array<{ id: string; invoiceNumber: string; date: string; outstanding: string | number }>;
+      return res.data.data as OpenInvoiceRow[];
     },
     enabled: isOpen && !!partyId,
   });
@@ -158,6 +194,22 @@ const PaymentModal: React.FC<PaymentModalProps> = ({ isOpen, onClose, defaultTyp
   const selectedParty = partyPicker.selectedParty;
   const partyOutstanding = sideOutstanding(selectedParty, isReceiveFlow ? 'receivable' : 'payable');
   const nonInvoiceOutstanding = Math.max(0, partyOutstanding - totalInvoiceOutstanding);
+
+  const numAmount = Number(amount) || 0;
+
+  const allocationLines: AllocationLines = manualLines ?? fifoAllocations(openInvoices ?? [], numAmount, date);
+  const allocationSummary = summarizeAllocation({
+    amount: numAmount,
+    lines: allocationLines,
+    openingOutstanding: nonInvoiceOutstanding,
+  });
+  const hasExcess = allocationSummary.excess > ALLOCATION_TOLERANCE;
+  const allocationValid =
+    !isAllocationFlow ||
+    (!!openInvoices &&
+      invalidAllocationIds(openInvoices, allocationLines, date).size === 0 &&
+      allocationSummary.remainder >= -ALLOCATION_TOLERANCE &&
+      (!hasExcess || depositChosen));
 
   const mutation = useMutation({
     mutationFn: (data: any) => {
@@ -183,6 +235,7 @@ const PaymentModal: React.FC<PaymentModalProps> = ({ isOpen, onClose, defaultTyp
       queryClient.invalidateQueries({ queryKey: ['parties'] });
       queryClient.invalidateQueries({ queryKey: ['vendor-deposits'] });
       queryClient.invalidateQueries({ queryKey: ['customer-deposits'] });
+      queryClient.invalidateQueries({ queryKey: ['open-invoices'] });
       // Refresh 'Dari Pembayaran' section on any invoice detail drawer currently open.
       queryClient.invalidateQueries({ queryKey: ['invoice-related-attachments'] });
       // Deposit-refund response shape is { cashRefunded, applications, cashJournalId }
@@ -190,11 +243,27 @@ const PaymentModal: React.FC<PaymentModalProps> = ({ isOpen, onClose, defaultTyp
       // Attachment section is skipped for deposit refunds (no Payment row to
       // attach to) — guarded below.
       setSavedId(res.data?.id || res.data?.payment?.id || res.data?.cashJournalId || 'success');
+      const credit = res.data?.depositCredit;
+      if (credit?.paymentNumber) setSavedDeposit({ paymentNumber: credit.paymentNumber, amount: Number(credit.amount) });
     },
-    onError: (err: any) => setError(err.response?.data?.error || t('paymentModal.saveFailed')),
+    onError: (err: any) => {
+      const code: string | undefined = err.response?.data?.code;
+      const message: string = err.response?.data?.error || t('paymentModal.saveFailed');
+      if (code === 'PAYMENT_OVERPAYMENT') {
+        // The server's opening balance left more than the form estimated: offer the deposit choice.
+        setServerOverpayment(true);
+        setError(message);
+        return;
+      }
+      if (code && STALE_ALLOCATION_CODES.has(code)) {
+        // Another payment or a cancel moved an Invoice since the list was read.
+        void refetchOpenInvoices();
+        setError(`${message} ${t('paymentModal.allocation.staleList')}`);
+        return;
+      }
+      setError(message);
+    },
   });
-
-  const numAmount = Number(amount) || 0;
 
   // Split totals & validation
   const splitsTotal = splits.reduce((s, sp) => s + (Number(sp.amount) || 0), 0);
@@ -209,7 +278,8 @@ const PaymentModal: React.FC<PaymentModalProps> = ({ isOpen, onClose, defaultTyp
     partyId &&
     numAmount > 0 &&
     !mutation.isPending &&
-    (splitMode ? splitsValid : !!accountId);
+    (splitMode ? splitsValid : !!accountId) &&
+    allocationValid;
 
   const handleSubmit = () => {
     // Deposit refund path: send to /vendor-deposits/:id/refund or
@@ -251,6 +321,11 @@ const PaymentModal: React.FC<PaymentModalProps> = ({ isOpen, onClose, defaultTyp
       referenceNo: referenceNo || null,
       notes: notes || null,
     };
+    if (isAllocationFlow) {
+      // Always the full list (an empty one included), so the server allocates exactly what was shown.
+      payload.allocations = allocationPayload(openInvoices ?? [], allocationLines);
+      payload.overpayment = overpaymentMode(allocationSummary.remainder, depositChosen);
+    }
     if (splitMode && !isRefund) {
       payload.splits = splits.map((sp) => ({
         accountId: sp.accountId,
@@ -328,6 +403,7 @@ const PaymentModal: React.FC<PaymentModalProps> = ({ isOpen, onClose, defaultTyp
               onClick={() => {
                 setPaymentType(type);
                 setPartyId('');
+                resetAllocation();
                 setRefundSourcePaymentId('');
                 if (type === 'VendorRefund' || type === 'CustomerRefund') setSplitMode(false);
               }}
@@ -386,7 +462,7 @@ const PaymentModal: React.FC<PaymentModalProps> = ({ isOpen, onClose, defaultTyp
         <Field label={isReceiveFlow ? t('paymentModal.customer') : t('paymentModal.supplier')}>
           <OptionPicker
             value={partyId}
-            onChange={setPartyId}
+            onChange={choosePartyId}
             placeholder={t('paymentModal.choose')}
             {...partyPicker.pickerProps}
           />
@@ -395,7 +471,24 @@ const PaymentModal: React.FC<PaymentModalProps> = ({ isOpen, onClose, defaultTyp
 
       {partyId && openInvoices && (
         <div className="space-y-2">
-          {openInvoices.length > 0 && (
+          {isAllocationFlow && openInvoices.length > 0 && (
+            <AllocationPicker
+              invoices={openInvoices}
+              paymentDate={date}
+              amount={numAmount}
+              lines={allocationLines}
+              manual={manualLines !== null}
+              summary={allocationSummary}
+              side={isReceive ? 'receivable' : 'payable'}
+              onLinesChange={(lines) => {
+                setManualLines(lines);
+                setError('');
+              }}
+              onRefill={() => setManualLines(null)}
+            />
+          )}
+
+          {!isAllocationFlow && openInvoices.length > 0 && (
             <Callout tone="info" icon={<span className="sr-only">{t('paymentModal.srInfo')}</span>}>
               <p className="mb-2 font-medium">
                 <Trans
@@ -576,7 +669,28 @@ const PaymentModal: React.FC<PaymentModalProps> = ({ isOpen, onClose, defaultTyp
         </Callout>
       )}
 
+      {isAllocationFlow && numAmount > 0 && (hasExcess || serverOverpayment) && !savedId && (
+        <OverpaymentChoice
+          excess={allocationSummary.excess}
+          side={isReceive ? 'receivable' : 'payable'}
+          depositChosen={depositChosen}
+          onChange={(v) => {
+            setDepositChosen(v);
+            setError('');
+          }}
+        />
+      )}
+
       <ErrorAlert message={error} />
+
+      {savedDeposit && (
+        <Callout tone="success" icon={<span className="sr-only">{t('paymentModal.srInfo')}</span>}>
+          {t('paymentModal.depositCreated', {
+            number: savedDeposit.paymentNumber,
+            amount: formatRupiah(savedDeposit.amount),
+          })}
+        </Callout>
+      )}
 
       {/* Attachment section is skipped for deposit refunds (response is a journal, not a Payment). */}
       {savedId && !isDepositRefund && (

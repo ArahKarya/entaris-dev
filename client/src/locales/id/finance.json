@@ -1245,7 +1245,37 @@
     },
     "saved": "Tersimpan",
     "transferProof": "Lampiran Bukti Transfer",
-    "depositRefundSaved": "Refund uang muka tersimpan. Saldo deposit supplier sudah berkurang."
+    "depositRefundSaved": "Refund uang muka tersimpan. Saldo deposit supplier sudah berkurang.",
+    "allocation": {
+      "section": "Alokasi ke Invoice",
+      "legend": "Invoice yang dilunasi",
+      "fifoHint": "Diisi otomatis mulai dari Invoice tertua. Ubah nominal atau centang untuk memilih sendiri.",
+      "manualHint": "Dipilih manual. Hanya Invoice dan nominal di daftar ini yang dilunasi.",
+      "refill": "Isi ulang dari Invoice tertua",
+      "rowSelect": "Lunasi {{number}}",
+      "rowAmount": "Nominal untuk {{number}}",
+      "outstanding": "sisa {{amount}}",
+      "afterPayment": "bertanggal sesudah pembayaran",
+      "rowInvalid": "Nominal Invoice tidak boleh melebihi sisa tagihannya, dan Invoice bertanggal sesudah tanggal pembayaran tidak bisa dilunasi.",
+      "allocated": "Teralokasi ke Invoice",
+      "toOpeningReceivable": "Ke saldo piutang tanpa Invoice",
+      "toOpeningPayable": "Ke saldo hutang tanpa Invoice",
+      "excess": "Kelebihan bayar",
+      "overAmount": "Alokasi melebihi jumlah pembayaran sebesar {{amount}}.",
+      "staleList": "Daftar Invoice terbuka sudah dimuat ulang. Periksa lagi alokasinya lalu simpan."
+    },
+    "overpayment": {
+      "legend": "Kelebihan bayar",
+      "title": "Ada kelebihan bayar {{amount}} yang tidak masuk ke Invoice maupun saldo awal.",
+      "titleServer": "Server menolak sisa pembayaran yang tidak teralokasi. Pilih cara menanganinya.",
+      "reject": "Ubah jumlah atau pilihan Invoice",
+      "rejectHint": "Pembayaran belum bisa disimpan selama masih ada kelebihan bayar.",
+      "depositCustomer": "Jadikan Uang Muka Customer",
+      "depositSupplier": "Jadikan Uang Muka Supplier",
+      "depositHintCustomer": "Kelebihan {{amount}} dicatat sebagai Uang Muka Customer bernomor PAY tersendiri, bisa dipakai di Invoice berikutnya atau di-refund.",
+      "depositHintSupplier": "Kelebihan {{amount}} dicatat sebagai Uang Muka Supplier bernomor PAY tersendiri, bisa dipakai di Invoice berikutnya atau di-refund."
+    },
+    "depositCreated": "Uang Muka {{number}} sebesar {{amount}} dibuat dari kelebihan bayar."
   },
   "paymentRequest": {
     "kind": {
