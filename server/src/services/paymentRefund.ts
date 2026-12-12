@@ -20,7 +20,8 @@ import { adjustPartyOpening } from './ledger/partySides';
 import { isOpeningAllocation, openingBucketOf, restorePartyOpening } from './ledger/partyOpeningConsumption';
 import { OUTSTANDING_TOLERANCE, lockArThenSalesInvoiceInTx, setSalesInvoiceOutstandingInTx } from './salesInvoiceStatus';
 import { setPurchaseInvoiceOutstandingInTx } from './purchaseInvoiceStatus';
-import { netPaymentAllocationsInTx, sourceUnallocatedInTx, type AllocationSide, type NetAllocation } from './paymentAllocation';
+import { allocationSideOfPayment, netPaymentAllocationsInTx, sourceUnallocatedInTx, type AllocationSide, type NetAllocation } from './paymentAllocation';
+import { withAllocationInvoiceNumbers } from './paymentAllocationDetail';
 
 type Tx = Prisma.TransactionClient;
 
@@ -133,6 +134,43 @@ export async function refundableOfSourceInTx(
   const unallocated = await sourceUnallocatedInTx(tx, sourcePaymentId, opts);
   const total = [...invoices, ...openings].reduce((s, a) => s.plus(a.amount), unallocated);
   return { unallocated, invoices, openings, total };
+}
+
+/** One part of a source's refund limit as the payment detail shows it (plan step 8 §2.6, PR-8.P5b). */
+export interface RefundablePartView {
+  invoiceType: string;
+  invoiceId: string;
+  invoiceNumber: string | null;
+  amount: string;
+}
+
+/** What a refund of a Receive / Pay can still give back, for the payment detail and the refund form. */
+export interface RefundableView {
+  unallocated: string;
+  invoices: RefundablePartView[];
+  openings: RefundablePartView[];
+  total: string;
+}
+
+/**
+ * The refund limit of a submitted Receive / Pay as refundableOfSourceInTx reads it, without its lock
+ * (a display value: the refund re-reads it under the source lock); null for other payments.
+ */
+export async function refundableViewOf(
+  tx: Tx, payment: { id: string; paymentType: string; status: string },
+): Promise<RefundableView | null> {
+  const side = allocationSideOfPayment(payment.paymentType);
+  if (!side || payment.status !== 'Submitted') return null;
+  const parts = await refundableOfSourceInTx(tx, side, payment.id);
+  const view = async (rows: NetAllocation[]) => (await withAllocationInvoiceNumbers(tx, rows)).map((r) => ({
+    invoiceType: r.invoiceType, invoiceId: r.invoiceId, invoiceNumber: r.invoiceNumber, amount: r.amount.toFixed(2),
+  }));
+  return {
+    unallocated: parts.unallocated.toFixed(2),
+    invoices: await view(parts.invoices),
+    openings: await view(parts.openings),
+    total: parts.total.toFixed(2),
+  };
 }
 
 /**

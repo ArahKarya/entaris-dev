@@ -281,6 +281,42 @@ d('sourced payment refund (PR-8.P5)', () => {
     });
   });
 
+  it('the payment detail shows the refund limit per part: the unallocated rest and the invoices, net of refunds', async () => {
+    await inRollback(async (tx, w) => {
+      const a = await salesInvoice(tx, w, { day: day('02-10'), amount: 8 * JT });
+      const b = await salesInvoice(tx, w, { day: day('02-11'), amount: 2 * JT });
+      const { payment } = await receive(tx, w, { day: day('03-01'), amount: 10 * JT });
+      await tx.paymentAllocation.updateMany({
+        where: { paymentId: payment.id, invoiceId: b.id }, data: { isCancelled: true, cancelledAt: new Date(), cancelledById: w.userId },
+      });
+      await tx.salesInvoice.update({ where: { id: b.id }, data: { outstanding: 2 * JT, status: 'Submitted' } });
+      await cancelSalesInvoiceInTx(tx, b.id);
+      const detail = (id: string) => callRoute(paymentsRouter, 'get', '/:id', { params: { id }, userId: w.userId });
+
+      const before = await detail(payment.id);
+      expect(before.status, JSON.stringify(before.body)).toBe(200);
+      expect(before.body.refundable).toEqual({
+        unallocated: '2000000.00',
+        invoices: [{ invoiceType: 'SalesInvoice', invoiceId: a.id, invoiceNumber: a.invoiceNumber, amount: '8000000.00' }],
+        openings: [],
+        total: '10000000.00',
+      });
+
+      const refund = await refundRoute(w, 'CustomerRefund', '04-05', 3 * JT, payment.id);
+      expect(refund.status, JSON.stringify(refund.body)).toBe(201);
+      const after = await detail(payment.id);
+      expect(after.body.refundable).toEqual({
+        unallocated: '0.00',
+        invoices: [{ invoiceType: 'SalesInvoice', invoiceId: a.id, invoiceNumber: a.invoiceNumber, amount: '7000000.00' }],
+        openings: [],
+        total: '7000000.00',
+      });
+      // A refund has no refund limit of its own.
+      expect((await detail(refund.body.id)).body.refundable).toBeNull();
+      await assertArApClean(tx, [w.customerA.id]);
+    });
+  });
+
   it('a deposit credit of an overpaid rest is not refundable again from its source', async () => {
     await inRollback(async (tx, w) => {
       await salesInvoice(tx, w, { day: day('02-10'), amount: 8 * JT });

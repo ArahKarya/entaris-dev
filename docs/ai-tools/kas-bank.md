@@ -919,7 +919,7 @@ Akun kas/bank yang valid = akun detail (non-grup) bernomor 1.1.x (Kas Kecil, BRI
 }
 ```
 
-**Isi hasil:** Payment lengkap + party, account, splits, allocations (invoiceType SalesInvoice/PurchaseInvoice dengan invoiceNumber, atau OpeningReceivable/OpeningPayable/OpeningUnassigned = bagian yang mengurangi saldo awal pihak, invoiceId = id pihak, invoiceNumber null; hanya alokasi aktif: pembayaran yang dibatalkan tidak punya alokasi aktif; refund punya alokasi bernilai negatif ke Invoice yang dibukanya kembali; alokasi Receive/Pay ditampilkan bersih setelah dikurangi refund-nya, target yang direfund penuh tidak tampil), journalEntry.items.
+**Isi hasil:** Payment lengkap + party, account, splits, allocations (invoiceType SalesInvoice/PurchaseInvoice dengan invoiceNumber, atau OpeningReceivable/OpeningPayable/OpeningUnassigned = bagian yang mengurangi saldo awal pihak, invoiceId = id pihak, invoiceNumber null; hanya alokasi aktif: pembayaran yang dibatalkan tidak punya alokasi aktif; refund punya alokasi bernilai negatif ke Invoice yang dibukanya kembali; alokasi Receive/Pay ditampilkan bersih setelah dikurangi refund-nya, target yang direfund penuh tidak tampil), journalEntry.items, refundable (Receive/Pay Submitted saja, selain itu null) = batas refund dari pembayaran ini { unallocated: sisa tak teralokasi, invoices: [{ invoiceType, invoiceId, invoiceNumber, amount }], openings: [{ invoiceType, amount }], total } (string desimal; pay_record refund di atas total ditolak REFUND_EXCEEDS_SOURCE).
 
 **Error umum**
 

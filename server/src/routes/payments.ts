@@ -19,7 +19,7 @@ import {
 } from '../services/paymentAllocation';
 import { netOfRefundRows, withAllocationInvoiceNumbers } from '../services/paymentAllocationDetail';
 import {
-  assertNoActiveRefundInTx, cancelPaymentRefundInTx, lockRefundParentInTx, refundSideOfPayment,
+  assertNoActiveRefundInTx, cancelPaymentRefundInTx, lockRefundParentInTx, refundSideOfPayment, refundableViewOf,
 } from '../services/paymentRefund';
 import { parseListPaging, parseSort } from '../utils/listQuery';
 import {
@@ -168,7 +168,9 @@ router.get('/:id', async (req, res) => {
         })
       : [];
     const allocations = await withAllocationInvoiceNumbers(prisma, netOfRefundRows(payment.allocations, refundRows));
-    return res.json({ ...payment, allocations });
+    // What a refund of this Receive/Pay can still give back, per part (the refund form's limit).
+    const refundable = await refundableViewOf(prisma, payment);
+    return res.json({ ...payment, allocations, refundable });
   } catch (error) {
     logger.error({ error }, 'GET /payments/:id error');
     return res.status(500).json({ error: 'Gagal mengambil detail pembayaran.' });
