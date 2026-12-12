@@ -16,7 +16,10 @@ interface RevisionPreviewPanelProps {
   className?: string;
 }
 
-type PreviewRow = 'totalDelta' | 'toStock' | 'toVariance' | 'toLineAccounts' | 'grandTotal' | 'outstanding';
+type PreviewRow = 'totalDelta' | 'toStock' | 'toVariance' | 'toLineAccounts' | 'toCredit' | 'grandTotal' | 'outstanding';
+
+/** Rows shown only when not zero. */
+const HIDDEN_AT_ZERO: readonly PreviewRow[] = ['toLineAccounts', 'toCredit'];
 
 const signed = (v: string | number) => {
   const n = Number(v);
@@ -46,6 +49,7 @@ export function RevisionPreviewPanel({ state, emptyText, className }: RevisionPr
     { key: 'toStock', value: preview?.toStock, signedValue: true },
     { key: 'toVariance', value: preview?.toVariance, signedValue: true },
     { key: 'toLineAccounts', value: preview?.toLineAccounts, signedValue: true },
+    { key: 'toCredit', value: preview?.toCredit ?? '0' },
     { key: 'grandTotal', value: preview?.grandTotal },
     { key: 'outstanding', value: preview?.outstanding },
   ];
@@ -62,7 +66,7 @@ export function RevisionPreviewPanel({ state, emptyText, className }: RevisionPr
       {preview && (
         <dl className={cn('grid grid-cols-[1fr_auto] gap-x-3 gap-y-1', loading && 'opacity-60')}>
           {rows
-            .filter((r) => r.key !== 'toLineAccounts' || Number(r.value) !== 0)
+            .filter((r) => !HIDDEN_AT_ZERO.includes(r.key) || Number(r.value) !== 0)
             .map((r) => (
               <div key={r.key} className="contents">
                 <dt className={cn('text-muted-foreground', r.strong && 'font-medium text-foreground')}>{t(`revisionPreview.rows.${r.key}` as const)}</dt>
@@ -84,6 +88,9 @@ export function RevisionPreviewPanel({ state, emptyText, className }: RevisionPr
             </li>
           ))}
         </ul>
+      )}
+      {preview && Number(preview.toCredit ?? 0) > 0 && (
+        <p className="mt-2 text-[11px] text-foreground">{t('revisionPreview.creditNote', { amount: formatRupiah(Number(preview.toCredit)) })}</p>
       )}
       <p className="mt-2 text-[11px] text-muted-foreground">{t('revisionPreview.note')}</p>
     </section>

@@ -165,11 +165,13 @@
     "loading": "Menghitung…",
     "refused": "Revisi ini akan ditolak",
     "note": "Dihitung server dengan stok dan sisa hutang saat ini; belum ada yang disimpan.",
+    "creditNote": "Penurunan melebihi sisa hutang: {{amount}} menjadi kredit Supplier di Uang Muka Pembelian, bisa dipakai di Invoice lain atau di-refund.",
     "rows": {
       "totalDelta": "Selisih Invoice",
       "toStock": "Ke Persediaan (barang masih di stok)",
       "toVariance": "Ke Selisih Harga Pembelian (barang sudah keluar)",
       "toLineAccounts": "Ke akun baris jasa",
+      "toCredit": "Menjadi kredit Supplier (Uang Muka)",
       "grandTotal": "Total Invoice baru",
       "outstanding": "Sisa hutang baru"
     }

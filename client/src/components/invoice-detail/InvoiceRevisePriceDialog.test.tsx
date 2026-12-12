@@ -72,13 +72,33 @@ describe('InvoiceRevisePriceDialog (E5-R13, PR-7.10c)', () => {
 
   it('shows the server refusal and blocks saving', async () => {
     post.mockImplementation(async () => {
-      throw Object.assign(new Error('400'), { response: { data: { error: 'Revisi menurunkan Invoice PI-1 melebihi sisa hutangnya.', code: 'REVISION_EXCEEDS_OUTSTANDING' } } });
+      throw Object.assign(new Error('400'), { response: { data: { error: 'Invoice PI-1 memiliki Retur Pembelian aktif (RB-1).', code: 'PI_HAS_ACTIVE_RETURNS' } } });
     });
     renderHarness();
     fireEvent.change(screen.getByLabelText('Harga baru Gabah'), { target: { value: '0' } });
     expect(await screen.findByText('Revisi ini akan ditolak')).toBeInTheDocument();
-    expect(screen.getByText(/melebihi sisa hutangnya/)).toBeInTheDocument();
+    expect(screen.getByText(/Retur Pembelian aktif/)).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Simpan Revisi' })).toBeDisabled();
+  });
+
+  it('shows the part of a decrease beyond the outstanding that becomes a Supplier credit, and lets it be saved', async () => {
+    const credit = {
+      ...PREVIEW, totalDelta: '-3000000.00', toStock: '-3000000.00', toVariance: '0.00', toCredit: '1000000.00', creditPaymentNumber: 'PAY-1',
+      grandTotal: '3000000.00', outstanding: '0.00',
+    };
+    post.mockImplementation(async (url: string) => ({ data: url.endsWith('/preview') ? credit : { revision: credit } }));
+    renderHarness();
+    fireEvent.change(screen.getByLabelText('Harga baru Gabah'), { target: { value: '3000' } });
+    expect(await screen.findByText('Menjadi kredit Supplier (Uang Muka)')).toBeInTheDocument();
+    expect(screen.getByText(/1\.000\.000 menjadi kredit Supplier di Uang Muka Pembelian/)).toBeInTheDocument();
+    expect(screen.queryByText('Revisi ini akan ditolak')).not.toBeInTheDocument();
+  });
+
+  it('hides the credit row when the decrease stays within the outstanding', async () => {
+    renderHarness();
+    fireEvent.change(screen.getByLabelText('Harga baru Gabah'), { target: { value: '6500' } });
+    await screen.findByText('Ke Persediaan (barang masih di stok)');
+    expect(screen.queryByText('Menjadi kredit Supplier (Uang Muka)')).not.toBeInTheDocument();
   });
 
   it('marks an invalid value instead of asking the server', async () => {

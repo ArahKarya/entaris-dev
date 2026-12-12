@@ -107,6 +107,10 @@ export interface RevisionPreview {
   toStock: string;
   toVariance: string;
   toLineAccounts: string;
+  /** Part of a decrease beyond the outstanding that becomes a Supplier credit (absent in an older stored preview). */
+  toCredit?: string;
+  /** PAY number of that credit, or null. */
+  creditPaymentNumber?: string | null;
   grandTotal: string;
   outstanding: string;
   lines: { itemId: string; itemName: string; old: RevisionLineTerms; new: RevisionLineTerms; delta: string }[];
