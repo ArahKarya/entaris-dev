@@ -15,7 +15,10 @@
  * the same Invoice (either first; the apply posts AR -> SI -> deposit account, the pattern of a
  * Receive that keeps its overpayment as a deposit, PR-8.P4); cancel vs Receive; apply of the second
  * deposit vs the receivables offset of the first (POST /customer-deposits/:id/refund, either first;
- * the offset used to lock the open invoices before AR and post the deposit account before AR).
+ * the offset used to lock the open invoices before AR and post the deposit account before AR); apply
+ * and offset vs a manual journal on AR in the same month (either first; the journal used to take the
+ * JV number before AR, while the apply and the offset hold AR when they take theirs). A journal that
+ * goes first pauses right after its first account row lock instead of an invoice lock.
  * The cancel vs apply case stands in for cancel vs a Receive in deposit mode, which PR-8.P4 adds
  * here once that mode exists (plan step 8, Review PR-8.D1b).
  */
@@ -31,8 +34,8 @@ import { assertArApClean } from '../helpers/paymentFlowFixture';
 
 const state = vi.hoisted(() => ({
   client: null as PrismaClient | null,
-  /** Set: the next transaction that locks a sales invoice runs this right after that lock. */
-  pauseAfterInvoiceLock: null as null | (() => Promise<void>),
+  /** Set: the next raw query matching `pattern` (a row lock) runs `hook` right after it. */
+  pause: null as null | { pattern: RegExp; hook: () => Promise<void> },
 }));
 
 /** The app's prisma: committed transactions on the test client, with the pause hook on $queryRaw. */
@@ -59,10 +62,10 @@ function withPause(tx: Tx): Tx {
         return async (sql: unknown, ...rest: unknown[]) => {
           const result = await value.call(target, sql, ...rest);
           const text = Array.isArray(sql) ? sql.join('?') : String(sql);
-          const hook = state.pauseAfterInvoiceLock;
-          if (hook && /FROM sales_invoices[\s\S]*FOR UPDATE/.test(text)) {
-            state.pauseAfterInvoiceLock = null;
-            await hook();
+          const pause = state.pause;
+          if (pause && pause.pattern.test(text)) {
+            state.pause = null;
+            await pause.hook();
           }
           return result;
         };
@@ -78,6 +81,7 @@ import { submitSalesInvoiceInTx } from '../../services/salesInvoiceSubmit';
 import { submitPaymentInTx } from '../../services/paymentSubmit';
 import { applyDepositInTx, cancelApplicationInTx } from '../../services/depositSettlement';
 import { cancelTrail } from '../../utils/cancelClaim';
+import { createManualJournalInTx } from '../../services/manualJournal';
 import customerDepositsRouter from '../../routes/customerDeposits';
 import { callRoute } from '../helpers/routeHarness';
 
@@ -121,18 +125,25 @@ async function stillPending(p: Promise<unknown>, ms = 300): Promise<boolean> {
   return !settled;
 }
 
+const INVOICE_LOCK = /FROM sales_invoices[\s\S]*FOR UPDATE/;
+const ACCOUNT_LOCK = /FROM accounts[\s\S]*FOR UPDATE/;
+
 /**
- * Starts `first`, pauses it right after its sales invoice lock, starts `second` (which must wait),
- * then lets `first` post. Both outcomes are returned once both transactions ended.
+ * Starts `first`, pauses it right after its first lock matching `pauseOn` (default: its sales invoice
+ * lock), starts `second` (which must wait), then lets `first` post. Both outcomes are returned once
+ * both transactions ended.
  */
-async function race(first: () => Promise<Outcome>, second: () => Promise<Outcome>): Promise<[Outcome, Outcome]> {
+async function race(first: () => Promise<Outcome>, second: () => Promise<Outcome>, pauseOn = INVOICE_LOCK): Promise<[Outcome, Outcome]> {
   let release!: () => void;
   const held = new Promise<void>((r) => { release = r; });
   let reachedNow!: () => void;
   const reached = new Promise<void>((r) => { reachedNow = r; });
-  state.pauseAfterInvoiceLock = async () => {
-    reachedNow();
-    await held;
+  state.pause = {
+    pattern: pauseOn,
+    hook: async () => {
+      reachedNow();
+      await held;
+    },
   };
   const a = first();
   await reached;
@@ -153,16 +164,18 @@ const edgeId = (edge: 'low' | 'high') => {
 
 /**
  * Committed fixture, year 2332: a Customer, a Customer deposit account whose id sorts `edge` of the AR
- * account's (mapped to CUSTOMER_DEPOSIT for the test) and a leaf COGS account, two deposits of 30 jt (1 Mar) and an Invoice
- * of 100 jt (5 Mar), and one application of 10 jt of the first deposit (31 Mar). The previous mapping
- * and the shared account balances are restored at cleanup.
+ * account's (mapped to CUSTOMER_DEPOSIT for the test), a leaf COGS account and an income account for
+ * the manual journal, two deposits of 30 jt (1 Mar) and an Invoice of 100 jt (5 Mar), and one
+ * application of 10 jt of the first deposit (31 Mar). The previous mapping and the stored balance of
+ * every shared account a fixture journal touched (AR, cash, the invoice's revenue) are restored at
+ * cleanup, also when a delete fails.
  */
 async function committedSetup(edge: 'low' | 'high') {
   const db = prisma as unknown as Tx;
   const ar = await systemAccounts.getAccount('AR');
   const cash = await prisma.account.findFirst({ where: { accountNumber: { startsWith: '1.1.' }, isGroup: false, isActive: true } });
   if (!cash) throw new Error('No cash account (1.1.x) configured.');
-  const balances = await prisma.account.findMany({ where: { id: { in: [ar.id, cash.id] } }, select: { id: true, balance: true } });
+  const balances = new Map((await prisma.account.findMany({ select: { id: true, balance: true } })).map((a) => [a.id, a.balance]));
   const mappings: SystemAccountMapping[] = await prisma.systemAccountMapping.findMany({ where: { role: { in: MAPPED_ROLES } } });
   const user = await prisma.user.findFirstOrThrow({ where: { role: 'Admin', isActive: true }, orderBy: { createdAt: 'asc' } });
   const fy = await createFiscalYear(db, { year: YEAR });
@@ -175,33 +188,44 @@ async function committedSetup(edge: 'low' | 'high') {
   const cogsAccount = await prisma.account.create({
     data: { name: `IT-LOCK HPP ${t}`, accountNumber: `IT-LOCK-COGS-${t}`, accountType: 'EXPENSE', rootType: 'EXPENSE' },
   });
+  const incomeAccount = await prisma.account.create({
+    data: { name: `IT-LOCK Pendapatan ${t}`, accountNumber: `IT-LOCK-INC-${t}`, accountType: 'REVENUE', rootType: 'REVENUE' },
+  });
   const customer = await prisma.party.create({ data: { name: `IT-LOCK Customer ${t}`, partyType: 'Customer', isActive: true } });
 
   /** Deletes by the Customer, the fiscal year and the deposit account; runs as well when the setup fails halfway. */
   const cleanup = async () => {
-    state.pauseAfterInvoiceLock = null;
+    state.pause = null;
     const partyId = customer.id;
-    const journalWhere = { OR: [{ fiscalYearId: fy.id }, { items: { some: { partyId } } }, { items: { some: { accountId: depositAccount.id } } }] };
+    const fixtureAccountIds = [depositAccount.id, cogsAccount.id, incomeAccount.id];
+    const journalWhere = { OR: [{ fiscalYearId: fy.id }, { items: { some: { partyId } } }, { items: { some: { accountId: { in: fixtureAccountIds } } } }] };
     const journalIds = (await prisma.journalEntry.findMany({ where: journalWhere, select: { id: true } })).map((j) => j.id);
-    await prisma.customerDepositApplication.deleteMany({ where: { depositPayment: { partyId } } });
-    await prisma.paymentAllocation.deleteMany({ where: { payment: { partyId } } });
-    await prisma.paymentSplit.deleteMany({ where: { payment: { partyId } } });
-    await prisma.payment.deleteMany({ where: { partyId } });
-    await prisma.salesInvoiceItem.deleteMany({ where: { salesInvoice: { partyId } } });
-    await prisma.salesInvoice.deleteMany({ where: { partyId } });
-    await prisma.accountingLedgerEntry.deleteMany({
-      where: { OR: [{ fiscalYearId: fy.id }, { partyId }, { accountId: depositAccount.id }, { referenceId: { in: journalIds } }] },
-    });
-    await prisma.journalItem.deleteMany({ where: { journalEntryId: { in: journalIds } } });
-    await prisma.journalEntry.deleteMany({ where: { id: { in: journalIds } } });
-    await prisma.systemAccountMapping.deleteMany({ where: { role: { in: MAPPED_ROLES } } });
-    for (const m of mappings) await prisma.systemAccountMapping.create({ data: m });
-    await prisma.account.deleteMany({ where: { id: { in: [depositAccount.id, cogsAccount.id] } } });
+    const touched = await prisma.journalItem.findMany({ where: { journalEntryId: { in: journalIds } }, select: { accountId: true }, distinct: ['accountId'] });
+    const shared = [...new Set([ar.id, cash.id, ...touched.map((i) => i.accountId)])].filter((id) => balances.has(id));
+    try {
+      await prisma.customerDepositApplication.deleteMany({ where: { depositPayment: { partyId } } });
+      // payment_allocations is append-only once PR-8.P2 is in the base (wave 10, before this PR): at
+      // that merge these two deletes become purgePayments(prisma, { partyId }) (helpers/paymentPurge.ts).
+      await prisma.paymentAllocation.deleteMany({ where: { payment: { partyId } } });
+      await prisma.paymentSplit.deleteMany({ where: { payment: { partyId } } });
+      await prisma.payment.deleteMany({ where: { partyId } });
+      await prisma.salesInvoiceItem.deleteMany({ where: { salesInvoice: { partyId } } });
+      await prisma.salesInvoice.deleteMany({ where: { partyId } });
+      await prisma.accountingLedgerEntry.deleteMany({
+        where: { OR: [{ fiscalYearId: fy.id }, { partyId }, { accountId: { in: fixtureAccountIds } }, { referenceId: { in: journalIds } }] },
+      });
+      await prisma.journalItem.deleteMany({ where: { journalEntryId: { in: journalIds } } });
+      await prisma.journalEntry.deleteMany({ where: { id: { in: journalIds } } });
+    } finally {
+      // The shared mappings and stored balances go back even when a delete above fails.
+      await prisma.systemAccountMapping.deleteMany({ where: { role: { in: MAPPED_ROLES } } });
+      for (const m of mappings) await prisma.systemAccountMapping.create({ data: m });
+      for (const id of shared) await prisma.account.update({ where: { id }, data: { balance: balances.get(id) } });
+      systemAccounts.invalidateCache();
+    }
+    await prisma.account.deleteMany({ where: { id: { in: fixtureAccountIds } } });
     await prisma.party.delete({ where: { id: partyId } });
-    // Net zero when the test passes; restores the shared accounts when it fails halfway.
-    for (const b of balances) await prisma.account.update({ where: { id: b.id }, data: { balance: b.balance } });
     await prisma.fiscalYear.delete({ where: { id: fy.id } });
-    systemAccounts.invalidateCache();
   };
 
   const committed = <T>(fn: (tx: Tx) => Promise<T>) => prisma.$transaction((tx) => fn(tx as Tx), { timeout: 30000 });
@@ -252,11 +276,20 @@ async function committedSetup(edge: 'low' | 'high') {
     return r.status === 200 ? { ok: true } : { ok: false, message: `${r.status} ${JSON.stringify(r.body)}` };
   };
 
+  /** A manual journal of 1 jt on 20 Mar, in the apply's JV month: DR AR (the Customer) / CR income. */
+  const manualArJournal = () => outcome(appPrisma.$transaction((tx: Tx) => createManualJournalInTx(tx, {
+    date: day('03-20'), narration: 'IT-LOCK jurnal piutang',
+    items: [
+      { accountId: ar.id, partyId: customer.id, debit: JT, credit: 0 },
+      { accountId: incomeAccount.id, debit: 0, credit: JT },
+    ],
+  }, { userId: user.id, sourceType: 'MANUAL', canControl: true }), { timeout: 30000 }));
+
   const outstanding = async () => money((await prisma.salesInvoice.findUniqueOrThrow({ where: { id: invoice.id } })).outstanding.toString());
   const counter = async () => money((await prisma.party.findUniqueOrThrow({ where: { id: customer.id } })).customerDepositBalance.toString());
   const assertClean = () => assertArApClean(db, [customer.id]);
 
-  return { applySecond, cancelFirst, receive, offsetFirst, outstanding, counter, assertClean, cleanup };
+  return { applySecond, cancelFirst, receive, offsetFirst, manualArJournal, outstanding, counter, assertClean, cleanup };
 }
 
 type Fixture = Awaited<ReturnType<typeof committedSetup>>;
@@ -338,6 +371,38 @@ d.each([
       expect(await race(f.applySecond, f.offsetFirst)).toEqual([OK, OK]);
       expect(await f.outstanding()).toBe('65000000.00');
       expect(await f.counter()).toBe('25000000.00');
+    });
+  });
+
+  it('apply first, then a manual journal on AR in the same month: both pass, no 40P01', async () => {
+    await withFixture(edge, async (f) => {
+      expect(await race(f.applySecond, f.manualArJournal)).toEqual([OK, OK]);
+      expect(await f.outstanding()).toBe('70000000.00');
+      expect(await f.counter()).toBe('30000000.00');
+    });
+  });
+
+  it('manual journal on AR first, then the apply: both pass', async () => {
+    await withFixture(edge, async (f) => {
+      expect(await race(f.manualArJournal, f.applySecond, ACCOUNT_LOCK)).toEqual([OK, OK]);
+      expect(await f.outstanding()).toBe('70000000.00');
+      expect(await f.counter()).toBe('30000000.00');
+    });
+  });
+
+  it('receivables offset first, then a manual journal on AR in the same month: both pass, no 40P01', async () => {
+    await withFixture(edge, async (f) => {
+      expect(await race(f.offsetFirst, f.manualArJournal)).toEqual([OK, OK]);
+      expect(await f.outstanding()).toBe('85000000.00');
+      expect(await f.counter()).toBe('45000000.00');
+    });
+  });
+
+  it('manual journal on AR first, then the receivables offset: both pass', async () => {
+    await withFixture(edge, async (f) => {
+      expect(await race(f.manualArJournal, f.offsetFirst, ACCOUNT_LOCK)).toEqual([OK, OK]);
+      expect(await f.outstanding()).toBe('85000000.00');
+      expect(await f.counter()).toBe('45000000.00');
     });
   });
 });

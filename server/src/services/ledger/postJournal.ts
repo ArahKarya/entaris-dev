@@ -3,7 +3,8 @@
 //      debit total exactly equal to credit total;
 //   2. fiscal year from the journal's own date, open and not locked (utils/periodGuard.ts); a
 //      caller that expects a year passes expectFiscalYearId to have it verified, never to choose it;
-//   3. the entry number (JV advisory lock) first, then account rows locked FOR UPDATE in id order,
+//   3. a line on an AR account locks that row first (step 1 of the lock order, inventory/stockLocks.ts),
+//      then the entry number (JV advisory lock), then account rows locked FOR UPDATE in id order,
 //      the same order as every other JV writer, then the account rule (detail, active, control);
 //   4. party per line under the party rule (services/ledger/partyRules.ts);
 //   5. one journal with its items, one createMany of ledger rows (reference JournalEntry);
@@ -18,6 +19,7 @@ import { assertJournalLines, type JournalLineInput, type NormalizedJournalLine }
 import { assertPeriodOpen, type PeriodGuardOptions } from '../../utils/periodGuard';
 import { applyAccountImpacts, recalcPartyOutstanding } from '../../utils/accountBalance';
 import { businessDayOf } from '../../utils/businessDate';
+import { lockAccounts } from '../coa/accountStructure';
 import { assertPostableAccounts, type PostableRule } from './accountGuard';
 import { loadPartyRoleMap, loadPartyTypes, partyLineProblem, type PartyRule } from './partyRules';
 
@@ -78,6 +80,13 @@ async function assertPartyLines(tx: Tx, lines: readonly NormalizedJournalLine[],
   });
 }
 
+/** Locks the lines' accounts mapped to AR (id order); nothing when no line is on AR. */
+async function lockArLines(tx: Tx, lines: readonly NormalizedJournalLine[]): Promise<void> {
+  const lineIds = new Set(lines.map((l) => l.accountId));
+  const mappings = await tx.systemAccountMapping.findMany({ where: { role: 'AR' }, select: { accountId: true } });
+  await lockAccounts(tx, mappings.map((m) => m.accountId).filter((id) => lineIds.has(id)));
+}
+
 export async function postJournal(tx: Tx, input: PostJournalInput): Promise<PostedJournal> {
   const lines = assertJournalLines(input.lines, { dropEmptyLines: input.dropEmptyLines });
 
@@ -91,6 +100,9 @@ export async function postJournal(tx: Tx, input: PostJournalInput): Promise<Post
 
   // The number (and with it the JV advisory lock) before the account rows: every other JV writer
   // takes generateDocumentNumber first and then updates balances, so the opposite order deadlocks.
+  // AR is the exception: the Customer deposit apply and offset, invoice cancel and return cancel hold
+  // the AR row when they take a JV number (step 8 §2.2), so a journal on AR locks it before the number.
+  if (input.entryNumber === undefined) await lockArLines(tx, lines);
   const entryNumber = input.entryNumber ?? (await generateDocumentNumber(tx, 'JV', input.date, fiscalYear.id));
 
   const accounts = await assertPostableAccounts(tx, lines.map((l) => l.accountId), input.accountRule, {

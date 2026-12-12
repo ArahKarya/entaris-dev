@@ -114,6 +114,23 @@ describe('postJournal', () => {
     expect(tx.calls.slice(0, 3)).toEqual(['number', 'lock', 'accounts']);
   });
 
+  it('locks a line on AR before the JV number (step 1 of the lock order), then every account row', async () => {
+    const tx = numberedTx();
+    await postJournal(tx as any, base());
+    expect(tx.calls.slice(0, 4)).toEqual(['lock', 'number', 'lock', 'accounts']);
+    const [strings, ...args] = tx.$queryRaw.mock.calls[0] as unknown as [TemplateStringsArray, ...unknown[]];
+    const sql = Prisma.sql(strings, ...args);
+    expect(sql.sql).toMatch(/FROM accounts .*FOR UPDATE/);
+    expect(sql.values).toEqual([['ar']]);
+  });
+
+  it('a journal with its own number takes no AR row lock ahead of the other accounts', async () => {
+    const tx = makeTx();
+    await postJournal(tx as any, base({ entryNumber: 'CLOSE-2178' }));
+    expect(tx.calls.slice(0, 2)).toEqual(['lock', 'accounts']);
+    expect(tx.systemAccountMapping.findMany).not.toHaveBeenCalledWith(expect.objectContaining({ where: { role: 'AR' } }));
+  });
+
   it('refuses an account in two party roles only when a line touches it', async () => {
     const twoRoles = [
       { role: 'AR', accountId: 'ar', account: { accountNumber: '1.2.1', name: 'Piutang' } },
@@ -161,9 +178,9 @@ describe('postJournal', () => {
     const now = new Date('2178-03-10T03:00:00Z');
     const { journal, fiscalYear } = await postJournal(tx as any, base({ sourceKey: 'X:1', now }));
     expect(fiscalYear).toBe(FY);
-    // Account rows first, then the party rows (the order recalcPartyOutstanding keeps later).
-    expect(tx.calls).toEqual(['lock', 'accounts', 'lock', 'create', 'ale']);
-    const [strings, ...args] = tx.$queryRaw.mock.calls[1] as unknown as [TemplateStringsArray, ...unknown[]];
+    // The AR row, the account rows, then the party rows (the order recalcPartyOutstanding keeps later).
+    expect(tx.calls).toEqual(['lock', 'lock', 'accounts', 'lock', 'create', 'ale']);
+    const [strings, ...args] = tx.$queryRaw.mock.calls[2] as unknown as [TemplateStringsArray, ...unknown[]];
     const partyLock = Prisma.sql(strings, ...args);
     expect(partyLock.sql).toMatch(/FROM parties .*FOR NO KEY UPDATE/);
     expect(partyLock.values).toEqual(['cust']);

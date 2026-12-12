@@ -175,7 +175,10 @@ describe('party opening balance', () => {
     ]);
     expect(mocks.adjustPartyOpening).toHaveBeenCalledWith(tx, 'p1', 'RECEIVABLE', D('50000000'));
     expect(mocks.recalcPartyOutstanding).toHaveBeenCalledWith(tx, 'p1');
-    expect(tx.calls.slice(0, 2)).toEqual(['lock-accounts', 'lock-party']);
+    // AR before the JV number (step 1 of the lock order), then AR + equity, then the party.
+    expect(tx.calls.slice(0, 3)).toEqual(['lock-accounts', 'lock-accounts', 'lock-party']);
+    const arLock = tx.$queryRaw.mock.calls.findIndex(([strings]) => strings.join('?').includes('FROM accounts'));
+    expect(tx.$queryRaw.mock.invocationCallOrder[arLock]).toBeLessThan(mocks.generateDocumentNumber.mock.invocationCallOrder[0]);
   });
 
   it('posts AP for a Both party on the payable side only', async () => {
