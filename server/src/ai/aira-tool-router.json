@@ -12131,7 +12131,113 @@
         "404: invoice tidak ditemukan."
       ],
       "related": [
-        "sret_create"
+        "sret_create",
+        "sret_preview"
+      ]
+    },
+    {
+      "name": "sret_preview",
+      "group": "Penjualan",
+      "toolset": "penjualan",
+      "module": "sales_return",
+      "desc": "Pratinjau Retur Penjualan tanpa menyimpan apa pun: nilai yang akan diposting saat ini per baris (porsi qty nilai baris Invoice, porsi potongan/biaya lain, DPP neto, porsi PPN dan PPh Invoice asal, total) dan pembagiannya ke Piutang (sampai sisa tagihan) dan kredit Uang Muka Customer (paling banyak uang yang sudah diterima atas Invoice). Gudang tujuan default = gudang Surat Jalan asal. Penolakan sama dengan sret_create (mis. SALES_RETURN_WAREHOUSE_REQUIRED, SALES_RETURN_EXCEEDS_RECEIVED, qty melebihi sisa). Tidak pernah mengantrekan persetujuan.",
+      "risk": "read",
+      "roles": [
+        "Admin",
+        "Accountant",
+        "StaffProduksi"
+      ],
+      "input": {
+        "salesInvoiceId": "string",
+        "date": "date",
+        "items": "array<object>",
+        "reason": "string",
+        "notes": "string"
+      },
+      "params": [
+        {
+          "name": "salesInvoiceId",
+          "in": "body",
+          "type": "string",
+          "required": true,
+          "description": "ID Invoice Penjualan yang diretur."
+        },
+        {
+          "name": "date",
+          "in": "body",
+          "type": "date",
+          "required": true,
+          "description": "Tanggal dokumen (YYYY-MM-DD)."
+        },
+        {
+          "name": "items",
+          "in": "body",
+          "type": "array<object>",
+          "required": true,
+          "fields": [
+            {
+              "name": "salesInvoiceItemId",
+              "in": "body",
+              "type": "string",
+              "required": true
+            },
+            {
+              "name": "quantity",
+              "in": "body",
+              "type": "number",
+              "required": true
+            },
+            {
+              "name": "restock",
+              "in": "body",
+              "type": "boolean",
+              "required": false
+            },
+            {
+              "name": "warehouseId",
+              "in": "body",
+              "type": "string",
+              "required": false,
+              "description": "Opsional override gudang tujuan masuk-stok; default = gudang Surat Jalan asal baris itu, lalu gudang baris invoice."
+            }
+          ],
+          "description": "Baris retur: salesInvoiceItemId, quantity (<= sisa yang boleh diretur), restock (default true; true = stok masuk lagi), warehouseId."
+        },
+        {
+          "name": "reason",
+          "in": "body",
+          "type": "string",
+          "required": false,
+          "description": "Alasan retur (tidak mengubah angka)."
+        },
+        {
+          "name": "notes",
+          "in": "body",
+          "type": "string",
+          "required": false,
+          "description": "Catatan bebas (tidak mengubah angka)."
+        }
+      ],
+      "output": {
+        "totalReturn": "string"
+      },
+      "outputSummary": "{ invoice{id,invoiceNumber,partyId,customerName}, lines[{salesInvoiceItemId,itemName,quantity,unit,restock,warehouseId,amount,adjustmentShare,netAmount,taxAmount,pphAmount,total}], grossAmount, adjustment, subtotal (DPP neto), taxAmount, pphAmount, totalReturn, outstanding, received, alreadyCredited, arReduce, credit, residual }; uang berupa string 2 desimal.",
+      "handler": "POST /api/sales-returns/preview",
+      "permAction": "edit",
+      "safeNonGet": true,
+      "enabled": true,
+      "level": 1,
+      "phase": 1,
+      "accessNote": "POST di bawah izin modul sales_return, jadi butuh izin edit walau hanya membaca.",
+      "errors": [
+        "400 SALES_RETURN_WAREHOUSE_REQUIRED: baris restock tanpa gudang di retur, Surat Jalan asal, maupun baris Invoice.",
+        "400 SALES_RETURN_EXCEEDS_RECEIVED: nilai retur melebihi sisa tagihan ditambah uang yang sudah diterima (data lama).",
+        "400 SALES_RETURN_DUPLICATE_LINE: satu baris invoice muncul lebih dari sekali dalam items.",
+        "400: qty retur melebihi sisa yang bisa diretur, atau invoice Draft/Cancelled."
+      ],
+      "related": [
+        "sret_create",
+        "sret_eligible"
       ]
     },
     {
@@ -26957,7 +27063,7 @@
       "group": "Penjualan",
       "toolset": "penjualan",
       "module": "sales_return",
-      "desc": "Membuat Retur Penjualan terhadap satu invoice (nomor RN otomatis). Role tanpa capability approval.bypass hanya mengajukan approval (HTTP 202) — dokumen dibuat saat disetujui; role bypass langsung memposting retur.",
+      "desc": "Membuat Retur Penjualan terhadap satu invoice (nomor RN otomatis). Role tanpa capability approval.bypass hanya mengajukan approval (HTTP 202) dengan nilai sama dengan sret_preview — dokumen dibuat saat disetujui; role bypass langsung memposting retur. Cek angkanya dulu dengan sret_preview.",
       "risk": "critical",
       "roles": [
         "Admin",
@@ -27015,7 +27121,7 @@
               "in": "body",
               "type": "string",
               "required": false,
-              "description": "Opsional override gudang tujuan masuk-stok; default = gudang baris invoice."
+              "description": "Opsional override gudang tujuan masuk-stok; default = gudang Surat Jalan asal baris itu, lalu gudang baris invoice."
             }
           ],
           "description": "Baris retur: salesInvoiceItemId, quantity (<= sisa yang boleh diretur), restock (default true; true = stok masuk lagi), warehouseId."
@@ -27046,7 +27152,7 @@
       "level": 1,
       "phase": 1,
       "draftCapable": true,
-      "postingEffect": "Cabang langsung (role bypass): JV-RN: DR akun terpetakan SALES_RETURN (bawaan 4.3 Retur Penjualan; + DR PPN Keluaran) / CR 1.2.1 Piutang (porsi mengurangi outstanding) dan CR Uang Muka Pelanggan 2.1.2 untuk kelebihan (dibuat Payment CustomerDeposit sebagai kredit pelanggan); untuk baris restock: stok masuk lewat buku nilai persediaan dan ikut rata-rata, bernilai porsi nilai yang dikeluarkan Surat Jalan asal (qty retur / qty SJ x nilai mutasi SJ; total retur satu baris tidak pernah melebihi nilai itu, retur terakhir mengambil sisanya) + JV-COGS-RN sebesar nilai yang sama: DR Persediaan (akun item atau INVENTORY) / CR akun terpetakan COGS. Cabang non-bypass: hanya ApprovalRequest SalesReturn (belum ada efek GL/stok).",
+      "postingEffect": "Cabang langsung (role bypass): JV-RN: DR akun terpetakan SALES_RETURN (bawaan 4.3 Retur Penjualan) sebesar DPP neto (porsi qty nilai baris Invoice, dikurangi porsi potongan dan ditambah porsi biaya lain Invoice) + DR PPN Keluaran (porsi qty PPN Invoice asal, tidak dihitung ulang) / CR 1.2.1 Piutang (sampai sisa tagihan Invoice) + CR 1.5.4 PPh 23 Penjualan (porsi qty PPh Invoice asal) + CR Uang Muka Pelanggan 2.1.2 untuk sisanya, paling banyak uang yang sudah diterima atas Invoice itu (alokasi pembayaran + aplikasi uang muka, dikurangi kredit retur sebelumnya; dibuat Payment CustomerDeposit sebagai kredit pelanggan). Retur terakhir satu baris mengambil sisa nilai, potongan, PPN dan PPh baris itu, jadi retur penuh menutup Invoice tepat 0; untuk baris restock: stok masuk lewat buku nilai persediaan dan ikut rata-rata, bernilai porsi nilai yang dikeluarkan Surat Jalan asal (qty retur / qty SJ x nilai mutasi SJ; total retur satu baris tidak pernah melebihi nilai itu, retur terakhir mengambil sisanya) + JV-COGS-RN sebesar nilai yang sama: DR Persediaan (akun item atau INVENTORY) / CR akun terpetakan COGS. Cabang non-bypass: hanya ApprovalRequest SalesReturn (belum ada efek GL/stok).",
       "confirm_template": "Buat Retur Penjualan untuk invoice {salesInvoiceId} tanggal {date}?",
       "accessNote": "Role tanpa approval.bypass hanya mengantrikan approval; keputusan oleh Admin/pemegang approval.decide.",
       "prerequisites": [
@@ -27058,7 +27164,8 @@
         "400: qty retur melebihi sisa yang bisa diretur.",
         "400 SALES_RETURN_DUPLICATE_LINE: satu baris invoice muncul lebih dari sekali dalam items; gabungkan qty-nya dalam satu baris",
         "400: invoice sudah dibatalkan.",
-        "400: gudang retur wajib dipilih untuk baris restock (bila baris Invoice dan Surat Jalan asal juga tanpa gudang).",
+        "400 SALES_RETURN_WAREHOUSE_REQUIRED: gudang retur wajib dipilih untuk baris restock (bila Surat Jalan asal dan baris Invoice juga tanpa gudang).",
+        "400 SALES_RETURN_EXCEEDS_RECEIVED: nilai retur melebihi sisa tagihan Invoice ditambah uang yang sudah diterima dan belum dikembalikan (hanya data lama); kurangi qty atau minta akuntan memeriksa Invoice.",
         "409 STOCK_BUSY: stok item ini sedang diproses transaksi lain lebih dari 5 detik; coba lagi sebentar lagi",
         "400 ACCOUNT_MAPPING_MISSING: peran SALES_RETURN atau COGS belum dipetakan di Akun Sistem",
         "400 PERIOD_LOCKED: tanggal dokumen pada atau sebelum tanggal kunci periode bulanan (period_lock_get); minta pemegang hak period.lock memundurkan kunci",
@@ -27066,6 +27173,7 @@
       ],
       "related": [
         "sret_eligible",
+        "sret_preview",
         "appr_requests_list"
       ]
     },

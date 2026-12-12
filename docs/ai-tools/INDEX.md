@@ -2,13 +2,13 @@
 
 > Dibangkitkan otomatis — jangan edit manual (`npm run ai-tools:docs`).
 
-Total **523** tool (read 244 · write 165 · critical 114); semuanya aktif secara default (override per tool di Settings → AIRA). Endpoint terlarang: [DENYLIST.md](DENYLIST.md). Istilah: [GLOSARIUM.md](GLOSARIUM.md).
+Total **524** tool (read 245 · write 165 · critical 114); semuanya aktif secara default (override per tool di Settings → AIRA). Endpoint terlarang: [DENYLIST.md](DENYLIST.md). Istilah: [GLOSARIUM.md](GLOSARIUM.md).
 
 ## Toolset
 
 | Toolset | Tool | read | write | critical | Ringkas |
 |---|---|---|---|---|---|
-| [Penjualan](penjualan.md) | 94 | 41 | 35 | 18 | Penawaran, Sales Order, Surat Jalan, Invoice Penjualan, Retur, Uang Muka Pelanggan. |
+| [Penjualan](penjualan.md) | 95 | 42 | 35 | 18 | Penawaran, Sales Order, Surat Jalan, Invoice Penjualan, Retur, Uang Muka Pelanggan. |
 | [Pembelian](pembelian.md) | 37 | 18 | 5 | 14 | PO, Penerimaan Barang (STT/BPB), Invoice Pembelian, Uang Muka Vendor. |
 | [Persediaan](persediaan.md) | 36 | 21 | 6 | 9 | Barang, gudang, mutasi stok, transfer, stok opname. |
 | [Produksi](produksi.md) | 28 | 13 | 9 | 6 | Draft & posting produksi, standar biaya, proses, mesin. |
@@ -509,6 +509,7 @@ Total **523** tool (read 244 · write 165 · critical 114); semuanya aktif secar
 | [`sret_eligible`](penjualan.md#sret_eligible) | penjualan | read | - | Admin, Accountant, StaffProduksi | `GET /api/sales-returns/eligible/:invoiceId` |
 | [`sret_get`](penjualan.md#sret_get) | penjualan | read | - | Admin, Accountant, StaffProduksi | `GET /api/sales-returns/:id` |
 | [`sret_list`](penjualan.md#sret_list) | penjualan | read | - | Admin, Accountant, StaffProduksi | `GET /api/sales-returns` |
+| [`sret_preview`](penjualan.md#sret_preview) | penjualan | read | - | Admin, Accountant, StaffProduksi | `POST /api/sales-returns/preview` |
 | [`stf_cancel`](persediaan.md#stf_cancel) | persediaan | critical | tidak | Admin, Accountant | `PATCH /api/stock-transfers/:id/cancel` |
 | [`stf_create`](persediaan.md#stf_create) | persediaan | critical | tidak | Admin, Accountant, StaffProduksi | `POST /api/stock-transfers` |
 | [`stf_get`](persediaan.md#stf_get) | persediaan | read | - | Admin, Accountant, StaffProduksi | `GET /api/stock-transfers/:id` |
