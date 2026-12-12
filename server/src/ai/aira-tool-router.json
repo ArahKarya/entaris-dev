@@ -12299,7 +12299,7 @@
       "group": "Penjualan",
       "toolset": "penjualan",
       "module": "sales_invoice",
-      "desc": "Detail satu Invoice Penjualan: baris (item, WAC, batch sumber, DO asal), pelanggan, alokasi pembayaran (dengan split), dan aplikasi uang muka (termasuk yang dibatalkan).",
+      "desc": "Detail satu Invoice Penjualan: baris (item, WAC, batch sumber, DO asal), pelanggan, alokasi pembayaran (dengan split), aplikasi uang muka (termasuk yang dibatalkan), dan penyesuaian piutang (tutup sisa) beserta batas tutup sisa.",
       "risk": "read",
       "roles": [
         "Admin",
@@ -12321,7 +12321,7 @@
       "output": {
         "invoice": "object"
       },
-      "outputSummary": "SalesInvoice lengkap + paymentAllocations + depositApplications.",
+      "outputSummary": "SalesInvoice lengkap + paymentAllocations + depositApplications + arAdjustments[] {id, adjustmentNumber, date, amount, status, reason, account} + closeRemainderLimit.",
       "handler": "GET /api/sales/invoices/:id",
       "permAction": "view",
       "enabled": true,
@@ -12329,6 +12329,9 @@
       "phase": 1,
       "errors": [
         "404: invoice tidak ditemukan."
+      ],
+      "related": [
+        "si_close_remainder"
       ]
     },
     {
@@ -27112,7 +27115,8 @@
       "prerequisites": [
         "Invoice tidak Cancelled/Draft.",
         "Qty retur <= sisa (cek sret_eligible).",
-        "Akun 4.3 Retur Penjualan ada di COA."
+        "Akun 4.3 Retur Penjualan ada di COA.",
+        "Invoice tanpa penyesuaian piutang (tutup sisa) aktif."
       ],
       "errors": [
         "400: qty retur melebihi sisa yang bisa diretur.",
@@ -27122,7 +27126,8 @@
         "409 STOCK_BUSY: stok item ini sedang diproses transaksi lain lebih dari 5 detik; coba lagi sebentar lagi",
         "400 ACCOUNT_MAPPING_MISSING: peran SALES_RETURN atau COGS belum dipetakan di Akun Sistem",
         "400 PERIOD_LOCKED: tanggal dokumen pada atau sebelum tanggal kunci periode bulanan (period_lock_get); minta pemegang hak period.lock memundurkan kunci",
-        "400 INVOICE_OUTSTANDING_RANGE: sisa tagihan Invoice penjualan akan keluar dari rentang 0 sampai grand total, atau Invoice berstatus Draft/Cancelled. Tanda data lama rusak; jangan diulang, minta akuntan memeriksa Invoice itu (laporan skrip e4-sales-invoice-audit)"
+        "400 INVOICE_OUTSTANDING_RANGE: sisa tagihan Invoice penjualan akan keluar dari rentang 0 sampai grand total, atau Invoice berstatus Draft/Cancelled. Tanda data lama rusak; jangan diulang, minta akuntan memeriksa Invoice itu (laporan skrip e4-sales-invoice-audit)",
+        "400 SALES_RETURN_HAS_AR_ADJUSTMENT: Invoice punya penyesuaian piutang (tutup sisa, ARJ) aktif; sisa yang ditutup bukan uang diterima. Batalkan penyesuaiannya dulu (si_close_remainder_cancel), lalu ajukan retur"
       ],
       "related": [
         "sret_eligible",
@@ -27466,7 +27471,7 @@
       "group": "Penjualan",
       "toolset": "penjualan",
       "module": "sales_invoice",
-      "desc": "Membatalkan Invoice Penjualan: jurnal penjualan & HPP dibalik, stok dikembalikan, DO terkait dilepas. Ditolak bila masih punya retur aktif (batalkan returnya dulu), sudah lunas (kecuali Rp 0), punya alokasi pembayaran, atau alokasi uang muka aktif.",
+      "desc": "Membatalkan Invoice Penjualan: jurnal penjualan & HPP dibalik, stok dikembalikan, DO terkait dilepas. Ditolak bila masih punya retur aktif (batalkan returnya dulu), sudah lunas (kecuali Rp 0), punya alokasi pembayaran, alokasi uang muka aktif, atau penyesuaian piutang (tutup sisa) aktif.",
       "risk": "critical",
       "roles": [
         "Admin",
@@ -27510,6 +27515,7 @@
         "400: ada pembayaran teralokasi — batalkan pembayaran dulu.",
         "400: ada alokasi uang muka aktif — batalkan alokasi dulu.",
         "400 PERIOD_CLOSED: tahun buku tertutup, koreksi lewat jurnal manual di periode berjalan",
+        "400 INVOICE_HAS_AR_ADJUSTMENT: Invoice punya penyesuaian piutang (tutup sisa, ARJ) aktif. Batalkan penyesuaiannya dulu (si_close_remainder_cancel), lalu ulangi si_cancel",
         "400 INVOICE_HAS_ACTIVE_RETURNS: Invoice masih punya retur yang belum dibatalkan (termasuk Invoice yang diretur penuh, yang berstatus Paid). Batalkan returnya dulu (sret_cancel), lalu ulangi si_cancel",
         "400 PERIOD_LOCKED: tanggal dokumen pada atau sebelum tanggal kunci periode bulanan (period_lock_get); minta pemegang hak period.lock memundurkan kunci",
         "400 STALE_STATUS: permintaan lain (klik ganda/retry) sudah membatalkan dokumen ini lebih dulu; tidak ada yang dibalik dua kali. Muat ulang lalu periksa statusnya.",
@@ -27522,6 +27528,157 @@
       ],
       "prerequisites": [
         "Tahun buku dokumen dan jurnalnya masih terbuka."
+      ]
+    },
+    {
+      "name": "si_close_remainder",
+      "group": "Penjualan",
+      "toolset": "penjualan",
+      "module": "sales_invoice",
+      "desc": "Menutup sisa kecil Invoice Penjualan yang tidak akan dibayar Customer (selisih transfer, pembulatan) dengan dokumen Penyesuaian Piutang ARJ-YYYYMM-NNNN. Jumlahnya selalu seluruh sisa tagihan (outstanding) saat diproses, paling banyak batas tutup sisa perusahaan (bawaan Rp 10.000, closeRemainderLimit di si_get). Invoice menjadi Paid. Selama penyesuaian aktif, Invoice tidak bisa dibatalkan atau diretur.",
+      "risk": "write",
+      "roles": [
+        "Admin",
+        "Accountant"
+      ],
+      "input": {
+        "id": "string",
+        "date": "date",
+        "amount": "number",
+        "reason": "string"
+      },
+      "params": [
+        {
+          "name": "id",
+          "in": "path",
+          "type": "string",
+          "required": true,
+          "description": "ID invoice penjualan."
+        },
+        {
+          "name": "date",
+          "in": "body",
+          "type": "date",
+          "required": false,
+          "description": "Tanggal penyesuaian YYYY-MM-DD; bawaan hari ini. Tidak boleh sebelum tanggal Invoice atau sesudah hari ini."
+        },
+        {
+          "name": "amount",
+          "in": "body",
+          "type": "number",
+          "required": false,
+          "description": "Sisa tagihan yang dilihat pengguna; bila dikirim harus sama dengan outstanding saat diproses (bila tidak, ditolak AR_ADJUSTMENT_AMOUNT_CHANGED)."
+        },
+        {
+          "name": "reason",
+          "in": "body",
+          "type": "string",
+          "required": false,
+          "description": "Alasan opsional (maks. 500 karakter)."
+        }
+      ],
+      "output": {
+        "adjustment": "object",
+        "journalEntryNumber": "string",
+        "invoice": "object"
+      },
+      "outputSummary": "201: { adjustment {id, adjustmentNumber, amount, date, status}, journalEntryNumber, invoice {id, outstanding: '0.00', status: 'Paid'} }.",
+      "handler": "POST /api/sales/invoices/:id/close-remainder",
+      "permAction": "edit",
+      "enabled": true,
+      "level": 1,
+      "phase": 1,
+      "draftCapable": false,
+      "postingEffect": "Jurnal JV-ARJ-YYYYMM-NNNN (SYSTEM_DOC) sebesar seluruh sisa tagihan: DR akun terpetakan ROUNDING_ACCOUNT (Pembulatan) / CR Piutang (peran AR, dengan Customer). Outstanding Invoice menjadi 0 dan status Paid; saldo piutang Customer dihitung ulang.",
+      "confirm_template": "Tutup sisa tagihan Invoice Penjualan {id} sebagai penyesuaian piutang (DR Pembulatan / CR Piutang)?",
+      "errors": [
+        "400 AR_ADJUSTMENT_NOTHING_OPEN: Invoice Draft/Cancelled atau tidak punya sisa tagihan",
+        "400 AR_ADJUSTMENT_ABOVE_LIMIT: sisa tagihan melebihi batas tutup sisa perusahaan (Pengaturan Perusahaan); tagih atau terima pembayarannya dengan pay_record",
+        "400 AR_ADJUSTMENT_AMOUNT_CHANGED: amount tidak sama dengan sisa tagihan saat ini (ada pembayaran lain); baca ulang si_get",
+        "400 AR_ADJUSTMENT_DATE_RANGE: tanggal sebelum tanggal Invoice atau sesudah hari ini",
+        "400 AR_ADJUSTMENT_ROUNDING_SHARED: akun Pembulatan sama dengan akun Selisih Persediaan; minta akuntan memetakan akun Pembulatan tersendiri",
+        "400 ACCOUNT_MAPPING_MISSING: peran ROUNDING_ACCOUNT atau AR belum dipetakan di Akun Sistem",
+        "400 PERIOD_CLOSED / PERIOD_LOCKED: tanggal penyesuaian di tahun buku tertutup atau periode terkunci"
+      ],
+      "prerequisites": [
+        "Sisa tagihan > 0 dan <= batas tutup sisa.",
+        "Peran ROUNDING_ACCOUNT terpetakan ke akun rinci yang bukan akun Selisih Persediaan."
+      ],
+      "related": [
+        "si_get",
+        "si_close_remainder_cancel",
+        "pay_record",
+        "si_cancel"
+      ]
+    },
+    {
+      "name": "si_close_remainder_cancel",
+      "group": "Penjualan",
+      "toolset": "penjualan",
+      "module": "sales_invoice",
+      "desc": "Membatalkan Penyesuaian Piutang (tutup sisa) sebuah Invoice Penjualan: jurnalnya di-void dan sisa tagihan Invoice naik lagi sebesar jumlahnya. Dipakai sebelum membatalkan atau meretur Invoice itu.",
+      "risk": "critical",
+      "roles": [
+        "Admin",
+        "Accountant"
+      ],
+      "input": {
+        "id": "string",
+        "adjustmentId": "string",
+        "reason": "string"
+      },
+      "params": [
+        {
+          "name": "id",
+          "in": "path",
+          "type": "string",
+          "required": true,
+          "description": "ID invoice penjualan."
+        },
+        {
+          "name": "adjustmentId",
+          "in": "path",
+          "type": "string",
+          "required": true,
+          "description": "ID penyesuaian piutang (arAdjustments[].id di si_get)."
+        },
+        {
+          "name": "reason",
+          "in": "body",
+          "type": "string",
+          "required": false,
+          "description": "Alasan pembatalan opsional (maks. 500 karakter); disimpan di penyesuaian dan jurnalnya."
+        }
+      ],
+      "output": {
+        "id": "string",
+        "status": "string",
+        "invoice": "object"
+      },
+      "outputSummary": "{ id, status: 'Cancelled', invoice {id, outstanding, status} }.",
+      "handler": "POST /api/sales/invoices/:id/close-remainder/:adjustmentId/cancel",
+      "permAction": "edit",
+      "requiresCapability": "doc.cancel",
+      "enabled": true,
+      "level": 1,
+      "phase": 1,
+      "draftCapable": false,
+      "postingEffect": "Jurnal JV-ARJ penyesuaian di-void (status Cancelled, baris buku besar dibatalkan, saldo akun Pembulatan dan Piutang dibalik). Outstanding Invoice naik sebesar jumlah penyesuaian dan statusnya diturunkan dari outstanding (PartiallyPaid/Submitted).",
+      "confirm_template": "Batalkan penyesuaian piutang {adjustmentId} pada Invoice Penjualan {id} (sisa tagihan dibuka lagi)?",
+      "errors": [
+        "400 AR_ADJUSTMENT_NOT_FOUND: penyesuaian tidak ada atau milik Invoice lain",
+        "400 STALE_STATUS: penyesuaian sudah dibatalkan (klik ganda/retry); tidak ada yang dibalik dua kali",
+        "400 PERIOD_CLOSED / PERIOD_LOCKED: tanggal jurnal penyesuaian di tahun buku tertutup atau periode terkunci",
+        "400: alasan pembatalan maksimal 500 karakter"
+      ],
+      "prerequisites": [
+        "Tahun buku jurnal penyesuaian masih terbuka."
+      ],
+      "related": [
+        "si_close_remainder",
+        "si_get",
+        "si_cancel",
+        "sret_create"
       ]
     },
     {
@@ -34919,6 +35076,7 @@
         "currency": "enum",
         "dateFormat": "string",
         "fiscalYearStartMonth": "number",
+        "smallBalanceLimit": "number",
         "invoiceSettings": "object"
       },
       "params": [
@@ -34989,6 +35147,13 @@
           "type": "number",
           "required": false,
           "description": "Bulan awal tahun fiskal 1-12"
+        },
+        {
+          "name": "smallBalanceLimit",
+          "in": "body",
+          "type": "number",
+          "required": false,
+          "description": "Batas tutup sisa kecil Invoice Penjualan (Rp, >= 0; bawaan 10.000): sisa tagihan sebesar ini atau kurang boleh ditutup dengan si_close_remainder."
         },
         {
           "name": "invoiceSettings",

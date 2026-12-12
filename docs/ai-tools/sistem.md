@@ -916,6 +916,7 @@ Autentikasi (`/api/auth/*`), administrasi user dan role (`/api/users`, `/api/rol
 | `currency` | body | enum: `IDR` | tidak | Jangan dikirim: server selalu menyimpan IDR (pembukuan hanya rupiah). Bila dikirim, hanya 'IDR'. |
 | `dateFormat` | body | `string` | tidak | Diterima skema tetapi TIDAK disimpan oleh endpoint |
 | `fiscalYearStartMonth` | body | `number` | tidak | Bulan awal tahun fiskal 1-12 |
+| `smallBalanceLimit` | body | `number` | tidak | Batas tutup sisa kecil Invoice Penjualan (Rp, >= 0; bawaan 10.000): sisa tagihan sebesar ini atau kurang boleh ditutup dengan si_close_remainder. |
 | `invoiceSettings` | body | `object` | tidak | Pengaturan cetak faktur {sales{bankAccounts,footerNote,showSignature,signatureLabels}, purchase{...}} |
 | `invoiceSettings.sales` | body | `object` | tidak |  |
 | `invoiceSettings.sales.bankAccounts` | body | `string` | tidak |  |
