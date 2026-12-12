@@ -31,6 +31,7 @@ import {
 } from '../utils/cashBookRules';
 import { assertCashAccount, resolveAdvanceAccountId } from './paymentRequestService';
 import { ACCOUNT_CONTROL, cashBookRule, findAccountProblems, type AccountProblem } from './ledger/accountGuard';
+import { CASH_BOOK_NO_LEDGER_MATCH, ledgerDuplicateReason, loadLedgerMatches, refreshDraftLedgerDuplicates } from './cashBookLedgerMatch';
 
 type Tx = Prisma.TransactionClient;
 
@@ -160,6 +161,8 @@ export interface RowInsert {
   needsReview: boolean;
   reason: string | null;
   userEdited: boolean;
+  /** JV / Payment numbers of a ledger match (E7-R8), else null. */
+  duplicateRef: string | null;
 }
 
 interface PrepareContext {
@@ -218,6 +221,11 @@ async function prepareRows(tx: Tx, raw: readonly EngineRowInput[], ctx: PrepareC
   const controlReason = (id: string): string => `akun ${labelOf(id) ?? id}: ${CONTROL_ACCOUNT_REASON}`;
 
   const existingKeys = await loadExistingDuplicateKeys(tx, normalized.map((x) => x.n.date), ctx.cashAccountId, ctx.draftId);
+  const ledgerMatches = await loadLedgerMatches(
+    tx,
+    ctx.cashAccountId,
+    normalized.map(({ n }) => ({ key: String(n.idx), day: n.date, amount: n.amount, direction: n.direction })),
+  );
   const seenInBatch = new Map<string, number>();
 
   const out: RowInsert[] = [];
@@ -273,6 +281,11 @@ async function prepareRows(tx: Tx, raw: readonly EngineRowInput[], ctx: PrepareC
       reason = mergeReasons([reason, earlier ? `${DUPLICATE_REASON} (sudah ada di ${earlier})` : `${DUPLICATE_REASON} (sama dengan baris ${inBatch})`]);
     }
     if (inBatch === undefined) seenInBatch.set(key, n.idx);
+    const duplicateRef = ledgerMatches.get(String(n.idx)) ?? null;
+    if (duplicateRef) {
+      needsReview = true;
+      reason = mergeReasons([reason, ledgerDuplicateReason(duplicateRef)]);
+    }
 
     const acc = accountId ? byId.get(accountId) ?? null : null;
     const advanceLabel = accountId && accountId === rules.advanceAccountId ? labelOf(accountId) : null;
@@ -290,6 +303,7 @@ async function prepareRows(tx: Tx, raw: readonly EngineRowInput[], ctx: PrepareC
       needsReview,
       reason,
       userEdited: false,
+      duplicateRef,
     });
   }
   await fillMissingAccountLabels(tx, out);
@@ -412,7 +426,10 @@ export async function updateDraftHeader(tx: Tx, id: string, patch: HeaderPatch) 
   if (patch.openingBalance !== undefined) data.openingBalance = parseBalance(patch.openingBalance, 'Saldo awal');
   if (patch.closingBalance !== undefined) data.closingBalance = parseBalance(patch.closingBalance, 'Saldo akhir');
   if (patch.sourceNote !== undefined) data.sourceNote = patch.sourceNote ? patch.sourceNote.slice(0, 1000) : null;
-  return tx.cashBookDraft.update({ where: { id }, data: { ...data, lastError: null } });
+  const updated = await tx.cashBookDraft.update({ where: { id }, data: { ...data, lastError: null } });
+  // Another cash account has other ledger entries: the matches (and their confirmations) start over.
+  if (data.cashAccountId) await refreshDraftLedgerDuplicates(tx, id);
+  return updated;
 }
 
 export async function appendDraftRows(tx: Tx, id: string, rows: EngineRowInput[]) {
@@ -556,8 +573,30 @@ export async function updateDraftRows(tx: Tx, id: string, patches: RowPatch[]) {
   // Every problem a control account: the code lets the client and AIRA branch on it, as on posting.
   if (errors.length > 0) throw new RowErrorsError(errors, controlErrors === errors.length ? ACCOUNT_CONTROL : undefined);
   for (const u of updates) await tx.cashBookDraftRow.update({ where: { id: u.id }, data: u.data });
+  // Day, amount and side decide a ledger match; a confirmation holds only while the match stays the same.
+  if (patches.some((p) => p.amount !== undefined || p.date !== undefined || p.direction !== undefined)) {
+    await refreshDraftLedgerDuplicates(tx, id);
+  }
   await tx.cashBookDraft.update({ where: { id }, data: { lastError: null } });
   return { updated: updates.length };
+}
+
+/**
+ * A user confirms that a row matching the ledger (E7-R8) is a different transaction, so posting may
+ * take it. The match is recomputed first: the confirmation is stored for the ref the user saw now.
+ */
+export async function ackLedgerDuplicate(tx: Tx, id: string, rowId: string, userId: string) {
+  await loadEditable(tx, id);
+  const before = await tx.cashBookDraftRow.findFirst({ where: { id: rowId, draftId: id }, select: { idx: true, journalEntryId: true } });
+  if (!before) throw new BusinessError('Baris draft buku kas tidak ditemukan.');
+  if (before.journalEntryId) throw new BusinessError(`Baris ${before.idx}: sudah diposting dan tidak bisa diubah.`);
+  await refreshDraftLedgerDuplicates(tx, id);
+  const row = await tx.cashBookDraftRow.findUniqueOrThrow({ where: { id: rowId }, select: { idx: true, duplicateRef: true } });
+  if (!row.duplicateRef) {
+    throw new BusinessError(`Baris ${row.idx} tidak cocok dengan entri buku besar mana pun; tidak ada yang perlu dikonfirmasi.`, CASH_BOOK_NO_LEDGER_MATCH);
+  }
+  await tx.cashBookDraftRow.update({ where: { id: rowId }, data: { duplicateAckBy: userId, duplicateAckAt: new Date(), error: null } });
+  return { idx: row.idx, duplicateRef: row.duplicateRef };
 }
 
 export async function discardCashBookDraft(tx: Tx, id: string) {
@@ -570,10 +609,13 @@ export async function discardCashBookDraft(tx: Tx, id: string) {
 export async function getCashBookDraftDetail(db: Tx | typeof import('../lib/prisma').prisma, id: string) {
   const draft = await db.cashBookDraft.findUnique({ where: { id }, include: { rows: { orderBy: { idx: 'asc' } } } });
   if (!draft) return null;
-  const [cash, creator] = await Promise.all([
+  const ackUserIds = [...new Set(draft.rows.map((r) => r.duplicateAckBy).filter((u): u is string => !!u))];
+  const [cash, creator, ackUsers] = await Promise.all([
     db.account.findUnique({ where: { id: draft.cashAccountId }, select: { id: true, accountNumber: true, name: true } }),
     db.user.findUnique({ where: { id: draft.createdById }, select: { id: true, fullName: true } }),
+    ackUserIds.length ? db.user.findMany({ where: { id: { in: ackUserIds } }, select: { id: true, fullName: true } }) : [],
   ]);
+  const ackNames = new Map(ackUsers.map((u) => [u.id, u.fullName]));
   const journalIds = draft.rows.map((r) => r.journalEntryId).filter((j): j is string => !!j);
   const journals = journalIds.length
     ? await db.journalEntry.findMany({ where: { id: { in: journalIds } }, select: { id: true, entryNumber: true } })
@@ -594,6 +636,9 @@ export async function getCashBookDraftDetail(db: Tx | typeof import('../lib/pris
     needsReview: r.needsReview,
     reason: r.reason,
     isDuplicate: !!r.reason && r.reason.includes(DUPLICATE_REASON),
+    duplicateRef: r.duplicateRef,
+    duplicateAckAt: r.duplicateAckAt,
+    duplicateAckByName: r.duplicateAckBy ? ackNames.get(r.duplicateAckBy) ?? null : null,
     skip: r.skip,
     userEdited: r.userEdited,
     journalEntryId: r.journalEntryId,
@@ -614,6 +659,7 @@ export async function getCashBookDraftDetail(db: Tx | typeof import('../lib/pris
     totals: computeTotals(rows),
     needsReviewCount: pending.filter((r) => r.needsReview).length,
     duplicateCount: pending.filter((r) => r.isDuplicate).length,
+    ledgerDuplicateCount: pending.filter((r) => r.duplicateRef && !r.duplicateAckAt).length,
     balance: balanceCheck(draft.openingBalance?.toString() ?? null, draft.closingBalance?.toString() ?? null, rows),
   };
 }

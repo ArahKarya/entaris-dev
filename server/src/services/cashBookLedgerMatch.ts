@@ -1,0 +1,181 @@
+/**
+ * Draft Buku Kas rows that may already be in the general ledger (E7-R8, owner decision #30).
+ * A row matches an active ledger entry (accounting_ledger_entries, not cancelled) on the draft's cash
+ * account on the same business day with the same amount on the same side: kas masuk = debit of the
+ * cash account, kas keluar = credit. Day and amount must be exact; a tolerance is a later step.
+ *
+ * Journals posted from the cash book itself are left out through cash_book_draft_rows.journal_entry_id
+ * (journal_entries.source_type is NULL on most older journals, so it cannot tell them apart); rows of
+ * other drafts are the in-draft duplicate check's job (cashBookDraft.ts). A match is named by its JV
+ * number, or by its Payment number for the older Payment entries that have no journal.
+ *
+ * Posting refuses a matched row until a user confirms it is a different transaction
+ * (duplicate_ack_by/at), and the confirmation only holds for the ref it was given on.
+ */
+import type { Prisma } from '@prisma/client';
+import Decimal from 'decimal.js';
+import { BusinessError } from '../utils/errors';
+import { businessDayOf, businessDayRange } from '../utils/businessDate';
+import { mergeReasons, type Direction } from '../utils/cashBookRules';
+
+type Tx = Prisma.TransactionClient;
+
+/** Posting code of a row that matches the ledger and has no confirmation for that match. */
+export const CASH_BOOK_LEDGER_DUPLICATE = 'CASH_BOOK_LEDGER_DUPLICATE';
+/** Confirmation asked for a row that matches no ledger entry. */
+export const CASH_BOOK_NO_LEDGER_MATCH = 'CASH_BOOK_NO_LEDGER_MATCH';
+/** Row reason prefix; the client shows the ref next to it. */
+export const LEDGER_DUPLICATE_REASON = 'mungkin sudah tercatat di buku besar';
+
+/** Refs listed in duplicate_ref before it is cut short. */
+const MAX_REFS = 3;
+/** Ledger entries read per lookup; a cash account rarely has this many entries of one amount in the range. */
+const MAX_ENTRIES = 5000;
+
+export interface LedgerMatchInput {
+  /** Caller's key for the row (row id or idx). */
+  key: string;
+  /** Business day `YYYY-MM-DD`. */
+  day: string;
+  amount: Decimal.Value;
+  direction: Direction;
+}
+
+interface Candidate {
+  day: string;
+  debit: string;
+  credit: string;
+  ref: string;
+}
+
+const amountKey = (v: Decimal.Value): string => new Decimal(v).toFixed(2);
+
+/** Active ledger entries of the cash account in the days and amounts asked, named by their JV / Payment number. */
+async function loadCandidates(tx: Tx, cashAccountId: string, rows: readonly LedgerMatchInput[]): Promise<Candidate[]> {
+  const days = [...new Set(rows.map((r) => r.day))].sort();
+  const amounts = [...new Set(rows.map((r) => amountKey(r.amount)))];
+  const entries = await tx.accountingLedgerEntry.findMany({
+    where: {
+      accountId: cashAccountId,
+      isCancelled: false,
+      date: { gte: businessDayRange(days[0]).gte, lt: businessDayRange(days[days.length - 1]).lt },
+      OR: [{ debit: { in: amounts } }, { credit: { in: amounts } }],
+    },
+    select: { date: true, debit: true, credit: true, referenceType: true, referenceId: true },
+    take: MAX_ENTRIES,
+  });
+  if (entries.length === 0) return [];
+
+  const journalIds = [...new Set(entries.filter((e) => e.referenceType === 'JournalEntry').map((e) => e.referenceId))];
+  const paymentIds = [...new Set(entries.filter((e) => e.referenceType === 'Payment').map((e) => e.referenceId))];
+  const [fromCashBook, journals, payments] = await Promise.all([
+    journalIds.length
+      ? tx.cashBookDraftRow.findMany({ where: { journalEntryId: { in: journalIds } }, select: { journalEntryId: true } })
+      : [],
+    journalIds.length
+      ? tx.journalEntry.findMany({ where: { id: { in: journalIds }, status: { not: 'Cancelled' } }, select: { id: true, entryNumber: true } })
+      : [],
+    paymentIds.length
+      ? tx.payment.findMany({ where: { id: { in: paymentIds }, status: { not: 'Cancelled' } }, select: { id: true, paymentNumber: true } })
+      : [],
+  ]);
+  const cashBookJournals = new Set(fromCashBook.map((r) => r.journalEntryId));
+  const names = new Map<string, string>([
+    ...journals.map((j): [string, string] => [`JournalEntry:${j.id}`, j.entryNumber]),
+    ...payments.map((p): [string, string] => [`Payment:${p.id}`, p.paymentNumber]),
+  ]);
+
+  const out: Candidate[] = [];
+  for (const e of entries) {
+    if (e.referenceType === 'JournalEntry' && cashBookJournals.has(e.referenceId)) continue;
+    // A journal or Payment that is cancelled (or a reference this lookup cannot name) is not a match.
+    const ref = names.get(`${e.referenceType}:${e.referenceId}`);
+    if (!ref) continue;
+    out.push({ day: businessDayOf(e.date), debit: amountKey(e.debit.toString()), credit: amountKey(e.credit.toString()), ref });
+  }
+  return out;
+}
+
+/** `duplicate_ref` text: the matched numbers, sorted, at most MAX_REFS then "(+n)". */
+export function formatLedgerRefs(refs: readonly string[]): string {
+  const unique = [...new Set(refs)].sort();
+  const shown = unique.slice(0, MAX_REFS).join(', ');
+  return unique.length > MAX_REFS ? `${shown} (+${unique.length - MAX_REFS})` : shown;
+}
+
+/**
+ * Ledger matches of draft rows on a cash account. Returns row key -> duplicate_ref text; rows without
+ * a match are absent.
+ */
+export async function loadLedgerMatches(
+  tx: Tx,
+  cashAccountId: string,
+  rows: readonly LedgerMatchInput[],
+): Promise<Map<string, string>> {
+  const result = new Map<string, string>();
+  if (rows.length === 0) return result;
+  const candidates = await loadCandidates(tx, cashAccountId, rows);
+  if (candidates.length === 0) return result;
+  for (const r of rows) {
+    const amount = amountKey(r.amount);
+    const refs = candidates
+      .filter((c) => c.day === r.day && (r.direction === 'masuk' ? c.debit === amount : c.credit === amount))
+      .map((c) => c.ref);
+    if (refs.length > 0) result.set(r.key, formatLedgerRefs(refs));
+  }
+  return result;
+}
+
+/** Row reason for a ledger match. */
+export const ledgerDuplicateReason = (ref: string): string => `${LEDGER_DUPLICATE_REASON} (${ref})`;
+
+/** Whether a row's confirmation covers its current match. */
+export const isLedgerDuplicateAcked = (row: { duplicateRef: string | null; duplicateAckAt: Date | null }, ref: string): boolean =>
+  !!row.duplicateAckAt && row.duplicateRef === ref;
+
+/** Row reason with its ledger-duplicate part replaced by the one for `ref` (or dropped when null). */
+export function withLedgerDuplicateReason(reason: string | null, ref: string | null): string | null {
+  const kept = (reason ?? '').split('; ').filter((part) => !part.startsWith(LEDGER_DUPLICATE_REASON));
+  return mergeReasons([...kept, ref ? ledgerDuplicateReason(ref) : null]);
+}
+
+/**
+ * Recompute duplicate_ref of the unposted rows of a draft after row edits or a cash account change
+ * (create and append set it in prepareRows). A confirmation is kept only while the ref stays the
+ * same; a new match marks the row for review, a row that no longer matches loses the ref.
+ */
+export async function refreshDraftLedgerDuplicates(tx: Tx, draftId: string): Promise<number> {
+  const draft = await tx.cashBookDraft.findUnique({
+    where: { id: draftId },
+    select: {
+      cashAccountId: true,
+      rows: {
+        where: { journalEntryId: null },
+        select: { id: true, rowDate: true, amount: true, direction: true, reason: true, duplicateRef: true },
+      },
+    },
+  });
+  if (!draft) throw new BusinessError('Draft buku kas tidak ditemukan.');
+  const matches = await loadLedgerMatches(
+    tx,
+    draft.cashAccountId,
+    draft.rows.map((r) => ({ key: r.id, day: r.rowDate.toISOString().slice(0, 10), amount: r.amount.toString(), direction: r.direction as Direction })),
+  );
+  let changed = 0;
+  for (const r of draft.rows) {
+    const ref = matches.get(r.id) ?? null;
+    if (ref === r.duplicateRef) continue;
+    await tx.cashBookDraftRow.update({
+      where: { id: r.id },
+      data: {
+        duplicateRef: ref,
+        duplicateAckBy: null,
+        duplicateAckAt: null,
+        reason: withLedgerDuplicateReason(r.reason, ref),
+        ...(ref ? { needsReview: true } : {}),
+      },
+    });
+    changed += 1;
+  }
+  return changed;
+}

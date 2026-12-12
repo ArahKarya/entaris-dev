@@ -20,6 +20,7 @@ import { notifyAdmins } from '../services/notificationService';
 import { hasCap } from '../services/permissionService';
 import {
   RowErrorsError,
+  ackLedgerDuplicate,
   appendDraftRows,
   createCashBookDraft,
   discardCashBookDraft,
@@ -184,6 +185,18 @@ router.post('/:id/rows', async (req, res) => {
     return res.status(201).json({ ...result, draft: await getCashBookDraftDetail(prisma, id) });
   } catch (error) {
     return fail(res, error, 'POST /cash-book-drafts/:id/rows', 'Gagal menambah baris draft.');
+  }
+});
+
+// POST /:id/rows/:rowId/ack-duplicate — konfirmasi baris yang cocok dengan buku besar adalah transaksi lain (E7-R8).
+router.post('/:id/rows/:rowId/ack-duplicate', async (req: AuthRequest, res) => {
+  try {
+    const id = req.params.id as string;
+    const rowId = req.params.rowId as string;
+    const result = await prisma.$transaction((tx) => ackLedgerDuplicate(tx, id, rowId, req.user!.userId), TX_OPTS);
+    return res.json({ ...result, draft: await getCashBookDraftDetail(prisma, id) });
+  } catch (error) {
+    return fail(res, error, 'POST /cash-book-drafts/:id/rows/:rowId/ack-duplicate', 'Gagal mengonfirmasi baris draft.');
   }
 });
 

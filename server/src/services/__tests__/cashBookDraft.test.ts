@@ -22,6 +22,7 @@ import {
   updateDraftHeader,
   updateDraftRows,
   RowErrorsError,
+  ackLedgerDuplicate,
 } from '../cashBookDraft';
 import { postCashBookDraft } from '../cashBookDraftPost';
 import { BusinessError } from '../../utils/errors';
@@ -57,14 +58,17 @@ const matches = (obj: any, where: any): boolean =>
   });
 
 /** In-memory fake of the Prisma tx surface used by the cash book services. */
-function makeDb(opts: { existingRows?: any[]; learned?: any[] } = {}) {
+function makeDb(opts: { existingRows?: any[]; learned?: any[]; ledger?: any[]; payments?: any[] } = {}) {
   const drafts = new Map<string, any>();
   const rows = new Map<string, any>();
   const maps: any[] = [...(opts.learned ?? [])];
   let seq = 0;
-  const withRows = (d: any, include?: any) => (d && include?.rows ? { ...d, rows: [...rows.values()].filter((r) => r.draftId === d.id).sort((a, b) => a.idx - b.idx) } : d);
+  const withRows = (d: any, include?: any) => (d && include?.rows
+    ? { ...d, rows: [...rows.values()].filter((r) => r.draftId === d.id && matches(r, include.rows.where)).sort((a, b) => a.idx - b.idx) }
+    : d);
+  const ledger: any[] = [...(opts.ledger ?? [])];
   const tx: any = {
-    drafts, rows, maps,
+    drafts, rows, maps, ledger,
     account: {
       findMany: vi.fn(async ({ where }: any) => ACCOUNTS.filter((a) => matches(a, where) || (where.OR ? false : false))),
       findUnique: vi.fn(async ({ where }: any) => ACCOUNTS.find((a) => a.id === where.id) ?? null),
@@ -85,7 +89,7 @@ function makeDb(opts: { existingRows?: any[]; learned?: any[] } = {}) {
     },
     cashBookDraft: {
       create: vi.fn(async ({ data }: any) => { const d = { id: `d${++seq}`, ...data }; drafts.set(d.id, d); return d; }),
-      findUnique: vi.fn(async ({ where, include }: any) => withRows(drafts.get(where.id) ?? null, include)),
+      findUnique: vi.fn(async ({ where, include, select }: any) => withRows(drafts.get(where.id) ?? null, include ?? select)),
       findUniqueOrThrow: vi.fn(async ({ where, include }: any) => withRows(drafts.get(where.id), include)),
       update: vi.fn(async ({ where, data }: any) => { Object.assign(drafts.get(where.id), data); return drafts.get(where.id); }),
       updateMany: vi.fn(async ({ where, data }: any) => {
@@ -96,7 +100,7 @@ function makeDb(opts: { existingRows?: any[]; learned?: any[] } = {}) {
     },
     cashBookDraftRow: {
       findMany: vi.fn(async ({ where }: any) => (where?.draft ? opts.existingRows ?? [] : [...rows.values()].filter((r) => matches(r, where)))),
-      createMany: vi.fn(async ({ data }: any) => { for (const r of data) rows.set(`r${++seq}`, { id: `r${seq}`, skip: false, journalEntryId: null, error: null, ...r }); }),
+      createMany: vi.fn(async ({ data }: any) => { for (const r of data) rows.set(`r${++seq}`, { id: `r${seq}`, skip: false, journalEntryId: null, error: null, duplicateAckBy: null, duplicateAckAt: null, ...r }); }),
       aggregate: vi.fn(async ({ where }: any) => {
         const mine = [...rows.values()].filter((r) => r.draftId === where.draftId);
         return { _max: { idx: mine.length ? Math.max(...mine.map((r) => r.idx)) : null }, _count: { _all: mine.length } };
@@ -108,7 +112,12 @@ function makeDb(opts: { existingRows?: any[]; learned?: any[] } = {}) {
         return { count };
       }),
       count: vi.fn(async ({ where }: any) => [...rows.values()].filter((r) => matches(r, where)).length),
+      findFirst: vi.fn(async ({ where }: any) => [...rows.values()].find((r) => matches(r, where)) ?? null),
+      findUniqueOrThrow: vi.fn(async ({ where }: any) => rows.get(where.id)),
     },
+    // Ledger entries of the cash account (the where of loadLedgerMatches is not modelled: it filters again in code).
+    accountingLedgerEntry: { findMany: vi.fn(async () => ledger) },
+    payment: { findMany: vi.fn(async ({ where }: any) => (opts.payments ?? []).filter((p) => where.id.in.includes(p.id))) },
     user: { findUnique: vi.fn(async () => ({ id: 'u1', fullName: 'Staf' })) },
     // By id: the posted rows' journals. Otherwise the remap journals of loadFormerRoleMoves (none).
     systemAccountRoleMove: { findMany: vi.fn(async () => []) },
@@ -466,6 +475,33 @@ describe('postCashBookDraft', () => {
     expect(after[0].journalEntryId).toBe('je1');
     expect(after[2].journalEntryId).toBeNull(); // skipped
     expect(tx.drafts.get(id)).toMatchObject({ status: 'Posted', postedById: 'poster-1' });
+  });
+
+  it('a row that matches the ledger waits for a confirmation of that match (E7-R8)', async () => {
+    const { db, tx, id } = await seeded();
+    // Entered after the draft: a payment journal crediting the cash account 100 on 10/03.
+    tx.ledger.push({ date: new Date('2026-10-03T00:00:00.000Z'), debit: 0, credit: 100, referenceType: 'JournalEntry', referenceId: 'PAY-9' });
+    const err = await postCashBookDraft(db, id, 'poster-1').catch((e) => e);
+    expect(err).toBeInstanceOf(RowErrorsError);
+    expect(err.code).toBe('CASH_BOOK_LEDGER_DUPLICATE');
+    expect(err.failed).toEqual([{ idx: 1, code: 'CASH_BOOK_LEDGER_DUPLICATE', duplicateRef: 'JV-PAY-9', error: expect.stringContaining('JV-PAY-9') }]);
+    expect(postJournal).not.toHaveBeenCalled();
+    const first = draftRows(tx)[0];
+    expect(first).toMatchObject({ duplicateRef: 'JV-PAY-9', duplicateAckAt: null, needsReview: true });
+
+    expect(await ackLedgerDuplicate(tx, id, first.id, 'checker')).toEqual({ idx: 1, duplicateRef: 'JV-PAY-9' });
+    expect(draftRows(tx)[0]).toMatchObject({ duplicateAckBy: 'checker', duplicateAckAt: expect.any(Date) });
+    const res = await postCashBookDraft(db, id, 'poster-1');
+    expect(res).toMatchObject({ status: 'Posted', postedCount: 3, failed: [] });
+  });
+
+  it('a confirmation needs a match on an unposted row (E7-R8)', async () => {
+    const { tx, id } = await seeded();
+    const [first] = draftRows(tx);
+    await expect(ackLedgerDuplicate(tx, id, first.id, 'checker')).rejects.toMatchObject({ code: 'CASH_BOOK_NO_LEDGER_MATCH' });
+    await expect(ackLedgerDuplicate(tx, id, 'nope', 'checker')).rejects.toThrow('Baris draft buku kas tidak ditemukan.');
+    tx.rows.get(first.id).journalEntryId = 'je-x';
+    await expect(ackLedgerDuplicate(tx, id, first.id, 'checker')).rejects.toThrow('Baris 1: sudah diposting');
   });
 
   it('is idempotent: a second post is refused and writes no journals', async () => {

@@ -7,6 +7,8 @@
  * #28): control accounts and the inventory account group are never allowed, whatever the poster's
  * rights (receivables, payables, deposits and stock have their own modules); tax accounts need
  * journal.control. A row that breaks it fails on its own (with `partial`, the other rows are still posted).
+ * A row that matches an active ledger entry (E7-R8, cashBookLedgerMatch.ts) fails the same way with
+ * CASH_BOOK_LEDGER_DUPLICATE until a user confirms it for that match.
  */
 import type { Prisma, PrismaClient } from '@prisma/client';
 import { logger } from '../lib/logger';
@@ -17,14 +19,18 @@ import { buildRowJournalLines, descriptionPattern, isAdvanceType, isTxnType, typ
 import { assertCashAccount, postJournalInTx } from './paymentRequestService';
 import { cashBookJournalRule, cashBookRule, findAccountProblems } from './ledger/accountGuard';
 import { EDITABLE_STATUSES, RowErrorsError, dayString } from './cashBookDraft';
+import { CASH_BOOK_LEDGER_DUPLICATE, isLedgerDuplicateAcked, loadLedgerMatches, withLedgerDuplicateReason } from './cashBookLedgerMatch';
+import type { Direction } from '../utils/cashBookRules';
 
 type Tx = Prisma.TransactionClient;
 
 export interface PostFailure {
   idx: number;
   error: string;
-  /** Set for account problems (ACCOUNT_CONTROL, ACCOUNT_GROUP, ...). */
+  /** Set for account problems (ACCOUNT_CONTROL, ACCOUNT_GROUP, ...) and CASH_BOOK_LEDGER_DUPLICATE. */
   code?: string;
+  /** CASH_BOOK_LEDGER_DUPLICATE: the ledger entries the row matched (stored on the row, confirmation cleared). */
+  duplicateRef?: string;
 }
 
 export interface PostResult {
@@ -101,6 +107,12 @@ async function postInTx(tx: Tx, id: string, userId: string, { partial, canContro
   const rule = cashBookRule(canControl);
   const accountProblems = await findAccountProblems(tx, todo.map((r) => r.accountId).filter((a): a is string => !!a), rule);
   const fyCache = new Map<string, { id: string } | { error: string }>();
+  // Checked again at posting: a journal or Payment may have been entered since the draft was made.
+  const ledgerMatches = await loadLedgerMatches(
+    tx,
+    draft.cashAccountId,
+    todo.map((r) => ({ key: r.id, day: dayString(r.rowDate), amount: r.amount.toString(), direction: r.direction as Direction })),
+  );
 
   const failed: PostFailure[] = [];
   const valid: Array<{ row: (typeof todo)[number]; lines: JournalLineDraft[]; narration: string; fiscalYearId: string }> = [];
@@ -109,6 +121,16 @@ async function postInTx(tx: Tx, id: string, userId: string, { partial, canContro
     const problem = row.accountId ? accountProblems.get(row.accountId) : undefined;
     if (problem) {
       failed.push({ idx: row.idx, error: problem.message, code: problem.code });
+      continue;
+    }
+    const duplicateRef = ledgerMatches.get(row.id);
+    if (duplicateRef && !isLedgerDuplicateAcked(row, duplicateRef)) {
+      failed.push({
+        idx: row.idx,
+        error: `mungkin sudah tercatat di buku besar (${duplicateRef}); konfirmasi dulu bila ini transaksi lain.`,
+        code: CASH_BOOK_LEDGER_DUPLICATE,
+        duplicateRef,
+      });
       continue;
     }
     const built = buildRowJournalLines(row, draft.cashAccountId, narration);
@@ -150,7 +172,7 @@ async function postInTx(tx: Tx, id: string, userId: string, { partial, canContro
   }
   for (const f of failed) {
     const row = todo.find((r) => r.idx === f.idx);
-    if (row) await tx.cashBookDraftRow.update({ where: { id: row.id }, data: { error: f.error } });
+    if (row) await tx.cashBookDraftRow.update({ where: { id: row.id }, data: { error: f.error, ...duplicateData(f, row) } });
   }
   const learned = await learnFromRows(tx, valid.map((v) => v.row), userId);
 
@@ -192,11 +214,32 @@ export async function postCashBookDraft(
   }
 }
 
+/** Row columns for a ledger-duplicate failure: the new ref, no confirmation, the reason naming it. */
+function duplicateData(f: PostFailure, row: { duplicateRef: string | null; reason: string | null }): Prisma.CashBookDraftRowUpdateManyMutationInput {
+  if (!f.duplicateRef || f.duplicateRef === row.duplicateRef) return {};
+  return {
+    duplicateRef: f.duplicateRef,
+    duplicateAckBy: null,
+    duplicateAckAt: null,
+    needsReview: true,
+    reason: withLedgerDuplicateReason(row.reason, f.duplicateRef),
+  };
+}
+
 /** Persist row errors after a rolled-back post so the review UI can show them (best effort). */
 async function recordPostErrors(db: PrismaClient, id: string, failed: PostFailure[]): Promise<void> {
   try {
     await db.$transaction(async (tx) => {
-      for (const f of failed) await tx.cashBookDraftRow.updateMany({ where: { draftId: id, idx: f.idx, journalEntryId: null }, data: { error: f.error } });
+      const rows = await tx.cashBookDraftRow.findMany({
+        where: { draftId: id, idx: { in: failed.map((f) => f.idx) }, journalEntryId: null },
+        select: { idx: true, duplicateRef: true, reason: true },
+      });
+      const byIdx = new Map(rows.map((r) => [r.idx, r]));
+      for (const f of failed) {
+        const row = byIdx.get(f.idx);
+        if (!row) continue;
+        await tx.cashBookDraftRow.updateMany({ where: { draftId: id, idx: f.idx, journalEntryId: null }, data: { error: f.error, ...duplicateData(f, row) } });
+      }
       await tx.cashBookDraft.updateMany({
         where: { id, status: { in: [...EDITABLE_STATUSES] } },
         data: { lastError: `Posting gagal: ${failed.slice(0, 3).map(fmt).join(' | ')}` },
