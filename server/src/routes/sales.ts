@@ -9,7 +9,8 @@ import { cancelTrail } from '../utils/cancelClaim';
 import { handleRouteError } from '../utils/errors';
 import { cancelSalesInvoiceInTx } from '../services/invoiceCancellation';
 import { submitSalesInvoiceInTx } from '../services/salesInvoiceSubmit';
-import { foldRefundRowsIntoSources, PAYMENT_ALLOCATION_PAYMENT_SELECT } from '../services/paymentAllocationDetail';
+import { foldRefundRowsIntoSources, PAYMENT_ALLOCATION_PAYMENT_SELECT, withCashAccountFlags } from '../services/paymentAllocationDetail';
+import { systemAccounts } from '../services/systemAccounts';
 import { logger } from '../lib/logger';
 import { parseListPaging, parseSort } from '../utils/listQuery';
 import {
@@ -48,38 +49,47 @@ router.get('/', async (req, res) => {
       prisma.salesInvoice.count({ where }),
     ]);
 
-    // Attach deductionTotal: sum of payment splits routed to non-cash accounts
-    // (commission, discount, etc) per invoice. Single batched query. A payment counts only while
-    // it still settles the invoice: its active rows there plus its refunds' negative rows (plan
-    // step 8 §2.6) above zero, the rule the invoice detail folds by (foldRefundRowsIntoSources).
+    // Attach deductionTotal (E4-R13): each payment's non-cash splits (commission, discount, ...)
+    // times the share of the payment that still settles the invoice, rounded per split. The share is
+    // the payment's net there (its active rows plus its active refunds' negative rows, plan step 8
+    // §2.6, the rule the invoice detail folds by in foldRefundRowsIntoSources) over its amount; a
+    // payment refunded off the invoice in full drops out. Cash is the CASH role (isCashAccount).
+    // Single batched query.
     const invoiceIds = invoices.map((i) => i.id);
     let deductionMap: Record<string, number> = {};
     if (invoiceIds.length > 0) {
+      const cashNumbers = await systemAccounts.getCashAccountNumbers();
+      const notCash = cashNumbers.length === 0
+        ? Prisma.sql`TRUE`
+        : Prisma.sql`NOT EXISTS (
+            SELECT 1 FROM unnest(ARRAY[${Prisma.join(cashNumbers)}]::text[]) AS c(prefix)
+            WHERE left(a."accountNumber", length(c.prefix)) = c.prefix
+          )`;
       const rows = await prisma.$queryRaw<Array<{ invoice_id: string; total: number }>>`
-        SELECT pa.invoice_id::text AS invoice_id,
-               COALESCE(SUM(ps.amount), 0)::float AS total
-        FROM payment_allocations pa
-        JOIN payments p ON p.id = pa.payment_id
+        WITH settled AS (
+          SELECT n.invoice_id,
+                 CASE WHEN np.payment_type IN ('VendorRefund', 'CustomerRefund') AND np.source_payment_id IS NOT NULL
+                      THEN np.source_payment_id ELSE np.id END AS payer_id,
+                 SUM(n.allocated_amount) AS net
+          FROM payment_allocations n
+          JOIN payments np ON np.id = n.payment_id
+          WHERE n.invoice_type = 'SalesInvoice'
+            AND n.is_cancelled = false
+            AND n.invoice_id IN (${Prisma.join(invoiceIds)})
+            AND np.status != 'Cancelled'
+          GROUP BY 1, 2
+        )
+        SELECT s.invoice_id::text AS invoice_id,
+               COALESCE(SUM(ROUND(ps.amount * s.net / p.amount, 2)), 0)::float AS total
+        FROM settled s
+        JOIN payments p ON p.id = s.payer_id
         JOIN payment_splits ps ON ps.payment_id = p.id
         JOIN accounts a ON a.id = ps.account_id
-        WHERE pa.invoice_type = 'SalesInvoice'
-          AND pa.is_cancelled = false
-          AND pa.invoice_id IN (${Prisma.join(invoiceIds)})
+        WHERE s.net > 0
           AND p.status != 'Cancelled'
-          AND a."accountNumber" NOT LIKE '1.1%'
-          AND (
-            SELECT COALESCE(SUM(n.allocated_amount), 0)
-            FROM payment_allocations n
-            JOIN payments np ON np.id = n.payment_id
-            WHERE n.is_cancelled = false
-              AND n.invoice_type = pa.invoice_type
-              AND n.invoice_id = pa.invoice_id
-              AND (n.payment_id = p.id
-                   OR (np.source_payment_id = p.id
-                       AND np.payment_type IN ('VendorRefund', 'CustomerRefund')
-                       AND np.status != 'Cancelled'))
-          ) > 0
-        GROUP BY pa.invoice_id
+          AND p.amount > 0
+          AND ${notCash}
+        GROUP BY s.invoice_id
       `;
       deductionMap = Object.fromEntries(rows.map((r) => [r.invoice_id, Number(r.total)]));
     }
@@ -156,11 +166,12 @@ router.get('/:id', async (req, res) => {
     // Get payment allocations for this invoice — with splits so the PDF can
     // break down cash vs. non-cash portions (commission, discount, etc).
     // Each payment's net settlement: a refund's negative row is subtracted from its source's row.
-    const allocations = foldRefundRowsIntoSources(await prisma.paymentAllocation.findMany({
+    // Accounts carry isCash (CASH role) so the client tells cash from deductions (E4-R13).
+    const allocations = withCashAccountFlags(foldRefundRowsIntoSources(await prisma.paymentAllocation.findMany({
       where: { invoiceType: 'SalesInvoice', invoiceId: invoice.id, isCancelled: false },
       include: { payment: { select: PAYMENT_ALLOCATION_PAYMENT_SELECT } },
       orderBy: { payment: { date: 'asc' } },
-    }));
+    })), await systemAccounts.cashAccountMatcher());
 
     // Get customer deposit applications for this invoice
     // Sertakan yang dibatalkan juga (read-only) agar riwayat/kronologi

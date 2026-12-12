@@ -45,12 +45,18 @@ export function deriveInvoicePdfArgs(
       referenceNo: a.payment.referenceNo ?? null,
       notes: a.payment.notes ?? null,
       primaryAccount: a.payment.account
-        ? { accountNumber: a.payment.account.accountNumber, name: a.payment.account.name, rootType: a.payment.account.rootType }
+        ? {
+            accountNumber: a.payment.account.accountNumber,
+            name: a.payment.account.name,
+            rootType: a.payment.account.rootType,
+            isCash: a.payment.account.isCash,
+          }
         : null,
       splits: (a.payment.splits ?? []).map((sp: any) => ({
         accountNumber: sp.account.accountNumber,
         accountName: sp.account.name,
         rootType: sp.account.rootType,
+        isCash: sp.account.isCash,
         amount: sp.amount,
         notes: sp.notes ?? null,
       })),

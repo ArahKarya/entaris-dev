@@ -8864,6 +8864,64 @@
       ]
     },
     {
+      "name": "party_open_invoices",
+      "group": "Bank & Kas",
+      "toolset": "kas-bank",
+      "module": "payment",
+      "desc": "Semua Invoice terbuka satu mitra di satu sisi (side=sales: Invoice Penjualan Customer; side=purchase: Invoice Pembelian Supplier), tanpa batas halaman, urut tertua dulu (tanggal, jatuh tempo, nomor). Terbuka = status Submitted/PartiallyPaid/Overdue dengan outstanding > Rp 0,01, sama dengan yang dibaca alokasi pembayaran. Pakai sebelum pay_record untuk memilih Invoice yang dilunasi dan menghitung sisa saldo tanpa Invoice. Izin: lihat Invoice di sisi itu atau lihat Pembayaran.",
+      "risk": "read",
+      "roles": [
+        "Admin",
+        "Accountant",
+        "Viewer"
+      ],
+      "input": {
+        "id": "string",
+        "side": "enum"
+      },
+      "params": [
+        {
+          "name": "id",
+          "in": "path",
+          "type": "string",
+          "required": true,
+          "description": "ID mitra (UUID)"
+        },
+        {
+          "name": "side",
+          "in": "query",
+          "type": "enum",
+          "required": true,
+          "description": "Sisi: sales (piutang Customer) atau purchase (hutang Supplier)",
+          "enum": [
+            "sales",
+            "purchase"
+          ]
+        }
+      ],
+      "output": {
+        "items": "array"
+      },
+      "outputSummary": "{ data[] {id, invoiceNumber, date, dueDate, grandTotal, outstanding, status}, total } urut tertua dulu.",
+      "handler": "GET /api/parties/:id/open-invoices",
+      "permAction": "view",
+      "enabled": true,
+      "level": 1,
+      "phase": 1,
+      "accessNote": "Butuh izin lihat Invoice Penjualan (side=sales) atau Invoice Pembelian (side=purchase), atau izin lihat Pembayaran.",
+      "errors": [
+        "400 OPEN_INVOICES_SIDE: side bukan sales atau purchase",
+        "403: tanpa izin lihat Invoice di sisi itu maupun Pembayaran",
+        "404: pihak tidak ditemukan"
+      ],
+      "related": [
+        "pay_record",
+        "si_list",
+        "pi_list",
+        "party_get"
+      ]
+    },
+    {
       "name": "party_dashboard",
       "group": "Master & Sistem",
       "toolset": "master-data",
@@ -24497,7 +24555,8 @@
         "pi_list",
         "vdep_apply",
         "pay_cancel",
-        "pay_ledger"
+        "pay_ledger",
+        "party_open_invoices"
       ]
     },
     {

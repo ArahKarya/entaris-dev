@@ -139,26 +139,20 @@ const PaymentModal: React.FC<PaymentModalProps> = ({ isOpen, onClose, defaultTyp
   const selectedSource = sourcePayments?.find((p: any) => p.id === refundSourcePaymentId);
   const isDepositRefund = selectedSource?.kind === 'deposit';
 
-  // Open invoices for selected party (for display only — server auto-allocates)
+  // Open invoices for selected party (for display only — server auto-allocates). Every open invoice
+  // of the side, without the invoice list's page limit, so the balance without an invoice is right.
   const { data: openInvoices } = useQuery({
     queryKey: ['open-invoices', partyId, paymentType],
     queryFn: async () => {
-      if (isReceiveFlow) {
-        const res = await api.get('/sales/invoices', { params: { partyId } });
-        return (res.data.data ?? res.data).filter((inv: any) =>
-          Number(inv.outstanding) > 0 && !['Cancelled', 'Paid'].includes(inv.status)
-        );
-      } else {
-        const res = await api.get('/purchase/invoices', { params: { partyId } });
-        return (res.data.data ?? res.data).filter((inv: any) =>
-          Number(inv.outstanding) > 0 && !['Cancelled', 'Paid'].includes(inv.status)
-        );
-      }
+      const res = await api.get(`/parties/${partyId}/open-invoices`, {
+        params: { side: isReceiveFlow ? 'sales' : 'purchase' },
+      });
+      return res.data.data as Array<{ id: string; invoiceNumber: string; date: string; outstanding: string | number }>;
     },
     enabled: isOpen && !!partyId,
   });
 
-  const totalInvoiceOutstanding = openInvoices?.reduce((s: number, inv: any) => s + Number(inv.outstanding), 0) ?? 0;
+  const totalInvoiceOutstanding = openInvoices?.reduce((s, inv) => s + Number(inv.outstanding), 0) ?? 0;
   // Party-level outstanding on the side this payment settles (includes opening balances without
   // invoices); a Both party's receivable and payable stay apart.
   const selectedParty = partyPicker.selectedParty;
@@ -419,7 +413,7 @@ const PaymentModal: React.FC<PaymentModalProps> = ({ isOpen, onClose, defaultTyp
                 aria-label={t('paymentModal.openInvoicesList')}
                 className="max-h-28 space-y-1 overflow-y-auto text-xs focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
               >
-                {openInvoices.map((inv: any) => (
+                {openInvoices.map((inv) => (
                   <div key={inv.id} className="flex justify-between gap-2">
                     <span>
                       {inv.invoiceNumber} ({formatDate(inv.date)})

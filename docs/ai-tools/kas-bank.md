@@ -2,7 +2,7 @@
 
 > Dibangkitkan otomatis dari `server/src/ai/aira-tool-router.json` — jangan edit manual. Panduan alur: `docs/ai-tools/_guides/`.
 
-Endpoint MCP target: `/mcp/kas-bank` · 37 tool (read 15, write 13, critical 9)
+Endpoint MCP target: `/mcp/kas-bank` · 38 tool (read 16, write 13, critical 9)
 
 ## Tujuan
 
@@ -22,6 +22,8 @@ Toolset **kas-bank** memungkinkan AIRA membaca dan mengoperasikan arus kas Entar
   - `CustomerRefund` - kita mengembalikan uang ke pelanggan.
 - `Receive`/`Pay` dialokasikan otomatis ke invoice **terlama** yang masih terbuka, kecuali `allocations` diisi manual. Pembayaran boleh multi-akun lewat `splits` (mis. 270 jt ke BCA + 7,5 jt ke Kas Kecil + 2,5 jt beban komisi); total split harus sama dengan `amount`.
 - Sisa yang tidak teralokasi mengurangi saldo awal pihak di sisi pembayaran. Sisa sesudah itu (> Rp 0,01) ditolak `PAYMENT_OVERPAYMENT`, kecuali pengguna memilih menjadikannya uang muka (`overpayment: "deposit"`): sisa itu menjadi Uang Muka Customer (Receive) atau Uang Muka Supplier (Pay) bernomor PAY kedua, tercatat di jurnal pembayaran yang sama, bisa dipakai di Invoice (`cdep_apply`/`vdep_apply`) atau di-refund. Uang muka itu tidak bisa dibatalkan dari menu Uang Muka (`DEPOSIT_FROM_PAYMENT`); `pay_cancel` atas pembayaran asalnya melepasnya, dan ditolak selama uang muka itu sudah dipakai atau di-refund. Jangan mengirim `deposit` tanpa pilihan pengguna.
+- Untuk melihat Invoice yang bisa dilunasi, pakai `party_open_invoices` (`side=sales` untuk Customer, `side=purchase` untuk Supplier): semua Invoice terbuka tanpa batas halaman, urut tertua dulu. `si_list`/`pi_list` memuat paling banyak satu halaman, jadi Customer dengan banyak Invoice bisa terpotong.
+- Potongan pembayaran (split ke akun bukan kas, mis. beban komisi) dibagi ke tiap Invoice menurut porsi pembayaran yang melunasi Invoice itu: pembayaran 100 jt dengan komisi 1 jt yang melunasi 60 jt dan 40 jt mencatat potongan 600 rb dan 400 rb. Akun kas = akun berperan Kas & Bank (`CASH`) di Akun Sistem.
 - Pembayaran selalu langsung `Submitted` (tidak ada draf). Nomor `PAY-...`.
 - Daftar: `pay_list` (semua, paging sederhana), `pay_ledger` (Transaksi Kas & Bank gabungan: pembayaran + baris jurnal pada akun kas/bank 1.1.x yang bukan hasil pembayaran, dengan filter tipe/arah/akun/tanggal), `pay_ledger_summary` (KPI uang masuk/keluar/netto), `pay_cash_journals` (100 baris jurnal kas terbaru yang bukan pembayaran).
 - Jenis `VendorDepositRefund` (Supplier mengembalikan uang muka) dan `CustomerDepositRefund` (uang muka Customer dikembalikan) hanya muncul di `pay_ledger`/`pay_list` (baca saja): dibuat dan dibatalkan dari modul Uang Muka Supplier/Customer, **tidak** bisa dicatat lewat `pay_record` dan `pay_cancel` menolaknya (`DEPOSIT_REFUND_USE_DEPOSIT_MODULE`).
@@ -138,6 +140,7 @@ Akun kas/bank yang valid = akun detail (non-grup) bernomor 1.1.x (Kas Kecil, BRI
 | [`kas_draft_ubah_baris`](#kas_draft_ubah_baris) | write | ya | `PUT /api/cash-book-drafts/:id/rows` |
 | [`kas_draft_ubah_header`](#kas_draft_ubah_header) | write | ya | `PUT /api/cash-book-drafts/:id` |
 | [`kas_pola_terpelajari`](#kas_pola_terpelajari) | read | - | `GET /api/cash-book-drafts/learned-maps` |
+| [`party_open_invoices`](#party_open_invoices) | read | - | `GET /api/parties/:id/open-invoices` |
 | [`pay_cancel`](#pay_cancel) | critical | tidak | `POST /api/payments/:id/cancel` |
 | [`pay_cash_journals`](#pay_cash_journals) | read | - | `GET /api/payments/cash-journals` |
 | [`pay_get`](#pay_get) | read | - | `GET /api/payments/:id` |
@@ -779,6 +782,55 @@ Akun kas/bank yang valid = akun detail (non-grup) bernomor 1.1.x (Kas Kecil, BRI
 
 **Tool terkait:** [`kas_daftar_akun`](#kas_daftar_akun)
 
+### party_open_invoices
+
+**Ringkasan:** Semua Invoice terbuka satu mitra di satu sisi (side=sales: Invoice Penjualan Customer; side=purchase: Invoice Pembelian Supplier), tanpa batas halaman, urut tertua dulu (tanggal, jatuh tempo, nomor). Terbuka = status Submitted/PartiallyPaid/Overdue dengan outstanding > Rp 0,01, sama dengan yang dibaca alokasi pembayaran. Pakai sebelum pay_record untuk memilih Invoice yang dilunasi dan menghitung sisa saldo tanpa Invoice. Izin: lihat Invoice di sisi itu atau lihat Pembayaran.
+
+- **Risk / tier:** `read` / Auto
+- **Roles & izin:** Admin, Accountant, Viewer (modul `payment` / `view`)
+- **Catatan akses:** Butuh izin lihat Invoice Penjualan (side=sales) atau Invoice Pembelian (side=purchase), atau izin lihat Pembayaran.
+- **Handler:** `GET /api/parties/:id/open-invoices` (src/routes/parties.ts)
+- **Status default:** aktif (dapat dinonaktifkan per tool di Settings → AIRA)
+
+**Parameter**
+
+| Nama | Lokasi | Tipe | Wajib | Keterangan |
+|---|---|---|---|---|
+| `id` | path | `string` | ya | ID mitra (UUID) |
+| `side` | query | enum: `sales`, `purchase` | ya | Sisi: sales (piutang Customer) atau purchase (hutang Supplier) |
+
+**Contoh pemanggilan**
+
+```json
+{
+  "tool": "party_open_invoices",
+  "args": {
+    "id": "<id>",
+    "side": "sales"
+  }
+}
+```
+
+**Contoh hasil (dipersingkat)**
+
+```json
+{
+  "ok": true,
+  "kind": "read",
+  "data": "<{ data[] {id, invoiceNumber, date, dueDate, grandTotal, outstanding, status}, total } urut>"
+}
+```
+
+**Isi hasil:** { data[] {id, invoiceNumber, date, dueDate, grandTotal, outstanding, status}, total } urut tertua dulu.
+
+**Error umum**
+
+- 400 OPEN_INVOICES_SIDE: side bukan sales atau purchase
+- 403: tanpa izin lihat Invoice di sisi itu maupun Pembayaran
+- 404: pihak tidak ditemukan
+
+**Tool terkait:** [`pay_record`](#pay_record), [`si_list`](penjualan.md#si_list), [`pi_list`](pembelian.md#pi_list), [`party_get`](master-data.md#party_get)
+
 ### pay_cancel
 
 **Ringkasan:** Membatalkan pembayaran Receive/Pay: alokasi dibalik (outstanding invoice dipulihkan, saldo awal pihak yang diambil sisa pembayaran dikembalikan ke sisinya) dan baris alokasinya ditandai batal (riwayat tetap tersimpan, tidak dihapus), jurnal pembayaran dibatalkan (void) dan saldo akun dibalik persis per baris jurnalnya; uang muka dari kelebihan bayarnya ikut dilepas (ditolak bila sudah dipakai di Invoice atau di-refund). Uang muka, refund uang muka, dan refund tidak bisa dibatalkan di sini (uang muka dan refund uang muka lewat menu Uang Muka; refund lewat jurnal koreksi manual).
@@ -1167,7 +1219,7 @@ Akun kas/bank yang valid = akun detail (non-grup) bernomor 1.1.x (Kas Kecil, BRI
 - 400 INVOICE_OUTSTANDING_RANGE: sisa tagihan Invoice penjualan atau sisa hutang Invoice pembelian akan keluar dari rentang 0 sampai grand total, atau Invoice berstatus Draft/Cancelled. Tanda data lama rusak; jangan diulang, minta akuntan memeriksa Invoice itu (laporan skrip e4-sales-invoice-audit)
 - 400 PARTY_TYPE_MISMATCH: mitra tidak punya sisi pembayaran ini (Receive, CustomerDeposit, CustomerRefund = sisi Piutang: Customer/Both; Pay, VendorDeposit, VendorRefund = sisi Hutang: Supplier/Both)
 
-**Tool terkait:** [`pi_list`](pembelian.md#pi_list), [`vdep_apply`](pembelian.md#vdep_apply), [`pay_cancel`](#pay_cancel), [`pay_ledger`](#pay_ledger)
+**Tool terkait:** [`pi_list`](pembelian.md#pi_list), [`vdep_apply`](pembelian.md#vdep_apply), [`pay_cancel`](#pay_cancel), [`pay_ledger`](#pay_ledger), [`party_open_invoices`](#party_open_invoices)
 
 ### pg_cancel
 

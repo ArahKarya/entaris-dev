@@ -105,8 +105,13 @@ class SystemAccountsService {
   }
 
   async isCashAccount(accountNumber: string): Promise<boolean> {
+    return (await this.cashAccountMatcher())(accountNumber);
+  }
+
+  /** The isCashAccount rule as a sync predicate, for checking many accounts with one cache read. */
+  async cashAccountMatcher(): Promise<(accountNumber: string) => boolean> {
     const cashNumbers = await this.getCashAccountNumbers();
-    return cashNumbers.some((prefix) => accountNumber.startsWith(prefix));
+    return (accountNumber) => cashNumbers.some((prefix) => accountNumber.startsWith(prefix));
   }
 
   async validateStartup(): Promise<void> {

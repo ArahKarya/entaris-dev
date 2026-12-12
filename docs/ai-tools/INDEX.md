@@ -2,7 +2,7 @@
 
 > Dibangkitkan otomatis — jangan edit manual (`npm run ai-tools:docs`).
 
-Total **523** tool (read 244 · write 165 · critical 114); semuanya aktif secara default (override per tool di Settings → AIRA). Endpoint terlarang: [DENYLIST.md](DENYLIST.md). Istilah: [GLOSARIUM.md](GLOSARIUM.md).
+Total **524** tool (read 245 · write 165 · critical 114); semuanya aktif secara default (override per tool di Settings → AIRA). Endpoint terlarang: [DENYLIST.md](DENYLIST.md). Istilah: [GLOSARIUM.md](GLOSARIUM.md).
 
 ## Toolset
 
@@ -13,7 +13,7 @@ Total **523** tool (read 244 · write 165 · critical 114); semuanya aktif secar
 | [Persediaan](persediaan.md) | 36 | 21 | 6 | 9 | Barang, gudang, mutasi stok, transfer, stok opname. |
 | [Produksi](produksi.md) | 28 | 13 | 9 | 6 | Draft & posting produksi, standar biaya, proses, mesin. |
 | [Akuntansi](akuntansi.md) | 39 | 17 | 8 | 14 | COA, jurnal, tahun buku, pajak, akun sistem, aset tetap. |
-| [Kas & Bank](kas-bank.md) | 37 | 15 | 13 | 9 | Pembayaran/penerimaan, rekonsiliasi bank, transaksi berulang, uang jaminan proyek. |
+| [Kas & Bank](kas-bank.md) | 38 | 16 | 13 | 9 | Pembayaran/penerimaan, rekonsiliasi bank, transaksi berulang, uang jaminan proyek. |
 | [Aset & Umum (EAM)](aset-umum.md) | 141 | 49 | 68 | 24 | Aset, kendaraan, gedung, equipment, maintenance, dokumen legal, inventaris umum, MR. |
 | [Pengajuan Pembayaran](pengajuan-pembayaran.md) | 32 | 9 | 11 | 12 | Pengajuan pembayaran, verifikasi, pembayaran, pertanggungjawaban, antrian Tagihan EAM. |
 | [Persetujuan](persetujuan.md) | 14 | 6 | 2 | 6 | Antrian approval, keputusan setuju/tolak/revisi, aturan approval. |
@@ -331,6 +331,7 @@ Total **523** tool (read 244 · write 165 · critical 114); semuanya aktif secar
 | [`party_dashboard`](master-data.md#party_dashboard) | master-data | read | - | Admin, Accountant, StaffProduksi, Viewer | `GET /api/parties/dashboard` |
 | [`party_delete`](master-data.md#party_delete) | master-data | critical | tidak | Admin, Accountant | `DELETE /api/parties/:id` |
 | [`party_get`](master-data.md#party_get) | master-data | read | - | Admin, Accountant, StaffProduksi, Viewer | `GET /api/parties/:id` |
+| [`party_open_invoices`](kas-bank.md#party_open_invoices) | kas-bank | read | - | Admin, Accountant, Viewer | `GET /api/parties/:id/open-invoices` |
 | [`party_search`](master-data.md#party_search) | master-data | read | - | Admin, Accountant, StaffProduksi, Viewer | `GET /api/parties` |
 | [`party_similar`](master-data.md#party_similar) | master-data | read | - | Admin, Accountant, StaffProduksi, Viewer | `GET /api/parties/similar` |
 | [`party_summary`](master-data.md#party_summary) | master-data | read | - | Admin, Accountant, StaffProduksi, Viewer | `GET /api/parties/summary` |
