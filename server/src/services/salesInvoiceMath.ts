@@ -10,7 +10,8 @@
  *   their net (biaya lain − potongan) is split over the lines in proportion to `amount`, the cents
  *   left over go to the largest line (owner decision #4).
  * - A return takes the quantity share of each of these line values; the return that brings the
- *   returned quantity of a line to its invoiced quantity takes what is left of it.
+ *   returned quantity of a line to its invoiced quantity takes what is left of it, but never more
+ *   discount than its amount nor more PPh than its net value plus PPN.
  * - The return value goes to AR up to the invoice outstanding, then to a Customer credit up to the
  *   money received; whatever is left is refused (owner decision #6).
  */
@@ -151,6 +152,12 @@ export interface ReturnLineValues extends LineAdjustment {
   total: Decimal;
   /** This return brings the line's returned quantity to its invoiced quantity. */
   isLast: boolean;
+  /**
+   * Potongan and PPh of the line this return leaves untaken so that netAmount and total do not go
+   * below 0. Only the closing return after returns that took none of them (those posted
+   * before E4-R5 are backfilled with adjustment_share = pph_amount = 0) gets here; 0 otherwise.
+   */
+  residual: Decimal;
 }
 
 /** The quantity share of `lineValue`, never past what earlier returns left of it (either sign). */
@@ -164,7 +171,8 @@ function shareOf(lineValue: Decimal, left: Decimal, ratio: Decimal, isLast: bool
  * Values of a return of `quantity` from one invoice line (its LineAdjustment and invoiced quantity),
  * after what earlier active returns of the line took (`prior`): each value is the quantity share
  * of the line value, 2 dp; the return that brings the returned quantity to the invoiced quantity
- * takes what is left of each, so the returns of a line add up to it exactly.
+ * takes what is left of each, so the returns of a line add up to it exactly, except the potongan
+ * or PPh that would take netAmount or total below 0 (reported as `residual`).
  */
 export function salesReturnValues(
   line: LineAdjustment & { quantity: Decimal.Value },
@@ -175,17 +183,26 @@ export function salesReturnValues(
   const q = new Decimal(quantity);
   const zero = new Decimal(0);
   if (lineQty.lte(0) || q.lte(0)) {
-    return { amount: zero, adjustmentShare: zero, netAmount: zero, taxAmount: zero, pphAmount: zero, total: zero, isLast: false };
+    return {
+      amount: zero, adjustmentShare: zero, netAmount: zero, taxAmount: zero, pphAmount: zero, total: zero, isLast: false, residual: zero,
+    };
   }
   const isLast = new Decimal(prior.quantity).plus(q).gte(lineQty);
   const ratio = q.div(lineQty);
   const take = (value: Decimal, taken: Decimal.Value) => shareOf(value, value.minus(taken), ratio, isLast);
   const amount = take(line.amount, prior.amount);
-  const adjustmentShare = take(line.adjustmentShare, prior.adjustmentShare);
   const taxAmount = take(line.taxAmount, prior.taxAmount);
-  const pphAmount = take(line.pphAmount, prior.pphAmount);
+  // The closing return takes what is left, which is the whole line potongan/PPh when earlier
+  // returns took none of it (legacy rows): capped so the return never goes below 0.
+  const rawAdjustment = take(line.adjustmentShare, prior.adjustmentShare);
+  const adjustmentShare = Decimal.max(rawAdjustment, amount.neg());
   const netAmount = amount.plus(adjustmentShare);
-  return { amount, adjustmentShare, netAmount, taxAmount, pphAmount, total: netAmount.plus(taxAmount).minus(pphAmount), isLast };
+  const rawPph = take(line.pphAmount, prior.pphAmount);
+  const pphAmount = Decimal.min(rawPph, Decimal.max(netAmount.plus(taxAmount), 0));
+  const residual = adjustmentShare.minus(rawAdjustment).plus(rawPph.minus(pphAmount));
+  return {
+    amount, adjustmentShare, netAmount, taxAmount, pphAmount, total: netAmount.plus(taxAmount).minus(pphAmount), isLast, residual,
+  };
 }
 
 export interface ReturnCreditSplit {
@@ -209,7 +226,8 @@ export function splitReturnCredit(
   received: Decimal.Value,
   alreadyCredited: Decimal.Value = 0,
 ): ReturnCreditSplit {
-  const t = Decimal.max(new Decimal(total), 0);
+  const t = new Decimal(total);
+  if (t.isNeg()) throw new Error('splitReturnCredit: negative return total');
   const arReduce = Decimal.min(t, Decimal.max(new Decimal(outstanding), 0));
   const rest = t.minus(arReduce);
   const room = Decimal.max(new Decimal(received).minus(alreadyCredited), 0);

@@ -134,6 +134,46 @@ describe('salesReturnValues', () => {
     });
   });
 
+  // A return posted before E4-R5 is backfilled with adjustment_share = pph_amount = 0 (migration
+  // 20261201930000): the closing return finds the whole line potongan/PPh left.
+  it('caps the closing return at 0 after a legacy return that took no potongan', () => {
+    const tenUnits = {
+      quantity: 10,
+      amount: new Decimal(10_000_000), adjustmentShare: new Decimal(-2_000_000), netAmount: new Decimal(8_000_000),
+      taxAmount: new Decimal(1_100_000), pphAmount: new Decimal(0),
+    };
+    const legacy = { quantity: 9, amount: 9_000_000, adjustmentShare: 0, taxAmount: 990_000, pphAmount: 0 };
+    const v = salesReturnValues(tenUnits, 1, legacy);
+    expect(v.isLast).toBe(true);
+    expect(lineFixed(v)).toEqual({
+      amount: '1000000.00', adjustmentShare: '-1000000.00', netAmount: '0.00', taxAmount: '110000.00', pphAmount: '0.00',
+    });
+    expect(v.total.toFixed(2)).toBe('110000.00');
+    expect(v.residual.toFixed(2)).toBe('1000000.00');
+  });
+
+  it('caps the closing return at 0 after a legacy return that took no PPh', () => {
+    const tenUnits = {
+      quantity: 10,
+      amount: new Decimal(1_000_000), adjustmentShare: new Decimal(0), netAmount: new Decimal(1_000_000),
+      taxAmount: new Decimal(0), pphAmount: new Decimal(300_000),
+    };
+    const legacy = { quantity: 9, amount: 900_000, adjustmentShare: 0, taxAmount: 0, pphAmount: 0 };
+    const v = salesReturnValues(tenUnits, 1, legacy);
+    expect(lineFixed(v)).toEqual({
+      amount: '100000.00', adjustmentShare: '0.00', netAmount: '100000.00', taxAmount: '0.00', pphAmount: '100000.00',
+    });
+    expect(v.total.toFixed(2)).toBe('0.00');
+    expect(v.residual.toFixed(2)).toBe('200000.00');
+  });
+
+  it('leaves no residual when the returns of a line add up to it', () => {
+    const first = salesReturnValues(line, 1);
+    const rest = salesReturnValues(line, 2, asPrior(first));
+    expect(first.residual.toFixed(2)).toBe('0.00');
+    expect(rest.residual.toFixed(2)).toBe('0.00');
+  });
+
   it('is zero for no quantity or a line without quantity', () => {
     expect(salesReturnValues(line, 0).total.toFixed(2)).toBe('0.00');
     expect(salesReturnValues({ ...line, quantity: 0 }, 1).total.toFixed(2)).toBe('0.00');
@@ -160,5 +200,9 @@ describe('splitReturnCredit (owner decision #6)', () => {
     expect(split(5_000_000, 1_000_000, 3_000_000)).toEqual({ arReduce: '1000000.00', credit: '3000000.00', excess: '1000000.00' });
     expect(split(5_000_000, 0, 6_000_000, 4_000_000)).toEqual({ arReduce: '0.00', credit: '2000000.00', excess: '3000000.00' });
     expect(split(5_000_000, -10, 0)).toEqual({ arReduce: '0.00', credit: '0.00', excess: '5000000.00' });
+  });
+
+  it('refuses a negative return total instead of reading it as 0', () => {
+    expect(() => splitReturnCredit(-890_000, 9_100_000, 0)).toThrow(/negative return total/);
   });
 });
