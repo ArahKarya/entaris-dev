@@ -167,6 +167,8 @@ export const SYSTEM_MESSAGES: MessageDictionary = {
   "jejak audit bisa diubah": "the audit trail can be changed",
   // health checks: schema guards, payment allocation history (E7-R14)
   "riwayat alokasi pembayaran bisa diubah": "the payment allocation history can be changed",
+  // Both tables broken at once: checkRequiredTriggers joins the distinct purposes in REQUIRED_TRIGGERS order.
+  "jejak audit bisa diubah, riwayat alokasi pembayaran bisa diubah": "the audit trail and the payment allocation history can be changed",
   "Semua trigger database aktif": "All database triggers are active",
   "partyType \"{0}\" tidak valid. Gunakan: Customer, Supplier, atau Both.": "partyType \"{0}\" is invalid. Use: Customer, Supplier or Both.",
   "depositBalance \"{0}\" bukan angka valid.": "depositBalance \"{0}\" is not a valid number.",
