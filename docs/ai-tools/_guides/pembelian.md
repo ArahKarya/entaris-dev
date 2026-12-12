@@ -55,7 +55,7 @@ STT (belum ditagih) atau PI -> Retur Pembelian (RB)
 
 **Uang Muka Vendor**
 - Uang muka dibuat lewat `pay_record` dengan `paymentType=VendorDeposit` (toolset kas-bank), bukan lewat toolset ini. Toolset ini melihat saldo, mengaplikasikan, membatalkan, dan menyelesaikan (refund/offset).
-- `vdep_apply` mengaplikasikan sisa uang muka ke PI pemasok yang sama; `vdep_refund` menyelesaikan sisa lewat offset ke hutang (FIFO PI terlama) dan/atau pengembalian kas.
+- `vdep_apply` mengaplikasikan sisa uang muka ke PI pemasok yang sama; `vdep_refund` menyelesaikan sisa pada tanggal `date` lewat offset ke hutang (ke PI di `allocations`, atau FIFO ke PI terbuka bertanggal sampai `date`, urut jatuh tempo) dan/atau pengembalian kas. PI bertanggal sesudah `date` tidak pernah ikut offset.
 - `vdep_list` punya dua mode: tanpa `page` (semua uang muka, mode legacy) dan dengan `page` (paging + status turunan `Active`/`PartiallyUsed`/`FullyUsed`).
 
 ### Aturan posting

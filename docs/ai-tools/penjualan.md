@@ -47,7 +47,7 @@ Hanya langkah berikut yang menyentuh stok/GL; semuanya dikerjakan dalam satu tra
 | `si_cancel` | Stok dikembalikan | Semua jurnal invoice + HPP dibalik |
 | `sret_create` | Masuk lagi untuk baris `restock=true` | JV-RN: DR 4.3 Retur Penjualan (+ PPN Keluaran) / CR 1.2.1 Piutang (sebesar yang mengurangi outstanding) dan CR 2.1.2 Uang Muka Pelanggan (kelebihan, jadi kredit pelanggan); JV-COGS-RN: DR Persediaan / CR HPP sebesar nilai masuk stok: porsi nilai mutasi Surat Jalan asal (qty retur / qty SJ; total retur satu baris tidak melebihi nilai itu, retur terakhir mengambil sisanya); stok retur ikut rata-rata |
 | `cdep_apply` | Tidak ada | DR 2.1.2 Uang Muka Pelanggan / CR 1.2.1 Piutang Usaha, bertanggal `date` (wajib lewat AIRA): tidak sebelum tanggal uang muka maupun Invoice, tidak sesudah hari ini; sisa uang muka sudah dikurangi refund |
-| `cdep_refund` | Tidak ada | Offset: DR 2.1.2 / CR 1.2.1 (FIFO ke faktur terlama); refund kas: DR 2.1.2 / CR Kas/Bank (1.1.x) |
+| `cdep_refund` | Tidak ada | Offset bertanggal `date`, satu jurnal per Invoice: DR 2.1.2 / CR 1.2.1 (ke Invoice di `allocations`, atau FIFO ke Invoice terbuka bertanggal sampai `date`, urut jatuh tempo); refund kas: DR 2.1.2 / CR Kas/Bank (1.1.x) |
 | `cdep_cancel`, `cdep_apply_cancel` | Tidak ada | Jurnal asal dibalik (soft-cancel ledger, bukan jurnal pembalik) |
 | `cdep_refund_cancel` | Tidak ada | Jurnal refund kas di-void; `refundedAmount` turun dan saldo uang muka pelanggan pulih. Menu Jurnal (`je_cancel`) menolak jurnal refund (`JOURNAL_USE_DEPOSIT_REFUND_CANCEL`) |
 
@@ -508,7 +508,7 @@ Tool `crm_*` (modul `crm`) membantu sales yang sibuk agar tidak ada prospek atau
 
 ### cdep_refund
 
-**Ringkasan:** Menyelesaikan sisa uang muka pelanggan: offset ke piutang faktur terlama (FIFO) dan/atau refund tunai ke kas/bank. Total offset+refund tidak boleh melebihi sisa uang muka. Refund kas bisa dibatalkan lewat cdep_refund_cancel.
+**Ringkasan:** Menyelesaikan sisa uang muka Customer pada tanggal tertentu: offset ke piutang (ke Invoice yang dipilih lewat allocations, atau FIFO ke Invoice terbuka bertanggal sampai tanggal itu, urut jatuh tempo) dan/atau refund tunai ke kas/bank. Total offset+refund tidak boleh melebihi sisa uang muka. Offset dibatalkan per aplikasi lewat cdep_apply_cancel; refund kas lewat cdep_refund_cancel.
 
 - **Risk / tier:** `critical` / Wajib-Approve
 - **Draft-capable:** tidak (efek langsung)
@@ -521,8 +521,11 @@ Tool `crm_*` (modul `crm`) membantu sales yang sibuk agar tidak ada prospek atau
 | Nama | Lokasi | Tipe | Wajib | Keterangan |
 |---|---|---|---|---|
 | `id` | path | `string` | ya | ID Payment uang muka. |
-| `date` | body | `date` | ya | Tanggal dokumen (YYYY-MM-DD). |
-| `offsetAmount` | body | `number` | tidak | Jumlah yang dikompensasikan ke piutang pelanggan (FIFO). |
+| `date` | body | `date` | ya | Tanggal penyelesaian YYYY-MM-DD: tanggal jurnal offset, appliedAt tiap aplikasi, dan tanggal jurnal refund kas. Wajib; tanyakan ke pengguna, umumnya hari ini. Tidak boleh sebelum tanggal uang muka, sebelum tanggal Invoice yang di-offset, atau sesudah hari ini. |
+| `offsetAmount` | body | `number` | tidak | Jumlah yang dikompensasikan ke piutang Customer (ke allocations bila dikirim, selain itu FIFO). |
+| `allocations` | body | `array<object>` | tidak | Offset ke Invoice penjualan tertentu: { invoiceId, amount }; total harus sama dengan offsetAmount dan tiap jumlah tidak melebihi sisa tagihan Invoice itu. Kosong/tidak dikirim = FIFO ke Invoice terbuka yang bertanggal pada atau sebelum date, urut jatuh tempo lalu nomor. |
+| `allocations[].invoiceId` | body | `uuid` | ya |  |
+| `allocations[].amount` | body | `number` | ya |  |
 | `cashAmount` | body | `number` | tidak | Jumlah yang dikembalikan tunai. |
 | `cashAccountId` | body | `uuid` | tidak | Akun kas/bank sumber refund; wajib bila cashAmount > 0. |
 | `notes` | body | `string` | tidak | Catatan bebas. |
@@ -547,15 +550,15 @@ Tool `crm_*` (modul `crm`) membantu sales yang sibuk agar tidak ada prospek atau
   "kind": "action",
   "status": "pending_approval",
   "approvalId": "<id>",
-  "confirm": "Selesaikan uang muka <id>: offset piutang Rp {offsetAmount}, refund kas Rp {cashAmount}?"
+  "confirm": "Selesaikan uang muka <id> pada tanggal 2026-01-31: offset piutang Rp {offsetAmount}, refund kas Rp {cashAmount}?"
 }
 ```
 
-**Isi hasil:** { offsetApplied, cashRefunded, cashJournalId, ... }.
+**Isi hasil:** { offsetApplied, cashRefunded, applications (id aplikasi offset), cashJournalId }.
 
-**Efek pembukuan/stok:** Offset: per faktur DR 2.1.2 Uang Muka Pelanggan / CR 1.2.1 Piutang Usaha (outstanding faktur turun, status faktur diperbarui). Refund kas: DR 2.1.2 Uang Muka Pelanggan / CR Kas/Bank (akun kas dipilih); refundedAmount & saldo uang muka pelanggan berkurang.
+**Efek pembukuan/stok:** Offset: satu jurnal per Invoice bertanggal date (sumber DEPOSIT_OFFSET): DR 2.1.2 Uang Muka Pelanggan / CR 1.2.1 Piutang Usaha, keduanya ber-Customer; outstanding Invoice turun (status diperbarui), CustomerDepositApplication dibuat dengan appliedAt = date. Refund kas: DR 2.1.2 Uang Muka Pelanggan / CR Kas/Bank (akun kas dipilih); refundedAmount & saldo uang muka pelanggan berkurang.
 
-**Teks konfirmasi:** Selesaikan uang muka {id}: offset piutang Rp {offsetAmount}, refund kas Rp {cashAmount}?
+**Teks konfirmasi:** Selesaikan uang muka {id} pada tanggal {date}: offset piutang Rp {offsetAmount}, refund kas Rp {cashAmount}?
 
 **Prasyarat**
 
@@ -565,8 +568,15 @@ Tool `crm_*` (modul `crm`) membantu sales yang sibuk agar tidak ada prospek atau
 **Error umum**
 
 - 400: total melebihi sisa uang muka.
-- 400: piutang pelanggan tidak cukup untuk offset.
 - 400: akun yang dipilih bukan kas/bank.
+- 400 DEPOSIT_OFFSET_SHORT: piutang Customer pada Invoice terbuka bertanggal sampai date tidak cukup untuk offset FIFO.
+- 400 DEPOSIT_APPLY_BEFORE_DEPOSIT: tanggal sebelum tanggal uang muka
+- 400 DEPOSIT_APPLY_BEFORE_INVOICE: Invoice yang dipilih bertanggal sesudah tanggal offset
+- 400 DEPOSIT_APPLY_FUTURE_DATE: tanggal sesudah hari ini
+- 400 DEPOSIT_OFFSET_ALLOCATION_SUM: jumlah per Invoice di allocations tidak sama dengan offsetAmount
+- 400 DEPOSIT_OFFSET_ALLOCATION_INVALID: Invoice di allocations tidak ditemukan, milik pihak lain, tidak terbuka, dipilih dua kali, atau sisa tagihannya kurang
+- 400 DEPOSIT_OFFSET_EXCEEDS_REMAINING: offset melebihi sisa uang muka
+- 400 PERIOD_CLOSED: tahun buku tanggal offset tertutup
 - 400 PERIOD_LOCKED: tanggal dokumen pada atau sebelum tanggal kunci periode bulanan (period_lock_get); minta pemegang hak period.lock memundurkan kunci
 - 400 INVOICE_OUTSTANDING_RANGE: sisa tagihan Invoice penjualan akan keluar dari rentang 0 sampai grand total, atau Invoice berstatus Draft/Cancelled. Tanda data lama rusak; jangan diulang, minta akuntan memeriksa Invoice itu (laporan skrip e4-sales-invoice-audit)
 

@@ -65,7 +65,7 @@ STT (belum ditagih) atau PI -> Retur Pembelian (RB)
 
 **Uang Muka Vendor**
 - Uang muka dibuat lewat `pay_record` dengan `paymentType=VendorDeposit` (toolset kas-bank), bukan lewat toolset ini. Toolset ini melihat saldo, mengaplikasikan, membatalkan, dan menyelesaikan (refund/offset).
-- `vdep_apply` mengaplikasikan sisa uang muka ke PI pemasok yang sama; `vdep_refund` menyelesaikan sisa lewat offset ke hutang (FIFO PI terlama) dan/atau pengembalian kas.
+- `vdep_apply` mengaplikasikan sisa uang muka ke PI pemasok yang sama; `vdep_refund` menyelesaikan sisa pada tanggal `date` lewat offset ke hutang (ke PI di `allocations`, atau FIFO ke PI terbuka bertanggal sampai `date`, urut jatuh tempo) dan/atau pengembalian kas. PI bertanggal sesudah `date` tidak pernah ikut offset.
 - `vdep_list` punya dua mode: tanpa `page` (semua uang muka, mode legacy) dan dengan `page` (paging + status turunan `Active`/`PartiallyUsed`/`FullyUsed`).
 
 ### Aturan posting
@@ -2208,7 +2208,7 @@ PPN, PPh dan potongan item dilebur ke nilai baris. Hanya baris `isLandedCost` da
 
 ### vdep_refund
 
-**Ringkasan:** Menyelesaikan sisa uang muka vendor lewat offset ke hutang (FIFO ke PI terlama pemasok) dan/atau pengembalian kas dari vendor ke rekening kas/bank. Minimal salah satu offsetAmount atau cashAmount > 0; total tidak boleh melebihi sisa. Refund kas bisa dibatalkan lewat vdep_refund_cancel.
+**Ringkasan:** Menyelesaikan sisa uang muka vendor pada tanggal tertentu lewat offset ke hutang (ke Invoice Pembelian yang dipilih lewat allocations, atau FIFO ke Invoice terbuka pemasok bertanggal sampai tanggal itu, urut jatuh tempo) dan/atau pengembalian kas dari vendor ke rekening kas/bank. Minimal salah satu offsetAmount atau cashAmount > 0; total tidak boleh melebihi sisa. Offset dibatalkan per aplikasi lewat vdep_apply_cancel; refund kas lewat vdep_refund_cancel.
 
 - **Risk / tier:** `critical` / Wajib-Approve
 - **Draft-capable:** tidak (efek langsung)
@@ -2221,8 +2221,11 @@ PPN, PPh dan potongan item dilebur ke nilai baris. Hanya baris `isLandedCost` da
 | Nama | Lokasi | Tipe | Wajib | Keterangan |
 |---|---|---|---|---|
 | `id` | path | `string` | ya | ID pembayaran uang muka vendor. |
-| `date` | body | `date` | ya | Tanggal penyelesaian (YYYY-MM-DD). |
-| `offsetAmount` | body | `number` | tidak | Bagian yang dikompensasi ke hutang usaha (Rp, default 0). |
+| `date` | body | `date` | ya | Tanggal penyelesaian YYYY-MM-DD: tanggal jurnal offset, appliedAt tiap aplikasi, dan tanggal jurnal refund kas. Wajib; tanyakan ke pengguna, umumnya hari ini. Tidak boleh sebelum tanggal uang muka, sebelum tanggal Invoice yang di-offset, atau sesudah hari ini. |
+| `offsetAmount` | body | `number` | tidak | Bagian yang dikompensasi ke hutang usaha (Rp, default 0; ke allocations bila dikirim, selain itu FIFO). |
+| `allocations` | body | `array<object>` | tidak | Offset ke Invoice pembelian tertentu: { invoiceId, amount }; total harus sama dengan offsetAmount dan tiap jumlah tidak melebihi sisa tagihan Invoice itu. Kosong/tidak dikirim = FIFO ke Invoice terbuka yang bertanggal pada atau sebelum date, urut jatuh tempo lalu nomor. |
+| `allocations[].invoiceId` | body | `uuid` | ya |  |
+| `allocations[].amount` | body | `number` | ya |  |
 | `cashAmount` | body | `number` | tidak | Bagian yang dikembalikan vendor sebagai kas (Rp, default 0). |
 | `cashAccountId` | body | `uuid` | tidak | Akun kas/bank penerima; wajib bila cashAmount > 0. |
 | `notes` | body | `string` | tidak | Catatan bebas. |
@@ -2247,22 +2250,29 @@ PPN, PPh dan potongan item dilebur ke nilai baris. Hanya baris `isLandedCost` da
   "kind": "action",
   "status": "pending_approval",
   "approvalId": "<id>",
-  "confirm": "Selesaikan sisa uang muka vendor <id>: offset hutang Rp {offsetAmount}, refund kas Rp {cashAmount} ke akun {cashAccountId}. Setujui?"
+  "confirm": "Selesaikan sisa uang muka vendor <id> pada tanggal 2026-01-31: offset hutang Rp {offsetAmount}, refund kas Rp {cashAmount} ke akun {cashAccountId}. Setujui?"
 }
 ```
 
-**Isi hasil:** Ringkasan penyelesaian (jurnal offset/refund dan sisa uang muka).
+**Isi hasil:** { offsetApplied, cashRefunded, applications (id aplikasi offset), cashJournalId }.
 
-**Efek pembukuan/stok:** Offset: DR Hutang Usaha (2.1.1) / CR Uang Muka Vendor (1.3) per PI (outstanding PI turun). Refund kas: DR Kas/Bank / CR Uang Muka Vendor (1.3). refundedAmount dan depositBalance pemasok diperbarui.
+**Efek pembukuan/stok:** Offset: satu jurnal per PI bertanggal date (sumber DEPOSIT_OFFSET): DR Hutang Usaha (2.1.1) / CR Uang Muka Vendor (1.3), keduanya ber-Supplier; outstanding PI turun, VendorDepositApplication dibuat dengan appliedAt = date. Refund kas: DR Kas/Bank / CR Uang Muka Vendor (1.3). refundedAmount dan depositBalance pemasok diperbarui.
 
-**Teks konfirmasi:** Selesaikan sisa uang muka vendor {id}: offset hutang Rp {offsetAmount}, refund kas Rp {cashAmount} ke akun {cashAccountId}. Setujui?
+**Teks konfirmasi:** Selesaikan sisa uang muka vendor {id} pada tanggal {date}: offset hutang Rp {offsetAmount}, refund kas Rp {cashAmount} ke akun {cashAccountId}. Setujui?
 
 **Error umum**
 
 - 400: Total melebihi sisa uang muka
-- 400: Hutang vendor tidak cukup untuk offset
 - 400: Akun yang dipilih bukan kas/bank
 - 400: Uang muka sudah dibatalkan
+- 400 DEPOSIT_OFFSET_SHORT: hutang ke Supplier pada Invoice terbuka bertanggal sampai date tidak cukup untuk offset FIFO.
+- 400 DEPOSIT_APPLY_BEFORE_DEPOSIT: tanggal sebelum tanggal uang muka
+- 400 DEPOSIT_APPLY_BEFORE_INVOICE: Invoice yang dipilih bertanggal sesudah tanggal offset
+- 400 DEPOSIT_APPLY_FUTURE_DATE: tanggal sesudah hari ini
+- 400 DEPOSIT_OFFSET_ALLOCATION_SUM: jumlah per Invoice di allocations tidak sama dengan offsetAmount
+- 400 DEPOSIT_OFFSET_ALLOCATION_INVALID: Invoice di allocations tidak ditemukan, milik pihak lain, tidak terbuka, dipilih dua kali, atau sisa tagihannya kurang
+- 400 DEPOSIT_OFFSET_EXCEEDS_REMAINING: offset melebihi sisa uang muka
+- 400 PERIOD_CLOSED: tahun buku tanggal offset tertutup
 - 400 PERIOD_LOCKED: tanggal dokumen pada atau sebelum tanggal kunci periode bulanan (period_lock_get); minta pemegang hak period.lock memundurkan kunci
 
 **Tool terkait:** [`vdep_balance`](#vdep_balance), [`vdep_apply`](#vdep_apply), [`vdep_refund_list`](#vdep_refund_list), [`vdep_refund_cancel`](#vdep_refund_cancel)

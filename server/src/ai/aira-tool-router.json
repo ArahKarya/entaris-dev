@@ -17045,7 +17045,7 @@
       "group": "Penjualan",
       "toolset": "penjualan",
       "module": "customer_deposit",
-      "desc": "Menyelesaikan sisa uang muka pelanggan: offset ke piutang faktur terlama (FIFO) dan/atau refund tunai ke kas/bank. Total offset+refund tidak boleh melebihi sisa uang muka. Refund kas bisa dibatalkan lewat cdep_refund_cancel.",
+      "desc": "Menyelesaikan sisa uang muka Customer pada tanggal tertentu: offset ke piutang (ke Invoice yang dipilih lewat allocations, atau FIFO ke Invoice terbuka bertanggal sampai tanggal itu, urut jatuh tempo) dan/atau refund tunai ke kas/bank. Total offset+refund tidak boleh melebihi sisa uang muka. Offset dibatalkan per aplikasi lewat cdep_apply_cancel; refund kas lewat cdep_refund_cancel.",
       "risk": "critical",
       "roles": [
         "Admin",
@@ -17055,6 +17055,7 @@
         "id": "string",
         "date": "date",
         "offsetAmount": "number",
+        "allocations": "array<object>",
         "cashAmount": "number",
         "cashAccountId": "uuid",
         "notes": "string"
@@ -17072,14 +17073,35 @@
           "in": "body",
           "type": "date",
           "required": true,
-          "description": "Tanggal dokumen (YYYY-MM-DD)."
+          "description": "Tanggal penyelesaian YYYY-MM-DD: tanggal jurnal offset, appliedAt tiap aplikasi, dan tanggal jurnal refund kas. Wajib; tanyakan ke pengguna, umumnya hari ini. Tidak boleh sebelum tanggal uang muka, sebelum tanggal Invoice yang di-offset, atau sesudah hari ini."
         },
         {
           "name": "offsetAmount",
           "in": "body",
           "type": "number",
           "required": false,
-          "description": "Jumlah yang dikompensasikan ke piutang pelanggan (FIFO)."
+          "description": "Jumlah yang dikompensasikan ke piutang Customer (ke allocations bila dikirim, selain itu FIFO)."
+        },
+        {
+          "name": "allocations",
+          "in": "body",
+          "type": "array<object>",
+          "required": false,
+          "fields": [
+            {
+              "name": "invoiceId",
+              "in": "body",
+              "type": "uuid",
+              "required": true
+            },
+            {
+              "name": "amount",
+              "in": "body",
+              "type": "number",
+              "required": true
+            }
+          ],
+          "description": "Offset ke Invoice penjualan tertentu: { invoiceId, amount }; total harus sama dengan offsetAmount dan tiap jumlah tidak melebihi sisa tagihan Invoice itu. Kosong/tidak dikirim = FIFO ke Invoice terbuka yang bertanggal pada atau sebelum date, urut jatuh tempo lalu nomor."
         },
         {
           "name": "cashAmount",
@@ -17106,23 +17128,30 @@
       "output": {
         "status": "string"
       },
-      "outputSummary": "{ offsetApplied, cashRefunded, cashJournalId, ... }.",
+      "outputSummary": "{ offsetApplied, cashRefunded, applications (id aplikasi offset), cashJournalId }.",
       "handler": "POST /api/customer-deposits/:id/refund",
       "permAction": "edit",
       "enabled": true,
       "level": 1,
       "phase": 1,
       "draftCapable": false,
-      "postingEffect": "Offset: per faktur DR 2.1.2 Uang Muka Pelanggan / CR 1.2.1 Piutang Usaha (outstanding faktur turun, status faktur diperbarui). Refund kas: DR 2.1.2 Uang Muka Pelanggan / CR Kas/Bank (akun kas dipilih); refundedAmount & saldo uang muka pelanggan berkurang.",
-      "confirm_template": "Selesaikan uang muka {id}: offset piutang Rp {offsetAmount}, refund kas Rp {cashAmount}?",
+      "postingEffect": "Offset: satu jurnal per Invoice bertanggal date (sumber DEPOSIT_OFFSET): DR 2.1.2 Uang Muka Pelanggan / CR 1.2.1 Piutang Usaha, keduanya ber-Customer; outstanding Invoice turun (status diperbarui), CustomerDepositApplication dibuat dengan appliedAt = date. Refund kas: DR 2.1.2 Uang Muka Pelanggan / CR Kas/Bank (akun kas dipilih); refundedAmount & saldo uang muka pelanggan berkurang.",
+      "confirm_template": "Selesaikan uang muka {id} pada tanggal {date}: offset piutang Rp {offsetAmount}, refund kas Rp {cashAmount}?",
       "prerequisites": [
         "Uang muka Submitted dan masih ada sisa.",
         "Piutang pelanggan cukup untuk offset."
       ],
       "errors": [
         "400: total melebihi sisa uang muka.",
-        "400: piutang pelanggan tidak cukup untuk offset.",
         "400: akun yang dipilih bukan kas/bank.",
+        "400 DEPOSIT_OFFSET_SHORT: piutang Customer pada Invoice terbuka bertanggal sampai date tidak cukup untuk offset FIFO.",
+        "400 DEPOSIT_APPLY_BEFORE_DEPOSIT: tanggal sebelum tanggal uang muka",
+        "400 DEPOSIT_APPLY_BEFORE_INVOICE: Invoice yang dipilih bertanggal sesudah tanggal offset",
+        "400 DEPOSIT_APPLY_FUTURE_DATE: tanggal sesudah hari ini",
+        "400 DEPOSIT_OFFSET_ALLOCATION_SUM: jumlah per Invoice di allocations tidak sama dengan offsetAmount",
+        "400 DEPOSIT_OFFSET_ALLOCATION_INVALID: Invoice di allocations tidak ditemukan, milik pihak lain, tidak terbuka, dipilih dua kali, atau sisa tagihannya kurang",
+        "400 DEPOSIT_OFFSET_EXCEEDS_REMAINING: offset melebihi sisa uang muka",
+        "400 PERIOD_CLOSED: tahun buku tanggal offset tertutup",
         "400 PERIOD_LOCKED: tanggal dokumen pada atau sebelum tanggal kunci periode bulanan (period_lock_get); minta pemegang hak period.lock memundurkan kunci",
         "400 INVOICE_OUTSTANDING_RANGE: sisa tagihan Invoice penjualan akan keluar dari rentang 0 sampai grand total, atau Invoice berstatus Draft/Cancelled. Tanda data lama rusak; jangan diulang, minta akuntan memeriksa Invoice itu (laporan skrip e4-sales-invoice-audit)"
       ],
@@ -28144,7 +28173,7 @@
       "group": "Pembelian",
       "toolset": "pembelian",
       "module": "vendor_deposit",
-      "desc": "Menyelesaikan sisa uang muka vendor lewat offset ke hutang (FIFO ke PI terlama pemasok) dan/atau pengembalian kas dari vendor ke rekening kas/bank. Minimal salah satu offsetAmount atau cashAmount > 0; total tidak boleh melebihi sisa. Refund kas bisa dibatalkan lewat vdep_refund_cancel.",
+      "desc": "Menyelesaikan sisa uang muka vendor pada tanggal tertentu lewat offset ke hutang (ke Invoice Pembelian yang dipilih lewat allocations, atau FIFO ke Invoice terbuka pemasok bertanggal sampai tanggal itu, urut jatuh tempo) dan/atau pengembalian kas dari vendor ke rekening kas/bank. Minimal salah satu offsetAmount atau cashAmount > 0; total tidak boleh melebihi sisa. Offset dibatalkan per aplikasi lewat vdep_apply_cancel; refund kas lewat vdep_refund_cancel.",
       "risk": "critical",
       "roles": [
         "Admin",
@@ -28154,6 +28183,7 @@
         "id": "string",
         "date": "date",
         "offsetAmount": "number",
+        "allocations": "array<object>",
         "cashAmount": "number",
         "cashAccountId": "uuid",
         "notes": "string"
@@ -28171,14 +28201,35 @@
           "in": "body",
           "type": "date",
           "required": true,
-          "description": "Tanggal penyelesaian (YYYY-MM-DD)."
+          "description": "Tanggal penyelesaian YYYY-MM-DD: tanggal jurnal offset, appliedAt tiap aplikasi, dan tanggal jurnal refund kas. Wajib; tanyakan ke pengguna, umumnya hari ini. Tidak boleh sebelum tanggal uang muka, sebelum tanggal Invoice yang di-offset, atau sesudah hari ini."
         },
         {
           "name": "offsetAmount",
           "in": "body",
           "type": "number",
           "required": false,
-          "description": "Bagian yang dikompensasi ke hutang usaha (Rp, default 0)."
+          "description": "Bagian yang dikompensasi ke hutang usaha (Rp, default 0; ke allocations bila dikirim, selain itu FIFO)."
+        },
+        {
+          "name": "allocations",
+          "in": "body",
+          "type": "array<object>",
+          "required": false,
+          "fields": [
+            {
+              "name": "invoiceId",
+              "in": "body",
+              "type": "uuid",
+              "required": true
+            },
+            {
+              "name": "amount",
+              "in": "body",
+              "type": "number",
+              "required": true
+            }
+          ],
+          "description": "Offset ke Invoice pembelian tertentu: { invoiceId, amount }; total harus sama dengan offsetAmount dan tiap jumlah tidak melebihi sisa tagihan Invoice itu. Kosong/tidak dikirim = FIFO ke Invoice terbuka yang bertanggal pada atau sebelum date, urut jatuh tempo lalu nomor."
         },
         {
           "name": "cashAmount",
@@ -28205,20 +28256,27 @@
       "output": {
         "status": "string"
       },
-      "outputSummary": "Ringkasan penyelesaian (jurnal offset/refund dan sisa uang muka).",
+      "outputSummary": "{ offsetApplied, cashRefunded, applications (id aplikasi offset), cashJournalId }.",
       "handler": "POST /api/vendor-deposits/:id/refund",
       "permAction": "edit",
       "enabled": true,
       "level": 1,
       "phase": 1,
       "draftCapable": false,
-      "postingEffect": "Offset: DR Hutang Usaha (2.1.1) / CR Uang Muka Vendor (1.3) per PI (outstanding PI turun). Refund kas: DR Kas/Bank / CR Uang Muka Vendor (1.3). refundedAmount dan depositBalance pemasok diperbarui.",
-      "confirm_template": "Selesaikan sisa uang muka vendor {id}: offset hutang Rp {offsetAmount}, refund kas Rp {cashAmount} ke akun {cashAccountId}. Setujui?",
+      "postingEffect": "Offset: satu jurnal per PI bertanggal date (sumber DEPOSIT_OFFSET): DR Hutang Usaha (2.1.1) / CR Uang Muka Vendor (1.3), keduanya ber-Supplier; outstanding PI turun, VendorDepositApplication dibuat dengan appliedAt = date. Refund kas: DR Kas/Bank / CR Uang Muka Vendor (1.3). refundedAmount dan depositBalance pemasok diperbarui.",
+      "confirm_template": "Selesaikan sisa uang muka vendor {id} pada tanggal {date}: offset hutang Rp {offsetAmount}, refund kas Rp {cashAmount} ke akun {cashAccountId}. Setujui?",
       "errors": [
         "400: Total melebihi sisa uang muka",
-        "400: Hutang vendor tidak cukup untuk offset",
         "400: Akun yang dipilih bukan kas/bank",
         "400: Uang muka sudah dibatalkan",
+        "400 DEPOSIT_OFFSET_SHORT: hutang ke Supplier pada Invoice terbuka bertanggal sampai date tidak cukup untuk offset FIFO.",
+        "400 DEPOSIT_APPLY_BEFORE_DEPOSIT: tanggal sebelum tanggal uang muka",
+        "400 DEPOSIT_APPLY_BEFORE_INVOICE: Invoice yang dipilih bertanggal sesudah tanggal offset",
+        "400 DEPOSIT_APPLY_FUTURE_DATE: tanggal sesudah hari ini",
+        "400 DEPOSIT_OFFSET_ALLOCATION_SUM: jumlah per Invoice di allocations tidak sama dengan offsetAmount",
+        "400 DEPOSIT_OFFSET_ALLOCATION_INVALID: Invoice di allocations tidak ditemukan, milik pihak lain, tidak terbuka, dipilih dua kali, atau sisa tagihannya kurang",
+        "400 DEPOSIT_OFFSET_EXCEEDS_REMAINING: offset melebihi sisa uang muka",
+        "400 PERIOD_CLOSED: tahun buku tanggal offset tertutup",
         "400 PERIOD_LOCKED: tanggal dokumen pada atau sebelum tanggal kunci periode bulanan (period_lock_get); minta pemegang hak period.lock memundurkan kunci"
       ],
       "related": [
