@@ -814,12 +814,23 @@
     },
     "loading": "Memuat…",
     "summary": {
-      "subtotal": "Subtotal retur",
-      "tax": "PPN",
-      "total": "Total Retur",
-      "arReduce": "Kurangi piutang",
-      "credit": "Jadi kredit customer",
       "qtyOnly": "Retur qty-only (nilai Rp0): hanya mengembalikan stok fisik, tidak mengubah piutang/kredit customer."
+    },
+    "preview": {
+      "title": "Nilai retur dari server",
+      "loading": "Menghitung…",
+      "refused": "Retur ini akan ditolak",
+      "note": "Dihitung server dari Invoice ini (porsi qty potongan, biaya lain, PPN, dan PPh-nya) dengan sisa tagihan dan uang diterima saat ini; belum ada yang disimpan.",
+      "rows": {
+        "grossAmount": "Nilai barang diretur",
+        "adjustment": "Porsi potongan/biaya lain Invoice",
+        "subtotal": "DPP retur (neto)",
+        "taxAmount": "PPN",
+        "pphAmount": "PPh yang dipotong Customer",
+        "totalReturn": "Total Retur",
+        "arReduce": "Mengurangi piutang Invoice",
+        "credit": "Menjadi kredit Customer"
+      }
     },
     "errors": {
       "noLines": "Pilih minimal satu baris dengan qty > 0."

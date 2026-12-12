@@ -19,6 +19,8 @@ import {
 } from '@/components/sales-a/overlay-parts';
 import { formDialogClass, numberInputClass } from '@/components/sales-a/overlay-classes';
 import { todayLocal } from '@/lib/date';
+import { SalesReturnPreviewPanel } from '@/components/sales-return/SalesReturnPreviewPanel';
+import { useSalesReturnPreview, type SalesReturnRequestLine } from '@/components/sales-return/useSalesReturnPreview';
 
 interface Props {
   open: boolean;
@@ -93,41 +95,33 @@ export default function SalesReturnModal({ open, onClose, prefillInvoiceId }: Pr
       return { ...prev, [id]: { ...cur, ...patch } };
     });
 
-  // Ringkasan nilai retur (mengikuti perhitungan server: qty*rate*(1-disc) + pajak).
-  const summary = useMemo(() => {
-    let subtotal = 0;
-    let tax = 0;
-    for (const ln of eligible?.lines ?? []) {
-      const st = lines[ln.salesInvoiceItemId];
-      const qty = Number(st?.qty ?? 0);
-      if (!qty) continue;
-      const amount = qty * ln.rate * (1 - ln.discount / 100);
-      subtotal += amount;
-      tax += amount * (ln.taxPct / 100);
-    }
-    const total = subtotal + tax;
-    const outstanding = Number(eligible?.invoice?.outstanding ?? 0);
-    const arReduce = Math.min(total, outstanding);
-    const credit = total - arReduce;
-    return { subtotal, tax, total, arReduce, credit };
-  }, [lines, eligible]);
+  const hasInvalidQty = (eligible?.lines ?? []).some((ln) => {
+    const qty = Number(lines[ln.salesInvoiceItemId]?.qty ?? 0);
+    return qty > ln.remaining + 1e-9;
+  });
+
+  // The lines as the server takes them; the same body goes to the preview and to the submit.
+  const requestItems = useMemo<SalesReturnRequestLine[]>(
+    () =>
+      (eligible?.lines ?? []).flatMap((ln) => {
+        const st = lines[ln.salesInvoiceItemId];
+        const qty = Number(st?.qty ?? 0);
+        if (!(qty > 0)) return [];
+        return [{ salesInvoiceItemId: ln.salesInvoiceItemId, quantity: qty, restock: ln.isInventory ? st?.restock !== false : false }];
+      }),
+    [lines, eligible],
+  );
+
+  // Values come only from the server plan (potongan/biaya lain/PPh shares, AR vs credit split).
+  const preview = useSalesReturnPreview(
+    invoiceId && date && !hasInvalidQty && requestItems.length > 0 ? { salesInvoiceId: invoiceId, date, items: requestItems } : null,
+    open,
+  );
 
   const mutation = useMutation({
     mutationFn: async () => {
-      const items = (eligible?.lines ?? [])
-        .map((ln) => {
-          const st = lines[ln.salesInvoiceItemId];
-          const qty = Number(st?.qty ?? 0);
-          if (!qty) return null;
-          return {
-            salesInvoiceItemId: ln.salesInvoiceItemId,
-            quantity: qty,
-            restock: ln.isInventory ? st?.restock !== false : false,
-          };
-        })
-        .filter(Boolean);
-      if (items.length === 0) throw new Error(t('salesReturnModal.errors.noLines'));
-      const r = await api.post('/sales-returns', { salesInvoiceId: invoiceId, date, reason: reason || null, items });
+      if (requestItems.length === 0) throw new Error(t('salesReturnModal.errors.noLines'));
+      const r = await api.post('/sales-returns', { salesInvoiceId: invoiceId, date, reason: reason || null, items: requestItems });
       return r.data;
     },
     onSuccess: (res: any) => {
@@ -142,15 +136,10 @@ export default function SalesReturnModal({ open, onClose, prefillInvoiceId }: Pr
     },
   });
 
-  const hasInvalidQty = (eligible?.lines ?? []).some((ln) => {
-    const qty = Number(lines[ln.salesInvoiceItemId]?.qty ?? 0);
-    return qty > ln.remaining + 1e-9;
-  });
-
   // Retur boleh disimpan kalau ada minimal 1 qty terisi > 0, walau nilainya
   // Rp0 (mis. item titipan pelanggan dengan rate 0 — retur qty-only, tanpa
   // pengaruh nilai piutang/kredit, hanya mengembalikan stok fisik).
-  const hasQty = Object.values(lines).some((ln) => Number(ln.qty || 0) > 0);
+  const hasQty = requestItems.length > 0;
 
   return (
     <Dialog open={open} onOpenChange={(next) => !next && !mutation.isPending && onClose()}>
@@ -270,21 +259,7 @@ export default function SalesReturnModal({ open, onClose, prefillInvoiceId }: Pr
             </Field>
           )}
 
-          {(summary.total > 0 || hasQty) && (
-            <div className="space-y-1 rounded-lg bg-muted/40 p-3 text-sm">
-              {summary.total > 0 ? (
-                <>
-                  <div className="flex justify-between"><span>{t('salesReturnModal.summary.subtotal')}</span><span className="tabular-nums">{formatRupiah(summary.subtotal)}</span></div>
-                  {summary.tax > 0 && <div className="flex justify-between"><span>{t('salesReturnModal.summary.tax')}</span><span className="tabular-nums">{formatRupiah(summary.tax)}</span></div>}
-                  <div className="flex justify-between border-t border-border pt-1 font-semibold"><span>{t('salesReturnModal.summary.total')}</span><span className="tabular-nums">{formatRupiah(summary.total)}</span></div>
-                  <div className="flex justify-between text-muted-foreground"><span>↳ {t('salesReturnModal.summary.arReduce')}</span><span className="tabular-nums">{formatRupiah(summary.arReduce)}</span></div>
-                  {summary.credit > 0 && <div className="flex justify-between text-muted-foreground"><span>↳ {t('salesReturnModal.summary.credit')}</span><span className="tabular-nums">{formatRupiah(summary.credit)}</span></div>}
-                </>
-              ) : (
-                <div className="text-muted-foreground">{t('salesReturnModal.summary.qtyOnly')}</div>
-              )}
-            </div>
-          )}
+          {hasQty && !hasInvalidQty && <SalesReturnPreviewPanel state={preview} />}
         </FormDialogBody>
 
         <FormDialogFooter>
@@ -292,7 +267,7 @@ export default function SalesReturnModal({ open, onClose, prefillInvoiceId }: Pr
           <FooterButton
             onClick={() => mutation.mutate()}
             loading={mutation.isPending}
-            disabled={(summary.total <= 0 && !hasQty) || hasInvalidQty}
+            disabled={!hasQty || hasInvalidQty || !!preview.error}
           >
             {mutation.isPending ? t('salesReturnModal.saving') : t('salesReturnModal.save')}
           </FooterButton>

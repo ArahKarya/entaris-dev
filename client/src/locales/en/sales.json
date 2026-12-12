@@ -814,12 +814,23 @@
     },
     "loading": "Loading…",
     "summary": {
-      "subtotal": "Return subtotal",
-      "tax": "VAT",
-      "total": "Return total",
-      "arReduce": "Reduce receivables",
-      "credit": "Customer credit",
       "qtyOnly": "Quantity-only return (Rp0 value): restores physical stock only and does not change receivables or customer credit."
+    },
+    "preview": {
+      "title": "Return values from the server",
+      "loading": "Calculating…",
+      "refused": "This return would be refused",
+      "note": "Calculated by the server from this Invoice (the quantity share of its discount, other charges, VAT and PPh) with the current outstanding and money received; nothing is saved yet.",
+      "rows": {
+        "grossAmount": "Value of returned goods",
+        "adjustment": "Invoice discount/other charges share",
+        "subtotal": "Return tax base (net)",
+        "taxAmount": "VAT",
+        "pphAmount": "PPh withheld by the Customer",
+        "totalReturn": "Return total",
+        "arReduce": "Reduces the Invoice receivable",
+        "credit": "Becomes Customer credit"
+      }
     },
     "errors": {
       "noLines": "Select at least one line with qty > 0."
