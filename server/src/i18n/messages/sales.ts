@@ -207,6 +207,9 @@ export const SALES_MESSAGES: MessageDictionary = {
   // AR adjustment (E4-R15): close remainder (services/arAdjustment.ts, routes/sales.ts)
   "Invoice {0} punya penyesuaian piutang aktif ({1}), jadi tidak bisa dibatalkan. Batalkan penyesuaiannya dulu.": "Invoice {0} has an active receivable adjustment ({1}), so it cannot be cancelled. Cancel the adjustment first.",
   "Invoice {0} punya penyesuaian piutang aktif ({1}), jadi tidak bisa diretur. Batalkan penyesuaiannya dulu.": "Invoice {0} has an active receivable adjustment ({1}), so it cannot be returned. Cancel the adjustment first.",
+  "Tanggal penyesuaian {0} sebelum pelunasan terakhir Invoice {1} ({2}). Sisa tagihan baru ada sejak tanggal itu.": "The adjustment date {0} is before the last settlement of Invoice {1} ({2}). The remaining balance only exists from that date.",
+  "Payload tutup sisa tidak valid: {0}": "The close-remainder payload is invalid: {0}",
+  "Pengajuan tutup sisa tidak menyimpan jumlah sisa tagihan.": "The close-remainder request did not store the remaining balance amount.",
   "Tanggal penyesuaian {0} sebelum tanggal Invoice {1} ({2}).": "The adjustment date {0} is before the date of Invoice {1} ({2}).",
   "Tanggal penyesuaian {0} melewati hari ini ({1}).": "The adjustment date {0} is after today ({1}).",
   "Akun Pembulatan ({0} {1}) sama dengan akun Selisih Persediaan. Minta akuntan memetakan akun Pembulatan tersendiri di Pengaturan > Akun Sistem.": "The Rounding account ({0} {1}) is also the Inventory Variance account. Ask the accountant to map a separate Rounding account in Settings > System Accounts.",
