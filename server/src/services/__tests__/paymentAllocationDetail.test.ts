@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import { foldRefundRowsIntoSources, netOfRefundRows, PAYMENT_ALLOCATION_PAYMENT_SELECT, withAllocationInvoiceNumbers } from '../paymentAllocationDetail';
+import { foldRefundRowsIntoSources, netOfRefundRows, PAYMENT_ALLOCATION_PAYMENT_SELECT, withAllocationInvoiceNumbers, withCashAccountFlags } from '../paymentAllocationDetail';
 
 function makeDb() {
   return {
@@ -112,5 +112,34 @@ describe('netOfRefundRows', () => {
   it('returns the rows as they are without refunds', () => {
     const rows = [own('a1', 'inv-1', '25')];
     expect(netOfRefundRows(rows, [])).toEqual(rows);
+  });
+});
+
+describe('withCashAccountFlags', () => {
+  const isCash = (n: string) => n.startsWith('1.1.1') || n === '9.9';
+  it('flags the payment account and each split account by the given rule without touching the input', () => {
+    const rows = [{
+      id: 'a1', allocatedAmount: 60,
+      payment: {
+        id: 'p1',
+        account: { accountNumber: '1.1.1', name: 'Kas' },
+        splits: [
+          { amount: 99, account: { accountNumber: '1.1.1', name: 'Kas' } },
+          { amount: 1, account: { accountNumber: '6.10', name: 'Komisi' } },
+          { amount: 2, account: { accountNumber: '9.9', name: 'Kas lain' } },
+        ],
+      },
+    }];
+    const out = withCashAccountFlags(rows, isCash);
+    expect(out[0].payment.account).toEqual({ accountNumber: '1.1.1', name: 'Kas', isCash: true });
+    expect(out[0].payment.splits.map((s) => [s.amount, (s.account as { isCash?: boolean }).isCash])).toEqual([[99, true], [1, false], [2, true]]);
+    expect(out[0]).toMatchObject({ id: 'a1', allocatedAmount: 60 });
+    expect(rows[0].payment.account).not.toHaveProperty('isCash');
+    expect(rows[0].payment.splits[1].account).not.toHaveProperty('isCash');
+  });
+
+  it('keeps a missing payment account as it is', () => {
+    const out = withCashAccountFlags([{ payment: { account: null, splits: [] } }], isCash);
+    expect(out[0].payment).toEqual({ account: null, splits: [] });
   });
 });

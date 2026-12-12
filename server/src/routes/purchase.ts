@@ -23,7 +23,8 @@ import { z } from 'zod';
 import { matchPurchaseInvoiceLines } from '../services/threeWayMatchLoad';
 import { assertLinkedLinesMatch } from '../services/purchaseInvoiceMatch';
 import { planPurchaseInvoiceLines } from '../services/purchaseInvoiceLineAccounts';
-import { foldRefundRowsIntoSources, PAYMENT_ALLOCATION_PAYMENT_SELECT } from '../services/paymentAllocationDetail';
+import { foldRefundRowsIntoSources, PAYMENT_ALLOCATION_PAYMENT_SELECT, withCashAccountFlags } from '../services/paymentAllocationDetail';
+import { systemAccounts } from '../services/systemAccounts';
 import { parseListPaging, parseSort } from '../utils/listQuery';
 import {
   buildPurchaseInvoiceWhere,
@@ -187,11 +188,12 @@ router.get('/:id', async (req, res) => {
     if (!invoice) return res.status(404).json({ error: 'Invoice tidak ditemukan.' });
 
     // Each payment's net settlement: a refund's negative row is subtracted from its source's row.
-    const allocations = foldRefundRowsIntoSources(await prisma.paymentAllocation.findMany({
+    // Accounts carry isCash (CASH role) so the client tells cash from deductions (E4-R13).
+    const allocations = withCashAccountFlags(foldRefundRowsIntoSources(await prisma.paymentAllocation.findMany({
       where: { invoiceType: 'PurchaseInvoice', invoiceId: invoice.id, isCancelled: false },
       include: { payment: { select: PAYMENT_ALLOCATION_PAYMENT_SELECT } },
       orderBy: { payment: { date: 'asc' } },
-    }));
+    })), await systemAccounts.cashAccountMatcher());
 
     // Additive: three-way match summary. A failure here must not break the detail.
     let match = null;

@@ -11,6 +11,9 @@
  *    negative row (plan step 8 §2.6) is subtracted from its source payment's row there.
  *  - netOfRefundRows: the same fold for a payment detail, per target, so a Receive/Pay shows what it
  *    still settles, as the invoice detail does.
+ *  - withCashAccountFlags: marks the payment account and each split account `isCash` by the CASH
+ *    role (systemAccounts.cashAccountMatcher), so the client tells cash from deductions (E4-R13)
+ *    without guessing from account numbers.
  */
 import { Prisma, type PrismaClient } from '@prisma/client';
 
@@ -120,4 +123,30 @@ export function netOfRefundRows<T extends AllocationRef & { id: string; paymentI
     const amount = net.get(r.id);
     return amount ? [{ ...r, allocatedAmount: amount }] : [];
   });
+}
+
+interface FlaggableAccount { accountNumber: string }
+interface FlaggablePayment {
+  account?: FlaggableAccount | null;
+  splits?: ReadonlyArray<{ account: FlaggableAccount }>;
+}
+
+/**
+ * Returns new allocation rows whose payment account and split accounts carry `isCash` (the CASH
+ * role rule), for the invoice detail's deductions: a split off a cash account is a deduction
+ * (commission, discount). The input is not changed.
+ */
+export function withCashAccountFlags<T extends { payment: FlaggablePayment }>(
+  rows: readonly T[],
+  isCash: (accountNumber: string) => boolean,
+): T[] {
+  const flag = <A extends FlaggableAccount>(a: A): A & { isCash: boolean } => ({ ...a, isCash: isCash(a.accountNumber) });
+  return rows.map((r) => ({
+    ...r,
+    payment: {
+      ...r.payment,
+      account: r.payment.account ? flag(r.payment.account) : r.payment.account,
+      splits: r.payment.splits?.map((s) => ({ ...s, account: flag(s.account) })),
+    },
+  }));
 }
