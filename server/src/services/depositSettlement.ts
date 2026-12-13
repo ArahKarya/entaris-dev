@@ -112,12 +112,11 @@ interface Side {
   lockInvoice(tx: Tx, invoiceId: string): Promise<void>;
   /** The same step for several invoices, in id order. */
   lockInvoices(tx: Tx, invoiceIds: readonly string[]): Promise<void>;
-  /** The same step for every open invoice of the party dated before `before`, in id order. */
-  lockOpenInvoices(tx: Tx, partyId: string, before: Date): Promise<void>;
+  /** The same step for every open invoice of the party dated before `before`, in id order; returns their ids. */
+  lockOpenInvoices(tx: Tx, partyId: string, before: Date): Promise<string[]>;
   activeApplications(tx: Tx, depositId: string): Promise<Array<{ appliedAmount: DecimalLike }>>;
   findInvoice(tx: Tx, invoiceId: string): Promise<SettlementInvoice | null>;
   findInvoices(tx: Tx, invoiceIds: readonly string[]): Promise<SettlementInvoice[]>;
-  findOpenInvoices(tx: Tx, partyId: string, before: Date): Promise<SettlementInvoice[]>;
   moveOutstanding(tx: Tx, invoiceId: string, delta: Decimal): Promise<unknown>;
   /** Moves the party's cached deposit counter by `delta` (negative = used). */
   moveCounter(tx: Tx, partyId: string, delta: Decimal): Promise<unknown>;
@@ -156,16 +155,14 @@ const SIDES: Record<DepositSettlementSide, Side> = {
       await tx.$queryRaw`SELECT id FROM purchase_invoices WHERE id IN (${Prisma.join(invoiceIds)}) ORDER BY id FOR UPDATE`;
     },
     lockOpenInvoices: async (tx, partyId, before) => {
-      await tx.$queryRaw`SELECT id FROM purchase_invoices WHERE party_id = ${partyId} AND status IN ('Submitted', 'PartiallyPaid', 'Overdue') AND date < ${utcTimestamp(before)}::timestamp ORDER BY id FOR UPDATE`;
+      const rows = await tx.$queryRaw<Array<{ id: string }>>`SELECT id FROM purchase_invoices WHERE party_id = ${partyId} AND status IN ('Submitted', 'PartiallyPaid', 'Overdue') AND date < ${utcTimestamp(before)}::timestamp ORDER BY id FOR UPDATE`;
+      return rows.map((r) => r.id);
     },
     activeApplications: (tx, depositId) => tx.vendorDepositApplication.findMany({
       where: { depositPaymentId: depositId, isCancelled: false }, select: { appliedAmount: true },
     }),
     findInvoice: (tx, invoiceId) => tx.purchaseInvoice.findUnique({ where: { id: invoiceId } }),
     findInvoices: (tx, invoiceIds) => tx.purchaseInvoice.findMany({ where: { id: { in: [...invoiceIds] } } }),
-    findOpenInvoices: (tx, partyId, before) => tx.purchaseInvoice.findMany({
-      where: { partyId, status: { in: [...OPEN_STATUSES] }, date: { lt: before } },
-    }),
     moveOutstanding: (tx, invoiceId, delta) => setPurchaseInvoiceOutstandingInTx(tx, invoiceId, { delta }),
     moveCounter: (tx, partyId, delta) => tx.party.update({
       where: { id: partyId }, data: { depositBalance: { increment: delta.toFixed(2) } },
@@ -205,16 +202,14 @@ const SIDES: Record<DepositSettlementSide, Side> = {
     },
     lockOpenInvoices: async (tx, partyId, before) => {
       await lockAr(tx);
-      await tx.$queryRaw`SELECT id FROM sales_invoices WHERE party_id = ${partyId} AND status IN ('Submitted', 'PartiallyPaid', 'Overdue') AND date < ${utcTimestamp(before)}::timestamp ORDER BY id FOR UPDATE`;
+      const rows = await tx.$queryRaw<Array<{ id: string }>>`SELECT id FROM sales_invoices WHERE party_id = ${partyId} AND status IN ('Submitted', 'PartiallyPaid', 'Overdue') AND date < ${utcTimestamp(before)}::timestamp ORDER BY id FOR UPDATE`;
+      return rows.map((r) => r.id);
     },
     activeApplications: (tx, depositId) => tx.customerDepositApplication.findMany({
       where: { depositPaymentId: depositId, isCancelled: false }, select: { appliedAmount: true },
     }),
     findInvoice: (tx, invoiceId) => tx.salesInvoice.findUnique({ where: { id: invoiceId } }),
     findInvoices: (tx, invoiceIds) => tx.salesInvoice.findMany({ where: { id: { in: [...invoiceIds] } } }),
-    findOpenInvoices: (tx, partyId, before) => tx.salesInvoice.findMany({
-      where: { partyId, status: { in: [...OPEN_STATUSES] }, date: { lt: before } },
-    }),
     moveOutstanding: (tx, invoiceId, delta) => setSalesInvoiceOutstandingInTx(tx, invoiceId, { delta }),
     moveCounter: (tx, partyId, delta) => tx.party.update({
       where: { id: partyId }, data: { customerDepositBalance: { increment: delta.toFixed(2) } },
@@ -405,7 +400,7 @@ export interface OffsetDepositInput {
   /** Business day YYYY-MM-DD; the accounting date of every application and journal of the offset. */
   date: string;
   amount: Decimal.Value;
-  /** The invoices to settle and how much each; absent = FIFO over the party's open invoices. */
+  /** The invoices to settle and how much each; absent or empty = FIFO over the party's open invoices. */
   allocations?: ReadonlyArray<OffsetAllocation>;
   userId: string;
 }
@@ -460,11 +455,14 @@ function chosenLines(
   return lines;
 }
 
-/** FIFO by due date (the invoice date when there is none), then number, over the locked invoices. */
+/**
+ * FIFO by due date (the invoice date when there is none), then number, over the locked invoices; an
+ * invoice is checked again for being open as it is read.
+ */
 function fifoLines(side: Side, day: string, amount: Decimal, invoices: readonly SettlementInvoice[]): OffsetLine[] {
   const key = (inv: SettlementInvoice) => (inv.dueDate ?? inv.date).getTime();
   const candidates = invoices
-    .filter((inv) => businessDay(inv.date) <= day && toDecimal(inv.outstanding).gt(OUTSTANDING_TOLERANCE))
+    .filter((inv) => isOpen(inv.status) && businessDay(inv.date) <= day && toDecimal(inv.outstanding).gt(OUTSTANDING_TOLERANCE))
     .sort((a, b) => key(a) - key(b) || a.invoiceNumber.localeCompare(b.invoiceNumber) || a.id.localeCompare(b.id));
   const lines: OffsetLine[] = [];
   let rest = amount;
@@ -482,9 +480,10 @@ function fifoLines(side: Side, day: string, amount: Decimal, invoices: readonly 
  * Offsets `amount` of a deposit against the party's invoices on `date` (E5-R7, E4-R8): one
  * application with its own journal per invoice (owner decision #21), each through the same posting
  * as an apply. With `allocations` only the chosen invoices are locked and settled, by the amounts
- * given, which must add up to `amount`. Without them every open invoice of the party dated on or
- * before `date` is locked (Customer: after AR; id order) before any is read, and the offset settles
- * them by due date, then number; a shortfall over 0.01 is refused. Invoices dated after the offset
+ * given, which must add up to `amount`. Without them (or with an empty list) every open invoice of
+ * the party dated on or before `date` is locked (Customer: after AR; id order) and only the rows
+ * locked are read, so an invoice that opens after the lock stays out; the offset settles them by due
+ * date, then number; a shortfall over 0.01 is refused. Invoices dated after the offset
  * never take part. The date may not be before the deposit nor after today.
  */
 export async function offsetDepositInTx(
@@ -497,12 +496,14 @@ export async function offsetDepositInTx(
   assertNotBeforeDeposit(input.date, deposit);
   assertNotFuture(input.date);
 
-  const chosenIds = input.allocations ? [...new Set(input.allocations.map((a) => a.invoiceId))] : null;
-  const before = latestStartOf(addDays(input.date, 1));
+  const allocations = input.allocations?.length ? input.allocations : null;
+  const chosenIds = allocations && [...new Set(allocations.map((a) => a.invoiceId))];
+  let lockedIds: string[];
   if (chosenIds) {
-    if (chosenIds.length > 0) await side.lockInvoices(tx, chosenIds);
+    await side.lockInvoices(tx, chosenIds);
+    lockedIds = chosenIds;
   } else {
-    await side.lockOpenInvoices(tx, deposit.partyId, before);
+    lockedIds = await side.lockOpenInvoices(tx, deposit.partyId, latestStartOf(addDays(input.date, 1)));
   }
 
   const amount = new Decimal(input.amount).toDecimalPlaces(2);
@@ -511,9 +512,10 @@ export async function offsetDepositInTx(
     throw new BusinessError(`Sisa deposit hanya Rp ${remaining.toFixed(2)}. Tidak cukup.`, DEPOSIT_OFFSET_EXCEEDS_REMAINING);
   }
 
-  const lines = chosenIds
-    ? chosenLines(side, deposit, input.date, amount, input.allocations!, chosenIds.length > 0 ? await side.findInvoices(tx, chosenIds) : [])
-    : fifoLines(side, input.date, amount, await side.findOpenInvoices(tx, deposit.partyId, before));
+  const invoices = lockedIds.length > 0 ? await side.findInvoices(tx, lockedIds) : [];
+  const lines = allocations
+    ? chosenLines(side, deposit, input.date, amount, allocations, invoices)
+    : fifoLines(side, input.date, amount, invoices);
 
   const applications = [];
   for (const line of lines) {

@@ -267,6 +267,48 @@ d('dated, targeted Supplier deposit offset (E5-R7)', () => {
     });
   });
 
+  it('reads an empty allocations list as a FIFO offset', async () => {
+    await inWorld(async (tx, w) => {
+      const s = await supplierScene(tx, w);
+      const res = await offsetVendor(w, s.depositId, { date: day('03-15'), offsetAmount: 50 * JT, allocations: [] });
+      expect(res.status, JSON.stringify(res.body)).toBe(200);
+      expect(res.body.applications).toHaveLength(2);
+      expect(await piState(tx, s.piA.id)).toEqual({ outstanding: '0.00', status: 'Paid' });
+      expect(await piState(tx, s.piB.id)).toEqual({ outstanding: '30000000.00', status: 'PartiallyPaid' });
+      expect(await piState(tx, s.piC.id)).toEqual({ outstanding: '40000000.00', status: 'Submitted' });
+    });
+  });
+
+  it('a FIFO offset reads only the PIs it locked: a PI that opens after the lock stays out', async () => {
+    await inWorld(async (tx, w) => {
+      const s = await supplierScene(tx, w);
+      await tx.purchaseInvoice.update({ where: { id: s.piB.id }, data: { status: 'Paid' } });
+      // Stands in for a Pay cancelled by another transaction between the lock and the read.
+      let reopened = false;
+      state.pause = {
+        pattern: /FROM purchase_invoices WHERE party_id[\s\S]*FOR UPDATE/,
+        hook: async () => {
+          await tx.purchaseInvoice.update({ where: { id: s.piB.id }, data: { status: 'Submitted' } });
+          reopened = true;
+        },
+      };
+      state.tx = withPause(tx);
+      try {
+        const res = await offsetVendor(w, s.depositId, { date: day('03-15'), offsetAmount: 50 * JT });
+        expect(res.status, JSON.stringify(res.body)).toBe(400);
+        expect(res.body.code).toBe(DEPOSIT_OFFSET_SHORT);
+        expect(reopened).toBe(true);
+      } finally {
+        state.tx = tx;
+        state.pause = null;
+      }
+      expect(await tx.vendorDepositApplication.count({ where: { depositPaymentId: s.depositId } })).toBe(0);
+      expect(await piState(tx, s.piA.id)).toEqual({ outstanding: '30000000.00', status: 'Submitted' });
+      // The refused route rolled back to its savepoint, the reopening included.
+      expect(await piState(tx, s.piB.id)).toEqual({ outstanding: '50000000.00', status: 'Paid' });
+    });
+  });
+
   it('refuses a FIFO offset the invoices dated on or before it cannot take, writing nothing', async () => {
     await inWorld(async (tx, w) => {
       const s = await supplierScene(tx, w);
@@ -306,7 +348,6 @@ d('dated, targeted Supplier deposit offset (E5-R7)', () => {
       const other = await purchaseInvoice(tx, w, { day: day('02-10'), amount: 10 * JT, partyId: w.supplierB.id });
       const cases: Array<[string, OffsetBody['allocations'], number, string]> = [
         ['sum', [{ invoiceId: s.piB.id, amount: 20 * JT }], 30 * JT, DEPOSIT_OFFSET_ALLOCATION_SUM],
-        ['empty', [], 10 * JT, DEPOSIT_OFFSET_ALLOCATION_SUM],
         ['twice', [{ invoiceId: s.piA.id, amount: 5 * JT }, { invoiceId: s.piA.id, amount: 5 * JT }], 10 * JT, DEPOSIT_OFFSET_ALLOCATION_INVALID],
         ['owes less', [{ invoiceId: s.piA.id, amount: 31 * JT }], 31 * JT, DEPOSIT_OFFSET_ALLOCATION_INVALID],
         ['other Supplier', [{ invoiceId: other.id, amount: 10 * JT }], 10 * JT, DEPOSIT_OFFSET_ALLOCATION_INVALID],
@@ -393,7 +434,7 @@ d('targeted Customer deposit offset (E4-R8)', () => {
       const short = await offsetCustomer(w, s.depositId, { date: day('03-07'), offsetAmount: 40 * JT });
       expect(short.status).toBe(400);
       expect(short.body.code).toBe(DEPOSIT_OFFSET_SHORT);
-      const res = await offsetCustomer(w, s.depositId, { date: day('03-07'), offsetAmount: 30 * JT });
+      const res = await offsetCustomer(w, s.depositId, { date: day('03-07'), offsetAmount: 30 * JT, allocations: [] });
       expect(res.status, JSON.stringify(res.body)).toBe(200);
       expect(await siState(tx, s.invA.id)).toEqual({ outstanding: '0.00', status: 'Paid' });
       expect(await siState(tx, s.invB.id)).toEqual({ outstanding: '40000000.00', status: 'Submitted' });
