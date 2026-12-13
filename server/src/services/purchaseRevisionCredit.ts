@@ -7,12 +7,15 @@
 // minus outstanding.
 //
 // The credit is the over-settlement of the invoice. A cancel that takes settlement off the invoice
-// (Pay cancel, Supplier deposit apply cancel) therefore takes the credit back first: an unused credit
-// is released with a journal DR AP / CR VENDOR_DEPOSIT (the Supplier on both lines, in the revision
-// journal family, so an invoice cancel voids it with the revision), its negative row is cancelled and
-// the invoice reopens by the rest. A credit that is applied to an invoice or refunded cannot go back;
-// while it stands, a cancel that would reopen the invoice beyond its grand total is refused
-// PI_REVISION_CREDIT_ACTIVE (cancel the credit's use first), and so is the invoice cancel.
+// (Pay cancel, Supplier deposit apply cancel) therefore takes the credit back first, as far as the
+// reopening goes: unused credits are released, smallest first, up to outstanding + reopening, the
+// last one in part when it is bigger than what is left (its Payment amount goes down, a positive row
+// of the part beside its negative row), each with a journal DR AP / CR VENDOR_DEPOSIT for what is
+// released (the Supplier on both lines, in the revision journal family, so an invoice cancel voids it
+// with the revision), and the invoice reopens by the rest. A credit that is applied to an invoice or
+// refunded cannot go back; while it stands, a cancel that would reopen the invoice beyond its grand
+// total is refused PI_REVISION_CREDIT_ACTIVE (cancel the credit's use first), and so is the invoice
+// cancel and a refund of a Pay that would reopen it beyond its grand total.
 //
 // Lock order (services/inventory/stockLocks.ts): the credit Payments are step 0 (lockRevisionCreditsInTx,
 // after the cancelled payment's own claim and credits), the invoices 1a, then the account rows.
@@ -26,9 +29,8 @@ import { mappedAccount } from './systemAccounts';
 import { DOCUMENT_RULE } from './ledger/accountGuard';
 import { postJournal } from './ledger/postJournal';
 import { sourceKeys } from './ledger/journalSource';
-import { OUTSTANDING_TOLERANCE } from './salesInvoiceStatus';
 import { releaseDepositCreditInTx } from './depositCredit';
-import { cancelRevisionCreditAllocationInTx } from './paymentAllocation';
+import { cancelRevisionCreditAllocationInTx, recordRevisionCreditPartReleaseInTx } from './paymentAllocation';
 
 type Tx = Prisma.TransactionClient;
 
@@ -50,10 +52,16 @@ export interface RevisionCredit {
   used: boolean;
 }
 
+/** What a cancel releases of one credit: all of it, or a part when the reopening is smaller. */
+export interface RevisionCreditPart {
+  credit: RevisionCredit;
+  amount: Decimal;
+}
+
 /** Credits released for one invoice, and their sum (what the invoice does not reopen). */
 export interface RevisionCreditRelease {
   invoiceId: string;
-  credits: RevisionCredit[];
+  parts: RevisionCreditPart[];
   amount: Decimal;
 }
 
@@ -96,9 +104,12 @@ const creditNumbers = (credits: readonly RevisionCredit[]) => credits.map((c) =>
 
 /**
  * Which credits a cancel that reopens invoices by `reopen` (invoice id -> amount) takes back, read
- * under the invoice locks (1a). Per invoice: every unused credit when the outstanding stays at or
- * above 0 after it (outstanding + reopen − credits); otherwise none. Refused PI_REVISION_CREDIT_ACTIVE
- * when what stays would put the outstanding above the grand total (a used credit, cancel its use first).
+ * under the invoice locks (1a). Per invoice the unused credits are released, smallest first, up to
+ * outstanding + reopen, so the outstanding stays at or above 0 (amounts are exact to 2 dp, no
+ * tolerance); the last one in part when it is bigger than what is left. Refused PI_REVISION_CREDIT_ACTIVE
+ * when what stays would put the outstanding above the grand total (only a used credit can: cancel its
+ * use first), and when the invoice has a credit the caller did not lock (a revision committed between
+ * the credit lock and the invoice lock: run the cancel again).
  */
 export async function planRevisionCreditReleaseInTx(
   tx: Tx,
@@ -107,42 +118,72 @@ export async function planRevisionCreditReleaseInTx(
 ): Promise<RevisionCreditRelease[]> {
   const out: RevisionCreditRelease[] = [];
   for (const [invoiceId, amount] of reopen) {
-    const own = credits.filter((c) => c.invoiceId === invoiceId);
-    if (own.length === 0 || !amount.gt(0)) continue;
+    if (!amount.gt(0)) continue;
     const invoice = await tx.purchaseInvoice.findUniqueOrThrow({
       where: { id: invoiceId },
       select: { invoiceNumber: true, outstanding: true, grandTotal: true },
     });
+    await assertCreditsLocked(tx, { id: invoiceId, invoiceNumber: invoice.invoiceNumber }, credits);
+    const own = credits.filter((c) => c.invoiceId === invoiceId);
+    if (own.length === 0) continue;
     const outstanding = new Decimal(invoice.outstanding.toString());
-    const unused = own.filter((c) => !c.used);
-    const unusedSum = unused.reduce((s, c) => s.plus(c.amount), new Decimal(0));
-    const release = unused.length > 0 && outstanding.plus(amount).minus(unusedSum).gte(OUTSTANDING_TOLERANCE.neg()) ? unused : [];
-    const released = release.reduce((s, c) => s.plus(c.amount), new Decimal(0));
-    if (outstanding.plus(amount).minus(released).gt(new Decimal(invoice.grandTotal.toString()).plus(OUTSTANDING_TOLERANCE))) {
-      const kept = own.filter((c) => !release.includes(c));
+    let room = outstanding.plus(amount);
+    const parts: RevisionCreditPart[] = [];
+    for (const credit of own.filter((c) => !c.used).sort((a, b) => a.amount.comparedTo(b.amount) || a.paymentId.localeCompare(b.paymentId))) {
+      if (!room.gt(0)) break;
+      const part = Decimal.min(credit.amount, room);
+      parts.push({ credit, amount: part });
+      room = room.minus(part);
+    }
+    const released = parts.reduce((s, p) => s.plus(p.amount), new Decimal(0));
+    if (outstanding.plus(amount).minus(released).gt(new Decimal(invoice.grandTotal.toString()))) {
+      const kept = own.filter((c) => c.used);
       throw new BusinessError(
         `Invoice ${invoice.invoiceNumber} punya kredit Supplier dari revisi harga (${creditNumbers(kept)}) yang sudah dipakai atau di-refund. Batalkan penggunaan atau refund kredit itu terlebih dahulu.`,
         PI_REVISION_CREDIT_ACTIVE,
       );
     }
-    if (release.length > 0) out.push({ invoiceId, credits: release, amount: released });
+    if (parts.length > 0) out.push({ invoiceId, parts, amount: released });
   }
   return out;
+}
+
+/**
+ * Refuses when the invoice (locked by the caller) has an active revision credit that is not among
+ * the locked ones. A credit is made only under the invoice lock, so this read is complete; it cannot
+ * be locked now (step 0 comes before the invoice), so the cancel is run again.
+ */
+async function assertCreditsLocked(
+  tx: Tx,
+  invoice: { id: string; invoiceNumber: string },
+  credits: readonly RevisionCredit[],
+): Promise<void> {
+  const active = await tx.purchaseInvoiceRevision.findMany({
+    where: { purchaseInvoiceId: invoice.id, status: 'Active', creditPayment: { status: { not: 'Cancelled' } } },
+    select: { creditPaymentId: true },
+  });
+  const locked = new Set(credits.map((c) => c.paymentId));
+  if (active.every((r) => r.creditPaymentId === null || locked.has(r.creditPaymentId))) return;
+  throw new BusinessError(
+    `Harga Invoice ${invoice.invoiceNumber} baru saja direvisi dan menghasilkan kredit Supplier. Ulangi pembatalan.`,
+    PI_REVISION_CREDIT_ACTIVE,
+  );
 }
 
 /** The account rows releaseRevisionCreditsInTx posts, for a caller that locks its accounts at once in id order. */
 export async function revisionCreditAccountIds(tx: Tx, releases: readonly RevisionCreditRelease[]): Promise<string[]> {
   if (releases.length === 0) return [];
   const ap = await mappedAccount(tx, 'AP');
-  return [ap.id, ...releases.flatMap((r) => r.credits.map((c) => c.accountId))];
+  return [ap.id, ...releases.flatMap((r) => r.parts.map((p) => p.credit.accountId))];
 }
 
 /**
  * Releases the planned credits: per credit a journal DR AP / CR its deposit account (the Supplier on
- * both lines) dated today, its negative allocation row cancelled and its Payment released
- * (releaseDepositCreditInTx: cancelled, deposit counter down). Returns the released sum per invoice,
- * which the caller takes off the reopening. Call after the invoice locks; the journal locks AP and the
- * deposit account (step 4).
+ * both lines) dated today for what is released; a whole credit has its rows cancelled and its Payment
+ * released (releaseDepositCreditInTx: cancelled, deposit counter down), a part gets a positive row and
+ * its Payment amount and the counter go down by it. Returns the released sum per invoice, which the
+ * caller takes off the reopening. Call after the invoice locks; the journal locks AP and the deposit
+ * account (step 4).
  */
 export async function releaseRevisionCreditsInTx(
   tx: Tx,
@@ -155,10 +196,13 @@ export async function releaseRevisionCreditsInTx(
   const fy = await resolveJournalFiscalYear(tx, now);
   const ap = await mappedAccount(tx, 'AP');
   for (const release of releases) {
-    for (const credit of release.credits) {
-      const entryNumber = `JV-${credit.invoiceNumber}-REV-${credit.revisionSeq}-REL`;
-      const description = `Pelepasan kredit Supplier ${credit.paymentNumber} (revisi harga ${credit.invoiceNumber})`;
-      const amount = credit.amount.toFixed(2);
+    for (const { credit, amount: released } of release.parts) {
+      const whole = released.equals(credit.amount);
+      const entryNumber = await releaseEntryNumber(tx, credit);
+      const description = whole
+        ? `Pelepasan kredit Supplier ${credit.paymentNumber} (revisi harga ${credit.invoiceNumber})`
+        : `Pelepasan sebagian kredit Supplier ${credit.paymentNumber} (revisi harga ${credit.invoiceNumber})`;
+      const amount = released.toFixed(2);
       await postJournal(tx, {
         date: now, narration: description, createdBy: i.userId, entryNumber,
         lines: [
@@ -168,12 +212,52 @@ export async function releaseRevisionCreditsInTx(
         sourceType: 'SYSTEM_DOC', sourceKey: sourceKeys.purchaseRevision(credit.invoiceId, entryNumber),
         accountRule: DOCUMENT_RULE, partyRule: 'strict', expectFiscalYearId: fy.id,
       });
-      await cancelRevisionCreditAllocationInTx(tx, credit.paymentId, i.trail);
-      await releaseDepositCreditInTx(tx, credit.paymentId, { side: 'VENDOR', trail: i.trail });
+      if (whole) {
+        await cancelRevisionCreditAllocationInTx(tx, credit.paymentId, i.trail);
+        await releaseDepositCreditInTx(tx, credit.paymentId, { side: 'VENDOR', trail: i.trail });
+      } else {
+        await recordRevisionCreditPartReleaseInTx(tx, { creditPaymentId: credit.paymentId, invoiceId: credit.invoiceId, amount: released, allocationDate: now });
+        await releaseDepositCreditInTx(tx, credit.paymentId, { side: 'VENDOR', trail: i.trail, part: released });
+      }
     }
     byInvoice.set(release.invoiceId, release.amount);
   }
   return byInvoice;
+}
+
+/** JV-<invoice>-REV-<seq>-REL for the first release of the credit, then -REL-2, -REL-3 for later parts. */
+async function releaseEntryNumber(tx: Tx, credit: RevisionCredit): Promise<string> {
+  const base = `JV-${credit.invoiceNumber}-REV-${credit.revisionSeq}-REL`;
+  const earlier = await tx.journalEntry.count({
+    where: { OR: [{ entryNumber: base }, { entryNumber: { startsWith: `${base}-` } }] },
+  });
+  return earlier === 0 ? base : `${base}-${earlier + 1}`;
+}
+
+/**
+ * Refuses a refund of a Pay that would reopen the invoice (locked by the caller) beyond its grand
+ * total because a revision credit holds the rest of the over-settlement: the refund takes at most
+ * grand total − outstanding from this invoice; the rest is the credit's (refund it from the
+ * deposit menu), or cancel the Pay, which releases a credit not yet used.
+ */
+export async function assertRefundWithinRevisionCreditInTx(tx: Tx, invoiceId: string, reopen: Decimal): Promise<void> {
+  // The lock setPurchaseInvoiceOutstandingInTx takes next, taken here so the read below holds.
+  await tx.$queryRaw`SELECT id FROM purchase_invoices WHERE id = ${invoiceId} FOR UPDATE`;
+  const invoice = await tx.purchaseInvoice.findUniqueOrThrow({
+    where: { id: invoiceId },
+    select: { invoiceNumber: true, outstanding: true, grandTotal: true },
+  });
+  const room = new Decimal(invoice.grandTotal.toString()).minus(invoice.outstanding.toString());
+  if (!reopen.gt(room)) return;
+  const credits = await tx.purchaseInvoiceRevision.findMany({
+    where: { purchaseInvoiceId: invoiceId, status: 'Active', creditPayment: { status: { not: 'Cancelled' } } },
+    select: { creditPayment: { select: { paymentNumber: true } } },
+  });
+  if (credits.length === 0) return;
+  throw new BusinessError(
+    `Invoice ${invoice.invoiceNumber} punya kredit Supplier dari revisi harga (${credits.map((c) => c.creditPayment!.paymentNumber).join(', ')}). Refund dari pembayaran ini untuk Invoice tersebut paling banyak Rp ${room.toFixed(2)}; sisanya refund lewat kredit itu di menu Uang Muka Pembelian, atau batalkan pembayarannya (kredit yang belum dipakai ikut dilepas).`,
+    PI_REVISION_CREDIT_ACTIVE,
+  );
 }
 
 /**

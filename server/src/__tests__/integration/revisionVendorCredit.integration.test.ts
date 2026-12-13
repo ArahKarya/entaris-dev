@@ -18,6 +18,11 @@
  * - Settled by a Supplier deposit instead of a Pay: cancelling the application releases the credit.
  * - A goods line on stock: the decrease goes to Persediaan by Revaluation, the credit is the same;
  *   seedStock + assertLedgerInvariant.
+ * - A credit bigger than each Pay: the Pay cancels release it in parts (-REL, then -REL-2), the PI
+ *   cancels after; a release exact to the cent leaves no 0.01 over-settlement.
+ * - A revision credit the cancel did not lock (a revision between the credit lock and the PI lock) is
+ *   refused PI_REVISION_CREDIT_ACTIVE; a VendorRefund of the Pay beyond grand total − outstanding is
+ *   refused PI_REVISION_CREDIT_ACTIVE, within it goes through.
  */
 import { describe, it, expect, beforeAll, afterAll, vi } from 'vitest';
 import { PrismaClient } from '@prisma/client';
@@ -40,7 +45,9 @@ import { systemAccounts } from '../../services/systemAccounts';
 import { BusinessError } from '../../utils/errors';
 import { revisePurchaseInvoiceInTx } from '../../services/purchaseInvoiceRevise';
 import { cancelPurchaseInvoiceInTx } from '../../services/invoiceCancellation';
-import { PI_REVISION_CREDIT_ACTIVE } from '../../services/purchaseRevisionCredit';
+import { PI_REVISION_CREDIT_ACTIVE, planRevisionCreditReleaseInTx } from '../../services/purchaseRevisionCredit';
+import { submitPaymentInTx } from '../../services/paymentSubmit';
+import Decimal from 'decimal.js';
 import { checkVendorDepositVsPayments } from '../../routes/health/purchaseChecks';
 import paymentsRouter from '../../routes/payments';
 import vendorDepositsRouter from '../../routes/vendorDeposits';
@@ -298,6 +305,110 @@ d('downward price revision beyond the outstanding makes a Supplier credit (PR-8.
       expect(revised.revision).toMatchObject({ totalDelta: '-3000000.00', toStock: '-3000000.00', toCredit: '1000000.00', outstanding: '0.00' });
       expect(await glBalance(tx, w.supplierA.id, w.accounts.vendorDeposit.id)).toBe(1 * JT);
       await assertLedgerInvariant(tx, [item.id]);
+      await assertArApClean(tx, [w.supplierA.id]);
+    });
+  });
+  it('a credit bigger than each Pay is released in parts by the Pay cancels, then the PI cancels', async () => {
+    await inRollback(async (tx, w) => {
+      const actor = await createCapUser(tx, ['doc.cancel']);
+      const ap = await systemAccounts.getAccount('AP');
+      const pi = await purchaseInvoice(tx, w, { day: day('03-01'), amount: 10 * JT });
+      const line = await tx.purchaseInvoiceItem.findFirstOrThrow({ where: { purchaseInvoiceId: pi.id } });
+      const { payment: payA } = await pay(tx, w, { day: day('03-05'), amount: 5 * JT });
+      const { payment: payB } = await pay(tx, w, { day: day('03-06'), amount: 3 * JT });
+      const revised = await revise(tx, w, pi.id, line.id, 2 * JT);
+      expect(revised.revision).toMatchObject({ toCredit: '6000000.00', outstanding: '0.00', grandTotal: '2000000.00' });
+      const revision = await tx.purchaseInvoiceRevision.findFirstOrThrow({ where: { purchaseInvoiceId: pi.id } });
+      const creditId = revision.creditPaymentId!;
+
+      // Pay B (3 jt) reopens less than the 6 jt credit: 3 jt of it is released, the PI stays Paid.
+      const first = await cancelPayment(actor, payB.id);
+      expect(first.status, JSON.stringify(first.body)).toBe(200);
+      let inv = await tx.purchaseInvoice.findUniqueOrThrow({ where: { id: pi.id } });
+      expect([inv.status, inv.outstanding.toNumber()]).toEqual(['Paid', 0]);
+      let credit = await tx.payment.findUniqueOrThrow({ where: { id: creditId } });
+      expect([credit.status, credit.amount.toNumber()]).toEqual(['Submitted', 3 * JT]);
+      expect((await activeRows(tx, pi.id)).sum).toBe(2 * JT);
+      const part = await tx.journalEntry.findUniqueOrThrow({
+        where: { entryNumber: `JV-${pi.invoiceNumber}-REV-${revision.seq}-REL` }, include: { items: true },
+      });
+      expect(part.items.map((i) => [i.accountId, i.debit.toNumber(), i.credit.toNumber()]).sort((a, b) => Number(b[1]) - Number(a[1]))).toEqual([
+        [ap.id, 3 * JT, 0],
+        [w.accounts.vendorDeposit.id, 0, 3 * JT],
+      ]);
+      expect((await tx.party.findUniqueOrThrow({ where: { id: w.supplierA.id } })).depositBalance.toNumber()).toBe(3 * JT);
+      expect(await glBalance(tx, w.supplierA.id, w.accounts.vendorDeposit.id)).toBe(3 * JT);
+      expect(await checkVendorDepositVsPayments({ partyIds: [w.supplierA.id] })).toMatchObject({ status: 'ok', count: 0 });
+      await assertArApClean(tx, [w.supplierA.id]);
+
+      // Pay A (5 jt) takes the rest of the credit and reopens the PI by 2 jt, its whole new total.
+      const second = await cancelPayment(actor, payA.id);
+      expect(second.status, JSON.stringify(second.body)).toBe(200);
+      inv = await tx.purchaseInvoice.findUniqueOrThrow({ where: { id: pi.id } });
+      expect([inv.status, inv.outstanding.toNumber()]).toEqual(['Submitted', 2 * JT]);
+      credit = await tx.payment.findUniqueOrThrow({ where: { id: creditId } });
+      expect(credit.status).toBe('Cancelled');
+      expect(await activeRows(tx, pi.id)).toEqual({ rows: [], sum: 0 });
+      const rest = await tx.journalEntry.findUniqueOrThrow({
+        where: { entryNumber: `JV-${pi.invoiceNumber}-REV-${revision.seq}-REL-2` }, include: { items: true },
+      });
+      expect(rest.items.reduce((s, i) => s + i.debit.toNumber(), 0)).toBe(3 * JT);
+      expect((await tx.party.findUniqueOrThrow({ where: { id: w.supplierA.id } })).depositBalance.toNumber()).toBe(0);
+      expect(await glBalance(tx, w.supplierA.id, w.accounts.vendorDeposit.id)).toBe(0);
+      await assertArApClean(tx, [w.supplierA.id]);
+
+      await cancelPurchaseInvoiceInTx(tx, pi.id, { cancelledById: actor.userId, cancelReason: null });
+      expect(await glBalance(tx, w.supplierA.id, ap.id)).toBe(0);
+      await assertArApClean(tx, [w.supplierA.id]);
+    });
+  });
+
+  it('a release exact to the cent: no 0.01 of the credit is released beyond the reopening', async () => {
+    await inRollback(async (tx, w) => {
+      const actor = await createCapUser(tx, ['doc.cancel']);
+      const pi = await purchaseInvoice(tx, w, { day: day('03-01'), amount: 10 * JT });
+      const line = await tx.purchaseInvoiceItem.findFirstOrThrow({ where: { purchaseInvoiceId: pi.id } });
+      await pay(tx, w, { day: day('03-05'), amount: 7_000_000.01 });
+      const { payment: payB } = await pay(tx, w, { day: day('03-06'), amount: 999_999.99 });
+      await revise(tx, w, pi.id, line.id, 7 * JT);
+      const creditId = (await tx.purchaseInvoiceRevision.findFirstOrThrow({ where: { purchaseInvoiceId: pi.id } })).creditPaymentId!;
+
+      const res = await cancelPayment(actor, payB.id);
+      expect(res.status, JSON.stringify(res.body)).toBe(200);
+      const inv = await tx.purchaseInvoice.findUniqueOrThrow({ where: { id: pi.id } });
+      expect([inv.status, inv.outstanding.toNumber()]).toEqual(['Paid', 0]);
+      const credit = await tx.payment.findUniqueOrThrow({ where: { id: creditId } });
+      expect([credit.status, credit.amount.toFixed(2)]).toEqual(['Submitted', '0.01']);
+      expect((await activeRows(tx, pi.id)).sum).toBeCloseTo(7 * JT, 2);
+      await assertArApClean(tx, [w.supplierA.id]);
+    });
+  });
+
+  it('a credit the cancel did not lock is refused PI_REVISION_CREDIT_ACTIVE (run the cancel again)', async () => {
+    await inRollback(async (tx, w) => {
+      const { pi } = await paidThenRevisedDown(tx, w);
+      // As a cancel that locked the credits before the revision committed: it holds none of them.
+      await tx.$executeRawUnsafe('SAVEPOINT stale_plan');
+      expect(await codeOf(planRevisionCreditReleaseInTx(tx, [], new Map([[pi.id, new Decimal(8 * JT)]])))).toBe(PI_REVISION_CREDIT_ACTIVE);
+      await tx.$executeRawUnsafe('ROLLBACK TO SAVEPOINT stale_plan');
+      await assertArApClean(tx, [w.supplierA.id]);
+    });
+  });
+
+  it('a VendorRefund of the Pay beyond grand total − outstanding is refused PI_REVISION_CREDIT_ACTIVE; within it goes through', async () => {
+    await inRollback(async (tx, w) => {
+      const { pi, paymentId } = await paidThenRevisedDown(tx, w);
+      const refund = (amount: number) => submitPaymentInTx(tx, {
+        date: day('03-21'), partyId: w.supplierA.id, paymentType: 'VendorRefund', accountId: w.accounts.cash.id,
+        amount, refundSourcePaymentId: paymentId,
+      }, w.userId);
+      await tx.$executeRawUnsafe('SAVEPOINT refund_all');
+      expect(await codeOf(refund(8 * JT))).toBe(PI_REVISION_CREDIT_ACTIVE);
+      await tx.$executeRawUnsafe('ROLLBACK TO SAVEPOINT refund_all');
+
+      await refund(7 * JT);
+      const inv = await tx.purchaseInvoice.findUniqueOrThrow({ where: { id: pi.id } });
+      expect([inv.status, inv.outstanding.toNumber()]).toEqual(['Submitted', 7 * JT]);
       await assertArApClean(tx, [w.supplierA.id]);
     });
   });

@@ -392,7 +392,25 @@ export async function recordRevisionCreditAllocationInTx(
 }
 
 /**
- * Marks the negative row of a released price revision credit cancelled (never deleted, E7-R14). The
+ * The row of a part of a price revision credit released by a cancel that reopens the invoice by less
+ * than the credit (services/purchaseRevisionCredit.ts): rows are append-only, so the credit gets a
+ * positive row of the part, dated the release, beside its negative row; the credit's net on the
+ * invoice is what is left of it. A later release of the rest cancels both.
+ */
+export async function recordRevisionCreditPartReleaseInTx(
+  tx: Tx,
+  i: { creditPaymentId: string; invoiceId: string; amount: Decimal; allocationDate: Date },
+): Promise<void> {
+  await tx.paymentAllocation.create({
+    data: {
+      paymentId: i.creditPaymentId, invoiceType: INVOICE_TYPE.PAYABLE, invoiceId: i.invoiceId,
+      allocatedAmount: i.amount.toFixed(2), allocationDate: i.allocationDate,
+    },
+  });
+}
+
+/**
+ * Marks the rows of a released price revision credit cancelled (never deleted, E7-R14). The
  * caller moves the invoice's outstanding (reversePaymentAllocationInTx opts.creditReleased, or the
  * deposit apply cancel).
  */

@@ -12,6 +12,7 @@ import { businessDateValue, businessDayOf } from '../utils/businessDate';
 import { setOpeningBalanceInTx } from './ledger/openingBalance';
 import { isOpeningAllocation, restorePartyOpening } from './ledger/partyOpeningConsumption';
 import { setPurchaseInvoiceOutstandingInTx } from './purchaseInvoiceStatus';
+import { assertRefundWithinRevisionCreditInTx } from './purchaseRevisionCredit';
 import {
   PAYMENT_ALLOCATION_NOT_ALLOWED, allocationSideOfPayment, applyPaymentAllocationInTx, netPaymentAllocationsInTx,
   planOverpaymentDepositInTx, planPaymentAllocationInTx, type AllocationSide, type ExplicitAllocationInput, type NetAllocation,
@@ -378,7 +379,11 @@ export async function submitPaymentInTx(
           data: { paymentId: payment.id, invoiceType: alloc.invoiceType, invoiceId: alloc.invoiceId, allocatedAmount: reverseAmt.neg().toFixed(2), allocationDate },
         });
 
-        if (isVendorRefund) await setPurchaseInvoiceOutstandingInTx(tx, alloc.invoiceId, { delta: reverseAmt });
+        if (isVendorRefund) {
+          // A price revision credit holds the over-settlement beyond the grand total (PR-8.P9).
+          await assertRefundWithinRevisionCreditInTx(tx, alloc.invoiceId, reverseAmt);
+          await setPurchaseInvoiceOutstandingInTx(tx, alloc.invoiceId, { delta: reverseAmt });
+        }
         else await setSalesInvoiceOutstandingInTx(tx, alloc.invoiceId, { delta: reverseAmt });
       }
 

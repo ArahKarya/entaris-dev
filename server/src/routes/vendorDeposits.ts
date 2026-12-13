@@ -16,6 +16,7 @@ import { systemAccounts } from '../services/systemAccounts';
 import { cancelDepositPaymentInTx } from '../services/depositCancel';
 import { cancelDepositRefundInTx, depositRefundSourceKey, listDepositRefunds } from '../services/depositRefundCancel';
 import { logger } from '../lib/logger';
+import { INVOICE_OUTSTANDING_RANGE } from '../services/salesInvoiceStatus';
 import {
   lockRevisionCreditsInTx, planRevisionCreditReleaseInTx, releaseRevisionCreditsInTx, revisionCreditAccountIds,
 } from '../services/purchaseRevisionCredit';
@@ -377,6 +378,13 @@ router.post('/apply/:id/cancel', requireCap('doc.cancel'), async (req: AuthReque
       // Restore invoice outstanding (read again under its lock), less a released revision credit
       const invoice = await tx.purchaseInvoice.findUniqueOrThrow({ where: { id: application.purchaseInvoiceId } });
       const newOutstanding = new Decimal(invoice.outstanding.toString()).plus(applyAmount).minus(released);
+      // The range setPurchaseInvoiceOutstandingInTx keeps (this writer moves to it with PR-8.D1a / PR-8.D2).
+      if (newOutstanding.lt(0) || newOutstanding.gt(new Decimal(invoice.grandTotal.toString()))) {
+        throw new BusinessError(
+          `Sisa hutang Invoice ${invoice.invoiceNumber} akan menjadi Rp ${newOutstanding.toFixed(2)}, di luar rentang Rp 0 sampai Rp ${new Decimal(invoice.grandTotal.toString()).toFixed(2)}. Periksa data Invoice ini.`,
+          INVOICE_OUTSTANDING_RANGE,
+        );
+      }
       const newStatus = newOutstanding.lte(0.01) ? 'Paid'
         : newOutstanding.gte(new Decimal(invoice.grandTotal.toString())) ? 'Submitted' : 'PartiallyPaid';
       await tx.purchaseInvoice.update({

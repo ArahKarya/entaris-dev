@@ -114,6 +114,13 @@ export interface ReleaseDepositCreditOptions {
    * turn it off with its announcement.
    */
   allowReleased?: boolean;
+  /**
+   * Release only this part of the credit (2 dp, above 0 and below its amount): the Payment stays
+   * Submitted with its amount lowered by the part, and the counter goes down by the part. Only the
+   * price revision credit uses it (services/purchaseRevisionCredit.ts), when a cancel reopens its
+   * invoice by less than the credit. Default: the whole credit.
+   */
+  part?: Decimal;
 }
 
 const vendor = (side: CreditSide) => side === 'VENDOR';
@@ -251,12 +258,19 @@ export async function releaseDepositCreditInTx(tx: Tx, paymentId: string, opts: 
   await tx.$queryRaw`SELECT id FROM payments WHERE id = ${paymentId} FOR UPDATE`;
   const credit = await loadCredit(tx, paymentId, opts.side);
   assertReleasable(credit, opts);
-  const amount = new Decimal(credit.amount.toString());
+  const whole = new Decimal(credit.amount.toString());
   // Released before (opts.allowReleased): nothing left to cancel or take off the counter.
-  if (credit.status === 'Cancelled') return { id: credit.id, paymentNumber: credit.paymentNumber, amount };
+  if (credit.status === 'Cancelled') return { id: credit.id, paymentNumber: credit.paymentNumber, amount: whole };
+  const part = opts.part;
+  if (part && (!part.gt(0) || !part.lt(whole) || !part.equals(part.toDecimalPlaces(2)))) {
+    throw new Error(`releaseDepositCreditInTx: part ${part.toString()} of credit ${credit.paymentNumber} is not within (0, ${whole.toFixed(2)})`);
+  }
+  const amount = part ?? whole;
   await tx.payment.update({
     where: { id: credit.id },
-    data: { status: 'Cancelled', cancelledAt: new Date(), ...(opts.trail ?? {}) },
+    data: part
+      ? { amount: whole.minus(part).toFixed(2) }
+      : { status: 'Cancelled', cancelledAt: new Date(), ...(opts.trail ?? {}) },
   });
   await assertPartySideLocked(tx, credit.partyId, vendor(opts.side) ? 'PAYABLE' : 'RECEIVABLE');
   await tx.party.update({

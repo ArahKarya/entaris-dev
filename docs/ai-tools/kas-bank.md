@@ -843,7 +843,7 @@ Akun kas/bank yang valid = akun detail (non-grup) bernomor 1.1.x (Kas Kecil, BRI
 - 400 CUSTOMER_CREDIT_APPLIED / VENDOR_CREDIT_APPLIED: uang muka dari kelebihan bayar pembayaran ini sudah dipakai di Invoice; batalkan penggunaannya dulu (cdep_apply_cancel / vdep_apply_cancel)
 - 400 CUSTOMER_CREDIT_REFUNDED / VENDOR_CREDIT_REFUNDED: uang muka dari kelebihan bayar pembayaran ini sudah di-refund; batalkan refund-nya dulu
 - 400: alasan pembatalan maksimal 500 karakter
-- 400 PI_REVISION_CREDIT_ACTIVE: Pay ini melunasi Invoice yang revisi harga turunnya membuat kredit Supplier, dan kredit itu sudah dipakai di Invoice lain atau di-refund; batalkan penggunaan/refund kredit itu dulu (kredit yang belum dipakai ikut dilepas otomatis)
+- 400 PI_REVISION_CREDIT_ACTIVE: Pay ini melunasi Invoice yang revisi harga turunnya membuat kredit Supplier, dan kredit itu sudah dipakai di Invoice lain atau di-refund; batalkan penggunaan/refund kredit itu dulu (kredit yang belum dipakai ikut dilepas otomatis, sebagian bila lebih besar dari yang dibuka kembali); juga bila Invoice baru saja direvisi di tengah pembatalan: ulangi
 
 **Tool terkait:** [`pay_get`](#pay_get), [`vdep_cancel`](pembelian.md#vdep_cancel), [`pi_cancel`](pembelian.md#pi_cancel)
 
@@ -1150,6 +1150,7 @@ Akun kas/bank yang valid = akun detail (non-grup) bernomor 1.1.x (Kas Kecil, BRI
 - 400: Uang muka hanya dapat dibuat untuk Supplier
 - 400: Nilai refund melebihi alokasi pembayaran asal
 - 400 REFUND_BEFORE_SOURCE: tanggal refund sebelum tanggal pembayaran asal; pakai tanggal pembayaran asal atau sesudahnya, jangan diulang dengan tanggal yang sama
+- 400 PI_REVISION_CREDIT_ACTIVE: VendorRefund atas Pay yang melunasi Invoice dengan kredit Supplier dari revisi harga turun melebihi grand total − sisa hutang Invoice itu; refund dari Pay paling banyak selisih itu, sisanya refund lewat kredit Supplier (vendor deposit refund), atau batalkan Pay-nya
 - 400 PAYMENT_ALLOCATION_NOT_ALLOWED: allocations dikirim untuk jenis selain Receive/Pay
 - 400 PAYMENT_ALLOCATION_INVALID: invoiceType tidak sesuai sisi pembayaran (Receive = SalesInvoice, Pay = PurchaseInvoice) atau amount alokasi <= 0
 - 400 PAYMENT_ALLOCATION_DUPLICATE: Invoice yang sama muncul lebih dari sekali di allocations
