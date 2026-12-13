@@ -150,6 +150,8 @@ export interface PaymentBreakdown {
   primaryAccount?: { accountNumber: string; name: string; rootType: string } | null;
   splits: PaymentSplitBreakdown[];
   allocatedAmount: number | string;
+  /** A Supplier credit from a price revision (negative): labelled as such, left out of the cash split. */
+  isRevisionCredit?: boolean;
 }
 
 export interface InvoicePDFProps {
@@ -514,7 +516,11 @@ const InvoicePDF: React.FC<InvoicePDFProps> = (props) => {
                   </Text>
                   <Text style={{ fontSize: 7.5, fontWeight: 600, color: C.dark }}>{idr(Number(p.allocatedAmount))}</Text>
                 </View>
-                {p.splits && p.splits.length > 0 ? (
+                {p.isRevisionCredit ? (
+                  <View style={{ paddingLeft: 8 }}>
+                    <Text style={{ fontSize: 7, color: C.muted }}>• {t('invoice.revisionCredit')}</Text>
+                  </View>
+                ) : p.splits && p.splits.length > 0 ? (
                   p.splits.map((s, sidx) => (
                     <View key={sidx} style={{ flexDirection: 'row', justifyContent: 'space-between', paddingLeft: 8 }}>
                       <Text style={{ fontSize: 7, color: C.muted }}>
@@ -539,6 +545,7 @@ const InvoicePDF: React.FC<InvoicePDFProps> = (props) => {
               let cashTotal = 0;
               let nonCashTotal = 0;
               for (const p of payments) {
+                if (p.isRevisionCredit) continue;
                 if (p.splits && p.splits.length > 0) {
                   for (const s of p.splits) {
                     const isCashLike = s.accountNumber?.startsWith('1.1');

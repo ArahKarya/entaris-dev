@@ -134,6 +134,7 @@
     "title": "Payment history ({{count}})",
     "deposit": "Deposit",
     "cashBank": "Cash/bank",
+    "revisionCredit": "Supplier credit (price revision)",
     "cancelledTag": "(Cancelled)",
     "cancelledOn": "cancelled {{date}}",
     "cancelAllocationAria": "Cancel deposit allocation {{label}}",

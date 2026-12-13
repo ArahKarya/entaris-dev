@@ -134,6 +134,7 @@
     "title": "Riwayat Pembayaran ({{count}})",
     "deposit": "Uang Muka",
     "cashBank": "Tunai/Bank",
+    "revisionCredit": "Kredit Supplier (revisi harga)",
     "cancelledTag": "(Dibatalkan)",
     "cancelledOn": "dibatalkan {{date}}",
     "cancelAllocationAria": "Batalkan alokasi uang muka {{label}}",

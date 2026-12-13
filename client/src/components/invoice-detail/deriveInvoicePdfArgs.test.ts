@@ -48,4 +48,18 @@ describe('deriveInvoicePdfArgs', () => {
     expect(r.paidFromCash).toBe(0);
     expect(r.items).toEqual([]);
   });
+
+  it('purchase: kredit Supplier dari revisi harga ditandai isRevisionCredit', () => {
+    const r = deriveInvoicePdfArgs('purchase', {
+      grandTotal: 2000,
+      outstanding: 0,
+      supplier: { name: 'PT B', depositBalance: 1000 },
+      paymentAllocations: [
+        pay('PAY-1', 'Posted', 3000),
+        { ...pay('PAY-2', 'Submitted', -1000), isRevisionCredit: true },
+      ],
+    });
+    expect(r.paymentBreakdown.map((p: { paymentNumber: string; isRevisionCredit?: boolean }) => [p.paymentNumber, p.isRevisionCredit]))
+      .toEqual([['PAY-1', false], ['PAY-2', true]]);
+  });
 });
