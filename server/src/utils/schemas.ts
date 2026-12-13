@@ -206,7 +206,9 @@ const SOItemSchema = z.object({
   unit: z.string().min(1),
   rate: z.coerce.number().min(0),
   discount: z.coerce.number().min(0).max(100).default(0),
-  amount: z.coerce.number().min(0),
+  // Ignored: the server computes the line amount (routes/salesOrders.ts, E4-R12). Still accepted so
+  // older clients and AIRA calls that send it are not refused.
+  amount: z.coerce.number().min(0).optional(),
   description: z.string().nullable().optional(),
 });
 

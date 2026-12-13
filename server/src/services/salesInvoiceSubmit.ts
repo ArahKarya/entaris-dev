@@ -11,6 +11,7 @@ import { inventoryAccountFor } from './inventory/itemMasterGuard';
 import { logger } from '../lib/logger';
 import { assertDeliveryCoverageInTx, type DeliveryCoverage } from './deliveryOrderBilling';
 import { assertPostableAccount, SALES_LINE_RULE } from './ledger/accountGuard';
+import { lineAmount, salesDocTotals } from './salesDocTotals';
 
 type Tx = Prisma.TransactionClient;
 
@@ -98,11 +99,7 @@ export async function submitSalesInvoiceInTx(
   }> = [];
 
   for (const [index, item] of body.items.entries()) {
-    const itemAmount = new Decimal(item.quantity)
-      .mul(new Decimal(item.rate))
-      .mul(new Decimal(1).minus(new Decimal(item.discount ?? 0).div(100)))
-      .toDecimalPlaces(2, Decimal.ROUND_HALF_UP)
-      .toNumber();
+    const itemAmount = lineAmount(item.quantity, item.rate, item.discount).toNumber();
 
     // An unknown account or service is refused, never replaced by Penjualan (E4-R11); every line
     // account passes SALES_LINE_RULE below. The service is looked up even when the line also
@@ -214,21 +211,9 @@ export async function submitSalesInvoiceInTx(
       : it;
   });
 
-  const subtotal = resolvedItems.reduce((sum, item) => sum.plus(new Decimal(item.amount)), new Decimal(0));
-  const taxAmount = resolvedItems.reduce(
-    (sum, item) => sum.plus(new Decimal(item.amount).mul(new Decimal(item.taxPct).div(100))),
-    new Decimal(0),
-  ).toDecimalPlaces(2, Decimal.ROUND_HALF_UP);
-  const pphAmount = resolvedItems.reduce(
-    (sum, item) => sum.plus(new Decimal(item.amount).mul(new Decimal(item.pphPct).div(100))),
-    new Decimal(0),
-  ).toDecimalPlaces(2, Decimal.ROUND_HALF_UP);
-  const grandTotal = subtotal
-    .plus(taxAmount)
-    .minus(pphAmount)
-    .minus(new Decimal(body.potongan ?? 0))
-    .plus(new Decimal(body.biayaLain ?? 0))
-    .toDecimalPlaces(2, Decimal.ROUND_HALF_UP);
+  // The formula every sales document shares; a discount above the subtotal or a negative total is
+  // refused with SALES_DOC_TOTAL_NEGATIVE (E4-R12).
+  const { taxAmount, pphAmount, grandTotal } = salesDocTotals(resolvedItems, body.potongan, body.biayaLain);
   const grandTotalNum = grandTotal.toNumber();
   const invoiceNumber = await generateDocumentNumber(tx, 'SI', parsedDate, fiscalYear.id);
 

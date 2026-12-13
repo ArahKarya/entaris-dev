@@ -2758,6 +2758,7 @@ Tool `crm_*` (modul `crm`) membantu sales yang sibuk agar tidak ada prospek atau
 
 - 400: format tanggal tidak valid.
 - 400: validasi body (minimal satu item).
+- 400 SALES_DOC_TOTAL_NEGATIVE: potongan melebihi subtotal, atau total dokumen (subtotal + PPN - PPh - potongan + biayaLain) negatif
 
 **Tool terkait:** [`proforma_send`](#proforma_send), [`proforma_update`](#proforma_update)
 
@@ -3095,6 +3096,7 @@ Tool `crm_*` (modul `crm`) membantu sales yang sibuk agar tidak ada prospek atau
 
 - 400: hanya Draft yang dapat diedit.
 - 404: tidak ditemukan.
+- 400 SALES_DOC_TOTAL_NEGATIVE: potongan melebihi subtotal, atau total dokumen (subtotal + PPN - PPh - potongan + biayaLain) negatif
 
 **Tool terkait:** [`proforma_get`](#proforma_get)
 
@@ -3332,6 +3334,7 @@ Tool `crm_*` (modul `crm`) membantu sales yang sibuk agar tidak ada prospek atau
 
 - 400: format tanggal tidak valid.
 - 400: validasi body (minimal satu item).
+- 400 SALES_DOC_TOTAL_NEGATIVE: potongan melebihi subtotal, atau total dokumen (subtotal + PPN - PPh - potongan + biayaLain) negatif
 
 **Tool terkait:** [`quot_send`](#quot_send), [`quot_update`](#quot_update)
 
@@ -3808,6 +3811,7 @@ Tool `crm_*` (modul `crm`) membantu sales yang sibuk agar tidak ada prospek atau
 
 - 400: hanya Draft yang dapat diedit.
 - 404: tidak ditemukan.
+- 400 SALES_DOC_TOTAL_NEGATIVE: potongan melebihi subtotal, atau total dokumen (subtotal + PPN - PPh - potongan + biayaLain) negatif
 
 **Tool terkait:** [`quot_get`](#quot_get)
 
@@ -3980,6 +3984,7 @@ Tool `crm_*` (modul `crm`) membantu sales yang sibuk agar tidak ada prospek atau
 - 400 PERIOD_LOCKED: tanggal dokumen pada atau sebelum tanggal kunci periode bulanan (period_lock_get); minta pemegang hak period.lock memundurkan kunci
 - 400 ACCOUNT_MAPPING_MISSING: peran COGS belum dipetakan di Akun Sistem (juga untuk invoice tanpa HPP); akun 1.5.4 hilang bila pphPct>0 juga ditolak
 - 400 PARTY_TYPE_MISMATCH: mitra bertipe Supplier tidak punya sisi Piutang; Invoice penjualan hanya untuk Customer atau Both
+- 400 SALES_DOC_TOTAL_NEGATIVE: potongan melebihi subtotal, atau total dokumen (subtotal + PPN - PPh - potongan + biayaLain) negatif
 
 **Tool terkait:** [`do_pending`](#do_pending), [`quot_convert_payload`](#quot_convert_payload), [`pay_record`](kas-bank.md#pay_record)
 
@@ -4170,6 +4175,7 @@ Tool `crm_*` (modul `crm`) membantu sales yang sibuk agar tidak ada prospek atau
 
 - 404: invoice tidak ditemukan.
 - 400: invoice sudah dibatalkan.
+- 400 SALES_DOC_TOTAL_NEGATIVE: invoice lama bertotal negatif yang belum dibatalkan tidak bisa diubah; batalkan invoice itu
 
 ### so_cancel
 
@@ -4242,19 +4248,19 @@ Tool `crm_*` (modul `crm`) membantu sales yang sibuk agar tidak ada prospek atau
 | `partyId` | body | `string` | ya | ID pelanggan/vendor (Party). |
 | `customerRefNo` | body | `string` | tidak | No. PO / referensi pelanggan. |
 | `quotationId` | body | `string` | tidak | ID penawaran asal (opsional). |
-| `items` | body | `array<object>` | ya | Baris SO: inventoryItemId, itemName, quantity, unit, rate, discount, amount. |
+| `items` | body | `array<object>` | ya | Baris SO: inventoryItemId, itemName, quantity, unit, rate, discount (amount dihitung server). |
 | `items[].inventoryItemId` | body | `string` | tidak |  |
 | `items[].itemName` | body | `string` | ya |  |
 | `items[].quantity` | body | `number` | ya |  |
 | `items[].unit` | body | `string` | ya |  |
 | `items[].rate` | body | `number` | ya |  |
 | `items[].discount` | body | `number` | tidak |  |
-| `items[].amount` | body | `number` | ya |  |
+| `items[].amount` | body | `number` | tidak | Diabaikan: server menghitung qty x harga x (1 - diskon%). |
 | `items[].description` | body | `string` | tidak |  |
 | `notes` | body | `string` | tidak | Catatan bebas. |
 | `potongan` | body | `number` | tidak |  |
 | `biayaLain` | body | `number` | tidak |  |
-| `taxPct` | body | `number` | tidak | PPN % tingkat dokumen. |
+| `taxPct` | body | `number` | tidak | PPN % tingkat dokumen, dihitung dari jumlah baris sebelum potongan (sama dengan Invoice). |
 
 **Contoh pemanggilan**
 
@@ -4269,8 +4275,7 @@ Tool `crm_*` (modul `crm`) membantu sales yang sibuk agar tidak ada prospek atau
         "itemName": "<itemName>",
         "quantity": 1,
         "unit": "<unit>",
-        "rate": 1,
-        "amount": 1
+        "rate": 1
       }
     ]
   }
@@ -4303,6 +4308,7 @@ Tool `crm_*` (modul `crm`) membantu sales yang sibuk agar tidak ada prospek atau
 
 - 400: validasi body.
 - 400: tidak ada tahun fiskal aktif.
+- 400 SALES_DOC_TOTAL_NEGATIVE: potongan melebihi subtotal, atau total dokumen (subtotal + PPN - PPh - potongan + biayaLain) negatif
 
 **Tool terkait:** [`so_submit`](#so_submit), [`so_update`](#so_update)
 
@@ -4599,7 +4605,7 @@ Tool `crm_*` (modul `crm`) membantu sales yang sibuk agar tidak ada prospek atau
 | `items[].unit` | body | `string` | ya |  |
 | `items[].rate` | body | `number` | ya |  |
 | `items[].discount` | body | `number` | tidak |  |
-| `items[].amount` | body | `number` | ya |  |
+| `items[].amount` | body | `number` | tidak | Diabaikan: server menghitung qty x harga x (1 - diskon%). |
 | `items[].description` | body | `string` | tidak |  |
 | `notes` | body | `string` | tidak | Catatan bebas. |
 | `potongan` | body | `number` | tidak |  |
@@ -4620,8 +4626,7 @@ Tool `crm_*` (modul `crm`) membantu sales yang sibuk agar tidak ada prospek atau
         "itemName": "<itemName>",
         "quantity": 1,
         "unit": "<unit>",
-        "rate": 1,
-        "amount": 1
+        "rate": 1
       }
     ]
   }
@@ -4649,6 +4654,7 @@ Tool `crm_*` (modul `crm`) membantu sales yang sibuk agar tidak ada prospek atau
 **Error umum**
 
 - 400: SO yang sudah Submitted tidak bisa diedit — batalkan dulu bila perlu.
+- 400 SALES_DOC_TOTAL_NEGATIVE: potongan melebihi subtotal, atau total dokumen (subtotal + PPN - PPh - potongan + biayaLain) negatif
 
 ### sret_cancel
 
