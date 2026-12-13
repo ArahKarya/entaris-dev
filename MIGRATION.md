@@ -188,6 +188,29 @@ sampai aplikasi dimulai ulang dan `prisma migrate deploy` menjalankan migrasinya
 Gerbang sebelum migrasi ini dirilis: audit buku besar harian (contoh cron:
 `scripts/ops/ledger-audit-daily.sh`) harus bersih selama satu siklus rilis.
 
+### Constraint total dokumen penjualan (`20261202000000_sales_doc_total_check`)
+
+Migrasi ini menambah CHECK `(grand_total >= 0 OR status = 'Cancelled') NOT VALID` di
+`sales_invoices`, `quotations`, `sales_orders`, dan `proforma_invoices` (dua tabel terakhir lewat
+pasangan SQL lepas `20261202000000_sales_doc_total_check_loose.sql`). Dokumen lama tidak diperiksa
+saat migrasi, tetapi PostgreSQL memeriksa setiap UPDATE: dokumen negatif lama yang belum batal tetap
+bisa dibatalkan, sedangkan ubahan lain atasnya ditolak dengan 400 `SALES_DOC_TOTAL_NEGATIVE`.
+Migrasi mencetak NOTICE berisi jumlah dokumen negatif yang masih aktif per tabel.
+
+- **Constraint hilang** (cek "Constraint database wajib" merah, mis. di-drop manual): jalankan ulang
+  kedua SQL-nya. Keduanya aman diulang:
+  ```bash
+  docker compose run --rm app sh -c "cd /app/server && npx prisma db execute --schema prisma/schema.prisma --file prisma/migrations/20261202000000_sales_doc_total_check/migration.sql && npx prisma db execute --schema prisma/schema.prisma --file prisma/migrations/20261202000000_sales_doc_total_check_loose.sql"
+  ```
+- **VALIDATE** hanya setelah akuntan meninjau dan membatalkan atau memperbaiki dokumen negatif yang
+  masih aktif (keputusan #10):
+  ```sql
+  ALTER TABLE sales_invoices VALIDATE CONSTRAINT sales_invoices_grand_total_nonneg_check;
+  ALTER TABLE quotations VALIDATE CONSTRAINT quotations_grand_total_nonneg_check;
+  ALTER TABLE sales_orders VALIDATE CONSTRAINT sales_orders_grand_total_nonneg_check;
+  ALTER TABLE proforma_invoices VALIDATE CONSTRAINT proforma_invoices_grand_total_nonneg_check;
+  ```
+
 ## Backup rutin
 
 Script backup otomatis sudah disediakan:

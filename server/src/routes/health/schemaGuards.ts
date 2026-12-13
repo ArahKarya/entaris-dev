@@ -1,8 +1,9 @@
 // Schema guards for /api/health-check: database objects the app relies on for integrity but that
-// Prisma does not model (triggers today). Detection only, never fixable from the UI; the message
-// names the remedy for each problem. Later guards (constraints, other triggers) add entries here.
+// Prisma does not model (triggers, CHECK constraints). Detection only, never fixable from the UI;
+// the message names the remedy for each problem. Later guards add entries here.
 import { prisma } from '../../lib/prisma';
 import type { CheckResult } from './checks';
+import { SALES_DOC_TOTAL_CONSTRAINTS } from '../../services/salesDocTotals';
 
 export interface RequiredTrigger {
   table: string;
@@ -64,6 +65,49 @@ export async function checkRequiredTriggers(): Promise<CheckResult> {
           : `${problems.length} trigger database nonaktif; ${purposes}. Aktifkan lagi dengan ALTER TABLE <tabel> ENABLE TRIGGER <nama> untuk: ${disabled}.`,
     count: problems.length,
     details: problems.map(({ table, name, problem }) => ({ table, name, problem })),
+    fixable: false,
+  };
+}
+
+export interface RequiredConstraint {
+  table: string;
+  name: string;
+  /** What breaks without the constraint, as an Indonesian clause for the health message. */
+  purpose: string;
+}
+
+/**
+ * CHECK constraints the app relies on: the sales document totals (E4-R12, migration
+ * 20261202000000_sales_doc_total_check, NOT VALID until the accountant has reviewed old negative
+ * documents, so only their presence is checked).
+ */
+export const REQUIRED_CONSTRAINTS: readonly RequiredConstraint[] = SALES_DOC_TOTAL_CONSTRAINTS.map((c) => ({
+  table: c.table, name: c.name, purpose: 'total dokumen penjualan bisa negatif',
+}));
+
+/** Error when a required CHECK constraint is missing. */
+export async function checkRequiredConstraints(): Promise<CheckResult> {
+  const tables = [...new Set(REQUIRED_CONSTRAINTS.map((c) => c.table))];
+  const rows = await prisma.$queryRaw<Array<{ table: string; name: string }>>`
+    SELECT c.relname AS "table", k.conname AS "name"
+      FROM pg_constraint k
+      JOIN pg_class c ON c.oid = k.conrelid
+      JOIN pg_namespace n ON n.oid = c.relnamespace
+     WHERE n.nspname = current_schema()
+       AND c.relname = ANY(${tables}::text[])
+       AND k.contype = 'c'
+  `;
+  const found = new Set(rows.map((r) => `${r.table}.${r.name}`));
+  const missing = REQUIRED_CONSTRAINTS.filter((c) => !found.has(`${c.table}.${c.name}`));
+  const purposes = [...new Set(missing.map((c) => c.purpose))].join(', ');
+  return {
+    name: 'Required Database Constraints',
+    status: missing.length > 0 ? 'error' : 'ok',
+    message: missing.length === 0
+      ? 'Semua constraint database ada'
+      : `${missing.length} constraint database hilang; ${purposes}. Setelah restore cadangan lama, mulai ulang aplikasi; bila tetap merah, jalankan ulang SQL migrasi constraint sesuai MIGRATION.md (bagian Constraint total dokumen penjualan).`,
+    count: missing.length,
+    details: missing.map(({ table, name }) => ({ table, name, problem: 'missing' })),
     fixable: false,
   };
 }
