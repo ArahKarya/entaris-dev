@@ -223,9 +223,12 @@ d('sales invoice status follows the outstanding (E4-R1)', () => {
       expect(cancelled.status, JSON.stringify(cancelled.body)).toBe(200);
       expect(await inv(tx, si.id)).toEqual({ status: 'Submitted', outstanding: 10 * JT });
 
+      // The dated offset may not be after today either (PR-8.D2).
+      vi.useFakeTimers({ toFake: ['Date'] });
+      vi.setSystemTime(new Date(`${Y}-05-02T12:00:00+07:00`));
       const offset = await callRoute(customerDepositsRouter, 'post', '/:id/refund', {
         params: { id: deposit.id }, body: { date: `${Y}-05-01`, offsetAmount: 10 * JT, cashAmount: 0 }, ...actor,
-      });
+      }).finally(() => vi.useRealTimers());
       expect(offset.status, JSON.stringify(offset.body)).toBeLessThan(300);
       expect(await inv(tx, si.id)).toEqual({ status: 'Paid', outstanding: 0 });
     });

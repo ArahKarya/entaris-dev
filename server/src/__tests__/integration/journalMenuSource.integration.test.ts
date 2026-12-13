@@ -378,11 +378,13 @@ for (const side of ['customer', 'vendor'] as const) {
       await inRollback(async (tx) => {
         await createFiscalYear(tx, { year: Y });
         const fx = await depositAndInvoice(tx, side);
+        // A dated offset may not be after today (PR-8.D2): the clock moves to the fixture year.
+        clockAt(`${Y}-03-06T03:00:00.000Z`);
         const offset = await callRoute(SIDES[side].router, 'post', '/:id/refund', {
           params: { id: fx.depositId },
           body: { date: `${Y}-03-05`, offsetAmount: 4_000_000 },
           ...actor,
-        });
+        }).finally(() => vi.useRealTimers());
         expect(offset.status, JSON.stringify(offset.body)).toBe(200);
         const app = await applicationOf(tx, side, fx.depositId);
         const journalId = app.journalEntryId!;
