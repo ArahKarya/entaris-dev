@@ -197,6 +197,23 @@ saat migrasi, tetapi PostgreSQL memeriksa setiap UPDATE: dokumen negatif lama ya
 bisa dibatalkan, sedangkan ubahan lain atasnya ditolak dengan 400 `SALES_DOC_TOTAL_NEGATIVE`.
 Migrasi mencetak NOTICE berisi jumlah dokumen negatif yang masih aktif per tabel.
 
+**Gerbang deploy:** NOTICE itu (dan audit 8.0a `sales-totals`) harus 0 di keempat tabel sebelum rilis.
+Perubahan status juga ditolak, jadi dokumen negatif aktif bisa macet: Sales Order negatif yang punya
+Surat Jalan aktif tidak bisa membatalkan SJ-nya (status SO dihitung ulang), invoice dari SJ itu tidak
+bisa dibatalkan (ikut membatalkan SJ), dan SO-nya sendiri tidak bisa dibatalkan selama SJ aktif.
+Penawaran negatif berstatus Sent dilewati sweeper kedaluwarsa dan tercatat di log
+(`Quotation sweeper skipped quotations with a negative total`). Akuntan membatalkan dokumen negatif
+yang bisa dibatalkan, dan memperbaiki total yang tidak bisa (contoh SO:
+`UPDATE sales_orders SET biaya_lain = 0, grand_total = subtotal WHERE id = '...'`, sesuaikan dengan
+koreksinya) sebelum migrasi dijalankan.
+
+**Rumus total berubah (keputusan #32):** Invoice, Sales Order, Penawaran, dan Proforma kini memakai
+satu rumus (`services/salesDocTotals.ts`): PPN dihitung dari baris sebelum potongan header, seperti
+Invoice. Sales Order dengan potongan dan PPN yang dibuat atau diedit sesudah rilis ini totalnya bisa
+sedikit lebih besar dari sebelumnya (dulu PPN SO dihitung sesudah potongan), dan `amount` baris dari
+klien diabaikan. Dokumen yang sudah tersimpan tidak diubah; audit 8.0a `sales-totals` mendaftar
+SO/Penawaran/Proforma yang totalnya berbeda bila dihitung ulang, untuk diumumkan ke tim penjualan.
+
 - **Constraint hilang** (cek "Constraint database wajib" merah, mis. di-drop manual): jalankan ulang
   kedua SQL-nya. Keduanya aman diulang:
   ```bash

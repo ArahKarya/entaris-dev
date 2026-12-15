@@ -11,6 +11,11 @@
  * - an older negative Invoice (stored before the constraint: the test drops the constraint, makes
  *   the invoice negative and adds the constraint back NOT VALID, as the migration does): an edit is
  *   400 SALES_DOC_TOTAL_NEGATIVE, not 500, and the invoice can still be cancelled;
+ * - an older negative Sales Order with an active Surat Jalan: cancelling the SJ (which rewrites the
+ *   SO status) is 400 SALES_DOC_TOTAL_NEGATIVE with nothing changed, the blocked path of the deploy
+ *   gate in MIGRATION.md; once the accountant corrects the SO total the SJ cancels;
+ * - the quotation sweeper leaves an older negative Sent quotation out instead of failing the batch:
+ *   the positive overdue one expires and the positive expiring one is notified;
  * - the four constraints exist NOT VALID with the Cancelled clause, and the health check is ok.
  */
 import { describe, it, expect, beforeAll, afterAll, vi } from 'vitest';
@@ -26,11 +31,15 @@ import salesRouter from '../../routes/sales';
 import salesOrdersRouter from '../../routes/salesOrders';
 import quotationsRouter from '../../routes/quotations';
 import proformaInvoicesRouter from '../../routes/proformaInvoices';
+import deliveryOrdersRouter from '../../routes/deliveryOrders';
+import { expireOverdueQuotations, notifyExpiringQuotations } from '../../jobs/quotationSweeper';
 import { SALES_DOC_TOTAL_CONSTRAINTS, SALES_DOC_TOTAL_NEGATIVE } from '../../services/salesDocTotals';
 import { checkRequiredConstraints } from '../../routes/health/schemaGuards';
 import { systemAccounts } from '../../services/systemAccounts';
 import { createSalesFlowWorld, type SalesFlowWorld } from '../helpers/salesFlowFixture';
 import { createCapUser } from '../helpers/rbacFixture';
+import { seedStock } from '../helpers/inventoryFixture';
+import { assertLedgerInvariant } from '../helpers/ledgerInvariant';
 
 const hasDb = !!process.env.DATABASE_URL;
 const d = hasDb ? describe : describe.skip;
@@ -109,6 +118,18 @@ function expectNegativeRefusal(res: RouteResult) {
   expect(res.body.code).toBe(SALES_DOC_TOTAL_NEGATIVE);
 }
 
+/**
+ * Makes a stored document negative as if it was saved before the constraint: drops the
+ * constraint, runs `set` on the row, adds the constraint back NOT VALID as the migration does.
+ */
+async function storeOlderNegative(tx: Tx, table: 'sales_invoices' | 'quotations' | 'sales_orders', id: string, set: string) {
+  const name = `${table}_grand_total_nonneg_check`;
+  await tx.$executeRawUnsafe(`ALTER TABLE "${table}" DROP CONSTRAINT "${name}"`);
+  await tx.$executeRawUnsafe(`UPDATE "${table}" SET ${set} WHERE id = $1`, id);
+  await tx.$executeRawUnsafe(`ALTER TABLE "${table}" ADD CONSTRAINT "${name}"
+    CHECK ("grand_total" >= 0 OR "status" = 'Cancelled') NOT VALID`);
+}
+
 const soBody = (w: World, extra: Record<string, unknown> = {}) => ({
   date: DAY, partyId: w.customer.id, taxPct: 11, potongan: 1 * JT,
   items: [{ itemName: 'Beras', quantity: 10, unit: 'kg', rate: 1 * JT, discount: 0, amount: 999 }],
@@ -177,11 +198,7 @@ d('sales document totals (E4-R12, PR-8.V2)', () => {
     await inTx(async (tx, w) => {
       const inv = await postInvoice(w, { items: [line(1 * JT)] });
       expect(inv.status).toBe(201);
-      // Stored before the constraint existed: drop it, make the invoice negative, add it back NOT VALID.
-      await tx.$executeRawUnsafe('ALTER TABLE "sales_invoices" DROP CONSTRAINT "sales_invoices_grand_total_nonneg_check"');
-      await tx.$executeRaw`UPDATE sales_invoices SET grand_total = -500000, outstanding = -500000 WHERE id = ${inv.body.id}`;
-      await tx.$executeRawUnsafe(`ALTER TABLE "sales_invoices" ADD CONSTRAINT "sales_invoices_grand_total_nonneg_check"
-        CHECK ("grand_total" >= 0 OR "status" = 'Cancelled') NOT VALID`);
+      await storeOlderNegative(tx, 'sales_invoices', inv.body.id, 'grand_total = -500000, outstanding = -500000');
 
       // The refused UPDATE aborts the statement; a savepoint keeps this rollback transaction usable.
       await tx.$executeRawUnsafe('SAVEPOINT before_edit');
@@ -197,6 +214,71 @@ d('sales document totals (E4-R12, PR-8.V2)', () => {
       const after = await tx.salesInvoice.findUniqueOrThrow({ where: { id: inv.body.id } });
       expect(after.status).toBe('Cancelled');
       expect(Number(after.grandTotal)).toBe(-500000);
+    });
+  });
+
+  it('an older negative Sales Order blocks its SJ cancel with a coded 400 until the accountant corrects the total', async () => {
+    await inTx(async (tx, w) => {
+      await seedStock(tx, { itemId: w.item.id, warehouseId: w.warehouseA.id, qty: 10, avg: 5000, date: DAY, userId: w.userId });
+      const so = await callRoute(salesOrdersRouter, 'post', '/', {
+        userId: w.userId,
+        body: { date: DAY, partyId: w.customer.id, items: [{ itemName: w.item.name, inventoryItemId: w.item.id, quantity: 2, unit: 'kg', rate: 1 * JT }] },
+      });
+      expect(so.status).toBe(201);
+      expect((await callRoute(salesOrdersRouter, 'post', '/:id/submit', { userId: w.userId, params: { id: so.body.id } })).status).toBe(200);
+      const sj = await callRoute(salesOrdersRouter, 'post', '/:id/generate-do', {
+        userId: w.userId, params: { id: so.body.id },
+        body: { date: DAY, items: [{ salesOrderItemId: so.body.items[0].id, quantity: 1, warehouseId: w.warehouseA.id }] },
+      });
+      expect(sj.status).toBe(201);
+      // Saved before PR-8.V2: biaya lain had no minimum, 2 jt - 2,2 jt = -200.000.
+      await storeOlderNegative(tx, 'sales_orders', so.body.id, 'biaya_lain = -2200000, grand_total = -200000');
+
+      const canceller = await createCapUser(tx, ['doc.cancel']);
+      const blocked = await callRoute(deliveryOrdersRouter, 'post', '/:id/cancel', { ...canceller, params: { id: sj.body.id } });
+      expectNegativeRefusal(blocked);
+      expect((await tx.deliveryOrder.findUniqueOrThrow({ where: { id: sj.body.id } })).status).not.toBe('Cancelled');
+      const stuck = await tx.salesOrder.findUniqueOrThrow({ where: { id: so.body.id }, include: { items: true } });
+      expect(stuck.status).toBe('PartiallyDelivered');
+      expect(Number(stuck.items[0].deliveredQty)).toBe(1);
+      expect(Number((await tx.inventoryItem.findUniqueOrThrow({ where: { id: w.item.id } })).currentStock)).toBe(9);
+
+      // The accountant corrects the total (MIGRATION.md); the SJ then cancels and the SO goes back.
+      await tx.$executeRaw`UPDATE sales_orders SET biaya_lain = 0, grand_total = subtotal WHERE id = ${so.body.id}`;
+      const cancelled = await callRoute(deliveryOrdersRouter, 'post', '/:id/cancel', { ...canceller, params: { id: sj.body.id } });
+      expect(cancelled.status).toBe(200);
+      expect((await tx.salesOrder.findUniqueOrThrow({ where: { id: so.body.id } })).status).toBe('Submitted');
+      expect(Number((await tx.inventoryItem.findUniqueOrThrow({ where: { id: w.item.id } })).currentStock)).toBe(10);
+      await assertLedgerInvariant(tx, [w.item.id]);
+    });
+  });
+
+  it('the quotation sweeper skips an older negative Sent quotation and still expires and notifies the others', async () => {
+    await inTx(async (tx, w) => {
+      const make = async () => {
+        const q = await callRoute(quotationsRouter, 'post', '/', {
+          userId: w.userId, body: { date: DAY, validUntil: LATER, partyId: w.customer.id, items: [line(1 * JT)] },
+        });
+        expect(q.status).toBe(201);
+        return q.body.id as string;
+      };
+      const past = new Date(Date.now() - 86_400_000);
+      const soon = new Date(Date.now() + 86_400_000);
+      const [overdueOk, overdueNeg, soonOk, soonNeg] = [await make(), await make(), await make(), await make()];
+      await tx.quotation.updateMany({ where: { id: { in: [overdueOk, overdueNeg] } }, data: { status: 'Sent', validUntil: past } });
+      await tx.quotation.updateMany({ where: { id: { in: [soonOk, soonNeg] } }, data: { status: 'Sent', validUntil: soon } });
+      await storeOlderNegative(tx, 'quotations', overdueNeg, 'potongan = 1050000, grand_total = -50000');
+      await storeOlderNegative(tx, 'quotations', soonNeg, 'potongan = 1050000, grand_total = -50000');
+
+      // Before the fix one negative row failed the whole UPDATE (23514) and the batch expired nothing.
+      expect(await expireOverdueQuotations()).toBeGreaterThanOrEqual(1);
+      expect(await notifyExpiringQuotations()).toBeGreaterThanOrEqual(1);
+
+      const status = async (id: string) => tx.quotation.findUniqueOrThrow({ where: { id }, select: { status: true, expiryNotifiedAt: true } });
+      expect((await status(overdueOk)).status).toBe('Expired');
+      expect((await status(overdueNeg)).status).toBe('Sent');
+      expect((await status(soonOk)).expiryNotifiedAt).not.toBeNull();
+      expect((await status(soonNeg)).expiryNotifiedAt).toBeNull();
     });
   });
 

@@ -29,6 +29,7 @@ import { useCompanyPDF } from '../lib/pdf/useCompanyPDF';
 import { mergeInvoicePdfWithAttachments } from '../lib/pdf/mergePdfWithAttachments';
 import type { AttachmentRef } from '../lib/pdf/mergePdfWithAttachments';
 import { todayLocal } from '@/lib/date';
+import { storedSoTax } from '@/lib/salesOrderTotals';
 
 interface Props {
   soId: string | null;
@@ -365,7 +366,7 @@ const SalesOrderDetailDrawer: React.FC<Props> = ({ soId, onClose, onEdit }) => {
                       {Number(so.taxPct) > 0 && (
                         <tr>
                           <td colSpan={5} className="px-3 py-2 text-right text-sm text-muted-foreground">{t('salesOrderDetailDrawer.totals.tax', { pct: so.taxPct })}</td>
-                          <td className="px-3 py-2 text-right tabular-nums">{formatRupiah(Number(so.grandTotal) - Number(so.subtotal) + Number(so.potongan) - Number(so.biayaLain))}</td>
+                          <td className="px-3 py-2 text-right tabular-nums">{formatRupiah(storedSoTax(so))}</td>
                         </tr>
                       )}
                       {Number(so.biayaLain) > 0 && (
