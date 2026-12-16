@@ -16,6 +16,7 @@ interface RevisePayload {
   lines: ReviseRequestLine[];
   reason: string;
   previewTotalDelta?: number;
+  previewToCredit?: number;
 }
 
 export interface InvoiceReviseState {
@@ -87,8 +88,11 @@ export function useInvoiceRevise(invoiceId: string | null, items: readonly Revis
       toast.error(t('invoiceDetailDrawer.toast.reasonTooShort'));
       return;
     }
-    // The total shown is the one posted: the server refuses when its result differs (REVISION_PREVIEW_CHANGED).
-    const shown = preview.current && preview.preview ? { previewTotalDelta: Number(preview.preview.totalDelta) } : {};
+    // The total and Supplier credit shown are the ones posted: the server refuses when its result
+    // differs (REVISION_PREVIEW_CHANGED).
+    const shown = preview.current && preview.preview
+      ? { previewTotalDelta: Number(preview.preview.totalDelta), previewToCredit: Number(preview.preview.toCredit ?? 0) }
+      : {};
     mutation.mutate({ lines: built.lines, reason: reason.trim(), ...shown });
   };
 

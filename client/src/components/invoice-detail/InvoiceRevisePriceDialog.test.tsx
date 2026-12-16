@@ -12,7 +12,7 @@ import { useInvoiceRevise } from './useInvoiceRevise';
 const terms = (rate: string, amount: string) => ({ rate, discount: '0', taxPct: '0', pphPct: '0', potonganItem: '0', amount });
 const PREVIEW = {
   seq: 1, entryNumber: 'JV-PI-1-REV-1', totalDelta: '500000.00', toStock: '300000.00', toVariance: '200000.00', toLineAccounts: '0.00',
-  grandTotal: '6500000.00', outstanding: '6500000.00',
+  toCredit: '0.00', creditPaymentNumber: null, grandTotal: '6500000.00', outstanding: '6500000.00',
   lines: [{ itemId: 'l1', itemName: 'Gabah', old: terms('6000', '6000000.00'), new: terms('6500', '6500000.00'), delta: '500000.00' }],
 };
 const invoice = { id: 'pi1', invoiceNumber: 'PI-1', supplier: { name: 'CV Padi' } };
@@ -66,7 +66,7 @@ describe('InvoiceRevisePriceDialog (E5-R13, PR-7.10c)', () => {
     fireEvent.change(screen.getByPlaceholderText(/Supplier koreksi harga/), { target: { value: 'Supplier mengoreksi harga final' } });
     fireEvent.click(screen.getByRole('button', { name: 'Simpan Revisi' }));
     await waitFor(() => expect(post).toHaveBeenCalledWith('/purchase/invoices/pi1/revise-price', {
-      lines: [{ itemId: 'l1', newRate: 6000, taxPct: 11 }], reason: 'Supplier mengoreksi harga final', previewTotalDelta: 500000,
+      lines: [{ itemId: 'l1', newRate: 6000, taxPct: 11 }], reason: 'Supplier mengoreksi harga final', previewTotalDelta: 500000, previewToCredit: 0,
     }));
   });
 
@@ -92,6 +92,12 @@ describe('InvoiceRevisePriceDialog (E5-R13, PR-7.10c)', () => {
     expect(await screen.findByText('Menjadi kredit Supplier (Uang Muka)')).toBeInTheDocument();
     expect(screen.getByText(/1\.000\.000 menjadi kredit Supplier di Uang Muka Pembelian/)).toBeInTheDocument();
     expect(screen.queryByText('Revisi ini akan ditolak')).not.toBeInTheDocument();
+    // Saved with the credit shown: the server refuses when the outstanding moved and the credit with it.
+    fireEvent.change(screen.getByPlaceholderText(/Supplier koreksi harga/), { target: { value: 'Supplier mengoreksi harga final' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Simpan Revisi' }));
+    await waitFor(() => expect(post).toHaveBeenCalledWith('/purchase/invoices/pi1/revise-price', {
+      lines: [{ itemId: 'l1', newRate: 3000 }], reason: 'Supplier mengoreksi harga final', previewTotalDelta: -3000000, previewToCredit: 1000000,
+    }));
   });
 
   it('hides the credit row when the decrease stays within the outstanding', async () => {
