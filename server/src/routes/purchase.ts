@@ -296,6 +296,7 @@ router.post('/:id/revise-price', async (req: AuthRequest, res) => {
     const result = await prisma.$transaction(
       (tx) => revisePurchaseInvoiceInTx(tx, {
         invoiceId: req.params.id as string, lines: body.lines, reason: body.reason, expectedTotalDelta: body.previewTotalDelta ?? null,
+        expectedToCredit: body.previewToCredit ?? null,
       }, req.user!.userId),
       { timeout: 30000 },
     );

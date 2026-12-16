@@ -1183,11 +1183,13 @@ export const RevisePurchaseInvoiceSchema = z.object({
   })).min(1, 'Minimal satu baris untuk direvisi.'),
   reason: z.string().min(10, 'Alasan revisi minimal 10 karakter.').max(500),
   previewTotalDelta: z.coerce.number().finite().optional(),
+  // The Supplier credit part of that preview (PR-8.P9); refused when the revision makes another.
+  previewToCredit: z.coerce.number().finite().min(0, 'Kredit Supplier pratinjau tidak boleh negatif.').optional(),
 });
 
 // Preview of a price revision (PR-7.10c): the same lines; the reason may still be empty while the
 // user types (it only names the journal, never changes a figure).
-export const RevisePurchaseInvoicePreviewSchema = RevisePurchaseInvoiceSchema.omit({ previewTotalDelta: true }).extend({
+export const RevisePurchaseInvoicePreviewSchema = RevisePurchaseInvoiceSchema.omit({ previewTotalDelta: true, previewToCredit: true }).extend({
   reason: z.string().max(500).optional(),
 });
 

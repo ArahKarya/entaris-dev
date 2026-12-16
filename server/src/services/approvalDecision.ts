@@ -184,8 +184,10 @@ async function executeApprovedDocument(
         REVISION_PREVIEW_MISSING,
       );
     }
+    // A request stored before PR-8.P9 has no previewToCredit: its preview could not make a credit.
     const inv = await revisePurchaseInvoiceInTx(tx, {
       invoiceId: targetId, lines: parsed.data.lines, reason: parsed.data.reason, expectedTotalDelta: parsed.data.previewTotalDelta,
+      expectedToCredit: parsed.data.previewToCredit ?? 0,
     }, creator);
     if (!inv) throw new Error('Gagal merevisi harga invoice.');
     return { id: inv.id, number: inv.invoiceNumber };

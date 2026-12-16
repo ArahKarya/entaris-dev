@@ -250,10 +250,10 @@ router.post('/:id/cancel', requireCap('doc.cancel'), async (req: AuthRequest, re
       const creditIds = await lockPaymentCreditsInTx(tx, payment.id);
       for (const creditId of creditIds) await assertDepositCreditReleasableInTx(tx, creditId, { side: creditSide });
       const net = await netPaymentAllocationsInTx(tx, payment.id);
-      // A Pay on a purchase invoice whose price revision made a Supplier credit (PR-8.P9): the credit
-      // is the over-settlement this cancel takes back. Its Payment is locked with the other payments
-      // (step 0), then the invoices (1a); an unused credit is released, a used one that the reopening
-      // would exceed refuses the cancel (PI_REVISION_CREDIT_ACTIVE).
+      // A Pay on a purchase invoice whose price revision made a Supplier credit (PR-8.P9): the cancel
+      // takes back only what would reopen the invoice beyond its grand total. The credit Payments are
+      // locked with the other payments (step 0), then the invoices (1a); unused credit covers that
+      // need, else the cancel is refused (PI_REVISION_CREDIT_ACTIVE).
       const reopenPi = new Map(side === 'PAYABLE'
         ? net.filter((a) => a.invoiceType === 'PurchaseInvoice' && a.amount.gt(0)).map((a) => [a.invoiceId, a.amount] as const)
         : []);

@@ -351,9 +351,9 @@ router.post('/apply/:id/cancel', requireCap('doc.cancel'), async (req: AuthReque
       const applyAmount = new Decimal(application.appliedAmount.toString());
       const applyAmountNum = applyAmount.toNumber();
 
-      // A price revision of the invoice that made a Supplier credit (PR-8.P9): the credit is the
-      // over-settlement this cancel takes back. Its Payment (step 0), then the invoice (1a); an unused
-      // credit is released, a used one that the reopening would exceed refuses the cancel.
+      // A price revision of the invoice that made a Supplier credit (PR-8.P9): the cancel takes back
+      // only what would reopen the invoice beyond its grand total. Its Payment (step 0), then the
+      // invoice (1a); unused credit covers that need, else the cancel is refused.
       const reopen = new Map([[application.purchaseInvoiceId, applyAmount]]);
       const revisionCredits = await lockRevisionCreditsInTx(tx, [application.purchaseInvoiceId]);
       await tx.$queryRaw`SELECT id FROM purchase_invoices WHERE id = ${application.purchaseInvoiceId} FOR UPDATE`;

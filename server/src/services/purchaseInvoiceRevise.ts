@@ -71,6 +71,8 @@ export interface RevisePurchaseInvoiceInput {
   reason: string;
   /** The preview total delta the approver saw (queued revisions); refused when the result differs. */
   expectedTotalDelta?: number | null;
+  /** The Supplier credit part of that preview (toCredit); refused when the result differs (PR-8.P9). */
+  expectedToCredit?: number | null;
 }
 
 /** Terms of a revised line before or after the revision, as decimal strings. */
@@ -238,6 +240,14 @@ export async function revisePurchaseInvoiceInTx(
   const toCredit = totalDelta.isNegative() && totalDelta.neg().gt(outstanding)
     ? totalDelta.neg().minus(outstanding).toDecimalPlaces(2)
     : new Decimal(0);
+  // A payment between the preview and the approval turns part of the same decrease into a credit
+  // the approver never saw: refused like a changed total.
+  if (input.expectedToCredit != null && toCredit.minus(input.expectedToCredit).abs().gt(PREVIEW_TOLERANCE)) {
+    throw new BusinessError(
+      `Revisi Invoice ${invoice.invoiceNumber} kini menjadi kredit Supplier Rp ${toCredit.toFixed(2)}, bukan Rp ${new Decimal(input.expectedToCredit).toFixed(2)} seperti saat diajukan (sisa hutangnya berubah). Ajukan ulang revisinya.`,
+      REVISION_PREVIEW_CHANGED,
+    );
+  }
 
   // Dated now, in the fiscal year of that date (not the invoice's): a PI from a closed year can still
   // be revised, its correction lands in the open year (owner decision #14).

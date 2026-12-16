@@ -47,6 +47,7 @@ const IGNORED = new Set<string>([
   'splitPriceVariance: line {0} qtyBasis must be above 0',
   // Programming error of the deposit credit callers (services/depositCredit.ts), never reaches a client.
   'createDepositCreditInTx: a {0} credit is not a {1} credit',
+  'releaseDepositCreditInTx: part {0} of credit {1} is not within (0, {2})',
   // Programming error at module load (duplicate year-close check id), never reaches a client.
   'Close check {0} is already registered',
   // Programming errors of the sourceKey builders (services/ledger/journalSource.ts sourceKeys), never reach a client.

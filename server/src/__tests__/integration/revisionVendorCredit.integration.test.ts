@@ -14,14 +14,22 @@
  * - Cancelling the Pay while the credit is applied to another PI: 400 PI_REVISION_CREDIT_ACTIVE, and so
  *   is cancelling the PI; after the credit's application is cancelled the Pay cancel releases it (journal
  *   DR AP / CR Uang Muka, row cancelled) and the PI reopens at 7 jt; the PI cancel then goes through.
+ *   This is the plan's acceptance line "batal Pay -> 400; lepas kredit lalu batal Pay -> jalan" as built:
+ *   the refusal holds while the credit is used; an unused credit is released by the Pay cancel itself,
+ *   as far as the grand total forces (no standalone release: the deposit menu refuses the credit).
  * - A credit cannot be cancelled from the deposit menu (DEPOSIT_FROM_PURCHASE_REVISION).
  * - Settled by a Supplier deposit instead of a Pay: cancelling the application releases the credit.
  * - A goods line on stock: the decrease goes to Persediaan by Revaluation, the credit is the same;
  *   seedStock + assertLedgerInvariant.
- * - A credit bigger than each Pay: the Pay cancels release it in parts (-REL, then -REL-2), the PI
- *   cancels after; a release exact to the cent leaves no 0.01 over-settlement.
+ * - A credit bigger than what each Pay cancel must give back: the cancels release it in parts (-REL,
+ *   then -REL-2), only outstanding + reopening − grand total each time, the PI cancels after; a release
+ *   exact to the cent leaves the 0.01 of the credit that is not needed.
+ * - A Pay cancel that fits within the grand total (an upward revision after the credit) leaves the
+ *   credit whole and reopens the PI by the whole Pay.
+ * - A queued revision whose credit part changed since the preview (a Pay in between): 400
+ *   REVISION_PREVIEW_CHANGED, though the total is the same.
  * - A revision credit the cancel did not lock (a revision between the credit lock and the PI lock) is
- *   refused PI_REVISION_CREDIT_ACTIVE; a VendorRefund of the Pay beyond grand total − outstanding is
+ *   refused PI_REVISION_CREDIT_RACE (409, run the cancel again); a VendorRefund of the Pay beyond grand total − outstanding is
  *   refused PI_REVISION_CREDIT_ACTIVE, within it goes through.
  */
 import { describe, it, expect, beforeAll, afterAll, vi } from 'vitest';
@@ -43,9 +51,9 @@ vi.mock('../../lib/prisma', () => ({ prisma: txPrismaProxy(state) }));
 import { invalidatePermissionCache } from '../../services/permissionService';
 import { systemAccounts } from '../../services/systemAccounts';
 import { BusinessError } from '../../utils/errors';
-import { revisePurchaseInvoiceInTx } from '../../services/purchaseInvoiceRevise';
+import { REVISION_PREVIEW_CHANGED, revisePurchaseInvoiceInTx } from '../../services/purchaseInvoiceRevise';
 import { cancelPurchaseInvoiceInTx } from '../../services/invoiceCancellation';
-import { PI_REVISION_CREDIT_ACTIVE, planRevisionCreditReleaseInTx } from '../../services/purchaseRevisionCredit';
+import { PI_REVISION_CREDIT_ACTIVE, PI_REVISION_CREDIT_RACE, planRevisionCreditReleaseInTx } from '../../services/purchaseRevisionCredit';
 import { submitPaymentInTx } from '../../services/paymentSubmit';
 import Decimal from 'decimal.js';
 import { checkVendorDepositVsPayments } from '../../routes/health/purchaseChecks';
@@ -308,7 +316,7 @@ d('downward price revision beyond the outstanding makes a Supplier credit (PR-8.
       await assertArApClean(tx, [w.supplierA.id]);
     });
   });
-  it('a credit bigger than each Pay is released in parts by the Pay cancels, then the PI cancels', async () => {
+  it('a credit bigger than what each Pay cancel must give back is released in parts, then the PI cancels', async () => {
     await inRollback(async (tx, w) => {
       const actor = await createCapUser(tx, ['doc.cancel']);
       const ap = await systemAccounts.getAccount('AP');
@@ -321,27 +329,28 @@ d('downward price revision beyond the outstanding makes a Supplier credit (PR-8.
       const revision = await tx.purchaseInvoiceRevision.findFirstOrThrow({ where: { purchaseInvoiceId: pi.id } });
       const creditId = revision.creditPaymentId!;
 
-      // Pay B (3 jt) reopens less than the 6 jt credit: 3 jt of it is released, the PI stays Paid.
+      // Pay B (3 jt) would reopen the PI to 3 jt over a 2 jt total: 1 jt of the credit is released,
+      // the PI reopens by the other 2 jt.
       const first = await cancelPayment(actor, payB.id);
       expect(first.status, JSON.stringify(first.body)).toBe(200);
       let inv = await tx.purchaseInvoice.findUniqueOrThrow({ where: { id: pi.id } });
-      expect([inv.status, inv.outstanding.toNumber()]).toEqual(['Paid', 0]);
+      expect([inv.status, inv.outstanding.toNumber()]).toEqual(['Submitted', 2 * JT]);
       let credit = await tx.payment.findUniqueOrThrow({ where: { id: creditId } });
-      expect([credit.status, credit.amount.toNumber()]).toEqual(['Submitted', 3 * JT]);
-      expect((await activeRows(tx, pi.id)).sum).toBe(2 * JT);
+      expect([credit.status, credit.amount.toNumber()]).toEqual(['Submitted', 5 * JT]);
+      expect((await activeRows(tx, pi.id)).sum).toBe(0);
       const part = await tx.journalEntry.findUniqueOrThrow({
         where: { entryNumber: `JV-${pi.invoiceNumber}-REV-${revision.seq}-REL` }, include: { items: true },
       });
       expect(part.items.map((i) => [i.accountId, i.debit.toNumber(), i.credit.toNumber()]).sort((a, b) => Number(b[1]) - Number(a[1]))).toEqual([
-        [ap.id, 3 * JT, 0],
-        [w.accounts.vendorDeposit.id, 0, 3 * JT],
+        [ap.id, 1 * JT, 0],
+        [w.accounts.vendorDeposit.id, 0, 1 * JT],
       ]);
-      expect((await tx.party.findUniqueOrThrow({ where: { id: w.supplierA.id } })).depositBalance.toNumber()).toBe(3 * JT);
-      expect(await glBalance(tx, w.supplierA.id, w.accounts.vendorDeposit.id)).toBe(3 * JT);
+      expect((await tx.party.findUniqueOrThrow({ where: { id: w.supplierA.id } })).depositBalance.toNumber()).toBe(5 * JT);
+      expect(await glBalance(tx, w.supplierA.id, w.accounts.vendorDeposit.id)).toBe(5 * JT);
       expect(await checkVendorDepositVsPayments({ partyIds: [w.supplierA.id] })).toMatchObject({ status: 'ok', count: 0 });
       await assertArApClean(tx, [w.supplierA.id]);
 
-      // Pay A (5 jt) takes the rest of the credit and reopens the PI by 2 jt, its whole new total.
+      // Pay A (5 jt) takes the rest of the credit; the PI stays at its whole new total.
       const second = await cancelPayment(actor, payA.id);
       expect(second.status, JSON.stringify(second.body)).toBe(200);
       inv = await tx.purchaseInvoice.findUniqueOrThrow({ where: { id: pi.id } });
@@ -352,7 +361,7 @@ d('downward price revision beyond the outstanding makes a Supplier credit (PR-8.
       const rest = await tx.journalEntry.findUniqueOrThrow({
         where: { entryNumber: `JV-${pi.invoiceNumber}-REV-${revision.seq}-REL-2` }, include: { items: true },
       });
-      expect(rest.items.reduce((s, i) => s + i.debit.toNumber(), 0)).toBe(3 * JT);
+      expect(rest.items.reduce((s, i) => s + i.debit.toNumber(), 0)).toBe(5 * JT);
       expect((await tx.party.findUniqueOrThrow({ where: { id: w.supplierA.id } })).depositBalance.toNumber()).toBe(0);
       expect(await glBalance(tx, w.supplierA.id, w.accounts.vendorDeposit.id)).toBe(0);
       await assertArApClean(tx, [w.supplierA.id]);
@@ -363,33 +372,92 @@ d('downward price revision beyond the outstanding makes a Supplier credit (PR-8.
     });
   });
 
-  it('a release exact to the cent: no 0.01 of the credit is released beyond the reopening', async () => {
+  it('a release exact to the cent: only the 0.01 the grand total forces, the rest stays a credit', async () => {
     await inRollback(async (tx, w) => {
       const actor = await createCapUser(tx, ['doc.cancel']);
       const pi = await purchaseInvoice(tx, w, { day: day('03-01'), amount: 10 * JT });
       const line = await tx.purchaseInvoiceItem.findFirstOrThrow({ where: { purchaseInvoiceId: pi.id } });
-      await pay(tx, w, { day: day('03-05'), amount: 7_000_000.01 });
-      const { payment: payB } = await pay(tx, w, { day: day('03-06'), amount: 999_999.99 });
-      await revise(tx, w, pi.id, line.id, 7 * JT);
-      const creditId = (await tx.purchaseInvoiceRevision.findFirstOrThrow({ where: { purchaseInvoiceId: pi.id } })).creditPaymentId!;
+      const { payment: payA } = await pay(tx, w, { day: day('03-05'), amount: 7_000_000.01 });
+      await pay(tx, w, { day: day('03-06'), amount: 2_999_999.99 });
+      const revised = await revise(tx, w, pi.id, line.id, 7 * JT);
+      expect(revised.revision).toMatchObject({ toCredit: '3000000.00', outstanding: '0.00', grandTotal: '7000000.00' });
+      const revision = await tx.purchaseInvoiceRevision.findFirstOrThrow({ where: { purchaseInvoiceId: pi.id } });
+      const creditId = revision.creditPaymentId!;
 
-      const res = await cancelPayment(actor, payB.id);
+      // need = 0 + 7,000,000.01 − 7,000,000 = 0.01 of the 3 jt credit.
+      const res = await cancelPayment(actor, payA.id);
       expect(res.status, JSON.stringify(res.body)).toBe(200);
       const inv = await tx.purchaseInvoice.findUniqueOrThrow({ where: { id: pi.id } });
-      expect([inv.status, inv.outstanding.toNumber()]).toEqual(['Paid', 0]);
+      expect([inv.status, inv.outstanding.toFixed(2)]).toEqual(['Submitted', '7000000.00']);
       const credit = await tx.payment.findUniqueOrThrow({ where: { id: creditId } });
-      expect([credit.status, credit.amount.toFixed(2)]).toEqual(['Submitted', '0.01']);
-      expect((await activeRows(tx, pi.id)).sum).toBeCloseTo(7 * JT, 2);
+      expect([credit.status, credit.amount.toFixed(2)]).toEqual(['Submitted', '2999999.99']);
+      const part = await tx.journalEntry.findUniqueOrThrow({
+        where: { entryNumber: `JV-${pi.invoiceNumber}-REV-${revision.seq}-REL` }, include: { items: true },
+      });
+      expect(part.items.reduce((s, i) => s + i.debit.toNumber(), 0)).toBe(0.01);
+      expect((await activeRows(tx, pi.id)).sum).toBeCloseTo(0, 2);
+      expect(await glBalance(tx, w.supplierA.id, w.accounts.vendorDeposit.id)).toBeCloseTo(2_999_999.99, 2);
       await assertArApClean(tx, [w.supplierA.id]);
     });
   });
 
-  it('a credit the cancel did not lock is refused PI_REVISION_CREDIT_ACTIVE (run the cancel again)', async () => {
+  it('a Pay cancel within the grand total leaves the credit whole and reopens the PI by the whole Pay', async () => {
+    await inRollback(async (tx, w) => {
+      const actor = await createCapUser(tx, ['doc.cancel']);
+      const pi = await purchaseInvoice(tx, w, { day: day('03-01'), amount: 10 * JT });
+      const line = await tx.purchaseInvoiceItem.findFirstOrThrow({ where: { purchaseInvoiceId: pi.id } });
+      await pay(tx, w, { day: day('03-05'), amount: 8 * JT });
+      const { payment: payB } = await pay(tx, w, { day: day('03-06'), amount: 2 * JT });
+      const down = await revise(tx, w, pi.id, line.id, 4 * JT);
+      expect(down.revision).toMatchObject({ toCredit: '6000000.00', outstanding: '0.00', grandTotal: '4000000.00' });
+      const revision = await tx.purchaseInvoiceRevision.findFirstOrThrow({ where: { purchaseInvoiceId: pi.id } });
+      const creditId = revision.creditPaymentId!;
+      const up = await revise(tx, w, pi.id, line.id, 9 * JT);
+      expect(up.revision).toMatchObject({ toCredit: '0.00', outstanding: '5000000.00', grandTotal: '9000000.00' });
+
+      // 5 + 2 = 7 stays within 9: nothing of the credit is offset against the payable.
+      const res = await cancelPayment(actor, payB.id);
+      expect(res.status, JSON.stringify(res.body)).toBe(200);
+      const inv = await tx.purchaseInvoice.findUniqueOrThrow({ where: { id: pi.id } });
+      expect([inv.status, inv.outstanding.toNumber()]).toEqual(['PartiallyPaid', 7 * JT]);
+      const credit = await tx.payment.findUniqueOrThrow({ where: { id: creditId } });
+      expect([credit.status, credit.amount.toNumber()]).toEqual(['Submitted', 6 * JT]);
+      expect(await tx.journalEntry.count({ where: { entryNumber: { startsWith: `JV-${pi.invoiceNumber}-REV-${revision.seq}-REL` } } })).toBe(0);
+      expect((await activeRows(tx, pi.id)).sum).toBe(2 * JT);
+      expect((await tx.party.findUniqueOrThrow({ where: { id: w.supplierA.id } })).depositBalance.toNumber()).toBe(6 * JT);
+      expect(await glBalance(tx, w.supplierA.id, w.accounts.vendorDeposit.id)).toBe(6 * JT);
+      await assertArApClean(tx, [w.supplierA.id]);
+    });
+  });
+
+  it('a queued revision whose credit part changed since the preview is refused REVISION_PREVIEW_CHANGED', async () => {
+    await inRollback(async (tx, w) => {
+      const pi = await purchaseInvoice(tx, w, { day: day('03-01'), amount: 10 * JT });
+      const line = await tx.purchaseInvoiceItem.findFirstOrThrow({ where: { purchaseInvoiceId: pi.id } });
+      await pay(tx, w, { day: day('03-05'), amount: 5 * JT });
+      // Previewed at outstanding 5 jt: −3 jt, no credit. A Pay of 5 jt settles the PI before approval.
+      await pay(tx, w, { day: day('03-06'), amount: 5 * JT });
+      const input = { invoiceId: pi.id, lines: [{ itemId: line.id, newRate: 7 * JT }], reason: 'Koreksi harga Supplier IT2312' };
+      await tx.$executeRawUnsafe('SAVEPOINT preview_changed');
+      expect(await codeOf(revisePurchaseInvoiceInTx(tx, { ...input, expectedTotalDelta: -3 * JT, expectedToCredit: 0 }, w.userId))).toBe(REVISION_PREVIEW_CHANGED);
+      await tx.$executeRawUnsafe('ROLLBACK TO SAVEPOINT preview_changed');
+      expect(await tx.purchaseInvoiceRevision.count({ where: { purchaseInvoiceId: pi.id } })).toBe(0);
+
+      // With the credit the approver saw, it posts.
+      const revised = await revisePurchaseInvoiceInTx(tx, { ...input, expectedTotalDelta: -3 * JT, expectedToCredit: 3 * JT }, w.userId);
+      expect(revised.revision).toMatchObject({ toCredit: '3000000.00', outstanding: '0.00' });
+      await assertArApClean(tx, [w.supplierA.id]);
+    });
+  });
+
+  it('a credit the cancel did not lock is refused PI_REVISION_CREDIT_RACE, 409 (run the cancel again)', async () => {
     await inRollback(async (tx, w) => {
       const { pi } = await paidThenRevisedDown(tx, w);
       // As a cancel that locked the credits before the revision committed: it holds none of them.
       await tx.$executeRawUnsafe('SAVEPOINT stale_plan');
-      expect(await codeOf(planRevisionCreditReleaseInTx(tx, [], new Map([[pi.id, new Decimal(8 * JT)]])))).toBe(PI_REVISION_CREDIT_ACTIVE);
+      const refusal = await planRevisionCreditReleaseInTx(tx, [], new Map([[pi.id, new Decimal(8 * JT)]])).catch((e: unknown) => e);
+      expect(refusal).toBeInstanceOf(BusinessError);
+      expect([(refusal as BusinessError).code, (refusal as BusinessError).status]).toEqual([PI_REVISION_CREDIT_RACE, 409]);
       await tx.$executeRawUnsafe('ROLLBACK TO SAVEPOINT stale_plan');
       await assertArApClean(tx, [w.supplierA.id]);
     });

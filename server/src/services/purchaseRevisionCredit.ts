@@ -7,15 +7,20 @@
 // minus outstanding.
 //
 // The credit is the over-settlement of the invoice. A cancel that takes settlement off the invoice
-// (Pay cancel, Supplier deposit apply cancel) therefore takes the credit back first, as far as the
-// reopening goes: unused credits are released, smallest first, up to outstanding + reopening, the
-// last one in part when it is bigger than what is left (its Payment amount goes down, a positive row
-// of the part beside its negative row), each with a journal DR AP / CR VENDOR_DEPOSIT for what is
-// released (the Supplier on both lines, in the revision journal family, so an invoice cancel voids it
-// with the revision), and the invoice reopens by the rest. A credit that is applied to an invoice or
-// refunded cannot go back; while it stands, a cancel that would reopen the invoice beyond its grand
-// total is refused PI_REVISION_CREDIT_ACTIVE (cancel the credit's use first), and so is the invoice
-// cancel and a refund of a Pay that would reopen it beyond its grand total.
+// (Pay cancel, Supplier deposit apply cancel) takes the credit back only as far as the invoice would
+// otherwise reopen beyond its grand total: need = outstanding + reopening − grand total. Unused
+// credits are released, smallest first, up to that need, the last one in part when it is bigger than
+// what is left (its Payment amount goes down, a positive row of the part beside its negative row),
+// each with a journal DR AP / CR VENDOR_DEPOSIT for what is released (the Supplier on both lines, in
+// the revision journal family, so an invoice cancel voids it with the revision), and the invoice
+// reopens by the rest. A cancel that fits within the grand total leaves every credit as it is: the
+// Supplier keeps it in Uang Muka Pembelian. A credit that is applied to an invoice or refunded cannot
+// go back; when the unused credits fall short of the need, the cancel is refused
+// PI_REVISION_CREDIT_ACTIVE (cancel the credit's use first), and so is the invoice cancel and a
+// refund of a Pay that would reopen it beyond its grand total. Plan §2.4 refused every such cancel
+// and released the credit by hand; there is no standalone release (the deposit menu refuses the
+// credit, DEPOSIT_FROM_PURCHASE_REVISION), so the release the grand total forces happens here
+// (a deviation from plan §2.4).
 //
 // Lock order (services/inventory/stockLocks.ts): the credit Payments are step 0 (lockRevisionCreditsInTx,
 // after the cancelled payment's own claim and credits), the invoices 1a, then the account rows.
@@ -36,6 +41,8 @@ type Tx = Prisma.TransactionClient;
 
 /** Error code (400): the invoice has a Supplier credit from a price revision that the action cannot take back. */
 export const PI_REVISION_CREDIT_ACTIVE = 'PI_REVISION_CREDIT_ACTIVE';
+/** Error code (409): a revision made a credit on the invoice while the cancel ran; run the cancel again. */
+export const PI_REVISION_CREDIT_RACE = 'PI_REVISION_CREDIT_RACE';
 
 /** An active Supplier credit of a price revision, read under its Payment lock. */
 export interface RevisionCredit {
@@ -52,7 +59,7 @@ export interface RevisionCredit {
   used: boolean;
 }
 
-/** What a cancel releases of one credit: all of it, or a part when the reopening is smaller. */
+/** What a cancel releases of one credit: all of it, or a part when the need is smaller. */
 export interface RevisionCreditPart {
   credit: RevisionCredit;
   amount: Decimal;
@@ -104,12 +111,13 @@ const creditNumbers = (credits: readonly RevisionCredit[]) => credits.map((c) =>
 
 /**
  * Which credits a cancel that reopens invoices by `reopen` (invoice id -> amount) takes back, read
- * under the invoice locks (1a). Per invoice the unused credits are released, smallest first, up to
- * outstanding + reopen, so the outstanding stays at or above 0 (amounts are exact to 2 dp, no
- * tolerance); the last one in part when it is bigger than what is left. Refused PI_REVISION_CREDIT_ACTIVE
- * when what stays would put the outstanding above the grand total (only a used credit can: cancel its
- * use first), and when the invoice has a credit the caller did not lock (a revision committed between
- * the credit lock and the invoice lock: run the cancel again).
+ * under the invoice locks (1a). Per invoice only what the grand total forces is released:
+ * need = outstanding + reopen − grand total (amounts exact to 2 dp, no tolerance). Unused credits
+ * cover it smallest first, the last one in part when it is bigger than what is left; with no need
+ * no credit moves. Refused PI_REVISION_CREDIT_ACTIVE when the unused credits fall short of the need
+ * (only a used credit can hold the rest: cancel its use first), and PI_REVISION_CREDIT_RACE (409)
+ * when the invoice has a credit the caller did not lock (a revision committed between the credit
+ * lock and the invoice lock: run the cancel again).
  */
 export async function planRevisionCreditReleaseInTx(
   tx: Tx,
@@ -126,31 +134,31 @@ export async function planRevisionCreditReleaseInTx(
     await assertCreditsLocked(tx, { id: invoiceId, invoiceNumber: invoice.invoiceNumber }, credits);
     const own = credits.filter((c) => c.invoiceId === invoiceId);
     if (own.length === 0) continue;
-    const outstanding = new Decimal(invoice.outstanding.toString());
-    let room = outstanding.plus(amount);
+    const need = new Decimal(invoice.outstanding.toString()).plus(amount).minus(invoice.grandTotal.toString());
+    if (!need.gt(0)) continue;
+    let left = need;
     const parts: RevisionCreditPart[] = [];
     for (const credit of own.filter((c) => !c.used).sort((a, b) => a.amount.comparedTo(b.amount) || a.paymentId.localeCompare(b.paymentId))) {
-      if (!room.gt(0)) break;
-      const part = Decimal.min(credit.amount, room);
+      if (!left.gt(0)) break;
+      const part = Decimal.min(credit.amount, left);
       parts.push({ credit, amount: part });
-      room = room.minus(part);
+      left = left.minus(part);
     }
-    const released = parts.reduce((s, p) => s.plus(p.amount), new Decimal(0));
-    if (outstanding.plus(amount).minus(released).gt(new Decimal(invoice.grandTotal.toString()))) {
+    if (left.gt(0)) {
       const kept = own.filter((c) => c.used);
       throw new BusinessError(
         `Invoice ${invoice.invoiceNumber} punya kredit Supplier dari revisi harga (${creditNumbers(kept)}) yang sudah dipakai atau di-refund. Batalkan penggunaan atau refund kredit itu terlebih dahulu.`,
         PI_REVISION_CREDIT_ACTIVE,
       );
     }
-    if (parts.length > 0) out.push({ invoiceId, parts, amount: released });
+    out.push({ invoiceId, parts, amount: need });
   }
   return out;
 }
 
 /**
- * Refuses when the invoice (locked by the caller) has an active revision credit that is not among
- * the locked ones. A credit is made only under the invoice lock, so this read is complete; it cannot
+ * Refuses (409, retryable) when the invoice (locked by the caller) has an active revision credit
+ * that is not among the locked ones. A credit is made only under the invoice lock, so this read is complete; it cannot
  * be locked now (step 0 comes before the invoice), so the cancel is run again.
  */
 async function assertCreditsLocked(
@@ -166,7 +174,8 @@ async function assertCreditsLocked(
   if (active.every((r) => r.creditPaymentId === null || locked.has(r.creditPaymentId))) return;
   throw new BusinessError(
     `Harga Invoice ${invoice.invoiceNumber} baru saja direvisi dan menghasilkan kredit Supplier. Ulangi pembatalan.`,
-    PI_REVISION_CREDIT_ACTIVE,
+    PI_REVISION_CREDIT_RACE,
+    409,
   );
 }
 
@@ -238,7 +247,7 @@ async function releaseEntryNumber(tx: Tx, credit: RevisionCredit): Promise<strin
  * Refuses a refund of a Pay that would reopen the invoice (locked by the caller) beyond its grand
  * total because a revision credit holds the rest of the over-settlement: the refund takes at most
  * grand total − outstanding from this invoice; the rest is the credit's (refund it from the
- * deposit menu), or cancel the Pay, which releases a credit not yet used.
+ * deposit menu), or cancel the Pay, which releases what an unused credit must give back.
  */
 export async function assertRefundWithinRevisionCreditInTx(tx: Tx, invoiceId: string, reopen: Decimal): Promise<void> {
   // The lock setPurchaseInvoiceOutstandingInTx takes next, taken here so the read below holds.
