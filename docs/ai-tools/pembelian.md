@@ -2095,7 +2095,7 @@ PPN, PPh dan potongan item dilebur ke nilai baris. Hanya baris `isLandedCost` da
 
 ### vdep_cancel
 
-**Ringkasan:** Membatalkan uang muka vendor: jurnal pembukuan dibalik. Ditolak bila uang muka sudah diaplikasikan ke Invoice (batalkan aplikasinya dulu) atau sudah pernah di-refund. Kredit Supplier dari Retur Pembelian tidak bisa dibatalkan di sini (batalkan returnya). Butuh capability doc.cancel.
+**Ringkasan:** Membatalkan uang muka vendor: jurnal pembukuan dibalik. Ditolak bila uang muka sudah diaplikasikan ke Invoice (batalkan aplikasinya dulu) atau sudah pernah di-refund. Kredit Supplier dari Retur Pembelian tidak bisa dibatalkan di sini (batalkan returnya). Uang muka lama tanpa jurnal ditolak (DEPOSIT_LEGACY_NO_JOURNAL; perbaiki lewat saldo awal pihak). Butuh capability doc.cancel.
 
 - **Risk / tier:** `critical` / Wajib-Approve
 - **Draft-capable:** tidak (efek langsung)
