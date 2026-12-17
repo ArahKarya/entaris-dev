@@ -128,4 +128,11 @@ export const AIRA_MESSAGES: MessageDictionary = {
   "Terlalu banyak permintaan kode penautan. Coba lagi dalam beberapa menit.": "Too many link code requests. Try again in a few minutes.",
   "Gagal membuat kode penautan Telegram.": "Failed to create the Telegram link code.",
   "Kartu konfirmasi ini sudah tidak berlaku. Minta AIRA mengulang permintaannya.": "This confirmation card is no longer valid. Ask AIRA to repeat the request.",
+  "{0}: eksekusi terputus dan mungkin sudah tercatat. Periksa datanya lalu tandai sudah/belum tercatat.{1}": "{0}: the run was cut off and may already be recorded. Check the data, then mark it recorded or not recorded.{1}",
+  "{0}: eksekusi terputus sebelum ada jawaban pasti. Pemutus akan memeriksa apakah sudah tercatat.": "{0}: the run was cut off before a certain answer. The decider will check whether it was recorded.",
+  "Eksekusi AIRA untuk pengajuan ini masih berjalan. Tunggu sampai selesai, lalu periksa lagi.": "The AIRA run for this request is still in progress. Wait for it to finish, then check again.",
+  "{0} dinyatakan sudah tercatat; tidak dijalankan ulang.": "{0} was declared already recorded; it was not run again.",
+  "Eksekusi terputus tanpa jawaban pasti dan mungkin sudah tercatat. Pengajuan ditandai Perlu Cek: periksa datanya, lalu pilih \"sudah tercatat\" atau \"belum tercatat\".": "The run was cut off without a certain answer and may already be recorded. The request is marked Needs Check: check the data, then choose \"already recorded\" or \"not recorded\".",
+  "Pilih \"sudah_tercatat\" atau \"belum_tercatat\".": "Choose \"sudah_tercatat\" or \"belum_tercatat\".",
+  "Gagal memproses Perlu Cek.": "Failed to process Needs Check.",
 };
