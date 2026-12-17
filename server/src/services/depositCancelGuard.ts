@@ -61,6 +61,22 @@ export async function assertDepositNotFromPurchaseReturn(tx: Prisma.TransactionC
   }
 }
 
+/** Error code: a legacy deposit without any journal; the party opening balance replaces it. */
+export const DEPOSIT_LEGACY_NO_JOURNAL = 'DEPOSIT_LEGACY_NO_JOURNAL';
+
+/**
+ * Reject cancelling, from the deposit menu, a deposit of the old deposit screen's opening branch
+ * that never had a journal (its balances were written straight to the accounts against opening
+ * equity). Owner decision #22 (plan step 8): the accountant corrects it through the party's opening
+ * balance, which replaces it (services/ledger/openingBalanceParty.ts).
+ */
+export function legacyDepositWithoutJournalError(paymentNumber: string): BusinessError {
+  return new BusinessError(
+    `Uang Muka ${paymentNumber} adalah data lama tanpa jurnal, jadi tidak bisa dibatalkan dari menu. Perbaiki lewat Saldo Awal pihaknya.`,
+    DEPOSIT_LEGACY_NO_JOURNAL,
+  );
+}
+
 /** Ledger narrations the deposit create paths have written, as `<prefix>: <paymentNumber>`. */
 const DEPOSIT_NARRATION_PREFIXES: Record<'CustomerDeposit' | 'VendorDeposit', string[]> = {
   CustomerDeposit: ['Uang Muka Pelanggan', 'Saldo Awal Uang Muka Pelanggan'],

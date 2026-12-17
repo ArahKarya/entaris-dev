@@ -378,7 +378,7 @@ export async function setPartyOpeningInTx(tx: Tx, input: SetOpeningInput, partyI
   }
   const cancelled: string[] = [];
   for (const d of found.deposits) {
-    const done = await cancelDepositPaymentInTx(tx, d.payment.id, cfg.deposit!.side, trail, { periodOptions });
+    const done = await cancelDepositPaymentInTx(tx, d.payment.id, cfg.deposit!.side, trail, { periodOptions, reverseLegacyWithoutJournal: true });
     if (done.journalNumber) cancelled.push(done.journalNumber);
   }
   cancelled.push(...(await cancelJournalsInTx(tx, found.keyed, { label: 'jurnal', trail, periodOptions })));
