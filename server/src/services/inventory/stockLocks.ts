@@ -67,8 +67,9 @@
  *   (services/depositSettlement.ts, PR-8.D3a).
  * - Sales return submit: AR -> SI -> items -> numbers -> accounts; its Customer credit is created
  *   (services/depositCredit.ts), not locked.
- * - Sales return cancel: not yet (PR-8.D4): AR + SI, then its credit Payment near the end; target its
- *   credit payment (0) -> AR -> SI -> claim -> items -> accounts.
+ * - Sales return cancel: its credit payment (0) -> AR -> SI -> claim -> items -> accounts
+ *   (services/salesReturnCancel.ts, PR-8.D4), so a deposit apply of the credit (deposit (0) -> AR)
+ *   waits for it instead of deadlocking.
  * - Sales invoice submit: delivery notes in id order -> SI number -> accounts. Sales invoice cancel:
  *   AR -> SI -> claim -> delivery notes in id order -> items -> accounts.
  * - AR adjustment (close remainder, PR-8.P8) and its cancel: AR -> SI -> ARJ number -> accounts.

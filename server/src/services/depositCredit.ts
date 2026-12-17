@@ -88,16 +88,11 @@ export interface ReleaseDepositCreditOptions {
   side: CreditSide;
   trail?: CancelTrail;
   /**
-   * Refuse a credit that is partly refunded (default true). False only for the sales return cancel,
-   * which never checked it (plan step 8 §2.4); PR-8.D4 turns it on with its announcement.
-   */
-  checkRefunded?: boolean;
-  /**
    * Let a credit that is already released pass, and leave it as is on release (default false). True
    * only for the sales return cancel: a credit cancelled from the deposit menu before that menu
    * refused return credits (DEPOSIT_FROM_SALES_RETURN, Oct 2026) must not lock its return, and its
-   * counter is already down (the cancel before this helper lowered it a second time). PR-8.D4 may
-   * turn it off with its announcement.
+   * counter is already down (the cancel before this helper lowered it a second time). PR-8.D4 kept
+   * it: refusing would leave such a return impossible to cancel.
    */
   allowReleased?: boolean;
 }
@@ -202,7 +197,7 @@ function assertReleasable(credit: LoadedCredit, opts: ReleaseDepositCreditOption
       vendor(side) ? VENDOR_CREDIT_APPLIED : CUSTOMER_CREDIT_APPLIED,
     );
   }
-  if ((opts.checkRefunded ?? true) && new Decimal(credit.refundedAmount.toString()).gt(0)) {
+  if (new Decimal(credit.refundedAmount.toString()).gt(0)) {
     throw new BusinessError(
       vendor(side)
         ? `Kredit Supplier ${credit.paymentNumber} sudah di-refund. Batalkan refund-nya terlebih dahulu.`
@@ -223,7 +218,7 @@ export async function assertDepositCreditReleasableInTx(tx: Tx, paymentId: strin
 /**
  * Releases a credit made by createDepositCreditInTx: cancels its Payment and lowers the party's
  * cached deposit balance by its amount. Refused while any of it is applied to an invoice (an active
- * application, offsets included) or refunded (unless opts.checkRefunded is false): cancel those first.
+ * application, offsets included) or refunded: cancel those first.
  * Refused when already released, unless opts.allowReleased, which then writes nothing.
  */
 export async function releaseDepositCreditInTx(tx: Tx, paymentId: string, opts: ReleaseDepositCreditOptions): Promise<DepositCredit> {
