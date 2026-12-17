@@ -1174,6 +1174,14 @@
       "title": "Hapus lampiran?",
       "description": "Lampiran \"{{name}}\" akan dihapus permanen.",
       "confirm": "Hapus"
+    },
+    "cancelRefund": {
+      "button": "Batalkan refund",
+      "title": "Batalkan refund {{number}}?",
+      "description": "Jurnal refund di-void, Invoice yang dibuka kembali oleh refund ini dilunasi lagi, dan saldo awal yang dikembalikan diambil lagi. Ditolak bila Invoice itu sudah dilunasi pembayaran lain.",
+      "confirm": "Ya, batalkan refund",
+      "done": "Refund dibatalkan.",
+      "failed": "Gagal membatalkan refund."
     }
   },
   "paymentModal": {
@@ -1195,11 +1203,11 @@
     "typeLegend": "Tipe Transaksi",
     "source": {
       "labelDeposit": "Pembayaran Asal (Uang Muka)",
-      "labelOptional": "Pembayaran Asal (opsional)",
+      "label": "Pembayaran Asal",
       "depositHint": "Pengembalian uang muka. Sisa uang muka: <b>{{remaining}}</b>. Saldo uang muka otomatis berkurang, jurnal: DR Bank / CR Uang Muka.",
-      "hintSupplier": "Pilih pembayaran ke supplier yang sebagian dikembalikan, atau baris uang muka untuk refund DP. Sistem otomatis mengurangi alokasi dan mengembalikan sisa tagihan invoice.",
-      "hintCustomer": "Pilih penerimaan dari customer yang sebagian dikembalikan, atau baris uang muka untuk refund DP. Sistem otomatis mengurangi alokasi dan mengembalikan sisa tagihan invoice.",
-      "none": "Refund tanpa tautan dokumen",
+      "hintSupplier": "Wajib: pilih pembayaran ke Supplier yang dikembalikan, atau baris uang muka untuk refund DP. Refund mengembalikan sisa pembayaran yang belum teralokasi lebih dulu, lalu membuka kembali sisa tagihan Invoice.",
+      "hintCustomer": "Wajib: pilih penerimaan dari Customer yang dikembalikan, atau baris uang muka untuk refund DP. Refund mengembalikan sisa penerimaan yang belum teralokasi lebih dulu, lalu membuka kembali sisa tagihan Invoice.",
+      "choose": "Pilih pembayaran asal",
       "depositOption": "UANG MUKA · {{number}} • {{date}} • sisa {{remaining}}"
     },
     "date": "Tanggal",
@@ -2490,5 +2498,23 @@
     "return": "Kembali",
     "purpose": "Keperluan",
     "participants": "Peserta"
+  },
+  "refundLimit": {
+    "total": "Batas refund dari pembayaran ini:",
+    "parts": "Rincian batas refund",
+    "unallocated": "Sisa yang belum teralokasi",
+    "invoice": "Invoice {{number}}",
+    "opening": "Saldo awal",
+    "nothing": "Pembayaran ini sudah tidak menyisakan nilai yang bisa direfund.",
+    "exceeds": "Jumlah refund melebihi batas {{limit}} dari pembayaran asal."
+  },
+  "refundErrors": {
+    "sourceRequired": "Refund wajib menunjuk pembayaran asalnya. Pilih pembayaran asal lalu simpan lagi.",
+    "exceedsSource": "Jumlah refund melebihi yang masih bisa direfund dari pembayaran asal. Kurangi jumlahnya sampai batas yang ditampilkan.",
+    "beforeSource": "Tanggal refund tidak boleh sebelum tanggal pembayaran asalnya.",
+    "invoiceResettled": "Invoice yang dibuka kembali oleh refund ini sudah dilunasi lagi atau dibatalkan. Batalkan pelunasan yang lain terlebih dahulu, lalu batalkan refund ini.",
+    "openingConsumed": "Saldo awal yang dikembalikan refund ini sudah dipakai pembayaran lain. Batalkan pembayaran yang memakainya terlebih dahulu.",
+    "unsourcedManual": "Refund ini dibuat sebelum refund wajib bersumber dan tidak bisa dibatalkan otomatis. Buat jurnal koreksi manual.",
+    "paymentHasActiveRefund": "Pembayaran ini masih punya refund aktif. Batalkan refund tersebut terlebih dahulu."
   }
 }

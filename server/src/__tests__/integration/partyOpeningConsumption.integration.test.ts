@@ -159,7 +159,7 @@ d('party opening consumption (2158)', () => {
       const c = await party(tx, 'Customer');
       await setOpening(tx, c.id, 'AR', 50 * JT);
       const paid = await pay(tx, c.id, 'Receive', 10 * JT);
-      expect(paid.unallocatedAmount).toBe(10 * JT);
+      expect([paid.openingTakenAmount, paid.unallocatedAmount]).toEqual([10 * JT, 0]);
       expect(await columns(tx, c.id)).toMatchObject({ openingReceivable: '40000000.00', openingOutstanding: '40000000.00', receivable: '40000000.00' });
       expect(await partyLedger(tx, c.id, 'AR')).toBe('40000000.00');
       expect(await allocations(tx, paid.payment.id)).toEqual([['OpeningReceivable', c.id, '10000000.00']]);
@@ -199,16 +199,18 @@ d('party opening consumption (2158)', () => {
     await inRollback(async (tx) => {
       const b = await party(tx, 'Both');
       await setOpening(tx, b.id, 'AR', 30 * JT);
-      const first = await pay(tx, b.id, 'Pay', 5 * JT);
-      expect(await allocations(tx, first.payment.id)).toEqual([]);
+      // Nothing on the payable side takes it: the Pay is refused (PR-8.P3b), the receivable opening untouched.
+      await tx.$executeRawUnsafe('SAVEPOINT opening_refused_pay');
+      await expect(pay(tx, b.id, 'Pay', 5 * JT)).rejects.toMatchObject({ code: 'PAYMENT_OVERPAYMENT' });
+      await tx.$executeRawUnsafe('ROLLBACK TO SAVEPOINT opening_refused_pay');
+      expect(await tx.payment.count({ where: { partyId: b.id } })).toBe(0);
       expect(await columns(tx, b.id)).toMatchObject({ openingReceivable: '30000000.00', openingPayable: '0.00', openingOutstanding: '30000000.00' });
 
       await setOpening(tx, b.id, 'AP', 20 * JT);
       const second = await pay(tx, b.id, 'Pay', 5 * JT);
       expect(await allocations(tx, second.payment.id)).toEqual([['OpeningPayable', b.id, '5000000.00']]);
       expect(await columns(tx, b.id)).toMatchObject({ openingReceivable: '30000000.00', openingPayable: '15000000.00', receivable: '30000000.00', payable: '15000000.00' });
-      // The first Pay took no opening: it stays an overpayment (logged) on the AP ledger, 20 − 5 − 5.
-      expect(await partyLedger(tx, b.id, 'AP')).toBe('10000000.00');
+      expect(await partyLedger(tx, b.id, 'AP')).toBe('15000000.00');
       expect(await partyLedger(tx, b.id, 'AR')).toBe('30000000.00');
     });
   });

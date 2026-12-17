@@ -32,6 +32,7 @@ import { formatDate, formatNumber, formatRupiah } from '@/lib/format';
 import { statusOptions } from '@/lib/status';
 import { can, cap } from '@/lib/permissions';
 import { cn } from '@/lib/utils';
+import { refundErrorMessage } from '@/lib/refundErrors';
 import { useListState } from '@/hooks/useListState';
 import { usePartyPicker } from '@/hooks/usePartyPicker';
 import type { PartyRecord } from '@/hooks/useSelectedPartyOption';
@@ -119,9 +120,6 @@ const withUnit = (label: string) => (
     {label} <span className="normal-case">(Rp)</span>
   </>
 );
-
-const errorMessage = (e: unknown, fallback: string) =>
-  (e as { response?: { data?: { error?: string } } })?.response?.data?.error || fallback;
 
 /** Same source/filter as BankReconciliation (shared cache key): leaf cash/bank accounts. */
 function useCashAccounts() {
@@ -283,7 +281,7 @@ export const Payments = () => {
       queryClient.invalidateQueries({ queryKey: ['coa'] });
     },
     onError: (err: unknown) => {
-      toast.error(errorMessage(err, t('payments.toast.cancelFailed')));
+      toast.error(refundErrorMessage(err, t('payments.toast.cancelFailed')));
     },
   });
 

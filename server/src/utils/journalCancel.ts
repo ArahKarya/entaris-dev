@@ -1,5 +1,5 @@
 import { Prisma } from '@prisma/client';
-import { updateAccountBalance } from './accountBalance';
+import { applyAccountImpacts } from './accountBalance';
 import { journalFamilyWhere } from './journalFamily';
 import { assertPeriodOpen, type PeriodGuardOptions, type PeriodLabel } from './periodGuard';
 import { cancelTrailData, tryClaimCancel, type CancelTrail } from './cancelClaim';
@@ -42,9 +42,9 @@ export async function voidJournalInTx(
     where: { referenceId: journal.id, isCancelled: false },
     data: { isCancelled: true },
   });
-  for (const ji of journal.items) {
-    await updateAccountBalance(tx, ji.accountId, ji.credit, ji.debit);
-  }
+  // Reversed in account id order, like postJournal (plan step 8 §2.2 step 4): a void that took its
+  // rows in line order could deadlock against a posting of the same accounts in id order.
+  await applyAccountImpacts(tx, journal.items.map((ji) => ({ accountId: ji.accountId, debit: ji.credit, credit: ji.debit })));
   return true;
 }
 

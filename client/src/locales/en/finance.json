@@ -1174,6 +1174,14 @@
       "title": "Delete attachment?",
       "description": "Attachment \"{{name}}\" will be deleted permanently.",
       "confirm": "Delete"
+    },
+    "cancelRefund": {
+      "button": "Cancel refund",
+      "title": "Cancel refund {{number}}?",
+      "description": "The refund journal is voided, the Invoices it reopened are settled again, and the opening balance it gave back is taken again. Refused when such an Invoice has been settled by another payment.",
+      "confirm": "Yes, cancel refund",
+      "done": "Refund cancelled.",
+      "failed": "Could not cancel the refund."
     }
   },
   "paymentModal": {
@@ -1195,11 +1203,11 @@
     "typeLegend": "Transaction type",
     "source": {
       "labelDeposit": "Source payment (deposit)",
-      "labelOptional": "Source payment (optional)",
+      "label": "Source payment",
       "depositHint": "Deposit refund. Remaining deposit: <b>{{remaining}}</b>. The deposit balance is reduced automatically; journal: DR Bank / CR Deposit.",
-      "hintSupplier": "Choose the supplier payment being partly returned, or a deposit row to refund a down payment. The system reduces the allocation and restores the remaining invoice balance automatically.",
-      "hintCustomer": "Choose the customer receipt being partly returned, or a deposit row to refund a down payment. The system reduces the allocation and restores the remaining invoice balance automatically.",
-      "none": "Refund without a linked document",
+      "hintSupplier": "Required: choose the Supplier payment being returned, or a deposit row to refund a down payment. The refund gives back the unallocated rest of the payment first, then reopens the remaining Invoice balance.",
+      "hintCustomer": "Required: choose the Customer receipt being returned, or a deposit row to refund a down payment. The refund gives back the unallocated rest of the receipt first, then reopens the remaining Invoice balance.",
+      "choose": "Choose the source payment",
       "depositOption": "DEPOSIT · {{number}} • {{date}} • {{remaining}} remaining"
     },
     "date": "Date",
@@ -2490,5 +2498,23 @@
     "return": "Return",
     "purpose": "Purpose",
     "participants": "Participants"
+  },
+  "refundLimit": {
+    "total": "Refund limit of this payment:",
+    "parts": "Refund limit breakdown",
+    "unallocated": "Unallocated rest",
+    "invoice": "Invoice {{number}}",
+    "opening": "Opening balance",
+    "nothing": "Nothing of this payment is left to refund.",
+    "exceeds": "The refund amount is above the {{limit}} limit of the source payment."
+  },
+  "refundErrors": {
+    "sourceRequired": "A refund must name its source payment. Choose the source payment and save again.",
+    "exceedsSource": "The refund amount is above what the source payment can still give back. Lower it to the limit shown.",
+    "beforeSource": "The refund date cannot be before the date of its source payment.",
+    "invoiceResettled": "An Invoice this refund reopened has been settled again or cancelled. Cancel that other settlement first, then cancel this refund.",
+    "openingConsumed": "The opening balance this refund gave back has been used by another payment. Cancel that payment first.",
+    "unsourcedManual": "This refund was made before refunds required a source and cannot be cancelled automatically. Post a manual correcting journal.",
+    "paymentHasActiveRefund": "This payment still has an active refund. Cancel that refund first."
   }
 }

@@ -12,10 +12,15 @@ import { assertPeriodOpen } from '../utils/periodGuard';
 import { cancelJournalsInTx } from '../services/ledger/cancelJournals';
 import { logger } from '../lib/logger';
 import { systemAccounts } from '../services/systemAccounts';
-import { netPaymentAllocationsInTx, submitPaymentInTx } from '../services/paymentSubmit';
-import { setSalesInvoiceOutstandingInTx } from '../services/salesInvoiceStatus';
+import { submitPaymentInTx } from '../services/paymentSubmit';
+import { assertDepositCreditReleasableInTx, lockPaymentCreditsInTx, releaseDepositCreditInTx } from '../services/depositCredit';
+import {
+  allocationSideOfPayment, lockPaymentReversalInTx, netPaymentAllocationsInTx, reversePaymentAllocationInTx,
+} from '../services/paymentAllocation';
 import { netOfRefundRows, withAllocationInvoiceNumbers } from '../services/paymentAllocationDetail';
-import { isOpeningAllocation, restorePartyOpening } from '../services/ledger/partyOpeningConsumption';
+import {
+  assertNoActiveRefundInTx, cancelPaymentRefundInTx, lockRefundParentInTx, refundSideOfPayment, refundableViewOf,
+} from '../services/paymentRefund';
 import { parseListPaging, parseSort } from '../utils/listQuery';
 import {
   buildCashLedgerFilter,
@@ -163,7 +168,9 @@ router.get('/:id', async (req, res) => {
         })
       : [];
     const allocations = await withAllocationInvoiceNumbers(prisma, netOfRefundRows(payment.allocations, refundRows));
-    return res.json({ ...payment, allocations });
+    // What a refund of this Receive/Pay can still give back, per part (the refund form's limit).
+    const refundable = await refundableViewOf(prisma, payment);
+    return res.json({ ...payment, allocations, refundable });
   } catch (error) {
     logger.error({ error }, 'GET /payments/:id error');
     return res.status(500).json({ error: 'Gagal mengambil detail pembayaran.' });
@@ -178,11 +185,14 @@ router.post('/', async (req: AuthRequest, res) => {
   if (!body) return;
 
   try {
-    const { payment, party, unallocatedAmount } = await prisma.$transaction(
+    const { payment, party, openingTakenAmount, unallocatedAmount, depositCredit } = await prisma.$transaction(
       (tx) => submitPaymentInTx(tx, body, req.user!.userId),
       { timeout: 15000 },
     );
-    return res.status(201).json({ ...payment, party, unallocatedAmount });
+    return res.status(201).json({
+      ...payment, party, openingTakenAmount, unallocatedAmount,
+      depositCredit: depositCredit ? { ...depositCredit, amount: depositCredit.amount.toNumber() } : null,
+    });
   } catch (error: any) {
     return handleRouteError(res, error, 'POST /payments', 'Gagal menyimpan pembayaran.');
   }
@@ -201,6 +211,10 @@ router.post('/:id/cancel', requireCap('doc.cancel'), async (req: AuthRequest, re
       });
       if (!payment) throw new BusinessError('Pembayaran tidak ditemukan.');
       if (payment.status === 'Cancelled') throw new BusinessError('Pembayaran sudah dibatalkan.');
+      // A refund's source is its parent (lock order step 0): locked before the refund's claim, as a
+      // refund against it locks it first.
+      const isRefund = refundSideOfPayment(payment.paymentType) !== null;
+      if (isRefund) await lockRefundParentInTx(tx, payment);
       // First write: a concurrent second cancel gets STALE_STATUS instead of reopening the invoices
       // and reversing the balances again. The rejections below roll the claim back.
       await claimCancel(tx.payment, payment.id, { status: 'Cancelled', cancelledAt: new Date(), ...trail });
@@ -221,43 +235,27 @@ router.post('/:id/cancel', requireCap('doc.cancel'), async (req: AuthRequest, re
       if (payment.paymentType === 'CustomerDepositRefund') {
         throw new BusinessError('Refund Uang Muka Customer dibatalkan dari menu Uang Muka Customer.', DEPOSIT_REFUND_USE_DEPOSIT_MODULE);
       }
-      if (payment.paymentType === 'VendorRefund' || payment.paymentType === 'CustomerRefund') {
-        throw new BusinessError(
-          'Refund belum mendukung cancel otomatis. Buat jurnal koreksi manual untuk membatalkan refund ini.',
-        );
+      if (isRefund) {
+        await cancelPaymentRefundInTx(tx, payment, trail);
+        await recalcPartyOutstanding(tx, payment.partyId);
+        return { id: payment.id, status: 'Cancelled' };
       }
 
-      // Receive / Pay cancel branch. Per target the net of the payment's active rows and its refunds'
-      // negative rows goes back to the invoice (the opening below); then all of those rows are marked
-      // cancelled, never deleted (E7-R14, plan step 8 §2.7). A refund against this payment keeps its
-      // journal, as before PR-8.P2 (PR-8.P5 rejects this cancel while a refund is active).
-      const allocations = await netPaymentAllocationsInTx(tx, payment.id);
-
-      for (const alloc of allocations) {
-        if (!alloc.amount.gt(0)) continue;
-        const allocAmt = alloc.amount;
-        if (alloc.invoiceType === 'SalesInvoice') {
-          await setSalesInvoiceOutstandingInTx(tx, alloc.invoiceId, { delta: allocAmt });
-        } else if (alloc.invoiceType === 'PurchaseInvoice') {
-          const inv = await tx.purchaseInvoice.findUnique({ where: { id: alloc.invoiceId } });
-          if (inv) {
-            const newOutstanding = new Decimal(inv.outstanding.toString()).plus(allocAmt);
-            const newOutstandingNum = newOutstanding.toNumber();
-            await tx.purchaseInvoice.update({
-              where: { id: inv.id },
-              data: { outstanding: newOutstandingNum, status: newOutstanding.gte(new Decimal(inv.grandTotal.toString())) ? 'Submitted' : 'PartiallyPaid' },
-            });
-          }
-        }
-      }
-
-      const rowIds = allocations.flatMap((a) => a.rowIds);
-      if (rowIds.length > 0) {
-        await tx.paymentAllocation.updateMany({
-          where: { id: { in: rowIds }, isCancelled: false },
-          data: { isCancelled: true, cancelledAt: new Date(), cancelledById: trail.cancelledById },
-        });
-      }
+      // Receive / Pay cancel branch, in the lock order of plan step 8 §2.2: the claim above and then
+      // its deposit credits (step 0, parent before children), then AR and the sales invoices it
+      // settles (Receive) or its purchase invoices (Pay) in id order, then the journal void. The
+      // allocation is reversed and the credits released after the void (the opening and the deposit
+      // counter are party rows, locked after the account rows). A refund against this payment keeps
+      // its journal (S-22), so the cancel is refused while one is active: cancel the refund first.
+      const side = allocationSideOfPayment(payment.paymentType);
+      if (!side) throw new BusinessError('Jenis pembayaran ini tidak bisa dibatalkan di sini.');
+      await assertNoActiveRefundInTx(tx, payment.id);
+      const creditSide = side === 'RECEIVABLE' ? 'CUSTOMER' : 'VENDOR';
+      // An overpaid rest made a deposit goes with the payment; refused while that deposit is applied
+      // to an Invoice or refunded (cancel those first).
+      const creditIds = await lockPaymentCreditsInTx(tx, payment.id);
+      for (const creditId of creditIds) await assertDepositCreditReleasableInTx(tx, creditId, { side: creditSide });
+      await lockPaymentReversalInTx(tx, side, await netPaymentAllocationsInTx(tx, payment.id));
 
       // Void the payment's journal: its ledger entries are cancelled and account balances reversed
       // per journal line, so an AR/AP remap after posting cannot move the wrong account (P-11).
@@ -280,13 +278,13 @@ router.post('/:id/cancel', requireCap('doc.cancel'), async (req: AuthRequest, re
         await reverseNominalPaymentBalances(tx, payment);
       }
 
-      // What the payment took from the party's opening goes back into the same bucket (PR-5.13).
-      // After the journal void: the AR/AP account rows are locked before the party row, the order
-      // payment submit and the opening balance save use, so a concurrent one cannot deadlock (40P01).
-      for (const alloc of allocations) {
-        if (!isOpeningAllocation(alloc.invoiceType) || !alloc.amount.gt(0)) continue;
-        await restorePartyOpening(tx, payment.partyId, alloc.invoiceType, alloc.amount.toFixed(2));
-      }
+      // Per target the net of the payment's active rows and its refunds' negative rows goes back to
+      // the invoice, those rows are marked cancelled, never deleted (E7-R14), and what it took from
+      // the party's opening goes back into the same bucket (PR-5.13). After the journal void: the
+      // AR/AP account rows are locked before the party row, the order payment submit and the opening
+      // balance save use, so a concurrent one cannot deadlock (40P01).
+      await reversePaymentAllocationInTx(tx, payment.id, trail);
+      for (const creditId of creditIds) await releaseDepositCreditInTx(tx, creditId, { side: creditSide, trail });
 
       // Recalc party outstanding from invoice data (source of truth)
       await recalcPartyOutstanding(tx, payment.partyId);

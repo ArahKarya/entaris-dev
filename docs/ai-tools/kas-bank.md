@@ -21,11 +21,11 @@ Toolset **kas-bank** memungkinkan AIRA membaca dan mengoperasikan arus kas Entar
   - `VendorRefund` - pemasok mengembalikan uang ke kita.
   - `CustomerRefund` - kita mengembalikan uang ke pelanggan.
 - `Receive`/`Pay` dialokasikan otomatis ke invoice **terlama** yang masih terbuka, kecuali `allocations` diisi manual. Pembayaran boleh multi-akun lewat `splits` (mis. 270 jt ke BCA + 7,5 jt ke Kas Kecil + 2,5 jt beban komisi); total split harus sama dengan `amount`.
-- Sisa yang tidak teralokasi dicatat dan mengurangi saldo awal pihak (`openingOutstanding`).
+- Sisa yang tidak teralokasi mengurangi saldo awal pihak di sisi pembayaran. Sisa sesudah itu (> Rp 0,01) ditolak `PAYMENT_OVERPAYMENT`, kecuali pengguna memilih menjadikannya uang muka (`overpayment: "deposit"`): sisa itu menjadi Uang Muka Customer (Receive) atau Uang Muka Supplier (Pay) bernomor PAY kedua, tercatat di jurnal pembayaran yang sama, bisa dipakai di Invoice (`cdep_apply`/`vdep_apply`) atau di-refund. Uang muka itu tidak bisa dibatalkan dari menu Uang Muka (`DEPOSIT_FROM_PAYMENT`); `pay_cancel` atas pembayaran asalnya melepasnya, dan ditolak selama uang muka itu sudah dipakai atau di-refund. Jangan mengirim `deposit` tanpa pilihan pengguna.
 - Pembayaran selalu langsung `Submitted` (tidak ada draf). Nomor `PAY-...`.
 - Daftar: `pay_list` (semua, paging sederhana), `pay_ledger` (Transaksi Kas & Bank gabungan: pembayaran + baris jurnal pada akun kas/bank 1.1.x yang bukan hasil pembayaran, dengan filter tipe/arah/akun/tanggal), `pay_ledger_summary` (KPI uang masuk/keluar/netto), `pay_cash_journals` (100 baris jurnal kas terbaru yang bukan pembayaran).
 - Jenis `VendorDepositRefund` (Supplier mengembalikan uang muka) dan `CustomerDepositRefund` (uang muka Customer dikembalikan) hanya muncul di `pay_ledger`/`pay_list` (baca saja): dibuat dan dibatalkan dari modul Uang Muka Supplier/Customer, **tidak** bisa dicatat lewat `pay_record` dan `pay_cancel` menolaknya (`DEPOSIT_REFUND_USE_DEPOSIT_MODULE`).
-- Arah uang: `Receive`, `CustomerDeposit`, `VendorRefund`, `VendorDepositRefund` = masuk; lainnya (termasuk `CustomerDepositRefund`) keluar. Baris jurnal: debit di akun kas = masuk, kredit = keluar; jenis `Transfer` (pindah buku) bila entri sama punya baris kas di sisi lawan.
+- Arah uang: `Receive`, `CustomerDeposit`, `VendorRefund`, `VendorDepositRefund` = masuk; lainnya (termasuk `CustomerDepositRefund`) keluar. Pembayaran yang akunnya bukan akun kas/bank (uang muka dari retur atau dari kelebihan bayar, di akun Uang Muka) tidak muncul di `pay_ledger` dan tidak dihitung di `pay_ledger_summary`: penerimaan 10 jt dengan sisa 2 jt dijadikan uang muka tetap uang masuk 10 jt. Baris jurnal: debit di akun kas = masuk, kredit = keluar; jenis `Transfer` (pindah buku) bila entri sama punya baris kas di sisi lawan.
 
 **Uang Jaminan Proyek**
 - Setoran jaminan (jenis `Penawaran`, `Pelaksanaan`, `Pemeliharaan`, `Lainnya`) ke pemberi proyek. Status: `Disetor` -> `Selesai` (sisa habis) atau `Dibatalkan`.
@@ -65,12 +65,12 @@ Yang dilakukan server (deterministik, bukan LLM):
 
 | Transaksi | Jurnal |
 |---|---|
-| `Receive` | DR Kas/Bank (1.1.x, per split) / CR Piutang Usaha (1.2.1); outstanding Sales Invoice turun |
-| `Pay` | DR Hutang Usaha (2.1.1) / CR Kas/Bank (per split); outstanding Purchase Invoice turun |
+| `Receive` | DR Kas/Bank (1.1.x, per split) / CR Piutang Usaha (1.2.1); outstanding Sales Invoice turun. Dengan `overpayment: "deposit"`: CR Piutang hanya sebesar yang teralokasi + saldo awal, sisanya CR Uang Muka Pelanggan (2.1.2) ber-partyId |
+| `Pay` | DR Hutang Usaha (2.1.1) / CR Kas/Bank (per split); outstanding Purchase Invoice turun. Dengan `overpayment: "deposit"`: sisanya DR Uang Muka Vendor (1.3) ber-partyId |
 | `VendorDeposit` | DR Uang Muka Vendor (1.3) / CR Kas-Bank (atau CR Ekuitas Saldo Awal 3.1 bila `isOpeningBalance`) |
 | `CustomerDeposit` | DR Kas-Bank / CR Uang Muka Pelanggan (2.1.2) (atau saldo awal) |
-| `VendorRefund` | DR Bank / CR Hutang Usaha; boleh menunjuk pembayaran asal (`refundSourcePaymentId`): Invoice-nya dibuka kembali lewat baris alokasi negatif milik refund, alokasi asal tetap utuh |
-| `CustomerRefund` | DR Piutang Usaha / CR Bank; dengan `refundSourcePaymentId` sama seperti `VendorRefund` |
+| `VendorRefund` | DR Bank / CR Hutang Usaha; **wajib** menunjuk pembayaran asal `Pay` (`refundSourcePaymentId`, tanpa itu `REFUND_SOURCE_REQUIRED`): sisa tak teralokasi pembayaran asal dikembalikan dulu tanpa membuka Invoice, lalu Invoice-nya dibuka kembali lewat baris alokasi negatif milik refund, lalu saldo awal yang diambilnya; alokasi asal tetap utuh. Lebih dari batas: `REFUND_EXCEEDS_SOURCE` |
+| `CustomerRefund` | DR Piutang Usaha / CR Bank; wajib menunjuk pembayaran asal `Receive`, selebihnya sama seperti `VendorRefund` |
 | Setor uang jaminan | DR Uang Jaminan Proyek (1.8) / CR Kas-Bank. Baris jurnal **tanpa** partyId (agar piutang pihak tidak terdistorsi) |
 | Settlement jaminan | DR Kas-Bank (dikembalikan) + DR Akun Beban (hangus; default Beban Lain-lain, harus EXPENSE non-grup) / CR Uang Jaminan (1.8) |
 | Eksekusi template `journal` | Jurnal Umum `Submitted` sesuai baris template; saldo akun diperbarui |
@@ -92,7 +92,7 @@ Akun kas/bank yang valid = akun detail (non-grup) bernomor 1.1.x (Kas Kecil, BRI
 ### Jebakan umum
 
 - **Salah jenis pembayaran = jurnal terbalik.** Pastikan `Receive` (pelanggan membayar kita) vs `Pay` (kita membayar pemasok). Uang muka dan refund punya jenis sendiri.
-- `pay_cancel` hanya untuk `Receive`/`Pay`. Uang muka dibatalkan lewat tool uang muka (`vdep_cancel` di toolset pembelian atau pembatalan uang muka pelanggan di penjualan); refund belum bisa dibatalkan otomatis - buat jurnal koreksi manual (toolset akuntansi).
+- `pay_cancel` untuk `Receive`/`Pay` dan refund (`VendorRefund`/`CustomerRefund`). `Receive`/`Pay` yang punya refund aktif ditolak `PAYMENT_HAS_ACTIVE_REFUND`: batalkan refund-nya dulu. Batal refund ditolak `REFUND_INVOICE_RESETTLED` bila Invoice yang dibukanya sudah dilunasi lagi, atau `REFUND_OPENING_CONSUMED` bila saldo awal yang dikembalikannya sudah dipakai pembayaran lain. Refund lama tanpa pembayaran asal ditolak `REFUND_UNSOURCED_MANUAL`: buat jurnal koreksi manual (toolset akuntansi). Uang muka dibatalkan lewat tool uang muka (`vdep_cancel` di toolset pembelian atau pembatalan uang muka pelanggan di penjualan).
 - Pembayaran yang dibatalkan harus dilakukan **sebelum** membatalkan invoice yang dibayarnya (invoice dengan alokasi pembayaran tidak bisa dibatalkan).
 - `splits` harus berjumlah sama persis (toleransi 0,01) dengan `amount`. Akun split boleh akun beban (mis. komisi), tetapi akun utama tanpa split harus akun kas.
 - `pay_list` hanya paging dasar; untuk laporan arus kas pakai `pay_ledger` + `pay_ledger_summary`. Perhatikan `pay_cash_journals` dibatasi 100 baris.
@@ -781,7 +781,7 @@ Akun kas/bank yang valid = akun detail (non-grup) bernomor 1.1.x (Kas Kecil, BRI
 
 ### pay_cancel
 
-**Ringkasan:** Membatalkan pembayaran Receive/Pay: alokasi dibalik (outstanding invoice dipulihkan, saldo awal pihak yang diambil sisa pembayaran dikembalikan ke sisinya) dan baris alokasinya ditandai batal (riwayat tetap tersimpan, tidak dihapus), jurnal pembayaran dibatalkan (void) dan saldo akun dibalik persis per baris jurnalnya. Uang muka, refund uang muka, dan refund tidak bisa dibatalkan di sini (uang muka dan refund uang muka lewat menu Uang Muka; refund lewat jurnal koreksi manual).
+**Ringkasan:** Membatalkan pembayaran Receive/Pay: alokasi dibalik (outstanding invoice dipulihkan, saldo awal pihak yang diambil sisa pembayaran dikembalikan ke sisinya) dan baris alokasinya ditandai batal (riwayat tetap tersimpan, tidak dihapus), jurnal pembayaran dibatalkan (void) dan saldo akun dibalik persis per baris jurnalnya; uang muka dari kelebihan bayarnya ikut dilepas (ditolak bila sudah dipakai di Invoice atau di-refund). Ditolak selama pembayaran itu punya refund aktif (batalkan refund-nya dulu). Refund (VendorRefund/CustomerRefund) juga dibatalkan di sini: jurnalnya di-void, Invoice yang dibukanya dilunasi lagi, dan saldo awal yang dikembalikannya diambil lagi. Uang muka dan refund uang muka tidak bisa dibatalkan di sini (lewat menu Uang Muka).
 
 - **Risk / tier:** `critical` / Wajib-Approve
 - **Draft-capable:** tidak (efek langsung)
@@ -822,7 +822,7 @@ Akun kas/bank yang valid = akun detail (non-grup) bernomor 1.1.x (Kas Kecil, BRI
 
 **Isi hasil:** Pembayaran dengan status Cancelled.
 
-**Efek pembukuan/stok:** Jurnal pembayaran dibatalkan (void, tanpa jurnal balik): ledger-nya ditandai batal dan saldo akun dibalik per baris jurnal, jadi akun Piutang/Hutang yang dipulihkan adalah akun saat posting walaupun pemetaan Akun Sistem sudah berubah. Pembayaran lama tanpa jurnal dibalik dari nominal dan pemetaan Piutang/Hutang saat ini. Outstanding invoice terkait naik kembali sebesar alokasi bersih (alokasi pembayaran dikurangi refund-nya), status invoice dipulihkan, dan baris alokasi pembayaran beserta baris negatif refund-nya ditandai batal; alokasi saldo awal (OpeningReceivable/OpeningPayable/OpeningUnassigned) dikembalikan ke saldo awal pihak, sehingga piutang/hutang pihak kembali sama dengan Buku Besar.
+**Efek pembukuan/stok:** Jurnal pembayaran dibatalkan (void, tanpa jurnal balik): ledger-nya ditandai batal dan saldo akun dibalik per baris jurnal, jadi akun Piutang/Hutang yang dipulihkan adalah akun saat posting walaupun pemetaan Akun Sistem sudah berubah. Pembayaran lama tanpa jurnal dibalik dari nominal dan pemetaan Piutang/Hutang saat ini. Outstanding invoice terkait naik kembali sebesar alokasi bersih (alokasi pembayaran dikurangi refund-nya), status invoice diturunkan ulang dari sisanya (Invoice pembelian yang sisanya kembali sama dengan grand total menjadi Submitted, bukan PartiallyPaid), dan baris alokasi pembayaran beserta baris negatif refund-nya ditandai batal; alokasi saldo awal (OpeningReceivable/OpeningPayable/OpeningUnassigned) dikembalikan ke saldo awal pihak, sehingga piutang/hutang pihak kembali sama dengan Buku Besar. Uang muka dari sisa kelebihan bayar (overpayment = deposit) dilepas: Payment uang mukanya Cancelled dan saldo uang muka pihak turun; baris Uang Muka di jurnal pembayaran ikut ter-void. Batal refund (VendorRefund/CustomerRefund): jurnal refund di-void (saldo akun dibalik per baris), outstanding Invoice yang dibukanya turun lagi sebesar baris negatifnya (status diturunkan ulang), baris negatif refund ditandai batal, dan saldo awal yang dikembalikannya diambil lagi dari bucket yang sama; bagian tak teralokasi refund kembali menjadi sisa pembayaran asal.
 
 **Teks konfirmasi:** Batalkan pembayaran {id}? Alokasi dan jurnal akan dibalik.
 
@@ -835,11 +835,16 @@ Akun kas/bank yang valid = akun detail (non-grup) bernomor 1.1.x (Kas Kecil, BRI
 - 400: Pembayaran sudah dibatalkan
 - 400: Gunakan endpoint Uang Muka untuk membatalkan deposit
 - 400 DEPOSIT_REFUND_USE_DEPOSIT_MODULE: pembayaran ini refund uang muka (VendorDepositRefund/CustomerDepositRefund); batalkan dari menu Uang Muka Supplier/Customer
-- 400: Refund belum mendukung cancel otomatis
+- 400 PAYMENT_HAS_ACTIVE_REFUND: Receive/Pay ini punya refund aktif (pesan menyebut nomornya); batalkan refund itu dulu lewat pay_cancel
+- 400 REFUND_INVOICE_RESETTLED: batal refund ditolak karena Invoice yang dibukanya sudah dilunasi lagi atau dibatalkan; batalkan pelunasan lain itu dulu
+- 400 REFUND_OPENING_CONSUMED: batal refund ditolak karena saldo awal yang dikembalikannya sudah dipakai pembayaran lain; batalkan pembayaran itu dulu
+- 400 REFUND_UNSOURCED_MANUAL: refund lama tanpa pembayaran asal tidak bisa dibatalkan otomatis; arahkan pengguna membuat jurnal koreksi manual (toolset akuntansi)
 - 400 PERIOD_CLOSED: tahun buku tertutup, koreksi lewat jurnal manual di periode berjalan
 - 400 PERIOD_LOCKED: tanggal dokumen pada atau sebelum tanggal kunci periode bulanan (period_lock_get); minta pemegang hak period.lock memundurkan kunci
 - 400 STALE_STATUS: permintaan lain (klik ganda/retry) sudah membatalkan dokumen ini lebih dulu; tidak ada yang dibalik dua kali. Muat ulang lalu periksa statusnya.
-- 400 INVOICE_OUTSTANDING_RANGE: sisa tagihan Invoice penjualan akan keluar dari rentang 0 sampai grand total, atau Invoice berstatus Draft/Cancelled. Tanda data lama rusak; jangan diulang, minta akuntan memeriksa Invoice itu (laporan skrip e4-sales-invoice-audit)
+- 400 INVOICE_OUTSTANDING_RANGE: sisa tagihan Invoice penjualan atau sisa hutang Invoice pembelian akan keluar dari rentang 0 sampai grand total, atau Invoice berstatus Draft/Cancelled. Tanda data lama rusak; jangan diulang, minta akuntan memeriksa Invoice itu (laporan skrip e4-sales-invoice-audit)
+- 400 CUSTOMER_CREDIT_APPLIED / VENDOR_CREDIT_APPLIED: uang muka dari kelebihan bayar pembayaran ini sudah dipakai di Invoice; batalkan penggunaannya dulu (cdep_apply_cancel / vdep_apply_cancel)
+- 400 CUSTOMER_CREDIT_REFUNDED / VENDOR_CREDIT_REFUNDED: uang muka dari kelebihan bayar pembayaran ini sudah di-refund; batalkan refund-nya dulu
 - 400: alasan pembatalan maksimal 500 karakter
 
 **Tool terkait:** [`pay_get`](#pay_get), [`vdep_cancel`](pembelian.md#vdep_cancel), [`pi_cancel`](pembelian.md#pi_cancel)
@@ -914,7 +919,7 @@ Akun kas/bank yang valid = akun detail (non-grup) bernomor 1.1.x (Kas Kecil, BRI
 }
 ```
 
-**Isi hasil:** Payment lengkap + party, account, splits, allocations (invoiceType SalesInvoice/PurchaseInvoice dengan invoiceNumber, atau OpeningReceivable/OpeningPayable/OpeningUnassigned = bagian yang mengurangi saldo awal pihak, invoiceId = id pihak, invoiceNumber null; hanya alokasi aktif: pembayaran yang dibatalkan tidak punya alokasi aktif; refund punya alokasi bernilai negatif ke Invoice yang dibukanya kembali; alokasi Receive/Pay ditampilkan bersih setelah dikurangi refund-nya, target yang direfund penuh tidak tampil), journalEntry.items.
+**Isi hasil:** Payment lengkap + party, account, splits, allocations (invoiceType SalesInvoice/PurchaseInvoice dengan invoiceNumber, atau OpeningReceivable/OpeningPayable/OpeningUnassigned = bagian yang mengurangi saldo awal pihak, invoiceId = id pihak, invoiceNumber null; hanya alokasi aktif: pembayaran yang dibatalkan tidak punya alokasi aktif; refund punya alokasi bernilai negatif ke Invoice yang dibukanya kembali; alokasi Receive/Pay ditampilkan bersih setelah dikurangi refund-nya, target yang direfund penuh tidak tampil), journalEntry.items, refundable (Receive/Pay Submitted saja, selain itu null) = batas refund dari pembayaran ini { unallocated: sisa tak teralokasi, invoices: [{ invoiceType, invoiceId, invoiceNumber, amount }], openings: [{ invoiceType, amount }], total } (string desimal; pay_record refund di atas total ditolak REFUND_EXCEEDS_SOURCE).
 
 **Error umum**
 
@@ -924,7 +929,7 @@ Akun kas/bank yang valid = akun detail (non-grup) bernomor 1.1.x (Kas Kecil, BRI
 
 ### pay_ledger
 
-**Ringkasan:** Daftar Transaksi Kas & Bank gabungan: pembayaran dan baris jurnal pada akun kas/bank dalam satu daftar ber-paging. Filter tipe, arah masuk/keluar, status, pihak, rekening, tanggal, dan pencarian.
+**Ringkasan:** Daftar Transaksi Kas & Bank gabungan: pembayaran dan baris jurnal pada akun kas/bank dalam satu daftar ber-paging. Filter tipe, arah masuk/keluar, status, pihak, rekening, tanggal, dan pencarian. Hanya pembayaran pada akun kas/bank yang ikut: uang muka dari retur atau kelebihan bayar (tercatat di akun Uang Muka) tidak dihitung sebagai uang masuk/keluar.
 
 - **Risk / tier:** `read` / Auto
 - **Roles & izin:** Admin, Accountant, Viewer (modul `payment` / `view`)
@@ -979,7 +984,7 @@ Akun kas/bank yang valid = akun detail (non-grup) bernomor 1.1.x (Kas Kecil, BRI
 
 ### pay_ledger_summary
 
-**Ringkasan:** Ringkasan Transaksi Kas & Bank (jumlah transaksi, uang masuk, uang keluar, netto) untuk filter yang sama dengan pay_ledger.
+**Ringkasan:** Ringkasan Transaksi Kas & Bank (jumlah transaksi, uang masuk, uang keluar, netto) untuk filter yang sama dengan pay_ledger. Hanya pembayaran pada akun kas/bank yang ikut: uang muka dari retur atau kelebihan bayar (tercatat di akun Uang Muka) tidak dihitung sebagai uang masuk/keluar.
 
 - **Risk / tier:** `read` / Auto
 - **Roles & izin:** Admin, Accountant, Viewer (modul `payment` / `view`)
@@ -1069,7 +1074,7 @@ Akun kas/bank yang valid = akun detail (non-grup) bernomor 1.1.x (Kas Kecil, BRI
 
 ### pay_record
 
-**Ringkasan:** Mencatat transaksi kas/bank dan langsung memposting jurnal. Enam jenis (paymentType): Receive (terima dari pelanggan), Pay (bayar ke pemasok), VendorDeposit, CustomerDeposit, VendorRefund, CustomerRefund. Receive/Pay otomatis dialokasikan ke invoice terlama (atau sesuai allocations) dan boleh multi-akun lewat splits.
+**Ringkasan:** Mencatat transaksi kas/bank dan langsung memposting jurnal. Enam jenis (paymentType): Receive (terima dari pelanggan), Pay (bayar ke pemasok), VendorDeposit, CustomerDeposit, VendorRefund, CustomerRefund. Receive/Pay dialokasikan persis sesuai allocations bila dikirim (tanpa FIFO, termasuk daftar kosong); tanpa allocations otomatis ke Invoice terbuka terlama yang bertanggal sama atau sebelum tanggal pembayaran. Boleh multi-akun lewat splits.
 
 - **Risk / tier:** `critical` / Wajib-Approve
 - **Draft-capable:** tidak (efek langsung)
@@ -1086,10 +1091,11 @@ Akun kas/bank yang valid = akun detail (non-grup) bernomor 1.1.x (Kas Kecil, BRI
 | `amount` | body | `number` | ya | Jumlah Rp > 0. |
 | `paymentType` | body | enum: `Receive`, `Pay`, `VendorDeposit`, `CustomerDeposit`, `VendorRefund`, `CustomerRefund` | ya | Receive \| Pay \| VendorDeposit \| CustomerDeposit \| VendorRefund \| CustomerRefund. |
 | `accountId` | body | `uuid` | ya | Akun kas/bank (harus akun kas 1.1.x bila tanpa splits). |
-| `allocations` | body | `array<object>` | tidak | Alokasi manual ke invoice: { invoiceType (SalesInvoice\|PurchaseInvoice), invoiceId, amount }. Kosong = otomatis ke invoice terlama. |
+| `allocations` | body | `array<object>` | tidak | Receive/Pay saja: alokasi pilihan { invoiceType (SalesInvoice untuk Receive, PurchaseInvoice untuk Pay), invoiceId, amount > 0 }. Invoice milik pihak yang sama, terbuka (Submitted/PartiallyPaid/Overdue) dengan sisa > 0,01, bertanggal sama atau sebelum date, amount <= sisanya, tiap Invoice sekali, total <= amount. Dikirim (termasuk []) = hanya Invoice ini, tanpa FIFO; sisanya ke saldo awal pihak. Tidak dikirim = FIFO ke Invoice terlama (tanggal, jatuh tempo, nomor) yang bertanggal sama atau sebelum date. Sisa sesudah Invoice dan saldo awal (> Rp 0,01) ditolak, kecuali overpayment = deposit. |
 | `allocations[].invoiceType` | body | enum: `SalesInvoice`, `PurchaseInvoice` | ya |  |
 | `allocations[].invoiceId` | body | `uuid` | ya |  |
 | `allocations[].amount` | body | `number` | ya |  |
+| `overpayment` | body | enum: `reject`, `deposit` | tidak | Receive/Pay: perlakuan sisa yang tidak terserap Invoice maupun saldo awal. Kosong atau reject = ditolak 400 PAYMENT_OVERPAYMENT. deposit = sisa itu dijadikan Uang Muka pihak (Uang Muka Customer untuk Receive, Uang Muka Supplier untuk Pay) dengan nomor PAY kedua; pakai hanya bila pengguna memilih menjadikan sisa uang muka. |
 | `splits` | body | `array<object>` | tidak | Pecahan multi-akun { accountId, amount, notes }; total harus sama dengan amount. |
 | `splits[].accountId` | body | `uuid` | ya |  |
 | `splits[].amount` | body | `number` | ya |  |
@@ -1097,7 +1103,7 @@ Akun kas/bank yang valid = akun detail (non-grup) bernomor 1.1.x (Kas Kecil, BRI
 | `referenceNo` | body | `string` | tidak |  |
 | `notes` | body | `string` | tidak | Catatan bebas. |
 | `isOpeningBalance` | body | `boolean` | tidak | VendorDeposit/CustomerDeposit saja: true = saldo awal uang muka pihak per tanggal cut-over (lawan Ekuitas Saldo Awal 3.1, accountId diabaikan). date wajib sama dengan tanggal cut-over (cutoverDate di coa_get_opening). Nilai ini MENGGANTI saldo awal uang muka pihak itu yang sudah ada, bukan menambah; nilai yang sama tidak menulis apa pun. |
-| `refundSourcePaymentId` | body | `uuid` | tidak | Refund: ID pembayaran asal yang dikoreksi sebagian. Tanggal refund (date) sama dengan tanggal pembayaran asal atau sesudahnya. |
+| `refundSourcePaymentId` | body | `uuid` | tidak | VendorRefund/CustomerRefund: WAJIB, ID pembayaran asal yang dikembalikan (Receive untuk CustomerRefund, Pay untuk VendorRefund, pihak yang sama, belum dibatalkan). Tanggal refund (date) sama dengan tanggal pembayaran asal atau sesudahnya. |
 | `salesOrderId` | body | `uuid` | tidak | CustomerDeposit: tautkan uang muka ke Sales Order. |
 
 **Contoh pemanggilan**
@@ -1127,9 +1133,9 @@ Akun kas/bank yang valid = akun detail (non-grup) bernomor 1.1.x (Kas Kecil, BRI
 }
 ```
 
-**Isi hasil:** Payment yang dibuat + party + unallocatedAmount. HTTP 201.
+**Isi hasil:** Payment yang dibuat + party + openingTakenAmount (bagian Receive/Pay yang mengurangi saldo awal pihak) + unallocatedAmount (sisa yang tidak teralokasi, paling banyak Rp 0,01 karena sisa lebih besar ditolak) + depositCredit ({ id, paymentNumber, amount } uang muka dari sisa bila overpayment = deposit, selain itu null). HTTP 201.
 
-**Efek pembukuan/stok:** Receive: DR Kas/Bank (per split) / CR Piutang Usaha (1.2.1), outstanding SI turun. Pay: DR Hutang Usaha (2.1.1) / CR Kas/Bank (per split), outstanding PI turun. VendorDeposit: DR Uang Muka Supplier (1.3) / CR Kas-Bank. CustomerDeposit: DR Kas-Bank / CR Uang Muka Customer (2.1.2). isOpeningBalance (uang muka saldo awal): satu jurnal JV- bersumber OPENING berkunci per pihak (OPENING:PARTY:<id>:VDEP|CDEP) bertanggal cut-over, VendorDeposit DR Uang Muka Supplier / CR Ekuitas Saldo Awal 3.1, CustomerDeposit DR 3.1 / CR Uang Muka Customer, dengan Payment uang muka baru; uang muka saldo awal pihak itu yang lama (berkunci, atau dari layar uang muka/impor lama) dibatalkan dulu (Payment Cancelled + jurnal void, bukan dihapus). VendorRefund: DR Bank / CR Hutang Usaha. CustomerRefund: DR Piutang Usaha / CR Bank; dengan refundSourcePaymentId (disimpan sebagai pembayaran asal refund) Invoice pembayaran asal dibuka kembali (Invoice dulu, lalu saldo awal yang diambilnya dipulihkan) lewat baris alokasi bernilai negatif milik refund bertanggal refund; alokasi pembayaran asal tidak diubah, dan batasnya = alokasi aktif pembayaran asal dikurangi refund sebelumnya. Sisa Receive/Pay yang tidak teralokasi ke Invoice mengurangi saldo awal pihak di sisi pembayaran saja (Receive: saldo awal piutang, Pay: saldo awal hutang; mitra Both tidak pernah memotong sisi lain), dicatat sebagai alokasi OpeningReceivable/OpeningPayable/OpeningUnassigned (invoiceId = id pihak); sisanya dicatat sebagai kelebihan bayar.
+**Efek pembukuan/stok:** Receive: DR Kas/Bank (per split) / CR Piutang Usaha (1.2.1), outstanding SI turun. Pay: DR Hutang Usaha (2.1.1) / CR Kas/Bank (per split), outstanding PI turun. VendorDeposit: DR Uang Muka Supplier (1.3) / CR Kas-Bank. CustomerDeposit: DR Kas-Bank / CR Uang Muka Customer (2.1.2). isOpeningBalance (uang muka saldo awal): satu jurnal JV- bersumber OPENING berkunci per pihak (OPENING:PARTY:<id>:VDEP|CDEP) bertanggal cut-over, VendorDeposit DR Uang Muka Supplier / CR Ekuitas Saldo Awal 3.1, CustomerDeposit DR 3.1 / CR Uang Muka Customer, dengan Payment uang muka baru; uang muka saldo awal pihak itu yang lama (berkunci, atau dari layar uang muka/impor lama) dibatalkan dulu (Payment Cancelled + jurnal void, bukan dihapus). VendorRefund: DR Bank / CR Hutang Usaha. CustomerRefund: DR Piutang Usaha / CR Bank. Keduanya wajib refundSourcePaymentId (disimpan sebagai pembayaran asal refund). Urutan pengembalian: dulu sisa pembayaran asal yang tidak teralokasi (amount dikurangi alokasi aktif termasuk saldo awal, uang muka dari kelebihan bayarnya, dan bagian tak teralokasi refund sebelumnya; kelebihan bayar lama sebelum aturan PAYMENT_OVERPAYMENT) tanpa membuka Invoice, lalu Invoice pembayaran asal dibuka kembali lewat baris alokasi bernilai negatif milik refund bertanggal refund, lalu saldo awal yang diambilnya dipulihkan (baris Opening* negatif); alokasi pembayaran asal tidak diubah. Batas refund = sisa tak teralokasi + alokasi aktif pembayaran asal dikurangi refund sebelumnya. Refund bisa dibatalkan lewat pay_cancel. Sisa Receive/Pay yang tidak teralokasi ke Invoice mengurangi saldo awal pihak di sisi pembayaran saja (Receive: saldo awal piutang, Pay: saldo awal hutang; mitra Both tidak pernah memotong sisi lain), dicatat sebagai alokasi OpeningReceivable/OpeningPayable/OpeningUnassigned (invoiceId = id pihak); sisa yang masih ada sesudah itu (> Rp 0,01) ditolak PAYMENT_OVERPAYMENT dan tidak ada yang diposting, kecuali overpayment = deposit: sisa itu masuk jurnal yang sama sebagai CR Uang Muka Customer (Receive: DR Kas / CR Piutang sebesar yang teralokasi + saldo awal / CR Uang Muka Customer sisa) atau DR Uang Muka Supplier (Pay: DR Hutang teralokasi + saldo awal + DR Uang Muka Supplier sisa / CR Kas), ber-partyId, dan dicatat sebagai Payment CustomerDeposit/VendorDeposit bernomor PAY kedua tanpa jurnal sendiri (pembayaran asal disimpan sebagai sumbernya), saldo uang muka pihak naik. Uang muka itu bisa dipakai di Invoice atau di-refund lewat menu Uang Muka, dan dilepas saat pembayaran asal dibatalkan.
 
 **Teks konfirmasi:** Catat {paymentType} Rp {amount} untuk pihak {partyId} tanggal {date} lewat akun {accountId}. Jurnal akan diposting. Setujui?
 
@@ -1144,14 +1150,26 @@ Akun kas/bank yang valid = akun detail (non-grup) bernomor 1.1.x (Kas Kecil, BRI
 - 400: Total split tidak sama dengan jumlah pembayaran
 - 400: Akun yang dipilih bukan akun kas/bank
 - 400: Uang muka hanya dapat dibuat untuk Supplier
-- 400: Nilai refund melebihi alokasi pembayaran asal
+- 400 REFUND_SOURCE_REQUIRED: VendorRefund/CustomerRefund tanpa refundSourcePaymentId; cari pembayaran asalnya dulu (pay_list / pay_ledger)
+- 400 REFUND_EXCEEDS_SOURCE: nilai refund melebihi yang masih bisa direfund dari pembayaran asal (sisa tak teralokasi + Invoice + saldo awal yang masih diselesaikannya); pesan menyebut batasnya, jangan diulang dengan nilai yang sama
+- 400: pembayaran asal tidak ditemukan, beda pihak, bukan Receive/Pay yang sesuai, atau sudah dibatalkan
 - 400 REFUND_BEFORE_SOURCE: tanggal refund sebelum tanggal pembayaran asal; pakai tanggal pembayaran asal atau sesudahnya, jangan diulang dengan tanggal yang sama
+- 400 PAYMENT_ALLOCATION_NOT_ALLOWED: allocations dikirim untuk jenis selain Receive/Pay
+- 400 PAYMENT_ALLOCATION_INVALID: invoiceType tidak sesuai sisi pembayaran (Receive = SalesInvoice, Pay = PurchaseInvoice) atau amount alokasi <= 0
+- 400 PAYMENT_ALLOCATION_DUPLICATE: Invoice yang sama muncul lebih dari sekali di allocations
+- 400 PAYMENT_ALLOCATION_EXCEEDS_AMOUNT: total allocations melebihi amount
+- 400 PAYMENT_ALLOCATION_INVOICE_NOT_FOUND: invoiceId di allocations tidak ada
+- 400 PAYMENT_ALLOCATION_PARTY_MISMATCH: Invoice di allocations milik Customer/Supplier lain
+- 400 PAYMENT_ALLOCATION_INVOICE_NOT_OPEN: Invoice di allocations berstatus Draft/Paid/Cancelled atau sisanya 0; ambil daftar Invoice terbuka dulu
+- 400 PAYMENT_ALLOCATION_AFTER_PAYMENT: Invoice di allocations bertanggal sesudah date
+- 400 PAYMENT_ALLOCATION_EXCEEDS_OUTSTANDING: amount alokasi melebihi sisa Invoice itu
+- 400 PAYMENT_OVERPAYMENT: Receive/Pay menyisakan jumlah yang tidak terserap Invoice (dipilih atau FIFO, hanya yang bertanggal sama atau sebelum date) maupun saldo awal pihak, dan overpayment bukan deposit; pesan menyebut sisanya. Kurangi amount, pilih Invoice lain, atau kirim overpayment = deposit bila pengguna memilih menjadikan sisanya uang muka; jangan diulang dengan nilai yang sama
 - 400 OPENING_DATE_MISMATCH: isOpeningBalance dengan date selain tanggal cut-over saldo awal
 - 400 OPENING_IN_USE: uang muka saldo awal yang lama sudah dipakai di Invoice, di-refund, atau berasal dari retur; tidak bisa diganti
 - 400 OPENING_LEGACY_REVIEW: pihak masih punya jurnal saldo awal uang muka lama tanpa kunci yang bukan milik Payment; akuntan menjalankan audit saldo awal dulu
 - 400 PERIOD_CLOSED: uang muka saldo awal yang lama ada di tahun buku tertutup
 - 400 PERIOD_LOCKED: tanggal dokumen pada atau sebelum tanggal kunci periode bulanan (period_lock_get); minta pemegang hak period.lock memundurkan kunci
-- 400 INVOICE_OUTSTANDING_RANGE: sisa tagihan Invoice penjualan akan keluar dari rentang 0 sampai grand total, atau Invoice berstatus Draft/Cancelled. Tanda data lama rusak; jangan diulang, minta akuntan memeriksa Invoice itu (laporan skrip e4-sales-invoice-audit)
+- 400 INVOICE_OUTSTANDING_RANGE: sisa tagihan Invoice penjualan atau sisa hutang Invoice pembelian akan keluar dari rentang 0 sampai grand total, atau Invoice berstatus Draft/Cancelled. Tanda data lama rusak; jangan diulang, minta akuntan memeriksa Invoice itu (laporan skrip e4-sales-invoice-audit)
 - 400 PARTY_TYPE_MISMATCH: mitra tidak punya sisi pembayaran ini (Receive, CustomerDeposit, CustomerRefund = sisi Piutang: Customer/Both; Pay, VendorDeposit, VendorRefund = sisi Hutang: Supplier/Both)
 
 **Tool terkait:** [`pi_list`](pembelian.md#pi_list), [`vdep_apply`](pembelian.md#vdep_apply), [`pay_cancel`](#pay_cancel), [`pay_ledger`](#pay_ledger)

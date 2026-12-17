@@ -242,7 +242,7 @@ d('party opening balance (2156)', () => {
       await setParty(tx, c.id, 'AR', 50 * JT);
       // No Invoice: the whole payment is a remainder, which takes the receivable opening (PR-5.13).
       const paid = await submitPaymentInTx(tx, { date: `${Y}-02-01`, partyId: c.id, paymentType: 'Receive', accountId: cashAccountId, amount: 10 * JT }, actor.userId);
-      expect(paid.unallocatedAmount).toBe(10 * JT);
+      expect([paid.openingTakenAmount, paid.unallocatedAmount]).toEqual([10 * JT, 0]);
       const cols = await columns(tx, c.id);
       expect([cols.openingReceivable.toFixed(2), cols.openingOutstanding.toFixed(2)]).toEqual(['40000000.00', '40000000.00']);
       await expect(setParty(tx, c.id, 'AR', 60 * JT)).rejects.toMatchObject({ code: OPENING_IN_USE });

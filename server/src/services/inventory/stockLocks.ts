@@ -29,7 +29,8 @@
  *      items of an edit, both warehouses of a transfer);
  *   3. payment, stock movement and journal numbers (generateDocumentNumber 'PAY' / 'SM' / 'JV' /
  *      'ARJ'); an overpayment credit takes its second PAY number here;
- *   4. the other account rows that posting a journal locks (postJournal, updateAccountBalance).
+ *   4. the other account rows that posting a journal locks, in account id order (postJournal,
+ *      applyAccountImpacts, voidJournalInTx); an account row already locked in step 1 (AR) is skipped.
  * The fiscal-year share lock of the period guards may come before step 1 or 2: it only conflicts
  * with a year close, which takes no stock lock. No path may lock AR while it holds item rows unless
  * it locked AR first. Delivery notes are documents of the invoice that bills them (sales invoice
@@ -43,23 +44,44 @@
  *   1a -> 1b -> 1c -> 1e -> 2; purchase return cancel 0 (its credit payment) -> 1a -> claim -> 1b ->
  *   1c -> 2; PO cancel / close / edit 1d. The PI number is still taken after lockInventoryRows (only
  *   PI submit takes that series, so there is no cycle).
- * - Pay: its Supplier's open PIs (1a, id order) -> PAY number -> journal (AP) (services/paymentSubmit.ts),
- *   so a purchase return that holds its PI and then takes a PAY number for a Supplier credit, or
- *   posts to AP, waits for it instead of deadlocking.
- * - Receive: not yet (PR-8.P3a): the AR row is locked by its journal, then the invoices without
- *   ORDER BY; target AR -> SI in id order -> PAY number (+ credit PAY) -> journal -> allocations.
- * - Receive / Pay cancel: not yet (PR-8.P3b, PR-8.P4): invoices before AR (routes/payments.ts);
- *   target the payment and its credit (0) -> AR -> SI in id order, or PI in id order (1a) -> void.
- * - Payment refund: not yet (PR-8.P5): the vendor refund still updates AP before the PIs it reopens;
- *   target source payment (0) -> AR + SI in id order, or PI in id order -> number -> accounts.
- * - Deposit apply / offset: not yet (Supplier PR-8.D1a / PR-8.D2, Customer PR-8.D1b / PR-8.D2): the
- *   Customer side takes the Payment -> invoices -> AR, the Supplier offset locks open PIs without
- *   ORDER BY; target deposit (0) -> AR -> SI in id order, or PI in id order (1a) -> number -> accounts,
+ * - Pay: its Supplier's open PIs (1a, id order) -> PAY number (+ the PAY number of an overpayment
+ *   credit) -> journal (cash, AP, VENDOR_DEPOSIT in id order) -> allocations and the party opening -> the credit,
+ *   created, not locked (services/paymentSubmit.ts, PR-8.P4), so a purchase return that holds its PI
+ *   and then takes a PAY number for a Supplier credit, or posts to AP, waits for it instead of
+ *   deadlocking.
+ * - Receive: AR -> the chosen sales invoices (or, without a choice, every open invoice of the
+ *   Customer) in id order -> allocation plan -> PAY number (+ the PAY number of an overpayment
+ *   credit, PR-8.P4) -> journal (cash, CUSTOMER_DEPOSIT in id order) -> allocations -> the credit,
+ *   created, not locked (services/paymentSubmit.ts lockAndPlanAllocation).
+ * - Receive / Pay cancel: the payment's cancel claim (0) -> its overpayment credits (0, children, id
+ *   order: lockPaymentCreditsInTx, PR-8.P4) -> AR -> the sales invoices it settles in id order, or
+ *   the purchase invoices it settles in id order (1a) -> journal void (accounts) -> allocation
+ *   reversal and the party opening -> credit release (party) (routes/payments.ts,
+ *   services/paymentAllocation.ts lockPaymentReversalInTx, PR-8.P3b).
+ * - Customer / Vendor refund: source payment (0) -> AR -> the sales invoices the source still
+ *   settles, in id order, or the purchase invoices it still settles in id order (1a) -> PAY number ->
+ *   journal (accounts) -> reopened invoices and the party opening (services/paymentRefund.ts
+ *   lockRefundSourceInTx, PR-8.P3a customer, PR-8.P5 vendor), so it cannot cycle with a Receive / Pay
+ *   on AR or the PIs and the PAY number of the month.
+ * - Refund cancel: source payment (0, the parent) -> the refund's cancel claim (0, the child) -> AR ->
+ *   the sales invoices it reopened in id order, or those purchase invoices in id order (1a) ->
+ *   journal void (accounts) -> invoices settled again -> the party opening taken again
+ *   (routes/payments.ts, services/paymentRefund.ts cancelPaymentRefundInTx, PR-8.P5).
+ * - Customer deposit offset (refund with offset): deposit (0) -> AR -> every open invoice of the
+ *   Customer in id order -> JV numbers -> accounts (routes/customerDeposits.ts, PR-8.P3b, so it cannot
+ *   cycle with a Receive or its cancel); the date bound of the FIFO joins with PR-8.D2.
+ * - Deposit apply / offset: Customer apply deposit (0) -> AR -> SI -> JV number -> accounts
+ *   (routes/customerDeposits.ts, PR-8.P4; moved to depositSettlement by PR-8.D1b); Supplier apply
+ *   deposit (0) -> PI -> accounts, the Supplier offset locking open PIs in id order (PR-8.P4); not yet
+ *   the date bound (PR-8.D1a / PR-8.D2); target deposit (0) -> AR -> SI in id order, or PI in id order (1a) -> number -> accounts,
  *   a FIFO offset locking every open invoice of the party dated on or before the offset first.
- * - Deposit apply / offset cancel: not yet (PR-8.D1a, PR-8.D1b): the application row, then its
- *   journal void (deposit and AR/AP accounts), then the invoice; target deposit (0) -> AR -> SI, or
+ * - Deposit apply / offset cancel: Customer deposit (0) -> AR -> SI -> application row and claim ->
+ *   journal void (routes/customerDeposits.ts, PR-8.P4, so it cannot cycle with a Receive in deposit
+ *   mode); Supplier not yet (PR-8.D1a): the application row, then its journal void, then the
+ *   invoice; target deposit (0) -> AR -> SI, or
  *   PI (1a) -> application claim -> journal void.
- * - Deposit refund and its cancel: not yet (PR-8.D3a, refund as a Payment); target deposit (0) ->
+ * - Deposit refund and its cancel: deposit (0) -> JV number -> accounts (PR-8.P4); not yet as a
+ *   Payment (PR-8.D3a); target deposit (0) ->
  *   [cancel: the refund Payment (0, child)] -> number -> accounts.
  * - Sales return submit: AR -> SI -> items -> numbers -> accounts; the money received on the invoice
  *   (allocations, Uang Muka applications) is read after AR -> SI (services/salesReturnPlan.ts, PR-8.R2);

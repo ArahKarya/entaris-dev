@@ -6,7 +6,7 @@
 // writers out. Overdue is never written: due dates are read from dueDate.
 
 import Decimal from 'decimal.js';
-import type { InvoiceStatus, Prisma } from '@prisma/client';
+import { Prisma, type InvoiceStatus } from '@prisma/client';
 import { BusinessError } from '../utils/errors';
 import { systemAccounts } from './systemAccounts';
 
@@ -32,16 +32,27 @@ export function deriveSalesInvoiceStatus(outstanding: Decimal.Value, grandTotal:
   return 'PartiallyPaid';
 }
 
+/** The sales invoices to lock after AR: one or more by id, or every open invoice of a Customer. */
+export type SalesInvoiceLockTarget = string | readonly string[] | { openOfPartyId: string };
+
 /**
  * Lock order for writers that move both the AR account balance and a sales invoice: the AR account
- * row first, then the invoice row. Payment submit, refund, return cancel and deposit-apply cancel
- * already update AR before they touch the invoice; a writer that locked the invoice first could
- * deadlock against them (40P01, nothing retries it).
+ * row first, then the invoice rows in id order (services/inventory/stockLocks.ts step 1). Payment
+ * submit, refund, return cancel and deposit-apply cancel already update AR before they touch the
+ * invoice; a writer that locked the invoice first could deadlock against them (40P01, nothing
+ * retries it). `{ openOfPartyId }` locks the Customer's Submitted / PartiallyPaid / Overdue
+ * invoices, what a Receive without chosen invoices may settle.
  */
-export async function lockArThenSalesInvoiceInTx(tx: Tx, invoiceId: string): Promise<void> {
+export async function lockArThenSalesInvoiceInTx(tx: Tx, target: SalesInvoiceLockTarget): Promise<void> {
   const ar = await systemAccounts.getAccount('AR');
   await tx.$queryRaw`SELECT id FROM accounts WHERE id = ${ar.id} FOR UPDATE`;
-  await tx.$queryRaw`SELECT id FROM sales_invoices WHERE id = ${invoiceId} FOR UPDATE`;
+  if (typeof target === 'object' && 'openOfPartyId' in target) {
+    await tx.$queryRaw`SELECT id FROM sales_invoices WHERE party_id = ${target.openOfPartyId} AND status IN ('Submitted', 'PartiallyPaid', 'Overdue') ORDER BY id FOR UPDATE`;
+    return;
+  }
+  const ids = typeof target === 'string' ? [target] : [...target];
+  if (ids.length === 0) return;
+  await tx.$queryRaw`SELECT id FROM sales_invoices WHERE id IN (${Prisma.join(ids)}) ORDER BY id FOR UPDATE`;
 }
 
 /**

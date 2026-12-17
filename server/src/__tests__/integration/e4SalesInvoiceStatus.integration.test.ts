@@ -29,6 +29,7 @@ import { submitSalesInvoiceInTx } from '../../services/salesInvoiceSubmit';
 import { submitSalesReturnInTx } from '../../services/salesReturnSubmit';
 import { cancelSalesReturnInTx } from '../../services/salesReturnCancel';
 import { submitPaymentInTx } from '../../services/paymentSubmit';
+import { setOpeningBalanceInTx } from '../../services/ledger/openingBalance';
 import { INVOICE_OUTSTANDING_RANGE, setSalesInvoiceOutstandingInTx } from '../../services/salesInvoiceStatus';
 import { BusinessError } from '../../utils/errors';
 import { businessDayOf } from '../../utils/businessDate';
@@ -169,9 +170,11 @@ d('sales invoice status follows the outstanding (E4-R1)', () => {
       await returnQty(tx, si.id, 1);
       expect(await inv(tx, si.id)).toEqual({ status: 'Paid', outstanding: 0 });
 
-      const { unallocatedAmount } = await receive(tx, c, 1 * JT);
+      // A receivable opening takes the Receive: a remainder nothing takes is refused (PR-8.P3b).
+      await setOpeningBalanceInTx(tx, { target: { kind: 'PARTY', partyId: c, subledger: 'AR' }, amount: String(1 * JT), userId: actor.userId });
+      const { openingTakenAmount, unallocatedAmount } = await receive(tx, c, 1 * JT);
       expect(await allocationsTo(tx, si.id)).toEqual([]);
-      expect(unallocatedAmount).toBe(1 * JT);
+      expect([openingTakenAmount, unallocatedAmount]).toEqual([1 * JT, 0]);
     });
   });
 

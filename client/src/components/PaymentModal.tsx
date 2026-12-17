@@ -18,6 +18,9 @@ import { ErrorAlert, Callout } from './purchase-cash/ErrorAlert';
 import AttachmentUpload from './AttachmentUpload';
 import AttachmentPreview from './AttachmentPreview';
 import { todayLocal } from '@/lib/date';
+import { refundErrorMessage } from '@/lib/refundErrors';
+import { RefundLimit } from './payments/RefundLimit';
+import { useRefundable } from '@/hooks/useRefundable';
 
 type PaymentType = 'Receive' | 'Pay' | 'VendorRefund' | 'CustomerRefund';
 
@@ -138,6 +141,8 @@ const PaymentModal: React.FC<PaymentModalProps> = ({ isOpen, onClose, defaultTyp
 
   const selectedSource = sourcePayments?.find((p: any) => p.id === refundSourcePaymentId);
   const isDepositRefund = selectedSource?.kind === 'deposit';
+  // A refund of a Receive / Pay gives back at most what its source still holds (PR-8.P5b).
+  const refundable = useRefundable(refundSourcePaymentId, isOpen && isRefund && selectedSource?.kind === 'direct');
 
   // Open invoices for selected party (for display only — server auto-allocates)
   const { data: openInvoices } = useQuery({
@@ -197,7 +202,7 @@ const PaymentModal: React.FC<PaymentModalProps> = ({ isOpen, onClose, defaultTyp
       // attach to) — guarded below.
       setSavedId(res.data?.id || res.data?.payment?.id || res.data?.cashJournalId || 'success');
     },
-    onError: (err: any) => setError(err.response?.data?.error || t('paymentModal.saveFailed')),
+    onError: (err: unknown) => setError(refundErrorMessage(err, t('paymentModal.saveFailed'))),
   });
 
   const numAmount = Number(amount) || 0;
@@ -211,9 +216,13 @@ const PaymentModal: React.FC<PaymentModalProps> = ({ isOpen, onClose, defaultTyp
       Math.abs(splitsRemaining) < 0.01
     : true;
 
+  // Whole cents, no tolerance: the server refuses a cent above the limit.
+  const refundExceedsLimit = !!refundable && Math.round(numAmount * 100) > Math.round(Number(refundable.total) * 100);
+
   const canSubmit =
     partyId &&
     numAmount > 0 &&
+    (!isRefund || (!!refundSourcePaymentId && !refundExceedsLimit)) &&
     !mutation.isPending &&
     (splitMode ? splitsValid : !!accountId);
 
@@ -264,7 +273,7 @@ const PaymentModal: React.FC<PaymentModalProps> = ({ isOpen, onClose, defaultTyp
         notes: sp.notes || null,
       }));
     }
-    if (isRefund && refundSourcePaymentId) {
+    if (isRefund) {
       payload.refundSourcePaymentId = refundSourcePaymentId;
     }
     mutation.mutate(payload);
@@ -346,7 +355,8 @@ const PaymentModal: React.FC<PaymentModalProps> = ({ isOpen, onClose, defaultTyp
 
       {isRefund && partyId && (
         <Field
-          label={isDepositRefund ? t('paymentModal.source.labelDeposit') : t('paymentModal.source.labelOptional')}
+          label={isDepositRefund ? t('paymentModal.source.labelDeposit') : t('paymentModal.source.label')}
+          required
           hint={
             isDepositRefund ? (
               <>
@@ -367,8 +377,7 @@ const PaymentModal: React.FC<PaymentModalProps> = ({ isOpen, onClose, defaultTyp
           <OptionPicker
             value={refundSourcePaymentId}
             onChange={setRefundSourcePaymentId}
-            placeholder={t('paymentModal.source.none')}
-            emptyLabel={t('paymentModal.source.none')}
+            placeholder={t('paymentModal.source.choose')}
             searchable={false}
             options={(sourcePayments ?? []).map((p: any) => ({
               value: p.id,
@@ -384,6 +393,7 @@ const PaymentModal: React.FC<PaymentModalProps> = ({ isOpen, onClose, defaultTyp
           />
         </Field>
       )}
+      {isRefund && partyId && refundable && <RefundLimit refundable={refundable} />}
 
       <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
         <Field label={t('paymentModal.date')}>
@@ -462,7 +472,12 @@ const PaymentModal: React.FC<PaymentModalProps> = ({ isOpen, onClose, defaultTyp
         </div>
       )}
 
-      <Field label={t('paymentModal.amount')}>
+      <Field
+        label={t('paymentModal.amount')}
+        error={refundExceedsLimit && refundable
+          ? t('refundLimit.exceeds', { limit: formatRupiah(Number(refundable.total)) })
+          : undefined}
+      >
         <NumberInput
           value={amount}
           onChange={(e) => setAmount(e.target.value === '' ? '' : Number(e.target.value))}

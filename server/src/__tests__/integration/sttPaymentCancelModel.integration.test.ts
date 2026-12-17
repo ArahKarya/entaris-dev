@@ -30,6 +30,7 @@ import { GR_LINE_INVOICED } from '../../services/goodsReceiptCancel';
 import { submitPurchaseInvoiceInTx } from '../../services/purchaseInvoiceSubmit';
 import { cancelPurchaseInvoiceInTx } from '../../services/invoiceCancellation';
 import { submitPaymentInTx } from '../../services/paymentSubmit';
+import { setOpeningBalanceInTx } from '../../services/ledger/openingBalance';
 import { systemAccounts } from '../../services/systemAccounts';
 import { invalidatePermissionCache } from '../../services/permissionService';
 import { cancelJournalsInTx, JOURNAL_ALREADY_REVERSED } from '../../services/ledger/cancelJournals';
@@ -277,6 +278,8 @@ d('payment cancel reverses its journal lines', () => {
       const cash = await cashAccount(tx);
       const newAr = await assetAccount(tx, 'Piutang baru uji');
       const arAccountId = (await systemAccounts.getAccount('AR')).id;
+      // The Receive settles a 10 jt receivable opening: a remainder nothing takes is refused (PR-8.P3b).
+      await setOpeningBalanceInTx(tx, { target: { kind: 'PARTY', partyId: customer.id, subledger: 'AR' }, amount: '10000000', userId: actor.userId });
       const ids = [cash.id, newAr.id, arAccountId];
       const before = await balances(tx, ids);
 

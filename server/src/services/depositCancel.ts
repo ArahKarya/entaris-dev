@@ -3,14 +3,15 @@
 // service (services/ledger/openingBalance.ts) replaces an opening deposit through the same steps.
 // The full deposit settlement (cancel and refund, E5-R6) builds on this module, not beside it.
 import type { Prisma } from '@prisma/client';
-import { updateAccountBalance } from '../utils/accountBalance';
+import { applyAccountImpacts } from '../utils/accountBalance';
 import { BusinessError } from '../utils/errors';
 import { voidJournalInTx } from '../utils/journalCancel';
 import { claimCancel, type CancelTrail } from '../utils/cancelClaim';
 import { assertPeriodOpen, type PeriodGuardOptions } from '../utils/periodGuard';
 import { systemAccounts } from './systemAccounts';
 import {
-  assertDepositNotFromPurchaseReturn, assertDepositNotFromSalesReturn, assertDepositNotRefunded, findUnlinkedDepositJournal,
+  assertDepositNotFromPayment, assertDepositNotFromPurchaseReturn, assertDepositNotFromSalesReturn, assertDepositNotRefunded,
+  findUnlinkedDepositJournal,
 } from './depositCancelGuard';
 
 type Tx = Prisma.TransactionClient;
@@ -37,7 +38,8 @@ export interface CancelledDeposit {
 
 /**
  * Cancels the deposit payment `depositId` in the caller's transaction: row lock, claim, refuse when it
- * is applied to an invoice, refunded or created by a sales return (customer) or a purchase return (supplier credit), period check, void its
+ * is applied to an invoice, refunded, created by a sales return (customer) or a purchase return (supplier credit), or the
+ * credit of an overpaid Receive / Pay, period check, void its
  * journal in place (or reverse the balances of a legacy deposit without a journal), and lower the
  * party's deposit balance by its amount.
  */
@@ -72,6 +74,7 @@ export async function cancelDepositPaymentInTx(
   assertDepositNotRefunded(deposit);
   if (side === 'CUSTOMER') await assertDepositNotFromSalesReturn(tx, deposit.id);
   else await assertDepositNotFromPurchaseReturn(tx, deposit.id);
+  await assertDepositNotFromPayment(tx, deposit.id);
 
   // The journal's year when there is one; legacy deposits without a journal use their own.
   await assertPeriodOpen(
@@ -95,15 +98,13 @@ export async function cancelDepositPaymentInTx(
     // Never add a [BATAL] reversal JV: there is no original to pair it with.
     const depositAccount = await systemAccounts.getAccount(cfg.role);
     const openingEquityAccount = await systemAccounts.getAccount('OPENING_EQUITY');
-    if (side === 'CUSTOMER') {
-      // Reverse: DR Customer Deposit / CR Ekuitas Saldo Awal
-      await updateAccountBalance(tx, depositAccount.id, depositAmount, 0);
-      await updateAccountBalance(tx, openingEquityAccount.id, 0, depositAmount);
-    } else {
-      // Reverse: CR Vendor Deposit / DR Ekuitas Saldo Awal
-      await updateAccountBalance(tx, depositAccount.id, 0, depositAmount);
-      await updateAccountBalance(tx, openingEquityAccount.id, depositAmount, 0);
-    }
+    // Customer: DR Customer Deposit / CR Ekuitas Saldo Awal; Supplier: CR Vendor Deposit / DR Ekuitas
+    // Saldo Awal. In account id order, like the journal void above.
+    const depositDebit = side === 'CUSTOMER' ? depositAmount : 0;
+    await applyAccountImpacts(tx, [
+      { accountId: depositAccount.id, debit: depositDebit, credit: depositAmount - depositDebit },
+      { accountId: openingEquityAccount.id, debit: depositAmount - depositDebit, credit: depositDebit },
+    ]);
   }
 
   // Restore party deposit balance

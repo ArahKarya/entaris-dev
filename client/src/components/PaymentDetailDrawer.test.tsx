@@ -1,11 +1,16 @@
 import { describe, it, expect, vi } from 'vitest';
-import { render, screen } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 
-const { get } = vi.hoisted(() => ({ get: vi.fn() }));
-vi.mock('@/lib/api', () => ({ default: { get, post: vi.fn(), delete: vi.fn() } }));
+const { get, post, toastError } = vi.hoisted(() => ({ get: vi.fn(), post: vi.fn(), toastError: vi.fn() }));
+vi.mock('@/lib/api', () => ({ default: { get, post, delete: vi.fn() } }));
+vi.mock('@/lib/permissions', () => ({ can: () => true, cap: () => true }));
+vi.mock('sonner', () => ({ toast: { success: vi.fn(), error: toastError, info: vi.fn() } }));
 
+import i18n from '@/i18n';
 import PaymentDetailDrawer from './PaymentDetailDrawer';
+
+const tf = i18n.getFixedT(null, 'finance') as unknown as (key: string, opts?: Record<string, unknown>) => string;
 
 const payment = {
   id: 'pay-1',
@@ -63,5 +68,43 @@ describe('PaymentDetailDrawer payment type', () => {
   it('shows a Supplier deposit refund as money in', async () => {
     const amount = await renderType('VendorDepositRefund', /^(Refund Uang Muka Supplier|Supplier deposit refund)$/);
     expect(amount.className).toContain('text-success-text');
+  });
+});
+
+describe('PaymentDetailDrawer refund cancel (PR-8.P5b)', () => {
+  const refund = {
+    ...payment, id: 'ref-1', paymentNumber: 'PAY-209704-0001', paymentType: 'CustomerRefund', sourcePaymentId: 'pay-1',
+    allocations: [{ id: 'al-3', invoiceType: 'SalesInvoice', invoiceId: 'si-1', invoiceNumber: 'SI-209701-0001', allocatedAmount: '-3000000.00' }],
+  };
+  const renderDrawer = (data: Record<string, unknown>) => {
+    get.mockImplementation(async (url: string) => ({ data: url.startsWith('/attachments') ? [] : data }));
+    const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    render(
+      <QueryClientProvider client={qc}>
+        <PaymentDetailDrawer paymentId={String(data.id)} onClose={vi.fn()} />
+      </QueryClientProvider>,
+    );
+  };
+
+  it('cancels a sourced refund after confirmation', async () => {
+    post.mockResolvedValueOnce({ data: { id: 'ref-1', status: 'Cancelled' } });
+    renderDrawer(refund);
+    fireEvent.click(await screen.findByRole('button', { name: tf('paymentDetailDrawer.cancelRefund.button') }));
+    fireEvent.click(await screen.findByRole('button', { name: tf('paymentDetailDrawer.cancelRefund.confirm') }));
+    await waitFor(() => expect(post).toHaveBeenCalledWith('/payments/ref-1/cancel'));
+  });
+
+  it('explains a refund cancel refused because its invoice was settled again', async () => {
+    post.mockRejectedValueOnce({ response: { status: 400, data: { error: 'server text', code: 'REFUND_INVOICE_RESETTLED' } } });
+    renderDrawer(refund);
+    fireEvent.click(await screen.findByRole('button', { name: tf('paymentDetailDrawer.cancelRefund.button') }));
+    fireEvent.click(await screen.findByRole('button', { name: tf('paymentDetailDrawer.cancelRefund.confirm') }));
+    await waitFor(() => expect(toastError).toHaveBeenCalledWith(tf('refundErrors.invoiceResettled')));
+  });
+
+  it('offers no cancel for a Receive or a refund without a source', async () => {
+    renderDrawer({ ...refund, sourcePaymentId: null });
+    await screen.findByText('PAY-209704-0001');
+    expect(screen.queryByRole('button', { name: tf('paymentDetailDrawer.cancelRefund.button') })).toBeNull();
   });
 });

@@ -3,7 +3,7 @@ import { Prisma } from '@prisma/client';
 import Decimal from 'decimal.js';
 import { prisma } from '../lib/prisma';
 import { AuthRequest, requireCap } from '../middleware/auth';
-import { updateAccountBalance, recalcPartyOutstanding } from '../utils/accountBalance';
+import { applyAccountImpacts, recalcPartyOutstanding } from '../utils/accountBalance';
 import { generateDocumentNumber } from '../utils/documentNumber';
 import { getOpenFiscalYear } from '../utils/fiscalYear';
 import { validateBody } from '../utils/validate';
@@ -280,8 +280,11 @@ router.post('/apply', async (req: AuthRequest, res) => {
         ],
       });
 
-      await updateAccountBalance(tx, apAccount.id, applyAmountNum, 0);
-      await updateAccountBalance(tx, depositAccount.id, 0, applyAmountNum);
+      // Id order, like a Pay that posts AP and the deposit account (plan step 8 §2.2 step 4).
+      await applyAccountImpacts(tx, [
+        { accountId: apAccount.id, debit: applyAmountNum, credit: 0 },
+        { accountId: depositAccount.id, debit: 0, credit: applyAmountNum },
+      ]);
 
       // Update invoice outstanding
       const newOutstanding = invoiceOutstanding.minus(applyAmount);
@@ -425,7 +428,7 @@ router.post('/:id/refund', async (req: AuthRequest, res) => {
 
       // Offset against payables (FIFO, oldest first).
       if (offsetReq.gt(0)) {
-        await tx.$queryRaw`SELECT id FROM purchase_invoices WHERE party_id = ${deposit.partyId} AND status IN ('Submitted','PartiallyPaid','Overdue') FOR UPDATE`;
+        await tx.$queryRaw`SELECT id FROM purchase_invoices WHERE party_id = ${deposit.partyId} AND status IN ('Submitted','PartiallyPaid','Overdue') ORDER BY id FOR UPDATE`;
 
         const invoices = await tx.purchaseInvoice.findMany({
           where: {
@@ -470,8 +473,10 @@ router.post('/:id/refund', async (req: AuthRequest, res) => {
             ],
           });
 
-          await updateAccountBalance(tx, apAccount.id, applyNum, 0);
-          await updateAccountBalance(tx, depositAccount.id, 0, applyNum);
+          await applyAccountImpacts(tx, [
+            { accountId: apAccount.id, debit: applyNum, credit: 0 },
+            { accountId: depositAccount.id, debit: 0, credit: applyNum },
+          ]);
 
           const newOut = invOut.minus(apply);
           await tx.purchaseInvoice.update({
@@ -546,8 +551,10 @@ router.post('/:id/refund', async (req: AuthRequest, res) => {
           ],
         });
 
-        await updateAccountBalance(tx, cashAccount.id, cashNum, 0);
-        await updateAccountBalance(tx, depositAccount.id, 0, cashNum);
+        await applyAccountImpacts(tx, [
+          { accountId: cashAccount.id, debit: cashNum, credit: 0 },
+          { accountId: depositAccount.id, debit: 0, credit: cashNum },
+        ]);
 
         await tx.party.update({
           where: { id: deposit.partyId },
