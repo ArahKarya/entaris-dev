@@ -10,7 +10,7 @@ import { CreateProformaSchema, UpdateProformaSchema } from '../utils/schemas';
 import { logger } from '../lib/logger';
 import { parseListPaging } from '../utils/listQuery';
 import { resolveItems, computeTotals } from '../services/salesDocTotals';
-import { computePaymentInfo, deriveDisplayStatus } from '../services/proformaStatus';
+import { computePaymentInfo, deriveDisplayStatus, netDepositPaid } from '../services/proformaStatus';
 
 const router = Router();
 
@@ -31,15 +31,15 @@ const DETAIL_INCLUDE = {
   salesInvoice: { select: { id: true, invoiceNumber: true, date: true, grandTotal: true } },
   deposits: {
     where: { status: 'Submitted', paymentType: 'CustomerDeposit' },
-    select: { id: true, paymentNumber: true, date: true, amount: true },
+    select: { id: true, paymentNumber: true, date: true, amount: true, refundedAmount: true },
     orderBy: { date: 'asc' },
   },
 } satisfies Prisma.ProformaInvoiceInclude;
 
-type ProformaWithDeposits = Prisma.ProformaInvoiceGetPayload<{ include: { deposits: { select: { amount: true } } } }>;
+type ProformaWithDeposits = Prisma.ProformaInvoiceGetPayload<{ include: { deposits: { select: { amount: true; refundedAmount: true } } } }>;
 
 function withPayment<T extends ProformaWithDeposits>(pf: T) {
-  const payment = computePaymentInfo(pf.grandTotal, pf.requestedAmount, pf.deposits.map((d) => d.amount));
+  const payment = computePaymentInfo(pf.grandTotal, pf.requestedAmount, pf.deposits.map(netDepositPaid));
   const displayStatus = deriveDisplayStatus(pf.status, pf.validUntil, payment);
   return { ...pf, payment, displayStatus };
 }
@@ -74,7 +74,7 @@ router.get('/', async (req, res) => {
       include: {
         customer: { select: { id: true, name: true, phone: true, email: true } },
         items: true,
-        deposits: { where: { status: 'Submitted', paymentType: 'CustomerDeposit' }, select: { amount: true } },
+        deposits: { where: { status: 'Submitted', paymentType: 'CustomerDeposit' }, select: { amount: true, refundedAmount: true } },
         quotation: { select: { id: true, quotationNumber: true } },
         salesOrder: { select: { id: true, soNumber: true } },
         salesInvoice: { select: { id: true, invoiceNumber: true } },
@@ -284,7 +284,7 @@ router.get('/:id/convert-payload', async (req, res) => {
     if (pf.status !== 'Sent') {
       return res.status(400).json({ error: `Hanya proforma berstatus Sent yang bisa dikonversi. Status saat ini: ${pf.status}.` });
     }
-    const payment = computePaymentInfo(pf.grandTotal, pf.requestedAmount, pf.deposits.map((d) => d.amount));
+    const payment = computePaymentInfo(pf.grandTotal, pf.requestedAmount, pf.deposits.map(netDepositPaid));
     return res.json({
       proformaId: pf.id,
       proformaNumber: pf.proformaNumber,
