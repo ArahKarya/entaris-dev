@@ -213,11 +213,19 @@ export interface SalesInvoiceStatusFixResult {
   applied: string[];
   /** Planned fixes skipped because the invoice changed since the report. */
   skipped: string[];
+  /**
+   * Planned fixes left out because the invoice's grand total is negative (stored before E4-R12):
+   * sales_invoices_grand_total_nonneg_check refuses any status but Cancelled on such a row, and one
+   * refused UPDATE would roll back the whole run. The accountant cancels or corrects these first
+   * (MIGRATION.md, sales document total constraint).
+   */
+  negativeTotal: string[];
 }
 
 /**
  * Writes the status-mismatch rows of `rows`: only the status, and only while the invoice still
- * has the status and outstanding the report saw. `approvedBy` (the accountant who approved the
+ * has the status and outstanding the report saw. Rows with a negative grand total are left out
+ * (`negativeTotal`). `approvedBy` (the accountant who approved the
  * run) is required and is recorded on one audit row per corrected invoice. The audit row's user
  * is the invoice creator, since a script has no user of its own; `via: 'repair'` marks it.
  */
@@ -230,8 +238,13 @@ export async function applySalesInvoiceStatusFixes(
   if (!name) throw new Error('--apply needs --approved-by "<accountant name>"');
   const applied: string[] = [];
   const skipped: string[] = [];
+  const negativeTotal: string[] = [];
   for (const row of rows) {
     if (row.section !== 'status-mismatch') continue;
+    if (new Decimal(row.grandTotal).lt(0)) {
+      negativeTotal.push(row.invoiceId);
+      continue;
+    }
     const ok = await resyncSalesInvoiceStatusInTx(db, {
       id: row.invoiceId, status: row.status, outstanding: row.outstanding, grandTotal: row.grandTotal,
     });
@@ -253,5 +266,5 @@ export async function applySalesInvoiceStatusFixes(
     });
     applied.push(row.invoiceId);
   }
-  return { approvedBy: name, applied, skipped };
+  return { approvedBy: name, applied, skipped, negativeTotal };
 }

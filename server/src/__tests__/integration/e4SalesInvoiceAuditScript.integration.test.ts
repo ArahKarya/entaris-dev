@@ -11,6 +11,8 @@
  * - The repair without an approver is refused; with one it changes only the status, writes one
  *   audit row naming the approver, and leaves the ledger and the outstanding as they were.
  * - An invoice changed after the report is skipped.
+ * - An older invoice with a negative grand total (stored before the total CHECK of PR-8.V2) is left
+ *   out of the repair, so the CHECK does not roll back the other status fixes of the run.
  * - cancelled-with-settlements: a cancelled invoice still allocated from a live payment, or with an
  *   active deposit application, is reported; a cancelled payment or application is not.
  */
@@ -63,6 +65,16 @@ class RollbackSentinel extends Error {
   constructor() { super('rollback'); this.name = 'RollbackSentinel'; }
 }
 
+/** A database may map COGS to a group account, which invoice submit refuses: map a leaf inside the tx. */
+async function mapCogsToLeaf(tx: Tx) {
+  const cogs = await tx.account.create({
+    data: { name: 'IT-E4A COGS', accountNumber: `IT-E4A-COGS-${tag()}`, accountType: 'EXPENSE', rootType: 'EXPENSE' },
+  });
+  await tx.systemAccountMapping.deleteMany({ where: { role: 'COGS' } });
+  await tx.systemAccountMapping.create({ data: { role: 'COGS', accountId: cogs.id } });
+  systemAccounts.invalidateCache();
+}
+
 async function inRollback(fn: (tx: Tx) => Promise<void>) {
   try {
     await prisma.$transaction(async (tx) => {
@@ -70,6 +82,7 @@ async function inRollback(fn: (tx: Tx) => Promise<void>) {
       invalidatePermissionCache();
       systemAccounts.invalidateCache();
       try {
+        await mapCogsToLeaf(tx);
         actor = await createCapUser(tx, ['doc.cancel']);
         fy = await createFiscalYear(tx, { year: Y });
         await fn(tx);
@@ -160,7 +173,7 @@ d('legacy sales invoice report and status repair (E4)', () => {
 
       const before = await ledger(tx);
       const result = await applySalesInvoiceStatusFixes(tx, rows, 'Ibu Akuntan');
-      expect(result).toEqual({ approvedBy: 'Ibu Akuntan', applied: [returned.id], skipped: [] });
+      expect(result).toEqual({ approvedBy: 'Ibu Akuntan', applied: [returned.id], skipped: [], negativeTotal: [] });
 
       const fixed = await tx.salesInvoice.findUniqueOrThrow({ where: { id: returned.id } });
       expect([fixed.status, Number(fixed.outstanding)]).toEqual(['Paid', 0]);
@@ -195,9 +208,37 @@ d('legacy sales invoice report and status repair (E4)', () => {
       // Touched in between (e.g. the accountant corrected it by hand).
       await tx.salesInvoice.update({ where: { id: si.id }, data: { outstanding: 3 * JT } });
       const result = await applySalesInvoiceStatusFixes(tx, rows, 'Ibu Akuntan');
-      expect(result).toEqual({ approvedBy: 'Ibu Akuntan', applied: [], skipped: [si.id] });
+      expect(result).toEqual({ approvedBy: 'Ibu Akuntan', applied: [], skipped: [si.id], negativeTotal: [] });
       expect((await tx.salesInvoice.findUniqueOrThrow({ where: { id: si.id } })).status).toBe('Submitted');
       expect(await tx.auditLog.count({ where: { entityId: si.id, action: SALES_INVOICE_STATUS_AUDIT_ACTION } })).toBe(0);
+    });
+  });
+
+  it('leaves out an older negative invoice and still applies the other status fixes', async () => {
+    await inRollback(async (tx) => {
+      const c = await customer(tx);
+      const fixable = await invoice(tx, c, 3 * JT);
+      await tx.salesInvoice.update({ where: { id: fixable.id }, data: { outstanding: 0 } });
+      // Stored before the CHECK (as the migration leaves it: dropped, row written, re-added NOT VALID).
+      const negative = await invoice(tx, c, 1 * JT, `${Y}-07-02`);
+      await tx.$executeRawUnsafe('ALTER TABLE "sales_invoices" DROP CONSTRAINT "sales_invoices_grand_total_nonneg_check"');
+      await tx.$executeRawUnsafe('UPDATE "sales_invoices" SET grand_total = -500000, outstanding = -500000 WHERE id = $1', negative.id);
+      await tx.$executeRawUnsafe(`ALTER TABLE "sales_invoices" ADD CONSTRAINT "sales_invoices_grand_total_nonneg_check"
+        CHECK ("grand_total" >= 0 OR "status" = 'Cancelled') NOT VALID`);
+
+      const rows = await auditSalesInvoices(tx, { invoiceIds: [fixable.id, negative.id] });
+      expect(rows.filter((r) => r.section === 'status-mismatch').map((r) => [r.invoiceId, r.expected])).toEqual([
+        [fixable.id, 'Paid'],
+        [negative.id, 'Paid'],
+      ]);
+
+      // Before the fix the negative row's UPDATE failed with 23514 and aborted the whole run.
+      const result = await applySalesInvoiceStatusFixes(tx, rows, 'Ibu Akuntan');
+      expect(result).toEqual({ approvedBy: 'Ibu Akuntan', applied: [fixable.id], skipped: [], negativeTotal: [negative.id] });
+      expect((await tx.salesInvoice.findUniqueOrThrow({ where: { id: fixable.id } })).status).toBe('Paid');
+      const left = await tx.salesInvoice.findUniqueOrThrow({ where: { id: negative.id } });
+      expect([left.status, Number(left.grandTotal)]).toEqual(['Submitted', -500000]);
+      expect(await tx.auditLog.count({ where: { entityId: negative.id, action: SALES_INVOICE_STATUS_AUDIT_ACTION } })).toBe(0);
     });
   });
 
@@ -229,7 +270,7 @@ d('legacy sales invoice report and status repair (E4)', () => {
         ['cancelled-with-settlements', applied.id, deposit.paymentNumber],
       ]);
       // Report only: the repair writes nothing for this section.
-      expect(await applySalesInvoiceStatusFixes(tx, rows, 'Ibu Akuntan')).toEqual({ approvedBy: 'Ibu Akuntan', applied: [], skipped: [] });
+      expect(await applySalesInvoiceStatusFixes(tx, rows, 'Ibu Akuntan')).toEqual({ approvedBy: 'Ibu Akuntan', applied: [], skipped: [], negativeTotal: [] });
     });
   });
 });

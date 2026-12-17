@@ -205,7 +205,9 @@ Penawaran negatif berstatus Sent dilewati sweeper kedaluwarsa dan tercatat di lo
 (`Quotation sweeper skipped quotations with a negative total`). Akuntan membatalkan dokumen negatif
 yang bisa dibatalkan, dan memperbaiki total yang tidak bisa (contoh SO:
 `UPDATE sales_orders SET biaya_lain = 0, grand_total = subtotal WHERE id = '...'`, sesuaikan dengan
-koreksinya) sebelum migrasi dijalankan.
+koreksinya) sebelum migrasi dijalankan. Perbaikan status `e4-sales-invoice-audit --apply` melewati
+invoice bertotal negatif (dicetak sebagai `left out (negative grand total)`), karena constraint ini
+menolak perubahan statusnya; batalkan atau perbaiki invoice itu dulu, lalu jalankan ulang audit.
 
 **Rumus total berubah (keputusan #32):** Invoice, Sales Order, Penawaran, dan Proforma kini memakai
 satu rumus (`services/salesDocTotals.ts`): PPN dihitung dari baris sebelum potongan header, seperti
