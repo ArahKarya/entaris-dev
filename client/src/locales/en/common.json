@@ -73,6 +73,8 @@
     "inactive": "Inactive",
     "quoted": "Quoted",
     "needsRevision": "Needs revision",
+    "needsCheck": "Needs check",
+    "executing": "Running",
     "partiallyPosted": "Partially posted",
     "completed": "Completed",
     "readyToPay": "Ready to pay",

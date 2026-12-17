@@ -27,7 +27,8 @@
     "Pending": "Menunggu",
     "Approved": "Disetujui",
     "Rejected": "Ditolak",
-    "NeedsRevision": "Perlu Revisi"
+    "NeedsRevision": "Perlu Revisi",
+    "NeedsCheck": "Perlu Cek"
   },
   "actions": {
     "detail": "Detail",
@@ -35,6 +36,8 @@
     "requestEdit": "Minta Edit",
     "reject": "Tolak",
     "editResubmit": "Edit & Ajukan Ulang",
+    "alreadyRecorded": "Sudah Tercatat",
+    "notRecorded": "Belum Tercatat",
     "viewDocument": "Lihat Dokumen",
     "close": "Tutup",
     "cancel": "Batal",
@@ -60,8 +63,13 @@
       "rejected": "Pengajuan ditolak.",
       "rejectFailed": "Gagal reject.",
       "revisionRequested": "Dikembalikan ke staff untuk revisi.",
-      "revisionFailed": "Gagal minta revisi."
+      "revisionFailed": "Gagal minta revisi.",
+      "needsCheck": "Eksekusi AIRA terputus tanpa jawaban pasti. Pengajuan dipindah ke tab Perlu Cek.",
+      "resolvedRecorded": "Ditandai sudah tercatat; tidak dijalankan ulang.",
+      "resolvedNotRecorded": "Dikembalikan ke Menunggu. Setujui lagi untuk menjalankannya.",
+      "resolveFailed": "Gagal memproses Perlu Cek."
     },
+    "needsCheckHint": "Eksekusi terputus dan mungkin sudah tercatat. Periksa datanya dulu: bila sudah ada, pilih Sudah Tercatat; bila belum, pilih Belum Tercatat lalu setujui lagi.",
     "reasonDialog": {
       "revisionTitle": "Minta Edit (Kembalikan ke Staff)",
       "rejectTitle": "Tolak Pengajuan",

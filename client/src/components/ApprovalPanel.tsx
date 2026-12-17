@@ -28,7 +28,8 @@ export interface ApprovalRequest {
   createdAt: string;
 }
 
-const STATUS_TABS = ['Pending', 'Approved', 'Rejected', 'NeedsRevision'] as const;
+// NeedsCheck: an AIRA run that ended without a certain answer, waiting for a person to check it (E7-R4).
+const STATUS_TABS = ['Pending', 'Approved', 'Rejected', 'NeedsRevision', 'NeedsCheck'] as const;
 type StatusKey = typeof STATUS_TABS[number];
 
 interface Props {
@@ -142,7 +143,24 @@ export default function ApprovalPanel({ documentType, onResubmit, resubmitTypes,
       toast.success(data?.createdDocument ? t('panel.toast.approvedWithDocument', { number: data.createdDocument.number }) : t('panel.toast.approved'));
       invalidateAll();
     },
-    onError: (e: any) => toast.error(e?.response?.data?.error || t('panel.toast.approveFailed')),
+    onError: (e: any) => {
+      if (e?.response?.data?.code === 'AIRA_NEEDS_CHECK') {
+        toast.warning(t('panel.toast.needsCheck'));
+        invalidateAll();
+        return;
+      }
+      toast.error(e?.response?.data?.error || t('panel.toast.approveFailed'));
+    },
+  });
+
+  const resolveCheckMut = useMutation({
+    mutationFn: async ({ id, outcome }: { id: string; outcome: 'sudah_tercatat' | 'belum_tercatat' }) =>
+      (await api.post(`/approvals/requests/${id}/resolve-check`, { outcome })).data,
+    onSuccess: (data: { status?: string }) => {
+      toast.success(t(data?.status === 'Approved' ? 'panel.toast.resolvedRecorded' : 'panel.toast.resolvedNotRecorded'));
+      invalidateAll();
+    },
+    onError: (e: unknown) => toast.error((e as { response?: { data?: { error?: string } } })?.response?.data?.error || t('panel.toast.resolveFailed')),
   });
 
   const rejectMut = useMutation({
@@ -164,7 +182,7 @@ export default function ApprovalPanel({ documentType, onResubmit, resubmitTypes,
     setReasonModal(null); setDetailReq(null);
   };
 
-  const busy = approveMut.isPending || rejectMut.isPending || revisionMut.isPending;
+  const busy = approveMut.isPending || rejectMut.isPending || revisionMut.isPending || resolveCheckMut.isPending;
 
   return (
     <div className="space-y-3">
@@ -172,7 +190,7 @@ export default function ApprovalPanel({ documentType, onResubmit, resubmitTypes,
       <div
         role="group"
         aria-label={t('panel.statusFilter')}
-        className="grid w-full grid-cols-4 gap-1 rounded-md bg-muted p-1 text-muted-foreground sm:inline-flex sm:w-auto"
+        className="grid w-full grid-cols-3 gap-1 rounded-md bg-muted p-1 text-muted-foreground sm:inline-flex sm:w-auto"
       >
         {STATUS_TABS.map((key) => (
           <button
@@ -239,6 +257,12 @@ export default function ApprovalPanel({ documentType, onResubmit, resubmitTypes,
                       <span className="font-medium">{req.status === 'Rejected' ? t('reason.rejected') : t('reason.revision')}</span> {req.notes}
                     </p>
                   )}
+                  {req.status === 'NeedsCheck' && (
+                    <p className="mt-1.5 rounded-md border border-danger/30 bg-danger-subtle px-2.5 py-1.5 text-xs text-danger-text">
+                      {t('panel.needsCheckHint')}
+                      {req.payload?.lastError && <span className="mt-0.5 block text-muted-foreground">{String(req.payload.lastError)}</span>}
+                    </p>
+                  )}
                 </div>
                 <div className="grid shrink-0 grid-cols-2 gap-2 sm:flex sm:flex-wrap sm:justify-end">
                   <Button size="sm" variant="outline" onClick={() => setDetailReq(req)} aria-label={t('panel.detailAria', { type: docLabel })}>
@@ -262,6 +286,16 @@ export default function ApprovalPanel({ documentType, onResubmit, resubmitTypes,
                         className="text-danger-text hover:bg-danger-subtle"
                       >
                         <X aria-hidden /> {t('actions.reject')}
+                      </Button>
+                    </>
+                  )}
+                  {isAdmin && req.status === 'NeedsCheck' && (
+                    <>
+                      <Button size="sm" variant="outline" onClick={() => resolveCheckMut.mutate({ id: req.id, outcome: 'sudah_tercatat' })} disabled={busy}>
+                        <Check aria-hidden /> {t('actions.alreadyRecorded')}
+                      </Button>
+                      <Button size="sm" variant="outline" onClick={() => resolveCheckMut.mutate({ id: req.id, outcome: 'belum_tercatat' })} disabled={busy}>
+                        <X aria-hidden /> {t('actions.notRecorded')}
                       </Button>
                     </>
                   )}

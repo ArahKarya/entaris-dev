@@ -27,7 +27,8 @@
     "Pending": "Pending",
     "Approved": "Approved",
     "Rejected": "Rejected",
-    "NeedsRevision": "Needs revision"
+    "NeedsRevision": "Needs revision",
+    "NeedsCheck": "Needs check"
   },
   "actions": {
     "detail": "Details",
@@ -35,6 +36,8 @@
     "requestEdit": "Request edit",
     "reject": "Reject",
     "editResubmit": "Edit & resubmit",
+    "alreadyRecorded": "Already recorded",
+    "notRecorded": "Not recorded",
     "viewDocument": "View document",
     "close": "Close",
     "cancel": "Cancel",
@@ -60,8 +63,13 @@
       "rejected": "Request rejected.",
       "rejectFailed": "Could not reject.",
       "revisionRequested": "Returned to staff for revision.",
-      "revisionFailed": "Could not request a revision."
+      "revisionFailed": "Could not request a revision.",
+      "needsCheck": "The AIRA run ended without a certain answer. The request moved to the Needs check tab.",
+      "resolvedRecorded": "Marked as already recorded; it will not run again.",
+      "resolvedNotRecorded": "Back to Pending. Approve it again to run it.",
+      "resolveFailed": "Could not resolve the check."
     },
+    "needsCheckHint": "The run was cut off and may already be recorded. Check the data first: if it is there, choose Already recorded; if not, choose Not recorded and approve again.",
     "reasonDialog": {
       "revisionTitle": "Request edit (return to staff)",
       "rejectTitle": "Reject request",

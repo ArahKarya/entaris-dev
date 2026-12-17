@@ -73,6 +73,8 @@
     "inactive": "Nonaktif",
     "quoted": "Penawaran Masuk",
     "needsRevision": "Perlu Revisi",
+    "needsCheck": "Perlu Cek",
+    "executing": "Sedang Dijalankan",
     "partiallyPosted": "Sebagian Diposting",
     "completed": "Selesai",
     "readyToPay": "Siap Dibayar",
