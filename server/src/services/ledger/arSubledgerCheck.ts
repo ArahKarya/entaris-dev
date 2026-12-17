@@ -206,6 +206,19 @@ export async function findApSubledgerDiffs(tx: Tx, scope: SubledgerScope = {}): 
   return subledgerDiffs(tx, gl, sub, scope, active);
 }
 
+/** What is left of each party's Submitted Customer deposits: amount - active applications - refunded. */
+const customerDepositLeftSql = Prisma.sql`
+  SELECT pay.party_id, SUM(pay.amount - pay.refunded_amount - COALESCE(app.applied, 0)) AS amount
+    FROM payments pay
+    LEFT JOIN (
+      SELECT deposit_payment_id, SUM(applied_amount) AS applied
+        FROM customer_deposit_applications
+       WHERE is_cancelled = false
+       GROUP BY deposit_payment_id
+    ) app ON app.deposit_payment_id = pay.id
+   WHERE pay.payment_type = 'CustomerDeposit' AND pay.status = 'Submitted'
+   GROUP BY pay.party_id`;
+
 /**
  * Customer deposit per party: ledger credit - debit on the CUSTOMER_DEPOSIT accounts (current and
  * former) against what is left of its Submitted deposits (amount - active applications - refunded,
@@ -218,17 +231,7 @@ export async function findCustomerDepositDiffs(tx: Tx, scope: SubledgerScope = {
   const accountIds = await roleAccountIds(tx, 'CUSTOMER_DEPOSIT', { includeFormer: true });
   if (accountIds.length === 0 || scope.partyIds?.length === 0) return [];
   const gl = partyLedgerSql(accountIds, Prisma.sql`ale.credit - ale.debit`, scope);
-  const sub = Prisma.sql`
-    SELECT pay.party_id, SUM(pay.amount - pay.refunded_amount - COALESCE(app.applied, 0)) AS amount
-      FROM payments pay
-      LEFT JOIN (
-        SELECT deposit_payment_id, SUM(applied_amount) AS applied
-          FROM customer_deposit_applications
-         WHERE is_cancelled = false
-         GROUP BY deposit_payment_id
-      ) app ON app.deposit_payment_id = pay.id
-     WHERE pay.payment_type = 'CustomerDeposit' AND pay.status = 'Submitted'
-     GROUP BY pay.party_id`;
+  const sub = customerDepositLeftSql;
   const range = scope.fiscalYear;
   const active = range
     ? activeCte(accountIds, range, Prisma.sql`
@@ -240,4 +243,60 @@ export async function findCustomerDepositDiffs(tx: Tx, scope: SubledgerScope = {
          WHERE cda.is_cancelled = false AND cda.applied_at >= ${range.gte} AND cda.applied_at < ${range.lt}`)
     : null;
   return subledgerDiffs(tx, gl, sub, scope, active);
+}
+
+export interface DepositCounterDiff {
+  partyId: string;
+  partyName: string;
+  partyType: string;
+  /** The cached counter: parties.deposit_balance (Supplier) or parties.customer_deposit_balance (Customer). */
+  stored: Prisma.Decimal;
+  /** What is left of the party's deposits. */
+  expected: Prisma.Decimal;
+  /** stored - expected. */
+  difference: Prisma.Decimal;
+}
+
+/**
+ * A cached deposit counter of every party (`counter`, a parties column) against `leftSql`, what is
+ * left of the party's deposits of that side. Largest difference first.
+ */
+export async function depositCounterDiffs(
+  tx: Tx,
+  counter: 'deposit_balance' | 'customer_deposit_balance',
+  leftSql: Prisma.Sql,
+  scope: { partyIds?: readonly string[] },
+): Promise<DepositCounterDiff[]> {
+  if (scope.partyIds?.length === 0) return [];
+  const only = scope.partyIds ? Prisma.sql`AND p.id IN (${Prisma.join(scope.partyIds)})` : Prisma.empty;
+  const stored = Prisma.raw(`p.${counter}`);
+  const rows = await tx.$queryRaw<{ party_id: string; party_name: string; party_type: string; stored: string; expected: string }[]>`
+    SELECT p.id AS party_id, p.name AS party_name, p."partyType"::text AS party_type,
+           ${stored}::text AS stored, COALESCE(s.amount, 0)::text AS expected
+      FROM parties p
+      LEFT JOIN (${leftSql}) s ON s.party_id = p.id
+     WHERE ABS(${stored} - COALESCE(s.amount, 0)) > ${SUBLEDGER_TOLERANCE}::numeric ${only}
+     ORDER BY ABS(${stored} - COALESCE(s.amount, 0)) DESC, p.name
+  `;
+  return rows.map((r) => {
+    const storedAmount = new Prisma.Decimal(r.stored);
+    const expected = new Prisma.Decimal(r.expected);
+    return {
+      partyId: r.party_id,
+      partyName: r.party_name,
+      partyType: r.party_type,
+      stored: storedAmount,
+      expected,
+      difference: storedAmount.minus(expected),
+    };
+  });
+}
+
+/**
+ * The cached Customer deposit balance (parties.customer_deposit_balance, what the invoice offers
+ * under "Gunakan Uang Muka") against what is left of the party's Customer deposits (PR-8.D4). Every
+ * party is read: a Supplier keeps 0 here. Largest difference first.
+ */
+export async function findCustomerDepositCounterDiffs(tx: Tx, scope: { partyIds?: readonly string[] } = {}): Promise<DepositCounterDiff[]> {
+  return depositCounterDiffs(tx, 'customer_deposit_balance', customerDepositLeftSql, scope);
 }

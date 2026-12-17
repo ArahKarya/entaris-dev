@@ -117,6 +117,9 @@ export const SYSTEM_MESSAGES: MessageDictionary = {
   "Saldo Piutang di Buku Besar sama dengan sisa tagihan invoice per Customer": "The Receivable balance in the General Ledger matches the invoices' outstanding amount for every Customer",
   "{0} Customer: saldo Uang Muka Customer di Buku Besar berbeda dengan sisa uang muka": "{0} Customers: the Customer Deposit balance in the General Ledger differs from the remaining deposits",
   "Saldo Uang Muka Customer di Buku Besar sama dengan sisa uang muka per Customer": "The Customer Deposit balance in the General Ledger matches the remaining deposits for every Customer",
+  // deposit settlement (E5-R6/R7, E4-R7/R8): health check of the stored Customer deposit balance (PR-8.D4)
+  "{0} Customer: saldo uang muka tersimpan berbeda dengan sisa uang muka": "{0} Customers: the stored deposit balance differs from the remaining deposits",
+  "Saldo uang muka tersimpan sama dengan sisa uang muka per Customer": "The stored deposit balance matches the remaining deposits for every Customer",
   // health check: AP vs subledger (party sides, E2-R13 / PR-5.10)
   "{0} Supplier: saldo Hutang di Buku Besar berbeda dengan sisa tagihan invoice": "{0} Suppliers: the Payable balance in the General Ledger differs from the invoices' outstanding amount",
   "Saldo Hutang di Buku Besar sama dengan sisa tagihan invoice per Supplier": "The Payable balance in the General Ledger matches the invoices' outstanding amount for every Supplier",

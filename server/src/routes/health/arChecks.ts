@@ -3,7 +3,9 @@
 // keep (services/ledger/arSubledgerCheck.ts).
 // Detection only, no fix: a difference is corrected by the accountant with a document or a journal.
 import { prisma } from '../../lib/prisma';
-import { findApSubledgerDiffs, findArSubledgerDiffs, findCustomerDepositDiffs, type PartySubledgerDiff } from '../../services/ledger/arSubledgerCheck';
+import {
+  findApSubledgerDiffs, findArSubledgerDiffs, findCustomerDepositCounterDiffs, findCustomerDepositDiffs, type PartySubledgerDiff,
+} from '../../services/ledger/arSubledgerCheck';
 import { PARTY_ROLE_AMBIGUOUS } from '../../services/ledger/partyRules';
 import { BusinessError } from '../../utils/errors';
 import type { CheckResult } from './checks';
@@ -67,6 +69,32 @@ export async function checkCustomerDepositVsGl(): Promise<CheckResult> {
       : 'Saldo Uang Muka Customer di Buku Besar sama dengan sisa uang muka per Customer',
     count: rows.length,
     details: detailRows(rows),
+    fixable: false,
+  };
+}
+
+export const CUSTOMER_DEPOSIT_COUNTER_CHECK = 'Customer Deposit Counter';
+
+/**
+ * The cached Customer deposit balance (parties.customer_deposit_balance, what the invoice offers
+ * under "Gunakan Uang Muka") against what is left of the party's deposits (PR-8.D4).
+ */
+export async function checkCustomerDepositCounter(): Promise<CheckResult> {
+  const rows = await findCustomerDepositCounterDiffs(prisma);
+  return {
+    name: CUSTOMER_DEPOSIT_COUNTER_CHECK,
+    status: rows.length > 0 ? 'warning' : 'ok',
+    message: rows.length > 0
+      ? `${rows.length} Customer: saldo uang muka tersimpan berbeda dengan sisa uang muka`
+      : 'Saldo uang muka tersimpan sama dengan sisa uang muka per Customer',
+    count: rows.length,
+    details: rows.slice(0, DETAIL_LIMIT).map((r) => ({
+      party_name: r.partyName,
+      party_type: r.partyType,
+      deposit_balance: r.stored.toNumber(),
+      subledger: r.expected.toNumber(),
+      difference: r.difference.toNumber(),
+    })),
     fixable: false,
   };
 }
