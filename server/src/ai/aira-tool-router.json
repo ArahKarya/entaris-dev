@@ -27189,7 +27189,7 @@
       "group": "Penjualan",
       "toolset": "penjualan",
       "module": "sales_return",
-      "desc": "Membatalkan Retur Penjualan: jurnal retur & jurnal HPP dibalik, stok masuk dibatalkan, kredit pelanggan hasil retur dibalik. Ditolak bila kredit sudah dipakai di faktur lain atau sudah di-refund (batalkan penggunaan atau refund-nya dulu).",
+      "desc": "Membatalkan Retur Penjualan: jurnal retur & jurnal HPP dibalik, stok masuk dibatalkan, kredit pelanggan hasil retur dibalik. Ditolak bila kredit sudah dipakai di faktur lain atau sudah di-refund (batalkan penggunaan atau refund-nya dulu), atau kreditnya sudah dibatalkan lewat menu Uang Muka (data lama; perbaiki lewat jurnal koreksi atau saldo awal pihak).",
       "risk": "critical",
       "roles": [
         "Admin",
