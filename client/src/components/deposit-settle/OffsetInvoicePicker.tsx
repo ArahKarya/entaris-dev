@@ -3,6 +3,7 @@
  * POST /<deposits>/:id/refund, which must add up to offsetAmount). Lists the party's open invoices
  * dated on or before the offset date, as the server only settles those.
  */
+import { useEffect } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
 import api from '@/lib/api';
@@ -77,6 +78,19 @@ export function OffsetInvoicePicker({ side, partyId, date, value, onChange }: Pr
   );
 
   const setAmount = (id: string, amount: number) => onChange({ ...value, [id]: Math.max(0, amount) });
+
+  // Amounts on invoices the list no longer shows (offset date moved back, invoice settled since)
+  // would stay in the total and the allocations without a row to clear them, so drop them.
+  // An empty date is a half-typed one: keep the amounts until it is a full date again.
+  const visibleKey = invoices.map((inv) => inv.id).join(',');
+  const loaded = invoicesQuery.isSuccess;
+  useEffect(() => {
+    if (!loaded || !date) return;
+    const visible = new Set(visibleKey ? visibleKey.split(',') : []);
+    const hidden = Object.keys(value).filter((id) => value[id] > 0 && !visible.has(id));
+    if (hidden.length === 0) return;
+    onChange(Object.fromEntries(Object.entries(value).filter(([id]) => visible.has(id))));
+  }, [loaded, date, visibleKey, value, onChange]);
 
   if (invoicesQuery.isLoading) return <p className="text-xs text-muted-foreground">{t('depositOffsetPicker.loading')}</p>;
   if (invoicesQuery.isError) {

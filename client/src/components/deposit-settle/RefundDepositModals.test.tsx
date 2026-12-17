@@ -112,6 +112,29 @@ describe('Refund deposit modals: chosen invoices', () => {
     });
   });
 
+  it.each(['vendor', 'customer'] as const)('%s: drops the amount of an invoice the earlier offset date hides', async (side) => {
+    signIn({ paymentEdit: true, caps: [] });
+    const { container } = renderModal(side);
+    fireEvent.click(await screen.findByRole('button', { name: /pilih invoice/i }));
+    await screen.findByText('INV-B');
+
+    fireEvent.change(screen.getByRole('spinbutton', { name: /INV-A/ }), { target: { value: '1500000' } });
+    fireEvent.change(screen.getByRole('spinbutton', { name: /INV-B/ }), { target: { value: '2000000' } });
+    fireEvent.change(container.ownerDocument.querySelector('input[type="date"]')!, { target: { value: '2026-02-01' } });
+    await waitFor(() => expect(screen.queryByText('INV-B')).toBeNull());
+
+    // Back to a later date: INV-B shows again, but its old amount is gone.
+    fireEvent.change(container.ownerDocument.querySelector('input[type="date"]')!, { target: { value: '2026-03-01' } });
+    expect(((await screen.findByRole('spinbutton', { name: /INV-B/ })) as HTMLInputElement).value).toBe('');
+    fireEvent.change(container.ownerDocument.querySelector('input[type="date"]')!, { target: { value: '2026-02-01' } });
+    await waitFor(() => expect(screen.queryByText('INV-B')).toBeNull());
+    submit();
+
+    await waitFor(() => expect(post).toHaveBeenCalledTimes(1));
+    const body = post.mock.calls[0][1];
+    expect(body).toMatchObject({ date: '2026-02-01', offsetAmount: 1_500_000, allocations: [{ invoiceId: 'inv-a', amount: 1_500_000 }] });
+  });
+
   it('sends no allocations for the automatic offset', async () => {
     signIn({ paymentEdit: true, caps: [] });
     renderModal('vendor');
