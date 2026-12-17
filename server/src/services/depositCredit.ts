@@ -87,14 +87,6 @@ export interface DepositCredit {
 export interface ReleaseDepositCreditOptions {
   side: CreditSide;
   trail?: CancelTrail;
-  /**
-   * Let a credit that is already released pass, and leave it as is on release (default false). True
-   * only for the sales return cancel: a credit cancelled from the deposit menu before that menu
-   * refused return credits (DEPOSIT_FROM_SALES_RETURN, Oct 2026) must not lock its return, and its
-   * counter is already down (the cancel before this helper lowered it a second time). PR-8.D4 kept
-   * it: refusing would leave such a return impossible to cancel.
-   */
-  allowReleased?: boolean;
 }
 
 const vendor = (side: CreditSide) => side === 'VENDOR';
@@ -181,7 +173,7 @@ type LoadedCredit = Awaited<ReturnType<typeof loadCredit>>;
 
 function assertReleasable(credit: LoadedCredit, opts: ReleaseDepositCreditOptions): void {
   const { side } = opts;
-  if (credit.status === 'Cancelled' && !opts.allowReleased) {
+  if (credit.status === 'Cancelled') {
     throw new BusinessError(
       vendor(side) ? `Kredit Supplier ${credit.paymentNumber} sudah dilepas.` : `Kredit Customer ${credit.paymentNumber} sudah dilepas.`,
       vendor(side) ? VENDOR_CREDIT_RELEASED : CUSTOMER_CREDIT_RELEASED,
@@ -219,15 +211,13 @@ export async function assertDepositCreditReleasableInTx(tx: Tx, paymentId: strin
  * Releases a credit made by createDepositCreditInTx: cancels its Payment and lowers the party's
  * cached deposit balance by its amount. Refused while any of it is applied to an invoice (an active
  * application, offsets included) or refunded: cancel those first.
- * Refused when already released, unless opts.allowReleased, which then writes nothing.
+ * Refused when already released.
  */
 export async function releaseDepositCreditInTx(tx: Tx, paymentId: string, opts: ReleaseDepositCreditOptions): Promise<DepositCredit> {
   await tx.$queryRaw`SELECT id FROM payments WHERE id = ${paymentId} FOR UPDATE`;
   const credit = await loadCredit(tx, paymentId, opts.side);
   assertReleasable(credit, opts);
   const amount = new Decimal(credit.amount.toString());
-  // Released before (opts.allowReleased): nothing left to cancel or take off the counter.
-  if (credit.status === 'Cancelled') return { id: credit.id, paymentNumber: credit.paymentNumber, amount };
   await tx.payment.update({
     where: { id: credit.id },
     data: { status: 'Cancelled', cancelledAt: new Date(), ...(opts.trail ?? {}) },

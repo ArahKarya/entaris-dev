@@ -14,12 +14,14 @@ import { assertDepositCreditReleasableInTx, releaseDepositCreditInTx } from './d
 type Tx = Prisma.TransactionClient;
 
 /**
- * The return cancel refuses a credit that is applied or refunded (PR-8.D4, plan step 8 §2.4: a
- * refunded credit used to be released anyway, leaving the Customer deposit short by the refund). A
- * legacy credit already cancelled from the deposit menu (before DEPOSIT_FROM_SALES_RETURN, Oct 2026)
- * still lets its return go (allowReleased), its counter already down.
+ * The return cancel refuses a credit that is applied, refunded or already cancelled (PR-8.D4, plan
+ * step 8 §2.4: a refunded credit used to be released anyway, leaving the Customer deposit short by
+ * the refund). A legacy credit cancelled from the deposit menu (before DEPOSIT_FROM_SALES_RETURN,
+ * Oct 2026) already took its 2.1.2 amount off against opening equity; voiding the return journal
+ * would take it off a second time, so such a return is fixed by a correcting journal or the
+ * Customer's opening balance instead.
  */
-const CUSTOMER_CREDIT_RELEASE = { side: 'CUSTOMER', allowReleased: true } as const;
+const CUSTOMER_CREDIT_RELEASE = { side: 'CUSTOMER' } as const;
 
 /**
  * Cancel a sales return + reverse every side-effect it created (mirror of
@@ -31,7 +33,8 @@ const CUSTOMER_CREDIT_RELEASE = { side: 'CUSTOMER', allowReleased: true } as con
  *     warehouse no longer holds it (opts bypass); when goods of the item went out since, the value
  *     they took differently comes back as a true-up against COGS (E3-R8)
  *   - restore the original invoice's outstanding by arReducedAmount
- *   - release the linked Customer credit (services/depositCredit.ts; blocked if applied or refunded)
+ *   - release the linked Customer credit (services/depositCredit.ts; blocked if applied, refunded or
+ *     already cancelled)
  *   - recompute party outstanding
  * Rejected with PERIOD_CLOSED when the return's fiscal year, or a journal's, is closed.
  * `trail` (who and why) is stored on the voided journals and the cancelled deposit.

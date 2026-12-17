@@ -7,8 +7,8 @@
  * - A return cancel releases the credit (Payment cancelled with who and why, counter down).
  * - The helper refuses to release a credit that is applied, refunded or already released, or a
  *   Payment that is no credit of that side; the return cancel refuses a refunded sales return credit
- *   too (PR-8.D4), and a legacy credit already cancelled from the deposit menu does not lock its
- *   return (allowReleased).
+ *   too (PR-8.D4), and so is a legacy credit already cancelled from the deposit menu (its 2.1.2
+ *   amount went to opening equity then; voiding the return journal would take it off twice).
  * Every scenario runs in a rollback transaction on fixtures made here (purchaseFlowFixture,
  * salesFlowFixture), fiscal year 2304, and ends with assertLedgerInvariant and assertArApClean.
  */
@@ -360,7 +360,7 @@ d('sales return credit through the helper', () => {
     });
   });
 
-  it('the return cancel still goes when its credit was cancelled from the deposit menu (legacy data), without lowering the counter again', async () => {
+  it('the return cancel refuses a credit already cancelled from the deposit menu (legacy data) and leaves it as it was', async () => {
     await inTx(async (tx) => {
       const w = await salesWorld(tx);
       const sale = await soldAndPaid(tx, w);
@@ -373,13 +373,20 @@ d('sales return credit through the helper', () => {
       expect((await refusal(tx, () => releaseDepositCreditInTx(tx, credit.id, { side: 'CUSTOMER' }))).code)
         .toBe(CUSTOMER_CREDIT_RELEASED);
 
-      await cancelSalesReturnInTx(tx, rn.id, trail(w.userId));
-      expect((await tx.salesReturn.findUniqueOrThrow({ where: { id: rn.id } })).status).toBe('Cancelled');
-      const left = await tx.payment.findUniqueOrThrow({ where: { id: credit.id } });
-      // Left as the deposit menu cancelled it: no second cancel trail, no second counter decrement.
-      expect(left).toMatchObject({ status: 'Cancelled', cancelledById: null, cancelReason: null });
+      const outstanding = async () => money((await tx.salesInvoice.findUniqueOrThrow({ where: { id: sale.invoice.id } })).outstanding.toString());
+      const before = await outstanding();
+      const r = await refusal(tx, () => cancelSalesReturnInTx(tx, rn.id, trail(w.userId)));
+      expect(r.code).toBe(CUSTOMER_CREDIT_RELEASED);
+      expect((await tx.salesReturn.findUniqueOrThrow({ where: { id: rn.id } })).status).toBe('Submitted');
+      // The return journal stays posted: its 2.1.2 line is not reversed a second time.
+      expect((await tx.journalEntry.findUniqueOrThrow({ where: { entryNumber: `JV-${rn.returnNumber}` } })).status).not.toBe('Cancelled');
+      expect(await tx.payment.findUniqueOrThrow({ where: { id: credit.id } })).toMatchObject({ status: 'Cancelled', cancelledById: null });
       expect((await counters(tx, w.customer.id)).customer).toBe('0.00');
-      expect(money((await tx.salesInvoice.findUniqueOrThrow({ where: { id: sale.invoice.id } })).outstanding.toString())).toBe('300000.00');
+      expect(await outstanding()).toBe(before);
+
+      // The legacy shape has no ledger match by its nature: undo it so the closing checks hold.
+      await tx.payment.update({ where: { id: credit.id }, data: { status: 'Submitted', cancelledAt: null } });
+      await tx.party.update({ where: { id: w.customer.id }, data: { customerDepositBalance: { increment: '300000.00' } } });
       return { itemId: w.item.id, partyIds: [w.customer.id] };
     });
   });
