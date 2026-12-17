@@ -62,7 +62,7 @@ import fixedAssetsRouter from '../../routes/fixedAssets';
 import approvalsRouter from '../../routes/approvals';
 import { getTool } from '../../ai/registry';
 import { queueToolCall } from '../../mcp/queue';
-import { AIRA_NEEDS_CHECK, RESOLVE_CHECK_AUDIT_ACTION, sweepStaleExecuting } from '../../mcp/needsCheck';
+import { AIRA_EXECUTION_IN_FLIGHT, AIRA_NEEDS_CHECK, RESOLVE_CHECK_AUDIT_ACTION, sweepStaleExecuting } from '../../mcp/needsCheck';
 import { invalidatePermissionCache } from '../../services/permissionService';
 import { createCapUser } from '../helpers/rbacFixture';
 
@@ -231,6 +231,16 @@ d('AIRA NeedsCheck (E7-R4)', () => {
       const self = await post(`/approvals/requests/${id}/resolve-check`, f.requester, { outcome: 'belum_tercatat' });
       expect(self.status).toBe(403);
 
+      // The timed-out run still holds approval:<id> inflight: it may yet commit or fail, so neither
+      // answer is accepted and the request stays NeedsCheck.
+      for (const outcome of ['belum_tercatat', 'sudah_tercatat']) {
+        const early = await post(`/approvals/requests/${id}/resolve-check`, f.decider, { outcome });
+        expect(early.status, outcome).toBe(409);
+        expect(early.body.code).toBe(AIRA_EXECUTION_IN_FLIGHT);
+      }
+      expect((await tx.approvalRequest.findUniqueOrThrow({ where: { id } })).status).toBe('NeedsCheck');
+      expect(await tx.auditLog.count({ where: { action: RESOLVE_CHECK_AUDIT_ACTION, entityId: id } })).toBe(0);
+
       // The slow import answers at last; its claim is stored for replay.
       stub.gate.open();
       stub.gate = null;
@@ -305,9 +315,34 @@ d('AIRA NeedsCheck (E7-R4)', () => {
       const audit = await tx.auditLog.findFirstOrThrow({ where: { action: RESOLVE_CHECK_AUDIT_ACTION, entityId: id } });
       expect(audit).toMatchObject({ userId: f.decider.userId, entityType: 'approvals' });
       expect(audit.newValues).toMatchObject({ outcome: 'sudah_tercatat', status: 'Approved', tool: 'fa_import' });
+      // No claim of this approval's key: nothing to link.
+      expect(await tx.approvalRequest.findUniqueOrThrow({ where: { id } })).toMatchObject({ documentId: null, documentNumber: null });
       // Already decided: a second resolve is a stale 409; an unknown id is 404.
       expect((await post(`/approvals/requests/${id}/resolve-check`, f.decider, { outcome: 'belum_tercatat' })).status).toBe(409);
       expect((await post('/approvals/requests/00000000-0000-4000-8000-000000000000/resolve-check', f.decider, { outcome: 'belum_tercatat' })).status).toBe(404);
+    });
+  }, 60_000);
+
+  it('sudah_tercatat over a done claim links the document its stored answer names', async () => {
+    await inRollback(async (tx) => {
+      const f = await fixture(tx, 1);
+      const id = await queue(f);
+      await tx.approvalRequest.update({ where: { id }, data: { status: 'NeedsCheck' } });
+      // The timed-out run committed later and its answer was stored for replay.
+      await tx.idempotencyKey.create({
+        data: {
+          userId: f.requester.userId, key: `approval:${id}`, method: 'POST', path: '/fixed-assets/import',
+          requestHash: requestHash(buildRequest(getTool('fa_import')!, f.args).body), status: 'done',
+          responseStatus: 201, responseBody: { id: `doc-${Y}-1`, number: `FA-${Y}-0001` },
+        },
+      });
+      stub.runs = 0;
+      const res = await post(`/approvals/requests/${id}/resolve-check`, f.decider, { outcome: 'sudah_tercatat' });
+      expect(res.status, JSON.stringify(res.body)).toBe(200);
+      expect(stub.runs).toBe(0);
+      expect(await tx.approvalRequest.findUniqueOrThrow({ where: { id } })).toMatchObject({
+        status: 'Approved', documentId: `doc-${Y}-1`, documentNumber: `FA-${Y}-0001`,
+      });
     });
   }, 60_000);
 

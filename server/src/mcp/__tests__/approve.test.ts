@@ -7,7 +7,9 @@ const m = vi.hoisted(() => {
       approvalRequest: { updateMany: vi.fn(), update: vi.fn().mockResolvedValue({}), create: vi.fn(), findUnique: vi.fn() },
       user: { findUnique: vi.fn() },
       purchaseOrder: { findUnique: vi.fn() },
+      auditLog: { create: vi.fn().mockResolvedValue({}) },
     },
+    selfDecisionReason: null as string | null,
     callHandler: vi.fn(),
     notifyUsers: vi.fn().mockResolvedValue(1),
     notifyAdmins: vi.fn().mockResolvedValue(1),
@@ -19,7 +21,7 @@ vi.mock('../../services/notificationService', () => ({ notifyUsers: m.notifyUser
 // Who may decide is approvalAuthority's own test (approvalAuthority.test.ts); here every actor may.
 vi.mock('../../services/approvalAuthority', async (orig) => ({
   ...(await orig<typeof import('../../services/approvalAuthority')>()),
-  assertCanDecide: async () => ({ selfDecisionReason: null }),
+  assertCanDecide: async () => ({ selfDecisionReason: m.selfDecisionReason }),
   snapshotRequiredRoleInTx: async () => null,
 }));
 vi.mock('../execute', async () => ({ ...(await vi.importActual<typeof import('../execute')>('../execute')), callHandler: m.callHandler }));
@@ -36,6 +38,7 @@ const REQ = { id: 'apr-1', documentType: 'ai_tool:party_create', status: 'Pendin
 
 beforeEach(() => {
   vi.clearAllMocks();
+  m.selfDecisionReason = null;
   m.db.approvalRequest.updateMany.mockResolvedValue({ count: 1 });
   m.db.approvalRequest.update.mockResolvedValue({});
   m.db.user.findUnique.mockResolvedValue({ id: 'u1', role: 'Accountant', isActive: true, airaEnabled: true, fullName: 'Budi' });
@@ -149,6 +152,8 @@ describe('approveQueuedToolCall (execution as the original actor)', () => {
     ['a network error', () => m.callHandler.mockRejectedValue(new TypeError('fetch failed'))],
     ['a 5xx', () => m.callHandler.mockResolvedValue({ status: 500, ok: false, body: { kind: 'json', data: { error: 'Terjadi kesalahan pada server.' } } })],
     ['409 IDEMPOTENCY_NEEDS_CHECK', () => m.callHandler.mockResolvedValue({ status: 409, ok: false, body: { kind: 'json', data: { error: 'terputus', code: 'IDEMPOTENCY_NEEDS_CHECK' } } })],
+    // The earlier run under this approval's key still runs and may yet commit.
+    ['409 IDEMPOTENCY_IN_FLIGHT', () => m.callHandler.mockResolvedValue({ status: 409, ok: false, body: { kind: 'json', data: { error: 'Permintaan yang sama masih diproses.', code: 'IDEMPOTENCY_IN_FLIGHT' } } })],
   ])('%s -> NeedsCheck (not Pending), approvers notified', async (_label, arrange) => {
     arrange();
     const r = await approveQueuedToolCall(REQ, 'admin-1', '');
@@ -162,10 +167,10 @@ describe('approveQueuedToolCall (execution as the original actor)', () => {
     expect(m.notifyAdmins).toHaveBeenCalledWith(expect.objectContaining({ title: 'Perlu Cek: Permintaan AIRA', excludeUserId: 'u1' }));
   });
 
-  it('a plain 409 (IDEMPOTENCY_IN_FLIGHT) is a sure refusal: back to Pending', async () => {
-    m.callHandler.mockResolvedValue({ status: 409, ok: false, body: { kind: 'json', data: { error: 'Permintaan yang sama masih diproses.', code: 'IDEMPOTENCY_IN_FLIGHT' } } });
+  it('another 409 (IDEMPOTENCY_KEY_REUSED) is a sure refusal: back to Pending', async () => {
+    m.callHandler.mockResolvedValue({ status: 409, ok: false, body: { kind: 'json', data: { error: 'Sudah dipakai.', code: 'IDEMPOTENCY_KEY_REUSED' } } });
     const r = await approveQueuedToolCall(REQ, 'admin-1', '');
-    expect(r).toMatchObject({ ok: false, code: 'IDEMPOTENCY_IN_FLIGHT' });
+    expect(r).toMatchObject({ ok: false, code: 'IDEMPOTENCY_KEY_REUSED' });
     expect(m.db.approvalRequest.update.mock.calls[0][0].data.status).toBe('Pending');
   });
 
@@ -207,5 +212,27 @@ describe('decideApproval integration', () => {
       where: { id: 'apr-1', status: 'Pending' },
       data: { status: 'Rejected', rejectedBy: 'admin-1' },
     });
+  });
+
+  it('a super-admin approving their own request is audited when the run ends uncertain too (NeedsCheck)', async () => {
+    m.selfDecisionReason = 'Darurat, approver lain cuti';
+    m.db.approvalRequest.findUnique.mockResolvedValue(REQ);
+    m.callHandler.mockRejectedValue(Object.assign(new Error('The operation was aborted due to timeout'), { name: 'TimeoutError' }));
+    const r = await decideApproval({ requestId: 'apr-1', action: 'approve', actorUserId: 'u1', note: 'Darurat, approver lain cuti' });
+    expect(r).toMatchObject({ ok: false, code: 'AIRA_NEEDS_CHECK' });
+    expect(m.db.auditLog.create).toHaveBeenCalledTimes(1);
+    expect(m.db.auditLog.create.mock.calls[0][0].data).toMatchObject({
+      action: 'APPROVAL_SELF_DECISION', entityId: 'apr-1', userId: 'u1',
+      newValues: { decision: 'approve', status: 'NeedsCheck', reason: 'Darurat, approver lain cuti' },
+    });
+  });
+
+  it('a sure refusal under a self-approval writes no self-decision row (nothing ran to completion)', async () => {
+    m.selfDecisionReason = 'Darurat';
+    m.db.approvalRequest.findUnique.mockResolvedValue(REQ);
+    m.callHandler.mockResolvedValue({ status: 400, ok: false, body: { kind: 'json', data: { error: 'Periode tutup.', code: 'PERIOD_CLOSED' } } });
+    const r = await decideApproval({ requestId: 'apr-1', action: 'approve', actorUserId: 'u1', note: 'Darurat' });
+    expect(r).toMatchObject({ ok: false, code: 'PERIOD_CLOSED' });
+    expect(m.db.auditLog.create).not.toHaveBeenCalled();
   });
 });

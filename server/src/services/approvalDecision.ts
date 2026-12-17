@@ -75,9 +75,11 @@ export async function decideApproval(input: DecideApprovalInput): Promise<Decide
 
     if (action === 'approve' && isAiToolDocumentType(request.documentType)) {
       // Permintaan agen (MCP): jalankan panggilan tersimpan sebagai aktor asli lewat handler internal.
-      const { approveQueuedToolCall } = await import('../mcp/approve');
+      const [{ approveQueuedToolCall }, { AIRA_NEEDS_CHECK }] = await Promise.all([import('../mcp/approve'), import('../mcp/needsCheck')]);
       const outcome = await approveQueuedToolCall(request, actorUserId, note);
+      // An uncertain run may have posted under this self-approval, so it is audited as well.
       if (outcome.ok) await recordSelf('Approved');
+      else if (outcome.code === AIRA_NEEDS_CHECK) await recordSelf('NeedsCheck');
       return outcome;
     }
 

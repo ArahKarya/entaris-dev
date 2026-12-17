@@ -20,7 +20,7 @@ import { receiptLineBillingView } from '../services/purchaseBilling';
 import { APPROVAL_NOT_PERMITTED, APPROVAL_ROLE_REQUIRED, APPROVAL_SELF_DECISION, snapshotRequiredRoleInTx } from '../services/approvalAuthority';
 import { CreateApprovalRuleSchema, UpdateApprovalRuleSchema } from '../utils/approvalRuleSchemas';
 import { z } from 'zod';
-import { AIRA_NEEDS_CHECK, RESOLVE_CHECK_OUTCOMES, resolveNeedsCheck } from '../mcp/needsCheck';
+import { AIRA_EXECUTION_IN_FLIGHT, AIRA_NEEDS_CHECK, RESOLVE_CHECK_OUTCOMES, resolveNeedsCheck } from '../mcp/needsCheck';
 
 const router = Router();
 
@@ -324,7 +324,8 @@ router.post('/requests', async (req: AuthRequest, res) => {
 
 // HTTP status of a failed decision: 409 when another decision got there first (STALE_STATUS),
 // still holds the request (APPROVAL_BUSY) or an AIRA execution ended uncertain and the request now
-// waits as NeedsCheck (AIRA_NEEDS_CHECK); 403 when the approver may not decide this request
+// waits as NeedsCheck (AIRA_NEEDS_CHECK), or a resolve-check meets a run still in flight
+// (AIRA_EXECUTION_IN_FLIGHT); 403 when the approver may not decide this request
 // (services/approvalAuthority.ts: own request, other required role, no approvals right) or lacks a
 // right the document needs (an ad-hoc production cost line, PRODUCTION_COST_ADHOC_FORBIDDEN; a manual
 // production HPP or typed output price, PRODUCTION_HPP_OVERRIDE_FORBIDDEN); every other failure,
@@ -335,7 +336,7 @@ const FORBIDDEN_DECISION_CODES: ReadonlySet<string> = new Set([
 ]);
 function decisionStatus(code: string | undefined): 400 | 403 | 409 {
   if (code && FORBIDDEN_DECISION_CODES.has(code)) return 403;
-  return code === STALE_STATUS || code === APPROVAL_BUSY || code === AIRA_NEEDS_CHECK ? 409 : 400;
+  return code === STALE_STATUS || code === APPROVAL_BUSY || code === AIRA_NEEDS_CHECK || code === AIRA_EXECUTION_IN_FLIGHT ? 409 : 400;
 }
 
 // POST /requests/:id/approve — eksekusi dokumen dari payload, lalu tandai Approved.

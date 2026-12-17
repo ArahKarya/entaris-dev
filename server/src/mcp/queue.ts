@@ -11,7 +11,7 @@ import { snapshotRequiredRoleInTx } from '../services/approvalAuthority';
 import { notifyAdmins } from '../services/notificationService';
 import { redactSecrets } from '../utils/redact';
 import { ArgsError, callHandler, type HandlerResult } from './execute';
-import { IDEMPOTENCY_NEEDS_CHECK } from '../middleware/idempotency';
+import { IDEMPOTENCY_IN_FLIGHT, IDEMPOTENCY_NEEDS_CHECK } from '../middleware/idempotency';
 import { displayArgs } from './docLabels';
 import { formatHandlerResult } from './resultFormat';
 import { AI_TOOL_DOC_PREFIX, isAiToolDocumentType } from './constants';
@@ -115,15 +115,17 @@ export interface ApprovedExecution {
 
 /**
  * Whether a failed handler answer leaves the outcome unknown. A 4xx is a sure refusal (nothing
- * recorded), except 409 IDEMPOTENCY_NEEDS_CHECK: the earlier run under this approval's key was cut
- * off by a restart and may have committed. A 5xx may come after a commit.
+ * recorded), except a 409 on this approval's key: IDEMPOTENCY_NEEDS_CHECK (the earlier run was cut
+ * off by a restart) and IDEMPOTENCY_IN_FLIGHT (it still runs), either of which may commit. A 5xx
+ * may come after a commit.
  */
 export function isUncertainFailure(status: number, code: string | undefined): boolean {
   if (status >= 500) return true;
-  return status === 409 && code === IDEMPOTENCY_NEEDS_CHECK;
+  return status === 409 && (code === IDEMPOTENCY_NEEDS_CHECK || code === IDEMPOTENCY_IN_FLIGHT);
 }
 
-function pickRef(data: unknown): { id?: string; number?: string } {
+/** Document id and number from a handler's answer (or the claim body that stored it). */
+export function pickRef(data: unknown): { id?: string; number?: string } {
   if (!data || typeof data !== 'object') return {};
   const o = data as Record<string, unknown>;
   const inner = (o.request && typeof o.request === 'object' ? (o.request as Record<string, unknown>) : o);
@@ -136,7 +138,7 @@ function pickRef(data: unknown): { id?: string; number?: string } {
  * Jalankan panggilan tersimpan sebagai aktor asli. Dipanggil approvalDecision pada approve.
  * Gagal pasti (4xx / aktor tak valid / argumen) → {ok:false,error}; pemanggil mengembalikan
  * pengajuan ke Pending agar approver bisa menolak / mencoba lagi. Gagal tidak pasti (timeout,
- * abort, jaringan, 5xx, 409 IDEMPOTENCY_NEEDS_CHECK) → {ok:false, uncertain:true}: NeedsCheck.
+ * abort, jaringan, 5xx, 409 IDEMPOTENCY_NEEDS_CHECK/IN_FLIGHT) → {ok:false, uncertain:true}: NeedsCheck.
  */
 export async function executeApprovedToolCall(request: ApprovalRequest, deps: { call?: typeof callHandler } = {}): Promise<ApprovedExecution & { payload?: QueuedToolPayload; documentId?: string }> {
   const payload = request.payload as unknown as QueuedToolPayload | null;
