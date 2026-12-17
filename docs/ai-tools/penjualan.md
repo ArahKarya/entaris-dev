@@ -2,7 +2,7 @@
 
 > Dibangkitkan otomatis dari `server/src/ai/aira-tool-router.json` — jangan edit manual. Panduan alur: `docs/ai-tools/_guides/`.
 
-Endpoint MCP target: `/mcp/penjualan` · 94 tool (read 41, write 35, critical 18)
+Endpoint MCP target: `/mcp/penjualan` · 95 tool (read 41, write 35, critical 19)
 
 ## Tujuan
 
@@ -47,9 +47,9 @@ Hanya langkah berikut yang menyentuh stok/GL; semuanya dikerjakan dalam satu tra
 | `si_cancel` | Stok dikembalikan | Semua jurnal invoice + HPP dibalik |
 | `sret_create` | Masuk lagi untuk baris `restock=true` | JV-RN: DR 4.3 Retur Penjualan (+ PPN Keluaran) / CR 1.2.1 Piutang (sebesar yang mengurangi outstanding) dan CR 2.1.2 Uang Muka Pelanggan (kelebihan, jadi kredit pelanggan); JV-COGS-RN: DR Persediaan / CR HPP sebesar nilai masuk stok: porsi nilai mutasi Surat Jalan asal (qty retur / qty SJ; total retur satu baris tidak melebihi nilai itu, retur terakhir mengambil sisanya); stok retur ikut rata-rata |
 | `cdep_apply` | Tidak ada | DR 2.1.2 Uang Muka Pelanggan / CR 1.2.1 Piutang Usaha, bertanggal `date` (wajib lewat AIRA): tidak sebelum tanggal uang muka maupun Invoice, tidak sesudah hari ini; sisa uang muka sudah dikurangi refund |
-| `cdep_refund` | Tidak ada | Offset bertanggal `date`, satu jurnal per Invoice: DR 2.1.2 / CR 1.2.1 (ke Invoice di `allocations`, atau FIFO ke Invoice terbuka bertanggal sampai `date`, urut jatuh tempo); refund kas: DR 2.1.2 / CR Kas/Bank (1.1.x) |
+| `cdep_refund` | Tidak ada | Offset bertanggal `date`, satu jurnal per Invoice: DR 2.1.2 / CR 1.2.1 (ke Invoice di `allocations`, atau FIFO ke Invoice terbuka bertanggal sampai `date`, urut jatuh tempo); refund kas: dokumen Pembayaran PAY (`CustomerDepositRefund`, induknya uang muka) dengan jurnal `JV-<PAY>`: DR 2.1.2 / CR Kas/Bank (1.1.x); refund kas butuh izin modul Pembayaran (edit) dan capability `deposit.refund` (default Admin dan Accountant), offset saja tidak |
 | `cdep_cancel`, `cdep_apply_cancel` | Tidak ada | Jurnal asal dibalik (soft-cancel ledger, bukan jurnal pembalik) |
-| `cdep_refund_cancel` | Tidak ada | Jurnal refund kas di-void; `refundedAmount` turun dan saldo uang muka pelanggan pulih. Menu Jurnal (`je_cancel`) menolak jurnal refund (`JOURNAL_USE_DEPOSIT_REFUND_CANCEL`) |
+| `cdep_refund_payment_cancel`, `cdep_refund_cancel` | Tidak ada | Dokumen refund (per ID dokumen) atau refund lama yang hanya berupa jurnal (per ID jurnal) dibatalkan, jurnal refund kas di-void; `refundedAmount` turun dan saldo uang muka pelanggan pulih. Menu Jurnal (`je_cancel`) menolak jurnal refund (`JOURNAL_USE_DEPOSIT_REFUND_CANCEL`) |
 
 Biaya (HPP) baris dari DO = seluruh nilai mutasi Keluar SJ itu (berapa pun qty invoice-nya, juga untuk item nonaktif); baris lain: `unitCostLoaded` baris invoice -> `averageCost` item (WAC). Pembayaran invoice ada di toolset kas-bank (`pay_record`: DR Kas/Bank / CR Piutang).
 
@@ -57,7 +57,7 @@ Biaya (HPP) baris dari DO = seluruh nilai mutasi Keluar SJ itu (berapa pun qty i
 
 - **Retur Penjualan** (`sret_create`): bila role pemanggil tidak punya capability `approval.bypass` (default hanya Admin), dokumen TIDAK dibuat; payload masuk antrian `ApprovalRequest` tipe `SalesReturn` (HTTP 202) dan dieksekusi saat disetujui (aktor = pengaju). Admin/role bypass langsung memposting (201).
 - **Surat Jalan** (`do_create`): antrian approval tipe `DeliveryOrder` hanya muncul pada kasus stok minus: `allowNegativeStock=true` tanpa capability `inventory.negative_stock`. Perhatikan: `so_generate_do` dan `do_update` TIDAK mengantrikan approval — keduanya menolak dengan 403 bila bypass stok minus diminta tanpa capability.
-- **Pembatalan** memakai capability `doc.cancel` (default hanya Admin): `quot_cancel`, `do_cancel`, `si_cancel`, `sret_cancel`, `cdep_apply_cancel`, `cdep_refund_cancel`, `tdn_cancel`, `svc_delete`. Pengecualian yang tidak ber-capability: `so_cancel` dan `cdep_cancel` (hanya izin edit modul) — pertimbangkan ini saat mengatur tier tool.
+- **Pembatalan** memakai capability `doc.cancel` (default hanya Admin): `quot_cancel`, `do_cancel`, `si_cancel`, `sret_cancel`, `cdep_apply_cancel`, `cdep_refund_payment_cancel`, `cdep_refund_cancel`, `tdn_cancel`, `svc_delete`. Pengecualian yang tidak ber-capability: `so_cancel` dan `cdep_cancel` (hanya izin edit modul) — pertimbangkan ini saat mengatur tier tool.
 - Keputusan approval dilakukan di toolset persetujuan; tool penjualan hanya mengantrikan.
 
 ### CRM: tindak lanjut dan catat lewat chat
@@ -128,6 +128,7 @@ Tool `crm_*` (modul `crm`) membantu sales yang sibuk agar tidak ada prospek atau
 | [`cdep_refund`](#cdep_refund) | critical | tidak | `POST /api/customer-deposits/:id/refund` |
 | [`cdep_refund_cancel`](#cdep_refund_cancel) | critical | tidak | `POST /api/customer-deposits/:id/refunds/:journalId/cancel` |
 | [`cdep_refund_list`](#cdep_refund_list) | read | - | `GET /api/customer-deposits/:id/refunds` |
+| [`cdep_refund_payment_cancel`](#cdep_refund_payment_cancel) | critical | tidak | `POST /api/customer-deposits/refunds/:id/cancel` |
 | [`cdep_summary`](#cdep_summary) | read | - | `GET /api/customer-deposits/summary` |
 | [`crm_activity_create`](#crm_activity_create) | write | ya | `POST /api/crm/activities` |
 | [`crm_activity_delete`](#crm_activity_delete) | write | tidak | `DELETE /api/crm/activities/:id` |
@@ -508,7 +509,7 @@ Tool `crm_*` (modul `crm`) membantu sales yang sibuk agar tidak ada prospek atau
 
 ### cdep_refund
 
-**Ringkasan:** Menyelesaikan sisa uang muka Customer pada tanggal tertentu: offset ke piutang (ke Invoice yang dipilih lewat allocations, atau FIFO ke Invoice terbuka bertanggal sampai tanggal itu, urut jatuh tempo) dan/atau refund tunai ke kas/bank. Total offset+refund tidak boleh melebihi sisa uang muka. Offset dibatalkan per aplikasi lewat cdep_apply_cancel; refund kas lewat cdep_refund_cancel.
+**Ringkasan:** Menyelesaikan sisa uang muka Customer pada tanggal tertentu: offset ke piutang (ke Invoice yang dipilih lewat allocations, atau FIFO ke Invoice terbuka bertanggal sampai tanggal itu, urut jatuh tempo) dan/atau refund tunai ke kas/bank. Total offset+refund tidak boleh melebihi sisa uang muka. Offset dibatalkan per aplikasi lewat cdep_apply_cancel; refund kas lewat cdep_refund_payment_cancel (refund lama tanpa dokumen: cdep_refund_cancel). Refund kas dibuat sebagai dokumen Pembayaran bernomor PAY (tipe CustomerDepositRefund, induknya uang muka ini) dan butuh izin modul Pembayaran (edit) serta capability deposit.refund; offset saja tidak.
 
 - **Risk / tier:** `critical` / Wajib-Approve
 - **Draft-capable:** tidak (efek langsung)
@@ -554,9 +555,9 @@ Tool `crm_*` (modul `crm`) membantu sales yang sibuk agar tidak ada prospek atau
 }
 ```
 
-**Isi hasil:** { offsetApplied, cashRefunded, applications (id aplikasi offset), cashJournalId }.
+**Isi hasil:** { offsetApplied, cashRefunded, applications (id aplikasi offset), cashJournalId, refundPaymentId, refundPaymentNumber } (tiga terakhir null tanpa refund kas).
 
-**Efek pembukuan/stok:** Offset: satu jurnal per Invoice bertanggal date (sumber DEPOSIT_OFFSET): DR 2.1.2 Uang Muka Pelanggan / CR 1.2.1 Piutang Usaha, keduanya ber-Customer; outstanding Invoice turun (status diperbarui), CustomerDepositApplication dibuat dengan appliedAt = date. Refund kas: DR 2.1.2 Uang Muka Pelanggan / CR Kas/Bank (akun kas dipilih); refundedAmount & saldo uang muka pelanggan berkurang.
+**Efek pembukuan/stok:** Offset: satu jurnal per Invoice bertanggal date (sumber DEPOSIT_OFFSET): DR 2.1.2 Uang Muka Pelanggan / CR 1.2.1 Piutang Usaha, keduanya ber-Customer; outstanding Invoice turun (status diperbarui), CustomerDepositApplication dibuat dengan appliedAt = date. Refund kas: dokumen Pembayaran PAY-... (CustomerDepositRefund, sourcePaymentId = uang muka) dengan jurnal JV-<PAY> bertanggal date (sumber DEPOSIT_REFUND): DR 2.1.2 Uang Muka Pelanggan (ber-Customer) / CR Kas/Bank; refundedAmount uang muka naik dan party.customerDepositBalance turun.
 
 **Teks konfirmasi:** Selesaikan uang muka {id} pada tanggal {date}: offset piutang Rp {offsetAmount}, refund kas Rp {cashAmount}?
 
@@ -579,12 +580,16 @@ Tool `crm_*` (modul `crm`) membantu sales yang sibuk agar tidak ada prospek atau
 - 400 PERIOD_CLOSED: tahun buku tanggal offset tertutup
 - 400 PERIOD_LOCKED: tanggal dokumen pada atau sebelum tanggal kunci periode bulanan (period_lock_get); minta pemegang hak period.lock memundurkan kunci
 - 400 INVOICE_OUTSTANDING_RANGE: sisa tagihan Invoice penjualan akan keluar dari rentang 0 sampai grand total, atau Invoice berstatus Draft/Cancelled. Tanda data lama rusak; jangan diulang, minta akuntan memeriksa Invoice itu (laporan skrip e4-sales-invoice-audit)
+- 400 DEPOSIT_REFUND_BEFORE_DEPOSIT: tanggal refund kas sebelum tanggal uang muka
+- 400 DEPOSIT_REFUND_FUTURE_DATE: tanggal refund kas sesudah hari ini
+- 400 DEPOSIT_REFUND_EXCEEDS_REMAINING: refund kas melebihi sisa uang muka
+- 403: refund kas (cashAmount > 0) tanpa izin modul Pembayaran (edit) atau tanpa capability deposit.refund
 
-**Tool terkait:** [`cdep_balance`](#cdep_balance), [`cdep_refund_list`](#cdep_refund_list), [`cdep_refund_cancel`](#cdep_refund_cancel)
+**Tool terkait:** [`cdep_balance`](#cdep_balance), [`cdep_refund_list`](#cdep_refund_list), [`cdep_refund_cancel`](#cdep_refund_cancel), [`cdep_refund_payment_cancel`](#cdep_refund_payment_cancel)
 
 ### cdep_refund_cancel
 
-**Ringkasan:** Membatalkan satu refund kas uang muka pelanggan: jurnal refund di-void, refundedAmount uang muka turun sebesar refund, saldo uang muka pelanggan dipulihkan. Pakai journalEntryId dari cdep_refund_list. Setelah semua refund dibatalkan, uang mukanya bisa dibatalkan (cdep_cancel). Butuh capability doc.cancel.
+**Ringkasan:** Membatalkan satu refund kas uang muka pelanggan lewat ID jurnalnya (untuk refund lama yang hanya berupa jurnal; jurnal milik dokumen refund PAY membatalkan dokumen itu): jurnal refund di-void, refundedAmount uang muka turun sebesar refund, saldo uang muka pelanggan dipulihkan. Pakai journalEntryId dari cdep_refund_list. Setelah semua refund dibatalkan, uang mukanya bisa dibatalkan (cdep_cancel). Butuh capability doc.cancel.
 
 - **Risk / tier:** `critical` / Wajib-Approve
 - **Draft-capable:** tidak (efek langsung)
@@ -645,12 +650,13 @@ Tool `crm_*` (modul `crm`) membantu sales yang sibuk agar tidak ada prospek atau
 - 400: uang muka tidak ditemukan atau bukan tipe uang muka pelanggan (uang muka berstatus Cancelled tetap boleh: data lama yang dibatalkan saat masih ada refund dikoreksi dengan membatalkan refundnya)
 - 403: tanpa capability doc.cancel
 - 400: alasan pembatalan maksimal 500 karakter
+- 400 DEPOSIT_REFUND_MISMATCH: jurnal milik dokumen refund PAY dari uang muka lain
 
-**Tool terkait:** [`cdep_refund_list`](#cdep_refund_list), [`cdep_cancel`](#cdep_cancel)
+**Tool terkait:** [`cdep_refund_list`](#cdep_refund_list), [`cdep_cancel`](#cdep_cancel), [`cdep_refund_payment_cancel`](#cdep_refund_payment_cancel)
 
 ### cdep_refund_list
 
-**Ringkasan:** Daftar refund kas satu uang muka pelanggan (jurnal refund), terbaru dulu, termasuk yang sudah dibatalkan: nomor jurnal, tanggal, jumlah, akun kas/bank, status, dan siapa/alasan pembatalannya. Jurnal lama tanpa tanda sumber hanya tampil bila bentuknya persis jurnal refund modul Uang Muka (jurnal manual bernarasi serupa tidak ikut).
+**Ringkasan:** Daftar refund kas satu uang muka pelanggan (dokumen refund PAY dan jurnal refund lama), terbaru dulu, termasuk yang sudah dibatalkan: nomor jurnal, tanggal, jumlah, akun kas/bank, status, dan siapa/alasan pembatalannya. Jurnal lama tanpa tanda sumber hanya tampil bila bentuknya persis jurnal refund modul Uang Muka (jurnal manual bernarasi serupa tidak ikut).
 
 - **Risk / tier:** `read` / Auto
 - **Roles & izin:** Admin, Accountant (modul `customer_deposit` / `view`)
@@ -680,17 +686,80 @@ Tool `crm_*` (modul `crm`) membantu sales yang sibuk agar tidak ada prospek atau
 {
   "ok": true,
   "kind": "read",
-  "data": "<{ data: [{ journalEntryId, entryNumber, date, amount, status, narration, cashAccount, canc>"
+  "data": "<{ data: [{ refundPaymentId, paymentNumber, journalEntryId, entryNumber, date, amount, stat>"
 }
 ```
 
-**Isi hasil:** { data: [{ journalEntryId, entryNumber, date, amount, status, narration, cashAccount, cancelledAt, cancelledById, cancelReason }] }.
+**Isi hasil:** { data: [{ refundPaymentId, paymentNumber, journalEntryId, entryNumber, date, amount, status, narration, cashAccount, cancelledAt, cancelledById, cancelReason }] } (refundPaymentId/paymentNumber null untuk refund lama yang hanya berupa jurnal).
 
 **Error umum**
 
 - 404: uang muka pelanggan tidak ditemukan
 
-**Tool terkait:** [`cdep_refund`](#cdep_refund), [`cdep_refund_cancel`](#cdep_refund_cancel)
+**Tool terkait:** [`cdep_refund`](#cdep_refund), [`cdep_refund_cancel`](#cdep_refund_cancel), [`cdep_refund_payment_cancel`](#cdep_refund_payment_cancel)
+
+### cdep_refund_payment_cancel
+
+**Ringkasan:** Membatalkan satu dokumen refund kas uang muka pelanggan (Pembayaran PAY tipe CustomerDepositRefund): dokumen Cancelled, jurnal JV-<PAY> di-void, refundedAmount uang muka turun sebesar refund, saldo uang muka pelanggan dipulihkan. Pakai refundPaymentId dari cdep_refund_list (refund lama tanpa dokumen: cdep_refund_cancel). Setelah semua refund dibatalkan, uang mukanya bisa dibatalkan (cdep_cancel). Butuh capability doc.cancel.
+
+- **Risk / tier:** `critical` / Wajib-Approve
+- **Draft-capable:** tidak (efek langsung)
+- **Roles & izin:** Admin, Accountant (modul `customer_deposit` / `edit`, capability `doc.cancel`)
+- **Handler:** `POST /api/customer-deposits/refunds/:id/cancel` (src/routes/customerDeposits.ts)
+- **Status default:** aktif (dapat dinonaktifkan per tool di Settings → AIRA)
+
+**Parameter**
+
+| Nama | Lokasi | Tipe | Wajib | Keterangan |
+|---|---|---|---|---|
+| `id` | path | `string` | ya | ID dokumen refund (refundPaymentId dari cdep_refund_list). |
+| `reason` | body | `string` | tidak | Alasan pembatalan opsional (maks. 500 karakter); disimpan bersama ID pembatal di dokumen dan jurnal refund. |
+
+**Contoh pemanggilan**
+
+```json
+{
+  "tool": "cdep_refund_payment_cancel",
+  "args": {
+    "id": "<id>"
+  }
+}
+```
+
+**Contoh hasil (dipersingkat)**
+
+```json
+{
+  "ok": true,
+  "kind": "action",
+  "status": "pending_approval",
+  "approvalId": "<id>",
+  "confirm": "Batalkan dokumen refund <id> uang muka pelanggan? Jurnal refund di-void dan saldo uang muka dipulihkan."
+}
+```
+
+**Isi hasil:** { message: 'Refund uang muka dibatalkan.', id, paymentNumber, status, journalEntryId, entryNumber, amount, refundedAmount }.
+
+**Efek pembukuan/stok:** Dokumen refund Cancelled; void jurnal JV-<PAY> (DR 2.1.2 Uang Muka Pelanggan / CR Kas/Bank): jurnal Cancelled, ledger isCancelled, saldo akun dibalik. refundedAmount uang muka berkurang sebesar refund, party.customerDepositBalance bertambah.
+
+**Teks konfirmasi:** Batalkan dokumen refund {id} uang muka pelanggan? Jurnal refund di-void dan saldo uang muka dipulihkan.
+
+**Prasyarat**
+
+- Dokumen refund belum dibatalkan dan tahun buku jurnalnya masih terbuka.
+- User memiliki capability doc.cancel.
+
+**Error umum**
+
+- 400 DEPOSIT_REFUND_NOT_FOUND: tidak ada dokumen refund uang muka pelanggan dengan ID itu
+- 400 STALE_STATUS: refund sudah dibatalkan (juga hasil klik ganda/retry; tidak ada yang dibalik dua kali)
+- 400 PERIOD_CLOSED: tahun buku jurnal refund tertutup, koreksi lewat jurnal manual di periode berjalan
+- 400 PERIOD_LOCKED: tanggal dokumen pada atau sebelum tanggal kunci periode bulanan (period_lock_get); minta pemegang hak period.lock memundurkan kunci
+- 400 DEPOSIT_REFUND_OVER_CANCEL: jumlah refund melebihi refundedAmount tercatat; koreksi lewat jurnal manual
+- 403: tanpa capability doc.cancel
+- 400: alasan pembatalan maksimal 500 karakter
+
+**Tool terkait:** [`cdep_refund_list`](#cdep_refund_list), [`cdep_refund_cancel`](#cdep_refund_cancel), [`cdep_cancel`](#cdep_cancel)
 
 ### cdep_summary
 

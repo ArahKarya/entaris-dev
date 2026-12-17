@@ -71,7 +71,8 @@
     "period.lock",
     "journal.control",
     "production.cost_adhoc",
-    "production.hpp_override"
+    "production.hpp_override",
+    "deposit.refund"
   ],
   "tools": [
     {
@@ -17045,7 +17046,7 @@
       "group": "Penjualan",
       "toolset": "penjualan",
       "module": "customer_deposit",
-      "desc": "Menyelesaikan sisa uang muka Customer pada tanggal tertentu: offset ke piutang (ke Invoice yang dipilih lewat allocations, atau FIFO ke Invoice terbuka bertanggal sampai tanggal itu, urut jatuh tempo) dan/atau refund tunai ke kas/bank. Total offset+refund tidak boleh melebihi sisa uang muka. Offset dibatalkan per aplikasi lewat cdep_apply_cancel; refund kas lewat cdep_refund_cancel.",
+      "desc": "Menyelesaikan sisa uang muka Customer pada tanggal tertentu: offset ke piutang (ke Invoice yang dipilih lewat allocations, atau FIFO ke Invoice terbuka bertanggal sampai tanggal itu, urut jatuh tempo) dan/atau refund tunai ke kas/bank. Total offset+refund tidak boleh melebihi sisa uang muka. Offset dibatalkan per aplikasi lewat cdep_apply_cancel; refund kas lewat cdep_refund_payment_cancel (refund lama tanpa dokumen: cdep_refund_cancel). Refund kas dibuat sebagai dokumen Pembayaran bernomor PAY (tipe CustomerDepositRefund, induknya uang muka ini) dan butuh izin modul Pembayaran (edit) serta capability deposit.refund; offset saja tidak.",
       "risk": "critical",
       "roles": [
         "Admin",
@@ -17128,14 +17129,14 @@
       "output": {
         "status": "string"
       },
-      "outputSummary": "{ offsetApplied, cashRefunded, applications (id aplikasi offset), cashJournalId }.",
+      "outputSummary": "{ offsetApplied, cashRefunded, applications (id aplikasi offset), cashJournalId, refundPaymentId, refundPaymentNumber } (tiga terakhir null tanpa refund kas).",
       "handler": "POST /api/customer-deposits/:id/refund",
       "permAction": "edit",
       "enabled": true,
       "level": 1,
       "phase": 1,
       "draftCapable": false,
-      "postingEffect": "Offset: satu jurnal per Invoice bertanggal date (sumber DEPOSIT_OFFSET): DR 2.1.2 Uang Muka Pelanggan / CR 1.2.1 Piutang Usaha, keduanya ber-Customer; outstanding Invoice turun (status diperbarui), CustomerDepositApplication dibuat dengan appliedAt = date. Refund kas: DR 2.1.2 Uang Muka Pelanggan / CR Kas/Bank (akun kas dipilih); refundedAmount & saldo uang muka pelanggan berkurang.",
+      "postingEffect": "Offset: satu jurnal per Invoice bertanggal date (sumber DEPOSIT_OFFSET): DR 2.1.2 Uang Muka Pelanggan / CR 1.2.1 Piutang Usaha, keduanya ber-Customer; outstanding Invoice turun (status diperbarui), CustomerDepositApplication dibuat dengan appliedAt = date. Refund kas: dokumen Pembayaran PAY-... (CustomerDepositRefund, sourcePaymentId = uang muka) dengan jurnal JV-<PAY> bertanggal date (sumber DEPOSIT_REFUND): DR 2.1.2 Uang Muka Pelanggan (ber-Customer) / CR Kas/Bank; refundedAmount uang muka naik dan party.customerDepositBalance turun.",
       "confirm_template": "Selesaikan uang muka {id} pada tanggal {date}: offset piutang Rp {offsetAmount}, refund kas Rp {cashAmount}?",
       "prerequisites": [
         "Uang muka Submitted dan masih ada sisa.",
@@ -17153,12 +17154,17 @@
         "400 DEPOSIT_OFFSET_EXCEEDS_REMAINING: offset melebihi sisa uang muka",
         "400 PERIOD_CLOSED: tahun buku tanggal offset tertutup",
         "400 PERIOD_LOCKED: tanggal dokumen pada atau sebelum tanggal kunci periode bulanan (period_lock_get); minta pemegang hak period.lock memundurkan kunci",
-        "400 INVOICE_OUTSTANDING_RANGE: sisa tagihan Invoice penjualan akan keluar dari rentang 0 sampai grand total, atau Invoice berstatus Draft/Cancelled. Tanda data lama rusak; jangan diulang, minta akuntan memeriksa Invoice itu (laporan skrip e4-sales-invoice-audit)"
+        "400 INVOICE_OUTSTANDING_RANGE: sisa tagihan Invoice penjualan akan keluar dari rentang 0 sampai grand total, atau Invoice berstatus Draft/Cancelled. Tanda data lama rusak; jangan diulang, minta akuntan memeriksa Invoice itu (laporan skrip e4-sales-invoice-audit)",
+        "400 DEPOSIT_REFUND_BEFORE_DEPOSIT: tanggal refund kas sebelum tanggal uang muka",
+        "400 DEPOSIT_REFUND_FUTURE_DATE: tanggal refund kas sesudah hari ini",
+        "400 DEPOSIT_REFUND_EXCEEDS_REMAINING: refund kas melebihi sisa uang muka",
+        "403: refund kas (cashAmount > 0) tanpa izin modul Pembayaran (edit) atau tanpa capability deposit.refund"
       ],
       "related": [
         "cdep_balance",
         "cdep_refund_list",
-        "cdep_refund_cancel"
+        "cdep_refund_cancel",
+        "cdep_refund_payment_cancel"
       ]
     },
     {
@@ -17170,7 +17176,7 @@
         "Admin",
         "Accountant"
       ],
-      "desc": "Daftar refund kas satu uang muka pelanggan (jurnal refund), terbaru dulu, termasuk yang sudah dibatalkan: nomor jurnal, tanggal, jumlah, akun kas/bank, status, dan siapa/alasan pembatalannya. Jurnal lama tanpa tanda sumber hanya tampil bila bentuknya persis jurnal refund modul Uang Muka (jurnal manual bernarasi serupa tidak ikut).",
+      "desc": "Daftar refund kas satu uang muka pelanggan (dokumen refund PAY dan jurnal refund lama), terbaru dulu, termasuk yang sudah dibatalkan: nomor jurnal, tanggal, jumlah, akun kas/bank, status, dan siapa/alasan pembatalannya. Jurnal lama tanpa tanda sumber hanya tampil bila bentuknya persis jurnal refund modul Uang Muka (jurnal manual bernarasi serupa tidak ikut).",
       "risk": "read",
       "input": {
         "id": "string"
@@ -17187,7 +17193,7 @@
       "output": {
         "items": "array"
       },
-      "outputSummary": "{ data: [{ journalEntryId, entryNumber, date, amount, status, narration, cashAccount, cancelledAt, cancelledById, cancelReason }] }.",
+      "outputSummary": "{ data: [{ refundPaymentId, paymentNumber, journalEntryId, entryNumber, date, amount, status, narration, cashAccount, cancelledAt, cancelledById, cancelReason }] } (refundPaymentId/paymentNumber null untuk refund lama yang hanya berupa jurnal).",
       "handler": "GET /api/customer-deposits/:id/refunds",
       "permAction": "view",
       "enabled": true,
@@ -17198,7 +17204,8 @@
       ],
       "related": [
         "cdep_refund",
-        "cdep_refund_cancel"
+        "cdep_refund_cancel",
+        "cdep_refund_payment_cancel"
       ]
     },
     {
@@ -17210,7 +17217,7 @@
         "Admin",
         "Accountant"
       ],
-      "desc": "Membatalkan satu refund kas uang muka pelanggan: jurnal refund di-void, refundedAmount uang muka turun sebesar refund, saldo uang muka pelanggan dipulihkan. Pakai journalEntryId dari cdep_refund_list. Setelah semua refund dibatalkan, uang mukanya bisa dibatalkan (cdep_cancel). Butuh capability doc.cancel.",
+      "desc": "Membatalkan satu refund kas uang muka pelanggan lewat ID jurnalnya (untuk refund lama yang hanya berupa jurnal; jurnal milik dokumen refund PAY membatalkan dokumen itu): jurnal refund di-void, refundedAmount uang muka turun sebesar refund, saldo uang muka pelanggan dipulihkan. Pakai journalEntryId dari cdep_refund_list. Setelah semua refund dibatalkan, uang mukanya bisa dibatalkan (cdep_cancel). Butuh capability doc.cancel.",
       "risk": "critical",
       "input": {
         "id": "string",
@@ -17261,7 +17268,8 @@
         "400 DEPOSIT_REFUND_OVER_CANCEL: jumlah refund melebihi refundedAmount tercatat; koreksi lewat jurnal manual",
         "400: uang muka tidak ditemukan atau bukan tipe uang muka pelanggan (uang muka berstatus Cancelled tetap boleh: data lama yang dibatalkan saat masih ada refund dikoreksi dengan membatalkan refundnya)",
         "403: tanpa capability doc.cancel",
-        "400: alasan pembatalan maksimal 500 karakter"
+        "400: alasan pembatalan maksimal 500 karakter",
+        "400 DEPOSIT_REFUND_MISMATCH: jurnal milik dokumen refund PAY dari uang muka lain"
       ],
       "prerequisites": [
         "Jurnal refund belum dibatalkan dan tahun bukunya masih terbuka.",
@@ -17269,6 +17277,70 @@
       ],
       "related": [
         "cdep_refund_list",
+        "cdep_cancel",
+        "cdep_refund_payment_cancel"
+      ]
+    },
+    {
+      "name": "cdep_refund_payment_cancel",
+      "group": "Penjualan",
+      "toolset": "penjualan",
+      "module": "customer_deposit",
+      "roles": [
+        "Admin",
+        "Accountant"
+      ],
+      "desc": "Membatalkan satu dokumen refund kas uang muka pelanggan (Pembayaran PAY tipe CustomerDepositRefund): dokumen Cancelled, jurnal JV-<PAY> di-void, refundedAmount uang muka turun sebesar refund, saldo uang muka pelanggan dipulihkan. Pakai refundPaymentId dari cdep_refund_list (refund lama tanpa dokumen: cdep_refund_cancel). Setelah semua refund dibatalkan, uang mukanya bisa dibatalkan (cdep_cancel). Butuh capability doc.cancel.",
+      "risk": "critical",
+      "input": {
+        "id": "string",
+        "reason": "string"
+      },
+      "params": [
+        {
+          "name": "id",
+          "in": "path",
+          "type": "string",
+          "required": true,
+          "description": "ID dokumen refund (refundPaymentId dari cdep_refund_list)."
+        },
+        {
+          "name": "reason",
+          "in": "body",
+          "type": "string",
+          "required": false,
+          "description": "Alasan pembatalan opsional (maks. 500 karakter); disimpan bersama ID pembatal di dokumen dan jurnal refund."
+        }
+      ],
+      "output": {
+        "status": "string"
+      },
+      "outputSummary": "{ message: 'Refund uang muka dibatalkan.', id, paymentNumber, status, journalEntryId, entryNumber, amount, refundedAmount }.",
+      "handler": "POST /api/customer-deposits/refunds/:id/cancel",
+      "permAction": "edit",
+      "requiresCapability": "doc.cancel",
+      "enabled": true,
+      "level": 1,
+      "phase": 1,
+      "draftCapable": false,
+      "postingEffect": "Dokumen refund Cancelled; void jurnal JV-<PAY> (DR 2.1.2 Uang Muka Pelanggan / CR Kas/Bank): jurnal Cancelled, ledger isCancelled, saldo akun dibalik. refundedAmount uang muka berkurang sebesar refund, party.customerDepositBalance bertambah.",
+      "confirm_template": "Batalkan dokumen refund {id} uang muka pelanggan? Jurnal refund di-void dan saldo uang muka dipulihkan.",
+      "errors": [
+        "400 DEPOSIT_REFUND_NOT_FOUND: tidak ada dokumen refund uang muka pelanggan dengan ID itu",
+        "400 STALE_STATUS: refund sudah dibatalkan (juga hasil klik ganda/retry; tidak ada yang dibalik dua kali)",
+        "400 PERIOD_CLOSED: tahun buku jurnal refund tertutup, koreksi lewat jurnal manual di periode berjalan",
+        "400 PERIOD_LOCKED: tanggal dokumen pada atau sebelum tanggal kunci periode bulanan (period_lock_get); minta pemegang hak period.lock memundurkan kunci",
+        "400 DEPOSIT_REFUND_OVER_CANCEL: jumlah refund melebihi refundedAmount tercatat; koreksi lewat jurnal manual",
+        "403: tanpa capability doc.cancel",
+        "400: alasan pembatalan maksimal 500 karakter"
+      ],
+      "prerequisites": [
+        "Dokumen refund belum dibatalkan dan tahun buku jurnalnya masih terbuka.",
+        "User memiliki capability doc.cancel."
+      ],
+      "related": [
+        "cdep_refund_list",
+        "cdep_refund_cancel",
         "cdep_cancel"
       ]
     },
@@ -28173,7 +28245,7 @@
       "group": "Pembelian",
       "toolset": "pembelian",
       "module": "vendor_deposit",
-      "desc": "Menyelesaikan sisa uang muka vendor pada tanggal tertentu lewat offset ke hutang (ke Invoice Pembelian yang dipilih lewat allocations, atau FIFO ke Invoice terbuka pemasok bertanggal sampai tanggal itu, urut jatuh tempo) dan/atau pengembalian kas dari vendor ke rekening kas/bank. Minimal salah satu offsetAmount atau cashAmount > 0; total tidak boleh melebihi sisa. Offset dibatalkan per aplikasi lewat vdep_apply_cancel; refund kas lewat vdep_refund_cancel.",
+      "desc": "Menyelesaikan sisa uang muka vendor pada tanggal tertentu lewat offset ke hutang (ke Invoice Pembelian yang dipilih lewat allocations, atau FIFO ke Invoice terbuka pemasok bertanggal sampai tanggal itu, urut jatuh tempo) dan/atau pengembalian kas dari vendor ke rekening kas/bank. Minimal salah satu offsetAmount atau cashAmount > 0; total tidak boleh melebihi sisa. Offset dibatalkan per aplikasi lewat vdep_apply_cancel; refund kas lewat vdep_refund_payment_cancel (refund lama tanpa dokumen: vdep_refund_cancel). Refund kas dibuat sebagai dokumen Pembayaran bernomor PAY (tipe VendorDepositRefund, induknya uang muka ini) dan butuh izin modul Pembayaran (edit) serta capability deposit.refund; offset saja tidak.",
       "risk": "critical",
       "roles": [
         "Admin",
@@ -28256,14 +28328,14 @@
       "output": {
         "status": "string"
       },
-      "outputSummary": "{ offsetApplied, cashRefunded, applications (id aplikasi offset), cashJournalId }.",
+      "outputSummary": "{ offsetApplied, cashRefunded, applications (id aplikasi offset), cashJournalId, refundPaymentId, refundPaymentNumber } (tiga terakhir null tanpa refund kas).",
       "handler": "POST /api/vendor-deposits/:id/refund",
       "permAction": "edit",
       "enabled": true,
       "level": 1,
       "phase": 1,
       "draftCapable": false,
-      "postingEffect": "Offset: satu jurnal per PI bertanggal date (sumber DEPOSIT_OFFSET): DR Hutang Usaha (2.1.1) / CR Uang Muka Vendor (1.3), keduanya ber-Supplier; outstanding PI turun, VendorDepositApplication dibuat dengan appliedAt = date. Refund kas: DR Kas/Bank / CR Uang Muka Vendor (1.3). refundedAmount dan depositBalance pemasok diperbarui.",
+      "postingEffect": "Offset: satu jurnal per PI bertanggal date (sumber DEPOSIT_OFFSET): DR Hutang Usaha (2.1.1) / CR Uang Muka Vendor (1.3), keduanya ber-Supplier; outstanding PI turun, VendorDepositApplication dibuat dengan appliedAt = date. Refund kas: dokumen Pembayaran PAY-... (VendorDepositRefund, sourcePaymentId = uang muka) dengan jurnal JV-<PAY> bertanggal date (sumber DEPOSIT_REFUND): DR Kas/Bank / CR 1.3 Uang Muka Pembelian (ber-Supplier); refundedAmount uang muka naik dan party.depositBalance turun.",
       "confirm_template": "Selesaikan sisa uang muka vendor {id} pada tanggal {date}: offset hutang Rp {offsetAmount}, refund kas Rp {cashAmount} ke akun {cashAccountId}. Setujui?",
       "errors": [
         "400: Total melebihi sisa uang muka",
@@ -28277,13 +28349,18 @@
         "400 DEPOSIT_OFFSET_ALLOCATION_INVALID: Invoice di allocations tidak ditemukan, milik pihak lain, tidak terbuka, dipilih dua kali, atau sisa tagihannya kurang",
         "400 DEPOSIT_OFFSET_EXCEEDS_REMAINING: offset melebihi sisa uang muka",
         "400 PERIOD_CLOSED: tahun buku tanggal offset tertutup",
-        "400 PERIOD_LOCKED: tanggal dokumen pada atau sebelum tanggal kunci periode bulanan (period_lock_get); minta pemegang hak period.lock memundurkan kunci"
+        "400 PERIOD_LOCKED: tanggal dokumen pada atau sebelum tanggal kunci periode bulanan (period_lock_get); minta pemegang hak period.lock memundurkan kunci",
+        "400 DEPOSIT_REFUND_BEFORE_DEPOSIT: tanggal refund kas sebelum tanggal uang muka",
+        "400 DEPOSIT_REFUND_FUTURE_DATE: tanggal refund kas sesudah hari ini",
+        "400 DEPOSIT_REFUND_EXCEEDS_REMAINING: refund kas melebihi sisa uang muka",
+        "403: refund kas (cashAmount > 0) tanpa izin modul Pembayaran (edit) atau tanpa capability deposit.refund"
       ],
       "related": [
         "vdep_balance",
         "vdep_apply",
         "vdep_refund_list",
-        "vdep_refund_cancel"
+        "vdep_refund_cancel",
+        "vdep_refund_payment_cancel"
       ]
     },
     {
@@ -28295,7 +28372,7 @@
         "Admin",
         "Accountant"
       ],
-      "desc": "Daftar refund kas satu uang muka supplier (jurnal refund), terbaru dulu, termasuk yang sudah dibatalkan: nomor jurnal, tanggal, jumlah, akun kas/bank, status, dan siapa/alasan pembatalannya. Jurnal lama tanpa tanda sumber hanya tampil bila bentuknya persis jurnal refund modul Uang Muka (jurnal manual bernarasi serupa tidak ikut).",
+      "desc": "Daftar refund kas satu uang muka supplier (dokumen refund PAY dan jurnal refund lama), terbaru dulu, termasuk yang sudah dibatalkan: nomor jurnal, tanggal, jumlah, akun kas/bank, status, dan siapa/alasan pembatalannya. Jurnal lama tanpa tanda sumber hanya tampil bila bentuknya persis jurnal refund modul Uang Muka (jurnal manual bernarasi serupa tidak ikut).",
       "risk": "read",
       "input": {
         "id": "string"
@@ -28312,7 +28389,7 @@
       "output": {
         "items": "array"
       },
-      "outputSummary": "{ data: [{ journalEntryId, entryNumber, date, amount, status, narration, cashAccount, cancelledAt, cancelledById, cancelReason }] }.",
+      "outputSummary": "{ data: [{ refundPaymentId, paymentNumber, journalEntryId, entryNumber, date, amount, status, narration, cashAccount, cancelledAt, cancelledById, cancelReason }] } (refundPaymentId/paymentNumber null untuk refund lama yang hanya berupa jurnal).",
       "handler": "GET /api/vendor-deposits/:id/refunds",
       "permAction": "view",
       "enabled": true,
@@ -28323,7 +28400,8 @@
       ],
       "related": [
         "vdep_refund",
-        "vdep_refund_cancel"
+        "vdep_refund_cancel",
+        "vdep_refund_payment_cancel"
       ]
     },
     {
@@ -28335,7 +28413,7 @@
         "Admin",
         "Accountant"
       ],
-      "desc": "Membatalkan satu refund kas uang muka supplier: jurnal refund di-void, refundedAmount uang muka turun sebesar refund, saldo uang muka supplier dipulihkan. Pakai journalEntryId dari vdep_refund_list. Setelah semua refund dibatalkan, uang mukanya bisa dibatalkan (vdep_cancel). Butuh capability doc.cancel.",
+      "desc": "Membatalkan satu refund kas uang muka supplier lewat ID jurnalnya (untuk refund lama yang hanya berupa jurnal; jurnal milik dokumen refund PAY membatalkan dokumen itu): jurnal refund di-void, refundedAmount uang muka turun sebesar refund, saldo uang muka supplier dipulihkan. Pakai journalEntryId dari vdep_refund_list. Setelah semua refund dibatalkan, uang mukanya bisa dibatalkan (vdep_cancel). Butuh capability doc.cancel.",
       "risk": "critical",
       "input": {
         "id": "string",
@@ -28386,7 +28464,8 @@
         "400 DEPOSIT_REFUND_OVER_CANCEL: jumlah refund melebihi refundedAmount tercatat; koreksi lewat jurnal manual",
         "400: uang muka tidak ditemukan atau bukan tipe uang muka supplier (uang muka berstatus Cancelled tetap boleh: data lama yang dibatalkan saat masih ada refund dikoreksi dengan membatalkan refundnya)",
         "403: tanpa capability doc.cancel",
-        "400: alasan pembatalan maksimal 500 karakter"
+        "400: alasan pembatalan maksimal 500 karakter",
+        "400 DEPOSIT_REFUND_MISMATCH: jurnal milik dokumen refund PAY dari uang muka lain"
       ],
       "prerequisites": [
         "Jurnal refund belum dibatalkan dan tahun bukunya masih terbuka.",
@@ -28394,6 +28473,70 @@
       ],
       "related": [
         "vdep_refund_list",
+        "vdep_cancel",
+        "vdep_refund_payment_cancel"
+      ]
+    },
+    {
+      "name": "vdep_refund_payment_cancel",
+      "group": "Pembelian",
+      "toolset": "pembelian",
+      "module": "vendor_deposit",
+      "roles": [
+        "Admin",
+        "Accountant"
+      ],
+      "desc": "Membatalkan satu dokumen refund kas uang muka supplier (Pembayaran PAY tipe VendorDepositRefund): dokumen Cancelled, jurnal JV-<PAY> di-void, refundedAmount uang muka turun sebesar refund, saldo uang muka supplier dipulihkan. Pakai refundPaymentId dari vdep_refund_list (refund lama tanpa dokumen: vdep_refund_cancel). Setelah semua refund dibatalkan, uang mukanya bisa dibatalkan (vdep_cancel). Butuh capability doc.cancel.",
+      "risk": "critical",
+      "input": {
+        "id": "string",
+        "reason": "string"
+      },
+      "params": [
+        {
+          "name": "id",
+          "in": "path",
+          "type": "string",
+          "required": true,
+          "description": "ID dokumen refund (refundPaymentId dari vdep_refund_list)."
+        },
+        {
+          "name": "reason",
+          "in": "body",
+          "type": "string",
+          "required": false,
+          "description": "Alasan pembatalan opsional (maks. 500 karakter); disimpan bersama ID pembatal di dokumen dan jurnal refund."
+        }
+      ],
+      "output": {
+        "status": "string"
+      },
+      "outputSummary": "{ message: 'Refund uang muka dibatalkan.', id, paymentNumber, status, journalEntryId, entryNumber, amount, refundedAmount }.",
+      "handler": "POST /api/vendor-deposits/refunds/:id/cancel",
+      "permAction": "edit",
+      "requiresCapability": "doc.cancel",
+      "enabled": true,
+      "level": 1,
+      "phase": 1,
+      "draftCapable": false,
+      "postingEffect": "Dokumen refund Cancelled; void jurnal JV-<PAY> (DR Kas/Bank / CR 1.3 Uang Muka Pembelian): jurnal Cancelled, ledger isCancelled, saldo akun dibalik. refundedAmount uang muka berkurang sebesar refund, party.depositBalance bertambah.",
+      "confirm_template": "Batalkan dokumen refund {id} uang muka supplier? Jurnal refund di-void dan saldo uang muka dipulihkan.",
+      "errors": [
+        "400 DEPOSIT_REFUND_NOT_FOUND: tidak ada dokumen refund uang muka supplier dengan ID itu",
+        "400 STALE_STATUS: refund sudah dibatalkan (juga hasil klik ganda/retry; tidak ada yang dibalik dua kali)",
+        "400 PERIOD_CLOSED: tahun buku jurnal refund tertutup, koreksi lewat jurnal manual di periode berjalan",
+        "400 PERIOD_LOCKED: tanggal dokumen pada atau sebelum tanggal kunci periode bulanan (period_lock_get); minta pemegang hak period.lock memundurkan kunci",
+        "400 DEPOSIT_REFUND_OVER_CANCEL: jumlah refund melebihi refundedAmount tercatat; koreksi lewat jurnal manual",
+        "403: tanpa capability doc.cancel",
+        "400: alasan pembatalan maksimal 500 karakter"
+      ],
+      "prerequisites": [
+        "Dokumen refund belum dibatalkan dan tahun buku jurnalnya masih terbuka.",
+        "User memiliki capability doc.cancel."
+      ],
+      "related": [
+        "vdep_refund_list",
+        "vdep_refund_cancel",
         "vdep_cancel"
       ]
     },
