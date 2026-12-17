@@ -84,6 +84,10 @@ export const CAPABILITIES: CapabilityDef[] = [
   // Default Admin only, like period.lock (owner decision step 6 #13): a production run's HPP set by hand
   // or a main output price typed, both at most the computed cost (services/production/productionCostContext.ts).
   { key: 'production.hpp_override', label: 'Ubah HPP produksi (HPP manual atau harga hasil diketik, paling tinggi sebesar hitungan sistem)' },
+  // With the payment module right (owner decision step 8 #18): the cash refund of a Customer or
+  // Supplier deposit (POST /customer-deposits/:id/refund, /vendor-deposits/:id/refund with cashAmount).
+  // Admin and Accountant hold it (DEFAULT_CAPS, BACKFILL_CAPS); an offset alone does not need it.
+  { key: 'deposit.refund', label: 'Refund uang muka (kas dikembalikan ke Customer atau dari Supplier)' },
 ];
 
 export const CAPABILITY_KEYS = CAPABILITIES.map((c) => c.key);
@@ -142,7 +146,7 @@ export const BACKFILL_MODULES: string[] = ['project_guarantee', 'payment_request
 
 /** Default capabilities per non-super built-in role. */
 export const DEFAULT_CAPS: Record<string, string[]> = {
-  Accountant: ['doc.cancel'],
+  Accountant: ['doc.cancel', 'deposit.refund'],
   StaffProduksi: [],
   Viewer: [],
 };
@@ -165,4 +169,6 @@ export const BACKFILL_CAPS: readonly CapBackfill[] = [
   // Stock movement edit (PUT /inventory/movements/:id) now needs doc.cancel; Accountant keeps it and
   // the document cancels it already performed through its module rights.
   { key: 'e1-accountant-doc-cancel', role: 'Accountant', caps: ['doc.cancel'] },
+  // The cash refund of a deposit now needs deposit.refund (plan step 8 PR-8.D3a, owner decision #18).
+  { key: 'e8-accountant-deposit-refund', role: 'Accountant', caps: ['deposit.refund'] },
 ];

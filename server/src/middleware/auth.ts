@@ -127,3 +127,21 @@ export const requireCap = (capability: string) => {
     }
   };
 };
+
+/**
+ * Module edit right plus a capability, checked only for a request `applies` matches; any other
+ * request passes on (the module gate where the router is mounted still covers it). A deposit's
+ * settlement route gates its cash refund this way and leaves an offset alone (plan step 8 §2.5).
+ * `applies` reads the raw body, the way the route's schema coerces it (Number()).
+ */
+export const requirePermAndCapWhen = (applies: (req: AuthRequest) => boolean, module: string, capability: string) => {
+  return async (req: AuthRequest, res: Response, next: NextFunction) => {
+    try {
+      if (!applies(req)) return next();
+      if (req.user && (await can(req.user.role, module, 'edit')) && (await hasCap(req.user.role, capability))) return next();
+      return DENY(res);
+    } catch {
+      return DENY(res);
+    }
+  };
+};
