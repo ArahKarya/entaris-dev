@@ -18,8 +18,10 @@
  * - cancel: the deposit Payment (0) -> the same invoice locks -> the application claim -> the
  *   journal void (accounts);
  * - refund: the deposit Payment (0) -> PAY number -> accounts; the refund Payment is created, not
- *   locked. Its cancel: the deposit Payment (0) -> the refund Payment (0, the child after its
- *   parent) -> the claim -> the journal void (accounts).
+ *   locked. With an offset in the same request the PAY number is taken once the offset's invoices
+ *   are locked, before its JV numbers and journals (reserveDepositRefundNumberInTx). Its cancel:
+ *   the deposit Payment (0) -> the refund Payment (0, the child after its parent) -> the claim ->
+ *   the journal void (accounts).
  * The Customer side takes AR before the invoice like a Receive, so an apply or a cancel never holds
  * the invoice while it waits for AR (lockArThenSalesInvoiceInTx).
  */
@@ -446,6 +448,12 @@ export interface OffsetDepositInput {
   /** The invoices to settle and how much each; absent or empty = FIFO over the party's open invoices. */
   allocations?: ReadonlyArray<OffsetAllocation>;
   userId: string;
+  /**
+   * Runs once the invoices are locked, before any number or journal: an offset with a cash refund
+   * in the same request takes the refund's PAY number here, so the number (step 3) comes before
+   * the account rows (step 4) the offset journals lock (step 8 §2.2).
+   */
+  afterInvoiceLocks?: () => Promise<void>;
 }
 
 interface OffsetLine {
@@ -548,6 +556,7 @@ export async function offsetDepositInTx(
   } else {
     lockedIds = await side.lockOpenInvoices(tx, deposit.partyId, latestStartOf(addDays(input.date, 1)));
   }
+  if (input.afterInvoiceLocks) await input.afterInvoiceLocks();
 
   const amount = new Decimal(input.amount).toDecimalPlaces(2);
   const remaining = depositRemaining({ ...deposit, applications: await side.activeApplications(tx, deposit.id) });
@@ -643,6 +652,27 @@ export interface RefundDepositInput {
   amount: Decimal.Value;
   notes?: string | null;
   userId: string;
+  /** The PAY number taken earlier in the transaction for this date (reserveDepositRefundNumberInTx). */
+  reserved?: ReservedRefundNumber;
+}
+
+/** A refund's PAY number taken before the posting that uses it. */
+export interface ReservedRefundNumber {
+  /** Business day YYYY-MM-DD the number was taken for. */
+  date: string;
+  paymentNumber: string;
+}
+
+/**
+ * Takes the PAY number of a refund dated `day` ahead of its posting. A request that offsets and
+ * refunds in one transaction calls it after the offset's invoice locks and before the offset's
+ * journals (OffsetDepositInput.afterInvoiceLocks): taking it after those journals would hold AP or
+ * AR while waiting for the PAY series, which a Pay or Receive takes the other way round.
+ */
+export async function reserveDepositRefundNumberInTx(tx: Tx, day: string): Promise<ReservedRefundNumber> {
+  const date = new Date(`${day}T00:00:00.000Z`);
+  const fiscalYear = await getOpenFiscalYear(tx, date);
+  return { date: day, paymentNumber: await generateDocumentNumber(tx, 'PAY', date, fiscalYear.id) };
 }
 
 /**
@@ -672,7 +702,10 @@ export async function refundDepositInTx(tx: Tx, input: RefundDepositInput): Prom
 
   const date = new Date(`${input.date}T00:00:00.000Z`);
   const fiscalYear = await getOpenFiscalYear(tx, date);
-  const paymentNumber = await generateDocumentNumber(tx, 'PAY', date, fiscalYear.id);
+  if (input.reserved && input.reserved.date !== input.date) {
+    throw new Error(`Refund number reserved for ${input.reserved.date}, refund dated ${input.date}.`);
+  }
+  const paymentNumber = input.reserved?.paymentNumber ?? await generateDocumentNumber(tx, 'PAY', date, fiscalYear.id);
   const depositAccount = await mappedAccount(tx, side.depositRole);
   const party = await tx.party.findUniqueOrThrow({ where: { id: deposit.partyId }, select: { name: true } });
   const description = `${side.refundNarration}: ${deposit.paymentNumber}`;

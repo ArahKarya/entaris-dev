@@ -8,7 +8,7 @@ import { ApplyVendorDepositSchema, CancelReasonSchema, RefundVendorDepositSchema
 import { BusinessError, handleRouteError } from '../utils/errors';
 import {
   applyDepositInTx, cancelApplicationInTx, cancelDepositRefundByJournalInTx, cancelDepositRefundInTx, depositRemaining, offsetDepositInTx,
-  refundDepositInTx,
+  refundDepositInTx, reserveDepositRefundNumberInTx, type ReservedRefundNumber,
 } from '../services/depositSettlement';
 import { businessToday } from '../utils/businessDate';
 import { cancelTrail } from '../utils/cancelClaim';
@@ -273,6 +273,9 @@ router.post('/:id/refund', cashRefundGate, async (req: AuthRequest, res) => {
 
       // Offset against payables: deposit (0) -> the chosen or open PIs in id order (1a) -> accounts,
       // dated body.date (step 8 §2.2, §2.5).
+      // With a cash refund too, its PAY number is taken after the invoice locks and before the
+      // offset's journals, so AP / AR is never held while waiting for the PAY series.
+      let reserved: ReservedRefundNumber | undefined;
       const applications = offsetReq.gt(0) || body.allocations?.length
         ? await offsetDepositInTx(tx, {
           side: 'VENDOR',
@@ -281,6 +284,9 @@ router.post('/:id/refund', cashRefundGate, async (req: AuthRequest, res) => {
           amount: offsetReq,
           allocations: body.allocations,
           userId: req.user!.userId,
+          afterInvoiceLocks: cashReq.gt(0)
+            ? async () => { reserved = await reserveDepositRefundNumberInTx(tx, body.date); }
+            : undefined,
         })
         : [];
       // Cash refund: a refund Payment with its JV-<PAY> journal (services/depositSettlement.ts, E5-R6).
@@ -293,6 +299,7 @@ router.post('/:id/refund', cashRefundGate, async (req: AuthRequest, res) => {
           amount: cashReq,
           notes: body.notes,
           userId: req.user!.userId,
+          reserved,
         })
         : null;
 

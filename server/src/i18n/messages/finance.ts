@@ -142,6 +142,7 @@ export const FINANCE_MESSAGES: MessageDictionary = {
   // deposit settlement (E5-R6/R7, E4-R7/R8): a deposit cash refund is a Payment (services/depositSettlement.ts)
   "Tanggal refund {0} sebelum tanggal Uang Muka {1} ({2}).": "Refund date {0} is before the date of deposit {1} ({2}).",
   "Tanggal refund {0} melewati hari ini ({1}).": "Refund date {0} is after today ({1}).",
+  "Refund number reserved for {0}, refund dated {1}.": "Refund number reserved for {0}, refund dated {1}.",
   "Refund uang muka tidak ditemukan.": "Deposit refund not found.",
   "Refund ini bukan refund dari uang muka tersebut.": "This refund is not a refund of that deposit.",
   "Refund uang muka ini tidak punya jurnal. Koreksi dengan jurnal manual.": "This deposit refund has no journal. Correct it with a manual journal.",

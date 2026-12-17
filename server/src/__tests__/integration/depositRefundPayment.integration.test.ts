@@ -14,6 +14,9 @@
  *   (VENDOR_CREDIT_REFUNDED) until the refund is cancelled.
  * - Owner decision #20: a refund posted as a journal only (before this PR) is still listed and
  *   cancelled by journal id; the same route given a refund Payment's journal cancels the Payment.
+ * - Offset and cash refund in one request (step 8 §2.2): the refund's PAY number is taken before the
+ *   offset's JV numbers and before any journal locks an account, so AP / AR is never held while
+ *   waiting for the PAY series that a Pay or Receive takes before AP / AR.
  * - /payments/cash-journals never lists the refund journal and /payments/ledger shows the refund
  *   once, as the Payment.
  * Every scenario runs in a rollback transaction on fixtures made here (paymentFlowFixture,
@@ -36,6 +39,28 @@ import { createPurchaseFlowWorld, invoiceReceipt, payPurchaseInvoices, receiveGo
 const state = vi.hoisted(() => ({ tx: null as Tx | null }));
 vi.mock('../../lib/prisma', () => ({ prisma: txPrismaProxy(state) }));
 vi.mock('../../services/notificationService', () => ({ notifyAdmins: vi.fn(), notifyUsers: vi.fn() }));
+/** Lock steps taken, in order: document number series (`number:PAY`, `number:JV`) and journal account locks. */
+const lockLog = vi.hoisted(() => [] as string[]);
+vi.mock('../../utils/documentNumber', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('../../utils/documentNumber')>();
+  return {
+    ...actual,
+    generateDocumentNumber: (...args: Parameters<typeof actual.generateDocumentNumber>) => {
+      lockLog.push(`number:${args[1]}`);
+      return actual.generateDocumentNumber(...args);
+    },
+  };
+});
+vi.mock('../../services/coa/accountStructure', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('../../services/coa/accountStructure')>();
+  return {
+    ...actual,
+    lockAccounts: (...args: Parameters<typeof actual.lockAccounts>) => {
+      lockLog.push('accounts');
+      return actual.lockAccounts(...args);
+    },
+  };
+});
 
 import { systemAccounts } from '../../services/systemAccounts';
 import { invalidatePermissionCache } from '../../services/permissionService';
@@ -252,6 +277,37 @@ for (const side of ['vendor', 'customer'] as const) {
         expect(res.body).toMatchObject({ offsetApplied: 3 * JT, cashRefunded: 0, refundPaymentId: null, cashJournalId: null });
         expect(res.body.applications).toHaveLength(1);
         expect(await counterOf(tx, side, party.id)).toBe('7000000.00');
+        return { partyIds: [party.id] };
+      });
+    });
+
+    it('offset + cash refund in one request: the refund PAY number before the offset JV numbers and any account lock', async () => {
+      await inTx(async (tx) => {
+        const w = await createPaymentFlowWorld(tx, YEAR);
+        const s = SIDE[side];
+        const party = s.party(w);
+        const who = await refunder(tx, side);
+        const dep = (await s.deposit(tx, w, { day: day('03-01'), amount: 10 * JT })).payment;
+        if (side === 'vendor') await purchaseInvoice(tx, w, { day: day('03-02'), amount: 3 * JT });
+        else await salesInvoice(tx, w, { day: day('03-02'), amount: 3 * JT });
+
+        lockLog.length = 0;
+        const res = await settle(side, who, dep.id, {
+          date: day('03-05'), offsetAmount: 3 * JT, cashAmount: 4 * JT, cashAccountId: w.accounts.cash.id,
+        });
+        expect(res.status, JSON.stringify(res.body)).toBe(200);
+        expect(res.body).toMatchObject({ offsetApplied: 3 * JT, cashRefunded: 4 * JT });
+        expect(res.body.applications).toHaveLength(1);
+        expect(lockLog[0], lockLog.join(' ')).toBe('number:PAY');
+        expect(lockLog.filter((e) => e === 'number:PAY'), lockLog.join(' ')).toHaveLength(1);
+        expect(lockLog, lockLog.join(' ')).toContain('number:JV');
+        expect(lockLog, lockLog.join(' ')).toContain('accounts');
+
+        const refund = await tx.payment.findUniqueOrThrow({ where: { id: res.body.refundPaymentId } });
+        expect(refund.paymentNumber).toBe(res.body.refundPaymentNumber);
+        expect(money(refund.amount.toString())).toBe('4000000.00');
+        expect(await refundedOf(tx, dep.id)).toBe('4000000.00');
+        expect(await counterOf(tx, side, party.id)).toBe('3000000.00');
         return { partyIds: [party.id] };
       });
     });

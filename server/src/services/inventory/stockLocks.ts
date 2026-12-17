@@ -61,6 +61,8 @@
  * - Deposit apply / offset cancel: deposit (0) -> AR -> SI (Customer), or PI (1a) (Supplier) ->
  *   application claim -> journal void (services/depositSettlement.ts).
  * - Deposit refund: deposit (0) -> PAY number -> accounts; the refund Payment is created, not locked.
+ *   With an offset in the same request: deposit (0) -> AR -> SI in id order (Customer), or PI in id
+ *   order (1a) (Supplier) -> the refund's PAY number -> the offset's JV numbers -> accounts.
  *   Its cancel: deposit (0) -> the refund Payment (0, child) -> claim -> journal void (accounts)
  *   (services/depositSettlement.ts, PR-8.D3a).
  * - Sales return submit: AR -> SI -> items -> numbers -> accounts; its Customer credit is created
