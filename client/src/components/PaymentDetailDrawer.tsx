@@ -13,21 +13,34 @@ import { formatRupiah, formatDate } from '@/lib/format';
 import { Button } from '@/components/ui/button';
 import { ConfirmDialog, EmptyState, LoadingState, StatusBadge } from '@/components/shared';
 import { DetailSheet } from './purchase-cash/DetailSheet';
+import { PAYMENT_KINDS, isInflowPaymentKind, type PaymentKind } from './payments/cash-ledger';
 
 interface Props {
   paymentId: string | null;
   onClose: () => void;
 }
 
-type PaymentTypeKey = 'Receive' | 'Pay' | 'VendorDeposit' | 'Expense' | 'Transfer';
+type PaymentTypeKey = PaymentKind | 'Expense' | 'Transfer';
+type TypeConfig = { type: PaymentTypeKey; icon: React.ReactNode; color: string };
 
-const typeConfig: Record<string, { type: PaymentTypeKey; icon: React.ReactNode; color: string }> = {
+const typeConfig: Record<string, TypeConfig> = {
   Receive: { type: 'Receive', icon: <TrendingDown className="size-4" aria-hidden />, color: 'text-success-text' },
   Pay: { type: 'Pay', icon: <TrendingUp className="size-4" aria-hidden />, color: 'text-danger-text' },
   VendorDeposit: { type: 'VendorDeposit', icon: <CreditCard className="size-4" aria-hidden />, color: 'text-warning-text' },
   Expense: { type: 'Expense', icon: <FileText className="size-4" aria-hidden />, color: 'text-warning-text' },
   Transfer: { type: 'Transfer', icon: <ArrowRightLeft className="size-4" aria-hidden />, color: 'text-info-text' },
 };
+
+/** A payment type without its own entry above (deposits, refunds) is shown by its cash direction. */
+function paymentTypeConfig(paymentType: string): TypeConfig {
+  const own = typeConfig[paymentType];
+  if (own) return own;
+  const known = (PAYMENT_KINDS as readonly string[]).includes(paymentType);
+  const type = (known ? paymentType : 'Receive') as PaymentKind;
+  return isInflowPaymentKind(type)
+    ? { type, icon: <TrendingDown className="size-4" aria-hidden />, color: 'text-success-text' }
+    : { type, icon: <TrendingUp className="size-4" aria-hidden />, color: 'text-danger-text' };
+}
 
 /** Label key per allocation type; the Opening* types are what a remainder took from the party opening (no number). */
 const ALLOCATION_LABEL_KEY = {
@@ -103,7 +116,7 @@ const PaymentDetailDrawer: React.FC<Props> = ({ paymentId, onClose }) => {
     }
   };
 
-  const tc = payment ? typeConfig[payment.paymentType] ?? typeConfig.Receive : typeConfig.Receive;
+  const tc = payment ? paymentTypeConfig(payment.paymentType) : typeConfig.Receive;
   const sectionTitle = 'mb-2 flex items-center gap-1 text-xs font-semibold uppercase tracking-wide text-muted-foreground';
   const tableRegion =
     'overflow-x-auto rounded-lg border border-border focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring';

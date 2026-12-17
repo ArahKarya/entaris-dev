@@ -84,6 +84,16 @@ describe('checkAttachmentAccess', () => {
     expect((await checkAttachmentAccess(actor('DepositOnly'), 'payment', 'pay-3', 'view')).ok).toBe(false);
   });
 
+  it('grants a deposit refund payment to its deposit module', async () => {
+    seedRoles([{ key: 'DepositOnly', perms: { customer_deposit: 'edit' } }, { key: 'VendorDepositOnly', perms: { vendor_deposit: 'view' } }]);
+    prismaMock.payment.findUnique.mockResolvedValue({ paymentType: 'CustomerDepositRefund' });
+    expect((await checkAttachmentAccess(actor('DepositOnly'), 'payment', 'pay-4', 'edit')).ok).toBe(true);
+    expect((await checkAttachmentAccess(actor('VendorDepositOnly'), 'payment', 'pay-4', 'view')).ok).toBe(false);
+    prismaMock.payment.findUnique.mockResolvedValue({ paymentType: 'VendorDepositRefund' });
+    expect((await checkAttachmentAccess(actor('VendorDepositOnly'), 'payment', 'pay-5', 'view')).ok).toBe(true);
+    expect((await checkAttachmentAccess(actor('DepositOnly'), 'payment', 'pay-5', 'view')).ok).toBe(false);
+  });
+
   it('denies unknown reference types and anonymous requests', async () => {
     expect((await checkAttachmentAccess(actor('Admin'), 'salary_slip', 'x', 'view')).ok).toBe(false);
     expect((await checkAttachmentAccess(undefined, 'sales_order', 'so-1', 'view')).ok).toBe(false);

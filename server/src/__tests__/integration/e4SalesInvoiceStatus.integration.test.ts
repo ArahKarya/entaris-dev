@@ -120,7 +120,7 @@ async function inv(tx: Tx, id: string) {
 }
 
 const allocationsTo = (tx: Tx, invoiceId: string) =>
-  tx.paymentAllocation.findMany({ where: { invoiceType: 'SalesInvoice', invoiceId } });
+  tx.paymentAllocation.findMany({ where: { invoiceType: 'SalesInvoice', invoiceId, isCancelled: false } });
 
 async function codeOf(p: Promise<unknown>): Promise<string | undefined> {
   try {
@@ -245,13 +245,16 @@ d('sales invoice status follows the outstanding (E4-R1)', () => {
       const { payment } = await receive(tx, c, 10 * JT);
       expect((await inv(tx, si.id)).status).toBe('Paid');
 
-      await submitPaymentInTx(
+      const { payment: refund } = await submitPaymentInTx(
         tx,
         { date: `${Y}-04-05`, partyId: c, paymentType: 'CustomerRefund', accountId: cashAccountId, amount: 3 * JT, refundSourcePaymentId: payment.id } as any,
         actor.userId,
       );
       expect(await inv(tx, si.id)).toEqual({ status: 'PartiallyPaid', outstanding: 3 * JT });
-      expect((await allocationsTo(tx, si.id)).map((a) => Number(a.allocatedAmount))).toEqual([7 * JT]);
+      // The source row stays; the refund owns a negative row (plan step 8 §2.6): net 7 jt settled.
+      const rows = (await allocationsTo(tx, si.id)).map((a) => [a.paymentId, Number(a.allocatedAmount)]);
+      expect(rows).toEqual(expect.arrayContaining([[payment.id, 10 * JT], [refund.id, -3 * JT]]));
+      expect(rows).toHaveLength(2);
     });
   });
 

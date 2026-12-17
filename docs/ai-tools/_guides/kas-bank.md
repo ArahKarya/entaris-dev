@@ -14,7 +14,8 @@ Toolset **kas-bank** memungkinkan AIRA membaca dan mengoperasikan arus kas Entar
 - Sisa yang tidak teralokasi dicatat dan mengurangi saldo awal pihak (`openingOutstanding`).
 - Pembayaran selalu langsung `Submitted` (tidak ada draf). Nomor `PAY-...`.
 - Daftar: `pay_list` (semua, paging sederhana), `pay_ledger` (Transaksi Kas & Bank gabungan: pembayaran + baris jurnal pada akun kas/bank 1.1.x yang bukan hasil pembayaran, dengan filter tipe/arah/akun/tanggal), `pay_ledger_summary` (KPI uang masuk/keluar/netto), `pay_cash_journals` (100 baris jurnal kas terbaru yang bukan pembayaran).
-- Arah uang: `Receive`, `CustomerDeposit`, `VendorRefund` = masuk; lainnya keluar. Baris jurnal: debit di akun kas = masuk, kredit = keluar; jenis `Transfer` (pindah buku) bila entri sama punya baris kas di sisi lawan.
+- Jenis `VendorDepositRefund` (Supplier mengembalikan uang muka) dan `CustomerDepositRefund` (uang muka Customer dikembalikan) hanya muncul di `pay_ledger`/`pay_list` (baca saja): dibuat dan dibatalkan dari modul Uang Muka Supplier/Customer, **tidak** bisa dicatat lewat `pay_record` dan `pay_cancel` menolaknya (`DEPOSIT_REFUND_USE_DEPOSIT_MODULE`).
+- Arah uang: `Receive`, `CustomerDeposit`, `VendorRefund`, `VendorDepositRefund` = masuk; lainnya (termasuk `CustomerDepositRefund`) keluar. Baris jurnal: debit di akun kas = masuk, kredit = keluar; jenis `Transfer` (pindah buku) bila entri sama punya baris kas di sisi lawan.
 
 **Uang Jaminan Proyek**
 - Setoran jaminan (jenis `Penawaran`, `Pelaksanaan`, `Pemeliharaan`, `Lainnya`) ke pemberi proyek. Status: `Disetor` -> `Selesai` (sisa habis) atau `Dibatalkan`.
@@ -58,8 +59,8 @@ Yang dilakukan server (deterministik, bukan LLM):
 | `Pay` | DR Hutang Usaha (2.1.1) / CR Kas/Bank (per split); outstanding Purchase Invoice turun |
 | `VendorDeposit` | DR Uang Muka Vendor (1.3) / CR Kas-Bank (atau CR Ekuitas Saldo Awal 3.1 bila `isOpeningBalance`) |
 | `CustomerDeposit` | DR Kas-Bank / CR Uang Muka Pelanggan (2.1.2) (atau saldo awal) |
-| `VendorRefund` | DR Bank / CR Hutang Usaha; boleh mengurangi alokasi pembayaran asal (`refundSourcePaymentId`) |
-| `CustomerRefund` | DR Piutang Usaha / CR Bank |
+| `VendorRefund` | DR Bank / CR Hutang Usaha; boleh menunjuk pembayaran asal (`refundSourcePaymentId`): Invoice-nya dibuka kembali lewat baris alokasi negatif milik refund, alokasi asal tetap utuh |
+| `CustomerRefund` | DR Piutang Usaha / CR Bank; dengan `refundSourcePaymentId` sama seperti `VendorRefund` |
 | Setor uang jaminan | DR Uang Jaminan Proyek (1.8) / CR Kas-Bank. Baris jurnal **tanpa** partyId (agar piutang pihak tidak terdistorsi) |
 | Settlement jaminan | DR Kas-Bank (dikembalikan) + DR Akun Beban (hangus; default Beban Lain-lain, harus EXPENSE non-grup) / CR Uang Jaminan (1.8) |
 | Eksekusi template `journal` | Jurnal Umum `Submitted` sesuai baris template; saldo akun diperbarui |

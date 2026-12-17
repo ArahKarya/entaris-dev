@@ -4,6 +4,7 @@ import { logger } from '../lib/logger';
 import type { AuthRequest } from '../middleware/auth';
 import { can } from '../services/permissionService';
 import { resolveSearchScope } from './searchScope';
+import { isInflowPaymentType } from '../services/paymentList';
 
 const router = Router();
 
@@ -62,7 +63,7 @@ router.get('/', async (req: AuthRequest, res) => {
       ...parties.map(p => ({ type: 'party' as const, id: p.id, title: p.name, subtitle: p.partyType === 'Customer' ? 'Pelanggan' : 'Vendor', url: '/parties' })),
       ...salesInvoices.map(i => ({ type: 'sales' as const, id: i.id, title: i.invoiceNumber, subtitle: `Penjualan - ${i.customer.name}`, url: '/sales' })),
       ...purchaseInvoices.map(i => ({ type: 'purchase' as const, id: i.id, title: i.invoiceNumber, subtitle: `Pembelian - ${i.supplier.name}`, url: '/purchase' })),
-      ...payments.map(p => ({ type: 'payment' as const, id: p.id, title: p.paymentNumber, subtitle: `${p.paymentType === 'Receive' ? 'Penerimaan' : 'Pengeluaran'}`, url: '/payments' })),
+      ...payments.map(p => ({ type: 'payment' as const, id: p.id, title: p.paymentNumber, subtitle: isInflowPaymentType(p.paymentType) ? 'Penerimaan' : 'Pengeluaran', url: '/payments' })),
       ...journals.map(j => ({ type: 'journal' as const, id: j.id, title: j.entryNumber, subtitle: j.narration?.substring(0, 50), url: '/gl' })),
       ...accounts.map(a => ({ type: 'account' as const, id: a.id, title: `${a.accountNumber} ${a.name}`, subtitle: 'Akun', url: '/coa' })),
     ];

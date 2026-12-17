@@ -38,3 +38,30 @@ describe('PaymentDetailDrawer allocations', () => {
     expect(screen.queryByText('c-1...')).toBeNull();
   });
 });
+
+describe('PaymentDetailDrawer payment type', () => {
+  const renderType = async (paymentType: string, label: RegExp) => {
+    get.mockImplementation(async (url: string) => ({
+      data: url.startsWith('/attachments') ? [] : { ...payment, paymentType, allocations: [] },
+    }));
+    const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    render(
+      <QueryClientProvider client={qc}>
+        <PaymentDetailDrawer paymentId="pay-1" onClose={vi.fn()} />
+      </QueryClientProvider>,
+    );
+    await screen.findByText(label);
+    return screen.getByText(/15\.000\.000|15,000,000/);
+  };
+
+  it('shows a Customer deposit refund as money out, not as a receipt', async () => {
+    const amount = await renderType('CustomerDepositRefund', /^(Refund Uang Muka Customer|Customer deposit refund)$/);
+    expect(amount.className).toContain('text-danger-text');
+    expect(screen.queryByText(/^(Terima Pembayaran|Receive payment)$/)).toBeNull();
+  });
+
+  it('shows a Supplier deposit refund as money in', async () => {
+    const amount = await renderType('VendorDepositRefund', /^(Refund Uang Muka Supplier|Supplier deposit refund)$/);
+    expect(amount.className).toContain('text-success-text');
+  });
+});

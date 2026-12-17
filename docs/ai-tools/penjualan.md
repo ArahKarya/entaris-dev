@@ -2,7 +2,7 @@
 
 > Dibangkitkan otomatis dari `server/src/ai/aira-tool-router.json` — jangan edit manual. Panduan alur: `docs/ai-tools/_guides/`.
 
-Endpoint MCP target: `/mcp/penjualan` · 94 tool (read 41, write 35, critical 18)
+Endpoint MCP target: `/mcp/penjualan` · 95 tool (read 42, write 35, critical 18)
 
 ## Tujuan
 
@@ -45,7 +45,7 @@ Hanya langkah berikut yang menyentuh stok/GL; semuanya dikerjakan dalam satu tra
 | `do_from_invoice` | Tidak ada (stok sudah dipotong invoice) | Tidak ada |
 | `si_create` | Keluar untuk baris inventori (kecuali baris dari DO: HPP-nya seluruh nilai mutasi Keluar SJ) | DR 1.2.1 Piutang Usaha (grand total) [+ DR 1.5.4 PPh bila pphPct>0] / CR akun pendapatan per baris (4.1 Penjualan, 4.2 Pendapatan Jasa, atau akun item jasa/kustom) + CR PPN Keluaran; lalu JV-COGS: DR 5.1 HPP (fallback 5) / CR Persediaan |
 | `si_cancel` | Stok dikembalikan | Semua jurnal invoice + HPP dibalik |
-| `sret_create` | Masuk lagi untuk baris `restock=true` | JV-RN: DR 4.3 Retur Penjualan (+ PPN Keluaran) / CR 1.2.1 Piutang (sebesar yang mengurangi outstanding) dan CR 2.1.2 Uang Muka Pelanggan (kelebihan, jadi kredit pelanggan); JV-COGS-RN: DR Persediaan / CR HPP sebesar nilai masuk stok: porsi nilai mutasi Surat Jalan asal (qty retur / qty SJ; total retur satu baris tidak melebihi nilai itu, retur terakhir mengambil sisanya); stok retur ikut rata-rata |
+| `sret_create` | Masuk lagi untuk baris `restock=true`, ke gudang Surat Jalan asal kecuali di-override | JV-RN: DR 4.3 Retur Penjualan sebesar DPP neto (porsi qty baris Invoice, setelah porsi potongan dan biaya lain) + DR PPN Keluaran (porsi PPN Invoice asal) / CR 1.2.1 Piutang (sebesar yang mengurangi outstanding) + CR 1.5.4 PPh 23 (porsi PPh Invoice asal) dan CR 2.1.2 Uang Muka Pelanggan (kelebihan, jadi kredit pelanggan, paling banyak uang yang sudah diterima atas Invoice); angkanya bisa dicek dulu dengan `sret_preview`; JV-COGS-RN: DR Persediaan / CR HPP sebesar nilai masuk stok: porsi nilai mutasi Surat Jalan asal (qty retur / qty SJ; total retur satu baris tidak melebihi nilai itu, retur terakhir mengambil sisanya); stok retur ikut rata-rata |
 | `cdep_apply` | Tidak ada | DR 2.1.2 Uang Muka Pelanggan / CR 1.2.1 Piutang Usaha |
 | `cdep_refund` | Tidak ada | Offset: DR 2.1.2 / CR 1.2.1 (FIFO ke faktur terlama); refund kas: DR 2.1.2 / CR Kas/Bank (1.1.x) |
 | `cdep_cancel`, `cdep_apply_cancel` | Tidak ada | Jurnal asal dibalik (soft-cancel ledger, bukan jurnal pembalik) |
@@ -83,7 +83,7 @@ Tool `crm_*` (modul `crm`) membantu sales yang sibuk agar tidak ada prospek atau
 3. **Urutan pembatalan**: Pembayaran/aplikasi uang muka -> Retur -> Invoice -> DO -> SO. `si_cancel` ditolak bila ada pembayaran teralokasi, aplikasi uang muka aktif, atau retur aktif (`INVOICE_HAS_ACTIVE_RETURNS`; batalkan returnya dulu dengan `sret_cancel`); `do_cancel` ditolak bila DO sudah masuk invoice; `so_cancel` ditolak bila masih ada DO aktif; `tdn_cancel` ditolak bila SJS sudah Linked.
 4. **Stok minus**: `allowNegativeStock` tidak otomatis diizinkan; butuh capability `inventory.negative_stock`. Pada `do_create` tanpa capability hasilnya 202 (antrian approval), pada `so_generate_do`/`do_update`/invoice hasilnya error. Barang yang keluar melewati 0 dinilai rata-rata saat itu; item yang belum pernah punya harga (rata-rata 0) ditolak 400 `NEGATIVE_STOCK_NO_COST` walau punya capability (catat dulu barang masuk beserta harganya). Saat barang masuk lagi (STT, mutasi masuk, retur, opname, hasil produksi), bagian yang menutup stok minus dinilai ulang pada harga masuk: satu jurnal otomatis HPP lawan Persediaan bertanggal barang masuk dan satu baris Revaluation "Penyelesaian Stok Minus". Membatalkan SJ minus atau barang masuk penyelesai mengembalikan selisih itu lewat koreksi nilai (true-up).
 5. **Status invoice mengikuti sisa tagihan**: Paid bila sisa <= Rp 0,01, Submitted bila belum ada yang dilunasi, selain itu PartiallyPaid. Invoice yang diretur penuh berstatus Paid dan tidak menerima alokasi pembayaran. Status `Overdue` tidak pernah disimpan; jatuh tempo dibaca dari `dueDate`.
-6. **Retur melebihi sisa**: qty retur dibatasi sisa baris invoice (`remaining` dari `sret_eligible`). Retur ke invoice Draft/Cancelled ditolak. Retur dengan kelebihan nilai menjadi kredit pelanggan (deposit) — jika kredit itu sudah dipakai, `sret_cancel` ditolak. `sret_cancel` juga ditolak (`STOCK_INSUFFICIENT`) bila barang retur sudah keluar lagi dari gudang retur; dengan `allowNegativeStock` + `negativeStockReason` dan capability `inventory.negative_stock` pembatalan tetap jalan, dan karena barang item itu sudah keluar sejak retur, selisih nilai yang ikut keluar dikoreksi otomatis (true-up): satu jurnal bertanggal hari pembatalan, Persediaan lawan COGS. Hal yang sama berlaku untuk `do_cancel` dan `si_cancel`. Ditolak 409 `TRUE_UP_PRE_BASELINE` bila gerakannya dari sebelum nilai awal buku nilai (koreksi lewat jurnal manual akuntan), dan 409 `TRUE_UP_UNEXPLAINED` bila riwayat gerakan stok item tidak menjelaskan stoknya, atau bila tanpa gerakan itu barang akan keluar melewati 0 pada rata-rata 0.
+6. **Retur melebihi sisa**: qty retur dibatasi sisa baris invoice (`remaining` dari `sret_eligible`). Retur ke invoice Draft/Cancelled ditolak. Retur dengan kelebihan nilai menjadi kredit pelanggan (deposit), paling banyak uang yang sudah diterima atas Invoice; kelebihan di luar itu (hanya data lama) ditolak `SALES_RETURN_EXCEEDS_RECEIVED`. Invoice lama dengan PPN di header (sebelum PPN per baris) membukukan PPN-nya ke pendapatan, jadi returnya membalik porsi itu ke Retur Penjualan, bukan PPN Keluaran; Invoice lain yang grand total-nya tidak cocok dengan baris dan header-nya ditolak `SALES_RETURN_INVOICE_TOTAL_MISMATCH`. Retur penuh menutup Invoice tepat 0 karena retur terakhir tiap baris mengambil sisa nilai, potongan, PPN dan PPh baris itu — jika kredit itu sudah dipakai, `sret_cancel` ditolak. `sret_cancel` juga ditolak (`STOCK_INSUFFICIENT`) bila barang retur sudah keluar lagi dari gudang retur; dengan `allowNegativeStock` + `negativeStockReason` dan capability `inventory.negative_stock` pembatalan tetap jalan, dan karena barang item itu sudah keluar sejak retur, selisih nilai yang ikut keluar dikoreksi otomatis (true-up): satu jurnal bertanggal hari pembatalan, Persediaan lawan COGS. Hal yang sama berlaku untuk `do_cancel` dan `si_cancel`. Ditolak 409 `TRUE_UP_PRE_BASELINE` bila gerakannya dari sebelum nilai awal buku nilai (koreksi lewat jurnal manual akuntan), dan 409 `TRUE_UP_UNEXPLAINED` bila riwayat gerakan stok item tidak menjelaskan stoknya, atau bila tanpa gerakan itu barang akan keluar melewati 0 pada rata-rata 0.
 7. **Baris invoice dari DO**: baris dengan `deliveryOrderItemId` tidak memotong stok lagi dan HPP-nya seluruh nilai mutasi Keluar SJ; DO yang sudah Cancelled atau sudah di invoice lain ditolak. `si_create`, `do_update` dan `do_cancel` atas DO yang sama berjalan berurutan: yang menunggu melihat hasil yang lain (dua invoice atas satu DO: yang kedua ditolak; DO yang sudah diedit: baris lamanya "tidak ditemukan", ambil ulang barisnya). `do_create`/`do_update` menjumlah baris item yang sama per gudang dan menjawab `STOCK_INSUFFICIENT`; `STOCK_BUSY` (409) berarti stok sedang diproses transaksi lain, ulangi sebentar lagi.
 8. **`do_list` status**: gunakan `Submitted` untuk "belum ditagih", `Invoiced` untuk "sudah ditagih". `do_pending` mewajibkan `partyId`.
 9. **Paging opsional**: `cdep_list` dan `svc_list` berperilaku berbeda dengan/tanpa `page` (tanpa page = semua baris `{data}` tanpa total).
@@ -206,6 +206,7 @@ Tool `crm_*` (modul `crm`) membantu sales yang sibuk agar tidak ada prospek atau
 | [`sret_eligible`](#sret_eligible) | read | - | `GET /api/sales-returns/eligible/:invoiceId` |
 | [`sret_get`](#sret_get) | read | - | `GET /api/sales-returns/:id` |
 | [`sret_list`](#sret_list) | read | - | `GET /api/sales-returns` |
+| [`sret_preview`](#sret_preview) | read | - | `POST /api/sales-returns/preview` |
 | [`tdn_cancel`](#tdn_cancel) | critical | tidak | `POST /api/temporary-delivery-notes/:id/cancel` |
 | [`tdn_create`](#tdn_create) | write | ya | `POST /api/temporary-delivery-notes` |
 | [`tdn_get`](#tdn_get) | read | - | `GET /api/temporary-delivery-notes/:id` |
@@ -4713,7 +4714,7 @@ Tool `crm_*` (modul `crm`) membantu sales yang sibuk agar tidak ada prospek atau
 
 ### sret_create
 
-**Ringkasan:** Membuat Retur Penjualan terhadap satu invoice (nomor RN otomatis). Role tanpa capability approval.bypass hanya mengajukan approval (HTTP 202) — dokumen dibuat saat disetujui; role bypass langsung memposting retur.
+**Ringkasan:** Membuat Retur Penjualan terhadap satu invoice (nomor RN otomatis). Role tanpa capability approval.bypass hanya mengajukan approval (HTTP 202) dengan nilai sama dengan sret_preview — dokumen dibuat saat disetujui; role bypass langsung memposting retur. Cek angkanya dulu dengan sret_preview.
 
 - **Risk / tier:** `critical` / Wajib-Approve
 - **Draft-capable:** ya (hanya membuat draft / pengajuan pending)
@@ -4732,7 +4733,7 @@ Tool `crm_*` (modul `crm`) membantu sales yang sibuk agar tidak ada prospek atau
 | `items[].salesInvoiceItemId` | body | `string` | ya |  |
 | `items[].quantity` | body | `number` | ya |  |
 | `items[].restock` | body | `boolean` | tidak |  |
-| `items[].warehouseId` | body | `string` | tidak | Opsional override gudang tujuan masuk-stok; default = gudang baris invoice. |
+| `items[].warehouseId` | body | `string` | tidak | Opsional override gudang tujuan masuk-stok; default = gudang Surat Jalan asal baris itu, lalu gudang baris invoice. |
 | `reason` | body | `string` | tidak | Alasan retur. |
 | `notes` | body | `string` | tidak | Catatan bebas. |
 
@@ -4768,7 +4769,7 @@ Tool `crm_*` (modul `crm`) membantu sales yang sibuk agar tidak ada prospek atau
 
 **Isi hasil:** 201: SalesReturn terposting. 202: { pendingApproval, request } bila perlu persetujuan.
 
-**Efek pembukuan/stok:** Cabang langsung (role bypass): JV-RN: DR akun terpetakan SALES_RETURN (bawaan 4.3 Retur Penjualan; + DR PPN Keluaran) / CR 1.2.1 Piutang (porsi mengurangi outstanding) dan CR Uang Muka Pelanggan 2.1.2 untuk kelebihan (dibuat Payment CustomerDeposit sebagai kredit pelanggan); untuk baris restock: stok masuk lewat buku nilai persediaan dan ikut rata-rata, bernilai porsi nilai yang dikeluarkan Surat Jalan asal (qty retur / qty SJ x nilai mutasi SJ; total retur satu baris tidak pernah melebihi nilai itu, retur terakhir mengambil sisanya) + JV-COGS-RN sebesar nilai yang sama: DR Persediaan (akun item atau INVENTORY) / CR akun terpetakan COGS. Cabang non-bypass: hanya ApprovalRequest SalesReturn (belum ada efek GL/stok).
+**Efek pembukuan/stok:** Cabang langsung (role bypass): JV-RN: DR akun terpetakan SALES_RETURN (bawaan 4.3 Retur Penjualan) sebesar DPP neto (porsi qty nilai baris Invoice, dikurangi porsi potongan dan ditambah porsi biaya lain Invoice) + DR PPN Keluaran (porsi qty PPN Invoice asal, tidak dihitung ulang) / CR 1.2.1 Piutang (sampai sisa tagihan Invoice) + CR 1.5.4 PPh 23 Penjualan (porsi qty PPh Invoice asal) + CR Uang Muka Pelanggan 2.1.2 untuk sisanya, paling banyak uang yang sudah diterima atas Invoice itu (alokasi pembayaran + aplikasi uang muka, dikurangi kredit retur sebelumnya; dibuat Payment CustomerDeposit sebagai kredit pelanggan). Retur terakhir satu baris mengambil sisa nilai, potongan, PPN dan PPh baris itu, jadi retur penuh menutup Invoice tepat 0; untuk baris restock: stok masuk lewat buku nilai persediaan dan ikut rata-rata, bernilai porsi nilai yang dikeluarkan Surat Jalan asal (qty retur / qty SJ x nilai mutasi SJ; total retur satu baris tidak pernah melebihi nilai itu, retur terakhir mengambil sisanya) + JV-COGS-RN sebesar nilai yang sama: DR Persediaan (akun item atau INVENTORY) / CR akun terpetakan COGS. Cabang non-bypass: hanya ApprovalRequest SalesReturn (belum ada efek GL/stok).
 
 **Teks konfirmasi:** Buat Retur Penjualan untuk invoice {salesInvoiceId} tanggal {date}?
 
@@ -4783,13 +4784,15 @@ Tool `crm_*` (modul `crm`) membantu sales yang sibuk agar tidak ada prospek atau
 - 400: qty retur melebihi sisa yang bisa diretur.
 - 400 SALES_RETURN_DUPLICATE_LINE: satu baris invoice muncul lebih dari sekali dalam items; gabungkan qty-nya dalam satu baris
 - 400: invoice sudah dibatalkan.
-- 400: gudang retur wajib dipilih untuk baris restock (bila baris Invoice dan Surat Jalan asal juga tanpa gudang).
+- 400 SALES_RETURN_WAREHOUSE_REQUIRED: gudang retur wajib dipilih untuk baris restock (bila Surat Jalan asal dan baris Invoice juga tanpa gudang).
+- 400 SALES_RETURN_EXCEEDS_RECEIVED: nilai retur melebihi sisa tagihan Invoice ditambah uang yang sudah diterima dan belum dikembalikan (hanya data lama); kurangi qty atau minta akuntan memeriksa Invoice.
+- 400 SALES_RETURN_INVOICE_TOTAL_MISMATCH: grand total Invoice tidak sama dengan baris dan header-nya (data rusak); minta akuntan memeriksa Invoice. Invoice lama ber-PPN header (sebelum PPN per baris) tetap bisa diretur: PPN-nya dulu dibukukan ke pendapatan, jadi ikut dibalik ke Retur Penjualan.
 - 409 STOCK_BUSY: stok item ini sedang diproses transaksi lain lebih dari 5 detik; coba lagi sebentar lagi
 - 400 ACCOUNT_MAPPING_MISSING: peran SALES_RETURN atau COGS belum dipetakan di Akun Sistem
 - 400 PERIOD_LOCKED: tanggal dokumen pada atau sebelum tanggal kunci periode bulanan (period_lock_get); minta pemegang hak period.lock memundurkan kunci
 - 400 INVOICE_OUTSTANDING_RANGE: sisa tagihan Invoice penjualan akan keluar dari rentang 0 sampai grand total, atau Invoice berstatus Draft/Cancelled. Tanda data lama rusak; jangan diulang, minta akuntan memeriksa Invoice itu (laporan skrip e4-sales-invoice-audit)
 
-**Tool terkait:** [`sret_eligible`](#sret_eligible), [`appr_requests_list`](persetujuan.md#appr_requests_list)
+**Tool terkait:** [`sret_eligible`](#sret_eligible), [`sret_preview`](#sret_preview), [`appr_requests_list`](persetujuan.md#appr_requests_list)
 
 ### sret_eligible
 
@@ -4833,7 +4836,7 @@ Tool `crm_*` (modul `crm`) membantu sales yang sibuk agar tidak ada prospek atau
 
 - 404: invoice tidak ditemukan.
 
-**Tool terkait:** [`sret_create`](#sret_create)
+**Tool terkait:** [`sret_create`](#sret_create), [`sret_preview`](#sret_preview)
 
 ### sret_get
 
@@ -4925,6 +4928,70 @@ Tool `crm_*` (modul `crm`) membantu sales yang sibuk agar tidak ada prospek atau
 **Isi hasil:** { data: SalesReturn[], total, page, limit } — returnNumber, invoice asal, total retur, status.
 
 **Tool terkait:** [`sret_get`](#sret_get), [`sret_eligible`](#sret_eligible)
+
+### sret_preview
+
+**Ringkasan:** Pratinjau Retur Penjualan tanpa menyimpan apa pun: nilai yang akan diposting saat ini per baris (porsi qty nilai baris Invoice, porsi potongan/biaya lain, DPP neto, porsi PPN dan PPh Invoice asal, total) dan pembagiannya ke Piutang (sampai sisa tagihan) dan kredit Uang Muka Customer (paling banyak uang yang sudah diterima atas Invoice). Gudang tujuan default = gudang Surat Jalan asal. Penolakan sama dengan sret_create (mis. SALES_RETURN_WAREHOUSE_REQUIRED, SALES_RETURN_EXCEEDS_RECEIVED, qty melebihi sisa). Tidak pernah mengantrekan persetujuan.
+
+- **Risk / tier:** `read` / Auto (POST murni baca)
+- **Roles & izin:** Admin, Accountant, StaffProduksi (modul `sales_return` / `edit`)
+- **Catatan akses:** POST di bawah izin modul sales_return, jadi butuh izin edit walau hanya membaca.
+- **Handler:** `POST /api/sales-returns/preview` (src/routes/salesReturns.ts)
+- **Status default:** aktif (dapat dinonaktifkan per tool di Settings → AIRA)
+
+**Parameter**
+
+| Nama | Lokasi | Tipe | Wajib | Keterangan |
+|---|---|---|---|---|
+| `salesInvoiceId` | body | `string` | ya | ID Invoice Penjualan yang diretur. |
+| `date` | body | `date` | ya | Tanggal dokumen (YYYY-MM-DD). |
+| `items` | body | `array<object>` | ya | Baris retur: salesInvoiceItemId, quantity (<= sisa yang boleh diretur), restock (default true; true = stok masuk lagi), warehouseId. |
+| `items[].salesInvoiceItemId` | body | `string` | ya |  |
+| `items[].quantity` | body | `number` | ya |  |
+| `items[].restock` | body | `boolean` | tidak |  |
+| `items[].warehouseId` | body | `string` | tidak | Opsional override gudang tujuan masuk-stok; default = gudang Surat Jalan asal baris itu, lalu gudang baris invoice. |
+| `reason` | body | `string` | tidak | Alasan retur (tidak mengubah angka). |
+| `notes` | body | `string` | tidak | Catatan bebas (tidak mengubah angka). |
+
+**Contoh pemanggilan**
+
+```json
+{
+  "tool": "sret_preview",
+  "args": {
+    "salesInvoiceId": "<id>",
+    "date": "2026-01-31",
+    "items": [
+      {
+        "salesInvoiceItemId": "<id>",
+        "quantity": 1
+      }
+    ]
+  }
+}
+```
+
+**Contoh hasil (dipersingkat)**
+
+```json
+{
+  "ok": true,
+  "kind": "read",
+  "data": "<{ invoice{id,invoiceNumber,partyId,customerName}, lines[{salesInvoiceItemId,itemName,quant>"
+}
+```
+
+**Isi hasil:** { invoice{id,invoiceNumber,partyId,customerName}, lines[{salesInvoiceItemId,itemName,quantity,unit,restock,warehouseId,amount,adjustmentShare,netAmount,taxAmount,pphAmount,total}], grossAmount, adjustment, subtotal (DPP neto), taxAmount, pphAmount, totalReturn, outstanding, received, alreadyCredited, arReduce, credit, residual }; uang berupa string 2 desimal.
+
+**Error umum**
+
+- 400 SALES_RETURN_WAREHOUSE_REQUIRED: baris restock tanpa gudang di retur, Surat Jalan asal, maupun baris Invoice.
+- 400 SALES_RETURN_EXCEEDS_RECEIVED: nilai retur melebihi sisa tagihan ditambah uang yang sudah diterima (data lama).
+- 400 SALES_RETURN_DUPLICATE_LINE: satu baris invoice muncul lebih dari sekali dalam items.
+- 400 SALES_RETURN_INVOICE_TOTAL_MISMATCH: grand total Invoice tidak sama dengan baris dan header-nya (data rusak); minta akuntan memeriksa Invoice.
+- 400: qty retur melebihi sisa yang bisa diretur, atau invoice Draft/Cancelled.
+
+**Tool terkait:** [`sret_create`](#sret_create), [`sret_eligible`](#sret_eligible)
 
 ### tdn_cancel
 

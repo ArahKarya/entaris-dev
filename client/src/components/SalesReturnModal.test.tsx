@@ -1,0 +1,192 @@
+import { describe, it, expect, vi, beforeAll, beforeEach } from 'vitest';
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+
+const { get, post } = vi.hoisted(() => ({ get: vi.fn(), post: vi.fn() }));
+vi.mock('@/lib/api', () => ({ default: { get, post } }));
+const toast = vi.hoisted(() => ({ success: vi.fn(), error: vi.fn(), info: vi.fn() }));
+vi.mock('sonner', () => ({ toast }));
+vi.mock('@/lib/date', async (orig) => ({ ...(await orig<typeof import('@/lib/date')>()), todayLocal: () => '2026-11-20' }));
+
+import SalesReturnModal from './SalesReturnModal';
+import type { SalesReturnPreview } from './sales-return/useSalesReturnPreview';
+
+interface Line {
+  salesInvoiceItemId: string; itemName: string; isInventory: boolean; warehouseName: string | null; unit: string;
+  rate: number; discount: number; taxPct: number; quantity: number; alreadyReturned: number; remaining: number;
+}
+
+const line = (over: Partial<Line> = {}): Line => ({
+  salesInvoiceItemId: 'sii-1', itemName: 'Beras Premium', isInventory: true, warehouseName: 'Gudang A', unit: 'kg',
+  rate: 10_000, discount: 0, taxPct: 11, quantity: 1000, alreadyReturned: 0, remaining: 1000, ...over,
+});
+
+const previewBody = (over: Partial<SalesReturnPreview> = {}): SalesReturnPreview => ({
+  lines: [], grossAmount: '10000000.00', adjustment: '0.00', subtotal: '10000000.00', taxAmount: '1100000.00',
+  pphAmount: '0.00', totalReturn: '11100000.00', outstanding: '11100000.00', received: '0.00', alreadyCredited: '0.00',
+  arReduce: '11100000.00', credit: '0.00', residual: '0.00', ...over,
+});
+
+beforeAll(() => {
+  Element.prototype.scrollIntoView = vi.fn();
+  vi.stubGlobal('ResizeObserver', class { observe() {} unobserve() {} disconnect() {} });
+});
+
+let lines: Line[];
+let previewResult: () => Promise<{ data: SalesReturnPreview }>;
+beforeEach(() => {
+  get.mockReset();
+  post.mockReset();
+  toast.success.mockReset();
+  toast.error.mockReset();
+  lines = [line()];
+  previewResult = async () => ({ data: previewBody() });
+  get.mockImplementation(async (url: string) => {
+    if (url.startsWith('/sales-returns/eligible/')) {
+      return { data: { invoice: { id: 'si-1', invoiceNumber: 'SI-202611-0001', outstanding: 10_100_000, grandTotal: 10_100_000 }, lines } };
+    }
+    return { data: { data: [] } };
+  });
+  post.mockImplementation(async (url: string) => {
+    if (url === '/sales-returns/preview') return previewResult();
+    return { status: 201, data: { id: 'ret-1' } };
+  });
+});
+
+function renderModal(onClose = vi.fn()) {
+  const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  render(
+    <QueryClientProvider client={qc}>
+      <SalesReturnModal open prefillInvoiceId="si-1" onClose={onClose} />
+    </QueryClientProvider>,
+  );
+  return onClose;
+}
+
+const previewCalls = () => post.mock.calls.filter(([url]) => url === '/sales-returns/preview');
+const panel = () => screen.findByRole('region', { name: 'Nilai retur dari server' });
+const row = (scope: HTMLElement, label: string | RegExp) => within(scope).getByText(label).nextElementSibling as HTMLElement;
+const saveButton = () => screen.getByRole('button', { name: 'Simpan Retur' });
+
+describe('SalesReturnModal', () => {
+  it('E4-R5 acceptance: shows the server values for an invoice with a 1 jt discount, not a client formula', async () => {
+    previewResult = async () => ({
+      data: previewBody({
+        grossAmount: '10000000.00', adjustment: '-1000000.00', subtotal: '9000000.00', taxAmount: '1100000.00',
+        totalReturn: '10100000.00', arReduce: '10100000.00', credit: '0.00',
+      }),
+    });
+    renderModal();
+    fireEvent.change(await screen.findByLabelText('Qty retur Beras Premium'), { target: { value: '1000' } });
+
+    const region = await panel();
+    await waitFor(() => expect(row(region, 'DPP retur (neto)')).toHaveTextContent(/9\.000\.000/));
+    expect(previewCalls()).toHaveLength(1);
+    expect(previewCalls()[0][1]).toEqual({
+      salesInvoiceId: 'si-1', date: '2026-11-20', items: [{ salesInvoiceItemId: 'sii-1', quantity: 1000, restock: true }],
+    });
+    expect(row(region, 'Porsi potongan/biaya lain Invoice')).toHaveTextContent(/-.*1\.000\.000/);
+    expect(row(region, 'PPN')).toHaveTextContent(/1\.100\.000/);
+    expect(row(region, 'Total Retur')).toHaveTextContent(/10\.100\.000/);
+    expect(row(region, /Mengurangi piutang Invoice/)).toHaveTextContent(/10\.100\.000/);
+    expect(within(region).queryByText(/Menjadi kredit Customer/)).not.toBeInTheDocument();
+    expect(within(region).queryByText(/PPh yang dipotong/)).not.toBeInTheDocument();
+  });
+
+  it('E4-R5 acceptance: shows the PPh share as a deduction and the Customer credit the server splits off', async () => {
+    previewResult = async () => ({
+      data: previewBody({
+        subtotal: '10000000.00', taxAmount: '1100000.00', pphAmount: '200000.00', totalReturn: '10900000.00',
+        arReduce: '4000000.00', credit: '6900000.00',
+      }),
+    });
+    renderModal();
+    fireEvent.change(await screen.findByLabelText('Qty retur Beras Premium'), { target: { value: '1000' } });
+
+    const region = await panel();
+    await waitFor(() => expect(row(region, 'PPh yang dipotong Customer')).toHaveTextContent(/−.*200\.000/));
+    expect(row(region, 'Total Retur')).toHaveTextContent(/10\.900\.000/);
+    expect(row(region, /Mengurangi piutang Invoice/)).toHaveTextContent(/4\.000\.000/);
+    expect(row(region, /Menjadi kredit Customer/)).toHaveTextContent(/6\.900\.000/);
+    expect(within(region).queryByText('Porsi potongan/biaya lain Invoice')).not.toBeInTheDocument();
+  });
+
+  it('asks the server once after typing settles, with the last quantity', async () => {
+    renderModal();
+    const input = await screen.findByLabelText('Qty retur Beras Premium');
+    fireEvent.change(input, { target: { value: '1' } });
+    fireEvent.change(input, { target: { value: '10' } });
+    fireEvent.change(input, { target: { value: '100' } });
+
+    await panel();
+    await waitFor(() => expect(previewCalls()).toHaveLength(1));
+    expect(previewCalls()[0][1].items[0].quantity).toBe(100);
+  });
+
+  it('sends restock false for a non-inventory line and for an unticked inventory line', async () => {
+    lines = [line(), line({ salesInvoiceItemId: 'sii-2', itemName: 'Jasa Angkut', isInventory: false, warehouseName: null })];
+    renderModal();
+    fireEvent.change(await screen.findByLabelText('Qty retur Beras Premium'), { target: { value: '5' } });
+    fireEvent.click(screen.getByRole('checkbox', { name: 'Masuk stok Beras Premium' }));
+    fireEvent.change(screen.getByLabelText('Qty retur Jasa Angkut'), { target: { value: '1' } });
+
+    await waitFor(() => expect(previewCalls().length).toBeGreaterThan(0));
+    await waitFor(() =>
+      expect(previewCalls().at(-1)![1].items).toEqual([
+        { salesInvoiceItemId: 'sii-1', quantity: 5, restock: false },
+        { salesInvoiceItemId: 'sii-2', quantity: 1, restock: false },
+      ]),
+    );
+  });
+
+  it('shows the server refusal and keeps Save disabled', async () => {
+    previewResult = async () => {
+      throw Object.assign(new Error('Request failed'), { response: { status: 400, data: { error: 'Nilai retur melebihi sisa tagihan Invoice SI-202611-0001.' } } });
+    };
+    renderModal();
+    fireEvent.change(await screen.findByLabelText('Qty retur Beras Premium'), { target: { value: '1000' } });
+
+    const alert = await screen.findByText('Nilai retur melebihi sisa tagihan Invoice SI-202611-0001.');
+    expect(alert.closest('[role="alert"]')).toHaveTextContent('Retur ini akan ditolak');
+    expect(saveButton()).toBeDisabled();
+  });
+
+  it('does not ask the server while a quantity is above the remaining one', async () => {
+    renderModal();
+    fireEvent.change(await screen.findByLabelText('Qty retur Beras Premium'), { target: { value: '1001' } });
+    expect(await screen.findByText('Maksimal 1000 kg.')).toBeInTheDocument();
+    await new Promise((r) => setTimeout(r, 600));
+    expect(previewCalls()).toHaveLength(0);
+    expect(saveButton()).toBeDisabled();
+  });
+
+  it('a quantity-only return (Rp 0) says so and can be saved', async () => {
+    lines = [line({ rate: 0, taxPct: 0 })];
+    previewResult = async () => ({
+      data: previewBody({ grossAmount: '0.00', subtotal: '0.00', taxAmount: '0.00', totalReturn: '0.00', arReduce: '0.00' }),
+    });
+    const onClose = renderModal();
+    fireEvent.change(await screen.findByLabelText('Qty retur Beras Premium'), { target: { value: '3' } });
+
+    expect(await screen.findByText(/Retur qty-only/)).toBeInTheDocument();
+    await waitFor(() => expect(saveButton()).toBeEnabled());
+    fireEvent.click(saveButton());
+    await waitFor(() => expect(onClose).toHaveBeenCalled());
+    expect(post).toHaveBeenCalledWith('/sales-returns', {
+      salesInvoiceId: 'si-1', date: '2026-11-20', reason: null, items: [{ salesInvoiceItemId: 'sii-1', quantity: 3, restock: true }],
+    });
+  });
+
+  it('submits the same lines the preview priced', async () => {
+    const onClose = renderModal();
+    fireEvent.change(await screen.findByLabelText('Qty retur Beras Premium'), { target: { value: '250' } });
+    await panel();
+    await waitFor(() => expect(previewCalls()).toHaveLength(1));
+
+    fireEvent.click(saveButton());
+    await waitFor(() => expect(onClose).toHaveBeenCalled());
+    const submit = post.mock.calls.find(([url]) => url === '/sales-returns')!;
+    expect(submit[1].items).toEqual(previewCalls()[0][1].items);
+    expect(toast.success).toHaveBeenCalledWith('Retur penjualan dibuat.');
+  });
+});

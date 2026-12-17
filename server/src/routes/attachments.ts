@@ -170,7 +170,7 @@ router.get('/invoice/:type/:id/related', async (req: AuthRequest, res: Response)
 
     // Payments that have an active allocation to this invoice
     const allocations = await prisma.paymentAllocation.findMany({
-      where: { invoiceType: allocInvoiceType, invoiceId },
+      where: { invoiceType: allocInvoiceType, invoiceId, isCancelled: false },
       select: { paymentId: true },
     });
     const paymentIds = [...new Set(allocations.map((a) => a.paymentId))];

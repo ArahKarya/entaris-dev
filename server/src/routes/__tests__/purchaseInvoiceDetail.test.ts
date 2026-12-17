@@ -66,7 +66,7 @@ describe('GET /purchase/invoices/:id', () => {
     expect(body.paymentAllocations[0].payment.account.accountNumber).toBe('1.1.2');
     expect(prismaMock.paymentAllocation.findMany).toHaveBeenCalledWith(
       expect.objectContaining({
-        where: { invoiceType: 'PurchaseInvoice', invoiceId: 'pi-1' },
+        where: { invoiceType: 'PurchaseInvoice', invoiceId: 'pi-1', isCancelled: false },
         include: { payment: { select: PAYMENT_ALLOCATION_PAYMENT_SELECT } },
       }),
     );

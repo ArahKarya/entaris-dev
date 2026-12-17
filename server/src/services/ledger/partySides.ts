@@ -287,9 +287,11 @@ export async function partyTypeChangeProblems(tx: Tx, partyId: string, newType: 
   const restMoves = (old === 'Supplier') !== (newType === 'Supplier');
   const legacyMoves = restMoves && !legacy.isZero();
   // OPENING_ALLOCATION_TYPE.UNASSIGNED; the literal avoids a cycle with partyOpeningConsumption.ts.
-  const restInPayments = restMoves && (await tx.paymentAllocation.count({
-    where: { invoiceType: 'OpeningUnassigned', invoiceId: partyId, allocatedAmount: { gt: 0 }, payment: { status: { not: 'Cancelled' } } },
-  })) > 0;
+  // Net of the active rows: a refund gives back what its source took with a negative row (plan step 8 §2.6).
+  const restInPayments = restMoves && D((await tx.paymentAllocation.aggregate({
+    where: { invoiceType: 'OpeningUnassigned', invoiceId: partyId, isCancelled: false, payment: { status: { not: 'Cancelled' } } },
+    _sum: { allocatedAmount: true },
+  }))._sum.allocatedAmount).gt(0);
 
   const problems: PartyTypeChangeProblem[] = [];
   for (const side of (['RECEIVABLE', 'PAYABLE'] as const)) {

@@ -90,24 +90,41 @@ export function deliver(tx: Tx, w: SalesFlowWorld, day: string, lines: { qty: nu
   }, w.userId);
 }
 
+/** Invoice terms on top of a delivery order: rate (per line with `rates`), PPN/PPh % per line, header potongan and biaya lain. */
+export interface InvoiceDeliveryOptions {
+  rate: number;
+  /** Overrides the billed quantity of every line (an invoice quantity that differs from the note). */
+  qty?: number;
+  /** Rate per delivery order line, in its order; `rate` for the lines past its end. */
+  rates?: number[];
+  taxPct?: number;
+  pphPct?: number;
+  potongan?: number;
+  biayaLain?: number;
+}
+
 /**
  * An invoice that bills every line of the delivery order through the real service; `qty` overrides
- * the billed quantity of every line (an invoice quantity that differs from the note).
+ * the billed quantity of every line, the other options add the line taxes and header adjustments
+ * the net return values split (PR-8.R1).
  */
 export function invoiceDelivery(
   tx: Tx,
   w: SalesFlowWorld,
   day: string,
   doc: { items: { id: string; quantity: Prisma.Decimal | number }[] },
-  opts: { rate: number; qty?: number },
+  opts: InvoiceDeliveryOptions,
 ) {
   return submitSalesInvoiceInTx(tx, {
     date: day,
     partyId: w.customer.id,
-    items: doc.items.map((line) => ({
+    items: doc.items.map((line, i) => ({
       itemName: w.item.name, itemType: 'product' as const, inventoryItemId: w.item.id, deliveryOrderItemId: line.id,
-      quantity: opts.qty ?? Number(line.quantity), unit: 'kg', rate: opts.rate,
+      quantity: opts.qty ?? Number(line.quantity), unit: 'kg', rate: opts.rates?.[i] ?? opts.rate,
+      taxPct: opts.taxPct, pphPct: opts.pphPct,
     })),
+    potongan: opts.potongan,
+    biayaLain: opts.biayaLain,
   }, w.userId);
 }
 

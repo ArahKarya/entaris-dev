@@ -164,7 +164,7 @@ export const PURCHASING_MESSAGES: MessageDictionary = {
   "PPh tidak boleh negatif.": "Income tax (PPh) cannot be negative.",
   "PPh maksimal 100%.": "Income tax (PPh) is at most 100%.",
   "Potongan tidak boleh negatif.": "The deduction cannot be negative.",
-  // purchase return (E5-R15): services/vendorCredit.ts
+  // purchase return (E5-R15): services/depositCredit.ts (Supplier side, through services/vendorCredit.ts)
   "Nilai kredit Supplier harus lebih dari 0 dengan paling banyak 2 desimal.": "A Supplier credit must be more than 0 with at most 2 decimals.",
   "Pembayaran ini bukan kredit Supplier.": "This payment is not a Supplier credit.",
   "Kredit Supplier {0} sudah dilepas.": "Supplier credit {0} is already released.",

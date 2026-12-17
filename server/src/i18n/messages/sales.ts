@@ -181,6 +181,11 @@ export const SALES_MESSAGES: MessageDictionary = {
   "Status pesanan tidak dikenal.": "Unknown order status.",
   "Retur sudah dibatalkan.": "Return is already cancelled.",
   "Kredit customer dari retur ini sudah dipakai di invoice lain. Batalkan penggunaan kredit terlebih dahulu.": "Customer credit from this return has been used on another invoice. Cancel that credit usage first.",
+  // Customer credit (E5-R5/E4-R10 foundation): services/depositCredit.ts
+  "Nilai kredit Customer harus lebih dari 0 dengan paling banyak 2 desimal.": "A Customer credit must be more than 0 with at most 2 decimals.",
+  "Pembayaran ini bukan kredit Customer.": "This payment is not a Customer credit.",
+  "Kredit Customer {0} sudah dilepas.": "Customer credit {0} is already released.",
+  "Kredit Customer {0} sudah di-refund. Batalkan refund-nya terlebih dahulu.": "Customer credit {0} is already refunded. Cancel the refund first.",
   "Status retur tidak dikenal.": "Unknown return status.",
   "Invoice sudah dibatalkan, tidak bisa diretur.": "Invoice is cancelled and cannot be returned.",
   "Invoice masih draft, belum bisa diretur.": "Invoice is still a draft and cannot be returned yet.",
@@ -199,6 +204,10 @@ export const SALES_MESSAGES: MessageDictionary = {
   "Surat jalan resmi tidak ditemukan.": "Official delivery order not found.",
   "Surat jalan resmi {0} tidak aktif (status {1}).": "Official delivery order {0} is inactive (status {1}).",
   "Status surat jalan sementara tidak dikenal.": "Unknown temporary delivery note status.",
+  // sales return values (E4-R5/R6): services/salesReturnPlan.ts
+  "Nilai retur Rp {0} melebihi sisa tagihan Invoice {1} (Rp {2}) ditambah uang yang sudah diterima dan belum dikembalikan (Rp {3}). Kurangi qty retur atau minta akuntan memeriksa Invoice ini.": "The return value Rp {0} exceeds the outstanding amount of invoice {1} (Rp {2}) plus the money received and not yet given back (Rp {3}). Lower the return quantity or ask an accountant to check this invoice.",
+  "Total Invoice {0} (Rp {1}) tidak sama dengan jumlah barisnya (Rp {2}), sehingga retur tidak bisa dihitung. Minta akuntan memeriksa Invoice ini.": "The total of invoice {0} (Rp {1}) does not match its lines (Rp {2}), so the return cannot be computed. Ask an accountant to check this invoice.",
+  "Gagal menghitung pratinjau retur penjualan.": "Failed to compute the sales return preview.",
   // invoice status (E4-R1)
   "Invoice {0} berstatus {1}, sisa tagihannya tidak bisa diubah.": "Invoice {0} is {1}; its outstanding amount cannot be changed.",
   "Sisa tagihan Invoice {0} akan menjadi Rp {1}, di luar rentang Rp 0 sampai Rp {2}. Periksa data Invoice ini.": "The outstanding amount of invoice {0} would become Rp {1}, outside the range Rp 0 to Rp {2}. Check this invoice's data.",

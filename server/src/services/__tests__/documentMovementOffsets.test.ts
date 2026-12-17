@@ -153,8 +153,10 @@ describe('sales return restock movements', () => {
         invoiceNumber: 'SI-1',
         partyId: 'cust',
         status: 'Submitted',
-        outstanding: '100000',
-        grandTotal: '100000',
+        outstanding: '50000',
+        grandTotal: '50000',
+        potongan: '0',
+        biayaLain: '0',
         customer: { name: 'Cust' },
         items: [
           {
@@ -163,7 +165,9 @@ describe('sales return restock movements', () => {
             quantity: '5',
             discount: '0',
             rate: '10000',
+            amount: '50000',
             taxPct: '0',
+            pphPct: '0',
             unit: 'Kg',
             accountId: 'acc-4.1',
             warehouseId: 'wh-1',
@@ -176,6 +180,10 @@ describe('sales return restock movements', () => {
       }),
       'account.findUnique': ({ where }) => ({ id: where.id, accountNumber: where.id, name: where.id, rootType: 'EXPENSE', isGroup: false, isActive: true }),
       'journalEntry.create': ({ data }) => ({ id: `je-${data.entryNumber}` }),
+      // Money received on the invoice (services/salesReturnPlan.ts): none, the invoice is open.
+      'paymentAllocation.aggregate': () => ({ _sum: { allocatedAmount: null } }),
+      'customerDepositApplication.aggregate': () => ({ _sum: { appliedAmount: null } }),
+      'salesReturn.aggregate': () => ({ _sum: { creditCreatedAmount: null } }),
       // lockInventoryRows reads the item and its warehouse row back; the item posts to the INVENTORY mapping.
       'inventoryItem.findMany': () => [{ id: 'i1', name: 'Beras', unit: 'Kg', isActive: true, accountId: null, averageCost: '7000', currentStock: '10', stockValue: '70000' }],
       'warehouse.findMany': () => [{ id: 'wh-1', name: 'Gudang' }],

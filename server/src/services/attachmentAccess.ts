@@ -60,8 +60,10 @@ export const ATTACHMENT_MODULES: Record<DocumentRefType, Record<PermAction, stri
 const DEPOSIT_MODULE: Partial<Record<PaymentType, string>> = {
   CustomerDeposit: 'customer_deposit',
   CustomerRefund: 'customer_deposit',
+  CustomerDepositRefund: 'customer_deposit',
   VendorDeposit: 'vendor_deposit',
   VendorRefund: 'vendor_deposit',
+  VendorDepositRefund: 'vendor_deposit',
 };
 
 export interface AttachmentActor {

@@ -45,6 +45,13 @@ const IGNORED = new Set<string>([
   'splitPriceVariance: stock must be a finite amount',
   'splitPriceVariance: line {0} delta must be an amount of at most 2 decimals',
   'splitPriceVariance: line {0} qtyBasis must be above 0',
+  // Programming error of the deposit credit callers (services/depositCredit.ts), never reaches a client.
+  'createDepositCreditInTx: a {0} credit is not a {1} credit',
+  // Programming errors of the sales invoice and return math callers (services/salesInvoiceMath.ts), never reach a client.
+  'allocateLargestRemainder: negative weight',
+  'allocateLargestRemainder: nonzero total over zero weights',
+  'allocateToLargest: nonzero total over no lines',
+  'splitReturnCredit: negative return total',
   // Programming error at module load (duplicate year-close check id), never reaches a client.
   'Close check {0} is already registered',
   // Programming errors of the sourceKey builders (services/ledger/journalSource.ts sourceKeys), never reach a client.

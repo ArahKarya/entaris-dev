@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import Decimal from 'decimal.js';
-import { returnLineAmount, returnLineValue, returnTotal } from '../salesReturnSubmit';
+import { returnLineAmount, returnLineValue, returnTotal } from '../salesReturnLines';
 
 describe('sales return amount', () => {
   it('prices a line from the invoice rate less the line discount', () => {

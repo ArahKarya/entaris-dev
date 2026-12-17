@@ -127,6 +127,9 @@ export const FINANCE_MESSAGES: MessageDictionary = {
   "Gunakan endpoint Uang Muka Supplier untuk membatalkan deposit.": "Use the Supplier Deposit endpoint to cancel a deposit.",
   "Gunakan endpoint Uang Muka Customer untuk membatalkan deposit.": "Use the Customer Deposit endpoint to cancel a deposit.",
   "Refund belum mendukung cancel otomatis. Buat jurnal koreksi manual untuk membatalkan refund ini.": "Refunds cannot be cancelled automatically yet. Create a manual correcting journal to reverse this refund.",
+  // deposit settlement (E5-R6/R7, E4-R7/R8): a deposit refund Payment is cancelled from its deposit (routes/payments.ts)
+  "Refund Uang Muka Supplier dibatalkan dari menu Uang Muka Supplier.": "A Supplier deposit refund is cancelled from the Supplier Deposits menu.",
+  "Refund Uang Muka Customer dibatalkan dari menu Uang Muka Customer.": "A Customer deposit refund is cancelled from the Customer Deposits menu.",
   "Gagal membatalkan pembayaran.": "Failed to cancel the payment.",
   "Gagal mengambil data uang jaminan.": "Failed to load guarantee deposits.",
   "Gagal menghitung ringkasan uang jaminan.": "Failed to compute the guarantee deposit summary.",
@@ -310,6 +313,7 @@ export const FINANCE_MESSAGES: MessageDictionary = {
   "Pembayaran asal harus bertipe {0}.": "Original payment must be of type {0}.",
   "Pembayaran asal sudah dibatalkan.": "Original payment is already cancelled.",
   "Nilai refund ({0}) melebihi total alokasi pembayaran asal yang tersedia.": "Refund amount ({0}) exceeds the available allocation of the original payment.",
+  "Tanggal refund {0} sebelum tanggal pembayaran asal {1} ({2}). Refund tidak boleh bertanggal sebelum pembayaran yang dikembalikan.": "Refund date {0} is before the date of the original payment {1} ({2}). A refund cannot be dated before the payment it returns.",
   "Total split ({0}) tidak sama dengan jumlah pembayaran ({1}).": "Split total ({0}) does not match the payment amount ({1}).",
   "Status uang jaminan tidak dikenal.": "Unknown guarantee deposit status.",
   "Jenis jaminan tidak dikenal.": "Unknown guarantee type.",
