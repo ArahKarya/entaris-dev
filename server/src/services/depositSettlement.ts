@@ -2,8 +2,8 @@
  * Deposit settlement, both sides (plan step 8 §2.5): applying a customer or supplier deposit to an
  * invoice, offsetting it against the party's open invoices, and cancelling an application. The one
  * helper for it; the deposit routes stay thin (routes/vendorDeposits.ts, routes/customerDeposits.ts).
- * The Supplier side came with PR-8.D1a, the Customer side with PR-8.D1b and the dated, targeted
- * offset with PR-8.D2; the refund as a Payment joins in PR-8.D3a.
+ * The Supplier side came with PR-8.D1a, the Customer side with PR-8.D1b, the dated, targeted
+ * offset with PR-8.D2 and the cash refund as a Payment document with PR-8.D3a.
  *
  * Dates (owner decision #19, #21): the application date is the accounting date. It may not be
  * before the deposit's date or the invoice's date, nor after today's business day; its fiscal year
@@ -16,7 +16,10 @@
  * - offset: the same, with every invoice it may touch locked in id order before any is read: the
  *   chosen ones, or for a FIFO offset every open invoice of the party dated on or before the offset;
  * - cancel: the deposit Payment (0) -> the same invoice locks -> the application claim -> the
- *   journal void (accounts).
+ *   journal void (accounts);
+ * - refund: the deposit Payment (0) -> PAY number -> accounts; the refund Payment is created, not
+ *   locked. Its cancel: the deposit Payment (0) -> the refund Payment (0, the child after its
+ *   parent) -> the claim -> the journal void (accounts).
  * The Customer side takes AR before the invoice like a Receive, so an apply or a cancel never holds
  * the invoice while it waits for AR (lockArThenSalesInvoiceInTx).
  */
@@ -25,16 +28,23 @@ import Decimal from 'decimal.js';
 import { Prisma, type CustomerDepositApplication, type Payment, type VendorDepositApplication } from '@prisma/client';
 import { BusinessError } from '../utils/errors';
 import { addDays, businessToday, startOfBusinessDay } from '../utils/businessDate';
+import { generateDocumentNumber } from '../utils/documentNumber';
+import { getOpenFiscalYear } from '../utils/fiscalYear';
 import { recalcPartyOutstanding } from '../utils/accountBalance';
-import { claimCancel, type CancelTrail } from '../utils/cancelClaim';
+import { claimCancel, STALE_STATUS, type CancelTrail } from '../utils/cancelClaim';
 import { assertPeriodOpen, businessDay } from '../utils/periodGuard';
 import { postJournal } from './ledger/postJournal';
+import type { JournalLineInput } from '../utils/journalLineRules';
 import { DOCUMENT_RULE } from './ledger/accountGuard';
 import { sourceKeys } from './ledger/journalSource';
 import { mappedAccount, systemAccounts } from './systemAccounts';
 import { setPurchaseInvoiceOutstandingInTx } from './purchaseInvoiceStatus';
 import { lockArThenSalesInvoiceInTx, OUTSTANDING_TOLERANCE, setSalesInvoiceOutstandingInTx } from './salesInvoiceStatus';
 import { voidDepositApplicationJournalInTx } from './depositApplicationCancel';
+import {
+  cancelDepositRefundJournalInTx, DEPOSIT_REFUND_MISMATCH, depositRefundSourceKey, type CancelDepositRefundJournalResult,
+} from './depositRefundCancel';
+import { STALE_STATUS_ERROR } from './paymentRequestRules';
 
 type Tx = Prisma.TransactionClient;
 type DecimalLike = Decimal.Value | { toString(): string } | null | undefined;
@@ -56,6 +66,14 @@ export const DEPOSIT_OFFSET_ALLOCATION_INVALID = 'DEPOSIT_OFFSET_ALLOCATION_INVA
 export const DEPOSIT_OFFSET_SHORT = 'DEPOSIT_OFFSET_SHORT';
 /** Error code: the offset is more than the deposit's remaining amount. */
 export const DEPOSIT_OFFSET_EXCEEDS_REMAINING = 'DEPOSIT_OFFSET_EXCEEDS_REMAINING';
+/** Error code: the refund date is before the deposit's date. */
+export const DEPOSIT_REFUND_BEFORE_DEPOSIT = 'DEPOSIT_REFUND_BEFORE_DEPOSIT';
+/** Error code: the refund date is after today's business day. */
+export const DEPOSIT_REFUND_FUTURE_DATE = 'DEPOSIT_REFUND_FUTURE_DATE';
+/** Error code: the cash refund is more than the deposit's remaining amount. */
+export const DEPOSIT_REFUND_EXCEEDS_REMAINING = 'DEPOSIT_REFUND_EXCEEDS_REMAINING';
+/** Error code: no refund Payment of this side with that id. */
+export const DEPOSIT_REFUND_NOT_FOUND = 'DEPOSIT_REFUND_NOT_FOUND';
 
 /** Invoice statuses an offset may settle. */
 const OPEN_STATUSES = ['Submitted', 'PartiallyPaid', 'Overdue'] as const;
@@ -101,6 +119,15 @@ interface Side {
   paymentType: 'VendorDeposit' | 'CustomerDeposit';
   debitRole: 'AP' | 'CUSTOMER_DEPOSIT';
   creditRole: 'VENDOR_DEPOSIT' | 'AR';
+  /** The Payment type of a cash refund of this side's deposit; its parent is the deposit. */
+  refundType: 'VendorDepositRefund' | 'CustomerDepositRefund';
+  depositRole: 'VENDOR_DEPOSIT' | 'CUSTOMER_DEPOSIT';
+  /** Narration prefix of a refund journal, the one legacy refunds carry (services/depositRefundCancel.ts). */
+  refundNarration: string;
+  /** The side name of services/depositRefundCancel.ts. */
+  refundSide: 'vendor' | 'customer';
+  /** The refund journal: Supplier DR cash / CR VENDOR_DEPOSIT, Customer DR CUSTOMER_DEPOSIT / CR cash. */
+  refundLines(cashAccountId: string, depositAccountId: string, partyId: string, amount: string, description: string): JournalLineInput[];
   narration: string;
   lineDescription: string;
   notThisType: string;
@@ -142,6 +169,14 @@ const SIDES: Record<DepositSettlementSide, Side> = {
     paymentType: 'VendorDeposit',
     debitRole: 'AP',
     creditRole: 'VENDOR_DEPOSIT',
+    refundType: 'VendorDepositRefund',
+    depositRole: 'VENDOR_DEPOSIT',
+    refundNarration: 'Refund UM Vendor',
+    refundSide: 'vendor',
+    refundLines: (cashAccountId, depositAccountId, partyId, amount, description) => [
+      { accountId: cashAccountId, debit: amount, credit: '0', description },
+      { accountId: depositAccountId, partyId, debit: '0', credit: amount, description },
+    ],
     narration: 'Aplikasi Uang Muka',
     lineDescription: 'Aplikasi UM',
     notThisType: 'Pembayaran bukan tipe Uang Muka Supplier.',
@@ -189,6 +224,14 @@ const SIDES: Record<DepositSettlementSide, Side> = {
     paymentType: 'CustomerDeposit',
     debitRole: 'CUSTOMER_DEPOSIT',
     creditRole: 'AR',
+    refundType: 'CustomerDepositRefund',
+    depositRole: 'CUSTOMER_DEPOSIT',
+    refundNarration: 'Refund UM Pelanggan',
+    refundSide: 'customer',
+    refundLines: (cashAccountId, depositAccountId, partyId, amount, description) => [
+      { accountId: depositAccountId, partyId, debit: amount, credit: '0', description },
+      { accountId: cashAccountId, debit: '0', credit: amount, description },
+    ],
     narration: 'Aplikasi Uang Muka Pelanggan',
     lineDescription: 'Aplikasi UM Pelanggan',
     notThisType: 'Pembayaran bukan tipe Uang Muka Customer.',
@@ -574,4 +617,164 @@ export async function cancelApplicationInTx(tx: Tx, input: CancelApplicationInpu
   await recalcPartyOutstanding(tx, application.partyId);
 
   return { id: application.id, status: 'Cancelled' };
+}
+
+/** Refuses a refund dated before the deposit or after today (business days; owner decision #21). */
+function assertRefundDate(day: string, deposit: { paymentNumber: string; date: Date }): void {
+  const depositDay = businessDay(deposit.date);
+  if (day < depositDay) {
+    throw new BusinessError(
+      `Tanggal refund ${day} sebelum tanggal Uang Muka ${deposit.paymentNumber} (${depositDay}).`,
+      DEPOSIT_REFUND_BEFORE_DEPOSIT,
+    );
+  }
+  const today = businessToday();
+  if (day > today) {
+    throw new BusinessError(`Tanggal refund ${day} melewati hari ini (${today}).`, DEPOSIT_REFUND_FUTURE_DATE);
+  }
+}
+
+export interface RefundDepositInput {
+  side: DepositSettlementSide;
+  depositId: string;
+  /** Business day YYYY-MM-DD; the date of the refund Payment and its journal. */
+  date: string;
+  cashAccountId: string;
+  amount: Decimal.Value;
+  notes?: string | null;
+  userId: string;
+}
+
+/**
+ * Pays back `amount` of a deposit in cash on `date` (E5-R6): a refund Payment (VendorDepositRefund /
+ * CustomerDepositRefund, sourcePaymentId = the deposit, PAY number, on the cash account) with its
+ * journal JV-<PAY> through postJournal (Supplier: DR cash / CR VENDOR_DEPOSIT; Customer: DR
+ * CUSTOMER_DEPOSIT / CR cash; the deposit line with the party; sourceType DEPOSIT_REFUND, sourceKey
+ * DEPOSIT_REFUND:<deposit id> as before). The deposit's refundedAmount goes up and the party's
+ * deposit counter down: the GL checks, the credit release and the cancel guard read them. The
+ * amount may not exceed depositRemaining; the date may not be before the deposit nor after today.
+ * The JV-<PAY> number keeps the journal out of /payments/cash-journals, where the Payment shows.
+ */
+export async function refundDepositInTx(tx: Tx, input: RefundDepositInput): Promise<Payment> {
+  const side = SIDES[input.side];
+  await tx.$queryRaw`SELECT id FROM payments WHERE id = ${input.depositId} FOR UPDATE`;
+  const deposit = await loadDeposit(tx, side, input.depositId);
+  assertRefundDate(input.date, deposit);
+
+  const amount = new Decimal(input.amount).toDecimalPlaces(2);
+  const remaining = depositRemaining({ ...deposit, applications: await side.activeApplications(tx, deposit.id) });
+  if (amount.lte(0) || amount.gt(remaining)) {
+    throw new BusinessError(`Sisa deposit hanya Rp ${remaining.toFixed(2)}. Tidak cukup.`, DEPOSIT_REFUND_EXCEEDS_REMAINING);
+  }
+  const cashAccount = await tx.account.findUnique({ where: { id: input.cashAccountId } });
+  if (!cashAccount) throw new BusinessError('Akun kas/bank tidak ditemukan.');
+  if (!(await systemAccounts.isCashAccount(cashAccount.accountNumber))) throw new BusinessError('Akun yang dipilih bukan kas/bank.');
+
+  const date = new Date(`${input.date}T00:00:00.000Z`);
+  const fiscalYear = await getOpenFiscalYear(tx, date);
+  const paymentNumber = await generateDocumentNumber(tx, 'PAY', date, fiscalYear.id);
+  const depositAccount = await mappedAccount(tx, side.depositRole);
+  const party = await tx.party.findUniqueOrThrow({ where: { id: deposit.partyId }, select: { name: true } });
+  const description = `${side.refundNarration}: ${deposit.paymentNumber}`;
+  const { journal } = await postJournal(tx, {
+    date,
+    narration: `${description} - ${party.name}`,
+    lines: side.refundLines(cashAccount.id, depositAccount.id, deposit.partyId, amount.toFixed(2), description),
+    sourceType: 'DEPOSIT_REFUND',
+    sourceKey: depositRefundSourceKey(deposit.id),
+    entryNumber: `JV-${paymentNumber}`,
+    expectFiscalYearId: fiscalYear.id,
+    createdBy: input.userId,
+    accountRule: DOCUMENT_RULE,
+    partyRule: 'strict',
+  });
+
+  const refund = await tx.payment.create({
+    data: {
+      paymentNumber,
+      date,
+      paymentType: side.refundType,
+      partyId: deposit.partyId,
+      accountId: cashAccount.id,
+      amount: amount.toFixed(2),
+      status: 'Submitted',
+      referenceNo: deposit.paymentNumber,
+      notes: input.notes ?? null,
+      createdBy: input.userId,
+      sourcePaymentId: deposit.id,
+      journalEntryId: journal.id,
+      fiscalYearId: fiscalYear.id,
+      submittedAt: new Date(),
+    },
+  });
+  await tx.payment.update({ where: { id: deposit.id }, data: { refundedAmount: { increment: amount.toFixed(2) } } });
+  await side.moveCounter(tx, deposit.partyId, amount.neg());
+  return refund;
+}
+
+export interface CancelDepositRefundInput {
+  side: DepositSettlementSide;
+  refundPaymentId: string;
+  /** The deposit the caller addressed (a route with the deposit id); refused when it is not the parent. */
+  depositId?: string;
+  trail: CancelTrail;
+}
+
+export interface CancelledDepositRefund extends CancelDepositRefundJournalResult {
+  id: string;
+  paymentNumber: string;
+  status: 'Cancelled';
+}
+
+/**
+ * Cancels a refund Payment: locks its deposit, then the refund (parent before child, step 8 §2.2),
+ * claims the refund (a second concurrent cancel gets STALE_STATUS), and voids its journal through
+ * services/depositRefundCancel.ts, which lowers the deposit's refundedAmount and gives the party's
+ * deposit counter back (PERIOD_CLOSED when the journal's year is closed). A Cancelled deposit is
+ * allowed, as for a refund posted as a journal: it corrects a deposit cancelled while refunded.
+ */
+export async function cancelDepositRefundInTx(tx: Tx, input: CancelDepositRefundInput): Promise<CancelledDepositRefund> {
+  const side = SIDES[input.side];
+  const keys = await tx.payment.findUnique({ where: { id: input.refundPaymentId }, select: { paymentType: true, sourcePaymentId: true } });
+  if (!keys || keys.paymentType !== side.refundType || !keys.sourcePaymentId) {
+    throw new BusinessError('Refund uang muka tidak ditemukan.', DEPOSIT_REFUND_NOT_FOUND);
+  }
+  if (input.depositId && input.depositId !== keys.sourcePaymentId) {
+    throw new BusinessError('Refund ini bukan refund dari uang muka tersebut.', DEPOSIT_REFUND_MISMATCH);
+  }
+  await tx.$queryRaw`SELECT id FROM payments WHERE id = ${keys.sourcePaymentId} FOR UPDATE`;
+  await tx.$queryRaw`SELECT id FROM payments WHERE id = ${input.refundPaymentId} FOR UPDATE`;
+
+  const refund = await tx.payment.findUniqueOrThrow({ where: { id: input.refundPaymentId } });
+  if (refund.status === 'Cancelled') throw new BusinessError(STALE_STATUS_ERROR, STALE_STATUS);
+  if (!refund.journalEntryId) throw new BusinessError('Refund uang muka ini tidak punya jurnal. Koreksi dengan jurnal manual.', DEPOSIT_REFUND_MISMATCH);
+  await claimCancel(tx.payment, refund.id, { status: 'Cancelled', cancelledAt: new Date(), ...input.trail });
+
+  const voided = await cancelDepositRefundJournalInTx(tx, {
+    side: side.refundSide,
+    depositId: keys.sourcePaymentId,
+    journalEntryId: refund.journalEntryId,
+    trail: input.trail,
+    refundPaymentId: refund.id,
+  });
+  return { id: refund.id, paymentNumber: refund.paymentNumber, status: 'Cancelled', ...voided };
+}
+
+/**
+ * The cancel of the refund route by journal id (kept for refunds posted as journals, owner decision
+ * #20): a journal owned by a refund Payment of this side cancels that Payment, any other goes to
+ * the journal cancel of services/depositRefundCancel.ts.
+ */
+export async function cancelDepositRefundByJournalInTx(
+  tx: Tx,
+  input: { side: DepositSettlementSide; depositId: string; journalEntryId: string; trail: CancelTrail },
+): Promise<CancelDepositRefundJournalResult & { id?: string; paymentNumber?: string }> {
+  const side = SIDES[input.side];
+  const owner = await tx.payment.findUnique({ where: { journalEntryId: input.journalEntryId }, select: { id: true, paymentType: true } });
+  if (owner?.paymentType === side.refundType) {
+    return cancelDepositRefundInTx(tx, { side: input.side, refundPaymentId: owner.id, depositId: input.depositId, trail: input.trail });
+  }
+  return cancelDepositRefundJournalInTx(tx, {
+    side: side.refundSide, depositId: input.depositId, journalEntryId: input.journalEntryId, trail: input.trail,
+  });
 }

@@ -18,12 +18,10 @@ const RAW_SQL = /\b(INSERT\s+INTO|UPDATE|DELETE\s+FROM)\s+"?(accounting_ledger_e
 type Counts = Record<string, number>;
 
 const ALLOWLIST: Record<string, Counts> = {
-  'routes/customerDeposits.ts': { 'journalEntry.create': 1, 'accountingLedgerEntry.createMany': 1 },
   'routes/fixedAssets.ts': { 'journalEntry.create': 2, 'accountingLedgerEntry.create': 1, 'accountingLedgerEntry.createMany': 1 },
   'routes/journals.ts': { 'accountingLedgerEntry.updateMany': 1 },
   'routes/projectGuarantees.ts': { 'journalEntry.create': 2, 'accountingLedgerEntry.createMany': 2 },
   'routes/settings/dummyData.ts': { 'accountingLedgerEntry.deleteMany': 1, 'journalItem.deleteMany': 1, 'journalEntry.deleteMany': 1 },
-  'routes/vendorDeposits.ts': { 'journalEntry.create': 1, 'accountingLedgerEntry.createMany': 1 },
   'scripts/repair/e1-journal-source-backfill.ts': { 'journalEntry.updateMany': 2 },
   'services/cogsBackfillReverse.ts': { 'journalEntry.update': 2, 'accountingLedgerEntry.updateMany': 2 },
   'services/cogsBackfillService.ts': { 'journalEntry.create': 1, 'accountingLedgerEntry.createMany': 1 },

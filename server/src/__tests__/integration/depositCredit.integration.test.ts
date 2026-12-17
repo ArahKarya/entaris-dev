@@ -126,6 +126,18 @@ function clockAt(iso: string) {
   vi.setSystemTime(new Date(iso));
 }
 
+/**
+ * Refunds 100.000 of a Customer credit in cash on 15 Mar, as a role with the payment module and
+ * deposit.refund (PR-8.D3a), on a clock at that day (a refund may not be after today).
+ */
+async function refundCredit(tx: Tx, creditId: string, cashAccountId: string) {
+  const refunder = await createCapUser(tx, ['deposit.refund'], { perms: { payment: 'edit' } });
+  clockAt(`${YEAR}-03-15T03:00:00.000Z`);
+  return callRoute(customerDepositsRouter, 'post', '/:id/refund', {
+    ...refunder, params: { id: creditId }, body: { date: day('03-15'), cashAmount: 100_000, cashAccountId },
+  }).finally(() => vi.useRealTimers());
+}
+
 /** Runs fn in a savepoint, so a refusal leaves the test transaction usable. */
 async function refusal(tx: Tx, fn: () => Promise<unknown>): Promise<{ code?: string; message: string }> {
   await tx.$executeRawUnsafe('SAVEPOINT deposit_credit_refusal');
@@ -222,11 +234,13 @@ async function soldAndPaid(tx: Tx, w: SalesWorld) {
 }
 
 /** 40 kg back to stock = 0,6 jt: 0,3 jt lowers the outstanding, 0,3 jt becomes the Customer credit. */
-function salesReturn(tx: Tx, w: SalesWorld, sale: Awaited<ReturnType<typeof soldAndPaid>>) {
-  return submitSalesReturnInTx(tx, {
+async function salesReturn(tx: Tx, w: SalesWorld, sale: Awaited<ReturnType<typeof soldAndPaid>>) {
+  const rn = await submitSalesReturnInTx(tx, {
     salesInvoiceId: sale.invoice.id, date: day('03-10'),
     items: [{ salesInvoiceItemId: sale.line.id, quantity: 40, restock: true, warehouseId: w.warehouseA.id }],
   }, w.userId);
+  if (!rn) throw new Error('sales return not created');
+  return rn;
 }
 
 async function creditOf(tx: Tx, returnId: string) {
@@ -310,9 +324,7 @@ d('sales return credit through the helper', () => {
       const rn = await salesReturn(tx, w, await soldAndPaid(tx, w));
       const credit = await creditOf(tx, rn.id);
 
-      const refund = await callRoute(customerDepositsRouter, 'post', '/:id/refund', {
-        userId: w.userId, params: { id: credit.id }, body: { date: day('03-15'), cashAmount: 100_000, cashAccountId: w.cashId },
-      });
+      const refund = await refundCredit(tx, credit.id, w.cashId);
       expect(refund.status, JSON.stringify(refund.body)).toBe(200);
       expect((await refusal(tx, () => releaseDepositCreditInTx(tx, credit.id, { side: 'CUSTOMER' }))).code).toBe(CUSTOMER_CREDIT_REFUNDED);
       // The wrong side: a Customer credit is no Supplier credit.
@@ -355,9 +367,7 @@ d('sales return credit through the helper', () => {
       const w = await salesWorld(tx);
       const rn = await salesReturn(tx, w, await soldAndPaid(tx, w));
       const credit = await creditOf(tx, rn.id);
-      const refund = await callRoute(customerDepositsRouter, 'post', '/:id/refund', {
-        userId: w.userId, params: { id: credit.id }, body: { date: day('03-15'), cashAmount: 100_000, cashAccountId: w.cashId },
-      });
+      const refund = await refundCredit(tx, credit.id, w.cashId);
       expect(refund.status, JSON.stringify(refund.body)).toBe(200);
       expect((await counters(tx, w.customer.id)).customer).toBe('200000.00');
 

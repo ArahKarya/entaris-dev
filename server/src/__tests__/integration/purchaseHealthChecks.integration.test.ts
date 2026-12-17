@@ -20,6 +20,7 @@ import { PrismaClient } from '@prisma/client';
 import { PrismaPg } from '@prisma/adapter-pg';
 import { Pool } from 'pg';
 import { callRoute, txPrismaProxy, type Tx } from '../helpers/routeHarness';
+import { createCapUser } from '../helpers/rbacFixture';
 import { seedStock } from '../helpers/inventoryFixture';
 import { assertLedgerInvariant } from '../helpers/ledgerInvariant';
 import { assertApClean, createPurchaseFlowWorld, invoiceReceipt, receiveGoods, type PurchaseFlowWorld } from '../helpers/purchaseFlowFixture';
@@ -198,9 +199,13 @@ d('Uang Muka Pembelian vs sisa uang muka per Supplier (PR-7.9e)', () => {
         body: { depositPaymentId: dep.id, purchaseInvoiceId: pi.id, amount: 300_000, date: day('03-06') }, ...actor,
       }).finally(() => vi.useRealTimers());
       expect(applied.status, JSON.stringify(applied.body)).toBeLessThan(300);
+      // A cash refund needs the payment module and deposit.refund and may not be after today (PR-8.D3a).
+      const refunder = await createCapUser(tx, ['deposit.refund'], { perms: { payment: 'edit' } });
+      vi.useFakeTimers({ toFake: ['Date'] });
+      vi.setSystemTime(new Date(`${day('03-20')}T12:00:00+07:00`));
       const refunded = await callRoute(vendorDepositsRouter, 'post', '/:id/refund', {
-        params: { id: dep.id }, body: { date: day('03-10'), cashAmount: 500_000, cashAccountId }, ...actor,
-      });
+        params: { id: dep.id }, body: { date: day('03-10'), cashAmount: 500_000, cashAccountId }, ...refunder,
+      }).finally(() => vi.useRealTimers());
       expect(refunded.status, JSON.stringify(refunded.body)).toBeLessThan(300);
 
       expect(await depositDiffs(tx, w)).toEqual([]);

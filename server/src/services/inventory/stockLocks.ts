@@ -60,8 +60,9 @@
  *   dated on or before the offset before it reads and picks any, so its choice is never stale.
  * - Deposit apply / offset cancel: deposit (0) -> AR -> SI (Customer), or PI (1a) (Supplier) ->
  *   application claim -> journal void (services/depositSettlement.ts).
- * - Deposit refund and its cancel: not yet (PR-8.D3a, refund as a Payment); target deposit (0) ->
- *   [cancel: the refund Payment (0, child)] -> number -> accounts.
+ * - Deposit refund: deposit (0) -> PAY number -> accounts; the refund Payment is created, not locked.
+ *   Its cancel: deposit (0) -> the refund Payment (0, child) -> claim -> journal void (accounts)
+ *   (services/depositSettlement.ts, PR-8.D3a).
  * - Sales return submit: AR -> SI -> items -> numbers -> accounts; its Customer credit is created
  *   (services/depositCredit.ts), not locked.
  * - Sales return cancel: not yet (PR-8.D4): AR + SI, then its credit Payment near the end; target its

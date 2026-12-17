@@ -1,17 +1,19 @@
 // Cancelling a cash refund of a customer or supplier deposit (uang muka).
 //
-// A refund today is a journal, not a document: POST /customer-deposits/:id/refund and
-// /vendor-deposits/:id/refund post one JV (sourceType DEPOSIT_REFUND), add the amount to the
-// deposit payment's refundedAmount and take it off the party's deposit balance. Cancelling it voids
-// that journal and gives both back. The Journal menu no longer does this; it rejects refund journals
-// with JOURNAL_USE_DEPOSIT_REFUND_CANCEL. E5 turns refunds into Payment documents and reuses
-// cancelDepositRefundInTx for their cancel.
+// A refund posts one journal (sourceType DEPOSIT_REFUND, sourceKey DEPOSIT_REFUND:<deposit id>),
+// adds the amount to the deposit payment's refundedAmount and takes it off the party's deposit
+// balance. Cancelling it voids that journal and gives both back. The Journal menu no longer does
+// this; it rejects refund journals with JOURNAL_USE_DEPOSIT_REFUND_CANCEL.
+// Since PR-8.D3a a refund is a Payment document (VendorDepositRefund / CustomerDepositRefund, journal
+// JV-<PAY>) written and cancelled by services/depositSettlement.ts, which voids its journal through
+// cancelDepositRefundJournalInTx here. Refunds posted before that are journals only (owner decision
+// #20) and keep being listed and cancelled here by journal id.
 
 import Decimal from 'decimal.js';
 import { JournalSourceType, type Prisma } from '@prisma/client';
 import { BusinessError } from '../utils/errors';
 import { voidJournalInTx } from '../utils/journalCancel';
-import { cancelTrail, STALE_STATUS } from '../utils/cancelClaim';
+import { STALE_STATUS, type CancelTrail } from '../utils/cancelClaim';
 import { STALE_STATUS_ERROR } from './paymentRequestRules';
 import { systemAccounts } from './systemAccounts';
 import { depositRefundSourceKey } from './ledger/journalSource';
@@ -26,6 +28,8 @@ export const JOURNAL_USE_DEPOSIT_REFUND_CANCEL = 'JOURNAL_USE_DEPOSIT_REFUND_CAN
 export const DEPOSIT_REFUND_MISMATCH = 'DEPOSIT_REFUND_MISMATCH';
 /** Error code: the refund is larger than the deposit's recorded refundedAmount. */
 export const DEPOSIT_REFUND_OVER_CANCEL = 'DEPOSIT_REFUND_OVER_CANCEL';
+/** Error code: the journal belongs to a refund Payment, which is cancelled as a document. */
+export const DEPOSIT_REFUND_IS_PAYMENT = 'DEPOSIT_REFUND_IS_PAYMENT';
 
 export const DEPOSIT_REFUND_MENU_MESSAGE =
   'Jurnal ini adalah refund uang muka. Batalkan dari tombol "Batalkan refund" di menu Uang Muka Customer/Supplier.';
@@ -174,6 +178,9 @@ function refundLineAmount(cfg: SideConfig, partyId: string, items: readonly Jour
 }
 
 export interface DepositRefundRow {
+  /** The refund Payment (PR-8.D3a); null for a refund posted as a journal only. */
+  refundPaymentId: string | null;
+  paymentNumber: string | null;
   journalEntryId: string;
   entryNumber: string;
   date: Date;
@@ -187,8 +194,10 @@ export interface DepositRefundRow {
 }
 
 /**
- * Refund journals of a deposit, newest first, cancelled ones included. Untagged legacy rows are
- * listed only when they have the refund writer's exact shape. Null when the deposit is not found.
+ * Refunds of a deposit, newest first, cancelled ones included: the refund Payments (through their
+ * journal, which carries the deposit's sourceKey) and the refunds posted as journals only. Untagged
+ * legacy rows are listed only when they have the refund writer's exact shape. Null when the deposit
+ * is not found.
  */
 export async function listDepositRefunds(
   db: Tx,
@@ -209,9 +218,17 @@ export async function listDepositRefunds(
   });
   const legacyOk = await legacyWriterShapeIds(db, cfg, deposit, found);
   const journals = found.filter((j) => j.sourceKey !== null || legacyOk.has(j.id));
+  const payments = await db.payment.findMany({
+    where: { journalEntryId: { in: journals.map((j) => j.id) } },
+    select: { id: true, paymentNumber: true, journalEntryId: true },
+  });
+  const paymentByJournal = new Map(payments.map((p) => [p.journalEntryId, p]));
   return journals.map((j) => {
     const cash = j.items.find((i) => i.partyId !== deposit.partyId) ?? null;
+    const payment = paymentByJournal.get(j.id);
     return {
+      refundPaymentId: payment?.id ?? null,
+      paymentNumber: payment?.paymentNumber ?? null,
       journalEntryId: j.id,
       entryNumber: j.entryNumber,
       date: j.date,
@@ -226,15 +243,19 @@ export async function listDepositRefunds(
   });
 }
 
-export interface CancelDepositRefundInput {
+export interface CancelDepositRefundJournalInput {
   side: DepositSide;
   depositId: string;
   journalEntryId: string;
-  userId: string;
-  reason?: string | null;
+  trail: CancelTrail;
+  /**
+   * The refund Payment that owns the journal, when its own cancel (services/depositSettlement.ts)
+   * calls this after claiming it. A journal owned by a Payment is refused without it.
+   */
+  refundPaymentId?: string;
 }
 
-export interface CancelDepositRefundResult {
+export interface CancelDepositRefundJournalResult {
   journalEntryId: string;
   entryNumber: string;
   amount: number;
@@ -249,10 +270,11 @@ export interface CancelDepositRefundResult {
  * Rejects (BusinessError): a journal that is not a refund of this deposit or cannot be matched
  * safely, including an untagged journal without the refund writer's shape (DEPOSIT_REFUND_MISMATCH), an already cancelled refund (STALE_STATUS), a closed fiscal
  * year of the refund journal (PERIOD_CLOSED), and a refund larger than refundedAmount
- * (DEPOSIT_REFUND_OVER_CANCEL). The deposit row is locked first, so two cancels of refunds of one
- * deposit run one after the other.
+ * (DEPOSIT_REFUND_OVER_CANCEL), and the journal of a refund Payment cancelled any other way than
+ * as that Payment (DEPOSIT_REFUND_IS_PAYMENT). The deposit row is locked first, so two cancels of
+ * refunds of one deposit run one after the other.
  */
-export async function cancelDepositRefundInTx(tx: Tx, input: CancelDepositRefundInput): Promise<CancelDepositRefundResult> {
+export async function cancelDepositRefundJournalInTx(tx: Tx, input: CancelDepositRefundJournalInput): Promise<CancelDepositRefundJournalResult> {
   const cfg = SIDES[input.side];
   await tx.$queryRaw`SELECT id FROM payments WHERE id = ${input.depositId} FOR UPDATE`;
   const deposit = await tx.payment.findUnique({
@@ -272,6 +294,13 @@ export async function cancelDepositRefundInTx(tx: Tx, input: CancelDepositRefund
   });
   if (!journal || !isRefundOf(cfg, deposit, journal)) {
     throw new BusinessError('Jurnal ini bukan refund dari uang muka tersebut.', DEPOSIT_REFUND_MISMATCH);
+  }
+  const owner = await tx.payment.findUnique({ where: { journalEntryId: journal.id }, select: { id: true, paymentNumber: true } });
+  if (owner && owner.id !== input.refundPaymentId) {
+    throw new BusinessError(
+      `Jurnal ini milik dokumen refund ${owner.paymentNumber}. Batalkan lewat dokumen refund itu.`,
+      DEPOSIT_REFUND_IS_PAYMENT,
+    );
   }
   if (journal.status === 'Cancelled') throw new BusinessError(STALE_STATUS_ERROR, STALE_STATUS);
   if (journal.sourceKey === null && !(await legacyWriterShapeIds(tx, cfg, deposit, [journal])).has(journal.id)) {
@@ -297,7 +326,7 @@ export async function cancelDepositRefundInTx(tx: Tx, input: CancelDepositRefund
   }
 
   // Period check, then the conditional claim on the journal: the first write of the cancel.
-  const voided = await voidJournalInTx(tx, journal, 'uang muka', cancelTrail(input.userId, input.reason));
+  const voided = await voidJournalInTx(tx, journal, 'uang muka', input.trail);
   if (!voided) throw new BusinessError(STALE_STATUS_ERROR, STALE_STATUS);
 
   const amountNum = amount.toNumber();

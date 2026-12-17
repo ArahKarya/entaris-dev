@@ -22,6 +22,7 @@ import { PrismaClient, type SystemAccountMapping } from '@prisma/client';
 import { PrismaPg } from '@prisma/adapter-pg';
 import { Pool } from 'pg';
 import { callRoute, type Tx } from '../helpers/routeHarness';
+import { createCapUser } from '../helpers/rbacFixture';
 import { createFiscalYear } from '../helpers/periodFixture';
 import { createPurchaseLineAccount, piServiceLine } from '../helpers/purchaseFlowFixture';
 import {
@@ -380,8 +381,11 @@ d('dated, targeted Supplier deposit offset (E5-R7)', () => {
   it('runs the cash refund beside a FIFO offset on the same date', async () => {
     await inWorld(async (tx, w) => {
       const s = await supplierScene(tx, w);
-      const res = await offsetVendor(w, s.depositId, {
-        date: day('03-15'), offsetAmount: 20 * JT, cashAmount: 10 * JT, cashAccountId: w.accounts.cash.id,
+      // The cash part needs the payment module and deposit.refund (PR-8.D3a).
+      const refunder = await createCapUser(tx, ['deposit.refund'], { perms: { payment: 'edit' } });
+      const res = await callRoute(vendorDepositsRouter, 'post', '/:id/refund', {
+        ...refunder, params: { id: s.depositId },
+        body: { date: day('03-15'), offsetAmount: 20 * JT, cashAmount: 10 * JT, cashAccountId: w.accounts.cash.id },
       });
       expect(res.status, JSON.stringify(res.body)).toBe(200);
       expect(res.body.cashJournalId).toBeTruthy();

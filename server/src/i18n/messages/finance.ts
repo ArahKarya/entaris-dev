@@ -139,6 +139,13 @@ export const FINANCE_MESSAGES: MessageDictionary = {
   "Invoice {0} tidak terbuka untuk offset.": "Invoice {0} is not open for an offset.",
   "Sisa outstanding Invoice {0} hanya Rp {1}.": "Invoice {0} has only Rp {1} outstanding.",
   "Jumlah per Invoice Rp {0} tidak sama dengan jumlah offset Rp {1}.": "The amounts per Invoice, Rp {0}, do not equal the offset amount Rp {1}.",
+  // deposit settlement (E5-R6/R7, E4-R7/R8): a deposit cash refund is a Payment (services/depositSettlement.ts)
+  "Tanggal refund {0} sebelum tanggal Uang Muka {1} ({2}).": "Refund date {0} is before the date of deposit {1} ({2}).",
+  "Tanggal refund {0} melewati hari ini ({1}).": "Refund date {0} is after today ({1}).",
+  "Refund uang muka tidak ditemukan.": "Deposit refund not found.",
+  "Refund ini bukan refund dari uang muka tersebut.": "This refund is not a refund of that deposit.",
+  "Refund uang muka ini tidak punya jurnal. Koreksi dengan jurnal manual.": "This deposit refund has no journal. Correct it with a manual journal.",
+  "Jurnal ini milik dokumen refund {0}. Batalkan lewat dokumen refund itu.": "This journal belongs to refund document {0}. Cancel it through that refund document.",
   "Gagal membatalkan pembayaran.": "Failed to cancel the payment.",
   "Gagal mengambil data uang jaminan.": "Failed to load guarantee deposits.",
   "Gagal menghitung ringkasan uang jaminan.": "Failed to compute the guarantee deposit summary.",

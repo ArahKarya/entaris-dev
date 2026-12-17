@@ -2,19 +2,18 @@ import { Router, type Response } from 'express';
 import { Prisma } from '@prisma/client';
 import Decimal from 'decimal.js';
 import { prisma } from '../lib/prisma';
-import { AuthRequest, requireCap } from '../middleware/auth';
-import { updateAccountBalance } from '../utils/accountBalance';
-import { generateDocumentNumber } from '../utils/documentNumber';
-import { getOpenFiscalYear } from '../utils/fiscalYear';
+import { AuthRequest, requireCap, requirePermAndCapWhen } from '../middleware/auth';
 import { validateBody } from '../utils/validate';
 import { ApplyVendorDepositSchema, CancelReasonSchema, RefundVendorDepositSchema } from '../utils/schemas';
 import { BusinessError, handleRouteError } from '../utils/errors';
-import { applyDepositInTx, cancelApplicationInTx, depositRemaining, offsetDepositInTx } from '../services/depositSettlement';
+import {
+  applyDepositInTx, cancelApplicationInTx, cancelDepositRefundByJournalInTx, cancelDepositRefundInTx, depositRemaining, offsetDepositInTx,
+  refundDepositInTx,
+} from '../services/depositSettlement';
 import { businessToday } from '../utils/businessDate';
 import { cancelTrail } from '../utils/cancelClaim';
-import { systemAccounts } from '../services/systemAccounts';
 import { cancelDepositPaymentInTx } from '../services/depositCancel';
-import { cancelDepositRefundInTx, depositRefundSourceKey, listDepositRefunds } from '../services/depositRefundCancel';
+import { listDepositRefunds } from '../services/depositRefundCancel';
 import { logger } from '../lib/logger';
 import { parseListPaging, parseSort } from '../utils/listQuery';
 import {
@@ -29,6 +28,13 @@ import {
 } from '../services/vendorDepositList';
 
 const router = Router();
+
+/**
+ * A cash refund pays money out of (or into) a cash account as a Payment, so it also needs the
+ * payment module and the deposit.refund right (owner decision #18); an offset alone keeps the
+ * deposit module right only (plan step 8 §2.5).
+ */
+const cashRefundGate = requirePermAndCapWhen((req) => Number(req.body?.cashAmount ?? 0) > 0, 'payment', 'deposit.refund');
 
 const DEPOSIT_LIST_INCLUDE = {
   party: true,
@@ -239,7 +245,7 @@ router.post('/apply/:id/cancel', requireCap('doc.cancel'), async (req: AuthReque
 // POST /api/vendor-deposits/:id/refund — selesaikan sisa uang muka via offset hutang
 // (services/depositSettlement.ts: bertanggal, ke Invoice yang dipilih atau FIFO) dan/atau refund kas
 // dari vendor (vendor mengembalikan DP ke rekening kita).
-router.post('/:id/refund', async (req: AuthRequest, res) => {
+router.post('/:id/refund', cashRefundGate, async (req: AuthRequest, res) => {
   const body = validateBody(RefundVendorDepositSchema, req.body, res);
   if (!body) return;
 
@@ -250,10 +256,7 @@ router.post('/:id/refund', async (req: AuthRequest, res) => {
 
       const deposit = await tx.payment.findUnique({
         where: { id: depositId },
-        include: {
-          party: true,
-          depositApplications: { where: { isCancelled: false } },
-        },
+        include: { depositApplications: { where: { isCancelled: false } } },
       });
       if (!deposit) throw new BusinessError('Uang muka tidak ditemukan.');
       if (deposit.paymentType !== 'VendorDeposit') throw new BusinessError('Bukan tipe uang muka supplier.');
@@ -280,68 +283,27 @@ router.post('/:id/refund', async (req: AuthRequest, res) => {
           userId: req.user!.userId,
         })
         : [];
-      let cashJournalId: string | null = null;
-
-      // Vendor mengembalikan kas DP ke rekening kita: DR Bank/Kas / CR Uang Muka Pembelian.
-      if (cashReq.gt(0)) {
-        const parsedDate = new Date(body.date);
-        const fiscalYear = await getOpenFiscalYear(tx, parsedDate);
-        const depositAccount = await systemAccounts.getAccount('VENDOR_DEPOSIT');
-        const cashAccount = await tx.account.findUnique({ where: { id: body.cashAccountId! } });
-        if (!cashAccount) throw new BusinessError('Akun kas/bank tidak ditemukan.');
-        const isCash = await systemAccounts.isCashAccount(cashAccount.accountNumber);
-        if (!isCash) throw new BusinessError('Akun yang dipilih bukan kas/bank.');
-
-        const cashNum = cashReq.toNumber();
-        const jvNumber = await generateDocumentNumber(tx, 'JV', parsedDate, fiscalYear.id);
-        const je = await tx.journalEntry.create({
-          data: {
-            entryNumber: jvNumber,
-            date: parsedDate,
-            narration: `Refund UM Vendor: ${deposit.paymentNumber} - ${deposit.party.name}`,
-            status: 'Submitted',
-            fiscalYearId: fiscalYear.id,
-            createdBy: req.user!.userId,
-            submittedAt: new Date(),
-            sourceType: 'DEPOSIT_REFUND',
-            sourceKey: depositRefundSourceKey(deposit.id),
-            items: {
-              create: [
-                { accountId: cashAccount.id, debit: cashNum, credit: 0, description: `Refund UM Vendor: ${deposit.paymentNumber}` },
-                { accountId: depositAccount.id, partyId: deposit.partyId, debit: 0, credit: cashNum, description: `Refund UM Vendor: ${deposit.paymentNumber}` },
-              ],
-            },
-          },
-        });
-        cashJournalId = je.id;
-
-        await tx.accountingLedgerEntry.createMany({
-          data: [
-            { date: parsedDate, accountId: cashAccount.id, debit: cashNum, credit: 0, referenceType: 'JournalEntry', referenceId: je.id, description: `Refund UM Vendor: ${deposit.paymentNumber}`, fiscalYearId: fiscalYear.id },
-            { date: parsedDate, accountId: depositAccount.id, partyId: deposit.partyId, debit: 0, credit: cashNum, referenceType: 'JournalEntry', referenceId: je.id, description: `Refund UM Vendor: ${deposit.paymentNumber}`, fiscalYearId: fiscalYear.id },
-          ],
-        });
-
-        await updateAccountBalance(tx, cashAccount.id, cashNum, 0);
-        await updateAccountBalance(tx, depositAccount.id, 0, cashNum);
-
-        await tx.party.update({
-          where: { id: deposit.partyId },
-          data: { depositBalance: { decrement: cashNum } },
-        });
-
-        await tx.payment.update({
-          where: { id: deposit.id },
-          data: { refundedAmount: { increment: cashNum } },
-        });
-      }
+      // Cash refund: a refund Payment with its JV-<PAY> journal (services/depositSettlement.ts, E5-R6).
+      const refund = cashReq.gt(0)
+        ? await refundDepositInTx(tx, {
+          side: 'VENDOR',
+          depositId,
+          date: body.date,
+          cashAccountId: body.cashAccountId!,
+          amount: cashReq,
+          notes: body.notes,
+          userId: req.user!.userId,
+        })
+        : null;
 
       return {
         message: 'Uang muka supplier diselesaikan.',
         offsetApplied: offsetReq.toNumber(),
         cashRefunded: cashReq.toNumber(),
         applications: applications.map((a) => a.id),
-        cashJournalId,
+        cashJournalId: refund?.journalEntryId ?? null,
+        refundPaymentId: refund?.id ?? null,
+        refundPaymentNumber: refund?.paymentNumber ?? null,
       };
     }, { timeout: 20000 });
 
@@ -351,7 +313,8 @@ router.post('/:id/refund', async (req: AuthRequest, res) => {
   }
 });
 
-// GET /api/vendor-deposits/:id/refunds — cash refunds of one deposit (refund journals), newest first.
+// GET /api/vendor-deposits/:id/refunds — cash refunds of one deposit, newest first: refund Payments and
+// refunds posted as journals only (services/depositRefundCancel.ts listDepositRefunds).
 router.get('/:id/refunds', async (req, res) => {
   try {
     const refunds = await listDepositRefunds(prisma, 'vendor', req.params.id as string);
@@ -363,19 +326,40 @@ router.get('/:id/refunds', async (req, res) => {
   }
 });
 
-// POST /api/vendor-deposits/:id/refunds/:journalId/cancel — cancel one refund (requires doc.cancel):
-// voids its journal, lowers refundedAmount and restores the supplier deposit balance.
-router.post('/:id/refunds/:journalId/cancel', requireCap('doc.cancel'), async (req: AuthRequest, res) => {
+// POST /api/vendor-deposits/refunds/:id/cancel — cancel one refund Payment (requires doc.cancel): voids its
+// journal, lowers the deposit's refundedAmount and restores the supplier deposit balance
+// (services/depositSettlement.ts).
+router.post('/refunds/:id/cancel', requireCap('doc.cancel'), async (req: AuthRequest, res) => {
   const body = validateBody(CancelReasonSchema, req.body ?? {}, res);
   if (!body) return;
   try {
     const result = await prisma.$transaction(
       (tx: Prisma.TransactionClient) => cancelDepositRefundInTx(tx, {
-        side: 'vendor',
+        side: 'VENDOR',
+        refundPaymentId: req.params.id as string,
+        trail: cancelTrail(req.user!.userId, body.reason),
+      }),
+      { timeout: 15000 },
+    );
+    return res.json({ message: 'Refund uang muka dibatalkan.', ...result });
+  } catch (error) {
+    return handleRouteError(res, error, 'POST /vendor-deposits/refunds/:id/cancel', 'Gagal membatalkan refund uang muka.');
+  }
+});
+
+// POST /api/vendor-deposits/:id/refunds/:journalId/cancel — cancel one refund by its journal (requires
+// doc.cancel), kept for refunds posted as journals only (owner decision #20); the journal of a refund
+// Payment cancels that Payment.
+router.post('/:id/refunds/:journalId/cancel', requireCap('doc.cancel'), async (req: AuthRequest, res) => {
+  const body = validateBody(CancelReasonSchema, req.body ?? {}, res);
+  if (!body) return;
+  try {
+    const result = await prisma.$transaction(
+      (tx: Prisma.TransactionClient) => cancelDepositRefundByJournalInTx(tx, {
+        side: 'VENDOR',
         depositId: req.params.id as string,
         journalEntryId: req.params.journalId as string,
-        userId: req.user!.userId,
-        reason: body.reason,
+        trail: cancelTrail(req.user!.userId, body.reason),
       }),
       { timeout: 15000 },
     );

@@ -321,10 +321,15 @@ d('purchase return cancel', () => {
         userId: w.userId, body: { depositPaymentId: applied.vendorDepositId, purchaseInvoiceId: other.pi.id, amount: 200_000, date: day('03-12') },
       }).finally(() => vi.useRealTimers());
       expect(apply.status, JSON.stringify(apply.body)).toBe(201);
+      // A cash refund needs the payment module and deposit.refund and may not be after today (PR-8.D3a).
+      const refunder = await createCapUser(tx, ['deposit.refund'], { perms: { payment: 'edit' } });
+      const cashId = await cashAccountId(tx);
+      vi.useFakeTimers({ toFake: ['Date'] });
+      vi.setSystemTime(new Date(`${day('03-20')}T12:00:00+07:00`));
       const refund = await callRoute(vendorDepositsRouter, 'post', '/:id/refund', {
-        userId: w.userId, params: { id: refunded.vendorDepositId! },
-        body: { date: day('03-12'), cashAmount: 100_000, cashAccountId: await cashAccountId(tx) },
-      });
+        ...refunder, params: { id: refunded.vendorDepositId! },
+        body: { date: day('03-12'), cashAmount: 100_000, cashAccountId: cashId },
+      }).finally(() => vi.useRealTimers());
       expect(refund.status, JSON.stringify(refund.body)).toBeLessThan(300);
 
       const a = await refusal(tx, () => cancelPurchaseReturnInTx(tx, applied.id, w.userId));

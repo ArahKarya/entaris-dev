@@ -229,8 +229,10 @@ d('dated Customer deposit apply (E4-R8)', () => {
 d('refunded part of a Customer deposit (E4-R7 S-6)', () => {
   it('a 10 jt deposit with 4 jt refunded: applying 10 jt is refused, 6 jt passes', async () => {
     await inScene(async (tx, s) => {
+      // A cash refund needs the payment module and deposit.refund (PR-8.D3a).
+      const refunder = await createCapUser(tx, ['deposit.refund'], { perms: { payment: 'edit' } });
       const refund = await callRoute(customerDepositsRouter, 'post', '/:id/refund', {
-        userId: s.w.userId, params: { id: s.depositId },
+        ...refunder, params: { id: s.depositId },
         body: { date: day('03-20'), cashAmount: 4 * JT, cashAccountId: s.w.accounts.cash.id },
       });
       expect(refund.status, JSON.stringify(refund.body)).toBe(200);
