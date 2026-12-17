@@ -15,7 +15,8 @@ const { $transaction, findUnique, update, roleCaps } = vi.hoisted(() => {
 });
 // The resubmit claim is a conditional updateMany (PR-3.4); `update` stands in for it here.
 vi.mock('../../lib/prisma', () => ({
-  prisma: { $transaction, inventoryItem: { findMany: async () => [] }, approvalRequest: { findUnique, findUniqueOrThrow: async () => ({ id: 'r1', status: 'Pending' }), updateMany: update } },
+  // approvalRule: the resubmit takes the role its amount needs (no rule here).
+  prisma: { $transaction, inventoryItem: { findMany: async () => [] }, approvalRule: { findFirst: async () => null }, approvalRequest: { findUnique, findUniqueOrThrow: async () => ({ id: 'r1', status: 'Pending' }), updateMany: update } },
 }));
 vi.mock('../../lib/logger', () => ({ logger: { info: vi.fn(), warn: vi.fn(), error: vi.fn() } }));
 vi.mock('../../services/permissionService', () => ({

@@ -219,13 +219,13 @@ d('manual HPP, typed output prices and NRV capped at the cost (E6-R7)', () => {
           payload: body(w, { hppOverride: 11_000, hppOverrideReason: HPP_REASON }) as unknown as Prisma.InputJsonValue,
         },
       });
-      const approver = await createCapUser(tx, ['approval.decide']);
+      const approver = await createCapUser(tx, ['approval.decide'], { perms: { approvals: 'edit' } });
       const refused = await callRoute(approvalsRouter, 'post', '/requests/:id/approve', { params: { id: request.id }, ...approver });
       expect(refused.status).toBe(403);
       expect(refused.body).toMatchObject({ code: PRODUCTION_HPP_OVERRIDE_FORBIDDEN });
       expect((await tx.approvalRequest.findUniqueOrThrow({ where: { id: request.id } })).status).toBe('Pending');
 
-      const holder = await createCapUser(tx, ['approval.decide', 'production.hpp_override']);
+      const holder = await createCapUser(tx, ['approval.decide', 'production.hpp_override'], { perms: { approvals: 'edit' } });
       const approved = await callRoute(approvalsRouter, 'post', '/requests/:id/approve', { params: { id: request.id }, ...holder });
       expect(approved.status).toBe(200);
       const run = await tx.productionRun.findFirstOrThrow({ where: IN_YEAR });

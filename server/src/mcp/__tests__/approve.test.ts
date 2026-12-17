@@ -16,6 +16,12 @@ const m = vi.hoisted(() => {
 // decideApproval decides inside one transaction; here it runs on the same mock client.
 vi.mock('../../lib/prisma', () => ({ prisma: { ...m.db, $transaction: (fn: (t: unknown) => unknown) => fn(m.db) } }));
 vi.mock('../../services/notificationService', () => ({ notifyUsers: m.notifyUsers, notifyAdmins: m.notifyAdmins }));
+// Who may decide is approvalAuthority's own test (approvalAuthority.test.ts); here every actor may.
+vi.mock('../../services/approvalAuthority', async (orig) => ({
+  ...(await orig<typeof import('../../services/approvalAuthority')>()),
+  assertCanDecide: async () => ({ selfDecisionReason: null }),
+  snapshotRequiredRoleInTx: async () => null,
+}));
 vi.mock('../execute', async () => ({ ...(await vi.importActual<typeof import('../execute')>('../execute')), callHandler: m.callHandler }));
 
 import { approveQueuedToolCall } from '../approve';

@@ -6,6 +6,7 @@ import { logger } from '../lib/logger';
 import { checkPurchaseOrderClosable, checkPurchaseOrderEditable } from './purchaseOrderRules';
 import { purchaseInvoicesOfPoWhere } from './purchaseInvoiceLinks';
 import { lockPurchaseOrder } from './purchasing/purchaseOrderLocks';
+import { snapshotRequiredRoleInTx } from './approvalAuthority';
 import {
   checkPurchaseOrderCancellable,
   checkPurchaseOrderDeletable,
@@ -191,6 +192,7 @@ export async function submitPurchaseOrderDraftInTx(tx: Tx, poId: string, userId:
       amount: grandTotal,
       payload: Prisma.DbNull,
       requestedBy: userId,
+      requiredRole: await snapshotRequiredRoleInTx(tx, 'PurchaseOrder', grandTotal),
       status: 'Pending',
     },
   });

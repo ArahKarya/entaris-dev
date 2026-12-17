@@ -40,3 +40,12 @@ describe('production.hpp_override capability', () => {
     expect(BACKFILL_CAPS.flatMap((b) => b.caps)).not.toContain('production.hpp_override');
   });
 });
+
+// Managing approval rules (E7-R2, owner decision step 8 #26): Admin only, separate from deciding.
+describe('approval.manage_rules capability', () => {
+  it('is in the catalogue but not a default or backfilled capability of any role', () => {
+    expect(CAPABILITY_KEYS).toContain('approval.manage_rules');
+    expect(Object.values(DEFAULT_CAPS).flat()).not.toContain('approval.manage_rules');
+    expect(BACKFILL_CAPS.flatMap((b) => b.caps)).not.toContain('approval.manage_rules');
+  });
+});

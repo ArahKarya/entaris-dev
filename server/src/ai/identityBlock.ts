@@ -23,6 +23,7 @@ const ROLE_LABELS: Record<string, string> = {
 const CAPABILITY_LABELS: Record<string, string> = {
   'approval.bypass': 'dokumen tertentu (produksi, faktur pembelian, dll.) langsung diposting tanpa antrian persetujuan',
   'approval.decide': 'dapat memutuskan (setuju/tolak) permintaan persetujuan orang lain',
+  'approval.manage_rules': 'dapat mengelola aturan approval (tipe dokumen, nilai minimum, peran penyetuju)',
   'approval.view_all': 'dapat melihat seluruh antrian persetujuan',
   'doc.cancel': 'dapat membatalkan dokumen yang sudah diposting',
   'inventory.negative_stock': 'boleh membuat stok bernilai negatif',

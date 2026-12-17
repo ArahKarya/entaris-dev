@@ -86,7 +86,7 @@ async function fixture(tx: Tx) {
     data: { name: `IT-E5-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`, partyType: 'Supplier', isActive: true },
   });
   const requester = await createCapUser(tx, []);
-  const approver = await createCapUser(tx, ['approval.decide', 'approval.view_all']);
+  const approver = await createCapUser(tx, ['approval.decide', 'approval.view_all'], { perms: { approvals: 'edit' } });
   const expense = await createPurchaseLineAccount(tx);
   return { party, requester, approver, expense };
 }

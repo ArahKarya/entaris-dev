@@ -2,19 +2,25 @@
  * E7-R1: approve, reject and request-revision answer 409 when another decision got there first
  * (STALE_STATUS) or still holds the request (APPROVAL_BUSY); every other failure stays 400.
  * Resubmit of a request that moved on since the status check answers 409 STALE_STATUS.
+ * E7-R2: a decider refused by approvalAuthority answers 403; only the requester resubmits, and the
+ * resubmit stores the role the new amount needs.
  */
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
-const { decide, findUnique, applyResubmit } = vi.hoisted(() => {
+const { decide, findUnique, applyResubmit, snapshot } = vi.hoisted(() => {
   process.env.JWT_SECRET = 'unit-test-jwt-secret-value-0123456789';
-  return { decide: vi.fn(), findUnique: vi.fn(), applyResubmit: vi.fn() };
+  return { decide: vi.fn(), findUnique: vi.fn(), applyResubmit: vi.fn(), snapshot: vi.fn() };
 });
 // inventoryItem: the resubmit amount reads the units of the payload's items (Σ input kg, E6-R5).
 vi.mock('../../lib/prisma', () => ({ prisma: { approvalRequest: { findUnique }, inventoryItem: { findMany: async () => [{ id: 'in-1', unit: 'kg' }, { id: 'out-1', unit: 'kg' }] } } }));
 vi.mock('../../lib/logger', () => ({ logger: { info: vi.fn(), warn: vi.fn(), error: vi.fn() } }));
 vi.mock('../../services/permissionService', () => ({
-  hasCap: async (_role: string, cap: string) => cap === 'approval.decide',
+  hasCap: async (_role: string, cap: string) => cap === 'approval.decide' || cap === 'approval.view_all',
   can: async () => true,
+}));
+vi.mock('../../services/approvalAuthority', async (orig) => ({
+  ...(await orig<typeof import('../../services/approvalAuthority')>()),
+  snapshotRequiredRoleInTx: (...a: unknown[]) => snapshot(...a),
 }));
 vi.mock('../../services/approvalDecision', () => ({ decideApproval: (...a: unknown[]) => decide(...a) }));
 vi.mock('../../services/approvalResubmit', async (orig) => ({
@@ -33,7 +39,10 @@ const DECISIONS = [
   ['/requests/:id/request-revision', 'revise'],
 ] as const;
 
-beforeEach(() => vi.clearAllMocks());
+beforeEach(() => {
+  vi.clearAllMocks();
+  snapshot.mockResolvedValue('Direktur');
+});
 
 describe.each(DECISIONS)('POST %s', (path, action) => {
   it.each([
@@ -60,6 +69,12 @@ describe.each(DECISIONS)('POST %s', (path, action) => {
     decide.mockResolvedValue({ ok: false, error, code: 'PRODUCTION_COST_ADHOC_FORBIDDEN' });
     const res = await callRoute(approvalsRouter, 'post', path, { params: { id: 'req-1' }, ...actor });
     expect(res).toEqual({ status: 403, body: { error, code: 'PRODUCTION_COST_ADHOC_FORBIDDEN' } });
+  });
+
+  it.each(['APPROVAL_SELF_DECISION', 'APPROVAL_ROLE_REQUIRED', 'APPROVAL_NOT_PERMITTED'])('%s (approvalAuthority) → 403', async (code) => {
+    decide.mockResolvedValue({ ok: false, error: 'Pengajuan Anda sendiri harus diputus orang lain.', code });
+    const res = await callRoute(approvalsRouter, 'post', path, { params: { id: 'req-1' }, ...actor });
+    expect(res).toEqual({ status: 403, body: { error: 'Pengajuan Anda sendiri harus diputus orang lain.', code } });
   });
 
   it('a failure without a code stays 400', async () => {
@@ -90,7 +105,17 @@ describe('PUT /requests/:id/resubmit', () => {
       params: { id: 'req-1' }, body: { payload }, userId: 'staff', role: 'Staff',
     });
     expect(res).toEqual({ status: 200, body: row });
-    expect(applyResubmit).toHaveBeenCalledWith(expect.anything(), 'req-1', payload, 10);
+    expect(snapshot).toHaveBeenCalledWith(expect.anything(), 'ProductionRun', 10);
+    expect(applyResubmit).toHaveBeenCalledWith(expect.anything(), 'req-1', payload, 10, 'Direktur');
+  });
+
+  it('refuses someone else, even a holder of approval.view_all (E7-R2)', async () => {
+    findUnique.mockResolvedValue(request);
+    const res = await callRoute(approvalsRouter, 'put', '/requests/:id/resubmit', {
+      params: { id: 'req-1' }, body: { payload }, userId: 'supervisor', role: 'Supervisor',
+    });
+    expect(res).toEqual({ status: 403, body: { error: 'Bukan pengajuan Anda.' } });
+    expect(applyResubmit).not.toHaveBeenCalled();
   });
 
   it('any other failure stays 500', async () => {

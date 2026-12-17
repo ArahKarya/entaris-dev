@@ -291,7 +291,7 @@ d('purchase invoice service lines (E5-R10)', () => {
   it('a role without approval.bypass cannot queue or resubmit a service line without account', async () => {
     await inWorld(async (tx, w) => {
       const requester = await createCapUser(tx, []);
-      const approver = await createCapUser(tx, ['approval.decide', 'approval.view_all']);
+      const approver = await createCapUser(tx, ['approval.decide', 'approval.view_all'], { perms: { approvals: 'edit' } });
 
       const missing = await callRoute(purchaseRouter, 'post', '/', { body: serviceInvoice(w, null), ...requester });
       expect([missing.status, missing.body.code]).toEqual([400, PI_LINE_ACCOUNT_REQUIRED]);

@@ -1,0 +1,145 @@
+import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { readdirSync, readFileSync } from 'node:fs';
+import path from 'node:path';
+
+// E7-R2: who may decide an approval request (services/approvalAuthority.ts), with the role cache
+// mocked, plus the guard that every approvalRequest.create stores the required role.
+
+const perms = vi.hoisted(() => ({
+  roles: {} as Record<string, { superAdmin?: boolean; approvalsEdit?: boolean; decide?: boolean }>,
+}));
+vi.mock('../permissionService', () => ({
+  can: async (role: string, module: string, action: string) => {
+    const r = perms.roles[role];
+    return !!r && (!!r.superAdmin || (module === 'approvals' && action === 'edit' && !!r.approvalsEdit));
+  },
+  hasCap: async (role: string, cap: string) => {
+    const r = perms.roles[role];
+    return !!r && (!!r.superAdmin || (cap === 'approval.decide' && !!r.decide));
+  },
+  isSuperAdminRole: async (role: string) => !!perms.roles[role]?.superAdmin,
+}));
+
+import {
+  APPROVAL_NOT_PERMITTED, APPROVAL_ROLE_REQUIRED, APPROVAL_SELF_DECISION, assertCanDecide, snapshotRequiredRoleInTx,
+} from '../approvalAuthority';
+
+const users: Record<string, { id: string; role: string; isActive: boolean }> = {
+  admin: { id: 'admin', role: 'Admin', isActive: true },
+  director: { id: 'director', role: 'Direktur', isActive: true },
+  accountant: { id: 'accountant', role: 'Accountant', isActive: true },
+  noPerm: { id: 'noPerm', role: 'DecideOnly', isActive: true },
+  gone: { id: 'gone', role: 'Direktur', isActive: false },
+};
+const findFirst = vi.fn();
+const db = {
+  user: { findUnique: async ({ where }: { where: { id: string } }) => users[where.id] ?? null },
+  approvalRule: { findFirst },
+} as unknown as Parameters<typeof assertCanDecide>[0];
+
+const request = (over: Record<string, unknown> = {}) => ({
+  requestedBy: 'staff', documentType: 'PurchaseOrder', amount: null, requiredRole: null, ...over,
+}) as Parameters<typeof assertCanDecide>[1];
+
+async function refusal(p: Promise<unknown>): Promise<{ code?: string; status?: number; message?: string }> {
+  return p.then(() => ({}), (e) => e);
+}
+
+beforeEach(() => {
+  perms.roles = {
+    Admin: { superAdmin: true },
+    Direktur: { approvalsEdit: true, decide: true },
+    Accountant: { approvalsEdit: true, decide: true },
+    DecideOnly: { decide: true },
+  };
+  findFirst.mockReset();
+  findFirst.mockResolvedValue(null);
+});
+
+describe('assertCanDecide', () => {
+  it('refuses an actor without the approvals module edit right, without approval.decide, or inactive', async () => {
+    for (const actor of ['noPerm', 'gone', 'missing']) {
+      expect(await refusal(assertCanDecide(db, request(), actor)), actor).toMatchObject({ code: APPROVAL_NOT_PERMITTED, status: 403 });
+    }
+    perms.roles.Accountant = { approvalsEdit: true };
+    expect(await refusal(assertCanDecide(db, request(), 'accountant'))).toMatchObject({ code: APPROVAL_NOT_PERMITTED });
+  });
+
+  it('refuses the requester; a super-admin needs a reason of at least 10 characters', async () => {
+    expect(await refusal(assertCanDecide(db, request({ requestedBy: 'director' }), 'director', { reason: 'alasan yang panjang' })))
+      .toMatchObject({ code: APPROVAL_SELF_DECISION, status: 403, message: 'Pengajuan Anda sendiri harus diputus orang lain.' });
+    expect(await refusal(assertCanDecide(db, request({ requestedBy: 'admin' }), 'admin')))
+      .toMatchObject({ code: APPROVAL_SELF_DECISION, status: 403, message: 'Memutus pengajuan sendiri wajib disertai alasan minimal 10 karakter.' });
+    expect(await refusal(assertCanDecide(db, request({ requestedBy: 'admin' }), 'admin', { reason: '  123456789  ' })))
+      .toMatchObject({ code: APPROVAL_SELF_DECISION });
+    await expect(assertCanDecide(db, request({ requestedBy: 'admin' }), 'admin', { reason: ' Satu-satunya penyetuju ' }))
+      .resolves.toEqual({ selfDecisionReason: 'Satu-satunya penyetuju' });
+  });
+
+  it('enforces the snapshot role; a super-admin may always decide', async () => {
+    const req = request({ requiredRole: 'Direktur', amount: 80_000_000 });
+    expect(await refusal(assertCanDecide(db, req, 'accountant')))
+      .toMatchObject({ code: APPROVAL_ROLE_REQUIRED, status: 403, message: 'Pengajuan ini harus diputus oleh peran Direktur.' });
+    await expect(assertCanDecide(db, req, 'director')).resolves.toEqual({ selfDecisionReason: null });
+    await expect(assertCanDecide(db, req, 'admin')).resolves.toEqual({ selfDecisionReason: null });
+    // The snapshot wins: the active rule is not read.
+    expect(findFirst).not.toHaveBeenCalled();
+  });
+
+  it('looks the active rule up when the snapshot is NULL', async () => {
+    findFirst.mockResolvedValue({ requiredRole: 'Direktur' });
+    expect(await refusal(assertCanDecide(db, request({ amount: 80_000_000 }), 'accountant'))).toMatchObject({ code: APPROVAL_ROLE_REQUIRED });
+    expect(findFirst).toHaveBeenCalledWith(expect.objectContaining({
+      where: { documentType: 'PurchaseOrder', isActive: true, minAmount: { lte: 80_000_000 } },
+    }));
+    findFirst.mockResolvedValue(null);
+    await expect(assertCanDecide(db, request({ amount: 80_000_000 }), 'accountant')).resolves.toEqual({ selfDecisionReason: null });
+  });
+});
+
+describe('snapshotRequiredRoleInTx', () => {
+  it('takes the active rule with the highest minimum at or below the amount; no amount counts as 0', async () => {
+    findFirst.mockResolvedValue({ requiredRole: 'Direktur' });
+    expect(await snapshotRequiredRoleInTx(db, 'PurchaseInvoice', 111_000_000)).toBe('Direktur');
+    expect(findFirst).toHaveBeenLastCalledWith({
+      where: { documentType: 'PurchaseInvoice', isActive: true, minAmount: { lte: 111_000_000 } },
+      orderBy: [{ minAmount: 'desc' }, { createdAt: 'asc' }, { id: 'asc' }],
+      select: { requiredRole: true },
+    });
+    findFirst.mockResolvedValue(null);
+    expect(await snapshotRequiredRoleInTx(db, 'ai_tool:pay_record', undefined)).toBeNull();
+    expect(findFirst).toHaveBeenLastCalledWith(expect.objectContaining({ where: expect.objectContaining({ minAmount: { lte: 0 } }) }));
+  });
+});
+
+// Guard: every approvalRequest.create outside tests stores requiredRole from snapshotRequiredRoleInTx,
+// so no request skips the role its rule asks for. A new creator fails here until it does.
+const SRC = path.resolve(__dirname, '..', '..');
+const CREATORS = [
+  'mcp/queue.ts', 'routes/approvals.ts', 'services/approvalEditRequests.ts', 'services/approvalGate.ts', 'services/purchaseOrderSubmit.ts',
+];
+
+function sourceFiles(dir: string): string[] {
+  return readdirSync(dir, { withFileTypes: true }).flatMap((e) => {
+    const full = path.join(dir, e.name);
+    if (e.isDirectory()) return e.name === '__tests__' ? [] : sourceFiles(full);
+    return /\.ts$/.test(e.name) && !/\.test\.ts$/.test(e.name) ? [full] : [];
+  });
+}
+
+describe('approvalRequest.create guard', () => {
+  it('every creator sets requiredRole through snapshotRequiredRoleInTx', () => {
+    const found: string[] = [];
+    for (const file of sourceFiles(SRC)) {
+      const text = readFileSync(file, 'utf8');
+      const rel = path.relative(SRC, file).split(path.sep).join('/');
+      for (const m of text.matchAll(/approvalRequest\s*\.\s*create\s*\(/g)) {
+        found.push(rel);
+        // The data block of this create (up to the next blank line or create) names the snapshot.
+        const block = text.slice(m.index, m.index + 800);
+        expect(block, `${rel}: approvalRequest.create without requiredRole`).toMatch(/requiredRole:\s*await snapshotRequiredRoleInTx\(/);
+      }
+    }
+    expect(found.sort()).toEqual([...CREATORS].sort());
+  });
+});

@@ -11,7 +11,8 @@
  *   output went out since from no stock before, so with the capability the value true-up refuses
  *   it too: TRUE_UP_UNEXPLAINED, until PR-6.6);
  * - production run resubmit with the bypass: 403 and the request stays in NeedsRevision without the
- *   capability, Pending with it.
+ *   capability, Pending with it. Only the requester resubmits (E7-R2): a supervisor holding
+ *   approval.view_all and the capability is refused on someone else's request.
  *
  * Fixtures are created here (fiscal year 2193, own warehouse, items and supplier). Route handlers
  * run through the route harness; everything runs in a rollback transaction.
@@ -247,17 +248,19 @@ d('production run resubmit with the negative-stock bypass', () => {
       const supervisor = await createCapUser(tx, ['approval.view_all', 'inventory.negative_stock']);
       const input = await stockItem(tx, warehouseId, 0, 0);
       const output = await stockItem(tx, warehouseId, 0, 0);
-      const req = await tx.approvalRequest.create({
+      const holder = await createCapUser(tx, ['inventory.negative_stock']);
+      const sentBack = (requestedBy: string) => tx.approvalRequest.create({
         data: {
           documentType: 'ProductionRun',
           status: 'NeedsRevision',
           amount: 999,
           payload: { old: true },
-          requestedBy: staff.userId,
+          requestedBy,
           rejectedBy: approver.userId,
           decidedAt: new Date(`${Y}-03-11T03:00:00Z`),
         },
       });
+      const req = await sentBack(staff.userId);
       const payload = {
         date: `${Y}-03-12`,
         warehouseId,
@@ -266,8 +269,8 @@ d('production run resubmit with the negative-stock bypass', () => {
         allowNegativeStock: true,
         negativeStockReason: REASON,
       };
-      const resubmit = (who: Actor) => callRoute(approvalsRouter, 'put', '/requests/:id/resubmit', {
-        params: { id: req.id }, body: { payload }, userId: who.userId, role: who.role,
+      const resubmit = (who: Actor, id = req.id) => callRoute(approvalsRouter, 'put', '/requests/:id/resubmit', {
+        params: { id }, body: { payload }, userId: who.userId, role: who.role,
       });
 
       expectForbidden(await resubmit(staff));
@@ -276,9 +279,13 @@ d('production run resubmit with the negative-stock bypass', () => {
       expect(kept.payload).toEqual({ old: true });
       expect(Number(kept.amount)).toBe(999);
 
-      const ok = await resubmit(supervisor);
+      expect(await resubmit(supervisor)).toEqual({ status: 403, body: { error: 'Bukan pengajuan Anda.' } });
+      expect((await tx.approvalRequest.findUniqueOrThrow({ where: { id: req.id } })).status).toBe('NeedsRevision');
+
+      const own = await sentBack(holder.userId);
+      const ok = await resubmit(holder, own.id);
       expect(ok.status, JSON.stringify(ok.body)).toBe(200);
-      const row = await tx.approvalRequest.findUniqueOrThrow({ where: { id: req.id } });
+      const row = await tx.approvalRequest.findUniqueOrThrow({ where: { id: own.id } });
       expect(row.status).toBe('Pending');
       expect(row.payload).toEqual(payload);
     });

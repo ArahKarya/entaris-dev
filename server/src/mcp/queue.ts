@@ -7,6 +7,7 @@ import { prisma } from '../lib/prisma';
 import { logger } from '../lib/logger';
 import { getTool } from '../ai/registry';
 import { approvalsLink } from '../services/approvalGate';
+import { snapshotRequiredRoleInTx } from '../services/approvalAuthority';
 import { notifyAdmins } from '../services/notificationService';
 import { redactSecrets } from '../utils/redact';
 import { callHandler, type HandlerResult } from './execute';
@@ -74,13 +75,15 @@ export async function queueToolCall(input: QueueInput): Promise<{ approvalId: st
     ...(input.idempotencyKey ? { idempotencyKey: input.idempotencyKey } : {}),
   };
   const amount = numericAmount(input.args);
+  const documentType = `${AI_TOOL_DOC_PREFIX}${input.tool.name}`;
   const req = await prisma.approvalRequest.create({
     data: {
-      documentType: `${AI_TOOL_DOC_PREFIX}${input.tool.name}`,
+      documentType,
       amount,
       payload: payload as unknown as Prisma.InputJsonValue,
       status: 'Pending',
       requestedBy: input.actor.id,
+      requiredRole: await snapshotRequiredRoleInTx(prisma, documentType, amount),
       notes: confirm || null,
     },
   });

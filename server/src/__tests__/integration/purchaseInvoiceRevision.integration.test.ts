@@ -32,6 +32,7 @@ import { assertLedgerInvariant } from '../helpers/ledgerInvariant';
 import { seedStock } from '../helpers/inventoryFixture';
 import { bookOf, glBalance } from '../helpers/salesFlowFixture';
 import { createFiscalYear } from '../helpers/periodFixture';
+import { createCapUser } from '../helpers/rbacFixture';
 import {
   assertApClean, createPurchaseLineAccount, createPurchaseFlowWorld, invoicePayload, invoiceReceipt, journalLinesByRole, piServiceLine,
   receiveGoods, type InvoiceLineInput, type PurchaseFlowWorld,
@@ -441,12 +442,14 @@ d('queued price revisions post at the previewed total (owner decision #14)', () 
     const q = await queueEditApproval(appPrisma, { documentType: 'PurchaseInvoiceRevisePrice', targetId: pi.id, body, rawBody: body, userId: w.userId });
     expect(q.ok).toBe(true);
     const request = await tx.approvalRequest.findFirstOrThrow({ where: { documentType: 'PurchaseInvoiceRevisePrice', documentId: pi.id, status: 'Pending' } });
-    return { pi, line: line!, request };
+    // Someone other than the requester decides (E7-R2).
+    const decider = await createCapUser(tx, ['approval.decide'], { perms: { approvals: 'edit' } });
+    return { pi, line: line!, request, decider };
   }
 
   it('the queue stores previewTotalDelta and writes nothing; approve posts at that total', async () => {
     await inWorld(async (tx, w) => {
-      const { pi, request } = await queued(tx, w);
+      const { pi, request, decider } = await queued(tx, w);
       expect((request.payload as Record<string, unknown>).previewTotalDelta).toBe(500_000);
       // The approver sees the recomputed terms per line, not rate x qty (previewLines).
       expect((request.payload as Record<string, unknown>).previewLines).toEqual([expect.objectContaining({
@@ -457,7 +460,7 @@ d('queued price revisions post at the previewed total (owner decision #14)', () 
       expect(await revisionRows(tx, pi.id)).toEqual([]);
       expect(await tx.journalEntry.count({ where: { entryNumber: { startsWith: `JV-${pi.invoiceNumber}-REV-` } } })).toBe(0);
 
-      const decided = await decideApproval({ requestId: request.id, action: 'approve', actorUserId: w.userId });
+      const decided = await decideApproval({ requestId: request.id, action: 'approve', actorUserId: decider.userId });
       expect(decided).toMatchObject({ ok: true, status: 'Approved' });
       const [rev] = await tx.purchaseInvoiceRevision.findMany({ where: { purchaseInvoiceId: pi.id } });
       expect([rev!.seq, money(rev!.totalDelta.toString())]).toEqual([1, '500000.00']);
@@ -467,10 +470,10 @@ d('queued price revisions post at the previewed total (owner decision #14)', () 
 
   it('the invoice revised meanwhile: approve is REVISION_PREVIEW_CHANGED and the request stays Pending', async () => {
     await inWorld(async (tx, w) => {
-      const { pi, line, request } = await queued(tx, w);
+      const { pi, line, request, decider } = await queued(tx, w);
       await revise(tx, w, pi.id, [{ itemId: line.id, newRate: 6_200 }]);
 
-      const decided = await decideApproval({ requestId: request.id, action: 'approve', actorUserId: w.userId });
+      const decided = await decideApproval({ requestId: request.id, action: 'approve', actorUserId: decider.userId });
       expect(decided).toMatchObject({ ok: false, code: REVISION_PREVIEW_CHANGED });
       expect((await tx.approvalRequest.findUniqueOrThrow({ where: { id: request.id } })).status).toBe('Pending');
       expect(await tx.purchaseInvoiceRevision.count({ where: { purchaseInvoiceId: pi.id } })).toBe(1);
@@ -479,11 +482,11 @@ d('queued price revisions post at the previewed total (owner decision #14)', () 
 
   it('a request queued before the preview existed is REVISION_PREVIEW_MISSING (send again)', async () => {
     await inWorld(async (tx, w) => {
-      const { pi, request } = await queued(tx, w);
+      const { pi, request, decider } = await queued(tx, w);
       const { previewTotalDelta: _dropped, ...oldPayload } = request.payload as Record<string, unknown>;
       await tx.approvalRequest.update({ where: { id: request.id }, data: { payload: oldPayload as never } });
 
-      const decided = await decideApproval({ requestId: request.id, action: 'approve', actorUserId: w.userId });
+      const decided = await decideApproval({ requestId: request.id, action: 'approve', actorUserId: decider.userId });
       expect(decided).toMatchObject({ ok: false, code: REVISION_PREVIEW_MISSING });
       expect(await tx.purchaseInvoiceRevision.count({ where: { purchaseInvoiceId: pi.id } })).toBe(0);
     });

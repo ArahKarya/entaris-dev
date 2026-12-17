@@ -229,7 +229,7 @@ d('purchase invoice hard match rules (E5-R11)', () => {
   it('a role without approval.bypass cannot queue or resubmit a PI above the STT', async () => {
     await inWorld(async (tx, w) => {
       const requester = await createCapUser(tx, []);
-      const approver = await createCapUser(tx, ['approval.decide', 'approval.view_all']);
+      const approver = await createCapUser(tx, ['approval.decide', 'approval.view_all'], { perms: { approvals: 'edit' } });
       const stt = await receive10t(tx, w);
       const line = stt.lines[0];
       const body = (qty: number) => invoicePayload(w, { day: day('03-05'), lines: [{ goodsReceiptItemId: line.id, qty, rate: 5_000 }] });

@@ -199,7 +199,9 @@ d('purchase return routes (E5-R15, PR-7.12c)', () => {
       expect(await tx.purchaseReturn.count({ where: { purchaseInvoiceId: pi.id } })).toBe(0);
       expect((await bookOf(tx, w.item.id)).stock).toBe('1000.000');
 
-      const decided = await decideApproval({ requestId: queued.body.request.id, action: 'approve', actorUserId: w.userId });
+      // A decider of its own: the request's role check reads the roles table (E7-R2).
+      const decider = await createCapUser(tx, ['approval.decide'], { perms: { approvals: 'edit' } });
+      const decided = await decideApproval({ requestId: queued.body.request.id, action: 'approve', actorUserId: decider.userId });
       expect(decided).toMatchObject({ ok: true, status: 'Approved', documentType: 'PurchaseReturn' });
       const ret = await tx.purchaseReturn.findFirstOrThrow({ where: { purchaseInvoiceId: pi.id } });
       expect([ret.createdBy, decided.docNumber]).toEqual([requester.userId, ret.returnNumber]);

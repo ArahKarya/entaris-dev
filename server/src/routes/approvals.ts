@@ -17,13 +17,23 @@ import { STALE_STATUS } from '../utils/cancelClaim';
 import { BusinessError } from '../utils/errors';
 import { approvalMatchView } from '../services/purchaseInvoiceMatch';
 import { receiptLineBillingView } from '../services/purchaseBilling';
+import { APPROVAL_NOT_PERMITTED, APPROVAL_ROLE_REQUIRED, APPROVAL_SELF_DECISION, snapshotRequiredRoleInTx } from '../services/approvalAuthority';
+import { CreateApprovalRuleSchema, UpdateApprovalRuleSchema } from '../utils/approvalRuleSchemas';
 
 const router = Router();
 
-// Approval rules (each route requires the approval.decide capability)
+// Approval rules: managing them is its own capability, approval.manage_rules (E7-R2, owner decision
+// #26: Admin only by default, no backfill). Deciding stays approval.decide.
+
+/** 400 when `requiredRole` is not the key of an existing role; null when it is. */
+async function unknownRoleError(requiredRole: string | undefined): Promise<string | null> {
+  if (requiredRole === undefined) return null;
+  const role = await prisma.role.findUnique({ where: { key: requiredRole }, select: { key: true } });
+  return role ? null : `Peran ${requiredRole} tidak ditemukan.`;
+}
 
 // GET /rules — list all approval rules
-router.get('/rules', requireCap('approval.decide'), async (_req, res) => {
+router.get('/rules', requireCap('approval.manage_rules'), async (_req, res) => {
   try {
     const rules = await prisma.approvalRule.findMany({
       orderBy: [{ documentType: 'asc' }, { minAmount: 'asc' }],
@@ -36,12 +46,13 @@ router.get('/rules', requireCap('approval.decide'), async (_req, res) => {
 });
 
 // POST /rules — create approval rule
-router.post('/rules', requireCap('approval.decide'), async (req, res) => {
+router.post('/rules', requireCap('approval.manage_rules'), async (req, res) => {
   try {
-    const { documentType, minAmount, requiredRole } = req.body;
-    const rule = await prisma.approvalRule.create({
-      data: { documentType, minAmount: Number(minAmount), requiredRole },
-    });
+    const parsed = CreateApprovalRuleSchema.safeParse(req.body);
+    if (!parsed.success) return res.status(400).json({ error: parsed.error.issues[0]?.message ?? 'Input tidak valid.' });
+    const roleError = await unknownRoleError(parsed.data.requiredRole);
+    if (roleError) return res.status(400).json({ error: roleError });
+    const rule = await prisma.approvalRule.create({ data: parsed.data });
     res.status(201).json(rule);
   } catch (error) {
     logger.error(error, 'POST /approvals/rules error');
@@ -49,14 +60,16 @@ router.post('/rules', requireCap('approval.decide'), async (req, res) => {
   }
 });
 
-// PUT /rules/:id — update rule
-router.put('/rules/:id', requireCap('approval.decide'), async (req, res) => {
+// PUT /rules/:id — update rule (only the fields sent)
+router.put('/rules/:id', requireCap('approval.manage_rules'), async (req, res) => {
   try {
-    const { documentType, minAmount, requiredRole, isActive } = req.body;
-    const rule = await prisma.approvalRule.update({
-      where: { id: req.params.id as string },
-      data: { documentType, minAmount: Number(minAmount), requiredRole, isActive },
-    });
+    const parsed = UpdateApprovalRuleSchema.safeParse(req.body);
+    if (!parsed.success) return res.status(400).json({ error: parsed.error.issues[0]?.message ?? 'Input tidak valid.' });
+    const roleError = await unknownRoleError(parsed.data.requiredRole);
+    if (roleError) return res.status(400).json({ error: roleError });
+    const existing = await prisma.approvalRule.findUnique({ where: { id: req.params.id as string }, select: { id: true } });
+    if (!existing) return res.status(404).json({ error: 'Aturan approval tidak ditemukan.' });
+    const rule = await prisma.approvalRule.update({ where: { id: existing.id }, data: parsed.data });
     res.json(rule);
   } catch (error) {
     logger.error(error, 'PUT /approvals/rules error');
@@ -65,7 +78,7 @@ router.put('/rules/:id', requireCap('approval.decide'), async (req, res) => {
 });
 
 // DELETE /rules/:id
-router.delete('/rules/:id', requireCap('approval.decide'), async (req, res) => {
+router.delete('/rules/:id', requireCap('approval.manage_rules'), async (req, res) => {
   try {
     await prisma.approvalRule.delete({ where: { id: req.params.id as string } });
     res.json({ success: true });
@@ -296,6 +309,7 @@ router.post('/requests', async (req: AuthRequest, res) => {
         documentNumber,
         amount: Number(amount),
         requestedBy: req.user!.userId,
+        requiredRole: await snapshotRequiredRoleInTx(prisma, documentType, Number(amount)),
       },
     });
 
@@ -307,12 +321,17 @@ router.post('/requests', async (req: AuthRequest, res) => {
 });
 
 // HTTP status of a failed decision: 409 when another decision got there first (STALE_STATUS) or
-// still holds the request (APPROVAL_BUSY); 403 when the approver lacks a right the document needs
-// (an ad-hoc production cost line, PRODUCTION_COST_ADHOC_FORBIDDEN; a manual production HPP or typed
-// output price, PRODUCTION_HPP_OVERRIDE_FORBIDDEN); every other failure,
+// still holds the request (APPROVAL_BUSY); 403 when the approver may not decide this request
+// (services/approvalAuthority.ts: own request, other required role, no approvals right) or lacks a
+// right the document needs (an ad-hoc production cost line, PRODUCTION_COST_ADHOC_FORBIDDEN; a manual
+// production HPP or typed output price, PRODUCTION_HPP_OVERRIDE_FORBIDDEN); every other failure,
 // PERIOD_LOCKED included, stays 400.
+const FORBIDDEN_DECISION_CODES: ReadonlySet<string> = new Set([
+  APPROVAL_NOT_PERMITTED, APPROVAL_SELF_DECISION, APPROVAL_ROLE_REQUIRED,
+  PRODUCTION_COST_ADHOC_FORBIDDEN, PRODUCTION_HPP_OVERRIDE_FORBIDDEN,
+]);
 function decisionStatus(code: string | undefined): 400 | 403 | 409 {
-  if (code === PRODUCTION_COST_ADHOC_FORBIDDEN || code === PRODUCTION_HPP_OVERRIDE_FORBIDDEN) return 403;
+  if (code && FORBIDDEN_DECISION_CODES.has(code)) return 403;
   return code === STALE_STATUS || code === APPROVAL_BUSY ? 409 : 400;
 }
 
@@ -356,13 +375,14 @@ router.post('/requests/:id/request-revision', requireCap('approval.decide'), asy
 });
 
 // PUT /requests/:id/resubmit — staff perbaiki payload & ajukan ulang.
-// Hanya pemilik pengajuan + status NeedsRevision. Status → Pending (lewat gate
-// lagi). Dokumen TETAP dibuat saat approve, bukan di sini.
+// Hanya pemilik pengajuan + status NeedsRevision (E7-R2: approval.view_all no longer lets someone
+// else resubmit). Status → Pending (lewat gate lagi). Dokumen TETAP dibuat saat approve, bukan di
+// sini. The new amount takes the required role again (approvalAuthority snapshot).
 router.put('/requests/:id/resubmit', async (req: AuthRequest, res) => {
   try {
     const request = await prisma.approvalRequest.findUnique({ where: { id: req.params.id as string } });
     if (!request) return res.status(404).json({ error: 'Request tidak ditemukan.' });
-    if (request.requestedBy !== req.user!.userId && !(await hasCap(req.user!.role, 'approval.view_all'))) {
+    if (request.requestedBy !== req.user!.userId) {
       return res.status(403).json({ error: 'Bukan pengajuan Anda.' });
     }
     if (request.status !== 'NeedsRevision') {
@@ -383,7 +403,8 @@ router.put('/requests/:id/resubmit', async (req: AuthRequest, res) => {
     const costError = await productionRunResubmitCostError(prisma, request.documentType, rawPayload, req.user!.userId);
     if (costError) return res.status(costError.status).json({ error: costError.message, code: costError.code });
 
-    const updated = await applyResubmit(prisma, request.id, rawPayload, priced.amount);
+    const requiredRole = await snapshotRequiredRoleInTx(prisma, request.documentType, priced.amount);
+    const updated = await applyResubmit(prisma, request.id, rawPayload, priced.amount, requiredRole);
     logger.info({ requestId: request.id, by: req.user!.userId }, 'Approval resubmitted');
     res.json(updated);
   } catch (error) {

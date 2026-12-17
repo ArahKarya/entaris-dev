@@ -7,6 +7,7 @@ import { logger } from '../lib/logger';
 import { notifyUsers } from '../services/notificationService';
 import { executeApprovedToolCall, type QueuedToolPayload } from './queue';
 import { explainExecutionError } from './idShape';
+import { approvalSnapshotWhere } from '../services/approvalClaim';
 
 export interface AiToolApprovalOutcome {
   ok: boolean;
@@ -23,9 +24,10 @@ export async function approveQueuedToolCall(
   deciderUserId: string,
   note: string,
 ): Promise<AiToolApprovalOutcome> {
-  // Klaim: Pending → Executing (tak bisa dobel-eksekusi walau dua approver menekan bersamaan).
+  // Klaim: Pending → Executing (tak bisa dobel-eksekusi walau dua approver menekan bersamaan), hanya
+  // selama nominal, peran dan payload masih yang diperiksa assertCanDecide.
   const claimed = await prisma.approvalRequest.updateMany({
-    where: { id: request.id, status: 'Pending' },
+    where: approvalSnapshotWhere(request, 'Pending'),
     data: { status: 'Executing' },
   });
   if (claimed.count === 0) return { ok: false, error: 'Pengajuan sudah diproses.' };

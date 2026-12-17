@@ -164,12 +164,16 @@ export async function productionRunResubmitCostError(
 // Conditional on NeedsRevision: a request that moved on since the route read it (resubmitted twice
 // at once, or decided) gets STALE_STATUS instead of being overwritten. The row is read back after
 // the update because the route answers with it and the audit trail takes its id from that answer.
-export async function applyResubmit(db: Db, requestId: string, rawPayload: Prisma.InputJsonValue, amount: number): Promise<ApprovalRequest> {
+// `requiredRole` is the role the new amount needs (approvalAuthority.snapshotRequiredRoleInTx).
+export async function applyResubmit(
+  db: Db, requestId: string, rawPayload: Prisma.InputJsonValue, amount: number, requiredRole: string | null,
+): Promise<ApprovalRequest> {
   const res = await db.approvalRequest.updateMany({
     where: { id: requestId, status: 'NeedsRevision' },
     data: {
       payload: rawPayload,
       amount,
+      requiredRole,
       status: 'Pending',
       rejectedBy: null,
       decidedAt: null,

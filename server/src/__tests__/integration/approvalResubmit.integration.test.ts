@@ -1,13 +1,12 @@
 /**
  * Integration test: PUT /approvals/requests/:id/resubmit after the handler moved to
  * services/approvalResubmit.ts (PR-3.0, pure refactor). It pins the route's answers as they were:
- * - unknown request 404; someone else's request without approval.view_all 403;
+ * - unknown request 404; someone else's request 403, also for a holder of approval.view_all (E7-R2);
  * - only NeedsRevision can be resubmitted; a missing payload, an unsupported document type and an
  *   invalid payload are 400 with the old messages, and leave the request untouched;
  * - a purchase invoice goes back to Pending with the raw payload stored and amount = the invoice
  *   grand total (PR-3.5; it was biayaLain alone before); a production run with amount = the input
- *   in kg (PR-6.10a: 2 Ton + 500 Kg + 40 Pcs -> 2.500), also when resubmitted by a holder of
- *   approval.view_all; a per-kg cost with no kg input is refused PRODUCTION_BASIS_NO_MASS.
+ *   in kg (PR-6.10a: 2 Ton + 500 Kg + 40 Pcs -> 2.500); a per-kg cost with no kg input is refused PRODUCTION_BASIS_NO_MASS.
  *
  * No fiscal year: resubmit checks no period. Route handlers run through the route harness;
  * everything runs in a rollback transaction.
@@ -208,7 +207,7 @@ d('PUT /approvals/requests/:id/resubmit', () => {
     });
   });
 
-  it('lets a holder of approval.view_all resubmit a production run; amount = the input in kg', async () => {
+  it('resubmits a production run only by its requester, not a holder of approval.view_all; amount = the input in kg', async () => {
     await inRollback(async (tx) => {
       const owner = await createCapUser(tx, []);
       const approver = await createCapUser(tx, ['approval.decide']);
@@ -216,7 +215,11 @@ d('PUT /approvals/requests/:id/resubmit', () => {
       const req = await request(tx, owner, approver, { documentType: 'ProductionRun' });
       const items = await prodItems(tx);
 
-      const r = await resubmit(req.id, supervisor, { payload: prodPayload(items) });
+      const refused = await resubmit(req.id, supervisor, { payload: prodPayload(items) });
+      expect(refused).toMatchObject({ status: 403, body: { error: 'Bukan pengajuan Anda.' } });
+      await expectUntouched(tx, req.id);
+
+      const r = await resubmit(req.id, owner, { payload: prodPayload(items) });
       expect(r.status).toBe(200);
 
       const row = await tx.approvalRequest.findUniqueOrThrow({ where: { id: req.id } });

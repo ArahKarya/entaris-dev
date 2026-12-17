@@ -1,15 +1,17 @@
 // Core of scripts/repair/e5-pi-approval-amount.ts: purchase invoice approval requests still in the
 // queue (Pending / NeedsRevision) whose stored amount is not the invoice grand total. Before E5-R1
 // the queue amount subtracted the header potongan a second time, and a resubmit stored biayaLain
-// alone. Only `amount` is ever written (a display value: approve recomputes the invoice from the
-// payload), never the payload, the status or a journal. Each corrected request also gets one
-// audit row (via 'repair') naming the accountant who approved the run, in the same transaction.
+// alone. Only `amount` and the `required_role` that follows from it (approvalAuthority) are ever
+// written (approve recomputes the invoice from the payload), never the payload, the status or a
+// journal. Each corrected request also gets one audit row (via 'repair') naming the accountant who
+// approved the run, in the same transaction.
 
 import Decimal from 'decimal.js';
 import type { Prisma } from '@prisma/client';
 import type { prisma } from '../lib/prisma';
 import { CreatePurchaseInvoiceBaseSchema } from '../utils/schemas';
 import { computePurchaseInvoiceTotals, headerPotonganMismatch } from './purchaseInvoiceCalc';
+import { snapshotRequiredRoleInTx } from './approvalAuthority';
 
 type Db = Prisma.TransactionClient | typeof prisma;
 
@@ -96,11 +98,13 @@ export interface PiApprovalAmountApplyResult {
 }
 
 /**
- * Writes the `fix` rows of `plan`: only `amount`, and only while the request still has the status
- * and amount the plan saw. `approvedBy` (the accountant who approved the run) is required and is
- * recorded on one audit row per corrected request (old and new amount), so the approval survives
- * in the database even if the CSV report is lost. The audit row's user is the requester, since a
- * script has no user of its own; `via: 'repair'` and viaMeta mark it as written by this script.
+ * Writes the `fix` rows of `plan`: `amount`, and the required role the corrected amount needs (so a
+ * request does not keep the role its wrong amount matched), only while the request still has the
+ * status, amount and required role this run saw. `approvedBy` (the accountant who approved the
+ * run) is required and is recorded on one audit row per corrected request (old and new amount and
+ * role), so the approval survives in the database even if the CSV report is lost. The audit row's
+ * user is the requester, since a script has no user of its own; `via: 'repair'` and viaMeta mark
+ * it as written by this script.
  */
 export async function applyPiApprovalAmountFixes(
   db: Db,
@@ -113,11 +117,15 @@ export async function applyPiApprovalAmountFixes(
   const skipped: string[] = [];
   for (const row of plan) {
     if (row.action !== 'fix' || row.computedAmount === null) continue;
-    const { count } = await db.approvalRequest.updateMany({
-      where: { id: row.requestId, status: row.status, amount: row.storedAmount },
-      data: { amount: row.computedAmount },
-    });
-    if (count !== 1) {
+    const current = await db.approvalRequest.findUnique({ where: { id: row.requestId }, select: { requiredRole: true } });
+    const requiredRole = await snapshotRequiredRoleInTx(db, 'PurchaseInvoice', row.computedAmount);
+    const { count } = current
+      ? await db.approvalRequest.updateMany({
+        where: { id: row.requestId, status: row.status, amount: row.storedAmount, requiredRole: current.requiredRole },
+        data: { amount: row.computedAmount, requiredRole },
+      })
+      : { count: 0 };
+    if (!current || count !== 1) {
       skipped.push(row.requestId);
       continue;
     }
@@ -127,8 +135,8 @@ export async function applyPiApprovalAmountFixes(
         action: PI_APPROVAL_AMOUNT_AUDIT_ACTION,
         entityType: 'ApprovalRequest',
         entityId: row.requestId,
-        oldValues: { amount: row.storedAmount },
-        newValues: { amount: row.computedAmount, approvedBy: name },
+        oldValues: { amount: row.storedAmount, requiredRole: current.requiredRole },
+        newValues: { amount: row.computedAmount, requiredRole, approvedBy: name },
         via: 'repair',
         viaMeta: { script: PI_APPROVAL_AMOUNT_AUDIT_ACTION, approvedBy: name },
       },

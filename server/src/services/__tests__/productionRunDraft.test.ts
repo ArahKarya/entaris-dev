@@ -47,6 +47,8 @@ function makeTx(initial: Record<string, any> = {}) {
       ].filter((r) => where.OR.some((p: any) => p.itemId === r.itemId && p.warehouseId === r.warehouseId))),
     },
     approvalRequest: { create: vi.fn().mockResolvedValue({ id: 'req-1' }) },
+    // No active ProductionRun rule: queueApproval snapshots requiredRole null.
+    approvalRule: { findFirst: vi.fn().mockResolvedValue(null) },
     productionRunDraft: {
       create: vi.fn(async ({ data }: any) => { const d = { id: 'd1', ...data }; drafts.set('d1', d); return d; }),
       findUnique: vi.fn(async ({ where }: any) => drafts.get(where.id) ?? null),
@@ -143,7 +145,7 @@ describe('posting', () => {
     expect(request.id).toBe('req-1');
     expect(amount).toBe(1000);
     expect(tx.approvalRequest.create.mock.calls[0][0].data).toMatchObject({
-      documentType: 'ProductionRun', documentNumber: 'Data Produksi DPR-202610-0001', requestedBy: 'u1',
+      documentType: 'ProductionRun', documentNumber: 'Data Produksi DPR-202610-0001', requestedBy: 'u1', requiredRole: null,
     });
     expect(tx.drafts.get('d1')).toMatchObject({ status: 'PendingApproval', approvalRequestId: 'req-1' });
     expect(submitRun).not.toHaveBeenCalled();
