@@ -119,13 +119,18 @@ export type CancelRoute =
   | { kind: 'redirect'; path: string; label: string; message: string };
 
 export function cancelRoute(row: Pick<CashLedgerRow, 'source' | 'kind'>): CancelRoute {
-  // A deposit refund is cancelled with its deposit, in the deposit module (the server refuses it here).
+  // A deposit and its refund Payments are cancelled in the deposit module (the server refuses them here);
+  // a refund from the deposit's refund list.
   if (row.kind === 'VendorDeposit' || row.kind === 'VendorDepositRefund') {
     return {
       kind: 'redirect',
       path: '/vendor-deposits',
       label: i18n.t('finance:cashLedger.cancel.vendorDepositLabel'),
-      message: i18n.t('finance:cashLedger.cancel.vendorDepositMessage'),
+      message: i18n.t(
+        row.kind === 'VendorDepositRefund'
+          ? 'finance:cashLedger.cancel.vendorDepositRefundMessage'
+          : 'finance:cashLedger.cancel.vendorDepositMessage',
+      ),
     };
   }
   if (row.kind === 'CustomerDeposit' || row.kind === 'CustomerDepositRefund') {
@@ -133,7 +138,11 @@ export function cancelRoute(row: Pick<CashLedgerRow, 'source' | 'kind'>): Cancel
       kind: 'redirect',
       path: '/customer-deposits',
       label: i18n.t('finance:cashLedger.cancel.customerDepositLabel'),
-      message: i18n.t('finance:cashLedger.cancel.customerDepositMessage'),
+      message: i18n.t(
+        row.kind === 'CustomerDepositRefund'
+          ? 'finance:cashLedger.cancel.customerDepositRefundMessage'
+          : 'finance:cashLedger.cancel.customerDepositMessage',
+      ),
     };
   }
   if (row.source === 'journal') {
