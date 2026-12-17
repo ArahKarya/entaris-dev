@@ -93,6 +93,14 @@ describe('callHandler', () => {
     expect(claims).toMatchObject({ userId: 'u1', role: 'Accountant', via: 'mcp', mcpToken: 'aira-dev', mcpChannel: 'whatsapp', mcpTool: 'party_create' });
     expect(claims.exp - claims.iat).toBeLessThanOrEqual(120);
     expect(JSON.parse(init.body)).toEqual({ name: 'PT A', partyType: 'Customer' });
+    expect(init.headers['idempotency-key']).toBeUndefined();
+  });
+
+  it('an approved request runs under Idempotency-Key approval:<id> (E7-R4)', async () => {
+    const fetchMock = vi.fn().mockResolvedValue(new Response(JSON.stringify({ id: 'p1' }), { status: 201, headers: { 'content-type': 'application/json' } }));
+    vi.stubGlobal('fetch', fetchMock);
+    await callHandler({ tool: getTool('party_create')!, args: { name: 'PT A', partyType: 'Customer' }, actor: { id: 'u1', role: 'Accountant' }, tokenName: 't', approvalId: 'apr-7' });
+    expect(fetchMock.mock.calls[0][1].headers['idempotency-key']).toBe('approval:apr-7');
   });
 
   it('classifies non-JSON responses without dumping bytes', async () => {

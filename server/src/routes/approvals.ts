@@ -19,6 +19,8 @@ import { approvalMatchView } from '../services/purchaseInvoiceMatch';
 import { receiptLineBillingView } from '../services/purchaseBilling';
 import { APPROVAL_NOT_PERMITTED, APPROVAL_ROLE_REQUIRED, APPROVAL_SELF_DECISION, snapshotRequiredRoleInTx } from '../services/approvalAuthority';
 import { CreateApprovalRuleSchema, UpdateApprovalRuleSchema } from '../utils/approvalRuleSchemas';
+import { z } from 'zod';
+import { AIRA_NEEDS_CHECK, RESOLVE_CHECK_OUTCOMES, resolveNeedsCheck } from '../mcp/needsCheck';
 
 const router = Router();
 
@@ -320,8 +322,9 @@ router.post('/requests', async (req: AuthRequest, res) => {
   }
 });
 
-// HTTP status of a failed decision: 409 when another decision got there first (STALE_STATUS) or
-// still holds the request (APPROVAL_BUSY); 403 when the approver may not decide this request
+// HTTP status of a failed decision: 409 when another decision got there first (STALE_STATUS),
+// still holds the request (APPROVAL_BUSY) or an AIRA execution ended uncertain and the request now
+// waits as NeedsCheck (AIRA_NEEDS_CHECK); 403 when the approver may not decide this request
 // (services/approvalAuthority.ts: own request, other required role, no approvals right) or lacks a
 // right the document needs (an ad-hoc production cost line, PRODUCTION_COST_ADHOC_FORBIDDEN; a manual
 // production HPP or typed output price, PRODUCTION_HPP_OVERRIDE_FORBIDDEN); every other failure,
@@ -332,7 +335,7 @@ const FORBIDDEN_DECISION_CODES: ReadonlySet<string> = new Set([
 ]);
 function decisionStatus(code: string | undefined): 400 | 403 | 409 {
   if (code && FORBIDDEN_DECISION_CODES.has(code)) return 403;
-  return code === STALE_STATUS || code === APPROVAL_BUSY ? 409 : 400;
+  return code === STALE_STATUS || code === APPROVAL_BUSY || code === AIRA_NEEDS_CHECK ? 409 : 400;
 }
 
 // POST /requests/:id/approve — eksekusi dokumen dari payload, lalu tandai Approved.
@@ -372,6 +375,35 @@ router.post('/requests/:id/request-revision', requireCap('approval.decide'), asy
   });
   if (!result.ok) return res.status(decisionStatus(result.code)).json({ error: result.error, ...(result.code ? { code: result.code } : {}) });
   res.json(result);
+});
+
+const ResolveCheckSchema = z.object({
+  outcome: z.enum(RESOLVE_CHECK_OUTCOMES),
+  notes: z.string().max(2000).optional(),
+});
+
+// POST /requests/:id/resolve-check: a person answers a NeedsCheck AIRA request (E7-R4).
+// sudah_tercatat -> Approved without running the call again; belum_tercatat -> Pending (approve
+// again: the approval's Idempotency-Key replays a recorded answer or runs it once).
+router.post('/requests/:id/resolve-check', requireCap('approval.decide'), async (req: AuthRequest, res) => {
+  const parsed = ResolveCheckSchema.safeParse(req.body ?? {});
+  if (!parsed.success) return res.status(400).json({ error: 'Pilih "sudah_tercatat" atau "belum_tercatat".' });
+  try {
+    const result = await resolveNeedsCheck({
+      requestId: req.params.id as string,
+      outcome: parsed.data.outcome,
+      actorUserId: req.user!.userId,
+      note: parsed.data.notes,
+    });
+    if (!result) return res.status(404).json({ error: 'Pengajuan tidak ditemukan.' });
+    res.json({ ok: true, ...result });
+  } catch (error) {
+    if (error instanceof BusinessError) {
+      return res.status(decisionStatus(error.code)).json({ error: error.message, ...(error.code ? { code: error.code } : {}) });
+    }
+    logger.error({ err: error, requestId: req.params.id }, 'resolve-check failed');
+    res.status(500).json({ error: 'Gagal memproses Perlu Cek.' });
+  }
 });
 
 // PUT /requests/:id/resubmit — staff perbaiki payload & ajukan ulang.

@@ -1,0 +1,158 @@
+// AIRA requests whose execution ended without a certain answer (E7-R4). The loopback call timed out,
+// lost its connection, got a 5xx, or the process restarted while it ran: the handler may have
+// committed. The request then waits as NeedsCheck: approve, reject and revise refuse it (they claim
+// from Pending only), and a person decides with resolve-check whether the call was recorded.
+
+import type { ApprovalRequest, Prisma } from '@prisma/client';
+import { prisma } from '../lib/prisma';
+import { logger } from '../lib/logger';
+import { BusinessError } from '../utils/errors';
+import { STALE_STATUS } from '../utils/cancelClaim';
+import { notifyAdmins, notifyUsers } from '../services/notificationService';
+import { approvalsLink } from '../services/approvalGate';
+import { assertCanDecide, SELF_DECISION_AUDIT_ACTION } from '../services/approvalAuthority';
+import { APPROVAL_ALREADY_DECIDED, approvalSnapshotWhere, claimApprovalDecision } from '../services/approvalClaim';
+import { AI_TOOL_DOC_PREFIX, AI_TOOL_EXECUTING, AI_TOOL_NEEDS_CHECK, approvalIdempotencyKey, isAiToolDocumentType } from './constants';
+import type { QueuedToolPayload } from './queue';
+
+/** Approve answered with an uncertain execution: the request is now NeedsCheck. */
+export const AIRA_NEEDS_CHECK = 'AIRA_NEEDS_CHECK';
+/** Audit action of a resolve-check decision (audit_trail.action). */
+export const RESOLVE_CHECK_AUDIT_ACTION = 'APPROVAL_RESOLVE_CHECK';
+
+export const RESOLVE_CHECK_OUTCOMES = ['sudah_tercatat', 'belum_tercatat'] as const;
+export type ResolveCheckOutcome = (typeof RESOLVE_CHECK_OUTCOMES)[number];
+
+export const NEEDS_CHECK_MESSAGE = 'Eksekusi terputus tanpa jawaban pasti dan mungkin sudah tercatat. Pengajuan ditandai Perlu Cek: periksa datanya, lalu pilih "sudah tercatat" atau "belum tercatat".';
+
+type StoredPayload = Partial<QueuedToolPayload> & Record<string, unknown>;
+
+/** Tells the approvers and the requester that a request waits for a check. Never throws. */
+async function notifyNeedsCheck(request: Pick<ApprovalRequest, 'id' | 'documentType' | 'requestedBy'>, payload: StoredPayload | null): Promise<void> {
+  const what = payload?.confirm || payload?.tool || 'Permintaan AIRA';
+  const link = approvalsLink(request.id);
+  const metadata = { kind: 'approval', requestId: request.id, documentType: request.documentType };
+  await notifyAdmins({
+    type: 'approval_pending',
+    title: 'Perlu Cek: Permintaan AIRA',
+    message: `${what}: eksekusi terputus dan mungkin sudah tercatat. Periksa datanya lalu tandai sudah/belum tercatat.${link ? `\n\n🔗 Buka & proses: ${link}` : ''}`,
+    metadata,
+    excludeUserId: request.requestedBy,
+  }).catch((err) => logger.error({ err, requestId: request.id }, 'MCP: notifikasi Perlu Cek gagal'));
+  await notifyUsers(prisma, {
+    userIds: [request.requestedBy],
+    type: 'approval_pending',
+    title: 'Permintaan AIRA perlu dicek',
+    message: `${what}: eksekusi terputus sebelum ada jawaban pasti. Pemutus akan memeriksa apakah sudah tercatat.`,
+    metadata,
+  });
+}
+
+/** Executing -> NeedsCheck after an uncertain execution, keeping the error for the checker. */
+export async function markNeedsCheck(request: ApprovalRequest, error: string): Promise<void> {
+  const original = request.payload as StoredPayload | null;
+  const payload = { ...(original ?? {}), lastError: error, lastErrorAt: new Date().toISOString() };
+  const moved = await prisma.approvalRequest.updateMany({
+    where: { id: request.id, status: AI_TOOL_EXECUTING },
+    data: { status: AI_TOOL_NEEDS_CHECK, payload: payload as unknown as Prisma.InputJsonValue },
+  });
+  if (moved.count === 0) return;
+  logger.warn({ requestId: request.id, error }, 'MCP: eksekusi pengajuan AIRA tidak pasti; ditandai NeedsCheck');
+  await notifyNeedsCheck(request, original);
+}
+
+/**
+ * Boot: the server runs as one instance, so a request still Executing whose claim (payload
+ * executingSince) is older than `before` was cut off by a restart while its call ran. Marks it
+ * NeedsCheck. Rows from before executingSince existed count as old. `before` goes in as an ISO
+ * string: a bare Date parameter is a timestamp without zone, read in the session's TimeZone.
+ */
+export async function sweepStaleExecuting(before: Date): Promise<number> {
+  const rows = await prisma.$queryRaw<{ id: string; document_type: string; requested_by: string; payload: StoredPayload | null }[]>`
+    UPDATE approval_requests
+       SET status = ${AI_TOOL_NEEDS_CHECK},
+           payload = COALESCE(payload, '{}'::jsonb) || jsonb_build_object(
+             'lastError', 'Server dimulai ulang saat eksekusi berjalan.',
+             'lastErrorAt', to_char(now() AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"'))
+     WHERE status = ${AI_TOOL_EXECUTING}
+       AND starts_with(document_type, ${AI_TOOL_DOC_PREFIX})
+       AND (payload->>'executingSince' IS NULL OR (payload->>'executingSince')::timestamptz < ${before.toISOString()}::timestamptz)
+    RETURNING id, document_type, requested_by, payload`;
+  for (const row of rows) {
+    await notifyNeedsCheck({ id: row.id, documentType: row.document_type, requestedBy: row.requested_by }, row.payload);
+  }
+  if (rows.length > 0) logger.warn({ count: rows.length }, 'MCP: pengajuan AIRA Executing dari proses sebelumnya ditandai NeedsCheck');
+  return rows.length;
+}
+
+export interface ResolveCheckInput {
+  requestId: string;
+  outcome: ResolveCheckOutcome;
+  actorUserId: string;
+  note?: string;
+}
+
+export interface ResolveCheckResult {
+  status: 'Approved' | 'Pending';
+}
+
+/**
+ * A person's answer to NeedsCheck, with the same authority as a decision (assertCanDecide):
+ * - sudah_tercatat: the call was recorded. Approved without running it again.
+ * - belum_tercatat: it was not. Back to Pending so it can be approved again; a claim of this
+ *   approval's key that a restart abandoned is deleted so the retry runs the handler. A claim that
+ *   is done stays and the retry replays it (nothing posts twice); one still inflight answers 409
+ *   and the retry returns to Pending until it settles.
+ * null when there is no such AIRA request. Throws BusinessError: STALE_STATUS when it is not (or no
+ * longer) NeedsCheck, APPROVAL_* (403) from assertCanDecide.
+ */
+export async function resolveNeedsCheck(input: ResolveCheckInput): Promise<ResolveCheckResult | null> {
+  const note = (input.note ?? '').trim();
+  const request = await prisma.approvalRequest.findUnique({ where: { id: input.requestId } });
+  if (!request || !isAiToolDocumentType(request.documentType)) return null;
+  if (request.status !== AI_TOOL_NEEDS_CHECK) throw new BusinessError(APPROVAL_ALREADY_DECIDED, STALE_STATUS, 409);
+  const { selfDecisionReason } = await assertCanDecide(prisma, request, input.actorUserId, { reason: note });
+
+  const status = input.outcome === 'sudah_tercatat' ? 'Approved' : 'Pending';
+  await prisma.$transaction(async (tx) => {
+    if (status === 'Approved') {
+      await claimApprovalDecision(tx, request, {
+        status: 'Approved', approvedBy: input.actorUserId, decidedAt: new Date(), ...(note ? { notes: note } : {}),
+      }, AI_TOOL_NEEDS_CHECK);
+    } else {
+      const moved = await tx.approvalRequest.updateMany({ where: approvalSnapshotWhere(request, AI_TOOL_NEEDS_CHECK), data: { status: 'Pending' } });
+      if (moved.count !== 1) throw new BusinessError(APPROVAL_ALREADY_DECIDED, STALE_STATUS, 409);
+      await tx.idempotencyKey.deleteMany({
+        where: { userId: request.requestedBy, key: approvalIdempotencyKey(request.id), status: 'abandoned' },
+      });
+    }
+    const audit = {
+      outcome: input.outcome, status, note: note || null,
+      documentType: request.documentType, tool: (request.payload as StoredPayload | null)?.tool ?? null,
+    };
+    await tx.auditLog.create({
+      data: { userId: input.actorUserId, action: RESOLVE_CHECK_AUDIT_ACTION, entityType: 'approvals', entityId: request.id, newValues: audit },
+    });
+    if (selfDecisionReason) {
+      await tx.auditLog.create({
+        data: {
+          userId: input.actorUserId, action: SELF_DECISION_AUDIT_ACTION, entityType: 'approvals', entityId: request.id,
+          newValues: { decision: 'resolve-check', status, reason: selfDecisionReason, documentType: request.documentType },
+        },
+      });
+    }
+  });
+  logger.info({ requestId: request.id, outcome: input.outcome, actorUserId: input.actorUserId }, 'MCP: Perlu Cek diputuskan');
+
+  if (status === 'Approved') {
+    const payload = request.payload as StoredPayload | null;
+    await notifyUsers(prisma, {
+      userIds: [request.requestedBy],
+      type: 'approval_approved',
+      title: 'Permintaan AIRA disetujui',
+      message: `${payload?.confirm || payload?.tool || 'Permintaan'} dinyatakan sudah tercatat; tidak dijalankan ulang.`,
+      metadata: { kind: 'approval', requestId: request.id, documentType: request.documentType },
+    });
+  }
+  return { status };
+}

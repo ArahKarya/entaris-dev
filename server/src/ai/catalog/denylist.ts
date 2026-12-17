@@ -169,6 +169,13 @@ export const DENY_RULES: DenyRule[] = [
       'runtime membocorkan info infrastruktur (hostname, versi Node, memori); check-update menjalankan git fetch + request keluar di server; onboarding hanya penanda wizard UI. Bukan fungsi bisnis.',
   },
   {
+    id: 'aira-needs-check',
+    category: 'ai-internal',
+    exact: ['POST /api/approvals/requests/:id/resolve-check'],
+    reason:
+      'Memutus pengajuan AIRA berstatus Perlu Cek (eksekusi terputus, mungkin sudah tercatat). Hanya manusia yang memeriksa data dan memutuskan; agen tidak boleh menilai hasil eksekusinya sendiri lalu menjalankannya ulang.',
+  },
+  {
     id: 'notification-job',
     category: 'infra',
     exact: ['POST /api/notifications/check'],

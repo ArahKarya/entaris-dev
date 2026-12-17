@@ -4,7 +4,7 @@
 
 import { generateShortLivedToken } from '../utils/auth';
 import type { ToolDef } from '../ai/types';
-import { HANDLER_TIMEOUT_MS, INTERNAL_JWT_TTL_SEC } from './constants';
+import { HANDLER_TIMEOUT_MS, INTERNAL_JWT_TTL_SEC, approvalIdempotencyKey } from './constants';
 
 export class ArgsError extends Error {
   constructor(message: string) {
@@ -149,6 +149,9 @@ export async function callHandler(input: HandlerCallInput): Promise<HandlerResul
       ...(req.body ? { 'content-type': 'application/json' } : {}),
       // express `trust proxy: 1` → req.ip = IP klien MCP asli (audit + rate limit per klien, bukan 127.0.0.1)
       ...(input.clientIp ? { 'x-forwarded-for': input.clientIp } : {}),
+      // An approved request always runs under the same key: approving it again after an uncertain
+      // end replays the recorded answer instead of posting twice (E7-R4).
+      ...(input.approvalId ? { 'idempotency-key': approvalIdempotencyKey(input.approvalId) } : {}),
     },
     body: req.body ? JSON.stringify(req.body) : undefined,
   });

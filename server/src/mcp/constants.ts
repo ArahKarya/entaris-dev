@@ -31,3 +31,13 @@ export const SECRET_PREFIX = 'entsig_';
 /** documentType ApprovalRequest untuk panggilan tool agen yang menunggu persetujuan: `ai_tool:<nama>`. */
 export const AI_TOOL_DOC_PREFIX = 'ai_tool:';
 export const isAiToolDocumentType = (t: string): boolean => t.startsWith(AI_TOOL_DOC_PREFIX);
+
+/** Status of an `ai_tool:*` request claimed for execution (Pending -> Executing -> Approved/Pending/NeedsCheck). */
+export const AI_TOOL_EXECUTING = 'Executing';
+/**
+ * Status of an `ai_tool:*` request whose execution ended without a certain answer (timeout, network,
+ * 5xx, a restart): the call may have been recorded, so a person checks before it runs again (E7-R4).
+ */
+export const AI_TOOL_NEEDS_CHECK = 'NeedsCheck';
+/** Idempotency-Key the execution of approval request `id` sends, so a second approve replays the first. */
+export const approvalIdempotencyKey = (id: string): string => `approval:${id}`;

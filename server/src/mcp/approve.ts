@@ -8,6 +8,8 @@ import { notifyUsers } from '../services/notificationService';
 import { executeApprovedToolCall, type QueuedToolPayload } from './queue';
 import { explainExecutionError } from './idShape';
 import { approvalSnapshotWhere } from '../services/approvalClaim';
+import { AI_TOOL_EXECUTING } from './constants';
+import { AIRA_NEEDS_CHECK, NEEDS_CHECK_MESSAGE, markNeedsCheck } from './needsCheck';
 
 export interface AiToolApprovalOutcome {
   ok: boolean;
@@ -25,15 +27,26 @@ export async function approveQueuedToolCall(
   note: string,
 ): Promise<AiToolApprovalOutcome> {
   // Klaim: Pending → Executing (tak bisa dobel-eksekusi walau dua approver menekan bersamaan), hanya
-  // selama nominal, peran dan payload masih yang diperiksa assertCanDecide.
+  // selama nominal, peran dan payload masih yang diperiksa assertCanDecide. executingSince lets the
+  // boot sweep (sweepStaleExecuting) tell a claim of an earlier process from one of this process.
   const claimed = await prisma.approvalRequest.updateMany({
     where: approvalSnapshotWhere(request, 'Pending'),
-    data: { status: 'Executing' },
+    data: {
+      status: AI_TOOL_EXECUTING,
+      payload: { ...((request.payload as Record<string, unknown> | null) ?? {}), executingSince: new Date().toISOString() } as Prisma.InputJsonValue,
+    },
   });
   if (claimed.count === 0) return { ok: false, error: 'Pengajuan sudah diproses.' };
 
   const exec = await executeApprovedToolCall(request);
   const original = request.payload as unknown as QueuedToolPayload | null;
+
+  if (!exec.ok && exec.uncertain) {
+    // Timeout, network, 5xx or an abandoned claim: the call may have been recorded. NeedsCheck, never
+    // back to Pending, so nobody approves it blindly again (E7-R4).
+    await markNeedsCheck(request, explainExecutionError(exec.error ?? 'Eksekusi terputus.'));
+    return { ok: false, error: NEEDS_CHECK_MESSAGE, code: AIRA_NEEDS_CHECK };
+  }
 
   if (!exec.ok) {
     // Tak ada efek (handler menolak / aktor tak valid) → kembali Pending; approver boleh menolak.

@@ -10,7 +10,8 @@ import { approvalsLink } from '../services/approvalGate';
 import { snapshotRequiredRoleInTx } from '../services/approvalAuthority';
 import { notifyAdmins } from '../services/notificationService';
 import { redactSecrets } from '../utils/redact';
-import { callHandler, type HandlerResult } from './execute';
+import { ArgsError, callHandler, type HandlerResult } from './execute';
+import { IDEMPOTENCY_NEEDS_CHECK } from '../middleware/idempotency';
 import { displayArgs } from './docLabels';
 import { formatHandlerResult } from './resultFormat';
 import { AI_TOOL_DOC_PREFIX, isAiToolDocumentType } from './constants';
@@ -105,6 +106,21 @@ export interface ApprovedExecution {
   error?: string;
   /** The handler's error `code` (e.g. PERIOD_CLOSED), when it sent one. */
   code?: string;
+  /**
+   * The call ended without a certain answer (timeout, abort, network, 5xx, or a claim cut off by a
+   * restart): it may have been recorded, so the request goes to NeedsCheck instead of Pending.
+   */
+  uncertain?: boolean;
+}
+
+/**
+ * Whether a failed handler answer leaves the outcome unknown. A 4xx is a sure refusal (nothing
+ * recorded), except 409 IDEMPOTENCY_NEEDS_CHECK: the earlier run under this approval's key was cut
+ * off by a restart and may have committed. A 5xx may come after a commit.
+ */
+export function isUncertainFailure(status: number, code: string | undefined): boolean {
+  if (status >= 500) return true;
+  return status === 409 && code === IDEMPOTENCY_NEEDS_CHECK;
 }
 
 function pickRef(data: unknown): { id?: string; number?: string } {
@@ -118,8 +134,9 @@ function pickRef(data: unknown): { id?: string; number?: string } {
 
 /**
  * Jalankan panggilan tersimpan sebagai aktor asli. Dipanggil approvalDecision pada approve.
- * Gagal (upstream non-2xx / aktor tak valid) → {ok:false,error}; pemanggil mengembalikan
- * pengajuan ke Pending agar approver bisa menolak / mencoba lagi.
+ * Gagal pasti (4xx / aktor tak valid / argumen) → {ok:false,error}; pemanggil mengembalikan
+ * pengajuan ke Pending agar approver bisa menolak / mencoba lagi. Gagal tidak pasti (timeout,
+ * abort, jaringan, 5xx, 409 IDEMPOTENCY_NEEDS_CHECK) → {ok:false, uncertain:true}: NeedsCheck.
  */
 export async function executeApprovedToolCall(request: ApprovalRequest, deps: { call?: typeof callHandler } = {}): Promise<ApprovedExecution & { payload?: QueuedToolPayload; documentId?: string }> {
   const payload = request.payload as unknown as QueuedToolPayload | null;
@@ -144,13 +161,21 @@ export async function executeApprovedToolCall(request: ApprovalRequest, deps: { 
     });
   } catch (err) {
     logger.error({ err, requestId: request.id }, 'MCP: eksekusi pengajuan gagal (jaringan/argumen)');
-    return { ok: false, error: err instanceof Error ? err.message : 'Eksekusi gagal.' };
+    // Bad arguments fail before the request is sent; anything else (timeout, abort, network, a body
+    // cut off) may have reached a handler that committed.
+    return { ok: false, error: err instanceof Error ? err.message : 'Eksekusi gagal.', ...(err instanceof ArgsError ? {} : { uncertain: true }) };
   }
   const formatted = formatHandlerResult(res, 4000);
   if (!res.ok) {
     const data = res.body.kind === 'json' ? (res.body.data as { code?: unknown } | null) : null;
     const code = typeof data?.code === 'string' ? data.code : undefined;
-    return { ok: false, status: res.status, error: String(formatted.structured.error ?? `Handler menolak (HTTP ${res.status}).`), ...(code ? { code } : {}) };
+    return {
+      ok: false,
+      status: res.status,
+      error: String(formatted.structured.error ?? `Handler menolak (HTTP ${res.status}).`),
+      ...(code ? { code } : {}),
+      ...(isUncertainFailure(res.status, code) ? { uncertain: true } : {}),
+    };
   }
   const ref = pickRef(res.body.kind === 'json' ? res.body.data : null);
   const next: QueuedToolPayload = {

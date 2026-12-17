@@ -8,6 +8,7 @@ import path from 'path';
 import { authMiddleware, requireAnyPerm, requirePerm, requireWrite } from './middleware/auth';
 import { auditTrailMiddleware } from './middleware/auditTrail';
 import { drainPendingSettles, idempotencyMiddleware, releaseOrphanedClaims } from './middleware/idempotency';
+import { sweepStaleExecuting } from './mcp/needsCheck';
 import { responseLanguage } from './middleware/responseLanguage';
 import { logger } from './lib/logger';
 
@@ -365,6 +366,11 @@ const httpServer = app.listen(port, () => {
   // One instance: an Idempotency-Key claim still inflight from before this process started was cut off by a restart.
   releaseOrphanedClaims(PROCESS_STARTED_AT).catch((err) => {
     logger.error({ err }, 'releaseOrphanedClaims failed');
+  });
+  // Likewise an AIRA request still Executing from before this process started: its call was cut
+  // off and may have committed, so a person checks it (NeedsCheck, E7-R4).
+  sweepStaleExecuting(PROCESS_STARTED_AT).catch((err) => {
+    logger.error({ err }, 'sweepStaleExecuting failed');
   });
 
   // All background jobs go through the central scheduler; Postgres advisory locks let only one replica run each tick.

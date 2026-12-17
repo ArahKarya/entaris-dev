@@ -134,6 +134,49 @@ describe('approveQueuedToolCall (execution as the original actor)', () => {
     expect(upd.payload.lastErrorAt).toBeTruthy();
   });
 
+  it('claims Executing with executingSince, so the boot sweep can tell an earlier process apart', async () => {
+    await approveQueuedToolCall(REQ, 'admin-1', '');
+    const claim = m.db.approvalRequest.updateMany.mock.calls[0][0];
+    expect(claim.where).toMatchObject({ id: 'apr-1', status: 'Pending' });
+    expect(claim.data.status).toBe('Executing');
+    expect(Date.parse(claim.data.payload.executingSince)).not.toBeNaN();
+    expect(claim.data.payload).toMatchObject({ tool: 'party_create' });
+  });
+
+  // E7-R4: an answer that may come after a commit never returns the request to Pending.
+  it.each([
+    ['a timeout', () => m.callHandler.mockRejectedValue(Object.assign(new Error('The operation was aborted due to timeout'), { name: 'TimeoutError' }))],
+    ['a network error', () => m.callHandler.mockRejectedValue(new TypeError('fetch failed'))],
+    ['a 5xx', () => m.callHandler.mockResolvedValue({ status: 500, ok: false, body: { kind: 'json', data: { error: 'Terjadi kesalahan pada server.' } } })],
+    ['409 IDEMPOTENCY_NEEDS_CHECK', () => m.callHandler.mockResolvedValue({ status: 409, ok: false, body: { kind: 'json', data: { error: 'terputus', code: 'IDEMPOTENCY_NEEDS_CHECK' } } })],
+  ])('%s -> NeedsCheck (not Pending), approvers notified', async (_label, arrange) => {
+    arrange();
+    const r = await approveQueuedToolCall(REQ, 'admin-1', '');
+    expect(r).toMatchObject({ ok: false, code: 'AIRA_NEEDS_CHECK' });
+    const moved = m.db.approvalRequest.updateMany.mock.calls[1][0];
+    expect(moved.where).toEqual({ id: 'apr-1', status: 'Executing' });
+    expect(moved.data.status).toBe('NeedsCheck');
+    expect(moved.data.payload.lastError).toBeTruthy();
+    expect(moved.data.payload).not.toHaveProperty('executingSince');
+    expect(m.db.approvalRequest.update).not.toHaveBeenCalled();
+    expect(m.notifyAdmins).toHaveBeenCalledWith(expect.objectContaining({ title: 'Perlu Cek: Permintaan AIRA', excludeUserId: 'u1' }));
+  });
+
+  it('a plain 409 (IDEMPOTENCY_IN_FLIGHT) is a sure refusal: back to Pending', async () => {
+    m.callHandler.mockResolvedValue({ status: 409, ok: false, body: { kind: 'json', data: { error: 'Permintaan yang sama masih diproses.', code: 'IDEMPOTENCY_IN_FLIGHT' } } });
+    const r = await approveQueuedToolCall(REQ, 'admin-1', '');
+    expect(r).toMatchObject({ ok: false, code: 'IDEMPOTENCY_IN_FLIGHT' });
+    expect(m.db.approvalRequest.update.mock.calls[0][0].data.status).toBe('Pending');
+  });
+
+  it('bad arguments (ArgsError, nothing sent) -> back to Pending', async () => {
+    const { ArgsError } = await import('../execute');
+    m.callHandler.mockRejectedValue(new ArgsError('Argumen wajib belum diisi: id.'));
+    const r = await approveQueuedToolCall(REQ, 'admin-1', '');
+    expect(r.code).toBeUndefined();
+    expect(m.db.approvalRequest.update.mock.calls[0][0].data.status).toBe('Pending');
+  });
+
   it('inactive requester or revoked AIRA access -> refuses to execute', async () => {
     m.db.user.findUnique.mockResolvedValueOnce({ id: 'u1', role: 'Accountant', isActive: false, airaEnabled: true, fullName: 'Budi' });
     expect((await approveQueuedToolCall(REQ, 'a', '')).error).toContain('tidak aktif');
