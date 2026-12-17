@@ -129,6 +129,22 @@ describe('BACKFILL_CAPS', () => {
     });
   });
 
+  it('grants deposit.refund to Accountant once, with the gate on the cash refund of a deposit (owner decision #18)', async () => {
+    const entry = BACKFILL_CAPS.find((e) => e.key === 'e8-accountant-deposit-refund');
+    expect(entry).toEqual({ key: 'e8-accountant-deposit-refund', role: 'Accountant', caps: ['deposit.refund'] });
+    expect(DEFAULT_CAPS.Accountant).toContain('deposit.refund');
+    expect(CAPABILITY_KEYS).toContain('deposit.refund');
+
+    const { client, tx } = makeClient({ marked: [1, 0] });
+    expect(await runCapBackfill(client, [entry!])).toBe(1);
+    expect(await runCapBackfill(client, [entry!])).toBe(0);
+    expect(tx.roleCapability.createMany).toHaveBeenCalledTimes(1);
+    expect(tx.roleCapability.createMany).toHaveBeenCalledWith({
+      data: [{ roleId: 'r-acc', capability: 'deposit.refund' }],
+      skipDuplicates: true,
+    });
+  });
+
   it('has unique marker keys', () => {
     const keys = BACKFILL_CAPS.map((e) => e.key);
     expect(new Set(keys).size).toBe(keys.length);

@@ -315,14 +315,22 @@ d('purchase return cancel', () => {
       const refunded = await returnFromInvoice(tx, w, pi.id, line.id, 100, '03-11');
       const other = await billedReceipt(tx, w, 1_000);
 
+      // A dated apply may not be after today (PR-8.D1a): the clock moves to the fixture year.
+      vi.useFakeTimers({ toFake: ['Date'] });
+      vi.setSystemTime(new Date(`${day('03-20')}T12:00:00+07:00`));
       const apply = await callRoute(vendorDepositsRouter, 'post', '/apply', {
-        userId: w.userId, body: { depositPaymentId: applied.vendorDepositId, purchaseInvoiceId: other.pi.id, amount: 200_000 },
-      });
+        userId: w.userId, body: { depositPaymentId: applied.vendorDepositId, purchaseInvoiceId: other.pi.id, amount: 200_000, date: day('03-12') },
+      }).finally(() => vi.useRealTimers());
       expect(apply.status, JSON.stringify(apply.body)).toBe(201);
+      // A cash refund needs the payment module and deposit.refund and may not be after today (PR-8.D3a).
+      const refunder = await createCapUser(tx, ['deposit.refund'], { perms: { payment: 'edit' } });
+      const cashId = await cashAccountId(tx);
+      vi.useFakeTimers({ toFake: ['Date'] });
+      vi.setSystemTime(new Date(`${day('03-20')}T12:00:00+07:00`));
       const refund = await callRoute(vendorDepositsRouter, 'post', '/:id/refund', {
-        userId: w.userId, params: { id: refunded.vendorDepositId! },
-        body: { date: day('03-12'), cashAmount: 100_000, cashAccountId: await cashAccountId(tx) },
-      });
+        ...refunder, params: { id: refunded.vendorDepositId! },
+        body: { date: day('03-12'), cashAmount: 100_000, cashAccountId: cashId },
+      }).finally(() => vi.useRealTimers());
       expect(refund.status, JSON.stringify(refund.body)).toBeLessThan(300);
 
       const a = await refusal(tx, () => cancelPurchaseReturnInTx(tx, applied.id, w.userId));
@@ -540,7 +548,7 @@ async function committedSetup() {
     (tx: Tx) => cancelPurchaseReturnInTx(tx, rb.id, actor.userId, trailOf(actor.userId)), { timeout: 30000 },
   ).then(() => ({ ok: true as const }), (e: { code?: string; message: string }) => ({ ok: false as const, code: e.code, message: e.message }));
   const applyCredit = (): Promise<RouteResult> => callRoute(vendorDepositsRouter, 'post', '/apply', {
-    ...actor, body: { depositPaymentId: rb.vendorDepositId, purchaseInvoiceId: pi.id, amount: 500_000 },
+    ...actor, body: { depositPaymentId: rb.vendorDepositId, purchaseInvoiceId: pi.id, amount: 500_000, date: day('03-10') },
   });
 
   return { db, item, pi, rb, cancelReturn, applyCredit, cleanup, partyId: supplier.id };
@@ -549,6 +557,9 @@ async function committedSetup() {
 d('purchase return cancel against the application of its credit (committed fixtures)', () => {
   it('cancel first: the application waits, then sees the credit released', async () => {
     const f = await committedSetup();
+    // A dated apply may not be after today (PR-8.D1a): only the Date clock moves to the fixture year.
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(new Date(`${day('03-20')}T12:00:00+07:00`));
     try {
       expect(await invoiceState(f.db, f.pi.id)).toEqual({ outstanding: '5000000.00', status: 'Submitted' });
       const [cancelled, applied] = await race(f.cancelReturn, f.applyCredit);
@@ -560,12 +571,16 @@ d('purchase return cancel against the application of its credit (committed fixtu
       await assertLedgerInvariant(f.db, [f.item.id], { warehouses: true });
       await assertPurchaseChecksClean(f.db, f.partyId);
     } finally {
+      vi.useRealTimers();
       await f.cleanup();
     }
   });
 
   it('application first: the cancel waits on the credit Payment, then is refused as applied', async () => {
     const f = await committedSetup();
+    // A dated apply may not be after today (PR-8.D1a): only the Date clock moves to the fixture year.
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(new Date(`${day('03-20')}T12:00:00+07:00`));
     try {
       const [applied, cancelled] = await race(f.applyCredit, f.cancelReturn);
       expect(applied.status, JSON.stringify(applied.body)).toBe(201);
@@ -575,6 +590,7 @@ d('purchase return cancel against the application of its credit (committed fixtu
       await assertLedgerInvariant(f.db, [f.item.id], { warehouses: true });
       await assertPurchaseChecksClean(f.db, f.partyId);
     } finally {
+      vi.useRealTimers();
       await f.cleanup();
     }
   });

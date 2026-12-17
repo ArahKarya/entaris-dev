@@ -2,7 +2,7 @@
 
 > Dibangkitkan otomatis dari `server/src/ai/aira-tool-router.json` — jangan edit manual. Panduan alur: `docs/ai-tools/_guides/`.
 
-Endpoint MCP target: `/mcp/pembelian` · 37 tool (read 18, write 5, critical 14)
+Endpoint MCP target: `/mcp/pembelian` · 38 tool (read 18, write 5, critical 15)
 
 ## Tujuan
 
@@ -65,7 +65,7 @@ STT (belum ditagih) atau PI -> Retur Pembelian (RB)
 
 **Uang Muka Vendor**
 - Uang muka dibuat lewat `pay_record` dengan `paymentType=VendorDeposit` (toolset kas-bank), bukan lewat toolset ini. Toolset ini melihat saldo, mengaplikasikan, membatalkan, dan menyelesaikan (refund/offset).
-- `vdep_apply` mengaplikasikan sisa uang muka ke PI pemasok yang sama; `vdep_refund` menyelesaikan sisa lewat offset ke hutang (FIFO PI terlama) dan/atau pengembalian kas.
+- `vdep_apply` mengaplikasikan sisa uang muka ke PI pemasok yang sama; `vdep_refund` menyelesaikan sisa pada tanggal `date` lewat offset ke hutang (ke PI di `allocations`, atau FIFO ke PI terbuka bertanggal sampai `date`, urut jatuh tempo) dan/atau pengembalian kas. PI bertanggal sesudah `date` tidak pernah ikut offset.
 - `vdep_list` punya dua mode: tanpa `page` (semua uang muka, mode legacy) dan dengan `page` (paging + status turunan `Active`/`PartiallyUsed`/`FullyUsed`).
 
 ### Aturan posting
@@ -83,8 +83,8 @@ STT (belum ditagih) atau PI -> Retur Pembelian (RB)
 | Retur Pembelian (`pret_create`, role bypass) | Stok keluar pada rata-rata item (batch = mutasi STT sumber). JV-RB: sumber Invoice DR Hutang Usaha (ber-Supplier) sampai sisa hutang Invoice + DR Uang Muka Pembelian (1.3, kredit Supplier) untuk kelebihannya; sumber STT DR Hutang Belum Ditagih (2.2.3, ber-Supplier). CR Persediaan sebesar nilai keluar; selisih rata-rata vs nilai hutang ke Selisih Harga Pembelian (5.11). Revaluation Invoice tidak dibalik |
 | Batal retur pembelian (`pret_cancel`) | Mutasi keluar dibalik (barang yang keluar lagi sejak retur: true-up ke COGS pada hari pembatalan), JV-RB di-void, sisa hutang Invoice naik lagi, kredit Supplier dilepas (depositBalance turun); retur dari STT mengembalikan qty yang bisa ditagih |
 | Aplikasi uang muka (`vdep_apply`) | DR Hutang Usaha (2.1.1) / CR Uang Muka Vendor (1.3); outstanding PI turun |
-| Refund/offset uang muka (`vdep_refund`) | Offset: DR 2.1.1 / CR 1.3. Refund kas: DR Kas/Bank / CR 1.3 |
-| Batal refund uang muka (`vdep_refund_cancel`) | Jurnal refund kas di-void; `refundedAmount` turun dan saldo uang muka pemasok pulih |
+| Refund/offset uang muka (`vdep_refund`) | Offset: DR 2.1.1 / CR 1.3. Refund kas: dokumen Pembayaran PAY (`VendorDepositRefund`, induknya uang muka) dengan jurnal `JV-<PAY>`: DR Kas/Bank / CR 1.3; refund kas butuh izin modul Pembayaran (edit) dan capability `deposit.refund` (default Admin dan Accountant), offset saja tidak |
+| Batal refund uang muka (`vdep_refund_payment_cancel` per ID dokumen; `vdep_refund_cancel` per ID jurnal untuk refund lama) | Dokumen refund dibatalkan, jurnal refund kas di-void; `refundedAmount` turun dan saldo uang muka pemasok pulih |
 | Batal uang muka (`vdep_cancel`) | Soft-cancel jurnal (DR 1.3 / CR Kas-Bank dibalik) |
 
 PPN, PPh dan potongan item dilebur ke nilai baris. Hanya baris `isLandedCost` dan `biayaLain` tanpa akun yang menjadi biaya perolehan barang (disebar menurut DPP, atau ke `landedTargets` menurut DPP/QTY); baris jasa lain ke akunnya sendiri. Total debit selalu sama dengan total kredit.
@@ -96,7 +96,7 @@ PPN, PPh dan potongan item dilebur ke nilai baris. Hanya baris `isLandedCost` da
 - Sebelum `pi_revise_price`, `pi_revise_preview` menghitung revisi yang sama tanpa menyimpan apa pun (transaksi dibatalkan) dan tanpa antrian: selisih total, porsi stok/5.11/akun baris jasa, grand total dan sisa hutang baru. Penolakannya sama dengan revisi sungguhan. Riwayat revisi ada di `revisions` pada `pi_get`.
 - `pret_create` non-bypass: antrian `PurchaseReturn` (HTTP 202) sesudah cek yang sama dengan posting kecuali stok; nilai dihitung ulang dari sumbernya saat disetujui (penolakan saat itu membuat pengajuan tetap Pending). Pengajuan yang diminta revisi bisa diajukan ulang dengan payload yang diperbaiki.
 - PO: persetujuan berbasis `ApprovalRule` (nilai minimum), bukan role. Hasil: PO Draft + `approvalStatus=Pending`.
-- Pembatalan (`po_cancel`, `po_close`, `gr_cancel`, `pi_cancel`, `pret_cancel`, `vdep_apply_cancel`, `vdep_refund_cancel`) butuh capability `doc.cancel` (default hanya Admin). Catatan: `vdep_cancel` (batal uang muka) **tidak** dijaga capability, hanya izin edit modul `vendor_deposit`.
+- Pembatalan (`po_cancel`, `po_close`, `gr_cancel`, `pi_cancel`, `pret_cancel`, `vdep_apply_cancel`, `vdep_refund_payment_cancel`, `vdep_refund_cancel`) butuh capability `doc.cancel` (default hanya Admin). Catatan: `vdep_cancel` (batal uang muka) **tidak** dijaga capability, hanya izin edit modul `vendor_deposit`.
 - STT dan `vdep_apply`/`vdep_refund` tidak melewati antrian approval: langsung memposting.
 
 ### Jebakan umum
@@ -108,7 +108,7 @@ PPN, PPh dan potongan item dilebur ke nilai baris. Hanya baris `isLandedCost` da
 - PO Draft tidak dibatalkan, tetapi dihapus; PO Submitted tidak dihapus, tetapi dibatalkan atau ditutup.
 - `po_close` tidak mengubah `status` (tetap `Submitted`); gunakan `receiptStatus=closed` atau `closedAt` untuk mengenalinya.
 - `pi_create` bisa mengembalikan 202 (antrian) alih-alih dokumen. Jangan menganggap PI sudah ada sebelum disetujui.
-- `vdep_apply` mensyaratkan pemasok uang muka dan PI sama, serta jumlah tidak melebihi sisa uang muka maupun outstanding PI.
+- `vdep_apply` mensyaratkan pemasok uang muka dan PI sama, serta jumlah tidak melebihi sisa uang muka maupun outstanding PI. `date` (default hari ini) adalah tanggal akuntansi aplikasi dan jurnalnya: tidak boleh sebelum tanggal uang muka, sebelum tanggal Invoice, atau sesudah hari ini, dan tahun bukunya harus terbuka.
 - Format tanggal selalu `YYYY-MM-DD`. ID bertipe UUID kecuali dinyatakan lain.
 - Yang **tidak ada** di kode saat ini: tool khusus persetujuan PO tahap lanjut (approval-nya lewat `ApprovalRule` + toolset persetujuan), outstanding PO dan kinerja pemasok ada di toolset **laporan** (`/api/reports/po-outstanding`, `/api/reports/supplier-performance`), bukan di toolset ini.
 
@@ -175,6 +175,7 @@ PPN, PPh dan potongan item dilebur ke nilai baris. Hanya baris `isLandedCost` da
 | [`vdep_refund`](#vdep_refund) | critical | tidak | `POST /api/vendor-deposits/:id/refund` |
 | [`vdep_refund_cancel`](#vdep_refund_cancel) | critical | tidak | `POST /api/vendor-deposits/:id/refunds/:journalId/cancel` |
 | [`vdep_refund_list`](#vdep_refund_list) | read | - | `GET /api/vendor-deposits/:id/refunds` |
+| [`vdep_refund_payment_cancel`](#vdep_refund_payment_cancel) | critical | tidak | `POST /api/vendor-deposits/refunds/:id/cancel` |
 | [`vdep_summary`](#vdep_summary) | read | - | `GET /api/vendor-deposits/summary` |
 
 ## Rincian tool
@@ -1921,7 +1922,7 @@ PPN, PPh dan potongan item dilebur ke nilai baris. Hanya baris `isLandedCost` da
 
 ### vdep_apply
 
-**Ringkasan:** Mengaplikasikan sebagian/seluruh sisa uang muka vendor untuk melunasi Invoice Pembelian pemasok yang sama. Mengurangi outstanding faktur (status menjadi PartiallyPaid/Paid) dan saldo uang muka.
+**Ringkasan:** Mengaplikasikan sebagian/seluruh sisa uang muka vendor untuk melunasi Invoice Pembelian pemasok yang sama pada tanggal tertentu (tanggal akuntansi, wajib diisi). Mengurangi outstanding faktur (status menjadi PartiallyPaid/Paid) dan saldo uang muka.
 
 - **Risk / tier:** `critical` / Wajib-Approve
 - **Draft-capable:** tidak (efek langsung)
@@ -1936,6 +1937,7 @@ PPN, PPh dan potongan item dilebur ke nilai baris. Hanya baris `isLandedCost` da
 | `depositPaymentId` | body | `uuid` | ya | ID pembayaran uang muka vendor (status Submitted). |
 | `purchaseInvoiceId` | body | `uuid` | ya | ID invoice pembelian tujuan (belum Paid/Cancelled, pemasok sama). |
 | `amount` | body | `number` | ya | Jumlah (Rp) > 0, tidak melebihi sisa uang muka maupun outstanding faktur. |
+| `date` | body | `date` | ya | Tanggal aplikasi YYYY-MM-DD (tanggal jurnal dan appliedAt). Wajib lewat AIRA agar kartu persetujuan dan jurnal memakai tanggal yang sama (bukan hari persetujuan); tanyakan ke pengguna, umumnya hari ini. Tidak boleh sebelum tanggal uang muka, sebelum tanggal Invoice, atau sesudah hari ini. |
 
 **Contoh pemanggilan**
 
@@ -1945,7 +1947,8 @@ PPN, PPh dan potongan item dilebur ke nilai baris. Hanya baris `isLandedCost` da
   "args": {
     "depositPaymentId": "00000000-0000-0000-0000-000000000000",
     "purchaseInvoiceId": "00000000-0000-0000-0000-000000000000",
-    "amount": 1
+    "amount": 1,
+    "date": "2026-01-31"
   }
 }
 ```
@@ -1958,15 +1961,15 @@ PPN, PPh dan potongan item dilebur ke nilai baris. Hanya baris `isLandedCost` da
   "kind": "action",
   "status": "pending_approval",
   "approvalId": "<id>",
-  "confirm": "Aplikasikan Rp 1 dari uang muka 00000000-0000-0000-0000-000000000000 ke Invoice Pembelian 00000000-0000-0000-0000-000000000000. Setujui?"
+  "confirm": "Aplikasikan Rp 1 dari uang muka 00000000-0000-0000-0000-000000000000 ke Invoice Pembelian 00000000-0000-0000-0000-000000000000 pada tanggal 2026-01-31. Setujui?"
 }
 ```
 
 **Isi hasil:** VendorDepositApplication yang dibuat (id, appliedAmount, journalEntryId). HTTP 201.
 
-**Efek pembukuan/stok:** Jurnal: DR Hutang Usaha (2.1.1) / CR Uang Muka Vendor (1.3) sebesar amount. outstanding PI turun (status PartiallyPaid/Paid), depositBalance pemasok turun, VendorDepositApplication dibuat.
+**Efek pembukuan/stok:** Jurnal bertanggal date (sumber DEPOSIT_OFFSET): DR Hutang Usaha (2.1.1) / CR Uang Muka Vendor (1.3) sebesar amount, keduanya ber-Supplier. outstanding PI turun (status PartiallyPaid/Paid), depositBalance pemasok turun, VendorDepositApplication dibuat dengan appliedAt = date.
 
-**Teks konfirmasi:** Aplikasikan Rp {amount} dari uang muka {depositPaymentId} ke Invoice Pembelian {purchaseInvoiceId}. Setujui?
+**Teks konfirmasi:** Aplikasikan Rp {amount} dari uang muka {depositPaymentId} ke Invoice Pembelian {purchaseInvoiceId} pada tanggal {date}. Setujui?
 
 **Error umum**
 
@@ -1974,6 +1977,12 @@ PPN, PPh dan potongan item dilebur ke nilai baris. Hanya baris `isLandedCost` da
 - 400: Sisa deposit tidak cukup
 - 400: Sisa outstanding invoice kurang
 - 400: Invoice sudah lunas/dibatalkan
+- 400 DEPOSIT_APPLY_BEFORE_DEPOSIT: tanggal aplikasi sebelum tanggal uang muka
+- 400 DEPOSIT_APPLY_BEFORE_INVOICE: tanggal aplikasi sebelum tanggal Invoice
+- 400 DEPOSIT_APPLY_FUTURE_DATE: tanggal aplikasi sesudah hari ini
+- 400 INVOICE_OUTSTANDING_RANGE: Invoice Draft/Cancelled atau sisa hutangnya akan keluar dari rentang 0 sampai grand total
+- 400 PERIOD_CLOSED: tahun buku tanggal aplikasi tertutup
+- 400 PARTY_TYPE_MISMATCH: pemasok uang muka tidak bertipe Supplier
 - 400 PERIOD_LOCKED: tanggal dokumen pada atau sebelum tanggal kunci periode bulanan (period_lock_get); minta pemegang hak period.lock memundurkan kunci
 
 **Tool terkait:** [`vdep_balance`](#vdep_balance), [`vdep_apply_cancel`](#vdep_apply_cancel), [`pi_get`](#pi_get)
@@ -2035,6 +2044,8 @@ PPN, PPh dan potongan item dilebur ke nilai baris. Hanya baris `isLandedCost` da
 - 400: Aplikasi sudah dibatalkan (juga hasil klik ganda/retry: permintaan kedua menunggu yang pertama selesai; tidak ada yang dibalik dua kali)
 - 400 PERIOD_CLOSED: tahun buku tertutup, koreksi lewat jurnal manual di periode berjalan
 - 400 DEPOSIT_APPLICATION_JOURNAL_CANCELLED: jurnal aplikasi sudah dibatalkan di luar modul Uang Muka (menu Jurnal lama): jurnal dan saldo uang muka mitra sudah dibalik, tetapi outstanding invoice dan aplikasinya tidak; aplikasi tidak dibatalkan lagi, akuntan mengoreksi outstanding invoice
+- 400 STALE_STATUS: aplikasi dibatalkan permintaan lain pada saat yang sama
+- 400 INVOICE_OUTSTANDING_RANGE: sisa hutang Invoice akan melebihi grand total (data Invoice perlu dicek)
 - 400 FISCAL_YEAR_MISSING: aplikasi lama tanpa jurnal yang tanggal aplikasinya tidak punya tahun buku
 - 400 PERIOD_LOCKED: tanggal dokumen pada atau sebelum tanggal kunci periode bulanan (period_lock_get); minta pemegang hak period.lock memundurkan kunci
 - 403: tanpa capability doc.cancel
@@ -2200,7 +2211,7 @@ PPN, PPh dan potongan item dilebur ke nilai baris. Hanya baris `isLandedCost` da
 
 ### vdep_refund
 
-**Ringkasan:** Menyelesaikan sisa uang muka vendor lewat offset ke hutang (FIFO ke PI terlama pemasok) dan/atau pengembalian kas dari vendor ke rekening kas/bank. Minimal salah satu offsetAmount atau cashAmount > 0; total tidak boleh melebihi sisa. Refund kas bisa dibatalkan lewat vdep_refund_cancel.
+**Ringkasan:** Menyelesaikan sisa uang muka vendor pada tanggal tertentu lewat offset ke hutang (ke Invoice Pembelian yang dipilih lewat allocations, atau FIFO ke Invoice terbuka pemasok bertanggal sampai tanggal itu, urut jatuh tempo) dan/atau pengembalian kas dari vendor ke rekening kas/bank. Minimal salah satu offsetAmount atau cashAmount > 0; total tidak boleh melebihi sisa. Offset dibatalkan per aplikasi lewat vdep_apply_cancel; refund kas lewat vdep_refund_payment_cancel (refund lama tanpa dokumen: vdep_refund_cancel). Refund kas dibuat sebagai dokumen Pembayaran bernomor PAY (tipe VendorDepositRefund, induknya uang muka ini) dan butuh izin modul Pembayaran (edit) serta capability deposit.refund; offset saja tidak.
 
 - **Risk / tier:** `critical` / Wajib-Approve
 - **Draft-capable:** tidak (efek langsung)
@@ -2213,8 +2224,11 @@ PPN, PPh dan potongan item dilebur ke nilai baris. Hanya baris `isLandedCost` da
 | Nama | Lokasi | Tipe | Wajib | Keterangan |
 |---|---|---|---|---|
 | `id` | path | `string` | ya | ID pembayaran uang muka vendor. |
-| `date` | body | `date` | ya | Tanggal penyelesaian (YYYY-MM-DD). |
-| `offsetAmount` | body | `number` | tidak | Bagian yang dikompensasi ke hutang usaha (Rp, default 0). |
+| `date` | body | `date` | ya | Tanggal penyelesaian YYYY-MM-DD: tanggal jurnal offset, appliedAt tiap aplikasi, dan tanggal jurnal refund kas. Wajib; tanyakan ke pengguna, umumnya hari ini. Tidak boleh sebelum tanggal uang muka, sebelum tanggal Invoice yang di-offset, atau sesudah hari ini. |
+| `offsetAmount` | body | `number` | tidak | Bagian yang dikompensasi ke hutang usaha (Rp, default 0; ke allocations bila dikirim, selain itu FIFO). |
+| `allocations` | body | `array<object>` | tidak | Offset ke Invoice pembelian tertentu: { invoiceId, amount }; total harus sama dengan offsetAmount dan tiap jumlah tidak melebihi sisa tagihan Invoice itu. Kosong/tidak dikirim = FIFO ke Invoice terbuka yang bertanggal pada atau sebelum date, urut jatuh tempo lalu nomor. |
+| `allocations[].invoiceId` | body | `uuid` | ya |  |
+| `allocations[].amount` | body | `number` | ya |  |
 | `cashAmount` | body | `number` | tidak | Bagian yang dikembalikan vendor sebagai kas (Rp, default 0). |
 | `cashAccountId` | body | `uuid` | tidak | Akun kas/bank penerima; wajib bila cashAmount > 0. |
 | `notes` | body | `string` | tidak | Catatan bebas. |
@@ -2239,29 +2253,40 @@ PPN, PPh dan potongan item dilebur ke nilai baris. Hanya baris `isLandedCost` da
   "kind": "action",
   "status": "pending_approval",
   "approvalId": "<id>",
-  "confirm": "Selesaikan sisa uang muka vendor <id>: offset hutang Rp {offsetAmount}, refund kas Rp {cashAmount} ke akun {cashAccountId}. Setujui?"
+  "confirm": "Selesaikan sisa uang muka vendor <id> pada tanggal 2026-01-31: offset hutang Rp {offsetAmount}, refund kas Rp {cashAmount} ke akun {cashAccountId}. Setujui?"
 }
 ```
 
-**Isi hasil:** Ringkasan penyelesaian (jurnal offset/refund dan sisa uang muka).
+**Isi hasil:** { offsetApplied, cashRefunded, applications (id aplikasi offset), cashJournalId, refundPaymentId, refundPaymentNumber } (tiga terakhir null tanpa refund kas).
 
-**Efek pembukuan/stok:** Offset: DR Hutang Usaha (2.1.1) / CR Uang Muka Vendor (1.3) per PI (outstanding PI turun). Refund kas: DR Kas/Bank / CR Uang Muka Vendor (1.3). refundedAmount dan depositBalance pemasok diperbarui.
+**Efek pembukuan/stok:** Offset: satu jurnal per PI bertanggal date (sumber DEPOSIT_OFFSET): DR Hutang Usaha (2.1.1) / CR Uang Muka Vendor (1.3), keduanya ber-Supplier; outstanding PI turun, VendorDepositApplication dibuat dengan appliedAt = date. Refund kas: dokumen Pembayaran PAY-... (VendorDepositRefund, sourcePaymentId = uang muka) dengan jurnal JV-<PAY> bertanggal date (sumber DEPOSIT_REFUND): DR Kas/Bank / CR 1.3 Uang Muka Pembelian (ber-Supplier); refundedAmount uang muka naik dan party.depositBalance turun.
 
-**Teks konfirmasi:** Selesaikan sisa uang muka vendor {id}: offset hutang Rp {offsetAmount}, refund kas Rp {cashAmount} ke akun {cashAccountId}. Setujui?
+**Teks konfirmasi:** Selesaikan sisa uang muka vendor {id} pada tanggal {date}: offset hutang Rp {offsetAmount}, refund kas Rp {cashAmount} ke akun {cashAccountId}. Setujui?
 
 **Error umum**
 
 - 400: Total melebihi sisa uang muka
-- 400: Hutang vendor tidak cukup untuk offset
 - 400: Akun yang dipilih bukan kas/bank
 - 400: Uang muka sudah dibatalkan
+- 400 DEPOSIT_OFFSET_SHORT: hutang ke Supplier pada Invoice terbuka bertanggal sampai date tidak cukup untuk offset FIFO.
+- 400 DEPOSIT_APPLY_BEFORE_DEPOSIT: tanggal sebelum tanggal uang muka
+- 400 DEPOSIT_APPLY_BEFORE_INVOICE: Invoice yang dipilih bertanggal sesudah tanggal offset
+- 400 DEPOSIT_APPLY_FUTURE_DATE: tanggal sesudah hari ini
+- 400 DEPOSIT_OFFSET_ALLOCATION_SUM: jumlah per Invoice di allocations tidak sama dengan offsetAmount
+- 400 DEPOSIT_OFFSET_ALLOCATION_INVALID: Invoice di allocations tidak ditemukan, milik pihak lain, tidak terbuka, dipilih dua kali, atau sisa tagihannya kurang
+- 400 DEPOSIT_OFFSET_EXCEEDS_REMAINING: offset melebihi sisa uang muka
+- 400 PERIOD_CLOSED: tahun buku tanggal offset tertutup
 - 400 PERIOD_LOCKED: tanggal dokumen pada atau sebelum tanggal kunci periode bulanan (period_lock_get); minta pemegang hak period.lock memundurkan kunci
+- 400 DEPOSIT_REFUND_BEFORE_DEPOSIT: tanggal refund kas sebelum tanggal uang muka
+- 400 DEPOSIT_REFUND_FUTURE_DATE: tanggal refund kas sesudah hari ini
+- 400 DEPOSIT_REFUND_EXCEEDS_REMAINING: refund kas melebihi sisa uang muka
+- 403: refund kas (cashAmount > 0) tanpa izin modul Pembayaran (edit) atau tanpa capability deposit.refund
 
-**Tool terkait:** [`vdep_balance`](#vdep_balance), [`vdep_apply`](#vdep_apply), [`vdep_refund_list`](#vdep_refund_list), [`vdep_refund_cancel`](#vdep_refund_cancel)
+**Tool terkait:** [`vdep_balance`](#vdep_balance), [`vdep_apply`](#vdep_apply), [`vdep_refund_list`](#vdep_refund_list), [`vdep_refund_cancel`](#vdep_refund_cancel), [`vdep_refund_payment_cancel`](#vdep_refund_payment_cancel)
 
 ### vdep_refund_cancel
 
-**Ringkasan:** Membatalkan satu refund kas uang muka supplier: jurnal refund di-void, refundedAmount uang muka turun sebesar refund, saldo uang muka supplier dipulihkan. Pakai journalEntryId dari vdep_refund_list. Setelah semua refund dibatalkan, uang mukanya bisa dibatalkan (vdep_cancel). Butuh capability doc.cancel.
+**Ringkasan:** Membatalkan satu refund kas uang muka supplier lewat ID jurnalnya (untuk refund lama yang hanya berupa jurnal; jurnal milik dokumen refund PAY membatalkan dokumen itu): jurnal refund di-void, refundedAmount uang muka turun sebesar refund, saldo uang muka supplier dipulihkan. Pakai journalEntryId dari vdep_refund_list. Setelah semua refund dibatalkan, uang mukanya bisa dibatalkan (vdep_cancel). Butuh capability doc.cancel.
 
 - **Risk / tier:** `critical` / Wajib-Approve
 - **Draft-capable:** tidak (efek langsung)
@@ -2322,12 +2347,13 @@ PPN, PPh dan potongan item dilebur ke nilai baris. Hanya baris `isLandedCost` da
 - 400: uang muka tidak ditemukan atau bukan tipe uang muka supplier (uang muka berstatus Cancelled tetap boleh: data lama yang dibatalkan saat masih ada refund dikoreksi dengan membatalkan refundnya)
 - 403: tanpa capability doc.cancel
 - 400: alasan pembatalan maksimal 500 karakter
+- 400 DEPOSIT_REFUND_MISMATCH: jurnal milik dokumen refund PAY dari uang muka lain
 
-**Tool terkait:** [`vdep_refund_list`](#vdep_refund_list), [`vdep_cancel`](#vdep_cancel)
+**Tool terkait:** [`vdep_refund_list`](#vdep_refund_list), [`vdep_cancel`](#vdep_cancel), [`vdep_refund_payment_cancel`](#vdep_refund_payment_cancel)
 
 ### vdep_refund_list
 
-**Ringkasan:** Daftar refund kas satu uang muka supplier (jurnal refund), terbaru dulu, termasuk yang sudah dibatalkan: nomor jurnal, tanggal, jumlah, akun kas/bank, status, dan siapa/alasan pembatalannya. Jurnal lama tanpa tanda sumber hanya tampil bila bentuknya persis jurnal refund modul Uang Muka (jurnal manual bernarasi serupa tidak ikut).
+**Ringkasan:** Daftar refund kas satu uang muka supplier (dokumen refund PAY dan jurnal refund lama), terbaru dulu, termasuk yang sudah dibatalkan: nomor jurnal, tanggal, jumlah, akun kas/bank, status, dan siapa/alasan pembatalannya. Jurnal lama tanpa tanda sumber hanya tampil bila bentuknya persis jurnal refund modul Uang Muka (jurnal manual bernarasi serupa tidak ikut).
 
 - **Risk / tier:** `read` / Auto
 - **Roles & izin:** Admin, Accountant (modul `vendor_deposit` / `view`)
@@ -2357,17 +2383,80 @@ PPN, PPh dan potongan item dilebur ke nilai baris. Hanya baris `isLandedCost` da
 {
   "ok": true,
   "kind": "read",
-  "data": "<{ data: [{ journalEntryId, entryNumber, date, amount, status, narration, cashAccount, canc>"
+  "data": "<{ data: [{ refundPaymentId, paymentNumber, journalEntryId, entryNumber, date, amount, stat>"
 }
 ```
 
-**Isi hasil:** { data: [{ journalEntryId, entryNumber, date, amount, status, narration, cashAccount, cancelledAt, cancelledById, cancelReason }] }.
+**Isi hasil:** { data: [{ refundPaymentId, paymentNumber, journalEntryId, entryNumber, date, amount, status, narration, cashAccount, cancelledAt, cancelledById, cancelReason }] } (refundPaymentId/paymentNumber null untuk refund lama yang hanya berupa jurnal).
 
 **Error umum**
 
 - 404: uang muka supplier tidak ditemukan
 
-**Tool terkait:** [`vdep_refund`](#vdep_refund), [`vdep_refund_cancel`](#vdep_refund_cancel)
+**Tool terkait:** [`vdep_refund`](#vdep_refund), [`vdep_refund_cancel`](#vdep_refund_cancel), [`vdep_refund_payment_cancel`](#vdep_refund_payment_cancel)
+
+### vdep_refund_payment_cancel
+
+**Ringkasan:** Membatalkan satu dokumen refund kas uang muka supplier (Pembayaran PAY tipe VendorDepositRefund): dokumen Cancelled, jurnal JV-<PAY> di-void, refundedAmount uang muka turun sebesar refund, saldo uang muka supplier dipulihkan. Pakai refundPaymentId dari vdep_refund_list (refund lama tanpa dokumen: vdep_refund_cancel). Setelah semua refund dibatalkan, uang mukanya bisa dibatalkan (vdep_cancel). Butuh capability doc.cancel.
+
+- **Risk / tier:** `critical` / Wajib-Approve
+- **Draft-capable:** tidak (efek langsung)
+- **Roles & izin:** Admin, Accountant (modul `vendor_deposit` / `edit`, capability `doc.cancel`)
+- **Handler:** `POST /api/vendor-deposits/refunds/:id/cancel` (src/routes/vendorDeposits.ts)
+- **Status default:** aktif (dapat dinonaktifkan per tool di Settings → AIRA)
+
+**Parameter**
+
+| Nama | Lokasi | Tipe | Wajib | Keterangan |
+|---|---|---|---|---|
+| `id` | path | `string` | ya | ID dokumen refund (refundPaymentId dari vdep_refund_list). |
+| `reason` | body | `string` | tidak | Alasan pembatalan opsional (maks. 500 karakter); disimpan bersama ID pembatal di dokumen dan jurnal refund. |
+
+**Contoh pemanggilan**
+
+```json
+{
+  "tool": "vdep_refund_payment_cancel",
+  "args": {
+    "id": "<id>"
+  }
+}
+```
+
+**Contoh hasil (dipersingkat)**
+
+```json
+{
+  "ok": true,
+  "kind": "action",
+  "status": "pending_approval",
+  "approvalId": "<id>",
+  "confirm": "Batalkan dokumen refund <id> uang muka supplier? Jurnal refund di-void dan saldo uang muka dipulihkan."
+}
+```
+
+**Isi hasil:** { message: 'Refund uang muka dibatalkan.', id, paymentNumber, status, journalEntryId, entryNumber, amount, refundedAmount }.
+
+**Efek pembukuan/stok:** Dokumen refund Cancelled; void jurnal JV-<PAY> (DR Kas/Bank / CR 1.3 Uang Muka Pembelian): jurnal Cancelled, ledger isCancelled, saldo akun dibalik. refundedAmount uang muka berkurang sebesar refund, party.depositBalance bertambah.
+
+**Teks konfirmasi:** Batalkan dokumen refund {id} uang muka supplier? Jurnal refund di-void dan saldo uang muka dipulihkan.
+
+**Prasyarat**
+
+- Dokumen refund belum dibatalkan dan tahun buku jurnalnya masih terbuka.
+- User memiliki capability doc.cancel.
+
+**Error umum**
+
+- 400 DEPOSIT_REFUND_NOT_FOUND: tidak ada dokumen refund uang muka supplier dengan ID itu
+- 400 STALE_STATUS: refund sudah dibatalkan (juga hasil klik ganda/retry; tidak ada yang dibalik dua kali)
+- 400 PERIOD_CLOSED: tahun buku jurnal refund tertutup, koreksi lewat jurnal manual di periode berjalan
+- 400 PERIOD_LOCKED: tanggal dokumen pada atau sebelum tanggal kunci periode bulanan (period_lock_get); minta pemegang hak period.lock memundurkan kunci
+- 400 DEPOSIT_REFUND_OVER_CANCEL: jumlah refund melebihi refundedAmount tercatat; koreksi lewat jurnal manual
+- 403: tanpa capability doc.cancel
+- 400: alasan pembatalan maksimal 500 karakter
+
+**Tool terkait:** [`vdep_refund_list`](#vdep_refund_list), [`vdep_refund_cancel`](#vdep_refund_cancel), [`vdep_cancel`](#vdep_cancel)
 
 ### vdep_summary
 

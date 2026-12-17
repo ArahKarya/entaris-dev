@@ -79,7 +79,8 @@ async function inWorld(fn: (tx: Tx, w: World) => Promise<void>) {
       invalidatePermissionCache();
       try {
         const base = await createPurchaseFlowWorld(tx, YEAR);
-        const actor = await createCapUser(tx, ['doc.cancel']);
+        // A cash refund of the credit needs the payment module and deposit.refund (PR-8.D3a).
+        const actor = await createCapUser(tx, ['doc.cancel', 'deposit.refund'], { perms: { payment: 'edit' } });
         const cash = await tx.account.findFirst({ where: { accountNumber: { startsWith: '1.1.' }, isGroup: false, isActive: true } });
         if (!cash) throw new Error('No cash account (1.1.x) configured.');
         const stt = await receiveGoods(tx, base, { day: day('03-02'), lines: [{ qty: 1000, lockedUnitCost: 5000 }] });
@@ -238,9 +239,11 @@ d('vendor credit (purchase return credit)', () => {
   it('refuses to release a refunded credit', async () => {
     await inWorld(async (tx, w) => {
       const c = await credit(tx, w);
+      // A cash refund may not be after today (PR-8.D3a): the clock moves to the fixture year.
+      clockAt(`${YEAR}-03-15T03:00:00.000Z`);
       const refund = await callRoute(vendorDepositsRouter, 'post', '/:id/refund', {
         params: { id: c.id }, body: { date: day('03-15'), cashAmount: 500_000, cashAccountId: w.cashAccountId }, ...w.actor,
-      });
+      }).finally(() => vi.useRealTimers());
       expect(refund.status, JSON.stringify(refund.body)).toBe(200);
       expect(await depositBalance(tx, w.supplierA.id)).toBe('750000.00');
 

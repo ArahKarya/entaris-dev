@@ -73,6 +73,18 @@ describe('cancelRoute', () => {
       expect(cancelRoute({ source: 'journal', kind })).toMatchObject({ kind: 'redirect', path: '/gl' });
     }
   });
+
+  it('points a deposit refund Payment at the deposit refund list', () => {
+    expect(cancelRoute({ source: 'payment', kind: 'VendorDepositRefund' })).toMatchObject({
+      message: 'Batalkan dari daftar refund uang muka di modul Uang Muka Supplier.',
+    });
+    expect(cancelRoute({ source: 'payment', kind: 'CustomerDepositRefund' })).toMatchObject({
+      message: 'Batalkan dari daftar refund uang muka di modul Uang Muka Customer.',
+    });
+    expect(cancelRoute({ source: 'payment', kind: 'CustomerDeposit' })).toMatchObject({
+      message: 'Batalkan dari modul Uang Muka Customer.',
+    });
+  });
 });
 
 describe('toExportRows', () => {

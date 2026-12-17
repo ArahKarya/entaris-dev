@@ -67,22 +67,19 @@
  *   the sales invoices it reopened in id order, or those purchase invoices in id order (1a) ->
  *   journal void (accounts) -> invoices settled again -> the party opening taken again
  *   (routes/payments.ts, services/paymentRefund.ts cancelPaymentRefundInTx, PR-8.P5).
- * - Customer deposit offset (refund with offset): deposit (0) -> AR -> every open invoice of the
- *   Customer in id order -> JV numbers -> accounts (routes/customerDeposits.ts, PR-8.P3b, so it cannot
- *   cycle with a Receive or its cancel); the date bound of the FIFO joins with PR-8.D2.
- * - Deposit apply / offset: Customer apply deposit (0) -> AR -> SI -> JV number -> accounts
- *   (routes/customerDeposits.ts, PR-8.P4; moved to depositSettlement by PR-8.D1b); Supplier apply
- *   deposit (0) -> PI -> accounts, the Supplier offset locking open PIs in id order (PR-8.P4); not yet
- *   the date bound (PR-8.D1a / PR-8.D2); target deposit (0) -> AR -> SI in id order, or PI in id order (1a) -> number -> accounts,
- *   a FIFO offset locking every open invoice of the party dated on or before the offset first.
- * - Deposit apply / offset cancel: Customer deposit (0) -> AR -> SI -> application row and claim ->
- *   journal void (routes/customerDeposits.ts, PR-8.P4, so it cannot cycle with a Receive in deposit
- *   mode); Supplier not yet (PR-8.D1a): the application row, then its journal void, then the
- *   invoice; target deposit (0) -> AR -> SI, or
- *   PI (1a) -> application claim -> journal void.
- * - Deposit refund and its cancel: deposit (0) -> JV number -> accounts (PR-8.P4); not yet as a
- *   Payment (PR-8.D3a); target deposit (0) ->
- *   [cancel: the refund Payment (0, child)] -> number -> accounts.
+ * - Deposit apply: deposit (0) -> AR -> SI (Customer), or PI (1a) (Supplier) -> JV number -> accounts
+ *   (services/depositSettlement.ts).
+ * - Deposit offset: deposit (0) -> AR -> SI in id order (Customer), or PI in id order (1a)
+ *   (Supplier) -> JV numbers -> accounts (services/depositSettlement.ts offsetDepositInTx, PR-8.D2).
+ *   An offset to chosen invoices locks those; a FIFO offset locks every open invoice of the party
+ *   dated on or before the offset before it reads and picks any, so its choice is never stale.
+ * - Deposit apply / offset cancel: deposit (0) -> AR -> SI (Customer), or PI (1a) (Supplier) ->
+ *   application claim -> journal void (services/depositSettlement.ts).
+ * - Deposit refund: deposit (0) -> PAY number -> accounts; the refund Payment is created, not locked.
+ *   With an offset in the same request: deposit (0) -> AR -> SI in id order (Customer), or PI in id
+ *   order (1a) (Supplier) -> the refund's PAY number -> the offset's JV numbers -> accounts.
+ *   Its cancel: deposit (0) -> the refund Payment (0, child) -> claim -> journal void (accounts)
+ *   (services/depositSettlement.ts, PR-8.D3a).
  * - Sales return submit: AR -> SI -> items -> numbers -> accounts; the money received on the invoice
  *   (allocations, Uang Muka applications) is read after AR -> SI (services/salesReturnPlan.ts, PR-8.R2);
  *   its Customer credit is created (services/depositCredit.ts), not locked.
@@ -91,6 +88,11 @@
  * - Sales invoice submit: delivery notes in id order -> SI number -> accounts. Sales invoice cancel:
  *   AR -> SI -> claim -> delivery notes in id order -> items -> accounts.
  * - AR adjustment (close remainder, PR-8.P8) and its cancel: AR -> SI -> ARJ number -> accounts.
+ * - Any journal on AR that takes its own JV number (manual, import, recurring, the AR party opening):
+ *   AR -> JV number -> the other accounts (services/ledger/postJournal.ts, PR-8.D1b), since the
+ *   Customer deposit apply, invoice cancel and return cancel hold AR when they take a JV number.
+ *   A transaction that posts several journals (the journal import, the system account remap) takes
+ *   AR before its first JV number (lockArAccounts), since each number stays locked until commit.
  *
  * The rows are locked FOR NO KEY UPDATE, the lock a plain UPDATE of current_stock takes: stock
  * writers still exclude each other and the item master edit (FOR UPDATE), but a document line that

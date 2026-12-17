@@ -21,6 +21,7 @@ import { todayLocal } from '@/lib/date';
 import { refundErrorMessage } from '@/lib/refundErrors';
 import { RefundLimit } from './payments/RefundLimit';
 import { useRefundable } from '@/hooks/useRefundable';
+import { canRefundDepositCash } from './deposit-settle/access';
 
 type PaymentType = 'Receive' | 'Pay' | 'VendorRefund' | 'CustomerRefund';
 
@@ -101,8 +102,10 @@ const PaymentModal: React.FC<PaymentModalProps> = ({ isOpen, onClose, defaultTyp
 
   // Refund sources: direct payments (refunded via /payments) and deposits (refunded
   // via the deposit refund endpoint). `kind` routes the submit; balance caps the amount.
+  // A deposit refund is a Payment that needs deposit.refund too, so deposits are listed only with it.
+  const depositSources = canRefundDepositCash();
   const { data: sourcePayments } = useQuery({
-    queryKey: ['payments-source-for-refund', partyId, paymentType],
+    queryKey: ['payments-source-for-refund', partyId, paymentType, depositSources],
     queryFn: async () => {
       const isVendor = paymentType === 'VendorRefund';
       const directType = isVendor ? 'Pay' : 'Receive';
@@ -110,7 +113,7 @@ const PaymentModal: React.FC<PaymentModalProps> = ({ isOpen, onClose, defaultTyp
 
       const [directRes, depositRes] = await Promise.all([
         api.get('/payments', { params: { limit: 500 } }),
-        api.get(depositEndpoint, { params: { partyId } }),
+        depositSources ? api.get(depositEndpoint, { params: { partyId } }) : Promise.resolve(null),
       ]);
 
       const directs = (directRes.data.data ?? directRes.data)
@@ -126,7 +129,7 @@ const PaymentModal: React.FC<PaymentModalProps> = ({ isOpen, onClose, defaultTyp
           remaining: Number(p.amount),
         }));
 
-      const deposits = (depositRes.data.data ?? depositRes.data)
+      const deposits = (depositRes ? depositRes.data.data ?? depositRes.data : [])
         .filter((d: any) => d.status === 'Submitted' && Number(d.remaining ?? 0) > 0)
         .map((d: any) => ({
           ...d,
@@ -196,11 +199,9 @@ const PaymentModal: React.FC<PaymentModalProps> = ({ isOpen, onClose, defaultTyp
       queryClient.invalidateQueries({ queryKey: ['customer-deposits'] });
       // Refresh 'Dari Pembayaran' section on any invoice detail drawer currently open.
       queryClient.invalidateQueries({ queryKey: ['invoice-related-attachments'] });
-      // Deposit-refund response shape is { cashRefunded, applications, cashJournalId }
-      // — no top-level id. Fall back to cashJournalId so the success state shows.
-      // Attachment section is skipped for deposit refunds (no Payment row to
-      // attach to) — guarded below.
-      setSavedId(res.data?.id || res.data?.payment?.id || res.data?.cashJournalId || 'success');
+      // A deposit refund answers { cashRefunded, applications, refundPaymentId, ... }: the refund
+      // Payment takes the transfer proof like any other payment.
+      setSavedId(res.data?.id || res.data?.payment?.id || res.data?.refundPaymentId || 'success');
     },
     onError: (err: unknown) => setError(refundErrorMessage(err, t('paymentModal.saveFailed'))),
   });
@@ -599,12 +600,13 @@ const PaymentModal: React.FC<PaymentModalProps> = ({ isOpen, onClose, defaultTyp
 
       <ErrorAlert message={error} />
 
-      {/* Attachment section is skipped for deposit refunds (response is a journal, not a Payment). */}
-      {savedId && !isDepositRefund && (
+      {savedId && savedId !== 'success' && (
         <div className="space-y-3 border-t border-border pt-3">
           <div className="flex items-center gap-2">
             <CheckCircle2 className="size-4 text-success-text" aria-hidden />
-            <span className="text-xs font-semibold text-success-text">{t('paymentModal.saved')}</span>
+            <span className="text-xs font-semibold text-success-text">
+              {isDepositRefund ? t('paymentModal.depositRefundSaved') : t('paymentModal.saved')}
+            </span>
             <span className="ml-auto flex items-center gap-1 text-xs text-muted-foreground">
               <Paperclip className="size-3" aria-hidden /> {t('paymentModal.transferProof')}
             </span>
@@ -613,11 +615,11 @@ const PaymentModal: React.FC<PaymentModalProps> = ({ isOpen, onClose, defaultTyp
           <AttachmentUpload referenceType="payment" referenceId={savedId} />
         </div>
       )}
-      {savedId && isDepositRefund && (
+      {savedId === 'success' && (
         <div className="flex items-center gap-2 border-t border-border pt-3" role="status">
           <CheckCircle2 className="size-4 text-success-text" aria-hidden />
           <span className="text-xs font-semibold text-success-text">
-            {t('paymentModal.depositRefundSaved')}
+            {isDepositRefund ? t('paymentModal.depositRefundSaved') : t('paymentModal.saved')}
           </span>
         </div>
       )}

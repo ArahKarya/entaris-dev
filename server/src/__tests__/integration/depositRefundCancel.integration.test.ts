@@ -75,7 +75,8 @@ async function inRollback(fn: (tx: Tx) => Promise<void>) {
       state.tx = tx;
       invalidatePermissionCache();
       try {
-        actor = await createCapUser(tx, ['doc.cancel']);
+        // The cash refund of the fixture needs the payment module and deposit.refund (PR-8.D3a).
+        actor = await createCapUser(tx, ['doc.cancel', 'deposit.refund'], { perms: { payment: 'edit' } });
         await fn(tx);
       } finally {
         state.tx = null;
@@ -136,11 +137,14 @@ async function depositWithRefund(tx: Tx, side: Side): Promise<Fixture> {
   const depositAccountId = createJournal.items.find((i) => i.partyId === party.id)!.accountId;
   const balancesBeforeRefund = await accountBalances(tx, [depositAccountId, cashAccountId]);
 
+  // A cash refund may not be dated after today (PR-8.D3a): the clock moves to the fixture year.
+  vi.useFakeTimers({ toFake: ['Date'] });
+  vi.setSystemTime(new Date(`${Y}-04-06T12:00:00+07:00`));
   const refund = await callRoute(s.router, 'post', '/:id/refund', {
     params: { id: payment.id },
     body: { date: `${Y}-04-05`, cashAmount: 4_000_000, cashAccountId },
     ...actor,
-  });
+  }).finally(() => vi.useRealTimers());
   expect(refund.status, JSON.stringify(refund.body)).toBe(200);
   return {
     side, partyId: party.id, depositId: payment.id, depositNumber: payment.paymentNumber,

@@ -32,7 +32,6 @@ import { submitPaymentInTx } from '../../services/paymentSubmit';
 import { setOpeningBalanceInTx } from '../../services/ledger/openingBalance';
 import { INVOICE_OUTSTANDING_RANGE, setSalesInvoiceOutstandingInTx } from '../../services/salesInvoiceStatus';
 import { BusinessError } from '../../utils/errors';
-import { businessDayOf } from '../../utils/businessDate';
 import paymentsRouter from '../../routes/payments';
 import customerDepositsRouter from '../../routes/customerDeposits';
 
@@ -133,13 +132,6 @@ async function codeOf(p: Promise<unknown>): Promise<string | undefined> {
   return 'NO_ERROR';
 }
 
-/** A year open for today, which the deposit apply route posts into. */
-async function ensureOpenToday(tx: Tx) {
-  const today = new Date();
-  const open = await tx.fiscalYear.findFirst({ where: { startDate: { lte: today }, endDate: { gte: today }, isClosed: false } });
-  if (!open) await createFiscalYear(tx, { year: Number(businessDayOf(today).slice(0, 4)) });
-}
-
 d('sales invoice status follows the outstanding (E4-R1)', () => {
   it('part return, payment, return cancel, payment again', async () => {
     await inRollback(async (tx) => {
@@ -218,12 +210,13 @@ d('sales invoice status follows the outstanding (E4-R1)', () => {
         { date: `${Y}-03-06`, partyId: c, paymentType: 'CustomerDeposit', accountId: cashAccountId, amount: 10 * JT },
         actor.userId,
       );
-      await ensureOpenToday(tx);
-
+      // A dated apply may not be after today (PR-8.D1b): the clock moves to the fixture year.
+      vi.useFakeTimers({ toFake: ['Date'] });
+      vi.setSystemTime(new Date(`${Y}-04-01T12:00:00+07:00`));
       const applied = await callRoute(customerDepositsRouter, 'post', '/apply', {
-        body: { depositPaymentId: deposit.id, salesInvoiceId: si.id, amount: 4 * JT },
+        body: { depositPaymentId: deposit.id, salesInvoiceId: si.id, amount: 4 * JT, date: `${Y}-03-06` },
         ...actor,
-      });
+      }).finally(() => vi.useRealTimers());
       expect(applied.status, JSON.stringify(applied.body)).toBeLessThan(300);
       expect(await inv(tx, si.id)).toEqual({ status: 'PartiallyPaid', outstanding: 6 * JT });
 
@@ -233,9 +226,12 @@ d('sales invoice status follows the outstanding (E4-R1)', () => {
       expect(cancelled.status, JSON.stringify(cancelled.body)).toBe(200);
       expect(await inv(tx, si.id)).toEqual({ status: 'Submitted', outstanding: 10 * JT });
 
+      // The dated offset may not be after today either (PR-8.D2).
+      vi.useFakeTimers({ toFake: ['Date'] });
+      vi.setSystemTime(new Date(`${Y}-05-02T12:00:00+07:00`));
       const offset = await callRoute(customerDepositsRouter, 'post', '/:id/refund', {
         params: { id: deposit.id }, body: { date: `${Y}-05-01`, offsetAmount: 10 * JT, cashAmount: 0 }, ...actor,
-      });
+      }).finally(() => vi.useRealTimers());
       expect(offset.status, JSON.stringify(offset.body)).toBeLessThan(300);
       expect(await inv(tx, si.id)).toEqual({ status: 'Paid', outstanding: 0 });
     });

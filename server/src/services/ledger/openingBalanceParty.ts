@@ -303,12 +303,14 @@ export async function setPartyOpeningInTx(tx: Tx, input: SetOpeningInput, partyI
   }
   // The opening deposit payments first, then the numbers (advisory locks), the account rows and the
   // party row: the order of the deposit apply/refund routes (payment row, then the JV number) and
-  // of every JV writer (number, then accounts).
+  // of every JV writer (number, then accounts). An AR opening locks AR before the numbers, as the
+  // Customer deposit apply and invoice cancel hold AR when they take a JV number (step 8 §2.2).
   if (cfg.deposit) {
     const before = await findActivePartyOpeningJournals(tx, partyId, kind);
     const ids = before.deposits.map((d) => d.payment.id);
     if (ids.length > 0) await tx.$queryRaw`SELECT id FROM payments WHERE id = ANY(${ids}::text[]) ORDER BY id FOR UPDATE`;
   }
+  if (cfg.role === 'AR') await lockAccounts(tx, [target.id]);
   const paymentNumber = cfg.deposit ? await generateDocumentNumber(tx, 'PAY', instant, fy.id) : null;
   const entryNumber = await generateDocumentNumber(tx, 'JV', instant, fy.id);
   await lockAccounts(tx, [target.id, equity.id]);

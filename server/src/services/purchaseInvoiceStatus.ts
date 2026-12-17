@@ -1,9 +1,9 @@
 // Purchase invoice status follows its outstanding amount, as on the sales side
 // (services/salesInvoiceStatus.ts, one derivation rule). setPurchaseInvoiceOutstandingInTx is the one
-// writer for a change of a purchase invoice's outstanding: price revision, purchase return, and
-// since PR-8.P3b Pay, its cancel and the vendor refund. The deposit apply, apply cancel and offset
-// writers move to it with PR-8.D1a / PR-8.D2; purchaseInvoiceOutstandingWriters.test.ts keeps any
-// other writer out. Nothing is clamped: a result outside [0, grand total] is refused.
+// writer for a change of a purchase invoice's outstanding: price revision, purchase return, since
+// PR-8.P3b Pay, its cancel and the vendor refund, and the Supplier deposit apply, its cancel and the
+// offset (services/depositSettlement.ts); purchaseInvoiceOutstandingWriters.test.ts keeps any other
+// writer out. Nothing is clamped: a result outside [0, grand total] is refused.
 
 import Decimal from 'decimal.js';
 import type { Prisma } from '@prisma/client';

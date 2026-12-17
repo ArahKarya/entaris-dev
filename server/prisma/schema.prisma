@@ -2069,9 +2069,12 @@ model VendorDepositApplication {
   journalEntryId    String?         @unique @map("journal_entry_id")
   journalEntry      JournalEntry?   @relation(fields: [journalEntryId], references: [id])
   isCancelled       Boolean         @default(false) @map("is_cancelled")
+  /// Accounting date of the application (owner decision #19); its journal has the same date.
   appliedAt         DateTime        @default(now()) @map("applied_at")
   cancelledAt       DateTime?       @map("cancelled_at")
   createdBy         String          @map("created_by")
+  /// When the row was entered (PR-8.D1b); rows from before carry applied_at.
+  createdAt         DateTime        @default(now()) @map("created_at")
   user              User            @relation(fields: [createdBy], references: [id])
 
   @@index([depositPaymentId])
@@ -2089,9 +2092,12 @@ model CustomerDepositApplication {
   journalEntryId   String?       @unique @map("journal_entry_id")
   journalEntry     JournalEntry? @relation(fields: [journalEntryId], references: [id])
   isCancelled      Boolean       @default(false) @map("is_cancelled")
+  /// Accounting date of the application (owner decision #19); its journal has the same date.
   appliedAt        DateTime      @default(now()) @map("applied_at")
   cancelledAt      DateTime?     @map("cancelled_at")
   createdBy        String        @map("created_by")
+  /// When the row was entered (PR-8.D1b); rows from before carry applied_at.
+  createdAt        DateTime      @default(now()) @map("created_at")
   user             User          @relation(fields: [createdBy], references: [id])
 
   @@index([depositPaymentId])

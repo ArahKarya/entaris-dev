@@ -2,19 +2,18 @@ import { Router, type Response } from 'express';
 import { Prisma } from '@prisma/client';
 import Decimal from 'decimal.js';
 import { prisma } from '../lib/prisma';
-import { AuthRequest, requireCap } from '../middleware/auth';
-import { applyAccountImpacts, recalcPartyOutstanding } from '../utils/accountBalance';
-import { generateDocumentNumber } from '../utils/documentNumber';
-import { getOpenFiscalYear } from '../utils/fiscalYear';
+import { AuthRequest, requireCap, requirePermAndCapWhen } from '../middleware/auth';
 import { validateBody } from '../utils/validate';
 import { ApplyVendorDepositSchema, CancelReasonSchema, RefundVendorDepositSchema } from '../utils/schemas';
 import { BusinessError, handleRouteError } from '../utils/errors';
-import { voidDepositApplicationJournalInTx } from '../services/depositApplicationCancel';
-import { cancelTrail, claimCancel } from '../utils/cancelClaim';
-import { assertPeriodOpen } from '../utils/periodGuard';
-import { systemAccounts } from '../services/systemAccounts';
+import {
+  applyDepositInTx, cancelApplicationInTx, cancelDepositRefundByJournalInTx, cancelDepositRefundInTx, depositRemaining, offsetDepositInTx,
+  refundDepositInTx, reserveDepositRefundNumberInTx, type ReservedRefundNumber,
+} from '../services/depositSettlement';
+import { businessToday } from '../utils/businessDate';
+import { cancelTrail } from '../utils/cancelClaim';
 import { cancelDepositPaymentInTx } from '../services/depositCancel';
-import { cancelDepositRefundInTx, depositRefundSourceKey, listDepositRefunds } from '../services/depositRefundCancel';
+import { listDepositRefunds } from '../services/depositRefundCancel';
 import { logger } from '../lib/logger';
 import { parseListPaging, parseSort } from '../utils/listQuery';
 import {
@@ -29,6 +28,13 @@ import {
 } from '../services/vendorDepositList';
 
 const router = Router();
+
+/**
+ * A cash refund pays money out of (or into) a cash account as a Payment, so it also needs the
+ * payment module and the deposit.refund right (owner decision #18); an offset alone keeps the
+ * deposit module right only (plan step 8 §2.5).
+ */
+const cashRefundGate = requirePermAndCapWhen((req) => Number(req.body?.cashAmount ?? 0) > 0, 'payment', 'deposit.refund');
 
 const DEPOSIT_LIST_INCLUDE = {
   party: true,
@@ -159,7 +165,7 @@ router.get('/balance/:partyId', async (req, res) => {
         new Decimal(0)
       );
       const refunded = new Decimal(d.refundedAmount.toString());
-      const remaining = new Decimal(d.amount.toString()).minus(totalApplied).minus(refunded);
+      const remaining = depositRemaining({ ...d, applications: d.depositApplications });
       return {
         id: d.id,
         paymentNumber: d.paymentNumber,
@@ -198,122 +204,20 @@ router.patch('/:id/cancel', requireCap('doc.cancel'), async (req: AuthRequest, r
   }
 });
 
-// POST /api/vendor-deposits/apply — apply deposit to purchase invoice
+// POST /api/vendor-deposits/apply — apply deposit to purchase invoice (services/depositSettlement.ts)
 router.post('/apply', async (req: AuthRequest, res) => {
   const body = validateBody(ApplyVendorDepositSchema, req.body, res);
   if (!body) return;
 
   try {
-    const result = await prisma.$transaction(async (tx: Prisma.TransactionClient) => {
-      // Lock rows to prevent concurrent application
-      await tx.$queryRaw`SELECT id FROM payments WHERE id = ${body.depositPaymentId} FOR UPDATE`;
-      await tx.$queryRaw`SELECT id FROM purchase_invoices WHERE id = ${body.purchaseInvoiceId} FOR UPDATE`;
-
-      const deposit = await tx.payment.findUnique({
-        where: { id: body.depositPaymentId },
-        include: { depositApplications: { where: { isCancelled: false } } },
-      });
-      if (!deposit) throw new BusinessError('Deposit tidak ditemukan.');
-      if (deposit.paymentType !== 'VendorDeposit') throw new BusinessError('Pembayaran bukan tipe Uang Muka Supplier.');
-      if (deposit.status !== 'Submitted') throw new BusinessError('Deposit sudah dibatalkan.');
-
-      const invoice = await tx.purchaseInvoice.findUnique({
-        where: { id: body.purchaseInvoiceId },
-        include: { supplier: true },
-      });
-      if (!invoice) throw new BusinessError('Invoice pembelian tidak ditemukan.');
-      if (invoice.status === 'Cancelled') throw new BusinessError('Invoice sudah dibatalkan.');
-      if (invoice.status === 'Paid') throw new BusinessError('Invoice sudah lunas.');
-
-      if (deposit.partyId !== invoice.partyId) {
-        throw new BusinessError('Deposit dan invoice harus dari supplier yang sama.');
-      }
-
-      const totalApplied = deposit.depositApplications.reduce(
-        (sum, app) => sum.plus(new Decimal(app.appliedAmount.toString())),
-        new Decimal(0)
-      );
-      const refunded = new Decimal(deposit.refundedAmount.toString());
-      const depositRemaining = new Decimal(deposit.amount.toString()).minus(totalApplied).minus(refunded);
-      const invoiceOutstanding = new Decimal(invoice.outstanding.toString());
-      const applyAmount = new Decimal(body.amount);
-
-      if (applyAmount.gt(depositRemaining)) {
-        throw new BusinessError(`Sisa deposit hanya Rp ${depositRemaining.toFixed(2)}. Tidak cukup.`);
-      }
-      if (applyAmount.gt(invoiceOutstanding)) {
-        throw new BusinessError(`Sisa outstanding invoice hanya Rp ${invoiceOutstanding.toFixed(2)}.`);
-      }
-
-      const parsedDate = new Date();
-      const fiscalYear = await getOpenFiscalYear(tx, parsedDate);
-
-      const apAccount = await systemAccounts.getAccount('AP');
-      const depositAccount = await systemAccounts.getAccount('VENDOR_DEPOSIT');
-
-      const applyAmountNum = applyAmount.toNumber();
-
-      // Create journal: DR AP / CR Uang Muka Vendor
-      const jvNumber = await generateDocumentNumber(tx, 'JV', parsedDate, fiscalYear.id);
-      const journalEntry = await tx.journalEntry.create({
-        data: {
-          entryNumber: jvNumber,
-          date: parsedDate,
-          narration: `Aplikasi Uang Muka: ${deposit.paymentNumber} → ${invoice.invoiceNumber}`,
-          status: 'Submitted',
-          fiscalYearId: fiscalYear.id,
-          createdBy: req.user!.userId,
-          submittedAt: new Date(),
-          items: {
-            create: [
-              { accountId: apAccount.id, partyId: invoice.partyId, debit: applyAmountNum, credit: 0, description: `Aplikasi UM: ${deposit.paymentNumber}` },
-              { accountId: depositAccount.id, partyId: invoice.partyId, debit: 0, credit: applyAmountNum, description: `Aplikasi UM: ${deposit.paymentNumber}` },
-            ],
-          },
-        },
-      });
-
-      await tx.accountingLedgerEntry.createMany({
-        data: [
-          { date: parsedDate, accountId: apAccount.id, partyId: invoice.partyId, debit: applyAmountNum, credit: 0, referenceType: 'JournalEntry', referenceId: journalEntry.id, description: `Aplikasi UM: ${deposit.paymentNumber}`, fiscalYearId: fiscalYear.id },
-          { date: parsedDate, accountId: depositAccount.id, partyId: invoice.partyId, debit: 0, credit: applyAmountNum, referenceType: 'JournalEntry', referenceId: journalEntry.id, description: `Aplikasi UM: ${deposit.paymentNumber}`, fiscalYearId: fiscalYear.id },
-        ],
-      });
-
-      // Id order, like a Pay that posts AP and the deposit account (plan step 8 §2.2 step 4).
-      await applyAccountImpacts(tx, [
-        { accountId: apAccount.id, debit: applyAmountNum, credit: 0 },
-        { accountId: depositAccount.id, debit: 0, credit: applyAmountNum },
-      ]);
-
-      // Update invoice outstanding
-      const newOutstanding = invoiceOutstanding.minus(applyAmount);
-      const newStatus = newOutstanding.lte(new Decimal('0.01')) ? 'Paid' : 'PartiallyPaid';
-      await tx.purchaseInvoice.update({
-        where: { id: invoice.id },
-        data: { outstanding: newOutstanding.toNumber(), status: newStatus },
-      });
-
-      // Update party balances
-      await tx.party.update({
-        where: { id: invoice.partyId },
-        data: { depositBalance: { decrement: applyAmountNum } },
-      });
-      await recalcPartyOutstanding(tx, invoice.partyId);
-
-      // Create application record
-      const application = await tx.vendorDepositApplication.create({
-        data: {
-          depositPaymentId: deposit.id,
-          purchaseInvoiceId: invoice.id,
-          appliedAmount: applyAmountNum,
-          journalEntryId: journalEntry.id,
-          createdBy: req.user!.userId,
-        },
-      });
-
-      return application;
-    }, { timeout: 15000 });
+    const result = await prisma.$transaction((tx: Prisma.TransactionClient) => applyDepositInTx(tx, {
+      side: 'VENDOR',
+      depositId: body.depositPaymentId,
+      invoiceId: body.purchaseInvoiceId,
+      amount: body.amount,
+      date: body.date ?? businessToday(),
+      userId: req.user!.userId,
+    }), { timeout: 15000 });
 
     return res.status(201).json(result);
   } catch (error: any) {
@@ -321,57 +225,16 @@ router.post('/apply', async (req: AuthRequest, res) => {
   }
 });
 
-// POST /api/vendor-deposits/apply/:id/cancel — cancel deposit application
+// POST /api/vendor-deposits/apply/:id/cancel — cancel deposit application (services/depositSettlement.ts)
 router.post('/apply/:id/cancel', requireCap('doc.cancel'), async (req: AuthRequest, res) => {
   const body = validateBody(CancelReasonSchema, req.body ?? {}, res);
   if (!body) return;
   try {
-    const result = await prisma.$transaction(async (tx: Prisma.TransactionClient) => {
-      const applicationId = req.params.id as string;
-      // Row lock: a second concurrent cancel waits here, then sees isCancelled.
-      await tx.$queryRaw`SELECT id FROM vendor_deposit_applications WHERE id = ${applicationId} FOR UPDATE`;
-      const application = await tx.vendorDepositApplication.findUnique({
-        where: { id: applicationId },
-        include: {
-          depositPayment: true,
-          purchaseInvoice: { include: { supplier: true } },
-          journalEntry: { include: { items: true } },
-        },
-      });
-      if (!application) throw new BusinessError('Aplikasi uang muka tidak ditemukan.');
-      if (application.isCancelled) throw new BusinessError('Aplikasi sudah dibatalkan.');
-      await claimCancel(tx.vendorDepositApplication, application.id, { isCancelled: true, cancelledAt: new Date() });
-
-      const applyAmount = new Decimal(application.appliedAmount.toString());
-      const applyAmountNum = applyAmount.toNumber();
-
-      // Void the application journal; rejected when its fiscal year (the apply date's) is closed,
-      // or when it was already cancelled (the old Journal menu already reversed the deposit balance).
-      // Legacy applications without a journal are checked against the apply date's year.
-      if (application.journalEntry) {
-        await voidDepositApplicationJournalInTx(tx, application.journalEntry, cancelTrail(req.user!.userId, body.reason));
-      } else {
-        await assertPeriodOpen(tx, { date: application.appliedAt }, 'uang muka');
-      }
-
-      // Restore invoice outstanding
-      const invoice = application.purchaseInvoice;
-      const newOutstanding = new Decimal(invoice.outstanding.toString()).plus(applyAmount);
-      const newStatus = newOutstanding.gte(new Decimal(invoice.grandTotal.toString())) ? 'Submitted' : 'PartiallyPaid';
-      await tx.purchaseInvoice.update({
-        where: { id: invoice.id },
-        data: { outstanding: newOutstanding.toNumber(), status: newStatus },
-      });
-
-      // Restore party balances
-      await tx.party.update({
-        where: { id: invoice.partyId },
-        data: { depositBalance: { increment: applyAmountNum } },
-      });
-      await recalcPartyOutstanding(tx, invoice.partyId);
-
-      return { id: application.id, status: 'Cancelled' };
-    }, { timeout: 15000 });
+    const result = await prisma.$transaction((tx: Prisma.TransactionClient) => cancelApplicationInTx(tx, {
+      side: 'VENDOR',
+      applicationId: req.params.id as string,
+      trail: cancelTrail(req.user!.userId, body.reason),
+    }), { timeout: 15000 });
 
     return res.json(result);
   } catch (error: any) {
@@ -379,10 +242,10 @@ router.post('/apply/:id/cancel', requireCap('doc.cancel'), async (req: AuthReque
   }
 });
 
-// POST /api/vendor-deposits/:id/refund — selesaikan sisa uang muka via
-// offset hutang (FIFO ke purchase invoice terlama) dan/atau refund kas dari
-// vendor (vendor mengembalikan DP ke rekening kita).
-router.post('/:id/refund', async (req: AuthRequest, res) => {
+// POST /api/vendor-deposits/:id/refund — selesaikan sisa uang muka via offset hutang
+// (services/depositSettlement.ts: bertanggal, ke Invoice yang dipilih atau FIFO) dan/atau refund kas
+// dari vendor (vendor mengembalikan DP ke rekening kita).
+router.post('/:id/refund', cashRefundGate, async (req: AuthRequest, res) => {
   const body = validateBody(RefundVendorDepositSchema, req.body, res);
   if (!body) return;
 
@@ -393,21 +256,13 @@ router.post('/:id/refund', async (req: AuthRequest, res) => {
 
       const deposit = await tx.payment.findUnique({
         where: { id: depositId },
-        include: {
-          party: true,
-          depositApplications: { where: { isCancelled: false } },
-        },
+        include: { depositApplications: { where: { isCancelled: false } } },
       });
       if (!deposit) throw new BusinessError('Uang muka tidak ditemukan.');
       if (deposit.paymentType !== 'VendorDeposit') throw new BusinessError('Bukan tipe uang muka supplier.');
       if (deposit.status !== 'Submitted') throw new BusinessError('Uang muka sudah dibatalkan.');
 
-      const totalApplied = deposit.depositApplications.reduce(
-        (sum, app) => sum.plus(new Decimal(app.appliedAmount.toString())),
-        new Decimal(0),
-      );
-      const alreadyRefunded = new Decimal(deposit.refundedAmount.toString());
-      const remaining = new Decimal(deposit.amount.toString()).minus(totalApplied).minus(alreadyRefunded);
+      const remaining = depositRemaining({ ...deposit, applications: deposit.depositApplications });
 
       const offsetReq = new Decimal(body.offsetAmount);
       const cashReq = new Decimal(body.cashAmount);
@@ -416,163 +271,46 @@ router.post('/:id/refund', async (req: AuthRequest, res) => {
         throw new BusinessError(`Total ${totalReq.toFixed(2)} melebihi sisa uang muka ${remaining.toFixed(2)}.`);
       }
 
-      const parsedDate = new Date(body.date);
-      if (isNaN(parsedDate.getTime())) throw new BusinessError('Format tanggal tidak valid.');
-      const fiscalYear = await getOpenFiscalYear(tx, parsedDate);
-
-      const depositAccount = await systemAccounts.getAccount('VENDOR_DEPOSIT');
-      const apAccount = await systemAccounts.getAccount('AP');
-
-      const createdApplications: string[] = [];
-      let cashJournalId: string | null = null;
-
-      // Offset against payables (FIFO, oldest first).
-      if (offsetReq.gt(0)) {
-        await tx.$queryRaw`SELECT id FROM purchase_invoices WHERE party_id = ${deposit.partyId} AND status IN ('Submitted','PartiallyPaid','Overdue') ORDER BY id FOR UPDATE`;
-
-        const invoices = await tx.purchaseInvoice.findMany({
-          where: {
-            partyId: deposit.partyId,
-            status: { in: ['Submitted', 'PartiallyPaid', 'Overdue'] },
-          },
-          orderBy: { date: 'asc' },
-        });
-
-        let remainingOffset = offsetReq;
-        for (const inv of invoices) {
-          if (remainingOffset.lte(0)) break;
-          const invOut = new Decimal(inv.outstanding.toString());
-          if (invOut.lte(0)) continue;
-          const apply = Decimal.min(invOut, remainingOffset);
-          const applyNum = apply.toNumber();
-
-          const jvNumber = await generateDocumentNumber(tx, 'JV', parsedDate, fiscalYear.id);
-          const je = await tx.journalEntry.create({
-            data: {
-              entryNumber: jvNumber,
-              date: parsedDate,
-              narration: `Offset UM Vendor: ${deposit.paymentNumber} → ${inv.invoiceNumber}`,
-              status: 'Submitted',
-              fiscalYearId: fiscalYear.id,
-              createdBy: req.user!.userId,
-              submittedAt: new Date(),
-              sourceType: 'DEPOSIT_OFFSET',
-              items: {
-                create: [
-                  { accountId: apAccount.id, partyId: deposit.partyId, debit: applyNum, credit: 0, description: `Offset hutang: ${inv.invoiceNumber}` },
-                  { accountId: depositAccount.id, partyId: deposit.partyId, debit: 0, credit: applyNum, description: `Offset UM Vendor: ${deposit.paymentNumber}` },
-                ],
-              },
-            },
-          });
-
-          await tx.accountingLedgerEntry.createMany({
-            data: [
-              { date: parsedDate, accountId: apAccount.id, partyId: deposit.partyId, debit: applyNum, credit: 0, referenceType: 'JournalEntry', referenceId: je.id, description: `Offset hutang: ${inv.invoiceNumber}`, fiscalYearId: fiscalYear.id },
-              { date: parsedDate, accountId: depositAccount.id, partyId: deposit.partyId, debit: 0, credit: applyNum, referenceType: 'JournalEntry', referenceId: je.id, description: `Offset UM Vendor: ${deposit.paymentNumber}`, fiscalYearId: fiscalYear.id },
-            ],
-          });
-
-          await applyAccountImpacts(tx, [
-            { accountId: apAccount.id, debit: applyNum, credit: 0 },
-            { accountId: depositAccount.id, debit: 0, credit: applyNum },
-          ]);
-
-          const newOut = invOut.minus(apply);
-          await tx.purchaseInvoice.update({
-            where: { id: inv.id },
-            data: {
-              outstanding: newOut.toNumber(),
-              status: newOut.lte(new Decimal('0.01')) ? 'Paid' : 'PartiallyPaid',
-            },
-          });
-
-          const app = await tx.vendorDepositApplication.create({
-            data: {
-              depositPaymentId: deposit.id,
-              purchaseInvoiceId: inv.id,
-              appliedAmount: applyNum,
-              journalEntryId: je.id,
-              createdBy: req.user!.userId,
-            },
-          });
-          createdApplications.push(app.id);
-
-          await tx.party.update({
-            where: { id: deposit.partyId },
-            data: { depositBalance: { decrement: applyNum } },
-          });
-
-          remainingOffset = remainingOffset.minus(apply);
-        }
-
-        if (remainingOffset.gt(new Decimal('0.01'))) {
-          throw new BusinessError(
-            `Hutang supplier tidak cukup untuk offset. Sisa offset yang tidak teralokasi: Rp ${remainingOffset.toFixed(2)}.`,
-          );
-        }
-        await recalcPartyOutstanding(tx, deposit.partyId);
-      }
-
-      // Vendor mengembalikan kas DP ke rekening kita: DR Bank/Kas / CR Uang Muka Pembelian.
-      if (cashReq.gt(0)) {
-        const cashAccount = await tx.account.findUnique({ where: { id: body.cashAccountId! } });
-        if (!cashAccount) throw new BusinessError('Akun kas/bank tidak ditemukan.');
-        const isCash = await systemAccounts.isCashAccount(cashAccount.accountNumber);
-        if (!isCash) throw new BusinessError('Akun yang dipilih bukan kas/bank.');
-
-        const cashNum = cashReq.toNumber();
-        const jvNumber = await generateDocumentNumber(tx, 'JV', parsedDate, fiscalYear.id);
-        const je = await tx.journalEntry.create({
-          data: {
-            entryNumber: jvNumber,
-            date: parsedDate,
-            narration: `Refund UM Vendor: ${deposit.paymentNumber} - ${deposit.party.name}`,
-            status: 'Submitted',
-            fiscalYearId: fiscalYear.id,
-            createdBy: req.user!.userId,
-            submittedAt: new Date(),
-            sourceType: 'DEPOSIT_REFUND',
-            sourceKey: depositRefundSourceKey(deposit.id),
-            items: {
-              create: [
-                { accountId: cashAccount.id, debit: cashNum, credit: 0, description: `Refund UM Vendor: ${deposit.paymentNumber}` },
-                { accountId: depositAccount.id, partyId: deposit.partyId, debit: 0, credit: cashNum, description: `Refund UM Vendor: ${deposit.paymentNumber}` },
-              ],
-            },
-          },
-        });
-        cashJournalId = je.id;
-
-        await tx.accountingLedgerEntry.createMany({
-          data: [
-            { date: parsedDate, accountId: cashAccount.id, debit: cashNum, credit: 0, referenceType: 'JournalEntry', referenceId: je.id, description: `Refund UM Vendor: ${deposit.paymentNumber}`, fiscalYearId: fiscalYear.id },
-            { date: parsedDate, accountId: depositAccount.id, partyId: deposit.partyId, debit: 0, credit: cashNum, referenceType: 'JournalEntry', referenceId: je.id, description: `Refund UM Vendor: ${deposit.paymentNumber}`, fiscalYearId: fiscalYear.id },
-          ],
-        });
-
-        await applyAccountImpacts(tx, [
-          { accountId: cashAccount.id, debit: cashNum, credit: 0 },
-          { accountId: depositAccount.id, debit: 0, credit: cashNum },
-        ]);
-
-        await tx.party.update({
-          where: { id: deposit.partyId },
-          data: { depositBalance: { decrement: cashNum } },
-        });
-
-        await tx.payment.update({
-          where: { id: deposit.id },
-          data: { refundedAmount: { increment: cashNum } },
-        });
-      }
+      // Offset against payables: deposit (0) -> the chosen or open PIs in id order (1a) -> accounts,
+      // dated body.date (step 8 §2.2, §2.5).
+      // With a cash refund too, its PAY number is taken after the invoice locks and before the
+      // offset's journals, so AP / AR is never held while waiting for the PAY series.
+      let reserved: ReservedRefundNumber | undefined;
+      const applications = offsetReq.gt(0) || body.allocations?.length
+        ? await offsetDepositInTx(tx, {
+          side: 'VENDOR',
+          depositId,
+          date: body.date,
+          amount: offsetReq,
+          allocations: body.allocations,
+          userId: req.user!.userId,
+          afterInvoiceLocks: cashReq.gt(0)
+            ? async () => { reserved = await reserveDepositRefundNumberInTx(tx, body.date); }
+            : undefined,
+        })
+        : [];
+      // Cash refund: a refund Payment with its JV-<PAY> journal (services/depositSettlement.ts, E5-R6).
+      const refund = cashReq.gt(0)
+        ? await refundDepositInTx(tx, {
+          side: 'VENDOR',
+          depositId,
+          date: body.date,
+          cashAccountId: body.cashAccountId!,
+          amount: cashReq,
+          notes: body.notes,
+          userId: req.user!.userId,
+          reserved,
+        })
+        : null;
 
       return {
         message: 'Uang muka supplier diselesaikan.',
         offsetApplied: offsetReq.toNumber(),
         cashRefunded: cashReq.toNumber(),
-        applications: createdApplications,
-        cashJournalId,
+        applications: applications.map((a) => a.id),
+        cashJournalId: refund?.journalEntryId ?? null,
+        refundPaymentId: refund?.id ?? null,
+        refundPaymentNumber: refund?.paymentNumber ?? null,
       };
     }, { timeout: 20000 });
 
@@ -582,7 +320,8 @@ router.post('/:id/refund', async (req: AuthRequest, res) => {
   }
 });
 
-// GET /api/vendor-deposits/:id/refunds — cash refunds of one deposit (refund journals), newest first.
+// GET /api/vendor-deposits/:id/refunds — cash refunds of one deposit, newest first: refund Payments and
+// refunds posted as journals only (services/depositRefundCancel.ts listDepositRefunds).
 router.get('/:id/refunds', async (req, res) => {
   try {
     const refunds = await listDepositRefunds(prisma, 'vendor', req.params.id as string);
@@ -594,19 +333,40 @@ router.get('/:id/refunds', async (req, res) => {
   }
 });
 
-// POST /api/vendor-deposits/:id/refunds/:journalId/cancel — cancel one refund (requires doc.cancel):
-// voids its journal, lowers refundedAmount and restores the supplier deposit balance.
-router.post('/:id/refunds/:journalId/cancel', requireCap('doc.cancel'), async (req: AuthRequest, res) => {
+// POST /api/vendor-deposits/refunds/:id/cancel — cancel one refund Payment (requires doc.cancel): voids its
+// journal, lowers the deposit's refundedAmount and restores the supplier deposit balance
+// (services/depositSettlement.ts).
+router.post('/refunds/:id/cancel', requireCap('doc.cancel'), async (req: AuthRequest, res) => {
   const body = validateBody(CancelReasonSchema, req.body ?? {}, res);
   if (!body) return;
   try {
     const result = await prisma.$transaction(
       (tx: Prisma.TransactionClient) => cancelDepositRefundInTx(tx, {
-        side: 'vendor',
+        side: 'VENDOR',
+        refundPaymentId: req.params.id as string,
+        trail: cancelTrail(req.user!.userId, body.reason),
+      }),
+      { timeout: 15000 },
+    );
+    return res.json({ message: 'Refund uang muka dibatalkan.', ...result });
+  } catch (error) {
+    return handleRouteError(res, error, 'POST /vendor-deposits/refunds/:id/cancel', 'Gagal membatalkan refund uang muka.');
+  }
+});
+
+// POST /api/vendor-deposits/:id/refunds/:journalId/cancel — cancel one refund by its journal (requires
+// doc.cancel), kept for refunds posted as journals only (owner decision #20); the journal of a refund
+// Payment cancels that Payment.
+router.post('/:id/refunds/:journalId/cancel', requireCap('doc.cancel'), async (req: AuthRequest, res) => {
+  const body = validateBody(CancelReasonSchema, req.body ?? {}, res);
+  if (!body) return;
+  try {
+    const result = await prisma.$transaction(
+      (tx: Prisma.TransactionClient) => cancelDepositRefundByJournalInTx(tx, {
+        side: 'VENDOR',
         depositId: req.params.id as string,
         journalEntryId: req.params.journalId as string,
-        userId: req.user!.userId,
-        reason: body.reason,
+        trail: cancelTrail(req.user!.userId, body.reason),
       }),
       { timeout: 15000 },
     );

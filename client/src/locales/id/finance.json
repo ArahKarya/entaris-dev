@@ -434,7 +434,9 @@
       "customerDepositLabel": "Batalkan di Uang Muka Customer",
       "customerDepositMessage": "Batalkan dari modul Uang Muka Customer.",
       "journalLabel": "Batalkan di Jurnal Umum",
-      "journalMessage": "Transaksi ini dibuat dari jurnal. Batalkan dari Buku Besar."
+      "journalMessage": "Transaksi ini dibuat dari jurnal. Batalkan dari Buku Besar.",
+      "vendorDepositRefundMessage": "Batalkan dari daftar refund uang muka di modul Uang Muka Supplier.",
+      "customerDepositRefundMessage": "Batalkan dari daftar refund uang muka di modul Uang Muka Customer."
     },
     "export": {
       "date": "Tanggal",
@@ -558,7 +560,7 @@
     "close": "Tutup",
     "cancelDialog": {
       "title": "Batalkan refund {{number}}?",
-      "message": "Jurnal refund {{amount}} di-void, total refund uang muka turun, dan sisa uang muka bertambah lagi sebesar refund.",
+      "message": "Refund {{amount}} dibatalkan: jurnalnya di-void, total refund uang muka turun, dan sisa uang muka bertambah lagi sebesar refund.",
       "reason": "Alasan (opsional)",
       "reasonPlaceholder": "Mis. salah input jumlah atau akun kas",
       "confirm": "Batalkan refund"
@@ -566,7 +568,8 @@
     "toast": {
       "cancelled": "Refund {{number}} dibatalkan.",
       "cancelFailed": "Gagal membatalkan refund."
-    }
+    },
+    "journal": "Jurnal {{number}}"
   },
   "depreciationRunPanel": {
     "columns": {
@@ -1253,7 +1256,7 @@
     },
     "saved": "Tersimpan",
     "transferProof": "Lampiran Bukti Transfer",
-    "depositRefundSaved": "Refund uang muka tersimpan. Saldo deposit supplier sudah berkurang."
+    "depositRefundSaved": "Refund uang muka tersimpan sebagai dokumen Pembayaran; sisa uang muka sudah berkurang."
   },
   "paymentRequest": {
     "kind": {
@@ -2516,5 +2519,19 @@
     "openingConsumed": "Saldo awal yang dikembalikan refund ini sudah dipakai pembayaran lain. Batalkan pembayaran yang memakainya terlebih dahulu.",
     "unsourcedManual": "Refund ini dibuat sebelum refund wajib bersumber dan tidak bisa dibatalkan otomatis. Buat jurnal koreksi manual.",
     "paymentHasActiveRefund": "Pembayaran ini masih punya refund aktif. Batalkan refund tersebut terlebih dahulu."
+  },
+  "depositOffsetPicker": {
+    "modeLabel": "Cara offset",
+    "mode": {
+      "fifo": "Otomatis (jatuh tempo terlama)",
+      "choose": "Pilih Invoice"
+    },
+    "loading": "Memuat Invoice terbuka…",
+    "loadFailed": "Gagal memuat Invoice terbuka.",
+    "empty": "Tidak ada Invoice terbuka sampai tanggal ini.",
+    "listLabel": "Invoice terbuka untuk offset",
+    "outstanding": "sisa {{amount}}",
+    "amountAria": "Jumlah offset ke {{number}}",
+    "full": "Penuh"
   }
 }

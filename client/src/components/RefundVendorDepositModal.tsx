@@ -12,6 +12,9 @@ import { FormDialog } from './purchase-cash/FormDialog';
 import { OptionPicker } from './purchase-cash/OptionPicker';
 import { ErrorAlert } from './purchase-cash/ErrorAlert';
 import { todayLocal } from '@/lib/date';
+import { canRefundDepositCash } from './deposit-settle/access';
+import { OffsetInvoicePicker, OffsetModeSwitch } from './deposit-settle/OffsetInvoicePicker';
+import { allocationTotal, toAllocations, type OffsetAllocationMap, type OffsetMode } from './deposit-settle/allocations';
 
 interface Deposit {
   id: string;
@@ -36,6 +39,10 @@ const RefundVendorDepositModal: React.FC<Props> = ({ isOpen, onClose, deposit })
   const [cashAccountId, setCashAccountId] = useState('');
   const [notes, setNotes] = useState('');
   const [error, setError] = useState('');
+  const [offsetMode, setOffsetMode] = useState<OffsetMode>('fifo');
+  const [allocations, setAllocations] = useState<OffsetAllocationMap>({});
+  // A cash refund is a Payment (payment edit + deposit.refund); without them only the offset shows.
+  const canCash = canRefundDepositCash();
 
   const queryClient = useQueryClient();
 
@@ -56,7 +63,7 @@ const RefundVendorDepositModal: React.FC<Props> = ({ isOpen, onClose, deposit })
       const all: any[] = res.data.data ?? res.data;
       return all.filter((a: any) => !a.isGroup && a.accountType === 'ASSET' && a.accountNumber.startsWith('1.1'));
     },
-    enabled: isOpen,
+    enabled: isOpen && canCash,
   });
 
   // No reset useEffect: parent uses `{refundTarget && <Modal key={id} ... />}`
@@ -64,14 +71,20 @@ const RefundVendorDepositModal: React.FC<Props> = ({ isOpen, onClose, deposit })
 
   const remaining = Number(deposit?.remaining ?? 0);
   const maxOffset = Math.min(remaining, Number(partyOutstanding ?? 0));
-  const total = Number(offsetAmount || 0) + Number(cashAmount || 0);
+  const offset = offsetMode === 'choose' ? allocationTotal(allocations) : Number(offsetAmount || 0);
+  const cash = canCash ? Number(cashAmount || 0) : 0;
+  const total = offset + cash;
   const totalValid = total > 0 && total <= remaining + 0.01;
 
   const mutation = useMutation({
     mutationFn: (body: any) => api.post(`/vendor-deposits/${deposit!.id}/refund`, body),
-    onSuccess: () => {
-      toast.success(t('refundDeposit.toastDone'));
+    onSuccess: (res) => {
+      const number = res.data?.refundPaymentNumber;
+      toast.success(number ? t('refundDeposit.toastRefundPayment', { number }) : t('refundDeposit.toastDone'));
       queryClient.invalidateQueries({ queryKey: ['vendor-deposits'] });
+      queryClient.invalidateQueries({ queryKey: ['payments'] });
+      queryClient.invalidateQueries({ queryKey: ['purchase-invoices'] });
+      queryClient.invalidateQueries({ queryKey: ['deposit-offset-invoices'] });
       queryClient.invalidateQueries({ queryKey: ['parties'] });
       queryClient.invalidateQueries({ queryKey: ['journals'] });
       queryClient.invalidateQueries({ queryKey: ['coa'] });
@@ -85,18 +98,18 @@ const RefundVendorDepositModal: React.FC<Props> = ({ isOpen, onClose, deposit })
 
   const setOffsetMax = () => setOffsetAmount(Number(maxOffset.toFixed(2)));
   const setCashRest = () => {
-    const rest = Math.max(0, Number((remaining - Number(offsetAmount || 0)).toFixed(2)));
+    const rest = Math.max(0, Number((remaining - offset).toFixed(2)));
     setCashAmount(rest);
   };
 
   const handleSubmit = () => {
     setError('');
     if (!totalValid) { setError(t('refundDeposit.errorTotal')); return; }
-    if (Number(cashAmount) > 0 && !cashAccountId) { setError(t('refundDeposit.errorCashAccount')); return; }
-    if (Number(offsetAmount) > Number(partyOutstanding ?? 0) + 0.01) {
+    if (cash > 0 && !cashAccountId) { setError(t('refundDeposit.errorCashAccount')); return; }
+    if (offset > Number(partyOutstanding ?? 0) + 0.01) {
       setError(
         t('refundDeposit.errorOffsetExceeds', {
-          offset: formatRupiah(Number(offsetAmount)),
+          offset: formatRupiah(offset),
           payable: formatRupiah(Number(partyOutstanding ?? 0)),
         }),
       );
@@ -104,16 +117,17 @@ const RefundVendorDepositModal: React.FC<Props> = ({ isOpen, onClose, deposit })
     }
     mutation.mutate({
       date,
-      offsetAmount: Number(offsetAmount) || 0,
-      cashAmount: Number(cashAmount) || 0,
-      cashAccountId: Number(cashAmount) > 0 ? cashAccountId : null,
+      offsetAmount: offset,
+      ...(offsetMode === 'choose' && offset > 0 ? { allocations: toAllocations(allocations) } : {}),
+      cashAmount: cash,
+      cashAccountId: cash > 0 ? cashAccountId : null,
       notes: notes || null,
     });
   };
 
   if (!deposit) return null;
 
-  const cashRest = Math.max(0, remaining - Number(offsetAmount || 0));
+  const cashRest = Math.max(0, remaining - offset);
 
   return (
     <FormDialog
@@ -143,54 +157,65 @@ const RefundVendorDepositModal: React.FC<Props> = ({ isOpen, onClose, deposit })
       </Field>
 
       <div className="space-y-1.5">
-        <div className="flex items-center justify-between gap-2">
-          <label htmlFor="refund-offset" className="text-sm font-medium text-foreground">
-            {t('refundDeposit.offsetLabel')}
-          </label>
-          <Button type="button" variant="link" size="sm" className="min-h-11 sm:min-h-0" onClick={setOffsetMax}>
-            {t('refundDeposit.max', { amount: formatRupiah(maxOffset) })}
-          </Button>
-        </div>
-        <NumberInput
-          id="refund-offset"
-          min={0}
-          inputMode="decimal"
-          value={offsetAmount || ''}
-          onChange={(e) => setOffsetAmount(Number(e.target.value) || 0)}
-          className="h-10 text-right md:h-9"
-          placeholder="0"
-        />
-      </div>
-
-      <div className="space-y-1.5">
-        <div className="flex items-center justify-between gap-2">
-          <label htmlFor="refund-cash" className="text-sm font-medium text-foreground">
-            {t('refundDeposit.cashLabel')}
-          </label>
-          <Button type="button" variant="link" size="sm" className="min-h-11 sm:min-h-0" onClick={setCashRest}>
-            {t('refundDeposit.rest', { amount: formatRupiah(cashRest) })}
-          </Button>
-        </div>
-        <NumberInput
-          id="refund-cash"
-          min={0}
-          inputMode="decimal"
-          value={cashAmount || ''}
-          onChange={(e) => setCashAmount(Number(e.target.value) || 0)}
-          className="h-10 text-right md:h-9"
-          placeholder="0"
-        />
-        {Number(cashAmount) > 0 && (
-          <OptionPicker
-            aria-label={t('refundDeposit.cashAccountAria')}
-            value={cashAccountId}
-            onChange={setCashAccountId}
-            placeholder={t('refundDeposit.cashAccountPlaceholder')}
-            options={(cashAccounts || []).map((a: any) => ({ value: String(a.id), label: `${a.accountNumber} · ${a.name}` }))}
-            className="mt-2"
-          />
+        <OffsetModeSwitch mode={offsetMode} onChange={setOffsetMode} />
+        {offsetMode === 'choose' && deposit.party?.id ? (
+          <OffsetInvoicePicker side="vendor" partyId={deposit.party.id} date={date} value={allocations} onChange={setAllocations} />
+        ) : (
+          <>
+            <div className="flex items-center justify-between gap-2">
+              <label htmlFor="refund-offset" className="text-sm font-medium text-foreground">
+                {t('refundDeposit.offsetLabel')}
+              </label>
+              <Button type="button" variant="link" size="sm" className="min-h-11 sm:min-h-0" onClick={setOffsetMax}>
+                {t('refundDeposit.max', { amount: formatRupiah(maxOffset) })}
+              </Button>
+            </div>
+            <NumberInput
+              id="refund-offset"
+              min={0}
+              inputMode="decimal"
+              value={offsetAmount || ''}
+              onChange={(e) => setOffsetAmount(Number(e.target.value) || 0)}
+              className="h-10 text-right md:h-9"
+              placeholder="0"
+            />
+          </>
         )}
       </div>
+
+      {canCash ? (
+        <div className="space-y-1.5">
+          <div className="flex items-center justify-between gap-2">
+            <label htmlFor="refund-cash" className="text-sm font-medium text-foreground">
+              {t('refundDeposit.cashLabel')}
+            </label>
+            <Button type="button" variant="link" size="sm" className="min-h-11 sm:min-h-0" onClick={setCashRest}>
+              {t('refundDeposit.rest', { amount: formatRupiah(cashRest) })}
+            </Button>
+          </div>
+          <NumberInput
+            id="refund-cash"
+            min={0}
+            inputMode="decimal"
+            value={cashAmount || ''}
+            onChange={(e) => setCashAmount(Number(e.target.value) || 0)}
+            className="h-10 text-right md:h-9"
+            placeholder="0"
+          />
+          {Number(cashAmount) > 0 && (
+            <OptionPicker
+              aria-label={t('refundDeposit.cashAccountAria')}
+              value={cashAccountId}
+              onChange={setCashAccountId}
+              placeholder={t('refundDeposit.cashAccountPlaceholder')}
+              options={(cashAccounts || []).map((a: any) => ({ value: String(a.id), label: `${a.accountNumber} · ${a.name}` }))}
+              className="mt-2"
+            />
+          )}
+        </div>
+      ) : (
+        <p className="text-xs text-muted-foreground">{t('refundDeposit.cashNoRight')}</p>
+      )}
 
       <Field label={t('refundDeposit.notesOptional')}>
         <Input value={notes} onChange={(e) => setNotes(e.target.value)} />

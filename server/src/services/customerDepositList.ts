@@ -6,6 +6,7 @@
 import { DocumentStatus, Prisma } from '@prisma/client';
 import Decimal from 'decimal.js';
 import { firstString, parseDateParam, type SortSpec, localDayRange } from '../utils/listQuery';
+import { depositRemaining } from './depositSettlement';
 
 /** Remaining below this (rupiah) counts as fully used. */
 export const REMAINING_EPSILON = 0.01;
@@ -90,7 +91,7 @@ export interface DepositFigures {
   remaining: number;
 }
 
-/** remaining = amount − applied − refunded. */
+/** remaining = amount − applied − refunded (depositRemaining, the one rule). */
 export function depositFigures(
   amount: DecimalLike,
   refundedAmount: DecimalLike,
@@ -98,7 +99,7 @@ export function depositFigures(
 ): DepositFigures {
   const totalApplied = applications.reduce((sum, app) => sum.plus(toDecimal(app.appliedAmount)), new Decimal(0));
   const refunded = toDecimal(refundedAmount);
-  const remaining = toDecimal(amount).minus(totalApplied).minus(refunded);
+  const remaining = depositRemaining({ amount, refundedAmount, applications });
   return {
     totalApplied: totalApplied.toNumber(),
     totalRefunded: refunded.toNumber(),

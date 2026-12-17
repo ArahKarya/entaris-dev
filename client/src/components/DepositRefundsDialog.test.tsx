@@ -18,10 +18,12 @@ import { DepositRefundsDialog, type DepositSide } from './DepositRefundsDialog';
 
 const refunds = [
   {
+    refundPaymentId: null, paymentNumber: null,
     journalEntryId: 'je-active', entryNumber: 'JV-209504-0002', date: '2095-04-05T00:00:00.000Z', amount: 4_000_000,
     status: 'Submitted', cashAccount: { id: 'c1', accountNumber: '1.1.2', name: 'Bank BRI' }, cancelReason: null,
   },
   {
+    refundPaymentId: null, paymentNumber: null,
     journalEntryId: 'je-cancelled', entryNumber: 'JV-209504-0001', date: '2095-04-02T00:00:00.000Z', amount: 1_000_000,
     status: 'Cancelled', cashAccount: { id: 'c1', accountNumber: '1.1.2', name: 'Bank BRI' }, cancelReason: 'Salah akun',
   },
@@ -89,5 +91,27 @@ describe('DepositRefundsDialog: batal refund', () => {
       expect(post).toHaveBeenCalledWith('/vendor-deposits/dep-1/refunds/je-active/cancel', { reason: 'Salah input' }),
     );
     await waitFor(() => expect(get).toHaveBeenCalledTimes(2));
+  });
+
+  it('shows a refund Payment by its PAY number and cancels it as that document', async () => {
+    get.mockResolvedValue({
+      data: {
+        data: [{
+          ...refunds[0], refundPaymentId: 'pay-refund', paymentNumber: 'PAY-209504-0007',
+          journalEntryId: 'je-pay', entryNumber: 'JV-PAY-209504-0007',
+        }],
+      },
+    });
+    signIn({ module: 'customer_deposit', edit: true, caps: ['doc.cancel'] });
+    renderDialog('customer');
+    expect(await screen.findByText('PAY-209504-0007')).toBeTruthy();
+    expect(screen.getByText(/JV-PAY-209504-0007/)).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: /PAY-209504-0007/ }));
+
+    const dialog = await screen.findByRole('alertdialog');
+    const confirm = [...dialog.querySelectorAll('button')].find((b) => /batalkan refund|cancel refund/i.test(b.textContent ?? ''))!;
+    fireEvent.click(confirm);
+
+    await waitFor(() => expect(post).toHaveBeenCalledWith('/customer-deposits/refunds/pay-refund/cancel', { reason: null }));
   });
 });

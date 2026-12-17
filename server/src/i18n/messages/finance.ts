@@ -129,6 +129,23 @@ export const FINANCE_MESSAGES: MessageDictionary = {
   // deposit settlement (E5-R6/R7, E4-R7/R8): a deposit refund Payment is cancelled from its deposit (routes/payments.ts)
   "Refund Uang Muka Supplier dibatalkan dari menu Uang Muka Supplier.": "A Supplier deposit refund is cancelled from the Supplier Deposits menu.",
   "Refund Uang Muka Customer dibatalkan dari menu Uang Muka Customer.": "A Customer deposit refund is cancelled from the Customer Deposits menu.",
+  // deposit settlement (E5-R6/R7, E4-R7/R8): a deposit application is dated (services/depositSettlement.ts)
+  "Tanggal aplikasi {0} sebelum tanggal Uang Muka {1} ({2}).": "Application date {0} is before the date of deposit {1} ({2}).",
+  "Tanggal aplikasi {0} sebelum tanggal Invoice {1} ({2}).": "Application date {0} is before the date of Invoice {1} ({2}).",
+  "Tanggal aplikasi {0} melewati hari ini ({1}).": "Application date {0} is after today ({1}).",
+  // deposit settlement (E5-R6/R7, E4-R7/R8): a deposit offset settles the chosen Invoices (services/depositSettlement.ts)
+  "Invoice {0} dipilih lebih dari sekali.": "Invoice {0} is chosen more than once.",
+  "Invoice {0} tidak terbuka untuk offset.": "Invoice {0} is not open for an offset.",
+  "Sisa outstanding Invoice {0} hanya Rp {1}.": "Invoice {0} has only Rp {1} outstanding.",
+  "Jumlah per Invoice Rp {0} tidak sama dengan jumlah offset Rp {1}.": "The amounts per Invoice, Rp {0}, do not equal the offset amount Rp {1}.",
+  // deposit settlement (E5-R6/R7, E4-R7/R8): a deposit cash refund is a Payment (services/depositSettlement.ts)
+  "Tanggal refund {0} sebelum tanggal Uang Muka {1} ({2}).": "Refund date {0} is before the date of deposit {1} ({2}).",
+  "Tanggal refund {0} melewati hari ini ({1}).": "Refund date {0} is after today ({1}).",
+  "Refund number reserved for {0}, refund dated {1}.": "Refund number reserved for {0}, refund dated {1}.",
+  "Refund uang muka tidak ditemukan.": "Deposit refund not found.",
+  "Refund ini bukan refund dari uang muka tersebut.": "This refund is not a refund of that deposit.",
+  "Refund uang muka ini tidak punya jurnal. Koreksi dengan jurnal manual.": "This deposit refund has no journal. Correct it with a manual journal.",
+  "Jurnal ini milik dokumen refund {0}. Batalkan lewat dokumen refund itu.": "This journal belongs to refund document {0}. Cancel it through that refund document.",
   "Gagal membatalkan pembayaran.": "Failed to cancel the payment.",
   "Gagal mengambil data uang jaminan.": "Failed to load guarantee deposits.",
   "Gagal menghitung ringkasan uang jaminan.": "Failed to compute the guarantee deposit summary.",

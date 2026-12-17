@@ -88,8 +88,9 @@ async function inRollback(fn: (tx: Tx) => Promise<void>) {
       // The role cache is loaded through the harness; never reuse one from another transaction.
       invalidatePermissionCache();
       try {
-        // Transfer and deposit cancels require doc.cancel; a forced transfer cancel also inventory.negative_stock.
-        ({ userId, role } = await createCapUser(tx, ['doc.cancel', 'inventory.negative_stock']));
+        // Transfer and deposit cancels require doc.cancel; a forced transfer cancel also inventory.negative_stock;
+        // the cash refund of a deposit the payment module and deposit.refund (PR-8.D3a).
+        ({ userId, role } = await createCapUser(tx, ['doc.cancel', 'inventory.negative_stock', 'deposit.refund'], { perms: { payment: 'edit' } }));
         await fn(tx);
       } finally {
         state.tx = null;
@@ -296,11 +297,14 @@ d('deposit cancel after a refund', () => {
         { date: `${Y}-04-01`, partyId: customer.id, amount: 10_000_000, paymentType: 'CustomerDeposit', accountId: cashAccountId } as any,
         userId,
       );
+      // A cash refund may not be dated after today (PR-8.D3a): the clock moves to the fixture year.
+      vi.useFakeTimers({ toFake: ['Date'] });
+      vi.setSystemTime(new Date(`${Y}-04-06T12:00:00+07:00`));
       const refund = await callRoute(customerDepositsRouter, 'post', '/:id/refund', {
         params: { id: payment.id },
         body: { date: `${Y}-04-05`, cashAmount: 4_000_000, cashAccountId },
         userId, role,
-      });
+      }).finally(() => vi.useRealTimers());
       expect(refund.status, JSON.stringify(refund.body)).toBe(200);
 
       const cancel = await callRoute(customerDepositsRouter, 'patch', '/:id/cancel', { params: { id: payment.id }, userId, role });
@@ -323,11 +327,14 @@ d('deposit cancel after a refund', () => {
         { date: `${Y}-04-01`, partyId: supplier.id, amount: 10_000_000, paymentType: 'VendorDeposit', accountId: cashAccountId } as any,
         userId,
       );
+      // A cash refund may not be dated after today (PR-8.D3a): the clock moves to the fixture year.
+      vi.useFakeTimers({ toFake: ['Date'] });
+      vi.setSystemTime(new Date(`${Y}-04-06T12:00:00+07:00`));
       const refund = await callRoute(vendorDepositsRouter, 'post', '/:id/refund', {
         params: { id: payment.id },
         body: { date: `${Y}-04-05`, cashAmount: 4_000_000, cashAccountId },
         userId, role,
-      });
+      }).finally(() => vi.useRealTimers());
       expect(refund.status, JSON.stringify(refund.body)).toBe(200);
 
       const cancel = await callRoute(vendorDepositsRouter, 'patch', '/:id/cancel', { params: { id: payment.id }, userId, role });
