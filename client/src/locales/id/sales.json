@@ -1751,7 +1751,8 @@
     "total": "Total penyelesaian:",
     "after": "Sisa setelah ini:",
     "toast": {
-      "settled": "Uang muka diselesaikan."
+      "settled": "Uang muka diselesaikan.",
+      "refundPayment": "Uang muka diselesaikan; refund kas dicatat sebagai {{number}}."
     },
     "errors": {
       "failed": "Gagal memproses refund/offset.",
@@ -1761,7 +1762,8 @@
     },
     "cancel": "Batal",
     "processing": "Memproses…",
-    "submit": "Proses"
+    "submit": "Proses",
+    "cashNoRight": "Refund kas butuh izin edit Pembayaran dan hak refund uang muka; yang bisa dilakukan di sini hanya offset."
   },
   "invoiceExtras": {
     "marginAnalysis": "Analisis margin",

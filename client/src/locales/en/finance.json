@@ -434,7 +434,9 @@
       "customerDepositLabel": "Cancel in Customer Deposits",
       "customerDepositMessage": "Cancel it from the Customer Deposits module.",
       "journalLabel": "Cancel in General Journal",
-      "journalMessage": "This transaction was created from a journal. Cancel it from the General Ledger."
+      "journalMessage": "This transaction was created from a journal. Cancel it from the General Ledger.",
+      "vendorDepositRefundMessage": "Cancel it from the deposit's refund list in the Supplier Deposits module.",
+      "customerDepositRefundMessage": "Cancel it from the deposit's refund list in the Customer Deposits module."
     },
     "export": {
       "date": "Date",
@@ -558,7 +560,7 @@
     "close": "Close",
     "cancelDialog": {
       "title": "Cancel refund {{number}}?",
-      "message": "The {{amount}} refund journal is voided, the deposit's refunded total goes down and its remaining balance goes back up by the refund.",
+      "message": "The {{amount}} refund is cancelled: its journal is voided, the deposit's refunded total drops and the remaining deposit grows back by the refund.",
       "reason": "Reason (optional)",
       "reasonPlaceholder": "E.g. wrong amount or cash account",
       "confirm": "Cancel refund"
@@ -566,7 +568,8 @@
     "toast": {
       "cancelled": "Refund {{number}} cancelled.",
       "cancelFailed": "Failed to cancel the refund."
-    }
+    },
+    "journal": "Journal {{number}}"
   },
   "depreciationRunPanel": {
     "columns": {
@@ -1245,7 +1248,7 @@
     },
     "saved": "Saved",
     "transferProof": "Transfer receipt attachment",
-    "depositRefundSaved": "Deposit refund saved. The supplier deposit balance has been reduced."
+    "depositRefundSaved": "Deposit refund saved as a Payment document; the remaining deposit has been reduced."
   },
   "paymentRequest": {
     "kind": {
@@ -2490,5 +2493,19 @@
     "return": "Return",
     "purpose": "Purpose",
     "participants": "Participants"
+  },
+  "depositOffsetPicker": {
+    "modeLabel": "Offset method",
+    "mode": {
+      "fifo": "Automatic (oldest due date first)",
+      "choose": "Choose Invoices"
+    },
+    "loading": "Loading open Invoices…",
+    "loadFailed": "Failed to load open Invoices.",
+    "empty": "No open Invoices up to this date.",
+    "listLabel": "Open Invoices for the offset",
+    "outstanding": "{{amount}} outstanding",
+    "amountAria": "Offset amount for {{number}}",
+    "full": "Full"
   }
 }

@@ -1751,7 +1751,8 @@
     "total": "Total settled:",
     "after": "Remaining after this:",
     "toast": {
-      "settled": "Deposit settled."
+      "settled": "Deposit settled.",
+      "refundPayment": "Deposit settled; the cash refund is recorded as {{number}}."
     },
     "errors": {
       "failed": "Could not process the refund or offset.",
@@ -1761,7 +1762,8 @@
     },
     "cancel": "Cancel",
     "processing": "Processing…",
-    "submit": "Process"
+    "submit": "Process",
+    "cashNoRight": "A cash refund needs edit on Payments and the deposit refund right; only the offset is available here."
   },
   "invoiceExtras": {
     "marginAnalysis": "Margin analysis",

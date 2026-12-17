@@ -150,7 +150,9 @@
     "cashAccountPlaceholder": "Select cash/bank account",
     "notesOptional": "Notes (optional)",
     "settlementTotal": "Settlement total:",
-    "remainingAfter": "Remaining after this:"
+    "remainingAfter": "Remaining after this:",
+    "toastRefundPayment": "Supplier deposit settled; the cash refund is recorded as {{number}}.",
+    "cashNoRight": "A cash refund needs edit on Payments and the deposit refund right; only the offset is available here."
   },
   "depositForm": {
     "errorSave": "Could not save the deposit.",

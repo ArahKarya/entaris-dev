@@ -150,7 +150,9 @@
     "cashAccountPlaceholder": "Pilih akun kas/bank",
     "notesOptional": "Catatan (opsional)",
     "settlementTotal": "Total penyelesaian:",
-    "remainingAfter": "Sisa setelah ini:"
+    "remainingAfter": "Sisa setelah ini:",
+    "toastRefundPayment": "Uang muka Supplier diselesaikan; refund kas dicatat sebagai {{number}}.",
+    "cashNoRight": "Refund kas butuh izin edit Pembayaran dan hak refund uang muka; yang bisa dilakukan di sini hanya offset."
   },
   "depositForm": {
     "errorSave": "Gagal menyimpan uang muka.",
