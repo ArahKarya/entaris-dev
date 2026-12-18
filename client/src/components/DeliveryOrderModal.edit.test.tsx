@@ -65,7 +65,7 @@ describe('DeliveryOrderModal — edit', () => {
     fireEvent.change(await screen.findByDisplayValue('Andreas'), { target: { value: 'Budi' } });
     await submit();
     await waitFor(() => expect(patch).toHaveBeenCalledTimes(1));
-    expect(patch).toHaveBeenCalledWith('/delivery-orders/do-1', { nomorMobil: 'B 1 AB', driverName: 'Budi', recipientName: null, notes: null });
+    expect(patch).toHaveBeenCalledWith('/delivery-orders/do-1', { nomorMobil: 'B 1 AB', driverName: 'Budi', recipientName: null, notes: null }, { idempotencyKey: expect.any(String) });
     expect(put).not.toHaveBeenCalled();
   });
 

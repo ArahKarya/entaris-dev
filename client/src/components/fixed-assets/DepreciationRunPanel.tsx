@@ -18,6 +18,7 @@ import { JournalPreview } from './JournalPreview';
 import { apiError } from './errors';
 import { MONTH_PATTERN, groupPreviewByCategory, monthLabel } from './fixed-asset-utils';
 import type { BulkDepreciationResponse, BulkPreviewItem } from './types';
+import { useIdempotencyKey } from '@/hooks/useIdempotencyKey';
 
 interface DepreciationRunPanelProps {
   month: string;
@@ -100,9 +101,12 @@ export function DepreciationRunPanel({ month, onMonthChange }: DepreciationRunPa
     refetchOnWindowFocus: false,
   });
 
+  // One key per month until a run succeeds: a retry after a lost response replays the run.
+  const { key: idempotencyKey, renew: renewIdempotencyKey } = useIdempotencyKey(month);
   const postMut = useMutation({
-    mutationFn: async () => (await api.post<BulkDepreciationResponse>('/fixed-assets/depreciate-bulk', { month })).data,
+    mutationFn: async () => (await api.post<BulkDepreciationResponse>('/fixed-assets/depreciate-bulk', { month }, { idempotencyKey })).data,
     onSuccess: (d) => {
+      renewIdempotencyKey();
       toast.success(d.message ?? t('depreciationRunPanel.toast.posted', { count: d.posted, total: formatRupiah(d.totalAmount) }));
       qc.invalidateQueries({ queryKey: ['fixed-assets'] });
       qc.invalidateQueries({ queryKey: ['fixed-asset'] });

@@ -21,6 +21,7 @@ import {
   type ParsedImportRow,
 } from './fixed-asset-utils';
 import type { CoaOption } from './types';
+import { useIdempotencyKey } from '@/hooks/useIdempotencyKey';
 
 interface FixedAssetImportDialogProps {
   open: boolean;
@@ -47,9 +48,10 @@ export function FixedAssetImportDialog({ open, onOpenChange, coa }: FixedAssetIm
     }
   }
 
+  const { key: idempotencyKey } = useIdempotencyKey(open);
   const importMut = useMutation({
     mutationFn: async (data: ParsedImportRow[]) =>
-      (await api.post<{ count: number; scheduleEntries: number }>('/fixed-assets/import', toImportPayload(data))).data,
+      (await api.post<{ count: number; scheduleEntries: number }>('/fixed-assets/import', toImportPayload(data), { idempotencyKey })).data,
     onSuccess: (d) => {
       toast.success(t('fixedAssetImportDialog.imported', { count: d.count, schedules: d.scheduleEntries }));
       qc.invalidateQueries({ queryKey: ['fixed-assets'] });

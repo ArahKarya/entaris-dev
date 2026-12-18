@@ -17,6 +17,7 @@ import { ErrorAlert, Callout } from './purchase-cash/ErrorAlert';
 import { todayLocal } from '@/lib/date';
 import { poNetPrice, sameUnit } from '@/lib/purchaseOrderCalc';
 import { cap } from '@/lib/permissions';
+import { useIdempotencyKey } from '@/hooks/useIdempotencyKey';
 
 const UNITS = ['Kg', 'Ton', 'Sak', 'Liter', 'Pcs', 'Box', 'Unit', 'Set', 'Meter'];
 /** Same minimum as the server (routes/goodsReceipts.ts). */
@@ -329,8 +330,9 @@ const GoodsReceiptModal: React.FC<Props> = ({ onClose, initialPurchaseOrder = nu
   /** A line of an STT against a PO that resolves to no PO line: the server refuses it (GR_PO_LINE_REQUIRED). */
   const isOffPo = (it: GRItem) => !isCustomerOwned && !!purchaseOrderId && !!it.inventoryItemId && !poLineOf(it);
 
+  const { key: idempotencyKey } = useIdempotencyKey();
   const mutation = useMutation({
-    mutationFn: (data: any) => api.post('/goods-receipts', data),
+    mutationFn: (data: any) => api.post('/goods-receipts', data, { idempotencyKey }),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['goods-receipts'] });
       // STT linked to a PO bumps its qtyReceived → receipt status changes.

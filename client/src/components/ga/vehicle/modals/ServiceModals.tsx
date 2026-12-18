@@ -8,6 +8,7 @@ import api from '@/lib/api';
 import { SERVICE_TYPES, SERVICE_TYPE_LABELS, URGENCIES, URGENCY_LABELS } from '../constants';
 import { apiError, numOrNull } from '../vehicle-model';
 import { FieldRow, ModalForm, ModalShell, SelectField, TextAreaField, TextField } from './form-kit';
+import { useIdempotencyKey } from '@/hooks/useIdempotencyKey';
 
 interface ModalProps {
   assetId: string;
@@ -54,6 +55,7 @@ export function ServiceLogModal({ assetId, onClose, onSaved }: ModalProps) {
   }, [expenseOptions, f.deskripsi]);
   const effectiveAccountId = accountId || defaultAccountId;
 
+  const { key: idempotencyKey } = useIdempotencyKey();
   const mut = useMutation({
     mutationFn: () =>
       api.post(`/ga/vehicle/assets/${assetId}/services`, {
@@ -66,7 +68,7 @@ export function ServiceLogModal({ assetId, onClose, onSaved }: ModalProps) {
         postJournal,
         accountId: postJournal ? effectiveAccountId || null : null,
         creditAccountId: postJournal ? creditAccountId || null : null,
-      }),
+      }, { idempotencyKey }),
     onSuccess: () => {
       toast.success(postJournal ? t('fleet.serviceModals.savedWithJournal') : t('fleet.serviceModals.saved'));
       onSaved();

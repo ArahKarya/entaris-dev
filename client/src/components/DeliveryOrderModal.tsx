@@ -29,6 +29,7 @@ import { cap } from '@/lib/permissions';
 
 import { addNoteRows, fillIfEmpty, removeNoteRows, rowsFromNote, type SjsLinkable } from '@/lib/sjsPrefill';
 import { todayLocal } from '@/lib/date';
+import { useIdempotencyKey } from '@/hooks/useIdempotencyKey';
 
 const UNITS = ['Kg', 'Ton', 'Sak', 'Liter', 'Pcs', 'Box', 'Unit', 'Set', 'Meter'];
 
@@ -257,9 +258,10 @@ const DeliveryOrderModal: React.FC<Props> = ({ onClose, editDO }) => {
     }
   };
 
+  const { key: idempotencyKey } = useIdempotencyKey();
   const mutation = useMutation({
     mutationFn: async (vars: { endpoint: string; method: 'post' | 'put' | 'patch'; body: any }) => {
-      const res = await api[vars.method](vars.endpoint, vars.body);
+      const res = await api[vars.method](vars.endpoint, vars.body, { idempotencyKey });
       return res.data;
     },
     onSuccess: (data: any) => {

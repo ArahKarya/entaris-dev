@@ -65,7 +65,7 @@ describe('ProductionRunModal: Simpan & Posting', () => {
     post.mockResolvedValue({ data: { runNumber: 'PR-202610-0009' } });
     const onClose = renderModal();
     fireEvent.click(await screen.findByRole('button', { name: /simpan & posting|save & post/i }));
-    await waitFor(() => expect(post).toHaveBeenCalledWith('/inventory/production-runs/drafts/d1/post'));
+    await waitFor(() => expect(post).toHaveBeenCalledWith('/inventory/production-runs/drafts/d1/post', undefined, { idempotencyKey: expect.stringMatching(/:post:d1$/) }));
     expect(put).toHaveBeenCalledTimes(1); // simpan dulu, baru posting
     expect(put.mock.invocationCallOrder[0]).toBeLessThan(post.mock.invocationCallOrder[0]);
     expect(onClose).toHaveBeenCalled();

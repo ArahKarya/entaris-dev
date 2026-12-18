@@ -35,6 +35,8 @@ import {
   type FixedAssetRow,
 } from '@/components/fixed-assets/types';
 import { todayLocal } from '@/lib/date';
+import { useIdempotencyKey } from '@/hooks/useIdempotencyKey';
+import { subKey } from '@/lib/idempotency';
 
 type Tab = 'list' | 'depreciation';
 
@@ -113,10 +115,13 @@ export default function FixedAssetsPage() {
     enabled: canEdit && (createOpen || importOpen),
   });
 
+  // Row actions post journals: one key per target until a post succeeds, so a retried click replays.
+  const { key: idempotencyKey, renew: renewIdempotencyKey } = useIdempotencyKey();
   const depreciateMut = useMutation({
     mutationFn: async ({ assetId: id, entryId }: { assetId: string; entryId: string }) =>
-      (await api.post(`${FIXED_ASSET_ENDPOINT}/${id}/depreciate`, { entryId })).data,
+      (await api.post(`${FIXED_ASSET_ENDPOINT}/${id}/depreciate`, { entryId }, { idempotencyKey: subKey(idempotencyKey, `dep:${entryId}`) })).data,
     onSuccess: () => {
+      renewIdempotencyKey();
       toast.success(t('fixedAssetsPage.toast.depreciationPosted'));
       qc.invalidateQueries({ queryKey: ['fixed-assets'] });
       qc.invalidateQueries({ queryKey: ['fixed-asset'] });
@@ -145,8 +150,9 @@ export default function FixedAssetsPage() {
 
   const disposeMut = useMutation({
     mutationFn: async ({ id, disposalDate }: { id: string; disposalDate: string }) =>
-      (await api.post(`${FIXED_ASSET_ENDPOINT}/${id}/dispose`, { disposalDate, disposalAmount: 0 })).data,
+      (await api.post(`${FIXED_ASSET_ENDPOINT}/${id}/dispose`, { disposalDate, disposalAmount: 0 }, { idempotencyKey: subKey(idempotencyKey, `dispose:${id}`) })).data,
     onSuccess: () => {
+      renewIdempotencyKey();
       toast.success(t('fixedAssetsPage.toast.disposed'));
       qc.invalidateQueries({ queryKey: ['fixed-assets'] });
       qc.invalidateQueries({ queryKey: ['fixed-asset'] });

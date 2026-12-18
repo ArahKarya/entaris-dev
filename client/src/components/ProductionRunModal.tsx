@@ -36,6 +36,8 @@ import {
 } from './production/run-form-utils';
 import { todayLocal } from '@/lib/date';
 import { toKg } from '@/lib/massUnits';
+import { useIdempotencyKey } from '@/hooks/useIdempotencyKey';
+import { subKey } from '@/lib/idempotency';
 
 interface Props {
   isOpen: boolean;
@@ -465,6 +467,7 @@ export function ProductionRunModal({ isOpen, onClose, items, editRun, prefillPay
     && (!s.itemId || (side === 'InputSide' ? inputItemIds : mainOutputItemIds).has(s.itemId)));
 
 
+  const { key: idempotencyKey } = useIdempotencyKey(isOpen);
   const handleSubmit = async (e: React.FormEvent, postAfterSave = false) => {
     e.preventDefault();
     setErrors([]);
@@ -576,7 +579,7 @@ export function ProductionRunModal({ isOpen, onClose, items, editRun, prefillPay
         const res = await api.put(`${DRAFTS_ENDPOINT}/${draft.id}`, fullPayload);
         draftSaved = res.data;
       } else {
-        const res = await api.post('/inventory/production-runs', fullPayload);
+        const res = await api.post('/inventory/production-runs', fullPayload, { idempotencyKey: subKey(idempotencyKey, 'save') });
         if (res.data?.draft) draftSaved = res.data;
         else pendingApproval = res.data?.pendingApproval === true;
       }
@@ -593,7 +596,7 @@ export function ProductionRunModal({ isOpen, onClose, items, editRun, prefillPay
           toast.warning(t('productionRunModal.toast.postAfterSaveNoId', { number }));
         } else {
           try {
-            const posted = await api.post(`${DRAFTS_ENDPOINT}/${draftId}/post`);
+            const posted = await api.post(`${DRAFTS_ENDPOINT}/${draftId}/post`, undefined, { idempotencyKey: subKey(idempotencyKey, `post:${draftId}`) });
             queryClient.invalidateQueries({ queryKey: ['approval-requests'] });
             queryClient.invalidateQueries({ queryKey: ['approval-pending'] });
             toast.success(

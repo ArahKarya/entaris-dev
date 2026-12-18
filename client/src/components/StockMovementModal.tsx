@@ -23,6 +23,7 @@ import { useTranslation } from 'react-i18next';
 import { UNIT_COST_DP, formatNumber } from '@/lib/format';
 import { todayLocal } from '@/lib/date';
 import { isProductionLinkedMovement } from '@/components/inventory/inventory-rows';
+import { useIdempotencyKey } from '@/hooks/useIdempotencyKey';
 
 interface StockMovementModalProps {
   isOpen: boolean;
@@ -133,8 +134,9 @@ export function StockMovementModal({ isOpen, onClose, editMovement }: StockMovem
     queryClient.invalidateQueries({ queryKey: ['journals'] });
   };
 
+  const { key: idempotencyKey } = useIdempotencyKey(isOpen);
   const createMutation = useMutation({
-    mutationFn: (data: any) => api.post('/inventory/movements', data),
+    mutationFn: (data: any) => api.post('/inventory/movements', data, { idempotencyKey }),
     onSuccess: () => {
       invalidateAll();
       toast.success(t('stockMovementModal.toast.created'));

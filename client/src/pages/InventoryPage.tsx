@@ -47,6 +47,7 @@ import {
 } from '@/components/inventory/inventory-rows';
 import { PERIOD_PARAM } from '@/components/inventory/dashboard-model';
 import { ProductionApprovalView } from '@/components/inventory/ProductionApprovalView';
+import { useIdempotencyKey } from '@/hooks/useIdempotencyKey';
 
 type Tab = 'dashboard' | 'items' | 'movements' | 'production' | 'services';
 type ProdView = 'dashboard' | 'data' | 'draft' | 'approval' | 'costStandards' | 'processes' | 'machines';
@@ -211,10 +212,11 @@ export function InventoryPage() {
       queryClient.invalidateQueries({ queryKey: [key] });
     }
   };
+  const { key: idempotencyKey } = useIdempotencyKey(postDraftTarget?.id ?? null);
   const handlePostDraft = async () => {
     if (!postDraftTarget) return;
     try {
-      const { data } = await api.post(`${PRODUCTION_DRAFTS_ENDPOINT}/${postDraftTarget.id}/post`);
+      const { data } = await api.post(`${PRODUCTION_DRAFTS_ENDPOINT}/${postDraftTarget.id}/post`, undefined, { idempotencyKey });
       toast.success(
         data?.pendingApproval
           ? t('inventoryPage.toast.draftSentForApproval', { number: postDraftTarget.draftNumber })

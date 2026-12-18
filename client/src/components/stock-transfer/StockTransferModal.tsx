@@ -26,6 +26,7 @@ import { ComboboxField } from '@/components/overlays/ComboboxField';
 import { BatchSelect } from '@/components/overlays/BatchSelect';
 import { fetchBatches, allocateFifo } from '@/lib/fifoAllocate';
 import { todayLocal } from '@/lib/date';
+import { useIdempotencyKey } from '@/hooks/useIdempotencyKey';
 
 interface TransferItemRow {
   id: string;
@@ -143,8 +144,9 @@ export function StockTransferModal({ isOpen, onClose }: ModalProps) {
     [invItems],
   );
 
+  const { key: idempotencyKey } = useIdempotencyKey(isOpen);
   const mutation = useMutation({
-    mutationFn: (data: Record<string, unknown>) => api.post('/stock-transfers', data),
+    mutationFn: (data: Record<string, unknown>) => api.post('/stock-transfers', data, { idempotencyKey }),
     onSuccess: () => {
       toast.success(t('stockTransferModal.toast.created'));
       queryClient.invalidateQueries({ queryKey: ['stock-transfers'] });

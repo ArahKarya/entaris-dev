@@ -24,6 +24,8 @@ import {
 import { UnitHeader } from '../vehicle-ui';
 import { FLUSH_TABLE } from '../ui-classes';
 import { useTranslation } from 'react-i18next';
+import { useIdempotencyKey } from '@/hooks/useIdempotencyKey';
+import { subKey } from '@/lib/idempotency';
 
 const ALL = '__all__';
 const money = (v: string | number | null | undefined) => formatRupiah(toNumber(v) ?? 0, { symbol: false });
@@ -53,9 +55,12 @@ export function ServiceSection({ assetId, canEdit, canApprove }: VehicleContext)
   const summary = useMemo(() => buildServiceCostSummary(filtered), [filtered]);
   const filtering = !!(startDate || endDate || bucket);
 
+  // One key per service log until its journal posts, so a retried click replays instead of posting twice.
+  const { key: idempotencyKey, renew: renewIdempotencyKey } = useIdempotencyKey();
   const postJournal = useMutation({
-    mutationFn: (id: string) => api.post(`/ga/vehicle/assets/${assetId}/services/${id}/journal`, {}),
+    mutationFn: (id: string) => api.post(`/ga/vehicle/assets/${assetId}/services/${id}/journal`, {}, { idempotencyKey: subKey(idempotencyKey, id) }),
     onSuccess: (r) => {
+      renewIdempotencyKey();
       toast.success((r?.data as { message?: string } | undefined)?.message || t('vehicleSections.service.journalCreated'));
       invalidate(['services'], { fleet: false });
     },

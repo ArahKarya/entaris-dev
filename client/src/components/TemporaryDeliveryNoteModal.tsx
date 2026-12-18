@@ -16,6 +16,7 @@ import { DateInput, Field, type ComboboxOption } from '@/components/shared';
 import { FormError, OverlayBody, OverlayFooter, OverlayHeader } from './sales/dialog-parts-b';
 import { dialogShellClass } from './sales/dialog-classes-b';
 import { todayLocal } from '@/lib/date';
+import { useIdempotencyKey } from '@/hooks/useIdempotencyKey';
 
 const UNITS = ['Kg', 'Ton', 'Sak', 'Liter', 'Pcs', 'Box', 'Unit', 'Set', 'Meter'];
 
@@ -89,6 +90,7 @@ const TemporaryDeliveryNoteModal: React.FC<Props> = ({ onClose, editNote }) => {
     [inventoryItems],
   );
 
+  const { key: idempotencyKey } = useIdempotencyKey();
   const mutation = useMutation({
     mutationFn: async () => {
       const payload = {
@@ -107,7 +109,7 @@ const TemporaryDeliveryNoteModal: React.FC<Props> = ({ onClose, editNote }) => {
       };
       return isEdit
         ? api.put(`/temporary-delivery-notes/${editNote.id}`, payload)
-        : api.post('/temporary-delivery-notes', payload);
+        : api.post('/temporary-delivery-notes', payload, { idempotencyKey });
     },
     onSuccess: (res) => {
       queryClient.invalidateQueries({ queryKey: ['temporary-delivery-notes'] });

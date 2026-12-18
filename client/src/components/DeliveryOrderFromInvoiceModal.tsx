@@ -19,6 +19,7 @@ import {
 } from '@/components/sales-a/overlay-parts';
 import { formDialogClass, formShellClass } from '@/components/sales-a/overlay-classes';
 import { todayLocal } from '@/lib/date';
+import { useIdempotencyKey } from '@/hooks/useIdempotencyKey';
 
 interface InvoiceLine {
   id: string;
@@ -54,6 +55,7 @@ const DeliveryOrderFromInvoiceModal: React.FC<Props> = ({
   const inventoryLines = items.filter((it) => it.inventoryItemId);
   const skippedCount = items.length - inventoryLines.length;
 
+  const { key: idempotencyKey } = useIdempotencyKey();
   const mutation = useMutation({
     mutationFn: () => api.post(`/delivery-orders/from-invoice/${invoiceId}`, {
       date,
@@ -61,7 +63,7 @@ const DeliveryOrderFromInvoiceModal: React.FC<Props> = ({
       driverName: driverName.trim() || null,
       recipientName: recipientName.trim() || null,
       notes: notes.trim() || null,
-    }),
+    }, { idempotencyKey }),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['delivery-orders'] });
       queryClient.invalidateQueries({ queryKey: ['sales-invoice-detail', invoiceId] });
