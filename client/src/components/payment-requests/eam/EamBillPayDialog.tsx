@@ -24,6 +24,7 @@ import { PR_ENDPOINT } from '../payment-request';
 import { KIND_META, type GaBill } from './eam-bills';
 import { useTranslation } from 'react-i18next';
 import { todayLocal } from '@/lib/date';
+import { useIdempotencyKey } from '@/hooks/useIdempotencyKey';
 
 type Method = 'JOURNAL' | 'PURCHASE_INVOICE';
 
@@ -116,6 +117,7 @@ export function EamBillPayDialog({ bill, onClose, onSuccess }: EamBillPayDialogP
     [accounts],
   );
 
+  const { key: idempotencyKey } = useIdempotencyKey(bill ? `${bill.kind}:${bill.id}` : null);
   const mutation = useMutation({
     mutationFn: () =>
       api.post(`${PR_ENDPOINT}/eam/${bill!.kind}/${bill!.id}/pay`, {
@@ -127,7 +129,7 @@ export function EamBillPayDialog({ bill, onClose, onSuccess }: EamBillPayDialogP
         date: date || null,
         dueDate: method === 'PURCHASE_INVOICE' ? dueDate || null : null,
         notes: notes || null,
-      }),
+      }, { idempotencyKey }),
     onSuccess: () => {
       toast.success(method === 'JOURNAL' ? t('eamBills.pay.journalPosted') : t('eamBills.pay.invoiceCreated'));
       onSuccess();

@@ -33,6 +33,7 @@ import {
   type EligibleReturnSource,
   type ReturnSourceKind,
 } from '@/components/purchase/purchase-return-lines';
+import { useIdempotencyKey } from '@/hooks/useIdempotencyKey';
 
 export interface PurchaseReturnPrefill {
   kind: ReturnSourceKind;
@@ -126,6 +127,7 @@ export default function PurchaseReturnModal({ open, onClose, prefill }: Props) {
   const dateTooEarly = isBeforeSource(date, earliest);
   const sourceBlocked = blockedHint(eligible?.source.blockedCode);
 
+  const { key: idempotencyKey } = useIdempotencyKey(open);
   const mutation = useMutation({
     mutationFn: async () => {
       if (!eligible) throw new Error(t('purchaseReturnForm.errors.noSource'));
@@ -136,7 +138,7 @@ export default function PurchaseReturnModal({ open, onClose, prefill }: Props) {
         await api.put(`/approvals/requests/${resubmit.requestId}/resubmit`, { payload });
         return { resubmitted: true };
       }
-      return (await api.post('/purchase/returns', body)).data as { pendingApproval?: boolean; resubmitted?: boolean };
+      return (await api.post('/purchase/returns', body, { idempotencyKey })).data as { pendingApproval?: boolean; resubmitted?: boolean };
     },
     onSuccess: (res) => {
       for (const key of ['approval-requests', 'purchase-returns', 'purchase-invoices', 'goods-receipts', 'goods-receipt-detail', 'purchase-return-eligible', 'vendor-deposits', 'inventory-items', 'stock-movements']) {

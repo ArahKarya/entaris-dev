@@ -14,6 +14,7 @@ import { ErrorAlert, Callout } from './purchase-cash/ErrorAlert';
 import AttachmentUpload from './AttachmentUpload';
 import AttachmentPreview from './AttachmentPreview';
 import { todayLocal } from '@/lib/date';
+import { useIdempotencyKey } from '@/hooks/useIdempotencyKey';
 
 interface TransferModalProps {
   isOpen: boolean;
@@ -62,8 +63,9 @@ const TransferModal: React.FC<TransferModalProps> = ({ isOpen, onClose }) => {
   const sourceAccount = cashAccounts?.find((a: any) => a.id === sourceAccountId);
   const destAccount = cashAccounts?.find((a: any) => a.id === destAccountId);
 
+  const { key: idempotencyKey } = useIdempotencyKey(isOpen);
   const mutation = useMutation({
-    mutationFn: (data: any) => api.post('/journals', data),
+    mutationFn: (data: any) => api.post('/journals', data, { idempotencyKey }),
     onSuccess: (res: any) => {
       queryClient.invalidateQueries({ queryKey: ['payments'] });
       queryClient.invalidateQueries({ queryKey: ['journals'] });

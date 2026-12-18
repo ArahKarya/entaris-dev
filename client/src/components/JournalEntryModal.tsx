@@ -12,6 +12,7 @@ import { OptionPicker, type PickerOption } from '@/components/purchase-cash/Opti
 import { DateInput, Field } from '@/components/shared';
 import { FormError, PinnedBody, PinnedFooter, PinnedHeader, pinnedDialogClass } from '@/components/overlays/dialog-parts';
 import { todayLocal } from '@/lib/date';
+import { useIdempotencyKey } from '@/hooks/useIdempotencyKey';
 
 interface Account {
   id: string;
@@ -57,8 +58,9 @@ const JournalEntryModal: React.FC<{ isOpen: boolean; onClose: () => void }> = ({
     }
   });
 
+  const { key: idempotencyKey } = useIdempotencyKey(isOpen);
   const mutation = useMutation({
-    mutationFn: (data: any) => api.post('/journals', data),
+    mutationFn: (data: any) => api.post('/journals', data, { idempotencyKey }),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['journals'] });
       queryClient.invalidateQueries({ queryKey: ['coa'] });

@@ -14,6 +14,8 @@ import { useTableDensity } from '@/hooks/useTableDensity';
 import { Button } from '@/components/ui/button';
 import { ComboboxFilter, ConfirmDialog, DataTable, FilterBar, PageHeader, RowActions, StatusBadge } from '@/components/shared';
 import RecurringTemplateModal from '@/components/RecurringTemplateModal';
+import { useIdempotencyKey } from '@/hooks/useIdempotencyKey';
+import { subKey } from '@/lib/idempotency';
 
 interface RecurringTemplate {
   id: string;
@@ -72,13 +74,16 @@ export const RecurringTransactions = () => {
     queryFn: async () => (await api.get('/recurring')).data.data as RecurringTemplate[],
   });
 
+  // One key per template until a run succeeds, so a retried click replays instead of posting again.
+  const { key: idempotencyKey, renew: renewIdempotencyKey } = useIdempotencyKey();
   const executeMutation = useMutation({
-    mutationFn: (id: string) => api.post(`/recurring/${id}/execute`),
+    mutationFn: (id: string) => api.post(`/recurring/${id}/execute`, undefined, { idempotencyKey: subKey(idempotencyKey, id) }),
     // A template already run today answers 200 RECURRING_ALREADY_RAN and posts nothing.
-    onSuccess: (res) =>
-      res.data?.code === 'RECURRING_ALREADY_RAN'
-        ? toast.info(t('recurringTransactions.toast.alreadyRan'))
-        : toast.success(t('recurringTransactions.toast.executed')),
+    onSuccess: (res) => {
+      renewIdempotencyKey();
+      if (res.data?.code === 'RECURRING_ALREADY_RAN') toast.info(t('recurringTransactions.toast.alreadyRan'));
+      else toast.success(t('recurringTransactions.toast.executed'));
+    },
     onError: (e) => toast.error(errorMessage(e, t('recurringTransactions.toast.executeFailed'))),
     // A failed run is a 400 but still stores lastError on the template, so the list refetches either way.
     onSettled: () => queryClient.invalidateQueries({ queryKey: ['recurring-templates'] }),

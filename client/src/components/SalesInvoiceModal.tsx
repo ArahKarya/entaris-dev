@@ -26,6 +26,7 @@ import { formDialogClass, formShellClass, numberInputClass } from '@/components/
 import { InvoiceLineRow, type InvoiceItem } from '@/components/sales-a/InvoiceLineRow';
 import { InvoiceDOPicker, type PendingDO } from '@/components/sales-a/InvoiceDOPicker';
 import { todayLocal } from '@/lib/date';
+import { useIdempotencyKey } from '@/hooks/useIdempotencyKey';
 
 
 const MAX_ATTACHMENTS = 5;
@@ -141,9 +142,10 @@ const SalesInvoiceModal: React.FC<{
     [serviceItems],
   );
 
+  const { key: idempotencyKey } = useIdempotencyKey(isOpen);
   const mutation = useMutation({
     mutationFn: async (data: any) => {
-      const res = await api.post('/sales/invoices', data);
+      const res = await api.post('/sales/invoices', data, { idempotencyKey });
       const invoice = res.data;
       if (stagedFiles.length > 0 && invoice?.id) {
         const fd = new FormData();

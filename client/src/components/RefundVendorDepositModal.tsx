@@ -15,6 +15,7 @@ import { todayLocal } from '@/lib/date';
 import { canRefundDepositCash } from './deposit-settle/access';
 import { OffsetInvoicePicker, OffsetModeSwitch } from './deposit-settle/OffsetInvoicePicker';
 import { allocationTotal, toAllocations, type OffsetAllocationMap, type OffsetMode } from './deposit-settle/allocations';
+import { useIdempotencyKey } from '@/hooks/useIdempotencyKey';
 
 interface Deposit {
   id: string;
@@ -76,8 +77,9 @@ const RefundVendorDepositModal: React.FC<Props> = ({ isOpen, onClose, deposit })
   const total = offset + cash;
   const totalValid = total > 0 && total <= remaining + 0.01;
 
+  const { key: idempotencyKey } = useIdempotencyKey(isOpen && !!deposit);
   const mutation = useMutation({
-    mutationFn: (body: any) => api.post(`/vendor-deposits/${deposit!.id}/refund`, body),
+    mutationFn: (body: any) => api.post(`/vendor-deposits/${deposit!.id}/refund`, body, { idempotencyKey }),
     onSuccess: (res) => {
       const number = res.data?.refundPaymentNumber;
       toast.success(number ? t('refundDeposit.toastRefundPayment', { number }) : t('refundDeposit.toastDone'));

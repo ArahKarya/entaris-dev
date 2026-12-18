@@ -14,6 +14,7 @@ import { DateInput, Field } from '@/components/shared';
 import { FormError, OverlayBody, OverlayFooter, OverlayHeader } from './sales/dialog-parts-b';
 import { NONE_VALUE, dialogShellClass } from './sales/dialog-classes-b';
 import { todayLocal } from '@/lib/date';
+import { useIdempotencyKey } from '@/hooks/useIdempotencyKey';
 
 interface Guarantee {
   id: string;
@@ -68,8 +69,9 @@ const SettleGuaranteeModal: React.FC<Props> = ({ isOpen, onClose, guarantee }) =
   const total = Number(returnAmount || 0) + Number(forfeitAmount || 0);
   const totalValid = total > 0 && total <= outstanding + 0.01;
 
+  const { key: idempotencyKey } = useIdempotencyKey(isOpen ? guarantee?.id ?? null : null);
   const mutation = useMutation({
-    mutationFn: (body: any) => api.post(`/project-guarantees/${guarantee!.id}/settle`, body),
+    mutationFn: (body: any) => api.post(`/project-guarantees/${guarantee!.id}/settle`, body, { idempotencyKey }),
     onSuccess: () => {
       toast.success(t('settleGuaranteeModal.saved'));
       queryClient.invalidateQueries({ queryKey: ['project-guarantees'] });

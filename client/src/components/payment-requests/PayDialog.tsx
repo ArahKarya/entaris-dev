@@ -19,6 +19,7 @@ import { AccountPicker, type AccountOption } from '@/components/fixed-assets/Acc
 import { JournalPreview, type JournalPreviewLine } from '@/components/fixed-assets/JournalPreview';
 import { apiError } from '@/components/fixed-assets/errors';
 import { PR_ENDPOINT, formatMoney, isAdvanceKind, type PaymentRequestDetail } from './payment-request';
+import { useIdempotencyKey } from '@/hooks/useIdempotencyKey';
 
 interface PayDialogProps {
   request: PaymentRequestDetail | null;
@@ -63,8 +64,9 @@ export function PayDialog({ request, cashAccounts, advanceAccountLabel, onClose,
     ];
   }, [request, cash, total, advanceAccountLabel, t]);
 
+  const { key: idempotencyKey } = useIdempotencyKey(request?.id ?? null);
   const pay = useMutation({
-    mutationFn: () => api.post(`${PR_ENDPOINT}/${request!.id}/pay`, { cashAccountId, paymentDate, reference: reference.trim() || null }),
+    mutationFn: () => api.post(`${PR_ENDPOINT}/${request!.id}/pay`, { cashAccountId, paymentDate, reference: reference.trim() || null }, { idempotencyKey }),
     onSuccess: () => {
       toast.success(t('payDialog.paid'));
       onPaid();

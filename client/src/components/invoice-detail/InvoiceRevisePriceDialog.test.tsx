@@ -67,7 +67,7 @@ describe('InvoiceRevisePriceDialog (E5-R13, PR-7.10c)', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Simpan Revisi' }));
     await waitFor(() => expect(post).toHaveBeenCalledWith('/purchase/invoices/pi1/revise-price', {
       lines: [{ itemId: 'l1', newRate: 6000, taxPct: 11 }], reason: 'Supplier mengoreksi harga final', previewTotalDelta: 500000,
-    }));
+    }, { idempotencyKey: expect.any(String) }));
   });
 
   it('shows the server refusal and blocks saving', async () => {

@@ -174,7 +174,7 @@ describe('SalesReturnModal', () => {
     await waitFor(() => expect(onClose).toHaveBeenCalled());
     expect(post).toHaveBeenCalledWith('/sales-returns', {
       salesInvoiceId: 'si-1', date: '2026-11-20', reason: null, items: [{ salesInvoiceItemId: 'sii-1', quantity: 3, restock: true }],
-    });
+    }, { idempotencyKey: expect.any(String) });
   });
 
   it('submits the same lines the preview priced', async () => {
@@ -188,5 +188,9 @@ describe('SalesReturnModal', () => {
     const submit = post.mock.calls.find(([url]) => url === '/sales-returns')!;
     expect(submit[1].items).toEqual(previewCalls()[0][1].items);
     expect(toast.success).toHaveBeenCalledWith('Retur penjualan dibuat.');
+    // PR-8.C4: the posting carries the form's Idempotency-Key; the preview never does (the server
+    // would tie the key to the preview and refuse the commit with 422).
+    expect(submit[2]).toEqual({ idempotencyKey: expect.stringMatching(/^[A-Za-z0-9:._-]{1,200}$/) });
+    for (const call of previewCalls()) expect(call[2]?.idempotencyKey).toBeUndefined();
   });
 });

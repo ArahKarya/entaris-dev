@@ -21,6 +21,7 @@ import { formDialogClass, numberInputClass } from '@/components/sales-a/overlay-
 import { todayLocal } from '@/lib/date';
 import { SalesReturnPreviewPanel } from '@/components/sales-return/SalesReturnPreviewPanel';
 import { useSalesReturnPreview, type SalesReturnRequestLine } from '@/components/sales-return/useSalesReturnPreview';
+import { useIdempotencyKey } from '@/hooks/useIdempotencyKey';
 
 interface Props {
   open: boolean;
@@ -118,10 +119,11 @@ export default function SalesReturnModal({ open, onClose, prefillInvoiceId }: Pr
     open,
   );
 
+  const { key: idempotencyKey } = useIdempotencyKey(open);
   const mutation = useMutation({
     mutationFn: async () => {
       if (requestItems.length === 0) throw new Error(t('salesReturnModal.errors.noLines'));
-      const r = await api.post('/sales-returns', { salesInvoiceId: invoiceId, date, reason: reason || null, items: requestItems });
+      const r = await api.post('/sales-returns', { salesInvoiceId: invoiceId, date, reason: reason || null, items: requestItems }, { idempotencyKey });
       return r.data;
     },
     onSuccess: (res: any) => {

@@ -16,6 +16,8 @@ import { RupiahField } from './purchase-cash/RupiahField';
 import { uploadAttachments, validateAttachmentFiles } from '../lib/attachments';
 import type { PickerOption as SelectOption } from './purchase-cash/OptionPicker';
 import { todayLocal } from '@/lib/date';
+import { useIdempotencyKey } from '@/hooks/useIdempotencyKey';
+import { subKey } from '@/lib/idempotency';
 
 interface Props {
   isOpen: boolean;
@@ -178,6 +180,7 @@ const BulkExpenseModal = ({ isOpen, onClose }: Props) => {
     !isSubmitting &&
     rows.some((r) => r.status !== 'done');
 
+  const { key: idempotencyKey } = useIdempotencyKey(isOpen);
   const submitRow = async (row: ExpenseRow): Promise<ExpenseRow> => {
     try {
       let savedJournalId = row.savedJournalId;
@@ -215,7 +218,7 @@ const BulkExpenseModal = ({ isOpen, onClose }: Props) => {
               description,
             },
           ],
-        });
+        }, { idempotencyKey: subKey(idempotencyKey, row.tempId) }); // one journal, so one key, per row
         savedJournalId = res.data?.id;
         if (!savedJournalId) {
           return { ...row, status: 'error', error: t('bulkExpenseModal.errors.noJournalId') };

@@ -30,6 +30,7 @@ import {
   withBillingMode,
   type PendingReceipt,
 } from './purchase/receipt-billing';
+import { useIdempotencyKey } from '@/hooks/useIdempotencyKey';
 
 const MAX_ATTACHMENTS = 5;
 const MAX_FILE_SIZE = 5 * 1024 * 1024;
@@ -154,6 +155,7 @@ const PurchaseInvoiceModal: React.FC<PurchaseInvoiceModalProps> = ({ isOpen, onC
 
   const selectedParty = partyPicker.selectedParty;
 
+  const { key: idempotencyKey } = useIdempotencyKey(isOpen);
   const mutation = useMutation({
     mutationFn: async (data: any) => {
       // Resubmit mode: perbarui payload pengajuan & kirim ulang (status → Pending).
@@ -182,7 +184,7 @@ const PurchaseInvoiceModal: React.FC<PurchaseInvoiceModalProps> = ({ isOpen, onC
         await uploadStaged('approval_request', resubmitRequestId);
         return { ...res.data, resubmitted: true };
       }
-      const res = await api.post('/purchase/invoices', data);
+      const res = await api.post('/purchase/invoices', data, { idempotencyKey });
       const invoice = res.data;
       if (invoice?.pendingApproval) {
         await uploadStaged('approval_request', invoice?.request?.id);

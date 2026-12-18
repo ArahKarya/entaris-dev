@@ -29,6 +29,7 @@ import {
 import PurchaseReturnModal from '@/components/PurchaseReturnModal';
 import { PurchaseReturnDetailDrawer } from '@/components/purchase/PurchaseReturnDetailDrawer';
 import { returnTotal } from '@/components/purchase/purchase-return-lines';
+import { useIdempotencyKey } from '@/hooks/useIdempotencyKey';
 
 type Money = string | number;
 
@@ -93,8 +94,9 @@ export default function PurchaseReturnsPage() {
     placeholderData: keepPreviousData,
   });
 
+  const { key: idempotencyKey } = useIdempotencyKey(cancelTarget?.id ?? null);
   const cancelMutation = useMutation({
-    mutationFn: async ({ id, reason }: CancelTarget & { reason: string }) => api.post(`${ENDPOINT}/${id}/cancel`, { reason }),
+    mutationFn: async ({ id, reason }: CancelTarget & { reason: string }) => api.post(`${ENDPOINT}/${id}/cancel`, { reason }, { idempotencyKey }),
     onSuccess: () => {
       for (const key of ['purchase-returns', 'purchase-invoices', 'goods-receipts', 'goods-receipt-detail', 'vendor-deposits', 'inventory-items', 'stock-movements']) {
         queryClient.invalidateQueries({ queryKey: [key] });

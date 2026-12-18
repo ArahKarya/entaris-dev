@@ -17,6 +17,7 @@ import { ErrorAlert, Callout } from './purchase-cash/ErrorAlert';
 import AttachmentUpload from './AttachmentUpload';
 import AttachmentPreview from './AttachmentPreview';
 import { todayLocal } from '@/lib/date';
+import { useIdempotencyKey } from '@/hooks/useIdempotencyKey';
 
 interface VendorDepositModalProps {
   isOpen: boolean;
@@ -78,8 +79,9 @@ const VendorDepositModal: React.FC<VendorDepositModalProps> = ({ isOpen, onClose
     enabled: isOpen && !!partyId,
   });
 
+  const { key: idempotencyKey } = useIdempotencyKey(isOpen);
   const mutation = useMutation({
-    mutationFn: (data: any) => api.post('/payments', data),
+    mutationFn: (data: any) => api.post('/payments', data, { idempotencyKey }),
     onSuccess: (res: any) => {
       queryClient.invalidateQueries({ queryKey: ['payments'] });
       queryClient.invalidateQueries({ queryKey: ['vendor-deposits'] });

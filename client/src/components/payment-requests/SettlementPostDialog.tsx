@@ -18,6 +18,7 @@ import { AccountPicker, type AccountOption } from '@/components/fixed-assets/Acc
 import { JournalPreview, type JournalPreviewLine } from '@/components/fixed-assets/JournalPreview';
 import { apiError } from '@/components/fixed-assets/errors';
 import { PR_ENDPOINT, formatMoney, type PaymentRequestDetail, type SettlementPreview } from './payment-request';
+import { useIdempotencyKey } from '@/hooks/useIdempotencyKey';
 
 interface SettlementPostDialogProps {
   request: PaymentRequestDetail;
@@ -53,6 +54,7 @@ export function SettlementPostDialog({ request, expenseAccounts, cashAccounts, o
   });
   const preview = previewQuery.data;
 
+  const { key: idempotencyKey } = useIdempotencyKey(request.id);
   const post = useMutation({
     mutationFn: () =>
       api.post(`${PR_ENDPOINT}/${request.id}/settlement/post`, {
@@ -61,7 +63,7 @@ export function SettlementPostDialog({ request, expenseAccounts, cashAccounts, o
         cashAccountId: preview?.cashRequired ? cashAccountId || null : null,
         reference: reference.trim() || null,
         note: note.trim() || null,
-      }),
+      }, { idempotencyKey }),
     onSuccess: () => {
       toast.success(t('settlementPostDialog.posted'));
       onPosted();

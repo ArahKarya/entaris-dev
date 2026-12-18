@@ -73,7 +73,7 @@ describe('PurchaseReturnModal', () => {
     await waitFor(() => expect(post).toHaveBeenCalledTimes(1));
     expect(post).toHaveBeenCalledWith('/purchase/returns', {
       date: '2026-11-20', purchaseInvoiceId: 'pi-1', reason: 'basah', items: [{ purchaseInvoiceItemId: 'pii-1', quantity: 500 }],
-    });
+    }, { idempotencyKey: expect.any(String) });
     await waitFor(() => expect(onClose).toHaveBeenCalled());
     expect(toast.success).toHaveBeenCalledWith('Retur Pembelian diposting.');
   });

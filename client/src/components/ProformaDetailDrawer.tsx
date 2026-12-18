@@ -16,6 +16,7 @@ import { PDFDownloadLink } from '@react-pdf/renderer';
 import ProformaInvoicePDF from '../lib/pdf/ProformaInvoicePDF';
 import { useCompanyPDF } from '../lib/pdf/useCompanyPDF';
 import { todayLocal } from '@/lib/date';
+import { useIdempotencyKey } from '@/hooks/useIdempotencyKey';
 
 interface ApiErr { response?: { data?: { error?: string } } }
 interface ProformaItemRow {
@@ -68,6 +69,7 @@ const ProformaDetailDrawer: React.FC<Props> = ({ proformaId, onClose, onEdit }) 
   });
 
   // Invoice dibuat lewat jalur resmi /sales/invoices (GL satu pintu), lalu ditautkan ke proforma.
+  const { key: idempotencyKey } = useIdempotencyKey(proformaId);
   const convertMut = useMutation({
     mutationFn: async () => {
       const p2 = (await api.get(`/proforma-invoices/${proformaId}/convert-payload`)).data;
@@ -92,7 +94,7 @@ const ProformaDetailDrawer: React.FC<Props> = ({ proformaId, onClose, onEdit }) 
           terms: p2.terms,
           notes: p2.notes ? `${p2.notes}\n\n${note}` : note,
           allowNegativeStock: false,
-        })
+        }, { idempotencyKey })
       ).data;
       await api.post(`/proforma-invoices/${proformaId}/link`, { salesInvoiceId: inv.id });
       return { invoice: inv, depositPaid: Number(p2.depositPaid ?? 0) };

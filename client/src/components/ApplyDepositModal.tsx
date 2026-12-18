@@ -8,6 +8,7 @@ import { Field, LoadingState } from '@/components/shared';
 import { cn } from '@/lib/utils';
 import { FormDialog } from './purchase-cash/FormDialog';
 import { ErrorAlert, Callout } from './purchase-cash/ErrorAlert';
+import { useIdempotencyKey } from '@/hooks/useIdempotencyKey';
 
 interface ApplyDepositModalProps {
   isOpen: boolean;
@@ -50,8 +51,9 @@ const ApplyDepositModal: React.FC<ApplyDepositModalProps> = ({
     }
   }, [selectedDepositId, deposits, invoiceOutstanding]);
 
+  const { key: idempotencyKey } = useIdempotencyKey();
   const mutation = useMutation({
-    mutationFn: (data: any) => api.post('/vendor-deposits/apply', data),
+    mutationFn: (data: any) => api.post('/vendor-deposits/apply', data, { idempotencyKey }),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['purchase-invoices'] });
       queryClient.invalidateQueries({ queryKey: ['purchase-invoice-detail'] });

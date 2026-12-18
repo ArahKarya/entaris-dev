@@ -20,6 +20,7 @@ import { Dialog, DialogContent, DialogDescription, DialogTitle } from '@/compone
 import { DateInput, Field } from '@/components/shared';
 import { FormError, OverlayBody, OverlayFooter, OverlayHeader } from './sales/dialog-parts-b';
 import { dialogShellClass, moneyInputClass } from './sales/dialog-classes-b';
+import { useIdempotencyKey } from '@/hooks/useIdempotencyKey';
 
 interface CustomerDepositModalProps {
   isOpen: boolean;
@@ -87,8 +88,9 @@ const CustomerDepositModal: React.FC<CustomerDepositModalProps> = ({ isOpen, onC
     enabled: isOpen && !!partyId,
   });
 
+  const { key: idempotencyKey } = useIdempotencyKey(isOpen);
   const mutation = useMutation({
-    mutationFn: (data: any) => api.post('/payments', data),
+    mutationFn: (data: any) => api.post('/payments', data, { idempotencyKey }),
     onSuccess: (res: any) => {
       queryClient.invalidateQueries({ queryKey: ['payments'] });
       queryClient.invalidateQueries({ queryKey: ['customer-deposits'] });

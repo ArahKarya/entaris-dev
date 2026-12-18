@@ -55,6 +55,8 @@ beforeEach(() => {
       ] } };
     }
     if (url === '/payments/r1') return { data: { id: 'r1', refundable } };
+    // The saved state shows the transfer-proof list of the new payment.
+    if (url.startsWith('/attachments/')) return { data: [] };
     return { data: { data: [] } };
   });
   post.mockResolvedValue({ data: { id: 'ref-1' } });
@@ -118,5 +120,51 @@ describe('PaymentModal sourced refund', () => {
     fireEvent.click(saveButton());
     expect(await screen.findByText(tf('refundErrors.exceedsSource'))).toBeTruthy();
     expect(screen.queryByText('server text')).toBeNull();
+  });
+});
+
+// PR-8.C4: one Idempotency-Key per opening of the form (E7-R3).
+describe('PaymentModal Idempotency-Key', () => {
+  async function fillRefund() {
+    fireEvent.change(await screen.findByLabelText(tf('paymentModal.choose')), { target: { value: 'c1' } });
+    const cash = await screen.findByLabelText(tf('paymentModal.chooseAccount'));
+    await waitFor(() => expect(cash.querySelectorAll('option').length).toBeGreaterThan(1));
+    fireEvent.change(cash, { target: { value: 'cash' } });
+    const source = await screen.findByLabelText(tf('paymentModal.source.choose'));
+    await waitFor(() => expect(source.querySelectorAll('option').length).toBeGreaterThan(1));
+    fireEvent.change(source, { target: { value: 'r1' } });
+    await screen.findByText(tf('refundLimit.unallocated'));
+    fireEvent.change(screen.getByPlaceholderText('0'), { target: { value: '1000000' } });
+    await waitFor(() => expect(saveButton()).toHaveProperty('disabled', false));
+  }
+  const keyOf = (call: unknown[]) => (call[2] as { idempotencyKey?: string } | undefined)?.idempotencyKey;
+
+  it('a retry after a lost response carries the same key; reopening the form takes a new one', async () => {
+    // The first answer never arrives (timeout / dropped connection): the payment may already be posted.
+    post.mockRejectedValueOnce(Object.assign(new Error('Network Error'), { code: 'ERR_NETWORK' }));
+    const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    const ui = (isOpen: boolean) => (
+      <QueryClientProvider client={qc}><PaymentModal isOpen={isOpen} onClose={vi.fn()} defaultType="CustomerRefund" /></QueryClientProvider>
+    );
+    const { rerender } = render(ui(true));
+    await fillRefund();
+    fireEvent.click(saveButton());
+    await waitFor(() => expect(post).toHaveBeenCalledTimes(1));
+    await waitFor(() => expect(saveButton()).toHaveProperty('disabled', false));
+    fireEvent.click(saveButton());
+    await waitFor(() => expect(post).toHaveBeenCalledTimes(2));
+
+    const first = keyOf(post.mock.calls[0]);
+    expect(first).toMatch(/^[A-Za-z0-9:._-]{1,200}$/);
+    expect(keyOf(post.mock.calls[1])).toBe(first);
+    expect(post.mock.calls[1][1]).toEqual(post.mock.calls[0][1]);
+
+    rerender(ui(false));
+    rerender(ui(true));
+    await fillRefund();
+    fireEvent.click(saveButton());
+    await waitFor(() => expect(post).toHaveBeenCalledTimes(3));
+    expect(keyOf(post.mock.calls[2])).toMatch(/^[A-Za-z0-9:._-]{1,200}$/);
+    expect(keyOf(post.mock.calls[2])).not.toBe(first);
   });
 });

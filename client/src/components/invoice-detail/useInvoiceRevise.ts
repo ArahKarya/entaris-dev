@@ -9,6 +9,7 @@ import {
   type ReviseField, type ReviseForm, type ReviseRequestLine, type ReviseSourceLine,
 } from './revise-price';
 import { useRevisionPreview, type RevisionPreviewState } from './useRevisionPreview';
+import { useIdempotencyKey } from '@/hooks/useIdempotencyKey';
 
 const MIN_REASON = 10;
 
@@ -51,8 +52,9 @@ export function useInvoiceRevise(invoiceId: string | null, items: readonly Revis
     setReason('');
   };
 
+  const { key: idempotencyKey } = useIdempotencyKey(open && invoiceId);
   const mutation = useMutation({
-    mutationFn: (payload: RevisePayload) => api.post(`/purchase/invoices/${invoiceId}/revise-price`, payload),
+    mutationFn: (payload: RevisePayload) => api.post(`/purchase/invoices/${invoiceId}/revise-price`, payload, { idempotencyKey }),
     onSuccess: (res) => {
       if (res.data?.pendingApproval) {
         // Not applied yet, only queued: no detail refresh.

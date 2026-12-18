@@ -22,6 +22,7 @@ import { refundErrorMessage } from '@/lib/refundErrors';
 import { RefundLimit } from './payments/RefundLimit';
 import { useRefundable } from '@/hooks/useRefundable';
 import { canRefundDepositCash } from './deposit-settle/access';
+import { useIdempotencyKey } from '@/hooks/useIdempotencyKey';
 
 type PaymentType = 'Receive' | 'Pay' | 'VendorRefund' | 'CustomerRefund';
 
@@ -173,6 +174,8 @@ const PaymentModal: React.FC<PaymentModalProps> = ({ isOpen, onClose, defaultTyp
   const partyOutstanding = sideOutstanding(selectedParty, isReceiveFlow ? 'receivable' : 'payable');
   const nonInvoiceOutstanding = Math.max(0, partyOutstanding - totalInvoiceOutstanding);
 
+  // One key per opening: a retry after a timeout replays the payment instead of posting it twice.
+  const { key: idempotencyKey } = useIdempotencyKey(isOpen);
   const mutation = useMutation({
     mutationFn: (data: any) => {
       // Deposit refunds must use the deposit refund endpoint (it decrements
@@ -185,9 +188,9 @@ const PaymentModal: React.FC<PaymentModalProps> = ({ isOpen, onClose, defaultTyp
           offsetAmount: 0,
           cashAccountId: data.accountId,
           notes: data.notes,
-        });
+        }, { idempotencyKey });
       }
-      return api.post('/payments', data);
+      return api.post('/payments', data, { idempotencyKey });
     },
     onSuccess: (res: any) => {
       queryClient.invalidateQueries({ queryKey: ['payments'] });

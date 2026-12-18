@@ -92,4 +92,37 @@ describe('BulkExpenseModal', () => {
     expect(body.items[1]).not.toHaveProperty('partyId');
     expect(body.items.map((i: any) => i.description)).toEqual(['Pelunasan tagihan', 'Pelunasan tagihan']);
   });
+
+  it('PR-8.C4: each row posts its journal under its own key, and a row that failed keeps its key on retry', async () => {
+    post.mockRejectedValueOnce(Object.assign(new Error('Network Error'), { code: 'ERR_NETWORK' }));
+    const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    render(<QueryClientProvider client={qc}><BulkExpenseModal isOpen onClose={vi.fn()} /></QueryClientProvider>);
+
+    const cash = await screen.findByLabelText(tf('bulkExpenseModal.cashPlaceholder'));
+    await waitFor(() => expect(cash.querySelectorAll('option').length).toBeGreaterThan(1));
+    fireEvent.change(cash, { target: { value: 'cash' } });
+    fireEvent.click(screen.getByRole('button', { name: tf('bulkExpenseModal.addRow') }));
+    const accounts = screen.getAllByLabelText(tf('bulkExpenseModal.row.accountPlaceholder'));
+    const amounts = screen.getAllByPlaceholderText('0');
+    for (const [i, text] of ['Servis genset', 'Ganti oli'].entries()) {
+      fireEvent.change(accounts[i], { target: { value: 'exp' } });
+      fireEvent.change(screen.getByPlaceholderText(tf('bulkExpenseModal.row.descriptionPlaceholder', { n: i + 1 })), { target: { value: text } });
+      fireEvent.change(amounts[i], { target: { value: String(100000 * (i + 1)) } });
+    }
+    fireEvent.click(screen.getByRole('button', { name: tf('bulkExpenseModal.footer.saveAll', { count: 2 }) }));
+    await waitFor(() => expect(post).toHaveBeenCalledTimes(2));
+
+    const keys = post.mock.calls.map((c) => c[2]?.idempotencyKey as string);
+    for (const k of keys) expect(k).toMatch(/^[A-Za-z0-9:._-]{1,200}$/);
+    expect(new Set(keys).size).toBe(2);
+    // Same opening: the two keys share the form's key and differ only in the row part.
+    expect(keys[0].split(':')[0]).toBe(keys[1].split(':')[0]);
+
+    // The first row failed without an answer; saving again resends only it, with the same key.
+    const failedKey = keys[0];
+    fireEvent.click(await screen.findByRole('button', { name: tf('bulkExpenseModal.row.retry', { n: 1 }) }));
+    await waitFor(() => expect(post).toHaveBeenCalledTimes(3));
+    expect(post.mock.calls[2][2]).toEqual({ idempotencyKey: failedKey });
+    expect(post.mock.calls[2][1]).toEqual(post.mock.calls[0][1]);
+  });
 });

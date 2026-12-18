@@ -19,6 +19,7 @@ import QuotationPDF from '../lib/pdf/QuotationPDF';
 import { useCompanyPDF } from '../lib/pdf/useCompanyPDF';
 import { canCreateSalesOrderFromQuotation } from './sales/so-from-quotation';
 import { todayLocal } from '@/lib/date';
+import { useIdempotencyKey } from '@/hooks/useIdempotencyKey';
 
 interface Props {
   quotationId: string | null;
@@ -77,6 +78,7 @@ const QuotationDetailDrawer: React.FC<Props> = ({ quotationId, onClose, onEdit }
     onError: (e: any) => toast.error(e.response?.data?.error ?? t('quotationDetailDrawer.errors.deleteFailed')),
   });
 
+  const { key: idempotencyKey } = useIdempotencyKey(quotationId);
   const convertMut = useMutation({
     mutationFn: async () => {
       // Fetch prefill payload from server
@@ -111,7 +113,7 @@ const QuotationDetailDrawer: React.FC<Props> = ({ quotationId, onClose, onEdit }
           ? `${p.notes}\n\n${t('quotationDetailDrawer.convertedFromNote', { number: p.quotationNumber })}`
           : t('quotationDetailDrawer.convertedFromNote', { number: p.quotationNumber }),
         allowNegativeStock: false,
-      });
+      }, { idempotencyKey });
       const invoice = invRes.data;
       // Link back to quotation
       await api.post(`/quotations/${quotationId}/link`, { salesInvoiceId: invoice.id });

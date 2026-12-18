@@ -37,6 +37,7 @@ import {
   type RowEdit,
   type RowEdits,
 } from '@/components/cash-book/cash-book';
+import { useIdempotencyKey } from '@/hooks/useIdempotencyKey';
 
 interface HeaderEdit {
   title?: string;
@@ -155,9 +156,12 @@ export const CashBookDraftReview = () => {
     onError: (err) => setProblems(errorLines(err, t('cashBookDraftReview.toast.saveFailed'))),
   });
 
+  // The page stays open after a (partial) post: a later post of the remaining rows needs a new key.
+  const { key: idempotencyKey, renew: renewIdempotencyKey } = useIdempotencyKey(id);
   const post = useMutation({
-    mutationFn: async (partial: boolean) => (await api.post<PostResponse>(`${CB_ENDPOINT}/${id}/post`, { partial })).data,
+    mutationFn: async (partial: boolean) => (await api.post<PostResponse>(`${CB_ENDPOINT}/${id}/post`, { partial }, { idempotencyKey })).data,
     onSuccess: async (res) => {
+      renewIdempotencyKey();
       await refresh();
       void qc.invalidateQueries({ queryKey: ['journals'] });
       void qc.invalidateQueries({ queryKey: ['coa'] });

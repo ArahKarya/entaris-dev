@@ -17,6 +17,7 @@ import AttachmentUpload from './AttachmentUpload';
 import AttachmentPreview from './AttachmentPreview';
 import type { PickerOption as SelectOption } from './purchase-cash/OptionPicker';
 import { todayLocal } from '@/lib/date';
+import { useIdempotencyKey } from '@/hooks/useIdempotencyKey';
 
 interface ExpenseModalProps {
   isOpen: boolean;
@@ -113,8 +114,9 @@ const ExpenseModal: React.FC<ExpenseModalProps> = ({ isOpen, onClose }) => {
   const debitAccount = allAccounts?.find((a: any) => a.id === debitAccountId);
   const creditAccount = cashAccounts?.find((a: any) => a.id === creditAccountId);
 
+  const { key: idempotencyKey } = useIdempotencyKey(isOpen);
   const mutation = useMutation({
-    mutationFn: (data: any) => api.post('/journals', data),
+    mutationFn: (data: any) => api.post('/journals', data, { idempotencyKey }),
     onSuccess: (res: any) => {
       queryClient.invalidateQueries({ queryKey: ['payments'] });
       queryClient.invalidateQueries({ queryKey: ['cash-journals'] });

@@ -15,6 +15,7 @@ import { DateInput, Field } from '@/components/shared';
 import { FormError, OverlayBody, OverlayFooter, OverlayHeader } from './sales/dialog-parts-b';
 import { dialogShellClass, moneyInputClass } from './sales/dialog-classes-b';
 import { todayLocal } from '@/lib/date';
+import { useIdempotencyKey } from '@/hooks/useIdempotencyKey';
 
 /** Stored values (sent to the API as-is) and the key of their translated label. */
 const GUARANTEE_TYPES = [
@@ -75,8 +76,9 @@ const ProjectGuaranteeModal: React.FC<ProjectGuaranteeModalProps> = ({ isOpen, o
     enabled: isOpen,
   });
 
+  const { key: idempotencyKey } = useIdempotencyKey(isOpen);
   const mutation = useMutation({
-    mutationFn: (data: any) => api.post('/project-guarantees', data),
+    mutationFn: (data: any) => api.post('/project-guarantees', data, { idempotencyKey }),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['project-guarantees'] });
       queryClient.invalidateQueries({ queryKey: ['journals'] });

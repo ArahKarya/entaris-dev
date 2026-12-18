@@ -29,6 +29,7 @@ import { useCompanyPDF } from '../lib/pdf/useCompanyPDF';
 import { mergeInvoicePdfWithAttachments } from '../lib/pdf/mergePdfWithAttachments';
 import type { AttachmentRef } from '../lib/pdf/mergePdfWithAttachments';
 import { todayLocal } from '@/lib/date';
+import { useIdempotencyKey } from '@/hooks/useIdempotencyKey';
 
 interface Props {
   soId: string | null;
@@ -145,6 +146,7 @@ const SalesOrderDetailDrawer: React.FC<Props> = ({ soId, onClose, onEdit }) => {
     },
   });
 
+  const { key: idempotencyKey } = useIdempotencyKey(dpOpen);
   const depositMut = useMutation({
     mutationFn: async () => {
       if (dpAmount <= 0) throw new Error(t('salesOrderDetailDrawer.deposit.errors.amountPositive'));
@@ -157,7 +159,7 @@ const SalesOrderDetailDrawer: React.FC<Props> = ({ soId, onClose, onEdit }) => {
         accountId: dpAccountId,
         salesOrderId: soId,
         notes: dpNotes || t('salesOrderDetailDrawer.deposit.defaultNote', { number: so.soNumber }),
-      });
+      }, { idempotencyKey });
       return res.data;
     },
     onSuccess: () => {
