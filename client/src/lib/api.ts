@@ -2,6 +2,7 @@ import axios from 'axios';
 import { queryClient } from './queryClient';
 import i18n from '@/i18n';
 import { normalizeLanguage } from '@/i18n/language';
+import { applyIdempotencyHeader } from './idempotency';
 
 /** Header that tells the server which language to answer in (messages, PDFs, exports). */
 export const LANGUAGE_HEADER = 'X-Entaris-Lang';
@@ -23,7 +24,7 @@ api.interceptors.request.use((config) => {
       config.headers['X-CSRF-Token'] = csrfToken;
     }
   }
-  return config;
+  return applyIdempotencyHeader(config);
 });
 
 api.interceptors.response.use(
