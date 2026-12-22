@@ -7,6 +7,7 @@ import { submitPurchaseInvoiceInTx } from '../../services/purchaseInvoiceSubmit'
 import { submitPaymentInTx } from '../../services/paymentSubmit';
 import { findApSubledgerDiffs } from '../../services/ledger/arSubledgerCheck';
 import { createFiscalYear } from './periodFixture';
+import { mappedCashAccountId } from './systemAccountNumbers';
 
 type Tx = Prisma.TransactionClient;
 
@@ -229,10 +230,8 @@ export function piServiceLine(accountId: string, line: ServiceLineInput) {
  * payment of one invoice when it owes more).
  */
 export async function payPurchaseInvoices(tx: Tx, w: PurchaseFlowWorld, input: { day: string; amount: number; partyId?: string }) {
-  const cash = await tx.account.findFirst({ where: { accountNumber: { startsWith: '1.1.' }, isGroup: false, isActive: true } });
-  if (!cash) throw new Error('No cash account (1.1.x) configured.');
   return submitPaymentInTx(tx, {
-    date: input.day, partyId: input.partyId ?? w.supplierA.id, paymentType: 'Pay', accountId: cash.id, amount: input.amount,
+    date: input.day, partyId: input.partyId ?? w.supplierA.id, paymentType: 'Pay', accountId: await mappedCashAccountId(tx), amount: input.amount,
   }, w.userId);
 }
 

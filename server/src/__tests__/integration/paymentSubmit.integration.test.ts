@@ -16,6 +16,7 @@ import { Pool } from 'pg';
 import { submitSalesInvoiceInTx } from '../../services/salesInvoiceSubmit';
 import { submitPurchaseInvoiceInTx } from '../../services/purchaseInvoiceSubmit';
 import { createPurchaseLineAccount, piServiceLine } from '../helpers/purchaseFlowFixture';
+import { mappedCashAccountId } from '../helpers/systemAccountNumbers';
 import { submitPaymentInTx } from '../../services/paymentSubmit';
 
 const hasDb = !!process.env.DATABASE_URL;
@@ -36,13 +37,7 @@ beforeAll(async () => {
   if (!user) throw new Error('No admin user.');
   userId = user.id;
 
-  // Any 1.1.x account (cash/bank, non-group). systemAccounts.isCashAccount
-  // recognises the 1.1.x prefix, so the service won't reject it.
-  const cash = await prisma.account.findFirst({
-    where: { accountNumber: { startsWith: '1.1.' }, isGroup: false },
-  });
-  if (!cash) throw new Error('No cash account (1.1.x) configured.');
-  cashAccountId = cash.id;
+  cashAccountId = await mappedCashAccountId(prisma);
 });
 
 afterAll(async () => {

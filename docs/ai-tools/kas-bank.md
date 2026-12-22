@@ -80,7 +80,7 @@ Yang dilakukan server (deterministik, bukan LLM):
 
 Pembatalan memakai pola **soft-cancel**: jurnal berstatus `Cancelled`, ledger `isCancelled`, saldo akun dibalik (tidak membuat jurnal balikan `[BATAL]` baru, agar sinkronisasi ledger-vs-jurnal tetap sehat). Total debit selalu sama dengan total kredit.
 
-Akun kas/bank yang valid = akun detail (non-grup) bernomor 1.1.x (Kas Kecil, BRI, Mandiri, BCA, ...). Tool menolak akun lain dengan "Akun yang dipilih bukan akun kas/bank".
+Akun kas/bank yang valid = akun detail (non-grup) aktif yang dipetakan sebagai Kas & Bank di Akun Sistem (Kas Kecil, BRI, Mandiri, BCA, ...). Akun dicocokkan per ID, bukan awalan nomor: 1.1.10 bukan akun kas walaupun 1.1.1 akun kas. Pilih `accountId` lewat `coa_flat` `rule=payment_account`. Tool menolak akun lain dengan `PAYMENT_ACCOUNT_NOT_CASH` ("Akun yang dipilih bukan akun kas/bank").
 
 ### Persetujuan
 
@@ -95,7 +95,7 @@ Akun kas/bank yang valid = akun detail (non-grup) bernomor 1.1.x (Kas Kecil, BRI
 - **Salah jenis pembayaran = jurnal terbalik.** Pastikan `Receive` (pelanggan membayar kita) vs `Pay` (kita membayar pemasok). Uang muka dan refund punya jenis sendiri.
 - `pay_cancel` untuk `Receive`/`Pay` dan refund (`VendorRefund`/`CustomerRefund`). `Receive`/`Pay` yang punya refund aktif ditolak `PAYMENT_HAS_ACTIVE_REFUND`: batalkan refund-nya dulu. Batal refund ditolak `REFUND_INVOICE_RESETTLED` bila Invoice yang dibukanya sudah dilunasi lagi, atau `REFUND_OPENING_CONSUMED` bila saldo awal yang dikembalikannya sudah dipakai pembayaran lain. Refund lama tanpa pembayaran asal ditolak `REFUND_UNSOURCED_MANUAL`: buat jurnal koreksi manual (toolset akuntansi). Uang muka dibatalkan lewat tool uang muka (`vdep_cancel` di toolset pembelian atau pembatalan uang muka pelanggan di penjualan).
 - Pembayaran yang dibatalkan harus dilakukan **sebelum** membatalkan invoice yang dibayarnya (invoice dengan alokasi pembayaran tidak bisa dibatalkan).
-- `splits` harus berjumlah sama persis (toleransi 0,01) dengan `amount`. Akun split boleh akun beban (mis. komisi), tetapi akun utama tanpa split harus akun kas.
+- `splits` harus berjumlah sama persis (toleransi 0,01) dengan `amount`. Akun split dipilih lewat `coa_flat` `rule=payment_split` (Receive: `payment_split_receive`) dan boleh akun beban (mis. komisi); `accountId` tetap harus akun Kas & Bank dan, bila memakai splits, harus salah satu split (`PAYMENT_ACCOUNT_NOT_SPLIT`).
 - `pay_list` hanya paging dasar; untuk laporan arus kas pakai `pay_ledger` + `pay_ledger_summary`. Perhatikan `pay_cash_journals` dibatasi 100 baris.
 - Uang jaminan: bagian hangus **harus** akun beban (EXPENSE); bagian dikembalikan **harus** akun kas/bank. Total return + hangus tidak boleh melebihi sisa jaminan.
 - `rec_create` / `rec_update` template jurnal: divalidasi saat disimpan (seimbang persis, minimal 2 baris, maksimal 2 desimal, tanpa pihak, tanpa akun kontrol/pajak, `nextRunDate` tidak boleh sudah lewat atau sebelum eksekusi terakhir) dan lagi saat dieksekusi (manual maupun scheduler). Perubahan template lewat AIRA (`rec_create`, `rec_update`, `rec_delete`) menunggu persetujuan manusia, juga untuk aktor level Standar (aktor level direct dan alat yang dipin otomatis tetap dieksekusi langsung).
@@ -1092,13 +1092,13 @@ Akun kas/bank yang valid = akun detail (non-grup) bernomor 1.1.x (Kas Kecil, BRI
 | `partyId` | body | `uuid` | ya | ID pelanggan/pemasok. |
 | `amount` | body | `number` | ya | Jumlah Rp > 0. |
 | `paymentType` | body | enum: `Receive`, `Pay`, `VendorDeposit`, `CustomerDeposit`, `VendorRefund`, `CustomerRefund` | ya | Receive \| Pay \| VendorDeposit \| CustomerDeposit \| VendorRefund \| CustomerRefund. |
-| `accountId` | body | `uuid` | ya | Akun kas/bank (harus akun kas 1.1.x bila tanpa splits). |
+| `accountId` | body | `uuid` | ya | Akun kas/bank: harus akun yang dipetakan sebagai Kas & Bank di Akun Sistem (dicocokkan per akun, bukan awalan nomor; 1.1.10 bukan akun kas walaupun 1.1.1 akun kas), detail dan aktif; pilih lewat coa_flat rule=payment_account. Wajib juga saat memakai splits, dan harus salah satu split akun Kas & Bank. |
 | `allocations` | body | `array<object>` | tidak | Receive/Pay saja: alokasi pilihan { invoiceType (SalesInvoice untuk Receive, PurchaseInvoice untuk Pay), invoiceId, amount > 0 }. Invoice milik pihak yang sama, terbuka (Submitted/PartiallyPaid/Overdue) dengan sisa > 0,01, bertanggal sama atau sebelum date, amount <= sisanya, tiap Invoice sekali, total <= amount. Dikirim (termasuk []) = hanya Invoice ini, tanpa FIFO; sisanya ke saldo awal pihak. Tidak dikirim = FIFO ke Invoice terlama (tanggal, jatuh tempo, nomor) yang bertanggal sama atau sebelum date. Sisa sesudah Invoice dan saldo awal (> Rp 0,01) ditolak, kecuali overpayment = deposit. |
 | `allocations[].invoiceType` | body | enum: `SalesInvoice`, `PurchaseInvoice` | ya |  |
 | `allocations[].invoiceId` | body | `uuid` | ya |  |
 | `allocations[].amount` | body | `number` | ya |  |
 | `overpayment` | body | enum: `reject`, `deposit` | tidak | Receive/Pay: perlakuan sisa yang tidak terserap Invoice maupun saldo awal. Kosong atau reject = ditolak 400 PAYMENT_OVERPAYMENT. deposit = sisa itu dijadikan Uang Muka pihak (Uang Muka Customer untuk Receive, Uang Muka Supplier untuk Pay) dengan nomor PAY kedua; pakai hanya bila pengguna memilih menjadikan sisa uang muka. |
-| `splits` | body | `array<object>` | tidak | Pecahan multi-akun { accountId, amount, notes }; total harus sama dengan amount. |
+| `splits` | body | `array<object>` | tidak | Pecahan multi-akun { accountId, amount, notes } untuk Receive/Pay; total harus sama dengan amount. Akun split: akun Kas & Bank (dipetakan di Akun Sistem) atau akun beban/pendapatan detail aktif; minimal satu split akun Kas & Bank. Ditolak: akun kontrol (Piutang, Hutang, Uang Muka, Hutang Belum Ditagih, Persediaan), akun pajak, akun grup, akun nonaktif. Receive saja: boleh akun PPh 23 dipotong Customer (1.5.4). Pilih akun lewat coa_flat rule=payment_split (Pay) atau rule=payment_split_receive (Receive). |
 | `splits[].accountId` | body | `uuid` | ya |  |
 | `splits[].amount` | body | `number` | ya |  |
 | `splits[].notes` | body | `string` | tidak |  |
@@ -1150,7 +1150,11 @@ Akun kas/bank yang valid = akun detail (non-grup) bernomor 1.1.x (Kas Kecil, BRI
 **Error umum**
 
 - 400: Total split tidak sama dengan jumlah pembayaran
-- 400: Akun yang dipilih bukan akun kas/bank
+- 400 PAYMENT_ACCOUNT_NOT_CASH: Akun yang dipilih bukan akun kas/bank (accountId tidak dipetakan sebagai Kas & Bank di Akun Sistem)
+- 400 ACCOUNT_ROOT_TYPE / ACCOUNT_CONTROL / ACCOUNT_GROUP / ACCOUNT_INACTIVE / ACCOUNT_NOT_FOUND: akun split tidak boleh dipakai (bukan Kas & Bank atau beban/pendapatan detail aktif; akun kontrol, pajak, grup, nonaktif; 1.5.4 hanya di Receive)
+- 400 PAYMENT_SPLIT_NO_CASH: tidak ada split yang akun Kas & Bank
+- 400 PAYMENT_ACCOUNT_NOT_SPLIT: dengan splits, accountId bukan salah satu split akun Kas & Bank
+- 400 ACCOUNT_INACTIVE / ACCOUNT_GROUP: accountId akun Kas & Bank yang nonaktif atau akun grup
 - 400: Uang muka hanya dapat dibuat untuk Supplier
 - 400 REFUND_SOURCE_REQUIRED: VendorRefund/CustomerRefund tanpa refundSourcePaymentId; cari pembayaran asalnya dulu (pay_list / pay_ledger)
 - 400 REFUND_EXCEEDS_SOURCE: nilai refund melebihi yang masih bisa direfund dari pembayaran asal (sisa tak teralokasi + Invoice + saldo awal yang masih diselesaikannya); pesan menyebut batasnya, jangan diulang dengan nilai yang sama

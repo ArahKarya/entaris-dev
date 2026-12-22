@@ -14,6 +14,7 @@ import { PrismaPg } from '@prisma/adapter-pg';
 import { Pool } from 'pg';
 import { txPrismaProxy, type Tx } from '../helpers/routeHarness';
 import { createFiscalYear } from '../helpers/periodFixture';
+import { mappedCashAccountId } from '../helpers/systemAccountNumbers';
 
 const state = vi.hoisted(() => ({ tx: null as Tx | null }));
 vi.mock('../../lib/prisma', () => ({ prisma: txPrismaProxy(state) }));
@@ -114,8 +115,8 @@ async function seedFixture(tx: Tx) {
   const tax = await tx.gaVehicleTax.create({
     data: { assetId: asset.id, type: 'PAJAK_KENDARAAN', periodYear: 2163, amount: 1_000_000, dueDate: new Date('2163-03-01') },
   });
-  const cash = await tx.account.findFirst({ where: { accountNumber: { startsWith: '1.1.' }, isGroup: false } });
-  return { ap, variance, expense, defaultAp, supplier, tax, cash: cash! };
+  const cash = { id: await mappedCashAccountId(tx) };
+  return { ap, variance, expense, defaultAp, supplier, tax, cash };
 }
 
 d('GA bills and PI revision post to mapped accounts', () => {

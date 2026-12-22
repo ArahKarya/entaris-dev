@@ -36,6 +36,7 @@ import { bookOf, glBalance } from '../helpers/salesFlowFixture';
 import {
   assertApClean, createPurchaseFlowWorld, invoiceReceipt, payPurchaseInvoices, receiveGoods, type PurchaseFlowWorld,
 } from '../helpers/purchaseFlowFixture';
+import { mappedCashAccountId } from '../helpers/systemAccountNumbers';
 
 const state = vi.hoisted(() => ({
   client: null as PrismaClient | null,
@@ -218,7 +219,7 @@ async function expectBookIsGl(tx: Tx, w: PurchaseFlowWorld, seededValue = 0) {
 }
 
 async function cashAccountId(tx: Tx): Promise<string> {
-  return (await tx.account.findFirstOrThrow({ where: { accountNumber: { startsWith: '1.1.' }, isGroup: false, isActive: true } })).id;
+  return mappedCashAccountId(tx);
 }
 
 d('purchase return cancel', () => {

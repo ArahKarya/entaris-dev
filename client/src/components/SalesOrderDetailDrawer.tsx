@@ -134,15 +134,15 @@ const SalesOrderDetailDrawer: React.FC<Props> = ({ soId, onClose, onEdit }) => {
     },
   });
 
-  // Akun kas/bank untuk terima uang muka. Pakai /coa/flat (daftar datar) —
-  // /coa mengembalikan tree (akun 1.1.x ada di children) sehingga filter
-  // flat tak menemukan apa pun → dropdown kosong.
+  // Akun kas/bank untuk terima uang muka. Pakai /coa/flat (daftar datar) dengan
+  // rule=payment_account: hanya akun yang dipetakan Kas & Bank di Akun Sistem,
+  // karena POST /payments menolak akun lain.
   const { data: cashAccounts } = useQuery({
-    queryKey: ['cash-bank-accounts'],
+    queryKey: ['coa-flat', 'payment_account'],
     queryFn: async () => {
-      const res = await api.get('/coa/flat');
+      const res = await api.get('/coa/flat', { params: { rule: 'payment_account' } });
       const all: any[] = res.data.data ?? res.data;
-      return all.filter((a: any) => !a.isGroup && a.accountType === 'ASSET' && a.accountNumber.startsWith('1.1'));
+      return all.filter((a: any) => !a.isGroup);
     },
   });
 

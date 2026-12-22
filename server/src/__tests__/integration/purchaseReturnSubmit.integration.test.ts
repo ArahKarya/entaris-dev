@@ -37,6 +37,7 @@ import {
   assertApClean, createPurchaseFlowWorld, createPurchaseLineAccount, invoicePayload, invoiceReceipt, journalLinesByRole,
   payPurchaseInvoices, piServiceLine, receiveGoods, type PurchaseFlowWorld,
 } from '../helpers/purchaseFlowFixture';
+import { mappedCashAccountId } from '../helpers/systemAccountNumbers';
 
 const state = vi.hoisted(() => ({ tx: null as Tx | null }));
 vi.mock('../../lib/prisma', () => ({ prisma: txPrismaProxy(state) }));
@@ -421,7 +422,7 @@ d('purchase return submit', () => {
       const stt = await receive(tx, w, 1_000);
       const pi = await invoiceReceipt(tx, w, { day: day('03-05'), lines: [{ goodsReceiptItemId: stt.lineId, qty: 1_000, rate: 5_000 }] });
       const ap = await mappedAccount(tx, 'AP');
-      const cash = await tx.account.findFirstOrThrow({ where: { accountNumber: { startsWith: '1.1.' }, isGroup: false, isActive: true } });
+      const cash = { id: await mappedCashAccountId(tx) };
       const rec = recordLocks(tx, ap.id);
       await submitPaymentInTx(rec.tx, {
         date: day('03-06'), partyId: w.supplierA.id, paymentType: 'Pay', accountId: cash.id, amount: 1 * JT,

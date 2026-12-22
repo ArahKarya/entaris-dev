@@ -25,6 +25,7 @@ import { seedStock } from '../helpers/inventoryFixture';
 import { assertArApClean } from '../helpers/paymentFlowFixture';
 import { createPurchaseFlowWorld, invoiceReceipt, payPurchaseInvoices, receiveGoods } from '../helpers/purchaseFlowFixture';
 import { createSalesFlowWorld, deliver, invoiceDelivery, type SalesFlowWorld } from '../helpers/salesFlowFixture';
+import { mappedCashAccountId } from '../helpers/systemAccountNumbers';
 
 const state = vi.hoisted(() => ({ tx: null as Tx | null }));
 vi.mock('../../lib/prisma', () => ({ prisma: txPrismaProxy(state) }));
@@ -151,7 +152,7 @@ async function refusal(tx: Tx, fn: () => Promise<unknown>): Promise<{ code?: str
 }
 
 async function cashAccountId(tx: Tx): Promise<string> {
-  return (await tx.account.findFirstOrThrow({ where: { accountNumber: { startsWith: '1.1.' }, isGroup: false, isActive: true } })).id;
+  return mappedCashAccountId(tx);
 }
 
 /** The party's live ledger lines on an account in one journal: Σ debit and Σ credit. */

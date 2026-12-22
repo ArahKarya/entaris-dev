@@ -73,6 +73,7 @@ async function inRollback(fn: (tx: Tx) => Promise<void>) {
       } finally {
         state.tx = null;
         invalidatePermissionCache();
+        systemAccounts.invalidateCache();
       }
       throw new RollbackSentinel();
     }, { timeout: 60000 });
@@ -107,11 +108,15 @@ function assetAccount(tx: Tx, name: string, numberPrefix = 'IT-E1R6') {
   });
 }
 
-/** A cash account of its own: payments accept accounts numbered under a CASH-mapped account. */
+/**
+ * A cash account of its own, mapped to CASH inside the rollback transaction: payments match their
+ * account by id against the CASH role, not by number prefix (PR-8.P1).
+ */
 async function cashAccount(tx: Tx) {
-  const [cash] = await systemAccounts.getAccounts('CASH');
-  if (!cash) throw new Error('No CASH system account mapped.');
-  return assetAccount(tx, 'Kas uji', `${cash.accountNumber}.IT`);
+  const created = await assetAccount(tx, 'Kas uji');
+  await tx.systemAccountMapping.create({ data: { role: 'CASH', accountId: created.id, sortOrder: 900 } });
+  systemAccounts.invalidateCache();
+  return created;
 }
 
 async function balances(tx: Tx, ids: string[]): Promise<Record<string, number>> {

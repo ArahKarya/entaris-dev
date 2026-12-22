@@ -7,6 +7,7 @@ import { findApSubledgerDiffs, findArSubledgerDiffs, findCustomerDepositDiffs } 
 import { findVendorDepositCounterDiffs, findVendorDepositDiffs } from '../../services/purchasing/purchaseSubledgerCheck';
 import { createFiscalYear } from './periodFixture';
 import { createPurchaseLineAccount, piServiceLine } from './purchaseFlowFixture';
+import { mappedCashAccountId } from './systemAccountNumbers';
 
 type Tx = Prisma.TransactionClient;
 
@@ -26,8 +27,8 @@ export interface PaymentFlowWorld {
   supplierA: PaymentFlowParty;
   supplierB: PaymentFlowParty;
   /**
-   * cash: a cash/bank leaf (1.1.x) the payments use. expense: the purchase invoice line account
-   * (PURCHASE_LINE_RULE). customerDeposit / vendorDeposit / rounding / cogs: leaves mapped to
+   * cash: a cash/bank leaf mapped to CASH that the payments use. expense: the purchase invoice line
+   * account (PURCHASE_LINE_RULE). customerDeposit / vendorDeposit / rounding / cogs: leaves mapped to
    * CUSTOMER_DEPOSIT / VENDOR_DEPOSIT / ROUNDING_ACCOUNT / COGS inside the tx (a database may map a
    * role to a group account, which posting refuses; the sales invoice submit resolves COGS).
    */
@@ -66,8 +67,7 @@ async function party(tx: Tx, label: string, partyType: 'Customer' | 'Supplier'):
 export async function createPaymentFlowWorld(tx: Tx, year: number): Promise<PaymentFlowWorld> {
   const fy = await createFiscalYear(tx, { year });
   const user = await tx.user.findFirstOrThrow({ where: { role: 'Admin', isActive: true }, orderBy: { createdAt: 'asc' } });
-  const cash = await tx.account.findFirst({ where: { accountNumber: { startsWith: '1.1.' }, isGroup: false, isActive: true } });
-  if (!cash) throw new Error('No cash account (1.1.x) configured.');
+  const cash = { id: await mappedCashAccountId(tx) };
   const customerDeposit = await leaf(tx, 'CDEP', 'LIABILITY');
   const vendorDeposit = await leaf(tx, 'VDEP', 'ASSET');
   const rounding = await leaf(tx, 'RND', 'EXPENSE');

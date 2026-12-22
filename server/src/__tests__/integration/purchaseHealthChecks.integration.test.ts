@@ -24,6 +24,7 @@ import { createCapUser } from '../helpers/rbacFixture';
 import { seedStock } from '../helpers/inventoryFixture';
 import { assertLedgerInvariant } from '../helpers/ledgerInvariant';
 import { assertApClean, createPurchaseFlowWorld, invoiceReceipt, receiveGoods, type PurchaseFlowWorld } from '../helpers/purchaseFlowFixture';
+import { mappedCashAccountId } from '../helpers/systemAccountNumbers';
 
 const state = vi.hoisted(() => ({ tx: null as Tx | null }));
 vi.mock('../../lib/prisma', () => ({ prisma: txPrismaProxy(state) }));
@@ -54,9 +55,7 @@ beforeAll(async () => {
   if (!hasDb) return;
   pool = new Pool({ connectionString: process.env.DATABASE_URL });
   prisma = new PrismaClient({ adapter: new PrismaPg(pool as any) });
-  const cash = await prisma.account.findFirst({ where: { accountNumber: { startsWith: '1.1.' }, isGroup: false, isActive: true } });
-  if (!cash) throw new Error('No cash account (1.1.x) configured.');
-  cashAccountId = cash.id;
+  cashAccountId = await mappedCashAccountId(prisma);
 });
 
 afterAll(async () => {

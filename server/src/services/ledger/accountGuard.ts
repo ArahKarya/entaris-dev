@@ -270,6 +270,19 @@ export const PAYMENT_SPLIT_RECEIVE_DEBIT_RULE: PostableRule = {
   allowAccountNumbers: [WITHHELD_TAX_ACCOUNT_NUMBER],
 };
 
+/**
+ * The cash or bank account of a payment (body.accountId of POST /api/payments, every payment type):
+ * an active detail account mapped to CASH, matched by id (never by number prefix: 1.1.10 is not a
+ * cash account just because 1.1.1 is). GET /api/coa/flat?rule=payment_account lists the accounts it
+ * accepts.
+ */
+export const PAYMENT_ACCOUNT_RULE: PostableRule = {
+  label: 'Akun kas/bank pembayaran',
+  requireRoles: ['CASH'],
+  allowControl: false,
+  alsoRestrict: TAX_ACCOUNT_ROLES,
+};
+
 const CASH_BOOK_CONTROL_HINT = 'Buku Kas tidak boleh memakai akun kontrol; gunakan modul Pembayaran, Uang Muka, atau Persediaan.';
 const CASH_BOOK_NO_TAX_RIGHT_HINT = 'Buku Kas tidak boleh memakai akun kontrol; akun pajak butuh hak Jurnal ke akun kontrol (journal.control).';
 
