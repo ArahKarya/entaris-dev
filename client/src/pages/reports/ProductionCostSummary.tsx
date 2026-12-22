@@ -24,27 +24,36 @@ import {
   type DataColumn,
 } from '@/components/report-kit';
 
+/** Posted figures (E6-R12): kg through the mass units, packaging = inputs not in kg; a per-kg figure without kg is null. */
 interface Row {
   outputName: string;
   warehouseName: string;
+  /** Runs without a main output: their own row, in the total. */
+  withoutMainOutput: boolean;
   runCount: number;
   inputKg: number;
+  /** Every input's value out (material + packaging). */
   inputRp: number;
+  materialRp: number;
+  packagingRp: number;
   mainKg: number;
   mainRp: number;
   byproductKg: number;
   byproductRp: number;
+  /** The conversion account credit of the runs' journals. */
   conversionCostRp: number;
-  yieldPct: number;
-  inputPerKg: number;
-  rawMaterialPerKg: number;
-  glPerKg: number;
+  yieldPct: number | null;
+  inputPerKg: number | null;
+  rawMaterialPerKg: number | null;
+  packagingPerKg: number | null;
+  glPerKg: number | null;
 }
 
 interface RunRow extends Omit<Row, 'runCount'> {
   runId: string;
   runNumber: string;
   date: string;
+  byproductNames: string[];
 }
 
 interface ReportData {
@@ -55,12 +64,16 @@ interface ReportData {
 }
 
 const fmt0 = (n: number) => formatNumber(Number(n));
-const fmt2 = (n: number) => formatNumber(Number(n), { decimals: 2 });
-const groupKey = (g: { outputName: string; warehouseName: string }) => `${g.outputName}|${g.warehouseName}`;
+const fmt2 = (n: number | null) => (n == null ? '—' : formatNumber(Number(n), { decimals: 2 }));
+const pctOf = (n: number | null) => (n == null ? '—' : `${fmt2(n)}%`);
+const excel2 = (n: number | null) => (n == null ? '' : +n.toFixed(2));
+const groupKey = (g: { outputName: string; warehouseName: string; withoutMainOutput: boolean }) =>
+  `${g.withoutMainOutput ? 'N' : 'M'}|${g.outputName}|${g.warehouseName}`;
 const RAW_CELL = 'bg-info-subtle/40';
 
 /** GL minus pure-material cost per kg; sign is printed, colour only reinforces it. */
-function DiffCell({ gl, raw }: { gl: number; raw: number }) {
+function DiffCell({ gl, raw }: { gl: number | null; raw: number | null }) {
+  if (gl == null || raw == null) return <span className="text-muted-foreground">—</span>;
   const d = gl - raw;
   return (
     <span className={cn('num', d > 0 ? 'text-danger-text' : d < 0 ? 'text-success-text' : 'text-muted-foreground')}>
@@ -86,11 +99,12 @@ function ByproductCell({ kg, flagZero }: { kg: number; flagZero?: boolean }) {
 const metricColumns = (t: TFunction<'reports'>): DataColumn<Row>[] => [
   { key: 'runs', header: t('oeeReport.cols.runs'), numeric: true, render: (g) => g.runCount },
   { key: 'inKg', header: t('productionCostSummary.cols.inputKg'), numeric: true, render: (g) => fmt0(g.inputKg) },
-  { key: 'inRp', header: t('productionCostSummary.cols.inputRp'), numeric: true, render: (g) => fmt0(g.inputRp) },
+  { key: 'inRp', header: t('productionCostSummary.cols.inputRp'), numeric: true, render: (g) => fmt0(g.materialRp) },
   { key: 'inPer', header: t('productionCostSummary.cols.inputPerKg'), numeric: true, render: (g) => fmt2(g.inputPerKg) },
   { key: 'outKg', header: t('productionCostSummary.cols.outputKg'), numeric: true, render: (g) => fmt0(g.mainKg) },
-  { key: 'yield', header: t('productionCostSummary.cols.yield'), numeric: true, render: (g) => `${fmt2(g.yieldPct)}%` },
+  { key: 'yield', header: t('productionCostSummary.cols.yield'), numeric: true, render: (g) => pctOf(g.yieldPct) },
   { key: 'raw', header: t('productionCostSummary.cols.rawPerKg'), numeric: true, className: cn(RAW_CELL, 'font-bold'), render: (g) => fmt2(g.rawMaterialPerKg) },
+  { key: 'pack', header: t('productionCostSummary.cols.packagingPerKg'), numeric: true, render: (g) => fmt2(g.packagingPerKg) },
   { key: 'gl', header: t('productionCostSummary.cols.glPerKg'), numeric: true, render: (g) => fmt2(g.glPerKg) },
   { key: 'diff', header: t('productionCostSummary.cols.diffPerKg'), numeric: true, render: (g) => <DiffCell gl={g.glPerKg} raw={g.rawMaterialPerKg} /> },
   { key: 'by', header: t('productionCostSummary.cols.byproductKg'), numeric: true, render: (g) => <ByproductCell kg={g.byproductKg} /> },
@@ -138,32 +152,36 @@ export default function ProductionCostSummary() {
 
   const handleExport = async () => {
     if (!data) return;
-    const x = (k: 'type' | 'warehouse' | 'runs' | 'inputKg' | 'inputRp' | 'inputPerKg' | 'outputKg' | 'yield' | 'rawPerKg' | 'glPerKg' | 'diffPerKg' | 'byproductKg' | 'byproductRp' | 'conversionRp') =>
+    const x = (k: 'type' | 'warehouse' | 'runs' | 'inputKg' | 'inputRp' | 'packagingRp' | 'inputPerKg' | 'outputKg' | 'yield' | 'rawPerKg' | 'packagingPerKg' | 'glPerKg' | 'diffPerKg' | 'byproductKg' | 'byproductRp' | 'conversionRp') =>
       t(`productionCostSummary.excel.${k}`);
     const toRow = (type: string, warehouse: string, g: Row) => ({
       [x('type')]: type,
       [x('warehouse')]: warehouse,
       [x('runs')]: g.runCount,
       [x('inputKg')]: Math.round(g.inputKg),
-      [x('inputRp')]: Math.round(g.inputRp),
-      [x('inputPerKg')]: +g.inputPerKg.toFixed(2),
+      [x('inputRp')]: Math.round(g.materialRp),
+      [x('packagingRp')]: Math.round(g.packagingRp),
+      [x('inputPerKg')]: excel2(g.inputPerKg),
       [x('outputKg')]: Math.round(g.mainKg),
-      [x('yield')]: +g.yieldPct.toFixed(2),
-      [x('rawPerKg')]: +g.rawMaterialPerKg.toFixed(2),
-      [x('glPerKg')]: +g.glPerKg.toFixed(2),
-      [x('diffPerKg')]: +(g.glPerKg - g.rawMaterialPerKg).toFixed(2),
+      [x('yield')]: excel2(g.yieldPct),
+      [x('rawPerKg')]: excel2(g.rawMaterialPerKg),
+      [x('packagingPerKg')]: excel2(g.packagingPerKg),
+      [x('glPerKg')]: excel2(g.glPerKg),
+      [x('diffPerKg')]: g.glPerKg == null || g.rawMaterialPerKg == null ? '' : +(g.glPerKg - g.rawMaterialPerKg).toFixed(2),
       [x('byproductKg')]: Math.round(g.byproductKg),
       [x('byproductRp')]: Math.round(g.byproductRp),
       [x('conversionRp')]: Math.round(g.conversionCostRp),
     });
     const rows = [
-      ...data.summary.map((g) => toRow(g.outputName, g.warehouseName, g)),
+      ...data.summary.map((g) => toRow(outputLabel(g), g.warehouseName, g)),
       toRow(t('reportsShared.totalUpper'), '', data.total),
     ];
     await exportToExcel(rows, `modal-produksi_${startDate}_${endDate}`);
   };
 
   const toggle = (key: string) => setOpen((o) => ({ ...o, [key]: !o[key] }));
+  const outputLabel = (g: Pick<Row, 'outputName' | 'withoutMainOutput'>) =>
+    (g.withoutMainOutput ? t('productionCostSummary.withoutMainOutput') : g.outputName);
 
   const columns: DataColumn<Row>[] = [
     {
@@ -178,11 +196,11 @@ export default function ProductionCostSummary() {
             type="button"
             onClick={() => toggle(key)}
             aria-expanded={isOpen}
-            aria-label={t('productionCostSummary.runDetailLabel', { output: g.outputName, warehouse: g.warehouseName })}
+            aria-label={t('productionCostSummary.runDetailLabel', { output: outputLabel(g), warehouse: g.warehouseName })}
             className={cn('-ml-1 inline-flex min-h-8 items-center gap-1 rounded-sm px-1 text-left max-sm:min-h-11', focusRing)}
           >
             {isOpen ? <ChevronDown className="size-4 shrink-0" aria-hidden /> : <ChevronRight className="size-4 shrink-0" aria-hidden />}
-            {g.outputName}
+            {outputLabel(g)}
           </button>
         );
       },
@@ -199,14 +217,16 @@ export default function ProductionCostSummary() {
         <th scope="row" className="py-2 pl-8 pr-4 text-left font-mono font-normal max-sm:pr-3">{r.runNumber}</th>
         <td className="px-4 py-2 text-muted-foreground max-sm:px-3">
           {formatDate(r.date, 'short')}
+          {r.withoutMainOutput && r.byproductNames.length > 0 && <span className="block">{r.byproductNames.join(', ')}</span>}
         </td>
         <td aria-hidden="true" />
         <td className="num px-4 py-2 text-right max-sm:px-3">{fmt0(r.inputKg)}</td>
-        <td className="num px-4 py-2 text-right max-sm:px-3">{fmt0(r.inputRp)}</td>
+        <td className="num px-4 py-2 text-right max-sm:px-3">{fmt0(r.materialRp)}</td>
         <td className="num px-4 py-2 text-right max-sm:px-3">{fmt2(r.inputPerKg)}</td>
         <td className="num px-4 py-2 text-right max-sm:px-3">{fmt0(r.mainKg)}</td>
-        <td className="num px-4 py-2 text-right max-sm:px-3">{fmt2(r.yieldPct)}%</td>
+        <td className="num px-4 py-2 text-right max-sm:px-3">{pctOf(r.yieldPct)}</td>
         <td className={cn('num px-4 py-2 text-right max-sm:px-3', RAW_CELL)}>{fmt2(r.rawMaterialPerKg)}</td>
+        <td className="num px-4 py-2 text-right max-sm:px-3">{fmt2(r.packagingPerKg)}</td>
         <td className="num px-4 py-2 text-right max-sm:px-3">{fmt2(r.glPerKg)}</td>
         <td className="px-4 py-2 text-right max-sm:px-3"><DiffCell gl={r.glPerKg} raw={r.rawMaterialPerKg} /></td>
         <td className="num px-4 py-2 text-right max-sm:px-3"><ByproductCell kg={r.byproductKg} flagZero /></td>
@@ -221,11 +241,12 @@ export default function ProductionCostSummary() {
       <td aria-hidden="true" />
       <td className="num px-4 py-2.5 text-right max-sm:px-3">{tot.runCount}</td>
       <td className="num px-4 py-2.5 text-right max-sm:px-3">{fmt0(tot.inputKg)}</td>
-      <td className="num px-4 py-2.5 text-right max-sm:px-3">{fmt0(tot.inputRp)}</td>
+      <td className="num px-4 py-2.5 text-right max-sm:px-3">{fmt0(tot.materialRp)}</td>
       <td className="num px-4 py-2.5 text-right max-sm:px-3">{fmt2(tot.inputPerKg)}</td>
       <td className="num px-4 py-2.5 text-right max-sm:px-3">{fmt0(tot.mainKg)}</td>
-      <td className="num px-4 py-2.5 text-right max-sm:px-3">{fmt2(tot.yieldPct)}%</td>
+      <td className="num px-4 py-2.5 text-right max-sm:px-3">{pctOf(tot.yieldPct)}</td>
       <td className={cn('num px-4 py-2.5 text-right max-sm:px-3', RAW_CELL)}>{fmt2(tot.rawMaterialPerKg)}</td>
+      <td className="num px-4 py-2.5 text-right max-sm:px-3">{fmt2(tot.packagingPerKg)}</td>
       <td className="num px-4 py-2.5 text-right max-sm:px-3">{fmt2(tot.glPerKg)}</td>
       <td className="px-4 py-2.5 text-right max-sm:px-3"><DiffCell gl={tot.glPerKg} raw={tot.rawMaterialPerKg} /></td>
       <td className="num px-4 py-2.5 text-right max-sm:px-3">{fmt0(tot.byproductKg)}</td>
@@ -276,23 +297,26 @@ export default function ProductionCostSummary() {
               },
               {
                 label: t('productionCostSummary.cols.inputRp'),
-                value: tot.inputRp,
+                value: tot.materialRp,
                 icon: Wallet,
                 tone: 'neutral',
-                hint: t('productionCostSummary.summary.perKgInput', { value: formatRupiah(tot.inputPerKg, { decimals: 2 }) }),
+                hint: t('productionCostSummary.summary.materialHint', {
+                  perKg: tot.inputPerKg == null ? '—' : formatRupiah(tot.inputPerKg, { decimals: 2 }),
+                  packaging: formatRupiah(tot.packagingRp),
+                }),
               },
               {
                 label: t('productionCostSummary.summary.raw'),
-                value: tot.rawMaterialPerKg,
-                formatted: t('productionCostSummary.summary.perKg', { value: formatRupiah(tot.rawMaterialPerKg, { decimals: 2 }) }),
+                value: tot.rawMaterialPerKg ?? 0,
+                formatted: t('productionCostSummary.summary.perKg', { value: tot.rawMaterialPerKg == null ? '—' : formatRupiah(tot.rawMaterialPerKg, { decimals: 2 }) }),
                 icon: Layers,
                 tone: 'neutral',
                 hint: t('productionCostSummary.summary.yieldHint', { value: fmt2(tot.yieldPct) }),
               },
               {
                 label: t('productionCostSummary.summary.gl'),
-                value: tot.glPerKg,
-                formatted: t('productionCostSummary.summary.perKg', { value: formatRupiah(tot.glPerKg, { decimals: 2 }) }),
+                value: tot.glPerKg ?? 0,
+                formatted: t('productionCostSummary.summary.perKg', { value: tot.glPerKg == null ? '—' : formatRupiah(tot.glPerKg, { decimals: 2 }) }),
                 icon: Calculator,
                 tone: 'neutral',
                 hint: <Trans t={t} i18nKey="productionCostSummary.summary.glHint" components={{ diff: <DiffCell gl={tot.glPerKg} raw={tot.rawMaterialPerKg} /> }} />,

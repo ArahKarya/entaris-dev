@@ -279,12 +279,13 @@
     "processes": "Processes run ({{count}})",
     "rawMaterial": {
       "glPerKg": "GL COGS / kg (comparison)",
-      "inputValue": "Raw material value (actual)",
+      "inputValue": "Material value out (posted)",
       "mainOutput": "÷ Main output",
-      "note": "Management report: raw material purchases only (actual figures), without estimated costs and by-products. Not posted to the GL.",
-      "perKg": "Pure raw material cost / kg",
-      "title": "Pure raw material cost",
-      "yield": "(yield {{value}}%)"
+      "note": "Management report: the posted value of materials in kg, ton or quintal taken out, divided by kg of main output. Packaging (sacks, pcs) is shown separately. Posts no journal.",
+      "perKg": "Material value out / kg",
+      "title": "Material value out",
+      "yield": "(yield {{value}}%)",
+      "packagingPerKg": "Packaging / kg (value {{value}})"
     },
     "reference": "Reference:",
     "shiftLabel": "Shift {{shift}}",

@@ -523,42 +523,45 @@
   },
   "productionCostSummary": {
     "title": "Production Cost per Period",
-    "description": "Pure raw material cost and GL COGS per kg of output, by type and warehouse",
+    "description": "Material value out and GL COGS per kg of output from posted values, by type and warehouse",
     "noByproductSr": "(no by-product recorded)",
     "cols": {
       "inputKg": "Material (kg)",
-      "inputRp": "Actual Material Value",
+      "inputRp": "Material Value Out",
       "inputPerKg": "Material Cost/kg",
       "outputKg": "Output (kg)",
       "yield": "Yield",
-      "rawPerKg": "Pure Cost/kg",
+      "rawPerKg": "Material Value Out/kg",
       "glPerKg": "GL COGS/kg",
       "diffPerKg": "Difference/kg",
       "byproductKg": "By-products (kg)",
-      "output": "Output Type"
+      "output": "Output Type",
+      "packagingPerKg": "Packaging/kg"
     },
     "excel": {
       "type": "Type",
       "warehouse": "Warehouse",
       "runs": "Production Runs",
       "inputKg": "Material (kg)",
-      "inputRp": "Actual Material Value (Rp)",
+      "inputRp": "Material Value Out (Rp)",
       "inputPerKg": "Material Cost/kg",
       "outputKg": "Output (kg)",
       "yield": "Yield (%)",
-      "rawPerKg": "Pure Raw Material Cost/kg",
+      "rawPerKg": "Material Value Out per kg",
       "glPerKg": "GL COGS/kg",
-      "diffPerKg": "GL − Pure Difference/kg",
+      "diffPerKg": "GL − Material Difference/kg",
       "byproductKg": "By-products (kg)",
       "byproductRp": "By-product Value (Rp)",
-      "conversionRp": "Estimated Conversion Cost (Rp)"
+      "conversionRp": "Conversion Cost (conversion account credit, Rp)",
+      "packagingRp": "Packaging Value Out (Rp)",
+      "packagingPerKg": "Packaging per kg"
     },
     "runDetailLabel": "Details per production number, {{output}}, {{warehouse}}",
     "notice": {
-      "title": "Two ways to read cost",
-      "raw": "<b>Pure Raw Material Cost/kg</b> = actual raw material value (purchases) divided by kg of main output. Excludes estimated costs and by-products. A management report, not posted to the GL.",
-      "gl": "<b>GL COGS/kg</b> = the value posted to inventory = materials − by-product NRV + estimated conversion cost (per PSAK 14).",
-      "diff": "A <b>+</b> difference means GL COGS is higher (estimated costs exceed by-product value); <b>−</b> means the opposite."
+      "title": "How to read cost",
+      "raw": "<b>Material value out per kg</b> = the posted value of materials in kg, ton or quintal taken out of inventory, divided by kg of main output. Packaging (sacks, pcs) is shown separately per kg. A management report; it posts no journal.",
+      "gl": "<b>GL COGS/kg</b> = the main output value posted to inventory = materials + packaging − by-product NRV + conversion cost (the conversion cost account credit in the production journal).",
+      "diff": "A <b>+</b> difference means GL COGS is above the material value (packaging and conversion cost exceed by-product value); <b>−</b> means the opposite."
     },
     "warehouseFilter": "Output warehouse",
     "allWarehouses": "All warehouses",
@@ -568,15 +571,16 @@
       "runs_one": "{{count}} run",
       "runs_other": "{{count}} runs",
       "productionHint": "{{input}} kg material → {{output}} kg",
-      "perKgInput": "{{value}}/kg material",
-      "raw": "Pure Raw Material Cost",
+      "raw": "Material Value Out",
       "perKg": "{{value}}/kg",
       "yieldHint": "yield {{value}}% (blended)",
       "gl": "GL COGS",
-      "glHint": "<diff/>/kg difference from pure cost"
+      "glHint": "<diff/>/kg difference from the material value out",
+      "materialHint": "{{perKg}}/kg material, packaging {{packaging}}"
     },
     "caption": "Production cost per output type and warehouse, {{period}}",
-    "footnote": "Select an output type to see details per production number. Warning icon = production with no by-product recorded (check the input). The total blends all types and warehouses; compare row by row for decisions."
+    "footnote": "Select an output type to see details per production number. Warning icon = production with no by-product recorded (check the input). Production without a main output is on the \"No main output\" row and in the total. The total blends all types and warehouses; compare row by row for decisions.",
+    "withoutMainOutput": "No main output"
   },
   "profitabilityPerSku": {
     "title": "Profitability per SKU",

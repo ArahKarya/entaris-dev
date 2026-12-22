@@ -523,42 +523,45 @@
   },
   "productionCostSummary": {
     "title": "Modal Produksi per Periode",
-    "description": "Modal bahan baku murni dan HPP GL per kg output, per jenis dan gudang",
+    "description": "Nilai bahan keluar dan HPP GL per kg output dari nilai yang diposting, per jenis dan gudang",
     "noByproductSr": "(tanpa produk samping tercatat)",
     "cols": {
       "inputKg": "Bahan (kg)",
-      "inputRp": "Nilai Bahan Real",
+      "inputRp": "Nilai Bahan Keluar",
       "inputPerKg": "Modal Bahan/kg",
       "outputKg": "Output (kg)",
       "yield": "Yield",
-      "rawPerKg": "Modal Murni/kg",
+      "rawPerKg": "Nilai Bahan Keluar/kg",
       "glPerKg": "HPP GL/kg",
       "diffPerKg": "Selisih/kg",
       "byproductKg": "Produk Samping (kg)",
-      "output": "Jenis Output"
+      "output": "Jenis Output",
+      "packagingPerKg": "Kemasan/kg"
     },
     "excel": {
       "type": "Jenis",
       "warehouse": "Gudang",
       "runs": "Jml Produksi",
       "inputKg": "Bahan (kg)",
-      "inputRp": "Nilai Bahan Real (Rp)",
+      "inputRp": "Nilai Bahan Keluar (Rp)",
       "inputPerKg": "Modal Bahan/kg",
       "outputKg": "Output (kg)",
       "yield": "Yield (%)",
-      "rawPerKg": "Modal Bahan Baku Murni/kg",
+      "rawPerKg": "Nilai Bahan Keluar per kg",
       "glPerKg": "HPP GL/kg",
-      "diffPerKg": "Selisih GL − Murni/kg",
+      "diffPerKg": "Selisih GL − Bahan/kg",
       "byproductKg": "Produk Samping (kg)",
       "byproductRp": "Nilai Produk Samping (Rp)",
-      "conversionRp": "Biaya Konversi Estimasi (Rp)"
+      "conversionRp": "Biaya Konversi (kredit akun konversi, Rp)",
+      "packagingRp": "Nilai Kemasan Keluar (Rp)",
+      "packagingPerKg": "Kemasan per kg"
     },
     "runDetailLabel": "Rincian per nomor produksi, {{output}}, {{warehouse}}",
     "notice": {
-      "title": "Dua cara baca modal",
-      "raw": "<b>Modal Bahan Baku Murni/kg</b> = nilai bahan baku real (pembelian) dibagi kg output utama. Tanpa biaya estimasi dan produk samping. Laporan manajemen, tidak diposting ke GL.",
-      "gl": "<b>HPP GL/kg</b> = nilai yang diposting ke persediaan = bahan − NRV produk samping + biaya konversi estimasi (sesuai PSAK 14).",
-      "diff": "Selisih bertanda <b>+</b> = HPP GL lebih tinggi (biaya estimasi lebih besar dari nilai produk samping); <b>−</b> = sebaliknya."
+      "title": "Cara baca modal",
+      "raw": "<b>Nilai bahan keluar per kg</b> = nilai bahan bersatuan kg, ton, atau kuintal yang diposting keluar dari persediaan, dibagi kg output utama. Kemasan (karung, pcs) dihitung terpisah per kg. Laporan manajemen, tidak membuat jurnal.",
+      "gl": "<b>HPP GL/kg</b> = nilai output utama yang diposting ke persediaan = bahan + kemasan − NRV produk samping + biaya konversi (kredit akun biaya konversi di jurnal produksi).",
+      "diff": "Selisih bertanda <b>+</b> = HPP GL lebih tinggi dari nilai bahan (kemasan dan biaya konversi lebih besar dari nilai produk samping); <b>−</b> = sebaliknya."
     },
     "warehouseFilter": "Gudang output",
     "allWarehouses": "Semua gudang",
@@ -568,15 +571,16 @@
       "runs_one": "{{count}} run",
       "runs_other": "{{count}} run",
       "productionHint": "{{input}} kg bahan → {{output}} kg",
-      "perKgInput": "{{value}}/kg bahan",
-      "raw": "Modal Bahan Baku Murni",
+      "raw": "Nilai Bahan Keluar",
       "perKg": "{{value}}/kg",
       "yieldHint": "yield {{value}}% (campuran)",
       "gl": "HPP GL",
-      "glHint": "selisih <diff/>/kg dari modal murni"
+      "glHint": "selisih <diff/>/kg dari nilai bahan keluar",
+      "materialHint": "{{perKg}}/kg bahan, kemasan {{packaging}}"
     },
     "caption": "Modal produksi per jenis output dan gudang, {{period}}",
-    "footnote": "Pilih jenis output untuk melihat rincian per nomor produksi. Ikon peringatan = produksi tanpa produk samping tercatat (periksa input). Total adalah campuran semua jenis/gudang; bandingkan per baris untuk keputusan."
+    "footnote": "Pilih jenis output untuk melihat rincian per nomor produksi. Ikon peringatan = produksi tanpa produk samping tercatat (periksa input). Produksi tanpa output utama tampil di baris \"Tanpa hasil utama\" dan masuk total. Total adalah campuran semua jenis/gudang; bandingkan per baris untuk keputusan.",
+    "withoutMainOutput": "Tanpa hasil utama"
   },
   "profitabilityPerSku": {
     "title": "Profitabilitas per SKU",
