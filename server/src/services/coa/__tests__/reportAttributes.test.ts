@@ -14,7 +14,9 @@ import {
   type AttributeAccount,
 } from '../reportAttributes';
 import { CashFlowCategoryEnum, ReportGroupEnum } from '../../../utils/schemas';
-import { SEED_REPORT_PATTERN } from '../../../../prisma/seedReportPattern';
+
+// prisma/ sits outside tsconfig rootDir (src), so the seed's copy is loaded at runtime.
+const SEED_PATTERN_PATH = path.join(__dirname, '../../../../prisma/seedReportPattern.ts');
 
 const acc = (
   accountNumber: string,
@@ -156,7 +158,8 @@ describe('seed pattern', () => {
     expect(rows).toEqual(SEED_PATTERN);
   });
 
-  it('is what the seed writes (prisma/seedReportPattern.ts, a copy because the runtime image has no src/)', () => {
+  it('is what the seed writes (prisma/seedReportPattern.ts, a copy because the runtime image has no src/)', async () => {
+    const { SEED_REPORT_PATTERN } = await import(/* @vite-ignore */ SEED_PATTERN_PATH);
     expect(SEED_REPORT_PATTERN).toEqual(SEED_PATTERN);
   });
 
