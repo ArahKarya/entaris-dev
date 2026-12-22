@@ -4,7 +4,7 @@ Toolset **laporan** berisi laporan keuangan dan operasional yang dihitung server
 
 | Pertanyaan | Tool | Parameter kunci |
 |---|---|---|
-| Apakah debit = kredit? Saldo tiap akun? | `get_trial_balance` | `startDate`, `endDate` (opsional) |
+| Apakah debit = kredit? Saldo awal, mutasi, dan saldo akhir tiap akun? | `get_trial_balance` | `startDate`, `endDate` (opsional) |
 | Untung/rugi periode ini? | `rpt_profit_loss` | `startDate`, `endDate` |
 | Posisi aset/kewajiban/ekuitas pada tanggal X | `rpt_balance_sheet` | `date` |
 | Arus kas operasi/investasi/pendanaan | `rpt_cash_flow` | `startDate`, `endDate` |
@@ -26,6 +26,7 @@ Ringkasan angka cepat (kas, piutang, hutang, rasio) ada di toolset **dashboard**
 - Tanggal tidak valid menghasilkan HTTP 400 ("Parameter startDate tidak valid").
 - Perilaku default berbeda per laporan, jadi sebutkan periode secara eksplisit:
   - `get_trial_balance`, `rpt_profit_loss`, `rpt_ledger_book`: tanpa periode = SEMUA transaksi sejak awal (kumulatif).
+  - `get_trial_balance`: saldo awal = posisi sebelum `startDate`, saldo akhir = posisi per `endDate`; tanpa `startDate` saldo awal 0. Total dan `balanced` dari server mencakup semua akun; jangan menjumlah ulang dari sebagian baris.
   - `rpt_cash_flow`, `rpt_hpp`, `rpt_profitability_sku`: default awal tahun berjalan sampai hari ini.
   - `rpt_production_cost_summary`: default awal bulan berjalan sampai hari ini.
   - `rpt_balance_sheet`: default hari ini.
