@@ -13,6 +13,8 @@ import { editProductionRunInTx } from '../../services/productionRunEdit';
 import { needsApproval } from '../../services/approvalGate';
 import { queueEditApproval } from '../../services/approvalEditRequests';
 import { logger } from '../../lib/logger';
+import { productionRunCost } from '../../services/reports/productionCostSummary';
+import { runGlSummary } from '../../services/reports/productionCostSummaryResponse';
 import { negativeStockBypassDenied, negativeStockForbiddenBody } from '../../utils/negativeStockGate';
 import { parseListPaging, parseSort } from '../../utils/listQuery';
 import {
@@ -170,31 +172,10 @@ router.get('/:id', async (req, res) => {
       },
     });
 
-    // Ringkasan nilai GL nyata dari stock_movements (bukan WAC saat ini):
-    // bahan baku keluar (Out) vs produk masuk (In) per output utama / produk samping.
-    // rawMaterialPerKg = modal bahan baku murni (WAC 2) = nilai bahan ÷ kg output utama.
-    const mainItemIds = new Set(
-      run.items.filter((i: any) => i.lineType === 'Output' && !i.isByProduct).map((i: any) => i.itemId),
-    );
-    const mvs = await prisma.stockMovement.findMany({
-      where: { referenceId: run.id, isCancelled: false },
-      select: { movementType: true, itemId: true, quantity: true, totalValue: true },
-    });
-    let inputQty = 0, inputValue = 0, mainQty = 0, mainValue = 0, bpQty = 0, bpValue = 0;
-    for (const m of mvs) {
-      const q = Number(m.quantity), v = Number(m.totalValue);
-      if (String(m.movementType) === 'Out') { inputQty += q; inputValue += v; }
-      else if (mainItemIds.has(m.itemId)) { mainQty += q; mainValue += v; }
-      else { bpQty += q; bpValue += v; }
-    }
-    const glSummary = mvs.length === 0 ? null : {
-      inputQty, inputValue, mainQty, mainValue, byproductQty: bpQty, byproductValue: bpValue,
-      // + = kredit ke 5.1 (biaya konversi dibebankan), − = debit (rugi produksi)
-      conversionDiff: mainValue + bpValue - inputValue,
-      rawMaterialPerKg: mainQty > 0 ? inputValue / mainQty : null,
-      glPerKg: mainQty > 0 ? mainValue / mainQty : null,
-      yieldPct: inputQty > 0 ? (mainQty / inputQty) * 100 : null,
-    };
+    // Posted values of the run (services/reports/productionCostSummary.ts, the same figures as the
+    // production cost report): values out and in, kg through massUnits, the conversion account credit.
+    const figures = await productionRunCost(prisma, run.id);
+    const glSummary = figures ? runGlSummary(figures) : null;
 
     // Accounts the value difference was posted to, so the drawer picks its lines by account, not by number.
     const diffMaps = await prisma.systemAccountMapping.findMany({

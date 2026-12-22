@@ -1,0 +1,71 @@
+import { describe, it, expect } from 'vitest';
+import Decimal from 'decimal.js';
+import type { RunCostFigures } from '../productionCostSummary';
+import { productionCostSummaryResponse, runGlSummary, WITHOUT_MAIN_OUTPUT } from '../productionCostSummaryResponse';
+
+const D = (v: number) => new Decimal(v);
+
+function run(over: Partial<RunCostFigures> & { runId: string }): RunCostFigures {
+  return {
+    runNumber: over.runId.toUpperCase(),
+    date: new Date('2421-03-05'),
+    hasMainOutput: true,
+    mainOutputNames: ['Beras'],
+    byproductNames: [],
+    warehouses: [{ id: 'wa', name: 'Gudang A' }],
+    movementCount: 3,
+    inputQty: D(0), inputKg: D(0), materialValue: D(0), packagingValue: D(0),
+    mainQty: D(0), mainKg: D(0), mainValue: D(0), byproductQty: D(0), byproductKg: D(0), byproductValue: D(0),
+    conversionCredit: D(0),
+    ...over,
+  };
+}
+
+/** Gabah 10.000 kg (60 jt) + karung 400 pcs (1,2 jt) -> beras 6.500 kg, conversion 3 jt (PRD E6-R12). */
+const beras = run({
+  runId: 'r1', inputQty: D(10_400), inputKg: D(10_000), materialValue: D(60_000_000), packagingValue: D(1_200_000),
+  mainQty: D(6_500), mainKg: D(6_500), mainValue: D(64_200_000), conversionCredit: D(3_000_000),
+});
+/** Menir from broken rice (3 jt), no main output, in warehouse B. */
+const menir = run({
+  runId: 'r2', hasMainOutput: false, mainOutputNames: [], byproductNames: ['Menir'], warehouses: [{ id: 'wb', name: 'Gudang B' }],
+  inputQty: D(1_000), inputKg: D(1_000), materialValue: D(3_000_000), byproductQty: D(600), byproductKg: D(600), byproductValue: D(2_400_000),
+});
+
+describe('productionCostSummaryResponse', () => {
+  it('splits material and packaging per kg of main output and keeps the yield on the kg basis', () => {
+    const body = productionCostSummaryResponse([beras], { start: '2421-03-01', end: '2421-03-31' }, null);
+    expect(body.summary).toEqual([expect.objectContaining({
+      outputName: 'Beras', warehouseName: 'Gudang A', withoutMainOutput: false, runCount: 1,
+      inputKg: 10_000, inputRp: 61_200_000, materialRp: 60_000_000, packagingRp: 1_200_000,
+      rawMaterialPerKg: 9_230.77, packagingPerKg: 184.62, inputPerKg: 6_000, yieldPct: 65, glPerKg: 9_876.92,
+      conversionCostRp: 3_000_000,
+    })]);
+  });
+
+  it('puts a run without a main output on a row of its own, in the total, with no per-kg figures', () => {
+    const body = productionCostSummaryResponse([menir, beras], {}, null);
+    expect(body.summary.map((g) => [g.outputName, g.withoutMainOutput])).toEqual([['Beras', false], [WITHOUT_MAIN_OUTPUT, true]]);
+    expect(body.summary[1]).toMatchObject({ materialRp: 3_000_000, mainKg: 0, rawMaterialPerKg: null, yieldPct: null, glPerKg: null });
+    expect(body.total).toMatchObject({ runCount: 2, materialRp: 63_000_000, inputKg: 11_000, yieldPct: 59.09, rawMaterialPerKg: 9_692.31 });
+    expect(body.runs.find((r) => r.runId === 'r2')).toMatchObject({ outputName: WITHOUT_MAIN_OUTPUT, byproductNames: ['Menir'] });
+    expect(body.meta).toEqual({ basis: 'posted', runsWithoutMainOutput: 1 });
+  });
+
+  it('filters runs by any of their warehouses', () => {
+    const body = productionCostSummaryResponse([menir, beras], {}, 'wb');
+    expect(body.runs.map((r) => r.runId)).toEqual(['r2']);
+    expect(body.total.runCount).toBe(1);
+  });
+});
+
+describe('runGlSummary', () => {
+  it('reports values, kg and the conversion credit; null without an active movement', () => {
+    expect(runGlSummary(beras)).toMatchObject({
+      inputQty: 10_400, inputKg: 10_000, inputValue: 61_200_000, mainKg: 6_500, conversionCredit: 3_000_000,
+      conversionDiff: 3_000_000, rawMaterialPerKg: 9_230.77, packagingPerKg: 184.62, yieldPct: 65,
+    });
+    expect(runGlSummary(menir)).toMatchObject({ conversionDiff: -600_000, rawMaterialPerKg: null, yieldPct: null });
+    expect(runGlSummary({ ...beras, movementCount: 0 })).toBeNull();
+  });
+});
