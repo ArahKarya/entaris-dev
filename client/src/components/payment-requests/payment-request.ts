@@ -231,8 +231,12 @@ export interface PaymentRequestDetail {
   settlementSupervisor: { id: string; fullName: string } | null;
   settlementCashAccount: AccountRef | null;
   settlementJournal: { id: string; entryNumber: string; status: string } | null;
-  /** Active journals besides the payment: one per expense month of the settlement. */
+  /** Active journals besides the payment: one per expense month of the settlement or the booked reimbursement. */
   journals: RequestJournal[];
+  /** The reimbursement payable booked on approval: the account the payment debits, from `payFrom` (YYYY-MM-DD). */
+  accrual?: { payFrom: string; account: AccountRef } | null;
+  /** For Finance: why the expense will be booked when it is paid. */
+  warnings?: string[];
   settlementLines: SettlementLine[];
   /** Set while the advance is paid but not fully settled. */
   advanceAge: { days: number; overdue: boolean; overdueDays: number } | null;

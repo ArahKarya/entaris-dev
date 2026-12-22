@@ -1146,6 +1146,7 @@
     "reference": "Referensi transfer",
     "referenceHint": "Opsional, mis. no. bukti transfer.",
     "closedYearNote": "Tanggal di tahun buku yang sudah ditutup akan ditolak.",
+    "payFrom": "Mulai {{date}}, tanggal hutang reimburse dibukukan.",
     "cancel": "Batal",
     "submit": "Bayar & Posting"
   },
@@ -1514,6 +1515,7 @@
       "cancel": {
         "title": "Batalkan {{number}}?",
         "description": "Pengajuan yang dibatalkan tidak bisa diproses lagi.",
+        "accruedDescription": "Beban pengajuan ini sudah dibukukan saat disetujui. Jurnalnya ikut dibatalkan, dan pengajuan tidak bisa diproses lagi.",
         "confirm": "Ya, Batalkan"
       },
       "cancelPayment": {

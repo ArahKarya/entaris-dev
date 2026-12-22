@@ -2,7 +2,8 @@
  * "Bayar" dialog for an APPROVED payment request: pick the cash/bank account,
  * payment date and transfer reference; the journal preview shows exactly what
  * will be posted (DR expense per account — or DR Uang Muka Karyawan for cash
- * advance / travel — / CR cash-bank) before confirming.
+ * advance / travel, DR the payable for a reimbursement booked on approval — /
+ * CR cash-bank) before confirming.
  */
 import { useMemo, useState } from 'react';
 import { useMutation } from '@tanstack/react-query';
@@ -10,7 +11,7 @@ import { AlertCircle } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { toast } from 'sonner';
 import api from '@/lib/api';
-import { toNumber } from '@/lib/format';
+import { formatDate, toNumber } from '@/lib/format';
 import { Button } from '@/components/ui/button';
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { Input } from '@/components/ui/input';
@@ -46,7 +47,10 @@ export function PayDialog({ request, cashAccounts, advanceAccountLabel, onClose,
   const preview = useMemo<JournalPreviewLine[]>(() => {
     if (!request) return [];
     const debits: JournalPreviewLine[] = [];
-    if (isAdvanceKind(request.type.kind)) {
+    if (request.accrual) {
+      const { accountNumber, name } = request.accrual.account;
+      debits.push({ side: 'DR', account: `${accountNumber} · ${name}`, amount: formatMoney(total) });
+    } else if (isAdvanceKind(request.type.kind)) {
       debits.push({ side: 'DR', account: advanceAccountLabel, amount: formatMoney(total) });
     } else {
       const byAccount = new Map<string, { label: string; amount: number }>();
@@ -94,7 +98,11 @@ export function PayDialog({ request, cashAccounts, advanceAccountLabel, onClose,
         <div className="grid gap-4">
           <AccountPicker label={t('payDialog.cashAccount')} required value={cashAccountId} onChange={setCashAccountId} accounts={cashAccounts} />
           <div className="grid gap-4 sm:grid-cols-2">
-            <Field label={t('payDialog.date')} required>
+            <Field
+              label={t('payDialog.date')}
+              required
+              hint={request?.accrual ? t('payDialog.payFrom', { date: formatDate(request.accrual.payFrom) }) : undefined}
+            >
               {(control) => <DateInput id={control.id} value={paymentDate} onChange={setPaymentDate} />}
             </Field>
             <Field label={t('payDialog.reference')} hint={t('payDialog.referenceHint')}>
