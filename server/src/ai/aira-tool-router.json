@@ -11157,7 +11157,7 @@
       "group": "Bank & Kas",
       "toolset": "kas-bank",
       "module": "recurring",
-      "desc": "Daftar semua template transaksi berulang (nama, tipe, frekuensi, jatuh tempo berikutnya nextRunDate, tanggal jangkar dayOfMonth, tanggal akhir endDate, status aktif, overdueCount, lastError). Template sudah jatuh tempo bila tanggal nextRunDate (WIB) hari ini atau sebelumnya; jurnalnya nanti bertanggal nextRunDate itu, atau hari pertama periode terbuka bila periodenya dikunci atau ditutup. overdueCount = jumlah jatuh tempo s.d. hari ini yang belum dilewati jadwal (template journal aktif). lastError RECURRING_BACKLOG (jatuh tempo menunggu melebihi batas otomatis 7 harian / 4 mingguan / 3 bulanan ke atas) hanya bisa dikonfirmasi Keuangan lewat tombol Susulkan di halaman Transaksi Berulang.",
+      "desc": "Daftar semua template transaksi berulang (nama, tipe, frekuensi, jatuh tempo berikutnya nextRunDate, tanggal jangkar dayOfMonth, tanggal akhir endDate, status aktif, overdueCount, lastError). Template sudah jatuh tempo bila tanggal nextRunDate (WIB) hari ini atau sebelumnya; jurnalnya nanti bertanggal nextRunDate itu, atau hari pertama periode terbuka bila periodenya dikunci atau ditutup. overdueCount = jumlah jatuh tempo s.d. hari ini yang belum dilewati jadwal (template journal aktif). cancelledDueDays = jatuh tempo lampau yang jurnalnya dibatalkan dan belum diposting lagi (bisa diposting ulang lewat rec_execute dengan occurrenceDate, bila pengguna memintanya). lastError RECURRING_BACKLOG (jatuh tempo menunggu melebihi batas otomatis 7 harian / 4 mingguan / 3 bulanan ke atas) hanya bisa dikonfirmasi Keuangan lewat tombol Susulkan di halaman Transaksi Berulang.",
       "risk": "read",
       "roles": [
         "Admin",
@@ -11168,7 +11168,7 @@
       "output": {
         "items": "array"
       },
-      "outputSummary": "{ data: template[] (+ nama pembuat, overdueCount) } urut terbaru.",
+      "outputSummary": "{ data: template[] (+ nama pembuat, overdueCount, cancelledDueDays) } urut terbaru.",
       "handler": "GET /api/recurring",
       "permAction": "view",
       "enabled": true,

@@ -122,6 +122,34 @@ export async function pendingDueDays(tx: Tx, templateId: string, schedule: DueSc
   return days.filter((day) => !posted.has(sourceKeys.recurring(templateId, day)));
 }
 
+/**
+ * Per template id, the past due days whose journal was cancelled and not posted again, newest first:
+ * the days runOccurrence accepts because they once had their own journal. A template without any is absent.
+ */
+export async function cancelledDueDays(tx: Tx, templates: readonly RecurringTemplate[]): Promise<Map<string, string[]>> {
+  const cancelled = await tx.journalEntry.findMany({
+    where: { sourceType: JournalSourceType.RECURRING, status: 'Cancelled', sourceKey: { not: null } },
+    distinct: ['sourceKey'],
+    orderBy: { sourceKey: 'desc' },
+    select: { sourceKey: true },
+  });
+  const keys = cancelled.flatMap((j) => (j.sourceKey ? [j.sourceKey] : []));
+  if (keys.length === 0) return new Map();
+  const active = await tx.journalEntry.findMany({
+    where: { sourceType: JournalSourceType.RECURRING, status: { not: 'Cancelled' }, sourceKey: { in: keys } },
+    select: { sourceKey: true },
+  });
+  const posted = new Set(active.map((j) => j.sourceKey));
+  const free = keys.filter((key) => !posted.has(key));
+  return new Map(templates.flatMap((template): [string, string[]][] => {
+    const { nextDay, endDay } = scheduleOf(template);
+    const prefix = recurringKeyPrefix(template.id);
+    const days = free.filter((key) => key.startsWith(prefix)).map((key) => key.slice(prefix.length))
+      .filter((day) => day < nextDay && (endDay === null || day <= endDay));
+    return days.length > 0 ? [[template.id, days]] : [];
+  }));
+}
+
 export type TemplateRun =
   | ({ outcome: 'posted' } & PostedDueDay)
   /** The due day already has an active journal of this template: nothing posted. The due run steps over it. */
@@ -275,7 +303,7 @@ async function assertNoNearbyJournal(tx: Tx, template: RecurringTemplate, day: s
   const named = near.slice(0, MAX_NAMED_JOURNALS).map((j) => `${j.entryNumber} (${j.sourceKey?.slice(prefix.length) ?? businessDayOf(j.date)})`);
   const rest = near.length - named.length;
   throw new BusinessError(
-    `Jurnal ${named.join(', ')}${rest > 0 ? `, +${rest}` : ''} berjarak kurang dari satu periode dari jatuh tempo ${day} dan mungkin sudah mencatat periode itu. Periksa jurnalnya; bila belum tercatat, jalankan lagi dengan konfirmasi (confirmDoubtful).`,
+    `Jurnal ${named.join(', ')}${rest > 0 ? `, +${rest}` : ''} berjarak kurang dari satu periode dari jatuh tempo ${day} dan mungkin sudah mencatat periode itu. Periksa jurnalnya; bila belum tercatat, jalankan lagi dengan konfirmasi.`,
     RECURRING_OCCURRENCE_DOUBTFUL,
     409,
   );

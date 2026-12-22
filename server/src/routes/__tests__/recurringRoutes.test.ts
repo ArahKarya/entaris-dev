@@ -10,7 +10,7 @@ const TMPL = 'tmpl-1';
 
 const db = vi.hoisted(() => {
   const tx: any = {
-    recurringTemplate: { findUnique: vi.fn(), update: vi.fn(), create: vi.fn() },
+    recurringTemplate: { findUnique: vi.fn(), findMany: vi.fn(), update: vi.fn(), create: vi.fn() },
     account: { findMany: vi.fn() },
     systemAccountMapping: { findMany: vi.fn() },
     inventoryItem: { findMany: vi.fn() },
@@ -21,7 +21,7 @@ const db = vi.hoisted(() => {
 });
 vi.mock('../../lib/prisma', () => ({ prisma: db }));
 vi.mock('../../middleware/auth', () => ({ requireCap: () => (_q: any, _r: any, n: any) => n() }));
-const run = vi.hoisted(() => ({ runRecurringTemplate: vi.fn(), runOccurrence: vi.fn(), runDueTemplates: vi.fn(), lastPostedDueDay: vi.fn() }));
+const run = vi.hoisted(() => ({ runRecurringTemplate: vi.fn(), runOccurrence: vi.fn(), runDueTemplates: vi.fn(), lastPostedDueDay: vi.fn(), cancelledDueDays: vi.fn() }));
 vi.mock('../../services/recurringExecute', () => run);
 const catchUp = vi.hoisted(() => ({ previewCatchUp: vi.fn(), catchUpTemplate: vi.fn() }));
 vi.mock('../../services/recurringCatchUp', () => catchUp);
@@ -71,6 +71,44 @@ beforeEach(() => {
   db._tx.recurringTemplate.update.mockImplementation(async ({ data }: any) => ({ id: TMPL, ...data }));
   db._tx.recurringTemplate.findUnique.mockResolvedValue(stored());
   run.lastPostedDueDay.mockResolvedValue(null);
+});
+
+describe('GET /api/recurring', () => {
+  it('names the past due days whose journal was cancelled', async () => {
+    db._tx.recurringTemplate.findMany.mockResolvedValue([stored(), stored({ id: 'tmpl-2' })]);
+    run.cancelledDueDays.mockResolvedValue(new Map([[TMPL, ['2019-12-31']]]));
+    const { data } = (await call('GET', '/api/recurring')).body;
+    expect(data.map((t: any) => t.cancelledDueDays)).toEqual([['2019-12-31'], []]);
+  });
+});
+
+describe('GET /api/recurring/schedule-preview', () => {
+  const preview = (query: Record<string, string>) => call('GET', `/api/recurring/schedule-preview?${new URLSearchParams(query)}`);
+
+  it('new template: six due days, capped in short months; an empty day follows the next date', async () => {
+    expect((await preview({ frequency: 'monthly', nextRunDate: '2099-01-31' })).body)
+      .toEqual({ dueDays: ['2099-01-31', '2099-02-28', '2099-03-31', '2099-04-30', '2099-05-31', '2099-06-30'], ends: false });
+    expect((await preview({ frequency: 'monthly', nextRunDate: '2099-02-25', dayOfMonth: '15' })).body.dueDays.slice(0, 2)).toEqual(['2099-02-25', '2099-03-15']);
+    expect(db._tx.recurringTemplate.findUnique).not.toHaveBeenCalled();
+  });
+
+  it('stops at the end date', async () => {
+    expect((await preview({ frequency: 'quarterly', nextRunDate: '2099-01-31', endDate: '2099-05-01' })).body)
+      .toEqual({ dueDays: ['2099-01-31', '2099-04-30'], ends: true });
+  });
+
+  it('edited template: a yearly 29 February survives a preview in a common year', async () => {
+    db._tx.recurringTemplate.findUnique.mockResolvedValue(stored({ frequency: 'yearly', dayOfMonth: 29, nextRunDate: new Date('2095-02-28T00:00:00.000Z') }));
+    const { body } = await preview({ templateId: TMPL, frequency: 'yearly', nextRunDate: '2095-02-28' });
+    expect(body.dueDays.slice(0, 2)).toEqual(['2095-02-28', '2096-02-29']);
+  });
+
+  it('refuses a day that does not exist, an unknown frequency and an unknown template', async () => {
+    expect(await preview({ frequency: 'monthly', nextRunDate: '2099-02-30' })).toMatchObject({ status: 400, body: { code: 'RECURRING_DATE_INVALID' } });
+    expect((await preview({ frequency: 'hourly', nextRunDate: '2099-02-28' })).status).toBe(400);
+    db._tx.recurringTemplate.findUnique.mockResolvedValue(null);
+    expect((await preview({ templateId: 'x', frequency: 'monthly', nextRunDate: '2099-02-28' })).status).toBe(404);
+  });
 });
 
 describe('POST /api/recurring', () => {
