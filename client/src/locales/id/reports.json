@@ -698,12 +698,23 @@
     "explain": "Selisih berasal dari HPP yang bukan penjualan, misalnya sisa produksi, true-up, opname, atau jurnal manual.",
     "salesDifference": "Jurnal HPP penjualan dan retur berbeda {{amount}} dari nilai barang keluar yang dibaca laporan. Periksa posting dokumen di periode ini.",
     "mismatch": "Total Invoice berikut tidak sama dengan jumlah barisnya, pendapatannya dibagi apa adanya: {{invoices}}",
+    "headerTax": "Invoice lama berikut memposting PPN header sebagai pendapatan; laporan ini hanya memuat DPP-nya, jadi pendapatan laporan lebih kecil dari akun pendapatan sebesar PPN itu: {{invoices}}",
+    "sourceOther": "Asal lain ({{code}})",
     "sources": {
       "SalesInvoice": "Penjualan (Invoice)",
       "SalesReturn": "Retur penjualan",
+      "InventoryTrueUp": "Koreksi nilai saat batal/edit dokumen",
       "ProductionRun": "Produksi",
       "StockOpname": "Stock opname",
       "NegativeStockSettle": "True-up stok minus",
+      "LegacyCogsSettle": "Penyelesaian HPP data lama",
+      "PurchaseRevision": "Revisi harga pembelian",
+      "PurchaseLandedCost": "Biaya perolehan pembelian",
+      "PurchaseInvoice": "Invoice pembelian",
+      "GoodsReceipt": "STT/BPB",
+      "StockTransfer": "Transfer stok",
+      "OpeningBalance": "Saldo awal persediaan",
+      "DeliveryOrder": "Surat Jalan",
       "Other": "Lainnya (jurnal manual, dll.)"
     }
   }

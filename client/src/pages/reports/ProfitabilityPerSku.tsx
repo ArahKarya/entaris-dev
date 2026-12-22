@@ -23,7 +23,7 @@ import {
   type DataColumn,
   type SummaryItem,
 } from '@/components/report-kit';
-import { PostedCogsCheck, type PostedCogsGlCheck } from '@/components/reports/PostedCogsCheck';
+import { PostedCogsCheck, type PostedCogsGlCheck, type PostedCogsMeta } from '@/components/reports/PostedCogsCheck';
 
 interface ItemRow {
   itemId: string;
@@ -57,7 +57,7 @@ interface ReportData {
     loadedMarginPct: number;
   };
   glCheck?: PostedCogsGlCheck;
-  meta?: { invoiceTotalMismatch: string[] };
+  meta?: PostedCogsMeta;
 }
 
 type MarginBasis = 'material' | 'loaded' | 'both';
@@ -186,7 +186,7 @@ export default function ProfitabilityPerSku() {
       }
       summary={<ReportSummaryCards loading={isLoading} items={cards} />}
     >
-      <PostedCogsCheck check={data?.glCheck} mismatch={data?.meta?.invoiceTotalMismatch} />
+      <PostedCogsCheck check={data?.glCheck} meta={data?.meta} />
       <ReportState isLoading={isLoading} isError={isError} isEmpty={!!data && data.items.length === 0} onRetry={() => refetch()}>
         <ReportDataTable
           caption={t('profitabilityPerSku.caption', { period: periodLabel({ startDate, endDate }) })}

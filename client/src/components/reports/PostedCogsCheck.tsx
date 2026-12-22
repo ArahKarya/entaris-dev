@@ -12,15 +12,25 @@ export interface PostedCogsGlCheck {
   sources: Array<{ source: string; amount: number }>;
 }
 
-/** Origins with their own label; any other stock movement type is shown as sent. */
-const KNOWN_SOURCES = ['SalesInvoice', 'SalesReturn', 'ProductionRun', 'StockOpname', 'NegativeStockSettle', 'Other'] as const;
+/** meta of the same responses. */
+export interface PostedCogsMeta {
+  /** Invoices whose lines do not add up to their total (revenue split as computed). */
+  invoiceTotalMismatch?: string[];
+  /** Invoices from before per-line PPN whose header PPN was posted as revenue; left out of the report. */
+  headerTaxInRevenue?: Array<{ invoiceNumber: string; amount: number }>;
+}
+
+/** Origins the server can send for the COGS account; any other is shown with a generic label and its code. */
+const KNOWN_SOURCES = [
+  'SalesInvoice', 'SalesReturn', 'InventoryTrueUp', 'ProductionRun', 'StockOpname', 'NegativeStockSettle', 'LegacyCogsSettle',
+  'PurchaseRevision', 'PurchaseLandedCost', 'PurchaseInvoice', 'GoodsReceipt', 'StockTransfer', 'OpeningBalance', 'DeliveryOrder', 'Other',
+] as const;
 type KnownSource = (typeof KNOWN_SOURCES)[number];
 const isKnown = (s: string): s is KnownSource => (KNOWN_SOURCES as readonly string[]).includes(s);
 
 interface Props {
   check: PostedCogsGlCheck | undefined;
-  /** Invoices whose lines do not add up to their total (revenue split as computed). */
-  mismatch?: string[];
+  meta?: PostedCogsMeta;
 }
 
 const money = (n: number) => formatRupiah(n, { symbol: false, negative: 'parens' });
@@ -30,13 +40,15 @@ const money = (n: number) => formatRupiah(n, { symbol: false, negative: 'parens'
  * origin. A difference is expected for COGS that is not a sale (production rest, true-up, stock
  * count, manual journal); a sales difference is a posting to look at.
  */
-export function PostedCogsCheck({ check, mismatch = [] }: Props) {
+export function PostedCogsCheck({ check, meta }: Props) {
   const { t } = useTranslation('reports');
   if (!check) return null;
-  const sourceLabel = (s: string): string => (isKnown(s) ? t(`postedCogs.sources.${s}`) : s);
+  const mismatch = meta?.invoiceTotalMismatch ?? [];
+  const headerTax = meta?.headerTaxInRevenue ?? [];
+  const sourceLabel = (s: string): string => (isKnown(s) ? t(`postedCogs.sources.${s}`) : t('postedCogs.sourceOther', { code: s }));
   const salesOff = check.salesDifference !== 0;
   return (
-    <ReportNotice tone={salesOff || mismatch.length > 0 ? 'warning' : 'info'}>
+    <ReportNotice tone={salesOff || mismatch.length > 0 || headerTax.length > 0 ? 'warning' : 'info'}>
       <p className="font-medium">{t('postedCogs.title')}</p>
       <dl className="mt-1 grid grid-cols-[auto_auto] gap-x-4 gap-y-0.5 text-xs tabular-nums">
         <dt>{t('postedCogs.reportCogs')}</dt>
@@ -54,6 +66,11 @@ export function PostedCogsCheck({ check, mismatch = [] }: Props) {
       </dl>
       <p className="mt-1 text-xs">{salesOff ? t('postedCogs.salesDifference', { amount: money(check.salesDifference) }) : t('postedCogs.explain')}</p>
       {mismatch.length > 0 && <p className="mt-1 text-xs">{t('postedCogs.mismatch', { invoices: mismatch.join(', ') })}</p>}
+      {headerTax.length > 0 && (
+        <p className="mt-1 text-xs">
+          {t('postedCogs.headerTax', { invoices: headerTax.map((h) => `${h.invoiceNumber} (${money(h.amount)})`).join(', ') })}
+        </p>
+      )}
     </ReportNotice>
   );
 }

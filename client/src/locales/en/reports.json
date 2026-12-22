@@ -698,12 +698,23 @@
     "explain": "The difference is COGS that is not a sale, e.g. a production rest, true-up, stock count, or manual journal.",
     "salesDifference": "The sales and return COGS journals differ by {{amount}} from the stock-out values the report read. Check the postings of this period.",
     "mismatch": "These invoices' totals do not match their lines; their revenue is split as computed: {{invoices}}",
+    "headerTax": "These older invoices posted their header VAT as revenue; this report shows only their DPP, so its revenue is below the revenue account by that VAT: {{invoices}}",
+    "sourceOther": "Other origin ({{code}})",
     "sources": {
       "SalesInvoice": "Sales (invoice)",
       "SalesReturn": "Sales return",
+      "InventoryTrueUp": "Value correction on a document cancel/edit",
       "ProductionRun": "Production",
       "StockOpname": "Stock count",
       "NegativeStockSettle": "Negative stock true-up",
+      "LegacyCogsSettle": "Legacy COGS settlement",
+      "PurchaseRevision": "Purchase price revision",
+      "PurchaseLandedCost": "Purchase landed cost",
+      "PurchaseInvoice": "Purchase invoice",
+      "GoodsReceipt": "Goods receipt",
+      "StockTransfer": "Stock transfer",
+      "OpeningBalance": "Opening stock balance",
+      "DeliveryOrder": "Delivery note",
       "Other": "Other (manual journal, etc.)"
     }
   }
