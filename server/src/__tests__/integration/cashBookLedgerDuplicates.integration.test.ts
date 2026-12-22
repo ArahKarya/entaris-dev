@@ -32,6 +32,7 @@ vi.mock('../../lib/prisma', () => ({ prisma: txPrismaProxy(state) }));
 
 import cashBookDraftsRouter from '../../routes/cashBookDrafts';
 import { submitPaymentInTx, type PaymentType } from '../../services/paymentSubmit';
+import { refundDepositInTx } from '../../services/depositSettlement';
 import { CASH_BOOK_LEDGER_DUPLICATE, CASH_BOOK_LEDGER_REF_CHANGED, CASH_BOOK_NO_LEDGER_MATCH, LEDGER_DUPLICATE_REASON, formatLedgerRefs } from '../../services/cashBookLedgerMatch';
 
 const hasDb = !!process.env.DATABASE_URL;
@@ -91,7 +92,10 @@ async function world(tx: Tx): Promise<World> {
 }
 
 async function pay(tx: Tx, w: World, day: string, amount: number, paymentType: PaymentType = 'Receive') {
-  const { payment } = await submitPaymentInTx(tx, { date: day, partyId: w.customerId, paymentType, accountId: w.cashId, amount }, w.user.userId);
+  // A Receive with no invoice to settle keeps its money as a deposit credit (PR-8.P3b/8.P4 refuse a
+  // silent remainder); the cash line and its JV-PAY stay the same.
+  const overpayment = paymentType === 'Receive' ? ({ overpayment: 'deposit' } as const) : {};
+  const { payment } = await submitPaymentInTx(tx, { date: day, partyId: w.customerId, paymentType, accountId: w.cashId, amount, ...overpayment }, w.user.userId);
   return payment;
 }
 
@@ -180,8 +184,16 @@ d('cash book rows already in the ledger (E7-R8 acceptance)', () => {
   it('the side counts, a refund going out is seen, and cash book journals or cancelled entries are no match', async () => {
     await inRollback(async (tx) => {
       const w = await world(tx);
-      await pay(tx, w, OCT10, 15_000_000);
-      const refund = await pay(tx, w, OCT10, 2_000_000, 'CustomerRefund');
+      const { depositCredit } = await submitPaymentInTx(tx, {
+        date: OCT10, partyId: w.customerId, paymentType: 'Receive', accountId: w.cashId, amount: 15_000_000, overpayment: 'deposit',
+      }, w.user.userId);
+      // Money going out to the Customer: a refund of the Receive's deposit credit (a refund names its
+      // source, PR-8.P5; a deposit refund may not be dated after today, PR-8.D3a), journal JV-<PAY>.
+      vi.useFakeTimers({ toFake: ['Date'] });
+      vi.setSystemTime(new Date(`${Y}-12-28T10:00:00+07:00`));
+      const refund = await refundDepositInTx(tx, {
+        side: 'CUSTOMER', depositId: depositCredit!.id, date: OCT10, cashAccountId: w.cashId, amount: 2_000_000, userId: w.user.userId,
+      }).finally(() => vi.useRealTimers());
       const cancelled = await pay(tx, w, OCT10, 3_000_000);
       const cancelledJv = await tx.journalEntry.findUniqueOrThrow({ where: { entryNumber: `JV-${cancelled.paymentNumber}` } });
       await tx.journalEntry.update({ where: { id: cancelledJv.id }, data: { status: 'Cancelled' } });
