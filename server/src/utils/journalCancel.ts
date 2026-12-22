@@ -3,6 +3,7 @@ import { applyAccountImpacts } from './accountBalance';
 import { journalFamilyWhere } from './journalFamily';
 import { assertPeriodOpen, type PeriodGuardOptions, type PeriodLabel } from './periodGuard';
 import { cancelTrailData, tryClaimCancel, type CancelTrail } from './cancelClaim';
+import { assertJournalNotLinkedToAsset } from '../services/assets/assetJournalLink';
 
 type Tx = Prisma.TransactionClient;
 type JournalWithItems = Prisma.JournalEntryGetPayload<{ include: { items: true } }>;
@@ -20,6 +21,8 @@ type JournalWithItems = Prisma.JournalEntryGetPayload<{ include: { items: true }
  * The status flip is a conditional claim on the row, so of two concurrent voids only one
  * reverses the balances; `journal.status` read earlier by the caller may be stale. `trail` (the
  * user and reason of a user-initiated cancel) is stored on the journal; system voids omit it.
+ * A journal that a registered fixed asset points at is refused (JOURNAL_LINKED_FIXED_ASSET), whatever
+ * document it came from; checked after the claim, which holds the row a new link would lock.
  * `periodOptions` goes to the period guard (default: the lock date applies); see cancelJournalsInTx.
  */
 export async function voidJournalInTx(
@@ -38,6 +41,7 @@ export async function voidJournalInTx(
     ...cancelTrailData(trail),
   });
   if (!claimed) return false;
+  await assertJournalNotLinkedToAsset(tx, journal.id);
   await tx.accountingLedgerEntry.updateMany({
     where: { referenceId: journal.id, isCancelled: false },
     data: { isCancelled: true },

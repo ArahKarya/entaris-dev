@@ -71,10 +71,13 @@ function created(what: string, result: RouteResult): { id: string } & Record<str
 
 // ---- fixed assets ----
 
-/** A fixed asset on the world's asset, accumulated and expense leaves, through POST /fixed-assets. */
+/**
+ * A fixed asset on the world's asset, accumulated and expense leaves, through POST /fixed-assets: bought
+ * from the world's cash account with its own journal, or linked to `journalId`.
+ */
 export async function registerAsset(
   w: RegisterWorld,
-  input: { day: string; cost: Decimal.Value; months: number; salvage?: Decimal.Value },
+  input: { day: string; cost: Decimal.Value; months: number; salvage?: Decimal.Value; journalId?: string },
 ) {
   return created('fixed asset', await callRoute(fixedAssetsRouter, 'post', '/', {
     userId: w.userId,
@@ -88,6 +91,9 @@ export async function registerAsset(
       assetAccountId: w.registers.fixedAsset.id,
       depreciationAccountId: w.registers.depreciationExpense.id,
       accumulatedDepAccountId: w.registers.accumulated.id,
+      ...(input.journalId
+        ? { acquisitionSource: 'LINK_JOURNAL', acquisitionJournalEntryId: input.journalId }
+        : { acquisitionSource: 'NEW_JOURNAL', counterAccountId: w.accounts.cash.id }),
     },
   }));
 }

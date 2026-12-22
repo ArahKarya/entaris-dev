@@ -8,7 +8,7 @@ import { validateBody } from '../utils/validate';
 import { BusinessError, handleRouteError } from '../utils/errors';
 import { CancelReasonSchema } from '../utils/schemas';
 import { cancelTrail, STALE_STATUS } from '../utils/cancelClaim';
-import { assertPeriodOpen, assertPeriodsOpen, fiscalYearOn, fiscalYearRange, FISCAL_YEAR_MISSING } from '../utils/periodGuard';
+import { assertPeriodOpen, assertPeriodsOpen, fiscalYearRange, FISCAL_YEAR_MISSING } from '../utils/periodGuard';
 import Decimal from 'decimal.js';
 import { sumMoney } from '../utils/moneySum';
 import { parseListPaging, parseSort } from '../utils/listQuery';
@@ -27,6 +27,7 @@ import {
 } from '../services/fixedAssetGaLink';
 import { cancelDepreciationEntryInTx } from '../services/fixedAssetDepreciationCancel';
 import { acquisitionDayOf, createFixedAssetInTx } from '../services/assets/fixedAssetCreate';
+import { acquisitionInputOf, REGISTRATION_SOURCES, registerFixedAssetInTx } from '../services/assets/fixedAssetAcquisition';
 
 const router = Router();
 
@@ -42,6 +43,11 @@ const FIXED_ASSET_LIST_INCLUDE = {
 // Optional EAM asset link (GaAsset id); '' or null = not linked.
 const GaAssetIdField = z.string().trim().max(100).nullable().optional();
 
+/** The journal that carries the asset's cost (E8-R4); null for an asset without one. */
+const ACQUISITION_JOURNAL_INCLUDE = {
+  acquisitionJournalEntry: { select: { id: true, entryNumber: true, date: true, status: true } },
+} as const;
+
 // Schemas
 const CreateFixedAssetSchema = z.object({
   name: z.string().min(1, 'Nama aset wajib diisi.').max(200),
@@ -55,6 +61,9 @@ const CreateFixedAssetSchema = z.object({
   assetAccountId: z.string().uuid('assetAccountId harus UUID valid.'),
   depreciationAccountId: z.string().uuid('depreciationAccountId harus UUID valid.'),
   accumulatedDepAccountId: z.string().uuid('accumulatedDepAccountId harus UUID valid.'),
+  acquisitionSource: z.enum(REGISTRATION_SOURCES, { error: 'Sumber perolehan wajib dipilih: NEW_JOURNAL (buat jurnal perolehan) atau LINK_JOURNAL (tautkan jurnal yang sudah ada).' }),
+  counterAccountId: z.string().uuid('counterAccountId harus UUID valid.').nullable().optional(),
+  acquisitionJournalEntryId: z.string().uuid('acquisitionJournalEntryId harus UUID valid.').nullable().optional(),
   gaAssetId: GaAssetIdField,
 });
 
@@ -178,6 +187,7 @@ router.get('/:id', async (req, res) => {
         accumulatedDepAccount: { select: { id: true, accountNumber: true, name: true } },
         depreciationEntries: { orderBy: { seq: 'asc' } },
         user: { select: { fullName: true } },
+        ...ACQUISITION_JOURNAL_INCLUDE,
         ...GA_ASSET_LINK_INCLUDE,
       },
     });
@@ -188,7 +198,9 @@ router.get('/:id', async (req, res) => {
   }
 });
 
-// POST / — create new fixed asset
+// POST / — register a fixed asset with the journal that carries its cost: acquisitionSource
+// NEW_JOURNAL posts it (counterAccountId), LINK_JOURNAL points at one posted before
+// (acquisitionJournalEntryId). See services/assets/fixedAssetAcquisition.ts.
 router.post('/', async (req: AuthRequest, res) => {
   const body = validateBody(CreateFixedAssetSchema, req.body, res);
   if (!body) return;
@@ -197,27 +209,20 @@ router.post('/', async (req: AuthRequest, res) => {
     if (!link.ok) return res.status(link.status).json({ error: link.error });
 
     const acquisitionDay = acquisitionDayOf(body.acquisitionDate);
+    const acquisition = acquisitionInputOf(body);
     const asset = await prisma.$transaction(async (tx) => {
-      const fiscalYear = await fiscalYearOn(tx, new Date(acquisitionDay));
-      if (!fiscalYear) throw new BusinessError('Tahun buku tidak ditemukan untuk tanggal akuisisi.');
-
-      const count = await tx.fixedAsset.count();
-      const { id } = await createFixedAssetInTx(tx, { ...body, gaAssetId: link.gaAssetId }, {
-        assetNumber: `FA-${String(count + 1).padStart(4, '0')}`,
-        acquisitionDay,
-        fiscalYearId: fiscalYear.id,
-        createdBy: req.user!.userId,
-      });
+      const { id } = await registerFixedAssetInTx(tx, { ...body, acquisitionDay, acquisition, gaAssetId: link.gaAssetId }, req.user!.userId);
       return tx.fixedAsset.findUniqueOrThrow({
         where: { id },
         include: {
           assetAccount: { select: { id: true, accountNumber: true, name: true } },
           depreciationAccount: { select: { id: true, accountNumber: true, name: true } },
           accumulatedDepAccount: { select: { id: true, accountNumber: true, name: true } },
+          ...ACQUISITION_JOURNAL_INCLUDE,
           ...GA_ASSET_LINK_INCLUDE,
         },
       });
-    });
+    }, { timeout: 15000 });
 
     res.status(201).json(asset);
   } catch (error) {
