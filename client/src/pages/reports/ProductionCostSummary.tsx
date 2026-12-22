@@ -54,6 +54,8 @@ interface RunRow extends Omit<Row, 'runCount'> {
   runNumber: string;
   date: string;
   byproductNames: string[];
+  /** A main output in pcs or karung: the run is out of every yield and per-kg figure. */
+  nonMassMainOutput?: boolean;
 }
 
 interface ReportData {
@@ -218,6 +220,7 @@ export default function ProductionCostSummary() {
         <td className="px-4 py-2 text-muted-foreground max-sm:px-3">
           {formatDate(r.date, 'short')}
           {r.withoutMainOutput && r.byproductNames.length > 0 && <span className="block">{r.byproductNames.join(', ')}</span>}
+          {r.nonMassMainOutput && <span className="block">{t('productionCostSummary.nonMassMainOutput')}</span>}
         </td>
         <td aria-hidden="true" />
         <td className="num px-4 py-2 text-right max-sm:px-3">{fmt0(r.inputKg)}</td>

@@ -579,8 +579,9 @@
       "materialHint": "{{perKg}}/kg material, packaging {{packaging}}"
     },
     "caption": "Production cost per output type and warehouse, {{period}}",
-    "footnote": "Select an output type to see details per production number. Warning icon = production with no by-product recorded (check the input). Production without a main output is on the \"No main output\" row and in the total. The total blends all types and warehouses; compare row by row for decisions.",
-    "withoutMainOutput": "No main output"
+    "footnote": "Select an output type to see details per production number. Warning icon = production with no by-product recorded (check the input). Production without a main output is on the \"No main output\" row. Yield and per-kg figures (the total's too) come only from kg-based production: materials and every main output in kg, ton, or quintal; other production stays in the total Rp and kg sums. The total blends all types and warehouses; compare row by row for decisions.",
+    "withoutMainOutput": "No main output",
+    "nonMassMainOutput": "Main output not in a mass unit (pcs, sacks): no yield or per-kg figures"
   },
   "profitabilityPerSku": {
     "title": "Profitability per SKU",

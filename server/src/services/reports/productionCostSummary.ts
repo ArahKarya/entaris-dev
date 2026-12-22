@@ -5,15 +5,19 @@
 //   (utils/massUnits.ts toKg), any other unit (karung, pcs, sak) is packaging (owner default #10);
 // - main output and by-products = the value their active In movements put in (value_delta), with kg
 //   through toKg, so 2 ton of rice is 2.000 kg and a karung output weighs nothing;
-// - conversion = credit − debit of the active ledger rows on the PRODUCTION_CONVERSION accounts
-//   (matched by id) in the run's journals JV-<run number>[-R<n>], not the run's cost rows: before
-//   E6-R7 a manual HPP shrank the credit below the cost rows, and the report shows what the GL holds.
+// - conversion = credit − debit of the run's active ledger rows in its journals JV-<run number>[-R<n>]
+//   on an account mapped to PRODUCTION_CONVERSION now (matched by id) or on a line the posting wrote
+//   as the conversion credit (CONVERSION_LINE_TEXT), so a run posted before a remap of the role keeps
+//   its credit; not the run's cost rows: before E6-R7 a manual HPP shrank the credit below the cost
+//   rows, and the report shows what the GL holds. Rows of May-Sep 2026 reclassed to 5.12 by SQL carry
+//   an older line text and follow the mapping only.
 // Nothing is re-priced at today's average, so a June run opened in October still shows June's values.
 // Aggregation is SQL GROUP BY per run and item; money stays Decimal until the response.
 import { Prisma } from '@prisma/client';
 import Decimal from 'decimal.js';
 import { systemAccounts } from '../systemAccounts';
 import { toKg } from '../../utils/massUnits';
+import { CONVERSION_LINE_TEXT } from '../production/productionPosting';
 
 type Db = Pick<Prisma.TransactionClient, '$queryRaw'>;
 
@@ -46,6 +50,8 @@ export interface RunCostFigures {
   packagingValue: Decimal;
   mainQty: Decimal;
   mainKg: Decimal;
+  /** Quantity of main outputs in a unit that is not a mass unit (pcs, karung): they have no kg. */
+  mainNonMassQty: Decimal;
   mainValue: Decimal;
   byproductQty: Decimal;
   byproductKg: Decimal;
@@ -113,16 +119,26 @@ async function movementSums(db: Db, ids: string[]): Promise<MovementRow[]> {
      GROUP BY sm.reference_id, sm.movement_type, sm.item_id, ii.unit, 4`;
 }
 
-/** Net credit on the conversion accounts per run, from its journals JV-<run>[-R<n>] (active rows only). */
+/**
+ * Net conversion credit per run from its journals JV-<run>[-R<n>] (active rows only). Driven from the
+ * requested runs: the base number by equality and the revisions by a range, both on the unique
+ * entry_number index, then the ledger rows through (reference_type, reference_id).
+ */
 async function conversionCredits(db: Db, ids: string[], accountIds: string[]): Promise<Map<string, Decimal>> {
-  if (accountIds.length === 0 || ids.length === 0) return new Map();
+  if (ids.length === 0) return new Map();
+  const lineText = `${CONVERSION_LINE_TEXT}:%`;
   const rows = await db.$queryRaw<Array<{ run_id: string; amount: Prisma.Decimal }>>`
     SELECT pr.id AS run_id, SUM(ale.credit - ale.debit) AS amount
-      FROM accounting_ledger_entries ale
-      JOIN journal_entries je ON ale.reference_type = 'JournalEntry' AND je.id = ale.reference_id
-      JOIN production_runs pr ON pr.run_number = substr(regexp_replace(je.entry_number, '-R[0-9]+$', ''), 4)
-     WHERE NOT ale.is_cancelled AND ale.account_id = ANY(${accountIds}::text[])
-       AND je.entry_number LIKE 'JV-%' AND pr.id = ANY(${ids}::text[])
+      FROM production_runs pr
+      CROSS JOIN LATERAL (SELECT 'JV-' || pr.run_number AS base) b
+      JOIN journal_entries je
+        ON je.entry_number = b.base
+        OR (je.entry_number > b.base || '-R' AND je.entry_number < b.base || '-S'
+            AND left(je.entry_number, length(b.base) + 2) = b.base || '-R'
+            AND substr(je.entry_number, length(b.base) + 3) ~ '^[0-9]+$')
+      JOIN accounting_ledger_entries ale ON ale.reference_type = 'JournalEntry' AND ale.reference_id = je.id
+     WHERE pr.id = ANY(${ids}::text[]) AND NOT ale.is_cancelled
+       AND (ale.account_id = ANY(${accountIds}::text[]) OR ale.description LIKE ${lineText})
      GROUP BY pr.id`;
   return new Map(rows.map((r) => [r.run_id, dec(r.amount)]));
 }
@@ -139,7 +155,7 @@ function emptyFigures(run: RunRow): RunCostFigures {
     runId: run.id, runNumber: run.run_number, date: run.date,
     hasMainOutput: false, mainOutputNames: [], byproductNames: [], warehouses: [], movementCount: 0,
     inputQty: ZERO, inputKg: ZERO, materialValue: ZERO, packagingValue: ZERO,
-    mainQty: ZERO, mainKg: ZERO, mainValue: ZERO, byproductQty: ZERO, byproductKg: ZERO, byproductValue: ZERO,
+    mainQty: ZERO, mainKg: ZERO, mainNonMassQty: ZERO, mainValue: ZERO, byproductQty: ZERO, byproductKg: ZERO, byproductValue: ZERO,
     conversionCredit: ZERO,
   };
 }
@@ -156,7 +172,13 @@ function withMovement(f: RunCostFigures, m: MovementRow): RunCostFigures {
       : { ...counted, inputQty: f.inputQty.plus(qty), packagingValue: f.packagingValue.plus(value) };
   }
   if (m.is_main) {
-    return { ...counted, mainQty: f.mainQty.plus(qty), mainKg: f.mainKg.plus(kg ?? 0), mainValue: f.mainValue.plus(value) };
+    return {
+      ...counted,
+      mainQty: f.mainQty.plus(qty),
+      mainKg: f.mainKg.plus(kg ?? 0),
+      mainNonMassQty: kg ? f.mainNonMassQty : f.mainNonMassQty.plus(qty),
+      mainValue: f.mainValue.plus(value),
+    };
   }
   return {
     ...counted,
@@ -175,6 +197,13 @@ function warehouseIdsOf(movements: MovementRow[]): string[] {
   return inbound.length ? inbound : pick(movements);
 }
 
+/** Rows per run id, in one pass (no per-run scan of every row). */
+function groupByRun<T extends { run_id: string }>(rows: T[]): Map<string, T[]> {
+  const byRun = new Map<string, T[]>();
+  for (const row of rows) byRun.set(row.run_id, [...(byRun.get(row.run_id) ?? []), row]);
+  return byRun;
+}
+
 async function figuresOf(db: Db, runs: RunRow[]): Promise<RunCostFigures[]> {
   if (runs.length === 0) return [];
   const ids = runs.map((r) => r.id);
@@ -184,9 +213,11 @@ async function figuresOf(db: Db, runs: RunRow[]): Promise<RunCostFigures[]> {
   const movements = await movementSums(db, ids);
   const conversion = await conversionCredits(db, ids, conversionIds);
   const names = await warehouseNames(db, [...new Set(movements.flatMap((m) => m.warehouse_ids ?? []))]);
+  const movementsByRun = groupByRun(movements);
+  const linesByRun = groupByRun(lines);
   return runs.map((run) => {
-    const own = movements.filter((m) => m.run_id === run.id);
-    const ownLines = lines.filter((l) => l.run_id === run.id);
+    const own = movementsByRun.get(run.id) ?? [];
+    const ownLines = linesByRun.get(run.id) ?? [];
     const base: RunCostFigures = {
       ...emptyFigures(run),
       hasMainOutput: ownLines.some((l) => l.is_main),

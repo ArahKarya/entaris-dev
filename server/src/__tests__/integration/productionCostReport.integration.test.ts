@@ -5,9 +5,13 @@
  * - the PRD acceptance: gabah 10.000 kg (60 jt) + karung 400 pcs (1,2 jt) -> beras 6.500 kg:
  *   material 9.230,77/kg, packaging 184,62/kg (karung is not on the kg basis, owner default #10),
  *   yield 65%; the run detail shows the same figures;
- * - a menir run from broken rice (3 jt) with no main output is a row of its own and in the total;
+ * - a menir run from broken rice (3 jt) with no main output is a row of its own and in the total
+ *   sums, but not in the total yield and per-kg figures (they stay the rice run's);
+ * - a main output in pcs (alone or next to rice) keeps its run out of every yield and per-kg figure;
  * - conversion = the credit on the conversion account in the run's journals: a manual HPP run
  *   (credit = cost rows) and a run whose cost rows the journal never credited (pre-E6-R7 shape: 0);
+ *   after a remap of PRODUCTION_CONVERSION the runs posted before it keep their credit, also one
+ *   edited afterwards (its -R1 revision credits the new account);
  * - a June run of PK 10.000 kg at 6.000, opened in October after the average moved: 60 jt;
  * - the warehouse filter, an invalid date (400), and a 5.000-ledger-row volume run.
  * Each stock scenario ends with assertLedgerInvariant (warehouses included) and stored balances = ALE.
@@ -24,6 +28,7 @@ vi.mock('../../lib/prisma', () => ({ prisma: txPrismaProxy(state) }));
 
 import { systemAccounts } from '../../services/systemAccounts';
 import { submitProductionRunInTx, type SubmitProductionRunInput } from '../../services/productionRunSubmit';
+import { editProductionRunInTx } from '../../services/productionRunEdit';
 import operationalRouter from '../../routes/reports/operational';
 import productionRunsRouter from '../../routes/inventory/productionRuns';
 import {
@@ -60,10 +65,11 @@ class RollbackSentinel extends Error {
   constructor() { super('rollback'); this.name = 'RollbackSentinel'; }
 }
 
-/** The world plus broken rice and menir (kg), for the run without a main output. */
+/** The world plus broken rice and menir (kg), for the run without a main output, and a 5 kg pack (pcs). */
 interface CostWorld extends ProductionWorld {
   broken: { id: string };
   menir: { id: string };
+  pack: { id: string };
 }
 
 async function inWorld(fn: (tx: Tx, w: CostWorld) => Promise<void>, opts: { balances?: boolean } = {}) {
@@ -73,12 +79,12 @@ async function inWorld(fn: (tx: Tx, w: CostWorld) => Promise<void>, opts: { bala
       systemAccounts.invalidateCache();
       try {
         const base = await createProductionWorld(tx, Y);
-        const item = (label: string) => tx.inventoryItem.create({
-          data: { code: `IT-9M1-${label}-${Date.now()}`, name: `IT-9.M1 ${label}`, unit: 'Kg', isActive: true, accountId: base.accounts.inventory.id },
+        const item = (label: string, unit = 'Kg') => tx.inventoryItem.create({
+          data: { code: `IT-9M1-${label}-${Date.now()}`, name: `IT-9.M1 ${label}`, unit, isActive: true, accountId: base.accounts.inventory.id },
         });
-        const w: CostWorld = { ...base, broken: await item('BROKEN'), menir: await item('MENIR') };
+        const w: CostWorld = { ...base, broken: await item('BROKEN'), menir: await item('MENIR'), pack: await item('PACK', 'Pcs') };
         await fn(tx, w);
-        await assertLedgerInvariant(tx, [...Object.values(w.items).map((i) => i.id), w.broken.id, w.menir.id], { warehouses: true });
+        await assertLedgerInvariant(tx, [...Object.values(w.items).map((i) => i.id), w.broken.id, w.menir.id, w.pack.id], { warehouses: true });
         if (opts.balances !== false) await assertBalancesMatchAle(tx, w);
       } finally {
         state.tx = null;
@@ -150,11 +156,13 @@ d('production cost report from postings (E6-R12)', () => {
         ['IT-6.1a BERAS', false, 1],
         ['Tanpa hasil utama', true, 1],
       ]);
+      // The menir run is in the sums; the ratios stay the rice run's (no 0% yield, no menir value per kg of rice).
       expect(march.total).toMatchObject({
         runCount: 2, inputKg: 11_000, materialRp: 63_000_000, packagingRp: 1_200_000, mainKg: 6_500,
-        byproductKg: 600, conversionCostRp: 3_000_000, yieldPct: 59.09, rawMaterialPerKg: 9_692.31,
+        byproductKg: 600, conversionCostRp: 3_000_000,
+        yieldPct: 65, rawMaterialPerKg: 9_230.77, packagingPerKg: 184.62, glPerKg: 9_876.92,
       });
-      expect(march.meta).toEqual({ basis: 'posted', runsWithoutMainOutput: 1 });
+      expect(march.meta).toEqual({ basis: 'posted', runsWithoutMainOutput: 1, runsWithNonMassMainOutput: 0 });
 
       // The run detail reads the same figures.
       const run = await detail(beras.id, w.userId);
@@ -168,9 +176,40 @@ d('production cost report from postings (E6-R12)', () => {
     });
   });
 
-  it('conversion is the conversion account credit of the run\'s journals, not its cost rows', async () => {
+  it('a main output in pcs keeps its run out of the yield and per-kg figures, alone or next to rice', async () => {
     await inWorld(async (tx, w) => {
-      await seed(tx, w, w.items.gkp.id, 2_000, 6_000, day('04-01'));
+      await seed(tx, w, w.items.gkp.id, 3_000, 6_000, day('05-01'));
+      const rice = await submit(tx, w, day('05-05'), {
+        inputs: [{ itemId: w.items.gkp.id, quantity: 1_000 }], outputs: [{ itemId: w.items.beras.id, quantity: 650 }],
+      });
+      const packs = await submit(tx, w, day('05-06'), {
+        inputs: [{ itemId: w.items.gkp.id, quantity: 1_000 }], outputs: [{ itemId: w.pack.id, quantity: 130 }],
+      });
+      const mixed = await submit(tx, w, day('05-07'), {
+        inputs: [{ itemId: w.items.gkp.id, quantity: 1_000 }],
+        outputs: [{ itemId: w.items.beras.id, quantity: 600 }, { itemId: w.pack.id, quantity: 10 }],
+      });
+
+      const may = await report('05-01', '05-31');
+      expect(runRow(may, rice.id)).toMatchObject({ nonMassMainOutput: false, yieldPct: 65, rawMaterialPerKg: 9_230.77, glPerKg: 9_230.77 });
+      for (const id of [packs.id, mixed.id]) {
+        expect(runRow(may, id)).toMatchObject({
+          nonMassMainOutput: true, materialRp: 6_000_000, yieldPct: null, rawMaterialPerKg: null, packagingPerKg: null, glPerKg: null,
+        });
+      }
+      expect(runRow(may, mixed.id).mainKg).toBe(600);
+      expect(may.total).toMatchObject({
+        runCount: 3, inputKg: 3_000, materialRp: 18_000_000, mainKg: 1_250,
+        yieldPct: 65, rawMaterialPerKg: 9_230.77, glPerKg: 9_230.77,
+      });
+      expect(may.meta).toMatchObject({ runsWithoutMainOutput: 0, runsWithNonMassMainOutput: 2 });
+      expect((await detail(mixed.id, w.userId)).glSummary).toMatchObject({ nonMassMainOutput: true, mainKg: 600, glPerKg: null, yieldPct: null });
+    });
+  });
+
+  it('conversion is the conversion account credit of the run\'s journals, not its cost rows, also after a remap', async () => {
+    await inWorld(async (tx, w) => {
+      await seed(tx, w, w.items.gkp.id, 3_000, 6_000, day('04-01'));
       // A manual HPP under the computed one: the conversion is still credited in full (E6-R7).
       const manual = await submit(tx, w, day('04-05'), {
         inputs: [{ itemId: w.items.gkp.id, quantity: 1_000 }],
@@ -194,6 +233,28 @@ d('production cost report from postings (E6-R12)', () => {
       expect(runRow(april, legacy.id)).toMatchObject({ conversionCostRp: 0, mainRp: 6_000_000 });
       expect(april.total.conversionCostRp).toBe(300_000);
       expect((await detail(legacy.id, w.userId)).glSummary.conversionCredit).toBe(0);
+      expect((await detail(manual.id, w.userId)).glSummary.conversionCredit).toBe(300_000);
+
+      // PRODUCTION_CONVERSION moves to another account: the manual run posted before keeps its
+      // credit, and a run edited afterwards credits the new account on its -R1 revision (less rice, same conversion).
+      const body = { inputs: [{ itemId: w.items.gkp.id, quantity: 1_000 }], outputs: [{ itemId: w.items.beras.id, quantity: 650 }], costs: [w.standards.konversi] };
+      const edited = await submit(tx, w, day('04-07'), body);
+      const moved = await tx.account.create({
+        data: { name: 'IT-9.M1 CONV2', accountNumber: `IT-9M1-CONV2-${Date.now()}`, accountType: 'EXPENSE', rootType: 'EXPENSE' },
+      });
+      await tx.systemAccountMapping.deleteMany({ where: { role: 'PRODUCTION_CONVERSION' } });
+      await tx.systemAccountMapping.create({ data: { role: 'PRODUCTION_CONVERSION', accountId: moved.id } });
+      systemAccounts.invalidateCache();
+      const lessRice = { ...body, outputs: [{ itemId: w.items.beras.id, quantity: 640 }] };
+      await editProductionRunInTx(tx, edited.id, { ...lessRice, date: day('04-07'), warehouseId: w.warehouseA.id }, w.userId);
+      const revision = await tx.journalEntry.findUniqueOrThrow({ where: { entryNumber: `JV-${edited.runNumber}-R1` }, include: { items: true } });
+      expect(revision.items.find((i) => i.accountId === moved.id)).toMatchObject({ credit: expect.anything() });
+
+      const remapped = await report('04-01', '04-30');
+      expect(runRow(remapped, manual.id).conversionCostRp).toBe(300_000);
+      expect(runRow(remapped, edited.id).conversionCostRp).toBe(300_000);
+      expect(runRow(remapped, legacy.id).conversionCostRp).toBe(0);
+      expect(remapped.total.conversionCostRp).toBe(600_000);
       expect((await detail(manual.id, w.userId)).glSummary.conversionCredit).toBe(300_000);
     });
   });

@@ -579,8 +579,9 @@
       "materialHint": "{{perKg}}/kg bahan, kemasan {{packaging}}"
     },
     "caption": "Modal produksi per jenis output dan gudang, {{period}}",
-    "footnote": "Pilih jenis output untuk melihat rincian per nomor produksi. Ikon peringatan = produksi tanpa produk samping tercatat (periksa input). Produksi tanpa output utama tampil di baris \"Tanpa hasil utama\" dan masuk total. Total adalah campuran semua jenis/gudang; bandingkan per baris untuk keputusan.",
-    "withoutMainOutput": "Tanpa hasil utama"
+    "footnote": "Pilih jenis output untuk melihat rincian per nomor produksi. Ikon peringatan = produksi tanpa produk samping tercatat (periksa input). Produksi tanpa output utama tampil di baris \"Tanpa hasil utama\". Yield dan angka per kg (juga di total) hanya dari produksi berbasis kg: bahan dan semua output utama dalam kg, ton, atau kuintal; produksi lain tetap masuk jumlah Rp dan kg total. Total adalah campuran semua jenis/gudang; bandingkan per baris untuk keputusan.",
+    "withoutMainOutput": "Tanpa hasil utama",
+    "nonMassMainOutput": "Output utama bukan satuan massa (pcs, karung): tanpa yield dan per kg"
   },
   "profitabilityPerSku": {
     "title": "Profitabilitas per SKU",

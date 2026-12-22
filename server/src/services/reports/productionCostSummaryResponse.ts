@@ -5,14 +5,17 @@
 // rawMaterialPerKg is the material value out per kg of main output ("Nilai bahan keluar per kg",
 // without packaging), conversionCostRp is the conversion account credit. A per-kg figure without a
 // kg to divide by is null, not 0. Runs without a main output are their own rows and in the total.
+// Yield and the per-kg figures of main output (rawMaterialPerKg, packagingPerKg, glPerKg) count only
+// runs on the kg basis: kg in, kg of main output, and no main output in another unit (pcs, karung).
+// Other runs stay in every Rp and kg sum but not in those ratios, so a run without a yield is never
+// counted as 0% and no value is spread over another run's kg (rows, groups and the total alike).
 import Decimal from 'decimal.js';
 import type { RunCostFigures } from './productionCostSummary';
 
 /** outputName of the rows of runs without a main output (withoutMainOutput: true). */
 export const WITHOUT_MAIN_OUTPUT = 'Tanpa hasil utama';
 
-interface Agg {
-  runCount: number;
+interface Sums {
   inputKg: Decimal;
   materialValue: Decimal;
   packagingValue: Decimal;
@@ -23,6 +26,13 @@ interface Agg {
   conversionCredit: Decimal;
 }
 
+/** all: every run; kgBasis: only the runs on the kg basis, for yield and the per-kg figures. */
+interface Agg {
+  runCount: number;
+  all: Sums;
+  kgBasis: Sums;
+}
+
 const ZERO = new Decimal(0);
 const money = (d: Decimal): number => Number(d.toFixed(2));
 const kg = (d: Decimal): number => Number(d.toFixed(3));
@@ -30,14 +40,21 @@ const perKg = (value: Decimal, base: Decimal): number | null => (base.gt(0) ? Nu
 const pct = (part: Decimal, whole: Decimal): number | null =>
   (whole.gt(0) && part.gt(0) ? Number(part.div(whole).times(100).toFixed(2)) : null);
 
-const EMPTY: Agg = {
-  runCount: 0, inputKg: ZERO, materialValue: ZERO, packagingValue: ZERO, mainKg: ZERO, mainValue: ZERO,
+const NO_SUMS: Sums = {
+  inputKg: ZERO, materialValue: ZERO, packagingValue: ZERO, mainKg: ZERO, mainValue: ZERO,
   byproductKg: ZERO, byproductValue: ZERO, conversionCredit: ZERO,
 };
+const EMPTY: Agg = { runCount: 0, all: NO_SUMS, kgBasis: NO_SUMS };
 
-function plus(a: Agg, f: RunCostFigures): Agg {
+/** A main output in a unit without kg (pcs, karung): the run has no per-kg figures. */
+const hasNonMassMainOutput = (f: RunCostFigures): boolean => f.mainNonMassQty.gt(0);
+
+/** The run's yield and per-kg figures can be read: kg in, kg of main output, every main output in kg. */
+export const onKgBasis = (f: RunCostFigures): boolean =>
+  f.inputKg.gt(0) && f.mainKg.gt(0) && !hasNonMassMainOutput(f);
+
+function add(a: Sums, f: RunCostFigures): Sums {
   return {
-    runCount: a.runCount + 1,
     inputKg: a.inputKg.plus(f.inputKg),
     materialValue: a.materialValue.plus(f.materialValue),
     packagingValue: a.packagingValue.plus(f.packagingValue),
@@ -49,22 +66,38 @@ function plus(a: Agg, f: RunCostFigures): Agg {
   };
 }
 
-function metrics(a: Agg) {
+function plus(a: Agg, f: RunCostFigures): Agg {
   return {
-    inputKg: kg(a.inputKg),
-    inputRp: money(a.materialValue.plus(a.packagingValue)),
-    materialRp: money(a.materialValue),
-    packagingRp: money(a.packagingValue),
-    mainKg: kg(a.mainKg),
-    mainRp: money(a.mainValue),
-    byproductKg: kg(a.byproductKg),
-    byproductRp: money(a.byproductValue),
-    conversionCostRp: money(a.conversionCredit),
-    yieldPct: pct(a.mainKg, a.inputKg),
-    inputPerKg: perKg(a.materialValue, a.inputKg),
-    rawMaterialPerKg: perKg(a.materialValue, a.mainKg),
-    packagingPerKg: perKg(a.packagingValue, a.mainKg),
-    glPerKg: perKg(a.mainValue, a.mainKg),
+    runCount: a.runCount + 1,
+    all: add(a.all, f),
+    kgBasis: onKgBasis(f) ? add(a.kgBasis, f) : a.kgBasis,
+  };
+}
+
+/** Per-kg figures and yield of runs on the kg basis (null when there is none). */
+function kgRatios(k: Pick<Sums, 'inputKg' | 'materialValue' | 'packagingValue' | 'mainKg' | 'mainValue'>) {
+  return {
+    yieldPct: pct(k.mainKg, k.inputKg),
+    rawMaterialPerKg: perKg(k.materialValue, k.mainKg),
+    packagingPerKg: perKg(k.packagingValue, k.mainKg),
+    glPerKg: perKg(k.mainValue, k.mainKg),
+  };
+}
+
+function metrics({ all, kgBasis }: Agg) {
+  return {
+    inputKg: kg(all.inputKg),
+    inputRp: money(all.materialValue.plus(all.packagingValue)),
+    materialRp: money(all.materialValue),
+    packagingRp: money(all.packagingValue),
+    mainKg: kg(all.mainKg),
+    mainRp: money(all.mainValue),
+    byproductKg: kg(all.byproductKg),
+    byproductRp: money(all.byproductValue),
+    conversionCostRp: money(all.conversionCredit),
+    /** Material value out per kg of material in: both sides from the mass inputs, so every run counts. */
+    inputPerKg: perKg(all.materialValue, all.inputKg),
+    ...kgRatios(kgBasis),
   };
 }
 
@@ -72,7 +105,7 @@ const outputNameOf = (f: RunCostFigures): string =>
   (f.hasMainOutput ? (f.mainOutputNames.join(' + ') || '-') : WITHOUT_MAIN_OUTPUT);
 const warehouseNameOf = (f: RunCostFigures): string => f.warehouses.map((w) => w.name).join(', ') || '-';
 
-/** The report: per output x warehouse, the total (every run, also those without a main output), and each run. */
+/** The report: per output x warehouse, the total (every run in the sums; the ratios on the kg basis), and each run. */
 export function productionCostSummaryResponse(
   figures: RunCostFigures[],
   period: { start?: string; end?: string },
@@ -103,10 +136,15 @@ export function productionCostSummaryResponse(
       outputName: outputNameOf(f),
       warehouseName: warehouseNameOf(f),
       withoutMainOutput: !f.hasMainOutput,
+      nonMassMainOutput: hasNonMassMainOutput(f),
       byproductNames: f.byproductNames,
       ...metrics(plus(EMPTY, f)),
     })),
-    meta: { basis: 'posted' as const, runsWithoutMainOutput: runs.filter((f) => !f.hasMainOutput).length },
+    meta: {
+      basis: 'posted' as const,
+      runsWithoutMainOutput: runs.filter((f) => !f.hasMainOutput).length,
+      runsWithNonMassMainOutput: runs.filter(hasNonMassMainOutput).length,
+    },
   };
 }
 
@@ -133,9 +171,8 @@ export function runGlSummary(f: RunCostFigures) {
     conversionDiff: money(f.mainValue.plus(f.byproductValue).minus(inputValue)),
     /** Net credit on the conversion accounts in the run's active journals. */
     conversionCredit: money(f.conversionCredit),
-    rawMaterialPerKg: perKg(f.materialValue, f.mainKg),
-    packagingPerKg: perKg(f.packagingValue, f.mainKg),
-    glPerKg: perKg(f.mainValue, f.mainKg),
-    yieldPct: pct(f.mainKg, f.inputKg),
+    /** A main output in pcs or karung: no per-kg figures, as in the report. */
+    nonMassMainOutput: hasNonMassMainOutput(f),
+    ...kgRatios(onKgBasis(f) ? f : NO_SUMS),
   };
 }

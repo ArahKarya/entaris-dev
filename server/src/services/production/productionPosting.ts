@@ -64,6 +64,9 @@ const PRODUCTION_REFERENCE = 'ProductionRun';
 /** Journal base number of a run; edits post `<base>-R<n>` revisions under it. */
 export const productionJournalBase = (runNumber: string): string => `JV-${runNumber}`;
 
+/** Text that opens the conversion credit line (`<text>: <run number>`); the cost report finds the line by it after a remap. */
+export const CONVERSION_LINE_TEXT = 'Biaya konversi dibebankan';
+
 /**
  * Number of the next revision journal of `base`: `<base>-R<n>` with n one above the highest
  * existing `-R<n>` in its family (cancelled ones included), starting at 1. Counting cancelled
@@ -313,7 +316,7 @@ export function productionJournalLines(args: {
     })),
   ];
   if (plan.toConversion > 0) {
-    lines.push({ accountId: accounts.conversionId!, debit: 0, credit: plan.toConversion, description: `Biaya konversi dibebankan: ${runNumber}` });
+    lines.push({ accountId: accounts.conversionId!, debit: 0, credit: plan.toConversion, description: `${CONVERSION_LINE_TEXT}: ${runNumber}` });
   }
   if (plan.toVariance > 0) {
     lines.push({ accountId: accounts.varianceId!, debit: plan.toVariance, credit: 0, description: `Varians produksi (HPP manual): ${runNumber}` });
