@@ -593,7 +593,8 @@
       "d30": "1-30 hari",
       "d60": "31-60 hari",
       "d90": "61-90 hari",
-      "over90": "> 90 hari"
+      "over90": "> 90 hari",
+      "unaged": "Penyesuaian & selisih GL"
     },
     "noOpenBalance": "Tidak ada saldo terbuka saat ini.",
     "loading": "Memuat ringkasan mitra…",

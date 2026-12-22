@@ -593,7 +593,8 @@
       "d30": "1-30 days",
       "d60": "31-60 days",
       "d90": "61-90 days",
-      "over90": "> 90 days"
+      "over90": "> 90 days",
+      "unaged": "Adjustments & GL difference"
     },
     "noOpenBalance": "No open balance right now.",
     "loading": "Loading partner summary…",
