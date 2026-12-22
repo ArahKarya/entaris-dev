@@ -280,6 +280,11 @@ async function committedRun() {
     await prisma.productionDowntime.deleteMany({ where: runWhere });
     await prisma.productionRunMachine.deleteMany({ where: runWhere });
     await prisma.stockMovement.deleteMany({ where: { fiscalYearId: fy.id } });
+    // The revision archive of an edited run is append-only outside a purge transaction.
+    await prisma.$transaction(async (tx) => {
+      await tx.$executeRaw`SELECT set_config('entaris.audit_purge', 'on', true)`;
+      await tx.documentRevision.deleteMany({ where: { documentType: 'ProductionRun', documentId: { in: runs } } });
+    });
     await prisma.productionRun.deleteMany({ where: { id: { in: runs } } });
     await prisma.inventoryStock.deleteMany({ where: { itemId: { in: itemIds } } });
     await prisma.inventoryItem.deleteMany({ where: { id: { in: itemIds } } });
