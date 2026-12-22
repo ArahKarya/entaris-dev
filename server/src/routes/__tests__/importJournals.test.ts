@@ -44,6 +44,9 @@ const db = vi.hoisted(() => {
       }),
     },
     party: { findMany: vi.fn(async () => state.parties) },
+    // lockArAccounts (PR-8.D1b): the AR mapping, then the AR row lock before the first JV number.
+    systemAccountMapping: { findMany: vi.fn(async () => [{ accountId: 'a-ar' }]) },
+    $queryRaw: vi.fn(async () => []),
   };
   // The shared posting path is covered by its own tests; here it records what the import hands it.
   const createJournal = vi.fn(async (_tx: any, input: any, opts: any) => {
