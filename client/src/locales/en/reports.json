@@ -239,20 +239,27 @@
     "title": "Profit and Loss Statement",
     "description": "Financial performance of {{company}}",
     "companyFallback": "the company",
-    "revenueSection": "I. Revenue",
-    "expenseSection": "II. Expenses",
-    "noRevenue": "No revenue data",
-    "noExpense": "No expense data",
     "totalRevenue": "Total Revenue",
-    "totalExpense": "Total Expenses",
-    "netRow": "Net Profit (Loss)",
-    "netProfit": "Net Profit",
     "caption": "Profit and loss statement, {{period}}",
-    "excel": {
-      "revenue": "Revenue",
-      "expense": "Expenses",
-      "netProfit": "NET PROFIT"
-    }
+    "lines": {
+      "REVENUE": "Operating Revenue",
+      "COGS": "Cost of Goods Sold",
+      "GROSS_PROFIT": "Gross Profit",
+      "OPERATING_EXPENSE": "Operating Expenses",
+      "OPERATING_PROFIT": "Operating Profit",
+      "OTHER_INCOME": "Other Income",
+      "OTHER_EXPENSE": "Other Expenses",
+      "FINANCE_COST": "Finance Costs",
+      "UNCLASSIFIED_REVENUE": "Unclassified Revenue",
+      "UNCLASSIFIED_EXPENSE": "Unclassified Expenses",
+      "PROFIT_BEFORE_TAX": "Profit Before Tax",
+      "INCOME_TAX": "Income Tax Expense",
+      "NET_PROFIT": "Net Profit (Loss)"
+    },
+    "sectionTotal": "Total {{section}}",
+    "emptySection": "No balance",
+    "groupDirect": "Direct Group Balance",
+    "unclassifiedNotice": "These revenue/expense accounts have no report group yet, so they show under Unclassified (still counted in profit). Set their group in the Chart of Accounts: {{accounts}}"
   },
   "taxReport": {
     "title": "Tax Report",

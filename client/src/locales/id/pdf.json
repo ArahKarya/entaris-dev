@@ -334,11 +334,24 @@
     "profitLoss": {
       "title": "LAPORAN LABA RUGI",
       "docRef": "Laporan Laba Rugi",
-      "revenue": "PENDAPATAN",
-      "totalRevenue": "Total Pendapatan",
-      "expense": "BEBAN",
-      "totalExpense": "Total Beban",
-      "netProfit": "LABA BERSIH"
+      "lines": {
+        "REVENUE": "Pendapatan Usaha",
+        "COGS": "Harga Pokok Penjualan",
+        "GROSS_PROFIT": "Laba Kotor",
+        "OPERATING_EXPENSE": "Beban Usaha",
+        "OPERATING_PROFIT": "Laba Usaha",
+        "OTHER_INCOME": "Pendapatan Lain-lain",
+        "OTHER_EXPENSE": "Beban Lain-lain",
+        "FINANCE_COST": "Beban Keuangan",
+        "UNCLASSIFIED_REVENUE": "Pendapatan Belum Diklasifikasi",
+        "UNCLASSIFIED_EXPENSE": "Beban Belum Diklasifikasi",
+        "PROFIT_BEFORE_TAX": "Laba Sebelum Pajak",
+        "INCOME_TAX": "Beban Pajak Penghasilan",
+        "NET_PROFIT": "Laba (Rugi) Bersih"
+      },
+      "sectionTotal": "Total {{section}}",
+      "emptySection": "Tidak ada saldo",
+      "groupDirect": "Saldo Langsung Grup"
     },
     "balanceSheet": {
       "title": "NERACA",

@@ -239,20 +239,27 @@
     "title": "Laporan Laba Rugi",
     "description": "Performa finansial {{company}}",
     "companyFallback": "perusahaan",
-    "revenueSection": "I. Pendapatan",
-    "expenseSection": "II. Beban-Beban",
-    "noRevenue": "Tidak ada data pendapatan",
-    "noExpense": "Tidak ada data beban",
     "totalRevenue": "Total Pendapatan",
-    "totalExpense": "Total Beban",
-    "netRow": "Laba (Rugi) Bersih",
-    "netProfit": "Laba Bersih",
     "caption": "Laporan laba rugi, {{period}}",
-    "excel": {
-      "revenue": "Pendapatan",
-      "expense": "Beban",
-      "netProfit": "LABA BERSIH"
-    }
+    "lines": {
+      "REVENUE": "Pendapatan Usaha",
+      "COGS": "Harga Pokok Penjualan",
+      "GROSS_PROFIT": "Laba Kotor",
+      "OPERATING_EXPENSE": "Beban Usaha",
+      "OPERATING_PROFIT": "Laba Usaha",
+      "OTHER_INCOME": "Pendapatan Lain-lain",
+      "OTHER_EXPENSE": "Beban Lain-lain",
+      "FINANCE_COST": "Beban Keuangan",
+      "UNCLASSIFIED_REVENUE": "Pendapatan Belum Diklasifikasi",
+      "UNCLASSIFIED_EXPENSE": "Beban Belum Diklasifikasi",
+      "PROFIT_BEFORE_TAX": "Laba Sebelum Pajak",
+      "INCOME_TAX": "Beban Pajak Penghasilan",
+      "NET_PROFIT": "Laba (Rugi) Bersih"
+    },
+    "sectionTotal": "Total {{section}}",
+    "emptySection": "Tidak ada saldo",
+    "groupDirect": "Saldo Langsung Grup",
+    "unclassifiedNotice": "Akun pendapatan/beban berikut belum punya kelompok laporan, jadi tampil di seksi Belum Diklasifikasi (tetap dihitung di laba). Atur kelompoknya di Bagan Akun: {{accounts}}"
   },
   "taxReport": {
     "title": "Laporan Pajak",

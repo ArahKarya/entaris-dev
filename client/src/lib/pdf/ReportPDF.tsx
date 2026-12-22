@@ -4,6 +4,8 @@ import { C, FOOTER_SPACE } from './theme';
 import { pdfDate, pdfDateShort, pdfRp, pdfT } from './pdfFormat';
 import { bsLabel, type BSSection } from './bsLabel';
 import { PdfFooter, PdfHeader } from './kit';
+import { plRowLabel, plStatementRows, type PlLabels, type PlLine, type PlRow } from '../profitLossStatement';
+import { plPdfLabels } from './plLabel';
 
 // Palette
 const S = StyleSheet.create({
@@ -128,67 +130,60 @@ export const TrialBalancePDF: React.FC<TrialBalancePDFProps> = ({ company, perio
   );
 };
 
-// P&L
-export interface PLSection { name: string; accountNumber?: string; balance: number; children?: PLSection[]; }
+// P&L: the multi-step statement, row for row the same as the report page (lib/profitLossStatement.ts).
 interface PLPDFProps {
   company: CompanyInfo; period: string;
-  revenue: PLSection[]; totalRevenue: number;
-  expense: PLSection[]; totalExpense: number;
-  netProfit: number;
+  statement: PlLine[];
 }
-export const ProfitLossPDF: React.FC<PLPDFProps> = ({ company, period, revenue, expense, totalRevenue, totalExpense, netProfit }) => {
+export const ProfitLossPDF: React.FC<PLPDFProps> = ({ company, period, statement }) => {
   const t = pdfT();
+  const rows = plStatementRows(statement);
+  const labels = plPdfLabels(t);
   return (
     <Document>
       <Page size="A4" style={S.page} wrap>
         <ReportHeader company={company} title={t('report.profitLoss.title')} period={period} />
-
-        {/* Revenue */}
-        <View style={S.sectionHeader} wrap={false} minPresenceAhead={60}><Text style={S.sectionHeaderText}>{t('report.profitLoss.revenue')}</Text></View>
-        {revenue.map((r, i) => <PLRow key={i} item={r} depth={0} alt={i % 2 === 1} />)}
-        <View style={S.rowTotal} wrap={false}>
-          <Text style={S.colLabelBold}>{t('report.profitLoss.totalRevenue')}</Text>
-          <Text style={[S.colTotalBold, { color: C.green }]}>{idr(Number(totalRevenue))}</Text>
-        </View>
-
-        <View style={{ height: 10 }} />
-
-        {/* Expense */}
-        <View style={S.sectionHeader} wrap={false} minPresenceAhead={60}><Text style={S.sectionHeaderText}>{t('report.profitLoss.expense')}</Text></View>
-        {expense.map((r, i) => <PLRow key={i} item={r} depth={0} alt={i % 2 === 1} />)}
-        <View style={S.rowTotal} wrap={false}>
-          <Text style={S.colLabelBold}>{t('report.profitLoss.totalExpense')}</Text>
-          <Text style={[S.colTotalBold, { color: C.red }]}>{idr(Number(totalExpense))}</Text>
-        </View>
-
-        {/* Net profit */}
-        <View style={S.rowGrandTotal} wrap={false}>
-          <Text style={S.colGTLabel}>{t('report.profitLoss.netProfit')}</Text>
-          <Text style={[S.colTotalWhite, { color: Number(netProfit) >= 0 ? C.greenDk : C.redDk }]}>
-            {idr(Number(netProfit))}
-          </Text>
-        </View>
+        {rows.map((row, i) => <PLRow key={row.key} row={row} alt={i % 2 === 1} labels={labels} />)}
         <ReportFooter company={company} title={t('report.profitLoss.docRef')} />
       </Page>
     </Document>
   );
 };
 
-function PLRow({ item, depth, alt }: { item: PLSection; depth: number; alt: boolean }) {
-  const indent = depth === 0 ? S.colLabelBold : depth === 1 ? S.colLabelIndent : S.colLabelIndent2;
-  const hasChildren = item.children && item.children.length > 0;
-  return (
-    <>
-      <View style={hasChildren ? S.rowGroup : [S.row, alt ? S.rowAlt : {}]} wrap={false} minPresenceAhead={hasChildren ? 40 : 0}>
-        <Text style={indent}>{item.name}</Text>
-        {!hasChildren && <Text style={S.colTotalBold}>{idr(Number(item.balance))}</Text>}
-        {hasChildren && <Text style={[S.colTotalBold, { color: C.primary }]}> </Text>}
-      </View>
-      {hasChildren && item.children!.map((c, ci) => (
-        <PLRow key={ci} item={c} depth={depth + 1} alt={ci % 2 === 1} />
-      ))}
-    </>
-  );
+const PL_INDENT = [S.colLabelBold, S.colLabelBold, S.colLabelIndent, S.colLabelIndent2];
+
+function PLRow({ row, alt, labels }: { row: PlRow; alt: boolean; labels: PlLabels }) {
+  const label = plRowLabel(row, labels);
+  const amount = row.amount === null ? '' : idr(row.amount);
+  switch (row.kind) {
+    case 'section':
+      return <View style={[S.sectionHeader, { marginTop: 8 }]} wrap={false} minPresenceAhead={60}><Text style={S.sectionHeaderText}>{label.toUpperCase()}</Text></View>;
+    case 'empty':
+      return <View style={S.row} wrap={false}><Text style={[S.colLabelIndent, { color: C.faint }]}>{label}</Text></View>;
+    case 'sectionTotal':
+      return (
+        <View style={S.rowTotal} wrap={false}>
+          <Text style={S.colLabelBold}>{label}</Text>
+          <Text style={S.colTotalBold}>{amount}</Text>
+        </View>
+      );
+    case 'subtotal':
+    case 'net':
+      return (
+        <View style={[S.rowGrandTotal, row.kind === 'subtotal' ? { marginBottom: 4 } : {}]} wrap={false}>
+          <Text style={S.colGTLabel}>{label}</Text>
+          <Text style={[S.colTotalWhite, { color: (row.amount ?? 0) >= 0 ? C.greenDk : C.redDk }]}>{amount}</Text>
+        </View>
+      );
+    default:
+      return (
+        <View style={row.kind === 'group' ? S.rowGroup : [S.row, alt ? S.rowAlt : {}]} wrap={false}>
+          <Text style={S.colAccNumber}>{row.code ?? ''}</Text>
+          <Text style={PL_INDENT[Math.min(row.level, PL_INDENT.length - 1)]}>{label}</Text>
+          <Text style={row.kind === 'group' ? [S.colTotalBold, { color: C.primary }] : S.colBalance}>{amount}</Text>
+        </View>
+      );
+  }
 }
 
 // Balance Sheet
