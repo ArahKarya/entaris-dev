@@ -28,12 +28,12 @@
       "tax": "Ringkasan PPN Keluaran, PPN Masukan, dan PPh berdasarkan periode.",
       "agingAr": "Analisis umur piutang customer berdasarkan tanggal jatuh tempo.",
       "receivableSchedule": "Daftar piutang berdasarkan jatuh tempo dan status penagihan.",
-      "profitabilityPerSku": "Margin side-by-side: Material WAC vs Loaded HPP (sudah include biaya produksi & NRV produk samping).",
+      "profitabilityPerSku": "Margin per produk dari HPP yang diposting (nilai barang keluar Surat Jalan), dengan HPP rata-rata sekarang sebagai pembanding.",
       "agingAp": "Analisis umur hutang ke supplier berdasarkan tanggal jatuh tempo.",
       "payableSchedule": "Daftar hutang berdasarkan jatuh tempo, status, dan prioritas pembayaran.",
       "poOutstanding": "Sisa Purchase Order yang belum diterima per item, nilai sisa, dan PO terlambat.",
       "supplierPerformance": "Ketepatan kirim, lead time, fill rate, dan selisih harga invoice vs PO per supplier.",
-      "hpp": "Analisis Harga Pokok Penjualan per produk, margin, dan profitabilitas.",
+      "hpp": "HPP diposting, pendapatan DPP neto, dan margin kotor per produk, neto retur.",
       "productionCostSummary": "Modal bahan baku murni/kg (angka real pembelian) vs HPP GL/kg per jenis output & gudang, lengkap yield dan produk samping.",
       "oee": "Overall Equipment Effectiveness: Availability, Performance, Quality per mesin & shift, tren harian, dan Pareto downtime."
     }
@@ -409,7 +409,7 @@
   },
   "hppReport": {
     "title": "HPP per Produk",
-    "description": "Pendapatan, harga pokok penjualan, dan margin kotor per produk",
+    "description": "Pendapatan (DPP neto), HPP yang diposting, dan margin kotor per produk, sesudah retur periode ini",
     "cols": {
       "code": "Kode",
       "product": "Produk",
@@ -580,25 +580,25 @@
   },
   "profitabilityPerSku": {
     "title": "Profitabilitas per SKU",
-    "description": "Margin per produk dengan basis HPP Material (WAC) dan HPP Loaded per batch",
-    "materialCogs": "HPP Material",
-    "materialMargin": "Margin Material",
-    "loadedCogs": "HPP Loaded",
-    "loadedMargin": "Margin Loaded",
+    "description": "Margin per produk dari HPP yang diposting, dengan HPP rata-rata sekarang sebagai pembanding",
+    "materialCogs": "HPP Rata-rata Sekarang",
+    "materialMargin": "Margin Rata-rata Sekarang",
+    "loadedCogs": "HPP Diposting",
+    "loadedMargin": "Margin Diposting",
     "coverage": "Cakupan",
-    "materialCogsWac": "HPP Material (WAC)",
+    "materialCogsWac": "HPP Rata-rata Sekarang (pembanding)",
     "ofRevenue": "{{pct}}% dari pendapatan",
     "notice": {
-      "title": "Material vs Loaded HPP",
-      "material": "<b>Material</b> = COGS pakai WAC saat ini (gambaran biaya material saja).",
-      "loaded": "<b>Loaded</b> = COGS pakai loaded HPP per batch, mencakup material + biaya produksi (listrik, buruh, dll) dikurangi produk samping NRV. Hanya tersedia untuk baris penjualan yang terhubung ke batch.",
-      "coverage": "<b>Cakupan</b> = persentase baris yang sudah terhubung ke batch. 100% = semua baris spesifik; 0% = belum ada batch dipilih."
+      "title": "HPP diposting vs rata-rata sekarang",
+      "material": "<b>Rata-rata sekarang</b> = qty neto x harga rata-rata barang hari ini. Hanya pembanding: angka ini berubah setiap kali harga rata-rata berubah.",
+      "loaded": "<b>Diposting</b> = nilai barang yang keluar lewat Surat Jalan (Invoice lama: barang keluar milik Invoice), sama dengan jurnal HPP Invoice, dikurangi nilai barang retur periode ini. Laporan bulan yang sudah lewat tidak berubah lagi.",
+      "coverage": "<b>Cakupan</b> = persentase baris Invoice yang mutasi barang keluarnya ditemukan. Di bawah 100% berarti ada baris tanpa HPP diposting."
     },
     "basis": "Basis margin",
     "basisOptions": {
-      "both": "Material + Loaded (berdampingan)",
-      "material": "Material saja",
-      "loaded": "Loaded saja"
+      "both": "Diposting + rata-rata sekarang (berdampingan)",
+      "material": "Rata-rata sekarang saja",
+      "loaded": "Diposting saja"
     },
     "caption": "Profitabilitas per SKU, {{period}}"
   },
@@ -688,6 +688,23 @@
     "page": {
       "companyFallback": "Perusahaan",
       "printedAt": "Dicetak pada"
+    }
+  },
+  "postedCogs": {
+    "title": "Cek terhadap akun HPP",
+    "reportCogs": "HPP di laporan ini",
+    "glCogs": "Mutasi akun HPP periode ini",
+    "difference": "Selisih (akun HPP − laporan)",
+    "explain": "Selisih berasal dari HPP yang bukan penjualan, misalnya sisa produksi, true-up, opname, atau jurnal manual.",
+    "salesDifference": "Jurnal HPP penjualan dan retur berbeda {{amount}} dari nilai barang keluar yang dibaca laporan. Periksa posting dokumen di periode ini.",
+    "mismatch": "Total Invoice berikut tidak sama dengan jumlah barisnya, pendapatannya dibagi apa adanya: {{invoices}}",
+    "sources": {
+      "SalesInvoice": "Penjualan (Invoice)",
+      "SalesReturn": "Retur penjualan",
+      "ProductionRun": "Produksi",
+      "StockOpname": "Stock opname",
+      "NegativeStockSettle": "True-up stok minus",
+      "Other": "Lainnya (jurnal manual, dll.)"
     }
   }
 }

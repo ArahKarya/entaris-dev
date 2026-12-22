@@ -266,17 +266,17 @@
   "profitabilityPerSku": {
     "title": "Profitabilitas per SKU",
     "fallbackDescription": "Data terakhir: 12 bulan terakhir (tidak ada penjualan pada periode terpilih)",
-    "description": "Margin material vs loaded HPP (10 teratas berdasarkan pendapatan)",
+    "description": "Margin HPP diposting vs rata-rata sekarang (10 teratas berdasarkan pendapatan)",
     "fullReport": "Laporan lengkap",
     "empty": "Belum ada penjualan terkait inventory pada periode ini",
     "revenue": "Pendapatan",
-    "materialMargin": "Margin material",
-    "loadedMargin": "Margin loaded",
+    "materialMargin": "Margin rata-rata sekarang",
+    "loadedMargin": "Margin diposting",
     "product": "Produk",
-    "matPct": "Mat %",
-    "loadedPct": "Loaded %",
+    "matPct": "Rata² %",
+    "loadedPct": "Posting %",
     "coverage": "Cakupan",
-    "coverageNote": "<b>Cakupan</b> = persentase baris yang terhubung ke batch. 100% berarti margin loaded paling akurat."
+    "coverageNote": "<b>Cakupan</b> = persentase baris Invoice yang mutasi barang keluarnya ditemukan. 100% berarti semua baris punya HPP diposting."
   },
   "recentActivities": {
     "title": "Transaksi Kas Terakhir",

@@ -17,6 +17,7 @@ import {
   useReportRange,
   type DataColumn,
 } from '@/components/report-kit';
+import { PostedCogsCheck, type PostedCogsGlCheck } from '@/components/reports/PostedCogsCheck';
 
 interface HppItem {
   itemId: string;
@@ -34,6 +35,8 @@ interface HppData {
   period: { start: string; end: string };
   items: HppItem[];
   summary: { totalRevenue: number; totalCogs: number; grossProfit: number; grossMarginPct: number };
+  glCheck?: PostedCogsGlCheck;
+  meta?: { invoiceTotalMismatch: string[] };
 }
 
 /** Margin tone: >= 20% good, >= 0 watch, < 0 loss. The icon + sign carry the meaning, colour only reinforces it. */
@@ -110,6 +113,7 @@ export default function HppReport() {
         />
       }
     >
+      <PostedCogsCheck check={data?.glCheck} mismatch={data?.meta?.invoiceTotalMismatch} />
       <ReportState
         isLoading={isLoading}
         isError={isError}
