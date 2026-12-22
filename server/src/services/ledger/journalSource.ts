@@ -92,6 +92,9 @@ export const sourceKeys = {
   inventoryNegativeSettle: (movementId: string): string => `INVENTORY_NEGATIVE_SETTLE:${keyPart(movementId)}`,
   /** Receivable adjustment of a sales invoice (E4-R15, PR-8.P8): DR ROUNDING_ACCOUNT / CR AR (services/arAdjustment.ts). */
   arAdjustment: (adjustmentId: string): string => `AR_ADJUSTMENT:${keyPart(adjustmentId)}`,
+  /** One journal of an advance settlement (E8-R9, PR-10.P1b), by the business day it belongs to, also when a closed period moved it. */
+  paymentRequestSettlement: (requestId: string, originDay: Date | string): string =>
+    `PAYMENT_REQUEST_SETTLEMENT:${keyPart(requestId)}:${dayPart(originDay)}`,
 } as const;
 
 /** Prefix of the sourceKeys of a purchase invoice's price revisions (for startsWith queries). */
