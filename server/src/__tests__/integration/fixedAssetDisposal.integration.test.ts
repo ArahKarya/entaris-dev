@@ -7,7 +7,8 @@
  *   (loss 40); the depreciation up to the month of the disposal is posted with it; register = GL, the
  *   cash flow statement shows the proceeds under investing; a cancel restores everything but that depreciation.
  * - Refused: later depreciation already posted, dates outside the books or after today, a closed year
- *   (nothing stays posted), an unconfirmed LEGACY asset, a proceeds account that is a control or register account.
+ *   (nothing stays posted), an unconfirmed LEGACY asset, a proceeds account that is a control, tax or register
+ *   account (one only another asset uses included); an account that cannot be posted to, by the preview too.
  * - Months of a closed or missing year: 409 until acknowledged; a locked month is posted and holds nothing back.
  * - Two disposals at once: one journal; a disposal next to a depreciation run on the same accounts: no deadlock.
  *
@@ -46,7 +47,7 @@ import {
 import { DEPRECIATION_MAY_BE_IN_OPENING, DEPRECIATION_PERIOD_CLOSED } from '../../services/assets/fixedAssetPosting';
 import { buildMonthlySchedule, firstDepreciationPeriod } from '../../services/assets/monthlySchedule';
 import { FIXED_ASSET_NOT_ACTIVE } from '../../services/fixedAssetDepreciationCancel';
-import { ACCOUNT_CONTROL, ACCOUNT_ROOT_TYPE } from '../../services/ledger/accountGuard';
+import { ACCOUNT_CONTROL, ACCOUNT_INACTIVE, ACCOUNT_ROOT_TYPE, INCOME_TAX_ACCOUNT_NUMBERS } from '../../services/ledger/accountGuard';
 import { accountBalancesAsOf } from '../../services/ledger/ledgerQueries';
 import { translateMessage } from '../../i18n/translateMessage';
 import { invalidatePermissionCache } from '../../services/permissionService';
@@ -146,6 +147,11 @@ const cancel = (w: World, id: string, as = w.actor) => post(w, '/:id/dispose/can
 const preview = (w: World, id: string, query: Record<string, string>) =>
   callRoute(fixedAssetsRouter, 'get', '/:id/dispose/preview', { params: { id }, query, ...w.actor });
 const lock = (tx: Tx, w: World, lockDate: string) => setPeriodLockInTx(tx, { lockDate, reason: 'Uji pelepasan', userId: w.userId });
+
+/** An income tax account by number (1.5.4, 1.5.5); a chart may not have it. */
+const incomeTaxAccount = async (tx: Tx, accountNumber: string): Promise<string> =>
+  (await tx.account.findUnique({ where: { accountNumber } })
+    ?? await tx.account.create({ data: { accountNumber, name: `PPh ${accountNumber}`, accountType: 'ASSET', rootType: 'ASSET' } })).id;
 
 /** Posts the schedule rows of the months given ('2440-02'). */
 async function depreciate(tx: Tx, w: World, id: string, months: string[]): Promise<void> {
@@ -250,6 +256,12 @@ d('disposal journal', () => {
       const { id } = await machine(tx, w, { acquired: `${Y}-01-15` });
       await depreciate(tx, w, id, [2, 3, 4, 5].map((m) => `${Y}-0${m}`));
       await mapRegisterRole(tx, 'AR', w.accounts.receivable.id);
+      // Another asset on accounts no role maps, and the asset accounts that are no register.
+      const [heavy, heavyDep, allowance] = [await leaf(tx, 'ALAT', 'ASSET'), await leaf(tx, 'AKUM-ALAT', 'ASSET'), await leaf(tx, 'CADANGAN', 'ASSET')];
+      await buyAsset(tx, w, { asset: heavy, accum: heavyDep, expense: w.registers.depreciationExpense }, { acquired: `${Y}-01-15`, cost: 200 * JT });
+      await mapRegisterRole(tx, 'ALLOWANCE_DOUBTFUL', allowance.id);
+      const incomeTax = [];
+      for (const number of INCOME_TAX_ACCOUNT_NUMBERS) incomeTax.push(await incomeTaxAccount(tx, number));
       const journals = await tx.journalEntry.count();
       const D = `${Y}-07-10`;
       const refused = async (body: Record<string, unknown>, code: string | undefined, text = '') => {
@@ -273,11 +285,25 @@ d('disposal journal', () => {
       await refused(into(w.accounts.receivable.id), ACCOUNT_CONTROL, 'Piutang Usaha');
       await refused(into(w.registers.guarantee.id), ACCOUNT_CONTROL, 'Uang Jaminan');
       await refused(into(w.registers.accumulated.id), ACCOUNT_CONTROL, 'Akumulasi Penyusutan');
+      await refused(into(heavy.id), ACCOUNT_CONTROL, 'Aset Tetap');
+      await refused(into(heavyDep.id), ACCOUNT_CONTROL, 'Akumulasi Penyusutan');
+      await refused(into(allowance.id), ACCOUNT_CONTROL, 'Cadangan Kerugian Piutang');
+      for (const id of incomeTax) await refused(into(id), ACCOUNT_CONTROL, 'Pajak Penghasilan');
       await refused(into(w.accounts.revenue.id), ACCOUNT_ROOT_TYPE);
 
       const picker = await callRoute(coaRouter, 'get', '/flat', { query: { rule: 'disposal_proceeds' }, ...w.actor });
       const offered = new Set(picker.body.map((a: { id: string }) => a.id));
       expect([w.accounts.cash, w.accounts.receivable, w.registers.fixedAsset, w.accounts.revenue].map((a) => offered.has(a.id))).toEqual([true, false, false, false]);
+      expect([heavy.id, heavyDep.id, allowance.id, ...incomeTax].filter((a) => offered.has(a))).toEqual([]);
+
+      // Nothing is due by 20 May, so only the disposal journal uses these accounts: preview and disposal refuse alike.
+      for (const [accountId, named] of [[w.registers.disposal.id, 'Laba/Rugi Pelepasan Aset'], [w.registers.accumulated.id, 'IT-RF AKUMULASI'], [w.registers.fixedAsset.id, 'IT-RF ASET']]) {
+        await tx.account.update({ where: { id: accountId }, data: { isActive: false } });
+        const seen = await preview(w, id, { disposalDate: `${Y}-05-20` });
+        expect(seen, named).toMatchObject({ status: 400, body: { code: ACCOUNT_INACTIVE, error: expect.stringContaining(named) } });
+        await refused({ disposalDate: `${Y}-05-20` }, ACCOUNT_INACTIVE, named);
+        await tx.account.update({ where: { id: accountId }, data: { isActive: true } });
+      }
 
       await tx.systemAccountMapping.deleteMany({ where: { role: 'ASSET_DISPOSAL_GAIN_LOSS' } });
       await refused({}, ACCOUNT_MAPPING_MISSING, 'Laba/Rugi Pelepasan Aset');

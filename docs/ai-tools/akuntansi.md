@@ -267,7 +267,7 @@ Pada AIRA, semua tool tulis di toolset ini tier critical: wajib persetujuan manu
 
 ### coa_flat
 
-**Ringkasan:** Daftar akun AKTIF datar (id, nomor, nama, tipe, isGroup) untuk dropdown/pencarian akun. Gunakan untuk mencari accountId sebelum membuat jurnal atau pengajuan. rule=purchase_line hanya mengembalikan akun yang boleh dipakai baris jasa/biaya Invoice pembelian (akun beban detail aktif atau akun Biaya Dibayar Dimuka; bukan akun kontrol, pajak, aset tetap, uang jaminan, uang muka karyawan, atau kelompok Persediaan). rule=sales_line: akun pendapatan detail aktif (baris Invoice penjualan dan item layanan); bukan akun kontrol atau pajak. rule=payment_split: akun Kas & Bank (yang dipetakan di Akun Sistem) atau akun beban/pendapatan detail aktif untuk split pembayaran; bukan akun kontrol atau pajak. rule=payment_split_receive: sama dengan payment_split ditambah akun PPh 23 dipotong Customer (1.5.4), untuk split penerimaan (Receive). rule=cash_book: akun lawan Buku Kas; akun kontrol dan akun di kelompok Persediaan tidak pernah muncul, akun pajak hanya bagi pemegang hak journal.control. rule=payment_account: hanya akun Kas & Bank detail aktif yang dipetakan di Akun Sistem, untuk accountId pay_record (semua jenis, termasuk uang muka dan refund). rule=disposal_proceeds: akun hasil pelepasan aset tetap; akun aset detail aktif seperti Kas & Bank atau Piutang Lain-lain, bukan akun kontrol, pajak, persediaan, atau register (aset tetap, akumulasi, uang jaminan, uang muka karyawan).
+**Ringkasan:** Daftar akun AKTIF datar (id, nomor, nama, tipe, isGroup) untuk dropdown/pencarian akun. Gunakan untuk mencari accountId sebelum membuat jurnal atau pengajuan. rule=purchase_line hanya mengembalikan akun yang boleh dipakai baris jasa/biaya Invoice pembelian (akun beban detail aktif atau akun Biaya Dibayar Dimuka; bukan akun kontrol, pajak, aset tetap, uang jaminan, uang muka karyawan, atau kelompok Persediaan). rule=sales_line: akun pendapatan detail aktif (baris Invoice penjualan dan item layanan); bukan akun kontrol atau pajak. rule=payment_split: akun Kas & Bank (yang dipetakan di Akun Sistem) atau akun beban/pendapatan detail aktif untuk split pembayaran; bukan akun kontrol atau pajak. rule=payment_split_receive: sama dengan payment_split ditambah akun PPh 23 dipotong Customer (1.5.4), untuk split penerimaan (Receive). rule=cash_book: akun lawan Buku Kas; akun kontrol dan akun di kelompok Persediaan tidak pernah muncul, akun pajak hanya bagi pemegang hak journal.control. rule=payment_account: hanya akun Kas & Bank detail aktif yang dipetakan di Akun Sistem, untuk accountId pay_record (semua jenis, termasuk uang muka dan refund). rule=disposal_proceeds: akun hasil pelepasan aset tetap; akun aset detail aktif seperti Kas & Bank atau Piutang Lain-lain, bukan akun kontrol, Cadangan Kerugian Piutang, pajak (termasuk PPh dibayar di muka 1.5.4/1.5.5), persediaan, atau register (aset tetap, akumulasi, uang jaminan, uang muka karyawan, dan akun lain yang dipakai aset tetap mana pun).
 
 - **Risk / tier:** `read` / Auto
 - **Roles & izin:** Admin, Accountant, StaffProduksi, Viewer (modul `coa` / `view`)
@@ -1036,13 +1036,13 @@ Pada AIRA, semua tool tulis di toolset ini tier critical: wajib persetujuan manu
 **Error umum**
 
 - 409 DISPOSAL_HAS_ARREARS: ada bulan penyusutan yang tidak pernah dibebankan dan tidak bisa diposting; susulkan lewat fa_depreciation_arrears, atau ulangi dengan acknowledgeUnposted=true bila pengguna setuju
-- 400 DISPOSAL_INPUT_INVALID: SALE tanpa nilai jual, nilai jual tanpa akun, SCRAP/LOST tanpa keterangan, pembeli tidak ditemukan, atau akun hasil = akun aset itu sendiri
+- 400 DISPOSAL_INPUT_INVALID: SALE tanpa nilai jual, nilai jual tanpa akun, SCRAP/LOST tanpa keterangan, atau pembeli tidak ditemukan
 - 400 ASSET_LEGACY_UNCONFIRMED: aset lama yang harga dan akumulasinya belum dipastikan terhadap buku besar; harus dipastikan dulu
 - 400 FIXED_ASSET_NOT_ACTIVE: aset sudah dilepas
 - 400 DISPOSAL_DATE_INVALID: tanggal sebelum aset tercatat di pembukuan, atau sesudah hari ini
 - 400 DISPOSAL_BEFORE_POSTED_DEPRECIATION: penyusutan sesudah tanggal lepas sudah diposting (bulannya disebut); batalkan dulu lewat fa_depreciation_cancel, atau pilih tanggal yang lebih akhir
 - 400 PERIOD_CLOSED / PERIOD_LOCKED / FISCAL_YEAR_MISSING: tanggal lepas di tahun buku tertutup, periode terkunci, atau tanpa tahun buku; PERIOD_LOCKED juga bila bulan penyusutan sebelumnya ada di tahun terbuka yang terkunci sampai akhir tahun
-- 400 ACCOUNT_CONTROL / ACCOUNT_ROOT_TYPE / ACCOUNT_GROUP / ACCOUNT_INACTIVE: akun hasil jual tidak boleh dipakai
+- 400 ACCOUNT_CONTROL / ACCOUNT_ROOT_TYPE / ACCOUNT_GROUP / ACCOUNT_INACTIVE: akun hasil jual tidak boleh dipakai; ACCOUNT_GROUP / ACCOUNT_INACTIVE juga untuk akun aset, akumulasi, atau Laba/Rugi Pelepasan Aset yang tidak bisa diposting
 - 400 ACCOUNT_MAPPING_MISSING: akun sistem Laba/Rugi Pelepasan Aset (ASSET_DISPOSAL_GAIN_LOSS) belum dipetakan
 - 404: aset tidak ditemukan
 
@@ -1160,7 +1160,7 @@ Pada AIRA, semua tool tulis di toolset ini tier critical: wajib persetujuan manu
 - 400 DISPOSAL_DATE_INVALID: tanggal sebelum aset tercatat di pembukuan, atau sesudah hari ini
 - 400 DISPOSAL_BEFORE_POSTED_DEPRECIATION: penyusutan sesudah tanggal lepas sudah diposting (bulannya disebut); batalkan dulu lewat fa_depreciation_cancel, atau pilih tanggal yang lebih akhir
 - 400 PERIOD_CLOSED / PERIOD_LOCKED / FISCAL_YEAR_MISSING: tanggal lepas di tahun buku tertutup, periode terkunci, atau tanpa tahun buku; PERIOD_LOCKED juga bila bulan penyusutan sebelumnya ada di tahun terbuka yang terkunci sampai akhir tahun
-- 400 ACCOUNT_CONTROL / ACCOUNT_ROOT_TYPE / ACCOUNT_GROUP / ACCOUNT_INACTIVE: akun hasil jual tidak boleh dipakai
+- 400 ACCOUNT_CONTROL / ACCOUNT_ROOT_TYPE / ACCOUNT_GROUP / ACCOUNT_INACTIVE: akun hasil jual tidak boleh dipakai; ACCOUNT_GROUP / ACCOUNT_INACTIVE juga untuk akun aset, akumulasi, atau Laba/Rugi Pelepasan Aset yang tidak bisa diposting
 - 400 ACCOUNT_MAPPING_MISSING: akun sistem Laba/Rugi Pelepasan Aset (ASSET_DISPOSAL_GAIN_LOSS) belum dipetakan
 - 404: aset tidak ditemukan
 

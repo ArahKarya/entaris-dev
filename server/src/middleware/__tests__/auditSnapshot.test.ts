@@ -54,6 +54,14 @@ describe('matchSnapshotTarget (default registry)', () => {
     expect(matchSnapshotTarget('PUT', `/api/parties/${ID}/a/b`)).toBeNull();
   });
 
+  it('takes a deeper path only when the entry names it (nestedActions)', () => {
+    expect(matchSnapshotTarget('POST', `/api/fixed-assets/${ID}/dispose`)?.id).toBe(ID);
+    expect(matchSnapshotTarget('POST', `/api/fixed-assets/${ID}/dispose/cancel`)).toMatchObject({ entry: { prefix: 'fixed-assets' }, id: ID });
+    expect(matchSnapshotTarget('POST', `/api/fixed-assets/${ID}/dispose/cancel/x`)).toBeNull();
+    expect(matchSnapshotTarget('POST', `/api/fixed-assets/${ID}/depreciation/${ID}/cancel`)).toBeNull();
+    expect(matchSnapshotTarget('POST', `/api/fixed-assets/not-a-uuid/dispose/cancel`)).toBeNull();
+  });
+
   it('handles singleton company settings', () => {
     expect(matchSnapshotTarget('PUT', '/api/settings/company')).toMatchObject({ id: null });
     expect(matchSnapshotTarget('POST', '/api/settings/company/onboarding')).toBeNull();
@@ -79,6 +87,14 @@ describe('delivery note snapshot', () => {
     const res = await captureBeforeSnapshot('PUT', `/api/delivery-orders/${ID}`);
     expect(models.deliveryOrder.findUnique).toHaveBeenCalledWith({ where: { id: ID }, include: { items: true } });
     expect(res?.snapshot).toEqual(before);
+  });
+});
+
+describe('fixed asset disposal cancel snapshot', () => {
+  it('keeps the disposal columns, since the cancel empties them', async () => {
+    const before = { id: ID, status: 'Disposed', disposalKind: 'LOST', disposalNotes: 'Hilang di gudang', buyerPartyId: null, proceedsAccountId: null };
+    models.fixedAsset.findUnique.mockResolvedValue(before);
+    expect((await captureBeforeSnapshot('POST', `/api/fixed-assets/${ID}/dispose/cancel`))?.snapshot).toEqual(before);
   });
 });
 

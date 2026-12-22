@@ -22,10 +22,10 @@ import { voidJournalInTx } from '../../utils/journalCancel';
 import type { JournalLineInput } from '../../utils/journalLineRules';
 import { assertPeriodOpen, businessDay } from '../../utils/periodGuard';
 import { FIXED_ASSET_NOT_ACTIVE } from '../fixedAssetDepreciationCancel';
-import { assertPostableAccount, DISPOSAL_PROCEEDS_RULE, DOCUMENT_RULE } from '../ledger/accountGuard';
+import { assertPostableAccount, assertPostableAccounts, DISPOSAL_PROCEEDS_RULE, DOCUMENT_RULE } from '../ledger/accountGuard';
 import { sourceKeys } from '../ledger/journalSource';
 import { postJournal } from '../ledger/postJournal';
-import { mappedAccount } from '../systemAccounts';
+import { assetDisposalGainLossAccount } from '../ledger/systemRoleAccounts';
 import { assetPosition, type AcquisitionSource } from './assetRegisterAsOf';
 import {
   DEPRECIATION_AMOUNT_INVALID, DEPRECIATION_MAY_BE_IN_OPENING, DEPRECIATION_PERIOD_CLOSED,
@@ -202,21 +202,17 @@ export async function planDisposal(tx: Tx, input: DisposalQuestion, { lock }: { 
   const bookValue = cost.minus(accumulated);
   const proceeds = new Decimal(input.proceeds).toDecimalPlaces(2);
   const proceedsAccountId = proceeds.isZero() ? null : input.proceedsAccountId ?? null;
-  if (proceedsAccountId) {
-    await assertPostableAccount(tx, proceedsAccountId, DISPOSAL_PROCEEDS_RULE);
-    // An asset account that lost its role mapping passes the rule; crediting and debiting it at once
-    // would leave the proceeds on it.
-    if (proceedsAccountId === asset.assetAccountId || proceedsAccountId === asset.accumulatedDepAccountId) {
-      throw new BusinessError('Akun hasil pelepasan tidak boleh akun aset atau akumulasi penyusutan aset ini sendiri.', DISPOSAL_INPUT_INVALID);
-    }
-  }
+  if (proceedsAccountId) await assertPostableAccount(tx, proceedsAccountId, DISPOSAL_PROCEEDS_RULE);
   const amounts = { cost, accumulated, proceeds, gainLoss: proceeds.minus(bookValue) };
   const lines = disposalLines(amounts, {
     asset: asset.assetAccountId,
     accumulated: asset.accumulatedDepAccountId,
     proceeds: proceedsAccountId,
-    gainLoss: (await mappedAccount(tx, 'ASSET_DISPOSAL_GAIN_LOSS')).id,
+    gainLoss: (await assetDisposalGainLossAccount(tx)).id,
   });
+  // postJournal checks every line again under its lock; here so that a preview refuses the same accounts.
+  const own = lines.flatMap((l) => (l.accountId && l.accountId !== proceedsAccountId ? [l.accountId] : []));
+  await assertPostableAccounts(tx, own, DOCUMENT_RULE);
   return { asset: { id: asset.id, assetNumber: asset.assetNumber, name: asset.name }, planned, neverCharged, bookValue, lines, ...amounts };
 }
 
