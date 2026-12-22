@@ -10,6 +10,7 @@ import {
   resolveMatchOverride,
   softVariancesOf,
   resolveLinkedLines,
+  type MatchableLine,
   unbilledQtyOf,
   type ReceiptLineForMatch,
 } from '../purchaseInvoiceMatch';
@@ -22,7 +23,7 @@ const stt = (over: Partial<ReceiptLineForMatch> = {}): ReceiptLineForMatch => ({
   isLegacyBackfill: false, ...over,
 });
 const receipts = (...rows: ReceiptLineForMatch[]) => new Map(rows.map((r) => [r.id, r]));
-const line = (over: Record<string, unknown> = {}) => ({ itemName: 'Gabah', quantity: 10_000, goodsReceiptItemId: 'gri-1', ...over });
+const line = (over: Partial<MatchableLine> = {}): MatchableLine => ({ itemName: 'Gabah', quantity: 10_000, goodsReceiptItemId: 'gri-1', ...over });
 
 const codeOf = (fn: () => unknown): string | undefined => {
   try {
