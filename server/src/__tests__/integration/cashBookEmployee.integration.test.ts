@@ -8,7 +8,9 @@
  * - the remaining is read per row date from active journals: back-dated returns and cancelled journals;
  * - the employee of an old posted row is set afterwards, then its return posts;
  * - a draft from before the role moved posts to the account the role has now;
- * - two drafts posted at the same time do not spend one advance twice (committed rows, removed after).
+ * - an advance that was returned is not cancelled before its return;
+ * - while a post is not committed, another post, an edit of the draft and a cancel of the advance wait
+ *   for it (committed rows, removed after).
  *
  * Everything else runs in a rollback transaction and ends with assertReportsAgree.
  */
@@ -29,8 +31,9 @@ vi.mock('../../services/telegramService', () => ({
 import cashBookDraftsRouter from '../../routes/cashBookDrafts';
 import journalsRouter from '../../routes/journals';
 import systemAccountsRouter from '../../routes/systemAccounts';
-import { createCashBookDraft } from '../../services/cashBookDraft';
+import { createCashBookDraft, NOT_EDITABLE, updateDraftRows } from '../../services/cashBookDraft';
 import { postCashBookDraft } from '../../services/cashBookDraftPost';
+import { assertCashBookAdvanceCancellable } from '../../services/cashBookEmployee';
 import { accountBalancesAsOf } from '../../services/ledger/ledgerQueries';
 import { systemAccounts } from '../../services/systemAccounts';
 import { voidJournalInTx } from '../../utils/journalCancel';
@@ -129,7 +132,7 @@ d('posting an advance row', () => {
       const { userId: employeeId } = await createCapUser(tx, []);
       const rows = [
         { date: day('03-10'), description: 'Beli ATK', keluar: 0.1 * JT, txnType: 'pengeluaran', accountId: w.accounts.expense.id },
-        given('03-10', 2 * JT),
+        given('03-10', 2 * JT, { confidence: 0.9 }),
         given('03-10', 3 * JT, { employeeId }),
       ];
       const draft = await createDraft(u, w.accounts.cash.id, rows);
@@ -160,6 +163,20 @@ d('posting an advance row', () => {
       const unlinked = await postRows(u, w, [returned('03-10', JT, { employeeId })]);
       expect(unlinked).toMatchObject({ status: 400, body: { code: 'CASH_BOOK_ADVANCE_EXCEEDED', failed: [{ error: expect.stringContaining(`Uang muka pengajuan ${request.number} diselesaikan lewat Pertanggungjawaban`) }] } });
       expect(await glOf(tx, w.registers.employeeAdvance.id)).toBe(5 * JT);
+    });
+  });
+
+  it('does not send a request that was paid without a settlement to its settlement', async () => {
+    await inWorld(async (tx, w) => {
+      const u = await poster(tx);
+      const { request, employeeId } = await paidAdvance(tx, w, { day: day('03-01'), amount: 3 * JT });
+      // As paid while its type did not require a settlement.
+      await tx.paymentRequest.update({ where: { id: request.id }, data: { settlementStatus: null } });
+      const linked = await postRows(u, w, [returned('03-10', 3 * JT, { paymentRequestId: request.id })]);
+      expect(linked.body).toMatchObject({ code: 'CASH_BOOK_USE_SETTLEMENT', failed: [{ error: expect.stringContaining(`${request.number} dibayar tanpa pertanggungjawaban`) }] });
+      const unlinked = await postRows(u, w, [returned('03-10', 3 * JT, { employeeId })]);
+      expect(unlinked.body.code).toBe('CASH_BOOK_ADVANCE_EXCEEDED');
+      expect(unlinked.body.failed[0].error).not.toContain('Pertanggungjawaban');
     });
   });
 
@@ -282,6 +299,27 @@ d('the employee of a posted row', () => {
   });
 });
 
+d('cancelling the journal of an advance', () => {
+  it('is refused once the advance was returned, until the return is cancelled', async () => {
+    await inWorld(async (tx, w) => {
+      const u = await poster(tx, 'doc.cancel');
+      const { userId: employeeId } = await createCapUser(tx, []);
+      const [advance] = await posted(u, w, [given('03-05', 2 * JT, { employeeId })]);
+      const [spare] = await posted(u, w, [given('03-20', JT, { employeeId })]);
+      const [back] = await posted(u, w, [returned('03-10', 2 * JT, { employeeId })]);
+
+      const refused = await cancelJournal(u, advance.journalEntryId);
+      expect(refused).toMatchObject({ status: 400, body: { code: 'CASH_BOOK_ADVANCE_EXCEEDED', error: expect.stringContaining('sudah dikembalikan oleh') } });
+      // The later advance was not returned, so it can go.
+      expect((await cancelJournal(u, spare.journalEntryId)).status).toBe(200);
+      expect((await cancelJournal(u, back.journalEntryId)).status).toBe(200);
+      expect((await cancelJournal(u, advance.journalEntryId)).status).toBe(200);
+      expect(await glOf(tx, w.registers.employeeAdvance.id)).toBe(0);
+      expect(await remainingOf(tx, employeeId, day('03-31'))).toBe(0);
+    });
+  });
+});
+
 d('GET /employees', () => {
   it('pages by name and lists inactive users', async () => {
     await inWorld(async (tx) => {
@@ -300,62 +338,98 @@ d('GET /employees', () => {
   });
 });
 
-d('two drafts at the same time', () => {
-  it('return one advance once', async () => {
-    const t = tag();
-    state.tx = prisma as unknown as Tx;
+/** A cash account, an employee and the fiscal year, committed for tests that need two connections; removed after `fn`. */
+async function committed(fn: (w: { employeeId: string; adminId: string; draftOf: (...rows: Row[]) => Promise<string> }) => Promise<void>) {
+  const t = tag();
+  state.tx = prisma as unknown as Tx;
+  systemAccounts.invalidateCache();
+  const cash = await prisma.account.create({ data: { name: `IT-E1 Kas ${t}`, accountNumber: `IT-E1-${t}`, accountType: 'ASSET', rootType: 'ASSET' } });
+  const employee = await prisma.user.create({ data: { username: `it-e1-${t}`, fullName: `IT-E1 ${t}`, email: `it-e1-${t}@test.invalid`, passwordHash: '-', role: 'Viewer', isActive: false } });
+  const admin = await prisma.user.findFirstOrThrow({ where: { role: 'Admin', isActive: true } });
+  const mapping = await prisma.systemAccountMapping.create({ data: { role: 'CASH', accountId: cash.id, sortOrder: 990 } });
+  const fy = await createFiscalYear(prisma as unknown as Tx, { year: Y });
+  try {
     systemAccounts.invalidateCache();
-    const cash = await prisma.account.create({ data: { name: `IT-E1 Kas ${t}`, accountNumber: `IT-E1-${t}`, accountType: 'ASSET', rootType: 'ASSET' } });
-    const employee = await prisma.user.create({ data: { username: `it-e1-${t}`, fullName: `IT-E1 ${t}`, email: `it-e1-${t}@test.invalid`, passwordHash: '-', role: 'Viewer', isActive: false } });
-    const admin = await prisma.user.findFirstOrThrow({ where: { role: 'Admin', isActive: true } });
-    const mapping = await prisma.systemAccountMapping.create({ data: { role: 'CASH', accountId: cash.id, sortOrder: 990 } });
-    const fy = await createFiscalYear(prisma as unknown as Tx, { year: Y });
-    let release = (): void => undefined;
-    try {
-      systemAccounts.invalidateCache();
-      const draftOf = (row: Row) => prisma.$transaction(async (tx) => (await createCashBookDraft(
-        tx, { entryDate: row.date, cashAccountId: cash.id, source: 'manual', rows: [row] }, { userId: admin.id, via: 'ui' },
-      )).draft.id);
-      const first = await draftOf(given('03-01', 2 * JT, { employeeId: employee.id }));
-      const a = await draftOf(returned('03-10', 1.5 * JT, { employeeId: employee.id }));
-      const b = await draftOf(returned('03-11', 1.5 * JT, { employeeId: employee.id }));
-      await postCashBookDraft(prisma, first, admin.id);
+    const draftOf = (...rows: Row[]) => prisma.$transaction(async (tx) => (await createCashBookDraft(
+      tx, { entryDate: rows[0].date, cashAccountId: cash.id, source: 'manual', rows }, { userId: admin.id, via: 'ui' },
+    )).draft.id);
+    await fn({ employeeId: employee.id, adminId: admin.id, draftOf });
+  } finally {
+    await prisma.cashBookDraft.deleteMany({ where: { cashAccountId: cash.id } });
+    // Voided first, so the shared advance account gets its stored balance back.
+    await prisma.$transaction(async (tx) => {
+      for (const j of await tx.journalEntry.findMany({ where: { fiscalYearId: fy.id }, include: { items: true } })) await voidJournalInTx(tx, j);
+    });
+    await prisma.accountingLedgerEntry.deleteMany({ where: { fiscalYearId: fy.id } });
+    await prisma.journalItem.deleteMany({ where: { journalEntry: { fiscalYearId: fy.id } } });
+    await prisma.journalEntry.deleteMany({ where: { fiscalYearId: fy.id } });
+    await prisma.fiscalYear.delete({ where: { id: fy.id } });
+    await prisma.systemAccountMapping.delete({ where: { id: mapping.id } });
+    await prisma.account.delete({ where: { id: cash.id } });
+    await prisma.user.delete({ where: { id: employee.id } });
+    state.tx = null;
+    systemAccounts.invalidateCache();
+  }
+}
 
-      // A holds its transaction open after posting; B starts then and must wait for the employee.
-      let reached = (): void => undefined;
-      const aPosted = new Promise<void>((r) => { reached = r; });
-      const mayCommit = new Promise<void>((r) => { release = r; });
-      const holding = {
-        $transaction: (fn: (tx: Tx) => Promise<unknown>, opts: object) => prisma.$transaction(async (tx) => {
-          const result = await fn(tx);
-          reached();
-          await mayCommit;
-          return result;
-        }, opts),
-      } as unknown as PrismaClient;
-      const postA = postCashBookDraft(holding, a, admin.id);
-      await Promise.race([aPosted, postA]);
-      const postB = postCashBookDraft(prisma, b, admin.id).catch((e) => e);
-      expect(await Promise.race([postB, new Promise((r) => { setTimeout(() => r('waiting'), 300); })])).toBe('waiting');
-      release();
-      expect(await postA).toMatchObject({ status: 'Posted', postedCount: 1 });
-      expect(await postB).toMatchObject({ code: 'CASH_BOOK_ADVANCE_EXCEEDED' });
-    } finally {
-      release();
-      await prisma.cashBookDraft.deleteMany({ where: { cashAccountId: cash.id } });
-      // Voided first, so the shared advance account gets its stored balance back.
-      await prisma.$transaction(async (tx) => {
-        for (const j of await tx.journalEntry.findMany({ where: { fiscalYearId: fy.id }, include: { items: true } })) await voidJournalInTx(tx, j);
-      });
-      await prisma.accountingLedgerEntry.deleteMany({ where: { fiscalYearId: fy.id } });
-      await prisma.journalItem.deleteMany({ where: { journalEntry: { fiscalYearId: fy.id } } });
-      await prisma.journalEntry.deleteMany({ where: { fiscalYearId: fy.id } });
-      await prisma.fiscalYear.delete({ where: { id: fy.id } });
-      await prisma.systemAccountMapping.delete({ where: { id: mapping.id } });
-      await prisma.account.delete({ where: { id: cash.id } });
-      await prisma.user.delete({ where: { id: employee.id } });
-      state.tx = null;
-      systemAccounts.invalidateCache();
-    }
+/** Posts a draft, keeps the transaction open, checks that `other` waits for it, then commits; returns the outcome of `other`. */
+async function whilePosting(draftId: string, adminId: string, other: () => Promise<unknown>): Promise<unknown> {
+  let release = (): void => undefined;
+  let reached = (): void => undefined;
+  const written = new Promise<void>((r) => { reached = r; });
+  const mayCommit = new Promise<void>((r) => { release = r; });
+  const holding = {
+    $transaction: (fn: (tx: Tx) => Promise<unknown>, opts: object) => prisma.$transaction(async (tx) => {
+      const result = await fn(tx);
+      reached();
+      await mayCommit;
+      return result;
+    }, opts),
+  } as unknown as PrismaClient;
+  const posting = postCashBookDraft(holding, draftId, adminId);
+  try {
+    await Promise.race([written, posting]);
+    const outcome = other().catch((e) => e);
+    expect(await Promise.race([outcome, new Promise((r) => { setTimeout(() => r('waiting'), 300); })])).toBe('waiting');
+    release();
+    expect(await posting).toMatchObject({ status: 'Posted' });
+    return await outcome;
+  } finally {
+    release();
+    await posting.catch(() => undefined);
+  }
+}
+
+d('at the same time as a post', () => {
+  it('another draft does not return the same advance', async () => {
+    await committed(async ({ employeeId, adminId, draftOf }) => {
+      const first = await draftOf(given('03-01', 2 * JT, { employeeId }));
+      const a = await draftOf(returned('03-10', 1.5 * JT, { employeeId }));
+      const b = await draftOf(returned('03-11', 1.5 * JT, { employeeId }));
+      await postCashBookDraft(prisma, first, adminId);
+      expect(await whilePosting(a, adminId, () => postCashBookDraft(prisma, b, adminId))).toMatchObject({ code: 'CASH_BOOK_ADVANCE_EXCEEDED' });
+    });
+  }, 60_000);
+
+  it('an edit of the draft waits, and does not change the posted row', async () => {
+    await committed(async ({ employeeId, adminId, draftOf }) => {
+      const id = await draftOf(given('03-01', 2 * JT, { employeeId }), returned('03-02', 2 * JT, { employeeId }));
+      const row = await prisma.cashBookDraftRow.findFirstOrThrow({ where: { draftId: id, txnType: 'uang_muka' } });
+      const edit = () => prisma.$transaction((tx) => updateDraftRows(tx, id, [{ id: row.id, employeeId: adminId, amount: JT }]));
+      expect(await whilePosting(id, adminId, edit)).toMatchObject({ message: NOT_EDITABLE });
+      const after = await prisma.cashBookDraftRow.findUniqueOrThrow({ where: { id: row.id } });
+      expect(after).toMatchObject({ employeeId, journalEntryId: expect.any(String) });
+      expect(Number(after.amount)).toBe(2 * JT);
+    });
+  }, 60_000);
+
+  it('a cancel of the advance waits for its return, and is refused', async () => {
+    await committed(async ({ employeeId, adminId, draftOf }) => {
+      const first = await postCashBookDraft(prisma, await draftOf(given('03-01', 2 * JT, { employeeId })), adminId);
+      const back = await draftOf(returned('03-10', 2 * JT, { employeeId }));
+      const journal = await prisma.journalEntry.findUniqueOrThrow({ where: { id: first.journals[0].journalEntryId } });
+      const cancel = () => prisma.$transaction((tx) => assertCashBookAdvanceCancellable(tx, journal));
+      expect(await whilePosting(back, adminId, cancel)).toMatchObject({ code: 'CASH_BOOK_ADVANCE_EXCEEDED' });
+    });
   }, 60_000);
 });

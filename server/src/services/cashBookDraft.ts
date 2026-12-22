@@ -27,6 +27,7 @@ import {
   parseMoney,
   roundMoney,
   MAX_DESCRIPTION,
+  REVIEW_THRESHOLD,
   type Direction,
   type LearnedMapEntry,
   type RawRowInput,
@@ -425,8 +426,12 @@ export async function createCashBookDraft(tx: Tx, input: CreateDraftInput, actor
   return { draft, rowCount: rows.length, needsReviewCount: rows.filter((r) => r.needsReview).length };
 }
 
-/** Lock-free guard: the draft must be editable; returns it. */
+/**
+ * The draft, which must be editable. Locks its row, like posting does, before anything of it is read:
+ * an edit waits for a post in progress and then sees which rows have a journal.
+ */
 async function loadEditable(tx: Tx, id: string) {
+  await tx.$executeRaw`SELECT id FROM cash_book_drafts WHERE id = ${id} FOR UPDATE`;
   const draft = await tx.cashBookDraft.findUnique({ where: { id } });
   if (!draft) throw new BusinessError('Draft buku kas tidak ditemukan.');
   if (!EDITABLE_STATUSES.includes(draft.status)) throw new BusinessError(NOT_EDITABLE);
@@ -520,7 +525,8 @@ export async function updateDraftRows(tx: Tx, id: string, patches: RowPatch[]) {
   const advanceProblem = await loadAdvanceProblem(tx, advanceAccountId);
   const employeeRefs = await loadEmployeeRefs(
     tx,
-    patches.map((p) => p.employeeId),
+    // The stored employee too: a patch that only clears the request keeps it.
+    patches.flatMap((p) => [p.employeeId, byId.get(p.id)?.employeeId]),
     patches.flatMap((p) => [p.paymentRequestId, byId.get(p.id)?.paymentRequestId]),
   );
   let employeeErrors = 0;
@@ -617,9 +623,10 @@ export async function updateDraftRows(tx: Tx, id: string, patches: RowPatch[]) {
       data.reason = mergeReasons([withoutEmployeeReason(row.reason), NO_EMPLOYEE_REASON]);
     } else if (row.reason?.includes(NO_EMPLOYEE_REASON)) {
       data.reason = withoutEmployeeReason(row.reason);
-      // The employee was the open question; a missing account or a possible duplicate stays one.
+      // The employee was one open question; a missing account, a possible duplicate or a type guessed
+      // with low confidence stays one.
       const duplicate = row.reason.includes(DUPLICATE_REASON) || (!!row.duplicateRef && !row.duplicateAckAt);
-      if (!accountTouched) data.needsReview = !row.accountId || duplicate;
+      if (!accountTouched) data.needsReview = !row.accountId || duplicate || Number(row.confidence) < REVIEW_THRESHOLD;
     }
     if (p.reviewed) {
       if (isAdvance && !employeeId) {

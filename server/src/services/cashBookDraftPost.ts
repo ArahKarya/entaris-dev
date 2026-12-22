@@ -278,6 +278,11 @@ function duplicateData(f: PostFailure, row: { duplicateRef: string | null; reaso
 async function recordPostErrors(db: PrismaClient, id: string, failed: PostFailure[]): Promise<void> {
   try {
     await db.$transaction(async (tx) => {
+      // The draft before its rows, the lock order of posting and editing.
+      await tx.cashBookDraft.updateMany({
+        where: { id, status: { in: [...EDITABLE_STATUSES] } },
+        data: { lastError: `Posting gagal: ${failed.slice(0, 3).map(fmt).join(' | ')}` },
+      });
       const rows = await tx.cashBookDraftRow.findMany({
         where: { draftId: id, idx: { in: failed.map((f) => f.idx) }, journalEntryId: null },
         select: { idx: true, duplicateRef: true, reason: true },
@@ -288,10 +293,6 @@ async function recordPostErrors(db: PrismaClient, id: string, failed: PostFailur
         if (!row) continue;
         await tx.cashBookDraftRow.updateMany({ where: { draftId: id, idx: f.idx, journalEntryId: null }, data: { error: f.error, ...duplicateData(f, row) } });
       }
-      await tx.cashBookDraft.updateMany({
-        where: { id, status: { in: [...EDITABLE_STATUSES] } },
-        data: { lastError: `Posting gagal: ${failed.slice(0, 3).map(fmt).join(' | ')}` },
-      });
     });
   } catch (err) {
     logger.warn({ err, draftId: id }, 'Gagal mencatat error posting draft buku kas');

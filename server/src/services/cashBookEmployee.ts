@@ -2,10 +2,11 @@
  * The employee of the Buku Kas advance rows (E8-R11, plan step 10 PR-10.E1). An uang_muka or
  * terima_kasbon row posts only with an employee (users.id; someone without an account gets an inactive
  * user), and a return may not exceed what that employee still owes from the cash book itself: advances
- * paid through a Payment Request are closed by their settlement, not here.
+ * paid through a Payment Request are closed by their settlement, not here. An advance that was already
+ * returned can be neither cancelled nor given to someone else.
  *
- * The remaining advance is read from the rows whose journal is still active, by journal date. Posting
- * and assigning take one advisory lock per employee before reading it, so two drafts posted at the same
+ * The remaining advance is read from the rows whose journal is still active, by journal date. Posting,
+ * assigning and cancelling take one advisory lock per employee before reading it, so two drafts posted at the same
  * time cannot both use it. Lock order: draft or row, fiscal year, employees by id, journal numbers and
  * accounts (postJournal).
  */
@@ -49,6 +50,7 @@ interface RequestRef {
   id: string;
   number: string;
   requesterId: string;
+  status: string;
   settlementStatus: string | null;
   type: { kind: string };
 }
@@ -66,7 +68,7 @@ export async function loadEmployeeRefs(db: Db, employeeIds: Iterable<unknown>, r
   const requests = wantedRequests.length
     ? await db.paymentRequest.findMany({
         where: { id: { in: wantedRequests } },
-        select: { id: true, number: true, requesterId: true, settlementStatus: true, type: { select: { kind: true } } },
+        select: { id: true, number: true, requesterId: true, status: true, settlementStatus: true, type: { select: { kind: true } } },
       })
     : [];
   const wantedEmployees = uniqueIds([...employeeIds, ...requests.map((r) => r.requesterId)]);
@@ -134,8 +136,8 @@ async function lockEmployees(tx: Tx, employeeIds: Iterable<string | null>): Prom
   }
 }
 
-/** The posted advance rows of each employee whose journal is active, as signed amounts on the journal's business day. */
-export async function loadAdvanceMovements(db: Db, employeeIds: Iterable<string | null>): Promise<Map<string, AdvanceMovement[]>> {
+/** The posted advance rows of each employee whose journal is active, as signed amounts on the journal's business day; without the row `exceptRowId`. */
+export async function loadAdvanceMovements(db: Db, employeeIds: Iterable<string | null>, exceptRowId = ''): Promise<Map<string, AdvanceMovement[]>> {
   const ids = uniqueIds(employeeIds);
   const movements = new Map<string, AdvanceMovement[]>(ids.map((id) => [id, []]));
   if (ids.length === 0) return movements;
@@ -144,6 +146,7 @@ export async function loadAdvanceMovements(db: Db, employeeIds: Iterable<string 
       FROM cash_book_draft_rows r
       JOIN journal_entries j ON j.id = r.journal_entry_id
      WHERE r.employee_id IN (${Prisma.join(ids)})
+       AND r.id <> ${exceptRowId}
        AND r.txn_type IN ('uang_muka', 'terima_kasbon')
        AND j.status <> 'Cancelled'`;
   for (const r of rows) movements.get(r.employee_id)?.push({ day: businessDayOf(r.date), amount: signedAdvance(r.txn_type, r.amount) });
@@ -194,13 +197,21 @@ export interface AdvanceFailure {
 
 const MAX_REQUESTS_NAMED = 3;
 
-function exceededMessage(name: string, row: AdvancePostRow, remaining: Decimal, open: readonly OpenAdvanceRequest[]): string {
+function exceededMessage(name: string, row: AdvancePostRow, remaining: Decimal, requests: readonly OpenAdvanceRequest[]): string {
+  // A request without a settlement status has no settlement to point at.
+  const open = requests.filter((r) => r.settlementStatus !== null);
   const base = `Pengembalian ${rupiah(new Decimal(row.amount))} melebihi sisa kasbon Buku Kas ${name} per ${row.day} (${rupiah(Decimal.max(remaining, 0))}).`;
   if (open.length === 0) return base;
   const named = open.slice(0, MAX_REQUESTS_NAMED).map((r) => r.number).join(', ');
   const more = open.length > MAX_REQUESTS_NAMED ? ` (+${open.length - MAX_REQUESTS_NAMED})` : '';
   return `${base} Uang muka pengajuan ${named}${more} diselesaikan lewat Pertanggungjawaban di Pengajuan Dana.`;
 }
+
+/** Why a return may not point at a request that is not settled. One paid without a settlement cannot open one until it is paid again. */
+const unsettledMessage = (request: RequestRef): string =>
+  request.status === 'PAID' && request.settlementStatus === null
+    ? `Pengajuan ${request.number} dibayar tanpa pertanggungjawaban, jadi pengembaliannya belum bisa dicatat. Wajibkan pertanggungjawaban di jenis pengajuannya, lalu batalkan dan ulangi pembayarannya.`
+    : `Pengajuan ${request.number} belum dipertanggungjawabkan. Catat sisa uangnya lewat Pertanggungjawaban di Pengajuan Dana, bukan di Buku Kas.`;
 
 /**
  * The advance rows of one post that may not post, with their codes. `rows` are those without another
@@ -232,11 +243,7 @@ export async function checkAdvanceRows(tx: Tx, rows: readonly AdvancePostRow[]):
   for (const row of returns) {
     const request = row.paymentRequestId ? refs.requests.get(row.paymentRequestId) : undefined;
     if (request && request.settlementStatus !== 'SETTLED') {
-      failures.push({
-        idx: row.idx,
-        error: `Pengajuan ${request.number} belum dipertanggungjawabkan. Catat sisa uangnya lewat Pertanggungjawaban di Pengajuan Dana, bukan di Buku Kas.`,
-        code: CASH_BOOK_USE_SETTLEMENT,
-      });
+      failures.push({ idx: row.idx, error: unsettledMessage(request), code: CASH_BOOK_USE_SETTLEMENT });
       continue;
     }
     const mine = movements.get(row.employeeId) ?? [];
@@ -252,6 +259,33 @@ export async function checkAdvanceRows(tx: Tx, rows: readonly AdvancePostRow[]):
 }
 
 // Employee of a posted row
+
+/**
+ * Refuses to take a posted advance away from its employee once it was returned: without the row, what
+ * they owe would drop below zero on the journal's day or later. The caller holds the employee lock.
+ */
+async function assertAdvanceNotReturned(tx: Tx, row: { id: string; employeeId: string }, day: string, employeeName: string): Promise<void> {
+  const others = (await loadAdvanceMovements(tx, [row.employeeId], row.id)).get(row.employeeId) ?? [];
+  if (!advanceRemainingOn(others, day).lt(0)) return;
+  throw new BusinessError(
+    `Kasbon ini sudah dikembalikan oleh ${employeeName}. Pindahkan atau batalkan pengembaliannya dulu.`,
+    CASH_BOOK_ADVANCE_EXCEEDED,
+  );
+}
+
+/**
+ * For the cancel of a journal: refuses it when it posted an advance that was already returned. Holds
+ * the row (its employee cannot change) and the employee lock until the transaction ends. Any other
+ * journal passes, and so does an advance without an employee, which counts for nobody.
+ */
+export async function assertCashBookAdvanceCancellable(tx: Tx, journal: { id: string; date: Date }): Promise<void> {
+  await tx.$executeRaw`SELECT id FROM cash_book_draft_rows WHERE journal_entry_id = ${journal.id} FOR UPDATE`;
+  const row = await tx.cashBookDraftRow.findFirst({ where: { journalEntryId: journal.id }, select: { id: true, txnType: true, employeeId: true } });
+  if (row?.txnType !== 'uang_muka' || !row.employeeId) return;
+  await lockEmployees(tx, [row.employeeId]);
+  const { employees } = await loadEmployeeRefs(tx, [row.employeeId], []);
+  await assertAdvanceNotReturned(tx, { id: row.id, employeeId: row.employeeId }, businessDayOf(journal.date), employees.get(row.employeeId) ?? row.employeeId);
+}
 
 export interface AssignedEmployee {
   id: string;
@@ -288,20 +322,15 @@ export async function assignCashBookRowEmployeeInTx(tx: Tx, rowId: string, emplo
   await lockEmployees(tx, [employeeId, row.employeeId]);
   const amount = new Decimal(row.amount.toString());
   const day = businessDayOf(journal.date);
-  // The employee whose balance goes down: the new one on a return, the previous one on an advance.
-  const lowered = row.txnType === 'terima_kasbon' ? employeeId : row.employeeId;
-  if (lowered) {
-    const remaining = advanceRemainingOn((await loadAdvanceMovements(tx, [lowered])).get(lowered) ?? [], day);
-    if (remaining.lt(amount) && row.txnType === 'terima_kasbon') {
-      const open = (await loadOpenRequests(tx, [lowered])).get(lowered) ?? [];
+  // The balance that goes down: the new employee's on a return, the previous one's on an advance.
+  if (row.txnType === 'terima_kasbon') {
+    const remaining = advanceRemainingOn((await loadAdvanceMovements(tx, [employeeId])).get(employeeId) ?? [], day);
+    if (remaining.lt(amount)) {
+      const open = (await loadOpenRequests(tx, [employeeId])).get(employeeId) ?? [];
       throw new BusinessError(exceededMessage(employeeName, { ...row, day, amount }, remaining, open), CASH_BOOK_ADVANCE_EXCEEDED);
     }
-    if (remaining.lt(amount)) {
-      throw new BusinessError(
-        `Kasbon ini sudah dikembalikan oleh ${refs.employees.get(lowered) ?? lowered}. Pindahkan atau batalkan pengembaliannya dulu.`,
-        CASH_BOOK_ADVANCE_EXCEEDED,
-      );
-    }
+  } else if (row.employeeId) {
+    await assertAdvanceNotReturned(tx, { id: row.id, employeeId: row.employeeId }, day, refs.employees.get(row.employeeId) ?? row.employeeId);
   }
   await tx.cashBookDraftRow.update({ where: { id: rowId }, data: { employeeId } });
   return { ...result, changed: true };

@@ -19,8 +19,7 @@ export const signedAdvance = (txnType: string, amount: Decimal.Value): Decimal =
 /**
  * What can still be returned (or taken away) on `day`: the lowest balance at the end of `day` or of any
  * later day. The balance of `day` alone is not enough: a back-dated return would take money that a
- * later return already gave back. Negative when the rows are already below zero (an advance cancelled
- * after its return).
+ * later return already gave back. Negative when the rows are already below zero.
  */
 export function advanceRemainingOn(movements: readonly AdvanceMovement[], day: string): Decimal {
   const sorted = [...movements].sort((a, b) => a.day.localeCompare(b.day));

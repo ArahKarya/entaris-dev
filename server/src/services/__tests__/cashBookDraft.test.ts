@@ -501,6 +501,27 @@ describe('employee of the advance rows (E8-R11)', () => {
     expect(draftRows(tx)[0]).toMatchObject({ employeeId: null, needsReview: true, reason: 'karyawan belum dipilih' });
   });
 
+  it('choosing the employee does not confirm a type guessed with low confidence', async () => {
+    const { tx, id } = await create([{ description: 'Catatan buram', keluar: 10, txnType: 'uang_muka', confidence: 0.3 }]);
+    const rowId = draftRows(tx)[0].id;
+    await updateDraftRows(tx, id, [{ id: rowId, employeeId: 'emp-budi' }]);
+    expect(draftRows(tx)[0]).toMatchObject({ employeeId: 'emp-budi', needsReview: true, reason: null });
+    await updateDraftRows(tx, id, [{ id: rowId, reviewed: true }]);
+    expect(draftRows(tx)[0].needsReview).toBe(false);
+  });
+
+  it('clearing the request keeps the employee, also on a row without a request', async () => {
+    const { tx, id } = await create([
+      { description: 'Kasbon', keluar: 10, txnType: 'uang_muka', confidence: 0.9, employeeId: 'emp-budi' },
+      { description: 'Kasbon', keluar: 20, txnType: 'uang_muka', confidence: 0.9, paymentRequestId: 'pd-sari' },
+    ]);
+    const patches = draftRows(tx).map((r: any) => ({ id: r.id, paymentRequestId: null }));
+    for (let i = 0; i < 2; i += 1) {
+      await updateDraftRows(tx, id, patches);
+      expect(draftRows(tx).map((r: any) => [r.employeeId, r.paymentRequestId])).toEqual([['emp-budi', null], ['emp-sari', null]]);
+    }
+  });
+
   it('follows the request, the row type and the confirmation', async () => {
     const { tx, id } = await create([{ description: 'Kasbon', keluar: 10, txnType: 'uang_muka', confidence: 0.9 }]);
     const rowId = draftRows(tx)[0].id;

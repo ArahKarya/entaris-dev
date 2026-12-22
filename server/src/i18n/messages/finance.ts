@@ -682,7 +682,7 @@ export const FINANCE_MESSAGES: MessageDictionary = {
   " Perbaiki pemetaannya di Akun Sistem.": " Correct its mapping in System Accounts.",
   " Material untuk membangun aset dikeluarkan ke akun beban, lalu dipindah ke aset dengan jurnal manual.": " Issue material for building an asset to an expense account, then move it to the asset with a manual journal.",
   "Akun {0} {1} harus sama dengan register Aset Tetap: tautkan jurnal ini ke asetnya, kalau tidak menjadi selisih register.": "Account {0} {1} must equal the Fixed Assets register: link this journal to its asset, otherwise it becomes a register difference.",
-  // employee advances (E8-R11): services/cashBookEmployee.ts, services/cashBookDraft.ts, routes/cashBookDrafts.ts
+  // employee advances (E8-R11): services/cashBookEmployee.ts, services/cashBookDraft.ts, routes/cashBookDrafts.ts, routes/journals.ts
   "Karyawan wajib dipilih.": "Choose an employee.",
   "Karyawan wajib dipilih untuk baris kasbon (uang_muka atau terima_kasbon).": "An employee is required on an advance line (uang_muka or terima_kasbon).",
   "Karyawan dan pengajuan hanya untuk baris kasbon (uang_muka atau terima_kasbon).": "An employee and a payment request go only on an advance line (uang_muka or terima_kasbon).",
@@ -692,6 +692,7 @@ export const FINANCE_MESSAGES: MessageDictionary = {
   "Pengajuan {0} milik {1}, bukan karyawan baris ini.": "Payment request {0} belongs to {1}, not to the employee on this line.",
   "karyawan lain": "another employee",
   "Pengajuan {0} belum dipertanggungjawabkan. Catat sisa uangnya lewat Pertanggungjawaban di Pengajuan Dana, bukan di Buku Kas.": "Payment request {0} is not settled yet. Record the remaining money through its settlement in Payment Requests, not in the cash book.",
+  "Pengajuan {0} dibayar tanpa pertanggungjawaban, jadi pengembaliannya belum bisa dicatat. Wajibkan pertanggungjawaban di jenis pengajuannya, lalu batalkan dan ulangi pembayarannya.": "Payment request {0} was paid without a settlement, so its return cannot be recorded yet. Require a settlement on its request type, then cancel the payment and pay it again.",
   "Pengembalian {0} melebihi sisa kasbon Buku Kas {1} per {2} ({3}).": "A return of {0} is more than the remaining cash book advance of {1} as of {2} ({3}).",
   "Pengembalian {0} melebihi sisa kasbon Buku Kas {1} per {2} ({3}). Uang muka pengajuan {4} diselesaikan lewat Pertanggungjawaban di Pengajuan Dana.": "A return of {0} is more than the remaining cash book advance of {1} as of {2} ({3}). The advance of payment request {4} is closed through its settlement in Payment Requests.",
   "Kasbon ini sudah dikembalikan oleh {0}. Pindahkan atau batalkan pengembaliannya dulu.": "This advance was already returned by {0}. Move or cancel the return first.",
