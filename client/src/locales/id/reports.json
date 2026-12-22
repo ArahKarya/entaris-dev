@@ -139,6 +139,7 @@
       "d31": "31-60 Hari",
       "d61": "61-90 Hari",
       "d91": ">90 Hari",
+      "unaged": "Penyesuaian & Selisih GL",
       "total": "Total"
     },
     "titleAr": "Umur Piutang",
@@ -152,10 +153,15 @@
       "d31": "31-60 Hari (Rp)",
       "d61": "61-90 Hari (Rp)",
       "d91": ">90 Hari (Rp)",
+      "opening": "Di antaranya Saldo Awal (Rp)",
+      "adjustments": "Penyesuaian Manual (Rp)",
+      "difference": "Selisih terhadap GL (Rp)",
       "total": "Total (Rp)"
     },
-    "empty": "Tidak ada saldo outstanding saat ini.",
+    "empty": "Tidak ada saldo terbuka per tanggal ini.",
     "criticalNotice": "Terdapat tagihan kritis yang menunggak lebih dari 90 hari. Mohon lakukan tindakan penagihan intensif.",
+    "differenceNotice": "Aging per {{date}} berbeda {{amount}} dari GL: dokumen tidak menjelaskan seluruh saldo pihak yang ditandai. Periksa jurnal manual atau saldo awalnya.",
+    "offsetDifferenceNotice": "Aging per {{date}} sama dengan GL secara total, tetapi {{count}} pihak yang ditandai memiliki selisih yang saling meniadakan: dokumen tidak menjelaskan saldo masing-masing pihak itu. Periksa jurnal manual atau saldo awalnya.",
     "summary": {
       "total": "Total Outstanding",
       "current": "Belum Jatuh Tempo",
@@ -164,7 +170,13 @@
     },
     "captionAr": "{{title}} per customer",
     "captionAp": "{{title}} per supplier",
-    "totalRow": "Total Kolektibilitas"
+    "rows": {
+      "agedTotal": "Total umur",
+      "opening": "Di antaranya saldo awal",
+      "adjustments": "Penyesuaian manual",
+      "difference": "Selisih terhadap GL",
+      "glTotal": "Total = saldo GL"
+    }
   },
   "balanceSheet": {
     "title": "Neraca (Balance Sheet)",
@@ -671,6 +683,7 @@
       "expand": "Buka {{label}}",
       "collapse": "Tutup {{label}}",
       "viewDetail": "Lihat rincian {{label}}",
+      "needsReview": "Perlu diperiksa",
       "emptyRows": "Tidak ada baris pada periode ini."
     },
     "chart": {

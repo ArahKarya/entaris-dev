@@ -19,6 +19,8 @@ export interface ReportRow {
   onSelect?: () => void;
   /** Accessible name of the drill-down button (default "Lihat rincian <label>"). */
   selectLabel?: string;
+  /** 'warning' marks the row for review: warning colours plus an icon with a text label (never colour alone). */
+  tone?: 'warning';
 }
 
 export interface AccountNode {
