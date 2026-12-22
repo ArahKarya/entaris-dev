@@ -7,8 +7,8 @@
 //   only (tax, Customer deposits and accruals are other liabilities).
 // - Ratios from the balance sheet (computeBalanceSheet): current assets and liabilities by the
 //   effective report group, equity with the profit to date.
-// - Profit figures without close journals, like the P/L and the balance sheet's current-year profit
-//   (open question #2: the default 3.4 close touches no P/L account, so this changes nothing today).
+// - Profit figures over every journal in the period, like the P/L report (PR-9.G2): open question #2
+//   keeps the close on 3.4 / 3.2, so a close journal touches no revenue or expense account.
 // - Top Customers by net revenue (open question #6): DPP = Σ line amount − potongan + biaya lain
 //   (the Σ netAmount of salesInvoiceMath.allocateInvoiceAdjustments, without PPN and PPh) of the
 //   invoices dated in the period, less the DPP of the sales returns dated in the period (their
@@ -17,7 +17,7 @@
 //   payable value of the invoice returns dated in the period. Document totals, one SQL GROUP BY.
 import { Prisma, type RootType } from '@prisma/client';
 import { systemAccounts } from '../systemAccounts';
-import { accountBalancesAsOf, accountMovements, type Day, type LedgerFilter, type Movement } from '../ledger/ledgerQueries';
+import { accountBalancesAsOf, accountMovements, type Day, type Movement } from '../ledger/ledgerQueries';
 import { inventoryAccountSet } from '../inventory/inventoryGlCheck';
 import { businessMonthRange, monthKeys } from '../../utils/businessDate';
 import { computeBalanceSheet, type BsGroupKey } from './balanceSheet';
@@ -31,8 +31,6 @@ export interface DashboardDays {
   startDay: Day;
   endDay: Day;
 }
-
-const PL_FILTER: Pick<LedgerFilter, 'excludeSourceTypes'> = { excludeSourceTypes: ['FY_CLOSE'] };
 
 interface PlAccount {
   id: string;
@@ -67,7 +65,7 @@ function profitOf(accounts: readonly PlAccount[], rows: ReadonlyMap<string, Move
 }
 
 const plMovements = (db: Tx, accounts: readonly PlAccount[], start: Day, end: Day) =>
-  accountMovements(db, { start, end }, { accountIds: accounts.map((a) => a.id), ...PL_FILTER });
+  accountMovements(db, { start, end }, { accountIds: accounts.map((a) => a.id) });
 
 export interface DashboardMetrics {
   /** Business day the balances are read at (the period's last day). */

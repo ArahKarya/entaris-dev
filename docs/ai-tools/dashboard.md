@@ -35,7 +35,7 @@ Toolset **dashboard** adalah ringkasan angka cepat yang sama dengan kartu dan gr
 
 - **Parameter periode**: `rpt_dashboard`, `rpt_dash_charts`, `rpt_dash_expense_breakdown`, `rpt_dash_cash_flow`, `rpt_dash_monthly_profit`, `rpt_dash_top_customers`, `rpt_dash_top_vendors` menerima `startDate`/`endDate` (`YYYY-MM-DD`, hari bisnis WIB; `endDate` inklusif sampai akhir hari itu). Nilai tidak valid menghasilkan HTTP 400, sama seperti toolset laporan. Grafik bulanan dan harian dikelompokkan per bulan/hari WIB.
 - **Saldo** `rpt_dashboard` dan `rpt_dash_financial_ratios` dihitung dari buku besar aktif per akhir hari (`endDate` / `date`), jadi bisa dipakai untuk posisi historis. `get_cash_position` masih memakai saldo akun tersimpan saat ini.
-- `rpt_dashboard`: akun dipilih menurut **peran Akun Sistem** (dicocokkan per id, bukan awalan nomor): kas = peran Kas; piutang = peran Piutang Usaha; hutang = peran Hutang Usaha **saja** (PPN Keluaran, uang muka Customer, hutang belum ditagih, dan liabilitas lain tidak termasuk); uang muka Supplier = peran Uang Muka Pembelian; nilai persediaan = akun persediaan item + peran Persediaan (himpunan yang sama dengan cek persediaan vs GL). Tidak ada batas bawah 0: kelebihan bayar membuat hutang negatif, persediaan negatif = anomali stok. Laba = pendapatan (kredit-debit) dikurangi beban (debit-kredit) pada periode, tanpa jurnal tutup buku.
+- `rpt_dashboard`: akun dipilih menurut **peran Akun Sistem** (dicocokkan per id, bukan awalan nomor): kas = peran Kas; piutang = peran Piutang Usaha; hutang = peran Hutang Usaha **saja** (PPN Keluaran, uang muka Customer, hutang belum ditagih, dan liabilitas lain tidak termasuk); uang muka Supplier = peran Uang Muka Pembelian; nilai persediaan = akun persediaan item + peran Persediaan (himpunan yang sama dengan cek persediaan vs GL). Tidak ada batas bawah 0: kelebihan bayar membuat hutang negatif, persediaan negatif = anomali stok. Laba = pendapatan (kredit-debit) dikurangi beban (debit-kredit) pada periode, sama dengan `rpt_profit_loss` untuk rentang itu.
 - `rpt_dash_charts`, `rpt_dash_monthly_profit`, `rpt_dash_expense_breakdown`: nilai bersih dari buku besar, tidak dipotong ke 0; bulan rugi dan akun beban bersaldo kredit tampil negatif.
 - `rpt_dash_top_customers`: DPP = jumlah baris Invoice − potongan + biaya lain (tanpa PPN/PPh) dari Invoice bertanggal di periode, dikurangi DPP retur penjualan bertanggal di periode. `rpt_dash_top_vendors`: grand total Invoice pembelian (PPN/PPh pembelian dilebur ke nilai baris) dikurangi nilai hutang retur pembelian atas Invoice, menurut tanggal masing-masing dokumen. Respons memuat `documents`, `returns`, dan `total` = selisihnya.
 - `rpt_dash_cash_flow` hanya menghitung Pembayaran berstatus Submitted: Receive = masuk, Pay = keluar. Tidak termasuk jurnal manual atau pengajuan pembayaran yang tidak lewat modul Pembayaran.
@@ -361,7 +361,7 @@ Toolset **dashboard** adalah ringkasan angka cepat yang sama dengan kartu dan gr
 
 ### rpt_dash_monthly_profit
 
-**Ringkasan:** Tren laba bulanan (pendapatan, beban, laba) dari buku besar aktif tanpa jurnal tutup buku; default 12 bulan terakhir, startDate/endDate opsional. Bulan rugi tampil negatif; pendapatan/beban bersih juga bisa negatif.
+**Ringkasan:** Tren laba bulanan (pendapatan, beban, laba) dari buku besar aktif, sama dengan Laba Rugi per bulan; default 12 bulan terakhir, startDate/endDate opsional. Bulan rugi tampil negatif; pendapatan/beban bersih juga bisa negatif.
 
 - **Risk / tier:** `read` / Auto
 - **Roles & izin:** Admin, Accountant, Viewer (modul `reports` / `view`)
@@ -651,7 +651,7 @@ Toolset **dashboard** adalah ringkasan angka cepat yang sama dengan kartu dan gr
 
 ### rpt_dashboard
 
-**Ringkasan:** Metrik ringkas dashboard dari buku besar aktif (bukan saldo akun tersimpan): saldo kas (akun peran Kas), piutang usaha (peran Piutang), hutang usaha (peran Hutang Usaha saja; PPN, uang muka Customer, dan liabilitas lain tidak termasuk), uang muka Supplier (peran Uang Muka Pembelian), nilai persediaan (akun persediaan item + peran Persediaan, sama dengan cek persediaan vs GL) per akhir hari endDate, dan laba bersih periode (pendapatan − beban, tanpa jurnal tutup buku). Default bulan berjalan; startDate/endDate opsional. Tidak ada pembulatan ke 0: saldo negatif tampil negatif.
+**Ringkasan:** Metrik ringkas dashboard dari buku besar aktif (bukan saldo akun tersimpan): saldo kas (akun peran Kas), piutang usaha (peran Piutang), hutang usaha (peran Hutang Usaha saja; PPN, uang muka Customer, dan liabilitas lain tidak termasuk), uang muka Supplier (peran Uang Muka Pembelian), nilai persediaan (akun persediaan item + peran Persediaan, sama dengan cek persediaan vs GL) per akhir hari endDate, dan laba bersih periode (pendapatan − beban, sama dengan Laba Rugi). Default bulan berjalan; startDate/endDate opsional. Tidak ada pembulatan ke 0: saldo negatif tampil negatif.
 
 - **Risk / tier:** `read` / Auto
 - **Roles & izin:** Admin, Accountant, Viewer (modul `reports` / `view`)
