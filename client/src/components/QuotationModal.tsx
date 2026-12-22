@@ -98,17 +98,6 @@ const QuotationModal: React.FC<Props> = ({ isOpen, onClose, editTarget, onCreate
     },
   });
 
-  // Default revenue accounts: 4.1 Penjualan (product), 4.2 Pendapatan Jasa (service)
-  const { data: accounts } = useQuery({
-    queryKey: ['coa-flat'],
-    queryFn: async () => {
-      const res = await api.get('/coa/flat');
-      return res.data.data ?? res.data;
-    },
-  });
-  const defaultProductAccountId = useMemo(() => accounts?.find((a: any) => a.accountNumber === '4.1')?.id ?? '', [accounts]);
-  const defaultServiceAccountId = useMemo(() => accounts?.find((a: any) => a.accountNumber === '4.2')?.id ?? '', [accounts]);
-
   // Hydrate form when editTarget changes
   useEffect(() => {
     if (!isOpen) return;
@@ -208,7 +197,6 @@ const QuotationModal: React.FC<Props> = ({ isOpen, onClose, editTarget, onCreate
         inventoryItemId: id,
         itemName: inv.name,
         unit: inv.unit || 'Kg',
-        accountId: next[idx].accountId || defaultProductAccountId,
       };
     } else {
       next[idx] = { ...next[idx], inventoryItemId: '', itemName: '' };
@@ -226,7 +214,7 @@ const QuotationModal: React.FC<Props> = ({ isOpen, onClose, editTarget, onCreate
         itemName: svc.name,
         unit: svc.unit || 'Jasa',
         rate: svc.defaultRate ? Number(svc.defaultRate) : next[idx].rate,
-        accountId: svc.accountId || defaultServiceAccountId,
+        accountId: svc.accountId || '',
       };
     } else {
       next[idx] = { ...next[idx], serviceItemId: '', itemName: '', accountId: '' };
@@ -241,7 +229,7 @@ const QuotationModal: React.FC<Props> = ({ isOpen, onClose, editTarget, onCreate
       itemType: newType,
       inventoryItemId: '',
       serviceItemId: '',
-      accountId: newType === 'service' ? defaultServiceAccountId : defaultProductAccountId,
+      accountId: '',
       itemName: '',
       unit: newType === 'service' ? 'Jasa' : 'Kg',
       rate: 0,
@@ -266,9 +254,6 @@ const QuotationModal: React.FC<Props> = ({ isOpen, onClose, editTarget, onCreate
     if (validItems.length === 0) { setError(t('quotationModal.errors.noItems')); return; }
     if (!partyId) { setError(t('quotationModal.errors.noCustomer')); return; }
     if (new Date(validUntil) < new Date(date)) { setError(t('quotationModal.errors.validUntilBeforeDate')); return; }
-    for (const it of validItems) {
-      if (!it.accountId) { setError(t('quotationModal.errors.missingRevenueAccount', { name: it.itemName })); return; }
-    }
     mutation.mutate({
       date,
       validUntil,
@@ -283,7 +268,9 @@ const QuotationModal: React.FC<Props> = ({ isOpen, onClose, editTarget, onCreate
         itemType: it.itemType,
         inventoryItemId: it.itemType === 'product' ? it.inventoryItemId || null : null,
         serviceItemId: it.itemType === 'service' ? it.serviceItemId || null : null,
-        accountId: it.accountId,
+        // Only a service brings its own account; the invoice maps the rest to the SALES /
+        // SERVICE_REVENUE roles (E4-R11).
+        accountId: it.accountId || null,
         itemName: it.itemName,
         quantity: it.quantity,
         unit: it.unit,

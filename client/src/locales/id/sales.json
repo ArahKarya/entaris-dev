@@ -1327,8 +1327,7 @@
       "saveFailed": "Gagal menyimpan penawaran.",
       "noItems": "Tambahkan minimal satu item.",
       "noCustomer": "Pilih customer.",
-      "validUntilBeforeDate": "Tanggal berlaku-sampai harus setelah tanggal penawaran.",
-      "missingRevenueAccount": "Item \"{{name}}\" belum punya akun pendapatan."
+      "validUntilBeforeDate": "Tanggal berlaku-sampai harus setelah tanggal penawaran."
     },
     "titleEdit": "Edit Penawaran {{number}}",
     "titleCreate": "Buat Penawaran Baru",
@@ -1800,7 +1799,6 @@
       "noItems": "Tambahkan minimal satu item.",
       "noCustomer": "Pilih customer.",
       "validUntilBeforeDate": "Tanggal berlaku-sampai harus setelah tanggal proforma.",
-      "missingRevenueAccount": "Item \"{{name}}\" belum punya akun pendapatan.",
       "requestedAboveTotal": "Jumlah tagihan tidak boleh melebihi total proforma."
     },
     "titleEdit": "Edit Proforma Invoice {{number}}",

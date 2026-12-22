@@ -1327,8 +1327,7 @@
       "saveFailed": "Could not save the quotation.",
       "noItems": "Add at least one item.",
       "noCustomer": "Select a customer.",
-      "validUntilBeforeDate": "The valid-until date must be after the quotation date.",
-      "missingRevenueAccount": "Item \"{{name}}\" has no revenue account."
+      "validUntilBeforeDate": "The valid-until date must be after the quotation date."
     },
     "titleEdit": "Edit quotation {{number}}",
     "titleCreate": "New quotation",
@@ -1800,7 +1799,6 @@
       "noItems": "Add at least one item.",
       "noCustomer": "Select a customer.",
       "validUntilBeforeDate": "The valid-until date must be after the proforma date.",
-      "missingRevenueAccount": "Item \"{{name}}\" has no revenue account.",
       "requestedAboveTotal": "The billed amount cannot exceed the proforma total."
     },
     "titleEdit": "Edit Proforma Invoice {{number}}",

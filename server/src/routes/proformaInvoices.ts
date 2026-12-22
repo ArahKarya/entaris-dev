@@ -304,7 +304,10 @@ router.get('/:id/convert-payload', async (req, res) => {
         itemType: it.itemType,
         inventoryItemId: it.inventoryItemId,
         serviceItemId: it.serviceItemId,
-        accountId: it.accountId,
+        // The stored account is never a user choice (no picker; older modals stored 4.1/4.2 by
+        // number), so the invoice resolves it: the service's account, else SERVICE_REVENUE or
+        // SALES, all checked by SALES_LINE_RULE (E4-R11).
+        accountId: null,
         itemName: it.itemName,
         quantity: Number(it.quantity),
         unit: it.unit,

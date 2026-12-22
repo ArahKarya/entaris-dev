@@ -10,8 +10,12 @@ import { cogsAccountFor } from './ledger/systemRoleAccounts';
 import { inventoryAccountFor } from './inventory/itemMasterGuard';
 import { logger } from '../lib/logger';
 import { assertDeliveryCoverageInTx, type DeliveryCoverage } from './deliveryOrderBilling';
+import { assertPostableAccount, SALES_LINE_RULE } from './ledger/accountGuard';
 
 type Tx = Prisma.TransactionClient;
+
+/** Error code: a line names a service item that does not exist. */
+export const SALES_LINE_SERVICE_NOT_FOUND = 'SALES_LINE_SERVICE_NOT_FOUND';
 
 // Mirrors the Zod-parsed body from CreateSalesInvoiceSchema. Kept inline to
 // avoid pulling Zod's inferred type into the service signature (the route
@@ -74,26 +78,13 @@ export async function submitSalesInvoiceInTx(
   const serviceRevenueAccount = await systemAccounts.getAccount('SERVICE_REVENUE');
   const cogsAccount = await cogsAccountFor(tx);
 
-  // Pre-fetch all referenced account/serviceItem rows in batch — avoids
-  // 2N findUnique calls inside the transaction.
-  const customAccountIds = [...new Set(
-    body.items.map((i) => i.accountId).filter((id): id is string => !!id),
-  )];
+  // Pre-fetch the referenced service items in one query.
   const serviceItemIds = [...new Set(
     body.items.map((i) => i.serviceItemId).filter((id): id is string => !!id),
   )];
-  const [customAccounts, serviceItemsBatch] = await Promise.all([
-    customAccountIds.length
-      ? tx.account.findMany({ where: { id: { in: customAccountIds } }, select: { id: true } })
-      : Promise.resolve([]),
-    serviceItemIds.length
-      ? tx.serviceItem.findMany({
-          where: { id: { in: serviceItemIds } },
-          select: { id: true, accountId: true },
-        })
-      : Promise.resolve([]),
-  ]);
-  const customAccountSet = new Set(customAccounts.map((a) => a.id));
+  const serviceItemsBatch = serviceItemIds.length
+    ? await tx.serviceItem.findMany({ where: { id: { in: serviceItemIds } }, select: { id: true, accountId: true, isActive: true } })
+    : [];
   const serviceItemMap = new Map(serviceItemsBatch.map((s) => [s.id, s]));
 
   const resolvedItems: Array<{
@@ -106,19 +97,25 @@ export async function submitSalesInvoiceInTx(
     sourceMovementId: string | null;  // batch picker
   }> = [];
 
-  for (const item of body.items) {
+  for (const [index, item] of body.items.entries()) {
     const itemAmount = new Decimal(item.quantity)
       .mul(new Decimal(item.rate))
       .mul(new Decimal(1).minus(new Decimal(item.discount ?? 0).div(100)))
       .toDecimalPlaces(2, Decimal.ROUND_HALF_UP)
       .toNumber();
 
+    // An unknown account or service is refused, never replaced by Penjualan (E4-R11); every line
+    // account passes SALES_LINE_RULE below. The service is looked up even when the line also
+    // carries an account (the invoice modal sends both), so a missing or deleted (soft-deleted,
+    // isActive=false) service is a coded 400.
     let lineAccountId = salesAccount.id;
-    if (item.accountId && customAccountSet.has(item.accountId)) {
-      lineAccountId = item.accountId;
-    } else if (item.serviceItemId) {
+    if (item.serviceItemId) {
       const svc = serviceItemMap.get(item.serviceItemId);
-      if (svc) lineAccountId = svc.accountId;
+      if (!svc) throw new BusinessError(`Baris ${index + 1} (${item.itemName}): layanan tidak ditemukan.`, SALES_LINE_SERVICE_NOT_FOUND);
+      if (!svc.isActive) throw new BusinessError(`Baris ${index + 1} (${item.itemName}): layanan sudah tidak aktif.`, SALES_LINE_SERVICE_NOT_FOUND);
+      lineAccountId = item.accountId || svc.accountId;
+    } else if (item.accountId) {
+      lineAccountId = item.accountId;
     } else if (item.itemType === 'service') {
       lineAccountId = serviceRevenueAccount.id;
     }
@@ -142,6 +139,25 @@ export async function submitSalesInvoiceInTx(
       sourceMovementId: item.sourceMovementId || null,
     });
   }
+
+  // Revenue per account; potongan/biayaLain go to the largest one (SALES when no line amount is
+  // positive), chosen here so that account is checked with the lines before anything is written.
+  const revenueByAccount = new Map<string, Decimal>();
+  for (const ri of resolvedItems) {
+    const prev = revenueByAccount.get(ri.accountId) ?? new Decimal(0);
+    revenueByAccount.set(ri.accountId, prev.plus(new Decimal(ri.amount)));
+  }
+  const adjustmentAmount = new Decimal(body.biayaLain ?? 0).minus(new Decimal(body.potongan ?? 0));
+  let adjustmentAccountId: string | null = null;
+  if (!adjustmentAmount.isZero()) {
+    adjustmentAccountId = salesAccount.id;
+    let maxAmount = new Decimal(0);
+    for (const [accId, amt] of revenueByAccount) {
+      if (amt.greaterThan(maxAmount)) { maxAmount = amt; adjustmentAccountId = accId; }
+    }
+  }
+
+  await assertSalesLineAccountsInTx(tx, resolvedItems, adjustmentAccountId);
 
   // Goods leave only via Surat Jalan: every line with inventoryItemId must link to a submitted
   // deliveryOrderItemId (no double stock-out). Service / free-account lines need no link.
@@ -244,22 +260,10 @@ export async function submitSalesInvoiceInTx(
     include: { customer: true, items: true },
   });
 
-  // Build multi-account revenue JE.
-  const revenueByAccount = new Map<string, Decimal>();
-  for (const ri of resolvedItems) {
-    const prev = revenueByAccount.get(ri.accountId) ?? new Decimal(0);
-    revenueByAccount.set(ri.accountId, prev.plus(new Decimal(ri.amount)));
-  }
-  // potongan/biayaLain → allocate to the largest revenue account so JE balances.
-  const adjustmentAmount = new Decimal(body.biayaLain ?? 0).minus(new Decimal(body.potongan ?? 0));
-  if (!adjustmentAmount.isZero()) {
-    let primaryAccountId = salesAccount.id;
-    let maxAmount = new Decimal(0);
-    for (const [accId, amt] of revenueByAccount) {
-      if (amt.greaterThan(maxAmount)) { maxAmount = amt; primaryAccountId = accId; }
-    }
-    const prev = revenueByAccount.get(primaryAccountId) ?? new Decimal(0);
-    revenueByAccount.set(primaryAccountId, prev.plus(adjustmentAmount));
+  // Build multi-account revenue JE; potongan/biayaLain go to the account chosen above so it balances.
+  if (adjustmentAccountId) {
+    const prev = revenueByAccount.get(adjustmentAccountId) ?? new Decimal(0);
+    revenueByAccount.set(adjustmentAccountId, prev.plus(adjustmentAmount));
   }
 
   const creditJournalItems: Array<{ accountId: string; debit: number; credit: number; description: string }> = [];
@@ -441,4 +445,31 @@ export async function submitSalesInvoiceInTx(
   }
 
   return invoice;
+}
+
+/**
+ * Every revenue account the lines credit passes SALES_LINE_RULE (E4-R11), a service item's account
+ * included: it was checked when the service was saved, but may have been deactivated or regrouped
+ * since. The potongan/biayaLain account is checked too when no line uses it (SALES, when no line
+ * amount is positive). Read without a row lock (accounts are locked last, plan step 8 §2.2). The
+ * message names the first line that uses the refused account.
+ */
+async function assertSalesLineAccountsInTx(
+  tx: Tx,
+  lines: ReadonlyArray<{ accountId: string; itemName: string }>,
+  adjustmentAccountId: string | null,
+): Promise<void> {
+  const checked = new Set<string>();
+  const targets = lines.map((line, index) => ({ accountId: line.accountId, label: `Baris ${index + 1} (${line.itemName})` }));
+  if (adjustmentAccountId) targets.push({ accountId: adjustmentAccountId, label: 'Potongan/biaya lain' });
+  for (const target of targets) {
+    if (checked.has(target.accountId)) continue;
+    checked.add(target.accountId);
+    try {
+      await assertPostableAccount(tx, target.accountId, SALES_LINE_RULE);
+    } catch (error) {
+      if (!(error instanceof BusinessError)) throw error;
+      throw new BusinessError(`${target.label}: ${error.message}`, error.code, error.status);
+    }
+  }
 }

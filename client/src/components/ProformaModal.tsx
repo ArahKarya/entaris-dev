@@ -111,17 +111,6 @@ const ProformaModal: React.FC<Props> = ({ isOpen, onClose, editTarget, onCreated
     },
   });
 
-  // Default revenue accounts: 4.1 Penjualan (product), 4.2 Pendapatan Jasa (service)
-  const { data: accounts } = useQuery({
-    queryKey: ['coa-flat'],
-    queryFn: async () => {
-      const res = await api.get('/coa/flat');
-      return res.data.data ?? res.data;
-    },
-  });
-  const defaultProductAccountId = useMemo(() => accounts?.find((a: ApiRow) => a.accountNumber === '4.1')?.id ?? '', [accounts]);
-  const defaultServiceAccountId = useMemo(() => accounts?.find((a: ApiRow) => a.accountNumber === '4.2')?.id ?? '', [accounts]);
-
   // Hydrate form when editTarget changes
   useEffect(() => {
     if (!isOpen) return;
@@ -246,7 +235,6 @@ const ProformaModal: React.FC<Props> = ({ isOpen, onClose, editTarget, onCreated
         inventoryItemId: id,
         itemName: inv.name,
         unit: inv.unit || 'Kg',
-        accountId: next[idx].accountId || defaultProductAccountId,
       };
     } else {
       next[idx] = { ...next[idx], inventoryItemId: '', itemName: '' };
@@ -264,7 +252,7 @@ const ProformaModal: React.FC<Props> = ({ isOpen, onClose, editTarget, onCreated
         itemName: svc.name,
         unit: svc.unit || 'Jasa',
         rate: svc.defaultRate ? Number(svc.defaultRate) : next[idx].rate,
-        accountId: svc.accountId || defaultServiceAccountId,
+        accountId: svc.accountId || '',
       };
     } else {
       next[idx] = { ...next[idx], serviceItemId: '', itemName: '', accountId: '' };
@@ -279,7 +267,7 @@ const ProformaModal: React.FC<Props> = ({ isOpen, onClose, editTarget, onCreated
       itemType: newType,
       inventoryItemId: '',
       serviceItemId: '',
-      accountId: newType === 'service' ? defaultServiceAccountId : defaultProductAccountId,
+      accountId: '',
       itemName: '',
       unit: newType === 'service' ? 'Jasa' : 'Kg',
       rate: 0,
@@ -305,14 +293,6 @@ const ProformaModal: React.FC<Props> = ({ isOpen, onClose, editTarget, onCreated
     if (!partyId) { setError(t('proformaModal.errors.noCustomer')); return; }
     if (new Date(validUntil) < new Date(date)) { setError(t('proformaModal.errors.validUntilBeforeDate')); return; }
     if (requestedAmount > grandTotal) { setError(t('proformaModal.errors.requestedAboveTotal')); return; }
-    // Item dari Sales Order / prefill tidak membawa akun pendapatan: pakai default (4.1 barang, 4.2 jasa).
-    const resolved = validItems.map((it) => ({
-      ...it,
-      accountId: it.accountId || (it.itemType === 'service' ? defaultServiceAccountId : defaultProductAccountId),
-    }));
-    for (const it of resolved) {
-      if (!it.accountId) { setError(t('proformaModal.errors.missingRevenueAccount', { name: it.itemName })); return; }
-    }
     mutation.mutate({
       date,
       validUntil,
@@ -327,11 +307,13 @@ const ProformaModal: React.FC<Props> = ({ isOpen, onClose, editTarget, onCreated
       biayaLain,
       labelPotongan: labelPotongan || null,
       labelBiaya: labelBiaya || null,
-      items: resolved.map((it) => ({
+      items: validItems.map((it) => ({
         itemType: it.itemType,
         inventoryItemId: it.itemType === 'product' ? it.inventoryItemId || null : null,
         serviceItemId: it.itemType === 'service' ? it.serviceItemId || null : null,
-        accountId: it.accountId,
+        // Only a service brings its own account; the invoice maps the rest to the SALES /
+        // SERVICE_REVENUE roles (E4-R11).
+        accountId: it.accountId || null,
         itemName: it.itemName,
         quantity: it.quantity,
         unit: it.unit,

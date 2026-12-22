@@ -494,7 +494,6 @@ export const FINANCE_MESSAGES: MessageDictionary = {
   "Data akun {0} berubah saat impor berjalan; baris ini dilewati. Unggah ulang file.": "Account {0} changed while the import was running; this row was skipped. Upload the file again.",
   // item account (E2-R6): services/inventory/itemAccount.ts
   "Akun persediaan item": "Item inventory account",
-  "Akun pendapatan layanan": "Service revenue account",
   "Akun persediaan item tidak dapat diganti selama item masih memiliki stok (termasuk stok negatif). Kosongkan stok di semua gudang terlebih dahulu.": "The item's inventory account cannot be changed while the item still has stock (negative stock included). Empty the stock in every warehouse first.",
   // item master (E3-R5): services/inventory/itemMasterGuard.ts, routes/inventory/items.ts, routes/warehouses.ts, routes/import/inventory.ts
   "Akun persediaan item tidak dapat diganti selama item masih ada di Surat Jalan yang belum ditagih. Buat Invoice dari Surat Jalan itu atau batalkan dulu.": "The item's inventory account cannot be changed while the item is on a delivery order that has not been invoiced. Create the Invoice from that delivery order or cancel it first.",
