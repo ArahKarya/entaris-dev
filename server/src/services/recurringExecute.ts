@@ -15,7 +15,7 @@
 // template lock, and by the partial unique index journal_entries_recurring_source_key_key).
 // Cancelling that journal frees its due day again.
 
-import type { Prisma, RecurringTemplate } from '@prisma/client';
+import { JournalSourceType, type Prisma, type RecurringTemplate } from '@prisma/client';
 import { prisma } from '../lib/prisma';
 import { logger } from '../lib/logger';
 import { BusinessError } from '../utils/errors';
@@ -85,7 +85,7 @@ export async function executeJournalTemplateInTx(
 export async function lastPostedDueDay(tx: Tx, templateId: string): Promise<string | null> {
   const prefix = recurringKeyPrefix(templateId);
   const last = await tx.journalEntry.findFirst({
-    where: { sourceType: 'RECURRING', sourceKey: { startsWith: prefix }, status: { not: 'Cancelled' } },
+    where: { sourceType: JournalSourceType.RECURRING, sourceKey: { startsWith: prefix }, status: { not: 'Cancelled' } },
     orderBy: { sourceKey: 'desc' },
     select: { sourceKey: true },
   });
