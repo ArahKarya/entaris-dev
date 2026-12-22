@@ -108,13 +108,17 @@ const WIDGET_LABELS: Readonly<Record<(typeof AGING_BUCKETS)[number], string>> = 
   current: 'Belum JT', d1to30: '1-30 hari', d31to60: '31-60 hari', d61to90: '61-90 hari', over90: '>90 hari',
 };
 
+const partiesWithDifference = (r: AgingReport): number => r.parties.filter((p) => !p.difference.isZero()).length;
+
 /**
  * GET /dashboard/aging-summary body: five age buckets per side, plus a sixth for adjustments and the
- * GL difference when either side has one, so the buckets add up to the totals, which are the GL.
+ * GL difference when either side has one (or a party has a difference that others offset), so the
+ * buckets add up to the totals, which are the GL. differenceReceivable / differencePayable and
+ * partiesWithDifference* carry the GL difference alone, for the needs-review flag.
  */
 export function agingWidgetView(ar: AgingReport, ap: AgingReport, lang: Language | null) {
   const unaged = (r: AgingReport) => r.totals.adjustments.add(r.totals.difference);
-  const withUnaged = !unaged(ar).isZero() || !unaged(ap).isZero();
+  const withUnaged = [ar, ap].some((r) => !unaged(r).isZero() || partiesWithDifference(r) > 0);
   const buckets = (r: AgingReport) => [
     ...AGING_BUCKETS.map((k) => ({ label: WIDGET_LABELS[k], amount: r.totals.buckets[k].toNumber() })),
     ...(withUnaged ? [{ label: UNAGED_LABEL, amount: unaged(r).toNumber() }] : []),
@@ -125,6 +129,12 @@ export function agingWidgetView(ar: AgingReport, ap: AgingReport, lang: Language
     payable: buckets(ap),
     totalReceivable: ar.totals.gl.toNumber(),
     totalPayable: ap.totals.gl.toNumber(),
+    // The GL difference alone (manual adjustments are booked, not a gap): the net per side, and how many
+    // parties have one, since party differences of opposite sign can net to 0.
+    differenceReceivable: ar.totals.difference.toNumber(),
+    differencePayable: ap.totals.difference.toNumber(),
+    partiesWithDifferenceReceivable: partiesWithDifference(ar),
+    partiesWithDifferencePayable: partiesWithDifference(ap),
   };
 }
 

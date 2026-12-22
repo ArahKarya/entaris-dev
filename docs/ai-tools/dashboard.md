@@ -128,7 +128,7 @@ Toolset **dashboard** adalah ringkasan angka cepat yang sama dengan kartu dan gr
 
 ### rpt_dash_aging_summary
 
-**Ringkasan:** Ringkasan umur piutang dan hutang per akhir tanggal asOf (default hari ini) dari rekonstruksi yang sama dengan rpt_aging: 5 ember (Belum JT, 1-30, 31-60, 61-90, >90 hari; umur = hari kalender menurut tanggal WIB sejak jatuh tempo, atau sejak tanggal Invoice bila tanpa jatuh tempo) dari Invoice bersisa dan saldo awal pihak, plus ember ke-6 "Penyesuaian & selisih GL" bila ada penyesuaian manual atau selisih terhadap GL. totalReceivable/totalPayable = saldo GL akun Piutang/Hutang (= jumlah ember).
+**Ringkasan:** Ringkasan umur piutang dan hutang per akhir tanggal asOf (default hari ini) dari rekonstruksi yang sama dengan rpt_aging: 5 ember (Belum JT, 1-30, 31-60, 61-90, >90 hari; umur = hari kalender menurut tanggal WIB sejak jatuh tempo, atau sejak tanggal Invoice bila tanpa jatuh tempo) dari Invoice bersisa dan saldo awal pihak, plus ember ke-6 "Penyesuaian & selisih GL" bila ada penyesuaian manual atau selisih terhadap GL (juga bila selisih antarpihak saling meniadakan). totalReceivable/totalPayable = saldo GL akun Piutang/Hutang (= jumlah ember). differenceReceivable/differencePayable = selisih GL saja (neto, tanpa penyesuaian manual); partiesWithDifferenceReceivable/partiesWithDifferencePayable = jumlah pihak yang selisihnya bukan 0 (perlu diperiksa walau netonya 0).
 
 - **Risk / tier:** `read` / Auto
 - **Roles & izin:** Admin, Accountant, Viewer (modul `reports` / `view`)
@@ -158,11 +158,11 @@ Toolset **dashboard** adalah ringkasan angka cepat yang sama dengan kartu dan gr
 {
   "ok": true,
   "kind": "read",
-  "data": "<{asOf, receivable[{label,amount}], payable[{label,amount}], totalReceivable, totalPayable}>"
+  "data": "<{asOf, receivable[{label,amount}], payable[{label,amount}], totalReceivable, totalPayable,>"
 }
 ```
 
-**Isi hasil:** {asOf, receivable[{label,amount}], payable[{label,amount}], totalReceivable, totalPayable}.
+**Isi hasil:** {asOf, receivable[{label,amount}], payable[{label,amount}], totalReceivable, totalPayable, differenceReceivable, differencePayable, partiesWithDifferenceReceivable, partiesWithDifferencePayable}.
 
 **Error umum**
 

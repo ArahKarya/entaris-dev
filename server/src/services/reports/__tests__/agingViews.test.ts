@@ -72,6 +72,31 @@ describe('aging widget view', () => {
   it('has five buckets when nothing is unaged', () => {
     expect(agingWidgetView(ar, ar, null).receivable).toHaveLength(5);
   });
+
+  it('carries the GL difference per side apart from the sixth bucket, so an adjustment alone is no difference', () => {
+    expect([agingWidgetView(ar, ap, null).differenceReceivable, agingWidgetView(ar, ap, null).differencePayable]).toEqual([0, 50]);
+    const adjusted = report({
+      documents: [doc('a', 'p1', 1000, '2411-10-15')],
+      adjustments: new Map([['p1', D(200)]]),
+      gl: new Map<string | null, Prisma.Decimal>([['p1', D(1200)]]),
+    });
+    const v = agingWidgetView(adjusted, ar, null);
+    expect(v.receivable[5].amount).toBe(200);
+    expect([v.differenceReceivable, v.differencePayable, v.partiesWithDifferenceReceivable, v.partiesWithDifferencePayable]).toEqual([0, 0, 0, 0]);
+    expect(agingWidgetView(ar, ap, null).partiesWithDifferencePayable).toBe(1);
+  });
+
+  it('keeps the sixth bucket and counts the parties when party differences offset to 0', () => {
+    // p1's invoice is open but its AR was cleared without a party: -1000 on p1, +1000 without a party.
+    const offset = report({
+      documents: [doc('a', 'p1', 1000, '2411-10-15')],
+      gl: new Map<string | null, Prisma.Decimal>([['p1', D(0)], [null, D(1000)]]),
+    });
+    const v = agingWidgetView(offset, ar, null);
+    expect(v.receivable).toHaveLength(6);
+    expect(v.receivable[5].amount).toBe(0);
+    expect([v.differenceReceivable, v.partiesWithDifferenceReceivable, v.totalReceivable]).toEqual([0, 2, 1000]);
+  });
 });
 
 describe('due lists, schedules and the party book', () => {
