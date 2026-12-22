@@ -7,7 +7,7 @@
 // repeat), the row goes back to unposted and the asset figures are restored. The schedule stays a
 // sequence: an older row cannot be un-posted while a later one is posted.
 //
-// Order is periodDate until the schedule gets its own sequence column (E8-R2).
+// Order is the schedule's seq, not periodDate: old schedules can hold two rows of the same month (E8-R2).
 
 import type { Prisma } from '@prisma/client';
 import { BusinessError } from '../utils/errors';
@@ -82,8 +82,8 @@ export async function cancelDepreciationEntryInTx(
   }
 
   const later = await tx.depreciationEntry.findFirst({
-    where: { fixedAssetId: asset.id, isPosted: true, periodDate: { gt: entry.periodDate } },
-    orderBy: { periodDate: 'desc' },
+    where: { fixedAssetId: asset.id, isPosted: true, seq: { gt: entry.seq } },
+    orderBy: { seq: 'desc' },
     select: { periodDate: true },
   });
   if (later) {

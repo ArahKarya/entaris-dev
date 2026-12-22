@@ -95,7 +95,7 @@ async function makeAsset(tx: Tx, fiscalYearId: string, periodDays: string[]) {
       createdBy: userId,
       // Schedule rows as the API writes them: the 1st of each month at UTC midnight.
       depreciationEntries: {
-        create: periodDays.map((day) => ({ periodDate: new Date(`${day}T00:00:00.000Z`), amount: 100_000 })),
+        create: periodDays.map((day, i) => ({ seq: i + 1, periodDate: new Date(`${day}T00:00:00.000Z`), amount: 100_000 })),
       },
     },
   });

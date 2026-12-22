@@ -78,6 +78,10 @@ export const FINANCE_MESSAGES: MessageDictionary = {
   "Jurnal penyusutan periode ini tidak ditemukan atau sudah dibatalkan di luar modul Aset Tetap, jadi posting tidak bisa dibatalkan di sini. Koreksi dengan jurnal manual.": "The depreciation journal for this period was not found or was already cancelled outside the Fixed Assets module, so the posting cannot be cancelled here. Correct it with a manual journal.",
   "Posting penyusutan dibatalkan.": "Depreciation posting cancelled.",
   "Gagal membatalkan posting penyusutan.": "Failed to cancel the depreciation posting.",
+  // fixed assets (E8-R1..R4)
+  "Tanggal akuisisi tidak valid.": "Acquisition date is not a valid date.",
+  "Nilai sisa tidak boleh melebihi harga perolehan.": "Salvage value cannot exceed the acquisition cost.",
+  "Aset ke-{0} ({1}): {2}": "Asset {0} ({1}): {2}",
   "File wajib diunggah.": "A file must be uploaded.",
   "Kolom \"accountNumber\" wajib diisi.": "Column \"accountNumber\" is required.",
   "Kolom \"name\" wajib diisi.": "Column \"name\" is required.",

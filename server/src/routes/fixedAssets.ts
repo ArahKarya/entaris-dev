@@ -8,7 +8,7 @@ import { validateBody } from '../utils/validate';
 import { BusinessError, handleRouteError } from '../utils/errors';
 import { CancelReasonSchema } from '../utils/schemas';
 import { cancelTrail, STALE_STATUS } from '../utils/cancelClaim';
-import { assertPeriodOpen, assertPeriodsOpen, FISCAL_YEAR_MISSING } from '../utils/periodGuard';
+import { assertPeriodOpen, assertPeriodsOpen, fiscalYearOn, fiscalYearRange, FISCAL_YEAR_MISSING } from '../utils/periodGuard';
 import Decimal from 'decimal.js';
 import { sumMoney } from '../utils/moneySum';
 import { parseListPaging, parseSort } from '../utils/listQuery';
@@ -26,6 +26,7 @@ import {
   resolveGaAssetLink,
 } from '../services/fixedAssetGaLink';
 import { cancelDepreciationEntryInTx } from '../services/fixedAssetDepreciationCancel';
+import { acquisitionDayOf, createFixedAssetInTx } from '../services/assets/fixedAssetCreate';
 
 const router = Router();
 
@@ -175,7 +176,7 @@ router.get('/:id', async (req, res) => {
         assetAccount: { select: { id: true, accountNumber: true, name: true } },
         depreciationAccount: { select: { id: true, accountNumber: true, name: true } },
         accumulatedDepAccount: { select: { id: true, accountNumber: true, name: true } },
-        depreciationEntries: { orderBy: { periodDate: 'asc' } },
+        depreciationEntries: { orderBy: { seq: 'asc' } },
         user: { select: { fullName: true } },
         ...GA_ASSET_LINK_INCLUDE,
       },
@@ -192,77 +193,36 @@ router.post('/', async (req: AuthRequest, res) => {
   const body = validateBody(CreateFixedAssetSchema, req.body, res);
   if (!body) return;
   try {
-    const {
-      name, category, description, acquisitionDate, acquisitionCost,
-      usefulLifeMonths, salvageValue, depreciationMethod,
-      assetAccountId, depreciationAccountId, accumulatedDepAccountId,
-    } = body;
-
     const link = await resolveGaAssetLink(prisma, body.gaAssetId);
     if (!link.ok) return res.status(link.status).json({ error: link.error });
 
-    const fiscalYear = await prisma.fiscalYear.findFirst({
-      where: { startDate: { lte: new Date(acquisitionDate) }, endDate: { gte: new Date(acquisitionDate) } },
-    });
-    if (!fiscalYear) return res.status(400).json({ error: 'Tahun buku tidak ditemukan untuk tanggal akuisisi.' });
+    const acquisitionDay = acquisitionDayOf(body.acquisitionDate);
+    const asset = await prisma.$transaction(async (tx) => {
+      const fiscalYear = await fiscalYearOn(tx, new Date(acquisitionDay));
+      if (!fiscalYear) throw new BusinessError('Tahun buku tidak ditemukan untuk tanggal akuisisi.');
 
-    // Generate asset number
-    const count = await prisma.fixedAsset.count();
-    const assetNumber = `FA-${String(count + 1).padStart(4, '0')}`;
-
-    const cost = new Decimal(acquisitionCost);
-    const salvage = new Decimal(salvageValue || 0);
-
-    const asset = await prisma.fixedAsset.create({
-      data: {
-        assetNumber,
-        name,
-        category,
-        description,
-        acquisitionDate: new Date(acquisitionDate),
-        acquisitionCost: cost.toNumber(),
-        usefulLifeMonths,
-        salvageValue: salvage.toNumber(),
-        depreciationMethod: depreciationMethod || 'straight_line',
-        bookValue: cost.toNumber(),
-        assetAccountId,
-        depreciationAccountId,
-        accumulatedDepAccountId,
-        gaAssetId: link.gaAssetId ?? null,
+      const count = await tx.fixedAsset.count();
+      const { id } = await createFixedAssetInTx(tx, { ...body, gaAssetId: link.gaAssetId }, {
+        assetNumber: `FA-${String(count + 1).padStart(4, '0')}`,
+        acquisitionDay,
         fiscalYearId: fiscalYear.id,
         createdBy: req.user!.userId,
-      },
-      include: {
-        assetAccount: { select: { id: true, accountNumber: true, name: true } },
-        depreciationAccount: { select: { id: true, accountNumber: true, name: true } },
-        accumulatedDepAccount: { select: { id: true, accountNumber: true, name: true } },
-        ...GA_ASSET_LINK_INCLUDE,
-      },
-    });
-
-    // Generate depreciation schedule
-    const monthlyDep = cost.minus(salvage).div(usefulLifeMonths);
-    const entries = [];
-    for (let i = 1; i <= usefulLifeMonths; i++) {
-      const periodDate = new Date(acquisitionDate);
-      periodDate.setMonth(periodDate.getMonth() + i);
-      periodDate.setDate(1); // first of each month
-      entries.push({
-        fixedAssetId: asset.id,
-        periodDate,
-        amount: i === usefulLifeMonths
-          ? cost.minus(salvage).minus(monthlyDep.times(usefulLifeMonths - 1)).toNumber()
-          : monthlyDep.toDecimalPlaces(2).toNumber(),
       });
-    }
-
-    await prisma.depreciationEntry.createMany({ data: entries });
+      return tx.fixedAsset.findUniqueOrThrow({
+        where: { id },
+        include: {
+          assetAccount: { select: { id: true, accountNumber: true, name: true } },
+          depreciationAccount: { select: { id: true, accountNumber: true, name: true } },
+          accumulatedDepAccount: { select: { id: true, accountNumber: true, name: true } },
+          ...GA_ASSET_LINK_INCLUDE,
+        },
+      });
+    });
 
     res.status(201).json(asset);
   } catch (error) {
     if (isGaAssetLinkConflict(error)) return res.status(409).json({ error: GA_ASSET_LINK_CONFLICT_MESSAGE });
-    logger.error(error, 'POST /fixed-assets error');
-    res.status(500).json({ error: 'Gagal membuat aset tetap.' });
+    return handleRouteError(res, error, 'POST /fixed-assets error', 'Gagal membuat aset tetap.');
   }
 });
 
@@ -628,56 +588,26 @@ router.post('/import', async (req: AuthRequest, res) => {
       // Sequential supaya assetNumber unik
       let count = await tx.fixedAsset.count();
 
-      for (const row of body.assets) {
-        // Resolve FY untuk acquisitionDate, fallback ke FY paling baru
-        const acqDate = new Date(row.acquisitionDate);
-        const fy = fiscalYears.find((f) => f.startDate <= acqDate && acqDate <= f.endDate) ?? fallbackFY;
+      for (const [index, row] of body.assets.entries()) {
+        try {
+          const acquisitionDay = acquisitionDayOf(row.acquisitionDate);
+          // Resolve FY untuk acquisitionDate, fallback ke FY paling baru
+          const fy = fiscalYears.find((f) => {
+            const { startDay, endDay } = fiscalYearRange(f);
+            return startDay <= acquisitionDay && acquisitionDay <= endDay;
+          }) ?? fallbackFY;
 
-        count++;
-        const assetNumber = `FA-${String(count).padStart(4, '0')}`;
-
-        const cost = new Decimal(row.acquisitionCost);
-        const salvage = new Decimal(row.salvageValue ?? 0);
-
-        const asset = await tx.fixedAsset.create({
-          data: {
-            assetNumber,
-            name: row.name,
-            category: row.category,
-            description: row.description ?? null,
-            acquisitionDate: acqDate,
-            acquisitionCost: cost.toNumber(),
-            usefulLifeMonths: row.usefulLifeMonths,
-            salvageValue: salvage.toNumber(),
-            depreciationMethod: 'straight_line',
-            bookValue: cost.toNumber(),
-            assetAccountId: row.assetAccountId,
-            depreciationAccountId: row.depreciationAccountId,
-            accumulatedDepAccountId: row.accumulatedDepAccountId,
-            fiscalYearId: fy.id,
-            createdBy: req.user!.userId,
-          },
-        });
-
-        // Generate schedule (sama dgn POST /)
-        const monthlyDep = cost.minus(salvage).div(row.usefulLifeMonths);
-        const entries = [];
-        for (let i = 1; i <= row.usefulLifeMonths; i++) {
-          const periodDate = new Date(acqDate);
-          periodDate.setMonth(periodDate.getMonth() + i);
-          periodDate.setDate(1);
-          entries.push({
-            fixedAssetId: asset.id,
-            periodDate,
-            amount: i === row.usefulLifeMonths
-              ? cost.minus(salvage).minus(monthlyDep.times(row.usefulLifeMonths - 1)).toNumber()
-              : monthlyDep.toDecimalPlaces(2).toNumber(),
+          count++;
+          const assetNumber = `FA-${String(count).padStart(4, '0')}`;
+          const asset = await createFixedAssetInTx(tx, row, {
+            assetNumber, acquisitionDay, fiscalYearId: fy.id, createdBy: req.user!.userId,
           });
+          scheduleEntries += asset.scheduleEntries;
+          created.push({ assetNumber, name: row.name });
+        } catch (error) {
+          if (!(error instanceof BusinessError)) throw error;
+          throw new BusinessError(`Aset ke-${index + 1} (${row.name}): ${error.message}`, error.code);
         }
-        await tx.depreciationEntry.createMany({ data: entries });
-        scheduleEntries += entries.length;
-
-        created.push({ assetNumber, name: row.name });
       }
       return { created, scheduleEntries };
     }, { timeout: 120_000 });
@@ -693,8 +623,7 @@ router.post('/import', async (req: AuthRequest, res) => {
       created: result.created,
     });
   } catch (error) {
-    logger.error(error, 'POST /fixed-assets/import error');
-    return res.status(500).json({ error: 'Gagal import aset.' });
+    return handleRouteError(res, error, 'POST /fixed-assets/import error', 'Gagal import aset.');
   }
 });
 

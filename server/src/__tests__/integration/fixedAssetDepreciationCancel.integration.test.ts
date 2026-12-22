@@ -153,7 +153,7 @@ async function assetWithTwoPosted(tx: Tx): Promise<Fixture> {
   const entryIds: string[] = [];
   for (let m = 1; m <= 12; m++) {
     const e = await tx.depreciationEntry.create({
-      data: { fixedAssetId: asset.id, periodDate: new Date(`${Y}-${String(m).padStart(2, '0')}-01`), amount: MONTHLY },
+      data: { fixedAssetId: asset.id, seq: m, periodDate: new Date(`${Y}-${String(m).padStart(2, '0')}-01`), amount: MONTHLY },
     });
     entryIds.push(e.id);
   }

@@ -661,7 +661,7 @@ d('closed fiscal year: guarantees, GA, journal menu and depreciation', () => {
         accumulatedDepAccountId: accumAcc.id,
         fiscalYearId,
         createdBy: userId,
-        depreciationEntries: { create: [{ periodDate: new Date(`${Y}-12-01T00:00:00.000Z`), amount: 100_000 }] },
+        depreciationEntries: { create: [{ seq: 1, periodDate: new Date(`${Y}-12-01T00:00:00.000Z`), amount: 100_000 }] },
       },
       include: { depreciationEntries: true },
     });
