@@ -86,7 +86,8 @@ async function inRollback(fn: (tx: Tx, w: PaymentFlowWorld, actors: Actors) => P
       vi.setSystemTime(new Date(`${TODAY}T05:00:00Z`));
       try {
         const w = await createPaymentFlowWorld(tx, Y);
-        const clerk = await createCapUser(tx, ['approval.bypass'], { perms: { sales_invoice: 'edit' } });
+        // The clerk also decides the requester's close: deciding needs approvals edit + approval.decide (PR-8.C1).
+        const clerk = await createCapUser(tx, ['approval.bypass', 'approval.decide'], { perms: { sales_invoice: 'edit', approvals: 'edit' } });
         const canceller = await createCapUser(tx, ['doc.cancel', 'approval.bypass'], { perms: { sales_invoice: 'edit', payment: 'edit' } });
         const requester = await createCapUser(tx, [], { perms: { sales_invoice: 'edit' } });
         await fn(tx, w, { clerk, canceller, requester });
