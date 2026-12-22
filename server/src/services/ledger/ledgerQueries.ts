@@ -259,6 +259,21 @@ export async function partyBalancesAsOf(
   return out;
 }
 
+/**
+ * The net (debit - credit) of each document (same reference_type and reference_id, i.e. one journal)
+ * over the rows in scope, as a subquery with the columns reference_type, reference_id and net. For a
+ * report that places whole journals by what they belong to (HPP by origin, conversion credit per
+ * production run): it joins its own tables to this and never reads ledger rows itself. `extra` holds
+ * more predicates on `ale`, also a correlation when the subquery is a LATERAL.
+ */
+export function documentNetsSql(bounds: { gte?: Date; lt?: Date }, f?: LedgerFilter, extra: readonly Prisma.Sql[] = []): Prisma.Sql {
+  return Prisma.sql`
+    SELECT ale.reference_type, ale.reference_id, SUM(ale.debit - ale.credit) AS net
+    FROM accounting_ledger_entries ale
+    WHERE ${scopeSql(f, [...rangeSql(bounds), ...extra])}
+    GROUP BY ale.reference_type, ale.reference_id`;
+}
+
 // --- ledger lines (paged) ---
 
 /** A line position: (date, created_at, id), the order ledgerLines reads in. */

@@ -3,7 +3,7 @@ import { Prisma } from '@prisma/client';
 import { makeAutoTx } from '../../../__tests__/helpers/autoTx';
 import {
   LEDGER_CURSOR_INVALID, LEDGER_PAGE_MAX, LEDGER_PARTY_MIXED_ROOT_TYPES, REPORT_DAY_INVALID, REPORT_RANGE_INVALID,
-  accountBalancesAsOf, accountTrial, decodeLedgerCursor, encodeLedgerCursor, ledgerFirstLinesSql, ledgerFirstPages, ledgerLines,
+  accountBalancesAsOf, accountTrial, decodeLedgerCursor, documentNetsSql, encodeLedgerCursor, ledgerFirstLinesSql, ledgerFirstPages, ledgerLines,
   ledgerLinesSql, ledgerPageSql, ledgerTotalsSql, movementsSql, partyBalancesAsOf, rangeBounds, scopeSql, trialSql,
 } from '../ledgerQueries';
 
@@ -102,6 +102,16 @@ describe('aggregate SQL', () => {
     expect(text).toContain('SUM(ale.debit) FILTER (WHERE ale.date < ?)');
     expect(text).toContain('SUM(ale.debit) FILTER (WHERE ale.date >= ?)');
     expect(flat(trialSql({ lt }))).toContain('FILTER (WHERE false)');
+  });
+
+  it('document nets: one row per journal over the shared row scope, with the extra predicates', () => {
+    const sql = documentNetsSql({ gte, lt }, { accountIds: ['a1'] }, [Prisma.sql`ale.reference_id = je.id`]);
+    expect(flat(sql)).toContain(
+      'SUM(ale.debit - ale.credit) AS net FROM accounting_ledger_entries ale '
+      + 'WHERE ale.is_cancelled = false AND ale.account_id IN (?) AND ale.date >= ? AND ale.date < ? AND ale.reference_id = je.id '
+      + 'GROUP BY ale.reference_type, ale.reference_id',
+    );
+    expect(sql.values).toEqual(['a1', gte, lt]);
   });
 });
 

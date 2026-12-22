@@ -18,6 +18,7 @@
 import { Prisma } from '@prisma/client';
 import Decimal from 'decimal.js';
 import { systemAccounts } from '../systemAccounts';
+import { documentNetsSql } from '../ledger/ledgerQueries';
 import { allocateInvoiceAdjustments, postedInvoiceAdjustments } from '../salesInvoiceMath';
 
 type Db = Pick<Prisma.TransactionClient, '$queryRaw' | 'inventoryItem'>;
@@ -267,7 +268,7 @@ async function glCogsSources(db: Db, r: CostRange, accountIds: string[]): Promis
   if (accountIds.length === 0) return [];
   const rows = await db.$queryRaw<Array<{ source: string; amount: Prisma.Decimal }>>`
     SELECT CASE
-             WHEN ale.reference_type <> 'JournalEntry' THEN ale.reference_type
+             WHEN doc.reference_type <> 'JournalEntry' THEN doc.reference_type
              WHEN je.entry_number LIKE 'JV-COGS-%'
                   AND EXISTS (SELECT 1 FROM sales_invoices s WHERE s.invoice_number = substr(je.entry_number, 9)) THEN 'SalesInvoice'
              WHEN je.entry_number LIKE 'JV-COGS-%'
@@ -276,14 +277,12 @@ async function glCogsSources(db: Db, r: CostRange, accountIds: string[]): Promis
              WHEN pr.id IS NOT NULL THEN 'ProductionRun'
              ELSE COALESCE(sm.reference_type, 'Other')
            END AS source,
-           SUM(ale.debit - ale.credit) AS amount
-      FROM accounting_ledger_entries ale
-      LEFT JOIN journal_entries je ON ale.reference_type = 'JournalEntry' AND je.id = ale.reference_id
+           SUM(doc.net) AS amount
+      FROM (${documentNetsSql(r, { accountIds })}) doc
+      LEFT JOIN journal_entries je ON doc.reference_type = 'JournalEntry' AND je.id = doc.reference_id
       LEFT JOIN stock_movements sm ON sm.journal_entry_id = je.id
       LEFT JOIN production_runs pr ON je.entry_number LIKE 'JV-%'
                                   AND pr.run_number = substr(regexp_replace(je.entry_number, '-R[0-9]+$', ''), 4)
-     WHERE NOT ale.is_cancelled AND ale.account_id = ANY(${accountIds}::text[])
-       AND ale.date >= ${r.gte} AND ale.date < ${r.lt}
      GROUP BY 1
      ORDER BY 1`;
   return rows.map((row) => ({ source: row.source, amount: dec(row.amount) })).filter((row) => !row.amount.isZero());

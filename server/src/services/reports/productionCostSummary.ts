@@ -16,6 +16,7 @@
 import { Prisma } from '@prisma/client';
 import Decimal from 'decimal.js';
 import { systemAccounts } from '../systemAccounts';
+import { documentNetsSql } from '../ledger/ledgerQueries';
 import { toKg } from '../../utils/massUnits';
 import { CONVERSION_LINE_TEXT } from '../production/productionPosting';
 
@@ -122,13 +123,17 @@ async function movementSums(db: Db, ids: string[]): Promise<MovementRow[]> {
 /**
  * Net conversion credit per run from its journals JV-<run>[-R<n>] (active rows only). Driven from the
  * requested runs: the base number by equality and the revisions by a range, both on the unique
- * entry_number index, then the ledger rows through (reference_type, reference_id).
+ * entry_number index, then each journal's net (ledgerQueries.documentNetsSql) through
+ * (reference_type, reference_id).
  */
 async function conversionCredits(db: Db, ids: string[], accountIds: string[]): Promise<Map<string, Decimal>> {
   if (ids.length === 0) return new Map();
-  const lineText = `${CONVERSION_LINE_TEXT}:%`;
+  const conversionNet = documentNetsSql({}, {}, [
+    Prisma.sql`ale.reference_type = 'JournalEntry' AND ale.reference_id = je.id`,
+    Prisma.sql`(ale.account_id = ANY(${accountIds}::text[]) OR ale.description LIKE ${`${CONVERSION_LINE_TEXT}:%`})`,
+  ]);
   const rows = await db.$queryRaw<Array<{ run_id: string; amount: Prisma.Decimal }>>`
-    SELECT pr.id AS run_id, SUM(ale.credit - ale.debit) AS amount
+    SELECT pr.id AS run_id, -SUM(doc.net) AS amount
       FROM production_runs pr
       CROSS JOIN LATERAL (SELECT 'JV-' || pr.run_number AS base) b
       JOIN journal_entries je
@@ -136,9 +141,8 @@ async function conversionCredits(db: Db, ids: string[], accountIds: string[]): P
         OR (je.entry_number > b.base || '-R' AND je.entry_number < b.base || '-S'
             AND left(je.entry_number, length(b.base) + 2) = b.base || '-R'
             AND substr(je.entry_number, length(b.base) + 3) ~ '^[0-9]+$')
-      JOIN accounting_ledger_entries ale ON ale.reference_type = 'JournalEntry' AND ale.reference_id = je.id
-     WHERE pr.id = ANY(${ids}::text[]) AND NOT ale.is_cancelled
-       AND (ale.account_id = ANY(${accountIds}::text[]) OR ale.description LIKE ${lineText})
+      CROSS JOIN LATERAL (${conversionNet}) doc
+     WHERE pr.id = ANY(${ids}::text[])
      GROUP BY pr.id`;
   return new Map(rows.map((r) => [r.run_id, dec(r.amount)]));
 }
