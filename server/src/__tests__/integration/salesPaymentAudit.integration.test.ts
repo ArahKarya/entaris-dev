@@ -91,8 +91,15 @@ async function buildWorld(tx: Tx) {
   // delivery-billing: a two-line note billed on one line only, at 8 of 10 kg.
   const note = await deliver(tx, w, `${Y}-02-01`, [{ qty: 10 }, { qty: 5 }]);
   const noteLines = await tx.deliveryOrderItem.findMany({ where: { deliveryOrderId: note.id }, orderBy: { quantity: 'desc' } });
-  const billed = await invoiceDelivery(tx, w, `${Y}-02-05`, { items: [noteLines[0]!] }, { rate: 10000, qty: 8 });
-  const billedLine = await tx.salesInvoiceItem.findFirstOrThrow({ where: { salesInvoiceId: billed.id } });
+  // A note is billed whole since PR-8.S1, so the older partial billing is written over a whole one:
+  // line 2's invoice line is removed and line 1 is cut to 8 kg, as older code left the lines.
+  const whole = await invoiceDelivery(tx, w, `${Y}-02-05`, { items: noteLines }, { rate: 10000 });
+  await tx.salesInvoiceItem.deleteMany({ where: { salesInvoiceId: whole.id, deliveryOrderItemId: noteLines[1]!.id } });
+  const billedLine = await tx.salesInvoiceItem.update({
+    where: { deliveryOrderItemId: noteLines[0]!.id }, data: { quantity: 8, amount: 80000 },
+  });
+  // The header and journal keep the whole note's Rp 150.000: the GL checks below read the posted amounts.
+  const billed = whole;
   // A legacy direct sale (now refused) whose note was made afterwards (/from-invoice, its line on the
   // invoice's stock-out), released again when the invoice was cancelled. The stock-out goes through
   // the manual movement service and is then labelled as the invoice's, as the direct sale left it.
@@ -110,9 +117,21 @@ async function buildWorld(tx: Tx) {
 
   // Overpaid Receive (Rp 1.000 above both invoices) and a later refund without a source.
   const open = await tx.salesInvoice.aggregate({ where: { partyId: w.customer.id, status: { not: 'Cancelled' } }, _sum: { outstanding: true } });
-  const { payment: receive } = await submitPaymentInTx(tx, {
-    date: `${Y}-03-01`, partyId: w.customer.id, paymentType: 'Receive', accountId: cashId, amount: Number(open._sum.outstanding) + 1000,
+  // A Receive above its invoices is refused since PR-8.P3b, so the older state is written over an exact
+  // one: the Payment and its journal (cash debit, AR credit) are raised by Rp 1.000.
+  const { payment: exact } = await submitPaymentInTx(tx, {
+    date: `${Y}-03-01`, partyId: w.customer.id, paymentType: 'Receive', accountId: cashId, amount: Number(open._sum.outstanding),
   }, w.userId);
+  const receive = await tx.payment.update({ where: { id: exact.id }, data: { amount: Number(open._sum.outstanding) + 1000 } });
+  const receiveJournal = await tx.journalEntry.findUniqueOrThrow({ where: { entryNumber: `JV-${exact.paymentNumber}` } });
+  for (const [accountId, side] of [[cashId, 'debit'], [arId, 'credit']] as const) {
+    const item = await tx.journalItem.findFirstOrThrow({ where: { journalEntryId: receiveJournal.id, accountId, [side]: { gt: 0 } } });
+    await tx.journalItem.update({ where: { id: item.id }, data: { [side]: { increment: 1000 } } });
+    const entry = await tx.accountingLedgerEntry.findFirstOrThrow({
+      where: { referenceType: 'JournalEntry', referenceId: receiveJournal.id, accountId, [side]: { gt: 0 } },
+    });
+    await tx.accountingLedgerEntry.update({ where: { id: entry.id }, data: { [side]: { increment: 1000 } } });
+  }
   const payment = (n: string, data: { paymentType: 'Receive' | 'CustomerRefund' | 'CustomerDeposit'; amount: number; accountId?: string; status?: 'Submitted' | 'Cancelled'; refundedAmount?: number; date?: string; partyId?: string }) =>
     tx.payment.create({ data: {
       ...base, paymentNumber: `PAY-${tag}-${n}`, partyId: data.partyId ?? w.customer.id, date: at(data.date ?? '03-10'), paymentType: data.paymentType,
@@ -121,6 +140,9 @@ async function buildWorld(tx: Tx) {
   const refund = await payment('RF', { paymentType: 'CustomerRefund', amount: 1000 });
 
   // A legacy negative invoice (outstanding 0, still Submitted) with a line on an expense account and a return credit on it.
+  // PR-8.V2's CHECK (grand_total >= 0 unless Cancelled) is NOT VALID, so such rows predate it; the
+  // fixture drops it inside its rollback transaction to write one.
+  await tx.$executeRawUnsafe('ALTER TABLE "sales_invoices" DROP CONSTRAINT IF EXISTS "sales_invoices_grand_total_nonneg_check"');
   const legacy = await tx.salesInvoice.create({ data: {
     ...base, invoiceNumber: `SI-${tag}-L`, date: at('03-15'), partyId: otherCustomer.id, status: 'Submitted', grandTotal: -100, outstanding: 0,
     items: { create: [{ itemName: `Jasa ${tag}`, quantity: 1, unit: 'Ls', rate: 100, amount: 100, accountId: expense.id }] },
