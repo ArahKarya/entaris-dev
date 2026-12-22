@@ -88,6 +88,6 @@ describe('JournalEntryModal: pemilih akun dengan pencarian', () => {
     fireEvent.change(screen.getByLabelText('Debit baris 1'), { target: { value: '1000' } });
     fireEvent.change(screen.getByLabelText('Kredit baris 2'), { target: { value: '1000' } });
     fireEvent.click(screen.getByRole('button', { name: 'Posting ke Buku Besar' }));
-    await waitFor(() => expect(toast.warning).toHaveBeenCalledWith(warning));
+    await waitFor(() => expect(toast.warning).toHaveBeenCalledWith(warning, { id: warning }));
   });
 });

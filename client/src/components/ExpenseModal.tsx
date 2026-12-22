@@ -17,6 +17,7 @@ import AttachmentUpload from './AttachmentUpload';
 import AttachmentPreview from './AttachmentPreview';
 import type { PickerOption as SelectOption } from './purchase-cash/OptionPicker';
 import { todayLocal } from '@/lib/date';
+import { toastJournalWarnings } from '@/lib/journalWarnings';
 import { useIdempotencyKey } from '@/hooks/useIdempotencyKey';
 import { NO_CASH_ACCOUNTS, useCashAccounts } from '@/hooks/useCashAccounts';
 
@@ -117,6 +118,7 @@ const ExpenseModal: React.FC<ExpenseModalProps> = ({ isOpen, onClose }) => {
   const mutation = useMutation({
     mutationFn: (data: any) => api.post('/journals', data, { idempotencyKey }),
     onSuccess: (res: any) => {
+      toastJournalWarnings(res.data);
       queryClient.invalidateQueries({ queryKey: ['payments'] });
       queryClient.invalidateQueries({ queryKey: ['cash-journals'] });
       queryClient.invalidateQueries({ queryKey: ['journals'] });

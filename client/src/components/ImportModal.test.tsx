@@ -86,7 +86,7 @@ describe('ImportModal journals', () => {
     renderModal('journals');
     await choose();
     fireEvent.click(await screen.findByRole('button', { name: /Import 1 Data/ }));
-    await waitFor(() => expect(toast.warning).toHaveBeenCalledWith(warning));
+    await waitFor(() => expect(toast.warning).toHaveBeenCalledWith(warning, { id: warning }));
     expect(toast.warning).toHaveBeenCalledTimes(1);
   });
 });

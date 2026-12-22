@@ -8,6 +8,7 @@ import i18n from '@/i18n';
 
 const { get, post } = vi.hoisted(() => ({ get: vi.fn(), post: vi.fn() }));
 vi.mock('../lib/api', () => ({ default: { get, post } }));
+vi.mock('sonner', () => ({ toast: { warning: vi.fn() } }));
 
 // Native selects instead of the Radix/cmdk picker, labelled by their placeholder.
 vi.mock('./purchase-cash/OptionPicker', () => ({
@@ -31,6 +32,7 @@ vi.mock('@/hooks/usePartyPicker', () => ({
   }),
 }));
 
+import { toast } from 'sonner';
 import ExpenseModal from './ExpenseModal';
 
 // Typed keys are not needed here; the test only reads back what the component renders.
@@ -91,6 +93,23 @@ describe('ExpenseModal', () => {
     const body = post.mock.calls[0][1];
     for (const item of body.items) expect(item).not.toHaveProperty('partyId');
     expect(body.narration).not.toContain(supplier.name);
+  });
+
+  it('shows the register warnings of the posted journal', async () => {
+    const warning = 'Akun 1.7.3 Akumulasi Penyusutan Mesin harus sama dengan register Aset Tetap';
+    post.mockResolvedValue({ data: { id: 'je-1', warnings: [warning] } });
+    const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    render(<QueryClientProvider client={qc}><ExpenseModal isOpen onClose={vi.fn()} /></QueryClientProvider>);
+
+    const debit = await screen.findByLabelText(tf('expenseModal.debitPlaceholder'));
+    await waitFor(() => expect(debit.querySelectorAll('option').length).toBeGreaterThan(1));
+    fireEvent.change(debit, { target: { value: 'exp' } });
+    fireEvent.change(screen.getByLabelText(tf('expenseModal.creditPlaceholder')), { target: { value: 'cash' } });
+    fireEvent.change(screen.getByPlaceholderText('0'), { target: { value: '1000' } });
+    fireEvent.click(screen.getByRole('button', { name: tf('expenseModal.submit') }));
+
+    await waitFor(() => expect(toast.warning).toHaveBeenCalledWith(warning, { id: warning }));
+    expect(toast.warning).toHaveBeenCalledTimes(1);
   });
 
   it('keeps partyId on a payable debit line (party role) and leaves the party out of the text', async () => {

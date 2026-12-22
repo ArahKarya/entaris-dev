@@ -3,8 +3,8 @@ import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
 import api from '../lib/api';
 import { Plus, Trash2, AlertCircle, CheckCircle2 } from 'lucide-react';
-import { toast } from 'sonner';
 import { formatRupiah } from '@/lib/format';
+import { toastJournalWarnings } from '@/lib/journalWarnings';
 import { RupiahField } from './purchase-cash/RupiahField';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -63,7 +63,7 @@ const JournalEntryModal: React.FC<{ isOpen: boolean; onClose: () => void }> = ({
   const mutation = useMutation({
     mutationFn: (data: any) => api.post('/journals', data, { idempotencyKey }),
     onSuccess: ({ data }: { data: { warnings?: string[] } }) => {
-      for (const w of data.warnings ?? []) toast.warning(w);
+      toastJournalWarnings(data);
       queryClient.invalidateQueries({ queryKey: ['journals'] });
       queryClient.invalidateQueries({ queryKey: ['coa'] });
       queryClient.invalidateQueries({ queryKey: ['dashboard-metrics'] });

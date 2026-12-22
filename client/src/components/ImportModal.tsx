@@ -5,6 +5,7 @@ import { toast } from 'sonner';
 import { useTranslation } from 'react-i18next';
 import api from '../lib/api';
 import { cap } from '../lib/permissions';
+import { toastJournalWarnings } from '../lib/journalWarnings';
 import { cn } from '../lib/utils';
 import { Button } from '@/components/ui/button';
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from '@/components/ui/dialog';
@@ -225,7 +226,7 @@ const ImportModal = ({ isOpen, onClose, importType }: Props) => {
       config.queryKeys.forEach((key) => queryClient.invalidateQueries({ queryKey: [key] }));
       if (data.success > 0) {
         toast.success(t('importModal.imported', { count: data.success }));
-        for (const w of data.warnings ?? []) toast.warning(w);
+        toastJournalWarnings(data);
       }
     },
     onError: (err: any) => {

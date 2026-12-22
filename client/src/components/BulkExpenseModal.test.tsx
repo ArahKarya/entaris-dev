@@ -9,6 +9,7 @@ import i18n from '@/i18n';
 const { get, post } = vi.hoisted(() => ({ get: vi.fn(), post: vi.fn() }));
 vi.mock('../lib/api', () => ({ default: { get, post } }));
 vi.mock('../lib/attachments', () => ({ uploadAttachments: vi.fn(), validateAttachmentFiles: () => null }));
+vi.mock('sonner', () => ({ toast: { warning: vi.fn(), error: vi.fn() } }));
 
 // Native selects instead of the Radix/cmdk picker, labelled by their placeholder.
 vi.mock('./purchase-cash/OptionPicker', () => ({
@@ -32,6 +33,7 @@ vi.mock('@/hooks/usePartyPicker', () => ({
   }),
 }));
 
+import { toast } from 'sonner';
 import BulkExpenseModal from './BulkExpenseModal';
 
 // Typed keys are not needed here; the test only reads back what the component renders.
@@ -95,6 +97,27 @@ describe('BulkExpenseModal', () => {
     expect(body.items[0]).toMatchObject({ accountId: 'ap', partyId: 's1', debit: 5000000, credit: 0 });
     expect(body.items[1]).not.toHaveProperty('partyId');
     expect(body.items.map((i: any) => i.description)).toEqual(['Pelunasan tagihan', 'Pelunasan tagihan']);
+  });
+
+  it('shows the register warnings of every posted row, under one toast id for the same text', async () => {
+    const warning = 'Akun 1.7.3 Akumulasi Penyusutan Mesin harus sama dengan register Aset Tetap';
+    post.mockResolvedValue({ data: { id: 'je-1', warnings: [warning] } });
+    const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    render(<QueryClientProvider client={qc}><BulkExpenseModal isOpen onClose={vi.fn()} /></QueryClientProvider>);
+
+    const cash = await screen.findByLabelText(tf('bulkExpenseModal.cashPlaceholder'));
+    await waitFor(() => expect(cash.querySelectorAll('option').length).toBeGreaterThan(1));
+    fireEvent.change(cash, { target: { value: 'cash' } });
+    fireEvent.click(screen.getByRole('button', { name: tf('bulkExpenseModal.addRow') }));
+    for (const [i, text] of ['Susut genset', 'Susut mesin'].entries()) {
+      fireEvent.change(screen.getAllByLabelText(tf('bulkExpenseModal.row.accountPlaceholder'))[i], { target: { value: 'exp' } });
+      fireEvent.change(screen.getByPlaceholderText(tf('bulkExpenseModal.row.descriptionPlaceholder', { n: i + 1 })), { target: { value: text } });
+      fireEvent.change(screen.getAllByPlaceholderText('0')[i], { target: { value: '1000' } });
+    }
+    fireEvent.click(screen.getByRole('button', { name: tf('bulkExpenseModal.footer.saveAll', { count: 2 }) }));
+
+    await waitFor(() => expect(toast.warning).toHaveBeenCalledTimes(2));
+    expect(vi.mocked(toast.warning).mock.calls).toEqual([[warning, { id: warning }], [warning, { id: warning }]]);
   });
 
   it('PR-8.C4: each row posts its journal under its own key, and a row that failed keeps its key on retry', async () => {
