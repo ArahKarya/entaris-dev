@@ -9,7 +9,8 @@
 // expense accounts (open question #2 default), so P/L from the fiscal-year start equals the balance
 // sheet's current-year profit.
 // The legacy fields (revenue/expense trees, totalRevenue, totalExpense, netProfit) stay for AIRA and
-// older readers: trees per root type, net profit = revenue - expense over every P/L ledger row.
+// older readers: trees per root type with a group's own postings folded into its balance (no detail
+// rows, as before), net profit = revenue - expense over every P/L ledger row.
 import { Prisma, type RootType } from '@prisma/client';
 import { accountMovements, type DayRange, type Movement } from '../ledger/ledgerQueries';
 import { resolveReportAttributes, type AttributeAccount, type ReportGroup } from '../coa/reportAttributes';
@@ -164,11 +165,17 @@ const sumOf = (nodes: readonly Draft[]) => nodes.reduce((s, n) => s.add(n.balanc
 
 /**
  * Account tree of the accounts `inTree` accepts (sorted input): a root is an accepted account whose
- * parent is not accepted, children are accepted children only. A group's balance is the sum of its
- * rows, its own postings as a 'groupDirect' row; zero accounts are dropped, groups kept (the old
- * P/L tree did the same).
+ * parent is not accepted, children are accepted children only. A group's balance is its own postings
+ * plus its children; with `groupDirect` the own postings also show as a 'groupDirect' row (statement
+ * sections), without it they fold into the group as the old route did (legacy trees). Zero accounts
+ * are dropped, groups kept (the old P/L tree did the same).
  */
-function buildTree(accounts: readonly PlAccount[], inTree: (a: PlAccount) => boolean, own: (a: PlAccount) => Decimal): Draft[] {
+function buildTree(
+  accounts: readonly PlAccount[],
+  inTree: (a: PlAccount) => boolean,
+  own: (a: PlAccount) => Decimal,
+  groupDirect: boolean,
+): Draft[] {
   const members = accounts.filter(inTree);
   const ids = new Set(members.map((a) => a.id));
   const childrenOf = new Map<string, PlAccount[]>();
@@ -177,14 +184,14 @@ function buildTree(accounts: readonly PlAccount[], inTree: (a: PlAccount) => boo
   }
   const build = (list: readonly PlAccount[]): Draft[] =>
     list
-      .map((a) => node(a, own(a), build(childrenOf.get(a.id) ?? [])))
+      .map((a) => node(a, own(a), build(childrenOf.get(a.id) ?? []), groupDirect))
       .filter((n) => n.isGroup || !n.balance.isZero());
   return build(members.filter((a) => !a.parentId || !ids.has(a.parentId)));
 }
 
-function node(a: PlAccount, ownBalance: Decimal, children: Draft[]): Draft {
+function node(a: PlAccount, ownBalance: Decimal, children: Draft[], groupDirect: boolean): Draft {
   const rows = [...children];
-  if (rows.length > 0 && !ownBalance.isZero()) {
+  if (groupDirect && rows.length > 0 && !ownBalance.isZero()) {
     rows.push({
       id: `${a.id}:direct`, name: 'Saldo Langsung Grup', accountNumber: a.accountNumber, isGroup: false,
       balance: ownBalance, children: [], kind: 'detail', detail: 'groupDirect', accountId: a.id, selectable: true,
@@ -192,7 +199,7 @@ function node(a: PlAccount, ownBalance: Decimal, children: Draft[]): Draft {
   }
   return {
     id: a.id, name: a.name, accountNumber: a.accountNumber, isGroup: a.isGroup,
-    balance: rows.length > 0 ? sumOf(rows) : ownBalance, children: rows, kind: 'account', accountId: a.id, selectable: !a.isGroup,
+    balance: ownBalance.add(sumOf(children)), children: rows, kind: 'account', accountId: a.id, selectable: !a.isGroup,
   };
 }
 
@@ -234,14 +241,14 @@ export function assembleProfitLoss(
     }
     const inSection = (a: PlAccount) => section.get(a.id) === item.key;
     if (item.optional && !accounts.some((a) => inSection(a) && movements.has(a.id))) continue;
-    const tree = buildTree(accounts, inSection, own);
+    const tree = buildTree(accounts, inSection, own, true);
     statement.push({
       type: 'section', key: item.key, label: PL_LABELS[item.key], effect: item.effect,
       accounts: tree.map(toPublic), total: total(item.key).toNumber(),
     });
   }
 
-  const byRoot = (rootType: RootType) => buildTree(accounts, (a) => a.rootType === rootType, own);
+  const byRoot = (rootType: RootType) => buildTree(accounts, (a) => a.rootType === rootType, own, false);
   const rootTotal = (rootType: RootType) => accounts.filter((a) => a.rootType === rootType).reduce((s, a) => s.add(own(a)), ZERO);
   const totalRevenue = rootTotal('REVENUE');
   const totalExpense = rootTotal('EXPENSE');

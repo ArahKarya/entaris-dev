@@ -99,6 +99,16 @@ describe('assembleProfitLoss', () => {
     expect(r.summary.grossProfit).toBe(0);
   });
 
+  it('folds a group posting into the group in the legacy trees, without a detail row (old shape)', () => {
+    const r = assembleProfitLoss(CHART, mv({ '5': ['0.10', 0], '5.11': ['0.20', 0], '4.1': [0, '0.30'] }), RANGE);
+    const cogs = r.expense.find((n) => n.accountNumber === '5')!;
+    expect(cogs.balance).toBe(0.3);
+    expect(cogs.children.map((c) => [c.id, c.kind, c.balance])).toEqual([['id-5.11', 'account', 0.2]]);
+    const ids = (nodes: PlNode[]): string[] => nodes.flatMap((n) => [n.id, ...ids(n.children)]);
+    expect([...ids(r.revenue), ...ids(r.expense)].filter((id) => id.endsWith(':direct'))).toEqual([]);
+    expect(r.totalExpense).toBe(0.3);
+  });
+
   it('puts revenue and expense accounts without a group in unclassified sections that still count', () => {
     const chart = [...CHART, acc('9.1', 'EXPENSE', null), acc('9.2', 'REVENUE', null), acc('9.3', 'EXPENSE', null)];
     const r = assembleProfitLoss(chart, mv({ '4.1': [0, 100], '9.1': [30, 0], '9.2': [0, 5] }), RANGE);
