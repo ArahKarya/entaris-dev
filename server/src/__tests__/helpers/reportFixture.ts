@@ -153,7 +153,8 @@ const cents = (v: Decimal.Value) => new Decimal(v).toDecimalPlaces(2);
  *      GL AP), so the difference row is 0.00. This is the aging = GL check: it fails when the
  *      reconstruction drops, doubles or misdates a component. The sums over every party (aging GL =
  *      GL of the side's accounts, buckets + adjustment + difference = GL per row) are sanity checks
- *      only: the difference row makes them hold by construction.
+ *      only: the difference row makes them hold by construction. The aging report route (GET
+ *      /reports/aging?asOf=, PR-9.A3) must show the same GL as its total.
  * Later PRs add: cash-flow closing = balance-sheet cash (9.K1).
  */
 export async function assertReportsAgree(
@@ -193,6 +194,12 @@ async function assertAgingAgrees(db: Tx, side: AgingSide, day: string, clean: re
   }
   for (const p of aging.parties) {
     if (!p.total.eq(p.gl)) throw new Error(`${label} aging ${day} party ${p.partyId}: rows add up to ${p.total.toFixed(2)}, GL ${p.gl.toFixed(2)}`);
+  }
+  // The report route serves the same reconstruction (PR-9.A3): its totals are the GL too.
+  const route = await callRoute(reportsRouter, 'get', '/aging', { query: { type: side === 'PAYABLE' ? 'Supplier' : 'Customer', asOf: day } });
+  if (route.status !== 200) throw new Error(`${label} aging route ${day}: HTTP ${route.status} ${JSON.stringify(route.body)}`);
+  if (!cents(route.body.glTotal).eq(cents(gl)) || !cents(route.body.total).eq(cents(gl))) {
+    throw new Error(`${label} aging route ${day}: total ${route.body.total}, glTotal ${route.body.glTotal}, the GL of the ${label} accounts ${gl.toFixed(2)}`);
   }
   for (const id of clean) {
     const p = aging.parties.find((r) => r.partyId === id);

@@ -645,6 +645,9 @@ export const FINANCE_MESSAGES: MessageDictionary = {
   "Tanggal awal laporan ({0}) sesudah tanggal akhir ({1}).": "The report start date ({0}) is after the end date ({1}).",
   "Penanda halaman buku besar tidak valid; muat ulang dari halaman pertama.": "Invalid ledger page marker; reload from the first page.",
   "Saldo per pihak hanya untuk akun dengan tipe akar yang sama; hitung piutang dan hutang terpisah.": "Balances per party only cover accounts of one root type; compute the receivable and the payable separately.",
+  // aging as of (E2-R18): services/reports/agingViews.ts
+  "Tanpa pihak": "No party",
+  "Penyesuaian & selisih GL": "Adjustments & GL difference",
   "Pihak Both wajib mengisi arahSaldo (Piutang atau Hutang) bila saldo awal lebih dari nol.": "A Both party must fill arahSaldo (Piutang or Hutang) when the opening balance is above zero.",
   "customerDepositBalance tidak berlaku untuk Supplier. Pakai partyType Both bila mitra ini juga Customer.": "customerDepositBalance does not apply to a Supplier. Use partyType Both if this partner is also a Customer.",
   "piutang": "receivable",
