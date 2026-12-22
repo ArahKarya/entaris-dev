@@ -19,6 +19,7 @@ import {
   approvePaymentRequestInTx,
   cancelPaymentRequestPaymentInTx,
   payPaymentRequestInTx,
+  postJournalInTx,
   submitPaymentRequestInTx,
 } from '../paymentRequestService';
 import type { Actor } from '../paymentRequestRules';
@@ -110,6 +111,24 @@ function makeTx(pr: ReturnType<typeof makeRequest>, opts: { fiscalYear?: object 
 const asTx = (tx: unknown) => tx as Parameters<typeof payPaymentRequestInTx>[0];
 
 beforeEach(() => vi.clearAllMocks());
+
+describe('postJournalInTx', () => {
+  it('forwards a rule per account and a reserved entry number, and neither by default', async () => {
+    const tx = makeTx(makeRequest());
+    const input = {
+      date: new Date('2026-10-05T00:00:00Z'), narration: 'n', fiscalYearId: 'fy-2026', actorId: 'u-fin', now: new Date('2026-10-05T00:00:00Z'),
+      lines: [{ accountId: 'a', debit: 1, credit: 0, description: 'd' }, { accountId: 'b', debit: 0, credit: 1, description: 'd' }],
+    };
+    const lineRules = new Map([['b', PAYMENT_REQUEST_RULE]]);
+    await postJournalInTx(asTx(tx), { ...input, lineRules, entryNumber: 'JV-202610-0007' });
+    await postJournalInTx(asTx(tx), input);
+    const [first, second] = vi.mocked(postJournal).mock.calls.map((c) => c[1]);
+    expect(first).toMatchObject({ entryNumber: 'JV-202610-0007', accountRule: PAYMENT_REQUEST_RULE });
+    expect(first.lineRules).toBe(lineRules);
+    expect(second.entryNumber).toBeUndefined();
+    expect(second.lineRules).toBeUndefined();
+  });
+});
 
 describe('payPaymentRequestInTx', () => {
   it('posts one balanced journal (DR expense / CR cash) and marks PAID', async () => {

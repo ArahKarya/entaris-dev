@@ -2512,7 +2512,7 @@
       },
       "fixedAssets": {
         "title": "Aset Tetap & Depresiasi",
-        "description": "Akun pencatatan aset tetap, akumulasi penyusutan, dan beban penyusutan"
+        "description": "Akun pencatatan aset tetap, akumulasi penyusutan, beban penyusutan, dan laba/rugi pelepasan aset"
       },
       "bank": {
         "title": "Biaya Bank & Bunga",
@@ -2520,7 +2520,7 @@
       },
       "accruals": {
         "title": "Akrual & Dibayar Dimuka",
-        "description": "Akun biaya dibayar dimuka dan hutang beban akrual"
+        "description": "Akun biaya dibayar dimuka, hutang beban akrual, dan hutang reimburse karyawan"
       },
       "fx": {
         "title": "Selisih Kurs",

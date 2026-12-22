@@ -121,4 +121,27 @@ describe('SystemAccountsTab role usage', () => {
     const totalCard = screen.getByText('Total Role').closest('div')!;
     expect(within(totalCard).getByText('1')).toBeInTheDocument();
   });
+
+  it('shows the disposal and reimbursement roles in their groups (step 10)', async () => {
+    const role = (key: string, label: string, expectedRootType: string) => ({
+      key, label, description: label, multiAccount: false, required: false, usage: 'posting', expectedRootType,
+    });
+    get.mockImplementation(async (url: string) => ({
+      data: url === '/system-accounts'
+        ? {
+          roles: [
+            role('ASSET_DISPOSAL_GAIN_LOSS', 'Laba/Rugi Pelepasan Aset', 'EXPENSE'),
+            role('EMPLOYEE_REIMBURSE_PAYABLE', 'Hutang Reimburse Karyawan', 'LIABILITY'),
+          ],
+          mappings: {},
+          formerResidues: [],
+        }
+        : [],
+    }));
+    renderTab();
+    expect(await screen.findByTestId('role-usage-ASSET_DISPOSAL_GAIN_LOSS')).toHaveTextContent('Dipakai posting otomatis');
+    expect(screen.getByTestId('role-usage-EMPLOYEE_REIMBURSE_PAYABLE')).toBeInTheDocument();
+    expect(screen.getByText('Aset Tetap & Depresiasi')).toBeInTheDocument();
+    expect(screen.getByText('Akrual & Dibayar Dimuka')).toBeInTheDocument();
+  });
 });
