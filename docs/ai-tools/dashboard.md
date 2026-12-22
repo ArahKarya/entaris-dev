@@ -18,8 +18,8 @@ Toolset **dashboard** adalah ringkasan angka cepat yang sama dengan kartu dan gr
 | Pendapatan vs beban per bulan | `rpt_dash_charts` | default 6 bulan terakhir |
 | Laba per bulan | `rpt_dash_monthly_profit` | default 12 bulan terakhir |
 | Rincian beban per akun | `rpt_dash_expense_breakdown` | default bulan berjalan |
-| Kas masuk/keluar harian | `rpt_dash_cash_flow` | dari tabel Pembayaran |
-| Saldo tiap akun kas/bank | `get_cash_position` | saldo saat ini |
+| Kas masuk/keluar harian | `rpt_dash_cash_flow` | dari jurnal akun kas/bank |
+| Saldo tiap akun kas/bank | `get_cash_position` | saldo buku besar per tanggal (default hari ini) |
 | Umur piutang & hutang (5 bucket) | `rpt_dash_aging_summary` | per hari ini |
 | Faktur lewat jatuh tempo | `rpt_dash_overdue` | gabungan jual+beli, 10 teratas |
 | Faktur akan jatuh tempo 14 hari | `rpt_dash_upcoming_due` | gabungan, 8 teratas |
@@ -34,9 +34,9 @@ Toolset **dashboard** adalah ringkasan angka cepat yang sama dengan kartu dan gr
 ### Aturan data
 
 - **Parameter periode**: hanya `rpt_dashboard`, `rpt_dash_charts`, `rpt_dash_expense_breakdown`, `rpt_dash_cash_flow`, `rpt_dash_monthly_profit` menerima `startDate`/`endDate` (`YYYY-MM-DD`, hari bisnis WIB; `endDate` inklusif sampai akhir hari itu). Nilai tidak valid menghasilkan HTTP 400, sama seperti toolset laporan. Grafik bulanan dan harian dikelompokkan per bulan/hari WIB.
-- **Saldo** (`rpt_dashboard`, `get_cash_position`, `rpt_dash_financial_ratios`) diambil dari kolom `balance` akun saat ini (saldo tersimpan), bukan dihitung ulang dari jurnal per tanggal. Karena itu tidak bisa dipakai untuk posisi historis.
+- **Saldo** (`rpt_dashboard`, `rpt_dash_financial_ratios`) diambil dari kolom `balance` akun saat ini (saldo tersimpan), bukan dihitung ulang dari jurnal per tanggal. Karena itu tidak bisa dipakai untuk posisi historis. `get_cash_position` dihitung dari buku besar pada akhir tanggal `date` (default hari ini), jadi bisa untuk posisi historis dan totalnya sama dengan kas di Neraca.
 - `rpt_dashboard`: kas = jumlah saldo akun kas/bank sistem; piutang = saldo akun Piutang Usaha (1.2.1) dengan batas bawah 0; hutang = jumlah saldo seluruh akun LIABILITY non-grup (bukan hanya Hutang Usaha), batas bawah 0; uang muka vendor dari jumlah `depositBalance` per mitra; nilai persediaan = jumlah akun 1.4.* (boleh negatif; negatif = anomali stok). Laba = pendapatan (kredit-debit) dikurangi beban (debit-kredit) pada periode.
-- `rpt_dash_cash_flow` hanya menghitung Pembayaran berstatus Submitted: Receive = masuk, Pay = keluar. Tidak termasuk jurnal manual atau pengajuan pembayaran yang tidak lewat modul Pembayaran.
+- `rpt_dash_cash_flow` membaca jurnal akun yang dipetakan ke peran CASH, dari modul mana pun (Pembayaran, Pengajuan Pembayaran, Buku Kas, jurnal manual). Per dokumen per hari: bersih positif = masuk, negatif = keluar. Transfer antarakun kas, jurnal saldo awal (OPENING) dan jurnal tutup buku tidak dihitung.
 - `rpt_dash_aging_summary` memakai faktur `outstanding > 0` selain Draft/Cancelled; tanpa jatuh tempo atau belum jatuh tempo = bucket "Belum JT". Bucket: 1-30, 31-60, 61-90, >90 hari lewat jatuh tempo. Sedikit berbeda dari `rpt_aging` (laporan) yang hanya mengambil status Submitted/PartiallyPaid/Overdue.
 - `rpt_dash_overdue` dan `rpt_dash_upcoming_due` mengecualikan Draft, Cancelled, Paid. Pemisahan: lewat jatuh tempo vs jatuh tempo dalam 14 hari ke depan.
 - `rpt_dash_stock_alerts`: item aktif dengan `minimumStock > 0` dan stok <= minimum. `rpt_dash_negative_stock`: stok item atau stok gudang < 0 (hasil bypass stok negatif oleh admin; lihat capability `inventory.negative_stock`).
@@ -54,7 +54,7 @@ Toolset **dashboard** adalah ringkasan angka cepat yang sama dengan kartu dan gr
 - Dashboard bukan laporan resmi: tidak ada filter perusahaan/gudang, dan beberapa metrik memotong angka negatif menjadi 0 (piutang/hutang) sehingga kelebihan bayar tidak terlihat.
 - `rpt_dash_financial_ratios` memakai saldo saat ini; "current" = akun aset 1.* dan kewajiban 2.* non-grup (aproksimasi, bukan klasifikasi lancar resmi). Rasio dikembalikan 0 bila penyebut 0.
 - `rpt_dash_top_*` tidak menerima periode: berdasarkan seluruh faktur (selain Draft/Cancelled).
-- `rpt_dash_cash_flow` (dashboard) berbeda angka dengan `rpt_cash_flow` (laporan, dari jurnal). Jangan dibandingkan langsung.
+- `net` `rpt_dash_cash_flow` = `netChange` `rpt_cash_flow` untuk periode yang sama. `totalIn`/`totalOut` dashboard dihitung per dokumen kas, sedangkan laporan memecah per akun lawan dan kategori (operasi/investasi/pendanaan), jadi rinciannya tidak sama.
 - Untuk daftar lengkap faktur jatuh tempo (bukan 8-10 teratas) gunakan `get_receivable_schedule`/`get_payable_schedule` di toolset laporan.
 
 ### Peta istilah
@@ -94,21 +94,27 @@ Toolset **dashboard** adalah ringkasan angka cepat yang sama dengan kartu dan gr
 
 ### get_cash_position
 
-**Ringkasan:** Saldo saat ini per akun kas/bank sistem (akun role CASH aktif non-grup) beserta total.
+**Ringkasan:** Saldo buku besar per akun kas/bank (akun yang dipetakan ke peran CASH) pada akhir tanggal date (default hari ini) beserta total; total = kas di Neraca dan saldo kas akhir rpt_cash_flow pada tanggal itu. Akun nonaktif atau grup hanya tampil bila masih bersaldo.
 
 - **Risk / tier:** `read` / Auto
 - **Roles & izin:** Admin, Accountant, Viewer (modul `reports` / `view`)
 - **Handler:** `GET /api/dashboard/cash-position` (src/routes/dashboard.ts)
 - **Status default:** aktif (dapat dinonaktifkan per tool di Settings → AIRA)
 
-**Parameter:** tidak ada.
+**Parameter**
+
+| Nama | Lokasi | Tipe | Wajib | Keterangan |
+|---|---|---|---|---|
+| `date` | query | `date` | tidak | Tanggal posisi kas (default hari ini) (format YYYY-MM-DD) |
 
 **Contoh pemanggilan**
 
 ```json
 {
   "tool": "get_cash_position",
-  "args": {}
+  "args": {
+    "date": "2026-01-31"
+  }
 }
 ```
 
@@ -118,11 +124,11 @@ Toolset **dashboard** adalah ringkasan angka cepat yang sama dengan kartu dan gr
 {
   "ok": true,
   "kind": "read",
-  "data": "<{accounts[{id, accountNumber, name, balance}], total}.>"
+  "data": "<{asOf, accounts[{accountId, accountNumber, name, balance}], total}.>"
 }
 ```
 
-**Isi hasil:** {accounts[{id, accountNumber, name, balance}], total}.
+**Isi hasil:** {asOf, accounts[{accountId, accountNumber, name, balance}], total}.
 
 **Tool terkait:** [`rpt_cash_flow`](laporan.md#rpt_cash_flow)
 
@@ -162,7 +168,7 @@ Toolset **dashboard** adalah ringkasan angka cepat yang sama dengan kartu dan gr
 
 ### rpt_dash_cash_flow
 
-**Ringkasan:** Kas masuk (Receive) dan keluar (Pay) harian dari transaksi Pembayaran pada periode (default bulan berjalan; startDate/endDate opsional). Hanya pembayaran berstatus Submitted. Beda dengan rpt_cash_flow (berbasis jurnal).
+**Ringkasan:** Kas masuk dan keluar harian dari jurnal akun kas/bank (akun yang dipetakan ke peran CASH) pada periode (default bulan berjalan; startDate/endDate opsional), dari modul mana pun: Pembayaran, Pengajuan Pembayaran, Buku Kas, jurnal manual. Per dokumen per hari: bersih positif = kas masuk, negatif = kas keluar; transfer antarakun kas, jurnal saldo awal (OPENING) dan jurnal tutup buku tidak dihitung. net = netChange rpt_cash_flow untuk periode yang sama.
 
 - **Risk / tier:** `read` / Auto
 - **Roles & izin:** Admin, Accountant, Viewer (modul `reports` / `view`)
@@ -194,11 +200,11 @@ Toolset **dashboard** adalah ringkasan angka cepat yang sama dengan kartu dan gr
 {
   "ok": true,
   "kind": "read",
-  "data": "<{days[{date, cashIn, cashOut}], totalIn, totalOut, net}.>"
+  "data": "<{startDate, endDate, days[{date, cashIn, cashOut}] (hanya hari yang ada kas masuk/keluar),>"
 }
 ```
 
-**Isi hasil:** {days[{date, cashIn, cashOut}], totalIn, totalOut, net}.
+**Isi hasil:** {startDate, endDate, days[{date, cashIn, cashOut}] (hanya hari yang ada kas masuk/keluar), totalIn, totalOut, net}.
 
 **Tool terkait:** [`rpt_cash_flow`](laporan.md#rpt_cash_flow)
 

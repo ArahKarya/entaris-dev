@@ -2865,7 +2865,7 @@
       "group": "Laporan",
       "toolset": "dashboard",
       "module": "reports",
-      "desc": "Kas masuk (Receive) dan keluar (Pay) harian dari transaksi Pembayaran pada periode (default bulan berjalan; startDate/endDate opsional). Hanya pembayaran berstatus Submitted. Beda dengan rpt_cash_flow (berbasis jurnal).",
+      "desc": "Kas masuk dan keluar harian dari jurnal akun kas/bank (akun yang dipetakan ke peran CASH) pada periode (default bulan berjalan; startDate/endDate opsional), dari modul mana pun: Pembayaran, Pengajuan Pembayaran, Buku Kas, jurnal manual. Per dokumen per hari: bersih positif = kas masuk, negatif = kas keluar; transfer antarakun kas, jurnal saldo awal (OPENING) dan jurnal tutup buku tidak dihitung. net = netChange rpt_cash_flow untuk periode yang sama.",
       "risk": "read",
       "roles": [
         "Admin",
@@ -2895,7 +2895,7 @@
       "output": {
         "data": "object"
       },
-      "outputSummary": "{days[{date, cashIn, cashOut}], totalIn, totalOut, net}.",
+      "outputSummary": "{startDate, endDate, days[{date, cashIn, cashOut}] (hanya hari yang ada kas masuk/keluar), totalIn, totalOut, net}.",
       "handler": "GET /api/dashboard/cash-flow",
       "permAction": "view",
       "enabled": true,
@@ -2910,19 +2910,29 @@
       "group": "Laporan",
       "toolset": "dashboard",
       "module": "reports",
-      "desc": "Saldo saat ini per akun kas/bank sistem (akun role CASH aktif non-grup) beserta total.",
+      "desc": "Saldo buku besar per akun kas/bank (akun yang dipetakan ke peran CASH) pada akhir tanggal date (default hari ini) beserta total; total = kas di Neraca dan saldo kas akhir rpt_cash_flow pada tanggal itu. Akun nonaktif atau grup hanya tampil bila masih bersaldo.",
       "risk": "read",
       "roles": [
         "Admin",
         "Accountant",
         "Viewer"
       ],
-      "input": {},
-      "params": [],
+      "input": {
+        "date": "date"
+      },
+      "params": [
+        {
+          "name": "date",
+          "in": "query",
+          "type": "date",
+          "required": false,
+          "description": "Tanggal posisi kas (default hari ini) (format YYYY-MM-DD)"
+        }
+      ],
       "output": {
         "positions": "array"
       },
-      "outputSummary": "{accounts[{id, accountNumber, name, balance}], total}.",
+      "outputSummary": "{asOf, accounts[{accountId, accountNumber, name, balance}], total}.",
       "handler": "GET /api/dashboard/cash-position",
       "permAction": "view",
       "enabled": true,
