@@ -283,6 +283,8 @@ describe('architecture: the remap escapes stay in the remap (plan §2.3)', () =>
       'services/ledger/accountGuard.ts',
       'services/ledger/openingBalance.ts',
       'services/ledger/postJournal.ts',
+      // Advance and reimbursement payable lines of a settlement, accounts the server sets (plan §2.7).
+      'services/paymentRequestSettlementService.ts',
       'services/systemAccountRemap.ts',
     ]);
   });
