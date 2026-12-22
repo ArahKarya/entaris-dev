@@ -11,6 +11,7 @@ import { sumMoney } from '../utils/moneySum';
 import { computeImpact } from '../utils/accountBalance';
 import Decimal from 'decimal.js';
 import { asOfBound, businessToday, reportRange } from '../utils/businessDate';
+import { handleRouteError } from '../utils/errors';
 import operationalRouter from './reports/operational';
 import purchasingReportRouter from './reports/purchasing';
 
@@ -169,8 +170,8 @@ router.get('/balance-sheet', async (req, res) => {
   try {
     return res.json(await computeBalanceSheet(prisma, { day: asOf.day }));
   } catch (error) {
-    logger.error({ error }, 'GET /reports/balance-sheet error');
-    return res.status(500).json({ error: 'Gagal membuat laporan neraca.' });
+    // A day the ledger queries reject (2026-02-30 passes asOfBound) is a 400 REPORT_DAY_INVALID.
+    return handleRouteError(res, error, 'GET /reports/balance-sheet', 'Gagal membuat laporan neraca.');
   }
 });
 

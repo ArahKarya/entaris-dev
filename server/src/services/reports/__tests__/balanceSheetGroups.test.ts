@@ -89,9 +89,18 @@ describe('assembleGroups', () => {
     expect(other.accounts.map((n) => n.id)).toEqual(['g1', 'l29']);
     expect(ids(other.accounts[0].children)).toEqual(['a19', 'g1:direct']);
     expect(other.accounts[1]).toMatchObject({ rootTypeMismatch: true, balance: 3 });
-    expect(unclassified.map((u) => [u.accountNumber, u.rootType, u.balance])).toEqual([['1', 'ASSET', 2], ['1.9', 'ASSET', 7], ['2.9', 'LIABILITY', 3]]);
+    expect(unclassified.map((u) => [u.accountNumber, u.rootType, u.balance, u.reason])).toEqual([
+      ['1', 'ASSET', 2, 'noGroup'], ['1.9', 'ASSET', 7, 'noGroup'], ['2.9', 'LIABILITY', 3, 'rootTypeMismatch'],
+    ]);
     expect(byKey(groups, 'UNCLASSIFIED_LIABILITY')).toBeUndefined();
     expect(groups.filter((g) => g.section === 'ASSET').reduce((s, g) => s + g.total, 0)).toBe(total(assembleSection(extra, balances, 'ASSET')));
+  });
+
+  it('a liability with its own liability group under an asset parent is unclassified for its placement, not a missing group', () => {
+    const extra = [...accounts, acc('l29', '2.9', 'LIABILITY', 'g12')];
+    const { groups, unclassified } = assembleGroups(extra, new Map([...own, ['l29', D(3)]]), reportGroups({ l29: 'CURRENT_LIABILITY' }));
+    expect(byKey(groups, 'UNCLASSIFIED_ASSET')!.accounts.map((n) => [n.id, n.rootTypeMismatch])).toEqual([['l29', true]]);
+    expect(unclassified).toEqual([{ id: 'l29', accountNumber: '2.9', name: 'Akun 2.9', rootType: 'LIABILITY', balance: 3, reason: 'rootTypeMismatch' }]);
   });
 
   it('a group of the other side does not count: an asset carrying a liability group is unclassified', () => {

@@ -1,7 +1,7 @@
 import { afterAll, describe, expect, it } from 'vitest';
 import i18n from '@/i18n';
 import { bsPdfGroupLabels } from './pdf/bsLabel';
-import { bsGroupRows, hasBsGroups, type BsGroup, type BsGroupLabels } from './balanceSheetGroups';
+import { bsGroupRows, hasBsGroups, unclassifiedByReason, type BsGroup, type BsGroupLabels } from './balanceSheetGroups';
 
 const node = (id: string, name: string, accountNumber: string, balance: number, extra: Record<string, unknown> = {}) => (
   { id, name, accountNumber, isGroup: false, balance, children: [], kind: 'account' as const, accountId: id, selectable: true, ...extra });
@@ -81,5 +81,16 @@ describe('bsGroupRows', () => {
     const en = bsGroupRows(BS_GROUPS, 'LIABILITY', bsPdfGroupLabels()).filter((r) => r.kind === 'total').map((r) => r.label);
     expect(en).toEqual(['Total Current Liabilities', 'Total Non-Current Liabilities']);
     expect(bsGroupRows(BS_GROUPS, 'ASSET', bsPdfGroupLabels()).find((r) => r.code === '1.1' && r.kind === 'item')?.label).toBe('Posted directly to the group');
+  });
+});
+
+describe('unclassifiedByReason', () => {
+  it('splits the unclassified accounts into a missing group and a parent of another root type', () => {
+    expect(unclassifiedByReason([
+      { id: 'a19', accountNumber: '1.9', name: 'Suspense', rootType: 'ASSET', balance: 7, reason: 'noGroup' },
+      { id: 'l29', accountNumber: '2.9', name: 'Titipan', rootType: 'LIABILITY', balance: 3, reason: 'rootTypeMismatch' },
+      { id: 'a18', accountNumber: '1.8', name: 'Lama', rootType: 'ASSET', balance: 1 },
+    ])).toEqual({ noGroup: ['1.9 Suspense', '1.8 Lama'], rootTypeMismatch: ['2.9 Titipan'] });
+    expect(unclassifiedByReason(undefined)).toEqual({ noGroup: [], rootTypeMismatch: [] });
   });
 });

@@ -14,8 +14,9 @@
 // Balances come from the active ledger rows through services/ledger/ledgerQueries.ts (PR-9.G3; the
 // figures are the same as the earlier own aggregates). `groups` splits assets and liabilities into
 // current and non-current (E2-R22, SAK EP) by each account's effective report group
-// (services/coa/reportAttributes.ts), never by its number; an account without one lands in an
-// "unclassified" group of its side and in meta.unclassified. The legacy trees stay as they were.
+// (services/coa/reportAttributes.ts), never by its number; an account without one, or one under a
+// parent of another root type, lands in an "unclassified" group of its side and in
+// meta.unclassified with its reason. The legacy trees stay as they were.
 import { Prisma, type RootType } from '@prisma/client';
 import { systemAccounts } from '../systemAccounts';
 import { accountBalancesAsOf, accountMovements, type Movement } from '../ledger/ledgerQueries';
@@ -62,7 +63,10 @@ export interface BalanceSheetMeta {
   fiscalYear: { id: string; name: string; isClosed: boolean } | null;
   /** Equity system-account roles without a mapping; their rows are shown at the end of equity. */
   equityMappingMissing: EquityRole[];
-  /** Asset and liability accounts with a balance and no effective current / non-current group. */
+  /**
+   * Accounts with a balance in an unclassified group: no effective current / non-current group
+   * (reason noGroup), or placed under a parent of another root type (reason rootTypeMismatch).
+   */
   unclassified: BsUnclassified[];
 }
 
@@ -89,12 +93,20 @@ export interface BsGroup {
   total: number;
 }
 
+/**
+ * Why an account is unclassified: noGroup = set its report group in the chart of accounts;
+ * rootTypeMismatch = it sits under a parent of another root type, so its own group cannot apply
+ * there and the fix is moving it under a parent of its own root type.
+ */
+export type BsUnclassifiedReason = 'noGroup' | 'rootTypeMismatch';
+
 export interface BsUnclassified {
   id: string;
   accountNumber: string;
   name: string;
   rootType: RootType;
   balance: number;
+  reason: BsUnclassifiedReason;
 }
 
 export interface BalanceSheetResult {
@@ -357,7 +369,8 @@ export function assembleGroups(
     for (const a of accounts) {
       const balance = own.get(a.id) ?? ZERO;
       if (keyOf.get(a.id) !== other || balance.isZero()) continue;
-      unclassified.push({ id: a.id, accountNumber: a.accountNumber, name: a.name, rootType: a.rootType, balance: balance.toNumber() });
+      const reason: BsUnclassifiedReason = a.rootType === section ? 'noGroup' : 'rootTypeMismatch';
+      unclassified.push({ id: a.id, accountNumber: a.accountNumber, name: a.name, rootType: a.rootType, balance: balance.toNumber(), reason });
     }
   }
   return { groups, unclassified };

@@ -7,7 +7,7 @@ import { exportToExcel } from '@/lib/exportExcel';
 import { BalanceSheetPDF } from '@/lib/pdf/ReportPDF';
 import { useCompanyPDF } from '@/lib/pdf/useCompanyPDF';
 import LedgerDetailDrawer from '@/components/reports/LedgerDetailDrawer';
-import { bsGroupRows, hasBsGroups, type BsGroup, type BsGroupLabels, type BsGroupRowKind, type BsUnclassified } from '@/lib/balanceSheetGroups';
+import { bsGroupRows, hasBsGroups, unclassifiedByReason, type BsGroup, type BsGroupLabels, type BsGroupRowKind, type BsUnclassified } from '@/lib/balanceSheetGroups';
 import {
   ExportMenu,
   ReportFilters,
@@ -65,7 +65,7 @@ const BalanceSheet: React.FC = () => {
   // Synthetic rows (current-year profit, retained earnings and its parts) are labelled here from
   // `kind`; the server's Indonesian `name` is the fallback.
   const groups: BsGroup[] | undefined = hasBsGroups(report?.groups) ? report.groups : undefined;
-  const unclassified = meta?.unclassified ?? [];
+  const unclassified = unclassifiedByReason(meta?.unclassified);
 
   const { assets, liabilities, equity, groupLabels } = useMemo(() => {
     const from: string | undefined = report?.meta?.currentProfitFrom;
@@ -204,10 +204,11 @@ const BalanceSheet: React.FC = () => {
             {meta && meta.equityMappingMissing.length > 0 && (
               <ReportNotice>{t('balanceSheet.equityMappingMissing')}</ReportNotice>
             )}
-            {unclassified.length > 0 && (
-              <ReportNotice>
-                {t('balanceSheet.unclassifiedNotice', { accounts: unclassified.map((u) => `${u.accountNumber} ${u.name}`).join(', ') })}
-              </ReportNotice>
+            {unclassified.noGroup.length > 0 && (
+              <ReportNotice>{t('balanceSheet.unclassifiedNotice', { accounts: unclassified.noGroup.join(', ') })}</ReportNotice>
+            )}
+            {unclassified.rootTypeMismatch.length > 0 && (
+              <ReportNotice>{t('balanceSheet.rootTypeMismatchNotice', { accounts: unclassified.rootTypeMismatch.join(', ') })}</ReportNotice>
             )}
           </>
         }

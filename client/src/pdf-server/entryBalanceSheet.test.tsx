@@ -1,5 +1,10 @@
 // @vitest-environment node
+import React from 'react';
+import { Text } from '@react-pdf/renderer';
 import { describe, expect, it } from 'vitest';
+import i18n from '../i18n';
+import { BalanceSheetPDF } from '../lib/pdf/ReportPDF';
+import { pdfRp } from '../lib/pdf/pdfFormat';
 import { companyFromSettings, renderDoc } from './entry';
 
 const company = companyFromSettings({ companyName: 'PT Contoh Pangan' });
@@ -38,4 +43,49 @@ describe('server PDF entry: report_balance_sheet', () => {
     expect(new TextDecoder().decode(grouped.buffer.subarray(0, 5))).toBe('%PDF-');
     expect(grouped.buffer.length).toBeGreaterThan(legacy.buffer.length);
   }, 60_000);
+});
+
+type Props = { children?: React.ReactNode };
+
+/** The printed lines of a PDF element: per View, the strings of its direct Text children (function components expanded). */
+function printedRows(root: React.ReactNode): string[][] {
+  const rows: string[][] = [];
+  const textOf = (el: React.ReactElement<Props>) =>
+    React.Children.toArray(el.props.children).filter((c) => typeof c === 'string' || typeof c === 'number').join('');
+  const visit = (node: React.ReactNode): void => {
+    if (!React.isValidElement<Props>(node)) {
+      if (Array.isArray(node)) node.forEach(visit);
+      return;
+    }
+    if (typeof node.type === 'function') return visit((node.type as (p: unknown) => React.ReactNode)(node.props));
+    const kids = React.Children.toArray(node.props.children);
+    const texts = kids.filter((k): k is React.ReactElement<Props> => React.isValidElement(k) && (k.type as unknown) === Text).map(textOf);
+    if (texts.length > 0 && (node.type as unknown) !== Text) rows.push(texts);
+    kids.forEach(visit);
+  };
+  visit(root);
+  return rows;
+}
+
+describe('BalanceSheetPDF: current / non-current group rows', () => {
+  it('prints each group heading, its accounts and its subtotal with the group total', async () => {
+    await i18n.changeLanguage('id');
+    await i18n.loadNamespaces(['pdf']);
+    // The route body as the server bundle passes it (entry.tsx spreads the same fields).
+    const body = bsBody as unknown as Omit<React.ComponentProps<typeof BalanceSheetPDF>, 'company' | 'asOf'>;
+    const rows = printedRows(<BalanceSheetPDF {...body} company={{ name: 'PT Contoh Pangan' }} asOf="2026-03-31" />);
+    const at = (row: string[]) => rows.findIndex((r) => JSON.stringify(r) === JSON.stringify(row));
+    const order = [
+      ['Aset Lancar'], ['Petty Cash', pdfRp(100)], ['Piutang Usaha (Dagang)', pdfRp(40)], ['Total Aset Lancar', pdfRp(140)],
+      ['Aset Tidak Lancar'], ['Aset Tetap', pdfRp(388)], ['Gedung', pdfRp(500)], ['Akumulasi Penyusutan Gedung', pdfRp(-120)],
+      ['Saldo langsung grup', pdfRp(8)], ['Total Aset Tidak Lancar', pdfRp(388)],
+      ['Liabilitas Jangka Pendek'], ['Hutang Usaha (Dagang)', pdfRp(70)], ['Total Liabilitas Jangka Pendek', pdfRp(70)],
+      ['Liabilitas Jangka Panjang'], ['Tidak ada saldo'], ['Total Liabilitas Jangka Panjang', pdfRp(0)],
+    ];
+    const positions = order.map(at);
+    for (const [i, row] of order.entries()) expect(positions[i], `${row.join(' | ')} in ${JSON.stringify(rows)}`).toBeGreaterThanOrEqual(0);
+    expect(positions).toEqual([...positions].sort((a, b) => a - b));
+    // The plain legacy tree is not printed next to the groups.
+    expect(at(['Petty Cash', pdfRp(528)])).toBe(-1);
+  });
 });

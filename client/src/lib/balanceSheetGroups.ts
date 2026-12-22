@@ -32,12 +32,28 @@ export interface BsGroup {
   total: number;
 }
 
+/**
+ * An account in an unclassified group (meta.unclassified). reason noGroup: no current / non-current
+ * report group yet; rootTypeMismatch: it sits under a parent of another root type (move it).
+ * Older servers send no reason; such an entry counts as noGroup.
+ */
 export interface BsUnclassified {
   id: string;
   accountNumber: string;
   name: string;
-  rootType: 'ASSET' | 'LIABILITY';
+  rootType: string;
   balance: number;
+  reason?: 'noGroup' | 'rootTypeMismatch';
+}
+
+/** Unclassified accounts split by what fixes them, each as "number name" for a notice. */
+export function unclassifiedByReason(list: readonly BsUnclassified[] | undefined): { noGroup: string[]; rootTypeMismatch: string[] } {
+  const label = (u: BsUnclassified) => `${u.accountNumber} ${u.name}`;
+  const all = list ?? [];
+  return {
+    noGroup: all.filter((u) => u.reason !== 'rootTypeMismatch').map(label),
+    rootTypeMismatch: all.filter((u) => u.reason === 'rootTypeMismatch').map(label),
+  };
 }
 
 /** heading: group name; group/item: account rows (level from 1); empty: no accounts; total: the group's subtotal. */

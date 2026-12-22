@@ -12,6 +12,7 @@
  *   group and meta.unclassified, and the groups of a side add up to its legacy total;
  * - characterization: the legacy fields (trees, totals, meta) equal the earlier implementation's own
  *   ledger aggregates (kept below as legacyBalanceSheet) on several days, a close journal included;
+ * - an impossible calendar day (2408-04-31) answers 400 REPORT_DAY_INVALID;
  * - volume: 5,000 ledger rows give the same group sums as the rows themselves.
  * Every test ends with assertReportsAgree.
  */
@@ -251,7 +252,7 @@ d('balance sheet current and non-current groups (year 2408)', () => {
       // No report group anywhere up the chain: unclassified group and meta list.
       expect(findIn(group(after, 'UNCLASSIFIED_ASSET')!.accounts, x.suspense)?.balance).toBe(5 * JT);
       const stray = await tx.account.findUniqueOrThrow({ where: { id: x.suspense } });
-      expect(after.meta.unclassified).toContainEqual({ id: x.suspense, accountNumber: stray.accountNumber, name: stray.name, rootType: 'ASSET', balance: 5 * JT });
+      expect(after.meta.unclassified).toContainEqual({ id: x.suspense, accountNumber: stray.accountNumber, name: stray.name, rootType: 'ASSET', balance: 5 * JT, reason: 'noGroup' });
     });
   });
 
@@ -278,6 +279,16 @@ d('balance sheet current and non-current groups (year 2408)', () => {
       expect(findIn(yearEnd.equity, 'current-profit')?.balance).toBe(130 * JT);
       const nextYear = await sheet(`${Y + 1}-01-15`);
       expect(findIn(nextYear.equity, 'retained-earnings:retainedAccount')?.balance).toBe(17 * JT);
+    });
+  });
+
+  it('an impossible calendar day is a 400 REPORT_DAY_INVALID, not a 500', async () => {
+    await inRollback(async () => {
+      for (const date of [`${Y}-04-31`, `${Y}-02-30`]) {
+        const r = await callRoute(reportsRouter, 'get', '/balance-sheet', { query: { date } });
+        expect(r.status, date).toBe(400);
+        expect(r.body, date).toMatchObject({ code: 'REPORT_DAY_INVALID' });
+      }
     });
   });
 
