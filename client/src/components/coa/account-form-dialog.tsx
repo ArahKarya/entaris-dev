@@ -23,6 +23,8 @@ import { Field } from '@/components/shared';
 import { isValidAccountNumber, normalizeAccountNumber, prefixChanged } from '@/lib/accountRules';
 import { apiErrorMessage, rootTypeFromNumber, rootTypeLabel, walkTree, type CoaNode } from './coa-tree';
 import { SystemAccountBadge } from './coa-tree-table';
+import { cashFlowCategoriesFor, fromSelectValue, INHERIT, reportGroupsFor, toSelectValue } from '@/lib/accountRules';
+import { ReportAttributeFields } from './report-attribute-fields';
 
 const NO_PARENT = '__root__';
 
@@ -82,6 +84,8 @@ export function AccountFormDialog({ state, onClose, tree, systemRoles }: Account
   const [rootType, setRootType] = useState<string>('ASSET');
   const [isGroup, setIsGroup] = useState(false);
   const [isActive, setIsActive] = useState(true);
+  const [reportGroup, setReportGroup] = useState(INHERIT);
+  const [cashFlowCategory, setCashFlowCategory] = useState(INHERIT);
   const [error, setError] = useState('');
   const [fieldErrors, setFieldErrors] = useState<{
     accountNumber?: string;
@@ -100,6 +104,8 @@ export function AccountFormDialog({ state, onClose, tree, systemRoles }: Account
       setRootType(state.node.rootType);
       setIsGroup(state.node.isGroup);
       setIsActive(state.node.isActive);
+      setReportGroup(toSelectValue(state.node.account.reportGroup));
+      setCashFlowCategory(toSelectValue(state.node.account.cashFlowCategory));
     } else {
       const p = state.parent;
       setParentId(p?.id ?? NO_PARENT);
@@ -107,6 +113,8 @@ export function AccountFormDialog({ state, onClose, tree, systemRoles }: Account
       setName('');
       setRootType(p?.rootType ?? 'ASSET');
       setIsGroup(false);
+      setReportGroup(INHERIT);
+      setCashFlowCategory(INHERIT);
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [stateKey]);
@@ -133,6 +141,15 @@ export function AccountFormDialog({ state, onClose, tree, systemRoles }: Account
       }
     }
   };
+
+  // The root type the account will have: a number change without ledger rows re-derives it.
+  const effectiveRootType =
+    isEdit && editNode && prefixChanged(editNode.accountNumber, normalizeAccountNumber(accountNumber))
+      ? (rootTypeFromNumber(accountNumber) ?? rootType)
+      : rootType;
+  // A chosen value that no longer fits the root type falls back to "inherit".
+  const shownReportGroup = (reportGroupsFor(effectiveRootType) as readonly string[]).includes(reportGroup) ? reportGroup : INHERIT;
+  const shownCashFlowCategory = (cashFlowCategoriesFor(effectiveRootType) as readonly string[]).includes(cashFlowCategory) ? cashFlowCategory : INHERIT;
 
   const mutation = useMutation({
     mutationFn: (payload: Record<string, unknown>) =>
@@ -168,6 +185,10 @@ export function AccountFormDialog({ state, onClose, tree, systemRoles }: Account
       if (name !== editNode.name) changes.name = name;
       if (isGroup !== editNode.isGroup) changes.isGroup = isGroup;
       if (isActive !== editNode.isActive) changes.isActive = isActive;
+      const sendGroup = fromSelectValue(shownReportGroup);
+      const sendCategory = fromSelectValue(shownCashFlowCategory);
+      if (sendGroup !== (editNode.account.reportGroup ?? null)) changes.reportGroup = sendGroup;
+      if (sendCategory !== (editNode.account.cashFlowCategory ?? null)) changes.cashFlowCategory = sendCategory;
       if (Object.keys(changes).length === 0) return onClose();
       mutation.mutate(changes);
     } else {
@@ -176,6 +197,8 @@ export function AccountFormDialog({ state, onClose, tree, systemRoles }: Account
         name,
         isGroup,
         parentId: parent?.id || null,
+        reportGroup: fromSelectValue(shownReportGroup),
+        cashFlowCategory: fromSelectValue(shownCashFlowCategory),
       });
     }
   };
@@ -257,11 +280,7 @@ export function AccountFormDialog({ state, onClose, tree, systemRoles }: Account
                 {(ctl) => (
                   <Input
                     {...ctl}
-                    value={rootTypeLabel(
-                      isEdit && !locked && editNode && prefixChanged(editNode.accountNumber, normalizeAccountNumber(accountNumber))
-                        ? (rootTypeFromNumber(accountNumber) ?? rootType)
-                        : rootType,
-                    )}
+                    value={rootTypeLabel(isEdit && locked ? rootType : effectiveRootType)}
                     disabled
                     readOnly
                   />
@@ -272,6 +291,16 @@ export function AccountFormDialog({ state, onClose, tree, systemRoles }: Account
             <Field label={t('accountFormDialog.name')} required error={fieldErrors.name}>
               <Input value={name} onChange={(e) => setName(e.target.value)} placeholder={t('accountFormDialog.namePlaceholder')} />
             </Field>
+
+            <ReportAttributeFields
+              mode={isEdit ? 'edit' : 'create'}
+              rootType={effectiveRootType}
+              reportGroup={shownReportGroup}
+              cashFlowCategory={shownCashFlowCategory}
+              onReportGroupChange={setReportGroup}
+              onCashFlowCategoryChange={setCashFlowCategory}
+              effective={isEdit ? editNode?.account.reportAttributes : (parent?.account.reportAttributes ?? null)}
+            />
 
             <Checkbox
               checked={isGroup}

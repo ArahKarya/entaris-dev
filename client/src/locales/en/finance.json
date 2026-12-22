@@ -41,7 +41,40 @@
     "cancel": "Cancel",
     "saveChanges": "Save changes",
     "save": "Save account",
-    "lockedHint": "This account already has transactions, so its group status is locked."
+    "lockedHint": "This account already has transactions, so its group status is locked.",
+    "reportGroup": "Report group",
+    "cashFlowCategory": "Cash flow category",
+    "reportAttributes": {
+      "inherit": "Inherit from parent",
+      "own": "Set on this account: {{label}}.",
+      "inherited": "Effective: {{label}} (inherited from {{from}}).",
+      "pattern": "Effective: {{label}} (default pattern {{from}}).",
+      "willInherit": "Will inherit {{label}} (from {{from}}).",
+      "willPattern": "Will inherit {{label}} (default pattern {{from}}).",
+      "unclassified": "Unclassified: shown under \"Unclassified\" in the reports until set.",
+      "noParent": "No parent: follows the default pattern when the number matches one, otherwise unclassified."
+    },
+    "reportGroups": {
+      "CURRENT_ASSET": "Current assets",
+      "NON_CURRENT_ASSET": "Non-current assets",
+      "CURRENT_LIABILITY": "Current liabilities",
+      "NON_CURRENT_LIABILITY": "Non-current liabilities",
+      "EQUITY": "Equity",
+      "REVENUE": "Operating revenue",
+      "COGS": "Cost of goods sold",
+      "OPERATING_EXPENSE": "Operating expenses",
+      "OTHER_INCOME": "Other income",
+      "OTHER_EXPENSE": "Other expenses",
+      "FINANCE_COST": "Finance costs",
+      "INCOME_TAX": "Income tax expense"
+    },
+    "cashFlowCategories": {
+      "CASH": "Cash & bank",
+      "OPERATING": "Operating",
+      "INVESTING": "Investing",
+      "FINANCING": "Financing",
+      "NON_CASH": "Non-cash"
+    }
   },
   "accountPicker": {
     "placeholder": "Choose account…",

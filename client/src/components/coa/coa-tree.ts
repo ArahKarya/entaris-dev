@@ -60,7 +60,22 @@ export interface CoaAccount {
   periodYearName?: string | null;
   /** True on revenue, expense and current-profit rows: a null periodBalance then means "no fiscal year", not "balance sheet". */
   periodApplies?: boolean;
+  /** Stored report attributes (E2-R22); null = inherit from the parent. Absent on an older payload. */
+  reportGroup?: string | null;
+  cashFlowCategory?: string | null;
+  /** Effective report attributes from the server resolver, with where each value comes from. */
+  reportAttributes?: {
+    reportGroup: ResolvedAttribute;
+    cashFlowCategory: ResolvedAttribute;
+  };
   children?: CoaAccount[];
+}
+
+/** One effective report attribute: OWN on the account, INHERITED from `from`, or the seed PATTERN `from`. */
+export interface ResolvedAttribute {
+  value: string | null;
+  source: 'OWN' | 'INHERITED' | 'PATTERN' | null;
+  from: string | null;
 }
 
 export interface CoaNode {
