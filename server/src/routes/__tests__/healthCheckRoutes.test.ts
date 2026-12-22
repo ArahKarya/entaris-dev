@@ -18,6 +18,7 @@ vi.mock('../health/aleChecks', () => ({}));
 vi.mock('../health/partyChecks', () => ({}));
 vi.mock('../health/fiscalYearChecks', () => ({}));
 vi.mock('../health/formerRoleAccountChecks', () => ({}));
+vi.mock('../health/reportChecks', () => ({}));
 vi.mock('../../lib/prisma', () => ({ prisma: { auditLog: { create: vi.fn(async () => ({})) } } }));
 // Real requireCap needs the roles table; here it only has to be recognisable on the route.
 vi.mock('../../middleware/auth', () => ({

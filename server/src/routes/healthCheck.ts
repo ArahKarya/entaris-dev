@@ -22,6 +22,7 @@ import { checkAleFiscalYear } from './health/fiscalYearChecks';
 import { checkFormerRoleAccounts } from './health/formerRoleAccountChecks';
 import { checkInventoryVarianceAccount, checkInventoryVsGl, checkStockValueInvariant } from './health/inventoryChecks';
 import { checkAccruedPayableVsReceipts, checkVendorDepositVsPayments } from './health/purchaseChecks';
+import { checkReports } from './health/reportChecks';
 import { FIX_ACTION, previewAccountBalanceDrift, fixAccountBalanceDrift } from './health/fixes';
 
 const router = Router();
@@ -31,7 +32,7 @@ const DETECT_ONLY_MESSAGE = 'Pemeriksaan ini hanya mendeteksi. Koreksi lewat jur
 // GET /api/health-check: Run all diagnostic checks in parallel
 router.get('/', async (_req, res) => {
   try {
-    const checks: CheckResult[] = await Promise.all([
+    const [domainChecks, reportChecks] = await Promise.all([Promise.all([
       checkAleSync(),
       checkAccountBalanceDrift(),
       checkUnbalancedJournals(),
@@ -53,7 +54,8 @@ router.get('/', async (_req, res) => {
       checkFormerRoleAccounts(),
       checkNonJournalAle(),
       checkPartyOutstandingDrift(),
-    ]);
+    ]), checkReports()]);
+    const checks: CheckResult[] = [...domainChecks, ...reportChecks];
 
     const overallStatus = checks.some((c) => c.status === 'error')
       ? 'error'

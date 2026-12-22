@@ -169,6 +169,13 @@ export const SYSTEM_MESSAGES: MessageDictionary = {
   "Semua baris Buku Besar tercatat lewat jurnal": "Every General Ledger row is booked through a journal",
   "{0} mitra: sisa saldo tersimpan berbeda dengan hitungan saldo awal + invoice + jurnal manual": "{0} parties: the stored outstanding amount differs from opening balance + invoices + manual journals",
   "Sisa saldo tersimpan semua mitra sama dengan hitungannya": "The stored outstanding amount of every party matches its calculation",
+  // health checks: reports agree (E2-R17..R20, PR-9.X1), routes/health/reportChecks.ts
+  "{0} perbandingan laporan keuangan tidak cocok (Neraca, Laba Rugi, Arus Kas)": "{0} financial report comparisons do not match (Balance Sheet, Profit and Loss, Cash Flow)",
+  "Neraca seimbang, Laba Rugi tahun berjalan dan Arus Kas cocok dengan Neraca": "The Balance Sheet balances, and the current-year Profit and Loss and the Cash Flow match the Balance Sheet",
+  "{0} mitra: aging (invoice + saldo awal + penyesuaian) berbeda dengan Piutang/Hutang di Buku Besar": "{0} parties: the aging (invoices + opening balance + adjustments) differs from the receivable/payable in the General Ledger",
+  "Aging Piutang dan Hutang per mitra sama dengan Buku Besar": "The receivable and payable aging of every party matches the General Ledger",
+  "{0} invoice: sisa tagihan tersimpan berbeda dengan hitungan dari pembayaran, uang muka, retur dan penyesuaian": "{0} invoices: the stored outstanding differs from the amount rebuilt from payments, deposits, returns and adjustments",
+  "Sisa tagihan tersimpan semua invoice sama dengan hitungan aging hari ini": "The stored outstanding of every invoice matches today's aging",
   // health checks: schema guards (E7-R11)
   "{0} trigger database hilang dan {1} nonaktif; {2}. Jalankan ulang SQL migrasi trigger sesuai MIGRATION.md (bagian Migrasi trigger).": "{0} database triggers are missing and {1} are disabled; {2}. Re-run the trigger migration SQL as described in MIGRATION.md (section Migrasi trigger).",
   "{0} trigger database hilang; {1}. Setelah restore cadangan lama, mulai ulang aplikasi; bila tetap merah, jalankan ulang SQL migrasi trigger sesuai MIGRATION.md (bagian Migrasi trigger).": "{0} database triggers are missing; {1}. After restoring an older backup, restart the app; if the check stays red, re-run the trigger migration SQL as described in MIGRATION.md (section Migrasi trigger).",
