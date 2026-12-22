@@ -621,7 +621,7 @@ Ringkasan angka cepat (kas, piutang, hutang, rasio) ada di toolset **dashboard**
 
 ### rpt_profit_loss
 
-**Ringkasan:** Laporan laba rugi: pendapatan (REVENUE) dikurangi beban (EXPENSE) per akun berjenjang, dengan totalRevenue, totalExpense, netProfit. Filter periode opsional startDate/endDate. Tanpa startDate/endDate laporan mencakup SEMUA transaksi sejak awal.
+**Ringkasan:** Laporan laba rugi bertingkat (SAK EP) dari buku besar: Pendapatan Usaha - Harga Pokok Penjualan = Laba Kotor; - Beban Usaha = Laba Usaha; + Pendapatan Lain-lain - Beban Lain-lain - Beban Keuangan = Laba Sebelum Pajak; - Beban Pajak Penghasilan = Laba Bersih. Seksi akun menurut kelompok laporan efektif akun (atribut COA, diwarisi dari induk), bukan nomor akun; akun pendapatan/beban tanpa kelompok masuk seksi Belum Diklasifikasi (tetap dihitung di laba) dan didaftar di meta.unclassified. Field lama revenue/expense/totalRevenue/totalExpense/netProfit tetap ada (netProfit = summary.netProfit). Filter periode opsional startDate/endDate. Tanpa startDate/endDate laporan mencakup SEMUA transaksi sejak awal.
 
 - **Risk / tier:** `read` / Auto
 - **Roles & izin:** Admin, Accountant, Viewer (modul `reports` / `view`)
@@ -653,15 +653,16 @@ Ringkasan angka cepat (kas, piutang, hutang, rasio) ada di toolset **dashboard**
 {
   "ok": true,
   "kind": "read",
-  "data": "<{revenue[], expense[] (pohon akun {id,name,accountNumber,isGroup,balance,children}), total>"
+  "data": "<{statement[] berurutan: {type:'section', key (REVENUE|COGS|OPERATING_EXPENSE|OTHER_INCOME|>"
 }
 ```
 
-**Isi hasil:** {revenue[], expense[] (pohon akun {id,name,accountNumber,isGroup,balance,children}), totalRevenue, totalExpense, netProfit}. Pendapatan = kredit-debit; beban = debit-kredit.
+**Isi hasil:** {statement[] berurutan: {type:'section', key (REVENUE|COGS|OPERATING_EXPENSE|OTHER_INCOME|OTHER_EXPENSE|FINANCE_COST|UNCLASSIFIED_REVENUE|UNCLASSIFIED_EXPENSE|INCOME_TAX), label, effect ADD|SUBTRACT, accounts[] pohon akun, total} atau {type:'subtotal', key (GROSS_PROFIT|OPERATING_PROFIT|PROFIT_BEFORE_TAX|NET_PROFIT), label, amount}; summary {revenue, cogs, grossProfit, operatingExpense, operatingProfit, otherIncome, otherExpense, financeCost, unclassified, profitBeforeTax, incomeTax, netProfit}; meta {startDate, endDate, unclassified[] {id, accountNumber, name, rootType, balance}}; revenue[], expense[] (pohon akun per tipe akar {id,name,accountNumber,isGroup,balance,children}), totalRevenue, totalExpense, netProfit}. Saldo akun pendapatan = kredit-debit; beban = debit-kredit; total seksi bertanda alami, effect menyatakan tambah/kurang.
 
 **Error umum**
 
 - 400: startDate/endDate tidak valid
+- 400 REPORT_RANGE_INVALID: startDate sesudah endDate
 
 **Tool terkait:** [`rpt_balance_sheet`](#rpt_balance_sheet), [`rpt_hpp`](#rpt_hpp)
 
