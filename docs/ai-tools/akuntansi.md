@@ -20,7 +20,7 @@ Entaris memakai pembukuan double-entry otomatis: setiap transaksi (faktur, pemba
 4. **Tahun buku**: setiap posting wajib jatuh pada tahun buku yang terbuka (`getOpenFiscalYear`). `fy_create` membuat periode; `fy_close` menutup buku (jurnal `CLOSE-<nama>`); `fy_reopen` membukanya lagi. Periode yang ditutup menolak posting baru dengan kode `PERIOD_CLOSED`; tanggal yang tidak tercakup tahun buku mana pun ditolak dengan `FISCAL_YEAR_MISSING`. Di dalam tahun buku yang terbuka berlaku **kunci periode bulanan**: `period_lock_get` menampilkan tanggal kuncinya, dan posting, edit, atau pembatalan bertanggal pada atau sebelum tanggal itu ditolak dengan `PERIOD_LOCKED` (quotation, SO, PO, proforma, inquiry, dan surat jalan sementara dikecualikan karena tanpa efek GL/stok). `period_lock_set` memajukan, memundurkan, atau membuka kunci; butuh capability `period.lock` (default hanya Admin), dan memundurkan atau membuka kunci wajib alasan. Koreksi untuk bulan yang terkunci dibuat di periode terbuka, atau minta pemegang `period.lock` memundurkan kunci. Selama tutup atau buka buku tahun itu masih berjalan, posting ke tahun tersebut menunggu paling lama 3 detik lalu ditolak dengan `PERIOD_BUSY`; tidak ada yang tersimpan, jadi ulangi setelah proses itu selesai.
 5. **Akun sistem**: `sysacct_get`/`sysacct_update` memetakan peran akun (Piutang, Hutang, Persediaan, HPP, Uang Muka Karyawan, Laba Ditahan, dst.) ke akun COA konkret. Semua auto-posting membaca pemetaan ini.
 6. **Pajak**: `tax_get_config` dan tiga tool tulisnya mengelola tarif (PPN penjualan/pembelian, PPh potong). `tax_report` meringkas PPN keluaran, PPN masukan, dan PPh per bulan dari faktur berstatus Submitted/Paid/PartiallyPaid/Overdue.
-7. **Aset tetap**: aset dicatat (`fa_create`, nomor `FA-NNNN`) beserta jadwal penyusutan garis lurus bulanan. Penyusutan diposting per baris (`fa_depreciate`) atau massal per bulan (`fa_depreciate_bulk`, selalu coba `dryRun=true` dulu). Pelepasan (`fa_dispose`) hanya mengubah status.
+7. **Aset tetap**: aset dicatat (`fa_create`, nomor `FA-NNNN`) beserta jadwal penyusutan garis lurus: satu baris per bulan mulai bulan sesudah perolehan, sisa pembulatan di bulan terakhir. Nilai sisa tidak boleh melebihi harga perolehan; bila sama, aset tidak punya jadwal. Penyusutan diposting per baris (`fa_depreciate`) atau massal per bulan (`fa_depreciate_bulk`, selalu coba `dryRun=true` dulu). Pelepasan (`fa_dispose`) hanya mengubah status.
 8. **Backfill HPP (antrean lama)**: antrean HPP susulan dari mekanisme lama (`cogs_backfill_list`/`cogs_backfill_summary`) hanya dibaca; baris yang masih terbuka dituntaskan hanya oleh output produksi, tidak lagi oleh stok masuk manual, STT, atau retur. Stok minus yang baru diselesaikan saat barang masuk: bagian yang menutup minus dinilai ulang pada harga masuk, dengan baris Revaluation "Penyelesaian Stok Minus" dan jurnal HPP lawan Persediaan. Item yang masih punya antrean lama terbuka dilewati penyelesaian ini sampai antreannya tuntas.
 
 ### Aturan posting
@@ -633,7 +633,7 @@ Pada AIRA, semua tool tulis di toolset ini tier critical: wajib persetujuan manu
 
 ### fa_create
 
-**Ringkasan:** Mencatat aset tetap baru (nomor FA-NNNN otomatis) dan membuat jadwal penyusutan garis lurus bulanan sepanjang masa manfaat. TIDAK membuat jurnal perolehan: pembelian aset harus dijurnal terpisah.
+**Ringkasan:** Mencatat aset tetap baru (nomor FA-NNNN otomatis) dan membuat jadwal penyusutan garis lurus: satu baris per bulan sepanjang masa manfaat, mulai bulan sesudah tanggal perolehan (juga untuk tanggal 29-31); sisa pembulatan di bulan terakhir. Nilai sisa sama dengan harga perolehan = tanpa jadwal. TIDAK membuat jurnal perolehan: pembelian aset harus dijurnal terpisah.
 
 - **Risk / tier:** `write` / Draft/Approve
 - **Draft-capable:** tidak (efek langsung)
@@ -651,7 +651,7 @@ Pada AIRA, semua tool tulis di toolset ini tier critical: wajib persetujuan manu
 | `acquisitionDate` | body | `date` | ya | Tanggal perolehan (YYYY-MM-DD); harus ada tahun buku yang mencakupnya. |
 | `acquisitionCost` | body | `number` | ya | Harga perolehan. |
 | `usefulLifeMonths` | body | `number` | ya | Masa manfaat dalam bulan. |
-| `salvageValue` | body | `number` | tidak | Nilai sisa (default 0). |
+| `salvageValue` | body | `number` | tidak | Nilai sisa (default 0); tidak boleh melebihi harga perolehan. |
 | `depreciationMethod` | body | enum: `straight_line` | tidak |  |
 | `assetAccountId` | body | `uuid` | ya | Akun aset tetap (neraca). |
 | `depreciationAccountId` | body | `uuid` | ya | Akun beban penyusutan. |
@@ -697,6 +697,8 @@ Pada AIRA, semua tool tulis di toolset ini tier critical: wajib persetujuan manu
 **Error umum**
 
 - 400: tahun buku tidak ditemukan untuk tanggal akuisisi
+- 400 SALVAGE_EXCEEDS_COST: nilai sisa melebihi harga perolehan
+- 400: tanggal akuisisi tidak valid
 
 **Tool terkait:** [`fa_depreciate`](#fa_depreciate), [`fa_import`](#fa_import)
 
@@ -822,7 +824,7 @@ Pada AIRA, semua tool tulis di toolset ini tier critical: wajib persetujuan manu
 
 ### fa_depreciation_cancel
 
-**Ringkasan:** Membatalkan posting satu baris jadwal penyusutan aset: jurnal DEP-… di-void, baris kembali belum diposting, akumulasi penyusutan turun dan nilai buku naik sebesar nilai baris. Hanya baris terposting terakhir (periode paling akhir) per aset; batalkan mundur satu per satu. Setelah dibatalkan baris bisa diposting ulang (fa_depreciate) dengan nomor DEP baru. Butuh capability doc.cancel.
+**Ringkasan:** Membatalkan posting satu baris jadwal penyusutan aset: jurnal DEP-… di-void, baris kembali belum diposting, akumulasi penyusutan turun dan nilai buku naik sebesar nilai baris. Hanya baris terposting terakhir (seq terbesar) per aset; batalkan mundur satu per satu. Setelah dibatalkan baris bisa diposting ulang (fa_depreciate) dengan nomor DEP baru. Butuh capability doc.cancel.
 
 - **Risk / tier:** `critical` / Wajib-Approve
 - **Draft-capable:** tidak (efek langsung)
@@ -976,17 +978,17 @@ Pada AIRA, semua tool tulis di toolset ini tier critical: wajib persetujuan manu
 {
   "ok": true,
   "kind": "read",
-  "data": "<Aset + depreciationEntries[].>"
+  "data": "<Aset + depreciationEntries[] urut seq (nomor bulan dalam jadwal): { id, seq, periodDate (t>"
 }
 ```
 
-**Isi hasil:** Aset + depreciationEntries[].
+**Isi hasil:** Aset + depreciationEntries[] urut seq (nomor bulan dalam jadwal): { id, seq, periodDate (tanggal 1 bulan itu), amount, isPosted, journalEntryId }.
 
 **Tool terkait:** [`fa_depreciate`](#fa_depreciate), [`fa_list`](#fa_list)
 
 ### fa_import
 
-**Ringkasan:** Impor massal aset tetap dari JSON (assets[]: name, category, acquisitionDate, acquisitionCost, usefulLifeMonths, salvageValue, akun aset/penyusutan/akumulasi). Bukan unggah berkas: body JSON biasa. Membuat aset + jadwal penyusutan dalam satu transaksi; tahun buku di luar rentang jatuh ke tahun buku terbaru.
+**Ringkasan:** Impor massal aset tetap dari JSON (assets[]: name, category, acquisitionDate, acquisitionCost, usefulLifeMonths, salvageValue, akun aset/penyusutan/akumulasi). Bukan unggah berkas: body JSON biasa. Membuat aset + jadwal penyusutan (aturan sama dengan fa_create) dalam satu transaksi: satu baris salah membatalkan semuanya; tahun buku di luar rentang jatuh ke tahun buku terbaru.
 
 - **Risk / tier:** `write` / Draft/Approve
 - **Draft-capable:** tidak (efek langsung)
@@ -1051,6 +1053,8 @@ Pada AIRA, semua tool tulis di toolset ini tier critical: wajib persetujuan manu
 **Error umum**
 
 - 400: tidak ada tahun buku
+- 400 SALVAGE_EXCEEDS_COST: nilai sisa melebihi harga perolehan (pesan menyebut urutan dan nama asetnya)
+- 400: tanggal akuisisi tidak valid (pesan menyebut urutan dan nama asetnya)
 
 **Tool terkait:** [`fa_create`](#fa_create)
 
