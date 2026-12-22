@@ -29,6 +29,7 @@ import { recalcPartyOutstanding } from '../utils/accountBalance';
 import { generateDocumentNumber } from '../utils/documentNumber';
 import { systemAccounts, mappedAccount } from '../services/systemAccounts';
 import { resolveJournalFiscalYear } from '../utils/periodGuard';
+import { businessDateValue } from '../utils/businessDate';
 import { logger } from '../lib/logger';
 import { lockInventoryRows } from './inventory/stockLocks';
 import { inventoryAccountFor } from './inventory/itemAccount';
@@ -372,7 +373,7 @@ export async function revisePurchaseInvoiceInTx(
     },
   });
   if (credit) {
-    await recordRevisionCreditAllocationInTx(tx, { creditPaymentId: credit.id, invoiceId: invoice.id, amount: toCredit, allocationDate: now });
+    await recordRevisionCreditAllocationInTx(tx, { creditPaymentId: credit.id, invoiceId: invoice.id, amount: toCredit, allocationDate: businessDateValue(now) });
   }
   // The change of the landed-cost spread, per revised landed line and STT line, with the
   // Revaluation of this revision that carried the STT line's delta (E5-R14).
