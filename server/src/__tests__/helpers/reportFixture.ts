@@ -5,7 +5,7 @@ import { manualJournalRule } from '../../services/ledger/accountGuard';
 import { accountBalancesAsOf } from '../../services/ledger/ledgerQueries';
 import { setOpeningBalanceInTx } from '../../services/ledger/openingBalance';
 import { roleAccountIds } from '../../services/ledger/partyRules';
-import { customerAgingAsOf } from '../../services/reports/agingAsOf';
+import { agingAsOf, type AgingSide } from '../../services/reports/agingAsOf';
 import { addDays } from '../../utils/businessDate';
 import reportsRouter from '../../routes/reports';
 import { createFiscalYear } from './periodFixture';
@@ -147,14 +147,14 @@ const cents = (v: Decimal.Value) => new Decimal(v).toDecimalPlaces(2);
  * routeHarness txPrismaProxy):
  *   1. the balance sheet balances: total assets = total liabilities + total equity;
  *   2. P/L from `fyStart` to `day` = the balance sheet's current-year profit (Laba Tahun Berjalan).
- *   3. the receivable aging as of `day` (services/reports/agingAsOf.ts): for every party in
- *      `agingParties` (the fixture parties whose history the tables hold in full, as passed to
- *      assertArApClean) the rebuilt documents, opening and adjustment equal the party's GL AR, so the
- *      difference row is 0.00. This is the aging = GL check: it fails when the reconstruction drops,
- *      doubles or misdates a component. The sums over every party (aging GL = GL of the receivable
- *      accounts, buckets + adjustment + difference = GL per row) are sanity checks only: the difference
- *      row makes them hold by construction.
- * Later PRs add: cash-flow closing = balance-sheet cash (9.K1), the payable aging (9.A2).
+ *   3. the receivable and the payable aging as of `day` (services/reports/agingAsOf.ts): for every
+ *      party in `agingParties` (the fixture parties whose history the tables hold in full, as passed
+ *      to assertArApClean) the rebuilt documents, opening and adjustment equal the party's GL AR (or
+ *      GL AP), so the difference row is 0.00. This is the aging = GL check: it fails when the
+ *      reconstruction drops, doubles or misdates a component. The sums over every party (aging GL =
+ *      GL of the side's accounts, buckets + adjustment + difference = GL per row) are sanity checks
+ *      only: the difference row makes them hold by construction.
+ * Later PRs add: cash-flow closing = balance-sheet cash (9.K1).
  */
 export async function assertReportsAgree(
   db: Tx,
@@ -173,25 +173,32 @@ export async function assertReportsAgree(
   if (!cents(pl.body.netProfit).eq(cents(current.balance))) {
     throw new Error(`P/L ${fyStart}..${day} net profit ${pl.body.netProfit} differs from the balance sheet current-year profit ${current.balance}`);
   }
-  await assertReceivableAgingAgrees(db, day, agingParties);
+  await assertAgingAgrees(db, 'RECEIVABLE', day, agingParties);
+  await assertAgingAgrees(db, 'PAYABLE', day, agingParties);
 }
 
-async function assertReceivableAgingAgrees(db: Tx, day: string, clean: readonly string[]): Promise<void> {
-  const aging = await customerAgingAsOf(db, day);
-  const arIds = await roleAccountIds(db, 'AR', { includeFormer: true });
-  const balances = await accountBalancesAsOf(db, day, { accountIds: arIds });
+const AGING_LABEL: Readonly<Record<AgingSide, { role: 'AR' | 'AP'; label: string }>> = {
+  RECEIVABLE: { role: 'AR', label: 'receivable' },
+  PAYABLE: { role: 'AP', label: 'payable' },
+};
+
+async function assertAgingAgrees(db: Tx, side: AgingSide, day: string, clean: readonly string[]): Promise<void> {
+  const { role, label } = AGING_LABEL[side];
+  const aging = await agingAsOf(db, side, day);
+  const ids = await roleAccountIds(db, role, { includeFormer: true });
+  const balances = await accountBalancesAsOf(db, day, { accountIds: ids });
   const gl = [...balances.values()].reduce((s, b) => s.add(b.balance.toString()), new Decimal(0));
   if (!gl.eq(aging.totals.gl.toString())) {
-    throw new Error(`receivable aging ${day} totals ${aging.totals.gl.toFixed(2)}, the GL of the receivable accounts ${gl.toFixed(2)}`);
+    throw new Error(`${label} aging ${day} totals ${aging.totals.gl.toFixed(2)}, the GL of the ${label} accounts ${gl.toFixed(2)}`);
   }
   for (const p of aging.parties) {
-    if (!p.total.eq(p.gl)) throw new Error(`receivable aging ${day} party ${p.partyId}: rows add up to ${p.total.toFixed(2)}, GL ${p.gl.toFixed(2)}`);
+    if (!p.total.eq(p.gl)) throw new Error(`${label} aging ${day} party ${p.partyId}: rows add up to ${p.total.toFixed(2)}, GL ${p.gl.toFixed(2)}`);
   }
   for (const id of clean) {
     const p = aging.parties.find((r) => r.partyId === id);
     if (p && !p.difference.isZero()) {
       throw new Error(
-        `receivable aging ${day} party ${id}: documents ${p.documentsTotal.toFixed(2)} + opening ${p.opening.toFixed(2)} + adjustment ${p.adjustments.toFixed(2)} `
+        `${label} aging ${day} party ${id}: documents ${p.documentsTotal.toFixed(2)} + opening ${p.opening.toFixed(2)} + adjustment ${p.adjustments.toFixed(2)} `
         + `differ from the GL ${p.gl.toFixed(2)} by ${p.difference.toFixed(2)}`,
       );
     }
