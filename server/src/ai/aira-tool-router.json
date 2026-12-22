@@ -2838,7 +2838,7 @@
       "group": "Laporan",
       "toolset": "dashboard",
       "module": "reports",
-      "desc": "Ringkasan umur piutang dan hutang per akhir tanggal asOf (default hari ini) dari rekonstruksi yang sama dengan rpt_aging: 5 ember (Belum JT, 1-30, 31-60, 61-90, >90 hari; umur = hari kerja WIB sejak jatuh tempo, atau sejak tanggal Invoice bila tanpa jatuh tempo) dari Invoice bersisa dan saldo awal pihak, plus ember ke-6 \"Penyesuaian & selisih GL\" bila ada penyesuaian manual atau selisih terhadap GL. totalReceivable/totalPayable = saldo GL akun Piutang/Hutang (= jumlah ember).",
+      "desc": "Ringkasan umur piutang dan hutang per akhir tanggal asOf (default hari ini) dari rekonstruksi yang sama dengan rpt_aging: 5 ember (Belum JT, 1-30, 31-60, 61-90, >90 hari; umur = hari kalender menurut tanggal WIB sejak jatuh tempo, atau sejak tanggal Invoice bila tanpa jatuh tempo) dari Invoice bersisa dan saldo awal pihak, plus ember ke-6 \"Penyesuaian & selisih GL\" bila ada penyesuaian manual atau selisih terhadap GL. totalReceivable/totalPayable = saldo GL akun Piutang/Hutang (= jumlah ember).",
       "risk": "read",
       "roles": [
         "Admin",
@@ -3225,7 +3225,7 @@
       "group": "Laporan",
       "toolset": "dashboard",
       "module": "reports",
-      "desc": "Faktur penjualan dan pembelian yang sudah lewat jatuh tempo dan masih bersisa per hari ini (umur = hari kerja WIB sejak jatuh tempo, atau sejak tanggal Invoice bila tanpa jatuh tempo; Invoice tanpa jatuh tempo terlambat sejak hari sesudah tanggalnya); gabungan maks. 10 teratas urut paling terlambat. Tanpa parameter.",
+      "desc": "Faktur penjualan dan pembelian yang sudah lewat jatuh tempo dan masih bersisa sekarang (sisa tersimpan; umur = hari kalender menurut tanggal WIB sejak jatuh tempo, atau sejak tanggal Invoice bila tanpa jatuh tempo; Invoice tanpa jatuh tempo terlambat sejak hari sesudah tanggalnya); gabungan maks. 10 teratas urut paling terlambat. Tanpa parameter.",
       "risk": "read",
       "roles": [
         "Admin",
@@ -3237,7 +3237,7 @@
       "output": {
         "items": "array"
       },
-      "outputSummary": "Array {type: sales|purchase, invoiceNumber, partyName, amount (sisa), dueDate (YYYY-MM-DD hari mulai umur: jatuh tempo, atau tanggal Invoice), daysOverdue (hari kerja)}.",
+      "outputSummary": "Array {type: sales|purchase, invoiceNumber, partyName, amount (sisa), dueDate (YYYY-MM-DD hari mulai umur: jatuh tempo, atau tanggal Invoice), daysOverdue (hari kalender)}.",
       "handler": "GET /api/dashboard/overdue",
       "permAction": "view",
       "enabled": true,
@@ -3354,7 +3354,7 @@
       "group": "Laporan",
       "toolset": "dashboard",
       "module": "reports",
-      "desc": "Faktur penjualan/pembelian yang BELUM jatuh tempo namun jatuh tempo dalam 14 hari ke depan dan masih bersisa (umur = hari kerja WIB sejak jatuh tempo, atau sejak tanggal Invoice bila tanpa jatuh tempo; Invoice tanpa jatuh tempo bertanggal hari ini ikut dengan daysLeft 0); gabungan maks. 8 teratas urut paling dekat. Pelengkap rpt_dash_overdue.",
+      "desc": "Faktur penjualan/pembelian yang BELUM jatuh tempo namun jatuh tempo dalam 14 hari ke depan dan masih bersisa sekarang (sisa tersimpan, termasuk Invoice bertanggal sesudah hari ini; umur = hari kalender menurut tanggal WIB sejak jatuh tempo, atau sejak tanggal Invoice bila tanpa jatuh tempo; Invoice tanpa jatuh tempo bertanggal hari ini ikut dengan daysLeft 0); gabungan maks. 8 teratas urut paling dekat. Pelengkap rpt_dash_overdue.",
       "risk": "read",
       "roles": [
         "Admin",
@@ -11112,7 +11112,7 @@
       "group": "Laporan",
       "toolset": "laporan",
       "module": "reports",
-      "desc": "Umur piutang (type=Customer, default) atau umur hutang (type=Supplier) per pihak (per partyId, bukan per nama) pada akhir tanggal asOf (default hari ini), direkonstruksi dari dokumen bertanggal (Invoice bukan Draft/Cancelled sekarang dikurangi pembayaran, uang muka, retur, tutup sisa, dan revisi harga sampai tanggal itu) plus saldo awal pihak, lalu diikat ke buku besar akun Piutang/Hutang: baris per pihak = ember umur + penyesuaian manual (jurnal manual/impor/berulang ber-pihak) + selisih terhadap GL, sehingga total = GL. Ember: current (belum JT), 1-30, 31-60, 61-90, >90 hari; umur = hari kerja WIB sejak jatuh tempo, atau sejak tanggal Invoice bila tanpa jatuh tempo. Baris partyId null = baris buku besar Piutang/Hutang tanpa pihak. Catatan: nama tool menyebut receivable tetapi juga melayani hutang lewat type=Supplier.",
+      "desc": "Umur piutang (type=Customer, default) atau umur hutang (type=Supplier) per pihak (per partyId, bukan per nama) pada akhir tanggal asOf (default hari ini), direkonstruksi dari dokumen bertanggal (Invoice bukan Draft/Cancelled sekarang dikurangi pembayaran, uang muka, retur, tutup sisa, dan revisi harga sampai tanggal itu) plus saldo awal pihak, lalu diikat ke buku besar akun Piutang/Hutang: baris per pihak = ember umur + penyesuaian manual (jurnal manual/impor/berulang ber-pihak) + selisih terhadap GL, sehingga total = GL. Ember: current (belum JT), 1-30, 31-60, 61-90, >90 hari; umur = hari kalender menurut tanggal WIB sejak jatuh tempo, atau sejak tanggal Invoice bila tanpa jatuh tempo. Baris partyId null = baris buku besar Piutang/Hutang tanpa pihak. Catatan: nama tool menyebut receivable tetapi juga melayani hutang lewat type=Supplier.",
       "risk": "read",
       "roles": [
         "Admin",
@@ -11442,7 +11442,7 @@
       "group": "Laporan",
       "toolset": "laporan",
       "module": "reports",
-      "desc": "Jadwal jatuh tempo hutang: semua faktur pembelian bersisa per hari ini (bukan Draft/Cancelled, sisa dari rekonstruksi aging) urut hari mulai umur; daysUntilDue = hari kerja WIB sampai jatuh tempo, atau sampai tanggal Invoice bila tanpa jatuh tempo (jadi Invoice tanpa jatuh tempo langsung terlambat sejak hari sesudah tanggalnya). Status overdue/due_soon (<=7 hari)/on_track. Tanpa parameter.",
+      "desc": "Jadwal jatuh tempo hutang: semua faktur pembelian bersisa per hari ini (bukan Draft/Cancelled, sisa tersimpan sekarang: termasuk Invoice bertanggal sesudah hari ini, dan pembayaran bertanggal sesudah hari ini sudah mengurangi sisa) urut hari mulai umur; daysUntilDue = hari kalender menurut tanggal WIB sampai jatuh tempo, atau sampai tanggal Invoice bila tanpa jatuh tempo (jadi Invoice tanpa jatuh tempo langsung terlambat sejak hari sesudah tanggalnya). Status overdue/due_soon (<=7 hari)/on_track. Tanpa parameter.",
       "risk": "read",
       "roles": [
         "Admin",
@@ -11693,7 +11693,7 @@
       "group": "Laporan",
       "toolset": "laporan",
       "module": "reports",
-      "desc": "Jadwal jatuh tempo piutang: semua faktur penjualan bersisa per hari ini (bukan Draft/Cancelled, sisa dari rekonstruksi aging) urut hari mulai umur; daysUntilDue = hari kerja WIB sampai jatuh tempo, atau sampai tanggal Invoice bila tanpa jatuh tempo (jadi Invoice tanpa jatuh tempo langsung terlambat sejak hari sesudah tanggalnya). Status overdue/due_soon (<=7 hari)/on_track. Tanpa parameter.",
+      "desc": "Jadwal jatuh tempo piutang: semua faktur penjualan bersisa per hari ini (bukan Draft/Cancelled, sisa tersimpan sekarang: termasuk Invoice bertanggal sesudah hari ini, dan pembayaran bertanggal sesudah hari ini sudah mengurangi sisa) urut hari mulai umur; daysUntilDue = hari kalender menurut tanggal WIB sampai jatuh tempo, atau sampai tanggal Invoice bila tanpa jatuh tempo (jadi Invoice tanpa jatuh tempo langsung terlambat sejak hari sesudah tanggalnya). Status overdue/due_soon (<=7 hari)/on_track. Tanpa parameter.",
       "risk": "read",
       "roles": [
         "Admin",

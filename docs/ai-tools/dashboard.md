@@ -128,7 +128,7 @@ Toolset **dashboard** adalah ringkasan angka cepat yang sama dengan kartu dan gr
 
 ### rpt_dash_aging_summary
 
-**Ringkasan:** Ringkasan umur piutang dan hutang per akhir tanggal asOf (default hari ini) dari rekonstruksi yang sama dengan rpt_aging: 5 ember (Belum JT, 1-30, 31-60, 61-90, >90 hari; umur = hari kerja WIB sejak jatuh tempo, atau sejak tanggal Invoice bila tanpa jatuh tempo) dari Invoice bersisa dan saldo awal pihak, plus ember ke-6 "Penyesuaian & selisih GL" bila ada penyesuaian manual atau selisih terhadap GL. totalReceivable/totalPayable = saldo GL akun Piutang/Hutang (= jumlah ember).
+**Ringkasan:** Ringkasan umur piutang dan hutang per akhir tanggal asOf (default hari ini) dari rekonstruksi yang sama dengan rpt_aging: 5 ember (Belum JT, 1-30, 31-60, 61-90, >90 hari; umur = hari kalender menurut tanggal WIB sejak jatuh tempo, atau sejak tanggal Invoice bila tanpa jatuh tempo) dari Invoice bersisa dan saldo awal pihak, plus ember ke-6 "Penyesuaian & selisih GL" bila ada penyesuaian manual atau selisih terhadap GL. totalReceivable/totalPayable = saldo GL akun Piutang/Hutang (= jumlah ember).
 
 - **Risk / tier:** `read` / Auto
 - **Roles & izin:** Admin, Accountant, Viewer (modul `reports` / `view`)
@@ -438,7 +438,7 @@ Toolset **dashboard** adalah ringkasan angka cepat yang sama dengan kartu dan gr
 
 ### rpt_dash_overdue
 
-**Ringkasan:** Faktur penjualan dan pembelian yang sudah lewat jatuh tempo dan masih bersisa per hari ini (umur = hari kerja WIB sejak jatuh tempo, atau sejak tanggal Invoice bila tanpa jatuh tempo; Invoice tanpa jatuh tempo terlambat sejak hari sesudah tanggalnya); gabungan maks. 10 teratas urut paling terlambat. Tanpa parameter.
+**Ringkasan:** Faktur penjualan dan pembelian yang sudah lewat jatuh tempo dan masih bersisa sekarang (sisa tersimpan; umur = hari kalender menurut tanggal WIB sejak jatuh tempo, atau sejak tanggal Invoice bila tanpa jatuh tempo; Invoice tanpa jatuh tempo terlambat sejak hari sesudah tanggalnya); gabungan maks. 10 teratas urut paling terlambat. Tanpa parameter.
 
 - **Risk / tier:** `read` / Auto
 - **Roles & izin:** Admin, Accountant, Viewer (modul `reports` / `view`)
@@ -466,7 +466,7 @@ Toolset **dashboard** adalah ringkasan angka cepat yang sama dengan kartu dan gr
 }
 ```
 
-**Isi hasil:** Array {type: sales|purchase, invoiceNumber, partyName, amount (sisa), dueDate (YYYY-MM-DD hari mulai umur: jatuh tempo, atau tanggal Invoice), daysOverdue (hari kerja)}.
+**Isi hasil:** Array {type: sales|purchase, invoiceNumber, partyName, amount (sisa), dueDate (YYYY-MM-DD hari mulai umur: jatuh tempo, atau tanggal Invoice), daysOverdue (hari kalender)}.
 
 **Tool terkait:** [`get_receivable_schedule`](laporan.md#get_receivable_schedule), [`get_payable_schedule`](laporan.md#get_payable_schedule)
 
@@ -603,7 +603,7 @@ Toolset **dashboard** adalah ringkasan angka cepat yang sama dengan kartu dan gr
 
 ### rpt_dash_upcoming_due
 
-**Ringkasan:** Faktur penjualan/pembelian yang BELUM jatuh tempo namun jatuh tempo dalam 14 hari ke depan dan masih bersisa (umur = hari kerja WIB sejak jatuh tempo, atau sejak tanggal Invoice bila tanpa jatuh tempo; Invoice tanpa jatuh tempo bertanggal hari ini ikut dengan daysLeft 0); gabungan maks. 8 teratas urut paling dekat. Pelengkap rpt_dash_overdue.
+**Ringkasan:** Faktur penjualan/pembelian yang BELUM jatuh tempo namun jatuh tempo dalam 14 hari ke depan dan masih bersisa sekarang (sisa tersimpan, termasuk Invoice bertanggal sesudah hari ini; umur = hari kalender menurut tanggal WIB sejak jatuh tempo, atau sejak tanggal Invoice bila tanpa jatuh tempo; Invoice tanpa jatuh tempo bertanggal hari ini ikut dengan daysLeft 0); gabungan maks. 8 teratas urut paling dekat. Pelengkap rpt_dash_overdue.
 
 - **Risk / tier:** `read` / Auto
 - **Roles & izin:** Admin, Accountant, Viewer (modul `reports` / `view`)
