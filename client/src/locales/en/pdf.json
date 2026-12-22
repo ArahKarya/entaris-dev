@@ -329,7 +329,17 @@
       "debit": "Debit",
       "credit": "Credit",
       "balanced": "Trial balance is balanced",
-      "unbalanced": "Trial balance is not balanced"
+      "unbalanced": "Trial balance is not balanced",
+      "columns": {
+        "openingDebit": "Opening Debit",
+        "openingCredit": "Opening Credit",
+        "debit": "Period Debit",
+        "credit": "Period Credit",
+        "closingDebit": "Closing Debit",
+        "closingCredit": "Closing Credit"
+      },
+      "groupTag": "group",
+      "inactiveTag": "inactive"
     },
     "profitLoss": {
       "title": "PROFIT AND LOSS STATEMENT",

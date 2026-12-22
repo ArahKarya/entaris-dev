@@ -106,7 +106,21 @@ const cases: Array<[string, () => ReactElement]> = [
       totals={{ totalMaterialCost: 500000, totalCostInputSide: 0, totalCostOutputSide: 0, totalByproductValue: 0, computedHpp: 8333.33, hppManualOverride: false, mainOutputQty: 60 }} />
   )],
   ['DailyReportPDF', () => <DailyReportPDF company={company} date={day} data={emptyDaily} />],
-  ['TrialBalancePDF', () => <TrialBalancePDF company={company} period="Okt 2026" rows={[{ accountNumber: '1100', accountName: 'Kas', debit: 1000, credit: 0 }]} />],
+  ['TrialBalancePDF', () => (
+    <TrialBalancePDF company={company} period="2026-03-01 s/d 2026-03-31" balanced
+      rows={[
+        { accountNumber: '1.1.1', accountName: 'Kas', openingDebit: 500, openingCredit: 0, debit: 100, credit: 90, closingDebit: 510, closingCredit: 0, isGroup: false, isActive: true },
+        { accountNumber: '3.1', accountName: 'Modal', openingDebit: 0, openingCredit: 500, debit: 0, credit: 0, closingDebit: 0, closingCredit: 500 },
+        { accountNumber: '4.1', accountName: 'Penjualan', openingDebit: 0, openingCredit: 0, debit: 0, credit: 100, closingDebit: 0, closingCredit: 100 },
+        { accountNumber: '5', accountName: 'Beban Pokok', openingDebit: 0, openingCredit: 0, debit: 90, credit: 0, closingDebit: 90, closingCredit: 0, isGroup: true },
+      ]}
+      totals={{ openingDebit: 500, openingCredit: 500, debit: 190, credit: 190, closingDebit: 600, closingCredit: 600 }} />
+  )],
+  ['TrialBalancePDF (tidak seimbang, akun nonaktif)', () => (
+    <TrialBalancePDF company={company} period="Okt 2026" balanced={false}
+      rows={[{ accountNumber: '6.9', accountName: 'Beban Lama', openingDebit: 0, openingCredit: 0, debit: 10, credit: 0, closingDebit: 10, closingCredit: 0, isActive: false }]}
+      totals={{ openingDebit: 0, openingCredit: 0, debit: 10, credit: 0, closingDebit: 10, closingCredit: 0 }} />
+  )],
   ['ProfitLossPDF', () => <ProfitLossPDF company={company} period="Okt 2026" revenue={[]} expense={[]} totalRevenue={0} totalExpense={0} netProfit={0} />],
   ['BalanceSheetPDF', () => (
     <BalanceSheetPDF company={company} asOf="2026-10-31" assets={[]} totalAssets={0} liabilities={[]} equity={[]} totalLiabilities={0} totalEquity={0} />

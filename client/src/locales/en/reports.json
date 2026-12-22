@@ -274,16 +274,30 @@
   },
   "trialBalance": {
     "title": "Trial Balance",
-    "description": "Check that debits and credits agree per account",
+    "description": "Opening balance, movement and closing balance per account from the ledger",
     "viewLedger": "View general ledger for {{name}}",
     "excel": {
-      "type": "Type"
+      "type": "Type",
+      "status": "Status",
+      "group": "Group",
+      "inactive": "Inactive"
     },
     "search": "Search account or number",
     "searchPlaceholder": "Search account or number...",
     "unbalanced": "The trial balance doesn't balance. Difference:",
     "caption": "Trial balance per account, {{period}}",
-    "totalRow": "Total Balance"
+    "totalRow": "Total Balance",
+    "columns": {
+      "openingDebit": "Opening Debit (Rp)",
+      "openingCredit": "Opening Credit (Rp)",
+      "debit": "Period Debit (Rp)",
+      "credit": "Period Credit (Rp)",
+      "closingDebit": "Closing Debit (Rp)",
+      "closingCredit": "Closing Credit (Rp)"
+    },
+    "groupTag": "group",
+    "inactiveTag": "inactive",
+    "totalAllRow": "Total of all accounts"
   },
   "dailyReport": {
     "title": "Daily Report",

@@ -26,17 +26,38 @@ interface TrialBalanceItem {
   accountNumber: string;
   name: string;
   accountType?: string;
+  isGroup?: boolean;
+  isActive?: boolean;
+  openingDebit: number;
+  openingCredit: number;
   debit: number;
   credit: number;
-  balance?: number;
+  closingDebit: number;
+  closingCredit: number;
+}
+
+type Column = 'openingDebit' | 'openingCredit' | 'debit' | 'credit' | 'closingDebit' | 'closingCredit';
+type TrialBalanceTotals = Record<Column, number>;
+
+/** GET /reports/trial-balance: totals and `balanced` cover every account (server side, E2-R17). */
+interface TrialBalanceReport {
+  rows: TrialBalanceItem[];
+  totals: TrialBalanceTotals;
+  balanced: boolean;
+}
+
+const COLUMNS: readonly Column[] = ['openingDebit', 'openingCredit', 'debit', 'credit', 'closingDebit', 'closingCredit'];
+
+/** The first column pair that disagrees (closing, then movement, then opening), as a positive amount. */
+function imbalanceOf(totals: TrialBalanceTotals): number {
+  const pairs: Array<[Column, Column]> = [['closingDebit', 'closingCredit'], ['debit', 'credit'], ['openingDebit', 'openingCredit']];
+  const diffs = pairs.map(([dr, cr]) => Math.abs(totals[dr] - totals[cr]));
+  return diffs.find((d) => d > 0.005) ?? 0;
 }
 
 const TrialBalance: React.FC = () => {
   const { t } = useTranslation('reports');
-  const columns = [
-    { key: 'debit', label: t('reportsShared.debitRp') },
-    { key: 'credit', label: t('reportsShared.creditRp') },
-  ];
+  const columns = COLUMNS.map((key) => ({ key, label: t(`trialBalance.columns.${key}`) }));
   // Default = satu bulan penuh (bukan month-to-date) supaya entri akhir-bulan
   // seperti penyusutan & jurnal penyesuaian (diposting tgl 30/31) langsung muncul.
   const { startDate, endDate, setRange, list } = useReportRange();
@@ -54,34 +75,33 @@ const TrialBalance: React.FC = () => {
   const { data: report, isLoading, isError, refetch } = useQuery({
     queryKey: ['trial-balance', startDate, endDate],
     queryFn: async () => {
-      const r = await api.get('/reports/trial-balance', { params: { startDate, endDate } });
+      const r = await api.get<TrialBalanceReport>('/reports/trial-balance', { params: { startDate, endDate } });
       return r.data;
     },
   });
 
+  const allRows = useMemo(() => report?.rows ?? [], [report]);
+  // Search narrows the table only; totals and the balance check stay those of the whole report (G-69).
   const filtered: TrialBalanceItem[] = useMemo(
     () =>
-      Array.isArray(report)
-        ? report.filter(
-            (item: TrialBalanceItem) =>
-              (item.name?.toLowerCase() || '').includes(searchTerm.toLowerCase()) ||
-              (item.accountNumber || '').includes(searchTerm),
-          )
-        : [],
-    [report, searchTerm],
+      allRows.filter(
+        (item) =>
+          (item.name?.toLowerCase() || '').includes(searchTerm.toLowerCase()) ||
+          (item.accountNumber || '').includes(searchTerm),
+      ),
+    [allRows, searchTerm],
   );
 
-  const totalDebit = filtered.reduce((s, i) => s + i.debit, 0);
-  const totalCredit = filtered.reduce((s, i) => s + i.credit, 0);
-  const isUnbalanced = !isLoading && Math.abs(totalDebit - totalCredit) > 0.01;
-
+  const imbalance = report && !report.balanced ? imbalanceOf(report.totals) : 0;
   const rows: ReportRow[] = useMemo(
     () =>
       filtered.map((item) => ({
         key: item.id,
-        label: item.name,
+        label: [item.name, item.isGroup ? `(${t('trialBalance.groupTag')})` : '', item.isActive === false ? `(${t('trialBalance.inactiveTag')})` : '']
+          .filter(Boolean)
+          .join(' '),
         code: item.accountNumber,
-        values: [item.debit > 0 ? item.debit : 0, item.credit > 0 ? item.credit : 0],
+        values: COLUMNS.map((c) => item[c]),
         onSelect: () => openLedger(item.id, item.name),
         selectLabel: t('trialBalance.viewLedger', { name: item.name }),
       })),
@@ -90,13 +110,14 @@ const TrialBalance: React.FC = () => {
 
   const handleExport = () =>
     exportToExcel(
-      filtered.map((item) => ({
+      allRows.map((item) => ({
         [t('reportsShared.accountNumber')]: item.accountNumber,
         [t('reportsShared.accountName')]: item.name,
         [t('trialBalance.excel.type')]: item.accountType,
-        [t('reportsShared.debitRp')]: item.debit,
-        [t('reportsShared.creditRp')]: item.credit,
-        [t('reportsShared.balanceRp')]: item.balance,
+        [t('trialBalance.excel.status')]: [item.isGroup ? t('trialBalance.excel.group') : '', item.isActive === false ? t('trialBalance.excel.inactive') : '']
+          .filter(Boolean)
+          .join(', '),
+        ...Object.fromEntries(COLUMNS.map((c) => [t(`trialBalance.columns.${c}`), item[c]])),
       })),
       `Neraca-Saldo-${startDate}-sd-${endDate}`,
     );
@@ -109,7 +130,7 @@ const TrialBalance: React.FC = () => {
         period={periodLabel({ startDate, endDate })}
         actions={
           <ExportMenu
-            disabled={isLoading || isError}
+            disabled={isLoading || isError || !report}
             onExcel={handleExport}
             pdf={{
               fileName: `Neraca-Saldo-${startDate}-sd-${endDate}.pdf`,
@@ -117,12 +138,9 @@ const TrialBalance: React.FC = () => {
                 <TrialBalancePDF
                   company={company}
                   period={t('reportsShared.dateRange', { start: startDate, end: endDate })}
-                  rows={filtered.map((item) => ({
-                    accountNumber: item.accountNumber,
-                    accountName: item.name,
-                    debit: Number(item.debit),
-                    credit: Number(item.credit),
-                  }))}
+                  rows={allRows.map((item) => ({ ...item, accountName: item.name }))}
+                  totals={report!.totals}
+                  balanced={report!.balanced}
                 />
               ),
             }}
@@ -143,9 +161,9 @@ const TrialBalance: React.FC = () => {
                 />
               </div>
             </ReportFilters>
-            {isUnbalanced && (
+            {report && !report.balanced && (
               <ReportNotice>
-                {t('trialBalance.unbalanced')} <strong>{formatRupiah(Math.abs(totalDebit - totalCredit))}</strong>
+                {t('trialBalance.unbalanced')} <strong>{formatRupiah(imbalance)}</strong>
               </ReportNotice>
             )}
           </>
@@ -165,7 +183,16 @@ const TrialBalance: React.FC = () => {
             codeHeader={t('reportsShared.accountNumber')}
             zero="dash"
             rows={rows}
-            footer={[{ key: 'total', kind: 'grand', label: t('trialBalance.totalRow'), values: [totalDebit, totalCredit] }]}
+            footer={
+              report
+                ? [{
+                    key: 'total',
+                    kind: 'grand',
+                    label: searchTerm !== '' ? t('trialBalance.totalAllRow') : t('trialBalance.totalRow'),
+                    values: COLUMNS.map((c) => report.totals[c]),
+                  }]
+                : undefined
+            }
           />
         </ReportState>
       </ReportPage>
