@@ -2,12 +2,13 @@ import { Router, type Request } from 'express';
 import { Prisma } from '@prisma/client';
 import { prisma } from '../lib/prisma';
 import { systemAccounts } from '../services/systemAccounts';
-import { INFLOW_PAYMENT_TYPES, paymentOnCashAccountSql } from '../services/paymentList';
+import { computeCashPosition, computeDailyCashFlow } from '../services/reports/dashboardCash';
+import { handleRouteError } from '../utils/errors';
 import { logger } from '../lib/logger';
 import fixedAssetsRouter from './dashboard/fixedAssets';
 import { requestLanguage } from '../middleware/responseLanguage';
 import { translateFields } from '../i18n/translateFields';
-import { businessToday, monthKeys, reportRange, sqlBusinessTs } from '../utils/businessDate';
+import { asOfBound, businessToday, monthKeys, reportRange, sqlBusinessTs } from '../utils/businessDate';
 
 /** Chart month labels follow the UI language the client sends. */
 const monthLocale = (req: Pick<Request, 'get'>): string => (requestLanguage(req) === 'en' ? 'en-US' : 'id-ID');
@@ -441,43 +442,15 @@ router.get('/negative-stock', async (_req, res) => {
   }
 });
 
-// GET /api/dashboard/cash-flow — daily cash in/out for period (default current month)
+// GET /api/dashboard/cash-flow — daily cash in/out for period (default current month), from the
+// ledger lines of the CASH accounts: services/reports/dashboardCash.ts (E2-R20).
 router.get('/cash-flow', async (req, res) => {
+  const range = dashboardRange(req, res, 0);
+  if (!range) return;
   try {
-    const range = dashboardRange(req, res, 0);
-    if (!range) return;
-
-    // Bucket by WIB business day (YYYY-MM-DD); offset is a bound parameter, hence GROUP BY 1.
-    // In per INFLOW_PAYMENT_TYPES; every other payment type (deposits and refunds too) is out. A deposit
-    // credit (a return's or an overpaid rest's) sits on the deposit account and moves no cash.
-    const inflow = Prisma.join(INFLOW_PAYMENT_TYPES);
-    const rows = await prisma.$queryRaw<Array<{ day: string; cash_in: number; cash_out: number }>>`
-      SELECT to_char(${sqlBusinessTs(Prisma.sql`p.date`)}, 'YYYY-MM-DD') AS day,
-             COALESCE(SUM(CASE WHEN p.payment_type::text IN (${inflow}) THEN p.amount ELSE 0 END), 0) AS cash_in,
-             COALESCE(SUM(CASE WHEN p.payment_type::text NOT IN (${inflow}) THEN p.amount ELSE 0 END), 0) AS cash_out
-        FROM payments p
-        JOIN accounts a ON a.id = p.account_id
-       WHERE p.date >= ${range.gte}
-         AND p.date < ${range.lt}
-         AND p.status = 'Submitted'
-         AND ${paymentOnCashAccountSql('a')}
-       GROUP BY 1
-       ORDER BY 1
-    `;
-
-    const days = rows.map((r) => ({
-      date: r.day,
-      cashIn: Number(r.cash_in),
-      cashOut: Number(r.cash_out),
-    }));
-
-    const totalIn = days.reduce((s, d) => s + d.cashIn, 0);
-    const totalOut = days.reduce((s, d) => s + d.cashOut, 0);
-
-    res.json({ days, totalIn, totalOut, net: totalIn - totalOut });
+    return res.json(await computeDailyCashFlow(prisma, { start: range.startDay, end: range.endDay }));
   } catch (error) {
-    logger.error({ error }, 'GET /dashboard/cash-flow error');
-    res.status(500).json({ error: 'Gagal mengambil data cash flow.' });
+    return handleRouteError(res, error, 'GET /dashboard/cash-flow', 'Gagal mengambil data cash flow.');
   }
 });
 
@@ -625,31 +598,15 @@ router.get('/aging-summary', async (req, res) => {
   }
 });
 
-// GET /api/dashboard/cash-position — saldo per akun kas/bank
-router.get('/cash-position', async (_req, res) => {
+// GET /api/dashboard/cash-position — ledger balance per CASH account at the end of `date` (default
+// today): services/reports/dashboardCash.ts (E2-R20).
+router.get('/cash-position', async (req, res) => {
+  const asOf = asOfBound(req.query.date);
+  if (!asOf.ok) return res.status(400).json({ error: asOf.error });
   try {
-    const cashAccounts = await systemAccounts.getAccounts('CASH');
-    const ids = cashAccounts.map((a) => a.id);
-    if (ids.length === 0) return res.json({ accounts: [], total: 0 });
-
-    const accounts = await prisma.account.findMany({
-      where: { id: { in: ids }, isActive: true, isGroup: false },
-      select: { id: true, accountNumber: true, name: true, balance: true },
-      orderBy: { accountNumber: 'asc' },
-    });
-
-    const data = accounts.map((a) => ({
-      accountId: a.id,
-      accountNumber: a.accountNumber,
-      name: a.name,
-      balance: Number(a.balance),
-    }));
-    const total = data.reduce((s, a) => s + a.balance, 0);
-
-    return res.json({ accounts: data, total });
+    return res.json(await computeCashPosition(prisma, asOf.day));
   } catch (error) {
-    logger.error({ error }, 'GET /dashboard/cash-position error');
-    return res.status(500).json({ error: 'Gagal mengambil data posisi kas.' });
+    return handleRouteError(res, error, 'GET /dashboard/cash-position', 'Gagal mengambil data posisi kas.');
   }
 });
 

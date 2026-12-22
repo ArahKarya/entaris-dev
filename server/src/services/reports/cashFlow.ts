@@ -72,7 +72,8 @@ export interface CashFlowReport {
 }
 
 const ZERO = new Prisma.Decimal(0);
-const FLOW_EXCLUDED: LedgerFilter['excludeSourceTypes'] = ['OPENING', 'FY_CLOSE'];
+/** Journal sources that are never a cash flow (#11 and close journals); the dashboard widget uses them too. */
+export const FLOW_EXCLUDED: LedgerFilter['excludeSourceTypes'] = ['OPENING', 'FY_CLOSE'];
 const SECTION_OF: Partial<Record<CashFlowCategory, FlowSection>> = {
   OPERATING: 'operating',
   INVESTING: 'investing',

@@ -326,10 +326,13 @@ d('one cash definition by id (E2-R19)', () => {
   });
 });
 
-/** KPI kas (GET /dashboard/metrics) and the cash position (GET /dashboard/cash-position), with BNI's line. */
+/**
+ * KPI kas (GET /dashboard/metrics) and the cash position (GET /dashboard/cash-position, ledger balance
+ * at the end of the fixture year since PR-9.K2), with BNI's line.
+ */
 async function dashboardCash(w: World) {
   const metrics = await callRoute(dashboardRouter, 'get', '/metrics', { query: {} });
-  const position = await callRoute(dashboardRouter, 'get', '/cash-position', {});
+  const position = await callRoute(dashboardRouter, 'get', '/cash-position', { query: { date: day('12-31') } });
   expect([metrics.status, position.status]).toEqual([200, 200]);
   const bni = (position.body.accounts as Array<{ accountId: string; balance: number }>).find((a) => a.accountId === w.bni.id);
   return { cashBalance: metrics.body.cashBalance as number, positionTotal: position.body.total as number, bni: bni?.balance };

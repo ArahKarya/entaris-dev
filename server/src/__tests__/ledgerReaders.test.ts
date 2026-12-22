@@ -29,7 +29,7 @@ const ACC_NAME = /acc/i;
 type Counts = Record<string, number>;
 
 const ALLOWLIST: Record<string, Counts> = {
-  'routes/dashboard.ts': { 'account row': 1, 'accountingLedgerEntry.aggregate': 2, 'accountingLedgerEntry.groupBy': 1, 'sql:accounting_ledger_entries': 2, 'stored balance': 11 },
+  'routes/dashboard.ts': { 'account row': 1, 'accountingLedgerEntry.aggregate': 2, 'accountingLedgerEntry.groupBy': 1, 'sql:accounting_ledger_entries': 2, 'stored balance': 10 },
   'routes/reconciliation.ts': { 'account row': 1, 'accountingLedgerEntry.findMany': 1, 'stored balance': 4 },
   'routes/reports.ts': { 'account row': 1, 'accountingLedgerEntry.findMany': 2, 'accountingLedgerEntry.groupBy': 3 },
   'routes/reports/operational.ts': { 'stored balance': 1 },
