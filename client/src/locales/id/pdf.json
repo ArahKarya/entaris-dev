@@ -392,10 +392,12 @@
       "title": "PENJUALAN",
       "invoiceCount": "Jumlah Invoice",
       "totalQty": "Total Qty",
+      "returns": "Retur (DPP)",
       "revenue": "Pendapatan (DPP)",
       "newReceivables": "Piutang Baru",
       "outstanding": "Sisa Piutang",
-      "empty": "Tidak ada penjualan hari ini"
+      "empty": "Tidak ada penjualan hari ini",
+      "dpp": "DPP"
     },
     "purchases": {
       "title": "PEMBELIAN",

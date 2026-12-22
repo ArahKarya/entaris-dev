@@ -5,6 +5,7 @@ import { C, FOOTER_SPACE } from './theme';
 import { pdfDateWeekday, pdfNum, pdfRp, pdfDate, pdfT, type PdfT } from './pdfFormat';
 import { PdfFooter, PdfHeader } from './kit';
 import { runKgText, runLinesText } from './dailyProductionCells';
+import { salesSummaryCells, signedRp } from './dailySalesCells';
 
 const S = StyleSheet.create({
   page: { fontFamily: 'Helvetica', fontSize: 7.5, color: C.dark, paddingTop: 30, paddingBottom: FOOTER_SPACE, paddingHorizontal: 30, backgroundColor: C.white },
@@ -152,12 +153,7 @@ export const DailyReportPDF: React.FC<DailyReportPDFProps> = ({ company, date, d
 
         {/* Sales */}
         <SectionTitle title={t('daily.sales.title')} />
-        <SummaryRow items={[
-          { label: t('daily.sales.invoiceCount'), value: String(data.sales.summary.count) },
-          { label: t('daily.sales.totalQty'), value: `${num(data.sales.summary.totalQty)} kg` },
-          { label: t('daily.sales.revenue'), value: idr(data.sales.summary.totalRevenue) },
-          { label: t('daily.sales.newReceivables'), value: idr(data.sales.summary.totalNewReceivables) },
-        ]} />
+        <SummaryRow items={salesSummaryCells(data.sales.summary, t)} />
         {data.sales.invoices.length > 0 ? (
           <>
             <View style={S.thRow} wrap={false}>
@@ -165,6 +161,7 @@ export const DailyReportPDF: React.FC<DailyReportPDFProps> = ({ company, date, d
               <Text style={[S.th, { width: 120 }]}>{t('common.customer')}</Text>
               <Text style={[S.th, { flex: 1 }]}>{t('common.item')}</Text>
               <Text style={[S.th, { width: 65, textAlign: 'right' }]}>{t('common.qty')}</Text>
+              <Text style={[S.th, { width: 100, textAlign: 'right' }]}>{t('daily.sales.dpp')}</Text>
               <Text style={[S.th, { width: 100, textAlign: 'right' }]}>{t('common.total')}</Text>
               <Text style={[S.th, { width: 100, textAlign: 'right' }]}>{t('daily.sales.outstanding')}</Text>
             </View>
@@ -174,8 +171,9 @@ export const DailyReportPDF: React.FC<DailyReportPDFProps> = ({ company, date, d
                 <Text style={[S.cell, { width: 120 }]}>{inv.customerName}</Text>
                 <Text style={[S.cell, { flex: 1 }]}>{inv.items.map((it: any) => it.itemName).join(', ')}</Text>
                 <Text style={[S.cellRight, { width: 65 }]}>{num(inv.totalQty)}</Text>
+                <Text style={[S.cellRight, { width: 100 }]}>{inv.dpp != null ? signedRp(inv.dpp) : '—'}</Text>
                 <Text style={[S.cellRight, { width: 100 }]}>{idr(inv.grandTotal)}</Text>
-                <Text style={[S.cellRight, { width: 100 }]}>{idr(inv.outstanding)}</Text>
+                <Text style={[S.cellRight, { width: 100 }]}>{signedRp(inv.outstanding)}</Text>
               </View>
             ))}
           </>

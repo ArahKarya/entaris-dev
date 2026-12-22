@@ -5,12 +5,12 @@ import { Prisma } from '@prisma/client';
 import { prisma } from '../../lib/prisma';
 import { logger } from '../../lib/logger';
 import { buildStockSnapshot } from '../../services/stockSnapshot';
-import { postedSalesCost, type CostRange } from '../../services/reports/postedSalesCost';
+import { postedSalesCost, returnDppInRange, type CostRange } from '../../services/reports/postedSalesCost';
 import { hppResponse, profitabilityResponse } from '../../services/reports/postedSalesCostResponse';
 import { productionRunCostsInRange } from '../../services/reports/productionCostSummary';
 import { productionCostSummaryResponse } from '../../services/reports/productionCostSummaryResponse';
 import { dailyProduction } from '../../services/reports/dailyProduction';
-import { dailyFinance, dailyFinanceResponse, invoiceDpp, returnDppOfDay } from '../../services/reports/dailyFinance';
+import { dailyFinance, dailyFinanceResponse, invoiceDpp, outstandingByDocument } from '../../services/reports/dailyFinance';
 import { translateMessage } from '../../i18n/translateMessage';
 import { requestLanguage } from '../../middleware/responseLanguage';
 import { asOfBound, businessDayRange, businessToday, reportRange } from '../../utils/businessDate';
@@ -108,7 +108,8 @@ router.get('/receivable-schedule', schedule('RECEIVABLE', 'receivable-schedule',
 
 // GET /api/reports/daily — consolidated daily activity report. The finance blocks (cash, receivables,
 // payables, deposits) are as of the end of the report day from the ledger (services/reports/
-// dailyFinance.ts, E2-R24); revenue is DPP net of the day's returns (owner default #6).
+// dailyFinance.ts, E2-R24), and so is what was left on each of the day's invoices; revenue is DPP net
+// of the day's returns (owner default #6).
 router.get('/daily', async (req, res) => {
   const asOf = asOfBound(req.query.date);
   if (!asOf.ok) return res.status(400).json({ error: asOf.error });
@@ -132,47 +133,55 @@ router.get('/daily', async (req, res) => {
       }),
       dailyProduction(prisma, dayRange),
       prisma.journalEntry.count({ where: { date: dayRange, status: 'Submitted' } }),
-      returnDppOfDay(prisma, dateStr),
+      returnDppInRange(prisma, dayRange),
     ]);
     const finance = await inAgingSnapshot(prisma, (tx) => dailyFinance(tx, dateStr));
+    const ZERO = new Prisma.Decimal(0);
+    const arLeft = outstandingByDocument(finance.receivable);
+    const apLeft = outstandingByDocument(finance.payable);
+    const salesLeft = salesInvoices.map((si) => arLeft.get(si.id) ?? ZERO);
+    const purchaseLeft = purchaseInvoices.map((pi) => apLeft.get(pi.id) ?? ZERO);
+    const total = (values: Prisma.Decimal[]) => values.reduce((s, v) => s.add(v), ZERO).toNumber();
+    const returned = new Prisma.Decimal(returnDpp.toString());
 
     const lineOut = (it: (typeof salesInvoices)[number]['items'][number]) =>
       ({ itemName: it.itemName, quantity: Number(it.quantity), unit: it.unit, amount: Number(it.amount) });
     const salesRows = salesInvoices.map((si) => ({ si, dpp: invoiceDpp(si) }));
-    const grossDpp = salesRows.reduce((s, r) => s.add(r.dpp), new Prisma.Decimal(0));
+    const grossDpp = salesRows.reduce((s, r) => s.add(r.dpp), ZERO);
     const sales = {
-      invoices: salesRows.map(({ si, dpp }) => ({
+      invoices: salesRows.map(({ si, dpp }, i) => ({
         invoiceNumber: si.invoiceNumber,
         customerName: si.customer?.name || '—',
         items: si.items.map(lineOut),
         totalQty: si.items.reduce((s, it) => s + Number(it.quantity), 0),
         dpp: dpp.toNumber(),
         grandTotal: Number(si.grandTotal),
-        outstanding: Number(si.outstanding),
+        // As of the end of the report day (the receivables block's documents), not today's stored value.
+        outstanding: salesLeft[i]!.toNumber(),
       })),
       summary: {
         count: salesInvoices.length,
         // DPP of the day's invoices less the DPP of the returns dated that day, without PPN / PPh.
-        totalRevenue: grossDpp.sub(returnDpp).toNumber(),
-        returnRevenue: returnDpp.toNumber(),
-        totalNewReceivables: salesInvoices.reduce((s, si) => s + Number(si.outstanding), 0),
+        totalRevenue: grossDpp.sub(returned).toNumber(),
+        returnRevenue: returned.toNumber(),
+        totalNewReceivables: total(salesLeft),
         totalQty: salesInvoices.reduce((s, si) => s + si.items.reduce((ss, it) => ss + Number(it.quantity), 0), 0),
       },
     };
 
     const purchases = {
-      invoices: purchaseInvoices.map((pi) => ({
+      invoices: purchaseInvoices.map((pi, i) => ({
         invoiceNumber: pi.invoiceNumber,
         supplierName: pi.supplier?.name || '—',
         items: pi.items.map(lineOut),
         totalQty: pi.items.reduce((s, it) => s + Number(it.quantity), 0),
         grandTotal: Number(pi.grandTotal),
-        outstanding: Number(pi.outstanding),
+        outstanding: purchaseLeft[i]!.toNumber(),
       })),
       summary: {
         count: purchaseInvoices.length,
         totalSpend: purchaseInvoices.reduce((s, pi) => s + Number(pi.grandTotal), 0),
-        totalNewPayables: purchaseInvoices.reduce((s, pi) => s + Number(pi.outstanding), 0),
+        totalNewPayables: total(purchaseLeft),
         totalQty: purchaseInvoices.reduce((s, pi) => s + pi.items.reduce((ss, it) => ss + Number(it.quantity), 0), 0),
       },
     };

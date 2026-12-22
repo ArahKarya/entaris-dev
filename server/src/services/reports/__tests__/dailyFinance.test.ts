@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import { Prisma } from '@prisma/client';
-import { dailyFinanceResponse, invoiceDpp, type DailyFinance } from '../dailyFinance';
+import { dailyFinanceResponse, invoiceDpp, outstandingByDocument, type DailyFinance } from '../dailyFinance';
 import { AGING_BUCKETS, type AgingBuckets, type AgingReport } from '../agingAsOf';
 
 const D = (v: Prisma.Decimal.Value) => new Prisma.Decimal(v);
@@ -38,6 +38,17 @@ describe('invoiceDpp', () => {
       potongan: D(500_000), biayaLain: '100000',
       items: [{ amount: D(6 * JT), taxPct: D(11), pphPct: D(2) }, { amount: '4000000', taxPct: '11', pphPct: '0' }],
     }).toFixed(2)).toBe('9600000.00');
+  });
+});
+
+describe('outstandingByDocument', () => {
+  it('maps each aged document id to what was left on it at the end of the day', () => {
+    const report = aging('RECEIVABLE', [{ id: 'c1', name: 'CV A', b: { current: 7 * JT } }]);
+    const doc = { id: 'si-1', outstanding: D(7.1 * JT) } as AgingReport['parties'][number]['documents'][number];
+    const withDoc: AgingReport = { ...report, parties: report.parties.map((p) => ({ ...p, documents: [doc] })) };
+    const left = outstandingByDocument(withDoc);
+    expect(left.get('si-1')?.toFixed(2)).toBe('7100000.00');
+    expect(left.has('si-settled')).toBe(false);
   });
 });
 

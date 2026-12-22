@@ -3,18 +3,22 @@
 // so the report of 5 March opened on 20 March shows what the balance sheet of 5 March shows.
 // - Cash: the accounts mapped to CASH, matched by id (systemAccounts.getCashAccountIds, E2-R19); the
 //   balance of each at the end of the day; cash in / out = debit / credit of their rows of the day
-//   without journals sourced OPENING (owner default #11). An opening deposit posts on the opening
-//   equity, never on cash, and its payment is not listed.
+//   without journals sourced OPENING (owner default #11) and without journals whose every line is on
+//   a cash account (a transfer between cash accounts moves the balances, not money in or out; the
+//   cash-flow rule). An opening deposit posts on the opening equity, never on cash, and its payment
+//   is not listed.
 // - The day's payments on a cash account are the detail; what the ledger moved on cash beyond them
 //   (journals, cash book, payment requests, a payment's non-cash split) is the "other" figure, so the
 //   listed payments plus it are the ledger figure.
 // - Receivables and payables: the one aging reconstruction (agingAsOf, owner defaults #4 and #5) as of
 //   the day, per party id, tied to GL AR / AP; adjustments + the difference against the GL are `unaged`.
+//   The day's invoices show what was left on each at the end of the day from the same documents.
 // - Supplier and Customer deposits: the GL balance of the deposit-role accounts per party at the end
 //   of the day (partyBalancesAsOf); the summary splits the same accounts into money in, used and
 //   refunded (journals sourced DEPOSIT_REFUND).
 // - Revenue: DPP of the day's active invoices (lines − header discount + other charges, without PPN
-//   and PPh, allocateInvoiceAdjustments) less the DPP of the active returns dated that day (#6).
+//   and PPh, allocateInvoiceAdjustments) less the DPP of the active returns dated that day (#6), by the
+//   return rule of the per-SKU reports (postedSalesCost.returnDppInRange: no header PPN share).
 // Money stays Decimal until dailyFinanceResponse.
 import { Prisma } from '@prisma/client';
 import { systemAccounts } from '../systemAccounts';
@@ -48,7 +52,7 @@ export interface CashPayment {
 
 export interface DailyCash {
   balances: CashAccountBalance[];
-  /** Debit / credit of the cash accounts' rows of the day, OPENING journals left out. */
+  /** Debit / credit of the cash accounts' rows of the day, OPENING journals and cash-to-cash journals left out. */
   totalIn: Decimal;
   totalOut: Decimal;
   paymentsIn: CashPayment[];
@@ -83,7 +87,7 @@ async function cashOfDay(tx: Tx, day: Day): Promise<DailyCash> {
     where: { id: { in: ids } }, select: { id: true, accountNumber: true, name: true }, orderBy: { accountNumber: 'asc' },
   });
   const balances = await accountBalancesAsOf(tx, day, { accountIds: ids });
-  const moved = await accountMovements(tx, { start: day, end: day }, { accountIds: ids, excludeSourceTypes: ['OPENING'] });
+  const moved = await accountMovements(tx, { start: day, end: day }, { accountIds: ids, excludeSourceTypes: ['OPENING'], excludeDocumentsOnlyOn: ids });
   const payments = await tx.payment.findMany({
     where: {
       date: businessDayRange(day), status: 'Submitted', accountId: { in: ids },
@@ -161,13 +165,12 @@ export function invoiceDpp(inv: DppInvoice): Decimal {
   return allocateInvoiceAdjustments(input).lines.reduce((s, l) => s.add(l.netAmount.toString()), ZERO);
 }
 
-/** DPP neto of the active sales returns dated on `day` (their lines' net_amount). */
-export async function returnDppOfDay(tx: Pick<Tx, 'salesReturnItem'>, day: Day): Promise<Decimal> {
-  const r = await tx.salesReturnItem.aggregate({
-    where: { salesReturn: { date: businessDayRange(day), status: { not: 'Cancelled' } } },
-    _sum: { netAmount: true },
-  });
-  return r._sum.netAmount ?? ZERO;
+/**
+ * What was left on each document of an aging as of its day, by document id. A document of that
+ * side missing from it (active, dated up to the day) was settled by then: 0.
+ */
+export function outstandingByDocument(report: AgingReport): Map<string, Decimal> {
+  return new Map(report.parties.flatMap((p) => p.documents.map((d) => [d.id, d.outstanding] as const)));
 }
 
 // --- response ---

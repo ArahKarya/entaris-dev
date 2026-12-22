@@ -4,9 +4,11 @@
  * - Acceptance E2-R24: the report of 5 March opened on 20 March shows 5 March: the cash balance =
  *   the balance sheet of 5 March; an invoice of DPP 10 jt + PPN 11% is revenue 10 jt; a 20 jt opening
  *   Supplier deposit is not cash out (owner defaults #6, #11); later payments do not move it.
- * - Cash in / out = the cash accounts' ledger rows of the day without OPENING journals; what no listed
- *   payment carries (a manual journal) is the "other" row; receivables, payables and both deposits
- *   are per party as of the day and tie to the GL.
+ * - Cash in / out = the cash accounts' ledger rows of the day without OPENING journals and without
+ *   cash-to-cash transfers; what no listed payment carries (a manual journal) is the "other" row;
+ *   receivables, payables, both deposits and what was left on the day's invoices are as of the day.
+ * - Revenue takes back a return's DPP only: a legacy invoice with header PPN returned in full the
+ *   same day nets to 0 (the return rule of /reports/hpp, PR-9.H1).
  * - Volume: 5,000 ledger lines on cash on one day come back in full.
  *
  * Fixture year 2416 (unique to this file), cut-over 5 March 2416, business day "today" pinned to
@@ -30,8 +32,9 @@ import { systemAccounts } from '../../services/systemAccounts';
 import { invalidatePermissionCache } from '../../services/permissionService';
 import { submitSalesInvoiceInTx } from '../../services/salesInvoiceSubmit';
 import { submitPaymentInTx } from '../../services/paymentSubmit';
+import { submitSalesReturnInTx } from '../../services/salesReturnSubmit';
 import { postJournal } from '../../services/ledger/postJournal';
-import { manualJournalRule } from '../../services/ledger/accountGuard';
+import { DOCUMENT_RULE, manualJournalRule } from '../../services/ledger/accountGuard';
 import { accountBalancesAsOf } from '../../services/ledger/ledgerQueries';
 import { roleAccountIds } from '../../services/ledger/partyRules';
 import {
@@ -156,7 +159,7 @@ d('GET /reports/daily finance as of the report day from the ledger (PR-9.D2)', (
       const received = await receive(tx, w, { day: MAR5, amount: 4 * JT });
       const cdep = await customerDeposit(tx, w, { day: MAR5, amount: 2 * JT });
       const vdep = await vendorDeposit(tx, w, { day: MAR5, amount: 5 * JT });
-      await purchaseInvoice(tx, w, { day: MAR5, amount: 3 * JT });
+      const purchase = await purchaseInvoice(tx, w, { day: MAR5, amount: 3 * JT });
       await cashJournal(tx, w, { day: MAR5, amount: 1 * JT, creditId: l.income.id, sourceType: 'MANUAL' });
       // After 5 March: the rest of the invoice received, the purchase paid, a new invoice.
       await receive(tx, w, { day: day('03-10'), amount: 7.1 * JT });
@@ -182,9 +185,13 @@ d('GET /reports/daily finance as of the report day from the ledger (PR-9.D2)', (
       expect(numbers(r.finance.paymentsOut)).toContain(vdep.payment.paymentNumber);
       expect([...numbers(r.finance.paymentsIn), ...numbers(r.finance.paymentsOut)]).not.toContain(opening.payment.paymentNumber);
 
-      // Revenue = DPP 10 jt, not the 11.1 jt grand total.
-      expect(r.sales.invoices.find((i: any) => i.invoiceNumber === invoice.invoiceNumber)).toMatchObject({ dpp: 10 * JT, grandTotal: 11.1 * JT });
+      // Revenue = DPP 10 jt, not the 11.1 jt grand total; left on the invoice at the end of 5 March:
+      // 7.1 jt, although it is paid by 20 March (the receivables block's figure).
+      expect(r.sales.invoices.find((i: any) => i.invoiceNumber === invoice.invoiceNumber)).toMatchObject({ dpp: 10 * JT, grandTotal: 11.1 * JT, outstanding: 7.1 * JT });
       expect(delta(r.sales.summary.totalRevenue, before.sales.summary.totalRevenue)).toBe(m(10 * JT));
+      expect(delta(r.sales.summary.totalNewReceivables, before.sales.summary.totalNewReceivables)).toBe(m(7.1 * JT));
+      expect(r.purchases.invoices.find((i: any) => i.invoiceNumber === purchase.invoiceNumber)).toMatchObject({ grandTotal: 3 * JT, outstanding: 3 * JT });
+      expect(delta(r.purchases.summary.totalNewPayables, before.purchases.summary.totalNewPayables)).toBe(m(3 * JT));
 
       // Receivables and payables as of 5 March (both settled by 20 March), totals = GL.
       expect(r.receivables.byCustomer.find((x: any) => x.partyId === w.customerA.id)).toMatchObject({ customerName: w.customerA.name, current: 7.1 * JT, unaged: 0, total: 7.1 * JT });
@@ -203,6 +210,72 @@ d('GET /reports/daily finance as of the report day from the ledger (PR-9.D2)', (
       const later = await daily(day('03-10'));
       expect(later.receivables.byCustomer.find((x: any) => x.partyId === w.customerA.id)).toMatchObject({ total: 2 * JT });
       expect(later.payables.bySupplier.find((x: any) => x.partyId === w.supplierA.id)).toBeUndefined();
+    });
+  });
+
+  it('a transfer between two cash accounts is neither cash in nor cash out; both balances move', async () => {
+    await inRollback(async (tx, w) => {
+      const petty = await tx.account.create({
+        data: { name: 'IT-DR Kas Kecil', accountNumber: `IT-DR-KAS-${Date.now().toString(36)}`, accountType: 'ASSET', rootType: 'ASSET' },
+      });
+      await tx.systemAccountMapping.create({ data: { role: 'CASH', accountId: petty.id, sortOrder: 99 } });
+      systemAccounts.invalidateCache();
+      const before = await daily(MAR5);
+      await postJournal(tx, {
+        date: new Date(`${MAR5}T10:00:00.000+07:00`), narration: 'IT-DR transfer',
+        lines: [{ accountId: petty.id, debit: c(50 * JT), credit: '0.00' }, { accountId: w.accounts.cash.id, debit: '0.00', credit: c(50 * JT) }],
+        sourceType: 'MANUAL', createdBy: w.userId, accountRule: manualJournalRule(true), partyRule: 'off',
+      });
+      const r = await daily(MAR5);
+      const s = r.finance.summary;
+      const s0 = before.finance.summary;
+      expect([s.totalIn, s.totalOut, s.otherIn, s.otherOut].map((v, i) => delta(v, [s0.totalIn, s0.totalOut, s0.otherIn, s0.otherOut][i]))).toEqual([m(0), m(0), m(0), m(0)]);
+      expect(delta(cashRow(r, petty.id).balance, 0)).toBe(m(50 * JT));
+      expect(delta(cashRow(r, w.accounts.cash.id).balance, cashRow(before, w.accounts.cash.id)?.balance ?? 0)).toBe(m(-50 * JT));
+      expect(delta(s.totalCash, s0.totalCash)).toBe(m(0));
+    });
+  });
+
+  it('a return of a legacy invoice with header PPN takes back its DPP only (the /reports/hpp return rule)', async () => {
+    await inRollback(async (tx, w) => {
+      const before5 = await daily(MAR5);
+      const before6 = await daily(day('03-06'));
+      // Two invoices from before per-line PPN: lines at 0%, header 11%, the 11% posted as revenue.
+      const legacy = async (qty: number) => {
+        const inv = await submitSalesInvoiceInTx(tx, {
+          date: MAR5, partyId: w.customerB.id, items: [{ itemName: 'IT-DR jasa lama', itemType: 'service', quantity: qty, rate: 5 * JT }],
+        }, w.userId);
+        const tax = qty * 5 * JT * 0.11;
+        await tx.salesInvoice.update({ where: { id: inv.id }, data: { taxPct: 11, grandTotal: qty * 5 * JT + tax, outstanding: qty * 5 * JT + tax } });
+        await postJournal(tx, {
+          date: new Date(`${MAR5}T10:00:00.000+07:00`), narration: `IT-DR header PPN ${inv.invoiceNumber}`,
+          lines: [
+            { accountId: (await systemAccounts.getAccount('AR')).id, debit: c(tax), credit: '0.00', partyId: w.customerB.id },
+            { accountId: (await systemAccounts.getAccount('SALES')).id, debit: '0.00', credit: c(tax) },
+          ],
+          sourceType: 'SYSTEM_DOC', createdBy: w.userId, accountRule: DOCUMENT_RULE, partyRule: 'strict',
+        });
+        const line = await tx.salesInvoiceItem.findFirstOrThrow({ where: { salesInvoiceId: inv.id } });
+        return { inv, line };
+      };
+      const full = await legacy(2);
+      const half = await legacy(2);
+      const back = (x: typeof full, on: string, quantity: number) => submitSalesReturnInTx(tx, {
+        salesInvoiceId: x.inv.id, date: on, items: [{ salesInvoiceItemId: x.line.id, quantity, restock: false }],
+      }, w.userId);
+      await back(full, MAR5, 2);
+      await back(half, day('03-06'), 1);
+      const returned = await tx.salesReturnItem.aggregate({ where: { salesInvoiceItemId: full.line.id }, _sum: { netAmount: true } });
+      expect(c(returned._sum.netAmount!.toString())).toBe(m(11.1 * JT)); // net_amount carries the header PPN
+
+      // 5 March: DPP 10 + 10 jt invoiced, 10 jt returned (not 11.1 jt): the full return nets to 0.
+      const r5 = await daily(MAR5);
+      expect(delta(r5.sales.summary.returnRevenue, before5.sales.summary.returnRevenue)).toBe(m(10 * JT));
+      expect(delta(r5.sales.summary.totalRevenue, before5.sales.summary.totalRevenue)).toBe(m(10 * JT));
+      // 6 March: half of the other one back, DPP 5 jt (its net_amount is 5.55 jt).
+      const r6 = await daily(day('03-06'));
+      expect(delta(r6.sales.summary.returnRevenue, before6.sales.summary.returnRevenue)).toBe(m(5 * JT));
+      expect(delta(r6.sales.summary.totalRevenue, before6.sales.summary.totalRevenue)).toBe(m(-5 * JT));
     });
   });
 

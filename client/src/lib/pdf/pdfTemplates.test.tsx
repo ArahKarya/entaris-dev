@@ -13,6 +13,7 @@ import StockOpnamePDF from './StockOpnamePDF';
 import ProductionRunPDF from './ProductionRunPDF';
 import { DailyReportPDF } from './DailyReportPDF';
 import { runKgText, runLinesText } from './dailyProductionCells';
+import { salesSummaryCells } from './dailySalesCells';
 import { TrialBalancePDF, ProfitLossPDF, BalanceSheetPDF, CashFlowPDF, AgingPDF } from './ReportPDF';
 import { agingPdfProps } from './agingPdfProps';
 import { bsLabel, type BSSection } from './bsLabel';
@@ -67,6 +68,15 @@ const ledgerDaily = {
   },
   vendorDeposits: { summary: { totalDeposits: 25_000_000, totalApplied: 0, totalRefunded: 0, totalRemaining: 25_000_000 }, deposits: [{ partyId: 's1', supplierName: 'UD Tani', remaining: 25_000_000 }] },
   customerDeposits: { summary: { totalDeposits: 2_000_000, totalApplied: 0, totalRefunded: 0, totalRemaining: 2_000_000 }, deposits: [{ partyId: 'c1', customerName: 'CV Maju', remaining: 2_000_000 }] },
+};
+
+/** Default #6: a day whose returns (DPP) exceed its invoices' DPP; each invoice row shows its DPP. */
+const returnDaily = {
+  ...emptyDaily,
+  sales: {
+    summary: { count: 1, totalRevenue: -2_000_000, returnRevenue: 12_000_000, totalNewReceivables: 11_100_000, totalQty: 1 },
+    invoices: [{ invoiceNumber: 'SI-1', customerName: 'CV Maju', items: [{ itemName: 'Beras' }], totalQty: 1, dpp: 10_000_000, grandTotal: 11_100_000, outstanding: 11_100_000 }],
+  },
 };
 
 const ncrItems = [{ code: 'A-1', name: 'Gabah', qty: 1250.5, unit: 'Kg' }, { name: 'Karung', qty: 3, unit: 'Pcs', description: 'Putih' }];
@@ -131,6 +141,7 @@ const cases: Array<[string, () => ReactElement]> = [
   )],
   ['DailyReportPDF', () => <DailyReportPDF company={company} date={day} data={emptyDaily} />],
   ['DailyReportPDF (keuangan per tanggal dari jurnal)', () => <DailyReportPDF company={company} date={day} data={ledgerDaily} />],
+  ['DailyReportPDF (retur hari ini melebihi penjualan, kolom DPP)', () => <DailyReportPDF company={company} date={day} data={returnDaily} />],
   ['DailyReportPDF (produksi dengan produk samping, yield tertimbang)', () => (
     <DailyReportPDF company={company} date={day} data={{ ...emptyDaily, production: {
       summary: { totalRuns: 2, totalInputKg: 10_000, totalOutputKg: 6_000, totalByProductKg: 3_000, avgYield: 60, runsWithYield: 1 },
@@ -223,6 +234,18 @@ describe('PDF templates render a valid document for a minimal fixture', () => {
     expect(buf.subarray(0, 5).toString()).toBe('%PDF-');
     expect(buf.subarray(-8).toString()).toContain('%%EOF');
   }, 30000);
+});
+
+describe('daily report sales summary cells', () => {
+  it('keeps the sign of a negative revenue and shows the returns of the day', async () => {
+    await i18n.changeLanguage('id');
+    await i18n.loadNamespaces('pdf');
+    const cells = salesSummaryCells(returnDaily.sales.summary, pdfT());
+    const value = (label: string) => cells.find((c) => c.label === label)?.value;
+    expect(value('Pendapatan (DPP)')).toBe(`(${pdfRp(2_000_000)})`);
+    expect(value('Retur (DPP)')).toBe(pdfRp(12_000_000));
+    expect(value('Piutang Baru')).toBe(pdfRp(11_100_000));
+  });
 });
 
 describe('daily report production cells', () => {

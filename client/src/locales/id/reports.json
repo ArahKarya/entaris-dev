@@ -305,7 +305,8 @@
       "qty": "Qty",
       "remainingAr": "Sisa Piutang",
       "remainingAp": "Sisa Hutang",
-      "unaged": "Penyesuaian & Selisih GL"
+      "unaged": "Penyesuaian & Selisih GL",
+      "dpp": "DPP"
     },
     "finance": {
       "title": "Keuangan",
@@ -359,6 +360,7 @@
     "sales": {
       "title": "Penjualan",
       "summary": "Ringkasan penjualan",
+      "returns": "Retur (DPP)",
       "revenue": "Pendapatan (DPP)",
       "newAr": "Piutang Baru",
       "caption": "Invoice penjualan hari ini",

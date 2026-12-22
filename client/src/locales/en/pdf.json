@@ -392,10 +392,12 @@
       "title": "SALES",
       "invoiceCount": "Invoices",
       "totalQty": "Total Qty",
+      "returns": "Returns (DPP)",
       "revenue": "Revenue (DPP)",
       "newReceivables": "New Receivables",
       "outstanding": "Outstanding Receivable",
-      "empty": "No sales today"
+      "empty": "No sales today",
+      "dpp": "DPP"
     },
     "purchases": {
       "title": "PURCHASES",

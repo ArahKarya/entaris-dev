@@ -305,7 +305,8 @@
       "qty": "Qty",
       "remainingAr": "Remaining Receivable",
       "remainingAp": "Remaining Payable",
-      "unaged": "Adjustments & GL Difference"
+      "unaged": "Adjustments & GL Difference",
+      "dpp": "DPP"
     },
     "finance": {
       "title": "Finance",
@@ -359,6 +360,7 @@
     "sales": {
       "title": "Sales",
       "summary": "Sales summary",
+      "returns": "Returns (DPP)",
       "revenue": "Revenue (DPP)",
       "newAr": "New Receivables",
       "caption": "Today's sales invoices",

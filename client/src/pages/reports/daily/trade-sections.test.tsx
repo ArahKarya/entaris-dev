@@ -1,7 +1,7 @@
 import { describe, it, expect, beforeAll } from 'vitest';
 import { render, screen } from '@testing-library/react';
 import i18n from '@/i18n';
-import { ProductionSection } from './trade-sections';
+import { ProductionSection, SalesSection } from './trade-sections';
 import type { DailyData } from './types';
 
 /** The E6-R13 acceptance day as GET /reports/daily sends it: 60% on 10.000 kg, 40% on 100 kg, a pcs run. */
@@ -41,5 +41,19 @@ describe('daily report ProductionSection (E6-R13)', () => {
     const avg = screen.getByText('Yield Rata-rata');
     expect(avg.parentElement?.textContent).toContain('—');
     expect(screen.queryByText('0%')).toBeNull();
+  });
+});
+
+describe('daily report SalesSection (E2-R24, owner default #6)', () => {
+  it('shows the returns of the day and each invoice DPP next to its grand total, revenue with its sign', () => {
+    const sales: DailyData['sales'] = {
+      summary: { count: 1, totalQty: 1, totalRevenue: -2_000_000, returnRevenue: 12_000_000, totalNewReceivables: 11_100_000 },
+      invoices: [{ invoiceNumber: 'SI-1', customerName: 'CV Maju', items: [{ itemName: 'Beras' }], totalQty: 1, dpp: 10_000_000, grandTotal: 11_100_000, outstanding: 11_100_000 }],
+    };
+    render(<SalesSection data={sales} />);
+    expect(screen.getByText('Retur (DPP)').parentElement?.textContent).toMatch(/12[.,]000[.,]000/);
+    expect(screen.getByText('Pendapatan (DPP)').parentElement?.textContent).toMatch(/-\s?Rp\s?2[.,]000[.,]000|Rp\s?-2[.,]000[.,]000|\(Rp\s?2[.,]000[.,]000\)/);
+    expect(screen.getByRole('columnheader', { name: 'DPP' })).toBeTruthy();
+    expect(screen.getByText(/Rp\s?10[.,]000[.,]000/)).toBeTruthy();
   });
 });
