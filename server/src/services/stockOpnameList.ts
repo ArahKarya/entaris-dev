@@ -13,6 +13,9 @@ export const DEFAULT_STOCK_OPNAME_SORT: SortSpec<StockOpnameSortField> = { field
 /** Movement referenceType written by POST /stock-opname. */
 export const OPNAME_REFERENCE_TYPE = 'StockOpname';
 
+/** Description prefix of a revaluation line in a count's journal (written before PR-6.8a removed count revaluation). */
+export const OPNAME_REVALUATION_LINE = 'Revaluasi nilai ';
+
 const STATUSES = new Set<string>(Object.values(StockOpnameStatus));
 
 export type StockOpnameWhereResult =
@@ -97,8 +100,9 @@ export interface OpnameLineValue {
 /**
  * Value summary of one count (E3-R14). A line's totalValue is the value its movement posted (the
  * route stores |value_delta| there; lines before the value ledger keep |difference| x average).
- * Surplus and deficit are never netted inside each other; the revaluation is the count's own
- * Revaluation rows (written before PR-6.8a removed count revaluation, signed).
+ * Surplus and deficit are never netted inside each other; the revaluation (signed) is the count's own
+ * Revaluation rows, or for a count made before the value ledger its journal's revaluation lines
+ * (services/inventory/opnameSummary.ts; count revaluation was removed in PR-6.8a).
  */
 export interface OpnameVariance {
   /** Σ |totalValue| over all lines: gross, surplus and deficit added together (legacy list field). */
@@ -109,7 +113,7 @@ export interface OpnameVariance {
   surplusValue: number;
   /** Σ totalValue of the lines whose difference is negative (a positive amount). */
   deficitValue: number;
-  /** Σ value_delta of the count's own Revaluation rows (signed). */
+  /** The count's revaluation (signed): its own Revaluation rows, else its journal's legacy revaluation lines. */
   revaluationValue: number;
   /** surplus − deficit + revaluation: what the count moved into the inventory value. */
   netValue: number;
@@ -122,7 +126,7 @@ interface VarianceAcc { gross: Prisma.Decimal; surplus: Prisma.Decimal; deficit:
 
 /**
  * Per-opname variance from the lines of a whole page (one query instead of N), in Decimal.
- * `revaluations` maps an opname id to the Σ value_delta of its own Revaluation rows.
+ * `revaluations` maps an opname id to its signed revaluation (opnameRevaluations).
  */
 export function summarizeOpnameLines(
   lines: readonly OpnameLineValue[],

@@ -29,6 +29,7 @@ import {
   buildStockOpnameWhere,
   DEFAULT_STOCK_OPNAME_SORT,
   OPNAME_REFERENCE_TYPE,
+  OPNAME_REVALUATION_LINE,
   mergeOpnameWarehouses,
   opnameWarehouses,
   STOCK_OPNAME_SORT_FIELDS,
@@ -65,9 +66,6 @@ const UUID_RE =/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
 
 /** |expected − as of| above this is a changed stock (quantities are stored to 3 decimals). */
 const OPNAME_VERSION_TOLERANCE = new Decimal('0.0005');
-
-/** Description prefix of a revaluation line in a count's journal (written before PR-6.8a removed count revaluation). */
-const REVALUATION_LINE = 'Revaluasi nilai ';
 
 export interface OpnameStockChange {
   itemId: string;
@@ -200,7 +198,7 @@ async function postOpnameEffects(tx: Tx, i: OpnameEffectsInput) {
  */
 async function assertNoLegacyRevaluation(tx: Tx, opname: { id: string; opnameNumber: string }): Promise<void> {
   const journals = await findDocumentJournals(tx, `JV-${opname.opnameNumber}`);
-  if (!journals.some((j) => j.items.some((line) => line.description?.startsWith(REVALUATION_LINE)))) return;
+  if (!journals.some((j) => j.items.some((line) => line.description?.startsWith(OPNAME_REVALUATION_LINE)))) return;
   const rows = await tx.stockMovement.count({
     where: { referenceType: OPNAME_REFERENCE_TYPE, referenceId: opname.id, movementType: 'Revaluation' },
   });
@@ -278,7 +276,7 @@ router.get('/', async (req, res) => {
           })
         : [],
     ]);
-    const variance = summarizeOpnameLines(lines, await opnameRevaluations(prisma, ids));
+    const variance = summarizeOpnameLines(lines, await opnameRevaluations(prisma, data));
     const warehousesById = opnameWarehouses(movements);
 
     const result = data.map((so) => {

@@ -9,7 +9,9 @@
  * - an inactive item still holding stock is in the warehouse dashboard value.
  * Plus: a count's own Revaluation row (a legacy count revaluation) is in the net and, with no
  * journal line behind it, shows as the difference; a cancelled count keeps its split and has no
- * journal check. Dashboard figures are read as before/after deltas (the database holds other
+ * journal check; a count from before the value ledger takes its revaluation from its journal's
+ * 'Revaluasi nilai' lines; the journal check holds when INVENTORY_VARIANCE sits on an ASSET account
+ * (an old mapping). Dashboard figures are read as before/after deltas (the database holds other
  * items). Every scenario ends with assertLedgerInvariant. Fiscal year 2420.
  */
 import { describe, it, expect, beforeAll, afterAll, vi } from 'vitest';
@@ -25,6 +27,8 @@ import { createSalesFlowWorld, type SalesFlowWorld } from '../helpers/salesFlowF
 import { systemAccounts } from '../../services/systemAccounts';
 import { submitStockTransferInTx } from '../../services/stockTransfer';
 import { averageAfter } from '../../services/inventory/inventoryValueMath';
+import { postJournal } from '../../services/ledger/postJournal';
+import { DOCUMENT_RULE } from '../../services/ledger/accountGuard';
 
 const state = vi.hoisted(() => ({ tx: null as Tx | null, today: null as string | null }));
 vi.mock('../../lib/prisma', () => ({ prisma: txPrismaProxy(state) }));
@@ -166,6 +170,44 @@ d('stock summaries (E3-R14, PR-9.H2)', () => {
 
       const { summary } = await detail(so.id);
       expect(summary).toMatchObject({ revaluationValue: 250_000, netValue: -1_750_000, journalNet: -2_000_000, difference: 250_000 });
+    });
+  });
+
+  it('a count from before the value ledger takes its revaluation from its journal lines (no Revaluation row)', async () => {
+    await inWorld(async (tx, w) => {
+      const so = await postSurplusAndDeficit(tx, w);
+      // Legacy shape: the count revalued the item through averageCost directly and journalled only a
+      // 'Revaluasi nilai' pair in its JV family; the value-ledger backfill wrote no Revaluation row for it.
+      const variance = await tx.systemAccountMapping.findFirstOrThrow({ where: { role: 'INVENTORY_VARIANCE' } });
+      const desc = `Revaluasi nilai Gabah (10000 -> 10250): ${so.opnameNumber}`;
+      await postJournal(tx, {
+        date: new Date(`${day('03-31')}T00:00:00.000Z`), narration: 'IT-SS legacy revaluation', sourceType: 'SYSTEM_DOC', createdBy: w.userId,
+        entryNumber: `JV-${so.opnameNumber}-LGC`, accountRule: DOCUMENT_RULE, partyRule: 'off',
+        lines: [
+          { accountId: w.accounts.inventory.id, debit: '250000', credit: 0, description: desc },
+          { accountId: variance.accountId, debit: 0, credit: '250000', description: desc },
+        ],
+      });
+
+      const { summary } = await detail(so.id);
+      expect(summary).toMatchObject({ revaluationValue: 250_000, netValue: -1_750_000, journalNet: -1_750_000, difference: 0 });
+      expect(await listRow(so.id, so.opnameNumber)).toMatchObject({ revaluationValue: 250_000, netValue: -1_750_000 });
+    });
+  });
+
+  it('the journal check holds when INVENTORY_VARIANCE is mapped to an ASSET account', async () => {
+    await inWorld(async (tx, w) => {
+      // An old mapping (the mapping screen now refuses a non-EXPENSE account for the role).
+      const suspense = await tx.account.create({
+        data: { name: 'IT-SS Selisih Persediaan (suspense)', accountNumber: `IT-SS-SUS-${Date.now().toString(36)}`, accountType: 'ASSET', rootType: 'ASSET' },
+      });
+      await tx.systemAccountMapping.deleteMany({ where: { role: 'INVENTORY_VARIANCE' } });
+      await tx.systemAccountMapping.create({ data: { role: 'INVENTORY_VARIANCE', accountId: suspense.id } });
+      systemAccounts.invalidateCache();
+      const so = await postSurplusAndDeficit(tx, w);
+
+      const { summary } = await detail(so.id);
+      expect(summary).toMatchObject({ netValue: -2_000_000, journalNet: -2_000_000, difference: 0 });
     });
   });
 
