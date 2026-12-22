@@ -12,6 +12,7 @@ import WarehouseStockPDF from './WarehouseStockPDF';
 import StockOpnamePDF from './StockOpnamePDF';
 import ProductionRunPDF from './ProductionRunPDF';
 import { DailyReportPDF } from './DailyReportPDF';
+import { runKgText, runLinesText } from './dailyProductionCells';
 import { TrialBalancePDF, ProfitLossPDF, BalanceSheetPDF, CashFlowPDF, AgingPDF } from './ReportPDF';
 import { bsLabel, type BSSection } from './bsLabel';
 import VehicleReportPDF from './VehicleReportPDF';
@@ -168,6 +169,22 @@ describe('PDF templates render a valid document for a minimal fixture', () => {
     expect(buf.subarray(0, 5).toString()).toBe('%PDF-');
     expect(buf.subarray(-8).toString()).toContain('%%EOF');
   }, 30000);
+});
+
+describe('daily report production cells', () => {
+  it('keeps each line quantity and unit, and shows a dash instead of 0 kg', () => {
+    // Packing run: 10 Pcs karung -> 10 Pcs pack, no kg on either side.
+    expect(runLinesText([{ itemName: 'Karung', quantity: 10, unit: 'Pcs' }])).toBe('Karung (10 Pcs)');
+    expect(runKgText(0)).toBe('—');
+    expect(runKgText(undefined)).toBe('—');
+    // 6.000 kg rice + 50 karung + sekam by-product: the karung stays visible next to the kg column.
+    expect(runLinesText([
+      { itemName: 'Beras', quantity: 6000, unit: 'Kg', isByProduct: false },
+      { itemName: 'Karung', quantity: 50, unit: 'Pcs', isByProduct: false },
+      { itemName: 'Sekam', quantity: 2.5, unit: 'Ton', isByProduct: true },
+    ])).toBe('Beras (6.000 Kg), Karung (50 Pcs), Sekam (2,5 Ton) *');
+    expect(runKgText(6000)).toBe('6.000 kg');
+  });
 });
 
 describe('pdfFormat', () => {
