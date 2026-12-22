@@ -24,6 +24,7 @@ import { Pool } from 'pg';
 import { callRoute, type Tx } from '../helpers/routeHarness';
 import { createCapUser } from '../helpers/rbacFixture';
 import { createFiscalYear } from '../helpers/periodFixture';
+import { purgePayments } from '../helpers/paymentPurge';
 import {
   assertArApClean, createPaymentFlowWorld, customerDeposit, receive, salesInvoice, vendorDeposit, type PaymentFlowWorld,
 } from '../helpers/paymentFlowFixture';
@@ -471,9 +472,9 @@ async function committedSetup() {
       await prisma.customerDepositApplication.deleteMany({ where: { depositPayment: { partyId } } });
       await prisma.salesReturnItem.deleteMany({ where: { salesReturn: { partyId } } });
       await prisma.salesReturn.deleteMany({ where: { partyId } });
-      await prisma.paymentAllocation.deleteMany({ where: { payment: { partyId } } });
+      // payment_allocations is append-only (PR-8.P2): the purge helper deletes them with the payments.
       await prisma.paymentSplit.deleteMany({ where: { payment: { partyId } } });
-      await prisma.payment.deleteMany({ where: { partyId } });
+      await purgePayments(prisma, { partyId });
       await prisma.salesInvoiceItem.deleteMany({ where: { salesInvoice: { partyId } } });
       await prisma.salesInvoice.deleteMany({ where: { partyId } });
       await prisma.accountingLedgerEntry.deleteMany({

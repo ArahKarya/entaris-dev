@@ -32,6 +32,7 @@ import { PrismaPg } from '@prisma/adapter-pg';
 import { Pool } from 'pg';
 import type { Tx } from '../helpers/routeHarness';
 import { createFiscalYear } from '../helpers/periodFixture';
+import { purgePayments } from '../helpers/paymentPurge';
 import { assertArApClean } from '../helpers/paymentFlowFixture';
 import { createCapUser } from '../helpers/rbacFixture';
 
@@ -223,11 +224,9 @@ async function committedSetup(edge: 'low' | 'high') {
     const shared = [...new Set([ar.id, cash.id, ...touched.map((i) => i.accountId)])].filter((id) => balances.has(id));
     try {
       await prisma.customerDepositApplication.deleteMany({ where: { depositPayment: { partyId } } });
-      // payment_allocations is append-only once PR-8.P2 is in the base (wave 10, before this PR): at
-      // that merge these two deletes become purgePayments(prisma, { partyId }) (helpers/paymentPurge.ts).
-      await prisma.paymentAllocation.deleteMany({ where: { payment: { partyId } } });
+      // payment_allocations is append-only (PR-8.P2): the purge helper deletes them with the payments.
       await prisma.paymentSplit.deleteMany({ where: { payment: { partyId } } });
-      await prisma.payment.deleteMany({ where: { partyId } });
+      await purgePayments(prisma, { partyId });
       await prisma.salesInvoiceItem.deleteMany({ where: { salesInvoice: { partyId } } });
       await prisma.salesInvoice.deleteMany({ where: { partyId } });
       await prisma.accountingLedgerEntry.deleteMany({
