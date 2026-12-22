@@ -149,6 +149,8 @@ async function buildWorld(tx: Tx) {
   const recA = await recon('03-31', 1000, 1000, 'Draft');
   const recB = await recon('03-31', 1000, 900, 'Completed');
   const recEarly = await recon('02-28', 1000, 1000, 'Completed');
+  // The state the audit looks for predates the 9.B1 unique index; dropped inside the rolled-back transaction only.
+  await tx.$executeRawUnsafe('DROP INDEX IF EXISTS "bank_reconciliation_items_matched_entry_key"');
   for (const r of [recA, recB]) await tx.bankReconciliationItem.create({ data: { reconciliationId: r.id, ledgerEntryId: await aleOf(tx, under11Row.id, cashUse.id), isMatched: true } });
 
   // sales-cost: three notes billed through the services at 5.000/kg; one loaded cost raised, one cleared, one left.
