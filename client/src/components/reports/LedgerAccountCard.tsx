@@ -22,9 +22,22 @@ export interface AccountLedger {
   rootType: string;
   openingBalance: number;
   entries: LedgerEntry[];
+  /** Totals and closing cover the whole period, also when `entries` is only the first page. */
   totalDebit: number;
   totalCredit: number;
   closingBalance: number;
+  isGroup?: boolean;
+  isActive?: boolean;
+  /** More lines follow in GET /reports/ledger-detail with `cursor` = nextCursor. */
+  truncated?: boolean;
+  nextCursor?: string | null;
+}
+
+/** GET /reports/ledger-book: one page of accounts. */
+export interface LedgerBookResponse {
+  accounts: AccountLedger[];
+  truncated: boolean;
+  nextAccountCursor: string | null;
 }
 
 /** Ledger convention kept from the original page: absolute value, "(CR)" suffix when negative. */
