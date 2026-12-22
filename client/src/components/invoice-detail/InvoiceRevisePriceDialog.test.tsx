@@ -97,7 +97,7 @@ describe('InvoiceRevisePriceDialog (E5-R13, PR-7.10c)', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Simpan Revisi' }));
     await waitFor(() => expect(post).toHaveBeenCalledWith('/purchase/invoices/pi1/revise-price', {
       lines: [{ itemId: 'l1', newRate: 3000 }], reason: 'Supplier mengoreksi harga final', previewTotalDelta: -3000000, previewToCredit: 1000000,
-    }));
+    }, expect.objectContaining({ idempotencyKey: expect.any(String) })));
   });
 
   it('hides the credit row when the decrease stays within the outstanding', async () => {

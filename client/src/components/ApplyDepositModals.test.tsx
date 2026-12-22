@@ -57,7 +57,7 @@ describe.each<[Side, string]>([
     await waitFor(() => expect(post).toHaveBeenCalledTimes(1));
     expect(post).toHaveBeenCalledWith(endpoint, expect.objectContaining({
       depositPaymentId: 'dep-1', amount: 4_000_000, date: '2095-04-03',
-    }));
+    }), expect.objectContaining({ idempotencyKey: expect.any(String) }));
   });
 
   it('sends a back-dated day on or after the later of the deposit and Invoice dates', async () => {
