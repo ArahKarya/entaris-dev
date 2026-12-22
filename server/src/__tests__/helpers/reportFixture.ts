@@ -4,6 +4,8 @@ import { postJournal, type PostedJournal } from '../../services/ledger/postJourn
 import { manualJournalRule } from '../../services/ledger/accountGuard';
 import { addDays } from '../../utils/businessDate';
 import reportsRouter from '../../routes/reports';
+import reconciliationRouter from '../../routes/reconciliation';
+import { systemAccounts } from '../../services/systemAccounts';
 import { createFiscalYear } from './periodFixture';
 import { callRoute } from './routeHarness';
 
@@ -21,7 +23,7 @@ export interface ReportAccount {
  * Supplier, and a mini chart of leaf accounts, one per seed pattern a report reads (cash, receivable,
  * payable, capital, revenue, expense). The leaves have no parent and no system-account role, so
  * nothing outside the test classifies them; PR-9.G1 adds the report attributes, 9.A1 party openings,
- * 9.B1 bank statements.
+ * 9.B1 bank statements (mapWorldCash, bankStatement).
  */
 export interface ReportWorld {
   year: number;
@@ -118,6 +120,42 @@ export async function postVolume(
     await postReportJournal(tx, w, { at: addDays(input.firstDay, j), lines, narration: `IT-RF volume ${j}` });
   }
   return total;
+}
+
+/** Maps the world's cash leaf to CASH next to the accounts mapped already (a reconciliation takes only CASH accounts). */
+export async function mapWorldCash(tx: Tx, w: ReportWorld): Promise<void> {
+  await tx.systemAccountMapping.create({ data: { role: 'CASH', accountId: w.accounts.cash.id, sortOrder: 99 } });
+  systemAccounts.invalidateCache();
+}
+
+export interface StatementLine {
+  /** + money in, - money out (the ledger entry's debit - credit). */
+  amount: Decimal.Value;
+  desc?: string;
+}
+
+/**
+ * A bank statement of the world's cash account (PR-9.B1): a Draft reconciliation dated `day` with the
+ * closing `balance`, through POST /reconciliation and POST /:id/items (lib/prisma mocked onto the
+ * test transaction). Returns the reconciliation and its line ids in `lines` order.
+ */
+export async function bankStatement(
+  w: ReportWorld,
+  input: { day: string; balance: Decimal.Value; lines?: readonly StatementLine[] },
+): Promise<{ id: string; bookBalance: string; itemIds: string[] }> {
+  const created = await callRoute(reconciliationRouter, 'post', '/', {
+    body: { accountId: w.accounts.cash.id, statementDate: input.day, statementBalance: new Decimal(input.balance).toFixed(2) },
+    userId: w.userId,
+  });
+  if (created.status !== 201) throw new Error(`bank statement ${input.day}: HTTP ${created.status} ${JSON.stringify(created.body)}`);
+  const lines = input.lines ?? [];
+  if (lines.length === 0) return { id: created.body.id, bookBalance: String(created.body.bookBalance), itemIds: [] };
+  const items = await callRoute(reconciliationRouter, 'post', '/:id/items', {
+    params: { id: created.body.id },
+    body: { items: lines.map((l) => ({ statementAmount: new Decimal(l.amount).toFixed(2), statementDesc: l.desc ?? null, statementDate: input.day })) },
+  });
+  if (items.status !== 201) throw new Error(`bank statement lines ${input.day}: HTTP ${items.status} ${JSON.stringify(items.body)}`);
+  return { id: created.body.id, bookBalance: String(created.body.bookBalance), itemIds: (items.body as Array<{ id: string }>).map((i) => i.id) };
 }
 
 interface BsNodeLike {
