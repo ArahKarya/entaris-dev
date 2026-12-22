@@ -310,7 +310,7 @@ Ringkasan angka cepat (kas, piutang, hutang, rasio) ada di toolset **dashboard**
 
 ### rpt_cash_flow
 
-**Ringkasan:** Laporan arus kas (metode langsung dari mutasi akun kas/bank sistem) dikelompokkan operasi/investasi/pendanaan. Filter startDate/endDate; default awal tahun berjalan s.d. hari ini.
+**Ringkasan:** Laporan arus kas metode langsung dari buku besar (jurnal aktif yang menyentuh akun kas/bank = akun yang dipetakan ke peran CASH di Akun Sistem, per id), dikelompokkan operasi/investasi/pendanaan menurut kategori arus kas akun lawan (atribut COA, E2-R22), dengan saldo kas awal dan akhir. Jurnal saldo awal (sumber OPENING) bukan arus: kasnya masuk saldo kas awal. Transfer antarkas dan jurnal tutup buku tidak tampil. Seluruh kas jurnal yang memuat akun aset tetap (aset tidak lancar + investasi) masuk investasi, termasuk laba/rugi pelepasan. Filter startDate/endDate; default awal tahun berjalan s.d. hari ini.
 
 - **Risk / tier:** `read` / Auto
 - **Roles & izin:** Admin, Accountant, Viewer (modul `reports` / `view`)
@@ -342,15 +342,16 @@ Ringkasan angka cepat (kas, piutang, hutang, rasio) ada di toolset **dashboard**
 {
   "ok": true,
   "kind": "read",
-  "data": "<{operating, investing, financing, netChange, details:{operating[],investing[],financing[]}>"
+  "data": "<{startDate, endDate, operating, investing, financing, netChange, openingCash, openingBalan>"
 }
 ```
 
-**Isi hasil:** {operating, investing, financing, netChange, details:{operating[],investing[],financing[]}} dalam Rupiah; klasifikasi berdasarkan nomor/tipe akun lawan.
+**Isi hasil:** {startDate, endDate, operating, investing, financing, netChange, openingCash, openingBalanceEntries, closingCash, difference, details:{operating[],investing[],financing[]} (tiap baris {accountId, accountNumber, name, amount} per akun lawan; positif = kas masuk), meta:{cashAccountIds, review[]}} dalam Rupiah. openingCash = saldo kas akhir hari sebelum startDate + kas jurnal OPENING di periode (openingBalanceEntries); closingCash = saldo kas akhir endDate = kas Neraca; difference = openingCash + netChange - closingCash, seharusnya 0. meta.review = akun lawan tanpa kategori arus kas yang dapat dipakai (kosong, NON_CASH, atau CASH tetapi tidak dipetakan sebagai kas), dimasukkan ke operasi.
 
 **Error umum**
 
 - 400: startDate/endDate tidak valid
+- 400 REPORT_RANGE_INVALID: startDate sesudah endDate
 
 **Tool terkait:** [`rpt_dash_cash_flow`](dashboard.md#rpt_dash_cash_flow), [`get_cash_position`](dashboard.md#get_cash_position)
 

@@ -118,6 +118,12 @@ const cases: Array<[string, () => ReactElement]> = [
     <CashFlowPDF company={company} period="2026-01-01 s/d 2026-10-31" operating={-500} investing={0} financing={1000} netChange={500}
       operatingItems={[{ description: 'Beban Listrik', amount: -500 }]} financingItems={[{ description: 'Setoran Modal', amount: 1000 }]} />
   )],
+  ['CashFlowPDF (saldo kas awal/akhir dari GL)', () => (
+    <CashFlowPDF company={company} period="2412-06-01 s/d 2412-06-30" operating={272.5} investing={100} financing={200} netChange={572.5}
+      operatingItems={[{ description: 'Piutang Usaha', amount: 280 }, { description: 'Beban Komisi', amount: -2.5 }]}
+      investingItems={[{ description: 'Mesin', amount: 120 }, { description: 'Akumulasi Penyusutan', amount: -40 }, { description: 'Laba Penjualan Aset', amount: 20 }]}
+      financingItems={[{ description: 'Setoran Modal', amount: 200 }]} openingBalance={500} closingBalance={1072.5} />
+  )],
   ['AgingPDF', () => <AgingPDF company={company} type="Customer" rows={[]} totals={{ current: 0, d1_30: 0, d31_60: 0, d61_90: 0, d90plus: 0, total: 0 } as never} />],
   ['VehicleReportPDF', () => (
     <VehicleReportPDF company={{ name: 'PT Contoh', address: null }} generatedAt={new Date()} report={{
