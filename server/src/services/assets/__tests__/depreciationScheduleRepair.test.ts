@@ -1,10 +1,12 @@
 import { describe, it, expect } from 'vitest';
 import { Prisma } from '@prisma/client';
-import { planAssetScheduleRepair, type ScheduleRepairAsset } from '../depreciationScheduleRepair';
+import { planAssetScheduleRepair, type ScheduleRepairAsset, type YearStateOf } from '../depreciationScheduleRepair';
 
 const D = (v: Prisma.Decimal.Value) => new Prisma.Decimal(v);
 const day = (d: string) => new Date(`${d}T00:00:00.000Z`);
-const NEVER = () => false;
+const ALL_OPEN: YearStateOf = () => 'open';
+/** Years closed before `day`, open from then on. */
+const closedBefore = (day: string): YearStateOf => (d) => (d < day ? 'closed' : 'open');
 
 /** `[month 'YYYY-MM', amount, posted?]` per entry, numbered from 1. */
 type Row = [month: string, amount: Prisma.Decimal.Value, state?: 'posted' | 'voided' | 'no-journal'];
@@ -25,8 +27,8 @@ function asset(rows: Row[], over: Partial<ScheduleRepairAsset> = {}): ScheduleRe
 }
 
 /** Action, seq, from and to of each planned row. */
-const plan = (a: ScheduleRepairAsset, inClosedYear: (d: string) => boolean = NEVER) =>
-  planAssetScheduleRepair(a, inClosedYear).map((r) => [r.action, r.seq, r.from, r.to]);
+const plan = (a: ScheduleRepairAsset, yearStateOf: YearStateOf = ALL_OPEN) =>
+  planAssetScheduleRepair(a, yearStateOf).map((r) => [r.action, r.seq, r.from, r.to]);
 
 describe('planAssetScheduleRepair: months', () => {
   it('31 January: Mar, Mar, May, May becomes Feb, Mar, Apr, May', () => {
@@ -58,14 +60,51 @@ describe('planAssetScheduleRepair: months', () => {
     ]);
   });
 
+  it('one of two entries of a month is posted: the other fills the skipped month, whichever number it has', () => {
+    const later: Row[] = [['2451-03', 100], ['2451-03', 100, 'posted'], ['2451-05', 100], ['2451-05', 100]];
+    expect(plan(asset(later))).toEqual([
+      ['shift-month', 1, '2451-03-01', '2451-02-01'],
+      ['shift-month', 3, '2451-05-01', '2451-04-01'],
+    ]);
+    const earlier: Row[] = [['2451-03', 100, 'posted'], ['2451-03', 100], ['2451-05', 100, 'posted'], ['2451-05', 100]];
+    expect(plan(asset(earlier))).toEqual([
+      ['swap-seq', 1, '1', '2'], ['swap-seq', 2, '2', '1'], ['shift-month', 2, '2451-03-01', '2451-02-01'],
+      ['swap-seq', 3, '3', '4'], ['swap-seq', 4, '4', '3'], ['shift-month', 4, '2451-05-01', '2451-04-01'],
+    ]);
+  });
+
+  it('numbers are not exchanged when the unposted entry cannot move or goes away', () => {
+    const rows: Row[] = [['2451-03', 100, 'posted'], ['2451-03', 100]];
+    expect(plan(asset(rows), closedBefore('2451-03-01'))).toEqual([
+      ['closed-year', 2, '2451-03-01', '2451-02-01'], ['double-month', null, '2451-03-01', null],
+    ]);
+    expect(plan(asset(rows, { openingAsOf: day('2451-03-01') }))).toEqual([['double-month', null, '2451-03-01', null]]);
+    expect(plan(asset([['2451-03', 100, 'posted'], ['2451-03', 0]]))).toEqual([['delete-zero', 2, '2451-03-01', null]]);
+  });
+
+  it('an entry of an open year does not move to a month without a fiscal year; future months do move', () => {
+    const rows: Row[] = [['2451-07', 100], ['2451-07', 100], ['2451-08', 100]];
+    const over = { acquisitionDate: day('2451-05-31') };
+    const from = (first: string): YearStateOf => (d) => (d < first ? 'none' : 'open');
+    expect(plan(asset(rows, over), from('2451-07-01'))).toEqual([
+      ['missing-year', 1, '2451-07-01', '2451-06-01'], ['double-month', null, '2451-07-01', null],
+    ]);
+    expect(plan(asset([['2451-07', 100, 'posted'], ['2451-07', 100], ['2451-08', 100]], over), from('2451-07-01')).map((r) => r[0]))
+      .toEqual(['missing-year', 'double-month']);
+    expect(plan(asset(rows, over), () => 'none')).toEqual([['shift-month', 1, '2451-07-01', '2451-06-01']]);
+    // Its amount can still be corrected, and an entry of 0 still blocks the close of the open year.
+    const zero = asset([['2451-07', 0], ['2451-07', 0]], { ...over, acquisitionCost: D(500), salvageValue: D(500), bookValue: D(500) });
+    expect(plan(zero, from('2451-07-01')).map((r) => r[0])).toEqual(['delete-zero', 'delete-zero']);
+  });
+
   it('an entry in, or belonging to, a closed year is only reported', () => {
     const rows: Row[] = [['2451-03', 100], ['2451-03', 100], ['2451-05', 100], ['2451-05', 100]];
-    expect(plan(asset(rows), (d) => d < '2451-03-01')).toEqual([
+    expect(plan(asset(rows), closedBefore('2451-03-01'))).toEqual([
       ['closed-year', 1, '2451-03-01', '2451-02-01'],
       ['shift-month', 3, '2451-05-01', '2451-04-01'],
       ['double-month', null, '2451-03-01', null],
     ]);
-    expect(plan(asset(rows), (d) => d < '2452-01-01').map((r) => r[0])).toEqual([
+    expect(plan(asset(rows), closedBefore('2452-01-01')).map((r) => r[0])).toEqual([
       'closed-year', 'closed-year', 'closed-year', 'closed-year', 'double-month', 'double-month',
     ]);
   });
@@ -104,7 +143,7 @@ describe('planAssetScheduleRepair: amounts', () => {
   it('unposted entries of 0 are deleted instead of moved; posted ones and those of a closed year stay', () => {
     const zero = asset([['2451-03', 0], ['2451-03', 0]], { acquisitionCost: D(500), salvageValue: D(500), bookValue: D(500) });
     expect(plan(zero)).toEqual([['delete-zero', 1, '2451-03-01', null], ['delete-zero', 2, '2451-03-01', null]]);
-    expect(plan(zero, () => true).map((r) => r[0])).toEqual(['closed-year', 'closed-year', 'double-month']);
+    expect(plan(zero, () => 'closed').map((r) => r[0])).toEqual(['closed-year', 'closed-year', 'double-month']);
   });
 
   it('salvage above cost and an asset that is not depreciated: the schedule is left alone', () => {
@@ -130,9 +169,9 @@ describe('planAssetScheduleRepair: balances', () => {
 
   it('a disposed asset gives one report row that names the findings, or none', () => {
     const rows: Row[] = [['2451-03', 100, 'posted'], ['2451-03', 100, 'posted'], ['2451-05', 100]];
-    const [row, ...rest] = planAssetScheduleRepair(asset(rows, { status: 'Disposed' }), NEVER);
+    const [row, ...rest] = planAssetScheduleRepair(asset(rows, { status: 'Disposed' }), ALL_OPEN);
     expect(rest).toEqual([]);
     expect(row).toMatchObject({ action: 'disposed-asset', detail: 'not repaired: shift-month, double-month' });
-    expect(plan(asset([['2451-02', 100]], { status: 'Disposed' }), () => true)).toEqual([]);
+    expect(plan(asset([['2451-02', 100]], { status: 'Disposed' }), () => 'closed')).toEqual([]);
   });
 });

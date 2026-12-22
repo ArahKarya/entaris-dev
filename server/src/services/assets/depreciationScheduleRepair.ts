@@ -6,8 +6,9 @@
 //
 // Per Active asset, only on entries that are not posted: the month that belongs to the entry's seq, the
 // rounding rest on the last one, and rows of 0 removed; then the asset's accumulated depreciation
-// (opening + posted entries with an active journal) and book value. Posted entries, months of a closed
-// fiscal year and disposed assets are only reported. No journal is written or changed.
+// (opening + posted entries with an active journal) and book value. Posted entries keep their month and
+// amount; one may exchange its seq with the unposted entry of the same month. Months of a closed fiscal
+// year, months without one and disposed assets are only reported. No journal is written or changed.
 
 import type { Prisma, PrismaClient } from '@prisma/client';
 import Decimal from 'decimal.js';
@@ -21,11 +22,12 @@ export const DEPRECIATION_SCHEDULE_REPAIR = 'e10-depreciation-schedule';
 
 /** What --apply writes. */
 export const SCHEDULE_REPAIR_CHANGES = [
-  'shift-month', 'fix-rounding', 'delete-zero', 'recompute-accumulated', 'recompute-book-value',
+  'swap-seq', 'shift-month', 'fix-rounding', 'delete-zero', 'recompute-accumulated', 'recompute-book-value',
 ] as const;
 /** What is only listed for the accountant. */
 export const SCHEDULE_REPAIR_REPORTS = [
-  'double-month', 'closed-year', 'total-differs', 'unknown-schedule', 'salvage-above-cost', 'posted-without-journal', 'disposed-asset',
+  'double-month', 'closed-year', 'missing-year', 'total-differs', 'unknown-schedule', 'salvage-above-cost', 'posted-without-journal',
+  'disposed-asset',
 ] as const;
 export type ScheduleRepairAction = (typeof SCHEDULE_REPAIR_CHANGES)[number] | (typeof SCHEDULE_REPAIR_REPORTS)[number];
 
@@ -35,8 +37,9 @@ export interface ScheduleRepairRow {
   assetName: string;
   action: ScheduleRepairAction;
   entryId: string | null;
+  /** Number of the entry before the repair. */
   seq: number | null;
-  /** Business day of the entry's month, or an amount with 2 decimals. */
+  /** Business day of the entry's month, an amount with 2 decimals, or a seq (swap-seq). */
   from: string | null;
   /** What --apply writes; in a report row, what would be expected. */
   to: string | null;
@@ -72,26 +75,47 @@ function oldMonth(acquisitionDay: string, seq: number): number {
 }
 
 /**
- * Right month per entry id, or null when the months follow neither the old nor the new rule. A schedule
+ * Number per entry id. Two entries of one month were numbered by id (backfill of 10.A2), so chance
+ * decided which one belongs to the skipped month before it. A posted entry cannot move: it takes the
+ * later number and leaves the earlier one to the unposted entry.
+ */
+function scheduleNumbers(entries: readonly Entry[]): Map<string, number> {
+  const swapped = entries.flatMap((e, i): Array<[string, number]> => {
+    const next = entries.at(i + 1);
+    return next && e.isPosted && !next.isPosted && entryMonth(e) === entryMonth(next) ? [[e.id, next.seq], [next.id, e.seq]] : [];
+  });
+  return new Map([...entries.map((e): [string, number] => [e.id, e.seq]), ...swapped]);
+}
+
+/** Where an entry belongs: its number and its month. */
+interface Place { seq: number; month: number }
+
+/**
+ * Right place per entry id, or null when the months follow neither the old nor the new rule. A schedule
  * with one entry per month from another first month (an opening asset) is right as it is. No entry
  * moves to before opening_as_of: those months are in opening_accumulated.
  */
-function rightMonths(asset: ScheduleRepairAsset): Map<string, number> | null {
+function rightPlaces(asset: ScheduleRepairAsset): Map<string, Place> | null {
   const entries = asset.depreciationEntries;
   const acquired = businessDay(asset.acquisitionDate);
   const first = monthIndex(firstDepreciationPeriod(acquired));
   const opening = asset.openingAsOf ? businessDay(asset.openingAsOf) : '';
-  const right = (e: Entry): number => first + e.seq - 1;
-  if (entries.every((e) => entryMonth(e) === right(e) || entryMonth(e) === oldMonth(acquired, e.seq))) {
-    return new Map(entries.map((e) => [e.id, monthStart(right(e)) < opening ? entryMonth(e) : right(e)]));
+  const right = (seq: number): number => first + seq - 1;
+  if (entries.every((e) => entryMonth(e) === right(e.seq) || entryMonth(e) === oldMonth(acquired, e.seq))) {
+    const numbers = scheduleNumbers(entries);
+    return new Map(entries.map((e) => {
+      const seq = numbers.get(e.id) ?? e.seq;
+      return [e.id, { seq, month: monthStart(right(seq)) < opening ? entryMonth(e) : right(seq) }];
+    }));
   }
   const oneAMonth = new Set(entries.map((e) => entryMonth(e) - e.seq)).size === 1;
-  return oneAMonth ? new Map(entries.map((e) => [e.id, entryMonth(e)])) : null;
+  return oneAMonth ? new Map(entries.map((e) => [e.id, { seq: e.seq, month: entryMonth(e) }])) : null;
 }
 
 /** Collects the rows of one asset. */
 type Add = (action: ScheduleRepairAction, detail: string, over?: { entry?: Entry; from?: string; to?: string }) => void;
-type InClosedYear = (day: string) => boolean;
+/** State of the fiscal year that holds a business day; `none` when no year does. */
+export type YearStateOf = (day: string) => 'open' | 'closed' | 'none';
 
 /** Amount per entry after the rounding rest went to the last unposted one; reports a larger difference. */
 function planAmounts(asset: ScheduleRepairAsset, isFrozen: (e: Entry) => boolean, add: Add): Map<string, Decimal> {
@@ -114,29 +138,49 @@ function planAmounts(asset: ScheduleRepairAsset, isFrozen: (e: Entry) => boolean
   return new Map([...amounts, [last.id, corrected]]);
 }
 
+/** An unposted entry to its right month. When that month is the number of a posted entry, the two exchange numbers first. */
+function planShift(asset: ScheduleRepairAsset, entry: Entry, place: Place, add: Add): void {
+  const holder = asset.depreciationEntries.find((e) => e.seq === place.seq);
+  if (holder && holder.id !== entry.id) {
+    const swap = (e: Entry, to: number): void =>
+      add('swap-seq', `${e.isPosted ? 'posted' : 'not posted'}, exchanges its number within the month`, { entry: e, from: String(e.seq), to: String(to) });
+    swap(holder, entry.seq);
+    swap(entry, holder.seq);
+  }
+  add('shift-month', `month ${place.seq} of the schedule`, { entry, from: businessDay(entry.periodDate), to: monthStart(place.month) });
+}
+
 /** Months, amounts and rows of 0 of one schedule. */
-function planEntries(asset: ScheduleRepairAsset, inClosedYear: InClosedYear, add: Add): void {
-  const months = rightMonths(asset);
-  if (!months) add('unknown-schedule', 'the months follow neither the old nor the current rule; months not changed');
-  const rightMonth = (e: Entry): number => months?.get(e.id) ?? entryMonth(e);
+function planEntries(asset: ScheduleRepairAsset, yearStateOf: YearStateOf, add: Add): void {
+  const places = rightPlaces(asset);
+  if (!places) add('unknown-schedule', 'the months follow neither the old nor the current rule; months not changed');
+  const placeOf = (e: Entry): Place => places?.get(e.id) ?? { seq: e.seq, month: entryMonth(e) };
+  const yearNow = (e: Entry) => yearStateOf(businessDay(e.periodDate));
+  const yearRight = (e: Entry) => yearStateOf(monthStart(placeOf(e).month));
   /** Unposted, but in (or belonging to) a closed year: reported, never changed. */
-  const isFrozen = (e: Entry): boolean =>
-    !e.isPosted && (inClosedYear(businessDay(e.periodDate)) || inClosedYear(monthStart(rightMonth(e))));
+  const isFrozen = (e: Entry): boolean => !e.isPosted && (yearNow(e) === 'closed' || yearRight(e) === 'closed');
+  /**
+   * Unposted, in an open year, but belonging to a month without a fiscal year, where no posting could
+   * reach it: its month stays. Future months, where neither has a year yet, do move.
+   */
+  const isStranded = (e: Entry): boolean => !e.isPosted && yearNow(e) === 'open' && yearRight(e) === 'none';
 
   const amounts = planAmounts(asset, isFrozen, add);
   const byMonth = new Map<number, Entry[]>();
   for (const e of asset.depreciationEntries) {
     const day = businessDay(e.periodDate);
-    const right = rightMonth(e);
-    const shift = { entry: e, from: day, to: monthStart(right) };
+    const place = placeOf(e);
+    const shift = { entry: e, from: day, to: monthStart(place.month) };
     const canChange = !e.isPosted && !isFrozen(e);
     if (canChange && amounts.get(e.id)?.isZero()) {
       add('delete-zero', 'entry of 0.00', { entry: e, from: day });
       continue;
     }
     if (isFrozen(e)) add('closed-year', `not posted, ${dec(e.amount).toFixed(2)}, in a closed fiscal year`, shift);
-    else if (canChange && right !== entryMonth(e)) add('shift-month', `month ${e.seq} of the schedule`, shift);
-    const month = canChange ? right : entryMonth(e);
+    else if (isStranded(e)) add('missing-year', `not posted, ${dec(e.amount).toFixed(2)}, its month has no fiscal year`, shift);
+    const moves = canChange && !isStranded(e) && place.month !== entryMonth(e);
+    if (moves) planShift(asset, e, place, add);
+    const month = moves ? place.month : entryMonth(e);
     byMonth.set(month, [...(byMonth.get(month) ?? []), e]);
   }
   for (const [month, group] of byMonth) {
@@ -163,7 +207,7 @@ function planBalances(asset: ScheduleRepairAsset, add: Add): void {
 }
 
 /** Changes and findings of one asset (pure). A disposed asset gives one row that names its findings. */
-export function planAssetScheduleRepair(asset: ScheduleRepairAsset, inClosedYear: InClosedYear): ScheduleRepairRow[] {
+export function planAssetScheduleRepair(asset: ScheduleRepairAsset, yearStateOf: YearStateOf): ScheduleRepairRow[] {
   const rows: ScheduleRepairRow[] = [];
   const add: Add = (action, detail, { entry, from = null, to = null }: { entry?: Entry; from?: string | null; to?: string | null } = {}) => {
     rows.push({
@@ -177,29 +221,42 @@ export function planAssetScheduleRepair(asset: ScheduleRepairAsset, inClosedYear
       { from: dec(asset.salvageValue).toFixed(2), to: dec(asset.acquisitionCost).toFixed(2) });
     return rows;
   }
-  if (asset.depreciationMethod === 'straight_line') planEntries(asset, inClosedYear, add);
+  if (asset.depreciationMethod === 'straight_line') planEntries(asset, yearStateOf, add);
   planBalances(asset, add);
   if (asset.status === 'Active') return rows;
 
-  // Unposted months of a disposed asset are never posted, so a closed year says nothing here.
-  const found = rows.splice(0).filter((r) => r.action !== 'closed-year');
+  // Unposted months of a disposed asset are never posted, so a closed or missing year says nothing here.
+  const found = rows.splice(0).filter((r) => r.action !== 'closed-year' && r.action !== 'missing-year');
   if (found.length > 0) add('disposed-asset', `not repaired: ${[...new Set(found.map((r) => r.action))].join(', ')}`);
   return rows;
 }
 
 /** Read-only: every change and finding, by asset number and schedule order. `assetIds` limits it to those assets. */
 export async function planDepreciationScheduleRepair(db: Db, opts: { assetIds?: readonly string[] } = {}): Promise<ScheduleRepairRow[]> {
-  const closed = (await db.fiscalYear.findMany({ where: { isClosed: true }, select: { startDate: true, endDate: true } })).map(fiscalYearRange);
+  const years = (await db.fiscalYear.findMany({ select: { startDate: true, endDate: true, isClosed: true } }))
+    .map((y) => ({ ...fiscalYearRange(y), isClosed: y.isClosed }));
   const assets = await db.fixedAsset.findMany({
     where: { status: { in: ['Active', 'Disposed'] }, ...(opts.assetIds ? { id: { in: [...opts.assetIds] } } : {}) },
     select: assetSelect,
     orderBy: { assetNumber: 'asc' },
   });
-  const inClosedYear: InClosedYear = (day) => closed.some((y) => y.startDay <= day && day <= y.endDay);
-  return assets.flatMap((a) => planAssetScheduleRepair(a, inClosedYear));
+  const yearStateOf: YearStateOf = (day) => {
+    const found = years.filter((y) => y.startDay <= day && day <= y.endDay);
+    if (found.length === 0) return 'none';
+    return found.some((y) => y.isClosed) ? 'closed' : 'open';
+  };
+  return assets.flatMap((a) => planAssetScheduleRepair(a, yearStateOf));
 }
 
-/** Writes one change row. The caller holds the asset row, so a posting cannot run in between. */
+/** Exchanges the numbers of the swap rows, by way of the negative numbers because (asset, seq) is unique. */
+async function writeSwaps(tx: Tx, rows: readonly ScheduleRepairRow[]): Promise<void> {
+  const swaps = rows.filter((r) => r.action === 'swap-seq');
+  for (const sign of [-1, 1]) {
+    for (const r of swaps) await tx.depreciationEntry.update({ where: { id: r.entryId ?? '' }, data: { seq: sign * Number(r.to) } });
+  }
+}
+
+/** Writes one change row other than a swap. The caller holds the asset row, so a posting cannot run in between. */
 async function writeChange(tx: Tx, row: ScheduleRepairRow): Promise<void> {
   const entry = { id: row.entryId ?? '', isPosted: false };
   switch (row.action) {
@@ -218,7 +275,7 @@ async function writeChange(tx: Tx, row: ScheduleRepairRow): Promise<void> {
     case 'recompute-book-value':
       await tx.fixedAsset.update({ where: { id: row.assetId }, data: { bookValue: row.to ?? undefined } });
       return;
-    default: // report rows are never written
+    default: // swaps are written by writeSwaps, report rows never
   }
 }
 
@@ -264,6 +321,7 @@ export async function applyDepreciationScheduleRepair(
       skipped.push(changes[0].assetNumber);
       continue;
     }
+    await writeSwaps(tx, changes);
     for (const row of changes) await writeChange(tx, row);
     const values = (side: 'from' | 'to') => changes.map((r) => ({ action: r.action, entryId: r.entryId, seq: r.seq, value: r[side] }));
     await tx.auditLog.create({

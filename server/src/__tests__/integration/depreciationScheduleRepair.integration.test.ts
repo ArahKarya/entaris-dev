@@ -4,9 +4,11 @@
  * - acquired on 31 January: Mar, Mar, May, May becomes Feb, Mar, Apr, May; the plan writes nothing, a
  *   second apply changes nothing, one audit row per asset keeps the old and new values;
  * - posted entries do not move, and what is left posts through the real route with register = GL;
+ * - one of two March entries posted: the other fills February, whichever number the backfill gave it;
  * - opening_accumulated survives the recalculation of the stored figures;
  * - salvage = cost: the rows of 0 go and the year-end check no longer counts them;
- * - a closed fiscal year and a disposed asset are only reported; an asset posted after the plan is skipped.
+ * - a closed fiscal year, a month without one and a disposed asset are only reported; an asset posted
+ *   after the plan is skipped.
  * Fixture years 2451 and 2452, everything in a rollback transaction; plans are limited to the fixture assets.
  */
 import { describe, it, expect, beforeAll, afterAll, vi } from 'vitest';
@@ -180,6 +182,30 @@ d('depreciation schedule repair (E8-R2)', () => {
     });
   });
 
+  it.each([1, 2])('the March entry with seq %i is posted: the other one goes to February and all months post once', async (postedSeq) => {
+    await inWorld(async (tx, w) => {
+      const a = await oldAsset(tx, w, { acquired: `${Y}-01-31`, cost: 4 * JT, months: 4 });
+      const { id } = await tx.depreciationEntry.findFirstOrThrow({ where: { fixedAssetId: a.id, seq: postedSeq } });
+      const r = await callRoute(fixedAssetsRouter, 'post', '/:id/depreciate', { params: { id: a.id }, body: { entryId: id }, userId: w.userId, role: 'Admin' });
+      expect(r.status, JSON.stringify(r.body)).toBe(200);
+
+      const plan = await planOf(tx, a);
+      expect((await applyDepreciationScheduleRepair(tx, plan, APPROVER)).applied).toEqual([a.id]);
+      expect(await scheduleOf(tx, a.id)).toEqual([
+        `${Y}-02 1000000.00`, `${Y}-03 1000000.00 posted`, `${Y}-04 1000000.00`, `${Y}-05 1000000.00`,
+      ]);
+      expect(await tx.depreciationEntry.findUniqueOrThrow({ where: { id } })).toMatchObject({ seq: 2, isPosted: true });
+      const [audit] = await auditsOf(tx, a);
+      const swaps = (audit.newValues as { changes: Array<{ action: string; seq: number; value: string }> }).changes.filter((c) => c.action === 'swap-seq');
+      expect(swaps.map((c) => [c.seq, c.value])).toEqual(postedSeq === 1 ? [[1, '2'], [2, '1']] : []);
+      expect(await planOf(tx, a)).toEqual([]);
+
+      for (const month of ['02', '04', '05']) await postMonth(w, `${Y}-${month}`);
+      expect((await tx.fixedAsset.findUniqueOrThrow({ where: { id: a.id } })).bookValue.toFixed(2)).toBe('0.00');
+      await assertBooks(tx, w);
+    });
+  });
+
   it('the stored figures are recalculated from opening_accumulated and the posted entries', async () => {
     await inWorld(async (tx, w) => {
       const a = await buyAsset(tx, w, w.assetAccounts, { acquired: `${Y}-01-15`, cost: 12 * JT });
@@ -237,6 +263,17 @@ d('depreciation schedule repair (E8-R2)', () => {
         [`${Y}-12`, `${Y}-12`, `${Y + 1}-01`, `${Y + 1}-02`, `${Y + 1}-03`].map((m) => `${m} 1000000.00`),
       );
       expect(await scheduleOf(tx, gone.id)).toEqual(before);
+    });
+  });
+
+  it('an entry of an open year is not moved to a month before the first fiscal year', async () => {
+    await inWorld(async (tx, w) => {
+      const a = await oldAsset(tx, w, { acquired: `${Y}-05-31`, cost: 3 * JT, months: 3 });
+      await tx.fiscalYear.update({ where: { id: w.fy.id }, data: { startDate: new Date(`${Y}-07-01`) } });
+      expect((await planOf(tx, a)).map((r) => [r.action, r.seq, r.from, r.to])).toEqual([
+        ['missing-year', 1, `${Y}-07-01`, `${Y}-06-01`],
+        ['double-month', null, `${Y}-07-01`, null],
+      ]);
     });
   });
 

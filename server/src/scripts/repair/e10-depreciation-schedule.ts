@@ -2,13 +2,14 @@
 // on the 29th-31st, a schedule that misses the total by the rounding, entries of 0 that block the
 // year-end close. Dry run by default: prints every change and finding and, with --out, writes them as
 // CSV for the accountant. No journal is written or changed.
+//   swap-seq               a posted and an unposted entry of one month exchange numbers, so the unposted one can move
 //   shift-month            unposted entry moved to the month of its number (seq)
 //   fix-rounding           last unposted entry takes the rounding rest
 //   delete-zero            unposted entry of 0 removed
 //   recompute-accumulated  stored accumulated depreciation = opening + posted entries with an active journal
 //   recompute-book-value   stored book value = cost less that
 // Reported only: double-month (posted entries never move), closed-year (unposted month of a closed fiscal
-// year), total-differs, unknown-schedule, salvage-above-cost, posted-without-journal, disposed-asset.
+// year), missing-year (its right month has no fiscal year, so it stays in the open one), total-differs, unknown-schedule, salvage-above-cost, posted-without-journal, disposed-asset.
 // --apply needs --approved-by "<accountant name>"; the name goes on one audit row per changed asset (same
 // transaction, with the old and new values), in the CSV, which --apply always writes (default file name
 // when --out is not given), and on the console. The CSV is written once before the transaction
