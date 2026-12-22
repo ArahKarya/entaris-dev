@@ -147,7 +147,7 @@ Aturan wajib:
 
 ### inv_dash_by_category
 
-**Ringkasan:** Distribusi stok per kategori item aktif: jumlah item dan total kuantitas per kategori (item tanpa kategori dikelompokkan 'Lainnya'), urut dari kuantitas terbesar. Untuk NILAI rupiah per kategori gunakan inv_dash_stock_value.
+**Ringkasan:** Distribusi stok per kategori: item aktif plus item nonaktif yang masih punya stok; jumlah item dan total kuantitas per kategori (item tanpa kategori dikelompokkan 'Lainnya'), urut dari kuantitas terbesar. Untuk NILAI rupiah per kategori gunakan inv_dash_stock_value.
 
 - **Risk / tier:** `read` / Auto
 - **Roles & izin:** Admin, Accountant, StaffProduksi, Viewer (modul `inventory` / `view`)
@@ -181,7 +181,7 @@ Aturan wajib:
 
 ### inv_dash_metrics
 
-**Ringkasan:** Metrik ringkas persediaan: jumlah item, item aktif, jumlah item stok rendah (di bawah stok minimum), jumlah mutasi stok bulan berjalan, dan total nilai persediaan (stok x biaya rata-rata). Menggantikan alias lama inv_low_stock yang menunjuk endpoint yang sama.
+**Ringkasan:** Metrik ringkas persediaan: jumlah item, item aktif (aktif dan berstok), jumlah item stok rendah (di bawah stok minimum), jumlah mutasi stok bulan berjalan, dan total nilai persediaan operasional (stok x biaya rata-rata, BUKAN saldo buku besar) yang juga memuat item nonaktif yang masih punya stok; inactiveWithStock = jumlah item nonaktif itu. Menggantikan alias lama inv_low_stock yang menunjuk endpoint yang sama.
 
 - **Risk / tier:** `read` / Auto
 - **Roles & izin:** Admin, Accountant, StaffProduksi, Viewer (modul `inventory` / `view`)
@@ -205,11 +205,11 @@ Aturan wajib:
 {
   "ok": true,
   "kind": "read",
-  "data": "<Objek {totalItems, activeItems, lowStockCount, movementsThisMonth, inventoryValue}.>"
+  "data": "<Objek {totalItems, activeItems, lowStockCount, movementsThisMonth, inventoryValue, inactiv>"
 }
 ```
 
-**Isi hasil:** Objek {totalItems, activeItems, lowStockCount, movementsThisMonth, inventoryValue}.
+**Isi hasil:** Objek {totalItems, activeItems, lowStockCount, movementsThisMonth, inventoryValue, inactiveWithStock}; inventoryValue memuat item nonaktif yang masih punya stok.
 
 **Error umum**
 
@@ -219,7 +219,7 @@ Aturan wajib:
 
 ### inv_dash_movement_trend
 
-**Ringkasan:** Tren pergerakan stok 6 bulan terakhir (jumlah/kuantitas masuk vs keluar per bulan) untuk grafik dashboard persediaan.
+**Ringkasan:** Tren pergerakan stok 6 bulan terakhir (kuantitas masuk vs keluar per bulan: In, Out, AdjustmentIn, AdjustmentOut) untuk grafik dashboard persediaan. Transfer antargudang dan baris Revaluation (nilai saja) tidak dihitung.
 
 - **Risk / tier:** `read` / Auto
 - **Roles & izin:** Admin, Accountant, StaffProduksi, Viewer (modul `inventory` / `view`)
@@ -285,7 +285,7 @@ Aturan wajib:
 
 ### inv_dash_stock_value
 
-**Ringkasan:** Nilai persediaan operasional (kuantitas x biaya rata-rata item aktif) dikelompokkan per kategori atau per gudang, lengkap dengan porsi persentase terhadap total.
+**Ringkasan:** Nilai persediaan operasional (kuantitas x biaya rata-rata; item aktif plus item nonaktif yang masih punya stok) dikelompokkan per kategori atau per gudang, lengkap dengan porsi persentase terhadap total.
 
 - **Risk / tier:** `read` / Auto
 - **Roles & izin:** Admin, Accountant, StaffProduksi, Viewer (modul `inventory` / `view`)
@@ -329,7 +329,7 @@ Aturan wajib:
 
 ### inv_dash_top_items
 
-**Ringkasan:** Semua item aktif diurutkan menurut nilai stok (kuantitas x biaya rata-rata) dari terbesar. Berguna untuk melihat item yang menyerap modal persediaan terbanyak.
+**Ringkasan:** Semua item aktif, plus item nonaktif yang masih punya stok (isActive false), diurutkan menurut nilai stok (kuantitas x biaya rata-rata) dari terbesar. Berguna untuk melihat item yang menyerap modal persediaan terbanyak.
 
 - **Risk / tier:** `read` / Auto
 - **Roles & izin:** Admin, Accountant, StaffProduksi, Viewer (modul `inventory` / `view`)
@@ -989,7 +989,7 @@ Aturan wajib:
 
 ### inv_mov_summary
 
-**Ringkasan:** Total KPI pergerakan stok (jumlah, kuantitas dan nilai masuk/keluar, yang dibatalkan) untuk filter yang sama dengan inv_mov_list.
+**Ringkasan:** Total KPI pergerakan stok (jumlah, kuantitas dan nilai masuk/keluar, yang dibatalkan) untuk filter yang sama dengan inv_mov_list. Transfer antargudang TIDAK masuk total masuk/keluar; dilaporkan terpisah (transferIn*/transferOut*).
 
 - **Risk / tier:** `read` / Auto
 - **Roles & izin:** Admin, Accountant, StaffProduksi, Viewer (modul `inventory` / `view`)
@@ -1026,11 +1026,11 @@ Aturan wajib:
 {
   "ok": true,
   "kind": "read",
-  "data": "<Objek total pergerakan masuk/keluar/dibatalkan (jumlah, qty, nilai) plus revaluationCount/>"
+  "data": "<Objek total pergerakan masuk/keluar/dibatalkan (jumlah, qty, nilai): inCount/inQty/inValue>"
 }
 ```
 
-**Isi hasil:** Objek total pergerakan masuk/keluar/dibatalkan (jumlah, qty, nilai) plus revaluationCount/revaluationValue: baris Revaluation (nilai saja, qty 0) tidak masuk total masuk/keluar; revaluationValue = jumlah bertanda (positif menaikkan, negatif menurunkan nilai persediaan).
+**Isi hasil:** Objek total pergerakan masuk/keluar/dibatalkan (jumlah, qty, nilai): inCount/inQty/inValue = In + AdjustmentIn, outCount/outQty/outValue = Out + AdjustmentOut (tanpa transfer); transferInCount/transferInQty/transferInValue dan transferOutCount/transferOutQty/transferOutValue = transfer antargudang aktif, di luar total; plus revaluationCount/revaluationValue: baris Revaluation (nilai saja, qty 0) tidak masuk total masuk/keluar; revaluationValue = jumlah bertanda (positif menaikkan, negatif menurunkan nilai persediaan).
 
 **Tool terkait:** [`inv_mov_list`](#inv_mov_list)
 
@@ -1276,7 +1276,7 @@ Aturan wajib:
 
 ### opn_get
 
-**Ringkasan:** Detail satu Stok Opname: item, stok sistem vs stok aktual, selisih, nilai, serta pergerakan stok yang dihasilkan.
+**Ringkasan:** Detail satu Stok Opname: item, stok sistem vs stok aktual, selisih, nilai, serta pergerakan stok yang dihasilkan, dengan ringkasan nilai (surplus, defisit, revaluasi, neto) dan cek terhadap jurnalnya.
 
 - **Risk / tier:** `read` / Auto
 - **Roles & izin:** Admin, Accountant (modul `stock_opname` / `view`)
@@ -1310,7 +1310,7 @@ Aturan wajib:
 }
 ```
 
-**Isi hasil:** Objek opname dengan baris item yang dikirim (systemStock = stok sistem gudang per tanggal opname, actualStock, difference, unitCost, totalValue, movementId).
+**Isi hasil:** Objek opname dengan baris item yang dikirim (systemStock = stok sistem gudang per tanggal opname, actualStock, difference, unitCost, totalValue = nilai yang diposting, movementId) dan summary {itemsWithDiff, surplusValue, deficitValue, revaluationValue, netValue, totalVariance, journalNet, difference}: netValue = surplus − defisit + revaluasi; journalNet = neto jurnal JV-<nomor> aktif di akun persediaan; difference = netValue − journalNet (0 bila cocok); journalNet dan difference null bila opname tidak Submitted.
 
 **Error umum**
 
@@ -1320,7 +1320,7 @@ Aturan wajib:
 
 ### opn_list
 
-**Ringkasan:** Daftar sesi Stok Opname dengan total selisih dan jumlah item berselisih per sesi. Filter status, gudang, rentang tanggal, pencarian (nomor/catatan/pembuat).
+**Ringkasan:** Daftar sesi Stok Opname dengan nilai selisih (surplus, defisit, revaluasi, neto) dan jumlah item berselisih per sesi. Filter status, gudang, rentang tanggal, pencarian (nomor/catatan/pembuat).
 
 - **Risk / tier:** `read` / Auto
 - **Roles & izin:** Admin, Accountant (modul `stock_opname` / `view`)
@@ -1358,11 +1358,11 @@ Aturan wajib:
 {
   "ok": true,
   "kind": "read",
-  "data": "<{data:[opname + totalVariance + itemsWithDiff], total, page, limit}.>"
+  "data": "<{data:[opname + itemsWithDiff + surplusValue + deficitValue + revaluationValue + netValue >"
 }
 ```
 
-**Isi hasil:** {data:[opname + totalVariance + itemsWithDiff], total, page, limit}.
+**Isi hasil:** {data:[opname + itemsWithDiff + surplusValue + deficitValue + revaluationValue + netValue + totalVariance], total, page, limit}. netValue = surplus − defisit + revaluasi (bertanda); totalVariance = jumlah nilai absolut semua baris (bruto, surplus dan defisit dijumlah, bukan neto).
 
 **Tool terkait:** [`opn_get`](#opn_get), [`opn_create`](#opn_create)
 
