@@ -14,6 +14,9 @@ type DateInputProps = {
   required?: boolean;
   min?: string;
   max?: string;
+  /** Set by Field so the hint and error are announced with the text input. */
+  'aria-describedby'?: string;
+  'aria-invalid'?: boolean | 'true' | 'false';
 };
 
 function isoToDisplay(iso: string): string {
@@ -57,6 +60,8 @@ export function DateInput({
   required,
   min,
   max,
+  'aria-describedby': ariaDescribedBy,
+  'aria-invalid': ariaInvalid,
 }: DateInputProps) {
   const { t } = useTranslation('common');
   const [display, setDisplay] = useState(() => isoToDisplay(value));
@@ -104,6 +109,8 @@ export function DateInput({
         onChange={(e) => handleChange(e.target.value)}
         disabled={disabled}
         required={required}
+        aria-describedby={ariaDescribedBy}
+        aria-invalid={ariaInvalid}
         autoComplete="off"
         maxLength={10}
         className="pr-9"

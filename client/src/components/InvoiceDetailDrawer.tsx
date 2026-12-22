@@ -38,6 +38,7 @@ import { InvoiceRevisePriceDialog } from './invoice-detail/InvoiceRevisePriceDia
 import { InvoiceRevisionHistory } from './invoice-detail/InvoiceRevisionHistory';
 import { InvoiceLandedAllocations } from './invoice-detail/InvoiceLandedAllocations';
 import { useInvoiceRevise } from './invoice-detail/useInvoiceRevise';
+import { applyErrorHintKey } from '@/lib/depositApplyDate';
 
 interface Props {
   type: 'sales' | 'purchase';
@@ -135,7 +136,13 @@ const InvoiceDetailDrawer: React.FC<Props> = ({ type, invoiceId, onClose, onEdit
       queryClient.invalidateQueries({ queryKey: ['parties'] });
       toast.success(t('invoiceDetailDrawer.toast.depositAppCancelled'));
     },
-    onError: (err: any) => toast.error(err.response?.data?.error || t('invoiceDetailDrawer.toast.depositAppCancelFailed')),
+    onError: (err: any) => {
+      const message: string = err.response?.data?.error || t('invoiceDetailDrawer.toast.depositAppCancelFailed');
+      // A cancel posts on the application's own date, so only the period codes can come back.
+      const hint = applyErrorHintKey(err.response?.data?.code);
+      const periodHint = hint === 'periodClosed' || hint === 'periodLocked' ? hint : null;
+      toast.error(periodHint ? `${message} ${t(`invoiceDetailDrawer.depositAppErrorHints.${periodHint}`)}` : message);
+    },
   });
 
   const editMutation = useMutation({
@@ -633,6 +640,7 @@ const InvoiceDetailDrawer: React.FC<Props> = ({ type, invoiceId, onClose, onEdit
           purchaseInvoiceId={invoiceId!}
           partyId={invoice.partyId ?? invoice.supplier?.id ?? ''}
           invoiceOutstanding={outstanding}
+          invoiceDate={invoice.date}
         />
       )}
 
@@ -645,6 +653,7 @@ const InvoiceDetailDrawer: React.FC<Props> = ({ type, invoiceId, onClose, onEdit
           salesInvoiceId={invoiceId!}
           partyId={invoice.partyId ?? invoice.customer?.id ?? ''}
           invoiceOutstanding={outstanding}
+          invoiceDate={invoice.date}
         />
       )}
 

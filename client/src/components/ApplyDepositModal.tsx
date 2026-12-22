@@ -4,7 +4,9 @@ import { Trans, useTranslation } from 'react-i18next';
 import api from '../lib/api';
 import { formatRupiah, formatDate } from '@/lib/format';
 import { NumberInput } from '@/components/ui/number-input';
-import { Field, LoadingState } from '@/components/shared';
+import { DateInput, Field, LoadingState } from '@/components/shared';
+import { todayLocal } from '@/lib/date';
+import { applyDateFloor, applyDateIssue, applyErrorHintKey } from '@/lib/depositApplyDate';
 import { cn } from '@/lib/utils';
 import { FormDialog } from './purchase-cash/FormDialog';
 import { ErrorAlert, Callout } from './purchase-cash/ErrorAlert';
@@ -16,14 +18,17 @@ interface ApplyDepositModalProps {
   purchaseInvoiceId: string;
   partyId: string;
   invoiceOutstanding: number;
+  /** Invoice date: the application date may not fall before it. */
+  invoiceDate: string;
 }
 
 const ApplyDepositModal: React.FC<ApplyDepositModalProps> = ({
-  isOpen, onClose, purchaseInvoiceId, partyId, invoiceOutstanding,
+  isOpen, onClose, purchaseInvoiceId, partyId, invoiceOutstanding, invoiceDate,
 }) => {
   const { t } = useTranslation('finance');
   const [selectedDepositId, setSelectedDepositId] = useState('');
   const [amount, setAmount] = useState<number | ''>('');
+  const [date, setDate] = useState(() => todayLocal());
   const [error, setError] = useState('');
 
   const queryClient = useQueryClient();
@@ -62,17 +67,26 @@ const ApplyDepositModal: React.FC<ApplyDepositModalProps> = ({
       queryClient.invalidateQueries({ queryKey: ['parties'] });
       onClose();
     },
-    onError: (err: any) => setError(err.response?.data?.error || t('applyDepositModal.applyFailed')),
+    onError: (err: any) => {
+      const message: string = err.response?.data?.error || t('applyDepositModal.applyFailed');
+      const hint = applyErrorHintKey(err.response?.data?.code);
+      setError(hint ? `${message} ${t(`applyDepositModal.errorHints.${hint}`)}` : message);
+    },
   });
 
+  const selectedDeposit = deposits?.data?.find((d: { id: string; date?: string }) => d.id === selectedDepositId);
+  const today = todayLocal();
+  const dateFloor = applyDateFloor(selectedDeposit?.date ?? null, invoiceDate);
+  const dateIssue = applyDateIssue(date, dateFloor, today);
   const numAmount = Number(amount) || 0;
-  const canSubmit = selectedDepositId && numAmount > 0 && !mutation.isPending;
+  const canSubmit = selectedDepositId && numAmount > 0 && !dateIssue && !mutation.isPending;
 
   const handleSubmit = () => {
     mutation.mutate({
       depositPaymentId: selectedDepositId,
       purchaseInvoiceId,
       amount: numAmount,
+      date,
     });
   };
 
@@ -138,16 +152,25 @@ const ApplyDepositModal: React.FC<ApplyDepositModalProps> = ({
           </fieldset>
 
           {selectedDepositId && (
-            <Field label={t('applyDepositModal.amount')}>
-              <NumberInput
-                value={amount}
-                onChange={(e) => setAmount(e.target.value === '' ? '' : Number(e.target.value))}
-                placeholder="0"
-                min={0}
-                inputMode="decimal"
-                className="h-10 text-right md:h-9"
-              />
-            </Field>
+            <>
+              <Field
+                label={t('applyDepositModal.date')}
+                required
+                error={dateIssue ? t(`applyDepositModal.dateIssues.${dateIssue}`, { floor: dateFloor ? formatDate(`${dateFloor}T00:00:00`) : '' }) : undefined}
+              >
+                <DateInput value={date} onChange={setDate} min={dateFloor ?? undefined} max={today} required />
+              </Field>
+              <Field label={t('applyDepositModal.amount')}>
+                <NumberInput
+                  value={amount}
+                  onChange={(e) => setAmount(e.target.value === '' ? '' : Number(e.target.value))}
+                  placeholder="0"
+                  min={0}
+                  inputMode="decimal"
+                  className="h-10 text-right md:h-9"
+                />
+              </Field>
+            </>
           )}
         </>
       )}
