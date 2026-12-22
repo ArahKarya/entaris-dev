@@ -13,6 +13,8 @@ interface RatioData {
   totalAssets: number;
   totalLiabilities: number;
   totalEquity: number;
+  /** Accounts with a balance but no current / non-current group. */
+  unclassifiedAccounts?: number;
 }
 
 export default function FinancialRatios() {
@@ -66,12 +68,15 @@ export default function FinancialRatios() {
             ].map(([k, v]) => (
               <div key={k as string} className="min-w-0">
                 <dt className="text-[11px] uppercase tracking-wide text-muted-foreground">{k}</dt>
-                <dd className="num mt-0.5 truncate text-xs font-semibold text-foreground" title={formatRupiah(v as number)}>
-                  {formatRupiah(v as number, { compact: true })}
+                <dd className="num mt-0.5 truncate text-xs font-semibold text-foreground" title={formatRupiah(v as number, { negative: 'parens' })}>
+                  {formatRupiah(v as number, { compact: true, negative: 'parens' })}
                 </dd>
               </div>
             ))}
           </dl>
+          {(data.unclassifiedAccounts ?? 0) > 0 && (
+            <p className="mt-2 text-xs text-warning-text">{t('financialRatios.unclassified', { count: data.unclassifiedAccounts })}</p>
+          )}
         </>
       )}
     </WidgetCard>

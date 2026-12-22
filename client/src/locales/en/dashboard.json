@@ -105,7 +105,9 @@
     "empty": "No expense data for this period yet",
     "summary_one": "Donut chart of expenses per account, total {{total}}, {{count}} account.",
     "summary_other": "Donut chart of expenses per account, total {{total}}, {{count}} accounts.",
-    "caption": "Expenses per account"
+    "caption": "Expenses per account",
+    "creditRows_one": "{{count}} expense account with a net credit ({{total}}) is left out of the chart",
+    "creditRows_other": "{{count}} expense accounts with a net credit ({{total}}) are left out of the chart"
   },
   "financialRatios": {
     "title": "Financial Ratios",
@@ -114,7 +116,9 @@
     "attention": ", needs attention",
     "totalAssets": "Total Assets",
     "liabilities": "Liabilities",
-    "equity": "Equity"
+    "equity": "Equity",
+    "unclassified_one": "{{count}} account not classified as current or non-current",
+    "unclassified_other": "{{count}} accounts not classified as current or non-current"
   },
   "fixedAssetsByCategory": {
     "title": "Assets per Category",
@@ -154,7 +158,7 @@
     "netProfit": "Net Profit",
     "selectedPeriodHint": "in the selected period",
     "cashBank": "Cash & Bank",
-    "currentBalance": "current balance",
+    "periodEndBalance": "balance at period end",
     "receivables": "Trade Receivables",
     "payables": "Trade Payables",
     "inventoryValue": "Inventory Value",
@@ -318,9 +322,9 @@
   },
   "topCustomers": {
     "title": "Top Customers",
-    "description": "By total sales",
+    "description": "Net sales (DPP) less returns, in the selected period",
     "customers": "Customers",
-    "empty": "No sales invoices posted yet. Top customers appear after the first invoice is posted."
+    "empty": "No sales invoices in this period."
   },
   "topItemsByStock": {
     "level": {
@@ -337,9 +341,9 @@
   },
   "topVendors": {
     "title": "Top Suppliers",
-    "description": "By total purchases",
+    "description": "Purchase invoices less returns, in the selected period",
     "suppliers": "Suppliers",
-    "empty": "No purchase invoices posted yet. Top suppliers appear after the first invoice is posted."
+    "empty": "No purchase invoices in this period."
   },
   "upcomingDue": {
     "title": "Due Soon",

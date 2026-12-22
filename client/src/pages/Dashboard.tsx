@@ -364,7 +364,7 @@ export const Dashboard = () => {
 
           <WidgetGrid>
             {isEnabled('overdue-invoices') && <OverdueInvoices />}
-            {isEnabled('top-vendors') && <TopVendors />}
+            {isEnabled('top-vendors') && <TopVendors startDate={period.startDate} endDate={period.endDate} />}
           </WidgetGrid>
         </section>
       )}
@@ -375,7 +375,7 @@ export const Dashboard = () => {
           <SectionHeader icon={TrendingUp} title={t('dashboardPage.nav.sales')} subtitle={t('dashboardPage.sections.sales')} />
 
           <WidgetGrid>
-            {isEnabled('top-customers') && <TopCustomers />}
+            {isEnabled('top-customers') && <TopCustomers startDate={period.startDate} endDate={period.endDate} />}
             {isEnabled('recent-activities') && (
               <RecentActivities
                 data={recentActivities || null}

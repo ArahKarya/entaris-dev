@@ -43,15 +43,15 @@ export default function RevenueChart({ data, loading, isError, onRetry, descript
       minHeight={290}
     >
       <ChartFrame
-        summary={t('revenueChart.summary', { revenue: formatRupiah(totalIn), expense: formatRupiah(totalOut) })}
+        summary={t('revenueChart.summary', { revenue: formatRupiah(totalIn, { negative: 'parens' }), expense: formatRupiah(totalOut, { negative: 'parens' }) })}
         legend={[
-          { label: t('monthlyProfit.revenue'), color: 'var(--chart-2)', value: formatRupiah(totalIn, { compact: true }) },
-          { label: t('monthlyProfit.expense'), color: 'var(--chart-4)', dashed: true, value: formatRupiah(totalOut, { compact: true }) },
+          { label: t('monthlyProfit.revenue'), color: 'var(--chart-2)', value: formatRupiah(totalIn, { compact: true, negative: 'parens' }) },
+          { label: t('monthlyProfit.expense'), color: 'var(--chart-4)', dashed: true, value: formatRupiah(totalOut, { compact: true, negative: 'parens' }) },
         ]}
         table={{
           caption: t('revenueChart.caption'),
           columns: [t('monthlyProfit.month'), t('monthlyProfit.revenue'), t('monthlyProfit.expense')],
-          rows: rows.map((r) => [r.name, formatRupiah(r.pendapatan), formatRupiah(r.beban)]),
+          rows: rows.map((r) => [r.name, formatRupiah(r.pendapatan, { negative: 'parens' }), formatRupiah(r.beban, { negative: 'parens' })]),
         }}
       >
         <ResponsiveContainer width="100%" height="100%">
@@ -59,7 +59,7 @@ export default function RevenueChart({ data, loading, isError, onRetry, descript
             <CartesianGrid strokeDasharray="3 3" vertical={false} stroke={GRID_STROKE} />
             <XAxis dataKey="name" axisLine={false} tickLine={false} tick={AXIS_TICK} dy={6} />
             <YAxis axisLine={false} tickLine={false} tick={AXIS_TICK} tickFormatter={compactIdrTick} domain={[0, 'auto']} width={44} />
-            <Tooltip contentStyle={TOOLTIP_STYLE} formatter={(v) => formatRupiah(Number(v))} />
+            <Tooltip contentStyle={TOOLTIP_STYLE} formatter={(v) => formatRupiah(Number(v), { negative: 'parens' })} />
             <Area type="monotone" dataKey="pendapatan" name={t('monthlyProfit.revenue')} stroke="var(--chart-2)" strokeWidth={2} fill="var(--chart-2)" fillOpacity={0.12} dot={rows.length <= 2} isAnimationActive={animate} />
             <Area type="monotone" dataKey="beban" name={t('monthlyProfit.expense')} stroke="var(--chart-4)" strokeWidth={2} strokeDasharray="5 3" fill="var(--chart-4)" fillOpacity={0.08} dot={rows.length <= 2} isAnimationActive={animate} />
           </AreaChart>
