@@ -120,6 +120,8 @@ export const FINANCE_MESSAGES: MessageDictionary = {
   "Aset ini dilepas tanpa jurnal pelepasan, jadi pelepasannya tidak bisa dibatalkan di sini.": "This asset was disposed without a disposal journal, so the disposal cannot be cancelled here.",
   "Pelepasan susulan hanya untuk aset yang sudah dilepas tanpa jurnal pelepasan.": "A catch-up disposal is only for an asset that was disposed without a disposal journal.",
   "Tanggal jurnal pelepasan susulan {0} harus sejak tanggal pelepasan ({1}) sampai hari ini ({2}).": "The catch-up disposal journal date {0} must be from the disposal date ({1}) up to today ({2}).",
+  "Penyusutan {0} dijurnal sesudah tanggal jurnal pelepasan susulan ({1}). Pilih tanggal jurnal yang lebih akhir.": "Depreciation for {0} is journalled after the catch-up disposal journal date ({1}). Choose a later journal date.",
+  "Pelepasan aset ini dicatat lewat jurnal susulan, jadi tidak bisa dibatalkan di sini: aset yang sudah lama dilepas akan aktif dan disusutkan lagi. Koreksi nilainya dengan jurnal manual.": "This asset's disposal was recorded with a catch-up journal, so it cannot be cancelled here: an asset disposed long ago would become active and be depreciated again. Correct the amount with a manual journal.",
   "Akun laba/rugi pelepasan susulan": "Catch-up disposal gain/loss account",
   "Pelepasan aset dibatalkan. Aset kembali aktif.": "Asset disposal cancelled. The asset is active again.",
   "Gagal membatalkan pelepasan aset.": "Failed to cancel the asset disposal.",

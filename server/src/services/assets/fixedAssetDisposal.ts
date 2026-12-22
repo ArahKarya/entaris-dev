@@ -13,7 +13,8 @@
 //
 // catchUp journals an asset that was disposed of before disposals were posted (step 11, with the
 // accountant's approval; no API route sets it): the journal may be dated later than the disposal, and the
-// gain or loss may go to retained earnings. cancelDisposalInTx undoes it with restoreTo.
+// gain or loss may go to retained earnings. Its journal has its own sourceKey, and only cancelDisposalInTx
+// with restoreTo undoes it: the ordinary cancel would make an asset sold long ago Active again.
 //
 // Lock order (§2.4): the asset row, fiscal years, all numbers, all accounts (postPlannedWith).
 
@@ -48,7 +49,7 @@ export type DisposalKind = (typeof DISPOSAL_KINDS)[number];
 export const ASSET_LEGACY_UNCONFIRMED = 'ASSET_LEGACY_UNCONFIRMED';
 /** Error code: the disposal date is after today or before the asset is in the books. */
 export const DISPOSAL_DATE_INVALID = 'DISPOSAL_DATE_INVALID';
-/** Error code: a month after the disposal date, or a journal dated after it, is posted already. */
+/** Error code: depreciation after the disposal is posted already: a later month, or a journal dated after the disposal journal. */
 export const DISPOSAL_BEFORE_POSTED_DEPRECIATION = 'DISPOSAL_BEFORE_POSTED_DEPRECIATION';
 /** Error code (409): months up to the disposal date were never charged and cannot be posted now. */
 export const DISPOSAL_HAS_ARREARS = 'DISPOSAL_HAS_ARREARS';
@@ -58,6 +59,8 @@ export const DISPOSAL_INPUT_INVALID = 'DISPOSAL_INPUT_INVALID';
 export const DISPOSAL_JOURNAL_MISSING = 'DISPOSAL_JOURNAL_MISSING';
 /** Error code: a catch-up of an asset that is not disposed of, or whose disposal has its journal. */
 export const DISPOSAL_NOT_CATCH_UP = 'DISPOSAL_NOT_CATCH_UP';
+/** Error code: the disposal was caught up, so only an undo that restores the old disposal may take it back. */
+export const DISPOSAL_IS_CATCH_UP = 'DISPOSAL_IS_CATCH_UP';
 
 const LEGACY: AcquisitionSource = 'LEGACY';
 /** Skipped rows whose amount goes into the gain or loss, once acknowledged. */
@@ -181,9 +184,12 @@ function assertDisposable(asset: { status: string; acquisitionSource: string; di
  * Refuses a date the asset cannot leave the books on, given the depreciation already posted. `journalDay`
  * differs from `day` in a catch-up only: an asset confirmed after its disposal is in the register from
  * opening_as_of, which may be later than the disposal, so it is the journal that must not come before it.
+ *
+ * A catch-up also accepts months after the disposal: the old code posted them on disposed assets, and they
+ * cannot be un-posted. The disposal journal clears whatever is journalled up to its own day.
  */
 function assertDisposalDay(
-  { day, journalDay, today }: { day: string; journalDay: string; today: string },
+  { day, journalDay, today, isCatchUp }: { day: string; journalDay: string; today: string; isCatchUp: boolean },
   { acquired, recognisedOn }: { acquired: string; recognisedOn: string },
   entries: ReadonlyArray<{ periodDate: Date; isPosted: boolean; journalEntry: JournalFacts }>,
 ): void {
@@ -196,10 +202,13 @@ function assertDisposalDay(
     throw new BusinessError(`Tanggal pelepasan tidak boleh sebelum aset ini tercatat di pembukuan (${firstDay}).`, DISPOSAL_DATE_INVALID);
   }
   const later = entries.filter(({ periodDate, isPosted, journalEntry }) => isPosted && journalEntry && isLive(journalEntry)
-    && (businessDay(periodDate) > day || businessDayOf(journalEntry.date) > journalDay));
+    && ((!isCatchUp && businessDay(periodDate) > day) || businessDayOf(journalEntry.date) > journalDay));
   if (later.length > 0) {
+    const months = monthList(later.map((e) => e.periodDate));
     throw new BusinessError(
-      `Penyusutan sesudah tanggal pelepasan sudah diposting: ${monthList(later.map((e) => e.periodDate))}. Batalkan posting itu dulu, atau pilih tanggal pelepasan yang lebih akhir.`,
+      isCatchUp
+        ? `Penyusutan ${months} dijurnal sesudah tanggal jurnal pelepasan susulan (${journalDay}). Pilih tanggal jurnal yang lebih akhir.`
+        : `Penyusutan sesudah tanggal pelepasan sudah diposting: ${months}. Batalkan posting itu dulu, atau pilih tanggal pelepasan yang lebih akhir.`,
       DISPOSAL_BEFORE_POSTED_DEPRECIATION,
     );
   }
@@ -226,7 +235,7 @@ export async function planDisposal(tx: Tx, input: DisposalQuestion, { lock }: { 
   if (!asset || !position) throw new BusinessError('Aset tidak ditemukan.');
   assertDisposable(asset, catchUp !== undefined);
   assertDisposalDay(
-    { day, journalDay, today: businessToday(now) },
+    { day, journalDay, today: businessToday(now), isCatchUp: catchUp !== undefined },
     { acquired: businessDay(asset.acquisitionDate), recognisedOn: position.recognisedOn },
     asset.depreciationEntries,
   );
@@ -320,7 +329,7 @@ export async function disposeFixedAssetInTx(tx: Tx, input: DisposeFixedAssetInpu
     narration,
     lines,
     sourceType: 'SYSTEM_DOC',
-    sourceKey: sourceKeys.assetDisposal(asset.id),
+    sourceKey: catchUp ? sourceKeys.assetDisposalCatchUp(asset.id) : sourceKeys.assetDisposal(asset.id),
     createdBy: input.actorId,
     entryNumber: followingNumber,
     accountRule: DOCUMENT_RULE,
@@ -356,7 +365,8 @@ export interface DisposalRestore {
  * again and its disposal columns are empty, so it can be depreciated and disposed of again. The
  * depreciation posted with the disposal stays; it was due anyway. Rejects an asset that is not disposed
  * of, the loser of a double click included (STALE_STATUS), one disposed of without a journal
- * (DISPOSAL_JOURNAL_MISSING) and a closed or locked period of the journal (PERIOD_CLOSED, PERIOD_LOCKED).
+ * (DISPOSAL_JOURNAL_MISSING), one caught up afterwards (DISPOSAL_IS_CATCH_UP) and a closed or locked period
+ * of the journal (PERIOD_CLOSED, PERIOD_LOCKED).
  *
  * `restoreTo` undoes a catch-up: the asset stays Disposed, without a journal, with its old date and
  * amount, so it is not depreciated again and can be caught up once more. No API route sets it.
@@ -379,6 +389,12 @@ export async function cancelDisposalInTx(
   const journal = asset.disposalJournalEntry;
   if (!journal || journal.status === 'Cancelled') {
     throw new BusinessError('Aset ini dilepas tanpa jurnal pelepasan, jadi pelepasannya tidak bisa dibatalkan di sini.', DISPOSAL_JOURNAL_MISSING);
+  }
+  if (!restoreTo && journal.sourceKey === sourceKeys.assetDisposalCatchUp(asset.id)) {
+    throw new BusinessError(
+      'Pelepasan aset ini dicatat lewat jurnal susulan, jadi tidak bisa dibatalkan di sini: aset yang sudah lama dilepas akan aktif dan disusutkan lagi. Koreksi nilainya dengan jurnal manual.',
+      DISPOSAL_IS_CATCH_UP,
+    );
   }
   await tx.fixedAsset.update({
     where: { id: asset.id },

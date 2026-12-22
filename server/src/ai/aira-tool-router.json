@@ -19117,6 +19117,7 @@
       "errors": [
         "400 STALE_STATUS: aset tidak sedang dilepas atau pelepasannya sudah dibatalkan (juga hasil klik ganda/retry)",
         "400 DISPOSAL_JOURNAL_MISSING: aset lama yang dilepas tanpa jurnal; tidak bisa dibatalkan di sini",
+        "400 DISPOSAL_IS_CATCH_UP: aset lama yang pelepasannya dijurnal susulan; tidak bisa dibatalkan di sini, koreksi nilainya dengan jurnal manual",
         "400 PERIOD_CLOSED / PERIOD_LOCKED: periode jurnal pelepasan tertutup atau terkunci",
         "400: alasan pembatalan maksimal 500 karakter",
         "403: tanpa capability doc.cancel",

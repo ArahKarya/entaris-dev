@@ -4,9 +4,10 @@
  *
  * - catchUp: machine of 100 jt with 60 jt accumulated, sold for 50 jt: gain 10 jt; the month it still owed is
  *   posted with it, the journal is dated later than the disposal and the register follows the journal.
+ * - Months the old code posted after the disposal are cleared with it; only a journal after journalDate refuses.
  * - A closed disposal year: the journal of today against retained earnings; arrears first, or acknowledged.
  * - restoreTo: Disposed again with the old date and amount, left out of the bulk depreciation.
- * - No API route opens catchUp or restoreTo.
+ * - No API route opens catchUp or restoreTo, and the ordinary cancel refuses a caught-up disposal.
  * - EAM: RETIRED / LOST refused, single and bulk, until the linked fixed asset is disposed of.
  *
  * Rollback transactions only.
@@ -25,7 +26,7 @@ import fixedAssetsRouter from '../../routes/fixedAssets';
 import gaAssetsRouter from '../../routes/ga/assets';
 import { assetRegisterAsOf } from '../../services/assets/assetRegisterAsOf';
 import {
-  ASSET_LEGACY_UNCONFIRMED, DISPOSAL_BEFORE_POSTED_DEPRECIATION, DISPOSAL_DATE_INVALID, DISPOSAL_HAS_ARREARS, DISPOSAL_NOT_CATCH_UP,
+  ASSET_LEGACY_UNCONFIRMED, DISPOSAL_BEFORE_POSTED_DEPRECIATION, DISPOSAL_DATE_INVALID, DISPOSAL_HAS_ARREARS, DISPOSAL_IS_CATCH_UP, DISPOSAL_NOT_CATCH_UP,
   cancelDisposalInTx, disposeFixedAssetInTx, planDisposal, type DisposeFixedAssetInput,
 } from '../../services/assets/fixedAssetDisposal';
 import { postDepreciationArrearsInTx } from '../../services/assets/fixedAssetPosting';
@@ -137,6 +138,16 @@ async function refused(tx: Tx, run: () => Promise<unknown>, code: string): Promi
   return error!.message;
 }
 
+/** The ordinary cancel of the API leaves a caught-up disposal as it is. */
+async function cancelRefused(tx: Tx, w: World, id: string): Promise<void> {
+  const before = await tx.fixedAsset.findUniqueOrThrow({ where: { id } });
+  const r = await callRoute(fixedAssetsRouter, 'post', '/:id/dispose/cancel', { params: { id }, body: { reason: 'Nilai jual salah' }, ...w.actor });
+  expect(r).toMatchObject({ status: 400, body: { code: DISPOSAL_IS_CATCH_UP } });
+  expect(translateMessage(r.body.error, 'en')).not.toBe(r.body.error);
+  expect(await tx.fixedAsset.findUniqueOrThrow({ where: { id } })).toEqual(before);
+  expect((await tx.journalEntry.findUniqueOrThrow({ where: { id: before.disposalJournalEntryId! } })).status).toBe('Submitted');
+}
+
 /** Ledger balances in jt at the end of a day: asset, accumulated, gain/loss (loss positive), cash, retained earnings. */
 async function gl(tx: Tx, w: World, asOf = `${NEXT}-12-31`): Promise<number[]> {
   const ids = [w.registers.fixedAsset, w.registers.accumulated, w.registers.disposal, w.accounts.cash, w.retained].map((a) => a.id);
@@ -173,7 +184,7 @@ d('disposal caught up after the fact', () => {
       expect(lines).toHaveLength(4);
       expect(lines).toEqual(expect.arrayContaining(expected));
       expect(await tx.journalEntry.findUniqueOrThrow({ where: { id: done.journalEntryId } })).toMatchObject({
-        date: new Date(`${Y}-09-30`), sourceType: 'SYSTEM_DOC', sourceKey: `ASSET_DISPOSAL:${id}`,
+        date: new Date(`${Y}-09-30`), sourceType: 'SYSTEM_DOC', sourceKey: `ASSET_DISPOSAL_CATCHUP:${id}`,
         narration: expect.stringContaining(`Pelepasan susulan aset ${assetNumber} (dijual ${D})`),
       });
       expect(await tx.fixedAsset.findUniqueOrThrow({ where: { id } }))
@@ -183,6 +194,7 @@ d('disposal caught up after the fact', () => {
       expect(await gl(tx, w, `${Y}-08-31`)).toEqual([100, -60, 0, 0, 0]);
       expect((await assetRegisterAsOf(tx, `${Y}-08-31`)).accounts.find((a) => a.accountId === w.registers.fixedAsset.id)?.register.toNumber()).toBe(100 * JT);
       await refused(tx, () => disposeFixedAssetInTx(tx, input), DISPOSAL_NOT_CATCH_UP);
+      await cancelRefused(tx, w, id);
 
       const trail = cancelTrail(w.userId, 'Undo perbaikan');
       await cancelDisposalInTx(tx, id, trail, { restoreTo: { disposalDate: D, disposalAmount: 50 * JT } });
@@ -201,8 +213,40 @@ d('disposal caught up after the fact', () => {
       // An old row without a date or an amount goes back to exactly that.
       await cancelDisposalInTx(tx, id, trail, { restoreTo: { disposalDate: null, disposalAmount: null } });
       expect(await tx.fixedAsset.findUniqueOrThrow({ where: { id } })).toMatchObject({ status: 'Disposed', disposalDate: null, disposalAmount: null });
-      await disposeFixedAssetInTx(tx, input);
+      // Dated on the disposal day itself it is still a catch-up.
+      await disposeFixedAssetInTx(tx, { ...input, catchUp: { journalDate: D } });
       expect(await gl(tx, w)).toEqual([0, 0, -10, 50, 0]);
+      await cancelRefused(tx, w, id);
+    });
+  }, 120_000);
+
+  it('months posted after the disposal date leave the books with it, in an open year and in a closed one', async () => {
+    await inWorld(`${NEXT}-03-20`, async (tx, w) => {
+      const D = `${Y}-06-20`;
+      const between = `${Y}-08-31`; // the first machine is out of the books, the second is not
+      const before = await registerDifferences(tx, between, ['assets']);
+      const [open, closed] = [await machine(tx, w, 6), await machine(tx, w, 6)]; // July was posted too
+      for (const { id } of [open, closed]) await disposeOldWay(tx, id, D, 50 * JT);
+
+      // July's journal is dated 1 July: a journal before it would leave July on the contra account.
+      const early = catchUpInput(w, open.id, { disposalDate: D, catchUp: { journalDate: `${Y}-06-30` } });
+      expect(await refused(tx, () => disposeFixedAssetInTx(tx, early), DISPOSAL_BEFORE_POSTED_DEPRECIATION)).toContain(`${Y}-07`);
+
+      const first = await disposeFixedAssetInTx(tx, { ...early, catchUp: { journalDate: `${Y}-07-01` } });
+      expect(first.posted).toEqual([]);
+      expect([first.accumulated, first.gainLoss].map(Number)).toEqual([60 * JT, 10 * JT]);
+      expect(await gl(tx, w)).toEqual([100, -60, -10, 50, 0]);
+
+      await tx.fiscalYear.update({ where: { id: w.fy.id }, data: { isClosed: true, closedAt: w.now } });
+      const second = await disposeFixedAssetInTx(tx, catchUpInput(w, closed.id, {
+        disposalDate: D, catchUp: { journalDate: `${NEXT}-01-10`, gainLossAccountId: w.retained.id },
+      }));
+      expect([second.accumulated, second.gainLoss].map(Number)).toEqual([60 * JT, 10 * JT]);
+      expect(await gl(tx, w)).toEqual([0, 0, -10, 100, 10]);
+      // The true disposal date stays on both, and the register holds the second machine until its journal.
+      for (const { id } of [open, closed]) expect((await tx.fixedAsset.findUniqueOrThrow({ where: { id } })).disposalDate).toEqual(new Date(D));
+      await assertRegistersMatchGl(tx, between, { registers: ['assets'], before });
+      expect(await gl(tx, w, between)).toEqual([100, -60, -10, 50, 0]);
     });
   }, 120_000);
 
@@ -242,7 +286,8 @@ d('disposal caught up after the fact', () => {
 
       // 10 gain less 50 loss less 50 of arrears; the open year's result does not move.
       expect(await gl(tx, w)).toEqual([0, 0, 0, 150, -90]);
-      await refused(tx, () => cancelDisposalInTx(tx, asked.id, cancelTrail(w.userId)).then(() => disposeFixedAssetInTx(tx, input(asked.id))), DISPOSAL_NOT_CATCH_UP);
+      // Active again, this machine would be depreciated in the open year and could not be disposed of in the closed one.
+      await cancelRefused(tx, w, asked.id);
     });
   }, 120_000);
 
@@ -259,7 +304,6 @@ d('disposal caught up after the fact', () => {
       await refused(tx, attempt({ journalDate: `${Y}-07-19` }), DISPOSAL_DATE_INVALID);
       await refused(tx, attempt({ journalDate: `${NEXT}-03-21` }), DISPOSAL_DATE_INVALID);
       await refused(tx, attempt(ok, { disposalDate: `${Y}-01-14` }), DISPOSAL_DATE_INVALID);
-      expect(await refused(tx, attempt(ok, { disposalDate: `${Y}-06-20` }), DISPOSAL_BEFORE_POSTED_DEPRECIATION)).toContain(`${Y}-07`);
       await refused(tx, attempt({ ...ok, gainLossAccountId: w.accounts.cash.id }), ACCOUNT_ROOT_TYPE);
       await refused(tx, attempt(ok, { proceedsAccountId: w.registers.guarantee.id }), ACCOUNT_CONTROL);
       await tx.fixedAsset.update({ where: { id }, data: { acquisitionSource: 'LEGACY' } });
