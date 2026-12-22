@@ -387,7 +387,7 @@ async function committedSetup() {
     date: day(md), partyId: supplier.id,
     items: [{ itemName: item.name, quantity: qty, unit: 'Kg', rate: 5_000, taxPct: 0, pphPct: 0, goodsReceiptItemId: gri, billingMode }],
   }, user.id);
-  const cancel = (t2: Tx, id: string) => cancelPurchaseInvoiceInTx(t2, id, { cancelledById: user.id });
+  const cancel = (t2: Tx, id: string) => cancelPurchaseInvoiceInTx(t2, id, { cancelledById: user.id, cancelReason: null });
   const qtyInvoiced = async () => qty3((await prisma.goodsReceiptItem.findUniqueOrThrow({ where: { id: gri } })).qtyInvoiced.toString());
 
   const cleanup = async () => {
