@@ -7,7 +7,10 @@
  * - an opening balance of Bank 500 jt dated 1 June is not financing in June; it is part of the
  *   opening cash; opening + net change = closing (difference 0) = balance-sheet cash;
  * - a 280 jt receipt net of a 2.5 jt commission is +277.5 jt operating (+280 receivable, -2.5 fee);
- * - an asset with book value 80 jt sold for 100 jt is +100 jt investing, the 20 jt gain included;
+ * - an asset with book value 80 jt sold for 100 jt is +100 jt investing, the 20 jt gain included; the
+ *   fixed-asset accounts are those of the FIXED_ASSET / ACCUM_DEPRECIATION roles and of the asset
+ *   register, so a journal that also holds another non-current INVESTING account (Piutang Owner)
+ *   keeps its operating lines in operating;
  * - a transfer Bank -> BNI and a close journal show nothing; a counterpart without a cash flow
  *   category stays in operating and is listed in meta.review;
  * - a close journal that does touch cash (tagged FY_CLOSE or numbered CLOSE-) is no flow either:
@@ -87,6 +90,8 @@ async function inRollback(fn: (tx: Tx, w: CashWorld) => Promise<void>, agree = t
         };
         await mapCashAccount(tx, w.accounts.cash.id);
         await mapCashAccount(tx, w.bni.id);
+        await tx.systemAccountMapping.create({ data: { role: 'FIXED_ASSET', accountId: w.asset.id, sortOrder: 900 } });
+        await tx.systemAccountMapping.create({ data: { role: 'ACCUM_DEPRECIATION', accountId: w.accum.id, sortOrder: 900 } });
         await fn(tx, w);
         if (agree) await assertReportsAgree(tx, { day: `${Y}-12-31`, fyStart: w.fy.startDay });
       } finally {
@@ -220,6 +225,49 @@ d('cash flow from the ledger (year 2412)', () => {
       });
       expect(rows(after.details.operating, [receivable.id])).toEqual([[receivable.id, rp(100 * JT)]]);
       expect(rows(after.details.investing, [receivable.id, deposit.id])).toEqual([]);
+    });
+  }, 60_000);
+
+  it('an owner receivable is not a fixed asset: only its own line of a mixed journal is investing', async () => {
+    await inRollback(async (tx, w) => {
+      const range = [`${Y}-10-01`, `${Y}-10-31`] as const;
+      const { cash: bank, expense } = w.accounts;
+      // Piutang Owner (1.2.3) carries the attribute pair of a fixed asset, but no fixed-asset role.
+      const owner = await leaf(tx, 'PIUTANG-OWNER', 'ASSET', 'NON_CURRENT_ASSET', 'INVESTING');
+      const before = await cashFlow(...range);
+      await postReportJournal(tx, w, { at: `${Y}-10-05`, lines: [
+        { accountId: owner.id, debit: 20 * JT }, { accountId: expense.id, debit: 5 * JT }, { accountId: bank.id, credit: 25 * JT },
+      ] });
+      const after = await cashFlow(...range);
+      expect(delta(before, after)).toEqual({
+        openingCash: rp(0), openingBalanceEntries: rp(0), operating: rp(-5 * JT), investing: rp(-20 * JT), financing: rp(0),
+        netChange: rp(-25 * JT), closingCash: rp(-25 * JT), difference: rp(0),
+      });
+      expect(rows(after.details.operating, [expense.id])).toEqual([[expense.id, rp(-5 * JT)]]);
+      expect(rows(after.details.investing, [owner.id, expense.id])).toEqual([[owner.id, rp(-20 * JT)]]);
+    });
+  }, 60_000);
+
+  it('a disposal on the accounts of a registered asset is investing whole, also without a role mapping', async () => {
+    await inRollback(async (tx, w) => {
+      const range = [`${Y}-11-01`, `${Y}-11-30`] as const;
+      const { cash: bank, capital, expense } = w.accounts;
+      const asset = await leaf(tx, 'TRUK', 'ASSET', 'NON_CURRENT_ASSET', 'INVESTING');
+      const accum = await leaf(tx, 'AKUM-TRUK', 'ASSET', 'NON_CURRENT_ASSET', 'INVESTING');
+      await tx.fixedAsset.create({ data: {
+        assetNumber: `IT-CF-${asset.id.slice(0, 8)}`, name: 'IT-CF truk', category: 'Kendaraan', acquisitionDate: new Date(`${Y}-01-05T10:00:00+07:00`),
+        acquisitionCost: 50 * JT, usefulLifeMonths: 60, bookValue: 30 * JT, assetAccountId: asset.id, depreciationAccountId: expense.id,
+        accumulatedDepAccountId: accum.id, fiscalYearId: w.fy.id, createdBy: w.userId,
+      } });
+      await postReportJournal(tx, w, { at: `${Y}-05-15`, lines: [{ accountId: asset.id, debit: 50 * JT }, { accountId: capital.id, credit: 50 * JT }] });
+      await postReportJournal(tx, w, { at: `${Y}-05-20`, lines: [{ accountId: expense.id, debit: 20 * JT }, { accountId: accum.id, credit: 20 * JT }] });
+      const before = await cashFlow(...range);
+      await postReportJournal(tx, w, { at: `${Y}-11-12`, lines: [
+        { accountId: bank.id, debit: 36 * JT }, { accountId: accum.id, debit: 20 * JT }, { accountId: asset.id, credit: 50 * JT }, { accountId: w.gain.id, credit: 6 * JT },
+      ] });
+      const after = await cashFlow(...range);
+      expect(delta(before, after)).toMatchObject({ operating: rp(0), investing: rp(36 * JT), financing: rp(0), difference: rp(0) });
+      expect(rows(after.details.investing, [w.gain.id])).toEqual([[w.gain.id, rp(6 * JT)]]);
     });
   }, 60_000);
 

@@ -12,8 +12,8 @@
 // each counterpart line carries exactly its own value: settling a 280 m receivable net of a 2.5 m
 // commission is +280 m against the receivable and -2.5 m against the expense, 277.5 m in cash.
 // A counterpart is placed by its effective cash flow category (services/coa/reportAttributes.ts),
-// except that every line of a journal holding a fixed-asset account (NON_CURRENT_ASSET + INVESTING)
-// is investing, the gain or loss on a disposal included (G-51); a CASH-mapped account is never the
+// except that every line of a journal holding a fixed-asset account (fixedAssetAccountIds) is
+// investing, the gain or loss on a disposal included (G-51); a CASH-mapped account is never the
 // fixed asset. The detail is one row per counterpart account and section. A counterpart without a
 // usable category (none, NON_CASH, or CASH on an account not mapped as cash) stays in operating and
 // is listed in meta.review. difference = opening + net change - closing is 0 unless a journal on cash
@@ -28,7 +28,7 @@ import { resolveReportAttributes, type CashFlowCategory } from '../coa/reportAtt
 import { compareAccountNumber } from '../../utils/accountSort';
 import { addDays } from '../../utils/businessDate';
 
-type Db = Pick<Prisma.TransactionClient, '$queryRaw' | 'account' | 'systemAccountMapping'>;
+type Db = Pick<Prisma.TransactionClient, '$queryRaw' | 'account' | 'systemAccountMapping' | 'fixedAsset'>;
 type Decimal = Prisma.Decimal;
 
 export const FLOW_SECTIONS = ['operating', 'investing', 'financing'] as const;
@@ -143,6 +143,22 @@ interface AttributeRow extends FlowAccount {
   cashFlowCategory: string | null;
 }
 
+/**
+ * The fixed-asset accounts by id: those mapped to FIXED_ASSET or ACCUM_DEPRECIATION and those the
+ * asset register posts to. Not the attribute pair NON_CURRENT_ASSET + INVESTING: Piutang Owner
+ * (1.2.3) and Uang Jaminan (1.8) carry it too (open question #1), and a journal holding one of them
+ * keeps its operating lines in operating.
+ */
+async function fixedAssetAccountIds(db: Db): Promise<Set<string>> {
+  const mapped = await db.systemAccountMapping.findMany({
+    where: { role: { in: ['FIXED_ASSET', 'ACCUM_DEPRECIATION'] } }, select: { accountId: true },
+  });
+  const registered = await db.fixedAsset.findMany({
+    distinct: ['assetAccountId', 'accumulatedDepAccountId'], select: { assetAccountId: true, accumulatedDepAccountId: true },
+  });
+  return new Set([...mapped.map((m) => m.accountId), ...registered.flatMap((a) => [a.assetAccountId, a.accumulatedDepAccountId])]);
+}
+
 /** The cash flow report of the inclusive business days start..end. */
 export async function computeCashFlow(db: Db, range: { start: Day; end: Day }): Promise<CashFlowReport> {
   const cashIds = await systemAccounts.getCashAccountIds(db);
@@ -157,15 +173,9 @@ export async function computeCashFlow(db: Db, range: { start: Day; end: Day }): 
     select: { id: true, accountNumber: true, name: true, rootType: true, parentId: true, reportGroup: true, cashFlowCategory: true },
   });
   const attributes = resolveReportAttributes(rows);
-  // A CASH-mapped account (a restricted deposit under 1.8, say) is cash, never the fixed asset that
-  // turns a journal into investing.
+  // A CASH-mapped account is cash, never the fixed asset that turns a journal into investing.
   const cashSet = new Set(cashIds);
-  const fixedIds = rows
-    .filter((a) => {
-      const attr = attributes.get(a.id);
-      return !cashSet.has(a.id) && attr?.reportGroup.value === 'NON_CURRENT_ASSET' && attr.cashFlowCategory.value === 'INVESTING';
-    })
-    .map((a) => a.id);
+  const fixedIds = [...await fixedAssetAccountIds(db)].filter((id) => !cashSet.has(id));
   const cashJournalLines = await accountMovements(db, range, { excludeSourceTypes: FLOW_EXCLUDED, inDocumentsTouching: [cashIds] });
   const fixedAssetJournalLines = fixedIds.length > 0
     ? await accountMovements(db, range, { excludeSourceTypes: FLOW_EXCLUDED, inDocumentsTouching: [cashIds, fixedIds] })
