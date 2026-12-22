@@ -423,6 +423,16 @@ export const FINANCE_MESSAGES: MessageDictionary = {
   "Jurnal {0} sudah dibalik dengan jurnal lain, jadi tidak dibatalkan lagi. Periksa jurnal pembaliknya di Buku Besar.": "Journal {0} has already been reversed by another journal, so it is not cancelled again. Check its reversing journal in the General Ledger.",
   "Akun \"{0}\" disimpan, tetapi {1}": "Account \"{0}\" was saved, but {1}",
   "Mitra \"{0}\" sudah ada: data profil diperbarui, saldo awal tidak diubah. Koreksi saldo lewat jurnal manual.": "Partner \"{0}\" already exists: profile updated, opening balance unchanged. Correct the balance with a manual journal.",
+  // payment request periods (E8-R9)
+  "Tanggal belanja baris {0} belum diisi. Isi tanggal belanja semua baris sebelum mengajukan.": "The expense date on line {0} is empty. Fill in the expense date on every line before submitting.",
+  "Tanggal belanja baris {0} ({1}) tidak boleh sesudah tanggal pertanggungjawaban {2}.": "The expense date on line {0} ({1}) cannot be after the settlement date {2}.",
+  "Akun biaya tidak boleh sama dengan akun Hutang Reimburse Karyawan.": "The expense account cannot be the same as the Employee reimbursement payable account.",
+  "Belanja bulan {0} dibebankan pada {1}, terlambat {2} bulan, karena akun sistem Hutang Reimburse Karyawan belum dipetakan.": "Expenses of {0} are booked on {1}, {2} month(s) late, because the Employee reimbursement payable system account is not mapped.",
+  "{0} baris tanpa tanggal belanja dibebankan pada tanggal pertanggungjawaban.": "{0} line(s) without an expense date are booked on the settlement date.",
+  "Jurnal tanggal {0} dibukukan pada {1} karena periodenya sudah dikunci atau ditutup.": "The journal of {0} is posted on {1} because its period is locked or closed.",
+  "Jurnal tanggal {0} dibukukan pada {1}, di tahun buku berikutnya, karena periodenya dikunci. Mundurkan kunci periode bila bebannya harus masuk tahun asal.": "The journal of {0} is posted on {1}, in the next fiscal year, because its period is locked. Move the period lock back if the expense must stay in its own year.",
+  "Jurnal pertanggungjawaban pindah periode": "Settlement journals moved to another period",
+  "Jurnal pertanggungjawaban {0} dibukukan di periode terbuka karena periode asalnya sudah dikunci atau ditutup: {1}.": "Journals of settlement {0} were posted in the open period because their own period is locked or closed: {1}.",
   // Period guard (utils/periodGuard.ts); the {label} nouns below translate inside the patterns.
   "Tahun buku untuk {0} tidak ditemukan. Buat tahun buku untuk tanggal ini terlebih dahulu.": "No fiscal year found for this {0}. Create a fiscal year covering this date first.",
   "Tahun buku {0} sudah ditutup; {1} di periode ini tidak bisa diposting, diubah, atau dibatalkan. Buat koreksi di periode berjalan.": "Fiscal year {0} is closed; this {1} cannot be posted, changed or cancelled in that period. Make the correction in the current period.",

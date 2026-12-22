@@ -87,8 +87,8 @@ export function schedulePaymentRequests(ctx: DemoContext, acc: () => BackOfficeA
       payeeName: 'Andi Saputra',
       purpose: 'Penggantian pembelian ATK dan materai untuk dokumen kontrak',
       lines: [
-        { description: 'Kertas, map, dan tinta printer', amount: 350_000, expenseAccountId: acc().supplies },
-        { description: 'Materai 10.000 (12 lembar)', amount: 120_000, expenseAccountId: acc().supplies },
+        { description: 'Kertas, map, dan tinta printer', amount: 350_000, expenseAccountId: acc().supplies, expenseDate: ymd(windowDate(ctx, 1, 18)) },
+        { description: 'Materai 10.000 (12 lembar)', amount: 120_000, expenseAccountId: acc().supplies, expenseDate: ymd(windowDate(ctx, 1, 19)) },
       ],
     });
     await ctx.api.post(staff, `/payment-requests/${data.id}/submit`);
@@ -116,9 +116,9 @@ export function schedulePaymentRequests(ctx: DemoContext, acc: () => BackOfficeA
     await ctx.api.put(staff, `/payment-requests/${data.id}/settlement`, {
       note: 'Nota terlampir di map keuangan',
       lines: [
-        { description: 'Bensin dan tol', amount: 1_050_000, expenseAccountId: acc().transport },
-        { description: 'Penginapan dua malam', amount: 900_000, expenseAccountId: acc().transport },
-        { description: 'Uang makan', amount: 300_000, expenseAccountId: acc().meals },
+        { description: 'Bensin dan tol', amount: 1_050_000, expenseAccountId: acc().transport, expenseDate: ymd(windowDate(ctx, 2, 12)) },
+        { description: 'Penginapan dua malam', amount: 900_000, expenseAccountId: acc().transport, expenseDate: ymd(windowDate(ctx, 2, 13)) },
+        { description: 'Uang makan', amount: 300_000, expenseAccountId: acc().meals, expenseDate: ymd(windowDate(ctx, 2, 14)) },
       ],
     });
     await settleSubmit(ctx, staff, data.id);
@@ -134,7 +134,7 @@ export function schedulePaymentRequests(ctx: DemoContext, acc: () => BackOfficeA
       payeeKind: 'EMPLOYEE',
       payeeName: 'Andi Saputra',
       purpose: 'Penggantian biaya parkir dan tol pengiriman minggu ini',
-      lines: [{ description: 'Parkir dan tol (5 rit)', amount: 185_000, expenseAccountId: acc().transport }],
+      lines: [{ description: 'Parkir dan tol (5 rit)', amount: 185_000, expenseAccountId: acc().transport, expenseDate: ymd(windowDate(ctx, 2, 24)) }],
     });
     await ctx.api.post(staff, `/payment-requests/${data.id}/submit`);
     await approveThrough(ctx, staff, data.id, 'PENDING_FINANCE');

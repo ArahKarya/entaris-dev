@@ -25,6 +25,21 @@ export function advanceCredited(lines: readonly JournalLine[], advanceAccountId:
     .reduce((sum, l) => sum.plus(l.credit), new Decimal(0));
 }
 
+/** The settlement journals still in effect, in posting order: from the table, and the direct link of a release without it. */
+export function activeSettlementJournals(tx: Tx, request: { id: string; settlementJournalId: string | null }) {
+  return tx.journalEntry.findMany({
+    where: {
+      status: { not: 'Cancelled' },
+      OR: [
+        { paymentRequestJournal: { paymentRequestId: request.id, kind: 'SETTLEMENT' satisfies RequestJournalKind } },
+        ...(request.settlementJournalId ? [{ id: request.settlementJournalId }] : []),
+      ],
+    },
+    include: { items: true },
+    orderBy: [{ date: 'asc' }, { entryNumber: 'asc' }],
+  });
+}
+
 /** Records a journal just posted for the request. `originDay` is a UTC midnight business day. */
 export async function recordRequestJournalInTx(
   tx: Tx,

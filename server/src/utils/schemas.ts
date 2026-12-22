@@ -1346,6 +1346,8 @@ const LineAccountsSchema = z.array(z.object({ id: z.string().min(1), expenseAcco
 
 /** Finance preview of the settlement journal (nothing is saved). */
 export const PaymentRequestSettlementPreviewSchema = z.object({
+  /** Default today: decides the month each expense is booked in. */
+  settlementDate: IsoDay.nullable().optional(),
   lineAccounts: LineAccountsSchema.optional(),
   cashAccountId: z.string().min(1).nullable().optional(),
 });

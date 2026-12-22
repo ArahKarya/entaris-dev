@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import {
   SETTLEMENT_OVERDUE_DAYS,
   advanceAgeDays,
-  buildSettlementJournalLines,
+  buildSettlementJournals,
   checkAdvanceFreeOfSettlement,
   checkCancelSettlementPosting,
   checkSettlementDecide,
@@ -33,14 +33,25 @@ const base = (lines: Array<[number, string | null]>, advance: number, cash: stri
   advanceAmount: advance,
   advanceAccountId: 'acc-adv',
   cashAccountId: cash,
+  reimburseAccountId: 'acc-reimb',
   narration: 'PP-1',
+  paymentDay: '2026-10-05',
+  settlementDay: '2026-10-20',
 });
+
+/** Everything spent in the settlement's month: one journal. */
+const buildOne = (input: Parameters<typeof buildSettlementJournals>[0]) => {
+  const out = buildSettlementJournals(input);
+  if (!out.ok) return out;
+  expect(out.journals.map((j) => j.originDay)).toEqual([input.settlementDay]);
+  return { ...out, lines: out.journals[0]!.lines };
+};
 
 const sum = (lines: Array<{ debit: number; credit: number }>, key: 'debit' | 'credit') => lines.reduce((s, l) => s + l[key], 0);
 
 describe('settlement journal', () => {
   it('R = A: DR expenses / CR advance, no cash line, balanced', () => {
-    const out = buildSettlementJournalLines(base([[600000, 'acc-a'], [400000, 'acc-b']], 1_000_000, null));
+    const out = buildOne(base([[600000, 'acc-a'], [400000, 'acc-b']], 1_000_000, null));
     expect(out.ok).toBe(true);
     if (!out.ok) return;
     expect(out.preview.mode).toBe('EXACT');
@@ -53,7 +64,7 @@ describe('settlement journal', () => {
   });
 
   it('R < A (sisa): employee returns cash — DR cash for A−R, CR advance for the full A', () => {
-    const out = buildSettlementJournalLines(base([[700000, 'acc-a']], 1_000_000, 'acc-cash'));
+    const out = buildOne(base([[700000, 'acc-a']], 1_000_000, 'acc-cash'));
     expect(out.ok).toBe(true);
     if (!out.ok) return;
     expect(out.preview).toMatchObject({ mode: 'RETURN', realized: 700000, advance: 1_000_000, difference: -300000, cashRequired: true });
@@ -64,7 +75,7 @@ describe('settlement journal', () => {
   });
 
   it('R > A (kurang bayar): extra expense, company pays the employee — CR cash for R−A', () => {
-    const out = buildSettlementJournalLines(base([[1_000_000, 'acc-a'], [250000, 'acc-a']], 1_000_000, 'acc-cash'));
+    const out = buildOne(base([[1_000_000, 'acc-a'], [250000, 'acc-a']], 1_000_000, 'acc-cash'));
     expect(out.ok).toBe(true);
     if (!out.ok) return;
     expect(out.preview).toMatchObject({ mode: 'REIMBURSE', difference: 250000 });
@@ -77,26 +88,26 @@ describe('settlement journal', () => {
   });
 
   it('requires a cash account when R ≠ A, but not when R = A', () => {
-    const r = buildSettlementJournalLines(base([[700000, 'acc-a']], 1_000_000, null));
+    const r = buildOne(base([[700000, 'acc-a']], 1_000_000, null));
     expect(r.ok).toBe(false);
     if (!r.ok) expect(r.error).toMatch(/kas\/bank/);
-    expect(buildSettlementJournalLines(base([[1_300_000, 'acc-a']], 1_000_000, null)).ok).toBe(false);
-    expect(buildSettlementJournalLines(base([[1_000_000, 'acc-a']], 1_000_000, null)).ok).toBe(true);
+    expect(buildOne(base([[1_300_000, 'acc-a']], 1_000_000, null)).ok).toBe(false);
+    expect(buildOne(base([[1_000_000, 'acc-a']], 1_000_000, null)).ok).toBe(true);
   });
 
   it('blocks posting while a line has no expense account', () => {
-    const out = buildSettlementJournalLines(base([[1_000_000, null]], 1_000_000, null));
+    const out = buildOne(base([[1_000_000, null]], 1_000_000, null));
     expect(out.ok).toBe(false);
     if (!out.ok) expect(out.error).toMatch(/baris 1/);
   });
 
   it('refuses cash = expense account and expense = advance account', () => {
-    expect(buildSettlementJournalLines(base([[700000, 'acc-cash']], 1_000_000, 'acc-cash')).ok).toBe(false);
-    expect(buildSettlementJournalLines(base([[1_000_000, 'acc-adv']], 1_000_000, null)).ok).toBe(false);
+    expect(buildOne(base([[700000, 'acc-cash']], 1_000_000, 'acc-cash')).ok).toBe(false);
+    expect(buildOne(base([[1_000_000, 'acc-adv']], 1_000_000, null)).ok).toBe(false);
   });
 
   it('refuses when the EMPLOYEE_ADVANCE account is not mapped', () => {
-    const out = buildSettlementJournalLines({ ...base([[1_000_000, 'acc-a']], 1_000_000, null), advanceAccountId: null });
+    const out = buildOne({ ...base([[1_000_000, 'acc-a']], 1_000_000, null), advanceAccountId: null });
     expect(out.ok).toBe(false);
   });
 
@@ -108,10 +119,57 @@ describe('settlement journal', () => {
   });
 
   it('keeps cents exact', () => {
-    const out = buildSettlementJournalLines(base([[333333.33, 'acc-a'], [0.1, 'acc-a']], 500000, 'acc-cash'));
+    const out = buildOne(base([[333333.33, 'acc-a'], [0.1, 'acc-a']], 500000, 'acc-cash'));
     expect(out.ok).toBe(true);
     if (!out.ok) return;
     expect(sum(out.lines, 'debit').toFixed(2)).toBe(sum(out.lines, 'credit').toFixed(2));
+  });
+});
+
+describe('settlement journals per expense month', () => {
+  const lines = [
+    { description: 'Tiket', amount: 2_000_000, expenseAccountId: 'acc-a', expenseDay: '2026-08-28' },
+    { description: 'Hotel', amount: 3_000_000, expenseAccountId: 'acc-a', expenseDay: '2026-09-10' },
+    { description: 'Makan', amount: 1_000_000, expenseAccountId: 'acc-b', expenseDay: '2026-10-02' },
+  ];
+  const input = { ...base([], 4_000_000, 'acc-cash'), lines, paymentDay: '2026-09-05' };
+  const net = (ls: Array<{ accountId: string | null; side: 'DR' | 'CR'; amount: number }>) => {
+    const out: Record<string, number> = {};
+    for (const l of ls) out[String(l.accountId)] = (out[String(l.accountId)] ?? 0) + (l.side === 'DR' ? l.amount : -l.amount);
+    return Object.fromEntries(Object.entries(out).filter(([, v]) => v !== 0));
+  };
+
+  it('dated journals, each balanced; the old shape is all of them together', () => {
+    const out = buildSettlementJournals(input);
+    if (!out.ok) throw new Error(out.error);
+    expect(out.journals.map((j) => [j.originDay, ...j.lines.map((l) => [l.accountId, l.debit - l.credit])])).toEqual([
+      ['2026-08-31', ['acc-a', 2_000_000], ['acc-reimb', -2_000_000]],
+      ['2026-09-05', ['acc-reimb', 2_000_000], ['acc-adv', -2_000_000]],
+      ['2026-09-30', ['acc-a', 3_000_000], ['acc-adv', -2_000_000], ['acc-reimb', -1_000_000]],
+      ['2026-10-20', ['acc-b', 1_000_000], ['acc-reimb', 1_000_000], ['acc-cash', -2_000_000]],
+    ]);
+    expect(net(out.preview.lines)).toEqual({ 'acc-a': 5_000_000, 'acc-b': 1_000_000, 'acc-adv': -4_000_000, 'acc-cash': -2_000_000 });
+    expect(net(out.preview.journals.flatMap((j) => j.lines))).toEqual(net(out.preview.lines));
+    expect(out.preview.warnings).toEqual([]);
+  });
+
+  it('warns about late expenses while the payable is not mapped, and about undated lines', () => {
+    const p = previewSettlementJournal({ ...input, reimburseAccountId: null, lines: [...lines, { description: 'Parkir', amount: 1, expenseAccountId: 'acc-b' }] });
+    expect(p.problems).toEqual([]);
+    expect(p.journals.map((j) => j.originDay)).toEqual(['2026-09-05', '2026-09-30', '2026-10-20']);
+    expect(p.warnings).toEqual([
+      'Belanja bulan 2026-08 dibebankan pada 2026-09-05, terlambat 1 bulan, karena akun sistem Hutang Reimburse Karyawan belum dipetakan.',
+      'Belanja bulan 2026-09 dibebankan pada 2026-10-20, terlambat 1 bulan, karena akun sistem Hutang Reimburse Karyawan belum dipetakan.',
+      '1 baris tanpa tanggal belanja dibebankan pada tanggal pertanggungjawaban.',
+    ]);
+    expect(net(p.journals.flatMap((j) => j.lines))).toEqual(net(p.lines));
+  });
+
+  it('refuses an expense after the settlement date and the payable as an expense account', () => {
+    const late = buildSettlementJournals({ ...input, settlementDay: '2026-10-01' });
+    expect(late).toMatchObject({ ok: false, error: 'Tanggal belanja baris 3 (2026-10-02) tidak boleh sesudah tanggal pertanggungjawaban 2026-10-01.' });
+    const payable = buildSettlementJournals({ ...input, lines: [{ ...lines[0]!, expenseAccountId: 'acc-reimb' }] });
+    expect(payable).toMatchObject({ ok: false, error: expect.stringMatching(/Hutang Reimburse/) });
   });
 });
 

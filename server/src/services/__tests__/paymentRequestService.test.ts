@@ -63,10 +63,9 @@ function makeTx(pr: ReturnType<typeof makeRequest>, opts: { fiscalYear?: object 
     },
     paymentRequestLine: {
       findMany: vi.fn(async () => [
-        { description: 'Taksi', amount: { toString: () => '200000' }, expenseAccountId: 'acc-6.10' },
-        { description: 'Parkir', amount: { toString: () => '50000' }, expenseAccountId: 'acc-6.10' },
+        { description: 'Taksi', amount: { toString: () => '200000' }, expenseAccountId: 'acc-6.10', expenseDate: new Date('2026-10-01T00:00:00Z') as Date | null },
+        { description: 'Parkir', amount: { toString: () => '50000' }, expenseAccountId: 'acc-6.10', expenseDate: new Date('2026-10-02T00:00:00Z') as Date | null },
       ]),
-      count: vi.fn(async () => 2),
       updateMany: vi.fn(async () => ({ count: 1 })),
     },
     paymentRequestAttachment: { count: vi.fn(async () => 0) },
@@ -261,6 +260,22 @@ describe('approve / submit', () => {
     const out = await submitPaymentRequestInTx(asTx(tx), 'pr-1', requester);
     expect(tx.paymentRequest.updateMany.mock.calls[0][0].data.status).toBe('PENDING_FINANCE');
     expect(out.events[0].kind).toBe('pending_finance');
+  });
+
+  it('submit needs an expense date on every line, except on an advance or trip plan', async () => {
+    const undated = (kind: string) => {
+      const tx = makeTx(makeRequest({ status: 'DRAFT', travelDestination: 'Solo', travelStartDate: new Date('2026-10-01'), travelEndDate: new Date('2026-10-02'), type: { kind, requiresAttachment: false, isActive: true } }));
+      tx.paymentRequestLine.findMany = vi.fn(async () => [{ description: 'Taksi', amount: { toString: () => '250000' }, expenseAccountId: 'acc-6.10', expenseDate: null }]);
+      return tx;
+    };
+    for (const kind of ['REIMBURSEMENT', 'VENDOR_PAYMENT', 'OTHER']) {
+      const tx = undated(kind);
+      await expect(submitPaymentRequestInTx(asTx(tx), 'pr-1', requester)).rejects.toMatchObject({ code: 'PR_EXPENSE_DATE_REQUIRED', message: expect.stringContaining('baris 1') });
+      expect(tx.paymentRequest.updateMany).not.toHaveBeenCalled();
+    }
+    for (const kind of ['CASH_ADVANCE', 'TRAVEL']) {
+      await expect(submitPaymentRequestInTx(asTx(undated(kind)), 'pr-1', requester)).resolves.toBeDefined();
+    }
   });
 });
 

@@ -79,6 +79,8 @@ export interface PrRef {
 }
 
 export const SELF_APPROVAL_ERROR = 'Anda tidak dapat memproses pengajuan Anda sendiri.';
+/** Error code: a line has no expense date when the request or settlement is submitted. */
+export const PR_EXPENSE_DATE_REQUIRED = 'PR_EXPENSE_DATE_REQUIRED';
 export const STALE_STATUS_ERROR = 'Status pengajuan sudah berubah. Muat ulang halaman lalu coba lagi.';
 
 // Submit
