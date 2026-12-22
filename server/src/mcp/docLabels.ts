@@ -48,6 +48,9 @@ const ID_BY_RESOURCE: Record<string, Source> = {
   payments: PAYMENT,
   'customer-deposits': PAYMENT,
   'vendor-deposits': PAYMENT,
+  // The refund Payment of a deposit (PR-8.D3a: POST /<side>-deposits/refunds/:id/cancel).
+  'customer-deposits/refunds': PAYMENT,
+  'vendor-deposits/refunds': PAYMENT,
   'delivery-orders': DO,
   'payment-requests': { model: 'paymentRequest', fields: ['number'] },
   'goods-receipts': { model: 'goodsReceipt', fields: ['sttNumber'] },
