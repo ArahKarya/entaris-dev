@@ -31,6 +31,11 @@ export function firstDepreciationPeriod(acquisitionDay: string): string {
   return month === 12 ? `${year + 1}-01` : `${year}-${pad2(month + 1)}`;
 }
 
+/** First month (`YYYY-MM`) whose 1st is on or after `day`: where the schedule of an opening position starts. */
+export function firstPeriodFrom(day: string): string {
+  return day.endsWith('-01') ? day.slice(0, 7) : firstDepreciationPeriod(day);
+}
+
 /**
  * One row per month from `firstPeriod`. Amounts are rounded down to 2 decimals and the last row takes
  * the rest, so the rows add up to `total` exactly. Rows of 0 are left out (a journal cannot carry

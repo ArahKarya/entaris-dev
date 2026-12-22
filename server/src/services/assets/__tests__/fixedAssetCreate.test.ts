@@ -1,5 +1,10 @@
 import { describe, expect, it } from 'vitest';
-import { acquisitionDayOf } from '../fixedAssetCreate';
+import Decimal from 'decimal.js';
+import { BusinessError } from '../../../utils/errors';
+import { openingOfClosedMonths } from '../fixedAssetOpening';
+import {
+  acquisitionDayOf, assetSchedule, OPENING_ACCUMULATED_TOO_HIGH, OPENING_REMAINING_MONTHS_REQUIRED, SALVAGE_EXCEEDS_COST, type FixedAssetInput,
+} from '../fixedAssetCreate';
 
 describe('acquisitionDayOf', () => {
   it.each([
@@ -20,5 +25,44 @@ describe('acquisitionDayOf', () => {
     '0206-01-15', '1899-12-31', '3000-01-01', 'kemarin', '',
   ])('refuses "%s"', (value) => {
     expect(() => acquisitionDayOf(value)).toThrow('Tanggal akuisisi tidak valid.');
+  });
+});
+
+describe('assetSchedule', () => {
+  const input = (over: Partial<FixedAssetInput> = {}): FixedAssetInput => ({
+    name: 'Mesin', category: 'Mesin', acquisitionCost: 1200, usefulLifeMonths: 12, salvageValue: 0, assetAccountId: 'a', ...over,
+  });
+  const opening = (accumulated: number, months: number) => ({ accumulated: new Decimal(accumulated), asOf: '2026-01-01', months });
+  const lines = (...args: Parameters<typeof assetSchedule>) =>
+    assetSchedule(...args).map((r) => `${r.periodDate.toISOString().slice(0, 7)} ${r.amount.toFixed(2)}`);
+
+  it('from the month after the acquisition, or over what an opening position leaves', () => {
+    expect(lines(input({ usefulLifeMonths: 2 }), '2025-11-30')).toEqual(['2025-12 600.00', '2026-01 600.00']);
+    expect(lines(input({ salvageValue: 200 }), '2024-05-05', opening(900, 2))).toEqual(['2026-01 50.00', '2026-02 50.00']);
+  });
+
+  it('no rows for method none and for a fully depreciated asset', () => {
+    expect(lines(input({ depreciationMethod: 'none', usefulLifeMonths: null }), '2025-11-30')).toEqual([]);
+    expect(lines(input({ salvageValue: 200 }), '2024-05-05', opening(1000, 0))).toEqual([]);
+  });
+
+  it.each([
+    [input({ salvageValue: 1201 }), undefined, SALVAGE_EXCEEDS_COST],
+    [input({ salvageValue: 200 }), opening(1000.01, 5), OPENING_ACCUMULATED_TOO_HIGH],
+    [input({ depreciationMethod: 'none' }), opening(1, 5), OPENING_ACCUMULATED_TOO_HIGH],
+    [input(), opening(900, 0), OPENING_REMAINING_MONTHS_REQUIRED],
+    [input({ usefulLifeMonths: null }), undefined, undefined],
+  ])('refuses figures that do not add up (%#)', (asset, position, code) => {
+    let error: unknown;
+    try { assetSchedule(asset, '2024-05-05', position); } catch (e) { error = e; }
+    expect(error).toBeInstanceOf(BusinessError);
+    expect((error as BusinessError).code).toBe(code);
+  });
+
+  it('closed months become an opening position from the month after them', () => {
+    const closed = assetSchedule(input(), '2025-09-10').slice(0, 3);
+    const position = openingOfClosedMonths(closed, 12, {});
+    expect({ ...position, accumulated: position.accumulated.toNumber() }).toEqual({ accumulated: 300, asOf: '2026-01-01', months: 9 });
+    expect(openingOfClosedMonths(closed, 12, { accumulated: new Decimal(250), months: 4 })).toMatchObject({ asOf: '2026-01-01', months: 4 });
   });
 });

@@ -1,7 +1,7 @@
 import { Router } from 'express';
 import { z } from 'zod';
 import { prisma } from '../lib/prisma';
-import { AuthRequest, requireCap } from '../middleware/auth';
+import { AuthRequest, requireCap, requirePermAndCapWhen } from '../middleware/auth';
 import { logger } from '../lib/logger';
 import { validateBody } from '../utils/validate';
 import { BusinessError, handleRouteError } from '../utils/errors';
@@ -25,8 +25,9 @@ import {
   resolveGaAssetLink,
 } from '../services/fixedAssetGaLink';
 import { cancelDepreciationEntryInTx } from '../services/fixedAssetDepreciationCancel';
-import { acquisitionDayOf, createFixedAssetInTx } from '../services/assets/fixedAssetCreate';
+import { acquisitionDayOf, createFixedAssetInTx, DEPRECIATION_METHODS } from '../services/assets/fixedAssetCreate';
 import { acquisitionInputOf, REGISTRATION_SOURCES, registerFixedAssetInTx } from '../services/assets/fixedAssetAcquisition';
+import { CLOSED_MONTHS_DECISIONS } from '../services/assets/fixedAssetOpening';
 import {
   planDepreciation,
   postDepreciationArrearsInTx,
@@ -63,15 +64,23 @@ const CreateFixedAssetSchema = z.object({
   description: z.string().max(500).nullable().optional(),
   acquisitionDate: z.string().min(1, 'Tanggal akuisisi wajib diisi.'),
   acquisitionCost: z.coerce.number().positive('Harga perolehan harus lebih dari 0.'),
-  usefulLifeMonths: z.coerce.number().int().positive('Umur ekonomis (bulan) harus lebih dari 0.').max(1200),
+  // Not needed for method none, like the two depreciation accounts; services/assets/fixedAssetCreate.ts
+  // refuses a depreciated asset without them.
+  usefulLifeMonths: z.coerce.number().int().positive('Umur ekonomis (bulan) harus lebih dari 0.').max(1200).optional(),
   salvageValue: z.coerce.number().min(0).optional().default(0),
-  depreciationMethod: z.enum(['straight_line']).optional().default('straight_line'),
+  depreciationMethod: z.enum(DEPRECIATION_METHODS).optional().default('straight_line'),
   assetAccountId: z.string().uuid('assetAccountId harus UUID valid.'),
-  depreciationAccountId: z.string().uuid('depreciationAccountId harus UUID valid.'),
-  accumulatedDepAccountId: z.string().uuid('accumulatedDepAccountId harus UUID valid.'),
-  acquisitionSource: z.enum(REGISTRATION_SOURCES, { error: 'Sumber perolehan wajib dipilih: NEW_JOURNAL (buat jurnal perolehan) atau LINK_JOURNAL (tautkan jurnal yang sudah ada).' }),
+  depreciationAccountId: z.string().uuid('depreciationAccountId harus UUID valid.').nullable().optional(),
+  accumulatedDepAccountId: z.string().uuid('accumulatedDepAccountId harus UUID valid.').nullable().optional(),
+  acquisitionSource: z.enum(REGISTRATION_SOURCES, { error: 'Sumber perolehan wajib dipilih: NEW_JOURNAL (buat jurnal perolehan), LINK_JOURNAL (tautkan jurnal yang sudah ada), atau OPENING (saldo awal aset).' }),
   counterAccountId: z.string().uuid('counterAccountId harus UUID valid.').nullable().optional(),
   acquisitionJournalEntryId: z.string().uuid('acquisitionJournalEntryId harus UUID valid.').nullable().optional(),
+  // No coercion: null would become 0, and an opening of 0 is a statement about the ledger.
+  openingAccumulated: z.number().min(0, 'Akumulasi penyusutan awal tidak boleh negatif.').nullable().optional(),
+  remainingMonths: z.number().int().min(0).max(1200).nullable().optional(),
+  alreadyInGl: z.boolean().optional().default(false),
+  confirmNotInGl: z.boolean().optional().default(false),
+  closedMonths: z.enum(CLOSED_MONTHS_DECISIONS).nullable().optional(),
   gaAssetId: GaAssetIdField,
 });
 
@@ -213,10 +222,16 @@ router.get('/:id', async (req, res) => {
   }
 });
 
+/** Arrears post against retained earnings: the right of POST /:id/depreciation/arrears. */
+const arrearsGate = requirePermAndCapWhen((req) => req.body?.closedMonths === 'ARREARS', 'fixed_assets', 'journal.control');
+
 // POST / — register a fixed asset with the journal that carries its cost: acquisitionSource
 // NEW_JOURNAL posts it (counterAccountId), LINK_JOURNAL points at one posted before
-// (acquisitionJournalEntryId). See services/assets/fixedAssetAcquisition.ts.
-router.post('/', async (req: AuthRequest, res) => {
+// (acquisitionJournalEntryId), OPENING registers one owned before the cut-over date. 409 until the caller
+// decides: CLOSED_MONTHS_UNDECIDED (closedMonths; ARREARS requires journal.control, like
+// /:id/depreciation/arrears), OPENING_MAY_DUPLICATE (confirmNotInGl). See
+// services/assets/fixedAssetAcquisition.ts and fixedAssetOpening.ts.
+router.post('/', arrearsGate, async (req: AuthRequest, res) => {
   const body = validateBody(CreateFixedAssetSchema, req.body, res);
   if (!body) return;
   try {
@@ -237,7 +252,7 @@ router.post('/', async (req: AuthRequest, res) => {
           ...GA_ASSET_LINK_INCLUDE,
         },
       });
-    }, { timeout: 15000 });
+    }, { timeout: 60_000 });
 
     res.status(201).json(asset);
   } catch (error) {

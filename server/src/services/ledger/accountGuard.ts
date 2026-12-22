@@ -418,7 +418,7 @@ async function loadFixedAssetAccounts(tx: Tx, roles: readonly string[]): Promise
   ]);
   return [
     ...cost.map((a) => ({ role: 'FIXED_ASSET', accountId: a.assetAccountId })),
-    ...accumulated.map((a) => ({ role: 'ACCUM_DEPRECIATION', accountId: a.accumulatedDepAccountId })),
+    ...accumulated.flatMap(({ accumulatedDepAccountId: accountId }) => (accountId ? [{ role: 'ACCUM_DEPRECIATION', accountId }] : [])),
   ];
 }
 
