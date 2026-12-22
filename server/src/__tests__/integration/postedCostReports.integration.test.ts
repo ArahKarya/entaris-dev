@@ -195,6 +195,25 @@ d('posted COGS reports (E3-R14)', () => {
     });
   });
 
+  it('a remap of the COGS role leaves no difference for the sales posted before it', async () => {
+    await inWorld(async (tx, w) => {
+      await januarySale(tx, w);
+      const moved = await tx.account.create({ data: { name: 'IT-PCR HPP baru', accountNumber: `IT-PCR-HPP-${tag()}`, accountType: 'EXPENSE', rootType: 'EXPENSE' } });
+      // The role moves without a reclass (systemAccountRemap.ts); a hand-made journal on the old account is no sale.
+      await cogsJournal(tx, w, day('01-20'), 7_000);
+      await tx.systemAccountMapping.updateMany({ where: { role: 'COGS', accountId: w.accounts.cogs.id }, data: { accountId: moved.id } });
+      systemAccounts.invalidateCache();
+      const note = await deliver(tx, w, day('01-25'), [{ qty: 100 }]);
+      await invoiceDelivery(tx, w, day('01-25'), note, { rate: 100_000 });
+
+      const jan = await report('/hpp', '01-01', '01-31');
+      expect(jan.glCheck).toEqual({
+        glCogs: 11_000_000, salesGlCogs: 11_000_000, reportCogs: 11_000_000, difference: 0, salesDifference: 0,
+        sources: [{ source: 'SalesInvoice', amount: 11_000_000 }],
+      });
+    });
+  });
+
   it('counts a legacy direct sale by its own movement, once, with or without a note made from it', async () => {
     await inWorld(async (tx, w) => {
       await seedStock(tx, { itemId: w.item.id, warehouseId: w.warehouseA.id, qty: 500, avg: 8_000, date: day('04-01'), fiscalYearId: w.fyId, userId: w.userId });

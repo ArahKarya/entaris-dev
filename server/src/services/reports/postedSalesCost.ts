@@ -256,16 +256,39 @@ async function invoiceLinesOf(db: Db, lineIds: string[]): Promise<PostedLineRow[
 }
 
 /**
+ * Expense accounts outside `current` that a JV-COGS journal of the period posted to: the COGS account
+ * the role was mapped to then. The role moves without a reclass and without a move history
+ * (systemAccountRemap.ts), so the journals are what tells. An account used as an item's inventory
+ * account is the other side of such a journal, never its COGS side.
+ */
+async function formerCogsAccounts(db: Db, r: CostRange, current: string[]): Promise<string[]> {
+  const rows = await db.$queryRaw<Array<{ id: string }>>`
+    SELECT DISTINCT a.id
+      FROM journal_entries je
+      JOIN journal_entry_accounts ji ON ji.journal_entry_id = je.id
+      JOIN accounts a ON a.id = ji.account_id
+     WHERE je.entry_number LIKE 'JV-COGS-%' AND je.date >= ${r.gte} AND je.date < ${r.lt}
+       AND a."rootType" = 'EXPENSE' AND a.id <> ALL(${current}::text[])
+       AND NOT EXISTS (SELECT 1 FROM inventory_items i WHERE i.account_id = a.id)`;
+  return rows.map((row) => row.id);
+}
+
+/**
  * Debit − credit of the active ledger rows on the COGS-role accounts (matched by id) in the period,
+ * and of the JV-COGS journals on the account the role had when they were posted (formerCogsAccounts),
  * by origin: a sale's or a return's COGS journal (JV-COGS-<number>); the value true-up / sweep of a
  * cancel or edit (source key INVENTORY_TRUE_UP, 'InventoryTrueUp': its movement carries the reversed
  * document's reference type, a cancelled sale or return is not a sale of the period); a production
  * run's journal (JV-<run number>[-R<n>], linked to no movement); the stock movement whose journal it
  * is (its reference type); a row not written by a journal (its reference type); else 'Other'.
- * Detail of the self-check only; the rows sum to the GL movement of those accounts.
+ * Detail of the self-check only; the rows sum to the GL movement of those rows.
  */
-async function glCogsSources(db: Db, r: CostRange, accountIds: string[]): Promise<GlCogsSource[]> {
+async function glCogsSources(db: Db, r: CostRange, current: string[]): Promise<GlCogsSource[]> {
+  const accountIds = [...current, ...await formerCogsAccounts(db, r, current)];
   if (accountIds.length === 0) return [];
+  const ofRoleOrSale = Prisma.sql`(ale.account_id = ANY(${current}::text[]) OR EXISTS (
+    SELECT 1 FROM journal_entries cj
+     WHERE ale.reference_type = 'JournalEntry' AND cj.id = ale.reference_id AND cj.entry_number LIKE 'JV-COGS-%'))`;
   const rows = await db.$queryRaw<Array<{ source: string; amount: Prisma.Decimal }>>`
     SELECT CASE
              WHEN doc.reference_type <> 'JournalEntry' THEN doc.reference_type
@@ -278,7 +301,7 @@ async function glCogsSources(db: Db, r: CostRange, accountIds: string[]): Promis
              ELSE COALESCE(sm.reference_type, 'Other')
            END AS source,
            SUM(doc.net) AS amount
-      FROM (${documentNetsSql(r, { accountIds })}) doc
+      FROM (${documentNetsSql(r, { accountIds }, [ofRoleOrSale])}) doc
       LEFT JOIN journal_entries je ON doc.reference_type = 'JournalEntry' AND je.id = doc.reference_id
       LEFT JOIN stock_movements sm ON sm.journal_entry_id = je.id
       LEFT JOIN production_runs pr ON je.entry_number LIKE 'JV-%'
