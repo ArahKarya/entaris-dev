@@ -57,7 +57,7 @@ import { RECURRING_FAILED_NOTIFICATION, runRecurringTemplate } from '../../servi
 import { systemAccounts } from '../../services/systemAccounts';
 import { createCapUser } from '../helpers/rbacFixture';
 import { assertReportsAgree, leaf } from '../helpers/reportFixture';
-import { createRegisterWorld, paidAdvance, registerAsset, type RegisterWorld } from '../helpers/registerFixture';
+import { createAsset, createRegisterWorld, paidAdvance, registerAsset, type RegisterWorld } from '../helpers/registerFixture';
 
 const hasDb = !!process.env.DATABASE_URL;
 const d = hasDb ? describe : describe.skip;
@@ -278,7 +278,8 @@ d('asset accounts a fixed asset still uses', () => {
       const plain = await user(tx);
       const unmapped = await leaf(tx, 'AKUM-LAIN', 'ASSET', 'NON_CURRENT_ASSET', 'INVESTING');
       expect((await PATHS.manual(tx, w, plain, unmapped.id)).code).toBe('OK');
-      await registerAsset({ ...w, registers: { ...w.registers, accumulated: unmapped } }, { day: DAY, cost: 40 * JT, months: 40 });
+      // A row from before registration asked for the role of each account.
+      await createAsset(tx, w, { asset: w.registers.fixedAsset, accum: unmapped, expense: w.registers.depreciationExpense }, { acquired: DAY, cost: 40 * JT });
       expect((await PATHS.manual(tx, w, plain, unmapped.id)).code).toBe(ACCOUNT_CONTROL);
     });
   });
