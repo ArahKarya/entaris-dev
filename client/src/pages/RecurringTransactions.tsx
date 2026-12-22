@@ -78,7 +78,7 @@ export const RecurringTransactions = () => {
   const { key: idempotencyKey, renew: renewIdempotencyKey } = useIdempotencyKey();
   const executeMutation = useMutation({
     mutationFn: (id: string) => api.post(`/recurring/${id}/execute`, undefined, { idempotencyKey: subKey(idempotencyKey, id) }),
-    // A template already run today answers 200 RECURRING_ALREADY_RAN and posts nothing.
+    // A due day that already has a journal answers 200 RECURRING_ALREADY_RAN and posts nothing.
     onSuccess: (res) => {
       renewIdempotencyKey();
       if (res.data?.code === 'RECURRING_ALREADY_RAN') toast.info(t('recurringTransactions.toast.alreadyRan'));

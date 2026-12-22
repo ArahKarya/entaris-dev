@@ -2256,7 +2256,7 @@
     },
     "toast": {
       "executed": "Template run.",
-      "alreadyRan": "The template has already run today; cancel its journal first to run it again.",
+      "alreadyRan": "This due date already has a journal; cancel that journal first to run it again.",
       "executeFailed": "Could not run the template.",
       "statusUpdated": "Template status updated.",
       "statusFailed": "Could not change the template status."
@@ -2302,7 +2302,7 @@
     },
     "runDialog": {
       "title": "Run the template now?",
-      "description": "Template <b>{{name}}</b> will immediately create a journal dated today and posted to the General Ledger. The next run is recalculated to <b>{{period}}</b> after today (current schedule: {{current}}).",
+      "description": "Template <b>{{name}}</b> will immediately create a journal dated on its due date, {{current}}, and posted to the General Ledger. The next run moves <b>{{period}}</b> on from that date. A template that is not due yet is not run.",
       "confirm": "Yes, run"
     }
   },

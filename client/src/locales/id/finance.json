@@ -2256,7 +2256,7 @@
     },
     "toast": {
       "executed": "Template dijalankan.",
-      "alreadyRan": "Template sudah dijalankan hari ini; batalkan jurnalnya dulu bila ingin menjalankan ulang.",
+      "alreadyRan": "Jatuh tempo ini sudah punya jurnal; batalkan jurnalnya dulu bila ingin menjalankan ulang.",
       "executeFailed": "Gagal mengeksekusi template.",
       "statusUpdated": "Status template diperbarui.",
       "statusFailed": "Gagal mengubah status template."
@@ -2302,7 +2302,7 @@
     },
     "runDialog": {
       "title": "Jalankan template sekarang?",
-      "description": "Template <b>{{name}}</b> akan langsung membuat jurnal bertanggal hari ini yang terposting ke buku besar. Jadwal berikutnya dihitung ulang menjadi <b>{{period}}</b> setelah hari ini (jadwal saat ini: {{current}}).",
+      "description": "Template <b>{{name}}</b> akan langsung membuat jurnal bertanggal jatuh temponya, {{current}}, yang terposting ke buku besar. Jadwal berikutnya maju <b>{{period}}</b> dari tanggal itu. Template yang belum jatuh tempo tidak dijalankan.",
       "confirm": "Ya, jalankan"
     }
   },
