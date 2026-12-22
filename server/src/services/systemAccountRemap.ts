@@ -301,6 +301,16 @@ export async function lockRemaps(tx: Tx): Promise<void> {
   await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${REMAP_LOCK_KEY}))`;
 }
 
+/**
+ * Keeps mapping saves and sweeps waiting until this transaction ends, without blocking other holders:
+ * for a posting to the account that holds an older document's balance (roleAccountTrail.ts), which a
+ * reclass in between would leave behind. Take it before any document row, number or account row: a
+ * mapping save waiting for its turn holds back later callers, who must not hold a row others wait for.
+ */
+export async function holdRemaps(tx: Tx): Promise<void> {
+  await tx.$executeRaw`SELECT pg_advisory_xact_lock_shared(hashtext(${REMAP_LOCK_KEY}))`;
+}
+
 interface FormerAccount {
   role: SystemAccountRole;
   fromAccountId: string;
