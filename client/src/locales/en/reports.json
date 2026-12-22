@@ -103,8 +103,7 @@
     "status": {
       "overdue": "Overdue",
       "due_soon": "Due soon",
-      "on_track": "On Track",
-      "no_due_date": "No Due Date"
+      "on_track": "On Track"
     },
     "daysOverdue_one": "{{count}} day overdue",
     "daysOverdue_other": "{{count}} days overdue",
