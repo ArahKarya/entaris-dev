@@ -1,5 +1,8 @@
 // Receive-payment splits to non-cash accounts (e.g. Beban Komisi) are shown as "potongan" lines
 // on the invoice without changing GL revenue; derived from paymentAllocations[].payment.splits.
+// A payment over several invoices puts on each only the share it settles there (E4-R13): split x
+// allocatedAmount / payment amount, rounded to the cent (the server's deductionTotal does the same).
+// Cash is the account's isCash flag the invoice detail sets from the CASH role, not its number.
 
 export interface DeductionLine {
   /** Stable key for React lists. */
@@ -25,25 +28,36 @@ export interface DeductionsSummary {
   byAccount: { label: string; accountNumber: string; total: number }[];
 }
 
+interface DeductionAccount {
+  accountNumber: string;
+  name: string;
+  /** Set by the invoice detail from the CASH role (Kas & Bank). */
+  isCash?: boolean;
+}
+
 interface PaymentAllocationLike {
   allocatedAmount: number | string;
   payment?: {
     paymentNumber?: string;
     date?: string;
     status?: string;
-    account?: { accountNumber?: string } | null;
+    amount?: number | string;
+    account?: { accountNumber?: string; isCash?: boolean } | null;
     splits?: Array<{
       amount: number | string;
       notes?: string | null;
-      account: { accountNumber: string; name: string };
+      account: DeductionAccount;
     }>;
   } | null;
 }
 
-/** A split is a deduction when its account is not cash/bank (cash/bank accounts live under `1.1.x`). */
-function isCashAccount(accountNumber: string | undefined | null): boolean {
-  return !!accountNumber && accountNumber.startsWith('1.1');
+/** The part of a split that falls on one invoice: split x allocated / payment amount, to the cent. */
+export function splitShare(splitAmount: number, allocatedAmount: number, paymentAmount: number): number {
+  if (!(paymentAmount > 0)) return 0;
+  return Math.round((splitAmount * allocatedAmount * 100) / paymentAmount) / 100;
 }
+
+const roundCents = (n: number): number => Math.round(n * 100) / 100;
 
 export function computeDeductions(
   paymentAllocations: PaymentAllocationLike[] | undefined | null,
@@ -60,13 +74,15 @@ export function computeDeductions(
     const paymentNumber = pay.paymentNumber ?? '—';
     const paymentDate = pay.date ?? '';
     const splits = pay.splits ?? [];
+    const allocated = Number(alloc.allocatedAmount);
+    const paymentAmount = Number(pay.amount ?? 0);
 
     if (splits.length > 0) {
       // Multi-split payment: each non-cash split is a deduction.
       for (let i = 0; i < splits.length; i++) {
         const s = splits[i];
-        if (isCashAccount(s.account.accountNumber)) continue;
-        const amount = Number(s.amount);
+        if (s.account.isCash) continue;
+        const amount = splitShare(Number(s.amount), allocated, paymentAmount);
         if (!(amount > 0)) continue;
         lines.push({
           key: `${paymentNumber}-${i}`,
@@ -83,7 +99,7 @@ export function computeDeductions(
     // definition a Receive payment without splits goes to a cash/bank account.
   }
 
-  const total = lines.reduce((s, l) => s + l.amount, 0);
+  const total = roundCents(lines.reduce((s, l) => s + l.amount, 0));
 
   // Aggregate by accountNumber so the UI can show "Komisi: Rp 10jt" once
   // even if there are multiple payments contributing to it.
@@ -92,7 +108,7 @@ export function computeDeductions(
     const key = l.accountNumber;
     const existing = grouped.get(key);
     if (existing) {
-      existing.total += l.amount;
+      existing.total = roundCents(existing.total + l.amount);
     } else {
       grouped.set(key, { label: l.label, accountNumber: l.accountNumber, total: l.amount });
     }

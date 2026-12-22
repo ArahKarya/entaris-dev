@@ -1,6 +1,6 @@
 import { Router } from 'express';
 import { prisma } from '../lib/prisma';
-import { requireCap } from '../middleware/auth';
+import { requireAnyPerm, requireCap } from '../middleware/auth';
 import { validateBody } from '../utils/validate';
 import { CreatePartySchema, UpdatePartySchema } from '../utils/schemas';
 import { clearable } from '../utils/clearable';
@@ -9,6 +9,7 @@ import { handleRouteError } from '../utils/errors';
 import { assertPartyTypeChangeAllowed } from '../services/ledger/partySides';
 import { recalcPartyOutstanding } from '../utils/accountBalance';
 import { parseListPaging } from '../utils/listQuery';
+import { isOpenInvoiceSide, listOpenInvoices, type OpenInvoiceSide } from '../services/openInvoices';
 import {
   buildPartyWhere,
   isPartyListQuery,
@@ -300,6 +301,36 @@ router.post('/', async (req, res) => {
     return res.status(500).json({ error: 'Gagal membuat data pihak.' });
   }
 });
+
+// GET /api/parties/:id/open-invoices?side=sales|purchase (E4-R13) — every open invoice of the party on
+// that side, oldest first, without a page limit (services/openInvoices.ts); the payment form reads it.
+// The router's GET is open (reference data), so this route gates itself: view on the invoice module
+// of the side, or on payments (whoever records a payment picks the invoices it settles).
+const OPEN_INVOICE_MODULES: Readonly<Record<OpenInvoiceSide, string[]>> = {
+  sales: ['sales_invoice', 'payment'],
+  purchase: ['purchase_invoice', 'payment'],
+};
+router.get(
+  '/:id/open-invoices',
+  (req, res, next) => {
+    const side = req.query.side;
+    if (!isOpenInvoiceSide(side)) {
+      return res.status(400).json({ error: 'Parameter side harus sales atau purchase.', code: 'OPEN_INVOICES_SIDE' });
+    }
+    return requireAnyPerm(OPEN_INVOICE_MODULES[side])(req, res, next);
+  },
+  async (req, res) => {
+    try {
+      const side = req.query.side as OpenInvoiceSide;
+      const party = await prisma.party.findUnique({ where: { id: String(req.params.id) }, select: { id: true } });
+      if (!party) return res.status(404).json({ error: 'Pihak tidak ditemukan.' });
+      const data = await listOpenInvoices(prisma, party.id, side);
+      return res.json({ data, total: data.length });
+    } catch (error) {
+      return handleRouteError(res, error, 'GET /parties/:id/open-invoices', 'Gagal mengambil daftar Invoice terbuka.');
+    }
+  },
+);
 
 // PUT /api/parties/:id
 // GET /api/parties/:id — single party (incl. cached outstandingAmount), used by

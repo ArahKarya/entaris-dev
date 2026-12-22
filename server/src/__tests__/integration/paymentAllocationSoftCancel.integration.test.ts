@@ -18,7 +18,8 @@
  *   and a party type change no longer sees the undirected opening as used by a payment.
  * - A refund may not be dated before its source payment (REFUND_BEFORE_SOURCE).
  * - A Receive with a commission split: the payment detail and the sales invoice list's deductionTotal
- *   follow its net settlement, as the invoice detail does; a full refund drops it from both.
+ *   follow its net settlement, as the invoice detail does (the deduction by the share still settled,
+ *   PR-8.P6); a full refund drops it from both.
  * - The allocation_date backfill keeps UTC midnight on its day, reads any other time at
  *   entaris.app_utc_offset (a 21:00 WIB payment stays on its day) and, with no zone set, refuses a
  *   whole hour that could be another zone's midnight.
@@ -406,11 +407,12 @@ d('payment allocation soft cancel (PR-8.P2)', () => {
       expect(await deduction()).toBe(0.5 * JT);
 
       // A partial refund: the source detail shows its net, as the invoice detail does; the refund
-      // lists its own negative row; the split still counts (the payment still settles the invoice).
+      // lists its own negative row; the split counts by the share still settling the invoice
+      // (PR-8.P6, E4-R13): 0.5 jt x 7/10.
       const part = await refund(tx, w, 'CustomerRefund', '05-15', 3 * JT, payment.id);
       expect(await detailOf(payment.id)).toEqual([[si.id, 7 * JT, si.invoiceNumber]]);
       expect(await detailOf(part.payment.id)).toEqual([[si.id, -3 * JT, si.invoiceNumber]]);
-      expect(await deduction()).toBe(0.5 * JT);
+      expect(await deduction()).toBe(0.35 * JT);
 
       // Refunded in full: the payment settles nothing, in the list, the payment detail and the invoice detail.
       await refund(tx, w, 'CustomerRefund', '05-16', 7 * JT, payment.id);

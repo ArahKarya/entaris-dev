@@ -48,4 +48,25 @@ describe('deriveInvoicePdfArgs', () => {
     expect(r.paidFromCash).toBe(0);
     expect(r.items).toEqual([]);
   });
+
+  it('carries the isCash flags of the payment and split accounts to the PDF (E4-R13)', () => {
+    const r = deriveInvoicePdfArgs('sales', {
+      grandTotal: 60,
+      outstanding: 0,
+      paymentAllocations: [{
+        allocatedAmount: 60,
+        payment: {
+          paymentNumber: 'PAY-1', status: 'Submitted', date: '2310-03-10', amount: 100,
+          account: { accountNumber: '1.1.1', name: 'Kas', rootType: 'ASSET', isCash: true },
+          splits: [
+            { amount: 99, account: { accountNumber: '1.1.1', name: 'Kas', rootType: 'ASSET', isCash: true } },
+            { amount: 1, account: { accountNumber: '6.10', name: 'Komisi', rootType: 'EXPENSE', isCash: false } },
+          ],
+        },
+      }],
+    });
+    const [p] = r.paymentBreakdown;
+    expect(p.primaryAccount.isCash).toBe(true);
+    expect(p.splits.map((s: { accountNumber: string; isCash: boolean }) => [s.accountNumber, s.isCash])).toEqual([['1.1.1', true], ['6.10', false]]);
+  });
 });
