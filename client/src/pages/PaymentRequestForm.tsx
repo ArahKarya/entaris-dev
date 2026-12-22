@@ -23,7 +23,7 @@ import { LinesEditor } from '@/components/payment-requests/LinesEditor';
 import { TravelLinesEditor } from '@/components/payment-requests/TravelLinesEditor';
 import { TravelSection } from '@/components/payment-requests/TravelSection';
 import { EMPTY_TRAVEL, validateTravelValue, type TravelErrors, type TravelValue } from '@/components/payment-requests/travel';
-import { linesTotal, newLine, type DraftLine } from '@/components/payment-requests/lines';
+import { linesTotal, missingDateRow, newLine, type DraftLine } from '@/components/payment-requests/lines';
 import { usePartyPicker } from '@/hooks/usePartyPicker';
 import {
   KIND_LABEL,
@@ -66,7 +66,7 @@ const EMPTY: FormState = {
 
 const isoDay = (d: string | null | undefined) => (d ? String(d).slice(0, 10) : '');
 
-type Errors = Partial<Record<keyof FormState | 'lines' | 'attachments', string>>;
+type Errors = Partial<Record<keyof FormState | 'lines' | 'expenseDates' | 'attachments', string>>;
 
 function initialForm(detail: PaymentRequestDetail | undefined, meta: PaymentRequestMeta | undefined): FormState {
   if (detail) {
@@ -172,6 +172,8 @@ function PaymentRequestFormBody({
   const types = typesQuery.data ?? [];
   const selectedType = types.find((type) => type.id === form.typeId) ?? (detailQuery.data?.type.id === form.typeId ? detailQuery.data?.type : undefined);
   const isTravel = selectedType?.kind === 'TRAVEL';
+  // An advance or a trip only plans its costs; their dates come with the settlement.
+  const dateRequired = !!selectedType && !isAdvanceKind(selectedType.kind);
   const days = tripDays(travel.startDate, travel.endDate);
   const savedAttachments = (detailQuery.data?.attachments ?? []).filter((a) => a.scope !== 'SETTLEMENT');
   const vendorPicker = usePartyPicker({
@@ -195,6 +197,8 @@ function PaymentRequestFormBody({
     const filled = lines.filter((l) => l.description.trim() || l.amount);
     if (filled.some((l) => !l.description.trim() || !l.amount || l.amount <= 0)) e.lines = t('paymentRequestForm.errors.lineIncomplete');
     else if (forSubmit && filled.length === 0) e.lines = t('paymentRequestForm.errors.noLines');
+    const undated = forSubmit && dateRequired ? missingDateRow(lines) : null;
+    if (undated !== null) e.expenseDates = t('paymentRequestForm.errors.expenseDate', { n: undated });
     if (isTravel) setTravelErrors(validateTravelValue(travel, forSubmit));
     if (forSubmit && selectedType?.requiresAttachment && savedAttachments.length + pending.length === 0) {
       e.attachments = t('paymentRequestForm.errors.attachmentRequired');
@@ -401,13 +405,20 @@ function PaymentRequestFormBody({
                 {isTravel
                   ? t('paymentRequestForm.lines.travelHint')
                   : t('paymentRequestForm.lines.hint')}
+                {dateRequired && ` ${t('paymentRequestForm.lines.dateRequired')}`}
               </CardDescription>
             </CardHeader>
             <CardContent>
               {isTravel ? (
                 <TravelLinesEditor lines={lines} onChange={setLines} error={errors.lines} days={days} />
               ) : (
-                <LinesEditor lines={lines} onChange={setLines} error={errors.lines} />
+                <LinesEditor
+                  lines={lines}
+                  onChange={setLines}
+                  error={errors.lines ?? (dateRequired ? errors.expenseDates : undefined)}
+                  dateRequired={dateRequired}
+                  showMissingDates={dateRequired && !!errors.expenseDates}
+                />
               )}
             </CardContent>
           </Card>

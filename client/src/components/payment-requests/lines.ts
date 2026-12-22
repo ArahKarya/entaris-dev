@@ -30,6 +30,14 @@ export const newLine = (over: Partial<DraftLine> = {}): DraftLine => ({
   ...over,
 });
 
+export const isBlankLine = (l: DraftLine): boolean => !l.description.trim() && !l.amount;
+
+/** Row number (from 1) of the first filled line without an expense date; null when every line has one. */
+export function missingDateRow(lines: readonly DraftLine[]): number | null {
+  const index = lines.findIndex((l) => !isBlankLine(l) && !l.expenseDate);
+  return index < 0 ? null : index + 1;
+}
+
 export const linesTotal = (lines: readonly DraftLine[]): number =>
   Math.round(lines.reduce((s, l) => s + (l.amount ?? 0), 0) * 100) / 100;
 

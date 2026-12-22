@@ -19,7 +19,7 @@ import { AttachmentPicker } from '@/components/payment-requests/AttachmentPicker
 import { LinesEditor } from '@/components/payment-requests/LinesEditor';
 import { PlanVsActual } from '@/components/payment-requests/PlanVsActual';
 import { TravelLinesEditor } from '@/components/payment-requests/TravelLinesEditor';
-import { linesTotal, newLine, type DraftLine } from '@/components/payment-requests/lines';
+import { linesTotal, missingDateRow, newLine, type DraftLine } from '@/components/payment-requests/lines';
 import { PR_ENDPOINT, formatMoney, tripDays, type PaymentRequestDetail } from '@/components/payment-requests/payment-request';
 
 const isoDay = (d: string | null | undefined) => (d ? String(d).slice(0, 10) : '');
@@ -77,6 +77,7 @@ function SettlementBody({ pr }: { pr: PaymentRequestDetail }) {
   const [pending, setPending] = useState<File[]>([]);
   const [error, setError] = useState('');
   const [linesError, setLinesError] = useState('');
+  const [showMissingDates, setShowMissingDates] = useState(false);
 
   const isTravel = pr.type.kind === 'TRAVEL';
   const advance = toNumber(pr.totalAmount) ?? 0;
@@ -134,6 +135,10 @@ function SettlementBody({ pr }: { pr: PaymentRequestDetail }) {
     let message = '';
     if (filled.some((l) => !l.description.trim() || !l.amount || l.amount <= 0)) message = t('paymentRequestSettlement.errors.lineIncomplete');
     else if (submit && filled.length === 0) message = t('paymentRequestSettlement.errors.noLines');
+    // Each expense is booked in the month it was made.
+    const undated = submit ? missingDateRow(lines) : null;
+    setShowMissingDates(undated !== null);
+    if (!message && undated !== null) message = t('paymentRequestSettlement.errors.expenseDate', { n: undated });
     setLinesError(message);
     if (message) return;
     save.mutate(submit);
@@ -204,14 +209,22 @@ function SettlementBody({ pr }: { pr: PaymentRequestDetail }) {
             <CardHeader>
               <CardTitle>{t('paymentRequestSettlement.lines.title')}</CardTitle>
               <CardDescription>
-                {isTravel ? t('paymentRequestSettlement.lines.travelHint') : t('paymentRequestSettlement.lines.hint')}
+                {isTravel ? t('paymentRequestSettlement.lines.travelHint') : t('paymentRequestSettlement.lines.hint')} {t('paymentRequestSettlement.lines.dateRequired')}
               </CardDescription>
             </CardHeader>
             <CardContent>
               {isTravel ? (
-                <TravelLinesEditor lines={lines} onChange={setLines} error={linesError} days={days} amountLabel={t('paymentRequestSettlement.lines.actual')} />
+                <TravelLinesEditor
+                  lines={lines}
+                  onChange={setLines}
+                  error={linesError}
+                  days={days}
+                  amountLabel={t('paymentRequestSettlement.lines.actual')}
+                  dateRequired
+                  showMissingDates={showMissingDates}
+                />
               ) : (
-                <LinesEditor lines={lines} onChange={setLines} error={linesError} />
+                <LinesEditor lines={lines} onChange={setLines} error={linesError} dateRequired showMissingDates={showMissingDates} />
               )}
             </CardContent>
           </Card>

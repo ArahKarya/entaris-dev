@@ -6,7 +6,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@
 import { DateInput } from '@/components/shared';
 import { TRAVEL_CATEGORIES, TRAVEL_CATEGORY_LABEL, formatMoney, type TravelCategory } from './payment-request';
 import { MoneyInput } from './MoneyInput';
-import { linesTotal, newLine, rateAmount, totalsByCategory, type DraftLine } from './lines';
+import { isBlankLine, linesTotal, newLine, rateAmount, totalsByCategory, type DraftLine } from './lines';
 
 /** Categories that are priced as tarif × hari/malam. */
 const RATE_CATEGORIES: ReadonlySet<TravelCategory> = new Set<TravelCategory>(['PER_DIEM', 'LODGING']);
@@ -22,16 +22,20 @@ interface TravelLinesEditorProps {
   amountLabel?: string;
   /** Hide the planned rate helper (settlement: realization is usually just an amount). */
   allowRate?: boolean;
+  /** Every line needs an expense date to be submitted; an added line starts with the date of the line before it. */
+  dateRequired?: boolean;
+  /** Mark filled lines without a date (after a refused submission). */
+  showMissingDates?: boolean;
 }
-
-const isBlank = (l: DraftLine) => !l.description.trim() && !l.amount;
 
 /**
  * Travel expense lines: a category per line, quick-add buttons per category and
  * a rate × days helper (uang saku/penginapan) that fills the amount and keeps
  * tarif × jumlah on the line.
  */
-export function TravelLinesEditor({ lines, onChange, error, days, amountLabel: amountLabelProp, allowRate = true }: TravelLinesEditorProps) {
+export function TravelLinesEditor({
+  lines, onChange, error, days, amountLabel: amountLabelProp, allowRate = true, dateRequired = false, showMissingDates = false,
+}: TravelLinesEditorProps) {
   const { t } = useTranslation('finance');
   const amountLabel = amountLabelProp ?? t('travelLinesEditor.amount');
   const update = (key: string, patch: Partial<DraftLine>) => onChange(lines.map((l) => (l.key === key ? { ...l, ...patch } : l)));
@@ -47,8 +51,13 @@ export function TravelLinesEditor({ lines, onChange, error, days, amountLabel: a
   const quickAdd = (category: TravelCategory) => {
     const rate = RATE_CATEGORIES.has(category) && allowRate;
     const qty = rate && days ? (category === 'LODGING' ? Math.max(days - 1, 1) : days) : null;
-    const line = newLine({ category, description: category === 'OTHER' ? '' : TRAVEL_CATEGORY_LABEL[category], quantity: qty });
-    onChange([...lines.filter((l) => !isBlank(l) || l.category), line]);
+    const line = newLine({
+      category,
+      description: category === 'OTHER' ? '' : TRAVEL_CATEGORY_LABEL[category],
+      quantity: qty,
+      expenseDate: (dateRequired && lines.at(-1)?.expenseDate) || '',
+    });
+    onChange([...lines.filter((l) => !isBlankLine(l) || l.category), line]);
   };
 
   const subtotals = [...totalsByCategory(lines).entries()].filter(([, v]) => v > 0);
@@ -105,7 +114,13 @@ export function TravelLinesEditor({ lines, onChange, error, days, amountLabel: a
                     <label htmlFor={`${l.key}-date`} className="sr-only">
                       {t('travelLinesEditor.rowDate', { n: i + 1 })}
                     </label>
-                    <DateInput id={`${l.key}-date`} value={l.expenseDate} onChange={(v) => update(l.key, { expenseDate: v })} />
+                    <DateInput
+                      id={`${l.key}-date`}
+                      value={l.expenseDate}
+                      onChange={(v) => update(l.key, { expenseDate: v })}
+                      required={dateRequired}
+                      aria-invalid={(showMissingDates && !isBlankLine(l) && !l.expenseDate) || undefined}
+                    />
                   </div>
                   {rate && labels && (
                     <>
