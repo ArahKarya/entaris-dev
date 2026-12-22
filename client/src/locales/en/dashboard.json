@@ -69,7 +69,8 @@
     "in": "Cash In",
     "out": "Cash Out",
     "net": "Net Cash Flow",
-    "title": "Cash in vs cash out"
+    "title": "Cash in vs cash out",
+    "source": "From the cash and bank account journals. Transfers between cash accounts and opening balances are not counted."
   },
   "cashPosition": {
     "title": "Cash & Bank Position",

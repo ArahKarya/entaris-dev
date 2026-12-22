@@ -178,6 +178,10 @@ const cases: Array<[string, () => ReactElement]> = [
       investingItems={[{ description: 'Mesin', amount: 120 }, { description: 'Akumulasi Penyusutan', amount: -40 }, { description: 'Laba Penjualan Aset', amount: 20 }]}
       financingItems={[{ description: 'Setoran Modal', amount: 200 }]} openingBalance={500} closingBalance={1072.5} />
   )],
+  ['CashFlowPDF (selisih kas, jurnal tutup buku di akun kas)', () => (
+    <CashFlowPDF company={company} period="2413-06-01 s/d 2413-06-30" operating={10} investing={0} financing={0} netChange={10}
+      operatingItems={[{ description: 'Piutang Usaha', amount: 10 }]} openingBalance={100} closingBalance={123} difference={-13} />
+  )],
   ['AgingPDF', () => <AgingPDF company={company} type="Customer" rows={[]} totals={{ current: 0, d1_30: 0, d31_60: 0, d61_90: 0, d90plus: 0, total: 0 } as never} />],
   ['AgingPDF (per tanggal, selisih GL)', () => {
     const { rows, totals, asOf, summary } = agingPdfProps(agingBody);

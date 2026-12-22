@@ -13,9 +13,10 @@
  *   leaves it Submitted.
  * - Receive / Pay / deposits through the real services keep AR, AP and deposits equal to the GL
  *   (assertArApClean).
- * - GET /reports/daily and GET /dashboard/cash-flow count every payment type: in per
- *   INFLOW_PAYMENT_TYPES (a Supplier deposit refund is in), every other type out (a Customer deposit
- *   refund is out).
+ * - GET /reports/daily counts every payment type: in per INFLOW_PAYMENT_TYPES (a Supplier deposit
+ *   refund is in), every other type out (a Customer deposit refund is out). The dashboard cash
+ *   widget reads the ledger since PR-9.K2 (dashboardCashFromGl.integration.test.ts), so these bare
+ *   payment rows without a journal are not in it.
  */
 import { describe, it, expect, beforeAll, afterAll, vi } from 'vitest';
 import { PrismaClient, type PaymentType } from '@prisma/client';
@@ -35,7 +36,6 @@ import { invalidatePermissionCache } from '../../services/permissionService';
 import { systemAccounts } from '../../services/systemAccounts';
 import paymentsRouter from '../../routes/payments';
 import operationalRouter from '../../routes/reports/operational';
-import dashboardRouter from '../../routes/dashboard';
 
 const hasDb = !!process.env.DATABASE_URL;
 const d = hasDb ? describe : describe.skip;
@@ -171,7 +171,7 @@ d('payments.source_payment_id and deposit refund types (PR-8.F1)', () => {
     });
   });
 
-  it('counts deposit refunds and refunds in the daily report and the dashboard cash flow by direction', async () => {
+  it('counts deposit refunds and refunds in the daily report by direction', async () => {
     await inRollback(async (tx, w) => {
       const user = await createCapUser(tx, []);
       const when = new Date(`${day('03-20')}T03:00:00Z`);
@@ -200,12 +200,6 @@ d('payments.source_payment_id and deposit refund types (PR-8.F1)', () => {
       expect(daily.body.finance.paymentsOut).toHaveLength(4);
       expect(daily.body.finance.summary).toEqual({ totalIn: 3_700_000, totalOut: 1_250_000, netCashFlow: 2_450_000 });
 
-      const flow = await callRoute(dashboardRouter, 'get', '/cash-flow', {
-        query: { startDate: day('03-20'), endDate: day('03-20') }, ...user,
-      });
-      expect(flow.status).toBe(200);
-      expect(flow.body.days).toEqual([{ date: day('03-20'), cashIn: 3_700_000, cashOut: 1_250_000 }]);
-      expect(flow.body.net).toBe(2_450_000);
     });
   });
 

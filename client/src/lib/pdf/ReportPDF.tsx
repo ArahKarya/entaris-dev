@@ -327,11 +327,13 @@ interface CFPDFProps {
   investing: number; investingItems?: CFItem[];
   financing: number; financingItems?: CFItem[];
   netChange: number; openingBalance?: number; closingBalance?: number;
+  /** openingBalance + netChange - closingBalance from the ledger report; a row only when not 0. */
+  difference?: number;
 }
 export const CashFlowPDF: React.FC<CFPDFProps> = ({
   company, period, operating, investing, financing, netChange,
   operatingItems = [], investingItems = [], financingItems = [],
-  openingBalance = 0, closingBalance,
+  openingBalance = 0, closingBalance, difference = 0,
 }) => {
   const closing = closingBalance ?? (Number(openingBalance) + Number(netChange));
   const t = pdfT();
@@ -355,6 +357,12 @@ export const CashFlowPDF: React.FC<CFPDFProps> = ({
             <View style={[S.row, S.rowAlt]} wrap={false}>
               <Text style={S.colLabel}>{t('report.cashFlow.openingBalance')}</Text>
               <Text style={S.colBalance}>{idr(Number(openingBalance))}</Text>
+            </View>
+          )}
+          {Number(difference) !== 0 && (
+            <View style={S.row} wrap={false}>
+              <Text style={S.colLabel}>{t('report.cashFlow.difference')}</Text>
+              <Text style={[S.colBalance, { color: C.red }]}>{idr(Number(difference), true)}</Text>
             </View>
           )}
           <View style={S.rowGrandTotal} wrap={false}>

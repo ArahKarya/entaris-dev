@@ -67,7 +67,7 @@ Ringkasan angka cepat (kas, piutang, hutang, rasio) ada di toolset **dashboard**
 - `rpt_ledger_book` memuat akun grup dan akun nonaktif yang punya saldo (`isGroup`/`isActive`); posting ke akun grup adalah data lama dan tetap dihitung.
 - Laba rugi tanpa periode adalah laba kumulatif sejak awal, bukan tahun berjalan. Tutup buku tahunan memindahkan ke Laba Ditahan (3.2); bandingkan dengan neraca bila perlu.
 - `rpt_hpp` direkonsiliasi dengan akun HPP lewat `glCheck`, bukan dengan menjumlah ulang qty x rata-rata. `materialCogs` di `rpt_profitability_sku` memang bergeser ketika rata-rata berubah; jangan dipakai untuk rekonsiliasi.
-- `rpt_dash_*` (toolset dashboard) dan laporan di sini bisa berbeda untuk metrik "sama" (mis. `rpt_dash_cash_flow` dari tabel pembayaran, `rpt_cash_flow` dari jurnal).
+- `rpt_dash_*` (toolset dashboard) dan laporan di sini bisa berbeda untuk metrik "sama" karena cakupan atau aturan pengelompokannya berbeda. `rpt_dash_cash_flow` dan `rpt_cash_flow` sama-sama dari jurnal kas: `net` dashboard = `netChange` laporan untuk periode yang sama.
 - Laporan tidak memfilter per gudang/perusahaan kecuali ada parameter eksplisit (`warehouseId` pada produksi dan PO).
 - `POST /api/reports/export` sengaja tidak menjadi tool (menghasilkan berkas .xlsx); gunakan data JSON dari tool laporan.
 

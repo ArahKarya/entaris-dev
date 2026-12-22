@@ -408,6 +408,7 @@
       "netChange": "Perubahan Kas Bersih",
       "openingBalance": "Saldo Awal Periode",
       "closingBalance": "SALDO AKHIR KAS & BANK",
+      "difference": "Selisih (saldo awal + perubahan - saldo akhir)",
       "noTransactions": "Tidak ada transaksi"
     },
     "aging": {

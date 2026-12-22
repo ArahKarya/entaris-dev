@@ -15,7 +15,7 @@
 import { Prisma, type JournalSourceType, type RootType } from '@prisma/client';
 import { BusinessError } from '../../utils/errors';
 import { computeImpactDecimal } from '../../utils/accountBalance';
-import { businessDayOf, businessDayRange, startOfBusinessDay } from '../../utils/businessDate';
+import { businessDayOf, businessDayRange, sqlBusinessTs, startOfBusinessDay } from '../../utils/businessDate';
 import { ACCOUNT_NOT_FOUND } from './accountGuard';
 import { closeJournalSql } from './closeJournals';
 
@@ -272,6 +272,48 @@ export function documentNetsSql(bounds: { gte?: Date; lt?: Date }, f?: LedgerFil
     FROM accounting_ledger_entries ale
     WHERE ${scopeSql(f, [...rangeSql(bounds), ...extra])}
     GROUP BY ale.reference_type, ale.reference_id`;
+}
+
+/**
+ * Per business day of the rows in [gte, lt): the net (debit - credit) of each document (same
+ * reference_type and reference_id, e.g. one journal), then the positive nets and the negative nets
+ * summed apart. Documents netting to 0 drop out.
+ */
+export function documentNetsByDaySql(bounds: { gte?: Date; lt?: Date }, f?: LedgerFilter): Prisma.Sql {
+  return Prisma.sql`
+    SELECT doc.day,
+      COALESCE(SUM(doc.net) FILTER (WHERE doc.net > 0), 0) AS "netDebit",
+      COALESCE(-SUM(doc.net) FILTER (WHERE doc.net < 0), 0) AS "netCredit"
+    FROM (
+      SELECT to_char(${sqlBusinessTs(Prisma.sql`ale.date`)}, 'YYYY-MM-DD') AS day,
+        ale.reference_type, ale.reference_id, SUM(ale.debit - ale.credit) AS net
+      FROM accounting_ledger_entries ale
+      WHERE ${scopeSql(f, rangeSql(bounds))}
+      GROUP BY 1, 2, 3
+    ) doc
+    WHERE doc.net <> 0
+    GROUP BY doc.day
+    ORDER BY doc.day`;
+}
+
+export interface DocumentNetsDay {
+  day: Day;
+  /** Sum of the documents whose rows net to a debit. */
+  netDebit: Decimal;
+  /** Sum of the documents whose rows net to a credit, positive. */
+  netCredit: Decimal;
+}
+
+/**
+ * Document nets per business day inside the range, in day order; days without a non-zero document
+ * are absent. With accountIds = the cash accounts: cash in and out per day, a transfer between two
+ * of them netting to nothing (dashboard cash widget, E2-R20).
+ */
+export async function documentNetsByDay(db: Db, range: DayRange, f?: LedgerFilter): Promise<DocumentNetsDay[]> {
+  const rows = await db.$queryRaw<Array<{ day: Day; netDebit: unknown; netCredit: unknown }>>(
+    documentNetsByDaySql(rangeBounds(range), f),
+  );
+  return rows.map((r) => ({ day: r.day, netDebit: dec(r.netDebit), netCredit: dec(r.netCredit) }));
 }
 
 // --- ledger lines (paged) ---

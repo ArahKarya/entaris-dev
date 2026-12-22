@@ -115,7 +115,7 @@ function build(kind: PdfKind, p: any, company: PdfCompany, rp: ReportParams = {}
         element: (
           <CashFlowPDF company={company} period={rangeLabel(rp)} operating={p.operating ?? 0} investing={p.investing ?? 0} financing={p.financing ?? 0}
             netChange={p.netChange ?? 0} operatingItems={items(p.details?.operating)} investingItems={items(p.details?.investing)} financingItems={items(p.details?.financing)}
-            openingBalance={p.openingCash ?? 0} closingBalance={p.closingCash} />
+            openingBalance={p.openingCash ?? 0} closingBalance={p.closingCash} difference={p.difference ?? 0} />
         ),
         fileName: `Arus-Kas-${rp.startDate}-sd-${rp.endDate}.pdf`,
       };
