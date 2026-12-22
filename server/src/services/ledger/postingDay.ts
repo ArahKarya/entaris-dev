@@ -19,7 +19,7 @@ export interface PostingDay {
   moved: boolean;
   /** The day the journal belongs to; sourceKeys use this one, moved or not. */
   originDay: string;
-  /** Why it moved: the origin's year is closed, or the year is open but the day is locked. */
+  /** Why it moved: the origin's year is closed (or missing, see PostingDayOptions), or the year is open but the day is locked. */
   reason: typeof PERIOD_LOCKED | typeof PERIOD_CLOSED | null;
   /**
    * The origin's year is still open, but the journal lands in another year (lock on 31 Dec before
@@ -29,20 +29,29 @@ export interface PostingDay {
   crossesOpenYear: boolean;
 }
 
+export interface PostingDayOptions {
+  now: Date;
+  /**
+   * Treat an origin day without a fiscal year like one in a closed year. Only depreciation arrears
+   * pass it: their months may lie before the first fiscal year, which will never be created.
+   */
+  moveFromMissingYear?: boolean;
+}
+
 /**
  * The day to post a journal that belongs to `originDay` (YYYY-MM-DD): the origin day itself when its
  * period is open, otherwise the first day of the open period after it. A year that does not exist is
- * never skipped (it may simply not be created yet): FISCAL_YEAR_MISSING. A result after today's
+ * not skipped (it may simply not be created yet): FISCAL_YEAR_MISSING, unless `moveFromMissingYear`. A result after today's
  * business day, moved or not, is refused with PERIOD_LOCKED; assertPeriodOpen alone would accept it.
  */
-export async function postingDayFor(tx: Tx, originDay: string, opts: { now: Date }): Promise<PostingDay> {
+export async function postingDayFor(tx: Tx, originDay: string, opts: PostingDayOptions): Promise<PostingDay> {
   const originYear = await fiscalYearOn(tx, startOfBusinessDay(originDay));
-  if (!originYear) {
+  if (!originYear && !opts.moveFromMissingYear) {
     throw new BusinessError(`Belum ada tahun buku untuk tanggal ${originDay}. Buat tahun bukunya terlebih dahulu.`, FISCAL_YEAR_MISSING);
   }
   const today = businessToday(opts.now);
   const afterLock = await firstOpenBusinessDay(tx);
-  if (!originYear.isClosed && (afterLock === null || afterLock <= originDay)) {
+  if (originYear && !originYear.isClosed && (afterLock === null || afterLock <= originDay)) {
     if (originDay > today) {
       throw new BusinessError(`Tanggal posting ${originDay} belum tiba (hari ini ${today}). Posting mulai hari itu.`, PERIOD_LOCKED);
     }
@@ -57,12 +66,13 @@ export async function postingDayFor(tx: Tx, originDay: string, opts: { now: Date
       PERIOD_LOCKED,
     );
   }
+  const openYear = originYear && !originYear.isClosed ? originYear : null;
   return {
     day,
     moved: true,
     originDay,
-    reason: originYear.isClosed ? PERIOD_CLOSED : PERIOD_LOCKED,
-    crossesOpenYear: !originYear.isClosed && day > fiscalYearRange(originYear).endDay,
+    reason: openYear ? PERIOD_LOCKED : PERIOD_CLOSED,
+    crossesOpenYear: openYear !== null && day > fiscalYearRange(openYear).endDay,
   };
 }
 
