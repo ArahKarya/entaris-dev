@@ -406,6 +406,8 @@ export async function computeBalanceSheet(db: Tx, { day }: { day: string }): Pro
   const [chart, balances, cpWithoutClose, yearWithoutClose, cpYear] = await Promise.all([
     db.account.findMany({
       select: { id: true, name: true, accountNumber: true, isGroup: true, parentId: true, rootType: true, reportGroup: true, cashFlowCategory: true },
+      // compareAccountNumber cannot order non-numeric numbers; the database order keeps their rows stable.
+      orderBy: { accountNumber: 'asc' },
     }),
     accountBalancesAsOf(db, day),
     accountBalancesAsOf(db, day, { accountIds: cpOnly, excludeSourceTypes: ['FY_CLOSE'] }),

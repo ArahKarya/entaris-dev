@@ -191,7 +191,8 @@ async function legacyBalanceSheet(db: Tx, day: string) {
     ? db.accountingLedgerEntry.aggregate({ where: { isCancelled: false, date, accountId: cpId, referenceId: { in: closeIds } }, _sum: { debit: true, credit: true } })
     : null);
   const [accounts, perAccount, plAll, current, closing, closingInYear] = await Promise.all([
-    db.account.findMany({ where: { rootType: { in: BS } }, select: { id: true, name: true, accountNumber: true, isGroup: true, parentId: true, rootType: true } }),
+    // Same database order as the report: the fixture's non-numeric account numbers have no other one.
+    db.account.findMany({ where: { rootType: { in: BS } }, orderBy: { accountNumber: 'asc' }, select: { id: true, name: true, accountNumber: true, isGroup: true, parentId: true, rootType: true } }),
     db.accountingLedgerEntry.groupBy({ by: ['accountId'], where: { isCancelled: false, date: { lt }, account: { rootType: { in: BS } } }, _sum: { debit: true, credit: true } }),
     db.accountingLedgerEntry.aggregate({ where: { isCancelled: false, date: { lt }, account: { rootType: { in: PL } } }, _sum: { debit: true, credit: true } }),
     db.accountingLedgerEntry.aggregate({
