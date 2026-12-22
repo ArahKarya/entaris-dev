@@ -148,7 +148,7 @@
   },
   "src/components/PaymentModal.tsx": {
     "@typescript-eslint/no-explicit-any": {
-      "count": 19
+      "count": 16
     },
     "react-hooks/set-state-in-effect": {
       "count": 1
