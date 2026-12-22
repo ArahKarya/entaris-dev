@@ -82,7 +82,7 @@ function firstDue(s: Schedule, run: string): string {
 }
 
 export interface DueHistory {
-  /** Due days before the next run without a journal; `early` = a journal earlier in that month, more than LATE_RUN_DAYS after the previous due day. */
+  /** Due days up to today and before the next run without a journal; `early` = a journal earlier in that month, more than LATE_RUN_DAYS after the previous due day. */
   missing: { day: string; early: string | null }[];
   /** Missing due days after the last posted one: next_run_date jumped over them. */
   skippedByNextRun: string[];
@@ -90,23 +90,27 @@ export interface DueHistory {
   runDays: number[];
 }
 
-/** Compares the due days of a schedule with the days its journals are keyed on (sorted or not). */
-export function dueHistory(s: Schedule, journalDays: readonly string[]): DueHistory {
+/** Compares the due days of a schedule up to `today` with the days its journals are keyed on (sorted or not). */
+export function dueHistory(s: Schedule, journalDays: readonly string[], today: string): DueHistory {
   const runs = [...new Set(journalDays)].sort();
   if (runs.length === 0) return { missing: [], skippedByNextRun: [], runDays: [] };
   const first = firstDue(s, runs[0]!);
-  const due = dueDays(s, first, (day) => day < s.next);
+  const due = dueDays(s, first, (day) => day < s.next && day <= today);
   const covered = due.map((day, i) => {
     const until = due[i + 1] ?? dueAfter(s.frequency, first, s.anchor, i + 1);
     return runs.some((r) => r >= day && r < until);
   });
+  // A next run on the day after belongs to this due day, like a journal of that day: not missing yet.
+  const awaitsNextRun = (day: string, i: number): boolean =>
+    s.next === addDays(day, 1) && s.next < dueAfter(s.frequency, first, s.anchor, i + 1);
   const early = (day: string, i: number): string | null => {
     const previous = dueAfter(s.frequency, first, s.anchor, i - 1);
     return isMonthly(s.frequency)
       ? runs.find((r) => r < day && r.slice(0, 7) === day.slice(0, 7) && daysBetween(previous, r) > LATE_RUN_DAYS) ?? null
       : null;
   };
-  const missing = due.map((day, i) => ({ day, early: covered[i] ? null : early(day, i), covered: covered[i]! })).filter((d) => !d.covered);
+  const missing = due.map((day, i) => ({ day, early: covered[i] ? null : early(day, i), covered: covered[i]!, awaited: awaitsNextRun(day, i) }))
+    .filter((d) => !d.covered && (d.early !== null || !d.awaited));
   const lastPosted = due.filter((day, i) => covered[i] || early(day, i) !== null).pop() ?? '';
   const runDays = runs.map((r) => {
     const own = [...due].reverse().find((d) => d <= r) ?? first;
@@ -152,7 +156,7 @@ export function templateFindings(
     out.push(finding(due.length > limit ? 'backlog-needs-confirmation' : 'backlog', s.next, due.length,
       `${due.length} journal(s) due up to ${today} (automatic up to ${limit}): ${shown(due)}${t.lastError ? `; last error: ${t.lastError}` : ''}`));
   }
-  const h = dueHistory(s, journalDays);
+  const h = dueHistory(s, journalDays, today);
   for (const m of h.missing) {
     out.push(m.early === null
       ? finding('due-without-journal', m.day, 1, 'no journal from this due day up to the next one')

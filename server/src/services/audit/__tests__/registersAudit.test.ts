@@ -76,31 +76,46 @@ describe('dueHistory', () => {
   const monthly = (anchor: number, next: string) => ({ frequency: 'monthly', anchor, next });
 
   it('finds the months the old schedule jumped over (day 31: Jan, Mar, May)', () => {
-    const h = dueHistory(monthly(31, '2431-07-31'), ['2431-01-31', '2431-03-31', '2431-05-31']);
+    const h = dueHistory(monthly(31, '2431-07-31'), ['2431-01-31', '2431-03-31', '2431-05-31'], TODAY);
     expect(h.missing).toEqual([{ day: '2431-02-28', early: null }, { day: '2431-04-30', early: null }, { day: '2431-06-30', early: null }]);
     expect(h.skippedByNextRun).toEqual(['2431-06-30']);
     expect(h.runDays).toEqual([31]);
   });
 
   it('takes a run on the day after as the run of that due day, also across the month end', () => {
-    const h = dueHistory(monthly(31, '2431-03-31'), ['2431-02-01']);
+    const h = dueHistory(monthly(31, '2431-03-31'), ['2431-02-01'], TODAY);
     expect(h.missing).toEqual([{ day: '2431-02-28', early: null }]);
     expect(h.runDays).toEqual([31]);
-    expect(dueHistory(monthly(5, '2431-04-05'), ['2431-01-06', '2431-02-05', '2431-03-06'])).toEqual({ missing: [], skippedByNextRun: [], runDays: [5] });
+    expect(dueHistory(monthly(5, '2431-04-05'), ['2431-01-06', '2431-02-05', '2431-03-06'], TODAY)).toEqual({ missing: [], skippedByNextRun: [], runDays: [5] });
   });
 
   it('reports a run earlier in the month apart and names its day', () => {
-    const h = dueHistory(monthly(25, '2431-04-25'), ['2431-01-25', '2431-02-10', '2431-03-25']);
+    const h = dueHistory(monthly(25, '2431-04-25'), ['2431-01-25', '2431-02-10', '2431-03-25'], TODAY);
     expect(h.missing).toEqual([{ day: '2431-02-25', early: '2431-02-10' }]);
     expect(h.skippedByNextRun).toEqual([]);
     expect(h.runDays).toEqual([10, 25]);
-    expect(dueHistory(monthly(25, '2431-02-25'), ['2431-01-10']).missing).toEqual([{ day: '2431-01-25', early: '2431-01-10' }]);
+    expect(dueHistory(monthly(25, '2431-02-25'), ['2431-01-10'], TODAY).missing).toEqual([{ day: '2431-01-25', early: '2431-01-10' }]);
   });
 
   it('counts daily and weekly gaps from the first journal; nothing without journals', () => {
-    expect(dueHistory({ frequency: 'daily', anchor: 4, next: '2431-01-04' }, ['2431-01-01', '2431-01-03']).missing).toEqual([{ day: '2431-01-02', early: null }]);
-    expect(dueHistory({ frequency: 'weekly', anchor: 22, next: '2431-01-22' }, ['2431-01-01', '2431-01-16']).missing).toEqual([{ day: '2431-01-08', early: null }]);
-    expect(dueHistory(monthly(1, '2431-05-01'), [])).toEqual({ missing: [], skippedByNextRun: [], runDays: [] });
+    expect(dueHistory({ frequency: 'daily', anchor: 4, next: '2431-01-04' }, ['2431-01-01', '2431-01-03'], TODAY).missing).toEqual([{ day: '2431-01-02', early: null }]);
+    expect(dueHistory({ frequency: 'weekly', anchor: 22, next: '2431-01-22' }, ['2431-01-01', '2431-01-16'], TODAY).missing).toEqual([{ day: '2431-01-08', early: null }]);
+    expect(dueHistory(monthly(1, '2431-05-01'), [], TODAY)).toEqual({ missing: [], skippedByNextRun: [], runDays: [] });
+  });
+
+  it('leaves out due days after today, however late the next run is', () => {
+    const none = { missing: [], skippedByNextRun: [], runDays: [25] };
+    expect(dueHistory(monthly(25, '2432-02-25'), ['2431-10-25', '2431-11-25'], TODAY)).toEqual(none);
+    expect(dueHistory(monthly(25, '2432-02-25'), ['2431-10-25', '2431-11-25'], '2431-12-25').skippedByNextRun).toEqual(['2431-12-25']);
+    expect(dueHistory({ frequency: 'weekly', anchor: 17, next: '2432-01-10' }, ['2431-12-10', '2431-12-17'], TODAY).missing).toEqual([]);
+  });
+
+  it('takes a next run on the day after as the run of that due day, but not a daily one', () => {
+    for (const today of [TODAY, '2431-12-25', '2431-12-26', '2431-12-27']) {
+      expect(dueHistory(monthly(25, '2431-12-26'), ['2431-10-26', '2431-11-26'], today)).toEqual({ missing: [], skippedByNextRun: [], runDays: [25] });
+    }
+    expect(dueHistory(monthly(25, '2431-12-26'), ['2431-10-26'], '2431-12-26').skippedByNextRun).toEqual(['2431-11-25']);
+    expect(dueHistory({ frequency: 'daily', anchor: 19, next: '2431-12-19' }, ['2431-12-17'], TODAY).missing).toEqual([{ day: '2431-12-18', early: null }]);
   });
 });
 
@@ -122,6 +137,13 @@ describe('templateFindings', () => {
     expect(next('2431-12-14', { frequency: 'daily', dayOfMonth: null })).toEqual(['backlog']);
     expect(next('2431-12-13', { frequency: 'daily', dayOfMonth: null })).toEqual(['backlog-needs-confirmation']);
     expect(next('2431-09-05', { isActive: false })).toEqual([]);
+  });
+
+  it('does not report a month that is not due yet when the next run is past the anchor day', () => {
+    const causes = (next: string) => templateFindings(
+      template({ dayOfMonth: 25, nextRunDate: new Date(`${next}T00:00:00.000Z`) }), ['2431-10-26', '2431-11-26'], TODAY).map((f) => f.cause);
+    expect(causes('2431-12-26')).toEqual([]);
+    expect(causes('2432-01-25')).toEqual([]);
   });
 
   it('reads the due day as a business day: 19:00 UTC is 02:00 WIB of the next day', () => {
