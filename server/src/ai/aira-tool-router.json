@@ -18647,7 +18647,7 @@
       "group": "Akuntansi",
       "toolset": "akuntansi",
       "module": "fixed_assets",
-      "desc": "Memposting satu baris jadwal penyusutan (entryId) menjadi jurnal. Menaikkan akumulasi penyusutan dan menurunkan nilai buku aset. Harus urut bulan: bulan lebih awal yang masih bisa diposting harus diposting dulu. Bulan yang terkunci di tahun terbuka dijurnal di hari pertama periode terbuka; bulan di tahun buku tertutup tidak diposting di sini (pakai fa_depreciation_arrears). Bulan sebelum tahun buku pertama termasuk akumulasi di saldo awal, bukan diposting. Bulan yang tidak bisa diposting tidak menahan bulan berikutnya.",
+      "desc": "Memposting satu baris jadwal penyusutan (entryId) menjadi jurnal. Menaikkan akumulasi penyusutan dan menurunkan nilai buku aset. Harus urut bulan: bulan lebih awal yang masih bisa diposting harus diposting dulu. Bulan yang terkunci di tahun terbuka dijurnal di hari pertama periode terbuka; bulan di tahun buku tertutup tidak diposting di sini (pakai fa_depreciation_arrears). Bulan sebelum tahun buku pertama atau sebelum tanggal cut-over saldo awal termasuk akumulasi di saldo awal, bukan diposting. Bulan yang tidak bisa diposting tidak menahan bulan berikutnya.",
       "risk": "critical",
       "roles": [
         "Admin",
@@ -18691,6 +18691,7 @@
         "400 DEPRECIATION_NOT_NEXT: bulan yang disebut di pesan belum diposting; posting bulan itu dulu",
         "400 STALE_STATUS: depresiasi sudah diposting (juga klik ganda/retry atau posting lain yang lebih dulu; tidak diposting dua kali)",
         "400 DEPRECIATION_PERIOD_CLOSED: tahun buku bulan itu sudah ditutup (susulkan lewat fa_depreciation_arrears) atau tidak ada (buat tahun bukunya; bulan sebelum tahun buku pertama biasanya sudah ada di saldo awal, jangan langsung disusulkan)",
+        "400 DEPRECIATION_MAY_BE_IN_OPENING: bulan itu sebelum tanggal cut-over saldo awal, jadi biasanya sudah termasuk akumulasi di saldo awal; tidak menahan bulan sejak cut-over. Jangan langsung disusulkan, minta pengguna memeriksa saldo awalnya",
         "400 PERIOD_LOCKED: bulannya belum tiba, atau tahun buku terbuka terkunci sampai akhir tahun; minta pemegang hak period.lock memundurkan kunci",
         "400 DEPRECIATION_AMOUNT_INVALID: nilai baris jadwal nol atau negatif (jadwal lama)"
       ],
@@ -18710,7 +18711,7 @@
       "group": "Akuntansi",
       "toolset": "akuntansi",
       "module": "fixed_assets",
-      "desc": "Menyusulkan penyusutan satu aset untuk bulan-bulan yang tahun bukunya sudah ditutup atau tidak ada (sebelum tahun buku pertama). Satu jurnal per bulan, bertanggal hari pertama periode terbuka, lawan Laba Ditahan (default) atau beban penyusutan. Semua baris berhasil atau tidak sama sekali. Bulan di tahun yang masih terbuka ditolak: pakai fa_depreciate. PERINGATAN: bulan sebelum tahun buku pertama biasanya sudah termasuk akumulasi penyusutan di saldo awal; menyusulkannya membuat akumulasi tercatat dua kali. Jangan sarankan susulan untuk bulan itu sebelum pengguna memeriksa saldo awal akun akumulasi. Butuh capability journal.control.",
+      "desc": "Menyusulkan penyusutan satu aset untuk bulan-bulan yang tahun bukunya sudah ditutup atau tidak ada (sebelum tahun buku pertama), atau yang sebelum tanggal cut-over saldo awal. Satu jurnal per bulan, bertanggal hari pertama periode terbuka, lawan Laba Ditahan (default) atau beban penyusutan. Semua baris berhasil atau tidak sama sekali. Bulan sejak cut-over di tahun yang masih terbuka ditolak: pakai fa_depreciate. PERINGATAN: bulan sebelum tahun buku pertama atau sebelum cut-over biasanya sudah termasuk akumulasi penyusutan di saldo awal; menyusulkannya membuat akumulasi tercatat dua kali. Jangan sarankan susulan untuk bulan itu sebelum pengguna memeriksa saldo awal akun akumulasi. Butuh capability journal.control.",
       "risk": "critical",
       "roles": [
         "Admin"
@@ -18760,7 +18761,7 @@
           "in": "body",
           "type": "boolean",
           "required": false,
-          "description": "true = pengguna sudah memeriksa dan memastikan bulan tanpa tahun buku itu belum pernah dibebankan di saldo awal. Jangan diisi tanpa konfirmasi pengguna."
+          "description": "true = pengguna sudah memeriksa dan memastikan bulan tanpa tahun buku atau sebelum cut-over itu belum pernah dibebankan di saldo awal. Jangan diisi tanpa konfirmasi pengguna."
         }
       ],
       "output": {
@@ -18774,11 +18775,11 @@
       "level": 1,
       "phase": 1,
       "draftCapable": false,
-      "postingEffect": "Per baris: jurnal DEP-YYYYMM-NNNN bertanggal hari pertama periode terbuka, DR Laba Ditahan (atau Beban Penyusutan) / CR Akumulasi Penyusutan. Baris jadwal ditandai isPosted; accumulatedDepreciation dan bookValue aset diperbarui. Bisa dibatalkan lewat fa_depreciation_cancel selama periode jurnalnya terbuka, juga bila bulan sesudahnya sudah terposting.",
+      "postingEffect": "Per baris: jurnal DEP-YYYYMM-NNNN bertanggal hari pertama periode terbuka (bulan sebelum cut-over di tahun yang masih terbuka: tanggal 1 bulan itu), DR Laba Ditahan (atau Beban Penyusutan) / CR Akumulasi Penyusutan. Baris jadwal ditandai isPosted; accumulatedDepreciation dan bookValue aset diperbarui. Bisa dibatalkan lewat fa_depreciation_cancel selama periode jurnalnya terbuka, juga bila bulan sesudahnya sudah terposting.",
       "confirm_template": "Susulkan penyusutan {entryIds} aset {id} ke {counter}? Alasan: {reason}",
       "errors": [
-        "400 DEPRECIATION_NOT_ARREARS: tahun buku bulan itu masih terbuka; posting lewat fa_depreciate",
-        "409 DEPRECIATION_MAY_BE_IN_OPENING: bulan itu tidak punya tahun buku dan mungkin sudah ada di saldo awal; minta pengguna memeriksa, lalu ulangi dengan confirmNotInOpening=true hanya bila belum pernah dibebankan",
+        "400 DEPRECIATION_NOT_ARREARS: tahun buku bulan itu masih terbuka dan bulannya tidak sebelum cut-over; posting lewat fa_depreciate",
+        "409 DEPRECIATION_MAY_BE_IN_OPENING: bulan itu tidak punya tahun buku atau sebelum tanggal cut-over, dan mungkin sudah ada di saldo awal; minta pengguna memeriksa, lalu ulangi dengan confirmNotInOpening=true hanya bila belum pernah dibebankan",
         "400 DEPRECIATION_ENTRY_NOT_FOUND: ada baris yang tidak ditemukan atau bukan milik aset ini",
         "400 STALE_STATUS: ada baris yang sudah diposting",
         "400 FIXED_ASSET_NOT_ACTIVE: aset sudah tidak aktif (dilepas)",
@@ -18937,7 +18938,7 @@
       "group": "Akuntansi",
       "toolset": "akuntansi",
       "module": "fixed_assets",
-      "desc": "Memposting penyusutan semua aset Aktif yang jatuh tempo pada bulan (month YYYY-MM, default bulan berjalan). Dengan dryRun=true hanya menghitung (pratinjau) tanpa memposting, dengan pemeriksaan yang sama. Baris yang tertahan (bulan sebelumnya belum diposting, tahun buku tertutup atau tidak ada, terkunci sampai akhir tahun) dilaporkan di skippedItems dengan alasannya dan tidak menggagalkan yang lain. Selalu panggil dryRun dulu.",
+      "desc": "Memposting penyusutan semua aset Aktif yang jatuh tempo pada bulan (month YYYY-MM, default bulan berjalan). Dengan dryRun=true hanya menghitung (pratinjau) tanpa memposting, dengan pemeriksaan yang sama. Baris yang tertahan (bulan sebelumnya belum diposting, tahun buku tertutup atau tidak ada, bulan sebelum cut-over saldo awal, terkunci sampai akhir tahun) dilaporkan di skippedItems dengan alasannya dan tidak menggagalkan yang lain. Selalu panggil dryRun dulu.",
       "risk": "critical",
       "roles": [
         "Admin",
@@ -18982,7 +18983,7 @@
       ],
       "errors": [
         "400: format month bukan YYYY-MM",
-        "skippedItems[].code: DEPRECIATION_NOT_NEXT, DEPRECIATION_PERIOD_CLOSED, PERIOD_LOCKED, DEPRECIATION_AMOUNT_INVALID, FIXED_ASSET_NOT_ACTIVE, STALE_STATUS, ACCOUNT_INACTIVE (status tetap 200)"
+        "skippedItems[].code: DEPRECIATION_NOT_NEXT, DEPRECIATION_PERIOD_CLOSED, DEPRECIATION_MAY_BE_IN_OPENING, PERIOD_LOCKED, DEPRECIATION_AMOUNT_INVALID, FIXED_ASSET_NOT_ACTIVE, STALE_STATUS, ACCOUNT_INACTIVE (status tetap 200)"
       ],
       "prerequisites": [
         "Tahun buku untuk periode penyusutan ada dan masih terbuka; posting mulai dari bulan tertinggal yang paling awal."

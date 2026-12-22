@@ -9,6 +9,8 @@
  *   the close; a month of a closed or missing year holds nothing back and is caught up against retained
  *   earnings, after a confirmation when the year is missing, and can be un-posted out of order; a lock up
  *   to the year end refuses the months of that year only, while the year is open.
+ * - A month before the stored cut-over date may be in the opening balance: not posted the ordinary way,
+ *   holds nothing back (not even the close), and arrears need a confirmation, whether its year is open or closed.
  * - Rows a bulk run holds back are reported and the rest is posted; the dry run says the same.
  *
  * Rollback transactions, except the parallel tests, which commit a fiscal year and delete it again.
@@ -35,6 +37,7 @@ vi.mock('../../lib/prisma', () => {
 });
 
 import fixedAssetsRouter from '../../routes/fixedAssets';
+import { storedBody } from '../../middleware/idempotency';
 import fiscalYearsRouter from '../../routes/fiscalYears';
 import { createFixedAssetInTx } from '../../services/assets/fixedAssetCreate';
 import {
@@ -52,7 +55,7 @@ import { PERIOD_LOCKED } from '../../utils/periodGuard';
 import { createFiscalYear } from '../helpers/periodFixture';
 import { createCapUser } from '../helpers/rbacFixture';
 import { createRegisterWorld, mapRegisterRole, registerAsset, type RegisterWorld } from '../helpers/registerFixture';
-import { assertReportsAgree, leaf } from '../helpers/reportFixture';
+import { assertReportsAgree, leaf, setCutoverDay } from '../helpers/reportFixture';
 
 const hasDb = !!process.env.DATABASE_URL;
 const d = hasDb ? describe : describe.skip;
@@ -268,6 +271,46 @@ d('month rule', () => {
     });
   });
 
+  it('open year before the stored cut-over: its months are refused, hold neither January nor the close back, and are caught up only when confirmed', async () => {
+    await inWorld(`${NEXT}-03-10`, async (tx, w) => {
+      const id = await oldAsset(tx, w, `${Y}-10-15`, 4); // Nov 2436 .. Feb 2437
+      const e = await schedule(tx, id);
+      const [nov, dec, jan] = [`${Y}-11`, `${Y}-12`, `${NEXT}-01`];
+      expect((await postOne(w, id, e[jan])).body.code).toBe(DEPRECIATION_NOT_NEXT); // no cut-over that late yet
+      expect(await unpostedAtClose(w, w.fy.id)).toBe(2);
+      await setCutoverDay(tx, `${NEXT}-01-01`);
+
+      const refused = await postOne(w, id, e[dec]);
+      expect(refused).toMatchObject({ status: 400, body: { code: DEPRECIATION_MAY_BE_IN_OPENING } });
+      expect(refused.body.error).toContain(`Bulan ${dec} sebelum tanggal cut-over saldo awal (${NEXT}-01-01)`);
+      expect((await bulk(w, dec)).body).toMatchObject({ posted: 0, skipped: 1, skippedItems: [{ code: DEPRECIATION_MAY_BE_IN_OPENING }] });
+      expect((await bulk(w, jan)).body).toMatchObject({ posted: 1, skipped: 0, items: [{ journalDate: `${NEXT}-01-01` }] });
+      expect(await gl(tx, w.registers.accumulated.id, `${NEXT}-12-31`)).toBe(-1.2 * JT);
+      expect(await unpostedAtClose(w, w.fy.id)).toBe(0);
+      expect(await unpostedAtClose(w, w.next.id)).toBe(1); // February
+
+      // Never charged after all: confirmed, it is booked in its own open year and un-posted in any order.
+      const arrears = (month: string, over: Record<string, unknown> = {}) =>
+        call(w, '/:id/depreciation/arrears', { entryIds: [e[month]], reason: 'Belum ada di saldo awal', ...over }, id);
+      expect(await arrears(nov)).toMatchObject({ status: 409, body: { code: DEPRECIATION_MAY_BE_IN_OPENING } });
+      expect((await arrears(`${NEXT}-02`, { confirmNotInOpening: true })).body.code).toBe(DEPRECIATION_NOT_ARREARS);
+      expect((await arrears(nov, { confirmNotInOpening: true })).body).toMatchObject({ posted: 1, items: [{ journalDate: `${nov}-01` }] });
+      expect(await gl(tx, w.registers.accumulated.id, `${Y}-12-31`)).toBe(-1.2 * JT);
+      const undone = await callRoute(fixedAssetsRouter, 'post', '/:id/depreciation/:entryId/cancel', {
+        params: { id, entryId: e[nov] }, body: { reason: 'Ternyata ada di saldo awal' }, ...w.actor,
+      });
+      expect(undone.status, JSON.stringify(undone.body)).toBe(200);
+
+      // The same month in a closed year: skipped as closed, and arrears still ask first.
+      await tx.fiscalYear.update({ where: { id: w.fy.id }, data: { isClosed: true, closedAt: new Date() } });
+      expect((await postOne(w, id, e[dec])).body.code).toBe(DEPRECIATION_PERIOD_CLOSED);
+      expect(await arrears(dec)).toMatchObject({ status: 409, body: { code: DEPRECIATION_MAY_BE_IN_OPENING } });
+      expect((await arrears(dec, { confirmNotInOpening: true })).body).toMatchObject({ posted: 1, items: [{ journalDate: `${NEXT}-01-01` }] });
+      expect(await gl(tx, w.registers.accumulated.id, `${NEXT}-12-31`)).toBe(-2.4 * JT);
+      await assertReportsAgree(tx, { day: `${NEXT}-12-31`, fyStart: `${NEXT}-01-01` });
+    });
+  });
+
   it('arrears are un-posted while later months stay posted, also after their year is opened again; ordinary months keep the order', async () => {
     await inWorld(`${NEXT}-03-10`, async (tx, w) => {
       const id = await oldAsset(tx, w, `${Y}-10-15`, 4); // Nov 2436 .. Feb 2437
@@ -367,6 +410,11 @@ d('refusals and numbers', () => {
       const seconds = (performance.now() - started) / 1000;
       expect(run.body).toMatchObject({ posted: 300, skipped: 0, totalAmount: 300 * JT });
       expect(new Set(run.body.jeNumbers).size).toBe(300);
+      // A replay of this run (same Idempotency-Key) loses the rows, not what was posted.
+      const replay = storedBody(run.body);
+      expect(replay).toMatchObject({ posted: 300, totalAmount: 300 * JT, skipped: 0, message: run.body.message, truncated: true });
+      expect(replay).toHaveProperty('jeNumbers', run.body.jeNumbers);
+      expect(replay).not.toHaveProperty('items');
       expect(seconds).toBeLessThan(30);
       expect(await gl(tx, w.registers.accumulated.id, `${Y}-12-31`)).toBe(-300 * JT);
       await assertReportsAgree(tx, { day: w.fy.endDay, fyStart: w.fy.startDay });

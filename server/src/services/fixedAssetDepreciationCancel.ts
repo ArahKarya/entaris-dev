@@ -16,6 +16,7 @@ import { BusinessError } from '../utils/errors';
 import { voidJournalInTx } from '../utils/journalCancel';
 import { businessDay, fiscalYearOn } from '../utils/periodGuard';
 import { STALE_STATUS, type CancelTrail } from '../utils/cancelClaim';
+import { storedCutoverDay } from './ledger/openingBalance';
 
 type Tx = Prisma.TransactionClient;
 
@@ -87,10 +88,14 @@ export async function cancelDepreciationEntryInTx(
   const journal = entry.journalEntryId
     ? await tx.journalEntry.findUnique({ where: { id: entry.journalEntryId }, include: { items: true } })
     : null;
-  // Only arrears are journalled in another fiscal year than their month's, which was closed or missing.
-  // Compared with the journal, so they stay arrears after that year is opened again.
-  const ownYear = await fiscalYearOn(tx, startOfBusinessDay(businessDay(entry.periodDate)));
-  const isArrears = journal !== null && journal.fiscalYearId !== ownYear?.id;
+  // Arrears are journalled in another fiscal year than their month's, which was closed or missing
+  // (compared with the journal, so they stay arrears after that year is opened again), or belong to a
+  // month before the stored cut-over date, which never counts in the order.
+  const originDay = businessDay(entry.periodDate);
+  const ownYear = await fiscalYearOn(tx, startOfBusinessDay(originDay));
+  const cutoverDay = await storedCutoverDay(tx);
+  const isArrears = journal !== null
+    && (journal.fiscalYearId !== ownYear?.id || (cutoverDay !== null && originDay < cutoverDay));
 
   const later = isArrears ? null : await tx.depreciationEntry.findFirst({
     where: { fixedAssetId: asset.id, isPosted: true, seq: { gt: entry.seq } },

@@ -9,6 +9,8 @@
 //     the year end             year cannot be closed before the month is posted
 //   closed or missing year     not posted (DEPRECIATION_PERIOD_CLOSED); postDepreciationArrearsInTx can
 //                              catch it up
+//   open year, before the      not posted (DEPRECIATION_MAY_BE_IN_OPENING): the opening balance normally
+//     stored cut-over date     holds it already. The arrears can book it after a confirmation
 // A month that cannot be posted never holds a later one back.
 //
 // Lock order (§2.2, shared with fixedAssetDepreciationCancel.ts): fixed_assets rows by id, fiscal
@@ -25,6 +27,7 @@ import { lockAccounts } from '../coa/accountStructure';
 import { DEPRECIATION_ENTRY_NOT_FOUND, FIXED_ASSET_NOT_ACTIVE } from '../fixedAssetDepreciationCancel';
 import { DOCUMENT_RULE, findAccountProblems } from '../ledger/accountGuard';
 import { sourceKeys } from '../ledger/journalSource';
+import { storedCutoverDay } from '../ledger/openingBalance';
 import { movedNarration, postingDayFor, type PostingDay } from '../ledger/postingDay';
 import { postJournal } from '../ledger/postJournal';
 import { mappedAccount } from '../systemAccounts';
@@ -37,11 +40,12 @@ export const DEPRECIATION_NOT_NEXT = 'DEPRECIATION_NOT_NEXT';
 export const DEPRECIATION_PERIOD_CLOSED = 'DEPRECIATION_PERIOD_CLOSED';
 /** Error code: the row is 0 or negative (an old schedule), so there is nothing to journal. */
 export const DEPRECIATION_AMOUNT_INVALID = 'DEPRECIATION_AMOUNT_INVALID';
-/** Error code: arrears asked for a month whose fiscal year is open; post it the ordinary way. */
+/** Error code: arrears asked for a month that can be posted the ordinary way: open year, not before the cut-over. */
 export const DEPRECIATION_NOT_ARREARS = 'DEPRECIATION_NOT_ARREARS';
 /**
- * Error code (409): arrears asked for a month without a fiscal year. Such a month normally lies before
- * the cut-over, where its depreciation is part of the opening balance; the caller has to confirm it is not.
+ * Error code: the month lies before the stored cut-over date, where its depreciation is normally part of
+ * the opening balance. It is not posted the ordinary way, and arrears (409) need the caller to confirm it
+ * is not in there. Arrears ask the same for a month without a fiscal year, whatever the cut-over date.
  */
 export const DEPRECIATION_MAY_BE_IN_OPENING = 'DEPRECIATION_MAY_BE_IN_OPENING';
 
@@ -128,7 +132,12 @@ const notActiveRefusal = (): Refusal => ({
   message: 'Aset ini tidak aktif lagi, jadi penyusutannya tidak bisa diposting.',
 });
 
-async function rulingFor(tx: Tx, originDay: string, now: Date): Promise<MonthRuling> {
+const beforeCutoverRefusal = (originDay: string, cutoverDay: string): Refusal => ({
+  code: DEPRECIATION_MAY_BE_IN_OPENING,
+  message: `Bulan ${originDay.slice(0, 7)} sebelum tanggal cut-over saldo awal (${cutoverDay}), jadi penyusutannya biasanya sudah termasuk akumulasi di saldo awal dan tidak diposting seperti biasa. Bulan sejak cut-over tetap bisa diposting. Periksa saldo awal akun akumulasi; bila bulan itu memang belum pernah dibebankan, pemegang hak journal.control bisa menyusulkannya dengan konfirmasi.`,
+});
+
+async function rulingFor(tx: Tx, originDay: string, cutoverDay: string | null, now: Date): Promise<MonthRuling> {
   const period = originDay.slice(0, 7);
   const year = await fiscalYearOn(tx, startOfBusinessDay(originDay));
   if (!year) {
@@ -143,6 +152,7 @@ async function rulingFor(tx: Tx, originDay: string, now: Date): Promise<MonthRul
       message: `Tahun buku ${year.name} sudah ditutup, jadi penyusutan ${period} dilewati. Bulan berikutnya tetap bisa diposting; pemegang hak journal.control bisa menyusulkannya ke Laba Ditahan.`,
     } };
   }
+  if (cutoverDay !== null && originDay < cutoverDay) return { kind: 'refused', refusal: beforeCutoverRefusal(originDay, cutoverDay) };
   const lockedToYearEnd: Refusal = {
     code: PERIOD_LOCKED,
     message: `Tahun buku ${year.name} masih terbuka tetapi sudah dikunci sampai akhir tahun, jadi penyusutan ${period} tidak bisa masuk tahun yang benar. Minta pemegang hak Kunci Periode memundurkan kunci.`,
@@ -159,10 +169,10 @@ async function rulingFor(tx: Tx, originDay: string, now: Date): Promise<MonthRul
 }
 
 /** rulingFor once per day: a bulk run asks for the same few months hundreds of times. */
-function rulings(tx: Tx, now: Date): (originDay: string) => Promise<MonthRuling> {
+function rulings(tx: Tx, cutoverDay: string | null, now: Date): (originDay: string) => Promise<MonthRuling> {
   const known = new Map<string, MonthRuling>();
   return async (originDay) => {
-    const ruling = known.get(originDay) ?? (await rulingFor(tx, originDay, now));
+    const ruling = known.get(originDay) ?? (await rulingFor(tx, originDay, cutoverDay, now));
     known.set(originDay, ruling);
     return ruling;
   };
@@ -215,7 +225,7 @@ export async function planDepreciation(
   const unpostedOf = groupBy(unposted, (e) => e.fixedAssetId);
   const requestedOf = groupBy(requested, (e) => e.fixedAssetId);
   const accountProblems = await findAccountProblems(tx, assets.flatMap((a) => [a.depreciationAccountId, a.accumulatedDepAccountId]), DOCUMENT_RULE);
-  const rule = rulings(tx, input.now);
+  const rule = rulings(tx, await storedCutoverDay(tx), input.now);
 
   const plan: DepreciationPlan = { planned: [], skipped: [] };
   for (const asset of assets) {
@@ -358,8 +368,9 @@ export interface DepreciationArrearsInput {
   /** Accept an asset disposed without a journal (the catch-up of old disposals). No API route sets it. */
   allowDisposed?: boolean;
   /**
-   * Months without a fiscal year were never charged in the opening balance. Without it they are refused
-   * (DEPRECIATION_MAY_BE_IN_OPENING): booking them again would double the accumulated depreciation.
+   * Months without a fiscal year or before the stored cut-over date were never charged in the opening
+   * balance. Without it they are refused (DEPRECIATION_MAY_BE_IN_OPENING): booking them again would
+   * double the accumulated depreciation.
    */
   confirmNotInOpening?: boolean;
   /** Appended to the narration. */
@@ -367,11 +378,12 @@ export interface DepreciationArrearsInput {
 }
 
 /**
- * Catches up months of a closed or missing fiscal year: one journal per row, dated the first day of the
- * open period. The rows become posted like any other, so the register needs no special case; the un-post
- * accepts them in any order. All or nothing: a row that is posted, whose year is open
- * (DEPRECIATION_NOT_ARREARS), or without a year and unconfirmed (DEPRECIATION_MAY_BE_IN_OPENING) refuses
- * the call. The route behind it requires journal.control.
+ * Catches up months of a closed or missing fiscal year, or from before the stored cut-over date: one
+ * journal per row, dated the first day of the open period (the month's own day when its year is open).
+ * The rows become posted like any other, so the register needs no special case; the un-post accepts
+ * them in any order. All or nothing: a row that is posted, that can be posted the ordinary way
+ * (DEPRECIATION_NOT_ARREARS), or that may be in the opening balance and is unconfirmed
+ * (DEPRECIATION_MAY_BE_IN_OPENING) refuses the call. The route behind it requires journal.control.
  */
 export async function postDepreciationArrearsInTx(tx: Tx, input: DepreciationArrearsInput): Promise<PostedDepreciation[]> {
   await lockAssets(tx, [input.assetId]);
@@ -383,6 +395,7 @@ export async function postDepreciationArrearsInTx(tx: Tx, input: DepreciationArr
   }
   const entries = await requestedEntries(tx, input.entryIds, asset.id);
   const debitAccountId = input.counter === 'EXPENSE' ? asset.depreciationAccountId : (await mappedAccount(tx, 'RETAINED_EARNINGS')).id;
+  const cutoverDay = await storedCutoverDay(tx);
 
   const rows: PlannedDepreciation[] = [];
   for (const entry of entries) {
@@ -393,11 +406,16 @@ export async function postDepreciationArrearsInTx(tx: Tx, input: DepreciationArr
     }
     const originDay = businessDay(entry.periodDate);
     const year = await fiscalYearOn(tx, startOfBusinessDay(originDay));
-    if (year && !year.isClosed) {
+    const beforeCutover = cutoverDay !== null && originDay < cutoverDay;
+    if (year && !year.isClosed && !beforeCutover) {
       throw new BusinessError(
         `Tahun buku ${year.name} masih terbuka, jadi penyusutan ${periodOf(entry)} diposting seperti biasa, bukan sebagai susulan.`,
         DEPRECIATION_NOT_ARREARS,
       );
+    }
+    if (beforeCutover && !input.confirmNotInOpening) {
+      const refusal = beforeCutoverRefusal(originDay, cutoverDay);
+      throw new BusinessError(refusal.message, refusal.code, 409);
     }
     if (!year && !input.confirmNotInOpening) {
       throw new BusinessError(
