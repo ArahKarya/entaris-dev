@@ -2046,6 +2046,8 @@ model RecurringTemplate {
   dayOfMonth   Int?      @map("day_of_month")
   /// Next due day: UTC midnight of the WIB business day.
   nextRunDate  DateTime  @map("next_run_date")
+  /// Last day a due day may fall on (inclusive); null = no end. Past it the template is switched off.
+  endDate      DateTime? @map("end_date") @db.Date
   lastRunDate  DateTime? @map("last_run_date")
   isActive     Boolean   @default(true) @map("is_active")
   templateData Json      @map("template_data")

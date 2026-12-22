@@ -16,15 +16,15 @@ beforeEach(() => {
 });
 
 describe('runDueRecurringTemplates', () => {
-  it('runs the due templates as the first active Admin through the one execution path and counts the outcomes', async () => {
+  it('runs the due templates as the first active Admin through the one execution path and counts journals, failures and skips', async () => {
     const now = new Date('2026-11-06T19:00:00.000Z');
     runDueTemplates.mockResolvedValue([
-      { templateId: 't-1', name: 'Sewa', outcome: 'posted' },
-      { templateId: 't-2', name: 'Rusak', outcome: 'failed', code: 'JOURNAL_UNBALANCED', error: 'x' },
-      { templateId: 't-3', name: 'Invoice', outcome: 'skipped' },
-      { templateId: 't-4', name: 'Listrik', outcome: 'posted' },
+      { templateId: 't-1', name: 'Sewa', outcome: 'posted', posted: 3 },
+      { templateId: 't-2', name: 'Rusak', outcome: 'failed', posted: 1, code: 'JOURNAL_UNBALANCED', error: 'x' },
+      { templateId: 't-3', name: 'Invoice', outcome: 'skipped', posted: 0 },
+      { templateId: 't-4', name: 'Listrik', outcome: 'posted', posted: 1 },
     ]);
-    expect(await runDueRecurringTemplates(now)).toEqual({ executed: 2, failed: 1, skipped: 1 });
+    expect(await runDueRecurringTemplates(now)).toEqual({ executed: 5, failed: 1, skipped: 1 });
     expect(runDueTemplates).toHaveBeenCalledWith('admin-1', now);
   });
 

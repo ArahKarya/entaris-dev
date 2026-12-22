@@ -162,6 +162,12 @@ export const DENY_RULES: DenyRule[] = [
     reason: 'Memicu massal eksekusi semua template berulang jatuh tempo (posting jurnal banyak sekaligus). Sudah dijalankan scheduler harian 02:00; gunakan rec_execute untuk satu template.',
   },
   {
+    id: 'recurring-catch-up',
+    category: 'destruktif-sistem',
+    exact: ['POST /api/recurring/:id/catch-up'],
+    reason: 'Konfirmasi susulan banyak jatuh tempo sekaligus (posting jurnal di atas batas otomatis). Keuangan harus meninjau daftar tanggalnya, jadi hanya lewat tombol Susulkan di halaman Transaksi Berulang.',
+  },
+  {
     id: 'settings-infra',
     category: 'infra',
     exact: ['GET /api/settings/runtime', 'GET /api/settings/check-update', 'POST /api/settings/company/onboarding'],

@@ -21,8 +21,10 @@ const db = vi.hoisted(() => {
 });
 vi.mock('../../lib/prisma', () => ({ prisma: db }));
 vi.mock('../../middleware/auth', () => ({ requireCap: () => (_q: any, _r: any, n: any) => n() }));
-const run = vi.hoisted(() => ({ runRecurringTemplate: vi.fn(), runDueTemplates: vi.fn(), lastPostedDueDay: vi.fn() }));
+const run = vi.hoisted(() => ({ runRecurringTemplate: vi.fn(), runOccurrence: vi.fn(), runDueTemplates: vi.fn(), lastPostedDueDay: vi.fn() }));
 vi.mock('../../services/recurringExecute', () => run);
+const catchUp = vi.hoisted(() => ({ previewCatchUp: vi.fn(), catchUpTemplate: vi.fn() }));
+vi.mock('../../services/recurringCatchUp', () => catchUp);
 
 import router from '../recurring';
 import { BusinessError } from '../../utils/errors';
@@ -55,7 +57,7 @@ const createBody = (templateData: unknown, extra: Record<string, unknown> = {}) 
 });
 
 const stored = (over: Record<string, unknown> = {}) => ({
-  id: TMPL, templateType: 'journal', frequency: 'monthly', dayOfMonth: 31, isActive: true, lastRunDate: null,
+  id: TMPL, templateType: 'journal', frequency: 'monthly', dayOfMonth: 31, isActive: true, lastRunDate: null, endDate: null,
   nextRunDate: new Date('2020-01-31T00:00:00.000Z'), templateData: journal(100, 100), ...over,
 });
 
@@ -125,6 +127,14 @@ describe('POST /api/recurring', () => {
 });
 
 describe('PUT /api/recurring/:id', () => {
+  it('clears the last error when the next due day moves, not when it is sent unchanged', async () => {
+    await call('PUT', `/api/recurring/${TMPL}`, { nextRunDate: '2099-01-31' });
+    await call('PUT', `/api/recurring/${TMPL}`, { nextRunDate: '2020-01-31' });
+    const [moved, same] = db._tx.recurringTemplate.update.mock.calls.map((c: any) => c[0].data);
+    expect(moved).toMatchObject({ lastError: null, lastErrorAt: null });
+    expect(same).not.toHaveProperty('lastError');
+  });
+
   it('lets a due template change its amounts without touching the date', async () => {
     const r = await call('PUT', `/api/recurring/${TMPL}`, { nextRunDate: '2020-01-31', templateData: journal(200, 200) });
     expect(r.status).toBe(200);
@@ -191,6 +201,28 @@ describe('PUT /api/recurring/:id', () => {
     expect(db._tx.recurringTemplate.update).not.toHaveBeenCalled();
   });
 
+  it('switching a template back on after its due day has passed needs a new date', async () => {
+    db._tx.recurringTemplate.findUnique.mockResolvedValue(stored({ isActive: false }));
+    for (const body of [{ isActive: true }, { isActive: true, nextRunDate: '2020-01-31' }]) {
+      const r = await call('PUT', `/api/recurring/${TMPL}`, body);
+      expect(r).toMatchObject({ status: 400, body: { code: 'RECURRING_DATE_PAST' } });
+    }
+    expect((await call('PUT', `/api/recurring/${TMPL}`, { isActive: true, nextRunDate: '2099-01-31' })).status).toBe(200);
+    db._tx.recurringTemplate.findUnique.mockResolvedValue(stored({ isActive: false, nextRunDate: new Date('2099-01-31T00:00:00.000Z') }));
+    expect((await call('PUT', `/api/recurring/${TMPL}`, { isActive: true })).status).toBe(200);
+  });
+
+  it('keeps, stores and clears the end date, and refuses one before the next due day', async () => {
+    db._tx.recurringTemplate.findUnique.mockResolvedValue(stored({ nextRunDate: new Date('2099-01-31T00:00:00.000Z') }));
+    await call('PUT', `/api/recurring/${TMPL}`, { endDate: '2099-01-31' });
+    await call('PUT', `/api/recurring/${TMPL}`, { endDate: null });
+    const data = db._tx.recurringTemplate.update.mock.calls.map((c: any) => c[0].data);
+    expect(data).toEqual([{ endDate: new Date('2099-01-31T00:00:00.000Z') }, { endDate: null }]);
+    expect((await call('PUT', `/api/recurring/${TMPL}`, { endDate: '2099-01-30' })).body.code).toBe('RECURRING_END_BEFORE_NEXT');
+    expect((await call('PUT', `/api/recurring/${TMPL}`, { endDate: '2099-02-30' })).body.code).toBe('RECURRING_DATE_INVALID');
+    expect((await call('POST', '/api/recurring', createBody(journal(5, 5), { endDate: '2099-01-30' }))).body.code).toBe('RECURRING_END_BEFORE_NEXT');
+  });
+
   it('deactivating does not re-validate', async () => {
     db._tx.recurringTemplate.findUnique.mockResolvedValue(stored({ templateData: journal(10, 9) }));
     const r = await call('PUT', `/api/recurring/${TMPL}`, { isActive: false });
@@ -243,19 +275,64 @@ describe('POST /api/recurring/:id/execute', () => {
   });
 });
 
+describe('POST /api/recurring/:id/execute { occurrenceDate }', () => {
+  it('posts the past due day asked for', async () => {
+    run.runOccurrence.mockResolvedValue({ outcome: 'posted', journal: { id: 'je-2' } });
+    const r = await call('POST', `/api/recurring/${TMPL}/execute`, { occurrenceDate: '2099-02-28' });
+    expect(r.body).toEqual({ success: true, result: { id: 'je-2' } });
+    expect(run.runOccurrence).toHaveBeenCalledWith(TMPL, '2099-02-28', { userId: 'u-1' });
+    expect(run.runRecurringTemplate).not.toHaveBeenCalled();
+  });
+
+  it('refuses a doubtful due day with 409 and passes the confirmation on', async () => {
+    const error = new BusinessError('x', 'RECURRING_OCCURRENCE_DOUBTFUL', 409);
+    run.runOccurrence.mockResolvedValue({ outcome: 'failed', code: error.code, message: 'x', error, dueDay: '2099-02-28' });
+    const r = await call('POST', `/api/recurring/${TMPL}/execute`, { occurrenceDate: '2099-02-28', confirmDoubtful: true });
+    expect(r).toMatchObject({ status: 409, body: { code: 'RECURRING_OCCURRENCE_DOUBTFUL' } });
+    expect(run.runOccurrence).toHaveBeenCalledWith(TMPL, '2099-02-28', { userId: 'u-1', confirmDoubtful: true });
+  });
+});
+
+describe('POST /api/recurring/:id/catch-up', () => {
+  const url = `/api/recurring/${TMPL}/catch-up`;
+
+  it('previews with dryRun and needs until for the real run', async () => {
+    catchUp.previewCatchUp.mockResolvedValue({ until: '2099-04-30', rows: [], total: 0, truncated: false });
+    expect((await call('POST', url, { dryRun: true })).body).toMatchObject({ dryRun: true, until: '2099-04-30' });
+    expect((await call('POST', url, {})).status).toBe(400);
+    expect(catchUp.catchUpTemplate).not.toHaveBeenCalled();
+  });
+
+  it('reports the posted due days and the failure that stopped the rest', async () => {
+    catchUp.catchUpTemplate.mockResolvedValue({
+      posted: [{ dueDay: '2099-02-28', posting: { day: '2099-03-01', moved: true }, journal: { id: 'je-1', entryNumber: 'JV-1' } }],
+      failed: { outcome: 'failed', dueDay: '2099-03-31', code: 'FISCAL_YEAR_MISSING', message: 'x', error: new Error('x') },
+      remaining: 2,
+    });
+    const r = await call('POST', url, { until: '2099-04-30' });
+    expect(r.status).toBe(200);
+    expect(r.body).toEqual({
+      success: false,
+      posted: [{ dueDay: '2099-02-28', postingDay: '2099-03-01', moved: true, id: 'je-1', entryNumber: 'JV-1' }],
+      failed: { dueDay: '2099-03-31', code: 'FISCAL_YEAR_MISSING', error: 'x' },
+      remaining: 2,
+    });
+  });
+});
+
 describe('POST /api/recurring/run-due', () => {
   it('reports each due template with its outcome and code', async () => {
     run.runDueTemplates.mockResolvedValue([
-      { templateId: 'a', name: 'Sewa', outcome: 'posted' },
-      { templateId: 'b', name: 'Rusak', outcome: 'failed', code: 'LINE_AMOUNT_PRECISION', error: 'tiga desimal' },
+      { templateId: 'a', name: 'Sewa', outcome: 'posted', posted: 3 },
+      { templateId: 'b', name: 'Rusak', outcome: 'failed', posted: 0, code: 'LINE_AMOUNT_PRECISION', error: 'tiga desimal' },
     ]);
     const r = await call('POST', '/api/recurring/run-due');
     expect(r.status).toBe(200);
     expect(r.body).toEqual({
       message: '1/2 template dijalankan.',
       results: [
-        { templateId: 'a', name: 'Sewa', success: true },
-        { templateId: 'b', name: 'Rusak', success: false, error: 'tiga desimal', code: 'LINE_AMOUNT_PRECISION' },
+        { templateId: 'a', name: 'Sewa', success: true, posted: 3 },
+        { templateId: 'b', name: 'Rusak', success: false, posted: 0, error: 'tiga desimal', code: 'LINE_AMOUNT_PRECISION' },
       ],
     });
     expect(run.runDueTemplates).toHaveBeenCalledWith('u-1');

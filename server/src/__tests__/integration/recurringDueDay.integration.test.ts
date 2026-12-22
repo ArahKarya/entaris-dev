@@ -3,8 +3,7 @@
  * - A monthly template starting 31 January, run by the daily 02:00 WIB job: twelve journals a year
  *   dated 31 Jan, 28 Feb, 31 Mar ... 31 Dec, one in each month's profit and loss; the evening before a
  *   due day posts nothing, 02:00 WIB on the due day posts that day (31 December stays in December).
- * - A late run posts the oldest due day on its own date, one due day per run, and the schedule moves on
- *   from the due day. A due day in a closed year fails with its code and keeps the schedule.
+ * (Late runs, locked and closed periods, end date: recurringCatchUp.integration.test.ts.)
  * - PUT nextRunDate is checked against the last due day with an active journal, not the day of the last
  *   run: the day of a late run is accepted, a posted due day is refused, a cancelled one is free again.
  * - Two runs of one template at once post one journal.
@@ -162,34 +161,6 @@ d('recurring journals by due day (E8-R6)', () => {
     });
   }, 120_000);
 
-  it('a late run posts one due day per run, each on its own date, oldest first', async () => {
-    await inRollback(async (tx) => {
-      const w = await world(tx);
-      const t = await template(tx, w);
-      // The server was down from January until 5 April.
-      for (const [i, today] of [`${Y}-04-05`, `${Y}-04-06`, `${Y}-04-07`].entries()) {
-        expect((await runDueTemplates(w.userId, cronAt(today))).map((r) => r.outcome)).toEqual(['posted']);
-        expect((await journals(tx, t.id)).map((j) => dayOf(j.date))).toEqual(MONTH_ENDS.slice(0, i + 1));
-      }
-      expect(await nextRun(tx, t.id)).toEqual(utc(`${Y}-04-30`));
-      expect(await runDueTemplates(w.userId, cronAt(`${Y}-04-08`))).toEqual([]);
-      await assertReportsAgree(tx, { day: `${Y}-03-31`, fyStart: w.fy.startDay });
-    });
-  });
-
-  it('a due day in a closed year fails with its code: nothing posts and the schedule stays', async () => {
-    await inRollback(async (tx) => {
-      const w = await world(tx);
-      const t = await template(tx, w, { nextRunDate: utc(`${Y}-12-31`) });
-      await tx.fiscalYear.update({ where: { id: w.fy.id }, data: { isClosed: true, closedAt: utc(`${Y + 1}-01-05`) } });
-
-      const [run] = await runDueTemplates(w.userId, cronAt(`${Y + 1}-01-10`));
-      expect(run).toMatchObject({ templateId: t.id, outcome: 'failed', code: 'PERIOD_CLOSED' });
-      expect(await journals(tx, t.id)).toHaveLength(0);
-      expect(await nextRun(tx, t.id)).toEqual(utc(`${Y}-12-31`));
-    });
-  });
-
   it('a new next date is refused up to the last posted due day, not up to the day of the last run', async () => {
     await inRollback(async (tx) => {
       const w = await world(tx);
@@ -197,9 +168,9 @@ d('recurring journals by due day (E8-R6)', () => {
       const setNext = (nextRunDate: string) =>
         callRoute(recurringRouter, 'put', '/:id', { userId: w.userId, params: { id: t.id }, body: { nextRunDate } });
 
-      // Failing since January; the 5 May run posts 5 January. February to April were booked by hand.
+      // Failing since January; the manual run of 5 May posts 5 January. February to April were booked by hand.
       const lateDay = `${Y}-05-05`;
-      expect((await runDueTemplates(w.userId, cronAt(lateDay))).map((r) => r.outcome)).toEqual(['posted']);
+      expect((await runRecurringTemplate(t.id, { userId: w.userId, now: cronAt(lateDay) })).outcome).toBe('posted');
       expect((await journals(tx, t.id)).map((j) => dayOf(j.date))).toEqual([`${Y}-01-05`]);
       const resumed = await setNext(lateDay);
       expect(resumed.status, JSON.stringify(resumed.body)).toBe(200);

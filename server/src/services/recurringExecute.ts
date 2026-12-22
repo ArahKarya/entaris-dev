@@ -1,44 +1,51 @@
 // Runs recurring templates (E2-R3, E7-R5, plan PR-4.5a). The one execution path: the manual run
-// (POST /recurring/:id/execute), the due run (POST /recurring/run-due) and the daily scheduler
-// (services/recurringRunner.ts) all come here, and a journal template posts through postJournal:
-// the one line validator, the fiscal year of the due day, TEMPLATE_RULE (no control or tax
-// account) and the party rule 'strict' (a template carries no party, owner decision #3).
+// (POST /recurring/:id/execute), the due run (POST /recurring/run-due), the confirmed catch-up
+// (services/recurringCatchUp.ts) and the daily scheduler (services/recurringRunner.ts) all come here,
+// and a journal template posts through postJournal: the one line validator, TEMPLATE_RULE (no control
+// or tax account) and the party rule 'strict' (a template carries no party, owner decision #3).
 // A run that fails posts nothing, keeps the schedule where it was, stores the reason on the
 // template (lastError) and notifies Admin and Accountant once per template per business day, so a
 // failing template is never a silent stop. The next successful run clears the reason.
 // Schedule (E8-R6, plan step 10 §2.6): the due day is the WIB business day of nextRunDate, due when it
-// is today or earlier. The journal is dated on the due day, whatever day the run happens, and the
-// schedule moves one period on from the due day (services/recurringSchedule.ts), so a late run neither
-// skips nor shifts a period. One due day per template per run: a template that is behind catches up
-// one due day at a time.
-// A due day is posted at most once: its sourceKey is held by one active journal (checked under the
-// template lock, and by the partial unique index journal_entries_recurring_source_key_key).
-// Cancelling that journal frees its due day again.
+// is today or earlier. The schedule moves one period on from the due day
+// (services/recurringSchedule.ts), so a late run neither skips nor shifts a period, and past the
+// template's end date it switches the template off.
+// Catch-up: every due day is its own transaction, oldest first, and the first failure stops the
+// template, so no later period is posted before an earlier one. The due run posts all waiting due days
+// up to a limit per frequency (catchUpLimit); more stop with RECURRING_BACKLOG until Finance confirms.
+// Date: the due day, or the first day of the open period when the due day is locked or closed
+// (services/ledger/postingDay.ts); the narration then names the due day and Finance is notified.
+// A due day is posted at most once: its sourceKey, always on the due day, is held by one active journal
+// (checked under the template lock, and by the partial unique index
+// journal_entries_recurring_source_key_key). Cancelling that journal frees its due day again
+// (runOccurrence posts it once the schedule has moved on).
 
 import { JournalSourceType, type Prisma, type RecurringTemplate } from '@prisma/client';
 import { prisma } from '../lib/prisma';
-import { logger } from '../lib/logger';
 import { BusinessError } from '../utils/errors';
-import { businessDayOf, businessDayRange, businessToday } from '../utils/businessDate';
+import { addDays, businessDayOf, businessDayRange, businessToday } from '../utils/businessDate';
 import { JournalTemplateDataSchema } from '../utils/schemas';
-import { RECURRING_TYPE_MISMATCH, RECURRING_TYPE_UNSUPPORTED } from '../utils/recurringRules';
+import {
+  RECURRING_BACKLOG, RECURRING_OCCURRENCE_DOUBTFUL, RECURRING_OCCURRENCE_INVALID, RECURRING_TYPE_MISMATCH, RECURRING_TYPE_UNSUPPORTED,
+} from '../utils/recurringRules';
 import { TEMPLATE_RULE } from './ledger/accountGuard';
-import { recurringKeyPrefix, sourceKeys } from './ledger/journalSource';
+import { recurringKeyPrefix, recurringNarrations, sourceKeys } from './ledger/journalSource';
 import { postJournal, type PostedJournal } from './ledger/postJournal';
-import { notifyUsers } from './notificationService';
-import { nextOccurrence } from './recurringSchedule';
+import { movedNarration, postingDayFor, type PostingDay } from './ledger/postingDay';
+import { notifyMovedJournals, recordTemplateFailure, type PostedDueDay } from './recurringNotices';
+import { catchUpLimit, dueDaysThrough, isOccurrence, nextOccurrence, onePeriodBefore, scheduleOf, type DueSchedule } from './recurringSchedule';
 
 type Tx = Prisma.TransactionClient;
 
-/** Notification type of a failed template run (client label: shell notifications.types). */
-export const RECURRING_FAILED_NOTIFICATION = 'recurring_failed';
-
 const FALLBACK_ERROR = 'Gagal mengeksekusi template.';
+
+const utcMidnight = (day: string): Date => new Date(`${day}T00:00:00.000Z`);
 
 export interface ExecuteTemplateOptions {
   userId: string;
-  /** The due day being posted (YYYY-MM-DD): the journal's date and the day in its sourceKey. */
+  /** The due day being posted (YYYY-MM-DD): the day in the sourceKey, and the journal's date while its period is open. */
   dueDay: string;
+  now: Date;
 }
 
 /**
@@ -50,7 +57,7 @@ export async function executeJournalTemplateInTx(
   tx: Tx,
   template: Pick<RecurringTemplate, 'id' | 'templateType' | 'templateData'>,
   opts: ExecuteTemplateOptions,
-): Promise<PostedJournal> {
+): Promise<{ journal: PostedJournal['journal']; posting: PostingDay }> {
   if (template.templateType !== 'journal') {
     throw new BusinessError(`Eksekusi otomatis untuk tipe ${template.templateType} belum didukung. Gunakan tipe journal.`, RECURRING_TYPE_UNSUPPORTED);
   }
@@ -59,15 +66,17 @@ export async function executeJournalTemplateInTx(
     throw new BusinessError(`Data template tidak sesuai dengan tipe ${template.templateType}: ${parsed.error.issues[0].message}`, RECURRING_TYPE_MISMATCH);
   }
   const data = parsed.data;
-  return postJournal(tx, {
-    date: new Date(`${opts.dueDay}T00:00:00.000Z`),
-    narration: data.narration,
+  const posting = await postingDayFor(tx, opts.dueDay, { now: opts.now });
+  const narration = movedNarration(data.narration, posting);
+  const { journal } = await postJournal(tx, {
+    date: utcMidnight(posting.day),
+    narration,
     lines: data.items.map((item) => ({
       accountId: item.accountId,
       debit: item.debit,
       credit: item.credit,
       partyId: item.partyId ?? null,
-      description: item.description || data.narration,
+      description: item.description || narration,
     })),
     sourceType: 'RECURRING',
     sourceKey: sourceKeys.recurring(template.id, opts.dueDay),
@@ -76,6 +85,7 @@ export async function executeJournalTemplateInTx(
     partyRule: 'strict',
     partyEffect: 'none',
   });
+  return { journal, posting };
 }
 
 /**
@@ -92,67 +102,116 @@ export async function lastPostedDueDay(tx: Tx, templateId: string): Promise<stri
   return last?.sourceKey?.slice(prefix.length) ?? null;
 }
 
+/** Active RECURRING journals of the template keyed from `fromDay` on (up to `beforeDay`, not included). */
+const keyedJournals = (templateId: string, fromDay: string, beforeDay?: string): Prisma.JournalEntryWhereInput => ({
+  sourceType: JournalSourceType.RECURRING,
+  status: { not: 'Cancelled' },
+  sourceKey: {
+    startsWith: recurringKeyPrefix(templateId),
+    gte: sourceKeys.recurring(templateId, fromDay),
+    ...(beforeDay !== undefined && { lt: sourceKeys.recurring(templateId, beforeDay) }),
+  },
+});
+
+/** Due days up to `until` that have no active journal yet, oldest first. */
+export async function pendingDueDays(tx: Tx, templateId: string, schedule: DueSchedule, until: string): Promise<string[]> {
+  const days = dueDaysThrough(schedule, until);
+  if (days.length === 0) return [];
+  const rows = await tx.journalEntry.findMany({ where: keyedJournals(templateId, days[0]), select: { sourceKey: true } });
+  const posted = new Set(rows.map((r) => r.sourceKey));
+  return days.filter((day) => !posted.has(sourceKeys.recurring(templateId, day)));
+}
+
 export type TemplateRun =
-  | { outcome: 'posted'; journal: PostedJournal['journal'] }
-  /** A manual run whose due day already has an active journal of this template: nothing posted. */
+  | ({ outcome: 'posted' } & PostedDueDay)
+  /** The due day already has an active journal of this template: nothing posted. The due run steps over it. */
   | { outcome: 'already_ran'; journal: PostedJournal['journal']; dueDay: string }
-  | { outcome: 'failed'; code: string | null; message: string; error: unknown }
+  | { outcome: 'failed'; code: string | null; message: string; error: unknown; dueDay: string | null }
   /** Nothing posted or recorded; `dueDay` is the template's next due day. */
   | { outcome: 'not_due'; dueDay: string }
+  /** Nothing posted or recorded: the next due day is after the template's end date. */
+  | { outcome: 'ended'; endDay: string }
   | { outcome: 'not_found' };
 
 export interface RunTemplateOptions {
   userId: string;
   now?: Date;
-  /** Due run: post only while the template is still active once its row is locked. */
-  onlyIfDue?: boolean;
+}
+
+interface RunOnceOptions {
+  userId: string;
+  now: Date;
+  /**
+   * Due run: only while the template is still active once its row is locked, stepping over due days
+   * that already have a journal. Without `confirmedUntil` at most catchUpLimit due days may wait.
+   */
+  due?: { confirmedUntil?: string };
+}
+
+/** Locks the template row, so a manual run, the due run and a catch-up never post from the same stale row. */
+async function lockTemplate(tx: Tx, templateId: string): Promise<RecurringTemplate | null> {
+  await tx.$queryRaw`SELECT id FROM recurring_templates WHERE id = ${templateId} FOR UPDATE`;
+  return tx.recurringTemplate.findUnique({ where: { id: templateId } });
+}
+
+async function assertWithinCatchUpLimit(tx: Tx, templateId: string, schedule: DueSchedule, today: string): Promise<void> {
+  const pending = await pendingDueDays(tx, templateId, schedule, today);
+  const limit = catchUpLimit(schedule.frequency);
+  if (pending.length <= limit) return;
+  throw new BusinessError(
+    `${pending.length} jatuh tempo belum diposting (${pending[0]} s.d. ${pending[pending.length - 1]}), lebih dari batas susulan otomatis (${limit}). Tinjau lalu konfirmasi lewat Susulkan di halaman Transaksi Berulang.`,
+    RECURRING_BACKLOG,
+  );
 }
 
 /**
- * Runs the current due day of one template in its own transaction: the template row is locked first,
- * so a manual run and the due run never post from the same stale row, then the journal is posted on
- * the due day and the schedule moves one period on from it. A template that is not due yet posts
- * nothing (not_due), also on a manual run. A due day that already has an active journal posts
- * nothing: a manual run returns already_ran and moves nothing; the due run returns not_due and moves
- * the schedule one period on. A failure is recorded (recordTemplateFailure) and returned, never thrown.
+ * Posts the current due day of one template in its own transaction and moves the schedule one period
+ * on from it; past the end date the template is switched off. A failure is recorded
+ * (recordTemplateFailure) and returned, never thrown.
  */
-export async function runRecurringTemplate(templateId: string, opts: RunTemplateOptions): Promise<TemplateRun> {
-  const now = opts.now ?? new Date();
+async function runOnce(templateId: string, opts: RunOnceOptions): Promise<TemplateRun> {
+  const { userId, now, due } = opts;
+  const today = businessToday(now);
+  let current: string | null = null;
   try {
     return await prisma.$transaction(async (tx: Tx): Promise<TemplateRun> => {
-      await tx.$queryRaw`SELECT id FROM recurring_templates WHERE id = ${templateId} FOR UPDATE`;
-      const template = await tx.recurringTemplate.findUnique({ where: { id: templateId } });
+      const template = await lockTemplate(tx, templateId);
       if (!template) return { outcome: 'not_found' };
-      const dueDay = businessDayOf(template.nextRunDate);
-      if (opts.onlyIfDue && !template.isActive) return { outcome: 'not_due', dueDay };
+      const schedule = scheduleOf(template);
+      const { nextDay: dueDay, endDay } = schedule;
+      current = dueDay;
+      if (due && !template.isActive) return { outcome: 'not_due', dueDay };
       // A type without automatic execution fails on its type below, whatever its schedule.
-      if (dueDay > businessToday(now) && template.templateType === 'journal') return { outcome: 'not_due', dueDay };
+      if (template.templateType === 'journal') {
+        if (endDay !== null && dueDay > endDay) return { outcome: 'ended', endDay };
+        if (dueDay > (due?.confirmedUntil ?? today)) return { outcome: 'not_due', dueDay };
+      }
+      if (due && due.confirmedUntil === undefined) await assertWithinCatchUpLimit(tx, templateId, schedule, today);
 
-      const nextDay = nextOccurrence(template.frequency, dueDay, template.dayOfMonth);
-      const nextRunDate = new Date(`${nextDay}T00:00:00.000Z`);
+      const following = nextOccurrence(template.frequency, dueDay, template.dayOfMonth);
+      const advance = { nextRunDate: utcMidnight(following), ...(endDay !== null && following > endDay && { isActive: false }) };
       // Read under the template lock, so two runs of the same template cannot both miss it.
       const ran = await tx.journalEntry.findFirst({
-        where: { sourceKey: sourceKeys.recurring(template.id, dueDay), status: { not: 'Cancelled' } },
+        where: { sourceKey: sourceKeys.recurring(templateId, dueDay), status: { not: 'Cancelled' } },
         include: { items: true },
       });
-      if (ran && !opts.onlyIfDue) return { outcome: 'already_ran', journal: ran, dueDay };
       if (ran) {
-        // The schedule was edited back to a due day that is posted: step over it. No failure, no notice.
-        await tx.recurringTemplate.update({ where: { id: template.id }, data: { nextRunDate } });
-        return { outcome: 'not_due', dueDay: nextDay };
+        // A due run steps over it (the schedule was edited back to a posted due day); a manual run moves nothing.
+        if (due) await tx.recurringTemplate.update({ where: { id: templateId }, data: advance });
+        return { outcome: 'already_ran', journal: ran, dueDay };
       }
 
-      const { journal } = await executeJournalTemplateInTx(tx, template, { userId: opts.userId, dueDay });
+      const { journal, posting } = await executeJournalTemplateInTx(tx, template, { userId, dueDay, now });
       await tx.recurringTemplate.update({
-        where: { id: template.id },
-        data: { lastRunDate: now, nextRunDate, lastError: null, lastErrorAt: null },
+        where: { id: templateId },
+        data: { ...advance, lastRunDate: now, lastError: null, lastErrorAt: null },
       });
-      return { outcome: 'posted', journal };
+      return { outcome: 'posted', journal, posting, dueDay };
     }, { timeout: 15000 });
   } catch (error) {
     const failure = describeFailure(error);
     await recordTemplateFailure(templateId, failure.message, now, error);
-    return { outcome: 'failed', ...failure, error };
+    return { outcome: 'failed', ...failure, error, dueDay: current };
   }
 }
 
@@ -163,57 +222,152 @@ function describeFailure(error: unknown): { code: string | null; message: string
 }
 
 /**
- * Stores the reason on the template and notifies Admin and Accountant, at most once per template
- * per business day. Never throws: the run already failed, and its caller reports that.
+ * Manual run: the current due day of one template, whatever is waiting behind it. A template that is
+ * not due yet, has ended, or whose due day already has an active journal posts and moves nothing.
  */
-async function recordTemplateFailure(templateId: string, message: string, now: Date, error: unknown): Promise<void> {
-  if (error instanceof BusinessError) logger.warn({ templateId, code: error.code, message }, 'Recurring template not posted');
-  else logger.error({ err: error, templateId }, 'Recurring template execution failed');
+export async function runRecurringTemplate(templateId: string, opts: RunTemplateOptions): Promise<TemplateRun> {
+  const run = await runOnce(templateId, { userId: opts.userId, now: opts.now ?? new Date() });
+  if (run.outcome === 'posted') await notifyMovedJournals(templateId, [run]);
+  return run;
+}
+
+/**
+ * Active journals of the template for the days from `fromDay` up to `beforeDay` (not included): by key,
+ * or, for the oldest ones that have no key, by their date and the template's narration.
+ */
+const journalsBetween = (template: RecurringTemplate, fromDay: string, beforeDay: string): Prisma.JournalEntryWhereInput => ({
+  OR: [
+    keyedJournals(template.id, fromDay, beforeDay),
+    {
+      sourceType: JournalSourceType.RECURRING, status: { not: 'Cancelled' }, sourceKey: null,
+      narration: { in: [...recurringNarrations([template])] },
+      date: { gte: businessDayRange(fromDay).gte, lt: businessDayRange(beforeDay).gte },
+    },
+  ],
+});
+
+/** Throws RECURRING_OCCURRENCE_DOUBTFUL when an active journal is less than one period away from `day`. */
+async function assertNoNearbyJournal(tx: Tx, template: RecurringTemplate, day: string, following: string): Promise<void> {
+  const near = await tx.journalEntry.findFirst({
+    where: journalsBetween(template, addDays(onePeriodBefore(template.frequency, day), 1), following),
+    orderBy: { date: 'desc' },
+    select: { entryNumber: true, sourceKey: true, date: true },
+  });
+  if (!near) return;
+  const nearDay = near.sourceKey?.slice(recurringKeyPrefix(template.id).length) ?? businessDayOf(near.date);
+  throw new BusinessError(
+    `Jurnal ${near.entryNumber} (${nearDay}) berjarak kurang dari satu periode dari jatuh tempo ${day} dan mungkin sudah mencatat periode itu. Periksa jurnalnya; bila belum tercatat, jalankan lagi dengan konfirmasi (confirmDoubtful).`,
+    RECURRING_OCCURRENCE_DOUBTFUL,
+    409,
+  );
+}
+
+export interface RunOccurrenceOptions extends RunTemplateOptions {
+  /** The caller checked the journal RECURRING_OCCURRENCE_DOUBTFUL named: it does not cover this due day. */
+  confirmDoubtful?: boolean;
+}
+
+/**
+ * Posts one past due day again: its journal was cancelled, or the schedule once jumped over it (short
+ * months before E8-R6). The day must lie before the next due day and not before the template existed,
+ * and be either a due day of the schedule as it is now, or one that once had its own journal (posted
+ * under an earlier frequency or anchor day).
+ * Nothing posts when the day has an active journal. Journals from before E8-R6 are keyed by their run
+ * day, so for a day that never had its own journal one keyed later, before the next due day, counts too.
+ * Any other journal less than one period away (an early or late run, a re-anchored schedule) may or may
+ * not cover the day: RECURRING_OCCURRENCE_DOUBTFUL until the caller confirms.
+ * The schedule, isActive and lastError stay as they are; a failure is returned, not recorded, since the
+ * caller sees it.
+ */
+export async function runOccurrence(templateId: string, day: string, opts: RunOccurrenceOptions): Promise<TemplateRun> {
+  const now = opts.now ?? new Date();
+  let run: TemplateRun;
   try {
-    const template = await prisma.recurringTemplate.update({
-      where: { id: templateId },
-      data: { lastError: message, lastErrorAt: now },
-      select: { id: true, name: true },
-    });
-    const today = businessToday(now);
-    // Keyed on the run's business day in the metadata, not on createdAt, so the day is the run's own.
-    const already = await prisma.notification.count({
-      where: {
-        type: RECURRING_FAILED_NOTIFICATION,
-        AND: [{ metadata: { path: ['templateId'], equals: template.id } }, { metadata: { path: ['day'], equals: today } }],
-      },
-    });
-    if (already > 0) return;
-    const users = await prisma.user.findMany({
-      where: { isActive: true, role: { in: ['Admin', 'Accountant'] } },
-      select: { id: true },
-    });
-    await notifyUsers(prisma, {
-      userIds: users.map((u) => u.id),
-      type: RECURRING_FAILED_NOTIFICATION,
-      title: 'Transaksi Berulang Gagal',
-      message: `Template "${template.name}" tidak diposting: ${message} Jadwalnya tidak maju sampai template diperbaiki.`,
-      metadata: { templateId: template.id, day: today, link: '/recurring' },
-    });
-  } catch (err) {
-    // A template that no longer exists (or a failing write) leaves nothing to record.
-    logger.error({ err, templateId }, 'Recording a recurring template failure failed');
+    run = await prisma.$transaction(async (tx: Tx): Promise<TemplateRun> => {
+      const template = await lockTemplate(tx, templateId);
+      if (!template) return { outcome: 'not_found' };
+      const schedule = scheduleOf(template);
+      const hadJournal = await tx.journalEntry.count({
+        where: { sourceType: JournalSourceType.RECURRING, sourceKey: sourceKeys.recurring(templateId, day) },
+      }) > 0;
+      if (day >= schedule.nextDay || !(hadJournal || isOccurrence(schedule, day)) || (schedule.endDay !== null && day > schedule.endDay)
+        || day < await firstPossibleDay(tx, template)) {
+        throw new BusinessError(`${day} bukan jatuh tempo template ini yang sudah terlewati (jatuh tempo berikutnya ${schedule.nextDay}).`, RECURRING_OCCURRENCE_INVALID);
+      }
+      const following = nextOccurrence(schedule.frequency, day, schedule.anchorDay);
+      const ran = await tx.journalEntry.findFirst({
+        where: hadJournal ? keyedJournals(templateId, day, addDays(day, 1)) : journalsBetween(template, day, following),
+        include: { items: true },
+      });
+      if (ran) return { outcome: 'already_ran', journal: ran, dueDay: day };
+      if (!opts.confirmDoubtful) await assertNoNearbyJournal(tx, template, day, following);
+      const { journal, posting } = await executeJournalTemplateInTx(tx, template, { userId: opts.userId, dueDay: day, now });
+      await tx.recurringTemplate.update({ where: { id: templateId }, data: { lastRunDate: now } });
+      return { outcome: 'posted', journal, posting, dueDay: day };
+    }, { timeout: 15000 });
+  } catch (error) {
+    return { outcome: 'failed', ...describeFailure(error), error, dueDay: day };
   }
+  if (run.outcome === 'posted') await notifyMovedJournals(templateId, [run]);
+  return run;
+}
+
+/** No due day lies before the template was made, or before its first journal when that is earlier. */
+async function firstPossibleDay(tx: Tx, template: Pick<RecurringTemplate, 'id' | 'createdAt'>): Promise<string> {
+  const created = businessDayOf(template.createdAt);
+  const prefix = recurringKeyPrefix(template.id);
+  const first = await tx.journalEntry.findFirst({
+    where: { sourceType: JournalSourceType.RECURRING, sourceKey: { startsWith: prefix } },
+    orderBy: { sourceKey: 'asc' },
+    select: { sourceKey: true },
+  });
+  const firstKeyed = first?.sourceKey?.slice(prefix.length) ?? created;
+  return firstKeyed < created ? firstKeyed : created;
+}
+
+export interface DueDaysRun {
+  posted: PostedDueDay[];
+  /** The failure that stopped the template, or null. */
+  failed: Extract<TemplateRun, { outcome: 'failed' }> | null;
+}
+
+/**
+ * Posts the waiting due days of one active template, oldest first and each in its own transaction,
+ * until none is left, `max` are posted or one fails. `confirmedUntil`: Finance confirmed the due days
+ * up to that day, so the automatic limit does not apply. One notice covers all journals that moved.
+ */
+export async function runWaitingDueDays(
+  templateId: string,
+  opts: { userId: string; now: Date; confirmedUntil?: string; max?: number },
+): Promise<DueDaysRun> {
+  const posted: PostedDueDay[] = [];
+  let failed: DueDaysRun['failed'] = null;
+  while (failed === null && posted.length < (opts.max ?? Infinity)) {
+    const run = await runOnce(templateId, { userId: opts.userId, now: opts.now, due: { confirmedUntil: opts.confirmedUntil } });
+    if (run.outcome === 'posted') posted.push({ dueDay: run.dueDay, posting: run.posting, journal: run.journal });
+    else if (run.outcome === 'failed') failed = run;
+    else if (run.outcome !== 'already_ran') break; // nothing left, or switched off meanwhile
+  }
+  await notifyMovedJournals(templateId, posted);
+  return { posted, failed };
 }
 
 export interface DueRunResult {
   templateId: string;
   name: string;
+  /** 'failed' also when some due days posted before the one that failed; `posted` counts them. */
   outcome: 'posted' | 'failed' | 'skipped';
+  /** Journals posted by this run. */
+  posted: number;
   code?: string | null;
   error?: string;
 }
 
 /**
- * Runs every active template whose due day is the business day of `now` or earlier, one due day each
- * and each in its own transaction, so one failure does not stop the others. Only journal templates
- * run; other types are skipped (reported, not recorded as a failure, since they have no automatic
- * execution at all).
+ * Runs every active template whose due day is the business day of `now` or earlier, up to its
+ * automatic catch-up limit (runWaitingDueDays), so one failure does not stop the others. Only journal
+ * templates run; other types are skipped (reported, not recorded as a failure, since they have no
+ * automatic execution at all).
  */
 export async function runDueTemplates(userId: string, now: Date = new Date()): Promise<DueRunResult[]> {
   const due = await prisma.recurringTemplate.findMany({
@@ -228,15 +382,16 @@ export async function runDueTemplates(userId: string, now: Date = new Date()): P
       results.push({
         ...base,
         outcome: 'skipped',
+        posted: 0,
         code: RECURRING_TYPE_UNSUPPORTED,
         error: `Eksekusi otomatis untuk tipe ${template.templateType} belum didukung. Gunakan tipe journal.`,
       });
       continue;
     }
-    const run = await runRecurringTemplate(template.id, { userId, now, onlyIfDue: true });
-    if (run.outcome === 'posted') results.push({ ...base, outcome: 'posted' });
-    else if (run.outcome === 'failed') results.push({ ...base, outcome: 'failed', code: run.code, error: run.message });
-    // not_due / not_found: run or changed by someone else after the list was read.
+    const { posted, failed } = await runWaitingDueDays(template.id, { userId, now });
+    if (failed) results.push({ ...base, outcome: 'failed', posted: posted.length, code: failed.code, error: failed.message });
+    else if (posted.length > 0) results.push({ ...base, outcome: 'posted', posted: posted.length });
+    // Nothing posted: run or changed by someone else after the list was read.
   }
   return results;
 }
