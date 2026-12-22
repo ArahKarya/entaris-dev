@@ -7,6 +7,8 @@ import {
   ACCOUNT_PARENT_MISMATCH,
   ACCOUNT_PARENT_NOT_FOUND,
   ACCOUNT_PARENT_NOT_GROUP,
+  ACCOUNT_CASH_FLOW_MISMATCH,
+  ACCOUNT_REPORT_GROUP_MISMATCH,
   ACCOUNT_STRUCTURE_LOCKED,
   ACCOUNT_TYPE_MISMATCH,
   deriveRootType,
@@ -166,5 +168,36 @@ describe('planUpdate', () => {
   it('reports format, then structure, before deactivation problems', () => {
     const r = planUpdate(account({ balance: D(9) }), { accountNumber: '9.9', isActive: false }, facts({ hasLedger: true }), null);
     expect(r).toMatchObject({ code: ACCOUNT_NUMBER_FORMAT });
+  });
+});
+
+describe('report attributes (E2-R22)', () => {
+  it('creates with a fitting value or null, and refuses one of another root type', () => {
+    expect(planCreate({ accountNumber: '1.6.9', reportGroup: 'NON_CURRENT_ASSET', cashFlowCategory: 'INVESTING' }, null))
+      .toMatchObject({ ok: true, data: { reportGroup: 'NON_CURRENT_ASSET', cashFlowCategory: 'INVESTING' } });
+    expect(planCreate({ accountNumber: '4.9' }, null)).toMatchObject({ ok: true, data: { reportGroup: null, cashFlowCategory: null } });
+    expect(planCreate({ accountNumber: '4.9', reportGroup: 'COGS' }, null)).toMatchObject({ ok: false, code: ACCOUNT_REPORT_GROUP_MISMATCH });
+    expect(planCreate({ accountNumber: '2.9', cashFlowCategory: 'CASH' }, null)).toMatchObject({ ok: false, code: ACCOUNT_CASH_FLOW_MISMATCH });
+  });
+
+  it('updates only what changes and checks a sent value against the root type', () => {
+    const cur = account({ accountNumber: '6.30', rootType: 'EXPENSE', reportGroup: null, cashFlowCategory: null });
+    expect(planUpdate(cur, { reportGroup: 'FINANCE_COST' }, facts({ hasLedger: true }), null))
+      .toEqual({ ok: true, data: { reportGroup: 'FINANCE_COST' } });
+    expect(planUpdate({ ...cur, reportGroup: 'FINANCE_COST' }, { reportGroup: 'FINANCE_COST', cashFlowCategory: null }, facts(), null))
+      .toEqual({ ok: true, data: {} });
+    expect(planUpdate({ ...cur, reportGroup: 'FINANCE_COST' }, { reportGroup: null }, facts(), null))
+      .toEqual({ ok: true, data: { reportGroup: null } });
+    expect(planUpdate(cur, { reportGroup: 'REVENUE' }, facts(), null)).toMatchObject({ ok: false, code: ACCOUNT_REPORT_GROUP_MISMATCH });
+  });
+
+  it('re-checks the stored value when a prefix change re-types the account', () => {
+    const cur = account({ accountNumber: '6.19', rootType: 'EXPENSE', reportGroup: 'OPERATING_EXPENSE' });
+    expect(planUpdate(cur, { accountNumber: '7.19' }, facts(), null)).toMatchObject({ ok: false, code: ACCOUNT_REPORT_GROUP_MISMATCH });
+    expect(planUpdate(cur, { accountNumber: '7.19', reportGroup: 'OTHER_INCOME' }, facts(), null)).toEqual({
+      ok: true, data: { accountNumber: '7.19', rootType: 'REVENUE', accountType: 'REVENUE', reportGroup: 'OTHER_INCOME' },
+    });
+    // A rename keeps whatever is stored, unchecked.
+    expect(planUpdate(cur, { name: 'Beban lain' }, facts(), null).ok).toBe(true);
   });
 });

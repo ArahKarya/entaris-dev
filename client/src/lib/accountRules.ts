@@ -41,3 +41,22 @@ export function deriveRootType(accountNumber: string): RootType | null {
 export function prefixChanged(from: string, to: string): boolean {
   return numberPrefix(from) !== numberPrefix(to);
 }
+
+/**
+ * Report attributes (E2-R22): the report groups each root type may carry (mirrors
+ * REPORT_GROUPS_BY_ROOT_TYPE in server/src/services/coa/reportAttributes.ts; the same parity test).
+ */
+export const REPORT_GROUPS_BY_ROOT_TYPE: Readonly<Record<RootType, readonly string[]>> = {
+  ASSET: ['CURRENT_ASSET', 'NON_CURRENT_ASSET'],
+  LIABILITY: ['CURRENT_LIABILITY', 'NON_CURRENT_LIABILITY'],
+  EQUITY: ['EQUITY'],
+  REVENUE: ['REVENUE', 'OTHER_INCOME'],
+  EXPENSE: ['COGS', 'OPERATING_EXPENSE', 'OTHER_EXPENSE', 'FINANCE_COST', 'INCOME_TAX'],
+};
+
+export const CASH_FLOW_CATEGORIES = ['CASH', 'OPERATING', 'INVESTING', 'FINANCING', 'NON_CASH'] as const;
+
+/** Cash flow categories an account of the root type may carry: CASH only on an asset. */
+export function cashFlowCategoriesFor(rootType: string): readonly string[] {
+  return rootType === 'ASSET' ? CASH_FLOW_CATEGORIES : CASH_FLOW_CATEGORIES.filter((c) => c !== 'CASH');
+}

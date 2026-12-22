@@ -33,6 +33,10 @@ model Account {
   balance                       Decimal                        @default(0) @db.Decimal(15, 2)
   currency                      String                         @default("IDR")
   description                   String?
+  /// Report presentation (E2-R22): values listed in services/coa/reportAttributes.ts, CHECK in the
+  /// migration. NULL = inherit from the parent; resolveReportAttributes gives the effective value.
+  reportGroup                   String?                        @map("report_group")
+  cashFlowCategory              String?                        @map("cash_flow_category")
   parentId                      String?
   parent                        Account?                       @relation("AccountHierarchy", fields: [parentId], references: [id])
   children                      Account[]                      @relation("AccountHierarchy")

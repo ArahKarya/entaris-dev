@@ -19,6 +19,16 @@ const rupiahOnly = (message: string) =>
 const AccountTypeEnum = z.enum(['ASSET', 'LIABILITY', 'EQUITY', 'REVENUE', 'EXPENSE'], {
   message: "Tipe akun harus salah satu dari: ASSET, LIABILITY, EQUITY, REVENUE, EXPENSE",
 });
+// Report attributes (E2-R22): null = inherit from the parent; the fit with the root type is checked
+// in services/coa/accountRules.ts. The literal lists keep the AIRA catalog's static extraction
+// working; a unit test holds them equal to REPORT_GROUPS / CASH_FLOW_CATEGORIES (services/coa/reportAttributes.ts).
+export const ReportGroupEnum = z.enum([
+  'CURRENT_ASSET', 'NON_CURRENT_ASSET', 'CURRENT_LIABILITY', 'NON_CURRENT_LIABILITY', 'EQUITY', 'REVENUE',
+  'COGS', 'OPERATING_EXPENSE', 'OTHER_INCOME', 'OTHER_EXPENSE', 'FINANCE_COST', 'INCOME_TAX',
+], { message: 'Kelompok laporan tidak dikenal.' });
+export const CashFlowCategoryEnum = z.enum(['CASH', 'OPERATING', 'INVESTING', 'FINANCING', 'NON_CASH'], {
+  message: 'Kategori arus kas tidak dikenal.',
+});
 
 export const CreateAccountSchema = z.object({
   accountNumber: z.string().trim().min(1, 'Nomor akun wajib diisi.'),
@@ -28,6 +38,8 @@ export const CreateAccountSchema = z.object({
   parentId: z.string().nullable().optional(),
   isGroup: z.boolean().optional(),
   currency: rupiahOnly('Pembukuan hanya rupiah: mata uang akun harus IDR.').optional(),
+  reportGroup: ReportGroupEnum.nullable().optional(),
+  cashFlowCategory: CashFlowCategoryEnum.nullable().optional(),
 });
 
 // Root type, account type and parent are fixed by the number and the parent at creation and never
@@ -38,6 +50,8 @@ export const UpdateAccountSchema = z.object({
   isGroup: z.boolean().optional(),
   currency: rupiahOnly('Pembukuan hanya rupiah: mata uang akun harus IDR.').optional(),
   isActive: z.boolean().optional(),
+  reportGroup: ReportGroupEnum.nullable().optional(),
+  cashFlowCategory: CashFlowCategoryEnum.nullable().optional(),
 });
 
 // Cancel reason: optional on every cancel that keeps a trail (cancel_reason on the document or
