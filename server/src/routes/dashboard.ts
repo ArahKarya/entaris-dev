@@ -7,7 +7,11 @@ import { logger } from '../lib/logger';
 import fixedAssetsRouter from './dashboard/fixedAssets';
 import { requestLanguage } from '../middleware/responseLanguage';
 import { translateFields } from '../i18n/translateFields';
-import { businessToday, monthKeys, reportRange, sqlBusinessTs } from '../utils/businessDate';
+import { asOfBound, businessToday, reportRange, sqlBusinessTs } from '../utils/businessDate';
+import { handleRouteError } from '../utils/errors';
+import {
+  dashboardMetrics, expenseByAccount, financialRatios, profitByMonth, topCustomers, topVendors,
+} from '../services/reports/dashboardFinance';
 
 /** Chart month labels follow the UI language the client sends. */
 const monthLocale = (req: Pick<Request, 'get'>): string => (requestLanguage(req) === 'en' ? 'en-US' : 'id-ID');
@@ -47,149 +51,64 @@ function dashboardRange(
   return { gte: parsed.range.gte!, lt: parsed.range.lt!, startDay: parsed.startDay!, endDay: parsed.endDay! };
 }
 
-const aleBusinessTs = sqlBusinessTs(Prisma.sql`ale.date`);
-
 // Sub-router untuk widget Aset Tetap (single comprehensive endpoint).
 router.use('/fixed-assets', fixedAssetsRouter);
 
-// GET /api/dashboard/metrics
+// GET /api/dashboard/metrics — KPI balances at the end of the period (default current month) and
+// the period's net profit, from the ledger by system-account role (services/reports/dashboardFinance.ts).
 router.get('/metrics', async (req, res) => {
+  const range = dashboardRange(req, res, 0);
+  if (!range) return;
   try {
-    const cashAccounts = await systemAccounts.getAccounts('CASH');
-    // Fetch actual balances for cash accounts
-    const cashAccountRecords = await prisma.account.findMany({
-      where: { id: { in: cashAccounts.map((a) => a.id) }, isGroup: false, isActive: true },
-    });
-    const cashBalance = cashAccountRecords.reduce((sum, acc) => sum + Number(acc.balance), 0);
-
-    const [arMapping, inventoryValueResult, totalLiabilities, vendorDepositSum] = await Promise.all([
-      systemAccounts.getAccount('AR'),
-      prisma.account.aggregate({
-        where: { accountNumber: { startsWith: '1.4.' }, isGroup: false, isActive: true },
-        _sum: { balance: true },
-      }),
-      // Sum all LIABILITY account balances for total hutang
-      prisma.account.aggregate({
-        where: { rootType: 'LIABILITY' as any, isGroup: false, isActive: true },
-        _sum: { balance: true },
-      }),
-      // Vendor deposit = sum of per-party balances (source of truth, not GL account
-      // which can drift due to historical sign convention issues)
-      prisma.party.aggregate({
-        where: { isActive: true },
-        _sum: { depositBalance: true },
-      }),
-    ]);
-
-    const arAcc = await prisma.account.findUnique({ where: { id: arMapping.id }, select: { balance: true } });
-
-    const range = dashboardRange(req, res, 0);
-    if (!range) return;
-    const { gte: start, lt: endBefore } = range;
-
-    const [revEntries, expEntries] = await Promise.all([
-      prisma.accountingLedgerEntry.aggregate({
-        where: { date: { gte: start, lt: endBefore }, isCancelled: false, account: { rootType: 'REVENUE' as any } },
-        _sum: { credit: true, debit: true },
-      }),
-      prisma.accountingLedgerEntry.aggregate({
-        where: { date: { gte: start, lt: endBefore }, isCancelled: false, account: { rootType: 'EXPENSE' as any } },
-        _sum: { credit: true, debit: true },
-      }),
-    ]);
-
-    const netRevenue = Number(revEntries._sum?.credit || 0) - Number(revEntries._sum?.debit || 0);
-    const netExpense = Number(expEntries._sum?.debit || 0) - Number(expEntries._sum?.credit || 0);
-    const netProfit = netRevenue - netExpense;
-
+    const m = await dashboardMetrics(prisma, range);
     return res.json({
-      cashBalance,
-      accountsReceivable: Math.max(0, Number(arAcc?.balance || 0)),
-      accountsPayable: Math.max(0, Number(totalLiabilities._sum?.balance || 0)),
-      vendorDeposit: Math.max(0, Number(vendorDepositSum._sum?.depositBalance || 0)),
-      // Real saldo (boleh negatif) — kalau negatif berarti ada anomali di
-      // pencatatan stok dan harus muncul di dashboard supaya pemilik tahu,
-      // bukan disembunyikan jadi 0.
-      inventoryValue: Number(inventoryValueResult._sum?.balance || 0),
-      netProfit,
+      asOf: m.asOf,
+      cashBalance: m.cashBalance.toNumber(),
+      accountsReceivable: m.accountsReceivable.toNumber(),
+      accountsPayable: m.accountsPayable.toNumber(),
+      vendorDeposit: m.vendorDeposit.toNumber(),
+      inventoryValue: m.inventoryValue.toNumber(),
+      netProfit: m.netProfit.toNumber(),
     });
   } catch (error) {
-    logger.error({ error }, 'GET /dashboard/metrics error');
-    return res.status(500).json({ error: 'Gagal mengambil metrik dashboard.' });
+    return handleRouteError(res, error, 'GET /dashboard/metrics', 'Gagal mengambil metrik dashboard.');
   }
 });
 
-// GET /api/dashboard/charts — revenue vs expense (month-grouped, default 6 months)
+// GET /api/dashboard/charts — revenue vs expense per business month (default 6 months), signs kept
 router.get('/charts', async (req, res) => {
+  const range = dashboardRange(req, res, 5);
+  if (!range) return;
   try {
-    const range = dashboardRange(req, res, 5);
-    if (!range) return;
-
-    // Bucket by WIB business month; the offset is a bound parameter, hence GROUP BY 1.
-    const rows = await prisma.$queryRaw<Array<{ month: string; pendapatan: bigint; beban: bigint }>>`
-      SELECT
-        to_char(date_trunc('month', ${aleBusinessTs}), 'YYYY-MM') AS month,
-        COALESCE(SUM(CASE WHEN a."rootType" = 'REVENUE' THEN ale.credit - ale.debit ELSE 0 END), 0) AS pendapatan,
-        COALESCE(SUM(CASE WHEN a."rootType" = 'EXPENSE' THEN ale.debit - ale.credit ELSE 0 END), 0) AS beban
-      FROM accounting_ledger_entries ale
-      JOIN accounts a ON ale.account_id = a.id
-      WHERE ale.date >= ${range.gte}
-        AND ale.date < ${range.lt}
-        AND ale.is_cancelled = false
-        AND a."rootType" IN ('REVENUE', 'EXPENSE')
-      GROUP BY 1
-      ORDER BY 1 ASC
-    `;
-
     const locale = monthLocale(req);
-    const months = monthKeys(range.startDay, range.endDay).map((key) => ({ key, name: monthLabel(key, locale) }));
-
-    const rowMap = new Map(
-      rows.map((r) => [r.month, { pendapatan: Math.max(0, Number(r.pendapatan)), beban: Math.max(0, Number(r.beban)) }])
-    );
-
-    const chartData = months.map((m) => ({
-      name: m.name,
-      pendapatan: rowMap.get(m.key)?.pendapatan ?? 0,
-      beban: rowMap.get(m.key)?.beban ?? 0,
-    }));
-
-    return res.json(chartData);
+    const months = await profitByMonth(prisma, range);
+    return res.json(months.map((m) => ({
+      name: monthLabel(m.key, locale),
+      pendapatan: m.revenue.toNumber(),
+      beban: m.expense.toNumber(),
+    })));
   } catch (error) {
-    logger.error({ error }, 'GET /dashboard/charts error');
-    return res.status(500).json({ error: 'Gagal mengambil data chart.' });
+    return handleRouteError(res, error, 'GET /dashboard/charts', 'Gagal mengambil data chart.');
   }
 });
 
-// GET /api/dashboard/top-customers — top 5 customers by total sales
+// GET /api/dashboard/top-customers — top Customers by DPP less returns in the
+// period startDate/endDate (default current month), services/reports/dashboardFinance.ts
 router.get('/top-customers', async (req, res) => {
+  const range = dashboardRange(req, res, 0);
+  if (!range) return;
   try {
-    const results = await prisma.salesInvoice.groupBy({
-      by: ['partyId'],
-      where: { status: { notIn: ['Draft', 'Cancelled'] } },
-      _sum: { grandTotal: true },
-      orderBy: { _sum: { grandTotal: 'desc' } },
-      take: 5,
-    });
-
-    const partyIds = results.map((r) => r.partyId);
-    const parties = await prisma.party.findMany({
-      where: { id: { in: partyIds } },
-      select: { id: true, name: true },
-    });
-    const partyMap = new Map(parties.map((p) => [p.id, p.name]));
-
-    const data = results.map((r, i) => ({
-      rank: i + 1,
+    const rows = await topCustomers(prisma, range);
+    return res.json(rows.map((r) => ({
+      rank: r.rank,
       partyId: r.partyId,
-      partyName: partyMap.get(r.partyId) || 'Unknown',
-      total: Number(r._sum.grandTotal || 0),
-    }));
-
-    return res.json(data);
+      partyName: r.partyName,
+      total: r.total.toNumber(),
+      documents: r.documents.toNumber(),
+      returns: r.returns.toNumber(),
+    })));
   } catch (error) {
-    logger.error({ error }, 'GET /dashboard/top-customers error');
-    return res.status(500).json({ error: 'Gagal mengambil data customer teratas.' });
+    return handleRouteError(res, error, 'GET /dashboard/top-customers', 'Gagal mengambil data customer teratas.');
   }
 });
 
@@ -278,47 +197,16 @@ router.get('/upcoming-due', async (_req, res) => {
   }
 });
 
-// GET /api/dashboard/expense-breakdown — expenses by category for period (default current month)
+// GET /api/dashboard/expense-breakdown — expense per account for the period (default current month);
+// every account with a nonzero net, a net credit shown negative
 router.get('/expense-breakdown', async (req, res) => {
+  const range = dashboardRange(req, res, 0);
+  if (!range) return;
   try {
-    const range = dashboardRange(req, res, 0);
-    if (!range) return;
-
-    const entries = await prisma.accountingLedgerEntry.groupBy({
-      by: ['accountId'],
-      where: {
-        date: { gte: range.gte, lt: range.lt },
-        isCancelled: false,
-        account: { rootType: 'EXPENSE' as any },
-      },
-      _sum: { debit: true, credit: true },
-    });
-
-    const accountIds = entries.map((e) => e.accountId);
-    const accounts = await prisma.account.findMany({
-      where: { id: { in: accountIds } },
-      select: { id: true, name: true, accountNumber: true },
-    });
-    const accountMap = new Map(accounts.map((a) => [a.id, a]));
-
-    const data = entries
-      .map((e) => {
-        const acc = accountMap.get(e.accountId);
-        const amount = Number(e._sum.debit || 0) - Number(e._sum.credit || 0);
-        return {
-          accountId: e.accountId,
-          accountName: acc?.name || 'Unknown',
-          accountNumber: acc?.accountNumber || '',
-          amount: Math.max(0, amount),
-        };
-      })
-      .filter((d) => d.amount > 0)
-      .sort((a, b) => b.amount - a.amount);
-
-    return res.json(data);
+    const rows = await expenseByAccount(prisma, range);
+    return res.json(rows.map((r) => ({ ...r, amount: r.amount.toNumber() })));
   } catch (error) {
-    logger.error({ error }, 'GET /dashboard/expense-breakdown error');
-    return res.status(500).json({ error: 'Gagal mengambil data breakdown beban.' });
+    return handleRouteError(res, error, 'GET /dashboard/expense-breakdown', 'Gagal mengambil data breakdown beban.');
   }
 });
 
@@ -481,91 +369,45 @@ router.get('/cash-flow', async (req, res) => {
   }
 });
 
-// GET /api/dashboard/financial-ratios — key financial ratios
-router.get('/financial-ratios', async (_req, res) => {
+// GET /api/dashboard/financial-ratios — ratios at the end of business day `date` (default today)
+// from the balance sheet: current groups by report group, equity with the profit to date
+router.get('/financial-ratios', async (req, res) => {
+  const asOf = asOfBound(req.query.date);
+  if (!asOf.ok) return res.status(400).json({ error: asOf.error });
   try {
-    const [currentAssets, currentLiabilities, totalAssets, totalLiabilities, totalEquity] = await Promise.all([
-      prisma.account.aggregate({
-        where: { rootType: 'ASSET' as any, accountNumber: { startsWith: '1.' }, isGroup: false, isActive: true },
-        _sum: { balance: true },
-      }),
-      prisma.account.aggregate({
-        where: { rootType: 'LIABILITY' as any, accountNumber: { startsWith: '2.' }, isGroup: false, isActive: true },
-        _sum: { balance: true },
-      }),
-      prisma.account.aggregate({
-        where: { rootType: 'ASSET' as any, isGroup: false, isActive: true },
-        _sum: { balance: true },
-      }),
-      prisma.account.aggregate({
-        where: { rootType: 'LIABILITY' as any, isGroup: false, isActive: true },
-        _sum: { balance: true },
-      }),
-      prisma.account.aggregate({
-        where: { rootType: 'EQUITY' as any, isGroup: false, isActive: true },
-        _sum: { balance: true },
-      }),
-    ]);
-
-    const ca = Number(currentAssets._sum?.balance || 0);
-    const cl = Number(currentLiabilities._sum?.balance || 0);
-    const ta = Number(totalAssets._sum?.balance || 0);
-    const tl = Number(totalLiabilities._sum?.balance || 0);
-    const te = Number(totalEquity._sum?.balance || 0);
-
-    res.json({
-      currentRatio: cl > 0 ? +(ca / cl).toFixed(2) : 0,
-      debtToEquity: te > 0 ? +(tl / te).toFixed(2) : 0,
-      debtToAsset: ta > 0 ? +(tl / ta).toFixed(2) : 0,
-      totalAssets: ta,
-      totalLiabilities: tl,
-      totalEquity: te,
+    const r = await financialRatios(prisma, asOf.day);
+    return res.json({
+      asOf: r.asOf,
+      currentRatio: r.currentRatio.toNumber(),
+      debtToEquity: r.debtToEquity.toNumber(),
+      debtToAsset: r.debtToAsset.toNumber(),
+      currentAssets: r.currentAssets.toNumber(),
+      currentLiabilities: r.currentLiabilities.toNumber(),
+      totalAssets: r.totalAssets.toNumber(),
+      totalLiabilities: r.totalLiabilities.toNumber(),
+      totalEquity: r.totalEquity.toNumber(),
+      unclassifiedAccounts: r.unclassifiedAccounts,
     });
   } catch (error) {
-    logger.error({ error }, 'GET /dashboard/financial-ratios error');
-    res.status(500).json({ error: 'Gagal menghitung rasio keuangan.' });
+    return handleRouteError(res, error, 'GET /dashboard/financial-ratios', 'Gagal menghitung rasio keuangan.');
   }
 });
 
-// GET /api/dashboard/monthly-profit — monthly profit trend (default 12 months, customizable via startDate/endDate)
+// GET /api/dashboard/monthly-profit — monthly profit trend (default 12 months, startDate/endDate), signs kept
 router.get('/monthly-profit', async (req, res) => {
+  const range = dashboardRange(req, res, 11);
+  if (!range) return;
   try {
-    const range = dashboardRange(req, res, 11);
-    if (!range) return;
-
-    const rows = await prisma.$queryRaw<Array<{ month: string; revenue: number; expense: number }>>`
-      SELECT
-        to_char(date_trunc('month', ${aleBusinessTs}), 'YYYY-MM') AS month,
-        COALESCE(SUM(CASE WHEN a."rootType" = 'REVENUE' THEN ale.credit - ale.debit ELSE 0 END), 0) AS revenue,
-        COALESCE(SUM(CASE WHEN a."rootType" = 'EXPENSE' THEN ale.debit - ale.credit ELSE 0 END), 0) AS expense
-      FROM accounting_ledger_entries ale
-      JOIN accounts a ON ale.account_id = a.id
-      WHERE ale.date >= ${range.gte}
-        AND ale.date < ${range.lt}
-        AND ale.is_cancelled = false
-        AND a."rootType" IN ('REVENUE', 'EXPENSE')
-      GROUP BY 1
-      ORDER BY 1 ASC
-    `;
-
     const locale = monthLocale(req);
-    const months = monthKeys(range.startDay, range.endDay).map((key) => ({ key, name: monthLabel(key, locale) }));
-
-    const rowMap = new Map(
-      rows.map((r) => [r.month, { revenue: Math.max(0, Number(r.revenue)), expense: Math.max(0, Number(r.expense)) }])
-    );
-
-    const data = months.map((m) => {
-      const vals = rowMap.get(m.key);
-      const revenue = vals?.revenue ?? 0;
-      const expense = vals?.expense ?? 0;
-      return { name: m.name, revenue, expense, profit: revenue - expense };
-    });
-
-    res.json(data);
+    const months = await profitByMonth(prisma, range);
+    return res.json(months.map((m) => ({
+      name: monthLabel(m.key, locale),
+      revenue: m.revenue.toNumber(),
+      expense: m.expense.toNumber(),
+      profit: m.revenue.sub(m.expense).toNumber(),
+    })));
   } catch (error) {
-    logger.error({ error }, 'GET /dashboard/monthly-profit error');
-    res.status(500).json({ error: 'Gagal mengambil data profit bulanan.' });
+    return handleRouteError(res, error, 'GET /dashboard/monthly-profit', 'Gagal mengambil data profit bulanan.');
   }
 });
 
@@ -653,35 +495,23 @@ router.get('/cash-position', async (_req, res) => {
   }
 });
 
-// GET /api/dashboard/top-vendors — top 5 vendor by purchase total
-router.get('/top-vendors', async (_req, res) => {
+// GET /api/dashboard/top-vendors — top Suppliers by invoice total less returns in
+// the period startDate/endDate (default current month), services/reports/dashboardFinance.ts
+router.get('/top-vendors', async (req, res) => {
+  const range = dashboardRange(req, res, 0);
+  if (!range) return;
   try {
-    const results = await prisma.purchaseInvoice.groupBy({
-      by: ['partyId'],
-      where: { status: { notIn: ['Draft', 'Cancelled'] } },
-      _sum: { grandTotal: true },
-      orderBy: { _sum: { grandTotal: 'desc' } },
-      take: 5,
-    });
-
-    const partyIds = results.map((r) => r.partyId);
-    const parties = await prisma.party.findMany({
-      where: { id: { in: partyIds } },
-      select: { id: true, name: true },
-    });
-    const partyMap = new Map(parties.map((p) => [p.id, p.name]));
-
-    const data = results.map((r, i) => ({
-      rank: i + 1,
+    const rows = await topVendors(prisma, range);
+    return res.json(rows.map((r) => ({
+      rank: r.rank,
       partyId: r.partyId,
-      partyName: partyMap.get(r.partyId) || 'Unknown',
-      total: Number(r._sum.grandTotal || 0),
-    }));
-
-    return res.json(data);
+      partyName: r.partyName,
+      total: r.total.toNumber(),
+      documents: r.documents.toNumber(),
+      returns: r.returns.toNumber(),
+    })));
   } catch (error) {
-    logger.error({ error }, 'GET /dashboard/top-vendors error');
-    return res.status(500).json({ error: 'Gagal mengambil data supplier teratas.' });
+    return handleRouteError(res, error, 'GET /dashboard/top-vendors', 'Gagal mengambil data supplier teratas.');
   }
 });
 

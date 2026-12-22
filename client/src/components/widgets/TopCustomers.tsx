@@ -5,18 +5,24 @@ import api from '../../lib/api';
 import { formatRupiah } from '@/lib/format';
 import { WidgetCard } from '../dashboard-kit/WidgetCard';
 
-interface TopCustomer {
+interface TopParty {
   partyId: string;
   partyName: string;
+  /** Documents less returns in the period. */
   total: number;
   rank: number;
 }
 
-export default function TopCustomers() {
+interface Props {
+  startDate?: string;
+  endDate?: string;
+}
+
+export default function TopCustomers({ startDate, endDate }: Props = {}) {
   const { t } = useTranslation('dashboard');
-  const { data, isLoading, isError, refetch } = useQuery<TopCustomer[]>({
-    queryKey: ['dashboard-top-customers'],
-    queryFn: async () => (await api.get('/dashboard/top-customers')).data,
+  const { data, isLoading, isError, refetch } = useQuery<TopParty[]>({
+    queryKey: ['dashboard-top-customers', startDate, endDate],
+    queryFn: async () => (await api.get('/dashboard/top-customers', { params: { startDate, endDate } })).data,
   });
 
   return (
@@ -38,7 +44,7 @@ export default function TopCustomers() {
           <li key={c.partyId} className="flex items-center gap-3">
             <span className="num w-6 text-center text-sm font-semibold text-muted-foreground">{c.rank}</span>
             <span className="min-w-0 flex-1 truncate text-sm font-medium text-foreground">{c.partyName}</span>
-            <span className="num text-xs font-semibold text-foreground">{formatRupiah(c.total)}</span>
+            <span className="num text-xs font-semibold text-foreground">{formatRupiah(c.total, { negative: 'parens' })}</span>
           </li>
         ))}
       </ol>

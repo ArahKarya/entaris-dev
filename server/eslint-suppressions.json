@@ -41,7 +41,7 @@
   },
   "src/routes/dashboard.ts": {
     "@typescript-eslint/no-explicit-any": {
-      "count": 12
+      "count": 3
     }
   },
   "src/routes/fiscalYears.ts": {

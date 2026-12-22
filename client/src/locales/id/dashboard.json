@@ -105,7 +105,9 @@
     "empty": "Belum ada data beban pada periode ini",
     "summary_one": "Diagram donat beban per akun, total {{total}}, {{count}} akun.",
     "summary_other": "Diagram donat beban per akun, total {{total}}, {{count}} akun.",
-    "caption": "Beban per akun"
+    "caption": "Beban per akun",
+    "creditRows_one": "{{count}} akun beban bersaldo kredit ({{total}}) tidak tampil di diagram",
+    "creditRows_other": "{{count}} akun beban bersaldo kredit ({{total}}) tidak tampil di diagram"
   },
   "financialRatios": {
     "title": "Rasio Keuangan",
@@ -114,7 +116,9 @@
     "attention": ", perlu perhatian",
     "totalAssets": "Total Aset",
     "liabilities": "Liabilitas",
-    "equity": "Ekuitas"
+    "equity": "Ekuitas",
+    "unclassified_one": "{{count}} akun belum diklasifikasi lancar/tidak lancar",
+    "unclassified_other": "{{count}} akun belum diklasifikasi lancar/tidak lancar"
   },
   "fixedAssetsByCategory": {
     "title": "Aset per Kategori",
@@ -154,7 +158,7 @@
     "netProfit": "Laba Bersih",
     "selectedPeriodHint": "pada periode terpilih",
     "cashBank": "Kas & Bank",
-    "currentBalance": "saldo saat ini",
+    "periodEndBalance": "saldo akhir periode, paling lambat hari ini",
     "receivables": "Piutang Usaha",
     "payables": "Hutang Usaha",
     "inventoryValue": "Nilai Persediaan",
@@ -318,9 +322,9 @@
   },
   "topCustomers": {
     "title": "Customer Teratas",
-    "description": "Berdasarkan total penjualan",
+    "description": "DPP penjualan dikurangi retur, pada periode terpilih",
     "customers": "Customer",
-    "empty": "Belum ada invoice penjualan yang diposting. Customer teratas muncul setelah invoice pertama diposting."
+    "empty": "Tidak ada invoice penjualan pada periode ini."
   },
   "topItemsByStock": {
     "level": {
@@ -338,9 +342,9 @@
   },
   "topVendors": {
     "title": "Supplier Teratas",
-    "description": "Berdasarkan total pembelian",
+    "description": "Invoice pembelian dikurangi retur, pada periode terpilih",
     "suppliers": "Supplier",
-    "empty": "Belum ada invoice pembelian yang diposting. Supplier teratas muncul setelah invoice pertama diposting."
+    "empty": "Tidak ada invoice pembelian pada periode ini."
   },
   "upcomingDue": {
     "title": "Segera Jatuh Tempo",

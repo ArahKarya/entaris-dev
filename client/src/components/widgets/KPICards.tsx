@@ -162,12 +162,12 @@ export default function KPICards({ period, canFinance, canMaintenance = false }:
         delta={toDelta(m?.netProfit, prevMetrics.data?.netProfit, !!prev)}
         href="/reports/profit-loss"
       />
-      <StatCard label={t('kpiCards.cashBank')} {...money(m?.cashBalance)} icon={Wallet} loading={loadingFin} hint={t('kpiCards.currentBalance')} href="/payments" />
-      <StatCard label={t('kpiCards.receivables')} {...money(m?.accountsReceivable)} icon={Receipt} loading={loadingFin} hint={t('kpiCards.currentBalance')} href="/reports/aging-ar" />
-      <StatCard label={t('kpiCards.payables')} {...money(m?.accountsPayable)} icon={ReceiptText} loading={loadingFin} hint={t('kpiCards.currentBalance')} href="/reports/aging-ap" />
+      <StatCard label={t('kpiCards.cashBank')} {...money(m?.cashBalance)} icon={Wallet} loading={loadingFin} hint={t('kpiCards.periodEndBalance')} href="/payments" />
+      <StatCard label={t('kpiCards.receivables')} {...money(m?.accountsReceivable)} icon={Receipt} loading={loadingFin} hint={t('kpiCards.periodEndBalance')} href="/reports/aging-ar" />
+      <StatCard label={t('kpiCards.payables')} {...money(m?.accountsPayable)} icon={ReceiptText} loading={loadingFin} hint={t('kpiCards.periodEndBalance')} href="/reports/aging-ap" />
       {stockTile}
-      <StatCard label={t('kpiCards.inventoryValue')} {...money(m?.inventoryValue)} icon={Package} loading={loadingFin} hint={t('kpiCards.currentBalance')} href="/inventory" />
-      <StatCard label={t('kpiCards.supplierDeposit')} {...money(m?.vendorDeposit)} icon={HandCoins} loading={loadingFin} hint={t('kpiCards.currentBalance')} href="/vendor-deposits" />
+      <StatCard label={t('kpiCards.inventoryValue')} {...money(m?.inventoryValue)} icon={Package} loading={loadingFin} hint={t('kpiCards.periodEndBalance')} href="/inventory" />
+      <StatCard label={t('kpiCards.supplierDeposit')} {...money(m?.vendorDeposit)} icon={HandCoins} loading={loadingFin} hint={t('kpiCards.periodEndBalance')} href="/vendor-deposits" />
       {maintenanceTile}
     </div>
   );

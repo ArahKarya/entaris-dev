@@ -24,7 +24,12 @@ export default function ExpenseBreakdown({ startDate, endDate }: Props) {
     queryFn: async () => (await api.get('/dashboard/expense-breakdown', { params: { startDate, endDate } })).data,
   });
   const rows = data ?? [];
-  const total = rows.reduce((s, d) => s + d.amount, 0);
+  // The donut takes the accounts with a net debit; a net credit (refund, correction) is listed below it.
+  const charted = rows.filter((r) => r.amount > 0);
+  const credited = rows.filter((r) => r.amount < 0);
+  // The summary describes the slices drawn, so it counts the charted accounts only.
+  const chartedTotal = charted.reduce((s, d) => s + d.amount, 0);
+  const creditTotal = credited.reduce((s, d) => s + d.amount, 0);
 
   return (
     <WidgetCard
@@ -41,14 +46,21 @@ export default function ExpenseBreakdown({ startDate, endDate }: Props) {
       emptyText={t('expenseBreakdown.empty')}
       minHeight={290}
     >
-      <DonutBreakdown
-        data={rows.map((r) => ({ key: r.accountId, label: r.accountName, value: r.amount }))}
-        formatValue={(n) => formatRupiah(n, { compact: true })}
-        summary={t('expenseBreakdown.summary', { total: formatRupiah(total), count: rows.length })}
-        caption={t('expenseBreakdown.caption')}
-        valueHeader={t('widgetsShared.amount')}
-        legendLimit={5}
-      />
+      {charted.length > 0 && (
+        <DonutBreakdown
+          data={charted.map((r) => ({ key: r.accountId, label: r.accountName, value: r.amount }))}
+          formatValue={(n) => formatRupiah(n, { compact: true })}
+          summary={t('expenseBreakdown.summary', { total: formatRupiah(chartedTotal), count: charted.length })}
+          caption={t('expenseBreakdown.caption')}
+          valueHeader={t('widgetsShared.amount')}
+          legendLimit={5}
+        />
+      )}
+      {credited.length > 0 && (
+        <p className="mt-2 text-xs text-muted-foreground">
+          {t('expenseBreakdown.creditRows', { count: credited.length, total: formatRupiah(creditTotal, { negative: 'parens' }) })}
+        </p>
+      )}
     </WidgetCard>
   );
 }

@@ -46,7 +46,7 @@ export default function MonthlyProfitChart({ startDate, endDate }: Props = {}) {
       minHeight={290}
     >
       <ChartFrame
-        summary={last ? t('monthlyProfit.summaryWithLast', { month: last.name, profit: formatRupiah(last.profit) }) : t('monthlyProfit.summary')}
+        summary={last ? t('monthlyProfit.summaryWithLast', { month: last.name, profit: formatRupiah(last.profit, { negative: 'parens' }) }) : t('monthlyProfit.summary')}
         legend={[
           { label: t('monthlyProfit.revenue'), color: 'var(--chart-2)' },
           { label: t('monthlyProfit.expense'), color: 'var(--chart-4)' },
@@ -55,7 +55,7 @@ export default function MonthlyProfitChart({ startDate, endDate }: Props = {}) {
         table={{
           caption: t('monthlyProfit.caption'),
           columns: [t('monthlyProfit.month'), t('monthlyProfit.revenue'), t('monthlyProfit.expense'), t('monthlyProfit.profit')],
-          rows: rows.map((r) => [r.name, formatRupiah(r.revenue), formatRupiah(r.expense), formatRupiah(r.profit, { negative: 'parens' })]),
+          rows: rows.map((r) => [r.name, formatRupiah(r.revenue, { negative: 'parens' }), formatRupiah(r.expense, { negative: 'parens' }), formatRupiah(r.profit, { negative: 'parens' })]),
         }}
       >
         <ResponsiveContainer width="100%" height="100%">
@@ -63,7 +63,7 @@ export default function MonthlyProfitChart({ startDate, endDate }: Props = {}) {
             <CartesianGrid strokeDasharray="3 3" vertical={false} stroke={GRID_STROKE} />
             <XAxis dataKey="name" axisLine={false} tickLine={false} tick={AXIS_TICK} dy={6} />
             <YAxis axisLine={false} tickLine={false} tick={AXIS_TICK} tickFormatter={compactIdrTick} width={44} />
-            <Tooltip contentStyle={TOOLTIP_STYLE} cursor={{ fill: 'var(--muted)' }} formatter={(v) => formatRupiah(Number(v))} />
+            <Tooltip contentStyle={TOOLTIP_STYLE} cursor={{ fill: 'var(--muted)' }} formatter={(v) => formatRupiah(Number(v), { negative: 'parens' })} />
             <Bar dataKey="revenue" name={t('monthlyProfit.revenue')} fill="var(--chart-2)" radius={[3, 3, 0, 0]} isAnimationActive={animate} />
             <Bar dataKey="expense" name={t('monthlyProfit.expense')} fill="var(--chart-4)" radius={[3, 3, 0, 0]} isAnimationActive={animate} />
           </BarChart>

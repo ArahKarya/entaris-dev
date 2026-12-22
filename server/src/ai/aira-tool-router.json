@@ -2937,7 +2937,7 @@
       "group": "Laporan",
       "toolset": "dashboard",
       "module": "reports",
-      "desc": "Deret bulanan pendapatan vs beban untuk grafik dashboard (default 6 bulan terakhir; startDate/endDate opsional).",
+      "desc": "Deret bulanan pendapatan vs beban dari buku besar aktif untuk grafik dashboard (default 6 bulan terakhir; startDate/endDate opsional; bulan pertama/terakhir dipotong ke periode). Nilai bersih per bulan, bisa negatif (mis. retur atau koreksi melebihi pendapatan).",
       "risk": "read",
       "roles": [
         "Admin",
@@ -2967,7 +2967,7 @@
       "output": {
         "charts": "object"
       },
-      "outputSummary": "Array {name (label bulan), pendapatan, beban} per bulan.",
+      "outputSummary": "Array {name (label bulan), pendapatan (kredit − debit akun pendapatan), beban (debit − kredit akun beban)} per bulan; bisa negatif.",
       "handler": "GET /api/dashboard/charts",
       "permAction": "view",
       "enabled": true,
@@ -3009,7 +3009,7 @@
       "output": {
         "items": "array"
       },
-      "outputSummary": "Array {accountName, amount, ...} akun beban dengan saldo >0, urut terbesar.",
+      "outputSummary": "Array {accountId, accountName, accountNumber, amount (debit − kredit periode)} setiap akun beban dengan nilai bersih ≠ 0, urut terbesar; akun bersaldo kredit (amount negatif) ikut di akhir.",
       "handler": "GET /api/dashboard/expense-breakdown",
       "permAction": "view",
       "enabled": true,
@@ -3021,19 +3021,29 @@
       "group": "Laporan",
       "toolset": "dashboard",
       "module": "reports",
-      "desc": "Rasio keuangan dari saldo akun saat ini: current ratio, debt-to-equity, debt-to-asset beserta total aset/kewajiban/ekuitas. Tanpa parameter (bukan per tanggal historis).",
+      "desc": "Rasio keuangan per akhir hari date (default hari ini) dari Neraca (buku besar aktif): current ratio = aset lancar / liabilitas jangka pendek menurut kelompok laporan efektif akun (atribut COA, bukan nomor akun), debt-to-equity, debt-to-asset; ekuitas termasuk laba sampai tanggal itu. Akun tanpa kelompok lancar/tidak lancar tidak masuk aset/liabilitas lancar (jumlahnya di unclassifiedAccounts).",
       "risk": "read",
       "roles": [
         "Admin",
         "Accountant",
         "Viewer"
       ],
-      "input": {},
-      "params": [],
+      "input": {
+        "date": "date"
+      },
+      "params": [
+        {
+          "name": "date",
+          "in": "query",
+          "type": "date",
+          "required": false,
+          "description": "Tanggal posisi (default hari ini) (format YYYY-MM-DD)"
+        }
+      ],
       "output": {
         "ratios": "object"
       },
-      "outputSummary": "{currentRatio, debtToEquity, debtToAsset, totalAssets, totalLiabilities, totalEquity}; rasio 0 bila penyebut 0.",
+      "outputSummary": "{asOf, currentRatio, debtToEquity, debtToAsset, currentAssets, currentLiabilities, totalAssets, totalLiabilities, totalEquity, unclassifiedAccounts}; rasio 0 bila penyebut <= 0, dibulatkan 2 desimal.",
       "handler": "GET /api/dashboard/financial-ratios",
       "permAction": "view",
       "enabled": true,
@@ -3095,7 +3105,7 @@
       "group": "Laporan",
       "toolset": "dashboard",
       "module": "reports",
-      "desc": "Metrik ringkas dashboard: saldo kas, piutang usaha, hutang (saldo akun LIABILITY), uang muka vendor, nilai persediaan, dan laba bersih periode (default bulan berjalan; startDate/endDate opsional). Piutang/hutang di-floor 0.",
+      "desc": "Metrik ringkas dashboard dari buku besar aktif (bukan saldo akun tersimpan): saldo kas (akun peran Kas), piutang usaha (peran Piutang), hutang usaha (peran Hutang Usaha saja; PPN, uang muka Customer, dan liabilitas lain tidak termasuk), uang muka Supplier (peran Uang Muka Pembelian), nilai persediaan (akun persediaan item + peran Persediaan, sama dengan cek persediaan vs GL) per akhir hari endDate, paling lambat hari ini (baris bertanggal sesudah hari ini belum menjadi saldo), dan laba bersih periode (pendapatan − beban, sama dengan Laba Rugi). Default bulan berjalan; startDate/endDate opsional. Tidak ada pembulatan ke 0: saldo negatif tampil negatif.",
       "risk": "read",
       "roles": [
         "Admin",
@@ -3125,7 +3135,7 @@
       "output": {
         "metrics": "object"
       },
-      "outputSummary": "{cashBalance, accountsReceivable, accountsPayable, vendorDeposit, inventoryValue, netProfit}.",
+      "outputSummary": "{asOf (hari saldo = endDate, paling lambat hari ini), cashBalance, accountsReceivable, accountsPayable, vendorDeposit, inventoryValue, netProfit}; semua bisa negatif.",
       "handler": "GET /api/dashboard/metrics",
       "permAction": "view",
       "enabled": true,
@@ -3141,7 +3151,7 @@
       "group": "Laporan",
       "toolset": "dashboard",
       "module": "reports",
-      "desc": "Tren laba bulanan (pendapatan, beban, laba) dari buku besar; default 12 bulan terakhir, startDate/endDate opsional.",
+      "desc": "Tren laba bulanan (pendapatan, beban, laba) dari buku besar aktif, sama dengan Laba Rugi per bulan; default 12 bulan terakhir, startDate/endDate opsional. Bulan rugi tampil negatif; pendapatan/beban bersih juga bisa negatif.",
       "risk": "read",
       "roles": [
         "Admin",
@@ -3171,7 +3181,7 @@
       "output": {
         "series": "array"
       },
-      "outputSummary": "Array per bulan {name (label), revenue, expense, profit}.",
+      "outputSummary": "Array per bulan {name (label), revenue, expense, profit = revenue − expense}; bisa negatif.",
       "handler": "GET /api/dashboard/monthly-profit",
       "permAction": "view",
       "enabled": true,
@@ -3293,19 +3303,37 @@
       "group": "Laporan",
       "toolset": "dashboard",
       "module": "reports",
-      "desc": "5 pelanggan teratas berdasarkan total faktur penjualan (status bukan Draft/Cancelled). Tanpa parameter.",
+      "desc": "5 Customer teratas per periode (default bulan berjalan; startDate/endDate opsional) berdasarkan DPP: jumlah baris Invoice − potongan + biaya lain, tanpa PPN dan PPh, dari Invoice bertanggal di periode (bukan Draft/Cancelled), dikurangi DPP retur penjualan bertanggal di periode. Invoice lama dengan PPN di header (sebelum PPN per baris) dihitung sebesar pendapatan yang dibukukannya (termasuk PPN yang masuk pendapatan), sama dengan nilai returnya.",
       "risk": "read",
       "roles": [
         "Admin",
         "Accountant",
         "Viewer"
       ],
-      "input": {},
-      "params": [],
+      "input": {
+        "startDate": "date",
+        "endDate": "date"
+      },
+      "params": [
+        {
+          "name": "startDate",
+          "in": "query",
+          "type": "date",
+          "required": false,
+          "description": "Tanggal awal periode (inklusif) (format YYYY-MM-DD)"
+        },
+        {
+          "name": "endDate",
+          "in": "query",
+          "type": "date",
+          "required": false,
+          "description": "Tanggal akhir periode (inklusif, hari bisnis WIB) (format YYYY-MM-DD)"
+        }
+      ],
       "output": {
         "items": "array"
       },
-      "outputSummary": "Array maks. 5 {rank, partyId, partyName, total (grandTotal)}.",
+      "outputSummary": "Array maks. 5 {rank, partyId, partyName, total (DPP Invoice − DPP retur), documents (DPP Invoice), returns (DPP retur)}.",
       "handler": "GET /api/dashboard/top-customers",
       "permAction": "view",
       "enabled": true,
@@ -3317,19 +3345,37 @@
       "group": "Laporan",
       "toolset": "dashboard",
       "module": "reports",
-      "desc": "5 pemasok teratas berdasarkan total faktur pembelian. Tanpa parameter.",
+      "desc": "5 Supplier teratas per periode (default bulan berjalan; startDate/endDate opsional) berdasarkan nilai Invoice pembelian bertanggal di periode (grand total pada akhir periode: revisi harga bertanggal sesudahnya tidak ikut; PPN/PPh pembelian sudah dilebur ke nilai baris), ditambah selisih revisi harga bertanggal di periode atas Invoice dari periode sebelumnya (tanggal jurnal revisi), dikurangi nilai hutang retur pembelian atas Invoice yang bertanggal di periode.",
       "risk": "read",
       "roles": [
         "Admin",
         "Accountant",
         "Viewer"
       ],
-      "input": {},
-      "params": [],
+      "input": {
+        "startDate": "date",
+        "endDate": "date"
+      },
+      "params": [
+        {
+          "name": "startDate",
+          "in": "query",
+          "type": "date",
+          "required": false,
+          "description": "Tanggal awal periode (inklusif) (format YYYY-MM-DD)"
+        },
+        {
+          "name": "endDate",
+          "in": "query",
+          "type": "date",
+          "required": false,
+          "description": "Tanggal akhir periode (inklusif, hari bisnis WIB) (format YYYY-MM-DD)"
+        }
+      ],
       "output": {
         "items": "array"
       },
-      "outputSummary": "Array maks. 5 {rank, partyId, partyName, total (grandTotal)}.",
+      "outputSummary": "Array maks. 5 {rank, partyId, partyName, total (Invoice − retur), documents (total Invoice + revisi di periode), returns (nilai retur)}.",
       "handler": "GET /api/dashboard/top-vendors",
       "permAction": "view",
       "enabled": true,
