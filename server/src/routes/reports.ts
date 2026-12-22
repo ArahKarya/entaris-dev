@@ -4,6 +4,8 @@ import { prisma } from '../lib/prisma';
 import { Prisma } from '@prisma/client';
 import { systemAccounts } from '../services/systemAccounts';
 import { computeBalanceSheet } from '../services/reports/balanceSheet';
+import { computeProfitLoss } from '../services/reports/profitLoss';
+import { handleRouteError } from '../utils/errors';
 import { logger } from '../lib/logger';
 import { compareAccountNumber } from '../utils/accountSort';
 import { buildTrialBalance } from '../utils/trialBalance';
@@ -58,103 +60,16 @@ router.get('/trial-balance', async (req, res) => {
 });
 
 // GET /api/reports/profit-loss
+// Multi-step statement (gross, operating, before-tax and net profit) by report group, plus the legacy
+// revenue/expense trees: services/reports/profitLoss.ts.
 router.get('/profit-loss', async (req, res) => {
-  // Inclusive business days -> half-open [start 00:00, end+1 00:00) WIB.
   const parsed = reportRange(req.query, {});
   if (!parsed.ok) return res.status(400).json({ error: parsed.error });
-  const { gte: startDate, lt: endBefore } = parsed.range;
 
   try {
-    const where: Prisma.AccountingLedgerEntryWhereInput = {
-      isCancelled: false,
-      account: { OR: [{ rootType: 'REVENUE' as any }, { rootType: 'EXPENSE' as any }] },
-    };
-    if (startDate || endBefore) where.date = { gte: startDate, lt: endBefore };
-
-    const [allAccounts, entries] = await Promise.all([
-      prisma.account.findMany({
-        where: { OR: [{ rootType: 'REVENUE' as any }, { rootType: 'EXPENSE' as any }] },
-      }),
-      prisma.accountingLedgerEntry.groupBy({
-        by: ['accountId'],
-        where,
-        _sum: { debit: true, credit: true },
-      }),
-    ]);
-    allAccounts.sort((a, b) => compareAccountNumber(a.accountNumber, b.accountNumber));
-
-    const summaryMap = new Map(
-      entries.map((e) => [
-        e.accountId,
-        { debit: new Decimal(e._sum.debit?.toString() ?? 0), credit: new Decimal(e._sum.credit?.toString() ?? 0) },
-      ])
-    );
-
-    // O(n) with pre-built Maps instead of O(n²) allAccounts.find/filter
-    const accountById = new Map(allAccounts.map((a) => [a.id, a]));
-    const childrenOf = new Map<string | null, typeof allAccounts>();
-    for (const a of allAccounts) {
-      if (!childrenOf.has(a.parentId)) childrenOf.set(a.parentId, []);
-      childrenOf.get(a.parentId)!.push(a);
-    }
-
-    const getBalance = (accountId: string): number => {
-      const summ = summaryMap.get(accountId);
-      const account = accountById.get(accountId);
-      let balance = new Decimal(0);
-      if (summ && account) {
-        balance = account.rootType === 'REVENUE' ? summ.credit.minus(summ.debit) : summ.debit.minus(summ.credit);
-      }
-      for (const child of childrenOf.get(accountId) ?? []) {
-        balance = balance.plus(getBalance(child.id));
-      }
-      return balance.toNumber();
-    };
-
-    const buildHierarchy = (parentId: string | null): any[] =>
-      (childrenOf.get(parentId) ?? [])
-        .map((a) => ({
-          id: a.id,
-          name: a.name,
-          accountNumber: a.accountNumber,
-          isGroup: a.isGroup,
-          balance: getBalance(a.id),
-          children: a.isGroup ? buildHierarchy(a.id) : [],
-        }))
-        .filter((a) => a.balance !== 0 || a.isGroup);
-
-    // Build top-level items for each rootType — include roots themselves with nested children
-    const buildRootItems = (rootType: string): any[] => {
-      const roots = allAccounts.filter((a) => a[`rootType`] === rootType && !a.parentId);
-      return roots
-        .map((root) => ({
-          id: root.id,
-          name: root.name,
-          accountNumber: root.accountNumber,
-          isGroup: root.isGroup,
-          balance: getBalance(root.id),
-          children: root.isGroup ? buildHierarchy(root.id) : [],
-        }))
-        .filter((a) => a.balance !== 0 || a.isGroup)
-        .sort((a: any, b: any) => compareAccountNumber(a.accountNumber, b.accountNumber));
-    };
-
-    const revenueAccounts = buildRootItems('REVENUE');
-    const expenseAccounts = buildRootItems('EXPENSE');
-
-    const totalRevenue = sumMoney(revenueAccounts.map((a: any) => a.balance));
-    const totalExpense = sumMoney(expenseAccounts.map((a: any) => a.balance));
-
-    return res.json({
-      revenue: revenueAccounts,
-      expense: expenseAccounts,
-      totalRevenue,
-      totalExpense,
-      netProfit: sumMoney([totalRevenue, new Decimal(totalExpense).negated()]),
-    });
+    return res.json(await computeProfitLoss(prisma, { start: parsed.startDay, end: parsed.endDay }));
   } catch (error) {
-    logger.error({ error }, 'GET /reports/profit-loss error');
-    return res.status(500).json({ error: 'Gagal membuat laporan laba rugi.' });
+    return handleRouteError(res, error, 'GET /reports/profit-loss', 'Gagal membuat laporan laba rugi.');
   }
 });
 
