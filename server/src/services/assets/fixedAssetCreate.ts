@@ -34,14 +34,24 @@ export interface FixedAssetContext {
   createdBy: string;
 }
 
-/** Business day of an acquisition date from a request; 400 for text that is not a calendar date. */
+/** Years an acquisition may fall in; anything else is a typing error (0206, 9999). */
+const ACQUISITION_YEARS = { first: 1900, last: 2999 };
+
+/**
+ * Business day of an acquisition date from a request: `YYYY-MM-DD`, optionally with a time part. 400
+ * for everything else: `new Date` reads 05/03/2026 as 3 May and rolls 31 February over into March, which
+ * would shift the first depreciated month.
+ */
 export function acquisitionDayOf(value: string): string {
+  const written = /^(\d{4}-\d{2}-\d{2})(?:T.+)?$/.exec(value)?.[1];
+  const midnight = new Date(`${written}T00:00:00.000Z`);
   const instant = new Date(value);
-  const day = Number.isNaN(instant.getTime()) ? null : businessDay(instant);
-  // new Date('2026-02-31') rolls over to March instead of failing.
-  if (!day || (/^\d{4}-\d{2}-\d{2}$/.test(value) && day !== value)) {
-    throw new BusinessError('Tanggal akuisisi tidak valid.');
-  }
+  const isCalendarDay = !Number.isNaN(midnight.getTime()) && midnight.toISOString().slice(0, 10) === written;
+  if (!isCalendarDay || Number.isNaN(instant.getTime())) throw new BusinessError('Tanggal akuisisi tidak valid.');
+
+  const day = businessDay(instant);
+  const year = Number(day.slice(0, 4));
+  if (year < ACQUISITION_YEARS.first || year > ACQUISITION_YEARS.last) throw new BusinessError('Tanggal akuisisi tidak valid.');
   return day;
 }
 

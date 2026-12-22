@@ -18933,7 +18933,8 @@
               "name": "acquisitionDate",
               "in": "body",
               "type": "string",
-              "required": true
+              "required": true,
+              "description": "Tanggal perolehan (YYYY-MM-DD)."
             },
             {
               "name": "acquisitionCost",

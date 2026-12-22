@@ -1004,7 +1004,7 @@ Pada AIRA, semua tool tulis di toolset ini tier critical: wajib persetujuan manu
 | `assets[].name` | body | `string` | ya |  |
 | `assets[].category` | body | `string` | ya |  |
 | `assets[].description` | body | `string` | tidak |  |
-| `assets[].acquisitionDate` | body | `string` | ya |  |
+| `assets[].acquisitionDate` | body | `string` | ya | Tanggal perolehan (YYYY-MM-DD). |
 | `assets[].acquisitionCost` | body | `number` | ya |  |
 | `assets[].usefulLifeMonths` | body | `number` | ya |  |
 | `assets[].salvageValue` | body | `number` | tidak |  |
