@@ -356,7 +356,7 @@
   },
   "src/lib/pdf/DailyReportPDF.tsx": {
     "@typescript-eslint/no-explicit-any": {
-      "count": 21
+      "count": 19
     }
   },
   "src/lib/pdf/SalesOrderPDF.tsx": {

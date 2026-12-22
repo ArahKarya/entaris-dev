@@ -172,7 +172,8 @@ export const DailyReportPDF: React.FC<DailyReportPDFProps> = ({ company, date, d
           { label: t('daily.production.runCount'), value: String(data.production.summary.totalRuns) },
           { label: t('daily.production.totalInput'), value: num(data.production.summary.totalInputKg) },
           { label: t('daily.production.totalOutput'), value: num(data.production.summary.totalOutputKg) },
-          { label: t('daily.production.avgYield'), value: data.production.summary.avgYield > 0 ? `${data.production.summary.avgYield}%` : '—' },
+          { label: t('daily.production.totalByProduct'), value: num(data.production.summary.totalByProductKg ?? 0) },
+          { label: t('daily.production.avgYield'), value: data.production.summary.avgYield != null ? `${data.production.summary.avgYield}%` : '—' },
         ]} />
         {data.production.runs.length > 0 ? (
           <>
@@ -185,8 +186,9 @@ export const DailyReportPDF: React.FC<DailyReportPDFProps> = ({ company, date, d
               <Text style={[S.th, { width: 60, textAlign: 'right' }]}>{t('daily.production.yield')}</Text>
             </View>
             {data.production.runs.map((run: any, i: number) => {
-              const totalIn = run.inputs.reduce((s: number, x: any) => s + x.quantity, 0);
-              const totalOut = run.outputs.reduce((s: number, x: any) => s + x.quantity, 0);
+              // kg from the server (mass units only); main output without by-products.
+              const totalIn = run.inputKg ?? 0;
+              const totalOut = run.outputKg ?? 0;
               return (
                 <View key={i} style={[S.row, i % 2 === 1 ? S.rowAlt : {}]} wrap={false}>
                   <Text style={[S.cell, { width: 95 }]}>{run.runNumber}</Text>
@@ -194,10 +196,13 @@ export const DailyReportPDF: React.FC<DailyReportPDFProps> = ({ company, date, d
                   <Text style={[S.cellRight, { width: 70 }]}>{num(totalIn)} kg</Text>
                   <Text style={[S.cell, { flex: 1 }]}>{run.outputs.map((x: any) => `${x.itemName}${x.isByProduct ? ' *' : ''}`).join(', ')}</Text>
                   <Text style={[S.cellRight, { width: 70 }]}>{num(totalOut)} kg</Text>
-                  <Text style={[S.cellRight, { width: 60 }]}>{run.yieldPct ? `${run.yieldPct}%` : '—'}</Text>
+                  <Text style={[S.cellRight, { width: 60 }]}>{run.yieldPct != null ? `${run.yieldPct}%` : '—'}</Text>
                 </View>
               );
             })}
+            <Text style={{ fontSize: 6.5, color: C.faint, fontStyle: 'italic', marginTop: 3, marginBottom: 2, paddingHorizontal: 2 }}>
+              {t('daily.production.basisNote', { count: data.production.summary.runsWithYield ?? 0 })}
+            </Text>
           </>
         ) : (
           <View style={S.empty}><Text style={S.emptyText}>{t('daily.production.empty')}</Text></View>

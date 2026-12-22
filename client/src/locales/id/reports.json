@@ -373,10 +373,12 @@
       "runCount": "Jumlah Run",
       "totalInput": "Total Input",
       "totalOutput": "Total Output",
+      "totalByProduct": "Produk Samping",
       "avgYield": "Yield Rata-rata",
       "caption": "Produksi hari ini",
       "empty": "Tidak ada produksi hari ini",
       "byProductNote": "* = produk samping",
+      "basisNote": "Jumlah dalam kg (kg, ton, kuintal); karung/pcs tidak dihitung. Total output = hasil utama tanpa produk samping. Yield rata-rata = total kg hasil utama ÷ total kg bahan dari {{count}} produksi berbasis kg; produksi tanpa yield tidak dihitung 0%.",
       "cols": {
         "runNo": "No. Run",
         "input": "Input",

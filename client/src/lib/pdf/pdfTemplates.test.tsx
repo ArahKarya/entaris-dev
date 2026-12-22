@@ -37,7 +37,7 @@ const day = '2026-10-04T00:00:00.000Z';
 const emptyDaily = {
   sales: { invoices: [], summary: { count: 0, totalRevenue: 0, totalNewReceivables: 0, totalQty: 0 } },
   purchases: { invoices: [], summary: { count: 0, totalSpend: 0, totalNewPayables: 0, totalQty: 0 } },
-  production: { runs: [], summary: { totalRuns: 0, totalInputKg: 0, totalOutputKg: 0, avgYield: null } },
+  production: { runs: [], summary: { totalRuns: 0, totalInputKg: 0, totalOutputKg: 0, totalByProductKg: 0, avgYield: null, runsWithYield: 0 } },
   stock: { summary: { totalWarehouses: 0, totalItemLines: 0, totalNegative: 0, grandTotalValue: 0, unassignedValue: 0 }, warehouses: [], valuationNote: null },
   finance: { summary: { totalIn: 0, totalOut: 0, netCashFlow: 0 }, manualJournals: 0, cashBankBalances: [], paymentsIn: [], paymentsOut: [] },
   receivables: { summary: { totalOutstanding: 0, totalOverdue: 0, totalCustomers: 0 }, byCustomer: [] },
@@ -106,6 +106,17 @@ const cases: Array<[string, () => ReactElement]> = [
       totals={{ totalMaterialCost: 500000, totalCostInputSide: 0, totalCostOutputSide: 0, totalByproductValue: 0, computedHpp: 8333.33, hppManualOverride: false, mainOutputQty: 60 }} />
   )],
   ['DailyReportPDF', () => <DailyReportPDF company={company} date={day} data={emptyDaily} />],
+  ['DailyReportPDF (produksi dengan produk samping, yield tertimbang)', () => (
+    <DailyReportPDF company={company} date={day} data={{ ...emptyDaily, production: {
+      summary: { totalRuns: 2, totalInputKg: 10_000, totalOutputKg: 6_000, totalByProductKg: 3_000, avgYield: 60, runsWithYield: 1 },
+      runs: [
+        { runNumber: 'PR-1', yieldPct: 60, inputKg: 10_000, outputKg: 6_000, byProductKg: 3_000, inputs: [{ itemName: 'Gabah', quantity: 10_000, unit: 'Kg' }],
+          outputs: [{ itemName: 'Beras', quantity: 6_000, unit: 'Kg', isByProduct: false }, { itemName: 'Sekam', quantity: 3_000, unit: 'Kg', isByProduct: true }] },
+        { runNumber: 'PR-2', yieldPct: null, inputKg: 0, outputKg: 0, byProductKg: 0, inputs: [{ itemName: 'Karung', quantity: 10, unit: 'Pcs' }],
+          outputs: [{ itemName: 'Pack', quantity: 10, unit: 'Pcs', isByProduct: false }] },
+      ],
+    } }} />
+  )],
   ['TrialBalancePDF', () => <TrialBalancePDF company={company} period="Okt 2026" rows={[{ accountNumber: '1100', accountName: 'Kas', debit: 1000, credit: 0 }]} />],
   ['ProfitLossPDF', () => <ProfitLossPDF company={company} period="Okt 2026" revenue={[]} expense={[]} totalRevenue={0} totalExpense={0} netProfit={0} />],
   ['BalanceSheetPDF', () => (
