@@ -11,7 +11,6 @@ import { useCashAccounts } from '@/hooks/useCashAccounts';
 import { formatDate, formatNumber, formatRupiah, toNumber } from '@/lib/format';
 import { statusOptions } from '@/lib/status';
 import { can } from '@/lib/permissions';
-import { cn } from '@/lib/utils';
 import { useListState } from '@/hooks/useListState';
 import { useTableDensity } from '@/hooks/useTableDensity';
 import { Button } from '@/components/ui/button';
@@ -57,7 +56,7 @@ const withUnit = (label: string) => (
 );
 const num = (v: Money | null | undefined) => toNumber(v) ?? 0;
 const money = (v: Money | null | undefined) => formatRupiah(v, { symbol: false });
-const difference = (r: ReconciliationRow) => num(r.statementBalance) - num(r.bookBalance);
+const statementLessBook = (r: ReconciliationRow) => num(r.statementBalance) - num(r.bookBalance);
 const errorMessage = (e: unknown, fallback: string) =>
   (e as { response?: { data?: { error?: string } } })?.response?.data?.error || fallback;
 
@@ -153,15 +152,13 @@ export const BankReconciliation = () => {
         id: 'difference',
         header: () => withUnit(t('bankReconciliation.columns.difference')),
         meta: { align: 'right' },
+        // Statement - book only: the reconciliation's difference also counts the unmatched lines and
+        // entries, so this column does not say whether a row balances (the workspace does).
         cell: ({ row }) => {
-          const diff = difference(row.original);
-          const balanced = Math.abs(diff) < 0.01;
+          const gap = statementLessBook(row.original);
           return (
             <div className="flex flex-col items-end gap-1">
-              <span className={cn('font-medium', balanced ? 'text-success-text' : 'text-warning-text')}>
-                {money(diff)}
-                <span className="sr-only"> {balanced ? t('bankReconciliation.balanced') : t('bankReconciliation.unbalanced')}</span>
-              </span>
+              <span className="font-medium text-foreground">{money(gap)}</span>
               {/* Mobile: status stacked here because its column is hidden. */}
               <StatusBadge status={row.original.status} className="sm:hidden" />
             </div>

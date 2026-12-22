@@ -98,15 +98,13 @@
     "columns": {
       "account": "Akun",
       "statementDate": "Tanggal Statement",
-      "bookBalance": "Saldo Buku",
+      "bookBalance": "Saldo Buku per Tgl Statement",
       "statementBalance": "Saldo Statement",
-      "difference": "Selisih",
+      "difference": "Statement − Buku",
       "matched": "Tercocokkan",
       "status": "Status",
       "actions": "Aksi"
     },
-    "balanced": "(seimbang)",
-    "unbalanced": "(belum seimbang)",
     "rowActions": "Aksi untuk rekonsiliasi {{account}} {{date}}",
     "actions": {
       "open": "Buka pencocokan",
@@ -2000,12 +1998,20 @@
       "description": "Batalkan settlement {{label}}? Jurnal settlement dibalik dan sisa jaminan kembali bertambah."
     }
   },
+  "reconciliationErrors": {
+    "amountMismatch": "Nominal item statement tidak sama dengan nilai transaksi buku. Pencocokan wajib nominal sama persis.",
+    "entryAfterStatement": "Transaksi buku bertanggal sesudah tanggal statement; cocokkan di rekonsiliasi periode berikutnya.",
+    "entryAlreadyMatched": "Transaksi buku ini sudah dicocokkan di rekonsiliasi lain. Batalkan pencocokan itu dulu.",
+    "notBalanced": "Rekonsiliasi belum seimbang. Selesai hanya bila selisih 0,00.",
+    "statementDateInvalid": "Tanggal statement tidak valid.",
+    "cashAccountNotMapped": "Akun ini belum dipetakan sebagai Kas & Bank. Petakan di Pengaturan > Akun Sistem."
+  },
   "reconciliationModal": {
     "created": "Rekonsiliasi dibuat.",
     "createFailed": "Gagal membuat rekonsiliasi.",
     "required": "Lengkapi semua field yang wajib diisi.",
     "title": "Rekonsiliasi Baru",
-    "description": "Cocokkan saldo buku dengan statement bank / kas.",
+    "description": "Saldo buku dihitung dari jurnal per tanggal statement.",
     "submit": "Buat Rekonsiliasi",
     "saving": "Menyimpan…",
     "account": "Akun Bank / Kas",
@@ -2037,7 +2043,8 @@
       "itemsAdded": "Item statement ditambahkan.",
       "itemsFailed": "Gagal menambah item.",
       "itemRequired": "Minimal satu item harus diisi.",
-      "noUnmatched": "Tidak ada item statement yang belum dicocokkan. Tambahkan item statement terlebih dahulu."
+      "noUnmatched": "Tidak ada item statement yang belum dicocokkan. Tambahkan item statement terlebih dahulu.",
+      "noSameAmount": "Tidak ada item statement belum dicocokkan dengan nominal {{amount}}. Pencocokan wajib nominal sama persis."
     },
     "back": "Kembali",
     "breadcrumb": "Rekonsiliasi Bank",
@@ -2053,12 +2060,15 @@
     "complete": "Selesai",
     "summary": {
       "label": "Ringkasan rekonsiliasi",
-      "book": "Saldo Buku",
       "statement": "Saldo Statement",
       "difference": "Selisih",
       "balanced": "Seimbang",
       "matched": "Item Tercocokkan",
-      "matchedHint": "item statement"
+      "matchedHint": "item statement",
+      "bookAsOf": "Saldo Buku per {{date}}",
+      "frozen": "Dibekukan saat selesai",
+      "completedHint": "Rekonsiliasi sudah selesai",
+      "unbalanced": "Belum seimbang"
     },
     "book": {
       "title": "Transaksi Buku",
@@ -2068,7 +2078,10 @@
       },
       "region": "Transaksi buku belum dicocokkan",
       "unmatched_one": "{{count, number}} transaksi belum dicocokkan",
-      "unmatched_other": "{{count, number}} transaksi belum dicocokkan"
+      "unmatched_other": "{{count, number}} transaksi belum dicocokkan",
+      "shown_one": "{{count, number}} ditampilkan",
+      "shown_other": "{{count, number}} ditampilkan",
+      "loadMore": "Muat lebih banyak"
     },
     "columns": {
       "date": "Tanggal",
@@ -2104,8 +2117,27 @@
     "unmatch": "Batalkan",
     "completeDialog": {
       "title": "Selesaikan Rekonsiliasi",
-      "description": "Apakah Anda yakin ingin menyelesaikan rekonsiliasi ini? Status akan berubah menjadi Selesai dan tidak dapat diubah kembali.",
+      "description": "Selisih per tanggal statement sudah 0,00. Status akan berubah menjadi Selesai, saldo buku dibekukan, dan rekonsiliasi tidak dapat diubah kembali.",
       "confirm": "Selesaikan"
+    },
+    "completeBlocked": {
+      "noItems": "Tambahkan item statement sebelum menyelesaikan rekonsiliasi.",
+      "unbalanced": "Selesai hanya bila selisih per tanggal statement 0,00. Cocokkan item statement dengan transaksi buku, atau tambahkan mutasi bank yang belum ada."
+    },
+    "matchVoided": "Entri buku sudah dibatalkan",
+    "matchVoidedHint": "Entri buku pasangannya sudah dibatalkan. Batalkan pencocokan, lalu cocokkan dengan entri penggantinya.",
+    "breakdown": {
+      "label": "Rincian selisih",
+      "title": "Rincian selisih per tanggal statement",
+      "book": "Saldo buku per {{date}}",
+      "unmatchedStatement_one": "+ Item statement belum dicocokkan ({{count, number}})",
+      "unmatchedStatement_other": "+ Item statement belum dicocokkan ({{count, number}})",
+      "carriedStatement_one": "+ Item statement terbawa dari rekonsiliasi sebelumnya ({{count, number}})",
+      "carriedStatement_other": "+ Item statement terbawa dari rekonsiliasi sebelumnya ({{count, number}})",
+      "outstandingBook_one": "− Transaksi buku belum dicocokkan ({{count, number}})",
+      "outstandingBook_other": "− Transaksi buku belum dicocokkan ({{count, number}})",
+      "statement": "Saldo statement",
+      "difference": "Selisih"
     }
   },
   "recurringTemplateModal": {

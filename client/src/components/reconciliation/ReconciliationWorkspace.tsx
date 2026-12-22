@@ -1,62 +1,36 @@
 /**
- * Matching workspace for one bank reconciliation session. Clicking a ledger entry
- * pairs it with the first unmatched statement line.
+ * Matching workspace for one bank reconciliation session, as of its statement date (E2-R21).
+ * Clicking a ledger entry pairs it with the first unmatched statement line of exactly the same
+ * amount; Complete is offered only at a 0.00 difference.
  */
 import { useId, useState } from 'react';
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
 import { toast } from 'sonner';
 import i18n from '@/i18n';
-import { AlertTriangle, ArrowLeft, Building2, Check, CheckCircle2, Circle, CreditCard, Link2, Plus, Trash2, Unlink } from 'lucide-react';
+import { AlertTriangle, ArrowLeft, Check, CheckCircle2, Circle, Link2, Plus, Trash2, Unlink } from 'lucide-react';
 import api from '@/lib/api';
-import { formatDate, formatNumber, formatRupiah, toNumber } from '@/lib/format';
+import { formatDate, formatRupiah, toNumber } from '@/lib/format';
 import { cn } from '@/lib/utils';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
-import { ConfirmDialog, DateInput, EmptyState, LoadingState, PageHeader, StatCard, StatusBadge } from '@/components/shared';
-
-type Money = number | string;
-
-export interface ReconciliationItem {
-  id: string;
-  reconciliationId: string;
-  ledgerEntryId: string | null;
-  isMatched: boolean;
-  statementAmount: Money | null;
-  statementDesc: string | null;
-  statementDate: string | null;
-}
-
-export interface LedgerEntry {
-  id: string;
-  date: string;
-  debit: Money;
-  credit: Money;
-  description: string | null;
-  referenceType: string;
-  referenceId: string;
-  referenceNumber?: string | null;
-}
+import { ConfirmDialog, DateInput, EmptyState, LoadingState, PageHeader, StatusBadge } from '@/components/shared';
+import { ReconciliationSummary } from './ReconciliationSummary';
+import {
+  isStaleFigureRefusal,
+  isZeroAmount,
+  pickStatementLine,
+  reconciliationErrorMessage,
+  type Money,
+} from './reconciliationMath';
+import { reconciliationQueryKey, useReconciliationDetail, type LedgerEntry } from './useReconciliationDetail';
 
 /** Human label for a book entry: description, then journal number, then the reference type. */
 function ledgerEntryLabel(entry: LedgerEntry): string {
   if (entry.description) return entry.description;
   if (entry.referenceNumber) return entry.referenceNumber;
   return entry.referenceType === 'JournalEntry' ? i18n.t('finance:reconciliationWorkspace.generalJournal') : entry.referenceType;
-}
-
-export interface ReconciliationDetail {
-  id: string;
-  accountId: string;
-  account: { id: string; name: string; accountNumber: string; balance: Money };
-  statementDate: string;
-  statementBalance: Money;
-  bookBalance: Money;
-  status: string;
-  notes: string | null;
-  items?: ReconciliationItem[];
-  unmatchedLedgerEntries?: LedgerEntry[];
 }
 
 interface NewItemRow {
@@ -68,8 +42,6 @@ interface NewItemRow {
 const EMPTY_ROW: NewItemRow = { amount: '', desc: '', date: '' };
 const num = (v: Money | null | undefined) => toNumber(v) ?? 0;
 const money = (v: Money | null | undefined) => formatRupiah(v, { symbol: false });
-const errorMessage = (e: unknown, fallback: string) =>
-  (e as { response?: { data?: { error?: string } } })?.response?.data?.error || fallback;
 
 /** Amount header with the currency unit in normal case. */
 const AmountHead = ({ label }: { label: string }) => (
@@ -92,12 +64,14 @@ export function ReconciliationWorkspace({ id, canEdit, onBack }: Props) {
   const [addingItems, setAddingItems] = useState(false);
   const [newItems, setNewItems] = useState<NewItemRow[]>([EMPTY_ROW]);
 
-  const detailQuery = useQuery<ReconciliationDetail>({
-    queryKey: ['reconciliation', id],
-    queryFn: async () => (await api.get(`/reconciliation/${id}`)).data,
-  });
+  const detailQuery = useReconciliationDetail(id);
 
-  const invalidateDetail = () => queryClient.invalidateQueries({ queryKey: ['reconciliation', id] });
+  const invalidateDetail = () => queryClient.invalidateQueries({ queryKey: reconciliationQueryKey(id) });
+  /** Shows a refusal; one that says the figures moved (a match elsewhere, a backdated posting) reloads them. */
+  const refusal = (fallback: string) => (e: unknown) => {
+    if (isStaleFigureRefusal(e)) void invalidateDetail();
+    toast.error(reconciliationErrorMessage(e, fallback));
+  };
 
   const matchMutation = useMutation({
     mutationFn: async ({ itemId, ledgerEntryId }: { itemId: string; ledgerEntryId: string }) =>
@@ -106,7 +80,7 @@ export function ReconciliationWorkspace({ id, canEdit, onBack }: Props) {
       invalidateDetail();
       toast.success(t('reconciliationWorkspace.toast.matched'));
     },
-    onError: (e) => toast.error(errorMessage(e, t('reconciliationWorkspace.toast.matchFailed'))),
+    onError: refusal(t('reconciliationWorkspace.toast.matchFailed')),
   });
 
   const unmatchMutation = useMutation({
@@ -115,7 +89,7 @@ export function ReconciliationWorkspace({ id, canEdit, onBack }: Props) {
       invalidateDetail();
       toast.success(t('reconciliationWorkspace.toast.unmatched'));
     },
-    onError: (e) => toast.error(errorMessage(e, t('reconciliationWorkspace.toast.unmatchFailed'))),
+    onError: refusal(t('reconciliationWorkspace.toast.unmatchFailed')),
   });
 
   const completeMutation = useMutation({
@@ -125,7 +99,7 @@ export function ReconciliationWorkspace({ id, canEdit, onBack }: Props) {
       queryClient.invalidateQueries({ queryKey: ['reconciliations'] });
       toast.success(t('reconciliationWorkspace.toast.completed'));
     },
-    onError: (e) => toast.error(errorMessage(e, t('reconciliationWorkspace.toast.completeFailed'))),
+    onError: refusal(t('reconciliationWorkspace.toast.completeFailed')),
   });
 
   const addItemsMutation = useMutation({
@@ -138,7 +112,7 @@ export function ReconciliationWorkspace({ id, canEdit, onBack }: Props) {
       setNewItems([EMPTY_ROW]);
       toast.success(t('reconciliationWorkspace.toast.itemsAdded'));
     },
-    onError: (e) => toast.error(errorMessage(e, t('reconciliationWorkspace.toast.itemsFailed'))),
+    onError: refusal(t('reconciliationWorkspace.toast.itemsFailed')),
   });
 
   const updateRow = (idx: number, patch: Partial<NewItemRow>) =>
@@ -176,7 +150,7 @@ export function ReconciliationWorkspace({ id, canEdit, onBack }: Props) {
     );
   }
 
-  const detail = detailQuery.data;
+  const detail = detailQuery.detail;
   if (!detail) {
     return (
       <div className="space-y-5 pb-8">
@@ -197,21 +171,22 @@ export function ReconciliationWorkspace({ id, canEdit, onBack }: Props) {
     );
   }
 
-  const difference = num(detail.statementBalance) - num(detail.bookBalance);
-  const balanced = Math.abs(difference) < 0.01;
   const items = detail.items ?? [];
-  const ledger = detail.unmatchedLedgerEntries ?? [];
-  const matchedCount = items.filter((i) => i.isMatched).length;
+  const ledger = detailQuery.entries;
   const isDraft = detail.status === 'Draft';
   const editable = isDraft && canEdit;
+  // Complete only at a 0.00 difference as of the statement date, with at least one statement line.
+  const completeBlock = items.length === 0 ? 'noItems' : !isZeroAmount(detail.difference) ? 'unbalanced' : null;
+  const outstandingCount = detail.outstandingBook?.count ?? ledger.length;
 
-  const matchEntry = (entryId: string) => {
-    // Pair with the first unmatched statement line.
-    const unmatched = items.find((i) => !i.isMatched);
-    if (unmatched) {
-      matchMutation.mutate({ itemId: unmatched.id, ledgerEntryId: entryId });
-    } else {
+  const matchEntry = (entry: LedgerEntry) => {
+    const pick = pickStatementLine(items, entry);
+    if ('line' in pick) {
+      matchMutation.mutate({ itemId: pick.line.id, ledgerEntryId: entry.id });
+    } else if (pick.reason === 'noUnmatched') {
       toast.error(t('reconciliationWorkspace.toast.noUnmatched'));
+    } else {
+      toast.error(t('reconciliationWorkspace.toast.noSameAmount', { amount: formatRupiah(num(entry.debit) - num(entry.credit), { decimals: 2 }) }));
     }
   };
 
@@ -220,13 +195,18 @@ export function ReconciliationWorkspace({ id, canEdit, onBack }: Props) {
       <PageHeader
         breadcrumbs={[{ label: t('reconciliationWorkspace.breadcrumb'), href: '/reconciliation' }, { label: detail.account.name }]}
         title={`${detail.account.accountNumber} - ${detail.account.name}`}
-        description={t('reconciliationWorkspace.statementAsOf', { date: formatDate(detail.statementDate) })}
+        description={t('reconciliationWorkspace.statementAsOf', { date: formatDate(detail.statementDay ?? detail.statementDate) })}
         actions={
           <>
             <StatusBadge status={detail.status} />
             {backButton}
             {editable && (
-              <Button onClick={() => setConfirmComplete(true)} loading={completeMutation.isPending}>
+              <Button
+                onClick={() => setConfirmComplete(true)}
+                loading={completeMutation.isPending}
+                disabled={completeBlock !== null}
+                aria-describedby={completeBlock ? `${formId}-complete-block` : undefined}
+              >
                 <Check aria-hidden />
                 {t('reconciliationWorkspace.complete')}
               </Button>
@@ -235,23 +215,14 @@ export function ReconciliationWorkspace({ id, canEdit, onBack }: Props) {
         }
       />
 
-      <section aria-label={t('reconciliationWorkspace.summary.label')} className="grid grid-cols-2 gap-3 lg:grid-cols-4">
-        <StatCard label={t('reconciliationWorkspace.summary.book')} icon={CreditCard} value={formatRupiah(detail.bookBalance, { compact: true })} valueTitle={formatRupiah(detail.bookBalance)} hint={formatRupiah(detail.bookBalance)} />
-        <StatCard label={t('reconciliationWorkspace.summary.statement')} icon={Building2} value={formatRupiah(detail.statementBalance, { compact: true })} valueTitle={formatRupiah(detail.statementBalance)} hint={formatRupiah(detail.statementBalance)} />
-        <StatCard
-          label={t('reconciliationWorkspace.summary.difference')}
-          icon={AlertTriangle}
-          value={<span className={balanced ? 'text-success-text' : 'text-warning-text'}>{formatRupiah(difference, { compact: true })}</span>}
-          valueTitle={formatRupiah(difference)}
-          hint={balanced ? t('reconciliationWorkspace.summary.balanced') : formatRupiah(difference)}
-        />
-        <StatCard
-          label={t('reconciliationWorkspace.summary.matched')}
-          icon={CheckCircle2}
-          value={`${formatNumber(matchedCount)} / ${formatNumber(items.length)}`}
-          hint={t('reconciliationWorkspace.summary.matchedHint')}
-        />
-      </section>
+      {editable && completeBlock && (
+        <p id={`${formId}-complete-block`} className="flex items-center gap-2 text-sm text-warning-text">
+          <AlertTriangle className="size-4 shrink-0" aria-hidden />
+          {t(`reconciliationWorkspace.completeBlocked.${completeBlock}`)}
+        </p>
+      )}
+
+      <ReconciliationSummary detail={detail} />
 
       <div className="grid grid-cols-1 gap-5 lg:grid-cols-2">
         {/* Left: book transactions not matched yet */}
@@ -260,7 +231,10 @@ export function ReconciliationWorkspace({ id, canEdit, onBack }: Props) {
             <h2 id={`${formId}-book`} className="text-sm font-semibold text-foreground">
               {t('reconciliationWorkspace.book.title')}
             </h2>
-            <p className="text-xs text-muted-foreground">{t('reconciliationWorkspace.book.unmatched', { count: ledger.length })}</p>
+            <p className="text-xs text-muted-foreground">
+              {t('reconciliationWorkspace.book.unmatched', { count: outstandingCount })}
+              {detailQuery.hasMore && ` · ${t('reconciliationWorkspace.book.shown', { count: ledger.length })}`}
+            </p>
           </header>
           {ledger.length === 0 ? (
             <EmptyState compact title={t('reconciliationWorkspace.book.empty.title')} description={t('reconciliationWorkspace.book.empty.description')} />
@@ -301,7 +275,7 @@ export function ReconciliationWorkspace({ id, canEdit, onBack }: Props) {
                             <Button
                               variant="ghost"
                               size="sm"
-                              onClick={() => matchEntry(entry.id)}
+                              onClick={() => matchEntry(entry)}
                               disabled={matchMutation.isPending}
                               aria-label={t('reconciliationWorkspace.matchLabel', { entry: ledgerEntryLabel(entry), date: formatDate(entry.date) })}
                               className="text-primary-hover"
@@ -316,6 +290,13 @@ export function ReconciliationWorkspace({ id, canEdit, onBack }: Props) {
                   })}
                 </TableBody>
               </table>
+              {detailQuery.hasMore && (
+                <div className="border-t border-border px-4 py-2 text-center">
+                  <Button variant="outline" size="sm" onClick={detailQuery.loadMore} loading={detailQuery.isLoadingMore}>
+                    {t('reconciliationWorkspace.book.loadMore')}
+                  </Button>
+                </div>
+              )}
             </div>
           )}
         </section>
@@ -422,7 +403,9 @@ export function ReconciliationWorkspace({ id, canEdit, onBack }: Props) {
                   {items.map((item) => (
                     <TableRow key={item.id}>
                       <TableCell className="py-2">
-                        {item.isMatched ? (
+                        {item.matchedEntryCancelled ? (
+                          <AlertTriangle className="size-4 text-warning-text" aria-label={t('reconciliationWorkspace.matchVoided')} />
+                        ) : item.isMatched ? (
                           <CheckCircle2 className="size-4 text-success-text" aria-label={t('reconciliationWorkspace.matched')} />
                         ) : (
                           <Circle className="size-4 text-muted-foreground" aria-label={t('reconciliationWorkspace.notMatched')} />
@@ -431,6 +414,7 @@ export function ReconciliationWorkspace({ id, canEdit, onBack }: Props) {
                       <TableCell className="max-w-40 py-2 sm:max-w-56">
                         <p className="truncate text-foreground">{item.statementDesc || t('reconciliationWorkspace.noDescription')}</p>
                         {item.statementDate && <p className="num text-xs text-muted-foreground">{formatDate(item.statementDate)}</p>}
+                        {item.matchedEntryCancelled && <p className="text-xs text-warning-text">{t('reconciliationWorkspace.matchVoidedHint')}</p>}
                       </TableCell>
                       <TableCell numeric className="py-2 font-medium text-foreground">
                         {money(item.statementAmount)}
