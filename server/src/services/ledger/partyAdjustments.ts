@@ -33,19 +33,22 @@ const SOURCES_SQL = Prisma.raw(MANUAL_ADJUSTMENT_SOURCES.map((s) => `'${s}'`).jo
 
 /**
  * `SELECT party_id, amount` per party: the manual adjustment on `accountIds`, signed by `sign`.
- * `partyIds` narrows it to those parties. With no account (role not mapped) or an empty party list
- * it yields no rows, so it can always be joined.
+ * `partyIds` narrows it to those parties; `before` keeps the rows dated before that instant (the
+ * aging as of a date, services/reports/agingAsOf.ts). With no account (role not mapped) or an empty
+ * party list it yields no rows, so it can always be joined.
  */
 export function manualPartyAdjustmentSql(
   accountIds: readonly string[],
   sign: AdjustmentSign,
   partyIds?: readonly string[],
+  before?: Date,
 ): Prisma.Sql {
   if (accountIds.length === 0 || partyIds?.length === 0) {
     return Prisma.sql`SELECT NULL::text AS party_id, 0::numeric AS amount WHERE false`;
   }
   const amount = sign === 'debit' ? Prisma.sql`ale.debit - ale.credit` : Prisma.sql`ale.credit - ale.debit`;
   const parties = partyIds ? Prisma.sql`AND ale.party_id IN (${Prisma.join(partyIds)})` : Prisma.empty;
+  const dated = before ? Prisma.sql`AND ale.date < ${before}` : Prisma.empty;
   return Prisma.sql`
     SELECT ale.party_id, SUM(${amount}) AS amount
       FROM accounting_ledger_entries ale
@@ -57,6 +60,7 @@ export function manualPartyAdjustmentSql(
        AND ale.party_id IS NOT NULL
        AND ale.account_id IN (${Prisma.join(accountIds)})
        ${parties}
+       ${dated}
      GROUP BY ale.party_id`;
 }
 
