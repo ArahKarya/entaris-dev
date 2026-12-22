@@ -178,6 +178,16 @@ export const SALES_MESSAGES: MessageDictionary = {
   // stock locks (E3-R3): the invoice links only Submitted, unbilled delivery notes (services/salesInvoiceSubmit.ts)
   "Surat Jalan sudah dibatalkan atau sudah ada di invoice lain. Muat ulang lalu pilih Surat Jalan yang belum ditagih.": "A Delivery Order is cancelled or already on another invoice. Reload and pick Delivery Orders that are not invoiced yet.",
   "Item \"{0}\" harus di-kirim via Surat Jalan terlebih dahulu. Direct-sale dari invoice sudah ditutup.": "Item \"{0}\" must be shipped through a Delivery Order first. Direct sales from invoices are closed.",
+  // delivery billing (E4-R4/E3-R13): services/deliveryOrderBilling.ts
+  "Satu baris Surat Jalan ditagih dua kali di Invoice ini.": "One Delivery Order line is billed twice on this Invoice.",
+  "Surat Jalan {0} milik Customer lain; Invoice hanya bisa menagih Surat Jalan Customer-nya sendiri.": "Delivery Order {0} belongs to another Customer; an Invoice can only bill its own Customer's Delivery Orders.",
+  "Tanggal Invoice ({0}) sebelum tanggal Surat Jalan {1} ({2}).": "The Invoice date ({0}) is before the date of Delivery Order {1} ({2}).",
+  "Surat Jalan {0} harus ditagih utuh; baris yang belum dimuat: {1}. Untuk menagih sebagian, ubah Surat Jalan dulu.": "Delivery Order {0} must be billed whole; lines not on the Invoice: {1}. To bill part of it, edit the Delivery Order first.",
+  "Barang baris \"{0}\" di Invoice berbeda dari Surat Jalan {1}.": "The item of line \"{0}\" on the Invoice differs from Delivery Order {1}.",
+  "Qty baris \"{0}\" di Invoice ({1}) berbeda dari Surat Jalan {2} ({3}). Untuk menagih qty lain, ubah Surat Jalan dulu.": "The quantity of line \"{0}\" on the Invoice ({1}) differs from Delivery Order {2} ({3}). To bill another quantity, edit the Delivery Order first.",
+  "Gudang baris \"{0}\" di Invoice berbeda dari Surat Jalan {1}.": "The warehouse of line \"{0}\" on the Invoice differs from Delivery Order {1}.",
+  "Satuan baris \"{0}\" di Invoice berbeda dari Surat Jalan {1}.": "The unit of line \"{0}\" on the Invoice differs from Delivery Order {1}.",
+  "Baris \"{0}\" di Surat Jalan {1} tidak punya pergerakan stok keluar aktif dari Surat Jalan itu, jadi HPP-nya tidak diketahui.": "Line \"{0}\" of Delivery Order {1} has no active stock-out movement of that Delivery Order, so its COGS is unknown.",
   "Status pesanan tidak dikenal.": "Unknown order status.",
   "Retur sudah dibatalkan.": "Return is already cancelled.",
   "Kredit customer dari retur ini sudah dipakai di invoice lain. Batalkan penggunaan kredit terlebih dahulu.": "Customer credit from this return has been used on another invoice. Cancel that credit usage first.",

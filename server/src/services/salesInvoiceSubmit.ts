@@ -9,6 +9,7 @@ import { systemAccounts } from './systemAccounts';
 import { cogsAccountFor } from './ledger/systemRoleAccounts';
 import { inventoryAccountFor } from './inventory/itemMasterGuard';
 import { logger } from '../lib/logger';
+import { assertDeliveryCoverageInTx, type DeliveryCoverage } from './deliveryOrderBilling';
 
 type Tx = Prisma.TransactionClient;
 
@@ -169,27 +170,33 @@ export async function submitSalesInvoiceInTx(
   // invoice link read in the loop below are the committed ones, and a second invoice billing the
   // same note waits here and then sees it billed. The notes are checked here, before any account
   // is locked, so a refusal never waits behind an invoice cancel that holds the AR row.
+  // Each note is billed whole (services/deliveryOrderBilling.ts): its lines take their warehouse,
+  // unit and loaded cost from the note.
   const billedDoItemIds = resolvedItems.flatMap((it) => (it.deliveryOrderItemId ? [it.deliveryOrderItemId] : []));
+  let coverage: DeliveryCoverage = { lines: new Map(), deliveryOrderIds: [] };
   if (billedDoItemIds.length > 0) {
     await tx.$queryRaw`
       SELECT id FROM delivery_orders
       WHERE id IN (SELECT delivery_order_id FROM delivery_order_items WHERE id IN (${Prisma.join(billedDoItemIds)}))
       ORDER BY id FOR UPDATE`;
-    // Read after the lock: an edit that replaced a note's lines while this waited removed them.
-    const billedLines = await tx.deliveryOrderItem.findMany({
-      where: { id: { in: billedDoItemIds } },
-      select: { id: true, deliveryOrder: { select: { doNumber: true, status: true, invoiceId: true } } },
+    coverage = await assertDeliveryCoverageInTx(tx, {
+      partyId: body.partyId,
+      invoiceDate: parsedDate,
+      // resolvedItems[i] is body.items[i]; the unit as sent (resolvedItems defaults it to 'pcs').
+      lines: resolvedItems.flatMap((it, i) => (it.deliveryOrderItemId
+        ? [{
+            deliveryOrderItemId: it.deliveryOrderItemId, inventoryItemId: it.inventoryItemId,
+            warehouseId: it.warehouseId, unit: body.items[i].unit || null, quantity: it.quantity,
+          }]
+        : [])),
     });
-    const billedById = new Map(billedLines.map((l) => [l.id, l.deliveryOrder]));
-    for (const lineId of billedDoItemIds) {
-      const note = billedById.get(lineId);
-      if (!note) throw new BusinessError(`Baris dari Surat Jalan tidak ditemukan (id=${lineId}).`);
-      if (note.status === 'Cancelled') {
-        throw new BusinessError(`Surat Jalan ${note.doNumber} sudah dibatalkan dan tidak bisa di-invoice.`);
-      }
-      if (note.invoiceId) throw new BusinessError(`Surat Jalan ${note.doNumber} sudah ada di invoice lain.`);
-    }
   }
+  const invoiceLines = resolvedItems.map((it) => {
+    const source = it.deliveryOrderItemId ? coverage.lines.get(it.deliveryOrderItemId) : undefined;
+    return source
+      ? { ...it, warehouseId: source.warehouseId, unit: source.unit, unitCostLoaded: source.unitCostLoaded?.toString() ?? null }
+      : it;
+  });
 
   const subtotal = resolvedItems.reduce((sum, item) => sum.plus(new Decimal(item.amount)), new Decimal(0));
   const taxAmount = resolvedItems.reduce(
@@ -232,7 +239,7 @@ export async function submitSalesInvoiceInTx(
       fiscalYearId: fiscalYear.id,
       createdBy: userId,
       submittedAt: new Date(),
-      items: { create: resolvedItems },
+      items: { create: invoiceLines },
     },
     include: { customer: true, items: true },
   });
@@ -328,15 +335,12 @@ export async function submitSalesInvoiceInTx(
   await recalcPartyOutstanding(tx, body.partyId);
 
   // COGS: the goods left stock at DO submit, through the value ledger. COGS of a billed DO line is
-  // the value its Out movement took out of the book (−value_delta), whatever quantity the invoice
-  // line states and whether or not the item is still active, so the credit to the item's
-  // inventory account equals what left its stock_value. Which DO lines an invoice must bill is
-  // E3-PR10. A DO line with no active movement moved no value: no COGS.
+  // the value its Out movement took out of the book (−value_delta), whether or not the item is
+  // still active, so the credit to the item's inventory account equals what left its stock_value.
+  // E3-PR10: the note is billed whole, line for line, and each inventory line has the note's
+  // active movement (assertDeliveryCoverageInTx above, under the note locks).
   let totalCogs = new Decimal(0);
   const cogsByAccount = new Map<string, { amount: Decimal; names: string[] }>();
-  // Collect DO ids touched by this invoice so we can mark them as Invoiced
-  // after the loop.
-  const linkedDOIds = new Set<string>();
   for (const item of invoice.items) {
     const invItemId = item.inventoryItemId;
     if (!invItemId) continue;
@@ -345,23 +349,9 @@ export async function submitSalesInvoiceInTx(
     if (!inventoryItem) continue;
 
     // From-DO branch
-    if (item.deliveryOrderItemId) {
-      const doItem = await tx.deliveryOrderItem.findUnique({
-        where: { id: item.deliveryOrderItemId },
-        include: { stockMovement: true },
-      });
-      if (!doItem) {
-        throw new BusinessError(`Baris dari Surat Jalan tidak ditemukan (id=${item.deliveryOrderItemId}).`);
-      }
-      // Status and invoice link were checked under the row lock before the journals.
-      const movement = doItem.stockMovement && !doItem.stockMovement.isCancelled ? doItem.stockMovement : null;
-      if (!movement) {
-        logger.warn(
-          { invoiceId: invoice.id, doId: doItem.deliveryOrderId, doItemId: doItem.id, stockMovementId: doItem.stockMovementId },
-          'Sales invoice line billed from a delivery order line without an active stock movement: no COGS',
-        );
-      }
-      const cogsAmount = movement ? new Decimal(movement.valueDelta.toString()).negated() : new Decimal(0);
+    const source = item.deliveryOrderItemId ? coverage.lines.get(item.deliveryOrderItemId) : undefined;
+    if (source) {
+      const cogsAmount = source.cogs;
 
       totalCogs = totalCogs.plus(cogsAmount);
       const invAcctId = await inventoryAccountFor(tx, inventoryItem);
@@ -374,9 +364,8 @@ export async function submitSalesInvoiceInTx(
         cogsByAccount.set(invAcctId, { amount: cogsAmount, names: [item.itemName] });
       }
 
-      linkedDOIds.add(doItem.deliveryOrderId);
       logger.info(
-        { invoiceId: invoice.id, doId: doItem.deliveryOrderId, doItemId: doItem.id, qty: Number(item.quantity), cogs: cogsAmount.toFixed(2) },
+        { invoiceId: invoice.id, doItemId: item.deliveryOrderItemId, qty: Number(item.quantity), cogs: cogsAmount.toFixed(2) },
         'Sales invoice line billed from existing delivery order',
       );
       continue; // skip the direct-sale path
@@ -389,15 +378,16 @@ export async function submitSalesInvoiceInTx(
     );
   }
 
-  // Mark every touched DO as Invoiced (link back to this invoice). Only a Submitted note that no
-  // invoice bills yet is linked; under the row locks taken above the count always matches, so a
-  // mismatch means the lock was bypassed and nothing is posted.
-  if (linkedDOIds.size > 0) {
+  // Mark every billed DO as Invoiced (link back to this invoice), a note of non-inventory lines
+  // only too. Only a Submitted note that no invoice bills yet is linked; under the row locks taken
+  // above the count always matches, so a mismatch means the lock was bypassed and nothing is posted.
+  const linkedDOIds = coverage.deliveryOrderIds;
+  if (linkedDOIds.length > 0) {
     const linked = await tx.deliveryOrder.updateMany({
-      where: { id: { in: Array.from(linkedDOIds) }, invoiceId: null, status: 'Submitted' },
+      where: { id: { in: linkedDOIds }, invoiceId: null, status: 'Submitted' },
       data: { invoiceId: invoice.id, invoicedAt: new Date() },
     });
-    if (linked.count !== linkedDOIds.size) {
+    if (linked.count !== linkedDOIds.length) {
       throw new BusinessError('Surat Jalan sudah dibatalkan atau sudah ada di invoice lain. Muat ulang lalu pilih Surat Jalan yang belum ditagih.');
     }
   }

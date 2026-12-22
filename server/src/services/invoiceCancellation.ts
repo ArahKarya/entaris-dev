@@ -16,6 +16,8 @@ import type { NegativeStockBypass } from '../utils/negativeStockGate';
 import { syncReceiptBillingInTx } from './purchaseBillingSync';
 import { cancelLandedAllocations, externalLandedReceiptIds } from './purchaseLandedCost';
 import { activePurchaseReturnNumbers, assertNoActivePurchaseReturns } from './purchaseReturnGuard';
+import { unlinkTemporaryNotesFromDoInTx } from './temporaryDeliveryNote';
+import { recomputeDeliveredQtyInTx } from './salesOrderDelivery';
 
 type Tx = Prisma.TransactionClient;
 
@@ -115,7 +117,8 @@ export const INVOICE_HAS_ACTIVE_RETURNS = 'INVOICE_HAS_ACTIVE_RETURNS';
  * Cancel a sales invoice: cancel its JE, COGS JE and their -suffixed satellites (balances reversed per JE item account, so
  * per-item COGS sub-accounts are restored), reverse its own stock movements through the value
  * ledger (quantity and value; when goods of the item went out after them, a true-up against COGS,
- * E3-R8; delivery-order movements stay with the note), recompute party outstanding. Rejected with PERIOD_CLOSED when the invoice's fiscal year, or that of any journal
+ * E3-R8; delivery-order movements stay with the note, which goes back to unbilled, while a note
+ * made from the invoice is cancelled with it), recompute party outstanding. Rejected with PERIOD_CLOSED when the invoice's fiscal year, or that of any journal
  * it voids, is closed, and then with INVOICE_HAS_ACTIVE_RETURNS while a return is not cancelled.
  * `trail` (who and why) is stored on the voided journals. Caller owns the transaction.
  */
@@ -206,23 +209,62 @@ export async function cancelSalesInvoiceInTx(
   // auto-settle JVs, otherwise later stock-ins keep moving inventory value into HPP.
   await closeCogsBackfillForSalesInvoice(tx, invoice.id, trail);
 
-  // Release linked Delivery Orders back to Submitted state so they can be
-  // billed by another invoice. Their stock movements remain valid.
-  await tx.deliveryOrder.updateMany({
-    where: { invoiceId: invoice.id },
-    data: { invoiceId: null, invoicedAt: null },
-  });
-
-  // delivery_order_item_id is @unique: null it so a new invoice can bind the same DO.
-  // Lines are kept for the audit trail.
-  await tx.salesInvoiceItem.updateMany({
-    where: { salesInvoiceId: invoice.id, deliveryOrderItemId: { not: null } },
-    data: { deliveryOrderItemId: null },
-  });
+  await settleBilledDeliveryOrdersInTx(tx, invoice.id);
 
   await recalcPartyOutstanding(tx, invoice.partyId);
 
   return { id: invoice.id, status: 'Cancelled' };
+}
+
+/**
+ * The delivery notes of a cancelled sales invoice (locked by the caller). A note made afterwards
+ * from the invoice (`/from-invoice`, services/deliveryOrderFromInvoice.ts) moved no stock of its
+ * own: its lines point at the invoice's Out movements, which the cancel has just reversed, or at
+ * none when the invoice qty was revised after the movement. Billed again it would post no COGS for
+ * goods that are back in stock, so it is cancelled with the invoice and keeps its links (S-30),
+ * and its Surat Jalan Sementara are Open again as on the note's own cancel. Only its status
+ * changes, with no stock or journal, so a note in a locked period is cancelled too (plan step 8
+ * decision #8). Every other note goes back to Submitted, unbilled; its stock movements stay valid.
+ * Every invoice line outside the cancelled notes drops its link (delivery_order_item_id is
+ * @unique), also one to a note the invoice never linked (a non-inventory note billed before
+ * PR-8.S1), so a new invoice can bill it. The lines themselves are kept for the audit trail.
+ */
+async function settleBilledDeliveryOrdersInTx(tx: Tx, invoiceId: string): Promise<void> {
+  const notes = await tx.deliveryOrder.findMany({
+    where: { invoiceId },
+    select: {
+      id: true, salesOrderId: true, status: true,
+      items: { select: { inventoryItemId: true, stockMovement: { select: { referenceType: true, referenceId: true } } } },
+    },
+  });
+  const movedStock = new Set((await tx.stockMovement.findMany({
+    where: { referenceType: 'DeliveryOrder', referenceId: { in: notes.map((n) => n.id) }, isCancelled: false },
+    select: { referenceId: true },
+  })).map((sm) => sm.referenceId));
+  const fromInvoiceNotes = notes.filter((n) =>
+    n.items.some((l) => l.stockMovement?.referenceType === 'SalesInvoice' && l.stockMovement.referenceId === invoiceId)
+    || (n.items.some((l) => l.inventoryItemId) && !movedStock.has(n.id)));
+  const fromInvoice = fromInvoiceNotes.map((n) => n.id);
+  for (const note of fromInvoiceNotes.filter((n) => n.status !== 'Cancelled')) {
+    await tx.deliveryOrder.update({ where: { id: note.id }, data: { status: 'Cancelled', cancelledAt: new Date() } });
+    await unlinkTemporaryNotesFromDoInTx(tx, note.id);
+    if (note.salesOrderId) await recomputeDeliveredQtyInTx(tx, note.salesOrderId);
+  }
+  const released = notes.map((n) => n.id).filter((id) => !fromInvoice.includes(id));
+  if (released.length > 0) {
+    await tx.deliveryOrder.updateMany({
+      where: { id: { in: released } },
+      data: { invoiceId: null, invoicedAt: null },
+    });
+  }
+  await tx.salesInvoiceItem.updateMany({
+    where: {
+      salesInvoiceId: invoiceId,
+      deliveryOrderItemId: { not: null },
+      NOT: { deliveryOrderItem: { deliveryOrderId: { in: fromInvoice } } },
+    },
+    data: { deliveryOrderItemId: null },
+  });
 }
 
 /**

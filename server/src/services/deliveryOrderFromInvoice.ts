@@ -3,6 +3,7 @@ import { BusinessError } from '../utils/errors';
 import { generateDocumentNumber } from '../utils/documentNumber';
 import { getOpenFiscalYear } from '../utils/fiscalYear';
 import { logger } from '../lib/logger';
+import { lockArThenSalesInvoiceInTx } from './salesInvoiceStatus';
 
 type Tx = Prisma.TransactionClient;
 
@@ -19,6 +20,9 @@ export interface CreateDOFromInvoiceInput {
  * Create a Surat Jalan for an invoice that already moved stock and posted COGS (direct sale).
  * DO items point at the invoice's existing stock movements; non-inventory lines are skipped.
  * No stock change, no new movements, no GL impact (a normal DO submit would double the stock out).
+ * The invoice is locked (AR row, then the invoice, as its cancel takes them) before its status and
+ * existing note are read: a cancel either waits for the new note and cancels it with the invoice
+ * (S-30), or commits first and this call is refused.
  */
 export async function createDeliveryOrderFromInvoiceInTx(
   tx: Tx,
@@ -28,6 +32,7 @@ export async function createDeliveryOrderFromInvoiceInTx(
   const parsedDate = new Date(body.date);
   if (isNaN(parsedDate.getTime())) throw new BusinessError('Format tanggal tidak valid.');
 
+  await lockArThenSalesInvoiceInTx(tx, body.invoiceId);
   const invoice = await tx.salesInvoice.findUnique({
     where: { id: body.invoiceId },
     include: {

@@ -4,7 +4,8 @@
  * - receipt -> delivery order -> invoice: COGS is the value the DO's Out took out of the book
  *   (−value_delta, 225.030.000,00 for 45.000 of 90.000 kg at 5.000,666667, not qty x unit cost
  *   225.030.000,02), and the GL of the item's inventory account equals stock_value after the invoice;
- * - an invoice quantity that differs from the note still posts the note's movement value;
+ * - an invoice quantity that differs from the note is refused (PR-8.S1); billed as delivered it posts
+ *   the note's movement value;
  * - a note of an item switched off before billing still posts its COGS;
  * - DO edit and cancel take the old rows back exactly;
  * - cancelling a billed invoice voids its COGS and leaves the note's value out of the book (a note
@@ -33,6 +34,7 @@ import { sourceKeys } from '../../services/ledger/journalSource';
 import { systemAccounts } from '../../services/systemAccounts';
 import { postJournal } from '../../services/ledger/postJournal';
 import { DOCUMENT_RULE } from '../../services/ledger/accountGuard';
+import { DELIVERY_BILLING_LINE_MISMATCH } from '../../services/deliveryOrderBilling';
 
 const state = vi.hoisted(() => ({ tx: null as Tx | null, today: null as string | null }));
 vi.mock('../../lib/prisma', () => ({ prisma: txPrismaProxy(state) }));
@@ -152,11 +154,13 @@ d('outbound paths on the value ledger (PR-6.4d)', () => {
     });
   });
 
-  it('an invoice quantity that differs from the note posts the note\'s movement value (3.600.000, not 250 x 12.000)', async () => {
+  it('an invoice quantity that differs from the note is refused (E3-R13); billed as delivered it posts the note\'s movement value', async () => {
     await inWorld(async (tx, w) => {
       await receiveStock(tx, w, { warehouseId: w.warehouseA.id, qty: 1_000, avg: 12_000, day: DAY });
       const doc = await deliver(tx, w, DAY, [{ qty: 300 }]);
-      const invoice = await invoiceDelivery(tx, w, DAY, doc, { rate: 15_000, qty: 250 });
+      await expect(inRouteTx((t) => invoiceDelivery(t, w, DAY, doc, { rate: 15_000, qty: 250 })))
+        .rejects.toMatchObject({ code: DELIVERY_BILLING_LINE_MISMATCH });
+      const invoice = await invoiceDelivery(tx, w, DAY, doc, { rate: 15_000 });
       expect(await cogsJournal(tx, w, invoice.invoiceNumber)).toEqual({ status: 'Submitted', cogsDebit: '3600000.00', inventoryCredit: '3600000.00' });
       expect(await bookOf(tx, w.item.id)).toEqual({ stock: '700.000', value: '8400000.00', average: '12000.000000' });
       expect(money(await glBalance(tx, w.accounts.inventory.id))).toBe('8400000.00');

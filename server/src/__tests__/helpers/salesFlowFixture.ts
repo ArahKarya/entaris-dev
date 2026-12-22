@@ -3,7 +3,9 @@ import type { Prisma } from '@prisma/client';
 import { systemAccounts } from '../../services/systemAccounts';
 import { submitDeliveryOrderInTx } from '../../services/deliveryOrderSubmit';
 import { submitGoodsReceiptInTx } from '../../services/goodsReceiptSubmit';
-import { submitSalesInvoiceInTx } from '../../services/salesInvoiceSubmit';
+import { submitSalesInvoiceInTx, type SubmitSalesInvoiceInput } from '../../services/salesInvoiceSubmit';
+import { createDeliveryOrderFromInvoiceInTx } from '../../services/deliveryOrderFromInvoice';
+import { postOutbound } from '../../services/inventory/inventoryLedger';
 import { createFiscalYear } from './periodFixture';
 
 type Tx = Prisma.TransactionClient;
@@ -126,6 +128,87 @@ export function invoiceDelivery(
     potongan: opts.potongan,
     biayaLain: opts.biayaLain,
   }, w.userId);
+}
+
+/** Another item of the world on the same leaf inventory account, for a note of several items. */
+export async function addItem(tx: Tx, label: string, inventoryAccountId: string): Promise<{ id: string; name: string }> {
+  const t = tag();
+  const item = await tx.inventoryItem.create({
+    data: { code: `SF-${label}-${t}`, name: `${label} SF ${t}`, unit: 'kg', isActive: true, accountId: inventoryAccountId },
+  });
+  return { id: item.id, name: item.name };
+}
+
+export interface NoteLine {
+  /** null: a non-inventory line (a sack, freight) that moves no stock. */
+  itemId: string | null;
+  name: string;
+  qty: number;
+  warehouseId?: string;
+  unit?: string;
+}
+
+/** A delivery order of several lines through the real service; the Customer defaults to the world's. */
+export function deliverLines(tx: Tx, w: SalesFlowWorld, day: string, lines: NoteLine[], partyId: string = w.customer.id) {
+  return submitDeliveryOrderInTx(tx, {
+    date: day,
+    partyId,
+    items: lines.map((l) => ({
+      inventoryItemId: l.itemId, warehouseId: l.itemId ? (l.warehouseId ?? w.warehouseA.id) : null,
+      itemName: l.name, quantity: l.qty, unit: l.unit ?? 'kg',
+    })),
+  }, w.userId);
+}
+
+type NoteForBilling = {
+  items: { id: string; inventoryItemId: string | null; warehouseId: string | null; itemName: string; quantity: Prisma.Decimal | number; unit: string }[];
+};
+
+/** Invoice lines that bill the note line for line at `rate`, the way the invoice form sends them. */
+export function billLinesOf(doc: NoteForBilling, rate: number): SubmitSalesInvoiceInput['items'] {
+  return doc.items.map((line) => ({
+    itemName: line.itemName, itemType: 'product' as const, inventoryItemId: line.inventoryItemId, warehouseId: line.warehouseId,
+    deliveryOrderItemId: line.id, quantity: Number(line.quantity), unit: line.unit, rate,
+  }));
+}
+
+/**
+ * A legacy direct-sale invoice (from before sales went through the Surat Jalan): an invoice line of
+ * the world's item and an Out movement owned by the invoice ('SalesInvoice', through the value
+ * ledger), then the note made afterwards from it by the real `/from-invoice` service, whose line
+ * points at that movement. No journal: the tests look at stock and the note. `billedQty`: the
+ * invoice line's qty differs from its movement's (a -CORR-QTY revision), so the note line matches
+ * no movement and keeps none.
+ */
+export async function legacyDirectSaleWithNote(
+  tx: Tx,
+  w: SalesFlowWorld,
+  input: { day: string; qty: number; rate: number; warehouseId?: string; billedQty?: number },
+): Promise<{ invoiceId: string; deliveryOrderId: string; movementId: string }> {
+  const warehouseId = input.warehouseId ?? w.warehouseA.id;
+  const date = new Date(input.day);
+  const billedQty = input.billedQty ?? input.qty;
+  const amount = new Decimal(billedQty).times(input.rate).toNumber();
+  const sales = await systemAccounts.getAccount('SALES');
+  const invoice = await tx.salesInvoice.create({
+    data: {
+      invoiceNumber: `SI-LEGACY-${tag()}`, date, partyId: w.customer.id, grandTotal: amount, outstanding: amount,
+      status: 'Submitted', fiscalYearId: w.fyId, createdBy: w.userId, submittedAt: date,
+      items: {
+        create: [{
+          itemName: w.item.name, itemType: 'product', inventoryItemId: w.item.id, warehouseId,
+          quantity: billedQty, unit: 'kg', rate: input.rate, amount, accountId: sales.id,
+        }],
+      },
+    },
+  });
+  const out = await postOutbound(tx, {
+    itemId: w.item.id, warehouseId, movementType: 'Out', quantity: input.qty, date, fiscalYearId: w.fyId,
+    createdById: w.userId, referenceType: 'SalesInvoice', referenceId: invoice.id, referenceNumber: invoice.invoiceNumber,
+    offsetAccountId: w.accounts.cogs.id,
+  });
+  const note = await createDeliveryOrderFromInvoiceInTx(tx, { invoiceId: invoice.id, date: input.day }, w.userId);
+  return { invoiceId: invoice.id, deliveryOrderId: note.id, movementId: out.movement.id };
 }
 
 /** Σ debit − credit of the account's live ledger entries (the GL balance of an ASSET or EXPENSE account). */
