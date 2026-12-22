@@ -2,7 +2,8 @@
 // (status follows outstanding) and E4-R2 (no cancel under an active return). Five sections:
 //   status-mismatch        status differs from the one its outstanding derives; --apply fixes it
 //   outstanding-mismatch   outstanding differs from grand total less live allocations, active
-//                          returns' AR part and active deposit applications; reported only
+//                          returns' AR part, active deposit applications and active receivable
+//                          adjustments (close remainder, E4-R15); reported only
 //   cancelled-with-returns cancelled invoice that still has a return not cancelled; reported only,
 //                          the accountant cancels the return from the menu
 //   cancelled-with-settlements
@@ -15,7 +16,7 @@
 // accountant who approved the run, recorded on one audit row per fixed invoice.
 
 import Decimal from 'decimal.js';
-import type { InvoiceStatus, Prisma } from '@prisma/client';
+import { Prisma, type InvoiceStatus } from '@prisma/client';
 import type { prisma } from '../lib/prisma';
 import { deriveSalesInvoiceStatus, resyncSalesInvoiceStatusInTx } from './salesInvoiceStatus';
 
@@ -85,10 +86,27 @@ const sumBy = (rows: Array<{ key: string; amount: Prisma.Decimal | null }>) => {
 const byDate = (a: { date: Date; invoiceNumber: string }, b: { date: Date; invoiceNumber: string }) =>
   a.date.getTime() - b.date.getTime() || a.invoiceNumber.localeCompare(b.invoiceNumber);
 
-/** Expected outstanding per invoice: grand total less live allocations, active returns' AR part and active deposit applications. */
+/**
+ * Active receivable adjustments per invoice (E4-R15), keyed by invoice id. Raw SQL behind a table
+ * probe: the step 8 sales/payment audit runs this on dumps from before ar_adjustments exists.
+ */
+async function activeAdjustments(db: Db, ids: readonly string[]): Promise<Array<{ key: string; amount: Prisma.Decimal | null }>> {
+  const [probe] = await db.$queryRaw<Array<{ present: boolean }>>`SELECT to_regclass('ar_adjustments') IS NOT NULL AS present`;
+  if (!probe?.present || ids.length === 0) return [];
+  return db.$queryRaw<Array<{ key: string; amount: Prisma.Decimal | null }>>`
+    SELECT sales_invoice_id AS key, SUM(amount) AS amount
+      FROM ar_adjustments
+     WHERE status <> 'Cancelled' AND sales_invoice_id IN (${Prisma.join(ids)})
+     GROUP BY sales_invoice_id`;
+}
+
+/**
+ * Expected outstanding per invoice: grand total less live allocations, active returns' AR part,
+ * active deposit applications and active receivable adjustments.
+ */
 async function expectedOutstanding(db: Db, invoices: readonly InvoiceLite[]): Promise<Map<string, Decimal>> {
   const ids = invoices.map((i) => i.id);
-  const [allocs, returns, apps] = await Promise.all([
+  const [allocs, returns, apps, adjustments] = await Promise.all([
     db.paymentAllocation.groupBy({
       by: ['invoiceId'],
       where: { invoiceType: 'SalesInvoice', invoiceId: { in: ids }, isCancelled: false, payment: { status: { not: 'Cancelled' } } },
@@ -104,15 +122,17 @@ async function expectedOutstanding(db: Db, invoices: readonly InvoiceLite[]): Pr
       where: { salesInvoiceId: { in: ids }, isCancelled: false },
       _sum: { appliedAmount: true },
     }),
+    activeAdjustments(db, ids),
   ]);
   const a = sumBy(allocs.map((r) => ({ key: r.invoiceId, amount: r._sum.allocatedAmount })));
   const r = sumBy(returns.map((x) => ({ key: x.salesInvoiceId, amount: x._sum.arReducedAmount })));
   const d = sumBy(apps.map((x) => ({ key: x.salesInvoiceId, amount: x._sum.appliedAmount })));
+  const j = sumBy(adjustments);
   const zero = new Decimal(0);
   return new Map(
     invoices.map((inv) => [
       inv.id,
-      new Decimal(inv.grandTotal.toString()).minus(a.get(inv.id) ?? zero).minus(r.get(inv.id) ?? zero).minus(d.get(inv.id) ?? zero),
+      new Decimal(inv.grandTotal.toString()).minus(a.get(inv.id) ?? zero).minus(r.get(inv.id) ?? zero).minus(d.get(inv.id) ?? zero).minus(j.get(inv.id) ?? zero),
     ]),
   );
 }

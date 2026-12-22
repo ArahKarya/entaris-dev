@@ -155,7 +155,7 @@ Untuk produksi yang berasal dari draf (`production_run_drafts`): approve membuat
 
 **Isi hasil:** { ok, status: "Approved", docNumber, documentType }.
 
-**Efek pembukuan/stok:** Tergantung documentType: PurchaseInvoice → faktur pembelian dibuat+posting seperti pi_create (CR Hutang Usaha 2.1.1; baris tertaut STT: DR Hutang Belum Tagih 2.1.5 @ biaya STT, selisih lewat baris Revaluation ke Persediaan/HPP; baris jasa/biaya tanpa barang dan tanpa STT: DR akun barisnya, beban atau biaya dibayar dimuka; baris isLandedCost dan biayaLain tanpa akun disebar ke baris STT menurut DPP; tidak ada yang jatuh ke Persediaan tanpa STT); ProductionRun → produksi diposting (stok bahan keluar, stok hasil masuk, WAC/HPP); SalesReturn → retur (stok masuk + pembalikan penjualan/HPP); DeliveryOrder → surat jalan (stok keluar + HPP); PurchaseReturn → retur pembelian diposting seperti pret_create (stok keluar rata-rata, JV-RB: DR Hutang Usaha/Uang Muka Pembelian atau Hutang Belum Ditagih / CR Persediaan, selisih ke 5.11; nilai dihitung ulang dari sumbernya saat disetujui); PurchaseOrder → status Draft→Submitted tanpa GL; ProductionRunEdit / PurchaseInvoiceRevisePrice → edit/revisi dieksekusi (koreksi stok/GL). Tipe ai_tool:<nama> (permintaan agen via MCP) → panggilan tersimpan dijalankan sebagai PENGAJU lewat handler aslinya (efek = efek tool tersebut; bila handler menolak dengan pasti (4xx), pengajuan kembali Pending; bila eksekusi terputus tanpa jawaban pasti (timeout, jaringan, 5xx, klaim Idempotency-Key yang masih berjalan atau terputus restart), pengajuan menjadi NeedsCheck dan bisa saja sudah tercatat).
+**Efek pembukuan/stok:** Tergantung documentType: PurchaseInvoice → faktur pembelian dibuat+posting seperti pi_create (CR Hutang Usaha 2.1.1; baris tertaut STT: DR Hutang Belum Tagih 2.1.5 @ biaya STT, selisih lewat baris Revaluation ke Persediaan/HPP; baris jasa/biaya tanpa barang dan tanpa STT: DR akun barisnya, beban atau biaya dibayar dimuka; baris isLandedCost dan biayaLain tanpa akun disebar ke baris STT menurut DPP; tidak ada yang jatuh ke Persediaan tanpa STT); ProductionRun → produksi diposting (stok bahan keluar, stok hasil masuk, WAC/HPP); SalesReturn → retur (stok masuk + pembalikan penjualan/HPP); DeliveryOrder → surat jalan (stok keluar + HPP); PurchaseReturn → retur pembelian diposting seperti pret_create (stok keluar rata-rata, JV-RB: DR Hutang Usaha/Uang Muka Pembelian atau Hutang Belum Ditagih / CR Persediaan, selisih ke 5.11; nilai dihitung ulang dari sumbernya saat disetujui); PurchaseOrder → status Draft→Submitted tanpa GL; ProductionRunEdit / PurchaseInvoiceRevisePrice → edit/revisi dieksekusi (koreksi stok/GL); SalesInvoiceCloseRemainder → tutup sisa seperti si_close_remainder sebesar sisa tagihan yang disimpan saat pengajuan (ditolak AR_ADJUSTMENT_AMOUNT_CHANGED bila sisa tagihan berubah). Tipe ai_tool:<nama> (permintaan agen via MCP) → panggilan tersimpan dijalankan sebagai PENGAJU lewat handler aslinya (efek = efek tool tersebut; bila handler menolak dengan pasti (4xx), pengajuan kembali Pending; bila eksekusi terputus tanpa jawaban pasti (timeout, jaringan, 5xx, klaim Idempotency-Key yang masih berjalan atau terputus restart), pengajuan menjadi NeedsCheck dan bisa saja sudah tercatat).
 
 **Teks konfirmasi:** SETUJUI pengajuan {id} dan jalankan dokumennya? (efek posting sesuai tipe dokumen)
 
@@ -235,7 +235,7 @@ Untuk produksi yang berasal dari draf (`production_run_drafts`): approve membuat
 
 ### appr_pending
 
-**Ringkasan:** Memeriksa apakah sebuah dokumen sedang punya pengajuan edit yang Pending (untuk badge "Menunggu persetujuan" dan mengunci tombol edit). Hanya untuk tipe edit ProductionRunEdit atau PurchaseInvoiceRevisePrice.
+**Ringkasan:** Memeriksa apakah sebuah dokumen sedang punya pengajuan edit yang Pending (untuk badge "Menunggu persetujuan" dan mengunci tombol edit). Hanya untuk tipe edit ProductionRunEdit, PurchaseInvoiceRevisePrice atau SalesInvoiceCloseRemainder.
 
 - **Risk / tier:** `read` / Auto
 - **Roles & izin:** Admin, Accountant, StaffProduksi (modul `approvals` / `view`)
@@ -246,8 +246,8 @@ Untuk produksi yang berasal dari draf (`production_run_drafts`): approve membuat
 
 | Nama | Lokasi | Tipe | Wajib | Keterangan |
 |---|---|---|---|---|
-| `documentType` | query | enum: `ProductionRunEdit`, `PurchaseInvoiceRevisePrice` | ya | ProductionRunEdit atau PurchaseInvoiceRevisePrice. |
-| `documentId` | query | `string` | ya | ID dokumen target (production run / purchase invoice). |
+| `documentType` | query | enum: `ProductionRunEdit`, `PurchaseInvoiceRevisePrice`, `SalesInvoiceCloseRemainder` | ya | ProductionRunEdit, PurchaseInvoiceRevisePrice atau SalesInvoiceCloseRemainder. |
+| `documentId` | query | `string` | ya | ID dokumen target (production run / purchase invoice / sales invoice). |
 
 **Contoh pemanggilan**
 
@@ -438,7 +438,7 @@ Untuk produksi yang berasal dari draf (`production_run_drafts`): approve membuat
 
 ### appr_request_get
 
-**Ringkasan:** Detail satu pengajuan approval beserta payload dan objek comparison (sebelum/sesudah untuk tipe edit ProductionRunEdit & PurchaseInvoiceRevisePrice).
+**Ringkasan:** Detail satu pengajuan approval beserta payload dan objek comparison (sebelum/sesudah untuk tipe edit ProductionRunEdit, PurchaseInvoiceRevisePrice & SalesInvoiceCloseRemainder).
 
 - **Risk / tier:** `read` / Auto
 - **Roles & izin:** Admin, Accountant, StaffProduksi (modul `approvals` / `view`)

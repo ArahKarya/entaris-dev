@@ -2,13 +2,13 @@
 
 > Dibangkitkan otomatis — jangan edit manual (`npm run ai-tools:docs`).
 
-Total **528** tool (read 246 · write 166 · critical 116); semuanya aktif secara default (override per tool di Settings → AIRA). Endpoint terlarang: [DENYLIST.md](DENYLIST.md). Istilah: [GLOSARIUM.md](GLOSARIUM.md).
+Total **530** tool (read 246 · write 167 · critical 117); semuanya aktif secara default (override per tool di Settings → AIRA). Endpoint terlarang: [DENYLIST.md](DENYLIST.md). Istilah: [GLOSARIUM.md](GLOSARIUM.md).
 
 ## Toolset
 
 | Toolset | Tool | read | write | critical | Ringkas |
 |---|---|---|---|---|---|
-| [Penjualan](penjualan.md) | 96 | 42 | 35 | 19 | Penawaran, Sales Order, Surat Jalan, Invoice Penjualan, Retur, Uang Muka Pelanggan. |
+| [Penjualan](penjualan.md) | 98 | 42 | 36 | 20 | Penawaran, Sales Order, Surat Jalan, Invoice Penjualan, Retur, Uang Muka Pelanggan. |
 | [Pembelian](pembelian.md) | 38 | 18 | 5 | 15 | PO, Penerimaan Barang (STT/BPB), Invoice Pembelian, Uang Muka Vendor. |
 | [Persediaan](persediaan.md) | 36 | 21 | 6 | 9 | Barang, gudang, mutasi stok, transfer, stok opname. |
 | [Produksi](produksi.md) | 28 | 13 | 9 | 6 | Draft & posting produksi, standar biaya, proses, mesin. |
@@ -494,6 +494,8 @@ Total **528** tool (read 246 · write 166 · critical 116); semuanya aktif secar
 | [`set_company_get`](sistem.md#set_company_get) | sistem | read | - | Admin, Accountant, StaffProduksi, Viewer | `GET /api/settings/company` |
 | [`set_company_update`](sistem.md#set_company_update) | sistem | critical | tidak | Admin | `PUT /api/settings/company` |
 | [`si_cancel`](penjualan.md#si_cancel) | penjualan | critical | tidak | Admin, Accountant | `POST /api/sales/invoices/:id/cancel` |
+| [`si_close_remainder`](penjualan.md#si_close_remainder) | penjualan | write | tidak | Admin, Accountant | `POST /api/sales/invoices/:id/close-remainder` |
+| [`si_close_remainder_cancel`](penjualan.md#si_close_remainder_cancel) | penjualan | critical | tidak | Admin, Accountant | `POST /api/sales/invoices/:id/close-remainder/:adjustmentId/cancel` |
 | [`si_create`](penjualan.md#si_create) | penjualan | critical | tidak | Admin, Accountant | `POST /api/sales/invoices` |
 | [`si_get`](penjualan.md#si_get) | penjualan | read | - | Admin, Accountant, Viewer | `GET /api/sales/invoices/:id` |
 | [`si_list`](penjualan.md#si_list) | penjualan | read | - | Admin, Accountant, Viewer | `GET /api/sales/invoices` |

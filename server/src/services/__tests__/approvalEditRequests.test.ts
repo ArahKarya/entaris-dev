@@ -105,6 +105,20 @@ describe('comparison builders', () => {
     expect(GATED_DOCUMENT_TYPES).toContain('ProductionRunEdit');
     expect(GATED_LABELS.PurchaseInvoiceRevisePrice).toBe('Revisi Harga Invoice Pembelian');
     expect(GATED_LABELS.ProductionRunEdit).toBe('Edit Data Produksi');
+    expect(GATED_DOCUMENT_TYPES).toContain('SalesInvoiceCloseRemainder');
+    expect(GATED_LABELS.SalesInvoiceCloseRemainder).toBe('Tutup Sisa Invoice Penjualan');
+  });
+  it('compares a queued remainder close: outstanding to 0 at the stored amount', () => {
+    const payload = {
+      amount: '6500.00', reason: 'selisih transfer',
+      [BEFORE_KEY]: { kind: 'SalesInvoiceCloseRemainder', invoiceNumber: 'SI-1', customerName: 'CV A', grandTotal: 100000, outstanding: 6500 },
+    };
+    const cmp = buildApprovalComparison({ documentType: 'SalesInvoiceCloseRemainder', documentId: 'si', documentNumber: 'SI-1', payload });
+    expect(cmp).toMatchObject({ targetType: 'SalesInvoice', targetId: 'si', targetNumber: 'SI-1' });
+    expect(cmp!.sections[0].rows).toEqual(expect.arrayContaining([
+      expect.objectContaining({ label: 'Sisa tagihan', before: 6500, after: 0, changed: true }),
+      expect.objectContaining({ label: 'Jumlah penyesuaian', after: 6500 }),
+    ]));
   });
 });
 

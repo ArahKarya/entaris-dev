@@ -12,7 +12,7 @@ export interface ComparisonRow {
 export interface ApprovalComparison {
   title: string;
   targetNumber: string | null;
-  targetType: 'ProductionRun' | 'PurchaseInvoice';
+  targetType: 'ProductionRun' | 'PurchaseInvoice' | 'SalesInvoice';
   targetId: string | null;
   amountLabel: string;
   sections: Array<{ title: string; rows: ComparisonRow[] }>;

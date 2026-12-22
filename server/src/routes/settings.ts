@@ -127,6 +127,7 @@ router.put('/company', requirePerm('settings'), async (req, res) => {
       defaultCurrency: RUPIAH,
       fiscalYearStartMonth: body.fiscalYearStartMonth ?? 1,
       ...(body.defaultLanguage !== undefined && { defaultLanguage: body.defaultLanguage }),
+      ...(body.smallBalanceLimit !== undefined && { smallBalanceLimit: body.smallBalanceLimit }),
       ...(body.logoUrl !== undefined && { logoUrl: body.logoUrl || null }),
       ...(body.logoUrlDark !== undefined && { logoUrlDark: body.logoUrlDark || null }),
       ...(body.invoiceSettings !== undefined && {

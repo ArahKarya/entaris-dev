@@ -8,7 +8,8 @@
     "ProductionRunEdit": "Edit Data Produksi",
     "PurchaseInvoiceRevisePrice": "Revisi Harga Invoice Pembelian",
     "aiTool": "Permintaan AIRA",
-    "PurchaseReturn": "Retur Pembelian"
+    "PurchaseReturn": "Retur Pembelian",
+    "SalesInvoiceCloseRemainder": "Tutup Sisa Invoice Penjualan"
   },
   "ruleDocTypes": {
     "PurchaseInvoice": "Invoice Pembelian",

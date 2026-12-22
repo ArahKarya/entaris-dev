@@ -36,6 +36,22 @@ describe('deriveInvoicePdfArgs', () => {
     expect(r.party.name).toBe('CV A');
   });
 
+  it('sales: a closed remainder (active receivable adjustment) is not counted as cash received', () => {
+    const r = deriveInvoicePdfArgs('sales', {
+      grandTotal: 100_000,
+      outstanding: 0,
+      customer: { name: 'CV A' },
+      paymentAllocations: [pay('PAY-1', 'Posted', 93_500)],
+      depositApplications: [],
+      arAdjustments: [
+        { id: 'a1', amount: '6500', status: 'Submitted' },
+        { id: 'a2', amount: '4000', status: 'Cancelled' },
+      ],
+    });
+    expect(r.paidFromAdjustment).toBe(6_500);
+    expect(r.paidFromCash).toBe(93_500);
+  });
+
   it('purchase: pakai supplier & depositBalance; tak pernah negatif', () => {
     const r = deriveInvoicePdfArgs('purchase', {
       grandTotal: 100,

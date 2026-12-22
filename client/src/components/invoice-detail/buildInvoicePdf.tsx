@@ -16,6 +16,8 @@ export interface InvoicePdfArgs {
   outstanding: number;
   paidFromCash: number;
   paidFromDeposit: number;
+  /** Sales only: active receivable adjustments (Tutup sisa), written off, not received. */
+  paidFromAdjustment: number;
   partyDepositBalance: number;
   paymentBreakdown: any[];
 }
@@ -64,9 +66,12 @@ export function deriveInvoicePdfArgs(
   const paidFromDeposit = depositApplications
     .filter((a: any) => !a.isCancelled)
     .reduce((sum: number, a: any) => sum + Number(a.appliedAmount ?? 0), 0);
-  const paidFromCash = Math.max(0, Number(invoice?.grandTotal ?? 0) - outstanding - paidFromDeposit);
+  const paidFromAdjustment = ((invoice?.arAdjustments ?? []) as any[])
+    .filter((a: any) => a.status !== 'Cancelled')
+    .reduce((sum: number, a: any) => sum + Number(a.amount ?? 0), 0);
+  const paidFromCash = Math.max(0, Number(invoice?.grandTotal ?? 0) - outstanding - paidFromDeposit - paidFromAdjustment);
   const partyDepositBalance = Number((isSales ? party?.customerDepositBalance : party?.depositBalance) ?? 0);
-  return { type, invoice, party, items, outstanding, paidFromCash, paidFromDeposit, partyDepositBalance, paymentBreakdown };
+  return { type, invoice, party, items, outstanding, paidFromCash, paidFromDeposit, paidFromAdjustment, partyDepositBalance, paymentBreakdown };
 }
 
 export function buildInvoicePdf({
@@ -78,6 +83,7 @@ export function buildInvoicePdf({
   outstanding,
   paidFromCash,
   paidFromDeposit,
+  paidFromAdjustment,
   partyDepositBalance,
   paymentBreakdown,
 }: InvoicePdfArgs) {
@@ -100,6 +106,7 @@ export function buildInvoicePdf({
       outstanding={outstanding}
       paidFromCash={paidFromCash}
       paidFromDeposit={paidFromDeposit}
+      paidFromAdjustment={paidFromAdjustment}
       partyDepositBalance={partyDepositBalance}
       party={{
         name: party?.name ?? '—',

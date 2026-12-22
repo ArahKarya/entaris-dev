@@ -17,6 +17,7 @@ import Decimal from 'decimal.js';
 import { BusinessError } from '../utils/errors';
 import { getOpenFiscalYear } from '../utils/fiscalYear';
 import { lockArThenSalesInvoiceInTx } from './salesInvoiceStatus';
+import { assertNoActiveArAdjustment, SALES_RETURN_HAS_AR_ADJUSTMENT } from './arAdjustment';
 import { UNIT_COST_DP, VALUE_DP } from './inventory/inventoryValueMath';
 import { returnLineValue, type ReturnedFromDelivery } from './salesReturnLines';
 import {
@@ -302,6 +303,10 @@ export async function planSalesReturnInTx(tx: Tx, body: SubmitSalesReturnInput, 
   // payment submit, so the two cannot deadlock.
   if (opts.lock) await lockArThenSalesInvoiceInTx(tx, body.salesInvoiceId);
   const invoice = await loadInvoice(tx, body.salesInvoiceId);
+  // A closed remainder is no money received: the return credit split cannot account for it (plan
+  // step 8 §2.10, PR-8.P8), so the adjustment is cancelled first. Read under the AR -> invoice locks
+  // above when submitting.
+  await assertNoActiveArAdjustment(tx, invoice, SALES_RETURN_HAS_AR_ADJUSTMENT);
   assertNoDuplicateLines(body.items);
 
   const itemIds = invoice.items.map((i) => i.id);

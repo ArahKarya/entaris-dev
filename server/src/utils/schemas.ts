@@ -46,6 +46,14 @@ export const CancelReasonSchema = z.object({
   reason: z.string().trim().max(500, 'Alasan pembatalan maksimal 500 karakter.').nullable().optional(),
 });
 
+// Close the small remainder of a sales invoice (E4-R15, services/arAdjustment.ts). The amount is the
+// outstanding read under lock; `amount`, when sent, only has to match it.
+export const CloseInvoiceRemainderSchema = z.object({
+  date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'Tanggal penyesuaian harus berformat YYYY-MM-DD.').optional(),
+  amount: z.coerce.number().positive('Jumlah sisa harus lebih dari 0.').optional(),
+  reason: z.string().trim().max(500, 'Alasan maksimal 500 karakter.').nullable().optional(),
+});
+
 // Journal Entry. Shape only: amounts stay as sent (number or plain numeric string) and are checked
 // by the one line validator (utils/journalLineRules.ts: Decimal, no negatives, at most 2 decimals,
 // one side per line, balanced), so the schema never rounds or re-checks them.
@@ -563,6 +571,7 @@ export const UpdateCompanySettingsSchema = z.object({
   dateFormat: z.string().optional(),
   fiscalYearStartMonth: z.coerce.number().int().min(1, 'Bulan harus antara 1-12.').max(12, 'Bulan harus antara 1-12.').optional(),
   defaultLanguage: LanguageSchema.optional(),
+  smallBalanceLimit: z.coerce.number().min(0, 'Batas tutup sisa tidak boleh negatif.').max(1_000_000_000, 'Batas tutup sisa terlalu besar.').optional(),
   invoiceSettings: z.object({
     sales: z.object({
       bankAccounts: z.string().optional(),

@@ -88,7 +88,9 @@
  *   waits for it instead of deadlocking.
  * - Sales invoice submit: delivery notes in id order -> SI number -> accounts. Sales invoice cancel:
  *   AR -> SI -> claim -> delivery notes in id order -> items -> accounts.
- * - AR adjustment (close remainder, PR-8.P8) and its cancel: AR -> SI -> ARJ number -> accounts.
+ * - AR adjustment (close remainder, PR-8.P8) and its cancel: AR -> SI -> ARJ number -> accounts
+ *   (services/arAdjustment.ts). The sales invoice cancel and the sales return submit read the active
+ *   adjustments under their own AR -> SI locks.
  * - Any journal on AR that takes its own JV number (manual, import, recurring, the AR party opening):
  *   AR -> JV number -> the other accounts (services/ledger/postJournal.ts, PR-8.D1b), since the
  *   Customer deposit apply, invoice cancel and return cancel hold AR when they take a JV number.

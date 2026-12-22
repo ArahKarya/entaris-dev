@@ -2,7 +2,7 @@
 
 > Dibangkitkan otomatis dari `server/src/ai/aira-tool-router.json` — jangan edit manual. Panduan alur: `docs/ai-tools/_guides/`.
 
-Endpoint MCP target: `/mcp/penjualan` · 96 tool (read 42, write 35, critical 19)
+Endpoint MCP target: `/mcp/penjualan` · 98 tool (read 42, write 36, critical 20)
 
 ## Tujuan
 
@@ -45,6 +45,8 @@ Hanya langkah berikut yang menyentuh stok/GL; semuanya dikerjakan dalam satu tra
 | `do_from_invoice` | Tidak ada (stok sudah dipotong invoice) | Tidak ada |
 | `si_create` | Keluar untuk baris inventori (kecuali baris dari DO: HPP-nya seluruh nilai mutasi Keluar SJ) | DR 1.2.1 Piutang Usaha (grand total) [+ DR 1.5.4 PPh bila pphPct>0] / CR akun pendapatan per baris (4.1 Penjualan, 4.2 Pendapatan Jasa, atau akun item jasa/kustom) + CR PPN Keluaran; lalu JV-COGS: DR 5.1 HPP (fallback 5) / CR Persediaan |
 | `si_cancel` | Stok dikembalikan | Semua jurnal invoice + HPP dibalik |
+| `si_close_remainder` | Tidak ada | JV-ARJ: DR Pembulatan (peran `ROUNDING_ACCOUNT`) / CR Piutang (Customer) sebesar seluruh sisa tagihan; Invoice Paid |
+| `si_close_remainder_cancel` | Tidak ada | Jurnal JV-ARJ di-void; sisa tagihan Invoice dibuka lagi |
 | `sret_create` | Masuk lagi untuk baris `restock=true`, ke gudang Surat Jalan asal kecuali di-override | JV-RN: DR 4.3 Retur Penjualan sebesar DPP neto (porsi qty baris Invoice, setelah porsi potongan dan biaya lain) + DR PPN Keluaran (porsi PPN Invoice asal) / CR 1.2.1 Piutang (sebesar yang mengurangi outstanding) + CR 1.5.4 PPh 23 (porsi PPh Invoice asal) dan CR 2.1.2 Uang Muka Pelanggan (kelebihan, jadi kredit pelanggan, paling banyak uang yang sudah diterima atas Invoice); angkanya bisa dicek dulu dengan `sret_preview`; JV-COGS-RN: DR Persediaan / CR HPP sebesar nilai masuk stok: porsi nilai mutasi Surat Jalan asal (qty retur / qty SJ; total retur satu baris tidak melebihi nilai itu, retur terakhir mengambil sisanya); stok retur ikut rata-rata |
 | `cdep_apply` | Tidak ada | DR 2.1.2 Uang Muka Pelanggan / CR 1.2.1 Piutang Usaha, bertanggal `date` (wajib lewat AIRA): tidak sebelum tanggal uang muka maupun Invoice, tidak sesudah hari ini; sisa uang muka sudah dikurangi refund |
 | `cdep_refund` | Tidak ada | Offset bertanggal `date`, satu jurnal per Invoice: DR 2.1.2 / CR 1.2.1 (ke Invoice di `allocations`, atau FIFO ke Invoice terbuka bertanggal sampai `date`, urut jatuh tempo); refund kas: dokumen Pembayaran PAY (`CustomerDepositRefund`, induknya uang muka) dengan jurnal `JV-<PAY>`: DR 2.1.2 / CR Kas/Bank (1.1.x); refund kas butuh izin modul Pembayaran (edit) dan capability `deposit.refund` (default Admin dan Accountant), offset saja tidak |
@@ -57,7 +59,7 @@ Biaya (HPP) baris dari DO = seluruh nilai mutasi Keluar SJ itu (berapa pun qty i
 
 - **Retur Penjualan** (`sret_create`): bila role pemanggil tidak punya capability `approval.bypass` (default hanya Admin), dokumen TIDAK dibuat; payload masuk antrian `ApprovalRequest` tipe `SalesReturn` (HTTP 202) dan dieksekusi saat disetujui (aktor = pengaju). Admin/role bypass langsung memposting (201).
 - **Surat Jalan** (`do_create`): antrian approval tipe `DeliveryOrder` hanya muncul pada kasus stok minus: `allowNegativeStock=true` tanpa capability `inventory.negative_stock`. Perhatikan: `so_generate_do` dan `do_update` TIDAK mengantrikan approval — keduanya menolak dengan 403 bila bypass stok minus diminta tanpa capability.
-- **Pembatalan** memakai capability `doc.cancel` (default hanya Admin): `quot_cancel`, `do_cancel`, `si_cancel`, `sret_cancel`, `cdep_apply_cancel`, `cdep_refund_payment_cancel`, `cdep_refund_cancel`, `tdn_cancel`, `svc_delete`. Pengecualian yang tidak ber-capability: `so_cancel` dan `cdep_cancel` (hanya izin edit modul) — pertimbangkan ini saat mengatur tier tool.
+- **Pembatalan** memakai capability `doc.cancel` (default hanya Admin): `quot_cancel`, `do_cancel`, `si_cancel`, `sret_cancel`, `cdep_apply_cancel`, `cdep_refund_payment_cancel`, `cdep_refund_cancel`, `si_close_remainder_cancel`, `tdn_cancel`, `svc_delete`. Pengecualian yang tidak ber-capability: `so_cancel` dan `cdep_cancel` (hanya izin edit modul) — pertimbangkan ini saat mengatur tier tool.
 - Keputusan approval dilakukan di toolset persetujuan; tool penjualan hanya mengantrikan.
 
 ### CRM: tindak lanjut dan catat lewat chat
@@ -80,7 +82,7 @@ Tool `crm_*` (modul `crm`) membantu sales yang sibuk agar tidak ada prospek atau
 
 1. **`inq_convert_payload` bermutasi walau GET**: bila inquiry berupa prospek tanpa pelanggan, endpoint membuat master Pelanggan baru dan mengisi `partyId` inquiry. Diklasifikasikan `write`. Sebaliknya `quot_convert_payload` murni baca.
 2. **Invoice tidak punya draft**: `si_create` = posting langsung (jurnal + stok + HPP). Jangan dipanggil untuk "simpan dulu". `si_update` hanya mengubah catatan/jatuh tempo/syarat; nilai tidak bisa diedit — koreksi = `si_cancel` lalu buat ulang.
-3. **Urutan pembatalan**: Pembayaran/aplikasi uang muka -> Retur -> Invoice -> DO -> SO. `si_cancel` ditolak bila ada pembayaran teralokasi, aplikasi uang muka aktif, atau retur aktif (`INVOICE_HAS_ACTIVE_RETURNS`; batalkan returnya dulu dengan `sret_cancel`); `do_cancel` ditolak bila DO sudah masuk invoice; `so_cancel` ditolak bila masih ada DO aktif; `tdn_cancel` ditolak bila SJS sudah Linked.
+3. **Urutan pembatalan**: Pembayaran/aplikasi uang muka -> Retur -> Invoice -> DO -> SO. `si_cancel` ditolak bila ada pembayaran teralokasi, aplikasi uang muka aktif, retur aktif (`INVOICE_HAS_ACTIVE_RETURNS`; batalkan returnya dulu dengan `sret_cancel`), atau penyesuaian piutang aktif (`INVOICE_HAS_AR_ADJUSTMENT`; batalkan dulu dengan `si_close_remainder_cancel`); `do_cancel` ditolak bila DO sudah masuk invoice; `so_cancel` ditolak bila masih ada DO aktif; `tdn_cancel` ditolak bila SJS sudah Linked.
 4. **Stok minus**: `allowNegativeStock` tidak otomatis diizinkan; butuh capability `inventory.negative_stock`. Pada `do_create` tanpa capability hasilnya 202 (antrian approval), pada `so_generate_do`/`do_update`/invoice hasilnya error. Barang yang keluar melewati 0 dinilai rata-rata saat itu; item yang belum pernah punya harga (rata-rata 0) ditolak 400 `NEGATIVE_STOCK_NO_COST` walau punya capability (catat dulu barang masuk beserta harganya). Saat barang masuk lagi (STT, mutasi masuk, retur, opname, hasil produksi), bagian yang menutup stok minus dinilai ulang pada harga masuk: satu jurnal otomatis HPP lawan Persediaan bertanggal barang masuk dan satu baris Revaluation "Penyelesaian Stok Minus". Membatalkan SJ minus atau barang masuk penyelesai mengembalikan selisih itu lewat koreksi nilai (true-up).
 5. **Status invoice mengikuti sisa tagihan**: Paid bila sisa <= Rp 0,01, Submitted bila belum ada yang dilunasi, selain itu PartiallyPaid. Invoice yang diretur penuh berstatus Paid dan tidak menerima alokasi pembayaran. Status `Overdue` tidak pernah disimpan; jatuh tempo dibaca dari `dueDate`.
 6. **Retur melebihi sisa**: qty retur dibatasi sisa baris invoice (`remaining` dari `sret_eligible`). Retur ke invoice Draft/Cancelled ditolak. Retur dengan kelebihan nilai menjadi kredit pelanggan (deposit), paling banyak uang yang sudah diterima atas Invoice; kelebihan di luar itu (hanya data lama) ditolak `SALES_RETURN_EXCEEDS_RECEIVED`. Invoice lama dengan PPN di header (sebelum PPN per baris) membukukan PPN-nya ke pendapatan, jadi returnya membalik porsi itu ke Retur Penjualan, bukan PPN Keluaran; Invoice lain yang grand total-nya tidak cocok dengan baris dan header-nya ditolak `SALES_RETURN_INVOICE_TOTAL_MISMATCH`. Retur penuh menutup Invoice tepat 0 karena retur terakhir tiap baris mengambil sisa nilai, potongan, PPN dan PPh baris itu — jika kredit itu sudah dipakai, `sret_cancel` ditolak. `sret_cancel` juga ditolak (`STOCK_INSUFFICIENT`) bila barang retur sudah keluar lagi dari gudang retur; dengan `allowNegativeStock` + `negativeStockReason` dan capability `inventory.negative_stock` pembatalan tetap jalan, dan karena barang item itu sudah keluar sejak retur, selisih nilai yang ikut keluar dikoreksi otomatis (true-up): satu jurnal bertanggal hari pembatalan, Persediaan lawan COGS. Hal yang sama berlaku untuk `do_cancel` dan `si_cancel`. Ditolak 409 `TRUE_UP_PRE_BASELINE` bila gerakannya dari sebelum nilai awal buku nilai (koreksi lewat jurnal manual akuntan), dan 409 `TRUE_UP_UNEXPLAINED` bila riwayat gerakan stok item tidak menjelaskan stoknya, atau bila tanpa gerakan itu barang akan keluar melewati 0 pada rata-rata 0.
@@ -88,7 +90,8 @@ Tool `crm_*` (modul `crm`) membantu sales yang sibuk agar tidak ada prospek atau
 8. **`do_list` status**: gunakan `Submitted` untuk "belum ditagih", `Invoiced` untuk "sudah ditagih". `do_pending` mewajibkan `partyId`.
 9. **Paging opsional**: `cdep_list` dan `svc_list` berperilaku berbeda dengan/tanpa `page` (tanpa page = semua baris `{data}` tanpa total).
 10. **Tahun fiskal**: pembuatan dokumen bernomor (QO, PSN, INQ, DO, SI, RN, JV) butuh tahun fiskal terbuka pada tanggal dokumen.
-11. **Tarif pajak**: PPN (`taxPct`) bisa per baris dan per dokumen; PPh per baris (`pphPct`) didebit ke 1.5.4 bila akun itu ada di COA (jika tidak ada, baris PPh dilewati tanpa error).
+11. **Tutup sisa kecil** (`si_close_remainder`): sisa tagihan yang tidak akan dibayar Customer (selisih transfer, pembulatan) ditutup dengan Penyesuaian Piutang ARJ seluruhnya, paling banyak batas perusahaan (`closeRemainderLimit` di `si_get`, bawaan Rp 10.000); di atas batas ditolak `AR_ADJUSTMENT_ABOVE_LIMIT`. Kirim `amount` = sisa yang dilihat pengguna agar pembayaran yang masuk bersamaan tidak ikut ditutup. Selama penyesuaian aktif, `si_cancel` dan `sret_create` atas Invoice itu ditolak; batalkan penyesuaiannya dulu.
+12. **Tarif pajak**: PPN (`taxPct`) bisa per baris dan per dokumen; PPh per baris (`pphPct`) didebit ke 1.5.4 bila akun itu ada di COA (jika tidak ada, baris PPh dilewati tanpa error).
 
 ### Peta istilah
 
@@ -106,6 +109,7 @@ Tool `crm_*` (modul `crm`) membantu sales yang sibuk agar tidak ada prospek atau
 | Surat Jalan Sementara, SJS | `TemporaryDeliveryNote`, `Open/Linked/Cancelled` |
 | Invoice Penjualan, faktur (SI) | `SalesInvoice`, `invoiceNumber`, `outstanding`, `grandTotal`, `Submitted/PartiallyPaid/Paid/Overdue/Cancelled` |
 | Retur Penjualan, RN | `SalesReturn`, `returnNumber`, `restock`, jurnal `JV-RN-...` |
+| Tutup sisa, Penyesuaian Piutang, ARJ | `ArAdjustment` (`arAdjustments` di `si_get`), `adjustmentNumber`, kind `SmallBalance`, jurnal `JV-ARJ-...` |
 | Uang muka pelanggan, DP | Payment `paymentType=CustomerDeposit`, akun 2.1.2, `refundedAmount`, `CustomerDepositApplication` |
 | Piutang usaha | akun 1.2.1 (`AR`) |
 | Penjualan / Pendapatan jasa | akun 4.1 / 4.2 |
@@ -189,6 +193,8 @@ Tool `crm_*` (modul `crm`) membantu sales yang sibuk agar tidak ada prospek atau
 | [`quot_summary`](#quot_summary) | read | - | `GET /api/quotations/summary` |
 | [`quot_update`](#quot_update) | write | ya | `PUT /api/quotations/:id` |
 | [`si_cancel`](#si_cancel) | critical | tidak | `POST /api/sales/invoices/:id/cancel` |
+| [`si_close_remainder`](#si_close_remainder) | write | tidak | `POST /api/sales/invoices/:id/close-remainder` |
+| [`si_close_remainder_cancel`](#si_close_remainder_cancel) | critical | tidak | `POST /api/sales/invoices/:id/close-remainder/:adjustmentId/cancel` |
 | [`si_create`](#si_create) | critical | tidak | `POST /api/sales/invoices` |
 | [`si_get`](#si_get) | read | - | `GET /api/sales/invoices/:id` |
 | [`si_list`](#si_list) | read | - | `GET /api/sales/invoices` |
@@ -3913,7 +3919,7 @@ Tool `crm_*` (modul `crm`) membantu sales yang sibuk agar tidak ada prospek atau
 
 ### si_cancel
 
-**Ringkasan:** Membatalkan Invoice Penjualan: jurnal penjualan & HPP dibalik, stok dikembalikan, Surat Jalan terkait dilepas (bisa ditagih ulang), kecuali Surat Jalan yang dibuat dari invoice itu (/from-invoice) yang ikut dibatalkan. Ditolak bila masih punya retur aktif (batalkan returnya dulu), sudah lunas (kecuali Rp 0), punya alokasi pembayaran, atau alokasi uang muka aktif.
+**Ringkasan:** Membatalkan Invoice Penjualan: jurnal penjualan & HPP dibalik, stok dikembalikan, Surat Jalan terkait dilepas (bisa ditagih ulang), kecuali Surat Jalan yang dibuat dari invoice itu (/from-invoice) yang ikut dibatalkan. Ditolak bila masih punya retur aktif (batalkan returnya dulu), sudah lunas (kecuali Rp 0), punya alokasi pembayaran, alokasi uang muka aktif, atau penyesuaian piutang (tutup sisa) aktif.
 
 - **Risk / tier:** `critical` / Wajib-Approve
 - **Draft-capable:** tidak (efek langsung)
@@ -3967,6 +3973,7 @@ Tool `crm_*` (modul `crm`) membantu sales yang sibuk agar tidak ada prospek atau
 - 400: ada pembayaran teralokasi — batalkan pembayaran dulu.
 - 400: ada alokasi uang muka aktif — batalkan alokasi dulu.
 - 400 PERIOD_CLOSED: tahun buku tertutup, koreksi lewat jurnal manual di periode berjalan
+- 400 INVOICE_HAS_AR_ADJUSTMENT: Invoice punya penyesuaian piutang (tutup sisa, ARJ) aktif. Batalkan penyesuaiannya dulu (si_close_remainder_cancel), lalu ulangi si_cancel
 - 400 INVOICE_HAS_ACTIVE_RETURNS: Invoice masih punya retur yang belum dibatalkan (termasuk Invoice yang diretur penuh, yang berstatus Paid). Batalkan returnya dulu (sret_cancel), lalu ulangi si_cancel
 - 400 PERIOD_LOCKED: tanggal dokumen pada atau sebelum tanggal kunci periode bulanan (period_lock_get); minta pemegang hak period.lock memundurkan kunci
 - 400 STALE_STATUS: permintaan lain (klik ganda/retry) sudah membatalkan dokumen ini lebih dulu; tidak ada yang dibalik dua kali. Muat ulang lalu periksa statusnya.
@@ -3976,6 +3983,133 @@ Tool `crm_*` (modul `crm`) membantu sales yang sibuk agar tidak ada prospek atau
 - 409 TRUE_UP_PRE_BASELINE: gerakan stok dokumen ini dicatat sebelum buku nilai dirilis (termasuk nilai awalnya, walau bertanggal sesudahnya) dan barangnya sudah ikut keluar; koreksi nilainya lewat jurnal manual akuntan
 - 409 TRUE_UP_UNEXPLAINED: riwayat gerakan stok item tidak menjelaskan stok dan nilainya saat ini, atau tanpa gerakan dokumen ini barang yang keluar sesudahnya melebihi stok (stok minus); koreksi nilai tidak bisa dihitung otomatis, hubungi akuntan
 - 400 PERIOD_LOCKED / PERIOD_CLOSED: hari pembatalan (tanggal jurnal koreksi nilai) di periode terkunci atau tahun buku tertutup, bila pembatalan butuh koreksi nilai
+
+### si_close_remainder
+
+**Ringkasan:** Menutup sisa kecil Invoice Penjualan yang tidak akan dibayar Customer (selisih transfer, pembulatan) dengan dokumen Penyesuaian Piutang ARJ-YYYYMM-NNNN. Jumlahnya selalu seluruh sisa tagihan (outstanding) saat diproses, paling banyak batas tutup sisa perusahaan (bawaan Rp 10.000, closeRemainderLimit di si_get). Invoice menjadi Paid. Selama penyesuaian aktif, Invoice tidak bisa dibatalkan atau diretur. Role tanpa approval.bypass hanya mengajukan: 202 pendingApproval (SalesInvoiceCloseRemainder), dieksekusi saat disetujui sebesar sisa tagihan yang dilihat saat pengajuan.
+
+- **Risk / tier:** `write` / Draft/Approve
+- **Draft-capable:** tidak (efek langsung)
+- **Roles & izin:** Admin, Accountant (modul `sales_invoice` / `edit`)
+- **Handler:** `POST /api/sales/invoices/:id/close-remainder` (src/routes/sales.ts)
+- **Status default:** aktif (dapat dinonaktifkan per tool di Settings → AIRA)
+
+**Parameter**
+
+| Nama | Lokasi | Tipe | Wajib | Keterangan |
+|---|---|---|---|---|
+| `id` | path | `string` | ya | ID invoice penjualan. |
+| `date` | body | `date` | tidak | Tanggal penyesuaian YYYY-MM-DD; bawaan hari ini. Tidak boleh sebelum tanggal Invoice, sebelum pelunasan terakhirnya, atau sesudah hari ini. |
+| `amount` | body | `number` | tidak | Sisa tagihan yang dilihat pengguna; bila dikirim harus sama dengan outstanding saat diproses (bila tidak, ditolak AR_ADJUSTMENT_AMOUNT_CHANGED). |
+| `reason` | body | `string` | tidak | Alasan opsional (maks. 500 karakter). |
+
+**Contoh pemanggilan**
+
+```json
+{
+  "tool": "si_close_remainder",
+  "args": {
+    "id": "<id>"
+  }
+}
+```
+
+**Contoh hasil (dipersingkat)**
+
+```json
+{
+  "ok": true,
+  "kind": "action",
+  "status": "pending_approval",
+  "approvalId": "<id>",
+  "confirm": "Tutup sisa tagihan Invoice Penjualan <id> sebagai penyesuaian piutang (DR Pembulatan / CR Piutang)?"
+}
+```
+
+**Isi hasil:** 201: { adjustment {id, adjustmentNumber, amount, date, status}, journalEntryNumber, invoice {id, invoiceNumber, outstanding: '0.00', status: 'Paid'} }. 202 (role tanpa approval.bypass): { pendingApproval: true, request, message }.
+
+**Efek pembukuan/stok:** Jurnal JV-ARJ-YYYYMM-NNNN (SYSTEM_DOC) sebesar seluruh sisa tagihan: DR akun terpetakan ROUNDING_ACCOUNT (Pembulatan) / CR Piutang (peran AR, dengan Customer). Outstanding Invoice menjadi 0 dan status Paid; saldo piutang Customer dihitung ulang.
+
+**Teks konfirmasi:** Tutup sisa tagihan Invoice Penjualan {id} sebagai penyesuaian piutang (DR Pembulatan / CR Piutang)?
+
+**Prasyarat**
+
+- Sisa tagihan > 0 dan <= batas tutup sisa.
+- Peran ROUNDING_ACCOUNT terpetakan ke akun rinci yang bukan akun Selisih Persediaan.
+
+**Error umum**
+
+- 400 AR_ADJUSTMENT_NOTHING_OPEN: Invoice Draft/Cancelled atau tidak punya sisa tagihan
+- 400 AR_ADJUSTMENT_ABOVE_LIMIT: sisa tagihan melebihi batas tutup sisa perusahaan (Pengaturan Perusahaan); tagih atau terima pembayarannya dengan pay_record
+- 400 AR_ADJUSTMENT_AMOUNT_CHANGED: amount tidak sama dengan sisa tagihan saat ini (ada pembayaran lain); baca ulang si_get
+- 400 AR_ADJUSTMENT_DATE_RANGE: tanggal sebelum tanggal Invoice, sebelum pelunasan terakhir Invoice (pembayaran, retur, aplikasi uang muka), atau sesudah hari ini
+- 400 AR_ADJUSTMENT_ROUNDING_SHARED: akun Pembulatan sama dengan akun Selisih Persediaan; minta akuntan memetakan akun Pembulatan tersendiri
+- 400 ACCOUNT_MAPPING_MISSING: peran ROUNDING_ACCOUNT atau AR belum dipetakan di Akun Sistem
+- 400 PERIOD_CLOSED / PERIOD_LOCKED: tanggal penyesuaian di tahun buku tertutup atau periode terkunci
+- 409: sudah ada pengajuan tutup sisa yang menunggu persetujuan untuk Invoice ini (appr_pending)
+
+**Tool terkait:** [`si_get`](#si_get), [`si_close_remainder_cancel`](#si_close_remainder_cancel), [`pay_record`](kas-bank.md#pay_record), [`si_cancel`](#si_cancel)
+
+### si_close_remainder_cancel
+
+**Ringkasan:** Membatalkan Penyesuaian Piutang (tutup sisa) sebuah Invoice Penjualan: jurnalnya di-void dan sisa tagihan Invoice naik lagi sebesar jumlahnya. Dipakai sebelum membatalkan atau meretur Invoice itu.
+
+- **Risk / tier:** `critical` / Wajib-Approve
+- **Draft-capable:** tidak (efek langsung)
+- **Roles & izin:** Admin, Accountant (modul `sales_invoice` / `edit`, capability `doc.cancel`)
+- **Handler:** `POST /api/sales/invoices/:id/close-remainder/:adjustmentId/cancel` (src/routes/sales.ts)
+- **Status default:** aktif (dapat dinonaktifkan per tool di Settings → AIRA)
+
+**Parameter**
+
+| Nama | Lokasi | Tipe | Wajib | Keterangan |
+|---|---|---|---|---|
+| `id` | path | `string` | ya | ID invoice penjualan. |
+| `adjustmentId` | path | `string` | ya | ID penyesuaian piutang (arAdjustments[].id di si_get). |
+| `reason` | body | `string` | tidak | Alasan pembatalan opsional (maks. 500 karakter); disimpan di penyesuaian dan jurnalnya. |
+
+**Contoh pemanggilan**
+
+```json
+{
+  "tool": "si_close_remainder_cancel",
+  "args": {
+    "id": "<id>",
+    "adjustmentId": "<id>"
+  }
+}
+```
+
+**Contoh hasil (dipersingkat)**
+
+```json
+{
+  "ok": true,
+  "kind": "action",
+  "status": "pending_approval",
+  "approvalId": "<id>",
+  "confirm": "Batalkan penyesuaian piutang <id> pada Invoice Penjualan <id> (sisa tagihan dibuka lagi)?"
+}
+```
+
+**Isi hasil:** { id, status: 'Cancelled', invoice {id, outstanding, status} }.
+
+**Efek pembukuan/stok:** Jurnal JV-ARJ penyesuaian di-void (status Cancelled, baris buku besar dibatalkan, saldo akun Pembulatan dan Piutang dibalik). Outstanding Invoice naik sebesar jumlah penyesuaian dan statusnya diturunkan dari outstanding (PartiallyPaid/Submitted).
+
+**Teks konfirmasi:** Batalkan penyesuaian piutang {adjustmentId} pada Invoice Penjualan {id} (sisa tagihan dibuka lagi)?
+
+**Prasyarat**
+
+- Tahun buku jurnal penyesuaian masih terbuka.
+
+**Error umum**
+
+- 400 AR_ADJUSTMENT_NOT_FOUND: penyesuaian tidak ada atau milik Invoice lain
+- 400 STALE_STATUS: penyesuaian sudah dibatalkan (klik ganda/retry); tidak ada yang dibalik dua kali
+- 400 PERIOD_CLOSED / PERIOD_LOCKED: tanggal jurnal penyesuaian di tahun buku tertutup atau periode terkunci
+- 400: alasan pembatalan maksimal 500 karakter
+
+**Tool terkait:** [`si_close_remainder`](#si_close_remainder), [`si_get`](#si_get), [`si_cancel`](#si_cancel), [`sret_create`](#sret_create)
 
 ### si_create
 
@@ -4085,7 +4219,7 @@ Tool `crm_*` (modul `crm`) membantu sales yang sibuk agar tidak ada prospek atau
 
 ### si_get
 
-**Ringkasan:** Detail satu Invoice Penjualan: baris (item, WAC, batch sumber, DO asal), pelanggan, alokasi pembayaran (dengan split), dan aplikasi uang muka (termasuk yang dibatalkan).
+**Ringkasan:** Detail satu Invoice Penjualan: baris (item, WAC, batch sumber, DO asal), pelanggan, alokasi pembayaran (dengan split), aplikasi uang muka (termasuk yang dibatalkan), dan penyesuaian piutang (tutup sisa) beserta batas tutup sisa.
 
 - **Risk / tier:** `read` / Auto
 - **Roles & izin:** Admin, Accountant, Viewer (modul `sales_invoice` / `view`)
@@ -4115,15 +4249,17 @@ Tool `crm_*` (modul `crm`) membantu sales yang sibuk agar tidak ada prospek atau
 {
   "ok": true,
   "kind": "read",
-  "data": "<SalesInvoice lengkap + paymentAllocations + depositApplications.>"
+  "data": "<SalesInvoice lengkap + paymentAllocations + depositApplications + arAdjustments[] {id, adj>"
 }
 ```
 
-**Isi hasil:** SalesInvoice lengkap + paymentAllocations + depositApplications.
+**Isi hasil:** SalesInvoice lengkap + paymentAllocations + depositApplications + arAdjustments[] {id, adjustmentNumber, date, amount, status, reason, account} + closeRemainderLimit.
 
 **Error umum**
 
 - 404: invoice tidak ditemukan.
+
+**Tool terkait:** [`si_close_remainder`](#si_close_remainder)
 
 ### si_list
 
@@ -4884,6 +5020,7 @@ Tool `crm_*` (modul `crm`) membantu sales yang sibuk agar tidak ada prospek atau
 - Invoice tidak Cancelled/Draft.
 - Qty retur <= sisa (cek sret_eligible).
 - Akun 4.3 Retur Penjualan ada di COA.
+- Invoice tanpa penyesuaian piutang (tutup sisa) aktif.
 
 **Error umum**
 
@@ -4897,6 +5034,7 @@ Tool `crm_*` (modul `crm`) membantu sales yang sibuk agar tidak ada prospek atau
 - 400 ACCOUNT_MAPPING_MISSING: peran SALES_RETURN atau COGS belum dipetakan di Akun Sistem
 - 400 PERIOD_LOCKED: tanggal dokumen pada atau sebelum tanggal kunci periode bulanan (period_lock_get); minta pemegang hak period.lock memundurkan kunci
 - 400 INVOICE_OUTSTANDING_RANGE: sisa tagihan Invoice penjualan akan keluar dari rentang 0 sampai grand total, atau Invoice berstatus Draft/Cancelled. Tanda data lama rusak; jangan diulang, minta akuntan memeriksa Invoice itu (laporan skrip e4-sales-invoice-audit)
+- 400 SALES_RETURN_HAS_AR_ADJUSTMENT: Invoice punya penyesuaian piutang (tutup sisa, ARJ) aktif; sisa yang ditutup bukan uang diterima. Batalkan penyesuaiannya dulu (si_close_remainder_cancel), lalu ajukan retur
 
 **Tool terkait:** [`sret_eligible`](#sret_eligible), [`sret_preview`](#sret_preview), [`appr_requests_list`](persetujuan.md#appr_requests_list)
 

@@ -83,6 +83,7 @@ export default function ApprovalsPage() {
   const [showRuleForm, setShowRuleForm] = useState(false);
   const [deleteRule, setDeleteRule] = useState<ApprovalRule | null>(null);
   const [viewInvoiceId, setViewInvoiceId] = useState<string | null>(null);
+  const [viewSalesInvoiceId, setViewSalesInvoiceId] = useState<string | null>(null);
   const [viewRunId, setViewRunId] = useState<string | null>(null);
   const [viewPoId, setViewPoId] = useState<string | null>(null);
   const [returnPrefill, setReturnPrefill] = useState<PurchaseReturnPrefill | null>(null);
@@ -222,6 +223,7 @@ export default function ApprovalsPage() {
             if (req.documentType === 'PurchaseInvoice' || req.documentType === 'PurchaseInvoiceRevisePrice') setViewInvoiceId(req.documentId);
             else if (req.documentType === 'ProductionRun' || req.documentType === 'ProductionRunEdit') setViewRunId(req.documentId);
             else if (req.documentType === 'PurchaseOrder') setViewPoId(req.documentId);
+            else if (req.documentType === 'SalesInvoiceCloseRemainder') setViewSalesInvoiceId(req.documentId);
           }}
         />
       </TabsContent>
@@ -269,6 +271,7 @@ export default function ApprovalsPage() {
 
       {/* Final document drawers (from "Lihat Dokumen") */}
       <InvoiceDetailDrawer type="purchase" invoiceId={viewInvoiceId} onClose={() => setViewInvoiceId(null)} />
+      <InvoiceDetailDrawer type="sales" invoiceId={viewSalesInvoiceId} onClose={() => setViewSalesInvoiceId(null)} />
       <ProductionDetailDrawer runId={viewRunId} onClose={() => setViewRunId(null)} />
       <PurchaseOrderDetailDrawer poId={viewPoId} onClose={() => setViewPoId(null)} />
       <PurchaseReturnModal open={returnPrefill !== null} prefill={returnPrefill} onClose={() => setReturnPrefill(null)} />

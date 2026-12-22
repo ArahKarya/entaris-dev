@@ -11,7 +11,7 @@ import { Button, buttonVariants } from '@/components/ui/button';
 import { Sheet, SheetBody, SheetContent, SheetDescription, SheetFooter, SheetHeader, SheetTitle } from '@/components/ui/sheet';
 import { Textarea } from '@/components/ui/textarea';
 import { ConfirmDialog, LoadingState } from '@/components/shared';
-import { cap } from '@/lib/permissions';
+import { can, cap } from '@/lib/permissions';
 import { useCompanyPDF } from '../lib/pdf/useCompanyPDF';
 import { mergeInvoicePdfWithAttachments } from '../lib/pdf/mergePdfWithAttachments';
 import type { AttachmentRef } from '../lib/pdf/mergePdfWithAttachments';
@@ -37,6 +37,8 @@ import { InvoicePaymentTimeline, type PaymentTimelineEntry } from './invoice-det
 import { InvoiceRevisePriceDialog } from './invoice-detail/InvoiceRevisePriceDialog';
 import { InvoiceRevisionHistory } from './invoice-detail/InvoiceRevisionHistory';
 import { InvoiceLandedAllocations } from './invoice-detail/InvoiceLandedAllocations';
+import { InvoiceArAdjustments } from './invoice-detail/InvoiceArAdjustments';
+import { useArAdjustments } from './invoice-detail/useArAdjustments';
 import { useInvoiceRevise } from './invoice-detail/useInvoiceRevise';
 import { applyErrorHintKey } from '@/lib/depositApplyDate';
 
@@ -76,6 +78,7 @@ const InvoiceDetailDrawer: React.FC<Props> = ({ type, invoiceId, onClose, onEdit
   const [isMerging, setIsMerging] = useState(false);
   const endpoint = isSales ? '/sales/invoices' : '/purchase/invoices';
   const pendingRevise = usePendingApproval('PurchaseInvoiceRevisePrice', isSales ? null : invoiceId);
+  const pendingClose = usePendingApproval('SalesInvoiceCloseRemainder', isSales ? invoiceId : null);
   const canHaveAttachments = type === 'purchase' || type === 'sales';
 
   const { data: invoice, isLoading } = useQuery({
@@ -144,6 +147,8 @@ const InvoiceDetailDrawer: React.FC<Props> = ({ type, invoiceId, onClose, onEdit
       toast.error(periodHint ? `${message} ${t(`invoiceDetailDrawer.depositAppErrorHints.${periodHint}`)}` : message);
     },
   });
+
+  const arAdjustments = useArAdjustments(isSales ? invoiceId : null);
 
   const editMutation = useMutation({
     mutationFn: (data: { notes: string; dueDate: string | null; terms: string | null }) =>
@@ -214,7 +219,10 @@ const InvoiceDetailDrawer: React.FC<Props> = ({ type, invoiceId, onClose, onEdit
   const partyLabel = isSales ? t('invoiceDetailDrawer.party.customer') : t('invoiceDetailDrawer.party.supplier');
   const outstanding = Number(invoice?.outstanding ?? 0);
   const grandTotal = Number(invoice?.grandTotal ?? 0);
-  const paidAmount = grandTotal - outstanding;
+  // Rincian pembayaran PDF + angka turunan: satu sumber dengan render server (deriveInvoicePdfArgs).
+  const { paymentBreakdown, paidFromDeposit, paidFromCash, paidFromAdjustment, partyDepositBalance } = deriveInvoicePdfArgs(type, invoice);
+  // Received money only: a closed remainder (receivable adjustment) is written off, not paid.
+  const paidAmount = grandTotal - outstanding - paidFromAdjustment;
   const paidPct = grandTotal > 0 ? Math.round((paidAmount / grandTotal) * 100) : 0;
 
   const items = invoice?.items ?? [];
@@ -273,9 +281,6 @@ const InvoiceDetailDrawer: React.FC<Props> = ({ type, invoiceId, onClose, onEdit
   const deductions = computeDeductions(allocations);
   const netAfterDeductions = grandTotal - deductions.total;
 
-  // Rincian pembayaran PDF + angka turunan: satu sumber dengan render server (deriveInvoicePdfArgs).
-  const { paymentBreakdown, paidFromDeposit, paidFromCash, partyDepositBalance } = deriveInvoicePdfArgs(type, invoice);
-
   const isOverdue = invoice?.dueDate && new Date(invoice.dueDate) < new Date() && outstanding > 0;
   // Invoice and deposit-application cancels need the doc.cancel capability (server: requireCap).
   const canCancelDocs = cap('doc.cancel');
@@ -306,7 +311,7 @@ const InvoiceDetailDrawer: React.FC<Props> = ({ type, invoiceId, onClose, onEdit
       setIsMerging(true);
       const invoiceDoc = buildInvoicePdf({
         type, invoice, party, items, company, outstanding,
-        paidFromCash, paidFromDeposit, partyDepositBalance, paymentBreakdown,
+        paidFromCash, paidFromDeposit, paidFromAdjustment, partyDepositBalance, paymentBreakdown,
       });
       const invoiceBlob = await pdf(invoiceDoc).toBlob();
       // Include invoice's own attachments + any payment attachments linked to this
@@ -391,6 +396,7 @@ const InvoiceDetailDrawer: React.FC<Props> = ({ type, invoiceId, onClose, onEdit
                   outstanding={outstanding}
                   paidFromCash={paidFromCash}
                   paidFromDeposit={paidFromDeposit}
+                  paidFromAdjustment={paidFromAdjustment}
                 />
 
                 <InvoiceInfoGrid
@@ -467,6 +473,20 @@ const InvoiceDetailDrawer: React.FC<Props> = ({ type, invoiceId, onClose, onEdit
                   invoiceCancelled={invoice.status === 'Cancelled'}
                   onCancelDepositApp={canCancelDocs ? setCancelDepositAppId : undefined}
                 />
+
+                {isSales && (
+                  <InvoiceArAdjustments
+                    adjustments={invoice.arAdjustments ?? []}
+                    outstanding={outstanding}
+                    limit={Number(invoice.closeRemainderLimit ?? 0)}
+                    invoiceCancelled={invoice.status === 'Cancelled'}
+                    onClose={can('sales_invoice', 'edit') ? (amount) => arAdjustments.close.mutateAsync(amount) : undefined}
+                    onCancel={canCancelDocs ? (id) => arAdjustments.cancel.mutateAsync(id) : undefined}
+                    closing={arAdjustments.close.isPending}
+                    cancelling={arAdjustments.cancel.isPending}
+                    pendingApproval={!!pendingClose}
+                  />
+                )}
 
                 {/* Apply Deposit Banner (has outstanding) */}
                 {outstanding > 0.01 && invoice.status !== 'Cancelled' && (
@@ -568,7 +588,7 @@ const InvoiceDetailDrawer: React.FC<Props> = ({ type, invoiceId, onClose, onEdit
                   <PDFDownloadLink
                     document={buildInvoicePdf({
                       type, invoice, party, items, company, outstanding,
-                      paidFromCash, paidFromDeposit, partyDepositBalance, paymentBreakdown,
+                      paidFromCash, paidFromDeposit, paidFromAdjustment, partyDepositBalance, paymentBreakdown,
                     }) as React.ReactElement<any>}
                     fileName={`${invoice.invoiceNumber}.pdf`}
                     className={cn(buttonVariants({ variant: 'secondary', size: 'md' }), footBtn)}
