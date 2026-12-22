@@ -4,8 +4,7 @@
       "updated": "Account updated.",
       "created": "Account added.",
       "updateFailed": "Could not update the account.",
-      "createFailed": "Could not create the account.",
-      "cashMapFailed": "The account was created but could not be mapped as Cash & Bank. Map it in Settings > System Accounts."
+      "createFailed": "Could not create the account."
     },
     "errors": {
       "accountNumber": "Account number is required.",

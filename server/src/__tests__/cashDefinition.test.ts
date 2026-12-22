@@ -95,5 +95,5 @@ describe('one cash definition (E2-R19)', () => {
     const offenders = SCANNED.flatMap((dir) => sourceFiles(join(SRC, dir)))
       .flatMap((file) => cashDefinitionViolations(file, readFileSync(file, 'utf8')).map((v) => `${relative(SRC, file).split(sep).join('/')}:${v}`));
     expect(offenders).toEqual([]);
-  });
+  }, 30_000); // parses every routes/ and services/ file; slower than the 5 s default on a busy machine
 });

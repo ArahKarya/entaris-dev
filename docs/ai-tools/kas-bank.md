@@ -69,7 +69,7 @@ Yang dilakukan server (deterministik, bukan LLM):
 
 | Transaksi | Jurnal |
 |---|---|
-| `Receive` | DR Kas/Bank (1.1.x, per split) / CR Piutang Usaha (1.2.1); outstanding Sales Invoice turun. Dengan `overpayment: "deposit"`: CR Piutang hanya sebesar yang teralokasi + saldo awal, sisanya CR Uang Muka Pelanggan (2.1.2) ber-partyId |
+| `Receive` | DR Kas/Bank (akun yang dipetakan Kas & Bank (CASH) di Akun Sistem, per id; per split) / CR Piutang Usaha (1.2.1); outstanding Sales Invoice turun. Dengan `overpayment: "deposit"`: CR Piutang hanya sebesar yang teralokasi + saldo awal, sisanya CR Uang Muka Pelanggan (2.1.2) ber-partyId |
 | `Pay` | DR Hutang Usaha (2.1.1) / CR Kas/Bank (per split); outstanding Purchase Invoice turun. Dengan `overpayment: "deposit"`: sisanya DR Uang Muka Vendor (1.3) ber-partyId |
 | `VendorDeposit` | DR Uang Muka Vendor (1.3) / CR Kas-Bank (atau CR Ekuitas Saldo Awal 3.1 bila `isOpeningBalance`) |
 | `CustomerDeposit` | DR Kas-Bank / CR Uang Muka Pelanggan (2.1.2) (atau saldo awal) |

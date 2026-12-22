@@ -19,6 +19,8 @@ import { currentPnlYear, currentProfit, pnlPeriodBalances } from '../services/co
 import { businessToday } from '../utils/businessDate';
 import { hasCap } from '../services/permissionService';
 import { describeAccountOpening, OPENING_LOCK_RIGHT, setOpeningBalanceInTx } from '../services/ledger/openingBalance';
+import { lockRemaps } from '../services/systemAccountRemap';
+import { mapNewAccountAsCash } from '../services/coa/mapAsCash';
 
 const router = Router();
 
@@ -131,12 +133,18 @@ router.get('/flat', async (req: AuthRequest, res) => {
 const PARENT_SELECT = { id: true, accountNumber: true, rootType: true, isGroup: true } as const;
 
 // POST /api/coa: create account (requires coa edit permission)
-router.post('/', async (req, res) => {
+router.post('/', async (req: AuthRequest, res) => {
   const body = validateBody(CreateAccountSchema, req.body, res);
   if (!body) return;
+  // Mapping to CASH is a system account change: Admin only, as PUT /system-accounts.
+  if (body.mapAsCash && req.user?.role !== 'Admin') {
+    return res.status(403).json({ error: 'Hanya Admin yang dapat mengubah konfigurasi akun sistem.' });
+  }
 
   try {
     const outcome = await prisma.$transaction(async (tx: Prisma.TransactionClient) => {
+      // The remap lock before the account rows, the order PUT /system-accounts takes them.
+      if (body.mapAsCash) await lockRemaps(tx);
       await lockAccounts(tx, [body.parentId]);
       const parent = body.parentId ? await tx.account.findUnique({ where: { id: body.parentId }, select: PARENT_SELECT }) : null;
       const plan = planCreate(body, parent);
@@ -144,16 +152,18 @@ router.post('/', async (req, res) => {
       const account = await tx.account.create({
         data: { ...plan.data, name: body.name },
       });
+      if (body.mapAsCash) await mapNewAccountAsCash(tx, account);
       return { ok: true as const, account };
     });
     if (!outcome.ok) return res.status(outcome.status).json({ error: outcome.message, code: outcome.code });
+    if (body.mapAsCash) systemAccounts.invalidateCache();
     return res.status(201).json(outcome.account);
   } catch (error: any) {
-    logger.error({ error }, 'POST /coa error');
     if (error.code === 'P2002') {
+      logger.error({ error }, 'POST /coa error');
       return res.status(409).json({ error: 'Nomor akun sudah digunakan.' });
     }
-    return res.status(500).json({ error: 'Gagal membuat akun.' });
+    return handleRouteError(res, error, 'POST /coa', 'Gagal membuat akun.');
   }
 });
 

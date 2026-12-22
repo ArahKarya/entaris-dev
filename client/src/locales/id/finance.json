@@ -4,8 +4,7 @@
       "updated": "Akun diperbarui.",
       "created": "Akun ditambahkan.",
       "updateFailed": "Gagal mengupdate akun.",
-      "createFailed": "Gagal membuat akun.",
-      "cashMapFailed": "Akun dibuat, tetapi gagal dipetakan sebagai Kas & Bank. Petakan di Pengaturan > Akun Sistem."
+      "createFailed": "Gagal membuat akun."
     },
     "errors": {
       "accountNumber": "Nomor akun wajib diisi.",

@@ -5,13 +5,15 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 const { post, put, user, toastError } = vi.hoisted(() => ({
   post: vi.fn(), put: vi.fn(), user: { role: 'Admin' }, toastError: vi.fn(),
 }));
+const invalidated = vi.hoisted(() => [] as unknown[]);
 vi.mock('@/lib/api', () => ({ default: { post, put } }));
 vi.mock('@/lib/permissions', () => ({ getStoredUser: () => user, can: () => true, cap: () => true }));
 vi.mock('sonner', () => ({ toast: { success: vi.fn(), error: toastError } }));
 
 import { AccountFormDialog } from './account-form-dialog';
 import { buildCoaTree, type CoaAccount } from './coa-tree';
-import { cashMappingsWith, offersCashMapping } from './cash-mapping';
+import { offersCashMapping } from './cash-mapping';
+import { CASH_ACCOUNTS_QUERY_KEY } from '@/hooks/useCashAccounts';
 
 const acc = (id: string, accountNumber: string, isGroup: boolean, children: CoaAccount[] = []) => ({
   id, accountNumber, name: `Akun ${accountNumber}`, accountType: 'ASSET', rootType: 'ASSET', isGroup, isActive: true,
@@ -27,6 +29,11 @@ const CASH = ['kas', 'bri'];
 
 function renderCreate(parentIndex: number) {
   const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  const invalidate = qc.invalidateQueries.bind(qc);
+  vi.spyOn(qc, 'invalidateQueries').mockImplementation((filters) => {
+    invalidated.push(filters?.queryKey);
+    return invalidate(filters);
+  });
   return render(
     <QueryClientProvider client={qc}>
       <AccountFormDialog state={{ mode: 'create', parent: tree[parentIndex] }} onClose={vi.fn()} tree={tree} systemRoles={new Map()} cashAccountIds={CASH} />
@@ -38,6 +45,7 @@ const mapLabel = /Petakan sebagai Kas & Bank|Map as Cash & Bank/;
 
 beforeEach(() => {
   vi.clearAllMocks();
+  invalidated.length = 0;
   user.role = 'Admin';
   post.mockResolvedValue({ data: { id: 'bni' } });
   put.mockResolvedValue({ data: {} });
@@ -51,45 +59,30 @@ describe('cash mapping helpers (E2-R19)', () => {
     expect(offersCashMapping(tree[0], false, CASH, 'Accountant')).toBe(false);
     expect(offersCashMapping(null, false, CASH, 'Admin')).toBe(false);
   });
-
-  it('adds the account last and keeps the mapped accounts in order', () => {
-    expect(cashMappingsWith(CASH, 'bni')).toEqual([
-      { role: 'CASH', accountId: 'kas', sortOrder: 0 },
-      { role: 'CASH', accountId: 'bri', sortOrder: 1 },
-      { role: 'CASH', accountId: 'bni', sortOrder: 2 },
-    ]);
-  });
 });
 
 describe('AccountFormDialog map as Kas & Bank', () => {
-  it('maps the new account to CASH through PUT /system-accounts when ticked', async () => {
+  it('asks POST /coa to add the CASH mapping (never a client-built CASH list) and refreshes the cash pickers', async () => {
     renderCreate(0);
     fireEvent.change(screen.getByPlaceholderText('1.1.6'), { target: { value: '1.1.10' } });
     fireEvent.change(screen.getByPlaceholderText(/Bank BNI/), { target: { value: 'Bank BNI' } });
     fireEvent.click(screen.getByLabelText(mapLabel));
     fireEvent.click(screen.getByRole('button', { name: /Simpan akun|Save account/ }));
-    await waitFor(() => expect(put).toHaveBeenCalledTimes(1));
-    expect(post).toHaveBeenCalledWith('/coa', { accountNumber: '1.1.10', name: 'Bank BNI', isGroup: false, parentId: 'g-11' });
-    expect(put).toHaveBeenCalledWith('/system-accounts', { mappings: cashMappingsWith(CASH, 'bni') });
+    await waitFor(() => expect(post).toHaveBeenCalledTimes(1));
+    expect(post).toHaveBeenCalledWith('/coa', { accountNumber: '1.1.10', name: 'Bank BNI', isGroup: false, parentId: 'g-11', mapAsCash: true });
+    expect(put).not.toHaveBeenCalled();
+    await waitFor(() => expect(invalidated).toEqual(expect.arrayContaining([['coa'], ['system-accounts'], CASH_ACCOUNTS_QUERY_KEY])));
     expect(toastError).not.toHaveBeenCalled();
   });
 
-  it('does not map when left unticked, and reports a failed mapping without losing the account', async () => {
+  it('does not map when left unticked', async () => {
     renderCreate(0);
     fireEvent.change(screen.getByPlaceholderText('1.1.6'), { target: { value: '1.1.10' } });
     fireEvent.change(screen.getByPlaceholderText(/Bank BNI/), { target: { value: 'Bank BNI' } });
     fireEvent.click(screen.getByRole('button', { name: /Simpan akun|Save account/ }));
     await waitFor(() => expect(post).toHaveBeenCalledTimes(1));
-    expect(put).not.toHaveBeenCalled();
-
-    put.mockRejectedValueOnce({ response: { data: { error: 'Hanya Admin yang dapat mengubah konfigurasi akun sistem.' } } });
-    renderCreate(0);
-    fireEvent.change(screen.getAllByPlaceholderText('1.1.6').at(-1)!, { target: { value: '1.1.11' } });
-    fireEvent.change(screen.getAllByPlaceholderText(/Bank BNI/).at(-1)!, { target: { value: 'Bank BSI' } });
-    fireEvent.click(screen.getAllByLabelText(mapLabel).at(-1)!);
-    fireEvent.click(screen.getAllByRole('button', { name: /Simpan akun|Save account/ }).at(-1)!);
-    await waitFor(() => expect(toastError).toHaveBeenCalledWith('Hanya Admin yang dapat mengubah konfigurasi akun sistem.'));
-    expect(post).toHaveBeenCalledTimes(2);
+    expect(post).toHaveBeenCalledWith('/coa', { accountNumber: '1.1.10', name: 'Bank BNI', isGroup: false, parentId: 'g-11' });
+    await waitFor(() => expect(invalidated).toEqual([['coa']]));
   });
 
   it('hides the option under a group without CASH accounts and for a non-Admin', () => {

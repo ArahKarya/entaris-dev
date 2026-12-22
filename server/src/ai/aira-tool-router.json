@@ -17212,6 +17212,13 @@
             "IDR"
           ],
           "description": "Hanya 'IDR': pembukuan hanya rupiah, nilai lain ditolak 400. Boleh dikosongkan (akun selalu IDR)."
+        },
+        {
+          "name": "mapAsCash",
+          "in": "body",
+          "type": "boolean",
+          "required": false,
+          "description": "Hanya Admin. true = akun baru sekaligus dipetakan ke peran Kas & Bank (CASH) di Akun Sistem, ditambahkan di samping akun kas yang sudah dipetakan (tidak ada yang dilepas), dalam transaksi yang sama. Kas/bank = akun yang dipetakan CASH per id, bukan nomor 1.1.x."
         }
       ],
       "output": {
@@ -17224,7 +17231,7 @@
       "level": 1,
       "phase": 1,
       "draftCapable": false,
-      "postingEffect": "Tidak ada efek GL/stok; hanya menambah master akun (saldo awal 0).",
+      "postingEffect": "Tidak ada efek GL/stok; hanya menambah master akun (saldo awal 0). Dengan mapAsCash akun ikut menjadi Kas & Bank: Pembayaran, Pengajuan Pembayaran, Buku Kas, rekonsiliasi, uang jaminan, refund uang muka, Buku Kas & Bank, laporan harian, arus kas, dan KPI kas memperlakukannya sebagai kas.",
       "confirm_template": "Buat akun {accountNumber} - {name} ({accountType})?",
       "prerequisites": [
         "Nomor akun belum dipakai akun lain."
@@ -17236,11 +17243,14 @@
         "400 ACCOUNT_PARENT_NOT_FOUND: akun induk tidak ditemukan.",
         "400 ACCOUNT_PARENT_NOT_GROUP: induk bukan akun grup.",
         "400 ACCOUNT_PARENT_MISMATCH: tipe induk berbeda atau nomor tidak diawali nomor induk.",
-        "400: Pembukuan hanya rupiah: mata uang akun harus IDR."
+        "400: Pembukuan hanya rupiah: mata uang akun harus IDR.",
+        "403 (mapAsCash): hanya Admin yang dapat mengubah konfigurasi akun sistem; akun tidak dibuat.",
+        "400 ACCOUNT_GROUP / ACCOUNT_ROOT_TYPE (mapAsCash): akun grup atau bukan ASSET tidak bisa menjadi Kas & Bank; akun tidak dibuat."
       ],
       "related": [
         "coa_update",
-        "coa_flat"
+        "coa_flat",
+        "sysacct_get"
       ]
     },
     {

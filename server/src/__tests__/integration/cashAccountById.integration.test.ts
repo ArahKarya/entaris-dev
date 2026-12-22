@@ -4,8 +4,10 @@
  * - unmapped BNI: payment, payment request pay, cash book draft, bank reconciliation, project guarantee
  *   and deposit refund refuse it (CASH_ACCOUNT_NOT_MAPPED; the payment keeps PAYMENT_ACCOUNT_NOT_CASH);
  *   mapped: all accepted;
- * - Buku Kas & Bank, the daily report and the cash flow report show a 50 jt Receive on BNI once it is
- *   mapped; a 100 jt transfer BCA -> BNI is a Transfer on both sides and no operating flow;
+ * - the COA form's "Map as Kas & Bank" (POST /coa mapAsCash) adds the new account to CASH next to the
+ *   accounts mapped already, also one saved after the client read its list; Admin only, detail only;
+ * - Buku Kas & Bank, the daily report, the cash flow report and the dashboard KPI kas / cash position
+ *   show a 50 jt Receive on BNI once it is mapped; a 100 jt transfer BCA -> BNI is a Transfer on both sides and no operating flow;
  * - volume: 2,500 transfers (5,000 lines and ledger rows) through the cash ledger list and summary.
  * Fixture year 2403, rollback transactions, the clock in that year (refunds may not be after today).
  */
@@ -28,6 +30,8 @@ import projectGuaranteesRouter from '../../routes/projectGuarantees';
 import cashBookDraftsRouter from '../../routes/cashBookDrafts';
 import paymentRequestsRouter from '../../routes/paymentRequests';
 import reportsRouter from '../../routes/reports';
+import coaRouter from '../../routes/coa';
+import dashboardRouter from '../../routes/dashboard';
 import operationalReportsRouter from '../../routes/reports/operational';
 import { CASH_ACCOUNT_NOT_MAPPED, systemAccounts } from '../../services/systemAccounts';
 import { PAYMENT_ACCOUNT_NOT_CASH, submitPaymentInTx } from '../../services/paymentSubmit';
@@ -68,7 +72,7 @@ class RollbackSentinel extends Error {
 
 interface World extends PaymentFlowWorld {
   /** The world's CASH account, the BCA side of the transfer. */
-  bca: { id: string; accountNumber: string };
+  bca: { id: string; accountNumber: string; parentId: string | null };
   /** A leaf under the cash group sharing the BCA number prefix (1.1.10 next to 1.1.1), not mapped to CASH. */
   bni: { id: string; accountNumber: string; name: string };
 }
@@ -227,6 +231,8 @@ d('one cash definition by id (E2-R19)', () => {
       expect((await listCashLedger(tx, ledgerFilter(w.bni.id), DEFAULT_CASH_LEDGER_SORT, { skip: 0, take: 50 })).total).toBe(0);
       const flowBefore = await callRoute(reportsRouter, 'get', '/cash-flow', { query: rangeQuery });
       expect(flowBefore.body.operating).toBe(-100 * JT);
+      const kpiUnmapped = await dashboardCash(w);
+      expect(kpiUnmapped.bni).toBeUndefined();
 
       await mapToCash(tx, w.bni.id);
       await salesInvoiceAndReceive(tx, w);
@@ -248,7 +254,42 @@ d('one cash definition by id (E2-R19)', () => {
       const flowAfter = await callRoute(reportsRouter, 'get', '/cash-flow', { query: rangeQuery });
       expect({ operating: flowAfter.body.operating, investing: flowAfter.body.investing, financing: flowAfter.body.financing })
         .toEqual({ operating: 50 * JT, investing: 0, financing: 0 });
+
+      // KPI kas and the cash position: BNI (100 jt transfer + 50 jt Receive) joins the cash total, so
+      // against the unmapped state the KPI rises by BNI's 150 jt and the transfer nets out.
+      const kpiMapped = await dashboardCash(w);
+      expect(kpiMapped.bni).toBe(150 * JT);
+      expect(Math.round(kpiMapped.cashBalance - kpiUnmapped.cashBalance)).toBe(150 * JT);
+      expect(Math.round(kpiMapped.positionTotal - kpiUnmapped.positionTotal)).toBe(150 * JT);
       await assertArApClean(tx, [w.customerA.id]);
+    });
+  });
+
+  it('POST /coa mapAsCash adds the new bank to CASH and keeps a mapping saved after the form read its list; Admin and detail only', async () => {
+    await inRollback(async (tx, w) => {
+      const cashIds = async () => (await tx.systemAccountMapping.findMany({ where: { role: 'CASH' }, orderBy: { sortOrder: 'asc' } }))
+        .map((m) => m.accountId);
+      const read = await cashIds(); // what the COA page holds
+      await mapToCash(tx, w.bni.id); // another Admin maps BNI in Settings > System Accounts meanwhile
+      const body = (n: string, extra: Record<string, unknown> = {}) => ({
+        accountNumber: `${w.bca.accountNumber}${n}`, name: `IT-KAS Bank BSI ${Y}`, parentId: w.bca.parentId, mapAsCash: true, ...extra,
+      });
+      const free = async (n: string) => (await tx.account.count({ where: { accountNumber: `${w.bca.accountNumber}${n}` } })) === 0;
+      const n = (await free('9')) ? '9' : `9${Y}${String(Date.now()).slice(-6)}`;
+
+      const accountant = await callRoute(coaRouter, 'post', '/', { userId: w.userId, role: 'Accountant', body: body(n) });
+      expect(accountant.status).toBe(403);
+      const group = await callRoute(coaRouter, 'post', '/', { userId: w.userId, body: body(n, { isGroup: true }) });
+      expect({ status: group.status, code: group.body.code }).toEqual({ status: 400, code: 'ACCOUNT_GROUP' });
+      expect(await free(n)).toBe(true);
+
+      const created = await callRoute(coaRouter, 'post', '/', { userId: w.userId, body: body(n) });
+      expect(created.status).toBe(201);
+      expect(await cashIds()).toEqual([...read, w.bni.id, created.body.id]);
+      expect(await systemAccounts.isCashAccountId(created.body.id)).toBe(true);
+      const plain = await callRoute(coaRouter, 'post', '/', { userId: w.userId, body: body(`${n}1`, { mapAsCash: undefined }) });
+      expect(plain.status).toBe(201);
+      expect(await cashIds()).toEqual([...read, w.bni.id, created.body.id]);
     });
   });
 
@@ -284,6 +325,15 @@ d('one cash definition by id (E2-R19)', () => {
     });
   });
 });
+
+/** KPI kas (GET /dashboard/metrics) and the cash position (GET /dashboard/cash-position), with BNI's line. */
+async function dashboardCash(w: World) {
+  const metrics = await callRoute(dashboardRouter, 'get', '/metrics', { query: {} });
+  const position = await callRoute(dashboardRouter, 'get', '/cash-position', {});
+  expect([metrics.status, position.status]).toEqual([200, 200]);
+  const bni = (position.body.accounts as Array<{ accountId: string; balance: number }>).find((a) => a.accountId === w.bni.id);
+  return { cashBalance: metrics.body.cashBalance as number, positionTotal: position.body.total as number, bni: bni?.balance };
+}
 
 /** A 50 jt service invoice dated 15 Apr, settled in full by a Receive on BNI on 20 Apr. */
 async function salesInvoiceAndReceive(tx: Tx, w: World) {

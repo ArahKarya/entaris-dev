@@ -23,7 +23,8 @@ import { Field } from '@/components/shared';
 import { isValidAccountNumber, normalizeAccountNumber, prefixChanged } from '@/lib/accountRules';
 import { apiErrorMessage, rootTypeFromNumber, rootTypeLabel, walkTree, type CoaNode } from './coa-tree';
 import { SystemAccountBadge } from './coa-tree-table';
-import { mapAccountAsCash, offersCashMapping } from './cash-mapping';
+import { offersCashMapping } from './cash-mapping';
+import { CASH_ACCOUNTS_QUERY_KEY } from '@/hooks/useCashAccounts';
 
 const NO_PARENT = '__root__';
 
@@ -142,26 +143,16 @@ export function AccountFormDialog({ state, onClose, tree, systemRoles, cashAccou
   const offerCash = !isEdit && offersCashMapping(parent, isGroup, cashAccountIds);
 
   const mutation = useMutation({
-    mutationFn: async (payload: Record<string, unknown>): Promise<{ mapError: string | null }> => {
-      if (isEdit) {
-        await api.put(`/coa/${editNode!.id}`, payload);
-        return { mapError: null };
-      }
-      const created = await api.post('/coa', payload);
-      if (!(offerCash && mapAsCash)) return { mapError: null };
-      // The account exists either way; a failed mapping is reported, not rolled back.
-      try {
-        await mapAccountAsCash(cashAccountIds, (created.data as { id: string }).id);
-        return { mapError: null };
-      } catch (e) {
-        return { mapError: apiErrorMessage(e, t('accountFormDialog.toast.cashMapFailed')) };
-      }
-    },
-    onSuccess: ({ mapError }) => {
+    mutationFn: (payload: Record<string, unknown>) =>
+      isEdit ? api.put(`/coa/${editNode!.id}`, payload) : api.post('/coa', payload),
+    onSuccess: (_data, payload) => {
       queryClient.invalidateQueries({ queryKey: ['coa'] });
-      if (mapAsCash && offerCash) queryClient.invalidateQueries({ queryKey: ['system-accounts'] });
+      if (payload.mapAsCash) {
+        queryClient.invalidateQueries({ queryKey: ['system-accounts'] });
+        // The cash pickers (useCashAccounts) list the CASH accounts.
+        queryClient.invalidateQueries({ queryKey: CASH_ACCOUNTS_QUERY_KEY });
+      }
       toast.success(isEdit ? t('accountFormDialog.toast.updated') : t('accountFormDialog.toast.created'));
-      if (mapError) toast.error(mapError);
       onClose();
     },
     onError: (e) => setError(apiErrorMessage(e, isEdit ? t('accountFormDialog.toast.updateFailed') : t('accountFormDialog.toast.createFailed'))),
@@ -198,6 +189,8 @@ export function AccountFormDialog({ state, onClose, tree, systemRoles, cashAccou
         name,
         isGroup,
         parentId: parent?.id || null,
+        // Added on the server next to the accounts mapped already, in the same transaction.
+        ...(offerCash && mapAsCash ? { mapAsCash: true } : {}),
       });
     }
   };
