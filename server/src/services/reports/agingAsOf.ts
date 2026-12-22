@@ -15,7 +15,9 @@
 // Per party also:
 //   - the opening receivable as of the date: what is left today plus what Receive payments took
 //     from it after asOf (Opening* allocations, partyOpeningConsumption.ts), counted from the
-//     cut-over date on, aged from the cut-over date;
+//     cut-over day on and aged from it. The cut-over day is the opening service's one definition
+//     (openingBalance.ts peekCutoverDate: the stored date, else the start of the earliest open
+//     fiscal year), today when no fiscal year is open;
 //   - the manual adjustment (partyAdjustments.ts: MANUAL / IMPORT / RECURRING journals with a
 //     party on the receivable accounts) dated up to asOf;
 //   - the difference: the party's balance on the receivable accounts in the GL (ledgerQueries
@@ -28,9 +30,12 @@
 // The one age rule: whole business days (WIB) from dueDate, or from the document date without
 // one, to asOf; 0 or less is not yet due.
 import { Prisma } from '@prisma/client';
-import { businessDayOf, daysBetween } from '../../utils/businessDate';
+import { businessDayOf, businessToday, daysBetween } from '../../utils/businessDate';
+import { BusinessError } from '../../utils/errors';
+import { FISCAL_YEAR_MISSING } from '../../utils/periodGuard';
 import { partyBalancesAsOf, rangeBounds, type Day } from '../ledger/ledgerQueries';
 import { ADJUSTMENT_SIGN, manualPartyAdjustmentSql } from '../ledger/partyAdjustments';
+import { peekCutoverDate } from '../ledger/openingBalance';
 import { OPENING_ALLOCATION_TYPE } from '../ledger/partyOpeningConsumption';
 import { roleAccountIds } from '../ledger/partyRules';
 
@@ -104,8 +109,8 @@ export interface AgingOpening {
   partyId: string;
   partyName: string;
   amount: Decimal;
-  /** The cut-over day the opening ages from; null when the company has none set. */
-  day: Day | null;
+  /** The cut-over day the opening counts from and ages from. */
+  day: Day;
 }
 
 export interface AgingPartyRow {
@@ -186,9 +191,7 @@ export function assembleAging(i: AgingInput): AgingReport {
   }
   for (const o of i.openings) {
     const a = get(o.partyId, o.partyName);
-    // No cut-over date: the opening has no age, so it is shown as the oldest.
-    const bucket = o.day ? ageFrom(i.asOf, o.day).bucket : 'over90';
-    a.buckets = addTo(a.buckets, bucket, o.amount);
+    a.buckets = addTo(a.buckets, ageFrom(i.asOf, o.day).bucket, o.amount);
     a.opening = a.opening.add(o.amount);
     a.openingDay = o.day;
   }
@@ -352,16 +355,22 @@ export async function receivableDocumentsAsOf(
   }));
 }
 
-/** The cut-over day (company_settings.cutover_date), or null when none is set. */
-async function cutoverDay(tx: Tx): Promise<Day | null> {
-  const row = await tx.companySettings.findUnique({ where: { slug: 'default' }, select: { cutoverDate: true } });
-  // A date-only column: its UTC calendar day is the business day.
-  return row?.cutoverDate ? row.cutoverDate.toISOString().slice(0, 10) : null;
+/**
+ * The cut-over day as the opening service reads it (stored, else the start of the earliest open
+ * fiscal year); today when no fiscal year is open, so no earlier date carries an opening.
+ */
+async function cutoverDay(tx: Tx): Promise<Day> {
+  try {
+    return (await peekCutoverDate(tx)).day;
+  } catch (e) {
+    if (e instanceof BusinessError && e.code === FISCAL_YEAR_MISSING) return businessToday();
+    throw e;
+  }
 }
 
 async function receivableOpeningsAsOf(tx: Tx, asOf: Day, scope: AgingScope): Promise<AgingOpening[]> {
   const day = await cutoverDay(tx);
-  if (day !== null && day > asOf) return [];
+  if (day > asOf) return [];
   const rows = await tx.$queryRaw<Array<{ partyId: string; partyName: string; amount: string }>>(receivableOpeningsSql(asOf, scope));
   return rows.map((r) => ({ partyId: r.partyId, partyName: r.partyName, amount: dec(r.amount), day }));
 }

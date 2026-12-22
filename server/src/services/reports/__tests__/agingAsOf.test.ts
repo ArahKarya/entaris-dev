@@ -72,9 +72,9 @@ describe('assembleAging', () => {
     expect(r.parties.map((p) => [p.partyId, p.name])).toEqual([['c', 'Awal'], ['a', 'Sama'], ['b', 'Sama']]);
   });
 
-  it('leaves out a party with nothing anywhere and puts an opening without a cut-over date in the oldest bucket', () => {
+  it('leaves out a party with nothing anywhere and ages an opening from its cut-over day', () => {
     const r = assembleAging(input({
-      openings: [{ partyId: 'p1', partyName: 'Nama p1', amount: D(10), day: null }],
+      openings: [{ partyId: 'p1', partyName: 'Nama p1', amount: D(10), day: '2408-12-01' }],
       adjustments: new Map([['p2', D(0)]]),
       gl: new Map([['p1', D(10)], ['p2', D(0)]]),
     }));
