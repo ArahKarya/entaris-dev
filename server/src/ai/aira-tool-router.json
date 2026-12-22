@@ -25199,7 +25199,7 @@
           "in": "body",
           "type": "date",
           "required": false,
-          "description": "Perkiraan tanggal pengembalian (opsional)."
+          "description": "Perkiraan tanggal pengembalian (YYYY-MM-DD, opsional)."
         },
         {
           "name": "notes",
@@ -25277,15 +25277,15 @@
           "name": "returnAmount",
           "in": "body",
           "type": "number",
-          "required": false,
-          "description": "Bagian yang dikembalikan (Rp), paling banyak 2 angka desimal."
+          "required": true,
+          "description": "Bagian yang dikembalikan (Rp), paling banyak 2 angka desimal. Kirim 0 bila tidak ada."
         },
         {
           "name": "forfeitAmount",
           "in": "body",
           "type": "number",
-          "required": false,
-          "description": "Bagian yang hangus/dipotong penalti (Rp), paling banyak 2 angka desimal."
+          "required": true,
+          "description": "Bagian yang hangus/dipotong penalti (Rp), paling banyak 2 angka desimal. Kirim 0 bila tidak ada."
         },
         {
           "name": "returnAccountId",
@@ -25305,8 +25305,8 @@
           "name": "roundRemainder",
           "in": "body",
           "type": "boolean",
-          "required": false,
-          "description": "true: sisa sesudah settlement ini (paling banyak Rp 1) dibukukan ke akun Pembulatan (ROUNDING_ACCOUNT, 8.8) di jurnal yang sama sehingga jaminan Selesai. Boleh dikirim sendiri tanpa jumlah untuk sisa kecil yang tertinggal. Default false."
+          "required": true,
+          "description": "true: sisa sesudah settlement ini (paling banyak Rp 1) dibukukan ke akun Pembulatan (ROUNDING_ACCOUNT, 8.8) di jurnal yang sama sehingga jaminan Selesai. Untuk sisa kecil yang tertinggal, kirim true dengan returnAmount 0 dan forfeitAmount 0. Selalu isi true atau false."
         },
         {
           "name": "notes",
@@ -25327,7 +25327,7 @@
       "phase": 1,
       "draftCapable": false,
       "postingEffect": "Jurnal: DR Kas-Bank (returnAmount) + DR Akun Beban (forfeitAmount; default Beban Lain-lain, harus akun EXPENSE non-grup) + DR Pembulatan (sisa, hanya dengan roundRemainder) / CR Uang Jaminan Proyek (total). Status menjadi Selesai hanya bila sisa tepat 0.",
-      "confirm_template": "Selesaikan uang jaminan {id}: dikembalikan Rp {returnAmount}, hangus Rp {forfeitAmount} tanggal {date}. Jurnal akan diposting. Setujui?",
+      "confirm_template": "Selesaikan uang jaminan {id}: dikembalikan Rp {returnAmount}, hangus Rp {forfeitAmount} tanggal {date}, bulatkan sisa (paling banyak Rp 1) ke akun Pembulatan dan tutup jaminan: {roundRemainder}. Jurnal akan diposting. Setujui?",
       "errors": [
         "400: Uang jaminan berstatus {status}, tidak bisa di-settle",
         "400: Akun hangus harus akun beban (EXPENSE)",

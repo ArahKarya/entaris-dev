@@ -31,7 +31,7 @@ Toolset **kas-bank** memungkinkan AIRA membaca dan mengoperasikan arus kas Entar
 
 **Uang Jaminan Proyek**
 - Setoran jaminan (jenis `Penawaran`, `Pelaksanaan`, `Pemeliharaan`, `Lainnya`) ke pemberi proyek. Status: `Disetor` -> `Selesai` (sisa habis) atau `Dibatalkan`.
-- Penyelesaian (`pg_settle`) boleh **parsial dan berulang**: bagian dikembalikan (kas masuk) dan/atau hangus (beban/penalti). Tanggalnya tidak boleh sebelum tanggal setor atau settlement aktif terakhir. Jaminan `Selesai` hanya bila sisa tepat 0; sisa paling banyak Rp 1 bisa dibulatkan dengan `roundRemainder: true` (masuk akun Pembulatan, tersimpan di `forfeitAmount` settlement), juga menyusul tanpa jumlah lain. Tawarkan pembulatan, jangan mengirimnya tanpa persetujuan. Pembatalan setoran hanya bila belum ada settlement aktif; pembatalan settlement membuka kembali jaminan `Selesai` menjadi `Disetor` bila sisa > 0.
+- Penyelesaian (`pg_settle`) boleh **parsial dan berulang**: bagian dikembalikan (kas masuk) dan/atau hangus (beban/penalti). Tanggalnya tidak boleh sebelum tanggal setor atau settlement aktif terakhir. Jaminan `Selesai` hanya bila sisa tepat 0; sisa paling banyak Rp 1 bisa dibulatkan dengan `roundRemainder: true` (masuk akun Pembulatan, tersimpan di `forfeitAmount` settlement), juga menyusul dengan kedua jumlah 0. Selalu isi `returnAmount`, `forfeitAmount` (0 bila tidak ada) dan `roundRemainder` (true/false) supaya kalimat persetujuan lengkap. Tawarkan pembulatan, jangan mengirim `true` tanpa persetujuan. Pembatalan setoran hanya bila belum ada settlement aktif; pembatalan settlement membuka kembali jaminan `Selesai` menjadi `Disetor` bila sisa > 0.
 - `pg_list` punya mode tanpa `page` (semua + ringkasan) dan dengan `page` (paging, filter `due=overdue|dueSoon`, `dueState` per baris). Nomor `UJ-...`.
 
 **Rekonsiliasi Bank**
@@ -1386,7 +1386,7 @@ Akun kas/bank yang valid = akun detail (non-grup) aktif yang dipetakan sebagai K
 | `referenceNo` | body | `string` | tidak | Nomor referensi (opsional). |
 | `amount` | body | `number` | ya | Nilai jaminan Rp > 0, paling banyak 2 angka desimal. |
 | `accountId` | body | `uuid` | ya | Akun kas/bank sumber dana (dipetakan Kas & Bank / CASH di Akun Sistem, per id). |
-| `expectedReturnDate` | body | `date` | tidak | Perkiraan tanggal pengembalian (opsional). |
+| `expectedReturnDate` | body | `date` | tidak | Perkiraan tanggal pengembalian (YYYY-MM-DD, opsional). |
 | `notes` | body | `string` | tidak | Catatan bebas. |
 
 **Contoh pemanggilan**
@@ -1548,11 +1548,11 @@ Akun kas/bank yang valid = akun detail (non-grup) aktif yang dipetakan sebagai K
 |---|---|---|---|---|
 | `id` | path | `string` | ya | ID uang jaminan. |
 | `date` | body | `date` | ya | Tanggal settlement (YYYY-MM-DD); tidak boleh sebelum tanggal setor atau settlement aktif terakhir. |
-| `returnAmount` | body | `number` | tidak | Bagian yang dikembalikan (Rp), paling banyak 2 angka desimal. |
-| `forfeitAmount` | body | `number` | tidak | Bagian yang hangus/dipotong penalti (Rp), paling banyak 2 angka desimal. |
+| `returnAmount` | body | `number` | ya | Bagian yang dikembalikan (Rp), paling banyak 2 angka desimal. Kirim 0 bila tidak ada. |
+| `forfeitAmount` | body | `number` | ya | Bagian yang hangus/dipotong penalti (Rp), paling banyak 2 angka desimal. Kirim 0 bila tidak ada. |
 | `returnAccountId` | body | `uuid` | tidak | Akun kas/bank penerima pengembalian (wajib bila returnAmount > 0). |
 | `expenseAccountId` | body | `uuid` | tidak | Akun beban untuk bagian hangus (opsional; default Beban Lain-lain). |
-| `roundRemainder` | body | `boolean` | tidak | true: sisa sesudah settlement ini (paling banyak Rp 1) dibukukan ke akun Pembulatan (ROUNDING_ACCOUNT, 8.8) di jurnal yang sama sehingga jaminan Selesai. Boleh dikirim sendiri tanpa jumlah untuk sisa kecil yang tertinggal. Default false. |
+| `roundRemainder` | body | `boolean` | ya | true: sisa sesudah settlement ini (paling banyak Rp 1) dibukukan ke akun Pembulatan (ROUNDING_ACCOUNT, 8.8) di jurnal yang sama sehingga jaminan Selesai. Untuk sisa kecil yang tertinggal, kirim true dengan returnAmount 0 dan forfeitAmount 0. Selalu isi true atau false. |
 | `notes` | body | `string` | tidak | Catatan bebas. |
 
 **Contoh pemanggilan**
@@ -1562,7 +1562,10 @@ Akun kas/bank yang valid = akun detail (non-grup) aktif yang dipetakan sebagai K
   "tool": "pg_settle",
   "args": {
     "id": "<id>",
-    "date": "2026-01-31"
+    "date": "2026-01-31",
+    "returnAmount": 1,
+    "forfeitAmount": 1,
+    "roundRemainder": true
   }
 }
 ```
@@ -1575,7 +1578,7 @@ Akun kas/bank yang valid = akun detail (non-grup) aktif yang dipetakan sebagai K
   "kind": "action",
   "status": "pending_approval",
   "approvalId": "<id>",
-  "confirm": "Selesaikan uang jaminan <id>: dikembalikan Rp {returnAmount}, hangus Rp {forfeitAmount} tanggal 2026-01-31. Jurnal akan diposting. Setujui?"
+  "confirm": "Selesaikan uang jaminan <id>: dikembalikan Rp 1, hangus Rp 1 tanggal 2026-01-31, bulatkan sisa (paling banyak Rp 1) ke akun Pembulatan dan tutup jaminan: true. Jurnal akan diposting. Setujui?"
 }
 ```
 
@@ -1583,7 +1586,7 @@ Akun kas/bank yang valid = akun detail (non-grup) aktif yang dipetakan sebagai K
 
 **Efek pembukuan/stok:** Jurnal: DR Kas-Bank (returnAmount) + DR Akun Beban (forfeitAmount; default Beban Lain-lain, harus akun EXPENSE non-grup) + DR Pembulatan (sisa, hanya dengan roundRemainder) / CR Uang Jaminan Proyek (total). Status menjadi Selesai hanya bila sisa tepat 0.
 
-**Teks konfirmasi:** Selesaikan uang jaminan {id}: dikembalikan Rp {returnAmount}, hangus Rp {forfeitAmount} tanggal {date}. Jurnal akan diposting. Setujui?
+**Teks konfirmasi:** Selesaikan uang jaminan {id}: dikembalikan Rp {returnAmount}, hangus Rp {forfeitAmount} tanggal {date}, bulatkan sisa (paling banyak Rp 1) ke akun Pembulatan dan tutup jaminan: {roundRemainder}. Jurnal akan diposting. Setujui?
 
 **Error umum**
 
