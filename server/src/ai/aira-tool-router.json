@@ -18564,7 +18564,7 @@
           "in": "body",
           "type": "date",
           "required": true,
-          "description": "Tanggal perolehan (YYYY-MM-DD); harus ada tahun buku terbuka yang mencakupnya. Untuk NEW_JOURNAL menjadi tanggal jurnalnya, jadi bulannya tidak boleh terkunci."
+          "description": "Tanggal perolehan (YYYY-MM-DD); harus ada tahun buku terbuka yang mencakupnya. Untuk NEW_JOURNAL menjadi tanggal jurnalnya, jadi bulannya tidak boleh terkunci. Untuk LINK_JOURNAL jurnalnya paling lambat bertanggal 1 bulan sesudah tanggal ini, kecuali aset tanpa jadwal penyusutan."
         },
         {
           "name": "acquisitionCost",
@@ -18671,6 +18671,8 @@
         "400 ACCOUNT_CONTROL / ACCOUNT_ROOT_TYPE: akun lawan adalah akun kontrol (Hutang Usaha), pajak, atau register, atau bukan Kas & Bank maupun hutang",
         "400 ACQUISITION_JOURNAL_NOT_FOUND / ACQUISITION_JOURNAL_INACTIVE: jurnal yang ditautkan tidak ada, belum diposting, dibatalkan, atau sudah dibalik",
         "400 ACQUISITION_JOURNAL_SOURCE: jurnal berasal dari modul lain (saldo awal, tutup buku, penyusutan, pemindahan peran akun, jurnal perolehan aset lain)",
+        "400 ACQUISITION_JOURNAL_HAS_ACCUMULATED: jurnalnya juga mengkredit akumulasi penyusutan (saldo awal aset yang sudah pernah disusutkan); aset seperti ini tidak bisa didaftarkan dengan tool ini",
+        "400 ACQUISITION_JOURNAL_TOO_LATE: jurnalnya bertanggal sesudah penyusutan pertama (tanggal 1 bulan sesudah perolehan); isi acquisitionDate di bulan jurnal itu atau sesudahnya",
         "400 ACQUISITION_EXCEEDS_JOURNAL: harga perolehan melebihi debit akun aset di jurnal itu yang belum tertaut ke aset lain",
         "400 ACQUISITION_YEAR_CLOSED: tanggal perolehan atau jurnal yang ditautkan ada di tahun buku tertutup",
         "400 SALVAGE_EXCEEDS_COST: nilai sisa melebihi harga perolehan",

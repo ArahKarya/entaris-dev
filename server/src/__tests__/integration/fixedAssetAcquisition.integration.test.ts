@@ -3,7 +3,8 @@
  * - NEW_JOURNAL 120 jt: the asset account moves by 120 jt, as much as the register; an expense account
  *   as the asset account, and a payable or expense account as the counter account, are refused.
  * - LINK_JOURNAL: the linked assets never cost more than the journal debits; journals of other modules
- *   are refused; a closed year is refused, a locked month is not (nothing is posted).
+ *   are refused; a closed year is refused, a locked month is not (nothing is posted). A journal dated
+ *   after the first depreciation entry, or one that carries accumulated depreciation, is refused.
  * - A linked journal cannot be cancelled, from the Journal menu or from its payment request.
  * - Committed races: two links to one journal, a link against a cancel, two new acquisition journals.
  * Fixture year 2444: rollback transactions, and committed rows deleted afterwards for the races.
@@ -41,8 +42,8 @@ import { accountBalancesAsOf } from '../../services/ledger/ledgerQueries';
 import { JOURNAL_NOT_MANUAL } from '../../services/journalCancelGuard';
 import { JOURNAL_LINKED_FIXED_ASSET } from '../../services/assets/assetJournalLink';
 import {
-  ACQUISITION_EXCEEDS_JOURNAL, ACQUISITION_JOURNAL_INACTIVE, ACQUISITION_JOURNAL_NOT_FOUND, ACQUISITION_JOURNAL_SOURCE,
-  ACQUISITION_YEAR_CLOSED, registerFixedAssetInTx,
+  ACQUISITION_EXCEEDS_JOURNAL, ACQUISITION_JOURNAL_HAS_ACCUMULATED, ACQUISITION_JOURNAL_INACTIVE, ACQUISITION_JOURNAL_NOT_FOUND,
+  ACQUISITION_JOURNAL_SOURCE, ACQUISITION_JOURNAL_TOO_LATE, ACQUISITION_YEAR_CLOSED, registerFixedAssetInTx,
 } from '../../services/assets/fixedAssetAcquisition';
 import { createPaymentRequestInTx, payPaymentRequestInTx } from '../../services/paymentRequestService';
 import { PERIOD_CLOSED, PERIOD_LOCKED } from '../../utils/periodGuard';
@@ -175,7 +176,7 @@ d('NEW_JOURNAL (E8-R4)', () => {
     });
   });
 
-  it('a lease liability may be the counter account; a payable, an expense or a tax account may not', async () => {
+  it('a lease liability may be the counter account; a payable, an expense, a tax or the asset account may not', async () => {
     await inWorld(async (tx, w) => {
       const lease = await leaf(tx, 'LEASING', 'LIABILITY', 'NON_CURRENT_LIABILITY', 'FINANCING');
       const tax = await leaf(tx, 'PPN-KELUARAN', 'LIABILITY', 'CURRENT_LIABILITY', 'OPERATING');
@@ -187,6 +188,7 @@ d('NEW_JOURNAL (E8-R4)', () => {
       expect(await bought(w, { counterAccountId: tax.id })).toMatchObject(refused(ACCOUNT_CONTROL));
       expect(await bought(w, { counterAccountId: w.registers.reimbursePayable.id })).toMatchObject(refused(ACCOUNT_CONTROL));
       expect(await bought(w, { counterAccountId: w.accounts.expense.id })).toMatchObject(refused(ACCOUNT_ROOT_TYPE));
+      expect(await bought(w, { counterAccountId: w.registers.fixedAsset.id })).toMatchObject(refused(ACCOUNT_ROOT_TYPE));
       expect(await glOf(tx, lease.id)).toBe(120 * JT);
       expect(await assetsOf(tx)).toBe(1);
 
@@ -251,6 +253,52 @@ d('LINK_JOURNAL (E8-R4)', () => {
       expect(await linked(w, own.body.acquisitionJournalEntryId, JT)).toMatchObject(refused(ACQUISITION_JOURNAL_SOURCE));
       expect(await linked(w, w.fy.id, JT)).toMatchObject(refused(ACQUISITION_JOURNAL_NOT_FOUND));
       expect(await assetsOf(tx)).toBe(1);
+    });
+  });
+
+  it('refuses a journal dated after the first depreciation entry; from that day on the register equals the GL', async () => {
+    await inWorld(async (tx, w) => {
+      const days = [day('03-31'), day('04-01'), day('11-30')];
+      const before = new Map<string, RegisterSnapshot>();
+      for (const at of days) before.set(at, await registerDifferences(tx, at, ['assets']));
+
+      // Acquired on 10 March, so the first entry is dated 1 April.
+      const late = await purchase(tx, w, 120 * JT, 'MANUAL', day('04-02'));
+      expect(await linked(w, late.id, 120 * JT)).toMatchObject(refused(ACQUISITION_JOURNAL_TOO_LATE));
+      expect((await linked(w, late.id, 50 * JT, { acquisitionDate: day('04-01') })).status).toBe(201);
+      // Without a schedule nothing is depreciated before the journal.
+      expect((await linked(w, late.id, 70 * JT, { salvageValue: 70 * JT })).status).toBe(201);
+
+      const onTime = await purchase(tx, w, 60 * JT, 'MANUAL', day('04-01'));
+      const asset = await linked(w, onTime.id, 60 * JT);
+      expect(asset.status, JSON.stringify(asset.body)).toBe(201);
+      const first = await tx.depreciationEntry.findFirstOrThrow({ where: { fixedAssetId: asset.body.id }, orderBy: { seq: 'asc' } });
+      const posted = await callRoute(fixedAssetsRouter, 'post', '/:id/depreciate', {
+        ...w.actor, params: { id: asset.body.id }, body: { entryId: first.id },
+      });
+      expect(posted.status, JSON.stringify(posted.body)).toBe(200);
+      expect(await glOf(tx, w.registers.accumulated.id)).toBe(-JT);
+      for (const at of days) await assertRegistersMatchGl(tx, at, { registers: ['assets'], before: before.get(at) });
+    });
+  });
+
+  it('refuses a journal that carries accumulated depreciation, whichever contra account the asset names', async () => {
+    await inWorld(async (tx, w) => {
+      const { accum: other } = await createAssetAccounts(tx);
+      const { journal } = await postReportJournal(tx, w, {
+        at: day('01-01'),
+        lines: [
+          { accountId: w.registers.fixedAsset.id, debit: 100 * JT },
+          { accountId: w.registers.accumulated.id, credit: 40 * JT },
+          { accountId: w.accounts.capital.id, credit: 60 * JT },
+        ],
+      });
+      const january = { acquisitionDate: day('01-01') };
+      expect(await linked(w, journal.id, 100 * JT, january)).toMatchObject(refused(ACQUISITION_JOURNAL_HAS_ACCUMULATED));
+      expect(await linked(w, journal.id, 60 * JT, { ...january, accumulatedDepAccountId: other.id }))
+        .toMatchObject(refused(ACQUISITION_JOURNAL_HAS_ACCUMULATED));
+      expect(await assetsOf(tx)).toBe(0);
+      expect((await cancelFromMenu(w, journal.id)).status).toBe(200);
     });
   });
 

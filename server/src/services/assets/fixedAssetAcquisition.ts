@@ -3,13 +3,15 @@
 //   NEW_JOURNAL   posts DR asset / CR a cash, bank or non-control liability account, dated the
 //                 acquisition day;
 //   LINK_JOURNAL  posts nothing: an existing journal already debits the asset account, and the assets
-//                 linked to it never claim more than that debit.
+//                 linked to it never claim more than that debit. Its day, from which the register counts
+//                 the asset, is never after the first depreciation entry.
 // Neither computes VAT: the cost is what the caller enters (owner decision #22).
 // Lock order (§2.4): linked journal row, fiscal year, all numbers, all accounts.
 
 import Decimal from 'decimal.js';
 import type { FiscalYear, JournalSourceType, Prisma } from '@prisma/client';
 import { BusinessError } from '../../utils/errors';
+import { businessDayOf } from '../../utils/businessDate';
 import { reserveDocumentNumbers } from '../../utils/documentNumber';
 import { assertPeriodOpen, PERIOD_CLOSED, type PeriodRef } from '../../utils/periodGuard';
 import { lockAccounts } from '../coa/accountStructure';
@@ -19,6 +21,7 @@ import { postJournal } from '../ledger/postJournal';
 import { ASSET_CANCELLED } from './assetJournalLink';
 import type { AcquisitionSource } from './assetRegisterAsOf';
 import { createFixedAssetInTx, type FixedAssetInput } from './fixedAssetCreate';
+import { firstDepreciationPeriod } from './monthlySchedule';
 
 type Tx = Prisma.TransactionClient;
 
@@ -32,6 +35,10 @@ export const ACQUISITION_JOURNAL_NOT_FOUND = 'ACQUISITION_JOURNAL_NOT_FOUND';
 export const ACQUISITION_JOURNAL_INACTIVE = 'ACQUISITION_JOURNAL_INACTIVE';
 /** Error code: a journal of this kind never carries a purchase a person recorded. */
 export const ACQUISITION_JOURNAL_SOURCE = 'ACQUISITION_JOURNAL_SOURCE';
+/** Error code: the journal also credits accumulated depreciation, so the asset is not newly bought. */
+export const ACQUISITION_JOURNAL_HAS_ACCUMULATED = 'ACQUISITION_JOURNAL_HAS_ACCUMULATED';
+/** Error code: the journal is dated after the asset's first depreciation entry. */
+export const ACQUISITION_JOURNAL_TOO_LATE = 'ACQUISITION_JOURNAL_TOO_LATE';
 /** Error code: the linked assets would cost more than the journal debits to their account. */
 export const ACQUISITION_EXCEEDS_JOURNAL = 'ACQUISITION_EXCEEDS_JOURNAL';
 
@@ -102,10 +109,14 @@ export async function registerFixedAssetInTx(
   const cost = new Decimal(input.acquisitionCost).toDecimalPlaces(2);
   const date = new Date(`${acquisitionDay}T00:00:00.000Z`);
   const isNew = acquisition.source === 'NEW_JOURNAL';
+  const depreciates = new Decimal(input.salvageValue).toDecimalPlaces(2).lessThan(cost);
 
   const fiscalYear = isNew
     ? await assertPeriodOpen(tx, { date }, 'jurnal')
-    : await claimLinkedJournal(tx, { journalEntryId: acquisition.journalEntryId, assetAccountId: input.assetAccountId, cost, date });
+    : await claimLinkedJournal(tx, {
+      journalEntryId: acquisition.journalEntryId, assetAccountId: input.assetAccountId, cost, date,
+      firstEntryDay: depreciates ? `${firstDepreciationPeriod(acquisitionDay)}-01` : null,
+    });
 
   const [[assetNumber], [entryNumber]] = await reserveDocumentNumbers(tx, [
     { prefix: 'FA', date: now, count: 1 },
@@ -119,6 +130,8 @@ export async function registerFixedAssetInTx(
   await assertPostableAccount(tx, input.assetAccountId, ASSET_ACCOUNT_RULE);
   await assertPostableAccount(tx, input.accumulatedDepAccountId, ACCUMULATED_ACCOUNT_RULE);
   await assertPostableAccount(tx, input.depreciationAccountId, EXPENSE_ACCOUNT_RULE);
+  // Not left to postJournal: its lineRules replace the counter rule when the counter is the asset account.
+  if (isNew) await assertPostableAccount(tx, acquisition.counterAccountId, ACQUISITION_COUNTER_RULE);
 
   const { id, scheduleEntries } = await createFixedAssetInTx(tx, input, {
     assetNumber,
@@ -154,6 +167,16 @@ export async function registerFixedAssetInTx(
 /** Journals a person records a purchase with; a payment request journal is SYSTEM_DOC and linked to its request. */
 const LINKABLE_SOURCES: ReadonlySet<JournalSourceType> = new Set(['MANUAL', 'IMPORT', 'CASH_BOOK']);
 
+interface LinkedJournalClaim {
+  journalEntryId: string;
+  assetAccountId: string;
+  cost: Decimal;
+  /** The acquisition day. */
+  date: Date;
+  /** Day of the asset's first depreciation entry, `YYYY-MM-DD`; null without a schedule. */
+  firstEntryDay: string | null;
+}
+
 /**
  * Locks the journal, checks that it can carry `cost` more on the asset account next to the assets
  * already linked to it, and returns the fiscal year of the acquisition day. The lock makes two links to
@@ -161,7 +184,7 @@ const LINKABLE_SOURCES: ReadonlySet<JournalSourceType> = new Set(['MANUAL', 'IMP
  */
 async function claimLinkedJournal(
   tx: Tx,
-  { journalEntryId, assetAccountId, cost, date }: { journalEntryId: string; assetAccountId: string; cost: Decimal; date: Date },
+  { journalEntryId, assetAccountId, cost, date, firstEntryDay }: LinkedJournalClaim,
 ): Promise<FiscalYear> {
   await tx.$queryRaw`SELECT id FROM journal_entries WHERE id = ${journalEntryId} FOR UPDATE`;
   const journal = await tx.journalEntry.findUnique({
@@ -170,7 +193,10 @@ async function claimLinkedJournal(
       entryNumber: true, status: true, reversedById: true, sourceType: true, date: true, fiscalYearId: true,
       paymentRequest: { select: { id: true } },
       paymentRequestSettlement: { select: { id: true } },
-      items: { where: { accountId: assetAccountId }, select: { debit: true, credit: true } },
+      items: {
+        where: { OR: [{ accountId: assetAccountId }, { account: { systemAccountMappings: { some: { role: 'ACCUM_DEPRECIATION' } } } }] },
+        select: { accountId: true, debit: true, credit: true },
+      },
     },
   });
   if (!journal) throw new BusinessError('Jurnal perolehan tidak ditemukan.', ACQUISITION_JOURNAL_NOT_FOUND);
@@ -187,12 +213,27 @@ async function claimLinkedJournal(
       ACQUISITION_JOURNAL_SOURCE,
     );
   }
+  const accumulated = netDebit(journal.items.filter((i) => i.accountId !== assetAccountId)).negated();
+  if (accumulated.greaterThan(0)) {
+    throw new BusinessError(
+      `Jurnal ${journal.entryNumber} juga mengkredit akumulasi penyusutan sebesar Rp ${rupiah(accumulated)}, jadi asetnya sudah pernah disusutkan. Aset ini harus didaftarkan sebagai saldo awal aset, bukan dengan menautkan jurnal.`,
+      ACQUISITION_JOURNAL_HAS_ACCUMULATED,
+    );
+  }
+  // The register counts the asset from the journal's day; an earlier entry would be in the ledger only.
+  const journalDay = businessDayOf(journal.date);
+  if (firstEntryDay !== null && journalDay > firstEntryDay) {
+    throw new BusinessError(
+      `Jurnal ${journal.entryNumber} bertanggal ${journalDay}, sesudah penyusutan pertama aset ini (${firstEntryDay}). Isi tanggal perolehan di bulan jurnal itu atau sesudahnya.`,
+      ACQUISITION_JOURNAL_TOO_LATE,
+    );
+  }
 
   const linked = await tx.fixedAsset.aggregate({
     where: { acquisitionJournalEntryId: journalEntryId, assetAccountId, status: { not: ASSET_CANCELLED } },
     _sum: { acquisitionCost: true },
   });
-  const debited = journal.items.reduce((sum, i) => sum.plus(i.debit.toString()).minus(i.credit.toString()), new Decimal(0));
+  const debited = netDebit(journal.items.filter((i) => i.accountId === assetAccountId));
   const left = Decimal.max(debited.minus(linked._sum.acquisitionCost?.toString() ?? 0), 0);
   if (cost.greaterThan(left)) {
     throw new BusinessError(
@@ -204,6 +245,9 @@ async function claimLinkedJournal(
   await openYearOf(tx, { date: journal.date, fiscalYearId: journal.fiscalYearId });
   return openYearOf(tx, { date });
 }
+
+const netDebit = (items: ReadonlyArray<{ debit: Prisma.Decimal; credit: Prisma.Decimal }>): Decimal =>
+  items.reduce((sum, i) => sum.plus(i.debit.toString()).minus(i.credit.toString()), new Decimal(0));
 
 const rupiah = (amount: Decimal): string => amount.toNumber().toLocaleString('id-ID', { maximumFractionDigits: 2 });
 
