@@ -52,21 +52,22 @@ afterAll(() => {
 });
 beforeEach(() => {
   vi.clearAllMocks();
-  // The detail flags cash accounts (E4-R13): Bank BRI 1.1.2 sits under the CASH group 1.1.
-  vi.spyOn(systemAccounts, 'cashAccountMatcher').mockResolvedValue((n: string) => n.startsWith('1.1'));
+  // The detail flags cash accounts (E4-R13) by CASH account id: Bank BRI 1.1.2 is mapped.
+  vi.spyOn(systemAccounts, 'getCashAccountIds').mockResolvedValue(['bri']);
 });
 
 describe('GET /purchase/invoices/:id', () => {
   it('selects the same payment allocation fields as the sales invoice detail', async () => {
     prismaMock.purchaseInvoice.findUnique.mockResolvedValue({ id: 'pi-1', items: [], terms: 'Net 30' });
     prismaMock.paymentAllocation.findMany.mockResolvedValue([
-      { id: 'a1', payment: { id: 'pay-1', account: { accountNumber: '1.1.2', name: 'Bank BRI' }, splits: [] } },
+      { id: 'a1', payment: { id: 'pay-1', account: { id: 'bri', accountNumber: '1.1.2', name: 'Bank BRI' }, splits: [] } },
     ]);
     const res = await fetch(`${base}/pi-1`);
     expect(res.status).toBe(200);
     const body = await res.json();
     expect(body.terms).toBe('Net 30');
     expect(body.paymentAllocations[0].payment.account.accountNumber).toBe('1.1.2');
+    expect(body.paymentAllocations[0].payment.account.isCash).toBe(true);
     expect(prismaMock.paymentAllocation.findMany).toHaveBeenCalledWith(
       expect.objectContaining({
         where: { invoiceType: 'PurchaseInvoice', invoiceId: 'pi-1', isCancelled: false },

@@ -95,6 +95,9 @@ describe('explainExecutionError (lapis 3: pesan gagal yang bisa ditindaklanjuti)
     expect(explainExecutionError('Akun kas/bank tidak ditemukan.')).toContain('coa_flat');
     expect(explainExecutionError('Invoice penjualan tidak ditemukan.')).toContain('si_list');
     expect(explainExecutionError('Akun yang dipilih bukan akun kas/bank.')).toContain('dipetakan di Akun Sistem');
+    // CASH_ACCOUNT_NOT_MAPPED (E2-R19) names the account; the hint points at the CASH-only picker.
+    expect(explainExecutionError('Akun 1.1.10 Bank BNI belum dipetakan sebagai Kas & Bank. Petakan di Pengaturan > Akun Sistem.'))
+      .toContain('rule=payment_account');
   });
   it('pesan lain dikembalikan apa adanya', () => {
     expect(explainExecutionError('Stok tidak mencukupi.')).toBe('Stok tidak mencukupi.');

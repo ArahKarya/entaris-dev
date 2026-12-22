@@ -106,6 +106,7 @@ export function formatBadIds(issues: IdIssue[]): string {
 const ERROR_HINTS: Array<{ re: RegExp; hint: string }> = [
   { re: /mitra tidak ditemukan|party.*tidak ditemukan|pelanggan.*tidak ditemukan|pemasok.*tidak ditemukan/i, hint: 'partyId tidak cocok dengan data. Minta AIRA mencari ID lewat party_search lalu mengajukan ulang.' },
   { re: /bukan akun kas\/bank/i, hint: 'accountId harus akun kas/bank yang dipetakan di Akun Sistem (Kas & Bank), bukan akun lain yang nomornya mirip. Minta AIRA memilih ID akun kas/bank dari coa_flat lalu mengajukan ulang.' },
+  { re: /belum dipetakan sebagai Kas & Bank/i, hint: 'Akun kas/bank = akun yang dipetakan Kas & Bank (CASH) di Akun Sistem, per id; nomor 1.1.x saja tidak cukup. Minta AIRA memilih ID dari coa_flat dengan rule=payment_account, atau minta Admin memetakan akun itu, lalu mengajukan ulang.' },
   { re: /akun kas\/bank tidak ditemukan|akun.*tidak ditemukan/i, hint: 'accountId tidak cocok dengan akun kas/bank. Minta AIRA mencari ID lewat coa_flat lalu mengajukan ulang.' },
   { re: /(invoice|faktur).*tidak ditemukan/i, hint: 'invoiceId tidak cocok dengan data. Minta AIRA mencari ID lewat si_list/si_summary atau pi_list/pi_summary lalu mengajukan ulang.' },
 ];

@@ -278,8 +278,8 @@ d('payment split accounts (PR-8.P1)', () => {
       const lookalike = (await tx.account.findUnique({ where: { accountNumber: lookalikeNumber } }))
         ?? (await account(tx, 'ASSET', { number: lookalikeNumber, parentId: cash.parentId ?? undefined }));
       expect(await tx.systemAccountMapping.count({ where: { role: 'CASH', accountId: lookalike.id } })).toBe(0);
-      // The old prefix match accepted it.
-      expect(await systemAccounts.isCashAccount(lookalike.accountNumber)).toBe(true);
+      // The old prefix match accepted it; the one cash definition (E2-R19) does not.
+      expect(await systemAccounts.isCashAccountId(lookalike.id, tx)).toBe(false);
 
       const asSplit = await refusal(tx, () => submit(tx, w, 'Receive', 10 * JT, [
         { accountId: w.accounts.cash.id, amount: 9 * JT },

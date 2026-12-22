@@ -27,6 +27,7 @@ import { Trans, useTranslation } from 'react-i18next';
 import { toast } from 'sonner';
 import i18n from '@/i18n';
 import api from '@/lib/api';
+import { useCashAccounts } from '@/hooks/useCashAccounts';
 import { exportToExcel } from '@/lib/exportExcel';
 import { formatDate, formatNumber, formatRupiah } from '@/lib/format';
 import { statusOptions } from '@/lib/status';
@@ -99,14 +100,6 @@ const ALL = '__all__';
 
 type Modal = 'receive' | 'pay' | 'expense' | 'bulkExpense' | 'transfer' | 'deposit' | null;
 
-interface AccountOption {
-  id: string;
-  accountNumber: string;
-  name: string;
-  accountType: string;
-  isGroup: boolean;
-}
-
 const PARTY_TYPES = ['Customer', 'Supplier', 'Both'] as const;
 
 function partyTypeLabel(type: string): string | undefined {
@@ -120,19 +113,6 @@ const withUnit = (label: string) => (
     {label} <span className="normal-case">(Rp)</span>
   </>
 );
-
-/** Same source/filter as BankReconciliation (shared cache key): leaf cash/bank accounts. */
-function useCashAccounts() {
-  return useQuery<AccountOption[]>({
-    queryKey: ['coa-cash-accounts'],
-    queryFn: async () => {
-      const res = await api.get('/coa/flat');
-      const all: AccountOption[] = Array.isArray(res.data) ? res.data : res.data.data || [];
-      return all.filter((a) => a.accountType === 'ASSET' && a.accountNumber.startsWith('1.1.') && !a.isGroup);
-    },
-    staleTime: 5 * 60_000,
-  });
-}
 
 /** Party filter option with its type as hint (customers and suppliers together). */
 const partyFilterOption = (p: PartyRecord) => ({

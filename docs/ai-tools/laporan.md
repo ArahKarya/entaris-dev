@@ -48,7 +48,7 @@ Ringkasan angka cepat (kas, piutang, hutang, rasio) ada di toolset **dashboard**
 - **Konvensi tanda**: saldo ditampilkan pada sisi normal akun. Aset dan beban = debit dikurangi kredit; kewajiban, ekuitas, dan pendapatan = kredit dikurangi debit. Laba bersih = total pendapatan dikurangi total beban.
 - **Laba rugi** hanya memuat akun rootType REVENUE dan EXPENSE, berjenjang (grup + anak); akun saldo nol disembunyikan, grup tetap tampil. Beban pokok penjualan (akun 5) dan Selisih Harga Pembelian (5.11) masuk sebagai beban.
 - **Neraca** menambahkan baris sintetis "Laba Tahun Berjalan" (akun 3.4) dari total pendapatan dikurangi beban sampai tanggal posisi, dan membuang akun riil 3.3.1 agar tidak ganda. Jadi total ekuitas sudah termasuk laba berjalan.
-- **Arus kas** dibangun dari mutasi akun kas/bank sistem (1.1.x); mutasi dikelompokkan berdasarkan akun lawan: pendapatan/beban/piutang/hutang = operasi, akun 1.6/1.7 = investasi, ekuitas atau 2.3 = pendanaan, sisanya masuk operasi.
+- **Arus kas** dibangun dari mutasi akun yang dipetakan Kas & Bank (peran CASH) di Akun Sistem, dicocokkan per id (bukan awalan nomor 1.1.x); mutasi dikelompokkan berdasarkan akun lawan: pendapatan/beban/piutang/hutang = operasi, akun 1.6/1.7 = investasi, ekuitas atau 2.3 = pendanaan, sisanya masuk operasi.
 - **Aging**: faktur berstatus Submitted/PartiallyPaid/Overdue, jumlah = `outstanding`. Hitung hari = hari ini dikurangi jatuh tempo (jika tanpa jatuh tempo dipakai tanggal faktur). Bucket: `current` (belum jatuh tempo), `1` (1-30), `31` (31-60), `61` (61-90), `91` (>90). Maksimum 10.000 faktur.
 - **Jadwal piutang/hutang**: faktur dengan `outstanding > 0` dan status bukan Draft/Cancelled. Status: `overdue` (lewat jatuh tempo), `due_soon` (jatuh tempo <= 7 hari), `on_track`, `no_due_date`.
 - **HPP (`rpt_hpp`) dan profitabilitas SKU**: dihitung dari baris faktur penjualan (status bukan Draft/Cancelled) dengan HPP = qty x rata-rata biaya (WAC) item PADA SAAT LAPORAN DIJALANKAN, bukan HPP yang diposting ke GL saat itu. Hasilnya bisa berbeda dari akun 5 di laba rugi. `rpt_profitability_sku` membandingkan dua basis: material (WAC sekarang) dan loaded (biaya batch bila baris faktur memilih batch; `coveragePct` = porsi baris yang punya batch).
@@ -316,7 +316,7 @@ Ringkasan angka cepat (kas, piutang, hutang, rasio) ada di toolset **dashboard**
 
 ### rpt_cash_flow
 
-**Ringkasan:** Laporan arus kas (metode langsung dari mutasi akun kas/bank sistem) dikelompokkan operasi/investasi/pendanaan. Filter startDate/endDate; default awal tahun berjalan s.d. hari ini.
+**Ringkasan:** Laporan arus kas metode langsung dari buku besar (jurnal aktif yang menyentuh akun kas/bank = akun yang dipetakan ke peran CASH di Akun Sistem, per id), dikelompokkan operasi/investasi/pendanaan menurut kategori arus kas akun lawan (atribut COA, E2-R22), dengan saldo kas awal dan akhir. Jurnal saldo awal (sumber OPENING) bukan arus: kasnya masuk saldo kas awal. Transfer antarkas dan jurnal tutup buku tidak tampil. Seluruh kas jurnal yang memuat akun aset tetap (aset tidak lancar + investasi) masuk investasi, termasuk laba/rugi pelepasan. Filter startDate/endDate; default awal tahun berjalan s.d. hari ini.
 
 - **Risk / tier:** `read` / Auto
 - **Roles & izin:** Admin, Accountant, Viewer (modul `reports` / `view`)
@@ -348,15 +348,16 @@ Ringkasan angka cepat (kas, piutang, hutang, rasio) ada di toolset **dashboard**
 {
   "ok": true,
   "kind": "read",
-  "data": "<{operating, investing, financing, netChange, details:{operating[],investing[],financing[]}>"
+  "data": "<{startDate, endDate, operating, investing, financing, netChange, openingCash, openingBalan>"
 }
 ```
 
-**Isi hasil:** {operating, investing, financing, netChange, details:{operating[],investing[],financing[]}} dalam Rupiah; klasifikasi berdasarkan nomor/tipe akun lawan.
+**Isi hasil:** {startDate, endDate, operating, investing, financing, netChange, openingCash, openingBalanceEntries, closingCash, difference, details:{operating[],investing[],financing[]} (tiap baris {accountId, accountNumber, name, amount} = jumlah per akun lawan, satu baris per akun per bagian; satu akun bisa tampil di investing dan operating bila sebagian kasnya dari jurnal aset tetap; positif = kas masuk), meta:{cashAccountIds, review[]}} dalam Rupiah. openingCash = saldo kas akhir hari sebelum startDate + kas jurnal OPENING di periode (openingBalanceEntries); closingCash = saldo kas akhir endDate = kas Neraca; difference = openingCash + netChange - closingCash, seharusnya 0 (jurnal tutup buku yang menyentuh kas bukan arus, kasnya hanya terlihat di difference). meta.review = akun lawan tanpa kategori arus kas yang dapat dipakai (kosong, NON_CASH, atau CASH tetapi tidak dipetakan sebagai kas), dimasukkan ke operasi.
 
 **Error umum**
 
 - 400: startDate/endDate tidak valid
+- 400 REPORT_RANGE_INVALID: startDate sesudah endDate
 
 **Tool terkait:** [`rpt_dash_cash_flow`](dashboard.md#rpt_dash_cash_flow), [`get_cash_position`](dashboard.md#get_cash_position)
 

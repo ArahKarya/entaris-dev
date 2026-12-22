@@ -65,6 +65,17 @@ describe('scopeSql', () => {
     expect(flat(only)).toContain("AND ((je.source_type = 'FY_CLOSE' OR je.entry_number LIKE 'CLOSE-%')))");
     expect(only.values).toEqual([]);
   });
+
+  it('keeps the rows of documents that touch every listed account set (cash journals)', () => {
+    const sql = scopeSql({ inDocumentsTouching: [['c1', 'c2'], ['f1']] });
+    const text = flat(sql);
+    expect(text.match(/EXISTS \( SELECT 1 FROM accounting_ledger_entries doc/g)).toHaveLength(2);
+    expect(text).toContain('doc.reference_type = ale.reference_type AND doc.reference_id = ale.reference_id');
+    expect(text).toContain('AND doc.is_cancelled = false AND doc.account_id IN (?,?))');
+    expect(sql.values).toEqual(['c1', 'c2', 'f1']);
+    expect(flat(scopeSql({ inDocumentsTouching: [[]] }))).toBe('ale.is_cancelled = false AND false');
+    expect(flat(scopeSql({ inDocumentsTouching: [] }))).toBe('ale.is_cancelled = false');
+  });
 });
 
 describe('aggregate SQL', () => {

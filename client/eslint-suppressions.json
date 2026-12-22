@@ -40,7 +40,7 @@
   },
   "src/components/BulkExpenseModal.tsx": {
     "@typescript-eslint/no-explicit-any": {
-      "count": 11
+      "count": 10
     },
     "react-hooks/set-state-in-effect": {
       "count": 1
@@ -71,7 +71,7 @@
   },
   "src/components/ExpenseModal.tsx": {
     "@typescript-eslint/no-explicit-any": {
-      "count": 12
+      "count": 11
     },
     "react-hooks/set-state-in-effect": {
       "count": 1
@@ -166,7 +166,7 @@
   },
   "src/components/ProjectGuaranteeModal.tsx": {
     "@typescript-eslint/no-explicit-any": {
-      "count": 5
+      "count": 3
     }
   },
   "src/components/PurchaseInvoiceModal.tsx": {
@@ -209,12 +209,12 @@
   },
   "src/components/RefundCustomerDepositModal.tsx": {
     "@typescript-eslint/no-explicit-any": {
-      "count": 5
+      "count": 3
     }
   },
   "src/components/RefundVendorDepositModal.tsx": {
     "@typescript-eslint/no-explicit-any": {
-      "count": 5
+      "count": 3
     }
   },
   "src/components/SalesInvoiceModal.tsx": {
@@ -242,7 +242,7 @@
   },
   "src/components/SettleGuaranteeModal.tsx": {
     "@typescript-eslint/no-explicit-any": {
-      "count": 7
+      "count": 6
     }
   },
   "src/components/StockMovementModal.tsx": {
@@ -265,7 +265,7 @@
   },
   "src/components/TransferModal.tsx": {
     "@typescript-eslint/no-explicit-any": {
-      "count": 8
+      "count": 6
     },
     "react-hooks/set-state-in-effect": {
       "count": 1

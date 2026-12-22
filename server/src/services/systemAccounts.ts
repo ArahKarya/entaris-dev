@@ -8,7 +8,20 @@ import {
   REQUIRED_SYSTEM_ROLES,
   type SystemAccountRole,
 } from '../types/systemAccounts';
-import type { Prisma } from '@prisma/client';
+import { Prisma } from '@prisma/client';
+
+/** Error code: an account used as cash or bank is not mapped to the CASH role (E2-R19). */
+export const CASH_ACCOUNT_NOT_MAPPED = 'CASH_ACCOUNT_NOT_MAPPED';
+
+/** BusinessError CASH_ACCOUNT_NOT_MAPPED naming the account and where to map it. */
+export function cashAccountNotMappedError(account: { accountNumber: string; name: string }): BusinessError {
+  return new BusinessError(
+    `Akun ${account.accountNumber} ${account.name} belum dipetakan sebagai Kas & Bank. Petakan di Pengaturan > Akun Sistem.`,
+    CASH_ACCOUNT_NOT_MAPPED,
+  );
+}
+
+type MappingReader = Pick<Prisma.TransactionClient, 'systemAccountMapping'>;
 
 export interface MappedAccount {
   id: string;
@@ -99,19 +112,27 @@ class SystemAccountsService {
     return accounts.map((a) => a.id);
   }
 
-  async getCashAccountNumbers(): Promise<string[]> {
-    const accounts = await this.getAccounts('CASH');
-    return accounts.map((a) => a.accountNumber);
+  /**
+   * The one cash definition (E2-R19, plan step 9 §2.1): an account is cash or bank when it is mapped
+   * to the CASH role, matched by id. Never by number prefix (1.1.10 is not cash because 1.1.1 is) and
+   * never by the 1.1 group. With `db` the mapping is read through it (a mapping made in the same
+   * transaction counts); without it from the process cache.
+   */
+  async getCashAccountIds(db?: MappingReader): Promise<string[]> {
+    if (!db) return this.getAccountIds('CASH');
+    const rows = await db.systemAccountMapping.findMany({ where: { role: 'CASH' }, orderBy: { sortOrder: 'asc' }, select: { accountId: true } });
+    return rows.map((r) => r.accountId);
   }
 
-  async isCashAccount(accountNumber: string): Promise<boolean> {
-    return (await this.cashAccountMatcher())(accountNumber);
+  /** Whether `accountId` is mapped to CASH (getCashAccountIds), read through `db` when given. */
+  async isCashAccountId(accountId: string, db?: MappingReader): Promise<boolean> {
+    if (!db) return (await this.getCashAccountIds()).includes(accountId);
+    return (await db.systemAccountMapping.count({ where: { role: 'CASH', accountId } })) > 0;
   }
 
-  /** The isCashAccount rule as a sync predicate, for checking many accounts with one cache read. */
-  async cashAccountMatcher(): Promise<(accountNumber: string) => boolean> {
-    const cashNumbers = await this.getCashAccountNumbers();
-    return (accountNumber) => cashNumbers.some((prefix) => accountNumber.startsWith(prefix));
+  /** getCashAccountIds as an SQL subquery, for `<account id column> IN ${cashAccountIdsSql()}`. */
+  cashAccountIdsSql(): Prisma.Sql {
+    return Prisma.sql`(SELECT cm.account_id FROM system_account_mappings cm WHERE cm.role = 'CASH')`;
   }
 
   async validateStartup(): Promise<void> {

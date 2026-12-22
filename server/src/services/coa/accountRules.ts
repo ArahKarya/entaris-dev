@@ -4,6 +4,7 @@
 // mirrors the prefix table in client/src/lib/accountRules.ts (a parity test keeps them equal).
 
 import { Prisma, type RootType } from '@prisma/client';
+import { cashFlowCategoryFits, REPORT_GROUPS_BY_ROOT_TYPE, reportGroupFits } from './reportAttributes';
 
 export const ACCOUNT_NUMBER_FORMAT = 'ACCOUNT_NUMBER_FORMAT';
 export const ACCOUNT_PARENT_NOT_FOUND = 'ACCOUNT_PARENT_NOT_FOUND';
@@ -14,6 +15,8 @@ export const ACCOUNT_STRUCTURE_LOCKED = 'ACCOUNT_STRUCTURE_LOCKED';
 export const ACCOUNT_HAS_CHILDREN = 'ACCOUNT_HAS_CHILDREN';
 export const ACCOUNT_DEACTIVATE_BLOCKED = 'ACCOUNT_DEACTIVATE_BLOCKED';
 export const ACCOUNT_IMPORT_ROOT_TYPE = 'ACCOUNT_IMPORT_ROOT_TYPE';
+export const ACCOUNT_REPORT_GROUP_MISMATCH = 'ACCOUNT_REPORT_GROUP_MISMATCH';
+export const ACCOUNT_CASH_FLOW_MISMATCH = 'ACCOUNT_CASH_FLOW_MISMATCH';
 
 /** First segment of an account number -> root type. 7 is other income; 8 stays an expense. */
 export const ROOT_TYPE_BY_PREFIX: Readonly<Record<string, RootType>> = {
@@ -93,7 +96,30 @@ function parentProblem(accountNumber: string, rootType: RootType, parent: Parent
   return null;
 }
 
-export interface CreateInput {
+/** Report attributes (E2-R22): null = inherit; the value must fit the account's root type. */
+export interface AttributeInput {
+  reportGroup?: string | null;
+  cashFlowCategory?: string | null;
+}
+
+function attributeProblem(accountNumber: string, rootType: RootType, attrs: AttributeInput): PlanProblem | null {
+  const { reportGroup, cashFlowCategory } = attrs;
+  if (reportGroup != null && !reportGroupFits(rootType, reportGroup)) {
+    return problem(
+      ACCOUNT_REPORT_GROUP_MISMATCH,
+      `Kelompok laporan ${reportGroup} tidak cocok untuk akun ${accountNumber} bertipe ${rootType}. Pilihan: ${REPORT_GROUPS_BY_ROOT_TYPE[rootType].join(', ')}.`,
+    );
+  }
+  if (cashFlowCategory != null && !cashFlowCategoryFits(rootType, cashFlowCategory)) {
+    return problem(
+      ACCOUNT_CASH_FLOW_MISMATCH,
+      `Kategori arus kas ${cashFlowCategory} tidak cocok untuk akun ${accountNumber} bertipe ${rootType}; CASH hanya untuk akun Aset.`,
+    );
+  }
+  return null;
+}
+
+export interface CreateInput extends AttributeInput {
   accountNumber: string;
   rootType?: RootType;
   accountType?: RootType;
@@ -107,6 +133,8 @@ export interface CreatePlan {
   accountType: RootType;
   parentId: string | null;
   isGroup: boolean;
+  reportGroup: string | null;
+  cashFlowCategory: string | null;
 }
 
 /** `parent` is the account `input.parentId` points at, or null when it does not exist / no parent. */
@@ -130,6 +158,8 @@ export function planCreate(input: CreateInput, parent: ParentFacts | null): Plan
       );
     }
   }
+  const badAttribute = attributeProblem(accountNumber, rootType, input);
+  if (badAttribute) return badAttribute;
   return {
     ok: true,
     data: {
@@ -138,6 +168,8 @@ export function planCreate(input: CreateInput, parent: ParentFacts | null): Plan
       accountType: rootType,
       parentId: parent?.id ?? null,
       isGroup: input.isGroup ?? false,
+      reportGroup: input.reportGroup ?? null,
+      cashFlowCategory: input.cashFlowCategory ?? null,
     },
   };
 }
@@ -159,9 +191,11 @@ export interface CurrentAccount {
   isGroup: boolean;
   isActive: boolean;
   balance: Prisma.Decimal;
+  reportGroup?: string | null;
+  cashFlowCategory?: string | null;
 }
 
-export interface UpdateInput {
+export interface UpdateInput extends AttributeInput {
   accountNumber?: string;
   name?: string;
   isGroup?: boolean;
@@ -176,6 +210,8 @@ export interface UpdatePlan {
   isActive?: boolean;
   rootType?: RootType;
   accountType?: RootType;
+  reportGroup?: string | null;
+  cashFlowCategory?: string | null;
 }
 
 /**
@@ -227,6 +263,9 @@ export function planUpdate(
     const bad = parentProblem(requested, plan.rootType ?? current.rootType, parent);
     if (bad) return bad;
   }
+  const attributes = attributeUpdate(current, input, plan.rootType);
+  if (!attributes.ok) return attributes;
+  Object.assign(plan, attributes.data);
 
   if (groupChanges) {
     if (input.isGroup === false && facts.childCount > 0) {
@@ -242,6 +281,32 @@ export function planUpdate(
   if (input.isActive !== undefined && input.isActive !== current.isActive) plan.isActive = input.isActive;
 
   return { ok: true, data: plan };
+}
+
+/**
+ * The attribute fields that change. A value sent is checked against the final root type; a stored
+ * value is re-checked only when a prefix change re-types the account (send a fitting value or null).
+ */
+function attributeUpdate(
+  current: CurrentAccount,
+  input: UpdateInput,
+  newRootType: RootType | undefined,
+): PlanResult<Pick<UpdatePlan, 'reportGroup' | 'cashFlowCategory'>> {
+  const label = input.accountNumber === undefined ? current.accountNumber : normalizeAccountNumber(input.accountNumber);
+  // The value to check: the one sent, else the stored one when the root type changes, else nothing.
+  const toCheck = (sent: string | null | undefined, stored: string | null | undefined) =>
+    sent !== undefined ? sent : newRootType ? (stored ?? null) : null;
+  const bad = attributeProblem(label, newRootType ?? current.rootType, {
+    reportGroup: toCheck(input.reportGroup, current.reportGroup),
+    cashFlowCategory: toCheck(input.cashFlowCategory, current.cashFlowCategory),
+  });
+  if (bad) return bad;
+  const data: Pick<UpdatePlan, 'reportGroup' | 'cashFlowCategory'> = {};
+  if (input.reportGroup !== undefined && input.reportGroup !== (current.reportGroup ?? null)) data.reportGroup = input.reportGroup;
+  if (input.cashFlowCategory !== undefined && input.cashFlowCategory !== (current.cashFlowCategory ?? null)) {
+    data.cashFlowCategory = input.cashFlowCategory;
+  }
+  return { ok: true, data };
 }
 
 function deactivationProblem(label: string, current: CurrentAccount, facts: StructureFacts): PlanProblem | null {

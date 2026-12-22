@@ -2,8 +2,8 @@
  * Cash & bank ledger (GET /api/payments/ledger[/summary]): one row per cash movement, merged
  * server-side so it pages as a whole. Sources: every Payment on a cash/bank account (paymentOnCashAccountSql:
  * a deposit credit of a return or an overpaid rest sits on the deposit account and moves no cash), plus
- * each journal line on a non-group 1.1 account of a non-cancelled entry that is not "JV-PAY…" and not
- * linked to a Payment.
+ * each journal line on an account mapped to CASH (by id, systemAccounts.cashAccountIdsSql) of a
+ * non-cancelled entry that is not "JV-PAY…" and not linked to a Payment.
  * Money in: Receive / CustomerDeposit / VendorRefund / VendorDepositRefund payments and cash debits;
  * the rest is out.
  * Journal kind: "Transfer" (pinbuk) when the entry has a cash line on the other side, else
@@ -11,6 +11,7 @@
  */
 import { DocumentStatus, Prisma, PaymentType } from '@prisma/client';
 import { firstString, localDayRange, parseDateParam, type SortSpec } from '../utils/listQuery';
+import { systemAccounts } from './systemAccounts';
 
 export const CASH_LEDGER_SORT_FIELDS = ['date', 'number', 'party', 'amount'] as const;
 export type CashLedgerSortField = (typeof CASH_LEDGER_SORT_FIELDS)[number];
@@ -150,27 +151,15 @@ export function cashLedgerOrderBySql(sort: SortSpec<CashLedgerSortField>): Prism
   return Prisma.raw(`ORDER BY ${column} ${dir} NULLS LAST, ${tieBreak}`);
 }
 
-/** Cash/bank accounts: non-group accounts numbered 1.1… (same rule as before). */
-const CASH_ACCOUNT_PREFIX = '1.1%';
-
 /**
- * True for a payment whose account (`accountAlias`."accountNumber") is a cash/bank account: the
- * number starts with the number of an account mapped to the CASH role, the rule payment submit
- * checks (systemAccounts.isCashAccount). A deposit credit (services/depositCredit.ts: a return's
- * credit or an overpaid Receive / Pay, plan step 8 §2.4) is a Payment on the deposit account without
- * cash: counting it would show a Receive of 10 with a credit of 2 as 12 in. With no CASH mapping at
- * all every payment counts, as before.
+ * True for a payment whose account (`accountAlias`.id) is a cash/bank account: mapped to the CASH
+ * role by id (systemAccounts.cashAccountIdsSql, the rule payment submit checks; E2-R19). A deposit
+ * credit (services/depositCredit.ts: a return's credit or an overpaid Receive / Pay, plan step 8 §2.4)
+ * is a Payment on the deposit account without cash: counting it would show a Receive of 10 with a
+ * credit of 2 as 12 in. With no CASH mapping no payment counts.
  */
 export function paymentOnCashAccountSql(accountAlias: string): Prisma.Sql {
-  const accountNumber = Prisma.raw(`${accountAlias}."accountNumber"`);
-  return Prisma.sql`(
-    NOT EXISTS (SELECT 1 FROM system_account_mappings cm WHERE cm.role = 'CASH')
-    OR EXISTS (
-      SELECT 1 FROM system_account_mappings cm
-        JOIN accounts ca ON ca.id = cm.account_id
-       WHERE cm.role = 'CASH' AND left(${accountNumber}, length(ca."accountNumber")) = ca."accountNumber"
-    )
-  )`;
+  return Prisma.sql`${Prisma.raw(`${accountAlias}.id`)} IN ${systemAccounts.cashAccountIdsSql()}`;
 }
 
 /**
@@ -220,8 +209,7 @@ export const CASH_LEDGER_CTE = Prisma.sql`
           JOIN accounts a2 ON a2.id = ji2.account_id
           WHERE ji2.journal_entry_id = ji.journal_entry_id
             AND ji2.id <> ji.id
-            AND a2."accountNumber" LIKE ${CASH_ACCOUNT_PREFIX}
-            AND a2."isGroup" = false
+            AND a2.id IN ${systemAccounts.cashAccountIdsSql()}
             AND CASE WHEN ji.credit > 0 THEN ji2.debit > 0 ELSE ji2.credit > 0 END
         ) THEN 'Transfer'
         WHEN ji.credit > 0 THEN 'Expense'
@@ -239,8 +227,7 @@ export const CASH_LEDGER_CTE = Prisma.sql`
     JOIN journal_entries je ON je.id = ji.journal_entry_id
     JOIN accounts a ON a.id = ji.account_id
     LEFT JOIN parties jp ON jp.id = ji.party_id
-    WHERE a."accountNumber" LIKE ${CASH_ACCOUNT_PREFIX}
-      AND a."isGroup" = false
+    WHERE a.id IN ${systemAccounts.cashAccountIdsSql()}
       AND je.status <> 'Cancelled'
       AND je.entry_number NOT LIKE 'JV-PAY%'
       AND NOT EXISTS (SELECT 1 FROM payments px WHERE px.journal_entry_id = je.id)

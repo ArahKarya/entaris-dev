@@ -8,6 +8,7 @@ import { compareAccountNumber } from '../utils/accountSort';
 import { firstString, localDayRange, parseDateParam, parseListPaging } from '../utils/listQuery';
 import { TXN_TYPES } from '../utils/cashBookRules';
 import { DRAFT_STATUSES, dayString } from './cashBookDraft';
+import { systemAccounts } from './systemAccounts';
 
 type Db = Prisma.TransactionClient | typeof prisma;
 
@@ -91,12 +92,12 @@ const RULE_ROLES = ['EMPLOYEE_ADVANCE', 'OTHER_EXPENSE', 'OTHER_INCOME'] as cons
 
 /** Slim list of usable (active, detail) accounts with cash flag + the rule roles; sorted by account number. */
 export async function listCounterAccounts(db: Db = prisma): Promise<CounterAccount[]> {
-  const [accounts, cashMaps, roleMaps] = await Promise.all([
+  const [accounts, cashAccountIds, roleMaps] = await Promise.all([
     db.account.findMany({ where: { isGroup: false, isActive: true }, select: { id: true, accountNumber: true, name: true, accountType: true } }),
-    db.systemAccountMapping.findMany({ where: { role: 'CASH' }, select: { accountId: true } }),
+    systemAccounts.getCashAccountIds(db),
     db.systemAccountMapping.findMany({ where: { role: { in: [...RULE_ROLES] } }, orderBy: { sortOrder: 'asc' }, select: { role: true, accountId: true } }),
   ]);
-  const cashIds = new Set(cashMaps.map((m) => m.accountId));
+  const cashIds = new Set(cashAccountIds);
   const roleOf = new Map<string, CounterAccount['role']>();
   for (const m of roleMaps) if (!roleOf.has(m.accountId)) roleOf.set(m.accountId, m.role as CounterAccount['role']);
   return accounts
@@ -105,7 +106,8 @@ export async function listCounterAccounts(db: Db = prisma): Promise<CounterAccou
       code: a.accountNumber,
       name: a.name,
       type: a.accountType,
-      isCash: a.accountType === 'ASSET' && (cashIds.has(a.id) || a.accountNumber.startsWith('1.1')),
+      // Mapped to CASH by id (assertCashAccount takes nothing else, E2-R19).
+      isCash: cashIds.has(a.id),
       role: roleOf.get(a.id) ?? null,
     }))
     .sort((a, b) => compareAccountNumber(a.code, b.code));

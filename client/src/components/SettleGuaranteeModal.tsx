@@ -15,6 +15,7 @@ import { FormError, OverlayBody, OverlayFooter, OverlayHeader } from './sales/di
 import { NONE_VALUE, dialogShellClass } from './sales/dialog-classes-b';
 import { todayLocal } from '@/lib/date';
 import { useIdempotencyKey } from '@/hooks/useIdempotencyKey';
+import { NO_CASH_ACCOUNTS, useCashAccounts } from '@/hooks/useCashAccounts';
 
 interface Guarantee {
   id: string;
@@ -55,9 +56,8 @@ const SettleGuaranteeModal: React.FC<Props> = ({ isOpen, onClose, guarantee }) =
     enabled: isOpen,
   });
 
-  const cashAccounts = (accounts || []).filter(
-    (a: any) => !a.isGroup && a.accountType === 'ASSET' && a.accountNumber.startsWith('1.1'),
-  );
+  // Cash/bank = mapped to Kas & Bank by id (E2-R19), the list the server accepts.
+  const { data: cashAccounts = NO_CASH_ACCOUNTS } = useCashAccounts(isOpen);
   const expenseAccounts = (accounts || []).filter(
     (a: any) => !a.isGroup && a.rootType === 'EXPENSE',
   );

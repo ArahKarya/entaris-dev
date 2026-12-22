@@ -35,7 +35,7 @@ Entaris memakai pembukuan double-entry otomatis: setiap transaksi (faktur, pemba
 | `fy_reopen` | (tanpa jurnal baru) | (tanpa jurnal baru) | Jurnal penutup `CLOSE-<nama>` yang aktif dibatalkan, bukan dibalik dan bukan dihapus (status Cancelled beserta alasannya); efeknya pada 3.2 dan 3.4 hilang; saldo tersimpan akun pendapatan/beban tidak berubah. Penutupan berikutnya bernomor `CLOSE-<nama>-R2`, `-R3`, ... |
 | `fa_depreciate` / bulk | Beban Penyusutan (akun aset) | Akumulasi Penyusutan | Jurnal `DEP-…`; nilai buku aset berkurang |
 
-Akun sistem utama (jangan dihapus/diubah; didefinisikan di `constants/accountNumbers.ts`): 1.1.x Kas/Bank, 1.2.1 Piutang Usaha, 1.3 Uang Muka Pembelian, 1.4.0 Persediaan, 1.5.6 Uang Muka Karyawan, 2.1.1 Hutang Usaha, 2.1.5 Hutang Belum Tagih, 3.1 Ekuitas Saldo Awal, 3.2 Laba Ditahan, 3.4 Laba Tahun Berjalan, 4.1 Penjualan, 4.2 Pendapatan Jasa, 5 HPP, 5.11 Selisih Harga Pembelian.
+Akun sistem utama (jangan dihapus/diubah; didefinisikan di `constants/accountNumbers.ts`): 1.1.x Kas/Bank (akun kas/bank = yang dipetakan peran CASH di Akun Sistem, per id, bukan awalan nomor), 1.2.1 Piutang Usaha, 1.3 Uang Muka Pembelian, 1.4.0 Persediaan, 1.5.6 Uang Muka Karyawan, 2.1.1 Hutang Usaha, 2.1.5 Hutang Belum Tagih, 3.1 Ekuitas Saldo Awal, 3.2 Laba Ditahan, 3.4 Laba Tahun Berjalan, 4.1 Penjualan, 4.2 Pendapatan Jasa, 5 HPP, 5.11 Selisih Harga Pembelian.
 
 Yang TIDAK menghasilkan jurnal (sering disangka sebaliknya): `fa_create`, `fa_import`, dan `fa_dispose`. Pembelian aset harus dijurnal terpisah dan laba/rugi pelepasan dijurnal manual.
 
@@ -46,6 +46,7 @@ Toolset ini tidak memakai antrian `ApprovalRequest`. Pengamanannya berlapis:
 - Capability `doc.cancel` (default Admin dan Akuntan) untuk `coa_delete`, `fy_close_checklist`, `fy_close`, `fy_reopen`, `tax_delete_config`.
 - Capability `period.lock` (default hanya Admin) untuk `period_lock_set`.
 - `sysacct_update` memeriksa role Admin secara eksplisit.
+- `sysacct_update` mengganti seluruh pemetaan setiap peran yang dikirim (peran Kas & Bank juga): ambil daftar CASH terbaru dari `sysacct_get` tepat sebelumnya dan kirim lengkap. Untuk akun bank baru, pakai `coa_create` dengan `mapAsCash: true` (Admin): pemetaan ditambahkan tanpa melepas akun kas lain.
 Pada AIRA, semua tool tulis di toolset ini tier critical: wajib persetujuan manusia (antrian approval) bila dipanggil agen.
 
 ### Jebakan umum
@@ -127,7 +128,7 @@ Pada AIRA, semua tool tulis di toolset ini tier critical: wajib persetujuan manu
 
 ### coa_create
 
-**Ringkasan:** Membuat akun baru di bagan akun (akun detail atau akun grup). Nomor akun harus angka bertitik dengan digit pertama 1-8; rootType/accountType diturunkan dari digit pertama (1 aset, 2 kewajiban, 3 ekuitas, 4 dan 7 pendapatan, 5, 6, dan 8 beban) dan boleh dikosongkan; nilai yang berbeda ditolak 400. Bila parentId diisi, induk harus akun grup bertipe sama dan nomor akun baru harus diawali nomor induk.
+**Ringkasan:** Membuat akun baru di bagan akun (akun detail atau akun grup). Nomor akun harus angka bertitik dengan digit pertama 1-8; rootType/accountType diturunkan dari digit pertama (1 aset, 2 kewajiban, 3 ekuitas, 4 dan 7 pendapatan, 5, 6, dan 8 beban) dan boleh dikosongkan; nilai yang berbeda ditolak 400. Bila parentId diisi, induk harus akun grup bertipe sama dan nomor akun baru harus diawali nomor induk. reportGroup dan cashFlowCategory (atribut penyajian laporan) opsional: kosongkan agar mewarisi akun induk.
 
 - **Risk / tier:** `write` / Draft/Approve
 - **Draft-capable:** tidak (efek langsung)
@@ -146,6 +147,9 @@ Pada AIRA, semua tool tulis di toolset ini tier critical: wajib persetujuan manu
 | `parentId` | body | `string` | tidak | ID akun induk (harus akun grup bertipe sama) atau null untuk akun akar. |
 | `isGroup` | body | `boolean` | tidak | true = akun grup (tidak boleh dijurnal langsung). |
 | `currency` | body | enum: `IDR` | tidak | Hanya 'IDR': pembukuan hanya rupiah, nilai lain ditolak 400. Boleh dikosongkan (akun selalu IDR). |
+| `mapAsCash` | body | `boolean` | tidak | Hanya Admin. true = akun baru sekaligus dipetakan ke peran Kas & Bank (CASH) di Akun Sistem, ditambahkan di samping akun kas yang sudah dipetakan (tidak ada yang dilepas), dalam transaksi yang sama. Kas/bank = akun yang dipetakan CASH per id, bukan nomor 1.1.x. |
+| `reportGroup` | body | enum: `CURRENT_ASSET`, `NON_CURRENT_ASSET`, `CURRENT_LIABILITY`, `NON_CURRENT_LIABILITY`, `EQUITY`, `REVENUE`, `COGS`, `OPERATING_EXPENSE`, `OTHER_INCOME`, `OTHER_EXPENSE`, `FINANCE_COST`, `INCOME_TAX` | tidak | Kelompok penyajian laporan (E2-R22): ASSET -> CURRENT_ASSET/NON_CURRENT_ASSET, LIABILITY -> CURRENT_LIABILITY/NON_CURRENT_LIABILITY, EQUITY -> EQUITY, REVENUE -> REVENUE/OTHER_INCOME, EXPENSE -> COGS/OPERATING_EXPENSE/OTHER_EXPENSE/FINANCE_COST/INCOME_TAX. null/kosong = mewarisi akun induk (nilai efektif dan sumbernya ada di coa_list reportAttributes). Nilai yang tidak cocok dengan tipe akun ditolak 400 (ACCOUNT_REPORT_GROUP_MISMATCH). |
+| `cashFlowCategory` | body | enum: `CASH`, `OPERATING`, `INVESTING`, `FINANCING`, `NON_CASH` | tidak | Kategori arus kas akun lawan kas (E2-R22): CASH (hanya akun Aset), OPERATING, INVESTING, FINANCING, NON_CASH. null/kosong = mewarisi akun induk. CASH di akun non-Aset ditolak 400 (ACCOUNT_CASH_FLOW_MISMATCH). Bukan definisi akun kas: akun kas tetap akun yang dipetakan ke Akun Sistem CASH. |
 
 **Contoh pemanggilan**
 
@@ -173,7 +177,7 @@ Pada AIRA, semua tool tulis di toolset ini tier critical: wajib persetujuan manu
 
 **Isi hasil:** Akun yang dibuat (id, accountNumber, name, tipe, parentId).
 
-**Efek pembukuan/stok:** Tidak ada efek GL/stok; hanya menambah master akun (saldo awal 0).
+**Efek pembukuan/stok:** Tidak ada efek GL/stok; hanya menambah master akun (saldo awal 0). Dengan mapAsCash akun ikut menjadi Kas & Bank: Pembayaran, Pengajuan Pembayaran, Buku Kas, rekonsiliasi, uang jaminan, refund uang muka, Buku Kas & Bank, laporan harian, arus kas, dan KPI kas memperlakukannya sebagai kas.
 
 **Teks konfirmasi:** Buat akun {accountNumber} - {name} ({accountType})?
 
@@ -190,8 +194,12 @@ Pada AIRA, semua tool tulis di toolset ini tier critical: wajib persetujuan manu
 - 400 ACCOUNT_PARENT_NOT_GROUP: induk bukan akun grup.
 - 400 ACCOUNT_PARENT_MISMATCH: tipe induk berbeda atau nomor tidak diawali nomor induk.
 - 400: Pembukuan hanya rupiah: mata uang akun harus IDR.
+- 400 ACCOUNT_REPORT_GROUP_MISMATCH: reportGroup tidak cocok dengan tipe akun.
+- 400 ACCOUNT_CASH_FLOW_MISMATCH: cashFlowCategory CASH pada akun selain Aset.
+- 403 (mapAsCash): hanya Admin yang dapat mengubah konfigurasi akun sistem; akun tidak dibuat.
+- 400 ACCOUNT_GROUP / ACCOUNT_ROOT_TYPE (mapAsCash): akun grup atau bukan ASSET tidak bisa menjadi Kas & Bank; akun tidak dibuat.
 
-**Tool terkait:** [`coa_update`](#coa_update), [`coa_flat`](#coa_flat)
+**Tool terkait:** [`coa_update`](#coa_update), [`coa_flat`](#coa_flat), [`sysacct_get`](#sysacct_get)
 
 ### coa_delete
 
@@ -367,7 +375,7 @@ Pada AIRA, semua tool tulis di toolset ini tier critical: wajib persetujuan manu
 }
 ```
 
-**Isi hasil:** Array akar pohon; tiap node: id, accountNumber, name, accountType, rootType, isGroup, isActive, balance, periodBalance, periodYearName, periodApplies, children[]. periodApplies = true pada akun pendapatan/beban dan CURRENT_PROFIT. periodBalance = saldo tahun buku berjalan dari buku besar untuk akun pendapatan/beban dan laba tahun berjalan untuk akun CURRENT_PROFIT; null untuk akun neraca lain, dan null (dengan periodApplies true) bila tidak ada tahun buku berjalan: saldo tersimpan akun CURRENT_PROFIT bukan laba berjalan.
+**Isi hasil:** Array akar pohon; tiap node: id, accountNumber, name, accountType, rootType, isGroup, isActive, balance, periodBalance, periodYearName, periodApplies, reportGroup, cashFlowCategory, reportAttributes, children[]. reportGroup/cashFlowCategory = nilai tersimpan (null = mewarisi induk); reportAttributes = nilai efektif {reportGroup, cashFlowCategory}, masing-masing {value, source: OWN | INHERITED | PATTERN | null, from: nomor akun asal nilai (nomor pola seed untuk PATTERN)}; value null = belum diklasifikasi. periodApplies = true pada akun pendapatan/beban dan CURRENT_PROFIT. periodBalance = saldo tahun buku berjalan dari buku besar untuk akun pendapatan/beban dan laba tahun berjalan untuk akun CURRENT_PROFIT; null untuk akun neraca lain, dan null (dengan periodApplies true) bila tidak ada tahun buku berjalan: saldo tersimpan akun CURRENT_PROFIT bukan laba berjalan.
 
 **Tool terkait:** [`coa_flat`](#coa_flat), [`coa_create`](#coa_create)
 
@@ -440,7 +448,7 @@ Pada AIRA, semua tool tulis di toolset ini tier critical: wajib persetujuan manu
 
 ### coa_update
 
-**Ringkasan:** Mengubah akun: nomor akun, nama, status grup, atau aktif/nonaktif. accountType, rootType, dan parentId tidak dapat diubah (diabaikan). Mengganti nama tidak mengubah tipe akun. Akun yang sudah punya transaksi tidak boleh berganti digit pertama nomor maupun status grup (ACCOUNT_STRUCTURE_LOCKED); akun tanpa transaksi yang digit pertamanya berubah diturunkan ulang tipenya; akun yang punya sub-akun tidak boleh berganti nomor sama sekali. Menonaktifkan akun hanya bila bukan Akun Sistem, tanpa sub-akun aktif, dan tanpa saldo di buku besar (akun pendapatan/beban: tahun buku terbuka saja); akun neraca juga wajib bersaldo tersimpan tepat 0, sedangkan saldo tersimpan akun pendapatan/beban (sepanjang masa) tidak dipakai. currency hanya boleh 'IDR' (pembukuan hanya rupiah, nilai lain ditolak 400) dan tidak disimpan. Nomor akun yang dipetakan sebagai Akun Sistem tidak boleh diganti.
+**Ringkasan:** Mengubah akun: nomor akun, nama, status grup, atau aktif/nonaktif. accountType, rootType, dan parentId tidak dapat diubah (diabaikan). Mengganti nama tidak mengubah tipe akun. Akun yang sudah punya transaksi tidak boleh berganti digit pertama nomor maupun status grup (ACCOUNT_STRUCTURE_LOCKED); akun tanpa transaksi yang digit pertamanya berubah diturunkan ulang tipenya; akun yang punya sub-akun tidak boleh berganti nomor sama sekali. Menonaktifkan akun hanya bila bukan Akun Sistem, tanpa sub-akun aktif, dan tanpa saldo di buku besar (akun pendapatan/beban: tahun buku terbuka saja); akun neraca juga wajib bersaldo tersimpan tepat 0, sedangkan saldo tersimpan akun pendapatan/beban (sepanjang masa) tidak dipakai. currency hanya boleh 'IDR' (pembukuan hanya rupiah, nilai lain ditolak 400) dan tidak disimpan. Nomor akun yang dipetakan sebagai Akun Sistem tidak boleh diganti. reportGroup dan cashFlowCategory mengubah penyajian akun di laporan (Neraca, Laba Rugi, Arus Kas), bukan saldo; null = mewarisi induk.
 
 - **Risk / tier:** `write` / Draft/Approve
 - **Draft-capable:** tidak (efek langsung)
@@ -458,6 +466,8 @@ Pada AIRA, semua tool tulis di toolset ini tier critical: wajib persetujuan manu
 | `isGroup` | body | `boolean` | tidak |  |
 | `currency` | body | enum: `IDR` | tidak | Hanya 'IDR': pembukuan hanya rupiah, nilai lain ditolak 400. |
 | `isActive` | body | `boolean` | tidak | Status aktif. |
+| `reportGroup` | body | enum: `CURRENT_ASSET`, `NON_CURRENT_ASSET`, `CURRENT_LIABILITY`, `NON_CURRENT_LIABILITY`, `EQUITY`, `REVENUE`, `COGS`, `OPERATING_EXPENSE`, `OTHER_INCOME`, `OTHER_EXPENSE`, `FINANCE_COST`, `INCOME_TAX` | tidak | Kelompok penyajian laporan (E2-R22): ASSET -> CURRENT_ASSET/NON_CURRENT_ASSET, LIABILITY -> CURRENT_LIABILITY/NON_CURRENT_LIABILITY, EQUITY -> EQUITY, REVENUE -> REVENUE/OTHER_INCOME, EXPENSE -> COGS/OPERATING_EXPENSE/OTHER_EXPENSE/FINANCE_COST/INCOME_TAX. null/kosong = mewarisi akun induk (nilai efektif dan sumbernya ada di coa_list reportAttributes). Nilai yang tidak cocok dengan tipe akun ditolak 400 (ACCOUNT_REPORT_GROUP_MISMATCH). |
+| `cashFlowCategory` | body | enum: `CASH`, `OPERATING`, `INVESTING`, `FINANCING`, `NON_CASH` | tidak | Kategori arus kas akun lawan kas (E2-R22): CASH (hanya akun Aset), OPERATING, INVESTING, FINANCING, NON_CASH. null/kosong = mewarisi akun induk. CASH di akun non-Aset ditolak 400 (ACCOUNT_CASH_FLOW_MISMATCH). Bukan definisi akun kas: akun kas tetap akun yang dipetakan ke Akun Sistem CASH. |
 
 **Contoh pemanggilan**
 
@@ -482,7 +492,7 @@ Pada AIRA, semua tool tulis di toolset ini tier critical: wajib persetujuan manu
 }
 ```
 
-**Isi hasil:** Akun setelah diperbarui.
+**Isi hasil:** Akun setelah diperbarui (termasuk reportGroup dan cashFlowCategory tersimpan; null = mewarisi induk).
 
 **Efek pembukuan/stok:** Tidak ada efek GL/stok; mengubah label/status master akun. Menonaktifkan akun menyembunyikannya dari dropdown tetapi riwayat jurnal tetap.
 
@@ -503,6 +513,8 @@ Pada AIRA, semua tool tulis di toolset ini tier critical: wajib persetujuan manu
 - 400 ACCOUNT_HAS_CHILDREN: akun grup masih punya sub-akun.
 - 400 ACCOUNT_PARENT_MISMATCH: nomor baru tidak diawali nomor induk.
 - 400 ACCOUNT_DEACTIVATE_BLOCKED: saldo tidak nol, Akun Sistem, sub-akun aktif, atau saldo buku besar.
+- 400 ACCOUNT_REPORT_GROUP_MISMATCH: reportGroup tidak cocok dengan tipe akun (juga nilai tersimpan saat digit pertama nomor berubah; kirim nilai baru atau null).
+- 400 ACCOUNT_CASH_FLOW_MISMATCH: cashFlowCategory CASH pada akun selain Aset.
 - 404: akun tidak ditemukan
 - 400: Pembukuan hanya rupiah: mata uang akun harus IDR.
 

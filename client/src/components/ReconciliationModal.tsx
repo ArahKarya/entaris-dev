@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
 import { toast } from 'sonner';
 import { Plus, Trash2 } from 'lucide-react';
@@ -11,15 +11,7 @@ import { NumberInput } from '@/components/ui/number-input';
 import { Field, DateInput } from '@/components/shared';
 import { FormDialog } from './purchase-cash/FormDialog';
 import { OptionPicker } from './purchase-cash/OptionPicker';
-
-interface Account {
-  id: string;
-  name: string;
-  accountNumber: string;
-  accountType: string;
-  balance: number;
-  isGroup?: boolean;
-}
+import { useCashAccounts } from '@/hooks/useCashAccounts';
 
 interface StatementItem {
   statementAmount: string;
@@ -41,19 +33,8 @@ const ReconciliationModal: React.FC<Props> = ({ isOpen, onClose }) => {
   const [notes, setNotes] = useState('');
   const [statementItems, setStatementItems] = useState<StatementItem[]>([]);
 
-  const { data: accounts } = useQuery<Account[]>({
-    queryKey: ['coa-cash-accounts'],
-    queryFn: async () => {
-      const res = await api.get('/coa/flat');
-      const all: Account[] = Array.isArray(res.data) ? res.data : res.data.data || [];
-      return all.filter(
-        (a) =>
-          a.accountType === 'ASSET' && a.accountNumber.startsWith('1.1.') &&
-          !a.isGroup
-      );
-    },
-    enabled: isOpen,
-  });
+  // Only accounts mapped to Kas & Bank (E2-R19): the server refuses any other with CASH_ACCOUNT_NOT_MAPPED.
+  const { data: accounts } = useCashAccounts(isOpen);
 
   const createMutation = useMutation({
     mutationFn: async (data: any) => {

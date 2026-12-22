@@ -25,7 +25,7 @@ Toolset **kas-bank** memungkinkan AIRA membaca dan mengoperasikan arus kas Entar
 - Untuk melihat Invoice yang bisa dilunasi, pakai `party_open_invoices` (`side=sales` untuk Customer, `side=purchase` untuk Supplier): semua Invoice terbuka tanpa batas halaman, urut tertua dulu. `si_list`/`pi_list` memuat paling banyak satu halaman, jadi Customer dengan banyak Invoice bisa terpotong.
 - Potongan pembayaran (split ke akun bukan kas, mis. beban komisi) dibagi ke tiap Invoice menurut porsi pembayaran yang melunasi Invoice itu: pembayaran 100 jt dengan komisi 1 jt yang melunasi 60 jt dan 40 jt mencatat potongan 600 rb dan 400 rb. Akun kas = akun berperan Kas & Bank (`CASH`) di Akun Sistem.
 - Pembayaran selalu langsung `Submitted` (tidak ada draf). Nomor `PAY-...`.
-- Daftar: `pay_list` (semua, paging sederhana), `pay_ledger` (Transaksi Kas & Bank gabungan: pembayaran + baris jurnal pada akun kas/bank 1.1.x yang bukan hasil pembayaran, dengan filter tipe/arah/akun/tanggal), `pay_ledger_summary` (KPI uang masuk/keluar/netto), `pay_cash_journals` (100 baris jurnal kas terbaru yang bukan pembayaran).
+- Daftar: `pay_list` (semua, paging sederhana), `pay_ledger` (Transaksi Kas & Bank gabungan: pembayaran + baris jurnal pada akun kas/bank (dipetakan CASH, per id) yang bukan hasil pembayaran, dengan filter tipe/arah/akun/tanggal), `pay_ledger_summary` (KPI uang masuk/keluar/netto), `pay_cash_journals` (100 baris jurnal kas terbaru yang bukan pembayaran).
 - Jenis `VendorDepositRefund` (Supplier mengembalikan uang muka) dan `CustomerDepositRefund` (uang muka Customer dikembalikan) hanya muncul di `pay_ledger`/`pay_list` (baca saja): dibuat dan dibatalkan dari modul Uang Muka Supplier/Customer, **tidak** bisa dicatat lewat `pay_record` dan `pay_cancel` menolaknya (`DEPOSIT_REFUND_USE_DEPOSIT_MODULE`).
 - Arah uang: `Receive`, `CustomerDeposit`, `VendorRefund`, `VendorDepositRefund` = masuk; lainnya (termasuk `CustomerDepositRefund`) keluar. Pembayaran yang akunnya bukan akun kas/bank (uang muka dari retur atau dari kelebihan bayar, di akun Uang Muka) tidak muncul di `pay_ledger` dan tidak dihitung di `pay_ledger_summary`: penerimaan 10 jt dengan sisa 2 jt dijadikan uang muka tetap uang masuk 10 jt. Baris jurnal: debit di akun kas = masuk, kredit = keluar; jenis `Transfer` (pindah buku) bila entri sama punya baris kas di sisi lawan.
 
@@ -69,7 +69,7 @@ Yang dilakukan server (deterministik, bukan LLM):
 
 | Transaksi | Jurnal |
 |---|---|
-| `Receive` | DR Kas/Bank (1.1.x, per split) / CR Piutang Usaha (1.2.1); outstanding Sales Invoice turun. Dengan `overpayment: "deposit"`: CR Piutang hanya sebesar yang teralokasi + saldo awal, sisanya CR Uang Muka Pelanggan (2.1.2) ber-partyId |
+| `Receive` | DR Kas/Bank (akun yang dipetakan Kas & Bank (CASH) di Akun Sistem, per id; per split) / CR Piutang Usaha (1.2.1); outstanding Sales Invoice turun. Dengan `overpayment: "deposit"`: CR Piutang hanya sebesar yang teralokasi + saldo awal, sisanya CR Uang Muka Pelanggan (2.1.2) ber-partyId |
 | `Pay` | DR Hutang Usaha (2.1.1) / CR Kas/Bank (per split); outstanding Purchase Invoice turun. Dengan `overpayment: "deposit"`: sisanya DR Uang Muka Vendor (1.3) ber-partyId |
 | `VendorDeposit` | DR Uang Muka Vendor (1.3) / CR Kas-Bank (atau CR Ekuitas Saldo Awal 3.1 bila `isOpeningBalance`) |
 | `CustomerDeposit` | DR Kas-Bank / CR Uang Muka Pelanggan (2.1.2) (atau saldo awal) |
@@ -116,7 +116,7 @@ Akun kas/bank yang valid = akun detail (non-grup) aktif yang dipetakan sebagai K
 | Refund | `VendorRefund` / `CustomerRefund` |
 | Alokasi | `PaymentAllocation` (pembayaran -> invoice) |
 | Split | `PaymentSplit` (pembayaran multi-akun) |
-| Kas & Bank | akun 1.1.x (Petty Cash, BRI, Mandiri, BRI2, BCA) |
+| Kas & Bank | akun yang dipetakan peran CASH di Akun Sistem, dicocokkan per id (seed: 1.1.1-1.1.5 Petty Cash, BRI, Mandiri, BRI2, BCA). Akun bank baru (mis. 1.1.10) baru dianggap kas sesudah dipetakan; sebelumnya Pembayaran, Pengajuan Pembayaran, Buku Kas, rekonsiliasi, uang jaminan, dan refund uang muka menolaknya dengan `CASH_ACCOUNT_NOT_MAPPED` (Pembayaran: `PAYMENT_ACCOUNT_NOT_CASH`) |
 | Pinbuk / Pindah Buku | jenis `Transfer` pada `pay_ledger` |
 | Saldo Awal | `isOpeningBalance`, akun Ekuitas Saldo Awal 3.1 |
 | Uang Jaminan Proyek | `ProjectGuarantee`, akun 1.8, nomor `UJ-...` |
@@ -246,20 +246,20 @@ Akun kas/bank yang valid = akun detail (non-grup) aktif yang dipetakan sebagai K
 **Prasyarat**
 
 - Panggil kas_daftar_akun dulu; pakai hanya kode akun dari daftarnya.
-- Akun kas draft adalah akun kas/bank (1.1.x atau dipetakan CASH).
+- Akun kas draft adalah akun yang dipetakan Kas & Bank (CASH) di Akun Sistem, per id.
 
 **Error umum**
 
 - 400: baris tidak valid (rowErrors: nominal <= 0, masuk dan keluar sekaligus, tanggal salah, keterangan kosong)
 - 400: lebih dari 300 baris
-- 400: akun kas bukan akun kas/bank
+- 400 CASH_ACCOUNT_NOT_MAPPED: akun belum dipetakan sebagai Kas & Bank (peran CASH, dicocokkan per id; nomor 1.1.x saja tidak cukup) di Pengaturan > Akun Sistem
 - 403: tidak punya izin Jurnal (edit)
 
 **Tool terkait:** [`kas_daftar_akun`](#kas_daftar_akun), [`kas_draft_get`](#kas_draft_get), [`kas_draft_posting`](#kas_draft_posting)
 
 ### kas_daftar_akun
 
-**Ringkasan:** Katalog untuk klasifikasi buku kas: akun lawan yang boleh dipakai (id, kode, nama, tipe, penanda kas, peran sistem), akun kas/bank yang bisa dipilih sebagai kas draft, aturan jenis transaksi -> jurnal DR/CR, batas baris, dan pola terpelajari (keterangan -> akun hasil koreksi manusia sebelumnya) sebagai petunjuk. WAJIB dipanggil sebelum kas_buat_draft_dari_baris; klasifikasikan HANYA dengan kode dari daftar ini.
+**Ringkasan:** Katalog untuk klasifikasi buku kas: akun lawan yang boleh dipakai (id, kode, nama, tipe, penanda kas, peran sistem), akun kas/bank yang bisa dipilih sebagai kas draft (hanya akun yang dipetakan Kas & Bank / CASH, per id; penanda kas akun mengikuti aturan yang sama), aturan jenis transaksi -> jurnal DR/CR, batas baris, dan pola terpelajari (keterangan -> akun hasil koreksi manusia sebelumnya) sebagai petunjuk. WAJIB dipanggil sebelum kas_buat_draft_dari_baris; klasifikasikan HANYA dengan kode dari daftar ini.
 
 - **Risk / tier:** `read` / Auto
 - **Roles & izin:** Admin, Accountant, Viewer (modul `journal` / `view`)
@@ -812,6 +812,7 @@ Akun kas/bank yang valid = akun detail (non-grup) aktif yang dipetakan sebagai K
 
 - 400: draft sudah Posted/Discarded
 - 400: akun kas tidak valid atau sama dengan akun lawan suatu baris
+- 400 CASH_ACCOUNT_NOT_MAPPED: akun belum dipetakan sebagai Kas & Bank (peran CASH, dicocokkan per id; nomor 1.1.x saja tidak cukup) di Pengaturan > Akun Sistem
 
 **Tool terkait:** [`kas_draft_get`](#kas_draft_get)
 
@@ -972,7 +973,7 @@ Akun kas/bank yang valid = akun detail (non-grup) aktif yang dipetakan sebagai K
 
 ### pay_cash_journals
 
-**Ringkasan:** 100 baris jurnal terakhir yang menyentuh akun kas/bank (1.1.x) yang bukan hasil pembayaran (nomor bukan JV-PAY): pindah buku, biaya, penerimaan lewat jurnal manual.
+**Ringkasan:** 100 baris jurnal terakhir yang menyentuh akun kas/bank (akun yang dipetakan Kas & Bank / CASH, per id) yang bukan hasil pembayaran (nomor bukan JV-PAY): pindah buku, biaya, penerimaan lewat jurnal manual.
 
 - **Risk / tier:** `read` / Auto
 - **Roles & izin:** Admin, Accountant, Viewer (modul `payment` / `view`)
@@ -1050,7 +1051,7 @@ Akun kas/bank yang valid = akun detail (non-grup) aktif yang dipetakan sebagai K
 
 ### pay_ledger
 
-**Ringkasan:** Daftar Transaksi Kas & Bank gabungan: pembayaran dan baris jurnal pada akun kas/bank dalam satu daftar ber-paging. Filter tipe, arah masuk/keluar, status, pihak, rekening, tanggal, dan pencarian. Hanya pembayaran pada akun kas/bank yang ikut: uang muka dari retur atau kelebihan bayar (tercatat di akun Uang Muka) tidak dihitung sebagai uang masuk/keluar.
+**Ringkasan:** Daftar Transaksi Kas & Bank gabungan: pembayaran dan baris jurnal pada akun kas/bank dalam satu daftar ber-paging. Filter tipe, arah masuk/keluar, status, pihak, rekening, tanggal, dan pencarian. Akun kas/bank = akun yang dipetakan Kas & Bank (CASH) di Akun Sistem, per id; transfer antar dua akun CASH tampil sebagai Transfer di kedua sisi. Hanya pembayaran pada akun kas/bank yang ikut: uang muka dari retur atau kelebihan bayar (tercatat di akun Uang Muka) tidak dihitung sebagai uang masuk/keluar.
 
 - **Risk / tier:** `read` / Auto
 - **Roles & izin:** Admin, Accountant, Viewer (modul `payment` / `view`)
@@ -1105,7 +1106,7 @@ Akun kas/bank yang valid = akun detail (non-grup) aktif yang dipetakan sebagai K
 
 ### pay_ledger_summary
 
-**Ringkasan:** Ringkasan Transaksi Kas & Bank (jumlah transaksi, uang masuk, uang keluar, netto) untuk filter yang sama dengan pay_ledger. Hanya pembayaran pada akun kas/bank yang ikut: uang muka dari retur atau kelebihan bayar (tercatat di akun Uang Muka) tidak dihitung sebagai uang masuk/keluar.
+**Ringkasan:** Ringkasan Transaksi Kas & Bank (jumlah transaksi, uang masuk, uang keluar, netto) untuk filter yang sama dengan pay_ledger. Akun kas/bank = akun yang dipetakan Kas & Bank (CASH) di Akun Sistem, per id; transfer antar dua akun CASH tampil sebagai Transfer di kedua sisi. Hanya pembayaran pada akun kas/bank yang ikut: uang muka dari retur atau kelebihan bayar (tercatat di akun Uang Muka) tidak dihitung sebagai uang masuk/keluar.
 
 - **Risk / tier:** `read` / Auto
 - **Roles & izin:** Admin, Accountant, Viewer (modul `payment` / `view`)
@@ -1381,7 +1382,7 @@ Akun kas/bank yang valid = akun detail (non-grup) aktif yang dipetakan sebagai K
 | `projectName` | body | `string` | ya | Nama proyek. |
 | `referenceNo` | body | `string` | tidak | Nomor referensi (opsional). |
 | `amount` | body | `number` | ya | Nilai jaminan Rp > 0. |
-| `accountId` | body | `uuid` | ya | Akun kas/bank sumber dana. |
+| `accountId` | body | `uuid` | ya | Akun kas/bank sumber dana (dipetakan Kas & Bank / CASH di Akun Sistem, per id). |
 | `expectedReturnDate` | body | `date` | tidak | Perkiraan tanggal pengembalian (opsional). |
 | `notes` | body | `string` | tidak | Catatan bebas. |
 
@@ -1427,7 +1428,7 @@ Akun kas/bank yang valid = akun detail (non-grup) aktif yang dipetakan sebagai K
 
 **Error umum**
 
-- 400: Akun yang dipilih bukan akun kas/bank
+- 400 CASH_ACCOUNT_NOT_MAPPED: akun belum dipetakan sebagai Kas & Bank (peran CASH, dicocokkan per id; nomor 1.1.x saja tidak cukup) di Pengaturan > Akun Sistem
 - 400: Pihak sudah tidak aktif
 - 400 PERIOD_LOCKED: tanggal dokumen pada atau sebelum tanggal kunci periode bulanan (period_lock_get); minta pemegang hak period.lock memundurkan kunci
 
@@ -1583,7 +1584,7 @@ Akun kas/bank yang valid = akun detail (non-grup) aktif yang dipetakan sebagai K
 
 - 400: Uang jaminan berstatus {status}, tidak bisa di-settle
 - 400: Akun hangus harus akun beban (EXPENSE)
-- 400: Akun tujuan pengembalian bukan akun kas/bank
+- 400 CASH_ACCOUNT_NOT_MAPPED: akun belum dipetakan sebagai Kas & Bank (peran CASH, dicocokkan per id; nomor 1.1.x saja tidak cukup) di Pengaturan > Akun Sistem
 - 400: total melebihi sisa jaminan
 - 400 PERIOD_LOCKED: tanggal dokumen pada atau sebelum tanggal kunci periode bulanan (period_lock_get); minta pemegang hak period.lock memundurkan kunci
 
@@ -2107,7 +2108,7 @@ Akun kas/bank yang valid = akun detail (non-grup) aktif yang dipetakan sebagai K
 
 | Nama | Lokasi | Tipe | Wajib | Keterangan |
 |---|---|---|---|---|
-| `accountId` | body | `string` | ya | ID akun kas/bank (harus akun kas). |
+| `accountId` | body | `string` | ya | ID akun kas/bank (harus dipetakan Kas & Bank / CASH di Akun Sistem, per id). |
 | `statementDate` | body | `date` | ya | Tanggal rekening koran (YYYY-MM-DD). |
 | `statementBalance` | body | `number` | ya | Saldo akhir menurut rekening koran (Rp). |
 | `notes` | body | `string` | tidak | Catatan (opsional). |
@@ -2145,7 +2146,7 @@ Akun kas/bank yang valid = akun detail (non-grup) aktif yang dipetakan sebagai K
 
 **Error umum**
 
-- 400: Akun yang dipilih bukan akun kas/bank
+- 400 CASH_ACCOUNT_NOT_MAPPED: akun belum dipetakan sebagai Kas & Bank (peran CASH, dicocokkan per id; nomor 1.1.x saja tidak cukup) di Pengaturan > Akun Sistem
 - 400: Akun tidak ditemukan
 
 **Tool terkait:** [`recon_add_items`](#recon_add_items), [`recon_list`](#recon_list)

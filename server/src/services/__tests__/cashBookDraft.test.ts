@@ -26,6 +26,7 @@ import {
 } from '../cashBookDraft';
 import { postCashBookDraft } from '../cashBookDraftPost';
 import { BusinessError } from '../../utils/errors';
+import { CASH_ACCOUNT_NOT_MAPPED, cashAccountNotMappedError } from '../systemAccounts';
 
 const ACCOUNTS = [
   { id: 'acc-cash', accountNumber: '1.1.1', name: 'Kas Kecil', rootType: 'ASSET', isGroup: false, isActive: true },
@@ -197,8 +198,8 @@ describe('createCashBookDraft', () => {
     const { tx } = makeDb();
     const rows = [{ description: 'a', keluar: 1 }];
     await expect(createCashBookDraft(tx, { ...BASE, entryDate: '2026-13-40', rows }, ACTOR)).rejects.toThrow(/Tanggal/);
-    cashCheck.mockRejectedValueOnce(new BusinessError('Akun sumber dana harus akun kas/bank (1.1.x).'));
-    await expect(createCashBookDraft(tx, { ...BASE, rows }, ACTOR)).rejects.toThrow(/kas\/bank/);
+    cashCheck.mockRejectedValueOnce(cashAccountNotMappedError({ accountNumber: '1.1.10', name: 'Bank BNI' }));
+    await expect(createCashBookDraft(tx, { ...BASE, rows }, ACTOR)).rejects.toMatchObject({ code: CASH_ACCOUNT_NOT_MAPPED });
     await expect(createCashBookDraft(tx, { ...BASE, openingBalance: 'abc', rows }, ACTOR)).rejects.toThrow(/Saldo awal/);
   });
 

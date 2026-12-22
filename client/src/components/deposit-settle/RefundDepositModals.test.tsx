@@ -63,7 +63,7 @@ describe('Refund deposit modals: cash refund right', () => {
     renderModal(side);
     expect(await screen.findByText(/hanya offset/i)).toBeTruthy();
     expect(screen.queryByText(/refund kas/i, { selector: 'label' })).toBeNull();
-    expect(get).not.toHaveBeenCalledWith('/coa/flat');
+    expect(get.mock.calls.some(([url]) => url === '/coa/flat')).toBe(false);
   });
 
   it.each(['vendor', 'customer'] as const)('%s: hides the cash refund without edit on payments', async (side) => {

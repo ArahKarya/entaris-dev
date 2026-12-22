@@ -39,8 +39,8 @@ Langkah: `payreq_settlement_save` (draf realisasi) → `payreq_settlement_submit
 
 | Peristiwa | Debit | Kredit |
 |-----------|-------|--------|
-| `payreq_pay` jenis biasa (REIMBURSEMENT, VENDOR_PAYMENT, OTHER) | Akun biaya per baris (dikelompokkan per akun) | Kas/Bank 1.1.x yang dipilih |
-| `payreq_pay` CASH_ADVANCE / TRAVEL | Uang Muka Karyawan 1.5.6 | Kas/Bank 1.1.x |
+| `payreq_pay` jenis biasa (REIMBURSEMENT, VENDOR_PAYMENT, OTHER) | Akun biaya per baris (dikelompokkan per akun) | Kas/Bank (akun CASH) yang dipilih |
+| `payreq_pay` CASH_ADVANCE / TRAVEL | Uang Muka Karyawan 1.5.6 | Kas/Bank (akun CASH) |
 | `payreq_cancel_payment` | (void jurnal pembayaran) | (void jurnal pembayaran) |
 | `payreq_settlement_post`, realisasi R vs uang muka A | Akun biaya per baris (R) | Uang Muka Karyawan 1.5.6 sebesar min(R, A) |
 | R < A (sisa) | Kas/Bank (A−R) | Uang Muka Karyawan 1.5.6 (A−R); karyawan mengembalikan sisa |

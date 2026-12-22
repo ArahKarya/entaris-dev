@@ -41,7 +41,42 @@
     "cancel": "Batal",
     "saveChanges": "Simpan perubahan",
     "save": "Simpan akun",
-    "lockedHint": "Akun ini sudah punya transaksi, jadi status grupnya terkunci."
+    "lockedHint": "Akun ini sudah punya transaksi, jadi status grupnya terkunci.",
+    "mapAsCash": "Petakan sebagai Kas & Bank",
+    "mapAsCashHint": "Sub-akun lain di grup ini adalah akun kas/bank. Tanpa pemetaan di Akun Sistem, akun ini ditolak di Pembayaran, Pengajuan Pembayaran, Buku Kas, rekonsiliasi, uang jaminan, dan refund uang muka.",
+    "reportGroup": "Kelompok laporan",
+    "cashFlowCategory": "Kategori arus kas",
+    "reportAttributes": {
+      "inherit": "Warisi dari induk",
+      "own": "Diatur di akun ini: {{label}}.",
+      "inherited": "Efektif: {{label}} (diwarisi dari {{from}}).",
+      "pattern": "Efektif: {{label}} (pola bawaan {{from}}).",
+      "willInherit": "Akan mewarisi {{label}} (dari {{from}}).",
+      "willPattern": "Akan mewarisi {{label}} (pola bawaan {{from}}).",
+      "unclassified": "Belum diklasifikasi: tampil di bagian \"Belum diklasifikasi\" laporan sampai diatur.",
+      "noParent": "Tanpa induk: mengikuti pola bawaan bila nomornya cocok, selain itu belum diklasifikasi."
+    },
+    "reportGroups": {
+      "CURRENT_ASSET": "Aset Lancar",
+      "NON_CURRENT_ASSET": "Aset Tidak Lancar",
+      "CURRENT_LIABILITY": "Liabilitas Jangka Pendek",
+      "NON_CURRENT_LIABILITY": "Liabilitas Jangka Panjang",
+      "EQUITY": "Ekuitas",
+      "REVENUE": "Pendapatan Usaha",
+      "COGS": "Harga Pokok Penjualan",
+      "OPERATING_EXPENSE": "Beban Usaha",
+      "OTHER_INCOME": "Pendapatan Lain-lain",
+      "OTHER_EXPENSE": "Beban Lain-lain",
+      "FINANCE_COST": "Beban Keuangan",
+      "INCOME_TAX": "Beban Pajak Penghasilan"
+    },
+    "cashFlowCategories": {
+      "CASH": "Kas & Bank",
+      "OPERATING": "Operasi",
+      "INVESTING": "Investasi",
+      "FINANCING": "Pendanaan",
+      "NON_CASH": "Bukan arus kas"
+    }
   },
   "accountPicker": {
     "placeholder": "Pilih akun…",

@@ -14,6 +14,7 @@ vi.mock('../gaFinance', () => ({ cancelJournalInTx: vi.fn(async () => undefined)
 import { postJournal } from '../ledger/postJournal';
 import { PAYMENT_REQUEST_RULE } from '../ledger/accountGuard';
 import { cancelJournalInTx } from '../gaFinance';
+import { CASH_ACCOUNT_NOT_MAPPED } from '../systemAccounts';
 import {
   approvePaymentRequestInTx,
   cancelPaymentRequestPaymentInTx,
@@ -196,10 +197,14 @@ describe('payPaymentRequestInTx', () => {
     expect(tx.journalEntry.create).not.toHaveBeenCalled();
   });
 
-  it('refuses a non cash/bank source account', async () => {
+  it('refuses a source account not mapped to CASH by id (no 1.1 prefix fallback, E2-R19)', async () => {
     const tx = makeTx(makeRequest());
     tx.systemAccountMapping.count = vi.fn(async () => 0);
-    await expect(payPaymentRequestInTx(asTx(tx), 'pr-1', finance, { cashAccountId: 'acc-6.10', paymentDate: '2026-10-05' })).rejects.toThrow(/kas\/bank/);
+    // acc-cash is numbered 1.1.2: the number no longer makes it a cash account.
+    await expect(payPaymentRequestInTx(asTx(tx), 'pr-1', finance, { cashAccountId: 'acc-cash', paymentDate: '2026-10-05' }))
+      .rejects.toMatchObject({ code: CASH_ACCOUNT_NOT_MAPPED, message: 'Akun 1.1.2 x belum dipetakan sebagai Kas & Bank. Petakan di Pengaturan > Akun Sistem.' });
+    expect(tx.systemAccountMapping.count).toHaveBeenCalledWith({ where: { role: 'CASH', accountId: 'acc-cash' } });
+    expect(tx.journalEntry.create).not.toHaveBeenCalled();
   });
 });
 

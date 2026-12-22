@@ -99,9 +99,10 @@ export const PaymentRequestDetailPage = () => {
     enabled: financeMode,
   });
   const expenseAccounts = useMemo(() => (accountsQuery.data ?? []).filter((a) => a.accountType === 'EXPENSE'), [accountsQuery.data]);
+  // Mapped to Kas & Bank by id only (E2-R19): the pay and settlement checks refuse any other account.
   const cashAccounts = useMemo(() => {
     const mapped = new Set((systemQuery.data?.mappings.CASH ?? []).map((m) => m.accountId));
-    return (accountsQuery.data ?? []).filter((a) => a.accountType === 'ASSET' && (mapped.has(a.id) || a.accountNumber.startsWith('1.1')));
+    return (accountsQuery.data ?? []).filter((a) => mapped.has(a.id));
   }, [accountsQuery.data, systemQuery.data]);
   const advance = systemQuery.data?.mappings.EMPLOYEE_ADVANCE?.[0];
   const advanceName = advance ? `${advance.accountNumber} · ${advance.accountName}` : t('paymentRequestDetail.advanceAccount.name');

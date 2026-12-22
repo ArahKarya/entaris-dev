@@ -373,8 +373,7 @@ router.get('/daily', async (req, res) => {
     ]);
 
     // Cash/bank balances
-    const cashAccountsMapped = await systemAccounts.getAccounts('CASH');
-    const cashAccountIds = cashAccountsMapped.map((a) => a.id);
+    const cashAccountIds = await systemAccounts.getCashAccountIds();
     const cashAccountRows = cashAccountIds.length > 0
       ? await prisma.account.findMany({
           where: { id: { in: cashAccountIds } },
@@ -448,11 +447,9 @@ router.get('/daily', async (req, res) => {
     // Payments on a cash/bank account move cash: in per INFLOW_PAYMENT_TYPES, every other type out
     // (refunds included). A deposit credit (a return's credit or an overpaid Receive / Pay) sits on the
     // deposit account without cash and is left out, the rule of the cash & bank ledger
-    // (paymentOnCashAccountSql); with no CASH mapping every payment counts, as before.
-    const cashPrefixes = await systemAccounts.getCashAccountNumbers();
-    const cashPayments = cashPrefixes.length === 0
-      ? paymentsData
-      : paymentsData.filter((p) => cashPrefixes.some((prefix) => (p.account?.accountNumber ?? '').startsWith(prefix)));
+    // (paymentOnCashAccountSql): the payment account is mapped to CASH by id (E2-R19).
+    const cashIds = new Set(cashAccountIds);
+    const cashPayments = paymentsData.filter((p) => cashIds.has(p.accountId));
     const paymentsIn = cashPayments.filter((p) => isInflowPaymentType(p.paymentType));
     const paymentsOut = cashPayments.filter((p) => !isInflowPaymentType(p.paymentType));
     const finance = {
