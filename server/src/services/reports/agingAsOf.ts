@@ -116,7 +116,7 @@ export interface AgingDocument {
   adjustments: Decimal;
   /** Grand total less the four above. */
   outstanding: Decimal;
-  /** The stored outstanding today: equal to `outstanding` when asOf is today (self-check). */
+  /** The stored outstanding now: equal to `outstanding` when asOf is on or after every dated settlement (self-check, reportsAgree.ts). */
   storedOutstanding: Decimal;
 }
 

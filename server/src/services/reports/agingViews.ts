@@ -28,9 +28,10 @@ export const agingSideOf = (type: unknown): AgingSide => (type === 'Supplier' ? 
 /**
  * Runs `fn` on one REPEATABLE READ snapshot, so the documents, the openings and the GL a report ties
  * together are read at the same instant (a payment posted in between cannot show as a difference).
+ * `maxWait` (ms) is how long it may wait for a pool connection (Prisma's default 2 s otherwise).
  */
-export function inAgingSnapshot<T>(db: PrismaClient, fn: (tx: Tx) => Promise<T>): Promise<T> {
-  return db.$transaction(fn, { isolationLevel: Prisma.TransactionIsolationLevel.RepeatableRead, timeout: 60_000 });
+export function inAgingSnapshot<T>(db: PrismaClient, fn: (tx: Tx) => Promise<T>, opts: { maxWait?: number } = {}): Promise<T> {
+  return db.$transaction(fn, { isolationLevel: Prisma.TransactionIsolationLevel.RepeatableRead, timeout: 60_000, ...opts });
 }
 
 type BucketNumbers = Record<(typeof AGING_BUCKETS)[number], number>;

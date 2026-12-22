@@ -22,16 +22,17 @@ import { checkAleFiscalYear } from './health/fiscalYearChecks';
 import { checkFormerRoleAccounts } from './health/formerRoleAccountChecks';
 import { checkInventoryVarianceAccount, checkInventoryVsGl, checkStockValueInvariant } from './health/inventoryChecks';
 import { checkAccruedPayableVsReceipts, checkVendorDepositVsPayments } from './health/purchaseChecks';
+import { checkReports } from './health/reportChecks';
 import { FIX_ACTION, previewAccountBalanceDrift, fixAccountBalanceDrift } from './health/fixes';
 
 const router = Router();
 
 const DETECT_ONLY_MESSAGE = 'Pemeriksaan ini hanya mendeteksi. Koreksi lewat jurnal di periode berjalan atau skrip perbaikan.';
 
-// GET /api/health-check: Run all diagnostic checks in parallel
+// GET /api/health-check: Run the domain checks in parallel, then the reports-agree checks
 router.get('/', async (_req, res) => {
   try {
-    const checks: CheckResult[] = await Promise.all([
+    const domainChecks = await Promise.all([
       checkAleSync(),
       checkAccountBalanceDrift(),
       checkUnbalancedJournals(),
@@ -54,6 +55,9 @@ router.get('/', async (_req, res) => {
       checkNonJournalAle(),
       checkPartyOutstandingDrift(),
     ]);
+    // After the domain checks: their queries no longer hold the pool while the snapshot transaction
+    // waits for a connection. checkReports never rejects (a failure shows on its own three checks).
+    const checks: CheckResult[] = [...domainChecks, ...await checkReports()];
 
     const overallStatus = checks.some((c) => c.status === 'error')
       ? 'error'
