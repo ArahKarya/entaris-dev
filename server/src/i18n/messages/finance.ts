@@ -645,6 +645,11 @@ export const FINANCE_MESSAGES: MessageDictionary = {
   "Kolom {0} dan {1} berisi nilai yang berbeda pada baris yang sama.": "The columns {0} and {1} hold different values on the same row.",
   "Supplier tidak punya piutang. Pakai arahSaldo Hutang, atau ubah partyType menjadi Both.": "A Supplier has no receivable. Use arahSaldo Hutang, or change partyType to Both.",
   "Customer tidak punya hutang. Pakai arahSaldo Piutang, atau ubah partyType menjadi Both.": "A Customer has no payable. Use arahSaldo Piutang, or change partyType to Both.",
+  // ledger reports (E2-R17): services/ledger/ledgerQueries.ts
+  "Tanggal laporan tidak valid: {0}.": "Invalid report date: {0}.",
+  "Tanggal awal laporan ({0}) sesudah tanggal akhir ({1}).": "The report start date ({0}) is after the end date ({1}).",
+  "Penanda halaman buku besar tidak valid; muat ulang dari halaman pertama.": "Invalid ledger page marker; reload from the first page.",
+  "Saldo per pihak hanya untuk akun dengan tipe akar yang sama; hitung piutang dan hutang terpisah.": "Balances per party only cover accounts of one root type; compute the receivable and the payable separately.",
   "Pihak Both wajib mengisi arahSaldo (Piutang atau Hutang) bila saldo awal lebih dari nol.": "A Both party must fill arahSaldo (Piutang or Hutang) when the opening balance is above zero.",
   "customerDepositBalance tidak berlaku untuk Supplier. Pakai partyType Both bila mitra ini juga Customer.": "customerDepositBalance does not apply to a Supplier. Use partyType Both if this partner is also a Customer.",
   "piutang": "receivable",
