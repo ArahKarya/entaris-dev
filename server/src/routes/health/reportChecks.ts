@@ -5,6 +5,7 @@
 // document or a journal.
 import type { Prisma } from '@prisma/client';
 import { prisma } from '../../lib/prisma';
+import { logger } from '../../lib/logger';
 import { businessToday } from '../../utils/businessDate';
 import { inAgingSnapshot } from '../../services/reports/agingViews';
 import { compareAgingToGl, compareReports, findStoredOutstandingDiffs } from '../../services/reports/reportsAgree';
@@ -82,18 +83,19 @@ export async function agingVsGlCheck(tx: Tx, day: Day): Promise<CheckResult> {
 }
 
 /**
- * The aging's self-check (plan step 9 §2.3): each sales and purchase invoice's outstanding rebuilt as
- * of `day` (today) equals the stored one. A difference means a writer changed `outstanding` past
- * the payment, deposit, return and adjustment records. `scope` narrows it to some parties (tests).
+ * The aging's self-check (plan step 9 §2.3): each sales and purchase invoice's outstanding rebuilt
+ * from every dated payment, deposit, return and adjustment (as of the last of them, never before
+ * `today`) equals the stored one. A difference means a writer changed `outstanding` past those
+ * records. `scope` narrows it to some parties (tests).
  */
-export async function agingStoredOutstandingCheck(tx: Tx, day: Day, scope: AgingScope = {}): Promise<CheckResult> {
-  const diffs = await findStoredOutstandingDiffs(tx, day, scope);
+export async function agingStoredOutstandingCheck(tx: Tx, today: Day, scope: AgingScope = {}): Promise<CheckResult> {
+  const diffs = await findStoredOutstandingDiffs(tx, today, scope);
   return {
     name: AGING_STORED_OUTSTANDING_CHECK,
     status: diffs.length > 0 ? 'warning' : 'ok',
     message: diffs.length > 0
       ? `${diffs.length} invoice: sisa tagihan tersimpan berbeda dengan hitungan dari pembayaran, uang muka, retur dan penyesuaian`
-      : 'Sisa tagihan tersimpan semua invoice sama dengan hitungan aging hari ini',
+      : 'Sisa tagihan tersimpan semua invoice sama dengan hitungan dari pembayaran, uang muka, retur dan penyesuaian',
     count: diffs.length,
     details: diffs.slice(0, DETAIL_LIMIT).map((d) => ({
       side: SIDE_CODE[d.side],
@@ -107,10 +109,24 @@ export async function agingStoredOutstandingCheck(tx: Tx, day: Day, scope: Aging
   };
 }
 
-/** The three checks as of today, read in one snapshot (one transaction, also under the test harness). */
-export function checkReports(): Promise<CheckResult[]> {
-  return inAgingSnapshot(prisma, async (tx) => {
-    const today = businessToday();
-    return [await reportsAgreeCheck(tx, today), await agingVsGlCheck(tx, today), await agingStoredOutstandingCheck(tx, today)];
-  });
+/** How long the snapshot may wait for a pool connection (Prisma's default is 2 s). */
+export const REPORT_CHECKS_MAX_WAIT_MS = 30_000;
+
+/**
+ * The three checks as of today, read in one snapshot (one transaction, also under the test harness).
+ * Never rejects: a failure (no connection in time, a query error) is logged and shown as an error on
+ * each of the three checks, so it cannot take the other health checks down with it.
+ */
+export async function checkReports(): Promise<CheckResult[]> {
+  try {
+    return await inAgingSnapshot(prisma, async (tx) => {
+      const today = businessToday();
+      return [await reportsAgreeCheck(tx, today), await agingVsGlCheck(tx, today), await agingStoredOutstandingCheck(tx, today)];
+    }, { maxWait: REPORT_CHECKS_MAX_WAIT_MS });
+  } catch (err) {
+    logger.error({ err }, 'Reports-agree health checks failed');
+    return [REPORTS_AGREE_CHECK, AGING_VS_GL_CHECK, AGING_STORED_OUTSTANDING_CHECK].map((name): CheckResult => ({
+      name, status: 'error', message: 'Pemeriksaan gagal dijalankan; lihat log server', count: 1, details: [], fixable: false,
+    }));
+  }
 }

@@ -15,7 +15,11 @@
  *   carries it as a difference, the report comparisons stay equal;
  * - red when a close journal touches revenue and cash: P/L of the year differs from the balance
  *   sheet's current-year profit and the cash flow no longer adds up (open question #2 keeps the
- *   close off the P/L accounts, so a sound ledger never shows this); assertReportsAgree fails too.
+ *   close off the P/L accounts, so a sound ledger never shows this); assertReportsAgree fails too;
+ * - stored outstanding with a Receive and a Pay dated after today is no finding, and an invoice dated
+ *   after today whose stored outstanding is changed through SQL is listed;
+ * - red when revenue accounts sit under an expense or asset group: the P/L figure is the one the
+ *   report shows (equal to GET /reports/profit-loss), so it differs from the current-year profit.
  * Every test ends with assertReportsAgree (rejecting in the close-journal case) and assertArApClean
  * on the parties left clean.
  */
@@ -29,6 +33,7 @@ const state = vi.hoisted(() => ({ tx: null as Tx | null }));
 vi.mock('../../lib/prisma', () => ({ prisma: txPrismaProxy(state) }));
 
 import healthCheckRouter from '../../routes/healthCheck';
+import reportsRouter from '../../routes/reports';
 import { systemAccounts } from '../../services/systemAccounts';
 import { invalidatePermissionCache } from '../../services/permissionService';
 import { postJournal } from '../../services/ledger/postJournal';
@@ -257,6 +262,61 @@ d('reports-agree health checks (PR-9.X1)', () => {
       expect(keys).toEqual(expect.arrayContaining(['profitLoss', 'cashFlow']));
       expect(keys).not.toContain('balanceSheet');
       await expect(assertReportsAgree(tx, { day: TODAY, fyStart: FY_START })).rejects.toThrow(/net profit .* differs from the balance sheet current-year profit/);
+    }, false);
+  }, 300_000);
+
+  it('stored outstanding: a settlement dated after today is no finding, an invoice dated after today is checked', async () => {
+    await inRollback(async (tx, w) => {
+      const scope = { partyIds: [w.customerB.id, w.supplierB.id] };
+      await salesInvoice(tx, w, { day: day('06-20'), amount: 10 * JT, partyId: w.customerB.id });
+      await receive(tx, w, { day: day('07-05'), amount: 10 * JT, partyId: w.customerB.id });
+      await purchaseInvoice(tx, w, { day: day('06-25'), amount: 3 * JT, partyId: w.supplierB.id });
+      await pay(tx, w, { day: day('07-03'), amount: 3 * JT, partyId: w.supplierB.id });
+      // Stored outstanding is 0 on both: the rebuild counts the payments dated after today too.
+      expect(await agingStoredOutstandingCheck(tx, TODAY, scope)).toMatchObject({ status: 'ok', count: 0, details: [] });
+
+      const later = await salesInvoice(tx, w, { day: day('07-10'), amount: 5 * JT, partyId: w.customerB.id });
+      expect((await agingStoredOutstandingCheck(tx, TODAY, scope)).status).toBe('ok');
+      await tx.$executeRaw`UPDATE sales_invoices SET outstanding = 4000000 WHERE id = ${later.id}`;
+      const check = await agingStoredOutstandingCheck(tx, TODAY, scope);
+      expect(check).toMatchObject({ status: 'warning', count: 1 });
+      expect(check.details).toEqual([
+        { side: 'receivable', invoice_number: later.invoiceNumber, party_name: w.customerB.name, stored: 4 * JT, rebuilt: 5 * JT, difference: -1 * JT },
+      ]);
+      return [w.customerA.id, w.supplierA.id, w.supplierB.id];
+    });
+  }, 300_000);
+
+  it('red when revenue accounts sit under a parent of another root type: the P/L report places them by its hierarchy', async () => {
+    await inRollback(async (tx, w, before) => {
+      const account = (rootType: 'REVENUE' | 'EXPENSE' | 'ASSET', parentId: string | null, isGroup = false) => tx.account.create({
+        data: { name: `IT-RA ${rootType} ${tag()}`, accountNumber: `IT-RA-${rootType}-${tag()}`, accountType: rootType, rootType, isGroup, parentId },
+      });
+      const underExpense = await account('REVENUE', (await account('EXPENSE', null, true)).id);
+      const underAsset = await account('REVENUE', (await account('ASSET', null, true)).id);
+      const plRoute = async () => new Prisma.Decimal((await callRoute(reportsRouter, 'get', '/profit-loss', {
+        query: { startDate: FY_START, endDate: TODAY },
+      })).body.netProfit);
+      const routeBefore = await plRoute();
+      await postJournal(tx, {
+        date: new Date(`${day('03-01')}T10:00:00.000+07:00`), narration: `IT-RA akun salah induk ${tag()}`,
+        lines: [
+          { accountId: w.accounts.cash.id, partyId: null, debit: m(1.5 * JT), credit: '0.00' },
+          { accountId: underExpense.id, partyId: null, debit: '0.00', credit: m(JT) },
+          { accountId: underAsset.id, partyId: null, debit: '0.00', credit: m(0.5 * JT) },
+        ],
+        sourceType: 'MANUAL', createdBy: w.userId, accountRule: manualJournalRule(true), partyRule: 'off',
+      });
+
+      // The report adds the revenue under the expense group to the expenses (−1 jt) and never reaches
+      // the one under the asset group; the balance sheet's current-year profit counts both (+1.5 jt).
+      const deltas = await reportDeltas(tx, before);
+      expect(deltas.profitLoss).toEqual({ value: m(-JT), counterpart: m(1.5 * JT), difference: m(-2.5 * JT) });
+      expect(m((await plRoute()).sub(routeBefore))).toBe(deltas.profitLoss.value);
+      const check = await reportsAgreeCheck(tx, TODAY);
+      expect(check).toMatchObject({ name: REPORTS_AGREE_CHECK, status: 'error' });
+      expect((check.details as Array<{ comparison: string }>).map((r) => r.comparison)).toContain('profitLoss');
+      await expect(assertReportsAgree(tx, { day: TODAY, fyStart: FY_START })).rejects.toThrow(/net profit/);
     }, false);
   }, 300_000);
 });

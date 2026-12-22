@@ -14,10 +14,12 @@
 //   - aging per side: documents + opening + manual adjustment = the GL of the side's accounts (AR or
 //     AP, the accounts the role held before a remap included). The aging's per-party difference row
 //     absorbs what the documents cannot rebuild (open question #5); here it is reported;
-//   - the aging's own self-check (plan §2.3): each document's outstanding rebuilt as of today equals
-//     its stored outstanding, which catches a writer of `outstanding` that bypasses the helpers.
+//   - the aging's own self-check (plan §2.3): each document's outstanding rebuilt at the end of the
+//     data (every dated settlement counted, a payment dated after today included) equals its stored
+//     outstanding, which catches a writer of `outstanding` that bypasses the helpers.
 // Money stays Decimal; balance-sheet numbers are taken back to cents.
 import { Prisma } from '@prisma/client';
+import { businessDayOf } from '../../utils/businessDate';
 import { systemAccounts } from '../systemAccounts';
 import { accountBalancesAsOf, accountMovements, type Day } from '../ledger/ledgerQueries';
 import { roleAccountIds } from '../ledger/partyRules';
@@ -70,14 +72,40 @@ function findNode(nodes: readonly BsNode[], id: string): BsNode | null {
   return null;
 }
 
+interface PlAccount { id: string; parentId: string | null; rootType: string }
+
 /**
- * The profit and loss report's net profit over the inclusive business days start..end: revenue less
- * expense of every revenue and expense account, every journal counted.
+ * Where GET /reports/profit-loss puts an account's profit (credit − debit): the report walks each
+ * revenue and expense root down its children, signs a row by its own root type and adds it to the
+ * total of the root above it. So the profit counts once under a root of its own type, negated under a
+ * root of the other type (a revenue account under an expense group lowers the net profit), and not at
+ * all when an ancestor is not a revenue or expense account (the report never reaches it). Mirrors the
+ * route's hierarchy until the profit and loss moves into a service (PR-9.G2).
+ */
+function reportFactor(account: PlAccount, byId: ReadonlyMap<string, PlAccount>): 1 | -1 | 0 {
+  let node = account;
+  for (let depth = 0; node.parentId; depth++) {
+    const parent = byId.get(node.parentId);
+    if (!parent || depth > byId.size) return 0;
+    node = parent;
+  }
+  return node.rootType === account.rootType ? 1 : -1;
+}
+
+/**
+ * The profit and loss report's net profit over the inclusive business days start..end, every journal
+ * counted, each account placed as the report places it (reportFactor).
  */
 async function profitLossNet(db: Tx, range: { start: Day; end: Day }): Promise<Decimal> {
-  const pl = await db.account.findMany({ where: { rootType: { in: ['REVENUE', 'EXPENSE'] } }, select: { id: true } });
+  const pl = await db.account.findMany({
+    where: { rootType: { in: ['REVENUE', 'EXPENSE'] } }, select: { id: true, parentId: true, rootType: true },
+  });
+  const byId = new Map(pl.map((a) => [a.id, a]));
   const moves = await accountMovements(db, range, { accountIds: pl.map((a) => a.id) });
-  return [...moves.values()].reduce((s, m) => s.add(m.credit).sub(m.debit), ZERO);
+  return [...moves.entries()].reduce((s, [id, m]) => {
+    const account = byId.get(id);
+    return account ? s.add(m.credit.sub(m.debit).mul(reportFactor(account, byId))) : s;
+  }, ZERO);
 }
 
 /** The four GL comparisons of the balance sheet, profit and loss and cash flow at the end of `day`. */
@@ -131,10 +159,35 @@ export interface StoredOutstandingDiff {
 }
 
 /**
- * Sales and purchase invoices up to `day` whose rebuilt outstanding differs from the stored column.
- * Meant for today: a payment dated after `day` makes the two differ legitimately.
+ * The last business day anything the documents rebuild from is dated, and at least `floor`: invoice,
+ * return, receivable adjustment and deposit application dates, payment allocation dates and price
+ * revision journal dates. Stored `outstanding` holds every settlement whatever its date (a payment may
+ * be dated after today), so the rebuild only equals it as of this day.
  */
-export async function findStoredOutstandingDiffs(db: Tx, day: Day, scope: AgingScope = {}): Promise<StoredOutstandingDiff[]> {
+export async function latestSettlementDay(db: Tx, floor: Day): Promise<Day> {
+  const [row] = await db.$queryRaw<Array<{ instant: Date | null; allocated: string | null }>>`
+    SELECT GREATEST(
+             (SELECT MAX(date) FROM sales_invoices),
+             (SELECT MAX(date) FROM purchase_invoices),
+             (SELECT MAX(date) FROM sales_returns),
+             (SELECT MAX(date) FROM purchase_returns),
+             (SELECT MAX(date) FROM ar_adjustments),
+             (SELECT MAX(applied_at) FROM customer_deposit_applications),
+             (SELECT MAX(applied_at) FROM vendor_deposit_applications),
+             (SELECT MAX(COALESCE(je.date, r.created_at))
+                FROM purchase_invoice_revisions r LEFT JOIN journal_entries je ON je.id = r.journal_entry_id)
+           ) AS instant,
+           (SELECT MAX(allocation_date) FROM payment_allocations)::text AS allocated`;
+  const days = [floor, row?.instant ? businessDayOf(row.instant) : null, row?.allocated ?? null];
+  return days.reduce<Day>((latest, d) => (d && d > latest ? d : latest), floor);
+}
+
+/**
+ * Sales and purchase invoices whose outstanding rebuilt at the end of the data (latestSettlementDay,
+ * never before `today`) differs from the stored column. Invoices dated after today are compared too.
+ */
+export async function findStoredOutstandingDiffs(db: Tx, today: Day, scope: AgingScope = {}): Promise<StoredOutstandingDiff[]> {
+  const day = await latestSettlementDay(db, today);
   const opts = { ...scope, includeSettled: true };
   const [receivable, payable] = [await receivableDocumentsAsOf(db, day, opts), await payableDocumentsAsOf(db, day, opts)];
   const diffs = (side: AgingSide, docs: readonly AgingDocument[]): StoredOutstandingDiff[] => docs

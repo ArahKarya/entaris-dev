@@ -29,10 +29,10 @@ const router = Router();
 
 const DETECT_ONLY_MESSAGE = 'Pemeriksaan ini hanya mendeteksi. Koreksi lewat jurnal di periode berjalan atau skrip perbaikan.';
 
-// GET /api/health-check: Run all diagnostic checks in parallel
+// GET /api/health-check: Run the domain checks in parallel, then the reports-agree checks
 router.get('/', async (_req, res) => {
   try {
-    const [domainChecks, reportChecks] = await Promise.all([Promise.all([
+    const domainChecks = await Promise.all([
       checkAleSync(),
       checkAccountBalanceDrift(),
       checkUnbalancedJournals(),
@@ -54,8 +54,10 @@ router.get('/', async (_req, res) => {
       checkFormerRoleAccounts(),
       checkNonJournalAle(),
       checkPartyOutstandingDrift(),
-    ]), checkReports()]);
-    const checks: CheckResult[] = [...domainChecks, ...reportChecks];
+    ]);
+    // After the domain checks: their queries no longer hold the pool while the snapshot transaction
+    // waits for a connection. checkReports never rejects (a failure shows on its own three checks).
+    const checks: CheckResult[] = [...domainChecks, ...await checkReports()];
 
     const overallStatus = checks.some((c) => c.status === 'error')
       ? 'error'

@@ -175,7 +175,8 @@ export const SYSTEM_MESSAGES: MessageDictionary = {
   "{0} mitra: aging (invoice + saldo awal + penyesuaian) berbeda dengan Piutang/Hutang di Buku Besar": "{0} parties: the aging (invoices + opening balance + adjustments) differs from the receivable/payable in the General Ledger",
   "Aging Piutang dan Hutang per mitra sama dengan Buku Besar": "The receivable and payable aging of every party matches the General Ledger",
   "{0} invoice: sisa tagihan tersimpan berbeda dengan hitungan dari pembayaran, uang muka, retur dan penyesuaian": "{0} invoices: the stored outstanding differs from the amount rebuilt from payments, deposits, returns and adjustments",
-  "Sisa tagihan tersimpan semua invoice sama dengan hitungan aging hari ini": "The stored outstanding of every invoice matches today's aging",
+  "Sisa tagihan tersimpan semua invoice sama dengan hitungan dari pembayaran, uang muka, retur dan penyesuaian": "The stored outstanding of every invoice matches the amount rebuilt from payments, deposits, returns and adjustments",
+  "Pemeriksaan gagal dijalankan; lihat log server": "The check could not run; see the server log",
   // health checks: schema guards (E7-R11)
   "{0} trigger database hilang dan {1} nonaktif; {2}. Jalankan ulang SQL migrasi trigger sesuai MIGRATION.md (bagian Migrasi trigger).": "{0} database triggers are missing and {1} are disabled; {2}. Re-run the trigger migration SQL as described in MIGRATION.md (section Migrasi trigger).",
   "{0} trigger database hilang; {1}. Setelah restore cadangan lama, mulai ulang aplikasi; bila tetap merah, jalankan ulang SQL migrasi trigger sesuai MIGRATION.md (bagian Migrasi trigger).": "{0} database triggers are missing; {1}. After restoring an older backup, restart the app; if the check stays red, re-run the trigger migration SQL as described in MIGRATION.md (section Migrasi trigger).",
