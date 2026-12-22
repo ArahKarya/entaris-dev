@@ -392,7 +392,7 @@
       "title": "PENJUALAN",
       "invoiceCount": "Jumlah Invoice",
       "totalQty": "Total Qty",
-      "revenue": "Total Omzet",
+      "revenue": "Pendapatan (DPP)",
       "newReceivables": "Piutang Baru",
       "outstanding": "Sisa Piutang",
       "empty": "Tidak ada penjualan hari ini"
@@ -441,7 +441,9 @@
       "account": "Akun",
       "type": "Tipe",
       "in": "Masuk",
-      "out": "Keluar"
+      "out": "Keluar",
+      "otherIn": "Penerimaan di luar Pembayaran",
+      "otherOut": "Pengeluaran di luar Pembayaran"
     },
     "receivables": {
       "title": "PIUTANG USAHA",
@@ -459,18 +461,20 @@
       "d1_30": "1-30 hari",
       "d31_60": "31-60 hari",
       "d61_90": "61-90 hari",
-      "d90plus": ">90 hari"
+      "d90plus": ">90 hari",
+      "unaged": "Penyesuaian & Selisih GL"
     },
     "deposits": {
       "title": "DEPOSIT SUPPLIER",
       "total": "Total Deposit",
       "applied": "Sudah Dialokasi",
       "remaining": "Sisa Belum Dialokasi",
-      "amount": "Jumlah Deposit",
-      "allocated": "Dialokasi",
-      "refunded": "Refund",
       "totalRefunded": "Sudah Direfund",
-      "empty": "Tidak ada deposit supplier aktif"
+      "empty": "Tidak ada deposit supplier"
+    },
+    "customerDeposits": {
+      "title": "UANG MUKA CUSTOMER",
+      "empty": "Tidak ada uang muka customer"
     }
   },
   "inspection": {
