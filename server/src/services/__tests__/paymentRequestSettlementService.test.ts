@@ -299,6 +299,23 @@ describe('postSettlementInTx', () => {
     expect(tx.paymentRequest.updateMany).not.toHaveBeenCalled();
   });
 
+  it('refuses it also when no journal falls on that day, and the preview says so', async () => {
+    // Everything spent in September, nothing left over: the only journal is dated 30 September.
+    const september = () => makeTx(makeRequest({ settlementStatus: 'PENDING_FINANCE', paymentDate: new Date('2026-09-05T00:00:00.000Z') }), {
+      lines: [{ id: 's1', description: 'Tiket', amount: '1000000', expenseAccountId: 'acc-6.10', expenseDate: new Date('2026-09-10T00:00:00.000Z') }],
+    });
+    const message = 'Tanggal pertanggungjawaban 2026-12-10 tidak boleh sesudah hari ini (2026-10-20).';
+    const tx = september();
+    await expect(postSettlementInTx(asTx(tx), 'pr-1', finance, { settlementDate: '2026-12-10' }, at)).rejects.toMatchObject({ code: 'PERIOD_LOCKED', message });
+    expect(tx.journalEntry.create).not.toHaveBeenCalled();
+    expect(tx.paymentRequest.updateMany).not.toHaveBeenCalled();
+    const preview = await previewSettlementInTx(asTx(september()), 'pr-1', { settlementDate: '2026-12-10' }, at);
+    expect(preview.journals.map((j) => j.day)).toEqual(['2026-09-30']);
+    expect(preview.problems).toEqual([message]);
+    // Today itself is fine.
+    await postSettlementInTx(asTx(september()), 'pr-1', finance, { settlementDate: '2026-10-20' }, at);
+  });
+
   it('one journal per expense month, with reserved numbers, source keys and rows; the last one is the settlement journal', async () => {
     const tx = makeTx(makeRequest({ settlementStatus: 'PENDING_FINANCE', paymentDate: new Date('2026-09-05T00:00:00.000Z') }), { lines: [
       { id: 's1', description: 'Tiket', amount: '600000', expenseAccountId: 'acc-6.10', expenseDate: new Date('2026-09-10T00:00:00.000Z') },

@@ -49,6 +49,8 @@ export const REMAP_MAX_LINES = 500;
  * Source side of a reclass: the old account may be a group or inactive account (a legacy mapping
  * such as AR on a group account), because its balance has to leave it. The only user of
  * allowGroupOrInactive; the target side uses DOCUMENT_RULE and must be a postable detail account.
+ * An advance settlement dated before a reclass takes it for the old account too
+ * (services/paymentRequestSettlementService.ts).
  */
 export const REMAP_SOURCE_RULE: PostableRule = { label: 'Akun asal reklas', allowControl: true, allowGroupOrInactive: true };
 

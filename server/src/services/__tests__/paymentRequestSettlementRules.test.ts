@@ -170,6 +170,8 @@ describe('settlement journals per expense month', () => {
     expect(late).toMatchObject({ ok: false, error: 'Tanggal belanja baris 3 (2026-10-02) tidak boleh sesudah tanggal pertanggungjawaban 2026-10-01.' });
     const payable = buildSettlementJournals({ ...input, lines: [{ ...lines[0]!, expenseAccountId: 'acc-reimb' }] });
     expect(payable).toMatchObject({ ok: false, error: expect.stringMatching(/Hutang Reimburse/) });
+    const former = buildSettlementJournals({ ...input, formerAdvanceAccountIds: ['acc-adv-old'], lines: [{ ...lines[0]!, expenseAccountId: 'acc-adv-old' }] });
+    expect(former).toMatchObject({ ok: false, error: expect.stringMatching(/Uang Muka Karyawan/) });
   });
 });
 

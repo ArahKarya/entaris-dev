@@ -162,6 +162,7 @@ describe('sourceKeys', () => {
     expect(sourceKeys.openingAccount('acc-1')).toBe('OPENING:ACCOUNT:acc-1');
     expect(sourceKeys.openingParty('p-1', 'VDEP')).toBe('OPENING:PARTY:p-1:VDEP');
     expect(sourceKeys.paymentRequestSettlement('pr-1', '2170-03-31')).toBe('PAYMENT_REQUEST_SETTLEMENT:pr-1:2170-03-31');
+    expect(sourceKeys.paymentRequestAdvanceMove('pr-1', '2170-04-05')).toBe('PAYMENT_REQUEST_ADVANCE_MOVE:pr-1:2170-04-05');
     expect(sourceKeys.purchaseRevision('pi-1', 'JV-217202-0001')).toBe('PURCHASE_REVISION:pi-1:JV-217202-0001');
     expect(sourceKeys.purchaseRevision('pi-1', 'JV-217202-0001').startsWith(purchaseRevisionPrefix('pi-1'))).toBe(true);
   });

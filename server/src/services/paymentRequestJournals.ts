@@ -40,7 +40,10 @@ export function activeSettlementJournals(tx: Tx, request: { id: string; settleme
   });
 }
 
-/** Records a journal just posted for the request. `originDay` is a UTC midnight business day. */
+/**
+ * Records a journal just posted for the request. `originDay` is a UTC midnight business day. An
+ * advance move (paymentRequest/advanceHolding.ts) clears nothing, so it is recorded with 0.
+ */
 export async function recordRequestJournalInTx(
   tx: Tx,
   input: { paymentRequestId: string; journalEntryId: string; kind: RequestJournalKind; originDay: Date; advanceAmount: Decimal },

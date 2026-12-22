@@ -71,6 +71,8 @@ Langkah: `payreq_settlement_save` (draf realisasi) → `payreq_settlement_submit
 
 Tanpa pemetaan akun sistem Hutang Reimburse Karyawan (`EMPLOYEE_REIMBURSE_PAYABLE`), belanja sebelum uang muka dibayar dibebankan di tanggal bayar dan kelebihan belanja di `settlementDate`; pratinjau memberi `warnings` "terlambat n bulan". Bulan yang sudah dikunci atau ditutup dibukukan di hari pertama periode terbuka, dengan "(periode asal YYYY-MM-DD)" di narasi, dan Keuangan mendapat notifikasi. Pengajuan lama yang barisnya tanpa tanggal memakai `settlementDate`.
 
+Bila akun Uang Muka Karyawan dipindah beserta saldonya sesudah uang muka dibayar, setiap jurnal mengkredit akun yang memegang uang muka itu pada tanggal jurnalnya. Untuk jurnal yang bertanggal sebelum hari pemindahan, ada satu jurnal tambahan di hari pemindahan (Dr akun lama / Cr akun baru, "Koreksi pindah akun uang muka"). Jurnal itu ikut di pratinjau dan `journals` dengan `advanceAmount` 0, dan ikut batal.
+
 Aturan penting: setiap jurnal seimbang; hanya pertanggungjawaban yang bisa memposting lebih dari satu jurnal; akun kas/bank tidak boleh sama dengan akun biaya; tahun buku harus terbuka. Posting uang muka mengikuti `kind` jenis (akun 1.5.6), tetapi wajib-tidaknya pertanggungjawaban hanya mengikuti `type.requiresSettlement`; jenis uang muka yang tidak mewajibkan pertanggungjawaban tidak dilacak (bersihkan 1.5.6 lewat jurnal manual). Persetujuan, pengajuan, dan pengembalian TIDAK membuat jurnal; hanya `pay`, `settlement/post`, dan `eambill_pay` yang membuat jurnal. `payreq_get` memuat `journals`: jurnal pertanggungjawaban yang masih aktif, dengan `advanceAmount` = seluruh uang muka yang ditutup termasuk sisa yang dikembalikan (bukan jumlah belanja); `originDay` = hari asal jurnal. `settlementJournal` hanya jurnal pertanggungjawaban terakhir.
 
 ### Persetujuan
@@ -1306,7 +1308,7 @@ Aturan penting: setiap jurnal seimbang; hanya pertanggungjawaban yang bisa mempo
 
 ### payreq_settlement_post
 
-**Ringkasan:** Keuangan memverifikasi akun dan memposting pertanggungjawaban uang muka pada settlementDate (tidak boleh sebelum tanggal bayar uang muka, sebelum tanggal belanja mana pun, atau sesudah hari ini). Beban dibukukan di bulan belanjanya, jadi bisa lebih dari satu jurnal; bulan yang sudah dikunci atau ditutup dibukukan di hari pertama periode terbuka dengan hari asal di narasi. settlementStatus → SETTLED. Bila realisasi ≠ uang muka wajib cashAccountId. Panggil payreq_settlement_preview dengan settlementDate yang sama dulu.
+**Ringkasan:** Keuangan memverifikasi akun dan memposting pertanggungjawaban uang muka pada settlementDate (tidak boleh sebelum tanggal bayar uang muka, sebelum tanggal belanja mana pun, atau sesudah hari ini). Beban dibukukan di bulan belanjanya, jadi bisa lebih dari satu jurnal (ditambah satu jurnal koreksi per pemindahan akun Uang Muka Karyawan yang terjadi sesudah tanggal jurnalnya); bulan yang sudah dikunci atau ditutup dibukukan di hari pertama periode terbuka dengan hari asal di narasi. settlementStatus → SETTLED. Bila realisasi ≠ uang muka wajib cashAccountId. Panggil payreq_settlement_preview dengan settlementDate yang sama dulu.
 
 - **Risk / tier:** `critical` / Wajib-Approve
 - **Draft-capable:** tidak (efek langsung)

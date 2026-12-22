@@ -426,6 +426,7 @@ export const FINANCE_MESSAGES: MessageDictionary = {
   // payment request periods (E8-R9)
   "Tanggal belanja baris {0} belum diisi. Isi tanggal belanja semua baris sebelum mengajukan.": "The expense date on line {0} is empty. Fill in the expense date on every line before submitting.",
   "Tanggal belanja baris {0} ({1}) tidak boleh sesudah tanggal pertanggungjawaban {2}.": "The expense date on line {0} ({1}) cannot be after the settlement date {2}.",
+  "Tanggal pertanggungjawaban {0} tidak boleh sesudah hari ini ({1}).": "The settlement date {0} cannot be after today ({1}).",
   "Akun biaya tidak boleh sama dengan akun Hutang Reimburse Karyawan.": "The expense account cannot be the same as the Employee reimbursement payable account.",
   "Belanja bulan {0} dibebankan pada {1}, terlambat {2} bulan, karena akun sistem Hutang Reimburse Karyawan belum dipetakan.": "Expenses of {0} are booked on {1}, {2} month(s) late, because the Employee reimbursement payable system account is not mapped.",
   "{0} baris tanpa tanggal belanja dibebankan pada tanggal pertanggungjawaban.": "{0} line(s) without an expense date are booked on the settlement date.",

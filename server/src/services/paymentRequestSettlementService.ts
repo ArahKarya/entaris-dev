@@ -7,8 +7,10 @@
  *
  * Posting (finance step) writes one balanced journal per day the expenses belong to
  * (paymentRequest/expensePeriods.ts), each dated by postingDayFor and with its own
- * payment_request_journals row; cancelling the posting voids all of them, or none
- * when one sits in a closed period, and keeps the rows as history.
+ * payment_request_journals row. When the advance role moved to another account since the payment,
+ * a journal per move corrects what the settlement dates before it (paymentRequest/advanceHolding.ts).
+ * Cancelling the posting voids all of them, or none when one sits in a closed period, and keeps the
+ * rows as history.
  */
 import type { Prisma } from '@prisma/client';
 import Decimal from 'decimal.js';
@@ -17,7 +19,7 @@ import { businessToday } from '../utils/businessDate';
 import { cancelTrail } from '../utils/cancelClaim';
 import { reserveDocumentNumbers } from '../utils/documentNumber';
 import { getOpenFiscalYear } from '../utils/fiscalYear';
-import { assertPeriodsOpen, businessDay } from '../utils/periodGuard';
+import { PERIOD_LOCKED, assertPeriodsOpen, businessDay } from '../utils/periodGuard';
 import { BusinessError } from '../utils/errors';
 import type { PaymentRequestSettlementDraftSchema } from '../utils/schemas';
 import { lockAccounts } from './coa/accountStructure';
@@ -25,7 +27,7 @@ import { DOCUMENT_RULE } from './ledger/accountGuard';
 import { cancelJournalsInTx } from './ledger/cancelJournals';
 import { sourceKeys } from './ledger/journalSource';
 import { movedNarration, postingDayFor, type PostingDay } from './ledger/postingDay';
-import { accountHolding, loadRoleTrail } from './ledger/roleAccountTrail';
+import { advanceHeldOn, advanceMoves, formerAdvanceAccounts, loadAdvanceHolding, sameHolding } from './paymentRequest/advanceHolding';
 import {
   assertCashAccount,
   assertExpenseAccount,
@@ -34,23 +36,25 @@ import {
   eventOf,
   loadRequest,
   postJournalInTx,
-  resolveAdvanceAccountId,
   resolveReimburseAccountId,
   type PrEvent,
 } from './paymentRequestService';
 import { activeSettlementJournals, advanceCredited, recordRequestJournalInTx } from './paymentRequestJournals';
 import {
+  advanceMoveLines,
   buildSettlementJournals,
   checkCancelSettlementPosting,
   checkSettlementDecide,
   checkSettlementEditable,
   checkSettlementSubmittable,
   previewSettlementJournal,
-  type SettlementJournal,
+  toJournalLine,
   type SettlementPreview,
+  type SettlementPreviewJournal,
   type SettlementPreviewLine,
 } from './paymentRequestSettlementRules';
 import { STALE_STATUS_ERROR, checkReason, computeTotal, resolveSubmitStatus, type Actor, type Check } from './paymentRequestRules';
+import { REMAP_SOURCE_RULE } from './systemAccountRemap';
 
 type Tx = Prisma.TransactionClient;
 export type SettlementDraftInput = z.infer<typeof PaymentRequestSettlementDraftSchema>;
@@ -178,24 +182,6 @@ export async function returnSettlementInTx(tx: Tx, id: string, actor: Actor, rea
 
 // Finance: preview, post, cancel posting
 
-/**
- * The account holding the advance now: the one its payment debited, followed through later moves of
- * the role (the system mapping when the payment journal is unknown).
- */
-async function advanceAccountOf(tx: Tx, paymentJournalId: string | null): Promise<string | null> {
-  if (paymentJournalId) {
-    const item = await tx.journalItem.findFirst({
-      where: { journalEntryId: paymentJournalId, debit: { gt: 0 } },
-      orderBy: { debit: 'desc' },
-      select: { accountId: true, journalEntry: { select: { createdAt: true } } },
-    });
-    if (item) {
-      return accountHolding(await loadRoleTrail(tx, 'EMPLOYEE_ADVANCE'), { accountId: item.accountId, postedAt: item.journalEntry.createdAt });
-    }
-  }
-  return resolveAdvanceAccountId(tx);
-}
-
 type RequestRow = Awaited<ReturnType<typeof loadRequest>>;
 interface PostingChoices {
   lineAccounts?: LineAccounts;
@@ -209,7 +195,9 @@ async function journalInputOf(tx: Tx, pr: RequestRow, settlementDay: string, inp
     if (!rows.some((r) => r.id === la.id)) throw new BusinessError('Baris realisasi tidak ditemukan pada pengajuan ini.');
     if (la.expenseAccountId) await assertExpenseAccount(tx, la.expenseAccountId, 'Akun biaya');
   }
+  const holding = await loadAdvanceHolding(tx, pr.journalEntryId);
   return {
+    holding,
     lines: rows.map((r) => ({
       id: r.id,
       description: r.description,
@@ -218,7 +206,8 @@ async function journalInputOf(tx: Tx, pr: RequestRow, settlementDay: string, inp
       expenseDay: r.expenseDate ? businessDay(r.expenseDate) : null,
     })),
     advanceAmount: pr.totalAmount.toString(),
-    advanceAccountId: await advanceAccountOf(tx, pr.journalEntryId),
+    advanceAccountId: holding && advanceHeldOn(holding),
+    formerAdvanceAccountIds: holding ? formerAdvanceAccounts(holding) : [],
     reimburseAccountId: await resolveReimburseAccountId(tx),
     cashAccountId: input.cashAccountId ?? null,
     narration: `Pertanggungjawaban ${pr.number}: ${pr.purpose}`.slice(0, 250),
@@ -227,14 +216,69 @@ async function journalInputOf(tx: Tx, pr: RequestRow, settlementDay: string, inp
   };
 }
 
+type JournalInput = Awaited<ReturnType<typeof journalInputOf>>;
+
 const SETTLEMENT_BEFORE_PAYMENT = 'Tanggal pertanggungjawaban tidak boleh sebelum tanggal pembayaran uang muka.';
+
+/**
+ * The settlement date is stored even when no journal falls on it (everything spent in earlier months,
+ * nothing left over), so postingDayFor alone does not refuse a day still to come.
+ */
+function futureDateProblem(settlementDay: string, now: Date): string | null {
+  const today = businessToday(now);
+  return settlementDay > today ? `Tanggal pertanggungjawaban ${settlementDay} tidak boleh sesudah hari ini (${today}).` : null;
+}
+
+interface PlacedDay {
+  /** Null while the journal cannot be posted; `problem` says why. */
+  posting: PostingDay | null;
+  problem: string | null;
+}
+
+interface PlacedJournal extends PlacedDay {
+  kind: 'SETTLEMENT' | 'ADVANCE_MOVE';
+  originDay: string;
+  lines: SettlementPreviewLine[];
+  /** Taken off the advance. */
+  advance: Decimal;
+}
+
+const placedOn = (j: PlacedJournal): string => j.posting?.day ?? j.originDay;
+
+/** Dates the journals, credits the advance on the account holding it that day, and adds the advance moves; oldest first. */
+async function placeJournals(
+  journals: readonly SettlementPreviewJournal[],
+  input: JournalInput,
+  dayOf: (originDay: string) => Promise<PlacedDay>,
+): Promise<PlacedJournal[]> {
+  const { holding, advanceAccountId } = input;
+  const settled: PlacedJournal[] = [];
+  for (const j of journals) {
+    const placed = await dayOf(j.originDay);
+    const heldBy = holding && advanceHeldOn(holding, placed.posting?.day ?? j.originDay);
+    settled.push({
+      ...placed,
+      kind: 'SETTLEMENT',
+      originDay: j.originDay,
+      lines: j.lines.map((l) => (l.accountId !== null && l.accountId === advanceAccountId ? { ...l, accountId: heldBy } : l)),
+      advance: advanceCredited(j.lines.map(toJournalLine), advanceAccountId),
+    });
+  }
+  const moves: PlacedJournal[] = [];
+  for (const m of holding ? advanceMoves(holding, settled.map((j) => ({ day: placedOn(j), amount: j.advance }))) : []) {
+    moves.push({
+      ...(await dayOf(m.day)), kind: 'ADVANCE_MOVE', originDay: m.day, lines: advanceMoveLines(m, input.narration), advance: new Decimal(0),
+    });
+  }
+  return [...settled, ...moves].sort((a, b) => placedOn(a).localeCompare(placedOn(b)));
+}
 
 type LabelledLine = SettlementPreviewLine & { accountLabel: string | null };
 
 export interface SettlementPreviewResult extends Omit<SettlementPreview, 'lines' | 'journals'> {
   settlementDay: string;
   lines: LabelledLine[];
-  /** `day` is the journal's own date; null when it cannot be posted yet (see problems). */
+  /** Advance moves included. `day` is the journal's own date; null when it cannot be posted yet (see problems). */
   journals: Array<{ originDay: string; day: string | null; moved: boolean; crossesOpenYear: boolean; lines: LabelledLine[] }>;
 }
 
@@ -248,7 +292,7 @@ function movedWarning(p: PostingDay): string[] {
 }
 
 /** Posting day of a preview journal; what blocks it becomes a problem instead of an error. */
-async function previewDay(tx: Tx, originDay: string, now: Date): Promise<{ posting: PostingDay | null; problem: string | null }> {
+async function previewDay(tx: Tx, originDay: string, now: Date): Promise<PlacedDay> {
   try {
     return { posting: await postingDayFor(tx, originDay, { now }), problem: null };
   } catch (error) {
@@ -268,58 +312,56 @@ export async function previewSettlementInTx(
   const settlementDay = input.settlementDate ?? businessToday(now);
   const journalInput = await journalInputOf(tx, await loadRequest(tx, id), settlementDay, input);
   const preview = previewSettlementJournal(journalInput);
-  const days: Array<Awaited<ReturnType<typeof previewDay>>> = [];
-  for (const j of preview.journals) days.push(await previewDay(tx, j.originDay, now));
+  const placed = await placeJournals(preview.journals, journalInput, (originDay) => previewDay(tx, originDay, now));
 
-  const ids = [...new Set([...preview.lines, ...preview.journals.flatMap((j) => j.lines)].map((l) => l.accountId).filter((a): a is string => !!a))];
+  const ids = [...new Set([...preview.lines, ...placed.flatMap((j) => j.lines)].map((l) => l.accountId).filter((a): a is string => !!a))];
   const accounts = await tx.account.findMany({ where: { id: { in: ids } }, select: { id: true, accountNumber: true, name: true } });
   const labels = new Map(accounts.map((a) => [a.id, `${a.accountNumber} · ${a.name}`]));
   const labelled = (l: SettlementPreviewLine): LabelledLine => ({ ...l, accountLabel: l.accountId ? labels.get(l.accountId) ?? null : null });
 
+  const future = futureDateProblem(settlementDay, now);
   const problems = [
     ...preview.problems,
     ...(settlementDay < journalInput.paymentDay ? [SETTLEMENT_BEFORE_PAYMENT] : []),
-    ...days.flatMap((d) => d.problem ?? []),
+    ...(future ? [future] : []),
+    // The settlement day's own journal would only repeat that the day is still to come.
+    ...placed.flatMap((j) => (future && j.originDay === settlementDay ? [] : j.problem ?? [])),
   ];
   return {
     ...preview,
     settlementDay,
     lines: preview.lines.map(labelled),
-    journals: preview.journals.map((j, i) => {
-      const posting = days[i]?.posting ?? null;
-      return {
-        originDay: j.originDay,
-        day: posting?.day ?? null,
-        moved: posting?.moved ?? false,
-        crossesOpenYear: posting?.crossesOpenYear ?? false,
-        lines: j.lines.map(labelled),
-      };
-    }),
+    journals: placed.map((j) => ({
+      originDay: j.originDay,
+      day: j.posting?.day ?? null,
+      moved: j.posting?.moved ?? false,
+      crossesOpenYear: j.posting?.crossesOpenYear ?? false,
+      lines: j.lines.map(labelled),
+    })),
     problems: [...new Set(problems)],
-    warnings: [...preview.warnings, ...days.flatMap((d) => (d.posting ? movedWarning(d.posting) : []))],
+    warnings: [...preview.warnings, ...placed.flatMap((j) => (j.posting ? movedWarning(j.posting) : []))],
   };
 }
 
 /** The day, fiscal year and number of every journal, taken before any account is locked (plan step 10 §2.2). */
-async function scheduleJournals(tx: Tx, journals: readonly SettlementJournal[], now: Date) {
-  const postings: PostingDay[] = [];
-  for (const j of journals) postings.push(await postingDayFor(tx, j.originDay, { now }));
+async function scheduleJournals(tx: Tx, journals: readonly SettlementPreviewJournal[], input: JournalInput, now: Date) {
+  const placed = await placeJournals(journals, input, async (originDay) => ({ posting: await postingDayFor(tx, originDay, { now }), problem: null }));
   const years = new Map<string, string>();
-  for (const day of [...new Set(postings.map((p) => p.day))].sort()) years.set(day, (await getOpenFiscalYear(tx, utcDay(day))).id);
-  const numbers = await reserveDocumentNumbers(tx, postings.map((p) => ({ prefix: 'JV' as const, date: utcDay(p.day), count: 1 })));
-  return journals.map((j, i) => {
-    const posting = postings[i] as PostingDay;
-    return { ...j, posting, fiscalYearId: years.get(posting.day) as string, entryNumber: numbers[i]?.[0] };
-  });
+  for (const day of [...new Set(placed.map(placedOn))].sort()) years.set(day, (await getOpenFiscalYear(tx, utcDay(day))).id);
+  const numbers = await reserveDocumentNumbers(tx, placed.map((j) => ({ prefix: 'JV' as const, date: utcDay(placedOn(j)), count: 1 })));
+  return placed.map((j, i) => ({
+    ...j, posting: j.posting as PostingDay, lines: j.lines.map(toJournalLine), fiscalYearId: years.get(placedOn(j)) as string, entryNumber: numbers[i]?.[0],
+  }));
 }
 
-type JournalInput = Awaited<ReturnType<typeof journalInputOf>>;
 type ScheduledJournal = Awaited<ReturnType<typeof scheduleJournals>>[number];
 
 /** Posts one journal and its payment_request_journals row. */
 async function postScheduledInTx(tx: Tx, j: ScheduledJournal, input: JournalInput, ctx: { requestId: string; actorId: string; now: Date }) {
   // The advance and the payable are set by the server; expense accounts keep PAYMENT_REQUEST_RULE.
+  // An account the advance has left may be inactive by now.
   const serverAccounts = [input.advanceAccountId, input.reimburseAccountId].filter((a): a is string => !!a);
+  const keyOf = j.kind === 'SETTLEMENT' ? sourceKeys.paymentRequestSettlement : sourceKeys.paymentRequestAdvanceMove;
   const journal = await postJournalInTx(tx, {
     date: utcDay(j.posting.day),
     narration: movedNarration(input.narration, j.posting),
@@ -327,26 +369,31 @@ async function postScheduledInTx(tx: Tx, j: ScheduledJournal, input: JournalInpu
     actorId: ctx.actorId,
     now: ctx.now,
     lines: j.lines,
-    lineRules: new Map(serverAccounts.map((a) => [a, DOCUMENT_RULE])),
+    lineRules: new Map([
+      ...input.formerAdvanceAccountIds.map((a) => [a, REMAP_SOURCE_RULE] as const),
+      ...serverAccounts.map((a) => [a, DOCUMENT_RULE] as const),
+    ]),
     entryNumber: j.entryNumber,
-    sourceKey: sourceKeys.paymentRequestSettlement(ctx.requestId, j.originDay),
+    sourceKey: keyOf(ctx.requestId, j.originDay),
   });
   await recordRequestJournalInTx(tx, {
     paymentRequestId: ctx.requestId,
     journalEntryId: journal.id,
     kind: 'SETTLEMENT',
     originDay: utcDay(j.originDay),
-    advanceAmount: advanceCredited(j.lines, input.advanceAccountId),
+    advanceAmount: j.advance,
   });
   return journal;
 }
 
 /** Checks the finance step and builds its journals; nothing is written. */
-async function prepareSettlement(tx: Tx, pr: RequestRow, actor: Actor, input: PostingChoices & { settlementDate: string }) {
+async function prepareSettlement(tx: Tx, pr: RequestRow, actor: Actor, input: PostingChoices & { settlementDate: string }, now: Date) {
   const decide = checkSettlementDecide(pr, actor);
   if (!decide.ok) throw new BusinessError(decide.error);
   if (decide.step !== 'FINANCE') throw new BusinessError('Pertanggungjawaban belum disetujui atasan.');
   if (Number.isNaN(utcDay(input.settlementDate).getTime())) throw new BusinessError('Tanggal pertanggungjawaban tidak valid.');
+  const future = futureDateProblem(input.settlementDate, now);
+  if (future) throw new BusinessError(future, PERIOD_LOCKED);
   const chosen = await journalInputOf(tx, pr, input.settlementDate, input);
   if (input.settlementDate < chosen.paymentDay) throw new BusinessError(SETTLEMENT_BEFORE_PAYMENT);
   const needsCash = !computeTotal(chosen.lines).eq(chosen.advanceAmount);
@@ -354,7 +401,7 @@ async function prepareSettlement(tx: Tx, pr: RequestRow, actor: Actor, input: Po
   if (journalInput.cashAccountId) await assertCashAccount(tx, journalInput.cashAccountId);
   const built = buildSettlementJournals(journalInput);
   if (!built.ok) throw new BusinessError(built.error);
-  return { journalInput, journals: built.journals, preview: built.preview };
+  return { journalInput, preview: built.preview };
 }
 
 export async function postSettlementInTx(
@@ -366,13 +413,13 @@ export async function postSettlementInTx(
 ) {
   const now = opts.now ?? new Date();
   const pr = await lockRequest(tx, id);
-  const { journalInput, journals: built, preview } = await prepareSettlement(tx, pr, actor, input);
-  const scheduled = await scheduleJournals(tx, built, now);
+  const { journalInput, preview } = await prepareSettlement(tx, pr, actor, input, now);
+  const scheduled = await scheduleJournals(tx, preview.journals, journalInput, now);
   // Before any row that references an account is written: its foreign key check takes a share lock
   // on the account, and two settlements holding one on the same account could not both lock it.
   await lockAccounts(tx, scheduled.flatMap((j) => j.lines.map((l) => l.accountId)));
   // A role move that committed before the lock took the advance to another account.
-  if ((await advanceAccountOf(tx, pr.journalEntryId)) !== journalInput.advanceAccountId) throw new BusinessError(STALE_STATUS_ERROR);
+  if (!sameHolding(await loadAdvanceHolding(tx, pr.journalEntryId), journalInput.holding)) throw new BusinessError(STALE_STATUS_ERROR);
 
   // Persist the accounts finance chose (also when they only changed in this step).
   for (const l of journalInput.lines) {
@@ -389,7 +436,8 @@ export async function postSettlementInTx(
   });
   const journals: Array<Awaited<ReturnType<typeof postScheduledInTx>>> = [];
   for (const j of scheduled) journals.push(await postScheduledInTx(tx, j, journalInput, { requestId: id, actorId: actor.id, now }));
-  const journal = journals[journals.length - 1] as (typeof journals)[number];
+  // The link kept for older readers: the last settlement, not an advance move.
+  const journal = journals[scheduled.map((j) => j.kind).lastIndexOf('SETTLEMENT')] as (typeof journals)[number];
   await tx.paymentRequest.update({ where: { id }, data: { settlementJournalId: journal.id } });
   await addHistory(tx, {
     requestId: id,

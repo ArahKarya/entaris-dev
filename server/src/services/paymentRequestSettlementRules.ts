@@ -20,6 +20,7 @@
  *   R = A              : no cash line
  */
 import Decimal from 'decimal.js';
+import type { AdvanceMove } from './paymentRequest/advanceHolding';
 import { planExpensePeriods, type LateExpense, type PeriodAmounts } from './paymentRequest/expensePeriods';
 import {
   SELF_APPROVAL_ERROR,
@@ -164,7 +165,10 @@ export interface SettlementPreviewJournal {
 }
 
 interface SettlementAccounts {
+  /** The account holding the advance now. */
   advanceAccountId: string | null;
+  /** Accounts the advance was moved away from since its payment. */
+  formerAdvanceAccountIds?: readonly string[];
   cashAccountId: string | null;
   /** EMPLOYEE_REIMBURSE_PAYABLE; null while the role is not mapped. */
   reimburseAccountId: string | null;
@@ -192,6 +196,16 @@ function settlementLines(p: PeriodAmounts, accounts: SettlementAccounts, narrati
   ].filter((l) => l.amount > 0);
 }
 
+/** Lines of an advance move: what a reclass took from the old account although a settlement journal dated before it had spent it. */
+export function advanceMoveLines(move: AdvanceMove, narration: string): SettlementPreviewLine[] {
+  const amount = move.amount.toNumber();
+  const description = `Koreksi pindah akun uang muka: ${narration}`.slice(0, 250);
+  return [
+    { side: 'DR', accountId: move.fromAccountId, amount, description },
+    { side: 'CR', accountId: move.toAccountId, amount, description },
+  ];
+}
+
 const lateWarning = (l: LateExpense): string =>
   `Belanja bulan ${l.month} dibebankan pada ${l.bookedDay}, terlambat ${l.months} bulan, karena akun sistem Hutang Reimburse Karyawan belum dipetakan.`;
 
@@ -217,6 +231,7 @@ function settlementProblems(input: SettlementJournalInput, realized: Decimal, mo
   const { advanceAccountId, cashAccountId, reimburseAccountId } = input;
   const usesCash = mode !== 'EXACT';
   const isExpense = (accountId: string | null) => accountId !== null && input.lines.some((l) => l.expenseAccountId === accountId);
+  const advanceAccounts = [advanceAccountId, ...(input.formerAdvanceAccountIds ?? [])];
   const checks: Array<[boolean, string]> = [
     [input.lines.length === 0 || !realized.gt(0), 'Total realisasi harus lebih dari 0.'],
     [!advanceAccountId, 'Akun sistem "Uang Muka Karyawan" belum dipetakan. Atur di Pengaturan → Akun Sistem.'],
@@ -225,8 +240,8 @@ function settlementProblems(input: SettlementJournalInput, realized: Decimal, mo
   ];
   const accountChecks: Array<[boolean, string]> = [
     [usesCash && isExpense(cashAccountId), 'Akun kas/bank tidak boleh sama dengan akun biaya.'],
-    [usesCash && cashAccountId !== null && cashAccountId === advanceAccountId, 'Akun kas/bank tidak boleh sama dengan akun Uang Muka Karyawan.'],
-    [isExpense(advanceAccountId), 'Akun biaya tidak boleh sama dengan akun Uang Muka Karyawan.'],
+    [usesCash && cashAccountId !== null && advanceAccounts.includes(cashAccountId), 'Akun kas/bank tidak boleh sama dengan akun Uang Muka Karyawan.'],
+    [advanceAccounts.some(isExpense), 'Akun biaya tidak boleh sama dengan akun Uang Muka Karyawan.'],
     [isExpense(reimburseAccountId), 'Akun biaya tidak boleh sama dengan akun Hutang Reimburse Karyawan.'],
   ];
   const failed = (list: Array<[boolean, string]>) => list.filter(([bad]) => bad).map(([, message]) => message);
@@ -282,7 +297,7 @@ export interface SettlementJournal {
   lines: JournalLine[];
 }
 
-const toJournalLine = (l: SettlementPreviewLine): JournalLine => ({
+export const toJournalLine = (l: SettlementPreviewLine): JournalLine => ({
   accountId: l.accountId as string,
   debit: l.side === 'DR' ? l.amount : 0,
   credit: l.side === 'CR' ? l.amount : 0,

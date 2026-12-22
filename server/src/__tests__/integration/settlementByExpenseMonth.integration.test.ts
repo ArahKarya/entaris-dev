@@ -7,7 +7,8 @@
  * the end of both years:
  * - spent after the payment, before it (with and without the payable role), more than the advance;
  * - December locked or closed: 1 January, with the origin day in the narration and the sourceKey;
- * - the advance role moved to another account between payment and settlement;
+ * - the advance role moved to another account, once or twice, between payment and settlement;
+ * - a settlement date after today is refused, also when no journal falls on it;
  * - cancel posting voids every journal or none, also a settlement of a release with one journal;
  * - a settlement date that is not on the calendar is refused by both routes;
  * - two settlements over two months in parallel (committed, removed again).
@@ -258,23 +259,86 @@ d('settlement of a locked or closed December', () => {
 });
 
 d('settlement after the advance role moved', () => {
-  it('credits the account the balance was moved to: the old and the new account end at 0', async () => {
+  /** Moves the advance role and its balance to a new leaf on `day`. */
+  async function moveRole(tx: Tx, w: RegisterWorld, label: string, day: string) {
+    const account = await leaf(tx, label, 'ASSET', 'CURRENT_ASSET', 'OPERATING');
+    vi.setSystemTime(at(day));
+    const remap = await callRoute(systemAccountsRouter, 'put', '/', {
+      body: { mappings: [{ role: 'EMPLOYEE_ADVANCE', accountId: account.id }], transferBalance: true, reason: 'Pindah akun kasbon' }, userId: w.userId, role: 'Admin',
+    });
+    expect(remap.status, JSON.stringify(remap.body)).toBe(200);
+    return account;
+  }
+  const balances = async (tx: Tx, accounts: ReadonlyArray<{ id: string }>, day: string) => {
+    const out: number[] = [];
+    for (const a of accounts) out.push(await gl(tx, a.id, day));
+    return out;
+  };
+
+  it('credits the account of each day and corrects the reclass: both accounts are right on every date, also once the old one is inactive', async () => {
     await inWorld(async (tx, w) => {
       const s = await pendingSettlement(tx, w, `${Y}-12-20`, [[`${Y}-12-22`, 3], [`${NEXT}-01-08`, 1]]);
-      const moved = await leaf(tx, 'KASBON-BARU', 'ASSET', 'CURRENT_ASSET', 'OPERATING');
-      vi.setSystemTime(at(`${NEXT}-01-05`));
-      const remap = await callRoute(systemAccountsRouter, 'put', '/', {
-        body: { mappings: [{ role: 'EMPLOYEE_ADVANCE', accountId: moved.id }], transferBalance: true, reason: 'Pindah akun kasbon' }, userId: w.userId, role: 'Admin',
-      });
-      expect(remap.status, JSON.stringify(remap.body)).toBe(200);
-      expect(await gl(tx, moved.id, JAN10)).toBe(5);
+      const old = w.registers.employeeAdvance;
+      const accounts = [old, await moveRole(tx, w, 'KASBON-BARU', `${NEXT}-01-05`)];
+      await tx.account.update({ where: { id: old.id }, data: { isActive: false } });
+      const paid = async () => {
+        expect(await balances(tx, accounts, `${Y}-12-31`)).toEqual([5, 0]);
+        expect(await balances(tx, accounts, JAN10)).toEqual([0, 5]);
+      };
+      await paid();
 
-      const { journals } = await post(tx, w, s);
-      const credited = await tx.journalItem.findMany({ where: { journalEntryId: { in: journals.map((j) => j.id) }, credit: { gt: 0 } }, select: { accountId: true } });
-      expect(new Set(credited.map((c) => c.accountId))).toEqual(new Set([moved.id]));
-      expect((await rowsOf(tx, s.id)).map((r) => r.advance)).toEqual([3, 2]);
-      expect(await gl(tx, moved.id, `${NEXT}-12-31`)).toBe(0);
-      await expectSettled(tx, w, [JAN10]);
+      const expectPosted = async () => {
+        expect(await balances(tx, accounts, `${Y}-12-31`)).toEqual([2, 0]);
+        expect(await balances(tx, accounts, `${NEXT}-01-04`)).toEqual([2, 0]);
+        expect(await balances(tx, accounts, `${NEXT}-01-05`)).toEqual([0, 2]);
+        expect(await balances(tx, accounts, JAN10)).toEqual([0, 0]);
+        expect((await rowsOf(tx, s.id)).filter((r) => r.status === 'Submitted')).toMatchObject([
+          { origin: `${Y}-12-31`, advance: 3 }, { origin: `${NEXT}-01-05`, day: `${NEXT}-01-05`, advance: 0 }, { origin: JAN10, advance: 2 },
+        ]);
+        await expectSettled(tx, w, [`${Y}-12-31`, `${NEXT}-01-05`, JAN10]);
+      };
+      const preview = await previewSettlementInTx(tx, s.id, { settlementDate: JAN10, cashAccountId: w.accounts.cash.id }, { now: at(JAN10) });
+      expect(preview.problems).toEqual([]);
+      expect(preview.journals.map((j) => j.day)).toEqual([`${Y}-12-31`, `${NEXT}-01-05`, JAN10]);
+      expect(preview.journals[1]!.lines).toMatchObject([{ side: 'DR', accountId: old.id, amount: 3 * JT }, { side: 'CR', accountId: accounts[1]!.id, amount: 3 * JT }]);
+      const { journals, request } = await post(tx, w, s);
+      expect(journals[1]!.sourceKey).toBe(`PAYMENT_REQUEST_ADVANCE_MOVE:${s.id}:${NEXT}-01-05`);
+      expect(request.settlementJournalId).toBe(journals[2]!.id);
+      await expectPosted();
+
+      await cancelSettlementPostingInTx(tx, s.id, s.finance, 'Salah akun');
+      expect((await rowsOf(tx, s.id)).map((r) => r.status)).toEqual(['Cancelled', 'Cancelled', 'Cancelled']);
+      await paid();
+      await post(tx, w, s);
+      await expectPosted();
+    });
+  });
+
+  it('all spent before two moves: every account is 0 on 31 Dec and stays there, and the link names the settlement journal', async () => {
+    await inWorld(async (tx, w) => {
+      const s = await pendingSettlement(tx, w, `${Y}-12-20`, [[`${Y}-12-22`, 5]]);
+      const accounts = [w.registers.employeeAdvance, await moveRole(tx, w, 'KASBON-2', `${NEXT}-01-05`), await moveRole(tx, w, 'KASBON-3', `${NEXT}-01-07`)];
+      const { journals, request } = await post(tx, w, s);
+      expect(journals).toHaveLength(3);
+      expect(request.settlementJournalId).toBe(journals[0]!.id);
+      for (const day of [`${Y}-12-31`, `${NEXT}-01-05`, `${NEXT}-01-07`, `${NEXT}-12-31`]) expect(await balances(tx, accounts, day), day).toEqual([0, 0, 0]);
+      expect((await rowsOf(tx, s.id)).map((r) => r.advance)).toEqual([5, 0, 0]);
+      await expectSettled(tx, w, [`${Y}-12-31`, JAN10]);
+    });
+  });
+});
+
+d('settlement date after today', () => {
+  it('is refused although no journal would fall on it', async () => {
+    await inWorld(async (tx, w) => {
+      const s = await pendingSettlement(tx, w, `${Y}-12-20`, [[`${Y}-12-22`, 5]]);
+      for (const day of [`${NEXT}-12-10`, `${NEXT + 30}-01-10`]) {
+        const preview = await previewSettlementInTx(tx, s.id, { settlementDate: day }, { now: at(JAN10) });
+        expect(preview.problems).toEqual([`Tanggal pertanggungjawaban ${day} tidak boleh sesudah hari ini (${JAN10}).`]);
+        await expect(post(tx, w, s, day, JAN10)).rejects.toMatchObject({ code: 'PERIOD_LOCKED' });
+      }
+      expect(await rowsOf(tx, s.id)).toEqual([]);
+      expect(await tx.paymentRequest.findUniqueOrThrow({ where: { id: s.id } })).toMatchObject({ settlementStatus: 'PENDING_FINANCE', settlementDate: null });
     });
   });
 });

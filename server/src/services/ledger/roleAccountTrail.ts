@@ -62,6 +62,16 @@ export interface PostedOnAccount {
   postedAt: Date;
 }
 
+/** The reclasses that carried the balance of a document, oldest first: the path accountHolding walks. */
+export function reclassesFollowed(trail: RoleTrail, posted: PostedOnAccount): RoleTrailStep[] {
+  return trail.steps
+    .filter((s) => s.createdAt >= posted.postedAt)
+    .reduce<RoleTrailStep[]>((followed, s) => {
+      const held = followed[followed.length - 1]?.toAccountId ?? posted.accountId;
+      return s.fromAccountId === held ? [...followed, s] : followed;
+    }, []);
+}
+
 /**
  * The account holding the balance of a document posted to `accountId` at `postedAt`: follows every
  * reclass written after the document that leaves the account the balance is on at that point. With
