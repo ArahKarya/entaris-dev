@@ -8,8 +8,9 @@
  * - paid before the accrual: refused; role not mapped or a line without a date: expense on payment;
  * - director step, accounts complete at the Finance step and fixed afterwards;
  * - payment cancelled and paid again; request cancelled (doc.cancel, open period);
- * - the role moved to another account between approval and payment;
- * - two approvals and two payments in parallel on the same accounts (committed, removed again).
+ * - the role moved to another account between approval and payment, and what a void leaves behind then;
+ * - two approvals, two payments, and an account change during an approval in parallel on the same
+ *   accounts (committed, removed again).
  */
 import { describe, it, expect, beforeAll, afterAll, vi } from 'vitest';
 import { PrismaClient } from '@prisma/client';
@@ -367,6 +368,18 @@ d('the payable role moved between approval and payment', () => {
     return account;
   }
 
+  /** Rows of the check in millions, credit positive. */
+  const diffsOn = async (tx: Tx, asOf: string) => new Set((await findReimbursePayableDiffs(tx, { asOf }))
+    .map((r) => ({ id: r.accountId, gl: Number(r.gl) / JT, register: Number(r.register) / JT, note: r.note })));
+
+  async function sweepRole(tx: Tx, w: RegisterWorld, day: string) {
+    vi.setSystemTime(at(day));
+    const sweep = await callRoute(systemAccountsRouter, 'post', '/:role/sweep', {
+      params: { role: 'EMPLOYEE_REIMBURSE_PAYABLE' }, body: { reason: 'Sapu sisa pindah akun' }, userId: w.userId, role: 'Admin',
+    });
+    expect(sweep.status, JSON.stringify(sweep.body)).toBe(200);
+  }
+
   it('debits the account holding the payable now, and not before the day of the move', async () => {
     await inWorld(async (tx, w) => {
       const r = await pendingReimbursement(tx, w, [[`${Y}-09-25`, 3]]);
@@ -391,18 +404,47 @@ d('the payable role moved between approval and payment', () => {
       const former = w.registers.reimbursePayable;
       const moved = await moveRole(tx, w, `${Y}-10-06`);
       await cancelPaymentRequestPaymentInTx(tx, paid.id, paid.finance, 'Salah rekening');
-      const diffs = async () => (await findReimbursePayableDiffs(tx, { asOf: `${Y}-10-06` }))
-        .map((r) => ({ id: r.accountId, gl: Number(r.gl) / JT, register: Number(r.register) / JT, note: r.note }));
-      expect(new Set(await diffs())).toEqual(new Set([
-        { id: former.id, gl: 1, register: 0, note: 'remapResidue' }, { id: moved.id, gl: 2, register: 3, note: undefined },
+      expect(await diffsOn(tx, `${Y}-10-06`)).toEqual(new Set([
+        { id: former.id, gl: 1, register: 0, note: 'remapResidue' }, { id: moved.id, gl: 2, register: 3, note: 'remapResidue' },
       ]));
-      const sweep = await callRoute(systemAccountsRouter, 'post', '/:role/sweep', {
-        params: { role: 'EMPLOYEE_REIMBURSE_PAYABLE' }, body: { reason: 'Sapu sisa pindah akun' }, userId: w.userId, role: 'Admin',
-      });
-      expect(sweep.status, JSON.stringify(sweep.body)).toBe(200);
-      expect(await diffs()).toEqual([]);
+      await sweepRole(tx, w, `${Y}-10-06`);
+      expect(await diffsOn(tx, `${Y}-10-06`)).toEqual(new Set());
       for (const r of [paid, open]) await pay(tx, w, r, `${Y}-10-06`);
       expect([await gl(tx, former.id, `${Y}-10-06`), await gl(tx, moved.id, `${Y}-10-06`)]).toEqual([0, 0]);
+    });
+  });
+
+  it('a request cancelled after the move owes nothing; both accounts carry the note until the day of the sweep', async () => {
+    await inWorld(async (tx, w) => {
+      const r = await pendingReimbursement(tx, w, [[`${Y}-09-25`, 3]]);
+      await approve(tx, r, `${Y}-10-02`);
+      const former = w.registers.reimbursePayable;
+      const moved = await moveRole(tx, w, `${Y}-10-06`);
+      await cancelPaymentRequestInTx(tx, r.id, r.finance, 'Nota ganda', { mayVoid: true });
+      const left = new Set([
+        { id: former.id, gl: -3, register: 0, note: 'remapResidue' }, { id: moved.id, gl: 3, register: 0, note: 'remapResidue' },
+      ]);
+      expect(await diffsOn(tx, `${Y}-10-07`)).toEqual(left);
+      expect(await diffsOn(tx, `${Y}-10-05`)).toEqual(new Set());
+      await sweepRole(tx, w, `${Y}-10-08`);
+      expect(await diffsOn(tx, `${Y}-10-08`)).toEqual(new Set());
+      expect(await diffsOn(tx, `${Y}-10-07`)).toEqual(left);
+    });
+  });
+
+  it('paid again before the sweep: no request is open, and both accounts still carry the note', async () => {
+    await inWorld(async (tx, w) => {
+      const [paid, open] = [await pendingReimbursement(tx, w, [[`${Y}-09-25`, 3]]), await pendingReimbursement(tx, w, [[`${Y}-09-25`, 1]])];
+      for (const r of [paid, open]) await approve(tx, r, `${Y}-10-02`);
+      await pay(tx, w, paid, `${Y}-10-05`);
+      const former = w.registers.reimbursePayable;
+      const moved = await moveRole(tx, w, `${Y}-10-06`);
+      await cancelPaymentRequestPaymentInTx(tx, paid.id, paid.finance, 'Salah rekening');
+      for (const r of [paid, open]) await pay(tx, w, r, `${Y}-10-08`);
+      expect(await diffsOn(tx, `${Y}-10-08`)).toEqual(new Set([
+        { id: former.id, gl: 3, register: 0, note: 'remapResidue' }, { id: moved.id, gl: -3, register: 0, note: 'remapResidue' },
+      ]));
+      await sweepRole(tx, w, `${Y}-10-08`);
     });
   });
 });
@@ -427,6 +469,7 @@ d('findReimbursePayableDiffs', () => {
       });
       const [row] = await findReimbursePayableDiffs(tx, { asOf: `${NEXT}-01-11` });
       expect(row).toMatchObject({ accountId: w.registers.reimbursePayable.id });
+      expect(row!.note).toBeUndefined();
       expect([row!.gl, row!.register, row!.difference].map((v) => Number(v) / JT)).toEqual([2, 0, 2]);
       await voidJournalByIdInTx(tx, journal.id);
     });
@@ -434,7 +477,7 @@ d('findReimbursePayableDiffs', () => {
 });
 
 d('two reimbursements on the same accounts in parallel', () => {
-  it('are approved and paid without a deadlock and share no number', async () => {
+  it('are approved and paid without a deadlock and share no number; an account change waits for the approval', async () => {
     const tag = Math.random().toString(36).slice(2, 8).toUpperCase();
     const admin = await prisma.user.findFirstOrThrow({ where: { role: 'Admin', isActive: true } });
     const finance: Actor = { id: admin.id, role: admin.role, isSuperAdmin: false, isFinance: true };
@@ -442,7 +485,7 @@ d('two reimbursements on the same accounts in parallel', () => {
     const requester = await prisma.user.create({ data: { username: `it-ra-${tag}`, fullName: 'IT-RA', email: `it-ra-${tag}@test.invalid`, passwordHash: '-', role: 'Viewer' } });
     const account = (label: string, rootType: 'ASSET' | 'EXPENSE' | 'LIABILITY') =>
       prisma.account.create({ data: { name: `IT-RA ${label}`, accountNumber: `IT-RA-${label}-${tag}`, accountType: rootType, rootType } });
-    const [cash, expense, payable] = [await account('KAS', 'ASSET'), await account('BEBAN', 'EXPENSE'), await account('HUTANG', 'LIABILITY')];
+    const [cash, expense, other, payable] = [await account('KAS', 'ASSET'), await account('BEBAN', 'EXPENSE'), await account('BEBAN2', 'EXPENSE'), await account('HUTANG', 'LIABILITY')];
     const mapped = await prisma.systemAccountMapping.findFirst({ where: { role: 'EMPLOYEE_REIMBURSE_PAYABLE' } });
     await prisma.systemAccountMapping.create({ data: { role: 'CASH', accountId: cash.id, sortOrder: 900 } });
     // A database that maps the role already keeps its own account; the reservations below are the same.
@@ -452,27 +495,27 @@ d('two reimbursements on the same accounts in parallel', () => {
     const ids: string[] = [];
     const runs: Array<Promise<unknown>> = [];
 
-    /** Runs `work` for both requests at once: a third transaction holds the number series until both wait for it. */
-    const together = async <T>(day: string, work: (tx: Tx, id: string) => Promise<T>): Promise<T[]> => {
+    /** Runs the transactions at once: another one holds the number series until each waits for a lock, in the order given. */
+    const together = async <T>(day: string, works: ReadonlyArray<(tx: Tx) => Promise<T>>): Promise<Array<Promise<T>>> => {
       const pids: number[] = [];
       const started: Array<Promise<T>> = [];
       await prisma.$transaction(async (holder) => {
         await generateDocumentNumber(holder, 'JV', utc(day), year.id);
-        for (const [index, id] of ids.entries()) {
+        for (const [index, work] of works.entries()) {
           started.push(prisma.$transaction(async (tx) => {
             pids[index] = (await tx.$queryRaw<{ pid: number }[]>`SELECT pg_backend_pid() AS pid`)[0]!.pid;
-            return work(tx, id);
+            return work(tx);
           }, { timeout: 60_000, maxWait: 20_000 }));
           runs.push(started[index]!);
           for (let i = 0; ; i += 1) {
             const [row] = pids[index] === undefined ? [] : await prisma.$queryRaw<{ blocked: boolean }[]>`SELECT cardinality(pg_blocking_pids(${pids[index]}::int)) > 0 AS blocked`;
             if (row?.blocked) break;
-            if (i > 200) throw new Error(`request ${index} never waited`);
+            if (i > 200) throw new Error(`transaction ${index} never waited`);
             await new Promise((r) => setTimeout(r, 50));
           }
         }
       }, { timeout: 60_000 });
-      return Promise.all(started);
+      return started;
     };
 
     try {
@@ -484,16 +527,30 @@ d('two reimbursements on the same accounts in parallel', () => {
         }, include: { lines: true } });
         ids.push(pr.id);
       }
-      await together(`${Y}-09-30`, async (tx, id) => {
+      await Promise.all(await together(`${Y}-09-30`, ids.map((id) => async (tx: Tx) => {
         const [line] = await tx.paymentRequestLine.findMany({ where: { paymentRequestId: id } });
         return approvePaymentRequestInTx(tx, id, finance, { lineAccounts: [{ id: line!.id, expenseAccountId: expense.id }] }, { now: at(`${Y}-10-02`) });
-      });
-      const paid = await together(`${Y}-10-05`, (tx, id) => payPaymentRequestInTx(tx, id, finance, { cashAccountId: cash.id, paymentDate: `${Y}-10-05` }));
+      })));
+      const paid = await Promise.all(await together(`${Y}-10-05`, ids.map((id) => (tx: Tx) => payPaymentRequestInTx(tx, id, finance, { cashAccountId: cash.id, paymentDate: `${Y}-10-05` }))));
       expect(new Set(paid.map((p) => p.journal.entryNumber)).size).toBe(2);
       const held = await prisma.$transaction((tx) => accountBalancesAsOf(tx, `${Y}-12-31`, { accountIds: [cash.id, expense.id, payable.id] }));
       expect(Number(held.get(expense.id)?.balance)).toBe(2 * JT);
       expect(Number(held.get(cash.id)?.balance)).toBe(-2 * JT);
       expect(Number(held.get(payable.id)?.balance ?? 0)).toBe(0);
+
+      // The director approves two lines on two accounts while Finance puts the first line on the second account.
+      const pr = await prisma.paymentRequest.create({ data: {
+        number: `PP-ITRA-${tag}-D`, requesterId: requester.id, typeId: type.id, payeeName: 'IT-RA', purpose: 'Uji ganti akun', totalAmount: 2 * JT,
+        status: 'PENDING_DIRECTOR', directorRole: admin.role,
+        lines: { create: [expense, other].map((a, i) => ({ lineNo: i + 1, description: `Nota ${i + 1}`, amount: JT, expenseDate: utc(`${Y}-09-25`), expenseAccountId: a.id })) },
+      }, include: { lines: { orderBy: { lineNo: 'asc' } } } });
+      ids.push(pr.id);
+      const [approval, change] = await Promise.allSettled(await together<unknown>(`${Y}-09-30`, [
+        (tx) => approvePaymentRequestInTx(tx, pr.id, finance, {}, { now: at(`${Y}-10-02`) }),
+        (tx) => verifyPaymentRequestAccountsInTx(tx, pr.id, finance, [{ id: pr.lines[0]!.id, expenseAccountId: other.id }], { now: at(`${Y}-10-02`) }),
+      ]));
+      expect(approval).toMatchObject({ status: 'fulfilled' });
+      expect(change).toMatchObject({ status: 'rejected', reason: { code: 'PR_ACCRUED' } });
     } finally {
       await Promise.allSettled(runs);
       const fiscalYearId = year.id;

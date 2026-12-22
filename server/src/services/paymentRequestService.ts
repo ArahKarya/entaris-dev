@@ -425,15 +425,17 @@ export async function verifyPaymentRequestAccountsInTx(
   id: string,
   actor: Actor,
   lineAccounts: LineAccounts,
+  opts: { now?: Date } = {},
 ) {
-  const pr = await loadRequest(tx, id);
+  // Before the line accounts are written: an approval or payment locks the request, then the accounts.
+  const pr = await lockRequest(tx, id);
   assertOk(checkFinanceVerify(pr, actor));
   if ((await activeAccrualJournals(tx, id)).length > 0) {
     throw new BusinessError('Akun biaya tidak bisa diganti: beban pengajuan ini sudah dibukukan saat disetujui. Batalkan pengajuannya lalu ajukan ulang.', PR_ACCRUED);
   }
   await assertLineAccounts(tx, lineAccounts);
   // Past the Finance step the accounts of a reimbursement stay complete, the director's approval books them.
-  if (pr.status === 'PENDING_DIRECTOR') await prepareAccrualInTx(tx, pr, { lineAccounts, post: false, now: new Date() });
+  if (pr.status === 'PENDING_DIRECTOR') await prepareAccrualInTx(tx, pr, { lineAccounts, post: false, now: opts.now ?? new Date() });
   await writeLineAccounts(tx, id, lineAccounts);
   await claimStatus(tx, id, [pr.status], { updatedAt: new Date() });
   await addHistory(tx, { requestId: id, action: 'VERIFY', actorId: actor.id, fromStatus: pr.status, toStatus: pr.status, note: 'Akun biaya diperbarui' });
