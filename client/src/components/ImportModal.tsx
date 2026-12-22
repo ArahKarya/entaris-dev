@@ -42,6 +42,8 @@ interface ImportResult {
   success: number;
   failed: number;
   errors: ImportError[];
+  /** Posted, but something is left to do (journals on a fixed asset register account). */
+  warnings?: string[];
   alreadyImported?: Array<{ narration: string; date: string }>;
 }
 
@@ -221,7 +223,10 @@ const ImportModal = ({ isOpen, onClose, importType }: Props) => {
       setResult(data);
       setStep('result');
       config.queryKeys.forEach((key) => queryClient.invalidateQueries({ queryKey: [key] }));
-      if (data.success > 0) toast.success(t('importModal.imported', { count: data.success }));
+      if (data.success > 0) {
+        toast.success(t('importModal.imported', { count: data.success }));
+        for (const w of data.warnings ?? []) toast.warning(w);
+      }
     },
     onError: (err: any) => {
       toast.error(err.response?.data?.error || t('importModal.importFailed'));

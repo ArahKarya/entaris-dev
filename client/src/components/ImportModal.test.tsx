@@ -6,8 +6,9 @@ import i18n from '@/i18n';
 const { post } = vi.hoisted(() => ({ post: vi.fn() }));
 vi.mock('@/lib/api', () => ({ default: { get: vi.fn(), post } }));
 vi.mock('../lib/api', () => ({ default: { get: vi.fn(), post } }));
-vi.mock('sonner', () => ({ toast: { success: vi.fn(), error: vi.fn() } }));
+vi.mock('sonner', () => ({ toast: { success: vi.fn(), error: vi.fn(), warning: vi.fn() } }));
 
+import { toast } from 'sonner';
 import ImportModal from './ImportModal';
 
 const row = (opening: Record<string, unknown>, accountNumber = '1.1.1') => ({
@@ -15,7 +16,7 @@ const row = (opening: Record<string, unknown>, accountNumber = '1.1.1') => ({
   openingBalance: '700000', opening: { allowed: true, reason: null, cutoverDate: '2026-01-01', runningBalance: false, ...opening },
 });
 
-function renderModal(importType: 'coa' | 'parties' = 'coa') {
+function renderModal(importType: 'coa' | 'parties' | 'journals' = 'coa') {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false }, mutations: { retry: false } } });
   render(<QueryClientProvider client={client}><ImportModal isOpen onClose={() => undefined} importType={importType} /></QueryClientProvider>);
 }
@@ -74,6 +75,19 @@ describe('ImportModal COA opening balance preview', () => {
     fireEvent.click(screen.getByRole('button', { name: /Import 1 Data/ }));
     await waitFor(() => expect(post).toHaveBeenCalledTimes(2));
     expect(sentConfirm()).toEqual([]);
+  });
+});
+
+describe('ImportModal journals', () => {
+  it('shows the warnings of the posted journals', async () => {
+    const warning = 'Akun 1.7.3 Akumulasi Penyusutan Mesin harus sama dengan register Aset Tetap';
+    post.mockResolvedValueOnce({ data: { data: [{ date: '2026-10-01', narration: 'Koreksi', items: [] }], errors: [], total: 1, warnings: [warning] } });
+    post.mockResolvedValueOnce({ data: { success: 1, failed: 0, errors: [], warnings: [warning] } });
+    renderModal('journals');
+    await choose();
+    fireEvent.click(await screen.findByRole('button', { name: /Import 1 Data/ }));
+    await waitFor(() => expect(toast.warning).toHaveBeenCalledWith(warning));
+    expect(toast.warning).toHaveBeenCalledTimes(1);
   });
 });
 
