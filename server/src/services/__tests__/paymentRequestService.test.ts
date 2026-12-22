@@ -1,6 +1,9 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
-vi.mock('../../utils/documentNumber', () => ({ generateDocumentNumber: vi.fn(async (_tx, prefix: string) => `${prefix}-202610-0001`) }));
+vi.mock('../../utils/documentNumber', () => ({
+  generateDocumentNumber: vi.fn(async (_tx, prefix: string) => `${prefix}-202610-0001`),
+  reserveDocumentNumbers: vi.fn(async (_tx, requests: unknown[]) => requests.map((_r, i) => [`JV-202610-000${i + 1}`])),
+}));
 // postJournalInTx wraps the one posting function; this fake hands its lines to journalEntry.create
 // so the tests read the posted items there. postJournal itself is covered by its own tests.
 vi.mock('../ledger/postJournal', () => ({
@@ -283,7 +286,7 @@ describe('cancelPaymentRequestPaymentInTx', () => {
   it('voids the journal and returns to APPROVED', async () => {
     const tx = makeTx(makeRequest({ status: 'PAID', journalEntryId: 'je-1' }));
     await cancelPaymentRequestPaymentInTx(asTx(tx), 'pr-1', finance, 'Salah rekening');
-    expect(cancelJournalInTx).toHaveBeenCalledWith(tx, 'je-1');
+    expect(cancelJournalInTx).toHaveBeenCalledWith(tx, 'je-1', { cancelledById: 'u-fin', cancelReason: 'Salah rekening' });
     expect(tx.paymentRequest.updateMany.mock.calls[0][0].data.status).toBe('APPROVED');
   });
 

@@ -4,6 +4,7 @@ import {
   buildPaymentJournalLines,
   canViewRequest,
   checkCanDecide,
+  checkCancelAccrued,
   checkCancelPayment,
   checkEditable,
   checkFinanceVerify,
@@ -136,6 +137,12 @@ describe('cancel & pay guards', () => {
     }
     for (const s of ['PAID', 'REJECTED', 'CANCELLED']) expect(checkRequesterCancel(pr(s), REQ).ok).toBe(false);
     expect(checkRequesterCancel(pr('DRAFT'), SUP).ok).toBe(false);
+    // Booked on approval: the holder of doc.cancel, the requester or Finance, and only before payment.
+    expect(checkCancelAccrued(pr('APPROVED'), finance, true).ok).toBe(true);
+    expect(checkCancelAccrued(pr('APPROVED'), actor(REQ), true).ok).toBe(true);
+    expect(checkCancelAccrued(pr('APPROVED'), actor(REQ), false)).toMatchObject({ ok: false, error: expect.stringContaining('doc.cancel') });
+    expect(checkCancelAccrued(pr('APPROVED'), actor(SUP), true).ok).toBe(false);
+    expect(checkCancelAccrued(pr('PAID'), finance, true).ok).toBe(false);
   });
 
   it('only finance pays APPROVED requests; already PAID is rejected (idempotent)', () => {
@@ -184,6 +191,13 @@ describe('payment journal', () => {
         ['acc-cash', 0, 2_000_000],
       ]);
     }
+  });
+
+  it('a booked reimbursement debits its payable, whatever the lines carry', () => {
+    const base = { kind: 'REIMBURSEMENT', lines: [{ description: 'x', amount: 250, expenseAccountId: null }], advanceAccountId: null, narration: 'PP' };
+    const out = buildPaymentJournalLines({ ...base, cashAccountId: 'acc-cash', payableAccountId: 'acc-pay' });
+    expect(out.ok && out.lines.map((l) => [l.accountId, l.debit, l.credit])).toEqual([['acc-pay', 250, 0], ['acc-cash', 0, 250]]);
+    expect(buildPaymentJournalLines({ ...base, cashAccountId: 'acc-pay', payableAccountId: 'acc-pay' }).ok).toBe(false);
   });
 
   it('refuses missing expense accounts, unmapped advance account, cash = expense', () => {

@@ -95,6 +95,9 @@ export const sourceKeys = {
   /** One journal of an advance settlement (E8-R9, PR-10.P1b), by the business day it belongs to, also when a closed period moved it. */
   paymentRequestSettlement: (requestId: string, originDay: Date | string): string =>
     `PAYMENT_REQUEST_SETTLEMENT:${keyPart(requestId)}:${dayPart(originDay)}`,
+  /** One journal of a reimbursement accrued on approval (E8-R9, PR-10.P2), by the business day it belongs to. */
+  paymentRequestAccrual: (requestId: string, originDay: Date | string): string =>
+    `PAYMENT_REQUEST_ACCRUAL:${keyPart(requestId)}:${dayPart(originDay)}`,
   /**
    * Correction of an advance reclass for settlement journals dated before it, by the day of the
    * reclass (services/paymentRequest/advanceHolding.ts). Not a REMAP key: the role trail must not follow it.

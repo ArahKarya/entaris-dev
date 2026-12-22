@@ -10,6 +10,7 @@
  *          (no active supervisor → straight to PENDING_FINANCE)
  *   Any approval step can REJECT (final) or RETURN (→ REVISION, requester edits & resubmits).
  *   Requester can cancel anything before PAID. Finance can cancel a payment (PAID → APPROVED).
+ *   A reimbursement booked on approval (paymentRequest/reimbursementAccrual.ts) is cancelled with doc.cancel.
  *   Nobody — not even a super admin — decides on their own request.
  */
 import Decimal from 'decimal.js';
@@ -197,6 +198,18 @@ export function checkRequesterCancel(pr: Pick<PrRef, 'status' | 'requesterId'>, 
   return ok;
 }
 
+/**
+ * Cancelling a reimbursement whose expense is already booked voids its accrual journals, so it needs
+ * doc.cancel. Finance holds that right, not the requester, and may therefore cancel for the requester.
+ */
+export function checkCancelAccrued(pr: Pick<PrRef, 'status' | 'requesterId'>, actor: Actor, mayVoid: boolean): Check {
+  if (pr.requesterId !== actor.id && !actor.isFinance) return fail('Hanya pengaju atau Keuangan yang dapat membatalkan pengajuan ini.');
+  if (!mayVoid) {
+    return fail('Beban pengajuan ini sudah dibukukan sebagai hutang reimburse. Minta Keuangan yang punya hak batal dokumen (doc.cancel) untuk membatalkannya.');
+  }
+  return pr.status === 'APPROVED' ? ok : fail('Pengajuan yang sudah dibayar, ditolak, atau dibatalkan tidak bisa dibatalkan.');
+}
+
 export function checkFinanceVerify(pr: Pick<PrRef, 'status' | 'requesterId'>, actor: Actor): Check {
   if (!actor.isFinance) return fail('Hanya Keuangan yang dapat mengatur akun biaya.');
   if (actor.id === pr.requesterId) return fail(SELF_APPROVAL_ERROR);
@@ -245,12 +258,15 @@ export interface JournalLine {
  * Balanced payment journal:
  *   expense kinds:      DR each line's expense account (grouped per account) / CR cash-bank
  *   CASH_ADVANCE/TRAVEL: DR employee advance (asset, settled in stage 2)      / CR cash-bank
+ *   accrued reimbursement: DR reimbursement payable (expense booked on approval) / CR cash-bank
  */
 export function buildPaymentJournalLines(input: {
   kind: string;
   lines: readonly PayLineInput[];
   cashAccountId: string;
   advanceAccountId: string | null;
+  /** The account holding the accrued payable; absent when the expense is booked now. */
+  payableAccountId?: string | null;
   narration: string;
 }): { ok: true; lines: JournalLine[]; total: number } | { ok: false; error: string } {
   if (input.lines.length === 0) return { ok: false, error: 'Pengajuan tidak memiliki rincian biaya.' };
@@ -258,7 +274,9 @@ export function buildPaymentJournalLines(input: {
   if (!total.gt(0)) return { ok: false, error: 'Total pengajuan harus lebih dari 0.' };
 
   const debits: JournalLine[] = [];
-  if (isAdvanceKind(input.kind)) {
+  if (input.payableAccountId) {
+    debits.push({ accountId: input.payableAccountId, debit: total.toNumber(), credit: 0, description: input.narration });
+  } else if (isAdvanceKind(input.kind)) {
     if (!input.advanceAccountId) {
       return {
         ok: false,

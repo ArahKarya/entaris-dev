@@ -93,7 +93,10 @@ export function schedulePaymentRequests(ctx: DemoContext, acc: () => BackOfficeA
     });
     await ctx.api.post(staff, `/payment-requests/${data.id}/submit`);
     await approveThrough(ctx, staff, data.id);
-    await ctx.api.post(ctx.admin, `/payment-requests/${data.id}/pay`, { cashAccountId: ctx.accounts.cash, paymentDate: ymd(windowDate(ctx, 1, 21)) });
+    // Booked on approval (reimbursement payable mapped): paid no earlier than the last of its journals.
+    const { accrual } = await ctx.api.get<{ accrual: { payFrom: string } | null }>(ctx.admin, `/payment-requests/${data.id}`);
+    const paymentDate = [ymd(windowDate(ctx, 1, 21)), accrual?.payFrom ?? ''].sort()[1];
+    await ctx.api.post(ctx.admin, `/payment-requests/${data.id}/pay`, { cashAccountId: ctx.accounts.cash, paymentDate });
   }));
 
   ctx.schedule(windowDate(ctx, 2, 10), 'Uang muka perjalanan', guard('Uang muka perjalanan', async () => {

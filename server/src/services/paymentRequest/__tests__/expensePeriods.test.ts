@@ -1,6 +1,6 @@
 import Decimal from 'decimal.js';
 import { describe, expect, it } from 'vitest';
-import { planExpensePeriods, type PeriodPlan, type PeriodPosting } from '../expensePeriods';
+import { planAccrualPeriods, planExpensePeriods, type PeriodPlan, type PeriodPosting } from '../expensePeriods';
 
 const JT = 1_000_000;
 
@@ -137,5 +137,20 @@ describe('planExpensePeriods', () => {
       advance: new Decimal('0.10'), paymentDay: '2026-02-01', settlementDay: '2026-03-01', payableMapped: false,
     });
     expect(p.postings.map((x) => x.expenses.map((l) => new Decimal(l.amount).toFixed(2)))).toEqual([['0.10'], ['0.20']]);
+  });
+});
+
+describe('planAccrualPeriods', () => {
+  const accrual = (spent: Array<[string, number]>, approved: string) =>
+    planAccrualPeriods(spent.map(([expenseDay, amount]) => ({ description: 'L', amount: amount * JT, expenseAccountId: 'x', expenseDay })), approved).map(brief);
+
+  it('one posting per expense month, oldest first: earlier months on their last day, the approval month on the approval day', () => {
+    expect(accrual([['2026-10-04', 1], ['2026-08-31', 2], ['2026-09-25', 3], ['2026-08-01', 4]], '2026-10-10')).toEqual([
+      { day: '2026-08-31', expense: 6, raised: 6 }, { day: '2026-09-30', expense: 3, raised: 3 }, { day: '2026-10-10', expense: 1, raised: 1 },
+    ]);
+  });
+
+  it('over the year end and in February of a leap year', () => {
+    expect(accrual([['2027-12-31', 1], ['2028-02-01', 2]], '2028-03-01')).toEqual([{ day: '2027-12-31', expense: 1, raised: 1 }, { day: '2028-02-29', expense: 2, raised: 2 }]);
   });
 });

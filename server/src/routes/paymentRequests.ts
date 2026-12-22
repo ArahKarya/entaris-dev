@@ -8,6 +8,8 @@
 //
 // GL (on pay): DR beban per baris (or DR Uang Muka Karyawan for CASH_ADVANCE /
 // TRAVEL) / CR kas-bank. Cancel payment voids that journal.
+// The last approval of a REIMBURSEMENT books DR beban / CR hutang reimburse per expense
+// month; its payment then debits that payable.
 // Settlement (/:id/settlement/*): requester submits
 // realization lines, supervisor approves, Finance verifies accounts and posts
 // DR beban / CR Uang Muka Karyawan (+ kas-bank for sisa / kurang bayar), one journal per expense month.
@@ -43,6 +45,7 @@ import {
   PaymentRequestSettlementPreviewSchema,
   PaymentRequestVerifySchema,
 } from '../utils/schemas';
+import { heldPayable, unaccruedWarnings } from '../services/paymentRequest/reimbursementAccrual';
 import { ACTIVE_REQUEST_JOURNAL } from '../services/paymentRequestJournals';
 import { can, hasCap, isSuperAdminRole } from '../services/permissionService';
 import eamRoutes from './paymentRequestEam';
@@ -51,6 +54,7 @@ import {
   PR_SCOPES,
   canViewRequest,
   checkCanDecide,
+  checkCancelAccrued,
   checkCancelPayment,
   checkEditable,
   checkFinanceVerify,
@@ -354,14 +358,16 @@ router.get('/:id', async (req: AuthRequest, res) => {
     const isRequester = pr.requesterId === ctx.id;
     const decide = checkCanDecide(pr, ctx);
     const settleDecide = checkSettlementDecide(pr, ctx);
+    const mayVoid = await hasCap(ctx.role, 'doc.cancel');
+    const payable = await heldPayable(prisma, pr.id);
     const actions = {
       edit: checkEditable(pr, ctx.id).ok,
       submit: checkEditable(pr, ctx.id).ok,
       decide: decide.ok,
       step: decide.ok ? decide.step : null,
-      verify: checkFinanceVerify(pr, ctx).ok,
+      verify: !payable && checkFinanceVerify(pr, ctx).ok,
       pay: checkPayable(pr, ctx).ok,
-      cancel: isRequester && checkRequesterCancel(pr, ctx.id).ok,
+      cancel: payable ? checkCancelAccrued(pr, ctx, mayVoid).ok : isRequester && checkRequesterCancel(pr, ctx.id).ok,
       cancelPayment: checkCancelPayment(pr, ctx).ok,
       viewJournal: await can(ctx.role, 'journal', 'view'),
       settlement: {
@@ -369,14 +375,20 @@ router.get('/:id', async (req: AuthRequest, res) => {
         decide: settleDecide.ok,
         step: settleDecide.ok ? settleDecide.step : null,
         post: settleDecide.ok && settleDecide.step === 'FINANCE',
-        cancelPosting: checkCancelSettlementPosting(pr, ctx).ok && (await hasCap(ctx.role, 'doc.cancel')),
+        cancelPosting: checkCancelSettlementPosting(pr, ctx).ok && mayVoid,
       },
     };
     const outstanding = pr.status === 'PAID' && (OUTSTANDING_SETTLEMENT_STATUSES as readonly string[]).includes(pr.settlementStatus ?? '');
     const advanceAge = outstanding
       ? { days: advanceAgeDays(pr.paymentDate), overdue: isAdvanceOverdue(pr), overdueDays: SETTLEMENT_OVERDUE_DAYS }
       : null;
-    return res.json({ ...pr, advanceAge, actions });
+    // The booked reimbursement payable: the account the payment debits and the earliest payment date.
+    const accrual = payable && {
+      payFrom: payable.payFrom,
+      account: await prisma.account.findUniqueOrThrow({ where: { id: payable.accountId }, select: { id: true, accountNumber: true, name: true } }),
+    };
+    const warnings = ctx.isFinance ? await unaccruedWarnings(prisma, pr, !!payable) : [];
+    return res.json({ ...pr, advanceAge, accrual, warnings, actions });
   } catch (error) {
     return fail(res, error, 'GET /payment-requests/:id', 'Gagal mengambil detail pengajuan.');
   }
@@ -459,9 +471,10 @@ for (const [path, mode] of [['reject', 'REJECT'], ['return', 'RETURN']] as const
 router.post('/:id/cancel', async (req: AuthRequest, res) => {
   const reason = typeof req.body?.reason === 'string' ? req.body.reason.trim().slice(0, 1000) : null;
   const ctx = await viewerOf(req);
+  const mayVoid = await hasCap(ctx.role, 'doc.cancel');
   return runTransition(res, 'POST /payment-requests/:id/cancel', 'Gagal membatalkan pengajuan.', async (tx) => {
     await visibleRequest(req.params.id as string, ctx);
-    return cancelPaymentRequestInTx(tx, req.params.id as string, ctx, reason);
+    return cancelPaymentRequestInTx(tx, req.params.id as string, ctx, reason, { mayVoid });
   });
 });
 

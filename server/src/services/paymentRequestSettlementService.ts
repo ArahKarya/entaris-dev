@@ -35,6 +35,7 @@ import {
   addHistory,
   eventOf,
   loadRequest,
+  lockRequest,
   postJournalInTx,
   resolveReimburseAccountId,
   type PrEvent,
@@ -66,12 +67,6 @@ const assertOk = (check: Check): void => {
 
 const utcDay = (day: string): Date => new Date(`${day}T00:00:00.000Z`);
 const toDay = (d: string | null | undefined): Date | null => (d ? utcDay(d) : null);
-
-/** Locks the request until the transaction ends: its lines and status stay as read here. */
-async function lockRequest(tx: Tx, id: string) {
-  await tx.$queryRaw`SELECT id FROM payment_requests WHERE id = ${id} FOR UPDATE`;
-  return loadRequest(tx, id);
-}
 
 /** Claim the settlement status of a PAID request; a concurrent change → stale error. */
 async function claimSettlement(tx: Tx, id: string, from: readonly string[], data: Prisma.PaymentRequestUncheckedUpdateManyInput) {
