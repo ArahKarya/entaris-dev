@@ -321,7 +321,12 @@ router.get('/ledger-book', async (req, res) => {
       accountLimit: parsePageLimit(req.query.accountLimit, LEDGER_BOOK_ACCOUNT_LIMIT, LEDGER_BOOK_ACCOUNT_MAX),
       lineLimit: parsePageLimit(req.query.lineLimit, LEDGER_BOOK_LINE_LIMIT, LEDGER_BOOK_LINE_MAX),
     };
-    return res.json(await computeLedgerBook(prisma, { start: parsed.startDay, end: parsed.endDay }, page));
+    // One snapshot for the trial totals and the page lines (three statements).
+    const book = await prisma.$transaction(
+      (tx) => computeLedgerBook(tx, { start: parsed.startDay, end: parsed.endDay }, page),
+      { isolationLevel: Prisma.TransactionIsolationLevel.RepeatableRead },
+    );
+    return res.json(book);
   } catch (error) {
     return handleRouteError(res, error, 'GET /reports/ledger-book', 'Gagal mengambil data buku besar.');
   }

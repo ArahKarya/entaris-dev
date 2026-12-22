@@ -10,6 +10,7 @@ import {
   LEDGER_CURSOR_INVALID,
   LEDGER_PAGE_MAX,
   accountTrial,
+  ledgerFirstPages,
   ledgerLines,
   type DayRange,
   type LedgerPage,
@@ -192,7 +193,7 @@ export async function computeLedgerDetail(
 ): Promise<AccountLedgerOut | null> {
   const account = await db.account.findUnique({ where: { id: accountId }, select: ACCOUNT_SELECT });
   if (!account) return null;
-  return serialise(account, await ledgerLines(db, accountId, range, page));
+  return serialise(account, await ledgerLines(db, account, range, page));
 }
 
 export interface LedgerBookOut {
@@ -204,7 +205,10 @@ export interface LedgerBookOut {
 
 /**
  * The ledger book over the range: the accounts with an opening balance or a line in the range, in
- * account-number order, `accountLimit` per page, each with its first `lineLimit` lines.
+ * account-number order, `accountLimit` per page, each with its first `lineLimit` lines. Three
+ * statements whatever the page size: the trial (opening and range totals of every account), the
+ * account rows, and the first lines of the page's accounts. The caller runs them in one RepeatableRead
+ * transaction so the lines and the trial totals read the same snapshot.
  */
 export async function computeLedgerBook(
   db: Db,
@@ -220,11 +224,15 @@ export async function computeLedgerBook(
     .sort(compareBookOrder)
     .filter((a) => !after || compareBookOrder(a, after) > 0);
   const onPage = accounts.slice(0, page.accountLimit);
-  const out: AccountLedgerOut[] = [];
-  // One statement per account, in turn: a page holds at most LEDGER_BOOK_ACCOUNT_MAX accounts.
-  for (const account of onPage) {
-    out.push(serialise(account, await ledgerLines(db, account.id, range, { limit: Math.min(page.lineLimit, LEDGER_PAGE_MAX) })));
-  }
+  const pageTrial = new Map(onPage.flatMap((a) => {
+    const t = trial.get(a.id);
+    return t ? [[a.id, t] as const] : [];
+  }));
+  const pages = await ledgerFirstPages(db, range, pageTrial, Math.min(page.lineLimit, LEDGER_PAGE_MAX));
+  const out = onPage.flatMap((account) => {
+    const p = pages.get(account.id);
+    return p ? [serialise(account, p)] : [];
+  });
   const truncated = accounts.length > onPage.length;
   const last = onPage[onPage.length - 1];
   return { accounts: out, truncated, nextAccountCursor: truncated && last ? encodeAccountCursor(last) : null };

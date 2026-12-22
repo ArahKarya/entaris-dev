@@ -1,11 +1,12 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { Prisma } from '@prisma/client';
 
-const q = vi.hoisted(() => ({ accountTrial: vi.fn(), ledgerLines: vi.fn() }));
+const q = vi.hoisted(() => ({ accountTrial: vi.fn(), ledgerLines: vi.fn(), ledgerFirstPages: vi.fn() }));
 vi.mock('../../ledger/ledgerQueries', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../../ledger/ledgerQueries')>()),
   accountTrial: q.accountTrial,
   ledgerLines: q.ledgerLines,
+  ledgerFirstPages: q.ledgerFirstPages,
 }));
 
 import {
@@ -93,6 +94,7 @@ describe('computeLedgerBook', () => {
   beforeEach(() => {
     q.accountTrial.mockReset();
     q.ledgerLines.mockReset();
+    q.ledgerFirstPages.mockReset();
     findMany.mockReset();
   });
 
@@ -106,7 +108,9 @@ describe('computeLedgerBook', () => {
     findMany.mockImplementation(async ({ where }: { where: { id: { in: string[] } } }) => [
       account('old', '1.9', { isActive: false }), account('grp5', '5', { isGroup: true }), account('cash', '1.1.1'),
     ].filter((a) => where.id.in.includes(a.id)));
-    q.ledgerLines.mockImplementation(async (_db: unknown, id: string) => (id === 'cash' ? page(500, 100, 90, true) : page(0, 30, 0)));
+    q.ledgerFirstPages.mockImplementation(async (_db: unknown, _range: unknown, trial: Map<string, unknown>) => new Map(
+      [...trial.keys()].map((id) => [id, id === 'cash' ? page(500, 100, 90, true) : page(0, 30, 0)]),
+    ));
 
     const first = await computeLedgerBook(db, { start: '2405-03-01', end: '2405-03-31' }, { accountCursor: null, accountLimit: 2, lineLimit: 200 });
     expect(findMany.mock.calls[0][0].where.id.in.sort()).toEqual(['cash', 'grp5', 'old']);
@@ -118,7 +122,12 @@ describe('computeLedgerBook', () => {
     });
     expect(first.accounts[0].entries[0]).toMatchObject({ debit: 100, runningBalance: 600, entryNumber: 'JV-1', day: '2405-03-10' });
     expect(first.accounts[1]).toMatchObject({ isActive: false });
-    expect(q.ledgerLines).toHaveBeenCalledWith(db, 'cash', { start: '2405-03-01', end: '2405-03-31' }, { limit: 200 });
+    // The page's lines in one call with the trial rows already read: no per-account query.
+    expect(q.ledgerLines).not.toHaveBeenCalled();
+    expect(q.ledgerFirstPages).toHaveBeenCalledTimes(1);
+    const [, range, pageTrial, limit] = q.ledgerFirstPages.mock.calls[0];
+    expect([range, [...pageTrial.keys()], limit]).toEqual([{ start: '2405-03-01', end: '2405-03-31' }, ['cash', 'old'], 200]);
+    expect(pageTrial.get('cash').opening.balance.toNumber()).toBe(500);
 
     const second = await computeLedgerBook(db, { start: '2405-03-01', end: '2405-03-31' }, { accountCursor: first.nextAccountCursor, accountLimit: 2, lineLimit: 200 });
     expect(second.accounts.map((a) => a.accountId)).toEqual(['grp5']);
@@ -130,5 +139,15 @@ describe('computeLedgerBook', () => {
     const findUnique = vi.fn().mockResolvedValue(null);
     expect(await computeLedgerDetail({ account: { findUnique } } as never, 'nope', {}, { cursor: null, limit: 500 })).toBeNull();
     expect(q.ledgerLines).not.toHaveBeenCalled();
+  });
+
+  it('ledger detail hands the loaded account to ledgerLines (one account lookup)', async () => {
+    const cash = account('cash', '1.1.1');
+    const findUnique = vi.fn().mockResolvedValue(cash);
+    q.ledgerLines.mockResolvedValue(page(500, 100, 90));
+    const out = await computeLedgerDetail({ account: { findUnique } } as never, 'cash', {}, { cursor: null, limit: 500 });
+    expect(out).toMatchObject({ accountId: 'cash', closingBalance: 510 });
+    expect(q.ledgerLines.mock.calls[0][1]).toBe(cash);
+    expect(findUnique).toHaveBeenCalledTimes(1);
   });
 });

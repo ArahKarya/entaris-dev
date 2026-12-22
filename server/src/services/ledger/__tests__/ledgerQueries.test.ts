@@ -3,7 +3,7 @@ import { Prisma } from '@prisma/client';
 import { makeAutoTx } from '../../../__tests__/helpers/autoTx';
 import {
   LEDGER_CURSOR_INVALID, LEDGER_PAGE_MAX, LEDGER_PARTY_MIXED_ROOT_TYPES, REPORT_DAY_INVALID, REPORT_RANGE_INVALID,
-  accountBalancesAsOf, accountTrial, decodeLedgerCursor, encodeLedgerCursor, ledgerLines,
+  accountBalancesAsOf, accountTrial, decodeLedgerCursor, encodeLedgerCursor, ledgerFirstLinesSql, ledgerFirstPages, ledgerLines,
   ledgerLinesSql, ledgerPageSql, ledgerTotalsSql, movementsSql, partyBalancesAsOf, rangeBounds, scopeSql, trialSql,
 } from '../ledgerQueries';
 
@@ -116,6 +116,16 @@ describe('ledger cursor', () => {
     expect(flat(ledgerTotalsSql('acc', {}, null))).not.toContain('<= (');
   });
 
+  it('reads the first lines of many accounts in one statement, a LATERAL read with a limit per account', () => {
+    const sql = ledgerFirstLinesSql(['a1', 'a2'], { gte: new Date(0), lt: new Date(1) }, 200);
+    const text = flat(sql);
+    expect(text).toContain('FROM unnest(ARRAY[?,?]::text[]) AS acc(id) CROSS JOIN LATERAL (');
+    expect(text).toContain('WHERE ale.is_cancelled = false AND ale.account_id = acc.id AND ale.date >= ? AND ale.date < ?');
+    expect(text).toContain('ORDER BY ale.date, ale.created_at, ale.id LIMIT ?) l ORDER BY acc.id, l.date, l."createdAt", l.id');
+    expect(sql.values.slice(0, 2)).toEqual(['a1', 'a2']);
+    expect(sql.values.at(-1)).toBe(201);
+  });
+
   it('reads the totals and the page lines in one statement, ordered by the line position', () => {
     const text = flat(ledgerPageSql('acc', {}, null, 10));
     expect(text).toMatch(/^ SELECT t\.\*, l\.\* FROM \( SELECT COALESCE/);
@@ -207,5 +217,63 @@ describe('ledgerLines', () => {
     expect(pageSql.values.at(-1)).toBe(LEDGER_PAGE_MAX + 1);
     const missing = makeAutoTx();
     await expect(ledgerLines(missing.tx, 'nope', {}, { limit: 10 })).rejects.toMatchObject({ code: 'ACCOUNT_NOT_FOUND' });
+  });
+});
+
+describe('ledgerFirstPages', () => {
+  const line = (accountId: string, id: string, debit: string, credit: string) => ({
+    accountId, id, date: new Date('2405-03-05T03:00:00Z'), createdAt: new Date('2405-03-05T03:00:00Z'), debit, credit,
+    description: null, referenceType: 'JournalEntry', referenceId: 'je', partyId: null, partyName: null, entryNumber: 'JV-1', sourceType: 'MANUAL',
+  });
+  const trialRow = (rootType: 'ASSET' | 'REVENUE', openingDebit: string, openingCredit: string, debit: string, credit: string) => {
+    const opening = { debit: D(openingDebit), credit: D(openingCredit), balance: rootType === 'ASSET' ? D(openingDebit).sub(openingCredit) : D(openingCredit).sub(openingDebit) };
+    return { rootType, opening, debit: D(debit), credit: D(credit), closing: opening };
+  };
+
+  it('pages every account in ONE statement from its trial opening, without looking the accounts up', async () => {
+    const { tx, fn } = makeAutoTx({
+      $queryRaw: () => [
+        line('cash', 'a', '100', '0'), line('cash', 'b', '0', '60'), line('cash', 'c', '0', '30'),
+        line('rev', 'r', '0', '100'),
+      ],
+    });
+    const trial = new Map([
+      ['cash', trialRow('ASSET', '500', '0', '100', '90')],
+      ['rev', trialRow('REVENUE', '0', '70', '0', '100')],
+      ['old', trialRow('ASSET', '70', '0', '0', '0')],
+    ]);
+    const pages = await ledgerFirstPages(tx, { start: '2405-03-01', end: '2405-03-31' }, trial, 2);
+    expect(fn('$queryRaw')).toHaveBeenCalledTimes(1);
+    expect(fn('account.findUnique')).not.toHaveBeenCalled();
+    const cash = pages.get('cash')!;
+    expect(cash.lines.map((l) => [l.id, l.balance.toString()])).toEqual([['a', '600'], ['b', '540']]);
+    expect(Object.keys(cash.lines[0]!)).not.toContain('accountId');
+    expect([cash.opening.toString(), cash.pageOpening.toString(), cash.closing.toString(), cash.truncated]).toEqual(['500', '500', '510', true]);
+    expect(decodeLedgerCursor(cash.nextCursor!).id).toBe('b');
+    const rev = pages.get('rev')!;
+    expect([rev.lines.map((l) => l.balance.toString()), rev.closing.toString(), rev.truncated, rev.nextCursor]).toEqual([['170'], '170', false, null]);
+    const old = pages.get('old')!;
+    expect([old.lines, old.closing.toString(), old.truncated]).toEqual([[], '70', false]);
+  });
+
+  it('asks nothing for an empty page of accounts and clamps the limit', async () => {
+    const empty = makeAutoTx();
+    expect((await ledgerFirstPages(empty.tx, {}, new Map(), 10)).size).toBe(0);
+    expect(empty.fn('$queryRaw')).not.toHaveBeenCalled();
+    const { tx, fn } = makeAutoTx({ $queryRaw: () => [] });
+    await ledgerFirstPages(tx, {}, new Map([['cash', trialRow('ASSET', '0', '0', '0', '0')]]), 1_000_000);
+    expect((fn('$queryRaw').mock.calls[0]![0] as Prisma.Sql).values.at(-1)).toBe(LEDGER_PAGE_MAX + 1);
+  });
+});
+
+describe('ledgerLines with a loaded account', () => {
+  it('does not look the account up again', async () => {
+    const { tx, fn } = makeAutoTx({
+      $queryRaw: () => [{ openingDebit: '0', openingCredit: '0', earlierDebit: '0', earlierCredit: '0', rangeDebit: '5', rangeCredit: '0', id: null }],
+    });
+    const page = await ledgerLines(tx, { id: 'cash', rootType: 'ASSET' }, {}, { limit: 10 });
+    expect(fn('account.findUnique')).not.toHaveBeenCalled();
+    expect(page.closing.toString()).toBe('5');
+    expect((fn('$queryRaw').mock.calls[0]![0] as Prisma.Sql).values).toContain('cash');
   });
 });
