@@ -8336,7 +8336,7 @@
       "group": "Stok & Produksi",
       "toolset": "produksi",
       "module": "production",
-      "desc": "Detail satu Data Produksi: baris input/output (dengan batch sumber dan gudang), komponen biaya, mesin/downtime, jurnal GL aktif (JV-<runNumber>, revisi terbaru), dan glSummary (nilai nyata bahan keluar vs produk masuk, selisih konversi, HPP per kg, yield).",
+      "desc": "Detail satu Data Produksi: baris input/output (dengan batch sumber dan gudang), komponen biaya, mesin/downtime, jurnal GL aktif (JV-<runNumber>, revisi terbaru), dan glSummary dari nilai yang diposting, sama dengan laporan modal produksi: nilai bahan keluar (materialValue, satuan massa) dan kemasan keluar (packagingValue) terpisah, inputKg/mainKg/byproductKg dalam kg, nilai output utama dan produk samping masuk, conversionCredit (kredit konversi di jurnal aktif run: akun peran PRODUCTION_CONVERSION sekarang atau baris kredit konversi yang diposting, jadi tetap sama sesudah peran dipindah), conversionDiff (nilai masuk − nilai keluar), rawMaterialPerKg, packagingPerKg, glPerKg, yieldPct (null bila run tidak berbasis kg: tanpa kg bahan, tanpa kg output utama, atau ada output utama bersatuan lain seperti pcs/karung = nonMassMainOutput true).",
       "risk": "read",
       "roles": [
         "Admin",
@@ -11627,7 +11627,7 @@
       "group": "Stok & Produksi",
       "toolset": "laporan",
       "module": "reports",
-      "desc": "Modal per periode untuk produksi: per output utama x gudang, kg & nilai bahan, kg output, yield, modal bahan baku murni/kg vs HPP GL/kg. Informasi saja, tidak membuat jurnal. Default bulan berjalan; filter opsional warehouseId.",
+      "desc": "Modal produksi per periode dari nilai yang diposting: per output utama x gudang, kg bahan (kg/ton/kuintal lewat satuan massa), nilai bahan keluar dan nilai kemasan keluar (input bukan satuan massa, mis. karung/pcs) terpisah, kg output utama, yield (kg output utama / kg bahan), nilai bahan keluar per kg (rawMaterialPerKg), kemasan per kg, HPP GL/kg, dan biaya konversi = kredit konversi di jurnal aktif run (akun peran PRODUCTION_CONVERSION sekarang atau baris kredit konversi yang diposting, tetap sesudah peran dipindah). Run tanpa output utama tampil di baris sendiri (withoutMainOutput) dan masuk jumlah total. Yield dan angka per kg (baris, grup, total) hanya dari run berbasis kg (bahan dan semua output utama dalam satuan massa); run lain masuk jumlah Rp/kg tetapi tidak ke yield dan per kg. Informasi saja, tidak membuat jurnal. Default bulan berjalan; filter opsional warehouseId.",
       "risk": "read",
       "roles": [
         "Admin",
@@ -11665,7 +11665,7 @@
       "output": {
         "data": "object"
       },
-      "outputSummary": "{period, summary[] per output+gudang, total, runs[] per production run {runNumber, inputKg, mainKg, yieldPct, rawMaterialPerKg, glPerKg, ...}}. Run batal dan run tanpa output utama dikeluarkan.",
+      "outputSummary": "{period, summary[] per output+gudang {outputName, warehouseName, withoutMainOutput, runCount, inputKg, inputRp (bahan + kemasan), materialRp, packagingRp, mainKg, mainRp, byproductKg, byproductRp, conversionCostRp (kredit akun konversi), yieldPct, inputPerKg, rawMaterialPerKg, packagingPerKg, glPerKg}, total (semua run, termasuk tanpa output utama), runs[] per production run (+ runId, runNumber, date, byproductNames), meta {basis: posted, runsWithoutMainOutput, runsWithNonMassMainOutput}}; runs[] juga nonMassMainOutput. Yield dan per kg (rawMaterialPerKg, packagingPerKg, glPerKg) hanya dari run berbasis kg, null bila tidak ada; inputPerKg dari semua run. Run batal dikeluarkan.",
       "handler": "GET /api/reports/production-cost-summary",
       "permAction": "view",
       "enabled": true,

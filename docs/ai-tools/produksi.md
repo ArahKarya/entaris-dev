@@ -1506,7 +1506,7 @@ Edit run (`prod_run_update`): efek lama dibalik (setiap baris stok persis sebesa
 
 ### prod_run_get
 
-**Ringkasan:** Detail satu Data Produksi: baris input/output (dengan batch sumber dan gudang), komponen biaya, mesin/downtime, jurnal GL aktif (JV-<runNumber>, revisi terbaru), dan glSummary (nilai nyata bahan keluar vs produk masuk, selisih konversi, HPP per kg, yield).
+**Ringkasan:** Detail satu Data Produksi: baris input/output (dengan batch sumber dan gudang), komponen biaya, mesin/downtime, jurnal GL aktif (JV-<runNumber>, revisi terbaru), dan glSummary dari nilai yang diposting, sama dengan laporan modal produksi: nilai bahan keluar (materialValue, satuan massa) dan kemasan keluar (packagingValue) terpisah, inputKg/mainKg/byproductKg dalam kg, nilai output utama dan produk samping masuk, conversionCredit (kredit konversi di jurnal aktif run: akun peran PRODUCTION_CONVERSION sekarang atau baris kredit konversi yang diposting, jadi tetap sama sesudah peran dipindah), conversionDiff (nilai masuk − nilai keluar), rawMaterialPerKg, packagingPerKg, glPerKg, yieldPct (null bila run tidak berbasis kg: tanpa kg bahan, tanpa kg output utama, atau ada output utama bersatuan lain seperti pcs/karung = nonMassMainOutput true).
 
 - **Risk / tier:** `read` / Auto
 - **Roles & izin:** Admin, Accountant, StaffProduksi (modul `production` / `view`)

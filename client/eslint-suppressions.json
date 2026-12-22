@@ -156,7 +156,7 @@
   },
   "src/components/ProductionDetailDrawer.tsx": {
     "@typescript-eslint/no-explicit-any": {
-      "count": 20
+      "count": 19
     }
   },
   "src/components/ProductionRunModal.tsx": {

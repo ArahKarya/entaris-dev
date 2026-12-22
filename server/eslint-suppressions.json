@@ -111,7 +111,7 @@
   },
   "src/routes/inventory/productionRuns.ts": {
     "@typescript-eslint/no-explicit-any": {
-      "count": 6
+      "count": 4
     }
   },
   "src/routes/journals.ts": {
