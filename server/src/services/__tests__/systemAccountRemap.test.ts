@@ -24,6 +24,7 @@ import {
 } from '../systemAccountRemap';
 import { postableAccountProblem } from '../ledger/accountGuard';
 import { sourceKeys } from '../ledger/journalSource';
+import { businessDayRange } from '../../utils/businessDate';
 import { validateJournalLines } from '../../utils/journalLineRules';
 
 const D = (v: Prisma.Decimal.Value) => new Prisma.Decimal(v);
@@ -241,6 +242,20 @@ describe('findFormerResidues / sweepFormerAccounts', () => {
     const moves = [{ role: 'INVENTORY', fromAccountId: 'old', toAccountId: 'inv', movedAt: new Date('2162-03-01') }];
     const tx = formerTx([], [{ role: 'INVENTORY', accountId: 'inv' }], residue, { moves, itemAccounts: ['old'] });
     expect(await findFormerResidues(tx)).toEqual([]);
+  });
+
+  it('as of a day: only moves up to that day make a former account, and later ledger rows are left out', async () => {
+    const seen: Prisma.Sql[] = [];
+    const moves = [{ role: 'AR', fromAccountId: 'old', toAccountId: 'cur', movedAt: new Date('2162-03-01T02:00:00Z') }];
+    const tx = formerTx([], [{ role: 'AR', accountId: 'cur' }], (id, filter) => {
+      if (filter) seen.push(filter);
+      return residue(id);
+    }, { moves });
+    expect(await findFormerResidues(tx, 'AR', '2162-02-28')).toEqual([]);
+    expect(seen).toEqual([]);
+    expect(await findFormerResidues(tx, 'AR', '2162-03-01')).toEqual([expect.objectContaining({ fromAccountId: 'old', amount: '-3.00' })]);
+    expect(seen[0].sql).toContain('ale.date <');
+    expect(seen[0].values[0]).toEqual(businessDayRange('2162-03-01').lt);
   });
 
   it('the residue of a former account leaves out hand-made journals after the last history move, not after a sweep', async () => {
