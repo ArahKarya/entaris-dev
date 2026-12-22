@@ -24,6 +24,27 @@ export const CONTROL_ACCOUNT_ROLES = [
 /** Not control accounts (the tax report is built from documents); opt in per rule via alsoRestrict. */
 export const TAX_ACCOUNT_ROLES = ['TAX_INPUT', 'TAX_OUTPUT'] as const satisfies readonly SystemAccountRole[];
 
+/**
+ * Roles whose accounts must equal a register: fixed assets, project guarantees, employee advances and
+ * reimbursements (plan step 10 §2.9). They are not control accounts for every rule: a role counts
+ * only while it is in ENFORCED_REGISTER_ROLES.
+ */
+export const REGISTER_ACCOUNT_ROLES = [
+  'FIXED_ASSET',
+  'ACCUM_DEPRECIATION',
+  'PROJECT_GUARANTEE',
+  'EMPLOYEE_ADVANCE',
+  'EMPLOYEE_REIMBURSE_PAYABLE',
+] as const satisfies readonly SystemAccountRole[];
+
+export type RegisterAccountRole = (typeof REGISTER_ACCOUNT_ROLES)[number];
+
+/**
+ * Register roles closed to free journals. Empty for now; a role is added in the change that brings
+ * the module flow replacing those journals, never earlier.
+ */
+export const ENFORCED_REGISTER_ROLES: readonly RegisterAccountRole[] = [];
+
 /** Item inventory accounts (InventoryItem.accountId with rootType ASSET) that no role maps. */
 export const INVENTORY_ITEM = 'INVENTORY_ITEM';
 

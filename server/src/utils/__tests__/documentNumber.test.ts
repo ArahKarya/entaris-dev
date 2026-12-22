@@ -1,6 +1,6 @@
 import { describe, it, expect, vi } from 'vitest';
 import type { Prisma } from '@prisma/client';
-import { generateDocumentNumber } from '../documentNumber';
+import { generateDocumentNumber, reserveDocumentNumbers } from '../documentNumber';
 
 /**
  * Factory: builds a minimal Prisma transaction mock whose numeric MAX query returns a configurable
@@ -112,7 +112,7 @@ describe('generateDocumentNumber — journals named after the document', () => {
     ]);
   });
 
-  it.each(['JV', 'OB', 'DPR', 'DKB', 'PRO'] as const)('queries only its own series for %s', async (prefix) => {
+  it.each(['JV', 'OB', 'DPR', 'DKB', 'PRO', 'DEP', 'FA'] as const)('queries only its own series for %s', async (prefix) => {
     const tx = makeTx();
     await generateDocumentNumber(tx, prefix, MARCH_2026, FISCAL_YEAR_ID);
     expect(queries(tx).map((q: { series: string }) => q.series)).toEqual([`${prefix}-202603-`]);
@@ -144,6 +144,8 @@ describe('generateDocumentNumber — table routing', () => {
     ['DKB', '"cash_book_drafts"', '"draft_number"'],
     ['JV', '"journal_entries"', '"entry_number"'],
     ['OB', '"journal_entries"', '"entry_number"'],
+    ['DEP', '"journal_entries"', '"entry_number"'],
+    ['FA', '"fixed_assets"', '"asset_number"'],
   ] as const)('reads %s from %s.%s', async (prefix, table, column) => {
     const tx = makeTx();
     await generateDocumentNumber(tx, prefix, MARCH_2026, FISCAL_YEAR_ID);
@@ -169,5 +171,64 @@ describe('generateDocumentNumber — table routing', () => {
     const lockCallOrder = tx.$executeRaw.mock.invocationCallOrder[0];
     const queryCallOrder = tx.$queryRaw.mock.invocationCallOrder[0];
     expect(lockCallOrder).toBeLessThan(queryCallOrder);
+  });
+});
+
+describe('reserveDocumentNumbers', () => {
+  const day = (iso: string) => new Date(`${iso}T00:00:00.000Z`);
+
+  it('gives each request its own numbers, in input order, after the highest used', async () => {
+    const tx = makeTx({ 'DEP-202602-': 4 });
+    expect(await reserveDocumentNumbers(tx, [
+      { prefix: 'DEP', date: day('2026-03-01'), count: 2 },
+      { prefix: 'JV', date: day('2026-02-15'), count: 1 },
+      { prefix: 'DEP', date: day('2026-02-01'), count: 1 },
+    ])).toEqual([['DEP-202603-0001', 'DEP-202603-0002'], ['JV-202602-0001'], ['DEP-202602-0005']]);
+  });
+
+  it('shares one series between requests without overlap and scans it once', async () => {
+    const tx = makeTx({ 'DEP-202603-': 9998 });
+    expect(await reserveDocumentNumbers(tx, [
+      { prefix: 'DEP', date: day('2026-03-01'), count: 1 },
+      { prefix: 'DEP', date: day('2026-03-31'), count: 2 },
+    ])).toEqual([['DEP-202603-9999'], ['DEP-202603-10000', 'DEP-202603-10001']]);
+    expect(queries(tx)).toHaveLength(1);
+    expect(tx.$executeRaw).toHaveBeenCalledOnce();
+  });
+
+  it('locks every series before the first scan, by prefix then month whatever the input order', async () => {
+    const requests = [
+      { prefix: 'JV', date: day('2026-01-10'), count: 1 },
+      { prefix: 'DEP', date: day('2026-12-01'), count: 1 },
+      { prefix: 'DEP', date: day('2026-02-01'), count: 1 },
+    ] as const;
+    const tx = makeTx();
+    await reserveDocumentNumbers(tx, requests);
+    expect(queries(tx).map((q: { series: string }) => q.series)).toEqual(['DEP-202602-', 'DEP-202612-', 'JV-202601-']);
+    expect(Math.max(...tx.$executeRaw.mock.invocationCallOrder)).toBeLessThan(Math.min(...tx.$queryRaw.mock.invocationCallOrder));
+
+    const reversed = makeTx();
+    await reserveDocumentNumbers(reversed, [...requests].reverse());
+    const lockKeys = (t: ReturnType<typeof makeTx>) => t.$executeRaw.mock.calls.map((c: unknown[]) => c[1]);
+    expect(lockKeys(reversed)).toEqual(lockKeys(tx));
+    expect(new Set(lockKeys(tx)).size).toBe(3);
+  });
+
+  it('takes the same lock as generateDocumentNumber and the month of the WIB business day', async () => {
+    const single = makeTx();
+    const lateUtc = new Date('2026-01-31T18:00:00.000Z'); // 1 February 01:00 WIB
+    expect(await generateDocumentNumber(single, 'DEP', lateUtc, FISCAL_YEAR_ID)).toBe('DEP-202602-0001');
+    const range = makeTx();
+    expect(await reserveDocumentNumbers(range, [{ prefix: 'DEP', date: lateUtc, count: 1 }])).toEqual([['DEP-202602-0001']]);
+    expect(range.$executeRaw.mock.calls[0][1]).toBe(single.$executeRaw.mock.calls[0][1]);
+  });
+
+  it('takes nothing for a count of 0 and refuses a count that is not a whole number', async () => {
+    const tx = makeTx();
+    expect(await reserveDocumentNumbers(tx, [{ prefix: 'FA', date: MARCH_2026, count: 0 }])).toEqual([[]]);
+    expect(tx.$executeRaw).not.toHaveBeenCalled();
+    for (const count of [-1, 1.5, Number.NaN]) {
+      await expect(reserveDocumentNumbers(tx, [{ prefix: 'FA', date: MARCH_2026, count }])).rejects.toThrow('whole number');
+    }
   });
 });

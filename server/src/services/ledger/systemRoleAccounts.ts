@@ -8,7 +8,7 @@ import { SYSTEM_ACCOUNT_ROLES, type SystemAccountRole } from '../../types/system
 type Tx = Prisma.TransactionClient;
 
 /**
- * Posting accounts for COGS, sales returns and the production difference lines. All of them come
+ * Posting accounts for COGS, sales returns, the production difference lines and an asset disposal. All of them come
  * from the system account mapping (read through `tx`); no account number is hardcoded, so an
  * accountant who remaps a role sees the next posting follow it. An unmapped role throws
  * ACCOUNT_MAPPING_MISSING (400) instead of falling back to another account. A mapped account that
@@ -40,6 +40,11 @@ export function productionConversionAccount(tx: Tx): Promise<MappedAccount> {
 
 export function productionVarianceAccount(tx: Tx): Promise<MappedAccount> {
   return postableMappedAccount(tx, 'PRODUCTION_VARIANCE');
+}
+
+/** The one gain and loss account of an asset disposal (E8-R3): a loss is debited, a gain credited. */
+export function assetDisposalGainLossAccount(tx: Tx): Promise<MappedAccount> {
+  return postableMappedAccount(tx, 'ASSET_DISPOSAL_GAIN_LOSS');
 }
 
 export interface ProductionDiffSplit {

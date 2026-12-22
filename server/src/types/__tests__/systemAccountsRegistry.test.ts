@@ -3,6 +3,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import {
   ALL_SYSTEM_ROLES,
+  EXCLUSIVE_MAPPING_ROLES,
   POSTING_SYSTEM_ROLES,
   REQUIRED_SYSTEM_ROLES,
   SYSTEM_ACCOUNT_ROLES,
@@ -62,5 +63,12 @@ describe('system account role registry', () => {
     expect(SYSTEM_ACCOUNT_ROLES.TAX_INPUT.required).toBe(false);
     expect(SYSTEM_ACCOUNT_ROLES.SALES_DISCOUNT.usage).toBe('belum');
     expect(SYSTEM_ACCOUNT_ROLES.BANK_CHARGE.usage).toBe('belum');
+  });
+
+  it('has the optional disposal and reimbursement roles; only the reimbursement account is exclusive (step 10 §2.2)', () => {
+    expect(SYSTEM_ACCOUNT_ROLES.ASSET_DISPOSAL_GAIN_LOSS).toMatchObject({ usage: 'posting', required: false, multiAccount: false, expectedRootType: 'EXPENSE' });
+    expect(SYSTEM_ACCOUNT_ROLES.EMPLOYEE_REIMBURSE_PAYABLE).toMatchObject({ usage: 'posting', required: false, multiAccount: false, expectedRootType: 'LIABILITY' });
+    expect(EXCLUSIVE_MAPPING_ROLES).toContain('EMPLOYEE_REIMBURSE_PAYABLE');
+    expect(EXCLUSIVE_MAPPING_ROLES).not.toContain('ASSET_DISPOSAL_GAIN_LOSS');
   });
 });

@@ -672,4 +672,7 @@ export const FINANCE_MESSAGES: MessageDictionary = {
   "hutang": "payable",
   "uang muka Supplier": "Supplier deposit",
   "uang muka Customer": "Customer deposit",
+  // register accounts (step 10): role names inside the messages of services/systemAccounts.ts
+  "Laba/Rugi Pelepasan Aset": "Asset disposal gain/loss",
+  "Hutang Reimburse Karyawan": "Employee reimbursement payable",
 };
