@@ -107,9 +107,15 @@ const DEPOSIT_OPENING_NARRATION = /^Saldo Awal Uang Muka (Vendor|Pelanggan)\b/;
 
 const dateDay = (d: Date): string => d.toISOString().slice(0, 10);
 
-/** Start day of the earliest open fiscal year; FISCAL_YEAR_MISSING when no year is open. */
-async function earliestOpenYearStart(db: Db): Promise<string> {
-  const fy = await db.fiscalYear.findFirst({ where: { isClosed: false }, orderBy: { startDate: 'asc' } });
+/**
+ * Start day of the earliest open fiscal year, among the years ending on or after `from` when given;
+ * FISCAL_YEAR_MISSING when no such year is open.
+ */
+export async function earliestOpenYearStart(db: Db, from?: string): Promise<string> {
+  const fy = await db.fiscalYear.findFirst({
+    where: { isClosed: false, ...(from === undefined ? {} : { endDate: { gte: startOfBusinessDay(from) } }) },
+    orderBy: { startDate: 'asc' },
+  });
   if (!fy) {
     throw new BusinessError(
       'Belum ada tahun buku terbuka; tanggal cut-over saldo awal diambil dari awal tahun buku terbuka paling awal. Buat tahun buku terlebih dahulu.',
@@ -129,8 +135,9 @@ export async function peekCutoverDate(db: Db): Promise<CutoverPeek> {
 /**
  * The cut-over date, stored on first use: the settings row is created when missing and locked
  * FOR UPDATE; an empty date is filled with the start of the earliest open fiscal year and one
- * SET_CUTOVER_DATE audit row is written. Called only by a posting that writes a journal; the
- * date never changes on its own afterwards (owner decision #1).
+ * SET_CUTOVER_DATE audit row is written. Called only by a posting that writes a journal, and by the
+ * registration of an asset owned before the cut-over (services/assets/assetRegisterAsOf.ts); the date
+ * never changes on its own afterwards (owner decision #1).
  */
 export async function resolveCutoverDate(tx: Tx, userId: string): Promise<string> {
   await tx.companySettings.upsert({
