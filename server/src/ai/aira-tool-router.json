@@ -18655,21 +18655,21 @@
           "in": "body",
           "type": "number",
           "required": false,
-          "description": "OPENING: akumulasi penyusutan sampai sehari sebelum tanggal cut-over, wajib diisi (0 bila belum pernah disusutkan). LINK_JOURNAL dengan closedMonths=IN_OPENING: isi hanya bila yang dibebankan di buku besar berbeda dari jadwal. Paling banyak harga dikurangi nilai sisa."
+          "description": "OPENING: akumulasi penyusutan sampai sehari sebelum tanggal cut-over, wajib diisi (0 bila belum pernah disusutkan). LINK_JOURNAL dengan closedMonths=IN_OPENING: isi hanya bila yang dibebankan di buku besar berbeda dari jadwal. Selain itu jangan diisi (ditolak CLOSED_MONTHS_NOT_APPLICABLE). Paling banyak harga dikurangi nilai sisa."
         },
         {
           "name": "remainingMonths",
           "in": "body",
           "type": "number",
           "required": false,
-          "description": "OPENING: sisa umur dalam bulan sejak cut-over; wajib selama masih ada nilai yang belum disusutkan. LINK_JOURNAL dengan IN_OPENING: opsional, default sisa bulan jadwal."
+          "description": "OPENING: sisa umur dalam bulan sejak cut-over; wajib selama masih ada nilai yang belum disusutkan. LINK_JOURNAL dengan IN_OPENING: opsional, default sisa bulan jadwal. Selain itu jangan diisi."
         },
         {
           "name": "alreadyInGl",
           "in": "body",
           "type": "boolean",
           "required": false,
-          "description": "OPENING: true = harga dan akumulasinya sudah ada di buku besar (saldo awal diimpor), jadi tidak ada jurnal. Hanya bila saldo akun aset dan akumulasi yang belum terdaftar mencukupi. Default false."
+          "description": "OPENING: true = harga dan akumulasinya sudah ada di buku besar (saldo awal diimpor), jadi tidak ada jurnal. Hanya bila saldo akun aset dan akumulasi yang belum terdaftar mencukupi, sekarang maupun di tanggal cut-over. Default false."
         },
         {
           "name": "confirmNotInGl",
@@ -18687,7 +18687,7 @@
             "IN_OPENING",
             "ARREARS"
           ],
-          "description": "LINK_JOURNAL dengan bulan penyusutan di tahun buku tertutup atau sebelum cut-over: IN_OPENING = sudah dibebankan di buku besar, menjadi akumulasi awal; ARREARS = belum dibebankan, langsung disusulkan ke Laba Ditahan (butuh journal.control)."
+          "description": "LINK_JOURNAL dengan bulan penyusutan di tahun buku tertutup atau sebelum cut-over: IN_OPENING = sudah dibebankan di buku besar, menjadi akumulasi awal; ARREARS = belum dibebankan, langsung disusulkan: ke beban penyusutan bila tahun bulan itu masih terbuka, selain itu ke Laba Ditahan (butuh journal.control). Isi hanya sebagai jawaban atas CLOSED_MONTHS_UNDECIDED."
         },
         {
           "name": "gaAssetId",
@@ -18707,13 +18707,13 @@
       "level": 1,
       "phase": 1,
       "draftCapable": false,
-      "postingEffect": "NEW_JOURNAL: jurnal JV-… (sumber SYSTEM_DOC) Dr akun aset / Cr akun lawan sebesar harga perolehan. LINK_JOURNAL: tidak ada jurnal perolehan baru; dengan closedMonths=ARREARS diposting satu jurnal DEP-… per bulan tertutup, Dr Laba Ditahan / Cr Akumulasi Penyusutan, bertanggal hari pertama periode terbuka. OPENING: jurnal JV-… (sumber OPENING) di tanggal cut-over, Dr akun aset sebesar harga / Cr Akumulasi Penyusutan sebesar akumulasi awal / Cr Ekuitas Saldo Awal sebesar sisanya; alreadyInGl: tidak ada jurnal. Jurnal perolehan tidak bisa dibatalkan selama asetnya terdaftar. Tidak ada efek stok.",
+      "postingEffect": "NEW_JOURNAL: jurnal JV-… (sumber SYSTEM_DOC) Dr akun aset / Cr akun lawan sebesar harga perolehan. LINK_JOURNAL: tidak ada jurnal perolehan baru; dengan closedMonths=ARREARS diposting satu jurnal DEP-… per bulan: bulan di tahun tertutup Dr Laba Ditahan / Cr Akumulasi Penyusutan bertanggal hari pertama periode terbuka, bulan sebelum cut-over di tahun terbuka Dr Beban Penyusutan / Cr Akumulasi Penyusutan bertanggal bulan itu sendiri. OPENING: jurnal JV-… (sumber OPENING) di tanggal cut-over, Dr akun aset sebesar harga / Cr Akumulasi Penyusutan sebesar akumulasi awal / Cr Ekuitas Saldo Awal sebesar sisanya; alreadyInGl: tidak ada jurnal. Jurnal perolehan tidak bisa dibatalkan selama asetnya terdaftar. Tidak ada efek stok.",
       "confirm_template": "Catat aset tetap {name} ({category}) senilai {acquisitionCost}, sumber perolehan {acquisitionSource}?",
       "errors": [
         "400: acquisitionSource kosong, atau counterAccountId / acquisitionJournalEntryId / openingAccumulated yang dibutuhkannya tidak diisi, atau akun penyusutan / umur kosong untuk aset yang disusutkan",
         "400 FISCAL_YEAR_MISSING: tidak ada tahun buku untuk tanggal perolehan (NEW_JOURNAL, LINK_JOURNAL) atau untuk tanggal cut-over (OPENING)",
         "400 PERIOD_CLOSED: NEW_JOURNAL di tahun buku tertutup",
-        "400 PERIOD_LOCKED: NEW_JOURNAL bertanggal pada atau sebelum tanggal kunci periode bulanan (period_lock_get), atau tanggal cut-over terkunci untuk OPENING berjurnal; minta pemegang hak period.lock memundurkan kunci. Untuk ARREARS: hari pertama periode terbuka belum tiba",
+        "400 PERIOD_LOCKED: NEW_JOURNAL bertanggal pada atau sebelum tanggal kunci periode bulanan (period_lock_get), atau tanggal cut-over terkunci untuk OPENING berjurnal; minta pemegang hak period.lock memundurkan kunci. Untuk ARREARS: hari pertama periode terbuka belum tiba, atau tahun bulan itu masih terbuka tetapi terkunci sampai akhir tahun",
         "400 ACCOUNT_ROLE_REQUIRED: akun aset, akumulasi, atau beban tidak dipetakan ke perannya di Akun Sistem (sysacct_get)",
         "400 ACCOUNT_CONTROL / ACCOUNT_ROOT_TYPE: akun lawan adalah akun kontrol (Hutang Usaha), pajak, atau register, atau bukan Kas & Bank maupun hutang",
         "400 ACQUISITION_JOURNAL_NOT_FOUND / ACQUISITION_JOURNAL_INACTIVE: jurnal yang ditautkan tidak ada, belum diposting, dibatalkan, atau sudah dibalik",
@@ -18726,7 +18726,9 @@
         "409 CLOSED_MONTHS_UNDECIDED: sebagian bulan penyusutan ada di tahun tertutup atau sebelum cut-over (pesan menyebut bulan dan nilainya); tanyakan ke pengguna apakah sudah dibebankan, lalu ulangi dengan closedMonths",
         "400 OPENING_AFTER_CUTOVER: aset diperoleh pada atau sesudah tanggal cut-over; pakai NEW_JOURNAL atau LINK_JOURNAL",
         "400 OPENING_YEAR_CLOSED: tahun buku cut-over sudah ditutup; hanya alreadyInGl=true yang bisa, dan jadwal mulai di tahun terbuka paling awal",
-        "400 OPENING_EXCEEDS_LEDGER: saldo akun aset atau akumulasi yang belum terdaftar kurang dari yang diisi (alreadyInGl atau IN_OPENING)",
+        "400 OPENING_EXCEEDS_LEDGER: saldo akun aset atau akumulasi yang belum terdaftar kurang dari yang diisi, sekarang atau di tanggal awal aset itu (alreadyInGl, IN_OPENING), atau debit jurnal yang ditautkan sudah dipakai aset lain yang didaftarkan dengan alreadyInGl",
+        "400 ACQUISITION_BEFORE_CUTOVER: NEW_JOURNAL untuk aset yang bulan penyusutannya ada sebelum tanggal cut-over; pakai OPENING, atau LINK_JOURNAL bila pembeliannya sudah dijurnal",
+        "400 CLOSED_MONTHS_NOT_APPLICABLE: closedMonths, openingAccumulated, atau remainingMonths diisi padahal tidak dipakai (NEW_JOURNAL, OPENING dengan closedMonths, LINK_JOURNAL tanpa bulan tertutup, atau ARREARS dengan angka awal). Bila sebagian bulan sudah dijurnal manual, batalkan jurnal itu dulu",
         "409 OPENING_MAY_DUPLICATE: akun aset sudah memuat saldo belum terdaftar sebesar harga aset atau lebih; kemungkinan saldo awalnya sudah diimpor, jadi pakai alreadyInGl. confirmNotInGl=true hanya bila pengguna memastikan belum",
         "400 OPENING_ACCUMULATED_TOO_HIGH: akumulasi awal melebihi harga dikurangi nilai sisa, atau diisi untuk aset tanpa penyusutan",
         "400 OPENING_REMAINING_MONTHS_REQUIRED: masih ada nilai yang belum disusutkan tetapi remainingMonths kosong atau 0",

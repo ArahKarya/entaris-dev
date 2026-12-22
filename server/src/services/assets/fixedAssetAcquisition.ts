@@ -1,11 +1,13 @@
 // Registering a fixed asset together with the journal that carries its cost (E8-R4, PR-10.A4a), so the
 // register and the asset account move by the same amount. The sources (plan step 10 §2.4):
 //   NEW_JOURNAL   posts DR asset / CR a cash, bank or non-control liability account, dated the
-//                 acquisition day;
+//                 acquisition day. Refused when depreciation months lie before the cut-over date: that
+//                 asset is an OPENING, or its purchase is linked;
 //   LINK_JOURNAL  posts nothing: an existing journal already debits the asset account, and the assets
-//                 linked to it never claim more than that debit. Its day, from which the register counts
-//                 the asset, is never after the first depreciation entry. Months that can no longer be
-//                 posted are decided at once (closedMonths);
+//                 linked to it never claim more than that debit, nor a balance an alreadyInGl opening
+//                 took. Its day, from which the register counts the asset, is never after the first
+//                 depreciation entry. Months that can no longer be posted are decided at once
+//                 (closedMonths);
 //   OPENING       owned before the cut-over date: DR asset / CR accumulated depreciation and opening
 //                 equity on that date, or nothing when the ledger holds it already (alreadyInGl). See
 //                 fixedAssetOpening.ts for both this and the closed months.
@@ -29,8 +31,9 @@ import {
   assetFigures, assetSchedule, createFixedAssetInTx, depreciationAccountsOf, type FixedAssetInput, type OpeningPosition,
 } from './fixedAssetCreate';
 import {
-  arrearsDays, assertInLedger, assertNotInLedger, closedMonthsOf, openingOfClosedMonths, resolveOpeningDay, rupiah, settleOpeningDay,
-  undecidedMonthsError, type ClosedMonthsDecision,
+  assertInLedger, assertLinkedCostUnclaimed, assertNotInLedger, CLOSED_MONTHS_NOT_APPLICABLE, closedMonthsOf, newJournalTooEarlyError,
+  openingOfClosedMonths, planArrears, resolveOpeningDay, rupiah, settleOpeningDay, undecidedMonthsError, type ArrearsMonth,
+  type ClosedMonthsDecision,
 } from './fixedAssetOpening';
 import { postDepreciationArrearsInTx } from './fixedAssetPosting';
 
@@ -85,7 +88,7 @@ export type AcquisitionInput =
   | {
     source: 'LINK_JOURNAL';
     journalEntryId: string;
-    /** What happened to the months that can no longer be posted; needed only when the schedule has some. */
+    /** What happened to the months that can no longer be posted; needed when the schedule has some, refused when not. */
     closedMonths?: ClosedMonthsDecision;
     /** With IN_OPENING: what the ledger was charged, and the months left, when not as scheduled. */
     openingAccumulated?: number;
@@ -103,7 +106,10 @@ export type AcquisitionInput =
     confirmNotInGl?: boolean;
   };
 
-/** The acquisition a request asks for; 400 when a field its source needs is missing. */
+/**
+ * The acquisition a request asks for; 400 when a field its source needs is missing, or when it says
+ * something about past depreciation that its source would drop.
+ */
 export function acquisitionInputOf(body: {
   acquisitionSource: (typeof REGISTRATION_SOURCES)[number];
   depreciationMethod?: FixedAssetInput['depreciationMethod'];
@@ -116,6 +122,13 @@ export function acquisitionInputOf(body: {
   confirmNotInGl?: boolean;
 }): AcquisitionInput {
   const remainingMonths = body.remainingMonths ?? undefined;
+  const givesPosition = typeof body.openingAccumulated === 'number' || remainingMonths !== undefined;
+  if ((body.closedMonths && body.acquisitionSource !== 'LINK_JOURNAL') || (givesPosition && body.acquisitionSource === 'NEW_JOURNAL')) {
+    throw new BusinessError(
+      'closedMonths hanya berlaku untuk LINK_JOURNAL; openingAccumulated dan remainingMonths hanya untuk OPENING, atau LINK_JOURNAL dengan closedMonths IN_OPENING.',
+      CLOSED_MONTHS_NOT_APPLICABLE,
+    );
+  }
   switch (body.acquisitionSource) {
     case 'NEW_JOURNAL':
       if (!body.counterAccountId) throw new BusinessError('Akun lawan (kas, bank, atau hutang) wajib dipilih untuk jurnal perolehan.');
@@ -167,8 +180,8 @@ interface RegistrationPlan {
   journal: AcquisitionJournal | null;
   linkedJournalId?: string;
   opening?: OpeningPosition;
-  /** Closed months to catch up: the last of them, the days they are journalled on, and their debit account. */
-  arrears?: { through: Date; days: Date[]; debitAccountId: string };
+  /** Closed months to catch up; retainedEarningsId is set when one of them is debited to it. */
+  arrears?: { months: ArrearsMonth[]; retainedEarningsId: string | null };
   /** What must hold in the ledger, checked once the accounts are locked. */
   checkLedger?: () => Promise<void>;
 }
@@ -180,8 +193,11 @@ async function planNewJournal(
   tx: Tx, input: RegisterFixedAssetInput, acquisition: Extract<AcquisitionInput, { source: 'NEW_JOURNAL' }>,
 ): Promise<RegistrationPlan> {
   const date = dateOf(input.acquisitionDay);
+  const fiscalYear = await assertPeriodOpen(tx, { date }, 'jurnal');
+  const closed = await closedMonthsOf(tx, assetSchedule(input, input.acquisitionDay));
+  if (closed.length > 0) throw newJournalTooEarlyError(closed);
   return {
-    fiscalYear: await assertPeriodOpen(tx, { date }, 'jurnal'),
+    fiscalYear,
     journal: {
       date,
       title: 'Perolehan aset',
@@ -198,25 +214,23 @@ async function planLinkedJournal(
   tx: Tx, input: RegisterFixedAssetInput, acquisition: Extract<AcquisitionInput, { source: 'LINK_JOURNAL' }>, now: Date,
 ): Promise<RegistrationPlan> {
   const schedule = assetSchedule(input, input.acquisitionDay);
-  const fiscalYear = await claimLinkedJournal(tx, {
+  const { cost } = assetFigures(input);
+  const { fiscalYear, journalDay } = await claimLinkedJournal(tx, {
     journalEntryId: acquisition.journalEntryId, assetAccountId: input.assetAccountId,
-    cost: assetFigures(input).cost, date: dateOf(input.acquisitionDay),
+    cost, date: dateOf(input.acquisitionDay),
     firstEntryDay: schedule.length > 0 ? businessDayOf(schedule[0].periodDate) : null,
   });
-  const plan: RegistrationPlan = { fiscalYear, journal: null, linkedJournalId: acquisition.journalEntryId };
+  const checkCost = () => assertLinkedCostUnclaimed(tx, input.assetAccountId, cost, journalDay);
+  const plan: RegistrationPlan = { fiscalYear, journal: null, linkedJournalId: acquisition.journalEntryId, checkLedger: checkCost };
   const closed = await closedMonthsOf(tx, schedule);
+  assertClosedMonthsInput(acquisition, closed.length > 0);
   if (closed.length === 0) return plan;
   if (!acquisition.closedMonths) throw undecidedMonthsError(closed);
 
   if (acquisition.closedMonths === 'ARREARS') {
-    return {
-      ...plan,
-      arrears: {
-        through: closed[closed.length - 1].periodDate,
-        days: await arrearsDays(tx, closed, now),
-        debitAccountId: (await mappedAccount(tx, 'RETAINED_EARNINGS')).id,
-      },
-    };
+    const months = await planArrears(tx, closed, now);
+    const usesRetained = months.some((m) => m.counter === 'RETAINED_EARNINGS');
+    return { ...plan, arrears: { months, retainedEarningsId: usesRetained ? (await mappedAccount(tx, 'RETAINED_EARNINGS')).id : null } };
   }
   const opening = openingOfClosedMonths(closed, input.usefulLifeMonths ?? 0, {
     accumulated: acquisition.openingAccumulated === undefined ? undefined : money(acquisition.openingAccumulated),
@@ -226,8 +240,31 @@ async function planLinkedJournal(
   return {
     ...plan,
     opening,
-    checkLedger: async () => { if (accumulatedId) await assertInLedger(tx, accumulatedId, 'ACCUM', opening.accumulated); },
+    checkLedger: async () => {
+      await checkCost();
+      if (accumulatedId) await assertInLedger(tx, accumulatedId, 'ACCUM', opening.accumulated, { asOf: opening.asOf });
+    },
   };
+}
+
+/**
+ * Refuses what a linked registration would otherwise drop: a caller who says the ledger was charged for
+ * some months, while the schedule charges every one of them again.
+ */
+function assertClosedMonthsInput(acquisition: Extract<AcquisitionInput, { source: 'LINK_JOURNAL' }>, hasClosedMonths: boolean): void {
+  const givesPosition = acquisition.openingAccumulated !== undefined || acquisition.remainingMonths !== undefined;
+  if (!hasClosedMonths && (acquisition.closedMonths || givesPosition)) {
+    throw new BusinessError(
+      'Aset ini tidak punya bulan penyusutan di tahun buku tertutup atau sebelum tanggal cut-over, jadi closedMonths, openingAccumulated, dan remainingMonths tidak berlaku. Semua bulannya masih bisa diposting dari jadwal aset; bila sebagian sudah dijurnal manual, batalkan jurnal itu dulu.',
+      CLOSED_MONTHS_NOT_APPLICABLE,
+    );
+  }
+  if (acquisition.closedMonths === 'ARREARS' && givesPosition) {
+    throw new BusinessError(
+      'openingAccumulated dan remainingMonths hanya berlaku untuk closedMonths IN_OPENING. ARREARS menyusulkan semua bulan tertutup sebesar jadwalnya.',
+      CLOSED_MONTHS_NOT_APPLICABLE,
+    );
+  }
 }
 
 async function planOpening(
@@ -246,8 +283,8 @@ async function planOpening(
       fiscalYear, journal: null, opening,
       checkLedger: async () => {
         await settleOpeningDay(tx, day, actorId);
-        await assertInLedger(tx, input.assetAccountId, 'COST', cost);
-        if (accumulatedId) await assertInLedger(tx, accumulatedId, 'ACCUM', accumulated);
+        await assertInLedger(tx, input.assetAccountId, 'COST', cost, { asOf: day });
+        if (accumulatedId) await assertInLedger(tx, accumulatedId, 'ACCUM', accumulated, { asOf: day });
       },
     };
   }
@@ -302,12 +339,12 @@ export async function registerFixedAssetInTx(
   const [[assetNumber], [entryNumber]] = await reserveDocumentNumbers(tx, [
     { prefix: 'FA', date: now, count: 1 },
     { prefix: 'JV', date: journal?.date ?? now, count: journal ? 1 : 0 },
-    ...(arrears?.days ?? []).map((date) => ({ prefix: 'DEP' as const, date, count: 1 })),
+    ...(arrears?.months ?? []).map(({ day }) => ({ prefix: 'DEP' as const, date: day, count: 1 })),
   ]);
   // Before the asset row: its foreign keys take a share lock on these accounts, and two registrations
   // holding one each would then wait for the other's posting.
   await lockAccounts(tx, [
-    input.assetAccountId, accounts?.expenseId, accounts?.accumulatedId, arrears?.debitAccountId, ...(journal?.credits ?? []).map((c) => c.accountId),
+    input.assetAccountId, accounts?.expenseId, accounts?.accumulatedId, arrears?.retainedEarningsId, ...(journal?.credits ?? []).map((c) => c.accountId),
   ]);
   await assertPostableAccount(tx, input.assetAccountId, ASSET_ACCOUNT_RULE);
   if (accounts) {
@@ -324,7 +361,7 @@ export async function registerFixedAssetInTx(
     acquisition: { source: input.acquisition.source, journalEntryId: plan.linkedJournalId ?? null },
     opening: plan.opening,
   });
-  if (arrears) await postLateMonths(tx, id, arrears.through, actorId, now);
+  if (arrears) await postLateMonths(tx, id, arrears.months, actorId, now);
   if (!journal) return { id, assetNumber, journalEntryId: plan.linkedJournalId ?? null, scheduleEntries };
 
   const { cost } = assetFigures(input);
@@ -353,21 +390,23 @@ export async function registerFixedAssetInTx(
   return { id, assetNumber, journalEntryId: posted.id, scheduleEntries };
 }
 
-/** Catches up the months of a new asset up to `through`, against retained earnings (owner decision #18). */
-async function postLateMonths(tx: Tx, assetId: string, through: Date, actorId: string, now: Date): Promise<void> {
-  const entries = await tx.depreciationEntry.findMany({
-    where: { fixedAssetId: assetId, periodDate: { lte: through } }, select: { id: true },
-  });
-  await postDepreciationArrearsInTx(tx, {
-    assetId,
-    entryIds: entries.map((e) => e.id),
-    counter: 'RETAINED_EARNINGS',
-    actorId,
-    now,
-    // The registration chose ARREARS over IN_OPENING: these months were never charged.
-    confirmNotInOpening: true,
-    reason: 'aset didaftarkan terlambat',
-  });
+/** Catches up the closed months of a new asset, each against the counter planArrears chose. */
+async function postLateMonths(tx: Tx, assetId: string, months: readonly ArrearsMonth[], actorId: string, now: Date): Promise<void> {
+  for (const counter of ['EXPENSE', 'RETAINED_EARNINGS'] as const) {
+    const seqs = months.filter((m) => m.counter === counter).map((m) => m.seq);
+    if (seqs.length === 0) continue;
+    const entries = await tx.depreciationEntry.findMany({ where: { fixedAssetId: assetId, seq: { in: seqs } }, select: { id: true } });
+    await postDepreciationArrearsInTx(tx, {
+      assetId,
+      entryIds: entries.map((e) => e.id),
+      counter,
+      actorId,
+      now,
+      // The registration chose ARREARS over IN_OPENING: these months were never charged.
+      confirmNotInOpening: true,
+      reason: 'aset didaftarkan terlambat',
+    });
+  }
 }
 
 /** Journals a person records a purchase with; a payment request journal is SYSTEM_DOC and linked to its request. */
@@ -385,13 +424,13 @@ interface LinkedJournalClaim {
 
 /**
  * Locks the journal, checks that it can carry `cost` more on the asset account next to the assets
- * already linked to it, and returns the fiscal year of the acquisition day. The lock makes two links to
- * one journal, and a link and a cancel (assertJournalNotLinkedToAsset), run one after the other.
+ * already linked to it, and returns its day and the fiscal year of the acquisition day. The lock makes
+ * two links to one journal, and a link and a cancel (assertJournalNotLinkedToAsset), run one after the other.
  */
 async function claimLinkedJournal(
   tx: Tx,
   { journalEntryId, assetAccountId, cost, date, firstEntryDay }: LinkedJournalClaim,
-): Promise<FiscalYear> {
+): Promise<{ fiscalYear: FiscalYear; journalDay: string }> {
   await tx.$queryRaw`SELECT id FROM journal_entries WHERE id = ${journalEntryId} FOR UPDATE`;
   const journal = await tx.journalEntry.findUnique({
     where: { id: journalEntryId },
@@ -448,7 +487,7 @@ async function claimLinkedJournal(
     );
   }
 
-  return registrationYear(tx, date);
+  return { fiscalYear: await registrationYear(tx, date), journalDay };
 }
 
 const netDebit = (items: ReadonlyArray<{ debit: Prisma.Decimal; credit: Prisma.Decimal }>): Decimal =>

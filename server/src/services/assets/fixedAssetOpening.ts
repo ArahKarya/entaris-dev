@@ -5,7 +5,8 @@
 //   closed months the asset is linked to an older purchase journal, and its first months can no longer be
 //                 posted the ordinary way. The registration decides them at once: IN_OPENING (charged
 //                 already, they become opening accumulated depreciation) or ARREARS (never charged, caught
-//                 up in the same transaction). No row is left behind in a closed year.
+//                 up in the same transaction, against the expense while the month's year is open and
+//                 against retained earnings otherwise). No row is left behind in a closed year.
 // registerFixedAssetInTx (fixedAssetAcquisition.ts) calls these; claims on the ledger are checked only
 // after it locked the accounts, so two registrations never take the same balance.
 
@@ -16,8 +17,10 @@ import { BusinessError } from '../../utils/errors';
 import { assertPeriodOpen, assertPeriodsOpen, businessDay, fiscalYearOn, fiscalYearRange } from '../../utils/periodGuard';
 import { OPENING_DATE_MISMATCH, peekCutoverDate, storedCutoverDay } from '../ledger/openingBalance';
 import { postingDayFor } from '../ledger/postingDay';
+import { ASSET_CANCELLED } from './assetJournalLink';
 import { assetOpeningDay, openingDayAfter, unclaimedBalance } from './assetRegisterAsOf';
 import type { OpeningPosition } from './fixedAssetCreate';
+import { lockedToYearEndRefusal, type DepreciationArrearsInput } from './fixedAssetPosting';
 import type { MonthlyScheduleRow } from './monthlySchedule';
 
 type Tx = Prisma.TransactionClient;
@@ -32,6 +35,10 @@ export const OPENING_EXCEEDS_LEDGER = 'OPENING_EXCEEDS_LEDGER';
 export const OPENING_MAY_DUPLICATE = 'OPENING_MAY_DUPLICATE';
 /** Error code (409): months of the schedule cannot be posted any more and `closedMonths` does not decide them. */
 export const CLOSED_MONTHS_UNDECIDED = 'CLOSED_MONTHS_UNDECIDED';
+/** Error code: a new acquisition journal for an asset whose first depreciation months lie before the stored cut-over date. */
+export const ACQUISITION_BEFORE_CUTOVER = 'ACQUISITION_BEFORE_CUTOVER';
+/** Error code: closedMonths, openingAccumulated or remainingMonths was given where nothing uses it. */
+export const CLOSED_MONTHS_NOT_APPLICABLE = 'CLOSED_MONTHS_NOT_APPLICABLE';
 
 export const CLOSED_MONTHS_DECISIONS = ['IN_OPENING', 'ARREARS'] as const;
 export type ClosedMonthsDecision = (typeof CLOSED_MONTHS_DECISIONS)[number];
@@ -80,18 +87,49 @@ export async function settleOpeningDay(tx: Tx, day: string, actorId: string): Pr
   );
 }
 
-/** The ledger holds at least `amount` on the account that no registered asset accounts for. Accounts locked by the caller. */
-export async function assertInLedger(tx: Tx, accountId: string, kind: 'COST' | 'ACCUM', amount: Decimal): Promise<void> {
+/**
+ * The ledger holds at least `amount` on the account that no registered asset accounts for, now and, with
+ * `asOf`, on the day the register starts to count it: a balance that arose later belongs to another asset.
+ * Accounts locked by the caller.
+ */
+export async function assertInLedger(
+  tx: Tx,
+  accountId: string,
+  kind: 'COST' | 'ACCUM',
+  amount: Decimal,
+  opts: { asOf?: string; ignoreUnconfirmedLegacy?: boolean } = {},
+): Promise<void> {
   if (amount.isZero()) return;
-  const unclaimed = new Decimal((await unclaimedBalance(tx, accountId, { kind })).toString());
-  if (amount.lessThanOrEqualTo(unclaimed)) return;
-  const left = rupiah(Decimal.max(unclaimed, 0));
-  throw new BusinessError(
-    kind === 'COST'
-      ? `Saldo akun aset di buku besar yang belum terdaftar tinggal Rp ${left}, kurang dari harga perolehan Rp ${rupiah(amount)}.`
-      : `Saldo akumulasi penyusutan di buku besar yang belum terdaftar tinggal Rp ${left}, kurang dari akumulasi awal Rp ${rupiah(amount)}.`,
-    OPENING_EXCEEDS_LEDGER,
-  );
+  const { ignoreUnconfirmedLegacy } = opts;
+  for (const asOf of opts.asOf === undefined ? [undefined] : [undefined, opts.asOf]) {
+    const unclaimed = new Decimal((await unclaimedBalance(tx, accountId, { kind, ignoreUnconfirmedLegacy, asOf })).toString());
+    if (amount.greaterThan(unclaimed)) throw exceedsLedgerError(kind, amount, Decimal.max(unclaimed, 0), asOf);
+  }
+}
+
+function exceedsLedgerError(kind: 'COST' | 'ACCUM', amount: Decimal, unclaimed: Decimal, asOf?: string): BusinessError {
+  const [left, wanted] = [rupiah(unclaimed), rupiah(amount)];
+  const now = kind === 'COST'
+    ? `Saldo akun aset di buku besar yang belum terdaftar tinggal Rp ${left}, kurang dari harga perolehan Rp ${wanted}.`
+    : `Saldo akumulasi penyusutan di buku besar yang belum terdaftar tinggal Rp ${left}, kurang dari akumulasi awal Rp ${wanted}.`;
+  const onDay = kind === 'COST'
+    ? `Pada ${asOf}, saldo akun aset di buku besar yang belum terdaftar hanya Rp ${left}, kurang dari harga perolehan Rp ${wanted}. Saldo yang timbul sesudahnya milik aset lain.`
+    : `Pada ${asOf}, saldo akumulasi penyusutan di buku besar yang belum terdaftar hanya Rp ${left}, kurang dari akumulasi awal Rp ${wanted}. Saldo yang timbul sesudahnya bukan akumulasi awal aset ini.`;
+  return new BusinessError(asOf === undefined ? now : onDay, OPENING_EXCEEDS_LEDGER);
+}
+
+/**
+ * No asset registered as already in the ledger has taken the debit of the linked journal of `journalDay`:
+ * the account holds `cost` unregistered now and on the last opening day from that journal on. LEGACY
+ * assets do not count, or an unconfirmed one would hold back the rightful link. Accounts locked by the caller.
+ */
+export async function assertLinkedCostUnclaimed(tx: Tx, accountId: string, cost: Decimal, journalDay: string): Promise<void> {
+  const { _max: last } = await tx.fixedAsset.aggregate({
+    where: { assetAccountId: accountId, acquisitionSource: 'OPENING', status: { not: ASSET_CANCELLED }, openingAsOf: { gte: dateOf(journalDay) } },
+    _max: { openingAsOf: true },
+  });
+  const asOf = last.openingAsOf ? businessDay(last.openingAsOf) : undefined;
+  await assertInLedger(tx, accountId, 'COST', cost, { asOf, ignoreUnconfirmedLegacy: true });
 }
 
 /** 409 when the account already holds an unregistered balance of at least `cost`: its opening was probably imported. */
@@ -130,9 +168,22 @@ export async function closedMonthsOf(tx: Tx, schedule: readonly MonthlyScheduleR
 const totalOf = (rows: readonly MonthlyScheduleRow[]): Decimal => rows.reduce((sum, r) => sum.plus(r.amount), new Decimal(0));
 const monthOf = (row: MonthlyScheduleRow): string => businessDay(row.periodDate).slice(0, 7);
 
-export function undecidedMonthsError(closed: readonly MonthlyScheduleRow[]): BusinessError {
+const spanOf = (rows: readonly MonthlyScheduleRow[]) =>
+  ({ count: rows.length, from: monthOf(rows[0]), to: monthOf(rows[rows.length - 1]), total: rupiah(totalOf(rows)) });
+
+/** NEW_JOURNAL: these months would stay unposted for good, and the close check does not look at them. */
+export function newJournalTooEarlyError(closed: readonly MonthlyScheduleRow[]): BusinessError {
+  const { count, from, to, total } = spanOf(closed);
   return new BusinessError(
-    `${closed.length} bulan penyusutan aset ini (${monthOf(closed[0])} s.d. ${monthOf(closed[closed.length - 1])}, Rp ${rupiah(totalOf(closed))}) ada di tahun buku tertutup atau sebelum tanggal cut-over. Tentukan apakah bulan itu sudah dibebankan di buku besar, atau belum dan perlu disusulkan.`,
+    `${count} bulan penyusutan aset ini (${from} s.d. ${to}, Rp ${total}) ada sebelum tanggal cut-over, jadi aset ini tidak bisa didaftarkan dengan jurnal perolehan baru. Daftarkan sebagai saldo awal, atau tautkan jurnal pembeliannya bila sudah ada di buku besar.`,
+    ACQUISITION_BEFORE_CUTOVER,
+  );
+}
+
+export function undecidedMonthsError(closed: readonly MonthlyScheduleRow[]): BusinessError {
+  const { count, from, to, total } = spanOf(closed);
+  return new BusinessError(
+    `${count} bulan penyusutan aset ini (${from} s.d. ${to}, Rp ${total}) ada di tahun buku tertutup atau sebelum tanggal cut-over. Tentukan apakah bulan itu sudah dibebankan di buku besar, atau belum dan perlu disusulkan.`,
     CLOSED_MONTHS_UNDECIDED,
     409,
   );
@@ -157,13 +208,30 @@ export function openingOfClosedMonths(
   };
 }
 
-/** Days the arrears of `closed` will be journalled on, their periods checked and share-locked. */
-export async function arrearsDays(tx: Tx, closed: readonly MonthlyScheduleRow[], now: Date): Promise<Date[]> {
-  const days: Date[] = [];
+/** A month to catch up: its schedule row, the day it is journalled on, and what is debited. */
+export interface ArrearsMonth {
+  seq: number;
+  day: Date;
+  counter: DepreciationArrearsInput['counter'];
+}
+
+/**
+ * How `closed` is caught up, the posting periods checked and share-locked. A month before the cut-over date
+ * whose own year is still open is charged to that year's expense; the others can only reach retained
+ * earnings (owner decision #18).
+ */
+export async function planArrears(tx: Tx, closed: readonly MonthlyScheduleRow[], now: Date): Promise<ArrearsMonth[]> {
+  const months: ArrearsMonth[] = [];
   for (const row of closed) {
-    const posting = await postingDayFor(tx, businessDay(row.periodDate), { now, moveFromMissingYear: true });
-    days.push(dateOf(posting.day));
+    const originDay = businessDay(row.periodDate);
+    const year = await fiscalYearOn(tx, startOfBusinessDay(originDay));
+    const posting = await postingDayFor(tx, originDay, { now, moveFromMissingYear: true });
+    if (year && posting.crossesOpenYear) {
+      const refusal = lockedToYearEndRefusal(year.name, monthOf(row));
+      throw new BusinessError(refusal.message, refusal.code);
+    }
+    months.push({ seq: row.seq, day: dateOf(posting.day), counter: year && !year.isClosed ? 'EXPENSE' : 'RETAINED_EARNINGS' });
   }
-  await assertPeriodsOpen(tx, days.map((date) => ({ date })), 'penyusutan');
-  return days;
+  await assertPeriodsOpen(tx, months.map(({ day }) => ({ date: day })), 'penyusutan');
+  return months;
 }

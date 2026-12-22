@@ -229,6 +229,7 @@ export async function assetRegisterAsOf(db: Db, day: Day): Promise<AssetRegister
  *   - confirming a LEGACY asset (ignoreUnconfirmedLegacy): only confirmed assets claim, otherwise two
  *     100 jt machines over a 100 jt balance would block each other, the rightful one too. Posted
  *     depreciation of any asset always claims: its journal is on the account.
+ * With `asOf` both sides are read at the end of that business day, by the dates of assetRegisterAsOf.
  *
  * The caller MUST hold the account row (lockAccounts, services/coa/accountStructure.ts) before calling:
  * a registration without a journal locks no account by itself, so two of them would both take the same
@@ -237,19 +238,27 @@ export async function assetRegisterAsOf(db: Db, day: Day): Promise<AssetRegister
 export async function unclaimedBalance(
   tx: Tx,
   accountId: string,
-  opts: { kind: 'COST' | 'ACCUM'; ignoreUnconfirmedLegacy?: boolean },
+  opts: { kind: 'COST' | 'ACCUM'; ignoreUnconfirmedLegacy?: boolean; asOf?: Day },
 ): Promise<Decimal> {
-  const movement = (await accountMovements(tx, {}, { accountIds: [accountId] })).get(accountId);
+  const { asOf } = opts;
+  const range = asOf === undefined ? {} : { end: asOf };
+  const movement = (await accountMovements(tx, range, { accountIds: [accountId] })).get(accountId);
   const debitNet = (movement?.debit ?? ZERO).sub(movement?.credit ?? ZERO);
   const isCost = opts.kind === 'COST';
-  const assets = (await loadAssets(tx, isCost ? { assetAccountId: accountId } : { accumulatedDepAccountId: accountId }))
-    .filter((a) => disposalJournalOf(a) === null);
+  const loaded = await loadAssets(tx, isCost ? { assetAccountId: accountId } : { accumulatedDepAccountId: accountId });
+  const legacyStart = asOf !== undefined && loaded.some((a) => a.acquisitionSource === LEGACY) ? await legacyStartDay(tx) : null;
+  const assets = loaded.filter((a) => {
+    const disposal = disposalJournalOf(a);
+    if (asOf === undefined) return disposal === null;
+    return recognisedOn(a, legacyStart) <= asOf && (disposal === null || businessDayOf(disposal.date) > asOf);
+  });
   const proven = assets.filter((a) => !(opts.ignoreUnconfirmedLegacy && a.acquisitionSource === LEGACY));
   if (isCost) return proven.reduce((left, a) => left.sub(a.acquisitionCost), debitNet);
 
-  const posted = await loadPostedDepreciation(tx, null, accountId);
-  const afterOpening = proven.reduce((left, a) => left.sub(a.openingAccumulated), debitNet.neg());
-  return assets.reduce((left, a) => left.sub(posted.get(a.id)?.total ?? ZERO), afterOpening);
+  const posted = await loadPostedDepreciation(tx, rangeBounds(range).lt ?? null, accountId);
+  const openingOf = (a: AssetFacts): Decimal => (asOf === undefined ? a.openingAccumulated : openingAccumulatedOn(a, asOf));
+  const afterOpening = proven.reduce((left, a) => left.sub(openingOf(a)), debitNet.neg());
+  return assets.reduce((left, a) => left.sub(posted.get(a.id)?.asOf ?? ZERO), afterOpening);
 }
 
 /**

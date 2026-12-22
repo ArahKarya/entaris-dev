@@ -2,9 +2,12 @@
  * E8-R4 OPENING (PR-10.A4b, plan step 10 §2.4, questions #4, #5, #18), fixture years 2445-2446.
  * - An asset owned before the cut-over: its journal (cost, accumulated, opening equity) on the cut-over
  *   day and a schedule from the cut-over month; fully depreciated; acquired after the cut-over.
- * - alreadyInGl: nothing posted, limited to the unregistered balance of both accounts; a journal over an
- *   unregistered balance asks first (OPENING_MAY_DUPLICATE); a closed cut-over year takes only alreadyInGl.
- * - A link to a journal of a closed year decides the closed months at once: IN_OPENING or ARREARS.
+ * - alreadyInGl: nothing posted, limited to the unregistered balance of both accounts, now and on the
+ *   opening day; a linked journal cannot take that balance again; a journal over an unregistered balance
+ *   asks first (OPENING_MAY_DUPLICATE); a closed cut-over year takes only alreadyInGl.
+ * - A link to a journal of a closed year decides the closed months at once: IN_OPENING or ARREARS. Months
+ *   before the cut-over in an open year are caught up against its expense, and refuse a NEW_JOURNAL.
+ * - closedMonths and the opening figures are refused where nothing uses them.
  * - Method none (land): no schedule, no depreciation accounts; the CHECK refuses that for other methods.
  * - A manual journal on a fixed asset account needs journal.control.
  * - Committed race: two alreadyInGl registrations over one balance.
@@ -36,10 +39,11 @@ import { systemAccounts } from '../../services/systemAccounts';
 import { invalidatePermissionCache } from '../../services/permissionService';
 import { ACCOUNT_CONTROL } from '../../services/ledger/accountGuard';
 import { accountBalancesAsOf } from '../../services/ledger/ledgerQueries';
-import { setOpeningBalanceInTx } from '../../services/ledger/openingBalance';
+import { describeAccountOpening, setOpeningBalanceInTx } from '../../services/ledger/openingBalance';
 import { OPENING_ACCUMULATED_TOO_HIGH, OPENING_REMAINING_MONTHS_REQUIRED } from '../../services/assets/fixedAssetCreate';
 import {
-  CLOSED_MONTHS_UNDECIDED, OPENING_AFTER_CUTOVER, OPENING_EXCEEDS_LEDGER, OPENING_MAY_DUPLICATE, OPENING_YEAR_CLOSED,
+  ACQUISITION_BEFORE_CUTOVER, CLOSED_MONTHS_NOT_APPLICABLE, CLOSED_MONTHS_UNDECIDED, OPENING_AFTER_CUTOVER, OPENING_EXCEEDS_LEDGER, OPENING_MAY_DUPLICATE,
+  OPENING_YEAR_CLOSED,
 } from '../../services/assets/fixedAssetOpening';
 import { PERIOD_LOCKED } from '../../utils/periodGuard';
 import { createCapUser } from '../helpers/rbacFixture';
@@ -85,10 +89,14 @@ interface World extends RegisterWorld {
 }
 
 /**
- * Runs `fn` on 15 March 2446 in a rolled back world whose cut-over is 1 January 2445. Afterwards the reports
- * agree and the asset register equals the GL on `matchOn`, compared with what the database held before.
+ * Runs `fn` on 15 March 2446 in a rolled back world with a stored cut-over. Afterwards the reports agree and
+ * the asset register equals the GL on `matchOn`, compared with what the database held before.
  */
-async function inWorld(fn: (tx: Tx, w: World) => Promise<void>, matchOn: readonly string[] = [CUTOVER, `${Y}-12-31`, `${NEXT}-12-31`]) {
+async function inWorld(
+  fn: (tx: Tx, w: World) => Promise<void>,
+  matchOn: readonly string[] = [CUTOVER, `${Y}-12-31`, `${NEXT}-12-31`],
+  cutover = CUTOVER,
+) {
   const reset = () => {
     invalidatePermissionCache();
     systemAccounts.invalidateCache();
@@ -105,7 +113,7 @@ async function inWorld(fn: (tx: Tx, w: World) => Promise<void>, matchOn: readonl
         const retained = (await leaf(tx, 'LABA-DITAHAN', 'EQUITY', 'EQUITY', 'FINANCING')).id;
         await mapRegisterRole(tx, 'OPENING_EQUITY', equity);
         await mapRegisterRole(tx, 'RETAINED_EARNINGS', retained);
-        await setCutoverDay(tx, CUTOVER);
+        await setCutoverDay(tx, cutover);
         const w: World = {
           ...base, equity, retained, next: await createFiscalYear(tx, { year: NEXT }),
           actor: await createCapUser(tx, ['doc.cancel', 'journal.control'], { perms: { fixed_assets: 'edit', journal: 'edit' } }),
@@ -150,11 +158,18 @@ const imported = (tx: Tx, w: World, cost: number, accumulated: number) => postRe
     { accountId: w.accounts.capital.id, credit: cost - accumulated },
   ],
 });
-/** A machine of 120 jt bought by hand on 10 March 2445: 2 jt a month from April. */
-const purchase = async (tx: Tx, w: World) => (await postReportJournal(tx, w, {
-  at: `${Y}-03-10`, sourceType: 'MANUAL',
-  lines: [{ accountId: w.registers.fixedAsset.id, debit: 120 * JT }, { accountId: w.accounts.cash.id, credit: 120 * JT }],
+/** A machine bought by hand, by default 120 jt on 10 March 2445: 2 jt a month from April. */
+const purchase = async (tx: Tx, w: World, at = `${Y}-03-10`, cost = 120 * JT) => (await postReportJournal(tx, w, {
+  at, sourceType: 'MANUAL',
+  lines: [{ accountId: w.registers.fixedAsset.id, debit: cost }, { accountId: w.accounts.cash.id, credit: cost }],
 })).journal;
+/** Depreciation charged by hand. */
+const chargedByHand = (tx: Tx, w: World, at: string, amount: number) => postReportJournal(tx, w, { at, lines: [
+  { accountId: w.registers.depreciationExpense.id, debit: amount }, { accountId: w.registers.accumulated.id, credit: amount },
+] });
+const newJournal = (w: World, over: Record<string, unknown> = {}) => register(w, {
+  acquisitionSource: 'NEW_JOURNAL', counterAccountId: w.accounts.cash.id, acquisitionDate: `${Y}-03-10`, acquisitionCost: 120 * JT, ...over,
+});
 const late = (w: World, journalId: string, over: Record<string, unknown> = {}, actor = w.actor) => register(w, {
   acquisitionSource: 'LINK_JOURNAL', acquisitionJournalEntryId: journalId, acquisitionDate: `${Y}-03-10`, acquisitionCost: 120 * JT, ...over,
 }, actor);
@@ -215,6 +230,18 @@ d('OPENING with its journal', () => {
     });
   });
 
+  it('fully depreciated without a salvage value: the opening balance of both accounts counts its journal', async () => {
+    await inWorld(async (tx, w) => {
+      const { body } = expectCreated(await opening(w, { openingAccumulated: 100 * JT, remainingMonths: 0 }));
+      const { entryNumber } = await tx.journalEntry.findUniqueOrThrow({ where: { id: body.acquisitionJournalEntryId } });
+      for (const [accountId, amount] of [[w.registers.fixedAsset.id, '100000000.00'], [w.registers.accumulated.id, '-100000000.00']]) {
+        expect(await describeAccountOpening(tx, accountId)).toMatchObject({ amount, journals: [], sameDayOpeningEquity: [entryNumber] });
+        const same = await setOpeningBalanceInTx(tx, { target: { kind: 'ACCOUNT', accountId }, amount, userId: w.userId });
+        expect(same.action).toBe('unchanged');
+      }
+    });
+  });
+
   it('refuses an asset acquired from the cut-over on, bad figures and a locked cut-over month; nothing is stored', async () => {
     await inWorld(async (tx, w) => {
       expect(await opening(w, { acquisitionDate: CUTOVER })).toMatchObject(refused(OPENING_AFTER_CUTOVER));
@@ -245,6 +272,42 @@ d('OPENING already in the ledger', () => {
       expect((await scheduleOf(tx, body.id))[0].month).toBe(`${Y}-01`);
       expect(await inGl(w, { acquisitionCost: 1, openingAccumulated: 0 })).toMatchObject(refused(OPENING_EXCEEDS_LEDGER));
       expect(await journals()).toBe(held);
+    });
+  });
+
+  it('a balance that arose after the opening day is not the opening of an older asset', async () => {
+    await inWorld(async (tx, w) => {
+      const may = await purchase(tx, w, `${Y}-05-10`, 100 * JT);
+      const older = { openingAccumulated: 0, remainingMonths: 36 };
+      const later = await inGl(w, older);
+      expect(later).toMatchObject(refused(OPENING_EXCEEDS_LEDGER));
+      expect(later.body.error).toContain(`Pada ${CUTOVER}, saldo akun aset`);
+      await purchase(tx, w, CUTOVER, 100 * JT);
+      await chargedByHand(tx, w, `${Y}-06-30`, 40 * JT);
+      expect((await inGl(w)).body.error).toContain(`Pada ${CUTOVER}, saldo akumulasi`);
+      await postReportJournal(tx, w, { at: `${Y}-06-30`, lines: [
+        { accountId: w.registers.accumulated.id, debit: 40 * JT }, { accountId: w.registers.depreciationExpense.id, credit: 40 * JT },
+      ] });
+      expectCreated(await inGl(w, older));
+      // The machine of May keeps its own journal.
+      expectCreated(await late(w, may.id, { acquisitionDate: `${Y}-05-10`, acquisitionCost: 100 * JT }));
+    });
+  });
+
+  it('a journal whose debit an alreadyInGl asset took cannot be linked, also not on the balance of a later purchase', async () => {
+    await inWorld(async (tx, w) => {
+      const first = await purchase(tx, w, CUTOVER, 100 * JT);
+      expectCreated(await inGl(w, { openingAccumulated: 0 }));
+      const again = () => late(w, first.id, { acquisitionDate: CUTOVER, acquisitionCost: 100 * JT });
+      expect(await again()).toMatchObject(refused(OPENING_EXCEEDS_LEDGER));
+
+      const may = await purchase(tx, w, `${Y}-05-10`, 100 * JT);
+      expect(await again()).toMatchObject(refused(OPENING_EXCEEDS_LEDGER));
+      // An asset nobody confirmed yet does not hold back the rightful link.
+      const { id, createdAt: _at, updatedAt: _up, ...row } = await tx.fixedAsset.findFirstOrThrow({ where: { category: 'IT-A4B' } });
+      const legacy = await tx.fixedAsset.create({ data: { ...row, assetNumber: `IT-A4B-${id.slice(0, 8)}`, acquisitionSource: 'LEGACY', openingAsOf: null } });
+      expectCreated(await late(w, may.id, { acquisitionDate: `${Y}-05-10`, acquisitionCost: 100 * JT }));
+      await tx.fixedAsset.update({ where: { id: legacy.id }, data: { status: 'Cancelled' } });
     });
   });
 
@@ -287,9 +350,7 @@ d('LINK_JOURNAL to a closed year', () => {
 
       // Charged by hand at year end, 17 jt instead of 18.
       await tx.fiscalYear.update({ where: { id: w.fy.id }, data: { isClosed: false } });
-      await postReportJournal(tx, w, { at: `${Y}-12-31`, lines: [
-        { accountId: w.registers.depreciationExpense.id, debit: 17 * JT }, { accountId: w.registers.accumulated.id, credit: 17 * JT },
-      ] });
+      await chargedByHand(tx, w, `${Y}-12-31`, 17 * JT);
       await closeYear(tx, w);
       expect(await late(w, journal.id, { closedMonths: 'IN_OPENING' })).toMatchObject(refused(OPENING_EXCEEDS_LEDGER));
       const { body } = expectCreated(await late(w, journal.id, { closedMonths: 'IN_OPENING', openingAccumulated: 17 * JT }));
@@ -319,6 +380,81 @@ d('LINK_JOURNAL to a closed year', () => {
       expect(await glOf(tx, w.retained)).toBe(-18 * JT);
       expect(await glOf(tx, w.registers.accumulated.id)).toBe(-18 * JT);
       expect(await glOf(tx, w.registers.depreciationExpense.id)).toBe(0);
+    });
+  });
+});
+
+d('months before the stored cut-over in an open year', () => {
+  const OPEN_BEFORE = [`${Y}-03-31`, `${Y}-08-31`, `${Y}-12-31`, `${NEXT}-12-31`];
+
+  it('ARREARS charges them to the expense of their own month, and is refused while that year is locked', async () => {
+    await inWorld(async (tx, w) => {
+      const journal = await purchase(tx, w);
+      expect(await late(w, journal.id)).toMatchObject(refused(CLOSED_MONTHS_UNDECIDED, 409));
+      const lockAt = (day: string) => {
+        const lockDate = new Date(`${day}T00:00:00.000Z`);
+        return tx.periodLock.upsert({ where: { id: 1 }, create: { id: 1, lockDate }, update: { lockDate } });
+      };
+      await lockAt(`${Y}-12-31`);
+      expect(await late(w, journal.id, { closedMonths: 'ARREARS' })).toMatchObject(refused(PERIOD_LOCKED));
+      expect(await assetsOf(tx)).toBe(0);
+      await lockAt(`${Y}-01-31`);
+
+      const { body } = expectCreated(await late(w, journal.id, { closedMonths: 'ARREARS' }));
+      const posted = (await scheduleOf(tx, body.id)).filter((r) => r.isPosted);
+      const journals = await tx.journalEntry.findMany({ where: { id: { in: posted.map((r) => r.journalEntryId!) } }, orderBy: { date: 'asc' } });
+      expect(journals.map((j) => j.date.toISOString().slice(0, 10))).toEqual(posted.map((r) => `${r.month}-01`));
+      expect([posted.length, posted[0].month, posted[8].month]).toEqual([9, `${Y}-04`, `${Y}-12`]);
+      expect(await glOf(tx, w.registers.depreciationExpense.id, `${Y}-12-31`)).toBe(18 * JT);
+      expect(await glOf(tx, w.retained)).toBe(0);
+    }, OPEN_BEFORE, `${NEXT}-01-01`);
+  });
+
+  it('a closed year goes to retained earnings and the open months after it to the expense', async () => {
+    await inWorld(async (tx, w) => {
+      const journal = await purchase(tx, w);
+      await closeYear(tx, w);
+      const { body } = expectCreated(await late(w, journal.id, { closedMonths: 'ARREARS' }));
+      const rows = await scheduleOf(tx, body.id);
+      expect([rows.filter((r) => r.isPosted).length, rows[11].month, rows[11].isPosted]).toEqual([11, `${NEXT}-03`, false]);
+      expect(await glOf(tx, w.retained)).toBe(-18 * JT);
+      expect(await glOf(tx, w.registers.depreciationExpense.id)).toBe(4 * JT);
+      expect(await glOf(tx, w.registers.accumulated.id)).toBe(-22 * JT);
+    }, OPEN_BEFORE.slice(-1), `${NEXT}-03-01`);
+  });
+
+  it('a new acquisition journal is refused for them; bought in the last month before the cut-over it is not', async () => {
+    await inWorld(async (tx, w) => {
+      const early = await newJournal(w);
+      expect(early).toMatchObject(refused(ACQUISITION_BEFORE_CUTOVER));
+      expect(early.body.error).toContain(`9 bulan penyusutan aset ini (${Y}-04 s.d. ${Y}-12, Rp 18.000.000)`);
+      expect(await assetsOf(tx)).toBe(0);
+      const { body } = expectCreated(await newJournal(w, { acquisitionDate: `${Y}-12-10` }));
+      expect((await scheduleOf(tx, body.id))[0].month).toBe(`${NEXT}-01`);
+    }, OPEN_BEFORE, `${NEXT}-01-01`);
+  });
+});
+
+d('statements about past depreciation that nothing would use', () => {
+  it('are refused instead of dropped, and nothing is stored', async () => {
+    await inWorld(async (tx, w) => {
+      const unused = refused(CLOSED_MONTHS_NOT_APPLICABLE);
+      const journal = await purchase(tx, w);
+      // Every month is still open: charging April to June by hand is no reason to skip them.
+      for (const over of [
+        { closedMonths: 'IN_OPENING', openingAccumulated: 6 * JT, remainingMonths: 57 }, { closedMonths: 'ARREARS' },
+        { openingAccumulated: 6 * JT }, { remainingMonths: 57 },
+      ]) expect(await late(w, journal.id, over), JSON.stringify(over)).toMatchObject(unused);
+      for (const over of [{ closedMonths: 'ARREARS' }, { openingAccumulated: 6 * JT }, { remainingMonths: 57 }]) {
+        expect(await newJournal(w, over), JSON.stringify(over)).toMatchObject(unused);
+      }
+      expect(await opening(w, { closedMonths: 'ARREARS' })).toMatchObject(unused);
+
+      await closeYear(tx, w);
+      expect(await late(w, journal.id, { closedMonths: 'ARREARS', openingAccumulated: 6 * JT })).toMatchObject(unused);
+      expect(await late(w, journal.id, { closedMonths: 'ARREARS', remainingMonths: 57 })).toMatchObject(unused);
+      expect(await assetsOf(tx)).toBe(0);
+      expectCreated(await late(w, journal.id, { closedMonths: 'ARREARS' }));
     });
   });
 });

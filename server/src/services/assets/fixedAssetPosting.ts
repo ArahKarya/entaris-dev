@@ -145,6 +145,12 @@ const beforeCutoverRefusal = (originDay: string, cutoverDay: string): Refusal =>
   message: `Bulan ${originDay.slice(0, 7)} sebelum tanggal cut-over saldo awal (${cutoverDay}), jadi penyusutannya biasanya sudah termasuk akumulasi di saldo awal dan tidak diposting seperti biasa. Bulan sejak cut-over tetap bisa diposting. Periksa saldo awal akun akumulasi; bila bulan itu memang belum pernah dibebankan, pemegang hak journal.control bisa menyusulkannya dengan konfirmasi.`,
 });
 
+/** The month's year is open but locked to its end: posting later would put the expense in another year. */
+export const lockedToYearEndRefusal = (yearName: string, period: string): Refusal => ({
+  code: PERIOD_LOCKED,
+  message: `Tahun buku ${yearName} masih terbuka tetapi sudah dikunci sampai akhir tahun, jadi penyusutan ${period} tidak bisa masuk tahun yang benar. Minta pemegang hak Kunci Periode memundurkan kunci.`,
+});
+
 async function rulingFor(tx: Tx, originDay: string, cutoverDay: string | null, now: Date): Promise<MonthRuling> {
   const period = originDay.slice(0, 7);
   const year = await fiscalYearOn(tx, startOfBusinessDay(originDay));
@@ -161,10 +167,7 @@ async function rulingFor(tx: Tx, originDay: string, cutoverDay: string | null, n
     } };
   }
   if (cutoverDay !== null && originDay < cutoverDay) return { kind: 'refused', refusal: beforeCutoverRefusal(originDay, cutoverDay) };
-  const lockedToYearEnd: Refusal = {
-    code: PERIOD_LOCKED,
-    message: `Tahun buku ${year.name} masih terbuka tetapi sudah dikunci sampai akhir tahun, jadi penyusutan ${period} tidak bisa masuk tahun yang benar. Minta pemegang hak Kunci Periode memundurkan kunci.`,
-  };
+  const lockedToYearEnd = lockedToYearEndRefusal(year.name, period);
   try {
     const posting = await postingDayFor(tx, originDay, { now });
     return posting.crossesOpenYear ? { kind: 'refused', refusal: lockedToYearEnd } : { kind: 'post', posting };

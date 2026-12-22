@@ -27,7 +27,7 @@ import { mappedAccount } from '../systemAccounts';
 import { lockAccounts } from '../coa/accountStructure';
 import { assertPostableAccount, DOCUMENT_RULE, loadControlAccountMap, OPENING_ACCOUNT_RULE, postableAccountProblem, type AccountLite } from './accountGuard';
 import { cancelJournalsInTx, type JournalWithItems } from './cancelJournals';
-import { classifyLegacyJournal, sourceKeys, type OpeningPartyKind } from './journalSource';
+import { ASSET_ACQUISITION_PREFIX, classifyLegacyJournal, sourceKeys, type OpeningPartyKind } from './journalSource';
 import { postJournal } from './postJournal';
 import { findActivePartyOpeningJournals, recordedPartyOpening, setPartyOpeningInTx } from './openingBalanceParty';
 
@@ -235,7 +235,8 @@ const signed = (rootType: string, debit: Prisma.Decimal.Value, credit: Prisma.De
  * active rows ON that day of journals that also touch the opening equity account and are not an
  * OPENING:* journal of this service (an opening balance entered another way, e.g. "Setoran modal
  * awal" against 3.1 on 1 January, or the same entry from a journal import or a recurring template,
- * which carry an IMPORT:/RECURRING: key). Journals in `excludeJournalIds` are left out.
+ * which carry an IMPORT:/RECURRING: key), and of the opening journals of fixed assets, which have no
+ * equity line when the asset is fully depreciated. Journals in `excludeJournalIds` are left out.
  */
 export async function openingBase(tx: Db, accountId: string, day: string, excludeJournalIds: readonly string[]): Promise<Decimal> {
   const [account, equity] = await Promise.all([
@@ -261,9 +262,12 @@ export async function openingBase(tx: Db, accountId: string, day: string, exclud
             SELECT 1 FROM journal_entries je
             WHERE je.id = ale.reference_id
               AND (je.source_key IS NULL OR je.source_key NOT LIKE 'OPENING:%')
-              AND EXISTS (
-                SELECT 1 FROM journal_entry_accounts ji
-                WHERE ji.journal_entry_id = je.id AND ji.account_id = ${equity?.accountId ?? ''} AND ji.account_id <> ${accountId}
+              AND (
+                (je.source_type = 'OPENING' AND je.source_key LIKE ${`${ASSET_ACQUISITION_PREFIX}%`})
+                OR EXISTS (
+                  SELECT 1 FROM journal_entry_accounts ji
+                  WHERE ji.journal_entry_id = je.id AND ji.account_id = ${equity?.accountId ?? ''} AND ji.account_id <> ${accountId}
+                )
               )
           )
         )
@@ -306,7 +310,7 @@ export interface AccountOpeningView {
   journals: OpeningJournalRef[];
   /** Active unkeyed opening journals; the opening audit must decide on them before the balance can change. */
   legacyJournals: OpeningJournalRef[];
-  /** Entry numbers of other-way openings on the cut-over day (against the opening equity) that openingBase already counts. */
+  /** Entry numbers of other-way openings on the cut-over day (against the opening equity, or of a fixed asset) that openingBase already counts. */
   sameDayOpeningEquity: string[];
   editable: boolean;
   /** Error code the PATCH would refuse with (account rule code, OPENING_ACCOUNT_KIND, OPENING_LEGACY_REVIEW); null when editable. */
@@ -355,7 +359,13 @@ export async function describeAccountOpening(db: Db, accountId: string): Promise
         where: {
           status: { not: 'Cancelled' },
           date: { gte: openingJournalInstant(cutover.day), lt: openingJournalInstant(addDays(cutover.day, 1)) },
-          AND: [{ items: { some: { accountId } } }, { items: { some: { accountId: equity.accountId } } }],
+          AND: [
+            { items: { some: { accountId } } },
+            { OR: [
+              { items: { some: { accountId: equity.accountId } } },
+              { sourceType: 'OPENING', sourceKey: { startsWith: ASSET_ACQUISITION_PREFIX } },
+            ] },
+          ],
           OR: [{ sourceKey: null }, { NOT: { sourceKey: { startsWith: 'OPENING:' } } }],
         },
         select: { entryNumber: true },
