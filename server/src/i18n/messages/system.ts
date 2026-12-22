@@ -178,6 +178,10 @@ export const SYSTEM_MESSAGES: MessageDictionary = {
   "riwayat alokasi pembayaran bisa diubah": "the payment allocation history can be changed",
   // Both tables broken at once: checkRequiredTriggers joins the distinct purposes in REQUIRED_TRIGGERS order.
   "jejak audit bisa diubah, riwayat alokasi pembayaran bisa diubah": "the audit trail and the payment allocation history can be changed",
+  // health checks: schema guards, document revision archive (E7-R14)
+  "arsip revisi dokumen bisa diubah": "the document revision archive can be changed",
+  // checkRequiredTriggers joins the distinct purposes in REQUIRED_TRIGGERS order; this one is listed last.
+  "{0}, arsip revisi dokumen bisa diubah": "{0}, and the document revision archive can be changed",
   "Semua trigger database aktif": "All database triggers are active",
   // sales accounts/totals (E4-R11/R12): health check of the sales document total constraints
   "Semua constraint database ada": "All database constraints are present",

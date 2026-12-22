@@ -14,8 +14,10 @@ const PAYMENT_ALLOCATION_TRIGGERS: Record<string, string> = {
   payment_allocations_append_only_update: 'O',
   payment_allocations_append_only_delete: 'O',
 };
+/** The document_revisions trigger fires unless a case names it (E7-R14, PR-8.P10). */
+const DOCUMENT_REVISION_TRIGGERS: Record<string, string> = { document_revisions_append_only_row: 'O' };
 const rows = (enabled: Record<string, string>) => {
-  const state: Record<string, string> = { ...PAYMENT_ALLOCATION_TRIGGERS, ...enabled };
+  const state: Record<string, string> = { ...PAYMENT_ALLOCATION_TRIGGERS, ...DOCUMENT_REVISION_TRIGGERS, ...enabled };
   return REQUIRED_TRIGGERS.filter((t) => state[t.name] !== undefined).map((t) => ({ table: t.table, name: t.name, enabled: state[t.name] }));
 };
 
@@ -57,7 +59,7 @@ describe('checkRequiredTriggers', () => {
       db.queryRaw.mockResolvedValue(rows({ audit_trail_append_only_row: 'O', audit_trail_append_only_truncate: 'O', [extra.name]: 'D' }));
       const r = await checkRequiredTriggers();
       expect(r.message).toBe('1 trigger database nonaktif; buku besar bisa tidak seimbang. Aktifkan lagi dengan ALTER TABLE <tabel> ENABLE TRIGGER <nama> untuk: accounting_ledger_entries.trg_example.');
-      expect(db.queryRaw.mock.calls.at(-1)?.[1]).toEqual(['audit_trail', 'payment_allocations', 'accounting_ledger_entries']);
+      expect(db.queryRaw.mock.calls.at(-1)?.[1]).toEqual(['audit_trail', 'payment_allocations', 'document_revisions', 'accounting_ledger_entries']);
     } finally {
       REQUIRED_TRIGGERS.pop();
     }
@@ -79,11 +81,20 @@ describe('checkRequiredTriggers', () => {
     expect(r.message).toMatch(/^1 trigger database hilang; riwayat alokasi pembayaran bisa diubah\./);
   });
 
-  it('translates the joined purposes when triggers on both tables are missing', async () => {
+  it('names the document revision archive when its trigger is missing', async () => {
+    db.queryRaw.mockResolvedValue(rows({ audit_trail_append_only_row: 'O', audit_trail_append_only_truncate: 'O' })
+      .filter((r) => r.name !== 'document_revisions_append_only_row'));
+    const r = await checkRequiredTriggers();
+    expect(r.status).toBe('error');
+    expect(r.details).toEqual([{ table: 'document_revisions', name: 'document_revisions_append_only_row', problem: 'missing' }]);
+    expect(r.message).toMatch(/^1 trigger database hilang; arsip revisi dokumen bisa diubah\./);
+  });
+
+  it('translates the joined purposes when the triggers of every table are missing', async () => {
     db.queryRaw.mockResolvedValue([]);
     const r = await checkRequiredTriggers();
-    expect(r.message).toMatch(/^4 trigger database hilang; jejak audit bisa diubah, riwayat alokasi pembayaran bisa diubah\./);
-    expect(translateMessage(r.message, 'en')).toBe('4 database triggers are missing; the audit trail and the payment allocation history can be changed. After restoring an older backup, restart the app; if the check stays red, re-run the trigger migration SQL as described in MIGRATION.md (section Migrasi trigger).');
+    expect(r.message).toMatch(/^5 trigger database hilang; jejak audit bisa diubah, riwayat alokasi pembayaran bisa diubah, arsip revisi dokumen bisa diubah\./);
+    expect(translateMessage(r.message, 'en')).toBe('5 database triggers are missing; the audit trail and the payment allocation history can be changed, and the document revision archive can be changed. After restoring an older backup, restart the app; if the check stays red, re-run the trigger migration SQL as described in MIGRATION.md (section Migrasi trigger).');
   });
 
   it('has an English message for every combination of broken trigger purposes', async () => {

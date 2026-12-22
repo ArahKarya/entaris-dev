@@ -179,6 +179,24 @@ docker compose run --rm app sh -c "cd /app/server && npx prisma migrate resolve 
 
 Setelah migrasi berjalan, tanggal itu tidak bisa diubah lewat aplikasi karena trigger menolaknya.
 
+### Migrasi trigger arsip revisi dokumen (`20261201900000_document_revisions`)
+
+Migrasi ini hanya DDL dan tanpa data: tabel baru `document_revisions` (arsip baris lama yang diganti
+saat edit Data Produksi) beserta fungsi `entaris_document_revisions_append_only()` dan satu trigger
+baris yang menolak UPDATE dan DELETE. Tidak ada trigger TRUNCATE, jadi "Hapus data uji coba" dan
+reset data tetap mengosongkan tabel ini. Penyebab gagal sama dengan trigger jejak audit (user database
+aplikasi bukan pemilik tabel); langkah perbaikannya sama (ganti folder migrasinya). SQL migrasi ini
+aman diulang, jadi trigger yang hilang dipulihkan dengan:
+
+```bash
+docker compose run --rm app sh -c "cd /app/server && npx prisma db execute --schema prisma/schema.prisma --file prisma/migrations/20261201900000_document_revisions/migration.sql"
+```
+
+Trigger nonaktif diaktifkan lagi dengan `ALTER TABLE document_revisions ENABLE TRIGGER
+document_revisions_append_only_row;`. Hapus data dummy lama dan pembersih fixture tes memakai
+`SELECT set_config('entaris.audit_purge', 'on', true)` di transaksinya sendiri. Riwayat edit produksi
+dari sebelum migrasi ini sudah terhapus dan tidak bisa dipulihkan.
+
 ### Migrasi trigger buku besar (`ledger_balance_triggers`)
 
 Migrasi ini (belum dirilis; di-gate di rencana langkah 5) hanya DDL: dua trigger tertunda yang

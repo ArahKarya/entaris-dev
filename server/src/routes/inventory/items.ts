@@ -19,7 +19,7 @@ import {
   usesListMode,
 } from '../../services/inventoryItemList';
 import { logger } from '../../lib/logger';
-import { assertItemAccountValid, assertItemChangeAllowed, itemHoldsStock, ITEM_HAS_STOCK } from '../../services/inventory/itemMasterGuard';
+import { assertItemAccountValid, assertItemChangeAllowed, itemHoldsStock, ITEM_HAS_MOVEMENTS, ITEM_HAS_STOCK } from '../../services/inventory/itemMasterGuard';
 import { valuedStockCard } from '../../services/inventory/stockAsOf';
 import { businessToday, parseDateParam } from '../../utils/businessDate';
 import { listBatchAvailability } from '../../services/inventory/batchAvailability';
@@ -279,11 +279,13 @@ router.delete('/:id', async (req: AuthRequest, res) => {
       const locked = await tx.$queryRaw<{ id: string }[]>`SELECT id FROM inventory_items WHERE id = ${id} FOR UPDATE`;
       if (locked.length === 0) return false;
 
-      // Check if item has stock movements
-      const movementCount = await tx.stockMovement.count({ where: { itemId: id, isCancelled: false } });
+      // Any movement, cancelled ones included, is stock history: an item that ever moved is kept and
+      // can only be deactivated (E7-R14).
+      const movementCount = await tx.stockMovement.count({ where: { itemId: id } });
       if (movementCount > 0) {
         throw new BusinessError(
-          `Item memiliki ${movementCount} mutasi stok aktif. Batalkan semua mutasi terlebih dahulu atau nonaktifkan item.`,
+          `Item memiliki ${movementCount} mutasi stok (termasuk yang dibatalkan), jadi tidak dapat dihapus agar riwayat stok tetap utuh. Nonaktifkan item jika tidak ingin dipakai lagi.`,
+          ITEM_HAS_MOVEMENTS,
         );
       }
 
@@ -306,8 +308,6 @@ router.delete('/:id', async (req: AuthRequest, res) => {
         );
       }
 
-      // Safe to delete — also remove cancelled movements
-      await tx.stockMovement.deleteMany({ where: { itemId: id } });
       await tx.inventoryItem.delete({ where: { id } });
       return true;
     });

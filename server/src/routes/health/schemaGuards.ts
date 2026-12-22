@@ -14,13 +14,15 @@ export interface RequiredTrigger {
 
 /**
  * audit_trail append-only (E7-R11, migration 20261106000000_audit_trail_append_only);
- * payment_allocations append-only (E7-R14, migration 20261201100000_payment_allocation_soft_cancel).
+ * payment_allocations append-only (E7-R14, migration 20261201100000_payment_allocation_soft_cancel);
+ * document_revisions append-only (E7-R14, migration 20261201900000_document_revisions).
  */
 export const REQUIRED_TRIGGERS: readonly RequiredTrigger[] = [
   { table: 'audit_trail', name: 'audit_trail_append_only_row', purpose: 'jejak audit bisa diubah' },
   { table: 'audit_trail', name: 'audit_trail_append_only_truncate', purpose: 'jejak audit bisa diubah' },
   { table: 'payment_allocations', name: 'payment_allocations_append_only_update', purpose: 'riwayat alokasi pembayaran bisa diubah' },
   { table: 'payment_allocations', name: 'payment_allocations_append_only_delete', purpose: 'riwayat alokasi pembayaran bisa diubah' },
+  { table: 'document_revisions', name: 'document_revisions_append_only_row', purpose: 'arsip revisi dokumen bisa diubah' },
 ];
 
 interface TriggerRow {

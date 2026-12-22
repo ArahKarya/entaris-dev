@@ -9,7 +9,8 @@
  *   stock is already 0; once the Invoice picked it up, or the Surat Jalan is cancelled, it is free.
  * - An item with no stock and no movement can change unit; one with only a cancelled movement too.
  * - A revenue account (4.1) or an asset account outside the inventory group is 400.
- * - DELETE runs under the item lock and still refuses an item with an active movement.
+ * - DELETE runs under the item lock and refuses an item with any movement, cancelled ones included
+ *   (E7-R14); stock with no movement behind it is refused ITEM_HAS_STOCK.
  * - A warehouse holding 5 ton, or negative stock, cannot be deactivated; neither can the default
  *   warehouse; an empty one can, and other edits of a stocked warehouse pass.
  */
@@ -304,7 +305,7 @@ d('item master while it carries stock (E3-R5)', () => {
     });
   });
 
-  it('deletes an item without activity, and refuses one with an active movement', async () => {
+  it('deletes an item without activity, and refuses one with an active or a cancelled movement', async () => {
     await inRollback(async (tx) => {
       const sub = await inventorySubtree(tx);
       const own = await sub.child();
@@ -312,11 +313,15 @@ d('item master while it carries stock (E3-R5)', () => {
       await movement(tx, used.id, wh.id);
       const refused = await deleteItem(used.id);
       expect(refused.status).toBe(400);
-      expect(refused.body.error).toMatch(/mutasi stok aktif/);
+      expect(refused.body.code).toBe('ITEM_HAS_MOVEMENTS');
       expect(await tx.inventoryItem.count({ where: { id: used.id } })).toBe(1);
 
+      const { item: cancelledOnly } = await stockedItem(tx, own.id, 0);
+      await movement(tx, cancelledOnly.id, wh.id, { cancelled: true });
+      expect((await deleteItem(cancelledOnly.id)).body.code).toBe('ITEM_HAS_MOVEMENTS');
+      expect(await tx.stockMovement.count({ where: { itemId: cancelledOnly.id } })).toBe(1);
+
       const { item: clean } = await stockedItem(tx, own.id, 0);
-      await movement(tx, clean.id, wh.id, { cancelled: true });
       expect((await deleteItem(clean.id)).status).toBe(200);
       expect(await tx.inventoryItem.count({ where: { id: clean.id } })).toBe(0);
 
@@ -328,9 +333,10 @@ d('item master while it carries stock (E3-R5)', () => {
     await inRollback(async (tx) => {
       const sub = await inventorySubtree(tx);
       const own = await sub.child();
-      const { item } = await stockedItem(tx, own.id, 120);
-      // Legacy stock: the seeded opening movement is cancelled, so none is active behind the 120 kg.
-      await tx.stockMovement.updateMany({ where: { itemId: item.id }, data: { isCancelled: true } });
+      // Legacy drift: 120 kg on the item and its warehouse row with no movement behind them.
+      const { item, wh } = await stockedItem(tx, own.id, 0);
+      await tx.inventoryItem.update({ where: { id: item.id }, data: { currentStock: 120, averageCost: 1000 } });
+      await tx.inventoryStock.create({ data: { itemId: item.id, warehouseId: wh.id, currentStock: 120 } });
       const refused = await deleteItem(item.id);
       expect(refused.status).toBe(400);
       expect(refused.body.code).toBe('ITEM_HAS_STOCK');

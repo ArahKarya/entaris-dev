@@ -135,11 +135,12 @@ export async function editProductionRunInTx(
   };
   if (!keepsManual) await assertManualHppAllowed(tx, body, actingUserId);
   if (valueKept) {
+    // Archived before the header update, so the revision holds the run as it was (E7-R14).
+    await clearProductionRunHeaderDetails(tx, runId, { userId });
     await tx.productionRun.update({
       where: { id: runId },
       data: { ...runHeaderData(body), ...(oldRun.hppManualOverride ? { hppOverrideReason: body.hppOverrideReason?.trim() || null } : {}) },
     });
-    await clearProductionRunHeaderDetails(tx, runId);
     await persistProductionRunHeaderDetails(tx, runId, body, {
       inputQty: sumQty(body.inputs),
       produkQty: sumQty(body.outputs.filter((o) => !o.isByProduct)),
@@ -159,7 +160,8 @@ export async function editProductionRunInTx(
     userId,
     trail: cancelTrail(userId, 'Revisi produksi'),
   });
-  await clearProductionRunDetails(tx, runId);
+  // The old lines, costs, processes and OEE rows are archived to document_revisions first (E7-R14).
+  await clearProductionRunDetails(tx, runId, { userId });
 
   // Loaded after the reversal, so inputs and batches are checked against the restored stock (the
   // run's own consumption is back in its batches); the ledger then values them from the restored book.
