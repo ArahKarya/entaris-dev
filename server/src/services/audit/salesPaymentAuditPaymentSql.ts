@@ -42,7 +42,7 @@ const remainderCte = (o: PaymentSqlOptions) => {
       LEFT JOIN LATERAL (
         SELECT SUM(pa.allocated_amount) FILTER (WHERE pa.invoice_type NOT LIKE 'Opening%') AS invoices,
                SUM(pa.allocated_amount) FILTER (WHERE pa.invoice_type LIKE 'Opening%') AS opening
-          FROM payment_allocations pa WHERE ${allocWhere}
+          FROM payment_allocations pa WHERE ${allocWhere} /* NOT pa.is_cancelled once the column exists (o.softCancel) */
       ) a ON true
      WHERE p.payment_type::text IN ('Receive', 'Pay') AND p.status::text <> 'Cancelled'
   )`;
@@ -117,7 +117,7 @@ export function allocationHistorySql(): Prisma.Sql {
       FROM payments p
       LEFT JOIN parties pt ON pt.id = p.party_id
      WHERE p.payment_type::text IN ('Receive', 'Pay') AND p.status::text = 'Cancelled'
-       AND NOT EXISTS (SELECT 1 FROM payment_allocations pa WHERE pa.payment_id = p.id)`]);
+       AND NOT EXISTS (SELECT 1 FROM payment_allocations pa WHERE pa.payment_id = p.id /* any row, is_cancelled too: history kept */)`]);
 }
 
 /**
