@@ -2276,6 +2276,7 @@
     "actions": {
       "edit": "Edit",
       "run": "Run now",
+      "catchUp": "Catch up",
       "deactivate": "Deactivate",
       "activate": "Activate"
     },
@@ -2302,8 +2303,25 @@
     },
     "runDialog": {
       "title": "Run the template now?",
-      "description": "Template <b>{{name}}</b> will immediately create a journal dated on its due date, {{current}}, and posted to the General Ledger. The next run moves <b>{{period}}</b> on from that date. A template that is not due yet is not run.",
+      "description": "Template <b>{{name}}</b> will immediately create a journal dated on its due date, {{current}} (the first day of the open period if its period is locked or closed), and posted to the General Ledger. The next run moves <b>{{period}}</b> on from that date. A template that is not due yet is not run.",
       "confirm": "Yes, run"
+    },
+    "catchUp": {
+      "title": "Catch up due dates?",
+      "description": "Due dates of template {{name}} that are not posted yet. Each date becomes one journal in the General Ledger, oldest first, and the run stops at the first failure.",
+      "listLabel": "Due dates not posted yet",
+      "moved": "Its period is locked or closed: journal dated {{date}}",
+      "none": "No due dates are waiting.",
+      "truncated": "Showing {{shown}} of {{total}}. Catch up this part first, then repeat for the rest.",
+      "confirm_one": "Post {{count}} journal",
+      "confirm_other": "Post {{count}} journals",
+      "confirmIdle": "Post journals",
+      "done_one": "{{count}} catch-up journal posted.",
+      "done_other": "{{count}} catch-up journals posted.",
+      "stopped_one": "{{count}} journal posted, then stopped at due date {{date}}: {{error}}",
+      "stopped_other": "{{count}} journals posted, then stopped at due date {{date}}: {{error}}",
+      "failed": "Could not catch up the due dates.",
+      "previewFailed": "Could not load the due dates."
     }
   },
   "reviewTable": {

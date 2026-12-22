@@ -2276,6 +2276,7 @@
     "actions": {
       "edit": "Edit",
       "run": "Jalankan sekarang",
+      "catchUp": "Susulkan",
       "deactivate": "Nonaktifkan",
       "activate": "Aktifkan"
     },
@@ -2302,8 +2303,25 @@
     },
     "runDialog": {
       "title": "Jalankan template sekarang?",
-      "description": "Template <b>{{name}}</b> akan langsung membuat jurnal bertanggal jatuh temponya, {{current}}, yang terposting ke buku besar. Jadwal berikutnya maju <b>{{period}}</b> dari tanggal itu. Template yang belum jatuh tempo tidak dijalankan.",
+      "description": "Template <b>{{name}}</b> akan langsung membuat jurnal bertanggal jatuh temponya, {{current}} (hari pertama periode terbuka bila periodenya dikunci atau ditutup), yang terposting ke buku besar. Jadwal berikutnya maju <b>{{period}}</b> dari tanggal itu. Template yang belum jatuh tempo tidak dijalankan.",
       "confirm": "Ya, jalankan"
+    },
+    "catchUp": {
+      "title": "Susulkan jatuh tempo?",
+      "description": "Jatuh tempo template {{name}} yang belum diposting. Setiap tanggal menjadi satu jurnal di buku besar, dari yang paling lama, dan berhenti bila ada yang gagal.",
+      "listLabel": "Jatuh tempo yang belum diposting",
+      "moved": "Periodenya dikunci atau ditutup: jurnal bertanggal {{date}}",
+      "none": "Tidak ada jatuh tempo yang menunggu.",
+      "truncated": "Ditampilkan {{shown}} dari {{total}}. Susulkan bagian ini dulu, lalu ulangi untuk sisanya.",
+      "confirm_one": "Posting {{count}} jurnal",
+      "confirm_other": "Posting {{count}} jurnal",
+      "confirmIdle": "Posting jurnal",
+      "done_one": "{{count}} jurnal susulan diposting.",
+      "done_other": "{{count}} jurnal susulan diposting.",
+      "stopped_one": "{{count}} jurnal diposting, lalu berhenti di jatuh tempo {{date}}: {{error}}",
+      "stopped_other": "{{count}} jurnal diposting, lalu berhenti di jatuh tempo {{date}}: {{error}}",
+      "failed": "Gagal menyusulkan jatuh tempo.",
+      "previewFailed": "Gagal memuat daftar jatuh tempo."
     }
   },
   "reviewTable": {
