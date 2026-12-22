@@ -9339,7 +9339,7 @@
       "group": "Bank & Kas",
       "toolset": "pengajuan-pembayaran",
       "module": "payment_request",
-      "desc": "Detail satu pengajuan: header, rincian biaya, lampiran, riwayat tahap (history), jurnal pembayaran, data pertanggungjawaban uang muka, umur uang muka, dan daftar aksi yang boleh dilakukan user saat ini (edit, decide, verify, pay, cancel, cancelPayment, settlement.*).",
+      "desc": "Detail satu pengajuan: header, rincian biaya, lampiran, riwayat tahap (history), jurnal pembayaran, data pertanggungjawaban uang muka, daftar jurnal selain pembayaran yang masih aktif (journals: jenis, hari asal, jumlah uang muka yang ditutup), umur uang muka, dan daftar aksi yang boleh dilakukan user saat ini (edit, decide, verify, pay, cancel, cancelPayment, settlement.*).",
       "risk": "read",
       "roles": [
         "Admin",

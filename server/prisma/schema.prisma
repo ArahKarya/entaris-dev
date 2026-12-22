@@ -195,6 +195,7 @@ model JournalEntry {
   gaMaterialRequest          GaMaterialRequest?          @relation("GaMaterialRequestJournal")
   paymentRequest             PaymentRequest?             @relation("PaymentRequestJournal")
   paymentRequestSettlement   PaymentRequest?             @relation("PaymentRequestSettlementJournal")
+  paymentRequestJournal      PaymentRequestJournal?
   submittedAt                DateTime?                   @map("submitted_at")
   isDummy                    Boolean                     @default(false) @map("is_dummy")
   /// Where the journal came from; NULL = unknown legacy row, treated as "not manual".
@@ -4013,6 +4014,7 @@ model PaymentRequest {
   sourceRef                      String?                        @map("source_ref")
   lines                          PaymentRequestLine[]
   settlementLines                PaymentRequestSettlementLine[]
+  journals                       PaymentRequestJournal[]
   attachments                    PaymentRequestAttachment[]
   history                        PaymentRequestHistory[]
   createdAt                      DateTime                       @default(now()) @map("created_at")
@@ -4067,6 +4069,25 @@ model PaymentRequestSettlementLine {
 
   @@index([paymentRequestId])
   @@map("payment_request_settlement_lines")
+}
+
+/// Every journal a payment request posted besides its payment. Rows of a cancelled journal stay as
+/// history: read through services/paymentRequestJournals.ts, or join journalEntry.status <> Cancelled.
+model PaymentRequestJournal {
+  id               String         @id @default(uuid())
+  paymentRequestId String         @map("payment_request_id")
+  paymentRequest   PaymentRequest @relation(fields: [paymentRequestId], references: [id], onDelete: Cascade)
+  journalEntryId   String         @unique @map("journal_entry_id")
+  journalEntry     JournalEntry   @relation(fields: [journalEntryId], references: [id], onDelete: Restrict)
+  kind             String // SETTLEMENT | ACCRUAL (CHECK in SQL)
+  /// Business day the entry belongs to; the journal date is later when that period was closed.
+  originDay        DateTime       @map("origin_day") @db.Date
+  /// Total credit to the employee advance account in the journal, the returned remainder included.
+  advanceAmount    Decimal        @default(0) @map("advance_amount") @db.Decimal(15, 2)
+  createdAt        DateTime       @default(now()) @map("created_at")
+
+  @@index([paymentRequestId])
+  @@map("payment_request_journals")
 }
 
 model PaymentRequestAttachment {
