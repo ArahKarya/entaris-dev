@@ -416,7 +416,8 @@
       "docRefCustomer": "Aging Piutang",
       "docRefSupplier": "Aging Hutang",
       "partner": "Nama Mitra",
-      "current": "Belum JT"
+      "current": "Belum JT",
+      "unaged": "Penyesuaian & Selisih GL"
     }
   },
   "daily": {

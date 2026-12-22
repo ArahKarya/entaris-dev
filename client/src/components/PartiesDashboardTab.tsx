@@ -16,6 +16,12 @@ interface AgingBucket {
   d60: number;
   d90: number;
   over90: number;
+  /** Manual journals with a party on the side's accounts: no age. */
+  adjustments?: number;
+  /** GL balance less documents, openings and adjustments: no age. */
+  difference?: number;
+  /** The GL balance of the side's accounts = buckets + adjustments + difference. */
+  total?: number;
 }
 
 interface TopParty {
@@ -70,7 +76,11 @@ const PANEL = 'rounded-lg border border-border bg-card text-card-foreground shad
 function AgingBar({ data, label }: { data: AgingBucket; label: string }) {
   const { t } = useTranslation('dashboard');
   const buckets = [data.current, data.d30, data.d60, data.d90, data.over90];
-  const total = buckets.reduce((s, v) => s + v, 0);
+  const unaged = (data.adjustments ?? 0) + (data.difference ?? 0);
+  // The headline is the GL total from the server; the bar splits the positive aged amounts only.
+  const total = data.total ?? buckets.reduce((s, v) => s + v, 0) + unaged;
+  const positive = buckets.reduce((s, v) => s + Math.max(v, 0), 0);
+  const hasBalance = unaged !== 0 || buckets.some((v) => v !== 0);
 
   return (
     <div>
@@ -78,22 +88,24 @@ function AgingBar({ data, label }: { data: AgingBucket; label: string }) {
         <h4 className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">{label}</h4>
         <span className="num text-sm font-semibold text-foreground">{formatRupiah(total)}</span>
       </div>
-      {total > 0 ? (
+      {hasBalance ? (
         <>
-          <div className="flex h-3 overflow-hidden rounded-sm bg-muted">
-            {buckets.map((val, i) => {
-              const pct = (val / total) * 100;
-              if (pct < 0.5) return null;
-              return (
-                <div
-                  key={i}
-                  className={cn(AGING_COLORS[i], 'transition-all')}
-                  style={{ width: `${pct}%` }}
-                  title={`${t(AGING_LABEL_KEYS[i])}: ${formatRupiah(val)}`}
-                />
-              );
-            })}
-          </div>
+          {positive > 0 && (
+            <div className="flex h-3 overflow-hidden rounded-sm bg-muted">
+              {buckets.map((val, i) => {
+                const pct = (Math.max(val, 0) / positive) * 100;
+                if (pct < 0.5) return null;
+                return (
+                  <div
+                    key={i}
+                    className={cn(AGING_COLORS[i], 'transition-all')}
+                    style={{ width: `${pct}%` }}
+                    title={`${t(AGING_LABEL_KEYS[i])}: ${formatRupiah(val)}`}
+                  />
+                );
+              })}
+            </div>
+          )}
           <ul className="mt-2 flex flex-wrap gap-x-4 gap-y-1">
             {buckets.map((val, i) => (
               <li key={i} className="flex items-center gap-1.5 text-xs text-muted-foreground">
@@ -102,6 +114,13 @@ function AgingBar({ data, label }: { data: AgingBucket; label: string }) {
                 <span className="num font-medium text-foreground">{formatRupiah(val)}</span>
               </li>
             ))}
+            {unaged !== 0 && (
+              <li className="flex items-center gap-1.5 text-xs text-muted-foreground">
+                <span className="size-2 rounded-full bg-muted-foreground" aria-hidden />
+                <span>{t('partiesTab.aging.unaged')}</span>
+                <span className="num font-medium text-foreground">{formatRupiah(unaged)}</span>
+              </li>
+            )}
           </ul>
         </>
       ) : (

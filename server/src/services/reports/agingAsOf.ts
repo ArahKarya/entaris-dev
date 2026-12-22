@@ -40,8 +40,8 @@
 //     row with partyId null.
 // Grouped per party id; the name is only a label. One SQL statement per component, no N+1.
 //
-// The one age rule: whole business days (WIB) from dueDate, or from the document date without
-// one, to asOf; 0 or less is not yet due.
+// The one age rule: whole calendar days between WIB business dates, from dueDate, or from the
+// document date without one, to asOf (no weekend or holiday skipping); 0 or less is not yet due.
 import { Prisma } from '@prisma/client';
 import { businessDayOf, businessToday, daysBetween } from '../../utils/businessDate';
 import { BusinessError } from '../../utils/errors';
@@ -86,7 +86,7 @@ export function ageFrom(asOf: Day, from: Day): DocumentAge {
   return { from, days, bucket: agingBucketOf(days) };
 }
 
-/** The one age rule: business days from `dueDate ?? date` to asOf. */
+/** The one age rule: calendar days between the business days `dueDate ?? date` and asOf. */
 export function documentAge(asOf: Day, doc: { date: Date; dueDate: Date | null }): DocumentAge {
   return ageFrom(asOf, businessDayOf(doc.dueDate ?? doc.date));
 }

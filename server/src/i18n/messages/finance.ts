@@ -658,6 +658,9 @@ export const FINANCE_MESSAGES: MessageDictionary = {
   "Saldo per pihak hanya untuk akun dengan tipe akar yang sama; hitung piutang dan hutang terpisah.": "Balances per party only cover accounts of one root type; compute the receivable and the payable separately.",
   // ledger reports (E2-R17): services/reports/ledgerBook.ts
   "Ukuran halaman buku besar harus bilangan bulat 1 sampai {0}.": "The ledger page size must be a whole number from 1 to {0}.",
+  // aging as of (E2-R18): services/reports/agingViews.ts
+  "Tanpa pihak": "No party",
+  "Penyesuaian & selisih GL": "Adjustments & GL difference",
   "Pihak Both wajib mengisi arahSaldo (Piutang atau Hutang) bila saldo awal lebih dari nol.": "A Both party must fill arahSaldo (Piutang or Hutang) when the opening balance is above zero.",
   "customerDepositBalance tidak berlaku untuk Supplier. Pakai partyType Both bila mitra ini juga Customer.": "customerDepositBalance does not apply to a Supplier. Use partyType Both if this partner is also a Customer.",
   "piutang": "receivable",

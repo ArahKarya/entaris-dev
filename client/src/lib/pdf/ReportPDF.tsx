@@ -398,6 +398,8 @@ export interface AgingRow {
   d31_60: number;
   d61_90: number;
   d91_plus: number;
+  /** Adjustments + the difference against the GL (no age); the column shows when any row has one. */
+  unaged?: number;
   total: number;
 }
 interface AgingPDFProps {
@@ -405,16 +407,19 @@ interface AgingPDFProps {
   type: 'Customer' | 'Supplier';
   rows: AgingRow[];
   totals: AgingRow;
+  /** Position day (YYYY-MM-DD); default today. */
+  asOf?: string | null;
 }
-export const AgingPDF: React.FC<AgingPDFProps> = ({ company, type, rows, totals }) => {
+export const AgingPDF: React.FC<AgingPDFProps> = ({ company, type, rows, totals, asOf }) => {
   const t = pdfT();
   const title = type === 'Customer' ? t('report.aging.titleCustomer') : t('report.aging.titleSupplier');
-  const cols = [t('report.aging.current'), '1-30', '31-60', '61-90', '>90', t('common.total')];
-  const w = 88;
+  const withUnaged = [...rows, totals].some((r) => (r.unaged ?? 0) !== 0);
+  const cols = [t('report.aging.current'), '1-30', '31-60', '61-90', '>90', ...(withUnaged ? [t('report.aging.unaged')] : []), t('common.total')];
+  const w = withUnaged ? 80 : 88;
   return (
     <Document>
       <Page size="A4" orientation="landscape" style={S.page} wrap>
-        <ReportHeader company={company} title={title} period={t('common.asOf', { date: today() })} />
+        <ReportHeader company={company} title={title} period={t('common.asOf', { date: asOf ? pdfDate(asOf) : today() })} />
         <View style={S.sectionHeader} fixed minPresenceAhead={60}>
           <View style={{ flexDirection: 'row' }}>
             <Text style={[S.sectionHeaderText, { flex: 1 }]}>{t('report.aging.partner')}</Text>
@@ -431,6 +436,7 @@ export const AgingPDF: React.FC<AgingPDFProps> = ({ company, type, rows, totals 
             <Text style={[S.colBalance, { width: w, paddingLeft: 4, color: r.d31_60 > 0 ? C.amber : C.muted }]}>{idr(r.d31_60)}</Text>
             <Text style={[S.colBalance, { width: w, paddingLeft: 4, color: r.d61_90 > 0 ? C.orange : C.muted }]}>{idr(r.d61_90)}</Text>
             <Text style={[S.colBalance, { width: w, paddingLeft: 4, color: r.d91_plus > 0 ? C.red : C.muted }]}>{idr(r.d91_plus)}</Text>
+            {withUnaged && <Text style={[S.colBalance, { width: w, paddingLeft: 4, color: (r.unaged ?? 0) !== 0 ? C.red : C.muted }]}>{idr(r.unaged ?? 0)}</Text>}
             <Text style={[S.colTotalBold, { width: w, paddingLeft: 4 }]}>{idr(r.total)}</Text>
           </View>
         ))}
@@ -441,6 +447,7 @@ export const AgingPDF: React.FC<AgingPDFProps> = ({ company, type, rows, totals 
           <Text style={[S.colTotalWhite, { width: w, paddingLeft: 4 }]}>{idr(totals.d31_60)}</Text>
           <Text style={[S.colTotalWhite, { width: w, paddingLeft: 4 }]}>{idr(totals.d61_90)}</Text>
           <Text style={[S.colTotalWhite, { width: w, paddingLeft: 4 }]}>{idr(totals.d91_plus)}</Text>
+          {withUnaged && <Text style={[S.colTotalWhite, { width: w, paddingLeft: 4 }]}>{idr(totals.unaged ?? 0)}</Text>}
           <Text style={[S.colTotalWhite, { width: w, paddingLeft: 4 }]}>{idr(totals.total)}</Text>
         </View>
         <ReportFooter company={company} title={type === 'Customer' ? t('report.aging.docRefCustomer') : t('report.aging.docRefSupplier')} />

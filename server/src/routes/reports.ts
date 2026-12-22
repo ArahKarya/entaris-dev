@@ -7,7 +7,6 @@ import { computeBalanceSheet } from '../services/reports/balanceSheet';
 import { computeProfitLoss } from '../services/reports/profitLoss';
 import { handleRouteError } from '../utils/errors';
 import { logger } from '../lib/logger';
-import { compareAccountNumber } from '../utils/accountSort';
 import { computeTrialBalance } from '../services/reports/trialBalance';
 import {
   LEDGER_BOOK_ACCOUNT_LIMIT,
@@ -21,11 +20,10 @@ import {
   parsePageLimit,
 } from '../services/reports/ledgerBook';
 import { LEDGER_PAGE_MAX } from '../services/ledger/ledgerQueries';
-import { handleRouteError } from '../utils/errors';
-import { sumMoney } from '../utils/moneySum';
-import Decimal from 'decimal.js';
 import { asOfBound, businessToday, reportRange } from '../utils/businessDate';
-import { handleRouteError } from '../utils/errors';
+import { agingAsOf } from '../services/reports/agingAsOf';
+import { agingReportView, agingSideOf, inAgingSnapshot } from '../services/reports/agingViews';
+import { requestLanguage } from '../middleware/responseLanguage';
 import operationalRouter from './reports/operational';
 import purchasingReportRouter from './reports/purchasing';
 
@@ -148,53 +146,18 @@ router.get('/cash-flow', async (req, res) => {
   }
 });
 
-// GET /api/reports/aging
+// GET /api/reports/aging?type=Customer|Supplier&asOf=YYYY-MM-DD (default today): per party id, rebuilt
+// as of the end of that business day and tied to the GL (services/reports/agingAsOf.ts, E2-R18).
 router.get('/aging', async (req, res) => {
-  const type = (req.query.type as string) === 'Supplier' ? 'Supplier' : 'Customer';
-  const targetDate = new Date();
+  const asOf = asOfBound(req.query.asOf ?? req.query.date);
+  if (!asOf.ok) return res.status(400).json({ error: asOf.error });
+  const side = agingSideOf(req.query.type);
 
   try {
-    let invoices: any[];
-    if (type === 'Customer') {
-      invoices = await prisma.salesInvoice.findMany({
-        where: { status: { in: ['Submitted', 'PartiallyPaid', 'Overdue'] } },
-        include: { customer: { select: { name: true } } },
-        orderBy: { date: 'asc' },
-        take: 10000,
-      });
-    } else {
-      invoices = await prisma.purchaseInvoice.findMany({
-        where: { status: { in: ['Submitted', 'PartiallyPaid', 'Overdue'] } },
-        include: { supplier: { select: { name: true } } },
-        orderBy: { date: 'asc' },
-        take: 10000,
-      });
-    }
-
-    const aging: Record<string, { current: number; 1: number; 31: number; 61: number; 91: number; total: number }> = {};
-
-    invoices.forEach((inv: any) => {
-      const partyName = type === 'Customer' ? inv.customer.name : inv.supplier.name;
-      const dueDate = inv.dueDate ? new Date(inv.dueDate) : new Date(inv.date);
-      const diffDays = Math.ceil((targetDate.getTime() - dueDate.getTime()) / (1000 * 60 * 60 * 24));
-      const amt = Number(inv.outstanding);
-
-      if (!aging[partyName]) {
-        aging[partyName] = { current: 0, 1: 0, 31: 0, 61: 0, 91: 0, total: 0 };
-      }
-
-      aging[partyName].total += amt;
-      if (diffDays <= 0) aging[partyName].current += amt;
-      else if (diffDays <= 30) aging[partyName][1] += amt;
-      else if (diffDays <= 60) aging[partyName][31] += amt;
-      else if (diffDays <= 90) aging[partyName][61] += amt;
-      else aging[partyName][91] += amt;
-    });
-
-    return res.json(Object.entries(aging).map(([name, data]) => ({ name, ...data })));
+    const report = await inAgingSnapshot(prisma, (tx) => agingAsOf(tx, side, asOf.day));
+    return res.json(agingReportView(report, requestLanguage(req)));
   } catch (error) {
-    logger.error({ error }, 'GET /reports/aging error');
-    return res.status(500).json({ error: 'Gagal membuat laporan aging.' });
+    return handleRouteError(res, error, 'GET /reports/aging', 'Gagal membuat laporan aging.');
   }
 });
 

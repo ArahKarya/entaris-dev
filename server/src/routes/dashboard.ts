@@ -6,12 +6,13 @@ import { INFLOW_PAYMENT_TYPES, paymentOnCashAccountSql } from '../services/payme
 import { logger } from '../lib/logger';
 import fixedAssetsRouter from './dashboard/fixedAssets';
 import { requestLanguage } from '../middleware/responseLanguage';
-import { translateFields } from '../i18n/translateFields';
 import { asOfBound, businessToday, reportRange, sqlBusinessTs } from '../utils/businessDate';
 import { handleRouteError } from '../utils/errors';
 import {
   dashboardMetrics, expenseByAccount, financialRatios, profitByMonth, topCustomers, topVendors,
 } from '../services/reports/dashboardFinance';
+import { agingAsOf } from '../services/reports/agingAsOf';
+import { agingWidgetView, inAgingSnapshot, openDocumentsNow, overdueView, upcomingDueView } from '../services/reports/agingViews';
 
 /** Chart month labels follow the UI language the client sends. */
 const monthLocale = (req: Pick<Request, 'get'>): string => (requestLanguage(req) === 'en' ? 'en-US' : 'id-ID');
@@ -112,56 +113,12 @@ router.get('/top-customers', async (req, res) => {
   }
 });
 
-// GET /api/dashboard/overdue — overdue invoices
-router.get('/overdue', async (req, res) => {
+// GET /api/dashboard/overdue — invoices open now past their age day (due date, else invoice date; the
+// one age rule of services/reports/agingAsOf.ts), most days first.
+router.get('/overdue', async (_req, res) => {
   try {
-    const now = new Date();
-
-    const [salesOverdue, purchaseOverdue] = await Promise.all([
-      prisma.salesInvoice.findMany({
-        where: {
-          dueDate: { lt: now },
-          outstanding: { gt: 0 },
-          status: { notIn: ['Draft', 'Cancelled', 'Paid'] },
-        },
-        include: { customer: { select: { name: true } } },
-        orderBy: { dueDate: 'asc' },
-        take: 10,
-      }),
-      prisma.purchaseInvoice.findMany({
-        where: {
-          dueDate: { lt: now },
-          outstanding: { gt: 0 },
-          status: { notIn: ['Draft', 'Cancelled', 'Paid'] },
-        },
-        include: { supplier: { select: { name: true } } },
-        orderBy: { dueDate: 'asc' },
-        take: 10,
-      }),
-    ]);
-
-    const data = [
-      ...salesOverdue.map((inv) => ({
-        type: 'sales' as const,
-        invoiceNumber: inv.invoiceNumber,
-        partyName: inv.customer.name,
-        amount: Number(inv.outstanding),
-        dueDate: inv.dueDate,
-        daysOverdue: Math.ceil((now.getTime() - new Date(inv.dueDate!).getTime()) / (1000 * 60 * 60 * 24)),
-      })),
-      ...purchaseOverdue.map((inv) => ({
-        type: 'purchase' as const,
-        invoiceNumber: inv.invoiceNumber,
-        partyName: inv.supplier.name,
-        amount: Number(inv.outstanding),
-        dueDate: inv.dueDate,
-        daysOverdue: Math.ceil((now.getTime() - new Date(inv.dueDate!).getTime()) / (1000 * 60 * 60 * 24)),
-      })),
-    ]
-      .sort((a, b) => b.daysOverdue - a.daysOverdue)
-      .slice(0, 10);
-
-    return res.json(data);
+    const docs = await openDocumentsNow(prisma, businessToday());
+    return res.json(overdueView(docs, 10));
   } catch (error) {
     logger.error({ error }, 'GET /dashboard/overdue error');
     return res.status(500).json({ error: 'Gagal mengambil data invoice jatuh tempo.' });
@@ -172,25 +129,8 @@ router.get('/overdue', async (req, res) => {
 // tempo tapi jatuh tempo dalam 14 hari ke depan (pelengkap /overdue).
 router.get('/upcoming-due', async (_req, res) => {
   try {
-    const now = new Date();
-    const horizon = new Date(now.getTime() + 14 * 86400000);
-    const where = {
-      dueDate: { gte: now, lte: horizon },
-      outstanding: { gt: 0 },
-      status: { notIn: ['Draft', 'Cancelled', 'Paid'] as Array<'Draft' | 'Cancelled' | 'Paid'> },
-    };
-    const [sales, purchases] = await Promise.all([
-      prisma.salesInvoice.findMany({ where, include: { customer: { select: { name: true } } }, orderBy: { dueDate: 'asc' }, take: 8 }),
-      prisma.purchaseInvoice.findMany({ where, include: { supplier: { select: { name: true } } }, orderBy: { dueDate: 'asc' }, take: 8 }),
-    ]);
-    const daysLeft = (d: Date | null) => Math.max(0, Math.ceil((new Date(d!).getTime() - now.getTime()) / 86400000));
-    const data = [
-      ...sales.map((inv) => ({ type: 'sales' as const, invoiceNumber: inv.invoiceNumber, partyName: inv.customer.name, amount: Number(inv.outstanding), dueDate: inv.dueDate, daysLeft: daysLeft(inv.dueDate) })),
-      ...purchases.map((inv) => ({ type: 'purchase' as const, invoiceNumber: inv.invoiceNumber, partyName: inv.supplier.name, amount: Number(inv.outstanding), dueDate: inv.dueDate, daysLeft: daysLeft(inv.dueDate) })),
-    ]
-      .sort((a, b) => a.daysLeft - b.daysLeft)
-      .slice(0, 8);
-    return res.json(data);
+    const docs = await openDocumentsNow(prisma, businessToday());
+    return res.json(upcomingDueView(docs, 14, 8));
   } catch (error) {
     logger.error({ error }, 'GET /dashboard/upcoming-due error');
     return res.status(500).json({ error: 'Gagal mengambil invoice akan jatuh tempo.' });
@@ -411,59 +351,19 @@ router.get('/monthly-profit', async (req, res) => {
   }
 });
 
-// GET /api/dashboard/aging-summary — AP/AR aging summary
+// GET /api/dashboard/aging-summary?asOf= — receivable and payable aging buckets as of the end of a
+// business day (default today) from the aging report's reconstruction; totals = the GL (E2-R18).
 router.get('/aging-summary', async (req, res) => {
+  const asOf = asOfBound(req.query.asOf);
+  if (!asOf.ok) return res.status(400).json({ error: asOf.error });
   try {
-    const now = new Date();
-    const aging = (invoices: Array<{ outstanding: any; dueDate: Date | null }>) => {
-      const buckets = { current: 0, days30: 0, days60: 0, days90: 0, over90: 0 };
-      for (const inv of invoices) {
-        const amt = Number(inv.outstanding);
-        if (!inv.dueDate || inv.dueDate >= now) { buckets.current += amt; continue; }
-        const days = Math.ceil((now.getTime() - inv.dueDate.getTime()) / 86400000);
-        if (days <= 30) buckets.days30 += amt;
-        else if (days <= 60) buckets.days60 += amt;
-        else if (days <= 90) buckets.days90 += amt;
-        else buckets.over90 += amt;
-      }
-      return buckets;
-    };
-
-    const [salesInvoices, purchaseInvoices] = await Promise.all([
-      prisma.salesInvoice.findMany({
-        where: { outstanding: { gt: 0 }, status: { notIn: ['Draft', 'Cancelled'] } },
-        select: { outstanding: true, dueDate: true },
-      }),
-      prisma.purchaseInvoice.findMany({
-        where: { outstanding: { gt: 0 }, status: { notIn: ['Draft', 'Cancelled'] } },
-        select: { outstanding: true, dueDate: true },
-      }),
-    ]);
-
-    const arBuckets = aging(salesInvoices);
-    const apBuckets = aging(purchaseInvoices);
-
-    const lang = requestLanguage(req);
-    const toBucketArray = (b: typeof arBuckets) => translateFields([
-      { label: 'Belum JT', amount: b.current },
-      { label: '1-30 hari', amount: b.days30 },
-      { label: '31-60 hari', amount: b.days60 },
-      { label: '61-90 hari', amount: b.days90 },
-      { label: '>90 hari', amount: b.over90 },
-    ], lang, ['label']);
-
-    const totalReceivable = Object.values(arBuckets).reduce((s, v) => s + v, 0);
-    const totalPayable = Object.values(apBuckets).reduce((s, v) => s + v, 0);
-
-    res.json({
-      receivable: toBucketArray(arBuckets),
-      payable: toBucketArray(apBuckets),
-      totalReceivable,
-      totalPayable,
-    });
+    const [ar, ap] = await inAgingSnapshot(prisma, async (tx) => [
+      await agingAsOf(tx, 'RECEIVABLE', asOf.day),
+      await agingAsOf(tx, 'PAYABLE', asOf.day),
+    ] as const);
+    return res.json(agingWidgetView(ar, ap, requestLanguage(req)));
   } catch (error) {
-    logger.error({ error }, 'GET /dashboard/aging-summary error');
-    res.status(500).json({ error: 'Gagal mengambil data aging.' });
+    return handleRouteError(res, error, 'GET /dashboard/aging-summary', 'Gagal mengambil data aging.');
   }
 });
 

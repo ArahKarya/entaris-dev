@@ -268,6 +268,9 @@ describe('laporan (docId = parameter)', () => {
     expect(p('report_profit_loss', '2026-01-01..2026-03-31')).toBe('/api/reports/profit-loss?startDate=2026-01-01&endDate=2026-03-31');
     expect(p('report_balance_sheet', '2026-10-24')).toBe('/api/reports/balance-sheet?date=2026-10-24');
     expect(p('report_aging', 'Supplier')).toBe('/api/reports/aging?type=Supplier');
+    expect(p('report_aging', 'Customer@2411-12-31')).toBe('/api/reports/aging?type=Customer&asOf=2411-12-31');
+    expect(p('report_aging', 'Customer@2411-02-30')).toBeNull();
+    expect(p('report_aging', 'Customer@2411-12-31@x')).toBeNull();
     expect(p('report_daily', '2026-10-24')).toBe('/api/reports/daily?date=2026-10-24');
     expect(p('report_profit_loss', '2026-03-31..2026-01-01')).toBeNull();
     expect(p('report_profit_loss', '2026-02-30..2026-03-01')).toBeNull();
@@ -281,6 +284,7 @@ describe('laporan (docId = parameter)', () => {
     expect(reportParamsOf('report_cash_flow', '2026-01-01..2026-01-31')).toEqual({ startDate: '2026-01-01', endDate: '2026-01-31' });
     expect(reportParamsOf('report_daily', '2026-10-24')).toEqual({ date: '2026-10-24' });
     expect(reportParamsOf('report_aging', 'Supplier')).toEqual({ agingType: 'Supplier' });
+    expect(reportParamsOf('report_aging', 'Supplier@2411-12-31')).toEqual({ agingType: 'Supplier', date: '2411-12-31' });
     expect(reportParamsOf('quotation', 'abc')).toEqual({});
   });
 
@@ -349,7 +353,12 @@ describe('laporan (docId = parameter)', () => {
         balanced: true,
       },
       'cash-flow': { operating: 5000000, investing: -1000000, financing: 0, netChange: 4000000, details: { operating: [{ name: 'Penerimaan', amount: 5000000 }], investing: [], financing: [] } },
-      aging: [{ name: 'CV Bumi', current: 100, 1: 200, 31: 0, 61: 0, 91: 50, total: 350 }],
+      aging: {
+        type: 'Customer', asOf: '2026-03-31',
+        parties: [{ partyId: 'p1', name: 'CV Bumi', current: 100, d1to30: 200, d31to60: 0, d61to90: 0, over90: 50, opening: 0, adjustments: 0, difference: 25, total: 375 }],
+        buckets: { current: 100, d1to30: 200, d31to60: 0, d61to90: 0, over90: 50 }, adjustments: 0, difference: 25, glTotal: 375, total: 375,
+        legacy: [{ name: 'CV Bumi', current: 100, 1: 200, 31: 0, 61: 0, 91: 50, total: 350 }],
+      },
     };
     const realFetch = globalThis.fetch;
     vi.stubGlobal('fetch', vi.fn(async (url: string | URL | Request, init?: RequestInit) => {
@@ -388,6 +397,8 @@ describe('laporan (docId = parameter)', () => {
       expect(ag.fileName).toMatch(/^Aging-Piutang-\d{4}-\d{2}-\d{2}\.pdf$/);
       if (process.env.PDF_DUMP_DIR) writeFileSync(`${process.env.PDF_DUMP_DIR}/aging.pdf`, ag.buffer);
     }
+    const dated = await resolveDocumentPdf({ userId: 'u1', role: 'Admin' }, 'report_aging:Customer@2026-03-31');
+    expect(dated.ok).toBe(true);
     vi.unstubAllGlobals();
   }, 90_000);
 });

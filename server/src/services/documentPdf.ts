@@ -39,7 +39,7 @@ const isRealDate = (v: string): boolean => DATE_RE.test(v) && !Number.isNaN(Date
 export const REPORT_SPEC_HELP = {
   range: 'docId periode: "YYYY-MM-DD..YYYY-MM-DD" (tanggal mulai..akhir)',
   asOf: 'docId tanggal: "YYYY-MM-DD"',
-  aging: 'docId: "Customer" (umur piutang) atau "Supplier" (umur utang)',
+  aging: 'docId: "Customer" (umur piutang) atau "Supplier" (umur utang), posisi hari ini; "Customer@YYYY-MM-DD" untuk posisi akhir tanggal itu',
 } as const;
 
 function rangeQuery(spec: string): string | null {
@@ -48,7 +48,17 @@ function rangeQuery(spec: string): string | null {
   return `startDate=${a}&endDate=${b}`;
 }
 const asOfQuery = (key: 'date') => (spec: string): string | null => (isRealDate(spec) ? `${key}=${spec}` : null);
-const agingQuery = (spec: string): string | null => (spec === 'Customer' || spec === 'Supplier' ? `type=${spec}` : null);
+/** Aging docId `Customer` / `Supplier`, optionally `@YYYY-MM-DD` for the position at the end of that day. */
+function agingSpec(spec: string): { agingType: string; asOf?: string } | null {
+  const [type, asOf, ...rest] = spec.split('@');
+  if (rest.length || (type !== 'Customer' && type !== 'Supplier')) return null;
+  if (asOf === undefined) return { agingType: type };
+  return isRealDate(asOf) ? { agingType: type, asOf } : null;
+}
+const agingQuery = (spec: string): string | null => {
+  const a = agingSpec(spec);
+  return a && (a.asOf ? `type=${a.agingType}&asOf=${a.asOf}` : `type=${a.agingType}`);
+};
 
 /** Bangun path GET laporan; `null` bila parameter tak valid. */
 function reportPath(base: string, toQuery: (spec: string) => string | null) {
@@ -136,7 +146,10 @@ async function loopbackGet(urlPath: string, actor: AttachmentActor): Promise<{ s
 /** Parameter laporan dari docId untuk templat (periode / tanggal / tipe aging). Dokumen transaksi → kosong. */
 export function reportParamsOf(kind: PdfKind, spec: string): Record<string, string> {
   if (!kind.startsWith('report_')) return {};
-  if (kind === 'report_aging') return { agingType: spec };
+  if (kind === 'report_aging') {
+    const a = agingSpec(spec);
+    return a?.asOf ? { agingType: a.agingType, date: a.asOf } : { agingType: a?.agingType ?? spec };
+  }
   if (spec.includes('..')) {
     const [startDate, endDate] = spec.split('..');
     return { startDate, endDate };

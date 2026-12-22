@@ -14,6 +14,7 @@ import StockOpnamePDF from '../lib/pdf/StockOpnamePDF';
 import ProductionRunPDF from '../lib/pdf/ProductionRunPDF';
 import { ProfitLossPDF, BalanceSheetPDF, TrialBalancePDF, CashFlowPDF, AgingPDF } from '../lib/pdf/ReportPDF';
 import { DailyReportPDF } from '../lib/pdf/DailyReportPDF';
+import { agingPdfProps } from '../lib/pdf/agingPdfProps';
 import { buildInvoicePdf, deriveInvoicePdfArgs } from '../components/invoice-detail/buildInvoicePdf';
 import { buildPdfProps } from '../components/production/run-pdf-props';
 import { PaymentRequestPDF, PaymentRequestSettlementPDF } from '../lib/pdf/PaymentRequestPDF';
@@ -119,12 +120,10 @@ function build(kind: PdfKind, p: any, company: PdfCompany, rp: ReportParams = {}
       };
     }
     case 'report_aging': {
-      const src: any[] = Array.isArray(p) ? p : [];
-      const sum = (k: string | number) => src.reduce((a, r) => a + numv(r[k]), 0);
-      const rows = src.map((r) => ({ name: r.name, current: numv(r.current), d1_30: numv(r[1]), d31_60: numv(r[31]), d61_90: numv(r[61]), d91_plus: numv(r[91]), total: numv(r.total) }));
-      const totals = { name: 'TOTAL', current: sum('current'), d1_30: sum(1), d31_60: sum(31), d61_90: sum(61), d91_plus: sum(91), total: sum('total') };
+      const { rows, totals, asOf } = agingPdfProps(p);
       const type = rp.agingType ?? 'Customer';
-      return { element: <AgingPDF company={company} type={type} rows={rows} totals={totals} />, fileName: `${type === 'Customer' ? 'Aging-Piutang' : 'Aging-Hutang'}-${new Date().toISOString().slice(0, 10)}.pdf` };
+      const day = asOf ?? rp.date ?? new Date().toISOString().slice(0, 10);
+      return { element: <AgingPDF company={company} type={type} rows={rows} totals={totals} asOf={asOf ?? rp.date} />, fileName: `${type === 'Customer' ? 'Aging-Piutang' : 'Aging-Hutang'}-${day}.pdf` };
     }
     case 'report_daily':
       return { element: <DailyReportPDF company={company} date={rp.date as string} data={p} />, fileName: `Laporan-Harian-${rp.date}.pdf` };

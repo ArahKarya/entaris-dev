@@ -84,7 +84,7 @@ router.post('/pdf-link', async (req: AuthRequest, res: Response) => {
       return res.status(400).json({ error: `docId tidak valid untuk ${docType}. ${PDF_DOCS[docType].hint ?? ''}`.trim() });
     }
     const label = PDF_DOCS[docType].label.replace(/\s+/g, '-');
-    const suffix = docType.startsWith('report_') ? docId.replace(/\.\./g, '-sd-') : docId.slice(0, 8);
+    const suffix = docType.startsWith('report_') ? docId.replace(/\.\./g, '-sd-').replace('@', '-') : docId.slice(0, 8);
     const fn = `${label}-${suffix}.pdf`;
     const ticket = signFileTicket(fileTicketSecret(), { uid: req.user.userId, kind: 'document-pdf', ref: `${docType}:${docId}`, fn });
     const { url, absolute } = buildDownloadUrl(ticket);

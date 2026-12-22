@@ -14,6 +14,7 @@ import ProductionRunPDF from './ProductionRunPDF';
 import { DailyReportPDF } from './DailyReportPDF';
 import { runKgText, runLinesText } from './dailyProductionCells';
 import { TrialBalancePDF, ProfitLossPDF, BalanceSheetPDF, CashFlowPDF, AgingPDF } from './ReportPDF';
+import { agingPdfProps } from './agingPdfProps';
 import { bsLabel, type BSSection } from './bsLabel';
 import type { PlLine } from '../profitLossStatement';
 import VehicleReportPDF from './VehicleReportPDF';
@@ -172,6 +173,10 @@ const cases: Array<[string, () => ReactElement]> = [
       operatingItems={[{ description: 'Beban Listrik', amount: -500 }]} financingItems={[{ description: 'Setoran Modal', amount: 1000 }]} />
   )],
   ['AgingPDF', () => <AgingPDF company={company} type="Customer" rows={[]} totals={{ current: 0, d1_30: 0, d31_60: 0, d61_90: 0, d90plus: 0, total: 0 } as never} />],
+  ['AgingPDF (per tanggal, selisih GL)', () => {
+    const { rows, totals, asOf } = agingPdfProps(agingBody);
+    return <AgingPDF company={company} type="Supplier" rows={rows} totals={totals} asOf={asOf} />;
+  }],
   ['VehicleReportPDF', () => (
     <VehicleReportPDF company={{ name: 'PT Contoh', address: null }} generatedAt={new Date()} report={{
       period: { from: day, to: day, months: 1 },
@@ -193,6 +198,32 @@ const cases: Array<[string, () => ReactElement]> = [
   ['PaymentRequestSettlementPDF', () => <PaymentRequestSettlementPDF pr={prBase} company={company} />],
   ['PaymentRequestSettlementPDF (kosong)', () => <PaymentRequestSettlementPDF pr={{ ...prBase, settlementStatus: 'OPEN', settlementLines: [], settlementRealized: null }} company={company} />],
 ];
+
+const agingBody = {
+  type: 'Supplier', asOf: '2026-12-31',
+  parties: [
+    { partyId: 'p1', name: 'CV Bumi', current: 100, d1to30: 200, d31to60: 0, d61to90: 0, over90: 50, opening: 0, adjustments: 10, difference: -5, total: 355 },
+    { partyId: null, name: 'Tanpa pihak', current: 0, d1to30: 0, d31to60: 0, d61to90: 0, over90: 0, opening: 0, adjustments: 0, difference: 70, total: 70 },
+  ],
+  glTotal: 425,
+  legacy: [],
+};
+
+describe('agingPdfProps', () => {
+  it('maps the per-party body: what has no age in its own column, rows add up to the GL', () => {
+    const { rows, totals, asOf } = agingPdfProps(agingBody);
+    expect(asOf).toBe('2026-12-31');
+    expect(rows.map((r) => [r.name, r.unaged, r.total])).toEqual([['CV Bumi', 5, 355], ['Tanpa pihak', 70, 70]]);
+    for (const r of rows) expect(r.current + r.d1_30 + r.d31_60 + r.d61_90 + r.d91_plus + (r.unaged ?? 0)).toBe(r.total);
+    expect([totals.d1_30, totals.unaged, totals.total]).toEqual([200, 75, agingBody.glTotal]);
+  });
+
+  it('still maps the old per-name array', () => {
+    const { rows, asOf } = agingPdfProps([{ name: 'CV Bumi', current: 1, 1: 2, 31: 3, 61: 4, 91: 5, total: 15 }]);
+    expect(asOf).toBeNull();
+    expect(rows).toEqual([{ name: 'CV Bumi', current: 1, d1_30: 2, d31_60: 3, d61_90: 4, d91_plus: 5, unaged: 0, total: 15 }]);
+  });
+});
 
 describe('amountInWords', () => {
   it('spells rupiah in Indonesian and English', () => {
