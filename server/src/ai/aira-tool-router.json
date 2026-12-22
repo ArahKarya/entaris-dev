@@ -11269,7 +11269,7 @@
       "group": "Laporan",
       "toolset": "laporan",
       "module": "reports",
-      "desc": "Laporan arus kas (metode langsung dari mutasi akun kas/bank sistem) dikelompokkan operasi/investasi/pendanaan. Filter startDate/endDate; default awal tahun berjalan s.d. hari ini.",
+      "desc": "Laporan arus kas metode langsung dari buku besar (jurnal aktif yang menyentuh akun kas/bank = akun yang dipetakan ke peran CASH di Akun Sistem, per id), dikelompokkan operasi/investasi/pendanaan menurut kategori arus kas akun lawan (atribut COA, E2-R22), dengan saldo kas awal dan akhir. Jurnal saldo awal (sumber OPENING) bukan arus: kasnya masuk saldo kas awal. Transfer antarkas dan jurnal tutup buku tidak tampil. Seluruh kas jurnal yang memuat akun aset tetap (aset tidak lancar + investasi) masuk investasi, termasuk laba/rugi pelepasan. Filter startDate/endDate; default awal tahun berjalan s.d. hari ini.",
       "risk": "read",
       "roles": [
         "Admin",
@@ -11299,14 +11299,15 @@
       "output": {
         "report": "object"
       },
-      "outputSummary": "{operating, investing, financing, netChange, details:{operating[],investing[],financing[]}} dalam Rupiah; klasifikasi berdasarkan nomor/tipe akun lawan.",
+      "outputSummary": "{startDate, endDate, operating, investing, financing, netChange, openingCash, openingBalanceEntries, closingCash, difference, details:{operating[],investing[],financing[]} (tiap baris {accountId, accountNumber, name, amount} = jumlah per akun lawan, satu baris per akun per bagian; satu akun bisa tampil di investing dan operating bila sebagian kasnya dari jurnal aset tetap; positif = kas masuk), meta:{cashAccountIds, review[]}} dalam Rupiah. openingCash = saldo kas akhir hari sebelum startDate + kas jurnal OPENING di periode (openingBalanceEntries); closingCash = saldo kas akhir endDate = kas Neraca; difference = openingCash + netChange - closingCash, seharusnya 0 (jurnal tutup buku yang menyentuh kas bukan arus, kasnya hanya terlihat di difference). meta.review = akun lawan tanpa kategori arus kas yang dapat dipakai (kosong, NON_CASH, atau CASH tetapi tidak dipetakan sebagai kas), dimasukkan ke operasi.",
       "handler": "GET /api/reports/cash-flow",
       "permAction": "view",
       "enabled": true,
       "level": 1,
       "phase": 1,
       "errors": [
-        "400: startDate/endDate tidak valid"
+        "400: startDate/endDate tidak valid",
+        "400 REPORT_RANGE_INVALID: startDate sesudah endDate"
       ],
       "related": [
         "rpt_dash_cash_flow",
@@ -17413,11 +17414,11 @@
         "400 ACCOUNT_PARENT_NOT_FOUND: akun induk tidak ditemukan.",
         "400 ACCOUNT_PARENT_NOT_GROUP: induk bukan akun grup.",
         "400 ACCOUNT_PARENT_MISMATCH: tipe induk berbeda atau nomor tidak diawali nomor induk.",
-        "403 (mapAsCash): hanya Admin yang dapat mengubah konfigurasi akun sistem; akun tidak dibuat.",
-        "400 ACCOUNT_GROUP / ACCOUNT_ROOT_TYPE (mapAsCash): akun grup atau bukan ASSET tidak bisa menjadi Kas & Bank; akun tidak dibuat.",
+        "400: Pembukuan hanya rupiah: mata uang akun harus IDR.",
         "400 ACCOUNT_REPORT_GROUP_MISMATCH: reportGroup tidak cocok dengan tipe akun.",
         "400 ACCOUNT_CASH_FLOW_MISMATCH: cashFlowCategory CASH pada akun selain Aset.",
-        "400: Pembukuan hanya rupiah: mata uang akun harus IDR."
+        "403 (mapAsCash): hanya Admin yang dapat mengubah konfigurasi akun sistem; akun tidak dibuat.",
+        "400 ACCOUNT_GROUP / ACCOUNT_ROOT_TYPE (mapAsCash): akun grup atau bukan ASSET tidak bisa menjadi Kas & Bank; akun tidak dibuat."
       ],
       "related": [
         "coa_update",

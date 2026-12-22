@@ -193,11 +193,11 @@ Pada AIRA, semua tool tulis di toolset ini tier critical: wajib persetujuan manu
 - 400 ACCOUNT_PARENT_NOT_FOUND: akun induk tidak ditemukan.
 - 400 ACCOUNT_PARENT_NOT_GROUP: induk bukan akun grup.
 - 400 ACCOUNT_PARENT_MISMATCH: tipe induk berbeda atau nomor tidak diawali nomor induk.
-- 403 (mapAsCash): hanya Admin yang dapat mengubah konfigurasi akun sistem; akun tidak dibuat.
-- 400 ACCOUNT_GROUP / ACCOUNT_ROOT_TYPE (mapAsCash): akun grup atau bukan ASSET tidak bisa menjadi Kas & Bank; akun tidak dibuat.
+- 400: Pembukuan hanya rupiah: mata uang akun harus IDR.
 - 400 ACCOUNT_REPORT_GROUP_MISMATCH: reportGroup tidak cocok dengan tipe akun.
 - 400 ACCOUNT_CASH_FLOW_MISMATCH: cashFlowCategory CASH pada akun selain Aset.
-- 400: Pembukuan hanya rupiah: mata uang akun harus IDR.
+- 403 (mapAsCash): hanya Admin yang dapat mengubah konfigurasi akun sistem; akun tidak dibuat.
+- 400 ACCOUNT_GROUP / ACCOUNT_ROOT_TYPE (mapAsCash): akun grup atau bukan ASSET tidak bisa menjadi Kas & Bank; akun tidak dibuat.
 
 **Tool terkait:** [`coa_update`](#coa_update), [`coa_flat`](#coa_flat), [`sysacct_get`](#sysacct_get)
 

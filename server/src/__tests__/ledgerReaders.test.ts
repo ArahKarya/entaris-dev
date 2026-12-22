@@ -30,7 +30,6 @@ type Counts = Record<string, number>;
 
 const ALLOWLIST: Record<string, Counts> = {
   'routes/dashboard.ts': { 'stored balance': 1 },
-  'routes/reports.ts': { 'accountingLedgerEntry.findMany': 2 },
   'routes/reports/operational.ts': { 'stored balance': 1 },
 };
 

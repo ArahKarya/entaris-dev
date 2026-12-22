@@ -32,6 +32,12 @@ export interface LedgerFilter {
   excludeSourceTypes?: readonly JournalSourceType[];
   /** Default every row, with or without a party; an empty list matches nothing. */
   partyIds?: readonly string[];
+  /**
+   * Only the rows of documents (same reference_type and reference_id, i.e. one journal) that also
+   * have an active row on an account of EVERY set, e.g. [cashIds] = all lines of the cash journals
+   * (cash flow, E2-R20). An empty set matches nothing.
+   */
+  inDocumentsTouching?: ReadonlyArray<readonly string[]>;
 }
 
 /** Inclusive business days; a missing end is unbounded, a missing start counts from the first row. */
@@ -120,6 +126,14 @@ export function scopeSql(f: LedgerFilter = {}, extra: readonly Prisma.Sql[] = []
       SELECT 1 FROM journal_entries je
       WHERE ale.reference_type = 'JournalEntry' AND je.id = ale.reference_id
         AND (${Prisma.join(matches, ' OR ')}))`);
+  }
+  for (const ids of f.inDocumentsTouching ?? []) {
+    parts.push(ids.length > 0
+      ? Prisma.sql`EXISTS (
+      SELECT 1 FROM accounting_ledger_entries doc
+      WHERE doc.reference_type = ale.reference_type AND doc.reference_id = ale.reference_id
+        AND doc.is_cancelled = false AND doc.account_id IN (${Prisma.join([...ids])}))`
+      : Prisma.sql`false`);
   }
   return Prisma.join([...parts, ...extra], ' AND ');
 }

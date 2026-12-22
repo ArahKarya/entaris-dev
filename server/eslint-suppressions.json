@@ -144,11 +144,6 @@
       "count": 2
     }
   },
-  "src/routes/reports.ts": {
-    "@typescript-eslint/no-explicit-any": {
-      "count": 3
-    }
-  },
   "src/routes/roles.ts": {
     "@typescript-eslint/no-explicit-any": {
       "count": 1

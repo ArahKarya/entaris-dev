@@ -2,9 +2,9 @@ import { Router } from 'express';
 import ExcelJS from 'exceljs';
 import { prisma } from '../lib/prisma';
 import { Prisma } from '@prisma/client';
-import { systemAccounts } from '../services/systemAccounts';
 import { computeBalanceSheet } from '../services/reports/balanceSheet';
 import { computeProfitLoss } from '../services/reports/profitLoss';
+import { computeCashFlow } from '../services/reports/cashFlow';
 import { handleRouteError } from '../utils/errors';
 import { logger } from '../lib/logger';
 import { computeTrialBalance } from '../services/reports/trialBalance';
@@ -79,70 +79,18 @@ router.get('/balance-sheet', async (req, res) => {
 });
 
 // GET /api/reports/cash-flow
+// From the ledger, opening and closing cash included: services/reports/cashFlow.ts (E2-R20).
 router.get('/cash-flow', async (req, res) => {
   // Default: 1 Jan of the current business year through today.
   const today = businessToday();
-  const parsed = reportRange(req.query, { start: `${today.slice(0, 4)}-01-01`, end: today });
+  const yearStart = `${today.slice(0, 4)}-01-01`;
+  const parsed = reportRange(req.query, { start: yearStart, end: today });
   if (!parsed.ok) return res.status(400).json({ error: parsed.error });
-  const { gte: start, lt: endBefore } = parsed.range;
 
   try {
-    const cashAccounts = await systemAccounts.getAccounts('CASH');
-    const cashAccountIds = cashAccounts.map((a) => a.id);
-
-    const cashEntries = await prisma.accountingLedgerEntry.findMany({
-      where: { accountId: { in: cashAccountIds }, date: { gte: start, lt: endBefore }, isCancelled: false },
-      take: 50000,
-    });
-
-    const refIds = [...new Set(cashEntries.map((e) => e.referenceId).filter((id): id is string => !!id))];
-
-    const offsettingEntries = await prisma.accountingLedgerEntry.findMany({
-      where: { referenceId: { in: refIds }, accountId: { notIn: cashAccountIds }, isCancelled: false },
-      include: { account: { select: { name: true, rootType: true, accountNumber: true } } },
-      take: 50000,
-    });
-
-    let operating = 0;
-    let investing = 0;
-    let financing = 0;
-    const operatingDetails: any[] = [];
-    const investingDetails: any[] = [];
-    const financingDetails: any[] = [];
-
-    const arAccount = await systemAccounts.getAccount('AR');
-    const apAccount = await systemAccounts.getAccount('AP');
-
-    offsettingEntries.forEach((ent) => {
-      const amount = Number(ent.credit) - Number(ent.debit);
-      const rootType = ent.account.rootType as string;
-      const accNum = ent.account.accountNumber;
-
-      if (rootType === 'REVENUE' || rootType === 'EXPENSE' || accNum.startsWith(arAccount.accountNumber) || accNum.startsWith(apAccount.accountNumber)) {
-        operating += amount;
-        operatingDetails.push({ name: ent.account.name, amount });
-      } else if (accNum.startsWith('1.6') || accNum.startsWith('1.7')) {
-        investing += amount;
-        investingDetails.push({ name: ent.account.name, amount });
-      } else if (rootType === 'EQUITY' || accNum.startsWith('2.3')) {
-        financing += amount;
-        financingDetails.push({ name: ent.account.name, amount });
-      } else {
-        operating += amount;
-        operatingDetails.push({ name: ent.account.name, amount });
-      }
-    });
-
-    return res.json({
-      operating,
-      investing,
-      financing,
-      netChange: operating + investing + financing,
-      details: { operating: operatingDetails, investing: investingDetails, financing: financingDetails },
-    });
+    return res.json(await computeCashFlow(prisma, { start: parsed.startDay ?? yearStart, end: parsed.endDay ?? today }));
   } catch (error) {
-    logger.error({ error }, 'GET /reports/cash-flow error');
-    return res.status(500).json({ error: 'Gagal membuat laporan arus kas.' });
+    return handleRouteError(res, error, 'GET /reports/cash-flow', 'Gagal membuat laporan arus kas.');
   }
 });
 
