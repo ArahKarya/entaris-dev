@@ -47,7 +47,10 @@ interface StockOpnameRow {
   notes: string | null;
   createdBy?: { fullName: string } | null;
   _count?: { items: number };
+  /** Gross Σ |value| of the lines (legacy). */
   totalVariance: Num;
+  /** Surplus − deficit + revaluation (E3-R14); absent from servers before it. */
+  netValue?: Num;
   itemsWithDiff: number;
   /** Warehouses touched by the adjustment movements (sent with `page`). */
   warehouses?: WarehouseRef[];
@@ -191,12 +194,12 @@ export function StockOpnamePage() {
       },
       {
         id: 'totalVariance',
-        header: () => withUnit(t('stockOpnamePage.columns.varianceValue')),
+        header: () => withUnit(t('stockOpnamePage.columns.netValue')),
         meta: { align: 'right' },
         cell: ({ row }) => (
           <div className="flex flex-col items-end gap-1">
             <span className="font-medium text-foreground">
-              {formatRupiah(row.original.totalVariance ?? 0, { symbol: false })}
+              {formatRupiah(row.original.netValue ?? 0, { symbol: false })}
             </span>
             {/* Mobile: status stacked here because its column is hidden. */}
             <StatusBadge status={row.original.status} docType="stock_opname" className="sm:hidden" />

@@ -100,6 +100,10 @@ const cases: Array<[string, () => ReactElement]> = [
     <StockOpnamePDF opnameNumber="SO-1" date={day} status="Submitted" company={company}
       items={[{ code: 'A', name: 'Gabah', unit: 'Kg', systemStock: 10, actualStock: 8, difference: -2, unitCost: 5000, totalValue: -10000 }]} />
   )],
+  ['StockOpnamePDF (revaluasi opname lama)', () => (
+    <StockOpnamePDF opnameNumber="SO-2" date={day} status="Submitted" company={company} revaluation={-250000}
+      items={[{ code: 'A', name: 'Gabah', unit: 'Kg', systemStock: 10, actualStock: 12, difference: 2, unitCost: 5000, totalValue: 10000 }]} />
+  )],
   ['ProductionRunPDF', () => (
     <ProductionRunPDF runNumber="PR-1" date={day} company={company} inputs={[{ name: 'Gabah', qty: 100, unit: 'Kg', unitCost: 5000 }]}
       outputs={[{ name: 'Beras', qty: 60, unit: 'Kg', unitCost: 9000 }]} byproducts={[]} costs={[]}

@@ -355,7 +355,9 @@
     "activeItems": "Item Aktif",
     "lowStock": "Stok Menipis",
     "needRestock": "Perlu restock",
-    "movementsThisMonth": "Gerakan Bulan Ini"
+    "movementsThisMonth": "Gerakan Bulan Ini",
+    "inactiveWithStock_one": "termasuk {{count}} item nonaktif bersaldo",
+    "inactiveWithStock_other": "termasuk {{count}} item nonaktif bersaldo"
   },
   "yieldTrend": {
     "title": "Yield Produksi",
@@ -549,7 +551,7 @@
   },
   "inventoryTab": {
     "summaryLabel": "Ringkasan persediaan",
-    "valueHint": "stok × harga rata-rata, item aktif",
+    "valueHint": "stok × harga rata-rata, termasuk item nonaktif bersaldo",
     "activeHint": "item persediaan",
     "outOfStock": "Stok Habis",
     "outHint": "stok nol atau minus",

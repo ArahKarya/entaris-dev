@@ -24,6 +24,18 @@ interface OpnameDetailLine {
   item: { id: string; code: string; name: string; unit: string };
 }
 
+/** Server value summary of the count (E3-R14, GET /stock-opname/:id). */
+export interface OpnameSummary {
+  surplusValue: number;
+  deficitValue: number;
+  revaluationValue: number;
+  netValue: number;
+  /** Net the count's journal put on the inventory accounts; null when not Submitted. */
+  journalNet: number | null;
+  /** netValue − journalNet; null when not Submitted. */
+  difference: number | null;
+}
+
 export interface OpnameDetail {
   id: string;
   opnameNumber: string;
@@ -33,6 +45,7 @@ export interface OpnameDetail {
   createdBy?: { fullName: string } | null;
   warehouse?: { id: string; code: string; name: string } | null;
   items: OpnameDetailLine[];
+  summary?: OpnameSummary;
 }
 
 /** "Gudang X · Dibuat oleh Y", skipping parts that are missing. */
@@ -94,8 +107,9 @@ export function StockOpnameDetailView({ id, breadcrumb, canCancel, onCancel }: P
   }
 
   const itemsWithDiff = detail.items.filter((i) => num(i.difference) !== 0);
-  const totalSurplus = detail.items.filter((i) => num(i.difference) > 0).reduce((s, i) => s + num(i.totalValue), 0);
-  const totalDeficit = detail.items.filter((i) => num(i.difference) < 0).reduce((s, i) => s + num(i.totalValue), 0);
+  const summary = detail.summary;
+  const revaluation = summary?.revaluationValue ?? 0;
+  const glDifference = summary?.difference ?? 0;
 
   return (
     <div className="space-y-5 pb-8">
@@ -120,6 +134,7 @@ export function StockOpnameDetailView({ id, breadcrumb, canCancel, onCancel }: P
                   status={detail.status}
                   notes={detail.notes}
                   createdBy={detail.createdBy?.fullName}
+                  revaluation={revaluation}
                   items={itemsWithDiff.map((i) => ({
                     code: i.item.code,
                     name: i.item.name,
@@ -153,12 +168,32 @@ export function StockOpnameDetailView({ id, breadcrumb, canCancel, onCancel }: P
         }
       />
 
-      <section aria-label={t('stockOpnameDetailView.summary.label')} className="grid grid-cols-2 gap-3 lg:grid-cols-4">
+      <section aria-label={t('stockOpnameDetailView.summary.label')} className="grid grid-cols-2 gap-3 lg:grid-cols-5">
         <StatCard label={t('stockOpnameDetailView.summary.date')} value={formatDate(detail.date)} />
         <StatCard label={t('stockOpnameDetailView.summary.itemsCounted')} value={formatNumber(detail.items.length)} />
-        <StatCard label={t('stockOpnameDetailView.summary.surplus')} value={formatRupiah(totalSurplus)} />
-        <StatCard label={t('stockOpnameDetailView.summary.deficit')} value={formatRupiah(totalDeficit)} />
+        <StatCard label={t('stockOpnameDetailView.summary.surplus')} value={summary ? formatRupiah(summary.surplusValue) : '—'} />
+        <StatCard label={t('stockOpnameDetailView.summary.deficit')} value={summary ? formatRupiah(summary.deficitValue) : '—'} />
+        <StatCard
+          className="col-span-2 lg:col-span-1"
+          label={t('stockOpnameDetailView.summary.net')}
+          value={summary ? formatRupiah(summary.netValue) : '—'}
+          hint={
+            revaluation !== 0
+              ? t('stockOpnameDetailView.summary.netHintRevaluation', { value: formatRupiah(revaluation) })
+              : t('stockOpnameDetailView.summary.netHint')
+          }
+        />
       </section>
+
+      {glDifference !== 0 && (
+        <p role="alert" className="rounded-lg border border-warning-border bg-warning-subtle p-3 text-sm text-warning-text">
+          {t('stockOpnameDetailView.summary.glDifference', {
+            journal: formatRupiah(summary?.journalNet ?? 0),
+            difference: formatRupiah(glDifference),
+            number: detail.opnameNumber,
+          })}
+        </p>
+      )}
 
       {detail.notes && (
         <p className="rounded-lg border border-border bg-card p-3 text-sm text-foreground">

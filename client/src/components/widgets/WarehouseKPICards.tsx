@@ -11,7 +11,10 @@ interface DashboardMetrics {
   activeItems: number;
   lowStockCount: number;
   movementsThisMonth: number;
+  /** Includes inactive items that still hold stock (E3-R14). */
   inventoryValue: number;
+  /** Inactive items still holding stock; absent from older servers. */
+  inactiveWithStock?: number;
 }
 
 export default function WarehouseKPICards() {
@@ -43,6 +46,7 @@ export default function WarehouseKPICards() {
         valueTitle={formatRupiah(m?.inventoryValue)}
         icon={Banknote}
         loading={isLoading}
+        hint={m?.inactiveWithStock ? t('warehouseKpi.inactiveWithStock', { count: m.inactiveWithStock }) : undefined}
       />
     </div>
   );

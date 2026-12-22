@@ -156,6 +156,13 @@ export interface StockMovementSummary {
   outCount: number;
   outQty: number;
   outValue: number;
+  /** Transfers between warehouses, outside the in/out totals (E3-R14); absent from older servers. */
+  transferInCount?: number;
+  transferInQty?: number;
+  transferInValue?: number;
+  transferOutCount?: number;
+  transferOutQty?: number;
+  transferOutValue?: number;
   /** Value-only Revaluation rows, outside the in/out totals. */
   revaluationCount: number;
   revaluationValue: number;

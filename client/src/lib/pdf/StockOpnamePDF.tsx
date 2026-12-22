@@ -44,17 +44,22 @@ export interface StockOpnamePDFProps {
   notes?: string | null;
   createdBy?: string;
   items: StockOpnameItem[];
+  /**
+   * Σ value_delta of the count's own Revaluation rows (GET /stock-opname/:id summary.revaluationValue,
+   * E3-R14): counts before PR-6.8a revalued stock; it is part of the net.
+   */
+  revaluation?: number;
   company: { name: string; address?: string | null; logoUrl?: string | null };
 }
 
 const StockOpnamePDF: React.FC<StockOpnamePDFProps> = ({
-  opnameNumber, date, status, notes, createdBy, items, company,
+  opnameNumber, date, status, notes, createdBy, items, revaluation = 0, company,
 }) => {
   const t = pdfT();
   const itemsWithDiff = items.filter((i) => i.difference !== 0);
   const totalSurplus = items.filter((i) => i.difference > 0).reduce((s, i) => s + i.totalValue, 0);
   const totalDeficit = items.filter((i) => i.difference < 0).reduce((s, i) => s + Math.abs(i.totalValue), 0);
-  const net = totalSurplus - totalDeficit;
+  const net = totalSurplus - totalDeficit + revaluation;
   const statusLabel = status === 'Submitted' ? t('stockOpname.completed') : status;
 
   const rows = itemsWithDiff.map((item, i) => ({
@@ -103,6 +108,12 @@ const StockOpnamePDF: React.FC<StockOpnamePDFProps> = ({
             <Text style={S.summaryLabel}>{t('stockOpname.deficit')}</Text>
             <Text style={[S.summaryValue, { color: C.redDk }]}>{pdfRp(totalDeficit)}</Text>
           </View>
+          {revaluation !== 0 ? (
+            <View style={S.summaryBox}>
+              <Text style={S.summaryLabel}>{t('stockOpname.revaluation')}</Text>
+              <Text style={S.summaryValue}>{revaluation < 0 ? '-' : ''}{pdfRp(Math.abs(revaluation))}</Text>
+            </View>
+          ) : null}
           <View style={S.summaryBox}>
             <Text style={S.summaryLabel}>{t('stockOpname.netDiff')}</Text>
             <Text style={[S.summaryValue, { color: net >= 0 ? C.greenDk : C.redDk }]}>

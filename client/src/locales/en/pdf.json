@@ -252,6 +252,7 @@
     "totalItemsValue": "{{count}} items ({{diff}} with differences)",
     "surplus": "Surplus",
     "deficit": "Deficit",
+    "revaluation": "Revaluation",
     "netDiff": "Net Difference",
     "deficitSuffix": " (deficit)",
     "noDiff": "No stock differences.",

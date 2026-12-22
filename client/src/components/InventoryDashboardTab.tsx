@@ -99,6 +99,11 @@ export default function InventoryDashboardTab() {
     queryFn: async () =>
       (await api.get<InventoryItemSummary>('/inventory/items/summary', { params: { isActive: 'true' } })).data,
   });
+  // Stock value of active items and of inactive items still holding stock (E3-R14).
+  const metricsQuery = useQuery({
+    queryKey: ['warehouse-metrics'],
+    queryFn: async () => (await api.get<{ inventoryValue: number }>('/inventory/dashboard/metrics')).data,
+  });
   const movementQuery = useMovementSummary(range);
   const prevMovementQuery = useMovementSummary(prevRange);
   const outQuery = useAttentionItems('out');
@@ -145,9 +150,9 @@ export default function InventoryDashboardTab() {
           className="col-span-2 lg:col-span-1"
           label={t('kpiCards.inventoryValue')}
           icon={Wallet}
-          loading={kpiLoading}
-          value={summary ? formatRupiah(summary.stockValue, { compact: true }) : '—'}
-          valueTitle={summary ? formatRupiah(summary.stockValue) : undefined}
+          loading={!metricsQuery.data && !metricsQuery.isError}
+          value={metricsQuery.data ? formatRupiah(metricsQuery.data.inventoryValue, { compact: true }) : '—'}
+          valueTitle={metricsQuery.data ? formatRupiah(metricsQuery.data.inventoryValue) : undefined}
           hint={t('inventoryTab.valueHint')}
         />
         <StatCard

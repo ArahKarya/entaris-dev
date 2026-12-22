@@ -517,7 +517,9 @@
       "outValue": "Value out",
       "posted_one": "{{formatted}} posted",
       "posted_other": "{{formatted}} posted",
-      "sectionLabel": "Stock movement summary for the current filters"
+      "sectionLabel": "Stock movement summary for the current filters",
+      "transfers_one": "{{formatted}} transfer between warehouses, outside value in/out",
+      "transfers_other": "{{formatted}} transfers between warehouses, outside value in/out"
     },
     "search": {
       "label": "Search stock movements",
@@ -605,8 +607,12 @@
     "summary": {
       "date": "Date",
       "deficit": "Deficit",
+      "glDifference": "The count's variance value differs from its journal ({{journal}} on the inventory accounts, difference {{difference}}). Check journal JV-{{number}} in the General Ledger.",
       "itemsCounted": "Total items counted",
       "label": "Stock count summary",
+      "net": "Net variance",
+      "netHint": "surplus − deficit",
+      "netHintRevaluation": "surplus − deficit + revaluation {{value}}",
       "surplus": "Surplus"
     },
     "table": {
@@ -630,9 +636,9 @@
       "date": "Date",
       "itemsCounted": "Items counted",
       "itemsWithDiff": "Items with difference",
+      "netValue": "Net variance",
       "number": "Number",
       "status": "Status",
-      "varianceValue": "Variance value",
       "warehouse": "Warehouse"
     },
     "create": "New stock count",

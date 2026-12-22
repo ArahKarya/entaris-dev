@@ -252,6 +252,7 @@
     "totalItemsValue": "{{count}} item ({{diff}} selisih)",
     "surplus": "Surplus",
     "deficit": "Defisit",
+    "revaluation": "Revaluasi",
     "netDiff": "Selisih Bersih",
     "deficitSuffix": " (defisit)",
     "noDiff": "Tidak ada selisih stok.",
