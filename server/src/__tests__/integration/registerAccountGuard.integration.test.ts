@@ -11,7 +11,9 @@
  * - without journal.control a mistyped cash book advance is cancelled from the Journal menu, any
  *   other journal on a register account is not;
  * - a payment request to 1.6.4 is paid, one to 1.7.3 is refused;
- * - an old template on 1.7.3 fails with its code and a notification, without a journal.
+ * - an old template on 1.7.3 fails with its code and a notification, without a journal;
+ * - the default account of a payment request type follows the same rule when it is saved and when a
+ *   request takes it over; a settlement leaves such a default empty for finance.
  */
 import { describe, it, expect, beforeAll, afterAll, vi } from 'vitest';
 import { PrismaClient } from '@prisma/client';
@@ -41,12 +43,13 @@ import importJournalsRouter from '../../routes/import/journals';
 import journalsRouter from '../../routes/journals';
 import movementsRouter from '../../routes/inventory/movements';
 import paymentRequestsRouter from '../../routes/paymentRequests';
+import paymentRequestTypesRouter from '../../routes/paymentRequestTypes';
 import recurringRouter from '../../routes/recurring';
 import systemAccountsRouter from '../../routes/systemAccounts';
 import { ACCOUNT_CONTROL, DOCUMENT_RULE, ENFORCED_REGISTER_ROLES, REGISTER_ACCOUNT_ROLES, type RegisterAccountRole } from '../../services/ledger/accountGuard';
 import { accountBalancesAsOf } from '../../services/ledger/ledgerQueries';
 import { postJournal } from '../../services/ledger/postJournal';
-import { postSettlementInTx } from '../../services/paymentRequestSettlementService';
+import { postSettlementInTx, saveSettlementDraftInTx } from '../../services/paymentRequestSettlementService';
 import { RECURRING_FAILED_NOTIFICATION, runRecurringTemplate } from '../../services/recurringExecute';
 import { systemAccounts } from '../../services/systemAccounts';
 import { createCapUser } from '../helpers/rbacFixture';
@@ -320,6 +323,86 @@ d('the employee advance flows while EMPLOYEE_ADVANCE is enforced', () => {
       const res = await postDraft(plain, draft.id);
       expect(res).toMatchObject({ status: 400, body: { code: 'ACCOUNT_MAPPING_MISSING', failed: [{ idx: 1 }] } });
       expect(await journalCount(tx, w)).toBe(0);
+    });
+  });
+});
+
+d('the default account of a payment request type', () => {
+  const typeBody = (defaultExpenseAccountId: string, over: object = {}) =>
+    ({ code: `ITG1-${tag()}`, name: 'IT-G1 Jaminan tender', kind: 'OTHER', defaultExpenseAccountId, ...over });
+  const refused = { status: 400, body: { code: ACCOUNT_CONTROL, error: expect.stringMatching(/^Akun biaya default jenis pengajuan: .*modul Uang Jaminan Proyek/) } };
+
+  it('is refused when saved on a register account, except a fixed asset or a type being switched off', async () => {
+    await inWorld(async (tx, w) => {
+      const admin = await user(tx);
+      const guaranteeId = w.registers.guarantee.id;
+      const post = (body: object) => callRoute(paymentRequestTypesRouter, 'post', '/', { ...admin, body });
+      const put = (id: string, body: object) => callRoute(paymentRequestTypesRouter, 'put', '/:id', { ...admin, params: { id }, body });
+
+      const body = typeBody(guaranteeId);
+      expect(await post(body)).toMatchObject(refused);
+      expect(await tx.paymentRequestType.count({ where: { code: body.code } })).toBe(0);
+      expect((await post(typeBody(w.registers.fixedAsset.id))).status).toBe(201);
+
+      const saved = await post(typeBody(w.accounts.expense.id));
+      expect(saved.status, JSON.stringify(saved.body)).toBe(201);
+      expect(await put(saved.body.id, body)).toMatchObject(refused);
+
+      // Saved before the account was closed: it can be switched off, not on again.
+      const old = await tx.paymentRequestType.create({ data: { code: body.code, name: body.name, kind: 'OTHER', defaultExpenseAccountId: guaranteeId } });
+      expect((await put(old.id, { ...body, isActive: false })).status).toBe(200);
+      expect(await put(old.id, { ...body, isActive: true })).toMatchObject(refused);
+    });
+  });
+
+  it('is refused when a request takes it over, and named as the type setting', async () => {
+    await inWorld(async (tx, w) => {
+      const requester = await user(tx);
+      const type = await tx.paymentRequestType.create({ data: { code: `ITG1-${tag()}`, name: 'IT-G1 Jaminan', kind: 'OTHER', defaultExpenseAccountId: w.registers.guarantee.id } });
+      const create = (expenseAccountId: string | null) => callRoute(paymentRequestsRouter, 'post', '/', {
+        ...requester,
+        body: { typeId: type.id, payeeKind: 'EMPLOYEE', payeeName: 'IT-G1', purpose: 'IT-G1 jaminan', lines: [{ description: 'Jaminan', amount: JT, expenseAccountId }] },
+      });
+      expect(await create(null)).toMatchObject(refused);
+      expect(await create(w.registers.guarantee.id)).toMatchObject(refused);
+      expect(await tx.paymentRequest.count({ where: { typeId: type.id } })).toBe(0);
+      expect((await create(w.accounts.expense.id)).status).toBe(201);
+
+      await tx.paymentRequestType.update({ where: { id: type.id }, data: { defaultExpenseAccountId: w.accounts.expense.id } });
+      const fixed = await create(null);
+      expect(fixed.status, JSON.stringify(fixed.body)).toBe(201);
+      expect(await tx.paymentRequestLine.findFirstOrThrow({ where: { paymentRequestId: fixed.body.id } })).toMatchObject({ expenseAccountId: w.accounts.expense.id });
+    });
+  });
+
+  it('is left empty on the settlement of an advance already paid, and finance fills it', async () => {
+    await inWorld(async (tx, w) => {
+      const guaranteeId = w.registers.guarantee.id;
+      const { request, employeeId, finance } = await paidAdvance(tx, w, { day: DAY, amount: 2 * JT });
+      // Planned and configured before the account was closed.
+      const planned = await tx.paymentRequestLine.findFirstOrThrow({ where: { paymentRequestId: request.id } });
+      await tx.paymentRequestLine.update({ where: { id: planned.id }, data: { expenseAccountId: guaranteeId } });
+      await tx.paymentRequestType.update({ where: { id: request.typeId }, data: { defaultExpenseAccountId: guaranteeId } });
+
+      const requester = { id: employeeId, role: 'Viewer', isSuperAdmin: false, isFinance: false };
+      const line = (over: object) => ({ description: 'Realisasi', amount: 0.5 * JT, ...over });
+      const save = (...lines: ReturnType<typeof line>[]) => saveSettlementDraftInTx(tx, request.id, requester, { lines });
+      await expect(save(line({ expenseAccountId: w.registers.reimbursePayable.id }))).rejects.toMatchObject({ code: ACCOUNT_CONTROL });
+      await save(
+        line({ plannedLineId: planned.id }),
+        line({ plannedLineId: planned.id, expenseAccountId: guaranteeId }),
+        line({}),
+        line({ expenseAccountId: w.accounts.expense.id }),
+      );
+      const rows = await tx.paymentRequestSettlementLine.findMany({ where: { paymentRequestId: request.id }, orderBy: { lineNo: 'asc' } });
+      expect(rows.map((r) => r.expenseAccountId)).toEqual([null, null, null, w.accounts.expense.id]);
+
+      await tx.paymentRequest.update({ where: { id: request.id }, data: { settlementStatus: 'PENDING_FINANCE' } });
+      const post = (lineAccounts?: { id: string; expenseAccountId: string }[]) =>
+        postSettlementInTx(tx, request.id, finance, { settlementDate: day('03-20'), cashAccountId: w.accounts.cash.id, lineAccounts });
+      await expect(post()).rejects.toThrow(/belum diisi/);
+      await post(rows.map((r) => ({ id: r.id, expenseAccountId: w.accounts.expense.id })));
+      expect([await glOf(tx, w.accounts.expense.id), await glOf(tx, guaranteeId)]).toEqual([2 * JT, 0]);
     });
   });
 });

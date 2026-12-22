@@ -276,13 +276,19 @@ describe('architecture: the remap escapes stay in the remap (plan §2.3)', () =>
     expect(users(/allowGroupOrInactive/)).toEqual(['services/ledger/accountGuard.ts', 'services/systemAccountRemap.ts']);
   });
 
-  it('only accountGuard, postJournal (definitions), systemAccountRemap, the opening balance service, the manual stock movement and the GA vehicle journal pass lineRules', () => {
+  it('only accountGuard, postJournal (definitions), systemAccountRemap, the opening balance service, the manual stock movement, the GA vehicle journal, the cash book, the payment request poster and its settlement pass lineRules', () => {
     expect(users(/\blineRules\b/)).toEqual([
+      // The advance line of a cash book row, an account the server sets (plan step 10 §2.9).
+      'services/cashBookDraftPost.ts',
       'services/gaVehicleServiceJournal.ts',
       'services/inventory/manualMovement.ts',
       'services/ledger/accountGuard.ts',
       'services/ledger/openingBalance.ts',
       'services/ledger/postJournal.ts',
+      // Forwards the lineRules of its caller (postJournalInTx).
+      'services/paymentRequestService.ts',
+      // Advance and reimbursement payable lines of a settlement, accounts the server sets (plan §2.7).
+      'services/paymentRequestSettlementService.ts',
       'services/systemAccountRemap.ts',
     ]);
   });
