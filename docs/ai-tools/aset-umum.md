@@ -164,6 +164,8 @@ Catat servis (ga_veh_add_service, source=EAM) ──▶ antrian Tagihan EAM ─�
 
 - `ga_veh_add_service` membuat log servis `source=EAM`. **Tanpa** `postJournal` tidak ada jurnal; log berbiaya > 0 muncul di *Pengajuan Pembayaran → Tagihan EAM* (jenis `SERVICE_LOG`) dan hanya Keuangan yang memposting/membayar lewat modul `payment_request`.
 - `postJournal=true` (atau `ga_veh_post_service_journal` belakangan) memposting langsung: **DR 6.7 Beban Pemeliharaan Kendaraan / CR akun Kas terpetakan di Akun Sistem** (akun bisa dipilih; tanpa pemetaan CASH ditolak ACCOUNT_MAPPING_MISSING). Satu log = maksimal satu jurnal. Pembatalan: `ga_veh_cancel_service_journal` (void jurnal).
+- Posting dan pembatalan jurnal langsung hanya untuk pemegang izin `payment_request` edit (Keuangan), sama dengan Tagihan EAM; tanpa izin itu 403 `GA_VEHICLE_JOURNAL_FORBIDDEN`, dan `ga_veh_add_service` dengan `postJournal=true` tidak menyimpan log sama sekali. Debit wajib akun beban (EXPENSE), kredit wajib akun yang dipetakan ke peran CASH (Kas & Bank) di Akun Sistem; akun bank yang belum dipetakan perlu dipetakan dulu.
+- Log yang ditagih lewat Invoice pembelian (Tagihan EAM metode PURCHASE_INVOICE) tidak bisa diposting atau dibatalkan lewat `ga_veh_*` (400 `GA_VEHICLE_LOG_INVOICED`); batalkan lewat `eambill_cancel`, yang ikut membatalkan Invoice-nya.
 - Log `source=IMPORT` (data historis, sudah di GL) dan `WORK_ORDER` **tidak** masuk antrian dan tidak bisa dijurnal.
 - Log yang sudah berjurnal tidak boleh diubah (tanggal/biaya/deskripsi) atau dihapus — batalkan jurnalnya dulu.
 
@@ -1741,6 +1743,7 @@ Modul `ga_equipment`: alat ukur/timbangan (kapasitas, satuan KG/GRAM/TON/LBS, ak
 - **Risk / tier:** `critical` / Wajib-Approve
 - **Draft-capable:** ya (hanya membuat draft / pengajuan pending)
 - **Roles & izin:** Admin (modul `ga_vehicle` / `edit`)
+- **Catatan akses:** Posting/batal jurnal butuh izin payment_request edit (Keuangan); tanpa izin itu 403 GA_VEHICLE_JOURNAL_FORBIDDEN.
 - **Handler:** `POST /api/ga/vehicle/assets/:id/services` (src/routes/ga/vehicle.ts)
 - **Status default:** aktif (dapat dinonaktifkan per tool di Settings → AIRA)
 
@@ -1757,7 +1760,7 @@ Modul `ga_equipment`: alat ukur/timbangan (kapasitas, satuan KG/GRAM/TON/LBS, ak
 | `biaya` | body | `number` | tidak | Biaya (Rp); wajib > 0 bila postJournal. |
 | `postJournal` | body | `boolean` | tidak | true = langsung posting jurnal beban. Biarkan false/kosong agar biaya masuk antrian Tagihan EAM. |
 | `accountId` | body | `uuid` | tidak | Akun beban (debit) — hanya bila postJournal. |
-| `creditAccountId` | body | `uuid` | tidak | Akun kas/bank/hutang (kredit) — hanya bila postJournal. |
+| `creditAccountId` | body | `uuid` | tidak | Akun kas/bank yang dipetakan ke peran CASH di Akun Sistem (kredit) — hanya bila postJournal. |
 
 **Contoh pemanggilan**
 
@@ -1787,7 +1790,7 @@ Modul `ga_equipment`: alat ukur/timbangan (kapasitas, satuan KG/GRAM/TON/LBS, ak
 
 **Isi hasil:** Log servis yang dibuat (termasuk journalEntry bila postJournal).
 
-**Efek pembukuan/stok:** Default: tidak ada GL (menunggu antrian Tagihan EAM). Bila postJournal=true: DR akun beban (default 6.7 Beban Pemeliharaan Kendaraan atau accountId) / CR Kas-Bank (default akun Kas terpetakan di Akun Sistem atau creditAccountId).
+**Efek pembukuan/stok:** Default: tidak ada GL (menunggu antrian Tagihan EAM). Bila postJournal=true (butuh izin payment_request edit, dicek sebelum log disimpan): DR akun beban EXPENSE (default 6.7 Beban Pemeliharaan Kendaraan atau accountId) / CR akun berperan CASH di Akun Sistem (default akun CASH pertama atau creditAccountId).
 
 **Teks konfirmasi:** Catat servis {jenisService} kendaraan {id} tgl {tanggal}, biaya Rp {biaya}, posting jurnal: {postJournal}. Setujui?
 
@@ -1796,6 +1799,10 @@ Modul `ga_equipment`: alat ukur/timbangan (kapasitas, satuan KG/GRAM/TON/LBS, ak
 - 400: Biaya harus > 0 untuk diposting ke jurnal
 - 400: Akun 6.7 tidak ditemukan di COA
 - 400 ACCOUNT_MAPPING_MISSING: peran CASH belum dipetakan di Akun Sistem (bila creditAccountId kosong)
+- 403 GA_VEHICLE_JOURNAL_FORBIDDEN: postJournal=true tanpa izin payment_request edit; log tidak disimpan
+- 400 ACCOUNT_ROOT_TYPE: akun debit bukan akun beban (EXPENSE)
+- 400 ACCOUNT_ROLE_REQUIRED: akun kredit tidak dipetakan sebagai Kas & Bank (CASH) di Akun Sistem
+- 400 PERIOD_CLOSED: tahun buku tanggal servis tertutup
 
 **Tool terkait:** [`ga_veh_post_service_journal`](#ga_veh_post_service_journal)
 
@@ -2069,11 +2076,12 @@ Modul `ga_equipment`: alat ukur/timbangan (kapasitas, satuan KG/GRAM/TON/LBS, ak
 
 ### ga_veh_cancel_service_journal
 
-**Ringkasan:** Membatalkan (soft-cancel) jurnal log servis dan melepas tautannya sehingga log bisa diubah/diposting ulang.
+**Ringkasan:** Membatalkan (soft-cancel) jurnal log servis dan melepas tautannya sehingga log bisa diubah/diposting ulang. Log yang ditagih lewat Invoice pembelian dibatalkan lewat Tagihan EAM (eambill_cancel), bukan di sini.
 
 - **Risk / tier:** `critical` / Wajib-Approve
 - **Draft-capable:** tidak (efek langsung)
 - **Roles & izin:** Admin (modul `ga_vehicle` / `edit`)
+- **Catatan akses:** Posting/batal jurnal butuh izin payment_request edit (Keuangan); tanpa izin itu 403 GA_VEHICLE_JOURNAL_FORBIDDEN.
 - **Handler:** `DELETE /api/ga/vehicle/assets/:id/services/:sid/journal` (src/routes/ga/vehicle.ts)
 - **Status default:** aktif (dapat dinonaktifkan per tool di Settings → AIRA)
 
@@ -2120,6 +2128,8 @@ Modul `ga_equipment`: alat ukur/timbangan (kapasitas, satuan KG/GRAM/TON/LBS, ak
 
 **Error umum**
 
+- 403 GA_VEHICLE_JOURNAL_FORBIDDEN: tanpa izin payment_request edit
+- 400 GA_VEHICLE_LOG_INVOICED: log ditagih lewat Invoice pembelian; batalkan lewat Tagihan EAM (eambill_cancel), yang ikut membatalkan Invoice-nya
 - 400 PERIOD_CLOSED: tahun buku tertutup, koreksi lewat jurnal manual di periode berjalan
 - 400 PERIOD_LOCKED: tanggal dokumen pada atau sebelum tanggal kunci periode bulanan (period_lock_get); minta pemegang hak period.lock memundurkan kunci
 
@@ -3208,11 +3218,12 @@ Modul `ga_equipment`: alat ukur/timbangan (kapasitas, satuan KG/GRAM/TON/LBS, ak
 
 ### ga_veh_post_service_journal
 
-**Ringkasan:** Memposting jurnal biaya untuk log servis EAM yang belum berjurnal (1 log = maksimal 1 jurnal). Log historis (source IMPORT/WORK_ORDER) tidak boleh diposting.
+**Ringkasan:** Memposting jurnal biaya untuk log servis EAM yang belum berjurnal (1 log = maksimal 1 jurnal). Log historis (source IMPORT/WORK_ORDER) dan log yang ditagih lewat Invoice pembelian (Tagihan EAM) tidak boleh diposting.
 
 - **Risk / tier:** `critical` / Wajib-Approve
 - **Draft-capable:** tidak (efek langsung)
 - **Roles & izin:** Admin (modul `ga_vehicle` / `edit`)
+- **Catatan akses:** Posting/batal jurnal butuh izin payment_request edit (Keuangan); tanpa izin itu 403 GA_VEHICLE_JOURNAL_FORBIDDEN.
 - **Handler:** `POST /api/ga/vehicle/assets/:id/services/:sid/journal` (src/routes/ga/vehicle.ts)
 - **Status default:** aktif (dapat dinonaktifkan per tool di Settings → AIRA)
 
@@ -3222,8 +3233,8 @@ Modul `ga_equipment`: alat ukur/timbangan (kapasitas, satuan KG/GRAM/TON/LBS, ak
 |---|---|---|---|---|
 | `id` | path | `string` | ya | ID aset kendaraan (GaAsset.id). |
 | `sid` | path | `string` | ya | ID log servis. |
-| `accountId` | body | `string` | tidak | Akun beban (debit); default 6.7. |
-| `creditAccountId` | body | `string` | tidak | Akun kas/bank (kredit); bila kosong dipakai akun CASH terpetakan di Akun Sistem. |
+| `accountId` | body | `string` | tidak | Akun beban EXPENSE (debit); default 6.7. |
+| `creditAccountId` | body | `string` | tidak | Akun kas/bank berperan CASH di Akun Sistem (kredit); bila kosong dipakai akun CASH terpetakan. |
 
 **Contoh pemanggilan**
 
@@ -3251,15 +3262,20 @@ Modul `ga_equipment`: alat ukur/timbangan (kapasitas, satuan KG/GRAM/TON/LBS, ak
 
 **Isi hasil:** {message, journalEntry} — nomor jurnal yang dibuat.
 
-**Efek pembukuan/stok:** DR akun beban (default 6.7 Beban Pemeliharaan Kendaraan) / CR Kas-Bank (default akun Kas terpetakan di Akun Sistem) senilai biaya log. Jalur resmi pembayaran tetap lewat Pengajuan Pembayaran > Tagihan EAM.
+**Efek pembukuan/stok:** DR akun beban EXPENSE (default 6.7 Beban Pemeliharaan Kendaraan) / CR akun berperan CASH di Akun Sistem (default akun CASH terpetakan) senilai biaya log. Jalur resmi pembayaran tetap lewat Pengajuan Pembayaran > Tagihan EAM.
 
 **Teks konfirmasi:** Posting jurnal biaya servis {sid} kendaraan {id}. Setujui?
 
 **Error umum**
 
+- 403 GA_VEHICLE_JOURNAL_FORBIDDEN: tanpa izin payment_request edit
 - 400: Service log sudah memiliki jurnal
+- 400 GA_VEHICLE_LOG_INVOICED: log ditagih lewat Invoice pembelian; posting/batal lewat Tagihan EAM (eambill_pay/eambill_cancel)
 - 400: Service log bersumber IMPORT/WORK_ORDER tidak dapat diposting
 - 400: Biaya harus > 0
+- 400 ACCOUNT_ROOT_TYPE: akun debit bukan akun beban (EXPENSE)
+- 400 ACCOUNT_ROLE_REQUIRED: akun kredit tidak dipetakan sebagai Kas & Bank (CASH) di Akun Sistem
+- 400 PERIOD_CLOSED: tahun buku tanggal servis tertutup
 - 400 PERIOD_LOCKED: tanggal dokumen pada atau sebelum tanggal kunci periode bulanan (period_lock_get); minta pemegang hak period.lock memundurkan kunci
 
 **Tool terkait:** [`ga_veh_cancel_service_journal`](#ga_veh_cancel_service_journal)

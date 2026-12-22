@@ -1,16 +1,25 @@
 // PR-8.C4: the GA service log (which can post a journal) sends one Idempotency-Key per opening.
+// PR-8.C6: the journal option is shown only to holders of payment_request edit (E7-R6).
 import { describe, it, expect, vi, beforeAll, beforeEach } from 'vitest';
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import i18n from '@/i18n';
 
 const { get, post } = vi.hoisted(() => ({ get: vi.fn(), post: vi.fn() }));
+const perms = vi.hoisted(() => ({ granted: new Set<string>() }));
 vi.mock('../../../../lib/api', () => ({ default: { get, post } }));
+vi.mock('../../../../lib/permissions', () => ({
+  can: (module: string, action = 'view') => perms.granted.has(`${module}:${action}`),
+}));
 
 import { ServiceLogModal } from './ServiceModals';
 
 const te = i18n.getFixedT(null, 'eam') as unknown as (key: string) => string;
 const KEY_RE = /^[A-Za-z0-9:._-]{1,200}$/;
+
+function signIn(...granted: string[]) {
+  perms.granted = new Set(granted);
+}
 
 beforeAll(() => {
   Element.prototype.scrollIntoView = vi.fn();
@@ -21,6 +30,7 @@ beforeEach(() => {
   post.mockReset();
   get.mockResolvedValue({ data: [] });
   post.mockResolvedValue({ data: { id: 'svc-1' } });
+  signIn('ga_vehicle:edit');
 });
 
 function openModal() {
@@ -63,5 +73,21 @@ describe('ServiceLogModal Idempotency-Key', () => {
     await waitFor(() => expect(post).toHaveBeenCalledTimes(3));
     expect(keyOf(post.mock.calls[2])).toMatch(KEY_RE);
     expect(keyOf(post.mock.calls[2])).not.toBe(key);
+  });
+});
+
+const journalOption = () => screen.queryByRole('checkbox');
+
+describe('ServiceLogModal: opsi posting jurnal (E7-R6)', () => {
+  it('disembunyikan tanpa izin edit Pengajuan Dana', () => {
+    signIn('ga_vehicle:edit');
+    openModal();
+    expect(journalOption()).toBeNull();
+  });
+
+  it('tampil untuk pemegang izin edit Pengajuan Dana', () => {
+    signIn('ga_vehicle:edit', 'payment_request:edit');
+    openModal();
+    expect(journalOption()).not.toBeNull();
   });
 });

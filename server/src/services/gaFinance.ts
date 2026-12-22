@@ -7,6 +7,9 @@ import { assertPartySideLocked } from './ledger/partySides';
 import { BusinessError } from '../utils/errors';
 import { mappedAccount } from './systemAccounts';
 import { voidJournalInTx } from '../utils/journalCancel';
+import type { CancelTrail } from '../utils/cancelClaim';
+import { lockServiceLog } from './gaVehicleServiceJournal';
+import { cancelPurchaseInvoiceInTx } from './invoiceCancellation';
 
 /**
  * GA/EAM bill posting (vehicle tax, EAM service logs, spare-part MRs). Two paths:
@@ -264,15 +267,15 @@ async function createExpensePurchaseInvoice(
 
 /**
  * Soft-cancel JE + balikkan saldo (voidJournalInTx: ditolak bila tahun buku jurnal sudah ditutup).
- * Dipakai semua jalur pembatalan GA dan Pengajuan Pembayaran.
+ * Dipakai semua jalur pembatalan GA dan Pengajuan Pembayaran. `trail` (user + alasan) disimpan di jurnal.
  */
-export async function cancelJournalInTx(tx: Tx, journalEntryId: string) {
+export async function cancelJournalInTx(tx: Tx, journalEntryId: string, trail?: CancelTrail) {
   const entry = await tx.journalEntry.findUnique({
     where: { id: journalEntryId },
     include: { items: true },
   });
   if (!entry) throw new BusinessError('Jurnal tidak ditemukan.');
-  if (!(await voidJournalInTx(tx, entry))) return entry;
+  if (!(await voidJournalInTx(tx, entry, 'jurnal', trail))) return entry;
 
   const partyIds = Array.from(
     new Set(entry.items.map((i) => i.partyId).filter((p): p is string => !!p)),
@@ -357,7 +360,7 @@ export async function payVehicleTaxInTx(tx: Tx, args: PayGaBillArgs) {
   });
 }
 
-export async function cancelVehicleTaxPaymentInTx(tx: Tx, id: string) {
+export async function cancelVehicleTaxPaymentInTx(tx: Tx, id: string, trail?: CancelTrail) {
   const tax = await tx.gaVehicleTax.findUnique({ where: { id } });
   if (!tax) throw new BusinessError('Data pajak kendaraan tidak ditemukan.');
   if (!tax.journalEntryId) throw new BusinessError('Pajak ini belum memiliki jurnal.');
@@ -380,7 +383,7 @@ export async function cancelVehicleTaxPaymentInTx(tx: Tx, id: string) {
     }
   }
 
-  await cancelJournalInTx(tx, tax.journalEntryId);
+  await cancelJournalInTx(tx, tax.journalEntryId, trail);
 
   return tx.gaVehicleTax.update({
     where: { id },
@@ -398,6 +401,8 @@ export async function cancelVehicleTaxPaymentInTx(tx: Tx, id: string) {
 // Service log (purchase invoice path; the journal path is in gaVehicleServiceJournal)
 
 export async function payServiceLogViaInvoiceInTx(tx: Tx, args: PayGaBillArgs) {
+  // Log row first, as the direct post does: a post racing this one sees the other's journal.
+  await lockServiceLog(tx, args.id);
   const log = await tx.gaVehicleServiceLog.findUnique({
     where: { id: args.id },
     include: { asset: { select: { code: true, name: true } } },
@@ -450,30 +455,51 @@ export async function payServiceLogViaInvoiceInTx(tx: Tx, args: PayGaBillArgs) {
   });
 }
 
-export async function cancelServiceLogInvoiceInTx(tx: Tx, id: string) {
+/** Error code: cancelling a service log's purchase invoice needs the doc.cancel capability, as in the purchase module. */
+export const GA_SERVICE_LOG_INVOICE_CANCEL_FORBIDDEN = 'GA_SERVICE_LOG_INVOICE_CANCEL_FORBIDDEN';
+
+export interface CancelServiceLogOptions {
+  /** Who cancels and why; stored on the voided journals. */
+  trail?: CancelTrail;
+  /** The caller holds doc.cancel, which /purchase/invoices/:id/cancel asks for. */
+  canCancelInvoice?: boolean;
+}
+
+export async function cancelServiceLogInvoiceInTx(tx: Tx, id: string, opts: CancelServiceLogOptions = {}) {
+  await lockServiceLog(tx, id);
   const log = await tx.gaVehicleServiceLog.findUnique({ where: { id } });
   if (!log) throw new BusinessError('Service log tidak ditemukan.');
   if (!log.journalEntryId) throw new BusinessError('Service log ini belum memiliki jurnal.');
 
   if (log.purchaseInvoiceId) {
+    // The log lock does not stop a payment, which locks the invoice row only: lock it before reading,
+    // so a payment that got there first is seen here and one that comes later waits for this cancel.
+    await tx.$queryRaw`SELECT id FROM purchase_invoices WHERE id = ${log.purchaseInvoiceId} FOR UPDATE`;
     const inv = await tx.purchaseInvoice.findUnique({
       where: { id: log.purchaseInvoiceId },
       select: { id: true, grandTotal: true, outstanding: true, status: true, invoiceNumber: true },
     });
     if (inv && inv.status !== 'Cancelled') {
-      if (Number(inv.outstanding) !== Number(inv.grandTotal)) {
+      if (!opts.canCancelInvoice) {
+        throw new BusinessError(
+          `Membatalkan invoice ${inv.invoiceNumber} memerlukan hak batal dokumen (doc.cancel).`,
+          GA_SERVICE_LOG_INVOICE_CANCEL_FORBIDDEN,
+          403,
+        );
+      }
+      if (!inv.outstanding.equals(inv.grandTotal)) {
         throw new BusinessError(
           `Invoice ${inv.invoiceNumber} sudah dibayar sebagian/lunas. Batalkan pembayarannya dulu di modul Pembayaran.`,
         );
       }
-      await tx.purchaseInvoice.update({
-        where: { id: inv.id },
-        data: { status: 'Cancelled', cancelledAt: new Date(), outstanding: 0 },
-      });
+      // The purchase module's cancel: it also voids the invoice's price revision journals and checks
+      // the period, returns, allocations and deposit applications. It voids the submit journal (the
+      // log's journalEntryId) too, so the void below finds it cancelled already.
+      await cancelPurchaseInvoiceInTx(tx, inv.id, opts.trail);
     }
   }
 
-  await cancelJournalInTx(tx, log.journalEntryId);
+  await cancelJournalInTx(tx, log.journalEntryId, opts.trail);
 
   return tx.gaVehicleServiceLog.update({
     where: { id },
@@ -568,7 +594,7 @@ export async function payMaterialRequestInTx(tx: Tx, args: PayGaBillArgs) {
   });
 }
 
-export async function cancelMaterialRequestPaymentInTx(tx: Tx, id: string) {
+export async function cancelMaterialRequestPaymentInTx(tx: Tx, id: string, trail?: CancelTrail) {
   const mr = await tx.gaMaterialRequest.findUnique({ where: { id } });
   if (!mr) throw new BusinessError('Material Request tidak ditemukan.');
   if (!mr.journalEntryId) throw new BusinessError('MR ini belum memiliki jurnal.');
@@ -591,7 +617,7 @@ export async function cancelMaterialRequestPaymentInTx(tx: Tx, id: string) {
     }
   }
 
-  await cancelJournalInTx(tx, mr.journalEntryId);
+  await cancelJournalInTx(tx, mr.journalEntryId, trail);
 
   // Kembalikan ke status sebelum bayar. FULFILLED kalau semua item sudah diterima.
   const items = await tx.gaMaterialRequestItem.findMany({ where: { materialRequestId: id } });

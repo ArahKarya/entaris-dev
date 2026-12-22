@@ -11,7 +11,12 @@ import { z } from 'zod';
 import { prisma } from '../../lib/prisma';
 import { parseCategoryKind, resolveCategoryIds } from '../../services/gaCategoryKind';
 import { AuthRequest } from '../../middleware/auth';
-import { postVehicleServiceJournalInTx, cancelVehicleServiceJournalInTx } from '../../services/gaVehicleServiceJournal';
+import {
+  assertCanPostVehicleJournal,
+  cancelVehicleServiceJournalInTx,
+  lockServiceLog,
+  postVehicleServiceJournalInTx,
+} from '../../services/gaVehicleServiceJournal';
 import {
   buildFleetRows,
   filterFleetRows,
@@ -80,6 +85,9 @@ const VehicleServiceLogSchema = z.object({
   accountId: z.string().uuid().optional().nullable(),
   creditAccountId: z.string().uuid().optional().nullable(),
 });
+
+// POST .../services/:sid/journal: both accounts optional (default 6.7 / the mapped CASH account).
+const VehicleServiceJournalSchema = VehicleServiceLogSchema.pick({ accountId: true, creditAccountId: true });
 
 const VehicleServiceRequestSchema = z.object({
   jenisService: z.enum(VEHICLE_SERVICE_TYPES),
@@ -369,6 +377,8 @@ router.post('/assets/:id/services', async (req: AuthRequest, res) => {
   }
 
   try {
+    // Checked before the log is written, so a refused posting leaves no log behind (E7-R6).
+    if (wantJournal) await assertCanPostVehicleJournal(req.user?.role);
     const created = await prisma.$transaction(async (tx) => {
       const log = await tx.gaVehicleServiceLog.create({
         data: {
@@ -414,8 +424,10 @@ router.post('/assets/:id/services', async (req: AuthRequest, res) => {
 
 // POST /ga/vehicle/assets/:id/services/:sid/journal — posting menyusul untuk log yang belum berjurnal
 router.post('/assets/:id/services/:sid/journal', async (req: AuthRequest, res) => {
-  const body = req.body ?? {};
+  const body = validateBody(VehicleServiceJournalSchema, req.body ?? {}, res);
+  if (!body) return;
   try {
+    await assertCanPostVehicleJournal(req.user?.role);
     const entry = await prisma.$transaction(async (tx) => {
       return postVehicleServiceJournalInTx(tx, {
         serviceLogId: String(req.params.sid),
@@ -433,6 +445,7 @@ router.post('/assets/:id/services/:sid/journal', async (req: AuthRequest, res) =
 // DELETE .../journal — batalkan jurnal service log (soft-cancel + lepas tautan)
 router.delete('/assets/:id/services/:sid/journal', async (req: AuthRequest, res) => {
   try {
+    await assertCanPostVehicleJournal(req.user?.role);
     const entry = await prisma.$transaction(async (tx) => {
       return cancelVehicleServiceJournalInTx(tx, String(req.params.sid));
     }, { timeout: 20000 });
@@ -442,42 +455,42 @@ router.delete('/assets/:id/services/:sid/journal', async (req: AuthRequest, res)
   }
 });
 
+/** Locks the log and reads its journal link under the lock; a post racing the edit runs before or after it. */
+async function lockedServiceLog(tx: Prisma.TransactionClient, sid: string) {
+  await lockServiceLog(tx, sid);
+  const log = await tx.gaVehicleServiceLog.findUnique({ where: { id: sid }, select: { journalEntryId: true } });
+  if (!log) throw new BusinessError('Service log tidak ditemukan.');
+  return log;
+}
+
 router.patch('/assets/:id/services/:sid', async (req, res) => {
   const input = validateBody(VehicleServiceLogSchema.partial(), req.body, res);
   if (!input) return;
 
+  const data: Prisma.GaVehicleServiceLogUpdateInput = {};
+  if (input.tanggal) data.tanggal = new Date(input.tanggal);
+  if (input.odometer !== undefined) data.odometer = input.odometer ?? null;
+  if (input.jenisService) data.jenisService = input.jenisService;
+  if (input.deskripsi) data.deskripsi = input.deskripsi;
+  if (input.bengkel !== undefined) data.bengkel = input.bengkel ?? null;
+  if (input.biaya !== undefined) {
+    data.biaya = input.biaya != null ? new Prisma.Decimal(input.biaya) : null;
+  }
+  const touchesGl = input.biaya !== undefined || input.tanggal !== undefined || input.deskripsi !== undefined;
+
   try {
-    // Guard: log yang sudah punya jurnal aktif tidak boleh diubah nilainya —
-    // GL akan desync. Batalkan jurnalnya dulu lewat DELETE .../journal.
-    const existing = await prisma.gaVehicleServiceLog.findUnique({
-      where: { id: String(req.params.sid) },
-      select: { journalEntryId: true },
-    });
-    if (existing?.journalEntryId) {
-      const touchesGl =
-        input.biaya !== undefined || input.tanggal !== undefined || input.deskripsi !== undefined;
-      if (touchesGl) {
-        return res.status(400).json({
-          error:
-            'Service log ini sudah diposting ke jurnal. Batalkan jurnalnya dulu sebelum mengubah biaya/tanggal/deskripsi.',
-        });
+    const sid = String(req.params.sid);
+    const updated = await prisma.$transaction(async (tx) => {
+      // Guard: log yang sudah punya jurnal aktif tidak boleh diubah nilainya —
+      // GL akan desync. Batalkan jurnalnya dulu lewat DELETE .../journal.
+      const existing = await lockedServiceLog(tx, sid);
+      if (existing.journalEntryId && touchesGl) {
+        throw new BusinessError(
+          'Service log ini sudah diposting ke jurnal. Batalkan jurnalnya dulu sebelum mengubah biaya/tanggal/deskripsi.',
+        );
       }
-    }
-
-    const data: Prisma.GaVehicleServiceLogUpdateInput = {};
-    if (input.tanggal) data.tanggal = new Date(input.tanggal);
-    if (input.odometer !== undefined) data.odometer = input.odometer ?? null;
-    if (input.jenisService) data.jenisService = input.jenisService;
-    if (input.deskripsi) data.deskripsi = input.deskripsi;
-    if (input.bengkel !== undefined) data.bengkel = input.bengkel ?? null;
-    if (input.biaya !== undefined) {
-      data.biaya = input.biaya != null ? new Prisma.Decimal(input.biaya) : null;
-    }
-
-    const updated = await prisma.gaVehicleServiceLog.update({
-      where: { id: String(req.params.sid) },
-      data,
-    });
+      return tx.gaVehicleServiceLog.update({ where: { id: sid }, data });
+    }, { timeout: 20000 });
     return res.json(updated);
   } catch (error) {
     return handleRouteError(res, error, 'PATCH /ga/vehicle/assets/:id/services/:sid', 'Gagal update service log.');
@@ -486,16 +499,16 @@ router.patch('/assets/:id/services/:sid', async (req, res) => {
 
 router.delete('/assets/:id/services/:sid', async (req, res) => {
   try {
-    const existing = await prisma.gaVehicleServiceLog.findUnique({
-      where: { id: String(req.params.sid) },
-      select: { journalEntryId: true },
-    });
-    if (existing?.journalEntryId) {
-      return res.status(400).json({
-        error: 'Service log ini sudah diposting ke jurnal. Batalkan jurnalnya dulu sebelum menghapus log.',
-      });
-    }
-    await prisma.gaVehicleServiceLog.delete({ where: { id: String(req.params.sid) } });
+    const sid = String(req.params.sid);
+    await prisma.$transaction(async (tx) => {
+      const existing = await lockedServiceLog(tx, sid);
+      if (existing.journalEntryId) {
+        throw new BusinessError(
+          'Service log ini sudah diposting ke jurnal. Batalkan jurnalnya dulu sebelum menghapus log.',
+        );
+      }
+      await tx.gaVehicleServiceLog.delete({ where: { id: sid } });
+    }, { timeout: 20000 });
     return res.status(204).end();
   } catch (error) {
     return handleRouteError(res, error, 'DELETE /ga/vehicle/assets/:id/services/:sid', 'Gagal hapus service log.');

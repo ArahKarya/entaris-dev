@@ -1946,6 +1946,7 @@
       "cashRequired": "Pilih akun kas/bank sumber pembayaran.",
       "supplierRequired": "Pilih supplier penagih.",
       "amountRequired": "Nilai tagihan harus lebih dari 0.",
+      "vehicleJournalFixed": "Jurnal service kendaraan memakai nilai dan tanggal service log; ubah di service log, atau pakai metode invoice.",
       "title": "Bayar / Posting Tagihan",
       "requestedAmount": "Nilai pengajuan:",
       "method": "Cara bayar",

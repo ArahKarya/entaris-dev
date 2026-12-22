@@ -5,6 +5,7 @@ import { ClipboardList, Send, Wrench } from 'lucide-react';
 import { toast } from 'sonner';
 import { useTranslation } from 'react-i18next';
 import api from '@/lib/api';
+import { can } from '@/lib/permissions';
 import { SERVICE_TYPES, SERVICE_TYPE_LABELS, URGENCIES, URGENCY_LABELS } from '../constants';
 import { apiError, numOrNull } from '../vehicle-model';
 import { FieldRow, ModalForm, ModalShell, SelectField, TextAreaField, TextField } from './form-kit';
@@ -26,6 +27,8 @@ interface CoaAccount {
 export function ServiceLogModal({ assetId, onClose, onSaved }: ModalProps) {
   const { t } = useTranslation('eam');
   const [f, setF] = useState({ tanggal: '', odometer: '', jenisService: 'SERVIS_BERKALA', deskripsi: '', bengkel: '', biaya: '' });
+  // Posting the journal needs payment_request edit on the server (E7-R6); without it the option is hidden.
+  const canPostJournal = can('payment_request', 'edit');
   const [postJournal, setPostJournal] = useState(false);
   const [accountId, setAccountId] = useState('');
   const [creditAccountId, setCreditAccountId] = useState('');
@@ -92,43 +95,45 @@ export function ServiceLogModal({ assetId, onClose, onSaved }: ModalProps) {
         </FieldRow>
         <TextField label={t('fleet.serviceModals.workshop')} value={f.bengkel} onChange={set('bengkel')} />
 
-        <div className="space-y-3 rounded-md border border-border bg-muted/50 p-3">
-          <div className="flex items-start gap-2">
-            <input
-              id="svc-post-journal"
-              type="checkbox"
-              checked={postJournal}
-              onChange={(e) => setPostJournal(e.target.checked)}
-              className="mt-0.5 size-4 rounded border-input accent-[var(--primary)]"
-            />
-            <label htmlFor="svc-post-journal" className="cursor-pointer text-sm">
-              <span className="font-medium text-foreground">{t('fleet.serviceModals.postJournal')}</span>
-              <span className="block text-xs text-muted-foreground">
-                {t('fleet.serviceModals.postJournalHint')}
-              </span>
-            </label>
+        {canPostJournal && (
+          <div className="space-y-3 rounded-md border border-border bg-muted/50 p-3">
+            <div className="flex items-start gap-2">
+              <input
+                id="svc-post-journal"
+                type="checkbox"
+                checked={postJournal}
+                onChange={(e) => setPostJournal(e.target.checked)}
+                className="mt-0.5 size-4 rounded border-input accent-[var(--primary)]"
+              />
+              <label htmlFor="svc-post-journal" className="cursor-pointer text-sm">
+                <span className="font-medium text-foreground">{t('fleet.serviceModals.postJournal')}</span>
+                <span className="block text-xs text-muted-foreground">
+                  {t('fleet.serviceModals.postJournalHint')}
+                </span>
+              </label>
+            </div>
+            {postJournal && (
+              <FieldRow>
+                <SelectField
+                  label={t('fleet.serviceModals.expenseAccount')}
+                  value={effectiveAccountId}
+                  onChange={setAccountId}
+                  options={expenseOptions.map((a) => a.id)}
+                  labels={Object.fromEntries(expenseOptions.map((a) => [a.id, label(a)]))}
+                  emptyLabel={t('fleet.serviceModals.expenseAccountEmpty')}
+                />
+                <SelectField
+                  label={t('fleet.serviceModals.sourceAccount')}
+                  value={creditAccountId}
+                  onChange={setCreditAccountId}
+                  options={sourceOptions.map((a) => a.id)}
+                  labels={Object.fromEntries(sourceOptions.map((a) => [a.id, label(a)]))}
+                  emptyLabel={t('fleet.serviceModals.sourceAccountEmpty')}
+                />
+              </FieldRow>
+            )}
           </div>
-          {postJournal && (
-            <FieldRow>
-              <SelectField
-                label={t('fleet.serviceModals.expenseAccount')}
-                value={effectiveAccountId}
-                onChange={setAccountId}
-                options={expenseOptions.map((a) => a.id)}
-                labels={Object.fromEntries(expenseOptions.map((a) => [a.id, label(a)]))}
-                emptyLabel={t('fleet.serviceModals.expenseAccountEmpty')}
-              />
-              <SelectField
-                label={t('fleet.serviceModals.sourceAccount')}
-                value={creditAccountId}
-                onChange={setCreditAccountId}
-                options={sourceOptions.map((a) => a.id)}
-                labels={Object.fromEntries(sourceOptions.map((a) => [a.id, label(a)]))}
-                emptyLabel={t('fleet.serviceModals.sourceAccountEmpty')}
-              />
-            </FieldRow>
-          )}
-        </div>
+        )}
       </ModalForm>
     </ModalShell>
   );

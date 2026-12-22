@@ -1946,6 +1946,7 @@
       "cashRequired": "Select the cash/bank account to pay from.",
       "supplierRequired": "Select the billing supplier.",
       "amountRequired": "The bill amount must be greater than 0.",
+      "vehicleJournalFixed": "A vehicle service journal posts the service log amount on its date; change them on the service log, or use the invoice method.",
       "title": "Pay / post bill",
       "requestedAmount": "Requested amount:",
       "method": "Payment method",
