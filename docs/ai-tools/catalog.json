@@ -5515,7 +5515,7 @@
       "group": "Penjualan",
       "toolset": "penjualan",
       "module": "sales_order",
-      "desc": "Buat TAUTAN UNDUH PDF resmi sebuah dokumen atau laporan (dirender server dengan templat yang sama dengan tombol PDF di aplikasi). Dokumen transaksi (docId = ID/UUID): quotation, proforma_invoice, sales_order, purchase_order, delivery_order (Surat Jalan), goods_receipt (STT), stock_transfer, stock_opname, production_run, sales_invoice (Invoice Penjualan), purchase_invoice (Invoice Pembelian), payment_request (Pengajuan Pembayaran), payment_request_settlement (Pertanggungjawaban uang muka/perjalanan dinas). Laporan (docId = parameter, bukan ID; butuh izin modul Laporan): report_profit_loss, report_trial_balance, report_cash_flow → docId 'YYYY-MM-DD..YYYY-MM-DD' (mulai..akhir); report_balance_sheet, report_daily → docId 'YYYY-MM-DD' (tanggal); report_aging → docId 'Customer' (umur piutang) atau 'Supplier' (umur utang, posisi hari ini). Mengembalikan url bertanda tangan (berlaku 5 menit, sekali pakai). Agen mengunduh url itu dengan HTTP GET biasa tanpa header otorisasi. Izin = lihat dokumen/laporan tersebut.",
+      "desc": "Buat TAUTAN UNDUH PDF resmi sebuah dokumen atau laporan (dirender server dengan templat yang sama dengan tombol PDF di aplikasi). Dokumen transaksi (docId = ID/UUID): quotation, proforma_invoice, sales_order, purchase_order, delivery_order (Surat Jalan), goods_receipt (STT), stock_transfer, stock_opname, production_run, sales_invoice (Invoice Penjualan), purchase_invoice (Invoice Pembelian), payment_request (Pengajuan Pembayaran), payment_request_settlement (Pertanggungjawaban uang muka/perjalanan dinas). Laporan (docId = parameter, bukan ID; butuh izin modul Laporan): report_profit_loss, report_trial_balance, report_cash_flow → docId 'YYYY-MM-DD..YYYY-MM-DD' (mulai..akhir); report_balance_sheet, report_daily → docId 'YYYY-MM-DD' (tanggal); report_aging → docId 'Customer' (umur piutang) atau 'Supplier' (umur utang), posisi hari ini, atau 'Customer@YYYY-MM-DD' / 'Supplier@YYYY-MM-DD' untuk posisi akhir tanggal itu. Mengembalikan url bertanda tangan (berlaku 5 menit, sekali pakai). Agen mengunduh url itu dengan HTTP GET biasa tanpa header otorisasi. Izin = lihat dokumen/laporan tersebut.",
       "risk": "read",
       "roles": [
         "Admin",
@@ -5561,7 +5561,7 @@
           "in": "body",
           "type": "string",
           "required": true,
-          "description": "Dokumen transaksi: ID (UUID). Laporan: periode 'YYYY-MM-DD..YYYY-MM-DD' (laba rugi, neraca saldo, arus kas), tanggal 'YYYY-MM-DD' (neraca, laporan harian), atau 'Customer'/'Supplier' (aging)."
+          "description": "Dokumen transaksi: ID (UUID). Laporan: periode 'YYYY-MM-DD..YYYY-MM-DD' (laba rugi, neraca saldo, arus kas), tanggal 'YYYY-MM-DD' (neraca, laporan harian), atau 'Customer'/'Supplier' (aging hari ini), 'Customer@YYYY-MM-DD'/'Supplier@YYYY-MM-DD' (aging per tanggal)."
         }
       ],
       "output": {},
@@ -5578,7 +5578,7 @@
         "att_list"
       ],
       "safeNonGet": true,
-      "doc": "### doc_pdf_get\n\n**Ringkasan:** Buat TAUTAN UNDUH PDF resmi sebuah dokumen atau laporan (dirender server dengan templat yang sama dengan tombol PDF di aplikasi). Dokumen transaksi (docId = ID/UUID): quotation, proforma_invoice, sales_order, purchase_order, delivery_order (Surat Jalan), goods_receipt (STT), stock_transfer, stock_opname, production_run, sales_invoice (Invoice Penjualan), purchase_invoice (Invoice Pembelian), payment_request (Pengajuan Pembayaran), payment_request_settlement (Pertanggungjawaban uang muka/perjalanan dinas). Laporan (docId = parameter, bukan ID; butuh izin modul Laporan): report_profit_loss, report_trial_balance, report_cash_flow → docId 'YYYY-MM-DD..YYYY-MM-DD' (mulai..akhir); report_balance_sheet, report_daily → docId 'YYYY-MM-DD' (tanggal); report_aging → docId 'Customer' (umur piutang) atau 'Supplier' (umur utang, posisi hari ini). Mengembalikan url bertanda tangan (berlaku 5 menit, sekali pakai). Agen mengunduh url itu dengan HTTP GET biasa tanpa header otorisasi. Izin = lihat dokumen/laporan tersebut.\n\n- **Risk / tier:** `read` / Auto (POST murni baca)\n- **Roles & izin:** Admin, Accountant, StaffProduksi, Viewer (modul `sales_order` / `view`)\n- **Catatan akses:** Butuh izin view modul dokumen (laporan: modul Laporan); dicek ulang atas nama pengguna saat PDF dirender.\n- **Handler:** `POST /api/attachments/pdf-link` (src/routes/attachmentLinks.ts)\n- **Status default:** aktif (dapat dinonaktifkan per tool di Settings → AIRA)\n\n**Parameter**\n\n| Nama | Lokasi | Tipe | Wajib | Keterangan |\n|---|---|---|---|---|\n| `docType` | body | enum: `quotation`, `proforma_invoice`, `sales_order`, `purchase_order`, `delivery_order`, `goods_receipt`, `stock_transfer`, `stock_opname`, `production_run`, `sales_invoice`, `purchase_invoice`, `payment_request`, `payment_request_settlement`, `report_profit_loss`, `report_balance_sheet`, `report_trial_balance`, `report_cash_flow`, `report_aging`, `report_daily` | ya | Jenis dokumen/laporan: quotation, proforma_invoice, sales_order, purchase_order, delivery_order, goods_receipt, stock_transfer, stock_opname, production_run, sales_invoice, purchase_invoice, payment_request, payment_request_settlement, report_profit_loss, report_balance_sheet, report_trial_balance, report_cash_flow, report_aging, report_daily. |\n| `docId` | body | `string` | ya | Dokumen transaksi: ID (UUID). Laporan: periode 'YYYY-MM-DD..YYYY-MM-DD' (laba rugi, neraca saldo, arus kas), tanggal 'YYYY-MM-DD' (neraca, laporan harian), atau 'Customer'/'Supplier' (aging). |\n\n**Contoh pemanggilan**\n\n```json\n{\n  \"tool\": \"doc_pdf_get\",\n  \"args\": {\n    \"docType\": \"quotation\",\n    \"docId\": \"<id>\"\n  }\n}\n```\n\n**Contoh hasil (dipersingkat)**\n\n```json\n{\n  \"ok\": true,\n  \"kind\": \"read\",\n  \"data\": \"<{url, docType, docId, mimeType:application/pdf, expiresInSeconds, oneTimeUse, warning?}.>\"\n}\n```\n\n**Isi hasil:** {url, docType, docId, mimeType:application/pdf, expiresInSeconds, oneTimeUse, warning?}.\n\n**Tool terkait:** [`att_download_link`](sistem.md#att_download_link), [`att_upload`](sistem.md#att_upload), [`att_list`](sistem.md#att_list)\n",
+      "doc": "### doc_pdf_get\n\n**Ringkasan:** Buat TAUTAN UNDUH PDF resmi sebuah dokumen atau laporan (dirender server dengan templat yang sama dengan tombol PDF di aplikasi). Dokumen transaksi (docId = ID/UUID): quotation, proforma_invoice, sales_order, purchase_order, delivery_order (Surat Jalan), goods_receipt (STT), stock_transfer, stock_opname, production_run, sales_invoice (Invoice Penjualan), purchase_invoice (Invoice Pembelian), payment_request (Pengajuan Pembayaran), payment_request_settlement (Pertanggungjawaban uang muka/perjalanan dinas). Laporan (docId = parameter, bukan ID; butuh izin modul Laporan): report_profit_loss, report_trial_balance, report_cash_flow → docId 'YYYY-MM-DD..YYYY-MM-DD' (mulai..akhir); report_balance_sheet, report_daily → docId 'YYYY-MM-DD' (tanggal); report_aging → docId 'Customer' (umur piutang) atau 'Supplier' (umur utang), posisi hari ini, atau 'Customer@YYYY-MM-DD' / 'Supplier@YYYY-MM-DD' untuk posisi akhir tanggal itu. Mengembalikan url bertanda tangan (berlaku 5 menit, sekali pakai). Agen mengunduh url itu dengan HTTP GET biasa tanpa header otorisasi. Izin = lihat dokumen/laporan tersebut.\n\n- **Risk / tier:** `read` / Auto (POST murni baca)\n- **Roles & izin:** Admin, Accountant, StaffProduksi, Viewer (modul `sales_order` / `view`)\n- **Catatan akses:** Butuh izin view modul dokumen (laporan: modul Laporan); dicek ulang atas nama pengguna saat PDF dirender.\n- **Handler:** `POST /api/attachments/pdf-link` (src/routes/attachmentLinks.ts)\n- **Status default:** aktif (dapat dinonaktifkan per tool di Settings → AIRA)\n\n**Parameter**\n\n| Nama | Lokasi | Tipe | Wajib | Keterangan |\n|---|---|---|---|---|\n| `docType` | body | enum: `quotation`, `proforma_invoice`, `sales_order`, `purchase_order`, `delivery_order`, `goods_receipt`, `stock_transfer`, `stock_opname`, `production_run`, `sales_invoice`, `purchase_invoice`, `payment_request`, `payment_request_settlement`, `report_profit_loss`, `report_balance_sheet`, `report_trial_balance`, `report_cash_flow`, `report_aging`, `report_daily` | ya | Jenis dokumen/laporan: quotation, proforma_invoice, sales_order, purchase_order, delivery_order, goods_receipt, stock_transfer, stock_opname, production_run, sales_invoice, purchase_invoice, payment_request, payment_request_settlement, report_profit_loss, report_balance_sheet, report_trial_balance, report_cash_flow, report_aging, report_daily. |\n| `docId` | body | `string` | ya | Dokumen transaksi: ID (UUID). Laporan: periode 'YYYY-MM-DD..YYYY-MM-DD' (laba rugi, neraca saldo, arus kas), tanggal 'YYYY-MM-DD' (neraca, laporan harian), atau 'Customer'/'Supplier' (aging hari ini), 'Customer@YYYY-MM-DD'/'Supplier@YYYY-MM-DD' (aging per tanggal). |\n\n**Contoh pemanggilan**\n\n```json\n{\n  \"tool\": \"doc_pdf_get\",\n  \"args\": {\n    \"docType\": \"quotation\",\n    \"docId\": \"<id>\"\n  }\n}\n```\n\n**Contoh hasil (dipersingkat)**\n\n```json\n{\n  \"ok\": true,\n  \"kind\": \"read\",\n  \"data\": \"<{url, docType, docId, mimeType:application/pdf, expiresInSeconds, oneTimeUse, warning?}.>\"\n}\n```\n\n**Isi hasil:** {url, docType, docId, mimeType:application/pdf, expiresInSeconds, oneTimeUse, warning?}.\n\n**Tool terkait:** [`att_download_link`](sistem.md#att_download_link), [`att_upload`](sistem.md#att_upload), [`att_list`](sistem.md#att_list)\n",
       "example": {
         "tool": "doc_pdf_get",
         "args": {
@@ -14710,7 +14710,7 @@
       "group": "Laporan",
       "toolset": "laporan",
       "module": "reports",
-      "desc": "Jadwal jatuh tempo hutang: semua faktur pembelian bersisa (outstanding>0, bukan Draft/Cancelled) urut jatuh tempo, status overdue/due_soon (<=7 hari)/on_track/no_due_date. Tanpa parameter.",
+      "desc": "Jadwal jatuh tempo hutang: semua faktur pembelian bersisa per hari ini (bukan Draft/Cancelled, sisa dari rekonstruksi aging) urut hari mulai umur; daysUntilDue = hari kerja WIB sampai jatuh tempo, atau sampai tanggal Invoice bila tanpa jatuh tempo (jadi Invoice tanpa jatuh tempo langsung terlambat sejak hari sesudah tanggalnya). Status overdue/due_soon (<=7 hari)/on_track. Tanpa parameter.",
       "risk": "read",
       "roles": [
         "Admin",
@@ -14722,7 +14722,7 @@
       "output": {
         "report": "object"
       },
-      "outputSummary": "{invoices[] {id, invoiceNumber, supplierName, dueDate, grandTotal, outstanding, daysUntilDue, status}, summary {totalOutstanding, overdueAmount, dueSoonAmount, totalInvoices}}.",
+      "outputSummary": "{invoices[] {id, invoiceNumber, supplierName, supplierId, date, dueDate (null bila tanpa jatuh tempo), grandTotal, outstanding, daysUntilDue, status}, summary {totalOutstanding, overdueAmount, dueSoonAmount, totalInvoices}}.",
       "handler": "GET /api/reports/payable-schedule",
       "permAction": "view",
       "enabled": true,
@@ -14732,7 +14732,7 @@
         "rpt_aging",
         "rpt_dash_upcoming_due"
       ],
-      "doc": "### get_payable_schedule\n\n**Ringkasan:** Jadwal jatuh tempo hutang: semua faktur pembelian bersisa (outstanding>0, bukan Draft/Cancelled) urut jatuh tempo, status overdue/due_soon (<=7 hari)/on_track/no_due_date. Tanpa parameter.\n\n- **Risk / tier:** `read` / Auto\n- **Roles & izin:** Admin, Accountant, Viewer (modul `reports` / `view`)\n- **Handler:** `GET /api/reports/payable-schedule` (src/routes/reports/operational.ts)\n- **Status default:** aktif (dapat dinonaktifkan per tool di Settings → AIRA)\n\n**Parameter:** tidak ada.\n\n**Contoh pemanggilan**\n\n```json\n{\n  \"tool\": \"get_payable_schedule\",\n  \"args\": {}\n}\n```\n\n**Contoh hasil (dipersingkat)**\n\n```json\n{\n  \"ok\": true,\n  \"kind\": \"read\",\n  \"data\": \"<{invoices[] {id, invoiceNumber, supplierName, dueDate, grandTotal, outstanding, daysUntilD>\"\n}\n```\n\n**Isi hasil:** {invoices[] {id, invoiceNumber, supplierName, dueDate, grandTotal, outstanding, daysUntilDue, status}, summary {totalOutstanding, overdueAmount, dueSoonAmount, totalInvoices}}.\n\n**Tool terkait:** [`rpt_aging`](#rpt_aging), [`rpt_dash_upcoming_due`](dashboard.md#rpt_dash_upcoming_due)\n",
+      "doc": "### get_payable_schedule\n\n**Ringkasan:** Jadwal jatuh tempo hutang: semua faktur pembelian bersisa per hari ini (bukan Draft/Cancelled, sisa dari rekonstruksi aging) urut hari mulai umur; daysUntilDue = hari kerja WIB sampai jatuh tempo, atau sampai tanggal Invoice bila tanpa jatuh tempo (jadi Invoice tanpa jatuh tempo langsung terlambat sejak hari sesudah tanggalnya). Status overdue/due_soon (<=7 hari)/on_track. Tanpa parameter.\n\n- **Risk / tier:** `read` / Auto\n- **Roles & izin:** Admin, Accountant, Viewer (modul `reports` / `view`)\n- **Handler:** `GET /api/reports/payable-schedule` (src/routes/reports/operational.ts)\n- **Status default:** aktif (dapat dinonaktifkan per tool di Settings → AIRA)\n\n**Parameter:** tidak ada.\n\n**Contoh pemanggilan**\n\n```json\n{\n  \"tool\": \"get_payable_schedule\",\n  \"args\": {}\n}\n```\n\n**Contoh hasil (dipersingkat)**\n\n```json\n{\n  \"ok\": true,\n  \"kind\": \"read\",\n  \"data\": \"<{invoices[] {id, invoiceNumber, supplierName, supplierId, date, dueDate (null bila tanpa j>\"\n}\n```\n\n**Isi hasil:** {invoices[] {id, invoiceNumber, supplierName, supplierId, date, dueDate (null bila tanpa jatuh tempo), grandTotal, outstanding, daysUntilDue, status}, summary {totalOutstanding, overdueAmount, dueSoonAmount, totalInvoices}}.\n\n**Tool terkait:** [`rpt_aging`](#rpt_aging), [`rpt_dash_upcoming_due`](dashboard.md#rpt_dash_upcoming_due)\n",
       "example": {
         "tool": "get_payable_schedule",
         "args": {}
@@ -14743,7 +14743,7 @@
       "group": "Laporan",
       "toolset": "laporan",
       "module": "reports",
-      "desc": "Jadwal jatuh tempo piutang: semua faktur penjualan bersisa (outstanding>0, bukan Draft/Cancelled) urut jatuh tempo dengan status overdue/due_soon/on_track/no_due_date. Tanpa parameter.",
+      "desc": "Jadwal jatuh tempo piutang: semua faktur penjualan bersisa per hari ini (bukan Draft/Cancelled, sisa dari rekonstruksi aging) urut hari mulai umur; daysUntilDue = hari kerja WIB sampai jatuh tempo, atau sampai tanggal Invoice bila tanpa jatuh tempo (jadi Invoice tanpa jatuh tempo langsung terlambat sejak hari sesudah tanggalnya). Status overdue/due_soon (<=7 hari)/on_track. Tanpa parameter.",
       "risk": "read",
       "roles": [
         "Admin",
@@ -14755,7 +14755,7 @@
       "output": {
         "report": "object"
       },
-      "outputSummary": "{invoices[] {id, invoiceNumber, customerName, dueDate, grandTotal, outstanding, daysUntilDue, status}, summary {totalOutstanding, overdueAmount, totalInvoices}}.",
+      "outputSummary": "{invoices[] {id, invoiceNumber, customerName, customerId, date, dueDate (null bila tanpa jatuh tempo), grandTotal, outstanding, daysUntilDue, status}, summary {totalOutstanding, overdueAmount, dueSoonAmount, totalInvoices}}.",
       "handler": "GET /api/reports/receivable-schedule",
       "permAction": "view",
       "enabled": true,
@@ -14765,7 +14765,7 @@
         "rpt_aging",
         "rpt_dash_overdue"
       ],
-      "doc": "### get_receivable_schedule\n\n**Ringkasan:** Jadwal jatuh tempo piutang: semua faktur penjualan bersisa (outstanding>0, bukan Draft/Cancelled) urut jatuh tempo dengan status overdue/due_soon/on_track/no_due_date. Tanpa parameter.\n\n- **Risk / tier:** `read` / Auto\n- **Roles & izin:** Admin, Accountant, Viewer (modul `reports` / `view`)\n- **Handler:** `GET /api/reports/receivable-schedule` (src/routes/reports/operational.ts)\n- **Status default:** aktif (dapat dinonaktifkan per tool di Settings → AIRA)\n\n**Parameter:** tidak ada.\n\n**Contoh pemanggilan**\n\n```json\n{\n  \"tool\": \"get_receivable_schedule\",\n  \"args\": {}\n}\n```\n\n**Contoh hasil (dipersingkat)**\n\n```json\n{\n  \"ok\": true,\n  \"kind\": \"read\",\n  \"data\": \"<{invoices[] {id, invoiceNumber, customerName, dueDate, grandTotal, outstanding, daysUntilD>\"\n}\n```\n\n**Isi hasil:** {invoices[] {id, invoiceNumber, customerName, dueDate, grandTotal, outstanding, daysUntilDue, status}, summary {totalOutstanding, overdueAmount, totalInvoices}}.\n\n**Tool terkait:** [`rpt_aging`](#rpt_aging), [`rpt_dash_overdue`](dashboard.md#rpt_dash_overdue)\n",
+      "doc": "### get_receivable_schedule\n\n**Ringkasan:** Jadwal jatuh tempo piutang: semua faktur penjualan bersisa per hari ini (bukan Draft/Cancelled, sisa dari rekonstruksi aging) urut hari mulai umur; daysUntilDue = hari kerja WIB sampai jatuh tempo, atau sampai tanggal Invoice bila tanpa jatuh tempo (jadi Invoice tanpa jatuh tempo langsung terlambat sejak hari sesudah tanggalnya). Status overdue/due_soon (<=7 hari)/on_track. Tanpa parameter.\n\n- **Risk / tier:** `read` / Auto\n- **Roles & izin:** Admin, Accountant, Viewer (modul `reports` / `view`)\n- **Handler:** `GET /api/reports/receivable-schedule` (src/routes/reports/operational.ts)\n- **Status default:** aktif (dapat dinonaktifkan per tool di Settings → AIRA)\n\n**Parameter:** tidak ada.\n\n**Contoh pemanggilan**\n\n```json\n{\n  \"tool\": \"get_receivable_schedule\",\n  \"args\": {}\n}\n```\n\n**Contoh hasil (dipersingkat)**\n\n```json\n{\n  \"ok\": true,\n  \"kind\": \"read\",\n  \"data\": \"<{invoices[] {id, invoiceNumber, customerName, customerId, date, dueDate (null bila tanpa j>\"\n}\n```\n\n**Isi hasil:** {invoices[] {id, invoiceNumber, customerName, customerId, date, dueDate (null bila tanpa jatuh tempo), grandTotal, outstanding, daysUntilDue, status}, summary {totalOutstanding, overdueAmount, dueSoonAmount, totalInvoices}}.\n\n**Tool terkait:** [`rpt_aging`](#rpt_aging), [`rpt_dash_overdue`](dashboard.md#rpt_dash_overdue)\n",
       "example": {
         "tool": "get_receivable_schedule",
         "args": {}
@@ -23416,14 +23416,14 @@
       "output": {
         "data": "object"
       },
-      "outputSummary": "Ringkasan {summary: {totalCustomers, totalSuppliers, totalPiutang, totalHutang, totalCustomerDeposit, totalVendorDeposit}, topCustomers (sisi piutang), topVendors (sisi hutang), aging piutang/hutang, pembayaran terakhir}.",
+      "outputSummary": "Ringkasan {summary: {totalCustomers, totalSuppliers, totalPiutang, totalHutang, totalCustomerDeposit, totalVendorDeposit}, topCustomers (sisi piutang), topVendors (sisi hutang), agingPiutang/agingHutang {current, d30, d60, d90, over90, adjustments, difference, total (= GL)} per hari ini dari rekonstruksi rpt_aging, agingPiutangInvoices/agingHutangInvoices (10 Invoice paling lama lewat hari mulai umur), pembayaran terakhir}.",
       "handler": "GET /api/parties/dashboard",
       "permAction": "view",
       "enabled": true,
       "level": 1,
       "phase": 1,
       "accessNote": "GET terbuka untuk semua user login.",
-      "doc": "### party_dashboard\n\n**Ringkasan:** Dashboard mitra aktif non-dummy: total piutang (sisi piutang Customer dan Customer & Supplier, kolom receivableOutstanding), total hutang (sisi hutang Supplier dan Customer & Supplier, kolom payableOutstanding), total uang muka, dan daftar teratas per sisi. Mitra Customer & Supplier dihitung sekali per sisi (hutang 30 jt dan piutang 20 jt menambah totalHutang 30 jt dan totalPiutang 20 jt). Tanpa parameter.\n\n- **Risk / tier:** `read` / Auto\n- **Roles & izin:** Admin, Accountant, StaffProduksi, Viewer (modul `parties` / `view`)\n- **Catatan akses:** GET terbuka untuk semua user login.\n- **Handler:** `GET /api/parties/dashboard` (src/routes/parties.ts)\n- **Status default:** aktif (dapat dinonaktifkan per tool di Settings → AIRA)\n\n**Parameter:** tidak ada.\n\n**Contoh pemanggilan**\n\n```json\n{\n  \"tool\": \"party_dashboard\",\n  \"args\": {}\n}\n```\n\n**Contoh hasil (dipersingkat)**\n\n```json\n{\n  \"ok\": true,\n  \"kind\": \"read\",\n  \"data\": \"<Ringkasan {summary: {totalCustomers, totalSuppliers, totalPiutang, totalHutang, totalCusto>\"\n}\n```\n\n**Isi hasil:** Ringkasan {summary: {totalCustomers, totalSuppliers, totalPiutang, totalHutang, totalCustomerDeposit, totalVendorDeposit}, topCustomers (sisi piutang), topVendors (sisi hutang), aging piutang/hutang, pembayaran terakhir}.\n",
+      "doc": "### party_dashboard\n\n**Ringkasan:** Dashboard mitra aktif non-dummy: total piutang (sisi piutang Customer dan Customer & Supplier, kolom receivableOutstanding), total hutang (sisi hutang Supplier dan Customer & Supplier, kolom payableOutstanding), total uang muka, dan daftar teratas per sisi. Mitra Customer & Supplier dihitung sekali per sisi (hutang 30 jt dan piutang 20 jt menambah totalHutang 30 jt dan totalPiutang 20 jt). Tanpa parameter.\n\n- **Risk / tier:** `read` / Auto\n- **Roles & izin:** Admin, Accountant, StaffProduksi, Viewer (modul `parties` / `view`)\n- **Catatan akses:** GET terbuka untuk semua user login.\n- **Handler:** `GET /api/parties/dashboard` (src/routes/parties.ts)\n- **Status default:** aktif (dapat dinonaktifkan per tool di Settings → AIRA)\n\n**Parameter:** tidak ada.\n\n**Contoh pemanggilan**\n\n```json\n{\n  \"tool\": \"party_dashboard\",\n  \"args\": {}\n}\n```\n\n**Contoh hasil (dipersingkat)**\n\n```json\n{\n  \"ok\": true,\n  \"kind\": \"read\",\n  \"data\": \"<Ringkasan {summary: {totalCustomers, totalSuppliers, totalPiutang, totalHutang, totalCusto>\"\n}\n```\n\n**Isi hasil:** Ringkasan {summary: {totalCustomers, totalSuppliers, totalPiutang, totalHutang, totalCustomerDeposit, totalVendorDeposit}, topCustomers (sisi piutang), topVendors (sisi hutang), agingPiutang/agingHutang {current, d30, d60, d90, over90, adjustments, difference, total (= GL)} per hari ini dari rekonstruksi rpt_aging, agingPiutangInvoices/agingHutangInvoices (10 Invoice paling lama lewat hari mulai umur), pembayaran terakhir}.\n",
       "example": {
         "tool": "party_dashboard",
         "args": {}
@@ -36065,7 +36065,7 @@
       "group": "Laporan",
       "toolset": "laporan",
       "module": "reports",
-      "desc": "Umur piutang (type=Customer, default) atau umur hutang (type=Supplier) per pihak per hari ini, dari faktur berstatus Submitted/PartiallyPaid/Overdue. Bucket: current (belum JT), 1-30, 31-60, 61-90, >90 hari sejak jatuh tempo. Catatan: nama tool menyebut receivable tetapi juga melayani hutang lewat type=Supplier.",
+      "desc": "Umur piutang (type=Customer, default) atau umur hutang (type=Supplier) per pihak (per partyId, bukan per nama) pada akhir tanggal asOf (default hari ini), direkonstruksi dari dokumen bertanggal (Invoice bukan Draft/Cancelled sekarang dikurangi pembayaran, uang muka, retur, tutup sisa, dan revisi harga sampai tanggal itu) plus saldo awal pihak, lalu diikat ke buku besar akun Piutang/Hutang: baris per pihak = ember umur + penyesuaian manual (jurnal manual/impor/berulang ber-pihak) + selisih terhadap GL, sehingga total = GL. Ember: current (belum JT), 1-30, 31-60, 61-90, >90 hari; umur = hari kerja WIB sejak jatuh tempo, atau sejak tanggal Invoice bila tanpa jatuh tempo. Baris partyId null = baris buku besar Piutang/Hutang tanpa pihak. Catatan: nama tool menyebut receivable tetapi juga melayani hutang lewat type=Supplier.",
       "risk": "read",
       "roles": [
         "Admin",
@@ -36073,7 +36073,8 @@
         "Viewer"
       ],
       "input": {
-        "type": "enum"
+        "type": "enum",
+        "asOf": "date"
       },
       "params": [
         {
@@ -36086,12 +36087,19 @@
             "Customer",
             "Supplier"
           ]
+        },
+        {
+          "name": "asOf",
+          "in": "query",
+          "type": "date",
+          "required": false,
+          "description": "Posisi akhir hari (default hari ini) (format YYYY-MM-DD)"
         }
       ],
       "output": {
         "report": "object"
       },
-      "outputSummary": "Array {name, current, 1, 31, 61, 91, total} per pelanggan/pemasok (kunci 1/31/61/91 = bucket 1-30/31-60/61-90/>90). Maksimum 10.000 faktur.",
+      "outputSummary": "{type, asOf, parties[] {partyId|null, name, current, d1to30, d31to60, d61to90, over90, opening (bagian saldo awal di ember), adjustments, difference, total (= GL pihak)}, buckets {current, d1to30, d31to60, d61to90, over90}, documents, opening, adjustments, difference, glTotal (= total), total, legacy[] {name, current, 1, 31, 61, 91, total} (bentuk lama: hanya jumlah berumur, akan dihapus)}.",
       "handler": "GET /api/reports/aging",
       "permAction": "view",
       "enabled": true,
@@ -36102,11 +36110,15 @@
         "get_payable_schedule",
         "rpt_dash_aging_summary"
       ],
-      "doc": "### rpt_aging\n\n**Ringkasan:** Umur piutang (type=Customer, default) atau umur hutang (type=Supplier) per pihak per hari ini, dari faktur berstatus Submitted/PartiallyPaid/Overdue. Bucket: current (belum JT), 1-30, 31-60, 61-90, >90 hari sejak jatuh tempo. Catatan: nama tool menyebut receivable tetapi juga melayani hutang lewat type=Supplier.\n\n- **Risk / tier:** `read` / Auto\n- **Roles & izin:** Admin, Accountant, Viewer (modul `reports` / `view`)\n- **Handler:** `GET /api/reports/aging` (src/routes/reports.ts)\n- **Status default:** aktif (dapat dinonaktifkan per tool di Settings → AIRA)\n\n**Parameter**\n\n| Nama | Lokasi | Tipe | Wajib | Keterangan |\n|---|---|---|---|---|\n| `type` | query | enum: `Customer`, `Supplier` | tidak | Jenis pihak: Customer = piutang, Supplier = hutang (default Customer) |\n\n**Contoh pemanggilan**\n\n```json\n{\n  \"tool\": \"rpt_aging\",\n  \"args\": {\n    \"type\": \"Customer\"\n  }\n}\n```\n\n**Contoh hasil (dipersingkat)**\n\n```json\n{\n  \"ok\": true,\n  \"kind\": \"read\",\n  \"data\": \"<Array {name, current, 1, 31, 61, 91, total} per pelanggan/pemasok (kunci 1/31/61/91 = buck>\"\n}\n```\n\n**Isi hasil:** Array {name, current, 1, 31, 61, 91, total} per pelanggan/pemasok (kunci 1/31/61/91 = bucket 1-30/31-60/61-90/>90). Maksimum 10.000 faktur.\n\n**Tool terkait:** [`get_receivable_schedule`](#get_receivable_schedule), [`get_payable_schedule`](#get_payable_schedule), [`rpt_dash_aging_summary`](dashboard.md#rpt_dash_aging_summary)\n",
+      "errors": [
+        "400: asOf tidak valid"
+      ],
+      "doc": "### rpt_aging\n\n**Ringkasan:** Umur piutang (type=Customer, default) atau umur hutang (type=Supplier) per pihak (per partyId, bukan per nama) pada akhir tanggal asOf (default hari ini), direkonstruksi dari dokumen bertanggal (Invoice bukan Draft/Cancelled sekarang dikurangi pembayaran, uang muka, retur, tutup sisa, dan revisi harga sampai tanggal itu) plus saldo awal pihak, lalu diikat ke buku besar akun Piutang/Hutang: baris per pihak = ember umur + penyesuaian manual (jurnal manual/impor/berulang ber-pihak) + selisih terhadap GL, sehingga total = GL. Ember: current (belum JT), 1-30, 31-60, 61-90, >90 hari; umur = hari kerja WIB sejak jatuh tempo, atau sejak tanggal Invoice bila tanpa jatuh tempo. Baris partyId null = baris buku besar Piutang/Hutang tanpa pihak. Catatan: nama tool menyebut receivable tetapi juga melayani hutang lewat type=Supplier.\n\n- **Risk / tier:** `read` / Auto\n- **Roles & izin:** Admin, Accountant, Viewer (modul `reports` / `view`)\n- **Handler:** `GET /api/reports/aging` (src/routes/reports.ts)\n- **Status default:** aktif (dapat dinonaktifkan per tool di Settings → AIRA)\n\n**Parameter**\n\n| Nama | Lokasi | Tipe | Wajib | Keterangan |\n|---|---|---|---|---|\n| `type` | query | enum: `Customer`, `Supplier` | tidak | Jenis pihak: Customer = piutang, Supplier = hutang (default Customer) |\n| `asOf` | query | `date` | tidak | Posisi akhir hari (default hari ini) (format YYYY-MM-DD) |\n\n**Contoh pemanggilan**\n\n```json\n{\n  \"tool\": \"rpt_aging\",\n  \"args\": {\n    \"type\": \"Customer\",\n    \"asOf\": \"2026-01-31\"\n  }\n}\n```\n\n**Contoh hasil (dipersingkat)**\n\n```json\n{\n  \"ok\": true,\n  \"kind\": \"read\",\n  \"data\": \"<{type, asOf, parties[] {partyId|null, name, current, d1to30, d31to60, d61to90, over90, ope>\"\n}\n```\n\n**Isi hasil:** {type, asOf, parties[] {partyId|null, name, current, d1to30, d31to60, d61to90, over90, opening (bagian saldo awal di ember), adjustments, difference, total (= GL pihak)}, buckets {current, d1to30, d31to60, d61to90, over90}, documents, opening, adjustments, difference, glTotal (= total), total, legacy[] {name, current, 1, 31, 61, 91, total} (bentuk lama: hanya jumlah berumur, akan dihapus)}.\n\n**Error umum**\n\n- 400: asOf tidak valid\n\n**Tool terkait:** [`get_receivable_schedule`](#get_receivable_schedule), [`get_payable_schedule`](#get_payable_schedule), [`rpt_dash_aging_summary`](dashboard.md#rpt_dash_aging_summary)\n",
       "example": {
         "tool": "rpt_aging",
         "args": {
-          "type": "Customer"
+          "type": "Customer",
+          "asOf": "2026-01-31"
         }
       }
     },
@@ -36264,19 +36276,29 @@
       "group": "Laporan",
       "toolset": "dashboard",
       "module": "reports",
-      "desc": "Ringkasan umur piutang dan hutang dalam 5 bucket (Belum JT, 1-30, 31-60, 61-90, >90 hari) dari faktur bersisa bukan Draft/Cancelled. Tanpa parameter.",
+      "desc": "Ringkasan umur piutang dan hutang per akhir tanggal asOf (default hari ini) dari rekonstruksi yang sama dengan rpt_aging: 5 ember (Belum JT, 1-30, 31-60, 61-90, >90 hari; umur = hari kerja WIB sejak jatuh tempo, atau sejak tanggal Invoice bila tanpa jatuh tempo) dari Invoice bersisa dan saldo awal pihak, plus ember ke-6 \"Penyesuaian & selisih GL\" bila ada penyesuaian manual atau selisih terhadap GL. totalReceivable/totalPayable = saldo GL akun Piutang/Hutang (= jumlah ember).",
       "risk": "read",
       "roles": [
         "Admin",
         "Accountant",
         "Viewer"
       ],
-      "input": {},
-      "params": [],
+      "input": {
+        "asOf": "date"
+      },
+      "params": [
+        {
+          "name": "asOf",
+          "in": "query",
+          "type": "date",
+          "required": false,
+          "description": "Posisi akhir hari (default hari ini) (format YYYY-MM-DD)"
+        }
+      ],
       "output": {
         "summary": "object"
       },
-      "outputSummary": "{receivable[{label,amount}], payable[{label,amount}], totalReceivable, totalPayable}.",
+      "outputSummary": "{asOf, receivable[{label,amount}], payable[{label,amount}], totalReceivable, totalPayable}.",
       "handler": "GET /api/dashboard/aging-summary",
       "permAction": "view",
       "enabled": true,
@@ -36285,10 +36307,15 @@
       "related": [
         "rpt_aging"
       ],
-      "doc": "### rpt_dash_aging_summary\n\n**Ringkasan:** Ringkasan umur piutang dan hutang dalam 5 bucket (Belum JT, 1-30, 31-60, 61-90, >90 hari) dari faktur bersisa bukan Draft/Cancelled. Tanpa parameter.\n\n- **Risk / tier:** `read` / Auto\n- **Roles & izin:** Admin, Accountant, Viewer (modul `reports` / `view`)\n- **Handler:** `GET /api/dashboard/aging-summary` (src/routes/dashboard.ts)\n- **Status default:** aktif (dapat dinonaktifkan per tool di Settings → AIRA)\n\n**Parameter:** tidak ada.\n\n**Contoh pemanggilan**\n\n```json\n{\n  \"tool\": \"rpt_dash_aging_summary\",\n  \"args\": {}\n}\n```\n\n**Contoh hasil (dipersingkat)**\n\n```json\n{\n  \"ok\": true,\n  \"kind\": \"read\",\n  \"data\": \"<{receivable[{label,amount}], payable[{label,amount}], totalReceivable, totalPayable}.>\"\n}\n```\n\n**Isi hasil:** {receivable[{label,amount}], payable[{label,amount}], totalReceivable, totalPayable}.\n\n**Tool terkait:** [`rpt_aging`](laporan.md#rpt_aging)\n",
+      "errors": [
+        "400: asOf tidak valid"
+      ],
+      "doc": "### rpt_dash_aging_summary\n\n**Ringkasan:** Ringkasan umur piutang dan hutang per akhir tanggal asOf (default hari ini) dari rekonstruksi yang sama dengan rpt_aging: 5 ember (Belum JT, 1-30, 31-60, 61-90, >90 hari; umur = hari kerja WIB sejak jatuh tempo, atau sejak tanggal Invoice bila tanpa jatuh tempo) dari Invoice bersisa dan saldo awal pihak, plus ember ke-6 \"Penyesuaian & selisih GL\" bila ada penyesuaian manual atau selisih terhadap GL. totalReceivable/totalPayable = saldo GL akun Piutang/Hutang (= jumlah ember).\n\n- **Risk / tier:** `read` / Auto\n- **Roles & izin:** Admin, Accountant, Viewer (modul `reports` / `view`)\n- **Handler:** `GET /api/dashboard/aging-summary` (src/routes/dashboard.ts)\n- **Status default:** aktif (dapat dinonaktifkan per tool di Settings → AIRA)\n\n**Parameter**\n\n| Nama | Lokasi | Tipe | Wajib | Keterangan |\n|---|---|---|---|---|\n| `asOf` | query | `date` | tidak | Posisi akhir hari (default hari ini) (format YYYY-MM-DD) |\n\n**Contoh pemanggilan**\n\n```json\n{\n  \"tool\": \"rpt_dash_aging_summary\",\n  \"args\": {\n    \"asOf\": \"2026-01-31\"\n  }\n}\n```\n\n**Contoh hasil (dipersingkat)**\n\n```json\n{\n  \"ok\": true,\n  \"kind\": \"read\",\n  \"data\": \"<{asOf, receivable[{label,amount}], payable[{label,amount}], totalReceivable, totalPayable}>\"\n}\n```\n\n**Isi hasil:** {asOf, receivable[{label,amount}], payable[{label,amount}], totalReceivable, totalPayable}.\n\n**Error umum**\n\n- 400: asOf tidak valid\n\n**Tool terkait:** [`rpt_aging`](laporan.md#rpt_aging)\n",
       "example": {
         "tool": "rpt_dash_aging_summary",
-        "args": {}
+        "args": {
+          "asOf": "2026-01-31"
+        }
       }
     },
     {
@@ -36593,7 +36620,7 @@
       "group": "Laporan",
       "toolset": "dashboard",
       "module": "reports",
-      "desc": "Faktur penjualan dan pembelian yang sudah lewat jatuh tempo dan masih bersisa; gabungan maks. 10 teratas urut paling terlambat. Tanpa parameter.",
+      "desc": "Faktur penjualan dan pembelian yang sudah lewat jatuh tempo dan masih bersisa per hari ini (umur = hari kerja WIB sejak jatuh tempo, atau sejak tanggal Invoice bila tanpa jatuh tempo; Invoice tanpa jatuh tempo terlambat sejak hari sesudah tanggalnya); gabungan maks. 10 teratas urut paling terlambat. Tanpa parameter.",
       "risk": "read",
       "roles": [
         "Admin",
@@ -36605,7 +36632,7 @@
       "output": {
         "items": "array"
       },
-      "outputSummary": "Array {type: sales|purchase, invoiceNumber, partyName, amount (sisa), dueDate, daysOverdue}.",
+      "outputSummary": "Array {type: sales|purchase, invoiceNumber, partyName, amount (sisa), dueDate (YYYY-MM-DD hari mulai umur: jatuh tempo, atau tanggal Invoice), daysOverdue (hari kerja)}.",
       "handler": "GET /api/dashboard/overdue",
       "permAction": "view",
       "enabled": true,
@@ -36615,7 +36642,7 @@
         "get_receivable_schedule",
         "get_payable_schedule"
       ],
-      "doc": "### rpt_dash_overdue\n\n**Ringkasan:** Faktur penjualan dan pembelian yang sudah lewat jatuh tempo dan masih bersisa; gabungan maks. 10 teratas urut paling terlambat. Tanpa parameter.\n\n- **Risk / tier:** `read` / Auto\n- **Roles & izin:** Admin, Accountant, Viewer (modul `reports` / `view`)\n- **Handler:** `GET /api/dashboard/overdue` (src/routes/dashboard.ts)\n- **Status default:** aktif (dapat dinonaktifkan per tool di Settings → AIRA)\n\n**Parameter:** tidak ada.\n\n**Contoh pemanggilan**\n\n```json\n{\n  \"tool\": \"rpt_dash_overdue\",\n  \"args\": {}\n}\n```\n\n**Contoh hasil (dipersingkat)**\n\n```json\n{\n  \"ok\": true,\n  \"kind\": \"read\",\n  \"data\": \"<Array {type: sales|purchase, invoiceNumber, partyName, amount (sisa), dueDate, daysOverdue>\"\n}\n```\n\n**Isi hasil:** Array {type: sales|purchase, invoiceNumber, partyName, amount (sisa), dueDate, daysOverdue}.\n\n**Tool terkait:** [`get_receivable_schedule`](laporan.md#get_receivable_schedule), [`get_payable_schedule`](laporan.md#get_payable_schedule)\n",
+      "doc": "### rpt_dash_overdue\n\n**Ringkasan:** Faktur penjualan dan pembelian yang sudah lewat jatuh tempo dan masih bersisa per hari ini (umur = hari kerja WIB sejak jatuh tempo, atau sejak tanggal Invoice bila tanpa jatuh tempo; Invoice tanpa jatuh tempo terlambat sejak hari sesudah tanggalnya); gabungan maks. 10 teratas urut paling terlambat. Tanpa parameter.\n\n- **Risk / tier:** `read` / Auto\n- **Roles & izin:** Admin, Accountant, Viewer (modul `reports` / `view`)\n- **Handler:** `GET /api/dashboard/overdue` (src/routes/dashboard.ts)\n- **Status default:** aktif (dapat dinonaktifkan per tool di Settings → AIRA)\n\n**Parameter:** tidak ada.\n\n**Contoh pemanggilan**\n\n```json\n{\n  \"tool\": \"rpt_dash_overdue\",\n  \"args\": {}\n}\n```\n\n**Contoh hasil (dipersingkat)**\n\n```json\n{\n  \"ok\": true,\n  \"kind\": \"read\",\n  \"data\": \"<Array {type: sales|purchase, invoiceNumber, partyName, amount (sisa), dueDate (YYYY-MM-DD >\"\n}\n```\n\n**Isi hasil:** Array {type: sales|purchase, invoiceNumber, partyName, amount (sisa), dueDate (YYYY-MM-DD hari mulai umur: jatuh tempo, atau tanggal Invoice), daysOverdue (hari kerja)}.\n\n**Tool terkait:** [`get_receivable_schedule`](laporan.md#get_receivable_schedule), [`get_payable_schedule`](laporan.md#get_payable_schedule)\n",
       "example": {
         "tool": "rpt_dash_overdue",
         "args": {}
@@ -36747,7 +36774,7 @@
       "group": "Laporan",
       "toolset": "dashboard",
       "module": "reports",
-      "desc": "Faktur penjualan/pembelian yang BELUM jatuh tempo namun jatuh tempo dalam 14 hari ke depan dan masih bersisa; gabungan maks. 8 teratas urut paling dekat. Pelengkap rpt_dash_overdue.",
+      "desc": "Faktur penjualan/pembelian yang BELUM jatuh tempo namun jatuh tempo dalam 14 hari ke depan dan masih bersisa (umur = hari kerja WIB sejak jatuh tempo, atau sejak tanggal Invoice bila tanpa jatuh tempo; Invoice tanpa jatuh tempo bertanggal hari ini ikut dengan daysLeft 0); gabungan maks. 8 teratas urut paling dekat. Pelengkap rpt_dash_overdue.",
       "risk": "read",
       "roles": [
         "Admin",
@@ -36759,7 +36786,7 @@
       "output": {
         "data": "object"
       },
-      "outputSummary": "Array {type: sales|purchase, invoiceNumber, partyName, amount (sisa), dueDate, daysLeft}.",
+      "outputSummary": "Array {type: sales|purchase, invoiceNumber, partyName, amount (sisa), dueDate (YYYY-MM-DD hari mulai umur), daysLeft}.",
       "handler": "GET /api/dashboard/upcoming-due",
       "permAction": "view",
       "enabled": true,
@@ -36768,7 +36795,7 @@
       "related": [
         "rpt_dash_overdue"
       ],
-      "doc": "### rpt_dash_upcoming_due\n\n**Ringkasan:** Faktur penjualan/pembelian yang BELUM jatuh tempo namun jatuh tempo dalam 14 hari ke depan dan masih bersisa; gabungan maks. 8 teratas urut paling dekat. Pelengkap rpt_dash_overdue.\n\n- **Risk / tier:** `read` / Auto\n- **Roles & izin:** Admin, Accountant, Viewer (modul `reports` / `view`)\n- **Handler:** `GET /api/dashboard/upcoming-due` (src/routes/dashboard.ts)\n- **Status default:** aktif (dapat dinonaktifkan per tool di Settings → AIRA)\n\n**Parameter:** tidak ada.\n\n**Contoh pemanggilan**\n\n```json\n{\n  \"tool\": \"rpt_dash_upcoming_due\",\n  \"args\": {}\n}\n```\n\n**Contoh hasil (dipersingkat)**\n\n```json\n{\n  \"ok\": true,\n  \"kind\": \"read\",\n  \"data\": \"<Array {type: sales|purchase, invoiceNumber, partyName, amount (sisa), dueDate, daysLeft}.>\"\n}\n```\n\n**Isi hasil:** Array {type: sales|purchase, invoiceNumber, partyName, amount (sisa), dueDate, daysLeft}.\n\n**Tool terkait:** [`rpt_dash_overdue`](#rpt_dash_overdue)\n",
+      "doc": "### rpt_dash_upcoming_due\n\n**Ringkasan:** Faktur penjualan/pembelian yang BELUM jatuh tempo namun jatuh tempo dalam 14 hari ke depan dan masih bersisa (umur = hari kerja WIB sejak jatuh tempo, atau sejak tanggal Invoice bila tanpa jatuh tempo; Invoice tanpa jatuh tempo bertanggal hari ini ikut dengan daysLeft 0); gabungan maks. 8 teratas urut paling dekat. Pelengkap rpt_dash_overdue.\n\n- **Risk / tier:** `read` / Auto\n- **Roles & izin:** Admin, Accountant, Viewer (modul `reports` / `view`)\n- **Handler:** `GET /api/dashboard/upcoming-due` (src/routes/dashboard.ts)\n- **Status default:** aktif (dapat dinonaktifkan per tool di Settings → AIRA)\n\n**Parameter:** tidak ada.\n\n**Contoh pemanggilan**\n\n```json\n{\n  \"tool\": \"rpt_dash_upcoming_due\",\n  \"args\": {}\n}\n```\n\n**Contoh hasil (dipersingkat)**\n\n```json\n{\n  \"ok\": true,\n  \"kind\": \"read\",\n  \"data\": \"<Array {type: sales|purchase, invoiceNumber, partyName, amount (sisa), dueDate (YYYY-MM-DD >\"\n}\n```\n\n**Isi hasil:** Array {type: sales|purchase, invoiceNumber, partyName, amount (sisa), dueDate (YYYY-MM-DD hari mulai umur), daysLeft}.\n\n**Tool terkait:** [`rpt_dash_overdue`](#rpt_dash_overdue)\n",
       "example": {
         "tool": "rpt_dash_upcoming_due",
         "args": {}

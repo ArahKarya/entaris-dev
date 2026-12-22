@@ -182,7 +182,7 @@ Toolset **master-data** mengelola data induk mitra bisnis: **Pelanggan & Vendor*
 }
 ```
 
-**Isi hasil:** Ringkasan {summary: {totalCustomers, totalSuppliers, totalPiutang, totalHutang, totalCustomerDeposit, totalVendorDeposit}, topCustomers (sisi piutang), topVendors (sisi hutang), aging piutang/hutang, pembayaran terakhir}.
+**Isi hasil:** Ringkasan {summary: {totalCustomers, totalSuppliers, totalPiutang, totalHutang, totalCustomerDeposit, totalVendorDeposit}, topCustomers (sisi piutang), topVendors (sisi hutang), agingPiutang/agingHutang {current, d30, d60, d90, over90, adjustments, difference, total (= GL)} per hari ini dari rekonstruksi rpt_aging, agingPiutangInvoices/agingHutangInvoices (10 Invoice paling lama lewat hari mulai umur), pembayaran terakhir}.
 
 ### party_delete
 
