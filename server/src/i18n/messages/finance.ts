@@ -431,6 +431,7 @@ export const FINANCE_MESSAGES: MessageDictionary = {
   "Tidak ada tahun buku terbuka mulai {0}. Buat atau buka kembali tahun buku terlebih dahulu.": "There is no open fiscal year from {0} onwards. Create a fiscal year or reopen one first.",
   // Posting day (services/ledger/postingDay.ts)
   "Belum ada tahun buku untuk tanggal {0}. Buat tahun bukunya terlebih dahulu.": "There is no fiscal year for {0} yet. Create that fiscal year first.",
+  "Tanggal posting {0} belum tiba (hari ini {1}). Posting mulai hari itu.": "The posting date {0} has not come yet (today is {1}). Post from that day onwards.",
   "Periode tanggal {0} sudah dikunci atau ditutup, dan hari pertama periode terbuka ({1}) belum tiba. Posting mulai hari itu, atau minta pemegang hak Kunci Periode memundurkan kunci.": "The period of {0} is locked or closed, and the first day of the open period ({1}) has not come yet. Post from that day onwards, or ask a holder of the Period Lock right to move the lock back.",
   // Period lock (routes/periodLock.ts, services/periodLock.ts)
   "Gagal mengambil kunci periode.": "Failed to load the period lock.",

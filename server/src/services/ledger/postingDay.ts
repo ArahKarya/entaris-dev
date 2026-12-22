@@ -32,23 +32,26 @@ export interface PostingDay {
 /**
  * The day to post a journal that belongs to `originDay` (YYYY-MM-DD): the origin day itself when its
  * period is open, otherwise the first day of the open period after it. A year that does not exist is
- * never skipped (it may simply not be created yet): FISCAL_YEAR_MISSING. A moved day after today's
- * business day is refused with PERIOD_LOCKED. An origin day in an open period is returned as is, even
- * when it is still to come: whether a document may be dated ahead is the caller's rule.
+ * never skipped (it may simply not be created yet): FISCAL_YEAR_MISSING. A result after today's
+ * business day, moved or not, is refused with PERIOD_LOCKED; assertPeriodOpen alone would accept it.
  */
 export async function postingDayFor(tx: Tx, originDay: string, opts: { now: Date }): Promise<PostingDay> {
   const originYear = await fiscalYearOn(tx, startOfBusinessDay(originDay));
   if (!originYear) {
     throw new BusinessError(`Belum ada tahun buku untuk tanggal ${originDay}. Buat tahun bukunya terlebih dahulu.`, FISCAL_YEAR_MISSING);
   }
+  const today = businessToday(opts.now);
   const afterLock = await firstOpenBusinessDay(tx);
   if (!originYear.isClosed && (afterLock === null || afterLock <= originDay)) {
+    if (originDay > today) {
+      throw new BusinessError(`Tanggal posting ${originDay} belum tiba (hari ini ${today}). Posting mulai hari itu.`, PERIOD_LOCKED);
+    }
     return { day: originDay, moved: false, originDay, reason: null, crossesOpenYear: false };
   }
 
   // A lock in an earlier year that is still open must not pull the journal back before its own day.
   const day = afterLock !== null && afterLock > originDay ? afterLock : await nextOpenYearDay(tx, originDay);
-  if (day > businessToday(opts.now)) {
+  if (day > today) {
     throw new BusinessError(
       `Periode tanggal ${originDay} sudah dikunci atau ditutup, dan hari pertama periode terbuka (${day}) belum tiba. Posting mulai hari itu, atau minta pemegang hak Kunci Periode memundurkan kunci.`,
       PERIOD_LOCKED,

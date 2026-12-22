@@ -1,7 +1,7 @@
 /**
  * Integration test: the posting day of a journal whose own day sits in a locked or closed period
  * (services/ledger/postingDay.ts, 10.F2). An open day stays; a locked or closed one moves to the
- * first day of the open period, never past `now`; a year that does not exist is not skipped.
+ * first day of the open period; neither may lie past `now`; a year that does not exist is not skipped.
  *
  * Fixture years 2433-2434 (2432 = the year that does not exist). Everything, the global lock row
  * included, changes only inside a rollback transaction, and `now` is always passed in.
@@ -141,6 +141,23 @@ d('postingDayFor', () => {
       await setLock(tx, `${Y}-12-31`);
       expect(await codeOf(postingDayFor(tx, `${Y}-12-24`, { now: new Date(`${Y}-12-31T16:59:59Z`) }))).toBe(PERIOD_LOCKED);
       expect((await postingDayFor(tx, `${Y}-12-24`, { now: new Date(`${Y}-12-31T17:00:00Z`) })).day).toBe(`${NEXT}-01-01`);
+    });
+  });
+
+  it('refuses an origin day after today although its period is open and the guard would accept it', async () => {
+    await inRollback(async (tx) => {
+      await createFiscalYear(tx, { year: Y });
+      await setLock(tx, null);
+      expect(await guardCode(tx, `${Y}-03-01`)).toBe('NO_ERROR');
+      expect(await codeOf(postingDayFor(tx, `${Y}-03-01`, { now: at(`${Y}-02-15`) }))).toBe(PERIOD_LOCKED);
+      await setLock(tx, `${Y}-01-31`);
+      expect(await codeOf(postingDayFor(tx, `${Y}-03-01`, { now: at(`${Y}-02-15`) }))).toBe(PERIOD_LOCKED);
+
+      // 1 Mar starts at 17:00Z on 28 Feb.
+      expect(await codeOf(postingDayFor(tx, `${Y}-03-01`, { now: new Date(`${Y}-02-28T16:59:59Z`) }))).toBe(PERIOD_LOCKED);
+      expect(await postingDayFor(tx, `${Y}-03-01`, { now: new Date(`${Y}-02-28T17:00:00Z`) })).toEqual({
+        day: `${Y}-03-01`, moved: false, originDay: `${Y}-03-01`, reason: null, crossesOpenYear: false,
+      });
     });
   });
 

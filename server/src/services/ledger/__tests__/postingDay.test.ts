@@ -60,6 +60,13 @@ describe('postingDayFor', () => {
     expect(early.message).toMatch(/^Periode tanggal 2026-12-24 sudah dikunci atau ditutup, dan hari pertama periode terbuka \(2027-01-01\) belum tiba\./);
     expect(translateMessage(early.message, 'en')).toMatch(/^The period of 2026-12-24 is locked or closed, and the first day of the open period \(2027-01-01\) has not come yet\./);
   });
+
+  it('refuses an open origin day that is still to come, with a message of its own', async () => {
+    const ahead = await caught(postingDayFor(booksTx(null, year(2028)), '2028-06-16', { now }));
+    expect(ahead.code).toBe(PERIOD_LOCKED);
+    expect(ahead.message).toBe('Tanggal posting 2028-06-16 belum tiba (hari ini 2028-06-15). Posting mulai hari itu.');
+    expect(translateMessage(ahead.message, 'en')).toBe('The posting date 2028-06-16 has not come yet (today is 2028-06-15). Post from that day onwards.');
+  });
 });
 
 describe('movedNarration', () => {
