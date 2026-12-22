@@ -1,7 +1,7 @@
 // The one definition of a year-close (CLOSE) journal. A close journal is tagged sourceType FY_CLOSE;
 // rows the source backfill has not tagged are recognised by their number, CLOSE-<year name> or
-// CLOSE-<year name>-R<n>. Used by routes/fiscalYears.ts (numbering and reopen) and
-// services/reports/balanceSheet.ts.
+// CLOSE-<year name>-R<n>. Used by routes/fiscalYears.ts (numbering and reopen),
+// services/reports/balanceSheet.ts and services/ledger/ledgerQueries.ts (excludeSourceTypes FY_CLOSE).
 import { JournalSourceType, Prisma } from '@prisma/client';
 
 type Tx = Prisma.TransactionClient;
@@ -21,6 +21,12 @@ export function closeJournalPredicate(year?: { id: string; name: string }): Pris
     OR: [{ sourceType: JournalSourceType.FY_CLOSE }, { entryNumber: base }, { entryNumber: { startsWith: `${base}-R` } }],
   };
 }
+
+/**
+ * The year-less rule of closeJournalPredicate as SQL over a journal_entries row aliased `je`, for raw
+ * ledger queries (services/ledger/ledgerQueries.ts): tagged FY_CLOSE or numbered CLOSE-...
+ */
+export const closeJournalSql = Prisma.sql`(je.source_type = 'FY_CLOSE' OR je.entry_number LIKE 'CLOSE-%')`;
 
 /** Ids of all close journals, any year and status (cancelled ones too: callers filter ledger rows by isCancelled). */
 export async function closeJournalIds(db: Tx): Promise<string[]> {

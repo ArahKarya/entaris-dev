@@ -156,6 +156,9 @@ model AccountingLedgerEntry {
   description   String?
   fiscalYearId  String     @map("fiscal_year_id")
   fiscalYear    FiscalYear @relation(fields: [fiscalYearId], references: [id])
+  /// Reports read only rows with isCancelled false, through services/ledger/ledgerQueries.ts. Partial
+  /// indexes ale_active_account_date_idx (account_id, date) and ale_active_party_account_date_idx
+  /// (party_id, account_id, date), both WHERE NOT is_cancelled, are SQL only (migration 20261203000000).
   isCancelled   Boolean    @default(false) @map("is_cancelled")
   createdAt     DateTime   @default(now()) @map("created_at")
 
