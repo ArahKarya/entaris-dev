@@ -121,8 +121,12 @@ const cases: Array<[string, () => ReactElement]> = [
   )],
   ['AgingPDF', () => <AgingPDF company={company} type="Customer" rows={[]} totals={{ current: 0, d1_30: 0, d31_60: 0, d61_90: 0, d90plus: 0, total: 0 } as never} />],
   ['AgingPDF (per tanggal, selisih GL)', () => {
-    const { rows, totals, asOf } = agingPdfProps(agingBody);
-    return <AgingPDF company={company} type="Supplier" rows={rows} totals={totals} asOf={asOf} />;
+    const { rows, totals, asOf, summary } = agingPdfProps(agingBody);
+    return <AgingPDF company={company} type="Supplier" rows={rows} totals={totals} asOf={asOf} summary={summary} />;
+  }],
+  ['AgingPDF (selisih GL saling meniadakan)', () => {
+    const { rows, totals, asOf, summary } = agingPdfProps(offsetBody);
+    return <AgingPDF company={company} type="Customer" rows={rows} totals={totals} asOf={asOf} summary={summary} />;
   }],
   ['VehicleReportPDF', () => (
     <VehicleReportPDF company={{ name: 'PT Contoh', address: null }} generatedAt={new Date()} report={{
@@ -156,6 +160,17 @@ const agingBody = {
   legacy: [],
 };
 
+// A booked adjustment of +200,000 offset by a GL difference of -200,000: the party nets to 0 unaged.
+const offsetBody = {
+  type: 'Customer', asOf: '2026-12-31',
+  parties: [
+    { partyId: 'p1', name: 'PT Sari', current: 500000, d1to30: 0, d31to60: 0, d61to90: 0, over90: 0, opening: 100000, adjustments: 200000, difference: -200000, total: 500000 },
+  ],
+  buckets: { current: 500000, d1to30: 0, d31to60: 0, d61to90: 0, over90: 0 },
+  documents: 400000, opening: 100000, adjustments: 200000, difference: -200000, glTotal: 500000, total: 500000,
+  legacy: [],
+};
+
 describe('agingPdfProps', () => {
   it('maps the per-party body: what has no age in its own column, rows add up to the GL', () => {
     const { rows, totals, asOf } = agingPdfProps(agingBody);
@@ -165,9 +180,24 @@ describe('agingPdfProps', () => {
     expect([totals.d1_30, totals.unaged, totals.total]).toEqual([200, 75, agingBody.glTotal]);
   });
 
+  it('keeps a GL difference that the adjustments offset: party marked, summary split as the page footer', () => {
+    const { rows, totals, summary } = agingPdfProps(offsetBody);
+    expect(rows.map((r) => [r.name, r.unaged, r.review])).toEqual([['PT Sari', 0, true]]);
+    expect(totals.total).toBe(offsetBody.glTotal);
+    expect(summary).toEqual({ agedTotal: 500000, opening: 100000, adjustments: 200000, difference: -200000, glTotal: 500000, partiesWithDifference: 1 });
+    expect(summary!.agedTotal + summary!.adjustments + summary!.difference).toBe(summary!.glTotal);
+  });
+
+  it('builds the summary from the parties for a body without totals', () => {
+    const { rows, summary } = agingPdfProps(agingBody);
+    expect(rows.map((r) => r.review)).toEqual([true, true]);
+    expect(summary).toEqual({ agedTotal: 350, opening: 0, adjustments: 10, difference: 65, glTotal: 425, partiesWithDifference: 2 });
+  });
+
   it('still maps the old per-name array', () => {
-    const { rows, asOf } = agingPdfProps([{ name: 'CV Bumi', current: 1, 1: 2, 31: 3, 61: 4, 91: 5, total: 15 }]);
+    const { rows, asOf, summary } = agingPdfProps([{ name: 'CV Bumi', current: 1, 1: 2, 31: 3, 61: 4, 91: 5, total: 15 }]);
     expect(asOf).toBeNull();
+    expect(summary).toBeNull();
     expect(rows).toEqual([{ name: 'CV Bumi', current: 1, d1_30: 2, d31_60: 3, d61_90: 4, d91_plus: 5, unaged: 0, total: 15 }]);
   });
 });

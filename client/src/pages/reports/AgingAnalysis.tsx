@@ -168,7 +168,7 @@ const AgingAnalysis: React.FC<AgingProps> = ({ type }) => {
           onExcel={handleExport}
           pdf={{
             fileName: `${exportName}-${date}.pdf`,
-            render: () => <AgingPDF company={company} type={type} rows={pdf.rows} totals={pdf.totals} asOf={pdf.asOf ?? date} />,
+            render: () => <AgingPDF company={company} type={type} rows={pdf.rows} totals={pdf.totals} asOf={pdf.asOf ?? date} summary={pdf.summary} />,
           }}
         />
       }

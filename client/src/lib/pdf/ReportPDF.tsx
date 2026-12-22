@@ -355,6 +355,18 @@ export interface AgingRow {
   /** Adjustments + the difference against the GL (no age); the column shows when any row has one. */
   unaged?: number;
   total: number;
+  /** The party has a difference against the GL (even one its adjustments offset): marked for review. */
+  review?: boolean;
+}
+/** Aged total + manual adjustments + GL difference = GL balance, as the aging page footer. */
+export interface AgingSummary {
+  agedTotal: number;
+  /** Opening part of the aged total. */
+  opening: number;
+  adjustments: number;
+  difference: number;
+  glTotal: number;
+  partiesWithDifference: number;
 }
 interface AgingPDFProps {
   company: CompanyInfo;
@@ -363,17 +375,29 @@ interface AgingPDFProps {
   totals: AgingRow;
   /** Position day (YYYY-MM-DD); default today. */
   asOf?: string | null;
+  summary?: AgingSummary | null;
 }
-export const AgingPDF: React.FC<AgingPDFProps> = ({ company, type, rows, totals, asOf }) => {
+export const AgingPDF: React.FC<AgingPDFProps> = ({ company, type, rows, totals, asOf, summary }) => {
   const t = pdfT();
   const title = type === 'Customer' ? t('report.aging.titleCustomer') : t('report.aging.titleSupplier');
-  const withUnaged = [...rows, totals].some((r) => (r.unaged ?? 0) !== 0);
+  const withUnaged = [...rows, totals].some((r) => (r.unaged ?? 0) !== 0 || r.review);
   const cols = [t('report.aging.current'), '1-30', '31-60', '61-90', '>90', ...(withUnaged ? [t('report.aging.unaged')] : []), t('common.total')];
   const w = withUnaged ? 80 : 88;
+  const day = asOf ? pdfDate(asOf) : today();
+  const review = (summary?.partiesWithDifference ?? 0) > 0;
   return (
     <Document>
       <Page size="A4" orientation="landscape" style={S.page} wrap>
-        <ReportHeader company={company} title={title} period={t('common.asOf', { date: asOf ? pdfDate(asOf) : today() })} />
+        <ReportHeader company={company} title={title} period={t('common.asOf', { date: day })} />
+        {review && summary && (
+          <View style={{ borderLeftWidth: 3, borderLeftColor: C.red, backgroundColor: C.redLt, paddingVertical: 5, paddingHorizontal: 8, marginBottom: 8 }} wrap={false}>
+            <Text style={{ fontSize: 8, color: C.redDk }}>
+              {summary.difference !== 0
+                ? t('report.aging.reviewNotice', { date: day, amount: idr(summary.difference) })
+                : t('report.aging.offsetReviewNotice', { date: day, count: summary.partiesWithDifference })}
+            </Text>
+          </View>
+        )}
         <View style={S.sectionHeader} fixed minPresenceAhead={60}>
           <View style={{ flexDirection: 'row' }}>
             <Text style={[S.sectionHeaderText, { flex: 1 }]}>{t('report.aging.partner')}</Text>
@@ -384,7 +408,7 @@ export const AgingPDF: React.FC<AgingPDFProps> = ({ company, type, rows, totals,
         </View>
         {rows.map((r, i) => (
           <View key={i} style={[S.row, i % 2 === 1 ? S.rowAlt : {}]} wrap={false}>
-            <Text style={[S.colLabel, { flex: 1 }]}>{r.name}</Text>
+            <Text style={[S.colLabel, { flex: 1 }, r.review ? { color: C.red } : {}]}>{r.review ? `${r.name} (!)` : r.name}</Text>
             <Text style={[S.colBalance, { width: w, paddingLeft: 4 }]}>{idr(r.current)}</Text>
             <Text style={[S.colBalance, { width: w, paddingLeft: 4 }]}>{idr(r.d1_30)}</Text>
             <Text style={[S.colBalance, { width: w, paddingLeft: 4, color: r.d31_60 > 0 ? C.amber : C.muted }]}>{idr(r.d31_60)}</Text>
@@ -404,11 +428,36 @@ export const AgingPDF: React.FC<AgingPDFProps> = ({ company, type, rows, totals,
           {withUnaged && <Text style={[S.colTotalWhite, { width: w, paddingLeft: 4 }]}>{idr(totals.unaged ?? 0)}</Text>}
           <Text style={[S.colTotalWhite, { width: w, paddingLeft: 4 }]}>{idr(totals.total)}</Text>
         </View>
+        {summary && <AgingSummaryRows summary={summary} review={review} />}
         <ReportFooter company={company} title={type === 'Customer' ? t('report.aging.docRefCustomer') : t('report.aging.docRefSupplier')} />
       </Page>
     </Document>
   );
 };
+
+/** How the aged total reaches the GL balance: opening part, manual adjustments, GL difference. */
+function AgingSummaryRows({ summary, review }: { summary: AgingSummary; review: boolean }) {
+  const t = pdfT();
+  const lines: { key: string; label: string; value: number; indent?: boolean; flag?: boolean; bold?: boolean }[] = [
+    { key: 'aged', label: t('report.aging.rows.agedTotal'), value: summary.agedTotal, bold: true },
+    { key: 'opening', label: t('report.aging.rows.opening'), value: summary.opening, indent: true },
+    { key: 'adjustments', label: t('report.aging.rows.adjustments'), value: summary.adjustments },
+    { key: 'difference', label: t('report.aging.rows.difference'), value: summary.difference, flag: review },
+    { key: 'gl', label: t('report.aging.rows.glTotal'), value: summary.glTotal, bold: true },
+  ];
+  return (
+    <View style={{ marginTop: 10 }} wrap={false}>
+      {lines.map((l) => (
+        <View key={l.key} style={l.key === 'gl' ? S.rowTotal : S.row}>
+          <Text style={[l.bold ? S.colLabelBold : l.indent ? S.colLabelIndent : S.colLabel, l.flag ? { color: C.red } : {}]}>
+            {l.flag ? `${l.label} (!)` : l.label}
+          </Text>
+          <Text style={[l.bold ? S.colTotalBold : S.colBalance, l.flag ? { color: C.red } : {}]}>{idr(l.value)}</Text>
+        </View>
+      ))}
+    </View>
+  );
+}
 
 function ReportHeader({ company, title, period }: { company: CompanyInfo; title: string; period: string }) {
   const t = pdfT();

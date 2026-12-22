@@ -382,7 +382,16 @@
       "docRefSupplier": "Payables Aging",
       "partner": "Partner Name",
       "current": "Not Due",
-      "unaged": "Adjustments & GL Difference"
+      "unaged": "Adjustments & GL Difference",
+      "rows": {
+        "agedTotal": "Aged total",
+        "opening": "Of which opening balances",
+        "adjustments": "Manual adjustments",
+        "difference": "Difference against the GL",
+        "glTotal": "Total = GL balance"
+      },
+      "reviewNotice": "The aging as of {{date}} differs from the GL by {{amount}}: the documents do not explain the whole balance of the parties marked (!). Check their manual journals or opening balances.",
+      "offsetReviewNotice": "The aging as of {{date}} matches the GL in total, but {{count}} parties marked (!) have differences that offset each other: the documents do not explain each of their balances. Check their manual journals or opening balances."
     }
   },
   "daily": {

@@ -382,7 +382,16 @@
       "docRefSupplier": "Aging Hutang",
       "partner": "Nama Mitra",
       "current": "Belum JT",
-      "unaged": "Penyesuaian & Selisih GL"
+      "unaged": "Penyesuaian & Selisih GL",
+      "rows": {
+        "agedTotal": "Total umur",
+        "opening": "Di antaranya saldo awal",
+        "adjustments": "Penyesuaian manual",
+        "difference": "Selisih terhadap GL",
+        "glTotal": "Total = saldo GL"
+      },
+      "reviewNotice": "Aging per {{date}} berbeda {{amount}} dari GL: dokumen tidak menjelaskan seluruh saldo pihak bertanda (!). Periksa jurnal manual atau saldo awalnya.",
+      "offsetReviewNotice": "Aging per {{date}} sama dengan GL secara total, tetapi {{count}} pihak bertanda (!) memiliki selisih yang saling meniadakan: dokumen tidak menjelaskan saldo masing-masing pihak itu. Periksa jurnal manual atau saldo awalnya."
     }
   },
   "daily": {
