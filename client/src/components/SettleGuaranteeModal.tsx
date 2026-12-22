@@ -4,15 +4,17 @@ import { CheckCircle2 } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { toast } from 'sonner';
 import api from '../lib/api';
-import { formatRupiah } from '@/lib/format';
+import { formatDate } from '@/lib/format';
 import { Button } from '@/components/ui/button';
 import { NumberInput } from '@/components/ui/number-input';
+import { Checkbox } from '@/components/ui/checkbox';
 import { Input } from '@/components/ui/input';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from '@/components/ui/dialog';
 import { DateInput, Field } from '@/components/shared';
 import { FormError, OverlayBody, OverlayFooter, OverlayHeader } from './sales/dialog-parts-b';
 import { NONE_VALUE, dialogShellClass } from './sales/dialog-classes-b';
+import { exactRupiah, settlementFigures } from './project-guarantee-utils';
 import { todayLocal } from '@/lib/date';
 import { useIdempotencyKey } from '@/hooks/useIdempotencyKey';
 import { NO_CASH_ACCOUNTS, useCashAccounts } from '@/hooks/useCashAccounts';
@@ -24,6 +26,8 @@ interface Guarantee {
   party?: { id: string; name: string };
   amount: number;
   outstanding: number;
+  /** First day the server accepts (earliestSettlementDay). */
+  earliestDay: string;
 }
 
 interface Props {
@@ -33,15 +37,17 @@ interface Props {
 }
 
 // Settlement uang jaminan: dikembalikan (kas masuk) dan/atau hangus (beban),
-// bisa parsial dan berulang sampai sisa habis.
+// bisa parsial dan berulang sampai sisa habis. Sisa paling banyak Rp 1 bisa dibulatkan ke akun Pembulatan.
 const SettleGuaranteeModal: React.FC<Props> = ({ isOpen, onClose, guarantee }) => {
   const { t } = useTranslation('finance');
   const today = todayLocal();
-  const [date, setDate] = useState(today);
+  const earliestDay = guarantee?.earliestDay ?? '';
+  const [date, setDate] = useState(today < earliestDay ? earliestDay : today);
   const [returnAmount, setReturnAmount] = useState<number>(0);
   const [forfeitAmount, setForfeitAmount] = useState<number>(0);
   const [returnAccountId, setReturnAccountId] = useState('');
   const [expenseAccountId, setExpenseAccountId] = useState('');
+  const [roundRequested, setRoundRequested] = useState(false);
   const [notes, setNotes] = useState('');
   const [error, setError] = useState('');
 
@@ -66,8 +72,11 @@ const SettleGuaranteeModal: React.FC<Props> = ({ isOpen, onClose, guarantee }) =
   // so each target gets a fresh mount + useState() defaults.
 
   const outstanding = Number(guarantee?.outstanding ?? 0);
-  const total = Number(returnAmount || 0) + Number(forfeitAmount || 0);
-  const totalValid = total > 0 && total <= outstanding + 0.01;
+  const figures = settlementFigures({
+    outstanding, returned: Number(returnAmount || 0), forfeited: Number(forfeitAmount || 0), roundRequested,
+  });
+  const dateError = date && date < earliestDay ? t('settleGuaranteeModal.errors.date', { date: formatDate(earliestDay) }) : undefined;
+  const canSubmit = figures.valid && !!date && !dateError;
 
   const { key: idempotencyKey } = useIdempotencyKey(isOpen ? guarantee?.id ?? null : null);
   const mutation = useMutation({
@@ -93,7 +102,6 @@ const SettleGuaranteeModal: React.FC<Props> = ({ isOpen, onClose, guarantee }) =
 
   const handleSubmit = () => {
     setError('');
-    if (!totalValid) { setError(t('settleGuaranteeModal.errors.total')); return; }
     if (Number(returnAmount) > 0 && !returnAccountId) { setError(t('settleGuaranteeModal.errors.returnAccount')); return; }
     mutation.mutate({
       date,
@@ -101,6 +109,7 @@ const SettleGuaranteeModal: React.FC<Props> = ({ isOpen, onClose, guarantee }) =
       forfeitAmount: Number(forfeitAmount) || 0,
       returnAccountId: Number(returnAmount) > 0 ? returnAccountId : null,
       expenseAccountId: Number(forfeitAmount) > 0 && expenseAccountId ? expenseAccountId : null,
+      ...(figures.rounded ? { roundRemainder: true } : {}),
       notes: notes || null,
     });
   };
@@ -110,7 +119,7 @@ const SettleGuaranteeModal: React.FC<Props> = ({ isOpen, onClose, guarantee }) =
       <DialogContent size="md" className={dialogShellClass}>
         <form
           noValidate
-          onSubmit={(e) => { e.preventDefault(); if (totalValid && !mutation.isPending) handleSubmit(); }}
+          onSubmit={(e) => { e.preventDefault(); if (canSubmit && !mutation.isPending) handleSubmit(); }}
           className="flex min-h-0 flex-1 flex-col"
         >
           <OverlayHeader>
@@ -123,11 +132,15 @@ const SettleGuaranteeModal: React.FC<Props> = ({ isOpen, onClose, guarantee }) =
           <OverlayBody>
             <div className="rounded-lg border border-border bg-muted/40 px-3 py-2">
               <p className="text-xs font-semibold uppercase text-muted-foreground">{t('settleGuaranteeModal.outstanding')}</p>
-              <p className="text-lg font-bold tabular-nums text-foreground">{formatRupiah(outstanding)}</p>
+              <p className="text-lg font-bold tabular-nums text-foreground">{exactRupiah(outstanding)}</p>
             </div>
 
-            <Field label={t('settleGuaranteeModal.date')}>
-              <DateInput value={date} onChange={setDate} />
+            <Field
+              label={t('settleGuaranteeModal.date')}
+              hint={earliestDay ? t('settleGuaranteeModal.dateHint', { date: formatDate(earliestDay) }) : undefined}
+              error={dateError}
+            >
+              <DateInput value={date} onChange={setDate} min={earliestDay || undefined} />
             </Field>
 
             <div className="grid gap-2">
@@ -136,7 +149,7 @@ const SettleGuaranteeModal: React.FC<Props> = ({ isOpen, onClose, guarantee }) =
                   className="h-10 text-right tabular-nums md:h-9" placeholder="0" />
               </Field>
               <Button type="button" variant="link" size="sm" className="justify-self-end text-xs" onClick={setReturnMax}>
-                {t('settleGuaranteeModal.max', { amount: formatRupiah(Math.max(0, outstanding - Number(forfeitAmount || 0))) })}
+                {t('settleGuaranteeModal.max', { amount: exactRupiah(Math.max(0, outstanding - Number(forfeitAmount || 0))) })}
               </Button>
               {Number(returnAmount) > 0 && (
                 <Field label={t('settleGuaranteeModal.returnAccount')} required>
@@ -160,7 +173,7 @@ const SettleGuaranteeModal: React.FC<Props> = ({ isOpen, onClose, guarantee }) =
                   className="h-10 text-right tabular-nums md:h-9" placeholder="0" />
               </Field>
               <Button type="button" variant="link" size="sm" className="justify-self-end text-xs" onClick={setForfeitRest}>
-                {t('settleGuaranteeModal.rest', { amount: formatRupiah(Math.max(0, outstanding - Number(returnAmount || 0))) })}
+                {t('settleGuaranteeModal.rest', { amount: exactRupiah(Math.max(0, outstanding - Number(returnAmount || 0))) })}
               </Button>
               {Number(forfeitAmount) > 0 && (
                 <Field label={t('settleGuaranteeModal.expenseAccount')}>
@@ -180,21 +193,34 @@ const SettleGuaranteeModal: React.FC<Props> = ({ isOpen, onClose, guarantee }) =
               )}
             </div>
 
+            {figures.roundable > 0 && (
+              // eslint-disable-next-line jsx-a11y/label-has-associated-control -- wraps a Checkbox (button role)
+              <label className="flex min-h-11 cursor-pointer items-start gap-3 sm:min-h-0">
+                <Checkbox className="mt-0.5" checked={roundRequested} onCheckedChange={(v) => setRoundRequested(v === true)} />
+                <span>
+                  <span className="text-sm font-medium text-foreground">
+                    {t('settleGuaranteeModal.round', { amount: exactRupiah(figures.roundable) })}
+                  </span>
+                  <span className="block text-xs text-muted-foreground">{t('settleGuaranteeModal.roundHint')}</span>
+                </span>
+              </label>
+            )}
+
             <Field label={t('settleGuaranteeModal.notes')}>
               <Input value={notes} onChange={(e) => setNotes(e.target.value)} />
             </Field>
 
             <dl className="grid gap-1 rounded-lg border border-border bg-muted/40 px-3 py-2 text-xs" aria-live="polite">
-              <div className="flex justify-between"><dt className="text-muted-foreground">{t('settleGuaranteeModal.total')}</dt><dd className="font-semibold tabular-nums">{formatRupiah(total)}</dd></div>
-              <div className="flex justify-between text-muted-foreground"><dt>{t('settleGuaranteeModal.after')}</dt><dd className="tabular-nums">{formatRupiah(Math.max(0, outstanding - total))}</dd></div>
+              <div className="flex justify-between"><dt className="text-muted-foreground">{t('settleGuaranteeModal.total')}</dt><dd className="font-semibold tabular-nums">{exactRupiah(figures.total)}</dd></div>
+              <div className="flex justify-between text-muted-foreground"><dt>{t('settleGuaranteeModal.after')}</dt><dd className="tabular-nums">{exactRupiah(figures.after)}</dd></div>
             </dl>
 
-            <FormError message={error} />
+            <FormError message={figures.problem ? t(`settleGuaranteeModal.errors.${figures.problem}`) : error} />
           </OverlayBody>
 
           <OverlayFooter>
             <Button type="button" variant="ghost" onClick={onClose} disabled={mutation.isPending}>{t('settleGuaranteeModal.cancel')}</Button>
-            <Button type="submit" disabled={!totalValid} loading={mutation.isPending}>
+            <Button type="submit" disabled={!canSubmit} loading={mutation.isPending}>
               {!mutation.isPending && <CheckCircle2 aria-hidden />}
               {mutation.isPending ? t('settleGuaranteeModal.processing') : t('settleGuaranteeModal.submit')}
             </Button>

@@ -5,11 +5,12 @@
 import type { ReactNode } from 'react';
 import { Undo2, XCircle } from 'lucide-react';
 import { Trans, useTranslation } from 'react-i18next';
-import { formatDate, formatRupiah, toNumber } from '@/lib/format';
+import { formatDate, toNumber } from '@/lib/format';
 import { Button } from '@/components/ui/button';
 import { Sheet, SheetBody, SheetContent, SheetDescription, SheetFooter, SheetHeader, SheetTitle } from '@/components/ui/sheet';
 import { StatusBadge } from '@/components/shared';
 import { DueDate, type GuaranteeDueState } from './ProjectGuaranteeDueDate';
+import { accountLabel, exactRupiah } from './project-guarantee-utils';
 
 type Money = string | number;
 
@@ -48,6 +49,15 @@ export interface ProjectGuaranteeRow {
   totalForfeited: number;
   outstanding: number;
   dueState?: GuaranteeDueState | null;
+  /** Registered without a journal: already in the General Ledger, counted from `openingAsOf`. */
+  isOpening?: boolean;
+  openingAsOf?: string | null;
+  /** Rows of an as-of list only: `status` stays the one of today, the figures are those of that day. */
+  statusAsOf?: string;
+  /** The account holding the remainder on that day. */
+  guaranteeAccount?: GuaranteeAccount | null;
+  /** false: the ledger did not carry the guarantee yet on that day. */
+  comparedToGl?: boolean;
 }
 
 interface ProjectGuaranteeDetailSheetProps {
@@ -85,7 +95,7 @@ function Figure({ label, value, emphasis }: { label: string; value: number; emph
     <div className="min-w-0 rounded-md border border-border px-3 py-2">
       <dt className="text-xs text-muted-foreground">{label}</dt>
       <dd className={emphasis ? 'num mt-0.5 font-semibold text-foreground' : 'num mt-0.5 text-foreground'}>
-        {formatRupiah(value)}
+        {exactRupiah(value)}
       </dd>
     </div>
   );
@@ -110,7 +120,7 @@ export function ProjectGuaranteeDetailSheet({
             <SheetHeader>
               <div className="flex flex-wrap items-center gap-2">
                 <SheetTitle className="num font-mono">{g.guaranteeNumber}</SheetTitle>
-                <StatusBadge status={g.status} docType="project_guarantee" />
+                <StatusBadge status={g.statusAsOf ?? g.status} docType="project_guarantee" />
               </div>
               <SheetDescription>{g.projectName}</SheetDescription>
             </SheetHeader>
@@ -126,9 +136,21 @@ export function ProjectGuaranteeDetailSheet({
                   <DueDate date={g.expectedReturnDate} dueState={g.dueState} />
                 </Detail>
                 <Detail label={t('projectGuaranteeDetailSheet.fields.account')}>
-                  {g.account ? `${g.account.accountNumber} · ${g.account.name}` : '—'}
+                  {g.isOpening && g.openingAsOf
+                    ? t('projectGuaranteeDetailSheet.openingSince', { date: formatDate(g.openingAsOf) })
+                    : accountLabel(g.account)}
                 </Detail>
                 <Detail label={t('projectGuaranteeDetailSheet.fields.reference')}>{g.referenceNo || '—'}</Detail>
+                {g.statusAsOf !== undefined && (
+                  <div className="col-span-2">
+                    <Detail label={t('projectGuaranteeDetailSheet.fields.heldBy')}>
+                      {accountLabel(g.guaranteeAccount)}
+                      {g.comparedToGl === false && (
+                        <span className="block text-xs text-muted-foreground">{t('projectGuaranteeDetailSheet.notInLedger')}</span>
+                      )}
+                    </Detail>
+                  </div>
+                )}
                 {g.notes && (
                   <div className="col-span-2">
                     <Detail label={t('projectGuaranteeDetailSheet.fields.notes')}>{g.notes}</Detail>
@@ -163,7 +185,7 @@ export function ProjectGuaranteeDetailSheet({
                                 <Trans
                                   t={t}
                                   i18nKey="projectGuaranteeDetailSheet.returned"
-                                  values={{ amount: formatRupiah(ret) }}
+                                  values={{ amount: exactRupiah(ret) }}
                                   components={{ b: <span className="num font-medium" /> }}
                                 />
                                 {s.returnAccount && <span className="text-muted-foreground"> → {s.returnAccount.name}</span>}
@@ -174,7 +196,7 @@ export function ProjectGuaranteeDetailSheet({
                                 <Trans
                                   t={t}
                                   i18nKey="projectGuaranteeDetailSheet.forfeited"
-                                  values={{ amount: formatRupiah(forfeit) }}
+                                  values={{ amount: exactRupiah(forfeit) }}
                                   components={{ b: <span className="num font-medium text-danger-text" /> }}
                                 />
                                 {s.forfeitAccount && <span className="text-muted-foreground"> → {s.forfeitAccount.name}</span>}

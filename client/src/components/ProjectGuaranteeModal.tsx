@@ -3,11 +3,13 @@ import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { Trans, useTranslation } from 'react-i18next';
 import api from '../lib/api';
 import { ShieldCheck } from 'lucide-react';
-import { formatRupiah } from '@/lib/format';
+import { cap } from '@/lib/permissions';
+import { formatDate, formatRupiah } from '@/lib/format';
 import { RupiahField } from './purchase-cash/RupiahField';
 import { ComboboxField } from './overlays/ComboboxField';
 import { usePartyPicker } from '@/hooks/usePartyPicker';
 import { Button } from '@/components/ui/button';
+import { Checkbox } from '@/components/ui/checkbox';
 import { Input } from '@/components/ui/input';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from '@/components/ui/dialog';
@@ -17,6 +19,7 @@ import { dialogShellClass, moneyInputClass } from './sales/dialog-classes-b';
 import { todayLocal } from '@/lib/date';
 import { useIdempotencyKey } from '@/hooks/useIdempotencyKey';
 import { useCashAccounts } from '@/hooks/useCashAccounts';
+import { useOpeningCutover } from '@/hooks/useOpeningCutover';
 
 /** Stored values (sent to the API as-is) and the key of their translated label. */
 const GUARANTEE_TYPES = [
@@ -44,6 +47,8 @@ const ProjectGuaranteeModal: React.FC<ProjectGuaranteeModalProps> = ({ isOpen, o
   const [accountId, setAccountId] = useState('');
   const [expectedReturnDate, setExpectedReturnDate] = useState('');
   const [notes, setNotes] = useState('');
+  // A guarantee from before the cut-over date, already in the General Ledger: no journal, no cash account.
+  const [registerOnly, setRegisterOnly] = useState(false);
   const [error, setError] = useState('');
 
   const queryClient = useQueryClient();
@@ -59,6 +64,7 @@ const ProjectGuaranteeModal: React.FC<ProjectGuaranteeModalProps> = ({ isOpen, o
       setAccountId('');
       setExpectedReturnDate('');
       setNotes('');
+      setRegisterOnly(false);
       setError('');
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -69,6 +75,8 @@ const ProjectGuaranteeModal: React.FC<ProjectGuaranteeModalProps> = ({ isOpen, o
 
   // Cash/bank = mapped to Kas & Bank by id (E2-R19), the list the server accepts.
   const { data: cashAccounts } = useCashAccounts(isOpen);
+
+  const cutover = useOpeningCutover(isOpen && registerOnly);
 
   const { key: idempotencyKey } = useIdempotencyKey(isOpen);
   const mutation = useMutation({
@@ -84,7 +92,18 @@ const ProjectGuaranteeModal: React.FC<ProjectGuaranteeModalProps> = ({ isOpen, o
   });
 
   const numAmount = Number(amount) || 0;
-  const canSubmit = partyId && projectName.trim() && numAmount > 0 && accountId && !mutation.isPending;
+  const dateError = registerOnly && cutover && date >= cutover
+    ? t('projectGuaranteeModal.registerOnly.dateError', { date: formatDate(cutover) })
+    : undefined;
+  const canSubmit = date && !dateError && partyId && projectName.trim() && numAmount > 0
+    && (registerOnly || accountId) && !mutation.isPending;
+
+  const toggleRegisterOnly = (on: boolean) => {
+    setRegisterOnly(on);
+    setError('');
+    // Today is never before the cut-over date, and the real deposit date is known only to the user.
+    setDate(on ? '' : today);
+  };
 
   const handleSubmit = () => {
     mutation.mutate({
@@ -94,7 +113,7 @@ const ProjectGuaranteeModal: React.FC<ProjectGuaranteeModalProps> = ({ isOpen, o
       projectName: projectName.trim(),
       referenceNo: referenceNo || null,
       amount: numAmount,
-      accountId,
+      ...(registerOnly ? { registerOnly: true } : { accountId }),
       expectedReturnDate: expectedReturnDate || null,
       notes: notes || null,
     });
@@ -117,8 +136,24 @@ const ProjectGuaranteeModal: React.FC<ProjectGuaranteeModalProps> = ({ isOpen, o
           </OverlayHeader>
 
           <OverlayBody className="gap-4">
+            {cap('journal.control') && (
+              // eslint-disable-next-line jsx-a11y/label-has-associated-control -- wraps a Checkbox (button role)
+              <label className="flex min-h-11 cursor-pointer items-start gap-3 sm:min-h-0">
+                <Checkbox className="mt-0.5" checked={registerOnly} onCheckedChange={(v) => toggleRegisterOnly(v === true)} />
+                <span>
+                  <span className="text-sm font-medium text-foreground">{t('projectGuaranteeModal.registerOnly.label')}</span>
+                  <span className="block text-xs text-muted-foreground">{t('projectGuaranteeModal.registerOnly.hint')}</span>
+                </span>
+              </label>
+            )}
+
             <div className="grid gap-4 sm:grid-cols-2">
-              <Field label={t('projectGuaranteeModal.date')}>
+              <Field
+                label={t('projectGuaranteeModal.date')}
+                required={registerOnly}
+                hint={registerOnly && cutover ? t('projectGuaranteeModal.registerOnly.dateHint', { date: formatDate(cutover) }) : undefined}
+                error={dateError}
+              >
                 <DateInput value={date} onChange={setDate} />
               </Field>
               <Field label={t('projectGuaranteeModal.type')}>
@@ -170,18 +205,20 @@ const ProjectGuaranteeModal: React.FC<ProjectGuaranteeModalProps> = ({ isOpen, o
                   />
                 )}
               </Field>
-              <Field label={t('projectGuaranteeModal.account')} required>
-                {(control) => (
-                  <Select value={accountId} onValueChange={setAccountId}>
-                    <SelectTrigger {...control}><SelectValue placeholder={t('projectGuaranteeModal.accountPlaceholder')} /></SelectTrigger>
-                    <SelectContent>
-                      {cashAccounts?.map((a: any) => (
-                        <SelectItem key={a.id} value={a.id}>{a.accountNumber} · {a.name}</SelectItem>
-                      ))}
-                    </SelectContent>
-                  </Select>
-                )}
-              </Field>
+              {!registerOnly && (
+                <Field label={t('projectGuaranteeModal.account')} required>
+                  {(control) => (
+                    <Select value={accountId} onValueChange={setAccountId}>
+                      <SelectTrigger {...control}><SelectValue placeholder={t('projectGuaranteeModal.accountPlaceholder')} /></SelectTrigger>
+                      <SelectContent>
+                        {cashAccounts?.map((a: any) => (
+                          <SelectItem key={a.id} value={a.id}>{a.accountNumber} · {a.name}</SelectItem>
+                        ))}
+                      </SelectContent>
+                    </Select>
+                  )}
+                </Field>
+              )}
             </div>
 
             <div className="grid gap-4 sm:grid-cols-2">
@@ -198,13 +235,15 @@ const ProjectGuaranteeModal: React.FC<ProjectGuaranteeModalProps> = ({ isOpen, o
                 <p className="text-xs font-medium text-foreground">
                   <Trans
                     t={t}
-                    i18nKey="projectGuaranteeModal.summary"
+                    i18nKey={registerOnly ? 'projectGuaranteeModal.registerOnly.summary' : 'projectGuaranteeModal.summary'}
                     values={{ amount: formatRupiah(numAmount) }}
                     components={{ b: <span className="text-base font-bold tabular-nums" /> }}
                   />
                 </p>
                 <p className="mt-0.5 text-xs text-muted-foreground">
-                  <Trans t={t} i18nKey="projectGuaranteeModal.journal" components={{ mono: <span className="font-mono" /> }} />
+                  {registerOnly
+                    ? t('projectGuaranteeModal.registerOnly.noJournal')
+                    : <Trans t={t} i18nKey="projectGuaranteeModal.journal" components={{ mono: <span className="font-mono" /> }} />}
                 </p>
               </div>
             )}
@@ -215,7 +254,9 @@ const ProjectGuaranteeModal: React.FC<ProjectGuaranteeModalProps> = ({ isOpen, o
           <OverlayFooter>
             <Button type="button" variant="ghost" onClick={onClose} disabled={mutation.isPending}>{t('projectGuaranteeModal.cancel')}</Button>
             <Button type="submit" disabled={!canSubmit} loading={mutation.isPending}>
-              {mutation.isPending ? t('projectGuaranteeModal.saving') : t('projectGuaranteeModal.submit')}
+              {mutation.isPending
+                ? t('projectGuaranteeModal.saving')
+                : registerOnly ? t('projectGuaranteeModal.registerOnly.submit') : t('projectGuaranteeModal.submit')}
             </Button>
           </OverlayFooter>
         </form>

@@ -1906,7 +1906,8 @@
       "returnDate": "Jatuh tempo kembali",
       "account": "Akun sumber dana",
       "reference": "No. referensi",
-      "notes": "Catatan"
+      "notes": "Catatan",
+      "heldBy": "Akun pemegang saldo"
     },
     "figures": {
       "deposited": "Jumlah disetor",
@@ -1920,7 +1921,9 @@
     "forfeited": "Hangus <b>{{amount}}</b>",
     "cancelSettlement": "Batalkan settlement {{date}}",
     "cancelDeposit": "Batalkan setoran",
-    "settle": "Settlement"
+    "settle": "Settlement",
+    "openingSince": "Tanpa jurnal, dihitung sejak {{date}}",
+    "notInLedger": "Belum dihitung di buku besar pada tanggal ini."
   },
   "projectGuaranteeModal": {
     "saveFailed": "Gagal menyimpan uang jaminan.",
@@ -1946,7 +1949,16 @@
     "journal": "Jurnal: <mono>DR Uang Jaminan Proyek (1.8) / CR Kas-Bank</mono>",
     "cancel": "Batal",
     "saving": "Menyimpan…",
-    "submit": "Setor Jaminan"
+    "submit": "Setor Jaminan",
+    "registerOnly": {
+      "label": "Sudah ada di buku besar",
+      "hint": "Untuk jaminan yang disetor sebelum tanggal cut-over dan nilainya sudah termasuk saldo awal.",
+      "dateHint": "Sebelum tanggal cut-over {{date}}.",
+      "dateError": "Tanggal setor harus sebelum tanggal cut-over {{date}}.",
+      "summary": "Daftarkan jaminan <b>{{amount}}</b>",
+      "noJournal": "Tanpa jurnal; kas tidak berubah. Ditolak bila saldo akun Uang Jaminan yang belum terdaftar kurang dari jumlah ini.",
+      "submit": "Daftarkan Jaminan"
+    }
   },
   "projectGuarantees": {
     "guaranteeType": {
@@ -2023,12 +2035,48 @@
     },
     "cancelDialog": {
       "title": "Batalkan Uang Jaminan",
-      "description": "Apakah Anda yakin ingin membatalkan setoran {{number}}? Saldo akun akan dikembalikan seperti sebelum setor."
+      "description": "Apakah Anda yakin ingin membatalkan setoran {{number}}? Saldo akun akan dikembalikan seperti sebelum setor.",
+      "openingDescription": "Batalkan pendaftaran {{number}}? Jaminan ini didaftarkan tanpa jurnal, jadi buku besar tidak berubah."
     },
     "confirmCancel": "Ya, Batalkan",
     "cancelSettlementDialog": {
       "title": "Batalkan Settlement",
       "description": "Batalkan settlement {{label}}? Jurnal settlement dibalik dan sisa jaminan kembali bertambah."
+    },
+    "asOf": {
+      "label": "Per tanggal",
+      "title": "Posisi per {{date}}",
+      "description": "Angka dan status dihitung menurut tanggal jurnal sampai akhir hari itu. Jaminan yang sudah dibatalkan tidak ikut. Settlement dan pembatalan hanya bisa dari tampilan sekarang.",
+      "clear": "Lihat posisi sekarang",
+      "accounts": "Sisa jaminan per akun",
+      "unknownAccount": "Akun jaminan tidak diketahui",
+      "notCompared_one": "{{count, number}} jaminan ({{amount}}) belum dihitung di buku besar pada tanggal ini.",
+      "notCompared_other": "{{count, number}} jaminan ({{amount}}) belum dihitung di buku besar pada tanggal ini."
+    },
+    "export": {
+      "button": "Ekspor Excel",
+      "number": "Nomor",
+      "date": "Tanggal setor",
+      "party": "Pemberi proyek",
+      "type": "Jenis",
+      "project": "Nama proyek",
+      "reference": "No. referensi",
+      "due": "Jatuh tempo kembali",
+      "amount": "Jumlah disetor",
+      "returned": "Dikembalikan",
+      "forfeited": "Hangus",
+      "outstanding": "Sisa",
+      "status": "Status",
+      "account": "Akun pemegang saldo",
+      "inLedger": "Dihitung di buku besar",
+      "yes": "Ya",
+      "no": "Belum",
+      "notes": "Catatan",
+      "fileName": "uang-jaminan-{{day}}",
+      "fileNameAsOf": "uang-jaminan-per-{{day}}",
+      "failed": "Gagal mengekspor uang jaminan. Coba lagi.",
+      "truncated_one": "Ekspor dibatasi {{count, number}} jaminan pertama. Persempit filter.",
+      "truncated_other": "Ekspor dibatasi {{count, number}} jaminan pertama. Persempit filter."
     }
   },
   "reconciliationErrors": {
@@ -2361,7 +2409,9 @@
     "saveFailed": "Gagal memproses settlement.",
     "errors": {
       "total": "Total dikembalikan + hangus harus > 0 dan ≤ sisa jaminan.",
-      "returnAccount": "Pilih akun kas/bank tujuan pengembalian."
+      "returnAccount": "Pilih akun kas/bank tujuan pengembalian.",
+      "date": "Tanggal settlement paling awal {{date}}.",
+      "decimals": "Jumlah paling banyak 2 angka desimal."
     },
     "title": "Settlement Uang Jaminan",
     "outstanding": "Sisa Jaminan",
@@ -2379,7 +2429,10 @@
     "after": "Sisa setelah ini:",
     "cancel": "Batal",
     "processing": "Memproses…",
-    "submit": "Proses"
+    "submit": "Proses",
+    "dateHint": "Paling awal {{date}}.",
+    "round": "Bulatkan sisa {{amount}}",
+    "roundHint": "Sisa dicatat ke akun Pembulatan di jurnal yang sama, dan jaminan menjadi Selesai."
   },
   "settlementCard": {
     "waiting": {
