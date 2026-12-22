@@ -9,13 +9,15 @@
 // A range end left out is unbounded; a start left out means "from the first row" (opening = 0).
 //
 // excludeSourceTypes drops the rows of journals with that source (journal_entries.source_type, via
-// reference_type 'JournalEntry'). A journal without a source and a ledger row not written by a
-// journal are never dropped.
+// reference_type 'JournalEntry'). FY_CLOSE means every close journal by the one rule of
+// services/ledger/closeJournals.ts (tagged FY_CLOSE or numbered CLOSE-...). Any other journal without
+// a source and a ledger row not written by a journal are never dropped.
 import { Prisma, type JournalSourceType, type RootType } from '@prisma/client';
 import { BusinessError } from '../../utils/errors';
 import { computeImpactDecimal } from '../../utils/accountBalance';
 import { businessDayOf, businessDayRange, startOfBusinessDay } from '../../utils/businessDate';
 import { ACCOUNT_NOT_FOUND } from './accountGuard';
+import { closeJournalSql } from './closeJournals';
 
 type Db = Pick<Prisma.TransactionClient, '$queryRaw' | 'account'>;
 type Decimal = Prisma.Decimal;
@@ -64,6 +66,7 @@ export interface TrialRow {
 export const REPORT_DAY_INVALID = 'REPORT_DAY_INVALID';
 export const REPORT_RANGE_INVALID = 'REPORT_RANGE_INVALID';
 export const LEDGER_CURSOR_INVALID = 'LEDGER_CURSOR_INVALID';
+export const LEDGER_PARTY_MIXED_ROOT_TYPES = 'LEDGER_PARTY_MIXED_ROOT_TYPES';
 
 /** Most lines ledgerLines returns per page; a larger limit is lowered to this. */
 export const LEDGER_PAGE_MAX = 5000;
@@ -108,10 +111,15 @@ export function scopeSql(f: LedgerFilter = {}, extra: readonly Prisma.Sql[] = []
     parts.push(f.partyIds.length > 0 ? Prisma.sql`ale.party_id IN (${Prisma.join([...f.partyIds])})` : Prisma.sql`false`);
   }
   if (f.excludeSourceTypes && f.excludeSourceTypes.length > 0) {
+    // FY_CLOSE uses the one close-journal rule (closeJournals.ts), so untagged CLOSE- journals go too.
+    const others = f.excludeSourceTypes.filter((t) => t !== 'FY_CLOSE');
+    const matches: Prisma.Sql[] = [];
+    if (others.length > 0) matches.push(Prisma.sql`je.source_type::text IN (${Prisma.join(others)})`);
+    if (others.length < f.excludeSourceTypes.length) matches.push(closeJournalSql);
     parts.push(Prisma.sql`NOT EXISTS (
       SELECT 1 FROM journal_entries je
       WHERE ale.reference_type = 'JournalEntry' AND je.id = ale.reference_id
-        AND je.source_type::text IN (${Prisma.join([...f.excludeSourceTypes])}))`);
+        AND (${Prisma.join(matches, ' OR ')}))`);
   }
   return Prisma.join([...parts, ...extra], ' AND ');
 }
@@ -204,9 +212,11 @@ export async function accountTrial(db: Db, range: DayRange, f?: LedgerFilter): P
 }
 
 /**
- * Balance per party of the given accounts at the end of `asOf`, each row signed by its account's
- * root type (receivable: debit - credit; payable: credit - debit). Rows without a party are under
- * the key null. Parties without a row are absent.
+ * Balance per party of the given accounts at the end of `asOf`, signed by their root type
+ * (receivable: debit - credit; payable or customer deposit: credit - debit). Rows without a party
+ * are under the key null. Parties without a row are absent. The accounts must share one root type:
+ * a receivable and a payable summed into one number is neither side nor the net, so call once per
+ * side (LEDGER_PARTY_MIXED_ROOT_TYPES otherwise).
  */
 export async function partyBalancesAsOf(
   db: Db,
@@ -214,8 +224,18 @@ export async function partyBalancesAsOf(
   accountIds: readonly string[],
   f: Omit<LedgerFilter, 'accountIds'> = {},
 ): Promise<Map<string | null, Decimal>> {
+  const lt = asOfLt(asOf);
+  if (accountIds.length > 1) {
+    const types = await db.account.findMany({ where: { id: { in: [...accountIds] } }, select: { rootType: true }, distinct: ['rootType'] });
+    if (types.length > 1) {
+      throw new BusinessError(
+        'Saldo per pihak hanya untuk akun dengan tipe akar yang sama; hitung piutang dan hutang terpisah.',
+        LEDGER_PARTY_MIXED_ROOT_TYPES,
+      );
+    }
+  }
   const rows = await db.$queryRaw<Array<{ partyId: string | null; rootType: RootType; debit: unknown; credit: unknown }>>(
-    partyBalancesSql(asOfLt(asOf), { ...f, accountIds }),
+    partyBalancesSql(lt, { ...f, accountIds }),
   );
   const out = new Map<string | null, Decimal>();
   for (const r of rows) {
@@ -310,6 +330,25 @@ export function ledgerLinesSql(
     LIMIT ${limit + 1}`;
 }
 
+/**
+ * Totals and the page's lines in ONE statement, so both read the same snapshot (under READ COMMITTED
+ * two statements may not, even in one transaction): every row carries the totals, and a page with no
+ * line is one row with the line columns NULL.
+ */
+export function ledgerPageSql(
+  accountId: string,
+  bounds: { gte?: Date; lt?: Date },
+  cursor: LinePosition | null,
+  limit: number,
+  f: Omit<LedgerFilter, 'accountIds'> = {},
+): Prisma.Sql {
+  return Prisma.sql`
+    SELECT t.*, l.*
+    FROM (${ledgerTotalsSql(accountId, bounds, cursor, f)}) t
+    LEFT JOIN (${ledgerLinesSql(accountId, bounds, cursor, limit, f)}) l ON true
+    ORDER BY l.date, l."createdAt", l.id`;
+}
+
 export interface LedgerLine {
   id: string;
   date: Date;
@@ -352,6 +391,20 @@ interface RawLine extends Omit<LedgerLine, 'debit' | 'credit' | 'balance' | 'day
   credit: unknown;
 }
 
+type TotalColumn = 'openingDebit' | 'openingCredit' | 'earlierDebit' | 'earlierCredit' | 'rangeDebit' | 'rangeCredit';
+/** A ledgerPageSql row: the totals, and the line columns (NULL on the row of an empty page). */
+type PageRow = Partial<RawLine> & Partial<Record<TotalColumn, unknown>>;
+
+/** The line columns only, so the totals do not ride along on every line. */
+function lineOf(r: PageRow): RawLine {
+  const { id, date, createdAt, debit, credit, description, referenceType, referenceId, partyId, partyName, entryNumber, sourceType } = r;
+  return {
+    id: id!, date: date!, createdAt: createdAt!, debit, credit, description: description ?? null,
+    referenceType: referenceType!, referenceId: referenceId!, partyId: partyId ?? null,
+    partyName: partyName ?? null, entryNumber: entryNumber ?? null, sourceType: sourceType ?? null,
+  };
+}
+
 /**
  * One page of an account's ledger inside the range, ordered (date, created_at, id), each line with
  * its running balance from the range opening. Pages never repeat or skip a line: the cursor is the
@@ -370,10 +423,9 @@ export async function ledgerLines(
   const account = await db.account.findUnique({ where: { id: accountId }, select: { rootType: true } });
   if (!account) throw new BusinessError('Akun tidak ditemukan.', ACCOUNT_NOT_FOUND);
 
-  const [[totals], raw] = await Promise.all([
-    db.$queryRaw<Array<Record<string, unknown>>>(ledgerTotalsSql(accountId, bounds, cursor, f)),
-    db.$queryRaw<RawLine[]>(ledgerLinesSql(accountId, bounds, cursor, limit, f)),
-  ]);
+  const rows = await db.$queryRaw<PageRow[]>(ledgerPageSql(accountId, bounds, cursor, limit, f));
+  const totals = rows[0];
+  const raw = rows.filter((r) => r.id != null).map(lineOf);
   const impact = (debit: unknown, credit: unknown) => computeImpactDecimal(account.rootType, dec(debit), dec(credit));
   const opening = impact(totals?.openingDebit, totals?.openingCredit);
   const pageOpening = opening.add(impact(totals?.earlierDebit, totals?.earlierCredit));

@@ -2,9 +2,9 @@ import { describe, it, expect } from 'vitest';
 import { Prisma } from '@prisma/client';
 import { makeAutoTx } from '../../../__tests__/helpers/autoTx';
 import {
-  LEDGER_CURSOR_INVALID, LEDGER_PAGE_MAX, REPORT_DAY_INVALID, REPORT_RANGE_INVALID,
+  LEDGER_CURSOR_INVALID, LEDGER_PAGE_MAX, LEDGER_PARTY_MIXED_ROOT_TYPES, REPORT_DAY_INVALID, REPORT_RANGE_INVALID,
   accountBalancesAsOf, accountTrial, decodeLedgerCursor, encodeLedgerCursor, ledgerLines,
-  ledgerLinesSql, ledgerTotalsSql, movementsSql, partyBalancesAsOf, rangeBounds, scopeSql, trialSql,
+  ledgerLinesSql, ledgerPageSql, ledgerTotalsSql, movementsSql, partyBalancesAsOf, rangeBounds, scopeSql, trialSql,
 } from '../ledgerQueries';
 
 const flat = (sql: Prisma.Sql) => sql.sql.replace(/\s+/g, ' ');
@@ -48,13 +48,22 @@ describe('scopeSql', () => {
   });
 
   it('drops journals of the excluded sources, never rows without a journal or without a source', () => {
-    const sql = scopeSql({ excludeSourceTypes: ['OPENING', 'FY_CLOSE'] });
+    const sql = scopeSql({ excludeSourceTypes: ['OPENING', 'DEPRECIATION'] });
     const text = flat(sql);
     expect(text).toContain('NOT EXISTS ( SELECT 1 FROM journal_entries je');
     expect(text).toContain("ale.reference_type = 'JournalEntry' AND je.id = ale.reference_id");
-    expect(text).toContain('je.source_type::text IN (?,?)');
-    expect(sql.values).toEqual(['OPENING', 'FY_CLOSE']);
+    expect(text).toContain('AND (je.source_type::text IN (?,?)))');
+    expect(sql.values).toEqual(['OPENING', 'DEPRECIATION']);
     expect(flat(scopeSql({ excludeSourceTypes: [] }))).toBe('ale.is_cancelled = false');
+  });
+
+  it('FY_CLOSE drops every close journal by the closeJournals rule, untagged CLOSE- numbers too', () => {
+    const mixed = scopeSql({ excludeSourceTypes: ['OPENING', 'FY_CLOSE'] });
+    expect(flat(mixed)).toContain("AND (je.source_type::text IN (?) OR (je.source_type = 'FY_CLOSE' OR je.entry_number LIKE 'CLOSE-%')))");
+    expect(mixed.values).toEqual(['OPENING']);
+    const only = scopeSql({ excludeSourceTypes: ['FY_CLOSE'] });
+    expect(flat(only)).toContain("AND ((je.source_type = 'FY_CLOSE' OR je.entry_number LIKE 'CLOSE-%')))");
+    expect(only.values).toEqual([]);
   });
 });
 
@@ -106,6 +115,13 @@ describe('ledger cursor', () => {
     expect(flat(ledgerTotalsSql('acc', {}, p))).toContain('(ale.date, ale.created_at, ale.id) <= (?, ?, ?)');
     expect(flat(ledgerTotalsSql('acc', {}, null))).not.toContain('<= (');
   });
+
+  it('reads the totals and the page lines in one statement, ordered by the line position', () => {
+    const text = flat(ledgerPageSql('acc', {}, null, 10));
+    expect(text).toMatch(/^ SELECT t\.\*, l\.\* FROM \( SELECT COALESCE/);
+    expect(text).toContain(') t LEFT JOIN ( SELECT ale.id');
+    expect(text).toMatch(/\) l ON true ORDER BY l\.date, l\."createdAt", l\.id$/);
+  });
 });
 
 describe('results are Decimal and signed by root type', () => {
@@ -145,6 +161,17 @@ describe('results are Decimal and signed by root type', () => {
     expect(m.get('p1')?.toString()).toBe('65');
     expect(m.get(null)?.toString()).toBe('-7');
   });
+
+  it('partyBalancesAsOf refuses accounts of more than one root type (AR 1,000 + AP 400 is not 1,400)', async () => {
+    const { tx, fn } = makeAutoTx({
+      'account.findMany': () => [{ rootType: 'ASSET' }, { rootType: 'LIABILITY' }],
+      $queryRaw: () => [{ partyId: 'x', rootType: 'ASSET', debit: '1000', credit: '0' }, { partyId: 'x', rootType: 'LIABILITY', debit: '0', credit: '400' }],
+    });
+    await expect(partyBalancesAsOf(tx, '2402-03-31', ['ar', 'ap'])).rejects.toMatchObject({ code: LEDGER_PARTY_MIXED_ROOT_TYPES });
+    expect(fn('$queryRaw')).not.toHaveBeenCalled();
+    const same = makeAutoTx({ 'account.findMany': () => [{ rootType: 'ASSET' }], $queryRaw: () => [{ partyId: 'x', rootType: 'ASSET', debit: '1000', credit: '0' }] });
+    expect((await partyBalancesAsOf(same.tx, '2402-03-31', ['ar', 'ar2'])).get('x')?.toString()).toBe('1000');
+  });
 });
 
 describe('ledgerLines', () => {
@@ -153,30 +180,31 @@ describe('ledgerLines', () => {
     description: null, referenceType: 'JournalEntry', referenceId: 'je', partyId: null, partyName: null, entryNumber: 'JV-1', sourceType: 'MANUAL',
   });
 
+  const totals = { openingDebit: '500', openingCredit: '0', earlierDebit: '0', earlierCredit: '0', rangeDebit: '100', rangeCredit: '90' };
+
   it('runs the balance from the page opening and hands out a cursor only when truncated', async () => {
-    let call = 0;
-    const { tx } = makeAutoTx({
+    const { tx, fn } = makeAutoTx({
       'account.findUnique': () => ({ rootType: 'ASSET' }),
-      $queryRaw: () => (call++ === 0
-        ? [{ openingDebit: '500', openingCredit: '0', earlierDebit: '0', earlierCredit: '0', rangeDebit: '100', rangeCredit: '90' }]
-        : [line('a', '100', '0'), line('b', '0', '90'), line('c', '0', '0')]),
+      $queryRaw: () => [line('a', '100', '0'), line('b', '0', '90'), line('c', '0', '0')].map((l) => ({ ...totals, ...l })),
     });
     const page = await ledgerLines(tx, 'cash', { start: '2402-03-01', end: '2402-03-31' }, { limit: 2 });
+    // Totals and lines come from one statement (one snapshot): closing always meets the running balance.
+    expect(fn('$queryRaw')).toHaveBeenCalledTimes(1);
     expect(page.opening.toString()).toBe('500');
     expect(page.lines.map((l) => [l.id, l.balance.toString(), l.day])).toEqual([['a', '600', '2402-03-05'], ['b', '510', '2402-03-05']]);
+    expect(Object.keys(page.lines[0]!)).not.toContain('openingDebit');
     expect(page.closing.toString()).toBe('510');
     expect(page.truncated).toBe(true);
     expect(decodeLedgerCursor(page.nextCursor!).id).toBe('b');
   });
 
   it('clamps the limit and refuses an unknown account', async () => {
-    let call = 0;
-    const { tx, fn } = makeAutoTx({ 'account.findUnique': () => ({ rootType: 'ASSET' }), $queryRaw: () => (call++ === 0 ? [{}] : []) });
+    // An empty page is one row of totals with the line columns NULL.
+    const { tx, fn } = makeAutoTx({ 'account.findUnique': () => ({ rootType: 'ASSET' }), $queryRaw: () => [{ ...totals, id: null }] });
     const page = await ledgerLines(tx, 'cash', {}, { limit: 1_000_000 });
-    expect(page.truncated).toBe(false);
-    expect(page.nextCursor).toBeNull();
-    const linesSql = fn('$queryRaw').mock.calls[1]![0] as Prisma.Sql;
-    expect(linesSql.values.at(-1)).toBe(LEDGER_PAGE_MAX + 1);
+    expect([page.lines, page.truncated, page.nextCursor, page.closing.toString()]).toEqual([[], false, null, '510']);
+    const pageSql = fn('$queryRaw').mock.calls[0]![0] as Prisma.Sql;
+    expect(pageSql.values.at(-1)).toBe(LEDGER_PAGE_MAX + 1);
     const missing = makeAutoTx();
     await expect(ledgerLines(missing.tx, 'nope', {}, { limit: 10 })).rejects.toMatchObject({ code: 'ACCOUNT_NOT_FOUND' });
   });

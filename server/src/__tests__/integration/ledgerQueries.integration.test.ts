@@ -5,8 +5,10 @@
  * compared absolutely for those accounts and parties, and against a manual sum of their ledger rows:
  * - opening / movement / closing per account (Kas opening 500, March DR 100 + 7 CR 90 -> 517);
  * - a voided journal is ignored; excludeSourceTypes ['OPENING'] drops the opening journal;
+ *   ['FY_CLOSE'] drops close journals by the closeJournals rule, an untagged CLOSE- journal too;
  * - the WIB day boundary: a row at 23:30 WIB on 31 March counts on 31 March, 00:00 WIB 1 April not;
- * - per party balances of an account, rows without a party under null, signed by root type;
+ * - per party balances of an account, rows without a party under null, signed by root type, one
+ *   side per call (receivable and payable together are refused);
  * - ledgerLines pages 2,500 rows of 5,000 (volume) without a duplicate or a gap, running balance
  *   ending on the closing balance.
  * Every test ends with assertReportsAgree.
@@ -135,6 +137,16 @@ d('ledgerQueries (year 2402)', () => {
       expect(s((await accountBalancesAsOf(tx, `${Y}-12-31`, { accountIds: [cash.id], excludeSourceTypes: ['OPENING', 'FY_CLOSE'] })).get(cash.id)?.balance))
         .toBe(s(dec(20 * JT)));
 
+      // A close journal the source backfill left untagged (CLOSE-<year>, source NULL) is dropped by
+      // FY_CLOSE like a tagged one (closeJournals.ts); dropping OPENING alone keeps it.
+      const close = await postReportJournal(tx, w, { at: `${Y}-12-31`, lines: [{ accountId: cash.id, debit: 11 * JT }, { accountId: capital.id, credit: 11 * JT }] });
+      await tx.journalEntry.update({ where: { id: close.journal.id }, data: { entryNumber: `CLOSE-${Y}-IT${Date.now()}`, sourceType: null } });
+      const kasYearEnd = async (excludeSourceTypes: Array<'OPENING' | 'FY_CLOSE'>) =>
+        s((await accountBalancesAsOf(tx, `${Y}-12-31`, { accountIds: [cash.id], excludeSourceTypes })).get(cash.id)?.balance);
+      expect(await kasYearEnd(['OPENING'])).toBe(s(dec(31 * JT)));
+      expect(await kasYearEnd(['FY_CLOSE'])).toBe(s(dec(520 * JT)));
+      expect(await kasYearEnd(['OPENING', 'FY_CLOSE'])).toBe(s(dec(20 * JT)));
+
       // An empty filter list matches nothing.
       expect((await accountBalancesAsOf(tx, `${Y}-12-31`, { accountIds: [] })).size).toBe(0);
 
@@ -161,17 +173,22 @@ d('ledgerQueries (year 2402)', () => {
       await postReportJournal(tx, w, { at: `${Y}-02-07`, lines: [{ accountId: expense.id, debit: 250 }, { accountId: payable.id, credit: 250, partyId: sp }] });
       await postReportJournal(tx, w, { at: `${Y}-03-01`, lines: [{ accountId: receivable.id, debit: 70, partyId: c }, { accountId: revenue.id, credit: 70 }] });
 
-      const feb = await partyBalancesAsOf(tx, `${Y}-02-28`, [receivable.id, payable.id]);
+      const feb = await partyBalancesAsOf(tx, `${Y}-02-28`, [receivable.id]);
+      const febAp = await partyBalancesAsOf(tx, `${Y}-02-28`, [payable.id]);
       expect(s(feb.get(c))).toBe('700.00');
-      expect(s(feb.get(sp))).toBe('250.00');
       expect(s(feb.get(null))).toBe('50.00');
+      expect(feb.has(sp)).toBe(false);
+      expect([...febAp.entries()].map(([k, v]) => [k, s(v)])).toEqual([[sp, '250.00']]);
+      // One side per call: a receivable and a payable in one sum is neither side nor the net.
+      await expect(partyBalancesAsOf(tx, `${Y}-02-28`, [receivable.id, payable.id]))
+        .rejects.toMatchObject({ code: 'LEDGER_PARTY_MIXED_ROOT_TYPES' });
       const rows = await tx.accountingLedgerEntry.findMany({
         where: { accountId: receivable.id, partyId: c, isCancelled: false, date: { lt: wib(`${Y}-03-01T00:00:00.000`) } },
       });
       expect(s(feb.get(c))).toBe(s(rows.reduce((acc, r) => acc.add(r.debit).sub(r.credit), dec(0))));
 
       expect(s((await partyBalancesAsOf(tx, `${Y}-03-01`, [receivable.id])).get(c))).toBe('770.00');
-      const onlyCustomer = await partyBalancesAsOf(tx, `${Y}-03-31`, [receivable.id, payable.id], { partyIds: [c] });
+      const onlyCustomer = await partyBalancesAsOf(tx, `${Y}-03-31`, [receivable.id], { partyIds: [c] });
       expect([...onlyCustomer.keys()]).toEqual([c]);
       expect((await partyBalancesAsOf(tx, `${Y}-03-31`, [])).size).toBe(0);
     });
