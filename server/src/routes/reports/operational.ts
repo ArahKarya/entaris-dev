@@ -26,7 +26,8 @@ router.get('/hpp', async (req, res) => {
   const period = { start: parsed.startDay, end: parsed.endDay };
 
   try {
-    // Get sales with COGS: each sale item with its inventory item cost
+    // Sales per item; COGS here is qty x the item's average cost when the report runs, not the
+    // value the sale posted (E3-R14 moves this report to posted values separately).
     const salesItems = await prisma.$queryRaw<Array<{
       item_id: string;
       item_code: string;
@@ -87,7 +88,8 @@ router.get('/hpp', async (req, res) => {
 });
 
 // GET /api/reports/profitability-per-sku: revenue vs material WAC (at query time) vs loaded HPP per SKU.
-// loaded_cogs = qty x COALESCE(si.unit_cost_loaded, batch.unit_cost, average_cost), so it works without a batch pick.
+// loaded_cogs = qty x COALESCE(si.unit_cost_loaded, average_cost): the cost the invoice line stored,
+// else today's average. linesWithBatch / coveragePct count lines that stored a cost (no batch pick).
 router.get('/profitability-per-sku', async (req, res) => {
   const parsed = reportRange(req.query, defaultWindow('year'));
   if (!parsed.ok) return res.status(400).json({ error: parsed.error });

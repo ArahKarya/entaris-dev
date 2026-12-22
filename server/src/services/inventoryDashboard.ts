@@ -2,6 +2,20 @@
  * Stock & production dashboard. Stock value = physical qty × WAC (same as /dashboard/metrics and
  * /items/summary), not the GL balance.
  */
+import type { Prisma } from '@prisma/client';
+
+/**
+ * Items the warehouse dashboard counts (E3-R14): active items, and inactive items that still hold
+ * stock, so deactivating an item never hides stock (and its value) from the totals.
+ */
+export const DASHBOARD_ITEM_WHERE: Prisma.InventoryItemWhereInput = {
+  OR: [{ isActive: true }, { currentStock: { not: 0 } }],
+};
+
+/** A warehouse stock row the dashboard counts: of an active item, or still holding stock. */
+export const DASHBOARD_STOCK_WHERE: Prisma.InventoryStockWhereInput = {
+  OR: [{ item: { isActive: true } }, { currentStock: { not: 0 } }],
+};
 
 export const STOCK_VALUE_GROUPS = ['category', 'warehouse'] as const;
 export type StockValueGroupBy = (typeof STOCK_VALUE_GROUPS)[number];

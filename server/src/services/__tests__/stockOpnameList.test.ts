@@ -8,6 +8,7 @@ import {
   STOCK_OPNAME_SORT_FIELDS,
   stockOpnameOrderBy,
   summarizeOpnameLines,
+  EMPTY_OPNAME_VARIANCE,
 } from '../stockOpnameList';
 import { parseSort } from '../../utils/listQuery';
 
@@ -81,9 +82,28 @@ describe('summarizeOpnameLines', () => {
       { stockOpnameId: 'a', difference: '5.5', totalValue: '20267.61' },
       { stockOpnameId: 'b', difference: 0, totalValue: 0 },
     ]);
-    expect(m.get('a')).toEqual({ totalVariance: 69389.8 + 20267.61, itemsWithDiff: 2 });
-    expect(m.get('b')).toEqual({ totalVariance: 0, itemsWithDiff: 0 });
+    expect(m.get('a')).toMatchObject({ totalVariance: 89657.41, itemsWithDiff: 2 });
+    expect(m.get('b')).toEqual(EMPTY_OPNAME_VARIANCE);
     expect(m.has('c')).toBe(false);
+  });
+
+  it('splits surplus 1 jt and deficit 3 jt: net −2 jt, the gross legacy total stays 4 jt (E3-R14)', () => {
+    const m = summarizeOpnameLines([
+      { stockOpnameId: 'a', difference: '100', totalValue: '1000000' },
+      { stockOpnameId: 'a', difference: '-250', totalValue: '3000000' },
+    ]);
+    expect(m.get('a')).toEqual({
+      totalVariance: 4_000_000, itemsWithDiff: 2, surplusValue: 1_000_000, deficitValue: 3_000_000, revaluationValue: 0, netValue: -2_000_000,
+    });
+  });
+
+  it('adds the signed revaluation of the count to the net of the rounded parts, also for a count with no line', () => {
+    const m = summarizeOpnameLines(
+      [{ stockOpnameId: 'a', difference: '-1', totalValue: '0.105' }],
+      new Map<string, Prisma.Decimal | string>([['a', new Prisma.Decimal('250000.10')], ['b', '-75000']]),
+    );
+    expect(m.get('a')).toMatchObject({ deficitValue: 0.11, revaluationValue: 250000.1, netValue: 249999.99 });
+    expect(m.get('b')).toEqual({ ...EMPTY_OPNAME_VARIANCE, revaluationValue: -75000, netValue: -75000 });
   });
 });
 

@@ -23,6 +23,8 @@ export const STOCK_MOVEMENT_STATUS_FILTERS = ['active', 'cancelled'] as const;
 export const INBOUND_TYPES: readonly StockMovementType[] = ['In', 'AdjustmentIn', 'TransferIn'];
 /** Value-only movement (quantity 0): neither inbound nor outbound. */
 export const VALUE_ONLY_TYPES: readonly StockMovementType[] = ['Revaluation'];
+/** Moves between warehouses: no stock or value enters or leaves the company (E3-R14). */
+export const TRANSFER_TYPES: readonly StockMovementType[] = ['TransferIn', 'TransferOut'];
 
 export type StockMovementWhereResult =
   | { ok: true; where: Prisma.StockMovementWhereInput }
@@ -90,63 +92,82 @@ export interface StockMovementSummary {
   /** Every movement matching the filters, cancelled ones included. */
   count: number;
   cancelledCount: number;
-  /** Non-cancelled inbound (In, AdjustmentIn, TransferIn). */
+  /** Non-cancelled inbound (In, AdjustmentIn); transfers are not in it (E3-R14). */
   inCount: number;
   inQty: number;
   inValue: number;
-  /** Non-cancelled outbound (Out, AdjustmentOut, TransferOut). */
+  /** Non-cancelled outbound (Out, AdjustmentOut); transfers are not in it (E3-R14). */
   outCount: number;
   outQty: number;
   outValue: number;
+  /** Non-cancelled TransferIn / TransferOut rows, outside the in/out totals. */
+  transferInCount: number;
+  transferInQty: number;
+  transferInValue: number;
+  transferOutCount: number;
+  transferOutQty: number;
+  transferOutValue: number;
   /** Non-cancelled Revaluation rows: value only, no quantity; the signed net of their value_delta. */
   revaluationCount: number;
   revaluationValue: number;
 }
 
-const dec = (v: Prisma.Decimal | null | undefined) => new Prisma.Decimal(v ?? 0);
+const dec = (v: Prisma.Decimal | number | null | undefined) => new Prisma.Decimal(v ?? 0);
+
+interface Bucket { count: number; qty: Prisma.Decimal; value: Prisma.Decimal }
+
+const emptyBucket = (): Bucket => ({ count: 0, qty: dec(0), value: dec(0) });
+const addTo = (b: Bucket, g: StockMovementTypeGroup): Bucket => ({
+  count: b.count + g._count._all,
+  qty: b.qty.plus(dec(g._sum.quantity)),
+  value: b.value.plus(dec(g._sum.totalValue)),
+});
+
+/** Bucket of a non-cancelled, non-Revaluation group. */
+function bucketOf(type: StockMovementType): 'in' | 'out' | 'transferIn' | 'transferOut' {
+  if (TRANSFER_TYPES.includes(type)) return type === 'TransferIn' ? 'transferIn' : 'transferOut';
+  return INBOUND_TYPES.includes(type) ? 'in' : 'out';
+}
 
 export function summarizeStockMovements(groups: readonly StockMovementTypeGroup[]): StockMovementSummary {
   let count = 0;
   let cancelledCount = 0;
-  let inCount = 0;
-  let outCount = 0;
-  let inQty = new Prisma.Decimal(0);
-  let outQty = new Prisma.Decimal(0);
-  let inValue = new Prisma.Decimal(0);
-  let outValue = new Prisma.Decimal(0);
   let revaluationCount = 0;
-  let revaluationValue = new Prisma.Decimal(0);
+  let revaluationValue = dec(0);
+  const buckets = { in: emptyBucket(), out: emptyBucket(), transferIn: emptyBucket(), transferOut: emptyBucket() };
 
   for (const g of groups) {
     const c = g._count._all;
     count += c;
     if (g.isCancelled) {
       cancelledCount += c;
-      continue;
-    }
-    if (VALUE_ONLY_TYPES.includes(g.movementType)) {
+    } else if (VALUE_ONLY_TYPES.includes(g.movementType)) {
       revaluationCount += c;
       revaluationValue = revaluationValue.plus(dec(g._sum.valueDelta));
-    } else if (INBOUND_TYPES.includes(g.movementType)) {
-      inCount += c;
-      inQty = inQty.plus(dec(g._sum.quantity));
-      inValue = inValue.plus(dec(g._sum.totalValue));
     } else {
-      outCount += c;
-      outQty = outQty.plus(dec(g._sum.quantity));
-      outValue = outValue.plus(dec(g._sum.totalValue));
+      const key = bucketOf(g.movementType);
+      buckets[key] = addTo(buckets[key], g);
     }
   }
 
+  const qty = (b: Bucket) => b.qty.toDecimalPlaces(3).toNumber();
+  const value = (b: Bucket) => b.value.toDecimalPlaces(2).toNumber();
+  const { in: inB, out: outB, transferIn, transferOut } = buckets;
   return {
     count,
     cancelledCount,
-    inCount,
-    inQty: inQty.toDecimalPlaces(3).toNumber(),
-    inValue: inValue.toDecimalPlaces(2).toNumber(),
-    outCount,
-    outQty: outQty.toDecimalPlaces(3).toNumber(),
-    outValue: outValue.toDecimalPlaces(2).toNumber(),
+    inCount: inB.count,
+    inQty: qty(inB),
+    inValue: value(inB),
+    outCount: outB.count,
+    outQty: qty(outB),
+    outValue: value(outB),
+    transferInCount: transferIn.count,
+    transferInQty: qty(transferIn),
+    transferInValue: value(transferIn),
+    transferOutCount: transferOut.count,
+    transferOutQty: qty(transferOut),
+    transferOutValue: value(transferOut),
     revaluationCount,
     revaluationValue: revaluationValue.toDecimalPlaces(2).toNumber(),
   };

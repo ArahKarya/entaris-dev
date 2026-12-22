@@ -59,7 +59,8 @@ router.get('/', async (req, res) => {
 });
 
 // GET /api/inventory/movements/summary — KPI totals (counts, qty & value in /
-// out, cancelled) for the same filters as the list. Declared before /:id.
+// out, cancelled) for the same filters as the list. Transfers between warehouses are reported
+// apart and are not in the in/out totals (E3-R14). Declared before /:id.
 router.get('/summary', async (req, res) => {
   try {
     const filter = buildStockMovementWhere(req.query as Record<string, unknown>);
