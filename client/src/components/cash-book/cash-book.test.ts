@@ -1,5 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import {
+  awaitsLedgerAck,
   counterAccountOptions,
   errorLines,
   liveBalance,
@@ -19,7 +20,7 @@ import { hasBlockingProblems, isBlankAmount, parseCashBookText, toCreateRows, to
 const row = (over: Partial<DraftRow> = {}): DraftRow => ({
   id: 'r1', idx: 1, rowDate: '2026-10-05', description: 'Beli ATK', amount: 100, direction: 'keluar', txnType: 'pengeluaran',
   accountId: 'a-atk', accountCode: '6.1', accountLabel: '6.1 ATK', confidence: 0.5, needsReview: true, reason: null, isDuplicate: false,
-  skip: false, userEdited: false, journalEntryId: null, journalNumber: null, postedAt: null, error: null, ...over,
+  duplicateRef: null, duplicateAckAt: null, duplicateAckByName: null, skip: false, userEdited: false, journalEntryId: null, journalNumber: null, postedAt: null, error: null, ...over,
 });
 const label = (id: string) => (id === 'a-bbm' ? '6.2 BBM' : null);
 
@@ -28,6 +29,16 @@ describe('type/direction rules (preview)', () => {
     expect(typesFor('keluar')).toEqual(['pengeluaran', 'uang_muka', 'lainnya']);
     expect(typesFor('masuk')).toEqual(['pemasukan', 'terima_kasbon', 'lainnya']);
     expect(typeFitsDirection('pemasukan', 'keluar')).toBe(false);
+  });
+});
+
+describe('awaitsLedgerAck (E7-R8)', () => {
+  it('is true only for an unconfirmed ledger match that will be posted', () => {
+    expect(awaitsLedgerAck(row({ duplicateRef: 'JV-PAY-1' }))).toBe(true);
+    expect(awaitsLedgerAck(row())).toBe(false);
+    expect(awaitsLedgerAck(row({ duplicateRef: 'JV-PAY-1', duplicateAckAt: '2026-10-10T01:00:00Z' }))).toBe(false);
+    expect(awaitsLedgerAck(row({ duplicateRef: 'JV-PAY-1', skip: true }))).toBe(false);
+    expect(awaitsLedgerAck(row({ duplicateRef: 'JV-PAY-1', journalEntryId: 'je1' }))).toBe(false);
   });
 });
 

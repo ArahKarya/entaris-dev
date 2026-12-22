@@ -548,6 +548,14 @@ export const FINANCE_MESSAGES: MessageDictionary = {
   "Akun Buku Kas": "Cash book account",
   " Buku Kas tidak boleh memakai akun kontrol; gunakan modul Pembayaran, Uang Muka, atau Persediaan.": " The cash book cannot use control accounts; use the Payments, Deposits or Inventory module.",
   " Buku Kas tidak boleh memakai akun kontrol; akun pajak butuh hak Jurnal ke akun kontrol (journal.control).": " The cash book cannot use control accounts; tax accounts require the Journal to control accounts right (journal.control).",
+  // cash book (E7-R7/R8): ledger duplicates (services/cashBookLedgerMatch.ts); {0} = JV / Payment numbers.
+  "mungkin sudah tercatat di buku besar ({0}); konfirmasi dulu bila ini transaksi lain.": "may already be in the general ledger ({0}); confirm it first if this is another transaction.",
+  "Baris draft buku kas tidak ditemukan.": "Cash book draft line not found.",
+  "Baris {0}: sudah diposting dan tidak bisa diubah.": "Line {0}: already posted and cannot be changed.",
+  "Baris {0} tidak cocok dengan entri buku besar mana pun; tidak ada yang perlu dikonfirmasi.": "Line {0} does not match any general ledger entry; there is nothing to confirm.",
+  "Gagal mengonfirmasi baris draft.": "Failed to confirm the draft line.",
+  "Baris {0}: kecocokan buku besar berubah menjadi {1}; periksa lagi sebelum mengonfirmasi.": "Line {0}: the general ledger match changed to {1}; review it again before confirming.",
+  "Nomor buku besar yang dikonfirmasi wajib diisi.": "The general ledger number being confirmed is required.",
   // journal lines (E2-R3, utils/journalLineRules.ts); {0} = "debit" / "kredit".
   "Baris {0}: {1}": "Line {0}: {1}",
   "kredit": "credit",

@@ -205,7 +205,9 @@
       "partiallyPosted_one": "{{count, number}} jurnal dibuat; {{failed}} baris belum diposting.",
       "partiallyPosted_other": "{{count, number}} jurnal dibuat; {{failed}} baris belum diposting.",
       "bulkApplied_one": "Akun diterapkan ke {{count}} baris. Simpan perubahan untuk menyimpan.",
-      "bulkApplied_other": "Akun diterapkan ke {{count}} baris. Simpan perubahan untuk menyimpan."
+      "bulkApplied_other": "Akun diterapkan ke {{count}} baris. Simpan perubahan untuk menyimpan.",
+      "ackDone": "Baris {{n}} dikonfirmasi bukan duplikat.",
+      "ackFailed": "Gagal mengonfirmasi baris."
     },
     "rowProblem": "Baris {{n}}: {{error}}",
     "loading": "Memuat draf buku kas…",
@@ -220,7 +222,9 @@
       "review_one": "{{count, number}} baris masih ditandai Ragu / perlu ditinjau.",
       "review_other": "{{count, number}} baris masih ditandai Ragu / perlu ditinjau.",
       "duplicate_one": "{{count, number}} baris ditandai kemungkinan duplikat.",
-      "duplicate_other": "{{count, number}} baris ditandai kemungkinan duplikat."
+      "duplicate_other": "{{count, number}} baris ditandai kemungkinan duplikat.",
+      "ledgerDuplicate_one": "{{count, number}} baris mungkin sudah tercatat di buku besar dan belum dikonfirmasi; baris itu ditolak saat posting.",
+      "ledgerDuplicate_other": "{{count, number}} baris mungkin sudah tercatat di buku besar dan belum dikonfirmasi; baris itu ditolak saat posting."
     },
     "title": "Draft {{number}}",
     "subtitle": "{{title}} · halaman {{date}} · kas {{cash}}",
@@ -2228,7 +2232,14 @@
       "confidence": "Keyakinan",
       "skip": "Lewati"
     },
-    "noRows": "Tidak ada baris yang cocok dengan filter."
+    "noRows": "Tidak ada baris yang cocok dengan filter.",
+    "ledgerDuplicate": {
+      "badge": "Sudah di buku besar? {{ref}}",
+      "confirm": "Bukan duplikat",
+      "confirmLabel": "Tegaskan baris {{n}} bukan transaksi {{ref}}",
+      "confirmed": "Dikonfirmasi bukan duplikat ({{name}})",
+      "saveFirst": "Simpan perubahan dulu sebelum mengonfirmasi."
+    }
   },
   "settleGuaranteeModal": {
     "saved": "Settlement uang jaminan disimpan.",

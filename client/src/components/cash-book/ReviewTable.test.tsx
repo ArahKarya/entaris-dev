@@ -1,0 +1,63 @@
+import { describe, it, expect, vi, beforeAll } from 'vitest';
+import { fireEvent, render, screen } from '@testing-library/react';
+import { MemoryRouter } from 'react-router-dom';
+import i18n from '@/i18n';
+import { ReviewTable, type LedgerAckProps } from './ReviewTable';
+import type { DraftRow } from './cash-book';
+
+const row = (over: Partial<DraftRow> = {}): DraftRow => ({
+  id: 'r1', idx: 1, rowDate: '2026-10-10', description: 'Terima transfer', amount: 15_000_000, direction: 'masuk', txnType: 'pemasukan',
+  accountId: 'a-inc', accountCode: '7.4', accountLabel: '7.4 Pendapatan Lain', confidence: 1, needsReview: true, reason: null, isDuplicate: false,
+  duplicateRef: 'JV-PAY-2610-0001', duplicateAckAt: null, duplicateAckByName: null, skip: false, userEdited: false,
+  journalEntryId: null, journalNumber: null, postedAt: null, error: null, ...over,
+});
+
+function renderTable(rows: DraftRow[], ledgerAck: LedgerAckProps, editable = true) {
+  return render(
+    <MemoryRouter>
+      <ReviewTable
+        rows={rows}
+        editable={editable}
+        options={[]}
+        optionsReady
+        selected={new Set()}
+        allSelected={false}
+        onSelect={vi.fn()}
+        onSelectAll={vi.fn()}
+        onEdit={vi.fn()}
+        ledgerAck={ledgerAck}
+      />
+    </MemoryRouter>,
+  );
+}
+
+beforeAll(async () => {
+  await i18n.changeLanguage('id');
+});
+
+describe('ReviewTable ledger duplicates (E7-R8)', () => {
+  it('names the ledger entry and confirms the row', () => {
+    const onAck = vi.fn();
+    renderTable([row()], { onAck, busyId: null });
+    expect(screen.getByText('Sudah di buku besar? JV-PAY-2610-0001')).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'Tegaskan baris 1 bukan transaksi JV-PAY-2610-0001' }));
+    expect(onAck).toHaveBeenCalledWith({ rowId: 'r1', duplicateRef: 'JV-PAY-2610-0001' });
+  });
+
+  it('asks to save first while there are unsaved edits', () => {
+    renderTable([row()], { onAck: null, busyId: null });
+    const button = screen.getByRole('button', { name: /Tegaskan baris 1/ }) as HTMLButtonElement;
+    expect(button.disabled).toBe(true);
+    expect(button.title).toBe('Simpan perubahan dulu sebelum mengonfirmasi.');
+  });
+
+  it('shows who confirmed, and offers no button on a read-only or skipped row', () => {
+    renderTable([
+      row({ duplicateAckAt: '2026-10-10T03:00:00Z', duplicateAckByName: 'Staf Kas' }),
+      row({ id: 'r2', idx: 2, skip: true }),
+      row({ id: 'r3', idx: 3, duplicateRef: null }),
+    ], { onAck: vi.fn(), busyId: null });
+    expect(screen.getByText(/Dikonfirmasi bukan duplikat \(Staf Kas\)/)).toBeTruthy();
+    expect(screen.queryByRole('button', { name: /Tegaskan baris/ })).toBeNull();
+  });
+});

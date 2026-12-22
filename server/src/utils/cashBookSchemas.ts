@@ -62,6 +62,11 @@ export const AppendCashBookRowsSchema = z.object({
   rows: z.array(CashBookRowInputSchema, 'Baris wajib berupa daftar.'),
 });
 
+/** "Bukan duplikat": the duplicateRef shown to the user; a different current match is refused (409). */
+export const AckCashBookDuplicateSchema = z.object({
+  duplicateRef: z.string('Nomor buku besar yang dikonfirmasi wajib diisi.').trim().min(1, 'Nomor buku besar yang dikonfirmasi wajib diisi.').max(500),
+});
+
 export const PostCashBookDraftSchema = z.object({
   partial: z.boolean().optional(),
 });
