@@ -274,16 +274,30 @@
   },
   "trialBalance": {
     "title": "Neraca Saldo",
-    "description": "Verifikasi keseimbangan debit-kredit per akun",
+    "description": "Saldo awal, mutasi, dan saldo akhir per akun dari buku besar",
     "viewLedger": "Lihat buku besar {{name}}",
     "excel": {
-      "type": "Tipe"
+      "type": "Tipe",
+      "status": "Status",
+      "group": "Grup",
+      "inactive": "Nonaktif"
     },
     "search": "Cari akun atau nomor",
     "searchPlaceholder": "Cari akun atau nomor...",
     "unbalanced": "Neraca tidak seimbang. Selisih:",
     "caption": "Neraca saldo per akun, {{period}}",
-    "totalRow": "Total Saldo"
+    "totalRow": "Total Saldo",
+    "columns": {
+      "openingDebit": "Awal Debit (Rp)",
+      "openingCredit": "Awal Kredit (Rp)",
+      "debit": "Mutasi Debit (Rp)",
+      "credit": "Mutasi Kredit (Rp)",
+      "closingDebit": "Akhir Debit (Rp)",
+      "closingCredit": "Akhir Kredit (Rp)"
+    },
+    "groupTag": "grup",
+    "inactiveTag": "nonaktif",
+    "totalAllRow": "Total semua akun"
   },
   "dailyReport": {
     "title": "Laporan Harian",

@@ -77,49 +77,66 @@ const today = (): string => pdfDate(new Date());
 
 export interface CompanyInfo { name: string; address?: string | null; taxId?: string | null; logoUrl?: string | null; }
 
-// Trial Balance
+// Trial Balance: opening, period movement and closing per account (E2-R17). Totals and the balanced
+// flag come from the server over every account, never summed from the rows passed in.
 export interface TrialBalanceRow {
   accountNumber: string; accountName: string;
+  openingDebit: number; openingCredit: number;
   debit: number; credit: number;
+  closingDebit: number; closingCredit: number;
+  isGroup?: boolean; isActive?: boolean;
+}
+export interface TrialBalanceTotals {
+  openingDebit: number; openingCredit: number;
+  debit: number; credit: number;
+  closingDebit: number; closingCredit: number;
 }
 interface TrialBalancePDFProps {
   company: CompanyInfo;
   period: string;
   rows: TrialBalanceRow[];
+  totals: TrialBalanceTotals;
+  balanced: boolean;
 }
-export const TrialBalancePDF: React.FC<TrialBalancePDFProps> = ({ company, period, rows }) => {
-  const totalDebit  = rows.reduce((s, r) => s + Number(r.debit),  0);
-  const totalCredit = rows.reduce((s, r) => s + Number(r.credit), 0);
+const TB_COLUMNS = ['openingDebit', 'openingCredit', 'debit', 'credit', 'closingDebit', 'closingCredit'] as const;
+const tbCol = { width: 78, textAlign: 'right' as const, fontSize: 7.5, fontFamily: 'Helvetica', color: C.mid };
+const tbTotal = { ...tbCol, fontFamily: 'Helvetica-Bold', color: C.primary };
+export const TrialBalancePDF: React.FC<TrialBalancePDFProps> = ({ company, period, rows, totals, balanced }) => {
   const t = pdfT();
+  const tag = (r: TrialBalanceRow) => [
+    r.isGroup ? ` (${t('report.trialBalance.groupTag')})` : '',
+    r.isActive === false ? ` (${t('report.trialBalance.inactiveTag')})` : '',
+  ].join('');
   return (
     <Document>
-      <Page size="A4" style={S.page} wrap>
+      <Page size="A4" orientation="landscape" style={S.page} wrap>
         <ReportHeader company={company} title={t('report.trialBalance.title')} period={period} />
         <View style={S.sectionHeader} fixed minPresenceAhead={60}>
           <View style={{ flexDirection: 'row' }}>
             <Text style={[S.sectionHeaderText, { width: 52 }]}>{t('common.code')}</Text>
             <Text style={[S.sectionHeaderText, { flex: 1 }]}>{t('report.trialBalance.accountName')}</Text>
-            <Text style={[S.sectionHeaderText, S.colDebit]}>{t('report.trialBalance.debit')}</Text>
-            <Text style={[S.sectionHeaderText, S.colCredit]}>{t('report.trialBalance.credit')}</Text>
+            {TB_COLUMNS.map((c) => (
+              <Text key={c} style={[S.sectionHeaderText, { width: 78, textAlign: 'right' }]}>{t(`report.trialBalance.columns.${c}`)}</Text>
+            ))}
           </View>
         </View>
         {rows.map((r, i) => (
           <View key={i} style={[S.row, i % 2 === 1 ? S.rowAlt : {}]} wrap={false}>
             <Text style={S.colAccNumber}>{r.accountNumber}</Text>
-            <Text style={S.colLabel}>{r.accountName}</Text>
-            <Text style={[S.colDebit, Number(r.debit) !== 0 ? {} : { color: C.faint }]}>{Number(r.debit) !== 0 ? idr(Number(r.debit)) : '—'}</Text>
-            <Text style={[S.colCredit, Number(r.credit) !== 0 ? {} : { color: C.faint }]}>{Number(r.credit) !== 0 ? idr(Number(r.credit)) : '—'}</Text>
+            <Text style={S.colLabel}>{r.accountName}{tag(r)}</Text>
+            {TB_COLUMNS.map((c) => (
+              <Text key={c} style={[tbCol, Number(r[c]) !== 0 ? {} : { color: C.faint }]}>{Number(r[c]) !== 0 ? idr(Number(r[c])) : '—'}</Text>
+            ))}
           </View>
         ))}
         <View style={S.rowGrandTotal} wrap={false}>
           <Text style={{ width: 52, fontSize: 8, color: C.primary }}>{t('common.totalUpper')}</Text>
           <Text style={[S.colGTLabel, { fontSize: 8 }]}> </Text>
-          <Text style={S.colTotalWhite}>{idr(totalDebit)}</Text>
-          <Text style={S.colTotalWhite}>{idr(totalCredit)}</Text>
+          {TB_COLUMNS.map((c) => <Text key={c} style={tbTotal}>{idr(Number(totals[c]))}</Text>)}
         </View>
         <View style={[S.summaryBox, { marginTop: 8 }]} wrap={false}>
-          <Text style={{ fontSize: 7.5, color: Math.abs(totalDebit - totalCredit) < 1 ? C.green : C.red, fontFamily: 'Helvetica-Bold' }}>
-            {Math.abs(totalDebit - totalCredit) < 1 ? t('report.trialBalance.balanced') : t('report.trialBalance.unbalanced')}
+          <Text style={{ fontSize: 7.5, color: balanced ? C.green : C.red, fontFamily: 'Helvetica-Bold' }}>
+            {balanced ? t('report.trialBalance.balanced') : t('report.trialBalance.unbalanced')}
           </Text>
         </View>
         <ReportFooter company={company} title={t('report.trialBalance.docRef')} />

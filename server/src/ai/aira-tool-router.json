@@ -11753,7 +11753,7 @@
       "group": "Laporan",
       "toolset": "laporan",
       "module": "reports",
-      "desc": "Neraca saldo (trial balance): total debit, total kredit, dan saldo per akun dari buku besar (hanya jurnal tidak dibatalkan). Filter periode opsional startDate/endDate. Tanpa startDate/endDate laporan mencakup SEMUA transaksi sejak awal.",
+      "desc": "Neraca saldo (trial balance) per akun dari buku besar (hanya baris tidak dibatalkan): saldo awal (sebelum startDate), mutasi debit/kredit periode, dan saldo akhir (per endDate), termasuk akun grup dan akun nonaktif yang punya posting (ditandai isGroup/isActive). Total kolom dan status seimbang dihitung server dari SEMUA akun. Filter periode opsional startDate/endDate. Tanpa startDate saldo awal = 0 dan mutasi mencakup semua transaksi sejak awal sampai endDate.",
       "risk": "read",
       "roles": [
         "Admin",
@@ -11783,7 +11783,7 @@
       "output": {
         "report": "object"
       },
-      "outputSummary": "Array akun {id, name, accountNumber, accountType, rootType, debit, credit, balance}; akun tanpa mutasi tidak ditampilkan. balance = saldo pada sisi normal akun.",
+      "outputSummary": "Objek {rows, totals, balanced}. rows = akun {id, name, accountNumber, accountType, rootType, isGroup, isActive, openingDebit, openingCredit, openingBalance, debit, credit, balance, closingDebit, closingCredit, closingBalance}, urut nomor akun; akun yang semua kolomnya 0 tidak ditampilkan. debit/credit = mutasi periode, balance = mutasi periode pada sisi normal akun (arti lama). opening*/closing* = posisi bersih sebelum startDate / per endDate, di kolom debit atau kredit (salah satu 0); openingBalance/closingBalance = posisi itu pada sisi normal akun. totals = {openingDebit, openingCredit, debit, credit, closingDebit, closingCredit} dari semua baris; balanced = ketiga pasangan sama.",
       "handler": "GET /api/reports/trial-balance",
       "permAction": "view",
       "enabled": true,
@@ -11793,7 +11793,7 @@
         "Jurnal sudah diposting ke buku besar"
       ],
       "errors": [
-        "400: startDate/endDate tidak valid"
+        "400: startDate/endDate tidak valid, atau startDate sesudah endDate (code REPORT_RANGE_INVALID)"
       ],
       "related": [
         "rpt_profit_loss",

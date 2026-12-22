@@ -14,7 +14,7 @@ Toolset **laporan** berisi laporan keuangan dan operasional yang dihitung server
 
 | Pertanyaan | Tool | Parameter kunci |
 |---|---|---|
-| Apakah debit = kredit? Saldo tiap akun? | `get_trial_balance` | `startDate`, `endDate` (opsional) |
+| Apakah debit = kredit? Saldo awal, mutasi, dan saldo akhir tiap akun? | `get_trial_balance` | `startDate`, `endDate` (opsional) |
 | Untung/rugi periode ini? | `rpt_profit_loss` | `startDate`, `endDate` |
 | Posisi aset/kewajiban/ekuitas pada tanggal X | `rpt_balance_sheet` | `date` |
 | Arus kas operasi/investasi/pendanaan | `rpt_cash_flow` | `startDate`, `endDate` |
@@ -36,6 +36,7 @@ Ringkasan angka cepat (kas, piutang, hutang, rasio) ada di toolset **dashboard**
 - Tanggal tidak valid menghasilkan HTTP 400 ("Parameter startDate tidak valid").
 - Perilaku default berbeda per laporan, jadi sebutkan periode secara eksplisit:
   - `get_trial_balance`, `rpt_profit_loss`, `rpt_ledger_book`: tanpa periode = SEMUA transaksi sejak awal (kumulatif).
+  - `get_trial_balance`: saldo awal = posisi sebelum `startDate`, saldo akhir = posisi per `endDate`; tanpa `startDate` saldo awal 0. Total dan `balanced` dari server mencakup semua akun; jangan menjumlah ulang dari sebagian baris.
   - `rpt_cash_flow`, `rpt_hpp`, `rpt_profitability_sku`: default awal tahun berjalan sampai hari ini.
   - `rpt_production_cost_summary`: default awal bulan berjalan sampai hari ini.
   - `rpt_balance_sheet`: default hari ini.
@@ -176,7 +177,7 @@ Ringkasan angka cepat (kas, piutang, hutang, rasio) ada di toolset **dashboard**
 
 ### get_trial_balance
 
-**Ringkasan:** Neraca saldo (trial balance): total debit, total kredit, dan saldo per akun dari buku besar (hanya jurnal tidak dibatalkan). Filter periode opsional startDate/endDate. Tanpa startDate/endDate laporan mencakup SEMUA transaksi sejak awal.
+**Ringkasan:** Neraca saldo (trial balance) per akun dari buku besar (hanya baris tidak dibatalkan): saldo awal (sebelum startDate), mutasi debit/kredit periode, dan saldo akhir (per endDate), termasuk akun grup dan akun nonaktif yang punya posting (ditandai isGroup/isActive). Total kolom dan status seimbang dihitung server dari SEMUA akun. Filter periode opsional startDate/endDate. Tanpa startDate saldo awal = 0 dan mutasi mencakup semua transaksi sejak awal sampai endDate.
 
 - **Risk / tier:** `read` / Auto
 - **Roles & izin:** Admin, Accountant, Viewer (modul `reports` / `view`)
@@ -208,11 +209,11 @@ Ringkasan angka cepat (kas, piutang, hutang, rasio) ada di toolset **dashboard**
 {
   "ok": true,
   "kind": "read",
-  "data": "<Array akun {id, name, accountNumber, accountType, rootType, debit, credit, balance}; akun >"
+  "data": "<Objek {rows, totals, balanced}. rows = akun {id, name, accountNumber, accountType, rootTyp>"
 }
 ```
 
-**Isi hasil:** Array akun {id, name, accountNumber, accountType, rootType, debit, credit, balance}; akun tanpa mutasi tidak ditampilkan. balance = saldo pada sisi normal akun.
+**Isi hasil:** Objek {rows, totals, balanced}. rows = akun {id, name, accountNumber, accountType, rootType, isGroup, isActive, openingDebit, openingCredit, openingBalance, debit, credit, balance, closingDebit, closingCredit, closingBalance}, urut nomor akun; akun yang semua kolomnya 0 tidak ditampilkan. debit/credit = mutasi periode, balance = mutasi periode pada sisi normal akun (arti lama). opening*/closing* = posisi bersih sebelum startDate / per endDate, di kolom debit atau kredit (salah satu 0); openingBalance/closingBalance = posisi itu pada sisi normal akun. totals = {openingDebit, openingCredit, debit, credit, closingDebit, closingCredit} dari semua baris; balanced = ketiga pasangan sama.
 
 **Prasyarat**
 
@@ -220,7 +221,7 @@ Ringkasan angka cepat (kas, piutang, hutang, rasio) ada di toolset **dashboard**
 
 **Error umum**
 
-- 400: startDate/endDate tidak valid
+- 400: startDate/endDate tidak valid, atau startDate sesudah endDate (code REPORT_RANGE_INVALID)
 
 **Tool terkait:** [`rpt_profit_loss`](#rpt_profit_loss), [`rpt_balance_sheet`](#rpt_balance_sheet), [`rpt_ledger_detail`](#rpt_ledger_detail)
 

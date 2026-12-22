@@ -92,10 +92,21 @@ function build(kind: PdfKind, p: any, company: PdfCompany, rp: ReportParams = {}
         fileName: `Neraca-${rp.date}.pdf`,
       };
     case 'report_trial_balance': {
-      const rows = (Array.isArray(p) ? p : []).map((item: any) => ({
-        accountNumber: item.accountNumber, accountName: item.name, debit: Number(item.debit), credit: Number(item.credit),
+      // { rows, totals, balanced }: the totals cover every account (server), never re-summed here.
+      const rows = (p?.rows ?? []).map((item: any) => ({
+        accountNumber: item.accountNumber, accountName: item.name, isGroup: item.isGroup, isActive: item.isActive,
+        openingDebit: numv(item.openingDebit), openingCredit: numv(item.openingCredit), debit: numv(item.debit), credit: numv(item.credit),
+        closingDebit: numv(item.closingDebit), closingCredit: numv(item.closingCredit),
       }));
-      return { element: <TrialBalancePDF company={company} period={rangeLabel(rp)} rows={rows} />, fileName: `Neraca-Saldo-${rp.startDate}-sd-${rp.endDate}.pdf` };
+      const tt = p?.totals ?? {};
+      const totals = {
+        openingDebit: numv(tt.openingDebit), openingCredit: numv(tt.openingCredit), debit: numv(tt.debit), credit: numv(tt.credit),
+        closingDebit: numv(tt.closingDebit), closingCredit: numv(tt.closingCredit),
+      };
+      return {
+        element: <TrialBalancePDF company={company} period={rangeLabel(rp)} rows={rows} totals={totals} balanced={p?.balanced === true} />,
+        fileName: `Neraca-Saldo-${rp.startDate}-sd-${rp.endDate}.pdf`,
+      };
     }
     case 'report_cash_flow': {
       const items = (xs: any[] | undefined) => (xs ?? []).map((it) => ({ description: it.name, amount: it.amount }));

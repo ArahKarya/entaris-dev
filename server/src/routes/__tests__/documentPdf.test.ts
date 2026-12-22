@@ -312,7 +312,14 @@ describe('laporan (docId = parameter)', () => {
     const bodies: Record<string, unknown> = {
       'profit-loss': { revenue: accts, expense: [{ name: 'Beban Gaji', accountNumber: '5.1', balance: 4000000 }], totalRevenue: 15000000, totalExpense: 4000000, netProfit: 11000000 },
       'balance-sheet': { assets: [{ name: 'Kas', balance: 9000000 }], liabilities: [{ name: 'Utang Usaha', balance: 2000000 }], equity: [{ name: 'Modal', balance: 7000000 }], totalAssets: 9000000, totalLiabilities: 2000000, totalEquity: 7000000 },
-      'trial-balance': [{ accountNumber: '1.1', name: 'Kas', debit: 9000000, credit: 0 }, { accountNumber: '3.1', name: 'Modal', debit: 0, credit: 9000000 }],
+      'trial-balance': {
+        rows: [
+          { accountNumber: '1.1', name: 'Kas', openingDebit: 5000000, openingCredit: 0, debit: 4000000, credit: 0, closingDebit: 9000000, closingCredit: 0 },
+          { accountNumber: '3.1', name: 'Modal', openingDebit: 0, openingCredit: 5000000, debit: 0, credit: 4000000, closingDebit: 0, closingCredit: 9000000 },
+        ],
+        totals: { openingDebit: 5000000, openingCredit: 5000000, debit: 4000000, credit: 4000000, closingDebit: 9000000, closingCredit: 9000000 },
+        balanced: true,
+      },
       'cash-flow': { operating: 5000000, investing: -1000000, financing: 0, netChange: 4000000, details: { operating: [{ name: 'Penerimaan', amount: 5000000 }], investing: [], financing: [] } },
       aging: [{ name: 'CV Bumi', current: 100, 1: 200, 31: 0, 61: 0, 91: 50, total: 350 }],
     };

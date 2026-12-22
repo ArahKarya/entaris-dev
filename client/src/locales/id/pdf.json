@@ -329,7 +329,17 @@
       "debit": "Debit",
       "credit": "Kredit",
       "balanced": "Neraca Saldo Seimbang",
-      "unbalanced": "Neraca Saldo Tidak Seimbang"
+      "unbalanced": "Neraca Saldo Tidak Seimbang",
+      "columns": {
+        "openingDebit": "Awal Debit",
+        "openingCredit": "Awal Kredit",
+        "debit": "Mutasi Debit",
+        "credit": "Mutasi Kredit",
+        "closingDebit": "Akhir Debit",
+        "closingCredit": "Akhir Kredit"
+      },
+      "groupTag": "grup",
+      "inactiveTag": "nonaktif"
     },
     "profitLoss": {
       "title": "LAPORAN LABA RUGI",
