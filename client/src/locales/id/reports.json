@@ -230,6 +230,8 @@
     "accountCount_other": "{{count}} akun",
     "entryCount_one": "{{formatted}} mutasi",
     "entryCount_other": "{{formatted}} mutasi",
+    "entryCountMore_one": "{{formatted}}+ mutasi",
+    "entryCountMore_other": "{{formatted}}+ mutasi",
     "empty": "Tidak ada data buku besar untuk periode ini.",
     "pagination": "Halaman buku besar",
     "pageInfo": "Halaman {{page}} dari {{total}} · ~{{size}} mutasi/halaman",
@@ -242,7 +244,7 @@
     "excel": {
       "openingMarker": "── SALDO AWAL ──",
       "totalMarker": "── TOTAL ──",
-      "tooMany": "Buku besar lebih dari {{max}} baris, terlalu banyak untuk satu file Excel. Persempit periode atau cari akun tertentu."
+      "tooMany": "Buku besar terlalu besar untuk satu file Excel (maks. {{max}} baris dan sekitar {{mb}} MB data). Persempit periode atau cari akun tertentu."
     }
   },
   "profitLoss": {

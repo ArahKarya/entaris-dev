@@ -71,6 +71,26 @@ describe('LedgerDetailDrawer', () => {
     expect(screen.queryByText('Tidak ada transaksi pada periode ini')).not.toBeInTheDocument();
   });
 
+  it('marks a negative opening and closing balance with (CR), not with colour alone', async () => {
+    get.mockResolvedValue({ data: page({
+      openingBalance: -5 * JT, pageOpeningBalance: -5 * JT, entries: [line('b1', '2405-03-05', 2 * JT, 0, -3 * JT)],
+      totalDebit: 2 * JT, totalCredit: 0, closingBalance: -3 * JT,
+    }) });
+    renderDrawer();
+    expect(await screen.findByText('Mutasi b1', undefined, { timeout: 5000 })).toBeInTheDocument();
+    expect(bodyRows().map((r) => r.at(-1))).toEqual(['5.000.000 (CR)', '3.000.000 (CR)']);
+    const foot = [...document.querySelectorAll('tfoot td')].map((c) => c.textContent?.replace(/^Rp\s*/, '').trim());
+    expect(foot.at(-1)).toBe('3.000.000 (CR)');
+  });
+
+  it('prints the truncation sentence and hides only the load-more button', async () => {
+    get.mockResolvedValue({ data: page({ entries: [line('k1', '2405-03-05', 100 * JT, 0, 600 * JT)], truncated: true, nextCursor: 'c2' }) });
+    renderDrawer();
+    const sentence = await screen.findByText(/Baru 1 mutasi pertama yang tampil/, undefined, { timeout: 5000 });
+    expect(sentence.closest('.no-print')).toBeNull();
+    expect(screen.getByRole('button', { name: 'Muat lagi' })).toHaveClass('no-print');
+  });
+
   it('keeps the empty state for an account without opening and lines', async () => {
     get.mockResolvedValue({ data: page({ openingBalance: 0, pageOpeningBalance: 0, totalDebit: 0, totalCredit: 0, closingBalance: 0 }) });
     renderDrawer();

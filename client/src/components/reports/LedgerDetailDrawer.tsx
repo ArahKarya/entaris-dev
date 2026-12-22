@@ -53,8 +53,9 @@ const LedgerDetailDrawer: React.FC<LedgerDetailDrawerProps> = ({
   const th = 'px-3 py-2.5 text-xs font-semibold uppercase tracking-wide text-muted-foreground';
   // An account with an opening balance but no line in the range still shows its opening and closing.
   const hasRows = entries.length > 0 || (!!data && data.openingBalance !== 0);
+  // Same convention as the ledger book card: absolute value with "(CR)" when negative, not colour alone.
   const balanceCell = (value: number) => (
-    <span className={value < 0 ? 'text-danger-text' : 'text-foreground'}>{formatRupiah(Math.abs(value))}</span>
+    <span className={value < 0 ? 'text-danger-text' : 'text-foreground'}>{`${formatRupiah(Math.abs(value))}${value < 0 ? ' (CR)' : ''}`}</span>
   );
 
   return (
@@ -134,11 +135,11 @@ const LedgerDetailDrawer: React.FC<LedgerDetailDrawerProps> = ({
                 </table>
               </div>
               {ledger.hasMore && (
-                <div className="no-print flex flex-wrap items-center justify-between gap-2 rounded-lg border border-warning bg-warning-subtle p-3 text-xs text-warning-text">
+                <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-warning bg-warning-subtle p-3 text-xs text-warning-text">
                   <span role="status">
                     {isError ? t('ledgerAccountCard.moreFailed') : t('ledgerAccountCard.truncated', { count: entries.length })}
                   </span>
-                  <Button variant="outline" size="sm" onClick={ledger.loadMore} loading={ledger.isFetching}>
+                  <Button variant="outline" size="sm" className="no-print" onClick={ledger.loadMore} loading={ledger.isFetching}>
                     {isError ? t('kit.state.retry') : t('ledgerAccountCard.loadMore')}
                   </Button>
                 </div>

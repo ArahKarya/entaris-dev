@@ -35,15 +35,17 @@ const nextCursorOf = (page: AccountLedger): string | undefined =>
 /**
  * Pages of one account's lines starting at `firstCursor` (null = from the first line of the range).
  * With `auto` false nothing is fetched until loadMore() is called; loaded pages stay in the query
- * cache, so a card that unmounts and comes back keeps them.
+ * cache, so a card that unmounts and comes back keeps them. `snapshot` names the response the cursor
+ * came from (the ledger book's dataUpdatedAt): a refetched book starts a fresh set of pages instead
+ * of reusing pages read before lines were added or backdated after the cursor.
  */
 export function useLedgerLinePages(
   accountId: string | null,
   range: LedgerRange,
-  opts: { firstCursor: string | null; auto: boolean },
+  opts: { firstCursor: string | null; auto: boolean; snapshot?: number },
 ) {
   const query = useInfiniteQuery({
-    queryKey: ['ledger-detail', accountId, range.startDate ?? '', range.endDate ?? '', opts.firstCursor],
+    queryKey: ['ledger-detail', accountId, range.startDate ?? '', range.endDate ?? '', opts.firstCursor, opts.snapshot ?? 0],
     queryFn: ({ pageParam }) => fetchLedgerDetail(accountId as string, range, { cursor: pageParam }),
     initialPageParam: opts.firstCursor,
     getNextPageParam: nextCursorOf,

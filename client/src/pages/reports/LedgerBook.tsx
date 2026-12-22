@@ -18,6 +18,15 @@ import { fetchRemainingLines } from '@/components/reports/ledgerPaging';
 const PAGE_SIZE = 200;
 /** POST /reports/export refuses more rows than this. */
 const EXCEL_MAX_ROWS = 50_000;
+/**
+ * The server reads request bodies up to 5 MB (express.json limit), so the rows posted to
+ * POST /reports/export stay below this many bytes of JSON, with headroom for the envelope.
+ */
+const EXCEL_MAX_BYTES = 4_500_000;
+const MB = 1_000_000;
+const utf8 = new TextEncoder();
+/** Bytes of one array element in the posted JSON (its text plus the separating comma). */
+const jsonBytes = (value: unknown): number => utf8.encode(JSON.stringify(value)).length + 1;
 const ALL_HISTORY = { startDate: '', endDate: '' };
 
 const LedgerBook: React.FC = () => {
@@ -28,7 +37,7 @@ const LedgerBook: React.FC = () => {
   const [expandedAccounts, setExpandedAccounts] = useState<ReadonlySet<string>>(new Set());
   const [page, setPage] = useState(1);
 
-  const { data: ledgerData, isLoading, isError, refetch } = useQuery<AccountLedger[]>({
+  const { data: ledgerData, dataUpdatedAt, isLoading, isError, refetch } = useQuery<AccountLedger[]>({
     queryKey: ['ledger-book', startDate, endDate],
     queryFn: async () => {
       const params: Record<string, string> = {};
@@ -102,7 +111,7 @@ const LedgerBook: React.FC = () => {
   }, []);
 
   // The export holds every line: a truncated account's further pages are read through ledger-detail
-  // (cursor loop) until the export would pass the row limit of POST /reports/export.
+  // (cursor loop) until the export would pass the row or body-size limit of POST /reports/export.
   const handleExportExcel = async () => {
     const h = {
       number: t('reportsShared.accountNumber'),
@@ -124,24 +133,35 @@ const LedgerBook: React.FC = () => {
       [h.balance]: balance,
     });
     const tooMany = (): void => {
-      toast.error(t('ledgerBook.excel.tooMany', { max: formatNumber(EXCEL_MAX_ROWS) }));
+      toast.error(t('ledgerBook.excel.tooMany', { max: formatNumber(EXCEL_MAX_ROWS), mb: formatNumber(EXCEL_MAX_BYTES / MB, { maxDecimals: 1 }) }));
     };
+    // No row is smaller than its keys, so this bounds how many more rows the byte limit leaves.
+    const minRowBytes = jsonBytes(row('', '', '', '', '', '', ''));
     const rows: Record<string, Cell>[] = [];
+    let bytes = 0;
     for (const account of filtered) {
       const { accountNumber: no, accountName: name } = account;
       // Opening, first page, total and a blank separator, plus the further pages below.
-      const budget = EXCEL_MAX_ROWS - rows.length - account.entries.length - 3;
+      const rowsLeft = Math.min(EXCEL_MAX_ROWS - rows.length, Math.floor((EXCEL_MAX_BYTES - bytes) / minRowBytes));
+      const budget = rowsLeft - account.entries.length - 3;
       const rest = budget < 0 ? null : await fetchRemainingLines(account, { startDate, endDate }, budget);
       if (!rest) {
         tooMany();
         return;
       }
-      rows.push(row(no, name, '', t('ledgerBook.excel.openingMarker'), '', '', account.openingBalance));
-      for (const entry of [...account.entries, ...rest]) {
-        rows.push(row(no, name, format(new Date(entry.date), 'dd/MM/yyyy'), entry.description || '', entry.debit || '', entry.credit || '', entry.runningBalance));
+      const accountRows = [
+        row(no, name, '', t('ledgerBook.excel.openingMarker'), '', '', account.openingBalance),
+        ...[...account.entries, ...rest].map((entry) =>
+          row(no, name, format(new Date(entry.date), 'dd/MM/yyyy'), entry.description || '', entry.debit || '', entry.credit || '', entry.runningBalance)),
+        row(no, name, '', t('ledgerBook.excel.totalMarker'), account.totalDebit, account.totalCredit, account.closingBalance),
+        row('', '', '', '', '', '', ''),
+      ];
+      bytes = accountRows.reduce((sum, r) => sum + jsonBytes(r), bytes);
+      if (bytes > EXCEL_MAX_BYTES) {
+        tooMany();
+        return;
       }
-      rows.push(row(no, name, '', t('ledgerBook.excel.totalMarker'), account.totalDebit, account.totalCredit, account.closingBalance));
-      rows.push(row('', '', '', '', '', '', ''));
+      for (const r of accountRows) rows.push(r);
     }
     await exportToExcel(rows, `Buku-Besar-${startDate}-sd-${endDate}`);
   };
@@ -199,7 +219,9 @@ const LedgerBook: React.FC = () => {
         onRetry={() => refetch()}
       >
         <p className="text-xs text-muted-foreground" role="status">
-          {t('ledgerBook.accountCount', { count: filtered.length })} · {t('ledgerBook.entryCount', { count: totalEntries, formatted: formatNumber(totalEntries) })}
+          {t('ledgerBook.accountCount', { count: filtered.length })} ·{' '}
+          {/* With truncated accounts only their first pages are counted: a lower bound. */}
+          {t(truncatedCount > 0 ? 'ledgerBook.entryCountMore' : 'ledgerBook.entryCount', { count: totalEntries, formatted: formatNumber(totalEntries) })}
         </p>
         {truncatedCount > 0 && (
           <ReportNotice tone="info">{t('ledgerBook.truncatedNotice', { count: truncatedCount })}</ReportNotice>
@@ -216,6 +238,7 @@ const LedgerBook: React.FC = () => {
                 onToggle={toggleAccount}
                 startDate={startDate}
                 endDate={endDate}
+                snapshot={dataUpdatedAt}
               />
             ))
           )}

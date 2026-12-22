@@ -1,11 +1,15 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { MemoryRouter } from 'react-router-dom';
 
-const { get, exportToExcel } = vi.hoisted(() => ({ get: vi.fn(), exportToExcel: vi.fn() }));
+const { get, exportToExcel, toastError } = vi.hoisted(() => ({ get: vi.fn(), exportToExcel: vi.fn(), toastError: vi.fn() }));
 vi.mock('@/lib/api', () => ({ default: { get, post: vi.fn(), put: vi.fn(), delete: vi.fn() } }));
 vi.mock('@/lib/exportExcel', () => ({ exportToExcel }));
+vi.mock('sonner', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('sonner')>()),
+  toast: Object.assign(vi.fn(), { error: toastError, success: vi.fn() }),
+}));
 
 import LedgerBook from './LedgerBook';
 
@@ -38,6 +42,7 @@ const old = account('old', '6.99', 'Beban Lama', { rootType: 'EXPENSE', isActive
 beforeEach(() => {
   get.mockReset();
   exportToExcel.mockReset();
+  toastError.mockReset();
   get.mockImplementation(async (url: string, opts?: { params?: Record<string, string> }) => {
     const params = opts?.params ?? {};
     if (url === '/reports/ledger-detail' && params.accountId === 'kas' && params.cursor === 'kas-2') return { data: kasPage2 };
@@ -50,13 +55,14 @@ beforeEach(() => {
 
 function renderPage(search = '?startDate=2405-03-01&endDate=2405-03-31') {
   const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-  return render(
+  render(
     <QueryClientProvider client={qc}>
       <MemoryRouter initialEntries={[`/reports/ledger-book${search}`]}>
         <LedgerBook />
       </MemoryRouter>
     </QueryClientProvider>,
   );
+  return qc;
 }
 
 const section = (label: string) => screen.getByLabelText(label, { selector: 'section' });
@@ -97,10 +103,14 @@ describe('LedgerBook page', () => {
     renderPage();
     await screen.findByText('Kas Kecil', undefined, { timeout: 5000 });
     expect(screen.getByText(/1 akun punya mutasi lebih banyak dari yang tampil/)).toBeInTheDocument();
+    // Only first pages are counted while an account is truncated: the count is a lower bound.
+    expect(screen.getByText((_, el) => el?.tagName === 'P' && el.textContent === '3 akun · 2+ mutasi')).toBeInTheDocument();
     const kasSection = section('1.1.1 Kas Kecil');
     expect(within(kasSection).getByText('1+ mutasi')).toBeInTheDocument();
     fireEvent.click(within(kasSection).getByRole('button', { name: /Kas Kecil/ }));
-    expect(within(kasSection).getByText(/Baru 1 mutasi pertama yang tampil/)).toBeInTheDocument();
+    // The sentence prints (totals cover lines the printout lacks); only the button is screen-only.
+    expect(within(kasSection).getByText(/Baru 1 mutasi pertama yang tampil/).closest('.no-print')).toBeNull();
+    expect(within(kasSection).getByRole('button', { name: 'Muat lagi' })).toHaveClass('no-print');
     expect(within(kasSection).queryByText('Mutasi k2')).not.toBeInTheDocument();
 
     fireEvent.click(within(kasSection).getByRole('button', { name: 'Muat lagi' }));
@@ -113,6 +123,54 @@ describe('LedgerBook page', () => {
     expect(rows.map((r) => r.at(-1))).toEqual(['500.000.000', '600.000.000', '510.000.000']);
     await waitFor(() => expect(within(kasSection).queryByRole('button', { name: 'Muat lagi' })).not.toBeInTheDocument());
     expect(within(kasSection).getByText('2 mutasi')).toBeInTheDocument();
+  });
+
+  it('drops loaded further lines when the book is refetched with newer data', async () => {
+    const qc = renderPage();
+    await screen.findByText('Kas Kecil', undefined, { timeout: 5000 });
+    const kasSection = section('1.1.1 Kas Kecil');
+    fireEvent.click(within(kasSection).getByRole('button', { name: /Kas Kecil/ }));
+    fireEvent.click(within(kasSection).getByRole('button', { name: 'Muat lagi' }));
+    expect(await within(kasSection).findByText('Mutasi k2')).toBeInTheDocument();
+
+    // A line dated after page 1 is posted: the book's totals move, page 1 and its cursor do not.
+    const kasNow = { ...kas, totalDebit: 110 * JT, closingBalance: 520 * JT };
+    const kasPage2Now = { ...kasPage2, entries: [...kasPage2.entries, entry('k3', '2405-03-25', 10 * JT, 0, 520 * JT)], totalDebit: 110 * JT, closingBalance: 520 * JT };
+    get.mockImplementation(async (url: string, opts?: { params?: Record<string, string> }) => {
+      const params = opts?.params ?? {};
+      if (url === '/reports/ledger-detail') return { data: kasPage2Now };
+      return params.accountCursor === 'page-2'
+        ? { data: { accounts: [hpp, old], truncated: false, nextAccountCursor: null } }
+        : { data: { accounts: [kasNow], truncated: true, nextAccountCursor: 'page-2' } };
+    });
+    await act(() => qc.invalidateQueries({ queryKey: ['ledger-book'] }));
+    await waitFor(() => expect(within(kasSection).queryByText('Mutasi k2')).not.toBeInTheDocument());
+    expect(within(kasSection).getByRole('button', { name: 'Muat lagi' })).toBeInTheDocument();
+
+    fireEvent.click(within(kasSection).getByRole('button', { name: 'Muat lagi' }));
+    expect(await within(kasSection).findByText('Mutasi k3')).toBeInTheDocument();
+    const rows = bodyCells(within(kasSection).getByRole('table'));
+    expect(rows.map((r) => r.at(-1))).toEqual(['500.000.000', '600.000.000', '510.000.000', '520.000.000']);
+    expect(within(kasSection).getByText('3 mutasi')).toBeInTheDocument();
+  });
+
+  it('refuses an export whose rows would pass the server body limit, without posting it', async () => {
+    const long = 'x'.repeat(5000);
+    const bigPage2 = { ...kasPage2, entries: Array.from({ length: 1000 }, (_, i) => ({ ...entry(`b${i}`, '2405-03-20', 0, 0, 600 * JT), description: long })) };
+    get.mockImplementation(async (url: string, opts?: { params?: Record<string, string> }) => {
+      const params = opts?.params ?? {};
+      if (url === '/reports/ledger-detail') return { data: bigPage2 };
+      return params.accountCursor === 'page-2'
+        ? { data: { accounts: [hpp, old], truncated: false, nextAccountCursor: null } }
+        : { data: { accounts: [kas], truncated: true, nextAccountCursor: 'page-2' } };
+    });
+    renderPage();
+    await screen.findByText('Beban Pokok', undefined, { timeout: 5000 });
+    fireEvent.click(screen.getByRole('button', { name: /Ekspor Excel/ }));
+    await waitFor(() => expect(toastError).toHaveBeenCalledTimes(1));
+    // 1,000 rows is far below the 50,000-row cap; about 5 MB of JSON is not.
+    expect(toastError.mock.calls[0]?.[0]).toMatch(/terlalu besar untuk satu file Excel \(maks\. 50\.000 baris dan sekitar 4,5 MB data\)/);
+    expect(exportToExcel).not.toHaveBeenCalled();
   });
 
   it('exports every line to Excel, walking the truncated account cursor in the largest pages', async () => {

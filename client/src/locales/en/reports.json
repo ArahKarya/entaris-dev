@@ -230,6 +230,8 @@
     "accountCount_other": "{{count}} accounts",
     "entryCount_one": "{{formatted}} entry",
     "entryCount_other": "{{formatted}} entries",
+    "entryCountMore_one": "{{formatted}}+ entry",
+    "entryCountMore_other": "{{formatted}}+ entries",
     "empty": "No general ledger data for this period.",
     "pagination": "General ledger pages",
     "pageInfo": "Page {{page}} of {{total}} · ~{{size}} entries/page",
@@ -242,7 +244,7 @@
     "excel": {
       "openingMarker": "── OPENING BALANCE ──",
       "totalMarker": "── TOTAL ──",
-      "tooMany": "The ledger has more than {{max}} rows, too many for one Excel file. Narrow the period or search for an account."
+      "tooMany": "The ledger is too large for one Excel file (at most {{max}} rows and about {{mb}} MB of data). Narrow the period or search for an account."
     }
   },
   "profitLoss": {

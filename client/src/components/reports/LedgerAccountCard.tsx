@@ -61,6 +61,8 @@ interface Props {
   /** The book's range, for the further line pages ('' = open end). */
   startDate: string;
   endDate: string;
+  /** When the book response holding this account was fetched (dataUpdatedAt); keys the further pages. */
+  snapshot: number;
 }
 
 /**
@@ -68,13 +70,14 @@ interface Props {
  * book's first page of lines, then "load more" pages from ledger-detail while the account is
  * truncated. Totals and closing come from the server over the whole range.
  */
-function LedgerAccountCardBase({ account, expanded, onToggle, startDate, endDate }: Props) {
+function LedgerAccountCardBase({ account, expanded, onToggle, startDate, endDate, snapshot }: Props) {
   const { t } = useTranslation('reports');
   const panelId = useId();
   const closingNegative = account.closingBalance < 0;
   const more = useLedgerLinePages(account.accountId, { startDate, endDate }, {
     firstCursor: account.truncated ? (account.nextCursor ?? null) : null,
     auto: false,
+    snapshot,
   });
   // Only a truncated account reads further pages (a null cursor would be the drawer's from-the-start key).
   const entries = account.truncated && more.entries.length > 0 ? [...account.entries, ...more.entries] : account.entries;
@@ -151,13 +154,14 @@ function LedgerAccountCardBase({ account, expanded, onToggle, startDate, endDate
                   <td colSpan={5} className="px-4 py-4 text-center text-xs text-muted-foreground">{t('ledgerAccountCard.noEntries')}</td>
                 </tr>
               )}
+              {/* The sentence also prints: totals and closing below cover lines the printout does not hold. */}
               {hasMore && (
-                <tr className="no-print border-b border-border bg-warning-subtle">
+                <tr className="border-b border-border bg-warning-subtle">
                   <td colSpan={5} className="px-4 py-2 text-xs text-warning-text">
                     <span role="status" className="mr-3 inline-block py-1">
                       {more.isError ? t('ledgerAccountCard.moreFailed') : t('ledgerAccountCard.truncated', { count: entries.length })}
                     </span>
-                    <Button variant="outline" size="sm" className="max-sm:h-11" onClick={more.loadMore} loading={more.isFetching}>
+                    <Button variant="outline" size="sm" className="no-print max-sm:h-11" onClick={more.loadMore} loading={more.isFetching}>
                       {more.isError ? t('kit.state.retry') : t('ledgerAccountCard.loadMore')}
                     </Button>
                   </td>
