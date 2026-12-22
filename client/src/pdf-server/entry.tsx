@@ -120,10 +120,10 @@ function build(kind: PdfKind, p: any, company: PdfCompany, rp: ReportParams = {}
       };
     }
     case 'report_aging': {
-      const { rows, totals, asOf } = agingPdfProps(p);
+      const { rows, totals, asOf, summary } = agingPdfProps(p);
       const type = rp.agingType ?? 'Customer';
       const day = asOf ?? rp.date ?? new Date().toISOString().slice(0, 10);
-      return { element: <AgingPDF company={company} type={type} rows={rows} totals={totals} asOf={asOf ?? rp.date} />, fileName: `${type === 'Customer' ? 'Aging-Piutang' : 'Aging-Hutang'}-${day}.pdf` };
+      return { element: <AgingPDF company={company} type={type} rows={rows} totals={totals} asOf={asOf ?? rp.date} summary={summary} />, fileName: `${type === 'Customer' ? 'Aging-Piutang' : 'Aging-Hutang'}-${day}.pdf` };
     }
     case 'report_daily':
       return { element: <DailyReportPDF company={company} date={rp.date as string} data={p} />, fileName: `Laporan-Harian-${rp.date}.pdf` };

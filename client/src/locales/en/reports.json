@@ -146,6 +146,7 @@
       "d31": "31-60 Days",
       "d61": "61-90 Days",
       "d91": ">90 Days",
+      "unaged": "Adjustments & GL Difference",
       "total": "Total"
     },
     "titleAr": "Receivables Aging",
@@ -159,10 +160,15 @@
       "d31": "31-60 Days (Rp)",
       "d61": "61-90 Days (Rp)",
       "d91": ">90 Days (Rp)",
+      "opening": "Of Which Opening Balances (Rp)",
+      "adjustments": "Manual Adjustments (Rp)",
+      "difference": "Difference Against the GL (Rp)",
       "total": "Total (Rp)"
     },
-    "empty": "No outstanding balances right now.",
+    "empty": "No open balance on this date.",
     "criticalNotice": "Some bills are more than 90 days overdue. Follow up on collection promptly.",
+    "differenceNotice": "The aging as of {{date}} differs from the GL by {{amount}}: the documents do not explain the whole balance of the marked parties. Check their manual journals or opening balances.",
+    "offsetDifferenceNotice": "The aging as of {{date}} matches the GL in total, but {{count}} marked parties have differences that offset each other: the documents do not explain each of their balances. Check their manual journals or opening balances.",
     "summary": {
       "total": "Total Outstanding",
       "current": "Not Yet Due",
@@ -171,7 +177,13 @@
     },
     "captionAr": "{{title}} per customer",
     "captionAp": "{{title}} per supplier",
-    "totalRow": "Total Collectibility"
+    "rows": {
+      "agedTotal": "Aged total",
+      "opening": "Of which opening balances",
+      "adjustments": "Manual adjustments",
+      "difference": "Difference against the GL",
+      "glTotal": "Total = GL balance"
+    }
   },
   "balanceSheet": {
     "title": "Balance Sheet",
@@ -723,6 +735,7 @@
       "expand": "Expand {{label}}",
       "collapse": "Collapse {{label}}",
       "viewDetail": "View details for {{label}}",
+      "needsReview": "Needs review",
       "emptyRows": "No rows for this period."
     },
     "chart": {

@@ -1,8 +1,8 @@
 import { useQuery } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
-import { Clock } from 'lucide-react';
+import { AlertTriangle, Clock } from 'lucide-react';
 import api from '../../lib/api';
-import { formatRupiah } from '@/lib/format';
+import { formatDate, formatRupiah } from '@/lib/format';
 import { cn } from '@/lib/utils';
 import { ScrollRegion } from '../dashboard-kit/ScrollRegion';
 import { WidgetCard } from '../dashboard-kit/WidgetCard';
@@ -13,15 +13,28 @@ interface AgingBucket {
 }
 
 interface AgingData {
+  /** Business day of the position (YYYY-MM-DD). */
+  asOf?: string;
+  /**
+   * Five age buckets, plus a sixth for manual adjustments and the GL difference when either side has
+   * one (server services/reports/agingViews.ts agingWidgetView), so the buckets add up to the totals.
+   */
   receivable: AgingBucket[];
   payable: AgingBucket[];
   totalReceivable: number;
   totalPayable: number;
+  /** Parties per side whose GL differs from the aging (a manual adjustment alone is not a difference). */
+  partiesWithDifferenceReceivable?: number;
+  partiesWithDifferencePayable?: number;
 }
 
 const BUCKET_BG = ['bg-success', 'bg-info', 'bg-warning', 'bg-danger', 'bg-foreground/70'];
+/** Buckets with an age; any after them hold what has no age (adjustments + the GL difference). */
+const AGE_BUCKETS = BUCKET_BG.length;
 
-function Bar({ buckets, total, label }: { buckets: AgingBucket[]; total: number; label: string }) {
+function Bar({ buckets, label }: { buckets: AgingBucket[]; label: string }) {
+  // Widths share the positive amounts: the bucket without age can be negative, so the total is no base.
+  const total = buckets.reduce((s, b) => s + Math.max(b.amount, 0), 0);
   return (
     <div
       role="img"
@@ -43,10 +56,12 @@ export default function AgingSummary() {
     queryKey: ['aging-summary'],
     queryFn: async () => (await api.get('/dashboard/aging-summary')).data,
   });
+  const hasDifference = (data?.partiesWithDifferenceReceivable ?? 0) + (data?.partiesWithDifferencePayable ?? 0) > 0;
 
   return (
     <WidgetCard
       title={t('agingSummary.title')}
+      description={data?.asOf ? t('agingSummary.asOf', { date: formatDate(data.asOf) }) : undefined}
       icon={Clock}
       href="/reports/aging-ar"
       hrefLabel={t('widgetsShared.detail')}
@@ -66,7 +81,7 @@ export default function AgingSummary() {
                 <span className="text-xs font-medium text-muted-foreground">{label}</span>
                 <span className="num text-xs font-semibold text-foreground">{formatRupiah(total)}</span>
               </div>
-              <Bar buckets={buckets} total={total} label={label} />
+              <Bar buckets={buckets} label={label} />
             </div>
           ))}
           <ScrollRegion label={t('agingSummary.detailLabel')} className="overflow-x-auto border border-border">
@@ -80,18 +95,24 @@ export default function AgingSummary() {
                 </tr>
               </thead>
               <tbody>
-                {data.receivable.map((b, i) => (
-                  <tr key={b.label} className="border-t border-border">
-                    <th scope="row" className="px-3 py-1.5 text-left font-normal text-foreground">
-                      <span className="flex items-center gap-1.5">
-                        <span aria-hidden className={cn('size-2 rounded-sm', BUCKET_BG[i])} />
-                        {b.label}
-                      </span>
-                    </th>
-                    <td className="num px-3 py-1.5 text-right">{formatRupiah(b.amount, { compact: true })}</td>
-                    <td className="num px-3 py-1.5 text-right">{formatRupiah(data.payable[i]?.amount ?? 0, { compact: true })}</td>
-                  </tr>
-                ))}
+                {data.receivable.map((b, i) => {
+                  // The row without age is flagged only for a GL difference, as the aging page flags it.
+                  const flagged = i >= AGE_BUCKETS && hasDifference;
+                  return (
+                    <tr key={b.label} className={cn('border-t border-border', flagged && 'bg-warning-subtle text-warning-text')}>
+                      <th scope="row" className={cn('px-3 py-1.5 text-left font-normal', !flagged && 'text-foreground')}>
+                        <span className="flex items-center gap-1.5">
+                          {flagged
+                            ? <AlertTriangle role="img" aria-label={t('agingSummary.needsReview')} className="size-3 shrink-0" />
+                            : <span aria-hidden className={cn('size-2 rounded-sm', BUCKET_BG[i] ?? 'bg-muted-foreground')} />}
+                          {b.label}
+                        </span>
+                      </th>
+                      <td className="num px-3 py-1.5 text-right">{formatRupiah(b.amount, { compact: true })}</td>
+                      <td className="num px-3 py-1.5 text-right">{formatRupiah(data.payable[i]?.amount ?? 0, { compact: true })}</td>
+                    </tr>
+                  );
+                })}
               </tbody>
             </table>
           </ScrollRegion>

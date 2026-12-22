@@ -134,6 +134,10 @@ async function totalsToday(tx: Tx) {
   // The widget's buckets add up to its totals.
   expect(c(sumAmounts(widget.receivable))).toBe(c(glAr));
   expect(c(sumAmounts(widget.payable))).toBe(c(glAp));
+  // Its needs-review figures are the report's: the net GL difference and the parties that have one.
+  const withDifference = (body: { parties: Array<{ difference: number }> }) => body.parties.filter((p) => p.difference !== 0).length;
+  expect([c(widget.differenceReceivable), c(widget.differencePayable)]).toEqual([c(ar.difference), c(ap.difference)]);
+  expect([widget.partiesWithDifferenceReceivable, widget.partiesWithDifferencePayable]).toEqual([withDifference(ar), withDifference(ap)]);
   return { widget, book };
 }
 

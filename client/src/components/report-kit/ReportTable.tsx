@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react';
-import { ChevronDown, ChevronRight } from 'lucide-react';
+import { AlertTriangle, ChevronDown, ChevronRight } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { cn } from '@/lib/utils';
 import { focusRing } from '@/components/ui/styles';
@@ -94,8 +94,9 @@ export function ReportTable({
 
     const isCollapsed = collapsed.has(row.key);
     const emphasised = kind !== 'item';
+    const flagged = row.tone === 'warning';
     return (
-      <tr key={row.key} className={ROW_CLASS[kind]}>
+      <tr key={row.key} className={cn(ROW_CLASS[kind], flagged && kind !== 'grand' && 'bg-warning-subtle text-warning-text')}>
         {codeHeader && (
           <td className={cn('whitespace-nowrap px-4 py-2.5 max-sm:px-3 font-mono text-xs max-sm:hidden', kind === 'grand' ? '' : 'text-muted-foreground')}>{row.code}</td>
         )}
@@ -126,6 +127,7 @@ export function ReportTable({
             ) : (
               <span className={cn(emphasised ? '' : 'font-normal')}>{row.label}</span>
             )}
+            {flagged && <AlertTriangle role="img" aria-label={t('kit.table.needsReview')} className="size-4 shrink-0" />}
           </span>
         </th>
         {columns.map((col, i) => {
@@ -136,7 +138,7 @@ export function ReportTable({
               className={cn(
                 'num px-4 py-2.5 max-sm:px-3 text-right',
                 kind === 'item' && 'font-normal',
-                typeof value === 'number' && value < 0 && kind !== 'grand' && 'text-danger-text',
+                typeof value === 'number' && value < 0 && kind !== 'grand' && !flagged && 'text-danger-text',
                 typeof value === 'number' && value === 0 && zero === 'dash' && 'text-muted-foreground',
               )}
             >

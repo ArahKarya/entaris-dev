@@ -35,7 +35,9 @@
     "caption": "Receivables and payables aging by day range",
     "age": "Age",
     "receivable": "Receivables",
-    "payable": "Payables"
+    "payable": "Payables",
+    "asOf": "As of {{date}}",
+    "needsReview": "Needs review"
   },
   "attentionList": {
     "arOverdue_one": "{{count}} sales invoice overdue",
