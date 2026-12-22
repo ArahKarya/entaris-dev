@@ -1,10 +1,10 @@
 import Decimal from 'decimal.js';
 import type { JournalSourceType, Prisma, RootType } from '@prisma/client';
+import type { CashFlowCategory, ReportGroup } from '../../services/coa/reportAttributes';
 import { postJournal, type PostedJournal } from '../../services/ledger/postJournal';
 import { manualJournalRule } from '../../services/ledger/accountGuard';
 import { addDays } from '../../utils/businessDate';
 import { systemAccounts } from '../../services/systemAccounts';
-import type { CashFlowCategory, ReportGroup } from '../../services/coa/reportAttributes';
 import reportsRouter from '../../routes/reports';
 import { createFiscalYear } from './periodFixture';
 import { callRoute } from './routeHarness';
@@ -21,10 +21,10 @@ export interface ReportAccount {
 /**
  * Report fixture world (plan step 9 §2.6): a fiscal year over the fixture year, a Customer and a
  * Supplier, and a mini chart of leaf accounts, one per seed pattern a report reads (cash, receivable,
- * payable, capital, revenue, expense). The leaves have no parent and no system-account role; their
- * report attributes (E2-R22) are set on each leaf, so the reports classify them like the seed
- * pattern would. mapCashAccount maps a leaf to CASH (cash flow, 9.K1); 9.A1 adds party openings,
- * 9.B1 bank statements.
+ * payable, capital, revenue, COGS, operating expense, income tax). The leaves have no parent and no
+ * system-account role, so nothing outside the test classifies them; each carries its own report
+ * attributes (seed pattern values, PR-9.G1/9.G2). mapCashAccount maps a leaf to CASH (cash flow,
+ * 9.K1); 9.A1 adds party openings, 9.B1 bank statements.
  */
 export interface ReportWorld {
   year: number;
@@ -32,21 +32,19 @@ export interface ReportWorld {
   userId: string;
   customer: { id: string };
   supplier: { id: string };
-  accounts: Record<'cash' | 'receivable' | 'payable' | 'capital' | 'revenue' | 'expense', ReportAccount>;
+  accounts: Record<'cash' | 'receivable' | 'payable' | 'capital' | 'revenue' | 'cogs' | 'expense' | 'incomeTax', ReportAccount>;
 }
 
-/** A parentless leaf with its report attributes set on itself (no attribute = unclassified). */
-export async function reportLeaf(
+/** A parentless leaf with its own report attributes; leave them out for an unclassified account. */
+export async function leaf(
   tx: Tx,
   label: string,
   rootType: RootType,
-  attrs: { reportGroup?: ReportGroup; cashFlowCategory?: CashFlowCategory } = {},
+  reportGroup: ReportGroup | null = null,
+  cashFlowCategory: CashFlowCategory | null = null,
 ): Promise<ReportAccount> {
   const a = await tx.account.create({
-    data: {
-      name: `IT-RF ${label}`, accountNumber: `IT-RF-${label}-${tag()}`, accountType: rootType, rootType,
-      reportGroup: attrs.reportGroup ?? null, cashFlowCategory: attrs.cashFlowCategory ?? null,
-    },
+    data: { name: `IT-RF ${label}`, accountNumber: `IT-RF-${label}-${tag()}`, accountType: rootType, rootType, reportGroup, cashFlowCategory },
   });
   return { id: a.id, rootType };
 }
@@ -70,12 +68,14 @@ export async function createReportWorld(tx: Tx, year: number): Promise<ReportWor
     customer: { id: customer.id },
     supplier: { id: supplier.id },
     accounts: {
-      cash: await reportLeaf(tx, 'KAS', 'ASSET', { reportGroup: 'CURRENT_ASSET', cashFlowCategory: 'CASH' }),
-      receivable: await reportLeaf(tx, 'PIUTANG', 'ASSET', { reportGroup: 'CURRENT_ASSET', cashFlowCategory: 'OPERATING' }),
-      payable: await reportLeaf(tx, 'HUTANG', 'LIABILITY', { reportGroup: 'CURRENT_LIABILITY', cashFlowCategory: 'OPERATING' }),
-      capital: await reportLeaf(tx, 'MODAL', 'EQUITY', { reportGroup: 'EQUITY', cashFlowCategory: 'FINANCING' }),
-      revenue: await reportLeaf(tx, 'PENDAPATAN', 'REVENUE', { reportGroup: 'REVENUE', cashFlowCategory: 'OPERATING' }),
-      expense: await reportLeaf(tx, 'BEBAN', 'EXPENSE', { reportGroup: 'OPERATING_EXPENSE', cashFlowCategory: 'OPERATING' }),
+      cash: await leaf(tx, 'KAS', 'ASSET', 'CURRENT_ASSET', 'CASH'),
+      receivable: await leaf(tx, 'PIUTANG', 'ASSET', 'CURRENT_ASSET', 'OPERATING'),
+      payable: await leaf(tx, 'HUTANG', 'LIABILITY', 'CURRENT_LIABILITY', 'OPERATING'),
+      capital: await leaf(tx, 'MODAL', 'EQUITY', 'EQUITY', 'FINANCING'),
+      revenue: await leaf(tx, 'PENDAPATAN', 'REVENUE', 'REVENUE', 'OPERATING'),
+      cogs: await leaf(tx, 'HPP', 'EXPENSE', 'COGS', 'OPERATING'),
+      expense: await leaf(tx, 'BEBAN', 'EXPENSE', 'OPERATING_EXPENSE', 'OPERATING'),
+      incomeTax: await leaf(tx, 'PPH-BADAN', 'EXPENSE', 'INCOME_TAX', 'OPERATING'),
     },
   };
 }

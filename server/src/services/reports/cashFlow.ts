@@ -5,16 +5,18 @@
 // its end. A flow is a journal that touches cash inside the range, except:
 //   - OPENING journals (open question #11): an opening balance is not a flow; the cash it books
 //     inside the range is added to the opening cash instead (openingBalanceEntries);
-//   - close journals (closeJournals.ts), which never touch cash;
+//   - close journals (closeJournals.ts), which should never touch cash: one that does is not a
+//     flow, so its cash shows only in difference;
 //   - a journal whose lines are all cash accounts (a transfer between banks): no counterpart line.
 // The net cash of a balanced journal equals the sum of its counterpart lines (credit - debit), so
 // each counterpart line carries exactly its own value: settling a 280 m receivable net of a 2.5 m
 // commission is +280 m against the receivable and -2.5 m against the expense, 277.5 m in cash.
 // A counterpart is placed by its effective cash flow category (services/coa/reportAttributes.ts),
 // except that every line of a journal holding a fixed-asset account (NON_CURRENT_ASSET + INVESTING)
-// is investing, the gain or loss on a disposal included (G-51). A counterpart without a usable
-// category (none, NON_CASH, or CASH on an account not mapped as cash) stays in operating and is
-// listed in meta.review. difference = opening + net change - closing is 0 unless a journal on cash
+// is investing, the gain or loss on a disposal included (G-51); a CASH-mapped account is never the
+// fixed asset. The detail is one row per counterpart account and section. A counterpart without a
+// usable category (none, NON_CASH, or CASH on an account not mapped as cash) stays in operating and
+// is listed in meta.review. difference = opening + net change - closing is 0 unless a journal on cash
 // is unbalanced per document or a close journal touches cash.
 //
 // Every figure comes from the active ledger rows through ledgerQueries (one SQL GROUP BY per call,
@@ -112,10 +114,15 @@ export function classifyCashFlow(input: ClassifyInput): Classified {
     if (input.cashIds.has(accountId)) continue;
     const account = input.accounts.get(accountId) ?? { id: accountId, accountNumber: '', name: accountId };
     const fixedPart = received(input.fixedAssetJournalLines.get(accountId));
-    add('investing', account, fixedPart);
     const rest = received(lines).sub(fixedPart);
     const category = input.categoryOf(accountId);
     const section = category ? SECTION_OF[category] : undefined;
+    // One row per counterpart account and section: an INVESTING account keeps both parts in one row.
+    if (section === 'investing') {
+      add('investing', account, fixedPart.add(rest));
+      continue;
+    }
+    add('investing', account, fixedPart);
     add(section ?? 'operating', account, rest);
     if (!section && !rest.isZero()) review.push({ account, amount: rest, category });
   }
@@ -150,10 +157,13 @@ export async function computeCashFlow(db: Db, range: { start: Day; end: Day }): 
     select: { id: true, accountNumber: true, name: true, rootType: true, parentId: true, reportGroup: true, cashFlowCategory: true },
   });
   const attributes = resolveReportAttributes(rows);
+  // A CASH-mapped account (a restricted deposit under 1.8, say) is cash, never the fixed asset that
+  // turns a journal into investing.
+  const cashSet = new Set(cashIds);
   const fixedIds = rows
     .filter((a) => {
       const attr = attributes.get(a.id);
-      return attr?.reportGroup.value === 'NON_CURRENT_ASSET' && attr.cashFlowCategory.value === 'INVESTING';
+      return !cashSet.has(a.id) && attr?.reportGroup.value === 'NON_CURRENT_ASSET' && attr.cashFlowCategory.value === 'INVESTING';
     })
     .map((a) => a.id);
   const cashJournalLines = await accountMovements(db, range, { excludeSourceTypes: FLOW_EXCLUDED, inDocumentsTouching: [cashIds] });
@@ -162,7 +172,7 @@ export async function computeCashFlow(db: Db, range: { start: Day; end: Day }): 
     : new Map<string, Movement>();
 
   const { totals, details, review } = classifyCashFlow({
-    cashIds: new Set(cashIds),
+    cashIds: cashSet,
     cashJournalLines,
     fixedAssetJournalLines,
     accounts: new Map(rows.map((a) => [a.id, a])),

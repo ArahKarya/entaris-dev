@@ -10,8 +10,13 @@
  * - an asset with book value 80 jt sold for 100 jt is +100 jt investing, the 20 jt gain included;
  * - a transfer Bank -> BNI and a close journal show nothing; a counterpart without a cash flow
  *   category stays in operating and is listed in meta.review;
+ * - a close journal that does touch cash (tagged FY_CLOSE or numbered CLOSE-) is no flow either:
+ *   its cash shows only in difference;
+ * - a CASH-mapped deposit under the fixed-asset attributes (NON_CURRENT_ASSET + INVESTING) is cash,
+ *   so a receipt into it stays operating;
  * - invalid dates and a start after the end are 400; volume: 5,000 ledger rows.
- * Every test that posts ends with assertReportsAgree (third check: cash flow = balance-sheet cash).
+ * Every test that posts ends with assertReportsAgree (third check: cash flow = balance-sheet cash),
+ * except the close journal on cash, whose difference is the point.
  */
 import { describe, it, expect, beforeAll, afterAll, vi } from 'vitest';
 import { PrismaClient } from '@prisma/client';
@@ -26,7 +31,7 @@ vi.mock('../../lib/prisma', () => ({ prisma: txPrismaProxy(state) }));
 import reportsRouter from '../../routes/reports';
 import { systemAccounts } from '../../services/systemAccounts';
 import {
-  assertReportsAgree, createReportWorld, mapCashAccount, postReportJournal, postVolume, reportLeaf, type ReportAccount, type ReportWorld,
+  assertReportsAgree, createReportWorld, leaf, mapCashAccount, postReportJournal, postVolume, type ReportAccount, type ReportWorld,
 } from '../helpers/reportFixture';
 
 const hasDb = !!process.env.DATABASE_URL;
@@ -73,12 +78,12 @@ async function inRollback(fn: (tx: Tx, w: CashWorld) => Promise<void>, agree = t
         const base = await createReportWorld(tx, Y);
         const w: CashWorld = {
           ...base,
-          bni: await reportLeaf(tx, 'BNI', 'ASSET', { reportGroup: 'CURRENT_ASSET', cashFlowCategory: 'CASH' }),
-          asset: await reportLeaf(tx, 'MESIN', 'ASSET', { reportGroup: 'NON_CURRENT_ASSET', cashFlowCategory: 'INVESTING' }),
-          accum: await reportLeaf(tx, 'AKUM', 'ASSET', { reportGroup: 'NON_CURRENT_ASSET', cashFlowCategory: 'NON_CASH' }),
-          gain: await reportLeaf(tx, 'LABA-JUAL', 'REVENUE', { reportGroup: 'OTHER_INCOME', cashFlowCategory: 'OPERATING' }),
-          unclassified: await reportLeaf(tx, 'LAIN', 'EXPENSE'),
-          retained: await reportLeaf(tx, 'LABA-DITAHAN', 'EQUITY', { reportGroup: 'EQUITY', cashFlowCategory: 'FINANCING' }),
+          bni: await leaf(tx, 'BNI', 'ASSET', 'CURRENT_ASSET', 'CASH'),
+          asset: await leaf(tx, 'MESIN', 'ASSET', 'NON_CURRENT_ASSET', 'INVESTING'),
+          accum: await leaf(tx, 'AKUM', 'ASSET', 'NON_CURRENT_ASSET', 'NON_CASH'),
+          gain: await leaf(tx, 'LABA-JUAL', 'REVENUE', 'OTHER_INCOME', 'OPERATING'),
+          unclassified: await leaf(tx, 'LAIN', 'EXPENSE'),
+          retained: await leaf(tx, 'LABA-DITAHAN', 'EQUITY', 'EQUITY', 'FINANCING'),
         };
         await mapCashAccount(tx, w.accounts.cash.id);
         await mapCashAccount(tx, w.bni.id);
@@ -172,6 +177,51 @@ d('cash flow from the ledger (year 2412)', () => {
       });
     });
   }, 120_000);
+
+  it('a close journal on cash is no flow: its cash shows only in difference', async () => {
+    await inRollback(async (tx, w) => {
+      const range = [`${Y}-06-01`, `${Y}-06-30`] as const;
+      const { cash: bank } = w.accounts;
+      const before = await cashFlow(...range);
+      await postReportJournal(tx, w, {
+        at: `${Y}-06-29`, sourceType: 'FY_CLOSE', lines: [{ accountId: bank.id, debit: 10 * JT }, { accountId: w.retained.id, credit: 10 * JT }],
+      });
+      // An untagged close journal, recognised by its CLOSE- number (closeJournals.ts).
+      const untagged = await postReportJournal(tx, w, {
+        at: `${Y}-06-30`, lines: [{ accountId: bank.id, debit: 3 * JT }, { accountId: w.retained.id, credit: 3 * JT }],
+      });
+      await tx.journalEntry.update({ where: { id: untagged.journal.id }, data: { entryNumber: `CLOSE-IT-RF-${Y}-${untagged.journal.id.slice(0, 8)}` } });
+      const after = await cashFlow(...range);
+      expect(delta(before, after)).toEqual({
+        openingCash: rp(0), openingBalanceEntries: rp(0), operating: rp(0), investing: rp(0), financing: rp(0),
+        netChange: rp(0), closingCash: rp(13 * JT), difference: rp(-13 * JT),
+      });
+      for (const section of ['operating', 'investing', 'financing'] as const) {
+        expect(rows(after.details[section], [w.retained.id])).toEqual([]);
+      }
+    }, false);
+  }, 60_000);
+
+  it('a CASH-mapped deposit with fixed-asset attributes is cash, not the fixed asset of the journal', async () => {
+    await inRollback(async (tx, w) => {
+      const range = [`${Y}-07-01`, `${Y}-07-31`] as const;
+      const { receivable } = w.accounts;
+      // A restricted bank deposit under 1.8 inherits NON_CURRENT_ASSET + INVESTING (#1) and is mapped to CASH (#3).
+      const deposit = await leaf(tx, 'JAMINAN', 'ASSET', 'NON_CURRENT_ASSET', 'INVESTING');
+      await mapCashAccount(tx, deposit.id);
+      const before = await cashFlow(...range);
+      await postReportJournal(tx, w, {
+        at: `${Y}-07-10`, lines: [{ accountId: deposit.id, debit: 100 * JT }, { accountId: receivable.id, credit: 100 * JT, partyId: w.customer.id }],
+      });
+      const after = await cashFlow(...range);
+      expect(delta(before, after)).toEqual({
+        openingCash: rp(0), openingBalanceEntries: rp(0), operating: rp(100 * JT), investing: rp(0), financing: rp(0),
+        netChange: rp(100 * JT), closingCash: rp(100 * JT), difference: rp(0),
+      });
+      expect(rows(after.details.operating, [receivable.id])).toEqual([[receivable.id, rp(100 * JT)]]);
+      expect(rows(after.details.investing, [receivable.id, deposit.id])).toEqual([]);
+    });
+  }, 60_000);
 
   it('refuses invalid dates and a start after the end with 400', async () => {
     await inRollback(async () => {

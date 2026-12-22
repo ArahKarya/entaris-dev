@@ -16,12 +16,13 @@ const accounts = new Map([
   ['capital', acc('capital', '3.3')],
   ['fee', acc('fee', '6.5')],
   ['gain', acc('gain', '7.1')],
+  ['capex', acc('capex', '7.2')],
   ['misc', acc('misc', '9.9')],
   ['unmapped', acc('unmapped', '1.1.11')],
 ]);
 const categories: Record<string, CashFlowCategory | null> = {
   ar: 'OPERATING', asset: 'INVESTING', accum: 'NON_CASH', capital: 'FINANCING', fee: 'OPERATING', gain: 'OPERATING',
-  misc: null, unmapped: 'CASH',
+  capex: 'INVESTING', misc: null, unmapped: 'CASH',
 };
 const classify = (lines: Array<[string, ReturnType<typeof mv>]>, fixed: Array<[string, ReturnType<typeof mv>]> = []) => classifyCashFlow({
   cashIds: new Set(['bank', 'bni']),
@@ -56,6 +57,14 @@ describe('classifyCashFlow (E2-R20)', () => {
     const r = classify([['gain', mv(0, 25)]], [['gain', mv(0, 20)]]);
     expect(amounts(r.details.investing)).toEqual([['gain', '20.00']]);
     expect(amounts(r.details.operating)).toEqual([['gain', '5.00']]);
+  });
+
+  it('keeps one investing row for an INVESTING account inside and outside fixed-asset journals', () => {
+    // Disposal gain booked on an INVESTING account: 20 in a disposal journal, 5 of scrap proceeds outside one.
+    const r = classify([['capex', mv(0, 25)]], [['capex', mv(0, 20)]]);
+    expect(amounts(r.details.investing)).toEqual([['capex', '25.00']]);
+    expect(r.totals.investing.toFixed(2)).toBe('25.00');
+    expect(r.details.operating).toEqual([]);
   });
 
   it('classifies financing, and keeps unusable categories in operating for review', () => {
