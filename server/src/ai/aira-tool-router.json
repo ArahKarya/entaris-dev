@@ -11157,7 +11157,7 @@
       "group": "Bank & Kas",
       "toolset": "kas-bank",
       "module": "recurring",
-      "desc": "Daftar semua template transaksi berulang (nama, tipe, frekuensi, tanggal jalan berikutnya, status aktif).",
+      "desc": "Daftar semua template transaksi berulang (nama, tipe, frekuensi, jatuh tempo berikutnya nextRunDate, tanggal jangkar dayOfMonth, status aktif, lastError). Template sudah jatuh tempo bila tanggal nextRunDate (WIB) hari ini atau sebelumnya; jurnalnya nanti bertanggal nextRunDate itu.",
       "risk": "read",
       "roles": [
         "Admin",
@@ -26955,7 +26955,7 @@
       "group": "Bank & Kas",
       "toolset": "kas-bank",
       "module": "recurring",
-      "desc": "Membuat template transaksi berulang. Hanya templateType journal yang dapat dieksekusi otomatis; tipe sales_invoice/purchase_invoice tersimpan tetapi eksekusinya belum didukung. templateData journal berisi narration dan items (accountId, debit, credit, partyId, description).",
+      "desc": "Membuat template transaksi berulang. Jurnalnya bertanggal jatuh tempo (nextRunDate), lalu jadwal maju satu periode dari jatuh tempo itu; tanggal 29-31 jatuh di hari terakhir pada bulan yang lebih pendek (31 Jan, 28 Feb, 31 Mar). Hanya templateType journal yang dapat dieksekusi otomatis; tipe sales_invoice/purchase_invoice tersimpan tetapi eksekusinya belum didukung. templateData journal berisi narration dan items (accountId, debit, credit, partyId, description).",
       "risk": "write",
       "roles": [
         "Admin",
@@ -27008,14 +27008,14 @@
           "in": "body",
           "type": "number",
           "required": false,
-          "description": "Tanggal jalan dalam bulan untuk monthly/quarterly (opsional)."
+          "description": "Tanggal jatuh tempo dalam bulan (1-31) untuk monthly/quarterly; bila kosong diisi dari tanggal nextRunDate. yearly selalu mengikuti nextRunDate."
         },
         {
           "name": "nextRunDate",
           "in": "body",
           "type": "date",
           "required": true,
-          "description": "YYYY-MM-DD, tidak boleh sudah lewat."
+          "description": "Jatuh tempo pertama (YYYY-MM-DD, WIB), tidak boleh sudah lewat; menjadi tanggal jurnal pertama."
         },
         {
           "name": "templateData",
@@ -27075,7 +27075,7 @@
       "level": 1,
       "phase": 1,
       "draftCapable": false,
-      "postingEffect": "Tidak ada efek GL/stok saat template disimpan. Perubahan template lewat AIRA menunggu persetujuan manusia untuk aktor level Standar (aktor level direct atau alat yang dipin otomatis mengeksekusinya segera). Jurnal baru dibuat nanti oleh eksekusi template (scheduler harian 02:00 atau rec_execute).",
+      "postingEffect": "Tidak ada efek GL/stok saat template disimpan. Perubahan template lewat AIRA menunggu persetujuan manusia untuk aktor level Standar (aktor level direct atau alat yang dipin otomatis mengeksekusinya segera). Jurnal baru dibuat nanti oleh eksekusi template (scheduler harian 02:00 atau rec_execute), bertanggal jatuh temponya.",
       "confirm_template": "Buat template berulang {name} ({templateType}, {frequency}) mulai {nextRunDate}. Setujui?",
       "errors": [
         "400: validasi skema (tipe/frekuensi/bentuk data tidak cocok)",
@@ -27094,7 +27094,7 @@
       "group": "Bank & Kas",
       "toolset": "kas-bank",
       "module": "recurring",
-      "desc": "Menjalankan satu template berulang sekarang. Tipe journal diposting lewat jalur posting bersama sebagai Jurnal Umum bertanggal hari ini (WIB), sumber RECURRING dengan kunci RECURRING:<id template>:<tanggal>. Setelah berhasil, lastRunDate dan nextRunDate maju satu periode dan lastError dikosongkan. Bila gagal, tidak ada jurnal, jadwal tidak maju, alasan disimpan di lastError template, dan Admin/Akuntan mendapat satu notifikasi per template per hari. Satu template hanya diposting sekali per hari bisnis: selama jurnal aktif hari itu ada, eksekusi kedua tidak memposting apa pun (RECURRING_ALREADY_RAN); batalkan jurnal itu dulu bila ingin menjalankan ulang.",
+      "desc": "Memposting jatuh tempo berjalan (nextRunDate) satu template berulang sekarang. Tipe journal diposting lewat jalur posting bersama sebagai Jurnal Umum bertanggal jatuh tempo itu (WIB), bukan tanggal dijalankan, sumber RECURRING dengan kunci RECURRING:<id template>:<tanggal jatuh tempo>. Setelah berhasil, nextRunDate maju satu periode dari jatuh tempo itu, lastRunDate diisi waktu jalan, dan lastError dikosongkan. Satu jatuh tempo per eksekusi: template yang tertinggal beberapa periode menyusul satu per satu. Sebelum jatuh tempo ditolak (RECURRING_NOT_DUE). Bila gagal, tidak ada jurnal, jadwal tidak maju, alasan disimpan di lastError template, dan Admin/Akuntan mendapat satu notifikasi per template per hari. Satu jatuh tempo hanya diposting sekali: selama jurnal aktifnya ada, eksekusi tidak memposting apa pun (RECURRING_ALREADY_RAN).",
       "risk": "critical",
       "roles": [
         "Admin",
@@ -27115,18 +27115,19 @@
       "output": {
         "status": "string"
       },
-      "outputSummary": "{ success: true, result (jurnal) }; sudah dijalankan hari ini = HTTP 200 { success: false, code: RECURRING_ALREADY_RAN, message, result (jurnal hari itu) } tanpa posting; gagal = HTTP 400 { error, code } (alasan juga tersimpan di lastError template).",
+      "outputSummary": "{ success: true, result (jurnal) }; jatuh tempo berjalan sudah punya jurnal = HTTP 200 { success: false, code: RECURRING_ALREADY_RAN, message, result (jurnal itu) } tanpa posting; belum jatuh tempo atau gagal = HTTP 400 { error, code } (alasan gagal juga tersimpan di lastError template; belum jatuh tempo tidak).",
       "handler": "POST /api/recurring/:id/execute",
       "permAction": "edit",
       "enabled": true,
       "level": 1,
       "phase": 1,
       "draftCapable": false,
-      "postingEffect": "Tipe journal: membuat Jurnal Umum berstatus Submitted dan memposting ke buku besar sesuai baris template (DR/CR menurut templateData); saldo akun diperbarui. Saat dieksekusi, template diperiksa ulang: seimbang tepat, maksimal 2 desimal, tanpa pihak, tanpa akun kontrol/pajak, tahun buku dan kunci periode hari ini. Tipe invoice: tidak ada efek (RECURRING_TYPE_UNSUPPORTED).",
-      "confirm_template": "Jalankan template berulang {id} sekarang? Jurnal akan langsung diposting.",
+      "postingEffect": "Tipe journal: membuat Jurnal Umum berstatus Submitted dan memposting ke buku besar sesuai baris template (DR/CR menurut templateData); saldo akun diperbarui. Saat dieksekusi, template diperiksa ulang: seimbang tepat, maksimal 2 desimal, tanpa pihak, tanpa akun kontrol/pajak, tahun buku dan kunci periode tanggal jatuh tempo. Tipe invoice: tidak ada efek (RECURRING_TYPE_UNSUPPORTED).",
+      "confirm_template": "Jalankan template berulang {id} sekarang? Jurnal bertanggal jatuh tempo berjalan akan langsung diposting.",
       "prerequisites": [
         "Template bertipe journal dengan items valid",
-        "Periode fiskal terbuka"
+        "Sudah jatuh tempo: nextRunDate (WIB) hari ini atau sebelumnya",
+        "Periode fiskal tanggal jatuh tempo terbuka"
       ],
       "errors": [
         "404: Template tidak ditemukan",
@@ -27135,8 +27136,9 @@
         "400 ACCOUNT_CONTROL / ACCOUNT_INACTIVE / ACCOUNT_GROUP / ACCOUNT_NOT_FOUND: akun template tidak boleh diposting (akun kontrol/pajak, nonaktif, grup, atau terhapus)",
         "400 RECURRING_TYPE_MISMATCH: data template tidak sesuai tipenya",
         "400 RECURRING_TYPE_UNSUPPORTED: tipe selain journal belum bisa dieksekusi",
-        "400 FISCAL_YEAR_MISSING / PERIOD_CLOSED / PERIOD_LOCKED: belum ada tahun buku untuk hari ini, tahun bukunya tertutup, atau tanggal hari ini terkunci",
-        "200 RECURRING_ALREADY_RAN: template sudah dijalankan hari ini (jurnal aktif ada); tidak ada posting, jadwal dan lastError tidak berubah. Batalkan jurnal itu dulu bila ingin menjalankan ulang"
+        "400 FISCAL_YEAR_MISSING / PERIOD_CLOSED / PERIOD_LOCKED: belum ada tahun buku untuk tanggal jatuh tempo, tahun bukunya tertutup, atau tanggal itu terkunci",
+        "400 RECURRING_NOT_DUE: belum jatuh tempo (pesan memuat tanggalnya); tidak ada posting, jadwal dan lastError tidak berubah",
+        "200 RECURRING_ALREADY_RAN: jatuh tempo berjalan sudah punya jurnal aktif; tidak ada posting, jadwal dan lastError tidak berubah. Batalkan jurnal itu dulu bila ingin menjalankan ulang"
       ],
       "related": [
         "rec_list",
@@ -35457,7 +35459,8 @@
           "name": "dayOfMonth",
           "in": "body",
           "type": "number",
-          "required": false
+          "required": false,
+          "description": "Tanggal jatuh tempo dalam bulan (1-31) untuk monthly/quarterly. Mengubah nextRunDate saja tidak mengubahnya: kirim juga bila tanggal bulanannya berubah; null = ambil dari nextRunDate. yearly selalu mengikuti nextRunDate."
         },
         {
           "name": "nextRunDate",
