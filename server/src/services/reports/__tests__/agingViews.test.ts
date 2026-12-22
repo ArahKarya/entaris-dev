@@ -1,8 +1,9 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { Prisma } from '@prisma/client';
 import { ageFrom, assembleAging, type AgingDocument, type AgingInput } from '../agingAsOf';
 import {
-  agingReportView, agingSideOf, agingWidgetView, overdueView, partyBookAging, scheduleView, upcomingDueView, type OpenDocument,
+  agingReportView, agingSideOf, agingWidgetView, openDocumentsNow, overdueView, partyBookAging, scheduleView, upcomingDueView,
+  type OpenDocument,
 } from '../agingViews';
 
 const D = (n: number) => new Prisma.Decimal(n);
@@ -74,11 +75,12 @@ describe('aging widget view', () => {
 });
 
 describe('due lists, schedules and the party book', () => {
+  const receivable = [doc('late', 'p1', 100, '2411-10-01'), doc('today', 'p1', 300, '2411-12-01', AS_OF), doc('soon', 'p2', 400, '2411-12-01', '2412-01-05')];
   const docs = [
-    open('RECEIVABLE', doc('late', 'p1', 100, '2411-10-01')),
+    open('RECEIVABLE', receivable[0]),
     open('PAYABLE', doc('nodue', 's1', 200, '2411-12-30')),
-    open('RECEIVABLE', doc('today', 'p1', 300, '2411-12-01', AS_OF)),
-    open('RECEIVABLE', doc('soon', 'p2', 400, '2411-12-01', '2412-01-05')),
+    open('RECEIVABLE', receivable[1]),
+    open('RECEIVABLE', receivable[2]),
     open('PAYABLE', doc('far', 's1', 500, '2411-12-01', '2412-02-28')),
   ];
 
@@ -107,11 +109,38 @@ describe('due lists, schedules and the party book', () => {
 
   it('party book: old bucket keys plus what has no age and the GL total; the longest overdue invoices', () => {
     const r = report({
-      documents: docs.filter((x) => x.side === 'RECEIVABLE'),
+      documents: receivable,
       gl: new Map<string | null, Prisma.Decimal>([['p1', D(450)], ['p2', D(400)]]),
     });
     const v = partyBookAging(r);
     expect(v.buckets).toEqual({ current: 700, d30: 0, d60: 0, d90: 0, over90: 100, adjustments: 0, difference: 50, total: 850 });
     expect(v.invoices).toEqual([{ id: 'late', invoiceNumber: 'INV-late', customerName: 'Nama p1', outstanding: 100, daysOverdue: 91, dueDate: '2411-10-01' }]);
+  });
+});
+
+describe('open-now documents (overdue, upcoming-due, schedules)', () => {
+  const at = (day: string) => new Date(`${day}T00:00:00+07:00`);
+  const row = (id: string, date: string, dueDate: string | null, outstanding: number) => ({
+    id, invoiceNumber: `INV-${id}`, partyId: `p-${id}`, date: at(date), dueDate: dueDate ? at(dueDate) : null,
+    grandTotal: D(outstanding), outstanding: D(outstanding),
+  });
+  const db = {
+    // A sales invoice due 1 Dec still open; a purchase invoice dated after today.
+    salesInvoice: { findMany: vi.fn().mockResolvedValue([{ ...row('si', '2026-11-01', '2026-12-01', 10), customer: { name: 'C' } }]) },
+    purchaseInvoice: { findMany: vi.fn().mockResolvedValue([{ ...row('pi', '2026-12-28', '2027-01-27', 50), supplier: { name: 'S' } }]) },
+  };
+
+  it('reads the stored outstanding with no date cut-off, so a future-dated invoice is listed, aged on today', async () => {
+    const docs = await openDocumentsNow(db as unknown as Prisma.TransactionClient, '2026-12-22');
+    const where = { outstanding: { gt: 0 }, status: { notIn: ['Draft', 'Cancelled'] } };
+    expect(db.salesInvoice.findMany.mock.calls[0][0].where).toEqual(where);
+    expect(db.purchaseInvoice.findMany.mock.calls[0][0].where).toEqual(where);
+    expect(docs.map((x) => [x.side, x.number, x.partyName, x.day, x.dueDay, x.age.days, x.outstanding.toNumber()])).toEqual([
+      ['RECEIVABLE', 'INV-si', 'C', '2026-11-01', '2026-12-01', 21, 10],
+      ['PAYABLE', 'INV-pi', 'S', '2026-12-28', '2027-01-27', -36, 50],
+    ]);
+    const payable = scheduleView(docs.filter((x) => x.side === 'PAYABLE'), 'PAYABLE');
+    expect(payable.invoices.map((i) => [i.invoiceNumber, i.daysUntilDue, i.status])).toEqual([['INV-pi', 36, 'on_track']]);
+    expect(payable.summary.totalOutstanding).toBe(50);
   });
 });

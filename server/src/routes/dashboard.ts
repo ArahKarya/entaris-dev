@@ -9,7 +9,7 @@ import { requestLanguage } from '../middleware/responseLanguage';
 import { asOfBound, businessToday, monthKeys, reportRange, sqlBusinessTs } from '../utils/businessDate';
 import { handleRouteError } from '../utils/errors';
 import { agingAsOf } from '../services/reports/agingAsOf';
-import { agingWidgetView, inAgingSnapshot, openDocumentsAsOf, overdueView, upcomingDueView } from '../services/reports/agingViews';
+import { agingWidgetView, inAgingSnapshot, openDocumentsNow, overdueView, upcomingDueView } from '../services/reports/agingViews';
 
 /** Chart month labels follow the UI language the client sends. */
 const monthLocale = (req: Pick<Request, 'get'>): string => (requestLanguage(req) === 'en' ? 'en-US' : 'id-ID');
@@ -195,11 +195,11 @@ router.get('/top-customers', async (req, res) => {
   }
 });
 
-// GET /api/dashboard/overdue — open invoices past their age day (due date, else invoice date; the
+// GET /api/dashboard/overdue — invoices open now past their age day (due date, else invoice date; the
 // one age rule of services/reports/agingAsOf.ts), most days first.
 router.get('/overdue', async (_req, res) => {
   try {
-    const docs = await openDocumentsAsOf(prisma, businessToday());
+    const docs = await openDocumentsNow(prisma, businessToday());
     return res.json(overdueView(docs, 10));
   } catch (error) {
     logger.error({ error }, 'GET /dashboard/overdue error');
@@ -211,7 +211,7 @@ router.get('/overdue', async (_req, res) => {
 // tempo tapi jatuh tempo dalam 14 hari ke depan (pelengkap /overdue).
 router.get('/upcoming-due', async (_req, res) => {
   try {
-    const docs = await openDocumentsAsOf(prisma, businessToday());
+    const docs = await openDocumentsNow(prisma, businessToday());
     return res.json(upcomingDueView(docs, 14, 8));
   } catch (error) {
     logger.error({ error }, 'GET /dashboard/upcoming-due error');

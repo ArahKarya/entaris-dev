@@ -11,7 +11,7 @@ import { translateMessage } from '../../i18n/translateMessage';
 import { requestLanguage } from '../../middleware/responseLanguage';
 import { asOfBound, businessDayRange, businessToday, reportRange } from '../../utils/businessDate';
 import type { AgingSide } from '../../services/reports/agingAsOf';
-import { openDocumentsAsOf, scheduleView } from '../../services/reports/agingViews';
+import { openDocumentsNow, scheduleView } from '../../services/reports/agingViews';
 
 const router = Router();
 
@@ -278,11 +278,12 @@ router.get('/production-cost-summary', async (req, res) => {
   }
 });
 
-// GET /api/reports/payable-schedule and /receivable-schedule — open invoices by the day they age from
-// (due date, else invoice date: the one age rule of services/reports/agingAsOf.ts), as of today.
+// GET /api/reports/payable-schedule and /receivable-schedule — invoices open now (any date, stored
+// outstanding) by the day they age from (due date, else invoice date: the one age rule of
+// services/reports/agingAsOf.ts), aged on today.
 const schedule = (side: AgingSide, label: string, fallback: string) => async (_req: Request, res: Response) => {
   try {
-    const docs = await openDocumentsAsOf(prisma, businessToday(), [side]);
+    const docs = await openDocumentsNow(prisma, businessToday(), [side]);
     res.json(scheduleView(docs, side));
   } catch (error) {
     logger.error({ error }, `GET /reports/${label} error`);

@@ -1,13 +1,14 @@
 // What the routes serve from the one aging reconstruction (agingAsOf.ts, PR-9.A3, E2-R18): the aging
-// report, the dashboard aging widget, the overdue / upcoming-due lists, the due-date schedules and the
-// party book. Every age here is the one age rule (documentAge: WIB business days from dueDate, or from
-// the document date without one). Money stays Decimal until these views turn it into JSON numbers.
+// report, the dashboard aging widget and the party book; and the open-now lists (overdue, upcoming-due,
+// the due-date schedules) from the stored outstanding. Every age here is the one age rule (documentAge:
+// calendar days between WIB business dates, from dueDate, or from the document date without one).
+// Money stays Decimal until these views turn it into JSON numbers.
 import { Prisma, type PrismaClient } from '@prisma/client';
 import { translateMessage } from '../../i18n/translateMessage';
 import { DEFAULT_LANGUAGE, type Language } from '../../utils/language';
+import { businessDayOf } from '../../utils/businessDate';
 import {
-  AGING_BUCKETS, payableDocumentsAsOf, receivableDocumentsAsOf,
-  type AgingBuckets, type AgingDocument, type AgingReport, type AgingSide,
+  AGING_BUCKETS, documentAge, type AgingBuckets, type AgingDocument, type AgingReport, type AgingSide,
 } from './agingAsOf';
 import type { Day } from '../ledger/ledgerQueries';
 
@@ -127,22 +128,40 @@ export function agingWidgetView(ar: AgingReport, ap: AgingReport, lang: Language
   };
 }
 
-export interface OpenDocument extends AgingDocument {
+/** An open invoice as the operational lists show it: what is left on it now and its age today. */
+export type OpenDocument = Pick<AgingDocument, 'id' | 'number' | 'partyId' | 'partyName' | 'day' | 'dueDay' | 'age' | 'grandTotal' | 'outstanding'> & {
   side: AgingSide;
-}
+};
 
-/** Sales and purchase invoices with something still owed at the end of `asOf`, each with its age. */
-export async function openDocumentsAsOf(tx: Tx, asOf: Day, sides: readonly AgingSide[] = ['RECEIVABLE', 'PAYABLE']): Promise<OpenDocument[]> {
+const OPEN_NOW = { outstanding: { gt: 0 }, status: { notIn: ['Draft', 'Cancelled'] as Array<'Draft' | 'Cancelled'> } };
+
+/**
+ * Sales and purchase invoices open now (stored outstanding above 0, not Draft or Cancelled), whatever
+ * their date, each aged on `today` by the one age rule. The overdue / upcoming-due lists and the
+ * schedules are what is open now, not a past position: an invoice dated after today is listed, and a
+ * payment dated after today has already settled what it settled. The aging as of a date (report,
+ * widget, party book) leaves both out until their day, as the GL does.
+ */
+export async function openDocumentsNow(db: Tx, today: Day, sides: readonly AgingSide[] = ['RECEIVABLE', 'PAYABLE']): Promise<OpenDocument[]> {
+  const select = { id: true, invoiceNumber: true, partyId: true, date: true, dueDate: true, grandTotal: true, outstanding: true } as const;
   const out: OpenDocument[] = [];
   for (const side of sides) {
-    const docs = side === 'RECEIVABLE' ? await receivableDocumentsAsOf(tx, asOf) : await payableDocumentsAsOf(tx, asOf);
-    out.push(...docs.filter((d) => d.outstanding.gt(0)).map((d) => ({ ...d, side })));
+    const rows = side === 'RECEIVABLE'
+      ? (await db.salesInvoice.findMany({ where: OPEN_NOW, select: { ...select, customer: { select: { name: true } } } }))
+        .map(({ customer, ...r }) => ({ ...r, partyName: customer.name }))
+      : (await db.purchaseInvoice.findMany({ where: OPEN_NOW, select: { ...select, supplier: { select: { name: true } } } }))
+        .map(({ supplier, ...r }) => ({ ...r, partyName: supplier.name }));
+    out.push(...rows.map((r) => ({
+      side, id: r.id, number: r.invoiceNumber, partyId: r.partyId, partyName: r.partyName,
+      day: businessDayOf(r.date), dueDay: r.dueDate ? businessDayOf(r.dueDate) : null, age: documentAge(today, r),
+      grandTotal: r.grandTotal, outstanding: r.outstanding,
+    })));
   }
   return out;
 }
 
 /** Days left to the age day (0 on it, negative past it); never -0. */
-const daysLeft = (d: AgingDocument): number => 0 - d.age.days || 0;
+const daysLeft = (d: Pick<AgingDocument, 'age'>): number => 0 - d.age.days || 0;
 
 const docType = (d: OpenDocument) => (d.side === 'RECEIVABLE' ? 'sales' as const : 'purchase' as const);
 
@@ -158,7 +177,7 @@ export function overdueView(docs: readonly OpenDocument[], limit: number) {
     }));
 }
 
-/** GET /dashboard/upcoming-due: due today up to `horizon` business days ahead, nearest first. */
+/** GET /dashboard/upcoming-due: due today up to `horizon` days ahead, nearest first. */
 export function upcomingDueView(docs: readonly OpenDocument[], horizon: number, limit: number) {
   return docs
     .filter((d) => d.age.days <= 0 && daysLeft(d) <= horizon)

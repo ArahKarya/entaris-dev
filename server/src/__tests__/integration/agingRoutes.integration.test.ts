@@ -13,6 +13,9 @@
  * - an invoice without a due date ages from its invoice date in the widget, the report and the
  *   schedules (no longer "not yet due");
  * - a bad asOf is a 400;
+ * - the open-now lists (schedules, upcoming-due, overdue) read the stored outstanding: an invoice
+ *   dated after today is listed, one a payment dated after today settled is not; the aging as of
+ *   today leaves both as the GL has them;
  * - volume: 5,000 ledger lines on AR without a party come back as the row without a party.
  * Every test ends with assertArApClean and assertReportsAgree over the fixture parties.
  */
@@ -203,6 +206,51 @@ d('aging routes as of a date (PR-9.A3)', () => {
       const widget = await get(dashboardRouter, '/aging-summary', { asOf: day('12-31') });
       expect(widget.asOf).toBe(day('12-31'));
       expect(c(widget.totalPayable)).toBe(c(await gl(tx, 'AP', day('12-31'))));
+    });
+  });
+
+  it('open-now lists: a future-dated invoice is listed, one settled by a post-dated payment is not; the aging as of today follows the GL', async () => {
+    await inRollback(async (tx, w) => {
+      const today = day('12-22');
+      vi.setSystemTime(new Date(`${today}T05:00:00Z`));
+      try {
+        const line = (rate: number) => [{ itemName: 'IT-AR jasa', itemType: 'service' as const, quantity: 1, rate }];
+        // Customer B: 10 jt due 1 Dec, settled in full by a Receive dated 30 Dec (after today).
+        const settled = await submitSalesInvoiceInTx(tx, {
+          date: day('11-01'), dueDate: day('12-01'), partyId: w.customerB.id, items: line(10 * JT),
+        }, w.userId);
+        await receive(tx, w, { day: day('12-30'), amount: 10 * JT, partyId: w.customerB.id });
+        // Dated 28 Dec (after today): Customer A 4 jt due 5 Jan, Supplier B 50 jt due 27 Jan.
+        const future = await submitSalesInvoiceInTx(tx, {
+          date: day('12-28'), dueDate: `${Y + 1}-01-05`, partyId: w.customerA.id, items: line(4 * JT),
+        }, w.userId);
+        const futurePi = await submitPurchaseInvoiceInTx(tx, {
+          date: day('12-28'), dueDate: `${Y + 1}-01-27`, partyId: w.supplierB.id,
+          items: [piServiceLine(w.accounts.expense.id, { itemName: 'IT-AR jasa', rate: 50 * JT, timbanganDiterima: 1 })],
+        }, w.userId);
+
+        const receivable = await get(operationalRouter, '/receivable-schedule');
+        expect(receivable.invoices.map((i: any) => i.id)).not.toContain(settled.id);
+        expect(receivable.invoices.find((i: any) => i.id === future.id)).toMatchObject({
+          date: day('12-28'), outstanding: 4 * JT, daysUntilDue: 14, status: 'on_track',
+        });
+        const payable = await get(operationalRouter, '/payable-schedule');
+        expect(payable.invoices.find((i: any) => i.id === futurePi.id)).toMatchObject({ outstanding: 50 * JT, daysUntilDue: 36, status: 'on_track' });
+        expect(await get(dashboardRouter, '/upcoming-due')).toContainEqual({
+          type: 'sales', invoiceNumber: future.invoiceNumber, partyName: w.customerA.name, amount: 4 * JT, dueDate: `${Y + 1}-01-05`, daysLeft: 14,
+        });
+        expect((await get(dashboardRouter, '/overdue')).map((o: any) => o.invoiceNumber)).not.toContain(settled.invoiceNumber);
+
+        // The aging as of today is the position at the end of today, as in the GL: the settled invoice
+        // is still open, the future-dated ones are not there yet.
+        const ar = await get(reportsRouter, '/aging', { type: 'Customer' });
+        const row = (body: any, partyId: string) => body.parties.find((p: any) => p.partyId === partyId);
+        expect(row(ar, w.customerB.id)).toMatchObject({ d1to30: 10 * JT, total: 10 * JT, difference: 0 });
+        expect(row(ar, w.customerA.id)).toBeUndefined();
+        expect(c(ar.glTotal)).toBe(c(await gl(tx, 'AR', today)));
+      } finally {
+        vi.setSystemTime(new Date(`${TODAY}T05:00:00Z`));
+      }
     });
   });
 
