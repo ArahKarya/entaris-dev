@@ -57,6 +57,11 @@ describe('CSV export', () => {
     );
   });
 
+  it('leaves the depreciation accounts of land empty', () => {
+    const csv = toFixedAssetCsv([asset({ depreciationMethod: 'none', depreciationAccount: null, accumulatedDepAccount: null })]);
+    expect(csv.split('\n')[1]).toMatch(/,Active,1\.6\.3 Kendaraan,,$/);
+  });
+
   it('builds the import template from real account ids', () => {
     const tpl = importTemplateCsv(coa);
     expect(tpl).toContain(',a-16,a-6,a-17');

@@ -38,8 +38,8 @@ function asset(status = 'Active'): FixedAssetRow {
   };
 }
 
-function renderSheet(props: { status?: string; onCancelEntry?: (t: DepreciationPostTarget) => void; cancellingEntryId?: string | null }) {
-  get.mockResolvedValue({ data: asset(props.status) });
+function renderSheet(props: { status?: string; patch?: Partial<FixedAssetRow>; onCancelEntry?: (t: DepreciationPostTarget) => void; cancellingEntryId?: string | null }) {
+  get.mockResolvedValue({ data: { ...asset(props.status), ...props.patch } });
   const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   return render(
     <QueryClientProvider client={qc}>
@@ -88,5 +88,12 @@ describe('FixedAssetDetailSheet: batal posting penyusutan', () => {
     renderSheet({ onCancelEntry: vi.fn(), cancellingEntryId: 'e2' });
     expect(await screen.findByText(/2 dari 3|2 of 3/)).toBeTruthy();
     expect(postButtons()[0].hasAttribute('disabled')).toBe(true);
+  });
+
+  it('shows land without depreciation accounts, useful life or schedule', async () => {
+    renderSheet({ patch: { depreciationMethod: 'none', usefulLifeMonths: 0, depreciationAccount: null, accumulatedDepAccount: null, depreciationEntries: [] } });
+    expect(await screen.findByText(/^(Tanpa penyusutan|No depreciation)$/)).toBeTruthy();
+    expect(screen.getAllByText('—').length).toBeGreaterThanOrEqual(3);
+    expect(postButtons()).toHaveLength(0);
   });
 });
