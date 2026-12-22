@@ -3118,7 +3118,7 @@
       "group": "Laporan",
       "toolset": "dashboard",
       "module": "reports",
-      "desc": "Metrik ringkas dashboard dari buku besar aktif (bukan saldo akun tersimpan): saldo kas (akun peran Kas), piutang usaha (peran Piutang), hutang usaha (peran Hutang Usaha saja; PPN, uang muka Customer, dan liabilitas lain tidak termasuk), uang muka Supplier (peran Uang Muka Pembelian), nilai persediaan (akun persediaan item + peran Persediaan, sama dengan cek persediaan vs GL) per akhir hari endDate, paling lambat hari ini (baris bertanggal sesudah hari ini belum menjadi saldo), dan laba bersih periode (pendapatan − beban, sama dengan Laba Rugi). Default bulan berjalan; startDate/endDate opsional. Tidak ada pembulatan ke 0: saldo negatif tampil negatif.",
+      "desc": "Metrik ringkas dashboard dari buku besar aktif (bukan saldo akun tersimpan): saldo kas (akun peran Kas), piutang usaha (peran Piutang), hutang usaha (peran Hutang Usaha saja; PPN, uang muka Customer, dan liabilitas lain tidak termasuk), uang muka Supplier (peran Uang Muka Pembelian), nilai persediaan (akun persediaan item + peran Persediaan, sama dengan cek persediaan vs GL) per akhir hari endDate (piutang, hutang, dan uang muka termasuk akun yang memegang peran itu sebelum dipindah, sama dengan rpt_aging), paling lambat hari ini (baris bertanggal sesudah hari ini belum menjadi saldo), dan laba bersih periode (pendapatan − beban, sama dengan Laba Rugi). Default bulan berjalan; startDate/endDate opsional. Tidak ada pembulatan ke 0: saldo negatif tampil negatif.",
       "risk": "read",
       "roles": [
         "Admin",
@@ -11269,7 +11269,7 @@
       "group": "Laporan",
       "toolset": "laporan",
       "module": "reports",
-      "desc": "Laporan arus kas metode langsung dari buku besar (jurnal aktif yang menyentuh akun kas/bank = akun yang dipetakan ke peran CASH di Akun Sistem, per id), dikelompokkan operasi/investasi/pendanaan menurut kategori arus kas akun lawan (atribut COA, E2-R22), dengan saldo kas awal dan akhir. Jurnal saldo awal (sumber OPENING) bukan arus: kasnya masuk saldo kas awal. Transfer antarkas dan jurnal tutup buku tidak tampil. Seluruh kas jurnal yang memuat akun aset tetap (aset tidak lancar + investasi) masuk investasi, termasuk laba/rugi pelepasan. Filter startDate/endDate; default awal tahun berjalan s.d. hari ini.",
+      "desc": "Laporan arus kas metode langsung dari buku besar (jurnal aktif yang menyentuh akun kas/bank = akun yang dipetakan ke peran CASH di Akun Sistem, per id), dikelompokkan operasi/investasi/pendanaan menurut kategori arus kas akun lawan (atribut COA, E2-R22), dengan saldo kas awal dan akhir. Jurnal saldo awal (sumber OPENING) bukan arus: kasnya masuk saldo kas awal. Transfer antarkas dan jurnal tutup buku tidak tampil. Seluruh kas jurnal yang memuat akun aset tetap (akun peran Aset Tetap atau Akumulasi Penyusutan di Akun Sistem, atau akun yang dipakai di daftar Aset Tetap) masuk investasi, termasuk laba/rugi pelepasan; akun investasi lain (mis. Piutang Owner, Uang Jaminan) hanya barisnya sendiri. Filter startDate/endDate; default awal tahun berjalan s.d. hari ini.",
       "risk": "read",
       "roles": [
         "Admin",
@@ -11356,7 +11356,7 @@
       "group": "Laporan",
       "toolset": "laporan",
       "module": "reports",
-      "desc": "Laporan HPP/margin kotor per item dari nilai yang DIPOSTING pada periode (Invoice penjualan bukan Draft/Cancelled, menurut tanggal Invoice): HPP = nilai mutasi keluar Surat Jalan aktif yang ditagih baris itu (Invoice lama tanpa Surat Jalan: mutasi keluar milik Invoice), pendapatan = DPP neto baris (sesudah potongan/biaya lain header, tanpa PPN/PPh), dikurangi retur penjualan aktif bertanggal di periode (DPP neto retur dan nilai barang masuk retur). Tidak dihitung ulang dengan rata-rata biaya sekarang. Invoice lama yang PPN header-nya dijurnal sebagai pendapatan hanya dihitung DPP-nya (meta.headerTaxInRevenue). glCheck membandingkan HPP laporan dengan mutasi akun peran HPP periode yang sama per asal (SalesInvoice, SalesReturn, InventoryTrueUp, ProductionRun, tipe mutasi stok lain, Other); difference = HPP yang bukan dari penjualan (produksi, true-up, opname, manual). Default awal tahun s.d. hari ini.",
+      "desc": "Laporan HPP/margin kotor per item dari nilai yang DIPOSTING pada periode (Invoice penjualan bukan Draft/Cancelled, menurut tanggal Invoice): HPP = nilai mutasi keluar Surat Jalan aktif yang ditagih baris itu (Invoice lama tanpa Surat Jalan: mutasi keluar milik Invoice), pendapatan = DPP neto baris (sesudah potongan/biaya lain header, tanpa PPN/PPh), dikurangi retur penjualan aktif bertanggal di periode (DPP neto retur dan nilai barang masuk retur). Tidak dihitung ulang dengan rata-rata biaya sekarang. Invoice lama yang PPN header-nya dijurnal sebagai pendapatan hanya dihitung DPP-nya (meta.headerTaxInRevenue). glCheck membandingkan HPP laporan dengan mutasi akun peran HPP periode yang sama (termasuk jurnal HPP penjualan di akun yang memegang peran itu sebelum dipindah) per asal (SalesInvoice, SalesReturn, InventoryTrueUp, ProductionRun, tipe mutasi stok lain, Other); difference = HPP yang bukan dari penjualan (produksi, true-up, opname, manual). Default awal tahun s.d. hari ini.",
       "risk": "read",
       "roles": [
         "Admin",
