@@ -6784,7 +6784,7 @@
       "group": "Master & Sistem",
       "toolset": "sistem",
       "module": "audit",
-      "desc": "Jalankan diagnostik integritas data secara paralel: sinkron ledger per jurnal dengan sebab (ALE vs JournalItem Sync), selisih saldo akun, jurnal tak seimbang, ledger yatim, selisih stock movement, selisih stok gudang, Piutang di Buku Besar vs sisa tagihan invoice per Customer (AR vs Subledger), Uang Muka Customer di Buku Besar vs sisa uang muka per Customer (Customer Deposit vs Subledger), saldo uang muka tersimpan Customer vs sisa uang muka (Customer Deposit Counter), Hutang di Buku Besar vs sisa tagihan invoice pembelian + saldo awal hutang per Supplier (AP vs Subledger), Hutang Belum Ditagih di Buku Besar vs STT yang belum ditagih per Supplier (Accrued Payable vs Receipts), Uang Muka Pembelian di Buku Besar dan saldo uang muka tersimpan mitra vs sisa uang muka per Supplier (Vendor Deposit vs Subledger), entri Buku Besar jurnal yang tercatat di Tahun Buku berbeda dengan tanggalnya (ALE vs Fiscal Year), akun lama role neraca akun sistem yang masih bersaldo setelah pemindahan pemetaan (Former Role Accounts, pindahkan lewat sysacct_sweep), baris Buku Besar bertipe dokumen di luar jurnal per tipe dan berapa dokumen yang juga tercatat lewat jurnal (Non-Journal Ledger Entries), sisa saldo tersimpan mitra vs hitungannya (Party Outstanding Drift), laporan keuangan per hari ini saling cocok: Neraca seimbang, Laba Rugi tahun buku berjalan = Laba Tahun Berjalan di Neraca, kas awal + arus kas = kas akhir = kas di Neraca (Reports Agree, error bila beda; detail comparison balanceSheet/profitLoss/cashFlow/cashFlowClosing dengan value, counterpart, difference), mitra yang aging-nya (invoice + saldo awal + penyesuaian) berbeda dengan Piutang/Hutang di Buku Besar, termasuk baris tanpa mitra (Aging vs GL, warning), invoice penjualan/pembelian yang sisa tagihan tersimpannya berbeda dengan hitungan aging hari ini (Aging vs Stored Outstanding, warning), dan trigger database wajib (jejak audit hanya-tambah). Semua cek selain selisih saldo akun hanya deteksi (tanpa perbaikan otomatis). Sinkron ledger: warning bila semua temuan adalah STT yang dibatalkan dengan cara lama (jurnal -CXL) di tahun terbuka, error untuk sebab lain atau tahun tertutup; detail memuat sebab (no-ledger, ledger-without-journal, cancelled-active-ale, legacy-stt-pair, draft-with-ale, amount-differs). Cek Tahun Buku berstatus error bila melibatkan tahun buku tertutup; cek AR, Uang Muka Customer, AP, Hutang Belum Ditagih, dan Uang Muka Pembelian memakai saldo hari ini; dua cek pembelian hanya peringatan dan belum menahan tutup buku. count adalah jumlah temuan seluruhnya; details paling banyak 20 baris. Hanya membaca.",
+      "desc": "Jalankan diagnostik integritas data secara paralel: sinkron ledger per jurnal dengan sebab (ALE vs JournalItem Sync), selisih saldo akun, jurnal tak seimbang, ledger yatim, selisih stock movement, selisih stok gudang, Piutang di Buku Besar vs sisa tagihan invoice per Customer (AR vs Subledger), Uang Muka Customer di Buku Besar vs sisa uang muka per Customer (Customer Deposit vs Subledger), saldo uang muka tersimpan Customer vs sisa uang muka (Customer Deposit Counter), Hutang di Buku Besar vs sisa tagihan invoice pembelian + saldo awal hutang per Supplier (AP vs Subledger), Hutang Belum Ditagih di Buku Besar vs STT yang belum ditagih per Supplier (Accrued Payable vs Receipts), Uang Muka Pembelian di Buku Besar dan saldo uang muka tersimpan mitra vs sisa uang muka per Supplier (Vendor Deposit vs Subledger), entri Buku Besar jurnal yang tercatat di Tahun Buku berbeda dengan tanggalnya (ALE vs Fiscal Year), akun lama role neraca akun sistem yang masih bersaldo setelah pemindahan pemetaan (Former Role Accounts, pindahkan lewat sysacct_sweep), Hutang Reimburse Karyawan di Buku Besar vs reimbursement disetujui yang belum dibayar dan kelebihan belanja pertanggungjawaban yang belum dilunasi (Reimbursement Payable vs GL, warning; note remapResidue = sapu lewat sysacct_sweep), baris Buku Besar bertipe dokumen di luar jurnal per tipe dan berapa dokumen yang juga tercatat lewat jurnal (Non-Journal Ledger Entries), sisa saldo tersimpan mitra vs hitungannya (Party Outstanding Drift), laporan keuangan per hari ini saling cocok: Neraca seimbang, Laba Rugi tahun buku berjalan = Laba Tahun Berjalan di Neraca, kas awal + arus kas = kas akhir = kas di Neraca (Reports Agree, error bila beda; detail comparison balanceSheet/profitLoss/cashFlow/cashFlowClosing dengan value, counterpart, difference), mitra yang aging-nya (invoice + saldo awal + penyesuaian) berbeda dengan Piutang/Hutang di Buku Besar, termasuk baris tanpa mitra (Aging vs GL, warning), invoice penjualan/pembelian yang sisa tagihan tersimpannya berbeda dengan hitungan aging hari ini (Aging vs Stored Outstanding, warning), dan trigger database wajib (jejak audit hanya-tambah). Semua cek selain selisih saldo akun hanya deteksi (tanpa perbaikan otomatis). Sinkron ledger: warning bila semua temuan adalah STT yang dibatalkan dengan cara lama (jurnal -CXL) di tahun terbuka, error untuk sebab lain atau tahun tertutup; detail memuat sebab (no-ledger, ledger-without-journal, cancelled-active-ale, legacy-stt-pair, draft-with-ale, amount-differs). Cek Tahun Buku berstatus error bila melibatkan tahun buku tertutup; cek AR, Uang Muka Customer, AP, Hutang Belum Ditagih, dan Uang Muka Pembelian memakai saldo hari ini; dua cek pembelian hanya peringatan dan belum menahan tutup buku. count adalah jumlah temuan seluruhnya; details paling banyak 20 baris. Hanya membaca.",
       "risk": "read",
       "roles": [
         "Admin"
@@ -9339,7 +9339,7 @@
       "group": "Bank & Kas",
       "toolset": "pengajuan-pembayaran",
       "module": "payment_request",
-      "desc": "Detail satu pengajuan: header, rincian biaya, lampiran, riwayat tahap (history), jurnal pembayaran, data pertanggungjawaban uang muka, daftar jurnal selain pembayaran yang masih aktif (journals: jenis, hari asal (originDay; tanggal jurnalnya lebih akhir bila periodenya sudah ditutup), jumlah uang muka yang ditutup), umur uang muka, dan daftar aksi yang boleh dilakukan user saat ini (edit, decide, verify, pay, cancel, cancelPayment, settlement.*).",
+      "desc": "Detail satu pengajuan: header, rincian biaya, lampiran, riwayat tahap (history), jurnal pembayaran, data pertanggungjawaban uang muka, daftar jurnal selain pembayaran yang masih aktif (journals: jenis SETTLEMENT/ACCRUAL, hari asal (originDay; tanggal jurnalnya lebih akhir bila periodenya sudah ditutup), jumlah uang muka yang ditutup), hutang reimburse yang sudah dibukukan (accrual: akun dan payFrom = tanggal bayar paling awal), peringatan untuk Keuangan (warnings: mengapa beban reimbursement baru dibukukan saat dibayar), umur uang muka, dan daftar aksi yang boleh dilakukan user saat ini (edit, decide, verify, pay, cancel, cancelPayment, settlement.*).",
       "risk": "read",
       "roles": [
         "Admin",
@@ -23786,7 +23786,7 @@
       "group": "Bank & Kas",
       "toolset": "pengajuan-pembayaran",
       "module": "payment_request",
-      "desc": "Menyetujui pengajuan pada tahap sekarang: SUBMITTED → PENDING_FINANCE; PENDING_FINANCE → PENDING_DIRECTOR bila ada aturan PaymentRequest yang cocok ambang nominalnya, selain itu APPROVED (Siap Dibayar); PENDING_DIRECTOR → APPROVED. Pada tahap Keuangan boleh menyertakan lineAccounts (akun biaya per baris).",
+      "desc": "Menyetujui pengajuan pada tahap sekarang: SUBMITTED → PENDING_FINANCE; PENDING_FINANCE → PENDING_DIRECTOR bila ada aturan PaymentRequest yang cocok ambang nominalnya, selain itu APPROVED (Siap Dibayar); PENDING_DIRECTOR → APPROVED. Pada tahap Keuangan boleh menyertakan lineAccounts (akun biaya per baris). Persetujuan terakhir REIMBURSEMENT langsung membukukan bebannya di bulan belanja (lihat postingEffect); untuk itu semua baris wajib punya akun biaya sejak tahap Keuangan.",
       "risk": "critical",
       "roles": [
         "Admin",
@@ -23846,13 +23846,17 @@
       "level": 2,
       "phase": 1,
       "draftCapable": false,
-      "postingEffect": "Tidak ada efek GL/stok (pembayaran terjadi di langkah pay). Menentukan direktur penyetuju dan membuat pengajuan siap dibayar.",
+      "postingEffect": "Tidak ada efek stok. Persetujuan terakhir jenis REIMBURSEMENT, bila akun sistem Hutang Reimburse Karyawan (EMPLOYEE_REIMBURSE_PAYABLE) dipetakan dan semua baris bertanggal: satu jurnal JV-… per bulan belanja, DR akun biaya / CR Hutang Reimburse Karyawan, bertanggal akhir bulan belanja (bulan berjalan: tanggal persetujuan); periode terkunci/tertutup pindah ke hari pertama periode terbuka. Selain itu tidak ada jurnal: beban dibukukan saat payreq_pay. Menentukan direktur penyetuju dan membuat pengajuan siap dibayar.",
       "confirm_template": "SETUJUI Pengajuan Pembayaran {id}? Catatan: {note}",
       "accessNote": "Hak memutuskan bergantung tahap: SUBMITTED = atasan langsung pengaju; PENDING_FINANCE = user dengan izin payment_request edit (Keuangan); PENDING_DIRECTOR = role dari aturan approval PaymentRequest (atau super-admin). Tidak ada yang boleh memproses pengajuannya sendiri.",
       "errors": [
         "400: tidak sedang menunggu persetujuan",
         "400: tidak dapat memproses pengajuan sendiri",
         "400: bukan atasan/Keuangan/direktur yang berwenang",
+        "400: akun biaya baris N belum diisi (reimbursement yang akan dibukukan); sertakan lineAccounts",
+        "400: tanggal belanja baris N sesudah hari ini; kembalikan untuk direvisi (payreq_return)",
+        "400 FISCAL_YEAR_MISSING: belum ada tahun buku untuk bulan belanjanya",
+        "400 PERIOD_LOCKED: hari pertama periode terbuka belum tiba",
         "400 ACCOUNT_CONTROL: akun biaya adalah akun kontrol (Piutang/Hutang Usaha, Persediaan, Hutang Belum Tagih, Uang Muka Customer/Supplier) atau akun PPN; pengajuan dana tidak pernah boleh memakai akun itu, juga untuk Admin. Pilih akun beban; bayar Supplier lewat pay_record, uang muka lewat modul Uang Muka"
       ],
       "related": [
@@ -23867,7 +23871,7 @@
       "group": "Bank & Kas",
       "toolset": "pengajuan-pembayaran",
       "module": "payment_request",
-      "desc": "Pengaju membatalkan pengajuannya selama belum PAID/ditolak/dibatalkan (DRAFT, REVISION, SUBMITTED, PENDING_FINANCE, PENDING_DIRECTOR, APPROVED). Status CANCELLED, final. Alasan opsional (reason).",
+      "desc": "Pengaju membatalkan pengajuannya selama belum PAID/ditolak/dibatalkan (DRAFT, REVISION, SUBMITTED, PENDING_FINANCE, PENDING_DIRECTOR, APPROVED). Status CANCELLED, final. Alasan (reason) opsional, tetapi wajib untuk reimbursement APPROVED yang bebannya sudah dibukukan (payreq_get accrual terisi): itu hanya bisa dibatalkan pemegang hak doc.cancel, yaitu pengajunya sendiri atau Keuangan, dan jurnal akrualnya ikut di-void.",
       "risk": "critical",
       "roles": [
         "Admin",
@@ -23892,7 +23896,7 @@
           "in": "body",
           "type": "string",
           "required": false,
-          "description": "Alasan pembatalan (maks 1000 karakter)."
+          "description": "Alasan pembatalan (maks 1000 karakter); wajib min 3 karakter bila accrual terisi."
         }
       ],
       "output": {
@@ -23905,12 +23909,15 @@
       "level": 2,
       "phase": 1,
       "draftCapable": false,
-      "postingEffect": "Tidak ada efek GL/stok (pengajuan belum dibayar). Pengajuan yang sudah PAID tidak bisa dibatalkan di sini: Keuangan harus membatalkan pembayaran dulu.",
+      "postingEffect": "Tidak ada efek GL/stok, kecuali reimbursement yang bebannya sudah dibukukan saat disetujui: semua jurnal akrualnya di-void, atau ditolak utuh bila salah satu periodenya tertutup atau terkunci. Pengajuan yang sudah PAID tidak bisa dibatalkan di sini: Keuangan harus membatalkan pembayaran dulu.",
       "confirm_template": "BATALKAN Pengajuan Pembayaran {id}?",
-      "accessNote": "Hanya pengaju.",
+      "accessNote": "Hanya pengaju; reimbursement yang sudah dibukukan: pemegang hak doc.cancel (pengaju atau Keuangan).",
       "errors": [
         "400: hanya pengaju",
-        "400: sudah dibayar/ditolak/dibatalkan"
+        "400: sudah dibayar/ditolak/dibatalkan",
+        "400: beban sudah dibukukan sebagai hutang reimburse, butuh hak doc.cancel",
+        "400 PERIOD_CLOSED: tahun buku jurnal akrualnya tertutup",
+        "400 PERIOD_LOCKED: periode jurnal akrualnya dikunci (period_lock_get)"
       ],
       "related": [
         "payreq_cancel_payment"
@@ -23921,7 +23928,7 @@
       "group": "Bank & Kas",
       "toolset": "pengajuan-pembayaran",
       "module": "payment_request",
-      "desc": "Keuangan membatalkan pembayaran: jurnal pembayaran di-void dan pengajuan kembali ke APPROVED (Siap Dibayar). Ditolak bila pertanggungjawaban uang muka sudah berjalan/selesai atau tahun buku jurnal sudah ditutup. Alasan wajib.",
+      "desc": "Keuangan membatalkan pembayaran: jurnal pembayaran di-void dan pengajuan kembali ke APPROVED (Siap Dibayar). Jurnal akrual reimbursement tetap ada, jadi hutangnya terbuka lagi. Ditolak bila pertanggungjawaban uang muka sudah berjalan/selesai atau tahun buku jurnal sudah ditutup. Alasan wajib.",
       "risk": "critical",
       "roles": [
         "Admin",
@@ -23957,7 +23964,7 @@
       "level": 2,
       "phase": 1,
       "draftCapable": false,
-      "postingEffect": "Membalik jurnal pembayaran (void): akun biaya/Uang Muka Karyawan dan Kas/Bank kembali ke saldo sebelum bayar.",
+      "postingEffect": "Membalik jurnal pembayaran (void): akun biaya/Uang Muka Karyawan/Hutang Reimburse Karyawan dan Kas/Bank kembali ke saldo sebelum bayar.",
       "confirm_template": "BATALKAN pembayaran Pengajuan {id}? Jurnal akan di-void. Alasan: {reason}",
       "accessNote": "Keuangan (payment_request edit).",
       "errors": [
@@ -23978,7 +23985,7 @@
       "group": "Bank & Kas",
       "toolset": "pengajuan-pembayaran",
       "module": "payment_request",
-      "desc": "Keuangan membayar pengajuan berstatus APPROVED (Siap Dibayar): memposting satu jurnal seimbang dari akun kas/bank yang dipilih pada paymentDate dan mengubah status menjadi PAID. Jenis uang muka/perjalanan dinas memunculkan kewajiban pertanggungjawaban bila type.requiresSettlement.",
+      "desc": "Keuangan membayar pengajuan berstatus APPROVED (Siap Dibayar): memposting satu jurnal seimbang dari akun kas/bank yang dipilih pada paymentDate dan mengubah status menjadi PAID. Reimbursement yang bebannya sudah dibukukan saat disetujui (payreq_get accrual terisi) melunasi hutangnya; paymentDate paling awal = accrual.payFrom. Jenis uang muka/perjalanan dinas memunculkan kewajiban pertanggungjawaban bila type.requiresSettlement.",
       "risk": "critical",
       "roles": [
         "Admin",
@@ -24030,7 +24037,7 @@
       "level": 2,
       "phase": 1,
       "draftCapable": false,
-      "postingEffect": "Jurnal JV-… (status Submitted): jenis biasa → DR akun biaya per baris (dikelompokkan per akun) / CR Kas/Bank (akun CASH); CASH_ADVANCE & TRAVEL → DR Uang Muka Karyawan (1.5.6) / CR Kas/Bank. Tahun buku harus terbuka. Tidak ada efek stok.",
+      "postingEffect": "Jurnal JV-… (status Submitted): jenis biasa → DR akun biaya per baris (dikelompokkan per akun) / CR Kas/Bank (akun CASH); reimbursement ber-accrual → DR Hutang Reimburse Karyawan (akun yang memegang saldonya) / CR Kas/Bank; CASH_ADVANCE & TRAVEL → DR Uang Muka Karyawan (1.5.6) / CR Kas/Bank. Tahun buku harus terbuka. Tidak ada efek stok.",
       "confirm_template": "BAYAR Pengajuan Pembayaran {id} dari akun {cashAccountId} tanggal {paymentDate}? Jurnal kas/bank akan diposting.",
       "accessNote": "Keuangan (payment_request edit); bukan pengaju.",
       "prerequisites": [
@@ -24043,6 +24050,7 @@
         "400: sudah dibayar",
         "400: akun biaya baris N belum diisi",
         "400: akun kas sama dengan akun biaya",
+        "400 PAYMENT_BEFORE_ACCRUAL: tanggal bayar sebelum hutang reimburse dibukukan; pakai accrual.payFrom atau sesudahnya",
         "400 CASH_ACCOUNT_NOT_MAPPED: akun belum dipetakan sebagai Kas & Bank (peran CASH, dicocokkan per id; nomor 1.1.x saja tidak cukup) di Pengaturan > Akun Sistem",
         "400: tahun buku ditutup",
         "400 PERIOD_LOCKED: tanggal dokumen pada atau sebelum tanggal kunci periode bulanan (period_lock_get); minta pemegang hak period.lock memundurkan kunci",
@@ -33525,7 +33533,7 @@
       "group": "Bank & Kas",
       "toolset": "pengajuan-pembayaran",
       "module": "payment_request",
-      "desc": "Keuangan menetapkan/mengubah akun biaya per baris rincian pada tahap PENDING_FINANCE, PENDING_DIRECTOR atau APPROVED (sebelum dibayar). Akun harus akun detail aktif.",
+      "desc": "Keuangan menetapkan/mengubah akun biaya per baris rincian pada tahap PENDING_FINANCE, PENDING_DIRECTOR atau APPROVED (sebelum dibayar). Akun harus akun detail aktif. Reimbursement yang bebannya sudah dibukukan saat disetujui tidak bisa diganti akunnya.",
       "risk": "write",
       "roles": [
         "Admin",
@@ -33575,12 +33583,13 @@
       "level": 2,
       "phase": 1,
       "draftCapable": false,
-      "postingEffect": "Tidak ada efek GL/stok; menentukan akun DR jurnal saat dibayar.",
+      "postingEffect": "Tidak ada efek GL/stok; menentukan akun DR jurnal saat dibayar, atau saat disetujui untuk reimbursement.",
       "confirm_template": "Atur akun biaya {lineAccounts} baris pada pengajuan {id}?",
       "accessNote": "Keuangan (payment_request edit), bukan pengaju.",
       "errors": [
         "400: hanya Keuangan",
         "400: tahap tidak sesuai",
+        "400 PR_ACCRUED: beban sudah dibukukan; batalkan pengajuannya lalu ajukan ulang",
         "400: akun bukan akun detail aktif",
         "400 ACCOUNT_CONTROL: akun biaya adalah akun kontrol (Piutang/Hutang Usaha, Persediaan, Hutang Belum Tagih, Uang Muka Customer/Supplier) atau akun PPN; pengajuan dana tidak pernah boleh memakai akun itu, juga untuk Admin. Pilih akun beban; bayar Supplier lewat pay_record, uang muka lewat modul Uang Muka"
       ],
