@@ -39,11 +39,15 @@ const tf = i18n.getFixedT(null, 'finance') as unknown as (key: string, opts?: Re
 beforeEach(() => {
   get.mockReset();
   post.mockReset();
-  get.mockResolvedValue({ data: { data: [
+  const accounts = [
     { id: 'exp', accountNumber: '6.16', name: 'Beban Perbaikan', accountType: 'EXPENSE', isGroup: false },
     { id: 'cash', accountNumber: '1.1.1', name: 'Kas Kecil', accountType: 'ASSET', isGroup: false },
     { id: 'ap', accountNumber: '2.1.1', name: 'Hutang Usaha', accountType: 'LIABILITY', isGroup: false, partyRole: 'AP' },
-  ] } });
+  ];
+  // GET /coa/flat?rule=payment_account lists the CASH-mapped accounts only (E2-R19).
+  get.mockImplementation(async (_url: string, config?: { params?: { rule?: string } }) => ({
+    data: { data: config?.params?.rule === 'payment_account' ? accounts.filter((a) => a.id === 'cash') : accounts },
+  }));
   post.mockResolvedValue({ data: { id: 'je-1' } });
 });
 

@@ -70,9 +70,9 @@ describe('EamBillPayDialog: akun jurnal service kendaraan (E7-R6)', () => {
     expect(document.querySelector<HTMLInputElement>('input[inputmode="decimal"]')!.disabled).toBe(false);
   });
 
-  it('jenis lain tetap menawarkan daftar lama', async () => {
+  it('jenis lain juga hanya menawarkan akun kas yang dipetakan CASH, bukan awalan 1.1 (E2-R19)', async () => {
     renderDialog('MATERIAL_REQUEST');
     await waitFor(() => expect(offered(0)).toEqual(['6.7', '1.3.2']));
-    expect(offered(1)).toEqual(['1.1.1', '1.1.9']);
+    await waitFor(() => expect(offered(1)).toEqual(['1.1.1']));
   });
 });

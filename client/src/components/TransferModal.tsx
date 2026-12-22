@@ -1,5 +1,5 @@
 import React, { useState, useEffect } from 'react';
-import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
+import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
 import api from '../lib/api';
 import { ArrowRightLeft, CheckCircle2, Paperclip } from 'lucide-react';
@@ -15,6 +15,7 @@ import AttachmentUpload from './AttachmentUpload';
 import AttachmentPreview from './AttachmentPreview';
 import { todayLocal } from '@/lib/date';
 import { useIdempotencyKey } from '@/hooks/useIdempotencyKey';
+import { useCashAccounts } from '@/hooks/useCashAccounts';
 
 interface TransferModalProps {
   isOpen: boolean;
@@ -49,16 +50,8 @@ const TransferModal: React.FC<TransferModalProps> = ({ isOpen, onClose }) => {
     }
   }, [isOpen]);
 
-  // Cash/Bank accounts (ASSET, non-group, 1.1.x)
-  const { data: cashAccounts } = useQuery({
-    queryKey: ['cash-accounts'],
-    queryFn: async () => {
-      const res = await api.get('/coa/flat');
-      const all: any[] = res.data.data ?? res.data;
-      return all.filter((a: any) => !a.isGroup && a.accountType === 'ASSET' && a.accountNumber.startsWith('1.1'));
-    },
-    enabled: isOpen,
-  });
+  // Cash/bank = mapped to Kas & Bank by id (E2-R19), the list the server accepts.
+  const { data: cashAccounts } = useCashAccounts(isOpen);
 
   const sourceAccount = cashAccounts?.find((a: any) => a.id === sourceAccountId);
   const destAccount = cashAccounts?.find((a: any) => a.id === destAccountId);

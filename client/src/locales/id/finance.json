@@ -4,7 +4,8 @@
       "updated": "Akun diperbarui.",
       "created": "Akun ditambahkan.",
       "updateFailed": "Gagal mengupdate akun.",
-      "createFailed": "Gagal membuat akun."
+      "createFailed": "Gagal membuat akun.",
+      "cashMapFailed": "Akun dibuat, tetapi gagal dipetakan sebagai Kas & Bank. Petakan di Pengaturan > Akun Sistem."
     },
     "errors": {
       "accountNumber": "Nomor akun wajib diisi.",
@@ -41,7 +42,9 @@
     "cancel": "Batal",
     "saveChanges": "Simpan perubahan",
     "save": "Simpan akun",
-    "lockedHint": "Akun ini sudah punya transaksi, jadi status grupnya terkunci."
+    "lockedHint": "Akun ini sudah punya transaksi, jadi status grupnya terkunci.",
+    "mapAsCash": "Petakan sebagai Kas & Bank",
+    "mapAsCashHint": "Sub-akun lain di grup ini adalah akun kas/bank. Tanpa pemetaan di Akun Sistem, akun ini ditolak di Pembayaran, Pengajuan Pembayaran, Buku Kas, rekonsiliasi, uang jaminan, dan refund uang muka."
   },
   "accountPicker": {
     "placeholder": "Pilih akun…",

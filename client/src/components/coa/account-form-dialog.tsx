@@ -23,6 +23,7 @@ import { Field } from '@/components/shared';
 import { isValidAccountNumber, normalizeAccountNumber, prefixChanged } from '@/lib/accountRules';
 import { apiErrorMessage, rootTypeFromNumber, rootTypeLabel, walkTree, type CoaNode } from './coa-tree';
 import { SystemAccountBadge } from './coa-tree-table';
+import { mapAccountAsCash, offersCashMapping } from './cash-mapping';
 
 const NO_PARENT = '__root__';
 
@@ -33,6 +34,8 @@ export interface AccountFormDialogProps {
   onClose: () => void;
   tree: readonly CoaNode[];
   systemRoles: ReadonlyMap<string, string[]>;
+  /** Accounts mapped to CASH (Settings > System Accounts), in their order. */
+  cashAccountIds?: readonly string[];
 }
 
 function Checkbox({
@@ -67,7 +70,7 @@ function Checkbox({
   );
 }
 
-export function AccountFormDialog({ state, onClose, tree, systemRoles }: AccountFormDialogProps) {
+export function AccountFormDialog({ state, onClose, tree, systemRoles, cashAccountIds = [] }: AccountFormDialogProps) {
   const { t } = useTranslation('finance');
   const queryClient = useQueryClient();
   const open = state !== null;
@@ -82,6 +85,7 @@ export function AccountFormDialog({ state, onClose, tree, systemRoles }: Account
   const [rootType, setRootType] = useState<string>('ASSET');
   const [isGroup, setIsGroup] = useState(false);
   const [isActive, setIsActive] = useState(true);
+  const [mapAsCash, setMapAsCash] = useState(false);
   const [error, setError] = useState('');
   const [fieldErrors, setFieldErrors] = useState<{
     accountNumber?: string;
@@ -107,6 +111,7 @@ export function AccountFormDialog({ state, onClose, tree, systemRoles }: Account
       setName('');
       setRootType(p?.rootType ?? 'ASSET');
       setIsGroup(false);
+      setMapAsCash(false);
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [stateKey]);
@@ -134,12 +139,29 @@ export function AccountFormDialog({ state, onClose, tree, systemRoles }: Account
     }
   };
 
+  const offerCash = !isEdit && offersCashMapping(parent, isGroup, cashAccountIds);
+
   const mutation = useMutation({
-    mutationFn: (payload: Record<string, unknown>) =>
-      isEdit ? api.put(`/coa/${editNode!.id}`, payload) : api.post('/coa', payload),
-    onSuccess: () => {
+    mutationFn: async (payload: Record<string, unknown>): Promise<{ mapError: string | null }> => {
+      if (isEdit) {
+        await api.put(`/coa/${editNode!.id}`, payload);
+        return { mapError: null };
+      }
+      const created = await api.post('/coa', payload);
+      if (!(offerCash && mapAsCash)) return { mapError: null };
+      // The account exists either way; a failed mapping is reported, not rolled back.
+      try {
+        await mapAccountAsCash(cashAccountIds, (created.data as { id: string }).id);
+        return { mapError: null };
+      } catch (e) {
+        return { mapError: apiErrorMessage(e, t('accountFormDialog.toast.cashMapFailed')) };
+      }
+    },
+    onSuccess: ({ mapError }) => {
       queryClient.invalidateQueries({ queryKey: ['coa'] });
+      if (mapAsCash && offerCash) queryClient.invalidateQueries({ queryKey: ['system-accounts'] });
       toast.success(isEdit ? t('accountFormDialog.toast.updated') : t('accountFormDialog.toast.created'));
+      if (mapError) toast.error(mapError);
       onClose();
     },
     onError: (e) => setError(apiErrorMessage(e, isEdit ? t('accountFormDialog.toast.updateFailed') : t('accountFormDialog.toast.createFailed'))),
@@ -280,6 +302,14 @@ export function AccountFormDialog({ state, onClose, tree, systemRoles }: Account
               hint={locked ? t('accountFormDialog.lockedHint') : t('accountFormDialog.isGroupHint')}
               disabled={locked}
             />
+            {offerCash && (
+              <Checkbox
+                checked={mapAsCash}
+                onChange={setMapAsCash}
+                label={t('accountFormDialog.mapAsCash')}
+                hint={t('accountFormDialog.mapAsCashHint')}
+              />
+            )}
             {isEdit && (
               <Checkbox
                 checked={isActive}

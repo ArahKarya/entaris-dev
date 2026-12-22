@@ -7,6 +7,7 @@ import { Eye, Plus, Trash2 } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { toast } from 'sonner';
 import api from '@/lib/api';
+import { useCashAccounts } from '@/hooks/useCashAccounts';
 import { formatDate, formatNumber, formatRupiah, toNumber } from '@/lib/format';
 import { statusOptions } from '@/lib/status';
 import { can } from '@/lib/permissions';
@@ -44,14 +45,6 @@ interface ReconciliationRow {
   createdAt: string;
 }
 
-interface CashAccount {
-  id: string;
-  name: string;
-  accountNumber: string;
-  accountType: string;
-  isGroup?: boolean;
-}
-
 const ENDPOINT = '/reconciliation';
 const FILTER_KEYS = ['status', 'accountId', 'startDate', 'endDate'] as const;
 const STATUS_FILTER = statusOptions(['Draft', 'Completed']);
@@ -67,18 +60,6 @@ const money = (v: Money | null | undefined) => formatRupiah(v, { symbol: false }
 const difference = (r: ReconciliationRow) => num(r.statementBalance) - num(r.bookBalance);
 const errorMessage = (e: unknown, fallback: string) =>
   (e as { response?: { data?: { error?: string } } })?.response?.data?.error || fallback;
-
-/** Same source as ReconciliationModal (shared cache key): leaf cash/bank asset accounts. */
-function useCashAccounts() {
-  return useQuery<CashAccount[]>({
-    queryKey: ['coa-cash-accounts'],
-    queryFn: async () => {
-      const res = await api.get('/coa/flat');
-      const all: CashAccount[] = Array.isArray(res.data) ? res.data : res.data.data || [];
-      return all.filter((a) => a.accountType === 'ASSET' && a.accountNumber.startsWith('1.1.') && !a.isGroup);
-    },
-  });
-}
 
 export const BankReconciliation = () => {
   const { t } = useTranslation('finance');

@@ -76,6 +76,8 @@ export const COAPage = () => {
     return out;
   }, [systemQuery.data]);
 
+  const cashAccountIds = useMemo(() => (systemQuery.data?.mappings?.CASH ?? []).map((m) => m.accountId), [systemQuery.data]);
+
   const view = useCoaView(tree);
 
   const handleExport = () => exportToExcel(exportRows(tree), t('coaPage.exportFile'));
@@ -189,7 +191,7 @@ export const COAPage = () => {
         />
       </div>
 
-      <AccountFormDialog state={dialog} onClose={() => setDialog(null)} tree={tree} systemRoles={systemRoles} />
+      <AccountFormDialog state={dialog} onClose={() => setDialog(null)} tree={tree} systemRoles={systemRoles} cashAccountIds={cashAccountIds} />
 
       <OpeningBalanceDialog node={balanceTarget} onClose={() => setBalanceTarget(null)} />
 

@@ -4,7 +4,8 @@
       "updated": "Account updated.",
       "created": "Account added.",
       "updateFailed": "Could not update the account.",
-      "createFailed": "Could not create the account."
+      "createFailed": "Could not create the account.",
+      "cashMapFailed": "The account was created but could not be mapped as Cash & Bank. Map it in Settings > System Accounts."
     },
     "errors": {
       "accountNumber": "Account number is required.",
@@ -41,7 +42,9 @@
     "cancel": "Cancel",
     "saveChanges": "Save changes",
     "save": "Save account",
-    "lockedHint": "This account already has transactions, so its group status is locked."
+    "lockedHint": "This account already has transactions, so its group status is locked.",
+    "mapAsCash": "Map as Cash & Bank",
+    "mapAsCashHint": "The other sub-accounts of this group are cash/bank accounts. Without a System Accounts mapping, this account is refused by Payments, Payment Requests, the Cash Book, reconciliation, guarantee deposits and deposit refunds."
   },
   "accountPicker": {
     "placeholder": "Choose account…",

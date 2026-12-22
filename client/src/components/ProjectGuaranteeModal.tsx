@@ -1,5 +1,5 @@
 import { useState, useEffect } from 'react';
-import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
+import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { Trans, useTranslation } from 'react-i18next';
 import api from '../lib/api';
 import { ShieldCheck } from 'lucide-react';
@@ -16,6 +16,7 @@ import { FormError, OverlayBody, OverlayFooter, OverlayHeader } from './sales/di
 import { dialogShellClass, moneyInputClass } from './sales/dialog-classes-b';
 import { todayLocal } from '@/lib/date';
 import { useIdempotencyKey } from '@/hooks/useIdempotencyKey';
+import { useCashAccounts } from '@/hooks/useCashAccounts';
 
 /** Stored values (sent to the API as-is) and the key of their translated label. */
 const GUARANTEE_TYPES = [
@@ -66,15 +67,8 @@ const ProjectGuaranteeModal: React.FC<ProjectGuaranteeModalProps> = ({ isOpen, o
   // Pemberi proyek bisa customer atau pihak lain — tampilkan semua pihak.
   const partyPicker = usePartyPicker({ selectedId: partyId || null, enabled: isOpen });
 
-  const { data: cashAccounts } = useQuery({
-    queryKey: ['cash-accounts'],
-    queryFn: async () => {
-      const res = await api.get('/coa/flat');
-      const all: any[] = res.data.data ?? res.data;
-      return all.filter((a: any) => !a.isGroup && a.accountType === 'ASSET' && a.accountNumber.startsWith('1.1'));
-    },
-    enabled: isOpen,
-  });
+  // Cash/bank = mapped to Kas & Bank by id (E2-R19), the list the server accepts.
+  const { data: cashAccounts } = useCashAccounts(isOpen);
 
   const { key: idempotencyKey } = useIdempotencyKey(isOpen);
   const mutation = useMutation({
