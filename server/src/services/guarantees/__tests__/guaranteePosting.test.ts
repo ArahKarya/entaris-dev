@@ -31,6 +31,20 @@ describe('guarantee schemas (E8-R7)', () => {
     expect(firstMessage(settle({ date: '', returnAmount: 1 }))).toBe('Format tanggal harus YYYY-MM-DD.');
   });
 
+  it('take a real calendar day or nothing as the expected return date', () => {
+    const create = (extra: Record<string, unknown>) => CreateProjectGuaranteeSchema.safeParse({
+      date: '2026-03-01', partyId: ACC, guaranteeType: 'Penawaran', projectName: 'Proyek', amount: 1, accountId: ACC, ...extra,
+    });
+    for (const expectedReturnDate of ['31/12/2026', '2026-13-01', '2026-02-30']) {
+      const bad = create({ expectedReturnDate });
+      expect(bad.success ? null : bad.error.issues[0]).toMatchObject({ path: ['expectedReturnDate'], message: 'Format tanggal harus YYYY-MM-DD.' });
+    }
+    expect(create({ expectedReturnDate: '2026-12-31' }).data?.expectedReturnDate).toBe('2026-12-31');
+    expect(create({ expectedReturnDate: '' }).data?.expectedReturnDate).toBeNull();
+    expect(create({ expectedReturnDate: null }).data?.expectedReturnDate).toBeNull();
+    expect(create({}).success).toBe(true);
+  });
+
   it('accept roundRemainder alone, but not an empty settlement', () => {
     expect(settle({ roundRemainder: true }).success).toBe(true);
     expect(firstMessage(settle({}))).toBe('Masukkan jumlah dikembalikan atau hangus minimal salah satu.');

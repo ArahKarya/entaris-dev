@@ -96,7 +96,7 @@ export async function createGuaranteeInTx(tx: Tx, input: CreateGuaranteeInput, u
       referenceNo: input.referenceNo || null,
       amount,
       accountId: cashId,
-      expectedReturnDate: input.expectedReturnDate ? new Date(input.expectedReturnDate) : null,
+      expectedReturnDate: input.expectedReturnDate ? dateOf(input.expectedReturnDate) : null,
       notes: input.notes || null,
       status: 'Disetor' satisfies GuaranteeStatus,
       journalEntryId: journal.id,

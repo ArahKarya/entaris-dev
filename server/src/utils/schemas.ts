@@ -518,7 +518,8 @@ export const CreateProjectGuaranteeSchema = z.object({
   referenceNo: z.string().optional().nullable(),
   amount: z.coerce.number().positive('Jumlah jaminan harus lebih dari 0.').refine(atMostTwoDecimals, GUARANTEE_DECIMALS_MESSAGE),
   accountId: z.string().uuid('Akun sumber dana wajib dipilih.'),
-  expectedReturnDate: z.string().optional().nullable(),
+  // An empty form field counts as not filled in.
+  expectedReturnDate: z.preprocess((v) => (v === '' ? null : v), DepositApplyDateSchema.nullish()).optional(),
   notes: z.string().optional().nullable(),
 });
 
