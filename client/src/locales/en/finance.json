@@ -2213,6 +2213,15 @@
     },
     "dayOfMonth": "Day of month",
     "nextRun": "Next run",
+    "endDate": "End date",
+    "endDateHint": "Optional. After the last due date up to this day, the template is switched off automatically.",
+    "preview": {
+      "title": "Next due dates",
+      "loading": "Calculating the schedule…",
+      "failed": "The schedule preview is not available. Check the dates and the frequency.",
+      "none": "No due dates up to the end date.",
+      "ends": "After that the template is switched off automatically."
+    },
     "journal": {
       "title": "Journal details",
       "narration": "Description",
@@ -2258,6 +2267,7 @@
       "executed": "Template run.",
       "alreadyRan": "This due date already has a journal; cancel that journal first to run it again.",
       "executeFailed": "Could not run the template.",
+      "notDueHint": "To run it earlier, change Next run with Edit.",
       "statusUpdated": "Template status updated.",
       "statusFailed": "Could not change the template status."
     },
@@ -2272,11 +2282,15 @@
       "actions": "Actions"
     },
     "lastError": "Run failed {{date}}: {{error}}",
+    "endsOn": "until {{date}}",
+    "overdue_one": "{{count}} period behind",
+    "overdue_other": "{{count}} periods behind",
     "rowActions": "Actions for {{name}}",
     "actions": {
       "edit": "Edit",
       "run": "Run now",
       "catchUp": "Catch up",
+      "rerun": "Run a due date again",
       "deactivate": "Deactivate",
       "activate": "Activate"
     },
@@ -2322,6 +2336,17 @@
       "stopped_other": "{{count}} journals posted, then stopped at due date {{date}}: {{error}}",
       "failed": "Could not catch up the due dates.",
       "previewFailed": "Could not load the due dates."
+    },
+    "rerun": {
+      "title": "Run a due date again?",
+      "description": "Posts one past due date of template {{name}} that has no active journal. The journal is dated on that due date, or on the first day of the open period if its period is locked or closed. The next run does not change.",
+      "cancelledLabel": "Due dates whose journal was cancelled",
+      "day": "Due date",
+      "dayHint": "Pick one from the list above if there is one, or enter a past due date that was once skipped.",
+      "dayRequired": "Enter the due date.",
+      "confirm": "Post journal",
+      "confirmDoubtful": "Not recorded yet, post anyway",
+      "done": "Journal {{number}} posted for due date {{date}}."
     }
   },
   "reviewTable": {
