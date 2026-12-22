@@ -7,9 +7,20 @@ import { computeBalanceSheet } from '../services/reports/balanceSheet';
 import { logger } from '../lib/logger';
 import { compareAccountNumber } from '../utils/accountSort';
 import { computeTrialBalance } from '../services/reports/trialBalance';
+import {
+  LEDGER_BOOK_ACCOUNT_LIMIT,
+  LEDGER_BOOK_ACCOUNT_MAX,
+  LEDGER_BOOK_LINE_LIMIT,
+  LEDGER_BOOK_LINE_MAX,
+  LEDGER_DETAIL_LIMIT,
+  computeLedgerBook,
+  computeLedgerDetail,
+  cursorParam,
+  parsePageLimit,
+} from '../services/reports/ledgerBook';
+import { LEDGER_PAGE_MAX } from '../services/ledger/ledgerQueries';
 import { handleRouteError } from '../utils/errors';
 import { sumMoney } from '../utils/moneySum';
-import { computeImpact } from '../utils/accountBalance';
 import Decimal from 'decimal.js';
 import { asOfBound, businessToday, reportRange } from '../utils/businessDate';
 import operationalRouter from './reports/operational';
@@ -270,7 +281,9 @@ router.get('/aging', async (req, res) => {
   }
 });
 
-// GET /api/reports/ledger-detail — detailed ledger entries for a specific account
+// GET /api/reports/ledger-detail — one account's ledger page (E2-R17, G-46): opening balance before
+// startDate, lines in (date, created_at, id) order with a running balance, closing at endDate;
+// `limit` lines per page (default 500), `cursor` = the previous page's nextCursor.
 router.get('/ledger-detail', async (req, res) => {
   const { accountId } = req.query;
 
@@ -281,166 +294,36 @@ router.get('/ledger-detail', async (req, res) => {
   // Inclusive business days -> half-open [start 00:00, end+1 00:00) WIB.
   const parsed = reportRange(req.query, {});
   if (!parsed.ok) return res.status(400).json({ error: parsed.error });
-  const { gte: startDate, lt: endBefore } = parsed.range;
 
   try {
-    const account = await prisma.account.findUnique({
-      where: { id: accountId },
-      select: { id: true, name: true, accountNumber: true, rootType: true },
-    });
-    if (!account) {
-      return res.status(404).json({ error: 'Akun tidak ditemukan.' });
-    }
-
-    const where: Prisma.AccountingLedgerEntryWhereInput = {
-      accountId,
-      isCancelled: false,
+    const page = {
+      cursor: cursorParam(req.query.cursor),
+      limit: parsePageLimit(req.query.limit, LEDGER_DETAIL_LIMIT, LEDGER_PAGE_MAX),
     };
-    if (startDate || endBefore) where.date = { gte: startDate, lt: endBefore };
-
-    const entries = await prisma.accountingLedgerEntry.findMany({
-      where,
-      orderBy: { date: 'asc' },
-      select: {
-        id: true,
-        date: true,
-        debit: true,
-        credit: true,
-        description: true,
-        referenceType: true,
-        referenceId: true,
-      },
-      take: 10000,
-    });
-
-    // Compute running balance
-    const isDebitNormal = account.rootType === 'ASSET' || account.rootType === 'EXPENSE';
-    let runningBalance = 0;
-    const rows = entries.map((e) => {
-      const debit = Number(e.debit);
-      const credit = Number(e.credit);
-      runningBalance += isDebitNormal ? (debit - credit) : (credit - debit);
-      return {
-        ...e,
-        debit,
-        credit,
-        runningBalance,
-      };
-    });
-
-    return res.json({
-      accountId: account.id,
-      accountName: account.name,
-      accountNumber: account.accountNumber,
-      entries: rows,
-    });
+    const detail = await computeLedgerDetail(prisma, accountId, { start: parsed.startDay, end: parsed.endDay }, page);
+    if (!detail) return res.status(404).json({ error: 'Akun tidak ditemukan.' });
+    return res.json(detail);
   } catch (error) {
-    logger.error({ error }, 'GET /reports/ledger-detail error');
-    return res.status(500).json({ error: 'Gagal mengambil detail buku besar.' });
+    return handleRouteError(res, error, 'GET /reports/ledger-detail', 'Gagal mengambil detail buku besar.');
   }
 });
 
-// GET /api/reports/ledger-book — full ledger with mutations per account
+// GET /api/reports/ledger-book — every account with an opening balance or a line in the range,
+// group and inactive ones included (G-47), `accountLimit` accounts per page with their first
+// `lineLimit` lines (G-68); { accounts, truncated, nextAccountCursor }.
 router.get('/ledger-book', async (req, res) => {
   const parsed = reportRange(req.query, {});
   if (!parsed.ok) return res.status(400).json({ error: parsed.error });
-  const { gte: startDate, lt: endBefore } = parsed.range;
 
   try {
-    // Get all active leaf accounts (non-group)
-    const accounts = await prisma.account.findMany({
-      where: { isActive: true, isGroup: false },
-      select: { id: true, name: true, accountNumber: true, rootType: true },
-      orderBy: { accountNumber: 'asc' },
-    });
-
-    // Sort accounts naturally by account number
-    accounts.sort((a, b) => compareAccountNumber(a.accountNumber, b.accountNumber));
-
-    // Build date filter
-    const dateFilter: Prisma.AccountingLedgerEntryWhereInput = { isCancelled: false };
-    if (startDate || endBefore) dateFilter.date = { gte: startDate, lt: endBefore };
-
-    // Compute opening balance (before startDate) for each account if startDate is given
-    const openingBalances = new Map<string, number>();
-    if (startDate) {
-      const openingEntries = await prisma.accountingLedgerEntry.groupBy({
-        by: ['accountId'],
-        where: { isCancelled: false, date: { lt: startDate } },
-        _sum: { debit: true, credit: true },
-      });
-      for (const entry of openingEntries) {
-        const account = accounts.find(a => a.id === entry.accountId);
-        if (!account) continue;
-        openingBalances.set(account.id, computeImpact(account.rootType, entry._sum.debit ?? 0, entry._sum.credit ?? 0));
-      }
-    }
-
-    // Fetch all ledger entries in the period
-    const allEntries = await prisma.accountingLedgerEntry.findMany({
-      where: dateFilter,
-      orderBy: [{ date: 'asc' }, { createdAt: 'asc' }],
-      select: {
-        id: true,
-        accountId: true,
-        date: true,
-        debit: true,
-        credit: true,
-        description: true,
-        referenceType: true,
-        referenceId: true,
-      },
-      take: 100000,
-    });
-
-    // Group entries by account
-    const entriesByAccount = new Map<string, typeof allEntries>();
-    for (const entry of allEntries) {
-      const list = entriesByAccount.get(entry.accountId) ?? [];
-      list.push(entry);
-      entriesByAccount.set(entry.accountId, list);
-    }
-
-    // Build result: only accounts that have entries or opening balance
-    const result = accounts
-      .filter(account => entriesByAccount.has(account.id) || (openingBalances.get(account.id) ?? 0) !== 0)
-      .map(account => {
-        const openingBalance = openingBalances.get(account.id) ?? 0;
-        let runningBalance = new Decimal(openingBalance);
-
-        const entries = (entriesByAccount.get(account.id) ?? []).map(e => {
-          runningBalance = runningBalance.plus(computeImpact(account.rootType, e.debit, e.credit));
-          return {
-            id: e.id,
-            date: e.date,
-            debit: Number(e.debit),
-            credit: Number(e.credit),
-            description: e.description,
-            referenceType: e.referenceType,
-            runningBalance: runningBalance.toNumber(),
-          };
-        });
-
-        const totalDebit = sumMoney(entries.map((e) => e.debit));
-        const totalCredit = sumMoney(entries.map((e) => e.credit));
-
-        return {
-          accountId: account.id,
-          accountNumber: account.accountNumber,
-          accountName: account.name,
-          rootType: account.rootType,
-          openingBalance,
-          entries,
-          totalDebit,
-          totalCredit,
-          closingBalance: runningBalance.toNumber(),
-        };
-      });
-
-    return res.json(result);
+    const page = {
+      accountCursor: cursorParam(req.query.accountCursor),
+      accountLimit: parsePageLimit(req.query.accountLimit, LEDGER_BOOK_ACCOUNT_LIMIT, LEDGER_BOOK_ACCOUNT_MAX),
+      lineLimit: parsePageLimit(req.query.lineLimit, LEDGER_BOOK_LINE_LIMIT, LEDGER_BOOK_LINE_MAX),
+    };
+    return res.json(await computeLedgerBook(prisma, { start: parsed.startDay, end: parsed.endDay }, page));
   } catch (error) {
-    logger.error({ error }, 'GET /reports/ledger-book error');
-    return res.status(500).json({ error: 'Gagal mengambil data buku besar.' });
+    return handleRouteError(res, error, 'GET /reports/ledger-book', 'Gagal mengambil data buku besar.');
   }
 });
 
