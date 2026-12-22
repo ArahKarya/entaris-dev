@@ -438,7 +438,7 @@ d('cross-Supplier landed-cost voucher (E5-R14, PR-7.11b)', () => {
       const receipt = await callRoute(goodsReceiptsRouter, 'get', '/:id', { params: { id: stt.id }, ...viewer });
       expect(receipt.status).toBe(200);
       const taken = (receipt.body.items as Array<{ landedAllocations: ReceiptAllocationBody[] }>)[0]!.landedAllocations;
-      expect(taken.map((r) => [r.basis, money(r.amount), r.isCancelled, r.purchaseInvoice.invoiceNumber, r.purchaseInvoice.supplier.id, r.purchaseInvoiceItem.itemName]))
+      expect(taken.map((r) => [r.basis, money(r.amount), r.isCancelled, r.purchaseInvoice.invoiceNumber, r.purchaseInvoice.supplier.id, r.purchaseInvoiceItem?.itemName]))
         .toEqual([['QTY', '3000000.00', true, pi.invoiceNumber, w.supplierB.id, 'Angkut gabah']]);
     });
   });
