@@ -2,6 +2,7 @@ import Decimal from 'decimal.js';
 import type { Prisma } from '@prisma/client';
 import type { SystemAccountRole } from '../../types/systemAccounts';
 import { systemAccounts } from '../../services/systemAccounts';
+import { findGuaranteeRegisterDiffs } from '../../services/guarantees/guaranteeRegisterCheck';
 import { createPaymentRequestInTx, payPaymentRequestInTx } from '../../services/paymentRequestService';
 import fixedAssetsRouter from '../../routes/fixedAssets';
 import projectGuaranteesRouter from '../../routes/projectGuarantees';
@@ -180,7 +181,9 @@ export type RegisterName = 'assets' | 'guarantees' | 'advances';
 type RegisterFinder = (db: Tx, opts: { asOf: string }) => Promise<readonly RegisterDiff[]>;
 
 /** The finder of each register, added by the change that builds it (assets, guarantees, advances). */
-const REGISTER_FINDERS: Partial<Record<RegisterName, RegisterFinder>> = {};
+const REGISTER_FINDERS: Partial<Record<RegisterName, RegisterFinder>> = {
+  guarantees: findGuaranteeRegisterDiffs,
+};
 
 /** Difference per account of the named registers as of a day, zero differences left out. */
 export type RegisterSnapshot = ReadonlyMap<string, Decimal>;

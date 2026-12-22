@@ -26,6 +26,22 @@ describe('guarantee schemas (E8-R7)', () => {
     expect(firstMessage(settle({ returnAmount: 1, forfeitAmount: 0.1 + 0.2 }))).toBe(DECIMALS);
   });
 
+  it('take a cash account for a deposit, and none for a guarantee already in the ledger', () => {
+    const create = (over: Record<string, unknown>) => {
+      const r = CreateProjectGuaranteeSchema.safeParse({
+        date: '2026-03-01', partyId: ACC, guaranteeType: 'Penawaran', projectName: 'Proyek', amount: 1, ...over,
+      });
+      return r.success ? null : r.error.issues[0].message;
+    };
+    expect(create({ accountId: ACC })).toBeNull();
+    expect(create({ accountId: ACC, registerOnly: false })).toBeNull();
+    for (const over of [{}, { accountId: '' }, { accountId: null, registerOnly: false }, { accountId: 'x' }]) {
+      expect(create(over)).toBe('Akun sumber dana wajib dipilih.');
+    }
+    for (const over of [{}, { accountId: '' }, { accountId: null }]) expect(create({ ...over, registerOnly: true })).toBeNull();
+    expect(create({ accountId: ACC, registerOnly: true })).toBe('Jaminan yang sudah ada di buku besar dicatat tanpa akun kas/bank.');
+  });
+
   it('take a real calendar day only', () => {
     expect(firstMessage(settle({ date: '2026-02-30', returnAmount: 1 }))).toBe('Format tanggal harus YYYY-MM-DD.');
     expect(firstMessage(settle({ date: '', returnAmount: 1 }))).toBe('Format tanggal harus YYYY-MM-DD.');
