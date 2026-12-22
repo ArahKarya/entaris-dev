@@ -5,6 +5,8 @@ import { prisma } from '../../lib/prisma';
 import { logger } from '../../lib/logger';
 import { systemAccounts } from '../../services/systemAccounts';
 import { buildStockSnapshot } from '../../services/stockSnapshot';
+import { postedSalesCost, type CostRange } from '../../services/reports/postedSalesCost';
+import { hppResponse, profitabilityResponse } from '../../services/reports/postedSalesCostResponse';
 import { buildDailyVendorDeposits } from '../../services/vendorDepositList';
 import { isInflowPaymentType } from '../../services/paymentList';
 import { translateMessage } from '../../i18n/translateMessage';
@@ -19,165 +21,44 @@ function defaultWindow(from: 'year' | 'month'): { start: string; end: string } {
   return { start: from === 'year' ? `${today.slice(0, 4)}-01-01` : `${today.slice(0, 7)}-01`, end: today };
 }
 
+/** The posted-cost report window; reportRange fills both ends from the year default. */
+function postedCostWindow(query: Record<string, unknown>):
+  | { ok: true; range: CostRange; period: { start: string; end: string } }
+  | { ok: false; error: string } {
+  const parsed = reportRange(query, defaultWindow('year'));
+  if (!parsed.ok) return parsed;
+  const { gte, lt } = parsed.range;
+  const { startDay, endDay } = parsed;
+  if (!gte || !lt || !startDay || !endDay) return { ok: false, error: 'Parameter startDate tidak valid.' };
+  return { ok: true, range: { gte, lt }, period: { start: startDay, end: endDay } };
+}
+
+// GET /api/reports/hpp: revenue (DPP neto), posted COGS and gross margin per SKU, net of the period's
+// sales returns, with the COGS-account self-check (services/reports/postedSalesCost.ts, E3-R14).
 router.get('/hpp', async (req, res) => {
-  const parsed = reportRange(req.query, defaultWindow('year'));
-  if (!parsed.ok) return res.status(400).json({ error: parsed.error });
-  const { gte: start, lt: endBefore } = parsed.range;
-  const period = { start: parsed.startDay, end: parsed.endDay };
+  const costWindow = postedCostWindow(req.query);
+  if (!costWindow.ok) return res.status(400).json({ error: costWindow.error });
+  const { range, period } = costWindow;
 
   try {
-    // Get sales with COGS: each sale item with its inventory item cost
-    const salesItems = await prisma.$queryRaw<Array<{
-      item_id: string;
-      item_code: string;
-      item_name: string;
-      category: string;
-      total_qty: number;
-      total_revenue: number;
-      total_cogs: number;
-    }>>`
-      SELECT
-        ii.id AS item_id,
-        ii.code AS item_code,
-        ii.name AS item_name,
-        COALESCE(ii.category, 'Lainnya') AS category,
-        SUM(si.quantity) AS total_qty,
-        SUM(si.amount) AS total_revenue,
-        SUM(si.quantity * ii.average_cost) AS total_cogs
-      FROM sales_invoice_items si
-      JOIN sales_invoices s ON s.id = si.sales_invoice_id
-      LEFT JOIN inventory_items ii ON ii.id = si.inventory_item_id
-      WHERE s.status NOT IN ('Draft', 'Cancelled')
-        AND s.date >= ${start}
-        AND s.date < ${endBefore}
-        AND si.inventory_item_id IS NOT NULL
-      GROUP BY ii.id, ii.code, ii.name, ii.category
-      ORDER BY SUM(si.amount) DESC
-    `;
-
-    const totalRevenue = salesItems.reduce((s, i) => s + Number(i.total_revenue), 0);
-    const totalCogs = salesItems.reduce((s, i) => s + Number(i.total_cogs), 0);
-
-    res.json({
-      period,
-      items: salesItems.map((i) => ({
-        itemId: i.item_id,
-        itemCode: i.item_code,
-        itemName: i.item_name,
-        category: i.category,
-        totalQty: Number(i.total_qty),
-        totalRevenue: Number(i.total_revenue),
-        totalCogs: Number(i.total_cogs),
-        grossMargin: Number(i.total_revenue) - Number(i.total_cogs),
-        marginPct: Number(i.total_revenue) > 0
-          ? +((Number(i.total_revenue) - Number(i.total_cogs)) / Number(i.total_revenue) * 100).toFixed(1)
-          : 0,
-      })),
-      summary: {
-        totalRevenue,
-        totalCogs,
-        grossProfit: totalRevenue - totalCogs,
-        grossMarginPct: totalRevenue > 0 ? +((totalRevenue - totalCogs) / totalRevenue * 100).toFixed(1) : 0,
-      },
-    });
+    const data = await postedSalesCost(prisma, range);
+    return res.json(hppResponse(data, period));
   } catch (error) {
     logger.error({ error }, 'GET /reports/hpp error');
-    res.status(500).json({ error: 'Gagal mengambil laporan HPP.' });
+    return res.status(500).json({ error: 'Gagal mengambil laporan HPP.' });
   }
 });
 
-// GET /api/reports/profitability-per-sku: revenue vs material WAC (at query time) vs loaded HPP per SKU.
-// loaded_cogs = qty x COALESCE(si.unit_cost_loaded, batch.unit_cost, average_cost), so it works without a batch pick.
+// GET /api/reports/profitability-per-sku: the same posted figures (loadedCogs = posted COGS), with
+// "material at today's average" kept only as a labelled comparator.
 router.get('/profitability-per-sku', async (req, res) => {
-  const parsed = reportRange(req.query, defaultWindow('year'));
-  if (!parsed.ok) return res.status(400).json({ error: parsed.error });
-  const { gte: start, lt: endBefore } = parsed.range;
-  const period = { start: parsed.startDay, end: parsed.endDay };
+  const costWindow = postedCostWindow(req.query);
+  if (!costWindow.ok) return res.status(400).json({ error: costWindow.error });
+  const { range, period } = costWindow;
 
   try {
-    const rows = await prisma.$queryRaw<Array<{
-      item_id: string;
-      item_code: string;
-      item_name: string;
-      unit: string;
-      category: string;
-      total_qty: number;
-      total_revenue: number;
-      material_cogs: number;
-      loaded_cogs: number;
-      lines_with_batch: number;
-      total_lines: number;
-    }>>`
-      SELECT
-        ii.id            AS item_id,
-        ii.code          AS item_code,
-        ii.name          AS item_name,
-        ii.unit          AS unit,
-        COALESCE(ii.category, 'Lainnya') AS category,
-        SUM(si.quantity) AS total_qty,
-        SUM(si.amount)   AS total_revenue,
-        SUM(si.quantity * ii.average_cost) AS material_cogs,
-        SUM(si.quantity * COALESCE(si.unit_cost_loaded, ii.average_cost)) AS loaded_cogs,
-        SUM(CASE WHEN si.unit_cost_loaded IS NOT NULL THEN 1 ELSE 0 END) AS lines_with_batch,
-        COUNT(*) AS total_lines
-      FROM sales_invoice_items si
-      JOIN sales_invoices s ON s.id = si.sales_invoice_id
-      LEFT JOIN inventory_items ii ON ii.id = si.inventory_item_id
-      WHERE s.status NOT IN ('Draft', 'Cancelled')
-        AND s.date >= ${start}
-        AND s.date < ${endBefore}
-        AND si.inventory_item_id IS NOT NULL
-      GROUP BY ii.id, ii.code, ii.name, ii.unit, ii.category
-      ORDER BY SUM(si.amount) DESC
-    `;
-
-    const items = rows.map((r) => {
-      const revenue = Number(r.total_revenue);
-      const materialCogs = Number(r.material_cogs);
-      const loadedCogs = Number(r.loaded_cogs);
-      return {
-        itemId: r.item_id,
-        itemCode: r.item_code,
-        itemName: r.item_name,
-        unit: r.unit,
-        category: r.category,
-        totalQty: Number(r.total_qty),
-        totalRevenue: revenue,
-        materialCogs,
-        loadedCogs,
-        materialMargin: revenue - materialCogs,
-        loadedMargin: revenue - loadedCogs,
-        materialMarginPct: revenue > 0 ? +(((revenue - materialCogs) / revenue) * 100).toFixed(1) : 0,
-        loadedMarginPct: revenue > 0 ? +(((revenue - loadedCogs) / revenue) * 100).toFixed(1) : 0,
-        linesWithBatch: Number(r.lines_with_batch),
-        totalLines: Number(r.total_lines),
-        coveragePct: Number(r.total_lines) > 0
-          ? +((Number(r.lines_with_batch) / Number(r.total_lines)) * 100).toFixed(0)
-          : 0,
-      };
-    });
-
-    const totalRevenue = items.reduce((s, i) => s + i.totalRevenue, 0);
-    const totalMaterialCogs = items.reduce((s, i) => s + i.materialCogs, 0);
-    const totalLoadedCogs = items.reduce((s, i) => s + i.loadedCogs, 0);
-
-    return res.json({
-      period,
-      items,
-      summary: {
-        totalRevenue,
-        totalMaterialCogs,
-        totalLoadedCogs,
-        materialGrossProfit: totalRevenue - totalMaterialCogs,
-        loadedGrossProfit: totalRevenue - totalLoadedCogs,
-        materialMarginPct: totalRevenue > 0
-          ? +(((totalRevenue - totalMaterialCogs) / totalRevenue) * 100).toFixed(1)
-          : 0,
-        loadedMarginPct: totalRevenue > 0
-          ? +(((totalRevenue - totalLoadedCogs) / totalRevenue) * 100).toFixed(1)
-          : 0,
-      },
-    });
+    const data = await postedSalesCost(prisma, range);
+    return res.json(profitabilityResponse(data, period));
   } catch (error) {
     logger.error({ error }, 'GET /reports/profitability-per-sku error');
     return res.status(500).json({ error: 'Gagal mengambil laporan profitability per SKU.' });
