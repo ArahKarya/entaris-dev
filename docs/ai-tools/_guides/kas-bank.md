@@ -15,7 +15,7 @@ Toolset **kas-bank** memungkinkan AIRA membaca dan mengoperasikan arus kas Entar
 - Untuk melihat Invoice yang bisa dilunasi, pakai `party_open_invoices` (`side=sales` untuk Customer, `side=purchase` untuk Supplier): semua Invoice terbuka tanpa batas halaman, urut tertua dulu. `si_list`/`pi_list` memuat paling banyak satu halaman, jadi Customer dengan banyak Invoice bisa terpotong.
 - Potongan pembayaran (split ke akun bukan kas, mis. beban komisi) dibagi ke tiap Invoice menurut porsi pembayaran yang melunasi Invoice itu: pembayaran 100 jt dengan komisi 1 jt yang melunasi 60 jt dan 40 jt mencatat potongan 600 rb dan 400 rb. Akun kas = akun berperan Kas & Bank (`CASH`) di Akun Sistem.
 - Pembayaran selalu langsung `Submitted` (tidak ada draf). Nomor `PAY-...`.
-- Daftar: `pay_list` (semua, paging sederhana), `pay_ledger` (Transaksi Kas & Bank gabungan: pembayaran + baris jurnal pada akun kas/bank 1.1.x yang bukan hasil pembayaran, dengan filter tipe/arah/akun/tanggal), `pay_ledger_summary` (KPI uang masuk/keluar/netto), `pay_cash_journals` (100 baris jurnal kas terbaru yang bukan pembayaran).
+- Daftar: `pay_list` (semua, paging sederhana), `pay_ledger` (Transaksi Kas & Bank gabungan: pembayaran + baris jurnal pada akun kas/bank (dipetakan CASH, per id) yang bukan hasil pembayaran, dengan filter tipe/arah/akun/tanggal), `pay_ledger_summary` (KPI uang masuk/keluar/netto), `pay_cash_journals` (100 baris jurnal kas terbaru yang bukan pembayaran).
 - Jenis `VendorDepositRefund` (Supplier mengembalikan uang muka) dan `CustomerDepositRefund` (uang muka Customer dikembalikan) hanya muncul di `pay_ledger`/`pay_list` (baca saja): dibuat dan dibatalkan dari modul Uang Muka Supplier/Customer, **tidak** bisa dicatat lewat `pay_record` dan `pay_cancel` menolaknya (`DEPOSIT_REFUND_USE_DEPOSIT_MODULE`).
 - Arah uang: `Receive`, `CustomerDeposit`, `VendorRefund`, `VendorDepositRefund` = masuk; lainnya (termasuk `CustomerDepositRefund`) keluar. Pembayaran yang akunnya bukan akun kas/bank (uang muka dari retur atau dari kelebihan bayar, di akun Uang Muka) tidak muncul di `pay_ledger` dan tidak dihitung di `pay_ledger_summary`: penerimaan 10 jt dengan sisa 2 jt dijadikan uang muka tetap uang masuk 10 jt. Baris jurnal: debit di akun kas = masuk, kredit = keluar; jenis `Transfer` (pindah buku) bila entri sama punya baris kas di sisi lawan.
 
@@ -106,7 +106,7 @@ Akun kas/bank yang valid = akun detail (non-grup) aktif yang dipetakan sebagai K
 | Refund | `VendorRefund` / `CustomerRefund` |
 | Alokasi | `PaymentAllocation` (pembayaran -> invoice) |
 | Split | `PaymentSplit` (pembayaran multi-akun) |
-| Kas & Bank | akun 1.1.x (Petty Cash, BRI, Mandiri, BRI2, BCA) |
+| Kas & Bank | akun yang dipetakan peran CASH di Akun Sistem, dicocokkan per id (seed: 1.1.1-1.1.5 Petty Cash, BRI, Mandiri, BRI2, BCA). Akun bank baru (mis. 1.1.10) baru dianggap kas sesudah dipetakan; sebelumnya Pembayaran, Pengajuan Pembayaran, Buku Kas, rekonsiliasi, uang jaminan, dan refund uang muka menolaknya dengan `CASH_ACCOUNT_NOT_MAPPED` (Pembayaran: `PAYMENT_ACCOUNT_NOT_CASH`) |
 | Pinbuk / Pindah Buku | jenis `Transfer` pada `pay_ledger` |
 | Saldo Awal | `isOpeningBalance`, akun Ekuitas Saldo Awal 3.1 |
 | Uang Jaminan Proyek | `ProjectGuarantee`, akun 1.8, nomor `UJ-...` |
