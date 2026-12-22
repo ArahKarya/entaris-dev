@@ -73,8 +73,10 @@ const KIND_LABELS: Partial<Record<RestrictedKind, string>> = {
   TAX_OUTPUT: 'PPN Keluaran',
   OPENING_EQUITY: 'Ekuitas Saldo Awal',
   FIXED_ASSET: 'Aset Tetap',
+  ACCUM_DEPRECIATION: 'Akumulasi Penyusutan',
   PROJECT_GUARANTEE: 'Uang Jaminan Proyek',
   EMPLOYEE_ADVANCE: 'Uang Muka Karyawan',
+  EMPLOYEE_REIMBURSE_PAYABLE: 'Hutang Reimburse Karyawan',
 };
 
 export interface PostableRule {
@@ -353,6 +355,22 @@ export const GA_VEHICLE_RULE = {
     alsoRestrict: TAX_ACCOUNT_ROLES,
   },
 } as const satisfies Record<'debit' | 'credit', PostableRule>;
+
+/**
+ * The account that receives the proceeds of a fixed asset disposal (E8-R3): an active detail asset
+ * account, usually cash or bank, or 1.2.4 Other receivables for a sale on credit. Never a control
+ * account (owner decision #6: a receivable without its Invoice would differ from the subledger), a tax or
+ * register account, nor anything in the inventory account group. GET
+ * /api/coa/flat?rule=disposal_proceeds lists the accounts it accepts.
+ */
+export const DISPOSAL_PROCEEDS_RULE: PostableRule = {
+  label: 'Akun hasil pelepasan aset',
+  rootTypes: ['ASSET'],
+  allowControl: false,
+  alsoRestrict: [...TAX_ACCOUNT_ROLES, ...REGISTER_ACCOUNT_ROLES],
+  controlHint: 'Pilih akun Kas & Bank, atau Piutang Lain-lain untuk penjualan kredit.',
+  outsideGroupOf: { role: 'INVENTORY', code: ACCOUNT_CONTROL, unlessHolds: ['CASH', 'EMPLOYEE_ADVANCE'] },
+};
 
 /** System journals whose accounts are all chosen by code (year-end close, reclass target side). Not the cash book or payment requests. */
 export const DOCUMENT_RULE: PostableRule = { label: 'Akun posting', allowControl: true };

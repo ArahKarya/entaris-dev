@@ -1,6 +1,7 @@
 // Posting depreciation of fixed assets (E8-R1, plan step 10 §2.4): the only place that decides whether
 // a schedule row may be posted and on which day, and that writes its journal. The single post, the bulk
-// run and its dry run, and the arrears of closed months all come through here.
+// run and its dry run, the arrears of closed months and the disposal (fixedAssetDisposal.ts) all come
+// through here.
 //
 // Month rule, by the fiscal year and lock date of the row's own month:
 //   open year, after the lock  dated the 1st of the month, in schedule order (DEPRECIATION_NOT_NEXT)
@@ -286,30 +287,57 @@ async function planAsset(
   return { planned, skipped };
 }
 
+/** A JV journal the caller posts right after the depreciation, in the same transaction (the disposal). */
+export interface FollowingJournal {
+  /** Business day, `YYYY-MM-DD`. */
+  day: string;
+  accountIds: readonly string[];
+}
+
+const dateOf = (day: string): Date => new Date(`${day}T00:00:00.000Z`);
+
 /**
- * Posts planned rows, one DEP journal each, in the caller's transaction that locked the assets. A
- * transaction that adds a journal of its own must take that number and lock its accounts together with
- * these (§2.2), not after them.
+ * Posts planned rows, one DEP journal each, in the caller's transaction that locked the assets. The
+ * number and the accounts of the journal in `following` are taken together with these (§2.2), not after
+ * them; the caller posts it with the returned number, also when there is no row to post.
  */
-async function postPlanned(
+export async function postPlannedWith(
   tx: Tx,
   rows: readonly PlannedDepreciation[],
   ctx: { actorId: string; now: Date },
+  following: FollowingJournal,
+): Promise<{ posted: PostedDepreciation[]; followingNumber: string }> {
+  const { posted, followingNumber } = await postRows(tx, rows, ctx, following);
+  return { posted, followingNumber: followingNumber! };
+}
+
+async function postPlanned(
+  tx: Tx, rows: readonly PlannedDepreciation[], ctx: { actorId: string; now: Date },
 ): Promise<PostedDepreciation[]> {
-  if (rows.length === 0) return [];
+  return rows.length === 0 ? [] : (await postRows(tx, rows, ctx)).posted;
+}
+
+async function postRows(
+  tx: Tx,
+  rows: readonly PlannedDepreciation[],
+  ctx: { actorId: string; now: Date },
+  following?: FollowingJournal,
+): Promise<{ posted: PostedDepreciation[]; followingNumber: string | undefined }> {
   const claimed = await tx.depreciationEntry.updateMany({
     where: { id: { in: rows.map((r) => r.entryId) }, isPosted: false },
     data: { isPosted: true },
   });
   if (claimed.count !== rows.length) throw new BusinessError(ALREADY_POSTED_MESSAGE, STALE_STATUS);
 
-  const dateOf = (day: string): Date => new Date(`${day}T00:00:00.000Z`);
   const byDay = groupBy(rows, (r) => r.posting.day);
   const days = [...byDay.keys()].sort();
   await assertPeriodsOpen(tx, days.map((day) => ({ date: dateOf(day) })), 'penyusutan');
-  const reserved = await reserveDocumentNumbers(tx, days.map((day) => ({ prefix: 'DEP', date: dateOf(day), count: byDay.get(day)!.length })));
+  const reserved = await reserveDocumentNumbers(tx, [
+    ...days.map((day) => ({ prefix: 'DEP' as const, date: dateOf(day), count: byDay.get(day)!.length })),
+    ...(following ? [{ prefix: 'JV' as const, date: dateOf(following.day), count: 1 }] : []),
+  ]);
   const numberOf = new Map(days.flatMap((day, d) => byDay.get(day)!.map((r, i) => [r.entryId, reserved[d][i]] as const)));
-  await lockAccounts(tx, rows.flatMap((r) => [r.debitAccountId, r.creditAccountId]));
+  await lockAccounts(tx, [...rows.flatMap((r) => [r.debitAccountId, r.creditAccountId]), ...(following?.accountIds ?? [])]);
 
   const posted: PostedDepreciation[] = [];
   for (const row of rows) {
@@ -342,7 +370,7 @@ async function postPlanned(
       data: { accumulatedDepreciation: { increment: total }, bookValue: { decrement: total } },
     });
   }
-  return posted;
+  return { posted, followingNumber: following && reserved[days.length][0] };
 }
 
 /**

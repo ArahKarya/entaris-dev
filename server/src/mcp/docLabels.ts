@@ -125,6 +125,8 @@ const BY_NAME: Record<string, Source> = {
   assetAccountId: ACCOUNT,
   depreciationAccountId: ACCOUNT,
   accumulatedDepAccountId: ACCOUNT,
+  proceedsAccountId: ACCOUNT,
+  buyerPartyId: PARTY,
   defaultExpenseAccountId: ACCOUNT,
   returnAccountId: ACCOUNT,
   expenseAccountId: ACCOUNT,
