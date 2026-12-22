@@ -77,11 +77,15 @@ describe('summarizeStockMovements', () => {
     _sum: { quantity: new Prisma.Decimal(qty), totalValue: new Prisma.Decimal(value), valueDelta: new Prisma.Decimal(delta) },
   });
 
+  const noTransfer = {
+    transferInCount: 0, transferInQty: 0, transferInValue: 0, transferOutCount: 0, transferOutQty: 0, transferOutValue: 0,
+  };
+
   it('splits inbound / outbound and excludes cancelled from totals', () => {
     expect(
       summarizeStockMovements([
         g('In', false, 2, '100', '1000.10'),
-        g('TransferIn', false, 1, '5', '50'),
+        g('AdjustmentIn', false, 1, '5', '50'),
         g('AdjustmentOut', false, 1, '2.5', '25.25'),
         g('Out', false, 3, '30', '300'),
         g('In', true, 4, '999', '9999'),
@@ -95,6 +99,36 @@ describe('summarizeStockMovements', () => {
       outCount: 4,
       outQty: 32.5,
       outValue: 325.25,
+      ...noTransfer,
+      revaluationCount: 0,
+      revaluationValue: 0,
+    });
+  });
+
+  it('leaves a transfer of 5 jt out of the in/out totals and reports it apart (E3-R14)', () => {
+    expect(
+      summarizeStockMovements([
+        g('In', false, 1, '1000', '10000000'),
+        g('TransferOut', false, 1, '500', '5000000'),
+        g('TransferIn', false, 1, '500', '5000000'),
+        g('Out', false, 1, '200', '2000000'),
+        g('TransferIn', true, 1, '9', '90'),
+      ]),
+    ).toEqual({
+      count: 5,
+      cancelledCount: 1,
+      inCount: 1,
+      inQty: 1000,
+      inValue: 10_000_000,
+      outCount: 1,
+      outQty: 200,
+      outValue: 2_000_000,
+      transferInCount: 1,
+      transferInQty: 500,
+      transferInValue: 5_000_000,
+      transferOutCount: 1,
+      transferOutQty: 500,
+      transferOutValue: 5_000_000,
       revaluationCount: 0,
       revaluationValue: 0,
     });
@@ -118,6 +152,7 @@ describe('summarizeStockMovements', () => {
       outCount: 1,
       outQty: 4,
       outValue: 40,
+      ...noTransfer,
       revaluationCount: 2,
       revaluationValue: 765.44,
     });

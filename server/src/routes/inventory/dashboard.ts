@@ -1,14 +1,20 @@
 import { Router } from 'express';
 import { prisma } from '../../lib/prisma';
 import { logger } from '../../lib/logger';
-import { parseStockValueGroupBy, summarizeStockValue } from '../../services/inventoryDashboard';
+import {
+  DASHBOARD_ITEM_WHERE,
+  DASHBOARD_STOCK_WHERE,
+  parseStockValueGroupBy,
+  summarizeStockValue,
+} from '../../services/inventoryDashboard';
 
 const router = Router();
 
-// GET /api/inventory/dashboard/metrics — KPI summary
+// GET /api/inventory/dashboard/metrics — KPI summary. inventoryValue counts inactive items that
+// still hold stock (E3-R14); inactiveWithStock says how many there are.
 router.get('/metrics', async (_req, res) => {
   try {
-    const [totalItems, activeItems, lowStockRaw, movements, inventoryValueResult] = await Promise.all([
+    const [totalItems, activeItems, lowStockRaw, movements, inventoryValueResult, inactiveWithStock] = await Promise.all([
       prisma.inventoryItem.count(),
       prisma.inventoryItem.count({ where: { isActive: true, currentStock: { gt: 0 } } }),
       prisma.$queryRaw<Array<{ count: bigint }>>`
@@ -21,11 +27,12 @@ router.get('/metrics', async (_req, res) => {
         }
       }),
       // Operational value (physical qty x avg cost), not the GL balance; the main dashboard uses GL on purpose.
+      // Every item: an inactive one with no stock adds 0, one still holding stock adds its value.
       prisma.$queryRaw<[{ total: string | number }]>`
         SELECT COALESCE(SUM(current_stock * average_cost), 0) AS total
         FROM inventory_items
-        WHERE is_active = true
       `,
+      prisma.inventoryItem.count({ where: { isActive: false, currentStock: { not: 0 } } }),
     ]);
 
     const lowStockCount = Number(lowStockRaw[0]?.count ?? 0);
@@ -36,6 +43,7 @@ router.get('/metrics', async (_req, res) => {
       lowStockCount,
       movementsThisMonth: movements,
       inventoryValue: Number(inventoryValueResult[0]?.total || 0),
+      inactiveWithStock,
     });
   } catch (error) {
     logger.error({ error }, 'GET /inventory/dashboard/metrics error');
@@ -47,7 +55,7 @@ router.get('/metrics', async (_req, res) => {
 router.get('/by-category', async (_req, res) => {
   try {
     const items = await prisma.inventoryItem.findMany({
-      where: { isActive: true },
+      where: DASHBOARD_ITEM_WHERE,
       select: { category: true, currentStock: true },
     });
 
@@ -74,14 +82,15 @@ router.get('/by-category', async (_req, res) => {
 });
 
 // GET /api/inventory/dashboard/stock-value?groupBy=category|warehouse: operational stock value
-// (qty x average cost) of active items; per warehouse uses the inventory_stocks balance.
+// (qty x average cost) of active items and of inactive items still holding stock; per warehouse
+// uses the inventory_stocks balance.
 router.get('/stock-value', async (req, res) => {
   const groupBy = parseStockValueGroupBy(req.query.groupBy);
   if (!groupBy) return res.status(400).json({ error: 'Pengelompokan harus category atau warehouse.' });
   try {
     if (groupBy === 'category') {
       const items = await prisma.inventoryItem.findMany({
-        where: { isActive: true },
+        where: DASHBOARD_ITEM_WHERE,
         select: { category: true, currentStock: true, averageCost: true },
       });
       return res.json(
@@ -92,7 +101,7 @@ router.get('/stock-value', async (req, res) => {
       );
     }
     const stocks = await prisma.inventoryStock.findMany({
-      where: { item: { isActive: true } },
+      where: DASHBOARD_STOCK_WHERE,
       select: {
         warehouseId: true,
         currentStock: true,
@@ -125,8 +134,9 @@ router.get('/movement-trend', async (_req, res) => {
     const startDate = new Date(now.getFullYear(), now.getMonth() - months + 1, 1);
 
     const movements = await prisma.stockMovement.findMany({
-      // Quantity trend: value-only Revaluation rows (qty 0) are left out.
-      where: { isCancelled: false, date: { gte: startDate }, movementType: { not: 'Revaluation' } },
+      // Quantity trend in and out of the company: value-only Revaluation rows (qty 0) and transfers
+      // between warehouses (E3-R14) are left out.
+      where: { isCancelled: false, date: { gte: startDate }, movementType: { in: ['In', 'Out', 'AdjustmentIn', 'AdjustmentOut'] } },
       select: { date: true, movementType: true, quantity: true },
     });
 
@@ -165,12 +175,13 @@ router.get('/movement-trend', async (_req, res) => {
   }
 });
 
-// GET /api/inventory/dashboard/top-items — All active items sorted by stock value (qty × avg cost) desc
+// GET /api/inventory/dashboard/top-items — Active items and inactive items still holding stock,
+// sorted by stock value (qty × avg cost) desc
 router.get('/top-items', async (_req, res) => {
   try {
     const items = await prisma.inventoryItem.findMany({
-      where: { isActive: true },
-      select: { id: true, code: true, name: true, unit: true, category: true, currentStock: true, minimumStock: true, averageCost: true },
+      where: DASHBOARD_ITEM_WHERE,
+      select: { id: true, code: true, name: true, unit: true, category: true, isActive: true, currentStock: true, minimumStock: true, averageCost: true },
     });
 
     const mapped = items.map(i => {

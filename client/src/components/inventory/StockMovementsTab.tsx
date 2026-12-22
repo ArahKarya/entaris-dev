@@ -255,6 +255,14 @@ export function StockMovementsTab({ canEdit, canCancel, onCreate, onEdit, onCanc
   );
 
   const unit = filteredItem?.unit;
+  const countHint = (s: StockMovementSummary) => {
+    const posted = s.count - s.cancelledCount;
+    const base = t('stockMovementsTab.kpi.posted', { count: posted, formatted: formatNumber(posted) });
+    const transfers = (s.transferInCount ?? 0) + (s.transferOutCount ?? 0);
+    return transfers > 0
+      ? `${base} · ${t('stockMovementsTab.kpi.transfers', { count: transfers, formatted: formatNumber(transfers) })}`
+      : base;
+  };
   const qtyHint = (count: number | undefined, qty: number | undefined) => {
     if (count === undefined) return undefined;
     const base = t('stockMovementsTab.kpi.movementCount', { count, formatted: formatNumber(count) });
@@ -269,7 +277,7 @@ export function StockMovementsTab({ canEdit, canCancel, onCreate, onEdit, onCanc
           icon={ArrowLeftRight}
           loading={kpiLoading}
           value={summary ? formatNumber(summary.count) : '—'}
-          hint={summary ? t('stockMovementsTab.kpi.posted', { count: summary.count - summary.cancelledCount, formatted: formatNumber(summary.count - summary.cancelledCount) }) : undefined}
+          hint={summary ? countHint(summary) : undefined}
         />
         <StatCard
           label={t('stockMovementsTab.kpi.inValue')}

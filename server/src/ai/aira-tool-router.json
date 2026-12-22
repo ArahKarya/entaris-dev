@@ -7112,7 +7112,7 @@
       "group": "Stok & Produksi",
       "toolset": "persediaan",
       "module": "inventory",
-      "desc": "Distribusi stok per kategori item aktif: jumlah item dan total kuantitas per kategori (item tanpa kategori dikelompokkan 'Lainnya'), urut dari kuantitas terbesar. Untuk NILAI rupiah per kategori gunakan inv_dash_stock_value.",
+      "desc": "Distribusi stok per kategori: item aktif plus item nonaktif yang masih punya stok; jumlah item dan total kuantitas per kategori (item tanpa kategori dikelompokkan 'Lainnya'), urut dari kuantitas terbesar. Untuk NILAI rupiah per kategori gunakan inv_dash_stock_value.",
       "risk": "read",
       "roles": [
         "Admin",
@@ -7140,7 +7140,7 @@
       "group": "Stok & Produksi",
       "toolset": "persediaan",
       "module": "inventory",
-      "desc": "Metrik ringkas persediaan: jumlah item, item aktif, jumlah item stok rendah (di bawah stok minimum), jumlah mutasi stok bulan berjalan, dan total nilai persediaan (stok x biaya rata-rata). Menggantikan alias lama inv_low_stock yang menunjuk endpoint yang sama.",
+      "desc": "Metrik ringkas persediaan: jumlah item, item aktif (aktif dan berstok), jumlah item stok rendah (di bawah stok minimum), jumlah mutasi stok bulan berjalan, dan total nilai persediaan operasional (stok x biaya rata-rata, BUKAN saldo buku besar) yang juga memuat item nonaktif yang masih punya stok; inactiveWithStock = jumlah item nonaktif itu. Menggantikan alias lama inv_low_stock yang menunjuk endpoint yang sama.",
       "risk": "read",
       "roles": [
         "Admin",
@@ -7153,7 +7153,7 @@
       "output": {
         "items": "array"
       },
-      "outputSummary": "Objek {totalItems, activeItems, lowStockCount, movementsThisMonth, inventoryValue}.",
+      "outputSummary": "Objek {totalItems, activeItems, lowStockCount, movementsThisMonth, inventoryValue, inactiveWithStock}; inventoryValue memuat item nonaktif yang masih punya stok.",
       "handler": "GET /api/inventory/dashboard/metrics",
       "permAction": "view",
       "enabled": true,
@@ -7172,7 +7172,7 @@
       "group": "Stok & Produksi",
       "toolset": "persediaan",
       "module": "inventory",
-      "desc": "Tren pergerakan stok 6 bulan terakhir (jumlah/kuantitas masuk vs keluar per bulan) untuk grafik dashboard persediaan.",
+      "desc": "Tren pergerakan stok 6 bulan terakhir (kuantitas masuk vs keluar per bulan: In, Out, AdjustmentIn, AdjustmentOut) untuk grafik dashboard persediaan. Transfer antargudang dan baris Revaluation (nilai saja) tidak dihitung.",
       "risk": "read",
       "roles": [
         "Admin",
@@ -7359,7 +7359,7 @@
       "group": "Stok & Produksi",
       "toolset": "persediaan",
       "module": "inventory",
-      "desc": "Nilai persediaan operasional (kuantitas x biaya rata-rata item aktif) dikelompokkan per kategori atau per gudang, lengkap dengan porsi persentase terhadap total.",
+      "desc": "Nilai persediaan operasional (kuantitas x biaya rata-rata; item aktif plus item nonaktif yang masih punya stok) dikelompokkan per kategori atau per gudang, lengkap dengan porsi persentase terhadap total.",
       "risk": "read",
       "roles": [
         "Admin",
@@ -7405,7 +7405,7 @@
       "group": "Stok & Produksi",
       "toolset": "persediaan",
       "module": "inventory",
-      "desc": "Semua item aktif diurutkan menurut nilai stok (kuantitas x biaya rata-rata) dari terbesar. Berguna untuk melihat item yang menyerap modal persediaan terbanyak.",
+      "desc": "Semua item aktif, plus item nonaktif yang masih punya stok (isActive false), diurutkan menurut nilai stok (kuantitas x biaya rata-rata) dari terbesar. Berguna untuk melihat item yang menyerap modal persediaan terbanyak.",
       "risk": "read",
       "roles": [
         "Admin",
@@ -8003,7 +8003,7 @@
       "group": "Stok & Produksi",
       "toolset": "persediaan",
       "module": "inventory",
-      "desc": "Total KPI pergerakan stok (jumlah, kuantitas dan nilai masuk/keluar, yang dibatalkan) untuk filter yang sama dengan inv_mov_list.",
+      "desc": "Total KPI pergerakan stok (jumlah, kuantitas dan nilai masuk/keluar, yang dibatalkan) untuk filter yang sama dengan inv_mov_list. Transfer antargudang TIDAK masuk total masuk/keluar; dilaporkan terpisah (transferIn*/transferOut*).",
       "risk": "read",
       "roles": [
         "Admin",
@@ -8077,7 +8077,7 @@
       "output": {
         "data": "object"
       },
-      "outputSummary": "Objek total pergerakan masuk/keluar/dibatalkan (jumlah, qty, nilai) plus revaluationCount/revaluationValue: baris Revaluation (nilai saja, qty 0) tidak masuk total masuk/keluar; revaluationValue = jumlah bertanda (positif menaikkan, negatif menurunkan nilai persediaan).",
+      "outputSummary": "Objek total pergerakan masuk/keluar/dibatalkan (jumlah, qty, nilai): inCount/inQty/inValue = In + AdjustmentIn, outCount/outQty/outValue = Out + AdjustmentOut (tanpa transfer); transferInCount/transferInQty/transferInValue dan transferOutCount/transferOutQty/transferOutValue = transfer antargudang aktif, di luar total; plus revaluationCount/revaluationValue: baris Revaluation (nilai saja, qty 0) tidak masuk total masuk/keluar; revaluationValue = jumlah bertanda (positif menaikkan, negatif menurunkan nilai persediaan).",
       "handler": "GET /api/inventory/movements/summary",
       "permAction": "view",
       "enabled": true,
@@ -12720,7 +12720,7 @@
       "group": "Stok & Produksi",
       "toolset": "persediaan",
       "module": "stock_opname",
-      "desc": "Daftar sesi Stok Opname dengan total selisih dan jumlah item berselisih per sesi. Filter status, gudang, rentang tanggal, pencarian (nomor/catatan/pembuat).",
+      "desc": "Daftar sesi Stok Opname dengan nilai selisih (surplus, defisit, revaluasi, neto) dan jumlah item berselisih per sesi. Filter status, gudang, rentang tanggal, pencarian (nomor/catatan/pembuat).",
       "risk": "read",
       "roles": [
         "Admin",
@@ -12802,7 +12802,7 @@
       "output": {
         "items": "array"
       },
-      "outputSummary": "{data:[opname + totalVariance + itemsWithDiff], total, page, limit}.",
+      "outputSummary": "{data:[opname + itemsWithDiff + surplusValue + deficitValue + revaluationValue + netValue + totalVariance], total, page, limit}. netValue = surplus − defisit + revaluasi (bertanda); totalVariance = jumlah nilai absolut semua baris (bruto, surplus dan defisit dijumlah, bukan neto).",
       "handler": "GET /api/stock-opname",
       "permAction": "view",
       "enabled": true,
@@ -12818,7 +12818,7 @@
       "group": "Stok & Produksi",
       "toolset": "persediaan",
       "module": "stock_opname",
-      "desc": "Detail satu Stok Opname: item, stok sistem vs stok aktual, selisih, nilai, serta pergerakan stok yang dihasilkan.",
+      "desc": "Detail satu Stok Opname: item, stok sistem vs stok aktual, selisih, nilai, serta pergerakan stok yang dihasilkan, dengan ringkasan nilai (surplus, defisit, revaluasi, neto) dan cek terhadap jurnalnya.",
       "risk": "read",
       "roles": [
         "Admin",
@@ -12839,7 +12839,7 @@
       "output": {
         "opname": "object"
       },
-      "outputSummary": "Objek opname dengan baris item yang dikirim (systemStock = stok sistem gudang per tanggal opname, actualStock, difference, unitCost, totalValue, movementId).",
+      "outputSummary": "Objek opname dengan baris item yang dikirim (systemStock = stok sistem gudang per tanggal opname, actualStock, difference, unitCost, totalValue = nilai yang diposting, movementId) dan summary {itemsWithDiff, surplusValue, deficitValue, revaluationValue, netValue, totalVariance, journalNet, difference}: netValue = surplus − defisit + revaluasi; journalNet = neto jurnal JV-<nomor> aktif di akun persediaan; difference = netValue − journalNet (0 bila cocok); journalNet dan difference null bila opname tidak Submitted.",
       "handler": "GET /api/stock-opname/:id",
       "permAction": "view",
       "enabled": true,

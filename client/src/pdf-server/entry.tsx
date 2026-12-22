@@ -223,6 +223,7 @@ function build(kind: PdfKind, p: any, company: PdfCompany, rp: ReportParams = {}
             unitCost: numv(i.unitCost),
             totalValue: numv(i.totalValue),
           }))}
+          revaluation={numv(p.summary?.revaluationValue ?? 0)}
           company={{ name: company.name, address: company.address, logoUrl: company.logoUrl }}
         />
       );

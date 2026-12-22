@@ -517,7 +517,9 @@
       "outValue": "Nilai Keluar",
       "posted_one": "{{formatted}} diposting",
       "posted_other": "{{formatted}} diposting",
-      "sectionLabel": "Ringkasan gerakan stok sesuai filter"
+      "sectionLabel": "Ringkasan gerakan stok sesuai filter",
+      "transfers_one": "{{formatted}} transfer antargudang, di luar nilai masuk/keluar",
+      "transfers_other": "{{formatted}} transfer antargudang, di luar nilai masuk/keluar"
     },
     "search": {
       "label": "Cari gerakan stok",
@@ -605,8 +607,12 @@
     "summary": {
       "date": "Tanggal",
       "deficit": "Defisit",
+      "glDifference": "Nilai selisih opname tidak sama dengan jurnalnya ({{journal}} di akun persediaan, beda {{difference}}). Periksa jurnal JV-{{number}} di Buku Besar.",
       "itemsCounted": "Total Item Dihitung",
       "label": "Ringkasan stok opname",
+      "net": "Selisih Bersih",
+      "netHint": "surplus − defisit",
+      "netHintRevaluation": "surplus − defisit + revaluasi {{value}}",
       "surplus": "Surplus"
     },
     "table": {
@@ -630,9 +636,9 @@
       "date": "Tanggal",
       "itemsCounted": "Item Dihitung",
       "itemsWithDiff": "Item Selisih",
+      "netValue": "Selisih Bersih",
       "number": "Nomor",
       "status": "Status",
-      "varianceValue": "Nilai Selisih",
       "warehouse": "Gudang"
     },
     "create": "Buat Stok Opname",

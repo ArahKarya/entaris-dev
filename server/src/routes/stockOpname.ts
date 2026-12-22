@@ -29,12 +29,15 @@ import {
   buildStockOpnameWhere,
   DEFAULT_STOCK_OPNAME_SORT,
   OPNAME_REFERENCE_TYPE,
+  OPNAME_REVALUATION_LINE,
   mergeOpnameWarehouses,
   opnameWarehouses,
   STOCK_OPNAME_SORT_FIELDS,
   stockOpnameOrderBy,
   summarizeOpnameLines,
+  EMPTY_OPNAME_VARIANCE,
 } from '../services/stockOpnameList';
+import { opnameRevaluations, opnameSummary } from '../services/inventory/opnameSummary';
 
 type Tx = Prisma.TransactionClient;
 
@@ -63,9 +66,6 @@ const UUID_RE =/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
 
 /** |expected − as of| above this is a changed stock (quantities are stored to 3 decimals). */
 const OPNAME_VERSION_TOLERANCE = new Decimal('0.0005');
-
-/** Description prefix of a revaluation line in a count's journal (written before PR-6.8a removed count revaluation). */
-const REVALUATION_LINE = 'Revaluasi nilai ';
 
 export interface OpnameStockChange {
   itemId: string;
@@ -198,7 +198,7 @@ async function postOpnameEffects(tx: Tx, i: OpnameEffectsInput) {
  */
 async function assertNoLegacyRevaluation(tx: Tx, opname: { id: string; opnameNumber: string }): Promise<void> {
   const journals = await findDocumentJournals(tx, `JV-${opname.opnameNumber}`);
-  if (!journals.some((j) => j.items.some((line) => line.description?.startsWith(REVALUATION_LINE)))) return;
+  if (!journals.some((j) => j.items.some((line) => line.description?.startsWith(OPNAME_REVALUATION_LINE)))) return;
   const rows = await tx.stockMovement.count({
     where: { referenceType: OPNAME_REFERENCE_TYPE, referenceId: opname.id, movementType: 'Revaluation' },
   });
@@ -216,9 +216,10 @@ const router = Router();
 // GET /api/stock-opname — List sessions
 // Query: page, limit (default 20, ≤100), status, warehouseId, startDate,
 // endDate (YYYY-MM-DD), search (number / notes / creator), sort (e.g. "-date").
-// → { data, total, page, limit }; each row carries totalVariance + itemsWithDiff.
+// → { data, total, page, limit }; each row carries totalVariance (gross Σ |value|) + itemsWithDiff
+// and the split of E3-R14: surplusValue, deficitValue, revaluationValue, netValue.
 // Rows also carry `warehouses` when `page` is sent (list kit); without `page`
-// and `sort` the response is byte-identical to the legacy endpoint.
+// and `sort` the rows keep the legacy order and fields (plus the value split above).
 router.get('/', async (req, res) => {
   try {
     const query = req.query as Record<string, unknown>;
@@ -275,12 +276,11 @@ router.get('/', async (req, res) => {
           })
         : [],
     ]);
-    const variance = summarizeOpnameLines(lines);
+    const variance = summarizeOpnameLines(lines, await opnameRevaluations(prisma, data));
     const warehousesById = opnameWarehouses(movements);
 
     const result = data.map((so) => {
-      const v = variance.get(so.id) ?? { totalVariance: 0, itemsWithDiff: 0 };
-      const row = { ...so, totalVariance: v.totalVariance, itemsWithDiff: v.itemsWithDiff };
+      const row = { ...so, ...(variance.get(so.id) ?? EMPTY_OPNAME_VARIANCE) };
       return withWarehouses
         ? { ...row, warehouses: mergeOpnameWarehouses(so.warehouse, warehousesById.get(so.id) ?? []) }
         : row;
@@ -323,7 +323,9 @@ router.get('/system-stock', async (req, res) => {
   }
 });
 
-// GET /api/stock-opname/:id — Get detail
+// GET /api/stock-opname/:id — Get detail, plus `summary` (E3-R14): surplus, deficit, revaluation
+// and net value, and for a Submitted count the net of its journal on the inventory accounts and
+// the difference to it (services/inventory/opnameSummary.ts).
 router.get('/:id', async (req, res) => {
   try {
     const so = await prisma.stockOpname.findUnique({
@@ -340,7 +342,7 @@ router.get('/:id', async (req, res) => {
       },
     });
     if (!so) return res.status(404).json({ error: 'Stok opname tidak ditemukan.' });
-    return res.json(so);
+    return res.json({ ...so, summary: await opnameSummary(prisma, so) });
   } catch (error) {
     logger.error({ error }, 'GET /stock-opname/:id error');
     return res.status(500).json({ error: 'Gagal mengambil detail stok opname.' });

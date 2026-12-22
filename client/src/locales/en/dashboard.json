@@ -326,7 +326,8 @@
     "level": {
       "safe": "Safe",
       "low": "Running low",
-      "critical": "Critical"
+      "critical": "Critical",
+      "inactive": "Inactive"
     },
     "title": "Item Stock List",
     "titleCount_one": "Item Stock List ({{count}})",
@@ -355,7 +356,9 @@
     "activeItems": "Active Items",
     "lowStock": "Low Stock",
     "needRestock": "Needs restock",
-    "movementsThisMonth": "Movements This Month"
+    "movementsThisMonth": "Movements This Month",
+    "inactiveWithStock_one": "includes {{count}} inactive item with stock",
+    "inactiveWithStock_other": "includes {{count}} inactive items with stock"
   },
   "yieldTrend": {
     "title": "Production Yield",
@@ -549,7 +552,7 @@
   },
   "inventoryTab": {
     "summaryLabel": "Inventory summary",
-    "valueHint": "stock × average cost, active items",
+    "valueHint": "stock × average cost, inactive items with stock included",
     "activeHint": "inventory items",
     "outOfStock": "Out of Stock",
     "outHint": "zero or negative stock",

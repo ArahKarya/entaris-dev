@@ -19540,7 +19540,7 @@
       "group": "Stok & Produksi",
       "toolset": "persediaan",
       "module": "inventory",
-      "desc": "Distribusi stok per kategori item aktif: jumlah item dan total kuantitas per kategori (item tanpa kategori dikelompokkan 'Lainnya'), urut dari kuantitas terbesar. Untuk NILAI rupiah per kategori gunakan inv_dash_stock_value.",
+      "desc": "Distribusi stok per kategori: item aktif plus item nonaktif yang masih punya stok; jumlah item dan total kuantitas per kategori (item tanpa kategori dikelompokkan 'Lainnya'), urut dari kuantitas terbesar. Untuk NILAI rupiah per kategori gunakan inv_dash_stock_value.",
       "risk": "read",
       "roles": [
         "Admin",
@@ -19562,7 +19562,7 @@
       "related": [
         "inv_dash_stock_value"
       ],
-      "doc": "### inv_dash_by_category\n\n**Ringkasan:** Distribusi stok per kategori item aktif: jumlah item dan total kuantitas per kategori (item tanpa kategori dikelompokkan 'Lainnya'), urut dari kuantitas terbesar. Untuk NILAI rupiah per kategori gunakan inv_dash_stock_value.\n\n- **Risk / tier:** `read` / Auto\n- **Roles & izin:** Admin, Accountant, StaffProduksi, Viewer (modul `inventory` / `view`)\n- **Handler:** `GET /api/inventory/dashboard/by-category` (src/routes/inventory/dashboard.ts)\n- **Status default:** aktif (dapat dinonaktifkan per tool di Settings → AIRA)\n\n**Parameter:** tidak ada.\n\n**Contoh pemanggilan**\n\n```json\n{\n  \"tool\": \"inv_dash_by_category\",\n  \"args\": {}\n}\n```\n\n**Contoh hasil (dipersingkat)**\n\n```json\n{\n  \"ok\": true,\n  \"kind\": \"read\",\n  \"data\": \"<Array [{category, itemCount, totalQuantity}] terurut menurun menurut totalQuantity.>\"\n}\n```\n\n**Isi hasil:** Array [{category, itemCount, totalQuantity}] terurut menurun menurut totalQuantity.\n\n**Tool terkait:** [`inv_dash_stock_value`](#inv_dash_stock_value)\n",
+      "doc": "### inv_dash_by_category\n\n**Ringkasan:** Distribusi stok per kategori: item aktif plus item nonaktif yang masih punya stok; jumlah item dan total kuantitas per kategori (item tanpa kategori dikelompokkan 'Lainnya'), urut dari kuantitas terbesar. Untuk NILAI rupiah per kategori gunakan inv_dash_stock_value.\n\n- **Risk / tier:** `read` / Auto\n- **Roles & izin:** Admin, Accountant, StaffProduksi, Viewer (modul `inventory` / `view`)\n- **Handler:** `GET /api/inventory/dashboard/by-category` (src/routes/inventory/dashboard.ts)\n- **Status default:** aktif (dapat dinonaktifkan per tool di Settings → AIRA)\n\n**Parameter:** tidak ada.\n\n**Contoh pemanggilan**\n\n```json\n{\n  \"tool\": \"inv_dash_by_category\",\n  \"args\": {}\n}\n```\n\n**Contoh hasil (dipersingkat)**\n\n```json\n{\n  \"ok\": true,\n  \"kind\": \"read\",\n  \"data\": \"<Array [{category, itemCount, totalQuantity}] terurut menurun menurut totalQuantity.>\"\n}\n```\n\n**Isi hasil:** Array [{category, itemCount, totalQuantity}] terurut menurun menurut totalQuantity.\n\n**Tool terkait:** [`inv_dash_stock_value`](#inv_dash_stock_value)\n",
       "example": {
         "tool": "inv_dash_by_category",
         "args": {}
@@ -19573,7 +19573,7 @@
       "group": "Stok & Produksi",
       "toolset": "persediaan",
       "module": "inventory",
-      "desc": "Metrik ringkas persediaan: jumlah item, item aktif, jumlah item stok rendah (di bawah stok minimum), jumlah mutasi stok bulan berjalan, dan total nilai persediaan (stok x biaya rata-rata). Menggantikan alias lama inv_low_stock yang menunjuk endpoint yang sama.",
+      "desc": "Metrik ringkas persediaan: jumlah item, item aktif (aktif dan berstok), jumlah item stok rendah (di bawah stok minimum), jumlah mutasi stok bulan berjalan, dan total nilai persediaan operasional (stok x biaya rata-rata, BUKAN saldo buku besar) yang juga memuat item nonaktif yang masih punya stok; inactiveWithStock = jumlah item nonaktif itu. Menggantikan alias lama inv_low_stock yang menunjuk endpoint yang sama.",
       "risk": "read",
       "roles": [
         "Admin",
@@ -19586,7 +19586,7 @@
       "output": {
         "items": "array"
       },
-      "outputSummary": "Objek {totalItems, activeItems, lowStockCount, movementsThisMonth, inventoryValue}.",
+      "outputSummary": "Objek {totalItems, activeItems, lowStockCount, movementsThisMonth, inventoryValue, inactiveWithStock}; inventoryValue memuat item nonaktif yang masih punya stok.",
       "handler": "GET /api/inventory/dashboard/metrics",
       "permAction": "view",
       "enabled": true,
@@ -19599,7 +19599,7 @@
         "inv_dash_stock_value",
         "inv_items_list"
       ],
-      "doc": "### inv_dash_metrics\n\n**Ringkasan:** Metrik ringkas persediaan: jumlah item, item aktif, jumlah item stok rendah (di bawah stok minimum), jumlah mutasi stok bulan berjalan, dan total nilai persediaan (stok x biaya rata-rata). Menggantikan alias lama inv_low_stock yang menunjuk endpoint yang sama.\n\n- **Risk / tier:** `read` / Auto\n- **Roles & izin:** Admin, Accountant, StaffProduksi, Viewer (modul `inventory` / `view`)\n- **Handler:** `GET /api/inventory/dashboard/metrics` (src/routes/inventory/dashboard.ts)\n- **Status default:** aktif (dapat dinonaktifkan per tool di Settings → AIRA)\n\n**Parameter:** tidak ada.\n\n**Contoh pemanggilan**\n\n```json\n{\n  \"tool\": \"inv_dash_metrics\",\n  \"args\": {}\n}\n```\n\n**Contoh hasil (dipersingkat)**\n\n```json\n{\n  \"ok\": true,\n  \"kind\": \"read\",\n  \"data\": \"<Objek {totalItems, activeItems, lowStockCount, movementsThisMonth, inventoryValue}.>\"\n}\n```\n\n**Isi hasil:** Objek {totalItems, activeItems, lowStockCount, movementsThisMonth, inventoryValue}.\n\n**Error umum**\n\n- 500: gagal mengambil metrik gudang\n\n**Tool terkait:** [`inv_dash_stock_value`](#inv_dash_stock_value), [`inv_items_list`](#inv_items_list)\n",
+      "doc": "### inv_dash_metrics\n\n**Ringkasan:** Metrik ringkas persediaan: jumlah item, item aktif (aktif dan berstok), jumlah item stok rendah (di bawah stok minimum), jumlah mutasi stok bulan berjalan, dan total nilai persediaan operasional (stok x biaya rata-rata, BUKAN saldo buku besar) yang juga memuat item nonaktif yang masih punya stok; inactiveWithStock = jumlah item nonaktif itu. Menggantikan alias lama inv_low_stock yang menunjuk endpoint yang sama.\n\n- **Risk / tier:** `read` / Auto\n- **Roles & izin:** Admin, Accountant, StaffProduksi, Viewer (modul `inventory` / `view`)\n- **Handler:** `GET /api/inventory/dashboard/metrics` (src/routes/inventory/dashboard.ts)\n- **Status default:** aktif (dapat dinonaktifkan per tool di Settings → AIRA)\n\n**Parameter:** tidak ada.\n\n**Contoh pemanggilan**\n\n```json\n{\n  \"tool\": \"inv_dash_metrics\",\n  \"args\": {}\n}\n```\n\n**Contoh hasil (dipersingkat)**\n\n```json\n{\n  \"ok\": true,\n  \"kind\": \"read\",\n  \"data\": \"<Objek {totalItems, activeItems, lowStockCount, movementsThisMonth, inventoryValue, inactiv>\"\n}\n```\n\n**Isi hasil:** Objek {totalItems, activeItems, lowStockCount, movementsThisMonth, inventoryValue, inactiveWithStock}; inventoryValue memuat item nonaktif yang masih punya stok.\n\n**Error umum**\n\n- 500: gagal mengambil metrik gudang\n\n**Tool terkait:** [`inv_dash_stock_value`](#inv_dash_stock_value), [`inv_items_list`](#inv_items_list)\n",
       "example": {
         "tool": "inv_dash_metrics",
         "args": {}
@@ -19610,7 +19610,7 @@
       "group": "Stok & Produksi",
       "toolset": "persediaan",
       "module": "inventory",
-      "desc": "Tren pergerakan stok 6 bulan terakhir (jumlah/kuantitas masuk vs keluar per bulan) untuk grafik dashboard persediaan.",
+      "desc": "Tren pergerakan stok 6 bulan terakhir (kuantitas masuk vs keluar per bulan: In, Out, AdjustmentIn, AdjustmentOut) untuk grafik dashboard persediaan. Transfer antargudang dan baris Revaluation (nilai saja) tidak dihitung.",
       "risk": "read",
       "roles": [
         "Admin",
@@ -19629,7 +19629,7 @@
       "enabled": true,
       "level": 1,
       "phase": 1,
-      "doc": "### inv_dash_movement_trend\n\n**Ringkasan:** Tren pergerakan stok 6 bulan terakhir (jumlah/kuantitas masuk vs keluar per bulan) untuk grafik dashboard persediaan.\n\n- **Risk / tier:** `read` / Auto\n- **Roles & izin:** Admin, Accountant, StaffProduksi, Viewer (modul `inventory` / `view`)\n- **Handler:** `GET /api/inventory/dashboard/movement-trend` (src/routes/inventory/dashboard.ts)\n- **Status default:** aktif (dapat dinonaktifkan per tool di Settings → AIRA)\n\n**Parameter:** tidak ada.\n\n**Contoh pemanggilan**\n\n```json\n{\n  \"tool\": \"inv_dash_movement_trend\",\n  \"args\": {}\n}\n```\n\n**Contoh hasil (dipersingkat)**\n\n```json\n{\n  \"ok\": true,\n  \"kind\": \"read\",\n  \"data\": \"<Deret bulanan pergerakan stok masuk dan keluar (6 bulan terakhir).>\"\n}\n```\n\n**Isi hasil:** Deret bulanan pergerakan stok masuk dan keluar (6 bulan terakhir).\n",
+      "doc": "### inv_dash_movement_trend\n\n**Ringkasan:** Tren pergerakan stok 6 bulan terakhir (kuantitas masuk vs keluar per bulan: In, Out, AdjustmentIn, AdjustmentOut) untuk grafik dashboard persediaan. Transfer antargudang dan baris Revaluation (nilai saja) tidak dihitung.\n\n- **Risk / tier:** `read` / Auto\n- **Roles & izin:** Admin, Accountant, StaffProduksi, Viewer (modul `inventory` / `view`)\n- **Handler:** `GET /api/inventory/dashboard/movement-trend` (src/routes/inventory/dashboard.ts)\n- **Status default:** aktif (dapat dinonaktifkan per tool di Settings → AIRA)\n\n**Parameter:** tidak ada.\n\n**Contoh pemanggilan**\n\n```json\n{\n  \"tool\": \"inv_dash_movement_trend\",\n  \"args\": {}\n}\n```\n\n**Contoh hasil (dipersingkat)**\n\n```json\n{\n  \"ok\": true,\n  \"kind\": \"read\",\n  \"data\": \"<Deret bulanan pergerakan stok masuk dan keluar (6 bulan terakhir).>\"\n}\n```\n\n**Isi hasil:** Deret bulanan pergerakan stok masuk dan keluar (6 bulan terakhir).\n",
       "example": {
         "tool": "inv_dash_movement_trend",
         "args": {}
@@ -19673,7 +19673,7 @@
       "group": "Stok & Produksi",
       "toolset": "persediaan",
       "module": "inventory",
-      "desc": "Nilai persediaan operasional (kuantitas x biaya rata-rata item aktif) dikelompokkan per kategori atau per gudang, lengkap dengan porsi persentase terhadap total.",
+      "desc": "Nilai persediaan operasional (kuantitas x biaya rata-rata; item aktif plus item nonaktif yang masih punya stok) dikelompokkan per kategori atau per gudang, lengkap dengan porsi persentase terhadap total.",
       "risk": "read",
       "roles": [
         "Admin",
@@ -19713,7 +19713,7 @@
         "inv_dash_by_category",
         "inv_dash_top_items"
       ],
-      "doc": "### inv_dash_stock_value\n\n**Ringkasan:** Nilai persediaan operasional (kuantitas x biaya rata-rata item aktif) dikelompokkan per kategori atau per gudang, lengkap dengan porsi persentase terhadap total.\n\n- **Risk / tier:** `read` / Auto\n- **Roles & izin:** Admin, Accountant, StaffProduksi, Viewer (modul `inventory` / `view`)\n- **Handler:** `GET /api/inventory/dashboard/stock-value` (src/routes/inventory/dashboard.ts)\n- **Status default:** aktif (dapat dinonaktifkan per tool di Settings → AIRA)\n\n**Parameter**\n\n| Nama | Lokasi | Tipe | Wajib | Keterangan |\n|---|---|---|---|---|\n| `groupBy` | query | enum: `category`, `warehouse` | ya | Pengelompokan: 'category' (per kategori item) atau 'warehouse' (per gudang, memakai saldo inventory_stocks). |\n\n**Contoh pemanggilan**\n\n```json\n{\n  \"tool\": \"inv_dash_stock_value\",\n  \"args\": {\n    \"groupBy\": \"category\"\n  }\n}\n```\n\n**Contoh hasil (dipersingkat)**\n\n```json\n{\n  \"ok\": true,\n  \"kind\": \"read\",\n  \"data\": \"<Objek {groupBy, total, groups:[{key, label, itemCount, value, share}]}.>\"\n}\n```\n\n**Isi hasil:** Objek {groupBy, total, groups:[{key, label, itemCount, value, share}]}.\n\n**Error umum**\n\n- 400: groupBy harus category atau warehouse\n\n**Tool terkait:** [`inv_dash_by_category`](#inv_dash_by_category), [`inv_dash_top_items`](#inv_dash_top_items)\n",
+      "doc": "### inv_dash_stock_value\n\n**Ringkasan:** Nilai persediaan operasional (kuantitas x biaya rata-rata; item aktif plus item nonaktif yang masih punya stok) dikelompokkan per kategori atau per gudang, lengkap dengan porsi persentase terhadap total.\n\n- **Risk / tier:** `read` / Auto\n- **Roles & izin:** Admin, Accountant, StaffProduksi, Viewer (modul `inventory` / `view`)\n- **Handler:** `GET /api/inventory/dashboard/stock-value` (src/routes/inventory/dashboard.ts)\n- **Status default:** aktif (dapat dinonaktifkan per tool di Settings → AIRA)\n\n**Parameter**\n\n| Nama | Lokasi | Tipe | Wajib | Keterangan |\n|---|---|---|---|---|\n| `groupBy` | query | enum: `category`, `warehouse` | ya | Pengelompokan: 'category' (per kategori item) atau 'warehouse' (per gudang, memakai saldo inventory_stocks). |\n\n**Contoh pemanggilan**\n\n```json\n{\n  \"tool\": \"inv_dash_stock_value\",\n  \"args\": {\n    \"groupBy\": \"category\"\n  }\n}\n```\n\n**Contoh hasil (dipersingkat)**\n\n```json\n{\n  \"ok\": true,\n  \"kind\": \"read\",\n  \"data\": \"<Objek {groupBy, total, groups:[{key, label, itemCount, value, share}]}.>\"\n}\n```\n\n**Isi hasil:** Objek {groupBy, total, groups:[{key, label, itemCount, value, share}]}.\n\n**Error umum**\n\n- 400: groupBy harus category atau warehouse\n\n**Tool terkait:** [`inv_dash_by_category`](#inv_dash_by_category), [`inv_dash_top_items`](#inv_dash_top_items)\n",
       "example": {
         "tool": "inv_dash_stock_value",
         "args": {
@@ -19726,7 +19726,7 @@
       "group": "Stok & Produksi",
       "toolset": "persediaan",
       "module": "inventory",
-      "desc": "Semua item aktif diurutkan menurut nilai stok (kuantitas x biaya rata-rata) dari terbesar. Berguna untuk melihat item yang menyerap modal persediaan terbanyak.",
+      "desc": "Semua item aktif, plus item nonaktif yang masih punya stok (isActive false), diurutkan menurut nilai stok (kuantitas x biaya rata-rata) dari terbesar. Berguna untuk melihat item yang menyerap modal persediaan terbanyak.",
       "risk": "read",
       "roles": [
         "Admin",
@@ -19748,7 +19748,7 @@
       "related": [
         "inv_dash_stock_value"
       ],
-      "doc": "### inv_dash_top_items\n\n**Ringkasan:** Semua item aktif diurutkan menurut nilai stok (kuantitas x biaya rata-rata) dari terbesar. Berguna untuk melihat item yang menyerap modal persediaan terbanyak.\n\n- **Risk / tier:** `read` / Auto\n- **Roles & izin:** Admin, Accountant, StaffProduksi, Viewer (modul `inventory` / `view`)\n- **Handler:** `GET /api/inventory/dashboard/top-items` (src/routes/inventory/dashboard.ts)\n- **Status default:** aktif (dapat dinonaktifkan per tool di Settings → AIRA)\n\n**Parameter:** tidak ada.\n\n**Contoh pemanggilan**\n\n```json\n{\n  \"tool\": \"inv_dash_top_items\",\n  \"args\": {}\n}\n```\n\n**Contoh hasil (dipersingkat)**\n\n```json\n{\n  \"ok\": true,\n  \"kind\": \"read\",\n  \"data\": \"<Array item dengan kuantitas, biaya rata-rata, dan nilai stok, terurut menurun menurut nila>\"\n}\n```\n\n**Isi hasil:** Array item dengan kuantitas, biaya rata-rata, dan nilai stok, terurut menurun menurut nilai.\n\n**Tool terkait:** [`inv_dash_stock_value`](#inv_dash_stock_value)\n",
+      "doc": "### inv_dash_top_items\n\n**Ringkasan:** Semua item aktif, plus item nonaktif yang masih punya stok (isActive false), diurutkan menurut nilai stok (kuantitas x biaya rata-rata) dari terbesar. Berguna untuk melihat item yang menyerap modal persediaan terbanyak.\n\n- **Risk / tier:** `read` / Auto\n- **Roles & izin:** Admin, Accountant, StaffProduksi, Viewer (modul `inventory` / `view`)\n- **Handler:** `GET /api/inventory/dashboard/top-items` (src/routes/inventory/dashboard.ts)\n- **Status default:** aktif (dapat dinonaktifkan per tool di Settings → AIRA)\n\n**Parameter:** tidak ada.\n\n**Contoh pemanggilan**\n\n```json\n{\n  \"tool\": \"inv_dash_top_items\",\n  \"args\": {}\n}\n```\n\n**Contoh hasil (dipersingkat)**\n\n```json\n{\n  \"ok\": true,\n  \"kind\": \"read\",\n  \"data\": \"<Array item dengan kuantitas, biaya rata-rata, dan nilai stok, terurut menurun menurut nila>\"\n}\n```\n\n**Isi hasil:** Array item dengan kuantitas, biaya rata-rata, dan nilai stok, terurut menurun menurut nilai.\n\n**Tool terkait:** [`inv_dash_stock_value`](#inv_dash_stock_value)\n",
       "example": {
         "tool": "inv_dash_top_items",
         "args": {}
@@ -20776,7 +20776,7 @@
       "group": "Stok & Produksi",
       "toolset": "persediaan",
       "module": "inventory",
-      "desc": "Total KPI pergerakan stok (jumlah, kuantitas dan nilai masuk/keluar, yang dibatalkan) untuk filter yang sama dengan inv_mov_list.",
+      "desc": "Total KPI pergerakan stok (jumlah, kuantitas dan nilai masuk/keluar, yang dibatalkan) untuk filter yang sama dengan inv_mov_list. Transfer antargudang TIDAK masuk total masuk/keluar; dilaporkan terpisah (transferIn*/transferOut*).",
       "risk": "read",
       "roles": [
         "Admin",
@@ -20850,7 +20850,7 @@
       "output": {
         "data": "object"
       },
-      "outputSummary": "Objek total pergerakan masuk/keluar/dibatalkan (jumlah, qty, nilai) plus revaluationCount/revaluationValue: baris Revaluation (nilai saja, qty 0) tidak masuk total masuk/keluar; revaluationValue = jumlah bertanda (positif menaikkan, negatif menurunkan nilai persediaan).",
+      "outputSummary": "Objek total pergerakan masuk/keluar/dibatalkan (jumlah, qty, nilai): inCount/inQty/inValue = In + AdjustmentIn, outCount/outQty/outValue = Out + AdjustmentOut (tanpa transfer); transferInCount/transferInQty/transferInValue dan transferOutCount/transferOutQty/transferOutValue = transfer antargudang aktif, di luar total; plus revaluationCount/revaluationValue: baris Revaluation (nilai saja, qty 0) tidak masuk total masuk/keluar; revaluationValue = jumlah bertanda (positif menaikkan, negatif menurunkan nilai persediaan).",
       "handler": "GET /api/inventory/movements/summary",
       "permAction": "view",
       "enabled": true,
@@ -20859,7 +20859,7 @@
       "related": [
         "inv_mov_list"
       ],
-      "doc": "### inv_mov_summary\n\n**Ringkasan:** Total KPI pergerakan stok (jumlah, kuantitas dan nilai masuk/keluar, yang dibatalkan) untuk filter yang sama dengan inv_mov_list.\n\n- **Risk / tier:** `read` / Auto\n- **Roles & izin:** Admin, Accountant, StaffProduksi, Viewer (modul `inventory` / `view`)\n- **Handler:** `GET /api/inventory/movements/summary` (src/routes/inventory/movements.ts)\n- **Status default:** aktif (dapat dinonaktifkan per tool di Settings → AIRA)\n\n**Parameter**\n\n| Nama | Lokasi | Tipe | Wajib | Keterangan |\n|---|---|---|---|---|\n| `itemId` | query | `uuid` | tidak |  |\n| `warehouseId` | query | `uuid` | tidak | ID gudang. |\n| `movementType` | query | `string` | tidak | Jenis mutasi stok (enum StockMovementType, termasuk Revaluation). |\n| `status` | query | enum: `active`, `cancelled` | tidak | Filter status dokumen. |\n| `startDate` | query | `date` | tidak | Tanggal awal (YYYY-MM-DD). |\n| `endDate` | query | `date` | tidak | Tanggal akhir (YYYY-MM-DD). |\n| `search` | query | `string` | tidak | Kata kunci pencarian (nomor dokumen / nama). |\n\n**Contoh pemanggilan**\n\n```json\n{\n  \"tool\": \"inv_mov_summary\",\n  \"args\": {\n    \"itemId\": \"00000000-0000-0000-0000-000000000000\",\n    \"warehouseId\": \"00000000-0000-0000-0000-000000000000\"\n  }\n}\n```\n\n**Contoh hasil (dipersingkat)**\n\n```json\n{\n  \"ok\": true,\n  \"kind\": \"read\",\n  \"data\": \"<Objek total pergerakan masuk/keluar/dibatalkan (jumlah, qty, nilai) plus revaluationCount/>\"\n}\n```\n\n**Isi hasil:** Objek total pergerakan masuk/keluar/dibatalkan (jumlah, qty, nilai) plus revaluationCount/revaluationValue: baris Revaluation (nilai saja, qty 0) tidak masuk total masuk/keluar; revaluationValue = jumlah bertanda (positif menaikkan, negatif menurunkan nilai persediaan).\n\n**Tool terkait:** [`inv_mov_list`](#inv_mov_list)\n",
+      "doc": "### inv_mov_summary\n\n**Ringkasan:** Total KPI pergerakan stok (jumlah, kuantitas dan nilai masuk/keluar, yang dibatalkan) untuk filter yang sama dengan inv_mov_list. Transfer antargudang TIDAK masuk total masuk/keluar; dilaporkan terpisah (transferIn*/transferOut*).\n\n- **Risk / tier:** `read` / Auto\n- **Roles & izin:** Admin, Accountant, StaffProduksi, Viewer (modul `inventory` / `view`)\n- **Handler:** `GET /api/inventory/movements/summary` (src/routes/inventory/movements.ts)\n- **Status default:** aktif (dapat dinonaktifkan per tool di Settings → AIRA)\n\n**Parameter**\n\n| Nama | Lokasi | Tipe | Wajib | Keterangan |\n|---|---|---|---|---|\n| `itemId` | query | `uuid` | tidak |  |\n| `warehouseId` | query | `uuid` | tidak | ID gudang. |\n| `movementType` | query | `string` | tidak | Jenis mutasi stok (enum StockMovementType, termasuk Revaluation). |\n| `status` | query | enum: `active`, `cancelled` | tidak | Filter status dokumen. |\n| `startDate` | query | `date` | tidak | Tanggal awal (YYYY-MM-DD). |\n| `endDate` | query | `date` | tidak | Tanggal akhir (YYYY-MM-DD). |\n| `search` | query | `string` | tidak | Kata kunci pencarian (nomor dokumen / nama). |\n\n**Contoh pemanggilan**\n\n```json\n{\n  \"tool\": \"inv_mov_summary\",\n  \"args\": {\n    \"itemId\": \"00000000-0000-0000-0000-000000000000\",\n    \"warehouseId\": \"00000000-0000-0000-0000-000000000000\"\n  }\n}\n```\n\n**Contoh hasil (dipersingkat)**\n\n```json\n{\n  \"ok\": true,\n  \"kind\": \"read\",\n  \"data\": \"<Objek total pergerakan masuk/keluar/dibatalkan (jumlah, qty, nilai): inCount/inQty/inValue>\"\n}\n```\n\n**Isi hasil:** Objek total pergerakan masuk/keluar/dibatalkan (jumlah, qty, nilai): inCount/inQty/inValue = In + AdjustmentIn, outCount/outQty/outValue = Out + AdjustmentOut (tanpa transfer); transferInCount/transferInQty/transferInValue dan transferOutCount/transferOutQty/transferOutValue = transfer antargudang aktif, di luar total; plus revaluationCount/revaluationValue: baris Revaluation (nilai saja, qty 0) tidak masuk total masuk/keluar; revaluationValue = jumlah bertanda (positif menaikkan, negatif menurunkan nilai persediaan).\n\n**Tool terkait:** [`inv_mov_list`](#inv_mov_list)\n",
       "example": {
         "tool": "inv_mov_summary",
         "args": {
@@ -23104,7 +23104,7 @@
       "group": "Stok & Produksi",
       "toolset": "persediaan",
       "module": "stock_opname",
-      "desc": "Detail satu Stok Opname: item, stok sistem vs stok aktual, selisih, nilai, serta pergerakan stok yang dihasilkan.",
+      "desc": "Detail satu Stok Opname: item, stok sistem vs stok aktual, selisih, nilai, serta pergerakan stok yang dihasilkan, dengan ringkasan nilai (surplus, defisit, revaluasi, neto) dan cek terhadap jurnalnya.",
       "risk": "read",
       "roles": [
         "Admin",
@@ -23125,7 +23125,7 @@
       "output": {
         "opname": "object"
       },
-      "outputSummary": "Objek opname dengan baris item yang dikirim (systemStock = stok sistem gudang per tanggal opname, actualStock, difference, unitCost, totalValue, movementId).",
+      "outputSummary": "Objek opname dengan baris item yang dikirim (systemStock = stok sistem gudang per tanggal opname, actualStock, difference, unitCost, totalValue = nilai yang diposting, movementId) dan summary {itemsWithDiff, surplusValue, deficitValue, revaluationValue, netValue, totalVariance, journalNet, difference}: netValue = surplus − defisit + revaluasi; journalNet = neto jurnal JV-<nomor> aktif di akun persediaan; difference = netValue − journalNet (0 bila cocok); journalNet dan difference null bila opname tidak Submitted.",
       "handler": "GET /api/stock-opname/:id",
       "permAction": "view",
       "enabled": true,
@@ -23138,7 +23138,7 @@
         "opn_list",
         "opn_cancel"
       ],
-      "doc": "### opn_get\n\n**Ringkasan:** Detail satu Stok Opname: item, stok sistem vs stok aktual, selisih, nilai, serta pergerakan stok yang dihasilkan.\n\n- **Risk / tier:** `read` / Auto\n- **Roles & izin:** Admin, Accountant (modul `stock_opname` / `view`)\n- **Handler:** `GET /api/stock-opname/:id` (src/routes/stockOpname.ts)\n- **Status default:** aktif (dapat dinonaktifkan per tool di Settings → AIRA)\n\n**Parameter**\n\n| Nama | Lokasi | Tipe | Wajib | Keterangan |\n|---|---|---|---|---|\n| `id` | path | `string` | ya | UUID stok opname. |\n\n**Contoh pemanggilan**\n\n```json\n{\n  \"tool\": \"opn_get\",\n  \"args\": {\n    \"id\": \"<id>\"\n  }\n}\n```\n\n**Contoh hasil (dipersingkat)**\n\n```json\n{\n  \"ok\": true,\n  \"kind\": \"read\",\n  \"data\": \"<Objek opname dengan baris item yang dikirim (systemStock = stok sistem gudang per tanggal >\"\n}\n```\n\n**Isi hasil:** Objek opname dengan baris item yang dikirim (systemStock = stok sistem gudang per tanggal opname, actualStock, difference, unitCost, totalValue, movementId).\n\n**Error umum**\n\n- 404: stok opname tidak ditemukan\n\n**Tool terkait:** [`opn_list`](#opn_list), [`opn_cancel`](#opn_cancel)\n",
+      "doc": "### opn_get\n\n**Ringkasan:** Detail satu Stok Opname: item, stok sistem vs stok aktual, selisih, nilai, serta pergerakan stok yang dihasilkan, dengan ringkasan nilai (surplus, defisit, revaluasi, neto) dan cek terhadap jurnalnya.\n\n- **Risk / tier:** `read` / Auto\n- **Roles & izin:** Admin, Accountant (modul `stock_opname` / `view`)\n- **Handler:** `GET /api/stock-opname/:id` (src/routes/stockOpname.ts)\n- **Status default:** aktif (dapat dinonaktifkan per tool di Settings → AIRA)\n\n**Parameter**\n\n| Nama | Lokasi | Tipe | Wajib | Keterangan |\n|---|---|---|---|---|\n| `id` | path | `string` | ya | UUID stok opname. |\n\n**Contoh pemanggilan**\n\n```json\n{\n  \"tool\": \"opn_get\",\n  \"args\": {\n    \"id\": \"<id>\"\n  }\n}\n```\n\n**Contoh hasil (dipersingkat)**\n\n```json\n{\n  \"ok\": true,\n  \"kind\": \"read\",\n  \"data\": \"<Objek opname dengan baris item yang dikirim (systemStock = stok sistem gudang per tanggal >\"\n}\n```\n\n**Isi hasil:** Objek opname dengan baris item yang dikirim (systemStock = stok sistem gudang per tanggal opname, actualStock, difference, unitCost, totalValue = nilai yang diposting, movementId) dan summary {itemsWithDiff, surplusValue, deficitValue, revaluationValue, netValue, totalVariance, journalNet, difference}: netValue = surplus − defisit + revaluasi; journalNet = neto jurnal JV-<nomor> aktif di akun persediaan; difference = netValue − journalNet (0 bila cocok); journalNet dan difference null bila opname tidak Submitted.\n\n**Error umum**\n\n- 404: stok opname tidak ditemukan\n\n**Tool terkait:** [`opn_list`](#opn_list), [`opn_cancel`](#opn_cancel)\n",
       "example": {
         "tool": "opn_get",
         "args": {
@@ -23151,7 +23151,7 @@
       "group": "Stok & Produksi",
       "toolset": "persediaan",
       "module": "stock_opname",
-      "desc": "Daftar sesi Stok Opname dengan total selisih dan jumlah item berselisih per sesi. Filter status, gudang, rentang tanggal, pencarian (nomor/catatan/pembuat).",
+      "desc": "Daftar sesi Stok Opname dengan nilai selisih (surplus, defisit, revaluasi, neto) dan jumlah item berselisih per sesi. Filter status, gudang, rentang tanggal, pencarian (nomor/catatan/pembuat).",
       "risk": "read",
       "roles": [
         "Admin",
@@ -23233,7 +23233,7 @@
       "output": {
         "items": "array"
       },
-      "outputSummary": "{data:[opname + totalVariance + itemsWithDiff], total, page, limit}.",
+      "outputSummary": "{data:[opname + itemsWithDiff + surplusValue + deficitValue + revaluationValue + netValue + totalVariance], total, page, limit}. netValue = surplus − defisit + revaluasi (bertanda); totalVariance = jumlah nilai absolut semua baris (bruto, surplus dan defisit dijumlah, bukan neto).",
       "handler": "GET /api/stock-opname",
       "permAction": "view",
       "enabled": true,
@@ -23243,7 +23243,7 @@
         "opn_get",
         "opn_create"
       ],
-      "doc": "### opn_list\n\n**Ringkasan:** Daftar sesi Stok Opname dengan total selisih dan jumlah item berselisih per sesi. Filter status, gudang, rentang tanggal, pencarian (nomor/catatan/pembuat).\n\n- **Risk / tier:** `read` / Auto\n- **Roles & izin:** Admin, Accountant (modul `stock_opname` / `view`)\n- **Handler:** `GET /api/stock-opname` (src/routes/stockOpname.ts)\n- **Status default:** aktif (dapat dinonaktifkan per tool di Settings → AIRA)\n\n**Parameter**\n\n| Nama | Lokasi | Tipe | Wajib | Keterangan |\n|---|---|---|---|---|\n| `status` | query | enum: `Draft`, `Submitted`, `Cancelled` | tidak | Status opname (Draft, Submitted, Cancelled). |\n| `warehouseId` | query | `uuid` | tidak | UUID gudang yang dihitung. |\n| `startDate` | query | `date` | tidak | Awal rentang (YYYY-MM-DD). |\n| `endDate` | query | `date` | tidak | Akhir rentang (YYYY-MM-DD). |\n| `search` | query | `string` | tidak | Cari nomor opname, catatan, atau pembuat. |\n| `sort` | query | `string` | tidak | date\\|opnameNumber; awali '-' untuk menurun. |\n| `page` | query | `number` | tidak | Halaman. |\n| `limit` | query | `number` | tidak | Baris per halaman (default 20, maks 100). |\n\n**Contoh pemanggilan**\n\n```json\n{\n  \"tool\": \"opn_list\",\n  \"args\": {\n    \"status\": \"Draft\",\n    \"warehouseId\": \"00000000-0000-0000-0000-000000000000\"\n  }\n}\n```\n\n**Contoh hasil (dipersingkat)**\n\n```json\n{\n  \"ok\": true,\n  \"kind\": \"read\",\n  \"data\": \"<{data:[opname + totalVariance + itemsWithDiff], total, page, limit}.>\"\n}\n```\n\n**Isi hasil:** {data:[opname + totalVariance + itemsWithDiff], total, page, limit}.\n\n**Tool terkait:** [`opn_get`](#opn_get), [`opn_create`](#opn_create)\n",
+      "doc": "### opn_list\n\n**Ringkasan:** Daftar sesi Stok Opname dengan nilai selisih (surplus, defisit, revaluasi, neto) dan jumlah item berselisih per sesi. Filter status, gudang, rentang tanggal, pencarian (nomor/catatan/pembuat).\n\n- **Risk / tier:** `read` / Auto\n- **Roles & izin:** Admin, Accountant (modul `stock_opname` / `view`)\n- **Handler:** `GET /api/stock-opname` (src/routes/stockOpname.ts)\n- **Status default:** aktif (dapat dinonaktifkan per tool di Settings → AIRA)\n\n**Parameter**\n\n| Nama | Lokasi | Tipe | Wajib | Keterangan |\n|---|---|---|---|---|\n| `status` | query | enum: `Draft`, `Submitted`, `Cancelled` | tidak | Status opname (Draft, Submitted, Cancelled). |\n| `warehouseId` | query | `uuid` | tidak | UUID gudang yang dihitung. |\n| `startDate` | query | `date` | tidak | Awal rentang (YYYY-MM-DD). |\n| `endDate` | query | `date` | tidak | Akhir rentang (YYYY-MM-DD). |\n| `search` | query | `string` | tidak | Cari nomor opname, catatan, atau pembuat. |\n| `sort` | query | `string` | tidak | date\\|opnameNumber; awali '-' untuk menurun. |\n| `page` | query | `number` | tidak | Halaman. |\n| `limit` | query | `number` | tidak | Baris per halaman (default 20, maks 100). |\n\n**Contoh pemanggilan**\n\n```json\n{\n  \"tool\": \"opn_list\",\n  \"args\": {\n    \"status\": \"Draft\",\n    \"warehouseId\": \"00000000-0000-0000-0000-000000000000\"\n  }\n}\n```\n\n**Contoh hasil (dipersingkat)**\n\n```json\n{\n  \"ok\": true,\n  \"kind\": \"read\",\n  \"data\": \"<{data:[opname + itemsWithDiff + surplusValue + deficitValue + revaluationValue + netValue >\"\n}\n```\n\n**Isi hasil:** {data:[opname + itemsWithDiff + surplusValue + deficitValue + revaluationValue + netValue + totalVariance], total, page, limit}. netValue = surplus − defisit + revaluasi (bertanda); totalVariance = jumlah nilai absolut semua baris (bruto, surplus dan defisit dijumlah, bukan neto).\n\n**Tool terkait:** [`opn_get`](#opn_get), [`opn_create`](#opn_create)\n",
       "example": {
         "tool": "opn_list",
         "args": {
