@@ -306,7 +306,7 @@ export default function ApprovalPanel({ documentType, onResubmit, resubmitTypes,
                       </Button>
                     </>
                   )}
-                  {isAdmin && req.status === 'NeedsCheck' && (
+                  {viewer.mayDecide && req.status === 'NeedsCheck' && (
                     <>
                       <Button size="sm" variant="outline" onClick={() => resolveCheckMut.mutate({ id: req.id, outcome: 'sudah_tercatat' })} disabled={busy}>
                         <Check aria-hidden /> {t('actions.alreadyRecorded')}
