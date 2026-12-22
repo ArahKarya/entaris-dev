@@ -262,10 +262,12 @@ d('overpayment made a deposit (PR-8.P4)', () => {
       await purchaseInvoice(tx, w, { day: day('03-01'), amount: 10 * JT });
       const res = await record(w, 'Pay', day('03-05'), 12 * JT, { overpayment: 'deposit' });
       expect(res.status, JSON.stringify(res.body)).toBe(201);
+      // The cash refund passes a permission gate and a fresh database has no built-in roles (rbacFixture.ts).
+      const refunder = await createCapUser(tx, ['deposit.refund'], { perms: { payment: 'edit' } });
       // A refund may not be dated after today (owner decision #21): the clock sits at the end of the fixture year.
       const refunded = await atFixtureClock(() => callRoute(vendorDepositsRouter, 'post', '/:id/refund', {
         params: { id: res.body.depositCredit.id },
-        body: { date: day('03-06'), cashAmount: 1 * JT, cashAccountId: w.accounts.cash.id }, userId: w.userId,
+        body: { date: day('03-06'), cashAmount: 1 * JT, cashAccountId: w.accounts.cash.id }, ...refunder,
       }));
       expect(refunded.status, JSON.stringify(refunded.body)).toBeLessThan(300);
 
