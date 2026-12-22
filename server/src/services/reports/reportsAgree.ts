@@ -177,7 +177,7 @@ export async function latestSettlementDay(db: Tx, floor: Day): Promise<Day> {
              (SELECT MAX(COALESCE(je.date, r.created_at))
                 FROM purchase_invoice_revisions r LEFT JOIN journal_entries je ON je.id = r.journal_entry_id)
            ) AS instant,
-           (SELECT MAX(allocation_date) FROM payment_allocations)::text AS allocated`;
+           (SELECT MAX(allocation_date) FROM payment_allocations WHERE is_cancelled = false)::text AS allocated`;
   const days = [floor, row?.instant ? businessDayOf(row.instant) : null, row?.allocated ?? null];
   return days.reduce<Day>((latest, d) => (d && d > latest ? d : latest), floor);
 }
