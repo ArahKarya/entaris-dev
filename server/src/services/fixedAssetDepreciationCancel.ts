@@ -3,8 +3,8 @@
 // Posting (POST /fixed-assets/:id/depreciate and /depreciate-bulk) writes one DEP-… journal per
 // schedule row, marks the row isPosted with its journalEntryId and moves the asset's
 // accumulatedDepreciation and bookValue by the row amount. Cancelling does the opposite for the
-// newest posted row only: the journal is voided (not deleted, so the count()-based DEP numbers never
-// repeat), the row goes back to unposted and the asset figures are restored. The schedule stays a
+// newest posted row only: the journal is voided (not deleted, so its DEP number is never used
+// again), the row goes back to unposted and the asset figures are restored. The schedule stays a
 // sequence: an older row cannot be un-posted while a later one is posted.
 //
 // Order is the schedule's seq, not periodDate: old schedules can hold two rows of the same month (E8-R2).

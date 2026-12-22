@@ -173,14 +173,11 @@ async function labelOf(source: Source, id: string): Promise<string | undefined> 
   }
 }
 
-/** Route yang tidak memakai `:id`-nya sendiri: label dari `id` tidak menjamin apa yang diubah. */
-const ID_IGNORED_BY_ROUTE: ReadonlySet<string> = new Set(['POST /api/fixed-assets/:id/depreciate']);
-
 /** `/:id/.../:sid`: yang diubah adalah sub-rekaman `:sid`, dan route tidak selalu memeriksa bahwa ia
  *  milik `:id`; label `id` bisa menunjuk induk yang salah, jadi dilewati. */
 export function idIsSubRecord(handler: string | undefined): boolean {
   const after = (handler ?? '').split('/:id')[1] ?? '';
-  return /\/:[a-zA-Z]/.test(after) || ID_IGNORED_BY_ROUTE.has(handler ?? '');
+  return /\/:[a-zA-Z]/.test(after);
 }
 
 /** Sumber label untuk argumen `name` pada tool dengan path `resource`; undefined = tidak diberi label. */

@@ -35,6 +35,13 @@ describe('translateBody', () => {
     expect(out).not.toBe(body);
   });
 
+  it('translates only the message of a skippedItems record', () => {
+    const row = { name: 'Penyusutan', message: 'Penyusutan 2026-02 belum diposting. Posting bulan itu dulu, baru 2026-03.' };
+    expect(translateBody({ skippedItems: [row] }, 'en')).toEqual({
+      skippedItems: [{ name: 'Penyusutan', message: 'The depreciation of 2026-02 is not posted yet. Post that month first, then 2026-03.' }],
+    });
+  });
+
   it('translates messages inside errors, rowErrors and Zod details', () => {
     const body = {
       error: 'Data tidak valid.',

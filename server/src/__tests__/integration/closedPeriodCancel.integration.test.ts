@@ -17,7 +17,7 @@ import { createFiscalYear } from '../helpers/periodFixture';
 import { createCapUser } from '../helpers/rbacFixture';
 import { createPurchaseLineAccount, piServiceLine } from '../helpers/purchaseFlowFixture';
 import { BusinessError } from '../../utils/errors';
-import { FISCAL_YEAR_MISSING, PERIOD_CLOSED } from '../../utils/periodGuard';
+import { PERIOD_CLOSED } from '../../utils/periodGuard';
 import { mappedCashAccountId } from '../helpers/systemAccountNumbers';
 
 const state = vi.hoisted(() => ({ tx: null as Tx | null }));
@@ -40,6 +40,7 @@ import vendorDepositsRouter from '../../routes/vendorDeposits';
 import projectGuaranteesRouter from '../../routes/projectGuarantees';
 import journalsRouter from '../../routes/journals';
 import fixedAssetsRouter from '../../routes/fixedAssets';
+import { DEPRECIATION_PERIOD_CLOSED } from '../../services/assets/fixedAssetPosting';
 
 const hasDb = !!process.env.DATABASE_URL;
 const d = hasDb ? describe : describe.skip;
@@ -667,22 +668,24 @@ d('closed fiscal year: guarantees, GA, journal menu and depreciation', () => {
     });
   }
 
-  it('rejects posting December depreciation into a closed year, single and bulk, with 400', async () => {
+  it('does not post December depreciation into a closed year: single 400, bulk reports it skipped', async () => {
     await inRollback(async (tx) => {
       const { old } = await years(tx);
       const asset = await assetWithDecemberEntry(tx, old.id);
       await close(tx, old);
       const entry = asset.depreciationEntries[0]!;
 
-      expectPeriodClosed(await callRoute(fixedAssetsRouter, 'post', '/:id/depreciate', { params: { id: asset.id }, body: { entryId: entry.id }, userId }));
-      expectPeriodClosed(await callRoute(fixedAssetsRouter, 'post', '/depreciate-bulk', { body: { month: `${Y}-12` }, userId }));
+      expect(await callRoute(fixedAssetsRouter, 'post', '/:id/depreciate', { params: { id: asset.id }, body: { entryId: entry.id }, userId }))
+        .toMatchObject({ status: 400, body: { code: DEPRECIATION_PERIOD_CLOSED } });
+      expect(await callRoute(fixedAssetsRouter, 'post', '/depreciate-bulk', { body: { month: `${Y}-12` }, userId }))
+        .toMatchObject({ status: 200, body: { posted: 0, skipped: 1, skippedItems: [{ entryId: entry.id, code: DEPRECIATION_PERIOD_CLOSED }] } });
 
       expect((await tx.depreciationEntry.findUniqueOrThrow({ where: { id: entry.id } })).isPosted).toBe(false);
       expect(Number((await tx.fixedAsset.findUniqueOrThrow({ where: { id: asset.id } })).accumulatedDepreciation)).toBe(0);
     });
   });
 
-  it('bulk depreciation for a month without a fiscal year answers 400 FISCAL_YEAR_MISSING', async () => {
+  it('bulk depreciation for a month without a fiscal year reports the row skipped and posts nothing', async () => {
     await inRollback(async (tx) => {
       // Only Y+1 exists; the asset's December entry falls in Y.
       const next = await createFiscalYear(tx, { year: Y + 1 });
@@ -690,8 +693,9 @@ d('closed fiscal year: guarantees, GA, journal menu and depreciation', () => {
 
       const r = await callRoute(fixedAssetsRouter, 'post', '/depreciate-bulk', { body: { month: `${Y}-12` }, userId });
 
-      expect(r.status, JSON.stringify(r.body)).toBe(400);
-      expect(r.body.code).toBe(FISCAL_YEAR_MISSING);
+      expect(r.status, JSON.stringify(r.body)).toBe(200);
+      expect(r.body).toMatchObject({ posted: 0, skipped: 1, skippedItems: [{ code: DEPRECIATION_PERIOD_CLOSED }] });
+      expect(r.body.message).toContain(`Belum ada tahun buku untuk penyusutan ${Y}-12.`);
       expect((await tx.depreciationEntry.findUniqueOrThrow({ where: { id: asset.depreciationEntries[0]!.id } })).isPosted).toBe(false);
     });
   });

@@ -1,5 +1,4 @@
 import { Router } from 'express';
-import { Prisma } from '@prisma/client';
 import { z } from 'zod';
 import { prisma } from '../lib/prisma';
 import { AuthRequest, requireCap } from '../middleware/auth';
@@ -7,12 +6,12 @@ import { logger } from '../lib/logger';
 import { validateBody } from '../utils/validate';
 import { BusinessError, handleRouteError } from '../utils/errors';
 import { CancelReasonSchema } from '../utils/schemas';
-import { cancelTrail, STALE_STATUS } from '../utils/cancelClaim';
-import { assertPeriodOpen, assertPeriodsOpen, fiscalYearOn, fiscalYearRange, FISCAL_YEAR_MISSING } from '../utils/periodGuard';
-import Decimal from 'decimal.js';
+import { cancelTrail } from '../utils/cancelClaim';
+import { generateDocumentNumber, reserveDocumentNumbers } from '../utils/documentNumber';
+import { fiscalYearOn, fiscalYearRange } from '../utils/periodGuard';
 import { sumMoney } from '../utils/moneySum';
 import { parseListPaging, parseSort } from '../utils/listQuery';
-import { businessDayRange, businessMonthRange, businessToday } from '../utils/businessDate';
+import { businessMonthRange, businessToday } from '../utils/businessDate';
 import {
   DEFAULT_FIXED_ASSET_SORT,
   FIXED_ASSET_SORT_FIELDS,
@@ -27,6 +26,15 @@ import {
 } from '../services/fixedAssetGaLink';
 import { cancelDepreciationEntryInTx } from '../services/fixedAssetDepreciationCancel';
 import { acquisitionDayOf, createFixedAssetInTx } from '../services/assets/fixedAssetCreate';
+import {
+  planDepreciation,
+  postDepreciationArrearsInTx,
+  postDepreciationEntriesInTx,
+  type DepreciationRow,
+  type PostedDepreciation,
+  type SkippedDepreciation,
+} from '../services/assets/fixedAssetPosting';
+import type { PostingDay } from '../services/ledger/postingDay';
 
 const router = Router();
 
@@ -60,6 +68,12 @@ const CreateFixedAssetSchema = z.object({
 
 const DepreciateSchema = z.object({
   entryId: z.string().uuid('entryId harus UUID valid.'),
+});
+
+const DepreciationArrearsSchema = z.object({
+  entryIds: z.array(z.string().uuid('entryId harus UUID valid.')).min(1, 'Pilih minimal satu bulan penyusutan.').max(1200),
+  counter: z.enum(['RETAINED_EARNINGS', 'EXPENSE']).optional().default('RETAINED_EARNINGS'),
+  reason: z.string().trim().min(5, 'Alasan susulan penyusutan wajib diisi (minimal 5 karakter).').max(500),
 });
 
 // Bulk depreciate: body { month: 'YYYY-MM' } atau kosong (default bulan
@@ -201,9 +215,8 @@ router.post('/', async (req: AuthRequest, res) => {
       const fiscalYear = await fiscalYearOn(tx, new Date(acquisitionDay));
       if (!fiscalYear) throw new BusinessError('Tahun buku tidak ditemukan untuk tanggal akuisisi.');
 
-      const count = await tx.fixedAsset.count();
       const { id } = await createFixedAssetInTx(tx, { ...body, gaAssetId: link.gaAssetId }, {
-        assetNumber: `FA-${String(count + 1).padStart(4, '0')}`,
+        assetNumber: await generateDocumentNumber(tx, 'FA', new Date(), fiscalYear.id),
         acquisitionDay,
         fiscalYearId: fiscalYear.id,
         createdBy: req.user!.userId,
@@ -226,104 +239,69 @@ router.post('/', async (req: AuthRequest, res) => {
   }
 });
 
-// POST /:id/depreciate — post depreciation for a specific period
+/** One row of a bulk run or its preview. */
+const depreciationItem = (r: DepreciationRow) => ({
+  entryId: r.entryId,
+  assetId: r.assetId,
+  assetNumber: r.assetNumber,
+  name: r.assetName,
+  category: r.category,
+  amount: Number(r.amount),
+  periodDate: r.periodDate,
+});
+const plannedItem = (r: DepreciationRow & { posting: PostingDay }) => ({ ...depreciationItem(r), journalDate: r.posting.day });
+const postedItem = (r: PostedDepreciation) => ({ ...plannedItem(r), journalEntryId: r.journalEntryId, entryNumber: r.entryNumber });
+
+/** Sums up the rows a run held back, with the reason of the first one. */
+function skippedNote(skipped: readonly SkippedDepreciation[]): string {
+  const [first] = skipped;
+  return `${skipped.length} entry dilewati, antara lain ${first.assetNumber}: ${first.message}`;
+}
+
+// POST /:id/depreciate — post one row of the asset's depreciation schedule. The month rule and the
+// refusals (DEPRECIATION_*, FIXED_ASSET_NOT_ACTIVE, STALE_STATUS, PERIOD_LOCKED) are in
+// services/assets/fixedAssetPosting.ts.
 router.post('/:id/depreciate', async (req: AuthRequest, res) => {
   const body = validateBody(DepreciateSchema, req.body, res);
   if (!body) return;
   try {
-    const { entryId } = body;
-
-    const entry = await prisma.depreciationEntry.findUnique({
-      where: { id: entryId },
-      include: { fixedAsset: true },
-    });
-    if (!entry) return res.status(404).json({ error: 'Jadwal depresiasi tidak ditemukan.' });
-    if (entry.isPosted) return res.status(400).json({ error: 'Depresiasi sudah diposting.', code: STALE_STATUS });
-
-    const asset = entry.fixedAsset;
-    const amount = Number(entry.amount);
-
-    const result = await prisma.$transaction(async (tx) => {
-      // The asset row is locked before the fiscal year and the account rows, in the same order as an
-      // un-post (fixedAssetDepreciationCancel.ts), so the two never deadlock and run one after the other.
-      // The row is claimed under the lock: a double click or a post racing this one gets STALE_STATUS.
-      await tx.$queryRaw`SELECT id FROM fixed_assets WHERE id = ${asset.id} FOR UPDATE`;
-      const claimed = await tx.depreciationEntry.updateMany({
-        where: { id: entry.id, isPosted: false },
-        data: { isPosted: true },
+    const posted = await prisma.$transaction(async (tx) => {
+      const result = await postDepreciationEntriesInTx(tx, {
+        entryIds: [body.entryId], assetId: req.params.id as string, actorId: req.user!.userId, now: new Date(),
       });
-      if (claimed.count !== 1) throw new BusinessError('Depresiasi sudah diposting.', STALE_STATUS);
-
-      // Year by business day of the period; a closed or missing year is a 400 with its code.
-      const fiscalYear = await assertPeriodOpen(tx, { date: entry.periodDate }, 'penyusutan');
-
-      // Generate journal entry number
-      const count = await tx.journalEntry.count();
-      const entryNumber = `DEP-${String(count + 1).padStart(6, '0')}`;
-
-      const journal = await tx.journalEntry.create({
-        data: {
-          entryNumber,
-          date: entry.periodDate,
-          status: 'Submitted',
-          narration: `Depresiasi ${asset.name} - ${entry.periodDate.toISOString().substring(0, 7)}`,
-          fiscalYearId: fiscalYear.id,
-          createdBy: req.user!.userId,
-          submittedAt: new Date(),
-          sourceType: 'DEPRECIATION',
-          items: {
-            create: [
-              { accountId: asset.depreciationAccountId, debit: amount, credit: 0, description: `Beban depresiasi ${asset.name}` },
-              { accountId: asset.accumulatedDepAccountId, debit: 0, credit: amount, description: `Akm. depresiasi ${asset.name}` },
-            ],
-          },
-        },
-      });
-
-      // Create ALE
-      const jeItems = await tx.journalItem.findMany({ where: { journalEntryId: journal.id } });
-      for (const item of jeItems) {
-        await tx.accountingLedgerEntry.create({
-          data: {
-            date: journal.date,
-            accountId: item.accountId,
-            debit: item.debit,
-            credit: item.credit,
-            referenceType: 'JournalEntry',
-            referenceId: journal.id,
-            description: item.description || '',
-            fiscalYearId: fiscalYear.id,
-          },
-        });
-      }
-
-      // Update account balances
-      const { updateAccountBalance } = await import('../utils/accountBalance');
-      for (const item of jeItems) {
-        await updateAccountBalance(tx, item.accountId, item.debit, item.credit);
-      }
-
-      await tx.depreciationEntry.update({
-        where: { id: entry.id },
-        data: { journalEntryId: journal.id },
-      });
-
-      // Relative to the locked row, not to the figures read before the transaction: an un-post
-      // committed in between has already moved them.
-      await tx.fixedAsset.update({
-        where: { id: asset.id },
-        data: {
-          accumulatedDepreciation: { increment: amount },
-          bookValue: { decrement: amount },
-        },
-      });
-
-      return journal;
+      const [refused] = result.skipped;
+      if (refused) throw new BusinessError(refused.message, refused.code);
+      return result.posted[0];
     }, { timeout: 15000 });
 
-    res.json({ success: true, journalEntryId: result.id });
+    res.json({ success: true, journalEntryId: posted.journalEntryId, entryNumber: posted.entryNumber, journalDate: posted.posting.day });
   } catch (error) {
     return handleRouteError(res, error, 'POST /fixed-assets/:id/depreciate', 'Gagal posting depresiasi.');
+  }
+});
+
+// POST /:id/depreciation/arrears — catch up months of a closed or missing fiscal year (requires
+// journal.control): one journal per row on the first day of the open period, against retained earnings
+// unless `counter` says the expense account. All rows or none.
+router.post('/:id/depreciation/arrears', requireCap('journal.control'), async (req: AuthRequest, res) => {
+  const body = validateBody(DepreciationArrearsSchema, req.body, res);
+  if (!body) return;
+  try {
+    const assetId = req.params.id as string;
+    const posted = await prisma.$transaction(
+      (tx) => postDepreciationArrearsInTx(tx, { ...body, assetId, actorId: req.user!.userId, now: new Date() }),
+      { timeout: 60_000 },
+    );
+    return res.json({
+      message: `${posted.length} bulan penyusutan disusulkan.`,
+      id: assetId,
+      posted: posted.length,
+      totalAmount: sumMoney(posted.map((p) => p.amount.toString())),
+      jeNumbers: posted.map((p) => p.entryNumber),
+      items: posted.map(postedItem),
+    });
+  } catch (error) {
+    return handleRouteError(res, error, 'POST /fixed-assets/:id/depreciation/arrears', 'Gagal menyusulkan penyusutan.');
   }
 });
 
@@ -348,14 +326,15 @@ router.post('/:id/depreciation/:entryId/cancel', requireCap('doc.cancel'), async
   }
 });
 
-// POST /depreciate-bulk: post every unposted depreciation entry of a month for all Active
-// assets; idempotent per entry (posted entries are skipped).
+// POST /depreciate-bulk: post every unposted depreciation entry of a month for all Active assets. Rows
+// the month rule holds back are reported, not posted, and do not stop the others. A dry run makes the
+// same checks and writes nothing.
 //
 // Body:
 //   { month?: 'YYYY-MM' (default: bulan berjalan), dryRun?: boolean }
 //
 // Response:
-//   { posted: N, totalAmount, jeNumbers, skipped, items: [...] }
+//   { posted: N, totalAmount, jeNumbers, skipped: N, items: [...], skippedItems: [{ ..., code, message }] }
 router.post('/depreciate-bulk', async (req: AuthRequest, res) => {
   const body = validateBody(BulkDepreciateSchema, req.body, res);
   if (!body) return;
@@ -364,167 +343,60 @@ router.post('/depreciate-bulk', async (req: AuthRequest, res) => {
     const [yy, mm] = (body.month ?? businessToday().slice(0, 7)).split('-').map(Number);
     if (mm < 1 || mm > 12) return res.status(400).json({ error: "Format month harus 'YYYY-MM'." });
     const period = businessMonthRange(yy, mm);
+    const label = `${yy}-${String(mm).padStart(2, '0')}`;
 
-    // Pull due entries (fixed asset must be Active)
-    const dueEntries = await prisma.depreciationEntry.findMany({
-      where: {
-        periodDate: { gte: period.gte, lt: period.lt },
-        isPosted: false,
-        fixedAsset: { status: 'Active' },
-      },
-      include: {
-        fixedAsset: {
-          select: {
-            id: true, assetNumber: true, name: true, category: true,
-            acquisitionCost: true, accumulatedDepreciation: true, bookValue: true,
-            depreciationAccountId: true, accumulatedDepAccountId: true,
-          },
-        },
-      },
-      orderBy: [{ periodDate: 'asc' }, { fixedAsset: { assetNumber: 'asc' } }],
+    const due = await prisma.depreciationEntry.findMany({
+      where: { periodDate: { gte: period.gte, lt: period.lt }, isPosted: false, fixedAsset: { status: 'Active' } },
+      select: { id: true },
     });
-
-    if (dueEntries.length === 0) {
+    if (due.length === 0) {
       return res.json({
         posted: 0,
         totalAmount: 0,
         jeNumbers: [],
         skipped: 0,
-        message: `Tidak ada jadwal depresiasi belum ter-post di periode ${yy}-${String(mm).padStart(2, '0')}.`,
+        items: [],
+        skippedItems: [],
+        message: `Tidak ada jadwal depresiasi belum ter-post di periode ${label}.`,
       });
     }
-
-    const totalAmount = sumMoney(dueEntries.map((e) => e.amount.toString()));
+    const entryIds = due.map((e) => e.id);
+    const now = new Date();
+    const held = (skipped: SkippedDepreciation[]) => ({
+      skipped: skipped.length,
+      skippedItems: skipped.map((s) => ({ ...depreciationItem(s), code: s.code, message: s.message })),
+    });
 
     if (body.dryRun) {
+      const plan = await prisma.$transaction((tx) => planDepreciation(tx, { entryIds, now, lock: false }), { timeout: 60_000 });
       return res.json({
         posted: 0,
-        totalAmount,
+        totalAmount: sumMoney(plan.planned.map((p) => p.amount.toString())),
         jeNumbers: [],
-        skipped: 0,
+        ...held(plan.skipped),
         dryRun: true,
-        items: dueEntries.map((e) => ({
-          assetNumber: e.fixedAsset.assetNumber,
-          name: e.fixedAsset.name,
-          category: e.fixedAsset.category,
-          amount: Number(e.amount),
-          periodDate: e.periodDate,
-        })),
+        items: plan.planned.map(plannedItem),
+        ...(plan.skipped.length > 0 ? { message: skippedNote(plan.skipped) } : {}),
       });
     }
 
-    // Fiscal year covering the whole business month (first and last day); a month split by a
-    // fiscal-year boundary is refused. A closed year is rejected inside the transaction.
-    const firstDay = businessDayRange(period.firstDay);
-    const lastDay = businessDayRange(period.lastDay);
-    const fiscalYear = await prisma.fiscalYear.findFirst({
-      where: { startDate: { lt: firstDay.lt }, endDate: { gte: lastDay.gte } },
-      orderBy: { startDate: 'desc' },
-    });
-    if (!fiscalYear) {
-      return res.status(400).json({
-        error: `Tahun buku untuk ${yy}-${String(mm).padStart(2, '0')} tidak ditemukan.`,
-        code: FISCAL_YEAR_MISSING,
-      });
-    }
-
-    const { updateAccountBalance } = await import('../utils/accountBalance');
     const userId = req.user!.userId;
-
-    const result = await prisma.$transaction(async (tx) => {
-      // Lock every asset of the run first, in id order, before the fiscal year and the account rows:
-      // the same order as a single post and an un-post, so none of them deadlock with this run.
-      const assetIds = [...new Set(dueEntries.map((e) => e.fixedAssetId))].sort();
-      await tx.$queryRaw`SELECT id FROM fixed_assets WHERE id IN (${Prisma.join(assetIds)}) ORDER BY id FOR UPDATE`;
-      // The fiscal year once for the whole month; the lock date for every periodDate posted below
-      // (schedules date entries on the 1st, and a lock date can fall mid-month).
-      const postedDays = [...new Set(dueEntries.map((e) => e.periodDate.getTime()))].map((t) => new Date(t));
-      await assertPeriodsOpen(
-        tx,
-        [lastDay.gte, ...postedDays].map((date) => ({ fiscalYearId: fiscalYear.id, date })),
-        'penyusutan',
-      );
-      // Pull starting JE number once, increment locally to avoid N round-trips
-      const startCount = await tx.journalEntry.count();
-      const jeNumbers: string[] = [];
-      let postedAmount = new Decimal(0);
-
-      for (const entry of dueEntries) {
-        // Claimed under the asset lock: a row posted by another request since the list was read, or
-        // whose asset was disposed meanwhile, is skipped.
-        const claimed = await tx.depreciationEntry.updateMany({
-          where: { id: entry.id, isPosted: false, fixedAsset: { status: 'Active' } },
-          data: { isPosted: true },
-        });
-        if (claimed.count !== 1) continue;
-
-        const asset = entry.fixedAsset;
-        const amount = Number(entry.amount);
-        const entryNumber = `DEP-${String(startCount + 1 + jeNumbers.length).padStart(6, '0')}`;
-
-        const je = await tx.journalEntry.create({
-          data: {
-            entryNumber,
-            date: entry.periodDate,
-            status: 'Submitted',
-            narration: `Depresiasi ${asset.name} - ${entry.periodDate.toISOString().substring(0, 7)}`,
-            fiscalYearId: fiscalYear.id,
-            createdBy: userId,
-            submittedAt: new Date(),
-            sourceType: 'DEPRECIATION',
-            items: {
-              create: [
-                { accountId: asset.depreciationAccountId, debit: amount, credit: 0, description: `Beban depresiasi ${asset.name}` },
-                { accountId: asset.accumulatedDepAccountId, debit: 0, credit: amount, description: `Akm. depresiasi ${asset.name}` },
-              ],
-            },
-          },
-        });
-
-        await tx.accountingLedgerEntry.createMany({
-          data: [
-            { date: entry.periodDate, accountId: asset.depreciationAccountId, debit: amount, credit: 0,
-              referenceType: 'JournalEntry', referenceId: je.id,
-              description: `Beban depresiasi ${asset.name}`, fiscalYearId: fiscalYear.id },
-            { date: entry.periodDate, accountId: asset.accumulatedDepAccountId, debit: 0, credit: amount,
-              referenceType: 'JournalEntry', referenceId: je.id,
-              description: `Akm. depresiasi ${asset.name}`, fiscalYearId: fiscalYear.id },
-          ],
-        });
-
-        await updateAccountBalance(tx, asset.depreciationAccountId, amount, 0);
-        await updateAccountBalance(tx, asset.accumulatedDepAccountId, 0, amount);
-
-        await tx.depreciationEntry.update({
-          where: { id: entry.id },
-          data: { journalEntryId: je.id },
-        });
-
-        // Relative to the locked row (see POST /:id/depreciate).
-        await tx.fixedAsset.update({
-          where: { id: asset.id },
-          data: {
-            accumulatedDepreciation: { increment: amount },
-            bookValue: { decrement: amount },
-          },
-        });
-
-        jeNumbers.push(entryNumber);
-        postedAmount = postedAmount.plus(entry.amount.toString());
-      }
-
-      return { posted: jeNumbers.length, totalAmount: postedAmount.toNumber(), jeNumbers };
-    }, { timeout: 120_000 });
-
-    logger.info(
-      { month: `${yy}-${String(mm).padStart(2, '0')}`, posted: result.posted, totalAmount: result.totalAmount, userId },
-      'Bulk depreciation posted',
+    const { posted, skipped } = await prisma.$transaction(
+      (tx) => postDepreciationEntriesInTx(tx, { entryIds, actorId: userId, now }),
+      { timeout: 120_000 },
     );
+    const totalAmount = sumMoney(posted.map((p) => p.amount.toString()));
+    logger.info({ month: label, posted: posted.length, skipped: skipped.length, totalAmount, userId }, 'Bulk depreciation posted');
 
     return res.json({
-      ...result,
-      skipped: dueEntries.length - result.posted,
-      message: `Berhasil post ${result.posted} entry depresiasi (${result.posted} jurnal) untuk periode ${yy}-${String(mm).padStart(2, '0')}.`,
+      posted: posted.length,
+      totalAmount,
+      jeNumbers: posted.map((p) => p.entryNumber),
+      ...held(skipped),
+      items: posted.map(postedItem),
+      message: skipped.length === 0
+        ? `Berhasil post ${posted.length} entry depresiasi (${posted.length} jurnal) untuk periode ${label}.`
+        : `${posted.length} entry depresiasi periode ${label} diposting. ${skippedNote(skipped)}`,
     });
   } catch (error) {
     return handleRouteError(res, error, 'POST /fixed-assets/depreciate-bulk', 'Gagal posting depresiasi bulk.');
@@ -585,8 +457,7 @@ router.post('/import', async (req: AuthRequest, res) => {
     const result = await prisma.$transaction(async (tx) => {
       const created: { assetNumber: string; name: string }[] = [];
       let scheduleEntries = 0;
-      // Sequential supaya assetNumber unik
-      let count = await tx.fixedAsset.count();
+      const [assetNumbers] = await reserveDocumentNumbers(tx, [{ prefix: 'FA', date: new Date(), count: body.assets.length }]);
 
       for (const [index, row] of body.assets.entries()) {
         try {
@@ -597,8 +468,7 @@ router.post('/import', async (req: AuthRequest, res) => {
             return startDay <= acquisitionDay && acquisitionDay <= endDay;
           }) ?? fallbackFY;
 
-          count++;
-          const assetNumber = `FA-${String(count).padStart(4, '0')}`;
+          const assetNumber = assetNumbers[index];
           const asset = await createFixedAssetInTx(tx, row, {
             assetNumber, acquisitionDay, fiscalYearId: fy.id, createdBy: req.user!.userId,
           });

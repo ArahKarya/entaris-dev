@@ -2,14 +2,17 @@
  * Translates API response messages to the caller's language.
  * The client sends `X-Entaris-Lang: id|en`; without it, `Accept-Language` decides. Requests that carry
  * neither header (MCP loopback, scripts) are never translated. Only string `error` / `message` fields
- * (top level, and inside `details`, `errors`, `rowErrors`, `warnings`) are touched; data is never changed.
+ * (top level, and inside `details`, `errors`, `rowErrors`, `warnings`, `skippedItems`) are touched; data is
+ * never changed.
  */
 import type { NextFunction, Request, Response } from 'express';
 import { DEFAULT_LANGUAGE, isLanguage, type Language } from '../utils/language';
 import { translateMessage } from '../i18n/translateMessage';
 
 export const LANGUAGE_HEADER = 'x-entaris-lang';
-const NESTED_KEYS = ['details', 'errors', 'rowErrors', 'warnings'] as const;
+const NESTED_KEYS = ['details', 'errors', 'rowErrors', 'warnings', 'skippedItems'] as const;
+/** Nested keys that hold records, not bare message strings: only their `error` / `message` is translated. */
+const RECORD_KEYS: ReadonlySet<string> = new Set(['details', 'skippedItems']);
 const MESSAGE_KEYS = ['error', 'message'] as const;
 
 function fromAcceptLanguage(header: string): Language {
@@ -69,7 +72,7 @@ export function translateBody(body: unknown, lang: Language): unknown {
   }
   for (const key of NESTED_KEYS) {
     const v = body[key];
-    if (v !== undefined) set(key, translateNested(v, lang, key !== 'details', 0));
+    if (v !== undefined) set(key, translateNested(v, lang, !RECORD_KEYS.has(key), 0));
   }
   return out ?? body;
 }

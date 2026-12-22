@@ -118,12 +118,12 @@ describe('cuid ids (GA)', () => {
 });
 
 describe('sub-records', () => {
-  it('does not label the parent id when the route changes a sub-record or ignores its id', async () => {
+  it('does not label the parent id when the route changes a sub-record', async () => {
     const gaAsset = vi.fn().mockResolvedValue({ code: 'KND-1', name: 'Truk' });
     (m.db as Record<string, unknown>).gaAsset = { findUnique: gaAsset };
     const id = 'cmv5hp0u9002frxvdxzhgvvmq';
     expect((await displayArgs('DELETE /api/ga/vehicle/assets/:id/insurance/:iid', { id })).id).toBe(id);
-    expect((await displayArgs('POST /api/fixed-assets/:id/depreciate', { id: PO_ID })).id).toBe(PO_ID);
+    expect(idIsSubRecord('POST /api/fixed-assets/:id/depreciate')).toBe(false);
     expect((await displayArgs('PUT /api/ga/vehicle/assets/:id', { id })).id).toBe('KND-1 Truk');
     expect(idIsSubRecord('PATCH /api/reconciliation/:id/match')).toBe(false);
   });
