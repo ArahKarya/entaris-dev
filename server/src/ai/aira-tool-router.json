@@ -2445,7 +2445,7 @@
       "group": "Akuntansi",
       "toolset": "akuntansi",
       "module": "coa",
-      "desc": "Daftar akun AKTIF datar (id, nomor, nama, tipe, isGroup) untuk dropdown/pencarian akun. Gunakan untuk mencari accountId sebelum membuat jurnal atau pengajuan. rule=purchase_line hanya mengembalikan akun yang boleh dipakai baris jasa/biaya Invoice pembelian (akun beban detail aktif atau akun Biaya Dibayar Dimuka; bukan akun kontrol, pajak, aset tetap, uang jaminan, uang muka karyawan, atau kelompok Persediaan). rule=sales_line: akun pendapatan detail aktif (baris Invoice penjualan dan item layanan); bukan akun kontrol atau pajak. rule=payment_split: akun Kas & Bank (yang dipetakan di Akun Sistem) atau akun beban/pendapatan detail aktif untuk split pembayaran; bukan akun kontrol atau pajak. rule=payment_split_receive: sama dengan payment_split ditambah akun PPh 23 dipotong Customer (1.5.4), untuk split penerimaan (Receive). rule=cash_book: akun lawan Buku Kas; akun kontrol tidak pernah muncul, akun pajak hanya bagi pemegang hak journal.control.",
+      "desc": "Daftar akun AKTIF datar (id, nomor, nama, tipe, isGroup) untuk dropdown/pencarian akun. Gunakan untuk mencari accountId sebelum membuat jurnal atau pengajuan. rule=purchase_line hanya mengembalikan akun yang boleh dipakai baris jasa/biaya Invoice pembelian (akun beban detail aktif atau akun Biaya Dibayar Dimuka; bukan akun kontrol, pajak, aset tetap, uang jaminan, uang muka karyawan, atau kelompok Persediaan). rule=sales_line: akun pendapatan detail aktif (baris Invoice penjualan dan item layanan); bukan akun kontrol atau pajak. rule=payment_split: akun Kas & Bank (yang dipetakan di Akun Sistem) atau akun beban/pendapatan detail aktif untuk split pembayaran; bukan akun kontrol atau pajak. rule=payment_split_receive: sama dengan payment_split ditambah akun PPh 23 dipotong Customer (1.5.4), untuk split penerimaan (Receive). rule=cash_book: akun lawan Buku Kas; akun kontrol dan akun di kelompok Persediaan tidak pernah muncul, akun pajak hanya bagi pemegang hak journal.control.",
       "risk": "read",
       "roles": [
         "Admin",
@@ -36167,7 +36167,7 @@
       "group": "Bank & Kas",
       "toolset": "kas-bank",
       "module": "journal",
-      "desc": "Membuat DRAFT Buku Kas dari baris yang dibaca engine dari foto/scan nota atau halaman buku kas (maks. 300 baris per draft, dalam satu panggilan). Server memvalidasi, menentukan arah DR/CR secara deterministik dari kolom masuk/keluar, mengoreksi jenis yang bertentangan, menerapkan pola terpelajari, dan menandai baris ragu/duplikat sebagai perlu ditinjau. TIDAK membuat jurnal: manusia meninjau dan memposting di Entaris (Kas & Bank > Draft Buku Kas). Dicatat createdVia=mcp, sumber AIRA, dan sourceRef dari actor assertion.",
+      "desc": "Membuat DRAFT Buku Kas dari baris yang dibaca engine dari foto/scan nota atau halaman buku kas (maks. 300 baris per draft, dalam satu panggilan). Server memvalidasi, menentukan arah DR/CR secara deterministik dari kolom masuk/keluar, mengoreksi jenis yang bertentangan, menerapkan pola terpelajari, dan menandai baris ragu/duplikat sebagai perlu ditinjau. Akun lawan usulan yang merupakan akun kontrol (Piutang, Hutang, Uang Muka Customer/Supplier, Hutang Belum Tagih, Persediaan termasuk seluruh kelompok akun Persediaan seperti 1.4.1) dibuang: baris perlu ditinjau dengan alasan \"akun kontrol, pakai modul Pembayaran\"; pola terpelajari ke akun kontrol diabaikan. TIDAK membuat jurnal: manusia meninjau dan memposting di Entaris (Kas & Bank > Draft Buku Kas). Dicatat createdVia=mcp, sumber AIRA, dan sourceRef dari actor assertion.",
       "risk": "write",
       "roles": [
         "Admin",
@@ -36567,6 +36567,7 @@
         "400: draft sudah Posted/Discarded",
         "400: baris sudah diposting",
         "400: akun lawan grup/nonaktif/sama dengan akun kas",
+        "400 ACCOUNT_CONTROL: akun lawan adalah akun kontrol (Piutang, Hutang, Uang Muka Customer/Supplier, Hutang Belum Tagih, Persediaan) atau berada di kelompok akun Persediaan (mis. 1.4.1), apa pun hak pengguna; code diisi bila semua kesalahan karena ini. Akun pajak baru dicek saat posting",
         "400: jenis tidak cocok dengan arah kas"
       ],
       "related": [
@@ -36844,16 +36845,16 @@
       "draftCapable": false,
       "postingEffect": "Jurnal JV-… (Submitted) per baris ke buku besar tak-terhapus; saldo akun kas dan akun lawan berubah. pengeluaran/lainnya keluar = DR akun lawan / CR kas; pemasukan/lainnya masuk = DR kas / CR akun lawan; uang_muka = DR Uang Muka Karyawan (1.5.6) / CR kas; terima_kasbon = DR kas / CR Uang Muka Karyawan. Tidak ada efek stok.",
       "confirm_template": "POSTING draft buku kas {id} menjadi jurnal (satu jurnal per baris)? Saldo kas dan akun lawan akan berubah.",
-      "accessNote": "Pemegang izin edit modul Jurnal (sama dengan membuat jurnal manual). Akun lawan mengikuti aturan jurnal manual: akun kontrol (Piutang Usaha, Hutang Usaha, Persediaan, PPN Masukan/Keluaran, Hutang Belum Tagih) butuh capability journal.control (default hanya Admin); akun Uang Muka Customer/Supplier selalu ditolak. Untuk pengajuan yang disetujui, hak yang dipakai adalah hak pengaju. Aktor AIRA level Standar selalu lewat antrian persetujuan.",
+      "accessNote": "Pemegang izin edit modul Jurnal (sama dengan membuat jurnal manual). Akun lawan tidak pernah boleh akun kontrol (Piutang Usaha, Hutang Usaha, Uang Muka Customer/Supplier, Hutang Belum Tagih, Persediaan) atau akun di kelompok Persediaan (mis. 1.4.1), walau punya journal.control; gunakan modul Pembayaran, Uang Muka, atau Pembelian. Akun PPN Masukan/Keluaran butuh capability journal.control (default hanya Admin). Akun beban dan Uang Muka Karyawan boleh. Untuk pengajuan yang disetujui, hak yang dipakai adalah hak pengaju. Aktor AIRA level Standar selalu lewat antrian persetujuan.",
       "prerequisites": [
         "Draft berstatus Draft atau Sebagian Diposting.",
         "Setiap baris non-skip punya akun lawan valid (detail, aktif, bukan akun kas).",
-        "Baris ke akun kontrol (piutang, hutang, persediaan, PPN, hutang belum ditagih) hanya untuk pemegang journal.control (Admin); akun uang muka Customer/Supplier tidak pernah bisa.",
+        "Tidak ada baris ke akun kontrol (piutang, hutang, uang muka Customer/Supplier, hutang belum ditagih, persediaan) atau ke kelompok akun Persediaan; baris ke akun PPN hanya untuk pemegang journal.control (Admin).",
         "Tahun buku terbuka untuk tanggal tiap baris."
       ],
       "errors": [
         "400: baris bermasalah - tidak ada yang diposting; body { error, rowErrors[], failed[{idx, error, code?}], code? }. code hanya diisi bila semua baris gagal dengan kode yang sama (mis. ACCOUNT_CONTROL)",
-        "400 ACCOUNT_CONTROL (per baris): akun lawan adalah akun kontrol dan pemosting tidak punya journal.control, atau akun uang muka (selalu ditolak). Tanpa partial: tidak ada yang diposting, kode ada di failed[].code (dan di code bila semua baris gagal karena ini). Mode partial: baris itu gagal dengan failed[].code = ACCOUNT_CONTROL di respons 200, baris lain tetap diposting",
+        "400 ACCOUNT_CONTROL (per baris): akun lawan adalah akun kontrol atau berada di kelompok akun Persediaan (selalu ditolak), atau akun PPN dan pemosting tidak punya journal.control. Tanpa partial: tidak ada yang diposting, kode ada di failed[].code (dan di code bila semua baris gagal karena ini). Mode partial: baris itu gagal dengan failed[].code = ACCOUNT_CONTROL di respons 200, baris lain tetap diposting",
         "400 ACCOUNT_NOT_FOUND / ACCOUNT_GROUP / ACCOUNT_INACTIVE (per baris): akun lawan tidak ada, akun grup, atau tidak aktif; kode di failed[].code seperti ACCOUNT_CONTROL",
         "400: draft sudah diposting",
         "400: tahun buku ditutup untuk tanggal baris",

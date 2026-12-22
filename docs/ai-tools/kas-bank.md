@@ -57,6 +57,7 @@ Yang dilakukan server (deterministik, bukan LLM):
 - **Arah ditentukan kolom masuk/keluar**, bukan `txnType`. Jenis yang bertentangan (mis. `pemasukan` pada kas keluar) dikoreksi ke jenis polos arah itu, keyakinan dibatasi 0,5, akun usulan engine dibuang (diganti pola terpelajari atau akun default) dan baris ditandai perlu ditinjau dengan alasannya.
 - `uang_muka` / `terima_kasbon` selalu memakai akun sistem Uang Muka Karyawan (role `EMPLOYEE_ADVANCE`); `accountCode` dari engine diabaikan.
 - Baris tanpa akun / akun tak dikenal / akun grup / nonaktif / sama dengan akun kas: **tidak membatalkan draft**; baris ditandai, akunnya dikosongkan atau diganti usulan default (Beban Diluar Usaha Lainnya `OTHER_EXPENSE` untuk kas keluar, Pendapatan Diluar Usaha Lainnya `OTHER_INCOME` untuk kas masuk).
+- Akun usulan engine (atau pola terpelajari) yang merupakan akun kontrol atau akun di kelompok Persediaan dibuang: baris ditandai perlu ditinjau dengan alasan "akun kontrol, pakai modul Pembayaran".
 - **Pola terpelajari** dipakai bila engine tak memberi akun atau keyakinannya rendah; akun berkeyakinan tinggi dari engine tidak pernah ditimpa diam-diam (hanya dicatat di `reason`). Satu koreksi manusia = keyakinan 0,65 (tetap perlu ditinjau); dua kali 0,75; tiga kali atau lebih 0,85.
 - **Duplikat**: tanggal + nominal + arah + keterangan sama dengan baris di draft/posting lain pada akun kas yang sama (atau baris sebelumnya di draft yang sama) -> `kemungkinan duplikat` + perlu ditinjau.
 - Baris tak valid (nominal <= 0, masuk dan keluar sekaligus, tanggal salah, keterangan kosong, lebih dari 300 baris) membuat **seluruh panggilan ditolak** dengan `rowErrors` berindeks baris; perbaiki dan kirim ulang.
@@ -85,7 +86,7 @@ Akun kas/bank yang valid = akun detail (non-grup) bernomor 1.1.x (Kas Kecil, BRI
 
 - Modul kas-bank **tidak** melewati antrian `needsApproval`: `pay_record`, `pg_create`, `pg_settle`, dan `rec_execute` langsung memposting bagi pemanggil yang punya izin edit modulnya. Kontrol keamanannya berada di tier AIRA (kritis = wajib persetujuan) dan RBAC.
 - Draft Buku Kas memakai izin modul `journal` (lihat = view, ubah/posting = edit, sama dengan jurnal manual); posting tidak lewat `needsApproval` tetapi aktor AIRA level Standar selalu lewat antrian persetujuan.
-- Akun lawan Draft Buku Kas mengikuti aturan jurnal manual: baris ke akun kontrol (Piutang Usaha, Hutang Usaha, Persediaan, PPN Masukan/Keluaran, Hutang Belum Tagih) butuh capability `journal.control` (default hanya Admin), akun Uang Muka Customer/Supplier selalu ditolak. Tanpa hak itu baris gagal `ACCOUNT_CONTROL` (dengan `partial=true` baris lain tetap diposting). Untuk membayar Supplier, menerima pelunasan Customer, atau menyetor PPN, arahkan ke modul Pembayaran (`pay_record`) bila pengguna tidak punya `journal.control`.
+- Akun lawan Draft Buku Kas memakai aturan Buku Kas (bukan aturan jurnal manual): akun kontrol (Piutang Usaha, Hutang Usaha, Persediaan, Hutang Belum Tagih, Uang Muka Customer/Supplier) dan setiap akun di kelompok akun Persediaan (mis. 1.4.1, juga tanpa item) **selalu ditolak** `ACCOUNT_CONTROL`, juga bagi pemegang `journal.control`. Hanya akun PPN Masukan/Keluaran yang butuh capability `journal.control` (default hanya Admin). Akun kontrol yang diusulkan engine dibuang saat draft dibuat (baris `needsReview` dengan alasan "akun kontrol, pakai modul Pembayaran"); mengubah baris ke akun kontrol ditolak; saat posting baris itu gagal `ACCOUNT_CONTROL` (dengan `partial=true` baris lain tetap diposting). Untuk membayar Supplier, menerima pelunasan Customer, uang muka, atau pembelian barang, selalu arahkan ke modul Pembayaran (`pay_record`), Uang Muka, atau Pembelian.
 - Pembatalan butuh capability `doc.cancel` (default hanya Admin): `pay_cancel`, `pg_cancel`, `pg_settlement_cancel`.
 - Izin modul: `payment`, `reconciliation`, `recurring`, `project_guarantee` (Accountant edit; Viewer hanya `payment` dan `project_guarantee` lihat; StaffProduksi tidak punya akses default kecuali yang dikonfigurasi).
 
@@ -170,7 +171,7 @@ Akun kas/bank yang valid = akun detail (non-grup) bernomor 1.1.x (Kas Kecil, BRI
 
 ### kas_buat_draft_dari_baris
 
-**Ringkasan:** Membuat DRAFT Buku Kas dari baris yang dibaca engine dari foto/scan nota atau halaman buku kas (maks. 300 baris per draft, dalam satu panggilan). Server memvalidasi, menentukan arah DR/CR secara deterministik dari kolom masuk/keluar, mengoreksi jenis yang bertentangan, menerapkan pola terpelajari, dan menandai baris ragu/duplikat sebagai perlu ditinjau. TIDAK membuat jurnal: manusia meninjau dan memposting di Entaris (Kas & Bank > Draft Buku Kas). Dicatat createdVia=mcp, sumber AIRA, dan sourceRef dari actor assertion.
+**Ringkasan:** Membuat DRAFT Buku Kas dari baris yang dibaca engine dari foto/scan nota atau halaman buku kas (maks. 300 baris per draft, dalam satu panggilan). Server memvalidasi, menentukan arah DR/CR secara deterministik dari kolom masuk/keluar, mengoreksi jenis yang bertentangan, menerapkan pola terpelajari, dan menandai baris ragu/duplikat sebagai perlu ditinjau. Akun lawan usulan yang merupakan akun kontrol (Piutang, Hutang, Uang Muka Customer/Supplier, Hutang Belum Tagih, Persediaan termasuk seluruh kelompok akun Persediaan seperti 1.4.1) dibuang: baris perlu ditinjau dengan alasan "akun kontrol, pakai modul Pembayaran"; pola terpelajari ke akun kontrol diabaikan. TIDAK membuat jurnal: manusia meninjau dan memposting di Entaris (Kas & Bank > Draft Buku Kas). Dicatat createdVia=mcp, sumber AIRA, dan sourceRef dari actor assertion.
 
 - **Risk / tier:** `write` / Draft/Approve
 - **Draft-capable:** ya (hanya membuat draft / pengajuan pending)
@@ -490,7 +491,7 @@ Akun kas/bank yang valid = akun detail (non-grup) bernomor 1.1.x (Kas Kecil, BRI
 - **Risk / tier:** `critical` / Wajib-Approve
 - **Draft-capable:** tidak (efek langsung)
 - **Roles & izin:** Admin, Accountant (modul `journal` / `edit`)
-- **Catatan akses:** Pemegang izin edit modul Jurnal (sama dengan membuat jurnal manual). Akun lawan mengikuti aturan jurnal manual: akun kontrol (Piutang Usaha, Hutang Usaha, Persediaan, PPN Masukan/Keluaran, Hutang Belum Tagih) butuh capability journal.control (default hanya Admin); akun Uang Muka Customer/Supplier selalu ditolak. Untuk pengajuan yang disetujui, hak yang dipakai adalah hak pengaju. Aktor AIRA level Standar selalu lewat antrian persetujuan.
+- **Catatan akses:** Pemegang izin edit modul Jurnal (sama dengan membuat jurnal manual). Akun lawan tidak pernah boleh akun kontrol (Piutang Usaha, Hutang Usaha, Uang Muka Customer/Supplier, Hutang Belum Tagih, Persediaan) atau akun di kelompok Persediaan (mis. 1.4.1), walau punya journal.control; gunakan modul Pembayaran, Uang Muka, atau Pembelian. Akun PPN Masukan/Keluaran butuh capability journal.control (default hanya Admin). Akun beban dan Uang Muka Karyawan boleh. Untuk pengajuan yang disetujui, hak yang dipakai adalah hak pengaju. Aktor AIRA level Standar selalu lewat antrian persetujuan.
 - **Handler:** `POST /api/cash-book-drafts/:id/post` (src/routes/cashBookDrafts.ts)
 - **Status default:** aktif (dapat dinonaktifkan per tool di Settings → AIRA)
 
@@ -534,13 +535,13 @@ Akun kas/bank yang valid = akun detail (non-grup) bernomor 1.1.x (Kas Kecil, BRI
 
 - Draft berstatus Draft atau Sebagian Diposting.
 - Setiap baris non-skip punya akun lawan valid (detail, aktif, bukan akun kas).
-- Baris ke akun kontrol (piutang, hutang, persediaan, PPN, hutang belum ditagih) hanya untuk pemegang journal.control (Admin); akun uang muka Customer/Supplier tidak pernah bisa.
+- Tidak ada baris ke akun kontrol (piutang, hutang, uang muka Customer/Supplier, hutang belum ditagih, persediaan) atau ke kelompok akun Persediaan; baris ke akun PPN hanya untuk pemegang journal.control (Admin).
 - Tahun buku terbuka untuk tanggal tiap baris.
 
 **Error umum**
 
 - 400: baris bermasalah - tidak ada yang diposting; body { error, rowErrors[], failed[{idx, error, code?}], code? }. code hanya diisi bila semua baris gagal dengan kode yang sama (mis. ACCOUNT_CONTROL)
-- 400 ACCOUNT_CONTROL (per baris): akun lawan adalah akun kontrol dan pemosting tidak punya journal.control, atau akun uang muka (selalu ditolak). Tanpa partial: tidak ada yang diposting, kode ada di failed[].code (dan di code bila semua baris gagal karena ini). Mode partial: baris itu gagal dengan failed[].code = ACCOUNT_CONTROL di respons 200, baris lain tetap diposting
+- 400 ACCOUNT_CONTROL (per baris): akun lawan adalah akun kontrol atau berada di kelompok akun Persediaan (selalu ditolak), atau akun PPN dan pemosting tidak punya journal.control. Tanpa partial: tidak ada yang diposting, kode ada di failed[].code (dan di code bila semua baris gagal karena ini). Mode partial: baris itu gagal dengan failed[].code = ACCOUNT_CONTROL di respons 200, baris lain tetap diposting
 - 400 ACCOUNT_NOT_FOUND / ACCOUNT_GROUP / ACCOUNT_INACTIVE (per baris): akun lawan tidak ada, akun grup, atau tidak aktif; kode di failed[].code seperti ACCOUNT_CONTROL
 - 400: draft sudah diposting
 - 400: tahun buku ditutup untuk tanggal baris
@@ -683,6 +684,7 @@ Akun kas/bank yang valid = akun detail (non-grup) bernomor 1.1.x (Kas Kecil, BRI
 - 400: draft sudah Posted/Discarded
 - 400: baris sudah diposting
 - 400: akun lawan grup/nonaktif/sama dengan akun kas
+- 400 ACCOUNT_CONTROL: akun lawan adalah akun kontrol (Piutang, Hutang, Uang Muka Customer/Supplier, Hutang Belum Tagih, Persediaan) atau berada di kelompok akun Persediaan (mis. 1.4.1), apa pun hak pengguna; code diisi bila semua kesalahan karena ini. Akun pajak baru dicek saat posting
 - 400: jenis tidak cocok dengan arah kas
 
 **Tool terkait:** [`kas_draft_get`](#kas_draft_get), [`kas_daftar_akun`](#kas_daftar_akun)

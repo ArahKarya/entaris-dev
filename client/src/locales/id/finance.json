@@ -2188,6 +2188,7 @@
     }
   },
   "reviewTable": {
+    "accountRefused": "Akun tidak diizinkan di buku kas",
     "empty": "kosong",
     "side": {
       "masuk": "masuk",

@@ -30,6 +30,7 @@ import {
   type TxnType,
 } from '../utils/cashBookRules';
 import { assertCashAccount, resolveAdvanceAccountId } from './paymentRequestService';
+import { ACCOUNT_CONTROL, cashBookRule, findAccountProblems, type AccountProblem } from './ledger/accountGuard';
 
 type Tx = Prisma.TransactionClient;
 
@@ -105,11 +106,26 @@ function counterAccountProblem(a: AccountLite | null | undefined, ref: string): 
   return null;
 }
 
+/**
+ * Counter accounts a draft row may never take (E7-R7, owner decision #28): control accounts and the
+ * inventory account group, whatever the rights of whoever posts later. Tax accounts depend on the
+ * poster's journal.control, so only posting checks them (cashBookDraftPost.ts). Account id -> problem.
+ */
+async function loadControlProblems(tx: Tx, ids: Iterable<string>): Promise<Map<string, AccountProblem>> {
+  const problems = await findAccountProblems(tx, [...ids], cashBookRule(true));
+  return new Map([...problems].filter(([, p]) => p.code === ACCOUNT_CONTROL));
+}
+
+/** Row reason when a proposed counter account is a control account (the row then needs review). */
+export const CONTROL_ACCOUNT_REASON = 'akun kontrol, pakai modul Pembayaran';
+
 export async function assertCounterAccount(tx: Tx, accountId: string, cashAccountId: string): Promise<AccountLite> {
   const a = await tx.account.findUnique({ where: { id: accountId }, select: ACCOUNT_SELECT });
   const problem = counterAccountProblem(a, accountId);
   if (problem || !a) throw new BusinessError(`Akun lawan tidak valid: ${problem}.`);
   if (a.id === cashAccountId) throw new BusinessError('Akun lawan tidak boleh sama dengan akun kas.');
+  const control = (await loadControlProblems(tx, [a.id])).get(a.id);
+  if (control) throw new BusinessError(control.message, control.code);
   return a;
 }
 
@@ -185,7 +201,8 @@ async function prepareRows(tx: Tx, raw: readonly EngineRowInput[], ctx: PrepareC
   const byId = new Map(accounts.map((a) => [a.id, a]));
 
   const [rules, learnedMaps] = await Promise.all([resolveRuleAccounts(tx), loadLearnedMaps(tx)]);
-  const learnedAccountIds = [...new Set(learnedMaps.map((m) => m.accountId))].filter((id) => !byId.has(id));
+  const ruleAccountIds = [rules.advanceAccountId, rules.defaultExpenseAccountId, rules.defaultIncomeAccountId].filter((id): id is string => !!id);
+  const learnedAccountIds = [...new Set([...learnedMaps.map((m) => m.accountId), ...ruleAccountIds])].filter((id) => !byId.has(id));
   if (learnedAccountIds.length > 0) {
     for (const a of await tx.account.findMany({ where: { id: { in: learnedAccountIds } }, select: ACCOUNT_SELECT })) byId.set(a.id, a);
   }
@@ -194,11 +211,17 @@ async function prepareRows(tx: Tx, raw: readonly EngineRowInput[], ctx: PrepareC
     return a ? accountLabel(a) : null;
   };
 
+  // Only the accounts a row can end up on: those named in the input, the learned matches and the rule accounts.
+  const learnedOf = normalized.map(({ n }) => matchLearned(n.description, n.direction, learnedMaps));
+  const candidates = [...accounts.map((a) => a.id), ...learnedOf.flatMap((m) => (m ? [m.accountId] : [])), ...ruleAccountIds];
+  const control = await loadControlProblems(tx, candidates);
+  const controlReason = (id: string): string => `akun ${labelOf(id) ?? id}: ${CONTROL_ACCOUNT_REASON}`;
+
   const existingKeys = await loadExistingDuplicateKeys(tx, normalized.map((x) => x.n.date), ctx.cashAccountId, ctx.draftId);
   const seenInBatch = new Map<string, number>();
 
   const out: RowInsert[] = [];
-  for (const { n, src } of normalized) {
+  for (const [i, { n, src }] of normalized.entries()) {
     let engineAccount: AccountLite | null = null;
     let accountProblem: string | null = null;
     const codeRef = typeof src.accountCode === 'string' ? src.accountCode.trim() : '';
@@ -210,9 +233,14 @@ async function prepareRows(tx: Tx, raw: readonly EngineRowInput[], ctx: PrepareC
       engineAccount = byCode.get(codeRef) ?? byCode.get(codeRef.split(/\s+/)[0] ?? '') ?? null;
       accountProblem = counterAccountProblem(engineAccount, codeRef);
     }
+    // An engine (or pasted) account that is a control account is dropped like an unknown one, and the row needs review.
+    const engineControl = !accountProblem && !!engineAccount && control.has(engineAccount.id);
+    if (engineControl && engineAccount) accountProblem = controlReason(engineAccount.id);
     if (accountProblem) engineAccount = null;
 
-    const learned = matchLearned(n.description, n.direction, learnedMaps);
+    // A learned map onto a control account (taught before E7-R7) is ignored, so a valid engine account still counts.
+    const learnedMatch = learnedOf[i] ?? null;
+    const learned = learnedMatch && !control.has(learnedMatch.accountId) ? learnedMatch : null;
     const engineType = src.txnType;
     // Rows entered by a human (paste/CSV/UI) are not "engine suggestions": no confidence ⇒ needs review unless an account is explicit.
     const confidence = ctx.userProvidedAccounts && engineAccount && src.confidence === undefined ? 1 : src.confidence;
@@ -228,8 +256,15 @@ async function prepareRows(tx: Tx, raw: readonly EngineRowInput[], ctx: PrepareC
       defaultIncomeAccountId: rules.defaultIncomeAccountId,
     });
 
-    let needsReview = result.needsReview;
+    let needsReview = result.needsReview || engineControl;
     let reason = result.reason;
+    let accountId = result.accountId;
+    // A default or advance account mapped onto a control account: never carry it over.
+    if (accountId && control.has(accountId)) {
+      reason = mergeReasons([reason, controlReason(accountId)]);
+      accountId = null;
+      needsReview = true;
+    }
     const key = duplicateKey(n.date, n.amount, n.direction, n.description);
     const earlier = existingKeys.get(key);
     const inBatch = seenInBatch.get(key);
@@ -239,8 +274,8 @@ async function prepareRows(tx: Tx, raw: readonly EngineRowInput[], ctx: PrepareC
     }
     if (inBatch === undefined) seenInBatch.set(key, n.idx);
 
-    const acc = result.accountId ? byId.get(result.accountId) ?? null : null;
-    const advanceLabel = result.accountId && result.accountId === rules.advanceAccountId ? labelOf(result.accountId) : null;
+    const acc = accountId ? byId.get(accountId) ?? null : null;
+    const advanceLabel = accountId && accountId === rules.advanceAccountId ? labelOf(accountId) : null;
     out.push({
       idx: n.idx,
       rowDate: toDay(n.date),
@@ -248,7 +283,7 @@ async function prepareRows(tx: Tx, raw: readonly EngineRowInput[], ctx: PrepareC
       amount: n.amount,
       direction: n.direction,
       txnType: result.txnType,
-      accountId: result.accountId,
+      accountId,
       accountCode: acc?.accountNumber ?? null,
       accountLabel: acc ? accountLabel(acc) : advanceLabel,
       confidence: result.confidence,
@@ -418,7 +453,14 @@ export async function updateDraftRows(tx: Tx, id: string, patches: RowPatch[]) {
   const byId = new Map(rows.map((r) => [r.id, r]));
   const { advanceAccountId } = await resolveRuleAccounts(tx);
   const errors: string[] = [];
+  let controlErrors = 0;
   const updates: Array<{ id: string; data: Prisma.CashBookDraftRowUpdateInput }> = [];
+  // The stored account counts too: a patch of only txnType, direction or reviewed keeps it (a row
+  // saved before E7-R7, or an account that became a control account through a remap).
+  const control = await loadControlProblems(
+    tx,
+    patches.flatMap((p) => [p.accountId, byId.get(p.id)?.accountId]).filter((a): a is string => !!a),
+  );
 
   for (const p of patches) {
     const row = byId.get(p.id);
@@ -482,6 +524,12 @@ export async function updateDraftRows(tx: Tx, id: string, patches: RowPatch[]) {
           errors.push(`${at}: akun lawan tidak boleh sama dengan akun kas.`);
           continue;
         }
+        const controlProblem = control.get(found.id);
+        if (controlProblem) {
+          errors.push(`${at}: ${controlProblem.message}`);
+          controlErrors += 1;
+          continue;
+        }
         acc = found;
       }
       data.direction = next.direction;
@@ -494,12 +542,19 @@ export async function updateDraftRows(tx: Tx, id: string, patches: RowPatch[]) {
       if (acc) data.confidence = 1;
     }
     if (p.reviewed) {
+      const kept = !accountTouched && row.accountId ? control.get(row.accountId) : undefined;
+      if (kept) {
+        errors.push(`${at}: ${kept.message}`);
+        controlErrors += 1;
+        continue;
+      }
       data.userEdited = true;
       data.needsReview = false;
     }
     updates.push({ id: p.id, data: { ...data, error: null } });
   }
-  if (errors.length > 0) throw new RowErrorsError(errors);
+  // Every problem a control account: the code lets the client and AIRA branch on it, as on posting.
+  if (errors.length > 0) throw new RowErrorsError(errors, controlErrors === errors.length ? ACCOUNT_CONTROL : undefined);
   for (const u of updates) await tx.cashBookDraftRow.update({ where: { id: u.id }, data: u.data });
   await tx.cashBookDraft.update({ where: { id }, data: { lastError: null } });
   return { updated: updates.length };

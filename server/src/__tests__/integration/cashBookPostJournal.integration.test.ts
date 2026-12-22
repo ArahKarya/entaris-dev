@@ -1,6 +1,6 @@
 /**
- * Integration test: postJournalInTx is a thin wrapper of postJournal, and the cash book follows the
- * control-account rule of manual journals (E2-R3/R4, PR-4.5b).
+ * Integration test: postJournalInTx is a thin wrapper of postJournal, and the cash book refuses
+ * control accounts (E2-R3/R4, PR-4.5b; since E7-R7 / owner decision #28 whatever the poster's rights).
  *
  * Fixture year 2180 (unique to this file). Everything runs in a rollback transaction and every
  * fixture is created in it: a fiscal year, a cash account, an expense account, an account mapped
@@ -15,7 +15,9 @@
  * - Cash book post without journal.control: a Cr Piutang row fails ACCOUNT_CONTROL on its own, the
  *   other row is posted (partial); without partial nothing is posted and the 400 carries
  *   code ACCOUNT_CONTROL plus the per-row failures.
- * - With journal.control the Cr Piutang row is posted; a customer deposit row is refused even then.
+ * - With journal.control the Cr Piutang row is refused too (decision #28; it went through before
+ *   PR-8.C7), and so is a customer deposit row. cashBookControlAccounts.integration.test.ts holds
+ *   the E7-R7 acceptance.
  */
 import { describe, it, expect, beforeAll, afterAll, vi } from 'vitest';
 import { PrismaClient, Prisma, type FiscalYear } from '@prisma/client';
@@ -191,7 +193,7 @@ d('postJournalInTx wraps postJournal', () => {
   });
 });
 
-d('cash book post follows the control-account rule (journal.control)', () => {
+d('cash book post refuses control accounts (journal.control does not open them)', () => {
   it('without journal.control, partial: the Cr Piutang row fails ACCOUNT_CONTROL, the expense row is posted', async () => {
     await inRollback(async (tx) => {
       const b = await books(tx);
@@ -230,18 +232,18 @@ d('cash book post follows the control-account rule (journal.control)', () => {
     });
   });
 
-  it('with journal.control: the Cr Piutang row is posted', async () => {
+  it('with journal.control: the Cr Piutang row is refused all the same (decision #28)', async () => {
     await inRollback(async (tx) => {
       const b = await books(tx);
       const user = await createCapUser(tx, ['journal.control']);
       const id = await draft(tx, b, user.userId, b.arId);
       const res = await post(id, user);
-      expect(res.status).toBe(200);
-      expect(res.body).toMatchObject({ status: 'Posted', postedCount: 2, failed: [] });
-      expect(await balance(tx, b.arId)).toBe('-300000');
-      expect(await balance(tx, b.cashId)).toBe('175000');
-      const ale = await tx.accountingLedgerEntry.findMany({ where: { accountId: b.arId } });
-      expect(ale.map((r) => [r.credit.toString(), r.partyId])).toEqual([['300000', null]]);
+      expect(res.status).toBe(400);
+      expect(res.body).toMatchObject({ code: 'ACCOUNT_CONTROL', rowErrors: [expect.stringMatching(/^Baris 2: .*akun kontrol Piutang Usaha/)] });
+      expect(res.body.failed).toEqual([{ idx: 2, code: 'ACCOUNT_CONTROL', error: expect.stringContaining('gunakan modul Pembayaran') }]);
+      expect(await tx.journalEntry.count({ where: { fiscalYearId: b.fy.id } })).toBe(0);
+      expect(await balance(tx, b.arId)).toBe('0');
+      expect(await balance(tx, b.cashId)).toBe('0');
     });
   });
 
@@ -253,7 +255,7 @@ d('cash book post follows the control-account rule (journal.control)', () => {
       const res = await post(id, user, true);
       expect(res.status).toBe(200);
       expect(res.body).toMatchObject({ status: 'PartiallyPosted', postedCount: 1 });
-      expect(res.body.failed).toEqual([{ idx: 2, code: 'ACCOUNT_CONTROL', error: expect.stringContaining('modul Uang Muka') }]);
+      expect(res.body.failed).toEqual([{ idx: 2, code: 'ACCOUNT_CONTROL', error: expect.stringContaining('modul Pembayaran, Uang Muka') }]);
       expect(await balance(tx, b.depositId)).toBe('0');
       expect(new Prisma.Decimal(await balance(tx, b.cashId)).eq(-125000)).toBe(true);
     });

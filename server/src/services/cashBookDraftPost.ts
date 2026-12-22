@@ -3,9 +3,10 @@
  * utils/cashBookRules.ts), all inside one transaction per draft. The draft is claimed
  * atomically (row lock via updateMany + status guard) so a double post is impossible.
  * Human corrections are learned (pattern → account) after the journals are written.
- * Cash book lines are user input, so the counter account follows the manual journal rule: control
- * and tax accounts need journal.control, deposit accounts are never allowed (plan §1.11). A row
- * that breaks it fails on its own (with `partial`, the other rows are still posted).
+ * Cash book lines are user input, so the counter account follows cashBookRule (E7-R7, owner decision
+ * #28): control accounts and the inventory account group are never allowed, whatever the poster's
+ * rights (receivables, payables, deposits and stock have their own modules); tax accounts need
+ * journal.control. A row that breaks it fails on its own (with `partial`, the other rows are still posted).
  */
 import type { Prisma, PrismaClient } from '@prisma/client';
 import { logger } from '../lib/logger';
@@ -14,7 +15,7 @@ import { getOpenFiscalYear } from '../utils/fiscalYear';
 import { PERIOD_BUSY } from '../utils/periodGuard';
 import { buildRowJournalLines, descriptionPattern, isAdvanceType, isTxnType, type JournalLineDraft } from '../utils/cashBookRules';
 import { assertCashAccount, postJournalInTx } from './paymentRequestService';
-import { loadControlAccountMap, manualJournalRule, postableAccountProblem } from './ledger/accountGuard';
+import { cashBookJournalRule, cashBookRule, findAccountProblems } from './ledger/accountGuard';
 import { EDITABLE_STATUSES, RowErrorsError, dayString } from './cashBookDraft';
 
 type Tx = Prisma.TransactionClient;
@@ -97,23 +98,15 @@ async function postInTx(tx: Tx, id: string, userId: string, { partial, canContro
     return { draftId: id, draftNumber: draft.draftNumber, status: 'Posted', postedCount: 0, failed: [], journals: [], learned: 0, totalAmount: 0 };
   }
 
-  const rule = manualJournalRule(canControl);
-  const accountIds = [...new Set(todo.map((r) => r.accountId).filter((a): a is string => !!a))];
-  const [accounts, control] = await Promise.all([
-    tx.account.findMany({
-      where: { id: { in: accountIds } },
-      select: { id: true, accountNumber: true, name: true, rootType: true, isGroup: true, isActive: true },
-    }),
-    loadControlAccountMap(tx, rule.alsoRestrict),
-  ]);
-  const accMap = new Map(accounts.map((a) => [a.id, a]));
+  const rule = cashBookRule(canControl);
+  const accountProblems = await findAccountProblems(tx, todo.map((r) => r.accountId).filter((a): a is string => !!a), rule);
   const fyCache = new Map<string, { id: string } | { error: string }>();
 
   const failed: PostFailure[] = [];
   const valid: Array<{ row: (typeof todo)[number]; lines: JournalLineDraft[]; narration: string; fiscalYearId: string }> = [];
   for (const row of todo) {
     const narration = `Buku Kas ${draft.draftNumber} #${row.idx}: ${row.description}`.slice(0, 250);
-    const problem = row.accountId ? postableAccountProblem(accMap.get(row.accountId) ?? null, rule, control.get(row.accountId) ?? null) : null;
+    const problem = row.accountId ? accountProblems.get(row.accountId) : undefined;
     if (problem) {
       failed.push({ idx: row.idx, error: problem.message, code: problem.code });
       continue;
@@ -143,12 +136,13 @@ async function postInTx(tx: Tx, id: string, userId: string, { partial, canContro
   if (failed.length > 0 && (!partial || valid.length === 0)) throw new PostBlockedError(failed);
 
   const now = new Date();
+  const journalRule = cashBookJournalRule(canControl);
   const journals: PostResult['journals'] = [];
   let totalAmount = 0;
   for (const v of valid) {
     const journal = await postJournalInTx(tx, {
       date: v.row.rowDate, narration: v.narration, fiscalYearId: v.fiscalYearId, actorId: userId, now, lines: v.lines,
-      sourceType: 'CASH_BOOK', accountRule: rule,
+      sourceType: 'CASH_BOOK', accountRule: journalRule,
     });
     await tx.cashBookDraftRow.update({ where: { id: v.row.id }, data: { journalEntryId: journal.id, postedAt: now, error: null } });
     journals.push({ rowIdx: v.row.idx, journalEntryId: journal.id, entryNumber: journal.entryNumber });
@@ -176,7 +170,8 @@ async function postInTx(tx: Tx, id: string, userId: string, { partial, canContro
 /**
  * Post a draft. Default is all-or-nothing (any invalid row aborts, nothing is written except the
  * recorded errors); `partial` posts the valid rows and records per-row errors (PartiallyPosted).
- * `canControl` = the poster holds journal.control; without it rows to control or tax accounts fail.
+ * `canControl` = the poster holds journal.control; without it rows to tax accounts fail. Rows to
+ * control accounts or the inventory account group fail either way.
  */
 export async function postCashBookDraft(
   db: PrismaClient,

@@ -4,7 +4,7 @@
  * sits in a focusable scroll region so it stays usable at 390px. "Ragu" (doubtful) and
  * "Duplikat?" are text + icon markers, never colour alone; the reason is expandable.
  */
-import { memo, useCallback, useState } from 'react';
+import { memo, useCallback, useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
 import { AlertTriangle, ChevronDown, ChevronRight, Copy } from 'lucide-react';
@@ -15,12 +15,14 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@
 import { formatNumber } from '@/lib/format';
 import { cn } from '@/lib/utils';
 import { MoneyInput } from '@/components/payment-requests/MoneyInput';
-import { TXN_LABEL, confidencePercent, isAdvanceType, typesFor, type DraftRow, type RowEdit, type TxnType } from './cash-book';
+import { TXN_LABEL, confidencePercent, isAdvanceType, rowAccountOptions, typesFor, type DraftRow, type RowEdit, type TxnType } from './cash-book';
 
 interface TableProps {
   rows: readonly DraftRow[];
   editable: boolean;
   options: ComboboxOption[];
+  /** Both account lists are loaded, so an account missing from `options` is a refused one. */
+  optionsReady: boolean;
   selected: ReadonlySet<string>;
   allSelected: boolean;
   onSelect: (id: string, checked: boolean) => void;
@@ -32,6 +34,7 @@ interface RowProps {
   row: DraftRow;
   editable: boolean;
   options: ComboboxOption[];
+  optionsReady: boolean;
   selected: boolean;
   expanded: boolean;
   onSelect: (id: string, checked: boolean) => void;
@@ -41,7 +44,7 @@ interface RowProps {
 
 const TH = 'px-2 py-2 text-left font-medium whitespace-nowrap';
 
-const ReviewRow = memo(function ReviewRow({ row, editable, options, selected, expanded, onSelect, onToggle, onEdit }: RowProps) {
+const ReviewRow = memo(function ReviewRow({ row, editable, options, optionsReady, selected, expanded, onSelect, onToggle, onEdit }: RowProps) {
   const { t } = useTranslation('finance');
   const locked = !!row.journalEntryId;
   const canEdit = editable && !locked;
@@ -49,6 +52,11 @@ const ReviewRow = memo(function ReviewRow({ row, editable, options, selected, ex
   const advance = isAdvanceType(row.txnType);
   const reasonId = `reason-${row.id}`;
   const dim = row.skip && !locked;
+  const refusedHint = t('reviewTable.accountRefused');
+  const account = useMemo(
+    () => rowAccountOptions(options, row, optionsReady, refusedHint),
+    [options, row, optionsReady, refusedHint],
+  );
 
   const amountCell = (side: 'masuk' | 'keluar') =>
     row.direction !== side ? (
@@ -114,14 +122,22 @@ const ReviewRow = memo(function ReviewRow({ row, editable, options, selected, ex
         </td>
         <td className="min-w-52 px-2 py-2">
           {canEdit && !advance ? (
-            <ComboboxFilter
-              label={t('reviewTable.row.account', { n })}
-              value={row.accountId ?? ''}
-              onChange={(v) => onEdit(row.id, { accountId: v || null })}
-              options={options}
-              allLabel={t('reviewTable.chooseAccount')}
-              searchPlaceholder={t('reviewTable.accountSearch')}
-            />
+            <>
+              <ComboboxFilter
+                label={t('reviewTable.row.account', { n })}
+                value={row.accountId ?? ''}
+                onChange={(v) => onEdit(row.id, { accountId: v || null })}
+                options={account.options}
+                allLabel={t('reviewTable.chooseAccount')}
+                searchPlaceholder={t('reviewTable.accountSearch')}
+              />
+              {account.refused && (
+                <span className="mt-1 inline-flex items-center gap-1 rounded-sm bg-danger-subtle px-1.5 py-0.5 text-xs font-medium text-danger-text">
+                  <AlertTriangle className="size-3" aria-hidden />
+                  {refusedHint}
+                </span>
+              )}
+            </>
           ) : (
             <span className={cn(!row.accountLabel && 'text-danger-text font-medium')}>{row.accountLabel ?? t('reviewTable.notChosen')}</span>
           )}
@@ -168,7 +184,7 @@ const ReviewRow = memo(function ReviewRow({ row, editable, options, selected, ex
   );
 });
 
-export function ReviewTable({ rows, editable, options, selected, allSelected, onSelect, onSelectAll, onEdit }: TableProps) {
+export function ReviewTable({ rows, editable, options, optionsReady, selected, allSelected, onSelect, onSelectAll, onEdit }: TableProps) {
   const { t } = useTranslation('finance');
   const [expanded, setExpanded] = useState<ReadonlySet<string>>(new Set());
   const toggle = useCallback((id: string) => {
@@ -209,6 +225,7 @@ export function ReviewTable({ rows, editable, options, selected, allSelected, on
               row={row}
               editable={editable}
               options={options}
+              optionsReady={optionsReady}
               selected={selected.has(row.id)}
               expanded={expanded.has(row.id)}
               onSelect={onSelect}

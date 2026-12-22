@@ -2188,6 +2188,7 @@
     }
   },
   "reviewTable": {
+    "accountRefused": "Account not allowed in the cash book",
     "empty": "empty",
     "side": {
       "masuk": "in",

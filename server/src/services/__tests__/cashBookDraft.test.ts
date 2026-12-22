@@ -212,6 +212,48 @@ describe('createCashBookDraft', () => {
     expect(rows[3].reason).toMatch(/sama dengan akun kas/);
   });
 
+  it('drops an engine account that is a control account: needsReview with the control reason (E7-R7)', async () => {
+    const { tx } = makeDb();
+    await createCashBookDraft(tx, {
+      ...BASE,
+      rows: [
+        { description: 'Pelunasan toko', masuk: 300, txnType: 'pemasukan', accountCode: '1.2.1', confidence: 0.95 },
+        { description: 'Uang muka customer', masuk: 200, txnType: 'pemasukan', accountId: 'acc-cdep', confidence: 0.95 },
+        // A tax account is decided at posting by the poster's journal.control, not here.
+        { description: 'PPN masukan', keluar: 11, txnType: 'pengeluaran', accountCode: '1.4.1', confidence: 0.95 },
+      ],
+    }, ACTOR);
+    const [ar, cdep, vat] = draftRows(tx);
+    expect(ar).toMatchObject({ accountId: 'acc-inc', needsReview: true });
+    expect(ar.reason).toContain('akun 1.2.1 Piutang Usaha: akun kontrol, pakai modul Pembayaran');
+    expect(cdep).toMatchObject({ accountId: 'acc-inc', needsReview: true });
+    expect(cdep.reason).toContain('akun 2.1.2 Uang Muka Customer: akun kontrol, pakai modul Pembayaran');
+    expect(vat).toMatchObject({ accountId: 'acc-vat-in', needsReview: false });
+  });
+
+  it('ignores a learned map onto a control account, and never lands a row on a default account that is one', async () => {
+    const learned = [{ pattern: 'setoran toko', txnType: 'pemasukan', accountId: 'acc-ar', hits: 9 }];
+    const { tx } = makeDb({ learned });
+    await createCashBookDraft(tx, {
+      ...BASE,
+      rows: [
+        { description: 'Setoran toko', masuk: 50 },
+        { description: 'Setoran toko lagi', masuk: 60, accountCode: '4.1', confidence: 0.5 },
+      ],
+    }, ACTOR);
+    const [a, b] = draftRows(tx);
+    expect(a).toMatchObject({ accountId: 'acc-inc', needsReview: true });
+    expect(a.reason).not.toMatch(/pola terpelajari/);
+    // The low-confidence engine account still counts once the learned map is set aside.
+    expect(b).toMatchObject({ accountId: 'acc-sales', needsReview: true });
+
+    tx.systemAccountMapping.findFirst.mockImplementation(async ({ where }: any) => ({ OTHER_EXPENSE: { accountId: 'acc-ar' } } as any)[where.role] ?? null);
+    const second = await createCashBookDraft(tx, { ...BASE, rows: [{ description: 'Belum jelas', keluar: 70 }] }, ACTOR);
+    const last = draftRows(tx).find((r: any) => r.draftId === second.draft.id);
+    expect(last).toMatchObject({ accountId: null, accountCode: null, needsReview: true });
+    expect(last.reason).toContain('akun 1.2.1 Piutang Usaha: akun kontrol, pakai modul Pembayaran');
+  });
+
   it('marks a contradicting txnType needsReview and fixes the type from the direction', async () => {
     const { tx } = makeDb();
     await createCashBookDraft(tx, { ...BASE, rows: [{ description: 'Gaji', keluar: 1000, txnType: 'pemasukan', accountCode: '4.1', confidence: 0.99 }] }, ACTOR);
@@ -311,6 +353,40 @@ describe('editing', () => {
     expect(draftRows(tx)[0].accountId).toBe('acc-atk');
   });
 
+  it('refuses a row edit to a control account with ACCOUNT_CONTROL and writes nothing (E7-R7)', async () => {
+    const { tx, id, rows } = await seeded();
+    const err = await updateDraftRows(tx, id, [{ id: rows[0].id, accountId: 'acc-ar' }, { id: rows[1].id, accountId: 'acc-cdep' }]).catch((e) => e);
+    expect(err).toBeInstanceOf(RowErrorsError);
+    expect(err.code).toBe('ACCOUNT_CONTROL');
+    expect(err.rowErrors).toEqual([
+      expect.stringMatching(/^Baris 1: Akun Buku Kas: akun 1\.2\.1 Piutang Usaha adalah akun kontrol/),
+      expect.stringMatching(/^Baris 2: Akun Buku Kas: akun 2\.1\.2 Uang Muka Customer adalah akun kontrol/),
+    ]);
+    expect(draftRows(tx).map((r: any) => r.accountId)).toEqual(['acc-atk', 'acc-sales']);
+    // Mixed with another problem: no shared code.
+    const mixed = await updateDraftRows(tx, id, [{ id: rows[0].id, accountId: 'acc-ar' }, { id: rows[1].id, accountId: 'acc-grp' }]).catch((e) => e);
+    expect(mixed.code).toBeUndefined();
+    // A tax account is accepted on the draft; posting decides by journal.control.
+    await updateDraftRows(tx, id, [{ id: rows[0].id, accountId: 'acc-vat-in' }]);
+    expect(draftRows(tx)[0].accountId).toBe('acc-vat-in');
+  });
+
+  it('refuses a type-only edit or a confirm of a row that already holds a control account (saved before E7-R7)', async () => {
+    const { tx, id, rows } = await seeded();
+    tx.rows.get(rows[1].id).accountId = 'acc-ar';
+    tx.rows.get(rows[1].id).needsReview = true;
+    for (const patch of [{ id: rows[1].id, txnType: 'lainnya' as const }, { id: rows[1].id, reviewed: true }]) {
+      const err = await updateDraftRows(tx, id, [patch]).catch((e) => e);
+      expect(err).toBeInstanceOf(RowErrorsError);
+      expect(err.code).toBe('ACCOUNT_CONTROL');
+      expect(err.rowErrors).toEqual([expect.stringMatching(/^Baris 2: Akun Buku Kas: akun 1\.2\.1 Piutang Usaha adalah akun kontrol/)]);
+      expect(draftRows(tx)[1]).toMatchObject({ txnType: 'pemasukan', needsReview: true });
+    }
+    // Picking a valid account in the same patch clears it.
+    await updateDraftRows(tx, id, [{ id: rows[1].id, txnType: 'lainnya', accountId: 'acc-sales' }]);
+    expect(draftRows(tx)[1]).toMatchObject({ txnType: 'lainnya', accountId: 'acc-sales', needsReview: false });
+  });
+
   it('refuses to edit a row that already has a journal', async () => {
     const { tx, id, rows } = await seeded();
     tx.rows.get(rows[0].id).journalEntryId = 'je-1';
@@ -371,8 +447,8 @@ describe('postCashBookDraft', () => {
     expect(postJournal).toHaveBeenCalledTimes(2);
     const [, first] = postJournal.mock.calls[0] as [unknown, any];
     expect(first).toMatchObject({ actorId: 'poster-1', fiscalYearId: 'fy1', sourceType: 'CASH_BOOK' });
-    // The manual journal rule without journal.control, so postJournal refuses control accounts too.
-    expect(first.accountRule).toMatchObject({ label: 'Akun jurnal', allowControl: false });
+    // The cash book rule without journal.control (E7-R7), so postJournal refuses control accounts too.
+    expect(first.accountRule).toMatchObject({ label: 'Akun Buku Kas', allowControl: false });
     expect(first.narration).toContain('DKB-202610-0001 #1');
     expect(first.lines).toEqual([
       { accountId: 'acc-atk', debit: 100, credit: 0, description: 'Beli ATK' },
@@ -459,7 +535,7 @@ describe('postCashBookDraft', () => {
     tx.rows.get(draftRows(tx)[0].id).accountId = 'acc-grp'; // becomes invalid
     const res = await postCashBookDraft(db, id, 'u1', { partial: true });
     expect(res).toMatchObject({ status: 'PartiallyPosted', postedCount: 2 });
-    expect(res.failed).toEqual([{ idx: 1, error: 'Akun jurnal: 6 Beban adalah akun grup; pilih akun detail.', code: 'ACCOUNT_GROUP' }]);
+    expect(res.failed).toEqual([{ idx: 1, error: 'Akun Buku Kas: 6 Beban adalah akun grup; pilih akun detail.', code: 'ACCOUNT_GROUP' }]);
     expect(postJournal).toHaveBeenCalledTimes(2);
     expect(draftRows(tx)[0].error).toBeTruthy();
     expect(tx.drafts.get(id).status).toBe('PartiallyPosted');
@@ -472,7 +548,7 @@ describe('postCashBookDraft', () => {
     expect(tx.drafts.get(id).status).toBe('Posted');
   });
 
-  describe('control accounts (manual journal rule)', () => {
+  describe('control accounts (cashBookRule, E7-R7 / owner decision #28)', () => {
     const rows = [
       { date: '2026-10-03', description: 'Beli ATK', keluar: 100, accountCode: '6.1', confidence: 0.9 },
       { date: '2026-10-04', description: 'Terima pelunasan', masuk: 300, accountCode: '4.1', confidence: 0.9 },
@@ -488,7 +564,7 @@ describe('postCashBookDraft', () => {
           idx: 2,
           code: 'ACCOUNT_CONTROL',
           error:
-            'Akun jurnal: akun 1.2.1 Piutang Usaha adalah akun kontrol Piutang Usaha dan tidak boleh diposting langsung. Butuh hak Jurnal ke akun kontrol (journal.control); akun uang muka hanya lewat modul Uang Muka.',
+            'Akun Buku Kas: akun 1.2.1 Piutang Usaha adalah akun kontrol Piutang Usaha dan tidak boleh diposting langsung. Buku Kas tidak boleh memakai akun kontrol; akun pajak butuh hak Jurnal ke akun kontrol (journal.control).',
         },
       ]);
       expect(postJournal).toHaveBeenCalledTimes(1);
@@ -501,20 +577,29 @@ describe('postCashBookDraft', () => {
       tx.rows.get(draftRows(tx)[0].id).accountId = 'acc-vat-in';
       const err = await postCashBookDraft(db, id, 'u1').catch((e) => e);
       expect(err).toBeInstanceOf(RowErrorsError);
-      expect(err.rowErrors).toEqual([expect.stringMatching(/^Baris 1: Akun jurnal: akun 1\.4\.1 PPN Masukan adalah akun kontrol PPN Masukan/)]);
+      expect(err.rowErrors).toEqual([expect.stringMatching(/^Baris 1: Akun Buku Kas: akun 1\.4\.1 PPN Masukan adalah akun kontrol PPN Masukan/)]);
       expect(err.code).toBe('ACCOUNT_CONTROL');
       expect(err.failed).toEqual([expect.objectContaining({ idx: 1, code: 'ACCOUNT_CONTROL' })]);
       expect(postJournal).not.toHaveBeenCalled();
     });
 
-    it('with journal.control: the Cr Piutang row is posted under the manual rule that allows control accounts', async () => {
+    it('with journal.control: the Cr Piutang row is refused all the same; a tax account row is posted', async () => {
       const { db, tx, id } = await seeded(rows);
+      tx.rows.get(draftRows(tx)[0].id).accountId = 'acc-vat-in';
       tx.rows.get(draftRows(tx)[1].id).accountId = 'acc-ar';
-      const res = await postCashBookDraft(db, id, 'u1', { canControl: true });
-      expect(res).toMatchObject({ status: 'Posted', postedCount: 2, failed: [] });
-      const [, second] = postJournal.mock.calls[1] as [unknown, any];
-      expect(second.lines[1]).toMatchObject({ accountId: 'acc-ar', debit: 0, credit: 300 });
-      expect(second.accountRule.allowControl).toEqual(expect.arrayContaining(['AR', 'TAX_INPUT']));
+      const err = await postCashBookDraft(db, id, 'u1', { canControl: true }).catch((e) => e);
+      expect(err).toBeInstanceOf(RowErrorsError);
+      expect(err.code).toBe('ACCOUNT_CONTROL');
+      expect(err.failed).toEqual([expect.objectContaining({ idx: 2, code: 'ACCOUNT_CONTROL', error: expect.stringContaining('gunakan modul Pembayaran') })]);
+      expect(postJournal).not.toHaveBeenCalled();
+
+      const res = await postCashBookDraft(db, id, 'u1', { partial: true, canControl: true });
+      expect(res).toMatchObject({ status: 'PartiallyPosted', postedCount: 1 });
+      const [, first] = postJournal.mock.calls[0] as [unknown, any];
+      expect(first.lines[0]).toMatchObject({ accountId: 'acc-vat-in', debit: 100 });
+      expect(first.accountRule.allowControl).toEqual(['TAX_INPUT', 'TAX_OUTPUT']);
+      // The inventory group check is for the counter account only (findAccountProblems), not the cash line.
+      expect(first.accountRule.outsideGroupOf).toBeUndefined();
     });
 
     it('a customer deposit account is refused even with journal.control', async () => {
@@ -526,7 +611,7 @@ describe('postCashBookDraft', () => {
           idx: 2,
           code: 'ACCOUNT_CONTROL',
           error:
-            'Akun jurnal: akun 2.1.2 Uang Muka Customer adalah akun kontrol Uang Muka Customer dan tidak boleh diposting langsung. Akun uang muka hanya bisa dikoreksi lewat modul Uang Muka.',
+            'Akun Buku Kas: akun 2.1.2 Uang Muka Customer adalah akun kontrol Uang Muka Customer dan tidak boleh diposting langsung. Buku Kas tidak boleh memakai akun kontrol; gunakan modul Pembayaran, Uang Muka, atau Persediaan.',
         },
       ]);
       expect(postJournal).toHaveBeenCalledTimes(1);
