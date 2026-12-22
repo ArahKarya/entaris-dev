@@ -9,6 +9,7 @@
  * - December locked or closed: 1 January, with the origin day in the narration and the sourceKey;
  * - the advance role moved to another account between payment and settlement;
  * - cancel posting voids every journal or none, also a settlement of a release with one journal;
+ * - a settlement date that is not on the calendar is refused by both routes;
  * - two settlements over two months in parallel (committed, removed again).
  */
 import { describe, it, expect, beforeAll, afterAll, vi } from 'vitest';
@@ -340,6 +341,24 @@ d('cancel posting', () => {
       const done = await call(canceller);
       expect(done.status, JSON.stringify(done.body)).toBe(200);
       expect(done.body.settlementStatus).toBe('PENDING_FINANCE');
+    });
+  });
+});
+
+d('settlement date on the routes', () => {
+  // The day used to roll over (31 February = 3 March) or end in a 500.
+  it.each([`${NEXT}-13-45`, `${NEXT}-02-31`])('refuses %s, a day that does not exist: 400 on preview and post, nothing posted', async (settlementDate) => {
+    await inWorld(async (tx, w) => {
+      const s = await pendingSettlement(tx, w, `${Y}-12-20`, [[`${Y}-12-22`, 3]]);
+      for (const path of ['/:id/settlement/preview', '/:id/settlement/post']) {
+        const res = await callRoute(paymentRequestsRouter, 'post', path, {
+          params: { id: s.id }, body: { settlementDate, cashAccountId: w.accounts.cash.id }, userId: s.finance.id, role: s.finance.role,
+        });
+        expect(res.status, `${path} ${JSON.stringify(res.body)}`).toBe(400);
+        expect(res.body.error).toBe('Tanggal tidak valid.');
+      }
+      expect(await rowsOf(tx, s.id)).toEqual([]);
+      expect((await tx.paymentRequest.findUniqueOrThrow({ where: { id: s.id } })).settlementStatus).toBe('PENDING_FINANCE');
     });
   });
 });
