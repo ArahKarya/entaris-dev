@@ -20,10 +20,11 @@ export type RegisterAccountRole = (typeof REGISTER_ACCOUNT_ROLES)[number];
 
 /**
  * Register roles closed to free journals. A role is added in the change that brings the module flow
- * replacing those journals, never earlier: FIXED_ASSET with the acquisition sources and opening
- * balance (10.A4b), EMPLOYEE_ADVANCE with the opening balance per employee (10.E2b).
+ * replacing those journals, never earlier: EMPLOYEE_ADVANCE with the opening balance per employee
+ * (10.E2b).
  */
 export const ENFORCED_REGISTER_ROLES: readonly RegisterAccountRole[] = [
+  'FIXED_ASSET',
   'ACCUM_DEPRECIATION',
   'PROJECT_GUARANTEE',
   'EMPLOYEE_REIMBURSE_PAYABLE',

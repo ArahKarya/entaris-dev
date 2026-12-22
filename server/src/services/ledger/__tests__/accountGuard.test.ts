@@ -267,8 +267,8 @@ describe('named rules', () => {
     const refused = (r: Parameters<typeof postableAccountProblem>[1]) =>
       REGISTER_ACCOUNT_ROLES.filter((kind) => postableAccountProblem(guarantee, r, [kind])?.code === ACCOUNT_CONTROL);
 
-    it('this step enforces three roles; 1.6 and 1.5.6 wait for the flow that replaces their journals', () => {
-      expect([...ENFORCED_REGISTER_ROLES]).toEqual(['ACCUM_DEPRECIATION', 'PROJECT_GUARANTEE', 'EMPLOYEE_REIMBURSE_PAYABLE']);
+    it('enforces every role but 1.5.6, which waits for the flow that replaces its journals', () => {
+      expect([...ENFORCED_REGISTER_ROLES]).toEqual(['FIXED_ASSET', 'ACCUM_DEPRECIATION', 'PROJECT_GUARANTEE', 'EMPLOYEE_REIMBURSE_PAYABLE']);
     });
 
     it('each rule refuses the register kinds of the plan table', () => {
