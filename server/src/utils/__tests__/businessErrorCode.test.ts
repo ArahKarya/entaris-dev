@@ -1,6 +1,9 @@
 import { describe, expect, it, vi } from 'vitest';
 import type { Response } from 'express';
-import { BusinessError, handleRouteError, isDeadlock, isLedgerUnbalanced, STOCK_BUSY, STOCK_BUSY_MESSAGE } from '../errors';
+import {
+  BusinessError, handleRouteError, isDeadlock, isLedgerUnbalanced, isSalesDocTotalViolation,
+  SALES_DOC_TOTAL_NEGATIVE, SALES_DOC_TOTAL_NEGATIVE_MESSAGE, STOCK_BUSY, STOCK_BUSY_MESSAGE,
+} from '../errors';
 
 function mockRes() {
   const res = { status: vi.fn(), json: vi.fn() };
@@ -80,5 +83,33 @@ describe('handleRouteError with a Postgres deadlock (40P01)', () => {
     const res = mockRes();
     handleRouteError(res, Object.assign(new Error('boom'), { code: 'XX000' }), 'ctx', 'fallback');
     expect(res.status).toHaveBeenCalledWith(500);
+  });
+});
+
+describe('handleRouteError with the sales document total constraints (23514, E4-R12)', () => {
+  const message = 'new row for relation "sales_invoices" violates check constraint "sales_invoices_grand_total_nonneg_check"';
+  const violation = (shape: 'direct' | 'adapter' | 'cause') => {
+    if (shape === 'direct') return Object.assign(new Error(message), { code: '23514' });
+    if (shape === 'adapter') {
+      return Object.assign(new Error('Invalid `prisma.salesInvoice.update()` invocation'), {
+        code: 'P2010',
+        meta: { driverAdapterError: { name: 'DriverAdapterError', cause: { kind: 'postgres', code: '23514', message } } },
+      });
+    }
+    return Object.assign(new Error('Transaction failed'), { cause: { kind: 'postgres', code: '23514', message } });
+  };
+
+  it.each(['direct', 'adapter', 'cause'] as const)('maps a violation (%s) to 400 SALES_DOC_TOTAL_NEGATIVE', (shape) => {
+    const res = mockRes();
+    handleRouteError(res, violation(shape), 'ctx', 'fallback');
+    expect(res.status).toHaveBeenCalledWith(400);
+    expect(res.json).toHaveBeenCalledWith({ error: SALES_DOC_TOTAL_NEGATIVE_MESSAGE, code: SALES_DOC_TOTAL_NEGATIVE });
+  });
+
+  it('leaves other CHECK violations and the ledger trigger alone', () => {
+    expect(isSalesDocTotalViolation(Object.assign(new Error('violates check constraint "positive_qty"'), { code: '23514' }))).toBe(false);
+    expect(isSalesDocTotalViolation(Object.assign(new Error('sales_invoices_grand_total_nonneg_check'), { code: '23505' }))).toBe(false);
+    expect(isSalesDocTotalViolation(null)).toBe(false);
+    expect(isLedgerUnbalanced(violation('direct'))).toBe(false);
   });
 });

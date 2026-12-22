@@ -5,7 +5,8 @@
 // Dry run by default: prints a summary and, with --out, writes one CSV row per finding for the
 // accountant to review. --apply fixes only the status-mismatch rows (the status column, never the
 // outstanding or a journal), in one transaction, and needs --approved-by "<accountant name>",
-// which is recorded on one audit row per fixed invoice. The other sections are never written:
+// which is recorded on one audit row per fixed invoice. An invoice with a negative grand total is
+// left out (the total CHECK refuses its status change); the accountant cancels or corrects it first. The other sections are never written:
 // cancelled invoices with an active return are fixed by the accountant cancelling the return from
 // the menu (a return in a closed year needs a correcting journal instead). Cancelled invoices
 // still settled by a live payment or deposit application cannot have that payment or application
@@ -71,6 +72,9 @@ async function main() {
     const result = await prisma.$transaction((tx) => applySalesInvoiceStatusFixes(tx, rows, opts.approvedBy!), { timeout: 120_000 });
     applied = new Set(result.applied);
     console.log(`APPLIED (approved by ${result.approvedBy}): ${result.applied.length} status fix(es), ${result.skipped.length} skipped (changed since the report)`);
+    if (result.negativeTotal.length > 0) {
+      console.log(`  ${result.negativeTotal.length} left out (negative grand total): cancel or correct them first, see MIGRATION.md`);
+    }
     if (opts.out) writeCsv(opts.out, rows, applied);
   } else {
     console.log('DRY RUN: nothing written.');

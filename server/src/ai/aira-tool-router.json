@@ -26507,7 +26507,8 @@
       ],
       "errors": [
         "400: format tanggal tidak valid.",
-        "400: validasi body (minimal satu item)."
+        "400: validasi body (minimal satu item).",
+        "400 SALES_DOC_TOTAL_NEGATIVE: potongan melebihi subtotal, atau total dokumen (subtotal + PPN - PPh - potongan + biayaLain) negatif"
       ],
       "related": [
         "quot_send",
@@ -27050,7 +27051,8 @@
               "name": "amount",
               "in": "body",
               "type": "number",
-              "required": true
+              "required": false,
+              "description": "Diabaikan: server menghitung qty x harga x (1 - diskon%)."
             },
             {
               "name": "description",
@@ -27059,7 +27061,7 @@
               "required": false
             }
           ],
-          "description": "Baris SO: inventoryItemId, itemName, quantity, unit, rate, discount, amount."
+          "description": "Baris SO: inventoryItemId, itemName, quantity, unit, rate, discount (amount dihitung server)."
         },
         {
           "name": "notes",
@@ -27085,7 +27087,7 @@
           "in": "body",
           "type": "number",
           "required": false,
-          "description": "PPN % tingkat dokumen."
+          "description": "PPN % tingkat dokumen, dihitung dari jumlah baris sebelum potongan (sama dengan Invoice)."
         }
       ],
       "output": {
@@ -27106,7 +27108,8 @@
       ],
       "errors": [
         "400: validasi body.",
-        "400: tidak ada tahun fiskal aktif."
+        "400: tidak ada tahun fiskal aktif.",
+        "400 SALES_DOC_TOTAL_NEGATIVE: potongan melebihi subtotal, atau total dokumen (subtotal + PPN - PPh - potongan + biayaLain) negatif"
       ],
       "related": [
         "so_submit",
@@ -27802,7 +27805,8 @@
         "409 STOCK_BUSY: surat jalan yang ditagih sedang dikunci transaksi lain (batal/edit SJ atau invoice lain) dan terjadi deadlock; coba lagi sebentar lagi",
         "400 PERIOD_LOCKED: tanggal dokumen pada atau sebelum tanggal kunci periode bulanan (period_lock_get); minta pemegang hak period.lock memundurkan kunci",
         "400 ACCOUNT_MAPPING_MISSING: peran COGS belum dipetakan di Akun Sistem (juga untuk invoice tanpa HPP); akun 1.5.4 hilang bila pphPct>0 juga ditolak",
-        "400 PARTY_TYPE_MISMATCH: mitra bertipe Supplier tidak punya sisi Piutang; Invoice penjualan hanya untuk Customer atau Both"
+        "400 PARTY_TYPE_MISMATCH: mitra bertipe Supplier tidak punya sisi Piutang; Invoice penjualan hanya untuk Customer atau Both",
+        "400 SALES_DOC_TOTAL_NEGATIVE: potongan melebihi subtotal, atau total dokumen (subtotal + PPN - PPh - potongan + biayaLain) negatif"
       ],
       "related": [
         "do_pending",
@@ -34321,7 +34325,8 @@
       "confirm_template": "Ubah penawaran {id} untuk pelanggan {partyId}?",
       "errors": [
         "400: hanya Draft yang dapat diedit.",
-        "404: tidak ditemukan."
+        "404: tidak ditemukan.",
+        "400 SALES_DOC_TOTAL_NEGATIVE: potongan melebihi subtotal, atau total dokumen (subtotal + PPN - PPh - potongan + biayaLain) negatif"
       ],
       "related": [
         "quot_get"
@@ -34572,7 +34577,8 @@
       ],
       "errors": [
         "400: format tanggal tidak valid.",
-        "400: validasi body (minimal satu item)."
+        "400: validasi body (minimal satu item).",
+        "400 SALES_DOC_TOTAL_NEGATIVE: potongan melebihi subtotal, atau total dokumen (subtotal + PPN - PPh - potongan + biayaLain) negatif"
       ],
       "related": [
         "proforma_send",
@@ -34809,7 +34815,8 @@
       "confirm_template": "Ubah proforma {id} untuk pelanggan {partyId}?",
       "errors": [
         "400: hanya Draft yang dapat diedit.",
-        "404: tidak ditemukan."
+        "404: tidak ditemukan.",
+        "400 SALES_DOC_TOTAL_NEGATIVE: potongan melebihi subtotal, atau total dokumen (subtotal + PPN - PPh - potongan + biayaLain) negatif"
       ],
       "related": [
         "proforma_get"
@@ -35413,7 +35420,8 @@
               "name": "amount",
               "in": "body",
               "type": "number",
-              "required": true
+              "required": false,
+              "description": "Diabaikan: server menghitung qty x harga x (1 - diskon%)."
             },
             {
               "name": "description",
@@ -35464,7 +35472,8 @@
       "postingEffect": "Tidak ada efek GL/stok/WAC.",
       "confirm_template": "Ubah Sales Order {id}?",
       "errors": [
-        "400: SO yang sudah Submitted tidak bisa diedit — batalkan dulu bila perlu."
+        "400: SO yang sudah Submitted tidak bisa diedit — batalkan dulu bila perlu.",
+        "400 SALES_DOC_TOTAL_NEGATIVE: potongan melebihi subtotal, atau total dokumen (subtotal + PPN - PPh - potongan + biayaLain) negatif"
       ]
     },
     {
@@ -35528,7 +35537,8 @@
       "confirm_template": "Ubah catatan/jatuh tempo/syarat invoice {id}?",
       "errors": [
         "404: invoice tidak ditemukan.",
-        "400: invoice sudah dibatalkan."
+        "400: invoice sudah dibatalkan.",
+        "400 SALES_DOC_TOTAL_NEGATIVE: invoice lama bertotal negatif yang belum dibatalkan tidak bisa diubah; batalkan invoice itu"
       ]
     },
     {

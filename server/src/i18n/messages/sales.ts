@@ -245,6 +245,10 @@ export const SALES_MESSAGES: MessageDictionary = {
   "Jumlah sisa harus lebih dari 0.": "The remaining amount must be greater than 0.",
   "Batas tutup sisa tidak boleh negatif.": "The close-remainder limit cannot be negative.",
   "Batas tutup sisa terlalu besar.": "The close-remainder limit is too large.",
+  // sales accounts/totals (E4-R11/R12): services/salesDocTotals.ts document totals, CHECK 23514 (utils/errors.ts)
+  "Potongan Rp {0} melebihi subtotal Rp {1}.": "Discount Rp {0} exceeds the subtotal Rp {1}.",
+  "Total dokumen tidak boleh negatif (Rp {0}).": "The document total cannot be negative (Rp {0}).",
+  "Total dokumen penjualan tidak boleh negatif. Batalkan dokumen ini atau perbaiki totalnya lewat dokumen baru.": "A sales document total cannot be negative. Cancel this document or correct the total with a new document.",
   // invoice status (E4-R1)
   "Invoice {0} berstatus {1}, sisa tagihannya tidak bisa diubah.": "Invoice {0} is {1}; its outstanding amount cannot be changed.",
   "Sisa tagihan Invoice {0} akan menjadi Rp {1}, di luar rentang Rp 0 sampai Rp {2}. Periksa data Invoice ini.": "The outstanding amount of invoice {0} would become Rp {1}, outside the range Rp 0 to Rp {2}. Check this invoice's data.",

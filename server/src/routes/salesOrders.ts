@@ -24,26 +24,36 @@ import {
   summarizeSalesOrders,
 } from '../services/salesOrderList';
 import Decimal from 'decimal.js';
+import { computeTotals, lineAmount } from '../services/salesDocTotals';
 
 const router = Router();
 
 // Akses modul 'sales_order' di-enforce di mount (index.ts).
 // Bypass stok minus = capability 'inventory.negative_stock'.
 
-function computeTotals(input: {
-  items: { quantity: number; rate: number; discount: number; amount: number }[];
-  potongan: number;
-  biayaLain: number;
-  taxPct: number;
-}) {
-  const subtotal = input.items.reduce((s, it) => s + Number(it.amount), 0);
-  const afterDisc = Math.max(0, subtotal - input.potongan);
-  const taxAmt = afterDisc * (input.taxPct / 100);
-  const grandTotal = afterDisc + taxAmt + input.biayaLain;
-  return {
-    subtotal: new Decimal(subtotal).toDecimalPlaces(2).toNumber(),
-    grandTotal: new Decimal(grandTotal).toDecimalPlaces(2).toNumber(),
-  };
+type SalesOrderLineInput = {
+  inventoryItemId?: string | null; itemName: string; quantity: number; unit: string;
+  rate: number; discount: number; description?: string | null;
+};
+
+/**
+ * Lines and totals of a Sales Order, computed here: a line `amount` sent by the client is ignored.
+ * The header PPN % applies to every line before the header discount, the formula of the Invoice
+ * (services/salesDocTotals.ts, E4-R12, owner decision #32), so the Sales Order equals its Invoice.
+ */
+function salesOrderLinesAndTotals(body: { items: SalesOrderLineInput[]; potongan: number; biayaLain: number; taxPct: number }) {
+  const lines = body.items.map((i) => ({
+    inventoryItemId: i.inventoryItemId ?? null,
+    itemName: i.itemName,
+    quantity: i.quantity,
+    unit: i.unit,
+    rate: i.rate,
+    discount: i.discount,
+    amount: lineAmount(i.quantity, i.rate, i.discount).toNumber(),
+    description: i.description ?? null,
+  }));
+  const totals = computeTotals(lines.map((l) => ({ amount: l.amount, taxPct: body.taxPct })), body.potongan, body.biayaLain);
+  return { lines, subtotal: totals.subtotal, grandTotal: totals.grandTotal };
 }
 
 // SO delivered-qty + status are derived from the linked DO lines via
@@ -164,18 +174,13 @@ router.post('/', async (req: AuthRequest, res) => {
   const body = validateBody(CreateSalesOrderSchema, req.body, res);
   if (!body) return;
   try {
+    const { lines, subtotal, grandTotal } = salesOrderLinesAndTotals(body);
     const result = await prisma.$transaction(async (tx) => {
       const date = new Date(body.date);
       // No GL or stock effect: the year only numbers the document, so the period lock does not apply.
       const fy = await getOpenFiscalYear(tx, date, { ignoreLock: true });
       if (body.quotationId) await assertQuotationLinkable(tx, body.quotationId, body.partyId);
       const soNumber = await generateDocumentNumber(tx, 'PSN', date, fy.id);
-      const { subtotal, grandTotal } = computeTotals({
-        items: body.items.map((i) => ({ quantity: i.quantity, rate: i.rate, discount: i.discount, amount: i.amount })),
-        potongan: body.potongan,
-        biayaLain: body.biayaLain,
-        taxPct: body.taxPct,
-      });
 
       const so = await tx.salesOrder.create({
         data: {
@@ -194,18 +199,7 @@ router.post('/', async (req: AuthRequest, res) => {
           grandTotal,
           fiscalYearId: fy.id,
           createdBy: req.user!.userId,
-          items: {
-            create: body.items.map((i) => ({
-              inventoryItemId: i.inventoryItemId ?? null,
-              itemName: i.itemName,
-              quantity: i.quantity,
-              unit: i.unit,
-              rate: i.rate,
-              discount: i.discount,
-              amount: i.amount,
-              description: i.description ?? null,
-            })),
-          },
+          items: { create: lines },
         },
         include: { items: true, customer: true },
       });
@@ -222,18 +216,13 @@ router.put('/:id', async (req: AuthRequest, res) => {
   const body = validateBody(UpdateSalesOrderSchema, req.body, res);
   if (!body) return;
   try {
+    const { lines, subtotal, grandTotal } = salesOrderLinesAndTotals(body);
     const result = await prisma.$transaction(async (tx) => {
       const so = await tx.salesOrder.findUnique({ where: { id: req.params.id as string }, include: { items: true } });
       if (!so) throw new BusinessError('Sales Order tidak ditemukan.');
       if (so.status !== 'Draft') {
         throw new BusinessError('Sales Order yang sudah Submitted tidak bisa diedit. Cancel dulu kalau perlu.');
       }
-      const { subtotal, grandTotal } = computeTotals({
-        items: body.items.map((i) => ({ quantity: i.quantity, rate: i.rate, discount: i.discount, amount: i.amount })),
-        potongan: body.potongan,
-        biayaLain: body.biayaLain,
-        taxPct: body.taxPct,
-      });
       const quotationId = await resolveSalesOrderQuotationId(tx, body.quotationId, so.quotationId, body.partyId);
       await tx.salesOrderItem.deleteMany({ where: { salesOrderId: so.id } });
       const updated = await tx.salesOrder.update({
@@ -250,18 +239,7 @@ router.put('/:id', async (req: AuthRequest, res) => {
           potongan: body.potongan,
           biayaLain: body.biayaLain,
           grandTotal,
-          items: {
-            create: body.items.map((i) => ({
-              inventoryItemId: i.inventoryItemId ?? null,
-              itemName: i.itemName,
-              quantity: i.quantity,
-              unit: i.unit,
-              rate: i.rate,
-              discount: i.discount,
-              amount: i.amount,
-              description: i.description ?? null,
-            })),
-          },
+          items: { create: lines },
         },
         include: { items: true, customer: true },
       });

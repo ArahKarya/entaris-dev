@@ -227,6 +227,48 @@ sampai aplikasi dimulai ulang dan `prisma migrate deploy` menjalankan migrasinya
 Gerbang sebelum migrasi ini dirilis: audit buku besar harian (contoh cron:
 `scripts/ops/ledger-audit-daily.sh`) harus bersih selama satu siklus rilis.
 
+### Constraint total dokumen penjualan (`20261202000000_sales_doc_total_check`)
+
+Migrasi ini menambah CHECK `(grand_total >= 0 OR status = 'Cancelled') NOT VALID` di
+`sales_invoices`, `quotations`, `sales_orders`, dan `proforma_invoices` (dua tabel terakhir lewat
+pasangan SQL lepas `20261202000000_sales_doc_total_check_loose.sql`). Dokumen lama tidak diperiksa
+saat migrasi, tetapi PostgreSQL memeriksa setiap UPDATE: dokumen negatif lama yang belum batal tetap
+bisa dibatalkan, sedangkan ubahan lain atasnya ditolak dengan 400 `SALES_DOC_TOTAL_NEGATIVE`.
+Migrasi mencetak NOTICE berisi jumlah dokumen negatif yang masih aktif per tabel.
+
+**Gerbang deploy:** NOTICE itu (dan audit 8.0a `sales-totals`) harus 0 di keempat tabel sebelum rilis.
+Perubahan status juga ditolak, jadi dokumen negatif aktif bisa macet: Sales Order negatif yang punya
+Surat Jalan aktif tidak bisa membatalkan SJ-nya (status SO dihitung ulang), invoice dari SJ itu tidak
+bisa dibatalkan (ikut membatalkan SJ), dan SO-nya sendiri tidak bisa dibatalkan selama SJ aktif.
+Penawaran negatif berstatus Sent dilewati sweeper kedaluwarsa dan tercatat di log
+(`Quotation sweeper skipped quotations with a negative total`). Akuntan membatalkan dokumen negatif
+yang bisa dibatalkan, dan memperbaiki total yang tidak bisa (contoh SO:
+`UPDATE sales_orders SET biaya_lain = 0, grand_total = subtotal WHERE id = '...'`, sesuaikan dengan
+koreksinya) sebelum migrasi dijalankan. Perbaikan status `e4-sales-invoice-audit --apply` melewati
+invoice bertotal negatif (dicetak sebagai `left out (negative grand total)`), karena constraint ini
+menolak perubahan statusnya; batalkan atau perbaiki invoice itu dulu, lalu jalankan ulang audit.
+
+**Rumus total berubah (keputusan #32):** Invoice, Sales Order, Penawaran, dan Proforma kini memakai
+satu rumus (`services/salesDocTotals.ts`): PPN dihitung dari baris sebelum potongan header, seperti
+Invoice. Sales Order dengan potongan dan PPN yang dibuat atau diedit sesudah rilis ini totalnya bisa
+sedikit lebih besar dari sebelumnya (dulu PPN SO dihitung sesudah potongan), dan `amount` baris dari
+klien diabaikan. Dokumen yang sudah tersimpan tidak diubah; audit 8.0a `sales-totals` mendaftar
+SO/Penawaran/Proforma yang totalnya berbeda bila dihitung ulang, untuk diumumkan ke tim penjualan.
+
+- **Constraint hilang** (cek "Constraint database wajib" merah, mis. di-drop manual): jalankan ulang
+  kedua SQL-nya. Keduanya aman diulang:
+  ```bash
+  docker compose run --rm app sh -c "cd /app/server && npx prisma db execute --schema prisma/schema.prisma --file prisma/migrations/20261202000000_sales_doc_total_check/migration.sql && npx prisma db execute --schema prisma/schema.prisma --file prisma/migrations/20261202000000_sales_doc_total_check_loose.sql"
+  ```
+- **VALIDATE** hanya setelah akuntan meninjau dan membatalkan atau memperbaiki dokumen negatif yang
+  masih aktif (keputusan #10):
+  ```sql
+  ALTER TABLE sales_invoices VALIDATE CONSTRAINT sales_invoices_grand_total_nonneg_check;
+  ALTER TABLE quotations VALIDATE CONSTRAINT quotations_grand_total_nonneg_check;
+  ALTER TABLE sales_orders VALIDATE CONSTRAINT sales_orders_grand_total_nonneg_check;
+  ALTER TABLE proforma_invoices VALIDATE CONSTRAINT proforma_invoices_grand_total_nonneg_check;
+  ```
+
 ## Backup rutin
 
 Script backup otomatis sudah disediakan:

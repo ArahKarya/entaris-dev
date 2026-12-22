@@ -3,7 +3,9 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 const db = vi.hoisted(() => ({ queryRaw: vi.fn() }));
 vi.mock('../../lib/prisma', () => ({ prisma: { $queryRaw: db.queryRaw } }));
 
-import { REQUIRED_TRIGGERS as GUARDS, checkRequiredTriggers, type RequiredTrigger } from '../health/schemaGuards';
+import {
+  REQUIRED_CONSTRAINTS, REQUIRED_TRIGGERS as GUARDS, checkRequiredConstraints, checkRequiredTriggers, type RequiredTrigger,
+} from '../health/schemaGuards';
 import { translateMessage } from '../../i18n/translateMessage';
 
 const REQUIRED_TRIGGERS = GUARDS as RequiredTrigger[];
@@ -101,5 +103,24 @@ describe('checkRequiredTriggers', () => {
         for (const purpose of purposes) expect(english, r.message).not.toContain(purpose);
       }
     }
+  });
+});
+
+describe('checkRequiredConstraints', () => {
+  const all = () => REQUIRED_CONSTRAINTS.map((c) => ({ table: c.table, name: c.name }));
+
+  it('is ok when the four sales document total constraints exist', async () => {
+    db.queryRaw.mockResolvedValue(all());
+    const r = await checkRequiredConstraints();
+    expect(r).toMatchObject({ name: 'Required Database Constraints', status: 'ok', count: 0, fixable: false });
+    expect(db.queryRaw.mock.calls.at(-1)?.[1]).toEqual(['sales_invoices', 'quotations', 'sales_orders', 'proforma_invoices']);
+  });
+
+  it('is an error naming a missing constraint and the remedy', async () => {
+    db.queryRaw.mockResolvedValue(all().filter((c) => c.table !== 'sales_orders'));
+    const r = await checkRequiredConstraints();
+    expect(r.status).toBe('error');
+    expect(r.details).toEqual([{ table: 'sales_orders', name: 'sales_orders_grand_total_nonneg_check', problem: 'missing' }]);
+    expect(r.message).toMatch(/^1 constraint database hilang; total dokumen penjualan bisa negatif\..*MIGRATION\.md/);
   });
 });

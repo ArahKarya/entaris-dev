@@ -179,6 +179,10 @@ export const SYSTEM_MESSAGES: MessageDictionary = {
   // Both tables broken at once: checkRequiredTriggers joins the distinct purposes in REQUIRED_TRIGGERS order.
   "jejak audit bisa diubah, riwayat alokasi pembayaran bisa diubah": "the audit trail and the payment allocation history can be changed",
   "Semua trigger database aktif": "All database triggers are active",
+  // sales accounts/totals (E4-R11/R12): health check of the sales document total constraints
+  "Semua constraint database ada": "All database constraints are present",
+  "{0} constraint database hilang; {1}. Setelah restore cadangan lama, mulai ulang aplikasi; bila tetap merah, jalankan ulang SQL migrasi constraint sesuai MIGRATION.md (bagian Constraint total dokumen penjualan).": "{0} database constraints are missing; {1}. After restoring an older backup, restart the app; if the check stays red, re-run the constraint migration SQL as described in MIGRATION.md (section Constraint total dokumen penjualan).",
+  "total dokumen penjualan bisa negatif": "sales document totals can become negative",
   "partyType \"{0}\" tidak valid. Gunakan: Customer, Supplier, atau Both.": "partyType \"{0}\" is invalid. Use: Customer, Supplier or Both.",
   "depositBalance \"{0}\" bukan angka valid.": "depositBalance \"{0}\" is not a valid number.",
   "customerDepositBalance \"{0}\" bukan angka valid.": "customerDepositBalance \"{0}\" is not a valid number.",

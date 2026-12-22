@@ -143,9 +143,9 @@ const SalesOrderModal: React.FC<Props> = ({ isOpen, onClose, editTarget }) => {
 
   const totals = useMemo(() => {
     const subtotal = items.reduce((s, it) => s + computeAmount(it.quantity, it.rate, it.discount), 0);
-    const afterDisc = Math.max(0, subtotal - potongan);
-    const tax = afterDisc * (taxPct / 100);
-    const grandTotal = afterDisc + tax + biayaLain;
+    // Same formula as the server (services/salesDocTotals.ts): PPN on the lines before the discount.
+    const tax = Math.round(subtotal * taxPct) / 100;
+    const grandTotal = subtotal + tax - potongan + biayaLain;
     return { subtotal, tax, grandTotal };
   }, [items, potongan, biayaLain, taxPct]);
 

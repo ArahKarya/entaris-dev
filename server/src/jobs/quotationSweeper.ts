@@ -1,7 +1,30 @@
+import type { Prisma } from '@prisma/client';
 import { prisma } from '../lib/prisma';
 import { logger } from '../lib/logger';
 
 const EXPIRY_NOTIFICATION_DAYS = 3;
+
+/**
+ * Quotations stored with a negative total before PR-8.V2 fail the NOT VALID
+ * `quotations_grand_total_nonneg_check` on any UPDATE other than a cancel. One
+ * such row inside a bulk UPDATE would fail the whole statement on every run, so
+ * the sweeper leaves them out and logs them; they stay `Sent` until the
+ * accountant cancels or corrects them (MIGRATION.md).
+ */
+const NON_NEGATIVE_TOTAL = { grandTotal: { gte: 0 } };
+
+async function warnNegativeQuotations(where: Prisma.QuotationWhereInput, step: string): Promise<void> {
+  const skipped = await prisma.quotation.findMany({
+    where: { ...where, grandTotal: { lt: 0 } },
+    select: { id: true, quotationNumber: true },
+  });
+  if (skipped.length > 0) {
+    logger.warn(
+      { step, quotations: skipped.map((q) => q.quotationNumber) },
+      'Quotation sweeper skipped quotations with a negative total; cancel or correct them',
+    );
+  }
+}
 
 /**
  * Mark `Sent` quotations whose `validUntil` has passed as `Expired`.
@@ -9,11 +32,13 @@ const EXPIRY_NOTIFICATION_DAYS = 3;
  * sweeper — accept also re-validates `validUntil >= now` inside its own
  * transaction.
  */
-async function expireOverdueQuotations(): Promise<number> {
+export async function expireOverdueQuotations(): Promise<number> {
+  const overdue: Prisma.QuotationWhereInput = { status: 'Sent', validUntil: { lt: new Date() } };
   const result = await prisma.quotation.updateMany({
-    where: { status: 'Sent', validUntil: { lt: new Date() } },
+    where: { ...overdue, ...NON_NEGATIVE_TOTAL },
     data: { status: 'Expired', expiredAt: new Date() },
   });
+  await warnNegativeQuotations(overdue, 'expire');
   return result.count;
 }
 
@@ -21,16 +46,18 @@ async function expireOverdueQuotations(): Promise<number> {
  * Notify creators when a `Sent` quotation is approaching expiry. Each row
  * gets a single notification ever — guarded by `expiry_notified_at IS NULL`.
  */
-async function notifyExpiringQuotations(): Promise<number> {
+export async function notifyExpiringQuotations(): Promise<number> {
   const horizon = new Date();
   horizon.setDate(horizon.getDate() + EXPIRY_NOTIFICATION_DAYS);
 
+  const expiring: Prisma.QuotationWhereInput = {
+    status: 'Sent',
+    validUntil: { gte: new Date(), lte: horizon },
+    expiryNotifiedAt: null,
+  };
+  await warnNegativeQuotations(expiring, 'notify');
   const candidates = await prisma.quotation.findMany({
-    where: {
-      status: 'Sent',
-      validUntil: { gte: new Date(), lte: horizon },
-      expiryNotifiedAt: null,
-    },
+    where: { ...expiring, ...NON_NEGATIVE_TOTAL },
     select: {
       id: true,
       quotationNumber: true,

@@ -66,7 +66,8 @@ type CheckKey =
   | 'formerRoleAccounts'
   | 'nonJournalAle'
   | 'partyOutstandingDrift'
-  | 'requiredTriggers';
+  | 'requiredTriggers'
+  | 'requiredConstraints';
 
 /** Server check name → `auth:healthCheck.checks.<key>` and the fix endpoint key. */
 const CHECKS: Record<string, { key: CheckKey; fixKey?: string }> = {
@@ -90,6 +91,7 @@ const CHECKS: Record<string, { key: CheckKey; fixKey?: string }> = {
   'Non-Journal Ledger Entries': { key: 'nonJournalAle' },
   'Party Outstanding Drift': { key: 'partyOutstandingDrift' },
   'Required Database Triggers': { key: 'requiredTriggers' },
+  'Required Database Constraints': { key: 'requiredConstraints' },
 };
 
 /** Translated title and fix text for a server check (unknown checks keep the server name). */

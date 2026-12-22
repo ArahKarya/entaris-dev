@@ -54,6 +54,31 @@ export function isDeadlock(error: unknown): boolean {
   return [e.code, e.meta?.code, e.meta?.driverAdapterError?.cause?.code, e.cause?.code, e.cause?.cause?.code].includes('40P01');
 }
 
+/** Error code (400): a sales document whose header discount exceeds its subtotal or whose total is negative (E4-R12). */
+export const SALES_DOC_TOTAL_NEGATIVE = 'SALES_DOC_TOTAL_NEGATIVE';
+export const SALES_DOC_TOTAL_NEGATIVE_MESSAGE = 'Total dokumen penjualan tidak boleh negatif. Batalkan dokumen ini atau perbaiki totalnya lewat dokumen baru.';
+
+/**
+ * True for a Postgres check_violation (23514) of the `<table>_grand_total_nonneg_check` constraints
+ * (migration 20261202000000_sales_doc_total_check). They are NOT VALID, so an older negative
+ * document that is not Cancelled is refused on any UPDATE (an edit, a payment) but can still be
+ * cancelled. The SQLSTATE and the constraint name sit on the error, meta, meta.driverAdapterError
+ * or cause, depending on where it surfaced, so all are read.
+ */
+export function isSalesDocTotalViolation(error: unknown): boolean {
+  const e = error as {
+    code?: unknown; message?: unknown;
+    meta?: { code?: unknown; message?: unknown; driverAdapterError?: { cause?: { code?: unknown; message?: unknown; constraint?: unknown } } };
+    cause?: { code?: unknown; message?: unknown; constraint?: unknown };
+  } | null | undefined;
+  if (!e) return false;
+  const adapter = e.meta?.driverAdapterError?.cause;
+  if (![e.code, e.meta?.code, adapter?.code, e.cause?.code].includes('23514')) return false;
+  const text = [e.message, e.meta?.message, adapter?.message, adapter?.constraint, e.cause?.message, e.cause?.constraint]
+    .filter((m): m is string => typeof m === 'string').join(' ');
+  return /_grand_total_nonneg_check/.test(text);
+}
+
 /**
  * Standardized error handler for route catch blocks.
  * Handles BusinessError, Prisma errors, and transaction timeouts consistently.
@@ -65,6 +90,9 @@ export function handleRouteError(res: Response, error: any, context: string, fal
   if (isLedgerUnbalanced(error)) {
     logger.error({ error }, `Ledger balance trigger rejected the transaction: ${context}`);
     return res.status(409).json({ error: 'Jurnal tidak seimbang di buku besar; transaksi dibatalkan.', code: 'LEDGER_UNBALANCED' });
+  }
+  if (isSalesDocTotalViolation(error)) {
+    return res.status(400).json({ error: SALES_DOC_TOTAL_NEGATIVE_MESSAGE, code: SALES_DOC_TOTAL_NEGATIVE });
   }
   if (isDeadlock(error)) {
     logger.warn({ error }, `Deadlock, transaction aborted: ${context}`);
