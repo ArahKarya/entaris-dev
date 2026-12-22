@@ -326,7 +326,8 @@
     "level": {
       "safe": "Aman",
       "low": "Menipis",
-      "critical": "Kritis"
+      "critical": "Kritis",
+      "inactive": "Nonaktif"
     },
     "title": "Daftar Stok Item",
     "titleCount_one": "Daftar Stok Item ({{count}})",

@@ -326,7 +326,8 @@
     "level": {
       "safe": "Safe",
       "low": "Running low",
-      "critical": "Critical"
+      "critical": "Critical",
+      "inactive": "Inactive"
     },
     "title": "Item Stock List",
     "titleCount_one": "Item Stock List ({{count}})",

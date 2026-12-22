@@ -2,11 +2,11 @@ import { useQuery } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
 import { Warehouse } from 'lucide-react';
 import api from '../../lib/api';
-import i18n from '@/i18n';
 import { formatNumber, formatRupiah } from '@/lib/format';
 import { Badge } from '@/components/ui/badge';
 import { WidgetCard } from '../dashboard-kit/WidgetCard';
 import { MiniTable } from '../dashboard-kit/MiniTable';
+import { stockLevel } from './topItemsStockLevel';
 
 interface TopItem {
   id: string;
@@ -17,15 +17,8 @@ interface TopItem {
   averageCost: number;
   stockValue: number;
   unit: string;
-}
-
-type Level = { label: string; variant: 'success' | 'warning' | 'danger' };
-
-function stockLevel(current: number, min: number): Level | null {
-  if (min <= 0) return null;
-  if (current > min * 2) return { label: i18n.t('topItemsByStock.level.safe', { ns: 'dashboard' }), variant: 'success' };
-  if (current > min) return { label: i18n.t('topItemsByStock.level.low', { ns: 'dashboard' }), variant: 'warning' };
-  return { label: i18n.t('topItemsByStock.level.critical', { ns: 'dashboard' }), variant: 'danger' };
+  /** False for an inactive item still holding stock (the endpoint lists those too). */
+  isActive?: boolean;
 }
 
 export default function TopItemsByStock() {
@@ -76,7 +69,7 @@ export default function TopItemsByStock() {
             case 'min':
               return <span className="text-muted-foreground">{formatNumber(min)}</span>;
             default: {
-              const lv = stockLevel(cur, min);
+              const lv = stockLevel(cur, min, r.isActive !== false);
               return lv ? <Badge variant={lv.variant}>{lv.label}</Badge> : <span className="text-muted-foreground">—</span>;
             }
           }
