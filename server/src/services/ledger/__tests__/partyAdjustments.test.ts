@@ -32,6 +32,14 @@ describe('manualPartyAdjustmentSql', () => {
     expect(ADJUSTMENT_SIGN).toEqual({ AR: 'debit', VENDOR_DEPOSIT: 'debit', AP: 'credit', CUSTOMER_DEPOSIT: 'credit' });
   });
 
+  it('keeps only the rows dated before `before` when given (aging as of a date)', () => {
+    const before = new Date('2409-03-31T17:00:00.000Z');
+    const dated = manualPartyAdjustmentSql(['ar-1'], 'debit', ['p1'], before);
+    expect(flat(dated)).toContain('AND ale.date < ?');
+    expect(dated.values).toEqual(['ar-1', 'p1', before]);
+    expect(flat(manualPartyAdjustmentSql(['ar-1'], 'debit'))).not.toContain('ale.date <');
+  });
+
   it('yields no rows when the role has no account or the party list is empty', () => {
     expect(flat(manualPartyAdjustmentSql([], 'debit'))).toContain('WHERE false');
     expect(flat(manualPartyAdjustmentSql(['ar-1'], 'debit', []))).toContain('WHERE false');

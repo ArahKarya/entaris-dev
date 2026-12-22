@@ -3,6 +3,10 @@ import type { JournalSourceType, Prisma, RootType } from '@prisma/client';
 import type { CashFlowCategory, ReportGroup } from '../../services/coa/reportAttributes';
 import { postJournal, type PostedJournal } from '../../services/ledger/postJournal';
 import { manualJournalRule } from '../../services/ledger/accountGuard';
+import { accountBalancesAsOf } from '../../services/ledger/ledgerQueries';
+import { setOpeningBalanceInTx } from '../../services/ledger/openingBalance';
+import { roleAccountIds } from '../../services/ledger/partyRules';
+import { customerAgingAsOf } from '../../services/reports/agingAsOf';
 import { addDays } from '../../utils/businessDate';
 import reportsRouter from '../../routes/reports';
 import reconciliationRouter from '../../routes/reconciliation';
@@ -191,10 +195,19 @@ const cents = (v: Decimal.Value) => new Decimal(v).toDecimalPlaces(2);
  * routeHarness txPrismaProxy):
  *   1. the balance sheet balances: total assets = total liabilities + total equity;
  *   2. P/L from `fyStart` to `day` = the balance sheet's current-year profit (Laba Tahun Berjalan).
- * Later PRs add: cash-flow closing = balance-sheet cash (9.K1), aging totals = GL AR/AP (9.A2); those
- * read the ledger through `_db`.
+ *   3. the receivable aging as of `day` (services/reports/agingAsOf.ts): for every party in
+ *      `agingParties` (the fixture parties whose history the tables hold in full, as passed to
+ *      assertArApClean) the rebuilt documents, opening and adjustment equal the party's GL AR, so the
+ *      difference row is 0.00. This is the aging = GL check: it fails when the reconstruction drops,
+ *      doubles or misdates a component. The sums over every party (aging GL = GL of the receivable
+ *      accounts, buckets + adjustment + difference = GL per row) are sanity checks only: the difference
+ *      row makes them hold by construction.
+ * Later PRs add: cash-flow closing = balance-sheet cash (9.K1), the payable aging (9.A2).
  */
-export async function assertReportsAgree(_db: Tx, { day, fyStart }: { day: string; fyStart: string }): Promise<void> {
+export async function assertReportsAgree(
+  db: Tx,
+  { day, fyStart, agingParties = [] }: { day: string; fyStart: string; agingParties?: readonly string[] },
+): Promise<void> {
   const bs = await callRoute(reportsRouter, 'get', '/balance-sheet', { query: { date: day } });
   if (bs.status !== 200) throw new Error(`balance sheet ${day}: HTTP ${bs.status} ${JSON.stringify(bs.body)}`);
   const imbalance = cents(bs.body.totalAssets).sub(cents(bs.body.totalLiabilities)).sub(cents(bs.body.totalEquity));
@@ -208,4 +221,45 @@ export async function assertReportsAgree(_db: Tx, { day, fyStart }: { day: strin
   if (!cents(pl.body.netProfit).eq(cents(current.balance))) {
     throw new Error(`P/L ${fyStart}..${day} net profit ${pl.body.netProfit} differs from the balance sheet current-year profit ${current.balance}`);
   }
+  await assertReceivableAgingAgrees(db, day, agingParties);
+}
+
+async function assertReceivableAgingAgrees(db: Tx, day: string, clean: readonly string[]): Promise<void> {
+  const aging = await customerAgingAsOf(db, day);
+  const arIds = await roleAccountIds(db, 'AR', { includeFormer: true });
+  const balances = await accountBalancesAsOf(db, day, { accountIds: arIds });
+  const gl = [...balances.values()].reduce((s, b) => s.add(b.balance.toString()), new Decimal(0));
+  if (!gl.eq(aging.totals.gl.toString())) {
+    throw new Error(`receivable aging ${day} totals ${aging.totals.gl.toFixed(2)}, the GL of the receivable accounts ${gl.toFixed(2)}`);
+  }
+  for (const p of aging.parties) {
+    if (!p.total.eq(p.gl)) throw new Error(`receivable aging ${day} party ${p.partyId}: rows add up to ${p.total.toFixed(2)}, GL ${p.gl.toFixed(2)}`);
+  }
+  for (const id of clean) {
+    const p = aging.parties.find((r) => r.partyId === id);
+    if (p && !p.difference.isZero()) {
+      throw new Error(
+        `receivable aging ${day} party ${id}: documents ${p.documentsTotal.toFixed(2)} + opening ${p.opening.toFixed(2)} + adjustment ${p.adjustments.toFixed(2)} `
+        + `differ from the GL ${p.gl.toFixed(2)} by ${p.difference.toFixed(2)}`,
+      );
+    }
+  }
+}
+
+/** Sets the company cut-over date (every opening balance's date) inside the caller's rollback transaction. */
+export async function setCutoverDay(tx: Tx, day: string): Promise<void> {
+  await tx.companySettings.upsert({ where: { slug: 'default' }, update: {}, create: { slug: 'default', companyName: '' } });
+  await tx.$executeRaw`UPDATE company_settings SET cutover_date = ${day}::date WHERE slug = 'default'`;
+}
+
+/**
+ * A party's opening receivable (AR) or payable (AP) through the one opening service, posted on the
+ * cut-over day (set it first with setCutoverDay).
+ */
+export function partyOpening(tx: Tx, input: { partyId: string; subledger: 'AR' | 'AP'; amount: Decimal.Value; userId: string }) {
+  return setOpeningBalanceInTx(tx, {
+    target: { kind: 'PARTY', partyId: input.partyId, subledger: input.subledger },
+    amount: new Decimal(input.amount).toFixed(2),
+    userId: input.userId,
+  });
 }
