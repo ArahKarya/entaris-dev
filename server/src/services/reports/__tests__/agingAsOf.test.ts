@@ -115,7 +115,8 @@ describe('aging SQL', () => {
     // A revision dated after asOf is taken back off the grand total.
     expect(text).toContain("r.status = 'Active' AND COALESCE(je.date, r.created_at) >= ?");
     expect(text).toContain('(d.grand_total - COALESCE(rev.amount, 0))::text AS "grandTotal"');
-    expect(text).toContain("pa.is_cancelled = false AND pa.invoice_type = 'PurchaseInvoice' AND pa.allocation_date <= ?");
+    // A revision credit's rows cancelled by a later release count until the release.
+    expect(text).toContain('WHERE (pa.is_cancelled = false OR (pa.cancelled_at >= ? AND pa.payment_id IN (SELECT r.credit_payment_id FROM purchase_invoice_revisions r WHERE r.credit_payment_id IS NOT NULL))) AND pa.invoice_type = \'PurchaseInvoice\' AND pa.allocation_date <= ?');
     expect(text).toContain('vda.is_cancelled = false AND vda.applied_at < ?');
     expect(text).toContain("pr.status = 'Submitted' AND pr.date < ?");
     expect(text).toContain('SUM(pr.ap_reduced_amount)');
@@ -129,8 +130,8 @@ describe('aging SQL', () => {
     const text = flat(sql);
     expect(text).toContain(`WHEN p."partyType" = 'Supplier' THEN p.opening_outstanding - p.opening_receivable + COALESCE(later.payable, 0) + COALESCE(later.unassigned, 0)`);
     expect(text).toContain('ELSE p.opening_payable + COALESCE(later.payable, 0) END');
-    expect(text).toContain('pa.is_cancelled = false AND pa.allocation_date > ?');
+    expect(text).toContain('pa.is_cancelled = false AND pa.allocation_date > ?::date AND pa.invoice_type IN (?, ?)');
     expect(text).toContain(`p."partyType" IN ('Supplier', 'Both')`);
-    expect(sql.values).toEqual(['OpeningPayable', 'OpeningUnassigned', '2410-03-31']);
+    expect(sql.values).toEqual(['OpeningPayable', 'OpeningUnassigned', '2410-03-31', 'OpeningPayable', 'OpeningUnassigned']);
   });
 });

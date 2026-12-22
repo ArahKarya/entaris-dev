@@ -467,11 +467,14 @@ export async function recordRevisionCreditPartReleaseInTx(
 /**
  * Marks the rows of a released price revision credit cancelled (never deleted, E7-R14). The
  * caller moves the invoice's outstanding (reversePaymentAllocationInTx opts.creditReleased, or the
- * deposit apply cancel).
+ * deposit apply cancel). `at` is the release journal's instant: the aging as of a date keeps the rows
+ * until that day (services/reports/agingAsOf.ts).
  */
-export async function cancelRevisionCreditAllocationInTx(tx: Tx, creditPaymentId: string, trail: CancelTrail): Promise<void> {
+export async function cancelRevisionCreditAllocationInTx(
+  tx: Tx, creditPaymentId: string, trail: CancelTrail, at: Date = new Date(),
+): Promise<void> {
   await tx.paymentAllocation.updateMany({
     where: { paymentId: creditPaymentId, isCancelled: false },
-    data: { isCancelled: true, cancelledAt: new Date(), cancelledById: trail.cancelledById },
+    data: { isCancelled: true, cancelledAt: at, cancelledById: trail.cancelledById },
   });
 }

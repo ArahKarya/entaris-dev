@@ -7,6 +7,8 @@
  * - acceptance: a PI of 10 jt paid 8 jt on the 5th, revised down 3 jt on the 12th (a Supplier credit
  *   of 1 jt): 2 jt as of the 6th, 0 as of the 13th with the 1 jt in Uang Muka Pembelian, outside the
  *   aging; the grand total as of the 11th is still 10 jt;
+ * - a revision credit made at 05:00 WIB is dated that business day, and one released in part, then in
+ *   full, by deposit apply cancels counts until each release (its rows cancelled, its journals dated);
  * - an upward revision, a Supplier deposit application and the due date each count from their day;
  * - a purchase return takes its payable part off from its date (STT, PI, return; seedStock and
  *   assertLedgerInvariant);
@@ -35,7 +37,7 @@ import { invalidatePermissionCache } from '../../services/permissionService';
 import { submitPurchaseInvoiceInTx } from '../../services/purchaseInvoiceSubmit';
 import { revisePurchaseInvoiceInTx } from '../../services/purchaseInvoiceRevise';
 import { cancelPurchaseInvoiceInTx } from '../../services/invoiceCancellation';
-import { applyDepositInTx } from '../../services/depositSettlement';
+import { applyDepositInTx, cancelApplicationInTx } from '../../services/depositSettlement';
 import { submitPurchaseReturnInTx } from '../../services/purchaseReturnSubmit';
 import { postJournal } from '../../services/ledger/postJournal';
 import { manualJournalRule } from '../../services/ledger/accountGuard';
@@ -80,8 +82,8 @@ class RollbackSentinel extends Error {
   constructor() { super('rollback'); this.name = 'RollbackSentinel'; }
 }
 
-/** Moves the Date clock to 10:00 WIB of a fixture day (a price revision is dated the day it is made). */
-const clockAt = (at: string) => vi.setSystemTime(new Date(`${at}T03:00:00Z`));
+/** Moves the Date clock to `hhmm` WIB (default 10:00) of a fixture day (a price revision is dated the day it is made). */
+const clockAt = (at: string, hhmm = '10:00') => vi.setSystemTime(new Date(`${at}T${hhmm}:00+07:00`));
 
 /** As of today the rebuilt outstanding of every fixture purchase invoice equals the stored one (plan §2.3 self-check). */
 async function expectStoredIdentity(tx: Tx) {
@@ -141,10 +143,10 @@ async function partyAt(tx: Tx, partyId: string, asOf: string) {
   };
 }
 
-/** Revises the only line of a purchase invoice to `rate` on business day `at` (the revision is dated then). */
-async function reviseOn(tx: Tx, w: PaymentFlowWorld, invoiceId: string, rate: number, at: string) {
+/** Revises the only line of a purchase invoice to `rate` at `hhmm` WIB of business day `at` (the revision is dated then). */
+async function reviseOn(tx: Tx, w: PaymentFlowWorld, invoiceId: string, rate: number, at: string, hhmm?: string) {
   const line = await tx.purchaseInvoiceItem.findFirstOrThrow({ where: { purchaseInvoiceId: invoiceId } });
-  clockAt(at);
+  clockAt(at, hhmm);
   try {
     return await revisePurchaseInvoiceInTx(tx, { invoiceId, lines: [{ itemId: line.id, newRate: rate }], reason: 'Koreksi harga Supplier IT2410' }, w.userId);
   } finally {
@@ -213,6 +215,46 @@ d('payable aging as of a date (PR-9.A2)', () => {
       expect([s(before.grandTotal), s(before.payments), s(before.outstanding)]).toEqual([m(10 * JT), m(8 * JT), m(2 * JT)]);
       const after = await docAt('03-12');
       expect([s(after.grandTotal), s(after.payments), s(after.outstanding)]).toEqual([m(7 * JT), m(7 * JT), '0.00']);
+    });
+  });
+
+  it('a revision credit made before 07:00 WIB and released in part, then in full, by deposit apply cancels', async () => {
+    await inRollback(async (tx, w) => {
+      const a = w.supplierA.id;
+      const pi = await purchaseInvoice(tx, w, { day: day('03-01'), amount: 10 * JT });
+      const { payment: deposit } = await vendorDeposit(tx, w, { day: day('03-02'), amount: 8 * JT });
+      const apply = (md: string) => applyDepositInTx(tx, { side: 'VENDOR', depositId: deposit.id, invoiceId: pi.id, amount: 4 * JT, date: day(md), userId: w.userId });
+      const first = await apply('03-05');
+      const second = await apply('03-06');
+      // 05:00 WIB on the 12th is still the 11th in UTC: the credit row is dated the business day.
+      const revised = await reviseOn(tx, w, pi.id, 3 * JT, day('03-12'), '05:00');
+      expect(revised.revision.toCredit).toBe(m(5 * JT));
+      const cancelAt = async (applicationId: string, md: string, hhmm: string) => {
+        clockAt(day(md), hhmm);
+        try {
+          await cancelApplicationInTx(tx, { side: 'VENDOR', applicationId, trail: { cancelledById: w.userId, cancelReason: 'IT2410' } });
+        } finally {
+          clockAt(TODAY);
+        }
+      };
+      // need = 0 + 4 − 3 = 1 of the 5 jt credit: a part released at 06:00 WIB on the 15th.
+      await cancelAt(first.id, '03-15', '06:00');
+      // need = 3 + 4 − 3 = 4, the rest: the credit's rows are cancelled, its release journal dated the 20th.
+      await cancelAt(second.id, '03-20', '10:00');
+
+      const rows = await tx.paymentAllocation.findMany({
+        where: { invoiceId: pi.id, isCancelled: true, payment: { paymentNumber: revised.revision.creditPaymentNumber! } },
+        select: { allocatedAmount: true, allocationDate: true },
+        orderBy: { allocatedAmount: 'asc' },
+      });
+      expect(rows.map((r) => [r.allocatedAmount.toFixed(2), r.allocationDate.toISOString().slice(0, 10)]))
+        .toEqual([[m(-5 * JT), day('03-12')], [m(1 * JT), day('03-15')]]);
+
+      // Both applications are voided from their own dates; the credit holds 5 jt from the 12th,
+      // 4 jt from the 15th, nothing from the 20th, as its release journals do in the GL.
+      for (const [md, left] of [['03-11', 10], ['03-12', 8], ['03-14', 8], ['03-15', 7], ['03-19', 7], ['03-20', 3]] as const) {
+        expect(await partyAt(tx, a, day(md)), md).toMatchObject({ documents: [[pi.id, m(left * JT)]], gl: m(left * JT), difference: '0.00' });
+      }
     });
   });
 

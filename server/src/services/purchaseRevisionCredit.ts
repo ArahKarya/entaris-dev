@@ -30,6 +30,7 @@ import { Prisma } from '@prisma/client';
 import { BusinessError } from '../utils/errors';
 import type { CancelTrail } from '../utils/cancelClaim';
 import { resolveJournalFiscalYear } from '../utils/periodGuard';
+import { businessDateValue } from '../utils/businessDate';
 import { mappedAccount } from './systemAccounts';
 import { DOCUMENT_RULE } from './ledger/accountGuard';
 import { postJournal } from './ledger/postJournal';
@@ -222,10 +223,10 @@ export async function releaseRevisionCreditsInTx(
         accountRule: DOCUMENT_RULE, partyRule: 'strict', expectFiscalYearId: fy.id,
       });
       if (whole) {
-        await cancelRevisionCreditAllocationInTx(tx, credit.paymentId, i.trail);
+        await cancelRevisionCreditAllocationInTx(tx, credit.paymentId, i.trail, now);
         await releaseDepositCreditInTx(tx, credit.paymentId, { side: 'VENDOR', trail: i.trail });
       } else {
-        await recordRevisionCreditPartReleaseInTx(tx, { creditPaymentId: credit.paymentId, invoiceId: credit.invoiceId, amount: released, allocationDate: now });
+        await recordRevisionCreditPartReleaseInTx(tx, { creditPaymentId: credit.paymentId, invoiceId: credit.invoiceId, amount: released, allocationDate: businessDateValue(now) });
         await releaseDepositCreditInTx(tx, credit.paymentId, { side: 'VENDOR', trail: i.trail, part: released });
       }
     }

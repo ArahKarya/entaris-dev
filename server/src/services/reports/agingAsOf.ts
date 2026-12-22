@@ -18,7 +18,9 @@
 //     the day it was made, else by when it was entered)
 //   − active payment allocations dated up to asOf, the negative row of a revision's Supplier credit
 //     included (PR-8.P9: the part of a decrease beyond the outstanding leaves the aging for Uang
-//     Muka Pembelian on the revision's day)
+//     Muka Pembelian on the revision's day). A credit released in full by a later cancel has its
+//     rows cancelled while its release journal (DR AP) is dated the release: its rows count until
+//     the business day they were cancelled (cancelled_at, the release journal's instant)
 //   − active Supplier deposit applications applied up to asOf
 //   − the payable part of submitted purchase returns dated up to asOf (ap_reduced_amount, as posted).
 // Per party also:
@@ -33,9 +35,8 @@
 //     party on the side's accounts) dated up to asOf;
 //   - the difference: the party's balance on the side's accounts in the GL (ledgerQueries
 //     partyBalancesAsOf) less documents, opening and adjustment. It absorbs the history the tables
-//     cannot rebuild (allocations deleted before PR-8.P2, refunds that cut a row in place, a revision
-//     credit released in full, whose negative row is cancelled while its release journal is dated:
-//     open question #5), so the total always equals the GL. Ledger rows without a party form one
+//     cannot rebuild (allocations deleted before PR-8.P2, refunds that cut a row in place: open
+//     question #5), so the total always equals the GL. Ledger rows without a party form one
 //     row with partyId null.
 // Grouped per party id; the name is only a label. One SQL statement per component, no N+1.
 //
@@ -349,7 +350,10 @@ export function payableDocumentsSql(asOf: Day, lt: Date, scope: AgingScope, incl
     pay AS (
       SELECT pa.invoice_id AS id, SUM(pa.allocated_amount) AS amount
         FROM payment_allocations pa
-       WHERE pa.is_cancelled = false AND pa.invoice_type = 'PurchaseInvoice' AND pa.allocation_date <= ${asOf}::date
+       WHERE (pa.is_cancelled = false
+              OR (pa.cancelled_at >= ${lt}
+                  AND pa.payment_id IN (SELECT r.credit_payment_id FROM purchase_invoice_revisions r WHERE r.credit_payment_id IS NOT NULL)))
+         AND pa.invoice_type = 'PurchaseInvoice' AND pa.allocation_date <= ${asOf}::date
          AND pa.invoice_id IN (SELECT id FROM docs)
        GROUP BY pa.invoice_id
     ),
@@ -400,6 +404,7 @@ export function payableOpeningsSql(asOf: Day, scope: AgingScope): Prisma.Sql {
                SUM(pa.allocated_amount) FILTER (WHERE pa.invoice_type = ${OPENING_ALLOCATION_TYPE.UNASSIGNED}) AS unassigned
           FROM payment_allocations pa
          WHERE pa.is_cancelled = false AND pa.allocation_date > ${asOf}::date
+           AND pa.invoice_type IN (${OPENING_ALLOCATION_TYPE.PAYABLE}, ${OPENING_ALLOCATION_TYPE.UNASSIGNED})
          GROUP BY pa.invoice_id
       ) later ON later.invoice_id = p.id
      WHERE p."partyType" IN ('Supplier', 'Both') ${partyFilter(Prisma.sql`p.id`, scope)}
