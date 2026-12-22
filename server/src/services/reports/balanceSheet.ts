@@ -11,9 +11,16 @@
 // Group balances are summed bottom-up from the rows shown, so a header always equals its rows; a
 // posting made directly to a group account shows as its own row. Total equity is still all equity
 // ledger rows plus all-time profit, the same total as before the split.
+// Balances come from the active ledger rows through services/ledger/ledgerQueries.ts (PR-9.G3; the
+// figures are the same as the earlier own aggregates). `groups` splits assets and liabilities into
+// current and non-current (E2-R22, SAK EP) by each account's effective report group
+// (services/coa/reportAttributes.ts), never by its number; an account without one, or one under a
+// parent of another root type, lands in an "unclassified" group of its side and in
+// meta.unclassified with its reason. The legacy trees stay as they were.
 import { Prisma, type RootType } from '@prisma/client';
 import { systemAccounts } from '../systemAccounts';
-import { closeJournalIds } from '../ledger/closeJournals';
+import { accountBalancesAsOf, accountMovements, type Movement } from '../ledger/ledgerQueries';
+import { resolveReportAttributes, type ReportGroup } from '../coa/reportAttributes';
 import { compareAccountNumber } from '../../utils/accountSort';
 import { startOfBusinessDay } from '../../utils/businessDate';
 import { fiscalYearOn, fiscalYearRange } from '../../utils/periodGuard';
@@ -56,6 +63,50 @@ export interface BalanceSheetMeta {
   fiscalYear: { id: string; name: string; isClosed: boolean } | null;
   /** Equity system-account roles without a mapping; their rows are shown at the end of equity. */
   equityMappingMissing: EquityRole[];
+  /**
+   * Accounts with a balance in an unclassified group: no effective current / non-current group
+   * (reason noGroup), or placed under a parent of another root type (reason rootTypeMismatch).
+   */
+  unclassified: BsUnclassified[];
+}
+
+export type BsGroupKey =
+  | 'CURRENT_ASSET' | 'NON_CURRENT_ASSET' | 'UNCLASSIFIED_ASSET'
+  | 'CURRENT_LIABILITY' | 'NON_CURRENT_LIABILITY' | 'UNCLASSIFIED_LIABILITY';
+
+/** Fixed Indonesian labels (AIRA and the PDF fallback read them; the client labels groups by key). */
+export const BS_GROUP_LABELS: Readonly<Record<BsGroupKey, string>> = {
+  CURRENT_ASSET: 'Aset Lancar',
+  NON_CURRENT_ASSET: 'Aset Tidak Lancar',
+  UNCLASSIFIED_ASSET: 'Aset Belum Diklasifikasi',
+  CURRENT_LIABILITY: 'Liabilitas Jangka Pendek',
+  NON_CURRENT_LIABILITY: 'Liabilitas Jangka Panjang',
+  UNCLASSIFIED_LIABILITY: 'Liabilitas Belum Diklasifikasi',
+};
+
+export interface BsGroup {
+  key: BsGroupKey;
+  section: 'ASSET' | 'LIABILITY';
+  label: string;
+  accounts: BsNode[];
+  /** Subtotal; the groups of a section add up to its legacy total. */
+  total: number;
+}
+
+/**
+ * Why an account is unclassified: noGroup = set its report group in the chart of accounts;
+ * rootTypeMismatch = it sits under a parent of another root type, so its own group cannot apply
+ * there and the fix is moving it under a parent of its own root type.
+ */
+export type BsUnclassifiedReason = 'noGroup' | 'rootTypeMismatch';
+
+export interface BsUnclassified {
+  id: string;
+  accountNumber: string;
+  name: string;
+  rootType: RootType;
+  balance: number;
+  reason: BsUnclassifiedReason;
 }
 
 export interface BalanceSheetResult {
@@ -65,6 +116,8 @@ export interface BalanceSheetResult {
   totalAssets: number;
   totalLiabilities: number;
   totalEquity: number;
+  /** Assets then liabilities, current before non-current; an unclassified group only when it has rows. */
+  groups: BsGroup[];
   meta: BalanceSheetMeta;
 }
 
@@ -268,87 +321,129 @@ export function assembleEquity(input: EquityInput): BsNode[] {
   return tree.map(toPublic);
 }
 
-const BS_ROOTS: RootType[] = ['ASSET', 'LIABILITY', 'EQUITY'];
-const PL_ROOTS: RootType[] = ['REVENUE', 'EXPENSE'];
-
-const dec = (v: Prisma.Decimal | null | undefined): Decimal => new Prisma.Decimal(v ?? 0);
-/** Revenue minus expense of an aggregate over both root types: credit - debit. */
-const profitOf = (agg: { _sum: { debit: Decimal | null; credit: Decimal | null } }) => dec(agg._sum.credit).sub(dec(agg._sum.debit));
+const GROUP_LAYOUT: ReadonlyArray<{ section: 'ASSET' | 'LIABILITY'; keys: readonly BsGroupKey[]; unclassified: BsGroupKey }> = [
+  { section: 'ASSET', keys: ['CURRENT_ASSET', 'NON_CURRENT_ASSET'], unclassified: 'UNCLASSIFIED_ASSET' },
+  { section: 'LIABILITY', keys: ['CURRENT_LIABILITY', 'NON_CURRENT_LIABILITY'], unclassified: 'UNCLASSIFIED_LIABILITY' },
+];
 
 /**
- * Balance sheet at the end of business day `day`; `lt` is the next day's 00:00 in business time
- * (asOfBound). Reads only; never throws on a missing equity mapping.
+ * Current / non-current groups of the asset and liability sections. Each section holds exactly the
+ * accounts of its legacy tree (a child of another root type included, flagged rootTypeMismatch), so
+ * the groups of a section add up to its legacy total. An account goes to the group of its effective
+ * report group when that group belongs to the section, else to the section's unclassified group.
+ * Inside a group the tree keeps the chart's nesting among the group's own accounts: an account whose
+ * parent sits in another group starts a tree of its own (1.2.3 under 1.2 is a non-current root while
+ * 1.2 stays current). A row with nothing under it and a zero balance is dropped, groups included, so a
+ * container such as 1 Aset (no group of its own) does not show as an empty unclassified row.
  */
-export async function computeBalanceSheet(db: Tx, { day, lt }: { day: string; lt: Date }): Promise<BalanceSheetResult> {
-  const [fy, closeIds, cpMapped, reMapped] = await Promise.all([
+export function assembleGroups(
+  accounts: readonly BsAccount[],
+  own: ReadonlyMap<string, Decimal>,
+  reportGroupOf: ReadonlyMap<string, ReportGroup | null>,
+): { groups: BsGroup[]; unclassified: BsUnclassified[] } {
+  const index = childrenIndex(accounts);
+  const groups: BsGroup[] = [];
+  const unclassified: BsUnclassified[] = [];
+  for (const { section, keys, unclassified: other } of GROUP_LAYOUT) {
+    const inSection = sectionIds(index, section);
+    const keyOf = new Map<string, BsGroupKey>();
+    for (const a of accounts) {
+      if (!inSection.has(a.id)) continue;
+      const group = reportGroupOf.get(a.id) ?? null;
+      keyOf.set(a.id, keys.find((k) => k === group) ?? other);
+    }
+    const build = (list: readonly BsAccount[], key: BsGroupKey): Draft[] =>
+      list
+        .filter((a) => keyOf.get(a.id) === key)
+        .map((a): Draft => {
+          const node = accountNode(a, own.get(a.id) ?? ZERO, build(index.get(a.id) ?? [], key));
+          return a.rootType === section ? node : { ...node, rootTypeMismatch: true };
+        })
+        .filter((n) => n.children.length > 0 || !n.balance.isZero());
+    for (const key of [...keys, other]) {
+      const roots = accounts.filter((a) => keyOf.get(a.id) === key && (a.parentId === null || keyOf.get(a.parentId) !== key));
+      const tree = build(roots, key);
+      if (key === other && tree.length === 0) continue;
+      groups.push({ key, section, label: BS_GROUP_LABELS[key], accounts: tree.map(toPublic), total: sum(tree).toNumber() });
+    }
+    for (const a of accounts) {
+      const balance = own.get(a.id) ?? ZERO;
+      if (keyOf.get(a.id) !== other || balance.isZero()) continue;
+      const reason: BsUnclassifiedReason = a.rootType === section ? 'noGroup' : 'rootTypeMismatch';
+      unclassified.push({ id: a.id, accountNumber: a.accountNumber, name: a.name, rootType: a.rootType, balance: balance.toNumber(), reason });
+    }
+  }
+  return { groups, unclassified };
+}
+
+const BS_ROOTS: ReadonlySet<RootType> = new Set(['ASSET', 'LIABILITY', 'EQUITY']);
+const PL_ROOTS: ReadonlySet<RootType> = new Set(['REVENUE', 'EXPENSE']);
+
+/** Credit - debit: profit of revenue and expense rows, or an equity account's balance. */
+const creditLess = (m: Movement | undefined): Decimal => (m ? m.credit.sub(m.debit) : ZERO);
+
+/**
+ * Balance sheet at the end of business day `day`. Reads only; never throws on a missing equity
+ * mapping. Every figure comes from the active ledger rows through ledgerQueries:
+ * - own balance per account: accountBalancesAsOf(day), signed by root type;
+ * - all-time profit: the revenue and expense rows up to `day`;
+ * - current-year profit: accountMovements from the fiscal-year start to `day` without close journals;
+ * - close journals on CURRENT_PROFIT (all, and those inside the report's year): the same reads with
+ *   and without close journals, the difference being the close rows.
+ */
+export async function computeBalanceSheet(db: Tx, { day }: { day: string }): Promise<BalanceSheetResult> {
+  const [fy, cpMapped, reMapped] = await Promise.all([
     fiscalYearOn(db, startOfBusinessDay(day)),
-    closeJournalIds(db),
     systemAccounts.getAccounts('CURRENT_PROFIT'),
     systemAccounts.getAccounts('RETAINED_EARNINGS'),
   ]);
-  const yearStart = fy ? fiscalYearRange(fy) : null;
-  const currentProfitFrom = yearStart ? yearStart.startDay : `${day.slice(0, 4)}-01-01`;
-  const from = yearStart ? yearStart.gte : startOfBusinessDay(currentProfitFrom);
+  const currentProfitFrom = fy ? fiscalYearRange(fy).startDay : `${day.slice(0, 4)}-01-01`;
   const cpId = cpMapped[0]?.id ?? null;
   const reId = reMapped[0]?.id ?? null;
-  const live = { isCancelled: false, date: { lt } };
+  const cpOnly = cpId ? [cpId] : [];
+  const thisYear = { start: currentProfitFrom, end: day };
 
-  const closeOnCp = (date: Prisma.DateTimeFilter) =>
-    cpId && closeIds.length > 0
-      ? db.accountingLedgerEntry.aggregate({
-          where: { isCancelled: false, date, accountId: cpId, referenceId: { in: closeIds } },
-          _sum: { debit: true, credit: true },
-        })
-      : null;
-
-  const [accounts, perAccount, plAll, currentProfit, closing, closingInYear] = await Promise.all([
+  const [chart, balances, cpWithoutClose, yearWithoutClose, cpYear] = await Promise.all([
     db.account.findMany({
-      where: { rootType: { in: BS_ROOTS } },
-      select: { id: true, name: true, accountNumber: true, isGroup: true, parentId: true, rootType: true },
+      select: { id: true, name: true, accountNumber: true, isGroup: true, parentId: true, rootType: true, reportGroup: true, cashFlowCategory: true },
+      // compareAccountNumber cannot order non-numeric numbers; the database order keeps their rows stable.
+      orderBy: { accountNumber: 'asc' },
     }),
-    db.accountingLedgerEntry.groupBy({
-      by: ['accountId'],
-      where: { ...live, account: { rootType: { in: BS_ROOTS } } },
-      _sum: { debit: true, credit: true },
-    }),
-    db.accountingLedgerEntry.aggregate({
-      where: { ...live, account: { rootType: { in: PL_ROOTS } } },
-      _sum: { debit: true, credit: true },
-    }),
-    db.accountingLedgerEntry.aggregate({
-      where: {
-        isCancelled: false,
-        date: { gte: from, lt },
-        account: { rootType: { in: PL_ROOTS } },
-        ...(closeIds.length > 0 ? { referenceId: { notIn: closeIds } } : {}),
-      },
-      _sum: { debit: true, credit: true },
-    }),
-    closeOnCp({ lt }),
-    closeOnCp({ gte: from, lt }),
+    accountBalancesAsOf(db, day),
+    accountBalancesAsOf(db, day, { accountIds: cpOnly, excludeSourceTypes: ['FY_CLOSE'] }),
+    accountMovements(db, thisYear, { excludeSourceTypes: ['FY_CLOSE'] }),
+    accountMovements(db, thisYear, { accountIds: cpOnly }),
   ]);
 
-  accounts.sort((a, b) => compareAccountNumber(a.accountNumber, b.accountNumber));
-  const rootOf = new Map(accounts.map((a) => [a.id, a.rootType]));
+  const accounts = chart.filter((a) => BS_ROOTS.has(a.rootType)).sort((a, b) => compareAccountNumber(a.accountNumber, b.accountNumber));
   const own = new Map<string, Decimal>();
-  for (const row of perAccount) {
-    const debit = dec(row._sum.debit);
-    const credit = dec(row._sum.credit);
-    own.set(row.accountId, rootOf.get(row.accountId) === 'ASSET' ? debit.sub(credit) : credit.sub(debit));
+  for (const a of accounts) {
+    const b = balances.get(a.id);
+    if (b) own.set(a.id, b.balance);
   }
+  const profitOf = (rows: ReadonlyMap<string, Movement>) =>
+    chart.filter((a) => PL_ROOTS.has(a.rootType)).reduce((s, a) => s.add(creditLess(rows.get(a.id))), ZERO);
+  const closing = cpId ? creditLess(balances.get(cpId)).sub(creditLess(cpWithoutClose.get(cpId))) : ZERO;
+  const closingInYear = cpId ? creditLess(cpYear.get(cpId)).sub(creditLess(yearWithoutClose.get(cpId))) : ZERO;
 
   const assets = assembleSection(accounts, own, 'ASSET');
   const liabilities = assembleSection(accounts, own, 'LIABILITY');
   const equity = assembleEquity({
     accounts,
     own,
-    plAll: profitOf(plAll),
-    currentProfit: profitOf(currentProfit),
-    closingOnCurrentProfit: closing ? profitOf(closing) : ZERO,
-    closingInYear: closingInYear ? profitOf(closingInYear) : ZERO,
+    plAll: profitOf(balances),
+    currentProfit: profitOf(yearWithoutClose),
+    closingOnCurrentProfit: closing,
+    closingInYear,
     currentProfitAccountId: cpId,
     retainedEarningsAccountId: reId,
   });
+  const attributes = resolveReportAttributes(chart);
+  const { groups, unclassified } = assembleGroups(
+    accounts,
+    own,
+    new Map(accounts.map((a) => [a.id, attributes.get(a.id)?.reportGroup.value ?? null])),
+  );
   const total = (nodes: BsNode[]) => nodes.reduce((s, n) => s.add(n.balance), ZERO).toNumber();
   const equityMappingMissing: EquityRole[] = [];
   if (!cpId) equityMappingMissing.push('CURRENT_PROFIT');
@@ -361,11 +456,13 @@ export async function computeBalanceSheet(db: Tx, { day, lt }: { day: string; lt
     totalAssets: total(assets),
     totalLiabilities: total(liabilities),
     totalEquity: total(equity),
+    groups,
     meta: {
       asOf: day,
       currentProfitFrom,
       fiscalYear: fy ? { id: fy.id, name: fy.name, isClosed: fy.isClosed } : null,
       equityMappingMissing,
+      unclassified,
     },
   };
 }

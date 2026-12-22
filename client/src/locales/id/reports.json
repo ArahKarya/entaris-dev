@@ -192,6 +192,18 @@
     "passivaHeader": "Kewajiban dan Ekuitas",
     "noFiscalYear": "Tahun buku untuk tanggal ini belum dibuat. Laba Tahun Berjalan dihitung sejak {{date}}.",
     "equityMappingMissing": "Akun sistem Laba Ditahan atau Laba Tahun Berjalan belum dipetakan, sehingga barisnya ditampilkan di akhir Ekuitas. Atur di Pengaturan > Akun Sistem.",
+    "unclassifiedNotice": "Akun berikut belum punya kelompok laporan (lancar / tidak lancar), sehingga tampil di grup Belum Diklasifikasi: {{accounts}}. Atur kelompoknya di Daftar Akun.",
+    "rootTypeMismatchNotice": "Akun berikut berada di bawah induk berjenis lain (mis. akun liabilitas di bawah Aset), sehingga tampil di grup Belum Diklasifikasi: {{accounts}}. Mengatur kelompok laporan tidak memperbaikinya; pindahkan akun ke induk yang jenisnya sama di Daftar Akun.",
+    "groups": {
+      "CURRENT_ASSET": "Aset Lancar",
+      "NON_CURRENT_ASSET": "Aset Tidak Lancar",
+      "UNCLASSIFIED_ASSET": "Aset Belum Diklasifikasi",
+      "CURRENT_LIABILITY": "Liabilitas Jangka Pendek",
+      "NON_CURRENT_LIABILITY": "Liabilitas Jangka Panjang",
+      "UNCLASSIFIED_LIABILITY": "Liabilitas Belum Diklasifikasi"
+    },
+    "groupTotal": "Total {{group}}",
+    "emptyGroup": "Tidak ada saldo",
     "rows": {
       "currentProfit": "Laba Tahun Berjalan",
       "currentProfitSince": "Laba Tahun Berjalan (sejak {{date}})",

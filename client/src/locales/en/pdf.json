@@ -376,13 +376,24 @@
       "totalLiabilitiesEquity": "Total Liabilities + Equity",
       "balanced": "Balance sheet is balanced",
       "unbalanced": "Balance sheet is not balanced",
+      "groups": {
+        "CURRENT_ASSET": "Current Assets",
+        "NON_CURRENT_ASSET": "Non-Current Assets",
+        "UNCLASSIFIED_ASSET": "Unclassified Assets",
+        "CURRENT_LIABILITY": "Current Liabilities",
+        "NON_CURRENT_LIABILITY": "Non-Current Liabilities",
+        "UNCLASSIFIED_LIABILITY": "Unclassified Liabilities"
+      },
+      "groupTotal": "Total {{group}}",
+      "emptyGroup": "No balance",
       "rows": {
         "currentProfit": "Current-Year Profit",
         "retainedEarnings": "Retained Earnings",
         "retainedAccount": "Retained earnings account balance",
         "otherCurrentProfit": "Other postings to the current-year profit account",
         "unclosedProfit": "Prior-year profit not yet closed",
-        "groupDirect": "Posted directly to the group"
+        "groupDirect": "Posted directly to the group",
+        "rootTypeMismatch": "{{name}} (account type differs from its group)"
       }
     },
     "cashFlow": {

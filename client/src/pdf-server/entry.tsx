@@ -86,7 +86,8 @@ function build(kind: PdfKind, p: any, company: PdfCompany, rp: ReportParams = {}
       return {
         element: (
           <BalanceSheetPDF company={company} asOf={rp.date as string} assets={p.assets ?? []} liabilities={p.liabilities ?? []} equity={p.equity ?? []}
-            totalAssets={p.totalAssets ?? 0} totalLiabilities={p.totalLiabilities ?? 0} totalEquity={p.totalEquity ?? 0} />
+            totalAssets={p.totalAssets ?? 0} totalLiabilities={p.totalLiabilities ?? 0} totalEquity={p.totalEquity ?? 0}
+            groups={p.groups} />
         ),
         fileName: `Neraca-${rp.date}.pdf`,
       };
