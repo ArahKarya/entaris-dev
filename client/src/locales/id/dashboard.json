@@ -158,7 +158,7 @@
     "netProfit": "Laba Bersih",
     "selectedPeriodHint": "pada periode terpilih",
     "cashBank": "Kas & Bank",
-    "periodEndBalance": "saldo akhir periode",
+    "periodEndBalance": "saldo akhir periode, paling lambat hari ini",
     "receivables": "Piutang Usaha",
     "payables": "Hutang Usaha",
     "inventoryValue": "Nilai Persediaan",

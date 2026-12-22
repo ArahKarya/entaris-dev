@@ -1,7 +1,8 @@
 // Dashboard finance figures (E2-R23, PR-9.D1): KPIs, ratios, the profit charts and the top
 // Customers / Suppliers. Every balance and every profit figure is read from the active ledger rows
 // through services/ledger/ledgerQueries.ts, never from the stored accounts.balance:
-// - KPI balances at the end of the period's last day, per system-account ROLE matched by id (cash,
+// - KPI balances at the end of the period's last day, or of today when the period ends later (a
+//   row dated after today is not a balance yet), per system-account ROLE matched by id (cash,
 //   receivable, payable, Supplier deposit) and the inventory account set of the inventory-vs-GL
 //   check; nothing is floored at 0, a negative balance shows as negative. Payables are the AP role
 //   only (tax, Customer deposits and accruals are other liabilities).
@@ -12,14 +13,19 @@
 // - Top Customers by net revenue (open question #6): DPP = Σ line amount − potongan + biaya lain
 //   (the Σ netAmount of salesInvoiceMath.allocateInvoiceAdjustments, without PPN and PPh) of the
 //   invoices dated in the period, less the DPP of the sales returns dated in the period (their
-//   subtotal = Σ net_amount). Top Suppliers by purchase value: the invoice grand total (PPN and PPh are
-//   folded into the purchase line value, step 7 decision #17, so there is no separate DPP) less the
-//   payable value of the invoice returns dated in the period. Document totals, one SQL GROUP BY.
+//   subtotal = Σ net_amount). An invoice from before per-line PPN (header tax_pct set) whose grand
+//   total differs from its lines' booked the difference as revenue; salesReturnPlan folds it into
+//   the lines' adjustment, so its returns carry it, and the invoice counts it too (both sides on the
+//   value the ledger booked). Top Suppliers by purchase value: the invoice grand total (PPN and PPh
+//   are folded into the purchase line value, step 7 decision #17, so there is no separate DPP) as it
+//   stood at the period end (less the active price revisions dated after it), plus the revisions dated
+//   in the period of the invoices dated before it, less the payable value of the invoice returns
+//   dated in the period. Document totals, one SQL GROUP BY.
 import { Prisma, type RootType } from '@prisma/client';
 import { systemAccounts } from '../systemAccounts';
-import { accountBalancesAsOf, accountMovements, type Day, type Movement } from '../ledger/ledgerQueries';
+import { accountBalancesAsOf, accountMovements, rangeBounds, type Day, type Movement } from '../ledger/ledgerQueries';
 import { inventoryAccountSet } from '../inventory/inventoryGlCheck';
-import { businessMonthRange, monthKeys } from '../../utils/businessDate';
+import { businessMonthRange, businessToday, monthKeys } from '../../utils/businessDate';
 import { computeBalanceSheet, type BsGroupKey } from './balanceSheet';
 
 type Tx = Prisma.TransactionClient;
@@ -68,7 +74,7 @@ const plMovements = (db: Tx, accounts: readonly PlAccount[], start: Day, end: Da
   accountMovements(db, { start, end }, { accountIds: accounts.map((a) => a.id) });
 
 export interface DashboardMetrics {
-  /** Business day the balances are read at (the period's last day). */
+  /** Business day the balances are read at: the period's last day, at most today. */
   asOf: Day;
   cashBalance: Decimal;
   accountsReceivable: Decimal;
@@ -79,8 +85,9 @@ export interface DashboardMetrics {
   netProfit: Decimal;
 }
 
-/** KPI balances at the end of `endDay` and the period's net profit. */
-export async function dashboardMetrics(db: Tx, days: DashboardDays): Promise<DashboardMetrics> {
+/** KPI balances at the end of `endDay` (at most `today`) and the period's net profit. */
+export async function dashboardMetrics(db: Tx, days: DashboardDays, today: Day = businessToday()): Promise<DashboardMetrics> {
+  const asOf = days.endDay < today ? days.endDay : today;
   const [cash, ar, ap, vendorDeposit, inventory, pl] = await Promise.all([
     systemAccounts.getAccountIds('CASH'),
     systemAccounts.getAccountIds('AR'),
@@ -90,13 +97,13 @@ export async function dashboardMetrics(db: Tx, days: DashboardDays): Promise<Das
     plAccounts(db),
   ]);
   const [balances, movements] = await Promise.all([
-    accountBalancesAsOf(db, days.endDay, { accountIds: [...new Set([...cash, ...ar, ...ap, ...vendorDeposit, ...inventory])] }),
+    accountBalancesAsOf(db, asOf, { accountIds: [...new Set([...cash, ...ar, ...ap, ...vendorDeposit, ...inventory])] }),
     plMovements(db, pl, days.startDay, days.endDay),
   ]);
   const total = (ids: readonly string[]) => [...new Set(ids)].reduce((s, id) => s.add(balances.get(id)?.balance ?? ZERO), ZERO);
   const profit = profitOf(pl, movements);
   return {
-    asOf: days.endDay,
+    asOf,
     cashBalance: total(cash),
     accountsReceivable: total(ar),
     accountsPayable: total(ap),
@@ -111,15 +118,21 @@ export interface MonthProfit extends Profit {
   key: string;
 }
 
-/** Revenue and expense per business month of the period (the first and last month clipped to it). */
+/**
+ * Revenue and expense per business month of the period (the first and last month clipped to it).
+ * One ledger query per month, one after another: a long range ("Seluruh Periode" is ~8 years) then
+ * holds one pool connection at a time instead of queueing every other request behind its months.
+ */
 export async function profitByMonth(db: Tx, days: DashboardDays): Promise<MonthProfit[]> {
   const pl = await plAccounts(db);
-  return Promise.all(monthKeys(days.startDay, days.endDay).map(async (key) => {
+  const months: MonthProfit[] = [];
+  for (const key of monthKeys(days.startDay, days.endDay)) {
     const month = businessMonthRange(Number(key.slice(0, 4)), Number(key.slice(5, 7)));
     const start = month.firstDay > days.startDay ? month.firstDay : days.startDay;
     const end = month.lastDay < days.endDay ? month.lastDay : days.endDay;
-    return { key, ...profitOf(pl, await plMovements(db, pl, start, end)) };
-  }));
+    months.push({ key, ...profitOf(pl, await plMovements(db, pl, start, end)) });
+  }
+  return months;
 }
 
 export interface ExpenseRow {
@@ -201,12 +214,6 @@ export interface PartyTotal {
   returns: Decimal;
 }
 
-/** Half-open instant range of the period (utils/businessDate.ts reportRange). */
-export interface InstantBounds {
-  gte: Date;
-  lt: Date;
-}
-
 export const TOP_PARTIES = 5;
 
 interface PartyRow {
@@ -232,14 +239,33 @@ async function rankParties(db: Tx, perDocument: Prisma.Sql): Promise<PartyTotal[
   });
 }
 
-/** Top Customers by DPP of the period's invoices less the DPP of its sales returns. */
-export function topCustomers(db: Tx, b: InstantBounds): Promise<PartyTotal[]> {
+/** Half-open instants of the period; an impossible day or a reversed range is REPORT_DAY/RANGE_INVALID. */
+function periodBounds(days: DashboardDays): { gte: Date; lt: Date } {
+  const b = rangeBounds({ start: days.startDay, end: days.endDay });
+  return { gte: b.gte!, lt: b.lt! };
+}
+
+/**
+ * Top Customers by DPP of the period's invoices less the DPP of its sales returns. `drift` is what a
+ * pre per-line PPN invoice booked as revenue beyond its lines (salesReturnPlan invoiceAdjustments):
+ * grand total − (lines + header PPN − header PPH of the lines + biaya lain − potongan), 0 otherwise.
+ */
+export function topCustomers(db: Tx, days: DashboardDays): Promise<PartyTotal[]> {
+  const b = periodBounds(days);
   return rankParties(db, Prisma.sql`
     SELECT si.party_id,
-      COALESCE((SELECT SUM(it.amount) FROM sales_invoice_items it WHERE it.sales_invoice_id = si.id), 0)
-        - si.potongan + si.biaya_lain AS documents,
+      l.lines - si.potongan + si.biaya_lain
+        + CASE WHEN si.tax_pct <> 0
+            THEN si.grand_total - ROUND(l.lines + l.ppn - l.pph + si.biaya_lain - si.potongan, 2)
+            ELSE 0 END AS documents,
       0::numeric AS returns
     FROM sales_invoices si
+    CROSS JOIN LATERAL (
+      SELECT COALESCE(SUM(it.amount), 0) AS lines,
+        ROUND(COALESCE(SUM(it.amount * it.tax_pct / 100), 0), 2) AS ppn,
+        ROUND(COALESCE(SUM(it.amount * it.pph_pct / 100), 0), 2) AS pph
+      FROM sales_invoice_items it WHERE it.sales_invoice_id = si.id
+    ) l
     WHERE si.status::text NOT IN ('Draft', 'Cancelled') AND si.date >= ${b.gte} AND si.date < ${b.lt}
     UNION ALL
     SELECT sr.party_id, 0::numeric, sr.subtotal
@@ -247,12 +273,30 @@ export function topCustomers(db: Tx, b: InstantBounds): Promise<PartyTotal[]> {
     WHERE sr.status NOT IN ('Draft', 'Cancelled') AND sr.date >= ${b.gte} AND sr.date < ${b.lt}`);
 }
 
-/** Top Suppliers by the period's invoice totals less the payable value of its invoice returns. */
-export function topVendors(db: Tx, b: InstantBounds): Promise<PartyTotal[]> {
+/** Date of a price revision: its journal's, or when it was recorded if it has none. */
+const revisionDate = Prisma.sql`COALESCE((SELECT je.date FROM journal_entries je WHERE je.id = r.journal_entry_id), r.created_at)`;
+
+/**
+ * Top Suppliers by the period's purchase invoices at their value on the period end, plus the price
+ * revisions dated in the period of earlier invoices, less the payable value of its invoice returns.
+ */
+export function topVendors(db: Tx, days: DashboardDays): Promise<PartyTotal[]> {
+  const b = periodBounds(days);
   return rankParties(db, Prisma.sql`
-    SELECT pi.party_id, pi.grand_total AS documents, 0::numeric AS returns
+    SELECT pi.party_id,
+      pi.grand_total - COALESCE((
+        SELECT SUM(r.total_delta) FROM purchase_invoice_revisions r
+        WHERE r.purchase_invoice_id = pi.id AND r.status = 'Active' AND ${revisionDate} >= ${b.lt}
+      ), 0) AS documents,
+      0::numeric AS returns
     FROM purchase_invoices pi
     WHERE pi.status::text NOT IN ('Draft', 'Cancelled') AND pi.date >= ${b.gte} AND pi.date < ${b.lt}
+    UNION ALL
+    SELECT pi.party_id, r.total_delta, 0::numeric
+    FROM purchase_invoice_revisions r
+    JOIN purchase_invoices pi ON pi.id = r.purchase_invoice_id
+    WHERE r.status = 'Active' AND pi.status::text NOT IN ('Draft', 'Cancelled') AND pi.date < ${b.gte}
+      AND ${revisionDate} >= ${b.gte} AND ${revisionDate} < ${b.lt}
     UNION ALL
     SELECT pr.party_id, 0::numeric,
       COALESCE((SELECT SUM(i.ap_amount) FROM purchase_return_items i WHERE i.purchase_return_id = pr.id), 0)

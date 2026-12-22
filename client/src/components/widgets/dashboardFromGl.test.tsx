@@ -54,6 +54,8 @@ describe('dashboard widgets read the ledger figures (E2-R23)', () => {
     renderWidget(<ExpenseBreakdown {...period} />);
     expect(await screen.findByText(/1 akun beban bersaldo kredit \(\(Rp\s?2\.000\.000\)\) tidak tampil di diagram/)).toBeInTheDocument();
     expect(screen.queryByText('Beban Sewa')).not.toBeInTheDocument();
+    // The chart's text alternative describes the one slice drawn, not the net of both rows.
+    expect(screen.getByRole('img', { name: /total Rp\s?3\.000\.000, 1 akun\./ })).toBeInTheDocument();
   });
 
   it('financial ratios warn about accounts without a current / non-current group', async () => {

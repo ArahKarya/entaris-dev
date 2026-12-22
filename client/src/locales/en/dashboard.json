@@ -158,7 +158,7 @@
     "netProfit": "Net Profit",
     "selectedPeriodHint": "in the selected period",
     "cashBank": "Cash & Bank",
-    "periodEndBalance": "balance at period end",
+    "periodEndBalance": "balance at period end, today at the latest",
     "receivables": "Trade Receivables",
     "payables": "Trade Payables",
     "inventoryValue": "Inventory Value",

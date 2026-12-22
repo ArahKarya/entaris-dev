@@ -6,12 +6,15 @@
  * as the difference before/after the fixture inside the fixture year, never absolutely:
  * - KPIs read the ledger by system-account role (stubbed onto report fixture leaves): payables are the
  *   AP role only (E2-R23 acceptance: trade payables 200 jt, PPN Keluaran 30 jt, Customer deposit 100 jt
- *   -> 200 jt), balances are taken at the period's last day, nothing is floored at 0;
+ *   -> 200 jt), balances are taken at the period's last day (at most today: businessToday is
+ *   pinned per call, since the fixture year is in the future), nothing is floored at 0;
  * - ratios from the balance sheet groups (acceptance: current assets 600 jt, fixed 1,4 M, current
  *   liabilities 400 jt -> current ratio 1,5), equity with the profit to date; an impossible day is 400;
- * - charts, monthly profit and expense breakdown keep negative months and accounts;
+ * - charts, monthly profit and expense breakdown keep negative months and accounts, also over 24 months;
  * - top Customers by DPP less returns in the period (acceptance: invoice DPP 10 jt + PPN, return 5 jt
- *   -> 5 jt), top Suppliers by invoice total less returns, through the real document services;
+ *   -> 5 jt; an invoice from before per-line PPN returned whole -> 0), top Suppliers by invoice total
+ *   less returns, a price revision on its own date, through the real document services; an impossible
+ *   day is 400;
  * - volume: 5,000 ledger rows give the same figures as the rows themselves.
  * KPI receivables are GL AR (9.A3 is not on this branch). Every test ends with assertReportsAgree;
  * the stock tests also with assertLedgerInvariant (stock from seedStock or the real STT).
@@ -23,8 +26,12 @@ import { Pool } from 'pg';
 import Decimal from 'decimal.js';
 import { callRoute, txPrismaProxy, type Tx } from '../helpers/routeHarness';
 
-const state = vi.hoisted(() => ({ tx: null as Tx | null }));
+const state = vi.hoisted(() => ({ tx: null as Tx | null, today: null as string | null }));
 vi.mock('../../lib/prisma', () => ({ prisma: txPrismaProxy(state) }));
+vi.mock('../../utils/businessDate', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('../../utils/businessDate')>();
+  return { ...actual, businessToday: (...args: Parameters<typeof actual.businessToday>) => state.today ?? actual.businessToday(...args) };
+});
 vi.mock('../../services/notificationService', () => ({ notifyAdmins: vi.fn(), notifyUsers: vi.fn() }));
 
 import dashboardRouter from '../../routes/dashboard';
@@ -32,6 +39,7 @@ import { systemAccounts } from '../../services/systemAccounts';
 import { ratiosOf } from '../../services/reports/dashboardFinance';
 import { submitSalesReturnInTx } from '../../services/salesReturnSubmit';
 import { submitPurchaseReturnInTx } from '../../services/purchaseReturnSubmit';
+import { revisePurchaseInvoiceInTx } from '../../services/purchaseInvoiceRevise';
 import type { ReportGroup } from '../../services/coa/reportAttributes';
 import { assertReportsAgree, createReportWorld, postReportJournal, postVolume, type ReportWorld } from '../helpers/reportFixture';
 import { createSalesFlowWorld, deliver, invoiceDelivery } from '../helpers/salesFlowFixture';
@@ -114,6 +122,16 @@ async function get(path: string, query: Record<string, string>) {
   return r.body;
 }
 
+/** GET /metrics with business "today" pinned to `today` (the fixture year is after the real today). */
+async function metricsOn(today: string, query: Record<string, string>) {
+  state.today = today;
+  try {
+    return await get('/metrics', query);
+  } finally {
+    state.today = null;
+  }
+}
+
 const cents = (n: number) => Math.round(n * 100) / 100;
 
 /** Per-field difference after - before of the numeric fields, rounded to cents. */
@@ -123,6 +141,7 @@ function delta<T extends Record<string, unknown>>(after: T, before: T, keys: rea
 
 const KPI_KEYS = ['cashBalance', 'accountsReceivable', 'accountsPayable', 'vendorDeposit', 'inventoryValue', 'netProfit'] as const;
 const MARCH = { startDate: `${Y}-03-01`, endDate: `${Y}-03-31` };
+const END_OF_YEAR = `${Y}-12-31`;
 
 d('dashboard from the ledger (E2-R23)', () => {
   it('KPIs by role: payables are the AP role only, balances at the period end, nothing floored at 0', async () => {
@@ -133,7 +152,9 @@ d('dashboard from the ledger (E2-R23)', () => {
       const vendorDeposit = await leaf(tx, 'UM-SUPPLIER', 'ASSET', 'CURRENT_ASSET');
       const inventory = await leaf(tx, 'PERSEDIAAN', 'ASSET', 'CURRENT_ASSET');
       stubRoles({ CASH: a.cash.id, AR: a.receivable.id, AP: a.payable.id, VENDOR_DEPOSIT: vendorDeposit });
-      const before = await get('/metrics', MARCH);
+      const before = await metricsOn(END_OF_YEAR, MARCH);
+      const TO_12_MARCH = { startDate: `${Y}-03-01`, endDate: `${Y}-03-12` };
+      const beforeMid = await metricsOn(END_OF_YEAR, TO_12_MARCH);
 
       await postReportJournal(tx, w, { at: `${Y}-03-10`, lines: [
         { accountId: a.cash.id, debit: 330 * JT },
@@ -148,7 +169,7 @@ d('dashboard from the ledger (E2-R23)', () => {
       // The leaf becomes an item's inventory account, so the inventory-vs-GL account set holds it.
       await tx.inventoryItem.create({ data: { code: `DGL-${tag()}`, name: 'IT-DGL item', unit: 'kg', isActive: true, accountId: inventory } });
 
-      const march = await get('/metrics', MARCH);
+      const march = await metricsOn(END_OF_YEAR, MARCH);
       expect(march.asOf).toBe(`${Y}-03-31`);
       expect(delta(march, before, KPI_KEYS)).toEqual({
         cashBalance: 240 * JT, accountsReceivable: 50 * JT, accountsPayable: 200 * JT,
@@ -157,8 +178,18 @@ d('dashboard from the ledger (E2-R23)', () => {
 
       // Paying 250 jt against 200 jt payable leaves -50 jt, shown as such.
       await postReportJournal(tx, w, { at: `${Y}-03-20`, lines: [{ accountId: a.payable.id, debit: 250 * JT }, { accountId: a.cash.id, credit: 250 * JT }] });
-      const overpaid = await get('/metrics', MARCH);
+      const overpaid = await metricsOn(END_OF_YEAR, MARCH);
       expect(delta(overpaid, before, ['accountsPayable', 'cashBalance'])).toEqual({ accountsPayable: -50 * JT, cashBalance: -10 * JT });
+
+      // Today 12 March: March ends later, so the balances are those of today (the rows of 13-20 March
+      // are not balances yet), the same as a period ending today; the profit still covers all March.
+      const midMarch = await metricsOn(`${Y}-03-12`, MARCH);
+      const toToday = await metricsOn(END_OF_YEAR, TO_12_MARCH);
+      expect(midMarch.asOf).toBe(`${Y}-03-12`);
+      const balances = ['cashBalance', 'accountsReceivable', 'accountsPayable', 'vendorDeposit', 'inventoryValue'] as const;
+      expect(delta(midMarch, toToday, balances)).toEqual(Object.fromEntries(balances.map((k) => [k, 0])));
+      expect(delta(midMarch, beforeMid, ['cashBalance', 'accountsPayable', 'inventoryValue'])).toEqual({ cashBalance: 310 * JT, accountsPayable: 200 * JT, inventoryValue: 0 });
+      expect(midMarch.netProfit).toBe(overpaid.netProfit);
     });
   });
 
@@ -227,6 +258,25 @@ d('dashboard from the ledger (E2-R23)', () => {
     });
   });
 
+  it('monthly profit over 24 months: one entry per month, the same figures as each month on its own', async () => {
+    await inRollback((tx) => createReportWorld(tx, Y), async (tx, w: ReportWorld) => {
+      const a = w.accounts;
+      const range = { startDate: `${Y - 1}-01-01`, endDate: END_OF_YEAR };
+      const before = await get('/monthly-profit', range);
+      await postReportJournal(tx, w, { at: `${Y}-01-31`, lines: [{ accountId: a.cash.id, debit: 7 * JT }, { accountId: a.revenue.id, credit: 7 * JT }] });
+      await postReportJournal(tx, w, { at: `${Y}-12-01`, lines: [{ accountId: a.expense.id, debit: 3 * JT }, { accountId: a.cash.id, credit: 3 * JT }] });
+
+      const after = await get('/monthly-profit', range);
+      expect(after).toHaveLength(24);
+      const moved = after.map((m: Record<string, number>, i: number) => delta(m, before[i], ['revenue', 'expense', 'profit']));
+      expect(moved[12]).toEqual({ revenue: 7 * JT, expense: 0, profit: 7 * JT });
+      expect(moved[23]).toEqual({ revenue: 0, expense: 3 * JT, profit: -3 * JT });
+      expect(moved.filter((_: unknown, i: number) => i !== 12 && i !== 23).every((m: Record<string, number>) => m.revenue === 0 && m.expense === 0)).toBe(true);
+      const december = await get('/monthly-profit', { startDate: `${Y}-12-01`, endDate: END_OF_YEAR });
+      expect(december).toEqual([after[23]]);
+    });
+  });
+
   it('top Customers: invoice DPP 10 jt + PPN, return 5 jt -> 5 jt, by the dates of the documents', async () => {
     await inRollback((tx) => createSalesFlowWorld(tx, Y), async (tx, w) => {
       await seedStock(tx, { itemId: w.item.id, warehouseId: w.warehouseA.id, qty: 1_000, avg: 1_000, date: `${Y}-07-01` });
@@ -246,6 +296,32 @@ d('dashboard from the ledger (E2-R23)', () => {
       expect(await rowOf(`${Y}-07-01`, `${Y}-07-31`)).toMatchObject({ total: 5 * JT, documents: 10 * JT, returns: 5 * JT });
       expect(await rowOf(`${Y}-08-01`, `${Y}-08-31`)).toMatchObject({ total: 0.9 * JT, documents: 0.9 * JT, returns: 0 });
       expect(await rowOf(`${Y}-09-01`, `${Y}-09-30`)).toBeUndefined();
+
+      const bad = await callRoute(dashboardRouter, 'get', '/top-customers', { query: { startDate: `${Y}-02-30`, endDate: `${Y}-03-31` } });
+      expect(bad.status).toBe(400);
+      expect(bad.body.code).toBe('REPORT_DAY_INVALID');
+
+      await assertLedgerInvariant(tx, [w.item.id], { warehouses: true });
+    });
+  });
+
+  it('top Customers: an invoice from before per-line PPN returned whole nets to 0, as in the ledger', async () => {
+    await inRollback((tx) => createSalesFlowWorld(tx, Y), async (tx, w) => {
+      await seedStock(tx, { itemId: w.item.id, warehouseId: w.warehouseA.id, qty: 1_000, avg: 1_000, date: `${Y}-10-01` });
+      // The legacy journal: AR 11,1 jt / revenue 11,1 jt (header PPN on the revenue account), posted
+      // as biaya lain, then the header rewritten to the legacy shape (header tax_pct, lines at 0).
+      const doc = await deliver(tx, w, `${Y}-10-10`, [{ qty: 100 }]);
+      const invoice = await invoiceDelivery(tx, w, `${Y}-10-10`, doc, { rate: 100_000, biayaLain: 1.1 * JT });
+      await tx.salesInvoice.update({ where: { id: invoice.id }, data: { taxPct: 11, biayaLain: 0 } });
+      const line = await tx.salesInvoiceItem.findFirstOrThrow({ where: { salesInvoiceId: invoice.id } });
+      const rowOf = async (startDate: string, endDate: string) =>
+        ((await get('/top-customers', { startDate, endDate })) as Array<{ partyId: string }>).find((r) => r.partyId === w.customer.id);
+      expect(await rowOf(`${Y}-10-01`, `${Y}-10-31`)).toMatchObject({ total: 11.1 * JT, documents: 11.1 * JT, returns: 0 });
+
+      await submitSalesReturnInTx(tx, {
+        salesInvoiceId: invoice.id, date: `${Y}-10-20`, items: [{ salesInvoiceItemId: line.id, quantity: 100, restock: true }],
+      }, w.userId);
+      expect(await rowOf(`${Y}-10-01`, `${Y}-10-31`)).toMatchObject({ total: 0, documents: 11.1 * JT, returns: 11.1 * JT });
 
       await assertLedgerInvariant(tx, [w.item.id], { warehouses: true });
     });
@@ -269,6 +345,29 @@ d('dashboard from the ledger (E2-R23)', () => {
     });
   });
 
+  it('top Suppliers: a price revision counts on its own date, not in the invoice\'s period', async () => {
+    await inRollback((tx) => createPurchaseFlowWorld(tx, Y), async (tx, w) => {
+      const stt = await receiveGoods(tx, w, { day: `${Y}-06-10`, lines: [{ qty: 100, lockedUnitCost: 100_000 }] });
+      const pi = await invoiceReceipt(tx, w, { day: `${Y}-06-15`, lines: [{ goodsReceiptItemId: stt.lines[0]!.id, qty: 100, rate: 100_000 }] });
+      const piLine = await tx.purchaseInvoiceItem.findFirstOrThrow({ where: { purchaseInvoiceId: pi.id } });
+      // The revision journal is dated "now": 5 July of the fixture year.
+      vi.useFakeTimers({ toFake: ['Date'] });
+      try {
+        vi.setSystemTime(new Date(`${Y}-07-05T10:00:00.000+07:00`));
+        await revisePurchaseInvoiceInTx(tx, { invoiceId: pi.id, lines: [{ itemId: piLine.id, newRate: 80_000 }], reason: 'Harga final dari Supplier' }, w.userId);
+      } finally {
+        vi.useRealTimers();
+      }
+      const rowOf = async (startDate: string, endDate: string) =>
+        ((await get('/top-vendors', { startDate, endDate })) as Array<{ partyId: string }>).find((r) => r.partyId === w.supplierA.id);
+      expect(await rowOf(`${Y}-06-01`, `${Y}-06-30`)).toMatchObject({ total: 10 * JT, documents: 10 * JT, returns: 0 });
+      expect(await rowOf(`${Y}-07-01`, `${Y}-07-31`)).toMatchObject({ total: -2 * JT, documents: -2 * JT, returns: 0 });
+      expect(await rowOf(`${Y}-06-01`, `${Y}-07-31`)).toMatchObject({ total: 8 * JT, documents: 8 * JT, returns: 0 });
+
+      await assertLedgerInvariant(tx, [w.item.id], { warehouses: true });
+    });
+  });
+
   it('volume: 5,000 ledger rows give the same KPI, chart and ratio figures as the rows', async () => {
     await inRollback((tx) => createReportWorld(tx, Y), async (tx, w: ReportWorld) => {
       const a = w.accounts;
@@ -276,14 +375,14 @@ d('dashboard from the ledger (E2-R23)', () => {
       const range = { startDate: `${Y}-08-01`, endDate: `${Y}-09-30` };
       const ratioDay = { date: `${Y}-09-30` };
       const [metricsBefore, profitBefore, ratiosBefore] = [
-        await get('/metrics', range), await get('/monthly-profit', range), await get('/financial-ratios', ratioDay),
+        await metricsOn(END_OF_YEAR, range), await get('/monthly-profit', range), await get('/financial-ratios', ratioDay),
       ];
 
       const total = (await postVolume(tx, w, { firstDay: `${Y}-08-01`, journals: 50, pairs: 50, debitId: a.expense.id, creditId: a.cash.id })).toNumber();
       const rows = await tx.accountingLedgerEntry.count({ where: { accountId: { in: [a.expense.id, a.cash.id] }, isCancelled: false } });
       expect(rows).toBe(5_000);
 
-      const metrics = await get('/metrics', range);
+      const metrics = await metricsOn(END_OF_YEAR, range);
       expect(delta(metrics, metricsBefore, ['cashBalance', 'netProfit'])).toEqual({ cashBalance: cents(-total), netProfit: cents(-total) });
       const profit = await get('/monthly-profit', range);
       const expense = profit.reduce((s: number, m: { expense: number }, i: number) => s + m.expense - profitBefore[i].expense, 0);

@@ -14,7 +14,7 @@ Toolset **dashboard** adalah ringkasan angka cepat yang sama dengan kartu dan gr
 
 | Kebutuhan | Tool | Catatan |
 |---|---|---|
-| Kas, piutang, hutang, persediaan, laba periode | `rpt_dashboard` | periode default bulan berjalan; saldo per akhir `endDate` |
+| Kas, piutang, hutang, persediaan, laba periode | `rpt_dashboard` | periode default bulan berjalan; saldo per akhir `endDate`, paling lambat hari ini |
 | Pendapatan vs beban per bulan | `rpt_dash_charts` | default 6 bulan terakhir |
 | Laba per bulan | `rpt_dash_monthly_profit` | default 12 bulan terakhir |
 | Rincian beban per akun | `rpt_dash_expense_breakdown` | default bulan berjalan |
@@ -34,10 +34,10 @@ Toolset **dashboard** adalah ringkasan angka cepat yang sama dengan kartu dan gr
 ### Aturan data
 
 - **Parameter periode**: `rpt_dashboard`, `rpt_dash_charts`, `rpt_dash_expense_breakdown`, `rpt_dash_cash_flow`, `rpt_dash_monthly_profit`, `rpt_dash_top_customers`, `rpt_dash_top_vendors` menerima `startDate`/`endDate` (`YYYY-MM-DD`, hari bisnis WIB; `endDate` inklusif sampai akhir hari itu). Nilai tidak valid menghasilkan HTTP 400, sama seperti toolset laporan. Grafik bulanan dan harian dikelompokkan per bulan/hari WIB.
-- **Saldo** `rpt_dashboard` dan `rpt_dash_financial_ratios` dihitung dari buku besar aktif per akhir hari (`endDate` / `date`), jadi bisa dipakai untuk posisi historis. `get_cash_position` masih memakai saldo akun tersimpan saat ini.
+- **Saldo** `rpt_dashboard` dan `rpt_dash_financial_ratios` dihitung dari buku besar aktif per akhir hari (`endDate` / `date`), jadi bisa dipakai untuk posisi historis. Saldo `rpt_dashboard` dibaca paling lambat hari ini (`asOf` di respons): baris bertanggal sesudah hari ini belum menjadi saldo, walau `endDate` (mis. akhir bulan berjalan) lebih jauh; laba periode tetap menghitung seluruh periode. `get_cash_position` masih memakai saldo akun tersimpan saat ini.
 - `rpt_dashboard`: akun dipilih menurut **peran Akun Sistem** (dicocokkan per id, bukan awalan nomor): kas = peran Kas; piutang = peran Piutang Usaha; hutang = peran Hutang Usaha **saja** (PPN Keluaran, uang muka Customer, hutang belum ditagih, dan liabilitas lain tidak termasuk); uang muka Supplier = peran Uang Muka Pembelian; nilai persediaan = akun persediaan item + peran Persediaan (himpunan yang sama dengan cek persediaan vs GL). Tidak ada batas bawah 0: kelebihan bayar membuat hutang negatif, persediaan negatif = anomali stok. Laba = pendapatan (kredit-debit) dikurangi beban (debit-kredit) pada periode, sama dengan `rpt_profit_loss` untuk rentang itu.
 - `rpt_dash_charts`, `rpt_dash_monthly_profit`, `rpt_dash_expense_breakdown`: nilai bersih dari buku besar, tidak dipotong ke 0; bulan rugi dan akun beban bersaldo kredit tampil negatif.
-- `rpt_dash_top_customers`: DPP = jumlah baris Invoice − potongan + biaya lain (tanpa PPN/PPh) dari Invoice bertanggal di periode, dikurangi DPP retur penjualan bertanggal di periode. `rpt_dash_top_vendors`: grand total Invoice pembelian (PPN/PPh pembelian dilebur ke nilai baris) dikurangi nilai hutang retur pembelian atas Invoice, menurut tanggal masing-masing dokumen. Respons memuat `documents`, `returns`, dan `total` = selisihnya.
+- `rpt_dash_top_customers`: DPP = jumlah baris Invoice − potongan + biaya lain (tanpa PPN/PPh) dari Invoice bertanggal di periode, dikurangi DPP retur penjualan bertanggal di periode; Invoice lama dengan PPN di header (sebelum PPN per baris) dihitung sebesar pendapatan yang dibukukannya (termasuk PPN yang masuk pendapatan), sama dengan nilai returnya, sehingga retur penuh = 0. `rpt_dash_top_vendors`: grand total Invoice pembelian (PPN/PPh pembelian dilebur ke nilai baris) pada akhir periode (revisi harga bertanggal sesudahnya tidak ikut), ditambah selisih revisi harga bertanggal di periode atas Invoice periode sebelumnya, dikurangi nilai hutang retur pembelian atas Invoice, menurut tanggal masing-masing dokumen. Respons memuat `documents`, `returns`, dan `total` = selisihnya.
 - `rpt_dash_cash_flow` hanya menghitung Pembayaran berstatus Submitted: Receive = masuk, Pay = keluar. Tidak termasuk jurnal manual atau pengajuan pembayaran yang tidak lewat modul Pembayaran.
 - `rpt_dash_aging_summary` memakai faktur `outstanding > 0` selain Draft/Cancelled; tanpa jatuh tempo atau belum jatuh tempo = bucket "Belum JT". Bucket: 1-30, 31-60, 61-90, >90 hari lewat jatuh tempo. Sedikit berbeda dari `rpt_aging` (laporan) yang hanya mengambil status Submitted/PartiallyPaid/Overdue.
 - `rpt_dash_overdue` dan `rpt_dash_upcoming_due` mengecualikan Draft, Cancelled, Paid. Pemisahan: lewat jatuh tempo vs jatuh tempo dalam 14 hari ke depan.
@@ -537,7 +537,7 @@ Toolset **dashboard** adalah ringkasan angka cepat yang sama dengan kartu dan gr
 
 ### rpt_dash_top_customers
 
-**Ringkasan:** 5 Customer teratas per periode (default bulan berjalan; startDate/endDate opsional) berdasarkan DPP: jumlah baris Invoice − potongan + biaya lain, tanpa PPN dan PPh, dari Invoice bertanggal di periode (bukan Draft/Cancelled), dikurangi DPP retur penjualan bertanggal di periode.
+**Ringkasan:** 5 Customer teratas per periode (default bulan berjalan; startDate/endDate opsional) berdasarkan DPP: jumlah baris Invoice − potongan + biaya lain, tanpa PPN dan PPh, dari Invoice bertanggal di periode (bukan Draft/Cancelled), dikurangi DPP retur penjualan bertanggal di periode. Invoice lama dengan PPN di header (sebelum PPN per baris) dihitung sebesar pendapatan yang dibukukannya (termasuk PPN yang masuk pendapatan), sama dengan nilai returnya.
 
 - **Risk / tier:** `read` / Auto
 - **Roles & izin:** Admin, Accountant, Viewer (modul `reports` / `view`)
@@ -577,7 +577,7 @@ Toolset **dashboard** adalah ringkasan angka cepat yang sama dengan kartu dan gr
 
 ### rpt_dash_top_vendors
 
-**Ringkasan:** 5 Supplier teratas per periode (default bulan berjalan; startDate/endDate opsional) berdasarkan nilai Invoice pembelian bertanggal di periode (grand total; PPN/PPh pembelian sudah dilebur ke nilai baris), dikurangi nilai hutang retur pembelian atas Invoice yang bertanggal di periode.
+**Ringkasan:** 5 Supplier teratas per periode (default bulan berjalan; startDate/endDate opsional) berdasarkan nilai Invoice pembelian bertanggal di periode (grand total pada akhir periode: revisi harga bertanggal sesudahnya tidak ikut; PPN/PPh pembelian sudah dilebur ke nilai baris), ditambah selisih revisi harga bertanggal di periode atas Invoice dari periode sebelumnya (tanggal jurnal revisi), dikurangi nilai hutang retur pembelian atas Invoice yang bertanggal di periode.
 
 - **Risk / tier:** `read` / Auto
 - **Roles & izin:** Admin, Accountant, Viewer (modul `reports` / `view`)
@@ -613,7 +613,7 @@ Toolset **dashboard** adalah ringkasan angka cepat yang sama dengan kartu dan gr
 }
 ```
 
-**Isi hasil:** Array maks. 5 {rank, partyId, partyName, total (Invoice − retur), documents (total Invoice), returns (nilai retur)}.
+**Isi hasil:** Array maks. 5 {rank, partyId, partyName, total (Invoice − retur), documents (total Invoice + revisi di periode), returns (nilai retur)}.
 
 ### rpt_dash_upcoming_due
 
@@ -651,7 +651,7 @@ Toolset **dashboard** adalah ringkasan angka cepat yang sama dengan kartu dan gr
 
 ### rpt_dashboard
 
-**Ringkasan:** Metrik ringkas dashboard dari buku besar aktif (bukan saldo akun tersimpan): saldo kas (akun peran Kas), piutang usaha (peran Piutang), hutang usaha (peran Hutang Usaha saja; PPN, uang muka Customer, dan liabilitas lain tidak termasuk), uang muka Supplier (peran Uang Muka Pembelian), nilai persediaan (akun persediaan item + peran Persediaan, sama dengan cek persediaan vs GL) per akhir hari endDate, dan laba bersih periode (pendapatan − beban, sama dengan Laba Rugi). Default bulan berjalan; startDate/endDate opsional. Tidak ada pembulatan ke 0: saldo negatif tampil negatif.
+**Ringkasan:** Metrik ringkas dashboard dari buku besar aktif (bukan saldo akun tersimpan): saldo kas (akun peran Kas), piutang usaha (peran Piutang), hutang usaha (peran Hutang Usaha saja; PPN, uang muka Customer, dan liabilitas lain tidak termasuk), uang muka Supplier (peran Uang Muka Pembelian), nilai persediaan (akun persediaan item + peran Persediaan, sama dengan cek persediaan vs GL) per akhir hari endDate, paling lambat hari ini (baris bertanggal sesudah hari ini belum menjadi saldo), dan laba bersih periode (pendapatan − beban, sama dengan Laba Rugi). Default bulan berjalan; startDate/endDate opsional. Tidak ada pembulatan ke 0: saldo negatif tampil negatif.
 
 - **Risk / tier:** `read` / Auto
 - **Roles & izin:** Admin, Accountant, Viewer (modul `reports` / `view`)
@@ -683,11 +683,11 @@ Toolset **dashboard** adalah ringkasan angka cepat yang sama dengan kartu dan gr
 {
   "ok": true,
   "kind": "read",
-  "data": "<{asOf (hari saldo = endDate), cashBalance, accountsReceivable, accountsPayable, vendorDepo>"
+  "data": "<{asOf (hari saldo = endDate, paling lambat hari ini), cashBalance, accountsReceivable, acc>"
 }
 ```
 
-**Isi hasil:** {asOf (hari saldo = endDate), cashBalance, accountsReceivable, accountsPayable, vendorDeposit, inventoryValue, netProfit}; semua bisa negatif.
+**Isi hasil:** {asOf (hari saldo = endDate, paling lambat hari ini), cashBalance, accountsReceivable, accountsPayable, vendorDeposit, inventoryValue, netProfit}; semua bisa negatif.
 
 **Tool terkait:** [`rpt_profit_loss`](laporan.md#rpt_profit_loss), [`get_cash_position`](#get_cash_position)
 

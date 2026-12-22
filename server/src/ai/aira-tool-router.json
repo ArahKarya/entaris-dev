@@ -3105,7 +3105,7 @@
       "group": "Laporan",
       "toolset": "dashboard",
       "module": "reports",
-      "desc": "Metrik ringkas dashboard dari buku besar aktif (bukan saldo akun tersimpan): saldo kas (akun peran Kas), piutang usaha (peran Piutang), hutang usaha (peran Hutang Usaha saja; PPN, uang muka Customer, dan liabilitas lain tidak termasuk), uang muka Supplier (peran Uang Muka Pembelian), nilai persediaan (akun persediaan item + peran Persediaan, sama dengan cek persediaan vs GL) per akhir hari endDate, dan laba bersih periode (pendapatan − beban, sama dengan Laba Rugi). Default bulan berjalan; startDate/endDate opsional. Tidak ada pembulatan ke 0: saldo negatif tampil negatif.",
+      "desc": "Metrik ringkas dashboard dari buku besar aktif (bukan saldo akun tersimpan): saldo kas (akun peran Kas), piutang usaha (peran Piutang), hutang usaha (peran Hutang Usaha saja; PPN, uang muka Customer, dan liabilitas lain tidak termasuk), uang muka Supplier (peran Uang Muka Pembelian), nilai persediaan (akun persediaan item + peran Persediaan, sama dengan cek persediaan vs GL) per akhir hari endDate, paling lambat hari ini (baris bertanggal sesudah hari ini belum menjadi saldo), dan laba bersih periode (pendapatan − beban, sama dengan Laba Rugi). Default bulan berjalan; startDate/endDate opsional. Tidak ada pembulatan ke 0: saldo negatif tampil negatif.",
       "risk": "read",
       "roles": [
         "Admin",
@@ -3135,7 +3135,7 @@
       "output": {
         "metrics": "object"
       },
-      "outputSummary": "{asOf (hari saldo = endDate), cashBalance, accountsReceivable, accountsPayable, vendorDeposit, inventoryValue, netProfit}; semua bisa negatif.",
+      "outputSummary": "{asOf (hari saldo = endDate, paling lambat hari ini), cashBalance, accountsReceivable, accountsPayable, vendorDeposit, inventoryValue, netProfit}; semua bisa negatif.",
       "handler": "GET /api/dashboard/metrics",
       "permAction": "view",
       "enabled": true,
@@ -3303,7 +3303,7 @@
       "group": "Laporan",
       "toolset": "dashboard",
       "module": "reports",
-      "desc": "5 Customer teratas per periode (default bulan berjalan; startDate/endDate opsional) berdasarkan DPP: jumlah baris Invoice − potongan + biaya lain, tanpa PPN dan PPh, dari Invoice bertanggal di periode (bukan Draft/Cancelled), dikurangi DPP retur penjualan bertanggal di periode.",
+      "desc": "5 Customer teratas per periode (default bulan berjalan; startDate/endDate opsional) berdasarkan DPP: jumlah baris Invoice − potongan + biaya lain, tanpa PPN dan PPh, dari Invoice bertanggal di periode (bukan Draft/Cancelled), dikurangi DPP retur penjualan bertanggal di periode. Invoice lama dengan PPN di header (sebelum PPN per baris) dihitung sebesar pendapatan yang dibukukannya (termasuk PPN yang masuk pendapatan), sama dengan nilai returnya.",
       "risk": "read",
       "roles": [
         "Admin",
@@ -3345,7 +3345,7 @@
       "group": "Laporan",
       "toolset": "dashboard",
       "module": "reports",
-      "desc": "5 Supplier teratas per periode (default bulan berjalan; startDate/endDate opsional) berdasarkan nilai Invoice pembelian bertanggal di periode (grand total; PPN/PPh pembelian sudah dilebur ke nilai baris), dikurangi nilai hutang retur pembelian atas Invoice yang bertanggal di periode.",
+      "desc": "5 Supplier teratas per periode (default bulan berjalan; startDate/endDate opsional) berdasarkan nilai Invoice pembelian bertanggal di periode (grand total pada akhir periode: revisi harga bertanggal sesudahnya tidak ikut; PPN/PPh pembelian sudah dilebur ke nilai baris), ditambah selisih revisi harga bertanggal di periode atas Invoice dari periode sebelumnya (tanggal jurnal revisi), dikurangi nilai hutang retur pembelian atas Invoice yang bertanggal di periode.",
       "risk": "read",
       "roles": [
         "Admin",
@@ -3375,7 +3375,7 @@
       "output": {
         "items": "array"
       },
-      "outputSummary": "Array maks. 5 {rank, partyId, partyName, total (Invoice − retur), documents (total Invoice), returns (nilai retur)}.",
+      "outputSummary": "Array maks. 5 {rank, partyId, partyName, total (Invoice − retur), documents (total Invoice + revisi di periode), returns (nilai retur)}.",
       "handler": "GET /api/dashboard/top-vendors",
       "permAction": "view",
       "enabled": true,
