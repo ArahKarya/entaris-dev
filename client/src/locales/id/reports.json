@@ -367,7 +367,9 @@
       "item": "Item",
       "qty": "Qty",
       "remainingAr": "Sisa Piutang",
-      "remainingAp": "Sisa Hutang"
+      "remainingAp": "Sisa Hutang",
+      "unaged": "Penyesuaian & Selisih GL",
+      "dpp": "DPP"
     },
     "finance": {
       "title": "Keuangan",
@@ -376,11 +378,13 @@
       "out": "Pengeluaran",
       "net": "Arus Kas Bersih",
       "manualJournals": "Jurnal Manual",
-      "cashBank": "Saldo Kas & Bank",
+      "cashBank": "Saldo Kas & Bank (akhir hari)",
       "inCount": "Penerimaan ({{count}})",
       "outCount": "Pengeluaran ({{count}})",
       "inCaption": "Penerimaan kas hari ini",
-      "outCaption": "Pengeluaran kas hari ini"
+      "outCaption": "Pengeluaran kas hari ini",
+      "otherIn": "Penerimaan di luar Pembayaran",
+      "otherOut": "Pengeluaran di luar Pembayaran"
     },
     "receivables": {
       "title": "Piutang Usaha",
@@ -404,20 +408,23 @@
       "applied": "Sudah Dialokasi",
       "refunded": "Sudah Direfund",
       "remaining": "Sisa Belum Dialokasi",
-      "caption": "Deposit supplier",
+      "caption": "Saldo deposit per supplier pada akhir hari",
       "empty": "Tidak ada deposit supplier",
       "cols": {
-        "paymentNo": "No. Pembayaran",
-        "amount": "Jumlah Deposit",
-        "applied": "Dialokasi",
-        "refunded": "Refund",
         "remaining": "Sisa"
       }
+    },
+    "customerDeposits": {
+      "title": "Uang Muka Customer",
+      "summary": "Ringkasan uang muka customer",
+      "caption": "Saldo uang muka per customer pada akhir hari",
+      "empty": "Tidak ada uang muka customer"
     },
     "sales": {
       "title": "Penjualan",
       "summary": "Ringkasan penjualan",
-      "revenue": "Total Omzet",
+      "returns": "Retur (DPP)",
+      "revenue": "Pendapatan (DPP)",
       "newAr": "Piutang Baru",
       "caption": "Invoice penjualan hari ini",
       "empty": "Tidak ada penjualan hari ini"

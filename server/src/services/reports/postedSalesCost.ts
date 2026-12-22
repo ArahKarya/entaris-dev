@@ -139,6 +139,12 @@ function dppRatios(invoiceLines: PostedLineRow[]): Map<string, Decimal> {
   return ratios;
 }
 
+/** A return row's DPP neto: its net_amount, scaled to DPP for a line of a header-PPN invoice. */
+function returnDpp(row: { invoice_line_id?: string | null; revenue: Prisma.Decimal | string }, ratios: Map<string, Decimal>): Decimal {
+  const ratio = row.invoice_line_id ? ratios.get(row.invoice_line_id) : undefined;
+  return ratio ? dec(row.revenue).times(ratio).toDecimalPlaces(2) : dec(row.revenue);
+}
+
 /**
  * Per item: revenue (DPP neto of each invoice's lines, split over all its lines, service lines
  * included), cost (note movements per line, legacy movements per item), returns. `returnInvoices`:
@@ -176,8 +182,7 @@ export function aggregatePostedCost(
   for (const row of legacy) update(row.item_id, (it) => ({ ...it, salesCogs: it.salesCogs.plus(dec(row.cost)) }));
   const ratios = dppRatios(returnInvoices);
   for (const row of returns) {
-    const ratio = row.invoice_line_id ? ratios.get(row.invoice_line_id) : undefined;
-    const revenue = ratio ? dec(row.revenue).times(ratio).toDecimalPlaces(2) : dec(row.revenue);
+    const revenue = returnDpp(row, ratios);
     update(row.item_id, (it) => ({
       ...it,
       returnedQty: it.returnedQty.plus(dec(row.quantity)),
@@ -245,7 +250,7 @@ function returnRows(db: Db, r: CostRange): Promise<ItemMovementRow[]> {
 }
 
 /** Every line of the invoices the given lines belong to (the header-PPN invoices returns came from). */
-async function invoiceLinesOf(db: Db, lineIds: string[]): Promise<PostedLineRow[]> {
+async function invoiceLinesOf(db: Pick<Db, '$queryRaw'>, lineIds: string[]): Promise<PostedLineRow[]> {
   if (lineIds.length === 0) return [];
   return db.$queryRaw<PostedLineRow[]>`
     SELECT ${INVOICE_LINE_COLUMNS}, NULL AS note_cost, false AS legacy_posted
@@ -271,6 +276,23 @@ async function formerCogsAccounts(db: Db, r: CostRange, current: string[]): Prom
        AND a."rootType" = 'EXPENSE' AND a.id <> ALL(${current}::text[])
        AND NOT EXISTS (SELECT 1 FROM inventory_items i WHERE i.account_id = a.id)`;
   return rows.map((row) => row.id);
+}
+
+/**
+ * DPP neto of every active sales return dated in the period, service lines included: the one
+ * return-revenue rule of this report (net_amount, without the header PPN share of an invoice from
+ * before per-line PPN), for the daily report's revenue (PR-9.D2, owner default #6).
+ */
+export async function returnDppInRange(db: Pick<Db, '$queryRaw'>, r: CostRange): Promise<Decimal> {
+  const rows = await db.$queryRaw<Array<{ invoice_line_id: string | null; revenue: Prisma.Decimal }>>`
+    SELECT CASE WHEN s.tax_pct <> 0 THEN ri.sales_invoice_item_id END AS invoice_line_id, SUM(ri.net_amount) AS revenue
+      FROM sales_return_items ri
+      JOIN sales_returns sr ON sr.id = ri.sales_return_id
+      JOIN sales_invoices s ON s.id = sr.sales_invoice_id
+     WHERE sr.status <> 'Cancelled' AND sr.date >= ${r.gte} AND sr.date < ${r.lt}
+     GROUP BY 1`;
+  const ratios = dppRatios(await invoiceLinesOf(db, rows.flatMap((row) => (row.invoice_line_id ? [row.invoice_line_id] : []))));
+  return rows.reduce((s, row) => s.plus(returnDpp(row, ratios)), ZERO);
 }
 
 /**

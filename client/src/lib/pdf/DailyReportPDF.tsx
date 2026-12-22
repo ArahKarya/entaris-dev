@@ -5,6 +5,7 @@ import { C, FOOTER_SPACE } from './theme';
 import { pdfDateWeekday, pdfNum, pdfRp, pdfDate, pdfT, type PdfT } from './pdfFormat';
 import { PdfFooter, PdfHeader } from './kit';
 import { runKgText, runLinesText } from './dailyProductionCells';
+import { salesSummaryCells, signedRp } from './dailySalesCells';
 
 const S = StyleSheet.create({
   page: { fontFamily: 'Helvetica', fontSize: 7.5, color: C.dark, paddingTop: 30, paddingBottom: FOOTER_SPACE, paddingHorizontal: 30, backgroundColor: C.white },
@@ -40,6 +41,8 @@ const S = StyleSheet.create({
 });
 
 const idr = (n: number): string => pdfRp(Math.abs(n));
+/** Signed amount, negative in parentheses; a dash for zero. */
+const signedIdr = (n: number): string => (n === 0 ? '—' : n < 0 ? `(${pdfRp(-n)})` : pdfRp(n));
 const fmtDate = (d: string): string => pdfDateWeekday(d);
 const num = (n: number): string => pdfNum(n, 3);
 
@@ -89,8 +92,55 @@ function AgingHead({ t, partyLabel }: { t: PdfT; partyLabel: string }) {
       <Text style={[S.th, { width: 95, textAlign: 'right' }]}>{t('daily.aging.d31_60')}</Text>
       <Text style={[S.th, { width: 95, textAlign: 'right' }]}>{t('daily.aging.d61_90')}</Text>
       <Text style={[S.th, { width: 95, textAlign: 'right' }]}>{t('daily.aging.d90plus')}</Text>
+      <Text style={[S.th, { width: 95, textAlign: 'right' }]}>{t('daily.aging.unaged')}</Text>
       <Text style={[S.th, { width: 110, textAlign: 'right' }]}>{t('common.total')}</Text>
     </View>
+  );
+}
+
+interface PdfDepositRow { partyId: string | null; supplierName?: string; customerName?: string; remaining: number }
+interface PdfDepositBlock {
+  summary: { totalDeposits: number; totalApplied: number; totalRefunded?: number; totalRemaining: number };
+  deposits: PdfDepositRow[];
+}
+
+interface DepositsBlockProps {
+  title: string;
+  empty: string;
+  partyLabel: string;
+  block: PdfDepositBlock;
+  nameOf: (row: PdfDepositRow) => string | undefined;
+}
+
+/** Supplier or Customer deposits: each party's balance at the end of the report day (ledger). */
+function DepositsBlock({ title, empty, partyLabel, block, nameOf }: DepositsBlockProps) {
+  const t = pdfT();
+  return (
+    <>
+      <SectionTitle title={title} />
+      <SummaryRow items={[
+        { label: t('daily.deposits.total'), value: idr(block.summary.totalDeposits) },
+        { label: t('daily.deposits.applied'), value: idr(block.summary.totalApplied) },
+        { label: t('daily.deposits.totalRefunded'), value: idr(block.summary.totalRefunded ?? 0) },
+        { label: t('daily.deposits.remaining'), value: signedIdr(block.summary.totalRemaining) },
+      ]} />
+      {block.deposits.length > 0 ? (
+        <>
+          <View style={S.thRow} wrap={false}>
+            <Text style={[S.th, { flex: 1 }]}>{partyLabel}</Text>
+            <Text style={[S.th, { width: 110, textAlign: 'right' }]}>{t('common.remaining')}</Text>
+          </View>
+          {block.deposits.map((d, i) => (
+            <View key={i} style={[S.row, i % 2 === 1 ? S.rowAlt : {}]} wrap={false}>
+              <Text style={[S.cell, { flex: 1 }]}>{nameOf(d)}</Text>
+              <Text style={[S.cellRightBold, { width: 110 }]}>{signedIdr(d.remaining)}</Text>
+            </View>
+          ))}
+        </>
+      ) : (
+        <View style={S.empty}><Text style={S.emptyText}>{empty}</Text></View>
+      )}
+    </>
   );
 }
 
@@ -103,12 +153,7 @@ export const DailyReportPDF: React.FC<DailyReportPDFProps> = ({ company, date, d
 
         {/* Sales */}
         <SectionTitle title={t('daily.sales.title')} />
-        <SummaryRow items={[
-          { label: t('daily.sales.invoiceCount'), value: String(data.sales.summary.count) },
-          { label: t('daily.sales.totalQty'), value: `${num(data.sales.summary.totalQty)} kg` },
-          { label: t('daily.sales.revenue'), value: idr(data.sales.summary.totalRevenue) },
-          { label: t('daily.sales.newReceivables'), value: idr(data.sales.summary.totalNewReceivables) },
-        ]} />
+        <SummaryRow items={salesSummaryCells(data.sales.summary, t)} />
         {data.sales.invoices.length > 0 ? (
           <>
             <View style={S.thRow} wrap={false}>
@@ -116,6 +161,7 @@ export const DailyReportPDF: React.FC<DailyReportPDFProps> = ({ company, date, d
               <Text style={[S.th, { width: 120 }]}>{t('common.customer')}</Text>
               <Text style={[S.th, { flex: 1 }]}>{t('common.item')}</Text>
               <Text style={[S.th, { width: 65, textAlign: 'right' }]}>{t('common.qty')}</Text>
+              <Text style={[S.th, { width: 100, textAlign: 'right' }]}>{t('daily.sales.dpp')}</Text>
               <Text style={[S.th, { width: 100, textAlign: 'right' }]}>{t('common.total')}</Text>
               <Text style={[S.th, { width: 100, textAlign: 'right' }]}>{t('daily.sales.outstanding')}</Text>
             </View>
@@ -125,8 +171,9 @@ export const DailyReportPDF: React.FC<DailyReportPDFProps> = ({ company, date, d
                 <Text style={[S.cell, { width: 120 }]}>{inv.customerName}</Text>
                 <Text style={[S.cell, { flex: 1 }]}>{inv.items.map((it: any) => it.itemName).join(', ')}</Text>
                 <Text style={[S.cellRight, { width: 65 }]}>{num(inv.totalQty)}</Text>
+                <Text style={[S.cellRight, { width: 100 }]}>{inv.dpp != null ? signedRp(inv.dpp) : '—'}</Text>
                 <Text style={[S.cellRight, { width: 100 }]}>{idr(inv.grandTotal)}</Text>
-                <Text style={[S.cellRight, { width: 100 }]}>{idr(inv.outstanding)}</Text>
+                <Text style={[S.cellRight, { width: 100 }]}>{signedRp(inv.outstanding)}</Text>
               </View>
             ))}
           </>
@@ -262,12 +309,14 @@ export const DailyReportPDF: React.FC<DailyReportPDFProps> = ({ company, date, d
           { label: t('daily.finance.cashOut'), value: idr(data.finance.summary.totalOut) },
           { label: t('daily.finance.netCashFlow'), value: idr(data.finance.summary.netCashFlow) },
           { label: t('daily.finance.manualJournals'), value: String(data.finance.manualJournals) },
+          { label: t('daily.finance.otherIn'), value: signedIdr(data.finance.summary.otherIn ?? 0) },
+          { label: t('daily.finance.otherOut'), value: signedIdr(data.finance.summary.otherOut ?? 0) },
         ]} />
         <View style={S.summaryBox} wrap={false}>
           {data.finance.cashBankBalances.map((cb: any, i: number) => (
             <View key={i} style={S.summaryItem}>
               <Text style={S.summaryLabel}>{cb.accountNumber} {cb.accountName}</Text>
-              <Text style={S.summaryValue}>{idr(cb.balance)}</Text>
+              <Text style={S.summaryValue}>{signedIdr(cb.balance)}</Text>
             </View>
           ))}
         </View>
@@ -312,7 +361,8 @@ export const DailyReportPDF: React.FC<DailyReportPDFProps> = ({ company, date, d
                 <Text style={[S.cellRight, { width: 95 }]}>{c.d31_60 > 0 ? idr(c.d31_60) : '—'}</Text>
                 <Text style={[S.cellRight, { width: 95 }]}>{c.d61_90 > 0 ? idr(c.d61_90) : '—'}</Text>
                 <Text style={[S.cellRight, { width: 95, color: c.d91_plus > 0 ? C.red : C.faint }]}>{c.d91_plus > 0 ? idr(c.d91_plus) : '—'}</Text>
-                <Text style={[S.cellRightBold, { width: 110 }]}>{idr(c.total)}</Text>
+                <Text style={[S.cellRight, { width: 95 }]}>{signedIdr(c.unaged ?? 0)}</Text>
+                <Text style={[S.cellRightBold, { width: 110 }]}>{signedIdr(c.total)}</Text>
               </View>
             ))}
           </>
@@ -338,7 +388,8 @@ export const DailyReportPDF: React.FC<DailyReportPDFProps> = ({ company, date, d
                 <Text style={[S.cellRight, { width: 95 }]}>{s.d31_60 > 0 ? idr(s.d31_60) : '—'}</Text>
                 <Text style={[S.cellRight, { width: 95 }]}>{s.d61_90 > 0 ? idr(s.d61_90) : '—'}</Text>
                 <Text style={[S.cellRight, { width: 95, color: s.d91_plus > 0 ? C.red : C.faint }]}>{s.d91_plus > 0 ? idr(s.d91_plus) : '—'}</Text>
-                <Text style={[S.cellRightBold, { width: 110 }]}>{idr(s.total)}</Text>
+                <Text style={[S.cellRight, { width: 95 }]}>{signedIdr(s.unaged ?? 0)}</Text>
+                <Text style={[S.cellRightBold, { width: 110 }]}>{signedIdr(s.total)}</Text>
               </View>
             ))}
           </>
@@ -346,37 +397,9 @@ export const DailyReportPDF: React.FC<DailyReportPDFProps> = ({ company, date, d
           <View style={S.empty}><Text style={S.emptyText}>{t('daily.payables.empty')}</Text></View>
         )}
 
-        {/* Supplier deposits */}
-        <SectionTitle title={t('daily.deposits.title')} />
-        <SummaryRow items={[
-          { label: t('daily.deposits.total'), value: idr(data.vendorDeposits.summary.totalDeposits) },
-          { label: t('daily.deposits.applied'), value: idr(data.vendorDeposits.summary.totalApplied) },
-          { label: t('daily.deposits.totalRefunded'), value: idr(data.vendorDeposits.summary.totalRefunded ?? 0) },
-          { label: t('daily.deposits.remaining'), value: idr(data.vendorDeposits.summary.totalRemaining) },
-        ]} />
-        {data.vendorDeposits.deposits.length > 0 ? (
-          <>
-            <View style={S.thRow} wrap={false}>
-              <Text style={[S.th, { width: 110 }]}>{t('daily.finance.paymentNo')}</Text>
-              <Text style={[S.th, { flex: 1 }]}>{t('common.supplier')}</Text>
-              <Text style={[S.th, { width: 110, textAlign: 'right' }]}>{t('daily.deposits.amount')}</Text>
-              <Text style={[S.th, { width: 90, textAlign: 'right' }]}>{t('daily.deposits.allocated')}</Text>
-              <Text style={[S.th, { width: 90, textAlign: 'right' }]}>{t('daily.deposits.refunded')}</Text>
-              <Text style={[S.th, { width: 110, textAlign: 'right' }]}>{t('common.remaining')}</Text>
-            </View>
-            {data.vendorDeposits.deposits.map((d: any, i: number) => (
-              <View key={i} style={[S.row, i % 2 === 1 ? S.rowAlt : {}]} wrap={false}>
-                <Text style={[S.cell, { width: 110 }]}>{d.paymentNumber}</Text>
-                <Text style={[S.cell, { flex: 1 }]}>{d.supplierName}</Text>
-                <Text style={[S.cellRight, { width: 110 }]}>{idr(d.amount)}</Text>
-                <Text style={[S.cellRight, { width: 90 }]}>{idr(d.totalApplied)}</Text>
-                <Text style={[S.cellRight, { width: 90 }]}>{idr(d.totalRefunded ?? 0)}</Text>
-                <Text style={[S.cellRightBold, { width: 110 }]}>{idr(d.remaining)}</Text>
-              </View>
-            ))}
-          </>
-        ) : (
-          <View style={S.empty}><Text style={S.emptyText}>{t('daily.deposits.empty')}</Text></View>
+        <DepositsBlock title={t('daily.deposits.title')} empty={t('daily.deposits.empty')} partyLabel={t('common.supplier')} block={data.vendorDeposits} nameOf={(d) => d.supplierName} />
+        {data.customerDeposits && (
+          <DepositsBlock title={t('daily.customerDeposits.title')} empty={t('daily.customerDeposits.empty')} partyLabel={t('common.customer')} block={data.customerDeposits} nameOf={(d) => d.customerName} />
         )}
 
         <Footer company={company} />

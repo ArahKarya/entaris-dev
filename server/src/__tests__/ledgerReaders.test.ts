@@ -28,9 +28,7 @@ const ACC_NAME = /acc/i;
 
 type Counts = Record<string, number>;
 
-const ALLOWLIST: Record<string, Counts> = {
-  'routes/reports/operational.ts': { 'stored balance': 1 },
-};
+const ALLOWLIST: Record<string, Counts> = {};
 
 function reportFiles(): string[] {
   const inDir = (dir: string): string[] => readdirSync(join(SRC, dir), { withFileTypes: true })

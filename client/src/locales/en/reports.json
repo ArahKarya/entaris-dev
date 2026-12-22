@@ -367,7 +367,9 @@
       "item": "Item",
       "qty": "Qty",
       "remainingAr": "Remaining Receivable",
-      "remainingAp": "Remaining Payable"
+      "remainingAp": "Remaining Payable",
+      "unaged": "Adjustments & GL Difference",
+      "dpp": "DPP"
     },
     "finance": {
       "title": "Finance",
@@ -376,11 +378,13 @@
       "out": "Cash Out",
       "net": "Net Cash Flow",
       "manualJournals": "Manual Journals",
-      "cashBank": "Cash & Bank Balances",
+      "cashBank": "Cash & Bank Balances (end of day)",
       "inCount": "Cash In ({{count}})",
       "outCount": "Cash Out ({{count}})",
       "inCaption": "Cash received today",
-      "outCaption": "Cash paid out today"
+      "outCaption": "Cash paid out today",
+      "otherIn": "Receipts outside Payments",
+      "otherOut": "Disbursements outside Payments"
     },
     "receivables": {
       "title": "Trade Receivables",
@@ -404,20 +408,23 @@
       "applied": "Applied",
       "refunded": "Refunded",
       "remaining": "Unapplied Balance",
-      "caption": "Supplier deposits",
+      "caption": "Deposit balance per supplier at end of day",
       "empty": "No supplier deposits",
       "cols": {
-        "paymentNo": "Payment No.",
-        "amount": "Deposit Amount",
-        "applied": "Applied",
-        "refunded": "Refunded",
         "remaining": "Remaining"
       }
+    },
+    "customerDeposits": {
+      "title": "Customer Deposits",
+      "summary": "Customer deposit summary",
+      "caption": "Deposit balance per customer at end of day",
+      "empty": "No customer deposits"
     },
     "sales": {
       "title": "Sales",
       "summary": "Sales summary",
-      "revenue": "Total Revenue",
+      "returns": "Returns (DPP)",
+      "revenue": "Revenue (DPP)",
       "newAr": "New Receivables",
       "caption": "Today's sales invoices",
       "empty": "No sales today"

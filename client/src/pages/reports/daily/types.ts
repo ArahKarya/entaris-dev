@@ -7,6 +7,8 @@ export interface TradeInvoice {
   supplierName?: string;
   items: LineItem[];
   totalQty: number;
+  /** Sales invoices: lines − header discount + other charges, without PPN / PPh. */
+  dpp?: number;
   grandTotal: number;
   outstanding: number;
 }
@@ -36,9 +38,12 @@ export interface StockWarehouse {
 }
 
 export interface PaymentLine { paymentNumber: string; partyName: string; amount: number }
-export interface CashBankBalance { accountNumber: string; accountName: string; balance: number }
+/** Balance at the end of the report day, from the ledger. */
+export interface CashBankBalance { accountId: string; accountNumber: string; accountName: string; balance: number }
 
+/** One party as of the report day; total = the party's GL balance, unaged = adjustments + difference against the GL. */
 export interface AgingRow {
+  partyId: string | null;
   customerName?: string;
   supplierName?: string;
   current: number;
@@ -46,21 +51,29 @@ export interface AgingRow {
   d31_60: number;
   d61_90: number;
   d91_plus: number;
+  unaged: number;
   total: number;
 }
 
+/** A party's deposit balance at the end of the report day, from the ledger. */
 export interface DepositRow {
-  paymentNumber: string;
-  supplierName: string;
-  amount: number;
-  totalApplied: number;
-  totalRefunded: number;
+  partyId: string | null;
+  supplierName?: string;
+  customerName?: string;
   remaining: number;
 }
 
+export interface DepositBlock {
+  summary: { totalDeposits: number; totalApplied: number; totalRefunded: number; totalRemaining: number };
+  deposits: DepositRow[];
+}
+
+export interface AgingSummary { totalOutstanding: number; totalOverdue: number; unaged: number }
+
 export interface DailyData {
   sales: {
-    summary: { count: number; totalQty: number; totalRevenue: number; totalNewReceivables: number };
+    /** totalRevenue: DPP of the day's invoices less the DPP of the day's returns (returnRevenue). */
+    summary: { count: number; totalQty: number; totalRevenue: number; returnRevenue: number; totalNewReceivables: number };
     invoices: TradeInvoice[];
   };
   purchases: {
@@ -79,22 +92,21 @@ export interface DailyData {
     warehouses: StockWarehouse[];
   };
   finance: {
-    summary: { totalIn: number; totalOut: number; netCashFlow: number };
+    /** Ledger cash movement of the day without opening journals; other* = what no listed payment carries. */
+    summary: { totalIn: number; totalOut: number; netCashFlow: number; otherIn: number; otherOut: number; totalCash: number };
     manualJournals: number;
     cashBankBalances: CashBankBalance[];
     paymentsIn: PaymentLine[];
     paymentsOut: PaymentLine[];
   };
   receivables: {
-    summary: { totalOutstanding: number; totalOverdue: number; totalCustomers: number };
+    summary: AgingSummary & { totalCustomers: number };
     byCustomer: AgingRow[];
   };
   payables: {
-    summary: { totalOutstanding: number; totalOverdue: number; totalSuppliers: number };
+    summary: AgingSummary & { totalSuppliers: number };
     bySupplier: AgingRow[];
   };
-  vendorDeposits: {
-    summary: { totalDeposits: number; totalApplied: number; totalRefunded: number; totalRemaining: number };
-    deposits: DepositRow[];
-  };
+  vendorDeposits: DepositBlock;
+  customerDeposits: DepositBlock;
 }

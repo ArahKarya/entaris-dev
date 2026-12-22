@@ -11,12 +11,17 @@ const rp = (n: number) => formatRupiah(n);
 
 type T = TFunction<'reports'>;
 
+/** Sales rows also show their DPP, so the rows less the day's returns add up to the revenue. */
 function invoiceColumns(t: T, party: 'customer' | 'supplier'): DataColumn<TradeInvoice>[] {
+  const dpp: DataColumn<TradeInvoice>[] = party === 'customer'
+    ? [{ key: 'dpp', header: t('dailyReport.cols.dpp'), numeric: true, className: 'whitespace-nowrap', render: (i) => (i.dpp != null ? rp(i.dpp) : '—') }]
+    : [];
   return [
     { key: 'no', header: t('dailyReport.cols.invoiceNo'), rowHeader: true, className: 'whitespace-nowrap font-mono text-xs', render: (i) => i.invoiceNumber },
     { key: 'party', header: party === 'customer' ? t('dailyReport.cols.customer') : t('dailyReport.cols.supplier'), render: (i) => (party === 'customer' ? i.customerName : i.supplierName) },
     { key: 'items', header: t('dailyReport.cols.item'), className: 'text-muted-foreground', hideBelowSm: true, render: (i) => i.items.map((x) => x.itemName).join(', ') },
     { key: 'qty', header: t('dailyReport.cols.qty'), numeric: true, render: (i) => qty(i.totalQty) },
+    ...dpp,
     { key: 'total', header: t('reportsShared.total'), numeric: true, className: 'whitespace-nowrap', render: (i) => rp(i.grandTotal) },
     { key: 'out', header: party === 'customer' ? t('dailyReport.cols.remainingAr') : t('dailyReport.cols.remainingAp'), numeric: true, className: 'whitespace-nowrap', render: (i) => rp(i.outstanding) },
   ];
@@ -33,6 +38,7 @@ export function SalesSection({ data }: { data: DailyData['sales'] }) {
         items={[
           { label: t('dailyReport.invoiceCount'), value: s.count },
           { label: t('dailyReport.totalQty'), value: `${qty(s.totalQty)} kg` },
+          { label: t('dailyReport.sales.returns'), value: rp(s.returnRevenue ?? 0) },
           { label: t('dailyReport.sales.revenue'), value: rp(s.totalRevenue) },
           { label: t('dailyReport.sales.newAr'), value: rp(s.totalNewReceivables) },
         ]}

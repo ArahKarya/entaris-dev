@@ -437,10 +437,12 @@
       "title": "SALES",
       "invoiceCount": "Invoices",
       "totalQty": "Total Qty",
-      "revenue": "Total Revenue",
+      "returns": "Returns (DPP)",
+      "revenue": "Revenue (DPP)",
       "newReceivables": "New Receivables",
       "outstanding": "Outstanding Receivable",
-      "empty": "No sales today"
+      "empty": "No sales today",
+      "dpp": "DPP"
     },
     "purchases": {
       "title": "PURCHASES",
@@ -486,7 +488,9 @@
       "account": "Account",
       "type": "Type",
       "in": "In",
-      "out": "Out"
+      "out": "Out",
+      "otherIn": "Receipts outside Payments",
+      "otherOut": "Disbursements outside Payments"
     },
     "receivables": {
       "title": "ACCOUNTS RECEIVABLE",
@@ -504,18 +508,20 @@
       "d1_30": "1-30 days",
       "d31_60": "31-60 days",
       "d61_90": "61-90 days",
-      "d90plus": ">90 days"
+      "d90plus": ">90 days",
+      "unaged": "Adjustments & GL Difference"
     },
     "deposits": {
       "title": "SUPPLIER DEPOSITS",
       "total": "Total Deposits",
       "applied": "Applied",
       "remaining": "Unapplied Balance",
-      "amount": "Deposit Amount",
-      "allocated": "Applied",
-      "refunded": "Refunded",
       "totalRefunded": "Refunded",
-      "empty": "No active supplier deposits"
+      "empty": "No supplier deposits"
+    },
+    "customerDeposits": {
+      "title": "CUSTOMER DEPOSITS",
+      "empty": "No customer deposits"
     }
   },
   "inspection": {

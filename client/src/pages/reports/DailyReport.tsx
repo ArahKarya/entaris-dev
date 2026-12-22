@@ -72,7 +72,8 @@ const DailyReport = () => {
             <FinanceSection data={data.finance} />
             <ReceivablesSection data={data.receivables} />
             <PayablesSection data={data.payables} />
-            <DepositsSection data={data.vendorDeposits} />
+            <DepositsSection data={data.vendorDeposits} side="supplier" />
+            <DepositsSection data={data.customerDeposits} side="customer" />
           </div>
         )}
       </ReportState>

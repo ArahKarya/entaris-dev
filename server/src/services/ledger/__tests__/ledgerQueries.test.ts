@@ -78,6 +78,16 @@ describe('scopeSql', () => {
     expect(flat(scopeSql({ inDocumentsTouching: [[]] }))).toBe('ale.is_cancelled = false AND false');
     expect(flat(scopeSql({ inDocumentsTouching: [] }))).toBe('ale.is_cancelled = false');
   });
+
+  it('leaves out documents whose every active row is on the given accounts (a cash-to-cash transfer)', () => {
+    const sql = scopeSql({ accountIds: ['c1', 'c2'], excludeDocumentsOnlyOn: ['c1', 'c2'] });
+    const text = flat(sql);
+    expect(text).toContain('EXISTS ( SELECT 1 FROM accounting_ledger_entries doc');
+    expect(text).toContain('doc.reference_type = ale.reference_type AND doc.reference_id = ale.reference_id');
+    expect(text).toContain('doc.is_cancelled = false AND doc.account_id NOT IN (?,?))');
+    expect(sql.values).toEqual(['c1', 'c2', 'c1', 'c2']);
+    expect(flat(scopeSql({ excludeDocumentsOnlyOn: [] }))).toBe('ale.is_cancelled = false');
+  });
 });
 
 describe('aggregate SQL', () => {

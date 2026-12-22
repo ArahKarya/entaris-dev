@@ -28,6 +28,12 @@ export type Day = string;
 export interface LedgerFilter {
   /** Default every account; an empty list matches nothing. */
   accountIds?: readonly string[];
+  /**
+   * Leaves out the rows of documents (same reference_type and reference_id, i.e. one journal) whose
+   * every active row is on these accounts, e.g. the cash ids = a transfer between cash accounts.
+   * Empty or missing: nothing left out.
+   */
+  excludeDocumentsOnlyOn?: readonly string[];
   /** Journal sources left out, e.g. ['OPENING'] for cash flow. */
   excludeSourceTypes?: readonly JournalSourceType[];
   /** Default every row, with or without a party; an empty list matches nothing. */
@@ -112,6 +118,12 @@ export function scopeSql(f: LedgerFilter = {}, extra: readonly Prisma.Sql[] = []
   const parts: Prisma.Sql[] = [Prisma.sql`ale.is_cancelled = false`];
   if (f.accountIds) {
     parts.push(f.accountIds.length > 0 ? Prisma.sql`ale.account_id IN (${Prisma.join([...f.accountIds])})` : Prisma.sql`false`);
+  }
+  if (f.excludeDocumentsOnlyOn && f.excludeDocumentsOnlyOn.length > 0) {
+    parts.push(Prisma.sql`EXISTS (
+      SELECT 1 FROM accounting_ledger_entries doc
+      WHERE doc.reference_type = ale.reference_type AND doc.reference_id = ale.reference_id
+        AND doc.is_cancelled = false AND doc.account_id NOT IN (${Prisma.join([...f.excludeDocumentsOnlyOn])}))`);
   }
   if (f.partyIds) {
     parts.push(f.partyIds.length > 0 ? Prisma.sql`ale.party_id IN (${Prisma.join([...f.partyIds])})` : Prisma.sql`false`);

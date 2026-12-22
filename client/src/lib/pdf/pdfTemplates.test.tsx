@@ -13,6 +13,7 @@ import StockOpnamePDF from './StockOpnamePDF';
 import ProductionRunPDF from './ProductionRunPDF';
 import { DailyReportPDF } from './DailyReportPDF';
 import { runKgText, runLinesText } from './dailyProductionCells';
+import { salesSummaryCells } from './dailySalesCells';
 import { TrialBalancePDF, ProfitLossPDF, BalanceSheetPDF, CashFlowPDF, AgingPDF } from './ReportPDF';
 import { agingPdfProps } from './agingPdfProps';
 import { bsLabel, type BSSection } from './bsLabel';
@@ -63,10 +64,41 @@ const emptyDaily = {
   purchases: { invoices: [], summary: { count: 0, totalSpend: 0, totalNewPayables: 0, totalQty: 0 } },
   production: { runs: [], summary: { totalRuns: 0, totalInputKg: 0, totalOutputKg: 0, totalByProductKg: 0, avgYield: null, runsWithYield: 0 } },
   stock: { summary: { totalWarehouses: 0, totalItemLines: 0, totalNegative: 0, grandTotalValue: 0, unassignedValue: 0 }, warehouses: [], valuationNote: null },
-  finance: { summary: { totalIn: 0, totalOut: 0, netCashFlow: 0 }, manualJournals: 0, cashBankBalances: [], paymentsIn: [], paymentsOut: [] },
-  receivables: { summary: { totalOutstanding: 0, totalOverdue: 0, totalCustomers: 0 }, byCustomer: [] },
-  payables: { summary: { totalOutstanding: 0, totalOverdue: 0, totalSuppliers: 0 }, bySupplier: [] },
-  vendorDeposits: { summary: { totalDeposits: 0, totalApplied: 0, totalRemaining: 0 }, deposits: [] },
+  finance: { summary: { totalIn: 0, totalOut: 0, netCashFlow: 0, otherIn: 0, otherOut: 0, totalCash: 0 }, manualJournals: 0, cashBankBalances: [], paymentsIn: [], paymentsOut: [] },
+  receivables: { summary: { totalOutstanding: 0, totalOverdue: 0, unaged: 0, totalCustomers: 0 }, byCustomer: [] },
+  payables: { summary: { totalOutstanding: 0, totalOverdue: 0, unaged: 0, totalSuppliers: 0 }, bySupplier: [] },
+  vendorDeposits: { summary: { totalDeposits: 0, totalApplied: 0, totalRefunded: 0, totalRemaining: 0 }, deposits: [] },
+  customerDeposits: { summary: { totalDeposits: 0, totalApplied: 0, totalRefunded: 0, totalRemaining: 0 }, deposits: [] },
+};
+
+/** E2-R24: finance as of the report day from the ledger (negative balances, GL difference, deposits per party). */
+const ledgerDaily = {
+  ...emptyDaily,
+  finance: {
+    summary: { totalIn: 7_000_000, totalOut: 5_000_000, netCashFlow: 2_000_000, otherIn: 1_000_000, otherOut: -250_000, totalCash: 9_000_000 },
+    manualJournals: 1,
+    cashBankBalances: [{ accountId: 'a1', accountNumber: '1.1.2', accountName: 'Bank BRI', balance: 10_000_000 }, { accountId: 'a2', accountNumber: '1.1.1', accountName: 'Kas Kecil', balance: -1_000_000 }],
+    paymentsIn: [{ paymentNumber: 'PAY-1', partyName: 'CV Maju', accountName: 'Bank BRI', amount: 6_000_000 }],
+    paymentsOut: [{ paymentNumber: 'PAY-2', partyName: 'UD Tani', accountName: 'Bank BRI', amount: 5_250_000 }],
+  },
+  receivables: {
+    summary: { totalOutstanding: 7_500_000, totalOverdue: 0, unaged: 400_000, totalCustomers: 2 },
+    byCustomer: [
+      { partyId: 'c1', customerName: 'CV Maju', current: 7_100_000, d1_30: 0, d31_60: 0, d61_90: 0, d91_plus: 0, unaged: 0, total: 7_100_000 },
+      { partyId: null, customerName: 'Tanpa pihak', current: 0, d1_30: 0, d31_60: 0, d61_90: 0, d91_plus: 0, unaged: 400_000, total: 400_000 },
+    ],
+  },
+  vendorDeposits: { summary: { totalDeposits: 25_000_000, totalApplied: 0, totalRefunded: 0, totalRemaining: 25_000_000 }, deposits: [{ partyId: 's1', supplierName: 'UD Tani', remaining: 25_000_000 }] },
+  customerDeposits: { summary: { totalDeposits: 2_000_000, totalApplied: 0, totalRefunded: 0, totalRemaining: 2_000_000 }, deposits: [{ partyId: 'c1', customerName: 'CV Maju', remaining: 2_000_000 }] },
+};
+
+/** Default #6: a day whose returns (DPP) exceed its invoices' DPP; each invoice row shows its DPP. */
+const returnDaily = {
+  ...emptyDaily,
+  sales: {
+    summary: { count: 1, totalRevenue: -2_000_000, returnRevenue: 12_000_000, totalNewReceivables: 11_100_000, totalQty: 1 },
+    invoices: [{ invoiceNumber: 'SI-1', customerName: 'CV Maju', items: [{ itemName: 'Beras' }], totalQty: 1, dpp: 10_000_000, grandTotal: 11_100_000, outstanding: 11_100_000 }],
+  },
 };
 
 const ncrItems = [{ code: 'A-1', name: 'Gabah', qty: 1250.5, unit: 'Kg' }, { name: 'Karung', qty: 3, unit: 'Pcs', description: 'Putih' }];
@@ -134,6 +166,8 @@ const cases: Array<[string, () => ReactElement]> = [
       totals={{ totalMaterialCost: 500000, totalCostInputSide: 0, totalCostOutputSide: 0, totalByproductValue: 0, computedHpp: 8333.33, hppManualOverride: false, mainOutputQty: 60 }} />
   )],
   ['DailyReportPDF', () => <DailyReportPDF company={company} date={day} data={emptyDaily} />],
+  ['DailyReportPDF (keuangan per tanggal dari jurnal)', () => <DailyReportPDF company={company} date={day} data={ledgerDaily} />],
+  ['DailyReportPDF (retur hari ini melebihi penjualan, kolom DPP)', () => <DailyReportPDF company={company} date={day} data={returnDaily} />],
   ['DailyReportPDF (produksi dengan produk samping, yield tertimbang)', () => (
     <DailyReportPDF company={company} date={day} data={{ ...emptyDaily, production: {
       summary: { totalRuns: 2, totalInputKg: 10_000, totalOutputKg: 6_000, totalByProductKg: 3_000, avgYield: 60, runsWithYield: 1 },
@@ -281,6 +315,18 @@ describe('PDF templates render a valid document for a minimal fixture', () => {
     expect(buf.subarray(0, 5).toString()).toBe('%PDF-');
     expect(buf.subarray(-8).toString()).toContain('%%EOF');
   }, 30000);
+});
+
+describe('daily report sales summary cells', () => {
+  it('keeps the sign of a negative revenue and shows the returns of the day', async () => {
+    await i18n.changeLanguage('id');
+    await i18n.loadNamespaces('pdf');
+    const cells = salesSummaryCells(returnDaily.sales.summary, pdfT());
+    const value = (label: string) => cells.find((c) => c.label === label)?.value;
+    expect(value('Pendapatan (DPP)')).toBe(`(${pdfRp(2_000_000)})`);
+    expect(value('Retur (DPP)')).toBe(pdfRp(12_000_000));
+    expect(value('Piutang Baru')).toBe(pdfRp(11_100_000));
+  });
 });
 
 describe('daily report production cells', () => {

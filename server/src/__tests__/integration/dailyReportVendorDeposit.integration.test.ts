@@ -1,33 +1,37 @@
 /**
- * Integration test (E5-R2): supplier deposit block of GET /reports/daily.
- * - remaining = amount − active applications − refunds: a cancelled application gives its amount
- *   back, a refund does not (UM 100 jt, refund 20 jt, applied 10 jt cancelled → 80 jt);
- * - a fully refunded deposit is not listed;
- * - every listed row carries totalRefunded, and the summary carries totalRefunded.
+ * Integration test (E5-R2, E2-R24): supplier deposit block of GET /reports/daily, per Supplier as of
+ * the report day from the ledger (plan step 9 PR-9.D2, services/reports/dailyFinance.ts).
+ * - remaining = the Supplier's deposit balance at the end of the day: UM 100 jt, 10 jt applied on
+ *   5 Feb, 20 jt refunded on 8 Feb -> 100 jt as of 4 Feb, 70 jt as of 10 Feb;
+ * - a fully refunded deposit leaves nothing to list;
+ * - the summary splits the same accounts into deposited, applied and refunded; the refund is cash in
+ *   on its day.
  *
- * Fixture year 2182 (unique per file, plan §5.2). The report reads every submitted deposit in the
- * database, so rows are filtered to this file's payment numbers, and the summary is checked for at
- * least the fixture's share and for totalRemaining = Σ listed rows.
+ * Fixture year 2182 (unique per file, plan §5.2), business day "today" pinned to 1 March 2182. The
+ * report reads every deposit account row, so the summary is compared as before/after deltas.
  */
 import { describe, it, expect, beforeAll, afterAll, vi } from 'vitest';
 import { PrismaClient } from '@prisma/client';
 import { PrismaPg } from '@prisma/adapter-pg';
 import { Pool } from 'pg';
+import Decimal from 'decimal.js';
 import { callRoute, txPrismaProxy, type Tx } from '../helpers/routeHarness';
-import { createCapUser } from '../helpers/rbacFixture';
-import { createFiscalYear } from '../helpers/periodFixture';
-import { createPurchaseLineAccount, piServiceLine } from '../helpers/purchaseFlowFixture';
+import { assertArApClean, createPaymentFlowWorld, purchaseInvoice, vendorDeposit } from '../helpers/paymentFlowFixture';
+import { assertReportsAgree } from '../helpers/reportFixture';
 
 const state = vi.hoisted(() => ({ tx: null as Tx | null }));
 vi.mock('../../lib/prisma', () => ({ prisma: txPrismaProxy(state) }));
 
 import { invalidatePermissionCache } from '../../services/permissionService';
-import { submitPurchaseInvoiceInTx } from '../../services/purchaseInvoiceSubmit';
+import { systemAccounts } from '../../services/systemAccounts';
+import { applyDepositInTx, refundDepositInTx } from '../../services/depositSettlement';
 import operationalRouter from '../../routes/reports/operational';
 
 const hasDb = !!process.env.DATABASE_URL;
 const d = hasDb ? describe : describe.skip;
 const YEAR = 2182;
+const JT = 1_000_000;
+const day = (md: string) => `${YEAR}-${md}`;
 
 let prisma: PrismaClient;
 let pool: Pool;
@@ -39,6 +43,7 @@ beforeAll(async () => {
 });
 
 afterAll(async () => {
+  systemAccounts.invalidateCache();
   if (prisma) await prisma.$disconnect();
   if (pool) await pool.end();
 });
@@ -52,73 +57,67 @@ async function inRollback(fn: (tx: Tx) => Promise<void>) {
     await prisma.$transaction(async (tx) => {
       state.tx = tx;
       invalidatePermissionCache();
+      systemAccounts.invalidateCache();
+      vi.useFakeTimers({ toFake: ['Date'] });
+      vi.setSystemTime(new Date(`${day('03-01')}T05:00:00Z`));
       try {
         await fn(tx);
       } finally {
+        vi.useRealTimers();
         state.tx = null;
         invalidatePermissionCache();
+        systemAccounts.invalidateCache();
       }
       throw new RollbackSentinel();
-    }, { timeout: 60000 });
+    }, { timeout: 120_000 });
   } catch (e) {
     if (!(e instanceof RollbackSentinel)) throw e;
   }
 }
 
-const tag = () => `${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
+async function daily(date: string) {
+  const r = await callRoute(operationalRouter, 'get', '/daily', { query: { date } });
+  expect(r.status, JSON.stringify(r.body)).toBe(200);
+  return r.body;
+}
 
-d('GET /reports/daily supplier deposits', () => {
-  it('lists the remaining after refunds and active applications only', async () => {
+const m = (n: number) => n.toFixed(2);
+const delta = (after: number, before: number) => new Decimal(after).sub(before).toFixed(2);
+type Summary = { totalDeposits: number; totalApplied: number; totalRefunded: number; totalRemaining: number };
+const deltas = (a: Summary, b: Summary) => [
+  delta(a.totalDeposits, b.totalDeposits), delta(a.totalApplied, b.totalApplied), delta(a.totalRefunded, b.totalRefunded), delta(a.totalRemaining, b.totalRemaining),
+];
+
+d('GET /reports/daily supplier deposits as of the report day', () => {
+  it('per Supplier from the ledger: applications and refunds count from their own date', async () => {
     await inRollback(async (tx) => {
-      const fy = await createFiscalYear(tx, { year: YEAR });
-      const user = await createCapUser(tx, []);
-      const t = tag();
-      const party = await tx.party.create({ data: { name: `IT-E5R2-${t}`, partyType: 'Supplier', isActive: true } });
-      const account = await tx.account.create({
-        data: { accountNumber: `9.9.${t}`, name: `Kas uji ${t}`, accountType: 'ASSET', rootType: 'ASSET' },
-      });
-      const deposit = (n: string, amount: number, refundedAmount: number) =>
-        tx.payment.create({
-          data: {
-            paymentNumber: `IT-UM-${n}-${t}`, date: new Date(`${YEAR}-02-01T03:00:00Z`), paymentType: 'VendorDeposit',
-            partyId: party.id, accountId: account.id, amount, refundedAmount, status: 'Submitted',
-            createdBy: user.userId, fiscalYearId: fy.id,
-          },
-        });
-      const partial = await deposit('A', 100_000_000, 20_000_000);
-      const refunded = await deposit('B', 5_000_000, 5_000_000);
+      const w = await createPaymentFlowWorld(tx, YEAR);
+      const [feb4Before, feb10Before] = [await daily(day('02-04')), await daily(day('02-10'))];
 
-      const invoice = await submitPurchaseInvoiceInTx(
-        tx,
-        { date: `${YEAR}-02-02`, partyId: party.id, items: [piServiceLine((await createPurchaseLineAccount(tx)).id, { itemName: 'Jasa (uji)', rate: 10_000_000 })] },
-        user.userId,
-      );
-      await tx.vendorDepositApplication.create({
-        data: { depositPaymentId: partial.id, purchaseInvoiceId: invoice.id, appliedAmount: 10_000_000, isCancelled: true, cancelledAt: new Date(), createdBy: user.userId },
-      });
+      const partial = await vendorDeposit(tx, w, { day: day('02-01'), amount: 100 * JT });
+      const refunded = await vendorDeposit(tx, w, { day: day('02-01'), amount: 5 * JT });
+      await refundDepositInTx(tx, { side: 'VENDOR', depositId: refunded.payment.id, date: day('02-03'), cashAccountId: w.accounts.cash.id, amount: 5 * JT, userId: w.userId });
+      const invoice = await purchaseInvoice(tx, w, { day: day('02-02'), amount: 10 * JT });
+      await applyDepositInTx(tx, { side: 'VENDOR', depositId: partial.payment.id, invoiceId: invoice.id, amount: 10 * JT, date: day('02-05'), userId: w.userId });
+      const refund = await refundDepositInTx(tx, { side: 'VENDOR', depositId: partial.payment.id, date: day('02-08'), cashAccountId: w.accounts.cash.id, amount: 20 * JT, userId: w.userId });
 
-      const r = await callRoute(operationalRouter, 'get', '/daily', { query: { date: `${YEAR}-02-10` }, ...user });
-      expect(r.status).toBe(200);
-      const mine = (r.body.vendorDeposits.deposits as Array<{ paymentNumber: string }>).filter((row) => row.paymentNumber.endsWith(t));
-      expect(mine).toEqual([
-        {
-          paymentNumber: partial.paymentNumber,
-          supplierName: party.name,
-          amount: 100_000_000,
-          totalApplied: 0,
-          totalRefunded: 20_000_000,
-          remaining: 80_000_000,
-          date: partial.date,
-        },
-      ]);
-      expect(mine.some((row) => row.paymentNumber === refunded.paymentNumber)).toBe(false);
+      const row = (body: any) => body.vendorDeposits.deposits.find((r: any) => r.partyId === w.supplierA.id);
+      const feb4 = await daily(day('02-04'));
+      expect(row(feb4)).toEqual({ partyId: w.supplierA.id, supplierName: w.supplierA.name, remaining: 100 * JT });
+      expect(deltas(feb4.vendorDeposits.summary, feb4Before.vendorDeposits.summary)).toEqual([m(105 * JT), m(0), m(5 * JT), m(100 * JT)]);
 
-      const s = r.body.vendorDeposits.summary;
-      expect(s.totalRefunded).toBeGreaterThanOrEqual(25_000_000);
-      expect(s.totalDeposits).toBeGreaterThanOrEqual(105_000_000);
-      expect(s.totalRemaining).toBeGreaterThanOrEqual(80_000_000);
-      const listed = (r.body.vendorDeposits.deposits as Array<{ remaining: number }>).reduce((sum, row) => sum + row.remaining, 0);
-      expect(s.totalRemaining).toBeCloseTo(listed, 2);
+      const feb10 = await daily(day('02-10'));
+      expect(row(feb10)).toEqual({ partyId: w.supplierA.id, supplierName: w.supplierA.name, remaining: 70 * JT });
+      expect(deltas(feb10.vendorDeposits.summary, feb10Before.vendorDeposits.summary)).toEqual([m(105 * JT), m(10 * JT), m(25 * JT), m(70 * JT)]);
+      const listed = (feb10.vendorDeposits.deposits as Array<{ remaining: number }>).reduce((s, r) => s.add(r.remaining), new Decimal(0));
+      expect(listed.toFixed(2)).toBe(new Decimal(feb10.vendorDeposits.summary.totalRemaining).toFixed(2));
+
+      // The refund is cash in on 8 February, as a listed payment.
+      const feb8 = await daily(day('02-08'));
+      expect(feb8.finance.paymentsIn.map((p: any) => p.paymentNumber)).toContain(refund.paymentNumber);
+
+      await assertArApClean(tx, [w.supplierA.id]);
+      await assertReportsAgree(tx, { day: day('02-10'), fyStart: day('01-01'), agingParties: [w.supplierA.id] });
     });
   });
 });
