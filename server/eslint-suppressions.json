@@ -146,7 +146,7 @@
   },
   "src/routes/reports.ts": {
     "@typescript-eslint/no-explicit-any": {
-      "count": 12
+      "count": 10
     }
   },
   "src/routes/roles.ts": {
