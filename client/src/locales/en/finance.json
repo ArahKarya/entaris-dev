@@ -2512,7 +2512,7 @@
       },
       "fixedAssets": {
         "title": "Fixed Assets & Depreciation",
-        "description": "Fixed asset, accumulated depreciation, and depreciation expense accounts"
+        "description": "Fixed asset, accumulated depreciation, depreciation expense, and disposal gain/loss accounts"
       },
       "bank": {
         "title": "Bank Charges & Interest",
@@ -2520,7 +2520,7 @@
       },
       "accruals": {
         "title": "Accruals & Prepayments",
-        "description": "Prepaid expense and accrued expense accounts"
+        "description": "Prepaid expense, accrued expense, and employee reimbursement payable accounts"
       },
       "fx": {
         "title": "Exchange Differences",
