@@ -1,22 +1,21 @@
 // Operational reports (HPP, payable/receivable schedules, daily). Mounted by reports.ts under
 // /api/reports, which requires the reports permission in index.ts.
 import { Router, type Request, type Response } from 'express';
+import { Prisma } from '@prisma/client';
 import { prisma } from '../../lib/prisma';
 import { logger } from '../../lib/logger';
-import { systemAccounts } from '../../services/systemAccounts';
 import { buildStockSnapshot } from '../../services/stockSnapshot';
 import { postedSalesCost, type CostRange } from '../../services/reports/postedSalesCost';
 import { hppResponse, profitabilityResponse } from '../../services/reports/postedSalesCostResponse';
 import { productionRunCostsInRange } from '../../services/reports/productionCostSummary';
 import { productionCostSummaryResponse } from '../../services/reports/productionCostSummaryResponse';
 import { dailyProduction } from '../../services/reports/dailyProduction';
-import { buildDailyVendorDeposits } from '../../services/vendorDepositList';
-import { isInflowPaymentType } from '../../services/paymentList';
+import { dailyFinance, dailyFinanceResponse, invoiceDpp, returnDppOfDay } from '../../services/reports/dailyFinance';
 import { translateMessage } from '../../i18n/translateMessage';
 import { requestLanguage } from '../../middleware/responseLanguage';
 import { asOfBound, businessDayRange, businessToday, reportRange } from '../../utils/businessDate';
 import type { AgingSide } from '../../services/reports/agingAsOf';
-import { openDocumentsNow, scheduleView } from '../../services/reports/agingViews';
+import { NO_PARTY_LABEL, inAgingSnapshot, openDocumentsNow, scheduleView } from '../../services/reports/agingViews';
 
 const router = Router();
 
@@ -107,104 +106,55 @@ const schedule = (side: AgingSide, label: string, fallback: string) => async (_r
 router.get('/payable-schedule', schedule('PAYABLE', 'payable-schedule', 'Gagal mengambil jadwal hutang.'));
 router.get('/receivable-schedule', schedule('RECEIVABLE', 'receivable-schedule', 'Gagal mengambil jadwal piutang.'));
 
-// GET /api/reports/daily — consolidated daily activity report
+// GET /api/reports/daily — consolidated daily activity report. The finance blocks (cash, receivables,
+// payables, deposits) are as of the end of the report day from the ledger (services/reports/
+// dailyFinance.ts, E2-R24); revenue is DPP net of the day's returns (owner default #6).
 router.get('/daily', async (req, res) => {
-  // One WIB business day (default today); dayEnd is its last instant, for aging.
   const asOf = asOfBound(req.query.date);
   if (!asOf.ok) return res.status(400).json({ error: asOf.error });
   const dateStr = asOf.day;
   const dayRange = businessDayRange(dateStr);
-  const dayEnd = new Date(dayRange.lt.getTime() - 1);
 
   try {
     const activeStatus = { notIn: ['Draft' as const, 'Cancelled' as const] };
+    const itemSelect = { itemName: true, quantity: true, unit: true, amount: true, taxPct: true, pphPct: true } as const;
 
-    const [
-      salesInvoices,
-      purchaseInvoices,
-      production,
-      paymentsData,
-      manualJournals,
-      arInvoices,
-      apInvoices,
-      vendorDepositPayments,
-    ] = await Promise.all([
+    const [salesInvoices, purchaseInvoices, production, manualJournals, returnDpp] = await Promise.all([
       prisma.salesInvoice.findMany({
         where: { date: dayRange, status: activeStatus },
-        include: {
-          customer: { select: { name: true } },
-          items: { select: { itemName: true, quantity: true, unit: true, amount: true } },
-        },
+        include: { customer: { select: { name: true } }, items: { select: itemSelect } },
         orderBy: { date: 'asc' },
       }),
       prisma.purchaseInvoice.findMany({
         where: { date: dayRange, status: activeStatus },
-        include: {
-          supplier: { select: { name: true } },
-          items: { select: { itemName: true, quantity: true, unit: true, amount: true } },
-        },
+        include: { supplier: { select: { name: true } }, items: { select: itemSelect } },
         orderBy: { date: 'asc' },
       }),
       dailyProduction(prisma, dayRange),
-      prisma.payment.findMany({
-        where: { date: dayRange, status: 'Submitted' },
-        include: {
-          party: { select: { name: true } },
-          account: { select: { name: true, accountNumber: true } },
-        },
-        orderBy: { date: 'asc' },
-      }),
-      prisma.journalEntry.count({
-        where: { date: dayRange, status: 'Submitted' },
-      }),
-      // Outstanding AR and AP as of end of day.
-      prisma.salesInvoice.findMany({
-        where: { outstanding: { gt: 0 }, status: activeStatus },
-        include: { customer: { select: { name: true } } },
-        orderBy: { dueDate: 'asc' },
-      }),
-      prisma.purchaseInvoice.findMany({
-        where: { outstanding: { gt: 0 }, status: activeStatus },
-        include: { supplier: { select: { name: true } } },
-        orderBy: { dueDate: 'asc' },
-      }),
-      // Supplier deposits: cancelled applications no longer use the deposit; refunds do.
-      prisma.payment.findMany({
-        where: { paymentType: 'VendorDeposit', status: 'Submitted' },
-        include: {
-          party: { select: { name: true } },
-          depositApplications: { where: { isCancelled: false }, select: { appliedAmount: true } },
-        },
-        orderBy: { date: 'desc' },
-      }),
+      prisma.journalEntry.count({ where: { date: dayRange, status: 'Submitted' } }),
+      returnDppOfDay(prisma, dateStr),
     ]);
+    const finance = await inAgingSnapshot(prisma, (tx) => dailyFinance(tx, dateStr));
 
-    // Cash/bank balances
-    const cashAccountIds = await systemAccounts.getCashAccountIds();
-    const cashAccountRows = cashAccountIds.length > 0
-      ? await prisma.account.findMany({
-          where: { id: { in: cashAccountIds } },
-          select: { id: true, name: true, accountNumber: true, balance: true },
-        })
-      : [];
-    const cashBalances = cashAccountRows.map((a) => ({
-      accountName: a.name,
-      accountNumber: a.accountNumber,
-      balance: Number(a.balance),
-    }));
-
+    const lineOut = (it: (typeof salesInvoices)[number]['items'][number]) =>
+      ({ itemName: it.itemName, quantity: Number(it.quantity), unit: it.unit, amount: Number(it.amount) });
+    const salesRows = salesInvoices.map((si) => ({ si, dpp: invoiceDpp(si) }));
+    const grossDpp = salesRows.reduce((s, r) => s.add(r.dpp), new Prisma.Decimal(0));
     const sales = {
-      invoices: salesInvoices.map((si) => ({
+      invoices: salesRows.map(({ si, dpp }) => ({
         invoiceNumber: si.invoiceNumber,
         customerName: si.customer?.name || '—',
-        items: si.items.map((it) => ({ itemName: it.itemName, quantity: Number(it.quantity), unit: it.unit, amount: Number(it.amount) })),
+        items: si.items.map(lineOut),
         totalQty: si.items.reduce((s, it) => s + Number(it.quantity), 0),
+        dpp: dpp.toNumber(),
         grandTotal: Number(si.grandTotal),
         outstanding: Number(si.outstanding),
       })),
       summary: {
         count: salesInvoices.length,
-        totalRevenue: salesInvoices.reduce((s, si) => s + Number(si.grandTotal), 0),
+        // DPP of the day's invoices less the DPP of the returns dated that day, without PPN / PPh.
+        totalRevenue: grossDpp.sub(returnDpp).toNumber(),
+        returnRevenue: returnDpp.toNumber(),
         totalNewReceivables: salesInvoices.reduce((s, si) => s + Number(si.outstanding), 0),
         totalQty: salesInvoices.reduce((s, si) => s + si.items.reduce((ss, it) => ss + Number(it.quantity), 0), 0),
       },
@@ -214,7 +164,7 @@ router.get('/daily', async (req, res) => {
       invoices: purchaseInvoices.map((pi) => ({
         invoiceNumber: pi.invoiceNumber,
         supplierName: pi.supplier?.name || '—',
-        items: pi.items.map((it) => ({ itemName: it.itemName, quantity: Number(it.quantity), unit: it.unit, amount: Number(it.amount) })),
+        items: pi.items.map(lineOut),
         totalQty: pi.items.reduce((s, it) => s + Number(it.quantity), 0),
         grandTotal: Number(pi.grandTotal),
         outstanding: Number(pi.outstanding),
@@ -227,93 +177,14 @@ router.get('/daily', async (req, res) => {
       },
     };
 
-    // Payments on a cash/bank account move cash: in per INFLOW_PAYMENT_TYPES, every other type out
-    // (refunds included). A deposit credit (a return's credit or an overpaid Receive / Pay) sits on the
-    // deposit account without cash and is left out, the rule of the cash & bank ledger
-    // (paymentOnCashAccountSql): the payment account is mapped to CASH by id (E2-R19).
-    const cashIds = new Set(cashAccountIds);
-    const cashPayments = paymentsData.filter((p) => cashIds.has(p.accountId));
-    const paymentsIn = cashPayments.filter((p) => isInflowPaymentType(p.paymentType));
-    const paymentsOut = cashPayments.filter((p) => !isInflowPaymentType(p.paymentType));
-    const finance = {
-      paymentsIn: paymentsIn.map((p) => ({
-        paymentNumber: p.paymentNumber,
-        partyName: p.party?.name || '—',
-        amount: Number(p.amount),
-        accountName: p.account?.name || '—',
-      })),
-      paymentsOut: paymentsOut.map((p) => ({
-        paymentNumber: p.paymentNumber,
-        partyName: p.party?.name || '—',
-        amount: Number(p.amount),
-        accountName: p.account?.name || '—',
-      })),
-      manualJournals,
-      cashBankBalances: cashBalances,
-      summary: {
-        totalIn: paymentsIn.reduce((s, p) => s + Number(p.amount), 0),
-        totalOut: paymentsOut.reduce((s, p) => s + Number(p.amount), 0),
-        netCashFlow: paymentsIn.reduce((s, p) => s + Number(p.amount), 0) - paymentsOut.reduce((s, p) => s + Number(p.amount), 0),
-      },
-    };
-
-    // Receivables aging
-    const agingBucket = (dueDate: Date | null, refDate: Date) => {
-      if (!dueDate) return 'current';
-      const diff = Math.floor((refDate.getTime() - dueDate.getTime()) / 86400000);
-      if (diff <= 0) return 'current';
-      if (diff <= 30) return 'd1_30';
-      if (diff <= 60) return 'd31_60';
-      if (diff <= 90) return 'd61_90';
-      return 'd91_plus';
-    };
-
-    const arByCustomer = new Map<string, { customerName: string; current: number; d1_30: number; d31_60: number; d61_90: number; d91_plus: number; total: number }>();
-    for (const inv of arInvoices) {
-      const name = inv.customer?.name || '—';
-      const entry = arByCustomer.get(name) || { customerName: name, current: 0, d1_30: 0, d31_60: 0, d61_90: 0, d91_plus: 0, total: 0 };
-      const bucket = agingBucket(inv.dueDate, dayEnd);
-      const amt = Number(inv.outstanding);
-      entry[bucket] += amt;
-      entry.total += amt;
-      arByCustomer.set(name, entry);
-    }
-    const receivables = {
-      byCustomer: [...arByCustomer.values()].sort((a, b) => b.total - a.total),
-      summary: {
-        totalOutstanding: arInvoices.reduce((s, i) => s + Number(i.outstanding), 0),
-        totalOverdue: arInvoices.filter((i) => i.dueDate && i.dueDate < dayEnd).reduce((s, i) => s + Number(i.outstanding), 0),
-        totalCustomers: arByCustomer.size,
-      },
-    };
-
-    // Payables aging
-    const apBySupplier = new Map<string, { supplierName: string; current: number; d1_30: number; d31_60: number; d61_90: number; d91_plus: number; total: number }>();
-    for (const inv of apInvoices) {
-      const name = inv.supplier?.name || '—';
-      const entry = apBySupplier.get(name) || { supplierName: name, current: 0, d1_30: 0, d31_60: 0, d61_90: 0, d91_plus: 0, total: 0 };
-      const bucket = agingBucket(inv.dueDate, dayEnd);
-      const amt = Number(inv.outstanding);
-      entry[bucket] += amt;
-      entry.total += amt;
-      apBySupplier.set(name, entry);
-    }
-    const payables = {
-      bySupplier: [...apBySupplier.values()].sort((a, b) => b.total - a.total),
-      summary: {
-        totalOutstanding: apInvoices.reduce((s, i) => s + Number(i.outstanding), 0),
-        totalOverdue: apInvoices.filter((i) => i.dueDate && i.dueDate < dayEnd).reduce((s, i) => s + Number(i.outstanding), 0),
-        totalSuppliers: apBySupplier.size,
-      },
-    };
-
-    const vendorDeposits = buildDailyVendorDeposits(vendorDepositPayments);
+    const lang = requestLanguage(req) ?? 'id';
+    const financeBlocks = dailyFinanceResponse(finance, manualJournals, translateMessage(NO_PARTY_LABEL, lang));
 
     // Stock snapshot per warehouse as of end of day.
     const snapshot = await buildStockSnapshot(dateStr);
     const stock = {
       asOfDate: snapshot.asOfDate,
-      valuationNote: translateMessage(snapshot.valuationNote, requestLanguage(req) ?? 'id'),
+      valuationNote: translateMessage(snapshot.valuationNote, lang),
       warehouses: snapshot.warehouses.map((w) => ({
         code: w.code,
         name: w.name,
@@ -346,10 +217,7 @@ router.get('/daily', async (req, res) => {
       sales,
       purchases,
       production,
-      finance,
-      receivables,
-      payables,
-      vendorDeposits,
+      ...financeBlocks,
       stock,
     });
   } catch (error) {

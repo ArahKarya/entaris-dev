@@ -15,7 +15,8 @@
  *   (assertArApClean).
  * - GET /reports/daily and GET /dashboard/cash-flow count every payment type: in per
  *   INFLOW_PAYMENT_TYPES (a Supplier deposit refund is in), every other type out (a Customer deposit
- *   refund is out).
+ *   refund is out). The daily totals are the ledger's (PR-9.D2): these rows have no journal, so the
+ *   difference row (otherIn / otherOut) carries them back out.
  */
 import { describe, it, expect, beforeAll, afterAll, vi } from 'vitest';
 import { PrismaClient, type PaymentType } from '@prisma/client';
@@ -198,7 +199,9 @@ d('payments.source_payment_id and deposit refund types (PR-8.F1)', () => {
       expect(numbers(daily.body.finance.paymentsOut)).toContain(cref.paymentNumber);
       expect(daily.body.finance.paymentsIn).toHaveLength(4);
       expect(daily.body.finance.paymentsOut).toHaveLength(4);
-      expect(daily.body.finance.summary).toEqual({ totalIn: 3_700_000, totalOut: 1_250_000, netCashFlow: 2_450_000 });
+      const listed = (rows: Array<{ amount: number }>) => rows.reduce((sum, p) => sum + p.amount, 0);
+      expect([listed(daily.body.finance.paymentsIn), listed(daily.body.finance.paymentsOut)]).toEqual([3_700_000, 1_250_000]);
+      expect(daily.body.finance.summary).toMatchObject({ totalIn: 0, totalOut: 0, netCashFlow: 0, otherIn: -3_700_000, otherOut: -1_250_000 });
 
       const flow = await callRoute(dashboardRouter, 'get', '/cash-flow', {
         query: { startDate: day('03-20'), endDate: day('03-20') }, ...user,
