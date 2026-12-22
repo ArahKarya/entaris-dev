@@ -25,6 +25,7 @@ import {
 import { formDialogClass, formShellClass, numberInputClass } from '@/components/sales-a/overlay-classes';
 import { InvoiceLineRow, type InvoiceItem } from '@/components/sales-a/InvoiceLineRow';
 import { InvoiceDOPicker, type PendingDO } from '@/components/sales-a/InvoiceDOPicker';
+import { notesDatedAfter } from '@/components/sales-a/invoice-delivery-billing';
 import { todayLocal } from '@/lib/date';
 import { useIdempotencyKey } from '@/hooks/useIdempotencyKey';
 
@@ -261,8 +262,8 @@ const SalesInvoiceModal: React.FC<{
         id: crypto.randomUUID(),
         itemName: doi.itemName || doi.inventoryItem?.name || '',
         itemType: 'product',
-        inventoryItemId: doi.inventoryItemId,
-        warehouseId: doi.warehouseId,
+        inventoryItemId: doi.inventoryItemId ?? '',
+        warehouseId: doi.warehouseId ?? '',
         serviceItemId: '',
         accountId: '',
         description: doi.description ?? '',
@@ -310,20 +311,9 @@ const SalesInvoiceModal: React.FC<{
   };
 
   const removeItemAt = (idx: number) => {
-    const target = items[idx];
-    if (target?.deliveryOrderItemId) {
-      // If this is the last row tied to its DO, also unselect the DO.
-      const targetDONumber = target.deliveryOrderNumber;
-      const remainingRowsForDO = items.filter(
-        (row, i) => i !== idx && row.deliveryOrderNumber === targetDONumber,
-      );
-      if (remainingRowsForDO.length === 0 && targetDONumber) {
-        const matchingDO = pendingDOs?.find((d) => d.doNumber === targetDONumber);
-        if (matchingDO) {
-          setSelectedDOIds(selectedDOIds.filter((id) => id !== matchingDO.id));
-        }
-      }
-    }
+    // A Surat Jalan is billed whole (server: DELIVERY_BILLING_INCOMPLETE): its rows leave only
+    // together, by unselecting the note in the picker.
+    if (items[idx]?.deliveryOrderItemId) return;
     const next = items.filter((_, i) => i !== idx);
     setItems(next.length > 0 ? next : [defaultItem()]);
   };
@@ -374,8 +364,14 @@ const SalesInvoiceModal: React.FC<{
   );
   const hasOrphanInventory = orphanInventoryLines.length > 0;
 
+  // The invoice may not be dated before a note it bills (server: DELIVERY_BILLING_DATE_BEFORE_NOTE).
+  const lateNotes = notesDatedAfter(
+    (pendingDOs ?? []).filter((d) => selectedDOIds.includes(d.id)),
+    invoiceDate,
+  );
+
   const canSubmit = partyId && items.some(i => i.itemName) && grandTotal >= 0 && !mutation.isPending
-    && !hasOrphanInventory;
+    && !hasOrphanInventory && lateNotes.length === 0;
 
   const handleSave = () =>
     mutation.mutate({
@@ -643,6 +639,13 @@ const SalesInvoiceModal: React.FC<{
             </div>
 
             {/* Inventory items must go out via Surat Jalan */}
+            {lateNotes.length > 0 && (
+              <p role="alert" className="mx-6 mb-4 flex items-start gap-2 rounded-lg border border-danger/30 bg-danger-subtle p-3 text-sm text-danger-text">
+                <AlertCircle size={15} className="mt-0.5 shrink-0" aria-hidden />
+                <span>{t('salesInvoiceModal.noteAfterInvoice', { numbers: lateNotes.join(', ') })}</span>
+              </p>
+            )}
+
             {hasOrphanInventory && (
               <div role="alert" className="mx-6 mb-4 rounded-lg border border-danger/30 bg-danger-subtle p-3 text-sm text-danger-text">
                 <div className="flex items-start gap-2">
@@ -716,7 +719,9 @@ const SalesInvoiceModal: React.FC<{
                   ? t('salesInvoiceModal.footer.total', { amount: formatRupiah(grandTotal) })
                   : hasOrphanInventory
                     ? t('salesInvoiceModal.footer.orphan')
-                    : t('salesInvoiceModal.footer.incomplete')}
+                    : lateNotes.length > 0
+                      ? t('salesInvoiceModal.footer.noteAfterInvoice')
+                      : t('salesInvoiceModal.footer.incomplete')}
               </p>
               <FooterButton type="submit" loading={mutation.isPending} disabled={!canSubmit && !mutation.isPending}>
                 {mutation.isPending ? t('salesInvoiceModal.saving') : t('salesInvoiceModal.save')}

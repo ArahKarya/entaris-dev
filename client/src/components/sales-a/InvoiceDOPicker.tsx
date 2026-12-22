@@ -1,6 +1,7 @@
 /**
  * "Dari Surat Jalan" toggle + pending delivery-order picker for the sales
- * invoice form. State and selection logic stay in SalesInvoiceModal.
+ * invoice form. A note is picked or dropped whole (it is billed whole on one invoice).
+ * State and selection logic stay in SalesInvoiceModal.
  */
 import { ChevronRight, Truck } from 'lucide-react';
 import { cn } from '@/lib/utils';
@@ -11,8 +12,9 @@ import { Checkbox } from '@/components/ui/checkbox';
 export interface PendingDOItem {
   id: string;
   deliveryOrderId: string;
-  inventoryItemId: string;
-  warehouseId: string;
+  /** null: a non-inventory line (a sack, freight). */
+  inventoryItemId: string | null;
+  warehouseId: string | null;
   itemName: string;
   quantity: number;
   unit: string;
@@ -67,7 +69,9 @@ export function InvoiceDOPicker({
               {t('invoiceDOPicker.empty')}
             </p>
           ) : (
-            pendingDOs!.map((doc) => {
+            <>
+            <p className="text-xs text-muted-foreground">{t('invoiceDOPicker.wholeHint')}</p>
+            {pendingDOs!.map((doc) => {
               const isSelected = selectedDOIds.includes(doc.id);
               const isExpanded = expandedDOIds.includes(doc.id);
               const detailId = `do-detail-${doc.id}`;
@@ -121,7 +125,8 @@ export function InvoiceDOPicker({
                   )}
                 </div>
               );
-            })
+            })}
+            </>
           )}
         </div>
       )}

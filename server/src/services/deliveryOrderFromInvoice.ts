@@ -7,6 +7,9 @@ import { lockArThenSalesInvoiceInTx } from './salesInvoiceStatus';
 
 type Tx = Prisma.TransactionClient;
 
+/** The invoice did not move stock itself: it was billed from notes, or its movements are gone (400). */
+export const DELIVERY_FROM_INVOICE_NOT_DIRECT_SALE = 'DELIVERY_FROM_INVOICE_NOT_DIRECT_SALE';
+
 export interface CreateDOFromInvoiceInput {
   invoiceId: string;
   date: string;
@@ -18,6 +21,8 @@ export interface CreateDOFromInvoiceInput {
 
 /**
  * Create a Surat Jalan for an invoice that already moved stock and posted COGS (direct sale).
+ * Refused (DELIVERY_FROM_INVOICE_NOT_DIRECT_SALE) for an invoice without an active Out movement of
+ * its own or with a line billed from a note: since PR-8.S1 only old direct sales qualify.
  * DO items point at the invoice's existing stock movements; non-inventory lines are skipped.
  * No stock change, no new movements, no GL impact (a normal DO submit would double the stock out).
  * The invoice is locked (AR row, then the invoice, as its cancel takes them) before its status and
@@ -61,6 +66,24 @@ export async function createDeliveryOrderFromInvoiceInTx(
   if (inventoryLines.length === 0) {
     throw new BusinessError(
       `Invoice ${invoice.invoiceNumber} tidak punya baris barang fisik untuk dikirim.`,
+    );
+  }
+
+  // Only an old direct-sale invoice that moved the stock itself (plan step 8 decision #8). An
+  // invoice billed from notes moved nothing: its goods left on those notes.
+  if (invoice.items.some((it) => it.deliveryOrderItemId)) {
+    throw new BusinessError(
+      `Invoice ${invoice.invoiceNumber} ditagih dari Surat Jalan; Surat Jalan tidak bisa dibuat dari invoice ini.`,
+      DELIVERY_FROM_INVOICE_NOT_DIRECT_SALE,
+    );
+  }
+  const ownMovements = await tx.stockMovement.count({
+    where: { referenceType: 'SalesInvoice', referenceId: invoice.id, movementType: 'Out', isCancelled: false },
+  });
+  if (ownMovements === 0) {
+    throw new BusinessError(
+      `Invoice ${invoice.invoiceNumber} tidak punya pergerakan stok keluar aktif sendiri; Surat Jalan dari invoice hanya untuk invoice penjualan langsung lama. Buat Surat Jalan biasa lalu tagih dari Surat Jalan itu.`,
+      DELIVERY_FROM_INVOICE_NOT_DIRECT_SALE,
     );
   }
 
