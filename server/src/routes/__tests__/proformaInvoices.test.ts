@@ -7,6 +7,7 @@ const db = vi.hoisted(() => {
   const tx: any = {
     proformaInvoice: { findUnique: vi.fn(), findFirst: vi.fn(), update: vi.fn(), create: vi.fn() },
     payment: { findMany: vi.fn() },
+    $queryRaw: vi.fn(async () => []),
     salesInvoice: { findUnique: vi.fn() },
     quotation: { findUnique: vi.fn() },
     salesOrder: { findUnique: vi.fn() },

@@ -30,6 +30,8 @@ export const DEPOSIT_REFUND_MISMATCH = 'DEPOSIT_REFUND_MISMATCH';
 export const DEPOSIT_REFUND_OVER_CANCEL = 'DEPOSIT_REFUND_OVER_CANCEL';
 /** Error code: the journal belongs to a refund Payment, which is cancelled as a document. */
 export const DEPOSIT_REFUND_IS_PAYMENT = 'DEPOSIT_REFUND_IS_PAYMENT';
+/** Error code: the deposit is linked to a cancelled Proforma Invoice, which may not get it back. */
+export const DEPOSIT_REFUND_PROFORMA_CANCELLED = 'DEPOSIT_REFUND_PROFORMA_CANCELLED';
 
 export const DEPOSIT_REFUND_MENU_MESSAGE =
   'Jurnal ini adalah refund uang muka. Batalkan dari tombol "Batalkan refund" di menu Uang Muka Customer/Supplier.';
@@ -270,8 +272,9 @@ export interface CancelDepositRefundJournalResult {
  * Rejects (BusinessError): a journal that is not a refund of this deposit or cannot be matched
  * safely, including an untagged journal without the refund writer's shape (DEPOSIT_REFUND_MISMATCH), an already cancelled refund (STALE_STATUS), a closed fiscal
  * year of the refund journal (PERIOD_CLOSED), and a refund larger than refundedAmount
- * (DEPOSIT_REFUND_OVER_CANCEL), and the journal of a refund Payment cancelled any other way than
- * as that Payment (DEPOSIT_REFUND_IS_PAYMENT). The deposit row is locked first, so two cancels of
+ * (DEPOSIT_REFUND_OVER_CANCEL), the journal of a refund Payment cancelled any other way than
+ * as that Payment (DEPOSIT_REFUND_IS_PAYMENT), and a refund of a Submitted deposit linked to a
+ * cancelled Proforma Invoice (DEPOSIT_REFUND_PROFORMA_CANCELLED). The deposit row is locked first, so two cancels of
  * refunds of one deposit run one after the other.
  */
 export async function cancelDepositRefundJournalInTx(tx: Tx, input: CancelDepositRefundJournalInput): Promise<CancelDepositRefundJournalResult> {
@@ -279,10 +282,21 @@ export async function cancelDepositRefundJournalInTx(tx: Tx, input: CancelDeposi
   await tx.$queryRaw`SELECT id FROM payments WHERE id = ${input.depositId} FOR UPDATE`;
   const deposit = await tx.payment.findUnique({
     where: { id: input.depositId },
-    select: { id: true, paymentNumber: true, paymentType: true, partyId: true, refundedAmount: true },
+    select: {
+      id: true, paymentNumber: true, paymentType: true, partyId: true, refundedAmount: true, status: true,
+      proformaInvoice: { select: { proformaNumber: true, status: true } },
+    },
   });
   if (!deposit) throw new BusinessError('Uang muka tidak ditemukan.');
   if (deposit.paymentType !== cfg.paymentType) throw new BusinessError(cfg.notThisType);
+  // The proforma cancel passes once every linked DP is fully refunded and locks those DP rows first.
+  // Giving a refund back would make an active DP on a cancelled proforma, so it is refused here.
+  if (deposit.status === 'Submitted' && deposit.proformaInvoice?.status === 'Cancelled') {
+    throw new BusinessError(
+      `Uang muka ${deposit.paymentNumber} tertaut ke Proforma Invoice ${deposit.proformaInvoice.proformaNumber} yang sudah dibatalkan, jadi refund-nya tidak bisa dibatalkan. Bila uangnya kembali diterima, catat sebagai uang muka baru.`,
+      DEPOSIT_REFUND_PROFORMA_CANCELLED,
+    );
+  }
   // A Cancelled deposit is allowed on purpose. Before assertDepositNotRefunded, a partly refunded
   // deposit could be cancelled: that reversed the whole deposit (account and party balance) while
   // its refund stayed posted, so both are off by the refund. Voiding the refund with the same

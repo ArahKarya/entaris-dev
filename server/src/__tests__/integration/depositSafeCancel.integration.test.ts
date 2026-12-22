@@ -89,6 +89,7 @@ import { applyDepositInTx } from '../../services/depositSettlement';
 import { CUSTOMER_CREDIT_APPLIED, CUSTOMER_CREDIT_REFUNDED } from '../../services/depositCredit';
 import { DEPOSIT_CANCEL_REFUNDED, DEPOSIT_CANCEL_SALES_RETURN, DEPOSIT_LEGACY_NO_JOURNAL } from '../../services/depositCancelGuard';
 import { findCustomerDepositCounterDiffs } from '../../services/ledger/arSubledgerCheck';
+import { DEPOSIT_REFUND_PROFORMA_CANCELLED } from '../../services/depositRefundCancel';
 import { cancelTrail } from '../../utils/cancelClaim';
 import customerDepositsRouter from '../../routes/customerDeposits';
 import vendorDepositsRouter from '../../routes/vendorDeposits';
@@ -309,7 +310,7 @@ d('proforma counts deposits net of refunds (owner decision #23)', () => {
       });
       expect((await tx.proformaInvoice.findUniqueOrThrow({ where: { id: pf.id } })).status).toBe('Sent');
 
-      await refundCash(tx, w, dp.id, 5 * JT, '03-11');
+      const { refundPaymentId } = await refundCash(tx, w, dp.id, 5 * JT, '03-11');
       const passed = await cancel();
       expect(passed.status, JSON.stringify(passed.body)).toBe(200);
       expect((await tx.proformaInvoice.findUniqueOrThrow({ where: { id: pf.id } })).status).toBe('Cancelled');
@@ -317,6 +318,22 @@ d('proforma counts deposits net of refunds (owner decision #23)', () => {
       const after = await tx.payment.findUniqueOrThrow({ where: { id: dp.id } });
       expect(after.status).toBe('Submitted');
       expect(money(after.refundedAmount.toString())).toBe(money(20 * JT));
+
+      // Cancelling a refund afterwards would make an active DP on the cancelled proforma: refused.
+      const counterBefore = await counter(tx, w.customerA.id);
+      clockAt('03-12');
+      const undo = await callRoute(customerDepositsRouter, 'post', '/refunds/:id/cancel', {
+        ...canceller, params: { id: refundPaymentId }, body: { reason: 'Salah refund' },
+      });
+      vi.useRealTimers();
+      expect(undo.status).toBe(400);
+      expect(undo.body).toMatchObject({
+        code: DEPOSIT_REFUND_PROFORMA_CANCELLED,
+        error: `Uang muka ${dp.paymentNumber} tertaut ke Proforma Invoice ${pf.proformaNumber} yang sudah dibatalkan, jadi refund-nya tidak bisa dibatalkan. Bila uangnya kembali diterima, catat sebagai uang muka baru.`,
+      });
+      expect((await tx.payment.findUniqueOrThrow({ where: { id: refundPaymentId } })).status).toBe('Submitted');
+      expect(money((await tx.payment.findUniqueOrThrow({ where: { id: dp.id } })).refundedAmount.toString())).toBe(money(20 * JT));
+      expect(await counter(tx, w.customerA.id)).toBe(counterBefore);
       return [w.customerA.id];
     });
   });

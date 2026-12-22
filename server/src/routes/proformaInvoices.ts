@@ -257,14 +257,19 @@ router.patch('/:id/send', async (req, res) => {
 router.patch('/:id/cancel', requireCap('doc.cancel'), async (req, res) => {
   try {
     const result = await prisma.$transaction(async (tx) => {
-      const pf = await tx.proformaInvoice.findUnique({ where: { id: req.params.id as string } });
+      const id = req.params.id as string;
+      // Step 0 of the lock order (step 8 §2.2): the linked DP rows, so a refund cancel running at the
+      // same time either finishes first (and its DP blocks below) or waits and sees the cancelled proforma.
+      await tx.$queryRaw`SELECT id FROM payments WHERE proforma_invoice_id = ${id} AND payment_type = 'CustomerDeposit' ORDER BY id FOR UPDATE`;
+      const pf = await tx.proformaInvoice.findUnique({ where: { id } });
       if (!pf) throw new BusinessError('Proforma Invoice tidak ditemukan.');
       if (pf.status === 'Cancelled') throw new BusinessError('Proforma Invoice sudah dibatalkan.');
       if (pf.status === 'Converted') {
         throw new BusinessError('Proforma sudah dikonversi ke Sales Invoice. Batalkan invoice-nya terlebih dulu.');
       }
       // A fully refunded DP stays Submitted and cannot be cancelled from the deposit menu, so it
-      // must not block here: only a DP that still pays something toward the proforma does.
+      // must not block here: only a DP that still pays something toward the proforma does. Its
+      // refunds cannot be cancelled afterwards (DEPOSIT_REFUND_PROFORMA_CANCELLED, depositRefundCancel.ts).
       const linkedDeposits = await tx.payment.findMany({
         where: { proformaInvoiceId: pf.id, status: 'Submitted', paymentType: 'CustomerDeposit' },
         select: { amount: true, refundedAmount: true },
