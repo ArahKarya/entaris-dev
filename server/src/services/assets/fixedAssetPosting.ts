@@ -4,10 +4,12 @@
 //
 // Month rule, by the fiscal year and lock date of the row's own month:
 //   open year, after the lock  dated the 1st of the month, in schedule order (DEPRECIATION_NOT_NEXT)
-//   open year, locked          first open day of the same year, still counted in the order; a lock up to
-//                              the year end is refused (PERIOD_LOCKED): moving it back books the right year
-//   closed or missing year     not posted (DEPRECIATION_PERIOD_CLOSED) and never holds a later month
-//                              back; postDepreciationArrearsInTx can catch it up
+//   open year, locked          first open day of the same year, still counted in the order
+//   open year, locked up to    not posted (PERIOD_LOCKED): moving the lock back books the right year. The
+//     the year end             year cannot be closed before the month is posted
+//   closed or missing year     not posted (DEPRECIATION_PERIOD_CLOSED); postDepreciationArrearsInTx can
+//                              catch it up
+// A month that cannot be posted never holds a later one back.
 //
 // Lock order (§2.2, shared with fixedAssetDepreciationCancel.ts): fixed_assets rows by id, fiscal
 // years, all DEP numbers, all accounts, then the journals.
@@ -31,12 +33,17 @@ type Tx = Prisma.TransactionClient;
 
 /** Error code: an earlier month of the asset that can still be posted is not posted yet. */
 export const DEPRECIATION_NOT_NEXT = 'DEPRECIATION_NOT_NEXT';
-/** Error code: the month lies in a closed fiscal year or in none; only arrears can post it. */
+/** Error code: the month lies in a closed fiscal year or in none, so it is not posted the ordinary way. */
 export const DEPRECIATION_PERIOD_CLOSED = 'DEPRECIATION_PERIOD_CLOSED';
 /** Error code: the row is 0 or negative (an old schedule), so there is nothing to journal. */
 export const DEPRECIATION_AMOUNT_INVALID = 'DEPRECIATION_AMOUNT_INVALID';
 /** Error code: arrears asked for a month whose fiscal year is open; post it the ordinary way. */
 export const DEPRECIATION_NOT_ARREARS = 'DEPRECIATION_NOT_ARREARS';
+/**
+ * Error code (409): arrears asked for a month without a fiscal year. Such a month normally lies before
+ * the cut-over, where its depreciation is part of the opening balance; the caller has to confirm it is not.
+ */
+export const DEPRECIATION_MAY_BE_IN_OPENING = 'DEPRECIATION_MAY_BE_IN_OPENING';
 
 const ALREADY_POSTED_MESSAGE = 'Depresiasi sudah diposting.';
 
@@ -91,10 +98,7 @@ interface Refusal {
 /** What the calendar says about a month, whatever asset it belongs to. */
 type MonthRuling =
   | { kind: 'post'; posting: PostingDay }
-  /** The year is open, so the month keeps its place in the order, but it cannot be posted now. */
-  | { kind: 'wait'; refusal: Refusal }
-  /** Closed or missing year: out of the order. */
-  | { kind: 'closed'; refusal: Refusal };
+  | { kind: 'refused'; refusal: Refusal };
 
 function groupBy<T>(rows: readonly T[], keyOf: (row: T) => string): Map<string, T[]> {
   const groups = new Map<string, T[]>();
@@ -128,13 +132,13 @@ async function rulingFor(tx: Tx, originDay: string, now: Date): Promise<MonthRul
   const period = originDay.slice(0, 7);
   const year = await fiscalYearOn(tx, startOfBusinessDay(originDay));
   if (!year) {
-    return { kind: 'closed', refusal: {
+    return { kind: 'refused', refusal: {
       code: DEPRECIATION_PERIOD_CLOSED,
-      message: `Belum ada tahun buku untuk penyusutan ${period}. Buat tahun bukunya, atau susulkan ke Laba Ditahan bila bulan itu sebelum tahun buku pertama.`,
+      message: `Belum ada tahun buku untuk penyusutan ${period}. Buat tahun bukunya bila memang belum dibuat. Bulan sebelum tahun buku pertama termasuk akumulasi penyusutan di saldo awal aset; susulkan hanya bila belum pernah dibebankan di sana.`,
     } };
   }
   if (year.isClosed) {
-    return { kind: 'closed', refusal: {
+    return { kind: 'refused', refusal: {
       code: DEPRECIATION_PERIOD_CLOSED,
       message: `Tahun buku ${year.name} sudah ditutup, jadi penyusutan ${period} dilewati. Bulan berikutnya tetap bisa diposting; pemegang hak journal.control bisa menyusulkannya ke Laba Ditahan.`,
     } };
@@ -145,12 +149,12 @@ async function rulingFor(tx: Tx, originDay: string, now: Date): Promise<MonthRul
   };
   try {
     const posting = await postingDayFor(tx, originDay, { now });
-    return posting.crossesOpenYear ? { kind: 'wait', refusal: lockedToYearEnd } : { kind: 'post', posting };
+    return posting.crossesOpenYear ? { kind: 'refused', refusal: lockedToYearEnd } : { kind: 'post', posting };
   } catch (error) {
     if (!(error instanceof BusinessError)) throw error;
     // The year itself exists, so a missing year here is the one after a lock up to the year end.
-    if (error.code === FISCAL_YEAR_MISSING) return { kind: 'wait', refusal: lockedToYearEnd };
-    return { kind: 'wait', refusal: { code: error.code ?? PERIOD_LOCKED, message: error.message } };
+    if (error.code === FISCAL_YEAR_MISSING) return { kind: 'refused', refusal: lockedToYearEnd };
+    return { kind: 'refused', refusal: { code: error.code ?? PERIOD_LOCKED, message: error.message } };
   }
 }
 
@@ -236,7 +240,7 @@ async function planAsset(
   const wanted = new Set(requested.map((e) => e.id));
   const planned: PlannedDepreciation[] = [];
   const skipped = requested.filter((e) => e.isPosted).map((e) => skip(e, { code: STALE_STATUS, message: ALREADY_POSTED_MESSAGE }));
-  /** Earliest month that should be posted before the ones after it, and is not. */
+  /** Earliest month that the calendar lets through and that is not posted: it goes before the later ones. */
   let heldBy: string | null = null;
   for (const entry of unposted) {
     const isWanted = wanted.has(entry.id);
@@ -245,11 +249,11 @@ async function planAsset(
       continue;
     }
     const ruling = await rule(businessDay(entry.periodDate));
-    if (ruling.kind === 'closed') {
+    if (ruling.kind === 'refused') {
       if (isWanted) skipped.push(skip(entry, ruling.refusal));
       continue;
     }
-    if (isWanted && heldBy === null && ruling.kind === 'post' && !accountProblem) {
+    if (isWanted && heldBy === null && !accountProblem) {
       planned.push({
         ...rowOf(entry, asset),
         posting: ruling.posting,
@@ -264,7 +268,7 @@ async function planAsset(
         code: DEPRECIATION_NOT_NEXT,
         message: `Penyusutan ${heldBy} belum diposting. Posting bulan itu dulu, baru ${periodOf(entry)}.`,
       };
-      const refusal = notNext ?? (ruling.kind === 'wait' ? ruling.refusal : accountProblem);
+      const refusal = notNext ?? accountProblem;
       if (refusal) skipped.push(skip(entry, refusal));
     }
     heldBy ??= periodOf(entry);
@@ -353,14 +357,20 @@ export interface DepreciationArrearsInput {
   now: Date;
   /** Accept an asset disposed without a journal (the catch-up of old disposals). No API route sets it. */
   allowDisposed?: boolean;
+  /**
+   * Months without a fiscal year were never charged in the opening balance. Without it they are refused
+   * (DEPRECIATION_MAY_BE_IN_OPENING): booking them again would double the accumulated depreciation.
+   */
+  confirmNotInOpening?: boolean;
   /** Appended to the narration. */
   reason?: string;
 }
 
 /**
  * Catches up months of a closed or missing fiscal year: one journal per row, dated the first day of the
- * open period. The rows become posted like any other, so the register and the un-post need no special
- * case. All or nothing: a row that is posted, or whose year is open (DEPRECIATION_NOT_ARREARS), refuses
+ * open period. The rows become posted like any other, so the register needs no special case; the un-post
+ * accepts them in any order. All or nothing: a row that is posted, whose year is open
+ * (DEPRECIATION_NOT_ARREARS), or without a year and unconfirmed (DEPRECIATION_MAY_BE_IN_OPENING) refuses
  * the call. The route behind it requires journal.control.
  */
 export async function postDepreciationArrearsInTx(tx: Tx, input: DepreciationArrearsInput): Promise<PostedDepreciation[]> {
@@ -387,6 +397,13 @@ export async function postDepreciationArrearsInTx(tx: Tx, input: DepreciationArr
       throw new BusinessError(
         `Tahun buku ${year.name} masih terbuka, jadi penyusutan ${periodOf(entry)} diposting seperti biasa, bukan sebagai susulan.`,
         DEPRECIATION_NOT_ARREARS,
+      );
+    }
+    if (!year && !input.confirmNotInOpening) {
+      throw new BusinessError(
+        `Belum ada tahun buku untuk penyusutan ${periodOf(entry)}. Bila bulan itu sebelum tahun buku pertama, penyusutannya biasanya sudah termasuk akumulasi di saldo awal, dan menyusulkannya membuat akumulasi tercatat dua kali. Periksa saldo awal akun akumulasi, lalu konfirmasi bila bulan itu memang belum pernah dibebankan.`,
+        DEPRECIATION_MAY_BE_IN_OPENING,
+        409,
       );
     }
     const posting = await postingDayFor(tx, originDay, { now: input.now, moveFromMissingYear: true });

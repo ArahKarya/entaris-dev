@@ -18647,7 +18647,7 @@
       "group": "Akuntansi",
       "toolset": "akuntansi",
       "module": "fixed_assets",
-      "desc": "Memposting satu baris jadwal penyusutan (entryId) menjadi jurnal. Menaikkan akumulasi penyusutan dan menurunkan nilai buku aset. Harus urut bulan: bulan lebih awal yang masih bisa diposting harus diposting dulu. Bulan yang terkunci di tahun terbuka dijurnal di hari pertama periode terbuka; bulan di tahun buku tertutup atau tanpa tahun buku tidak diposting di sini (pakai fa_depreciation_arrears) dan tidak menahan bulan berikutnya.",
+      "desc": "Memposting satu baris jadwal penyusutan (entryId) menjadi jurnal. Menaikkan akumulasi penyusutan dan menurunkan nilai buku aset. Harus urut bulan: bulan lebih awal yang masih bisa diposting harus diposting dulu. Bulan yang terkunci di tahun terbuka dijurnal di hari pertama periode terbuka; bulan di tahun buku tertutup tidak diposting di sini (pakai fa_depreciation_arrears). Bulan sebelum tahun buku pertama termasuk akumulasi di saldo awal, bukan diposting. Bulan yang tidak bisa diposting tidak menahan bulan berikutnya.",
       "risk": "critical",
       "roles": [
         "Admin",
@@ -18690,7 +18690,7 @@
         "400 FIXED_ASSET_NOT_ACTIVE: aset sudah tidak aktif (dilepas)",
         "400 DEPRECIATION_NOT_NEXT: bulan yang disebut di pesan belum diposting; posting bulan itu dulu",
         "400 STALE_STATUS: depresiasi sudah diposting (juga klik ganda/retry atau posting lain yang lebih dulu; tidak diposting dua kali)",
-        "400 DEPRECIATION_PERIOD_CLOSED: tahun buku bulan itu sudah ditutup atau tidak ada; susulkan lewat fa_depreciation_arrears",
+        "400 DEPRECIATION_PERIOD_CLOSED: tahun buku bulan itu sudah ditutup (susulkan lewat fa_depreciation_arrears) atau tidak ada (buat tahun bukunya; bulan sebelum tahun buku pertama biasanya sudah ada di saldo awal, jangan langsung disusulkan)",
         "400 PERIOD_LOCKED: bulannya belum tiba, atau tahun buku terbuka terkunci sampai akhir tahun; minta pemegang hak period.lock memundurkan kunci",
         "400 DEPRECIATION_AMOUNT_INVALID: nilai baris jadwal nol atau negatif (jadwal lama)"
       ],
@@ -18710,7 +18710,7 @@
       "group": "Akuntansi",
       "toolset": "akuntansi",
       "module": "fixed_assets",
-      "desc": "Menyusulkan penyusutan satu aset untuk bulan-bulan yang tahun bukunya sudah ditutup atau tidak ada (sebelum tahun buku pertama). Satu jurnal per bulan, bertanggal hari pertama periode terbuka, lawan Laba Ditahan (default) atau beban penyusutan. Semua baris berhasil atau tidak sama sekali. Bulan di tahun yang masih terbuka ditolak: pakai fa_depreciate. Butuh capability journal.control.",
+      "desc": "Menyusulkan penyusutan satu aset untuk bulan-bulan yang tahun bukunya sudah ditutup atau tidak ada (sebelum tahun buku pertama). Satu jurnal per bulan, bertanggal hari pertama periode terbuka, lawan Laba Ditahan (default) atau beban penyusutan. Semua baris berhasil atau tidak sama sekali. Bulan di tahun yang masih terbuka ditolak: pakai fa_depreciate. PERINGATAN: bulan sebelum tahun buku pertama biasanya sudah termasuk akumulasi penyusutan di saldo awal; menyusulkannya membuat akumulasi tercatat dua kali. Jangan sarankan susulan untuk bulan itu sebelum pengguna memeriksa saldo awal akun akumulasi. Butuh capability journal.control.",
       "risk": "critical",
       "roles": [
         "Admin"
@@ -18719,7 +18719,8 @@
         "id": "string",
         "entryIds": "array<string>",
         "counter": "string",
-        "reason": "string"
+        "reason": "string",
+        "confirmNotInOpening": "boolean"
       },
       "params": [
         {
@@ -18753,6 +18754,13 @@
           "type": "string",
           "required": true,
           "description": "Alasan 5-500 karakter; ditulis di narasi jurnal."
+        },
+        {
+          "name": "confirmNotInOpening",
+          "in": "body",
+          "type": "boolean",
+          "required": false,
+          "description": "true = pengguna sudah memeriksa dan memastikan bulan tanpa tahun buku itu belum pernah dibebankan di saldo awal. Jangan diisi tanpa konfirmasi pengguna."
         }
       ],
       "output": {
@@ -18766,10 +18774,11 @@
       "level": 1,
       "phase": 1,
       "draftCapable": false,
-      "postingEffect": "Per baris: jurnal DEP-YYYYMM-NNNN bertanggal hari pertama periode terbuka, DR Laba Ditahan (atau Beban Penyusutan) / CR Akumulasi Penyusutan. Baris jadwal ditandai isPosted; accumulatedDepreciation dan bookValue aset diperbarui. Bisa dibatalkan lewat fa_depreciation_cancel seperti posting biasa.",
+      "postingEffect": "Per baris: jurnal DEP-YYYYMM-NNNN bertanggal hari pertama periode terbuka, DR Laba Ditahan (atau Beban Penyusutan) / CR Akumulasi Penyusutan. Baris jadwal ditandai isPosted; accumulatedDepreciation dan bookValue aset diperbarui. Bisa dibatalkan lewat fa_depreciation_cancel selama periode jurnalnya terbuka, juga bila bulan sesudahnya sudah terposting.",
       "confirm_template": "Susulkan penyusutan {entryIds} aset {id} ke {counter}? Alasan: {reason}",
       "errors": [
         "400 DEPRECIATION_NOT_ARREARS: tahun buku bulan itu masih terbuka; posting lewat fa_depreciate",
+        "409 DEPRECIATION_MAY_BE_IN_OPENING: bulan itu tidak punya tahun buku dan mungkin sudah ada di saldo awal; minta pengguna memeriksa, lalu ulangi dengan confirmNotInOpening=true hanya bila belum pernah dibebankan",
         "400 DEPRECIATION_ENTRY_NOT_FOUND: ada baris yang tidak ditemukan atau bukan milik aset ini",
         "400 STALE_STATUS: ada baris yang sudah diposting",
         "400 FIXED_ASSET_NOT_ACTIVE: aset sudah tidak aktif (dilepas)",
@@ -18795,7 +18804,7 @@
       "group": "Akuntansi",
       "toolset": "akuntansi",
       "module": "fixed_assets",
-      "desc": "Membatalkan posting satu baris jadwal penyusutan aset: jurnal DEP-… di-void, baris kembali belum diposting, akumulasi penyusutan turun dan nilai buku naik sebesar nilai baris. Hanya baris terposting terakhir (seq terbesar) per aset; batalkan mundur satu per satu. Setelah dibatalkan baris bisa diposting ulang (fa_depreciate) dengan nomor DEP baru. Butuh capability doc.cancel.",
+      "desc": "Membatalkan posting satu baris jadwal penyusutan aset: jurnal DEP-… di-void, baris kembali belum diposting, akumulasi penyusutan turun dan nilai buku naik sebesar nilai baris. Hanya baris terposting terakhir (seq terbesar) per aset; batalkan mundur satu per satu. Pengecualian: baris susulan (fa_depreciation_arrears) bisa dibatalkan kapan saja selama periode jurnalnya terbuka. Setelah dibatalkan baris bisa diposting ulang (fa_depreciate) dengan nomor DEP baru. Butuh capability doc.cancel.",
       "risk": "critical",
       "roles": [
         "Admin",
@@ -18840,10 +18849,10 @@
       "level": 1,
       "phase": 1,
       "draftCapable": false,
-      "postingEffect": "Void jurnal DEP-… baris itu (DR Beban Penyusutan / CR Akumulasi Penyusutan): jurnal Cancelled dengan ID pembatal dan alasan, ledger isCancelled, saldo akun dibalik. Baris jadwal isPosted=false (journalEntryId dikosongkan); accumulatedDepreciation aset berkurang dan bookValue bertambah sebesar nilai baris. Nomor DEP tidak dipakai ulang.",
+      "postingEffect": "Void jurnal DEP-… baris itu (DR Beban Penyusutan, atau Laba Ditahan untuk susulan / CR Akumulasi Penyusutan): jurnal Cancelled dengan ID pembatal dan alasan, ledger isCancelled, saldo akun dibalik. Baris jadwal isPosted=false (journalEntryId dikosongkan); accumulatedDepreciation aset berkurang dan bookValue bertambah sebesar nilai baris. Nomor DEP tidak dipakai ulang.",
       "confirm_template": "Batalkan posting penyusutan baris {entryId} aset {id}? Jurnal penyusutannya di-void dan nilai buku aset dipulihkan.",
       "errors": [
-        "400 DEPRECIATION_NOT_LAST: masih ada baris periode lebih akhir yang terposting; batalkan dari periode terakhir dulu",
+        "400 DEPRECIATION_NOT_LAST: masih ada baris periode lebih akhir yang terposting; batalkan dari periode terakhir dulu (tidak berlaku untuk baris susulan)",
         "400 STALE_STATUS: baris belum diposting atau postingnya sudah dibatalkan (juga hasil klik ganda/retry; tidak ada yang dibalik dua kali)",
         "400 PERIOD_CLOSED: tahun buku jurnal penyusutan tertutup, koreksi lewat jurnal manual di periode berjalan",
         "400 PERIOD_LOCKED: tanggal dokumen pada atau sebelum tanggal kunci periode bulanan (period_lock_get); minta pemegang hak period.lock memundurkan kunci",
@@ -18855,7 +18864,7 @@
         "400: alasan pembatalan maksimal 500 karakter"
       ],
       "prerequisites": [
-        "Aset berstatus Active (aset yang sudah dilepas tidak bisa dibatalkan posting penyusutannya; koreksi lewat jurnal manual) dan baris jadwal yang dibatalkan adalah baris terposting dengan periode paling akhir.",
+        "Aset berstatus Active (aset yang sudah dilepas tidak bisa dibatalkan posting penyusutannya; koreksi lewat jurnal manual) dan baris jadwal yang dibatalkan adalah baris terposting dengan periode paling akhir, atau baris susulan.",
         "Tahun buku jurnal penyusutan masih terbuka.",
         "User memiliki capability doc.cancel."
       ],

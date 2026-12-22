@@ -74,6 +74,7 @@ const DepreciationArrearsSchema = z.object({
   entryIds: z.array(z.string().uuid('entryId harus UUID valid.')).min(1, 'Pilih minimal satu bulan penyusutan.').max(1200),
   counter: z.enum(['RETAINED_EARNINGS', 'EXPENSE']).optional().default('RETAINED_EARNINGS'),
   reason: z.string().trim().min(5, 'Alasan susulan penyusutan wajib diisi (minimal 5 karakter).').max(500),
+  confirmNotInOpening: z.boolean().optional().default(false),
 });
 
 // Bulk depreciate: body { month: 'YYYY-MM' } atau kosong (default bulan
@@ -282,7 +283,8 @@ router.post('/:id/depreciate', async (req: AuthRequest, res) => {
 
 // POST /:id/depreciation/arrears — catch up months of a closed or missing fiscal year (requires
 // journal.control): one journal per row on the first day of the open period, against retained earnings
-// unless `counter` says the expense account. All rows or none.
+// unless `counter` says the expense account. All rows or none. Months without a fiscal year answer 409
+// DEPRECIATION_MAY_BE_IN_OPENING until `confirmNotInOpening` is sent.
 router.post('/:id/depreciation/arrears', requireCap('journal.control'), async (req: AuthRequest, res) => {
   const body = validateBody(DepreciationArrearsSchema, req.body, res);
   if (!body) return;

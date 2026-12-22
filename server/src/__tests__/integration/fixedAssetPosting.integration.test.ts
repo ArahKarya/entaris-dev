@@ -7,7 +7,8 @@
  *   two numbers; runs of different months over the same accounts: no deadlock.
  * - Months post in order; a locked month goes to the first open day of the same year and does not block
  *   the close; a month of a closed or missing year holds nothing back and is caught up against retained
- *   earnings; a lock up to the year end is refused while the year is open.
+ *   earnings, after a confirmation when the year is missing, and can be un-posted out of order; a lock up
+ *   to the year end refuses the months of that year only, while the year is open.
  * - Rows a bulk run holds back are reported and the rest is posted; the dry run says the same.
  *
  * Rollback transactions, except the parallel tests, which commit a fiscal year and delete it again.
@@ -37,10 +38,10 @@ import fixedAssetsRouter from '../../routes/fixedAssets';
 import fiscalYearsRouter from '../../routes/fiscalYears';
 import { createFixedAssetInTx } from '../../services/assets/fixedAssetCreate';
 import {
-  DEPRECIATION_AMOUNT_INVALID, DEPRECIATION_NOT_ARREARS, DEPRECIATION_NOT_NEXT, DEPRECIATION_PERIOD_CLOSED,
+  DEPRECIATION_AMOUNT_INVALID, DEPRECIATION_MAY_BE_IN_OPENING, DEPRECIATION_NOT_ARREARS, DEPRECIATION_NOT_NEXT, DEPRECIATION_PERIOD_CLOSED,
   postDepreciationArrearsInTx, postDepreciationEntriesInTx,
 } from '../../services/assets/fixedAssetPosting';
-import { DEPRECIATION_ENTRY_NOT_FOUND, FIXED_ASSET_NOT_ACTIVE } from '../../services/fixedAssetDepreciationCancel';
+import { DEPRECIATION_ENTRY_NOT_FOUND, DEPRECIATION_NOT_LAST, FIXED_ASSET_NOT_ACTIVE } from '../../services/fixedAssetDepreciationCancel';
 import { ACCOUNT_INACTIVE } from '../../services/ledger/accountGuard';
 import { accountBalancesAsOf } from '../../services/ledger/ledgerQueries';
 import { invalidatePermissionCache } from '../../services/permissionService';
@@ -121,6 +122,13 @@ const postOne = (w: World, id: string, entryId: string) => call(w, '/:id/depreci
 const bulk = (w: World, month: string, dryRun = false) => call(w, '/depreciate-bulk', { month, dryRun });
 const lock = (tx: Tx, w: World, lockDate: string | null) => setPeriodLockInTx(tx, { lockDate, reason: 'Uji penyusutan', userId: w.userId });
 
+/** Unposted rows the close checklist counts for the year. */
+async function unpostedAtClose(w: World, fiscalYearId: string): Promise<number> {
+  const list = await callRoute(fiscalYearsRouter, 'get', '/:id/close-checklist', { params: { id: fiscalYearId }, ...w.actor });
+  expect(list.status, JSON.stringify(list.body)).toBe(200);
+  return list.body.checks.find((c: { id: string }) => c.id === 'depreciation-unposted').count;
+}
+
 /** Schedule rows by month ('2436-02' -> entry id). */
 async function schedule(tx: Tx, assetId: string): Promise<Record<string, string>> {
   const rows = await tx.depreciationEntry.findMany({ where: { fixedAssetId: assetId } });
@@ -184,15 +192,12 @@ d('month rule', () => {
       expect((await journalOf(tx, e[`${Y}-02`]))!.narration).toContain(`${Y}-02 (periode asal ${Y}-02-01)`);
       expect((await postOne(w, id, e[`${Y}-03`])).status).toBe(200);
 
-      const list = await callRoute(fiscalYearsRouter, 'get', '/:id/close-checklist', { params: { id: w.fy.id }, ...w.actor });
-      expect(list.status, JSON.stringify(list.body)).toBe(200);
-      const unposted = list.body.checks.find((c: { id: string }) => c.id === 'depreciation-unposted');
-      expect(unposted).toMatchObject({ count: 0 });
+      expect(await unpostedAtClose(w, w.fy.id)).toBe(0);
       await assertReportsAgree(tx, { day: w.fy.endDay, fyStart: w.fy.startDay });
     });
   });
 
-  it('a lock up to 31 December while the year is open is refused, with or without a next year', async () => {
+  it('a lock up to 31 December refuses December while the year is open, with or without a next year, and holds no later month back', async () => {
     await inWorld(`${NEXT}-02-10`, async (tx, w) => {
       const { id } = await registerAsset(w, { day: `${Y}-11-15`, cost: 2.4 * JT, months: 2 });
       const e = await schedule(tx, id);
@@ -202,11 +207,17 @@ d('month rule', () => {
         expect(r).toMatchObject({ status: 400, body: { code: PERIOD_LOCKED } });
         expect(r.body.error).toContain('memundurkan kunci');
       };
-      await refused();
-      // December can still reach its own year, so January waits for it.
-      expect((await postOne(w, id, e[`${NEXT}-01`])).body.code).toBe(DEPRECIATION_NOT_NEXT);
       await tx.fiscalYear.delete({ where: { id: w.next.id } });
       await refused();
+      await createFiscalYear(tx, { year: NEXT });
+      await refused();
+      expect((await bulk(w, `${NEXT}-01`)).body).toMatchObject({ posted: 1, skipped: 0, items: [{ journalDate: `${NEXT}-01-01` }] });
+      expect(await unpostedAtClose(w, w.fy.id)).toBe(1);
+
+      await lock(tx, w, `${Y}-11-30`);
+      expect((await postOne(w, id, e[`${Y}-12`])).body).toMatchObject({ success: true, journalDate: `${Y}-12-01` });
+      expect(await unpostedAtClose(w, w.fy.id)).toBe(0);
+      await assertReportsAgree(tx, { day: w.fy.endDay, fyStart: w.fy.startDay });
     });
   });
 
@@ -230,7 +241,14 @@ d('month rule', () => {
       expect((await arrears([e[`${Y}-05`], e[`${NEXT}-02`]])).body.code).toBe(DEPRECIATION_NOT_ARREARS);
       expect(await gl(tx, w.retained, `${NEXT}-12-31`)).toBe(0);
 
-      const done = await arrears([e[`${Y}-05`], e[`${Y - 1}-11`]]);
+      // Without a fiscal year the month may already be in the opening balance: refused until confirmed.
+      const both = [e[`${Y}-05`], e[`${Y - 1}-11`]];
+      const unconfirmed = await arrears(both);
+      expect(unconfirmed).toMatchObject({ status: 409, body: { code: DEPRECIATION_MAY_BE_IN_OPENING } });
+      expect(unconfirmed.body.error).toContain(`${Y - 1}-11`);
+      expect(await gl(tx, w.retained, `${NEXT}-12-31`)).toBe(0);
+
+      const done = await arrears(both, { confirmNotInOpening: true });
       expect(done.status, JSON.stringify(done.body)).toBe(200);
       expect(done.body).toMatchObject({ posted: 2, totalAmount: 2.4 * JT, jeNumbers: [`DEP-${NEXT}01-0002`, `DEP-${NEXT}01-0003`] });
       const journal = await journalOf(tx, e[`${Y - 1}-11`]);
@@ -246,6 +264,41 @@ d('month rule', () => {
       expect([Number(asset.accumulatedDepreciation), Number(asset.bookValue)]).toEqual([4.8 * JT, 14.4 * JT]);
       expect(await gl(tx, w.registers.accumulated.id, `${NEXT}-12-31`)).toBe(-4.8 * JT);
       expect(await gl(tx, w.registers.depreciationExpense.id, `${NEXT}-12-31`)).toBe(2.4 * JT);
+      await assertReportsAgree(tx, { day: `${NEXT}-12-31`, fyStart: `${NEXT}-01-01` });
+    });
+  });
+
+  it('arrears are un-posted while later months stay posted, also after their year is opened again; ordinary months keep the order', async () => {
+    await inWorld(`${NEXT}-03-10`, async (tx, w) => {
+      const id = await oldAsset(tx, w, `${Y}-10-15`, 4); // Nov 2436 .. Feb 2437
+      const e = await schedule(tx, id);
+      const setClosed = (isClosed: boolean) => tx.fiscalYear.update({ where: { id: w.fy.id }, data: { isClosed, closedAt: isClosed ? new Date() : null } });
+      const cancel = (month: string) => callRoute(fixedAssetsRouter, 'post', '/:id/depreciation/:entryId/cancel', {
+        params: { id, entryId: e[month] }, body: { reason: 'Salah akun lawan' }, ...w.actor,
+      });
+      const figures = async () => {
+        const asset = await tx.fixedAsset.findUniqueOrThrow({ where: { id } });
+        const balanceOf = (accountId: string) => gl(tx, accountId, `${NEXT}-12-31`);
+        return {
+          accumulated: Number(asset.accumulatedDepreciation), book: Number(asset.bookValue), accumGl: await balanceOf(w.registers.accumulated.id),
+          expenseGl: await balanceOf(w.registers.depreciationExpense.id), retainedGl: await balanceOf(w.retained),
+        };
+      };
+      await setClosed(true);
+      for (const month of [`${NEXT}-01`, `${NEXT}-02`]) expect((await postOne(w, id, e[month])).status).toBe(200);
+      const before = await figures();
+      expect(before).toMatchObject({ accumulated: 2.4 * JT, accumGl: -2.4 * JT, expenseGl: 2.4 * JT, retainedGl: 0 });
+
+      for (const [counter, reopened] of [['EXPENSE', false], ['RETAINED_EARNINGS', true]] as const) {
+        const done = await call(w, '/:id/depreciation/arrears', { entryIds: [e[`${Y}-12`]], counter, reason: 'Terlewat' }, id);
+        expect(done.status, JSON.stringify(done.body)).toBe(200);
+        expect(await figures()).toMatchObject({ accumulated: 3.6 * JT, accumGl: -3.6 * JT });
+        if (reopened) await setClosed(false);
+        const undone = await cancel(`${Y}-12`);
+        expect(undone, JSON.stringify(undone.body)).toMatchObject({ status: 200, body: { entryNumber: done.body.jeNumbers[0], amount: 1.2 * JT } });
+        expect(await figures()).toEqual(before);
+      }
+      expect((await cancel(`${NEXT}-01`)).body.code).toBe(DEPRECIATION_NOT_LAST);
       await assertReportsAgree(tx, { day: `${NEXT}-12-31`, fyStart: `${NEXT}-01-01` });
     });
   });

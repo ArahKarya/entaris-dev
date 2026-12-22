@@ -5,13 +5,16 @@
 // accumulatedDepreciation and bookValue by the row amount. Cancelling does the opposite for the
 // newest posted row only: the journal is voided (not deleted, so its DEP number is never used
 // again), the row goes back to unposted and the asset figures are restored. The schedule stays a
-// sequence: an older row cannot be un-posted while a later one is posted.
+// sequence: an older row cannot be un-posted while a later one is posted. Arrears are outside that
+// sequence, as they are when posting (services/assets/fixedAssetPosting.ts), and can be un-posted any time.
 //
 // Order is the schedule's seq, not periodDate: old schedules can hold two rows of the same month (E8-R2).
 
 import type { Prisma } from '@prisma/client';
+import { startOfBusinessDay } from '../utils/businessDate';
 import { BusinessError } from '../utils/errors';
 import { voidJournalInTx } from '../utils/journalCancel';
+import { businessDay, fiscalYearOn } from '../utils/periodGuard';
 import { STALE_STATUS, type CancelTrail } from '../utils/cancelClaim';
 
 type Tx = Prisma.TransactionClient;
@@ -54,7 +57,7 @@ function formatPeriod(date: Date): string {
  *
  * Rejects (BusinessError, 400): a row that is not this asset's (DEPRECIATION_ENTRY_NOT_FOUND), a row
  * that is not posted, including the loser of a double click (STALE_STATUS), a disposed asset
- * (FIXED_ASSET_NOT_ACTIVE), a row with a later posted row (DEPRECIATION_NOT_LAST), a closed fiscal
+ * (FIXED_ASSET_NOT_ACTIVE), a row with a later posted row (DEPRECIATION_NOT_LAST; not for arrears), a closed fiscal
  * year of the journal (PERIOD_CLOSED) and a row whose journal is missing or already voided
  * (DEPRECIATION_JOURNAL_MISSING). The asset row is locked first, so two cancels on one asset run
  * one after the other.
@@ -81,7 +84,15 @@ export async function cancelDepreciationEntryInTx(
     );
   }
 
-  const later = await tx.depreciationEntry.findFirst({
+  const journal = entry.journalEntryId
+    ? await tx.journalEntry.findUnique({ where: { id: entry.journalEntryId }, include: { items: true } })
+    : null;
+  // Only arrears are journalled in another fiscal year than their month's, which was closed or missing.
+  // Compared with the journal, so they stay arrears after that year is opened again.
+  const ownYear = await fiscalYearOn(tx, startOfBusinessDay(businessDay(entry.periodDate)));
+  const isArrears = journal !== null && journal.fiscalYearId !== ownYear?.id;
+
+  const later = isArrears ? null : await tx.depreciationEntry.findFirst({
     where: { fixedAssetId: asset.id, isPosted: true, seq: { gt: entry.seq } },
     orderBy: { seq: 'desc' },
     select: { periodDate: true },
@@ -92,10 +103,6 @@ export async function cancelDepreciationEntryInTx(
       DEPRECIATION_NOT_LAST,
     );
   }
-
-  const journal = entry.journalEntryId
-    ? await tx.journalEntry.findUnique({ where: { id: entry.journalEntryId }, include: { items: true } })
-    : null;
   if (!journal) throw new BusinessError(JOURNAL_MISSING_MESSAGE, DEPRECIATION_JOURNAL_MISSING);
 
   // The row claim is the first write: of two cancels only one gets count 1 (the asset lock already
