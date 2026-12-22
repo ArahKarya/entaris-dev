@@ -11331,7 +11331,7 @@
       "group": "Laporan",
       "toolset": "laporan",
       "module": "reports",
-      "desc": "Laporan HPP/margin kotor per item dari baris faktur penjualan (status bukan Draft/Cancelled) pada periode: omzet, qty, HPP = qty x rata-rata biaya (WAC) item SAAT INI, margin. Default awal tahun s.d. hari ini. Bukan HPP dari jurnal.",
+      "desc": "Laporan HPP/margin kotor per item dari nilai yang DIPOSTING pada periode (Invoice penjualan bukan Draft/Cancelled, menurut tanggal Invoice): HPP = nilai mutasi keluar Surat Jalan aktif yang ditagih baris itu (Invoice lama tanpa Surat Jalan: mutasi keluar milik Invoice), pendapatan = DPP neto baris (sesudah potongan/biaya lain header, tanpa PPN/PPh), dikurangi retur penjualan aktif bertanggal di periode (DPP neto retur dan nilai barang masuk retur). Tidak dihitung ulang dengan rata-rata biaya sekarang. Invoice lama yang PPN header-nya dijurnal sebagai pendapatan hanya dihitung DPP-nya (meta.headerTaxInRevenue). glCheck membandingkan HPP laporan dengan mutasi akun peran HPP periode yang sama per asal (SalesInvoice, SalesReturn, InventoryTrueUp, ProductionRun, tipe mutasi stok lain, Other); difference = HPP yang bukan dari penjualan (produksi, true-up, opname, manual). Default awal tahun s.d. hari ini.",
       "risk": "read",
       "roles": [
         "Admin",
@@ -11361,7 +11361,7 @@
       "output": {
         "report": "object"
       },
-      "outputSummary": "{period, items[] {itemId, itemCode, itemName, category, totalQty, totalRevenue, totalCogs, grossMargin, marginPct}, summary {totalRevenue, totalCogs, grossProfit, grossMarginPct}}.",
+      "outputSummary": "{period, items[] {itemId, itemCode, itemName, category, unit, totalQty (neto retur), soldQty, returnedQty, totalRevenue (DPP neto, neto retur), salesRevenue, returnRevenue, totalCogs (HPP diposting, neto retur), salesCogs, returnCogs, grossMargin, marginPct}, summary {totalRevenue, totalCogs, grossProfit, grossMarginPct}, glCheck {glCogs, salesGlCogs, reportCogs, difference, salesDifference, sources[] {source, amount}}, meta {basis: posted, invoiceTotalMismatch[], headerTaxInRevenue[] {invoiceNumber, amount}}}.",
       "handler": "GET /api/reports/hpp",
       "permAction": "view",
       "enabled": true,
@@ -11730,7 +11730,7 @@
       "group": "Laporan",
       "toolset": "laporan",
       "module": "reports",
-      "desc": "Profitabilitas per SKU: omzet vs HPP bahan (WAC saat ini) vs HPP loaded (biaya batch bila baris faktur memilih batch). Default awal tahun s.d. hari ini; coveragePct = porsi baris yang punya batch.",
+      "desc": "Profitabilitas per SKU dari nilai yang DIPOSTING (sama dengan rpt_hpp): loadedCogs/postedCogs = HPP diposting (mutasi keluar Surat Jalan/Invoice lama, neto retur periode), totalRevenue = DPP neto neto retur; materialCogs = qty neto x rata-rata biaya item SAAT INI, hanya pembanding. coveragePct = porsi baris Invoice yang mutasi keluarnya ditemukan (linesWithBatch/totalLines). glCheck seperti rpt_hpp. Default awal tahun s.d. hari ini.",
       "risk": "read",
       "roles": [
         "Admin",
@@ -11760,7 +11760,7 @@
       "output": {
         "report": "object"
       },
-      "outputSummary": "{period, items[] {itemId, itemCode, itemName, unit, category, totalQty, totalRevenue, materialCogs, loadedCogs, coveragePct, ...}, summary {materialGrossProfit, loadedGrossProfit, materialMarginPct, loadedMarginPct}}.",
+      "outputSummary": "{period, items[] {itemId, itemCode, itemName, unit, category, totalQty, totalRevenue, materialCogs (pembanding rata-rata sekarang), loadedCogs (= postedCogs, HPP diposting), postedCogs, coveragePct, ...}, summary {materialGrossProfit, loadedGrossProfit, materialMarginPct, loadedMarginPct}, glCheck {glCogs, reportCogs, difference, salesDifference, sources[]}, meta {basis, invoiceTotalMismatch[], headerTaxInRevenue[]}}.",
       "handler": "GET /api/reports/profitability-per-sku",
       "permAction": "view",
       "enabled": true,

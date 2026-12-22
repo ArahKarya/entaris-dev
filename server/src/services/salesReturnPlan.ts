@@ -21,7 +21,7 @@ import { assertNoActiveArAdjustment, SALES_RETURN_HAS_AR_ADJUSTMENT } from './ar
 import { UNIT_COST_DP, VALUE_DP } from './inventory/inventoryValueMath';
 import { returnLineValue, type ReturnedFromDelivery } from './salesReturnLines';
 import {
-  allocateInvoiceAdjustments, salesReturnValues, splitReturnCredit, type InvoiceAdjustments, type ReturnedOfLine,
+  allocateInvoiceAdjustments, postedInvoiceAdjustments, salesReturnValues, splitReturnCredit, type InvoiceAdjustments, type ReturnedOfLine,
 } from './salesInvoiceMath';
 
 type Tx = Prisma.TransactionClient;
@@ -220,22 +220,20 @@ function assertNoDuplicateLines(items: SubmitSalesReturnInput['items']): void {
 }
 
 /**
- * The invoice's values split over its lines, checked against the grand total it posted. An invoice
- * from before per-line PPN (header tax_pct set, its lines at 0) posted grandTotal − subtotal on the
- * largest revenue account, not on PPN Keluaran: that difference is taken back as part of the line
- * adjustment, so a full return closes it at 0 and debits the account it credited. Any other
- * mismatch is refused, since the return could not mirror what the invoice posted.
+ * The invoice's values split over its lines as its revenue journal posted them
+ * (postedInvoiceAdjustments, a pre-per-line-PPN drift included). Any other mismatch is refused,
+ * since the return could not mirror what the invoice posted.
  */
 function invoiceAdjustments(invoice: LoadedInvoice): InvoiceAdjustments {
   const lines = invoice.items.map((i) => ({ amount: i.amount.toString(), taxPct: i.taxPct.toString(), pphPct: i.pphPct.toString() }));
-  const posted = allocateInvoiceAdjustments({ lines, potongan: invoice.potongan.toString(), biayaLain: invoice.biayaLain.toString() });
-  const drift = dec(invoice.grandTotal).minus(posted.grandTotal);
-  if (drift.isZero()) return posted;
-  if (!dec(invoice.taxPct).isZero()) {
-    return allocateInvoiceAdjustments({ lines, potongan: invoice.potongan.toString(), biayaLain: dec(invoice.biayaLain).plus(drift) });
-  }
+  const posted = postedInvoiceAdjustments({
+    lines, potongan: invoice.potongan.toString(), biayaLain: invoice.biayaLain.toString(),
+    headerTaxPct: invoice.taxPct.toString(), grandTotal: invoice.grandTotal.toString(),
+  });
+  if (posted) return posted;
+  const computed = allocateInvoiceAdjustments({ lines, potongan: invoice.potongan.toString(), biayaLain: invoice.biayaLain.toString() }).grandTotal;
   throw new BusinessError(
-    `Total Invoice ${invoice.invoiceNumber} (Rp ${dec(invoice.grandTotal).toFixed(2)}) tidak sama dengan jumlah barisnya (Rp ${posted.grandTotal.toFixed(2)}), sehingga retur tidak bisa dihitung. Minta akuntan memeriksa Invoice ini.`,
+    `Total Invoice ${invoice.invoiceNumber} (Rp ${dec(invoice.grandTotal).toFixed(2)}) tidak sama dengan jumlah barisnya (Rp ${computed.toFixed(2)}), sehingga retur tidak bisa dihitung. Minta akuntan memeriksa Invoice ini.`,
     SALES_RETURN_INVOICE_TOTAL_MISMATCH,
   );
 }

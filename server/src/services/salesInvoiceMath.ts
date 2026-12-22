@@ -136,6 +136,28 @@ export function allocateInvoiceAdjustments(input: InvoiceMathInput): InvoiceAdju
   };
 }
 
+/** An invoice as it was posted: its lines, header adjustments, header PPN % and grand total. */
+export interface PostedInvoiceInput extends InvoiceMathInput {
+  /** Header tax_pct: set only on invoices from before per-line PPN. */
+  headerTaxPct?: Decimal.Value | null;
+  grandTotal: Decimal.Value;
+}
+
+/**
+ * The line values of an invoice as its revenue journal posted them. An invoice from before per-line
+ * PPN (header tax_pct set, its lines at 0) posted grandTotal − subtotal on the largest revenue
+ * account, not on PPN Keluaran: that difference is part of the line adjustment. Null when the lines
+ * do not add up to the grand total any other way (the caller decides: the return refuses, a report
+ * lists the invoice).
+ */
+export function postedInvoiceAdjustments(input: PostedInvoiceInput): InvoiceAdjustments | null {
+  const posted = allocateInvoiceAdjustments(input);
+  const drift = new Decimal(input.grandTotal).minus(posted.grandTotal);
+  if (drift.isZero()) return posted;
+  if (new Decimal(input.headerTaxPct ?? 0).isZero()) return null;
+  return allocateInvoiceAdjustments({ ...input, biayaLain: new Decimal(input.biayaLain ?? 0).plus(drift) });
+}
+
 /** Σ of the values earlier active returns took from one invoice line. */
 export interface ReturnedOfLine {
   quantity: Decimal.Value;
