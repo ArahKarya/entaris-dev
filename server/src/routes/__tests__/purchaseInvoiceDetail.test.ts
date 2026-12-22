@@ -29,6 +29,7 @@ vi.mock('../../services/purchaseInvoiceLineAccounts', async (importOriginal) => 
 import purchaseRouter from '../purchase';
 import { needsApproval, queueApproval } from '../../services/approvalGate';
 import { PAYMENT_ALLOCATION_PAYMENT_SELECT } from '../../services/paymentAllocationDetail';
+import { systemAccounts } from '../../services/systemAccounts';
 
 let server: Server;
 let base = '';
@@ -51,6 +52,8 @@ afterAll(() => {
 });
 beforeEach(() => {
   vi.clearAllMocks();
+  // The detail flags cash accounts (E4-R13): Bank BRI 1.1.2 sits under the CASH group 1.1.
+  vi.spyOn(systemAccounts, 'cashAccountMatcher').mockResolvedValue((n: string) => n.startsWith('1.1'));
 });
 
 describe('GET /purchase/invoices/:id', () => {
