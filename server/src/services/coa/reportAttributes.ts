@@ -62,10 +62,11 @@ export interface SeedPatternRow {
 
 /**
  * The seed pattern (open question #1, PRD defaults). The migration
- * 20261203100000_account_report_attributes backfills exactly these rows (a unit test compares
- * them); here they are the last fallback for an account no value reaches through its parents, such
- * as 5.12 or 6.41 that the seed migrations created without a parent. A row applies to its number
- * and every number below it, the longest matching row wins, and only for the same root type.
+ * 20261203100000_account_report_attributes backfills exactly these rows, and prisma/seedReportPattern.ts
+ * is the seed's copy (unit tests compare all three). Here they are the last fallback, and only for a
+ * chain that passes a pattern account or a PATTERN_FALLBACK_NUMBERS account (see resolveOne). A row
+ * applies to its number and every number below it, the longest matching row wins, and only for the
+ * same root type.
  */
 export const SEED_PATTERN: readonly SeedPatternRow[] = [
   { accountNumber: '1.1', rootType: 'ASSET', reportGroup: 'CURRENT_ASSET', cashFlowCategory: 'CASH' },
@@ -91,6 +92,17 @@ export const SEED_PATTERN: readonly SeedPatternRow[] = [
   { accountNumber: '8', rootType: 'REVENUE', reportGroup: 'OTHER_INCOME', cashFlowCategory: 'OPERATING' },
   { accountNumber: '8.1', rootType: 'EXPENSE', reportGroup: 'FINANCE_COST', cashFlowCategory: null },
 ];
+
+/**
+ * System accounts the seed and the loose SQL create that can end up without a parent (the loose SQL
+ * runs before the seed on a new database, so 5.12 and 6.41 find no 5 / 6 to hang under). With the
+ * seed pattern numbers they are the only accounts the pattern classifies by number; any other
+ * account without a fitting value on itself or an ancestor stays unclassified for the accountant
+ * (open question #1). The migration NOTICE lists the same numbers (a unit test compares them).
+ */
+export const PATTERN_FALLBACK_NUMBERS: readonly string[] = ['5.12', '6.38', '6.39', '6.41'];
+
+const PATTERN_ANCHORS: ReadonlySet<string> = new Set([...SEED_PATTERN.map((r) => r.accountNumber), ...PATTERN_FALLBACK_NUMBERS]);
 
 /** What the resolver needs of an account (a Prisma Account row fits). */
 export interface AttributeAccount {
@@ -136,12 +148,16 @@ function underPattern(accountNumber: string, patternNumber: string): boolean {
   return accountNumber === patternNumber || accountNumber.startsWith(`${patternNumber}.`);
 }
 
-/** The longest seed pattern row over the number, of the same root type, that sets `pick`. */
-function patternValue<T>(account: AttributeAccount, pick: (row: SeedPatternRow) => T | null): ResolvedAttribute<T> {
+/** The longest seed pattern row over `accountNumber`, of the root type, that sets `pick`. */
+function patternValue<T>(
+  accountNumber: string,
+  rootType: RootType,
+  pick: (row: SeedPatternRow) => T | null,
+): ResolvedAttribute<T> {
   let best: { row: SeedPatternRow; value: T } | null = null;
   for (const row of SEED_PATTERN) {
     const value = pick(row);
-    if (value === null || row.rootType !== account.rootType || !underPattern(account.accountNumber, row.accountNumber)) continue;
+    if (value === null || row.rootType !== rootType || !underPattern(accountNumber, row.accountNumber)) continue;
     if (!best || row.accountNumber.length > best.row.accountNumber.length) best = { row, value };
   }
   return best ? { value: best.value, source: 'PATTERN', from: best.row.accountNumber } : NONE;
@@ -149,8 +165,11 @@ function patternValue<T>(account: AttributeAccount, pick: (row: SeedPatternRow) 
 
 /**
  * One attribute: the first value on the chain (own, then nearest ancestor) that fits the account's
- * root type, else the seed pattern. A value that does not fit (an ancestor of another root type in a
- * legacy tree) is passed over rather than reported.
+ * root type; else the seed pattern over the nearest chain account that is a pattern anchor (a seed
+ * pattern number or PATTERN_FALLBACK_NUMBERS), read for the account's root type; else unclassified.
+ * A value that does not fit (an ancestor of another root type in a legacy tree) is passed over
+ * rather than reported. A user account outside every anchor's subtree is never classified by its
+ * number (open question #1: inherit the parent, else empty and listed for review).
  */
 function resolveOne<T>(
   account: AttributeAccount,
@@ -165,7 +184,12 @@ function resolveOne<T>(
       return { value, source: node.id === account.id ? 'OWN' : 'INHERITED', from: node.accountNumber };
     }
   }
-  return patternValue(account, pick);
+  for (const node of chain) {
+    if (!PATTERN_ANCHORS.has(node.accountNumber)) continue;
+    const fromPattern = patternValue(node.accountNumber, account.rootType, pick);
+    if (fromPattern.value !== null) return fromPattern;
+  }
+  return NONE;
 }
 
 /** Effective attributes of every account given (pass the whole chart so parents can be found). */

@@ -4,10 +4,11 @@
  * Fixture year 2406 (plan §6.3): the accounts this file creates are numbered 1.6.2406n / 4.2406n /
  * 2.2.2406n and everything runs in a rollback transaction against the COA route handlers. No
  * journals are posted, so there is no ledger to check with assertReportsAgree.
- * - The backfill (migration on an existing chart, seed on a fresh one) or the seed pattern gives
- *   every seed account but the mixed roots 1 and 2 an effective report group and cash flow category
- *   through GET /coa; 6.17 is
- *   INCOME_TAX, 1.8 and 1.2.3 non-current + investing, a cash account CASH.
+ * - The backfill (migration on an existing chart, seed on a fresh one) stores the pattern values on
+ *   the pattern accounts (source OWN), and every other seed account but the mixed roots 1 and 2
+ *   inherits them (source INHERITED); only the parentless system accounts (5.12, 6.41 on a new
+ *   database) fall back to the pattern by number. 6.17 is INCOME_TAX, 1.8 and 1.2.3 non-current +
+ *   investing, a cash account CASH.
  * - A user account created under 1.6 without attributes inherits NON_CURRENT_ASSET from 1.6; its own
  *   value wins once set, and null brings the inheritance back.
  * - A revenue account with COGS is 400 ACCOUNT_REPORT_GROUP_MISMATCH on create and update, CASH on a
@@ -27,6 +28,7 @@ vi.mock('../../lib/prisma', () => ({ prisma: txPrismaProxy(state) }));
 
 import { invalidatePermissionCache } from '../../services/permissionService';
 import coaRouter from '../../routes/coa';
+import { PATTERN_FALLBACK_NUMBERS, SEED_PATTERN } from '../../services/coa/reportAttributes';
 
 const hasDb = !!process.env.DATABASE_URL;
 const d = hasDb ? describe : describe.skip;
@@ -122,6 +124,22 @@ d('account report attributes (E2-R22)', () => {
         return a.reportGroup.value === null || a.cashFlowCategory.value === null;
       });
       expect(missing).toEqual([]);
+
+      // Stored, not just resolved: a broken backfill or seed would still resolve through the pattern.
+      const patterned = SEED_PATTERN.filter((p) => rows.get(p.accountNumber)?.rootType === p.rootType);
+      expect(patterned.length).toBeGreaterThan(15);
+      for (const p of patterned) {
+        const row = rows.get(p.accountNumber)!;
+        expect({ n: p.accountNumber, reportGroup: row.reportGroup, cashFlowCategory: row.cashFlowCategory })
+          .toEqual({ n: p.accountNumber, reportGroup: p.reportGroup, cashFlowCategory: p.cashFlowCategory });
+        expect(row.reportAttributes.reportGroup).toEqual({ value: p.reportGroup, source: 'OWN', from: p.accountNumber });
+      }
+      const fallback = new Set(PATTERN_FALLBACK_NUMBERS);
+      const byPattern = seeded.filter((n) => {
+        const a = rows.get(n)!.reportAttributes;
+        return !fallback.has(n) && (a.reportGroup.source === 'PATTERN' || a.cashFlowCategory.source === 'PATTERN');
+      });
+      expect(byPattern).toEqual([]);
 
       expect(rows.get('6.17')!.reportAttributes.reportGroup.value).toBe('INCOME_TAX');
       expect(rows.get('6.17')!.reportAttributes.cashFlowCategory.value).toBe('OPERATING');

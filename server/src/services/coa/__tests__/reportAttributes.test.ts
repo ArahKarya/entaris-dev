@@ -5,6 +5,7 @@ import type { RootType } from '@prisma/client';
 import {
   CASH_FLOW_CATEGORIES,
   cashFlowCategoryFits,
+  PATTERN_FALLBACK_NUMBERS,
   REPORT_GROUPS,
   REPORT_GROUPS_BY_ROOT_TYPE,
   reportGroupFits,
@@ -13,6 +14,7 @@ import {
   type AttributeAccount,
 } from '../reportAttributes';
 import { CashFlowCategoryEnum, ReportGroupEnum } from '../../../utils/schemas';
+import { SEED_REPORT_PATTERN } from '../../../../prisma/seedReportPattern';
 
 const acc = (
   accountNumber: string,
@@ -112,9 +114,28 @@ describe('resolveReportAttributes', () => {
     expect(resolve([acc('2.9', 'LIABILITY', null, null, 'CASH')], '2.9').cashFlowCategory.value).toBeNull();
   });
 
+  it('never classifies a user account by its number: without a fitting ancestor it stays unclassified', () => {
+    // Open question #1: inherit the parent, else empty and listed for review. 6.50 and 8.9 look like
+    // operating / other expenses by number, but neither is a seed or system account.
+    const loose = [acc('6.50', 'EXPENSE', null), acc('8.9', 'EXPENSE', null), acc('4.9.1', 'REVENUE', null)];
+    for (const n of ['6.50', '8.9', '4.9.1']) {
+      expect(resolve(loose, n).reportGroup).toEqual({ value: null, source: null, from: null });
+      expect(resolve(loose, n).cashFlowCategory).toEqual({ value: null, source: null, from: null });
+    }
+  });
+
+  it('lets a child of a parentless system account follow that account\'s pattern', () => {
+    const tree = [acc('5.12', 'EXPENSE', null), acc('5.12.1', 'EXPENSE', '5.12'), acc('6.41.9', 'EXPENSE', null)];
+    expect(resolve(tree, '5.12.1').reportGroup).toEqual({ value: 'COGS', source: 'PATTERN', from: '5' });
+    // Without the system account on its chain, the number alone does not classify it.
+    expect(resolve(tree, '6.41.9').reportGroup.value).toBeNull();
+  });
+
   it('stops on a parent cycle instead of looping', () => {
     const cycle = [acc('6.1', 'EXPENSE', '6.2'), acc('6.2', 'EXPENSE', '6.1')];
-    expect(resolve(cycle, '6.1').reportGroup).toEqual({ value: 'OPERATING_EXPENSE', source: 'PATTERN', from: '6' });
+    expect(resolve(cycle, '6.1').reportGroup).toEqual({ value: null, source: null, from: null });
+    const anchored = [acc('6.1', 'EXPENSE', '6'), acc('6', 'EXPENSE', '6.1')];
+    expect(resolve(anchored, '6.1').reportGroup).toEqual({ value: 'OPERATING_EXPENSE', source: 'PATTERN', from: '6' });
   });
 });
 
@@ -133,6 +154,16 @@ describe('seed pattern', () => {
       cashFlowCategory: m[4] ?? null,
     }));
     expect(rows).toEqual(SEED_PATTERN);
+  });
+
+  it('is what the seed writes (prisma/seedReportPattern.ts, a copy because the runtime image has no src/)', () => {
+    expect(SEED_REPORT_PATTERN).toEqual(SEED_PATTERN);
+  });
+
+  it('lists the same parentless system accounts in the migration self-check as the resolver', () => {
+    const sql = fs.readFileSync(MIGRATION, 'utf8');
+    const list = sql.match(/c\.node_number IN \(([^)]*)\)/)![1];
+    expect([...list.matchAll(/'([\d.]+)'/g)].map((m) => m[1])).toEqual([...PATTERN_FALLBACK_NUMBERS]);
   });
 
   it('fits its own root types and lists the PRD defaults of open question #1', () => {

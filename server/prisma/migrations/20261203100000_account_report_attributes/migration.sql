@@ -19,10 +19,10 @@ ALTER TABLE "accounts" ADD CONSTRAINT "accounts_cash_flow_category_check" CHECK 
 -- number and its root type; children inherit. 1.8 Uang Jaminan Proyek and 1.2.3 Piutang Owner are
 -- non-current + investing, 6.17 is income tax, 7 and 8 are other income/expense by root type
 -- without an exchange-rate split, 8.1 interest is finance cost. A NULL category inherits. Keep in
--- step with SEED_PATTERN in services/coa/reportAttributes.ts (a unit test compares the two).
-UPDATE "accounts" a
-SET "report_group" = p.report_group, "cash_flow_category" = p.cash_flow_category
-FROM (VALUES
+-- step with SEED_PATTERN in services/coa/reportAttributes.ts and prisma/seedReportPattern.ts (a
+-- unit test compares the three). A temporary table, because the self-check below reads it as well.
+CREATE TEMPORARY TABLE "report_attribute_pattern" (account_number TEXT, root_type TEXT, report_group TEXT, cash_flow_category TEXT);
+INSERT INTO "report_attribute_pattern" (account_number, root_type, report_group, cash_flow_category) VALUES
   ('1.1',   'ASSET',     'CURRENT_ASSET',         'CASH'),
   ('1.2',   'ASSET',     'CURRENT_ASSET',         'OPERATING'),
   ('1.2.3', 'ASSET',     'NON_CURRENT_ASSET',     'INVESTING'),
@@ -44,23 +44,30 @@ FROM (VALUES
   ('7',     'EXPENSE',   'OTHER_EXPENSE',         'OPERATING'),
   ('8',     'EXPENSE',   'OTHER_EXPENSE',         'OPERATING'),
   ('8',     'REVENUE',   'OTHER_INCOME',          'OPERATING'),
-  ('8.1',   'EXPENSE',   'FINANCE_COST',          NULL)
-) AS p(account_number, root_type, report_group, cash_flow_category)
+  ('8.1',   'EXPENSE',   'FINANCE_COST',          NULL);
+
+UPDATE "accounts" a
+SET "report_group" = p.report_group, "cash_flow_category" = p.cash_flow_category
+FROM "report_attribute_pattern" p
 WHERE a."accountNumber" = p.account_number AND a."rootType"::text = p.root_type;
 
 -- Self-check (NOTICE, not RAISE): revenue and expense accounts that end up without a report group,
--- i.e. no fitting value on the account or an ancestor and a number outside the pattern for its root
--- type. They show as "Belum diklasifikasi" in the profit and loss until someone sets one.
+-- by the resolver's rule: no fitting value on the account or an ancestor, and no account on that
+-- chain that is a pattern anchor (a pattern number, or a system account the loose SQL / seed may
+-- create without a parent: PATTERN_FALLBACK_NUMBERS in services/coa/reportAttributes.ts) with a
+-- pattern row of the account's root type over its number. User accounts are never classified by
+-- their number (open question #1); they show as "Belum diklasifikasi" until someone sets one.
 DO $$
 DECLARE
   missing TEXT;
 BEGIN
   WITH RECURSIVE chain AS (
-    SELECT a.id AS account_id, a."rootType"::text AS root_type, a."parentId" AS next_id, a."report_group" AS report_group, 0 AS depth
+    SELECT a.id AS account_id, a."rootType"::text AS root_type, a."accountNumber" AS node_number, a."parentId" AS next_id,
+           a."report_group" AS report_group, 0 AS depth
     FROM "accounts" a
     WHERE a."rootType" IN ('REVENUE', 'EXPENSE')
     UNION ALL
-    SELECT c.account_id, c.root_type, p."parentId", p."report_group", c.depth + 1
+    SELECT c.account_id, c.root_type, p."accountNumber", p."parentId", p."report_group", c.depth + 1
     FROM chain c JOIN "accounts" p ON p.id = c.next_id
     WHERE c.depth < 32
   )
@@ -71,11 +78,16 @@ BEGIN
       SELECT 1 FROM chain c
       WHERE c.account_id = a.id
         AND ((c.root_type = 'REVENUE' AND c.report_group IN ('REVENUE', 'OTHER_INCOME'))
-          OR (c.root_type = 'EXPENSE' AND c.report_group IN ('COGS', 'OPERATING_EXPENSE', 'OTHER_EXPENSE', 'FINANCE_COST', 'INCOME_TAX')))
-    )
-    AND NOT ((a."rootType" = 'REVENUE' AND split_part(a."accountNumber", '.', 1) IN ('4', '7', '8'))
-          OR (a."rootType" = 'EXPENSE' AND split_part(a."accountNumber", '.', 1) IN ('5', '6', '7', '8')));
+          OR (c.root_type = 'EXPENSE' AND c.report_group IN ('COGS', 'OPERATING_EXPENSE', 'OTHER_EXPENSE', 'FINANCE_COST', 'INCOME_TAX'))
+          OR ((c.node_number IN ('5.12', '6.38', '6.39', '6.41')
+               OR EXISTS (SELECT 1 FROM "report_attribute_pattern" q WHERE q.account_number = c.node_number))
+              AND EXISTS (SELECT 1 FROM "report_attribute_pattern" q
+                          WHERE q.root_type = c.root_type
+                            AND (c.node_number = q.account_number OR c.node_number LIKE q.account_number || '.%'))))
+    );
   IF missing IS NOT NULL THEN
     RAISE NOTICE 'account_report_attributes: revenue/expense accounts without a report group: %', missing;
   END IF;
 END $$;
+
+DROP TABLE "report_attribute_pattern";
