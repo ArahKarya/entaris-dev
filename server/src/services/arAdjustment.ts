@@ -184,8 +184,11 @@ export async function assertRemainderClosable(
   return { amount, day };
 }
 
-/** ROUNDING_ACCOUNT, refused while it is also the Inventory Variance account (real shrinkage must stay apart). */
-async function roundingAccount(tx: Tx) {
+/**
+ * ROUNDING_ACCOUNT, refused while it is also the Inventory Variance account (real shrinkage must stay
+ * apart). Also used by the project guarantee settlement (services/guarantees/guaranteePosting.ts).
+ */
+export async function roundingAccount(tx: Tx) {
   const rounding = await mappedAccount(tx, 'ROUNDING_ACCOUNT');
   const shared = await tx.systemAccountMapping.count({ where: { role: 'INVENTORY_VARIANCE', accountId: rounding.id } });
   if (shared > 0) {

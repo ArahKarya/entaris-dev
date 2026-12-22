@@ -92,6 +92,10 @@ export const sourceKeys = {
   inventoryNegativeSettle: (movementId: string): string => `INVENTORY_NEGATIVE_SETTLE:${keyPart(movementId)}`,
   /** Receivable adjustment of a sales invoice (E4-R15, PR-8.P8): DR ROUNDING_ACCOUNT / CR AR (services/arAdjustment.ts). */
   arAdjustment: (adjustmentId: string): string => `AR_ADJUSTMENT:${keyPart(adjustmentId)}`,
+  /** Deposit of a project guarantee (E8-R7, services/guarantees/guaranteePosting.ts). */
+  guarantee: (guaranteeId: string): string => `GUARANTEE:${keyPart(guaranteeId)}`,
+  /** One settlement of a project guarantee: returned, forfeited, rounded. */
+  guaranteeSettlement: (settlementId: string): string => `GUARANTEE_SETTLEMENT:${keyPart(settlementId)}`,
 } as const;
 
 /** Prefix of the sourceKeys of a purchase invoice's price revisions (for startsWith queries). */
