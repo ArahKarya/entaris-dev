@@ -25150,7 +25150,7 @@
           "in": "body",
           "type": "date",
           "required": true,
-          "description": "Tanggal setoran (YYYY-MM-DD)."
+          "description": "Tanggal setoran (YYYY-MM-DD). Settlement tidak boleh bertanggal sebelum tanggal ini."
         },
         {
           "name": "partyId",
@@ -25185,7 +25185,7 @@
           "in": "body",
           "type": "number",
           "required": true,
-          "description": "Nilai jaminan Rp > 0."
+          "description": "Nilai jaminan Rp > 0, paling banyak 2 angka desimal."
         },
         {
           "name": "accountId",
@@ -25228,6 +25228,7 @@
       ],
       "errors": [
         "400 CASH_ACCOUNT_NOT_MAPPED: akun belum dipetakan sebagai Kas & Bank (peran CASH, dicocokkan per id; nomor 1.1.x saja tidak cukup) di Pengaturan > Akun Sistem",
+        "400: jumlah lebih dari 2 angka desimal, atau tanggal bukan YYYY-MM-DD",
         "400: Pihak sudah tidak aktif",
         "400 PERIOD_LOCKED: tanggal dokumen pada atau sebelum tanggal kunci periode bulanan (period_lock_get); minta pemegang hak period.lock memundurkan kunci"
       ],
@@ -25241,7 +25242,7 @@
       "group": "Bank & Kas",
       "toolset": "kas-bank",
       "module": "project_guarantee",
-      "desc": "Menyelesaikan uang jaminan: dikembalikan (kas masuk) dan/atau hangus (beban), parsial dan bisa berulang sampai sisa habis.",
+      "desc": "Menyelesaikan uang jaminan: dikembalikan (kas masuk) dan/atau hangus (beban), parsial dan bisa berulang sampai sisa tepat 0. Tanggalnya tidak boleh sebelum tanggal setor atau settlement aktif terakhir, dan totalnya tidak boleh melebihi sisa (tanpa toleransi). Sisa paling banyak Rp 1 bisa dibulatkan dengan roundRemainder.",
       "risk": "critical",
       "roles": [
         "Admin",
@@ -25254,6 +25255,7 @@
         "forfeitAmount": "number",
         "returnAccountId": "uuid",
         "expenseAccountId": "uuid",
+        "roundRemainder": "boolean",
         "notes": "string"
       },
       "params": [
@@ -25269,21 +25271,21 @@
           "in": "body",
           "type": "date",
           "required": true,
-          "description": "Tanggal settlement."
+          "description": "Tanggal settlement (YYYY-MM-DD); tidak boleh sebelum tanggal setor atau settlement aktif terakhir."
         },
         {
           "name": "returnAmount",
           "in": "body",
           "type": "number",
           "required": false,
-          "description": "Bagian yang dikembalikan (Rp)."
+          "description": "Bagian yang dikembalikan (Rp), paling banyak 2 angka desimal."
         },
         {
           "name": "forfeitAmount",
           "in": "body",
           "type": "number",
           "required": false,
-          "description": "Bagian yang hangus/dipotong penalti (Rp)."
+          "description": "Bagian yang hangus/dipotong penalti (Rp), paling banyak 2 angka desimal."
         },
         {
           "name": "returnAccountId",
@@ -25300,6 +25302,13 @@
           "description": "Akun beban untuk bagian hangus (opsional; default Beban Lain-lain)."
         },
         {
+          "name": "roundRemainder",
+          "in": "body",
+          "type": "boolean",
+          "required": false,
+          "description": "true: sisa sesudah settlement ini (paling banyak Rp 1) dibukukan ke akun Pembulatan (ROUNDING_ACCOUNT, 8.8) di jurnal yang sama sehingga jaminan Selesai. Boleh dikirim sendiri tanpa jumlah untuk sisa kecil yang tertinggal. Default false."
+        },
+        {
           "name": "notes",
           "in": "body",
           "type": "string",
@@ -25310,20 +25319,25 @@
       "output": {
         "status": "string"
       },
-      "outputSummary": "Settlement yang dibuat dan sisa jaminan terbaru.",
+      "outputSummary": "{ settlement, outstanding (sisa jaminan), roundedAmount, status }. Bagian yang dibulatkan tersimpan di forfeitAmount settlement.",
       "handler": "POST /api/project-guarantees/:id/settle",
       "permAction": "edit",
       "enabled": true,
       "level": 1,
       "phase": 1,
       "draftCapable": false,
-      "postingEffect": "Jurnal: DR Kas-Bank (returnAmount) + DR Akun Beban (forfeitAmount; default Beban Lain-lain, harus akun EXPENSE non-grup) / CR Uang Jaminan Proyek (total). Status menjadi Selesai bila sisa habis.",
+      "postingEffect": "Jurnal: DR Kas-Bank (returnAmount) + DR Akun Beban (forfeitAmount; default Beban Lain-lain, harus akun EXPENSE non-grup) + DR Pembulatan (sisa, hanya dengan roundRemainder) / CR Uang Jaminan Proyek (total). Status menjadi Selesai hanya bila sisa tepat 0.",
       "confirm_template": "Selesaikan uang jaminan {id}: dikembalikan Rp {returnAmount}, hangus Rp {forfeitAmount} tanggal {date}. Jurnal akan diposting. Setujui?",
       "errors": [
         "400: Uang jaminan berstatus {status}, tidak bisa di-settle",
         "400: Akun hangus harus akun beban (EXPENSE)",
         "400 CASH_ACCOUNT_NOT_MAPPED: akun belum dipetakan sebagai Kas & Bank (peran CASH, dicocokkan per id; nomor 1.1.x saja tidak cukup) di Pengaturan > Akun Sistem",
-        "400: total melebihi sisa jaminan",
+        "400 GUARANTEE_OVER_SETTLED: total melebihi sisa jaminan (tanpa toleransi)",
+        "400 GUARANTEE_DATE_BEFORE_DEPOSIT: tanggal sebelum tanggal setor jaminan",
+        "400 GUARANTEE_DATE_BEFORE_LAST: tanggal sebelum settlement aktif terakhir jaminan ini",
+        "400 GUARANTEE_ROUNDING_TOO_LARGE: roundRemainder padahal sisanya lebih dari Rp 1; isi jumlah dikembalikan atau hangus",
+        "400 AR_ADJUSTMENT_ROUNDING_SHARED: akun Pembulatan sama dengan akun Selisih Persediaan; petakan akun tersendiri di Akun Sistem",
+        "400: jumlah lebih dari 2 angka desimal, atau tanggal bukan YYYY-MM-DD",
         "400 PERIOD_LOCKED: tanggal dokumen pada atau sebelum tanggal kunci periode bulanan (period_lock_get); minta pemegang hak period.lock memundurkan kunci"
       ],
       "related": [
@@ -25373,7 +25387,7 @@
       "level": 1,
       "phase": 1,
       "draftCapable": false,
-      "postingEffect": "Soft-cancel jurnal settlement (DR Kas-Bank/Beban / CR Uang Jaminan 1.8): saldo akun dibalik, sisa jaminan naik, status jaminan kembali Disetor bila sebelumnya Selesai.",
+      "postingEffect": "Soft-cancel jurnal settlement (DR Kas-Bank/Beban/Pembulatan / CR Uang Jaminan 1.8): saldo akun dibalik, sisa jaminan naik (bagian yang dibulatkan ikut kembali), status jaminan Disetor lagi begitu ada sisa.",
       "confirm_template": "Batalkan settlement uang jaminan {id}? Jurnal akan dibalik.",
       "accessNote": "Butuh capability doc.cancel (default Admin dan Accountant).",
       "errors": [
