@@ -57,6 +57,7 @@ model Account {
   fixedAssetsAsAsset            FixedAsset[]                   @relation("AssetAccount")
   fixedAssetsAsDepr             FixedAsset[]                   @relation("DepreciationAccount")
   fixedAssetsAsAccDep           FixedAsset[]                   @relation("AccumulatedDepAccount")
+  fixedAssetsAsProceeds         FixedAsset[]                   @relation("AssetProceedsAccount")
   productionCostStandards       ProductionCostStandard[]       @relation("CostStandardAccount")
   productionRunCosts            ProductionRunCost[]            @relation("RunCostAccount")
   gaVehicleServiceExpense       GaVehicleServiceLog[]          @relation("GaVehicleServiceExpense")
@@ -118,6 +119,7 @@ model Party {
   purchaseReturns        PurchaseReturn[]
   arAdjustments          ArAdjustment[]
   projectGuarantees      ProjectGuarantee[]      @relation("ProjectGuaranteeParty")
+  fixedAssetsBought      FixedAsset[]            @relation("AssetBuyer")
   ledgerEntries          AccountingLedgerEntry[]
   createdAt              DateTime                @default(now()) @map("created_at")
   updatedAt              DateTime                @updatedAt @map("updated_at")
@@ -189,6 +191,8 @@ model JournalEntry {
   purchaseInvoiceRevision    PurchaseInvoiceRevision?
   arAdjustment               ArAdjustment?
   depreciationEntries        DepreciationEntry[]
+  fixedAssetsAcquired        FixedAsset[]                @relation("AssetAcquisitionJournal")
+  fixedAssetDisposed         FixedAsset?                 @relation("AssetDisposalJournal")
   cogsBackfillSettlements    CogsBackfillSettlement[]    @relation("CogsBackfillJE")
   gaVehicleServiceLog        GaVehicleServiceLog?        @relation("GaVehicleServiceJournal")
   gaVehicleTax               GaVehicleTax?               @relation("GaVehicleTaxJournal")
@@ -768,6 +772,8 @@ model PurchaseInvoice {
   matchOverrideBy     String?                    @map("match_override_by")
   /// Three-way match snapshot taken when the invoice was posted (services/purchaseInvoiceMatch.ts).
   matchStatus         Json?                      @map("match_status")
+  /// Assets registered from this invoice's lines (LINK_PI).
+  fixedAssets         FixedAsset[]               @relation("AssetAcquisitionInvoice")
   createdAt           DateTime                   @default(now()) @map("created_at")
   updatedAt           DateTime                   @updatedAt @map("updated_at")
 
@@ -2211,6 +2217,26 @@ model FixedAsset {
   status                  String              @default("Active")
   disposalDate            DateTime?           @map("disposal_date")
   disposalAmount          Decimal?            @map("disposal_amount") @db.Decimal(20, 2)
+  /// Where the cost came from: ACQUISITION_SOURCES (services/assets/assetRegisterAsOf.ts), CHECK in
+  /// the migration. LEGACY = registered before sources existed, not confirmed against the ledger.
+  acquisitionSource            String           @default("LEGACY") @map("acquisition_source")
+  acquisitionJournalEntryId    String?          @map("acquisition_journal_entry_id")
+  acquisitionJournalEntry      JournalEntry?    @relation("AssetAcquisitionJournal", fields: [acquisitionJournalEntryId], references: [id], onDelete: Restrict)
+  acquisitionPurchaseInvoiceId String?          @map("acquisition_purchase_invoice_id")
+  acquisitionPurchaseInvoice   PurchaseInvoice? @relation("AssetAcquisitionInvoice", fields: [acquisitionPurchaseInvoiceId], references: [id], onDelete: Restrict)
+  /// Accumulated depreciation up to the day before openingAsOf; not in depreciationEntries.
+  openingAccumulated           Decimal          @default(0) @map("opening_accumulated") @db.Decimal(20, 2)
+  openingAsOf                  DateTime?        @map("opening_as_of") @db.Date
+  /// NULL on a Disposed asset = disposed of before disposals were posted; its cost is still in the ledger.
+  disposalJournalEntryId       String?          @unique @map("disposal_journal_entry_id")
+  disposalJournalEntry         JournalEntry?    @relation("AssetDisposalJournal", fields: [disposalJournalEntryId], references: [id], onDelete: Restrict)
+  /// SALE, SCRAP or LOST (CHECK in the migration).
+  disposalKind                 String?          @map("disposal_kind")
+  proceedsAccountId            String?          @map("proceeds_account_id")
+  proceedsAccount              Account?         @relation("AssetProceedsAccount", fields: [proceedsAccountId], references: [id], onDelete: Restrict)
+  buyerPartyId                 String?          @map("buyer_party_id")
+  buyerParty                   Party?           @relation("AssetBuyer", fields: [buyerPartyId], references: [id], onDelete: Restrict)
+  disposalNotes                String?          @map("disposal_notes")
   assetAccountId          String              @map("asset_account_id")
   assetAccount            Account             @relation("AssetAccount", fields: [assetAccountId], references: [id])
   depreciationAccountId   String              @map("depreciation_account_id")
@@ -2227,6 +2253,8 @@ model FixedAsset {
 
   @@index([category])
   @@index([status])
+  @@index([acquisitionJournalEntryId])
+  @@index([acquisitionPurchaseInvoiceId])
   @@map("fixed_assets")
 }
 
