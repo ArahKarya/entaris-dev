@@ -1,0 +1,87 @@
+import { describe, expect, it, vi } from 'vitest';
+import { accountHolding, loadRoleTrail, type RoleTrail } from '../roleAccountTrail';
+import { ENFORCED_REGISTER_ROLES, REGISTER_ACCOUNT_ROLES } from '../accountGuard';
+import { sourceKeys } from '../journalSource';
+
+const at = (iso: string) => new Date(`${iso}T03:00:00.000Z`);
+const step = (from: string, to: string, day: string) => ({ fromAccountId: from, toAccountId: to, createdAt: at(day), day });
+const trail = (...steps: ReturnType<typeof step>[]): RoleTrail => ({ role: 'PROJECT_GUARANTEE', steps });
+
+describe('accountHolding', () => {
+  const abc = trail(step('A', 'B', '2026-03-01'), step('B', 'C', '2026-05-01'));
+
+  it('stays on the stored account without a reclass', () => {
+    expect(accountHolding(trail(), { accountId: 'A', postedAt: at('2026-01-10') })).toBe('A');
+  });
+
+  it('follows A -> B -> C for a document posted before both', () => {
+    expect(accountHolding(abc, { accountId: 'A', postedAt: at('2026-01-10') })).toBe('C');
+  });
+
+  it('follows only the reclasses written after the document', () => {
+    expect(accountHolding(abc, { accountId: 'B', postedAt: at('2026-04-01') })).toBe('C');
+    expect(accountHolding(abc, { accountId: 'C', postedAt: at('2026-06-01') })).toBe('C');
+    // Posted to the old account after the role left it: no later reclass took it along.
+    expect(accountHolding(abc, { accountId: 'A', postedAt: at('2026-04-01') })).toBe('A');
+  });
+
+  it('counts a reclass written in the same millisecond as the document', () => {
+    expect(accountHolding(abc, { accountId: 'A', postedAt: at('2026-03-01') })).toBe('C');
+    expect(accountHolding(abc, { accountId: 'B', postedAt: at('2026-03-01') })).toBe('C');
+  });
+
+  it('comes back to A when the role returned there', () => {
+    const back = trail(step('A', 'B', '2026-03-01'), step('B', 'A', '2026-05-01'));
+    expect(accountHolding(back, { accountId: 'A', postedAt: at('2026-01-10') })).toBe('A');
+    expect(accountHolding(back, { accountId: 'A', postedAt: at('2026-01-10') }, '2026-04-30')).toBe('B');
+    expect(accountHolding(back, { accountId: 'A', postedAt: at('2026-06-01') })).toBe('A');
+  });
+
+  it('a sweep of the former account moves only what is still there', () => {
+    const swept = trail(step('A', 'B', '2026-03-01'), step('B', 'C', '2026-05-01'), step('A', 'C', '2026-06-01'));
+    expect(accountHolding(swept, { accountId: 'A', postedAt: at('2026-01-10') })).toBe('C');
+    // Reached the former account between the remap and the sweep.
+    expect(accountHolding(swept, { accountId: 'A', postedAt: at('2026-04-01') })).toBe('C');
+    expect(accountHolding(swept, { accountId: 'A', postedAt: at('2026-04-01') }, '2026-05-31')).toBe('A');
+  });
+
+  it('asOf between two remaps gives the account of that day; the reclass day itself counts', () => {
+    const doc = { accountId: 'A', postedAt: at('2026-01-10') };
+    expect(accountHolding(abc, doc, '2026-02-28')).toBe('A');
+    expect(accountHolding(abc, doc, '2026-03-01')).toBe('B');
+    expect(accountHolding(abc, doc, '2026-04-30')).toBe('B');
+    expect(accountHolding(abc, doc, '2026-05-01')).toBe('C');
+  });
+
+  it('ignores a reclass of an unrelated account', () => {
+    expect(accountHolding(trail(step('X', 'Y', '2026-03-01')), { accountId: 'A', postedAt: at('2026-01-10') })).toBe('A');
+  });
+});
+
+describe('loadRoleTrail', () => {
+  it('reads the active reclass journals of the role in creation order, with their WIB business day', async () => {
+    const rows = [
+      { sourceKey: sourceKeys.remap('AR', 'a', 'b', '2026-03-01', 1), createdAt: at('2026-03-01'), date: new Date('2026-02-28T17:00:00.000Z') },
+      { sourceKey: 'REMAP:AR:broken', createdAt: at('2026-03-02'), date: at('2026-03-02') },
+      { sourceKey: sourceKeys.remap('AP', 'c', 'd', '2026-03-03'), createdAt: at('2026-03-03'), date: at('2026-03-03') },
+    ];
+    const findMany = vi.fn().mockResolvedValue(rows);
+    expect(await loadRoleTrail({ journalEntry: { findMany } } as never, 'AR')).toEqual({
+      role: 'AR',
+      steps: [{ fromAccountId: 'a', toAccountId: 'b', createdAt: at('2026-03-01'), day: '2026-03-01' }],
+    });
+    expect(findMany.mock.calls[0][0]).toMatchObject({
+      where: { sourceKey: { startsWith: 'REMAP:AR:' }, status: { not: 'Cancelled' } },
+      orderBy: [{ createdAt: 'asc' }, { entryNumber: 'asc' }],
+    });
+  });
+});
+
+describe('register account roles', () => {
+  it('names the five register roles; the enforced ones are a subset', () => {
+    expect([...REGISTER_ACCOUNT_ROLES].sort()).toEqual([
+      'ACCUM_DEPRECIATION', 'EMPLOYEE_ADVANCE', 'EMPLOYEE_REIMBURSE_PAYABLE', 'FIXED_ASSET', 'PROJECT_GUARANTEE',
+    ]);
+    expect(ENFORCED_REGISTER_ROLES.filter((r) => !REGISTER_ACCOUNT_ROLES.includes(r))).toEqual([]);
+  });
+});
