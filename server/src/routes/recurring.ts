@@ -7,7 +7,7 @@ import { CreateRecurringSchema, UpdateRecurringSchema, parseTemplateData, type R
 import { checkNextRunDate, validateJournalTemplateData, RECURRING_ALREADY_RAN, RECURRING_NOT_DUE, RECURRING_TYPE_MISMATCH } from '../utils/recurringRules';
 import { businessDayOf } from '../utils/businessDate';
 import { assertPostableAccounts, TEMPLATE_RULE } from '../services/ledger/accountGuard';
-import { runDueTemplates, runRecurringTemplate } from '../services/recurringExecute';
+import { lastPostedDueDay, runDueTemplates, runRecurringTemplate } from '../services/recurringExecute';
 import { anchorDayToStore } from '../services/recurringSchedule';
 import { BusinessError, handleRouteError } from '../utils/errors';
 import { logger } from '../lib/logger';
@@ -103,7 +103,7 @@ router.put('/:id', async (req, res) => {
         ? undefined
         : assertNextRunDate({
           nextRunDate: body.nextRunDate,
-          lastRunDate: existing.lastRunDate,
+          lastPostedDay: await lastPostedDueDay(tx, existing.id),
           previousNextRunDate: existing.nextRunDate,
         });
       const scheduleSent = body.frequency !== undefined || body.dayOfMonth !== undefined || nextRunDate !== undefined;

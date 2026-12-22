@@ -21,7 +21,7 @@ const db = vi.hoisted(() => {
 });
 vi.mock('../../lib/prisma', () => ({ prisma: db }));
 vi.mock('../../middleware/auth', () => ({ requireCap: () => (_q: any, _r: any, n: any) => n() }));
-const run = vi.hoisted(() => ({ runRecurringTemplate: vi.fn(), runDueTemplates: vi.fn() }));
+const run = vi.hoisted(() => ({ runRecurringTemplate: vi.fn(), runDueTemplates: vi.fn(), lastPostedDueDay: vi.fn() }));
 vi.mock('../../services/recurringExecute', () => run);
 
 import router from '../recurring';
@@ -68,6 +68,7 @@ beforeEach(() => {
   db._tx.recurringTemplate.create.mockImplementation(async ({ data }: any) => ({ id: TMPL, ...data }));
   db._tx.recurringTemplate.update.mockImplementation(async ({ data }: any) => ({ id: TMPL, ...data }));
   db._tx.recurringTemplate.findUnique.mockResolvedValue(stored());
+  run.lastPostedDueDay.mockResolvedValue(null);
 });
 
 describe('POST /api/recurring', () => {
@@ -149,10 +150,9 @@ describe('PUT /api/recurring/:id', () => {
     expect(data[2].dayOfMonth).toBe(15);
   });
 
-  it('refuses a stale date equal to the day of the last run', async () => {
-    db._tx.recurringTemplate.findUnique.mockResolvedValue(stored({
-      lastRunDate: new Date('2099-03-10T00:00:00.000Z'), nextRunDate: new Date('2099-04-10T00:00:00.000Z'),
-    }));
+  it('refuses a stale date equal to the last posted due day', async () => {
+    db._tx.recurringTemplate.findUnique.mockResolvedValue(stored({ nextRunDate: new Date('2099-04-10T00:00:00.000Z') }));
+    run.lastPostedDueDay.mockResolvedValue('2099-03-10');
     const r = await call('PUT', `/api/recurring/${TMPL}`, { nextRunDate: '2099-03-10' });
     expect(r.status).toBe(400);
     expect(r.body.code).toBe('RECURRING_DATE_BEFORE_LAST_RUN');
@@ -164,8 +164,8 @@ describe('PUT /api/recurring/:id', () => {
     expect(r.body.code).toBe('RECURRING_DATE_PAST');
   });
 
-  it('refuses a date before the last run', async () => {
-    db._tx.recurringTemplate.findUnique.mockResolvedValue(stored({ lastRunDate: new Date('2099-03-10T00:00:00.000Z') }));
+  it('refuses a date before the last posted due day', async () => {
+    run.lastPostedDueDay.mockResolvedValue('2099-03-10');
     const r = await call('PUT', `/api/recurring/${TMPL}`, { nextRunDate: '2099-03-01' });
     expect(r.status).toBe(400);
     expect(r.body.code).toBe('RECURRING_DATE_BEFORE_LAST_RUN');

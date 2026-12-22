@@ -56,7 +56,7 @@ export const sourceKeys = {
   /** One application of a customer or supplier deposit to an invoice (services/depositSettlement.ts). */
   depositApplication: (applicationId: string): string => `DEPOSIT_APPLICATION:${keyPart(applicationId)}`,
   /** One due day of a recurring template (before E8-R6 the day it ran); unique among active journals. */
-  recurring: (templateId: string, dueDay: Date | string): string => `RECURRING:${keyPart(templateId)}:${dayPart(dueDay)}`,
+  recurring: (templateId: string, dueDay: Date | string): string => `${recurringKeyPrefix(templateId)}${dayPart(dueDay)}`,
   /** Journal group n (1-based) of an imported file, keyed by the file's SHA-256 (first 16 hex chars). */
   importGroup: (fileSha256: string, groupNo: number): string => {
     if (!/^[0-9a-f]{16,64}$/.test(fileSha256)) throw new Error('sourceKey import hash must be lowercase SHA-256 hex');
@@ -98,6 +98,11 @@ export const sourceKeys = {
 /** Prefix of the sourceKeys of a purchase invoice's price revisions (for startsWith queries). */
 export function purchaseRevisionPrefix(invoiceId: string): string {
   return `PURCHASE_REVISION:${keyPart(invoiceId)}:`;
+}
+
+/** Prefix of the sourceKeys of a recurring template's journals (for startsWith queries); the due day follows it. */
+export function recurringKeyPrefix(templateId: string): string {
+  return `RECURRING:${keyPart(templateId)}:`;
 }
 
 /** sourceKey of a deposit refund journal: the deposit payment it refunds. */

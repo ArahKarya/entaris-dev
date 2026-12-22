@@ -23,7 +23,7 @@ import { businessDayOf, businessDayRange, businessToday } from '../utils/busines
 import { JournalTemplateDataSchema } from '../utils/schemas';
 import { RECURRING_TYPE_MISMATCH, RECURRING_TYPE_UNSUPPORTED } from '../utils/recurringRules';
 import { TEMPLATE_RULE } from './ledger/accountGuard';
-import { sourceKeys } from './ledger/journalSource';
+import { recurringKeyPrefix, sourceKeys } from './ledger/journalSource';
 import { postJournal, type PostedJournal } from './ledger/postJournal';
 import { notifyUsers } from './notificationService';
 import { nextOccurrence } from './recurringSchedule';
@@ -76,6 +76,20 @@ export async function executeJournalTemplateInTx(
     partyRule: 'strict',
     partyEffect: 'none',
   });
+}
+
+/**
+ * The latest due day (YYYY-MM-DD) of the template that has an active journal, or null. Cancelled
+ * journals do not count: their due day is free again. Journals from before E8-R6 carry their run day.
+ */
+export async function lastPostedDueDay(tx: Tx, templateId: string): Promise<string | null> {
+  const prefix = recurringKeyPrefix(templateId);
+  const last = await tx.journalEntry.findFirst({
+    where: { sourceType: 'RECURRING', sourceKey: { startsWith: prefix }, status: { not: 'Cancelled' } },
+    orderBy: { sourceKey: 'desc' },
+    select: { sourceKey: true },
+  });
+  return last?.sourceKey?.slice(prefix.length) ?? null;
 }
 
 export type TemplateRun =

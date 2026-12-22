@@ -23,12 +23,15 @@ describe('checkNextRunDate', () => {
     expect(r.ok).toBe(true);
   });
 
-  it('refuses a day before the last run', () => {
-    const r = checkNextRunDate({ nextRunDate: '2026-11-05', now: NOW, lastRunDate: new Date('2026-11-10T00:00:00.000Z') });
-    expect(r).toMatchObject({ ok: false, code: 'RECURRING_DATE_BEFORE_LAST_RUN' });
-    // the day of the last run is already posted
-    expect(checkNextRunDate({ nextRunDate: '2026-11-10', now: NOW, lastRunDate: new Date('2026-11-10T00:00:00.000Z') })).toMatchObject({ ok: false, code: 'RECURRING_DATE_BEFORE_LAST_RUN' });
-    expect(checkNextRunDate({ nextRunDate: '2026-11-11', now: NOW, lastRunDate: new Date('2026-11-10T00:00:00.000Z') }).ok).toBe(true);
+  it('refuses a day up to the last posted due day', () => {
+    const r = checkNextRunDate({ nextRunDate: '2026-11-05', now: NOW, lastPostedDay: '2026-11-10' });
+    expect(r).toMatchObject({ ok: false, code: 'RECURRING_DATE_BEFORE_LAST_RUN', message: expect.stringContaining('2026-11-10') });
+    expect(checkNextRunDate({ nextRunDate: '2026-11-10', now: NOW, lastPostedDay: '2026-11-10' })).toMatchObject({ ok: false, code: 'RECURRING_DATE_BEFORE_LAST_RUN' });
+    expect(checkNextRunDate({ nextRunDate: '2026-11-11', now: NOW, lastPostedDay: '2026-11-10' }).ok).toBe(true);
+  });
+
+  it('accepts today while the last posted due day is older', () => {
+    expect(checkNextRunDate({ nextRunDate: '2026-11-02', now: NOW, lastPostedDay: '2026-10-30' }).ok).toBe(true);
   });
 
   it('accepts either day of an instant stored before due days were normalized, and keeps its business day', () => {
@@ -40,10 +43,10 @@ describe('checkNextRunDate', () => {
     expect(checkNextRunDate({ nextRunDate: '2026-12-02', now: later, previousNextRunDate: prev })).toEqual({ ok: true, date: kept });
   });
 
-  it('refuses a stale form date that falls on the last run day', () => {
+  it('refuses a stale form date that falls on the last posted due day', () => {
     const r = checkNextRunDate({
       nextRunDate: '2026-11-02', now: NOW,
-      lastRunDate: new Date('2026-11-02T03:00:00.000Z'), previousNextRunDate: new Date('2026-12-02T00:00:00.000Z'),
+      lastPostedDay: '2026-11-02', previousNextRunDate: new Date('2026-12-02T00:00:00.000Z'),
     });
     expect(r).toMatchObject({ ok: false, code: 'RECURRING_DATE_BEFORE_LAST_RUN' });
   });

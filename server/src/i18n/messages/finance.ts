@@ -576,7 +576,6 @@ export const FINANCE_MESSAGES: MessageDictionary = {
   "Tanggal berikutnya harus berupa tanggal kalender yang valid (YYYY-MM-DD).": "The next run date must be a valid calendar date (YYYY-MM-DD).",
   "Tanggal berikutnya harus berformat YYYY-MM-DD.": "The next run date must use the YYYY-MM-DD format.",
   "Tanggal berikutnya tidak boleh sudah lewat.": "The next run date cannot be in the past.",
-  "Tanggal berikutnya harus setelah tanggal eksekusi terakhir.": "The next run date must be after the last run date.",
   "Template jurnal berulang tidak boleh membawa pihak; kosongkan pihak di semua baris.": "A recurring journal template cannot carry a party; clear the party on every line.",
   "Data template tidak sesuai dengan tipe {0}: {1}": "The template data does not match the {0} type: {1}",
   "Minimal 2 item jurnal.": "At least 2 journal items.",
@@ -584,6 +583,7 @@ export const FINANCE_MESSAGES: MessageDictionary = {
   "Transaksi Berulang Gagal": "Recurring transaction failed",
   "Template \"{0}\" tidak diposting: {1} Jadwalnya tidak maju sampai template diperbaiki.": "Template \"{0}\" was not posted: {1} Its schedule does not move until the template is fixed.",
   // recurring occurrences (E8-R6)
+  "Tanggal berikutnya harus setelah jatuh tempo terakhir yang sudah punya jurnal ({0}).": "The next run date must be after the last due date that already has a journal ({0}).",
   "Jatuh tempo {0} sudah punya jurnal; batalkan jurnalnya dulu bila ingin menjalankan ulang.": "The {0} due date already has a journal; cancel that journal first to run it again.",
   "Frekuensi template \"{0}\" tidak dikenal; perbaiki template.": "Unknown template frequency \"{0}\"; fix the template.",
   "Template belum jatuh tempo; jatuh tempo berikutnya {0}.": "The template is not due yet; the next due date is {0}.",

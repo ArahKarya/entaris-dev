@@ -35540,7 +35540,8 @@
         "400 JOURNAL_UNBALANCED / LINES_TOO_FEW / LINE_*: baris jurnal template tidak valid",
         "400 ACCOUNT_CONTROL / ACCOUNT_*: akun kontrol/pajak/grup/nonaktif ditolak",
         "400 PARTY_NOT_ALLOWED: template tidak boleh membawa pihak",
-        "400 RECURRING_DATE_PAST / RECURRING_DATE_BEFORE_LAST_RUN: tanggal berikutnya tidak valid",
+        "400 RECURRING_DATE_PAST: tanggal berikutnya sudah lewat",
+        "400 RECURRING_DATE_BEFORE_LAST_RUN: tanggal berikutnya belum melewati jatuh tempo terakhir yang sudah punya jurnal aktif",
         "404: template tidak ditemukan (rec_update)"
       ],
       "related": [

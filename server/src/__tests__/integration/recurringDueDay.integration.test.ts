@@ -5,6 +5,8 @@
  *   due day posts nothing, 02:00 WIB on the due day posts that day (31 December stays in December).
  * - A late run posts the oldest due day on its own date, one due day per run, and the schedule moves on
  *   from the due day. A due day in a closed year fails with its code and keeps the schedule.
+ * - PUT nextRunDate is checked against the last due day with an active journal, not the day of the last
+ *   run: the day of a late run is accepted, a posted due day is refused, a cancelled one is free again.
  * - Two runs of one template at once post one journal.
  * - Migration 20261204620000_recurring_due_day: next_run_date becomes its WIB day, the anchor day is
  *   filled in; the partial unique index refuses a second active journal of a due day and allows it
@@ -23,6 +25,7 @@ import { PrismaPg } from '@prisma/adapter-pg';
 import { Pool } from 'pg';
 import { callRoute, txPrismaProxy, type Tx } from '../helpers/routeHarness';
 import { createFiscalYear } from '../helpers/periodFixture';
+import { createCapUser } from '../helpers/rbacFixture';
 import { assertReportsAgree, createReportWorld, mapWorldCash, type ReportWorld } from '../helpers/reportFixture';
 
 const state = vi.hoisted(() => ({ tx: null as Tx | null, client: null as PrismaClient | null }));
@@ -41,6 +44,7 @@ vi.mock('../../lib/prisma', () => {
 });
 
 import { runDueTemplates, runRecurringTemplate } from '../../services/recurringExecute';
+import journalsRouter from '../../routes/journals';
 import recurringRouter from '../../routes/recurring';
 import reportsRouter from '../../routes/reports';
 
@@ -183,6 +187,38 @@ d('recurring journals by due day (E8-R6)', () => {
       expect(run).toMatchObject({ templateId: t.id, outcome: 'failed', code: 'PERIOD_CLOSED' });
       expect(await journals(tx, t.id)).toHaveLength(0);
       expect(await nextRun(tx, t.id)).toEqual(utc(`${Y}-12-31`));
+    });
+  });
+
+  it('a new next date is refused up to the last posted due day, not up to the day of the last run', async () => {
+    await inRollback(async (tx) => {
+      const w = await world(tx);
+      const t = await template(tx, w, { dayOfMonth: 5, nextRunDate: utc(`${Y}-01-05`) });
+      const setNext = (nextRunDate: string) =>
+        callRoute(recurringRouter, 'put', '/:id', { userId: w.userId, params: { id: t.id }, body: { nextRunDate } });
+
+      // Failing since January; the 5 May run posts 5 January. February to April were booked by hand.
+      const lateDay = `${Y}-05-05`;
+      expect((await runDueTemplates(w.userId, cronAt(lateDay))).map((r) => r.outcome)).toEqual(['posted']);
+      expect((await journals(tx, t.id)).map((j) => dayOf(j.date))).toEqual([`${Y}-01-05`]);
+      const resumed = await setNext(lateDay);
+      expect(resumed.status, JSON.stringify(resumed.body)).toBe(200);
+      expect((await runDueTemplates(w.userId, cronAt(lateDay))).map((r) => r.outcome)).toEqual(['posted']);
+      const posted = await journals(tx, t.id);
+      expect(posted.map((j) => dayOf(j.date))).toEqual([`${Y}-01-05`, lateDay]);
+      expect(await nextRun(tx, t.id)).toEqual(utc(`${Y}-06-05`));
+
+      const refused = await setNext(lateDay);
+      expect(refused).toMatchObject({ status: 400, body: { code: 'RECURRING_DATE_BEFORE_LAST_RUN' } });
+      expect(refused.body.error).toContain(lateDay);
+
+      // Cancelled on the same day: the due day is free, and the corrected template posts it again.
+      const accountant = await createCapUser(tx, ['doc.cancel']);
+      const cancelled = await callRoute(journalsRouter, 'patch', '/:id/cancel', { ...accountant, params: { id: posted[1].id }, body: { reason: 'Salah akun' } });
+      expect(cancelled.status, JSON.stringify(cancelled.body)).toBe(200);
+      expect((await setNext(lateDay)).status).toBe(200);
+      expect((await runRecurringTemplate(t.id, { userId: w.userId, now: cronAt(lateDay) })).outcome).toBe('posted');
+      await assertReportsAgree(tx, { day: `${Y}-05-31`, fyStart: w.fy.startDay });
     });
   });
 

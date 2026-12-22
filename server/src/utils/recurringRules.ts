@@ -24,8 +24,11 @@ export interface NextRunDateInput {
   /** YYYY-MM-DD as sent by the client. */
   nextRunDate: string;
   now?: Date;
-  /** Stored last run; the next run must be after the day of the last run, so a posted period is never queued again. */
-  lastRunDate?: Date | null;
+  /**
+   * Latest due day that already has an active journal (lastPostedDueDay). The next run must be after it,
+   * so a posted period is never queued again. Not the day of the last run: a late run posts an older due day.
+   */
+  lastPostedDay?: string | null;
   /** Stored next run; sending it back unchanged (an edit that leaves the date alone) is always accepted. */
   previousNextRunDate?: Date | null;
 }
@@ -50,8 +53,8 @@ export function checkNextRunDate(input: NextRunDateInput): NextRunDateResult {
   if (day < businessToday(input.now)) {
     return { ok: false, code: RECURRING_DATE_PAST, message: 'Tanggal berikutnya tidak boleh sudah lewat.' };
   }
-  if (input.lastRunDate && day <= businessDayOf(input.lastRunDate)) {
-    return { ok: false, code: RECURRING_DATE_BEFORE_LAST_RUN, message: 'Tanggal berikutnya harus setelah tanggal eksekusi terakhir.' };
+  if (input.lastPostedDay && day <= input.lastPostedDay) {
+    return { ok: false, code: RECURRING_DATE_BEFORE_LAST_RUN, message: `Tanggal berikutnya harus setelah jatuh tempo terakhir yang sudah punya jurnal (${input.lastPostedDay}).` };
   }
   return { ok: true, date };
 }
