@@ -14,9 +14,12 @@
  * - the WIB age rule: due 10 March is not yet due on 10 March; without a due date the age counts
  *   from the invoice date;
  * - a manual journal is the party's adjustment, a cash-book row on AR is a difference (#5), a row
- *   without a party lands in the row without a party.
+ *   without a party lands in the row without a party, and assertReportsAgree rejects a difference
+ *   on a party it is told is clean;
+ * - without a stored cut-over date the opening counts from the start of the earliest open fiscal
+ *   year (peekCutoverDate), and from today when no fiscal year is open.
  * Every test checks that the aging as of today equals the stored outstanding of every fixture
- * invoice, then ends with assertArApClean and assertReportsAgree.
+ * invoice, then ends with assertArApClean and assertReportsAgree over the same clean parties.
  */
 import { describe, it, expect, beforeAll, afterAll, vi } from 'vitest';
 import { Prisma, PrismaClient } from '@prisma/client';
@@ -37,7 +40,9 @@ import { submitSalesReturnInTx } from '../../services/salesReturnSubmit';
 import { closeInvoiceRemainderInTx } from '../../services/arAdjustment';
 import { postJournal } from '../../services/ledger/postJournal';
 import { manualJournalRule } from '../../services/ledger/accountGuard';
-import { customerAgingAsOf, receivableDocumentsAsOf, type AgingReport } from '../../services/reports/agingAsOf';
+import { ageFrom, customerAgingAsOf, receivableDocumentsAsOf, type AgingReport } from '../../services/reports/agingAsOf';
+import { addDays } from '../../utils/businessDate';
+import { fiscalYearRange } from '../../utils/periodGuard';
 import {
   assertArApClean, createPaymentFlowWorld, customerDeposit, receive, salesInvoice, type PaymentFlowWorld,
 } from '../helpers/paymentFlowFixture';
@@ -100,7 +105,7 @@ async function inRollback(fn: (tx: Tx, w: PaymentFlowWorld) => Promise<string[] 
         const clean = (await fn(tx, w)) ?? [w.customerA.id, w.customerB.id];
         await expectStoredIdentity(tx);
         await assertArApClean(tx, clean);
-        await assertReportsAgree(tx, { day: TODAY, fyStart: day('01-01') });
+        await assertReportsAgree(tx, { day: TODAY, fyStart: day('01-01'), agingParties: clean });
       } finally {
         vi.useRealTimers();
         state.tx = null;
@@ -275,8 +280,36 @@ d('receivable aging as of a date (PR-9.A1)', () => {
       expect(s((await noParty('03-07')).sub(await noParty('03-06')))).toBe(m(700_000));
       const all = await customerAgingAsOf(tx, day('03-07'));
       expect(all.parties[all.parties.length - 1].partyId).toBeNull();
-      // Customer B's subledger differs from the GL on purpose (the cash-book row).
+      // Customer B's subledger differs from the GL on purpose (the cash-book row): told it is clean,
+      // the helper fails on its difference.
+      await expect(assertReportsAgree(tx, { day: TODAY, fyStart: day('01-01'), agingParties: [b] }))
+        .rejects.toThrow(`party ${b}: documents 0.00 + opening 0.00 + adjustment 0.00 differ from the GL -1500000.00 by -1500000.00`);
       return [a];
+    });
+  });
+
+  it('without a stored cut-over date the opening counts from the earliest open fiscal year, else from today', async () => {
+    await inRollback(async (tx, w) => {
+      const c = await tx.party.create({ data: { name: `IT-AG Tanpa cut-over ${tag()}`, partyType: 'Customer', isActive: true } });
+      await partyOpening(tx, { partyId: c.id, subledger: 'AR', amount: 50 * JT, userId: w.userId });
+      await tx.$executeRaw`UPDATE company_settings SET cutover_date = NULL WHERE slug = 'default'`;
+      const fy = await tx.fiscalYear.findFirstOrThrow({ where: { isClosed: false }, orderBy: { startDate: 'asc' } });
+      const start = fiscalYearRange(fy).startDay;
+
+      // The day before: no opening and no GL, so no row (not 50 jt over 90 days against a GL of 0).
+      expect(await partyAt(tx, c.id, addDays(start, -1))).toBeUndefined();
+      const march = row(await customerAgingAsOf(tx, day('03-31'), { partyIds: [c.id] }), c.id)!;
+      expect([s(march.opening), s(march.gl), s(march.difference), march.openingDay]).toEqual([m(50 * JT), m(50 * JT), '0.00', start]);
+      expect(s(march.buckets[ageFrom(day('03-31'), start).bucket])).toBe(m(50 * JT));
+
+      // No open fiscal year: the opening counts from today only, not yet due.
+      const open = await tx.fiscalYear.findMany({ where: { isClosed: false }, select: { id: true } });
+      await tx.fiscalYear.updateMany({ where: { id: { in: open.map((f) => f.id) } }, data: { isClosed: true } });
+      expect(await partyAt(tx, c.id, addDays(TODAY, -1))).toMatchObject({ opening: '0.00', gl: m(50 * JT), difference: m(50 * JT) });
+      const today = row(await customerAgingAsOf(tx, TODAY, { partyIds: [c.id] }), c.id)!;
+      expect([s(today.opening), today.openingDay, s(today.buckets.current)]).toEqual([m(50 * JT), TODAY, m(50 * JT)]);
+      await tx.fiscalYear.updateMany({ where: { id: { in: open.map((f) => f.id) } }, data: { isClosed: false } });
+      return [w.customerA.id, w.customerB.id, c.id];
     });
   });
 });
