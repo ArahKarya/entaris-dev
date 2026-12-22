@@ -6,7 +6,8 @@ import { systemAccounts } from '../services/systemAccounts';
 import { computeBalanceSheet } from '../services/reports/balanceSheet';
 import { logger } from '../lib/logger';
 import { compareAccountNumber } from '../utils/accountSort';
-import { buildTrialBalance } from '../utils/trialBalance';
+import { computeTrialBalance } from '../services/reports/trialBalance';
+import { handleRouteError } from '../utils/errors';
 import { sumMoney } from '../utils/moneySum';
 import { computeImpact } from '../utils/accountBalance';
 import Decimal from 'decimal.js';
@@ -24,36 +25,14 @@ router.use(purchasingReportRouter);
 // GET /api/reports/trial-balance
 router.get('/trial-balance', async (req, res) => {
   // Inclusive business days -> half-open [start 00:00, end+1 00:00) WIB.
+  // { rows, totals, balanced }: opening / movement / closing per account, totals over all rows.
   const parsed = reportRange(req.query, {});
   if (!parsed.ok) return res.status(400).json({ error: parsed.error });
-  const { gte: startDate, lt: endBefore } = parsed.range;
 
   try {
-    const where: Prisma.AccountingLedgerEntryWhereInput = { isCancelled: false };
-    if (startDate || endBefore) where.date = { gte: startDate, lt: endBefore };
-
-    const [entries, accounts] = await Promise.all([
-      prisma.accountingLedgerEntry.groupBy({
-        by: ['accountId'],
-        where,
-        _sum: { debit: true, credit: true },
-      }),
-      // All accounts: group accounts with direct postings must appear too,
-      // otherwise the totals no longer balance.
-      prisma.account.findMany({
-        select: { id: true, name: true, accountNumber: true, accountType: true, rootType: true },
-      }),
-    ]);
-
-    const report = buildTrialBalance(
-      accounts.map((a) => ({ ...a, accountType: a.accountType as string, rootType: a.rootType as string })),
-      entries.map((e) => ({ accountId: e.accountId, debit: e._sum.debit ?? 0, credit: e._sum.credit ?? 0 })),
-    );
-
-    return res.json(report);
+    return res.json(await computeTrialBalance(prisma, { start: parsed.startDay, end: parsed.endDay }));
   } catch (error) {
-    logger.error({ error }, 'GET /reports/trial-balance error');
-    return res.status(500).json({ error: 'Gagal membuat laporan neraca saldo.' });
+    return handleRouteError(res, error, 'GET /reports/trial-balance', 'Gagal membuat laporan neraca saldo.');
   }
 });
 
