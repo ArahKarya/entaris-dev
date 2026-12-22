@@ -67,7 +67,8 @@
     "in": "Kas Masuk",
     "out": "Kas Keluar",
     "net": "Arus Kas Bersih",
-    "title": "Kas masuk vs keluar"
+    "title": "Kas masuk vs keluar",
+    "source": "Dari jurnal akun kas/bank. Transfer antarakun kas dan saldo awal tidak dihitung."
   },
   "cashPosition": {
     "title": "Posisi Kas & Bank",

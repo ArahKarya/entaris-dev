@@ -373,6 +373,7 @@
       "netChange": "Net Change in Cash",
       "openingBalance": "Opening Balance",
       "closingBalance": "CLOSING CASH & BANK BALANCE",
+      "difference": "Difference (opening + change - closing)",
       "noTransactions": "No transactions"
     },
     "aging": {

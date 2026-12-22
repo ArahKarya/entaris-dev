@@ -6,7 +6,10 @@ import { formatRupiah } from '@/lib/format';
 import { cn } from '@/lib/utils';
 import { WidgetCard } from '../dashboard-kit/WidgetCard';
 
+/** GET /dashboard/cash-flow: from the ledger lines of the CASH accounts (E2-R20). */
 interface CashFlowData {
+  startDate?: string;
+  endDate?: string;
   days: { date: string; cashIn: number; cashOut: number }[];
   totalIn: number;
   totalOut: number;
@@ -57,6 +60,7 @@ export default function CashFlowChart({ startDate, endDate }: CashFlowProps = {}
           </li>
         ))}
       </ul>
+      <p className="mt-2 text-xs text-muted-foreground">{t('cashFlowChart.source')}</p>
     </WidgetCard>
   );
 }
