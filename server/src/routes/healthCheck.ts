@@ -22,6 +22,7 @@ import { checkAleFiscalYear } from './health/fiscalYearChecks';
 import { checkFormerRoleAccounts } from './health/formerRoleAccountChecks';
 import { checkInventoryVarianceAccount, checkInventoryVsGl, checkStockValueInvariant } from './health/inventoryChecks';
 import { checkAccruedPayableVsReceipts, checkVendorDepositVsPayments } from './health/purchaseChecks';
+import { checkReimbursePayableVsGl } from './health/reimbursementChecks';
 import { checkReports } from './health/reportChecks';
 import { FIX_ACTION, previewAccountBalanceDrift, fixAccountBalanceDrift } from './health/fixes';
 
@@ -52,6 +53,7 @@ router.get('/', async (_req, res) => {
       checkVendorDepositVsPayments(),
       checkAleFiscalYear(),
       checkFormerRoleAccounts(),
+      checkReimbursePayableVsGl(),
       checkNonJournalAle(),
       checkPartyOutstandingDrift(),
     ]);

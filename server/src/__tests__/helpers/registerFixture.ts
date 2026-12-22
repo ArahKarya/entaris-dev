@@ -3,6 +3,7 @@ import type { Prisma } from '@prisma/client';
 import type { SystemAccountRole } from '../../types/systemAccounts';
 import { systemAccounts } from '../../services/systemAccounts';
 import { createPaymentRequestInTx, payPaymentRequestInTx } from '../../services/paymentRequestService';
+import { findReimbursePayableDiffs } from '../../services/paymentRequest/reimbursePayableCheck';
 import fixedAssetsRouter from '../../routes/fixedAssets';
 import projectGuaranteesRouter from '../../routes/projectGuarantees';
 import recurringRouter from '../../routes/recurring';
@@ -176,11 +177,13 @@ export interface RegisterDiff {
   note?: string;
 }
 
-export type RegisterName = 'assets' | 'guarantees' | 'advances';
+export type RegisterName = 'assets' | 'guarantees' | 'advances' | 'reimbursements';
 type RegisterFinder = (db: Tx, opts: { asOf: string }) => Promise<readonly RegisterDiff[]>;
 
-/** The finder of each register, added by the change that builds it (assets, guarantees, advances). */
-const REGISTER_FINDERS: Partial<Record<RegisterName, RegisterFinder>> = {};
+/** The finder of each register, added by the change that builds it (assets, guarantees, advances, reimbursements). */
+const REGISTER_FINDERS: Partial<Record<RegisterName, RegisterFinder>> = {
+  reimbursements: findReimbursePayableDiffs,
+};
 
 /** Difference per account of the named registers as of a day, zero differences left out. */
 export type RegisterSnapshot = ReadonlyMap<string, Decimal>;

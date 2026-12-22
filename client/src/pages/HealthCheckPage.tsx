@@ -64,6 +64,7 @@ type CheckKey =
   | 'vendorDepositSubledger'
   | 'aleFiscalYear'
   | 'formerRoleAccounts'
+  | 'reimbursePayableVsGl'
   | 'nonJournalAle'
   | 'partyOutstandingDrift'
   | 'reportsAgree'
@@ -91,6 +92,7 @@ const CHECKS: Record<string, { key: CheckKey; fixKey?: string }> = {
   'Vendor Deposit vs Subledger': { key: 'vendorDepositSubledger' },
   'ALE vs Fiscal Year': { key: 'aleFiscalYear' },
   'Former Role Accounts': { key: 'formerRoleAccounts' },
+  'Reimbursement Payable vs GL': { key: 'reimbursePayableVsGl' },
   'Non-Journal Ledger Entries': { key: 'nonJournalAle' },
   'Party Outstanding Drift': { key: 'partyOutstandingDrift' },
   'Reports Agree': { key: 'reportsAgree' },
@@ -147,6 +149,9 @@ const COMPARISONS = new Set(['balanceSheet', 'profitLoss', 'cashFlow', 'cashFlow
 /** Aging sides of the aging checks (server reportChecks.ts): `auth:healthCheck.side.<code>`. */
 const SIDES = new Set(['receivable', 'payable']);
 
+/** Known causes of a register difference (server reimbursePayableCheck.ts): `auth:healthCheck.note.<code>`. */
+const NOTES = new Set(['remapResidue']);
+
 function formatCellValue(val: unknown, key?: string): string {
   if (val === null || val === undefined) return '—';
   if (key === 'cause' && typeof val === 'string' && CAUSES.has(val)) {
@@ -157,6 +162,9 @@ function formatCellValue(val: unknown, key?: string): string {
   }
   if (key === 'side' && typeof val === 'string' && SIDES.has(val)) {
     return i18n.t(`healthCheck.side.${val as 'receivable'}`, { ns: 'auth' });
+  }
+  if (key === 'note' && typeof val === 'string' && NOTES.has(val)) {
+    return i18n.t(`healthCheck.note.${val as 'remapResidue'}`, { ns: 'auth' });
   }
   if (typeof val === 'number') {
     return Number.isInteger(val) ? formatNumber(val) : formatNumber(val, { decimals: 2 });
