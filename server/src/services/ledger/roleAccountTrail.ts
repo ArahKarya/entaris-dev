@@ -8,6 +8,11 @@
 // its balance (the account is shared with another role, or the role was cleared and mapped again) and
 // that table records those moves too, while the document's balance stays where it was.
 //
+// The journals of every role are followed, not only those of the document's own role. A reclass is
+// posted only when no other role still maps the account, and it takes the whole balance: the last role
+// to leave a shared account carries the documents of a role that left before it, under its own
+// sourceKey.
+//
 // Voiding a document never uses the trail: a void reverses the original journal lines.
 
 import type { Prisma } from '@prisma/client';
@@ -28,21 +33,22 @@ export interface RoleTrailStep {
 }
 
 export interface RoleTrail {
+  /** The role whose documents the caller resolves; the steps may name other roles. */
   role: SystemAccountRole;
   /** Oldest first. */
   steps: readonly RoleTrailStep[];
 }
 
-/** The active reclass journals of a role (remaps and sweeps), in the order they were written. */
+/** The trail for documents of `role`: the active reclass journals (remaps and sweeps) of all roles, in the order they were written. */
 export async function loadRoleTrail(db: Db, role: SystemAccountRole): Promise<RoleTrail> {
   const journals = await db.journalEntry.findMany({
-    where: { sourceType: 'SYSTEM_DOC', sourceKey: { startsWith: `${REMAP_KEY_PREFIX}${role}:` }, status: { not: 'Cancelled' } },
+    where: { sourceType: 'SYSTEM_DOC', sourceKey: { startsWith: REMAP_KEY_PREFIX }, status: { not: 'Cancelled' } },
     select: { sourceKey: true, createdAt: true, date: true },
     orderBy: [{ createdAt: 'asc' }, { entryNumber: 'asc' }],
   });
   const steps = journals.flatMap((j): RoleTrailStep[] => {
     const key = parseRemapSourceKey(j.sourceKey);
-    return key?.role === role
+    return key
       ? [{ fromAccountId: key.fromAccountId, toAccountId: key.toAccountId, createdAt: j.createdAt, day: businessDayOf(j.date) }]
       : [];
   });

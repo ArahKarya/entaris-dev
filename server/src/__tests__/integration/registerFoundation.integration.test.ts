@@ -6,7 +6,8 @@
  *   take the same number.
  * - postJournalInTx forwards a reserved entry number and a rule per account.
  * - accountHolding names the account that holds a guarantee's balance after remaps and a sweep made
- *   through the real System Accounts routes, and stays put for a move without a reclass.
+ *   through the real System Accounts routes, stays put for a move without a reclass, and follows the
+ *   reclass of the other role once that one leaves the shared account with the whole balance.
  * - The asset_disposal_role migration (and the seed) maps 8.6 only when it is the seeded account and
  *   the role has no mapping.
  *
@@ -215,17 +216,18 @@ d('role account trail through the System Accounts routes', () => {
     expect(res.status, JSON.stringify(res.body)).toBe(200);
     return res.body.transfers as unknown[];
   };
-  const remap = (w: RegisterWorld, accountId: string) =>
-    put(w.userId, { mappings: [{ role: 'PROJECT_GUARANTEE', accountId }], transferBalance: true, reason: 'Pindah akun jaminan' });
+  const remap = (w: RegisterWorld, accountId: string, role = 'PROJECT_GUARANTEE') =>
+    put(w.userId, { mappings: [{ role, accountId }], transferBalance: true, reason: 'Pindah akun register' });
 
   it('follows the balance over remaps, a sweep and a move without a reclass', async () => {
     await inRollback(async (tx) => {
       const w = await createRegisterWorld(tx, Y);
       const a = w.registers.guarantee.id;
-      const [b, c, e] = [
+      const [b, c, e, f] = [
         await leaf(tx, 'JAMINAN-B', 'ASSET', 'NON_CURRENT_ASSET', 'INVESTING'),
         await leaf(tx, 'JAMINAN-C', 'ASSET', 'NON_CURRENT_ASSET', 'INVESTING'),
         await leaf(tx, 'JAMINAN-E', 'ASSET', 'NON_CURRENT_ASSET', 'INVESTING'),
+        await leaf(tx, 'KASBON-F', 'ASSET', 'CURRENT_ASSET', 'OPERATING'),
       ].map((x) => x.id);
       /** Where the guarantee's own journal put it, and when. */
       const posted = async (guaranteeId: string) => {
@@ -273,7 +275,6 @@ d('role account trail through the System Accounts routes', () => {
       ]);
       expect(accountHolding(trail, kept)).toBe(c);
       expect(accountHolding(trail, later)).toBe(c);
-      expect((await loadRoleTrail(tx, 'EMPLOYEE_ADVANCE')).steps.filter((s) => s.fromAccountId === a)).toEqual([]);
 
       // Per day, the GL shows the guarantees on the account the trail names (a void takes the 3 jt back
       // on its own day, so February already shows 10 jt; March carries what the first remap moved).
@@ -282,6 +283,28 @@ d('role account trail through the System Accounts routes', () => {
         expect(await glOf(tx, account, day(asOf)), asOf).toBe(amount * JT);
       }
       expect(await glOf(tx, a, day('12-31'))).toBe(0);
+
+      // The other role leaves the shared account last and takes the whole balance along, guarantees
+      // included, under its own sourceKey. A guarantee posted to the new account is not touched.
+      clockAt('07-10');
+      const advance = await paidAdvance(tx, w, { day: day('07-10'), amount: 2 * JT });
+      const advancePosted = { accountId: c, postedAt: (await tx.journalEntry.findUniqueOrThrow({ where: { id: advance.journal.id } })).createdAt };
+      const onNew = await posted((await depositGuarantee(w, { day: day('07-10'), amount: 5 * JT })).id);
+      expect(await glOf(tx, c, day('07-31'))).toBe(16 * JT);
+      clockAt('08-01');
+      expect(await remap(w, f, 'EMPLOYEE_ADVANCE')).toEqual([
+        expect.objectContaining({ role: 'EMPLOYEE_ADVANCE', fromAccountId: c, toAccountId: f, amount: '16000000.00' }),
+      ]);
+      const shared = await loadRoleTrail(tx, 'PROJECT_GUARANTEE');
+      for (const doc of [kept, later]) {
+        expect(accountHolding(shared, doc, day('07-31'))).toBe(c);
+        expect(accountHolding(shared, doc)).toBe(f);
+      }
+      expect(accountHolding(shared, onNew)).toBe(e);
+      expect(accountHolding(await loadRoleTrail(tx, 'EMPLOYEE_ADVANCE'), advancePosted)).toBe(f);
+      for (const [account, amount] of [[c, 0], [f, 16], [e, 5]] as const) {
+        expect(await glOf(tx, account, day('12-31'))).toBe(amount * JT);
+      }
       await assertReportsAgree(tx, { day: day('12-31'), fyStart: day('01-01') });
     });
   });

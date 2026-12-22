@@ -59,7 +59,7 @@ describe('accountHolding', () => {
 });
 
 describe('loadRoleTrail', () => {
-  it('reads the active reclass journals of the role in creation order, with their WIB business day', async () => {
+  it('reads the active reclass journals in creation order, whichever role they name, with their WIB business day', async () => {
     const rows = [
       { sourceKey: sourceKeys.remap('AR', 'a', 'b', '2026-03-01', 1), createdAt: at('2026-03-01'), date: new Date('2026-02-28T17:00:00.000Z') },
       { sourceKey: 'REMAP:AR:broken', createdAt: at('2026-03-02'), date: at('2026-03-02') },
@@ -68,12 +68,27 @@ describe('loadRoleTrail', () => {
     const findMany = vi.fn().mockResolvedValue(rows);
     expect(await loadRoleTrail({ journalEntry: { findMany } } as never, 'AR')).toEqual({
       role: 'AR',
-      steps: [{ fromAccountId: 'a', toAccountId: 'b', createdAt: at('2026-03-01'), day: '2026-03-01' }],
+      steps: [
+        { fromAccountId: 'a', toAccountId: 'b', createdAt: at('2026-03-01'), day: '2026-03-01' },
+        { fromAccountId: 'c', toAccountId: 'd', createdAt: at('2026-03-03'), day: '2026-03-03' },
+      ],
     });
     expect(findMany.mock.calls[0][0]).toMatchObject({
-      where: { sourceKey: { startsWith: 'REMAP:AR:' }, status: { not: 'Cancelled' } },
+      where: { sourceKey: { startsWith: 'REMAP:' }, status: { not: 'Cancelled' } },
       orderBy: [{ createdAt: 'asc' }, { entryNumber: 'asc' }],
     });
+  });
+
+  it('follows the reclass of the role that left a shared account last, for documents of both roles', async () => {
+    // PROJECT_GUARANTEE left the shared account without its balance: no journal names it.
+    const rows = [{ sourceKey: sourceKeys.remap('EMPLOYEE_ADVANCE', 'shared', 'f', '2026-05-01'), createdAt: at('2026-05-01'), date: at('2026-05-01') }];
+    const db = { journalEntry: { findMany: vi.fn().mockResolvedValue(rows) } } as never;
+    for (const role of ['PROJECT_GUARANTEE', 'EMPLOYEE_ADVANCE'] as const) {
+      const loaded = await loadRoleTrail(db, role);
+      expect(accountHolding(loaded, { accountId: 'shared', postedAt: at('2026-01-10') }), role).toBe('f');
+      expect(accountHolding(loaded, { accountId: 'shared', postedAt: at('2026-01-10') }, '2026-04-30'), role).toBe('shared');
+      expect(accountHolding(loaded, { accountId: 'e', postedAt: at('2026-04-01') }), role).toBe('e');
+    }
   });
 });
 
