@@ -131,15 +131,13 @@
     "columns": {
       "account": "Account",
       "statementDate": "Statement date",
-      "bookBalance": "Book balance",
+      "bookBalance": "Book balance at statement date",
       "statementBalance": "Statement balance",
-      "difference": "Difference",
+      "difference": "Statement − book",
       "matched": "Matched",
       "status": "Status",
       "actions": "Actions"
     },
-    "balanced": "(balanced)",
-    "unbalanced": "(not balanced)",
     "rowActions": "Actions for reconciliation {{account}} {{date}}",
     "actions": {
       "open": "Open matching",
@@ -2033,12 +2031,20 @@
       "description": "Cancel settlement {{label}}? The settlement journal is reversed and the outstanding guarantee increases again."
     }
   },
+  "reconciliationErrors": {
+    "amountMismatch": "The statement item amount differs from the book transaction amount. A match needs exactly the same amount.",
+    "entryAfterStatement": "The book transaction is dated after the statement date; match it in the next period's reconciliation.",
+    "entryAlreadyMatched": "This book transaction is already matched in another reconciliation. Remove that match first.",
+    "notBalanced": "The reconciliation does not balance. It can be completed only at a 0.00 difference.",
+    "statementDateInvalid": "Invalid statement date.",
+    "cashAccountNotMapped": "This account is not mapped as Cash & Bank. Map it in Settings > System Accounts."
+  },
   "reconciliationModal": {
     "created": "Reconciliation created.",
     "createFailed": "Could not create the reconciliation.",
     "required": "Fill in all required fields.",
     "title": "New reconciliation",
-    "description": "Match the book balance against the bank / cash statement.",
+    "description": "The book balance comes from the ledger as of the statement date.",
     "submit": "Create reconciliation",
     "saving": "Saving…",
     "account": "Bank / cash account",
@@ -2070,7 +2076,8 @@
       "itemsAdded": "Statement items added.",
       "itemsFailed": "Could not add the items.",
       "itemRequired": "Fill in at least one item.",
-      "noUnmatched": "There are no unmatched statement items. Add statement items first."
+      "noUnmatched": "There are no unmatched statement items. Add statement items first.",
+      "noSameAmount": "No unmatched statement item has the amount {{amount}}. A match needs exactly the same amount."
     },
     "back": "Back",
     "breadcrumb": "Bank Reconciliation",
@@ -2086,12 +2093,15 @@
     "complete": "Complete",
     "summary": {
       "label": "Reconciliation summary",
-      "book": "Book balance",
       "statement": "Statement balance",
       "difference": "Difference",
       "balanced": "Balanced",
       "matched": "Matched items",
-      "matchedHint": "statement items"
+      "matchedHint": "statement items",
+      "bookAsOf": "Book balance as of {{date}}",
+      "frozen": "Frozen at completion",
+      "completedHint": "Reconciliation completed",
+      "unbalanced": "Not balanced"
     },
     "book": {
       "title": "Book transactions",
@@ -2101,7 +2111,12 @@
       },
       "region": "Unmatched book transactions",
       "unmatched_one": "{{count, number}} transaction not matched yet",
-      "unmatched_other": "{{count, number}} transactions not matched yet"
+      "unmatched_other": "{{count, number}} transactions not matched yet",
+      "shown_one": "{{count, number}} shown",
+      "shown_other": "{{count, number}} shown",
+      "shownMore_one": "{{count, number}} shown, more available",
+      "shownMore_other": "{{count, number}} shown, more available",
+      "loadMore": "Load more"
     },
     "columns": {
       "date": "Date",
@@ -2137,8 +2152,28 @@
     "unmatch": "Unmatch",
     "completeDialog": {
       "title": "Complete reconciliation",
-      "description": "Complete this reconciliation? The status changes to Completed and cannot be changed back.",
+      "description": "The difference as of the statement date is 0.00. The status changes to Completed, the book balance is frozen, and the reconciliation cannot be changed back.",
       "confirm": "Complete"
+    },
+    "completeBlocked": {
+      "noItems": "Add statement items before completing the reconciliation.",
+      "unbalanced": "It can be completed only at a 0.00 difference as of the statement date. Match statement items to book transactions, or add the missing bank lines."
+    },
+    "matchVoided": "Book entry voided",
+    "matchVoidedHint": "The matched book entry was voided. Remove the match, then match its replacement.",
+    "matchVoidedNote": "The matched book entry was voided.",
+    "breakdown": {
+      "label": "Difference breakdown",
+      "title": "Difference breakdown as of the statement date",
+      "book": "Book balance as of {{date}}",
+      "unmatchedStatement_one": "+ Unmatched statement item ({{count, number}})",
+      "unmatchedStatement_other": "+ Unmatched statement items ({{count, number}})",
+      "carriedStatement_one": "+ Statement item carried from earlier reconciliations ({{count, number}})",
+      "carriedStatement_other": "+ Statement items carried from earlier reconciliations ({{count, number}})",
+      "outstandingBook_one": "− Unmatched book transaction ({{count, number}})",
+      "outstandingBook_other": "− Unmatched book transactions ({{count, number}})",
+      "statement": "Statement balance",
+      "difference": "Difference"
     }
   },
   "recurringTemplateModal": {
