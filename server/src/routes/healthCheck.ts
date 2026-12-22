@@ -18,6 +18,7 @@ import { checkAleSync, checkNonJournalAle, checkOrphanAle } from './health/aleCh
 import { checkPartyOutstandingDrift } from './health/partyChecks';
 import { checkRequiredConstraints, checkRequiredTriggers } from './health/schemaGuards';
 import { checkApSubledgerVsGl, checkArSubledgerVsGl, checkCustomerDepositCounter, checkCustomerDepositVsGl } from './health/arChecks';
+import { checkEmployeeAdvancesVsGl } from './health/advanceChecks';
 import { checkAleFiscalYear } from './health/fiscalYearChecks';
 import { checkFormerRoleAccounts } from './health/formerRoleAccountChecks';
 import { checkInventoryVarianceAccount, checkInventoryVsGl, checkStockValueInvariant } from './health/inventoryChecks';
@@ -52,6 +53,7 @@ router.get('/', async (_req, res) => {
       checkVendorDepositVsPayments(),
       checkAleFiscalYear(),
       checkFormerRoleAccounts(),
+      checkEmployeeAdvancesVsGl(),
       checkNonJournalAle(),
       checkPartyOutstandingDrift(),
     ]);
