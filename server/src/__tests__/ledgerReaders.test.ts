@@ -150,6 +150,34 @@ describe('report readers go through ledgerQueries', () => {
     expect(offenders).toEqual([]);
   });
 
+  // Bank reconciliation (PR-9.B1): its balance comes from accountBalancesAsOf, but the outstanding
+  // entries and the live-match check filter ledger rows by match state, which ledgerQueries does not
+  // express (and no PR after 9.F1 adds to it). Each of those reads must use the shared row scope,
+  // ledgerQueries.scopeSql (directly or through the file's outstandingScope, itself built on it), and
+  // the file has no other reader shape.
+  it('reconciliation reads ledger rows only through the shared row scope (ledgerQueries.scopeSql)', () => {
+    const file = 'services/bankReconciliation.ts';
+    const text = readFileSync(join(SRC, file), 'utf8');
+    const sf = ts.createSourceFile(file, text, ts.ScriptTarget.Latest, true);
+    const unscoped: string[] = [];
+    let reads = 0;
+    const visit = (n: ts.Node) => {
+      if (ts.isTemplateExpression(n) || ts.isNoSubstitutionTemplateLiteral(n)) {
+        const sql = n.getText(sf);
+        if (/\b(FROM|JOIN)\s+"?accounting_ledger_entries\b/i.test(sql)) {
+          reads += 1;
+          if (!/\$\{\s*(scopeSql|outstandingScope)\(/.test(sql)) unscoped.push(sql.slice(0, 120));
+        }
+      }
+      ts.forEachChild(n, visit);
+    };
+    visit(sf);
+    expect(unscoped).toEqual([]);
+    expect(reads).toBeGreaterThan(0);
+    expect(text.match(/function outstandingScope\([\s\S]*?\n\}/)?.[0]).toContain('return scopeSql(');
+    expect(Object.keys(countReaders(file, text))).toEqual(['sql:accounting_ledger_entries']);
+  });
+
   it('keeps the allowlist tight: lower an entry when a reader moves to ledgerQueries', () => {
     const found = scan();
     const stale: string[] = [];

@@ -4,16 +4,25 @@
 // debit - credit, the same sign on a cash account (an asset), so the book balance here is debit -
 // credit too.
 //
+// "Up to the statement day" = reconciliations of the same account whose statement date falls on or
+// before this one's statement day (WIB), this one included, whatever their status.
 // - Book balance = the account's active ledger rows up to the end of the statement day (WIB), through
 //   ledgerQueries.accountBalancesAsOf. A Draft is recomputed whenever it is read or completed; a
 //   Completed reconciliation keeps the figure stored when it was completed.
 // - Outstanding book entries = active rows of the account up to the statement day that no statement
-//   line of ANY reconciliation matches (one match per entry: index
-//   bank_reconciliation_items_matched_entry_key).
+//   line of a reconciliation up to the statement day matches. A match in a later reconciliation
+//   means the entry cleared after this statement, so it is still outstanding here. One match per
+//   entry overall: index bank_reconciliation_items_matched_entry_key.
+// - Unmatched statement lines = lines with no live match: never matched, or matched to an entry that
+//   was voided since (the void model, #4). This reconciliation's lines, plus the carried-forward lines
+//   of the earlier ones (a batched deposit, a fee booked later, the opening position of the first
+//   reconciliation): they stay reconciling items until the book side clears them.
 // - Difference = statement balance - (book balance + unmatched statement lines - outstanding book
 //   entries). Complete only at exactly 0.00.
 // - A match needs the statement amount to equal the entry's net exactly and the entry dated on or
 //   before the statement day.
+// Every ledger read here goes through ledgerQueries.scopeSql (the shared active-row scope; pinned by
+// __tests__/ledgerReaders.test.ts).
 import { Prisma } from '@prisma/client';
 import { BusinessError } from '../utils/errors';
 import { businessDayOf, businessDayRange, businessToday } from '../utils/businessDate';
@@ -72,12 +81,19 @@ export async function ledgerBalancesToday(db: Db, accountIds: readonly string[])
   }));
 }
 
-const notMatchedSql = Prisma.sql`NOT EXISTS (
-  SELECT 1 FROM bank_reconciliation_items bri WHERE bri.ledger_entry_id = ale.id AND bri.is_matched)`;
+/** Not matched by a line of a reconciliation whose statement date is before `lt` (the statement day's end). */
+const notClearedBySql = (lt: Date) => Prisma.sql`NOT EXISTS (
+  SELECT 1 FROM bank_reconciliation_items bri JOIN bank_reconciliations br ON br.id = bri.reconciliation_id
+  WHERE bri.ledger_entry_id = ale.id AND bri.is_matched AND br.statement_date < ${lt})`;
 
 function outstandingScope(accountId: string, day: Day, extra: readonly Prisma.Sql[] = []): Prisma.Sql {
-  return scopeSql({ accountIds: [accountId] }, [Prisma.sql`ale.date < ${businessDayRange(day).lt}`, notMatchedSql, ...extra]);
+  const { lt } = businessDayRange(day);
+  return scopeSql({ accountIds: [accountId] }, [Prisma.sql`ale.date < ${lt}`, notClearedBySql(lt), ...extra]);
 }
+
+/** The line `bri` is matched to an active ledger row (not one voided since the match). */
+const liveMatchSql = Prisma.sql`(bri.is_matched AND EXISTS (
+  SELECT 1 FROM accounting_ledger_entries ale WHERE ale.id = bri.ledger_entry_id AND ${scopeSql()}))`;
 
 export interface Tally {
   count: number;
@@ -93,13 +109,37 @@ export async function outstandingBookTally(db: Db, accountId: string, day: Day):
   return { count: Number(row?.n ?? 0), total: dec(row?.net) };
 }
 
-/** Statement lines of the reconciliation no ledger entry matches (count and sum). */
-export async function unmatchedStatementTally(db: Db, reconciliationId: string): Promise<Tally> {
-  const [row] = await db.$queryRaw<Array<{ n: unknown; total: unknown }>>(Prisma.sql`
-    SELECT COUNT(*) AS n, COALESCE(SUM(statement_amount), 0) AS total
-    FROM bank_reconciliation_items
-    WHERE reconciliation_id = ${reconciliationId} AND NOT is_matched`);
-  return { count: Number(row?.n ?? 0), total: dec(row?.total) };
+export interface StatementTallies {
+  /** This reconciliation's lines with no live match. */
+  own: Tally;
+  /** Lines with no live match of the account's other reconciliations up to the statement day. */
+  carried: Tally;
+}
+
+/** Statement lines no active ledger entry matches: this reconciliation's, and the carried-forward ones. */
+export async function unmatchedStatementTally(db: Db, rec: Pick<ReconRef, 'id' | 'accountId' | 'statementDate'>): Promise<StatementTallies> {
+  const { lt } = businessDayRange(statementDayOf(rec.statementDate));
+  const own = Prisma.sql`bri.reconciliation_id = ${rec.id}`;
+  const [row] = await db.$queryRaw<Array<{ n: unknown; total: unknown; cn: unknown; ctotal: unknown }>>(Prisma.sql`
+    SELECT COUNT(*) FILTER (WHERE ${own}) AS n,
+           COALESCE(SUM(bri.statement_amount) FILTER (WHERE ${own}), 0) AS total,
+           COUNT(*) FILTER (WHERE NOT ${own}) AS cn,
+           COALESCE(SUM(bri.statement_amount) FILTER (WHERE NOT ${own}), 0) AS ctotal
+    FROM bank_reconciliation_items bri
+    JOIN bank_reconciliations br ON br.id = bri.reconciliation_id
+    WHERE br.account_id = ${rec.accountId} AND (br.id = ${rec.id} OR br.statement_date < ${lt}) AND NOT ${liveMatchSql}`);
+  return {
+    own: { count: Number(row?.n ?? 0), total: dec(row?.total) },
+    carried: { count: Number(row?.cn ?? 0), total: dec(row?.ctotal) },
+  };
+}
+
+/** Ids of the reconciliation's lines matched to a ledger entry that was voided since (to unmatch). */
+export async function voidedMatchItemIds(db: Db, reconciliationId: string): Promise<Set<string>> {
+  const rows = await db.$queryRaw<Array<{ id: string }>>(Prisma.sql`
+    SELECT bri.id FROM bank_reconciliation_items bri
+    WHERE bri.reconciliation_id = ${reconciliationId} AND bri.is_matched AND NOT ${liveMatchSql}`);
+  return new Set(rows.map((r) => r.id));
 }
 
 export interface UnmatchedEntry {
@@ -156,7 +196,10 @@ export async function unmatchedEntries(
   return { entries, truncated, nextCursor: truncated && last ? encodeLedgerCursor(last) : null };
 }
 
-/** Statement balance - (book balance + unmatched statement lines - outstanding book entries). */
+/**
+ * Statement balance - (book balance + unmatched statement lines - outstanding book entries); the
+ * unmatched lines are this reconciliation's plus the carried-forward ones.
+ */
 export function reconciliationDifference(input: {
   statementBalance: Decimal;
   bookBalance: Decimal;
@@ -171,6 +214,7 @@ export interface ReconciliationFigures {
   bookBalance: Decimal;
   outstandingBook: Tally;
   unmatchedStatement: Tally;
+  carriedStatement: Tally;
   difference: Decimal;
 }
 
@@ -185,15 +229,18 @@ interface ReconRef {
 /** The live figures of a Draft reconciliation as of its statement day. */
 export async function draftFigures(db: Db, rec: ReconRef): Promise<ReconciliationFigures> {
   const statementDay = statementDayOf(rec.statementDate);
-  const [bookBalance, outstandingBook, unmatchedStatement] = await Promise.all([
+  const [bookBalance, outstandingBook, lines] = await Promise.all([
     bookBalanceAsOf(db, rec.accountId, statementDay),
     outstandingBookTally(db, rec.accountId, statementDay),
-    unmatchedStatementTally(db, rec.id),
+    unmatchedStatementTally(db, rec),
   ]);
   const difference = reconciliationDifference({
-    statementBalance: dec(rec.statementBalance), bookBalance, unmatchedStatement: unmatchedStatement.total, outstandingBook: outstandingBook.total,
+    statementBalance: dec(rec.statementBalance),
+    bookBalance,
+    unmatchedStatement: lines.own.total.add(lines.carried.total),
+    outstandingBook: outstandingBook.total,
   });
-  return { statementDay, bookBalance, outstandingBook, unmatchedStatement, difference };
+  return { statementDay, bookBalance, outstandingBook, unmatchedStatement: lines.own, carriedStatement: lines.carried, difference };
 }
 
 /** Book balances of the Draft rows as of their statement days, one ledger query per distinct day. */
@@ -228,14 +275,41 @@ interface LockedRecon {
   status: string;
 }
 
-/** Locks the reconciliation row so match, unmatch and complete of one reconciliation run one at a time. */
-async function lockDraft(tx: Tx, id: string): Promise<LockedRecon> {
+/**
+ * Locks the reconciliation row so every write to one reconciliation (lines, match, unmatch, complete,
+ * delete) runs one at a time and sees the status Complete left.
+ */
+async function lockDraft(tx: Tx, id: string, notDraft = 'Rekonsiliasi sudah selesai.'): Promise<LockedRecon> {
   const [rec] = await tx.$queryRaw<LockedRecon[]>(Prisma.sql`
     SELECT id, account_id AS "accountId", statement_date AS "statementDate", statement_balance AS "statementBalance", status
     FROM bank_reconciliations WHERE id = ${id} FOR UPDATE`);
   if (!rec) throw new BusinessError('Rekonsiliasi tidak ditemukan.');
-  if (rec.status !== 'Draft') throw new BusinessError('Rekonsiliasi sudah selesai.');
+  if (rec.status !== 'Draft') throw new BusinessError(notDraft);
   return rec;
+}
+
+export interface StatementLineInput {
+  statementAmount: number;
+  statementDesc?: string | null;
+  statementDate?: string | null;
+}
+
+/** Adds bank statement lines to a Draft; a line date is validated like the statement date. */
+export async function addStatementItemsInTx(tx: Tx, reconciliationId: string, lines: readonly StatementLineInput[]) {
+  const data = lines.map((line) => ({
+    reconciliationId,
+    statementAmount: line.statementAmount,
+    statementDesc: line.statementDesc || null,
+    statementDate: line.statementDate ? parseStatementDate(line.statementDate) : null,
+  }));
+  await lockDraft(tx, reconciliationId);
+  return tx.bankReconciliationItem.createManyAndReturn({ data });
+}
+
+/** Deletes a Draft with its lines. */
+export async function deleteDraftInTx(tx: Tx, reconciliationId: string): Promise<void> {
+  await lockDraft(tx, reconciliationId, 'Hanya rekonsiliasi berstatus Draft yang dapat dihapus.');
+  await tx.bankReconciliation.delete({ where: { id: reconciliationId } });
 }
 
 /** Matches one statement line to one ledger entry of the account (amount equal, dated by the statement day). */
