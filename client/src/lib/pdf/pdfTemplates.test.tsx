@@ -1,7 +1,7 @@
 // @vitest-environment node
 import { afterAll, describe, expect, it } from 'vitest';
 import { renderToBuffer } from '@react-pdf/renderer';
-import type { ReactElement } from 'react';
+import { isValidElement, type ReactElement, type ReactNode } from 'react';
 import InvoicePDF from './InvoicePDF';
 import SalesOrderPDF from './SalesOrderPDF';
 import QuotationPDF from './QuotationPDF';
@@ -326,6 +326,45 @@ describe('daily report sales summary cells', () => {
     expect(value('Pendapatan (DPP)')).toBe(`(${pdfRp(2_000_000)})`);
     expect(value('Retur (DPP)')).toBe(pdfRp(12_000_000));
     expect(value('Piutang Baru')).toBe(pdfRp(11_100_000));
+  });
+});
+
+/** Every text of a PDF element tree in document order, function components expanded. */
+function pdfTexts(node: ReactNode): string[] {
+  if (typeof node === 'string' || typeof node === 'number') return [String(node)];
+  if (Array.isArray(node)) return node.flatMap(pdfTexts);
+  if (!isValidElement<{ children?: ReactNode }>(node)) return [];
+  return typeof node.type === 'function'
+    ? pdfTexts((node.type as (props: unknown) => ReactNode)(node.props))
+    : pdfTexts(node.props.children);
+}
+
+describe('daily report amounts below zero', () => {
+  it('keeps the sign the page shows: net cash flow, GL receivable and payable, stock values', async () => {
+    await i18n.changeLanguage('id');
+    await i18n.loadNamespaces('pdf');
+    const t = pdfT();
+    const texts = pdfTexts(<DailyReportPDF company={company} date={day} data={{
+      ...emptyDaily,
+      finance: { ...emptyDaily.finance, summary: { totalIn: 10_000_000, totalOut: 50_000_000, netCashFlow: -40_000_000, otherIn: 0, otherOut: 0, totalCash: 0 } },
+      receivables: { ...emptyDaily.receivables, summary: { ...emptyDaily.receivables.summary, totalOutstanding: -3_000_000 } },
+      payables: { ...emptyDaily.payables, summary: { ...emptyDaily.payables.summary, totalOutstanding: -4_000_000 } },
+      stock: {
+        ...emptyDaily.stock,
+        summary: { ...emptyDaily.stock.summary, grandTotalValue: -7_000_000, unassignedValue: -5_000_000 },
+        warehouses: [{ code: 'G1', name: 'Gudang 1', isDefault: true, itemCount: 1, totalValue: -2_000_000, items: [{ code: 'A', name: 'Gabah', unit: 'Kg', qty: -4, averageCost: 500_000, value: -2_000_000 }] }],
+      },
+    }} />);
+    const valueOf = (label: string) => texts[texts.indexOf(label) + 1];
+    const negative = (n: number) => `(${pdfRp(n)})`;
+    expect(valueOf(t('daily.finance.cashIn'))).toBe(pdfRp(10_000_000));
+    expect(valueOf(t('daily.finance.cashOut'))).toBe(pdfRp(50_000_000));
+    expect(valueOf(t('daily.finance.netCashFlow'))).toBe(negative(40_000_000));
+    expect(valueOf(t('daily.receivables.total'))).toBe(negative(3_000_000));
+    expect(valueOf(t('daily.payables.total'))).toBe(negative(4_000_000));
+    expect(valueOf(t('daily.stock.totalValue'))).toBe(negative(7_000_000));
+    expect(valueOf(t('daily.stock.unassignedValue'))).toBe(negative(5_000_000));
+    expect(texts.filter((x) => x === negative(2_000_000))).toHaveLength(2);
   });
 });
 
