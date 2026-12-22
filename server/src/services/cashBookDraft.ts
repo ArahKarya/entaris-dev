@@ -7,6 +7,7 @@
 import type { Prisma } from '@prisma/client';
 import Decimal from 'decimal.js';
 import { BusinessError } from '../utils/errors';
+import { suggestEmployee } from '../utils/cashBookAdvance';
 import { generateDocumentNumber } from '../utils/documentNumber';
 import {
   ROW_LIMIT,
@@ -34,6 +35,10 @@ import {
 import { assertCashAccount, resolveAdvanceAccountId } from './paymentRequestService';
 import { ACCOUNT_CONTROL, cashBookRule, EMPLOYEE_REGISTER_RULE, findAccountProblems, type AccountProblem, type PostableRule } from './ledger/accountGuard';
 import { REGISTER_HINTS } from './ledger/registerRoles';
+import {
+  CASH_BOOK_EMPLOYEE_REQUIRED, EMPLOYEE_REQUIRED_MESSAGE, NO_EMPLOYEE_REASON,
+  editedEmployee, isAdvanceRow, loadEmployeeRefs, proposedEmployee, withoutEmployeeReason,
+} from './cashBookEmployee';
 import { CASH_BOOK_NO_LEDGER_MATCH, LedgerRefChangedError, ledgerDuplicateReason, loadLedgerMatches, refreshDraftLedgerDuplicates } from './cashBookLedgerMatch';
 
 type Tx = Prisma.TransactionClient;
@@ -68,6 +73,10 @@ export interface EngineRowInput extends RawRowInput {
   accountId?: unknown;
   confidence?: unknown;
   reason?: unknown;
+  /** users.id of the employee of an advance row; required to post it. */
+  employeeId?: unknown;
+  /** The advance request the row belongs to, if any. */
+  paymentRequestId?: unknown;
 }
 
 export interface CreateDraftInput {
@@ -177,6 +186,8 @@ export interface RowInsert {
   userEdited: boolean;
   /** JV / Payment numbers of a ledger match (E7-R8), else null. */
   duplicateRef: string | null;
+  employeeId: string | null;
+  paymentRequestId: string | null;
 }
 
 interface PrepareContext {
@@ -241,6 +252,7 @@ async function prepareRows(tx: Tx, raw: readonly EngineRowInput[], ctx: PrepareC
     ctx.cashAccountId,
     normalized.map(({ n }) => ({ key: String(n.idx), day: n.date, amount: n.amount, direction: n.direction })),
   );
+  const employeeRefs = await loadEmployeeRefs(tx, normalized.map((x) => x.src.employeeId), normalized.map((x) => x.src.paymentRequestId));
   const seenInBatch = new Map<string, number>();
 
   const out: RowInsert[] = [];
@@ -291,6 +303,10 @@ async function prepareRows(tx: Tx, raw: readonly EngineRowInput[], ctx: PrepareC
       accountId = null;
       needsReview = true;
     }
+    // An advance row without an employee can be saved, but posting refuses it (E8-R11).
+    const employee = proposedEmployee(src, result.txnType, employeeRefs);
+    if (isAdvanceType(result.txnType) && !employee.pick.employeeId) needsReview = true;
+    reason = mergeReasons([reason, employee.reason]);
     const key = duplicateKey(n.date, n.amount, n.direction, n.description);
     const earlier = existingKeys.get(key);
     const inBatch = seenInBatch.get(key);
@@ -322,6 +338,7 @@ async function prepareRows(tx: Tx, raw: readonly EngineRowInput[], ctx: PrepareC
       reason,
       userEdited: false,
       duplicateRef,
+      ...employee.pick,
     });
   }
   await fillMissingAccountLabels(tx, out);
@@ -478,6 +495,10 @@ export interface RowPatch {
   skip?: boolean;
   /** Human confirms the row as it is (clears needsReview; teaches the pattern on post). */
   reviewed?: boolean;
+  /** Advance rows only; null clears it. */
+  employeeId?: string | null;
+  /** Advance rows only; a request alone sets its requester as the employee. */
+  paymentRequestId?: string | null;
 }
 
 export async function updateDraftRows(tx: Tx, id: string, patches: RowPatch[]) {
@@ -497,6 +518,12 @@ export async function updateDraftRows(tx: Tx, id: string, patches: RowPatch[]) {
     patches.flatMap((p) => [p.accountId, byId.get(p.id)?.accountId]).filter((a): a is string => !!a),
   );
   const advanceProblem = await loadAdvanceProblem(tx, advanceAccountId);
+  const employeeRefs = await loadEmployeeRefs(
+    tx,
+    patches.map((p) => p.employeeId),
+    patches.flatMap((p) => [p.paymentRequestId, byId.get(p.id)?.paymentRequestId]),
+  );
+  let employeeErrors = 0;
 
   for (const p of patches) {
     const row = byId.get(p.id);
@@ -577,7 +604,29 @@ export async function updateDraftRows(tx: Tx, id: string, patches: RowPatch[]) {
       data.needsReview = !acc;
       if (acc) data.confidence = 1;
     }
+    const isAdvance = isAdvanceRow({ txnType: typeof data.txnType === 'string' ? data.txnType : row.txnType });
+    const employee = editedEmployee(p, row, isAdvance, employeeRefs);
+    if (!employee.ok) {
+      errors.push(`${at}: ${employee.error}`);
+      continue;
+    }
+    const { employeeId } = employee.value;
+    if (employeeId !== row.employeeId || employee.value.paymentRequestId !== row.paymentRequestId) Object.assign(data, employee.value);
+    if (isAdvance && !employeeId) {
+      data.needsReview = true;
+      data.reason = mergeReasons([withoutEmployeeReason(row.reason), NO_EMPLOYEE_REASON]);
+    } else if (row.reason?.includes(NO_EMPLOYEE_REASON)) {
+      data.reason = withoutEmployeeReason(row.reason);
+      // The employee was the open question; a missing account or a possible duplicate stays one.
+      const duplicate = row.reason.includes(DUPLICATE_REASON) || (!!row.duplicateRef && !row.duplicateAckAt);
+      if (!accountTouched) data.needsReview = !row.accountId || duplicate;
+    }
     if (p.reviewed) {
+      if (isAdvance && !employeeId) {
+        errors.push(`${at}: ${EMPLOYEE_REQUIRED_MESSAGE}`);
+        employeeErrors += 1;
+        continue;
+      }
       const keptProblem = isTxnType(row.txnType) && isAdvanceType(row.txnType) ? advanceProblem : control.get(row.accountId ?? '');
       const kept = accountTouched ? undefined : keptProblem;
       if (kept) {
@@ -590,8 +639,11 @@ export async function updateDraftRows(tx: Tx, id: string, patches: RowPatch[]) {
     }
     updates.push({ id: p.id, data: { ...data, error: null } });
   }
-  // Every problem a control account: the code lets the client and AIRA branch on it, as on posting.
-  if (errors.length > 0) throw new RowErrorsError(errors, controlErrors === errors.length ? ACCOUNT_CONTROL : undefined);
+  // Every problem the same one: the code lets the client and AIRA branch on it, as on posting.
+  if (errors.length > 0) {
+    const shared = controlErrors === errors.length ? ACCOUNT_CONTROL : employeeErrors === errors.length ? CASH_BOOK_EMPLOYEE_REQUIRED : undefined;
+    throw new RowErrorsError(errors, shared);
+  }
   for (const u of updates) await tx.cashBookDraftRow.update({ where: { id: u.id }, data: u.data });
   // Day, amount and side decide a ledger match; a confirmation holds only while the match stays the same.
   if (patches.some((p) => p.amount !== undefined || p.date !== undefined || p.direction !== undefined)) {
@@ -650,6 +702,9 @@ export async function getCashBookDraftDetail(db: Tx | typeof import('../lib/pris
   const draft = await db.cashBookDraft.findUnique({ where: { id }, include: { rows: { orderBy: { idx: 'asc' } } } });
   if (!draft) return null;
   const ackUserIds = [...new Set(draft.rows.map((r) => r.duplicateAckBy).filter((u): u is string => !!u))];
+  const employeeRefs = await loadEmployeeRefs(db, draft.rows.map((r) => r.employeeId), draft.rows.map((r) => r.paymentRequestId));
+  const needsEmployee = (r: (typeof draft.rows)[number]): boolean => isAdvanceRow(r) && !r.employeeId && !r.journalEntryId && !r.skip;
+  const candidates = draft.rows.some(needsEmployee) ? await db.user.findMany({ select: { id: true, fullName: true } }) : [];
   const [cash, creator, ackUsers] = await Promise.all([
     db.account.findUnique({ where: { id: draft.cashAccountId }, select: { id: true, accountNumber: true, name: true } }),
     db.user.findUnique({ where: { id: draft.createdById }, select: { id: true, fullName: true } }),
@@ -679,6 +734,12 @@ export async function getCashBookDraftDetail(db: Tx | typeof import('../lib/pris
     duplicateRef: r.duplicateRef,
     duplicateAckAt: r.duplicateAckAt,
     duplicateAckByName: r.duplicateAckBy ? ackNames.get(r.duplicateAckBy) ?? null : null,
+    employeeId: r.employeeId,
+    employeeName: r.employeeId ? employeeRefs.employees.get(r.employeeId) ?? null : null,
+    // From the name in the description; whoever reviews the row still has to choose it.
+    suggestedEmployee: needsEmployee(r) ? suggestEmployee(r.description, candidates) : null,
+    paymentRequestId: r.paymentRequestId,
+    paymentRequestNumber: r.paymentRequestId ? employeeRefs.requests.get(r.paymentRequestId)?.number ?? null : null,
     skip: r.skip,
     userEdited: r.userEdited,
     journalEntryId: r.journalEntryId,

@@ -116,7 +116,7 @@ export function normalizeDateInput(v: unknown): string | null {
 
 export const collapseSpaces = (s: string): string => s.replace(/\s+/g, ' ').trim();
 
-const stripDiacritics = (s: string): string => s.normalize('NFD').replace(/[̀-ͯ]/g, '');
+export const stripDiacritics = (s: string): string => s.normalize('NFD').replace(/[̀-ͯ]/g, '');
 
 /**
  * Pattern used by learned maps: lower-case, no diacritics/punctuation, numbers

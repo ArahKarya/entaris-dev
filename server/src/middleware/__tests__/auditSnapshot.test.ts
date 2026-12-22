@@ -44,6 +44,8 @@ describe('matchSnapshotTarget (default registry)', () => {
     expect(matchSnapshotTarget('PUT', `/api/inventory/production-runs/${ID}`)?.entry.prefix).toBe('inventory/production-runs');
     expect(matchSnapshotTarget('PUT', `/api/inventory/production-runs/${ID}/cancel`)?.entry.prefix).toBe('inventory/production-runs');
     expect(matchSnapshotTarget('POST', `/api/inventory/production-runs/drafts/${ID}/post`)?.entry.prefix).toBe('inventory/production-runs/drafts');
+    // The employee of a posted cash book row (E8-R11): the row itself, not a draft with that id.
+    expect(matchSnapshotTarget('PATCH', `/api/cash-book-drafts/rows/${ID}/employee`)?.entry.prefix).toBe('cash-book-drafts/rows');
   });
 
   it('skips non-uuid ids, unknown routes, reads and deep paths', () => {

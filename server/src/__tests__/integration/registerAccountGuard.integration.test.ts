@@ -140,7 +140,7 @@ async function payRequest(tx: Tx, w: RegisterWorld, u: User, accountId: string) 
   });
 }
 
-type RowInput = { description: string; masuk?: number; keluar?: number; txnType: string; accountCode?: string };
+type RowInput = { description: string; masuk?: number; keluar?: number; txnType: string; accountCode?: string; employeeId?: string };
 
 /** A cash book draft through its route; returns its id and stored rows. */
 async function cashBookDraft(tx: Tx, w: RegisterWorld, u: User, rows: RowInput[]) {
@@ -313,8 +313,8 @@ d('the employee advance flows while EMPLOYEE_ADVANCE is enforced', () => {
       const plain = await user(tx);
       const advanceId = w.registers.employeeAdvance.id;
       const draft = await cashBookDraft(tx, w, plain, [
-        { description: 'Kasbon Andi', keluar: 5 * JT, txnType: 'uang_muka', accountCode: await accountNumber(tx, advanceId) },
-        { description: 'Kembali kasbon Andi', masuk: 2 * JT, txnType: 'terima_kasbon', accountCode: await accountNumber(tx, advanceId) },
+        { description: 'Kasbon Andi', keluar: 5 * JT, txnType: 'uang_muka', employeeId: plain.userId, accountCode: await accountNumber(tx, advanceId) },
+        { description: 'Kembali kasbon Andi', masuk: 2 * JT, txnType: 'terima_kasbon', employeeId: plain.userId, accountCode: await accountNumber(tx, advanceId) },
       ]);
       expect(draft.rows.map((r) => [r.txnType, r.accountId, r.needsReview])).toEqual([['uang_muka', advanceId, false], ['terima_kasbon', advanceId, false]]);
       const res = await postDraft(plain, draft.id);
@@ -339,7 +339,7 @@ d('the employee advance flows while EMPLOYEE_ADVANCE is enforced', () => {
       const plain = await user(tx);
       const oldId = w.registers.employeeAdvance.id;
       const next = await leaf(tx, 'KASBON-BARU', 'ASSET', 'CURRENT_ASSET', 'OPERATING');
-      const draft = await cashBookDraft(tx, w, plain, [{ description: 'Kasbon Budi', keluar: 5 * JT, txnType: 'uang_muka' }]);
+      const draft = await cashBookDraft(tx, w, plain, [{ description: 'Kasbon Budi', keluar: 5 * JT, txnType: 'uang_muka', employeeId: plain.userId }]);
       expect(draft.rows[0].accountId).toBe(oldId);
 
       const remap = await callRoute(systemAccountsRouter, 'put', '/', {
@@ -358,7 +358,7 @@ d('the employee advance flows while EMPLOYEE_ADVANCE is enforced', () => {
   it('an unmapped role is a row error, not a post to the stored account', async () => {
     await inWorld(async (tx, w) => {
       const plain = await user(tx);
-      const draft = await cashBookDraft(tx, w, plain, [{ description: 'Kasbon Budi', keluar: 5 * JT, txnType: 'uang_muka' }]);
+      const draft = await cashBookDraft(tx, w, plain, [{ description: 'Kasbon Budi', keluar: 5 * JT, txnType: 'uang_muka', employeeId: plain.userId }]);
       await tx.systemAccountMapping.deleteMany({ where: { role: 'EMPLOYEE_ADVANCE' } });
       const res = await postDraft(plain, draft.id);
       expect(res).toMatchObject({ status: 400, body: { code: 'ACCOUNT_MAPPING_MISSING', failed: [{ idx: 1 }] } });
@@ -534,7 +534,7 @@ d('cancelling from the Journal menu', () => {
       const cancel = (id: string, u: User) => callRoute(journalsRouter, 'patch', '/:id/cancel', { ...u, params: { id }, body: { reason: 'Salah ketik' } });
       const advanceId = w.registers.employeeAdvance.id;
 
-      const draft = await cashBookDraft(tx, w, plain, [{ description: 'Kasbon salah ketik', keluar: 5 * JT, txnType: 'uang_muka' }]);
+      const draft = await cashBookDraft(tx, w, plain, [{ description: 'Kasbon salah ketik', keluar: 5 * JT, txnType: 'uang_muka', employeeId: plain.userId }]);
       const [{ journalEntryId }] = (await postDraft(plain, draft.id)).body.journals;
       expect((await cancel(journalEntryId, canceller)).status).toBe(200);
       expect(await glOf(tx, advanceId)).toBe(0);

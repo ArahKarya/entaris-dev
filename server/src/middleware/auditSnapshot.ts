@@ -73,6 +73,8 @@ export const DEFAULT_SNAPSHOT_REGISTRY: SnapshotEntry[] = [
   // Header only: an edit archives the run's old lines to document_revisions (E7-R14).
   { prefix: 'inventory/production-runs', load: byId(prisma.productionRun) },
   { prefix: 'cash-book-drafts', load: byId(prisma.cashBookDraft) },
+  // PATCH <prefix>/<row id>/employee: the row keeps the previous employee here.
+  { prefix: 'cash-book-drafts/rows', load: byId(prisma.cashBookDraftRow) },
   { prefix: 'payment-requests', load: byId(prisma.paymentRequest, { include: { lines: true, settlementLines: true } }) },
   // Tagihan EAM: <prefix>/<id>/pay|cancel (kind in the path, upper-case as the client sends it).
   { prefix: 'payment-requests/eam/VEHICLE_TAX', load: byId(prisma.gaVehicleTax) },
