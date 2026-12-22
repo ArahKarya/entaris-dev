@@ -4,7 +4,8 @@
  * (helpers/productionFixture.ts), fiscal year 2422:
  * - the PRD acceptance of the dashboard: 7 SKUs, 10.000 kg of main output at a net cost of 100 jt,
  *   the top five 8.000 kg -> 10.000/kg (the divider no longer stops at the five products shown);
- *   a by-product does not enter the main output;
+ *   a by-product does not enter the main output; the per-kg figure counts only runs on the production
+ *   cost report's kg basis (a run without kg of input stays out) and is null in a month without one;
  * - the PRD acceptance of the daily report: a 10.000 kg run at 60% and a 100 kg run at 40% ->
  *   avgYield 59,8% (weighted by kg), bekatul and sekam listed as by-products, a run without a kg
  *   yield not counted as 0%;
@@ -189,6 +190,37 @@ d('production dashboard and daily production (E6-R13)', () => {
       // The day before has no production: no yield rather than 0%.
       const before = await daily('06-14');
       expect(before.production.summary).toMatchObject({ totalRuns: 0, avgYield: null, runsWithYield: 0 });
+    });
+  });
+
+  it('dashboard per-kg figure: the cost report kg basis; null, not Rp 0, in a month without a kg run', async () => {
+    await inWorld(async (tx, w) => {
+      await seed(tx, w, w.items.gkp.id, 10_000, 6_000, day('07-01'));
+      await seed(tx, w, w.items.karung.id, 20, 3_000, day('07-01'));
+      // On the kg basis: 60 jt of paddy -> 6.000 kg rice.
+      await submit(tx, w, day('07-10'), {
+        inputs: [{ itemId: w.items.gkp.id, quantity: 10_000 }],
+        outputs: [{ itemId: w.items.beras.id, quantity: 6_000 }],
+      });
+      // No kg of input (karung in pcs) -> 500 kg rice: in the Rp totals, not in the per-kg figure.
+      await submit(tx, w, day('07-11'), {
+        inputs: [{ itemId: w.items.karung.id, quantity: 10 }],
+        outputs: [{ itemId: w.items.beras.id, quantity: 500 }],
+      });
+      const july = await dashboard('07-01', '07-31');
+      expect(july.loadedHpp).toMatchObject({
+        totalLoadedHpp: 60_030_000, runsWithHppCount: 2, runsOnKgBasis: 1, totalMainKg: 6_000, avgLoadedHppPerKg: 10_000,
+      });
+
+      // August: only a pcs -> pcs packing run.
+      await submit(tx, w, day('08-05'), {
+        inputs: [{ itemId: w.items.karung.id, quantity: 10 }],
+        outputs: [{ itemId: w.pack.id, quantity: 10 }],
+      });
+      const august = await dashboard('08-01', '08-31');
+      expect(august.loadedHpp).toMatchObject({
+        totalLoadedHpp: 30_000, runsWithHppCount: 1, runsOnKgBasis: 0, totalMainKg: 0, avgLoadedHppPerKg: null,
+      });
     });
   });
 

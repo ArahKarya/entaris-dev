@@ -5,13 +5,14 @@
 // - Quantities are kg through toKg (utils/massUnits.ts): kg, ton and kuintal count; karung, pcs and
 //   other units stay out of every kg sum (owner default #10).
 // - avgYield = Σ kg of main output / Σ kg of input over the runs on the kg basis (kg in, kg of main
-//   output, every main output in kg), the rule of the production cost report
+//   output, every main output in kg), through the production cost report's own predicate
 //   (productionCostSummaryResponse.ts onKgBasis), so a run without a yield is not counted as 0% and a
 //   large run weighs more than a small one. null when no run of the day has a yield.
 // Quantities stay Decimal until the response.
 import type { Prisma } from '@prisma/client';
 import Decimal from 'decimal.js';
 import { toKg } from '../../utils/massUnits';
+import { onKgBasis } from './productionCostSummaryResponse';
 
 type Db = Pick<Prisma.TransactionClient, 'productionRun'>;
 
@@ -92,8 +93,15 @@ function runKg(items: ReadonlyArray<DailyProductionLine>): RunKg {
   const main = items.filter(isMainOutput);
   const input = kgOf(items.filter(isInput));
   const mainKg = kgOf(main);
-  const nonMassMain = main.some((l) => toKg(l.item.unit, l.quantity) == null && new Decimal(l.quantity).gt(0));
-  return { input, main: mainKg, byProduct: kgOf(items.filter(isByProduct)), onKgBasis: input.gt(0) && mainKg.gt(0) && !nonMassMain };
+  const mainNonMassQty = main
+    .filter((l) => toKg(l.item.unit, l.quantity) == null)
+    .reduce((s, l) => s.plus(l.quantity), ZERO);
+  return {
+    input,
+    main: mainKg,
+    byProduct: kgOf(items.filter(isByProduct)),
+    onKgBasis: onKgBasis({ inputKg: input, mainKg, mainNonMassQty }),
+  };
 }
 
 /** The production section from the day's active runs (pure). */

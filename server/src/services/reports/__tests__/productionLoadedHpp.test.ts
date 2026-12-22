@@ -1,13 +1,19 @@
 import { describe, it, expect } from 'vitest';
-import { loadedHppSummary, type LoadedHppRun } from '../productionLoadedHpp';
+import { loadedHppSummary, type LoadedHppLine, type LoadedHppRun } from '../productionLoadedHpp';
 
-const out = (itemId: string, quantity: number, unit = 'Kg') => ({ itemId, quantity, item: { code: itemId.toUpperCase(), name: `Item ${itemId}`, unit } });
+const line = (lineType: string, itemId: string, quantity: number, unit = 'Kg', isByProduct = false): LoadedHppLine =>
+  ({ lineType, isByProduct, itemId, quantity, item: { code: itemId.toUpperCase(), name: `Item ${itemId}`, unit } });
+const out = (itemId: string, quantity: number, unit = 'Kg') => line('Output', itemId, quantity, unit);
+const inp = (itemId: string, quantity: number, unit = 'Kg') => line('Input', itemId, quantity, unit);
 
-const run = (id: string, materialCost: number, items: LoadedHppRun['items'], over: Partial<LoadedHppRun> = {}): LoadedHppRun => {
-  const qty = items.reduce((s, l) => s + Number(l.quantity), 0);
+/** A run with the given main outputs; 10.000 kg gabah in unless the inputs are given. */
+const run = (
+  id: string, materialCost: number, outputs: LoadedHppLine[], over: Partial<LoadedHppRun> = {}, inputs = [inp('gabah', 10_000)],
+): LoadedHppRun => {
+  const qty = outputs.reduce((s, l) => s + Number(l.quantity), 0);
   return {
     id, computedHpp: qty > 0 ? materialCost / qty : 0, totalMaterialCost: materialCost,
-    totalCostInputSide: 0, totalCostOutputSide: 0, totalByproductValue: 0, items, ...over,
+    totalCostInputSide: 0, totalCostOutputSide: 0, totalByproductValue: 0, items: [...inputs, ...outputs], ...over,
   };
 };
 
@@ -53,7 +59,29 @@ describe('loadedHppSummary (E6-R13)', () => {
     }]);
   });
 
-  it('reads 0 per kg without a run on the kg basis', () => {
-    expect(loadedHppSummary([])).toMatchObject({ avgLoadedHppPerKg: 0, totalMainKg: 0, runsOnKgBasis: 0, runsWithHppCount: 0 });
+  it('has no per-kg figure (null, not Rp 0) without a run on the kg basis', () => {
+    expect(loadedHppSummary([])).toMatchObject({ avgLoadedHppPerKg: null, totalMainKg: 0, runsOnKgBasis: 0, runsWithHppCount: 0 });
+    // Three packing runs of 100 Pcs at 5 jt each: 15 jt loaded cost, no kg of main output.
+    const packs = ['p1', 'p2', 'p3'].map((id) => run(id, 5_000_000, [out('pack', 100, 'Pcs')]));
+    expect(loadedHppSummary(packs)).toMatchObject({
+      totalLoadedHpp: 15_000_000, runsWithHppCount: 3, runsOnKgBasis: 0, totalMainKg: 0, avgLoadedHppPerKg: null,
+    });
+  });
+
+  it('uses the production cost report kg basis: a run without kg of input stays out of the per-kg figure', () => {
+    const s = loadedHppSummary([
+      run('a', 60_000_000, [out('beras', 6_000)]),
+      // Repacking: 100 karung of rice in (no kg), 5.000 kg rice out.
+      run('b', 60_000_000, [out('beras', 5_000)], {}, [inp('beras-karung', 100, 'Karung')]),
+    ]);
+    expect(s).toMatchObject({ totalLoadedHpp: 120_000_000, runsWithHppCount: 2, runsOnKgBasis: 1, totalMainKg: 6_000, avgLoadedHppPerKg: 10_000 });
+  });
+
+  it('leaves by-products and inputs out of the products and the main kg', () => {
+    const s = loadedHppSummary([
+      run('r1', 60_000_000, [out('beras', 6_000), line('Output', 'sekam', 2_000, 'Kg', true)]),
+    ]);
+    expect(s.perProduct.map((p) => p.itemId)).toEqual(['beras']);
+    expect(s).toMatchObject({ totalMainKg: 6_000, avgLoadedHppPerKg: 10_000 });
   });
 });

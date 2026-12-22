@@ -414,8 +414,8 @@ router.get('/production', async (req, res) => {
       take: 10,
     });
 
-    // Loaded HPP analytics: only runs in the period with a non-null computedHpp, oldest first, main
-    // outputs only (services/reports/productionLoadedHpp.ts, E6-R13).
+    // Loaded HPP analytics: only runs in the period with a non-null computedHpp, oldest first, with
+    // their input and output lines for the kg basis (services/reports/productionLoadedHpp.ts, E6-R13).
     const runsWithHpp = periodRunIds.length > 0
       ? await prisma.productionRun.findMany({
           where: {
@@ -430,8 +430,10 @@ router.get('/production', async (req, res) => {
             totalCostOutputSide: true,
             totalByproductValue: true,
             items: {
-              where: { lineType: 'Output', isByProduct: false },
+              where: { lineType: { in: ['Input', 'Output'] } },
               select: {
+                lineType: true,
+                isByProduct: true,
                 itemId: true,
                 quantity: true,
                 item: { select: { code: true, name: true, unit: true } },

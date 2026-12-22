@@ -47,10 +47,17 @@ const NO_SUMS: Sums = {
 const EMPTY: Agg = { runCount: 0, all: NO_SUMS, kgBasis: NO_SUMS };
 
 /** A main output in a unit without kg (pcs, karung): the run has no per-kg figures. */
-const hasNonMassMainOutput = (f: RunCostFigures): boolean => f.mainNonMassQty.gt(0);
+const hasNonMassMainOutput = (f: Pick<RunCostFigures, 'mainNonMassQty'>): boolean => f.mainNonMassQty.gt(0);
 
-/** The run's yield and per-kg figures can be read: kg in, kg of main output, every main output in kg. */
-export const onKgBasis = (f: RunCostFigures): boolean =>
+/** The kg figures of one run that decide whether it is on the kg basis. */
+export type KgBasisFigures = Pick<RunCostFigures, 'inputKg' | 'mainKg' | 'mainNonMassQty'>;
+
+/**
+ * The run's yield and per-kg figures can be read: kg in, kg of main output, and no main output in a
+ * unit without kg (pcs, karung). The one kg-basis rule of the production reports: this report, the
+ * daily production section (dailyProduction.ts) and the dashboard loaded HPP (productionLoadedHpp.ts).
+ */
+export const onKgBasis = (f: KgBasisFigures): boolean =>
   f.inputKg.gt(0) && f.mainKg.gt(0) && !hasNonMassMainOutput(f);
 
 function add(a: Sums, f: RunCostFigures): Sums {

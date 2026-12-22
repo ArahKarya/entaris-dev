@@ -639,6 +639,8 @@
     "conversionCost": "Biaya Konversi",
     "avgHpp": "HPP rata-rata {{value}}/kg",
     "noHpp": "belum ada HPP pada periode",
+    "avgHppPartial": "HPP rata-rata {{value}}/kg dari {{count}} dari {{total}} produksi (berbasis kg)",
+    "noKgBasis": "belum ada produksi berbasis kg untuk HPP per kg",
     "summaryError": "Ringkasan produksi gagal dimuat.",
     "mixedUnits": "Kuantitas memakai satuan campuran; angka dijumlahkan apa adanya.",
     "trendTitle": "Tren yield harian",

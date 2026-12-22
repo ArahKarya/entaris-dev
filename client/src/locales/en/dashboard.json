@@ -639,6 +639,8 @@
     "conversionCost": "Conversion Cost",
     "avgHpp": "Average COGS {{value}}/kg",
     "noHpp": "no COGS in the period yet",
+    "avgHppPartial": "Average COGS {{value}}/kg from {{count}} of {{total}} runs (kg basis)",
+    "noKgBasis": "no run on the kg basis for a COGS per kg",
     "summaryError": "Couldn't load the production summary.",
     "mixedUnits": "Quantities use mixed units; figures are summed as is.",
     "trendTitle": "Daily yield trend",

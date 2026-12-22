@@ -7245,7 +7245,7 @@
       "group": "Stok & Produksi",
       "toolset": "produksi",
       "module": "inventory",
-      "desc": "Dashboard produksi komprehensif untuk satu periode (default bulan berjalan) dibanding periode sebelumnya dengan durasi sama: volume input/output, yield, biaya, tren harian. Dapat difilter per item output. loadedHpp.avgLoadedHppPerKg = biaya bersih (bahan + biaya − nilai produk samping) / total kg hasil utama SEMUA produk periode (bukan hanya 5 teratas di perProduct), hanya dari produksi yang semua hasil utamanya bersatuan massa.",
+      "desc": "Dashboard produksi komprehensif untuk satu periode (default bulan berjalan) dibanding periode sebelumnya dengan durasi sama: volume input/output, yield, biaya, tren harian. Dapat difilter per item output. loadedHpp.avgLoadedHppPerKg = biaya bersih (bahan + biaya − nilai produk samping) / total kg hasil utama SEMUA produk periode (bukan hanya 5 teratas di perProduct), hanya dari produksi berbasis kg (ada kg bahan, ada kg hasil utama, tidak ada hasil utama pcs/karung; aturan yang sama dengan laporan biaya produksi dan laporan harian); null bila tidak ada produksi berbasis kg (bukan Rp 0).",
       "risk": "read",
       "roles": [
         "Admin",
@@ -7284,7 +7284,7 @@
       "output": {
         "data": "object"
       },
-      "outputSummary": "Objek dashboard produksi (ringkasan periode, pembanding periode lalu, tren, rincian per item). loadedHpp: perProduct (5 hasil utama terbesar, tanpa produk samping), totalMaterialCost, totalCostInputSide, totalCostOutputSide, totalByproductValue, totalLoadedHpp, avgLoadedHppPerKg, runsWithHppCount, totalMainKg (pembagi per kg), runsOnKgBasis.",
+      "outputSummary": "Objek dashboard produksi (ringkasan periode, pembanding periode lalu, tren, rincian per item). loadedHpp: perProduct (5 hasil utama terbesar, tanpa produk samping), totalMaterialCost, totalCostInputSide, totalCostOutputSide, totalByproductValue, totalLoadedHpp, avgLoadedHppPerKg (null tanpa produksi berbasis kg), runsWithHppCount, totalMainKg (pembagi per kg), runsOnKgBasis (produksi yang dihitung di angka per kg; bisa lebih kecil dari runsWithHppCount).",
       "handler": "GET /api/inventory/dashboard/production",
       "permAction": "view",
       "enabled": true,

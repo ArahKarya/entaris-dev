@@ -1,14 +1,18 @@
 // Loaded HPP block of GET /inventory/dashboard/production (E6-R13, M-28, plan step 9 PR-9.M2), from
 // the runs of the period that stored a computedHpp. Pure; money stays Decimal until the response.
 // - The net loaded cost of a run = material + input-side + output-side costs − by-product value.
-// - avgLoadedHppPerKg = Σ net cost / Σ kg of main output over every run of the period on the kg basis
-//   (every main output in kg, ton or kuintal through toKg, owner default #10), before perProduct is
-//   cut to its top five: the old divider summed only the five largest products, so seven SKUs of
-//   10.000 kg at 100 jt read 12.500/kg instead of 10.000/kg. A run with a main output in pcs or
-//   karung stays in the Rp totals but not in the per-kg figure (the production cost report rule).
-// - Main outputs are the Output lines that are not by-products (isByProduct = false).
+// - avgLoadedHppPerKg = Σ net cost / Σ kg of main output over every run of the period on the kg basis,
+//   before perProduct is cut to its top five: the old divider summed only the five largest products,
+//   so seven SKUs of 10.000 kg at 100 jt read 12.500/kg instead of 10.000/kg. The kg basis is the
+//   production cost report's predicate (productionCostSummaryResponse.ts onKgBasis, also used by the
+//   daily report): kg of input, kg of main output, no main output in pcs or karung (toKg, owner
+//   default #10). Other runs stay in the Rp totals but not in the per-kg figure; null (not 0) when no
+//   run of the period is on the kg basis.
+// - Main outputs are the Output lines that are not by-products (isByProduct = false); inputs are
+//   the Input lines.
 import Decimal from 'decimal.js';
 import { toKg } from '../../utils/massUnits';
+import { onKgBasis } from './productionCostSummaryResponse';
 
 export interface LoadedHppRun {
   id: string;
@@ -17,8 +21,16 @@ export interface LoadedHppRun {
   totalCostInputSide: Decimal.Value | null;
   totalCostOutputSide: Decimal.Value | null;
   totalByproductValue: Decimal.Value | null;
-  /** Main output lines (Output, isByProduct = false). */
-  items: ReadonlyArray<{ itemId: string; quantity: Decimal.Value; item: { code: string; name: string; unit: string } }>;
+  /** Input and Output lines; main outputs are Output with isByProduct = false. */
+  items: ReadonlyArray<LoadedHppLine>;
+}
+
+export interface LoadedHppLine {
+  lineType: string;
+  isByProduct: boolean;
+  itemId: string;
+  quantity: Decimal.Value;
+  item: { code: string; name: string; unit: string };
 }
 
 export interface LoadedHppProduct {
@@ -41,8 +53,8 @@ export interface LoadedHppSummary {
   totalCostOutputSide: number;
   totalByproductValue: number;
   totalLoadedHpp: number;
-  /** Net loaded cost per kg of main output of the runs on the kg basis; 0 when none is. */
-  avgLoadedHppPerKg: number;
+  /** Net loaded cost per kg of main output of the runs on the kg basis; null when none is. */
+  avgLoadedHppPerKg: number | null;
   runsWithHppCount: number;
   /** kg of main output behind avgLoadedHppPerKg (every product, not only the top five). */
   totalMainKg: number;
@@ -58,21 +70,21 @@ const money = (d: Decimal): number => Number(d.toFixed(2));
 const netCost = (r: LoadedHppRun): Decimal =>
   dec(r.totalMaterialCost).plus(dec(r.totalCostInputSide)).plus(dec(r.totalCostOutputSide)).minus(dec(r.totalByproductValue));
 
-/** kg of main output, null when a main output line is not in a mass unit or there is no kg. */
+const isMainOutput = (l: LoadedHppLine) => l.lineType === 'Output' && !l.isByProduct;
+const mainLines = (r: LoadedHppRun) => r.items.filter(isMainOutput);
+
+/** kg of main output when the run is on the kg basis (onKgBasis), else null. */
 function mainKgOf(r: LoadedHppRun): Decimal | null {
-  let total = ZERO;
-  for (const line of r.items) {
-    const q = dec(line.quantity);
-    if (q.lte(0)) continue;
-    const kg = toKg(line.item.unit, q);
-    if (kg == null) return null;
-    total = total.plus(kg);
-  }
-  return total.gt(0) ? total : null;
+  const kgOf = (l: LoadedHppLine) => toKg(l.item.unit, l.quantity);
+  const inputKg = r.items.filter((l) => l.lineType === 'Input').reduce((s, l) => s.plus(kgOf(l) ?? ZERO), ZERO);
+  const main = mainLines(r);
+  const mainKg = main.reduce((s, l) => s.plus(kgOf(l) ?? ZERO), ZERO);
+  const mainNonMassQty = main.filter((l) => kgOf(l) == null).reduce((s, l) => s.plus(l.quantity), ZERO);
+  return onKgBasis({ inputKg, mainKg, mainNonMassQty }) ? mainKg : null;
 }
 
 interface ProductAcc {
-  line: LoadedHppRun['items'][number];
+  line: LoadedHppLine;
   runs: number;
   qty: Decimal;
   qtyTimesHpp: Decimal;
@@ -84,7 +96,7 @@ function topProducts(runs: ReadonlyArray<LoadedHppRun>): LoadedHppProduct[] {
   const byItem = new Map<string, ProductAcc>();
   for (const r of runs) {
     const hpp = dec(r.computedHpp);
-    for (const line of r.items) {
+    for (const line of mainLines(r)) {
       const qty = dec(line.quantity);
       if (qty.lte(0)) continue;
       const prev = byItem.get(line.itemId);
@@ -132,7 +144,7 @@ export function loadedHppSummary(runs: ReadonlyArray<LoadedHppRun>): LoadedHppSu
     totalCostOutputSide: money(total((r) => r.totalCostOutputSide)),
     totalByproductValue: money(total((r) => r.totalByproductValue)),
     totalLoadedHpp: money(runs.reduce((s, r) => s.plus(netCost(r)), ZERO)),
-    avgLoadedHppPerKg: kgMain.gt(0) ? money(kgNet.div(kgMain)) : 0,
+    avgLoadedHppPerKg: kgMain.gt(0) ? money(kgNet.div(kgMain)) : null,
     runsWithHppCount: runs.length,
     totalMainKg: Number(kgMain.toFixed(3)),
     runsOnKgBasis: onKg,
