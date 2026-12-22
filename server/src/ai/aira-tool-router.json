@@ -10031,7 +10031,7 @@
       "group": "Bank & Kas",
       "toolset": "kas-bank",
       "module": "project_guarantee",
-      "desc": "Daftar uang jaminan proyek. Tanpa page: semua jaminan + ringkasan (filter partyId, status, guaranteeType). Dengan page: paging, status (Disetor/Selesai/Dibatalkan), filter jatuh tempo (overdue/dueSoon), tanggal, pencarian, sort; baris memuat dueState.",
+      "desc": "Daftar uang jaminan proyek. Tanpa page: semua jaminan + ringkasan (filter partyId, status, guaranteeType). Dengan page: paging, status (Disetor/Selesai/Dibatalkan), filter jatuh tempo (overdue/dueSoon), tanggal, pencarian, sort; baris memuat dueState. asOf (kedua mode): posisi register per akhir hari itu.",
       "risk": "read",
       "roles": [
         "Admin",
@@ -10048,7 +10048,8 @@
         "startDate": "date",
         "endDate": "date",
         "search": "string",
-        "sort": "string"
+        "sort": "string",
+        "asOf": "date"
       },
       "params": [
         {
@@ -10135,12 +10136,19 @@
           "type": "string",
           "required": false,
           "description": "date, guaranteeNumber, party, projectName, expectedReturnDate, amount, outstanding; awalan - = menurun."
+        },
+        {
+          "name": "asOf",
+          "in": "query",
+          "type": "date",
+          "required": false,
+          "description": "Posisi per akhir hari itu (YYYY-MM-DD, menurut tanggal jurnal): sisa, hangus, dan status saat itu; status/due menyaring keadaan hari itu, jaminan yang sudah dibatalkan tidak ikut."
         }
       ],
       "output": {
         "items": "array"
       },
-      "outputSummary": "{ data, summary } (tanpa page) atau { data, total, page, limit } (dengan page).",
+      "outputSummary": "{ data, summary } (tanpa page) atau { data, total, page, limit } (dengan page). Baris memuat isOpening, openingAsOf, guaranteeAccountId; dengan asOf juga statusAsOf, guaranteeAccount (akun pemegang sisa hari itu), dan comparedToGl (false: jaminan lama sebelum openingAsOf, tidak dibandingkan dengan buku besar).",
       "handler": "GET /api/project-guarantees",
       "permAction": "view",
       "enabled": true,
@@ -10157,7 +10165,7 @@
       "group": "Bank & Kas",
       "toolset": "kas-bank",
       "module": "project_guarantee",
-      "desc": "Detail satu uang jaminan proyek beserta riwayat settlement (pengembalian/hangus).",
+      "desc": "Detail satu uang jaminan proyek beserta riwayat settlement (pengembalian/hangus) dan akun yang memegang saldonya sekarang.",
       "risk": "read",
       "roles": [
         "Admin",
@@ -10179,7 +10187,7 @@
       "output": {
         "guarantee": "object"
       },
-      "outputSummary": "Jaminan + settlements[].",
+      "outputSummary": "Jaminan + settlements[], outstanding, guaranteeAccount (akun pemegang saldo sekarang, mengikuti pemindahan akun sistem), isOpening dan openingAsOf (jaminan lama tanpa jurnal).",
       "handler": "GET /api/project-guarantees/:id",
       "permAction": "view",
       "enabled": true,
@@ -10198,7 +10206,7 @@
       "group": "Bank & Kas",
       "toolset": "kas-bank",
       "module": "project_guarantee",
-      "desc": "Ringkasan KPI uang jaminan proyek (jumlah, total setoran, sisa outstanding, yang jatuh tempo) untuk filter yang sama dengan daftar ber-paging.",
+      "desc": "Ringkasan KPI uang jaminan proyek (jumlah, total setoran, sisa outstanding, yang jatuh tempo) untuk filter yang sama dengan daftar ber-paging. Dengan asOf: posisi per tanggal, termasuk sisa per akun pemegang saldo (bandingkan dengan saldo akun 1.8).",
       "risk": "read",
       "roles": [
         "Admin",
@@ -10212,7 +10220,8 @@
         "partyId": "string",
         "startDate": "date",
         "endDate": "date",
-        "search": "string"
+        "search": "string",
+        "asOf": "date"
       },
       "params": [
         {
@@ -10272,12 +10281,19 @@
           "type": "string",
           "required": false,
           "description": "Pencarian."
+        },
+        {
+          "name": "asOf",
+          "in": "query",
+          "type": "date",
+          "required": false,
+          "description": "Posisi per akhir hari itu (YYYY-MM-DD, menurut tanggal jurnal): sisa, hangus, dan status saat itu; status/due menyaring keadaan hari itu, jaminan yang sudah dibatalkan tidak ikut."
         }
       ],
       "output": {
         "data": "object"
       },
-      "outputSummary": "Total jumlah, setoran, sisa, dan hitungan jatuh tempo.",
+      "outputSummary": "Total jumlah, setoran, sisa, dan hitungan jatuh tempo; dengan asOf ditambah accounts[] (sisa per akun) serta notComparedCount/notComparedOutstanding (jaminan lama yang belum dihitung di buku besar pada hari itu).",
       "handler": "GET /api/project-guarantees/summary",
       "permAction": "view",
       "enabled": true,
@@ -16082,8 +16098,8 @@
       "level": 1,
       "phase": 1,
       "draftCapable": false,
-      "postingEffect": "Soft-cancel jurnal setoran (DR Uang Jaminan 1.8 / CR Kas-Bank): jurnal Cancelled, ledger isCancelled, saldo akun dibalik. Tidak membuat jurnal balikan baru.",
-      "confirm_template": "Batalkan uang jaminan {id}? Jurnal setoran akan dibalik.",
+      "postingEffect": "Soft-cancel jurnal setoran (DR Uang Jaminan 1.8 / CR Kas-Bank): jurnal Cancelled, ledger isCancelled, saldo akun dibalik. Tidak membuat jurnal balikan baru. Jaminan lama tanpa jurnal (isOpening): hanya statusnya yang berubah.",
+      "confirm_template": "Batalkan uang jaminan {id}? Jurnal setoran (bila ada) akan dibalik.",
       "accessNote": "Butuh capability doc.cancel (default Admin dan Accountant).",
       "errors": [
         "400: Uang jaminan sudah dibatalkan (juga hasil klik ganda/retry: permintaan kedua menunggu yang pertama selesai; tidak ada yang dibalik dua kali)",
@@ -25127,7 +25143,7 @@
       "group": "Bank & Kas",
       "toolset": "kas-bank",
       "module": "project_guarantee",
-      "desc": "Mencatat setoran uang jaminan proyek (penawaran/pelaksanaan/pemeliharaan) ke pemberi proyek dan langsung memposting jurnalnya.",
+      "desc": "Mencatat setoran uang jaminan proyek (penawaran/pelaksanaan/pemeliharaan) ke pemberi proyek dan langsung memposting jurnalnya. Dengan registerOnly: true mendaftarkan jaminan dari sebelum tanggal cut-over yang nilainya sudah ada di saldo awal akun 1.8, tanpa jurnal dan tanpa kas keluar.",
       "risk": "critical",
       "roles": [
         "Admin",
@@ -25142,7 +25158,8 @@
         "amount": "number",
         "accountId": "uuid",
         "expectedReturnDate": "date",
-        "notes": "string"
+        "notes": "string",
+        "registerOnly": "boolean"
       },
       "params": [
         {
@@ -25150,7 +25167,7 @@
           "in": "body",
           "type": "date",
           "required": true,
-          "description": "Tanggal setoran (YYYY-MM-DD). Settlement tidak boleh bertanggal sebelum tanggal ini."
+          "description": "Tanggal setoran (YYYY-MM-DD). Settlement tidak boleh bertanggal sebelum tanggal ini. Bila registerOnly true: tanggal setor asli, harus sebelum tanggal cut-over."
         },
         {
           "name": "partyId",
@@ -25191,8 +25208,8 @@
           "name": "accountId",
           "in": "body",
           "type": "uuid",
-          "required": true,
-          "description": "Akun kas/bank sumber dana (dipetakan Kas & Bank / CASH di Akun Sistem, per id)."
+          "required": false,
+          "description": "Akun kas/bank sumber dana (dipetakan Kas & Bank / CASH di Akun Sistem, per id). Wajib bila registerOnly false; kirim \"\" bila registerOnly true."
         },
         {
           "name": "expectedReturnDate",
@@ -25207,20 +25224,27 @@
           "type": "string",
           "required": false,
           "description": "Catatan bebas."
+        },
+        {
+          "name": "registerOnly",
+          "in": "body",
+          "type": "boolean",
+          "required": true,
+          "description": "false: setoran baru, jurnal diposting. true: jaminan lama yang sudah ada di buku besar, hanya didaftarkan. Selalu isi true atau false; jangan mengirim true tanpa persetujuan."
         }
       ],
       "output": {
         "id": "string"
       },
-      "outputSummary": "Uang jaminan yang dibuat (guaranteeNumber, status Disetor).",
+      "outputSummary": "Uang jaminan yang dibuat (guaranteeNumber, status Disetor); registerOnly: isOpening true, openingAsOf, journalEntryId dan accountId null.",
       "handler": "POST /api/project-guarantees",
       "permAction": "edit",
       "enabled": true,
       "level": 1,
       "phase": 1,
       "draftCapable": false,
-      "postingEffect": "Jurnal: DR Uang Jaminan Proyek (akun PROJECT_GUARANTEE, 1.8) / CR Kas-Bank sumber dana. Baris jurnal sengaja tanpa partyId agar piutang pihak tidak terdistorsi.",
-      "confirm_template": "Catat setoran uang jaminan {guaranteeType} proyek {projectName} Rp {amount} dari akun {accountId}. Jurnal akan diposting. Setujui?",
+      "postingEffect": "Jurnal: DR Uang Jaminan Proyek (akun PROJECT_GUARANTEE, 1.8) / CR Kas-Bank sumber dana. Baris jurnal sengaja tanpa partyId agar piutang pihak tidak terdistorsi. Dengan registerOnly: tidak ada jurnal; jaminan dihitung di register sejak openingAsOf (tanggal cut-over, atau awal tahun buku terbuka berikutnya bila tahun cut-over sudah ditutup).",
+      "confirm_template": "Catat uang jaminan {guaranteeType} proyek {projectName} Rp {amount}, tanggal setor {date} (akun kas/bank: {accountId}). Hanya didaftarkan karena sudah ada di buku besar, tanpa jurnal dan tanpa kas keluar: {registerOnly}. Bila false, jurnal akan diposting. Setujui?",
       "prerequisites": [
         "Periode fiskal terbuka",
         "Pihak aktif",
@@ -25230,12 +25254,18 @@
         "400 CASH_ACCOUNT_NOT_MAPPED: akun belum dipetakan sebagai Kas & Bank (peran CASH, dicocokkan per id; nomor 1.1.x saja tidak cukup) di Pengaturan > Akun Sistem",
         "400: jumlah lebih dari 2 angka desimal, atau tanggal bukan YYYY-MM-DD",
         "400: Pihak sudah tidak aktif",
-        "400 PERIOD_LOCKED: tanggal dokumen pada atau sebelum tanggal kunci periode bulanan (period_lock_get); minta pemegang hak period.lock memundurkan kunci"
+        "400 PERIOD_LOCKED: tanggal dokumen pada atau sebelum tanggal kunci periode bulanan (period_lock_get); minta pemegang hak period.lock memundurkan kunci",
+        "403: registerOnly tanpa capability journal.control",
+        "400 GUARANTEE_NOT_BEFORE_CUTOVER: registerOnly dengan tanggal setor pada atau sesudah tanggal cut-over",
+        "400 GUARANTEE_BALANCE_UNAVAILABLE: tidak ada satu akun uang jaminan (sekarang atau bekas peran) yang saldo belum terdaftarnya, pada openingAsOf dan sekarang, menutup jumlahnya; saldo beberapa akun tidak dijumlahkan",
+        "400 GUARANTEE_ACCOUNT_SHARED: akun yang saldonya mencukupi juga dipakai peran Akun Sistem lain; petakan Uang Jaminan Proyek ke akun tersendiri dan pindahkan bagian jaminannya di saldo awal",
+        "400: registerOnly dengan accountId terisi"
       ],
       "related": [
         "pg_settle",
         "pg_cancel"
-      ]
+      ],
+      "accessNote": "registerOnly: true butuh capability journal.control (default hanya Admin)."
     },
     {
       "name": "pg_settle",
@@ -25326,7 +25356,7 @@
       "level": 1,
       "phase": 1,
       "draftCapable": false,
-      "postingEffect": "Jurnal: DR Kas-Bank (returnAmount) + DR Akun Beban (forfeitAmount; default Beban Lain-lain, harus akun EXPENSE non-grup) + DR Pembulatan (sisa, hanya dengan roundRemainder) / CR Uang Jaminan Proyek (total). Status menjadi Selesai hanya bila sisa tepat 0.",
+      "postingEffect": "Jurnal: DR Kas-Bank (returnAmount) + DR Akun Beban (forfeitAmount; default Beban Lain-lain, harus akun EXPENSE non-grup) + DR Pembulatan (sisa, hanya dengan roundRemainder) / CR akun Uang Jaminan yang memegang saldo jaminan ini sekarang (total; mengikuti reklas pemindahan akun sistem). Status menjadi Selesai hanya bila sisa tepat 0.",
       "confirm_template": "Selesaikan uang jaminan {id}: dikembalikan Rp {returnAmount}, hangus Rp {forfeitAmount} tanggal {date}, bulatkan sisa (paling banyak Rp 1) ke akun Pembulatan dan tutup jaminan: {roundRemainder}. Jurnal akan diposting. Setujui?",
       "errors": [
         "400: Uang jaminan berstatus {status}, tidak bisa di-settle",
@@ -25334,6 +25364,8 @@
         "400 CASH_ACCOUNT_NOT_MAPPED: akun belum dipetakan sebagai Kas & Bank (peran CASH, dicocokkan per id; nomor 1.1.x saja tidak cukup) di Pengaturan > Akun Sistem",
         "400 GUARANTEE_OVER_SETTLED: total melebihi sisa jaminan (tanpa toleransi)",
         "400 GUARANTEE_DATE_BEFORE_DEPOSIT: tanggal sebelum tanggal setor jaminan",
+        "400 GUARANTEE_DATE_BEFORE_OPENING: jaminan lama (registerOnly) di-settle sebelum openingAsOf",
+        "400 GUARANTEE_ACCOUNT_UNKNOWN: akun jaminan tidak tersimpan (jurnal setor tidak ditemukan)",
         "400 GUARANTEE_DATE_BEFORE_LAST: tanggal sebelum settlement aktif terakhir jaminan ini",
         "400 GUARANTEE_ROUNDING_TOO_LARGE: roundRemainder padahal sisanya lebih dari Rp 1; isi jumlah dikembalikan atau hangus",
         "400 AR_ADJUSTMENT_ROUNDING_SHARED: akun Pembulatan sama dengan akun Selisih Persediaan; petakan akun tersendiri di Akun Sistem",
@@ -28008,7 +28040,7 @@
         "400: pelanggan tidak ditemukan/tidak aktif.",
         "400 ACCOUNT_NOT_FOUND / ACCOUNT_GROUP / ACCOUNT_INACTIVE / ACCOUNT_ROOT_TYPE / ACCOUNT_CONTROL: akun pendapatan baris (accountId, akun item jasa, atau akun Penjualan/Pendapatan Jasa di Akun Sistem) tidak lolos aturan sales_line: harus akun REVENUE detail aktif, bukan akun kontrol atau pajak. Pesan menyebut nomor baris; pilih akun dari GET /api/coa/flat?rule=sales_line atau perbaiki akun item jasa",
         "400 SALES_LINE_SERVICE_NOT_FOUND: serviceItemId baris tidak ditemukan, atau layanan sudah dihapus/nonaktif (juga dari payload konversi Proforma/Penawaran); aktifkan lagi layanan atau ganti baris",
-                "400: baris SJ sudah dibatalkan, sudah masuk invoice lain, atau sudah diganti edit SJ (dicek saat SJ dikunci; dua invoice atas satu SJ: yang kedua ditolak)",
+        "400: baris SJ sudah dibatalkan, sudah masuk invoice lain, atau sudah diganti edit SJ (dicek saat SJ dikunci; dua invoice atas satu SJ: yang kedua ditolak)",
         "400 DELIVERY_BILLING_INCOMPLETE: ada baris Surat Jalan yang tidak dimuat; muat semua barisnya atau ubah Surat Jalan dulu",
         "400 DELIVERY_BILLING_LINE_MISMATCH: barang, qty, gudang, atau satuan baris berbeda dari Surat Jalan, atau satu baris SJ dimuat dua kali",
         "400 DELIVERY_BILLING_CUSTOMER_MISMATCH: Surat Jalan milik Customer lain",

@@ -137,6 +137,9 @@ export const SYSTEM_MESSAGES: MessageDictionary = {
   // health check: ledger rows vs fiscal year (E2-R5)
   "{0} jurnal: entri Buku Besar tercatat di Tahun Buku yang berbeda dengan tanggal jurnalnya": "{0} journals: General Ledger entries are booked to a Fiscal Year other than the one holding the journal date",
   "Entri Buku Besar semua jurnal tercatat di Tahun Buku sesuai tanggalnya": "General Ledger entries of every journal are booked to the Fiscal Year holding their date",
+  // health check: project guarantees (E8-R8)
+  "{0} akun: saldo uang jaminan di Buku Besar berbeda dengan daftar jaminan": "{0} accounts: the guarantee balance in the General Ledger differs from the guarantee register",
+  "Saldo uang jaminan di Buku Besar sama dengan daftar jaminan": "The guarantee balance in the General Ledger equals the guarantee register",
   // health check: former system account role accounts (E2-R8)
   "{0} akun bekas peran akun sistem masih bersaldo; pindahkan sisanya lewat Pengaturan > Akun Sistem": "{0} former system account role accounts still have a balance; move the rest from Settings > System Accounts",
   "Akun bekas peran akun sistem tidak bersaldo": "No former system account role account has a balance",
