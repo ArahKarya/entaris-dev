@@ -645,6 +645,12 @@ export const FINANCE_MESSAGES: MessageDictionary = {
   "Kolom {0} dan {1} berisi nilai yang berbeda pada baris yang sama.": "The columns {0} and {1} hold different values on the same row.",
   "Supplier tidak punya piutang. Pakai arahSaldo Hutang, atau ubah partyType menjadi Both.": "A Supplier has no receivable. Use arahSaldo Hutang, or change partyType to Both.",
   "Customer tidak punya hutang. Pakai arahSaldo Piutang, atau ubah partyType menjadi Both.": "A Customer has no payable. Use arahSaldo Piutang, or change partyType to Both.",
+  // bank reconciliation (E2-R21): services/bankReconciliation.ts
+  "Tanggal rekening koran tidak valid: {0}.": "Invalid bank statement date: {0}.",
+  "Entri buku ini sudah dicocokkan di rekonsiliasi lain. Lepas pencocokan itu dulu.": "This book entry is already matched in another reconciliation. Undo that match first.",
+  "Nominal baris rekening koran ({0}) tidak sama dengan nilai entri buku ({1}). Pencocokan wajib nominal sama persis.": "The bank statement line amount ({0}) differs from the book entry amount ({1}). A match needs exactly the same amount.",
+  "Entri buku bertanggal {0}, sesudah tanggal rekening koran {1}; cocokkan di rekonsiliasi periode berikutnya.": "The book entry is dated {0}, after the bank statement date {1}; match it in the next period's reconciliation.",
+  "Rekonsiliasi belum seimbang: selisih {0}. Selesai hanya bila selisih 0,00.": "The reconciliation does not balance: difference {0}. It can be completed only at a 0.00 difference.",
   // ledger reports (E2-R17): services/ledger/ledgerQueries.ts
   "Tanggal laporan tidak valid: {0}.": "Invalid report date: {0}.",
   "Tanggal awal laporan ({0}) sesudah tanggal akhir ({1}).": "The report start date ({0}) is after the end date ({1}).",

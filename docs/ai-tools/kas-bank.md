@@ -37,7 +37,10 @@ Toolset **kas-bank** memungkinkan AIRA membaca dan mengoperasikan arus kas Entar
 **Rekonsiliasi Bank**
 - Sesi `Draft` untuk satu akun kas/bank pada tanggal statement: `recon_create` -> `recon_add_items` (mutasi rekening koran) -> `recon_match` / `recon_unmatch` (cocokkan item dengan ledger entry akun yang sama) -> `recon_complete` (kunci, `Completed`).
 - Sesi Draft boleh dihapus (`recon_delete`). **Tidak ada** endpoint membuka kembali sesi `Completed`. Rekonsiliasi tidak memposting GL: hanya penanda pencocokan.
-- `recon_get` menyertakan hingga 200 entri buku besar akun yang belum dicocokkan.
+- Semua angka per **tanggal rekening koran** (akhir hari WIB): saldo buku = buku besar akun s.d. tanggal itu (Draft dihitung ulang tiap dibuka; `Completed` tetap angka saat diselesaikan). Nominal item koran: + masuk, − keluar, sama dengan debit − kredit entri.
+- `recon_match` wajib nominal **sama persis** (`RECON_AMOUNT_MISMATCH`), entri bertanggal s.d. tanggal koran (`RECON_ENTRY_AFTER_STATEMENT`), dan satu entri hanya cocok di satu rekonsiliasi (`RECON_ENTRY_ALREADY_MATCHED`, 409).
+- `recon_get`: entri buku belum cocok (s.d. tanggal koran, belum cocok di rekonsiliasi akun itu bertanggal koran s.d. tanggal ini; yang baru cocok di bulan sesudahnya tetap beredar di sini) berhalaman (`limit` default 200, `cursor` = `unmatchedNextCursor`); `difference` = saldo koran − (saldo buku + item koran belum cocok + `carriedStatement` − entri buku belum cocok). `carriedStatement` = item koran belum cocok dari sesi sebelumnya (setoran gabungan, biaya/bunga yang dibukukan belakangan, saldo awal), terbawa sampai sisi buku menutupnya. Item yang entrinya sudah dibatalkan dihitung belum cocok (`matchedEntryCancelled`); lepas lalu cocokkan ke entri penggantinya. `recon_complete` hanya bila `difference` = 0,00 (`RECON_NOT_BALANCED`).
+- Rekonsiliasi pertama akun yang sudah punya riwayat: tambahkan satu item **saldo awal** = saldo bank pada awal periode pertama, tanpa dicocokkan; item itu terbawa ke bulan berikutnya, tidak perlu diketik ulang.
 
 **Transaksi Berulang**
 - Template (`rec_create`) dengan frekuensi `daily/weekly/monthly/quarterly/yearly`. Hanya tipe **`journal`** yang bisa dieksekusi; tipe `sales_invoice`/`purchase_invoice` tersimpan tetapi eksekusi mengembalikan `success=false`.
@@ -2039,12 +2042,13 @@ Akun kas/bank yang valid = akun detail (non-grup) aktif yang dipetakan sebagai K
 
 - 400: Rekonsiliasi sudah selesai
 - 400: Rekonsiliasi tidak ditemukan
+- 400 RECON_STATEMENT_DATE_INVALID: tanggal baris rekening koran tidak valid (YYYY-MM-DD)
 
 **Tool terkait:** [`recon_match`](#recon_match), [`recon_get`](#recon_get)
 
 ### recon_complete
 
-**Ringkasan:** Menyelesaikan (mengunci) sesi rekonsiliasi: status menjadi Completed dan tidak bisa diubah lagi (tidak ada endpoint membuka kembali). Wajib memiliki minimal satu item statement.
+**Ringkasan:** Menyelesaikan (mengunci) sesi rekonsiliasi: status menjadi Completed dan tidak bisa diubah lagi (tidak ada endpoint membuka kembali). Wajib memiliki minimal satu item statement dan selisih tepat 0,00 (lihat recon_get difference); saldo buku per tanggal koran dibekukan saat itu.
 
 - **Risk / tier:** `critical` / Wajib-Approve
 - **Draft-capable:** tidak (efek langsung)
@@ -2091,12 +2095,13 @@ Akun kas/bank yang valid = akun detail (non-grup) aktif yang dipetakan sebagai K
 
 - 400: Rekonsiliasi sudah selesai
 - 400: Tidak ada item statement
+- 400 RECON_NOT_BALANCED: selisih = saldo koran − (saldo buku per tanggal koran + item koran belum cocok, termasuk yang terbawa dari sesi sebelumnya − entri buku belum cocok) belum 0,00
 
 **Tool terkait:** [`recon_get`](#recon_get), [`recon_delete`](#recon_delete)
 
 ### recon_create
 
-**Ringkasan:** Membuat sesi rekonsiliasi bank (Draft) untuk satu akun kas/bank pada tanggal statement tertentu. Saldo buku diambil dari saldo akun saat ini.
+**Ringkasan:** Membuat sesi rekonsiliasi bank (Draft) untuk satu akun kas/bank pada tanggal statement tertentu. Saldo buku = saldo buku besar akun per akhir tanggal rekening koran (WIB), bukan saldo hari ini; selama Draft dihitung ulang tiap dibuka.
 
 - **Risk / tier:** `write` / Draft/Approve
 - **Draft-capable:** ya (hanya membuat draft / pengajuan pending)
@@ -2147,6 +2152,7 @@ Akun kas/bank yang valid = akun detail (non-grup) aktif yang dipetakan sebagai K
 **Error umum**
 
 - 400 CASH_ACCOUNT_NOT_MAPPED: akun belum dipetakan sebagai Kas & Bank (peran CASH, dicocokkan per id; nomor 1.1.x saja tidak cukup) di Pengaturan > Akun Sistem
+- 400 RECON_STATEMENT_DATE_INVALID: tanggal rekening koran tidak valid
 - 400: Akun tidak ditemukan
 
 **Tool terkait:** [`recon_add_items`](#recon_add_items), [`recon_list`](#recon_list)
@@ -2204,7 +2210,7 @@ Akun kas/bank yang valid = akun detail (non-grup) aktif yang dipetakan sebagai K
 
 ### recon_get
 
-**Ringkasan:** Detail satu sesi rekonsiliasi bank: akun, saldo buku, saldo statement, item statement beserta status pencocokan, dan hingga 200 entri buku besar akun yang belum dicocokkan.
+**Ringkasan:** Detail satu sesi rekonsiliasi bank per tanggal rekening koran: akun, saldo buku per akhir tanggal koran (Draft dihitung ulang dari buku besar; Completed angka tersimpan), saldo statement, item statement beserta status pencocokan, dan entri buku besar akun bertanggal s.d. tanggal koran yang belum dicocokkan di rekonsiliasi akun itu bertanggal koran s.d. tanggal ini (berhalaman; cocok di rekonsiliasi sesudahnya = masih beredar di sini). Untuk Draft juga selisih = saldo koran − (saldo buku + item koran belum cocok sesi ini + item koran belum cocok sesi sebelumnya yang terbawa − entri buku belum cocok); Selesai hanya bila selisih 0,00. Item yang dicocokkan ke entri yang sudah dibatalkan dihitung belum cocok dan ditandai matchedEntryCancelled. Rekonsiliasi pertama akun yang sudah punya riwayat: tambah satu item saldo awal koran (tidak dicocokkan), terbawa otomatis ke bulan berikutnya. Nominal: + uang masuk, − uang keluar (debit − kredit).
 
 - **Risk / tier:** `read` / Auto
 - **Roles & izin:** Admin, Accountant (modul `reconciliation` / `view`)
@@ -2216,6 +2222,8 @@ Akun kas/bank yang valid = akun detail (non-grup) aktif yang dipetakan sebagai K
 | Nama | Lokasi | Tipe | Wajib | Keterangan |
 |---|---|---|---|---|
 | `id` | path | `string` | ya | ID sesi rekonsiliasi (UUID). |
+| `cursor` | query | `string` | tidak | unmatchedNextCursor dari halaman sebelumnya (entri buku belum cocok berikutnya). |
+| `limit` | query | `number` | tidak | Entri buku belum cocok per halaman (default 200, maksimum 1000). |
 
 **Contoh pemanggilan**
 
@@ -2234,11 +2242,11 @@ Akun kas/bank yang valid = akun detail (non-grup) aktif yang dipetakan sebagai K
 {
   "ok": true,
   "kind": "read",
-  "data": "<Sesi + account, items (statementAmount, isMatched, ledgerEntryId) + unmatchedLedgerEntries>"
+  "data": "<Sesi + account, statementDay, bookBalance, items (statementAmount, isMatched, ledgerEntryI>"
 }
 ```
 
-**Isi hasil:** Sesi + account, items (statementAmount, isMatched, ledgerEntryId) + unmatchedLedgerEntries (maksimum 200).
+**Isi hasil:** Sesi + account, statementDay, bookBalance, items (statementAmount, isMatched, ledgerEntryId, matchedEntryCancelled), outstandingBook { count, total } (semua entri buku belum cocok s.d. tanggal koran), unmatchedStatement { count, total } (item koran sesi ini belum cocok), carriedStatement { count, total } (item koran belum cocok dari sesi akun yang sama bertanggal koran s.d. tanggal ini), difference (keempatnya null untuk Completed), unmatchedLedgerEntries (satu halaman, urut tanggal) + unmatchedTruncated + unmatchedNextCursor.
 
 **Error umum**
 
@@ -2266,7 +2274,7 @@ Akun kas/bank yang valid = akun detail (non-grup) aktif yang dipetakan sebagai K
 | `startDate` | query | `date` | tidak | Tanggal statement dari. |
 | `endDate` | query | `date` | tidak | Tanggal statement sampai. |
 | `search` | query | `string` | tidak | Cari nama/nomor akun atau catatan. |
-| `sort` | query | `string` | tidak | statementDate, account, bookBalance, statementBalance, createdAt; awalan - = menurun (default -statementDate). |
+| `sort` | query | `string` | tidak | statementDate, account, bookBalance, statementBalance, createdAt; awalan - = menurun (default -statementDate). bookBalance mengurutkan menurut angka yang tampil (Draft: per tanggal koran). |
 
 **Contoh pemanggilan**
 
@@ -2286,17 +2294,17 @@ Akun kas/bank yang valid = akun detail (non-grup) aktif yang dipetakan sebagai K
 {
   "ok": true,
   "kind": "read",
-  "data": "<{ data: sesi rekonsiliasi (akun, saldo buku, saldo statement, status, hitungan item cocok)>"
+  "data": "<{ data: sesi rekonsiliasi (akun, saldo buku, saldo statement, status, statementDay, hitung>"
 }
 ```
 
-**Isi hasil:** { data: sesi rekonsiliasi (akun, saldo buku, saldo statement, status, hitungan item cocok), total, page, limit }.
+**Isi hasil:** { data: sesi rekonsiliasi (akun, saldo buku, saldo statement, status, statementDay, hitungan item cocok), total, page, limit }. Saldo buku sesi Draft = saldo buku besar akun per akhir tanggal rekening koran (WIB), dihitung ulang tiap dibaca; sesi Completed = angka tersimpan saat diselesaikan. account.balance = saldo buku besar akun hari ini.
 
 **Tool terkait:** [`recon_get`](#recon_get), [`recon_create`](#recon_create)
 
 ### recon_match
 
-**Ringkasan:** Mencocokkan satu item statement dengan satu entri buku besar (ledger entry) akun yang sama pada sesi Draft.
+**Ringkasan:** Mencocokkan satu item statement dengan satu entri buku besar (ledger entry) akun yang sama pada sesi Draft. Wajib nominal sama persis: statementAmount = debit − kredit entri (+ masuk, − keluar); entri bertanggal s.d. tanggal rekening koran; satu entri hanya boleh cocok di satu rekonsiliasi.
 
 - **Risk / tier:** `write` / Draft/Approve
 - **Draft-capable:** ya (hanya membuat draft / pengajuan pending)
@@ -2348,6 +2356,9 @@ Akun kas/bank yang valid = akun detail (non-grup) aktif yang dipetakan sebagai K
 - 400: Item sudah dicocokkan
 - 400: Ledger entry tidak ditemukan atau bukan milik akun ini
 - 400: Rekonsiliasi sudah selesai
+- 400 RECON_AMOUNT_MISMATCH: nominal item koran tidak sama persis dengan debit − kredit entri buku
+- 400 RECON_ENTRY_AFTER_STATEMENT: entri buku bertanggal sesudah tanggal rekening koran
+- 409 RECON_ENTRY_ALREADY_MATCHED: entri buku sudah dicocokkan di rekonsiliasi lain (juga bila dua pencocokan bersamaan)
 
 **Tool terkait:** [`recon_unmatch`](#recon_unmatch), [`recon_complete`](#recon_complete)
 

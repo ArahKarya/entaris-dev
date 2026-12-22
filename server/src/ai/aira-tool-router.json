@@ -11009,13 +11009,13 @@
           "in": "query",
           "type": "string",
           "required": false,
-          "description": "statementDate, account, bookBalance, statementBalance, createdAt; awalan - = menurun (default -statementDate)."
+          "description": "statementDate, account, bookBalance, statementBalance, createdAt; awalan - = menurun (default -statementDate). bookBalance mengurutkan menurut angka yang tampil (Draft: per tanggal koran)."
         }
       ],
       "output": {
         "items": "array"
       },
-      "outputSummary": "{ data: sesi rekonsiliasi (akun, saldo buku, saldo statement, status, hitungan item cocok), total, page, limit }.",
+      "outputSummary": "{ data: sesi rekonsiliasi (akun, saldo buku, saldo statement, status, statementDay, hitungan item cocok), total, page, limit }. Saldo buku sesi Draft = saldo buku besar akun per akhir tanggal rekening koran (WIB), dihitung ulang tiap dibaca; sesi Completed = angka tersimpan saat diselesaikan. account.balance = saldo buku besar akun hari ini.",
       "handler": "GET /api/reconciliation",
       "permAction": "view",
       "enabled": true,
@@ -11031,14 +11031,16 @@
       "group": "Bank & Kas",
       "toolset": "kas-bank",
       "module": "reconciliation",
-      "desc": "Detail satu sesi rekonsiliasi bank: akun, saldo buku, saldo statement, item statement beserta status pencocokan, dan hingga 200 entri buku besar akun yang belum dicocokkan.",
+      "desc": "Detail satu sesi rekonsiliasi bank per tanggal rekening koran: akun, saldo buku per akhir tanggal koran (Draft dihitung ulang dari buku besar; Completed angka tersimpan), saldo statement, item statement beserta status pencocokan, dan entri buku besar akun bertanggal s.d. tanggal koran yang belum dicocokkan di rekonsiliasi akun itu bertanggal koran s.d. tanggal ini (berhalaman; cocok di rekonsiliasi sesudahnya = masih beredar di sini). Untuk Draft juga selisih = saldo koran − (saldo buku + item koran belum cocok sesi ini + item koran belum cocok sesi sebelumnya yang terbawa − entri buku belum cocok); Selesai hanya bila selisih 0,00. Item yang dicocokkan ke entri yang sudah dibatalkan dihitung belum cocok dan ditandai matchedEntryCancelled. Rekonsiliasi pertama akun yang sudah punya riwayat: tambah satu item saldo awal koran (tidak dicocokkan), terbawa otomatis ke bulan berikutnya. Nominal: + uang masuk, − uang keluar (debit − kredit).",
       "risk": "read",
       "roles": [
         "Admin",
         "Accountant"
       ],
       "input": {
-        "id": "string"
+        "id": "string",
+        "cursor": "string",
+        "limit": "number"
       },
       "params": [
         {
@@ -11047,12 +11049,26 @@
           "type": "string",
           "required": true,
           "description": "ID sesi rekonsiliasi (UUID)."
+        },
+        {
+          "name": "cursor",
+          "in": "query",
+          "type": "string",
+          "required": false,
+          "description": "unmatchedNextCursor dari halaman sebelumnya (entri buku belum cocok berikutnya)."
+        },
+        {
+          "name": "limit",
+          "in": "query",
+          "type": "number",
+          "required": false,
+          "description": "Entri buku belum cocok per halaman (default 200, maksimum 1000)."
         }
       ],
       "output": {
         "recon": "object"
       },
-      "outputSummary": "Sesi + account, items (statementAmount, isMatched, ledgerEntryId) + unmatchedLedgerEntries (maksimum 200).",
+      "outputSummary": "Sesi + account, statementDay, bookBalance, items (statementAmount, isMatched, ledgerEntryId, matchedEntryCancelled), outstandingBook { count, total } (semua entri buku belum cocok s.d. tanggal koran), unmatchedStatement { count, total } (item koran sesi ini belum cocok), carriedStatement { count, total } (item koran belum cocok dari sesi akun yang sama bertanggal koran s.d. tanggal ini), difference (keempatnya null untuk Completed), unmatchedLedgerEntries (satu halaman, urut tanggal) + unmatchedTruncated + unmatchedNextCursor.",
       "handler": "GET /api/reconciliation/:id",
       "permAction": "view",
       "enabled": true,
@@ -16181,7 +16197,7 @@
       "group": "Bank & Kas",
       "toolset": "kas-bank",
       "module": "reconciliation",
-      "desc": "Mencocokkan satu item statement dengan satu entri buku besar (ledger entry) akun yang sama pada sesi Draft.",
+      "desc": "Mencocokkan satu item statement dengan satu entri buku besar (ledger entry) akun yang sama pada sesi Draft. Wajib nominal sama persis: statementAmount = debit − kredit entri (+ masuk, − keluar); entri bertanggal s.d. tanggal rekening koran; satu entri hanya boleh cocok di satu rekonsiliasi.",
       "risk": "write",
       "roles": [
         "Admin",
@@ -16230,7 +16246,10 @@
       "errors": [
         "400: Item sudah dicocokkan",
         "400: Ledger entry tidak ditemukan atau bukan milik akun ini",
-        "400: Rekonsiliasi sudah selesai"
+        "400: Rekonsiliasi sudah selesai",
+        "400 RECON_AMOUNT_MISMATCH: nominal item koran tidak sama persis dengan debit − kredit entri buku",
+        "400 RECON_ENTRY_AFTER_STATEMENT: entri buku bertanggal sesudah tanggal rekening koran",
+        "409 RECON_ENTRY_ALREADY_MATCHED: entri buku sudah dicocokkan di rekonsiliasi lain (juga bila dua pencocokan bersamaan)"
       ],
       "related": [
         "recon_unmatch",
@@ -26668,7 +26687,7 @@
       "group": "Bank & Kas",
       "toolset": "kas-bank",
       "module": "reconciliation",
-      "desc": "Membuat sesi rekonsiliasi bank (Draft) untuk satu akun kas/bank pada tanggal statement tertentu. Saldo buku diambil dari saldo akun saat ini.",
+      "desc": "Membuat sesi rekonsiliasi bank (Draft) untuk satu akun kas/bank pada tanggal statement tertentu. Saldo buku = saldo buku besar akun per akhir tanggal rekening koran (WIB), bukan saldo hari ini; selama Draft dihitung ulang tiap dibuka.",
       "risk": "write",
       "roles": [
         "Admin",
@@ -26724,6 +26743,7 @@
       "confirm_template": "Buat sesi rekonsiliasi akun {accountId} tanggal statement {statementDate}, saldo statement Rp {statementBalance}. Setujui?",
       "errors": [
         "400 CASH_ACCOUNT_NOT_MAPPED: akun belum dipetakan sebagai Kas & Bank (peran CASH, dicocokkan per id; nomor 1.1.x saja tidak cukup) di Pengaturan > Akun Sistem",
+        "400 RECON_STATEMENT_DATE_INVALID: tanggal rekening koran tidak valid",
         "400: Akun tidak ditemukan"
       ],
       "related": [
@@ -26736,7 +26756,7 @@
       "group": "Bank & Kas",
       "toolset": "kas-bank",
       "module": "reconciliation",
-      "desc": "Menyelesaikan (mengunci) sesi rekonsiliasi: status menjadi Completed dan tidak bisa diubah lagi (tidak ada endpoint membuka kembali). Wajib memiliki minimal satu item statement.",
+      "desc": "Menyelesaikan (mengunci) sesi rekonsiliasi: status menjadi Completed dan tidak bisa diubah lagi (tidak ada endpoint membuka kembali). Wajib memiliki minimal satu item statement dan selisih tepat 0,00 (lihat recon_get difference); saldo buku per tanggal koran dibekukan saat itu.",
       "risk": "critical",
       "roles": [
         "Admin",
@@ -26768,7 +26788,8 @@
       "confirm_template": "Selesaikan dan kunci rekonsiliasi {id}? Setelah selesai tidak bisa diubah. Setujui?",
       "errors": [
         "400: Rekonsiliasi sudah selesai",
-        "400: Tidak ada item statement"
+        "400: Tidak ada item statement",
+        "400 RECON_NOT_BALANCED: selisih = saldo koran − (saldo buku per tanggal koran + item koran belum cocok, termasuk yang terbawa dari sesi sebelumnya − entri buku belum cocok) belum 0,00"
       ],
       "related": [
         "recon_get",
@@ -26840,7 +26861,8 @@
       "confirm_template": "Tambahkan {items} baris mutasi statement ke rekonsiliasi {id}. Setujui?",
       "errors": [
         "400: Rekonsiliasi sudah selesai",
-        "400: Rekonsiliasi tidak ditemukan"
+        "400: Rekonsiliasi tidak ditemukan",
+        "400 RECON_STATEMENT_DATE_INVALID: tanggal baris rekening koran tidak valid (YYYY-MM-DD)"
       ],
       "related": [
         "recon_match",

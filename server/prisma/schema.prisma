@@ -2079,6 +2079,9 @@ model BankReconciliationItem {
   id               String             @id @default(uuid())
   reconciliationId String             @map("reconciliation_id")
   reconciliation   BankReconciliation @relation(fields: [reconciliationId], references: [id], onDelete: Cascade)
+  /// One match per ledger entry across all reconciliations: partial unique index
+  /// bank_reconciliation_items_matched_entry_key (ledger_entry_id) WHERE is_matched, SQL only
+  /// (migration 20261203200000); services/bankReconciliation.ts maps its violation to 409.
   ledgerEntryId    String?            @map("ledger_entry_id")
   isMatched        Boolean            @default(false) @map("is_matched")
   statementAmount  Decimal?           @map("statement_amount") @db.Decimal(15, 2)

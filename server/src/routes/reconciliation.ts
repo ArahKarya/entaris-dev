@@ -1,4 +1,5 @@
 import { Router } from 'express';
+import { Prisma } from '@prisma/client';
 import { prisma } from '../lib/prisma';
 import { withJournalLabels } from '../services/ledgerEntryLabels';
 import { AuthRequest } from '../middleware/auth';
@@ -11,22 +12,93 @@ import {
   UnmatchItemSchema,
 } from '../utils/schemas';
 import { BusinessError, handleRouteError } from '../utils/errors';
-import { parseListPaging, parseSort } from '../utils/listQuery';
+import { parseListPaging, parseSort, type SortSpec } from '../utils/listQuery';
 import {
   buildReconciliationWhere,
   DEFAULT_RECONCILIATION_SORT,
   RECONCILIATION_SORT_FIELDS,
   reconciliationOrderBy,
+  type ReconciliationSortField,
 } from '../services/reconciliationList';
+import {
+  addStatementItemsInTx,
+  asMatchConflict,
+  bookBalanceAsOf,
+  completeReconciliationInTx,
+  deleteDraftInTx,
+  draftBookBalances,
+  draftFigures,
+  entryPageLimit,
+  ledgerBalancesToday,
+  matchStatementItemInTx,
+  parseStatementDate,
+  statementDayOf,
+  unmatchedEntries,
+  unmatchStatementItemInTx,
+  voidedMatchItemIds,
+} from '../services/bankReconciliation';
 
 const router = Router();
+
+/** The stored accounts.balance is never read here; `balance` in responses comes from the ledger. */
+const ACCOUNT_SELECT = { id: true, name: true, accountNumber: true } as const;
+
+const LIST_INCLUDE = {
+  account: { select: ACCOUNT_SELECT },
+  _count: { select: { items: true } },
+} as const;
+
+/**
+ * Ids of one list page ordered by the book balance shown: a Draft's as of its statement date, so the
+ * order matches the column even after a backdated posting (the stored figure is the creation one).
+ * Same tie-breakers as reconciliationOrderBy. Reads every filtered row's id (one per account and
+ * statement, a small table).
+ */
+async function pageIdsByShownBookBalance(
+  where: Prisma.BankReconciliationWhereInput,
+  dir: 'asc' | 'desc',
+  skip: number,
+  take: number,
+): Promise<string[]> {
+  const rows = await prisma.bankReconciliation.findMany({
+    where,
+    select: { id: true, accountId: true, statementDate: true, status: true, bookBalance: true, createdAt: true },
+  });
+  const drafts = await draftBookBalances(prisma, rows);
+  const sign = dir === 'asc' ? 1 : -1;
+  const shown = new Map(rows.map((r) => [r.id, drafts.get(r.id) ?? new Prisma.Decimal(r.bookBalance)]));
+  const ordered = [...rows].sort((a, b) =>
+    sign * shown.get(a.id)!.comparedTo(shown.get(b.id)!)
+    || b.statementDate.getTime() - a.statementDate.getTime()
+    || b.createdAt.getTime() - a.createdAt.getTime()
+    || sign * (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
+  return ordered.slice(skip, skip + take).map((r) => r.id);
+}
+
+/** One list page; sort=bookBalance orders by the figure shown. */
+async function listRows(
+  where: Prisma.BankReconciliationWhereInput,
+  sort: SortSpec<ReconciliationSortField>,
+  skip: number,
+  take: number,
+) {
+  if (sort.field !== 'bookBalance') {
+    return prisma.bankReconciliation.findMany({ where, include: LIST_INCLUDE, orderBy: reconciliationOrderBy(sort), skip, take });
+  }
+  const ids = await pageIdsByShownBookBalance(where, sort.dir, skip, take);
+  const rows = await prisma.bankReconciliation.findMany({ where: { id: { in: ids } }, include: LIST_INCLUDE });
+  const byId = new Map(rows.map((r) => [r.id, r]));
+  return ids.flatMap((id) => byId.get(id) ?? []);
+}
 
 // GET /api/reconciliation — paged list of reconciliation sessions.
 // Query (all optional): page, limit (default 50, max 200), accountId,
 // status (Draft | Completed), startDate/endDate (statement date, YYYY-MM-DD),
 // search (account name / number / notes), sort (statementDate | account |
 // bookBalance | statementBalance | createdAt, "-" = desc; default -statementDate).
-// → { data, total, page, limit }
+// → { data, total, page, limit }. A Draft's bookBalance is the ledger as of its statement date
+// (E2-R21), and sort=bookBalance orders by that figure; a Completed one keeps the figure stored at
+// completion. account.balance = the ledger today.
 router.get('/', async (req, res) => {
   try {
     const query = req.query as Record<string, unknown>;
@@ -36,16 +108,7 @@ router.get('/', async (req, res) => {
     const sort = parseSort(query.sort, RECONCILIATION_SORT_FIELDS, DEFAULT_RECONCILIATION_SORT);
 
     const [data, total] = await Promise.all([
-      prisma.bankReconciliation.findMany({
-        where: filter.where,
-        include: {
-          account: { select: { id: true, name: true, accountNumber: true, balance: true } },
-          _count: { select: { items: true } },
-        },
-        orderBy: reconciliationOrderBy(sort),
-        skip,
-        take: limit,
-      }),
+      listRows(filter.where, sort, skip, limit),
       prisma.bankReconciliation.count({ where: filter.where }),
     ]);
 
@@ -58,7 +121,17 @@ router.get('/', async (req, res) => {
         })
       : [];
     const matchedById = new Map(matched.map((m) => [m.reconciliationId, m._count._all]));
-    const rows = data.map((r) => ({ ...r, matchedCount: matchedById.get(r.id) ?? 0 }));
+    const [draftBooks, today] = await Promise.all([
+      draftBookBalances(prisma, data),
+      ledgerBalancesToday(prisma, data.map((r) => r.accountId)),
+    ]);
+    const rows = data.map((r) => ({
+      ...r,
+      account: { ...r.account, balance: today.get(r.accountId) },
+      bookBalance: draftBooks.get(r.id) ?? r.bookBalance,
+      statementDay: statementDayOf(r.statementDate),
+      matchedCount: matchedById.get(r.id) ?? 0,
+    }));
 
     return res.json({ data: rows, total, page, limit });
   } catch (error) {
@@ -66,46 +139,58 @@ router.get('/', async (req, res) => {
   }
 });
 
-// POST /api/reconciliation — create new reconciliation
+// POST /api/reconciliation — create a Draft; bookBalance = the ledger as of the statement date.
 router.post('/', async (req: AuthRequest, res) => {
   const body = validateBody(CreateReconciliationSchema, req.body, res);
   if (!body) return;
 
   try {
-    const account = await prisma.account.findUnique({ where: { id: body.accountId } });
+    const account = await prisma.account.findUnique({ where: { id: body.accountId }, select: { id: true, accountNumber: true, name: true } });
     if (!account) throw new BusinessError('Akun tidak ditemukan.');
 
     // Cash/bank = mapped to CASH by id (E2-R19).
     if (!(await systemAccounts.isCashAccountId(account.id, prisma))) throw cashAccountNotMappedError(account);
 
+    const statementDate = parseStatementDate(body.statementDate);
+    const bookBalance = await bookBalanceAsOf(prisma, account.id, statementDayOf(statementDate));
     const reconciliation = await prisma.bankReconciliation.create({
       data: {
         accountId: body.accountId,
-        statementDate: new Date(body.statementDate),
+        statementDate,
         statementBalance: body.statementBalance,
-        bookBalance: account.balance,
+        bookBalance,
         notes: body.notes || null,
         createdBy: req.user!.userId,
       },
-      include: {
-        account: { select: { id: true, name: true, accountNumber: true, balance: true } },
-      },
+      include: { account: { select: ACCOUNT_SELECT } },
     });
+    const today = await ledgerBalancesToday(prisma, [account.id]);
 
-    return res.status(201).json(reconciliation);
+    return res.status(201).json({
+      ...reconciliation,
+      account: { ...reconciliation.account, balance: today.get(account.id) },
+      statementDay: statementDayOf(statementDate),
+    });
   } catch (error) {
     return handleRouteError(res, error, 'POST /reconciliation', 'Gagal membuat rekonsiliasi.');
   }
 });
 
-// GET /api/reconciliation/:id — detail with items + unmatched ledger entries
+// GET /api/reconciliation/:id — detail with items and the outstanding book entries.
+// Query: cursor (nextCursor of the previous page), limit (default 200, max 1000).
+// Outstanding = active ledger rows of the account up to the end of the statement date (WIB) that no
+// reconciliation up to the statement date has matched, ordered by date. A Draft carries the live
+// figures (bookBalance as of the statement date, outstandingBook, unmatchedStatement, carriedStatement
+// = unmatched lines of the account's earlier reconciliations, difference); a Completed one its stored
+// bookBalance, and the four figures null. items[].matchedEntryCancelled: matched to an entry voided
+// since, counted as unmatched (unmatch it and match the replacement).
 router.get('/:id', async (req, res) => {
   try {
     const id = req.params.id as string;
     const reconciliation = await prisma.bankReconciliation.findUnique({
       where: { id },
       include: {
-        account: { select: { id: true, name: true, accountNumber: true, balance: true } },
+        account: { select: ACCOUNT_SELECT },
         items: {
           orderBy: { createdAt: 'asc' },
         },
@@ -116,52 +201,44 @@ router.get('/:id', async (req, res) => {
       return res.status(404).json({ error: 'Rekonsiliasi tidak ditemukan.' });
     }
 
-    // Get matched ledger entry IDs from this reconciliation
-    const matchedLedgerIds = reconciliation.items
-      .filter((i: { isMatched: boolean; ledgerEntryId: string | null }) => i.isMatched && i.ledgerEntryId)
-      .map((i: { ledgerEntryId: string | null }) => i.ledgerEntryId!);
-
-    // Get unmatched ledger entries for this account
-    const unmatchedLedgerEntries = await prisma.accountingLedgerEntry.findMany({
-      where: {
-        accountId: reconciliation.accountId,
-        isCancelled: false,
-        id: { notIn: matchedLedgerIds },
-      },
-      orderBy: { date: 'asc' },
-      take: 200,
-    });
+    const query = req.query as Record<string, unknown>;
+    const statementDay = statementDayOf(reconciliation.statementDate);
+    const cursor = typeof query.cursor === 'string' && query.cursor !== '' ? query.cursor : null;
+    const [page, figures, today, voided] = await Promise.all([
+      unmatchedEntries(prisma, reconciliation.accountId, statementDay, { cursor, limit: entryPageLimit(query.limit) }),
+      reconciliation.status === 'Draft' ? draftFigures(prisma, reconciliation) : null,
+      ledgerBalancesToday(prisma, [reconciliation.accountId]),
+      voidedMatchItemIds(prisma, reconciliation.id),
+    ]);
 
     return res.json({
       ...reconciliation,
-      unmatchedLedgerEntries: await withJournalLabels(unmatchedLedgerEntries),
+      items: reconciliation.items.map((item) => ({ ...item, matchedEntryCancelled: voided.has(item.id) })),
+      account: { ...reconciliation.account, balance: today.get(reconciliation.accountId) },
+      statementDay,
+      bookBalance: figures?.bookBalance ?? reconciliation.bookBalance,
+      outstandingBook: figures?.outstandingBook ?? null,
+      unmatchedStatement: figures?.unmatchedStatement ?? null,
+      carriedStatement: figures?.carriedStatement ?? null,
+      difference: figures?.difference ?? null,
+      unmatchedLedgerEntries: await withJournalLabels(page.entries),
+      unmatchedTruncated: page.truncated,
+      unmatchedNextCursor: page.nextCursor,
     });
   } catch (error) {
     return handleRouteError(res, error, 'GET /reconciliation/:id', 'Gagal mengambil detail rekonsiliasi.');
   }
 });
 
-// POST /api/reconciliation/:id/items — add statement line items
+// POST /api/reconciliation/:id/items — add statement line items to a Draft (under the row lock, so a
+// concurrent Complete either sees them or refuses them); a bad line date -> 400 RECON_STATEMENT_DATE_INVALID.
 router.post('/:id/items', async (req, res) => {
   const body = validateBody(AddStatementItemsSchema, req.body, res);
   if (!body) return;
 
   try {
     const id = req.params.id as string;
-    const reconciliation = await prisma.bankReconciliation.findUnique({
-      where: { id },
-    });
-    if (!reconciliation) throw new BusinessError('Rekonsiliasi tidak ditemukan.');
-    if (reconciliation.status !== 'Draft') throw new BusinessError('Rekonsiliasi sudah selesai.');
-
-    const items = await prisma.bankReconciliationItem.createManyAndReturn({
-      data: body.items.map((item) => ({
-        reconciliationId: reconciliation.id,
-        statementAmount: item.statementAmount,
-        statementDesc: item.statementDesc || null,
-        statementDate: item.statementDate ? new Date(item.statementDate) : null,
-      })),
-    });
+    const items = await prisma.$transaction((tx) => addStatementItemsInTx(tx, id, body.items));
 
     return res.status(201).json(items);
   } catch (error) {
@@ -169,42 +246,20 @@ router.post('/:id/items', async (req, res) => {
   }
 });
 
-// PATCH /api/reconciliation/:id/match — match a statement item to a ledger entry
+// PATCH /api/reconciliation/:id/match — match a statement item to a ledger entry: same account, the
+// statement amount equal to the entry's debit - credit (400 RECON_AMOUNT_MISMATCH), dated by the
+// statement date (400 RECON_ENTRY_AFTER_STATEMENT), matched nowhere else (409
+// RECON_ENTRY_ALREADY_MATCHED, also for a racing match through the unique index).
 router.patch('/:id/match', async (req, res) => {
   const body = validateBody(MatchItemSchema, req.body, res);
   if (!body) return;
 
   try {
     const id = req.params.id as string;
-    const reconciliation = await prisma.bankReconciliation.findUnique({
-      where: { id },
-    });
-    if (!reconciliation) throw new BusinessError('Rekonsiliasi tidak ditemukan.');
-    if (reconciliation.status !== 'Draft') throw new BusinessError('Rekonsiliasi sudah selesai.');
-
-    const item = await prisma.bankReconciliationItem.findFirst({
-      where: { id: body.itemId, reconciliationId: reconciliation.id },
-    });
-    if (!item) throw new BusinessError('Item tidak ditemukan.');
-    if (item.isMatched) throw new BusinessError('Item sudah dicocokkan.');
-
-    // Verify ledger entry belongs to the same account
-    const ledgerEntry = await prisma.accountingLedgerEntry.findFirst({
-      where: { id: body.ledgerEntryId, accountId: reconciliation.accountId, isCancelled: false },
-    });
-    if (!ledgerEntry) throw new BusinessError('Ledger entry tidak ditemukan atau bukan milik akun ini.');
-
-    const updated = await prisma.bankReconciliationItem.update({
-      where: { id: body.itemId },
-      data: {
-        ledgerEntryId: body.ledgerEntryId,
-        isMatched: true,
-      },
-    });
-
+    const updated = await prisma.$transaction((tx) => matchStatementItemInTx(tx, id, body.itemId, body.ledgerEntryId));
     return res.json(updated);
   } catch (error) {
-    return handleRouteError(res, error, 'PATCH /reconciliation/:id/match', 'Gagal mencocokkan item.');
+    return handleRouteError(res, asMatchConflict(error), 'PATCH /reconciliation/:id/match', 'Gagal mencocokkan item.');
   }
 });
 
@@ -215,75 +270,30 @@ router.patch('/:id/unmatch', async (req, res) => {
 
   try {
     const id = req.params.id as string;
-    const reconciliation = await prisma.bankReconciliation.findUnique({
-      where: { id },
-    });
-    if (!reconciliation) throw new BusinessError('Rekonsiliasi tidak ditemukan.');
-    if (reconciliation.status !== 'Draft') throw new BusinessError('Rekonsiliasi sudah selesai.');
-
-    const item = await prisma.bankReconciliationItem.findFirst({
-      where: { id: body.itemId, reconciliationId: reconciliation.id },
-    });
-    if (!item) throw new BusinessError('Item tidak ditemukan.');
-
-    const updated = await prisma.bankReconciliationItem.update({
-      where: { id: body.itemId },
-      data: {
-        ledgerEntryId: null,
-        isMatched: false,
-      },
-    });
-
+    const updated = await prisma.$transaction((tx) => unmatchStatementItemInTx(tx, id, body.itemId));
     return res.json(updated);
   } catch (error) {
     return handleRouteError(res, error, 'PATCH /reconciliation/:id/unmatch', 'Gagal membatalkan pencocokan.');
   }
 });
 
-// POST /api/reconciliation/:id/complete — mark as Completed
+// POST /api/reconciliation/:id/complete — mark as Completed, only at a 0.00 difference as of the
+// statement date (400 RECON_NOT_BALANCED); the book balance is frozen at that value.
 router.post('/:id/complete', async (req, res) => {
   try {
     const id = req.params.id as string;
-    const reconciliation = await prisma.bankReconciliation.findUnique({
-      where: { id },
-      include: { items: true },
-    });
-    if (!reconciliation) throw new BusinessError('Rekonsiliasi tidak ditemukan.');
-    if (reconciliation.status !== 'Draft') throw new BusinessError('Rekonsiliasi sudah selesai.');
-
-    // Check if there are items
-    if (reconciliation.items.length === 0) {
-      throw new BusinessError('Tidak ada item statement. Tambahkan item terlebih dahulu.');
-    }
-
-    const updated = await prisma.bankReconciliation.update({
-      where: { id },
-      data: { status: 'Completed' },
-      include: {
-        account: { select: { id: true, name: true, accountNumber: true } },
-        items: true,
-      },
-    });
-
+    const updated = await prisma.$transaction((tx) => completeReconciliationInTx(tx, id));
     return res.json(updated);
   } catch (error) {
     return handleRouteError(res, error, 'POST /reconciliation/:id/complete', 'Gagal menyelesaikan rekonsiliasi.');
   }
 });
 
-// DELETE /api/reconciliation/:id — delete (only if Draft)
+// DELETE /api/reconciliation/:id — delete (only if Draft, checked under the row lock)
 router.delete('/:id', async (req, res) => {
   try {
     const id = req.params.id as string;
-    const reconciliation = await prisma.bankReconciliation.findUnique({
-      where: { id },
-    });
-    if (!reconciliation) throw new BusinessError('Rekonsiliasi tidak ditemukan.');
-    if (reconciliation.status !== 'Draft') {
-      throw new BusinessError('Hanya rekonsiliasi berstatus Draft yang dapat dihapus.');
-    }
-
-    await prisma.bankReconciliation.delete({ where: { id } });
+    await prisma.$transaction((tx) => deleteDraftInTx(tx, id));
     return res.json({ message: 'Rekonsiliasi dihapus.' });
   } catch (error) {
     return handleRouteError(res, error, 'DELETE /reconciliation/:id', 'Gagal menghapus rekonsiliasi.');
