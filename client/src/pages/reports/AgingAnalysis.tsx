@@ -56,7 +56,8 @@ const AgingAnalysis: React.FC<AgingProps> = ({ type }) => {
     },
   });
 
-  const rows: AgingApiRow[] = Array.isArray(agingData) ? agingData : [];
+  // The per-name array is `legacy` in the per-party body (PR-9.A3); this page moves to the new body in PR-9.A4.
+  const rows: AgingApiRow[] = Array.isArray(agingData) ? agingData : Array.isArray(agingData?.legacy) ? agingData.legacy : [];
 
   const totals = rows.reduce(
     (acc, curr) => ({

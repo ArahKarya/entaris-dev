@@ -381,7 +381,8 @@
       "docRefCustomer": "Receivables Aging",
       "docRefSupplier": "Payables Aging",
       "partner": "Partner Name",
-      "current": "Not Due"
+      "current": "Not Due",
+      "unaged": "Adjustments & GL Difference"
     }
   },
   "daily": {
