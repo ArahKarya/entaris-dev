@@ -317,11 +317,12 @@ d('sales return net values (E4-R5/E4-R6)', () => {
       const { payment: deposit } = await submitPaymentInTx(tx, {
         date: DAY, partyId: w.customer.id, paymentType: 'CustomerDeposit', accountId: w.cashId, amount: 10 * JT,
       }, w.poster.userId);
-      // The apply route dates its journal today.
-      await ensureOpenToday(tx);
+      // The apply is dated (PR-8.D1b) and may not be after today: apply on DAY with the clock there.
+      vi.useFakeTimers({ toFake: ['Date'] });
+      vi.setSystemTime(new Date(`${DAY}T12:00:00+07:00`));
       const applied = await callRoute(customerDepositsRouter, 'post', '/apply', {
-        body: { depositPaymentId: deposit.id, salesInvoiceId: invoice.id, amount: 10 * JT }, ...w.poster,
-      });
+        body: { depositPaymentId: deposit.id, salesInvoiceId: invoice.id, amount: 10 * JT, date: DAY }, ...w.poster,
+      }).finally(() => vi.useRealTimers());
       expect(applied.status, JSON.stringify(applied.body)).toBeLessThan(300);
       expect(await invoiceState(tx, invoice.id)).toEqual({ status: 'Paid', outstanding: '0.00' });
 

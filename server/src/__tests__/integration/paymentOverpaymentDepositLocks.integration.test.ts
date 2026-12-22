@@ -16,7 +16,7 @@
  * deposit application vs a Receive in deposit mode, is among them; plan §6.3 puts it in
  * customerLockOrder, which PR-8.D1b creates).
  */
-import { describe, it, expect, beforeAll, afterAll, vi } from 'vitest';
+import { describe, it, expect, beforeAll, afterAll, beforeEach, afterEach, vi } from 'vitest';
 import { randomBytes } from 'node:crypto';
 import { PrismaClient, type SystemAccountMapping } from '@prisma/client';
 import { PrismaPg } from '@prisma/adapter-pg';
@@ -253,6 +253,14 @@ async function raceAfterGate<T>(gateAccountId: string, payment: () => Promise<un
 }
 
 d.each(['low', 'high'] as const)('deposit-mode Receive / Pay lock order, deposit account id %s (committed race, PR-8.P4)', (edge) => {
+  // Dated applies and refunds may not be after today (PR-8.D1b, owner decision #21): Date sits at the
+  // end of the fixture year; timers stay real for the lock gates.
+  beforeEach(() => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(new Date(`${day('12-28')}T10:00:00+07:00`));
+  });
+  afterEach(() => vi.useRealTimers());
+
   it('a Receive in deposit mode and a cash-only refund of another Customer deposit both pass, no 40P01', async () => {
     const f = await committedSetup(edge);
     try {
@@ -272,7 +280,7 @@ d.each(['low', 'high'] as const)('deposit-mode Receive / Pay lock order, deposit
     try {
       const deposit = await f.payment({ date: day('03-03'), partyId: f.customer.id, paymentType: 'CustomerDeposit', amount: 5 * JT });
       const applied = await callRoute(customerDepositsRouter, 'post', '/apply', {
-        body: { depositPaymentId: deposit.payment.id, salesInvoiceId: f.second.id, amount: 3 * JT }, ...f.admin,
+        body: { depositPaymentId: deposit.payment.id, salesInvoiceId: f.second.id, amount: 3 * JT, date: day('03-06') }, ...f.admin,
       });
       expect(applied.status, JSON.stringify(applied.body)).toBe(201);
       const cancel = await raceAfterGate(f.ar.id, () => receiveInDepositMode(f), () => callRoute(customerDepositsRouter, 'post', '/apply/:id/cancel', {
@@ -292,7 +300,7 @@ d.each(['low', 'high'] as const)('deposit-mode Receive / Pay lock order, deposit
     try {
       const deposit = await f.payment({ date: day('03-03'), partyId: f.customer.id, paymentType: 'CustomerDeposit', amount: 5 * JT });
       const applied = await raceAfterGate(f.ar.id, () => receiveInDepositMode(f), () => callRoute(customerDepositsRouter, 'post', '/apply', {
-        body: { depositPaymentId: deposit.payment.id, salesInvoiceId: f.second.id, amount: 3 * JT }, ...f.admin,
+        body: { depositPaymentId: deposit.payment.id, salesInvoiceId: f.second.id, amount: 3 * JT, date: day('03-06') }, ...f.admin,
       }));
       expect(applied.status, JSON.stringify(applied.body)).toBe(201);
       const second = await prisma.salesInvoice.findUniqueOrThrow({ where: { id: f.second.id } });

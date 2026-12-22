@@ -88,6 +88,17 @@ const Y = 2308;
 const JT = 1_000_000;
 const day = (md: string) => `${Y}-${md}`;
 
+/** Runs fn with Date at the end of the fixture year: dated applies and refunds may not be after today. */
+async function atFixtureClock<T>(fn: () => Promise<T>): Promise<T> {
+  vi.useFakeTimers({ toFake: ['Date'] });
+  vi.setSystemTime(new Date(`${day('12-28')}T10:00:00+07:00`));
+  try {
+    return await fn();
+  } finally {
+    vi.useRealTimers();
+  }
+}
+
 type Side = 'Receive' | 'Pay';
 
 const record = (w: PaymentFlowWorld, paymentType: Side, date: string, amount: number, extra: Record<string, unknown> = {}) =>
@@ -219,9 +230,10 @@ d('overpayment made a deposit (PR-8.P4)', () => {
       const creditId = res.body.depositCredit.id as string;
       const later = await salesInvoice(tx, w, { day: day('03-10'), amount: 5 * JT });
 
-      const applied = await callRoute(customerDepositsRouter, 'post', '/apply', {
-        body: { depositPaymentId: creditId, salesInvoiceId: later.id, amount: 2 * JT }, userId: w.userId,
-      });
+      // The apply is dated (PR-8.D1b) and may not be after today: the clock sits at the end of the fixture year.
+      const applied = await atFixtureClock(() => callRoute(customerDepositsRouter, 'post', '/apply', {
+        body: { depositPaymentId: creditId, salesInvoiceId: later.id, amount: 2 * JT, date: day('03-10') }, userId: w.userId,
+      }));
       expect(applied.status, JSON.stringify(applied.body)).toBe(201);
       await assertArApClean(tx, [w.customerA.id]);
 
@@ -250,10 +262,11 @@ d('overpayment made a deposit (PR-8.P4)', () => {
       await purchaseInvoice(tx, w, { day: day('03-01'), amount: 10 * JT });
       const res = await record(w, 'Pay', day('03-05'), 12 * JT, { overpayment: 'deposit' });
       expect(res.status, JSON.stringify(res.body)).toBe(201);
-      const refunded = await callRoute(vendorDepositsRouter, 'post', '/:id/refund', {
+      // A refund may not be dated after today (owner decision #21): the clock sits at the end of the fixture year.
+      const refunded = await atFixtureClock(() => callRoute(vendorDepositsRouter, 'post', '/:id/refund', {
         params: { id: res.body.depositCredit.id },
         body: { date: day('03-06'), cashAmount: 1 * JT, cashAccountId: w.accounts.cash.id }, userId: w.userId,
-      });
+      }));
       expect(refunded.status, JSON.stringify(refunded.body)).toBeLessThan(300);
 
       const refused = await cancelPayment(actor, res.body.id);

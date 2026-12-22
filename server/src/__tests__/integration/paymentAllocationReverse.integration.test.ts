@@ -451,6 +451,10 @@ d('payment cancel lock order (committed race, PR-8.P3b)', () => {
   it('a deposit offset queued on an invoice and the cancel of a Receive that settles it both pass, no 40P01', async () => {
     // 4 jt on the 1 Oct invoice: 1 jt left, so the offset's FIFO covers it as well as the 2 Oct one.
     const f = await committedSetup(4 * JT);
+    // The offset is dated (PR-8.D2) and may not be after today: Date sits at the end of the fixture
+    // year; timers stay real for the lock gate.
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(new Date(`${day('12-28')}T10:00:00+07:00`));
     try {
       const admin = { userId: f.user.id, role: 'Admin' };
       const deposit = await prisma.$transaction((tx) => submitPaymentInTx(tx as Tx, {
@@ -484,6 +488,7 @@ d('payment cancel lock order (committed race, PR-8.P3b)', () => {
       expect([await out(f.first.id), await out(f.second.id)]).toEqual([4 * JT, 4 * JT]);
       await assertArApClean(f.db, [f.customer.id]);
     } finally {
+      vi.useRealTimers();
       await f.cleanup();
     }
   });
