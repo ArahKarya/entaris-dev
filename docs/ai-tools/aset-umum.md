@@ -27,7 +27,7 @@ Kategori inventaris (SPAREPART | CONSUMABLE) → dipakai item inventaris GA
 
 Menghapus master gagal selama masih dirujuk (aset, dokumen, item, stok) karena batasan relasi; gunakan update `isActive=false` bila hanya ingin menyembunyikan.
 
-**2. Register aset** (`ga_asset_*`). Buat aset dengan kategori + cabang (cost center, PIC, nilai perolehan opsional). Kode kosong = otomatis: awalan dari kategori+cabang lalu urutan 4 digit (diberi advisory lock agar tidak bentrok); `ga_asset_next_code` hanya memberi saran. Setiap aset otomatis memperoleh satu QR (`GA-<uuid>`) yang dipakai halaman publik QR (di luar katalog). Status aset: `ACTIVE`, `IN_REPAIR`, `RETIRED`, `LOST`. Kondisi fisik: `GOOD`, `FAIR`, `POOR`, `BROKEN` (bisa diubah cepat lewat `ga_asset_set_condition`). Ubah/hapus massal dibatasi 200 aset per panggilan; bulk update hanya boleh mengubah `status`, `condition`, `branchId`, `costCenterId`, `picUserId`, `location`.
+**2. Register aset** (`ga_asset_*`). Buat aset dengan kategori + cabang (cost center, PIC, nilai perolehan opsional). Kode kosong = otomatis: awalan dari kategori+cabang lalu urutan 4 digit (diberi advisory lock agar tidak bentrok); `ga_asset_next_code` hanya memberi saran. Setiap aset otomatis memperoleh satu QR (`GA-<uuid>`) yang dipakai halaman publik QR (di luar katalog). Status aset: `ACTIVE`, `IN_REPAIR`, `RETIRED`, `LOST`. Kondisi fisik: `GOOD`, `FAIR`, `POOR`, `BROKEN` (bisa diubah cepat lewat `ga_asset_set_condition`). Ubah/hapus massal dibatasi 200 aset per panggilan; bulk update hanya boleh mengubah `status`, `condition`, `branchId`, `costCenterId`, `picUserId`, `location`. Status `RETIRED` atau `LOST` ditolak (`GA_ASSET_HAS_ACTIVE_FIXED_ASSET`, satuan maupun massal) selama aset tetap yang tertaut masih `Active`: lepas aset tetapnya dulu lewat `fa_dispose` (toolset **akuntansi**), supaya harga dan penyusutannya keluar dari buku besar.
 
 **3. Dokumen legal & sertifikat** (`gd_*`). Dokumen punya tipe, opsional terkait aset, tanggal berlaku/kedaluwarsa, dan status `ACTIVE | EXPIRED | REVOKED | ARCHIVED`. Berkas PDF diunggah sebagai versi bernomor (v1, v2, ...) lewat multipart: operasi unggah/unduh berkas TIDAK ada di katalog (lihat DENYLIST); tool hanya membaca metadata versi. Status kedaluwarsa dihitung terhadap hari kalender zona waktu bisnis: `expired` (status EXPIRED atau ACTIVE yang tanggalnya sudah lewat), `expiring` (ACTIVE, kedaluwarsa hari ini sampai 30 hari ke depan), `valid`; REVOKED/ARCHIVED tidak dilacak. Pemantauan proaktif = `gd_summary` + `gd_list` dengan `expiry=expiring` (mode berhalaman) atau `expiringSoon=true` (mode lama).
 
@@ -70,7 +70,7 @@ APPROVED/FULFILLED --(dibayar lewat Tagihan EAM, di luar toolset ini)--> PAID
 
 ### Jebakan umum
 
-- **Update parsial yang menimpa**: `ga_asset_update` dan `gd_update` meng-NULL-kan field opsional yang tidak dikirim (cost center, PIC, nomor seri, tanggal & nilai perolehan, lokasi, catatan; pada dokumen: aset, penerbit, nomor, tanggal berlaku/kedaluwarsa). Selalu baca detail lebih dulu dan kirim ulang nilai yang dipertahankan. Update master (`gam_*_update`) aman karena benar-benar parsial, tetapi `customFieldsSchema` yang tidak dikirim tidak diubah.
+- **Update parsial yang menimpa**: `gd_update` meng-NULL-kan field opsional yang tidak dikirim (aset, penerbit, nomor, tanggal berlaku/kedaluwarsa). Selalu baca detail lebih dulu dan kirim ulang nilai yang dipertahankan. `ga_asset_update` dan update master (`gam_*_update`) aman karena benar-benar parsial, tetapi `customFieldsSchema` yang tidak dikirim tidak diubah.
 - **Dua mode daftar**: `gd_list`, `gi_items`, `gi_movements`, `gmr_list` mengembalikan array biasa bila tidak ada `page`/`paginated=1`, dan `{data,total,page,limit}` bila ada. Filter lanjutan (`search`, `expiry`, `stockStatus`, `locationId`, tanggal, `sort`) hanya berlaku di mode berhalaman; mode lama punya filter lebih sedikit (mis. `q`, `expiringSoon`).
 - **`ADJUSTMENT` pada `gi_movement_create` hanya menambah** (qty harus > 0). Untuk menurunkan stok pakai `OUT` atau `gi_stock_set`.
 - **Stok tidak boleh minus** pada IN/OUT/TRANSFER ("Stok tidak mencukupi."), tetapi `gi_stock_set` boleh menghasilkan selisih negatif.
@@ -422,7 +422,7 @@ Modul `ga_equipment`: alat ukur/timbangan (kapasitas, satuan KG/GRAM/TON/LBS, ak
 
 ### ga_asset_bulk_update
 
-**Ringkasan:** Mengubah massal maksimal 200 aset sekaligus pada field yang diizinkan saja: status, condition, branchId, costCenterId, picUserId, location. Nilai null/kosong akan mengosongkan field.
+**Ringkasan:** Mengubah massal maksimal 200 aset sekaligus pada field yang diizinkan saja: status, condition, branchId, costCenterId, picUserId, location. Nilai null mengosongkan costCenterId, picUserId, dan location. Status RETIRED atau LOST ditolak untuk seluruh batch selama salah satu asetnya masih tertaut ke aset tetap Active: lepas aset tetapnya dulu (fa_dispose).
 
 - **Risk / tier:** `write` / Draft/Approve
 - **Draft-capable:** tidak (efek langsung)
@@ -435,7 +435,7 @@ Modul `ga_equipment`: alat ukur/timbangan (kapasitas, satuan KG/GRAM/TON/LBS, ak
 | Nama | Lokasi | Tipe | Wajib | Keterangan |
 |---|---|---|---|---|
 | `ids` | body | `array<string>` | ya | Daftar ID aset (1-200). |
-| `data` | body | `object` | ya | Field yang diubah; hanya status, condition, branchId, costCenterId, picUserId, location. |
+| `data` | body | `object` | ya | Field yang diubah; hanya status (ACTIVE, IN_REPAIR, RETIRED, LOST), condition (GOOD, FAIR, POOR, BROKEN), branchId, costCenterId, picUserId, location. |
 
 **Contoh pemanggilan**
 
@@ -469,9 +469,10 @@ Modul `ga_equipment`: alat ukur/timbangan (kapasitas, satuan KG/GRAM/TON/LBS, ak
 
 **Error umum**
 
-- 400: ids kosong / >200 / field tidak diizinkan.
+- 400: ids kosong / >200 / field tidak diizinkan / status atau kondisi tidak valid.
+- 400 GA_ASSET_HAS_ACTIVE_FIXED_ASSET: status diubah ke RETIRED/LOST padahal aset tetap tertautnya masih Active (kode aset dan nomor FA disebut); lepas dulu lewat fa_dispose; tidak ada aset yang diubah
 
-**Tool terkait:** [`ga_asset_list`](#ga_asset_list)
+**Tool terkait:** [`ga_asset_list`](#ga_asset_list), [`fa_dispose`](akuntansi.md#fa_dispose)
 
 ### ga_asset_create
 
@@ -796,7 +797,7 @@ Modul `ga_equipment`: alat ukur/timbangan (kapasitas, satuan KG/GRAM/TON/LBS, ak
 
 ### ga_asset_update
 
-**Ringkasan:** Mengubah data aset. PERHATIAN: field opsional yang tidak dikirim (cost center, PIC, nomor seri, tanggal & nilai perolehan, lokasi, catatan) akan di-NULL-kan oleh server; kirim ulang nilai yang ingin dipertahankan.
+**Ringkasan:** Mengubah data aset. Hanya field yang dikirim yang berubah; string kosong atau null mengosongkan field opsional (cost center, PIC, nomor seri, tanggal & nilai perolehan, lokasi, catatan). Status RETIRED atau LOST ditolak selama aset tetap yang tertaut masih Active: lepas aset tetapnya dulu (fa_dispose).
 
 - **Risk / tier:** `write` / Draft/Approve
 - **Draft-capable:** tidak (efek langsung)
@@ -809,7 +810,7 @@ Modul `ga_equipment`: alat ukur/timbangan (kapasitas, satuan KG/GRAM/TON/LBS, ak
 | Nama | Lokasi | Tipe | Wajib | Keterangan |
 |---|---|---|---|---|
 | `id` | path | `string` | ya | ID aset yang diubah. |
-| `code` | body | `string` | tidak | Kode aset; kosongkan agar dibuat otomatis (awalan dari kategori+cabang, urut 4 digit). |
+| `code` | body | `string` | tidak | Kode aset; kosong = tidak diubah. |
 | `name` | body | `string` | tidak | Nama aset. |
 | `categoryId` | body | `string` | tidak | ID kategori aset (gam_asset_categories). |
 | `branchId` | body | `string` | tidak | ID cabang pemilik aset (gam_branches). |
@@ -818,7 +819,7 @@ Modul `ga_equipment`: alat ukur/timbangan (kapasitas, satuan KG/GRAM/TON/LBS, ak
 | `serialNumber` | body | `string` | tidak | Nomor seri/rangka. |
 | `acquisitionDate` | body | `date` | tidak | Tanggal perolehan (YYYY-MM-DD). |
 | `acquisitionCost` | body | `number` | tidak | Nilai perolehan (Rp). Informasi EAM saja; penyusutan ada di modul Aset Tetap. |
-| `status` | body | enum: `ACTIVE`, `IN_REPAIR`, `RETIRED`, `LOST` | tidak | Status aset: ACTIVE (aktif), IN_REPAIR (sedang diperbaiki), RETIRED (dipensiunkan), LOST (hilang). |
+| `status` | body | enum: `ACTIVE`, `IN_REPAIR`, `RETIRED`, `LOST` | tidak | Status aset: ACTIVE (aktif), IN_REPAIR (sedang diperbaiki), RETIRED (dipensiunkan), LOST (hilang). RETIRED/LOST hanya bila aset tetap tertautnya sudah dilepas. |
 | `condition` | body | enum: `GOOD`, `FAIR`, `POOR`, `BROKEN` | tidak | Kondisi fisik: GOOD (baik), FAIR (cukup), POOR (kurang), BROKEN (rusak). |
 | `location` | body | `string` | tidak | Keterangan lokasi bebas (teks). |
 | `notes` | body | `string` | tidak | Catatan. |
@@ -855,9 +856,10 @@ Modul `ga_equipment`: alat ukur/timbangan (kapasitas, satuan KG/GRAM/TON/LBS, ak
 
 **Error umum**
 
-- 404/500: aset tidak ditemukan.
+- 400 GA_ASSET_HAS_ACTIVE_FIXED_ASSET: status diubah ke RETIRED/LOST padahal aset tetap tertautnya masih Active (kode aset dan nomor FA disebut); lepas dulu lewat fa_dispose
+- 400: status atau kondisi tidak valid; aset tidak ditemukan.
 
-**Tool terkait:** [`ga_asset_get`](#ga_asset_get)
+**Tool terkait:** [`ga_asset_get`](#ga_asset_get), [`fa_dispose`](akuntansi.md#fa_dispose)
 
 ### ga_bld_add_rental
 
