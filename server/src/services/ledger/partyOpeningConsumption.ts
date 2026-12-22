@@ -8,7 +8,7 @@
 // Every amount taken is a PaymentAllocation of the payment, invoiceId = the party id, one per bucket:
 //   OpeningReceivable / OpeningPayable  the side's column (opening_receivable / opening_payable)
 //   OpeningUnassigned                   the undirected rest (opening_outstanding alone)
-// Cancelling the payment (routes/payments.ts) and a refund against it (services/paymentSubmit.ts) put
+// Cancelling the payment (services/paymentCancel.ts) and a refund against it (services/paymentSubmit.ts) put
 // the amount back into the same bucket through adjustPartyOpening, the one writer (partySides.ts).
 // A cancel marks the payment's rows is_cancelled; a refund adds a negative row of its own in the same
 // bucket (plan step 8 §2.6), so the active rows of a bucket add up to what is still taken.
