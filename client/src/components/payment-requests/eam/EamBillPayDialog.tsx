@@ -84,13 +84,13 @@ export function EamBillPayDialog({ bill, onClose, onSuccess }: EamBillPayDialogP
   });
   const accounts = accountsQuery.data;
   // A service log paid by journal posts under the vehicle journal rule (E7-R6): debit an EXPENSE
-  // account, credit an account mapped to CASH. Other bill kinds keep the wider lists.
+  // account, credit an account mapped to CASH. Other bill kinds keep the wider expense list.
   const vehicleJournal = bill?.kind === 'SERVICE_LOG' && method === 'JOURNAL';
   const systemQuery = useQuery({
     queryKey: ['system-accounts'],
     queryFn: async () =>
       (await api.get<{ mappings: Record<string, Array<{ accountId: string; accountNumber: string; accountName: string }>> }>('/system-accounts')).data,
-    enabled: open && (method === 'PURCHASE_INVOICE' || vehicleJournal),
+    enabled: open,
     retry: false,
   });
 
@@ -115,14 +115,12 @@ export function EamBillPayDialog({ bill, onClose, onSuccess }: EamBillPayDialogP
     () => (accounts ?? []).filter((a) => a.accountType === 'EXPENSE' || (!vehicleJournal && a.accountNumber.startsWith('1.3'))),
     [accounts, vehicleJournal],
   );
+  // The credit side of a journal payment: accounts mapped to Kas & Bank by id (E2-R19), every bill kind.
   const cashMapped = systemQuery.data?.mappings.CASH;
   const cashAccounts = useMemo(() => {
-    if (vehicleJournal) {
-      const mapped = new Set((cashMapped ?? []).map((m) => m.accountId));
-      return (accounts ?? []).filter((a) => mapped.has(a.id));
-    }
-    return (accounts ?? []).filter((a) => a.accountType === 'ASSET' && a.accountNumber.startsWith('1.1'));
-  }, [accounts, cashMapped, vehicleJournal]);
+    const mapped = new Set((cashMapped ?? []).map((m) => m.accountId));
+    return (accounts ?? []).filter((a) => mapped.has(a.id));
+  }, [accounts, cashMapped]);
 
   // The vehicle journal posts the log's own biaya and tanggal (the server refuses others): show those.
   useEffect(() => {

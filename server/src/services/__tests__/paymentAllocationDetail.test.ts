@@ -116,30 +116,32 @@ describe('netOfRefundRows', () => {
 });
 
 describe('withCashAccountFlags', () => {
-  const isCash = (n: string) => n.startsWith('1.1.1') || n === '9.9';
-  it('flags the payment account and each split account by the given rule without touching the input', () => {
+  // Matched by account id only: 'kas-10' (1.1.10) shares the number prefix of 'kas' (1.1.1) and is not cash.
+  const cashIds = ['kas', 'kas-lain'];
+  it('flags the payment account and each split account by CASH account id without touching the input', () => {
     const rows = [{
       id: 'a1', allocatedAmount: 60,
       payment: {
         id: 'p1',
-        account: { accountNumber: '1.1.1', name: 'Kas' },
+        account: { id: 'kas', accountNumber: '1.1.1', name: 'Kas' },
         splits: [
-          { amount: 99, account: { accountNumber: '1.1.1', name: 'Kas' } },
-          { amount: 1, account: { accountNumber: '6.10', name: 'Komisi' } },
-          { amount: 2, account: { accountNumber: '9.9', name: 'Kas lain' } },
+          { amount: 99, account: { id: 'kas', accountNumber: '1.1.1', name: 'Kas' } },
+          { amount: 1, account: { id: 'komisi', accountNumber: '6.10', name: 'Komisi' } },
+          { amount: 2, account: { id: 'kas-lain', accountNumber: '9.9', name: 'Kas lain' } },
+          { amount: 3, account: { id: 'kas-10', accountNumber: '1.1.10', name: 'Bank BNI' } },
         ],
       },
     }];
-    const out = withCashAccountFlags(rows, isCash);
-    expect(out[0].payment.account).toEqual({ accountNumber: '1.1.1', name: 'Kas', isCash: true });
-    expect(out[0].payment.splits.map((s) => [s.amount, (s.account as { isCash?: boolean }).isCash])).toEqual([[99, true], [1, false], [2, true]]);
+    const out = withCashAccountFlags(rows, cashIds);
+    expect(out[0].payment.account).toEqual({ id: 'kas', accountNumber: '1.1.1', name: 'Kas', isCash: true });
+    expect(out[0].payment.splits.map((s) => [s.amount, (s.account as { isCash?: boolean }).isCash])).toEqual([[99, true], [1, false], [2, true], [3, false]]);
     expect(out[0]).toMatchObject({ id: 'a1', allocatedAmount: 60 });
     expect(rows[0].payment.account).not.toHaveProperty('isCash');
     expect(rows[0].payment.splits[1].account).not.toHaveProperty('isCash');
   });
 
   it('keeps a missing payment account as it is', () => {
-    const out = withCashAccountFlags([{ payment: { account: null, splits: [] } }], isCash);
+    const out = withCashAccountFlags([{ payment: { account: null, splits: [] } }], cashIds);
     expect(out[0].payment).toEqual({ account: null, splits: [] });
   });
 });

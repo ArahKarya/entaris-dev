@@ -30,7 +30,6 @@ export const SALES_MESSAGES: MessageDictionary = {
   "Format tanggal tidak valid.": "Invalid date format.",
   "Piutang customer tidak cukup untuk offset. Sisa offset yang tidak teralokasi: Rp {0}.": "Customer receivables are not enough for the offset. Unallocated offset: Rp {0}.",
   "Akun kas/bank tidak ditemukan.": "Cash/bank account not found.",
-  "Akun yang dipilih bukan kas/bank.": "The selected account is not a cash/bank account.",
   "Uang muka diselesaikan.": "Deposit settled.",
   "Gagal memproses refund/offset uang muka.": "Failed to process the deposit refund/offset.",
   "Gagal mengambil daftar surat jalan.": "Failed to load delivery orders.",

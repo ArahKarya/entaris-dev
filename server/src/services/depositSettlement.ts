@@ -39,7 +39,7 @@ import { postJournal } from './ledger/postJournal';
 import type { JournalLineInput } from '../utils/journalLineRules';
 import { DOCUMENT_RULE } from './ledger/accountGuard';
 import { sourceKeys } from './ledger/journalSource';
-import { mappedAccount, systemAccounts } from './systemAccounts';
+import { cashAccountNotMappedError, mappedAccount, systemAccounts } from './systemAccounts';
 import { setPurchaseInvoiceOutstandingInTx } from './purchaseInvoiceStatus';
 import { lockArThenSalesInvoiceInTx, OUTSTANDING_TOLERANCE, setSalesInvoiceOutstandingInTx } from './salesInvoiceStatus';
 import { voidDepositApplicationJournalInTx } from './depositApplicationCancel';
@@ -720,7 +720,7 @@ export async function refundDepositInTx(tx: Tx, input: RefundDepositInput): Prom
   }
   const cashAccount = await tx.account.findUnique({ where: { id: input.cashAccountId } });
   if (!cashAccount) throw new BusinessError('Akun kas/bank tidak ditemukan.');
-  if (!(await systemAccounts.isCashAccount(cashAccount.accountNumber))) throw new BusinessError('Akun yang dipilih bukan kas/bank.');
+  if (!(await systemAccounts.isCashAccountId(cashAccount.id, tx))) throw cashAccountNotMappedError(cashAccount);
 
   const date = new Date(`${input.date}T00:00:00.000Z`);
   const fiscalYear = await getOpenFiscalYear(tx, date);

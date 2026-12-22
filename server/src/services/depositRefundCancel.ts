@@ -141,6 +141,7 @@ async function legacyWriterShapeIds(db: Tx, cfg: SideConfig, deposit: DepositRef
   const legacy = journals.filter((j) => j.sourceKey === null);
   if (legacy.length === 0) return new Set();
   const depositAccountIds = new Set(await systemAccounts.getAccountIds(cfg.depositRole));
+  const cashIds = new Set(await systemAccounts.getCashAccountIds(db));
   const description = `${cfg.narrationPrefix}: ${deposit.paymentNumber}`;
   const manual = await db.auditLog.findMany({
     where: { entityType: 'journals', action: 'CREATE', entityId: { in: legacy.map((j) => j.id) } },
@@ -159,7 +160,7 @@ async function legacyWriterShapeIds(db: Tx, cfg: SideConfig, deposit: DepositRef
     const cashSide = cfg.depositLine === 'debit' ? cashLine.credit : cashLine.debit;
     const cashOther = cfg.depositLine === 'debit' ? cashLine.debit : cashLine.credit;
     if (!amount || !amount.eq(cashSide.toString()) || !new Decimal(cashOther.toString()).isZero()) continue;
-    if (!(await systemAccounts.isCashAccount(cashLine.account.accountNumber))) continue;
+    if (!cashIds.has(cashLine.accountId)) continue;
     ids.add(j.id);
   }
   return ids;

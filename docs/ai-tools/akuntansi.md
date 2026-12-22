@@ -35,7 +35,7 @@ Entaris memakai pembukuan double-entry otomatis: setiap transaksi (faktur, pemba
 | `fy_reopen` | (tanpa jurnal baru) | (tanpa jurnal baru) | Jurnal penutup `CLOSE-<nama>` yang aktif dibatalkan, bukan dibalik dan bukan dihapus (status Cancelled beserta alasannya); efeknya pada 3.2 dan 3.4 hilang; saldo tersimpan akun pendapatan/beban tidak berubah. Penutupan berikutnya bernomor `CLOSE-<nama>-R2`, `-R3`, ... |
 | `fa_depreciate` / bulk | Beban Penyusutan (akun aset) | Akumulasi Penyusutan | Jurnal `DEP-…`; nilai buku aset berkurang |
 
-Akun sistem utama (jangan dihapus/diubah; didefinisikan di `constants/accountNumbers.ts`): 1.1.x Kas/Bank, 1.2.1 Piutang Usaha, 1.3 Uang Muka Pembelian, 1.4.0 Persediaan, 1.5.6 Uang Muka Karyawan, 2.1.1 Hutang Usaha, 2.1.5 Hutang Belum Tagih, 3.1 Ekuitas Saldo Awal, 3.2 Laba Ditahan, 3.4 Laba Tahun Berjalan, 4.1 Penjualan, 4.2 Pendapatan Jasa, 5 HPP, 5.11 Selisih Harga Pembelian.
+Akun sistem utama (jangan dihapus/diubah; didefinisikan di `constants/accountNumbers.ts`): 1.1.x Kas/Bank (akun kas/bank = yang dipetakan peran CASH di Akun Sistem, per id, bukan awalan nomor), 1.2.1 Piutang Usaha, 1.3 Uang Muka Pembelian, 1.4.0 Persediaan, 1.5.6 Uang Muka Karyawan, 2.1.1 Hutang Usaha, 2.1.5 Hutang Belum Tagih, 3.1 Ekuitas Saldo Awal, 3.2 Laba Ditahan, 3.4 Laba Tahun Berjalan, 4.1 Penjualan, 4.2 Pendapatan Jasa, 5 HPP, 5.11 Selisih Harga Pembelian.
 
 Yang TIDAK menghasilkan jurnal (sering disangka sebaliknya): `fa_create`, `fa_import`, dan `fa_dispose`. Pembelian aset harus dijurnal terpisah dan laba/rugi pelepasan dijurnal manual.
 
@@ -46,6 +46,7 @@ Toolset ini tidak memakai antrian `ApprovalRequest`. Pengamanannya berlapis:
 - Capability `doc.cancel` (default Admin dan Akuntan) untuk `coa_delete`, `fy_close_checklist`, `fy_close`, `fy_reopen`, `tax_delete_config`.
 - Capability `period.lock` (default hanya Admin) untuk `period_lock_set`.
 - `sysacct_update` memeriksa role Admin secara eksplisit.
+- `sysacct_update` mengganti seluruh pemetaan setiap peran yang dikirim (peran Kas & Bank juga): ambil daftar CASH terbaru dari `sysacct_get` tepat sebelumnya dan kirim lengkap. Untuk akun bank baru, pakai `coa_create` dengan `mapAsCash: true` (Admin): pemetaan ditambahkan tanpa melepas akun kas lain.
 Pada AIRA, semua tool tulis di toolset ini tier critical: wajib persetujuan manusia (antrian approval) bila dipanggil agen.
 
 ### Jebakan umum
@@ -146,6 +147,7 @@ Pada AIRA, semua tool tulis di toolset ini tier critical: wajib persetujuan manu
 | `parentId` | body | `string` | tidak | ID akun induk (harus akun grup bertipe sama) atau null untuk akun akar. |
 | `isGroup` | body | `boolean` | tidak | true = akun grup (tidak boleh dijurnal langsung). |
 | `currency` | body | enum: `IDR` | tidak | Hanya 'IDR': pembukuan hanya rupiah, nilai lain ditolak 400. Boleh dikosongkan (akun selalu IDR). |
+| `mapAsCash` | body | `boolean` | tidak | Hanya Admin. true = akun baru sekaligus dipetakan ke peran Kas & Bank (CASH) di Akun Sistem, ditambahkan di samping akun kas yang sudah dipetakan (tidak ada yang dilepas), dalam transaksi yang sama. Kas/bank = akun yang dipetakan CASH per id, bukan nomor 1.1.x. |
 
 **Contoh pemanggilan**
 
@@ -173,7 +175,7 @@ Pada AIRA, semua tool tulis di toolset ini tier critical: wajib persetujuan manu
 
 **Isi hasil:** Akun yang dibuat (id, accountNumber, name, tipe, parentId).
 
-**Efek pembukuan/stok:** Tidak ada efek GL/stok; hanya menambah master akun (saldo awal 0).
+**Efek pembukuan/stok:** Tidak ada efek GL/stok; hanya menambah master akun (saldo awal 0). Dengan mapAsCash akun ikut menjadi Kas & Bank: Pembayaran, Pengajuan Pembayaran, Buku Kas, rekonsiliasi, uang jaminan, refund uang muka, Buku Kas & Bank, laporan harian, arus kas, dan KPI kas memperlakukannya sebagai kas.
 
 **Teks konfirmasi:** Buat akun {accountNumber} - {name} ({accountType})?
 
@@ -190,8 +192,10 @@ Pada AIRA, semua tool tulis di toolset ini tier critical: wajib persetujuan manu
 - 400 ACCOUNT_PARENT_NOT_GROUP: induk bukan akun grup.
 - 400 ACCOUNT_PARENT_MISMATCH: tipe induk berbeda atau nomor tidak diawali nomor induk.
 - 400: Pembukuan hanya rupiah: mata uang akun harus IDR.
+- 403 (mapAsCash): hanya Admin yang dapat mengubah konfigurasi akun sistem; akun tidak dibuat.
+- 400 ACCOUNT_GROUP / ACCOUNT_ROOT_TYPE (mapAsCash): akun grup atau bukan ASSET tidak bisa menjadi Kas & Bank; akun tidak dibuat.
 
-**Tool terkait:** [`coa_update`](#coa_update), [`coa_flat`](#coa_flat)
+**Tool terkait:** [`coa_update`](#coa_update), [`coa_flat`](#coa_flat), [`sysacct_get`](#sysacct_get)
 
 ### coa_delete
 

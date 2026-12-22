@@ -17,6 +17,7 @@ import { uploadAttachments, validateAttachmentFiles } from '../lib/attachments';
 import type { PickerOption as SelectOption } from './purchase-cash/OptionPicker';
 import { todayLocal } from '@/lib/date';
 import { useIdempotencyKey } from '@/hooks/useIdempotencyKey';
+import { NO_CASH_ACCOUNTS, useCashAccounts } from '@/hooks/useCashAccounts';
 import { subKey } from '@/lib/idempotency';
 
 interface Props {
@@ -112,15 +113,14 @@ const BulkExpenseModal = ({ isOpen, onClose }: Props) => {
   });
 
 
-  const cashAccounts = useMemo(
-    () => (allAccounts ?? []).filter((a: any) => a.accountType === 'ASSET' && a.accountNumber.startsWith('1.1')),
-    [allAccounts],
-  );
+  // Cash/Bank accounts (credit side, where the money comes from): mapped to Kas & Bank by id (E2-R19).
+  const { data: cashAccounts = NO_CASH_ACCOUNTS } = useCashAccounts(isOpen);
+  const cashIds = useMemo(() => new Set(cashAccounts.map((a) => a.id)), [cashAccounts]);
 
   const debitOptions = useMemo((): SelectOption[] => {
     if (!allAccounts) return [];
     const debitCandidates = allAccounts.filter(
-      (a: any) => !(a.accountType === 'ASSET' && a.accountNumber.startsWith('1.1')),
+      (a: any) => !cashIds.has(a.id),
     );
     const groups: Record<string, any[]> = {};
     for (const acc of debitCandidates) {
@@ -137,7 +137,7 @@ const BulkExpenseModal = ({ isOpen, onClose }: Props) => {
           group: t(`bulkExpenseModal.accountType.${type}`),
         }))
       );
-  }, [allAccounts, t]);
+  }, [allAccounts, cashIds, t]);
 
   const cashOptions = useMemo((): SelectOption[] =>
     cashAccounts.map((a: any) => ({ value: a.id, label: `${a.accountNumber} · ${a.name}` })),

@@ -3,7 +3,7 @@ import { prisma } from '../lib/prisma';
 import { withJournalLabels } from '../services/ledgerEntryLabels';
 import { AuthRequest } from '../middleware/auth';
 import { validateBody } from '../utils/validate';
-import { systemAccounts } from '../services/systemAccounts';
+import { cashAccountNotMappedError, systemAccounts } from '../services/systemAccounts';
 import {
   CreateReconciliationSchema,
   AddStatementItemsSchema,
@@ -75,10 +75,8 @@ router.post('/', async (req: AuthRequest, res) => {
     const account = await prisma.account.findUnique({ where: { id: body.accountId } });
     if (!account) throw new BusinessError('Akun tidak ditemukan.');
 
-    // Check account is cash/bank
-    if (!(await systemAccounts.isCashAccount(account.accountNumber))) {
-      throw new BusinessError('Akun yang dipilih bukan akun kas/bank.');
-    }
+    // Cash/bank = mapped to CASH by id (E2-R19).
+    if (!(await systemAccounts.isCashAccountId(account.id, prisma))) throw cashAccountNotMappedError(account);
 
     const reconciliation = await prisma.bankReconciliation.create({
       data: {

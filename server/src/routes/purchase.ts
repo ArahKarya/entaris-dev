@@ -194,7 +194,7 @@ router.get('/:id', async (req, res) => {
       where: { invoiceType: 'PurchaseInvoice', invoiceId: invoice.id, isCancelled: false },
       include: { payment: { select: PAYMENT_ALLOCATION_PAYMENT_SELECT } },
       orderBy: { payment: { date: 'asc' } },
-    }))), await systemAccounts.cashAccountMatcher());
+    }))), await systemAccounts.getCashAccountIds());
 
     // Additive: three-way match summary. A failure here must not break the detail.
     let match = null;
