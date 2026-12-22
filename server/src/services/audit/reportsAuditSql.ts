@@ -71,7 +71,9 @@ export function reportGroupsSql(): Prisma.Sql {
        ORDER BY c.account_id, c.depth
     ),
     posted AS (SELECT account_id, count(*) AS n FROM accounting_ledger_entries WHERE NOT is_cancelled GROUP BY account_id),
-    resolved AS (SELECT a.*, h.depth, h.source, h.cash_flow, ${group} AS report_group FROM accounts a LEFT JOIN hit h ON h.account_id = a.id)
+    -- Columns by name: accounts has its own report_group since 9.G1, which a.* would make ambiguous.
+    resolved AS (SELECT a.id, a."accountNumber", a.name, a."rootType", a."isGroup", a."isActive", h.depth, h.source, h.cash_flow, ${group} AS report_group
+                   FROM accounts a LEFT JOIN hit h ON h.account_id = a.id)
     SELECT r.id AS key, r."accountNumber" AS document, NULL::timestamp(3) AS "date",
            CASE WHEN r.depth IS NULL THEN NULL ELSE COALESCE(r.report_group, '-') || ' / ' || r.cash_flow END AS who, NULL::text AS amount,
            CASE WHEN r.depth IS NULL THEN 'unclassified'
