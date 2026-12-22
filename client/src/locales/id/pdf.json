@@ -130,6 +130,7 @@
     "refShort": "(Ref: {{ref}})",
     "receivedCash": "Diterima cash / bank",
     "otherAllocation": "Potongan / alokasi lain",
+    "revisionCredit": "Kredit Supplier (revisi harga)",
     "paymentInfo": "INFORMASI PEMBAYARAN"
   },
   "deliveryOrder": {

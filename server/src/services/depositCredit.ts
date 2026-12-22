@@ -8,9 +8,11 @@
  *
  * The one credit helper of the app. Sources today: a purchase return (services/purchaseReturnSubmit.ts,
  * through the services/vendorCredit.ts wrapper), a sales return (services/salesReturnSubmit.ts) and
- * the overpaid rest of a Receive / Pay (services/paymentSubmit.ts, PR-8.P4). Each source owns its
- * credit through its own marker: purchase_returns.vendor_deposit_id and
- * sales_returns.customer_deposit_id, written by the return after the create, or the credit's own
+ * the overpaid rest of a Receive / Pay (services/paymentSubmit.ts, PR-8.P4) and a price revision
+ * that lowers a purchase invoice by more than its outstanding (services/purchaseInvoiceRevise.ts,
+ * PR-8.P9). Each source owns its credit through its own marker: purchase_returns.vendor_deposit_id,
+ * sales_returns.customer_deposit_id and purchase_invoice_revisions.credit_payment_id, written by the
+ * document after the create, or the credit's own
  * payments.source_payment_id pointing at the Receive (Customer) or Pay (Supplier) it came from. Only a
  * Payment its source owns is a credit; a cash deposit never is.
  *
@@ -30,7 +32,7 @@ type Tx = Prisma.TransactionClient;
 
 /** Error code: a Supplier credit must be a positive amount (2 dp). */
 export const VENDOR_CREDIT_AMOUNT = 'VENDOR_CREDIT_AMOUNT';
-/** Error code: the Payment is not a Supplier credit (not a VendorDeposit owned by a purchase return). */
+/** Error code: the Payment is not a Supplier credit (not a VendorDeposit owned by a return, revision or Pay). */
 export const VENDOR_CREDIT_NOT_CREDIT = 'VENDOR_CREDIT_NOT_CREDIT';
 /** Error code: the Supplier credit is already released (its Payment is cancelled). */
 export const VENDOR_CREDIT_RELEASED = 'VENDOR_CREDIT_RELEASED';
@@ -52,19 +54,21 @@ export const CUSTOMER_CREDIT_REFUNDED = 'CUSTOMER_CREDIT_REFUNDED';
 export type CreditSide = 'VENDOR' | 'CUSTOMER';
 
 /**
- * What a credit comes from. A return links its credit on its own row after the create, so it needs
- * no id here; sources that mark the Payment itself add theirs: an overpaid Receive (Customer) or Pay
- * (Supplier) is stored as the credit's source_payment_id.
+ * What a credit comes from. A return or a price revision links its credit on its own row after the
+ * create, so it needs no id here; sources that mark the Payment itself add theirs: an overpaid
+ * Receive (Customer) or Pay (Supplier) is stored as the credit's source_payment_id.
  */
 export type CreditSource =
   | { kind: 'PurchaseReturn' }
   | { kind: 'SalesReturn' }
-  | { kind: 'Payment'; sourcePaymentId: string };
+  | { kind: 'Payment'; sourcePaymentId: string }
+  | { kind: 'PurchaseRevision' };
 
 const SOURCE_SIDES: Readonly<Record<CreditSource['kind'], readonly CreditSide[]>> = {
   PurchaseReturn: ['VENDOR'],
   SalesReturn: ['CUSTOMER'],
   Payment: ['VENDOR', 'CUSTOMER'],
+  PurchaseRevision: ['VENDOR'],
 };
 
 /** The payment type whose overpaid rest is a credit of the side. */
@@ -97,6 +101,13 @@ export interface DepositCredit {
 export interface ReleaseDepositCreditOptions {
   side: CreditSide;
   trail?: CancelTrail;
+  /**
+   * Release only this part of the credit (2 dp, above 0 and below its amount): the Payment stays
+   * Submitted with its amount lowered by the part, and the counter goes down by the part. Only the
+   * price revision credit uses it (services/purchaseRevisionCredit.ts), when a cancel reopens its
+   * invoice by less than the credit. Default: the whole credit.
+   */
+  part?: Decimal;
 }
 
 const vendor = (side: CreditSide) => side === 'VENDOR';
@@ -163,6 +174,7 @@ async function loadCredit(tx: Tx, paymentId: string, side: CreditSide) {
       id: true, paymentNumber: true, paymentType: true, partyId: true, amount: true, refundedAmount: true,
       status: true, journalEntryId: true,
       purchaseReturnCredit: { select: { id: true } },
+      purchaseRevisionCredit: { select: { id: true } },
       sourcePayment: { select: { paymentType: true } },
       depositApplications: { where: { isCancelled: false }, select: { id: true } },
       customerDepositApplications: { where: { isCancelled: false }, select: { id: true } },
@@ -170,7 +182,8 @@ async function loadCredit(tx: Tx, paymentId: string, side: CreditSide) {
   });
   const fromPayment = credit?.sourcePayment?.paymentType === SOURCE_PAYMENT_TYPE[side];
   const owned = !credit ? false : vendor(side)
-    ? credit.paymentType === 'VendorDeposit' && (credit.purchaseReturnCredit !== null || fromPayment)
+    ? credit.paymentType === 'VendorDeposit'
+      && (credit.purchaseReturnCredit !== null || credit.purchaseRevisionCredit !== null || fromPayment)
     : credit.paymentType === 'CustomerDeposit'
       && (fromPayment || (await tx.salesReturn.count({ where: { customerDepositId: credit.id } })) > 0);
   if (!credit || !owned || credit.journalEntryId !== null) {
@@ -232,10 +245,17 @@ export async function releaseDepositCreditInTx(tx: Tx, paymentId: string, opts: 
   await tx.$queryRaw`SELECT id FROM payments WHERE id = ${paymentId} FOR UPDATE`;
   const credit = await loadCredit(tx, paymentId, opts.side);
   assertReleasable(credit, opts);
-  const amount = new Decimal(credit.amount.toString());
+  const whole = new Decimal(credit.amount.toString());
+  const part = opts.part;
+  if (part && (!part.gt(0) || !part.lt(whole) || !part.equals(part.toDecimalPlaces(2)))) {
+    throw new Error(`releaseDepositCreditInTx: part ${part.toString()} of credit ${credit.paymentNumber} is not within (0, ${whole.toFixed(2)})`);
+  }
+  const amount = part ?? whole;
   await tx.payment.update({
     where: { id: credit.id },
-    data: { status: 'Cancelled', cancelledAt: new Date(), ...(opts.trail ?? {}) },
+    data: part
+      ? { amount: whole.minus(part).toFixed(2) }
+      : { status: 'Cancelled', cancelledAt: new Date(), ...(opts.trail ?? {}) },
   });
   await assertPartySideLocked(tx, credit.partyId, vendor(opts.side) ? 'PAYABLE' : 'RECEIVABLE');
   await tx.party.update({

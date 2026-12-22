@@ -52,6 +52,7 @@ const IGNORED = new Set<string>([
   'allocateLargestRemainder: nonzero total over zero weights',
   'allocateToLargest: nonzero total over no lines',
   'splitReturnCredit: negative return total',
+  'releaseDepositCreditInTx: part {0} of credit {1} is not within (0, {2})',
   // Programming error at module load (duplicate year-close check id), never reaches a client.
   'Close check {0} is already registered',
   // Programming errors of the sourceKey builders (services/ledger/journalSource.ts sourceKeys), never reach a client.

@@ -54,10 +54,12 @@
  *   credit, PR-8.P4) -> journal (cash, CUSTOMER_DEPOSIT in id order) -> allocations -> the credit,
  *   created, not locked (services/paymentSubmit.ts lockAndPlanAllocation).
  * - Receive / Pay cancel: the payment's cancel claim (0) -> its overpayment credits (0, children, id
- *   order: lockPaymentCreditsInTx, PR-8.P4) -> AR -> the sales invoices it settles in id order, or
- *   the purchase invoices it settles in id order (1a) -> journal void (accounts) -> allocation
- *   reversal and the party opening -> credit release (party) (routes/payments.ts,
- *   services/paymentAllocation.ts lockPaymentReversalInTx, PR-8.P3b).
+ *   order: lockPaymentCreditsInTx, PR-8.P4) -> the price revision credits of the purchase invoices
+ *   it settles (0, id order: lockRevisionCreditsInTx, PR-8.P9) -> AR -> the sales invoices it settles
+ *   in id order, or the purchase invoices it settles in id order (1a) -> journal void and revision
+ *   credit release journal (accounts, locked together in id order) -> allocation reversal and the
+ *   party opening -> credit release (party) (routes/payments.ts, services/paymentAllocation.ts
+ *   lockPaymentReversalInTx, PR-8.P3b).
  * - Customer / Vendor refund: source payment (0) -> AR -> the sales invoices the source still
  *   settles, in id order, or the purchase invoices it still settles in id order (1a) -> PAY number ->
  *   journal (accounts) -> reopened invoices and the party opening (services/paymentRefund.ts
@@ -73,8 +75,10 @@
  *   (Supplier) -> JV numbers -> accounts (services/depositSettlement.ts offsetDepositInTx, PR-8.D2).
  *   An offset to chosen invoices locks those; a FIFO offset locks every open invoice of the party
  *   dated on or before the offset before it reads and picks any, so its choice is never stale.
- * - Deposit apply / offset cancel: deposit (0) -> AR -> SI (Customer), or PI (1a) (Supplier) ->
- *   application claim -> journal void (services/depositSettlement.ts).
+ * - Deposit apply / offset cancel: deposit (0) -> AR -> SI (Customer), or deposit (0) -> the price
+ *   revision credits of the invoice (0, PR-8.P9) -> PI (1a) (Supplier) -> application claim ->
+ *   journal void and revision credit release journal (accounts, together in id order)
+ *   (services/depositSettlement.ts).
  * - Deposit refund: deposit (0) -> PAY number -> accounts; the refund Payment is created, not locked.
  *   With an offset in the same request: deposit (0) -> AR -> SI in id order (Customer), or PI in id
  *   order (1a) (Supplier) -> the refund's PAY number -> the offset's JV numbers -> accounts.

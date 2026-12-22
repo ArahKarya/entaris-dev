@@ -23,7 +23,7 @@ import { z } from 'zod';
 import { matchPurchaseInvoiceLines } from '../services/threeWayMatchLoad';
 import { assertLinkedLinesMatch } from '../services/purchaseInvoiceMatch';
 import { planPurchaseInvoiceLines } from '../services/purchaseInvoiceLineAccounts';
-import { foldRefundRowsIntoSources, PAYMENT_ALLOCATION_PAYMENT_SELECT, withCashAccountFlags } from '../services/paymentAllocationDetail';
+import { foldRefundRowsIntoSources, foldRevisionCreditRows, PAYMENT_ALLOCATION_PAYMENT_SELECT, withCashAccountFlags } from '../services/paymentAllocationDetail';
 import { systemAccounts } from '../services/systemAccounts';
 import { parseListPaging, parseSort } from '../utils/listQuery';
 import {
@@ -187,13 +187,14 @@ router.get('/:id', async (req, res) => {
     });
     if (!invoice) return res.status(404).json({ error: 'Invoice tidak ditemukan.' });
 
-    // Each payment's net settlement: a refund's negative row is subtracted from its source's row.
-    // Accounts carry isCash (CASH role) so the client tells cash from deductions (E4-R13).
-    const allocations = withCashAccountFlags(foldRefundRowsIntoSources(await prisma.paymentAllocation.findMany({
+    // Each payment's net settlement: a refund's negative row is subtracted from its source's row, and
+    // a price revision credit is one marked row of its net. Accounts carry isCash (CASH role) so the
+    // client tells cash from deductions (E4-R13).
+    const allocations = withCashAccountFlags(foldRevisionCreditRows(foldRefundRowsIntoSources(await prisma.paymentAllocation.findMany({
       where: { invoiceType: 'PurchaseInvoice', invoiceId: invoice.id, isCancelled: false },
       include: { payment: { select: PAYMENT_ALLOCATION_PAYMENT_SELECT } },
       orderBy: { payment: { date: 'asc' } },
-    })), await systemAccounts.cashAccountMatcher());
+    }))), await systemAccounts.cashAccountMatcher());
 
     // Additive: three-way match summary. A failure here must not break the detail.
     let match = null;
@@ -297,6 +298,7 @@ router.post('/:id/revise-price', async (req: AuthRequest, res) => {
     const result = await prisma.$transaction(
       (tx) => revisePurchaseInvoiceInTx(tx, {
         invoiceId: req.params.id as string, lines: body.lines, reason: body.reason, expectedTotalDelta: body.previewTotalDelta ?? null,
+        expectedToCredit: body.previewToCredit ?? null,
       }, req.user!.userId),
       { timeout: 30000 },
     );

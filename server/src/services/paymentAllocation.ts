@@ -3,7 +3,8 @@
 // to FIFO (oldest first, never an invoice dated after the payment). What is left takes the party's
 // opening on the payment's side; a remainder after that is refused (PAYMENT_OVERPAYMENT, PR-8.P3b)
 // unless the caller asked for a deposit (`overpayment: 'deposit'`, PR-8.P4: planOverpaymentDepositInTx).
-// A cancel reverses it here too. Outstanding moves only through the invoice status helpers.
+// A cancel reverses it here too. Outstanding moves only through the invoice status helpers. The
+// negative row of a price revision credit (PR-8.P9, plan step 8 §2.4) is written and cancelled here too.
 
 import Decimal from 'decimal.js';
 import { Prisma } from '@prisma/client';
@@ -393,14 +394,24 @@ export interface ReversedAllocation {
  * lockPaymentReversalInTx and the journal void: the opening is a party row, locked after the account
  * rows as payment submit does.
  */
-export async function reversePaymentAllocationInTx(tx: Tx, paymentId: string, trail: CancelTrail): Promise<ReversedAllocation[]> {
+export async function reversePaymentAllocationInTx(
+  tx: Tx,
+  paymentId: string,
+  trail: CancelTrail,
+  opts: { creditReleased?: ReadonlyMap<string, Decimal> } = {},
+): Promise<ReversedAllocation[]> {
   const payment = await tx.payment.findUniqueOrThrow({ where: { id: paymentId }, select: { partyId: true } });
   const net = await netPaymentAllocationsInTx(tx, paymentId);
   const reversed: ReversedAllocation[] = [];
   for (const a of net) {
     if (!a.amount.gt(0)) continue;
     if (a.invoiceType === 'SalesInvoice') await setSalesInvoiceOutstandingInTx(tx, a.invoiceId, { delta: a.amount });
-    else if (a.invoiceType === 'PurchaseInvoice') await setPurchaseInvoiceOutstandingInTx(tx, a.invoiceId, { delta: a.amount });
+    else if (a.invoiceType === 'PurchaseInvoice') {
+      // A price revision credit released with this cancel (opts.creditReleased, PR-8.P9) took its
+      // negative row off the invoice: the invoice reopens by the rest only.
+      const released = opts.creditReleased?.get(a.invoiceId) ?? new Decimal(0);
+      await setPurchaseInvoiceOutstandingInTx(tx, a.invoiceId, { delta: a.amount.minus(released) });
+    }
     else if (!isOpeningAllocation(a.invoiceType)) continue;
     reversed.push({ invoiceType: a.invoiceType, invoiceId: a.invoiceId, amount: a.amount });
   }
@@ -415,4 +426,52 @@ export async function reversePaymentAllocationInTx(tx: Tx, paymentId: string, tr
     if (isOpeningAllocation(a.invoiceType)) await restorePartyOpening(tx, payment.partyId, a.invoiceType, a.amount.toFixed(2));
   }
   return reversed;
+}
+
+/**
+ * The negative row of a price revision credit (PR-8.P9, plan step 8 §2.4): a revision that lowers a
+ * purchase invoice below what was paid on it keeps the payments' rows and records the part beyond
+ * the outstanding as a row of minus that amount owned by the credit Payment, so the active rows of
+ * the invoice still sum to grand total minus outstanding. The revision moves the outstanding itself.
+ */
+export async function recordRevisionCreditAllocationInTx(
+  tx: Tx,
+  i: { creditPaymentId: string; invoiceId: string; amount: Decimal; allocationDate: Date },
+): Promise<void> {
+  await tx.paymentAllocation.create({
+    data: {
+      paymentId: i.creditPaymentId, invoiceType: INVOICE_TYPE.PAYABLE, invoiceId: i.invoiceId,
+      allocatedAmount: i.amount.neg().toFixed(2), allocationDate: i.allocationDate,
+    },
+  });
+}
+
+/**
+ * The row of a part of a price revision credit released by a cancel that reopens the invoice by less
+ * than the credit (services/purchaseRevisionCredit.ts): rows are append-only, so the credit gets a
+ * positive row of the part, dated the release, beside its negative row; the credit's net on the
+ * invoice is what is left of it. A later release of the rest cancels both.
+ */
+export async function recordRevisionCreditPartReleaseInTx(
+  tx: Tx,
+  i: { creditPaymentId: string; invoiceId: string; amount: Decimal; allocationDate: Date },
+): Promise<void> {
+  await tx.paymentAllocation.create({
+    data: {
+      paymentId: i.creditPaymentId, invoiceType: INVOICE_TYPE.PAYABLE, invoiceId: i.invoiceId,
+      allocatedAmount: i.amount.toFixed(2), allocationDate: i.allocationDate,
+    },
+  });
+}
+
+/**
+ * Marks the rows of a released price revision credit cancelled (never deleted, E7-R14). The
+ * caller moves the invoice's outstanding (reversePaymentAllocationInTx opts.creditReleased, or the
+ * deposit apply cancel).
+ */
+export async function cancelRevisionCreditAllocationInTx(tx: Tx, creditPaymentId: string, trail: CancelTrail): Promise<void> {
+  await tx.paymentAllocation.updateMany({
+    where: { paymentId: creditPaymentId, isCancelled: false },
+    data: { isCancelled: true, cancelledAt: new Date(), cancelledById: trail.cancelledById },
+  });
 }

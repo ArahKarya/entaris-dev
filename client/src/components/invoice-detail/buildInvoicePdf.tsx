@@ -44,6 +44,7 @@ export function deriveInvoicePdfArgs(
       date: a.payment.date,
       amount: a.payment.amount,
       allocatedAmount: a.allocatedAmount,
+      isRevisionCredit: Boolean(a.isRevisionCredit),
       referenceNo: a.payment.referenceNo ?? null,
       notes: a.payment.notes ?? null,
       primaryAccount: a.payment.account

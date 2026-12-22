@@ -139,6 +139,7 @@
     "title": "Payment history ({{count}})",
     "deposit": "Deposit",
     "cashBank": "Cash/bank",
+    "revisionCredit": "Supplier credit (price revision)",
     "cancelledTag": "(Cancelled)",
     "cancelledOn": "cancelled {{date}}",
     "cancelAllocationAria": "Cancel deposit allocation {{label}}",
@@ -194,11 +195,13 @@
     "loading": "Computing…",
     "refused": "This revision would be refused",
     "note": "Computed by the server with the current stock and outstanding; nothing is saved yet.",
+    "creditNote": "The decrease exceeds the outstanding: {{amount}} becomes a Supplier credit in the purchase deposits, to apply to another Invoice or refund.",
     "rows": {
       "totalDelta": "Invoice difference",
       "toStock": "To Inventory (goods still in stock)",
       "toVariance": "To Purchase Price Variance (goods already used)",
       "toLineAccounts": "To service line accounts",
+      "toCredit": "Becomes a Supplier credit (deposit)",
       "grandTotal": "New Invoice total",
       "outstanding": "New outstanding"
     }

@@ -163,11 +163,23 @@ describe('queueEditApproval', () => {
     const cmp = buildInvoiceReviseComparison(buildInvoiceBefore(PI), created.payload);
     expect(cmp.sections[0].rows[1].after).toBe(55500);
   });
+  it('stores the Supplier credit part of the preview, names it in the summary and shows it to the approver (PR-8.P9)', async () => {
+    reviseInv.mockResolvedValue({
+      id: 'inv1', invoiceNumber: 'PI-1', revision: { totalDelta: '-300000.00', toCredit: '100000.00', grandTotal: '700000.00', lines: [PREVIEW_LINE] },
+    });
+    const r = await queueEditApproval(db, { documentType: 'PurchaseInvoiceRevisePrice', targetId: 'inv1', body: PI_BODY, rawBody: { ...PI_BODY, previewToCredit: 0 }, userId: 'u2' });
+    expect(r.ok).toBe(true);
+    // The stored preview wins over what the client sent.
+    expect(created.payload).toMatchObject({ previewTotalDelta: -300000, previewToCredit: 100000 });
+    expect(notifyAdmins).toHaveBeenCalledWith(expect.objectContaining({ message: expect.stringMatching(/menjadi kredit Supplier Rp 100\.000/) }));
+    const cmp = buildInvoiceReviseComparison(buildInvoiceBefore(PI), created.payload);
+    expect(cmp.sections[0].rows).toContainEqual(expect.objectContaining({ label: 'Menjadi kredit Supplier', before: 0, after: 100000, changed: true }));
+  });
   it('does not queue a revision the preview refuses', async () => {
     const { BusinessError } = await import('../../utils/errors');
-    reviseInv.mockRejectedValue(new BusinessError('Revisi melebihi sisa hutang.', 'REVISION_EXCEEDS_OUTSTANDING'));
+    reviseInv.mockRejectedValue(new BusinessError('Invoice memiliki Retur Pembelian aktif.', 'PI_HAS_ACTIVE_RETURNS'));
     const r = await queueEditApproval(db, { documentType: 'PurchaseInvoiceRevisePrice', targetId: 'inv1', body: PI_BODY, rawBody: PI_BODY, userId: 'u2' });
-    expect(r).toMatchObject({ ok: false, status: 400, code: 'REVISION_EXCEEDS_OUTSTANDING' });
+    expect(r).toMatchObject({ ok: false, status: 400, code: 'PI_HAS_ACTIVE_RETURNS' });
     expect(db.approvalRequest.create).not.toHaveBeenCalled();
   });
   it.each([
@@ -339,8 +351,16 @@ describe('decideApproval for edit types', () => {
     reviseInv.mockResolvedValue({ id: 'inv1', invoiceNumber: 'PI-1' });
     const r = await decideApproval({ requestId: 'r1', action: 'approve', actorUserId: 'admin' });
     expect(r.ok).toBe(true);
-    expect(reviseInv.mock.calls[0][1]).toEqual({ invoiceId: 'inv1', lines: PI_BODY.lines, reason: PI_BODY.reason, expectedTotalDelta: 50000 });
+    // Queued before PR-8.P9 (no previewToCredit): its preview could not make a credit, so 0 is expected.
+    expect(reviseInv.mock.calls[0][1]).toEqual({ invoiceId: 'inv1', lines: PI_BODY.lines, reason: PI_BODY.reason, expectedTotalDelta: 50000, expectedToCredit: 0 });
     expect(reviseInv.mock.calls[0][2]).toBe('requester');
+  });
+  it('PI revise: passes the stored Supplier credit part of the preview as the expected credit (PR-8.P9)', async () => {
+    db.approvalRequest.findUnique = vi.fn().mockResolvedValue(req('PurchaseInvoiceRevisePrice', { ...PI_BODY, previewTotalDelta: -300000, previewToCredit: 100000, [BEFORE_KEY]: buildInvoiceBefore(PI) }, 'inv1'));
+    reviseInv.mockResolvedValue({ id: 'inv1', invoiceNumber: 'PI-1' });
+    const r = await decideApproval({ requestId: 'r1', action: 'approve', actorUserId: 'admin' });
+    expect(r.ok).toBe(true);
+    expect(reviseInv.mock.calls[0][1]).toMatchObject({ expectedTotalDelta: -300000, expectedToCredit: 100000 });
   });
   it('PI revise queued without a preview: REVISION_PREVIEW_MISSING, nothing runs, the request stays Pending', async () => {
     db.approvalRequest.findUnique = vi.fn().mockResolvedValue(req('PurchaseInvoiceRevisePrice', { ...PI_BODY, [BEFORE_KEY]: buildInvoiceBefore(PI) }, 'inv1'));

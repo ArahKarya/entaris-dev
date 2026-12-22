@@ -258,7 +258,8 @@ const InvoiceDetailDrawer: React.FC<Props> = ({ type, invoiceId, onClose, onEdit
   // hilang begitu saja dari riwayat.
   const paymentTimeline: PaymentTimelineEntry[] = [
     ...allocations.map((a: any) => ({
-      kind: 'cash' as const,
+      // A Supplier credit from a price revision is not a cash payment (server: isRevisionCredit).
+      kind: a.isRevisionCredit ? 'credit' as const : 'cash' as const,
       id: a.id,
       label: a.payment?.paymentNumber,
       date: a.payment?.date,

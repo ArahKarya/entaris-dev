@@ -19,6 +19,7 @@ import { cancelLandedAllocations, externalLandedReceiptIds } from './purchaseLan
 import { activePurchaseReturnNumbers, assertNoActivePurchaseReturns } from './purchaseReturnGuard';
 import { unlinkTemporaryNotesFromDoInTx } from './temporaryDeliveryNote';
 import { recomputeDeliveredQtyInTx } from './salesOrderDelivery';
+import { assertNoRevisionCreditInTx } from './purchaseRevisionCredit';
 
 type Tx = Prisma.TransactionClient;
 
@@ -305,6 +306,9 @@ export async function cancelPurchaseInvoiceInTx(
   await claimCancel(tx.purchaseInvoice, invoice.id, { status: 'Cancelled', outstanding: 0, cancelledAt: new Date() });
   // The claim holds the invoice row (1a), which a return submit locks first too.
   const activeReturns = await activePurchaseReturnNumbers(tx, invoice.id);
+  // A Supplier credit from a downward price revision (PR-8.P9) stands on the invoice's settlement:
+  // its payments and deposit applications go first, which releases it.
+  await assertNoRevisionCreditInTx(tx, invoice);
   // A Rp 0 invoice is Paid without any payment (one status rule with sales, purchaseInvoiceStatus.ts;
   // e.g. revised down to 0), so it can still be cancelled; the settlement checks below still apply.
   // A fully returned invoice is Paid too; it gets the "cancel the returns first" answer below instead.

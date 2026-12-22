@@ -20,6 +20,7 @@ import { adjustPartyOpening } from './ledger/partySides';
 import { isOpeningAllocation, openingBucketOf, restorePartyOpening } from './ledger/partyOpeningConsumption';
 import { OUTSTANDING_TOLERANCE, lockArThenSalesInvoiceInTx, setSalesInvoiceOutstandingInTx } from './salesInvoiceStatus';
 import { setPurchaseInvoiceOutstandingInTx } from './purchaseInvoiceStatus';
+import { assertRefundWithinRevisionCreditInTx } from './purchaseRevisionCredit';
 import { allocationSideOfPayment, netPaymentAllocationsInTx, sourceUnallocatedInTx, type AllocationSide, type NetAllocation } from './paymentAllocation';
 import { withAllocationInvoiceNumbers } from './paymentAllocationDetail';
 
@@ -203,7 +204,11 @@ export async function applyRefundToSourceInTx(tx: Tx, i: SourceCheck & { refundP
       data: { paymentId: i.refundPaymentId, invoiceType: alloc.invoiceType, invoiceId: alloc.invoiceId, allocatedAmount: take.neg().toFixed(2), allocationDate },
     });
     if (alloc.invoiceType === 'SalesInvoice') await setSalesInvoiceOutstandingInTx(tx, alloc.invoiceId, { delta: take });
-    else if (alloc.invoiceType === 'PurchaseInvoice') await setPurchaseInvoiceOutstandingInTx(tx, alloc.invoiceId, { delta: take });
+    else if (alloc.invoiceType === 'PurchaseInvoice') {
+      // A price revision credit holds the over-settlement beyond the grand total (PR-8.P9).
+      await assertRefundWithinRevisionCreditInTx(tx, alloc.invoiceId, take);
+      await setPurchaseInvoiceOutstandingInTx(tx, alloc.invoiceId, { delta: take });
+    }
     else await restorePartyOpening(tx, i.partyId, alloc.invoiceType, take.toFixed(2));
   }
 }

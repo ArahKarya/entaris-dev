@@ -19,3 +19,16 @@ describe('InvoicePaymentTimeline: batal alokasi uang muka', () => {
     expect(screen.queryByRole('button')).toBeNull();
   });
 });
+
+describe('InvoicePaymentTimeline: kredit Supplier dari revisi harga', () => {
+  const credit: PaymentTimelineEntry[] = [
+    { kind: 'credit', id: 'alloc-9', label: 'PAY-202612-0009', date: '2026-12-01', amount: -1_000_000 },
+  ];
+
+  it('memberi label kredit Supplier, bukan tunai/bank, tanpa tombol batal', () => {
+    render(<InvoicePaymentTimeline entries={credit} isSales={false} invoiceCancelled={false} onCancelDepositApp={vi.fn()} />);
+    expect(screen.getByText(/Kredit Supplier \(revisi harga\)|Supplier credit \(price revision\)/)).toBeTruthy();
+    expect(screen.queryByText(/^(Tunai\/Bank|Cash\/bank)$/)).toBeNull();
+    expect(screen.queryByRole('button')).toBeNull();
+  });
+});

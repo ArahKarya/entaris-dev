@@ -14,6 +14,8 @@
  *  - withCashAccountFlags: marks the payment account and each split account `isCash` by the CASH
  *    role (systemAccounts.cashAccountMatcher), so the client tells cash from deductions (E4-R13)
  *    without guessing from account numbers.
+ *  - foldRevisionCreditRows: a purchase invoice's Supplier credit from a price revision (PR-8.P9) as
+ *    one row of its net (its negative row less the parts released), marked isRevisionCredit.
  */
 import { Prisma, type PrismaClient } from '@prisma/client';
 
@@ -27,6 +29,7 @@ export const PAYMENT_ALLOCATION_PAYMENT_SELECT = {
   referenceNo: true,
   notes: true,
   status: true,
+  paymentType: true,
   sourcePaymentId: true,
   account: { select: ACCOUNT_SELECT },
   splits: { select: { id: true, amount: true, notes: true, account: { select: ACCOUNT_SELECT } } },
@@ -149,4 +152,29 @@ export function withCashAccountFlags<T extends { payment: FlaggablePayment }>(
       splits: r.payment.splits?.map((s) => ({ ...s, account: flag(s.account) })),
     },
   }));
+}
+
+/**
+ * A price revision credit (a VendorDeposit Payment, the only deposit with rows on a purchase invoice,
+ * services/purchaseRevisionCredit.ts) has a negative row and a positive row per part released. The
+ * invoice detail shows it once, at its net, marked isRevisionCredit so the drawer and the PDF label it
+ * a Supplier credit rather than a cash payment. Other rows come back as they are, with the mark false.
+ * Returns new objects in the input order (a credit at its first row).
+ */
+export function foldRevisionCreditRows<T extends InvoiceAllocationRow & { payment: { paymentType?: string | null } }>(
+  rows: readonly T[],
+): Array<T & { isRevisionCredit: boolean }> {
+  const isCredit = (r: T) => r.payment.paymentType === 'VendorDeposit';
+  const net = new Map<string, Prisma.Decimal>();
+  for (const r of rows.filter(isCredit)) {
+    net.set(r.paymentId, (net.get(r.paymentId) ?? new Prisma.Decimal(0)).plus(r.allocatedAmount.toString()));
+  }
+  const seen = new Set<string>();
+  return rows.flatMap((r): Array<T & { isRevisionCredit: boolean }> => {
+    if (!isCredit(r)) return [{ ...r, isRevisionCredit: false }];
+    if (seen.has(r.paymentId)) return [];
+    seen.add(r.paymentId);
+    const amount = net.get(r.paymentId)!;
+    return amount.isZero() ? [] : [{ ...r, allocatedAmount: amount, isRevisionCredit: true }];
+  });
 }

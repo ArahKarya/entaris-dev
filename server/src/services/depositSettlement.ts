@@ -44,6 +44,10 @@ import { setPurchaseInvoiceOutstandingInTx } from './purchaseInvoiceStatus';
 import { lockArThenSalesInvoiceInTx, OUTSTANDING_TOLERANCE, setSalesInvoiceOutstandingInTx } from './salesInvoiceStatus';
 import { voidDepositApplicationJournalInTx } from './depositApplicationCancel';
 import {
+  lockRevisionCreditsInTx, planRevisionCreditReleaseInTx, releaseRevisionCreditsInTx, revisionCreditAccountIds,
+} from './purchaseRevisionCredit';
+import { lockAccounts } from './coa/accountStructure';
+import {
   cancelDepositRefundJournalInTx, DEPOSIT_REFUND_MISMATCH, depositRefundSourceKey, type CancelDepositRefundJournalResult,
 } from './depositRefundCancel';
 import { STALE_STATUS_ERROR } from './paymentRequestRules';
@@ -605,11 +609,25 @@ export async function cancelApplicationInTx(tx: Tx, input: CancelApplicationInpu
   const keys = await side.applicationKeys(tx, input.applicationId);
   if (!keys) throw new BusinessError('Aplikasi uang muka tidak ditemukan.');
   await tx.$queryRaw`SELECT id FROM payments WHERE id = ${keys.depositPaymentId} FOR UPDATE`;
+  // A price revision of the purchase invoice that made a Supplier credit (PR-8.P9): its credit
+  // Payments are locked with the deposit (step 0), before the invoice (1a).
+  const revisionCredits = input.side === 'VENDOR' ? await lockRevisionCreditsInTx(tx, [keys.invoiceId]) : [];
   await side.lockInvoice(tx, keys.invoiceId);
 
   const application = await side.loadApplication(tx, input.applicationId);
   if (application.isCancelled) throw new BusinessError('Aplikasi sudah dibatalkan.');
   await side.claimApplication(tx, application.id);
+
+  const amount = toDecimal(application.appliedAmount);
+  // The cancel takes back only what would reopen the invoice beyond its grand total; unused credit
+  // covers that need, else the cancel is refused (PI_REVISION_CREDIT_ACTIVE). The void and the
+  // credit release journal lock their account rows together, in id order.
+  const creditReleases = await planRevisionCreditReleaseInTx(tx, revisionCredits, new Map([[application.invoiceId, amount]]));
+  if (creditReleases.length > 0) {
+    await lockAccounts(tx, [
+      ...(application.journalEntry?.items.map((it) => it.accountId) ?? []), ...(await revisionCreditAccountIds(tx, creditReleases)),
+    ]);
+  }
 
   // Rejected when the journal's fiscal year is closed, or when the old Journal menu already cancelled
   // it (it reversed the deposit balance then). Legacy applications without a journal are checked
@@ -620,8 +638,9 @@ export async function cancelApplicationInTx(tx: Tx, input: CancelApplicationInpu
     await assertPeriodOpen(tx, { date: application.appliedAt }, 'uang muka');
   }
 
-  const amount = toDecimal(application.appliedAmount);
-  await side.moveOutstanding(tx, application.invoiceId, amount);
+  const released = (await releaseRevisionCreditsInTx(tx, creditReleases, { userId: input.trail.cancelledById, trail: input.trail }))
+    .get(application.invoiceId) ?? new Decimal(0);
+  await side.moveOutstanding(tx, application.invoiceId, amount.minus(released));
   await side.moveCounter(tx, application.partyId, amount);
   await recalcPartyOutstanding(tx, application.partyId);
 

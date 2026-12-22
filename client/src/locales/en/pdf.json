@@ -130,6 +130,7 @@
     "refShort": "(Ref: {{ref}})",
     "receivedCash": "Received in cash / bank",
     "otherAllocation": "Deductions / other allocations",
+    "revisionCredit": "Supplier credit (price revision)",
     "paymentInfo": "PAYMENT INFORMATION"
   },
   "deliveryOrder": {

@@ -85,6 +85,8 @@ interface InvBody {
   lines?: Array<{ itemId?: unknown; newRate?: unknown }>;
   reason?: unknown;
   previewTotalDelta?: unknown;
+  /** The Supplier credit part of the stored preview (PR-8.P9). */
+  previewToCredit?: unknown;
   /** Per revised line, old and new terms from the queue's preview (RevisionSummaryLine). */
   previewLines?: unknown;
 }
@@ -271,6 +273,19 @@ function previewLineRows(before: InvoiceBefore, previewLines: readonly PreviewLi
   return { rateRows, valueRows };
 }
 
+/**
+ * The Supplier credit part of the stored preview (PR-8.P9): the part of a decrease beyond the
+ * outstanding at request time. Approval is refused when the revision would make another credit.
+ */
+function creditRows(body: InvBody): ComparisonRow[] {
+  if (body.previewToCredit == null) return [];
+  const credit = round(num(body.previewToCredit), 2);
+  return [{
+    label: 'Menjadi kredit Supplier', before: 0, after: credit, kind: 'currency', changed: credit !== 0,
+    note: 'Bagian penurunan yang melebihi sisa hutang saat diajukan; persetujuan ditolak bila sisa hutang berubah dan kreditnya ikut berubah.',
+  }];
+}
+
 export function buildInvoiceReviseComparison(before: InvoiceBefore, body: Body): ApprovalComparison {
   const { lines, totalDelta, newTotal } = computeInvoiceRevise(before, body);
   const previewLines = (body as InvBody).previewLines;
@@ -300,6 +315,7 @@ export function buildInvoiceReviseComparison(before: InvoiceBefore, body: Body):
         rows: [
           { label: 'Total invoice', before: before.grandTotal, after: newTotal, kind: 'currency', changed: totalDelta !== 0, note: (body as InvBody).previewTotalDelta == null ? 'Estimasi dari selisih harga × qty; pajak/potongan dihitung sistem.' : 'Pratinjau sistem saat diajukan (pajak dan potongan ikut dihitung); persetujuan ditolak bila hasilnya berubah.' },
           { label: 'Selisih harga', before: 0, after: totalDelta, kind: 'currency', changed: totalDelta !== 0 },
+          ...creditRows(body as InvBody),
           { label: 'Alasan revisi', before: null, after: String((body as InvBody).reason ?? ''), kind: 'text', changed: false },
         ],
       },
@@ -496,7 +512,8 @@ async function assertEditManualHpp(
 /**
  * Checks a revision request and previews it (previewPurchaseInvoiceRevision: the revision run and
  * rolled back), so a request bound to fail never enters the queue, and stores the preview total as
- * previewTotalDelta: the approval posts only when it computes the same total (owner decision #14).
+ * previewTotalDelta and its Supplier credit part as previewToCredit: the approval posts only when it
+ * computes the same total and credit (owner decision #14, PR-8.P9).
  */
 async function prepareInvoiceRevise(db: typeof import('../lib/prisma').prisma, invoiceId: string, rawBody: Body, userId: string) {
   const body = rawBody as InvBody;
@@ -525,8 +542,11 @@ async function prepareInvoiceRevise(db: typeof import('../lib/prisma').prisma, i
     invoiceId, lines: (rawBody as { lines: never }).lines, reason: String(body.reason ?? ''),
   }, userId);
   const previewTotalDelta = Number(preview.totalDelta);
+  const previewToCredit = Number(preview.toCredit);
+  const credit = previewToCredit > 0 ? `, menjadi kredit Supplier Rp ${previewToCredit.toLocaleString('id-ID')}` : '';
   return {
     number: inv.invoiceNumber, before, amount: Number(preview.grandTotal),
-    summary: `selisih Rp ${previewTotalDelta.toLocaleString('id-ID')}`, stored: { previewTotalDelta, previewLines: preview.lines },
+    summary: `selisih Rp ${previewTotalDelta.toLocaleString('id-ID')}${credit}`,
+    stored: { previewTotalDelta, previewToCredit, previewLines: preview.lines },
   };
 }

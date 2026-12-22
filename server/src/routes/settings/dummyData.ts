@@ -170,6 +170,9 @@ router.post('/delete-dummy', requirePerm('settings'), async (req: AuthRequest, r
         // exceptions and sets entaris.audit_purge for this transaction only.
         await tx.$executeRawUnsafe(`SELECT set_config('entaris.audit_purge', 'on', true)`);
         await tx.paymentAllocation.deleteMany({ where: { paymentId: { in: paymentIds } } });
+        // A price revision's Supplier credit (PR-8.P9) is referenced by its revision (NO ACTION); the
+        // revision goes with its invoice below.
+        await tx.purchaseInvoiceRevision.updateMany({ where: { creditPaymentId: { in: paymentIds } }, data: { creditPaymentId: null } });
         results.payments = (await tx.payment.deleteMany({ where: { id: { in: paymentIds } } })).count;
       }
 

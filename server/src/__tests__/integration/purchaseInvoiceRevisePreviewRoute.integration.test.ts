@@ -39,7 +39,6 @@ vi.mock('../../services/notificationService', async (importOriginal) => ({
 import purchaseRouter from '../../routes/purchase';
 import { prisma as appPrisma } from '../../lib/prisma';
 import { systemAccounts } from '../../services/systemAccounts';
-import { REVISION_EXCEEDS_OUTSTANDING } from '../../services/purchaseInvoiceRevise';
 import { cancelPurchaseInvoiceInTx } from '../../services/invoiceCancellation';
 import { submitDeliveryOrderInTx } from '../../services/deliveryOrderSubmit';
 import { submitSalesInvoiceInTx } from '../../services/salesInvoiceSubmit';
@@ -197,7 +196,7 @@ d('price revision preview route (E5-R13, PR-7.10c)', () => {
     });
   });
 
-  it('refusals come back as the revision raises them, and nothing is written', async () => {
+  it('refusals come back as the revision raises them, a credit is only previewed, and nothing is written', async () => {
     await inWorld(async (tx, w) => {
       const { pi, line } = await invoicedAndPartlySold(tx, w);
       const before = await footprint(tx, w, pi.id, pi.invoiceNumber);
@@ -207,12 +206,17 @@ d('price revision preview route (E5-R13, PR-7.10c)', () => {
       });
       expect(invalid.status).toBe(400);
 
-      // Paid 1 jt of 6 jt, so a decrease to Rp 0 (-6 jt) exceeds the 5 jt still owed.
+      // Paid 1 jt of 6 jt, so a decrease to Rp 0 (-6 jt) exceeds the 5 jt still owed: the preview shows
+      // the 1 jt Supplier credit it would make (PR-8.P9) and writes nothing, the credit Payment included.
       await tx.purchaseInvoice.update({ where: { id: pi.id }, data: { outstanding: 5_000_000, status: 'PartiallyPaid' } });
+      const payments = await tx.payment.count();
       const beyond = await callRoute(purchaseRouter, 'post', PREVIEW, {
         params: { id: pi.id }, userId: w.userId, body: { lines: [{ itemId: line.id, newRate: 0 }] },
       });
-      expect([beyond.status, beyond.body.code]).toEqual([400, REVISION_EXCEEDS_OUTSTANDING]);
+      expect(beyond.status, JSON.stringify(beyond.body)).toBe(200);
+      expect(beyond.body).toMatchObject({ totalDelta: '-6000000.00', toCredit: '1000000.00', outstanding: '0.00', grandTotal: '0.00' });
+      expect(beyond.body.creditPaymentNumber).toEqual(expect.any(String));
+      expect(await tx.payment.count()).toBe(payments);
       await tx.purchaseInvoice.update({ where: { id: pi.id }, data: { outstanding: 6_000_000, status: 'Submitted' } });
       expect(await footprint(tx, w, pi.id, pi.invoiceNumber)).toEqual(before);
 

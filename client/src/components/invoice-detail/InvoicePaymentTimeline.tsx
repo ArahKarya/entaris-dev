@@ -10,7 +10,8 @@ import { useTranslation } from 'react-i18next';
 import { Button } from '@/components/ui/button';
 
 export interface PaymentTimelineEntry {
-  kind: 'cash' | 'deposit';
+  /** credit: a Supplier credit from a price revision on a purchase invoice (a negative amount). */
+  kind: 'cash' | 'deposit' | 'credit';
   id: string;
   label?: string;
   date: string;
@@ -44,9 +45,10 @@ export function InvoicePaymentTimeline({
       <ul className="space-y-2">
         {entries.map((entry) => {
           const isDeposit = entry.kind === 'deposit';
+          const isCredit = entry.kind === 'credit';
           const cancelled = entry.isCancelled;
-          const tone = isDeposit ? depositTone : 'success';
-          const Icon = isDeposit ? Wallet : CreditCard;
+          const tone = isDeposit || isCredit ? depositTone : 'success';
+          const Icon = isDeposit || isCredit ? Wallet : CreditCard;
           return (
             <li
               key={`${entry.kind}-${entry.id}`}
@@ -80,7 +82,9 @@ export function InvoicePaymentTimeline({
                   <p className="flex flex-wrap items-center gap-1.5 text-xs font-medium text-foreground">
                     {entry.label}
                     <span className="rounded bg-muted px-1.5 py-0.5 text-xs font-normal text-muted-foreground">
-                      {isDeposit ? t('invoicePaymentTimeline.deposit') : t('invoicePaymentTimeline.cashBank')}
+                      {isCredit
+                        ? t('invoicePaymentTimeline.revisionCredit')
+                        : isDeposit ? t('invoicePaymentTimeline.deposit') : t('invoicePaymentTimeline.cashBank')}
                     </span>
                     {cancelled && <span className="text-xs font-normal text-danger-text">{t('invoicePaymentTimeline.cancelledTag')}</span>}
                   </p>

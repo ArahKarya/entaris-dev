@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import { foldRefundRowsIntoSources, netOfRefundRows, PAYMENT_ALLOCATION_PAYMENT_SELECT, withAllocationInvoiceNumbers, withCashAccountFlags } from '../paymentAllocationDetail';
+import { foldRefundRowsIntoSources, foldRevisionCreditRows, netOfRefundRows, PAYMENT_ALLOCATION_PAYMENT_SELECT, withAllocationInvoiceNumbers, withCashAccountFlags } from '../paymentAllocationDetail';
 
 function makeDb() {
   return {
@@ -141,5 +141,26 @@ describe('withCashAccountFlags', () => {
   it('keeps a missing payment account as it is', () => {
     const out = withCashAccountFlags([{ payment: { account: null, splits: [] } }], isCash);
     expect(out[0].payment).toEqual({ account: null, splits: [] });
+  });
+});
+
+describe('foldRevisionCreditRows', () => {
+  const row = (id: string, paymentId: string, amount: string, paymentType: string) =>
+    ({ id, paymentId, allocatedAmount: amount, payment: { paymentType, sourcePaymentId: null } });
+
+  it('shows a revision credit once at its net (−6 jt + 3 jt released), marked, and the payments unmarked', () => {
+    const out = foldRevisionCreditRows([
+      row('a1', 'pay-1', '5000000', 'Pay'),
+      row('c1', 'credit-1', '-6000000', 'VendorDeposit'),
+      row('c2', 'credit-1', '3000000', 'VendorDeposit'),
+    ]);
+    expect(out.map((r) => [r.id, r.allocatedAmount.toString(), r.isRevisionCredit])).toEqual([
+      ['a1', '5000000', false],
+      ['c1', '-3000000', true],
+    ]);
+  });
+
+  it('drops a credit whose rows net to 0', () => {
+    expect(foldRevisionCreditRows([row('c1', 'credit-1', '-1', 'VendorDeposit'), row('c2', 'credit-1', '1', 'VendorDeposit')])).toEqual([]);
   });
 });
