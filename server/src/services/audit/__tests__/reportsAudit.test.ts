@@ -7,6 +7,13 @@ import { perfQueries, summarizePlan } from '../reportsAuditPerf';
 import { cashPrefixSql, openingSourceSql, reconDuplicatesSql, reportGroupsSql, salesCostSql } from '../reportsAuditSql';
 import { CASH_ACCOUNT_USERS, GROUPS_OF_ROOT, REPORT_GROUP_PROPOSAL, type Tx } from '../reportsAuditTypes';
 
+// The subledger finders read role mappings through the model API; their own tests cover them.
+vi.mock('../../ledger/arSubledgerCheck', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../../ledger/arSubledgerCheck')>()),
+  findArSubledgerDiffs: vi.fn(async () => []),
+  findApSubledgerDiffs: vi.fn(async () => []),
+}));
+
 const sqlOf = (q: Prisma.Sql) => q.sql.replace(/\s+/g, ' ');
 const txOf = (queryRaw: ReturnType<typeof vi.fn>, executeRaw = vi.fn()) => ({ $queryRaw: queryRaw, $executeRaw: executeRaw }) as unknown as Tx;
 const bounds = { start: new Date('2401-01-01T00:00:00+07:00'), lt: new Date('2401-06-02T00:00:00+07:00'), busiestAccountId: 'acc-1' };
@@ -126,6 +133,19 @@ describe('summarizePlan', () => {
     );
     expect(summarizePlan(null)).toBe('no plan returned');
   });
+
+  it('names the indexes a bitmap read goes through, under BitmapAnd and BitmapOr too', () => {
+    const bitmap = (name: string) => ({ 'Node Type': 'Bitmap Index Scan', 'Index Name': name });
+    const heap = (child: object) => ({ 'Node Type': 'Bitmap Heap Scan', 'Relation Name': 'accounting_ledger_entries', Plans: [child] });
+    const plan = (root: object) => [{ 'Planning Time': 1, 'Execution Time': 2, Plan: root }];
+    expect(summarizePlan(plan(heap(bitmap('ale_account_date_active_idx')))))
+      .toContain('ledger read by Bitmap Heap Scan using ale_account_date_active_idx');
+    const combined = heap({ 'Node Type': 'BitmapAnd', Plans: [
+      bitmap('ale_party_idx'), { 'Node Type': 'BitmapOr', Plans: [bitmap('ale_date_idx'), bitmap('ale_account_idx')] },
+    ] });
+    expect(summarizePlan(plan({ 'Node Type': 'Aggregate', Plans: [combined] })))
+      .toContain('ledger read by Bitmap Heap Scan using ale_party_idx + ale_date_idx + ale_account_idx');
+  });
 });
 
 describe('runReportsAudit', () => {
@@ -137,6 +157,19 @@ describe('runReportsAudit', () => {
       unavailable: ['delivery_order_items.stock_movement_id', 'stock_movements.value_delta'], failed: null, rows: [],
     }]);
     expect(queryRaw).toHaveBeenCalledTimes(1);
+  });
+
+  it('aging-vs-gl also lists the live Receive/Pay a legacy refund may have reduced in place, with the probed columns', async () => {
+    const present = ['journal_entries.source_type', 'parties.opening_receivable', 'parties.opening_payable', 'payment_allocations.is_cancelled'];
+    const queryRaw = vi.fn().mockResolvedValue([]).mockResolvedValueOnce(present.map((name) => ({ name })));
+    const [result] = await runReportsAudit(txOf(queryRaw), { only: ['aging-vs-gl'] });
+    expect(result).toMatchObject({ unavailable: null, failed: null });
+    const queries = queryRaw.mock.calls.slice(1).map((c) => c[0] as Prisma.Sql);
+    const inPlace = queries.find((q) => q.values.includes('refund-in-place-candidate'));
+    expect(sqlOf(inPlace!)).toContain('WHERE r.cause = ?');
+    expect(sqlOf(inPlace!)).toContain('NOT pa.is_cancelled');
+    expect(sqlOf(inPlace!)).not.toContain('source_payment_id');
+    expect(queries.some((q) => sqlOf(q).includes('no allocation rows left'))).toBe(true);
   });
 
   it('runs cash-prefix with the cash users found and maps the date to the business day', async () => {
@@ -162,18 +195,24 @@ describe('runReportsAudit', () => {
 });
 
 describe('reportsAuditCsv', () => {
-  it('writes the header, the rows, and one row per unavailable or failed section', () => {
+  it('writes the header, the rows (a negative amount as a number, other text formula-guarded), and one row per unavailable or failed section', () => {
     const csv = reportsAuditCsv([
       { id: 'report-groups', title: 't', unavailable: null, failed: null, rows: [
         { section: 'report-groups', cause: 'inherited', key: 'a-1', document: '1.6.9', date: null, who: 'NON_CURRENT_ASSET / INVESTING', amount: null, detail: 'Truk, inherited from 1.6' },
       ] },
       { id: 'sales-cost', title: 't', unavailable: ['stock_movements.value_delta'], failed: null, rows: [] },
+      { id: 'aging-vs-gl', title: 't', unavailable: null, failed: null, rows: [
+        { section: 'aging-vs-gl', cause: 'ar-differs-from-gl', key: 'p-1', document: 'AR', date: null, who: '-Pelanggan', amount: '-1000.00', detail: '=x' },
+        { section: 'aging-vs-gl', cause: 'ap-differs-from-gl', key: 'p-2', document: 'AP', date: null, who: null, amount: '-=1+2', detail: 'd' },
+      ] },
       { id: 'perf', title: 't', unavailable: null, failed: 'boom', rows: [] },
     ]);
     expect(csv.split('\n')).toEqual([
       'section,cause,key,document,date,who,amount,detail',
       'report-groups,inherited,a-1,1.6.9,,NON_CURRENT_ASSET / INVESTING,,"Truk, inherited from 1.6"',
       'sales-cost,not-available,,,,,,missing columns: stock_movements.value_delta',
+      "aging-vs-gl,ar-differs-from-gl,p-1,AR,,'-Pelanggan,-1000.00,'=x",
+      "aging-vs-gl,ap-differs-from-gl,p-2,AP,,,'-=1+2,d",
       'perf,failed,,,,,,boom',
       '',
     ]);

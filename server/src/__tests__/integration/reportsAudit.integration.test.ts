@@ -6,9 +6,10 @@
  * through the real services (stock in through seedStock, the ledger invariant is asserted); the
  * states older code or data left behind (accounts cash by prefix only, ledger rows on a group
  * account, opening journals and payments, an invoice without its ledger rows, a Supplier balance
- * without invoices, duplicate reconciliation matches, invoice lines off their loaded cost) are
- * written as rows directly, ledger rows only in balanced journals. The audit then runs after SET
- * TRANSACTION READ ONLY, so any write by a section would fail the test. Assertions are limited to
+ * without invoices, a Receive a legacy refund reduced in place, duplicate reconciliation matches,
+ * invoice lines off their loaded cost) are written as rows directly, ledger rows only in balanced
+ * journals (the payments carry none). The audit then runs after SET TRANSACTION READ ONLY, so any
+ * write by a section would fail the test. Assertions are limited to
  * the fixture rows (keys): each section reports its fixture row(s) with the expected cause.
  */
 import { describe, it, expect, beforeAll, afterAll, vi } from 'vitest';
@@ -134,6 +135,13 @@ async function buildWorld(tx: Tx) {
   } });
   await journal('AP', '04-02', [{ accountId: expense.id, debit: 400 }, { accountId: ap.id, credit: 400, partyId: supplier.id }]);
   const cancelledReceive = await payment('CR', { paymentType: 'Receive', accountId: cash.id, status: 'Cancelled' });
+  // ... and a live Receive left unallocated with a later refund without a source (a legacy refund reduced it in place).
+  const refundParty = await tx.party.create({ data: { name: `IT-RA Refund Customer ${tag}`, partyType: 'Customer' } });
+  const refundPayment = (n: string, paymentType: 'Receive' | 'CustomerRefund', day: string, amount: number) => tx.payment.create({ data: {
+    ...base, paymentNumber: `PAY-RA-${tag}-${n}`, date: at(day), partyId: refundParty.id, amount, paymentType, accountId: cash.id, status: 'Submitted',
+  } });
+  const reducedReceive = await refundPayment('RR', 'Receive', '05-01', 700);
+  await refundPayment('RF', 'CustomerRefund', '05-02', 700);
 
   // recon-duplicates: the 1.1 account's row matched in two reconciliations; Completed ones off the statement.
   const recon = (day: string, statementBalance: number, bookBalance: number, status: 'Draft' | 'Completed') =>
@@ -157,7 +165,7 @@ async function buildWorld(tx: Tx) {
 
   return {
     w, cash, under11, underCash, truck, wrongRoot, interest, group, opening, untagged, openingDeposit, customer, supplier, orphanInvoice,
-    cancelledReceive, under11Row, cashUse, recB, recEarly, raised: raised!, cleared: cleared!, kept: kept!,
+    cancelledReceive, reducedReceive, under11Row, cashUse, recB, recEarly, raised: raised!, cleared: cleared!, kept: kept!,
   };
 }
 
@@ -217,6 +225,11 @@ d('reports audit (read-only)', () => {
       expect(rowOf(results, 'aging-vs-gl', f.supplier.id, 'ap-differs-from-gl')?.amount).toBe('400.00');
       expect(causesOf(results, 'aging-vs-gl', f.w.customer.id)).toEqual([]);
       expect(causesOf(results, 'aging-vs-gl', f.cancelledReceive.id)).toEqual(['cancelled-without-allocation-rows']);
+      const reduced = rowOf(results, 'aging-vs-gl', f.reducedReceive.id, 'refund-in-place-candidate');
+      expect(reduced?.amount).toBe('700.00');
+      expect(reduced?.date).toBe(`${Y}-05-01`);
+      expect(reduced?.detail).toContain(`PAY-RA-${tag}-RF 700`);
+      expect(sectionOf(results, 'aging-vs-gl').rows.filter((r) => r.cause === 'refund-without-source')).toEqual([]);
 
       // recon-duplicates.
       const aleId = await aleOf(tx, f.under11Row.id, f.cashUse.id);

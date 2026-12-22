@@ -55,13 +55,23 @@ interface ExplainJson {
   'Execution Time'?: number;
 }
 
+/**
+ * Indexes a Bitmap Heap Scan reads through: its Bitmap Index Scan children carry the Index Name
+ * but no Relation Name, under BitmapAnd / BitmapOr when several are combined.
+ */
+const bitmapIndexes = (n: PlanNode): string[] => (n.Plans ?? []).flatMap((c) =>
+  (c['Node Type'] === 'Bitmap Index Scan' && c['Index Name'] ? [c['Index Name']] : bitmapIndexes(c)));
+
 /** One line per plan: times, rows, buffers, and how the ledger table was read. */
 export function summarizePlan(explain: unknown): string {
   const top = (Array.isArray(explain) ? explain[0] : explain) as ExplainJson | undefined;
   if (!top?.Plan) return 'no plan returned';
   const reads: string[] = [];
   const walk = (n: PlanNode) => {
-    if (n['Relation Name'] === 'accounting_ledger_entries') reads.push(n['Index Name'] ? `${n['Node Type']} using ${n['Index Name']}` : `${n['Node Type']}`);
+    if (n['Relation Name'] === 'accounting_ledger_entries') {
+      const indexes = n['Index Name'] ? [n['Index Name']] : bitmapIndexes(n);
+      reads.push(indexes.length > 0 ? `${n['Node Type']} using ${indexes.join(' + ')}` : `${n['Node Type']}`);
+    }
     for (const c of n.Plans ?? []) walk(c);
   };
   walk(top.Plan);
