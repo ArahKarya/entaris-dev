@@ -67,10 +67,15 @@ describe('ReconciliationWorkspace as of the statement date (PR-9.B2)', () => {
     get.mockResolvedValue({ data: draft() });
     renderWorkspace();
     const summary = await screen.findByRole('region', { name: tf('reconciliationWorkspace.summary.label') });
-    expect(within(summary).getByText(tf('reconciliationWorkspace.summary.bookAsOf', { date: formatDate('2026-01-31') }))).toBeTruthy();
+    const bookLabel = within(summary).getByText(tf('reconciliationWorkspace.summary.bookAsOf', { date: formatDate('2026-01-31') }));
     const breakdown = screen.getByRole('region', { name: tf('reconciliationWorkspace.breakdown.label') });
     expect(within(breakdown).getByText(tf('reconciliationWorkspace.breakdown.outstandingBook', { count: 1 }))).toBeTruthy();
     expect(within(breakdown).getAllByText(/1[.,]000[.,]000[.,]00/).length).toBeGreaterThan(0);
+    // The book figure is the one of 31 Jan (199,000,000), never today's account balance after the later deposit.
+    const bookCard = bookLabel.parentElement?.parentElement as HTMLElement;
+    expect(within(bookCard).getAllByText(/^Rp\s199[.,]000[.,]000$/).length).toBeGreaterThan(0);
+    expect(within(breakdown).getByText(/^Rp\s199[.,]000[.,]000[.,]00$/)).toBeTruthy();
+    expect(screen.queryAllByText(/250[.,]000[.,]000/)).toHaveLength(0);
   });
 
   it('keeps Complete disabled while the difference is not 0.00 and says why', async () => {
@@ -146,5 +151,24 @@ describe('ReconciliationWorkspace as of the statement date (PR-9.B2)', () => {
     expect(await screen.findByText(tf('reconciliationWorkspace.summary.frozen'))).toBeTruthy();
     expect(screen.queryByRole('region', { name: tf('reconciliationWorkspace.breakdown.label') })).toBeNull();
     expect(screen.queryByRole('button', { name: tf('reconciliationWorkspace.complete') })).toBeNull();
+  });
+
+  const completed = (over: Record<string, unknown> = {}) =>
+    draft({ status: 'Completed', outstandingBook: null, unmatchedStatement: null, carriedStatement: null, difference: null, ...over });
+
+  it('does not present a loaded page as the outstanding total of a truncated Completed reconciliation', async () => {
+    get.mockResolvedValue({ data: completed({ unmatchedTruncated: true, unmatchedNextCursor: 'c1' }) });
+    renderWorkspace();
+    expect(await screen.findByText(tf('reconciliationWorkspace.book.shownMore', { count: 1 }))).toBeTruthy();
+    expect(screen.queryByText(tf('reconciliationWorkspace.book.unmatched', { count: 1 }), { exact: false })).toBeNull();
+  });
+
+  it('only states that a matched entry was voided when the line can no longer be changed', async () => {
+    const items = [{ ...draft().items[1], isMatched: true, ledgerEntryId: 'gone', matchedEntryCancelled: true }];
+    get.mockResolvedValue({ data: completed({ items }) });
+    renderWorkspace();
+    expect(await screen.findByText(tf('reconciliationWorkspace.matchVoidedNote'))).toBeTruthy();
+    expect(screen.queryByText(tf('reconciliationWorkspace.matchVoidedHint'))).toBeNull();
+    expect(screen.queryByRole('button', { name: tf('reconciliationWorkspace.unmatchLabel', { item: 'Setoran' }) })).toBeNull();
   });
 });

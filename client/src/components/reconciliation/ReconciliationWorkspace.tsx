@@ -177,7 +177,8 @@ export function ReconciliationWorkspace({ id, canEdit, onBack }: Props) {
   const editable = isDraft && canEdit;
   // Complete only at a 0.00 difference as of the statement date, with at least one statement line.
   const completeBlock = items.length === 0 ? 'noItems' : !isZeroAmount(detail.difference) ? 'unbalanced' : null;
-  const outstandingCount = detail.outstandingBook?.count ?? ledger.length;
+  // A Completed reconciliation has no live tally: the loaded rows are the total only once every page is in.
+  const outstandingCount = detail.outstandingBook?.count ?? (detailQuery.hasMore ? null : ledger.length);
 
   const matchEntry = (entry: LedgerEntry) => {
     const pick = pickStatementLine(items, entry);
@@ -232,8 +233,14 @@ export function ReconciliationWorkspace({ id, canEdit, onBack }: Props) {
               {t('reconciliationWorkspace.book.title')}
             </h2>
             <p className="text-xs text-muted-foreground">
-              {t('reconciliationWorkspace.book.unmatched', { count: outstandingCount })}
-              {detailQuery.hasMore && ` · ${t('reconciliationWorkspace.book.shown', { count: ledger.length })}`}
+              {outstandingCount === null ? (
+                t('reconciliationWorkspace.book.shownMore', { count: ledger.length })
+              ) : (
+                <>
+                  {t('reconciliationWorkspace.book.unmatched', { count: outstandingCount })}
+                  {detailQuery.hasMore && ` · ${t('reconciliationWorkspace.book.shown', { count: ledger.length })}`}
+                </>
+              )}
             </p>
           </header>
           {ledger.length === 0 ? (
@@ -414,7 +421,11 @@ export function ReconciliationWorkspace({ id, canEdit, onBack }: Props) {
                       <TableCell className="max-w-40 py-2 sm:max-w-56">
                         <p className="truncate text-foreground">{item.statementDesc || t('reconciliationWorkspace.noDescription')}</p>
                         {item.statementDate && <p className="num text-xs text-muted-foreground">{formatDate(item.statementDate)}</p>}
-                        {item.matchedEntryCancelled && <p className="text-xs text-warning-text">{t('reconciliationWorkspace.matchVoidedHint')}</p>}
+                        {item.matchedEntryCancelled && (
+                          <p className="text-xs text-warning-text">
+                            {t(editable ? 'reconciliationWorkspace.matchVoidedHint' : 'reconciliationWorkspace.matchVoidedNote')}
+                          </p>
+                        )}
                       </TableCell>
                       <TableCell numeric className="py-2 font-medium text-foreground">
                         {money(item.statementAmount)}

@@ -2081,6 +2081,8 @@
       "unmatched_other": "{{count, number}} transaksi belum dicocokkan",
       "shown_one": "{{count, number}} ditampilkan",
       "shown_other": "{{count, number}} ditampilkan",
+      "shownMore_one": "{{count, number}} ditampilkan, masih ada lagi",
+      "shownMore_other": "{{count, number}} ditampilkan, masih ada lagi",
       "loadMore": "Muat lebih banyak"
     },
     "columns": {
@@ -2126,6 +2128,7 @@
     },
     "matchVoided": "Entri buku sudah dibatalkan",
     "matchVoidedHint": "Entri buku pasangannya sudah dibatalkan. Batalkan pencocokan, lalu cocokkan dengan entri penggantinya.",
+    "matchVoidedNote": "Entri buku pasangannya sudah dibatalkan.",
     "breakdown": {
       "label": "Rincian selisih",
       "title": "Rincian selisih per tanggal statement",

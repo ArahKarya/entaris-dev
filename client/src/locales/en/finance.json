@@ -2081,6 +2081,8 @@
       "unmatched_other": "{{count, number}} transactions not matched yet",
       "shown_one": "{{count, number}} shown",
       "shown_other": "{{count, number}} shown",
+      "shownMore_one": "{{count, number}} shown, more available",
+      "shownMore_other": "{{count, number}} shown, more available",
       "loadMore": "Load more"
     },
     "columns": {
@@ -2126,6 +2128,7 @@
     },
     "matchVoided": "Book entry voided",
     "matchVoidedHint": "The matched book entry was voided. Remove the match, then match its replacement.",
+    "matchVoidedNote": "The matched book entry was voided.",
     "breakdown": {
       "label": "Difference breakdown",
       "title": "Difference breakdown as of the statement date",
