@@ -31,6 +31,7 @@ import { Pool } from 'pg';
 import { callRoute, txPrismaProxy, type RouteResult, type Tx } from '../helpers/routeHarness';
 import { createCapUser } from '../helpers/rbacFixture';
 import { assertLedgerInvariant } from '../helpers/ledgerInvariant';
+import { mappedCashAccountId } from '../helpers/systemAccountNumbers';
 import {
   assertArApClean, createPaymentFlowWorld, customerDeposit, purchaseInvoice, salesInvoice, vendorDeposit, type PaymentFlowWorld,
 } from '../helpers/paymentFlowFixture';
@@ -415,7 +416,7 @@ d('refund of a purchase return credit (owner decision #23)', () => {
       const rb = await submitPurchaseReturnInTx(tx, {
         date: day('03-10'), purchaseInvoiceId: pi.id, items: [{ purchaseInvoiceItemId: piLine.id, quantity: 200 }], reason: 'Barang rusak',
       }, w.userId);
-      const cashAccountId = (await tx.account.findFirstOrThrow({ where: { accountNumber: { startsWith: '1.1.' }, isGroup: false, isActive: true } })).id;
+      const cashAccountId = await mappedCashAccountId(tx);
       const who = await refunder(tx, 'vendor');
 
       const res = await settle('vendor', who, rb.vendorDepositId!, { date: day('03-12'), cashAmount: 500_000, cashAccountId });

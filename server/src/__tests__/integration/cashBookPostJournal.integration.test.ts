@@ -96,8 +96,8 @@ interface Books { fy: FiscalYear; cashId: string; expenseId: string; arId: strin
 async function books(tx: Tx): Promise<Books> {
   return {
     fy: await createFiscalYear(tx, { year: Y }),
-    // assertCashAccount: an ASSET numbered 1.1.x.
-    cashId: (await account(tx, 'ASSET', { prefix: '1.1.IT-CB-' })).id,
+    // assertCashAccount: an account mapped to CASH by id (E2-R19), whatever its number.
+    cashId: (await account(tx, 'ASSET', { prefix: '1.1.IT-CB-', role: 'CASH' })).id,
     expenseId: (await account(tx, 'EXPENSE')).id,
     arId: (await account(tx, 'ASSET', { role: 'AR' })).id,
     depositId: (await account(tx, 'LIABILITY', { role: 'CUSTOMER_DEPOSIT' })).id,

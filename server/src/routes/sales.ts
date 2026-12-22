@@ -56,18 +56,12 @@ router.get('/', async (req, res) => {
     // times the share of the payment that still settles the invoice, rounded per split. The share is
     // the payment's net there (its active rows plus its active refunds' negative rows, plan step 8
     // §2.6, the rule the invoice detail folds by in foldRefundRowsIntoSources) over its amount; a
-    // payment refunded off the invoice in full drops out. Cash is the CASH role (isCashAccount).
-    // Single batched query.
+    // payment refunded off the invoice in full drops out. Cash is an account mapped to CASH, by id
+    // (systemAccounts.cashAccountIdsSql, E2-R19). Single batched query.
     const invoiceIds = invoices.map((i) => i.id);
     let deductionMap: Record<string, number> = {};
     if (invoiceIds.length > 0) {
-      const cashNumbers = await systemAccounts.getCashAccountNumbers();
-      const notCash = cashNumbers.length === 0
-        ? Prisma.sql`TRUE`
-        : Prisma.sql`NOT EXISTS (
-            SELECT 1 FROM unnest(ARRAY[${Prisma.join(cashNumbers)}]::text[]) AS c(prefix)
-            WHERE left(a."accountNumber", length(c.prefix)) = c.prefix
-          )`;
+      const notCash = Prisma.sql`ps.account_id NOT IN ${systemAccounts.cashAccountIdsSql()}`;
       const rows = await prisma.$queryRaw<Array<{ invoice_id: string; total: number }>>`
         WITH settled AS (
           SELECT n.invoice_id,
@@ -87,7 +81,6 @@ router.get('/', async (req, res) => {
         FROM settled s
         JOIN payments p ON p.id = s.payer_id
         JOIN payment_splits ps ON ps.payment_id = p.id
-        JOIN accounts a ON a.id = ps.account_id
         WHERE s.net > 0
           AND p.status != 'Cancelled'
           AND p.amount > 0
@@ -174,7 +167,7 @@ router.get('/:id', async (req, res) => {
       where: { invoiceType: 'SalesInvoice', invoiceId: invoice.id, isCancelled: false },
       include: { payment: { select: PAYMENT_ALLOCATION_PAYMENT_SELECT } },
       orderBy: { payment: { date: 'asc' } },
-    })), await systemAccounts.cashAccountMatcher());
+    })), await systemAccounts.getCashAccountIds());
 
     // Get customer deposit applications for this invoice
     // Sertakan yang dibatalkan juga (read-only) agar riwayat/kronologi

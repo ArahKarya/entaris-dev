@@ -18,7 +18,6 @@ import {
 import { applyRefundToSourceInTx, lockRefundSourceInTx, refundSideOfPayment, requireRefundSource } from './paymentRefund';
 import {
   assertPostableAccounts,
-  loadAllowedRoleAccounts,
   PAYMENT_ACCOUNT_RULE,
   PAYMENT_SPLIT_RECEIVE_DEBIT_RULE,
   PAYMENT_SPLIT_RULE,
@@ -75,12 +74,13 @@ export const PAYMENT_SPLIT_NO_CASH = 'PAYMENT_SPLIT_NO_CASH';
 export const PAYMENT_ACCOUNT_NOT_SPLIT = 'PAYMENT_ACCOUNT_NOT_SPLIT';
 
 /**
- * The given accounts mapped to CASH now, matched by account id (never by number prefix: 1.1.10 is
- * not a cash account just because 1.1.1 is, plan step 8 §2.9). Read through the caller's transaction.
+ * The given accounts mapped to CASH now, matched by account id (systemAccounts.getCashAccountIds,
+ * never by number prefix: 1.1.10 is not a cash account just because 1.1.1 is, plan step 8 §2.9).
+ * Read through the caller's transaction.
  */
 async function cashAccountIdsOf(tx: Tx, accountIds: readonly string[]): Promise<Set<string>> {
-  const roles = await loadAllowedRoleAccounts(tx, [PAYMENT_SPLIT_RULE]);
-  return new Set(accountIds.filter((id) => roles.get(id)?.includes('CASH')));
+  const cash = new Set(await systemAccounts.getCashAccountIds(tx));
+  return new Set(accountIds.filter((id) => cash.has(id)));
 }
 
 /**
