@@ -62,7 +62,6 @@ export function DisposeAssetDialog({ asset, onClose }: DisposeAssetDialogProps) 
   const [acceptedMonths, setAcceptedMonths] = useState('');
   const [submitted, setSubmitted] = useState(false);
   const [arrearsOpen, setArrearsOpen] = useState(false);
-  const [error, setError] = useState('');
 
   const hasProceeds = (amount ?? 0) > 0;
   const showBuyer = kind === 'SALE' || hasProceeds;
@@ -81,6 +80,8 @@ export function DisposeAssetDialog({ asset, onClose }: DisposeAssetDialogProps) 
     () => ({ disposalDate, disposalAmount: amount ?? 0, ...(proceedsAccountId ? { proceedsAccountId } : {}) }),
     [disposalDate, amount, proceedsAccountId],
   );
+  /** Why the server refused the disposal, and the question it refused: it says nothing about another one. */
+  const [refusal, setRefusal] = useState<{ question: typeof question; message: string } | null>(null);
   const asked = useDebounce(question, PREVIEW_DELAY_MS);
   const previewQuery = useQuery({
     queryKey: ['fixed-asset-disposal-preview', asset.id, asked],
@@ -94,6 +95,10 @@ export function DisposeAssetDialog({ asset, onClose }: DisposeAssetDialogProps) 
   const preview = disposalDate ? previewQuery.data : undefined;
   /** The preview on screen answers the form as it is now. */
   const upToDate = asked === question && previewQuery.isSuccess && !previewQuery.isPlaceholderData && !previewQuery.isFetching;
+
+  const previewError = disposalDate && previewQuery.isError ? apiError(previewQuery.error, t('disposeAssetDialog.previewFailed')) : '';
+  /** A preview refused now is newer than the refusal of an earlier submit. */
+  const error = previewError || (refusal?.question === question ? refusal.message : '');
 
   const neverCharged = preview?.skippedItems ?? [];
   const neverChargedKey = neverCharged.map((m) => m.entryId).join(',');
@@ -133,7 +138,7 @@ export function DisposeAssetDialog({ asset, onClose }: DisposeAssetDialogProps) 
       onClose();
     },
     onError: (err) => {
-      setError(apiError(err, t('disposeAssetDialog.failed')));
+      setRefusal({ question, message: apiError(err, t('disposeAssetDialog.failed')) });
       // Another posting or a closed year added months since the preview: show them.
       if (apiErrorCode(err) === DISPOSAL_HAS_ARREARS) void previewQuery.refetch();
     },
@@ -141,7 +146,7 @@ export function DisposeAssetDialog({ asset, onClose }: DisposeAssetDialogProps) 
 
   const submit = () => {
     setSubmitted(true);
-    setError('');
+    setRefusal(null);
     if (Object.values(problems).some(Boolean)) return;
     dispose.mutate();
   };
@@ -241,10 +246,10 @@ export function DisposeAssetDialog({ asset, onClose }: DisposeAssetDialogProps) 
             </section>
           )}
 
-          {(error || (disposalDate && previewQuery.isError)) && (
+          {error && (
             <p role="alert" className="flex items-start gap-2 text-sm text-danger-text">
               <AlertCircle className="mt-0.5 size-4 shrink-0" aria-hidden />
-              {error || apiError(previewQuery.error, t('disposeAssetDialog.previewFailed'))}
+              {error}
             </p>
           )}
 
@@ -264,7 +269,11 @@ export function DisposeAssetDialog({ asset, onClose }: DisposeAssetDialogProps) 
           asset={asset}
           months={neverCharged}
           onClose={() => setArrearsOpen(false)}
-          onPosted={() => void previewQuery.refetch()}
+          onPosted={() => {
+            // The refusal was about the months just posted.
+            setRefusal(null);
+            void previewQuery.refetch();
+          }}
         />
       )}
     </>

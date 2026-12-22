@@ -175,6 +175,33 @@ describe('DisposeAssetDialog', () => {
     expect(submitButton()).toBeDisabled();
   });
 
+  it('drops the refusal of a disposal once the form asks something else', async () => {
+    const locked = 'Periode terkunci sampai 31 Mar 2097.';
+    const tooEarly = 'Tanggal pelepasan sebelum aset diakui.';
+    post.mockRejectedValue({ response: { status: 400, data: { error: locked, code: 'PERIOD_LOCKED' } } });
+    open();
+    await ready();
+    await chooseKind('Dibuang');
+    fireEvent.change(screen.getByLabelText(/Keterangan/), { target: { value: 'Rusak total' } });
+    fireEvent.click(submitButton());
+    expect(await screen.findByRole('alert')).toHaveTextContent(locked);
+
+    typeAmount('10.000.000');
+    await ready();
+    expect(screen.queryByRole('alert')).toBeNull();
+
+    fireEvent.click(submitButton());
+    await chooseAccount(/1\.1\.1 · Kas/);
+    await ready();
+    fireEvent.click(submitButton());
+    expect(await screen.findByRole('alert')).toHaveTextContent(locked);
+    preview = () => Promise.reject({ response: { status: 400, data: { error: tooEarly, code: 'DISPOSAL_DATE_INVALID' } } });
+    typeAmount('20.000.000');
+    await waitFor(() => expect(screen.getByRole('alert')).toHaveTextContent(tooEarly), { timeout: 3000 });
+    expect(screen.getByRole('alert')).not.toHaveTextContent(locked);
+    expect(submitButton()).toBeDisabled();
+  });
+
   it('lists the months never charged and needs them accepted', async () => {
     preview = async (params) => ({ data: answer(params, withArrears) });
     open();
@@ -202,6 +229,14 @@ describe('DisposeAssetDialog', () => {
     preview = async (params) => ({ data: answer(params, withArrears) });
     open();
     await ready();
+    const refusal = 'Ada 2 bulan penyusutan yang tidak pernah dibebankan.';
+    post.mockRejectedValueOnce({ response: { status: 409, data: { error: refusal, code: 'DISPOSAL_HAS_ARREARS' } } });
+    await chooseKind('Hilang');
+    fireEvent.change(screen.getByLabelText(/Keterangan/), { target: { value: 'Hilang saat opname' } });
+    fireEvent.click(screen.getByRole('checkbox'));
+    fireEvent.click(submitButton());
+    expect(await screen.findByText(refusal)).toBeInTheDocument();
+    await ready();
     fireEvent.click(screen.getByRole('button', { name: 'Susulkan ke Laba Ditahan' }));
     fireEvent.change(await screen.findByLabelText(/Alasan/), { target: { value: 'Belum pernah disusutkan' } });
     preview = async (params) => ({ data: answer(params) });
@@ -214,5 +249,6 @@ describe('DisposeAssetDialog', () => {
     ));
     await waitFor(() => expect(screen.queryByRole('region', { name: 'Bulan yang tidak pernah dibebankan' })).toBeNull());
     await ready();
+    expect(screen.queryByText(refusal)).toBeNull();
   });
 });
