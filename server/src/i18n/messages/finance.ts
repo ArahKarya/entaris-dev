@@ -429,6 +429,9 @@ export const FINANCE_MESSAGES: MessageDictionary = {
   "Tahun buku {0} sedang ditutup atau dibuka kembali; {1} belum bisa diproses. Coba lagi beberapa saat lagi.": "Fiscal year {0} is being closed or reopened; this {1} cannot be processed yet. Try again in a moment.",
   "Periode s.d. {0} sudah dikunci; {1} bertanggal {2} tidak bisa diposting, diubah, atau dibatalkan. Minta pemegang hak Kunci Periode memundurkan kunci.": "The period up to {0} is locked; this {1} dated {2} cannot be posted, changed or cancelled. Ask a holder of the Period Lock right to move the lock back.",
   "Tidak ada tahun buku terbuka mulai {0}. Buat atau buka kembali tahun buku terlebih dahulu.": "There is no open fiscal year from {0} onwards. Create a fiscal year or reopen one first.",
+  // Posting day (services/ledger/postingDay.ts)
+  "Belum ada tahun buku untuk tanggal {0}. Buat tahun bukunya terlebih dahulu.": "There is no fiscal year for {0} yet. Create that fiscal year first.",
+  "Periode tanggal {0} sudah dikunci atau ditutup, dan hari pertama periode terbuka ({1}) belum tiba. Posting mulai hari itu, atau minta pemegang hak Kunci Periode memundurkan kunci.": "The period of {0} is locked or closed, and the first day of the open period ({1}) has not come yet. Post from that day onwards, or ask a holder of the Period Lock right to move the lock back.",
   // Period lock (routes/periodLock.ts, services/periodLock.ts)
   "Gagal mengambil kunci periode.": "Failed to load the period lock.",
   "Gagal menyimpan kunci periode.": "Failed to save the period lock.",
