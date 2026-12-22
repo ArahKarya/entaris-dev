@@ -4,10 +4,11 @@
  *
  * Everything runs in a rollback transaction on fixture leaves (reportFixture). Rows of fixture
  * accounts are compared absolutely; the report totals cover every account in the database, so they
- * are compared as the delta between a call before and after the fixture postings.
+ * are compared as the delta between a call before and after the fixture postings, and `balanced`
+ * only as unchanged by the fixture (the absolute check lives in the buildTrialBalanceReport unit test).
  * - acceptance E2-R17: Kas opening 500 jt, March DR 100 jt CR 90 jt -> closing debit 510 jt;
  * - an account that became a group (legacy COGS on '5') and an inactive one still list, flagged;
- * - totals over all rows, balanced; a voided journal is ignored;
+ * - totals over all rows; the fixture's delta is balanced per column pair; a voided journal is ignored;
  * - no startDate: opening 0, closing = everything; invalid or reversed dates -> 400;
  * - volume: 5,000 ledger rows in one month.
  * Every test ends with assertReportsAgree.
@@ -90,11 +91,19 @@ function totalsDelta(before: TrialBalanceTotals, after: TrialBalanceTotals): Rec
 
 const money = (n: number) => new Decimal(n).toFixed(2);
 
+/** The fixture's own effect is balanced: debit delta = credit delta for opening, movement and closing. */
+function expectDeltaBalanced(delta: Record<keyof TrialBalanceTotals, string>) {
+  expect(delta.openingDebit, 'opening').toBe(delta.openingCredit);
+  expect(delta.debit, 'movement').toBe(delta.credit);
+  expect(delta.closingDebit, 'closing').toBe(delta.closingCredit);
+}
+
 d('trial balance with opening, movement and closing (year 2404)', () => {
   it('Kas opening 500 jt, March DR 100 / CR 90 -> closing debit 510 jt; group and inactive accounts listed; totals balanced', async () => {
     await inRollback(async (tx, w) => {
       const { cash, capital, revenue, expense } = w.accounts;
       const before = await trialBalance(MARCH);
+      const allBefore = await trialBalance({ endDate: MARCH.endDate });
 
       await postReportJournal(tx, w, { at: `${Y}-01-02`, sourceType: 'OPENING', lines: [{ accountId: cash.id, debit: 500 * JT }, { accountId: capital.id, credit: 500 * JT }] });
       await postReportJournal(tx, w, { at: `${Y}-03-10`, lines: [{ accountId: cash.id, debit: 100 * JT }, { accountId: revenue.id, credit: 100 * JT }] });
@@ -122,9 +131,10 @@ d('trial balance with opening, movement and closing (year 2404)', () => {
       expect(rowOf(after, expense.id)).toMatchObject({ isActive: false, debit: 60 * JT, closingDebit: 60 * JT });
 
       // Totals over every row; the fixture adds a balanced 500 jt opening and 190 jt of March movement.
-      expect(after.balanced).toBe(true);
-      expect(before.balanced).toBe(true);
-      expect(totalsDelta(before.totals, after.totals)).toEqual({
+      const delta = totalsDelta(before.totals, after.totals);
+      expectDeltaBalanced(delta);
+      expect(after.balanced).toBe(before.balanced);
+      expect(delta).toEqual({
         openingDebit: money(500 * JT), openingCredit: money(500 * JT),
         debit: money(190 * JT), credit: money(190 * JT),
         closingDebit: money(600 * JT), closingCredit: money(600 * JT),
@@ -136,7 +146,11 @@ d('trial balance with opening, movement and closing (year 2404)', () => {
       const all = await trialBalance({ endDate: MARCH.endDate });
       expect(rowOf(all, cash.id)).toMatchObject({ openingDebit: 0, debit: 600 * JT, credit: 90 * JT, closingDebit: 510 * JT, balance: 510 * JT });
       expect(all.totals.openingDebit).toBe(0);
-      expect(all.balanced).toBe(true);
+      expect(all.totals.openingCredit).toBe(0);
+      const allDelta = totalsDelta(allBefore.totals, all.totals);
+      expectDeltaBalanced(allDelta);
+      expect(allDelta).toMatchObject({ debit: money(690 * JT), credit: money(690 * JT), closingDebit: money(600 * JT), closingCredit: money(600 * JT) });
+      expect(all.balanced).toBe(allBefore.balanced);
     });
   });
 
@@ -162,8 +176,10 @@ d('trial balance with opening, movement and closing (year 2404)', () => {
       expect(money(rowOf(after, cash.id)!.debit)).toBe(total.toFixed(2));
       expect(money(rowOf(after, cash.id)!.closingDebit)).toBe(total.toFixed(2));
       expect(money(rowOf(after, revenue.id)!.closingCredit)).toBe(total.toFixed(2));
-      expect(totalsDelta(before.totals, after.totals)).toMatchObject({ debit: total.toFixed(2), credit: total.toFixed(2) });
-      expect(after.balanced).toBe(true);
+      const delta = totalsDelta(before.totals, after.totals);
+      expectDeltaBalanced(delta);
+      expect(delta).toMatchObject({ debit: total.toFixed(2), credit: total.toFixed(2) });
+      expect(after.balanced).toBe(before.balanced);
     });
   }, VOLUME_TIMEOUT);
 });
