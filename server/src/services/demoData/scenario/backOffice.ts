@@ -1,8 +1,12 @@
-// Back-office finance through the real handlers: fixed assets with their purchase journal and
+// Back-office finance through the real handlers: fixed assets owned before the cut-over date with their
 // monthly depreciation, project guarantees (one returned, one outstanding), a recurring rent
 // journal, cash book drafts (one posted, one waiting for review) and a bank reconciliation in
 // progress. Payment requests live in paymentRequests.ts.
 
+import { prisma } from '../../../lib/prisma';
+import { fiscalYearOn } from '../../../utils/periodGuard';
+import { startOfBusinessDay } from '../../../utils/businessDate';
+import { peekCutoverDate } from '../../ledger/openingBalance';
 import { DEMO_SPAN_DAYS, addDays, num, windowDate, ymd, type DemoContext } from '../context';
 
 type Mapping = { accountId: string; accountName: string };
@@ -46,29 +50,36 @@ const ASSETS = [
   { key: 'building', name: 'Gudang Distribusi', category: 'Gedung', cost: 600_000_000, months: 240, salvage: 0 },
 ] as const;
 
+/** Months depreciated before the cut-over date: bought two years earlier, from the month after. */
+const MONTHS_BEFORE_CUTOVER = 23;
+
+/** The cut-over date the opening journals of the assets are posted on, or null when its period takes no journal. */
+async function openCutoverDay(): Promise<string | null> {
+  const { day } = await peekCutoverDate(prisma);
+  const [year, lock] = await Promise.all([fiscalYearOn(prisma, startOfBusinessDay(day)), prisma.periodLock.findUnique({ where: { id: 1 } })]);
+  const locked = lock?.lockDate != null && lock.lockDate.toISOString().slice(0, 10) >= day;
+  return year && !year.isClosed && !locked ? day : null;
+}
+
 function scheduleFixedAssets(ctx: DemoContext, acc: () => BackOfficeAccounts): void {
   const created: string[] = [];
   const date = addDays(ctx.today, -DEMO_SPAN_DAYS - 1);
   ctx.schedule(date, 'Aset tetap', async () => {
+    const cutover = await openCutoverDay();
+    if (cutover === null) {
+      ctx.skip('Aset tetap', 'Periode tanggal cut-over sudah ditutup atau dikunci');
+      return;
+    }
     for (const a of ASSETS) {
       const accounts = acc().assets[a.key];
       if (!accounts) {
         ctx.skip(`Aset ${a.name}`, 'Akun Sistem aset/penyusutan belum dipetakan');
         continue;
       }
-      // The opening book value is journaled against opening equity; the asset is linked to that journal.
-      const { data: journal } = await ctx.api.post<{ id: string }>(ctx.admin, '/journals', {
-        date: ymd(date),
-        narration: `Saldo awal aset tetap: ${a.name}`,
-        items: [
-          { accountId: accounts.asset, debit: a.cost, credit: 0 },
-          { accountId: ctx.accounts.openingEquity, debit: 0, credit: a.cost },
-        ],
-      });
       const { data } = await ctx.api.post<{ id: string }>(ctx.admin, '/fixed-assets', {
         name: a.name,
         category: a.category,
-        acquisitionDate: ymd(date),
+        acquisitionDate: `${Number(cutover.slice(0, 4)) - 2}${cutover.slice(4)}`,
         acquisitionCost: a.cost,
         usefulLifeMonths: a.months,
         salvageValue: a.salvage,
@@ -76,8 +87,9 @@ function scheduleFixedAssets(ctx: DemoContext, acc: () => BackOfficeAccounts): v
         assetAccountId: accounts.asset,
         depreciationAccountId: accounts.expense,
         accumulatedDepAccountId: accounts.accum,
-        acquisitionSource: 'LINK_JOURNAL',
-        acquisitionJournalEntryId: journal.id,
+        acquisitionSource: 'OPENING',
+        openingAccumulated: Math.floor(((a.cost - a.salvage) / a.months) * MONTHS_BEFORE_CUTOVER),
+        remainingMonths: a.months - MONTHS_BEFORE_CUTOVER,
       });
       created.push(data.id);
     }
