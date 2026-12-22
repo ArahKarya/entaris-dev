@@ -4,6 +4,7 @@ import { Pool } from 'pg';
 import bcrypt from 'bcrypt';
 import "dotenv/config";
 import { shouldSeedAccruedExpense } from './seedAccruedExpense';
+import { seedAssetDisposalMapping } from './seedAssetDisposal';
 import { SEED_REPORT_PATTERN } from './seedReportPattern';
 
 // Kept in sync with prisma/migrations/2026100700000_payment_requests.sql (the
@@ -470,6 +471,11 @@ async function main() {
     }
     await prisma.systemAccountMapping.create({ data: { role, accountId, sortOrder: 0 } });
     console.log(`- Mapped system account ${role} -> ${accountNumber}`);
+  }
+
+  // Asset disposal gain/loss (E8-R3); a tenant's own mapping or own 8.6 is left alone.
+  if (await seedAssetDisposalMapping(prisma)) {
+    console.log('- Mapped system account ASSET_DISPOSAL_GAIN_LOSS -> 8.6');
   }
 
   // Pengajuan Pembayaran: "Uang Muka Karyawan" (EMPLOYEE_ADVANCE) — debited
