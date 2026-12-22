@@ -411,6 +411,10 @@ export async function postJournalInTx(
      * people pick, so no control or tax accounts. The cash book passes cashBookJournalRule.
      */
     accountRule?: PostableRule;
+    /** Rule per account id replacing accountRule there, for an account the server sets (postJournal lineRules). */
+    lineRules?: ReadonlyMap<string, PostableRule>;
+    /** Number taken beforehand with reserveDocumentNumbers when one transaction posts several journals. */
+    entryNumber?: string;
   },
 ) {
   const partyId = input.partyId ?? null;
@@ -422,6 +426,8 @@ export async function postJournalInTx(
     createdBy: input.actorId,
     now: input.now,
     accountRule: input.accountRule ?? PAYMENT_REQUEST_RULE,
+    lineRules: input.lineRules,
+    entryNumber: input.entryNumber,
     partyRule: 'off',
     ledgerPartyless: true,
     expectFiscalYearId: input.fiscalYearId,

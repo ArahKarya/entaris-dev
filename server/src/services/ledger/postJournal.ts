@@ -36,7 +36,10 @@ export interface PostJournalInput {
   /** Built with sourceKeys (services/ledger/journalSource.ts). */
   sourceKey?: string | null;
   createdBy: string;
-  /** Default: the next JV number of the journal's fiscal year. Year-end close and deposits pass their own. */
+  /**
+   * Default: the next JV number of the journal's fiscal year. Year-end close and deposits pass their
+   * own; a transaction with several journals passes numbers from reserveDocumentNumbers.
+   */
   entryNumber?: string;
   /** manualJournalRule / TEMPLATE_RULE / DOCUMENT_RULE (services/ledger/accountGuard.ts). */
   accountRule: PostableRule;
@@ -44,7 +47,8 @@ export interface PostJournalInput {
    * Rule per account id replacing accountRule for that account. Only the system account remap
    * reclass (REMAP_SOURCE_RULE on the old account, services/systemAccountRemap.ts), the opening
    * balance (OPENING_ACCOUNT_RULE on the target, services/ledger/openingBalance.ts) and the manual
-   * stock movement (STOCK_OFFSET_RULE on the offset, services/inventory/manualMovement.ts) pass it.
+   * stock movement (STOCK_OFFSET_RULE on the offset, services/inventory/manualMovement.ts) pass it;
+   * postJournalInTx (services/paymentRequestService.ts) forwards its caller's.
    */
   lineRules?: ReadonlyMap<string, PostableRule>;
   partyRule: PartyRule;
