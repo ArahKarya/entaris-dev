@@ -6,53 +6,10 @@ import { leaf, postReportJournal, type ReportAccount, type ReportWorld } from '.
 
 type Tx = Prisma.TransactionClient;
 
-/**
- * Register fixture (plan step 10 §2.8): documents that keep a register next to the ledger, and
- * assertRegistersMatchGl, which compares the two. Each register adds its own part: a reader in
- * REGISTER_PARTS and its fixture functions below. This file holds the fixed-asset part (PR-10.A0).
- */
+// The asset part (PR-10.A0) of the register fixture of PR-10.F1 (plan step 10 §2.8). The section
+// "register vs GL" is that file's, plus the assets finder; where the two branches meet, keep one copy.
 
-/** Register amount per account as of a business day, signed like the account's ledger balance. */
-type RegisterPart = (db: Tx, asOf: string) => Promise<Map<string, Decimal>>;
-
-const fixedAssetPart: RegisterPart = async (db, asOf) =>
-  new Map((await assetRegisterAsOf(db, asOf)).accounts.map((r) => [r.accountId, new Decimal(r.register.toString())]));
-
-const REGISTER_PARTS: readonly RegisterPart[] = [fixedAssetPart];
-
-export interface RegisterScope {
-  /** Accounts to compare: the fixture's own register accounts. */
-  accountIds: readonly string[];
-  /** registerDifferences before the fixture posted, for accounts that already held something. Default 0. */
-  before?: ReadonlyMap<string, Decimal>;
-}
-
-/** Ledger balance minus register, per account of `accountIds`, at the end of business day `asOf`. */
-export async function registerDifferences(db: Tx, asOf: string, accountIds: readonly string[]): Promise<Map<string, Decimal>> {
-  const gl = await accountBalancesAsOf(db, asOf, { accountIds });
-  const parts: Array<Map<string, Decimal>> = [];
-  for (const part of REGISTER_PARTS) parts.push(await part(db, asOf));
-  return new Map(accountIds.map((id) => {
-    const register = parts.reduce((s, p) => s.add(p.get(id) ?? 0), new Decimal(0));
-    return [id, new Decimal(gl.get(id)?.balance.toString() ?? 0).sub(register)];
-  }));
-}
-
-/**
- * Registers match the ledger as of business day `asOf`: on every account in scope the difference is what
- * it was before the fixture (0 for the fixture's own accounts), to the cent.
- */
-export async function assertRegistersMatchGl(db: Tx, asOf: string, scope: RegisterScope): Promise<void> {
-  if (scope.accountIds.length === 0) throw new Error('assertRegistersMatchGl: no accounts in scope');
-  for (const [id, difference] of await registerDifferences(db, asOf, scope.accountIds)) {
-    const before = scope.before?.get(id) ?? new Decimal(0);
-    if (difference.eq(before)) continue;
-    const account = await db.account.findUnique({ where: { id }, select: { accountNumber: true } });
-    throw new Error(`register ${asOf} account ${account?.accountNumber ?? id}: ledger minus register is ${difference.toFixed(2)}, expected ${before.toFixed(2)}`);
-  }
-}
-
-// ── Fixed assets ───────────────────────────────────────────────────────────
+// ---- fixed assets with their journals, row by row ----
 
 export interface AssetAccounts {
   asset: ReportAccount;
@@ -74,8 +31,6 @@ export async function createAssetAccounts(tx: Tx): Promise<AssetAccounts> {
   ] });
   return accounts;
 }
-
-export const assetScope = (a: AssetAccounts): RegisterScope => ({ accountIds: [a.asset.id, a.accum.id] });
 
 export interface AssetInput {
   /** Business day, 'YYYY-MM-DD'. */
@@ -149,4 +104,84 @@ export async function depreciate(
     data: { accumulatedDepreciation: { increment: amount }, bookValue: { decrement: amount } },
   });
   return { entryId: entry.id, journalId: journal.id };
+}
+
+/**
+ * Ledger against register on every account the asset register uses or a role maps to it.
+ * findFixedAssetRegisterDiffs (10.A9) takes its place.
+ */
+async function assetRegisterDiffs(db: Tx, { asOf }: { asOf: string }): Promise<RegisterDiff[]> {
+  const register = new Map((await assetRegisterAsOf(db, asOf)).accounts.map((r) => [r.accountId, r.register]));
+  const accounts = await db.account.findMany({
+    where: { OR: [
+      { id: { in: [...register.keys()] } },
+      { systemAccountMappings: { some: { role: { in: ['FIXED_ASSET', 'ACCUM_DEPRECIATION'] } } } },
+    ] },
+    select: { id: true, accountNumber: true, name: true },
+    orderBy: { accountNumber: 'asc' },
+  });
+  const gl = await accountBalancesAsOf(db, asOf, { accountIds: accounts.map((a) => a.id) });
+  return accounts.map(({ id, accountNumber, name }) => {
+    const held = new Decimal(gl.get(id)?.balance.toString() ?? 0);
+    const registered = new Decimal(register.get(id)?.toString() ?? 0);
+    return { accountId: id, accountNumber, name, gl: held, register: registered, difference: held.sub(registered) };
+  });
+}
+
+// ---- register vs GL ----
+
+/** One account of a register check, the shape every finder returns (plan step 10 §2.8). */
+export interface RegisterDiff {
+  accountId: string;
+  accountNumber: string;
+  name: string;
+  gl: Decimal.Value;
+  register: Decimal.Value;
+  difference: Decimal.Value;
+  note?: string;
+}
+
+export type RegisterName = 'assets' | 'guarantees' | 'advances';
+type RegisterFinder = (db: Tx, opts: { asOf: string }) => Promise<readonly RegisterDiff[]>;
+
+/** The finder of each register, added by the change that builds it (assets, guarantees, advances). */
+const REGISTER_FINDERS: Partial<Record<RegisterName, RegisterFinder>> = {
+  assets: assetRegisterDiffs,
+};
+
+/** Difference per account of the named registers as of a day, zero differences left out. */
+export type RegisterSnapshot = ReadonlyMap<string, Decimal>;
+
+/** Reads the register differences; take one before the fixture posts and pass it to assertRegistersMatchGl. */
+export async function registerDifferences(db: Tx, asOf: string, registers: readonly RegisterName[]): Promise<RegisterSnapshot> {
+  const out = new Map<string, Decimal>();
+  for (const name of registers) {
+    const finder = REGISTER_FINDERS[name];
+    if (!finder) throw new Error(`register fixture: no finder for "${name}" on this branch`);
+    for (const row of await finder(db, { asOf })) {
+      const difference = new Decimal(row.difference.toString());
+      if (!difference.isZero()) out.set(`${name}:${row.accountId}`, difference);
+    }
+  }
+  return out;
+}
+
+/**
+ * The registers equal the general ledger as of business day `asOf`, apart from differences the
+ * database already had in `before` (registerDifferences for the same day and registers): a shared
+ * database may hold old differences, a fixture must not add or change one.
+ */
+export async function assertRegistersMatchGl(
+  db: Tx,
+  asOf: string,
+  scope: { registers: readonly RegisterName[]; before?: RegisterSnapshot },
+): Promise<void> {
+  const before: RegisterSnapshot = scope.before ?? new Map();
+  const after = await registerDifferences(db, asOf, scope.registers);
+  const changed = [...new Set([...before.keys(), ...after.keys()])]
+    .map((key) => ({ key, was: before.get(key) ?? new Decimal(0), is: after.get(key) ?? new Decimal(0) }))
+    .filter((c) => !c.was.eq(c.is));
+  if (changed.length > 0) {
+    throw new Error(`registers differ from the GL on ${asOf}: ${changed.map((c) => `${c.key} ${c.was.toFixed(2)} -> ${c.is.toFixed(2)}`).join('; ')}`);
+  }
 }

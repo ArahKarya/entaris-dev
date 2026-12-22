@@ -6,7 +6,8 @@
  *   31 December 2438 alone; an entry whose journal was moved to a later day counts from that day; a
  *   voided DEP journal does not count.
  * - legacyDisposed and accumDrift are rows of their own; Cancelled assets count nowhere.
- * - opening_accumulated counts from opening_as_of; a LEGACY asset from the cut-over date.
+ * - opening_accumulated counts from opening_as_of; a LEGACY asset from the cut-over date, or from the
+ *   first fiscal year while none is stored: closing a year moves no figure.
  * - unclaimedBalance: registering a new asset against confirming a LEGACY one.
  * - assetOpeningDay: the cut-over date, the next open year, or no fiscal year.
  * - The migration: old writers give LEGACY; the CHECKs, the unique disposal journal and the foreign
@@ -28,13 +29,14 @@ import { assetOpeningDay, assetRegisterAsOf, unclaimedBalance } from '../../serv
 import { lockAccounts } from '../../services/coa/accountStructure';
 import { systemAccounts } from '../../services/systemAccounts';
 import { voidJournalByIdInTx } from '../../utils/journalCancel';
-import { FISCAL_YEAR_MISSING } from '../../utils/periodGuard';
+import { addDays, startOfBusinessDay } from '../../utils/businessDate';
+import { FISCAL_YEAR_MISSING, fiscalYearRange } from '../../utils/periodGuard';
 import { createFiscalYear } from '../helpers/periodFixture';
 import {
   assertReportsAgree, createReportWorld, leaf, mapCashAccount, postReportJournal, setCutoverDay, type ReportAccount, type ReportWorld,
 } from '../helpers/reportFixture';
 import {
-  assertRegistersMatchGl, assetScope, buyAsset, createAsset, createAssetAccounts, depreciate, registerDifferences, type AssetAccounts,
+  assertRegistersMatchGl, buyAsset, createAsset, createAssetAccounts, depreciate, registerDifferences, type AssetAccounts, type RegisterSnapshot,
 } from '../helpers/registerFixture';
 
 const hasDb = !!process.env.DATABASE_URL;
@@ -106,7 +108,20 @@ async function figures(tx: Tx, w: AssetWorld, day: string): Promise<[number, num
   return [Number(row(w.assets.asset.id)?.cost ?? 0), Number(row(w.assets.accum.id)?.accumulated ?? 0)];
 }
 
-const matches = (tx: Tx, w: AssetWorld, day: string) => assertRegistersMatchGl(tx, day, assetScope(w.assets));
+/**
+ * Takes the differences the database already has on `days`, before the test posts (and after it set the
+ * cut-over date); the function returned checks that none of them changed.
+ */
+async function watchRegister(tx: Tx, days: readonly string[]) {
+  const before = new Map<string, RegisterSnapshot>();
+  for (const day of days) before.set(day, await registerDifferences(tx, day, ['assets']));
+  return async (...only: string[]): Promise<void> => {
+    for (const day of only.length > 0 ? only : days) {
+      if (!before.has(day)) throw new Error(`watchRegister: ${day} was not watched`);
+      await assertRegistersMatchGl(tx, day, { registers: ['assets'], before: before.get(day) });
+    }
+  };
+}
 
 /** Posts the disposal journal (Dr accumulated, Dr cash, Cr asset, loss) and marks the asset Disposed. */
 async function disposePosted(tx: Tx, w: AssetWorld, a: FixedAsset, input: { day: string; accumulated: number; proceeds: number }) {
@@ -141,6 +156,7 @@ const openingInGl = (tx: Tx, w: AssetWorld, cost: number, accumulated: number, d
 d('assetRegisterAsOf', () => {
   it('next year\'s depreciation and disposal leave the figures of 31 December alone', async () => {
     await inRollback(async (tx, w) => {
+      const matches = await watchRegister(tx, [`${Y}-06-09`, `${Y}-06-10`, `${Y}-12-31`, `${NEXT}-01-31`, `${NEXT}-02-14`, `${NEXT}-02-15`]);
       const a = await buyAsset(tx, w, w.assets, { acquired: `${Y}-06-01`, journalDay: `${Y}-06-10`, cost: 120 * JT });
       await depreciate(tx, w, a, { period: `${Y}-11`, amount: 2 * JT });
       await depreciate(tx, w, a, { period: `${Y}-12`, amount: 2 * JT });
@@ -157,27 +173,29 @@ d('assetRegisterAsOf', () => {
       expect(await figures(tx, w, `${Y}-06-10`)).toEqual([120 * JT, 0]);
 
       const after = await assetRegisterAsOf(tx, `${NEXT}-02-15`);
-      expect(after.accounts.filter((r) => assetScope(w.assets).accountIds.includes(r.accountId))).toHaveLength(2);
+      expect(after.accounts.filter((r) => [w.assets.asset.id, w.assets.accum.id].includes(r.accountId))).toHaveLength(2);
       expect(after.legacyDisposed.filter((r) => r.assetId === a.id)).toEqual([]);
       expect(after.accumDrift.filter((r) => r.assetId === a.id)).toEqual([]);
-      for (const day of [`${Y}-06-09`, `${Y}-06-10`, `${Y}-12-31`, `${NEXT}-01-31`, `${NEXT}-02-14`, `${NEXT}-02-15`]) await matches(tx, w, day);
+      await matches();
     });
   }, 60_000);
 
   it('an entry follows its journal\'s day, not its period', async () => {
     await inRollback(async (tx, w) => {
+      const matches = await watchRegister(tx, [`${Y}-12-31`, `${NEXT}-01-01`, `${NEXT}-01-02`]);
       const a = await buyAsset(tx, w, w.assets, { acquired: `${Y}-10-05`, cost: 60 * JT });
       await depreciate(tx, w, a, { period: `${Y}-11`, amount: JT });
       await depreciate(tx, w, a, { period: `${Y}-12`, amount: JT, journalDay: `${NEXT}-01-02` });
       expect(await figures(tx, w, `${Y}-12-31`)).toEqual([60 * JT, JT]);
       expect(await figures(tx, w, `${NEXT}-01-01`)).toEqual([60 * JT, JT]);
       expect(await figures(tx, w, `${NEXT}-01-02`)).toEqual([60 * JT, 2 * JT]);
-      for (const day of [`${Y}-12-31`, `${NEXT}-01-01`, `${NEXT}-01-02`]) await matches(tx, w, day);
+      await matches();
     });
   }, 60_000);
 
   it('a journal late in the evening (WIB) belongs to that business day', async () => {
     await inRollback(async (tx, w) => {
+      const matches = await watchRegister(tx, [`${Y}-12-30`, `${Y}-12-31`]);
       const { journal } = await postReportJournal(tx, w, {
         at: new Date(`${Y}-12-31T23:30:00.000+07:00`),
         lines: [{ accountId: w.assets.asset.id, debit: 10 * JT }, { accountId: w.accounts.capital.id, credit: 10 * JT }],
@@ -185,12 +203,13 @@ d('assetRegisterAsOf', () => {
       await createAsset(tx, w, w.assets, { acquired: `${Y}-12-31`, cost: 10 * JT, source: 'LINK_JOURNAL', journalId: journal.id });
       expect(await figures(tx, w, `${Y}-12-30`)).toEqual([0, 0]);
       expect(await figures(tx, w, `${Y}-12-31`)).toEqual([10 * JT, 0]);
-      for (const day of [`${Y}-12-30`, `${Y}-12-31`]) await matches(tx, w, day);
+      await matches();
     });
   }, 60_000);
 
   it('a voided DEP journal does not count and shows as drift of the stored figure', async () => {
     await inRollback(async (tx, w) => {
+      const matches = await watchRegister(tx, [`${Y}-12-31`]);
       const a = await buyAsset(tx, w, w.assets, { acquired: `${Y}-01-05`, cost: 60 * JT });
       await depreciate(tx, w, a, { period: `${Y}-02`, amount: JT });
       const march = await depreciate(tx, w, a, { period: `${Y}-03`, amount: JT });
@@ -199,7 +218,7 @@ d('assetRegisterAsOf', () => {
       // Voided outside the module: the entry is still marked posted and the stored figure still 2 jt.
       await voidJournalByIdInTx(tx, march.journalId, 'penyusutan');
       expect(await figures(tx, w, `${Y}-12-31`)).toEqual([60 * JT, JT]);
-      await matches(tx, w, `${Y}-12-31`);
+      await matches();
       const drift = (await assetRegisterAsOf(tx, `${Y}-12-31`)).accumDrift.filter((r) => r.assetId === a.id);
       expect(drift.map((r) => [Number(r.stored), Number(r.expected), Number(r.difference)])).toEqual([[2 * JT, JT, JT]]);
     });
@@ -207,6 +226,7 @@ d('assetRegisterAsOf', () => {
 
   it('an asset disposed of without a journal is a row of its own, and Cancelled assets count nowhere', async () => {
     await inRollback(async (tx, w) => {
+      const matches = await watchRegister(tx, [`${NEXT}-02-09`, `${NEXT}-02-10`]);
       await openingInGl(tx, w, 100 * JT, 0);
       const a = await createAsset(tx, w, w.assets, { acquired: `${Y - 3}-04-01`, cost: 100 * JT });
       expect(a.acquisitionSource).toBe('LEGACY');
@@ -218,7 +238,7 @@ d('assetRegisterAsOf', () => {
       const before = await assetRegisterAsOf(tx, `${NEXT}-02-09`);
       expect(before.legacyDisposed.filter((r) => r.assetId === a.id)).toEqual([]);
       expect(await figures(tx, w, `${NEXT}-02-09`)).toEqual([100 * JT, 5 * JT]);
-      await matches(tx, w, `${NEXT}-02-09`);
+      await matches(`${NEXT}-02-09`);
 
       const after = await assetRegisterAsOf(tx, `${NEXT}-02-10`);
       expect(await figures(tx, w, `${NEXT}-02-10`)).toEqual([0, 0]);
@@ -226,15 +246,16 @@ d('assetRegisterAsOf', () => {
       expect(own.map((r) => [r.assetId, r.disposedOn, Number(r.cost), Number(r.accumulated)])).toEqual([[a.id, `${NEXT}-02-10`, 100 * JT, 5 * JT]]);
       expect(after.accumDrift.filter((r) => [a.id, cancelled.id].includes(r.assetId))).toEqual([]);
       // Exactly what that row carries is left in the ledger, signed like each account's balance.
-      const left = await registerDifferences(tx, `${NEXT}-02-10`, assetScope(w.assets).accountIds);
-      expect([...left.values()].map(Number)).toEqual([100 * JT, -5 * JT]);
-      await expect(matches(tx, w, `${NEXT}-02-10`)).rejects.toThrow('ledger minus register is 100000000.00');
+      const left = await registerDifferences(tx, `${NEXT}-02-10`, ['assets']);
+      expect([w.assets.asset.id, w.assets.accum.id].map((id) => Number(left.get(`assets:${id}`)))).toEqual([100 * JT, -5 * JT]);
+      await expect(matches(`${NEXT}-02-10`)).rejects.toThrow(`assets:${w.assets.asset.id} 0.00 -> 100000000.00`);
     });
   }, 60_000);
 
   it('opening accumulated depreciation counts from opening_as_of, a LEGACY asset from the cut-over date', async () => {
     await inRollback(async (tx, w) => {
       await setCutoverDay(tx, `${Y}-03-01`);
+      const matches = await watchRegister(tx, [`${Y}-02-28`, `${Y}-03-01`, `${Y}-03-31`]);
       await openingInGl(tx, w, 100 * JT + 30 * JT, 40 * JT, `${Y}-03-01`);
       const a = await createAsset(tx, w, w.assets, {
         acquired: `${Y - 2}-05-01`, cost: 100 * JT, source: 'OPENING', opening: { asOf: `${Y}-03-01`, accumulated: 40 * JT },
@@ -246,12 +267,40 @@ d('assetRegisterAsOf', () => {
       expect(await figures(tx, w, `${Y}-03-01`)).toEqual([130 * JT, 40 * JT]);
       expect(await figures(tx, w, `${Y}-03-31`)).toEqual([130 * JT, 41 * JT]);
       expect((await assetRegisterAsOf(tx, `${Y}-03-31`)).accumDrift.filter((r) => r.assetId === a.id)).toEqual([]);
-      for (const day of [`${Y}-02-28`, `${Y}-03-01`, `${Y}-03-31`]) await matches(tx, w, day);
+      await matches();
 
       // Acquired after the cut-over: from its own acquisition date.
       await createAsset(tx, w, w.assets, { acquired: `${Y}-08-15`, cost: 2 * JT });
       expect((await figures(tx, w, `${Y}-08-14`))[0]).toBe(130 * JT);
       expect((await figures(tx, w, `${Y}-08-15`))[0]).toBe(132 * JT);
+    });
+  }, 60_000);
+
+  it('without a stored cut-over date, closing the year leaves a LEGACY asset\'s past figures alone', async () => {
+    await inRollback(async (tx, w) => {
+      await tx.$executeRaw`UPDATE company_settings SET cutover_date = NULL WHERE slug = 'default'`;
+      // 2438 becomes the earliest open year, the one a cut-over date would be derived from.
+      await tx.fiscalYear.updateMany({ where: { endDate: { lt: startOfBusinessDay(`${Y}-01-01`) } }, data: { isClosed: true } });
+      const matches = await watchRegister(tx, [`${Y}-12-31`]);
+      const bought = { acquired: `${Y}-03-10`, cost: 120 * JT };
+      await postReportJournal(tx, w, { at: bought.acquired, lines: [
+        { accountId: w.assets.asset.id, debit: bought.cost }, { accountId: w.accounts.capital.id, credit: bought.cost },
+      ] });
+      const a = await createAsset(tx, w, w.assets, bought);
+      for (const month of ['04', '05', '06']) await depreciate(tx, w, a, { period: `${Y}-${month}`, amount: 2 * JT });
+      expect(await figures(tx, w, `${Y}-12-31`)).toEqual([120 * JT, 6 * JT]);
+      await matches();
+
+      await tx.fiscalYear.update({ where: { id: w.fy.id }, data: { isClosed: true } });
+      expect(await figures(tx, w, `${Y}-12-31`)).toEqual([120 * JT, 6 * JT]);
+      await matches();
+
+      // Bought before the first fiscal year: in the register from the start of that year.
+      const first = await tx.fiscalYear.findFirstOrThrow({ orderBy: { startDate: 'asc' } });
+      const start = fiscalYearRange(first).startDay;
+      await createAsset(tx, w, w.assets, { acquired: '1990-05-01', cost: 3 * JT });
+      expect((await figures(tx, w, addDays(start, -1)))[0]).toBe(0);
+      expect((await figures(tx, w, start))[0]).toBe(3 * JT);
     });
   }, 60_000);
 });

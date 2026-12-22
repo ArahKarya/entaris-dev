@@ -5,7 +5,8 @@
 //
 // Per asset, as of the end of business day D:
 //   - recognised from: the acquisition journal's day; OPENING: opening_as_of; LEGACY: the later of
-//     acquisition_date and the cut-over date (its cost can only be in the opening balance);
+//     acquisition_date and the cut-over date (its cost can only be in the opening balance), see
+//     legacyStartDay for a database without a stored cut-over date;
 //   - gone from: the disposal journal's day. An asset disposed of without a journal (before disposals
 //     were posted) leaves the register on its disposal_date and is listed in legacyDisposed, because
 //     its cost and accumulated depreciation are still in the ledger;
@@ -19,7 +20,7 @@ import { addDays, businessDayOf, startOfBusinessDay } from '../../utils/business
 import { BusinessError } from '../../utils/errors';
 import { FISCAL_YEAR_MISSING, businessDay, fiscalYearOn, fiscalYearRange } from '../../utils/periodGuard';
 import { accountMovements, rangeBounds, type Day } from '../ledger/ledgerQueries';
-import { earliestOpenYearStart, peekCutoverDate, resolveCutoverDate } from '../ledger/openingBalance';
+import { earliestOpenYearStart, resolveCutoverDate, storedCutoverDate } from '../ledger/openingBalance';
 
 type Tx = Prisma.TransactionClient;
 type Db = Tx | PrismaClient;
@@ -121,23 +122,25 @@ async function loadPostedDepreciation(db: Db, lt: Date | null, accumAccountId?: 
   return new Map(rows.map((r) => [r.assetId, { asOf: new Prisma.Decimal(r.asOf), total: new Prisma.Decimal(r.total) }]));
 }
 
-/** The cut-over day for LEGACY assets, or null when none is stored and no fiscal year is open. */
-async function legacyCutoverDay(db: Db): Promise<Day | null> {
-  try {
-    return (await peekCutoverDate(db)).day;
-  } catch (error) {
-    if (error instanceof BusinessError && error.code === FISCAL_YEAR_MISSING) return null;
-    throw error;
-  }
+/**
+ * First day a LEGACY asset can be in the register: the stored cut-over date, else the start of the first
+ * fiscal year, open or closed (null without any). Not peekCutoverDate's derived day, the start of the
+ * earliest OPEN year: that moves when a year is closed, and the figures of past days would move with it.
+ */
+async function legacyStartDay(db: Db): Promise<Day | null> {
+  const stored = await storedCutoverDate(db);
+  if (stored !== null) return stored;
+  const first = await db.fiscalYear.findFirst({ orderBy: { startDate: 'asc' } });
+  return first ? fiscalYearRange(first).startDay : null;
 }
 
 /**
  * First day the asset is in the register. An asset with a journal source whose journal is missing falls
  * back to its acquisition date, so it shows up as a difference instead of vanishing.
  */
-function recognisedOn(a: AssetFacts, cutoverDay: Day | null): Day {
+function recognisedOn(a: AssetFacts, legacyStart: Day | null): Day {
   const acquired = businessDay(a.acquisitionDate);
-  if (a.acquisitionSource === LEGACY) return cutoverDay !== null && cutoverDay > acquired ? cutoverDay : acquired;
+  if (a.acquisitionSource === LEGACY) return legacyStart !== null && legacyStart > acquired ? legacyStart : acquired;
   if (a.acquisitionSource === OPENING) return a.openingAsOf ? businessDay(a.openingAsOf) : acquired;
   return a.acquisitionJournalEntry ? businessDayOf(a.acquisitionJournalEntry.date) : acquired;
 }
@@ -186,7 +189,7 @@ export async function assetRegisterAsOf(db: Db, day: Day): Promise<AssetRegister
   const { lt } = rangeBounds({ end: day });
   const assets = await loadAssets(db);
   const posted = await loadPostedDepreciation(db, lt ?? null);
-  const cutoverDay = assets.some((a) => a.acquisitionSource === LEGACY) ? await legacyCutoverDay(db) : null;
+  const legacyStart = assets.some((a) => a.acquisitionSource === LEGACY) ? await legacyStartDay(db) : null;
 
   const totals: Totals = new Map();
   const add = (accountId: string, cost: Decimal, accumulated: Decimal): void => {
@@ -195,7 +198,7 @@ export async function assetRegisterAsOf(db: Db, day: Day): Promise<AssetRegister
   };
   const legacyDisposed: LegacyDisposedRow[] = [];
   for (const a of assets) {
-    if (recognisedOn(a, cutoverDay) > day) continue;
+    if (recognisedOn(a, legacyStart) > day) continue;
     const disposal = disposalJournalOf(a);
     if (disposal && businessDayOf(disposal.date) <= day) continue;
     const accumulated = openingAccumulatedOn(a, day).add(posted.get(a.id)?.asOf ?? ZERO);
