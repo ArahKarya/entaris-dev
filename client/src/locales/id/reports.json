@@ -67,7 +67,14 @@
     "regionLabel": "Mutasi {{name}}",
     "caption": "Mutasi akun {{number}} {{name}} dengan saldo berjalan",
     "noEntries": "Tidak ada mutasi pada periode ini",
-    "totalEntries": "Total Mutasi"
+    "totalEntries": "Total Mutasi",
+    "entryCountMore_one": "{{count}}+ mutasi",
+    "entryCountMore_other": "{{count}}+ mutasi",
+    "groupBadge": "Akun grup",
+    "inactiveBadge": "Nonaktif",
+    "truncated": "Baru {{count}} mutasi pertama yang tampil. Total dan saldo akhir sudah mencakup seluruh periode.",
+    "loadMore": "Muat lagi",
+    "moreFailed": "Mutasi berikutnya gagal dimuat."
   },
   "ledgerDetailDrawer": {
     "subtitle": "Detail Buku Besar",
@@ -230,9 +237,12 @@
     "prevPage": "Halaman sebelumnya",
     "nextPage": "Halaman berikutnya",
     "lastPage": "Halaman terakhir",
+    "truncatedNotice_one": "{{count}} akun punya mutasi lebih banyak dari yang tampil. Buka akunnya lalu pilih Muat lagi; ekspor Excel memuat semua mutasi.",
+    "truncatedNotice_other": "{{count}} akun punya mutasi lebih banyak dari yang tampil. Buka akunnya lalu pilih Muat lagi; ekspor Excel memuat semua mutasi.",
     "excel": {
       "openingMarker": "── SALDO AWAL ──",
-      "totalMarker": "── TOTAL ──"
+      "totalMarker": "── TOTAL ──",
+      "tooMany": "Buku besar lebih dari {{max}} baris, terlalu banyak untuk satu file Excel. Persempit periode atau cari akun tertentu."
     }
   },
   "profitLoss": {

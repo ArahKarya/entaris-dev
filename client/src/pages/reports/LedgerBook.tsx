@@ -3,6 +3,7 @@ import { useQuery } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
 import { ChevronLeft, ChevronRight, ChevronsLeft, ChevronsRight, Search, X } from 'lucide-react';
 import { format } from 'date-fns';
+import { toast } from 'sonner';
 import api from '@/lib/api';
 import { exportToExcel } from '@/lib/exportExcel';
 import { formatNumber } from '@/lib/format';
@@ -10,10 +11,13 @@ import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { EmptyState } from '@/components/shared';
-import { ExportMenu, ReportFilters, ReportPage, ReportState, periodLabel, useReportRange } from '@/components/report-kit';
+import { ExportMenu, ReportFilters, ReportNotice, ReportPage, ReportState, periodLabel, useReportRange } from '@/components/report-kit';
 import { LedgerAccountCard, type AccountLedger, type LedgerBookResponse } from '@/components/reports/LedgerAccountCard';
+import { fetchRemainingLines } from '@/components/reports/ledgerPaging';
 
 const PAGE_SIZE = 200;
+/** POST /reports/export refuses more rows than this. */
+const EXCEL_MAX_ROWS = 50_000;
 const ALL_HISTORY = { startDate: '', endDate: '' };
 
 const LedgerBook: React.FC = () => {
@@ -72,6 +76,7 @@ const LedgerBook: React.FC = () => {
   }, [filtered]);
 
   const totalEntries = useMemo(() => filtered.reduce((s, a) => s + a.entries.length, 0), [filtered]);
+  const truncatedCount = useMemo(() => filtered.filter((a) => a.truncated).length, [filtered]);
 
   const totalPages = pages.length;
   const safePage = Math.min(Math.max(page, 1), totalPages);
@@ -96,7 +101,9 @@ const LedgerBook: React.FC = () => {
     });
   }, []);
 
-  const handleExportExcel = () => {
+  // The export holds every line: a truncated account's further pages are read through ledger-detail
+  // (cursor loop) until the export would pass the row limit of POST /reports/export.
+  const handleExportExcel = async () => {
     const h = {
       number: t('reportsShared.accountNumber'),
       name: t('reportsShared.accountName'),
@@ -116,17 +123,27 @@ const LedgerBook: React.FC = () => {
       [h.credit]: credit,
       [h.balance]: balance,
     });
+    const tooMany = (): void => {
+      toast.error(t('ledgerBook.excel.tooMany', { max: formatNumber(EXCEL_MAX_ROWS) }));
+    };
     const rows: Record<string, Cell>[] = [];
     for (const account of filtered) {
       const { accountNumber: no, accountName: name } = account;
+      // Opening, first page, total and a blank separator, plus the further pages below.
+      const budget = EXCEL_MAX_ROWS - rows.length - account.entries.length - 3;
+      const rest = budget < 0 ? null : await fetchRemainingLines(account, { startDate, endDate }, budget);
+      if (!rest) {
+        tooMany();
+        return;
+      }
       rows.push(row(no, name, '', t('ledgerBook.excel.openingMarker'), '', '', account.openingBalance));
-      for (const entry of account.entries) {
+      for (const entry of [...account.entries, ...rest]) {
         rows.push(row(no, name, format(new Date(entry.date), 'dd/MM/yyyy'), entry.description || '', entry.debit || '', entry.credit || '', entry.runningBalance));
       }
       rows.push(row(no, name, '', t('ledgerBook.excel.totalMarker'), account.totalDebit, account.totalCredit, account.closingBalance));
       rows.push(row('', '', '', '', '', '', ''));
     }
-    exportToExcel(rows, `Buku-Besar-${startDate}-sd-${endDate}`);
+    await exportToExcel(rows, `Buku-Besar-${startDate}-sd-${endDate}`);
   };
 
   const period = startDate && endDate ? periodLabel({ startDate, endDate }) : t('kit.filters.allHistory');
@@ -184,6 +201,9 @@ const LedgerBook: React.FC = () => {
         <p className="text-xs text-muted-foreground" role="status">
           {t('ledgerBook.accountCount', { count: filtered.length })} · {t('ledgerBook.entryCount', { count: totalEntries, formatted: formatNumber(totalEntries) })}
         </p>
+        {truncatedCount > 0 && (
+          <ReportNotice tone="info">{t('ledgerBook.truncatedNotice', { count: truncatedCount })}</ReportNotice>
+        )}
         <div className="space-y-3">
           {pageAccounts.length === 0 ? (
             <EmptyState kind="empty" title={t('ledgerBook.empty')} compact />
@@ -194,6 +214,8 @@ const LedgerBook: React.FC = () => {
                 account={account}
                 expanded={expandedAccounts.has(account.accountId)}
                 onToggle={toggleAccount}
+                startDate={startDate}
+                endDate={endDate}
               />
             ))
           )}

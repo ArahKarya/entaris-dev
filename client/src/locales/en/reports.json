@@ -67,7 +67,14 @@
     "regionLabel": "Entries for {{name}}",
     "caption": "Entries for account {{number}} {{name}} with running balance",
     "noEntries": "No entries in this period",
-    "totalEntries": "Total Entries"
+    "totalEntries": "Total Entries",
+    "entryCountMore_one": "{{count}}+ entry",
+    "entryCountMore_other": "{{count}}+ entries",
+    "groupBadge": "Group account",
+    "inactiveBadge": "Inactive",
+    "truncated": "Showing the first {{count}} entries. Totals and the closing balance cover the whole period.",
+    "loadMore": "Load more",
+    "moreFailed": "The next entries could not be loaded."
   },
   "ledgerDetailDrawer": {
     "subtitle": "General Ledger Detail",
@@ -230,9 +237,12 @@
     "prevPage": "Previous page",
     "nextPage": "Next page",
     "lastPage": "Last page",
+    "truncatedNotice_one": "{{count}} account has more entries than shown. Open it and choose Load more; the Excel export holds every entry.",
+    "truncatedNotice_other": "{{count}} accounts have more entries than shown. Open them and choose Load more; the Excel export holds every entry.",
     "excel": {
       "openingMarker": "── OPENING BALANCE ──",
-      "totalMarker": "── TOTAL ──"
+      "totalMarker": "── TOTAL ──",
+      "tooMany": "The ledger has more than {{max}} rows, too many for one Excel file. Narrow the period or search for an account."
     }
   },
   "profitLoss": {
