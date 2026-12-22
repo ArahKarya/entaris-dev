@@ -28,12 +28,12 @@
       "tax": "Ringkasan PPN Keluaran, PPN Masukan, dan PPh berdasarkan periode.",
       "agingAr": "Analisis umur piutang customer berdasarkan tanggal jatuh tempo.",
       "receivableSchedule": "Daftar piutang berdasarkan jatuh tempo dan status penagihan.",
-      "profitabilityPerSku": "Margin side-by-side: Material WAC vs Loaded HPP (sudah include biaya produksi & NRV produk samping).",
+      "profitabilityPerSku": "Margin per produk dari HPP yang diposting (nilai barang keluar Surat Jalan), dengan HPP rata-rata sekarang sebagai pembanding.",
       "agingAp": "Analisis umur hutang ke supplier berdasarkan tanggal jatuh tempo.",
       "payableSchedule": "Daftar hutang berdasarkan jatuh tempo, status, dan prioritas pembayaran.",
       "poOutstanding": "Sisa Purchase Order yang belum diterima per item, nilai sisa, dan PO terlambat.",
       "supplierPerformance": "Ketepatan kirim, lead time, fill rate, dan selisih harga invoice vs PO per supplier.",
-      "hpp": "Analisis Harga Pokok Penjualan per produk, margin, dan profitabilitas.",
+      "hpp": "HPP diposting, pendapatan DPP neto, dan margin kotor per produk, neto retur.",
       "productionCostSummary": "Modal bahan baku murni/kg (angka real pembelian) vs HPP GL/kg per jenis output & gudang, lengkap yield dan produk samping.",
       "oee": "Overall Equipment Effectiveness: Availability, Performance, Quality per mesin & shift, tren harian, dan Pareto downtime."
     }
@@ -373,10 +373,12 @@
       "runCount": "Jumlah Run",
       "totalInput": "Total Input",
       "totalOutput": "Total Output",
+      "totalByProduct": "Produk Samping",
       "avgYield": "Yield Rata-rata",
       "caption": "Produksi hari ini",
       "empty": "Tidak ada produksi hari ini",
       "byProductNote": "* = produk samping",
+      "basisNote": "Jumlah dalam kg (kg, ton, kuintal); karung/pcs tidak dihitung. Total output = hasil utama tanpa produk samping. Yield rata-rata = total kg hasil utama ÷ total kg bahan dari {{count}} produksi berbasis kg; produksi tanpa yield tidak dihitung 0%.",
       "cols": {
         "runNo": "No. Run",
         "input": "Input",
@@ -409,7 +411,7 @@
   },
   "hppReport": {
     "title": "HPP per Produk",
-    "description": "Pendapatan, harga pokok penjualan, dan margin kotor per produk",
+    "description": "Pendapatan (DPP neto), HPP yang diposting, dan margin kotor per produk, sesudah retur periode ini",
     "cols": {
       "code": "Kode",
       "product": "Produk",
@@ -523,42 +525,45 @@
   },
   "productionCostSummary": {
     "title": "Modal Produksi per Periode",
-    "description": "Modal bahan baku murni dan HPP GL per kg output, per jenis dan gudang",
+    "description": "Nilai bahan keluar dan HPP GL per kg output dari nilai yang diposting, per jenis dan gudang",
     "noByproductSr": "(tanpa produk samping tercatat)",
     "cols": {
       "inputKg": "Bahan (kg)",
-      "inputRp": "Nilai Bahan Real",
+      "inputRp": "Nilai Bahan Keluar",
       "inputPerKg": "Modal Bahan/kg",
       "outputKg": "Output (kg)",
       "yield": "Yield",
-      "rawPerKg": "Modal Murni/kg",
+      "rawPerKg": "Nilai Bahan Keluar/kg",
       "glPerKg": "HPP GL/kg",
       "diffPerKg": "Selisih/kg",
       "byproductKg": "Produk Samping (kg)",
-      "output": "Jenis Output"
+      "output": "Jenis Output",
+      "packagingPerKg": "Kemasan/kg"
     },
     "excel": {
       "type": "Jenis",
       "warehouse": "Gudang",
       "runs": "Jml Produksi",
       "inputKg": "Bahan (kg)",
-      "inputRp": "Nilai Bahan Real (Rp)",
+      "inputRp": "Nilai Bahan Keluar (Rp)",
       "inputPerKg": "Modal Bahan/kg",
       "outputKg": "Output (kg)",
       "yield": "Yield (%)",
-      "rawPerKg": "Modal Bahan Baku Murni/kg",
+      "rawPerKg": "Nilai Bahan Keluar per kg",
       "glPerKg": "HPP GL/kg",
-      "diffPerKg": "Selisih GL − Murni/kg",
+      "diffPerKg": "Selisih GL − Bahan/kg",
       "byproductKg": "Produk Samping (kg)",
       "byproductRp": "Nilai Produk Samping (Rp)",
-      "conversionRp": "Biaya Konversi Estimasi (Rp)"
+      "conversionRp": "Biaya Konversi (kredit akun konversi, Rp)",
+      "packagingRp": "Nilai Kemasan Keluar (Rp)",
+      "packagingPerKg": "Kemasan per kg"
     },
     "runDetailLabel": "Rincian per nomor produksi, {{output}}, {{warehouse}}",
     "notice": {
-      "title": "Dua cara baca modal",
-      "raw": "<b>Modal Bahan Baku Murni/kg</b> = nilai bahan baku real (pembelian) dibagi kg output utama. Tanpa biaya estimasi dan produk samping. Laporan manajemen, tidak diposting ke GL.",
-      "gl": "<b>HPP GL/kg</b> = nilai yang diposting ke persediaan = bahan − NRV produk samping + biaya konversi estimasi (sesuai PSAK 14).",
-      "diff": "Selisih bertanda <b>+</b> = HPP GL lebih tinggi (biaya estimasi lebih besar dari nilai produk samping); <b>−</b> = sebaliknya."
+      "title": "Cara baca modal",
+      "raw": "<b>Nilai bahan keluar per kg</b> = nilai bahan bersatuan kg, ton, atau kuintal yang diposting keluar dari persediaan, dibagi kg output utama. Kemasan (karung, pcs) dihitung terpisah per kg. Laporan manajemen, tidak membuat jurnal.",
+      "gl": "<b>HPP GL/kg</b> = nilai output utama yang diposting ke persediaan = bahan + kemasan − NRV produk samping + biaya konversi (kredit akun biaya konversi di jurnal produksi).",
+      "diff": "Selisih bertanda <b>+</b> = HPP GL lebih tinggi dari nilai bahan (kemasan dan biaya konversi lebih besar dari nilai produk samping); <b>−</b> = sebaliknya."
     },
     "warehouseFilter": "Gudang output",
     "allWarehouses": "Semua gudang",
@@ -568,37 +573,39 @@
       "runs_one": "{{count}} run",
       "runs_other": "{{count}} run",
       "productionHint": "{{input}} kg bahan → {{output}} kg",
-      "perKgInput": "{{value}}/kg bahan",
-      "raw": "Modal Bahan Baku Murni",
+      "raw": "Nilai Bahan Keluar",
       "perKg": "{{value}}/kg",
       "yieldHint": "yield {{value}}% (campuran)",
       "gl": "HPP GL",
-      "glHint": "selisih <diff/>/kg dari modal murni"
+      "glHint": "selisih <diff/>/kg dari nilai bahan keluar",
+      "materialHint": "{{perKg}}/kg bahan, kemasan {{packaging}}"
     },
     "caption": "Modal produksi per jenis output dan gudang, {{period}}",
-    "footnote": "Pilih jenis output untuk melihat rincian per nomor produksi. Ikon peringatan = produksi tanpa produk samping tercatat (periksa input). Total adalah campuran semua jenis/gudang; bandingkan per baris untuk keputusan."
+    "footnote": "Pilih jenis output untuk melihat rincian per nomor produksi. Ikon peringatan = produksi tanpa produk samping tercatat (periksa input). Produksi tanpa output utama tampil di baris \"Tanpa hasil utama\". Yield dan angka per kg (juga di total) hanya dari produksi berbasis kg: bahan dan semua output utama dalam kg, ton, atau kuintal; produksi lain tetap masuk jumlah Rp dan kg total. Total adalah campuran semua jenis/gudang; bandingkan per baris untuk keputusan.",
+    "withoutMainOutput": "Tanpa hasil utama",
+    "nonMassMainOutput": "Output utama bukan satuan massa (pcs, karung): tanpa yield dan per kg"
   },
   "profitabilityPerSku": {
     "title": "Profitabilitas per SKU",
-    "description": "Margin per produk dengan basis HPP Material (WAC) dan HPP Loaded per batch",
-    "materialCogs": "HPP Material",
-    "materialMargin": "Margin Material",
-    "loadedCogs": "HPP Loaded",
-    "loadedMargin": "Margin Loaded",
+    "description": "Margin per produk dari HPP yang diposting, dengan HPP rata-rata sekarang sebagai pembanding",
+    "materialCogs": "HPP Rata-rata Sekarang",
+    "materialMargin": "Margin Rata-rata Sekarang",
+    "loadedCogs": "HPP Diposting",
+    "loadedMargin": "Margin Diposting",
     "coverage": "Cakupan",
-    "materialCogsWac": "HPP Material (WAC)",
+    "materialCogsWac": "HPP Rata-rata Sekarang (pembanding)",
     "ofRevenue": "{{pct}}% dari pendapatan",
     "notice": {
-      "title": "Material vs Loaded HPP",
-      "material": "<b>Material</b> = COGS pakai WAC saat ini (gambaran biaya material saja).",
-      "loaded": "<b>Loaded</b> = COGS pakai loaded HPP per batch, mencakup material + biaya produksi (listrik, buruh, dll) dikurangi produk samping NRV. Hanya tersedia untuk baris penjualan yang terhubung ke batch.",
-      "coverage": "<b>Cakupan</b> = persentase baris yang sudah terhubung ke batch. 100% = semua baris spesifik; 0% = belum ada batch dipilih."
+      "title": "HPP diposting vs rata-rata sekarang",
+      "material": "<b>Rata-rata sekarang</b> = qty neto x harga rata-rata barang hari ini. Hanya pembanding: angka ini berubah setiap kali harga rata-rata berubah.",
+      "loaded": "<b>Diposting</b> = nilai barang yang keluar lewat Surat Jalan (Invoice lama: barang keluar milik Invoice), sama dengan jurnal HPP Invoice, dikurangi nilai barang retur periode ini. Laporan bulan yang sudah lewat tidak berubah lagi.",
+      "coverage": "<b>Cakupan</b> = persentase baris Invoice yang mutasi barang keluarnya ditemukan. Di bawah 100% berarti ada baris tanpa HPP diposting."
     },
     "basis": "Basis margin",
     "basisOptions": {
-      "both": "Material + Loaded (berdampingan)",
-      "material": "Material saja",
-      "loaded": "Loaded saja"
+      "both": "Diposting + rata-rata sekarang (berdampingan)",
+      "material": "Rata-rata sekarang saja",
+      "loaded": "Diposting saja"
     },
     "caption": "Profitabilitas per SKU, {{period}}"
   },
@@ -688,6 +695,34 @@
     "page": {
       "companyFallback": "Perusahaan",
       "printedAt": "Dicetak pada"
+    }
+  },
+  "postedCogs": {
+    "title": "Cek terhadap akun HPP",
+    "reportCogs": "HPP di laporan ini",
+    "glCogs": "Mutasi akun HPP periode ini",
+    "difference": "Selisih (akun HPP − laporan)",
+    "explain": "Selisih berasal dari HPP yang bukan penjualan, misalnya sisa produksi, true-up, opname, atau jurnal manual.",
+    "salesDifference": "Jurnal HPP penjualan dan retur berbeda {{amount}} dari nilai barang keluar yang dibaca laporan. Periksa posting dokumen di periode ini.",
+    "mismatch": "Total Invoice berikut tidak sama dengan jumlah barisnya, pendapatannya dibagi apa adanya: {{invoices}}",
+    "headerTax": "Invoice lama berikut memposting PPN header sebagai pendapatan; laporan ini hanya memuat DPP-nya, jadi pendapatan laporan lebih kecil dari akun pendapatan sebesar PPN itu: {{invoices}}",
+    "sourceOther": "Asal lain ({{code}})",
+    "sources": {
+      "SalesInvoice": "Penjualan (Invoice)",
+      "SalesReturn": "Retur penjualan",
+      "InventoryTrueUp": "Koreksi nilai saat batal/edit dokumen",
+      "ProductionRun": "Produksi",
+      "StockOpname": "Stock opname",
+      "NegativeStockSettle": "True-up stok minus",
+      "LegacyCogsSettle": "Penyelesaian HPP data lama",
+      "PurchaseRevision": "Revisi harga pembelian",
+      "PurchaseLandedCost": "Biaya perolehan pembelian",
+      "PurchaseInvoice": "Invoice pembelian",
+      "GoodsReceipt": "STT/BPB",
+      "StockTransfer": "Transfer stok",
+      "OpeningBalance": "Saldo awal persediaan",
+      "DeliveryOrder": "Surat Jalan",
+      "Other": "Lainnya (jurnal manual, dll.)"
     }
   }
 }

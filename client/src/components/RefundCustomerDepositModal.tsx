@@ -18,6 +18,7 @@ import { canRefundDepositCash } from './deposit-settle/access';
 import { OffsetInvoicePicker, OffsetModeSwitch } from './deposit-settle/OffsetInvoicePicker';
 import { allocationTotal, toAllocations, type OffsetAllocationMap, type OffsetMode } from './deposit-settle/allocations';
 import { useIdempotencyKey } from '@/hooks/useIdempotencyKey';
+import { useCashAccounts } from '@/hooks/useCashAccounts';
 
 interface Deposit {
   id: string;
@@ -59,15 +60,8 @@ const RefundCustomerDepositModal: React.FC<Props> = ({ isOpen, onClose, deposit 
     enabled: isOpen && !!deposit?.party?.id,
   });
 
-  const { data: cashAccounts } = useQuery({
-    queryKey: ['cash-accounts'],
-    queryFn: async () => {
-      const res = await api.get('/coa/flat');
-      const all: any[] = res.data.data ?? res.data;
-      return all.filter((a: any) => !a.isGroup && a.accountType === 'ASSET' && a.accountNumber.startsWith('1.1'));
-    },
-    enabled: isOpen && canCash,
-  });
+  // Cash/bank = mapped to Kas & Bank by id (E2-R19), the list the server accepts.
+  const { data: cashAccounts } = useCashAccounts(isOpen && canCash);
 
   // No reset useEffect: parent uses `{refundTarget && <Modal key={id} ... />}`
   // so each deposit target gets a fresh mount + useState() defaults.

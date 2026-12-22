@@ -28,12 +28,12 @@
       "tax": "Summary of output VAT, input VAT, and income tax (PPh) by period.",
       "agingAr": "Customer receivables aging by due date.",
       "receivableSchedule": "Receivables by due date and collection status.",
-      "profitabilityPerSku": "Side-by-side margin: material WAC vs loaded COGS (includes production costs and by-product NRV).",
+      "profitabilityPerSku": "Margin per product from posted COGS (the value delivery notes took out of stock), with today's average COGS as a comparator.",
       "agingAp": "Supplier payables aging by due date.",
       "payableSchedule": "Payables by due date, status, and payment priority.",
       "poOutstanding": "Purchase Order quantities not yet received per item, remaining value, and late POs.",
       "supplierPerformance": "On-time delivery, lead time, fill rate, and invoice vs PO price variance per supplier.",
-      "hpp": "Cost of goods sold (COGS) analysis per product, margin, and profitability.",
+      "hpp": "Posted COGS, net revenue (DPP), and gross margin per product, net of returns.",
       "productionCostSummary": "Pure raw material cost/kg (actual purchase figures) vs GL COGS/kg per output type and warehouse, with yield and by-products.",
       "oee": "Overall Equipment Effectiveness: availability, performance, and quality per machine and shift, daily trend, and downtime Pareto."
     }
@@ -373,10 +373,12 @@
       "runCount": "Runs",
       "totalInput": "Total Input",
       "totalOutput": "Total Output",
+      "totalByProduct": "By-products",
       "avgYield": "Average Yield",
       "caption": "Today's production",
       "empty": "No production today",
       "byProductNote": "* = by-product",
+      "basisNote": "Quantities in kg (kg, ton, quintal); sacks/pcs are not counted. Total output = main output without by-products. Average yield = total kg of main output ÷ total kg of input over {{count}} kg-based runs; a run without a yield is not counted as 0%.",
       "cols": {
         "runNo": "Run No.",
         "input": "Input",
@@ -409,7 +411,7 @@
   },
   "hppReport": {
     "title": "COGS per Product",
-    "description": "Revenue, cost of goods sold, and gross margin per product",
+    "description": "Revenue (net DPP), posted cost of goods sold, and gross margin per product, after this period's returns",
     "cols": {
       "code": "Code",
       "product": "Product",
@@ -523,42 +525,45 @@
   },
   "productionCostSummary": {
     "title": "Production Cost per Period",
-    "description": "Pure raw material cost and GL COGS per kg of output, by type and warehouse",
+    "description": "Material value out and GL COGS per kg of output from posted values, by type and warehouse",
     "noByproductSr": "(no by-product recorded)",
     "cols": {
       "inputKg": "Material (kg)",
-      "inputRp": "Actual Material Value",
+      "inputRp": "Material Value Out",
       "inputPerKg": "Material Cost/kg",
       "outputKg": "Output (kg)",
       "yield": "Yield",
-      "rawPerKg": "Pure Cost/kg",
+      "rawPerKg": "Material Value Out/kg",
       "glPerKg": "GL COGS/kg",
       "diffPerKg": "Difference/kg",
       "byproductKg": "By-products (kg)",
-      "output": "Output Type"
+      "output": "Output Type",
+      "packagingPerKg": "Packaging/kg"
     },
     "excel": {
       "type": "Type",
       "warehouse": "Warehouse",
       "runs": "Production Runs",
       "inputKg": "Material (kg)",
-      "inputRp": "Actual Material Value (Rp)",
+      "inputRp": "Material Value Out (Rp)",
       "inputPerKg": "Material Cost/kg",
       "outputKg": "Output (kg)",
       "yield": "Yield (%)",
-      "rawPerKg": "Pure Raw Material Cost/kg",
+      "rawPerKg": "Material Value Out per kg",
       "glPerKg": "GL COGS/kg",
-      "diffPerKg": "GL − Pure Difference/kg",
+      "diffPerKg": "GL − Material Difference/kg",
       "byproductKg": "By-products (kg)",
       "byproductRp": "By-product Value (Rp)",
-      "conversionRp": "Estimated Conversion Cost (Rp)"
+      "conversionRp": "Conversion Cost (conversion account credit, Rp)",
+      "packagingRp": "Packaging Value Out (Rp)",
+      "packagingPerKg": "Packaging per kg"
     },
     "runDetailLabel": "Details per production number, {{output}}, {{warehouse}}",
     "notice": {
-      "title": "Two ways to read cost",
-      "raw": "<b>Pure Raw Material Cost/kg</b> = actual raw material value (purchases) divided by kg of main output. Excludes estimated costs and by-products. A management report, not posted to the GL.",
-      "gl": "<b>GL COGS/kg</b> = the value posted to inventory = materials − by-product NRV + estimated conversion cost (per PSAK 14).",
-      "diff": "A <b>+</b> difference means GL COGS is higher (estimated costs exceed by-product value); <b>−</b> means the opposite."
+      "title": "How to read cost",
+      "raw": "<b>Material value out per kg</b> = the posted value of materials in kg, ton or quintal taken out of inventory, divided by kg of main output. Packaging (sacks, pcs) is shown separately per kg. A management report; it posts no journal.",
+      "gl": "<b>GL COGS/kg</b> = the main output value posted to inventory = materials + packaging − by-product NRV + conversion cost (the conversion cost account credit in the production journal).",
+      "diff": "A <b>+</b> difference means GL COGS is above the material value (packaging and conversion cost exceed by-product value); <b>−</b> means the opposite."
     },
     "warehouseFilter": "Output warehouse",
     "allWarehouses": "All warehouses",
@@ -568,37 +573,39 @@
       "runs_one": "{{count}} run",
       "runs_other": "{{count}} runs",
       "productionHint": "{{input}} kg material → {{output}} kg",
-      "perKgInput": "{{value}}/kg material",
-      "raw": "Pure Raw Material Cost",
+      "raw": "Material Value Out",
       "perKg": "{{value}}/kg",
       "yieldHint": "yield {{value}}% (blended)",
       "gl": "GL COGS",
-      "glHint": "<diff/>/kg difference from pure cost"
+      "glHint": "<diff/>/kg difference from the material value out",
+      "materialHint": "{{perKg}}/kg material, packaging {{packaging}}"
     },
     "caption": "Production cost per output type and warehouse, {{period}}",
-    "footnote": "Select an output type to see details per production number. Warning icon = production with no by-product recorded (check the input). The total blends all types and warehouses; compare row by row for decisions."
+    "footnote": "Select an output type to see details per production number. Warning icon = production with no by-product recorded (check the input). Production without a main output is on the \"No main output\" row. Yield and per-kg figures (the total's too) come only from kg-based production: materials and every main output in kg, ton, or quintal; other production stays in the total Rp and kg sums. The total blends all types and warehouses; compare row by row for decisions.",
+    "withoutMainOutput": "No main output",
+    "nonMassMainOutput": "Main output not in a mass unit (pcs, sacks): no yield or per-kg figures"
   },
   "profitabilityPerSku": {
     "title": "Profitability per SKU",
-    "description": "Margin per product based on material COGS (WAC) and loaded COGS per batch",
-    "materialCogs": "Material COGS",
-    "materialMargin": "Material Margin",
-    "loadedCogs": "Loaded COGS",
-    "loadedMargin": "Loaded Margin",
+    "description": "Margin per product from posted COGS, with today's average COGS as a comparator",
+    "materialCogs": "COGS at Today's Average",
+    "materialMargin": "Margin at Today's Average",
+    "loadedCogs": "Posted COGS",
+    "loadedMargin": "Posted Margin",
     "coverage": "Coverage",
-    "materialCogsWac": "Material COGS (WAC)",
+    "materialCogsWac": "COGS at Today's Average (comparator)",
     "ofRevenue": "{{pct}}% of revenue",
     "notice": {
-      "title": "Material vs loaded COGS",
-      "material": "<b>Material</b> = COGS at the current WAC (material cost only).",
-      "loaded": "<b>Loaded</b> = COGS at the loaded cost per batch, covering material + production costs (electricity, labor, etc.) less by-product NRV. Only available for sales lines linked to a batch.",
-      "coverage": "<b>Coverage</b> = share of lines linked to a batch. 100% = every line is specific; 0% = no batch selected yet."
+      "title": "Posted COGS vs today's average",
+      "material": "<b>Today's average</b> = net quantity x the item's average cost today. A comparator only: it changes whenever the average does.",
+      "loaded": "<b>Posted</b> = the value the delivery notes took out of stock (legacy invoices: the invoice's own stock-out), the same as the invoice COGS journal, less the value of this period's returns. Past months no longer change.",
+      "coverage": "<b>Coverage</b> = share of invoice lines whose stock-out was found. Below 100% means some lines have no posted COGS."
     },
     "basis": "Margin basis",
     "basisOptions": {
-      "both": "Material + Loaded (side by side)",
-      "material": "Material only",
-      "loaded": "Loaded only"
+      "both": "Posted + today's average (side by side)",
+      "material": "Today's average only",
+      "loaded": "Posted only"
     },
     "caption": "Profitability per SKU, {{period}}"
   },
@@ -688,6 +695,34 @@
     "page": {
       "companyFallback": "Company",
       "printedAt": "Printed on"
+    }
+  },
+  "postedCogs": {
+    "title": "Check against the COGS account",
+    "reportCogs": "COGS in this report",
+    "glCogs": "COGS account movement this period",
+    "difference": "Difference (COGS account − report)",
+    "explain": "The difference is COGS that is not a sale, e.g. a production rest, true-up, stock count, or manual journal.",
+    "salesDifference": "The sales and return COGS journals differ by {{amount}} from the stock-out values the report read. Check the postings of this period.",
+    "mismatch": "These invoices' totals do not match their lines; their revenue is split as computed: {{invoices}}",
+    "headerTax": "These older invoices posted their header VAT as revenue; this report shows only their DPP, so its revenue is below the revenue account by that VAT: {{invoices}}",
+    "sourceOther": "Other origin ({{code}})",
+    "sources": {
+      "SalesInvoice": "Sales (invoice)",
+      "SalesReturn": "Sales return",
+      "InventoryTrueUp": "Value correction on a document cancel/edit",
+      "ProductionRun": "Production",
+      "StockOpname": "Stock count",
+      "NegativeStockSettle": "Negative stock true-up",
+      "LegacyCogsSettle": "Legacy COGS settlement",
+      "PurchaseRevision": "Purchase price revision",
+      "PurchaseLandedCost": "Purchase landed cost",
+      "PurchaseInvoice": "Purchase invoice",
+      "GoodsReceipt": "Goods receipt",
+      "StockTransfer": "Stock transfer",
+      "OpeningBalance": "Opening stock balance",
+      "DeliveryOrder": "Delivery note",
+      "Other": "Other (manual journal, etc.)"
     }
   }
 }

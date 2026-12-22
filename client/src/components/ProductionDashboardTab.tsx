@@ -6,6 +6,7 @@ import { useMemo } from 'react';
 import { Link } from 'react-router-dom';
 import { keepPreviousData, useQuery } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
+import type { TFunction } from 'i18next';
 import { ArrowRight, Boxes, ClipboardCheck, Factory, Layers, PackageCheck, Percent, Coins } from 'lucide-react';
 import { CartesianGrid, Line, LineChart, ReferenceLine, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts';
 import api from '@/lib/api';
@@ -23,12 +24,14 @@ import {
   conversionCost,
   countDelta,
   formatYield,
+  loadedHppHint,
   mainOutputQty,
   pointDelta,
   previousPeriod,
   topProductRows,
   yieldDomain,
   yieldTrendRows,
+  type LoadedHppHint,
   type LoadedHppTotals,
   type ProductHpp,
   type TopProduct,
@@ -68,6 +71,20 @@ interface ProductionDashboardTabProps {
 const APPROVAL_HREF = '/inventory?tab=production&view=approval';
 const linkClass =
   'inline-flex items-center gap-1 rounded-sm text-xs font-medium text-primary-hover hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring';
+
+/** The loaded HPP hint text: the per-kg figure only on the kg basis, with the runs it covers. */
+function hppHintText(t: TFunction<'dashboard'>, hint: LoadedHppHint): string {
+  switch (hint.key) {
+    case 'avgHpp':
+      return t('productionTab.avgHpp', { value: formatRupiah(hint.value) });
+    case 'avgHppPartial':
+      return t('productionTab.avgHppPartial', { value: formatRupiah(hint.value), count: hint.count, total: hint.total });
+    case 'noKgBasis':
+      return t('productionTab.noKgBasis');
+    default:
+      return t('productionTab.noHpp');
+  }
+}
 
 function useRunSummary(range: { startDate: string; endDate: string }) {
   return useQuery({
@@ -156,8 +173,8 @@ export default function ProductionDashboardTab({ onOpenRun }: ProductionDashboar
           hint={
             dashQuery.isError
               ? t('kpiCards.loadFailed')
-              : hpp && hpp.runsWithHppCount > 0
-              ? t('productionTab.avgHpp', { value: formatRupiah(hpp.avgLoadedHppPerKg) })
+              : hpp
+              ? hppHintText(t, loadedHppHint(hpp))
               : t('productionTab.noHpp')
           }
         />

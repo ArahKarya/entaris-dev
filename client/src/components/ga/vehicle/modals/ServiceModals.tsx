@@ -5,6 +5,7 @@ import { ClipboardList, Send, Wrench } from 'lucide-react';
 import { toast } from 'sonner';
 import { useTranslation } from 'react-i18next';
 import api from '@/lib/api';
+import { NO_CASH_ACCOUNTS, useCashAccounts } from '@/hooks/useCashAccounts';
 import { can } from '@/lib/permissions';
 import { SERVICE_TYPES, SERVICE_TYPE_LABELS, URGENCIES, URGENCY_LABELS } from '../constants';
 import { apiError, numOrNull } from '../vehicle-model';
@@ -45,11 +46,8 @@ export function ServiceLogModal({ assetId, onClose, onSaved }: ModalProps) {
     () => coaFlat.filter((a) => !a.isGroup && String(a.accountNumber).startsWith('6.')),
     [coaFlat],
   );
-  const sourceOptions = useMemo(
-    () =>
-      coaFlat.filter((a) => !a.isGroup && String(a.accountNumber).startsWith('1.1.')),
-    [coaFlat],
-  );
+  // The vehicle journal credits an account mapped to Kas & Bank, by id (E7-R6, E2-R19).
+  const { data: sourceOptions = NO_CASH_ACCOUNTS } = useCashAccounts(postJournal);
 
   // Smart default until the user picks one: fuel/parking/toll → 6.3, anything else → 6.7.
   const defaultAccountId = useMemo(() => {
@@ -79,7 +77,7 @@ export function ServiceLogModal({ assetId, onClose, onSaved }: ModalProps) {
     onError: (e) => toast.error(apiError(e, t('fleet.serviceModals.saveFailed'))),
   });
 
-  const label = (a: CoaAccount) => `${a.accountNumber} · ${a.name}`;
+  const label = (a: Pick<CoaAccount, 'accountNumber' | 'name'>) => `${a.accountNumber} · ${a.name}`;
 
   return (
     <ModalShell title={t('fleet.serviceModals.logTitle')} icon={Wrench} onClose={onClose}>

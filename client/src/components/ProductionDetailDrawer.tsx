@@ -11,7 +11,7 @@ import { formatRupiah, formatDate } from '../lib/formatters';
 import { Button } from '@/components/ui/button';
 import { Sheet, SheetBody, SheetContent, SheetDescription, SheetFooter, SheetHeader, SheetTitle } from '@/components/ui/sheet';
 import { LoadingState, StatusBadge } from '@/components/shared';
-import { buildPdfProps, runLineUnitCost } from './production/run-pdf-props';
+import { buildPdfProps } from './production/run-pdf-props';
 import PDFDownloadButton from './PDFDownloadButton';
 import ProductionRunPDF from '../lib/pdf/ProductionRunPDF';
 import { useCompanyPDF } from '../lib/pdf/useCompanyPDF';
@@ -70,7 +70,6 @@ export default function ProductionDetailDrawer({ runId, onClose, onCancel, canCa
   const oeeYieldPct = totalInputQty > 0
     ? Math.max(0, Math.min(1, (produkQty + sampingQty) / totalInputQty)) * 100
     : null;
-  const totalInputValue = inputLines.reduce((s: number, i: any) => s + Number(i.quantity) * runLineUnitCost(i), 0);
   const totalOutputValue = outputLines.reduce((s: number, o: any) => {
     return s + Number(o.quantity) * Number(o.unitPrice ?? 0);
   }, 0);
@@ -578,7 +577,7 @@ export default function ProductionDetailDrawer({ runId, onClose, onCancel, canCa
                 </div>
               )}
 
-              {/* Modal bahan baku murni (WAC 2) — laporan manajemen, bukan GL */}
+              {/* Material value out per kg of main output, from the posted movements (E6-R12) */}
               {run.glSummary && run.glSummary.rawMaterialPerKg != null && (
                 <div className="bg-info-subtle border border-info/30 rounded-lg p-4 space-y-1.5">
                   <h3 className="text-xs font-bold text-info-text uppercase tracking-wide mb-2 flex items-center gap-2">
@@ -587,10 +586,10 @@ export default function ProductionDetailDrawer({ runId, onClose, onCancel, canCa
                   </h3>
                   <div className="grid grid-cols-2 gap-x-4 text-xs">
                     <span className="text-muted-foreground">{t('productionDetailDrawer.rawMaterial.inputValue')}</span>
-                    <span className="text-right font-mono text-foreground">{formatRupiah(run.glSummary.inputValue)}</span>
+                    <span className="text-right font-mono text-foreground">{formatRupiah(run.glSummary.materialValue)}</span>
                     <span className="text-muted-foreground">{t('productionDetailDrawer.rawMaterial.mainOutput')}</span>
                     <span className="text-right font-mono text-foreground">
-                      {Number(run.glSummary.mainQty).toLocaleString(LOCALE)} kg
+                      {Number(run.glSummary.mainKg).toLocaleString(LOCALE)} kg
                       {run.glSummary.yieldPct != null && (
                         <span className="text-muted-foreground"> {t('productionDetailDrawer.rawMaterial.yield', { value: Number(run.glSummary.yieldPct).toLocaleString(LOCALE, { maximumFractionDigits: 2 }) })}</span>
                       )}
@@ -600,6 +599,12 @@ export default function ProductionDetailDrawer({ runId, onClose, onCancel, canCa
                     <span className="text-xs text-info-text font-medium">{t('productionDetailDrawer.rawMaterial.perKg')}</span>
                     <span className="text-base font-bold text-info-text font-mono">Rp {fmtRupiah4(Math.round(run.glSummary.rawMaterialPerKg * 100) / 100)}</span>
                   </div>
+                  {run.glSummary.packagingPerKg != null && run.glSummary.packagingValue > 0 && (
+                    <div className="flex justify-between items-baseline text-xs">
+                      <span className="text-muted-foreground">{t('productionDetailDrawer.rawMaterial.packagingPerKg', { value: formatRupiah(run.glSummary.packagingValue) })}</span>
+                      <span className="font-mono text-foreground">Rp {fmtRupiah4(Math.round(run.glSummary.packagingPerKg * 100) / 100)}</span>
+                    </div>
+                  )}
                   {run.glSummary.glPerKg != null && (
                     <div className="flex justify-between items-baseline text-xs">
                       <span className="text-muted-foreground">{t('productionDetailDrawer.rawMaterial.glPerKg')}</span>
@@ -677,7 +682,7 @@ export default function ProductionDetailDrawer({ runId, onClose, onCancel, canCa
                   <>
                     <div className="flex justify-between text-sm">
                       <span className="text-muted-foreground">{t('productionDetailDrawer.glSummary.totalInputCost')}</span>
-                      <span className="font-mono font-medium text-foreground">{formatRupiah(totalInputValue)}</span>
+                      <span className="font-mono font-medium text-foreground">{formatRupiah(Number(run.totalMaterialCost ?? 0))}</span>
                     </div>
                     <div className="flex justify-between text-sm">
                       <span className="text-muted-foreground">{t('productionDetailDrawer.glSummary.totalOutputValue')}</span>

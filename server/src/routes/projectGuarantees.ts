@@ -28,7 +28,7 @@ import { BusinessError, handleRouteError } from '../utils/errors';
 import { voidJournalByIdInTx } from '../utils/journalCancel';
 import { cancelTrail, claimCancel } from '../utils/cancelClaim';
 import { assertPeriodOpen } from '../utils/periodGuard';
-import { systemAccounts } from '../services/systemAccounts';
+import { cashAccountNotMappedError, systemAccounts } from '../services/systemAccounts';
 import { logger } from '../lib/logger';
 import { parseListPaging, parseSort } from '../utils/listQuery';
 import {
@@ -248,9 +248,7 @@ router.post('/', async (req: AuthRequest, res) => {
 
       const bankAccount = await tx.account.findUnique({ where: { id: body.accountId } });
       if (!bankAccount) throw new BusinessError('Akun kas/bank tidak ditemukan.');
-      if (!(await systemAccounts.isCashAccount(bankAccount.accountNumber))) {
-        throw new BusinessError('Akun yang dipilih bukan akun kas/bank.');
-      }
+      if (!(await systemAccounts.isCashAccountId(bankAccount.id, tx))) throw cashAccountNotMappedError(bankAccount);
 
       const party = await tx.party.findUnique({ where: { id: body.partyId } });
       if (!party) throw new BusinessError('Data pihak tidak ditemukan.');
@@ -362,9 +360,7 @@ router.post('/:id/settle', async (req: AuthRequest, res) => {
       if (returnAmount.gt(0)) {
         const acc = await tx.account.findUnique({ where: { id: body.returnAccountId! } });
         if (!acc) throw new BusinessError('Akun kas/bank tujuan tidak ditemukan.');
-        if (!(await systemAccounts.isCashAccount(acc.accountNumber))) {
-          throw new BusinessError('Akun tujuan pengembalian bukan akun kas/bank.');
-        }
+        if (!(await systemAccounts.isCashAccountId(acc.id, tx))) throw cashAccountNotMappedError(acc);
         returnAccountId = acc.id;
       }
 

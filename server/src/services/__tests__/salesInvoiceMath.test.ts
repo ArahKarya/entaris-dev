@@ -1,7 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import Decimal from 'decimal.js';
 import {
-  allocateInvoiceAdjustments, allocateLargestRemainder, allocateToLargest, headerTax, salesReturnValues, splitReturnCredit,
+  allocateInvoiceAdjustments, allocateLargestRemainder, allocateToLargest, headerTax, postedInvoiceAdjustments, salesReturnValues,
+  splitReturnCredit,
   type LineAdjustment,
 } from '../salesInvoiceMath';
 
@@ -86,6 +87,25 @@ describe('allocateInvoiceAdjustments (E4-R5)', () => {
     });
     expect(inv.taxAmount.toFixed(2)).toBe('0.01');
     expect(fixed(inv.lines.map((l) => l.taxAmount))).toEqual(['0.01', '0.00']);
+  });
+});
+
+describe('postedInvoiceAdjustments', () => {
+  const lines = [{ amount: 100_000_000, taxPct: 11, pphPct: 0 }];
+
+  it('is the plain split when the lines add up to the grand total (potongan 5 jt -> DPP neto 95 jt)', () => {
+    const posted = postedInvoiceAdjustments({ lines, potongan: 5_000_000, grandTotal: 106_000_000 });
+    expect(posted?.lines[0]!.netAmount.toFixed(2)).toBe('95000000.00');
+  });
+
+  it('puts the drift of a pre-per-line-PPN invoice into the line adjustment, as its journal posted it', () => {
+    const legacy = [{ amount: 600, taxPct: 0, pphPct: 0 }, { amount: 400, taxPct: 0, pphPct: 0 }];
+    const posted = postedInvoiceAdjustments({ lines: legacy, headerTaxPct: 11, grandTotal: 1110 });
+    expect(posted?.lines.map((l) => l.netAmount.toFixed(2))).toEqual(['666.00', '444.00']);
+  });
+
+  it('is null for any other mismatch', () => {
+    expect(postedInvoiceAdjustments({ lines, grandTotal: 1 })).toBeNull();
   });
 });
 

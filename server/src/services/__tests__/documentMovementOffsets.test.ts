@@ -155,6 +155,7 @@ describe('sales return restock movements', () => {
         status: 'Submitted',
         outstanding: '50000',
         grandTotal: '50000',
+        taxPct: '0',
         potongan: '0',
         biayaLain: '0',
         customer: { name: 'Cust' },

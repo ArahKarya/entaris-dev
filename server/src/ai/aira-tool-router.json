@@ -7258,7 +7258,7 @@
       "group": "Stok & Produksi",
       "toolset": "produksi",
       "module": "inventory",
-      "desc": "Dashboard produksi komprehensif untuk satu periode (default bulan berjalan) dibanding periode sebelumnya dengan durasi sama: volume input/output, yield, biaya, tren harian. Dapat difilter per item output.",
+      "desc": "Dashboard produksi komprehensif untuk satu periode (default bulan berjalan) dibanding periode sebelumnya dengan durasi sama: volume input/output, yield, biaya, tren harian. Dapat difilter per item output. loadedHpp.avgLoadedHppPerKg = biaya bersih (bahan + biaya − nilai produk samping) / total kg hasil utama SEMUA produk periode (bukan hanya 5 teratas di perProduct), hanya dari produksi berbasis kg (ada kg bahan, ada kg hasil utama, tidak ada hasil utama pcs/karung; aturan yang sama dengan laporan biaya produksi dan laporan harian); null bila tidak ada produksi berbasis kg (bukan Rp 0).",
       "risk": "read",
       "roles": [
         "Admin",
@@ -7297,7 +7297,7 @@
       "output": {
         "data": "object"
       },
-      "outputSummary": "Objek dashboard produksi (ringkasan periode, pembanding periode lalu, tren, rincian per item).",
+      "outputSummary": "Objek dashboard produksi (ringkasan periode, pembanding periode lalu, tren, rincian per item). loadedHpp: perProduct (5 hasil utama terbesar, tanpa produk samping), totalMaterialCost, totalCostInputSide, totalCostOutputSide, totalByproductValue, totalLoadedHpp, avgLoadedHppPerKg (null tanpa produksi berbasis kg), runsWithHppCount, totalMainKg (pembagi per kg), runsOnKgBasis (produksi yang dihitung di angka per kg; bisa lebih kecil dari runsWithHppCount).",
       "handler": "GET /api/inventory/dashboard/production",
       "permAction": "view",
       "enabled": true,
@@ -8303,7 +8303,7 @@
       "group": "Stok & Produksi",
       "toolset": "produksi",
       "module": "production",
-      "desc": "Detail satu Data Produksi: baris input/output (dengan batch sumber dan gudang), komponen biaya, mesin/downtime, jurnal GL aktif (JV-<runNumber>, revisi terbaru), dan glSummary (nilai nyata bahan keluar vs produk masuk, selisih konversi, HPP per kg, yield).",
+      "desc": "Detail satu Data Produksi: baris input/output (dengan batch sumber dan gudang), komponen biaya, mesin/downtime, jurnal GL aktif (JV-<runNumber>, revisi terbaru), dan glSummary dari nilai yang diposting, sama dengan laporan modal produksi: nilai bahan keluar (materialValue, satuan massa) dan kemasan keluar (packagingValue) terpisah, inputKg/mainKg/byproductKg dalam kg, nilai output utama dan produk samping masuk, conversionCredit (kredit konversi di jurnal aktif run: akun peran PRODUCTION_CONVERSION sekarang atau baris kredit konversi yang diposting, jadi tetap sama sesudah peran dipindah), conversionDiff (nilai masuk − nilai keluar), rawMaterialPerKg, packagingPerKg, glPerKg, yieldPct (null bila run tidak berbasis kg: tanpa kg bahan, tanpa kg output utama, atau ada output utama bersatuan lain seperti pcs/karung = nonMassMainOutput true).",
       "risk": "read",
       "roles": [
         "Admin",
@@ -9703,7 +9703,7 @@
       "group": "Bank & Kas",
       "toolset": "kas-bank",
       "module": "payment",
-      "desc": "100 baris jurnal terakhir yang menyentuh akun kas/bank (1.1.x) yang bukan hasil pembayaran (nomor bukan JV-PAY): pindah buku, biaya, penerimaan lewat jurnal manual.",
+      "desc": "100 baris jurnal terakhir yang menyentuh akun kas/bank (akun yang dipetakan Kas & Bank / CASH, per id) yang bukan hasil pembayaran (nomor bukan JV-PAY): pindah buku, biaya, penerimaan lewat jurnal manual.",
       "risk": "read",
       "roles": [
         "Admin",
@@ -9730,7 +9730,7 @@
       "group": "Bank & Kas",
       "toolset": "kas-bank",
       "module": "payment",
-      "desc": "Daftar Transaksi Kas & Bank gabungan: pembayaran dan baris jurnal pada akun kas/bank dalam satu daftar ber-paging. Filter tipe, arah masuk/keluar, status, pihak, rekening, tanggal, dan pencarian. Hanya pembayaran pada akun kas/bank yang ikut: uang muka dari retur atau kelebihan bayar (tercatat di akun Uang Muka) tidak dihitung sebagai uang masuk/keluar.",
+      "desc": "Daftar Transaksi Kas & Bank gabungan: pembayaran dan baris jurnal pada akun kas/bank dalam satu daftar ber-paging. Filter tipe, arah masuk/keluar, status, pihak, rekening, tanggal, dan pencarian. Akun kas/bank = akun yang dipetakan Kas & Bank (CASH) di Akun Sistem, per id; transfer antar dua akun CASH tampil sebagai Transfer di kedua sisi. Hanya pembayaran pada akun kas/bank yang ikut: uang muka dari retur atau kelebihan bayar (tercatat di akun Uang Muka) tidak dihitung sebagai uang masuk/keluar.",
       "risk": "read",
       "roles": [
         "Admin",
@@ -9873,7 +9873,7 @@
       "group": "Bank & Kas",
       "toolset": "kas-bank",
       "module": "payment",
-      "desc": "Ringkasan Transaksi Kas & Bank (jumlah transaksi, uang masuk, uang keluar, netto) untuk filter yang sama dengan pay_ledger. Hanya pembayaran pada akun kas/bank yang ikut: uang muka dari retur atau kelebihan bayar (tercatat di akun Uang Muka) tidak dihitung sebagai uang masuk/keluar.",
+      "desc": "Ringkasan Transaksi Kas & Bank (jumlah transaksi, uang masuk, uang keluar, netto) untuk filter yang sama dengan pay_ledger. Akun kas/bank = akun yang dipetakan Kas & Bank (CASH) di Akun Sistem, per id; transfer antar dua akun CASH tampil sebagai Transfer di kedua sisi. Hanya pembayaran pada akun kas/bank yang ikut: uang muka dari retur atau kelebihan bayar (tercatat di akun Uang Muka) tidak dihitung sebagai uang masuk/keluar.",
       "risk": "read",
       "roles": [
         "Admin",
@@ -11278,7 +11278,7 @@
       "output": {
         "report": "object"
       },
-      "outputSummary": "{date, sales, purchases, production, finance, receivables, payables, vendorDeposits, stock} — stock = snapshot nilai persediaan per gudang pada akhir tanggal tsb. vendorDeposits: uang muka Supplier dengan sisa = jumlah − alokasi aktif − refund (baris + summary totalDeposits/totalApplied/totalRefunded/totalRemaining).",
+      "outputSummary": "{date, sales, purchases, production, finance, receivables, payables, vendorDeposits, stock} — stock = snapshot nilai persediaan per gudang pada akhir tanggal tsb. production: runs[] (inputs, outputs = hasil utama lalu produk samping isByProduct=true, yieldPct tersimpan, inputKg/outputKg/byProductKg) + summary {totalRuns, totalInputKg, totalOutputKg (hasil utama saja), totalByProductKg, avgYield, runsWithYield}; semua kg lewat satuan massa (kg/ton/kuintal, karung/pcs tidak dihitung); avgYield = total kg hasil utama / total kg input dari produksi berbasis kg (tertimbang, bukan rata-rata per run), null bila tidak ada. vendorDeposits: uang muka Supplier dengan sisa = jumlah − alokasi aktif − refund (baris + summary totalDeposits/totalApplied/totalRefunded/totalRemaining).",
       "handler": "GET /api/reports/daily",
       "permAction": "view",
       "enabled": true,
@@ -11293,7 +11293,7 @@
       "group": "Laporan",
       "toolset": "laporan",
       "module": "reports",
-      "desc": "Laporan HPP/margin kotor per item dari baris faktur penjualan (status bukan Draft/Cancelled) pada periode: omzet, qty, HPP = qty x rata-rata biaya (WAC) item SAAT INI, margin. Default awal tahun s.d. hari ini. Bukan HPP dari jurnal.",
+      "desc": "Laporan HPP/margin kotor per item dari nilai yang DIPOSTING pada periode (Invoice penjualan bukan Draft/Cancelled, menurut tanggal Invoice): HPP = nilai mutasi keluar Surat Jalan aktif yang ditagih baris itu (Invoice lama tanpa Surat Jalan: mutasi keluar milik Invoice), pendapatan = DPP neto baris (sesudah potongan/biaya lain header, tanpa PPN/PPh), dikurangi retur penjualan aktif bertanggal di periode (DPP neto retur dan nilai barang masuk retur). Tidak dihitung ulang dengan rata-rata biaya sekarang. Invoice lama yang PPN header-nya dijurnal sebagai pendapatan hanya dihitung DPP-nya (meta.headerTaxInRevenue). glCheck membandingkan HPP laporan dengan mutasi akun peran HPP periode yang sama per asal (SalesInvoice, SalesReturn, InventoryTrueUp, ProductionRun, tipe mutasi stok lain, Other); difference = HPP yang bukan dari penjualan (produksi, true-up, opname, manual). Default awal tahun s.d. hari ini.",
       "risk": "read",
       "roles": [
         "Admin",
@@ -11323,7 +11323,7 @@
       "output": {
         "report": "object"
       },
-      "outputSummary": "{period, items[] {itemId, itemCode, itemName, category, totalQty, totalRevenue, totalCogs, grossMargin, marginPct}, summary {totalRevenue, totalCogs, grossProfit, grossMarginPct}}.",
+      "outputSummary": "{period, items[] {itemId, itemCode, itemName, category, unit, totalQty (neto retur), soldQty, returnedQty, totalRevenue (DPP neto, neto retur), salesRevenue, returnRevenue, totalCogs (HPP diposting, neto retur), salesCogs, returnCogs, grossMargin, marginPct}, summary {totalRevenue, totalCogs, grossProfit, grossMarginPct}, glCheck {glCogs, salesGlCogs, reportCogs, difference, salesDifference, sources[] {source, amount}}, meta {basis: posted, invoiceTotalMismatch[], headerTaxInRevenue[] {invoiceNumber, amount}}}.",
       "handler": "GET /api/reports/hpp",
       "permAction": "view",
       "enabled": true,
@@ -11546,7 +11546,7 @@
       "group": "Stok & Produksi",
       "toolset": "laporan",
       "module": "reports",
-      "desc": "Modal per periode untuk produksi: per output utama x gudang, kg & nilai bahan, kg output, yield, modal bahan baku murni/kg vs HPP GL/kg. Informasi saja, tidak membuat jurnal. Default bulan berjalan; filter opsional warehouseId.",
+      "desc": "Modal produksi per periode dari nilai yang diposting: per output utama x gudang, kg bahan (kg/ton/kuintal lewat satuan massa), nilai bahan keluar dan nilai kemasan keluar (input bukan satuan massa, mis. karung/pcs) terpisah, kg output utama, yield (kg output utama / kg bahan), nilai bahan keluar per kg (rawMaterialPerKg), kemasan per kg, HPP GL/kg, dan biaya konversi = kredit konversi di jurnal aktif run (akun peran PRODUCTION_CONVERSION sekarang atau baris kredit konversi yang diposting, tetap sesudah peran dipindah). Run tanpa output utama tampil di baris sendiri (withoutMainOutput) dan masuk jumlah total. Yield dan angka per kg (baris, grup, total) hanya dari run berbasis kg (bahan dan semua output utama dalam satuan massa); run lain masuk jumlah Rp/kg tetapi tidak ke yield dan per kg. Informasi saja, tidak membuat jurnal. Default bulan berjalan; filter opsional warehouseId.",
       "risk": "read",
       "roles": [
         "Admin",
@@ -11584,7 +11584,7 @@
       "output": {
         "data": "object"
       },
-      "outputSummary": "{period, summary[] per output+gudang, total, runs[] per production run {runNumber, inputKg, mainKg, yieldPct, rawMaterialPerKg, glPerKg, ...}}. Run batal dan run tanpa output utama dikeluarkan.",
+      "outputSummary": "{period, summary[] per output+gudang {outputName, warehouseName, withoutMainOutput, runCount, inputKg, inputRp (bahan + kemasan), materialRp, packagingRp, mainKg, mainRp, byproductKg, byproductRp, conversionCostRp (kredit akun konversi), yieldPct, inputPerKg, rawMaterialPerKg, packagingPerKg, glPerKg}, total (semua run, termasuk tanpa output utama), runs[] per production run (+ runId, runNumber, date, byproductNames), meta {basis: posted, runsWithoutMainOutput, runsWithNonMassMainOutput}}; runs[] juga nonMassMainOutput. Yield dan per kg (rawMaterialPerKg, packagingPerKg, glPerKg) hanya dari run berbasis kg, null bila tidak ada; inputPerKg dari semua run. Run batal dikeluarkan.",
       "handler": "GET /api/reports/production-cost-summary",
       "permAction": "view",
       "enabled": true,
@@ -11648,7 +11648,7 @@
       "group": "Laporan",
       "toolset": "laporan",
       "module": "reports",
-      "desc": "Profitabilitas per SKU: omzet vs HPP bahan (WAC saat ini) vs HPP loaded (biaya batch bila baris faktur memilih batch). Default awal tahun s.d. hari ini; coveragePct = porsi baris yang punya batch.",
+      "desc": "Profitabilitas per SKU dari nilai yang DIPOSTING (sama dengan rpt_hpp): loadedCogs/postedCogs = HPP diposting (mutasi keluar Surat Jalan/Invoice lama, neto retur periode), totalRevenue = DPP neto neto retur; materialCogs = qty neto x rata-rata biaya item SAAT INI, hanya pembanding. coveragePct = porsi baris Invoice yang mutasi keluarnya ditemukan (linesWithBatch/totalLines). glCheck seperti rpt_hpp. Default awal tahun s.d. hari ini.",
       "risk": "read",
       "roles": [
         "Admin",
@@ -11678,7 +11678,7 @@
       "output": {
         "report": "object"
       },
-      "outputSummary": "{period, items[] {itemId, itemCode, itemName, unit, category, totalQty, totalRevenue, materialCogs, loadedCogs, coveragePct, ...}, summary {materialGrossProfit, loadedGrossProfit, materialMarginPct, loadedMarginPct}}.",
+      "outputSummary": "{period, items[] {itemId, itemCode, itemName, unit, category, totalQty, totalRevenue, materialCogs (pembanding rata-rata sekarang), loadedCogs (= postedCogs, HPP diposting), postedCogs, coveragePct, ...}, summary {materialGrossProfit, loadedGrossProfit, materialMarginPct, loadedMarginPct}, glCheck {glCogs, reportCogs, difference, salesDifference, sources[]}, meta {basis, invoiceTotalMismatch[], headerTaxInRevenue[]}}.",
       "handler": "GET /api/reports/profitability-per-sku",
       "permAction": "view",
       "enabled": true,
@@ -17236,6 +17236,13 @@
             "IDR"
           ],
           "description": "Hanya 'IDR': pembukuan hanya rupiah, nilai lain ditolak 400. Boleh dikosongkan (akun selalu IDR)."
+        },
+        {
+          "name": "mapAsCash",
+          "in": "body",
+          "type": "boolean",
+          "required": false,
+          "description": "Hanya Admin. true = akun baru sekaligus dipetakan ke peran Kas & Bank (CASH) di Akun Sistem, ditambahkan di samping akun kas yang sudah dipetakan (tidak ada yang dilepas), dalam transaksi yang sama. Kas/bank = akun yang dipetakan CASH per id, bukan nomor 1.1.x."
         }
       ],
       "output": {
@@ -17248,7 +17255,7 @@
       "level": 1,
       "phase": 1,
       "draftCapable": false,
-      "postingEffect": "Tidak ada efek GL/stok; hanya menambah master akun (saldo awal 0).",
+      "postingEffect": "Tidak ada efek GL/stok; hanya menambah master akun (saldo awal 0). Dengan mapAsCash akun ikut menjadi Kas & Bank: Pembayaran, Pengajuan Pembayaran, Buku Kas, rekonsiliasi, uang jaminan, refund uang muka, Buku Kas & Bank, laporan harian, arus kas, dan KPI kas memperlakukannya sebagai kas.",
       "confirm_template": "Buat akun {accountNumber} - {name} ({accountType})?",
       "prerequisites": [
         "Nomor akun belum dipakai akun lain."
@@ -17260,11 +17267,14 @@
         "400 ACCOUNT_PARENT_NOT_FOUND: akun induk tidak ditemukan.",
         "400 ACCOUNT_PARENT_NOT_GROUP: induk bukan akun grup.",
         "400 ACCOUNT_PARENT_MISMATCH: tipe induk berbeda atau nomor tidak diawali nomor induk.",
-        "400: Pembukuan hanya rupiah: mata uang akun harus IDR."
+        "400: Pembukuan hanya rupiah: mata uang akun harus IDR.",
+        "403 (mapAsCash): hanya Admin yang dapat mengubah konfigurasi akun sistem; akun tidak dibuat.",
+        "400 ACCOUNT_GROUP / ACCOUNT_ROOT_TYPE (mapAsCash): akun grup atau bukan ASSET tidak bisa menjadi Kas & Bank; akun tidak dibuat."
       ],
       "related": [
         "coa_update",
-        "coa_flat"
+        "coa_flat",
+        "sysacct_get"
       ]
     },
     {
@@ -17370,7 +17380,7 @@
       ],
       "errors": [
         "400: total melebihi sisa uang muka.",
-        "400: akun yang dipilih bukan kas/bank.",
+        "400 CASH_ACCOUNT_NOT_MAPPED: akun belum dipetakan sebagai Kas & Bank (peran CASH, dicocokkan per id; nomor 1.1.x saja tidak cukup) di Pengaturan > Akun Sistem.",
         "400 DEPOSIT_OFFSET_SHORT: piutang Customer pada Invoice terbuka bertanggal sampai date tidak cukup untuk offset FIFO.",
         "400 DEPOSIT_APPLY_BEFORE_DEPOSIT: tanggal sebelum tanggal uang muka",
         "400 DEPOSIT_APPLY_BEFORE_INVOICE: Invoice yang dipilih bertanggal sesudah tanggal offset",
@@ -23834,7 +23844,7 @@
           "in": "body",
           "type": "string",
           "required": true,
-          "description": "Akun kas/bank sumber dana (akun detail aktif; bukan akun biaya)."
+          "description": "Akun kas/bank sumber dana: akun detail aktif yang dipetakan Kas & Bank (CASH) di Akun Sistem, dicocokkan per id; bukan akun biaya."
         },
         {
           "name": "paymentDate",
@@ -23861,7 +23871,7 @@
       "level": 2,
       "phase": 1,
       "draftCapable": false,
-      "postingEffect": "Jurnal JV-… (status Submitted): jenis biasa → DR akun biaya per baris (dikelompokkan per akun) / CR Kas/Bank (1.1.x); CASH_ADVANCE & TRAVEL → DR Uang Muka Karyawan (1.5.6) / CR Kas/Bank. Tahun buku harus terbuka. Tidak ada efek stok.",
+      "postingEffect": "Jurnal JV-… (status Submitted): jenis biasa → DR akun biaya per baris (dikelompokkan per akun) / CR Kas/Bank (akun CASH); CASH_ADVANCE & TRAVEL → DR Uang Muka Karyawan (1.5.6) / CR Kas/Bank. Tahun buku harus terbuka. Tidak ada efek stok.",
       "confirm_template": "BAYAR Pengajuan Pembayaran {id} dari akun {cashAccountId} tanggal {paymentDate}? Jurnal kas/bank akan diposting.",
       "accessNote": "Keuangan (payment_request edit); bukan pengaju.",
       "prerequisites": [
@@ -23874,6 +23884,7 @@
         "400: sudah dibayar",
         "400: akun biaya baris N belum diisi",
         "400: akun kas sama dengan akun biaya",
+        "400 CASH_ACCOUNT_NOT_MAPPED: akun belum dipetakan sebagai Kas & Bank (peran CASH, dicocokkan per id; nomor 1.1.x saja tidak cukup) di Pengaturan > Akun Sistem",
         "400: tahun buku ditutup",
         "400 PERIOD_LOCKED: tanggal dokumen pada atau sebelum tanggal kunci periode bulanan (period_lock_get); minta pemegang hak period.lock memundurkan kunci",
         "400 ACCOUNT_CONTROL: akun biaya adalah akun kontrol (Piutang/Hutang Usaha, Persediaan, Hutang Belum Tagih, Uang Muka Customer/Supplier) atau akun PPN; pengajuan dana tidak pernah boleh memakai akun itu, juga untuk Admin. Pilih akun beban; bayar Supplier lewat pay_record, uang muka lewat modul Uang Muka"
@@ -24222,6 +24233,7 @@
       ],
       "errors": [
         "400: pertanggungjawaban belum disetujui atasan",
+        "400 CASH_ACCOUNT_NOT_MAPPED: akun belum dipetakan sebagai Kas & Bank (peran CASH, dicocokkan per id; nomor 1.1.x saja tidak cukup) di Pengaturan > Akun Sistem (akun kas pengembalian sisa / kekurangan)",
         "400: tanggal sebelum tanggal bayar",
         "400: tahun buku ditutup",
         "400 PERIOD_LOCKED: tanggal dokumen pada atau sebelum tanggal kunci periode bulanan (period_lock_get); minta pemegang hak period.lock memundurkan kunci",
@@ -25021,7 +25033,7 @@
           "in": "body",
           "type": "uuid",
           "required": true,
-          "description": "Akun kas/bank sumber dana."
+          "description": "Akun kas/bank sumber dana (dipetakan Kas & Bank / CASH di Akun Sistem, per id)."
         },
         {
           "name": "expectedReturnDate",
@@ -25056,7 +25068,7 @@
         "Akun kas/bank valid"
       ],
       "errors": [
-        "400: Akun yang dipilih bukan akun kas/bank",
+        "400 CASH_ACCOUNT_NOT_MAPPED: akun belum dipetakan sebagai Kas & Bank (peran CASH, dicocokkan per id; nomor 1.1.x saja tidak cukup) di Pengaturan > Akun Sistem",
         "400: Pihak sudah tidak aktif",
         "400 PERIOD_LOCKED: tanggal dokumen pada atau sebelum tanggal kunci periode bulanan (period_lock_get); minta pemegang hak period.lock memundurkan kunci"
       ],
@@ -25151,7 +25163,7 @@
       "errors": [
         "400: Uang jaminan berstatus {status}, tidak bisa di-settle",
         "400: Akun hangus harus akun beban (EXPENSE)",
-        "400: Akun tujuan pengembalian bukan akun kas/bank",
+        "400 CASH_ACCOUNT_NOT_MAPPED: akun belum dipetakan sebagai Kas & Bank (peran CASH, dicocokkan per id; nomor 1.1.x saja tidak cukup) di Pengaturan > Akun Sistem",
         "400: total melebihi sisa jaminan",
         "400 PERIOD_LOCKED: tanggal dokumen pada atau sebelum tanggal kunci periode bulanan (period_lock_get); minta pemegang hak period.lock memundurkan kunci"
       ],
@@ -26615,7 +26627,7 @@
           "in": "body",
           "type": "string",
           "required": true,
-          "description": "ID akun kas/bank (harus akun kas)."
+          "description": "ID akun kas/bank (harus dipetakan Kas & Bank / CASH di Akun Sistem, per id)."
         },
         {
           "name": "statementDate",
@@ -26652,7 +26664,7 @@
       "postingEffect": "Tidak ada efek GL/stok (sesi Draft; hanya mencatat saldo buku dan saldo statement).",
       "confirm_template": "Buat sesi rekonsiliasi akun {accountId} tanggal statement {statementDate}, saldo statement Rp {statementBalance}. Setujui?",
       "errors": [
-        "400: Akun yang dipilih bukan akun kas/bank",
+        "400 CASH_ACCOUNT_NOT_MAPPED: akun belum dipetakan sebagai Kas & Bank (peran CASH, dicocokkan per id; nomor 1.1.x saja tidak cukup) di Pengaturan > Akun Sistem",
         "400: Akun tidak ditemukan"
       ],
       "related": [
@@ -28814,7 +28826,7 @@
       "confirm_template": "Selesaikan sisa uang muka vendor {id} pada tanggal {date}: offset hutang Rp {offsetAmount}, refund kas Rp {cashAmount} ke akun {cashAccountId}. Setujui?",
       "errors": [
         "400: Total melebihi sisa uang muka",
-        "400: Akun yang dipilih bukan kas/bank",
+        "400 CASH_ACCOUNT_NOT_MAPPED: akun belum dipetakan sebagai Kas & Bank (peran CASH, dicocokkan per id; nomor 1.1.x saja tidak cukup) di Pengaturan > Akun Sistem",
         "400: Uang muka sudah dibatalkan",
         "400 DEPOSIT_OFFSET_SHORT: hutang ke Supplier pada Invoice terbuka bertanggal sampai date tidak cukup untuk offset FIFO.",
         "400 DEPOSIT_APPLY_BEFORE_DEPOSIT: tanggal sebelum tanggal uang muka",
@@ -36287,7 +36299,7 @@
       "group": "Bank & Kas",
       "toolset": "kas-bank",
       "module": "journal",
-      "desc": "Katalog untuk klasifikasi buku kas: akun lawan yang boleh dipakai (id, kode, nama, tipe, penanda kas, peran sistem), akun kas/bank yang bisa dipilih sebagai kas draft, aturan jenis transaksi -> jurnal DR/CR, batas baris, dan pola terpelajari (keterangan -> akun hasil koreksi manusia sebelumnya) sebagai petunjuk. WAJIB dipanggil sebelum kas_buat_draft_dari_baris; klasifikasikan HANYA dengan kode dari daftar ini.",
+      "desc": "Katalog untuk klasifikasi buku kas: akun lawan yang boleh dipakai (id, kode, nama, tipe, penanda kas, peran sistem), akun kas/bank yang bisa dipilih sebagai kas draft (hanya akun yang dipetakan Kas & Bank / CASH, per id; penanda kas akun mengikuti aturan yang sama), aturan jenis transaksi -> jurnal DR/CR, batas baris, dan pola terpelajari (keterangan -> akun hasil koreksi manusia sebelumnya) sebagai petunjuk. WAJIB dipanggil sebelum kas_buat_draft_dari_baris; klasifikasikan HANYA dengan kode dari daftar ini.",
       "risk": "read",
       "roles": [
         "Admin",
@@ -36645,12 +36657,12 @@
       "accessNote": "Pemegang izin edit modul Jurnal (sama dengan jurnal manual). Admin diberi notifikasi bila draft berasal dari AIRA.",
       "prerequisites": [
         "Panggil kas_daftar_akun dulu; pakai hanya kode akun dari daftarnya.",
-        "Akun kas draft adalah akun kas/bank (1.1.x atau dipetakan CASH)."
+        "Akun kas draft adalah akun yang dipetakan Kas & Bank (CASH) di Akun Sistem, per id."
       ],
       "errors": [
         "400: baris tidak valid (rowErrors: nominal <= 0, masuk dan keluar sekaligus, tanggal salah, keterangan kosong)",
         "400: lebih dari 300 baris",
-        "400: akun kas bukan akun kas/bank",
+        "400 CASH_ACCOUNT_NOT_MAPPED: akun belum dipetakan sebagai Kas & Bank (peran CASH, dicocokkan per id; nomor 1.1.x saja tidak cukup) di Pengaturan > Akun Sistem",
         "403: tidak punya izin Jurnal (edit)"
       ],
       "related": [
@@ -36744,7 +36756,8 @@
       "confirm_template": "Ubah header draft buku kas {id}.",
       "errors": [
         "400: draft sudah Posted/Discarded",
-        "400: akun kas tidak valid atau sama dengan akun lawan suatu baris"
+        "400: akun kas tidak valid atau sama dengan akun lawan suatu baris",
+        "400 CASH_ACCOUNT_NOT_MAPPED: akun belum dipetakan sebagai Kas & Bank (peran CASH, dicocokkan per id; nomor 1.1.x saja tidak cukup) di Pengaturan > Akun Sistem"
       ],
       "related": [
         "kas_draft_get"

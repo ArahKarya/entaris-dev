@@ -146,7 +146,7 @@ d('GET /api/coa/flat step 8 account rule pickers (PR-8.F3)', () => {
       const prefixNumber = `${firstCash?.account.accountNumber ?? cash.accountNumber}${YEAR}${++seq}`;
       const prefixTwin = await account(tx, 'ASSET', { number: prefixNumber });
       systemAccounts.invalidateCache();
-      expect(await systemAccounts.isCashAccount(prefixNumber)).toBe(true);
+      expect(await systemAccounts.isCashAccountId(prefixTwin.id, tx)).toBe(false);
 
       const rows = await listed('payment_split');
       const ids = new Set(rows.map((a) => a.id));

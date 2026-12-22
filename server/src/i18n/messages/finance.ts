@@ -160,7 +160,6 @@ export const FINANCE_MESSAGES: MessageDictionary = {
   "Uang jaminan berstatus {0}, tidak bisa di-settle.": "Guarantee deposit has status {0} and cannot be settled.",
   "Jumlah settlement ({0}) melebihi sisa jaminan ({1}).": "Settlement amount ({0}) exceeds the remaining guarantee ({1}).",
   "Akun kas/bank tujuan tidak ditemukan.": "Destination cash/bank account not found.",
-  "Akun tujuan pengembalian bukan akun kas/bank.": "The refund destination account is not a cash/bank account.",
   "Akun beban tidak ditemukan.": "Expense account not found.",
   "Akun hangus harus akun beban (EXPENSE).": "The forfeit account must be an expense account (EXPENSE).",
   "Akun beban tidak boleh akun grup.": "The expense account cannot be a group account.",
@@ -233,6 +232,8 @@ export const FINANCE_MESSAGES: MessageDictionary = {
   "Role \"{0}\" hanya boleh memiliki 1 akun, tapi diberikan {1}.": "Role \"{0}\" can have only 1 account, but {1} were given.",
   "Konfigurasi akun sistem diperbarui.": "System account configuration updated.",
   "Gagal menyimpan konfigurasi akun sistem.": "Failed to save the system account configuration.",
+  // cash definition (E2-R19): services/systemAccounts.ts cashAccountNotMappedError
+  "Akun {0} belum dipetakan sebagai Kas & Bank. Petakan di Pengaturan > Akun Sistem.": "Account {0} is not mapped as Cash & Bank. Map it in Settings > System Accounts.",
   // system accounts (E2-R8): remap with balance-sheet reclass and sweep (services/systemAccountRemap.ts)
   "Akun asal reklas": "Reclass source account",
   "Alasan wajib diisi untuk memindahkan saldo.": "A reason is required to transfer the balance.",
@@ -309,7 +310,6 @@ export const FINANCE_MESSAGES: MessageDictionary = {
   "Pilih supplier penerima pembayaran.": "Select the supplier receiving the payment.",
   "Cost center tidak ditemukan.": "Cost center not found.",
   "Baris rincian tidak ditemukan pada pengajuan ini.": "Line not found on this payment request.",
-  "Akun sumber dana harus akun kas/bank (1.1.x).": "The funding account must be a cash/bank account (1.1.x).",
   "Total rincian tidak sama dengan total pengajuan. Muat ulang halaman.": "Line total does not match the payment request total. Reload the page.",
   "Tanggal bayar tidak valid.": "Invalid payment date.",
   "Pertanggungjawaban tidak sedang menunggu persetujuan.": "Settlement is not waiting for approval.",

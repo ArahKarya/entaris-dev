@@ -28,6 +28,8 @@ export const CreateAccountSchema = z.object({
   parentId: z.string().nullable().optional(),
   isGroup: z.boolean().optional(),
   currency: rupiahOnly('Pembukuan hanya rupiah: mata uang akun harus IDR.').optional(),
+  // Admin only: map the new account to the CASH role in the same transaction (E2-R19).
+  mapAsCash: z.boolean().optional(),
 });
 
 // Root type, account type and parent are fixed by the number and the parent at creation and never

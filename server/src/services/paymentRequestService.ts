@@ -15,6 +15,7 @@ import { PaymentRequestInputSchema } from '../utils/schemas';
 import { cancelJournalInTx } from './gaFinance';
 import { PAYMENT_REQUEST_RULE, assertPostableAccounts, loadControlAccountMap, type PostableRule } from './ledger/accountGuard';
 import { postJournal } from './ledger/postJournal';
+import { cashAccountNotMappedError, systemAccounts } from './systemAccounts';
 import { checkLineRate, validateTravel } from './paymentRequestTravel';
 import { initialSettlementStatus } from './paymentRequestSettlementRules';
 import {
@@ -375,12 +376,14 @@ export async function resolveAdvanceAccountId(tx: Tx): Promise<string | null> {
   return mapping?.accountId ?? null;
 }
 
+/**
+ * The cash or bank account of a payment request, its settlement and the cash book: an active detail
+ * account mapped to CASH by id (systemAccounts.isCashAccountId; no 1.1 prefix fallback, E2-R19),
+ * else CASH_ACCOUNT_NOT_MAPPED.
+ */
 export async function assertCashAccount(tx: Tx, accountId: string) {
   const acc = await assertDetailAccount(tx, accountId, 'Akun kas/bank');
-  const isCashMapped = (await tx.systemAccountMapping.count({ where: { role: 'CASH', accountId } })) > 0;
-  if (acc.accountType !== 'ASSET' || !(isCashMapped || acc.accountNumber.startsWith('1.1'))) {
-    throw new BusinessError('Akun sumber dana harus akun kas/bank (1.1.x).');
-  }
+  if (!(await systemAccounts.isCashAccountId(acc.id, tx))) throw cashAccountNotMappedError(acc);
   return acc;
 }
 

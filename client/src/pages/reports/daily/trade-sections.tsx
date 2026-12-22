@@ -70,7 +70,7 @@ const runColumns = (t: T): DataColumn<ProductionRun>[] => [
     header: t('dailyReport.production.cols.output'),
     render: (r) => r.outputs.map((o) => `${o.itemName} (${qty(o.quantity)} ${o.unit})${o.isByProduct ? ' *' : ''}`).join(', '),
   },
-  { key: 'yield', header: t('dailyReport.production.cols.yield'), numeric: true, render: (r) => (r.yieldPct ? `${r.yieldPct}%` : '—') },
+  { key: 'yield', header: t('dailyReport.production.cols.yield'), numeric: true, render: (r) => (r.yieldPct != null ? `${r.yieldPct}%` : '—') },
 ];
 
 export function ProductionSection({ data }: { data: DailyData['production'] }) {
@@ -85,9 +85,13 @@ export function ProductionSection({ data }: { data: DailyData['production'] }) {
           { label: t('dailyReport.production.runCount'), value: s.totalRuns },
           { label: t('dailyReport.production.totalInput'), value: `${qty(s.totalInputKg)} kg` },
           { label: t('dailyReport.production.totalOutput'), value: `${qty(s.totalOutputKg)} kg` },
-          { label: t('dailyReport.production.avgYield'), value: s.avgYield > 0 ? `${s.avgYield}%` : '—' },
+          { label: t('dailyReport.production.totalByProduct'), value: `${qty(s.totalByProductKg)} kg` },
+          { label: t('dailyReport.production.avgYield'), value: s.avgYield != null ? `${s.avgYield}%` : '—' },
         ]}
       />
+      {s.totalRuns > 0 && (
+        <p className="mb-2 text-xs text-muted-foreground">{t('dailyReport.production.basisNote', { count: s.runsWithYield })}</p>
+      )}
       <ReportDataTable caption={t('dailyReport.production.caption')} columns={runColumns(t)} rows={data.runs} getRowKey={(r) => r.runNumber} emptyText={t('dailyReport.production.empty')} maxHeightClass="max-h-96" />
       {data.runs.some((r) => r.outputs.some((o) => o.isByProduct)) && (
         <p className="mt-2 text-xs text-muted-foreground">{t('dailyReport.production.byProductNote')}</p>

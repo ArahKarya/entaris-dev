@@ -206,8 +206,31 @@ export const mainOutputQty = (s: Pick<ProductionKpiSummary, 'outputQty' | 'bypro
 export interface LoadedHppTotals {
   totalCostInputSide: number;
   totalCostOutputSide: number;
-  avgLoadedHppPerKg: number;
+  /** Net loaded cost per kg of main output of the runs on the kg basis; null when none is. */
+  avgLoadedHppPerKg: number | null;
   runsWithHppCount: number;
+  /** Runs behind avgLoadedHppPerKg (kg in, kg of main output, no main output in pcs or karung). */
+  runsOnKgBasis: number;
+}
+
+/** The loaded HPP hint of the conversion cost card: `dashboard:productionTab.<key>`. */
+export type LoadedHppHint =
+  | { key: 'noHpp' }
+  | { key: 'noKgBasis' }
+  | { key: 'avgHpp'; value: number }
+  | { key: 'avgHppPartial'; value: number; count: number; total: number };
+
+/**
+ * The average loaded HPP per kg only when a run of the period is on the kg basis (never a placeholder
+ * Rp 0/kg), saying how many of the runs with HPP it covers when it is not all of them.
+ */
+export function loadedHppHint(h: LoadedHppTotals): LoadedHppHint {
+  if (h.runsWithHppCount <= 0) return { key: 'noHpp' };
+  if (h.avgLoadedHppPerKg == null || !(h.runsOnKgBasis > 0)) return { key: 'noKgBasis' };
+  if (h.runsOnKgBasis < h.runsWithHppCount) {
+    return { key: 'avgHppPartial', value: h.avgLoadedHppPerKg, count: h.runsOnKgBasis, total: h.runsWithHppCount };
+  }
+  return { key: 'avgHpp', value: h.avgLoadedHppPerKg };
 }
 
 /** Conversion cost of the period (input- + output-side standard costs), null when no run has HPP. */

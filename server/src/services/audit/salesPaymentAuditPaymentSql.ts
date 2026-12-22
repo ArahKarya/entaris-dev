@@ -57,7 +57,8 @@ const unsourced = (o: PaymentSqlOptions, alias: string) =>
  * payable, inventory and item inventory accounts), tax or non-cash asset account, or a liability /
  * equity account (decision #11); the withheld tax account on a Receive is listed apart (allowed by
  * #11). And live cash payments without splits whose account is not exactly a CASH account
- * (`cash-by-prefix-only` when today's prefix match lets it through, services/systemAccounts.ts).
+ * (`cash-by-prefix-only` when the number prefix rule used before E2-R19 let it through; cash is now
+ * the CASH role by id, services/systemAccounts.ts getCashAccountIds).
  * Return credits and opening deposits are not cash payments and are skipped.
  */
 export function paymentSplitsSql(): Prisma.Sql {

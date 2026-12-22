@@ -266,17 +266,17 @@
   "profitabilityPerSku": {
     "title": "Profitability per SKU",
     "fallbackDescription": "Latest data: last 12 months (no sales in the selected period)",
-    "description": "Material vs loaded COGS margin (top 10 by revenue)",
+    "description": "Posted vs today's-average COGS margin (top 10 by revenue)",
     "fullReport": "Full report",
     "empty": "No inventory-linked sales in this period yet",
     "revenue": "Revenue",
-    "materialMargin": "Material margin",
-    "loadedMargin": "Loaded margin",
+    "materialMargin": "Margin at today's average",
+    "loadedMargin": "Posted margin",
     "product": "Product",
-    "matPct": "Mat %",
-    "loadedPct": "Loaded %",
+    "matPct": "Avg %",
+    "loadedPct": "Posted %",
     "coverage": "Coverage",
-    "coverageNote": "<b>Coverage</b> = share of lines linked to a batch. 100% means the loaded margin is most accurate."
+    "coverageNote": "<b>Coverage</b> = share of invoice lines whose stock-out was found. 100% means every line has a posted COGS."
   },
   "recentActivities": {
     "title": "Latest Cash Transactions",
@@ -640,6 +640,8 @@
     "conversionCost": "Conversion Cost",
     "avgHpp": "Average COGS {{value}}/kg",
     "noHpp": "no COGS in the period yet",
+    "avgHppPartial": "Average COGS {{value}}/kg from {{count}} of {{total}} runs (kg basis)",
+    "noKgBasis": "no run on the kg basis for a COGS per kg",
     "summaryError": "Couldn't load the production summary.",
     "mixedUnits": "Quantities use mixed units; figures are summed as is.",
     "trendTitle": "Daily yield trend",

@@ -279,12 +279,13 @@
     "processes": "Proses Dijalankan ({{count}})",
     "rawMaterial": {
       "glPerKg": "HPP GL / kg (dibanding)",
-      "inputValue": "Nilai bahan baku (real)",
+      "inputValue": "Nilai bahan keluar (diposting)",
       "mainOutput": "÷ Output utama",
-      "note": "Laporan manajemen: hanya pembelian bahan baku (angka real), tanpa biaya estimasi & produk samping. Tidak diposting ke GL.",
-      "perKg": "Modal bahan baku murni / kg",
-      "title": "Modal Bahan Baku Murni",
-      "yield": "(yield {{value}}%)"
+      "note": "Laporan manajemen: nilai bahan bersatuan kg, ton, atau kuintal yang diposting keluar, dibagi kg output utama. Kemasan (karung, pcs) dihitung terpisah. Tidak membuat jurnal.",
+      "perKg": "Nilai bahan keluar / kg",
+      "title": "Nilai Bahan Keluar",
+      "yield": "(yield {{value}}%)",
+      "packagingPerKg": "Kemasan / kg (nilai {{value}})"
     },
     "reference": "Referensi:",
     "shiftLabel": "Shift {{shift}}",

@@ -66,10 +66,11 @@ router.get('/', async (req, res) => {
 // GET /api/payments/cash-journals — journal entries affecting cash/bank accounts (not already linked to payments)
 router.get('/cash-journals', async (_req, res) => {
   try {
-    // Find journal items that touch cash accounts (1.1.x) and aren't linked to payments
+    // Journal items on an account mapped to CASH (by id, E2-R19) that aren't linked to payments
+    const cashAccountIds = await systemAccounts.getCashAccountIds(prisma);
     const cashItems = await prisma.journalItem.findMany({
       where: {
-        account: { accountNumber: { startsWith: '1.1' }, isGroup: false },
+        accountId: { in: cashAccountIds },
         journalEntry: {
           status: { not: 'Cancelled' },
           // Exclude journals linked to payments (they start with JV-PAY)

@@ -48,11 +48,12 @@ Ringkasan angka cepat (kas, piutang, hutang, rasio) ada di toolset **dashboard**
 - **Konvensi tanda**: saldo ditampilkan pada sisi normal akun. Aset dan beban = debit dikurangi kredit; kewajiban, ekuitas, dan pendapatan = kredit dikurangi debit. Laba bersih = total pendapatan dikurangi total beban.
 - **Laba rugi** hanya memuat akun rootType REVENUE dan EXPENSE, berjenjang (grup + anak); akun saldo nol disembunyikan, grup tetap tampil. Beban pokok penjualan (akun 5) dan Selisih Harga Pembelian (5.11) masuk sebagai beban.
 - **Neraca** menambahkan baris sintetis "Laba Tahun Berjalan" (akun 3.4) dari total pendapatan dikurangi beban sampai tanggal posisi, dan membuang akun riil 3.3.1 agar tidak ganda. Jadi total ekuitas sudah termasuk laba berjalan.
-- **Arus kas** dibangun dari mutasi akun kas/bank sistem (1.1.x); mutasi dikelompokkan berdasarkan akun lawan: pendapatan/beban/piutang/hutang = operasi, akun 1.6/1.7 = investasi, ekuitas atau 2.3 = pendanaan, sisanya masuk operasi.
+- **Arus kas** dibangun dari mutasi akun yang dipetakan Kas & Bank (peran CASH) di Akun Sistem, dicocokkan per id (bukan awalan nomor 1.1.x); mutasi dikelompokkan berdasarkan akun lawan: pendapatan/beban/piutang/hutang = operasi, akun 1.6/1.7 = investasi, ekuitas atau 2.3 = pendanaan, sisanya masuk operasi.
 - **Aging**: faktur berstatus Submitted/PartiallyPaid/Overdue, jumlah = `outstanding`. Hitung hari = hari ini dikurangi jatuh tempo (jika tanpa jatuh tempo dipakai tanggal faktur). Bucket: `current` (belum jatuh tempo), `1` (1-30), `31` (31-60), `61` (61-90), `91` (>90). Maksimum 10.000 faktur.
 - **Jadwal piutang/hutang**: faktur dengan `outstanding > 0` dan status bukan Draft/Cancelled. Status: `overdue` (lewat jatuh tempo), `due_soon` (jatuh tempo <= 7 hari), `on_track`, `no_due_date`.
-- **HPP (`rpt_hpp`) dan profitabilitas SKU**: dihitung dari baris faktur penjualan (status bukan Draft/Cancelled) dengan HPP = qty x rata-rata biaya (WAC) item PADA SAAT LAPORAN DIJALANKAN, bukan HPP yang diposting ke GL saat itu. Hasilnya bisa berbeda dari akun 5 di laba rugi. `rpt_profitability_sku` membandingkan dua basis: material (WAC sekarang) dan loaded (biaya batch bila baris faktur memilih batch; `coveragePct` = porsi baris yang punya batch).
-- **Modal produksi (`rpt_production_cost_summary`)**: per production run tidak batal; `rawMaterialPerKg` = nilai bahan keluar dibagi kg output utama; `glPerKg` = nilai output utama yang diposting (bahan dikurangi NRV produk samping ditambah biaya konversi) dibagi kg; `yieldPct` = kg output utama / kg bahan. Run tanpa output utama dikeluarkan. Informasi saja.
+- **HPP (`rpt_hpp`) dan profitabilitas SKU**: dari nilai yang DIPOSTING, per tanggal Invoice penjualan (status bukan Draft/Cancelled). HPP baris = nilai mutasi keluar Surat Jalan milik baris itu; Invoice lama tanpa Surat Jalan (juga bila Surat Jalan dibuat belakangan dari Invoice) = mutasi keluar milik Invoice, masing-masing sekali. Pendapatan = DPP neto baris sesudah potongan/biaya lain header, tanpa PPN/PPh; Invoice lama dengan PPN header yang dijurnal sebagai pendapatan hanya dihitung DPP-nya dan tercantum di `meta.headerTaxInRevenue`. Retur penjualan aktif mengurangi pendapatan (DPP neto) dan HPP (nilai barang masuk) di periode tanggal retur. Tidak dihitung ulang dengan rata-rata sekarang, jadi laporan bulan lama tidak bergeser. `glCheck` membandingkan HPP laporan dengan mutasi akun peran HPP periode yang sama per asal (`SalesInvoice`, `SalesReturn`, `InventoryTrueUp` koreksi nilai saat batal/edit dokumen, `ProductionRun`, tipe mutasi stok lain, `Other` = jurnal manual dll.); `difference` = HPP yang bukan dari penjualan, `salesDifference` ≠ 0 berarti posting penjualan/retur perlu diperiksa (data lama tanpa jurnal HPP juga muncul di sini). `rpt_profitability_sku`: `loadedCogs`/`postedCogs` = HPP diposting; `materialCogs` = qty neto x rata-rata biaya SAAT INI, hanya pembanding; `coveragePct` = porsi baris Invoice yang mutasi keluarnya ditemukan.
+- **Modal produksi (`rpt_production_cost_summary`)**: per production run tidak batal, dari nilai yang DIPOSTING (mutasi stok run, tidak dihitung ulang dengan rata-rata sekarang). Kg lewat satuan massa (kg, ton, kuintal); input bersatuan lain (karung, pcs) = kemasan (`packagingRp`, `packagingPerKg`), tidak masuk kg bahan. `rawMaterialPerKg` = nilai bahan keluar (`materialRp`, tanpa kemasan) dibagi kg output utama; `glPerKg` = nilai output utama yang diposting (bahan + kemasan − NRV produk samping + biaya konversi) dibagi kg; `yieldPct` = kg output utama / kg bahan; `conversionCostRp` = kredit konversi di jurnal aktif run (akun peran PRODUCTION_CONVERSION sekarang atau baris kredit konversi yang diposting, jadi tidak berubah sesudah peran dipindah; bukan baris biaya run). `inputRp` = bahan + kemasan. Run tanpa output utama tampil di baris `withoutMainOutput` dan masuk jumlah total. Yield dan angka per kg (`rawMaterialPerKg`, `packagingPerKg`, `glPerKg`) di baris, grup, dan total hanya dari run berbasis kg (bahan dan semua output utama dalam kg/ton/kuintal); run tanpa output utama atau dengan output utama pcs/karung (`nonMassMainOutput`, jumlahnya di `meta.runsWithNonMassMainOutput`) tetap masuk jumlah Rp dan kg, tidak ke yield dan per kg; `null` bila tidak ada run berbasis kg. `inputPerKg` = nilai bahan / kg bahan semua run. Detail run (`prod_run_get`) `glSummary` memakai angka yang sama. Informasi saja.
+- **Produksi di laporan harian (`rpt_daily` → `production`)**: run tidak batal pada tanggal itu. `outputs` = hasil utama lalu produk samping (`isByProduct: true`). Kg lewat satuan massa (kg, ton, kuintal); karung/pcs tidak masuk kg. `summary.totalOutputKg` = kg hasil utama saja, produk samping di `totalByProductKg`. `avgYield` = total kg hasil utama / total kg input dari run berbasis kg (`runsWithYield`), tertimbang kg, bukan rata-rata per run; run tanpa yield tidak dihitung 0%; `null` bila tidak ada run berbasis kg.
 - **PO outstanding**: PO status Submitted yang belum ditutup; `remaining = ordered - received`, nilai sisa memakai harga estimasi PO setelah diskon. `overdue=1` hanya PO yang melewati tanggal kirim yang diharapkan. Maksimum 2000 PO.
 - **Kinerja pemasok**: ketepatan = STT terakhir (atau pertama) pada/sebelum tanggal kirim yang diharapkan; fill rate = jumlah diterima (dibatasi qty pesanan) dibagi jumlah dipesan; selisih harga = nilai faktur pembelian dibanding nilai PO pada qty faktur. Metrik `null` bila tidak ada data untuk dihitung.
 - Pembulatan: angka dalam Rupiah dikirim sebagai number (bukan string); persentase dibulatkan 1-2 desimal sesuai laporan.
@@ -63,7 +64,7 @@ Ringkasan angka cepat (kas, piutang, hutang, rasio) ada di toolset **dashboard**
 - `rpt_ledger_detail` memulai saldo berjalan dari 0 pada baris pertama hasil filter; ia TIDAK memuat saldo awal sebelum `startDate`. Untuk saldo awal gunakan `rpt_ledger_book` (field `openingBalance`).
 - `rpt_ledger_book` bisa sangat besar. Persempit periode.
 - Laba rugi tanpa periode adalah laba kumulatif sejak awal, bukan tahun berjalan. Tutup buku tahunan memindahkan ke Laba Ditahan (3.2); bandingkan dengan neraca bila perlu.
-- Angka `rpt_hpp` bergeser jika WAC item berubah setelah transaksi; jangan dipakai untuk rekonsiliasi dengan akun 5.
+- `rpt_hpp` direkonsiliasi dengan akun HPP lewat `glCheck`, bukan dengan menjumlah ulang qty x rata-rata. `materialCogs` di `rpt_profitability_sku` memang bergeser ketika rata-rata berubah; jangan dipakai untuk rekonsiliasi.
 - `rpt_dash_*` (toolset dashboard) dan laporan di sini bisa berbeda untuk metrik "sama" (mis. `rpt_dash_cash_flow` dari tabel pembayaran, `rpt_cash_flow` dari jurnal).
 - Laporan tidak memfilter per gudang/perusahaan kecuali ada parameter eksplisit (`warehouseId` pada produksi dan PO).
 - `POST /api/reports/export` sengaja tidak menjadi tool (menghasilkan berkas .xlsx); gunakan data JSON dari tool laporan.
@@ -396,7 +397,7 @@ Ringkasan angka cepat (kas, piutang, hutang, rasio) ada di toolset **dashboard**
 }
 ```
 
-**Isi hasil:** {date, sales, purchases, production, finance, receivables, payables, vendorDeposits, stock} — stock = snapshot nilai persediaan per gudang pada akhir tanggal tsb. vendorDeposits: uang muka Supplier dengan sisa = jumlah − alokasi aktif − refund (baris + summary totalDeposits/totalApplied/totalRefunded/totalRemaining).
+**Isi hasil:** {date, sales, purchases, production, finance, receivables, payables, vendorDeposits, stock} — stock = snapshot nilai persediaan per gudang pada akhir tanggal tsb. production: runs[] (inputs, outputs = hasil utama lalu produk samping isByProduct=true, yieldPct tersimpan, inputKg/outputKg/byProductKg) + summary {totalRuns, totalInputKg, totalOutputKg (hasil utama saja), totalByProductKg, avgYield, runsWithYield}; semua kg lewat satuan massa (kg/ton/kuintal, karung/pcs tidak dihitung); avgYield = total kg hasil utama / total kg input dari produksi berbasis kg (tertimbang, bukan rata-rata per run), null bila tidak ada. vendorDeposits: uang muka Supplier dengan sisa = jumlah − alokasi aktif − refund (baris + summary totalDeposits/totalApplied/totalRefunded/totalRemaining).
 
 **Error umum**
 
@@ -404,7 +405,7 @@ Ringkasan angka cepat (kas, piutang, hutang, rasio) ada di toolset **dashboard**
 
 ### rpt_hpp
 
-**Ringkasan:** Laporan HPP/margin kotor per item dari baris faktur penjualan (status bukan Draft/Cancelled) pada periode: omzet, qty, HPP = qty x rata-rata biaya (WAC) item SAAT INI, margin. Default awal tahun s.d. hari ini. Bukan HPP dari jurnal.
+**Ringkasan:** Laporan HPP/margin kotor per item dari nilai yang DIPOSTING pada periode (Invoice penjualan bukan Draft/Cancelled, menurut tanggal Invoice): HPP = nilai mutasi keluar Surat Jalan aktif yang ditagih baris itu (Invoice lama tanpa Surat Jalan: mutasi keluar milik Invoice), pendapatan = DPP neto baris (sesudah potongan/biaya lain header, tanpa PPN/PPh), dikurangi retur penjualan aktif bertanggal di periode (DPP neto retur dan nilai barang masuk retur). Tidak dihitung ulang dengan rata-rata biaya sekarang. Invoice lama yang PPN header-nya dijurnal sebagai pendapatan hanya dihitung DPP-nya (meta.headerTaxInRevenue). glCheck membandingkan HPP laporan dengan mutasi akun peran HPP periode yang sama per asal (SalesInvoice, SalesReturn, InventoryTrueUp, ProductionRun, tipe mutasi stok lain, Other); difference = HPP yang bukan dari penjualan (produksi, true-up, opname, manual). Default awal tahun s.d. hari ini.
 
 - **Risk / tier:** `read` / Auto
 - **Roles & izin:** Admin, Accountant, Viewer (modul `reports` / `view`)
@@ -436,11 +437,11 @@ Ringkasan angka cepat (kas, piutang, hutang, rasio) ada di toolset **dashboard**
 {
   "ok": true,
   "kind": "read",
-  "data": "<{period, items[] {itemId, itemCode, itemName, category, totalQty, totalRevenue, totalCogs,>"
+  "data": "<{period, items[] {itemId, itemCode, itemName, category, unit, totalQty (neto retur), soldQ>"
 }
 ```
 
-**Isi hasil:** {period, items[] {itemId, itemCode, itemName, category, totalQty, totalRevenue, totalCogs, grossMargin, marginPct}, summary {totalRevenue, totalCogs, grossProfit, grossMarginPct}}.
+**Isi hasil:** {period, items[] {itemId, itemCode, itemName, category, unit, totalQty (neto retur), soldQty, returnedQty, totalRevenue (DPP neto, neto retur), salesRevenue, returnRevenue, totalCogs (HPP diposting, neto retur), salesCogs, returnCogs, grossMargin, marginPct}, summary {totalRevenue, totalCogs, grossProfit, grossMarginPct}, glCheck {glCogs, salesGlCogs, reportCogs, difference, salesDifference, sources[] {source, amount}}, meta {basis: posted, invoiceTotalMismatch[], headerTaxInRevenue[] {invoiceNumber, amount}}}.
 
 **Tool terkait:** [`rpt_profitability_sku`](#rpt_profitability_sku), [`rpt_profit_loss`](#rpt_profit_loss)
 
@@ -584,7 +585,7 @@ Ringkasan angka cepat (kas, piutang, hutang, rasio) ada di toolset **dashboard**
 
 ### rpt_production_cost_summary
 
-**Ringkasan:** Modal per periode untuk produksi: per output utama x gudang, kg & nilai bahan, kg output, yield, modal bahan baku murni/kg vs HPP GL/kg. Informasi saja, tidak membuat jurnal. Default bulan berjalan; filter opsional warehouseId.
+**Ringkasan:** Modal produksi per periode dari nilai yang diposting: per output utama x gudang, kg bahan (kg/ton/kuintal lewat satuan massa), nilai bahan keluar dan nilai kemasan keluar (input bukan satuan massa, mis. karung/pcs) terpisah, kg output utama, yield (kg output utama / kg bahan), nilai bahan keluar per kg (rawMaterialPerKg), kemasan per kg, HPP GL/kg, dan biaya konversi = kredit konversi di jurnal aktif run (akun peran PRODUCTION_CONVERSION sekarang atau baris kredit konversi yang diposting, tetap sesudah peran dipindah). Run tanpa output utama tampil di baris sendiri (withoutMainOutput) dan masuk jumlah total. Yield dan angka per kg (baris, grup, total) hanya dari run berbasis kg (bahan dan semua output utama dalam satuan massa); run lain masuk jumlah Rp/kg tetapi tidak ke yield dan per kg. Informasi saja, tidak membuat jurnal. Default bulan berjalan; filter opsional warehouseId.
 
 - **Risk / tier:** `read` / Auto
 - **Roles & izin:** Admin, Accountant, Viewer (modul `reports` / `view`)
@@ -617,11 +618,11 @@ Ringkasan angka cepat (kas, piutang, hutang, rasio) ada di toolset **dashboard**
 {
   "ok": true,
   "kind": "read",
-  "data": "<{period, summary[] per output+gudang, total, runs[] per production run {runNumber, inputKg>"
+  "data": "<{period, summary[] per output+gudang {outputName, warehouseName, withoutMainOutput, runCou>"
 }
 ```
 
-**Isi hasil:** {period, summary[] per output+gudang, total, runs[] per production run {runNumber, inputKg, mainKg, yieldPct, rawMaterialPerKg, glPerKg, ...}}. Run batal dan run tanpa output utama dikeluarkan.
+**Isi hasil:** {period, summary[] per output+gudang {outputName, warehouseName, withoutMainOutput, runCount, inputKg, inputRp (bahan + kemasan), materialRp, packagingRp, mainKg, mainRp, byproductKg, byproductRp, conversionCostRp (kredit akun konversi), yieldPct, inputPerKg, rawMaterialPerKg, packagingPerKg, glPerKg}, total (semua run, termasuk tanpa output utama), runs[] per production run (+ runId, runNumber, date, byproductNames), meta {basis: posted, runsWithoutMainOutput, runsWithNonMassMainOutput}}; runs[] juga nonMassMainOutput. Yield dan per kg (rawMaterialPerKg, packagingPerKg, glPerKg) hanya dari run berbasis kg, null bila tidak ada; inputPerKg dari semua run. Run batal dikeluarkan.
 
 **Tool terkait:** [`rpt_hpp`](#rpt_hpp)
 
@@ -673,7 +674,7 @@ Ringkasan angka cepat (kas, piutang, hutang, rasio) ada di toolset **dashboard**
 
 ### rpt_profitability_sku
 
-**Ringkasan:** Profitabilitas per SKU: omzet vs HPP bahan (WAC saat ini) vs HPP loaded (biaya batch bila baris faktur memilih batch). Default awal tahun s.d. hari ini; coveragePct = porsi baris yang punya batch.
+**Ringkasan:** Profitabilitas per SKU dari nilai yang DIPOSTING (sama dengan rpt_hpp): loadedCogs/postedCogs = HPP diposting (mutasi keluar Surat Jalan/Invoice lama, neto retur periode), totalRevenue = DPP neto neto retur; materialCogs = qty neto x rata-rata biaya item SAAT INI, hanya pembanding. coveragePct = porsi baris Invoice yang mutasi keluarnya ditemukan (linesWithBatch/totalLines). glCheck seperti rpt_hpp. Default awal tahun s.d. hari ini.
 
 - **Risk / tier:** `read` / Auto
 - **Roles & izin:** Admin, Accountant, Viewer (modul `reports` / `view`)
@@ -709,7 +710,7 @@ Ringkasan angka cepat (kas, piutang, hutang, rasio) ada di toolset **dashboard**
 }
 ```
 
-**Isi hasil:** {period, items[] {itemId, itemCode, itemName, unit, category, totalQty, totalRevenue, materialCogs, loadedCogs, coveragePct, ...}, summary {materialGrossProfit, loadedGrossProfit, materialMarginPct, loadedMarginPct}}.
+**Isi hasil:** {period, items[] {itemId, itemCode, itemName, unit, category, totalQty, totalRevenue, materialCogs (pembanding rata-rata sekarang), loadedCogs (= postedCogs, HPP diposting), postedCogs, coveragePct, ...}, summary {materialGrossProfit, loadedGrossProfit, materialMarginPct, loadedMarginPct}, glCheck {glCogs, reportCogs, difference, salesDifference, sources[]}, meta {basis, invoiceTotalMismatch[], headerTaxInRevenue[]}}.
 
 **Tool terkait:** [`rpt_hpp`](#rpt_hpp)
 

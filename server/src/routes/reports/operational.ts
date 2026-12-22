@@ -5,6 +5,11 @@ import { prisma } from '../../lib/prisma';
 import { logger } from '../../lib/logger';
 import { systemAccounts } from '../../services/systemAccounts';
 import { buildStockSnapshot } from '../../services/stockSnapshot';
+import { postedSalesCost, type CostRange } from '../../services/reports/postedSalesCost';
+import { hppResponse, profitabilityResponse } from '../../services/reports/postedSalesCostResponse';
+import { productionRunCostsInRange } from '../../services/reports/productionCostSummary';
+import { productionCostSummaryResponse } from '../../services/reports/productionCostSummaryResponse';
+import { dailyProduction } from '../../services/reports/dailyProduction';
 import { buildDailyVendorDeposits } from '../../services/vendorDepositList';
 import { isInflowPaymentType } from '../../services/paymentList';
 import { translateMessage } from '../../i18n/translateMessage';
@@ -21,257 +26,65 @@ function defaultWindow(from: 'year' | 'month'): { start: string; end: string } {
   return { start: from === 'year' ? `${today.slice(0, 4)}-01-01` : `${today.slice(0, 7)}-01`, end: today };
 }
 
+/** The posted-cost report window; reportRange fills both ends from the year default. */
+function postedCostWindow(query: Record<string, unknown>):
+  | { ok: true; range: CostRange; period: { start: string; end: string } }
+  | { ok: false; error: string } {
+  const parsed = reportRange(query, defaultWindow('year'));
+  if (!parsed.ok) return parsed;
+  const { gte, lt } = parsed.range;
+  const { startDay, endDay } = parsed;
+  if (!gte || !lt || !startDay || !endDay) return { ok: false, error: 'Parameter startDate tidak valid.' };
+  return { ok: true, range: { gte, lt }, period: { start: startDay, end: endDay } };
+}
+
+// GET /api/reports/hpp: revenue (DPP neto), posted COGS and gross margin per SKU, net of the period's
+// sales returns, with the COGS-account self-check (services/reports/postedSalesCost.ts, E3-R14).
 router.get('/hpp', async (req, res) => {
-  const parsed = reportRange(req.query, defaultWindow('year'));
-  if (!parsed.ok) return res.status(400).json({ error: parsed.error });
-  const { gte: start, lt: endBefore } = parsed.range;
-  const period = { start: parsed.startDay, end: parsed.endDay };
+  const costWindow = postedCostWindow(req.query);
+  if (!costWindow.ok) return res.status(400).json({ error: costWindow.error });
+  const { range, period } = costWindow;
 
   try {
-    // Get sales with COGS: each sale item with its inventory item cost
-    const salesItems = await prisma.$queryRaw<Array<{
-      item_id: string;
-      item_code: string;
-      item_name: string;
-      category: string;
-      total_qty: number;
-      total_revenue: number;
-      total_cogs: number;
-    }>>`
-      SELECT
-        ii.id AS item_id,
-        ii.code AS item_code,
-        ii.name AS item_name,
-        COALESCE(ii.category, 'Lainnya') AS category,
-        SUM(si.quantity) AS total_qty,
-        SUM(si.amount) AS total_revenue,
-        SUM(si.quantity * ii.average_cost) AS total_cogs
-      FROM sales_invoice_items si
-      JOIN sales_invoices s ON s.id = si.sales_invoice_id
-      LEFT JOIN inventory_items ii ON ii.id = si.inventory_item_id
-      WHERE s.status NOT IN ('Draft', 'Cancelled')
-        AND s.date >= ${start}
-        AND s.date < ${endBefore}
-        AND si.inventory_item_id IS NOT NULL
-      GROUP BY ii.id, ii.code, ii.name, ii.category
-      ORDER BY SUM(si.amount) DESC
-    `;
-
-    const totalRevenue = salesItems.reduce((s, i) => s + Number(i.total_revenue), 0);
-    const totalCogs = salesItems.reduce((s, i) => s + Number(i.total_cogs), 0);
-
-    res.json({
-      period,
-      items: salesItems.map((i) => ({
-        itemId: i.item_id,
-        itemCode: i.item_code,
-        itemName: i.item_name,
-        category: i.category,
-        totalQty: Number(i.total_qty),
-        totalRevenue: Number(i.total_revenue),
-        totalCogs: Number(i.total_cogs),
-        grossMargin: Number(i.total_revenue) - Number(i.total_cogs),
-        marginPct: Number(i.total_revenue) > 0
-          ? +((Number(i.total_revenue) - Number(i.total_cogs)) / Number(i.total_revenue) * 100).toFixed(1)
-          : 0,
-      })),
-      summary: {
-        totalRevenue,
-        totalCogs,
-        grossProfit: totalRevenue - totalCogs,
-        grossMarginPct: totalRevenue > 0 ? +((totalRevenue - totalCogs) / totalRevenue * 100).toFixed(1) : 0,
-      },
-    });
+    const data = await postedSalesCost(prisma, range);
+    return res.json(hppResponse(data, period));
   } catch (error) {
     logger.error({ error }, 'GET /reports/hpp error');
-    res.status(500).json({ error: 'Gagal mengambil laporan HPP.' });
+    return res.status(500).json({ error: 'Gagal mengambil laporan HPP.' });
   }
 });
 
-// GET /api/reports/profitability-per-sku: revenue vs material WAC (at query time) vs loaded HPP per SKU.
-// loaded_cogs = qty x COALESCE(si.unit_cost_loaded, batch.unit_cost, average_cost), so it works without a batch pick.
+// GET /api/reports/profitability-per-sku: the same posted figures (loadedCogs = posted COGS), with
+// "material at today's average" kept only as a labelled comparator.
 router.get('/profitability-per-sku', async (req, res) => {
-  const parsed = reportRange(req.query, defaultWindow('year'));
-  if (!parsed.ok) return res.status(400).json({ error: parsed.error });
-  const { gte: start, lt: endBefore } = parsed.range;
-  const period = { start: parsed.startDay, end: parsed.endDay };
+  const costWindow = postedCostWindow(req.query);
+  if (!costWindow.ok) return res.status(400).json({ error: costWindow.error });
+  const { range, period } = costWindow;
 
   try {
-    const rows = await prisma.$queryRaw<Array<{
-      item_id: string;
-      item_code: string;
-      item_name: string;
-      unit: string;
-      category: string;
-      total_qty: number;
-      total_revenue: number;
-      material_cogs: number;
-      loaded_cogs: number;
-      lines_with_batch: number;
-      total_lines: number;
-    }>>`
-      SELECT
-        ii.id            AS item_id,
-        ii.code          AS item_code,
-        ii.name          AS item_name,
-        ii.unit          AS unit,
-        COALESCE(ii.category, 'Lainnya') AS category,
-        SUM(si.quantity) AS total_qty,
-        SUM(si.amount)   AS total_revenue,
-        SUM(si.quantity * ii.average_cost) AS material_cogs,
-        SUM(si.quantity * COALESCE(si.unit_cost_loaded, ii.average_cost)) AS loaded_cogs,
-        SUM(CASE WHEN si.unit_cost_loaded IS NOT NULL THEN 1 ELSE 0 END) AS lines_with_batch,
-        COUNT(*) AS total_lines
-      FROM sales_invoice_items si
-      JOIN sales_invoices s ON s.id = si.sales_invoice_id
-      LEFT JOIN inventory_items ii ON ii.id = si.inventory_item_id
-      WHERE s.status NOT IN ('Draft', 'Cancelled')
-        AND s.date >= ${start}
-        AND s.date < ${endBefore}
-        AND si.inventory_item_id IS NOT NULL
-      GROUP BY ii.id, ii.code, ii.name, ii.unit, ii.category
-      ORDER BY SUM(si.amount) DESC
-    `;
-
-    const items = rows.map((r) => {
-      const revenue = Number(r.total_revenue);
-      const materialCogs = Number(r.material_cogs);
-      const loadedCogs = Number(r.loaded_cogs);
-      return {
-        itemId: r.item_id,
-        itemCode: r.item_code,
-        itemName: r.item_name,
-        unit: r.unit,
-        category: r.category,
-        totalQty: Number(r.total_qty),
-        totalRevenue: revenue,
-        materialCogs,
-        loadedCogs,
-        materialMargin: revenue - materialCogs,
-        loadedMargin: revenue - loadedCogs,
-        materialMarginPct: revenue > 0 ? +(((revenue - materialCogs) / revenue) * 100).toFixed(1) : 0,
-        loadedMarginPct: revenue > 0 ? +(((revenue - loadedCogs) / revenue) * 100).toFixed(1) : 0,
-        linesWithBatch: Number(r.lines_with_batch),
-        totalLines: Number(r.total_lines),
-        coveragePct: Number(r.total_lines) > 0
-          ? +((Number(r.lines_with_batch) / Number(r.total_lines)) * 100).toFixed(0)
-          : 0,
-      };
-    });
-
-    const totalRevenue = items.reduce((s, i) => s + i.totalRevenue, 0);
-    const totalMaterialCogs = items.reduce((s, i) => s + i.materialCogs, 0);
-    const totalLoadedCogs = items.reduce((s, i) => s + i.loadedCogs, 0);
-
-    return res.json({
-      period,
-      items,
-      summary: {
-        totalRevenue,
-        totalMaterialCogs,
-        totalLoadedCogs,
-        materialGrossProfit: totalRevenue - totalMaterialCogs,
-        loadedGrossProfit: totalRevenue - totalLoadedCogs,
-        materialMarginPct: totalRevenue > 0
-          ? +(((totalRevenue - totalMaterialCogs) / totalRevenue) * 100).toFixed(1)
-          : 0,
-        loadedMarginPct: totalRevenue > 0
-          ? +(((totalRevenue - totalLoadedCogs) / totalRevenue) * 100).toFixed(1)
-          : 0,
-      },
-    });
+    const data = await postedSalesCost(prisma, range);
+    return res.json(profitabilityResponse(data, period));
   } catch (error) {
     logger.error({ error }, 'GET /reports/profitability-per-sku error');
     return res.status(500).json({ error: 'Gagal mengambil laporan profitability per SKU.' });
   }
 });
 
-// GET /api/reports/production-cost-summary: per main output x warehouse, raw material cost/kg (material value / output kg)
-// vs posted HPP/kg (material - by-product NRV + conversion cost). Read-only, no journal.
+// GET /api/reports/production-cost-summary: per main output x warehouse, from what each run posted
+// (services/reports/productionCostSummary.ts, E6-R12): material and packaging value out, kg through
+// massUnits, conversion = the conversion account credit; runs without a main output are rows of their
+// own and in the total. Read-only, no journal.
 router.get('/production-cost-summary', async (req, res) => {
   const parsed = reportRange(req.query, defaultWindow('month'));
   if (!parsed.ok) return res.status(400).json({ error: parsed.error });
-  const { gte: start, lt: endBefore } = parsed.range;
+  const { gte, lt } = parsed.range;
+  if (!gte || !lt) return res.status(400).json({ error: 'Parameter startDate tidak valid.' });
   const period = { start: parsed.startDay, end: parsed.endDay };
 
   try {
     const warehouseId = typeof req.query.warehouseId === 'string' && req.query.warehouseId ? req.query.warehouseId : null;
-
-    const rows = await prisma.$queryRaw<Array<{
-      run_id: string; run_number: string; date: Date; output_name: string | null; warehouse_name: string | null;
-      warehouse_id: string | null; input_kg: string | null; input_rp: string | null; main_kg: string | null;
-      main_rp: string | null; bp_kg: string | null; bp_rp: string | null; cost_rp: string | null;
-    }>>`
-      WITH runs AS (
-        SELECT pr.id, pr.run_number, pr.date FROM production_runs pr
-        WHERE NOT pr.is_cancelled AND pr.date >= ${start} AND pr.date < ${endBefore}
-      ),
-      main_items AS (
-        SELECT DISTINCT i.production_run_id run_id, i.item_id FROM production_run_items i
-        JOIN runs r ON r.id = i.production_run_id
-        WHERE i.line_type = 'Output' AND NOT i.is_by_product
-      ),
-      mv AS (
-        SELECT sm.reference_id run_id, sm.movement_type::text mt, sm.item_id, sm.warehouse_id,
-               sm.quantity::numeric q, sm.total_value::numeric tv,
-               EXISTS (SELECT 1 FROM main_items m WHERE m.run_id = sm.reference_id AND m.item_id = sm.item_id) is_main
-        FROM stock_movements sm JOIN runs r ON r.id = sm.reference_id
-        WHERE NOT sm.is_cancelled
-      )
-      SELECT r.id run_id, r.run_number, r.date,
-        (SELECT string_agg(DISTINCT ii.name, ' + ') FROM main_items m JOIN inventory_items ii ON ii.id = m.item_id WHERE m.run_id = r.id) output_name,
-        (SELECT string_agg(DISTINCT w.name, ', ') FROM mv JOIN warehouses w ON w.id = mv.warehouse_id WHERE mv.run_id = r.id AND mv.mt = 'In' AND mv.is_main) warehouse_name,
-        (SELECT min(mv.warehouse_id) FROM mv WHERE mv.run_id = r.id AND mv.mt = 'In' AND mv.is_main) warehouse_id,
-        (SELECT sum(q) FROM mv WHERE mv.run_id = r.id AND mt = 'Out')::text input_kg,
-        (SELECT sum(tv) FROM mv WHERE mv.run_id = r.id AND mt = 'Out')::text input_rp,
-        (SELECT sum(q) FROM mv WHERE mv.run_id = r.id AND mt = 'In' AND is_main)::text main_kg,
-        (SELECT sum(tv) FROM mv WHERE mv.run_id = r.id AND mt = 'In' AND is_main)::text main_rp,
-        (SELECT sum(q) FROM mv WHERE mv.run_id = r.id AND mt = 'In' AND NOT is_main)::text bp_kg,
-        (SELECT sum(tv) FROM mv WHERE mv.run_id = r.id AND mt = 'In' AND NOT is_main)::text bp_rp,
-        (SELECT sum(c.total_amount) FROM production_run_costs c WHERE c.production_run_id = r.id)::text cost_rp
-      FROM runs r ORDER BY r.date, r.run_number
-    `;
-
-    const n = (v: string | null) => (v == null ? 0 : Number(v));
-    const runs = rows
-      .filter((r) => !warehouseId || r.warehouse_id === warehouseId)
-      .filter((r) => n(r.main_kg) > 0)
-      .map((r) => {
-        const inputKg = n(r.input_kg), inputRp = n(r.input_rp), mainKg = n(r.main_kg), mainRp = n(r.main_rp);
-        return {
-          runId: r.run_id, runNumber: r.run_number, date: r.date,
-          outputName: r.output_name ?? '-', warehouseName: r.warehouse_name ?? '-',
-          inputKg, inputRp, mainKg, mainRp, byproductKg: n(r.bp_kg), byproductRp: n(r.bp_rp), conversionCostRp: n(r.cost_rp),
-          yieldPct: inputKg > 0 ? (mainKg / inputKg) * 100 : 0,
-          inputPerKg: inputKg > 0 ? inputRp / inputKg : 0,
-          rawMaterialPerKg: mainKg > 0 ? inputRp / mainKg : 0,
-          glPerKg: mainKg > 0 ? mainRp / mainKg : 0,
-        };
-      });
-
-    type Agg = { outputName: string; warehouseName: string; runCount: number; inputKg: number; inputRp: number; mainKg: number; mainRp: number; byproductKg: number; byproductRp: number; conversionCostRp: number };
-    const groups = new Map<string, Agg>();
-    const total: Agg = { outputName: 'TOTAL', warehouseName: '', runCount: 0, inputKg: 0, inputRp: 0, mainKg: 0, mainRp: 0, byproductKg: 0, byproductRp: 0, conversionCostRp: 0 };
-    for (const r of runs) {
-      const key = `${r.outputName}|${r.warehouseName}`;
-      const g = groups.get(key) ?? { outputName: r.outputName, warehouseName: r.warehouseName, runCount: 0, inputKg: 0, inputRp: 0, mainKg: 0, mainRp: 0, byproductKg: 0, byproductRp: 0, conversionCostRp: 0 };
-      for (const t of [g, total]) {
-        t.runCount += 1; t.inputKg += r.inputKg; t.inputRp += r.inputRp; t.mainKg += r.mainKg; t.mainRp += r.mainRp;
-        t.byproductKg += r.byproductKg; t.byproductRp += r.byproductRp; t.conversionCostRp += r.conversionCostRp;
-      }
-      groups.set(key, g);
-    }
-    const derive = (g: Agg) => ({
-      ...g,
-      yieldPct: g.inputKg > 0 ? (g.mainKg / g.inputKg) * 100 : 0,
-      inputPerKg: g.inputKg > 0 ? g.inputRp / g.inputKg : 0,
-      rawMaterialPerKg: g.mainKg > 0 ? g.inputRp / g.mainKg : 0,
-      glPerKg: g.mainKg > 0 ? g.mainRp / g.mainKg : 0,
-    });
-    const summary = [...groups.values()].map(derive)
-      .sort((a, b) => a.warehouseName.localeCompare(b.warehouseName) || a.outputName.localeCompare(b.outputName));
-
-    return res.json({ period, summary, total: derive(total), runs });
+    const figures = await productionRunCostsInRange(prisma, { gte, lt });
+    return res.json(productionCostSummaryResponse(figures, period, warehouseId));
   } catch (error) {
     logger.error({ error }, 'GET /reports/production-cost-summary error');
     return res.status(500).json({ error: 'Gagal mengambil laporan modal produksi.' });
@@ -309,7 +122,7 @@ router.get('/daily', async (req, res) => {
     const [
       salesInvoices,
       purchaseInvoices,
-      productionRuns,
+      production,
       paymentsData,
       manualJournals,
       arInvoices,
@@ -332,13 +145,7 @@ router.get('/daily', async (req, res) => {
         },
         orderBy: { date: 'asc' },
       }),
-      prisma.productionRun.findMany({
-        where: { date: dayRange, isCancelled: false },
-        include: {
-          items: { include: { item: { select: { name: true, unit: true } } } },
-        },
-        orderBy: { date: 'asc' },
-      }),
+      dailyProduction(prisma, dayRange),
       prisma.payment.findMany({
         where: { date: dayRange, status: 'Submitted' },
         include: {
@@ -373,8 +180,7 @@ router.get('/daily', async (req, res) => {
     ]);
 
     // Cash/bank balances
-    const cashAccountsMapped = await systemAccounts.getAccounts('CASH');
-    const cashAccountIds = cashAccountsMapped.map((a) => a.id);
+    const cashAccountIds = await systemAccounts.getCashAccountIds();
     const cashAccountRows = cashAccountIds.length > 0
       ? await prisma.account.findMany({
           where: { id: { in: cashAccountIds } },
@@ -421,38 +227,12 @@ router.get('/daily', async (req, res) => {
       },
     };
 
-    const production = {
-      runs: productionRuns.map((pr) => {
-        const inputs = pr.items.filter((i) => i.lineType === 'Input');
-        const outputs = pr.items.filter((i) => i.lineType === 'Output');
-        return {
-          runNumber: pr.runNumber,
-          date: pr.date,
-          inputs: inputs.map((i) => ({ itemName: i.item.name, quantity: Number(i.quantity), unit: i.item.unit })),
-          outputs: outputs.map((i) => ({ itemName: i.item.name, quantity: Number(i.quantity), unit: i.item.unit, isByProduct: i.isByProduct })),
-          yieldPct: pr.yieldPct ? Number(pr.yieldPct) : null,
-        };
-      }),
-      summary: {
-        totalRuns: productionRuns.length,
-        totalInputKg: productionRuns.reduce((s, pr) =>
-          s + pr.items.filter((i) => i.lineType === 'Input').reduce((ss, i) => ss + Number(i.quantity), 0), 0),
-        totalOutputKg: productionRuns.reduce((s, pr) =>
-          s + pr.items.filter((i) => i.lineType === 'Output').reduce((ss, i) => ss + Number(i.quantity), 0), 0),
-        avgYield: productionRuns.length > 0
-          ? +(productionRuns.reduce((s, pr) => s + Number(pr.yieldPct || 0), 0) / productionRuns.length).toFixed(1)
-          : 0,
-      },
-    };
-
     // Payments on a cash/bank account move cash: in per INFLOW_PAYMENT_TYPES, every other type out
     // (refunds included). A deposit credit (a return's credit or an overpaid Receive / Pay) sits on the
     // deposit account without cash and is left out, the rule of the cash & bank ledger
-    // (paymentOnCashAccountSql); with no CASH mapping every payment counts, as before.
-    const cashPrefixes = await systemAccounts.getCashAccountNumbers();
-    const cashPayments = cashPrefixes.length === 0
-      ? paymentsData
-      : paymentsData.filter((p) => cashPrefixes.some((prefix) => (p.account?.accountNumber ?? '').startsWith(prefix)));
+    // (paymentOnCashAccountSql): the payment account is mapped to CASH by id (E2-R19).
+    const cashIds = new Set(cashAccountIds);
+    const cashPayments = paymentsData.filter((p) => cashIds.has(p.accountId));
     const paymentsIn = cashPayments.filter((p) => isInflowPaymentType(p.paymentType));
     const paymentsOut = cashPayments.filter((p) => !isInflowPaymentType(p.paymentType));
     const finance = {

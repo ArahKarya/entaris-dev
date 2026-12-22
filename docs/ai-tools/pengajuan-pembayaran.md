@@ -49,8 +49,8 @@ Langkah: `payreq_settlement_save` (draf realisasi) → `payreq_settlement_submit
 
 | Peristiwa | Debit | Kredit |
 |-----------|-------|--------|
-| `payreq_pay` jenis biasa (REIMBURSEMENT, VENDOR_PAYMENT, OTHER) | Akun biaya per baris (dikelompokkan per akun) | Kas/Bank 1.1.x yang dipilih |
-| `payreq_pay` CASH_ADVANCE / TRAVEL | Uang Muka Karyawan 1.5.6 | Kas/Bank 1.1.x |
+| `payreq_pay` jenis biasa (REIMBURSEMENT, VENDOR_PAYMENT, OTHER) | Akun biaya per baris (dikelompokkan per akun) | Kas/Bank (akun CASH) yang dipilih |
+| `payreq_pay` CASH_ADVANCE / TRAVEL | Uang Muka Karyawan 1.5.6 | Kas/Bank (akun CASH) |
 | `payreq_cancel_payment` | (void jurnal pembayaran) | (void jurnal pembayaran) |
 | `payreq_settlement_post`, realisasi R vs uang muka A | Akun biaya per baris (R) | Uang Muka Karyawan 1.5.6 sebesar min(R, A) |
 | R < A (sisa) | Kas/Bank (A−R) | Uang Muka Karyawan 1.5.6 (A−R); karyawan mengembalikan sisa |
@@ -947,7 +947,7 @@ Aturan penting: seluruh jurnal satu transaksi seimbang dan diposting satu jurnal
 | Nama | Lokasi | Tipe | Wajib | Keterangan |
 |---|---|---|---|---|
 | `id` | path | `string` | ya | ID dokumen/rekaman (UUID). |
-| `cashAccountId` | body | `string` | ya | Akun kas/bank sumber dana (akun detail aktif; bukan akun biaya). |
+| `cashAccountId` | body | `string` | ya | Akun kas/bank sumber dana: akun detail aktif yang dipetakan Kas & Bank (CASH) di Akun Sistem, dicocokkan per id; bukan akun biaya. |
 | `paymentDate` | body | `date` | ya | Tanggal bayar (YYYY-MM-DD) di tahun buku terbuka. |
 | `reference` | body | `string` | tidak | Referensi/bukti transfer (opsional). |
 
@@ -978,7 +978,7 @@ Aturan penting: seluruh jurnal satu transaksi seimbang dan diposting satu jurnal
 
 **Isi hasil:** Pengajuan berstatus PAID + nomor jurnal pembayaran.
 
-**Efek pembukuan/stok:** Jurnal JV-… (status Submitted): jenis biasa → DR akun biaya per baris (dikelompokkan per akun) / CR Kas/Bank (1.1.x); CASH_ADVANCE & TRAVEL → DR Uang Muka Karyawan (1.5.6) / CR Kas/Bank. Tahun buku harus terbuka. Tidak ada efek stok.
+**Efek pembukuan/stok:** Jurnal JV-… (status Submitted): jenis biasa → DR akun biaya per baris (dikelompokkan per akun) / CR Kas/Bank (akun CASH); CASH_ADVANCE & TRAVEL → DR Uang Muka Karyawan (1.5.6) / CR Kas/Bank. Tahun buku harus terbuka. Tidak ada efek stok.
 
 **Teks konfirmasi:** BAYAR Pengajuan Pembayaran {id} dari akun {cashAccountId} tanggal {paymentDate}? Jurnal kas/bank akan diposting.
 
@@ -994,6 +994,7 @@ Aturan penting: seluruh jurnal satu transaksi seimbang dan diposting satu jurnal
 - 400: sudah dibayar
 - 400: akun biaya baris N belum diisi
 - 400: akun kas sama dengan akun biaya
+- 400 CASH_ACCOUNT_NOT_MAPPED: akun belum dipetakan sebagai Kas & Bank (peran CASH, dicocokkan per id; nomor 1.1.x saja tidak cukup) di Pengaturan > Akun Sistem
 - 400: tahun buku ditutup
 - 400 PERIOD_LOCKED: tanggal dokumen pada atau sebelum tanggal kunci periode bulanan (period_lock_get); minta pemegang hak period.lock memundurkan kunci
 - 400 ACCOUNT_CONTROL: akun biaya adalah akun kontrol (Piutang/Hutang Usaha, Persediaan, Hutang Belum Tagih, Uang Muka Customer/Supplier) atau akun PPN; pengajuan dana tidak pernah boleh memakai akun itu, juga untuk Admin. Pilih akun beban; bayar Supplier lewat pay_record, uang muka lewat modul Uang Muka
@@ -1352,6 +1353,7 @@ Aturan penting: seluruh jurnal satu transaksi seimbang dan diposting satu jurnal
 **Error umum**
 
 - 400: pertanggungjawaban belum disetujui atasan
+- 400 CASH_ACCOUNT_NOT_MAPPED: akun belum dipetakan sebagai Kas & Bank (peran CASH, dicocokkan per id; nomor 1.1.x saja tidak cukup) di Pengaturan > Akun Sistem (akun kas pengembalian sisa / kekurangan)
 - 400: tanggal sebelum tanggal bayar
 - 400: tahun buku ditutup
 - 400 PERIOD_LOCKED: tanggal dokumen pada atau sebelum tanggal kunci periode bulanan (period_lock_get); minta pemegang hak period.lock memundurkan kunci
