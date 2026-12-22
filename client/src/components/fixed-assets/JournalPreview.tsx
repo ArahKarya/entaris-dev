@@ -9,7 +9,7 @@ export interface JournalPreviewLine {
 }
 
 interface JournalPreviewProps {
-  title?: string;
+  title?: ReactNode;
   lines: JournalPreviewLine[];
   note?: ReactNode;
   className?: string;
@@ -20,7 +20,7 @@ export function JournalPreview({ title, lines, note, className }: JournalPreview
   const { t } = useTranslation('finance');
   return (
     <div className={cn('rounded-md border border-border bg-muted/50 px-3 py-2.5 text-sm', className)}>
-      <p className="text-xs font-medium text-muted-foreground">{title ?? t('journalPreview.title')}</p>
+      <div className="text-xs font-medium text-muted-foreground">{title ?? t('journalPreview.title')}</div>
       <dl className="mt-1.5 space-y-1">
         {lines.map((line, i) => (
           <div key={i} className="flex items-baseline gap-2">

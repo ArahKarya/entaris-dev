@@ -20,7 +20,7 @@ import { bsLabel, type BSSection } from './bsLabel';
 import type { PlLine } from '../profitLossStatement';
 import VehicleReportPDF from './VehicleReportPDF';
 import InspectionDetailPDF from './InspectionDetailPDF';
-import { PaymentRequestPDF, PaymentRequestSettlementPDF, type PaymentRequestPDFData } from './PaymentRequestPDF';
+import { PaymentRequestPDF, PaymentRequestSettlementPDF, type PaymentRequestPDFData, type PaymentRequestPDFProps } from './PaymentRequestPDF';
 import { amountInWords } from './amountInWords';
 import i18n from '@/i18n';
 import { pdfDate, pdfMoneyAuto, pdfMonthShort, pdfNum, pdfRp, pdfRpAuto, pdfT } from './pdfFormat';
@@ -119,6 +119,15 @@ const prBase: PaymentRequestPDFData = {
   attachments: [{ fileName: 'nota.pdf', scope: 'REQUEST' }],
   settlementStatus: 'SETTLED', settlementRealized: 2000000, settlementDate: day,
   settlementLines: [{ lineNo: 1, description: 'Solar 185 L', amount: 2000000, category: 'TRANSPORT' }],
+};
+
+/** Settled over two months; the December journal moved to the open period. */
+const prTwoMonths: PaymentRequestPDFData = {
+  ...prBase, settlementDate: '2027-01-10T00:00:00.000Z', settlementJournal: { entryNumber: 'JV-202701-0009', status: 'Posted' },
+  journals: [
+    { kind: 'SETTLEMENT', originDay: '2026-12-31T00:00:00.000Z', journalEntry: { entryNumber: 'JV-202701-0008', date: '2027-01-01T00:00:00.000Z', status: 'Posted' } },
+    { kind: 'SETTLEMENT', originDay: '2027-01-10T00:00:00.000Z', journalEntry: { entryNumber: 'JV-202701-0009', date: '2027-01-10T00:00:00.000Z', status: 'Posted' } },
+  ],
 };
 
 const cases: Array<[string, () => ReactElement]> = [
@@ -244,6 +253,7 @@ const cases: Array<[string, () => ReactElement]> = [
       travelDestination: 'Indramayu', travelStartDate: day, travelEndDate: day, travelParticipants: 'Budi, Sari', history: [], attachments: [] }} />
   )],
   ['PaymentRequestSettlementPDF', () => <PaymentRequestSettlementPDF pr={prBase} company={company} />],
+  ['PaymentRequestSettlementPDF (dua jurnal)', () => <PaymentRequestSettlementPDF pr={prTwoMonths} company={company} />],
   ['PaymentRequestSettlementPDF (kosong)', () => <PaymentRequestSettlementPDF pr={{ ...prBase, settlementStatus: 'OPEN', settlementLines: [], settlementRealized: null }} company={company} />],
 ];
 
@@ -315,6 +325,29 @@ describe('PDF templates render a valid document for a minimal fixture', () => {
     expect(buf.subarray(0, 5).toString()).toBe('%PDF-');
     expect(buf.subarray(-8).toString()).toContain('%%EOF');
   }, 30000);
+});
+
+describe('PaymentRequestSettlementPDF journals', () => {
+  const settlementPdf = PaymentRequestSettlementPDF as (p: PaymentRequestPDFProps) => ReactNode;
+  /** The value of the "Jurnal" field in the box Finance fills in (the last one on the page). */
+  const journalField = (pr: PaymentRequestPDFData): unknown => {
+    const values: unknown[] = [];
+    const visit = (node: ReactNode): void => {
+      if (Array.isArray(node)) return node.forEach(visit);
+      if (!isValidElement<{ label?: string; value?: unknown; children?: ReactNode }>(node)) return;
+      if (node.props.label === pdfT()('paymentRequest.payment.journal')) values.push(node.props.value);
+      visit(node.props.children);
+    };
+    visit(settlementPdf({ pr, company }));
+    return values.at(-1);
+  };
+
+  it('prints every journal with its date and the day a moved one belongs to', async () => {
+    await i18n.changeLanguage('id');
+    await i18n.loadNamespaces('pdf');
+    expect(journalField(prTwoMonths)).toBe('JV-202701-0008 · 01 Jan 2027 · tanggal asal 31 Des 2026\nJV-202701-0009 · 10 Jan 2027');
+    expect(journalField({ ...prTwoMonths, journals: undefined })).toBe('JV-202701-0009 · 10 Jan 2027');
+  });
 });
 
 describe('daily report sales summary cells', () => {

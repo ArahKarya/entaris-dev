@@ -1,6 +1,6 @@
 /**
  * Finance step of a settlement: verify expense accounts, record the cash leg when
- * realization ≠ advance, and post one journal. The DR/CR preview comes from the server.
+ * realization ≠ advance, and post one journal per expense month. The dated DR/CR preview comes from the server.
  */
 import { useMemo, useState } from 'react';
 import { keepPreviousData, useMutation, useQuery } from '@tanstack/react-query';
@@ -15,9 +15,9 @@ import { Input } from '@/components/ui/input';
 import { Textarea } from '@/components/ui/textarea';
 import { DateInput, Field } from '@/components/shared';
 import { AccountPicker, type AccountOption } from '@/components/fixed-assets/AccountPicker';
-import { JournalPreview, type JournalPreviewLine } from '@/components/fixed-assets/JournalPreview';
 import { apiError } from '@/components/fixed-assets/errors';
 import { PR_ENDPOINT, formatMoney, type PaymentRequestDetail, type SettlementPreview } from './payment-request';
+import { SettlementJournalsPreview } from './SettlementJournalsPreview';
 import { useIdempotencyKey } from '@/hooks/useIdempotencyKey';
 
 interface SettlementPostDialogProps {
@@ -47,12 +47,15 @@ export function SettlementPostDialog({ request, expenseAccounts, cashAccounts, o
   );
 
   const previewQuery = useQuery({
-    queryKey: ['payment-requests', 'settlement-preview', request.id, lineAccounts, cashAccountId],
+    queryKey: ['payment-requests', 'settlement-preview', request.id, settlementDate, lineAccounts, cashAccountId],
     queryFn: async () =>
-      (await api.post<SettlementPreview>(`${PR_ENDPOINT}/${request.id}/settlement/preview`, { lineAccounts, cashAccountId: cashAccountId || null })).data,
+      (await api.post<SettlementPreview>(`${PR_ENDPOINT}/${request.id}/settlement/preview`, { settlementDate, lineAccounts, cashAccountId: cashAccountId || null })).data,
+    enabled: !!settlementDate,
     placeholderData: keepPreviousData,
   });
   const preview = previewQuery.data;
+  // The journals on screen still belong to the previous date or accounts.
+  const outdated = previewQuery.isPlaceholderData;
 
   const { key: idempotencyKey } = useIdempotencyKey(request.id);
   const post = useMutation({
@@ -71,12 +74,6 @@ export function SettlementPostDialog({ request, expenseAccounts, cashAccounts, o
     onError: (e) => setError(apiError(e, t('settlementPostDialog.postFailed'))),
   });
 
-  const previewLines: JournalPreviewLine[] = (preview?.lines ?? []).map((l) => ({
-    side: l.side,
-    account: l.accountLabel ?? <span className="text-warning-text">{t('settlementPostDialog.accountMissing')}</span>,
-    amount: formatMoney(l.amount),
-  }));
-
   const cashLabel =
     preview?.mode === 'RETURN'
       ? t('settlementPostDialog.cashReturn', { amount: formatMoney(Math.abs(preview.difference)) })
@@ -84,7 +81,6 @@ export function SettlementPostDialog({ request, expenseAccounts, cashAccounts, o
 
   const submit = () => {
     setError('');
-    if (!settlementDate) return setError(t('settlementPostDialog.errors.date'));
     if (preview && preview.problems.length > 0) return setError(preview.problems[0] as string);
     post.mutate();
   };
@@ -125,8 +121,8 @@ export function SettlementPostDialog({ request, expenseAccounts, cashAccounts, o
           </fieldset>
 
           <div className="grid gap-4 sm:grid-cols-2">
-            <Field label={t('settlementPostDialog.date')} required hint={t('settlementPostDialog.dateHint')}>
-              {(control) => <DateInput id={control.id} value={settlementDate} min={request.paymentDate?.slice(0, 10)} onChange={setSettlementDate} />}
+            <Field label={t('settlementPostDialog.date')} required hint={t('settlementPostDialog.dateHint')} error={settlementDate ? undefined : t('settlementPostDialog.errors.date')}>
+              {(control) => <DateInput {...control} value={settlementDate} min={request.paymentDate?.slice(0, 10)} max={today()} onChange={setSettlementDate} />}
             </Field>
             {preview?.cashRequired && (
               <Field label={t('settlementPostDialog.reference')} hint={t('settlementPostDialog.referenceHint')}>
@@ -143,16 +139,28 @@ export function SettlementPostDialog({ request, expenseAccounts, cashAccounts, o
             <Textarea rows={2} maxLength={1000} value={note} onChange={(e) => setNote(e.target.value)} />
           </Field>
 
-          <JournalPreview
-            lines={previewLines}
-            note={
-              preview?.mode === 'RETURN'
-                ? t('settlementPostDialog.mode.return')
-                : preview?.mode === 'REIMBURSE'
-                  ? t('settlementPostDialog.mode.reimburse')
-                  : t('settlementPostDialog.mode.exact')
-            }
-          />
+          {preview && (
+            <div className={outdated ? 'space-y-2 opacity-60' : 'space-y-2'} aria-busy={outdated}>
+              <SettlementJournalsPreview journals={preview.journals} />
+              <p className="text-xs text-muted-foreground">
+                {preview.mode === 'RETURN'
+                  ? t('settlementPostDialog.mode.return')
+                  : preview.mode === 'REIMBURSE'
+                    ? t('settlementPostDialog.mode.reimburse')
+                    : t('settlementPostDialog.mode.exact')}
+              </p>
+            </div>
+          )}
+          {previewQuery.isError && (
+            <p role="alert" className="text-sm text-danger">{apiError(previewQuery.error, t('settlementPostDialog.previewFailed'))}</p>
+          )}
+          {preview && preview.warnings.length > 0 && (
+            <ul className="space-y-1 rounded-md border border-warning/40 bg-warning/10 px-3 py-2 text-sm text-foreground" aria-label={t('settlementPostDialog.warnings')}>
+              {preview.warnings.map((w) => (
+                <li key={w}>{w}</li>
+              ))}
+            </ul>
+          )}
           {preview && preview.problems.length > 0 && (
             <ul className="space-y-1 text-sm text-warning-text" aria-label={t('settlementPostDialog.problems')}>
               {preview.problems.map((p) => (
@@ -174,7 +182,7 @@ export function SettlementPostDialog({ request, expenseAccounts, cashAccounts, o
           <Button variant="outline" onClick={onClose} disabled={post.isPending}>
             {t('settlementPostDialog.cancel')}
           </Button>
-          <Button onClick={submit} loading={post.isPending} disabled={!preview || preview.problems.length > 0}>
+          <Button onClick={submit} loading={post.isPending} disabled={!preview || outdated || preview.problems.length > 0}>
             {t('settlementPostDialog.submit')}
           </Button>
         </DialogFooter>

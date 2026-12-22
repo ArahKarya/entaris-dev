@@ -5,9 +5,9 @@
  * `actions` flags (who may do what is decided server-side).
  */
 import { useMemo, useState } from 'react';
-import { Link, useNavigate, useParams } from 'react-router-dom';
+import { useNavigate, useParams } from 'react-router-dom';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { Ban, BookOpen, Check, ClipboardCheck, FileDown, Pencil, RotateCcw, Save, Send, Undo2, X, Banknote } from 'lucide-react';
+import { Ban, Check, ClipboardCheck, FileDown, Pencil, RotateCcw, Save, Send, Undo2, X, Banknote } from 'lucide-react';
 import { Trans, useTranslation } from 'react-i18next';
 import { toast } from 'sonner';
 import api from '@/lib/api';
@@ -22,6 +22,8 @@ import { AccountPicker, type AccountOption } from '@/components/fixed-assets/Acc
 import { apiError } from '@/components/fixed-assets/errors';
 import { AttachmentPicker } from '@/components/payment-requests/AttachmentPicker';
 import { PayDialog } from '@/components/payment-requests/PayDialog';
+import { JournalList } from '@/components/payment-requests/JournalList';
+import { requestJournals } from '@/components/payment-requests/journals';
 import { SettlementCard } from '@/components/payment-requests/SettlementCard';
 import { SettlementPostDialog } from '@/components/payment-requests/SettlementPostDialog';
 import { TravelSummary } from '@/components/payment-requests/TravelSummary';
@@ -166,6 +168,7 @@ export const PaymentRequestDetailPage = () => {
   const advanceKind = isAdvanceKind(pr.type.kind);
   const accountsDirty = Object.keys(accountEdits).length > 0;
   const missingAccounts = !advanceKind && pr.lines.some((l) => !(accountEdits[l.id] ?? l.expenseAccountId));
+  const journals = requestJournals(pr);
   const sActions = actions?.settlement;
   const requestAttachments = pr.attachments.filter((a) => a.scope !== 'SETTLEMENT');
   const waitingFor =
@@ -452,22 +455,21 @@ export const PaymentRequestDetailPage = () => {
                   <InfoRow label={t('paymentRequestDetail.payment.source')}>{pr.cashAccount ? `${pr.cashAccount.accountNumber} · ${pr.cashAccount.name}` : '—'}</InfoRow>
                   <InfoRow label={t('paymentRequestDetail.payment.reference')}>{pr.paymentReference ?? '—'}</InfoRow>
                   <InfoRow label={t('paymentRequestDetail.payment.paidBy')}>{pr.paidBy?.fullName ?? '—'}</InfoRow>
-                  {pr.journalEntry && (
-                    <InfoRow label={t('paymentRequestDetail.payment.journal')}>
-                      {actions?.viewJournal ? (
-                        <Link to={`/gl?q=${encodeURIComponent(pr.journalEntry.entryNumber)}`} className="inline-flex items-center gap-1 text-primary hover:underline">
-                          <BookOpen className="size-3.5" aria-hidden />
-                          {pr.journalEntry.entryNumber}
-                        </Link>
-                      ) : (
-                        pr.journalEntry.entryNumber
-                      )}
-                    </InfoRow>
-                  )}
                 </dl>
               </CardContent>
             </Card>
           ) : null}
+
+          {journals.length > 0 && (
+            <Card>
+              <CardHeader>
+                <CardTitle>{t('paymentRequestJournals.title')}</CardTitle>
+              </CardHeader>
+              <CardContent>
+                <JournalList journals={journals} canView={!!actions?.viewJournal} showKind />
+              </CardContent>
+            </Card>
+          )}
 
           <Card>
             <CardHeader>

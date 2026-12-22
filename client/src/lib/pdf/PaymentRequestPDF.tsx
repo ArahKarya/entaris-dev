@@ -2,6 +2,7 @@ import React from 'react';
 import { Document, Page, View, Text, StyleSheet } from '@react-pdf/renderer';
 import { C, F, FOOTER_SPACE } from './theme';
 import i18n from '../../i18n';
+import { settlementJournals, type RequestJournal } from '../../components/payment-requests/journals';
 import { pdfDate, pdfDateShort, pdfMoneyAuto, pdfNum, pdfRpAuto, pdfT, type PdfT } from './pdfFormat';
 import { amountInWords } from './amountInWords';
 import {
@@ -80,6 +81,8 @@ export interface PaymentRequestPDFData {
   settlementSupervisor?: { fullName: string } | null;
   settlementCashAccount?: { accountNumber: string; name: string } | null;
   settlementJournal?: { entryNumber: string; status: string } | null;
+  /** Active journals besides the payment (one per expense month of the settlement). */
+  journals?: Array<Omit<RequestJournal, 'id'>>;
   settlementLines?: PaymentRequestPDFLine[];
   lines: PaymentRequestPDFLine[];
   history: PaymentRequestPDFHistory[];
@@ -295,6 +298,11 @@ export const PaymentRequestSettlementPDF: React.FC<PaymentRequestPDFProps> = ({ 
   const statusText = t(`paymentRequest.settlementStatus.${st}`, { defaultValue: st });
   const diffLabel = diff < 0 ? t('paymentRequest.settlement.return') : diff > 0 ? t('paymentRequest.settlement.reimburse') : t('paymentRequest.settlement.exact');
   const posted = st === 'SETTLED';
+  const journals = settlementJournals(pr).map((j) =>
+    [j.entryNumber, j.date && pdfDateShort(j.date), j.movedFrom && t('paymentRequest.settlement.movedFrom', { date: pdfDateShort(j.movedFrom) })]
+      .filter(Boolean)
+      .join(' · '),
+  );
 
   const sigs = [
     signed(t, t('paymentRequest.signatures.requester'), lastOf(h, (e) => e.action === 'SETTLE_SUBMIT'), pr.requester.fullName),
@@ -371,10 +379,8 @@ export const PaymentRequestSettlementPDF: React.FC<PaymentRequestPDFProps> = ({ 
               <View style={{ flex: 1 }}>
                 <PdfMetaField label={t('paymentRequest.payment.reference')} value={pr.settlementReference} />
               </View>
-              <View style={{ flex: 1 }}>
-                <PdfMetaField label={t('paymentRequest.payment.journal')} value={pr.settlementJournal?.entryNumber} />
-              </View>
             </PdfMetaRow>
+            <PdfMetaField label={t('paymentRequest.payment.journal')} value={journals.join('\n')} />
           </View>
         ) : null}
 

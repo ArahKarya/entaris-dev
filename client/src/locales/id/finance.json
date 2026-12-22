@@ -1093,12 +1093,12 @@
   },
   "linesEditor": {
     "description": "Uraian",
-    "expenseDate": "Tanggal biaya",
+    "expenseDate": "Tanggal belanja",
     "amount": "Nominal (Rp)",
     "remove": "Hapus",
     "rowDescription": "Uraian baris {{n}}",
     "descriptionPlaceholder": "mis. Taksi ke kantor customer",
-    "rowDate": "Tanggal biaya baris {{n}}",
+    "rowDate": "Tanggal belanja baris {{n}}",
     "rowAmount": "Nominal baris {{n}}",
     "rowRemove": "Hapus baris {{n}}",
     "addRow": "Tambah baris",
@@ -1438,7 +1438,7 @@
       "title": "Rincian biaya",
       "saveAccounts": "Simpan akun",
       "advanceNote": "Uang muka: saat dibayar dicatat ke <b>{{account}}</b>, lalu dipertanggungjawabkan.",
-      "expenseDate": "Tanggal biaya {{date}}",
+      "expenseDate": "Tanggal belanja {{date}}",
       "account": "Akun biaya baris {{n}}",
       "accountValue": "Akun: {{account}}",
       "accountMissing": "belum diisi Keuangan"
@@ -1466,8 +1466,7 @@
       "date": "Tanggal bayar",
       "source": "Sumber dana",
       "reference": "Referensi",
-      "paidBy": "Dibayar oleh",
-      "journal": "Jurnal"
+      "paidBy": "Dibayar oleh"
     },
     "history": "Riwayat",
     "dialogs": {
@@ -1494,7 +1493,7 @@
       "cancelReason": "Alasan pembatalan",
       "settleCancelPosting": {
         "title": "Batalkan posting pertanggungjawaban {{number}}?",
-        "description": "Jurnal pertanggungjawaban di-void; status kembali ke Verifikasi Keuangan dan uang muka kembali terbuka.",
+        "description": "Semua jurnal pertanggungjawaban di-void; status kembali ke Verifikasi Keuangan dan uang muka kembali terbuka.",
         "confirm": "Batalkan Posting"
       },
       "submit": {
@@ -1524,6 +1523,15 @@
       }
     }
   },
+  "paymentRequestJournals": {
+    "title": "Jurnal terkait",
+    "movedFrom": "tanggal asal {{date}}",
+    "kind": {
+      "PAYMENT": "Pembayaran",
+      "ACCRUAL": "Akrual beban",
+      "SETTLEMENT": "Pertanggungjawaban"
+    }
+  },
   "paymentRequestForm": {
     "loading": "Memuat formulir…",
     "toast": {
@@ -1539,7 +1547,8 @@
       "supplier": "Pilih supplier.",
       "lineIncomplete": "Setiap baris wajib berisi uraian dan nominal lebih dari 0.",
       "noLines": "Tambahkan minimal satu rincian biaya.",
-      "attachmentRequired": "Jenis pengajuan ini wajib melampirkan bukti."
+      "attachmentRequired": "Jenis pengajuan ini wajib melampirkan bukti.",
+      "expenseDate": "Isi tanggal belanja baris {{n}} sebelum mengajukan."
     },
     "editTitle": "Ubah Pengajuan",
     "editTitleNumber": "Ubah {{number}}",
@@ -1572,7 +1581,8 @@
       "travelTitle": "Rencana biaya perjalanan",
       "title": "Rincian biaya",
       "travelHint": "Perkiraan biaya per kategori, dipakai sebagai pembanding saat pertanggungjawaban. Semua nominal dalam Rupiah (IDR). Akun biaya dipilih Keuangan.",
-      "hint": "Semua nominal dalam Rupiah (IDR). Akun biaya dipilih oleh Keuangan saat verifikasi."
+      "hint": "Semua nominal dalam Rupiah (IDR). Akun biaya dipilih oleh Keuangan saat verifikasi.",
+      "dateRequired": "Tanggal belanja wajib diisi saat mengajukan."
     },
     "attachments": {
       "title": "Lampiran",
@@ -1609,7 +1619,8 @@
     },
     "errors": {
       "lineIncomplete": "Setiap baris wajib berisi uraian dan nominal lebih dari 0.",
-      "noLines": "Tambahkan minimal satu rincian realisasi."
+      "noLines": "Tambahkan minimal satu rincian realisasi.",
+      "expenseDate": "Isi tanggal belanja baris {{n}} sebelum mengajukan."
     },
     "title": "Pertanggungjawaban",
     "titleWithNumber": "Pertanggungjawaban {{number}}",
@@ -1634,7 +1645,8 @@
       "title": "Rincian realisasi",
       "travelHint": "Dimulai dari rencana perjalanan. Ubah nominal sesuai biaya sebenarnya, tambah atau hapus baris.",
       "hint": "Catat pengeluaran yang benar-benar terjadi.",
-      "actual": "Realisasi"
+      "actual": "Realisasi",
+      "dateRequired": "Tanggal belanja wajib diisi saat mengajukan, karena biaya dibebankan di bulan belanjanya."
     },
     "planVsActual": "Rencana vs realisasi",
     "receipts": {
@@ -2430,7 +2442,7 @@
     "linesLegend": "Akun biaya per baris realisasi",
     "lineAccount": "Akun biaya baris {{n}}",
     "date": "Tanggal pertanggungjawaban",
-    "dateHint": "Tanggal di tahun buku yang sudah ditutup ditolak.",
+    "dateHint": "Paling lambat hari ini. Belanja bulan sebelumnya dijurnal di bulannya sendiri.",
     "reference": "Referensi",
     "referenceHint": "Opsional, mis. no. bukti setor/transfer.",
     "note": "Catatan Keuangan",
@@ -2442,7 +2454,16 @@
     },
     "problems": "Yang perlu dilengkapi",
     "cancel": "Batal",
-    "submit": "Posting"
+    "submit": "Posting",
+    "journals": {
+      "label": "Jurnal yang akan dibuat",
+      "title": "Jurnal {{n}} dari {{total}} · {{date}}",
+      "blocked": "Jurnal {{n}} dari {{total}} · {{date}} · belum bisa diposting",
+      "moved": "Dipindah ke periode terbuka",
+      "movedFrom": "Tanggal asal {{date}}."
+    },
+    "warnings": "Peringatan",
+    "previewFailed": "Gagal menghitung pratinjau jurnal."
   },
   "systemAccountsTab": {
     "errors": {
@@ -2601,7 +2622,7 @@
     "rowCategory": "Kategori baris {{n}}",
     "rowDescription": "Uraian baris {{n}}",
     "descriptionPlaceholder": "mis. Tiket kereta Jakarta–Surabaya",
-    "rowDate": "Tanggal biaya baris {{n}}",
+    "rowDate": "Tanggal belanja baris {{n}}",
     "rowField": "{{label}} baris {{n}}",
     "rowRemove": "Hapus baris {{n}}",
     "subtotals": "Subtotal per kategori",
