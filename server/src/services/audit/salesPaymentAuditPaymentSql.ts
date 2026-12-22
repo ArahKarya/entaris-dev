@@ -42,7 +42,7 @@ const remainderCte = (o: PaymentSqlOptions) => {
       LEFT JOIN LATERAL (
         SELECT SUM(pa.allocated_amount) FILTER (WHERE pa.invoice_type NOT LIKE 'Opening%') AS invoices,
                SUM(pa.allocated_amount) FILTER (WHERE pa.invoice_type LIKE 'Opening%') AS opening
-          FROM payment_allocations pa WHERE ${allocWhere} /* NOT pa.is_cancelled once the column exists (o.softCancel) */
+          FROM payment_allocations pa WHERE ${allocWhere} /* is_cancelled: allocWhere filters it once the column exists (o.softCancel) */
       ) a ON true
      WHERE p.payment_type::text IN ('Receive', 'Pay') AND p.status::text <> 'Cancelled'
   )`;
