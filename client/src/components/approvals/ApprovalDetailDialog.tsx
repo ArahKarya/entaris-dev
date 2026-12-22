@@ -20,11 +20,13 @@ import { approvalCostLines, approvalTypeLabel, fmtDate, fmtNum, isAiToolApproval
 import { EditComparisonView } from './EditComparisonView';
 import { QueuedRevisionPreview } from './QueuedRevisionPreview';
 import { AiToolApprovalSummary } from './AiToolApprovalSummary';
+import { SELF_DECISION_REASON_MIN, showsDecisionButtons, type DecisionAccess } from './decision-access';
 
 export interface ApprovalDetailDialogProps {
   request: ApprovalRequest | null;
   onClose: () => void;
-  isAdmin: boolean;
+  /** What the signed-in user may do with this request (decision-access.ts); `none` unless Pending. */
+  decision: DecisionAccess;
   currentUserId: string | null;
   detailCtx: any;
   detailCtxLoading: boolean;
@@ -53,7 +55,7 @@ export function ApprovalDetailDialog(props: ApprovalDetailDialogProps) {
 function DetailContent({
   request: detailReq,
   onClose,
-  isAdmin,
+  decision,
   currentUserId,
   detailCtx,
   detailCtxLoading,
@@ -102,7 +104,12 @@ function DetailContent({
   const [approveNote, setApproveNote] = useState('');
   const noteRequired = !!detailCtx?.piMatch?.noteRequired;
   const minNote: number = detailCtx?.piMatch?.minNoteLength ?? 10;
-  const noteMissing = noteRequired && approveNote.trim().length < minNote;
+  // A super-admin deciding their own request gives a reason (owner decision #24); the approval note
+  // carries it, so a PI variance note and the reason are one text.
+  const selfDecision = decision.kind === 'selfWithReason';
+  const canDecide = showsDecisionButtons(decision);
+  const minApproveNote = Math.max(noteRequired ? minNote : 0, selfDecision ? SELF_DECISION_REASON_MIN : 0);
+  const noteMissing = approveNote.trim().length < minApproveNote;
 
   return (
     <DialogContent size={isProd || isDO ? 'lg' : 'doc'} className={pinnedDialogClass}>
@@ -563,14 +570,14 @@ function DetailContent({
               </p>
             </div>
             <ThreeWayMatchPreview items={piItems} />
-            {noteRequired && detailReq.status === 'Pending' && isAdmin && (
+            {noteRequired && canDecide && (
               <div role="alert" className="space-y-2 rounded-lg border border-warning/30 bg-warning-subtle p-3 text-xs text-warning-text">
                 <p className="font-medium">{t('detail.invoice.matchNote.title', { count: detailCtx.piMatch.variances?.length ?? 0 })}</p>
                 <Textarea
                   aria-label={t('detail.invoice.matchNote.label')}
                   value={approveNote}
                   onChange={(e) => setApproveNote(e.target.value)}
-                  placeholder={t('detail.invoice.matchNote.placeholder', { min: minNote })}
+                  placeholder={t('detail.invoice.matchNote.placeholder', { min: minApproveNote })}
                   className="text-xs"
                   rows={2}
                 />
@@ -649,12 +656,30 @@ function DetailContent({
             </div>
           </>
         )}
+        {selfDecision && !noteRequired && (
+          <div className="space-y-2 rounded-lg border border-warning/30 bg-warning-subtle p-3 text-xs text-warning-text">
+            <p className="font-medium">{t('detail.selfDecision.title')}</p>
+            <p>{t('detail.selfDecision.description', { min: SELF_DECISION_REASON_MIN })}</p>
+            <Textarea
+              aria-label={t('detail.selfDecision.label')}
+              value={approveNote}
+              onChange={(e) => setApproveNote(e.target.value)}
+              placeholder={t('detail.selfDecision.placeholder', { min: SELF_DECISION_REASON_MIN })}
+              className="text-xs"
+              rows={2}
+            />
+          </div>
+        )}
       </PinnedBody>
       <PinnedFooter className="flex-wrap">
         <Button size="sm" variant="ghost" onClick={onClose}>
           {t('actions.close')}
         </Button>
-        {isAdmin && detailReq.status === 'Pending' && (
+        {decision.kind === 'own' && <p className="mr-auto text-xs text-muted-foreground">{t('panel.decision.own')}</p>}
+        {decision.kind === 'otherRole' && (
+          <p className="mr-auto text-xs text-muted-foreground">{t('panel.decision.otherRole', { role: decision.requiredRole })}</p>
+        )}
+        {canDecide && (
           <>
             <Button size="sm" variant="outline" className="text-danger-text hover:bg-danger-subtle" onClick={() => onReject(detailReq.id)}>
               {t('actions.reject')}
@@ -668,7 +693,7 @@ function DetailContent({
               size="sm"
               disabled={noteMissing}
               onClick={() => {
-                onApprove(detailReq.id, noteRequired ? approveNote.trim() : undefined);
+                onApprove(detailReq.id, noteRequired || selfDecision ? approveNote.trim() : undefined);
                 onClose();
               }}
             >

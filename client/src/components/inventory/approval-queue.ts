@@ -12,6 +12,7 @@ export interface ApprovalQueueRequest {
   status: string;
   amount: number | string | null;
   requestedBy: string;
+  requiredRole?: string | null;
   requester: { fullName: string; role: string };
   createdAt: string;
 }
