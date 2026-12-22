@@ -96,8 +96,9 @@ export async function depreciate(
     sourceType: 'DEPRECIATION',
     narration: `IT-REG susut ${input.period}`,
   });
+  const last = await tx.depreciationEntry.aggregate({ where: { fixedAssetId: asset.id }, _max: { seq: true } });
   const entry = await tx.depreciationEntry.create({
-    data: { fixedAssetId: asset.id, periodDate: new Date(`${input.period}-01T00:00:00.000Z`), amount, isPosted: true, journalEntryId: journal.id },
+    data: { fixedAssetId: asset.id, seq: (last._max.seq ?? 0) + 1, periodDate: new Date(`${input.period}-01T00:00:00.000Z`), amount, isPosted: true, journalEntryId: journal.id },
   });
   await tx.fixedAsset.update({
     where: { id: asset.id },
