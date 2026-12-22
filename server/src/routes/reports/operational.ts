@@ -1,6 +1,6 @@
 // Operational reports (HPP, payable/receivable schedules, daily). Mounted by reports.ts under
 // /api/reports, which requires the reports permission in index.ts.
-import { Router } from 'express';
+import { Router, type Request, type Response } from 'express';
 import { prisma } from '../../lib/prisma';
 import { logger } from '../../lib/logger';
 import { systemAccounts } from '../../services/systemAccounts';
@@ -10,6 +10,8 @@ import { isInflowPaymentType } from '../../services/paymentList';
 import { translateMessage } from '../../i18n/translateMessage';
 import { requestLanguage } from '../../middleware/responseLanguage';
 import { asOfBound, businessDayRange, businessToday, reportRange } from '../../utils/businessDate';
+import type { AgingSide } from '../../services/reports/agingAsOf';
+import { openDocumentsAsOf, scheduleView } from '../../services/reports/agingViews';
 
 const router = Router();
 
@@ -276,104 +278,20 @@ router.get('/production-cost-summary', async (req, res) => {
   }
 });
 
-// GET /api/reports/payable-schedule — hutang jatuh tempo & jadwal pembayaran
-router.get('/payable-schedule', async (req, res) => {
+// GET /api/reports/payable-schedule and /receivable-schedule — open invoices by the day they age from
+// (due date, else invoice date: the one age rule of services/reports/agingAsOf.ts), as of today.
+const schedule = (side: AgingSide, label: string, fallback: string) => async (_req: Request, res: Response) => {
   try {
-    const invoices = await prisma.purchaseInvoice.findMany({
-      where: {
-        outstanding: { gt: 0 },
-        status: { notIn: ['Draft', 'Cancelled'] },
-      },
-      include: {
-        supplier: { select: { id: true, name: true } },
-      },
-      orderBy: { dueDate: 'asc' },
-    });
-
-    const now = new Date();
-    const data = invoices.map((inv) => {
-      const daysUntilDue = inv.dueDate
-        ? Math.ceil((inv.dueDate.getTime() - now.getTime()) / 86400000)
-        : null;
-      return {
-        id: inv.id,
-        invoiceNumber: inv.invoiceNumber,
-        supplierName: inv.supplier.name,
-        supplierId: inv.supplier.id,
-        date: inv.date,
-        dueDate: inv.dueDate,
-        grandTotal: Number(inv.grandTotal),
-        outstanding: Number(inv.outstanding),
-        daysUntilDue,
-        status: !inv.dueDate ? 'no_due_date'
-          : daysUntilDue! < 0 ? 'overdue'
-          : daysUntilDue! <= 7 ? 'due_soon'
-          : 'on_track',
-      };
-    });
-
-    const totalOutstanding = data.reduce((s, i) => s + i.outstanding, 0);
-    const overdueAmount = data.filter((i) => i.status === 'overdue').reduce((s, i) => s + i.outstanding, 0);
-    const dueSoonAmount = data.filter((i) => i.status === 'due_soon').reduce((s, i) => s + i.outstanding, 0);
-
-    res.json({
-      invoices: data,
-      summary: { totalOutstanding, overdueAmount, dueSoonAmount, totalInvoices: data.length },
-    });
+    const docs = await openDocumentsAsOf(prisma, businessToday(), [side]);
+    res.json(scheduleView(docs, side));
   } catch (error) {
-    logger.error({ error }, 'GET /reports/payable-schedule error');
-    res.status(500).json({ error: 'Gagal mengambil jadwal hutang.' });
+    logger.error({ error }, `GET /reports/${label} error`);
+    res.status(500).json({ error: fallback });
   }
-});
+};
 
-// GET /api/reports/receivable-schedule — piutang jatuh tempo
-router.get('/receivable-schedule', async (req, res) => {
-  try {
-    const invoices = await prisma.salesInvoice.findMany({
-      where: {
-        outstanding: { gt: 0 },
-        status: { notIn: ['Draft', 'Cancelled'] },
-      },
-      include: {
-        customer: { select: { id: true, name: true } },
-      },
-      orderBy: { dueDate: 'asc' },
-    });
-
-    const now = new Date();
-    const data = invoices.map((inv) => {
-      const daysUntilDue = inv.dueDate
-        ? Math.ceil((inv.dueDate.getTime() - now.getTime()) / 86400000)
-        : null;
-      return {
-        id: inv.id,
-        invoiceNumber: inv.invoiceNumber,
-        customerName: inv.customer.name,
-        customerId: inv.customer.id,
-        date: inv.date,
-        dueDate: inv.dueDate,
-        grandTotal: Number(inv.grandTotal),
-        outstanding: Number(inv.outstanding),
-        daysUntilDue,
-        status: !inv.dueDate ? 'no_due_date'
-          : daysUntilDue! < 0 ? 'overdue'
-          : daysUntilDue! <= 7 ? 'due_soon'
-          : 'on_track',
-      };
-    });
-
-    const totalOutstanding = data.reduce((s, i) => s + i.outstanding, 0);
-    const overdueAmount = data.filter((i) => i.status === 'overdue').reduce((s, i) => s + i.outstanding, 0);
-
-    res.json({
-      invoices: data,
-      summary: { totalOutstanding, overdueAmount, totalInvoices: data.length },
-    });
-  } catch (error) {
-    logger.error({ error }, 'GET /reports/receivable-schedule error');
-    res.status(500).json({ error: 'Gagal mengambil jadwal piutang.' });
-  }
-});
+router.get('/payable-schedule', schedule('PAYABLE', 'payable-schedule', 'Gagal mengambil jadwal hutang.'));
+router.get('/receivable-schedule', schedule('RECEIVABLE', 'receivable-schedule', 'Gagal mengambil jadwal piutang.'));
 
 // GET /api/reports/daily — consolidated daily activity report
 router.get('/daily', async (req, res) => {
