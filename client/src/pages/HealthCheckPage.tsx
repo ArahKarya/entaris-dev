@@ -66,6 +66,9 @@ type CheckKey =
   | 'formerRoleAccounts'
   | 'nonJournalAle'
   | 'partyOutstandingDrift'
+  | 'reportsAgree'
+  | 'agingVsGl'
+  | 'agingStoredOutstanding'
   | 'requiredTriggers'
   | 'requiredConstraints';
 
@@ -90,6 +93,9 @@ const CHECKS: Record<string, { key: CheckKey; fixKey?: string }> = {
   'Former Role Accounts': { key: 'formerRoleAccounts' },
   'Non-Journal Ledger Entries': { key: 'nonJournalAle' },
   'Party Outstanding Drift': { key: 'partyOutstandingDrift' },
+  'Reports Agree': { key: 'reportsAgree' },
+  'Aging vs GL': { key: 'agingVsGl' },
+  'Aging vs Stored Outstanding': { key: 'agingStoredOutstanding' },
   'Required Database Triggers': { key: 'requiredTriggers' },
   'Required Database Constraints': { key: 'requiredConstraints' },
 };
@@ -135,10 +141,22 @@ function formatColumnName(key: string): string {
 /** Causes of the ALE vs JournalItem check (server aleSyncCheck.ts): `auth:healthCheck.cause.<cause>`. */
 const CAUSES = new Set(['no-ledger', 'ledger-without-journal', 'cancelled-active-ale', 'legacy-stt-pair', 'draft-with-ale', 'amount-differs']);
 
+/** Comparisons of the Reports Agree check (server reportsAgree.ts): `auth:healthCheck.comparison.<code>`. */
+const COMPARISONS = new Set(['balanceSheet', 'profitLoss', 'cashFlow', 'cashFlowClosing']);
+
+/** Aging sides of the aging checks (server reportChecks.ts): `auth:healthCheck.side.<code>`. */
+const SIDES = new Set(['receivable', 'payable']);
+
 function formatCellValue(val: unknown, key?: string): string {
   if (val === null || val === undefined) return '—';
   if (key === 'cause' && typeof val === 'string' && CAUSES.has(val)) {
     return i18n.t(`healthCheck.cause.${val as 'no-ledger'}`, { ns: 'auth' });
+  }
+  if (key === 'comparison' && typeof val === 'string' && COMPARISONS.has(val)) {
+    return i18n.t(`healthCheck.comparison.${val as 'balanceSheet'}`, { ns: 'auth' });
+  }
+  if (key === 'side' && typeof val === 'string' && SIDES.has(val)) {
+    return i18n.t(`healthCheck.side.${val as 'receivable'}`, { ns: 'auth' });
   }
   if (typeof val === 'number') {
     return Number.isInteger(val) ? formatNumber(val) : formatNumber(val, { decimals: 2 });
