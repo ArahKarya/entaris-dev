@@ -487,6 +487,11 @@ export const FINANCE_MESSAGES: MessageDictionary = {
   "Akun {0} dipakai sebagai Akun Sistem ({1}); lepaskan pemetaannya sebelum dinonaktifkan.": "Account {0} is used as a System Account ({1}); remove the mapping before deactivating.",
   "Akun {0} masih memiliki sub-akun aktif; nonaktifkan sub-akun terlebih dahulu.": "Account {0} still has active sub-accounts; deactivate them first.",
   "Akun {0} masih memiliki saldo di buku besar; nonaktifkan setelah saldonya nol.": "Account {0} still has a ledger balance; deactivate it once the balance is zero.",
+  // report attributes (E2-R22): services/coa/accountRules.ts, utils/schemas.ts
+  "Kelompok laporan {0} tidak cocok untuk akun {1} bertipe {2}. Pilihan: {3}.": "Report group {0} does not fit account {1} of type {2}. Choices: {3}.",
+  "Kategori arus kas {0} tidak cocok untuk akun {1} bertipe {2}; CASH hanya untuk akun Aset.": "Cash flow category {0} does not fit account {1} of type {2}; CASH is for asset accounts only.",
+  "Kelompok laporan tidak dikenal.": "Unknown report group.",
+  "Kategori arus kas tidak dikenal.": "Unknown cash flow category.",
   // coa import (E2-R6): services/coa/coaImport.ts, routes/import/coa.ts
   "Induk {0} tidak ditemukan atau barisnya ditolak.": "Parent {0} was not found or its row was rejected.",
   "Akun {0} sudah memiliki transaksi; tipe, induk, dan status grup tidak dapat diubah lewat impor.": "Account {0} already has transactions; its type, parent and group status cannot be changed by an import.",

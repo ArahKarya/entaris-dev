@@ -69,7 +69,7 @@ describe('AccountFormDialog map as Kas & Bank', () => {
     fireEvent.click(screen.getByLabelText(mapLabel));
     fireEvent.click(screen.getByRole('button', { name: /Simpan akun|Save account/ }));
     await waitFor(() => expect(post).toHaveBeenCalledTimes(1));
-    expect(post).toHaveBeenCalledWith('/coa', { accountNumber: '1.1.10', name: 'Bank BNI', isGroup: false, parentId: 'g-11', mapAsCash: true });
+    expect(post).toHaveBeenCalledWith('/coa', { accountNumber: '1.1.10', name: 'Bank BNI', isGroup: false, parentId: 'g-11', reportGroup: null, cashFlowCategory: null, mapAsCash: true });
     expect(put).not.toHaveBeenCalled();
     await waitFor(() => expect(invalidated).toEqual(expect.arrayContaining([['coa'], ['system-accounts'], CASH_ACCOUNTS_QUERY_KEY])));
     expect(toastError).not.toHaveBeenCalled();
@@ -81,7 +81,7 @@ describe('AccountFormDialog map as Kas & Bank', () => {
     fireEvent.change(screen.getByPlaceholderText(/Bank BNI/), { target: { value: 'Bank BNI' } });
     fireEvent.click(screen.getByRole('button', { name: /Simpan akun|Save account/ }));
     await waitFor(() => expect(post).toHaveBeenCalledTimes(1));
-    expect(post).toHaveBeenCalledWith('/coa', { accountNumber: '1.1.10', name: 'Bank BNI', isGroup: false, parentId: 'g-11' });
+    expect(post).toHaveBeenCalledWith('/coa', { accountNumber: '1.1.10', name: 'Bank BNI', isGroup: false, parentId: 'g-11', reportGroup: null, cashFlowCategory: null });
     await waitFor(() => expect(invalidated).toEqual([['coa']]));
   });
 
