@@ -73,7 +73,7 @@ Aturan penting: seluruh jurnal satu transaksi seimbang dan diposting satu jurnal
 ### Jebakan umum
 
 - **Lampiran** (nota/kuitansi) hanya bisa diunggah lewat antarmuka web; jenis yang mewajibkan lampiran gagal di `payreq_submit` bila belum ada.
-- **Akun biaya wajib** pada semua baris sebelum `payreq_pay` (kecuali jenis uang muka); "Akun biaya baris N belum diisi" berarti Keuangan harus memanggil `payreq_set_accounts` atau menyertakan `lineAccounts` saat approve. Akun harus akun detail aktif dan bukan akun kontrol (Piutang/Hutang Usaha, Persediaan, Hutang Belum Tagih, Uang Muka Customer/Supplier), akun PPN, akumulasi penyusutan (1.7.x), uang jaminan proyek (1.8), atau hutang reimburse karyawan; akun aset tetap (1.6.x) boleh untuk membeli aset. Akun yang tidak boleh ditolak `ACCOUNT_CONTROL` saat dipilih dan saat posting, juga untuk Admin. Pesan yang menyebut "Akun biaya default jenis pengajuan" berarti akun default jenisnya yang salah: Admin menggantinya lewat `payreqtype_update`. Membayar Supplier atas Invoice pembelian lewat `pay_record`, bukan pengajuan dana.
+- **Akun biaya wajib** pada semua baris sebelum `payreq_pay` (kecuali jenis uang muka); "Akun biaya baris N belum diisi" berarti Keuangan harus memanggil `payreq_set_accounts` atau menyertakan `lineAccounts` saat approve. Akun harus akun detail aktif dan bukan akun kontrol (Piutang/Hutang Usaha, Persediaan, Hutang Belum Tagih, Uang Muka Customer/Supplier), akun PPN, akumulasi penyusutan (1.7.x), uang jaminan proyek (1.8), atau hutang reimburse karyawan; akun aset tetap (1.6.x) boleh untuk membeli aset. Akun yang tidak boleh ditolak `ACCOUNT_CONTROL` saat dipilih dan saat posting, juga untuk Admin. Akun default jenis yang tidak boleh dipakai ditolak saat jenisnya disimpan ("Akun biaya default jenis pengajuan"); jenis lama yang masih memakainya tidak menahan pengaju: baris pengajuan atau pertanggungjawaban dibiarkan kosong, Keuangan mengisinya, dan Admin mengganti akun default lewat `payreqtype_update`. Membayar Supplier atas Invoice pembelian lewat `pay_record`, bukan pengajuan dana.
 - **Status stale**: perubahan status bersamaan menghasilkan "Status pengajuan sudah berubah, muat ulang"; ambil ulang `payreq_get` sebelum mencoba lagi.
 - **Self-approval**: pengaju yang juga atasan/Keuangan tetap tidak boleh memutuskan atau membayar pengajuannya sendiri.
 - **Alasan wajib** (min 3 karakter) untuk reject, return, cancel-payment, settlement return dan cancel-posting.
@@ -731,7 +731,7 @@ Aturan penting: seluruh jurnal satu transaksi seimbang dan diposting satu jurnal
 | `travelStartDate` | body | `date` | tidak | Tanggal berangkat. |
 | `travelEndDate` | body | `date` | tidak | Tanggal pulang. |
 | `travelParticipants` | body | `string` | tidak | Peserta perjalanan. |
-| `lines` | body | `array<object>` | ya | Rincian biaya: array {description*, amount*, expenseAccountId, costCenterId, expenseDate, category (TRANSPORT\|LODGING\|PER_DIEM\|MEALS\|OTHER hanya jenis TRAVEL), quantity, unitAmount}. Maks 100 baris. |
+| `lines` | body | `array<object>` | ya | Rincian biaya: array {description*, amount*, expenseAccountId, costCenterId, expenseDate, category (TRANSPORT\|LODGING\|PER_DIEM\|MEALS\|OTHER hanya jenis TRAVEL), quantity, unitAmount}. Maks 100 baris. Tanpa expenseAccountId dipakai akun default jenis; bila akun itu tidak boleh dipakai, baris dibiarkan kosong dan Keuangan mengisinya. |
 | `lines[].description` | body | `string` | ya |  |
 | `lines[].amount` | body | `number` | ya |  |
 | `lines[].expenseAccountId` | body | `string` | tidak |  |
@@ -1474,7 +1474,7 @@ Aturan penting: seluruh jurnal satu transaksi seimbang dan diposting satu jurnal
 | `id` | path | `string` | ya | ID dokumen/rekaman (UUID). |
 | `note` | body | `string` | tidak | Catatan pengaju. |
 | `deadline` | body | `string` | tidak | Tenggat pertanggungjawaban (YYYY-MM-DD). |
-| `lines` | body | `array<object>` | ya | Baris realisasi: {description*, amount*, expenseDate, category, plannedLineId, expenseAccountId}; maks 100. Tanpa expenseAccountId dipakai akun baris rencana, lalu akun default jenis; bila akun itu tidak boleh dipakai, baris dibiarkan kosong dan Keuangan mengisinya saat posting. |
+| `lines` | body | `array<object>` | ya | Baris realisasi: {description*, amount*, expenseDate, category, plannedLineId, expenseAccountId}; maks 100. Tanpa expenseAccountId dipakai akun baris rencana, lalu akun default jenis, yang boleh dipakai; bila tidak ada, baris dibiarkan kosong dan Keuangan mengisinya saat posting. Akun lama yang tersimpan di rencana atau draf dan kini tidak boleh dipakai diganti dengan cara yang sama, bukan ditolak. |
 | `lines[].description` | body | `string` | ya |  |
 | `lines[].amount` | body | `number` | ya |  |
 | `lines[].expenseDate` | body | `string` | tidak |  |
@@ -1709,7 +1709,7 @@ Aturan penting: seluruh jurnal satu transaksi seimbang dan diposting satu jurnal
 | `travelStartDate` | body | `date` | tidak |  |
 | `travelEndDate` | body | `date` | tidak |  |
 | `travelParticipants` | body | `string` | tidak |  |
-| `lines` | body | `array<object>` | ya | Rincian biaya: array {description*, amount*, expenseAccountId, costCenterId, expenseDate, category (TRANSPORT\|LODGING\|PER_DIEM\|MEALS\|OTHER hanya jenis TRAVEL), quantity, unitAmount}. Maks 100 baris. |
+| `lines` | body | `array<object>` | ya | Rincian biaya: array {description*, amount*, expenseAccountId, costCenterId, expenseDate, category (TRANSPORT\|LODGING\|PER_DIEM\|MEALS\|OTHER hanya jenis TRAVEL), quantity, unitAmount}. Maks 100 baris. Tanpa expenseAccountId dipakai akun default jenis; bila akun itu tidak boleh dipakai, baris dibiarkan kosong dan Keuangan mengisinya. Akun lama yang tersimpan di pengajuan dan kini tidak boleh dipakai diganti dengan cara yang sama, bukan ditolak. |
 | `lines[].description` | body | `string` | ya |  |
 | `lines[].amount` | body | `number` | ya |  |
 | `lines[].expenseAccountId` | body | `string` | tidak |  |
