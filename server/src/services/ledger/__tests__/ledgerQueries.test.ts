@@ -88,6 +88,15 @@ describe('scopeSql', () => {
     expect(sql.values).toEqual(['c1', 'c2', 'c1', 'c2']);
     expect(flat(scopeSql({ excludeDocumentsOnlyOn: [] }))).toBe('ale.is_cancelled = false');
   });
+
+  it('combines both document filters: each keeps its own subquery and bound accounts', () => {
+    const sql = scopeSql({ inDocumentsTouching: [['c1', 'c2']], excludeDocumentsOnlyOn: ['c1', 'c2'], excludeSourceTypes: ['OPENING'] });
+    const text = flat(sql);
+    expect(text.match(/EXISTS \( SELECT 1 FROM accounting_ledger_entries doc/g)).toHaveLength(2);
+    expect(text).toContain('AND doc.is_cancelled = false AND doc.account_id NOT IN (?,?)) AND NOT EXISTS');
+    expect(text).toMatch(/AND doc\.is_cancelled = false AND doc\.account_id IN \(\?,\?\)\)$/);
+    expect(sql.values).toEqual(['c1', 'c2', 'OPENING', 'c1', 'c2']);
+  });
 });
 
 describe('aggregate SQL', () => {

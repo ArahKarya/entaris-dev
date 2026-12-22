@@ -9,6 +9,8 @@
  * - the WIB day boundary: a row at 23:30 WIB on 31 March counts on 31 March, 00:00 WIB 1 April not;
  * - per party balances of an account, rows without a party under null, signed by root type, one
  *   side per call (receivable and payable together are refused);
+ * - inDocumentsTouching (9.K1) and excludeDocumentsOnlyOn (9.D2), apart and together, on a receipt, a
+ *   transfer between two cash accounts and a journal without cash;
  * - ledgerLines pages 2,500 rows of 5,000 (volume) without a duplicate or a gap, running balance
  *   ending on the closing balance.
  * Every test ends with assertReportsAgree.
@@ -24,8 +26,8 @@ vi.mock('../../lib/prisma', () => ({ prisma: txPrismaProxy(state) }));
 
 import { systemAccounts } from '../../services/systemAccounts';
 import { voidJournalByIdInTx } from '../../utils/journalCancel';
-import { accountBalancesAsOf, accountMovements, accountTrial, ledgerLines, partyBalancesAsOf } from '../../services/ledger/ledgerQueries';
-import { assertReportsAgree, createReportWorld, postReportJournal, postVolume, type ReportWorld } from '../helpers/reportFixture';
+import { accountBalancesAsOf, accountMovements, accountTrial, ledgerLines, partyBalancesAsOf, type LedgerFilter } from '../../services/ledger/ledgerQueries';
+import { assertReportsAgree, createReportWorld, leaf, postReportJournal, postVolume, type ReportWorld } from '../helpers/reportFixture';
 
 const hasDb = !!process.env.DATABASE_URL;
 const d = hasDb ? describe : describe.skip;
@@ -191,6 +193,32 @@ d('ledgerQueries (year 2402)', () => {
       const onlyCustomer = await partyBalancesAsOf(tx, `${Y}-03-31`, [receivable.id], { partyIds: [c] });
       expect([...onlyCustomer.keys()]).toEqual([c]);
       expect((await partyBalancesAsOf(tx, `${Y}-03-31`, [])).size).toBe(0);
+    });
+  });
+
+  it('document filters: journals touching cash, without the journals that only move money between cash accounts', async () => {
+    await inRollback(async (tx, w) => {
+      const { cash, revenue, expense, payable } = w.accounts;
+      const bank = await leaf(tx, 'BANK-2', 'ASSET', 'CURRENT_ASSET', 'CASH');
+      await postReportJournal(tx, w, { at: `${Y}-03-05`, lines: [{ accountId: cash.id, debit: 900 }, { accountId: expense.id, debit: 100 }, { accountId: revenue.id, credit: 1000 }] });
+      await postReportJournal(tx, w, { at: `${Y}-03-06`, lines: [{ accountId: bank.id, debit: 400 }, { accountId: cash.id, credit: 400 }] });
+      await postReportJournal(tx, w, { at: `${Y}-03-07`, lines: [{ accountId: expense.id, debit: 70 }, { accountId: payable.id, credit: 70 }] });
+
+      const cashIds = [cash.id, bank.id];
+      const labels = new Map([[cash.id, 'cash'], [bank.id, 'bank'], [revenue.id, 'revenue'], [expense.id, 'expense'], [payable.id, 'payable']]);
+      const moved = async (f: LedgerFilter) => Object.fromEntries([...(await accountMovements(tx, MARCH, f)).entries()]
+        .filter(([id]) => labels.has(id)).map(([id, m]) => [labels.get(id)!, [s(m.debit), s(m.credit)]]));
+
+      expect(await moved({ inDocumentsTouching: [cashIds] })).toEqual({
+        cash: ['900.00', '400.00'], bank: ['400.00', '0.00'], revenue: ['0.00', '1000.00'], expense: ['100.00', '0.00'],
+      });
+      expect(await moved({ accountIds: [...labels.keys()], excludeDocumentsOnlyOn: cashIds })).toEqual({
+        cash: ['900.00', '0.00'], revenue: ['0.00', '1000.00'], expense: ['170.00', '0.00'], payable: ['0.00', '70.00'],
+      });
+      // Together: the receipt only, and its cash equals its counterpart lines.
+      expect(await moved({ inDocumentsTouching: [cashIds], excludeDocumentsOnlyOn: cashIds })).toEqual({
+        cash: ['900.00', '0.00'], revenue: ['0.00', '1000.00'], expense: ['100.00', '0.00'],
+      });
     });
   });
 
