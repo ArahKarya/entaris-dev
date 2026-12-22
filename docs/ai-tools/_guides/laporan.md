@@ -26,6 +26,7 @@ Ringkasan angka cepat (kas, piutang, hutang, rasio) ada di toolset **dashboard**
 - Tanggal tidak valid menghasilkan HTTP 400 ("Parameter startDate tidak valid").
 - Perilaku default berbeda per laporan, jadi sebutkan periode secara eksplisit:
   - `get_trial_balance`, `rpt_profit_loss`, `rpt_ledger_book`: tanpa periode = SEMUA transaksi sejak awal (kumulatif).
+  - `rpt_ledger_detail`, `rpt_ledger_book`: saldo berjalan dimulai dari saldo awal (posisi sebelum `startDate`); tanpa `startDate` saldo awal 0.
   - `get_trial_balance`: saldo awal = posisi sebelum `startDate`, saldo akhir = posisi per `endDate`; tanpa `startDate` saldo awal 0. Total dan `balanced` dari server mencakup semua akun; jangan menjumlah ulang dari sebagian baris.
   - `rpt_cash_flow`, `rpt_hpp`, `rpt_profitability_sku`: default awal tahun berjalan sampai hari ini.
   - `rpt_production_cost_summary`: default awal bulan berjalan sampai hari ini.
@@ -51,8 +52,8 @@ Ringkasan angka cepat (kas, piutang, hutang, rasio) ada di toolset **dashboard**
 ### Jebakan umum
 
 - `rpt_aging` namanya "receivable" tetapi `type=Supplier` menghasilkan umur HUTANG. Tanpa `type` hasilnya piutang.
-- `rpt_ledger_detail` memulai saldo berjalan dari 0 pada baris pertama hasil filter; ia TIDAK memuat saldo awal sebelum `startDate`. Untuk saldo awal gunakan `rpt_ledger_book` (field `openingBalance`).
-- `rpt_ledger_book` bisa sangat besar. Persempit periode.
+- `rpt_ledger_detail` dan `rpt_ledger_book` berhalaman. Jangan menyimpulkan saldo dari baris halaman pertama saja: `openingBalance`, `totalDebit`, `totalCredit`, dan `closingBalance` sudah mencakup SELURUH periode. Bila `truncated=true`, baris berikutnya diambil dengan `cursor=nextCursor` (detail) atau akun berikutnya dengan `accountCursor=nextAccountCursor` (buku besar).
+- `rpt_ledger_book` memuat akun grup dan akun nonaktif yang punya saldo (`isGroup`/`isActive`); posting ke akun grup adalah data lama dan tetap dihitung.
 - Laba rugi tanpa periode adalah laba kumulatif sejak awal, bukan tahun berjalan. Tutup buku tahunan memindahkan ke Laba Ditahan (3.2); bandingkan dengan neraca bila perlu.
 - Angka `rpt_hpp` bergeser jika WAC item berubah setelah transaksi; jangan dipakai untuk rekonsiliasi dengan akun 5.
 - `rpt_dash_*` (toolset dashboard) dan laporan di sini bisa berbeda untuk metrik "sama" (mis. `rpt_dash_cash_flow` dari tabel pembayaran, `rpt_cash_flow` dari jurnal).

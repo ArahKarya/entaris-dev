@@ -36,6 +36,7 @@ Ringkasan angka cepat (kas, piutang, hutang, rasio) ada di toolset **dashboard**
 - Tanggal tidak valid menghasilkan HTTP 400 ("Parameter startDate tidak valid").
 - Perilaku default berbeda per laporan, jadi sebutkan periode secara eksplisit:
   - `get_trial_balance`, `rpt_profit_loss`, `rpt_ledger_book`: tanpa periode = SEMUA transaksi sejak awal (kumulatif).
+  - `rpt_ledger_detail`, `rpt_ledger_book`: saldo berjalan dimulai dari saldo awal (posisi sebelum `startDate`); tanpa `startDate` saldo awal 0.
   - `get_trial_balance`: saldo awal = posisi sebelum `startDate`, saldo akhir = posisi per `endDate`; tanpa `startDate` saldo awal 0. Total dan `balanced` dari server mencakup semua akun; jangan menjumlah ulang dari sebagian baris.
   - `rpt_cash_flow`, `rpt_hpp`, `rpt_profitability_sku`: default awal tahun berjalan sampai hari ini.
   - `rpt_production_cost_summary`: default awal bulan berjalan sampai hari ini.
@@ -61,8 +62,8 @@ Ringkasan angka cepat (kas, piutang, hutang, rasio) ada di toolset **dashboard**
 ### Jebakan umum
 
 - `rpt_aging` namanya "receivable" tetapi `type=Supplier` menghasilkan umur HUTANG. Tanpa `type` hasilnya piutang.
-- `rpt_ledger_detail` memulai saldo berjalan dari 0 pada baris pertama hasil filter; ia TIDAK memuat saldo awal sebelum `startDate`. Untuk saldo awal gunakan `rpt_ledger_book` (field `openingBalance`).
-- `rpt_ledger_book` bisa sangat besar. Persempit periode.
+- `rpt_ledger_detail` dan `rpt_ledger_book` berhalaman. Jangan menyimpulkan saldo dari baris halaman pertama saja: `openingBalance`, `totalDebit`, `totalCredit`, dan `closingBalance` sudah mencakup SELURUH periode. Bila `truncated=true`, baris berikutnya diambil dengan `cursor=nextCursor` (detail) atau akun berikutnya dengan `accountCursor=nextAccountCursor` (buku besar).
+- `rpt_ledger_book` memuat akun grup dan akun nonaktif yang punya saldo (`isGroup`/`isActive`); posting ke akun grup adalah data lama dan tetap dihitung.
 - Laba rugi tanpa periode adalah laba kumulatif sejak awal, bukan tahun berjalan. Tutup buku tahunan memindahkan ke Laba Ditahan (3.2); bandingkan dengan neraca bila perlu.
 - Angka `rpt_hpp` bergeser jika WAC item berubah setelah transaksi; jangan dipakai untuk rekonsiliasi dengan akun 5.
 - `rpt_dash_*` (toolset dashboard) dan laporan di sini bisa berbeda untuk metrik "sama" (mis. `rpt_dash_cash_flow` dari tabel pembayaran, `rpt_cash_flow` dari jurnal).
@@ -441,7 +442,7 @@ Ringkasan angka cepat (kas, piutang, hutang, rasio) ada di toolset **dashboard**
 
 ### rpt_ledger_book
 
-**Ringkasan:** Buku besar lengkap semua akun aktif non-grup yang punya mutasi/saldo awal, dengan saldo awal (openingBalance sebelum startDate), mutasi, dan closingBalance. Filter startDate/endDate opsional. Output besar — gunakan periode sempit.
+**Ringkasan:** Buku besar semua akun yang punya saldo awal atau mutasi di periode, TERMASUK akun grup (mis. HPP lama di grup 5) dan akun nonaktif bersaldo (penanda isGroup/isActive). Per akun: openingBalance (sebelum startDate), entries[] dengan runningBalance mulai dari saldo awal, totalDebit/totalCredit/closingBalance untuk SELURUH periode. Berhalaman: maks. accountLimit akun per halaman (default 50, maks. 200), urut nomor akun; truncated=true berarti masih ada akun, panggil lagi dengan accountCursor=nextAccountCursor. Per akun hanya lineLimit baris pertama (default 200, maks. 500); bila akun truncated, sisa baris lewat rpt_ledger_detail dengan cursor=nextCursor akun itu. Filter startDate/endDate opsional; tanpa startDate saldo awal 0.
 
 - **Risk / tier:** `read` / Auto
 - **Roles & izin:** Admin, Accountant, Viewer (modul `reports` / `view`)
@@ -454,6 +455,9 @@ Ringkasan angka cepat (kas, piutang, hutang, rasio) ada di toolset **dashboard**
 |---|---|---|---|---|
 | `startDate` | query | `date` | tidak | Tanggal awal periode (inklusif) (format YYYY-MM-DD) |
 | `endDate` | query | `date` | tidak | Tanggal akhir periode (inklusif, hari bisnis WIB) (format YYYY-MM-DD) |
+| `accountCursor` | query | `string` | tidak | Penanda halaman akun berikutnya (nextAccountCursor dari respons sebelumnya) |
+| `accountLimit` | query | `number` | tidak | Jumlah akun per halaman (1-200, default 50) |
+| `lineLimit` | query | `number` | tidak | Jumlah baris pertama per akun (1-500, default 200) |
 
 **Contoh pemanggilan**
 
@@ -473,17 +477,21 @@ Ringkasan angka cepat (kas, piutang, hutang, rasio) ada di toolset **dashboard**
 {
   "ok": true,
   "kind": "read",
-  "data": "<Array per akun {accountId, accountNumber, accountName, rootType, openingBalance, entries[]>"
+  "data": "<{accounts[] {accountId, accountNumber, accountName, rootType, isGroup, isActive, openingBa>"
 }
 ```
 
-**Isi hasil:** Array per akun {accountId, accountNumber, accountName, rootType, openingBalance, entries[], totalDebit, totalCredit, closingBalance}.
+**Isi hasil:** {accounts[] {accountId, accountNumber, accountName, rootType, isGroup, isActive, openingBalance, pageOpeningBalance, entries[] {id, date, day, debit, credit, description, referenceType, referenceId, partyName, entryNumber, sourceType, runningBalance}, totalDebit, totalCredit, closingBalance, truncated, nextCursor}, truncated, nextAccountCursor}.
+
+**Error umum**
+
+- 400: tanggal tidak valid / startDate sesudah endDate (REPORT_RANGE_INVALID) / accountCursor tidak valid (LEDGER_CURSOR_INVALID) / accountLimit atau lineLimit di luar batas (LEDGER_LIMIT_INVALID)
 
 **Tool terkait:** [`rpt_ledger_detail`](#rpt_ledger_detail)
 
 ### rpt_ledger_detail
 
-**Ringkasan:** Mutasi buku besar satu akun (wajib accountId) dengan saldo berjalan. Filter startDate/endDate opsional; maks. 10.000 baris. Saldo berjalan dimulai dari 0 pada baris pertama hasil filter (TIDAK memuat saldo awal sebelum startDate).
+**Ringkasan:** Mutasi buku besar satu akun (wajib accountId; akun grup/nonaktif juga bisa) mulai dari saldo awal: openingBalance (sebelum startDate), entries[] dengan runningBalance yang dimulai dari saldo awal, closingBalance di endDate, totalDebit/totalCredit seluruh periode. Berhalaman: limit baris per halaman (default 500, maks. 5000), urut tanggal; truncated=true berarti masih ada baris, panggil lagi dengan cursor=nextCursor (pageOpeningBalance = saldo sebelum baris pertama halaman itu). Filter startDate/endDate opsional; tanpa startDate saldo awal 0.
 
 - **Risk / tier:** `read` / Auto
 - **Roles & izin:** Admin, Accountant, Viewer (modul `reports` / `view`)
@@ -497,6 +505,8 @@ Ringkasan angka cepat (kas, piutang, hutang, rasio) ada di toolset **dashboard**
 | `accountId` | query | `string` | ya | ID akun (COA) yang dilihat mutasinya |
 | `startDate` | query | `date` | tidak | Tanggal awal periode (inklusif) (format YYYY-MM-DD) |
 | `endDate` | query | `date` | tidak | Tanggal akhir periode (inklusif, hari bisnis WIB) (format YYYY-MM-DD) |
+| `cursor` | query | `string` | tidak | Penanda halaman berikutnya (nextCursor dari respons sebelumnya atau dari akun di rpt_ledger_book) |
+| `limit` | query | `number` | tidak | Jumlah baris per halaman (1-5000, default 500) |
 
 **Contoh pemanggilan**
 
@@ -515,15 +525,15 @@ Ringkasan angka cepat (kas, piutang, hutang, rasio) ada di toolset **dashboard**
 {
   "ok": true,
   "kind": "read",
-  "data": "<{accountId, accountName, accountNumber, entries[] {date, debit, credit, description, refer>"
+  "data": "<{accountId, accountName, accountNumber, rootType, isGroup, isActive, openingBalance, pageO>"
 }
 ```
 
-**Isi hasil:** {accountId, accountName, accountNumber, entries[] {date, debit, credit, description, referenceType, runningBalance}}.
+**Isi hasil:** {accountId, accountName, accountNumber, rootType, isGroup, isActive, openingBalance, pageOpeningBalance, entries[] {id, date, day, debit, credit, description, referenceType, referenceId, partyName, entryNumber, sourceType, runningBalance}, totalDebit, totalCredit, closingBalance, truncated, nextCursor}.
 
 **Error umum**
 
-- 400: accountId wajib / tanggal tidak valid
+- 400: accountId wajib / tanggal tidak valid / startDate sesudah endDate (REPORT_RANGE_INVALID) / cursor tidak valid (LEDGER_CURSOR_INVALID) / limit di luar batas (LEDGER_LIMIT_INVALID)
 - 404: akun tidak ditemukan
 
 **Tool terkait:** [`rpt_ledger_book`](#rpt_ledger_book), [`get_trial_balance`](#get_trial_balance)
