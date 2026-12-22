@@ -12,8 +12,11 @@
  *   other journal on a register account is not;
  * - a payment request to 1.6.4 is paid, one to 1.7.3 is refused;
  * - an old template on 1.7.3 fails with its code and a notification, without a journal;
- * - the default account of a payment request type follows the same rule when it is saved and when a
- *   request takes it over; a settlement leaves such a default empty for finance.
+ * - an accumulated or asset account that leaves its role, or never had it, stays closed on every path
+ *   while a fixed asset uses it;
+ * - the default account of a payment request type follows the same rule when it is saved; a request or
+ *   settlement that would take over a refused default, or still stores a refused account, leaves the
+ *   line empty for finance (or takes the corrected default), and refuses only a newly picked account.
  */
 import { describe, it, expect, beforeAll, afterAll, vi } from 'vitest';
 import { PrismaClient } from '@prisma/client';
@@ -54,7 +57,7 @@ import { RECURRING_FAILED_NOTIFICATION, runRecurringTemplate } from '../../servi
 import { systemAccounts } from '../../services/systemAccounts';
 import { createCapUser } from '../helpers/rbacFixture';
 import { assertReportsAgree, leaf } from '../helpers/reportFixture';
-import { createRegisterWorld, paidAdvance, type RegisterWorld } from '../helpers/registerFixture';
+import { createRegisterWorld, paidAdvance, registerAsset, type RegisterWorld } from '../helpers/registerFixture';
 
 const hasDb = !!process.env.DATABASE_URL;
 const d = hasDb ? describe : describe.skip;
@@ -244,6 +247,43 @@ d('five register roles x six paths', () => {
   });
 });
 
+d('asset accounts a fixed asset still uses', () => {
+  it.each([['ACCUM_DEPRECIATION', 'accumulated'], ['FIXED_ASSET', 'fixedAsset']] as const)('%s dropped from the mapping stays closed on the six paths', async (role, register) => {
+    await inWorld(async (tx, w) => {
+      const accountId = w.registers[register].id;
+      const plain = await user(tx);
+      const drop = async () => {
+        const rest = await tx.systemAccountMapping.findMany({ where: { role, accountId: { not: accountId } }, select: { role: true, accountId: true, sortOrder: true } });
+        const res = await callRoute(systemAccountsRouter, 'put', '/', {
+          userId: w.userId, role: 'Admin',
+          body: rest.length > 0 ? { mappings: rest, reason: 'Rapikan akun aset' } : { mappings: [], clearRoles: [role], reason: 'Rapikan akun aset' },
+        });
+        expect(res.status, JSON.stringify(res.body)).toBe(200);
+        expect(await tx.systemAccountMapping.count({ where: { role, accountId } })).toBe(0);
+      };
+      await registerAsset(w, { day: DAY, cost: 40 * JT, months: 40 });
+      await drop();
+
+      for (const [name, path] of Object.entries(PATHS)) {
+        const allowed = name === 'paymentRequest' && role === 'FIXED_ASSET';
+        expect((await path(tx, w, plain, accountId)).code, name).toBe(allowed ? 'OK' : ACCOUNT_CONTROL);
+      }
+      const control = await user(tx, 'journal.control');
+      expect(await PATHS.manual(tx, w, control, accountId)).toEqual({ code: 'OK', warnings: [expect.stringContaining('harus sama dengan register Aset Tetap')] });
+    });
+  }, 120_000);
+
+  it('closes an account that was never mapped once an asset uses it, and leaves it open before', async () => {
+    await inWorld(async (tx, w) => {
+      const plain = await user(tx);
+      const unmapped = await leaf(tx, 'AKUM-LAIN', 'ASSET', 'NON_CURRENT_ASSET', 'INVESTING');
+      expect((await PATHS.manual(tx, w, plain, unmapped.id)).code).toBe('OK');
+      await registerAsset({ ...w, registers: { ...w.registers, accumulated: unmapped } }, { day: DAY, cost: 40 * JT, months: 40 });
+      expect((await PATHS.manual(tx, w, plain, unmapped.id)).code).toBe(ACCOUNT_CONTROL);
+    });
+  });
+});
+
 d('the employee advance flows while EMPLOYEE_ADVANCE is enforced', () => {
   it('pays an advance and posts its settlement', async () => {
     await inWorld(async (tx, w) => {
@@ -355,23 +395,102 @@ d('the default account of a payment request type', () => {
     });
   });
 
-  it('is refused when a request takes it over, and named as the type setting', async () => {
+  /** A request of one line through its route; `accountId` is what the form sends for that line. */
+  const requestBody = (type: { id: string; kind: string }, expenseAccountId: string | null, amount = JT) => ({
+    typeId: type.id, payeeKind: 'EMPLOYEE', payeeName: 'IT-G1', purpose: 'IT-G1 pengajuan', lines: [{ description: 'Belanja', amount, expenseAccountId }],
+    ...(type.kind === 'TRAVEL' ? { travelDestination: 'Lampung', travelStartDate: DAY, travelEndDate: DAY } : {}),
+  });
+  const storedLine = (tx: Tx, paymentRequestId: string) => tx.paymentRequestLine.findFirstOrThrow({ where: { paymentRequestId } });
+
+  it.each(['OTHER', 'CASH_ADVANCE', 'TRAVEL'] as const)('leaves the line of a new %s request empty when the default is closed or inactive', async (kind) => {
     await inWorld(async (tx, w) => {
       const requester = await user(tx);
-      const type = await tx.paymentRequestType.create({ data: { code: `ITG1-${tag()}`, name: 'IT-G1 Jaminan', kind: 'OTHER', defaultExpenseAccountId: w.registers.guarantee.id } });
-      const create = (expenseAccountId: string | null) => callRoute(paymentRequestsRouter, 'post', '/', {
-        ...requester,
-        body: { typeId: type.id, payeeKind: 'EMPLOYEE', payeeName: 'IT-G1', purpose: 'IT-G1 jaminan', lines: [{ description: 'Jaminan', amount: JT, expenseAccountId }] },
-      });
-      expect(await create(null)).toMatchObject(refused);
-      expect(await create(w.registers.guarantee.id)).toMatchObject(refused);
-      expect(await tx.paymentRequest.count({ where: { typeId: type.id } })).toBe(0);
-      expect((await create(w.accounts.expense.id)).status).toBe(201);
+      const inactive = await leaf(tx, 'BEBAN-MATI', 'EXPENSE', 'OPERATING_EXPENSE', 'OPERATING');
+      await tx.account.update({ where: { id: inactive.id }, data: { isActive: false } });
+      const type = await tx.paymentRequestType.create({ data: { code: `ITG1-${tag()}`, name: 'IT-G1 Jaminan', kind, requiresSettlement: kind !== 'OTHER' } });
+      const create = (expenseAccountId: string | null) => callRoute(paymentRequestsRouter, 'post', '/', { ...requester, body: requestBody(type, expenseAccountId) });
+
+      for (const refusedId of [w.registers.guarantee.id, inactive.id]) {
+        await tx.paymentRequestType.update({ where: { id: type.id }, data: { defaultExpenseAccountId: refusedId } });
+        for (const sent of [null, refusedId]) {
+          const res = await create(sent);
+          expect(res.status, JSON.stringify(res.body)).toBe(201);
+          expect((await storedLine(tx, res.body.id)).expenseAccountId).toBeNull();
+        }
+      }
+      // An account that is not the default is the requester's own choice.
+      expect(await create(w.registers.reimbursePayable.id)).toMatchObject({ status: 400, body: { code: ACCOUNT_CONTROL } });
+      expect((await storedLine(tx, (await create(w.accounts.expense.id)).body.id)).expenseAccountId).toBe(w.accounts.expense.id);
 
       await tx.paymentRequestType.update({ where: { id: type.id }, data: { defaultExpenseAccountId: w.accounts.expense.id } });
-      const fixed = await create(null);
-      expect(fixed.status, JSON.stringify(fixed.body)).toBe(201);
-      expect(await tx.paymentRequestLine.findFirstOrThrow({ where: { paymentRequestId: fixed.body.id } })).toMatchObject({ expenseAccountId: w.accounts.expense.id });
+      expect((await storedLine(tx, (await create(null)).body.id)).expenseAccountId).toBe(w.accounts.expense.id);
+    });
+  });
+
+  it('left empty, an advance is still paid and any other request waits for finance to fill it', async () => {
+    await inWorld(async (tx, w) => {
+      const requester = await user(tx);
+      const finance = await user(tx);
+      for (const kind of ['CASH_ADVANCE', 'OTHER'] as const) {
+        const type = await tx.paymentRequestType.create({ data: { code: `ITG1-${tag()}`, name: 'IT-G1', kind, defaultExpenseAccountId: w.registers.guarantee.id } });
+        const { body } = await callRoute(paymentRequestsRouter, 'post', '/', { ...requester, body: requestBody(type, null) });
+        await tx.paymentRequest.update({ where: { id: body.id }, data: { status: 'APPROVED' } });
+        const pay = () => callRoute(paymentRequestsRouter, 'post', '/:id/pay', { ...finance, params: { id: body.id }, body: { cashAccountId: w.accounts.cash.id, paymentDate: DAY } });
+        if (kind === 'OTHER') {
+          expect(await pay()).toMatchObject({ status: 400, body: { error: expect.stringContaining('belum diisi') } });
+          await tx.paymentRequestLine.updateMany({ where: { paymentRequestId: body.id }, data: { expenseAccountId: w.accounts.expense.id } });
+        }
+        expect((await pay()).status, kind).toBe(200);
+      }
+      expect([await glOf(tx, w.registers.employeeAdvance.id), await glOf(tx, w.accounts.expense.id), await glOf(tx, w.registers.guarantee.id)]).toEqual([JT, JT, 0]);
+    });
+  });
+
+  it('a draft that stores a closed account can be edited after the type was corrected', async () => {
+    await inWorld(async (tx, w) => {
+      const requester = await user(tx);
+      const guaranteeId = w.registers.guarantee.id;
+      const type = await tx.paymentRequestType.create({ data: { code: `ITG1-${tag()}`, name: 'IT-G1 Jaminan', kind: 'OTHER', defaultExpenseAccountId: w.accounts.expense.id } });
+      const { body } = await callRoute(paymentRequestsRouter, 'post', '/', { ...requester, body: requestBody(type, null) });
+      const edit = (accountId: string | null) => callRoute(paymentRequestsRouter, 'put', '/:id', { ...requester, params: { id: body.id }, body: requestBody(type, accountId, 2 * JT) });
+      const storeClosed = () => tx.paymentRequestLine.updateMany({ where: { paymentRequestId: body.id }, data: { expenseAccountId: guaranteeId } });
+
+      // Not on the request yet: a new choice.
+      expect(await edit(guaranteeId)).toMatchObject({ status: 400, body: { code: ACCOUNT_CONTROL } });
+      // Saved before the account was closed, returned for revision; the form sends it back unchanged.
+      await storeClosed();
+      await tx.paymentRequest.update({ where: { id: body.id }, data: { status: 'REVISION' } });
+      const saved = await edit(guaranteeId);
+      expect(saved.status, JSON.stringify(saved.body)).toBe(200);
+      const line = await storedLine(tx, body.id);
+      expect([line.expenseAccountId, Number(line.amount)]).toEqual([w.accounts.expense.id, 2 * JT]);
+
+      await storeClosed();
+      await tx.paymentRequestType.update({ where: { id: type.id }, data: { defaultExpenseAccountId: null } });
+      expect((await edit(guaranteeId)).status).toBe(200);
+      expect((await storedLine(tx, body.id)).expenseAccountId).toBeNull();
+    });
+  });
+
+  it('a settlement draft that stores a closed account can be saved again after the type was corrected', async () => {
+    await inWorld(async (tx, w) => {
+      const guaranteeId = w.registers.guarantee.id;
+      const { request, employeeId } = await paidAdvance(tx, w, { day: DAY, amount: 2 * JT });
+      const requester = { id: employeeId, role: 'Viewer', isSuperAdmin: false, isFinance: false };
+      const save = (expenseAccountId: string) => saveSettlementDraftInTx(tx, request.id, requester, { lines: [{ description: 'Realisasi', amount: JT, expenseAccountId }] });
+      const setDefault = (defaultExpenseAccountId: string | null) => tx.paymentRequestType.update({ where: { id: request.typeId }, data: { defaultExpenseAccountId } });
+      const stored = async () => (await tx.paymentRequestSettlementLine.findFirstOrThrow({ where: { paymentRequestId: request.id } })).expenseAccountId;
+
+      await setDefault(w.accounts.expense.id);
+      await expect(save(guaranteeId)).rejects.toMatchObject({ code: ACCOUNT_CONTROL });
+      await tx.paymentRequestSettlementLine.create({ data: { paymentRequestId: request.id, lineNo: 1, description: 'Realisasi', amount: JT, expenseAccountId: guaranteeId } });
+      await save(guaranteeId);
+      expect(await stored()).toBe(w.accounts.expense.id);
+
+      await tx.paymentRequestSettlementLine.updateMany({ where: { paymentRequestId: request.id }, data: { expenseAccountId: guaranteeId } });
+      await setDefault(null);
+      await save(guaranteeId);
+      expect(await stored()).toBeNull();
     });
   });
 
