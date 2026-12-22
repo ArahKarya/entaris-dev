@@ -398,7 +398,7 @@ Ringkasan angka cepat (kas, piutang, hutang, rasio) ada di toolset **dashboard**
 
 ### rpt_hpp
 
-**Ringkasan:** Laporan HPP/margin kotor per item dari baris faktur penjualan (status bukan Draft/Cancelled) pada periode: omzet, qty, HPP = qty x rata-rata biaya (WAC) item SAAT INI, margin. Default awal tahun s.d. hari ini. Bukan HPP dari jurnal.
+**Ringkasan:** Laporan HPP/margin kotor per item dari nilai yang DIPOSTING pada periode (Invoice penjualan bukan Draft/Cancelled, menurut tanggal Invoice): HPP = nilai mutasi keluar Surat Jalan aktif yang ditagih baris itu (Invoice lama tanpa Surat Jalan: mutasi keluar milik Invoice), pendapatan = DPP neto baris (sesudah potongan/biaya lain header, tanpa PPN/PPh), dikurangi retur penjualan aktif bertanggal di periode (DPP neto retur dan nilai barang masuk retur). Tidak dihitung ulang dengan rata-rata biaya sekarang. glCheck membandingkan HPP laporan dengan mutasi akun peran HPP periode yang sama per asal (SalesInvoice, SalesReturn, tipe mutasi stok, Other); difference = HPP yang bukan dari penjualan (produksi, true-up, opname, manual). Default awal tahun s.d. hari ini.
 
 - **Risk / tier:** `read` / Auto
 - **Roles & izin:** Admin, Accountant, Viewer (modul `reports` / `view`)
@@ -430,11 +430,11 @@ Ringkasan angka cepat (kas, piutang, hutang, rasio) ada di toolset **dashboard**
 {
   "ok": true,
   "kind": "read",
-  "data": "<{period, items[] {itemId, itemCode, itemName, category, totalQty, totalRevenue, totalCogs,>"
+  "data": "<{period, items[] {itemId, itemCode, itemName, category, unit, totalQty (neto retur), soldQ>"
 }
 ```
 
-**Isi hasil:** {period, items[] {itemId, itemCode, itemName, category, totalQty, totalRevenue, totalCogs, grossMargin, marginPct}, summary {totalRevenue, totalCogs, grossProfit, grossMarginPct}}.
+**Isi hasil:** {period, items[] {itemId, itemCode, itemName, category, unit, totalQty (neto retur), soldQty, returnedQty, totalRevenue (DPP neto, neto retur), salesRevenue, returnRevenue, totalCogs (HPP diposting, neto retur), salesCogs, returnCogs, grossMargin, marginPct}, summary {totalRevenue, totalCogs, grossProfit, grossMarginPct}, glCheck {glCogs, salesGlCogs, reportCogs, difference, salesDifference, sources[] {source, amount}}, meta {basis: posted, invoiceTotalMismatch[]}}.
 
 **Tool terkait:** [`rpt_profitability_sku`](#rpt_profitability_sku), [`rpt_profit_loss`](#rpt_profit_loss)
 
@@ -667,7 +667,7 @@ Ringkasan angka cepat (kas, piutang, hutang, rasio) ada di toolset **dashboard**
 
 ### rpt_profitability_sku
 
-**Ringkasan:** Profitabilitas per SKU: omzet vs HPP bahan (WAC saat ini) vs HPP loaded (biaya batch bila baris faktur memilih batch). Default awal tahun s.d. hari ini; coveragePct = porsi baris yang punya batch.
+**Ringkasan:** Profitabilitas per SKU dari nilai yang DIPOSTING (sama dengan rpt_hpp): loadedCogs/postedCogs = HPP diposting (mutasi keluar Surat Jalan/Invoice lama, neto retur periode), totalRevenue = DPP neto neto retur; materialCogs = qty neto x rata-rata biaya item SAAT INI, hanya pembanding. coveragePct = porsi baris Invoice yang mutasi keluarnya ditemukan (linesWithBatch/totalLines). glCheck seperti rpt_hpp. Default awal tahun s.d. hari ini.
 
 - **Risk / tier:** `read` / Auto
 - **Roles & izin:** Admin, Accountant, Viewer (modul `reports` / `view`)
@@ -703,7 +703,7 @@ Ringkasan angka cepat (kas, piutang, hutang, rasio) ada di toolset **dashboard**
 }
 ```
 
-**Isi hasil:** {period, items[] {itemId, itemCode, itemName, unit, category, totalQty, totalRevenue, materialCogs, loadedCogs, coveragePct, ...}, summary {materialGrossProfit, loadedGrossProfit, materialMarginPct, loadedMarginPct}}.
+**Isi hasil:** {period, items[] {itemId, itemCode, itemName, unit, category, totalQty, totalRevenue, materialCogs (pembanding rata-rata sekarang), loadedCogs (= postedCogs, HPP diposting), postedCogs, coveragePct, ...}, summary {materialGrossProfit, loadedGrossProfit, materialMarginPct, loadedMarginPct}, glCheck {glCogs, reportCogs, difference, salesDifference, sources[]}, meta {basis, invoiceTotalMismatch[]}}.
 
 **Tool terkait:** [`rpt_hpp`](#rpt_hpp)
 
