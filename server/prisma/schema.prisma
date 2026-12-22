@@ -199,6 +199,8 @@ model JournalEntry {
   isDummy                    Boolean                     @default(false) @map("is_dummy")
   /// Where the journal came from; NULL = unknown legacy row, treated as "not manual".
   sourceType                 JournalSourceType?          @map("source_type")
+  /// Partial unique index journal_entries_recurring_source_key_key (20261204620000_recurring_due_day):
+  /// one active RECURRING journal per key, i.e. per template and due day.
   sourceKey                  String?                     @map("source_key")
   cancelledAt                DateTime?                   @map("cancelled_at")
   /// Plain user id, no relation (same as GaWorkOrder.cancelledById).
@@ -2040,7 +2042,9 @@ model RecurringTemplate {
   name         String
   templateType String    @map("template_type") // journal, sales_invoice, purchase_invoice
   frequency    String // daily, weekly, monthly, quarterly, yearly
+  /// Anchor day of a monthly, quarterly or yearly schedule (1-31, capped at the month's last day).
   dayOfMonth   Int?      @map("day_of_month")
+  /// Next due day: UTC midnight of the WIB business day.
   nextRunDate  DateTime  @map("next_run_date")
   lastRunDate  DateTime? @map("last_run_date")
   isActive     Boolean   @default(true) @map("is_active")

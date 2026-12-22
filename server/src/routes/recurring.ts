@@ -4,9 +4,11 @@ import { prisma } from '../lib/prisma';
 import { AuthRequest, requireCap } from '../middleware/auth';
 import { validateBody } from '../utils/validate';
 import { CreateRecurringSchema, UpdateRecurringSchema, parseTemplateData, type RecurringTemplateType } from '../utils/schemas';
-import { checkNextRunDate, validateJournalTemplateData, RECURRING_ALREADY_RAN, RECURRING_TYPE_MISMATCH } from '../utils/recurringRules';
+import { checkNextRunDate, validateJournalTemplateData, RECURRING_ALREADY_RAN, RECURRING_NOT_DUE, RECURRING_TYPE_MISMATCH } from '../utils/recurringRules';
+import { businessDayOf } from '../utils/businessDate';
 import { assertPostableAccounts, TEMPLATE_RULE } from '../services/ledger/accountGuard';
 import { runDueTemplates, runRecurringTemplate } from '../services/recurringExecute';
+import { anchorDayToStore } from '../services/recurringSchedule';
 import { BusinessError, handleRouteError } from '../utils/errors';
 import { logger } from '../lib/logger';
 import { translateFields } from '../i18n/translateFields';
@@ -67,7 +69,7 @@ router.post('/', async (req: AuthRequest, res) => {
           name: body.name,
           templateType: body.templateType,
           frequency: body.frequency,
-          dayOfMonth: body.dayOfMonth || null,
+          dayOfMonth: anchorDayToStore({ frequency: body.frequency, nextRunDay: businessDayOf(nextRunDate), dayOfMonth: body.dayOfMonth }),
           nextRunDate,
           templateData,
           createdBy: req.user!.userId,
@@ -104,6 +106,15 @@ router.put('/:id', async (req, res) => {
           lastRunDate: existing.lastRunDate,
           previousNextRunDate: existing.nextRunDate,
         });
+      const scheduleSent = body.frequency !== undefined || body.dayOfMonth !== undefined || nextRunDate !== undefined;
+      const dayOfMonth = scheduleSent
+        ? anchorDayToStore({
+          frequency: body.frequency ?? existing.frequency,
+          nextRunDay: businessDayOf(nextRunDate ?? existing.nextRunDate),
+          dayOfMonth: body.dayOfMonth,
+          previous: { frequency: existing.frequency, nextRunDay: businessDayOf(existing.nextRunDate), dayOfMonth: existing.dayOfMonth },
+        })
+        : undefined;
 
       return tx.recurringTemplate.update({
         where: { id: existing.id },
@@ -111,7 +122,7 @@ router.put('/:id', async (req, res) => {
           ...(body.name !== undefined && { name: body.name }),
           ...(body.templateType !== undefined && { templateType: body.templateType }),
           ...(body.frequency !== undefined && { frequency: body.frequency }),
-          ...(body.dayOfMonth !== undefined && { dayOfMonth: body.dayOfMonth }),
+          ...(dayOfMonth !== undefined && { dayOfMonth }),
           ...(nextRunDate !== undefined && { nextRunDate }),
           ...(templateData !== undefined && { templateData }),
           ...(body.isActive !== undefined && { isActive: body.isActive }),
@@ -138,30 +149,35 @@ router.delete('/:id', async (req, res) => {
   }
 });
 
-// POST /api/recurring/:id/execute: run one template now (services/recurringExecute.ts). A run that
-// does not post is refused with its code (400) and recorded on the template (lastError). A template
-// already run today answers 200 with RECURRING_ALREADY_RAN and that journal: nothing posted, nothing recorded.
+// POST /api/recurring/:id/execute: post the template's current due day now, dated on that day
+// (services/recurringExecute.ts). A run that fails is refused with its code (400) and recorded on the
+// template (lastError). Nothing is posted or recorded for a template that is not due yet (400
+// RECURRING_NOT_DUE) or whose due day already has a journal (200 RECURRING_ALREADY_RAN with that journal).
 router.post('/:id/execute', async (req: AuthRequest, res) => {
   try {
     const run = await runRecurringTemplate(req.params.id as string, { userId: req.user!.userId });
     if (run.outcome === 'not_found') return res.status(404).json({ error: 'Template tidak ditemukan.' });
     if (run.outcome === 'failed') return handleRouteError(res, run.error, 'POST /recurring/:id/execute', 'Gagal mengeksekusi template.');
+    if (run.outcome === 'not_due') {
+      throw new BusinessError(`Template belum jatuh tempo; jatuh tempo berikutnya ${run.dueDay}.`, RECURRING_NOT_DUE);
+    }
     if (run.outcome === 'already_ran') {
       return res.json({
         success: false,
         code: RECURRING_ALREADY_RAN,
-        message: 'Template sudah dijalankan hari ini; batalkan jurnalnya dulu bila ingin menjalankan ulang.',
+        message: `Jatuh tempo ${run.dueDay} sudah punya jurnal; batalkan jurnalnya dulu bila ingin menjalankan ulang.`,
         result: run.journal,
       });
     }
-    return res.json({ success: true, result: run.outcome === 'posted' ? run.journal : null });
+    return res.json({ success: true, result: run.journal });
   } catch (error) {
     return handleRouteError(res, error, 'POST /recurring/:id/execute', 'Gagal mengeksekusi template.');
   }
 });
 
-// POST /api/recurring/run-due: execute all due templates (requires the doc.cancel capability).
-// Each template runs on its own; a failing one is recorded on the template and the rest continue.
+// POST /api/recurring/run-due: execute the current due day of every due template (requires the
+// doc.cancel capability). Each template runs on its own; a failing one is recorded on the template
+// and the rest continue.
 router.post('/run-due', requireCap('doc.cancel'), async (req: AuthRequest, res) => {
   try {
     const runs = await runDueTemplates(req.user!.userId);

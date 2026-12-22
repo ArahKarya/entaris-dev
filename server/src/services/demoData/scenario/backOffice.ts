@@ -146,7 +146,7 @@ function scheduleRecurring(ctx: DemoContext, acc: () => BackOfficeAccounts): voi
         ],
       },
     });
-    // The recurring run always dates its journal today; a run that does not post is a 400 with its code.
+    // Due today, so the run posts the journal dated today; a run that does not post is a 400 with its code.
     await ctx.api.post(ctx.admin, `/recurring/${data.id}/execute`);
   });
 }

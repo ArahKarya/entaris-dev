@@ -43,9 +43,10 @@ function dayPart(day: Date | string): string {
 export type OpeningPartyKind = 'AR' | 'AP' | 'VDEP' | 'CDEP';
 
 /**
- * The sourceKey of each journal kind that has one (plan step 4 §2.5). Keys are not unique in the
- * database: FY_CLOSE:<id> repeats after a reopen, and the guards that use a key check it themselves.
- * Writers without a key (manual journal, cash book, unmigrated document writers) leave it NULL.
+ * The sourceKey of each journal kind that has one (plan step 4 §2.5). Only RECURRING keys are unique
+ * in the database, among active journals (journal_entries_recurring_source_key_key); FY_CLOSE:<id>
+ * repeats after a reopen, and the guards that use another key check it themselves. Writers without a
+ * key (manual journal, cash book, unmigrated document writers) leave it NULL.
  */
 export const sourceKeys = {
   /** Year-end closing journal of a fiscal year. */
@@ -54,8 +55,8 @@ export const sourceKeys = {
   depositRefund: (depositId: string): string => `DEPOSIT_REFUND:${keyPart(depositId)}`,
   /** One application of a customer or supplier deposit to an invoice (services/depositSettlement.ts). */
   depositApplication: (applicationId: string): string => `DEPOSIT_APPLICATION:${keyPart(applicationId)}`,
-  /** One run of a recurring template on its business day. */
-  recurring: (templateId: string, runDay: Date | string): string => `RECURRING:${keyPart(templateId)}:${dayPart(runDay)}`,
+  /** One due day of a recurring template (before E8-R6 the day it ran); unique among active journals. */
+  recurring: (templateId: string, dueDay: Date | string): string => `RECURRING:${keyPart(templateId)}:${dayPart(dueDay)}`,
   /** Journal group n (1-based) of an imported file, keyed by the file's SHA-256 (first 16 hex chars). */
   importGroup: (fileSha256: string, groupNo: number): string => {
     if (!/^[0-9a-f]{16,64}$/.test(fileSha256)) throw new Error('sourceKey import hash must be lowercase SHA-256 hex');
