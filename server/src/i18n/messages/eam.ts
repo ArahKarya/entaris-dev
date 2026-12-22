@@ -14,6 +14,7 @@ export const EAM_MESSAGES: MessageDictionary = {
   "Maksimal 200 aset per batch.": "At most 200 assets per batch.",
   "data wajib berisi field yang akan diupdate.": "data must contain the fields to update.",
   "Field '{0}' tidak diizinkan untuk bulk update.": "Field '{0}' is not allowed in a bulk update.",
+  "Aset {0} masih tertaut ke aset tetap aktif ({1}). Lepas dulu aset tetapnya di menu Aset Tetap, baru ubah statusnya menjadi pensiun atau hilang.": "Asset {0} is still linked to an active fixed asset ({1}). Dispose of the fixed asset first in Fixed Assets, then set the status to retired or lost.",
   "Gagal bulk update aset.": "Failed to bulk update assets.",
   "Gagal bulk delete aset.": "Failed to bulk delete assets.",
   "Kondisi tidak valid.": "Invalid condition.",

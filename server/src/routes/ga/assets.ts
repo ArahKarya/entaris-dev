@@ -15,6 +15,8 @@ import { validateBody } from '../../utils/validate';
 import { handleRouteError } from '../../utils/errors';
 import { parseSort } from '../../utils/listQuery';
 import { buildAssetUpdateData } from '../../services/gaAssetUpdate';
+import { assertGaStatusAllowed } from '../../services/fixedAssetGaLink';
+import { ASSET_STATUSES } from '../../services/gaFleetList';
 
 const router = Router();
 
@@ -22,9 +24,11 @@ const UPLOADS_DIR = path.resolve(process.env.UPLOADS_DIR || './uploads');
 const ASSET_PHOTOS_DIR = path.join(UPLOADS_DIR, 'ga', 'assets');
 
 // Validation
+const StatusSchema = z.enum(ASSET_STATUSES, 'Status tidak valid.');
+const ConditionSchema = z.enum(['GOOD', 'FAIR', 'POOR', 'BROKEN'], 'Kondisi tidak valid.');
 // `code` is optional on create (server auto-generates from category+branch)
 // but must be a non-empty string when explicitly provided.
-const AssetSchema = z.object({
+const AssetFieldsSchema = z.object({
   code: z.string().max(100).optional().or(z.literal('')),
   name: z.string().min(1).max(200),
   categoryId: z.string().min(1),
@@ -34,12 +38,16 @@ const AssetSchema = z.object({
   serialNumber: z.string().optional().nullable(),
   acquisitionDate: z.string().optional().nullable(),
   acquisitionCost: z.number().nonnegative().optional().nullable(),
-  status: z.enum(['ACTIVE', 'IN_REPAIR', 'RETIRED', 'LOST']).default('ACTIVE'),
-  condition: z.enum(['GOOD', 'FAIR', 'POOR', 'BROKEN']).default('GOOD'),
+  status: StatusSchema,
+  condition: ConditionSchema,
   location: z.string().optional().nullable(),
   notes: z.string().optional().nullable(),
   customFields: z.record(z.string(), z.unknown()).optional().nullable(),
 });
+const AssetSchema = AssetFieldsSchema.extend({ status: StatusSchema.default('ACTIVE'), condition: ConditionSchema.default('GOOD') });
+// Without the defaults: partial() keeps them, so an edit without a status would set ACTIVE and GOOD.
+const AssetUpdateSchema = AssetFieldsSchema.partial();
+const BulkValuesSchema = AssetFieldsSchema.pick({ status: true, condition: true }).partial();
 
 // Category prefix (ported from GA Monitor lib/categories.ts)
 const CATEGORY_PREFIX: Record<string, string> = {
@@ -327,13 +335,14 @@ router.post('/', async (req: AuthRequest, res) => {
 });
 
 router.put('/:id', async (req, res) => {
-  const input = validateBody(AssetSchema.partial(), req.body, res);
+  const input = validateBody(AssetUpdateSchema, req.body, res);
   if (!input) return;
 
   try {
-    const updated = await prisma.gaAsset.update({
-      where: { id: String(req.params.id) },
-      data: buildAssetUpdateData(input),
+    const id = String(req.params.id);
+    const updated = await prisma.$transaction(async (tx) => {
+      await assertGaStatusAllowed(tx, [id], input.status);
+      return tx.gaAsset.update({ where: { id }, data: buildAssetUpdateData(input) });
     });
     return res.json({ id: updated.id });
   } catch (error) {
@@ -362,11 +371,13 @@ router.patch('/bulk/update', async (req: AuthRequest, res) => {
     }
     updateData[key] = data[key] ?? null;
   }
+  const values = validateBody(BulkValuesSchema, updateData, res);
+  if (!values) return;
 
   try {
-    const result = await prisma.gaAsset.updateMany({
-      where: { id: { in: ids } },
-      data: updateData,
+    const result = await prisma.$transaction(async (tx) => {
+      await assertGaStatusAllowed(tx, ids, values.status);
+      return tx.gaAsset.updateMany({ where: { id: { in: ids } }, data: updateData });
     });
     return res.json({ updated: result.count });
   } catch (error) {
