@@ -11,7 +11,7 @@ import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { EmptyState } from '@/components/shared';
 import { ExportMenu, ReportFilters, ReportPage, ReportState, periodLabel, useReportRange } from '@/components/report-kit';
-import { LedgerAccountCard, type AccountLedger } from '@/components/reports/LedgerAccountCard';
+import { LedgerAccountCard, type AccountLedger, type LedgerBookResponse } from '@/components/reports/LedgerAccountCard';
 
 const PAGE_SIZE = 200;
 const ALL_HISTORY = { startDate: '', endDate: '' };
@@ -30,8 +30,17 @@ const LedgerBook: React.FC = () => {
       const params: Record<string, string> = {};
       if (startDate) params.startDate = startDate;
       if (endDate) params.endDate = endDate;
-      const r = await api.get('/reports/ledger-book', { params });
-      return r.data;
+      // The server pages the accounts; walk every account page so the list and the search stay complete.
+      const accounts: AccountLedger[] = [];
+      let accountCursor: string | null = null;
+      do {
+        const r: { data: LedgerBookResponse } = await api.get('/reports/ledger-book', {
+          params: accountCursor ? { ...params, accountCursor } : params,
+        });
+        accounts.push(...r.data.accounts);
+        accountCursor = r.data.nextAccountCursor;
+      } while (accountCursor);
+      return accounts;
     },
   });
 

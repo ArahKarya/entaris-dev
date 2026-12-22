@@ -306,6 +306,27 @@ export function ledgerTotalsSql(
     WHERE ${scopeSql({ ...f, accountIds: [accountId] }, bounds.lt ? [Prisma.sql`ale.date < ${bounds.lt}`] : [])}`;
 }
 
+function rangeSql(bounds: { gte?: Date; lt?: Date }): Prisma.Sql[] {
+  const extra: Prisma.Sql[] = [];
+  if (bounds.gte) extra.push(Prisma.sql`ale.date >= ${bounds.gte}`);
+  if (bounds.lt) extra.push(Prisma.sql`ale.date < ${bounds.lt}`);
+  return extra;
+}
+
+/** The line columns of the rows matching `where`, in (date, created_at, id) order, at most `take`. */
+function linesSql(where: Prisma.Sql, take: number): Prisma.Sql {
+  return Prisma.sql`
+    SELECT ale.id, ale.date, ale.created_at AS "createdAt", ale.debit, ale.credit, ale.description,
+      ale.reference_type AS "referenceType", ale.reference_id AS "referenceId", ale.party_id AS "partyId",
+      p.name AS "partyName", je.entry_number AS "entryNumber", je.source_type::text AS "sourceType"
+    FROM accounting_ledger_entries ale
+    LEFT JOIN journal_entries je ON ale.reference_type = 'JournalEntry' AND je.id = ale.reference_id
+    LEFT JOIN parties p ON p.id = ale.party_id
+    WHERE ${where}
+    ORDER BY ale.date, ale.created_at, ale.id
+    LIMIT ${take}`;
+}
+
 /** One page of an account's lines in (date, created_at, id) order, one extra row to tell truncation. */
 export function ledgerLinesSql(
   accountId: string,
@@ -314,20 +335,28 @@ export function ledgerLinesSql(
   limit: number,
   f: Omit<LedgerFilter, 'accountIds'> = {},
 ): Prisma.Sql {
-  const extra: Prisma.Sql[] = [];
-  if (bounds.gte) extra.push(Prisma.sql`ale.date >= ${bounds.gte}`);
-  if (bounds.lt) extra.push(Prisma.sql`ale.date < ${bounds.lt}`);
+  const extra = rangeSql(bounds);
   if (cursor) extra.push(afterPosition(cursor));
+  return linesSql(scopeSql({ ...f, accountIds: [accountId] }, extra), limit + 1);
+}
+
+/**
+ * The first page (plus one row, to tell truncation) of each account's lines inside the range, in ONE
+ * statement: a LATERAL read per account walks its (account_id, date) index and stops at the limit,
+ * so a long account history is not read twice and the accounts are not queried one by one.
+ */
+export function ledgerFirstLinesSql(
+  accountIds: readonly string[],
+  bounds: { gte?: Date; lt?: Date },
+  limit: number,
+  f: Omit<LedgerFilter, 'accountIds'> = {},
+): Prisma.Sql {
+  const where = scopeSql(f, [Prisma.sql`ale.account_id = acc.id`, ...rangeSql(bounds)]);
   return Prisma.sql`
-    SELECT ale.id, ale.date, ale.created_at AS "createdAt", ale.debit, ale.credit, ale.description,
-      ale.reference_type AS "referenceType", ale.reference_id AS "referenceId", ale.party_id AS "partyId",
-      p.name AS "partyName", je.entry_number AS "entryNumber", je.source_type::text AS "sourceType"
-    FROM accounting_ledger_entries ale
-    LEFT JOIN journal_entries je ON ale.reference_type = 'JournalEntry' AND je.id = ale.reference_id
-    LEFT JOIN parties p ON p.id = ale.party_id
-    WHERE ${scopeSql({ ...f, accountIds: [accountId] }, extra)}
-    ORDER BY ale.date, ale.created_at, ale.id
-    LIMIT ${limit + 1}`;
+    SELECT acc.id AS "accountId", l.*
+    FROM unnest(ARRAY[${Prisma.join([...accountIds])}]::text[]) AS acc(id)
+    CROSS JOIN LATERAL (${linesSql(where, limit + 1)}) l
+    ORDER BY acc.id, l.date, l."createdAt", l.id`;
 }
 
 /**
@@ -405,6 +434,40 @@ function lineOf(r: PageRow): RawLine {
   };
 }
 
+const clampLimit = (limit: number) => Math.min(LEDGER_PAGE_MAX, Math.max(1, Math.floor(limit) || 1));
+
+/** A page from its totals and the raw lines read (up to limit + 1): running balance, truncation, cursor. */
+function assemblePage(
+  rootType: RootType,
+  totals: { opening: Decimal; pageOpening: Decimal; debit: Decimal; credit: Decimal },
+  raw: readonly RawLine[],
+  limit: number,
+): LedgerPage {
+  const truncated = raw.length > limit;
+  let running = totals.pageOpening;
+  const lines = raw.slice(0, limit).map((r): LedgerLine => {
+    const debit = dec(r.debit);
+    const credit = dec(r.credit);
+    running = running.add(computeImpactDecimal(rootType, debit, credit));
+    return { ...r, day: businessDayOf(r.date), debit, credit, balance: running };
+  });
+  const last = lines[lines.length - 1];
+  return {
+    rootType,
+    opening: totals.opening,
+    pageOpening: totals.pageOpening,
+    lines,
+    closing: totals.opening.add(computeImpactDecimal(rootType, totals.debit, totals.credit)),
+    debit: totals.debit,
+    credit: totals.credit,
+    truncated,
+    nextCursor: truncated && last ? encodeLedgerCursor(last) : null,
+  };
+}
+
+/** An account by id, or already loaded with its root type (no second lookup). */
+export type LedgerAccountRef = string | { id: string; rootType: RootType };
+
 /**
  * One page of an account's ledger inside the range, ordered (date, created_at, id), each line with
  * its running balance from the range opening. Pages never repeat or skip a line: the cursor is the
@@ -412,41 +475,55 @@ function lineOf(r: PageRow): RawLine {
  */
 export async function ledgerLines(
   db: Db,
-  accountId: string,
+  account: LedgerAccountRef,
   range: DayRange,
   page: { cursor?: string | null; limit: number },
   f: Omit<LedgerFilter, 'accountIds'> = {},
 ): Promise<LedgerPage> {
   const bounds = rangeBounds(range);
   const cursor = page.cursor ? decodeLedgerCursor(page.cursor) : null;
-  const limit = Math.min(LEDGER_PAGE_MAX, Math.max(1, Math.floor(page.limit) || 1));
-  const account = await db.account.findUnique({ where: { id: accountId }, select: { rootType: true } });
-  if (!account) throw new BusinessError('Akun tidak ditemukan.', ACCOUNT_NOT_FOUND);
+  const limit = clampLimit(page.limit);
+  const accountId = typeof account === 'string' ? account : account.id;
+  const rootType = typeof account === 'string'
+    ? (await db.account.findUnique({ where: { id: accountId }, select: { rootType: true } }))?.rootType
+    : account.rootType;
+  if (!rootType) throw new BusinessError('Akun tidak ditemukan.', ACCOUNT_NOT_FOUND);
 
   const rows = await db.$queryRaw<PageRow[]>(ledgerPageSql(accountId, bounds, cursor, limit, f));
   const totals = rows[0];
-  const raw = rows.filter((r) => r.id != null).map(lineOf);
-  const impact = (debit: unknown, credit: unknown) => computeImpactDecimal(account.rootType, dec(debit), dec(credit));
+  const impact = (debit: unknown, credit: unknown) => computeImpactDecimal(rootType, dec(debit), dec(credit));
   const opening = impact(totals?.openingDebit, totals?.openingCredit);
-  const pageOpening = opening.add(impact(totals?.earlierDebit, totals?.earlierCredit));
-  const truncated = raw.length > limit;
-  let running = pageOpening;
-  const lines = raw.slice(0, limit).map((r): LedgerLine => {
-    const debit = dec(r.debit);
-    const credit = dec(r.credit);
-    running = running.add(computeImpactDecimal(account.rootType, debit, credit));
-    return { ...r, day: businessDayOf(r.date), debit, credit, balance: running };
-  });
-  const last = lines[lines.length - 1];
-  return {
-    rootType: account.rootType,
+  return assemblePage(rootType, {
     opening,
-    pageOpening,
-    lines,
-    closing: opening.add(impact(totals?.rangeDebit, totals?.rangeCredit)),
+    pageOpening: opening.add(impact(totals?.earlierDebit, totals?.earlierCredit)),
     debit: dec(totals?.rangeDebit),
     credit: dec(totals?.rangeCredit),
-    truncated,
-    nextCursor: truncated && last ? encodeLedgerCursor(last) : null,
-  };
+  }, rows.filter((r) => r.id != null).map(lineOf), limit);
+}
+
+/**
+ * The first page of each account's ledger inside the range, in one statement for all of them
+ * (ledger book). Opening, range totals and root type come from `trial`, the accountTrial rows of the
+ * same range and filter: the caller reads both in ONE snapshot (a RepeatableRead transaction), so a
+ * page's closing always meets its running balance. Accounts absent from `trial` are skipped.
+ */
+export async function ledgerFirstPages(
+  db: Db,
+  range: DayRange,
+  trial: ReadonlyMap<string, TrialRow>,
+  limit: number,
+  f: Omit<LedgerFilter, 'accountIds'> = {},
+): Promise<Map<string, LedgerPage>> {
+  const bounds = rangeBounds(range);
+  const take = clampLimit(limit);
+  const ids = [...trial.keys()];
+  const byAccount = new Map<string, RawLine[]>(ids.map((id) => [id, []]));
+  if (ids.length > 0) {
+    const rows = await db.$queryRaw<Array<RawLine & { accountId: string }>>(ledgerFirstLinesSql(ids, bounds, take, f));
+    for (const { accountId, ...line } of rows) byAccount.get(accountId)?.push(line);
+  }
+  return new Map([...trial].map(([id, t]) => {
+    const totals = { opening: t.opening.balance, pageOpening: t.opening.balance, debit: t.debit, credit: t.credit };
+    return [id, assemblePage(t.rootType, totals, byAccount.get(id) ?? [], take)];
+  }));
 }

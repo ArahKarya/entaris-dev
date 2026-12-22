@@ -11315,7 +11315,7 @@
       "group": "Laporan",
       "toolset": "laporan",
       "module": "reports",
-      "desc": "Buku besar lengkap semua akun aktif non-grup yang punya mutasi/saldo awal, dengan saldo awal (openingBalance sebelum startDate), mutasi, dan closingBalance. Filter startDate/endDate opsional. Output besar — gunakan periode sempit.",
+      "desc": "Buku besar semua akun yang punya saldo awal atau mutasi di periode, TERMASUK akun grup (mis. HPP lama di grup 5) dan akun nonaktif bersaldo (penanda isGroup/isActive). Per akun: openingBalance (sebelum startDate), entries[] dengan runningBalance mulai dari saldo awal, totalDebit/totalCredit/closingBalance untuk SELURUH periode. Berhalaman: maks. accountLimit akun per halaman (default 50, maks. 200), urut nomor akun; truncated=true berarti masih ada akun, panggil lagi dengan accountCursor=nextAccountCursor. Per akun hanya lineLimit baris pertama (default 200, maks. 500); bila akun truncated, sisa baris lewat rpt_ledger_detail dengan cursor=nextCursor akun itu. Filter startDate/endDate opsional; tanpa startDate saldo awal 0.",
       "risk": "read",
       "roles": [
         "Admin",
@@ -11324,7 +11324,10 @@
       ],
       "input": {
         "startDate": "date",
-        "endDate": "date"
+        "endDate": "date",
+        "accountCursor": "string",
+        "accountLimit": "number",
+        "lineLimit": "number"
       },
       "params": [
         {
@@ -11340,17 +11343,41 @@
           "type": "date",
           "required": false,
           "description": "Tanggal akhir periode (inklusif, hari bisnis WIB) (format YYYY-MM-DD)"
+        },
+        {
+          "name": "accountCursor",
+          "in": "query",
+          "type": "string",
+          "required": false,
+          "description": "Penanda halaman akun berikutnya (nextAccountCursor dari respons sebelumnya)"
+        },
+        {
+          "name": "accountLimit",
+          "in": "query",
+          "type": "number",
+          "required": false,
+          "description": "Jumlah akun per halaman (1-200, default 50)"
+        },
+        {
+          "name": "lineLimit",
+          "in": "query",
+          "type": "number",
+          "required": false,
+          "description": "Jumlah baris pertama per akun (1-500, default 200)"
         }
       ],
       "output": {
         "report": "object"
       },
-      "outputSummary": "Array per akun {accountId, accountNumber, accountName, rootType, openingBalance, entries[], totalDebit, totalCredit, closingBalance}.",
+      "outputSummary": "{accounts[] {accountId, accountNumber, accountName, rootType, isGroup, isActive, openingBalance, pageOpeningBalance, entries[] {id, date, day, debit, credit, description, referenceType, referenceId, partyName, entryNumber, sourceType, runningBalance}, totalDebit, totalCredit, closingBalance, truncated, nextCursor}, truncated, nextAccountCursor}.",
       "handler": "GET /api/reports/ledger-book",
       "permAction": "view",
       "enabled": true,
       "level": 1,
       "phase": 1,
+      "errors": [
+        "400: tanggal tidak valid / startDate sesudah endDate (REPORT_RANGE_INVALID) / accountCursor tidak valid (LEDGER_CURSOR_INVALID) / accountLimit atau lineLimit di luar batas (LEDGER_LIMIT_INVALID)"
+      ],
       "related": [
         "rpt_ledger_detail"
       ]
@@ -11360,7 +11387,7 @@
       "group": "Laporan",
       "toolset": "laporan",
       "module": "reports",
-      "desc": "Mutasi buku besar satu akun (wajib accountId) dengan saldo berjalan. Filter startDate/endDate opsional; maks. 10.000 baris. Saldo berjalan dimulai dari 0 pada baris pertama hasil filter (TIDAK memuat saldo awal sebelum startDate).",
+      "desc": "Mutasi buku besar satu akun (wajib accountId; akun grup/nonaktif juga bisa) mulai dari saldo awal: openingBalance (sebelum startDate), entries[] dengan runningBalance yang dimulai dari saldo awal, closingBalance di endDate, totalDebit/totalCredit seluruh periode. Berhalaman: limit baris per halaman (default 500, maks. 5000), urut tanggal; truncated=true berarti masih ada baris, panggil lagi dengan cursor=nextCursor (pageOpeningBalance = saldo sebelum baris pertama halaman itu). Filter startDate/endDate opsional; tanpa startDate saldo awal 0.",
       "risk": "read",
       "roles": [
         "Admin",
@@ -11370,7 +11397,9 @@
       "input": {
         "accountId": "string",
         "startDate": "date",
-        "endDate": "date"
+        "endDate": "date",
+        "cursor": "string",
+        "limit": "number"
       },
       "params": [
         {
@@ -11393,19 +11422,33 @@
           "type": "date",
           "required": false,
           "description": "Tanggal akhir periode (inklusif, hari bisnis WIB) (format YYYY-MM-DD)"
+        },
+        {
+          "name": "cursor",
+          "in": "query",
+          "type": "string",
+          "required": false,
+          "description": "Penanda halaman berikutnya (nextCursor dari respons sebelumnya atau dari akun di rpt_ledger_book)"
+        },
+        {
+          "name": "limit",
+          "in": "query",
+          "type": "number",
+          "required": false,
+          "description": "Jumlah baris per halaman (1-5000, default 500)"
         }
       ],
       "output": {
         "report": "object"
       },
-      "outputSummary": "{accountId, accountName, accountNumber, entries[] {date, debit, credit, description, referenceType, runningBalance}}.",
+      "outputSummary": "{accountId, accountName, accountNumber, rootType, isGroup, isActive, openingBalance, pageOpeningBalance, entries[] {id, date, day, debit, credit, description, referenceType, referenceId, partyName, entryNumber, sourceType, runningBalance}, totalDebit, totalCredit, closingBalance, truncated, nextCursor}.",
       "handler": "GET /api/reports/ledger-detail",
       "permAction": "view",
       "enabled": true,
       "level": 1,
       "phase": 1,
       "errors": [
-        "400: accountId wajib / tanggal tidak valid",
+        "400: accountId wajib / tanggal tidak valid / startDate sesudah endDate (REPORT_RANGE_INVALID) / cursor tidak valid (LEDGER_CURSOR_INVALID) / limit di luar batas (LEDGER_LIMIT_INVALID)",
         "404: akun tidak ditemukan"
       ],
       "related": [
