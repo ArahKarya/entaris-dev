@@ -16,8 +16,7 @@ import { SRC, findOutstandingWriters as scan, sourceFiles } from './outstandingW
 const ALLOWED: Record<string, { sites: number; reason: string }> = {
   'services/purchaseInvoiceStatus.ts': { sites: 1, reason: 'the single writer' },
   'services/invoiceCancellation.ts': { sites: 1, reason: 'claimCancel writes the final Cancelled state with outstanding 0' },
-  'services/gaFinance.ts': { sites: 3, reason: 'cancelling an EAM bill posting cancels its unpaid purchase invoice (Cancelled, outstanding 0)' },
-  'routes/vendorDeposits.ts': { sites: 3, reason: 'deposit apply, apply cancel and offset: move to the helper with PR-8.D1a / PR-8.D2' },
+  'services/gaFinance.ts': { sites: 2, reason: 'cancelling an EAM bill posting cancels its unpaid purchase invoice (Cancelled, outstanding 0)' },
 };
 
 const findOutstandingWriters = (file: string, text: string) =>
