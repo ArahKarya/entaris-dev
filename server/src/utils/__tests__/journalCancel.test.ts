@@ -31,6 +31,8 @@ const makeTx = (journals: ReturnType<typeof makeJournal>[]) => ({
   },
   account: {
     findUnique: vi.fn().mockResolvedValue({ rootType: 'ASSET' }),
+    // applyAccountImpacts reads the root types of all accounts in one query.
+    findMany: vi.fn(async ({ where }: { where: { id: { in: string[] } } }) => where.id.in.map((id) => ({ id, rootType: 'ASSET' }))),
     update: vi.fn().mockResolvedValue({}),
   },
   fiscalYear: {

@@ -21,10 +21,18 @@ vi.mock('../../middleware/auth', () => ({
   requireCap: (cap: string) => Object.assign((_req: unknown, _res: unknown, next: () => void) => next(), { cap }),
 }));
 vi.mock('../../utils/documentNumber', () => ({ generateDocumentNumber: vi.fn(async (_tx, prefix: string) => `${prefix}-202610-0001`) }));
-vi.mock('../../utils/accountBalance', () => ({
-  updateAccountBalance: vi.fn(async () => undefined),
-  recalculateAccountBalances: vi.fn(async () => undefined),
-}));
+vi.mock('../../utils/accountBalance', () => {
+  const updateAccountBalance = vi.fn(async () => undefined);
+  return {
+    updateAccountBalance,
+    recalculateAccountBalances: vi.fn(async () => undefined),
+    // The journal void applies its balances per account through applyAccountImpacts: one update each.
+    applyAccountImpacts: vi.fn(async (_tx: unknown, lines: { accountId: string }[]) => {
+      const accounts = new Set(lines.map((l) => l.accountId)).size;
+      for (let i = 0; i < accounts; i++) await updateAccountBalance();
+    }),
+  };
+});
 // The real cancelJournalsInTx (void in place, period guard per journal); the opname lookup is stubbed.
 vi.mock('../../services/ledger/cancelJournals', async (importActual) => ({
   ...(await importActual<typeof import('../../services/ledger/cancelJournals')>()),

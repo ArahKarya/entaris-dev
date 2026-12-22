@@ -19,6 +19,7 @@ vi.mock('../../lib/prisma', () => ({ prisma: m }));
 vi.mock('../../services/permissionService', () => ({ can: vi.fn(), hasCap: m.hasCap }));
 
 import mcpAdmin from '../ai/mcp';
+import { listTools } from '../../ai/registry';
 import { authMiddleware } from '../../middleware/auth';
 import { auditTrailMiddleware } from '../../middleware/auditTrail';
 
@@ -134,8 +135,10 @@ describe('admin REST /api/ai/mcp', () => {
     m.aiToolConfig.findMany.mockResolvedValue([{ toolName: 'coa_list' }]);
     const s = (await (await send('GET', '/status')).json()) as any;
     expect(s).toMatchObject({ enabled: true, secretKeySource: 'MCP_SECRET_KEY', tokens: { active: 1, total: 2 }, calls24h: { total: 5, allowed: 4, queued: 1 } });
-    expect(s.tools.total).toBe(516);
-    expect(s.tools.enabled).toBe(515);
+    // The registry grows with every new tool: count it instead of pinning a number.
+    const registry = listTools();
+    expect(s.tools.total).toBe(registry.length);
+    expect(s.tools.enabled).toBe(registry.filter((t) => t.enabled && t.name !== 'coa_list').length);
   });
 });
 
