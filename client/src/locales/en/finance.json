@@ -2185,6 +2185,7 @@
     "errors": {
       "name": "Template name is required.",
       "nextRun": "Next run date is required.",
+      "endDate": "The end date is incomplete or does not exist.",
       "narration": "Journal description is required.",
       "minLines": "At least 2 journal lines are needed.",
       "unbalanced": "Debit and credit must balance.",

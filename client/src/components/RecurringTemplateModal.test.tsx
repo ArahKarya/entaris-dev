@@ -25,14 +25,17 @@ beforeEach(() => {
     ({ data: url === '/recurring/schedule-preview' ? { dueDays: [], ends: false } : { data: [] } }));
 });
 
-function renderEdit(dayOfMonth: number, nextRunDate: string, endDate: string | null = null) {
+function renderModal(editTemplate: ReturnType<typeof template> | null) {
   const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   render(
     <QueryClientProvider client={qc}>
-      <RecurringTemplateModal isOpen onClose={vi.fn()} editTemplate={template(dayOfMonth, nextRunDate, endDate)} />
+      <RecurringTemplateModal isOpen onClose={vi.fn()} editTemplate={editTemplate} />
     </QueryClientProvider>,
   );
 }
+
+const renderEdit = (dayOfMonth: number, nextRunDate: string, endDate: string | null = null) =>
+  renderModal(template(dayOfMonth, nextRunDate, endDate));
 
 const typeDate = (from: string, to: string) => fireEvent.change(screen.getByDisplayValue(from), { target: { value: to } });
 
@@ -85,6 +88,28 @@ describe('RecurringTemplateModal: end date and preview', () => {
     put.mockClear();
     fireEvent.change(endField(), { target: { value: '31/12/2455' } });
     expect(await saved()).toMatchObject({ endDate: '2455-12-31' });
+  });
+
+  it.each(['31/06/2455', '30/06/245'])('does not save %s as a cleared end date', async (typed) => {
+    renderEdit(10, '2455-01-10', '2455-06-30');
+    fireEvent.change(endField(), { target: { value: typed } });
+    fireEvent.click(screen.getByRole('button', { name: 'Simpan Perubahan' }));
+    expect(await screen.findByText('Tanggal akhir belum lengkap atau tidak ada di kalender.')).toBeInTheDocument();
+    expect(endField()).toHaveValue(typed);
+    expect(endField()).toBeInvalid();
+    expect(put).not.toHaveBeenCalled();
+    fireEvent.change(endField(), { target: { value: '30/09/2455' } });
+    expect(await saved()).toMatchObject({ endDate: '2455-09-30' });
+  });
+
+  it('does not create a template without an end when the typed end date is incomplete', async () => {
+    renderModal(null);
+    fireEvent.change(screen.getByLabelText(/^Nama/), { target: { value: 'Sewa gudang' } });
+    fireEvent.change(screen.getByLabelText(/^Jadwal Berikutnya/), { target: { value: '10/01/2455' } });
+    fireEvent.change(endField(), { target: { value: '30/06' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Buat Template' }));
+    expect(await screen.findByText('Tanggal akhir belum lengkap atau tidak ada di kalender.')).toBeInTheDocument();
+    expect(post).not.toHaveBeenCalled();
   });
 
   it('previews the due days the server computes for the form as it stands', async () => {

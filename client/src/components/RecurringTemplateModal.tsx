@@ -63,6 +63,7 @@ const RecurringTemplateModal = ({ isOpen, onClose, editTemplate }: Props) => {
   const [dayTouched, setDayTouched] = useState(false);
   const [nextRunDate, setNextRunDate] = useState('');
   const [endDate, setEndDate] = useState('');
+  const [endDateIncomplete, setEndDateIncomplete] = useState(false);
   const [narration, setNarration] = useState('');
   const [lines, setLines] = useState<JournalLine[]>([defaultLine(), defaultLine()]);
   const [showErrors, setShowErrors] = useState(false);
@@ -129,6 +130,8 @@ const RecurringTemplateModal = ({ isOpen, onClose, editTemplate }: Props) => {
 
     if (!name.trim()) { toast.error(t('recurringTemplateModal.errors.name')); return; }
     if (!nextRunDate) { toast.error(t('recurringTemplateModal.errors.nextRun')); return; }
+    // Saving now would send the half-typed date as "no end date".
+    if (endDateIncomplete) { toast.error(t('recurringTemplateModal.errors.endDate')); return; }
 
     let templateData: any = {};
 
@@ -258,8 +261,17 @@ const RecurringTemplateModal = ({ isOpen, onClose, editTemplate }: Props) => {
               </Field>
             </div>
 
-            <Field label={t('recurringTemplateModal.endDate')} hint={t('recurringTemplateModal.endDateHint')}>
-              <DateInput value={endDate} onChange={setEndDate} min={nextRunDate || undefined} />
+            <Field
+              label={t('recurringTemplateModal.endDate')}
+              hint={t('recurringTemplateModal.endDateHint')}
+              error={showErrors && endDateIncomplete ? t('recurringTemplateModal.errors.endDate') : undefined}
+            >
+              <DateInput
+                value={endDate}
+                onChange={setEndDate}
+                onIncompleteChange={setEndDateIncomplete}
+                min={nextRunDate || undefined}
+              />
             </Field>
 
             {templateType === 'journal' && (
