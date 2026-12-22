@@ -14,7 +14,7 @@ Toolset **dashboard** adalah ringkasan angka cepat yang sama dengan kartu dan gr
 
 | Kebutuhan | Tool | Catatan |
 |---|---|---|
-| Kas, piutang, hutang, persediaan, laba periode | `rpt_dashboard` | periode default bulan berjalan |
+| Kas, piutang, hutang, persediaan, laba periode | `rpt_dashboard` | periode default bulan berjalan; saldo per akhir `endDate` |
 | Pendapatan vs beban per bulan | `rpt_dash_charts` | default 6 bulan terakhir |
 | Laba per bulan | `rpt_dash_monthly_profit` | default 12 bulan terakhir |
 | Rincian beban per akun | `rpt_dash_expense_breakdown` | default bulan berjalan |
@@ -23,8 +23,8 @@ Toolset **dashboard** adalah ringkasan angka cepat yang sama dengan kartu dan gr
 | Umur piutang & hutang (5 bucket) | `rpt_dash_aging_summary` | per hari ini |
 | Faktur lewat jatuh tempo | `rpt_dash_overdue` | gabungan jual+beli, 10 teratas |
 | Faktur akan jatuh tempo 14 hari | `rpt_dash_upcoming_due` | gabungan, 8 teratas |
-| Pelanggan/pemasok teratas | `rpt_dash_top_customers`, `rpt_dash_top_vendors` | 5 teratas by grandTotal |
-| Rasio keuangan | `rpt_dash_financial_ratios` | current ratio, DER, DAR |
+| Pelanggan/pemasok teratas | `rpt_dash_top_customers`, `rpt_dash_top_vendors` | 5 teratas per periode (default bulan berjalan), dikurangi retur |
+| Rasio keuangan | `rpt_dash_financial_ratios` | current ratio, DER, DAR per `date` (default hari ini) |
 | Surat Jalan belum di-invoice | `rpt_dash_pending_do` | status Submitted, invoiceId kosong |
 | Item stok di bawah minimum | `rpt_dash_stock_alerts` | maks. 20 |
 | Item stok minus | `rpt_dash_negative_stock` | maks. 50, + gerak terakhir |
@@ -33,9 +33,11 @@ Toolset **dashboard** adalah ringkasan angka cepat yang sama dengan kartu dan gr
 
 ### Aturan data
 
-- **Parameter periode**: hanya `rpt_dashboard`, `rpt_dash_charts`, `rpt_dash_expense_breakdown`, `rpt_dash_cash_flow`, `rpt_dash_monthly_profit` menerima `startDate`/`endDate` (`YYYY-MM-DD`, hari bisnis WIB; `endDate` inklusif sampai akhir hari itu). Nilai tidak valid menghasilkan HTTP 400, sama seperti toolset laporan. Grafik bulanan dan harian dikelompokkan per bulan/hari WIB.
-- **Saldo** (`rpt_dashboard`, `get_cash_position`, `rpt_dash_financial_ratios`) diambil dari kolom `balance` akun saat ini (saldo tersimpan), bukan dihitung ulang dari jurnal per tanggal. Karena itu tidak bisa dipakai untuk posisi historis.
-- `rpt_dashboard`: kas = jumlah saldo akun kas/bank sistem; piutang = saldo akun Piutang Usaha (1.2.1) dengan batas bawah 0; hutang = jumlah saldo seluruh akun LIABILITY non-grup (bukan hanya Hutang Usaha), batas bawah 0; uang muka vendor dari jumlah `depositBalance` per mitra; nilai persediaan = jumlah akun 1.4.* (boleh negatif; negatif = anomali stok). Laba = pendapatan (kredit-debit) dikurangi beban (debit-kredit) pada periode.
+- **Parameter periode**: `rpt_dashboard`, `rpt_dash_charts`, `rpt_dash_expense_breakdown`, `rpt_dash_cash_flow`, `rpt_dash_monthly_profit`, `rpt_dash_top_customers`, `rpt_dash_top_vendors` menerima `startDate`/`endDate` (`YYYY-MM-DD`, hari bisnis WIB; `endDate` inklusif sampai akhir hari itu). Nilai tidak valid menghasilkan HTTP 400, sama seperti toolset laporan. Grafik bulanan dan harian dikelompokkan per bulan/hari WIB.
+- **Saldo** `rpt_dashboard` dan `rpt_dash_financial_ratios` dihitung dari buku besar aktif per akhir hari (`endDate` / `date`), jadi bisa dipakai untuk posisi historis. `get_cash_position` masih memakai saldo akun tersimpan saat ini.
+- `rpt_dashboard`: akun dipilih menurut **peran Akun Sistem** (dicocokkan per id, bukan awalan nomor): kas = peran Kas; piutang = peran Piutang Usaha; hutang = peran Hutang Usaha **saja** (PPN Keluaran, uang muka Customer, hutang belum ditagih, dan liabilitas lain tidak termasuk); uang muka Supplier = peran Uang Muka Pembelian; nilai persediaan = akun persediaan item + peran Persediaan (himpunan yang sama dengan cek persediaan vs GL). Tidak ada batas bawah 0: kelebihan bayar membuat hutang negatif, persediaan negatif = anomali stok. Laba = pendapatan (kredit-debit) dikurangi beban (debit-kredit) pada periode, tanpa jurnal tutup buku.
+- `rpt_dash_charts`, `rpt_dash_monthly_profit`, `rpt_dash_expense_breakdown`: nilai bersih dari buku besar, tidak dipotong ke 0; bulan rugi dan akun beban bersaldo kredit tampil negatif.
+- `rpt_dash_top_customers`: DPP = jumlah baris Invoice − potongan + biaya lain (tanpa PPN/PPh) dari Invoice bertanggal di periode, dikurangi DPP retur penjualan bertanggal di periode. `rpt_dash_top_vendors`: grand total Invoice pembelian (PPN/PPh pembelian dilebur ke nilai baris) dikurangi nilai hutang retur pembelian atas Invoice, menurut tanggal masing-masing dokumen. Respons memuat `documents`, `returns`, dan `total` = selisihnya.
 - `rpt_dash_cash_flow` hanya menghitung Pembayaran berstatus Submitted: Receive = masuk, Pay = keluar. Tidak termasuk jurnal manual atau pengajuan pembayaran yang tidak lewat modul Pembayaran.
 - `rpt_dash_aging_summary` memakai faktur `outstanding > 0` selain Draft/Cancelled; tanpa jatuh tempo atau belum jatuh tempo = bucket "Belum JT". Bucket: 1-30, 31-60, 61-90, >90 hari lewat jatuh tempo. Sedikit berbeda dari `rpt_aging` (laporan) yang hanya mengambil status Submitted/PartiallyPaid/Overdue.
 - `rpt_dash_overdue` dan `rpt_dash_upcoming_due` mengecualikan Draft, Cancelled, Paid. Pemisahan: lewat jatuh tempo vs jatuh tempo dalam 14 hari ke depan.
@@ -51,9 +53,9 @@ Toolset **dashboard** adalah ringkasan angka cepat yang sama dengan kartu dan gr
 
 ### Jebakan umum
 
-- Dashboard bukan laporan resmi: tidak ada filter perusahaan/gudang, dan beberapa metrik memotong angka negatif menjadi 0 (piutang/hutang) sehingga kelebihan bayar tidak terlihat.
-- `rpt_dash_financial_ratios` memakai saldo saat ini; "current" = akun aset 1.* dan kewajiban 2.* non-grup (aproksimasi, bukan klasifikasi lancar resmi). Rasio dikembalikan 0 bila penyebut 0.
-- `rpt_dash_top_*` tidak menerima periode: berdasarkan seluruh faktur (selain Draft/Cancelled).
+- Dashboard bukan laporan resmi: tidak ada filter perusahaan/gudang. Piutang di `rpt_dashboard` = saldo buku besar akun Piutang Usaha, bisa berbeda dari total aging (`rpt_dash_aging_summary` masih dari sisa tagihan faktur).
+- `rpt_dash_financial_ratios` membaca Neraca per `date`: aset/liabilitas lancar menurut kelompok laporan efektif akun (atribut COA), ekuitas termasuk laba sampai tanggal itu. Akun tanpa kelompok lancar/tidak lancar tidak masuk angka lancar (`unclassifiedAccounts` > 0 = perlu diklasifikasi di Daftar Akun). Rasio dikembalikan 0 bila penyebut <= 0.
+- `rpt_dash_top_*` default bulan berjalan, bukan seluruh riwayat.
 - `rpt_dash_cash_flow` (dashboard) berbeda angka dengan `rpt_cash_flow` (laporan, dari jurnal). Jangan dibandingkan langsung.
 - Untuk daftar lengkap faktur jatuh tempo (bukan 8-10 teratas) gunakan `get_receivable_schedule`/`get_payable_schedule` di toolset laporan.
 
@@ -204,7 +206,7 @@ Toolset **dashboard** adalah ringkasan angka cepat yang sama dengan kartu dan gr
 
 ### rpt_dash_charts
 
-**Ringkasan:** Deret bulanan pendapatan vs beban untuk grafik dashboard (default 6 bulan terakhir; startDate/endDate opsional).
+**Ringkasan:** Deret bulanan pendapatan vs beban dari buku besar aktif untuk grafik dashboard (default 6 bulan terakhir; startDate/endDate opsional; bulan pertama/terakhir dipotong ke periode). Nilai bersih per bulan, bisa negatif (mis. retur atau koreksi melebihi pendapatan).
 
 - **Risk / tier:** `read` / Auto
 - **Roles & izin:** Admin, Accountant, Viewer (modul `reports` / `view`)
@@ -236,11 +238,11 @@ Toolset **dashboard** adalah ringkasan angka cepat yang sama dengan kartu dan gr
 {
   "ok": true,
   "kind": "read",
-  "data": "<Array {name (label bulan), pendapatan, beban} per bulan.>"
+  "data": "<Array {name (label bulan), pendapatan (kredit − debit akun pendapatan), beban (debit − kre>"
 }
 ```
 
-**Isi hasil:** Array {name (label bulan), pendapatan, beban} per bulan.
+**Isi hasil:** Array {name (label bulan), pendapatan (kredit − debit akun pendapatan), beban (debit − kredit akun beban)} per bulan; bisa negatif.
 
 ### rpt_dash_expense_breakdown
 
@@ -276,29 +278,35 @@ Toolset **dashboard** adalah ringkasan angka cepat yang sama dengan kartu dan gr
 {
   "ok": true,
   "kind": "read",
-  "data": "<Array {accountName, amount, ...} akun beban dengan saldo >0, urut terbesar.>"
+  "data": "<Array {accountId, accountName, accountNumber, amount (debit − kredit periode)} setiap akun>"
 }
 ```
 
-**Isi hasil:** Array {accountName, amount, ...} akun beban dengan saldo >0, urut terbesar.
+**Isi hasil:** Array {accountId, accountName, accountNumber, amount (debit − kredit periode)} setiap akun beban dengan nilai bersih ≠ 0, urut terbesar; akun bersaldo kredit (amount negatif) ikut di akhir.
 
 ### rpt_dash_financial_ratios
 
-**Ringkasan:** Rasio keuangan dari saldo akun saat ini: current ratio, debt-to-equity, debt-to-asset beserta total aset/kewajiban/ekuitas. Tanpa parameter (bukan per tanggal historis).
+**Ringkasan:** Rasio keuangan per akhir hari date (default hari ini) dari Neraca (buku besar aktif): current ratio = aset lancar / liabilitas jangka pendek menurut kelompok laporan efektif akun (atribut COA, bukan nomor akun), debt-to-equity, debt-to-asset; ekuitas termasuk laba sampai tanggal itu. Akun tanpa kelompok lancar/tidak lancar tidak masuk aset/liabilitas lancar (jumlahnya di unclassifiedAccounts).
 
 - **Risk / tier:** `read` / Auto
 - **Roles & izin:** Admin, Accountant, Viewer (modul `reports` / `view`)
 - **Handler:** `GET /api/dashboard/financial-ratios` (src/routes/dashboard.ts)
 - **Status default:** aktif (dapat dinonaktifkan per tool di Settings → AIRA)
 
-**Parameter:** tidak ada.
+**Parameter**
+
+| Nama | Lokasi | Tipe | Wajib | Keterangan |
+|---|---|---|---|---|
+| `date` | query | `date` | tidak | Tanggal posisi (default hari ini) (format YYYY-MM-DD) |
 
 **Contoh pemanggilan**
 
 ```json
 {
   "tool": "rpt_dash_financial_ratios",
-  "args": {}
+  "args": {
+    "date": "2026-01-31"
+  }
 }
 ```
 
@@ -308,11 +316,11 @@ Toolset **dashboard** adalah ringkasan angka cepat yang sama dengan kartu dan gr
 {
   "ok": true,
   "kind": "read",
-  "data": "<{currentRatio, debtToEquity, debtToAsset, totalAssets, totalLiabilities, totalEquity}; ras>"
+  "data": "<{asOf, currentRatio, debtToEquity, debtToAsset, currentAssets, currentLiabilities, totalAs>"
 }
 ```
 
-**Isi hasil:** {currentRatio, debtToEquity, debtToAsset, totalAssets, totalLiabilities, totalEquity}; rasio 0 bila penyebut 0.
+**Isi hasil:** {asOf, currentRatio, debtToEquity, debtToAsset, currentAssets, currentLiabilities, totalAssets, totalLiabilities, totalEquity, unclassifiedAccounts}; rasio 0 bila penyebut <= 0, dibulatkan 2 desimal.
 
 ### rpt_dash_maintenance
 
@@ -353,7 +361,7 @@ Toolset **dashboard** adalah ringkasan angka cepat yang sama dengan kartu dan gr
 
 ### rpt_dash_monthly_profit
 
-**Ringkasan:** Tren laba bulanan (pendapatan, beban, laba) dari buku besar; default 12 bulan terakhir, startDate/endDate opsional.
+**Ringkasan:** Tren laba bulanan (pendapatan, beban, laba) dari buku besar aktif tanpa jurnal tutup buku; default 12 bulan terakhir, startDate/endDate opsional. Bulan rugi tampil negatif; pendapatan/beban bersih juga bisa negatif.
 
 - **Risk / tier:** `read` / Auto
 - **Roles & izin:** Admin, Accountant, Viewer (modul `reports` / `view`)
@@ -385,11 +393,11 @@ Toolset **dashboard** adalah ringkasan angka cepat yang sama dengan kartu dan gr
 {
   "ok": true,
   "kind": "read",
-  "data": "<Array per bulan {name (label), revenue, expense, profit}.>"
+  "data": "<Array per bulan {name (label), revenue, expense, profit = revenue − expense}; bisa negatif>"
 }
 ```
 
-**Isi hasil:** Array per bulan {name (label), revenue, expense, profit}.
+**Isi hasil:** Array per bulan {name (label), revenue, expense, profit = revenue − expense}; bisa negatif.
 
 ### rpt_dash_negative_stock
 
@@ -529,21 +537,29 @@ Toolset **dashboard** adalah ringkasan angka cepat yang sama dengan kartu dan gr
 
 ### rpt_dash_top_customers
 
-**Ringkasan:** 5 pelanggan teratas berdasarkan total faktur penjualan (status bukan Draft/Cancelled). Tanpa parameter.
+**Ringkasan:** 5 Customer teratas per periode (default bulan berjalan; startDate/endDate opsional) berdasarkan DPP: jumlah baris Invoice − potongan + biaya lain, tanpa PPN dan PPh, dari Invoice bertanggal di periode (bukan Draft/Cancelled), dikurangi DPP retur penjualan bertanggal di periode.
 
 - **Risk / tier:** `read` / Auto
 - **Roles & izin:** Admin, Accountant, Viewer (modul `reports` / `view`)
 - **Handler:** `GET /api/dashboard/top-customers` (src/routes/dashboard.ts)
 - **Status default:** aktif (dapat dinonaktifkan per tool di Settings → AIRA)
 
-**Parameter:** tidak ada.
+**Parameter**
+
+| Nama | Lokasi | Tipe | Wajib | Keterangan |
+|---|---|---|---|---|
+| `startDate` | query | `date` | tidak | Tanggal awal periode (inklusif) (format YYYY-MM-DD) |
+| `endDate` | query | `date` | tidak | Tanggal akhir periode (inklusif, hari bisnis WIB) (format YYYY-MM-DD) |
 
 **Contoh pemanggilan**
 
 ```json
 {
   "tool": "rpt_dash_top_customers",
-  "args": {}
+  "args": {
+    "startDate": "2026-01-31",
+    "endDate": "2026-01-31"
+  }
 }
 ```
 
@@ -553,29 +569,37 @@ Toolset **dashboard** adalah ringkasan angka cepat yang sama dengan kartu dan gr
 {
   "ok": true,
   "kind": "read",
-  "data": "<Array maks. 5 {rank, partyId, partyName, total (grandTotal)}.>"
+  "data": "<Array maks. 5 {rank, partyId, partyName, total (DPP Invoice − DPP retur), documents (DPP I>"
 }
 ```
 
-**Isi hasil:** Array maks. 5 {rank, partyId, partyName, total (grandTotal)}.
+**Isi hasil:** Array maks. 5 {rank, partyId, partyName, total (DPP Invoice − DPP retur), documents (DPP Invoice), returns (DPP retur)}.
 
 ### rpt_dash_top_vendors
 
-**Ringkasan:** 5 pemasok teratas berdasarkan total faktur pembelian. Tanpa parameter.
+**Ringkasan:** 5 Supplier teratas per periode (default bulan berjalan; startDate/endDate opsional) berdasarkan nilai Invoice pembelian bertanggal di periode (grand total; PPN/PPh pembelian sudah dilebur ke nilai baris), dikurangi nilai hutang retur pembelian atas Invoice yang bertanggal di periode.
 
 - **Risk / tier:** `read` / Auto
 - **Roles & izin:** Admin, Accountant, Viewer (modul `reports` / `view`)
 - **Handler:** `GET /api/dashboard/top-vendors` (src/routes/dashboard.ts)
 - **Status default:** aktif (dapat dinonaktifkan per tool di Settings → AIRA)
 
-**Parameter:** tidak ada.
+**Parameter**
+
+| Nama | Lokasi | Tipe | Wajib | Keterangan |
+|---|---|---|---|---|
+| `startDate` | query | `date` | tidak | Tanggal awal periode (inklusif) (format YYYY-MM-DD) |
+| `endDate` | query | `date` | tidak | Tanggal akhir periode (inklusif, hari bisnis WIB) (format YYYY-MM-DD) |
 
 **Contoh pemanggilan**
 
 ```json
 {
   "tool": "rpt_dash_top_vendors",
-  "args": {}
+  "args": {
+    "startDate": "2026-01-31",
+    "endDate": "2026-01-31"
+  }
 }
 ```
 
@@ -585,11 +609,11 @@ Toolset **dashboard** adalah ringkasan angka cepat yang sama dengan kartu dan gr
 {
   "ok": true,
   "kind": "read",
-  "data": "<Array maks. 5 {rank, partyId, partyName, total (grandTotal)}.>"
+  "data": "<Array maks. 5 {rank, partyId, partyName, total (Invoice − retur), documents (total Invoice>"
 }
 ```
 
-**Isi hasil:** Array maks. 5 {rank, partyId, partyName, total (grandTotal)}.
+**Isi hasil:** Array maks. 5 {rank, partyId, partyName, total (Invoice − retur), documents (total Invoice), returns (nilai retur)}.
 
 ### rpt_dash_upcoming_due
 
@@ -627,7 +651,7 @@ Toolset **dashboard** adalah ringkasan angka cepat yang sama dengan kartu dan gr
 
 ### rpt_dashboard
 
-**Ringkasan:** Metrik ringkas dashboard: saldo kas, piutang usaha, hutang (saldo akun LIABILITY), uang muka vendor, nilai persediaan, dan laba bersih periode (default bulan berjalan; startDate/endDate opsional). Piutang/hutang di-floor 0.
+**Ringkasan:** Metrik ringkas dashboard dari buku besar aktif (bukan saldo akun tersimpan): saldo kas (akun peran Kas), piutang usaha (peran Piutang), hutang usaha (peran Hutang Usaha saja; PPN, uang muka Customer, dan liabilitas lain tidak termasuk), uang muka Supplier (peran Uang Muka Pembelian), nilai persediaan (akun persediaan item + peran Persediaan, sama dengan cek persediaan vs GL) per akhir hari endDate, dan laba bersih periode (pendapatan − beban, tanpa jurnal tutup buku). Default bulan berjalan; startDate/endDate opsional. Tidak ada pembulatan ke 0: saldo negatif tampil negatif.
 
 - **Risk / tier:** `read` / Auto
 - **Roles & izin:** Admin, Accountant, Viewer (modul `reports` / `view`)
@@ -659,11 +683,11 @@ Toolset **dashboard** adalah ringkasan angka cepat yang sama dengan kartu dan gr
 {
   "ok": true,
   "kind": "read",
-  "data": "<{cashBalance, accountsReceivable, accountsPayable, vendorDeposit, inventoryValue, netProfi>"
+  "data": "<{asOf (hari saldo = endDate), cashBalance, accountsReceivable, accountsPayable, vendorDepo>"
 }
 ```
 
-**Isi hasil:** {cashBalance, accountsReceivable, accountsPayable, vendorDeposit, inventoryValue, netProfit}.
+**Isi hasil:** {asOf (hari saldo = endDate), cashBalance, accountsReceivable, accountsPayable, vendorDeposit, inventoryValue, netProfit}; semua bisa negatif.
 
 **Tool terkait:** [`rpt_profit_loss`](laporan.md#rpt_profit_loss), [`get_cash_position`](#get_cash_position)
 
