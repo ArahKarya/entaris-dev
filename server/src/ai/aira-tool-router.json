@@ -27165,7 +27165,7 @@
         "400 RECURRING_NOT_DUE: belum jatuh tempo (pesan memuat tanggalnya); tidak ada posting, jadwal dan lastError tidak berubah",
         "400 RECURRING_ENDED: jatuh tempo berikutnya sesudah tanggal akhir template",
         "400 RECURRING_OCCURRENCE_INVALID: occurrenceDate bukan jatuh tempo template yang sudah terlewati",
-        "409 RECURRING_OCCURRENCE_DOUBTFUL: ada jurnal aktif template ini kurang dari satu periode dari occurrenceDate (pesan memuat nomornya) yang mungkin sudah mencatat periode itu; tidak ada posting. Minta pengguna memeriksa jurnal itu, lalu ulangi dengan confirmDoubtful=true bila memang belum tercatat",
+        "409 RECURRING_OCCURRENCE_DOUBTFUL: ada jurnal aktif kurang dari satu periode dari occurrenceDate (pesan memuat nomornya) yang mungkin sudah mencatat periode itu, termasuk jurnal lama tanpa kunci sumber yang narasi atau akunnya sama dengan template ini (bisa jadi milik template lain); tidak ada posting. Minta pengguna memeriksa semua jurnal itu, lalu ulangi dengan confirmDoubtful=true bila memang belum tercatat",
         "200 RECURRING_ALREADY_RAN: jatuh tempo itu sudah punya jurnal aktif; tidak ada posting, jadwal dan lastError tidak berubah. Batalkan jurnal itu dulu bila ingin menjalankan ulang"
       ],
       "related": [
@@ -35503,7 +35503,8 @@
           "in": "body",
           "type": "date",
           "required": false,
-          "description": "Tanggal akhir (YYYY-MM-DD, WIB): jatuh tempo terakhir jatuh pada atau sebelum tanggal ini, sesudahnya template nonaktif otomatis; null = tanpa akhir."
+          "nullable": true,
+          "description": "Tanggal akhir (YYYY-MM-DD, WIB): jatuh tempo terakhir jatuh pada atau sebelum tanggal ini, sesudahnya template nonaktif otomatis. null = hapus tanggal akhir (tanpa akhir); jangan dikirim bila tidak diubah."
         },
         {
           "name": "templateData",

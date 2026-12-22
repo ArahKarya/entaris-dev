@@ -190,8 +190,8 @@ router.delete('/:id', async (req, res) => {
 // A run that fails is refused with its code (400) and, for the current due day, recorded on the template
 // (lastError). Nothing is posted or recorded for a template that is not due yet (400 RECURRING_NOT_DUE)
 // or has ended (400 RECURRING_ENDED), or for a due day that already has a journal (200
-// RECURRING_ALREADY_RAN with that journal). An occurrenceDate that a nearby journal may already cover needs
-// confirmDoubtful (409 RECURRING_OCCURRENCE_DOUBTFUL names that journal).
+// RECURRING_ALREADY_RAN with that journal). An occurrenceDate that nearby journals may already cover needs
+// confirmDoubtful (409 RECURRING_OCCURRENCE_DOUBTFUL names those journals).
 router.post('/:id/execute', async (req: AuthRequest, res) => {
   const body = validateBody(ExecuteRecurringSchema, req.body ?? {}, res);
   if (!body) return;

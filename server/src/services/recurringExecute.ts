@@ -232,38 +232,57 @@ export async function runRecurringTemplate(templateId: string, opts: RunTemplate
 }
 
 /**
- * Active journals of the template for the days from `fromDay` up to `beforeDay` (not included): by key,
- * or, for the oldest ones that have no key, by their date and the template's narration.
+ * Active journals dated from `fromDay` up to `beforeDay` (not included) that may be the template's own
+ * but carry no key: the oldest ones, also without a source type when the backfill was not sure of it.
+ * Matched on the template's narration or name, or, since those can be edited, on having a line on every
+ * account of the template. Another template may match too, so a match is a doubt, never proof.
  */
-const journalsBetween = (template: RecurringTemplate, fromDay: string, beforeDay: string): Prisma.JournalEntryWhereInput => ({
-  OR: [
-    keyedJournals(template.id, fromDay, beforeDay),
-    {
-      sourceType: JournalSourceType.RECURRING, status: { not: 'Cancelled' }, sourceKey: null,
-      narration: { in: [...recurringNarrations([template])] },
-      date: { gte: businessDayRange(fromDay).gte, lt: businessDayRange(beforeDay).gte },
-    },
-  ],
-});
+function unkeyedLookalikes(template: RecurringTemplate, fromDay: string, beforeDay: string): Prisma.JournalEntryWhereInput {
+  const parsed = JournalTemplateDataSchema.safeParse(template.templateData);
+  const accountIds = parsed.success ? [...new Set(parsed.data.items.map((item) => item.accountId))] : [];
+  return {
+    status: { not: 'Cancelled' },
+    sourceKey: null,
+    date: { gte: businessDayRange(fromDay).gte, lt: businessDayRange(beforeDay).gte },
+    AND: [
+      { OR: [{ sourceType: JournalSourceType.RECURRING }, { sourceType: null }] },
+      {
+        OR: [
+          { narration: { in: [...recurringNarrations([template])] } },
+          ...(accountIds.length > 0 ? [{ AND: accountIds.map((accountId) => ({ items: { some: { accountId } } })) }] : []),
+        ],
+      },
+    ],
+  };
+}
 
-/** Throws RECURRING_OCCURRENCE_DOUBTFUL when an active journal is less than one period away from `day`. */
+/** Most journals RECURRING_OCCURRENCE_DOUBTFUL names; the rest are counted. */
+const MAX_NAMED_JOURNALS = 5;
+
+/**
+ * Throws RECURRING_OCCURRENCE_DOUBTFUL, naming the journals, when active ones that are or may be the
+ * template's own lie less than one period away from `day`.
+ */
 async function assertNoNearbyJournal(tx: Tx, template: RecurringTemplate, day: string, following: string): Promise<void> {
-  const near = await tx.journalEntry.findFirst({
-    where: journalsBetween(template, addDays(onePeriodBefore(template.frequency, day), 1), following),
-    orderBy: { date: 'desc' },
+  const fromDay = addDays(onePeriodBefore(template.frequency, day), 1);
+  const near = await tx.journalEntry.findMany({
+    where: { OR: [keyedJournals(template.id, fromDay, following), unkeyedLookalikes(template, fromDay, following)] },
+    orderBy: [{ date: 'desc' }, { entryNumber: 'desc' }],
     select: { entryNumber: true, sourceKey: true, date: true },
   });
-  if (!near) return;
-  const nearDay = near.sourceKey?.slice(recurringKeyPrefix(template.id).length) ?? businessDayOf(near.date);
+  if (near.length === 0) return;
+  const prefix = recurringKeyPrefix(template.id);
+  const named = near.slice(0, MAX_NAMED_JOURNALS).map((j) => `${j.entryNumber} (${j.sourceKey?.slice(prefix.length) ?? businessDayOf(j.date)})`);
+  const rest = near.length - named.length;
   throw new BusinessError(
-    `Jurnal ${near.entryNumber} (${nearDay}) berjarak kurang dari satu periode dari jatuh tempo ${day} dan mungkin sudah mencatat periode itu. Periksa jurnalnya; bila belum tercatat, jalankan lagi dengan konfirmasi (confirmDoubtful).`,
+    `Jurnal ${named.join(', ')}${rest > 0 ? `, +${rest}` : ''} berjarak kurang dari satu periode dari jatuh tempo ${day} dan mungkin sudah mencatat periode itu. Periksa jurnalnya; bila belum tercatat, jalankan lagi dengan konfirmasi (confirmDoubtful).`,
     RECURRING_OCCURRENCE_DOUBTFUL,
     409,
   );
 }
 
 export interface RunOccurrenceOptions extends RunTemplateOptions {
-  /** The caller checked the journal RECURRING_OCCURRENCE_DOUBTFUL named: it does not cover this due day. */
+  /** The caller checked the journals RECURRING_OCCURRENCE_DOUBTFUL named: none covers this due day. */
   confirmDoubtful?: boolean;
 }
 
@@ -274,8 +293,9 @@ export interface RunOccurrenceOptions extends RunTemplateOptions {
  * under an earlier frequency or anchor day).
  * Nothing posts when the day has an active journal. Journals from before E8-R6 are keyed by their run
  * day, so for a day that never had its own journal one keyed later, before the next due day, counts too.
- * Any other journal less than one period away (an early or late run, a re-anchored schedule) may or may
- * not cover the day: RECURRING_OCCURRENCE_DOUBTFUL until the caller confirms.
+ * Any other journal less than one period away (an early or late run, a re-anchored schedule, an old one
+ * without a key that looks like this template's) may or may not cover the day:
+ * RECURRING_OCCURRENCE_DOUBTFUL until the caller confirms.
  * The schedule, isActive and lastError stay as they are; a failure is returned, not recorded, since the
  * caller sees it.
  */
@@ -296,7 +316,7 @@ export async function runOccurrence(templateId: string, day: string, opts: RunOc
       }
       const following = nextOccurrence(schedule.frequency, day, schedule.anchorDay);
       const ran = await tx.journalEntry.findFirst({
-        where: hadJournal ? keyedJournals(templateId, day, addDays(day, 1)) : journalsBetween(template, day, following),
+        where: keyedJournals(templateId, day, hadJournal ? addDays(day, 1) : following),
         include: { items: true },
       });
       if (ran) return { outcome: 'already_ran', journal: ran, dueDay: day };

@@ -7,7 +7,8 @@
  * - The first failing due day stops the template: the next one is not posted before it.
  * - occurrenceDate posts a past due day whose journal was cancelled or that the schedule once jumped
  *   over; a due day already covered by a journal keyed on its later run day posts nothing. A posted due
- *   day stays valid after the schedule is re-anchored; one near another journal needs a confirmation.
+ *   day stays valid after the schedule is re-anchored; one near another journal needs a confirmation,
+ *   and so does one near an old journal without a key that looks like this template's.
  * - The end date switches the template off after its last due day; switching a template back on after
  *   its next due day has passed needs a new date.
  *
@@ -308,16 +309,61 @@ d('occurrenceDate', () => {
       const t = await template(f, { nextRunDate: utc(`${Y}-04-30`) });
       const now = cronAt(`${Y}-04-05`);
       // Before E8-R6: January on its day, then 31 March, run and keyed a day late.
-      const january = await executeJournalTemplateInTx(f.tx, t, { userId: f.w.userId, dueDay: `${Y}-01-31`, now });
+      await executeJournalTemplateInTx(f.tx, t, { userId: f.w.userId, dueDay: `${Y}-01-31`, now });
       await executeJournalTemplateInTx(f.tx, t, { userId: f.w.userId, dueDay: `${Y}-04-01`, now });
       const run = (day: string) => runOccurrence(t.id, day, { userId: f.w.userId, now });
 
       expect(await run(`${Y}-02-28`)).toMatchObject({ outcome: 'posted', dueDay: `${Y}-02-28` });
       expect(await run(`${Y}-03-31`)).toMatchObject({ outcome: 'already_ran', journal: { sourceKey: `RECURRING:${t.id}:${Y}-04-01` } });
-      // The oldest journals carry no key: recognised by the template's narration.
-      await f.tx.journalEntry.update({ where: { id: january.journal.id }, data: { sourceKey: null } });
-      expect(await run(`${Y}-01-31`)).toMatchObject({ outcome: 'already_ran', journal: { id: january.journal.id } });
-      expect((await posted(f.tx, t.id)).map(([key]) => key)).toEqual([`${Y}-02-28`, `${Y}-04-01`]);
+      expect((await posted(f.tx, t.id)).map(([key]) => key)).toEqual([`${Y}-01-31`, `${Y}-02-28`, `${Y}-04-01`]);
+    });
+  });
+
+  // The oldest journals: no key, and no source type either where the backfill was not sure.
+  for (const sourceType of ['RECURRING', null] as const) {
+    it(`an old journal without a key (source type ${sourceType}) is a doubt, also after the narration was edited`, async () => {
+      await inWorld([], async (f) => {
+        const t = await template(f, { nextRunDate: utc(`${Y}-04-30`) });
+        const today = `${Y}-04-05`;
+        const mar = `${Y}-03-31`;
+        const { journal } = await executeJournalTemplateInTx(f.tx, t, { userId: f.w.userId, dueDay: mar, now: cronAt(today) });
+        await f.tx.journalEntry.update({ where: { id: journal.id }, data: { sourceKey: null, sourceType } });
+        const refused = async () => {
+          const r = await execute(f, t.id, today, mar);
+          expect(r).toMatchObject({ status: 409, body: { code: 'RECURRING_OCCURRENCE_DOUBTFUL' } });
+          expect(r.body.error).toContain(`${journal.entryNumber} (${mar})`);
+        };
+        await refused();
+        const data = t.templateData as { narration: string; items: Prisma.InputJsonObject[] };
+        await f.tx.recurringTemplate.update({ where: { id: t.id }, data: { name: 'IT-RCU Sewa baru', templateData: { ...data, narration: 'Sewa gudang baru' } } });
+        await refused(); // recognised by its accounts
+        expect(await posted(f.tx, t.id)).toEqual([]);
+
+        // A journal that shares only the cash account says nothing about this template.
+        await f.tx.journalItem.updateMany({ where: { journalEntryId: journal.id, accountId: f.w.accounts.expense.id }, data: { accountId: f.w.accounts.revenue.id } });
+        expect((await execute(f, t.id, today, mar)).body).toMatchObject({ success: true });
+      });
+    });
+  }
+
+  it("another template's old journal with the same narration can be overruled, and every doubt is named", async () => {
+    await inWorld([], async (f) => {
+      const t = await template(f, { nextRunDate: utc(`${Y}-04-30`) });
+      const other = await template(f, { name: 'IT-RCU Gudang B', dayOfMonth: 5, nextRunDate: utc(`${Y}-05-05`) });
+      const today = `${Y}-04-10`;
+      const feb = `${Y}-02-28`;
+      const old = [];
+      for (const dueDay of [`${Y}-02-05`, `${Y}-03-05`]) {
+        const { journal } = await executeJournalTemplateInTx(f.tx, other, { userId: f.w.userId, dueDay, now: cronAt(today) });
+        await f.tx.journalEntry.update({ where: { id: journal.id }, data: { sourceKey: null } });
+        old.push(`${journal.entryNumber} (${dueDay})`);
+      }
+      const refused = await execute(f, t.id, today, feb);
+      expect(refused).toMatchObject({ status: 409, body: { code: 'RECURRING_OCCURRENCE_DOUBTFUL' } });
+      expect(refused.body.error).toContain(`Jurnal ${old[1]}, ${old[0]} berjarak`);
+      const run = await runOccurrence(t.id, feb, { userId: f.w.userId, now: cronAt(today), confirmDoubtful: true });
+      expect(run).toMatchObject({ outcome: 'posted', dueDay: feb });
+      expect(await posted(f.tx, t.id)).toEqual(onOwnDay(feb));
     });
   });
 
