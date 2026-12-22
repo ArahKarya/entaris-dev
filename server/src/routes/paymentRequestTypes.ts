@@ -5,17 +5,22 @@ import { Router } from 'express';
 import { prisma } from '../lib/prisma';
 import type { AuthRequest } from '../middleware/auth';
 import { validateBody } from '../utils/validate';
-import { BusinessError, handleRouteError } from '../utils/errors';
+import { handleRouteError } from '../utils/errors';
 import { PaymentRequestTypeSchema } from '../utils/schemas';
+import { TYPE_DEFAULT_ACCOUNT_LABEL, assertDetailAccount, assertTypeDefaultAccount } from '../services/paymentRequestService';
 
 const router = Router();
 
 const INCLUDE = { defaultExpenseAccount: { select: { id: true, accountNumber: true, name: true } } } as const;
 
-async function assertExpenseAccount(accountId: string | null | undefined) {
-  if (!accountId) return;
-  const acc = await prisma.account.findUnique({ where: { id: accountId }, select: { isGroup: true, isActive: true } });
-  if (!acc || acc.isGroup || !acc.isActive) throw new BusinessError('Akun biaya default harus akun detail yang aktif.');
+/**
+ * The default account must be one a request line may be posted to. A type being switched off is only
+ * checked for a detail account: no new request uses it, and its old default must not keep it active.
+ */
+async function assertDefaultAccount(type: { defaultExpenseAccountId?: string | null; isActive: boolean }) {
+  if (!type.defaultExpenseAccountId) return;
+  if (type.isActive) await assertTypeDefaultAccount(prisma, type.defaultExpenseAccountId);
+  else await assertDetailAccount(prisma, type.defaultExpenseAccountId, TYPE_DEFAULT_ACCOUNT_LABEL);
 }
 
 // GET / — active types (form); ?all=1 also returns inactive ones (settings).
@@ -37,7 +42,7 @@ router.post('/', async (req: AuthRequest, res) => {
   const body = validateBody(PaymentRequestTypeSchema, req.body, res);
   if (!body) return;
   try {
-    await assertExpenseAccount(body.defaultExpenseAccountId);
+    await assertDefaultAccount(body);
     const exists = await prisma.paymentRequestType.findUnique({ where: { code: body.code } });
     if (exists) return res.status(400).json({ error: 'Kode jenis pengajuan sudah dipakai.' });
     const type = await prisma.paymentRequestType.create({
@@ -55,7 +60,7 @@ router.put('/:id', async (req: AuthRequest, res) => {
   if (!body) return;
   try {
     const id = req.params.id as string;
-    await assertExpenseAccount(body.defaultExpenseAccountId);
+    await assertDefaultAccount(body);
     const dup = await prisma.paymentRequestType.findFirst({ where: { code: body.code, NOT: { id } } });
     if (dup) return res.status(400).json({ error: 'Kode jenis pengajuan sudah dipakai.' });
     const type = await prisma.paymentRequestType.update({

@@ -144,11 +144,18 @@ export async function assertDetailAccount(tx: Tx, accountId: string, label: stri
  * control, tax or register account except a fixed asset (PAYMENT_REQUEST_RULE), checked when chosen so the error does not wait
  * for Bayar / settlement posting, where postJournal applies the same rule again.
  */
-export async function assertExpenseAccount(tx: Tx, accountId: string, label: string) {
+export async function assertExpenseAccount(tx: Tx, accountId: string, label: string, rule: PostableRule = PAYMENT_REQUEST_RULE) {
   await assertDetailAccount(tx, accountId, label);
-  const control = await loadControlAccountMap(tx, PAYMENT_REQUEST_RULE.alsoRestrict);
-  if (control.has(accountId)) await assertPostableAccounts(tx, [accountId], PAYMENT_REQUEST_RULE);
+  const control = await loadControlAccountMap(tx, rule.alsoRestrict);
+  if (control.has(accountId)) await assertPostableAccounts(tx, [accountId], rule);
 }
+
+/** Label of a request type's default account: its refusal names the type setting, where it is corrected, not a line. */
+export const TYPE_DEFAULT_ACCOUNT_LABEL = 'Akun biaya default jenis pengajuan';
+
+/** The default expense account of a request type: the rule of the lines that take it over. */
+export const assertTypeDefaultAccount = (tx: Tx, accountId: string) =>
+  assertExpenseAccount(tx, accountId, TYPE_DEFAULT_ACCOUNT_LABEL, { ...PAYMENT_REQUEST_RULE, label: TYPE_DEFAULT_ACCOUNT_LABEL });
 
 // Draft create / update
 
@@ -166,8 +173,14 @@ async function normalizeInput(tx: Tx, input: PaymentRequestInput) {
     const cc = await tx.gaCostCenter.findUnique({ where: { id: input.costCenterId }, select: { id: true } });
     if (!cc) throw new BusinessError('Cost center tidak ditemukan.');
   }
+  const typeAccountId = type.defaultExpenseAccountId;
+  if (typeAccountId && input.lines.some((l) => (l.expenseAccountId ?? typeAccountId) === typeAccountId)) {
+    await assertTypeDefaultAccount(tx, typeAccountId);
+  }
   for (const [i, l] of input.lines.entries()) {
-    if (l.expenseAccountId) await assertExpenseAccount(tx, l.expenseAccountId, `Akun biaya baris ${i + 1}`);
+    if (l.expenseAccountId && l.expenseAccountId !== typeAccountId) {
+      await assertExpenseAccount(tx, l.expenseAccountId, `Akun biaya baris ${i + 1}`);
+    }
     assertCheck(checkLineRate(l, `Baris ${i + 1}`));
   }
   assertCheck(validateTravel(type.kind, input, false));
@@ -195,7 +208,7 @@ async function normalizeInput(tx: Tx, input: PaymentRequestInput) {
     lineNo: i + 1,
     description: l.description.trim(),
     amount: new Decimal(l.amount).toFixed(2),
-    expenseAccountId: l.expenseAccountId ?? type.defaultExpenseAccountId ?? null,
+    expenseAccountId: l.expenseAccountId ?? typeAccountId ?? null,
     costCenterId: l.costCenterId ?? null,
     expenseDate: toDay(l.expenseDate),
     category: isTravel ? l.category ?? null : null,

@@ -16,7 +16,7 @@ import { assertPeriodOpen } from '../utils/periodGuard';
 import { BusinessError } from '../utils/errors';
 import type { PaymentRequestSettlementDraftSchema } from '../utils/schemas';
 import { cancelJournalInTx } from './gaFinance';
-import { employeeRegisterLineRules } from './ledger/accountGuard';
+import { PAYMENT_REQUEST_RULE, employeeRegisterLineRules, findAccountProblems } from './ledger/accountGuard';
 import {
   assertCashAccount,
   assertExpenseAccount,
@@ -71,10 +71,24 @@ export async function saveSettlementDraftInTx(tx: Tx, id: string, actor: Actor, 
   assertOk(checkSettlementEditable(pr, actor.id));
   const planned = await tx.paymentRequestLine.findMany({ where: { paymentRequestId: id }, select: { id: true, expenseAccountId: true } });
   const plannedById = new Map(planned.map((p) => [p.id, p]));
+  // Default account of a line: the planned line's, else the type default.
+  const defaultAccountOf = (l: SettlementDraftInput['lines'][number]): string | null =>
+    (l.plannedLineId ? plannedById.get(l.plannedLineId)?.expenseAccountId : null) ?? pr.type.defaultExpenseAccountId ?? null;
   for (const [i, l] of input.lines.entries()) {
     if (l.plannedLineId && !plannedById.has(l.plannedLineId)) throw new BusinessError(`Baris realisasi ${i + 1}: baris rencana tidak ditemukan.`);
-    if (l.expenseAccountId) await assertExpenseAccount(tx, l.expenseAccountId, `Akun biaya baris ${i + 1}`);
+    // The form sends the default back unchanged; only another account is the requester's own choice.
+    if (l.expenseAccountId && l.expenseAccountId !== defaultAccountOf(l)) {
+      await assertExpenseAccount(tx, l.expenseAccountId, `Akun biaya baris ${i + 1}`);
+    }
   }
+  // A default that may not be posted is left empty, not refused: the advance is already paid, its plan
+  // can no longer be corrected, and finance must fill an empty account before posting.
+  const defaultIds = input.lines.map(defaultAccountOf).filter((accountId): accountId is string => !!accountId);
+  const refusedDefaults = await findAccountProblems(tx, defaultIds, PAYMENT_REQUEST_RULE);
+  const accountOf = (l: SettlementDraftInput['lines'][number]): string | null => {
+    const accountId = l.expenseAccountId ?? defaultAccountOf(l);
+    return accountId && !refusedDefaults.has(accountId) ? accountId : null;
+  };
   const deadline = toDay(input.deadline);
   if (deadline && pr.paymentDate && deadline < pr.paymentDate) throw new BusinessError('Batas waktu tidak boleh sebelum tanggal pembayaran uang muka.');
 
@@ -92,9 +106,7 @@ export async function saveSettlementDraftInTx(tx: Tx, id: string, actor: Actor, 
       amount: new Decimal(l.amount).toFixed(2),
       category: l.category ?? null,
       plannedLineId: l.plannedLineId ?? null,
-      // Default account: the one chosen by the requester/finance, else the planned line's, else the type default.
-      expenseAccountId:
-        l.expenseAccountId ?? (l.plannedLineId ? plannedById.get(l.plannedLineId)?.expenseAccountId : null) ?? pr.type.defaultExpenseAccountId ?? null,
+      expenseAccountId: accountOf(l),
     })),
   });
   return tx.paymentRequest.findUniqueOrThrow({ where: { id } });

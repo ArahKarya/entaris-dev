@@ -108,7 +108,7 @@ export const FINANCE_MESSAGES: MessageDictionary = {
   "Gagal memuat ringkasan tagihan EAM.": "Failed to load the EAM bill summary.",
   "Gagal memposting tagihan EAM.": "Failed to post the EAM bill.",
   "Gagal membatalkan posting tagihan EAM.": "Failed to cancel the EAM bill posting.",
-  "Akun biaya default harus akun detail yang aktif.": "The default expense account must be an active detail account.",
+  "Akun biaya default jenis pengajuan": "Default expense account of the payment request type",
   "Gagal mengambil jenis pengajuan.": "Failed to load payment request types.",
   "Kode jenis pengajuan sudah dipakai.": "Payment request type code is already in use.",
   "Gagal menyimpan jenis pengajuan.": "Failed to save the payment request type.",
