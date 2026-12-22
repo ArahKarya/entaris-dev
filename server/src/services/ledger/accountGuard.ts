@@ -402,6 +402,26 @@ const ACCOUNT_LITE_SELECT = {
 } as const;
 
 /**
+ * The accounts fixed assets are kept on, as claims of the asset register roles among `roles`. An
+ * asset posts to the accounts on its own row whether or not they are mapped, and a multi-account
+ * role leaves no move behind when an account is dropped from it.
+ */
+async function loadFixedAssetAccounts(tx: Tx, roles: readonly string[]): Promise<Array<{ role: string; accountId: string }>> {
+  const [cost, accumulated] = await Promise.all([
+    roles.includes('FIXED_ASSET')
+      ? tx.fixedAsset.findMany({ where: { assetAccount: { rootType: 'ASSET' } }, select: { assetAccountId: true }, distinct: ['assetAccountId'] })
+      : [],
+    roles.includes('ACCUM_DEPRECIATION')
+      ? tx.fixedAsset.findMany({ where: { accumulatedDepAccount: { rootType: 'ASSET' } }, select: { accumulatedDepAccountId: true }, distinct: ['accumulatedDepAccountId'] })
+      : [],
+  ]);
+  return [
+    ...cost.map((a) => ({ role: 'FIXED_ASSET', accountId: a.assetAccountId })),
+    ...accumulated.map((a) => ({ role: 'ACCUM_DEPRECIATION', accountId: a.accumulatedDepAccountId })),
+  ];
+}
+
+/**
  * Account id -> restricted kinds for the control roles (plus extraRoles) and item inventory
  * accounts. One account can be mapped under several roles; it keeps all of them, in `roles`
  * order. Role mappings replace the item-account kind for the same account, except a register role: a
@@ -409,14 +429,15 @@ const ACCOUNT_LITE_SELECT = {
  * one of these roles before a remap keeps that role as a kind too: a former party account still
  * counts in the party subledger (roleAccountIds includeFormer), so a former deposit account stays
  * closed to manual journals and a former AR/AP, inventory or GRNI account still needs
- * journal.control; what a voided document leaves there is the role's, and the sweep moves it.
+ * journal.control; what a voided document leaves there is the role's, and the sweep moves it. An
+ * account a fixed asset uses counts as mapped to its asset role (loadFixedAssetAccounts).
  */
 export async function loadControlAccountMap(
   tx: Tx,
   extraRoles: readonly SystemAccountRole[] = [],
 ): Promise<Map<string, readonly RestrictedKind[]>> {
   const roles = [...new Set<string>([...CONTROL_ACCOUNT_ROLES, ...extraRoles])];
-  const [mappings, items, former] = await Promise.all([
+  const [mappings, items, former, assetAccounts] = await Promise.all([
     tx.systemAccountMapping.findMany({ where: { role: { in: roles } }, select: { role: true, accountId: true } }),
     tx.inventoryItem.findMany({
       where: { accountId: { not: null }, account: { rootType: 'ASSET' } },
@@ -424,8 +445,9 @@ export async function loadControlAccountMap(
       distinct: ['accountId'],
     }),
     loadFormerRoleMoves(tx),
+    loadFixedAssetAccounts(tx, roles),
   ]);
-  const claims = [...mappings, ...former];
+  const claims = [...mappings, ...former, ...assetAccounts];
   const byRole = new Map<string, RestrictedKind[]>();
   for (const role of roles) {
     const ids = claims.filter((m) => m.role === role).map((m) => m.accountId);

@@ -303,6 +303,17 @@ describe('named rules', () => {
       );
     });
 
+    it('an account a fixed asset uses is a register account without a mapping, only for the roles asked for', async () => {
+      const { tx: t, fn } = makeAutoTx({
+        'fixedAsset.findMany': (args: any) => (args.distinct[0] === 'accumulatedDepAccountId' ? [{ accumulatedDepAccountId: '1.7.4' }] : [{ assetAccountId: '1.6.4' }]),
+      });
+      expect([...(await loadControlAccountMap(t, ['ACCUM_DEPRECIATION']))]).toEqual([['1.7.4', ['ACCUM_DEPRECIATION']]]);
+      expect([...(await loadControlAccountMap(t, REGISTER_ACCOUNT_ROLES))]).toEqual([['1.6.4', ['FIXED_ASSET']], ['1.7.4', ['ACCUM_DEPRECIATION']]]);
+      fn('fixedAsset.findMany').mockClear();
+      expect((await loadControlAccountMap(t, TAX_ACCOUNT_ROLES)).size).toBe(0);
+      expect(fn('fixedAsset.findMany')).not.toHaveBeenCalled();
+    });
+
     it('a register role does not hide that the account also holds item stock', async () => {
       const { tx: t } = makeAutoTx({
         'account.findMany': () => [acc({ id: 'item', accountNumber: '1.6.4', name: 'Mesin', rootType: 'ASSET' })],
