@@ -85,7 +85,7 @@ Edit run (`prod_run_update`): efek lama dibalik (setiap baris stok persis sebesa
 5. **`prod_run_update` menggantikan seluruh baris** input/output; kirim daftar lengkap, bukan delta. Pada non-Admin edit hanya diantrekan (202) dan satu pengajuan Pending per run.
 6. **Pembatalan bisa ditolak** bila stok output sudah terpakai (stok tidak cukup untuk dibalik) kecuali bypass minus dengan alasan.
 7. **OEE hanya terisi bila run memuat mesin/waktu** (`runMachines`, `plannedStart/End`, `downtimes`). Field lama `machineId`, `startAt`, `endAt`, `goodQty`, `rejectQty` diabaikan.
-8. **Guard dashboard**: semua `/inventory/dashboard/*` (termasuk dashboard produksi & OEE) dijaga modul `inventory`, bukan `production`.
+8. **Guard dashboard**: semua `/inventory/dashboard/*` (termasuk dashboard produksi & OEE) dijaga modul `inventory`, bukan `production`. Di `prod_dash_production`, `loadedHpp.avgLoadedHppPerKg` dibagi total kg hasil utama SEMUA produk periode (`totalMainKg`), bukan hanya 5 produk di `perProduct`; produk samping tidak masuk hasil utama; run dengan hasil utama pcs/karung tetap di total Rp tetapi tidak di angka per kg (`runsOnKgBasis`).
 9. **Hapus master**: mesin yang pernah dipakai tidak bisa dihapus (409, nonaktifkan); proses/standar biaya yang sudah dipakai hanya dinonaktifkan; hapus keduanya butuh `doc.cancel`.
 10. **Gudang run**: input dan output memakai gudang yang sama (`warehouseId`, default gudang default aktif).
 11. **Tahun fiskal**: tanggal produksi harus di tahun fiskal terbuka saat posting (bukan saat simpan draft).
@@ -667,7 +667,7 @@ Edit run (`prod_run_update`): efek lama dibalik (setiap baris stok persis sebesa
 
 ### prod_dash_production
 
-**Ringkasan:** Dashboard produksi komprehensif untuk satu periode (default bulan berjalan) dibanding periode sebelumnya dengan durasi sama: volume input/output, yield, biaya, tren harian. Dapat difilter per item output.
+**Ringkasan:** Dashboard produksi komprehensif untuk satu periode (default bulan berjalan) dibanding periode sebelumnya dengan durasi sama: volume input/output, yield, biaya, tren harian. Dapat difilter per item output. loadedHpp.avgLoadedHppPerKg = biaya bersih (bahan + biaya − nilai produk samping) / total kg hasil utama SEMUA produk periode (bukan hanya 5 teratas di perProduct), hanya dari produksi yang semua hasil utamanya bersatuan massa.
 
 - **Risk / tier:** `read` / Auto
 - **Roles & izin:** Admin, Accountant, StaffProduksi, Viewer (modul `inventory` / `view`)
@@ -705,7 +705,7 @@ Edit run (`prod_run_update`): efek lama dibalik (setiap baris stok persis sebesa
 }
 ```
 
-**Isi hasil:** Objek dashboard produksi (ringkasan periode, pembanding periode lalu, tren, rincian per item).
+**Isi hasil:** Objek dashboard produksi (ringkasan periode, pembanding periode lalu, tren, rincian per item). loadedHpp: perProduct (5 hasil utama terbesar, tanpa produk samping), totalMaterialCost, totalCostInputSide, totalCostOutputSide, totalByproductValue, totalLoadedHpp, avgLoadedHppPerKg, runsWithHppCount, totalMainKg (pembagi per kg), runsOnKgBasis.
 
 **Tool terkait:** [`prod_dash_stats`](#prod_dash_stats), [`prod_dash_oee`](#prod_dash_oee)
 
