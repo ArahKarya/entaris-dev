@@ -21,7 +21,7 @@ import { loadFormerRoleMoves } from '../ledger/partyRules';
 import { loadRoleTrail, type RoleTrail } from '../ledger/roleAccountTrail';
 import type { GuaranteeStatus } from '../projectGuaranteeList';
 import { mappedAccount, type MappedAccount } from '../systemAccounts';
-import { holdRemaps } from '../systemAccountRemap';
+import { handMadeOnFormerAccounts, holdRemaps } from '../systemAccountRemap';
 import { loadGuaranteeFacts, openingHolding, registerPerAccount, type GuaranteeFacts } from './guaranteeAsOf';
 import { activeParty, dateOf, type CreateGuaranteeInput } from './guaranteePosting';
 
@@ -45,22 +45,36 @@ async function openingYear(tx: Tx, cutover: Day): Promise<{ day: Day; fiscalYear
   return { day, fiscalYearId: fiscalYear.id };
 }
 
+/** A balance beyond the registered guarantees. */
+interface Unregistered {
+  /** What can be a guarantee. */
+  free: Decimal;
+  /** The part of the balance left out of `free` because a person wrote it after the role left the account. */
+  handMade: Decimal;
+}
+
 /**
  * What the ledger holds on each account beyond the registered guarantees, at the end of `asOf`, or over
  * the whole ledger without a day. A residue of a role move is not free either: the sweep takes it back.
+ * Nor is what a person wrote on a former account after the role left it: a sweep leaves it there while
+ * the register follows the sweep to the new account.
  */
 async function unregisteredBalances(
   tx: Tx, accountIds: readonly string[], facts: readonly GuaranteeFacts[], trail: RoleTrail, asOf?: Day,
-): Promise<(accountId: string) => Decimal> {
+): Promise<(accountId: string) => Unregistered> {
   const ledger = asOf === undefined
     ? await accountMovements(tx, {}, { accountIds })
     : await accountBalancesAsOf(tx, asOf, { accountIds });
   const registered = registerPerAccount(facts, trail, asOf);
+  const written = await handMadeOnFormerAccounts(tx, 'PROJECT_GUARANTEE', asOf);
   return (id) => {
     const row = ledger.get(id);
     const taken = registered.get(id);
-    return new Decimal(row?.debit.toString() ?? 0).minus(row?.credit.toString() ?? 0)
-      .minus(taken?.register ?? 0).minus(taken?.residue ?? 0);
+    // Only an addition is left out: a correction that took money off the account did take it.
+    const handMade = Decimal.max(written.get(id)?.toString() ?? 0, 0);
+    const free = new Decimal(row?.debit.toString() ?? 0).minus(row?.credit.toString() ?? 0)
+      .minus(taken?.register ?? 0).minus(taken?.residue ?? 0).minus(handMade);
+    return { free, handMade };
   };
 }
 
@@ -72,6 +86,10 @@ interface OpeningCandidate {
   onOpening: Decimal;
   /** Unregistered both on the opening day and now. */
   available: Decimal;
+  /** What a person wrote on the account after the role left it, dated on or before the opening day. */
+  handMade: Decimal;
+  /** Unregistered on the account itself, then and now, with that part. */
+  withHandMade: Decimal;
 }
 
 /**
@@ -94,7 +112,12 @@ async function openingCandidates(tx: Tx, openingDay: Day): Promise<OpeningCandid
   return [...heldBy].flatMap(([id, heldById]) => {
     const account = byId.get(id);
     const held = byId.get(heldById);
-    return account && held ? [{ account, heldBy: held, onOpening: onOpening(id), available: Decimal.min(onOpening(id), now(heldById)) }] : [];
+    if (!account || !held) return [];
+    const [then, today] = [onOpening(id), now(id)];
+    return [{
+      account, heldBy: held, onOpening: then.free, available: Decimal.min(then.free, now(heldById).free), handMade: then.handMade,
+      withHandMade: Decimal.min(then.free.plus(then.handMade), today.free.plus(today.handMade)),
+    }];
   });
 }
 
@@ -111,6 +134,11 @@ async function sharedAccountOf(tx: Tx, c: OpeningCandidate): Promise<SharedAccou
   });
   return row && { account: row.accountId === c.account.id ? c.account : c.heldBy, role: row.role as SystemAccountRole };
 }
+
+const handMadeBalanceError = ({ account, handMade }: OpeningCandidate, current: MappedAccount, openingDay: Day): BusinessError => new BusinessError(
+  `Rp ${handMade.toFixed(2)} di akun ${account.accountNumber} ${account.name} dijurnal manual sesudah peran Uang Jaminan Proyek meninggalkan akun itu, jadi tidak ikut pindah saat akun bekas peran disapu. Pindahkan jumlah itu ke ${current.accountNumber} ${current.name} dengan jurnal bertanggal ${openingDay}, lalu daftarkan lagi.`,
+  GUARANTEE_BALANCE_UNAVAILABLE,
+);
 
 /**
  * The account that held the guarantee at the end of the opening day: one account whose unregistered
@@ -131,6 +159,8 @@ async function openingAccount(tx: Tx, amount: Decimal, openingDay: Day): Promise
       GUARANTEE_ACCOUNT_SHARED,
     );
   }
+  const written = candidates.find((c) => c.handMade.gt(0) && c.withHandMade.gte(amount));
+  if (written) throw handMadeBalanceError(written, candidates[0].account, openingDay);
   const best = candidates.reduce((top, c) => (
     c.available.gt(top.available) || (c.available.eq(top.available) && c.onOpening.gt(top.onOpening)) ? c : top));
   throw new BusinessError(

@@ -511,6 +511,44 @@ d('guarantees registered without a journal (registerOnly)', () => {
     });
   }, 300_000);
 
+  it('refuses what a person wrote on the former account after the role left it: a sweep would leave it there', async () => {
+    await inRollback(async (tx, w) => {
+      const a = w.registers.guarantee.id;
+      const b = await guaranteeLeaf(tx, 'JAMINAN-B');
+      const [accA, accB] = [await tx.account.findUniqueOrThrow({ where: { id: a } }), await tx.account.findUniqueOrThrow({ where: { id: b } })];
+      expect(await remap(w, b)).toEqual([]);
+      clockAt(y1('01-10'));
+      await fund(tx, w, y1('01-01'), 200 * JT);
+
+      const refused = await registerOnly(w);
+      expect(refused).toMatchObject({ status: 400, body: { code: GUARANTEE_BALANCE_UNAVAILABLE } });
+      expect(refused.body.error).toContain(`Rp 200000000.00 di akun ${accA.accountNumber} `);
+      expect(refused.body.error).toContain(`ke ${accB.accountNumber} ${accB.name} dengan jurnal bertanggal ${y1('01-01')}`);
+      expect(await registerOnly(w, { amount: 1 })).toMatchObject({ status: 400, body: { code: GUARANTEE_BALANCE_UNAVAILABLE } });
+      expect(await tx.projectGuarantee.count({ where: { partyId: w.customer.id } })).toBe(0);
+      // Unregistered money of B does not cover it either: A's balance never moved to B.
+      const { journal } = await fund(tx, w, y1('01-05'), 200 * JT, b);
+      expect((await registerOnly(w)).status).toBe(400);
+      await tx.accountingLedgerEntry.updateMany({ where: { referenceId: journal.id }, data: { isCancelled: true } });
+      await tx.journalEntry.update({ where: { id: journal.id }, data: { status: 'Cancelled' } });
+
+      // Moved as the message says, it is registered on the current account and stays with it.
+      await postReportJournal(tx, w, { at: y1('01-01'), lines: [{ accountId: b, debit: 200 * JT }, { accountId: a, credit: 200 * JT }] });
+      const created = await registerOnly(w);
+      expect(created.status, JSON.stringify(created.body)).toBe(201);
+      expect(created.body.guaranteeAccountId).toBe(b);
+      expect(await registerOnly(w, { amount: 1 })).toMatchObject({ status: 400, body: { code: GUARANTEE_BALANCE_UNAVAILABLE } });
+      clockAt(y1('03-01'));
+      expect(await creditOf(tx, (await settle(w, created.body.id, y1('03-01'), 50 * JT)).body.settlement.id)).toEqual([b]);
+      const swept = await callRoute(systemAccountsRouter, 'post', '/:role/sweep', {
+        params: { role: 'PROJECT_GUARANTEE' }, body: { reason: 'Sisa akun bekas peran' }, userId: w.userId, role: 'Admin',
+      });
+      expect(swept.status, JSON.stringify(swept.body)).toBe(200);
+      expect(await registerAndGl(tx, y1('03-01'), [a, b])).toEqual(both(0, 150));
+      expect(await diffsOn(tx, y1('03-01'), [a, b])).toEqual([]);
+    });
+  }, 300_000);
+
   it('counts from the start of the next open year when the cut-over year is closed', async () => {
     await inRollback(async (tx, w) => {
       await fund(tx, w, y1('01-01'), 200 * JT);

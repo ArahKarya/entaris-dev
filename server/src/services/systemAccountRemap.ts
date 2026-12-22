@@ -22,7 +22,7 @@
 import { Prisma, type RootType } from '@prisma/client';
 import type { prisma as prismaClient } from '../lib/prisma';
 import { BusinessError } from '../utils/errors';
-import { businessToday, startOfBusinessDay } from '../utils/businessDate';
+import { businessDayRange, businessToday, startOfBusinessDay } from '../utils/businessDate';
 import type { JournalLineInput } from '../utils/journalLineRules';
 import { DOCUMENT_RULE, type PostableRule } from './ledger/accountGuard';
 import { postJournal } from './ledger/postJournal';
@@ -110,12 +110,14 @@ export type RemapPlan =
 /** Journals a person makes (Journal menu, import, template, cash book). */
 const HAND_MADE_SOURCES = [...MENU_CANCELLABLE_SOURCES];
 
-/** With `movedAt`: leaves out ledger rows of hand-made journals posted after the move. */
-function roleRowsFilter(movedAt: Date | undefined): Prisma.Sql {
-  if (!movedAt) return Prisma.empty;
-  return Prisma.sql`AND NOT (ale.created_at > ${movedAt} AND EXISTS (
+/** Ledger rows (`ale`) of hand-made journals posted after the move. */
+const handMadeAfter = (movedAt: Date): Prisma.Sql => Prisma.sql`(ale.created_at > ${movedAt} AND EXISTS (
     SELECT 1 FROM journal_entries je
      WHERE je.id = ale.reference_id AND je.source_type::text IN (${Prisma.join(HAND_MADE_SOURCES)})))`;
+
+/** With `movedAt`: leaves out ledger rows of hand-made journals posted after the move. */
+function roleRowsFilter(movedAt: Date | undefined): Prisma.Sql {
+  return movedAt ? Prisma.sql`AND NOT ${handMadeAfter(movedAt)}` : Prisma.empty;
 }
 
 /**
@@ -338,6 +340,27 @@ async function formerAccounts(db: Db): Promise<FormerAccount[]> {
     byKey.set(key, { role, fromAccountId: m.accountId, toAccountId: m.toAccountId, movedAt: m.movedAt, source: m.source });
   }
   return [...byKey.values()];
+}
+
+/**
+ * What a sweep of `role` leaves behind, per former account (debit - credit): journals a person made
+ * there after the role left it, up to the end of business day `asOf`, or all of them without a day.
+ * An account the role maps again has none: the next move takes everything on it.
+ */
+export async function handMadeOnFormerAccounts(db: Db, role: SystemAccountRole, asOf?: string): Promise<Map<string, Prisma.Decimal>> {
+  const current = await db.systemAccountMapping.findMany({ where: { role }, select: { accountId: true } });
+  const former = (await formerAccounts(db))
+    .filter((f) => f.role === role && !current.some((m) => m.accountId === f.fromAccountId));
+  const until = asOf === undefined ? Prisma.empty : Prisma.sql`AND ale.date < ${businessDayRange(asOf).lt}`;
+  const out = new Map<string, Prisma.Decimal>();
+  for (const f of former) {
+    const [row] = await db.$queryRaw<{ amount: string | null }[]>`
+      SELECT SUM(ale.debit - ale.credit)::text AS amount
+        FROM accounting_ledger_entries ale
+       WHERE ale.account_id = ${f.fromAccountId} AND ale.is_cancelled = false AND ${handMadeAfter(f.movedAt)} ${until}`;
+    out.set(f.fromAccountId, new Prisma.Decimal(row?.amount ?? 0));
+  }
+  return out;
 }
 
 /**
