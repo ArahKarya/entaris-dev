@@ -243,7 +243,7 @@ Akun kas/bank yang valid = akun detail (non-grup) aktif yang dipetakan sebagai K
 - 400 CASH_BOOK_ADVANCE_EXCEEDED: pengembalian melebihi sisa kasbon Buku Kas karyawan baru, atau kasbon yang dipindah sudah dikembalikan karyawan lama
 - 403: tanpa capability doc.cancel
 
-**Tool terkait:** [`kas_draft_get`](#kas_draft_get), [`kas_daftar_karyawan`](#kas_daftar_karyawan)
+**Tool terkait:** [`kas_draft_get`](#kas_draft_get), [`kas_daftar_karyawan`](#kas_daftar_karyawan), [`payreq_advances_ledger`](pengajuan-pembayaran.md#payreq_advances_ledger)
 
 ### kas_buat_draft_dari_baris
 

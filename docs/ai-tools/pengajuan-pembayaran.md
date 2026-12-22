@@ -2,7 +2,7 @@
 
 > Dibangkitkan otomatis dari `server/src/ai/aira-tool-router.json` — jangan edit manual. Panduan alur: `docs/ai-tools/_guides/`.
 
-Endpoint MCP target: `/mcp/pengajuan-pembayaran` · 32 tool (read 9, write 11, critical 12)
+Endpoint MCP target: `/mcp/pengajuan-pembayaran` · 33 tool (read 10, write 11, critical 12)
 
 ## Tujuan
 
@@ -42,6 +42,8 @@ Atasan atau Keuangan bisa RETURN (REVISION). Keuangan bisa cancel-posting (SETTL
 ```
 
 Langkah: `payreq_settlement_save` (draf realisasi) → `payreq_settlement_submit` → atasan `payreq_settlement_approve` → Keuangan `payreq_settlement_preview` lalu `payreq_settlement_post`. Uang muka yang lebih dari 14 hari sejak dibayar dianggap terlambat (`payreq_advances_summary`).
+
+**Saldo uang muka karyawan:** `payreq_advances_ledger` (`asOf`, `search`) menunjukkan siapa memegang uang muka berapa pada akhir suatu hari: uang muka Pengajuan Dana ditambah kasbon Buku Kas, dihitung dari tanggal jurnal, dengan `accounts` yang membandingkannya dengan saldo 1.5.6 di Buku Besar. `payreq_advances_summary` hanya memuat pengajuan yang pertanggungjawabannya masih terbuka sekarang. Contoh: uang muka pengajuan 5 jt dan 3 jt ditambah kasbon Buku Kas 2 jt = `totals.balance` 10 jt. Bila `difference` tidak 0, sebutkan akun, selisih, dan `note`-nya; jangan menyarankan jurnal koreksi sendiri. Pemeriksaan Sistem memuat cek yang sama (`Employee Advances vs GL`).
 
 **Tagihan EAM** (`/payment-requests/eam`, hanya Keuangan): antrean biaya dari modul EAM (jenis `VEHICLE_TAX`, `SERVICE_LOG`, `MATERIAL_REQUEST`). `eambill_list`/`eambill_summary` untuk melihat, `eambill_pay` untuk memposting, `eambill_cancel` untuk membatalkan posting. Servis berasal dari impor (`source='IMPORT'`) tidak masuk antrean karena sudah ada di GL. Satu-satunya jalur posting adalah `services/gaFinance.ts` via `gaBillQueue`; alias lama `/api/ga/finance` dan modul `ga_finance` sudah dihapus.
 
@@ -113,6 +115,7 @@ Aturan penting: seluruh jurnal satu transaksi seimbang dan diposting satu jurnal
 | [`eambill_list`](#eambill_list) | read | - | `GET /api/payment-requests/eam` |
 | [`eambill_pay`](#eambill_pay) | critical | tidak | `POST /api/payment-requests/eam/:kind/:id/pay` |
 | [`eambill_summary`](#eambill_summary) | read | - | `GET /api/payment-requests/eam/summary` |
+| [`payreq_advances_ledger`](#payreq_advances_ledger) | read | - | `GET /api/payment-requests/advances` |
 | [`payreq_advances_summary`](#payreq_advances_summary) | read | - | `GET /api/payment-requests/advances/summary` |
 | [`payreq_approve`](#payreq_approve) | critical | tidak | `POST /api/payment-requests/:id/approve` |
 | [`payreq_attachment_add`](#payreq_attachment_add) | write | ya | `POST /api/payment-requests/:id/attachments/json` |
@@ -380,9 +383,58 @@ Aturan penting: seluruh jurnal satu transaksi seimbang dan diposting satu jurnal
 
 **Tool terkait:** [`eambill_list`](#eambill_list)
 
+### payreq_advances_ledger
+
+**Ringkasan:** Buku pembantu uang muka karyawan per tanggal: siapa memegang uang muka berapa pada akhir hari asOf, dari Pengajuan Dana (uang muka dan perjalanan dinas, dikurangi pertanggungjawaban) ditambah kasbon Buku Kas (uang_muka dikurangi terima_kasbon), dan perbandingannya dengan saldo akun Uang Muka Karyawan (1.5.6) di Buku Besar. Dihitung dari tanggal jurnal yang masih aktif. Pakai untuk pertanyaan sisa kasbon seseorang, umur uang muka, atau posisi per akhir bulan/tahun. Baris employeeId null = baris kasbon lama tanpa karyawan; tetapkan lewat kas_baris_tetapkan_karyawan.
+
+- **Risk / tier:** `read` / Auto
+- **Roles & izin:** Admin, Accountant, StaffProduksi, Viewer (modul `payment_request` / `view`)
+- **Catatan akses:** Keuangan/penampil semua melihat seluruh karyawan; user lain hanya uang muka sendiri.
+- **Handler:** `GET /api/payment-requests/advances` (src/routes/paymentRequests.ts)
+- **Status default:** aktif (dapat dinonaktifkan per tool di Settings → AIRA)
+
+**Parameter**
+
+| Nama | Lokasi | Tipe | Wajib | Keterangan |
+|---|---|---|---|---|
+| `asOf` | query | `date` | tidak | Posisi per akhir hari ini (YYYY-MM-DD). Default hari ini. |
+| `search` | query | `string` | tidak | Cari sebagian nama karyawan. |
+| `page` | query | `number` | tidak | Halaman karyawan (mulai 1). |
+| `limit` | query | `number` | tidak | Karyawan per halaman (default 50, maksimal 200). |
+
+**Contoh pemanggilan**
+
+```json
+{
+  "tool": "payreq_advances_ledger",
+  "args": {
+    "asOf": "2026-01-31",
+    "search": "<search>"
+  }
+}
+```
+
+**Contoh hasil (dipersingkat)**
+
+```json
+{
+  "ok": true,
+  "kind": "read",
+  "data": "<{ data[{employeeId, name, isActive, balance, requestBalance, cashBookBalance, oldestDays, >"
+}
+```
+
+**Isi hasil:** { data[{employeeId, name, isActive, balance, requestBalance, cashBookBalance, oldestDays, documents[{source REQUEST|CASH_BOOK, id, number, journalEntryId, day, description, amount, remaining, ageDays, settlementStatus}]}], total, page, limit, asOf, totals{balance, requestBalance, cashBookBalance}, accounts[{accountId, accountNumber, name, gl, register, difference, note}] }. documents hanya yang masih bersisa pada asOf; jumlah remaining = balance. Pengembalian kasbon menutup kasbon tertua dulu. settlementStatus adalah status SEKARANG (bisa SETTLED walau pada asOf belum), null pada REQUEST = dibayar tanpa pertanggungjawaban. totals mencakup semua karyawan yang cocok, bukan hanya halaman ini. accounts: difference = gl - register, note remapResidue = sapu akun bekas peran (sysacct_sweep), sharedAccount = akun juga dipakai peran lain; accounts null bila pemanggil hanya boleh melihat miliknya.
+
+**Error umum**
+
+- 400: format asOf bukan YYYY-MM-DD
+
+**Tool terkait:** [`payreq_advances_summary`](#payreq_advances_summary), [`kas_daftar_karyawan`](kas-bank.md#kas_daftar_karyawan), [`kas_baris_tetapkan_karyawan`](kas-bank.md#kas_baris_tetapkan_karyawan), [`hc_run`](sistem.md#hc_run)
+
 ### payreq_advances_summary
 
-**Ringkasan:** Ringkasan uang muka/perjalanan dinas yang sudah dibayar tetapi belum dipertanggungjawabkan: jumlah, total nominal, yang lewat batas (14 hari sejak bayar), dan rincian per karyawan.
+**Ringkasan:** Ringkasan uang muka/perjalanan dinas yang sudah dibayar tetapi belum dipertanggungjawabkan, keadaan sekarang: jumlah, total nominal, yang lewat batas (14 hari sejak bayar), dan rincian per karyawan. Hanya Pengajuan Dana, tanpa kasbon Buku Kas dan tanpa pengajuan yang dibayar tanpa pertanggungjawaban; untuk saldo uang muka karyawan seluruhnya, per tanggal, atau yang dicocokkan dengan Buku Besar pakai payreq_advances_ledger.
 
 - **Risk / tier:** `read` / Auto
 - **Roles & izin:** Admin, Accountant, StaffProduksi, Viewer (modul `payment_request` / `view`)
@@ -413,7 +465,7 @@ Aturan penting: seluruh jurnal satu transaksi seimbang dan diposting satu jurnal
 
 **Isi hasil:** { count, amount, overdueCount, overdueAmount, byEmployee[] }.
 
-**Tool terkait:** [`payreq_settlement_save`](#payreq_settlement_save)
+**Tool terkait:** [`payreq_settlement_save`](#payreq_settlement_save), [`payreq_advances_ledger`](#payreq_advances_ledger)
 
 ### payreq_approve
 
