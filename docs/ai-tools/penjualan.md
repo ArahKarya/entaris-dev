@@ -651,6 +651,7 @@ Tool `crm_*` (modul `crm`) membantu sales yang sibuk agar tidak ada prospek atau
 - 403: tanpa capability doc.cancel
 - 400: alasan pembatalan maksimal 500 karakter
 - 400 DEPOSIT_REFUND_MISMATCH: jurnal milik dokumen refund PAY dari uang muka lain
+- 400 DEPOSIT_REFUND_PROFORMA_CANCELLED: uang muka tertaut ke Proforma Invoice yang sudah dibatalkan; refund-nya tetap (bila uangnya kembali diterima, catat uang muka baru)
 
 **Tool terkait:** [`cdep_refund_list`](#cdep_refund_list), [`cdep_cancel`](#cdep_cancel), [`cdep_refund_payment_cancel`](#cdep_refund_payment_cancel)
 
@@ -758,6 +759,7 @@ Tool `crm_*` (modul `crm`) membantu sales yang sibuk agar tidak ada prospek atau
 - 400 DEPOSIT_REFUND_OVER_CANCEL: jumlah refund melebihi refundedAmount tercatat; koreksi lewat jurnal manual
 - 403: tanpa capability doc.cancel
 - 400: alasan pembatalan maksimal 500 karakter
+- 400 DEPOSIT_REFUND_PROFORMA_CANCELLED: uang muka tertaut ke Proforma Invoice yang sudah dibatalkan; refund-nya tetap (bila uangnya kembali diterima, catat uang muka baru)
 
 **Tool terkait:** [`cdep_refund_list`](#cdep_refund_list), [`cdep_refund_cancel`](#cdep_refund_cancel), [`cdep_cancel`](#cdep_cancel)
 
@@ -2662,7 +2664,7 @@ Tool `crm_*` (modul `crm`) membantu sales yang sibuk agar tidak ada prospek atau
 
 ### proforma_cancel
 
-**Ringkasan:** Membatalkan proforma invoice. Ditolak bila sudah dikonversi ke Sales Invoice atau masih ada uang muka aktif tertaut yang belum direfund penuh (batalkan uang muka lewat menu Uang Muka Pelanggan dulu); uang muka yang sudah direfund penuh tidak menghalangi.
+**Ringkasan:** Membatalkan proforma invoice. Ditolak bila sudah dikonversi ke Sales Invoice atau masih ada uang muka aktif tertaut yang belum direfund penuh (batalkan uang muka lewat menu Uang Muka Pelanggan dulu); uang muka yang sudah direfund penuh tidak menghalangi, dan refund-nya tidak bisa dibatalkan lagi sesudah proforma dibatalkan.
 
 - **Risk / tier:** `critical` / Wajib-Approve
 - **Draft-capable:** tidak (efek langsung)

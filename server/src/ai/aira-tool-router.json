@@ -17269,7 +17269,8 @@
         "400: uang muka tidak ditemukan atau bukan tipe uang muka pelanggan (uang muka berstatus Cancelled tetap boleh: data lama yang dibatalkan saat masih ada refund dikoreksi dengan membatalkan refundnya)",
         "403: tanpa capability doc.cancel",
         "400: alasan pembatalan maksimal 500 karakter",
-        "400 DEPOSIT_REFUND_MISMATCH: jurnal milik dokumen refund PAY dari uang muka lain"
+        "400 DEPOSIT_REFUND_MISMATCH: jurnal milik dokumen refund PAY dari uang muka lain",
+        "400 DEPOSIT_REFUND_PROFORMA_CANCELLED: uang muka tertaut ke Proforma Invoice yang sudah dibatalkan; refund-nya tetap (bila uangnya kembali diterima, catat uang muka baru)"
       ],
       "prerequisites": [
         "Jurnal refund belum dibatalkan dan tahun bukunya masih terbuka.",
@@ -17332,7 +17333,8 @@
         "400 PERIOD_LOCKED: tanggal dokumen pada atau sebelum tanggal kunci periode bulanan (period_lock_get); minta pemegang hak period.lock memundurkan kunci",
         "400 DEPOSIT_REFUND_OVER_CANCEL: jumlah refund melebihi refundedAmount tercatat; koreksi lewat jurnal manual",
         "403: tanpa capability doc.cancel",
-        "400: alasan pembatalan maksimal 500 karakter"
+        "400: alasan pembatalan maksimal 500 karakter",
+        "400 DEPOSIT_REFUND_PROFORMA_CANCELLED: uang muka tertaut ke Proforma Invoice yang sudah dibatalkan; refund-nya tetap (bila uangnya kembali diterima, catat uang muka baru)"
       ],
       "prerequisites": [
         "Dokumen refund belum dibatalkan dan tahun buku jurnalnya masih terbuka.",
@@ -34442,7 +34444,7 @@
       "group": "Penjualan",
       "toolset": "penjualan",
       "module": "proforma_invoice",
-      "desc": "Membatalkan proforma invoice. Ditolak bila sudah dikonversi ke Sales Invoice atau masih ada uang muka aktif tertaut yang belum direfund penuh (batalkan uang muka lewat menu Uang Muka Pelanggan dulu); uang muka yang sudah direfund penuh tidak menghalangi.",
+      "desc": "Membatalkan proforma invoice. Ditolak bila sudah dikonversi ke Sales Invoice atau masih ada uang muka aktif tertaut yang belum direfund penuh (batalkan uang muka lewat menu Uang Muka Pelanggan dulu); uang muka yang sudah direfund penuh tidak menghalangi, dan refund-nya tidak bisa dibatalkan lagi sesudah proforma dibatalkan.",
       "risk": "critical",
       "roles": [
         "Admin",
