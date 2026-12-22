@@ -283,6 +283,7 @@ export const SALES_MESSAGES: MessageDictionary = {
   "Invoice ini sudah ter-link ke proforma {0}.": "This invoice is already linked to proforma {0}.",
   "Gagal me-link invoice ke proforma.": "Failed to link the invoice to the proforma.",
   "Customer pada uang muka tidak sama dengan Proforma Invoice.": "The deposit customer does not match the proforma invoice.",
+  "Uang muka {0} tertaut ke Proforma Invoice {1} yang sudah dibatalkan, jadi refund-nya tidak bisa dibatalkan. Bila uangnya kembali diterima, catat sebagai uang muka baru.": "Deposit {0} is linked to proforma invoice {1}, which is cancelled, so its refund cannot be cancelled. If the money comes back, record it as a new deposit.",
   "Jumlah tagihan harus lebih dari 0.": "The billed amount must be greater than 0.",
   "Tanggal berlaku-sampai harus sama dengan atau setelah tanggal proforma.": "The valid-until date must be on or after the proforma date.",
   // delivery edit (E4-R14)
