@@ -16,6 +16,7 @@ import { assertPeriodOpen } from '../utils/periodGuard';
 import { BusinessError } from '../utils/errors';
 import type { PaymentRequestSettlementDraftSchema } from '../utils/schemas';
 import { cancelJournalInTx } from './gaFinance';
+import { employeeRegisterLineRules } from './ledger/accountGuard';
 import {
   assertCashAccount,
   assertExpenseAccount,
@@ -244,7 +245,10 @@ export async function postSettlementInTx(
     settlementReference: input.reference || null,
     settlementLastNote: input.note?.trim() || null,
   });
-  const journal = await postJournalInTx(tx, { date, narration, fiscalYearId: fiscalYear.id, actorId: actor.id, now, lines: built.lines });
+  const journal = await postJournalInTx(tx, {
+    date, narration, fiscalYearId: fiscalYear.id, actorId: actor.id, now, lines: built.lines,
+    lineRules: employeeRegisterLineRules(advanceAccountId),
+  });
   await tx.paymentRequest.update({ where: { id }, data: { settlementJournalId: journal.id } });
   await addHistory(tx, {
     requestId: id,

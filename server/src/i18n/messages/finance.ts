@@ -670,4 +670,16 @@ export const FINANCE_MESSAGES: MessageDictionary = {
   // register accounts (step 10): role names inside the messages of services/systemAccounts.ts
   "Laba/Rugi Pelepasan Aset": "Asset disposal gain/loss",
   "Hutang Reimburse Karyawan": "Employee reimbursement payable",
+  // register accounts (step 10): services/ledger/accountGuard.ts, registerRoles.ts (hints keep their leading space), registerWarnings.ts
+  "Akumulasi Penyusutan": "Accumulated depreciation",
+  "Akun uang muka atau reimburse karyawan": "Employee advance or reimbursement account",
+  " Akun aset tetap hanya lewat modul Aset Tetap.": " Fixed asset accounts are posted only through the Fixed Assets module.",
+  " Penyusutan hanya lewat modul Aset Tetap.": " Depreciation is posted only through the Fixed Assets module.",
+  " Setoran dan settlement jaminan hanya lewat modul Uang Jaminan Proyek.": " Guarantee deposits and settlements are posted only through the Project Guarantees module.",
+  " Uang muka karyawan hanya lewat Pengajuan Dana atau baris kasbon Buku Kas.": " Employee advances are posted only through Payment Requests or the cash book's advance lines.",
+  " Hutang reimburse karyawan hanya lewat Pengajuan Dana.": " The employee reimbursement payable is posted only through Payment Requests.",
+  " Butuh hak Jurnal ke akun kontrol (journal.control), atau gunakan modul Aset Tetap.": " Requires the Journal to control accounts right (journal.control), or use the Fixed Assets module.",
+  " Perbaiki pemetaannya di Akun Sistem.": " Correct its mapping in System Accounts.",
+  " Material untuk membangun aset dikeluarkan ke akun beban, lalu dipindah ke aset dengan jurnal manual.": " Issue material for building an asset to an expense account, then move it to the asset with a manual journal.",
+  "Akun {0} {1} harus sama dengan register Aset Tetap: tautkan jurnal ini ke asetnya, kalau tidak menjadi selisih register.": "Account {0} {1} must equal the Fixed Assets register: link this journal to its asset, otherwise it becomes a register difference.",
 };

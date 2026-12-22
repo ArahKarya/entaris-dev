@@ -13,7 +13,7 @@ import { assertPeriodOpen } from '../utils/periodGuard';
 import { BusinessError } from '../utils/errors';
 import { PaymentRequestInputSchema } from '../utils/schemas';
 import { cancelJournalInTx } from './gaFinance';
-import { PAYMENT_REQUEST_RULE, assertPostableAccounts, loadControlAccountMap, type PostableRule } from './ledger/accountGuard';
+import { PAYMENT_REQUEST_RULE, assertPostableAccounts, employeeRegisterLineRules, loadControlAccountMap, type PostableRule } from './ledger/accountGuard';
 import { postJournal } from './ledger/postJournal';
 import { cashAccountNotMappedError, systemAccounts } from './systemAccounts';
 import { checkLineRate, validateTravel } from './paymentRequestTravel';
@@ -141,7 +141,7 @@ export async function assertDetailAccount(tx: Tx, accountId: string, label: stri
 
 /**
  * Expense line account picked by the requester or finance: an active detail account that is not a
- * control or tax account (PAYMENT_REQUEST_RULE), checked when chosen so the error does not wait
+ * control, tax or register account except a fixed asset (PAYMENT_REQUEST_RULE), checked when chosen so the error does not wait
  * for Bayar / settlement posting, where postJournal applies the same rule again.
  */
 export async function assertExpenseAccount(tx: Tx, accountId: string, label: string) {
@@ -408,7 +408,8 @@ export async function postJournalInTx(
     sourceType?: JournalSourceType;
     /**
      * Default PAYMENT_REQUEST_RULE: payment request and settlement lines carry expense accounts that
-     * people pick, so no control or tax accounts. The cash book passes cashBookJournalRule.
+     * people pick, so no control, tax or register accounts except a fixed asset. The cash book passes
+     * cashBookJournalRule.
      */
     accountRule?: PostableRule;
     /** Rule per account id replacing accountRule there, for an account the server sets (postJournal lineRules). */
@@ -446,11 +447,12 @@ export async function payPaymentRequestInTx(
   await assertCashAccount(tx, input.cashAccountId);
   const lines = await tx.paymentRequestLine.findMany({ where: { paymentRequestId: id }, orderBy: { lineNo: 'asc' } });
   const narration = `Pembayaran ${pr.number}: ${pr.purpose}`.slice(0, 250);
+  const advanceAccountId = isAdvanceKind(pr.type.kind) ? await resolveAdvanceAccountId(tx) : null;
   const built = buildPaymentJournalLines({
     kind: pr.type.kind,
     lines: lines.map((l) => ({ description: l.description, amount: l.amount.toString(), expenseAccountId: l.expenseAccountId })),
     cashAccountId: input.cashAccountId,
-    advanceAccountId: isAdvanceKind(pr.type.kind) ? await resolveAdvanceAccountId(tx) : null,
+    advanceAccountId,
     narration,
   });
   if (!built.ok) throw new BusinessError(built.error);
@@ -479,7 +481,10 @@ export async function payPaymentRequestInTx(
 
   // Vendor payees carry their party onto the journal so Kas & Bank shows the vendor name.
   const partyId = pr.payeeKind === 'VENDOR' ? pr.partyId : null;
-  const journal = await postJournalInTx(tx, { date, narration, fiscalYearId: fiscalYear.id, actorId: actor.id, now, lines: built.lines, partyId });
+  const journal = await postJournalInTx(tx, {
+    date, narration, fiscalYearId: fiscalYear.id, actorId: actor.id, now, lines: built.lines, partyId,
+    lineRules: employeeRegisterLineRules(advanceAccountId),
+  });
   await tx.paymentRequest.update({ where: { id }, data: { journalEntryId: journal.id } });
   await addHistory(tx, {
     requestId: id,
