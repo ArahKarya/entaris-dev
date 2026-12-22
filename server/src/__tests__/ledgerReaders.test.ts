@@ -4,8 +4,13 @@
 // in the report routes and services (REPORT_FILES); counted per file:
 //   - accountingLedgerEntry.groupBy / aggregate / findMany (a report aggregating ledger rows itself);
 //   - SQL text that reads FROM / JOIN accounting_ledger_entries;
-//   - the stored balance: `balance: true` in a select / _sum, or `.balance` read off a variable named
-//     like an account (acc, account, arAcc: a full account row read without select).
+//   - the stored balance: `balance: true` in a select / _sum, or `.balance` read off something named
+//     like an account: a variable (acc, account, arAcc), a property (row.account.balance) or an
+//     element of one (accounts[0].balance);
+//   - a full account row (every column, the stored balance included): account.findMany / findFirst /
+//     findUnique[OrThrow] / findFirstOrThrow without `select`, or `account: true` in an include /
+//     select. Its `.balance` may later be read through any name (rows.reduce((s, r) => s + r.balance)),
+//     which the AST cannot follow without types, so the row read itself is counted.
 // ALLOWLIST is the code when the guard was added. Step-9 PRs move each report onto ledgerQueries and
 // lower its entry in the same PR; it may only SHRINK (the stale check fails when a count drops).
 // Target: empty, balanceSheet.ts included (moved in PR-9.G3).
@@ -18,13 +23,15 @@ const SRC = join(__dirname, '..');
 const REPORT_DIRS = ['routes/reports', 'services/reports'];
 const REPORT_SINGLES = ['routes/reports.ts', 'routes/dashboard.ts', 'routes/reconciliation.ts'];
 const ALE_METHODS = new Set(['groupBy', 'aggregate', 'findMany']);
+const ACCOUNT_READS = new Set(['findMany', 'findFirst', 'findUnique', 'findFirstOrThrow', 'findUniqueOrThrow']);
+const ACC_NAME = /acc/i;
 
 type Counts = Record<string, number>;
 
 const ALLOWLIST: Record<string, Counts> = {
-  'routes/dashboard.ts': { 'accountingLedgerEntry.aggregate': 2, 'accountingLedgerEntry.groupBy': 1, 'sql:accounting_ledger_entries': 2, 'stored balance': 11 },
-  'routes/reconciliation.ts': { 'accountingLedgerEntry.findMany': 1, 'stored balance': 4 },
-  'routes/reports.ts': { 'accountingLedgerEntry.findMany': 4, 'accountingLedgerEntry.groupBy': 3 },
+  'routes/dashboard.ts': { 'account row': 1, 'accountingLedgerEntry.aggregate': 2, 'accountingLedgerEntry.groupBy': 1, 'sql:accounting_ledger_entries': 2, 'stored balance': 11 },
+  'routes/reconciliation.ts': { 'account row': 1, 'accountingLedgerEntry.findMany': 1, 'stored balance': 4 },
+  'routes/reports.ts': { 'account row': 1, 'accountingLedgerEntry.findMany': 4, 'accountingLedgerEntry.groupBy': 3 },
   'routes/reports/operational.ts': { 'stored balance': 1 },
   'services/reports/balanceSheet.ts': { 'accountingLedgerEntry.aggregate': 3, 'accountingLedgerEntry.groupBy': 1 },
 };
@@ -39,6 +46,25 @@ function reportFiles(): string[] {
   ];
 }
 
+/** Whether `n` names an account: `acc`, `x.account`, `accounts[0]`. */
+function namesAccount(n: ts.Expression): boolean {
+  if (ts.isIdentifier(n)) return ACC_NAME.test(n.text);
+  if (ts.isPropertyAccessExpression(n)) return ACC_NAME.test(n.name.text);
+  if (ts.isElementAccessExpression(n)) return namesAccount(n.expression);
+  if (ts.isNonNullExpression(n) || ts.isParenthesizedExpression(n)) return namesAccount(n.expression);
+  return false;
+}
+
+/** A prisma account read whose argument has no `select` (a full row). */
+function isFullAccountRead(n: ts.CallExpression): boolean {
+  if (!ts.isPropertyAccessExpression(n.expression) || !ACCOUNT_READS.has(n.expression.name.text)) return false;
+  const target = n.expression.expression;
+  if (!ts.isPropertyAccessExpression(target) || target.name.text !== 'account') return false;
+  const arg = n.arguments[0];
+  if (!arg || !ts.isObjectLiteralExpression(arg)) return true;
+  return !arg.properties.some((p) => p.name !== undefined && p.name.getText() === 'select');
+}
+
 export function countReaders(fileName: string, text: string): Counts {
   const sf = ts.createSourceFile(fileName, text, ts.ScriptTarget.Latest, true);
   const counts: Counts = {};
@@ -50,6 +76,7 @@ export function countReaders(fileName: string, text: string): Counts {
       if (ALE_METHODS.has(method) && ts.isPropertyAccessExpression(target) && target.name.text === 'accountingLedgerEntry') {
         bump(`accountingLedgerEntry.${method}`);
       }
+      if (isFullAccountRead(n)) bump('account row');
     }
     if (ts.isTemplateExpression(n) || ts.isNoSubstitutionTemplateLiteral(n) || ts.isStringLiteral(n)) {
       if (/\b(FROM|JOIN)\s+"?accounting_ledger_entries\b/i.test(n.getText(sf))) bump('sql:accounting_ledger_entries');
@@ -57,8 +84,13 @@ export function countReaders(fileName: string, text: string): Counts {
     if (ts.isPropertyAssignment(n) && n.name.getText(sf) === 'balance' && n.initializer.kind === ts.SyntaxKind.TrueKeyword) {
       bump('stored balance');
     }
-    if (ts.isPropertyAccessExpression(n) && n.name.text === 'balance' && ts.isIdentifier(n.expression) && /acc/i.test(n.expression.text)) {
+    if (ts.isPropertyAccessExpression(n) && n.name.text === 'balance' && namesAccount(n.expression)) {
       bump('stored balance');
+    }
+    if (ts.isPropertyAssignment(n) && n.name.getText(sf) === 'account' && n.initializer.kind === ts.SyntaxKind.TrueKeyword
+      && ts.isObjectLiteralExpression(n.parent) && ts.isPropertyAssignment(n.parent.parent)
+      && ['include', 'select'].includes(n.parent.parent.name.getText(sf))) {
+      bump('account row');
     }
     ts.forEachChild(n, visit);
   };
@@ -89,13 +121,22 @@ describe('report readers go through ledgerQueries', () => {
       const c = cashAccountRecords.reduce((sum, acc) => sum + Number(acc.balance), 0);
       const n = node.balance;
       const s = await accountBalancesAsOf(db, day);
+      const rec = await prisma.bankReconciliation.findMany({ include: { account: true } });
+      const book = rec[0].account.balance;
+      const first = accounts[0].balance;
+      const rows = await prisma.account.findMany({ where: { rootType: 'ASSET' } });
+      const total = rows.reduce((sum, r) => sum + Number(r.balance), 0);
+      const one = await tx.account.findUnique({ where: { id } });
+      const named = await tx.account.findFirst({ where: { id }, select: { name: true } });
+      const sel = await db.salesInvoice.findMany({ select: { account: true } });
     `);
     expect(counts).toEqual({
       'accountingLedgerEntry.groupBy': 1,
       'accountingLedgerEntry.aggregate': 1,
       'accountingLedgerEntry.findMany': 1,
       'sql:accounting_ledger_entries': 1,
-      'stored balance': 4,
+      'stored balance': 6,
+      'account row': 4,
     });
   });
 
