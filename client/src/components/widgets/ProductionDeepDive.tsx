@@ -49,7 +49,7 @@ interface ApiResponse {
     totalCostOutputSide: number;
     totalByproductValue: number;
     totalLoadedHpp: number;
-    avgLoadedHppPerKg: number;
+    avgLoadedHppPerKg: number | null;
     runsWithHppCount: number;
   };
 }

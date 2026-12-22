@@ -418,10 +418,12 @@
       "runCount": "Runs",
       "totalInput": "Total Input",
       "totalOutput": "Total Output",
+      "totalByProduct": "By-products",
       "avgYield": "Average Yield",
       "caption": "Today's production",
       "empty": "No production today",
       "byProductNote": "* = by-product",
+      "basisNote": "Quantities in kg (kg, ton, quintal); sacks/pcs are not counted. Total output = main output without by-products. Average yield = total kg of main output ÷ total kg of input over {{count}} kg-based runs; a run without a yield is not counted as 0%.",
       "cols": {
         "runNo": "Run No.",
         "input": "Input",

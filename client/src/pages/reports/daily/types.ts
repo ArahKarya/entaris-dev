@@ -13,11 +13,15 @@ export interface TradeInvoice {
 
 export interface RunInput { itemName: string; quantity: number; unit: string }
 export interface RunOutput extends RunInput { isByProduct?: boolean }
+/** outputs: main outputs, then by-products (isByProduct). kg figures through the mass units (kg, ton, kuintal). */
 export interface ProductionRun {
   runNumber: string;
   inputs: RunInput[];
   outputs: RunOutput[];
   yieldPct: number | null;
+  inputKg: number;
+  outputKg: number;
+  byProductKg: number;
 }
 
 /** averageCost and value are as of the report day; null before the item's value-ledger opening value. */
@@ -64,7 +68,8 @@ export interface DailyData {
     invoices: TradeInvoice[];
   };
   production: {
-    summary: { totalRuns: number; totalInputKg: number; totalOutputKg: number; avgYield: number };
+    /** avgYield: Σ kg main output / Σ kg input of the kg-based runs; null without one. totalOutputKg excludes by-products. */
+    summary: { totalRuns: number; totalInputKg: number; totalOutputKg: number; totalByProductKg: number; avgYield: number | null; runsWithYield: number };
     runs: ProductionRun[];
   };
   stock?: {

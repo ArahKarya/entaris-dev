@@ -444,6 +444,7 @@
       "runCount": "Runs",
       "totalInput": "Total Input (kg)",
       "totalOutput": "Total Output (kg)",
+      "totalByProduct": "By-products (kg)",
       "avgYield": "Average Yield",
       "runNo": "Run No.",
       "input": "Input",
@@ -451,7 +452,8 @@
       "output": "Output",
       "outputQty": "Output Qty",
       "yield": "Yield",
-      "empty": "No production today"
+      "empty": "No production today",
+      "basisNote": "* = by-product. Kg from kg/ton/quintal units; output = main output. Average yield = total kg of main output ÷ total kg of input over {{count}} kg-based runs."
     },
     "stock": {
       "title": "STOCK POSITION",

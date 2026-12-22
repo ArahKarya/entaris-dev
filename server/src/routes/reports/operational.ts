@@ -9,6 +9,7 @@ import { postedSalesCost, type CostRange } from '../../services/reports/postedSa
 import { hppResponse, profitabilityResponse } from '../../services/reports/postedSalesCostResponse';
 import { productionRunCostsInRange } from '../../services/reports/productionCostSummary';
 import { productionCostSummaryResponse } from '../../services/reports/productionCostSummaryResponse';
+import { dailyProduction } from '../../services/reports/dailyProduction';
 import { buildDailyVendorDeposits } from '../../services/vendorDepositList';
 import { isInflowPaymentType } from '../../services/paymentList';
 import { translateMessage } from '../../i18n/translateMessage';
@@ -202,7 +203,7 @@ router.get('/daily', async (req, res) => {
     const [
       salesInvoices,
       purchaseInvoices,
-      productionRuns,
+      production,
       paymentsData,
       manualJournals,
       arInvoices,
@@ -225,13 +226,7 @@ router.get('/daily', async (req, res) => {
         },
         orderBy: { date: 'asc' },
       }),
-      prisma.productionRun.findMany({
-        where: { date: dayRange, isCancelled: false },
-        include: {
-          items: { include: { item: { select: { name: true, unit: true } } } },
-        },
-        orderBy: { date: 'asc' },
-      }),
+      dailyProduction(prisma, dayRange),
       prisma.payment.findMany({
         where: { date: dayRange, status: 'Submitted' },
         include: {
@@ -310,30 +305,6 @@ router.get('/daily', async (req, res) => {
         totalSpend: purchaseInvoices.reduce((s, pi) => s + Number(pi.grandTotal), 0),
         totalNewPayables: purchaseInvoices.reduce((s, pi) => s + Number(pi.outstanding), 0),
         totalQty: purchaseInvoices.reduce((s, pi) => s + pi.items.reduce((ss, it) => ss + Number(it.quantity), 0), 0),
-      },
-    };
-
-    const production = {
-      runs: productionRuns.map((pr) => {
-        const inputs = pr.items.filter((i) => i.lineType === 'Input');
-        const outputs = pr.items.filter((i) => i.lineType === 'Output');
-        return {
-          runNumber: pr.runNumber,
-          date: pr.date,
-          inputs: inputs.map((i) => ({ itemName: i.item.name, quantity: Number(i.quantity), unit: i.item.unit })),
-          outputs: outputs.map((i) => ({ itemName: i.item.name, quantity: Number(i.quantity), unit: i.item.unit, isByProduct: i.isByProduct })),
-          yieldPct: pr.yieldPct ? Number(pr.yieldPct) : null,
-        };
-      }),
-      summary: {
-        totalRuns: productionRuns.length,
-        totalInputKg: productionRuns.reduce((s, pr) =>
-          s + pr.items.filter((i) => i.lineType === 'Input').reduce((ss, i) => ss + Number(i.quantity), 0), 0),
-        totalOutputKg: productionRuns.reduce((s, pr) =>
-          s + pr.items.filter((i) => i.lineType === 'Output').reduce((ss, i) => ss + Number(i.quantity), 0), 0),
-        avgYield: productionRuns.length > 0
-          ? +(productionRuns.reduce((s, pr) => s + Number(pr.yieldPct || 0), 0) / productionRuns.length).toFixed(1)
-          : 0,
       },
     };
 

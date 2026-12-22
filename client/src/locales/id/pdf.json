@@ -444,6 +444,7 @@
       "runCount": "Jumlah Run",
       "totalInput": "Total Input (kg)",
       "totalOutput": "Total Output (kg)",
+      "totalByProduct": "Produk Samping (kg)",
       "avgYield": "Yield Rata-rata",
       "runNo": "No. Run",
       "input": "Input",
@@ -451,7 +452,8 @@
       "output": "Output",
       "outputQty": "Qty Output",
       "yield": "Yield",
-      "empty": "Tidak ada produksi hari ini"
+      "empty": "Tidak ada produksi hari ini",
+      "basisNote": "* = produk samping. Kg dari satuan kg/ton/kuintal; output = hasil utama. Yield rata-rata = total kg hasil utama ÷ total kg bahan dari {{count}} produksi berbasis kg."
     },
     "stock": {
       "title": "KONDISI STOK",

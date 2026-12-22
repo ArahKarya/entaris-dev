@@ -5,6 +5,7 @@ import {
   countDelta,
   formatYield,
   isIsoDate,
+  loadedHppHint,
   mainOutputQty,
   periodDays,
   pointDelta,
@@ -100,9 +101,20 @@ describe('production helpers', () => {
   it('derives main output and conversion cost', () => {
     expect(mainOutputQty({ outputQty: 700, byproductQty: 150 })).toBe(550);
     expect(mainOutputQty({ outputQty: 10, byproductQty: 20 })).toBe(0);
-    expect(conversionCost({ totalCostInputSide: 1000.004, totalCostOutputSide: 250, avgLoadedHppPerKg: 0, runsWithHppCount: 2 })).toBe(1250);
-    expect(conversionCost({ totalCostInputSide: 0, totalCostOutputSide: 0, avgLoadedHppPerKg: 0, runsWithHppCount: 0 })).toBeNull();
+    expect(conversionCost({ totalCostInputSide: 1000.004, totalCostOutputSide: 250, avgLoadedHppPerKg: null, runsWithHppCount: 2, runsOnKgBasis: 0 })).toBe(1250);
+    expect(conversionCost({ totalCostInputSide: 0, totalCostOutputSide: 0, avgLoadedHppPerKg: null, runsWithHppCount: 0, runsOnKgBasis: 0 })).toBeNull();
     expect(conversionCost(undefined)).toBeNull();
+  });
+
+  it('shows the loaded HPP per kg only with a run on the kg basis, and how many runs it covers', () => {
+    const h = { totalCostInputSide: 0, totalCostOutputSide: 0 };
+    expect(loadedHppHint({ ...h, avgLoadedHppPerKg: null, runsWithHppCount: 0, runsOnKgBasis: 0 })).toEqual({ key: 'noHpp' });
+    // Three pcs runs with 15 jt of loaded cost: no Rp 0/kg.
+    expect(loadedHppHint({ ...h, avgLoadedHppPerKg: null, runsWithHppCount: 3, runsOnKgBasis: 0 })).toEqual({ key: 'noKgBasis' });
+    expect(loadedHppHint({ ...h, avgLoadedHppPerKg: 0, runsWithHppCount: 3, runsOnKgBasis: 0 })).toEqual({ key: 'noKgBasis' });
+    expect(loadedHppHint({ ...h, avgLoadedHppPerKg: 10_000, runsWithHppCount: 3, runsOnKgBasis: 1 }))
+      .toEqual({ key: 'avgHppPartial', value: 10_000, count: 1, total: 3 });
+    expect(loadedHppHint({ ...h, avgLoadedHppPerKg: 10_000, runsWithHppCount: 2, runsOnKgBasis: 2 })).toEqual({ key: 'avgHpp', value: 10_000 });
   });
 
   it('labels yield trend points', () => {
