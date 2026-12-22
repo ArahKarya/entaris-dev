@@ -182,17 +182,12 @@ export async function assertYearEndNotLocked(tx: Tx, fy: Pick<FiscalYear, 'name'
 }
 
 /**
- * The first business day (YYYY-MM-DD) after the period lock date that lies in an open fiscal year,
- * or null when no lock is set. For postings that fall into a locked month and move to the first
- * open day instead (recurring catch-up, month-end settlement): the day after the lock, or the start
- * of the next open fiscal year when that day's year is closed. Throws FISCAL_YEAR_MISSING when no
- * open year covers or follows it. Share-locks the lock row like the guard does; the posting itself
- * still goes through assertPeriodOpen.
+ * The first business day (YYYY-MM-DD) on or after `day` that lies in an open fiscal year: `day`
+ * itself, or the start of the next open fiscal year when its year is closed or missing. Looks at
+ * fiscal years only, never at the lock date. Throws FISCAL_YEAR_MISSING when no open year covers or
+ * follows `day`. No row lock.
  */
-export async function firstOpenBusinessDay(tx: Tx): Promise<string | null> {
-  const lockDate = await readLockDate(tx);
-  if (lockDate === null) return null;
-  const day = addDays(lockDate, 1);
+export async function nextOpenYearDay(tx: Tx, day: string): Promise<string> {
   const local = businessDayRange(day);
   const utcStart = new Date(`${day}T00:00:00.000Z`);
   // Same bounds as findFiscalYearForDate: the earliest open year ending on or after `day`.
@@ -208,6 +203,18 @@ export async function firstOpenBusinessDay(tx: Tx): Promise<string | null> {
   }
   const start = businessDay(fy.startDate);
   return start > day ? start : day;
+}
+
+/**
+ * The first business day (YYYY-MM-DD) after the period lock date that lies in an open fiscal year,
+ * or null when no lock is set: the day after the lock, or the start of the next open fiscal year
+ * when that day's year is closed. Throws FISCAL_YEAR_MISSING when no open year covers or follows it.
+ * Share-locks the lock row like the guard does. Postings that move out of a closed period take their
+ * date from services/ledger/postingDay.ts, which also covers a closed year without a lock.
+ */
+export async function firstOpenBusinessDay(tx: Tx): Promise<string | null> {
+  const lockDate = await readLockDate(tx);
+  return lockDate === null ? null : nextOpenYearDay(tx, addDays(lockDate, 1));
 }
 
 /**

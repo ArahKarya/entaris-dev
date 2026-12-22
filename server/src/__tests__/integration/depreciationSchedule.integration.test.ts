@@ -8,7 +8,7 @@
  *   un-posting follows that number.
  * Fixture year 2435, everything in a rollback transaction.
  */
-import { describe, it, expect, beforeAll, afterAll, vi } from 'vitest';
+import { describe, it, expect, beforeAll, afterAll, beforeEach, afterEach, vi } from 'vitest';
 import { readFileSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { PrismaClient } from '@prisma/client';
@@ -32,6 +32,13 @@ const hasDb = !!process.env.DATABASE_URL;
 const d = hasDb ? describe : describe.skip;
 const Y = 2435;
 const JT = 1_000_000;
+
+// Depreciation is not posted before its month: only the Date clock moves, past the fixture year.
+beforeEach(() => {
+  vi.useFakeTimers({ toFake: ['Date'] });
+  vi.setSystemTime(new Date(`${Y + 1}-01-05T03:00:00Z`));
+});
+afterEach(() => { vi.useRealTimers(); });
 
 let prisma: PrismaClient;
 let pool: Pool;
@@ -132,16 +139,19 @@ d('depreciation schedule of a new asset (E8-R2)', () => {
         Array.from({ length: 12 }, (_, i) => ({ seq: i + 1, day: monthStart(i + 1), amount: '1200000.00' })),
       );
 
-      const run = await call(w, '/depreciate-bulk', { month: `${Y}-03` });
-      expect(run.status, JSON.stringify(run.body)).toBe(200);
-      expect(run.body).toMatchObject({ posted: 1, totalAmount: 1.2 * JT });
-      const asset = await tx.fixedAsset.findUniqueOrThrow({ where: { id } });
-      expect(asset.accumulatedDepreciation.toFixed(2)).toBe('1200000.00');
-      expect(asset.bookValue.toFixed(2)).toBe('13200000.00');
-      const gl = await tx.accountingLedgerEntry.aggregate({
-        where: { accountId: w.accumAccountId, isCancelled: false }, _sum: { debit: true, credit: true },
-      });
-      expect(Number(gl._sum.credit) - Number(gl._sum.debit)).toBe(1.2 * JT);
+      for (const [i, month] of ['02', '03'].entries()) {
+        const run = await call(w, '/depreciate-bulk', { month: `${Y}-${month}` });
+        expect(run.status, JSON.stringify(run.body)).toBe(200);
+        expect(run.body).toMatchObject({ posted: 1, totalAmount: 1.2 * JT });
+        const total = (i + 1) * 1.2 * JT;
+        const asset = await tx.fixedAsset.findUniqueOrThrow({ where: { id } });
+        expect(asset.accumulatedDepreciation.toFixed(2)).toBe(total.toFixed(2));
+        expect(asset.bookValue.toFixed(2)).toBe((14.4 * JT - total).toFixed(2));
+        const gl = await tx.accountingLedgerEntry.aggregate({
+          where: { accountId: w.accumAccountId, isCancelled: false }, _sum: { debit: true, credit: true },
+        });
+        expect(Number(gl._sum.credit) - Number(gl._sum.debit)).toBe(total);
+      }
       await assertReportsAgree(tx, { day: w.fy.endDay, fyStart: w.fy.startDay });
     });
   });

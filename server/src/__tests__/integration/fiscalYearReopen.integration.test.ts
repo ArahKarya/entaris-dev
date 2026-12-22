@@ -23,7 +23,7 @@
  * fiscalYearCloseChecklist.integration.test.ts, and here the seeded 2026 year (open) would always
  * block a far-future close through prev-year-open.
  */
-import { describe, it, expect, beforeAll, afterAll, afterEach, vi } from 'vitest';
+import { describe, it, expect, beforeAll, afterAll, beforeEach, afterEach, vi } from 'vitest';
 import { PrismaClient, type FiscalYear } from '@prisma/client';
 import { PrismaPg } from '@prisma/adapter-pg';
 import { Pool } from 'pg';
@@ -399,6 +399,13 @@ d('POST /fiscal-years/:id/close and /:id/reopen', () => {
 d('depreciation around a reopened year', () => {
   const MONTHLY = JT;
 
+  // Depreciation is not posted before its month: only the Date clock moves, past the fixture years.
+  beforeEach(() => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(new Date(`${Y + 2}-01-05T03:00:00Z`));
+  });
+  afterEach(() => { vi.useRealTimers(); });
+
   /** A 12 jt asset in `fy` (12 months from Jan) with its schedule; nothing posted. */
   async function asset(tx: Tx, fy: FiscalYear, year: number) {
     const a = await tx.fixedAsset.create({
@@ -462,9 +469,12 @@ d('depreciation around a reopened year', () => {
       expect((await close(b.fy.id)).status).toBe(200);
       expect((await reopen(b.fy.id, { reason: 'penyusutan Desember tertinggal' })).status).toBe(200);
 
-      const r = await callRoute(fixedAssetsRouter, 'post', '/depreciate-bulk', { body: { month: `${Y}-12` }, ...asActor() });
-      expect(r.status, JSON.stringify(r.body)).toBe(200);
-      expect(r.body).toMatchObject({ posted: 1, skipped: 0 });
+      // In schedule order: December waits for the months before it.
+      for (let m = 1; m <= 12; m++) {
+        const r = await callRoute(fixedAssetsRouter, 'post', '/depreciate-bulk', { body: { month: `${Y}-${String(m).padStart(2, '0')}` }, ...asActor() });
+        expect(r.status, JSON.stringify(r.body)).toBe(200);
+        expect(r.body).toMatchObject({ posted: 1, skipped: 0 });
+      }
       const dec = await tx.depreciationEntry.findUniqueOrThrow({ where: { id: fa.entryIds[11]! } });
       expect(dec.isPosted).toBe(true);
     });

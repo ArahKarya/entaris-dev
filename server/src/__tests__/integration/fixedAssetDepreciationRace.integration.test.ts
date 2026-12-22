@@ -2,19 +2,19 @@
  * Integration test: depreciation posting racing an un-post of the same asset (E1-R5, PR-5b review).
  *
  * Fixture: a 12 jt asset over 12 months with its own accounts; January posted. Each race un-posts
- * January while February is posted, and the end state must match the ledger: accumulated
- * depreciation 1 jt (February only), book value 11 jt, accumulated-depreciation account -1 jt.
- * - POST /:id/depreciate starts while the un-post is applied but not committed: it read the asset
- *   before, so it must wait for the asset lock and move the figures relative to the committed row
- *   (not overwrite them with 2 jt).
- * - POST /depreciate-bulk starts while an un-post holds only the asset lock: it must wait on that lock
- *   before touching the account rows, so the un-post can finish (no deadlock, both succeed).
+ * January while a post runs, and the end state (register, schedule and accounts) must match the ledger.
+ * - POST /:id/depreciate of January starts while its un-post is applied but not committed: it must wait
+ *   for the asset lock, see the row unposted and post it again relative to the committed figures (1 jt,
+ *   not 2 jt).
+ * - POST /depreciate-bulk of February starts while an un-post holds only the asset lock: it must wait on
+ *   that lock before touching the account rows, so the un-post can finish (no deadlock, both succeed),
+ *   and judge the month order after it: January is unposted again, so February is held back.
  * - Two posts of one row at once: one 200, one 400 STALE_STATUS, one journal.
  *
  * The races need committed rows on several connections, so the fixtures are created for real in a
  * far-future year and deleted after (pattern of cancelClaim.integration.test.ts).
  */
-import { describe, it, expect, beforeAll, afterAll, vi } from 'vitest';
+import { describe, it, expect, beforeAll, afterAll, beforeEach, afterEach, vi } from 'vitest';
 import { PrismaClient } from '@prisma/client';
 import { PrismaPg } from '@prisma/adapter-pg';
 import { Pool } from 'pg';
@@ -51,6 +51,7 @@ vi.mock('../../lib/prisma', () => ({
 }));
 
 import fixedAssetsRouter from '../../routes/fixedAssets';
+import { DEPRECIATION_NOT_NEXT } from '../../services/assets/fixedAssetPosting';
 import { cancelDepreciationEntryInTx } from '../../services/fixedAssetDepreciationCancel';
 import { cancelTrail, STALE_STATUS } from '../../utils/cancelClaim';
 
@@ -79,6 +80,13 @@ afterAll(async () => {
 
 const Y = 2087;
 const MONTHLY = 1_000_000;
+
+// Depreciation is not posted before its month: only the Date clock moves, past the fixture year.
+beforeEach(() => {
+  vi.useFakeTimers({ toFake: ['Date'] });
+  vi.setSystemTime(new Date(`${Y + 1}-01-05T03:00:00Z`));
+});
+afterEach(() => { vi.useRealTimers(); });
 const tag = () => `${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
 
 /** Starts `p` and reports whether it settled within `ms`; the racing request must be waiting. */
@@ -154,17 +162,18 @@ async function seedAsset() {
 
 type Seeded = Awaited<ReturnType<typeof seedAsset>>;
 
-/** January un-posted, February posted: the asset figures must agree with the ledger. */
-async function expectFebruaryOnly(f: Seeded) {
+/** January and February posted or not: the asset figures and the accounts must agree with that. */
+async function expectPosted(f: Seeded, posted: [january: boolean, february: boolean]) {
+  const total = posted.filter(Boolean).length * MONTHLY;
   const asset = await prisma.fixedAsset.findUniqueOrThrow({ where: { id: f.assetId } });
-  expect({ acc: Number(asset.accumulatedDepreciation), book: Number(asset.bookValue) }).toEqual({ acc: MONTHLY, book: 11 * MONTHLY });
+  expect({ acc: Number(asset.accumulatedDepreciation), book: Number(asset.bookValue) }).toEqual({ acc: total, book: 12 * MONTHLY - total });
   const rows = await prisma.depreciationEntry.findMany({ where: { id: { in: f.entryIds.slice(0, 2) } }, orderBy: { periodDate: 'asc' } });
-  expect(rows.map((r) => r.isPosted)).toEqual([false, true]);
+  expect(rows.map((r) => r.isPosted)).toEqual(posted);
   const balances = await prisma.account.findMany({ where: { id: { in: [f.expenseId, f.accumId] } } });
   expect(Object.fromEntries(balances.map((b) => [b.id, Number(b.balance)]))).toEqual({
-    [f.expenseId]: MONTHLY,
+    [f.expenseId]: total,
     // Contra-asset on an ASSET root: a credit lowers it.
-    [f.accumId]: -MONTHLY,
+    [f.accumId]: 0 - total,
   });
 }
 
@@ -182,13 +191,13 @@ d('depreciation posting racing an un-post of the same asset', () => {
       }, { timeout: 20000 });
       await applied.opened;
 
-      const feb = post(f.assetId, f.entryIds[1]);
-      expect(await stillPending(feb)).toBe(true);
+      const again = post(f.assetId, f.entryIds[0]);
+      expect(await stillPending(again)).toBe(true);
       release();
       await cancel;
-      const r = await feb;
+      const r = await again;
       expect(r.status, JSON.stringify(r.body)).toBe(200);
-      await expectFebruaryOnly(f);
+      await expectPosted(f, [true, false]);
     } finally {
       await f.cleanup();
     }
@@ -214,8 +223,8 @@ d('depreciation posting racing an un-post of the same asset', () => {
       await cancel;
       const r = await bulk;
       expect(r.status, JSON.stringify(r.body)).toBe(200);
-      expect(r.body).toMatchObject({ posted: 1, totalAmount: MONTHLY, skipped: 0 });
-      await expectFebruaryOnly(f);
+      expect(r.body).toMatchObject({ posted: 0, totalAmount: 0, skipped: 1, skippedItems: [{ entryId: f.entryIds[1], code: DEPRECIATION_NOT_NEXT }] });
+      await expectPosted(f, [false, false]);
     } finally {
       await f.cleanup();
     }

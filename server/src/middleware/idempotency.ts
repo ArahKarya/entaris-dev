@@ -25,7 +25,7 @@ export const IDEMPOTENCY_IN_FLIGHT = 'IDEMPOTENCY_IN_FLIGHT';
 export const IDEMPOTENCY_KEY_REUSED = 'IDEMPOTENCY_KEY_REUSED';
 export const IDEMPOTENCY_NEEDS_CHECK = 'IDEMPOTENCY_NEEDS_CHECK';
 
-/** Stored response bodies above this size keep only the document id (replayed in that compact form). */
+/** Stored response bodies above this size lose their largest fields (replayed in that compact form, see storedBody). */
 export const MAX_STORED_BODY_BYTES = 64 * 1024;
 /** Claims older than this are purged by the scheduler. */
 export const RETENTION_DAYS = 7;
@@ -59,7 +59,7 @@ const POSTING_ROUTES: readonly RegExp[] = [
   /^\/fixed-assets$/,
   /^\/fixed-assets\/import$/,
   /^\/fixed-assets\/depreciate-bulk$/,
-  /^\/fixed-assets\/[^/]+\/(depreciate|dispose)$/,
+  /^\/fixed-assets\/[^/]+\/(depreciate|depreciation\/arrears|dispose)$/,
   /^\/cash-book-drafts\/[^/]+\/post$/,
   /^\/payment-requests\/[^/]+\/pay$/,
   /^\/payment-requests\/[^/]+\/settlement\/post$/,
@@ -102,13 +102,32 @@ export function requestHash(body: unknown, query?: Record<string, unknown>): str
   return createHash('sha256').update(payload).digest('hex');
 }
 
-/** The body kept for replay: redacted, and above the cap only the document id. */
+const jsonBytes = (value: unknown): number => Buffer.byteLength(JSON.stringify(value) ?? 'null', 'utf8');
+
+/**
+ * The body kept for replay: redacted, and above the cap without its largest fields, marked
+ * `truncated`. The document id and the small fields (counts, totals, message, numbers) stay, so a
+ * replay of a large run still says what was posted.
+ */
 export function storedBody(body: unknown): Prisma.InputJsonValue {
   const redacted = (redactSecrets(body) ?? null) as Prisma.InputJsonValue;
-  const size = Buffer.byteLength(JSON.stringify(redacted) ?? 'null', 'utf8');
-  if (size <= MAX_STORED_BODY_BYTES) return redacted;
-  const id = body && typeof body === 'object' ? (body as { id?: unknown }).id : undefined;
-  return { id: typeof id === 'string' || typeof id === 'number' ? String(id) : null, truncated: true };
+  if (jsonBytes(redacted) <= MAX_STORED_BODY_BYTES) return redacted;
+  const isRecord = redacted !== null && typeof redacted === 'object' && !Array.isArray(redacted);
+  const id = isRecord ? (redacted as { id?: unknown }).id : undefined;
+  const marks = { id: typeof id === 'string' || typeof id === 'number' ? String(id) : null, truncated: true };
+  if (!isRecord) return marks;
+
+  // Smallest first until the cap is reached; + 1 byte for the comma between two fields.
+  const fields = Object.entries(redacted as Record<string, Prisma.InputJsonValue>)
+    .filter(([key, value]) => !(key in marks) && value !== undefined)
+    .map(([key, value]) => ({ key, value, bytes: jsonBytes({ [key]: value }) + 1 }))
+    .sort((a, b) => a.bytes - b.bytes);
+  let used = jsonBytes(marks);
+  const kept = fields.filter(({ bytes }) => {
+    used += bytes;
+    return used <= MAX_STORED_BODY_BYTES;
+  });
+  return { ...Object.fromEntries(kept.map(({ key, value }) => [key, value])), ...marks };
 }
 
 type Claim =

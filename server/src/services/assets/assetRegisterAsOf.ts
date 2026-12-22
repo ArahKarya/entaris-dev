@@ -20,7 +20,7 @@ import { addDays, businessDayOf, startOfBusinessDay } from '../../utils/business
 import { BusinessError } from '../../utils/errors';
 import { FISCAL_YEAR_MISSING, businessDay, fiscalYearOn, fiscalYearRange } from '../../utils/periodGuard';
 import { accountMovements, rangeBounds, type Day } from '../ledger/ledgerQueries';
-import { earliestOpenYearStart, resolveCutoverDate, storedCutoverDate } from '../ledger/openingBalance';
+import { earliestOpenYearStart, resolveCutoverDate, storedCutoverDay } from '../ledger/openingBalance';
 
 type Tx = Prisma.TransactionClient;
 type Db = Tx | PrismaClient;
@@ -128,7 +128,7 @@ async function loadPostedDepreciation(db: Db, lt: Date | null, accumAccountId?: 
  * earliest OPEN year: that moves when a year is closed, and the figures of past days would move with it.
  */
 async function legacyStartDay(db: Db): Promise<Day | null> {
-  const stored = await storedCutoverDate(db);
+  const stored = await storedCutoverDay(db);
   if (stored !== null) return stored;
   const first = await db.fiscalYear.findFirst({ orderBy: { startDate: 'asc' } });
   return first ? fiscalYearRange(first).startDay : null;

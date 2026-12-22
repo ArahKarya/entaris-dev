@@ -11,7 +11,7 @@ const SRC = join(__dirname, '../../..');
 const EXPECTED: Record<string, Record<string, number>> = {
   'services/recurringExecute.ts': { RECURRING: 1 },
   'routes/fiscalYears.ts': { FY_CLOSE: 1 },
-  'routes/fixedAssets.ts': { DEPRECIATION: 2 },
+  'services/assets/fixedAssetPosting.ts': { DEPRECIATION: 1 },
   'routes/customerDeposits.ts': { DEPOSIT_OFFSET: 0, DEPOSIT_REFUND: 0 },
   'routes/vendorDeposits.ts': { DEPOSIT_OFFSET: 0, DEPOSIT_REFUND: 0 },
   'services/depositSettlement.ts': { DEPOSIT_OFFSET: 1, DEPOSIT_REFUND: 1 },

@@ -8,7 +8,7 @@
  * API stores them (`new Date('YYYY-MM-DD')`, UTC midnight). Everything runs in a rollback
  * transaction in a far future year.
  */
-import { describe, it, expect, beforeAll, afterAll, vi } from 'vitest';
+import { describe, it, expect, beforeAll, afterAll, beforeEach, afterEach, vi } from 'vitest';
 import { PrismaClient } from '@prisma/client';
 import { PrismaPg } from '@prisma/adapter-pg';
 import { Pool } from 'pg';
@@ -63,6 +63,13 @@ async function inRollback(fn: (tx: Tx) => Promise<void>) {
 
 const OLD = 2096;
 const NEW = 2097;
+
+// Depreciation is not posted before its month: only the Date clock moves, past the fixture year.
+beforeEach(() => {
+  vi.useFakeTimers({ toFake: ['Date'] });
+  vi.setSystemTime(new Date(`${NEW + 1}-01-05T03:00:00Z`));
+});
+afterEach(() => { vi.useRealTimers(); });
 
 async function twoYears(tx: Tx) {
   const tag = Math.random().toString(36).slice(2, 8);
@@ -129,7 +136,7 @@ d('fiscal year lookup by business day', () => {
     });
   });
 
-  it('refuses bulk depreciation for a month split by a fiscal-year boundary', async () => {
+  it('books bulk depreciation of a month split by a fiscal-year boundary to the year holding the 1st', async () => {
     await inRollback(async (tx) => {
       const tag = Math.random().toString(36).slice(2, 8);
       const mk = (name: string, start: string, end: string) =>
@@ -139,9 +146,9 @@ d('fiscal year lookup by business day', () => {
       const asset = await makeAsset(tx, fyA.id, [`${NEW}-03-01`]);
 
       const r = await callRoute(fixedAssetsRouter, 'post', '/depreciate-bulk', { body: { month: `${NEW}-03` }, userId });
-      expect(r.status, JSON.stringify(r.body)).toBe(400);
-      const posted = await tx.depreciationEntry.count({ where: { fixedAssetId: asset.id, isPosted: true } });
-      expect(posted).toBe(0);
+      expect(r.status, JSON.stringify(r.body)).toBe(200);
+      const posted = await tx.depreciationEntry.findMany({ where: { fixedAssetId: asset.id, isPosted: true }, include: { journalEntry: true } });
+      expect(posted.map((e) => [e.journalEntry!.date.toISOString().slice(0, 10), e.journalEntry!.fiscalYearId])).toEqual([[`${NEW}-03-01`, fyA.id]]);
     });
   });
 });

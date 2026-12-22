@@ -2,7 +2,7 @@ import { describe, it, expect, afterEach, vi } from 'vitest';
 import { makeAutoTx } from '../../__tests__/helpers/autoTx';
 import { BusinessError } from '../errors';
 import {
-  assertPeriodOpen, assertPeriodsOpen, firstOpenBusinessDay, resolveJournalFiscalYear,
+  assertPeriodOpen, assertPeriodsOpen, firstOpenBusinessDay, nextOpenYearDay, resolveJournalFiscalYear,
   FISCAL_YEAR_MISSING, PERIOD_BUSY, PERIOD_CLOSED, PERIOD_LOCKED, YEAR_LOCK_WAIT_MS,
 } from '../periodGuard';
 import { getOpenFiscalYear } from '../fiscalYear';
@@ -306,5 +306,15 @@ describe('period lock date', () => {
     // Lock 31 Mar 2026 while 2026 is closed: the earliest open year is 2027.
     expect(await firstOpenBusinessDay(yearTx('2026-03-31', fy2027).tx)).toBe('2027-01-01');
     expect((await caught(firstOpenBusinessDay(yearTx('2026-03-31', null).tx))).code).toBe(FISCAL_YEAR_MISSING);
+  });
+
+  it('nextOpenYearDay looks at fiscal years only: the day itself, or the start of the next open year', async () => {
+    const locked = yearTx('2026-12-31', fy2026);
+    expect(await nextOpenYearDay(locked.tx, '2026-03-15')).toBe('2026-03-15');
+    expect(locked.fn('$queryRaw')).not.toHaveBeenCalled();
+    expect(await nextOpenYearDay(yearTx(null, fy2027).tx, '2026-03-15')).toBe('2027-01-01');
+    const e = await caught(nextOpenYearDay(yearTx(null, null).tx, '2026-03-15'));
+    expect(e.code).toBe(FISCAL_YEAR_MISSING);
+    expect(e.message).toMatch(/mulai 2026-03-15/);
   });
 });

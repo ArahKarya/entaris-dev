@@ -2,10 +2,11 @@
 // Each looks at one fiscal year; documents count when their date falls inside the year's business
 // days (half-open WIB range, see fiscalYearRange).
 import { Prisma } from '@prisma/client';
-import { businessDayOf } from '../utils/businessDate';
+import { businessDayOf, startOfBusinessDay } from '../utils/businessDate';
 import { systemAccounts } from './systemAccounts';
 import { findAleJournalMismatches } from './ledger/aleSyncCheck';
 import { findNonJournalAle } from './ledger/nonJournalAle';
+import { storedCutoverDay } from './ledger/openingBalance';
 import { planSttCancelLegacy } from './ledger/sttCancelLegacy';
 import { findUnbalancedAleGroups } from './ledger/ledgerAudit/sections/aleGroups';
 import { SYSTEM_ACCOUNT_ROLES } from '../types/systemAccounts';
@@ -99,13 +100,17 @@ const draftsOther: CloseCheck = {
 /**
  * Scheduled depreciation of active assets for months of this year that is not posted yet. Only the
  * year's own months: an earlier year is closed first (prev-year-open), and its schedule was checked
- * when it closed.
+ * when it closed. Months before the stored cut-over date do not count: they are normally in the opening
+ * balance and are not posted the ordinary way (services/assets/fixedAssetPosting.ts).
  */
 const depreciationUnposted: CloseCheck = {
   id: 'depreciation-unposted',
   severity: 'block',
   async run(tx, fy) {
-    const where = { isPosted: false, periodDate: inYear(fy), fixedAsset: { status: 'Active' } };
+    const cutoverDay = await storedCutoverDay(tx);
+    const booksStart = cutoverDay === null ? fy.gte : startOfBusinessDay(cutoverDay);
+    const periodDate = { gte: booksStart > fy.gte ? booksStart : fy.gte, lt: fy.lt };
+    const where = { isPosted: false, periodDate, fixedAsset: { status: 'Active' } };
     const [rows, count] = await Promise.all([
       tx.depreciationEntry.findMany({
         where,
