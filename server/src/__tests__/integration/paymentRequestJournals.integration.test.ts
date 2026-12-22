@@ -6,7 +6,7 @@
  * - 4 jt spent, 1 jt handed back: one journal, one row with advance_amount 5 jt (the advance account
  *   is credited twice), and the request detail keeps settlementJournal next to the new list;
  * - cancel and post again: two rows, only the journal that is not cancelled counts; the Journal menu
- *   refuses both;
+ *   refuses both, and also a settlement linked only by settlement_journal_id;
  * - backfill (the block read from the migration folder, the same as its _loose.sql pair): the same
  *   5 jt, also when more than the advance was spent and when the payment journal is unknown; running
  *   it again changes nothing.
@@ -165,6 +165,14 @@ d('payment_request_journals (PR-10.P1a)', () => {
       // Only the table still names the first journal: settlement_journal_id moved on.
       expect(await journalMenuCancelBlockReason(tx, first.journal.id)).toMatch(/pengajuan dana/);
       expect(await journalMenuCancelBlockReason(tx, second.journal.id)).toMatch(/pengajuan dana/);
+    });
+  });
+
+  it('the Journal menu refuses a settlement posted without a row (an older release after a rollback)', async () => {
+    await inWorld(4_000_000, async (tx, x) => {
+      const { journal } = await settle(tx, x, '03-20');
+      await tx.paymentRequestJournal.deleteMany({ where: { paymentRequestId: x.requestId } });
+      expect(await journalMenuCancelBlockReason(tx, journal.id)).toMatch(/pengajuan dana/);
     });
   });
 
