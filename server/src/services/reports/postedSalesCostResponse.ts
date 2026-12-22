@@ -31,7 +31,12 @@ function glCheck(data: PostedSalesCost, reportCogs: Decimal) {
   };
 }
 
-const meta = (data: PostedSalesCost) => ({ basis: 'posted' as const, invoiceTotalMismatch: data.invoiceTotalMismatch });
+/** headerTaxInRevenue: header PPN of old invoices that their journal posted as revenue, left out here. */
+const meta = (data: PostedSalesCost) => ({
+  basis: 'posted' as const,
+  invoiceTotalMismatch: data.invoiceTotalMismatch,
+  headerTaxInRevenue: data.headerTaxInRevenue.map((h) => ({ invoiceNumber: h.invoiceNumber, amount: money(h.amount) })),
+});
 
 export function hppResponse(data: PostedSalesCost, period: { start: string; end: string }) {
   const totalRevenue = sum(data.items, netRevenue);

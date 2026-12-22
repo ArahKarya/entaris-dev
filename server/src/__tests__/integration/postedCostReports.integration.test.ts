@@ -10,8 +10,13 @@
  *   keeps "material at today's average" (12 jt) only as the comparator.
  * - A February return of 200 kg of that January sale takes 2 jt COGS and 19 jt revenue off
  *   February, not January.
- * - A legacy direct sale counts its own Out movement, once, also after a note was made from it.
- * - Volume: 1,000 noted sales and 1,500 other COGS postings (5,000 ledger rows) in one month.
+ * - A legacy direct sale counts its own Out movements, once, also after a note was made from it and
+ *   when a note line found no movement; an invoice from before per-line PPN
+ *   reports its DPP and lists its header PPN, and a return of it takes back DPP only.
+ * - A cancelled return's value true-up and a production run's journal show as their own GL origins,
+ *   not as a sales difference or 'Other'.
+ * - Volume: 1,000 noted sales, 500 legacy direct sales and 1,500 other COGS postings (5,000 ledger
+ *   rows) in one month.
  * Every stock scenario ends with assertLedgerInvariant.
  */
 import { describe, it, expect, beforeAll, afterAll, vi } from 'vitest';
@@ -20,17 +25,26 @@ import { PrismaPg } from '@prisma/adapter-pg';
 import { Pool } from 'pg';
 import { callRoute, txPrismaProxy, type Tx } from '../helpers/routeHarness';
 
-const state = vi.hoisted(() => ({ tx: null as Tx | null }));
+const state = vi.hoisted(() => ({ tx: null as Tx | null, today: null as string | null }));
 vi.mock('../../lib/prisma', () => ({ prisma: txPrismaProxy(state) }));
+vi.mock('../../utils/businessDate', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('../../utils/businessDate')>();
+  return { ...actual, businessToday: (...args: Parameters<typeof actual.businessToday>) => state.today ?? actual.businessToday(...args) };
+});
 
 import operationalRouter from '../../routes/reports/operational';
 import { systemAccounts } from '../../services/systemAccounts';
 import { submitSalesReturnInTx } from '../../services/salesReturnSubmit';
+import { cancelSalesReturnInTx } from '../../services/salesReturnCancel';
+import { createDeliveryOrderFromInvoiceInTx } from '../../services/deliveryOrderFromInvoice';
+import { postJournal } from '../../services/ledger/postJournal';
+import { DOCUMENT_RULE } from '../../services/ledger/accountGuard';
+import { productionJournalBase } from '../../services/production/productionPosting';
 import { postOutbound } from '../../services/inventory/inventoryLedger';
 import { assertLedgerInvariant } from '../helpers/ledgerInvariant';
 import { seedStock } from '../helpers/inventoryFixture';
 import {
-  createSalesFlowWorld, deliver, invoiceDelivery, legacyDirectSaleWithNote, type SalesFlowWorld,
+  createSalesFlowWorld, deliver, invoiceDelivery, legacyDirectSaleWithNote, receiveStock, type SalesFlowWorld,
 } from '../helpers/salesFlowFixture';
 
 const hasDb = !!process.env.DATABASE_URL;
@@ -59,10 +73,11 @@ class RollbackSentinel extends Error {
   constructor() { super('rollback'); this.name = 'RollbackSentinel'; }
 }
 
-async function inWorld(fn: (tx: Tx, w: SalesFlowWorld) => Promise<void>) {
+async function inWorld(fn: (tx: Tx, w: SalesFlowWorld) => Promise<void>, today: string | null = null) {
   try {
     await prisma.$transaction(async (tx) => {
       state.tx = tx;
+      state.today = today;
       systemAccounts.invalidateCache();
       try {
         const w = await createSalesFlowWorld(tx, Y);
@@ -70,6 +85,7 @@ async function inWorld(fn: (tx: Tx, w: SalesFlowWorld) => Promise<void>) {
         await assertLedgerInvariant(tx, [w.item.id]);
       } finally {
         state.tx = null;
+        state.today = null;
         systemAccounts.invalidateCache();
       }
       throw new RollbackSentinel();
@@ -93,6 +109,47 @@ async function januarySale(tx: Tx, w: SalesFlowWorld) {
   const note = await deliver(tx, w, day('01-10'), [{ qty: 1_000 }]);
   const invoice = await invoiceDelivery(tx, w, day('01-15'), note, { rate: 100_000, potongan: 5_000_000 });
   return { invoice, lineId: invoice.items[0]!.id };
+}
+
+interface LegacyLine { qty: number; rate: number; warehouseId: string }
+
+/** A legacy direct sale as the pre-note submit wrote it: the invoice and one Out per line it owns. */
+async function legacyInvoice(tx: Tx, w: SalesFlowWorld, day: string, lines: LegacyLine[], headerTaxPct = 0) {
+  const sales = await systemAccounts.getAccount('SALES');
+  const subtotal = lines.reduce((s, l) => s + l.qty * l.rate, 0);
+  const grandTotal = subtotal + (subtotal * headerTaxPct) / 100;
+  const invoice = await tx.salesInvoice.create({
+    data: {
+      invoiceNumber: `SI-IT-PCR-${tag()}`, date: new Date(day), partyId: w.customer.id, grandTotal, outstanding: grandTotal,
+      taxPct: headerTaxPct, status: 'Submitted', fiscalYearId: w.fyId, createdBy: w.userId, submittedAt: new Date(day),
+      items: {
+        create: lines.map((l) => ({
+          itemName: w.item.name, itemType: 'product', inventoryItemId: w.item.id, warehouseId: l.warehouseId,
+          quantity: l.qty, unit: 'kg', rate: l.rate, amount: l.qty * l.rate, accountId: sales.id,
+        })),
+      },
+    },
+    include: { items: { orderBy: { id: 'asc' } } },
+  });
+  for (const l of lines) {
+    await postOutbound(tx, {
+      itemId: w.item.id, warehouseId: l.warehouseId, movementType: 'Out', quantity: l.qty, date: new Date(day), fiscalYearId: w.fyId,
+      createdById: w.userId, referenceType: 'SalesInvoice', referenceId: invoice.id, referenceNumber: invoice.invoiceNumber,
+    });
+  }
+  return invoice;
+}
+
+/** A journal on the COGS account (DR) against the item's inventory account. */
+function cogsJournal(tx: Tx, w: SalesFlowWorld, day: string, amount: number, entryNumber?: string) {
+  const lines = [
+    { accountId: w.accounts.cogs.id, debit: String(amount), credit: 0, description: 'IT-PCR' },
+    { accountId: w.accounts.inventory.id, debit: 0, credit: String(amount), description: 'IT-PCR' },
+  ];
+  return postJournal(tx, {
+    date: new Date(day), narration: 'IT-PCR', lines, entryNumber, sourceType: entryNumber ? 'SYSTEM_DOC' : 'MANUAL',
+    createdBy: w.userId, accountRule: DOCUMENT_RULE, partyRule: 'off',
+  });
 }
 
 d('posted COGS reports (E3-R14)', () => {
@@ -165,14 +222,81 @@ d('posted COGS reports (E3-R14)', () => {
     });
   });
 
+  it('a note from a two-line legacy invoice, a note line with no movement, and header PPN', async () => {
+    await inWorld(async (tx, w) => {
+      for (const warehouseId of [w.warehouseA.id, w.warehouseB.id]) {
+        await seedStock(tx, { itemId: w.item.id, warehouseId, qty: 300, avg: 8_000, date: day('06-01'), fiscalYearId: w.fyId, userId: w.userId });
+      }
+      // /from-invoice links each note line to the invoice's own Out (a movement links at most one line).
+      const twoLines = await legacyInvoice(tx, w, day('06-05'), [
+        { qty: 50, rate: 20_000, warehouseId: w.warehouseA.id }, { qty: 40, rate: 20_000, warehouseId: w.warehouseB.id },
+      ]);
+      const note = await createDeliveryOrderFromInvoiceInTx(tx, { invoiceId: twoLines.id, date: day('06-06') }, w.userId);
+      const noteLines = await tx.deliveryOrderItem.findMany({ where: { deliveryOrderId: note.id } });
+      expect(new Set(noteLines.map((l) => l.stockMovementId)).size).toBe(2);
+      // Billed 95 of the 100 kg moved: the note line finds no movement of that quantity.
+      await legacyDirectSaleWithNote(tx, w, { day: day('06-07'), qty: 100, rate: 10_000, billedQty: 95 });
+      // Before per-line PPN: 1 jt at 0%, header 11%, grand total 1.11 jt; 10 kg come back on 06-09.
+      const taxed = await legacyInvoice(tx, w, day('06-08'), [{ qty: 100, rate: 10_000, warehouseId: w.warehouseA.id }], 11);
+      await submitSalesReturnInTx(tx, {
+        salesInvoiceId: taxed.id, date: day('06-09'),
+        items: [{ salesInvoiceItemId: taxed.items[0]!.id, quantity: 10, restock: true, warehouseId: w.warehouseA.id }],
+      } as any, w.userId);
+
+      const jun = await report('/profitability-per-sku', '06-01', '06-30');
+      // COGS 290 kg x 8,000 less the 10 kg back at 8,000; revenue DPP 1.8 jt + 0.95 jt + 1 jt less 0.1 jt.
+      expect(rowOf(jun, w.item.id)).toMatchObject({
+        totalQty: 275, totalRevenue: 3_650_000, loadedCogs: 2_240_000, linesWithBatch: 4, totalLines: 4, coveragePct: 100,
+      });
+      expect(jun.meta.headerTaxInRevenue).toEqual([{ invoiceNumber: taxed.invoiceNumber, amount: 110_000 }]);
+      expect(jun.meta.invoiceTotalMismatch).toEqual([]);
+    });
+  });
+
+  it('labels a cancelled return\'s value true-up and a production run\'s journal by origin, not as a sale', async () => {
+    await inWorld(async (tx, w) => {
+      await receiveStock(tx, w, { warehouseId: w.warehouseA.id, qty: 100, avg: 10_000, day: day('07-01') });
+      const sold = await deliver(tx, w, day('07-02'), [{ qty: 50 }]);
+      const invoice = await invoiceDelivery(tx, w, day('07-02'), sold, { rate: 15_000 });
+      await receiveStock(tx, w, { warehouseId: w.warehouseA.id, qty: 50, avg: 16_000, day: day('07-03') });
+      const line = await tx.salesInvoiceItem.findFirstOrThrow({ where: { salesInvoiceId: invoice.id } });
+      const ret = await submitSalesReturnInTx(tx, {
+        salesInvoiceId: invoice.id, date: day('07-04'),
+        items: [{ salesInvoiceItemId: line.id, quantity: 10, restock: true, warehouseId: w.warehouseA.id }],
+      } as any, w.userId);
+      const later = await deliver(tx, w, day('07-05'), [{ qty: 55 }]);
+      await invoiceDelivery(tx, w, day('07-05'), later, { rate: 15_000 });
+      // Cancelled on 07-20 after its goods were sold again: true-up DR COGS 15,000 (inventoryCancelValue).
+      await cancelSalesReturnInTx(tx, ret!.id, { cancelledById: w.userId, cancelReason: null });
+      const run = await tx.productionRun.create({
+        data: { runNumber: `PRD-IT-PCR-${tag()}`, date: new Date(day('07-10')), fiscalYearId: w.fyId, createdById: w.userId },
+      });
+      await cogsJournal(tx, w, day('07-10'), 250_000, productionJournalBase(run.runNumber));
+      await cogsJournal(tx, w, day('07-11'), 5_000, `${productionJournalBase(run.runNumber)}-R1`);
+      await cogsJournal(tx, w, day('07-12'), 15_000);
+
+      const jul = await report('/hpp', '07-01', '07-31');
+      // 50 kg at 10,000 and 55 kg at 700,000; the cancelled return is not in the report.
+      expect(jul.glCheck).toEqual({
+        glCogs: 1_485_000, salesGlCogs: 1_200_000, reportCogs: 1_200_000, difference: 285_000, salesDifference: 0,
+        sources: [
+          { source: 'InventoryTrueUp', amount: 15_000 },
+          { source: 'Other', amount: 15_000 },
+          { source: 'ProductionRun', amount: 255_000 },
+          { source: 'SalesInvoice', amount: 1_200_000 },
+        ],
+      });
+    }, day('07-20'));
+  });
+
   it('rejects an invalid date with 400', async () => {
     const res = await callRoute(operationalRouter, 'get', '/hpp', { query: { startDate: 'not-a-day' } });
     expect(res.status).toBe(400);
   });
 
-  it('volume: 1,000 noted sales and 1,500 other COGS postings (5,000 ledger rows) in one month', async () => {
+  it('volume: 1,000 noted sales, 500 legacy direct sales and 1,500 other COGS postings (5,000 ledger rows) in one month', async () => {
     await inWorld(async (tx, w) => {
-      await seedStock(tx, { itemId: w.item.id, warehouseId: w.warehouseA.id, qty: 1_000, avg: 600, date: day('05-02'), fiscalYearId: w.fyId, userId: w.userId });
+      await seedStock(tx, { itemId: w.item.id, warehouseId: w.warehouseA.id, qty: 1_500, avg: 600, date: day('05-02'), fiscalYearId: w.fyId, userId: w.userId });
       const t = tag();
       const date = new Date(day('05-15'));
       const sales = await systemAccounts.getAccount('SALES');
@@ -192,8 +316,23 @@ d('posted COGS reports (E3-R14)', () => {
         SELECT gen_random_uuid()::text, ${n('SM')}::text || g, ${date}, ${w.item.id}, ${w.warehouseA.id}, 'Out'::"StockMovementType", 1, 600, 600, -600,
                'DeliveryOrder', dn.id, ${w.fyId}, ${w.userId}, now()
           FROM generate_series(1, 1000) g JOIN delivery_orders dn ON dn.do_number = ${n('DO')}::text || g`;
-      await tx.$executeRaw`UPDATE inventory_items SET current_stock = current_stock - 1000, stock_value = stock_value - 600000 WHERE id = ${w.item.id}`;
-      await tx.$executeRaw`UPDATE inventory_stocks SET current_stock = current_stock - 1000 WHERE item_id = ${w.item.id} AND warehouse_id = ${w.warehouseA.id}`;
+      // 500 legacy direct sales of 1 kg, each owning its Out (no note, no COGS journal).
+      await tx.$executeRaw`
+        INSERT INTO sales_invoices (id, invoice_number, date, party_id, status, grand_total, outstanding, fiscal_year_id, created_by, updated_at)
+        SELECT gen_random_uuid()::text, ${n('LG')}::text || g, ${date}, ${w.customer.id}, 'Submitted'::"InvoiceStatus", 1000, 1000, ${w.fyId}, ${w.userId}, now()
+          FROM generate_series(1, 500) g`;
+      await tx.$executeRaw`
+        INSERT INTO sales_invoice_items (id, sales_invoice_id, item_name, quantity, unit, rate, amount, account_id, inventory_item_id, warehouse_id)
+        SELECT gen_random_uuid()::text, s.id, 'IT-PCR', 1, 'kg', 1000, 1000, ${sales.id}, ${w.item.id}, ${w.warehouseA.id}
+          FROM sales_invoices s WHERE s.invoice_number LIKE ${n('LG')}::text || '%'`;
+      await tx.$executeRaw`
+        INSERT INTO stock_movements (id, movement_number, date, item_id, warehouse_id, movement_type, quantity, unit_cost, total_value, value_delta,
+                                     reference_type, reference_id, fiscal_year_id, created_by_id, updated_at)
+        SELECT gen_random_uuid()::text, ${n('SML')}::text || s.invoice_number, ${date}, ${w.item.id}, ${w.warehouseA.id}, 'Out'::"StockMovementType", 1, 600, 600, -600,
+               'SalesInvoice', s.id, ${w.fyId}, ${w.userId}, now()
+          FROM sales_invoices s WHERE s.invoice_number LIKE ${n('LG')}::text || '%'`;
+      await tx.$executeRaw`UPDATE inventory_items SET current_stock = current_stock - 1500, stock_value = stock_value - 900000 WHERE id = ${w.item.id}`;
+      await tx.$executeRaw`UPDATE inventory_stocks SET current_stock = current_stock - 1500 WHERE item_id = ${w.item.id} AND warehouse_id = ${w.warehouseA.id}`;
       await tx.$executeRaw`
         INSERT INTO delivery_order_items (id, delivery_order_id, inventory_item_id, warehouse_id, item_name, quantity, unit, stock_movement_id)
         SELECT gen_random_uuid()::text, dn.id, ${w.item.id}, ${w.warehouseA.id}, 'IT-PCR', 1, 'kg', sm.id
@@ -223,11 +362,14 @@ d('posted COGS reports (E3-R14)', () => {
       expect(rows).toBe(5_000);
 
       const may = await report('/hpp', '05-01', '05-31');
-      expect(rowOf(may, w.item.id)).toMatchObject({ totalQty: 1_000, totalRevenue: 1_000_000, totalCogs: 600_000 });
+      expect(rowOf(may, w.item.id)).toMatchObject({ totalQty: 1_500, totalRevenue: 1_500_000, totalCogs: 900_000 });
+      // The legacy sales posted no COGS journal: they are the sales difference.
       expect(may.glCheck).toEqual({
-        glCogs: 615_000, salesGlCogs: 600_000, reportCogs: 600_000, difference: 15_000, salesDifference: 0,
+        glCogs: 615_000, salesGlCogs: 600_000, reportCogs: 900_000, difference: -285_000, salesDifference: -300_000,
         sources: [{ source: 'Other', amount: 15_000 }, { source: 'SalesInvoice', amount: 600_000 }],
       });
+      const maySku = await report('/profitability-per-sku', '05-01', '05-31');
+      expect(rowOf(maySku, w.item.id)).toMatchObject({ loadedCogs: 900_000, linesWithBatch: 1_500, totalLines: 1_500, coveragePct: 100 });
     });
   });
 });

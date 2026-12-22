@@ -11269,7 +11269,7 @@
       "group": "Laporan",
       "toolset": "laporan",
       "module": "reports",
-      "desc": "Laporan HPP/margin kotor per item dari nilai yang DIPOSTING pada periode (Invoice penjualan bukan Draft/Cancelled, menurut tanggal Invoice): HPP = nilai mutasi keluar Surat Jalan aktif yang ditagih baris itu (Invoice lama tanpa Surat Jalan: mutasi keluar milik Invoice), pendapatan = DPP neto baris (sesudah potongan/biaya lain header, tanpa PPN/PPh), dikurangi retur penjualan aktif bertanggal di periode (DPP neto retur dan nilai barang masuk retur). Tidak dihitung ulang dengan rata-rata biaya sekarang. glCheck membandingkan HPP laporan dengan mutasi akun peran HPP periode yang sama per asal (SalesInvoice, SalesReturn, tipe mutasi stok, Other); difference = HPP yang bukan dari penjualan (produksi, true-up, opname, manual). Default awal tahun s.d. hari ini.",
+      "desc": "Laporan HPP/margin kotor per item dari nilai yang DIPOSTING pada periode (Invoice penjualan bukan Draft/Cancelled, menurut tanggal Invoice): HPP = nilai mutasi keluar Surat Jalan aktif yang ditagih baris itu (Invoice lama tanpa Surat Jalan: mutasi keluar milik Invoice), pendapatan = DPP neto baris (sesudah potongan/biaya lain header, tanpa PPN/PPh), dikurangi retur penjualan aktif bertanggal di periode (DPP neto retur dan nilai barang masuk retur). Tidak dihitung ulang dengan rata-rata biaya sekarang. Invoice lama yang PPN header-nya dijurnal sebagai pendapatan hanya dihitung DPP-nya (meta.headerTaxInRevenue). glCheck membandingkan HPP laporan dengan mutasi akun peran HPP periode yang sama per asal (SalesInvoice, SalesReturn, InventoryTrueUp, ProductionRun, tipe mutasi stok lain, Other); difference = HPP yang bukan dari penjualan (produksi, true-up, opname, manual). Default awal tahun s.d. hari ini.",
       "risk": "read",
       "roles": [
         "Admin",
@@ -11299,7 +11299,7 @@
       "output": {
         "report": "object"
       },
-      "outputSummary": "{period, items[] {itemId, itemCode, itemName, category, unit, totalQty (neto retur), soldQty, returnedQty, totalRevenue (DPP neto, neto retur), salesRevenue, returnRevenue, totalCogs (HPP diposting, neto retur), salesCogs, returnCogs, grossMargin, marginPct}, summary {totalRevenue, totalCogs, grossProfit, grossMarginPct}, glCheck {glCogs, salesGlCogs, reportCogs, difference, salesDifference, sources[] {source, amount}}, meta {basis: posted, invoiceTotalMismatch[]}}.",
+      "outputSummary": "{period, items[] {itemId, itemCode, itemName, category, unit, totalQty (neto retur), soldQty, returnedQty, totalRevenue (DPP neto, neto retur), salesRevenue, returnRevenue, totalCogs (HPP diposting, neto retur), salesCogs, returnCogs, grossMargin, marginPct}, summary {totalRevenue, totalCogs, grossProfit, grossMarginPct}, glCheck {glCogs, salesGlCogs, reportCogs, difference, salesDifference, sources[] {source, amount}}, meta {basis: posted, invoiceTotalMismatch[], headerTaxInRevenue[] {invoiceNumber, amount}}}.",
       "handler": "GET /api/reports/hpp",
       "permAction": "view",
       "enabled": true,
@@ -11654,7 +11654,7 @@
       "output": {
         "report": "object"
       },
-      "outputSummary": "{period, items[] {itemId, itemCode, itemName, unit, category, totalQty, totalRevenue, materialCogs (pembanding rata-rata sekarang), loadedCogs (= postedCogs, HPP diposting), postedCogs, coveragePct, ...}, summary {materialGrossProfit, loadedGrossProfit, materialMarginPct, loadedMarginPct}, glCheck {glCogs, reportCogs, difference, salesDifference, sources[]}, meta {basis, invoiceTotalMismatch[]}}.",
+      "outputSummary": "{period, items[] {itemId, itemCode, itemName, unit, category, totalQty, totalRevenue, materialCogs (pembanding rata-rata sekarang), loadedCogs (= postedCogs, HPP diposting), postedCogs, coveragePct, ...}, summary {materialGrossProfit, loadedGrossProfit, materialMarginPct, loadedMarginPct}, glCheck {glCogs, reportCogs, difference, salesDifference, sources[]}, meta {basis, invoiceTotalMismatch[], headerTaxInRevenue[]}}.",
       "handler": "GET /api/reports/profitability-per-sku",
       "permAction": "view",
       "enabled": true,

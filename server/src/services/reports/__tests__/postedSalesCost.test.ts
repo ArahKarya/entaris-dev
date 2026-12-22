@@ -40,6 +40,23 @@ describe('aggregatePostedCost (E3-R14)', () => {
     expect(items.get('item-a')!.salesRevenue.toFixed(2)).toBe('1000.00');
   });
 
+  it('reports a header-PPN invoice at its DPP, lists the PPN its journal posted as revenue, and returns at DPP', () => {
+    // Before per-line PPN: one 100 jt line at 0%, header tax_pct 11, grand total 111 jt.
+    const invoice = { header_tax_pct: '11', grand_total: '111000000', amount: '100000000', quantity: '1000', line_id: 'line-1' };
+    const { items, invoiceTotalMismatch, headerTaxInRevenue } = aggregatePostedCost(
+      [line({ ...invoice, note_cost: '80000000' })],
+      [],
+      // A return of 100 kg whose net_amount carries its 10% of the posted 111 jt.
+      [{ item_id: 'item-a', invoice_line_id: 'line-1', quantity: '100', revenue: '11100000', cost: '8000000' }],
+      [line(invoice)],
+    );
+    const a = items.get('item-a')!;
+    expect(invoiceTotalMismatch).toEqual([]);
+    expect(headerTaxInRevenue.map((h) => [h.invoiceNumber, h.amount.toFixed(2)])).toEqual([['SI-1', '11000000.00']]);
+    expect(a.salesRevenue.toFixed(2)).toBe('100000000.00');
+    expect(a.returnRevenue.toFixed(2)).toBe('10000000.00');
+  });
+
   it('gives a SKU with only a return in the period its own row', () => {
     const { items } = aggregatePostedCost([], [], [{ item_id: 'item-b', quantity: '3', revenue: '300', cost: '150' }]);
     expect(items.get('item-b')!.salesRevenue.toFixed(2)).toBe('0.00');
