@@ -2,7 +2,8 @@ import React from 'react';
 import { Document, Page, View, Text, StyleSheet } from '@react-pdf/renderer';
 import { C, FOOTER_SPACE } from './theme';
 import { pdfDate, pdfDateShort, pdfRp, pdfT } from './pdfFormat';
-import { bsLabel, type BSSection } from './bsLabel';
+import { bsLabel, bsPdfGroupLabels, type BSSection } from './bsLabel';
+import { bsGroupRows, hasBsGroups, type BsGroup } from '../balanceSheetGroups';
 import { PdfFooter, PdfHeader } from './kit';
 
 // Palette
@@ -198,9 +199,13 @@ interface BSPDFProps {
   assets: BSSection[]; totalAssets: number;
   liabilities: BSSection[]; totalLiabilities: number;
   equity: BSSection[]; totalEquity: number;
+  /** Current / non-current groups (GET /reports/balance-sheet `groups`); without them the plain trees print. */
+  groups?: BsGroup[];
 }
-export const BalanceSheetPDF: React.FC<BSPDFProps> = ({ company, asOf, assets, totalAssets, liabilities, equity, totalLiabilities, totalEquity }) => {
+export const BalanceSheetPDF: React.FC<BSPDFProps> = ({ company, asOf, assets, totalAssets, liabilities, equity, totalLiabilities, totalEquity, groups }) => {
   const t = pdfT();
+  const side = (section: 'ASSET' | 'LIABILITY', nodes: BSSection[]) =>
+    hasBsGroups(groups) ? <BSGroupRows groups={groups} section={section} /> : nodes.map((a, i) => <BSRow key={i} item={a} depth={0} alt={i % 2 === 1} />);
   return (
     <Document>
       <Page size="A4" style={S.page} wrap>
@@ -208,7 +213,7 @@ export const BalanceSheetPDF: React.FC<BSPDFProps> = ({ company, asOf, assets, t
 
         {/* Assets */}
         <View style={S.sectionHeader} wrap={false} minPresenceAhead={60}><Text style={S.sectionHeaderText}>{t('report.balanceSheet.assets')}</Text></View>
-        {assets.map((a, i) => <BSRow key={i} item={a} depth={0} alt={i % 2 === 1} />)}
+        {side('ASSET', assets)}
         <View style={S.rowTotal} wrap={false}>
           <Text style={S.colLabelBold}>{t('report.balanceSheet.totalAssets')}</Text>
           <Text style={S.colTotalBold}>{idr(Number(totalAssets))}</Text>
@@ -218,7 +223,7 @@ export const BalanceSheetPDF: React.FC<BSPDFProps> = ({ company, asOf, assets, t
 
         {/* Liabilities */}
         <View style={S.sectionHeader} wrap={false} minPresenceAhead={60}><Text style={S.sectionHeaderText}>{t('report.balanceSheet.liabilities')}</Text></View>
-        {liabilities.map((a, i) => <BSRow key={i} item={a} depth={0} alt={i % 2 === 1} />)}
+        {side('LIABILITY', liabilities)}
         <View style={S.rowTotal} wrap={false}>
           <Text style={S.colLabelBold}>{t('report.balanceSheet.totalLiabilities')}</Text>
           <Text style={S.colTotalBold}>{idr(Number(totalLiabilities))}</Text>
@@ -269,6 +274,35 @@ function BSRow({ item, depth, alt }: { item: BSSection; depth: number; alt: bool
       {hasChildren && item.children!.map((c, ci) => (
         <BSRow key={ci} item={c} depth={depth + 1} alt={ci % 2 === 1} />
       ))}
+    </>
+  );
+}
+
+/** One side's current / non-current groups: heading, account rows, subtotal (the same rows as the page). */
+function BSGroupRows({ groups, section }: { groups: readonly BsGroup[]; section: 'ASSET' | 'LIABILITY' }) {
+  const rows = bsGroupRows(groups, section, bsPdfGroupLabels());
+  return (
+    <>
+      {rows.map((r, i) => {
+        if (r.kind === 'heading') {
+          return <View key={r.key} style={S.rowGroup} wrap={false} minPresenceAhead={40}><Text style={S.colLabelBold}>{r.label}</Text></View>;
+        }
+        if (r.kind === 'total') {
+          return (
+            <View key={r.key} style={S.rowTotal} wrap={false}>
+              <Text style={S.colLabelBold}>{r.label}</Text>
+              <Text style={S.colTotalBold}>{idr(Number(r.amount))}</Text>
+            </View>
+          );
+        }
+        const indent = r.level <= 1 ? S.colLabelIndent : S.colLabelIndent2;
+        return (
+          <View key={r.key} style={[S.row, i % 2 === 1 ? S.rowAlt : {}]} wrap={false}>
+            <Text style={indent}>{r.label}</Text>
+            {r.amount !== null && <Text style={S.colBalance}>{idr(Number(r.amount))}</Text>}
+          </View>
+        );
+      })}
     </>
   );
 }

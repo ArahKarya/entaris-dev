@@ -185,6 +185,18 @@
     "passivaHeader": "Liabilities and Equity",
     "noFiscalYear": "No fiscal year has been created for this date yet. Current-year profit is counted from {{date}}.",
     "equityMappingMissing": "The Retained Earnings or Current-Year Profit system account is not mapped, so its row is shown at the end of Equity. Set it in Settings > System Accounts.",
+    "unclassifiedNotice": "These accounts have no report group (current / non-current) yet, so they are shown under Unclassified: {{accounts}}. Set their group in the Chart of Accounts.",
+    "rootTypeMismatchNotice": "These accounts sit under a parent of another account type (e.g. a liability account under Assets), so they are shown under Unclassified: {{accounts}}. Setting a report group does not fix this; move them under a parent of the same type in the Chart of Accounts.",
+    "groups": {
+      "CURRENT_ASSET": "Current Assets",
+      "NON_CURRENT_ASSET": "Non-Current Assets",
+      "UNCLASSIFIED_ASSET": "Unclassified Assets",
+      "CURRENT_LIABILITY": "Current Liabilities",
+      "NON_CURRENT_LIABILITY": "Non-Current Liabilities",
+      "UNCLASSIFIED_LIABILITY": "Unclassified Liabilities"
+    },
+    "groupTotal": "Total {{group}}",
+    "emptyGroup": "No balance",
     "rows": {
       "currentProfit": "Current-Year Profit",
       "currentProfitSince": "Current-Year Profit (since {{date}})",

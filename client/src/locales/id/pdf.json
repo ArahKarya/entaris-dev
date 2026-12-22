@@ -352,13 +352,24 @@
       "totalLiabilitiesEquity": "Total Liabilitas + Ekuitas",
       "balanced": "Neraca Seimbang",
       "unbalanced": "Neraca Tidak Seimbang",
+      "groups": {
+        "CURRENT_ASSET": "Aset Lancar",
+        "NON_CURRENT_ASSET": "Aset Tidak Lancar",
+        "UNCLASSIFIED_ASSET": "Aset Belum Diklasifikasi",
+        "CURRENT_LIABILITY": "Liabilitas Jangka Pendek",
+        "NON_CURRENT_LIABILITY": "Liabilitas Jangka Panjang",
+        "UNCLASSIFIED_LIABILITY": "Liabilitas Belum Diklasifikasi"
+      },
+      "groupTotal": "Total {{group}}",
+      "emptyGroup": "Tidak ada saldo",
       "rows": {
         "currentProfit": "Laba Tahun Berjalan",
         "retainedEarnings": "Laba Ditahan",
         "retainedAccount": "Saldo akun Laba Ditahan",
         "otherCurrentProfit": "Posting lain ke akun Laba Tahun Berjalan",
         "unclosedProfit": "Laba tahun lalu yang belum ditutup",
-        "groupDirect": "Saldo langsung grup"
+        "groupDirect": "Saldo langsung grup",
+        "rootTypeMismatch": "{{name}} (jenis akun berbeda dari grupnya)"
       }
     },
     "cashFlow": {
