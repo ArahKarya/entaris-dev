@@ -9,19 +9,16 @@
 // cash out, so in - out over a range = the cash flow report's net change for that range, whatever
 // module posted the journal (payment, payment request, cash book, manual journal).
 //
-// Lines are read through ledgerQueries.ledgerLines, page after page until the last one (no take),
-// and summed in Decimal; only the response is in numbers.
+// One grouped SQL query through ledgerQueries.documentNetsByDay (documents netted, then summed per
+// day, in the database); Decimal until the response.
 import { Prisma } from '@prisma/client';
 import { systemAccounts } from '../systemAccounts';
-import { accountBalancesAsOf, ledgerLines, type Day, type LedgerLine } from '../ledger/ledgerQueries';
+import { accountBalancesAsOf, documentNetsByDay, type Day } from '../ledger/ledgerQueries';
 import { compareAccountNumber } from '../../utils/accountSort';
 import { FLOW_EXCLUDED } from './cashFlow';
 
 type Db = Pick<Prisma.TransactionClient, '$queryRaw' | 'account' | 'systemAccountMapping'>;
 type Decimal = Prisma.Decimal;
-
-/** Lines per ledgerLines page while summing the cash days. */
-export const CASH_DAYS_PAGE = 2000;
 
 const ZERO = new Prisma.Decimal(0);
 const money = (d: Decimal): number => d.toDecimalPlaces(2).toNumber();
@@ -42,52 +39,16 @@ export interface DailyCashFlow {
   net: number;
 }
 
-type CashLine = Pick<LedgerLine, 'day' | 'referenceType' | 'referenceId' | 'debit' | 'credit'>;
-
-/** Net cash (debit - credit) per document and business day of cash lines, summed per day (pure). */
-export function cashDaysFromLines(lines: Iterable<CashLine>): { days: Array<{ date: Day; cashIn: Decimal; cashOut: Decimal }>; totalIn: Decimal; totalOut: Decimal } {
-  const perDocument = new Map<string, { day: Day; net: Decimal }>();
-  for (const l of lines) {
-    const key = `${l.day}|${l.referenceType}|${l.referenceId}`;
-    const entry = perDocument.get(key) ?? { day: l.day, net: ZERO };
-    perDocument.set(key, { day: l.day, net: entry.net.add(l.debit).sub(l.credit) });
-  }
-  const perDay = new Map<Day, { cashIn: Decimal; cashOut: Decimal }>();
-  for (const { day, net } of perDocument.values()) {
-    if (net.isZero()) continue;
-    const d = perDay.get(day) ?? { cashIn: ZERO, cashOut: ZERO };
-    perDay.set(day, net.isPositive() ? { ...d, cashIn: d.cashIn.add(net) } : { ...d, cashOut: d.cashOut.sub(net) });
-  }
-  const days = [...perDay.entries()].sort(([a], [b]) => a.localeCompare(b)).map(([date, v]) => ({ date, ...v }));
-  return {
-    days,
-    totalIn: days.reduce((s, d) => s.add(d.cashIn), ZERO),
-    totalOut: days.reduce((s, d) => s.add(d.cashOut), ZERO),
-  };
-}
-
-/** Every flow line of every cash account in the range, read page by page. */
-async function* cashLines(db: Db, cashIds: readonly string[], range: { start: Day; end: Day }): AsyncGenerator<LedgerLine> {
-  for (const accountId of cashIds) {
-    let cursor: string | null = null;
-    do {
-      const page = await ledgerLines(db, accountId, range, { cursor, limit: CASH_DAYS_PAGE }, { excludeSourceTypes: FLOW_EXCLUDED });
-      yield* page.lines;
-      cursor = page.nextCursor;
-    } while (cursor);
-  }
-}
-
 /** Cash in and out per business day of the inclusive range start..end. */
 export async function computeDailyCashFlow(db: Db, range: { start: Day; end: Day }): Promise<DailyCashFlow> {
   const cashIds = await systemAccounts.getCashAccountIds(db);
-  const collected: LedgerLine[] = [];
-  for await (const line of cashLines(db, cashIds, range)) collected.push(line);
-  const { days, totalIn, totalOut } = cashDaysFromLines(collected);
+  const days = await documentNetsByDay(db, range, { accountIds: cashIds, excludeSourceTypes: FLOW_EXCLUDED });
+  const totalIn = days.reduce((s, d) => s.add(d.netDebit), ZERO);
+  const totalOut = days.reduce((s, d) => s.add(d.netCredit), ZERO);
   return {
     startDate: range.start,
     endDate: range.end,
-    days: days.map((d) => ({ date: d.date, cashIn: money(d.cashIn), cashOut: money(d.cashOut) })),
+    days: days.map((d) => ({ date: d.day, cashIn: money(d.netDebit), cashOut: money(d.netCredit) })),
     totalIn: money(totalIn),
     totalOut: money(totalOut),
     net: money(totalIn.sub(totalOut)),

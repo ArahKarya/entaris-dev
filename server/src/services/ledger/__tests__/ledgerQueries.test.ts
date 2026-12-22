@@ -1,9 +1,10 @@
 import { describe, it, expect } from 'vitest';
 import { Prisma } from '@prisma/client';
 import { makeAutoTx } from '../../../__tests__/helpers/autoTx';
+import { businessUtcOffset } from '../../../utils/businessDate';
 import {
   LEDGER_CURSOR_INVALID, LEDGER_PAGE_MAX, LEDGER_PARTY_MIXED_ROOT_TYPES, REPORT_DAY_INVALID, REPORT_RANGE_INVALID,
-  accountBalancesAsOf, accountTrial, decodeLedgerCursor, encodeLedgerCursor, ledgerLines,
+  accountBalancesAsOf, accountTrial, decodeLedgerCursor, documentNetsByDay, documentNetsByDaySql, encodeLedgerCursor, ledgerLines,
   ledgerLinesSql, ledgerPageSql, ledgerTotalsSql, movementsSql, partyBalancesAsOf, rangeBounds, scopeSql, trialSql,
 } from '../ledgerQueries';
 
@@ -103,6 +104,18 @@ describe('aggregate SQL', () => {
     expect(text).toContain('SUM(ale.debit) FILTER (WHERE ale.date >= ?)');
     expect(flat(trialSql({ lt }))).toContain('FILTER (WHERE false)');
   });
+
+  it('document nets per day: each document netted, then positive and negative nets summed per WIB day', () => {
+    const sql = documentNetsByDaySql({ gte, lt }, { accountIds: ['c1', 'c2'] });
+    const text = flat(sql);
+    expect(text).toContain("to_char((ale.date + ?::interval), 'YYYY-MM-DD') AS day");
+    expect(text).toContain('ale.reference_type, ale.reference_id, SUM(ale.debit - ale.credit) AS net');
+    expect(text).toContain('GROUP BY 1, 2, 3 ) doc WHERE doc.net <> 0 GROUP BY doc.day ORDER BY doc.day');
+    expect(text).toContain('SUM(doc.net) FILTER (WHERE doc.net > 0)');
+    expect(text).toContain('-SUM(doc.net) FILTER (WHERE doc.net < 0)');
+    expect(text).not.toMatch(/LIMIT/);
+    expect(sql.values).toEqual([businessUtcOffset(), 'c1', 'c2', gte, lt]);
+  });
 });
 
 describe('ledger cursor', () => {
@@ -182,6 +195,20 @@ describe('results are Decimal and signed by root type', () => {
     expect(fn('$queryRaw')).not.toHaveBeenCalled();
     const same = makeAutoTx({ 'account.findMany': () => [{ rootType: 'ASSET' }], $queryRaw: () => [{ partyId: 'x', rootType: 'ASSET', debit: '1000', credit: '0' }] });
     expect((await partyBalancesAsOf(same.tx, '2402-03-31', ['ar', 'ar2'])).get('x')?.toString()).toBe('1000');
+  });
+});
+
+describe('documentNetsByDay', () => {
+  it('maps the day rows to Decimal and validates the range', async () => {
+    const { tx, fn } = makeAutoTx({ $queryRaw: () => [{ day: '2402-03-05', netDebit: '70.10', netCredit: 0 }] });
+    const days = await documentNetsByDay(tx, { start: '2402-03-01', end: '2402-03-31' }, { accountIds: ['c1'] });
+    expect(days).toHaveLength(1);
+    expect(days[0]!.day).toBe('2402-03-05');
+    expect(days[0]!.netDebit).toBeInstanceOf(Prisma.Decimal);
+    expect(days[0]!.netDebit.toFixed(2)).toBe('70.10');
+    expect(days[0]!.netCredit.toFixed(2)).toBe('0.00');
+    await expect(documentNetsByDay(tx, { start: '2402-04-01', end: '2402-03-31' })).rejects.toMatchObject({ code: REPORT_RANGE_INVALID });
+    expect(fn('$queryRaw')).toHaveBeenCalledTimes(1);
   });
 });
 

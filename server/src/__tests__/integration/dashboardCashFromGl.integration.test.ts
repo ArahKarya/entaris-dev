@@ -11,9 +11,11 @@
  * - a payment request payment (SYSTEM_DOC journal, no Payment row) and a cash book entry (CASH_BOOK)
  *   now count, which the Payment-based widget missed;
  * - a document that both receives and moves money between cash accounts counts only what came in;
+ * - days are WIB business days (00:30 WIB on 1 August is 1 August);
  * - the cash position is the ledger balance per CASH account at the end of `date` (default today),
  *   = the cash flow closing cash; an inactive CASH account is listed only while it holds a balance;
- * - invalid dates are 400; volume: 5,000 ledger rows, read over several pages.
+ * - invalid dates are 400; volume: 5,000 ledger rows (2,500 cash lines in 50 journals over 50 days),
+ *   all counted by the one grouped query.
  * Every test that posts ends with assertReportsAgree.
  */
 import { describe, it, expect, beforeAll, afterAll, vi } from 'vitest';
@@ -31,7 +33,6 @@ import reportsRouter from '../../routes/reports';
 import { systemAccounts } from '../../services/systemAccounts';
 import { postJournalInTx } from '../../services/paymentRequestService';
 import { cashBookJournalRule } from '../../services/ledger/accountGuard';
-import { CASH_DAYS_PAGE } from '../../services/reports/dashboardCash';
 import {
   assertReportsAgree, createReportWorld, leaf, mapCashAccount, postReportJournal, postVolume, type ReportAccount, type ReportWorld,
 } from '../helpers/reportFixture';
@@ -208,6 +209,26 @@ d('dashboard cash widgets from the ledger (year 2413)', () => {
     });
   }, 60_000);
 
+  it('buckets by WIB business day: 00:30 WIB on 1 August is 1 August, 23:30 WIB on 31 July is 31 July', async () => {
+    await inRollback(async (tx, w) => {
+      const range = [`${Y}-07-30`, `${Y}-08-02`] as const;
+      const before = await widget(...range);
+      const flowBefore = await cashFlow(...range);
+      const { cash: bank, capital } = w.accounts;
+      await postReportJournal(tx, w, {
+        at: new Date(`${Y}-08-01T00:30:00.000+07:00`), // 17:30 UTC on 31 July
+        lines: [{ accountId: bank.id, debit: 4 * JT }, { accountId: capital.id, credit: 4 * JT }],
+      });
+      await postReportJournal(tx, w, {
+        at: new Date(`${Y}-07-31T23:30:00.000+07:00`),
+        lines: [{ accountId: capital.id, debit: 3 * JT }, { accountId: bank.id, credit: 3 * JT }],
+      });
+      const after = await widget(...range);
+      expect(dayDelta(before, after)).toEqual({ [`${Y}-07-31`]: [rp(0), rp(3 * JT)], [`${Y}-08-01`]: [rp(4 * JT), rp(0)] });
+      expect(sub(after.net, before.net)).toBe(sub((await cashFlow(...range)).netChange, flowBefore.netChange));
+    });
+  }, 60_000);
+
   it('cash position: ledger balance per CASH account at the date = cash flow closing cash; inactive accounts only with a balance', async () => {
     await inRollback(async (tx, w) => {
       const day = `${Y}-06-30`;
@@ -247,14 +268,13 @@ d('dashboard cash widgets from the ledger (year 2413)', () => {
     }, false);
   }, 60_000);
 
-  it('volume: 5,000 ledger rows, cash lines over several pages, are all counted', async () => {
+  it('volume: 5,000 ledger rows, 2,500 of them cash lines, are all counted', async () => {
     await inRollback(async (tx, w) => {
       const range = [`${Y}-08-01`, `${Y}-09-30`] as const;
       const before = await widget(...range);
       const flowBefore = await cashFlow(...range);
       const journals = 50;
       const pairs = 50;
-      expect(journals * pairs).toBeGreaterThan(CASH_DAYS_PAGE);
       const total = await postVolume(tx, w, { firstDay: range[0], journals, pairs, debitId: w.accounts.cash.id, creditId: w.accounts.revenue.id });
       const after = await widget(...range);
       expect(totals(before, after)).toEqual({ totalIn: total.toFixed(2), totalOut: rp(0), net: total.toFixed(2) });
