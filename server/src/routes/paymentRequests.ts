@@ -43,6 +43,7 @@ import {
   PaymentRequestSettlementPreviewSchema,
   PaymentRequestVerifySchema,
 } from '../utils/schemas';
+import { ACTIVE_REQUEST_JOURNAL } from '../services/paymentRequestJournals';
 import { can, isSuperAdminRole } from '../services/permissionService';
 import eamRoutes from './paymentRequestEam';
 import {
@@ -333,6 +334,15 @@ router.get('/:id', async (req: AuthRequest, res) => {
         settlementSupervisor: { select: { id: true, fullName: true } },
         settlementCashAccount: { select: { id: true, accountNumber: true, name: true } },
         settlementJournal: { select: { id: true, entryNumber: true, status: true } },
+        // Every active journal besides the payment; settlementJournal is the latest settlement only.
+        journals: {
+          where: ACTIVE_REQUEST_JOURNAL,
+          orderBy: [{ originDay: 'asc' }, { createdAt: 'asc' }],
+          select: {
+            id: true, kind: true, originDay: true, advanceAmount: true,
+            journalEntry: { select: { id: true, entryNumber: true, date: true, status: true } },
+          },
+        },
         settlementLines: {
           orderBy: { lineNo: 'asc' },
           include: { expenseAccount: { select: { id: true, accountNumber: true, name: true } } },

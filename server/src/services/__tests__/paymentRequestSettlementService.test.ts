@@ -68,6 +68,7 @@ function makeTx(pr: ReturnType<typeof makeRequest>, opts: { lines?: Row[]; fisca
       updateMany: vi.fn(async (_args: { where: Record<string, unknown>; data: Record<string, unknown> }) => ({ count: opts.claimCount ?? 1 })),
       update: vi.fn(async () => pr),
     },
+    paymentRequestJournal: { create: vi.fn(async (_args: { data: Record<string, unknown> }) => ({})) },
     paymentRequestLine: { findMany: vi.fn(async () => [{ id: 'p1', expenseAccountId: 'acc-6.20' }]) },
     paymentRequestSettlementLine: {
       findMany: vi.fn(async () => lines.map((l, i) => ({ lineNo: i + 1, ...l, amount: { toString: () => l.amount } }))),
@@ -205,6 +206,10 @@ describe('postSettlementInTx', () => {
     expect(claimed(tx).where.settlementStatus).toEqual({ in: ['PENDING_FINANCE'] });
     expect(claimed(tx).data).toMatchObject({ settlementStatus: 'SETTLED', settlementCashAccountId: 'acc-cash', settlementReference: 'SETOR-1', settlementRealized: '700000.00' });
     expect(tx.paymentRequest.update).toHaveBeenCalledWith({ where: { id: 'pr-1' }, data: { settlementJournalId: 'je-set' } });
+    // The row carries the whole advance, spent part and remainder, not the money spent.
+    expect(tx.paymentRequestJournal.create.mock.calls).toEqual([[{ data: {
+      paymentRequestId: 'pr-1', journalEntryId: 'je-set', kind: 'SETTLEMENT', originDay: new Date('2026-10-10T00:00:00.000Z'), advanceAmount: '1000000.00',
+    } }]]);
     expect(out.events[0]).toMatchObject({ kind: 'settlement_settled', amount: 700000 });
   });
 
@@ -224,6 +229,7 @@ describe('postSettlementInTx', () => {
     const items = journalItems(tx) as Array<{ accountId: string; debit: number; credit: number }>;
     expect(items.find((i) => i.accountId === 'acc-cash')).toMatchObject({ debit: 0, credit: 300000 });
     expect(items.find((i) => i.accountId === 'acc-6.10')).toMatchObject({ debit: 1_300_000 });
+    expect(tx.paymentRequestJournal.create.mock.calls[0]![0].data).toMatchObject({ advanceAmount: '1000000.00' });
   });
 
   it('requires the cash account when R ≠ A — nothing is posted', async () => {

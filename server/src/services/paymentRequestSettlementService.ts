@@ -6,7 +6,8 @@
  * notification events returned for the route to dispatch after commit.
  *
  * Posting (finance step) writes ONE balanced journal on the settlement date
- * through the open-fiscal-year guard; cancelling the posting voids it.
+ * through the open-fiscal-year guard and one payment_request_journals row;
+ * cancelling the posting voids the journal and keeps the row as history.
  */
 import type { Prisma } from '@prisma/client';
 import Decimal from 'decimal.js';
@@ -26,6 +27,7 @@ import {
   resolveAdvanceAccountId,
   type PrEvent,
 } from './paymentRequestService';
+import { advanceCredited, recordRequestJournalInTx } from './paymentRequestJournals';
 import {
   buildSettlementJournalLines,
   checkCancelSettlementPosting,
@@ -246,6 +248,13 @@ export async function postSettlementInTx(
   });
   const journal = await postJournalInTx(tx, { date, narration, fiscalYearId: fiscalYear.id, actorId: actor.id, now, lines: built.lines });
   await tx.paymentRequest.update({ where: { id }, data: { settlementJournalId: journal.id } });
+  await recordRequestJournalInTx(tx, {
+    paymentRequestId: id,
+    journalEntryId: journal.id,
+    kind: 'SETTLEMENT',
+    originDay: date,
+    advanceAmount: advanceCredited(built.lines, advanceAccountId),
+  });
   await addHistory(tx, {
     requestId: id,
     action: 'SETTLE_POST',

@@ -74,6 +74,8 @@ export const CONTROLS_AUDIT_CSV_COLUMNS = ['section', 'cause', 'key', 'document'
 export const REQUIRED_ROLE_SNAPSHOT: ColumnRef = { table: 'approval_requests', column: 'required_role' };
 /** Payment request decisions, read by self-approved when the table is there. */
 export const PAYMENT_REQUEST_DECIDERS: ColumnRef = { table: 'payment_requests', column: 'director_approved_by' };
+/** Every settlement journal of a request (10.P1a); without it only the latest, settlement_journal_id. */
+export const REQUEST_JOURNALS: ColumnRef = { table: 'payment_request_journals', column: 'journal_entry_id' };
 
 /** Request statuses still waiting for a decision (NeedsRevision comes back to Pending on resubmit). */
 export const OPEN_REQUEST_STATUSES = ['Pending', 'NeedsRevision'] as const;
