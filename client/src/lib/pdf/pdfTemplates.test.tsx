@@ -14,6 +14,7 @@ import ProductionRunPDF from './ProductionRunPDF';
 import { DailyReportPDF } from './DailyReportPDF';
 import { TrialBalancePDF, ProfitLossPDF, BalanceSheetPDF, CashFlowPDF, AgingPDF } from './ReportPDF';
 import { bsLabel, type BSSection } from './bsLabel';
+import type { PlLine } from '../profitLossStatement';
 import VehicleReportPDF from './VehicleReportPDF';
 import InspectionDetailPDF from './InspectionDetailPDF';
 import { PaymentRequestPDF, PaymentRequestSettlementPDF, type PaymentRequestPDFData } from './PaymentRequestPDF';
@@ -29,6 +30,27 @@ const bsEquity: BSSection[] = [{
     { name: 'Laba Tahun Berjalan', balance: 100, kind: 'currentProfit' },
   ],
 }];
+
+/** Multi-step P/L: sections with an account tree (a group's direct posting too), an empty section, subtotals, a loss. */
+const plStatement: PlLine[] = [
+  { type: 'section', key: 'REVENUE', label: 'Pendapatan Usaha', effect: 'ADD', total: 1000, accounts: [
+    { id: 'a41', name: 'Penjualan', accountNumber: '4.1', balance: 1000, children: [] },
+  ] },
+  { type: 'section', key: 'COGS', label: 'Harga Pokok Penjualan', effect: 'SUBTRACT', total: 800, accounts: [
+    { id: 'g5', name: 'Beban Pokok Penjualan', accountNumber: '5', isGroup: true, balance: 800, children: [
+      { id: 'a511', name: 'Selisih Harga', accountNumber: '5.11', balance: 50, children: [] },
+      { id: 'g5:direct', name: 'Saldo Langsung Grup', accountNumber: '5', balance: 750, kind: 'detail', detail: 'groupDirect', accountId: 'g5', children: [] },
+    ] },
+  ] },
+  { type: 'subtotal', key: 'GROSS_PROFIT', label: 'Laba Kotor', amount: 200 },
+  { type: 'section', key: 'OPERATING_EXPENSE', label: 'Beban Usaha', effect: 'SUBTRACT', total: 300, accounts: [
+    { id: 'a61', name: 'Beban Internet', accountNumber: '6.1', balance: 300, children: [] },
+  ] },
+  { type: 'subtotal', key: 'OPERATING_PROFIT', label: 'Laba Usaha', amount: -100 },
+  { type: 'section', key: 'UNCLASSIFIED_EXPENSE', label: 'Beban Belum Diklasifikasi', effect: 'SUBTRACT', total: 0, accounts: [] },
+  { type: 'subtotal', key: 'PROFIT_BEFORE_TAX', label: 'Laba Sebelum Pajak', amount: -100 },
+  { type: 'subtotal', key: 'NET_PROFIT', label: 'Laba Bersih', amount: -100 },
+];
 
 const company = { name: 'PT Contoh Pangan', address: 'Bandar Lampung', phone: null, email: null, taxId: null, logoUrl: null };
 const co = { ...company, invoiceSettings: null };
@@ -125,7 +147,8 @@ const cases: Array<[string, () => ReactElement]> = [
       rows={[{ accountNumber: '6.9', accountName: 'Beban Lama', openingDebit: 0, openingCredit: 0, debit: 10, credit: 0, closingDebit: 10, closingCredit: 0, isActive: false }]}
       totals={{ openingDebit: 0, openingCredit: 0, debit: 10, credit: 0, closingDebit: 10, closingCredit: 0 }} />
   )],
-  ['ProfitLossPDF', () => <ProfitLossPDF company={company} period="Okt 2026" revenue={[]} expense={[]} totalRevenue={0} totalExpense={0} netProfit={0} />],
+  ['ProfitLossPDF', () => <ProfitLossPDF company={company} period="Okt 2026" statement={[]} />],
+  ['ProfitLossPDF (laba rugi bertingkat)', () => <ProfitLossPDF company={company} period="2026-01-01 s/d 2026-12-31" statement={plStatement} />],
   ['BalanceSheetPDF', () => (
     <BalanceSheetPDF company={company} asOf="2026-10-31" assets={[]} totalAssets={0} liabilities={[]} equity={[]} totalLiabilities={0} totalEquity={0} />
   )],

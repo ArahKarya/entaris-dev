@@ -345,11 +345,24 @@
     "profitLoss": {
       "title": "PROFIT AND LOSS STATEMENT",
       "docRef": "Profit and Loss Statement",
-      "revenue": "REVENUE",
-      "totalRevenue": "Total Revenue",
-      "expense": "EXPENSES",
-      "totalExpense": "Total Expenses",
-      "netProfit": "NET PROFIT"
+      "lines": {
+        "REVENUE": "Operating Revenue",
+        "COGS": "Cost of Goods Sold",
+        "GROSS_PROFIT": "Gross Profit",
+        "OPERATING_EXPENSE": "Operating Expenses",
+        "OPERATING_PROFIT": "Operating Profit",
+        "OTHER_INCOME": "Other Income",
+        "OTHER_EXPENSE": "Other Expenses",
+        "FINANCE_COST": "Finance Costs",
+        "UNCLASSIFIED_REVENUE": "Unclassified Revenue",
+        "UNCLASSIFIED_EXPENSE": "Unclassified Expenses",
+        "PROFIT_BEFORE_TAX": "Profit Before Tax",
+        "INCOME_TAX": "Income Tax Expense",
+        "NET_PROFIT": "Net Profit (Loss)"
+      },
+      "sectionTotal": "Total {{section}}",
+      "emptySection": "No balance",
+      "groupDirect": "Direct Group Balance"
     },
     "balanceSheet": {
       "title": "BALANCE SHEET",

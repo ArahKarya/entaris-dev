@@ -78,8 +78,7 @@ function build(kind: PdfKind, p: any, company: PdfCompany, rp: ReportParams = {}
     case 'report_profit_loss':
       return {
         element: (
-          <ProfitLossPDF company={company} period={rangeLabel(rp)} revenue={p.revenue ?? []} expense={p.expense ?? []}
-            totalRevenue={p.totalRevenue ?? 0} totalExpense={p.totalExpense ?? 0} netProfit={p.netProfit ?? 0} />
+          <ProfitLossPDF company={company} period={rangeLabel(rp)} statement={p.statement ?? []} />
         ),
         fileName: `Laba-Rugi-${rp.startDate}-sd-${rp.endDate}.pdf`,
       };

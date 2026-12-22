@@ -306,11 +306,39 @@ describe('laporan (docId = parameter)', () => {
     expect(f).not.toHaveBeenCalled();
   });
 
+  /** Current GET /reports/profit-loss shape: sections (one with a group's direct posting), subtotals, summary, meta. */
+  const plAccount = (id: string, name: string, accountNumber: string, balance: number, extra: Record<string, unknown> = {}) => (
+    { id, name, accountNumber, isGroup: false, balance, children: [], kind: 'account', accountId: id, selectable: true, ...extra });
+  const PL_BODY = {
+    revenue: [plAccount('a41', 'Penjualan', '4.1', 15000000)],
+    expense: [plAccount('g5', 'Beban Pokok Penjualan', '5', 4000000, { isGroup: true, selectable: false })],
+    totalRevenue: 15000000, totalExpense: 4000000, netProfit: 11000000,
+    statement: [
+      { type: 'section', key: 'REVENUE', label: 'Pendapatan Usaha', effect: 'ADD', total: 15000000, accounts: [plAccount('a41', 'Penjualan', '4.1', 15000000)] },
+      { type: 'section', key: 'COGS', label: 'Harga Pokok Penjualan', effect: 'SUBTRACT', total: 4000000, accounts: [
+        plAccount('g5', 'Beban Pokok Penjualan', '5', 4000000, { isGroup: true, selectable: false, children: [
+          plAccount('a511', 'Selisih Harga Pembelian', '5.11', 1000000),
+          plAccount('g5:direct', 'Saldo Langsung Grup', '5', 3000000, { kind: 'detail', detail: 'groupDirect', accountId: 'g5' }),
+        ] }),
+      ] },
+      { type: 'subtotal', key: 'GROSS_PROFIT', label: 'Laba Kotor', amount: 11000000 },
+      { type: 'section', key: 'OPERATING_EXPENSE', label: 'Beban Usaha', effect: 'SUBTRACT', total: 0, accounts: [] },
+      { type: 'subtotal', key: 'OPERATING_PROFIT', label: 'Laba Usaha', amount: 11000000 },
+      { type: 'subtotal', key: 'PROFIT_BEFORE_TAX', label: 'Laba Sebelum Pajak', amount: 11000000 },
+      { type: 'section', key: 'INCOME_TAX', label: 'Beban Pajak Penghasilan', effect: 'SUBTRACT', total: 0, accounts: [] },
+      { type: 'subtotal', key: 'NET_PROFIT', label: 'Laba Bersih', amount: 11000000 },
+    ],
+    summary: {
+      revenue: 15000000, cogs: 4000000, grossProfit: 11000000, operatingExpense: 0, operatingProfit: 11000000, otherIncome: 0,
+      otherExpense: 0, financeCost: 0, unclassified: 0, profitBeforeTax: 11000000, incomeTax: 0, netProfit: 11000000,
+    },
+    meta: { startDate: '2026-01-01', endDate: '2026-03-31', unclassified: [] },
+  };
+
   const hasBundleR = existsSync(pdfBundlePath());
   (hasBundleR ? it : it.skip)('merender PDF nyata untuk 6 laporan', async () => {
-    const accts = [{ name: 'Penjualan', accountNumber: '4.1', balance: 15000000 }];
     const bodies: Record<string, unknown> = {
-      'profit-loss': { revenue: accts, expense: [{ name: 'Beban Gaji', accountNumber: '5.1', balance: 4000000 }], totalRevenue: 15000000, totalExpense: 4000000, netProfit: 11000000 },
+      'profit-loss': PL_BODY,
       'balance-sheet': { assets: [{ name: 'Kas', balance: 9000000 }], liabilities: [{ name: 'Utang Usaha', balance: 2000000 }], equity: [{ name: 'Modal', balance: 7000000 }], totalAssets: 9000000, totalLiabilities: 2000000, totalEquity: 7000000 },
       'trial-balance': {
         rows: [
@@ -337,6 +365,7 @@ describe('laporan (docId = parameter)', () => {
       ['report_trial_balance', '2026-01-01..2026-03-31', 'Neraca-Saldo-2026-01-01-sd-2026-03-31.pdf'],
       ['report_cash_flow', '2026-01-01..2026-03-31', 'Arus-Kas-2026-01-01-sd-2026-03-31.pdf'],
     ];
+    const sizes: Record<string, number> = {};
     for (const [kind, spec, name] of cases) {
       const r = await resolveDocumentPdf({ userId: 'u1', role: 'Admin' }, `${kind}:${spec}`);
       expect(r.ok, kind).toBe(true);
@@ -344,9 +373,15 @@ describe('laporan (docId = parameter)', () => {
         expect(r.fileName).toBe(name);
         expect(r.buffer.subarray(0, 5).toString()).toBe('%PDF-');
         expect(r.buffer.length).toBeGreaterThan(2000);
+        sizes[kind] = r.buffer.length;
         if (process.env.PDF_DUMP_DIR) writeFileSync(`${process.env.PDF_DUMP_DIR}/${name}`, r.buffer);
       }
     }
+    // The statement rows are drawn: an empty statement (header and footer only) renders a smaller file.
+    bodies['profit-loss'] = { ...PL_BODY, statement: [] };
+    const plEmpty = await resolveDocumentPdf({ userId: 'u1', role: 'Admin' }, 'report_profit_loss:2026-01-01..2026-03-31');
+    expect(plEmpty.ok).toBe(true);
+    if (plEmpty.ok) expect(sizes.report_profit_loss).toBeGreaterThan(plEmpty.buffer.length);
     const ag = await resolveDocumentPdf({ userId: 'u1', role: 'Admin' }, 'report_aging:Customer');
     expect(ag.ok).toBe(true);
     if (ag.ok) {

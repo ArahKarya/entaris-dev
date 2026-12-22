@@ -1,5 +1,6 @@
 import Decimal from 'decimal.js';
 import type { JournalSourceType, Prisma, RootType } from '@prisma/client';
+import type { CashFlowCategory, ReportGroup } from '../../services/coa/reportAttributes';
 import { postJournal, type PostedJournal } from '../../services/ledger/postJournal';
 import { manualJournalRule } from '../../services/ledger/accountGuard';
 import { addDays } from '../../utils/businessDate';
@@ -19,9 +20,9 @@ export interface ReportAccount {
 /**
  * Report fixture world (plan step 9 §2.6): a fiscal year over the fixture year, a Customer and a
  * Supplier, and a mini chart of leaf accounts, one per seed pattern a report reads (cash, receivable,
- * payable, capital, revenue, expense). The leaves have no parent and no system-account role, so
- * nothing outside the test classifies them; PR-9.G1 adds the report attributes, 9.A1 party openings,
- * 9.B1 bank statements.
+ * payable, capital, revenue, COGS, operating expense, income tax). The leaves have no parent and no
+ * system-account role, so nothing outside the test classifies them; each carries its own report
+ * attributes (seed pattern values, PR-9.G1/9.G2). 9.A1 adds party openings, 9.B1 bank statements.
  */
 export interface ReportWorld {
   year: number;
@@ -29,12 +30,18 @@ export interface ReportWorld {
   userId: string;
   customer: { id: string };
   supplier: { id: string };
-  accounts: Record<'cash' | 'receivable' | 'payable' | 'capital' | 'revenue' | 'expense', ReportAccount>;
+  accounts: Record<'cash' | 'receivable' | 'payable' | 'capital' | 'revenue' | 'cogs' | 'expense' | 'incomeTax', ReportAccount>;
 }
 
-async function leaf(tx: Tx, label: string, rootType: RootType): Promise<ReportAccount> {
+async function leaf(
+  tx: Tx,
+  label: string,
+  rootType: RootType,
+  reportGroup: ReportGroup,
+  cashFlowCategory: CashFlowCategory | null,
+): Promise<ReportAccount> {
   const a = await tx.account.create({
-    data: { name: `IT-RF ${label}`, accountNumber: `IT-RF-${label}-${tag()}`, accountType: rootType, rootType },
+    data: { name: `IT-RF ${label}`, accountNumber: `IT-RF-${label}-${tag()}`, accountType: rootType, rootType, reportGroup, cashFlowCategory },
   });
   return { id: a.id, rootType };
 }
@@ -53,12 +60,14 @@ export async function createReportWorld(tx: Tx, year: number): Promise<ReportWor
     customer: { id: customer.id },
     supplier: { id: supplier.id },
     accounts: {
-      cash: await leaf(tx, 'KAS', 'ASSET'),
-      receivable: await leaf(tx, 'PIUTANG', 'ASSET'),
-      payable: await leaf(tx, 'HUTANG', 'LIABILITY'),
-      capital: await leaf(tx, 'MODAL', 'EQUITY'),
-      revenue: await leaf(tx, 'PENDAPATAN', 'REVENUE'),
-      expense: await leaf(tx, 'BEBAN', 'EXPENSE'),
+      cash: await leaf(tx, 'KAS', 'ASSET', 'CURRENT_ASSET', 'CASH'),
+      receivable: await leaf(tx, 'PIUTANG', 'ASSET', 'CURRENT_ASSET', 'OPERATING'),
+      payable: await leaf(tx, 'HUTANG', 'LIABILITY', 'CURRENT_LIABILITY', 'OPERATING'),
+      capital: await leaf(tx, 'MODAL', 'EQUITY', 'EQUITY', 'FINANCING'),
+      revenue: await leaf(tx, 'PENDAPATAN', 'REVENUE', 'REVENUE', 'OPERATING'),
+      cogs: await leaf(tx, 'HPP', 'EXPENSE', 'COGS', 'OPERATING'),
+      expense: await leaf(tx, 'BEBAN', 'EXPENSE', 'OPERATING_EXPENSE', 'OPERATING'),
+      incomeTax: await leaf(tx, 'PPH-BADAN', 'EXPENSE', 'INCOME_TAX', 'OPERATING'),
     },
   };
 }
