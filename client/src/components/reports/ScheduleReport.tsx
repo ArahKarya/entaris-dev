@@ -8,7 +8,7 @@ import { ReportPage, ReportState, ReportSummaryCards, type SummaryItem } from '@
 import { formatDate, formatRupiah } from '@/lib/format';
 import { cn } from '@/lib/utils';
 
-export type ScheduleStatus = 'overdue' | 'due_soon' | 'on_track' | 'no_due_date';
+export type ScheduleStatus = 'overdue' | 'due_soon' | 'on_track';
 
 export interface ScheduleInvoice {
   id: string;
@@ -31,7 +31,6 @@ const STATUS: Record<ScheduleStatus, StatusMeta> = {
   overdue: { labelKey: 'scheduleReport.status.overdue', variant: 'danger', icon: AlertTriangle },
   due_soon: { labelKey: 'scheduleReport.status.due_soon', variant: 'warning', icon: Clock },
   on_track: { labelKey: 'scheduleReport.status.on_track', variant: 'success', icon: CheckCircle2 },
-  no_due_date: { labelKey: 'scheduleReport.status.no_due_date', variant: 'neutral', icon: Clock },
 };
 
 export interface ScheduleReportProps {

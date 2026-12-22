@@ -103,8 +103,7 @@
     "status": {
       "overdue": "Jatuh Tempo",
       "due_soon": "Segera",
-      "on_track": "On Track",
-      "no_due_date": "Tanpa Jatuh Tempo"
+      "on_track": "On Track"
     },
     "daysOverdue_one": "{{count}} hari lewat",
     "daysOverdue_other": "{{count}} hari lewat",

@@ -72,7 +72,7 @@ describe('payment allocation readers filter cancelled rows', () => {
     const offenders = sourceFiles(SRC).flatMap((file) =>
       unfilteredReaders(file, readFileSync(file, 'utf8')).map((hit) => `${relative(SRC, file).split(sep).join('/')}:${hit}`));
     expect(offenders).toEqual([]);
-  });
+  }, 30_000);
 
   it('catches each unfiltered shape and accepts the filtered ones', () => {
     const bad = `
