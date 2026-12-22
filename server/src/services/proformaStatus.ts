@@ -9,11 +9,19 @@ export type ProformaDisplayStatus =
 export interface ProformaPaymentInfo {
   /** Jumlah yang ditagih: requestedAmount, atau grandTotal bila tagih penuh. */
   target: number;
-  /** Total Customer Deposit aktif (Submitted) yang tertaut ke proforma ini. */
+  /** Total Customer Deposit aktif (Submitted) yang tertaut ke proforma ini, dikurangi refund-nya. */
   paid: number;
   remaining: number;
   /** Persentase terbayar terhadap target, dibatasi 0-100. */
   paidPct: number;
+}
+
+/**
+ * What a linked deposit still pays toward the proforma: its amount less what was refunded (owner
+ * decision #23, plan step 8). Applying it to an Invoice does not lower it: that is still paid.
+ */
+export function netDepositPaid(deposit: { amount: Decimal.Value; refundedAmount: Decimal.Value }): Decimal {
+  return new Decimal(deposit.amount).minus(new Decimal(deposit.refundedAmount));
 }
 
 export function computePaymentInfo(

@@ -3,7 +3,9 @@ import { systemAccounts } from '../../services/systemAccounts';
 import { submitSalesInvoiceInTx } from '../../services/salesInvoiceSubmit';
 import { submitPurchaseInvoiceInTx } from '../../services/purchaseInvoiceSubmit';
 import { submitPaymentInTx, type PaymentType } from '../../services/paymentSubmit';
-import { findApSubledgerDiffs, findArSubledgerDiffs, findCustomerDepositDiffs } from '../../services/ledger/arSubledgerCheck';
+import {
+  findApSubledgerDiffs, findArSubledgerDiffs, findCustomerDepositCounterDiffs, findCustomerDepositDiffs,
+} from '../../services/ledger/arSubledgerCheck';
 import { findVendorDepositCounterDiffs, findVendorDepositDiffs } from '../../services/purchasing/purchaseSubledgerCheck';
 import { createFiscalYear } from './periodFixture';
 import { createPurchaseLineAccount, piServiceLine } from './purchaseFlowFixture';
@@ -139,8 +141,8 @@ export const vendorDeposit = (tx: Tx, w: PaymentFlowWorld, input: PaymentInput) 
 
 /**
  * Fails when, for the given parties, a subledger differs from the GL (plan step 8 §1 rule 11): AR,
- * AP, Customer deposits, Supplier deposits, and the cached Supplier deposit counter
- * (parties.deposit_balance). The Customer deposit counter joins with PR-8.D4.
+ * AP, Customer deposits, Supplier deposits, and the cached deposit counters of both sides
+ * (parties.deposit_balance, parties.customer_deposit_balance).
  */
 export async function assertArApClean(tx: Tx, partyIds: readonly string[]): Promise<void> {
   const scope = { partyIds: [...partyIds] };
@@ -148,6 +150,7 @@ export async function assertArApClean(tx: Tx, partyIds: readonly string[]): Prom
     ['AR', await findArSubledgerDiffs(tx, scope)],
     ['AP', await findApSubledgerDiffs(tx, scope)],
     ['Customer deposit', await findCustomerDepositDiffs(tx, scope)],
+    ['Customer deposit counter', await findCustomerDepositCounterDiffs(tx, scope)],
     ['Supplier deposit', await findVendorDepositDiffs(tx, scope)],
     ['Supplier deposit counter', await findVendorDepositCounterDiffs(tx, scope)],
   ] as const;

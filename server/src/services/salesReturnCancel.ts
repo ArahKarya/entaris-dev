@@ -13,8 +13,15 @@ import { assertDepositCreditReleasableInTx, releaseDepositCreditInTx } from './d
 
 type Tx = Prisma.TransactionClient;
 
-/** The checks the return cancel has always made on its credit (no change of behavior in PR-8.F2). */
-const CUSTOMER_CREDIT_RELEASE = { side: 'CUSTOMER', checkRefunded: false, allowReleased: true } as const;
+/**
+ * The return cancel refuses a credit that is applied, refunded or already cancelled (PR-8.D4, plan
+ * step 8 §2.4: a refunded credit used to be released anyway, leaving the Customer deposit short by
+ * the refund). A legacy credit cancelled from the deposit menu (before DEPOSIT_FROM_SALES_RETURN,
+ * Oct 2026) already took its 2.1.2 amount off against opening equity; voiding the return journal
+ * would take it off a second time, so such a return is fixed by a correcting journal or the
+ * Customer's opening balance instead.
+ */
+const CUSTOMER_CREDIT_RELEASE = { side: 'CUSTOMER' } as const;
 
 /**
  * Cancel a sales return + reverse every side-effect it created (mirror of
@@ -26,7 +33,8 @@ const CUSTOMER_CREDIT_RELEASE = { side: 'CUSTOMER', checkRefunded: false, allowR
  *     warehouse no longer holds it (opts bypass); when goods of the item went out since, the value
  *     they took differently comes back as a true-up against COGS (E3-R8)
  *   - restore the original invoice's outstanding by arReducedAmount
- *   - release the linked Customer credit (services/depositCredit.ts; blocked if already applied)
+ *   - release the linked Customer credit (services/depositCredit.ts; blocked if applied, refunded or
+ *     already cancelled)
  *   - recompute party outstanding
  * Rejected with PERIOD_CLOSED when the return's fiscal year, or a journal's, is closed.
  * `trail` (who and why) is stored on the voided journals and the cancelled deposit.
@@ -37,11 +45,14 @@ export async function cancelSalesReturnInTx(
   trail?: CancelTrail,
   opts: NegativeStockBypass = {},
 ): Promise<{ id: string; status: 'Cancelled' }> {
-  // AR row and invoice first, the order return submit and invoice cancel take (lock order in
-  // services/inventory/stockLocks.ts): the journal voids below lock AR while this holds item rows.
-  // The return's invoice never changes, so the plain read is safe.
-  const head = await tx.salesReturn.findUnique({ where: { id: returnId }, select: { salesInvoiceId: true } });
+  // Its credit Payment first (step 0), then the AR row and invoice, the order return submit and
+  // invoice cancel take (lock order in services/inventory/stockLocks.ts): a deposit apply of the
+  // credit holds it before AR, so taking AR first could deadlock against it, and the journal voids
+  // below lock AR while this holds item rows. The return's invoice and credit never change, so the
+  // plain read is safe.
+  const head = await tx.salesReturn.findUnique({ where: { id: returnId }, select: { salesInvoiceId: true, customerDepositId: true } });
   if (!head) throw new BusinessError('Retur tidak ditemukan.');
+  if (head.customerDepositId) await tx.$queryRaw`SELECT id FROM payments WHERE id = ${head.customerDepositId} FOR UPDATE`;
   await lockArThenSalesInvoiceInTx(tx, head.salesInvoiceId);
   // Row lock: a second concurrent cancel waits here, then sees status Cancelled.
   await tx.$queryRaw`SELECT id FROM sales_returns WHERE id = ${returnId} FOR UPDATE`;
@@ -55,9 +66,8 @@ export async function cancelSalesReturnInTx(
   await claimCancel(tx.salesReturn, ret.id, { status: 'Cancelled', cancelledAt: new Date() });
   await assertPeriodOpen(tx, { fiscalYearId: ret.fiscalYearId, date: ret.date }, 'retur');
 
-  // Block if the credit (customer deposit) it created has been applied. A refunded credit still
-  // goes (checkRefunded false, plan step 8 §2.4) until PR-8.D4 changes that with its lock order;
-  // so does a legacy credit already cancelled from the deposit menu (allowReleased).
+  // Block if the credit (customer deposit) it created has been applied or refunded: cancel the
+  // application or the refund first. Checked under the credit's lock, so neither can start meanwhile.
   if (ret.customerDepositId) {
     await assertDepositCreditReleasableInTx(tx, ret.customerDepositId, CUSTOMER_CREDIT_RELEASE);
   }
@@ -106,7 +116,7 @@ export async function cancelSalesReturnInTx(
   }
 
   // Release the Customer credit (liability already reversed via main JE): its Payment cancelled,
-  // the cached deposit balance down. Same place as before, so the lock order is unchanged.
+  // the cached deposit balance down. Its row is already locked (step 0).
   if (ret.customerDepositId) {
     await releaseDepositCreditInTx(tx, ret.customerDepositId, { ...CUSTOMER_CREDIT_RELEASE, trail });
   }

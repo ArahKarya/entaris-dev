@@ -229,7 +229,7 @@ describe('party opening balance', () => {
     const tx = makeTx({ journals: [legacy], payments: [{ id: 'pay-old', journalEntryId: 'je-old', amount: D(300) }] });
     const out = await setOpeningBalanceInTx(tx as any, input('CDEP', '400', { asOfDate: DAY }));
     expect(out).toMatchObject({ action: 'replaced', cancelled: ['JV-of-pay-old'] });
-    expect(mocks.cancelDepositPaymentInTx).toHaveBeenCalledWith(tx, 'pay-old', 'CUSTOMER', expect.objectContaining({ cancelledById: 'u1' }), { periodOptions: { ignoreLock: false } });
+    expect(mocks.cancelDepositPaymentInTx).toHaveBeenCalledWith(tx, 'pay-old', 'CUSTOMER', expect.objectContaining({ cancelledById: 'u1' }), { periodOptions: { ignoreLock: false }, reverseLegacyWithoutJournal: true });
     expect(mocks.cancelJournalsInTx).toHaveBeenCalledWith(tx, [], expect.anything());
     expect(tx.payment.create.mock.calls[0][0].data).toMatchObject({ paymentType: 'CustomerDeposit', accountId: 'eq', amount: '400.00', paymentNumber: 'PAY-215601-0009' });
     expect(mocks.postJournal.mock.calls[0][1]).toMatchObject({ sourceKey: 'OPENING:PARTY:p1:CDEP', entryNumber: 'JV-215601-0009' });

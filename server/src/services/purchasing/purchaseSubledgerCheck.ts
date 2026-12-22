@@ -14,7 +14,9 @@
 // Detection only, for the health check (routes/health/purchaseChecks.ts). Today's balances, no year
 // scope: the year-close gate for these two is deferred (plan §9).
 import { Prisma } from '@prisma/client';
-import { partyLedgerSql, subledgerDiffs, SUBLEDGER_TOLERANCE, type PartySubledgerDiff } from '../ledger/arSubledgerCheck';
+import {
+  depositCounterDiffs, partyLedgerSql, subledgerDiffs, type DepositCounterDiff, type PartySubledgerDiff,
+} from '../ledger/arSubledgerCheck';
 import { loadFormerRoleMoves, roleAccountIds } from '../ledger/partyRules';
 
 type Tx = Prisma.TransactionClient;
@@ -104,17 +106,7 @@ export async function findVendorDepositDiffs(tx: Tx, scope: PurchaseSubledgerSco
   return subledgerDiffs(tx, gl, vendorDepositLeftSql, scope, null);
 }
 
-export interface DepositCounterDiff {
-  partyId: string;
-  partyName: string;
-  partyType: string;
-  /** parties.deposit_balance. */
-  stored: Prisma.Decimal;
-  /** What is left of the party's deposits. */
-  expected: Prisma.Decimal;
-  /** stored - expected. */
-  difference: Prisma.Decimal;
-}
+export type { DepositCounterDiff };
 
 /**
  * The cached Supplier deposit balance (parties.deposit_balance, what the invoice form offers under
@@ -122,26 +114,5 @@ export interface DepositCounterDiff {
  * keeps 0 here (its deposits sit in customer_deposit_balance). Largest difference first.
  */
 export async function findVendorDepositCounterDiffs(tx: Tx, scope: PurchaseSubledgerScope = {}): Promise<DepositCounterDiff[]> {
-  if (scope.partyIds?.length === 0) return [];
-  const only = scope.partyIds ? Prisma.sql`AND p.id IN (${Prisma.join(scope.partyIds)})` : Prisma.empty;
-  const rows = await tx.$queryRaw<{ party_id: string; party_name: string; party_type: string; stored: string; expected: string }[]>`
-    SELECT p.id AS party_id, p.name AS party_name, p."partyType"::text AS party_type,
-           p.deposit_balance::text AS stored, COALESCE(s.amount, 0)::text AS expected
-      FROM parties p
-      LEFT JOIN (${vendorDepositLeftSql}) s ON s.party_id = p.id
-     WHERE ABS(p.deposit_balance - COALESCE(s.amount, 0)) > ${SUBLEDGER_TOLERANCE}::numeric ${only}
-     ORDER BY ABS(p.deposit_balance - COALESCE(s.amount, 0)) DESC, p.name
-  `;
-  return rows.map((r) => {
-    const stored = new Prisma.Decimal(r.stored);
-    const expected = new Prisma.Decimal(r.expected);
-    return {
-      partyId: r.party_id,
-      partyName: r.party_name,
-      partyType: r.party_type,
-      stored,
-      expected,
-      difference: stored.minus(expected),
-    };
-  });
+  return depositCounterDiffs(tx, 'deposit_balance', vendorDepositLeftSql, scope);
 }

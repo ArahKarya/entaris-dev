@@ -10,7 +10,7 @@ import { CreateProformaSchema, UpdateProformaSchema } from '../utils/schemas';
 import { logger } from '../lib/logger';
 import { parseListPaging } from '../utils/listQuery';
 import { resolveItems, computeTotals } from '../services/salesDocTotals';
-import { computePaymentInfo, deriveDisplayStatus } from '../services/proformaStatus';
+import { computePaymentInfo, deriveDisplayStatus, netDepositPaid } from '../services/proformaStatus';
 
 const router = Router();
 
@@ -31,15 +31,15 @@ const DETAIL_INCLUDE = {
   salesInvoice: { select: { id: true, invoiceNumber: true, date: true, grandTotal: true } },
   deposits: {
     where: { status: 'Submitted', paymentType: 'CustomerDeposit' },
-    select: { id: true, paymentNumber: true, date: true, amount: true },
+    select: { id: true, paymentNumber: true, date: true, amount: true, refundedAmount: true },
     orderBy: { date: 'asc' },
   },
 } satisfies Prisma.ProformaInvoiceInclude;
 
-type ProformaWithDeposits = Prisma.ProformaInvoiceGetPayload<{ include: { deposits: { select: { amount: true } } } }>;
+type ProformaWithDeposits = Prisma.ProformaInvoiceGetPayload<{ include: { deposits: { select: { amount: true; refundedAmount: true } } } }>;
 
 function withPayment<T extends ProformaWithDeposits>(pf: T) {
-  const payment = computePaymentInfo(pf.grandTotal, pf.requestedAmount, pf.deposits.map((d) => d.amount));
+  const payment = computePaymentInfo(pf.grandTotal, pf.requestedAmount, pf.deposits.map(netDepositPaid));
   const displayStatus = deriveDisplayStatus(pf.status, pf.validUntil, payment);
   return { ...pf, payment, displayStatus };
 }
@@ -74,7 +74,7 @@ router.get('/', async (req, res) => {
       include: {
         customer: { select: { id: true, name: true, phone: true, email: true } },
         items: true,
-        deposits: { where: { status: 'Submitted', paymentType: 'CustomerDeposit' }, select: { amount: true } },
+        deposits: { where: { status: 'Submitted', paymentType: 'CustomerDeposit' }, select: { amount: true, refundedAmount: true } },
         quotation: { select: { id: true, quotationNumber: true } },
         salesOrder: { select: { id: true, soNumber: true } },
         salesInvoice: { select: { id: true, invoiceNumber: true } },
@@ -257,15 +257,24 @@ router.patch('/:id/send', async (req, res) => {
 router.patch('/:id/cancel', requireCap('doc.cancel'), async (req, res) => {
   try {
     const result = await prisma.$transaction(async (tx) => {
-      const pf = await tx.proformaInvoice.findUnique({ where: { id: req.params.id as string } });
+      const id = req.params.id as string;
+      // Step 0 of the lock order (step 8 §2.2): the linked DP rows, so a refund cancel running at the
+      // same time either finishes first (and its DP blocks below) or waits and sees the cancelled proforma.
+      await tx.$queryRaw`SELECT id FROM payments WHERE proforma_invoice_id = ${id} AND payment_type = 'CustomerDeposit' ORDER BY id FOR UPDATE`;
+      const pf = await tx.proformaInvoice.findUnique({ where: { id } });
       if (!pf) throw new BusinessError('Proforma Invoice tidak ditemukan.');
       if (pf.status === 'Cancelled') throw new BusinessError('Proforma Invoice sudah dibatalkan.');
       if (pf.status === 'Converted') {
         throw new BusinessError('Proforma sudah dikonversi ke Sales Invoice. Batalkan invoice-nya terlebih dulu.');
       }
-      const activeDeposits = await tx.payment.count({
+      // A fully refunded DP stays Submitted and cannot be cancelled from the deposit menu, so it
+      // must not block here: only a DP that still pays something toward the proforma does. Its
+      // refunds cannot be cancelled afterwards (DEPOSIT_REFUND_PROFORMA_CANCELLED, depositRefundCancel.ts).
+      const linkedDeposits = await tx.payment.findMany({
         where: { proformaInvoiceId: pf.id, status: 'Submitted', paymentType: 'CustomerDeposit' },
+        select: { amount: true, refundedAmount: true },
       });
+      const activeDeposits = linkedDeposits.filter((dp) => netDepositPaid(dp).gt(0)).length;
       if (activeDeposits > 0) {
         throw new BusinessError(`Masih ada ${activeDeposits} uang muka aktif tertaut. Batalkan uang muka itu dulu lewat menu Uang Muka Customer.`);
       }
@@ -284,7 +293,7 @@ router.get('/:id/convert-payload', async (req, res) => {
     if (pf.status !== 'Sent') {
       return res.status(400).json({ error: `Hanya proforma berstatus Sent yang bisa dikonversi. Status saat ini: ${pf.status}.` });
     }
-    const payment = computePaymentInfo(pf.grandTotal, pf.requestedAmount, pf.deposits.map((d) => d.amount));
+    const payment = computePaymentInfo(pf.grandTotal, pf.requestedAmount, pf.deposits.map(netDepositPaid));
     return res.json({
       proformaId: pf.id,
       proformaNumber: pf.proformaNumber,

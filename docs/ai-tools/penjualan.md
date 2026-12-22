@@ -397,7 +397,7 @@ Tool `crm_*` (modul `crm`) membantu sales yang sibuk agar tidak ada prospek atau
 
 ### cdep_cancel
 
-**Ringkasan:** Membatalkan uang muka pelanggan: jurnal penerimaan dibalik, saldo uang muka pelanggan berkurang, status Cancelled. Ditolak bila sudah dipakai pada Invoice atau sudah pernah di-refund. Butuh capability doc.cancel.
+**Ringkasan:** Membatalkan uang muka pelanggan: jurnal penerimaan dibalik, saldo uang muka pelanggan berkurang, status Cancelled. Ditolak bila sudah dipakai pada Invoice atau sudah pernah di-refund. Uang muka lama tanpa jurnal ditolak (DEPOSIT_LEGACY_NO_JOURNAL; perbaiki lewat saldo awal pihak). Butuh capability doc.cancel.
 
 - **Risk / tier:** `critical` / Wajib-Approve
 - **Draft-capable:** tidak (efek langsung)
@@ -654,6 +654,7 @@ Tool `crm_*` (modul `crm`) membantu sales yang sibuk agar tidak ada prospek atau
 - 403: tanpa capability doc.cancel
 - 400: alasan pembatalan maksimal 500 karakter
 - 400 DEPOSIT_REFUND_MISMATCH: jurnal milik dokumen refund PAY dari uang muka lain
+- 400 DEPOSIT_REFUND_PROFORMA_CANCELLED: uang muka tertaut ke Proforma Invoice yang sudah dibatalkan; refund-nya tetap (bila uangnya kembali diterima, catat uang muka baru)
 
 **Tool terkait:** [`cdep_refund_list`](#cdep_refund_list), [`cdep_cancel`](#cdep_cancel), [`cdep_refund_payment_cancel`](#cdep_refund_payment_cancel)
 
@@ -761,6 +762,7 @@ Tool `crm_*` (modul `crm`) membantu sales yang sibuk agar tidak ada prospek atau
 - 400 DEPOSIT_REFUND_OVER_CANCEL: jumlah refund melebihi refundedAmount tercatat; koreksi lewat jurnal manual
 - 403: tanpa capability doc.cancel
 - 400: alasan pembatalan maksimal 500 karakter
+- 400 DEPOSIT_REFUND_PROFORMA_CANCELLED: uang muka tertaut ke Proforma Invoice yang sudah dibatalkan; refund-nya tetap (bila uangnya kembali diterima, catat uang muka baru)
 
 **Tool terkait:** [`cdep_refund_list`](#cdep_refund_list), [`cdep_refund_cancel`](#cdep_refund_cancel), [`cdep_cancel`](#cdep_cancel)
 
@@ -2673,7 +2675,7 @@ Tool `crm_*` (modul `crm`) membantu sales yang sibuk agar tidak ada prospek atau
 
 ### proforma_cancel
 
-**Ringkasan:** Membatalkan proforma invoice. Ditolak bila sudah dikonversi ke Sales Invoice atau masih ada uang muka aktif tertaut (batalkan uang muka lewat menu Uang Muka Pelanggan dulu).
+**Ringkasan:** Membatalkan proforma invoice. Ditolak bila sudah dikonversi ke Sales Invoice atau masih ada uang muka aktif tertaut yang belum direfund penuh (batalkan uang muka lewat menu Uang Muka Pelanggan dulu); uang muka yang sudah direfund penuh tidak menghalangi, dan refund-nya tidak bisa dibatalkan lagi sesudah proforma dibatalkan.
 
 - **Risk / tier:** `critical` / Wajib-Approve
 - **Draft-capable:** tidak (efek langsung)
@@ -2719,7 +2721,7 @@ Tool `crm_*` (modul `crm`) membantu sales yang sibuk agar tidak ada prospek atau
 **Error umum**
 
 - 400: sudah dikonversi ke Sales Invoice.
-- 400: masih ada uang muka aktif tertaut.
+- 400: masih ada uang muka aktif tertaut yang belum direfund penuh.
 
 ### proforma_convert_payload
 
@@ -2913,7 +2915,7 @@ Tool `crm_*` (modul `crm`) membantu sales yang sibuk agar tidak ada prospek atau
 
 ### proforma_get
 
-**Ringkasan:** Detail proforma invoice: baris, pelanggan, penawaran/SO asal, DP tertaut, status tampilan (Paid/PartiallyPaid/Expired dihitung) dan ringkasan pembayaran.
+**Ringkasan:** Detail proforma invoice: baris, pelanggan, penawaran/SO asal, DP tertaut, status tampilan (Paid/PartiallyPaid/Expired dihitung) dan ringkasan pembayaran (DP dihitung neto refund-nya; DP yang sudah dipakai di Invoice tetap terhitung).
 
 - **Risk / tier:** `read` / Auto
 - **Roles & izin:** Admin, Accountant, Viewer (modul `proforma_invoice` / `view`)
@@ -4750,7 +4752,7 @@ Tool `crm_*` (modul `crm`) membantu sales yang sibuk agar tidak ada prospek atau
 
 ### sret_cancel
 
-**Ringkasan:** Membatalkan Retur Penjualan: jurnal retur & jurnal HPP dibalik, stok masuk dibatalkan, kredit pelanggan hasil retur dibalik. Ditolak bila kredit sudah dipakai di faktur lain.
+**Ringkasan:** Membatalkan Retur Penjualan: jurnal retur & jurnal HPP dibalik, stok masuk dibatalkan, kredit pelanggan hasil retur dibalik. Ditolak bila kredit sudah dipakai di faktur lain atau sudah di-refund (batalkan penggunaan atau refund-nya dulu), atau kreditnya sudah dibatalkan lewat menu Uang Muka (data lama; perbaiki lewat jurnal koreksi atau saldo awal pihak).
 
 - **Risk / tier:** `critical` / Wajib-Approve
 - **Draft-capable:** tidak (efek langsung)

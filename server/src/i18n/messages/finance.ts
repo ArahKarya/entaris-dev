@@ -146,6 +146,8 @@ export const FINANCE_MESSAGES: MessageDictionary = {
   "Refund ini bukan refund dari uang muka tersebut.": "This refund is not a refund of that deposit.",
   "Refund uang muka ini tidak punya jurnal. Koreksi dengan jurnal manual.": "This deposit refund has no journal. Correct it with a manual journal.",
   "Jurnal ini milik dokumen refund {0}. Batalkan lewat dokumen refund itu.": "This journal belongs to refund document {0}. Cancel it through that refund document.",
+  // deposit settlement (E5-R6/R7, E4-R7/R8): a legacy deposit without a journal is fixed through the party opening (services/depositCancel.ts)
+  "Uang Muka {0} adalah data lama tanpa jurnal, jadi tidak bisa dibatalkan dari menu. Perbaiki lewat Saldo Awal pihaknya.": "Deposit {0} is legacy data without a journal, so it cannot be cancelled from the menu. Correct it through the party's opening balance.",
   "Gagal membatalkan pembayaran.": "Failed to cancel the payment.",
   "Gagal mengambil data uang jaminan.": "Failed to load guarantee deposits.",
   "Gagal menghitung ringkasan uang jaminan.": "Failed to compute the guarantee deposit summary.",

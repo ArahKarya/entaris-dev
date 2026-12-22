@@ -6,7 +6,8 @@ import express from 'express';
 const db = vi.hoisted(() => {
   const tx: any = {
     proformaInvoice: { findUnique: vi.fn(), findFirst: vi.fn(), update: vi.fn(), create: vi.fn() },
-    payment: { count: vi.fn() },
+    payment: { findMany: vi.fn() },
+    $queryRaw: vi.fn(async () => []),
     salesInvoice: { findUnique: vi.fn() },
     quotation: { findUnique: vi.fn() },
     salesOrder: { findUnique: vi.fn() },
@@ -106,7 +107,11 @@ describe('POST /proforma-invoices', () => {
 describe('PATCH /:id/cancel', () => {
   it('ditolak bila masih ada uang muka aktif tertaut', async () => {
     db._tx.proformaInvoice.findUnique.mockResolvedValue({ id: 'pf-1', status: 'Sent' });
-    db._tx.payment.count.mockResolvedValue(2);
+    db._tx.payment.findMany.mockResolvedValue([
+      { amount: 5000000, refundedAmount: 0 },
+      { amount: 3000000, refundedAmount: 1000000 },
+      { amount: 2000000, refundedAmount: 2000000 },
+    ]);
     const res = await request().patch('/api/proforma-invoices/pf-1/cancel');
     expect(res.status).toBe(400);
     expect(res.body.error).toMatch(/2 uang muka aktif/);
@@ -120,9 +125,18 @@ describe('PATCH /:id/cancel', () => {
     expect(res.body.error).toMatch(/dikonversi/i);
   });
 
+  it('berhasil bila DP tertaut sudah direfund penuh', async () => {
+    db._tx.proformaInvoice.findUnique.mockResolvedValue({ id: 'pf-1', status: 'Sent' });
+    db._tx.payment.findMany.mockResolvedValue([{ amount: 2000000, refundedAmount: 2000000 }]);
+    db._tx.proformaInvoice.update.mockResolvedValue({ id: 'pf-1', status: 'Cancelled' });
+    const res = await request().patch('/api/proforma-invoices/pf-1/cancel');
+    expect(res.status).toBe(200);
+    expect(db._tx.proformaInvoice.update.mock.calls[0][0].data.status).toBe('Cancelled');
+  });
+
   it('berhasil bila tanpa DP', async () => {
     db._tx.proformaInvoice.findUnique.mockResolvedValue({ id: 'pf-1', status: 'Sent' });
-    db._tx.payment.count.mockResolvedValue(0);
+    db._tx.payment.findMany.mockResolvedValue([]);
     db._tx.proformaInvoice.update.mockResolvedValue({ id: 'pf-1', status: 'Cancelled' });
     const res = await request().patch('/api/proforma-invoices/pf-1/cancel');
     expect(res.status).toBe(200);

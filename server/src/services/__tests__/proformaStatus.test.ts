@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { computePaymentInfo, deriveDisplayStatus } from '../proformaStatus';
+import { computePaymentInfo, deriveDisplayStatus, netDepositPaid } from '../proformaStatus';
 
 const NOW = new Date('2026-10-20T08:00:00Z');
 const FUTURE = new Date('2026-11-30T00:00:00Z');
@@ -23,6 +23,13 @@ describe('computePaymentInfo', () => {
     expect(p.paid).toBe(1200000);
     expect(p.remaining).toBe(0);
     expect(p.paidPct).toBe(100);
+  });
+
+  it('DP 20 jt yang di-refund 15 jt hanya dihitung 5 jt: PartiallyPaid 25% (E4-R7)', () => {
+    const paid = [{ amount: 20000000, refundedAmount: 15000000 }].map(netDepositPaid);
+    const p = computePaymentInfo(20000000, null, paid);
+    expect(p).toEqual({ target: 20000000, paid: 5000000, remaining: 15000000, paidPct: 25 });
+    expect(deriveDisplayStatus('Sent', FUTURE, p, NOW)).toBe('PartiallyPaid');
   });
 
   it('presisi desimal tidak bocor (0.1 + 0.2)', () => {

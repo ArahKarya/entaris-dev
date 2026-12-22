@@ -11,7 +11,7 @@ import { assertPeriodOpen, type PeriodGuardOptions } from '../utils/periodGuard'
 import { systemAccounts } from './systemAccounts';
 import {
   assertDepositNotFromPayment, assertDepositNotFromPurchaseReturn, assertDepositNotFromSalesReturn, assertDepositNotRefunded,
-  findUnlinkedDepositJournal,
+  findUnlinkedDepositJournal, legacyDepositWithoutJournalError,
 } from './depositCancelGuard';
 
 type Tx = Prisma.TransactionClient;
@@ -26,6 +26,12 @@ const SIDE = {
 export interface DepositCancelOptions {
   /** Passed to the period guard of the deposit and of its journal (the opening balance through the lock). */
   periodOptions?: PeriodGuardOptions;
+  /**
+   * Reverse the balances of a legacy deposit that never had a journal, against opening equity. Only
+   * the party opening balance passes it, when it replaces that deposit (owner decision #22); the
+   * deposit menu refuses such a deposit with DEPOSIT_LEGACY_NO_JOURNAL.
+   */
+  reverseLegacyWithoutJournal?: boolean;
 }
 
 export interface CancelledDeposit {
@@ -39,9 +45,9 @@ export interface CancelledDeposit {
 /**
  * Cancels the deposit payment `depositId` in the caller's transaction: row lock, claim, refuse when it
  * is applied to an invoice, refunded, created by a sales return (customer) or a purchase return (supplier credit), or the
- * credit of an overpaid Receive / Pay, period check, void its
- * journal in place (or reverse the balances of a legacy deposit without a journal), and lower the
- * party's deposit balance by its amount.
+ * credit of an overpaid Receive / Pay, period check, void its journal in place, and lower the
+ * party's deposit balance by its amount. A legacy deposit without a journal is refused
+ * (DEPOSIT_LEGACY_NO_JOURNAL) unless opts.reverseLegacyWithoutJournal, which reverses its balances instead.
  */
 export async function cancelDepositPaymentInTx(
   tx: Tx,
@@ -93,6 +99,8 @@ export async function cancelDepositPaymentInTx(
   const journal = deposit.journalEntry ?? (await findUnlinkedDepositJournal(tx, { ...deposit, paymentType: cfg.paymentType }));
   if (journal) {
     await voidJournalInTx(tx, journal, 'uang muka', trail, opts.periodOptions);
+  } else if (!opts.reverseLegacyWithoutJournal) {
+    throw legacyDepositWithoutJournalError(deposit.paymentNumber);
   } else {
     // No journal and no ledger rows at all — reverse account balances directly.
     // Never add a [BATAL] reversal JV: there is no original to pair it with.

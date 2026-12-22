@@ -6,12 +6,11 @@
  *   the credit, the return journal posting the deposit account with the party, the return linking it.
  * - A return cancel releases the credit (Payment cancelled with who and why, counter down).
  * - The helper refuses to release a credit that is applied, refunded or already released, or a
- *   Payment that is no credit of that side; a sales return credit that is refunded is still released
- *   by the return cancel (checkRefunded false: today's behavior until PR-8.D4), and a legacy credit
- *   already cancelled from the deposit menu does not lock its return (allowReleased).
+ *   Payment that is no credit of that side; the return cancel refuses a refunded sales return credit
+ *   too (PR-8.D4), and so is a legacy credit already cancelled from the deposit menu (its 2.1.2
+ *   amount went to opening equity then; voiding the return journal would take it off twice).
  * Every scenario runs in a rollback transaction on fixtures made here (purchaseFlowFixture,
- * salesFlowFixture), fiscal year 2304, and ends with assertLedgerInvariant and assertArApClean; the
- * refunded sales credit scenario instead asserts that its Customer deposit gap is the only difference.
+ * salesFlowFixture), fiscal year 2304, and ends with assertLedgerInvariant and assertArApClean.
  */
 import { describe, it, expect, beforeAll, afterAll, vi } from 'vitest';
 import Decimal from 'decimal.js';
@@ -39,8 +38,6 @@ import { cancelPurchaseReturnInTx } from '../../services/purchaseReturnCancel';
 import { submitSalesReturnInTx } from '../../services/salesReturnSubmit';
 import { cancelSalesReturnInTx } from '../../services/salesReturnCancel';
 import { PARTY_TYPE_MISMATCH } from '../../services/ledger/partyRules';
-import { findApSubledgerDiffs, findArSubledgerDiffs, findCustomerDepositDiffs } from '../../services/ledger/arSubledgerCheck';
-import { findVendorDepositCounterDiffs, findVendorDepositDiffs } from '../../services/purchasing/purchaseSubledgerCheck';
 import {
   CUSTOMER_CREDIT_AMOUNT, CUSTOMER_CREDIT_APPLIED, CUSTOMER_CREDIT_NOT_CREDIT, CUSTOMER_CREDIT_REFUNDED, CUSTOMER_CREDIT_RELEASED,
   VENDOR_CREDIT_NOT_CREDIT, createDepositCreditInTx, releaseDepositCreditInTx,
@@ -78,22 +75,6 @@ class RollbackSentinel extends Error {
 interface ClosingCheck {
   itemId: string;
   partyIds: string[];
-  /**
-   * The Customer deposit GL minus subledger the scenario leaves on purpose: a refunded sales return
-   * credit released by the return cancel (today's behavior, closed by PR-8.D4). Every other
-   * subledger is still checked clean.
-   */
-  knownCustomerDepositGap?: string;
-}
-
-/** Fails unless the only subledger difference of the parties is the Customer deposit gap given. */
-async function assertOnlyCustomerDepositGap(tx: Tx, partyIds: string[], gap: string): Promise<void> {
-  const scope = { partyIds };
-  expect(await findArSubledgerDiffs(tx, scope)).toEqual([]);
-  expect(await findApSubledgerDiffs(tx, scope)).toEqual([]);
-  expect(await findVendorDepositDiffs(tx, scope)).toEqual([]);
-  expect(await findVendorDepositCounterDiffs(tx, scope)).toEqual([]);
-  expect((await findCustomerDepositDiffs(tx, scope)).map((r) => money(r.difference.toString()))).toEqual([gap]);
 }
 
 /** Runs fn in a rollback transaction; the returned check names the item and parties the closing invariants cover. */
@@ -106,8 +87,7 @@ async function inTx(fn: (tx: Tx) => Promise<ClosingCheck>) {
         const check = await fn(tx);
         vi.useRealTimers();
         await assertLedgerInvariant(tx, [check.itemId], { warehouses: true });
-        if (check.knownCustomerDepositGap) await assertOnlyCustomerDepositGap(tx, check.partyIds, check.knownCustomerDepositGap);
-        else await assertArApClean(tx, check.partyIds);
+        await assertArApClean(tx, check.partyIds);
       } finally {
         state.tx = null;
         vi.useRealTimers();
@@ -363,7 +343,7 @@ d('sales return credit through the helper', () => {
     });
   });
 
-  it('the return cancel still releases a refunded credit (checkRefunded false, today\'s behavior until PR-8.D4)', async () => {
+  it('the return cancel refuses a refunded credit (PR-8.D4) and leaves the return and credit as they were', async () => {
     await inTx(async (tx) => {
       const w = await salesWorld(tx);
       const rn = await salesReturn(tx, w, await soldAndPaid(tx, w));
@@ -372,17 +352,16 @@ d('sales return credit through the helper', () => {
       expect(refund.status, JSON.stringify(refund.body)).toBe(200);
       expect((await counters(tx, w.customer.id)).customer).toBe('200000.00');
 
-      await cancelSalesReturnInTx(tx, rn.id, trail(w.userId));
-      expect((await tx.payment.findUniqueOrThrow({ where: { id: credit.id } })).status).toBe('Cancelled');
-      // As before the helper: the counter goes down by the whole credit, and the refund stays posted.
-      expect((await counters(tx, w.customer.id)).customer).toBe('-100000.00');
-      expect((await refusal(tx, () => releaseDepositCreditInTx(tx, credit.id, { side: 'CUSTOMER', checkRefunded: false }))).code)
-        .toBe(CUSTOMER_CREDIT_RELEASED);
-      return { itemId: w.item.id, partyIds: [w.customer.id], knownCustomerDepositGap: '-100000.00' };
+      const r = await refusal(tx, () => cancelSalesReturnInTx(tx, rn.id, trail(w.userId)));
+      expect(r.code).toBe(CUSTOMER_CREDIT_REFUNDED);
+      expect((await tx.salesReturn.findUniqueOrThrow({ where: { id: rn.id } })).status).toBe('Submitted');
+      expect((await tx.payment.findUniqueOrThrow({ where: { id: credit.id } })).status).toBe('Submitted');
+      expect((await counters(tx, w.customer.id)).customer).toBe('200000.00');
+      return { itemId: w.item.id, partyIds: [w.customer.id] };
     });
   });
 
-  it('the return cancel still goes when its credit was cancelled from the deposit menu (legacy data), without lowering the counter again', async () => {
+  it('the return cancel refuses a credit already cancelled from the deposit menu (legacy data) and leaves it as it was', async () => {
     await inTx(async (tx) => {
       const w = await salesWorld(tx);
       const sale = await soldAndPaid(tx, w);
@@ -392,16 +371,23 @@ d('sales return credit through the helper', () => {
       // journal-less credit on its own, Payment Cancelled and counter down.
       await tx.payment.update({ where: { id: credit.id }, data: { status: 'Cancelled', cancelledAt: new Date(day('03-12')) } });
       await tx.party.update({ where: { id: w.customer.id }, data: { customerDepositBalance: { decrement: '300000.00' } } });
-      expect((await refusal(tx, () => releaseDepositCreditInTx(tx, credit.id, { side: 'CUSTOMER', checkRefunded: false }))).code)
+      expect((await refusal(tx, () => releaseDepositCreditInTx(tx, credit.id, { side: 'CUSTOMER' }))).code)
         .toBe(CUSTOMER_CREDIT_RELEASED);
 
-      await cancelSalesReturnInTx(tx, rn.id, trail(w.userId));
-      expect((await tx.salesReturn.findUniqueOrThrow({ where: { id: rn.id } })).status).toBe('Cancelled');
-      const left = await tx.payment.findUniqueOrThrow({ where: { id: credit.id } });
-      // Left as the deposit menu cancelled it: no second cancel trail, no second counter decrement.
-      expect(left).toMatchObject({ status: 'Cancelled', cancelledById: null, cancelReason: null });
+      const outstanding = async () => money((await tx.salesInvoice.findUniqueOrThrow({ where: { id: sale.invoice.id } })).outstanding.toString());
+      const before = await outstanding();
+      const r = await refusal(tx, () => cancelSalesReturnInTx(tx, rn.id, trail(w.userId)));
+      expect(r.code).toBe(CUSTOMER_CREDIT_RELEASED);
+      expect((await tx.salesReturn.findUniqueOrThrow({ where: { id: rn.id } })).status).toBe('Submitted');
+      // The return journal stays posted: its 2.1.2 line is not reversed a second time.
+      expect((await tx.journalEntry.findUniqueOrThrow({ where: { entryNumber: `JV-${rn.returnNumber}` } })).status).not.toBe('Cancelled');
+      expect(await tx.payment.findUniqueOrThrow({ where: { id: credit.id } })).toMatchObject({ status: 'Cancelled', cancelledById: null });
       expect((await counters(tx, w.customer.id)).customer).toBe('0.00');
-      expect(money((await tx.salesInvoice.findUniqueOrThrow({ where: { id: sale.invoice.id } })).outstanding.toString())).toBe('300000.00');
+      expect(await outstanding()).toBe(before);
+
+      // The legacy shape has no ledger match by its nature: undo it so the closing checks hold.
+      await tx.payment.update({ where: { id: credit.id }, data: { status: 'Submitted', cancelledAt: null } });
+      await tx.party.update({ where: { id: w.customer.id }, data: { customerDepositBalance: { increment: '300000.00' } } });
       return { itemId: w.item.id, partyIds: [w.customer.id] };
     });
   });
