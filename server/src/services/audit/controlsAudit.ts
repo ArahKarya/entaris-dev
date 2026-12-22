@@ -12,8 +12,8 @@
 //   control-postings  cash book and payment request journal lines on control or tax accounts
 //   cash-duplicates   posted cash book rows whose cash line has a twin elsewhere in the ledger
 // A section reading a column an older database lacks (a production dump at step 5) reports "not
-// available"; the 8.C1 required-role snapshot and the payment request table only refine a query
-// when present. Each section runs under a savepoint, so a query that still fails on an older schema
+// available"; the 8.C1 required-role snapshot, the payment request table and its journal list
+// (10.P1a) only refine a query when present. Each section runs under a savepoint, so a query that still fails on an older schema
 // reports the section "failed" with the database's message and the sections after it run as usual.
 
 import { Prisma } from '@prisma/client';
@@ -23,7 +23,7 @@ import { missingColumns } from '../purchasing/purchaseAudit';
 import { cashDuplicatesSql, controlPostingsSql, gaVehicleSql } from './controlsAuditLedgerSql';
 import { airaExecutingSql, approvalQueueSql, approvalRulesSql, decidersSql, selfApprovedSql } from './controlsAuditSql';
 import {
-  CONTROLS_AUDIT_CSV_COLUMNS, CONTROLS_AUDIT_SECTION_IDS, PAYMENT_REQUEST_DECIDERS, REQUIRED_ROLE_SNAPSHOT,
+  CONTROLS_AUDIT_CSV_COLUMNS, CONTROLS_AUDIT_SECTION_IDS, PAYMENT_REQUEST_DECIDERS, REQUEST_JOURNALS, REQUIRED_ROLE_SNAPSHOT,
   type AuditContext, type ColumnRef, type ControlsAuditRow, type ControlsAuditSection, type ControlsAuditSectionId,
   type ControlsAuditSectionResult, type RawAuditRow, type Tx,
 } from './controlsAuditTypes';
@@ -63,7 +63,8 @@ export const CONTROLS_AUDIT_SECTIONS: readonly ControlsAuditSection[] = [
     [col('ga_vehicle_service_logs', 'purchase_invoice_id'), col('ga_vehicle_service_logs', 'journal_entry_id'), col('ga_vehicle_service_logs', 'source')],
     () => gaVehicleSql()),
   section('control-postings', 'Cash book and payment request journal lines on control or tax accounts (decision #28)',
-    [...CASH_BOOK, col('payment_requests', 'settlement_journal_id')], () => controlPostingsSql()),
+    [...CASH_BOOK, col('payment_requests', 'settlement_journal_id')], (ctx) => controlPostingsSql({ requestJournals: ctx.has(REQUEST_JOURNALS) }),
+    [REQUEST_JOURNALS]),
   section('cash-duplicates', 'Posted cash book rows with a twin entry in the ledger: same cash account, day, side and amount (decision #30)',
     [...CASH_BOOK, col('cash_book_draft_rows', 'direction')], () => cashDuplicatesSql()),
 ];

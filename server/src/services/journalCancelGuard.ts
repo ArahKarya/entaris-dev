@@ -42,7 +42,7 @@ export async function journalMenuCancelBlockReason(tx: Tx, journalId: string): P
       gaVehicleTax: { select: { id: true } },
       gaMaterialRequest: { select: { id: true } },
       paymentRequest: { select: { id: true } },
-      paymentRequestSettlement: { select: { id: true } },
+      paymentRequestJournal: { select: { id: true } },
       _count: { select: { depreciationEntries: true, cogsBackfillSettlements: true } },
     },
   });
@@ -75,7 +75,7 @@ export async function journalMenuCancelBlockReason(tx: Tx, journalId: string): P
     entry.gaVehicleTax ||
     entry.gaMaterialRequest ||
     entry.paymentRequest ||
-    entry.paymentRequestSettlement ||
+    entry.paymentRequestJournal ||
     entry._count.depreciationEntries > 0 ||
     entry._count.cogsBackfillSettlements > 0;
   if (linkedToModule) {

@@ -140,6 +140,13 @@ async function buildWorld(tx: Tx) {
     number: `PR-${tag}`, requesterId: uDec.id, typeId: prType.id, payeeName: 'IT-CA', purpose: 'uji', totalAmount: 300, status: 'PAID',
     financeApprovedBy: uDec.id, financeApprovedAt: at('03-01'), journalEntryId: prJournal.id,
   } });
+  // Two settlement journals crediting inventory, known only through payment_request_journals; one is cancelled.
+  const settlementLines = [{ accountId: expense.id, debit: 300 }, { accountId: inventoryId, credit: 300 }];
+  const settled = await journal('PS', '03-10', settlementLines);
+  const settledCancelled = await journal('PX', '03-10', settlementLines, 'Cancelled');
+  await tx.paymentRequestJournal.createMany({ data: [settled, settledCancelled].map((j) => ({
+    paymentRequestId: paymentRequest.id, journalEntryId: j.id, kind: 'SETTLEMENT', originDay: at('03-10'), advanceAmount: 300,
+  })) });
 
   // GA vehicle: a billed log without journal, a direct journal on AR / expense, an invoice journal cancelled while the invoice is open.
   const branch = await tx.gaBranch.create({ data: { code: `IT-CA-${tag}`, name: `IT-CA ${tag}` } });
@@ -181,7 +188,7 @@ async function buildWorld(tx: Tx) {
 
   return {
     sa, dec, telegramOnly, director, ruleDirector, ruleGhost, ruleInactive, rulePo, selfOnly, saDecides, anyDecider, selfApproved, selfRejected,
-    selfRevision, othersApproved, airaExecuting, airaFailed, airaPending, paymentRequest, prJournal, logBilled, piBilled, directJournal, logCancelled,
+    selfRevision, othersApproved, airaExecuting, airaFailed, airaPending, paymentRequest, prJournal, settled, settledCancelled, logBilled, piBilled, directJournal, logCancelled,
     cbAr, rowAr, rowTwin, rowNext, manual,
   };
 }
@@ -245,6 +252,9 @@ d('controls audit (read-only)', () => {
       expect(rowOf(results, 'control-postings', cbArLine.id, 'cash-book-control-account')?.document).toBe(`DKB-${tag} #1`);
       const prLine = f.prJournal.items.find((i) => Number(i.debit) > 0)!;
       expect(causesOf(results, 'control-postings', prLine.id)).toEqual(['payment-request-control-account']);
+      const creditLine = (j: typeof f.settled) => j.items.find((i) => Number(i.credit) > 0)!.id;
+      expect(rowOf(results, 'control-postings', creditLine(f.settled), 'payment-request-control-account')?.document).toBe(f.paymentRequest.number);
+      expect(causesOf(results, 'control-postings', creditLine(f.settledCancelled))).toEqual([]);
       expect(causesOf(results, 'control-postings', f.cbAr.items.find((i) => Number(i.debit) > 0)!.id)).toEqual([]);
 
       // cash-duplicates: 15.000.000 in on 10 Oct is already in the manual journal; the same amount on 11 Oct is not.

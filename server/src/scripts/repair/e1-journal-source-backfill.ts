@@ -125,7 +125,7 @@ async function classifyPage(
         gaVehicleTax: { select: { id: true } },
         gaMaterialRequest: { select: { id: true } },
         paymentRequest: { select: { id: true } },
-        paymentRequestSettlement: { select: { id: true } },
+        paymentRequestJournal: { select: { id: true } },
         _count: { select: { depreciationEntries: true, cogsBackfillSettlements: true } },
       },
     }),
@@ -146,7 +146,7 @@ async function classifyPage(
     const hasDocumentLink = Boolean(
       j.payment || (j.stockMovement && !openingStock) || j.depositApplication || j.customerDepositApplication ||
       j.gaVehicleServiceLog || j.gaVehicleTax || j.gaMaterialRequest || j.paymentRequest ||
-      j.paymentRequestSettlement || j._count.cogsBackfillSettlements > 0 || guaranteeLinked.has(j.id),
+      j.paymentRequestJournal || j._count.cogsBackfillSettlements > 0 || guaranteeLinked.has(j.id),
     );
     const c = classifyLegacyJournal({
       entryNumber: j.entryNumber,

@@ -61,9 +61,13 @@ export function gaVehicleSql(): Prisma.Sql {
 /**
  * control-postings (decision #28, 8.C7): lines of live cash book and payment request journals (paid
  * and settlement) on a control account, or on a tax account (allowed today for journal.control holders
- * in the cash book; listed for the accountant).
+ * in the cash book; listed for the accountant). `requestJournals`: settlements from
+ * payment_request_journals (10.P1a), else from settlement_journal_id on an older database.
  */
-export function controlPostingsSql(): Prisma.Sql {
+export function controlPostingsSql({ requestJournals }: { requestJournals: boolean }): Prisma.Sql {
+  const settlements = requestJournals
+    ? Prisma.sql`SELECT payment_request_id, journal_entry_id FROM payment_request_journals`
+    : Prisma.sql`SELECT id, settlement_journal_id FROM payment_requests`;
   return ordered([Prisma.sql`
     WITH jl AS (
       SELECT ji.id, ${cashBookRow('d', 'r')} AS document, je.date, je.entry_number, ji.account_id, ji.party_id, ji.debit, ji.credit,
@@ -75,7 +79,8 @@ export function controlPostingsSql(): Prisma.Sql {
       UNION ALL
       SELECT ji.id, pr.number, je.date, je.entry_number, ji.account_id, ji.party_id, ji.debit, ji.credit, 'payment-request'
         FROM payment_requests pr
-        JOIN journal_entries je ON je.id IN (pr.journal_entry_id, pr.settlement_journal_id) AND ${live('je')}
+        JOIN (SELECT id AS request_id, journal_entry_id FROM payment_requests UNION ALL ${settlements}) rj ON rj.request_id = pr.id
+        JOIN journal_entries je ON je.id = rj.journal_entry_id AND ${live('je')}
         JOIN journal_entry_accounts ji ON ji.journal_entry_id = je.id
     )
     SELECT ji.id AS key, ji.document, ji.date AS "date", pt.name AS who, ${money(Prisma.sql`ji.debit + ji.credit`)} AS amount, ji.src || c.suffix AS cause,
