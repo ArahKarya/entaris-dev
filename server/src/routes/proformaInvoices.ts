@@ -263,9 +263,13 @@ router.patch('/:id/cancel', requireCap('doc.cancel'), async (req, res) => {
       if (pf.status === 'Converted') {
         throw new BusinessError('Proforma sudah dikonversi ke Sales Invoice. Batalkan invoice-nya terlebih dulu.');
       }
-      const activeDeposits = await tx.payment.count({
+      // A fully refunded DP stays Submitted and cannot be cancelled from the deposit menu, so it
+      // must not block here: only a DP that still pays something toward the proforma does.
+      const linkedDeposits = await tx.payment.findMany({
         where: { proformaInvoiceId: pf.id, status: 'Submitted', paymentType: 'CustomerDeposit' },
+        select: { amount: true, refundedAmount: true },
       });
+      const activeDeposits = linkedDeposits.filter((dp) => netDepositPaid(dp).gt(0)).length;
       if (activeDeposits > 0) {
         throw new BusinessError(`Masih ada ${activeDeposits} uang muka aktif tertaut. Batalkan uang muka itu dulu lewat menu Uang Muka Customer.`);
       }

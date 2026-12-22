@@ -285,6 +285,41 @@ d('proforma counts deposits net of refunds (owner decision #23)', () => {
       return [w.customerA.id];
     });
   });
+
+  it('proforma 20 jt, DP 20 jt: cancel refused while 5 jt is left, passes once the DP is fully refunded', async () => {
+    await inTx(async (tx, w) => {
+      const pf = await tx.proformaInvoice.create({
+        data: {
+          proformaNumber: `PRO-IT-SC-${Date.now().toString(36)}`, date: new Date(day('03-01')), validUntil: new Date(day('12-31')),
+          partyId: w.customerA.id, status: 'Sent', subtotal: 20 * JT, grandTotal: 20 * JT, fiscalYearId: w.fyId, createdBy: w.userId,
+        },
+      });
+      const { payment: dp } = await submitPaymentInTx(tx, {
+        date: day('03-02'), partyId: w.customerA.id, paymentType: 'CustomerDeposit', accountId: w.accounts.cash.id,
+        amount: 20 * JT, proformaInvoiceId: pf.id,
+      }, w.userId);
+      const canceller = await createCapUser(tx, ['doc.cancel']);
+      const cancel = () => callRoute(proformaInvoicesRouter, 'patch', '/:id/cancel', { ...canceller, params: { id: pf.id }, body: {} });
+
+      await refundCash(tx, w, dp.id, 15 * JT, '03-10');
+      const refused = await cancel();
+      expect(refused.status).toBe(400);
+      expect(refused.body).toMatchObject({
+        error: 'Masih ada 1 uang muka aktif tertaut. Batalkan uang muka itu dulu lewat menu Uang Muka Customer.',
+      });
+      expect((await tx.proformaInvoice.findUniqueOrThrow({ where: { id: pf.id } })).status).toBe('Sent');
+
+      await refundCash(tx, w, dp.id, 5 * JT, '03-11');
+      const passed = await cancel();
+      expect(passed.status, JSON.stringify(passed.body)).toBe(200);
+      expect((await tx.proformaInvoice.findUniqueOrThrow({ where: { id: pf.id } })).status).toBe('Cancelled');
+      // The refunded DP stays as it is: still Submitted, fully refunded, its journals untouched.
+      const after = await tx.payment.findUniqueOrThrow({ where: { id: dp.id } });
+      expect(after.status).toBe('Submitted');
+      expect(money(after.refundedAmount.toString())).toBe(money(20 * JT));
+      return [w.customerA.id];
+    });
+  });
 });
 
 d('legacy deposit without a journal (owner decision #22)', () => {
