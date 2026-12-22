@@ -621,8 +621,11 @@ export async function cancelApplicationInTx(tx: Tx, input: CancelApplicationInpu
   const amount = toDecimal(application.appliedAmount);
   // The cancel takes back only what would reopen the invoice beyond its grand total; unused credit
   // covers that need, else the cancel is refused (PI_REVISION_CREDIT_ACTIVE). The void and the
-  // credit release journal lock their account rows together, in id order.
-  const creditReleases = await planRevisionCreditReleaseInTx(tx, revisionCredits, new Map([[application.invoiceId, amount]]));
+  // credit release journal lock their account rows together, in id order. Supplier side only: the
+  // Customer invoice has no revision credit.
+  const creditReleases = input.side === 'VENDOR'
+    ? await planRevisionCreditReleaseInTx(tx, revisionCredits, new Map([[application.invoiceId, amount]]))
+    : [];
   if (creditReleases.length > 0) {
     await lockAccounts(tx, [
       ...(application.journalEntry?.items.map((it) => it.accountId) ?? []), ...(await revisionCreditAccountIds(tx, creditReleases)),
