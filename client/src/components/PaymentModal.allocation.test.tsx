@@ -86,7 +86,7 @@ describe('PaymentModal allocation picker', () => {
       amount: 7_000_000,
       allocations: [{ invoiceId: 'inv-a', amount: 5_000_000 }, { invoiceId: 'inv-b', amount: 2_000_000 }],
       overpayment: 'reject',
-    }));
+    }), expect.objectContaining({ idempotencyKey: expect.any(String) }));
   });
 
   it('INV-B only: the rest shows the mode choice, blocks saving until "make it a deposit", then sends allocations + overpayment', async () => {
