@@ -8,6 +8,7 @@ import { logger } from '../lib/logger';
 import { assertStockAvailable, lockInventoryRows, STOCK_INSUFFICIENT } from './inventory/stockLocks';
 import { postOutbound } from './inventory/inventoryLedger';
 import { linkTemporaryNotesToDoInTx } from './temporaryDeliveryNote';
+import { resolveSoLinksInTx } from './salesOrderDelivery';
 import { resolveCogsAccountId } from './cogsAccount';
 
 type Tx = Prisma.TransactionClient;
@@ -28,6 +29,8 @@ export interface SubmitDeliveryOrderInput {
     quantity: number;
     unit: string;
     description?: string | null;
+    /** Sales Order line the line delivers; only an edit of a note made from a Sales Order takes it (E4-R14). */
+    salesOrderItemId?: string | null;
   }>;
   allowNegativeStock?: boolean;
   negativeStockReason?: string | null;
@@ -48,6 +51,8 @@ export async function submitDeliveryOrderInTx(
   if (isNaN(parsedDate.getTime())) throw new BusinessError('Format tanggal tidak valid.');
 
   const fiscalYear = await getOpenFiscalYear(tx, parsedDate);
+  // A new note has no Sales Order (generate-do links its lines itself): a line link is refused.
+  await resolveSoLinksInTx(tx, null, body.items);
 
   const party = await tx.party.findUnique({ where: { id: body.partyId } });
   if (!party) throw new BusinessError('Customer tidak ditemukan.');

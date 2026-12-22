@@ -358,6 +358,7 @@ const DeliveryOrderDetailDrawer: React.FC<Props> = ({ doId, onClose }) => {
             driverName: doc.driverName ?? null,
             recipientName: doc.recipientName ?? null,
             notes: doc.notes ?? null,
+            salesOrderId: doc.salesOrderId ?? null,
             items: items.map((it: any) => ({
               id: it.id,
               inventoryItemId: it.inventoryItemId ?? null,
@@ -366,6 +367,7 @@ const DeliveryOrderDetailDrawer: React.FC<Props> = ({ doId, onClose }) => {
               quantity: Number(it.quantity),
               unit: it.unit,
               description: it.description ?? null,
+              salesOrderItemId: it.salesOrderItemId ?? null,
             })),
           }}
         />

@@ -17731,9 +17731,15 @@
               "in": "body",
               "type": "string",
               "required": false
+            },
+            {
+              "name": "salesOrderItemId",
+              "in": "body",
+              "type": "uuid",
+              "required": false
             }
           ],
-          "description": "Baris SJ: inventoryItemId, warehouseId, itemName, quantity, unit, description."
+          "description": "Baris SJ: inventoryItemId, warehouseId, itemName, quantity, unit, description. salesOrderItemId tidak dipakai di sini (SJ dari Sales Order dibuat lewat so_generate_do)."
         },
         {
           "name": "allowNegativeStock",
@@ -17781,7 +17787,8 @@
         "409 STOCK_BUSY: stok item ini sedang diproses transaksi lain lebih dari 5 detik; coba lagi sebentar lagi",
         "400: item perlu gudang sumber.",
         "400: pelanggan tidak aktif.",
-        "400 PERIOD_LOCKED: tanggal dokumen pada atau sebelum tanggal kunci periode bulanan (period_lock_get); minta pemegang hak period.lock memundurkan kunci"
+        "400 PERIOD_LOCKED: tanggal dokumen pada atau sebelum tanggal kunci periode bulanan (period_lock_get); minta pemegang hak period.lock memundurkan kunci",
+        "400 DO_SO_LINE_INVALID: baris membawa salesOrderItemId padahal SJ standalone tidak berasal dari Sales Order; buat SJ dari Sales Order lewat so_generate_do"
       ],
       "related": [
         "do_pending",
@@ -29217,7 +29224,7 @@
       "group": "Penjualan",
       "toolset": "penjualan",
       "module": "delivery_order",
-      "desc": "Mengedit penuh Surat Jalan dengan biaya asli dipertahankan (nomor DO tetap): baris lama dan baru dipasangkan per item dan gudang. Baris yang tidak berubah tetap memakai pergerakan stoknya; qty turun dikembalikan pada nilai satuan asli baris itu; qty naik hanya tambahannya dinilai rata-rata saat ini (ditolak bila sudah ada barang masuk item itu sesudah baris dicatat: tambahkan selisihnya sebagai baris baru); baris dihapus dibalik sebesar nilainya; baris baru dinilai rata-rata saat ini. Untuk mengubah header saja (sopir, no. mobil, penerima, catatan) pakai do_patch. Hanya SJ Submitted yang belum masuk invoice. Butuh capability doc.cancel.",
+      "desc": "Mengedit penuh Surat Jalan dengan biaya asli dipertahankan (nomor DO tetap): baris lama dan baru dipasangkan per item dan gudang. Baris yang tidak berubah tetap memakai pergerakan stoknya; qty turun dikembalikan pada nilai satuan asli baris itu; qty naik hanya tambahannya dinilai rata-rata saat ini (ditolak bila sudah ada barang masuk item itu sesudah baris dicatat: tambahkan selisihnya sebagai baris baru); baris dihapus dibalik sebesar nilainya; baris baru dinilai rata-rata saat ini. Untuk mengubah header saja (sopir, no. mobil, penerima, catatan) pakai do_patch. Hanya SJ Submitted yang belum masuk invoice. Customer SJ dari Sales Order atau yang tertaut Surat Jalan Sementara tidak bisa diganti. Butuh capability doc.cancel.",
       "risk": "critical",
       "roles": [
         "Admin",
@@ -29324,9 +29331,15 @@
               "in": "body",
               "type": "string",
               "required": false
+            },
+            {
+              "name": "salesOrderItemId",
+              "in": "body",
+              "type": "uuid",
+              "required": false
             }
           ],
-          "description": "Seluruh baris baru (menggantikan baris lama)."
+          "description": "Seluruh baris baru (menggantikan baris lama). Untuk SJ dari Sales Order kirim salesOrderItemId tiap baris (lihat detail SJ, items[].salesOrderItemId): baris tanpa salesOrderItemId hanya ditautkan bila Sales Order punya tepat satu baris barang itu; delivered qty SO dihitung ulang dari tautan ini."
         },
         {
           "name": "allowNegativeStock",
@@ -29377,6 +29390,9 @@
         "400 ACCOUNT_MAPPING_MISSING: peran COGS, atau PRODUCTION_CONVERSION saat nilai output melebihi input, belum dipetakan di Akun Sistem",
         "400 PERIOD_LOCKED: tanggal dokumen pada atau sebelum tanggal kunci periode bulanan (period_lock_get); minta pemegang hak period.lock memundurkan kunci",
         "400 DO_MONTH_CHANGE: tanggal SJ tidak boleh pindah bulan; batalkan lalu buat SJ baru di bulan tujuan",
+        "400 DO_CUSTOMER_LOCKED: Customer SJ dari Sales Order atau yang tertaut Surat Jalan Sementara tidak bisa diganti; batalkan SJ lalu buat yang baru",
+        "400 DO_SO_LINE_AMBIGUOUS: baris tanpa salesOrderItemId sementara Sales Order punya lebih dari satu baris barang itu; kirim salesOrderItemId baris itu",
+        "400 DO_SO_LINE_INVALID: salesOrderItemId bukan baris Sales Order SJ ini, barangnya beda, atau SJ tidak berasal dari Sales Order",
         "403: tanpa capability doc.cancel"
       ],
       "related": [

@@ -1,35 +1,77 @@
 import type { Prisma } from '@prisma/client';
 import Decimal from 'decimal.js';
+import { BusinessError } from '../utils/errors';
 
 type Tx = Prisma.TransactionClient;
 
+/** Error code: a line's Sales Order link is not a line of the note's Sales Order, or of another item. */
+export const DELIVERY_ORDER_SO_LINE_INVALID = 'DO_SO_LINE_INVALID';
+/** Error code: a line has no Sales Order link and its Sales Order has more than one line of the item. */
+export const DELIVERY_ORDER_SO_LINE_AMBIGUOUS = 'DO_SO_LINE_AMBIGUOUS';
+
+/** A delivery note line as far as its Sales Order link goes. */
+export interface SoLinkLine {
+  inventoryItemId?: string | null;
+  itemName: string;
+  salesOrderItemId?: string | null;
+}
+
 /**
- * Re-link DO lines to their SO item. Lines of an SO-linked DO need `salesOrderItemId` or the SO
- * under-counts delivered qty; editing a DO recreates its lines and loses the link.
- * Lines already linked or without an inventory item are left untouched.
+ * The Sales Order line each note line is linked to, in line order (E4-R14). An explicit
+ * `salesOrderItemId` must be a line of the note's Sales Order with the same item. A line without
+ * one is linked only when the Sales Order has exactly one line of its item; two or more are refused
+ * instead of guessing (S-43: a guess counted both rice lines on the first SO line). A line of an
+ * item the Sales Order does not have, or without an item, stays unlinked. A note without a Sales
+ * Order takes no links.
  */
-export async function relinkDoItemsToSOInTx(tx: Tx, doId: string): Promise<void> {
-  const doRec = await tx.deliveryOrder.findUnique({
-    where: { id: doId },
-    include: { items: true },
-  });
-  if (!doRec || !doRec.salesOrderId) return;
-
-  const soItems = await tx.salesOrderItem.findMany({
-    where: { salesOrderId: doRec.salesOrderId },
-    select: { id: true, inventoryItemId: true },
-  });
-
-  for (const line of doRec.items) {
-    if (line.salesOrderItemId || !line.inventoryItemId) continue;
-    const match = soItems.find((s) => s.inventoryItemId === line.inventoryItemId);
-    if (match) {
-      await tx.deliveryOrderItem.update({
-        where: { id: line.id },
-        data: { salesOrderItemId: match.id },
-      });
+export async function resolveSoLinksInTx(
+  tx: Tx,
+  salesOrderId: string | null,
+  lines: readonly SoLinkLine[],
+): Promise<(string | null)[]> {
+  if (!salesOrderId) {
+    const linked = lines.find((l) => l.salesOrderItemId);
+    if (linked) {
+      throw new BusinessError(
+        `Baris '${linked.itemName}' tidak bisa ditautkan ke baris Sales Order karena surat jalan ini tidak berasal dari Sales Order.`,
+        DELIVERY_ORDER_SO_LINE_INVALID,
+      );
     }
+    return lines.map(() => null);
   }
+  const soItems = await tx.salesOrderItem.findMany({
+    where: { salesOrderId },
+    select: { id: true, inventoryItemId: true },
+    orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
+  });
+  return lines.map((line) => {
+    const itemId = line.inventoryItemId ?? null;
+    if (line.salesOrderItemId) {
+      const soItem = soItems.find((s) => s.id === line.salesOrderItemId);
+      if (!soItem) {
+        throw new BusinessError(
+          `Baris Sales Order untuk '${line.itemName}' bukan milik Sales Order surat jalan ini.`,
+          DELIVERY_ORDER_SO_LINE_INVALID,
+        );
+      }
+      if (soItem.inventoryItemId !== itemId) {
+        throw new BusinessError(
+          `Barang baris '${line.itemName}' tidak sama dengan barang baris Sales Order yang dipilih.`,
+          DELIVERY_ORDER_SO_LINE_INVALID,
+        );
+      }
+      return soItem.id;
+    }
+    if (!itemId) return null;
+    const candidates = soItems.filter((s) => s.inventoryItemId === itemId);
+    if (candidates.length > 1) {
+      throw new BusinessError(
+        `Sales Order punya ${candidates.length} baris barang '${line.itemName}'. Pilih baris Sales Order untuk baris surat jalan ini.`,
+        DELIVERY_ORDER_SO_LINE_AMBIGUOUS,
+      );
+    }
+    return candidates[0]?.id ?? null;
+  });
 }
 
 /**

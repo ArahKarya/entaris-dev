@@ -262,4 +262,11 @@ export const SALES_MESSAGES: MessageDictionary = {
   "Customer pada uang muka tidak sama dengan Proforma Invoice.": "The deposit customer does not match the proforma invoice.",
   "Jumlah tagihan harus lebih dari 0.": "The billed amount must be greater than 0.",
   "Tanggal berlaku-sampai harus sama dengan atau setelah tanggal proforma.": "The valid-until date must be on or after the proforma date.",
+  // delivery edit (E4-R14)
+  "Customer surat jalan yang berasal dari Sales Order tidak bisa diganti. Batalkan surat jalan ini lalu buat yang baru untuk Customer lain.": "The Customer of a Delivery Order made from a Sales Order cannot be changed. Cancel this Delivery Order and create a new one for the other Customer.",
+  "Customer surat jalan yang tertaut Surat Jalan Sementara tidak bisa diganti. Batalkan surat jalan ini lalu buat yang baru untuk Customer lain.": "The Customer of a Delivery Order linked to a Temporary Delivery Note cannot be changed. Cancel this Delivery Order and create a new one for the other Customer.",
+  "Baris '{0}' tidak bisa ditautkan ke baris Sales Order karena surat jalan ini tidak berasal dari Sales Order.": "Line '{0}' cannot be linked to a Sales Order line because this Delivery Order was not made from a Sales Order.",
+  "Baris Sales Order untuk '{0}' bukan milik Sales Order surat jalan ini.": "The Sales Order line for '{0}' does not belong to this Delivery Order's Sales Order.",
+  "Barang baris '{0}' tidak sama dengan barang baris Sales Order yang dipilih.": "The item of line '{0}' does not match the item of the selected Sales Order line.",
+  "Sales Order punya {0} baris barang '{1}'. Pilih baris Sales Order untuk baris surat jalan ini.": "The Sales Order has {0} lines of item '{1}'. Choose the Sales Order line for this Delivery Order line.",
 };

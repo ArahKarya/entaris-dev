@@ -452,6 +452,7 @@
       "fromSoHint": "Lines are filled from the SO balance. The delivery order will reduce the SO and update its status.",
       "fromSoAria": "Pull from Sales Order",
       "fromSoPlaceholder": "No SO (free delivery)",
+      "customerLockedHint": "The Customer follows the source Sales Order and cannot be changed.",
       "customer": "Customer",
       "customerPlaceholder": "Select customer",
       "date": "Date",

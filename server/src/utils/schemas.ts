@@ -1041,6 +1041,8 @@ const DeliveryOrderItemSchema = z.object({
   quantity: z.coerce.number().positive('Jumlah harus lebih dari 0.'),
   unit: z.string().min(1, 'Satuan wajib diisi.'),
   description: z.string().nullable().optional(),
+  // Sales Order line the line delivers (edit of a note made from a Sales Order, E4-R14).
+  salesOrderItemId: z.string().uuid().nullable().optional(),
 });
 
 export const CreateDeliveryOrderSchema = z.object({
