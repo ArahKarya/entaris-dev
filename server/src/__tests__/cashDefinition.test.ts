@@ -14,6 +14,10 @@ import ts from 'typescript';
 const SRC = join(__dirname, '..');
 const SCANNED = ['routes', 'services'];
 const EXEMPT_DIRS = [join('services', 'audit')];
+// The report attribute seed pattern (E2-R22, open question #1) names the 1.1 group as the default of a
+// presentation attribute (cash flow category CASH); it never decides whether an account is cash. Only
+// the 1.1 literal check is lifted there.
+const GROUP_LITERAL_EXEMPT = [join('services', 'coa', 'reportAttributes.ts')];
 const REMOVED_HELPERS = /\b(isCashAccount|getCashAccountNumbers|cashAccountMatcher)\b/;
 // The literal '1.1' / '1.1.' / '1.1%', or a quoted '1.1… inside SQL text (not 1.1.6 in a message).
 const CASH_GROUP_LITERAL = /^1\.1\.?%?$|'1\.1[.%']/;
@@ -46,7 +50,7 @@ function enclosingStatement(n: ts.Node): ts.Node {
 }
 
 /** Cash definitions other than the CASH role by id in one source text, as `line: reason`. */
-function cashDefinitionViolations(fileName: string, text: string): string[] {
+function cashDefinitionViolations(fileName: string, text: string, groupLiteralAllowed = false): string[] {
   const sf = ts.createSourceFile(fileName, text, ts.ScriptTarget.Latest, true);
   const found: string[] = [];
   const report = (n: ts.Node, reason: string) => found.push(`${sf.getLineAndCharacterOfPosition(n.getStart(sf)).line + 1}: ${reason}`);
@@ -54,7 +58,7 @@ function cashDefinitionViolations(fileName: string, text: string): string[] {
     if (ts.isIdentifier(n) && REMOVED_HELPERS.test(n.text)) report(n, `removed helper ${n.text}`);
     const literal = literalText(n);
     if (literal !== null) {
-      if (CASH_GROUP_LITERAL.test(literal)) report(n, 'cash group number 1.1 literal');
+      if (!groupLiteralAllowed && CASH_GROUP_LITERAL.test(literal)) report(n, 'cash group number 1.1 literal');
       if (/'CASH'/.test(literal) && SQL_PREFIX_MATCH.test(literal)) report(n, 'SQL prefix match against the CASH role');
     }
     if (ts.isCallExpression(n) && ts.isPropertyAccessExpression(n.expression) && n.expression.name.text === 'startsWith'
@@ -93,7 +97,8 @@ describe('one cash definition (E2-R19)', () => {
 
   it('routes/ and services/ define cash only by the CASH role id', () => {
     const offenders = SCANNED.flatMap((dir) => sourceFiles(join(SRC, dir)))
-      .flatMap((file) => cashDefinitionViolations(file, readFileSync(file, 'utf8')).map((v) => `${relative(SRC, file).split(sep).join('/')}:${v}`));
+      .flatMap((file) => cashDefinitionViolations(file, readFileSync(file, 'utf8'), GROUP_LITERAL_EXEMPT.includes(relative(SRC, file)))
+        .map((v) => `${relative(SRC, file).split(sep).join('/')}:${v}`));
     expect(offenders).toEqual([]);
   }, 30_000); // parses every routes/ and services/ file; slower than the 5 s default on a busy machine
 });
