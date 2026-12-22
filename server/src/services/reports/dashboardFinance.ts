@@ -4,7 +4,9 @@
 // - KPI balances at the end of the period's last day, or of today when the period ends later (a
 //   row dated after today is not a balance yet), per system-account ROLE matched by id (cash,
 //   receivable, payable, Supplier deposit) and the inventory account set of the inventory-vs-GL
-//   check; nothing is floored at 0, a negative balance shows as negative. Payables are the AP role
+//   check; receivable, payable and Supplier deposit also count the accounts the role held before a
+//   remap (roleAccountIds includeFormer, as the aging): a remap moves the balance on its own day, so
+//   an earlier day's balance is on the old account. Nothing is floored at 0, a negative balance shows as negative. Payables are the AP role
 //   only (tax, Customer deposits and accruals are other liabilities).
 // - Ratios from the balance sheet (computeBalanceSheet): current assets and liabilities by the
 //   effective report group, equity with the profit to date.
@@ -23,6 +25,7 @@
 //   dated in the period. Document totals, one SQL GROUP BY.
 import { Prisma, type RootType } from '@prisma/client';
 import { systemAccounts } from '../systemAccounts';
+import { roleAccountIds } from '../ledger/partyRules';
 import { accountBalancesAsOf, accountMovements, rangeBounds, type Day, type Movement } from '../ledger/ledgerQueries';
 import { inventoryAccountSet } from '../inventory/inventoryGlCheck';
 import { businessMonthRange, businessToday, monthKeys } from '../../utils/businessDate';
@@ -90,9 +93,9 @@ export async function dashboardMetrics(db: Tx, days: DashboardDays, today: Day =
   const asOf = days.endDay < today ? days.endDay : today;
   const [cash, ar, ap, vendorDeposit, inventory, pl] = await Promise.all([
     systemAccounts.getAccountIds('CASH'),
-    systemAccounts.getAccountIds('AR'),
-    systemAccounts.getAccountIds('AP'),
-    systemAccounts.getAccountIds('VENDOR_DEPOSIT'),
+    roleAccountIds(db, 'AR', { includeFormer: true }),
+    roleAccountIds(db, 'AP', { includeFormer: true }),
+    roleAccountIds(db, 'VENDOR_DEPOSIT', { includeFormer: true }),
     inventoryAccountSet(db).then((list) => list.map((a) => a.id)),
     plAccounts(db),
   ]);

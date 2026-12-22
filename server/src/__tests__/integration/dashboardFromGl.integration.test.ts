@@ -4,10 +4,12 @@
  *
  * Everything runs in a rollback transaction through the dashboard routes. Ledger figures are compared
  * as the difference before/after the fixture inside the fixture year, never absolutely:
- * - KPIs read the ledger by system-account role (stubbed onto report fixture leaves): payables are the
- *   AP role only (E2-R23 acceptance: trade payables 200 jt, PPN Keluaran 30 jt, Customer deposit 100 jt
+ * - KPIs read the ledger by system-account role (the party roles mapped onto report fixture leaves in
+ *   the transaction, cash stubbed): payables are the AP role only (E2-R23 acceptance: trade payables 200 jt, PPN Keluaran 30 jt, Customer deposit 100 jt
  *   -> 200 jt), balances are taken at the period's last day (at most today: businessToday is
- *   pinned per call, since the fixture year is in the future), nothing is floored at 0;
+ *   pinned per call, since the fixture year is in the future), nothing is floored at 0; a period from
+ *   before a remap of AR, AP or VENDOR_DEPOSIT still counts the account the role held then, as the
+ *   aging does;
  * - ratios from the balance sheet groups (acceptance: current assets 600 jt, fixed 1,4 M, current
  *   liabilities 400 jt -> current ratio 1,5), equity with the profit to date; an impossible day is 400;
  * - charts, monthly profit and expense breakdown keep negative months and accounts, also over 24 months;
@@ -16,7 +18,7 @@
  *   less returns, a price revision on its own date, through the real document services; an impossible
  *   day is 400;
  * - volume: 5,000 ledger rows give the same figures as the rows themselves.
- * KPI receivables are GL AR (9.A3 is not on this branch). Every test ends with assertReportsAgree;
+ * KPI receivables are GL AR. Every test ends with assertReportsAgree;
  * the stock tests also with assertLedgerInvariant (stock from seedStock or the real STT).
  */
 import { describe, it, expect, beforeAll, afterAll, afterEach, vi } from 'vitest';
@@ -107,8 +109,16 @@ async function leaf(tx: Tx, label: string, rootType: RootType, reportGroup: Repo
   return a.id;
 }
 
-/** The roles the dashboard reads, mapped onto fixture accounts (any other role as configured). */
-function stubRoles(map: Partial<Record<'CASH' | 'AR' | 'AP' | 'VENDOR_DEPOSIT', string>>) {
+/** Maps the party roles onto fixture accounts in the rollback transaction, next to the seeded ones. */
+async function mapPartyRoles(tx: Tx, map: Partial<Record<'AR' | 'AP' | 'VENDOR_DEPOSIT', string>>) {
+  for (const [role, accountId] of Object.entries(map)) {
+    await tx.systemAccountMapping.create({ data: { role, accountId, sortOrder: 900 } });
+  }
+  systemAccounts.invalidateCache();
+}
+
+/** The CASH role read as one fixture account (any other role as configured). */
+function stubRoles(map: Partial<Record<'CASH', string>>) {
   const original = systemAccounts.getAccounts.bind(systemAccounts);
   vi.spyOn(systemAccounts, 'getAccounts').mockImplementation(async (role) => {
     const id = map[role as keyof typeof map];
@@ -151,7 +161,8 @@ d('dashboard from the ledger (E2-R23)', () => {
       const customerDeposit = await leaf(tx, 'UM-CUSTOMER', 'LIABILITY', 'CURRENT_LIABILITY');
       const vendorDeposit = await leaf(tx, 'UM-SUPPLIER', 'ASSET', 'CURRENT_ASSET');
       const inventory = await leaf(tx, 'PERSEDIAAN', 'ASSET', 'CURRENT_ASSET');
-      stubRoles({ CASH: a.cash.id, AR: a.receivable.id, AP: a.payable.id, VENDOR_DEPOSIT: vendorDeposit });
+      stubRoles({ CASH: a.cash.id });
+      await mapPartyRoles(tx, { AR: a.receivable.id, AP: a.payable.id });
       const before = await metricsOn(END_OF_YEAR, MARCH);
       const TO_12_MARCH = { startDate: `${Y}-03-01`, endDate: `${Y}-03-12` };
       const beforeMid = await metricsOn(END_OF_YEAR, TO_12_MARCH);
@@ -162,6 +173,8 @@ d('dashboard from the ledger (E2-R23)', () => {
       ] });
       await postReportJournal(tx, w, { at: `${Y}-03-11`, lines: [{ accountId: a.receivable.id, debit: 50 * JT }, { accountId: a.revenue.id, credit: 50 * JT }] });
       await postReportJournal(tx, w, { at: `${Y}-03-12`, lines: [{ accountId: vendorDeposit, debit: 20 * JT }, { accountId: a.cash.id, credit: 20 * JT }] });
+      // Mapped after its journal: a mapped deposit account takes no manual journal.
+      await mapPartyRoles(tx, { VENDOR_DEPOSIT: vendorDeposit });
       await postReportJournal(tx, w, { at: `${Y}-03-13`, lines: [{ accountId: inventory, debit: 40 * JT }, { accountId: a.capital.id, credit: 40 * JT }] });
       await postReportJournal(tx, w, { at: `${Y}-03-14`, lines: [{ accountId: a.expense.id, debit: 70 * JT }, { accountId: a.cash.id, credit: 70 * JT }] });
       // After the period: not in the March balances.
@@ -190,6 +203,46 @@ d('dashboard from the ledger (E2-R23)', () => {
       expect(delta(midMarch, toToday, balances)).toEqual(Object.fromEntries(balances.map((k) => [k, 0])));
       expect(delta(midMarch, beforeMid, ['cashBalance', 'accountsPayable', 'inventoryValue'])).toEqual({ cashBalance: 310 * JT, accountsPayable: 200 * JT, inventoryValue: 0 });
       expect(midMarch.netProfit).toBe(overpaid.netProfit);
+    });
+  });
+
+  it('a period from before a remap keeps the receivable, payable and Supplier deposit of the old accounts, as the aging does', async () => {
+    await inRollback((tx) => createReportWorld(tx, Y), async (tx, w: ReportWorld) => {
+      const a = w.accounts;
+      const vendorDeposit = await leaf(tx, 'UM-LAMA', 'ASSET', 'CURRENT_ASSET');
+      const old: Record<string, string> = { AR: a.receivable.id, AP: a.payable.id, VENDOR_DEPOSIT: vendorDeposit };
+      const moved = {
+        AR: await leaf(tx, 'PIUTANG-BARU', 'ASSET', 'CURRENT_ASSET'),
+        AP: await leaf(tx, 'HUTANG-BARU', 'LIABILITY', 'CURRENT_LIABILITY'),
+        VENDOR_DEPOSIT: await leaf(tx, 'UM-BARU', 'ASSET', 'CURRENT_ASSET'),
+      };
+      const before = await metricsOn(END_OF_YEAR, MARCH);
+      const agingBefore = await get('/aging-summary', { asOf: MARCH.endDate });
+      await postReportJournal(tx, w, { at: `${Y}-03-10`, lines: [
+        { accountId: a.receivable.id, debit: 100 * JT, partyId: w.customer.id }, { accountId: vendorDeposit, debit: 30 * JT, partyId: w.supplier.id },
+        { accountId: a.payable.id, credit: 60 * JT, partyId: w.supplier.id }, { accountId: a.capital.id, credit: 70 * JT },
+      ] });
+      // The three roles move on 10 December: the reclass of that day, the new mapping and the move history.
+      // Posted before the mapping: a (former) deposit account takes no manual journal.
+      await postReportJournal(tx, w, { at: `${Y}-12-10`, lines: [
+        { accountId: moved.AR, debit: 100 * JT, partyId: w.customer.id }, { accountId: a.receivable.id, credit: 100 * JT, partyId: w.customer.id },
+        { accountId: moved.VENDOR_DEPOSIT, debit: 30 * JT, partyId: w.supplier.id }, { accountId: vendorDeposit, credit: 30 * JT, partyId: w.supplier.id },
+        { accountId: a.payable.id, debit: 60 * JT, partyId: w.supplier.id }, { accountId: moved.AP, credit: 60 * JT, partyId: w.supplier.id },
+      ] });
+      await mapPartyRoles(tx, moved);
+      for (const [role, toAccountId] of Object.entries(moved)) {
+        await tx.systemAccountRoleMove.create({
+          data: { role, fromAccountId: old[role]!, toAccountId, movedBy: w.userId, movedAt: new Date(`${Y}-12-10T10:00:00+07:00`) },
+        });
+      }
+
+      const KEYS = ['accountsReceivable', 'accountsPayable', 'vendorDeposit'] as const;
+      const expected = { accountsReceivable: 100 * JT, accountsPayable: 60 * JT, vendorDeposit: 30 * JT };
+      expect(delta(await metricsOn(END_OF_YEAR, MARCH), before, KEYS)).toEqual(expected);
+      const aging = await get('/aging-summary', { asOf: MARCH.endDate });
+      expect(delta(aging, agingBefore, ['totalReceivable', 'totalPayable'])).toEqual({ totalReceivable: 100 * JT, totalPayable: 60 * JT });
+      // After the move the new accounts hold the balances; nothing is counted twice.
+      expect(delta(await metricsOn(END_OF_YEAR, { startDate: `${Y}-12-01`, endDate: END_OF_YEAR }), before, KEYS)).toEqual(expected);
     });
   });
 
