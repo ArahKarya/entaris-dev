@@ -420,7 +420,7 @@ d('depreciation around a reopened year', () => {
     const entryIds: string[] = [];
     for (let m = 1; m <= 12; m++) {
       const e = await tx.depreciationEntry.create({
-        data: { fixedAssetId: a.id, periodDate: new Date(`${year}-${String(m).padStart(2, '0')}-01`), amount: MONTHLY },
+        data: { fixedAssetId: a.id, seq: m, periodDate: new Date(`${year}-${String(m).padStart(2, '0')}-01`), amount: MONTHLY },
       });
       entryIds.push(e.id);
     }

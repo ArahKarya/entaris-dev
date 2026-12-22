@@ -225,10 +225,10 @@ d('year-close checklist', () => {
         },
       });
       const dec = await tx.depreciationEntry.create({
-        data: { fixedAssetId: asset.id, periodDate: new Date(`${Y}-12-01`), amount: 10 * JT },
+        data: { fixedAssetId: asset.id, seq: 1, periodDate: new Date(`${Y}-12-01`), amount: 10 * JT },
       });
       // January of the next year is outside this year and does not count.
-      await tx.depreciationEntry.create({ data: { fixedAssetId: asset.id, periodDate: new Date(`${Y + 1}-01-01`), amount: 10 * JT } });
+      await tx.depreciationEntry.create({ data: { fixedAssetId: asset.id, seq: 2, periodDate: new Date(`${Y + 1}-01-01`), amount: 10 * JT } });
 
       const list = await expectRefused(tx, b.fy);
       expect(list).toMatchObject({ canClose: false, blocking: 1, fiscalYear: { id: b.fy.id, startDay: `${Y}-01-01`, endDay: `${Y}-12-31` } });

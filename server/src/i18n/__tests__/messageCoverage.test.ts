@@ -53,6 +53,10 @@ const IGNORED = new Set<string>([
   'allocateToLargest: nonzero total over no lines',
   'splitReturnCredit: negative return total',
   'releaseDepositCreditInTx: part {0} of credit {1} is not within (0, {2})',
+  // Programming errors of the depreciation schedule callers (services/assets/monthlySchedule.ts), never reach a client.
+  'buildMonthlySchedule: invalid firstPeriod "{0}"',
+  'buildMonthlySchedule: invalid months {0}',
+  'buildMonthlySchedule: negative total {0}',
   // Programming error at module load (duplicate year-close check id), never reaches a client.
   'Close check {0} is already registered',
   // Programming error of the reserveDocumentNumbers callers (utils/documentNumber.ts), never reaches a client.

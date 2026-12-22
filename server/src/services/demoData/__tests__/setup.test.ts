@@ -7,7 +7,7 @@ vi.mock('../../../lib/prisma', () => ({
 
 import { DemoSetupError, ensurePeriodUnlocked } from '../scenario/setup';
 
-// Span of 90 days plus 4 days of early fixed-asset purchases: the first demo day is 10 Jul.
+// Span of 90 days plus 4 days of margin for the early fixed-asset purchases: the first demo day is 10 Jul.
 const today = new Date(2026, 9, 12);
 
 describe('ensurePeriodUnlocked', () => {
