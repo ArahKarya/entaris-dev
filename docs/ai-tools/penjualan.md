@@ -2662,7 +2662,7 @@ Tool `crm_*` (modul `crm`) membantu sales yang sibuk agar tidak ada prospek atau
 
 ### proforma_cancel
 
-**Ringkasan:** Membatalkan proforma invoice. Ditolak bila sudah dikonversi ke Sales Invoice atau masih ada uang muka aktif tertaut (batalkan uang muka lewat menu Uang Muka Pelanggan dulu).
+**Ringkasan:** Membatalkan proforma invoice. Ditolak bila sudah dikonversi ke Sales Invoice atau masih ada uang muka aktif tertaut yang belum direfund penuh (batalkan uang muka lewat menu Uang Muka Pelanggan dulu); uang muka yang sudah direfund penuh tidak menghalangi.
 
 - **Risk / tier:** `critical` / Wajib-Approve
 - **Draft-capable:** tidak (efek langsung)
@@ -2708,7 +2708,7 @@ Tool `crm_*` (modul `crm`) membantu sales yang sibuk agar tidak ada prospek atau
 **Error umum**
 
 - 400: sudah dikonversi ke Sales Invoice.
-- 400: masih ada uang muka aktif tertaut.
+- 400: masih ada uang muka aktif tertaut yang belum direfund penuh.
 
 ### proforma_convert_payload
 
