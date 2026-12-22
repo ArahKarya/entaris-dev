@@ -16,6 +16,7 @@ import { assertPeriodOpen } from '../utils/periodGuard';
 import { BusinessError } from '../utils/errors';
 import type { PaymentRequestSettlementDraftSchema } from '../utils/schemas';
 import { cancelJournalInTx } from './gaFinance';
+import { employeeRegisterLineRules } from './ledger/accountGuard';
 import {
   assertCashAccount,
   assertExpenseAccount,
@@ -24,6 +25,7 @@ import {
   loadRequest,
   postJournalInTx,
   resolveAdvanceAccountId,
+  resolveLineAccounts,
   type PrEvent,
 } from './paymentRequestService';
 import {
@@ -72,8 +74,18 @@ export async function saveSettlementDraftInTx(tx: Tx, id: string, actor: Actor, 
   const plannedById = new Map(planned.map((p) => [p.id, p]));
   for (const [i, l] of input.lines.entries()) {
     if (l.plannedLineId && !plannedById.has(l.plannedLineId)) throw new BusinessError(`Baris realisasi ${i + 1}: baris rencana tidak ditemukan.`);
-    if (l.expenseAccountId) await assertExpenseAccount(tx, l.expenseAccountId, `Akun biaya baris ${i + 1}`);
   }
+  // Default account of a line: the planned line's, else the type default. The advance is already paid,
+  // so an account on its plan or on the saved draft is never the requester's to correct.
+  const stored = await tx.paymentRequestSettlementLine.findMany({ where: { paymentRequestId: id }, select: { expenseAccountId: true } });
+  const accountIds = await resolveLineAccounts(
+    tx,
+    input.lines.map((l) => ({
+      sent: l.expenseAccountId,
+      defaults: [l.plannedLineId ? plannedById.get(l.plannedLineId)?.expenseAccountId : null, pr.type.defaultExpenseAccountId],
+    })),
+    [...planned, ...stored].map((l) => l.expenseAccountId),
+  );
   const deadline = toDay(input.deadline);
   if (deadline && pr.paymentDate && deadline < pr.paymentDate) throw new BusinessError('Batas waktu tidak boleh sebelum tanggal pembayaran uang muka.');
 
@@ -91,9 +103,7 @@ export async function saveSettlementDraftInTx(tx: Tx, id: string, actor: Actor, 
       amount: new Decimal(l.amount).toFixed(2),
       category: l.category ?? null,
       plannedLineId: l.plannedLineId ?? null,
-      // Default account: the one chosen by the requester/finance, else the planned line's, else the type default.
-      expenseAccountId:
-        l.expenseAccountId ?? (l.plannedLineId ? plannedById.get(l.plannedLineId)?.expenseAccountId : null) ?? pr.type.defaultExpenseAccountId ?? null,
+      expenseAccountId: accountIds[i],
     })),
   });
   return tx.paymentRequest.findUniqueOrThrow({ where: { id } });
@@ -244,7 +254,10 @@ export async function postSettlementInTx(
     settlementReference: input.reference || null,
     settlementLastNote: input.note?.trim() || null,
   });
-  const journal = await postJournalInTx(tx, { date, narration, fiscalYearId: fiscalYear.id, actorId: actor.id, now, lines: built.lines });
+  const journal = await postJournalInTx(tx, {
+    date, narration, fiscalYearId: fiscalYear.id, actorId: actor.id, now, lines: built.lines,
+    lineRules: employeeRegisterLineRules(advanceAccountId),
+  });
   await tx.paymentRequest.update({ where: { id }, data: { settlementJournalId: journal.id } });
   await addHistory(tx, {
     requestId: id,

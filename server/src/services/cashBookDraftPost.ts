@@ -4,9 +4,11 @@
  * atomically (row lock via updateMany + status guard) so a double post is impossible.
  * Human corrections are learned (pattern → account) after the journals are written.
  * Cash book lines are user input, so the counter account follows cashBookRule (E7-R7, owner decision
- * #28): control accounts and the inventory account group are never allowed, whatever the poster's
- * rights (receivables, payables, deposits and stock have their own modules); tax accounts need
- * journal.control. A row that breaks it fails on its own (with `partial`, the other rows are still posted).
+ * #28): control and register accounts and the inventory account group are never allowed, whatever the
+ * poster's rights (receivables, payables, deposits, stock and guarantees have their own modules); tax
+ * accounts need journal.control. An uang_muka or terima_kasbon row does not use the account stored on
+ * it: it posts to the EMPLOYEE_ADVANCE account of the moment, so a draft made before the role moved
+ * does not reach the old account (plan step 10 §2.9). A row that breaks it fails on its own (with `partial`, the other rows are still posted).
  * A row that matches an active ledger entry (E7-R8, cashBookLedgerMatch.ts) fails the same way with
  * CASH_BOOK_LEDGER_DUPLICATE until a user confirms it for that match.
  */
@@ -16,8 +18,11 @@ import { BusinessError } from '../utils/errors';
 import { getOpenFiscalYear } from '../utils/fiscalYear';
 import { PERIOD_BUSY } from '../utils/periodGuard';
 import { buildRowJournalLines, descriptionPattern, isAdvanceType, isTxnType, type JournalLineDraft } from '../utils/cashBookRules';
-import { assertCashAccount, postJournalInTx } from './paymentRequestService';
-import { cashBookJournalRule, cashBookRule, findAccountProblems } from './ledger/accountGuard';
+import { assertCashAccount, postJournalInTx, resolveAdvanceAccountId } from './paymentRequestService';
+import {
+  cashBookJournalRule, cashBookRule, EMPLOYEE_REGISTER_RULE, employeeRegisterLineRules, findAccountProblems, type AccountProblem,
+} from './ledger/accountGuard';
+import { ACCOUNT_MAPPING_MISSING } from '../types/systemAccounts';
 import { EDITABLE_STATUSES, RowErrorsError, dayString } from './cashBookDraft';
 import { CASH_BOOK_LEDGER_DUPLICATE, isLedgerDuplicateAcked, loadLedgerMatches, withLedgerDuplicateReason } from './cashBookLedgerMatch';
 import type { Direction } from '../utils/cashBookRules';
@@ -79,6 +84,29 @@ async function learnFromRows(
   return touched;
 }
 
+interface AdvanceAccount {
+  /** The EMPLOYEE_ADVANCE account now, with the code and label a row stores; null while it is not mapped. */
+  account: { accountId: string; accountCode: string; accountLabel: string } | null;
+  /** Why the advance rows cannot post. */
+  problem?: AccountProblem;
+}
+
+const ADVANCE_NOT_MAPPED: AccountProblem = {
+  code: ACCOUNT_MAPPING_MISSING,
+  message: 'Akun sistem "Uang Muka Karyawan" belum dipetakan (Pengaturan > Akun Sistem).',
+};
+
+/** The account the advance rows of this post go to. */
+async function loadAdvanceAccount(tx: Tx): Promise<AdvanceAccount> {
+  const accountId = await resolveAdvanceAccountId(tx);
+  const acc = accountId ? await tx.account.findUnique({ where: { id: accountId }, select: { accountNumber: true, name: true } }) : null;
+  if (!accountId || !acc) return { account: null, problem: ADVANCE_NOT_MAPPED };
+  const problem = (await findAccountProblems(tx, [accountId], EMPLOYEE_REGISTER_RULE)).get(accountId);
+  return { account: { accountId, accountCode: acc.accountNumber, accountLabel: `${acc.accountNumber} ${acc.name}` }, problem };
+}
+
+const isAdvanceRow = (row: { txnType: string }): boolean => isTxnType(row.txnType) && isAdvanceType(row.txnType);
+
 interface PostOptions {
   partial: boolean;
   /** The poster holds journal.control (for an approved AIRA request: the requester). */
@@ -105,7 +133,9 @@ async function postInTx(tx: Tx, id: string, userId: string, { partial, canContro
   }
 
   const rule = cashBookRule(canControl);
-  const accountProblems = await findAccountProblems(tx, todo.map((r) => r.accountId).filter((a): a is string => !!a), rule);
+  const picked = todo.filter((r) => !isAdvanceRow(r)).map((r) => r.accountId).filter((a): a is string => !!a);
+  const accountProblems = await findAccountProblems(tx, picked, rule);
+  const advance: AdvanceAccount = todo.some(isAdvanceRow) ? await loadAdvanceAccount(tx) : { account: null };
   const fyCache = new Map<string, { id: string } | { error: string }>();
   // Checked again at posting: a journal or Payment may have been entered since the draft was made.
   const ledgerMatches = await loadLedgerMatches(
@@ -116,9 +146,10 @@ async function postInTx(tx: Tx, id: string, userId: string, { partial, canContro
 
   const failed: PostFailure[] = [];
   const valid: Array<{ row: (typeof todo)[number]; lines: JournalLineDraft[]; narration: string; fiscalYearId: string }> = [];
-  for (const row of todo) {
+  for (const stored of todo) {
+    const row = isAdvanceRow(stored) && advance.account ? { ...stored, ...advance.account } : stored;
     const narration = `Buku Kas ${draft.draftNumber} #${row.idx}: ${row.description}`.slice(0, 250);
-    const problem = row.accountId ? accountProblems.get(row.accountId) : undefined;
+    const problem = isAdvanceRow(row) ? advance.problem : accountProblems.get(row.accountId ?? '');
     if (problem) {
       failed.push({ idx: row.idx, error: problem.message, code: problem.code });
       continue;
@@ -165,8 +196,13 @@ async function postInTx(tx: Tx, id: string, userId: string, { partial, canContro
     const journal = await postJournalInTx(tx, {
       date: v.row.rowDate, narration: v.narration, fiscalYearId: v.fiscalYearId, actorId: userId, now, lines: v.lines,
       sourceType: 'CASH_BOOK', accountRule: journalRule,
+      lineRules: isAdvanceRow(v.row) ? employeeRegisterLineRules(v.row.accountId) : undefined,
     });
-    await tx.cashBookDraftRow.update({ where: { id: v.row.id }, data: { journalEntryId: journal.id, postedAt: now, error: null } });
+    const { accountId, accountCode, accountLabel } = v.row;
+    await tx.cashBookDraftRow.update({
+      where: { id: v.row.id },
+      data: { journalEntryId: journal.id, postedAt: now, error: null, ...(isAdvanceRow(v.row) ? { accountId, accountCode, accountLabel } : {}) },
+    });
     journals.push({ rowIdx: v.row.idx, journalEntryId: journal.id, entryNumber: journal.entryNumber });
     totalAmount += Number(v.row.amount);
   }
@@ -193,7 +229,7 @@ async function postInTx(tx: Tx, id: string, userId: string, { partial, canContro
  * Post a draft. Default is all-or-nothing (any invalid row aborts, nothing is written except the
  * recorded errors); `partial` posts the valid rows and records per-row errors (PartiallyPosted).
  * `canControl` = the poster holds journal.control; without it rows to tax accounts fail. Rows to
- * control accounts or the inventory account group fail either way.
+ * control or register accounts or the inventory account group fail either way.
  */
 export async function postCashBookDraft(
   db: PrismaClient,

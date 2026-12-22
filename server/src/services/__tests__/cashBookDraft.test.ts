@@ -122,6 +122,7 @@ function makeDb(opts: { existingRows?: any[]; learned?: any[]; ledger?: any[]; p
     user: { findUnique: vi.fn(async () => ({ id: 'u1', fullName: 'Staf' })) },
     // By id: the posted rows' journals. Otherwise the remap journals of loadFormerRoleMoves (none).
     systemAccountRoleMove: { findMany: vi.fn(async () => []) },
+    fixedAsset: { findMany: vi.fn(async () => []) },
     journalEntry: { findMany: vi.fn(async ({ where }: any) => (where.id ? where.id.in.map((id: string) => ({ id, entryNumber: `JV-${id}` })) : [])) },
   };
   const db: any = { ...tx, $transaction: async (fn: any) => fn(tx) };

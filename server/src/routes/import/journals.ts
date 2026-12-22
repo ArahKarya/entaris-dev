@@ -10,9 +10,9 @@ import {
   loadControlAccountMap,
   manualJournalRule,
   postableAccountProblem,
-  TAX_ACCOUNT_ROLES,
   type AccountLite,
 } from '../../services/ledger/accountGuard';
+import { assetRegisterWarnings } from '../../services/ledger/registerWarnings';
 import { createManualJournalInTx } from '../../services/manualJournal';
 import { lockArAccounts } from '../../services/ledger/postJournal';
 import { sourceKeys } from '../../services/ledger/journalSource';
@@ -45,6 +45,8 @@ interface ImportOutcome {
   ready: ReadyGroup[];
   skipped: Array<{ narration: string; day: string; sourceKey: string }>;
   posted: Array<{ id: string; entryNumber: string }>;
+  /** Fixed asset register accounts the journals touch (services/ledger/registerWarnings.ts). */
+  warnings: string[];
 }
 
 // POST /api/import/journals
@@ -117,7 +119,8 @@ router.post(
         errors.push(...(await periodErrors(tx, todo)));
 
         const ready = todo;
-        if (isPreview || errors.length > 0) return { errors, ready, skipped, posted: [] };
+        const warnings = errors.length > 0 ? [] : await assetRegisterWarnings(tx, ready.flatMap((k) => k.lines.map((l) => accountIds.get(l.accountId)!)));
+        if (isPreview || errors.length > 0) return { errors, ready, skipped, posted: [], warnings };
 
         // AR before the first JV number: each journal keeps its number locked until commit, so a later
         // journal on AR would lock AR after an earlier number, the reverse of the Customer deposit apply.
@@ -141,7 +144,7 @@ router.post(
           );
           posted.push({ id: journal.id, entryNumber: journal.entryNumber });
         }
-        return { errors, ready, skipped, posted };
+        return { errors, ready, skipped, posted, warnings };
       }, { timeout: IMPORT_TX_TIMEOUT_MS });
 
       const skippedRows = outcome.skipped.map((s) => ({ narration: s.narration, date: s.day }));
@@ -157,6 +160,7 @@ router.post(
           total: rows.length,
           journalCount: outcome.ready.length,
           alreadyImported: skippedRows,
+          warnings: outcome.warnings,
         });
       }
 
@@ -169,6 +173,7 @@ router.post(
         totalJournals,
         journals: outcome.posted,
         alreadyImported: skippedRows,
+        warnings: outcome.warnings,
       });
     } catch (error: any) {
       return handleRouteError(res, error, 'POST /import/journals error', 'Gagal memproses file.');
@@ -194,8 +199,8 @@ async function accountErrors(
   canControl: boolean,
 ): Promise<ImportRowError[]> {
   if (groups.length === 0) return [];
-  const controlMap = await loadControlAccountMap(tx, TAX_ACCOUNT_ROLES);
   const rule = manualJournalRule(canControl);
+  const controlMap = await loadControlAccountMap(tx, rule.alsoRestrict);
   const errors: ImportRowError[] = [];
   for (const { group } of groups) {
     for (const item of group.items) {

@@ -4,10 +4,13 @@
 // Reads only through the caller's transaction, never the process-wide systemAccounts cache, so a
 // mapping changed in the same transaction (or by another instance) is always seen.
 
-import { Prisma, type RootType } from '@prisma/client';
+import { Prisma, type JournalSourceType, type RootType } from '@prisma/client';
 import type { SystemAccountRole } from '../../types/systemAccounts';
 import { BusinessError } from '../../utils/errors';
 import { loadFormerRoleMoves } from './partyRules';
+import { ASSET_REGISTER_ROLES, ENFORCED_REGISTER_ROLES, REGISTER_ACCOUNT_ROLES, REGISTER_HINTS } from './registerRoles';
+
+export { ENFORCED_REGISTER_ROLES, REGISTER_ACCOUNT_ROLES, type RegisterAccountRole } from './registerRoles';
 
 type Tx = Prisma.TransactionClient;
 
@@ -24,26 +27,8 @@ export const CONTROL_ACCOUNT_ROLES = [
 /** Not control accounts (the tax report is built from documents); opt in per rule via alsoRestrict. */
 export const TAX_ACCOUNT_ROLES = ['TAX_INPUT', 'TAX_OUTPUT'] as const satisfies readonly SystemAccountRole[];
 
-/**
- * Roles whose accounts must equal a register: fixed assets, project guarantees, employee advances and
- * reimbursements (plan step 10 §2.9). They are not control accounts for every rule: a role counts
- * only while it is in ENFORCED_REGISTER_ROLES.
- */
-export const REGISTER_ACCOUNT_ROLES = [
-  'FIXED_ASSET',
-  'ACCUM_DEPRECIATION',
-  'PROJECT_GUARANTEE',
-  'EMPLOYEE_ADVANCE',
-  'EMPLOYEE_REIMBURSE_PAYABLE',
-] as const satisfies readonly SystemAccountRole[];
-
-export type RegisterAccountRole = (typeof REGISTER_ACCOUNT_ROLES)[number];
-
-/**
- * Register roles closed to free journals. Empty for now; a role is added in the change that brings
- * the module flow replacing those journals, never earlier.
- */
-export const ENFORCED_REGISTER_ROLES: readonly RegisterAccountRole[] = [];
+/** Roles a rule for accounts people pick restricts next to the control accounts: tax and the enforced registers. */
+const PICKED_ACCOUNT_RESTRICTED: readonly SystemAccountRole[] = [...TAX_ACCOUNT_ROLES, ...ENFORCED_REGISTER_ROLES];
 
 /** Item inventory accounts (InventoryItem.accountId with rootType ASSET) that no role maps. */
 export const INVENTORY_ITEM = 'INVENTORY_ITEM';
@@ -107,6 +92,8 @@ export interface PostableRule {
   alsoRestrict?: readonly SystemAccountRole[];
   /** Appended to the control-account message, e.g. "Gunakan modul Pembayaran." */
   controlHint?: string;
+  /** Replaces controlHint for these kinds: the module a register account belongs to (REGISTER_HINTS). */
+  kindHints?: Partial<Record<RestrictedKind, string>>;
   /**
    * Accept a group or inactive account. Only the source side of a system account remap reclass
    * uses it (REMAP_SOURCE_RULE in services/systemAccountRemap.ts): the balance must leave an old
@@ -130,7 +117,10 @@ export interface PostableRule {
   withinGroupOf?: { role: SystemAccountRole; code: string };
 }
 
-/** Control kinds a journal.control holder may post manually; the deposit roles are never among them. */
+/**
+ * Control kinds a journal.control holder may post manually. The deposit roles are never among them,
+ * nor are the guarantee and employee registers: their corrections go through the module.
+ */
 export const MANUAL_CONTROL_KINDS = [
   'AR',
   'AP',
@@ -139,61 +129,90 @@ export const MANUAL_CONTROL_KINDS = [
   'TAX_INPUT',
   'TAX_OUTPUT',
   'ACCRUED_PAYABLE',
+  ...ASSET_REGISTER_ROLES,
 ] as const satisfies readonly RestrictedKind[];
 
 const DEPOSIT_HINT = 'Akun uang muka hanya bisa dikoreksi lewat modul Uang Muka.';
 const NO_CONTROL_RIGHT_HINT = 'Butuh hak Jurnal ke akun kontrol (journal.control); akun uang muka hanya lewat modul Uang Muka.';
+const ASSET_RIGHT_HINT = 'Butuh hak Jurnal ke akun kontrol (journal.control), atau gunakan modul Aset Tetap.';
 const CANCEL_CONTROL_HINT = 'Membatalkan jurnal yang memuat akun kontrol butuh hak Jurnal ke akun kontrol (journal.control).';
 
 /**
- * Lines a person enters (manual journal, journal import, cash book). Control and tax accounts need
- * the journal.control capability. Customer and supplier deposit accounts are refused even then:
- * their subledger is built from deposit documents only, so corrections go through the Deposits module.
+ * Lines a person enters (manual journal, journal import). Control and tax accounts need the
+ * journal.control capability, and so do the enforced fixed asset registers. Customer and supplier
+ * deposit accounts are refused even then: their subledger is built from deposit documents only, so
+ * corrections go through the Deposits module. The guarantee and employee registers are refused the
+ * same way (owner decision step 10 #14).
  */
 export function manualJournalRule(canControl: boolean): PostableRule {
   return {
     label: 'Akun jurnal',
     allowControl: canControl ? MANUAL_CONTROL_KINDS : false,
-    alsoRestrict: TAX_ACCOUNT_ROLES,
+    alsoRestrict: PICKED_ACCOUNT_RESTRICTED,
     controlHint: canControl ? DEPOSIT_HINT : NO_CONTROL_RIGHT_HINT,
+    kindHints: canControl ? REGISTER_HINTS : { ...REGISTER_HINTS, FIXED_ASSET: ASSET_RIGHT_HINT, ACCUM_DEPRECIATION: ASSET_RIGHT_HINT },
   };
 }
 
 /**
  * Cancelling a hand-made journal from the Journal menu reverses its lines, which moves the same
- * balances a posting would. Control and tax accounts therefore need journal.control here too.
- * With it every kind may be reversed, deposit accounts included: an old manual or imported
- * journal (before E2-R4) may hold deposit lines, and undoing them is the correction.
+ * balances a posting would. Control, tax and register accounts therefore need journal.control here
+ * too. With it every kind may be reversed, deposit accounts included: an old manual or imported
+ * journal (before E2-R4) may hold deposit lines, and undoing them is the correction. The employee
+ * advance line of a cash book journal needs no such right: the Journal menu is the only way to undo
+ * a mistyped advance row.
  */
-export function manualCancelRule(canControl: boolean): PostableRule {
+export function manualCancelRule(canControl: boolean, sourceType: JournalSourceType | null): PostableRule {
   return {
     label: 'Batal jurnal',
-    allowControl: canControl,
-    alsoRestrict: TAX_ACCOUNT_ROLES,
+    allowControl: canControl || (sourceType === 'CASH_BOOK' ? ['EMPLOYEE_ADVANCE'] : false),
+    alsoRestrict: PICKED_ACCOUNT_RESTRICTED,
     controlHint: CANCEL_CONTROL_HINT,
   };
 }
 
-/** Recurring journal templates: never control or tax accounts, whatever the user's rights (owner decision #3). */
+/** Recurring journal templates: never control, tax or register accounts, whatever the user's rights (owner decision #3). */
 export const TEMPLATE_RULE: PostableRule = {
   label: 'Akun template',
   allowControl: false,
-  alsoRestrict: TAX_ACCOUNT_ROLES,
+  alsoRestrict: PICKED_ACCOUNT_RESTRICTED,
   controlHint: 'Template jurnal berulang tidak boleh memakai akun kontrol atau pajak.',
+  kindHints: REGISTER_HINTS,
 };
 
 /**
  * Payment request and settlement journals. Their expense accounts are picked by the requester and
  * finance, not by code, so control and tax accounts are refused like a manual journal without
- * journal.control (there is no right that opens them here). The advance and cash accounts are not
- * restricted.
+ * journal.control (there is no right that opens them here). Of the register accounts only a fixed
+ * asset may be picked: an asset bought through a request. The advance account is set by the server
+ * and posted under EMPLOYEE_REGISTER_RULE.
  */
 export const PAYMENT_REQUEST_RULE: PostableRule = {
   label: 'Akun biaya',
-  allowControl: false,
-  alsoRestrict: TAX_ACCOUNT_ROLES,
+  allowControl: ['FIXED_ASSET'],
+  alsoRestrict: PICKED_ACCOUNT_RESTRICTED,
   controlHint: 'Pengajuan dana tidak boleh memakai akun kontrol atau pajak; gunakan modul Pembayaran atau Uang Muka.',
+  kindHints: REGISTER_HINTS,
 };
+
+/**
+ * The employee advance (or reimbursement payable) account of a payment request, settlement or cash
+ * book journal: set by the server from its role or from the journal that paid the advance, never
+ * picked, so it stays open while the registers are closed. Pass it per account through lineRules.
+ * Every register kind is allowed because the account may share or have held another register role; a
+ * control or tax account is still refused, since only a wrong mapping puts it here.
+ */
+export const EMPLOYEE_REGISTER_RULE: PostableRule = {
+  label: 'Akun uang muka atau reimburse karyawan',
+  allowControl: REGISTER_ACCOUNT_ROLES,
+  alsoRestrict: TAX_ACCOUNT_ROLES,
+  controlHint: 'Perbaiki pemetaannya di Akun Sistem.',
+};
+
+/** The postJournal lineRules that open one server-set employee account under EMPLOYEE_REGISTER_RULE. */
+export function employeeRegisterLineRules(accountId: string | null): ReadonlyMap<string, PostableRule> | undefined {
+  return accountId ? new Map([[accountId, EMPLOYEE_REGISTER_RULE]]) : undefined;
+}
 
 /**
  * Accounts an opening balance may be set on (plan step 5 §2.4): asset, liability and equity detail
@@ -217,13 +236,14 @@ export const STOCK_OFFSET_INVENTORY = 'STOCK_OFFSET_INVENTORY';
  * The offset account of a manual stock movement (E3-R4, owner decision #7), the account a person
  * picks against inventory: a detail, active account that is no control account (receivable,
  * payable, deposits, GRNI, inventory), not the opening balance equity (opening stock goes through
- * the opening stock import), no tax account, and not inside the inventory account group.
+ * the opening stock import), no tax or register account, and not inside the inventory account group.
  */
 export const STOCK_OFFSET_RULE: PostableRule = {
   label: 'Akun lawan mutasi stok',
   allowControl: false,
-  alsoRestrict: ['OPENING_EQUITY', ...TAX_ACCOUNT_ROLES],
+  alsoRestrict: ['OPENING_EQUITY', ...PICKED_ACCOUNT_RESTRICTED],
   controlHint: 'Pilih akun lawan biasa; stok awal diisi lewat impor stok awal.',
+  kindHints: { ...REGISTER_HINTS, FIXED_ASSET: 'Material untuk membangun aset dikeluarkan ke akun beban, lalu dipindah ke aset dengan jurnal manual.' },
   outsideGroupOf: { role: 'INVENTORY', code: STOCK_OFFSET_INVENTORY },
 };
 
@@ -314,7 +334,8 @@ const CASH_BOOK_NO_TAX_RIGHT_HINT = 'Buku Kas tidak boleh memakai akun kontrol; 
  * The counter account of a cash book row (E7-R7, owner decision #28). Like manualJournalRule, except
  * that control accounts are refused whatever the poster's rights, and so is every account in the
  * inventory account group (1.4.1 next to the INVENTORY account 1.4.0, even with no item on it):
- * stock is bought through Purchasing. Both are refused with ACCOUNT_CONTROL. The group check is skipped
+ * stock is bought through Purchasing. Both are refused with ACCOUNT_CONTROL, as are the register
+ * accounts; the advance rows post under EMPLOYEE_REGISTER_RULE instead. The group check is skipped
  * when the group also holds a CASH or EMPLOYEE_ADVANCE account. Tax accounts still need
  * journal.control. GET /api/coa/flat?rule=cash_book lists the accounts it accepts for the caller.
  */
@@ -322,14 +343,15 @@ export function cashBookRule(canControl: boolean): PostableRule {
   return {
     label: 'Akun Buku Kas',
     allowControl: canControl ? TAX_ACCOUNT_ROLES : false,
-    alsoRestrict: TAX_ACCOUNT_ROLES,
+    alsoRestrict: PICKED_ACCOUNT_RESTRICTED,
     controlHint: canControl ? CASH_BOOK_CONTROL_HINT : CASH_BOOK_NO_TAX_RIGHT_HINT,
+    kindHints: REGISTER_HINTS,
     outsideGroupOf: { role: 'INVENTORY', code: ACCOUNT_CONTROL, unlessHolds: ['CASH', 'EMPLOYEE_ADVANCE'] },
   };
 }
 
 /**
- * Every line of a cash book journal (the cash account, the counter account, the employee advance):
+ * The cash and counter lines of a cash book journal (the advance line has EMPLOYEE_REGISTER_RULE):
  * cashBookRule without the inventory group check. That check is for the counter account only, which
  * findAccountProblems runs before posting; a chart may map INVENTORY to an account straight under
  * 1 or 1.1, whose group then holds the cash account too.
@@ -372,6 +394,8 @@ export interface AccountLite {
 export interface AccountProblem {
   code: string;
   message: string;
+  /** ACCOUNT_CONTROL: the restricted kind the rule refuses (absent for the account group checks). */
+  kind?: RestrictedKind;
 }
 
 const ACCOUNT_LITE_SELECT = {
@@ -379,20 +403,42 @@ const ACCOUNT_LITE_SELECT = {
 } as const;
 
 /**
+ * The accounts fixed assets are kept on, as claims of the asset register roles among `roles`. An
+ * asset posts to the accounts on its own row whether or not they are mapped, and a multi-account
+ * role leaves no move behind when an account is dropped from it.
+ */
+async function loadFixedAssetAccounts(tx: Tx, roles: readonly string[]): Promise<Array<{ role: string; accountId: string }>> {
+  const [cost, accumulated] = await Promise.all([
+    roles.includes('FIXED_ASSET')
+      ? tx.fixedAsset.findMany({ where: { assetAccount: { rootType: 'ASSET' } }, select: { assetAccountId: true }, distinct: ['assetAccountId'] })
+      : [],
+    roles.includes('ACCUM_DEPRECIATION')
+      ? tx.fixedAsset.findMany({ where: { accumulatedDepAccount: { rootType: 'ASSET' } }, select: { accumulatedDepAccountId: true }, distinct: ['accumulatedDepAccountId'] })
+      : [],
+  ]);
+  return [
+    ...cost.map((a) => ({ role: 'FIXED_ASSET', accountId: a.assetAccountId })),
+    ...accumulated.map((a) => ({ role: 'ACCUM_DEPRECIATION', accountId: a.accumulatedDepAccountId })),
+  ];
+}
+
+/**
  * Account id -> restricted kinds for the control roles (plus extraRoles) and item inventory
  * accounts. One account can be mapped under several roles; it keeps all of them, in `roles`
- * order. Role mappings replace the item-account kind for the same account. An account that held
+ * order. Role mappings replace the item-account kind for the same account, except a register role: a
+ * rule that allows FIXED_ASSET must not open an item's stock account with it. An account that held
  * one of these roles before a remap keeps that role as a kind too: a former party account still
  * counts in the party subledger (roleAccountIds includeFormer), so a former deposit account stays
  * closed to manual journals and a former AR/AP, inventory or GRNI account still needs
- * journal.control; what a voided document leaves there is the role's, and the sweep moves it.
+ * journal.control; what a voided document leaves there is the role's, and the sweep moves it. An
+ * account a fixed asset uses counts as mapped to its asset role (loadFixedAssetAccounts).
  */
 export async function loadControlAccountMap(
   tx: Tx,
   extraRoles: readonly SystemAccountRole[] = [],
 ): Promise<Map<string, readonly RestrictedKind[]>> {
   const roles = [...new Set<string>([...CONTROL_ACCOUNT_ROLES, ...extraRoles])];
-  const [mappings, items, former] = await Promise.all([
+  const [mappings, items, former, assetAccounts] = await Promise.all([
     tx.systemAccountMapping.findMany({ where: { role: { in: roles } }, select: { role: true, accountId: true } }),
     tx.inventoryItem.findMany({
       where: { accountId: { not: null }, account: { rootType: 'ASSET' } },
@@ -400,8 +446,9 @@ export async function loadControlAccountMap(
       distinct: ['accountId'],
     }),
     loadFormerRoleMoves(tx),
+    loadFixedAssetAccounts(tx, roles),
   ]);
-  const claims = [...mappings, ...former];
+  const claims = [...mappings, ...former, ...assetAccounts];
   const byRole = new Map<string, RestrictedKind[]>();
   for (const role of roles) {
     const ids = claims.filter((m) => m.role === role).map((m) => m.accountId);
@@ -409,7 +456,10 @@ export async function loadControlAccountMap(
   }
   const map = new Map<string, readonly RestrictedKind[]>();
   for (const item of items) if (item.accountId) map.set(item.accountId, [INVENTORY_ITEM]);
-  for (const [id, kinds] of byRole) map.set(id, kinds);
+  for (const [id, kinds] of byRole) {
+    const registerOnly = kinds.every((kind) => (REGISTER_ACCOUNT_ROLES as readonly string[]).includes(kind));
+    map.set(id, registerOnly ? [...(map.get(id) ?? []), ...kinds] : kinds);
+  }
   return map;
 }
 
@@ -475,9 +525,11 @@ export function restrictedKindProblem(
   const blocked = restricted?.find((kind) => !controlAllowed(kind, rule.allowControl));
   if (blocked) {
     const kindLabel = KIND_LABELS[blocked] ?? blocked;
-    const hint = rule.controlHint ? ` ${rule.controlHint}` : '';
+    const controlHint = rule.kindHints?.[blocked] ?? rule.controlHint;
+    const hint = controlHint ? ` ${controlHint}` : '';
     return {
       code: ACCOUNT_CONTROL,
+      kind: blocked,
       message: `${rule.label}: akun ${acc.accountNumber} ${acc.name} adalah akun kontrol ${kindLabel} dan tidak boleh diposting langsung.${hint}`,
     };
   }
