@@ -4,6 +4,7 @@ import { Pool } from 'pg';
 import bcrypt from 'bcrypt';
 import "dotenv/config";
 import { shouldSeedAccruedExpense } from './seedAccruedExpense';
+import { SEED_REPORT_PATTERN } from './seedReportPattern';
 
 // Kept in sync with prisma/migrations/2026100700000_payment_requests.sql (the
 // runtime image ships prisma/ but not src/, so this cannot import from src).
@@ -268,6 +269,9 @@ async function main() {
 
   for (const item of coa) {
     const parentId = item.parentNumber ? numberToId[item.parentNumber] : null;
+    // Report attributes of the seed pattern (E2-R22), as the account_report_attributes migration
+    // backfills them on an existing chart; other accounts inherit.
+    const pattern = SEED_REPORT_PATTERN.find((p) => p.accountNumber === item.accountNumber && p.rootType === item.rootType);
 
     const account = await prisma.account.upsert({
       where: { accountNumber: item.accountNumber },
@@ -281,6 +285,8 @@ async function main() {
         rootType: item.rootType,
         isGroup: item.isGroup,
         parentId: parentId,
+        reportGroup: pattern?.reportGroup ?? null,
+        cashFlowCategory: pattern?.cashFlowCategory ?? null,
       },
     });
 

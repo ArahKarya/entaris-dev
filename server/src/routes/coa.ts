@@ -10,6 +10,7 @@ import { logger } from '../lib/logger';
 import { compareAccountNumber } from '../utils/accountSort';
 import { systemAccountRenumberError } from '../utils/systemAccountGuard';
 import { planCreate, planUpdate } from '../services/coa/accountRules';
+import { resolveReportAttributes, type AttributeAccount } from '../services/coa/reportAttributes';
 import { accountIdsWithLedger, loadStructureFacts, lockAccounts } from '../services/coa/accountStructure';
 import { loadPartyRoleMap } from '../services/ledger/partyRules';
 import {
@@ -52,11 +53,21 @@ async function withPeriodBalance<T extends { id: string; rootType: string }>(acc
   });
 }
 
+/**
+ * Adds reportAttributes (E2-R22) to each account: the effective report group and cash flow category
+ * with where each comes from (OWN, INHERITED from an ancestor, or the seed PATTERN), so the form can
+ * show "inherited from 1.6". reportGroup / cashFlowCategory on the row stay the stored values (null = inherit).
+ */
+function withReportAttributes<T extends AttributeAccount>(accounts: T[]) {
+  const resolved = resolveReportAttributes(accounts);
+  return accounts.map((acc) => ({ ...acc, reportAttributes: resolved.get(acc.id)! }));
+}
+
 // GET /api/coa — hierarchical account tree. The response stays a plain array; each row carries
-// periodBalance / periodYearName (see withPeriodBalance).
+// periodBalance / periodYearName (see withPeriodBalance) and reportAttributes (see withReportAttributes).
 router.get('/', async (req, res) => {
   try {
-    const allAccounts = await withPeriodBalance(await withLocked(await prisma.account.findMany()));
+    const allAccounts = await withPeriodBalance(await withLocked(withReportAttributes(await prisma.account.findMany())));
     allAccounts.sort((a, b) => compareAccountNumber(a.accountNumber, b.accountNumber));
 
     const buildTree = (accounts: typeof allAccounts, parentId: string | null = null): any[] =>

@@ -41,3 +41,44 @@ export function deriveRootType(accountNumber: string): RootType | null {
 export function prefixChanged(from: string, to: string): boolean {
   return numberPrefix(from) !== numberPrefix(to);
 }
+
+/**
+ * Report attributes (E2-R22): the report groups each root type may carry (mirrors
+ * REPORT_GROUPS_BY_ROOT_TYPE in server/src/services/coa/reportAttributes.ts; the same parity test).
+ */
+export const REPORT_GROUPS_BY_ROOT_TYPE = {
+  ASSET: ['CURRENT_ASSET', 'NON_CURRENT_ASSET'],
+  LIABILITY: ['CURRENT_LIABILITY', 'NON_CURRENT_LIABILITY'],
+  EQUITY: ['EQUITY'],
+  REVENUE: ['REVENUE', 'OTHER_INCOME'],
+  EXPENSE: ['COGS', 'OPERATING_EXPENSE', 'OTHER_EXPENSE', 'FINANCE_COST', 'INCOME_TAX'],
+} as const satisfies Record<RootType, readonly string[]>;
+export type ReportGroup = (typeof REPORT_GROUPS_BY_ROOT_TYPE)[RootType][number];
+
+export const CASH_FLOW_CATEGORIES = ['CASH', 'OPERATING', 'INVESTING', 'FINANCING', 'NON_CASH'] as const;
+export type CashFlowCategory = (typeof CASH_FLOW_CATEGORIES)[number];
+
+export function isReportGroup(value: unknown): value is ReportGroup {
+  return Object.values(REPORT_GROUPS_BY_ROOT_TYPE).some((list) => (list as readonly unknown[]).includes(value));
+}
+
+export function isCashFlowCategory(value: unknown): value is CashFlowCategory {
+  return (CASH_FLOW_CATEGORIES as readonly unknown[]).includes(value);
+}
+
+/** Report groups an account of the root type may carry; none for an unknown root type. */
+export function reportGroupsFor(rootType: string): readonly ReportGroup[] {
+  return Object.hasOwn(REPORT_GROUPS_BY_ROOT_TYPE, rootType) ? REPORT_GROUPS_BY_ROOT_TYPE[rootType as RootType] : [];
+}
+
+/** Cash flow categories an account of the root type may carry: CASH only on an asset. */
+export function cashFlowCategoriesFor(rootType: string): readonly CashFlowCategory[] {
+  return rootType === 'ASSET' ? CASH_FLOW_CATEGORIES : CASH_FLOW_CATEGORIES.filter((c) => c !== 'CASH');
+}
+
+/** Form select value for "no own value: inherit from the parent". */
+export const INHERIT = '__inherit__';
+/** The select value of a stored attribute (null = inherit). */
+export const toSelectValue = (stored: string | null | undefined): string => stored ?? INHERIT;
+/** The request body value of a select value. */
+export const fromSelectValue = (value: string): string | null => (value === INHERIT ? null : value);
