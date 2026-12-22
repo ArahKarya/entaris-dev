@@ -159,14 +159,15 @@ router.get('/profit-loss', async (req, res) => {
 });
 
 // GET /api/reports/balance-sheet
-// Equity split into current-year profit and retained earnings: services/reports/balanceSheet.ts.
+// Equity split into current-year profit and retained earnings, assets and liabilities grouped current /
+// non-current: services/reports/balanceSheet.ts.
 router.get('/balance-sheet', async (req, res) => {
   // As of the end of the business day (default today): everything before the next day's 00:00 WIB.
   const asOf = asOfBound(req.query.date);
   if (!asOf.ok) return res.status(400).json({ error: asOf.error });
 
   try {
-    return res.json(await computeBalanceSheet(prisma, { day: asOf.day, lt: asOf.lt }));
+    return res.json(await computeBalanceSheet(prisma, { day: asOf.day }));
   } catch (error) {
     logger.error({ error }, 'GET /reports/balance-sheet error');
     return res.status(500).json({ error: 'Gagal membuat laporan neraca.' });

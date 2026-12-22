@@ -33,7 +33,6 @@ const ALLOWLIST: Record<string, Counts> = {
   'routes/reconciliation.ts': { 'account row': 1, 'accountingLedgerEntry.findMany': 1, 'stored balance': 4 },
   'routes/reports.ts': { 'account row': 1, 'accountingLedgerEntry.findMany': 4, 'accountingLedgerEntry.groupBy': 3 },
   'routes/reports/operational.ts': { 'stored balance': 1 },
-  'services/reports/balanceSheet.ts': { 'accountingLedgerEntry.aggregate': 3, 'accountingLedgerEntry.groupBy': 1 },
 };
 
 function reportFiles(): string[] {
