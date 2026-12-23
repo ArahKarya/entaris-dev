@@ -56,6 +56,7 @@ type CheckKey =
   | 'inventoryVarianceAccount'
   | 'inventoryVsGl'
   | 'stockValueInvariant'
+  | 'legacyCogsQueue'
   | 'arSubledger'
   | 'customerDepositSubledger'
   | 'customerDepositCounter'
@@ -89,6 +90,7 @@ const CHECKS: Record<string, { key: CheckKey; fixKey?: string }> = {
   'Inventory Variance Account': { key: 'inventoryVarianceAccount' },
   'Inventory vs GL': { key: 'inventoryVsGl' },
   'Stock Value Invariant': { key: 'stockValueInvariant' },
+  'Legacy COGS Queue': { key: 'legacyCogsQueue' },
   'AR vs Subledger': { key: 'arSubledger' },
   'Customer Deposit vs Subledger': { key: 'customerDepositSubledger' },
   'Customer Deposit Counter': { key: 'customerDepositCounter' },

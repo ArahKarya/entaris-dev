@@ -1,0 +1,99 @@
+// The one finder of what the old deferred-COGS queue left behind (E3-R17, plan step 11 PR-11.I1): queue
+// rows never closed, and active settlement journals of cancelled invoices. Read by the health check
+// (routes/health/inventoryChecks.ts) and by the repair (services/repair/cogsQueueLegacy.ts). Reads only.
+import type { Prisma, PrismaClient } from '@prisma/client';
+import Decimal from 'decimal.js';
+import { LEGACY_COGS_SETTLE } from '../cogsBackfillService';
+import { sourceKeys } from '../ledger/journalSource';
+
+type Db = Prisma.TransactionClient | PrismaClient;
+
+export const OPEN_QUEUE_STATUSES: readonly string[] = ['Pending', 'PartiallySettled'];
+
+/** Script and kind of the journal that corrects a settlement journal of a closed year, with the settlement journal as id. */
+export const COGS_QUEUE_SCRIPT = 'e11-cogs-queue-legacy';
+export const COGS_CLOSED_KIND = 'cogs-closed';
+
+/** Limits a search; without one it covers the whole book. */
+export interface LegacyCogsScope {
+  itemIds?: readonly string[];
+  journalIds?: readonly string[];
+}
+
+const dec = (v: { toString(): string }) => new Decimal(v.toString());
+
+const QUEUE_INCLUDE = {
+  salesInvoice: { select: { id: true, invoiceNumber: true, date: true, status: true, fiscalYearId: true } },
+  inventoryItem: { select: { id: true, code: true, name: true, accountId: true, currentStock: true, averageCost: true, stockValue: true } },
+  fiscalYear: { select: { name: true, isClosed: true } },
+} satisfies Prisma.CogsBackfillQueueInclude;
+
+export type LegacyQueueRow = Prisma.CogsBackfillQueueGetPayload<{ include: typeof QUEUE_INCLUDE }>;
+
+export const isInvoiceCancelled = (row: { salesInvoice: { status: string } }): boolean => row.salesInvoice.status === 'Cancelled';
+
+/** Rows still open, and those of a cancelled invoice that were not closed with it; oldest first. */
+export function findLegacyCogsQueues(db: Db, { itemIds }: LegacyCogsScope = {}): Promise<LegacyQueueRow[]> {
+  return db.cogsBackfillQueue.findMany({
+    where: {
+      inventoryItemId: itemIds && { in: [...itemIds] },
+      OR: [{ status: { in: [...OPEN_QUEUE_STATUSES] } }, { status: { not: 'Cancelled' }, salesInvoice: { status: 'Cancelled' } }],
+    },
+    include: QUEUE_INCLUDE,
+    orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
+  });
+}
+
+const JOURNAL_INCLUDE = {
+  items: { include: { account: { select: { accountNumber: true, name: true, rootType: true } } }, orderBy: { id: 'asc' } },
+  fiscalYear: { select: { name: true } },
+  cogsBackfillSettlements: {
+    include: { queue: { select: { inventoryItemId: true, salesInvoice: { select: { id: true, invoiceNumber: true, status: true } } } } },
+    orderBy: { id: 'asc' },
+  },
+  stockMovement: { select: { id: true, itemId: true, valueDelta: true, createdAt: true, referenceType: true, movementType: true, isCancelled: true } },
+} satisfies Prisma.JournalEntryInclude;
+
+type SettlementJournal = Prisma.JournalEntryGetPayload<{ include: typeof JOURNAL_INCLUDE }>;
+
+export interface LegacySettleJournal {
+  journal: SettlementJournal;
+  itemId: string;
+  /** Its value row (LEGACY_COGS_SETTLE); null for a journal from before the value book. */
+  value: { id: string; valueDelta: Decimal; createdAt: Date } | null;
+  /** An invoice that is still valid was settled by it as well. */
+  shared: boolean;
+  /** The part of the cancelled invoices: + when it moved cost from stock to COGS. */
+  cancelledAmount: Decimal;
+}
+
+/**
+ * Active settlement journals that settled a cancelled invoice, oldest first. One that a journal of the
+ * current period already corrects (COGS_CLOSED_KIND) is left out: it stays active in its closed year.
+ */
+export async function findCancelledSettleJournals(db: Db, { itemIds, journalIds }: LegacyCogsScope = {}): Promise<LegacySettleJournal[]> {
+  const journals = await db.journalEntry.findMany({
+    where: {
+      id: journalIds && { in: [...journalIds] },
+      status: 'Submitted',
+      cogsBackfillSettlements: { some: { queue: { inventoryItemId: itemIds && { in: [...itemIds] }, salesInvoice: { status: 'Cancelled' } } } },
+    },
+    include: JOURNAL_INCLUDE,
+    orderBy: [{ date: 'asc' }, { entryNumber: 'asc' }],
+  });
+  const keyOf = (id: string) => sourceKeys.repair(COGS_QUEUE_SCRIPT, COGS_CLOSED_KIND, id);
+  const corrections = await db.journalEntry.findMany({
+    where: { sourceKey: { in: journals.map((j) => keyOf(j.id)) }, status: 'Submitted' }, select: { sourceKey: true },
+  });
+  const corrected = new Set(corrections.map((c) => c.sourceKey));
+  return journals.filter((j) => !corrected.has(keyOf(j.id))).map((journal) => {
+    const cancelled = journal.cogsBackfillSettlements.filter((s) => isInvoiceCancelled(s.queue));
+    const row = journal.stockMovement;
+    const backed = row !== null && row.referenceType === LEGACY_COGS_SETTLE && row.movementType === 'Revaluation' && !row.isCancelled;
+    return {
+      journal, itemId: cancelled[0].queue.inventoryItemId, shared: cancelled.length < journal.cogsBackfillSettlements.length,
+      value: backed ? { id: row.id, valueDelta: dec(row.valueDelta), createdAt: row.createdAt } : null,
+      cancelledAmount: cancelled.reduce((sum, s) => sum.plus(s.differential.toString()), new Decimal(0)),
+    };
+  });
+}
