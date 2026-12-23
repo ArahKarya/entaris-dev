@@ -3,7 +3,7 @@ import { asInvoiceNoConflict, isSimilarAmount, unconfirmedVendorBills, vendorBil
 
 const request = (over: Partial<VendorBillRequest> = {}): VendorBillRequest => ({
   id: 'pr-1', number: 'PP-1', status: 'PENDING_FINANCE', payeeKind: 'VENDOR', partyId: 'p-1', totalAmount: { toString: () => '5000000' },
-  submittedAt: new Date('2026-10-10T18:00:00Z'), createdAt: new Date('2026-10-01T03:00:00Z'), duplicateAckInvoices: null, type: { kind: 'VENDOR_PAYMENT' }, ...over,
+  submittedAt: new Date('2026-10-10T18:00:00Z'), createdAt: new Date('2026-10-01T03:00:00Z'), duplicateAckInvoices: null, purchaseInvoiceId: null, type: { kind: 'VENDOR_PAYMENT' }, ...over,
 });
 
 const db = (days: Array<string | null>) => {
