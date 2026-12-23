@@ -3,7 +3,8 @@
  * (?tab=depreciation&month=YYYY-MM, always confirmed); ?asset=<id> opens the detail sheet.
  * Write actions need `fixed_assets` edit permission (the server enforces the same rule);
  * un-posting the latest depreciation period and cancelling a disposal also need the `doc.cancel`
- * capability, catching up months never charged needs `journal.control`.
+ * capability, as does cancelling a registration; catching up months never charged and confirming old
+ * assets need `journal.control`.
  */
 import { useCallback, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
@@ -27,6 +28,9 @@ import { FixedAssetImportDialog } from '@/components/fixed-assets/FixedAssetImpo
 import { DepreciationRunPanel } from '@/components/fixed-assets/DepreciationRunPanel';
 import { DisposeAssetDialog } from '@/components/fixed-assets/DisposeAssetDialog';
 import { CancelDisposalDialog } from '@/components/fixed-assets/CancelDisposalDialog';
+import { CancelRegistrationDialog } from '@/components/fixed-assets/CancelRegistrationDialog';
+import { ConfirmLegacyDialog } from '@/components/fixed-assets/ConfirmLegacyDialog';
+import { ConfirmLegacyListDialog } from '@/components/fixed-assets/ConfirmLegacyListDialog';
 import { DepreciationArrearsDialog } from '@/components/fixed-assets/DepreciationArrearsDialog';
 import type { DepreciationMonth } from '@/components/fixed-assets/disposal';
 import { JournalPreview } from '@/components/fixed-assets/JournalPreview';
@@ -70,6 +74,9 @@ export default function FixedAssetsPage() {
   const [editTarget, setEditTarget] = useState<FixedAssetRow | null>(null);
   const [disposeTarget, setDisposeTarget] = useState<FixedAssetRow | null>(null);
   const [cancelDisposalTarget, setCancelDisposalTarget] = useState<FixedAssetRow | null>(null);
+  const [confirmTarget, setConfirmTarget] = useState<FixedAssetRow | null>(null);
+  const [confirmListOpen, setConfirmListOpen] = useState(false);
+  const [cancelRegistrationTarget, setCancelRegistrationTarget] = useState<FixedAssetRow | null>(null);
   const [arrearsTarget, setArrearsTarget] = useState<{ asset: FixedAssetRow; months: DepreciationMonth[] } | null>(null);
   const [postTarget, setPostTarget] = useState<DepreciationPostTarget | null>(null);
   const [cancelTarget, setCancelTarget] = useState<DepreciationPostTarget | null>(null);
@@ -208,6 +215,8 @@ export default function FixedAssetsPage() {
           onOpen={openAsset}
           onEdit={setEditTarget}
           onDispose={setDisposeTarget}
+          onConfirmLegacy={canCatchUp ? setConfirmTarget : undefined}
+          onConfirmLegacyList={canCatchUp ? () => setConfirmListOpen(true) : undefined}
           onCreate={() => setCreateOpen(true)}
         />
       </TabsContent>
@@ -230,6 +239,8 @@ export default function FixedAssetsPage() {
         cancellingEntryId={cancelPostingMut.isPending ? (cancelPostingMut.variables?.entryId ?? null) : null}
         onArrears={canCatchUp ? (asset, months) => setArrearsTarget({ asset, months }) : undefined}
         onCancelDisposal={canCancelPosting ? setCancelDisposalTarget : undefined}
+        onConfirmLegacy={canCatchUp ? setConfirmTarget : undefined}
+        onCancelRegistration={canCancelPosting ? setCancelRegistrationTarget : undefined}
       />
 
       {canEdit && (
@@ -242,6 +253,9 @@ export default function FixedAssetsPage() {
 
       {disposeTarget && <DisposeAssetDialog key={disposeTarget.id} asset={disposeTarget} onClose={() => setDisposeTarget(null)} />}
       {cancelDisposalTarget && <CancelDisposalDialog asset={cancelDisposalTarget} onClose={() => setCancelDisposalTarget(null)} />}
+      {confirmTarget && <ConfirmLegacyDialog key={confirmTarget.id} asset={confirmTarget} onClose={() => setConfirmTarget(null)} />}
+      {confirmListOpen && <ConfirmLegacyListDialog onClose={() => setConfirmListOpen(false)} />}
+      {cancelRegistrationTarget && <CancelRegistrationDialog asset={cancelRegistrationTarget} onClose={() => setCancelRegistrationTarget(null)} />}
       {arrearsTarget && <DepreciationArrearsDialog {...arrearsTarget} onClose={() => setArrearsTarget(null)} />}
 
       <ConfirmDialog

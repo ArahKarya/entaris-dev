@@ -1,10 +1,8 @@
 /** The disposal of an asset on its detail sheet: how it was disposed of, the proceeds and the journal. */
-import { Link } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
-import { BookOpen } from 'lucide-react';
 import { formatDate, formatRupiah } from '@/lib/format';
-import { can } from '@/lib/permissions';
 import { isDisposalKind } from './disposal';
+import { JournalLink } from './JournalLink';
 import type { FixedAssetRow } from './types';
 
 export function DisposalSection({ asset }: { asset: FixedAssetRow }) {
@@ -19,19 +17,7 @@ export function DisposalSection({ asset }: { asset: FixedAssetRow }) {
     { label: t('disposeAssetDialog.notes'), value: asset.disposalNotes },
     {
       label: t('fixedAssetDetailSheet.disposal.journal'),
-      value: journal && (
-        <>
-          {can('journal', 'view') ? (
-            <Link to={`/gl?q=${encodeURIComponent(journal.entryNumber)}`} className="inline-flex items-center gap-1 text-primary hover:underline">
-              <BookOpen className="size-3.5" aria-hidden />
-              {journal.entryNumber}
-            </Link>
-          ) : (
-            journal.entryNumber
-          )}{' '}
-          · {formatDate(journal.date)}
-        </>
-      ),
+      value: journal && <JournalLink journal={journal} />,
     },
   ];
   return (

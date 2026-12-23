@@ -6,7 +6,7 @@ import { useMemo } from 'react';
 import { keepPreviousData, useQuery } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
 import type { ColumnDef } from '@tanstack/react-table';
-import { BookOpen, Building2, Eye, Pencil, Plus, Trash2, TrendingDown, Wallet } from 'lucide-react';
+import { BadgeCheck, BookOpen, Building2, Eye, Pencil, Plus, Trash2, TrendingDown, Upload, Wallet } from 'lucide-react';
 import api from '@/lib/api';
 import { formatDate, formatNumber, formatRupiah, toNumber } from '@/lib/format';
 import { statusOptions } from '@/lib/status';
@@ -24,6 +24,7 @@ import {
   listTableProps,
   type Paginated,
 } from '@/components/shared';
+import { LEGACY_SOURCE, needsConfirmation, REGISTRATION_SOURCES, sourceLabel } from './acquisition';
 import {
   ACTIVE_STATUS,
   FIXED_ASSET_ENDPOINT,
@@ -32,7 +33,7 @@ import {
   type FixedAssetRow,
 } from './types';
 
-const STATUS_FILTER = statusOptions(['Active', 'Disposed'], 'fixed_asset');
+const STATUS_FILTER = statusOptions(['Active', 'Disposed', 'Cancelled'], 'fixed_asset');
 
 interface FixedAssetRegisterProps {
   list: ListState<FixedAssetFilterKey>;
@@ -40,6 +41,9 @@ interface FixedAssetRegisterProps {
   onOpen: (asset: FixedAssetRow) => void;
   onEdit: (asset: FixedAssetRow) => void;
   onDispose: (asset: FixedAssetRow) => void;
+  /** Present only with edit permission and journal.control. */
+  onConfirmLegacy?: (asset: FixedAssetRow) => void;
+  onConfirmLegacyList?: () => void;
   onCreate: () => void;
 }
 
@@ -52,7 +56,9 @@ const withUnit = (label: string) => (
 const num = (v: unknown) => toNumber(v as string | number | null) ?? 0;
 const money = (v: unknown) => formatRupiah(num(v), { symbol: false });
 
-export function FixedAssetRegister({ list, canEdit, onOpen, onEdit, onDispose, onCreate }: FixedAssetRegisterProps) {
+export function FixedAssetRegister({
+  list, canEdit, onOpen, onEdit, onDispose, onConfirmLegacy, onConfirmLegacyList, onCreate,
+}: FixedAssetRegisterProps) {
   const { t } = useTranslation('finance');
   const [density, setDensity] = useTableDensity();
 
@@ -67,6 +73,15 @@ export function FixedAssetRegister({ list, canEdit, onOpen, onEdit, onDispose, o
     queryKey: ['fixed-assets', 'summary-by-category'],
     queryFn: async () => (await api.get<CategorySummaryRow[]>(`${FIXED_ASSET_ENDPOINT}/summary/by-category`)).data,
   });
+
+  /** How many old assets are still to be confirmed; only the count is read. */
+  const legacyQuery = useQuery({
+    queryKey: ['fixed-assets', 'legacy-count'],
+    queryFn: async () =>
+      (await api.get<Paginated<FixedAssetRow>>(FIXED_ASSET_ENDPOINT, { params: { page: 1, limit: 1, status: ACTIVE_STATUS, acquisitionSource: LEGACY_SOURCE } })).data.total,
+  });
+  const legacyCount = legacyQuery.data ?? 0;
+  const sourceOptions = useMemo(() => [...REGISTRATION_SOURCES, LEGACY_SOURCE].map((s) => ({ value: s, label: sourceLabel(t, s) })), [t]);
 
   const categoriesQuery = useQuery({
     queryKey: ['fixed-assets', 'categories'],
@@ -181,6 +196,17 @@ export function FixedAssetRegister({ list, canEdit, onOpen, onEdit, onDispose, o
         cell: ({ row }) => <StatusBadge status={row.original.status} docType="fixed_asset" />,
       },
       {
+        id: 'acquisitionSource',
+        header: t('assetAcquisition.source'),
+        meta: { hideBelow: 'lg' },
+        cell: ({ row }) =>
+          needsConfirmation(row.original) ? (
+            <StatusBadge status={LEGACY_SOURCE} label={t('fixedAssetRegister.toConfirm')} tone="warning" />
+          ) : (
+            <span className="text-muted-foreground">{sourceLabel(t, row.original.acquisitionSource)}</span>
+          ),
+      },
+      {
         id: 'actions',
         header: () => <span className="sr-only">{t('fixedAssetRegister.columns.actions')}</span>,
         meta: { align: 'right', headerClassName: 'w-12', cellClassName: 'w-12 py-0' },
@@ -194,10 +220,16 @@ export function FixedAssetRegister({ list, canEdit, onOpen, onEdit, onDispose, o
                 { label: t('fixedAssetRegister.actions.view'), icon: Eye, onSelect: () => onOpen(a) },
                 { label: t('fixedAssetRegister.actions.edit'), icon: Pencil, hidden: !writable, onSelect: () => onEdit(a) },
                 {
+                  label: t('fixedAssetDetailSheet.legacy.action'),
+                  icon: BadgeCheck,
+                  hidden: !onConfirmLegacy || !needsConfirmation(a),
+                  onSelect: () => onConfirmLegacy?.(a),
+                },
+                {
                   label: t('fixedAssetRegister.actions.dispose'),
                   icon: Trash2,
                   tone: 'danger',
-                  hidden: !writable,
+                  hidden: !writable || needsConfirmation(a),
                   onSelect: () => onDispose(a),
                 },
               ]}
@@ -206,7 +238,7 @@ export function FixedAssetRegister({ list, canEdit, onOpen, onEdit, onDispose, o
         },
       },
     ],
-    [canEdit, onOpen, onEdit, onDispose, t],
+    [canEdit, onOpen, onEdit, onDispose, onConfirmLegacy, t],
   );
 
   return (
@@ -245,6 +277,26 @@ export function FixedAssetRegister({ list, canEdit, onOpen, onEdit, onDispose, o
         />
       </section>
 
+      {legacyCount > 0 && (
+        <section
+          aria-label={t('fixedAssetRegister.legacy.label')}
+          className="flex flex-wrap items-center justify-between gap-3 rounded-md border border-warning/30 bg-warning-subtle px-3 py-2.5 text-sm text-warning-text"
+        >
+          <p className="min-w-0 flex-1 basis-60">{t('fixedAssetRegister.legacy.summary', { count: legacyCount })}</p>
+          <div className="flex flex-wrap gap-2">
+            <Button variant="outline" size="sm" onClick={() => list.setFilter('acquisitionSource', LEGACY_SOURCE)}>
+              {t('fixedAssetRegister.legacy.show')}
+            </Button>
+            {onConfirmLegacyList && (
+              <Button variant="outline" size="sm" onClick={onConfirmLegacyList}>
+                <Upload aria-hidden />
+                {t('fixedAssetRegister.legacy.viaCsv')}
+              </Button>
+            )}
+          </div>
+        </section>
+      )}
+
       <div className="space-y-3">
         <FilterBar
           list={list}
@@ -261,6 +313,14 @@ export function FixedAssetRegister({ list, canEdit, onOpen, onEdit, onDispose, o
             onChange={(v) => list.setFilter('category', v)}
             options={categoryOptions}
             loading={categoriesQuery.isLoading}
+            className="w-[calc(50%-0.25rem)] sm:w-48"
+          />
+          <ComboboxFilter
+            label={t('assetAcquisition.source')}
+            allLabel={t('fixedAssetRegister.filters.allSources')}
+            value={list.filters.acquisitionSource}
+            onChange={(v) => list.setFilter('acquisitionSource', v)}
+            options={sourceOptions}
             className="w-[calc(50%-0.25rem)] sm:w-48"
           />
         </FilterBar>
