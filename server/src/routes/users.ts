@@ -8,6 +8,7 @@ import { CreateUserSchema, UpdateUserSchema, ChangePasswordSchema, UpdateMyLangu
 import { resolveLanguage } from '../utils/language';
 import { companyDefaultLanguage } from '../services/companyLanguage';
 import { handleRouteError } from '../utils/errors';
+import { assertMayChangeAccount } from '../services/superAdminGuard';
 import { randomBytes } from 'crypto';
 import { getBotUsername, sendTestToChat } from '../services/telegramService';
 import { parseListPaging } from '../utils/listQuery';
@@ -82,7 +83,7 @@ async function checkSupervisor(supervisorId: string | null | undefined, userId?:
 }
 
 // POST /api/users (requires users edit permission)
-router.post('/', requirePerm('users'), async (req, res) => {
+router.post('/', requirePerm('users'), async (req: AuthRequest, res) => {
   const body = validateBody(CreateUserSchema, req.body, res);
   if (!body) return;
 
@@ -92,6 +93,7 @@ router.post('/', requirePerm('users'), async (req, res) => {
     if (!roleExists) {
       return res.status(400).json({ error: 'Role tidak valid.' });
     }
+    await assertMayChangeAccount(req.user!, { role: body.role });
 
     // Check unique username
     const existingUsername = await prisma.user.findUnique({ where: { username: body.username } });
@@ -205,7 +207,7 @@ router.put('/me/language', async (req: AuthRequest, res) => {
 });
 
 // PUT /api/users/:id (requires users edit permission)
-router.put('/:id', requirePerm('users'), async (req, res) => {
+router.put('/:id', requirePerm('users'), async (req: AuthRequest, res) => {
   const id = req.params.id as string;
   const body = validateBody(UpdateUserSchema, req.body, res);
   if (!body) return;
@@ -218,6 +220,7 @@ router.put('/:id', requirePerm('users'), async (req, res) => {
         return res.status(400).json({ error: 'Role tidak valid.' });
       }
     }
+    await assertMayChangeAccount(req.user!, { userId: id, role: body.role });
 
     // Check unique username if changing
     if (body.username) {
@@ -297,6 +300,7 @@ router.patch('/:id/toggle', requirePerm('users'), async (req: AuthRequest, res) 
     if (!current) {
       return res.status(404).json({ error: 'User tidak ditemukan.' });
     }
+    await assertMayChangeAccount(req.user!, { userId: id });
 
     const user = await prisma.user.update({
       where: { id },
@@ -325,6 +329,7 @@ router.post('/:id/telegram-link', requirePerm('users'), async (req: AuthRequest,
     const id = req.params.id as string;
     const user = await prisma.user.findUnique({ where: { id }, select: { id: true } });
     if (!user) return res.status(404).json({ error: 'User tidak ditemukan.' });
+    await assertMayChangeAccount(req.user!, { userId: id });
     // kode acak 6 char (huruf/angka tanpa ambigu)
     const alphabet = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
     let code = '';
@@ -360,6 +365,7 @@ router.post('/:id/telegram-test', requirePerm('users'), async (req: AuthRequest,
 router.delete('/:id/telegram', requirePerm('users'), async (req: AuthRequest, res) => {
   try {
     const id = req.params.id as string;
+    await assertMayChangeAccount(req.user!, { userId: id });
     await prisma.user.update({ where: { id }, data: { telegramChatId: null, telegramLinkCode: null } });
     return res.json({ message: 'Tautan Telegram diputus.' });
   } catch (error) {
