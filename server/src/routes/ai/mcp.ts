@@ -22,7 +22,7 @@ import {
   updateMcpToken,
   type PublicMcpToken,
 } from '../../mcp/tokenService';
-import { listTokenPeople } from '../../mcp/tokenLimits';
+import { listTokenPeople, reachesSuperAdmin, superAdminsAmong, unconfirmedSuperAdmins } from '../../mcp/tokenLimits';
 import { RESOLVE_CHECK_OUTCOMES } from '../../mcp/needsCheck';
 import { resolveUncertainCall } from '../../mcp/retry';
 import { listAiraSwitches, maySetAiraSwitch, setAiraSwitch } from '../../services/airaSwitches';
@@ -134,12 +134,17 @@ const PatchTokenSchema = z
   .object({ name: z.string().trim().min(1).max(80).optional(), ...limitFields })
   .refine((b) => Object.keys(b).length > 0, { message: 'Minimal satu field harus diisi.' });
 
+/** With names, whether the token acts as a super-admin, and who on it waits for a super-admin to confirm; by the roles of today. */
 const withNames = async (rows: PublicMcpToken[]) => {
-  const ids = [...new Set(rows.flatMap((r) => [...r.allowedUserIds, ...(r.defaultActorUserId ? [r.defaultActorUserId] : [])]))];
+  const ids = [...new Set(rows.flatMap((r) => [r.createdById, ...r.allowedUserIds, ...(r.defaultActorUserId ? [r.defaultActorUserId] : [])]))];
   const users = ids.length ? await prisma.user.findMany({ where: { id: { in: ids } }, select: { id: true, fullName: true } }) : [];
+  const superAdmins = await superAdminsAmong(ids, prisma);
   const names = new Map(users.map((u) => [u.id, u.fullName]));
   return rows.map((r) => ({
     ...r,
+    actsAsSuperAdmin: reachesSuperAdmin(r, superAdmins),
+    unconfirmedSuperAdmins: unconfirmedSuperAdmins(r, superAdmins).map((id) => names.get(id) ?? id),
+    createdByName: names.get(r.createdById) ?? null,
     defaultActorName: r.defaultActorUserId ? (names.get(r.defaultActorUserId) ?? null) : null,
     allowedUsers: r.allowedUserIds.map((id) => ({ id, fullName: names.get(id) ?? null })),
   }));

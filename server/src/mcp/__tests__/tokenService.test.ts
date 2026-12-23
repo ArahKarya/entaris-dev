@@ -19,7 +19,7 @@ process.env.MCP_SECRET_KEY = 'unit-test-mcp-key-0123456789';
 const base = {
   id: 't1', name: 'aira-dev', prefix: 'entmcp_abcdef', tokenHash: 'h', signingSecretEnc: 'enc', defaultActorUserId: null,
   expiresAt: null, revokedAt: null, lastUsedAt: null, lastUsedIp: null, createdById: 'admin', createdAt: new Date(), rateLimitPerMin: 120,
-  allUsers: true, allowPrivileged: true, allowedUserIds: [], maxTier: null, allowedToolsets: [], tokenKind: null,
+  allUsers: true, allowPrivileged: true, allowedUserIds: [], confirmedUserIds: [], maxTier: null, allowedToolsets: [], tokenKind: null,
 };
 
 const ADMIN = { userId: 'admin' };
@@ -85,10 +85,10 @@ describe('lifecycle', () => {
     db.mcpToken.findUnique.mockResolvedValue({ ...base, revokedAt: new Date() });
     await revokeMcpToken('t1');
     expect(db.mcpToken.update).not.toHaveBeenCalled();
-    await expect(rotateSigningSecret('t1', ADMIN)).rejects.toThrow(/dicabut/);
-    db.mcpToken.findUnique.mockResolvedValue(base);
     db.user.findUnique.mockResolvedValue({ role: 'Admin', isActive: true });
     db.role.findUnique.mockResolvedValue({ isSuperAdmin: true, isActive: true });
+    await expect(rotateSigningSecret('t1', ADMIN)).rejects.toThrow(/dicabut/);
+    db.mcpToken.findUnique.mockResolvedValue(base);
     db.mcpToken.update.mockImplementation(async ({ data }: any) => ({ ...base, ...data }));
     const r = await rotateSigningSecret('t1', ADMIN);
     expect(r.signingSecret.startsWith('entsig_')).toBe(true);

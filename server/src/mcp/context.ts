@@ -45,6 +45,7 @@ async function loadRegisteredUser(userId: string, token: McpToken): Promise<Cont
   if (!user.airaEnabled) return fail(403, 'actor_not_registered', 'User belum diberi Akses AIRA (Manajemen Pengguna).');
   const refusal = await personRefusal(token, user);
   if (refusal === 'actor_not_allowed') return fail(403, refusal, `Token ini tidak berlaku untuk ${user.fullName}. Admin bisa menambahkan namanya pada token ini di Pengaturan > AIRA (MCP).`);
+  if (refusal === 'actor_not_confirmed') return fail(403, refusal, `${user.fullName} menjadi super-admin sesudah dipilih untuk token ini. Super-admin perlu mengonfirmasinya: buka "Ubah" pada token ini di Pengaturan > AIRA (MCP), lalu simpan.`);
   if (refusal) return fail(403, refusal, `${user.fullName} berhak tinggi dan tidak ikut dalam "Semua pengguna AIRA". Admin bisa mencentang "Sertakan orang berhak tinggi" pada token ini di Pengaturan > AIRA (MCP).`);
   return { ok: true, user };
 }

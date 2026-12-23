@@ -34,7 +34,7 @@ afterAll(async () => { if (hasDb) await mcp.stop(); });
 const MIGRATION = join(__dirname, '../../../prisma/migrations/20261206660000_mcp_token_limits');
 const FOLDER_SQL = readFileSync(join(MIGRATION, 'migration.sql'), 'utf8');
 const LOOSE_SQL = readFileSync(`${MIGRATION}_loose.sql`, 'utf8');
-const LIMIT_COLUMNS = ['token_kind', 'all_users', 'allow_privileged', 'allowed_user_ids', 'max_tier', 'allowed_toolsets'];
+const LIMIT_COLUMNS = ['token_kind', 'all_users', 'allow_privileged', 'allowed_user_ids', 'confirmed_user_ids', 'max_tier', 'allowed_toolsets'];
 
 const signed = (person: Person) => ({ uid: person.userId, ch: 'whatsapp' as const });
 const journal = (w: PaymentFlowWorld, amount: number) => ({
@@ -58,6 +58,7 @@ const manager = (tx: Tx) => agentUser(tx, ['rbac.manage'], { settings: 'edit', j
 
 const post = (by: Person, body: Record<string, unknown>, via?: 'mcp') => mcp.api(by, 'POST', '/ai/mcp/tokens', { name: 'IT-13T1', ...body }, { via });
 const patch = (by: Person, id: string, body: Record<string, unknown>) => mcp.api(by, 'PATCH', `/ai/mcp/tokens/${id}`, body);
+const rotate = (by: Person, id: string) => mcp.api(by, 'POST', `/ai/mcp/tokens/${id}/rotate-secret`);
 async function issue(by: Person, body: Record<string, unknown>): Promise<McpToken & Record<string, any>> {
   const res = await post(by, body);
   expect(res.status, JSON.stringify(res.body)).toBe(201);
@@ -136,6 +137,12 @@ d('A new token acts only for the people chosen', () => {
     expect((await post(admin, {})).body).toMatchObject({ code: 'TOKEN_PEOPLE_REQUIRED' });
     expect((await patch(admin, token.id, { expiresAt: null })).status).toBe(400);
     expect(await tx.mcpToken.count()).toBe(count);
+
+    // It ends by itself; a new date brings the same token back.
+    await tx.mcpToken.update({ where: { id: token.id }, data: { expiresAt: new Date(Date.now() - DAY_MS) } });
+    expect(await refused(token)).toMatchObject({ status: 401, code: 'token_expired' });
+    expect((await patch(admin, token.id, { expiresAt: inDays(30) })).body).toMatchObject({ status: 'active' });
+    ran(await mcp.call(token, 'je_create', journal(w, 1_001)));
   }), 120_000);
 });
 
@@ -219,7 +226,11 @@ d('Tokens that act as a super-admin', () => {
     const old = await mcpToken(admin);
     await ok(old.id, { name: 'IT-13T1 nama baru', defaultActorUserId: admin.userId });
     expect((await mcp.call(old, 'whoami')).body).toMatchObject({ actor: { id: admin.userId }, aira: { level_efektif: 'direct' } });
-    expect((await mcp.api(boss, 'POST', `/ai/mcp/tokens/${old.id}/rotate-secret`)).status).toBe(403);
+    // Rotating works as before on an old token; a new token of a super-admin asks for a super-admin.
+    const rotated = await rotate(boss, old.id);
+    expect(rotated.status).toBe(200);
+    old.signingSecret = rotated.body.signingSecret;
+    expect(await rotate(boss, (await issue(admin, { allowedUserIds: [admin.userId] })).id)).toMatchObject({ status: 403, body: { code: 'TOKEN_SUPER_ADMIN_ONLY' } });
     await ok(old.id, { expiresAt: inDays(30) });
     await denied(old.id, { expiresAt: inDays(60) });
     await denied(old.id, { expiresAt: null });
@@ -236,8 +247,64 @@ d('Tokens that act as a super-admin', () => {
     await denied(clerks.id, { allowedUserIds: [clerk.userId, admin.userId] });
     await denied(clerks.id, { allUsers: true, allowPrivileged: true });
     await ok(clerks.id, { allowedUserIds: [clerk.userId, boss.userId], expiresAt: inDays(300) });
-    expect((await mcp.api(boss, 'POST', `/ai/mcp/tokens/${clerks.id}/rotate-secret`)).status).toBe(200);
+    expect((await rotate(boss, clerks.id)).status).toBe(200);
     expect((await patch(admin, clerks.id, { allowedUserIds: [clerk.userId, admin.userId] })).status).toBe(200);
+  }), 120_000);
+});
+
+d('Who manages tokens', () => {
+  it('a session that outlives the account or the role neither makes, changes nor rotates a token', run(async (tx) => {
+    const [admin, clerk] = [await airaAdmin(tx, 'direct'), await agentUser(tx, [])];
+    const [disabled, demoted] = [await manager(tx), await manager(tx)];
+    const { id } = await issue(admin, { allowedUserIds: [clerk.userId] });
+    await tx.user.update({ where: { id: disabled.userId }, data: { isActive: false } });
+    await tx.user.update({ where: { id: demoted.userId }, data: { role: clerk.role } });
+    const state = async () => [await tx.mcpToken.count(), await tx.mcpToken.findUniqueOrThrow({ where: { id } })];
+    const before = await state();
+    for (const former of [disabled, demoted]) {
+      for (const answer of [
+        await post(former, { tokenKind: 'satu_orang', allowedUserIds: [clerk.userId] }), await post(former, { allUsers: true, expiresAt: null }),
+        await patch(former, id, { expiresAt: null }), await patch(former, id, { name: 'IT-13T1 lain' }), await rotate(former, id),
+      ]) expect(answer).toMatchObject({ status: 403, body: { code: 'TOKEN_MANAGER_ONLY' } });
+    }
+    expect(await post(admin, { allowedUserIds: [clerk.userId] }, 'mcp')).toMatchObject({ status: 403, body: { code: 'TOKEN_MANAGER_ONLY' } });
+    expect(await state()).toEqual(before);
+  }), 120_000);
+
+  it('someone promoted to super-admin after they were named waits until a super-admin confirms the token', run(async (tx) => {
+    const [admin, boss, clerk] = [await airaAdmin(tx, 'direct'), await manager(tx), await agentUser(tx, [])];
+    const token = await issue(boss, { tokenKind: 'satu_orang', allowedUserIds: [clerk.userId] });
+    // Named by a super-admin; and an old token, unlimited or limited by the manager.
+    const byAdmin = await issue(admin, { allowedUserIds: [clerk.userId] });
+    const [old, oldLimited] = [await mcpToken(clerk), await mcpToken(clerk)];
+    await patch(boss, oldLimited.id, { allowedUserIds: [clerk.userId] });
+    const listed = async (id: string) => ((await mcp.api(admin, 'GET', '/ai/mcp/tokens')).body as any[]).find((t) => t.id === id);
+    const { fullName } = await tx.user.findUniqueOrThrow({ where: { id: boss.userId } });
+    expect(await listed(token.id)).toMatchObject({ actsAsSuperAdmin: false, unconfirmedSuperAdmins: [], createdByName: fullName });
+    expect((await mcp.call(token, 'whoami')).body.actor.id).toBe(clerk.userId);
+    expect(await listed((await issue(admin, { allUsers: true, allowPrivileged: true })).id)).toMatchObject({ actsAsSuperAdmin: true });
+
+    await tx.user.update({ where: { id: clerk.userId }, data: { role: admin.role } });
+    const { fullName: promoted } = await tx.user.findUniqueOrThrow({ where: { id: clerk.userId } });
+    const waits = async () => {
+      expect(await listed(token.id)).toMatchObject({ actsAsSuperAdmin: false, unconfirmedSuperAdmins: [promoted] });
+      const answer = await refused(token);
+      expect(answer).toMatchObject({ status: 403, code: 'actor_not_confirmed' });
+      expect(answer.message).toContain('Super-admin perlu mengonfirmasinya');
+    };
+    await waits();
+    for (const other of [old, oldLimited, byAdmin]) await actsFor(other, clerk);
+    expect((await mcp.call(old, 'whoami')).body.aira.level_efektif).toBe('direct');
+
+    // Neither the manager who made it nor a mere rename by a super-admin confirms.
+    expect((await patch(boss, token.id, { allowedUserIds: [clerk.userId] })).status).toBe(200);
+    expect((await patch(admin, token.id, { name: 'IT-13T1 nama' })).status).toBe(200);
+    await waits();
+    expect((await patch(admin, token.id, { allowedUserIds: [clerk.userId] })).body).toMatchObject({ actsAsSuperAdmin: true, unconfirmedSuperAdmins: [] });
+    expect((await mcp.call(token, 'whoami')).body).toMatchObject({ actor: { id: clerk.userId }, aira: { level_efektif: 'direct' } });
+    // The manager renaming it leaves the confirmation in place.
+    expect((await patch(boss, token.id, { name: 'IT-13T1 nama lain' })).status).toBe(200);
+    expect((await mcp.call(token, 'whoami')).body.actor.id).toBe(clerk.userId);
   }), 120_000);
 });
 
@@ -249,7 +316,7 @@ d('Tokens from before the limits', () => {
     ran(await mcp.call(token, 'je_create', journal(w, 1_002), signed(clerk)));
     expect(await requests(tx)).toBe(0);
     expect(await tx.mcpToken.findUniqueOrThrow({ where: { id: token.id } })).toMatchObject({
-      tokenKind: null, allUsers: true, allowPrivileged: true, allowedUserIds: [], maxTier: null, allowedToolsets: [], expiresAt: null, defaultActorUserId: admin.userId,
+      tokenKind: null, allUsers: true, allowPrivileged: true, allowedUserIds: [], confirmedUserIds: [], maxTier: null, allowedToolsets: [], expiresAt: null, defaultActorUserId: admin.userId,
     });
     const { body } = await mcp.api(admin, 'GET', '/ai/mcp/tokens');
     expect((body as any[]).find((t) => t.id === token.id)).toMatchObject({ unlimited: true, defaultActorUserId: admin.userId });

@@ -3,6 +3,7 @@
 --                     (one person, no signature), jadwal (schedules);
 --   all_users / allow_privileged / allowed_user_ids  whom it may act for: everybody with AIRA access,
 --                     high-right people included or not, or the people named;
+--   confirmed_user_ids  those of allowed_user_ids the token may serve while they are a super-admin;
 --   max_tier          highest AIRA level, NULL = the person's own;
 --   allowed_toolsets  empty = every toolset.
 -- Existing tokens keep what they could do: the two flags start true, the rest NULL or empty, and
@@ -22,6 +23,7 @@ BEGIN
       ADD COLUMN IF NOT EXISTS "all_users" BOOLEAN NOT NULL DEFAULT true,
       ADD COLUMN IF NOT EXISTS "allow_privileged" BOOLEAN NOT NULL DEFAULT true,
       ADD COLUMN IF NOT EXISTS "allowed_user_ids" TEXT[] NOT NULL DEFAULT '{}',
+      ADD COLUMN IF NOT EXISTS "confirmed_user_ids" TEXT[] NOT NULL DEFAULT '{}',
       ADD COLUMN IF NOT EXISTS "max_tier" TEXT,
       ADD COLUMN IF NOT EXISTS "allowed_toolsets" TEXT[] NOT NULL DEFAULT '{}';
     BEGIN

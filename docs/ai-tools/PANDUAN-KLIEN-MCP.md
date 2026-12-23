@@ -92,7 +92,7 @@ Contoh `tools/call` dengan assertion di argumen:
 {"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"coa_list","arguments":{"_entaris_actor":"<b64>","_entaris_actor_sig":"<hex>"}}}
 ```
 
-Perilaku tanpa assertion: bertindak sebagai `defaultActorUserId` token (channel `cli`); tanpa aktor default, atau pada token "Beberapa orang" -> `401 actor_required`. Orang di luar batas token -> `403 actor_not_allowed` atau `403 actor_privileged`; pesannya menyebut apa yang harus diubah Admin. Assertion lengkap yang *dikirim tetapi salah* tidak pernah jatuh ke aktor default. Di dalam argumen, selalu kirim **kedua** kunci: bila salah satunya hilang atau bukan teks, assertion dianggap tidak dikirim dan token yang punya aktor default menjalankannya atas nama aktor default. Bila penandatanganan gagal, jangan kirim panggilannya.
+Perilaku tanpa assertion: bertindak sebagai `defaultActorUserId` token (channel `cli`); tanpa aktor default, atau pada token "Beberapa orang" -> `401 actor_required`. Orang di luar batas token -> `403 actor_not_allowed`, `403 actor_not_confirmed`, atau `403 actor_privileged`; pesannya menyebut apa yang harus diubah Admin. Assertion lengkap yang *dikirim tetapi salah* tidak pernah jatuh ke aktor default. Di dalam argumen, selalu kirim **kedua** kunci: bila salah satunya hilang atau bukan teks, assertion dianggap tidak dikirim dan token yang punya aktor default menjalankannya atas nama aktor default. Bila penandatanganan gagal, jangan kirim panggilannya.
 
 ### Menyuntikkan identitas ke model (`identity_prompt`)
 

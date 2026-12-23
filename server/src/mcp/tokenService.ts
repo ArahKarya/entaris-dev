@@ -14,8 +14,8 @@ import {
   tokenPrefix,
 } from './crypto';
 import {
-  assertDefaultActorCovered, assertMayGrant, assertMayRotate, changedTokenLimits, isUnlimited, limitsOf, newTokenLimits,
-  type TokenKind, type TokenLimits, type TokenLimitsInput,
+  assertDefaultActorCovered, assertManagesTokens, assertMayGrant, assertMayRotate, changedTokenLimits, isUnlimited, limitsOf, newTokenLimits,
+  withConfirmedPeople, type TokenKind, type TokenLimits, type TokenLimitsInput,
 } from './tokenLimits';
 import type { SwitchActor } from '../services/airaSwitches';
 
@@ -75,7 +75,8 @@ export interface IssueTokenInput extends TokenLimitsInput { name: string; tokenK
 
 /** A new token from the settings screen: always with limits, for people who may use AIRA. */
 export async function issueMcpToken({ name, rateLimitPerMin, ...input }: IssueTokenInput, actor: SwitchActor): ReturnType<typeof createMcpToken> {
-  const limits = newTokenLimits(input);
+  await assertManagesTokens(actor, prisma);
+  const limits = await withConfirmedPeople(actor, newTokenLimits(input), prisma);
   await assertMayGrant(actor, null, limits, prisma);
   for (const id of limits.allowedUserIds) await assertRegisteredActor(id);
   return createMcpToken({ name, rateLimitPerMin, createdById: actor.userId, limits });
@@ -84,6 +85,7 @@ export async function issueMcpToken({ name, rateLimitPerMin, ...input }: IssueTo
 /** Changes a token under a row lock: whether the change widens it is judged against its state of now. */
 export async function updateMcpToken(id: string, { name, rateLimitPerMin, ...input }: Partial<IssueTokenInput>, actor: SwitchActor): Promise<PublicMcpToken> {
   return prisma.$transaction(async (tx) => {
+    await assertManagesTokens(actor, tx);
     await tx.$queryRaw`SELECT id FROM mcp_tokens WHERE id = ${id} FOR UPDATE`;
     const before = await tx.mcpToken.findUnique({ where: { id } });
     if (!before) throw new BusinessError('Token MCP tidak ditemukan.');
@@ -91,6 +93,8 @@ export async function updateMcpToken(id: string, { name, rateLimitPerMin, ...inp
     let limits: TokenLimits | undefined;
     if (Object.keys(input).length > 0) {
       limits = changedTokenLimits(limitsOf(before), input);
+      const choosesPeople = input.allowedUserIds !== undefined || input.defaultActorUserId !== undefined;
+      if (choosesPeople) limits = await withConfirmedPeople(actor, limits, tx);
       await assertMayGrant(actor, before, limits, tx);
       const known = new Set([...before.allowedUserIds, before.defaultActorUserId]);
       const named = new Set([...limits.allowedUserIds, ...(limits.defaultActorUserId ? [limits.defaultActorUserId] : [])]);
@@ -137,6 +141,7 @@ export async function revokeMcpToken(id: string): Promise<PublicMcpToken> {
 }
 
 export async function rotateSigningSecret(id: string, actor: SwitchActor): Promise<{ record: PublicMcpToken; signingSecret: string }> {
+  await assertManagesTokens(actor, prisma);
   const existing = await prisma.mcpToken.findUnique({ where: { id } });
   if (!existing) throw new BusinessError('Token MCP tidak ditemukan.');
   if (existing.revokedAt) throw new BusinessError('Token sudah dicabut; buat token baru.');

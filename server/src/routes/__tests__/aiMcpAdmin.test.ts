@@ -45,7 +45,7 @@ afterAll(() => new Promise<void>((r) => server.close(() => r())));
 const row = (over: Record<string, unknown> = {}) => ({
   id: 't1', name: 'aira-dev', prefix: 'entmcp_abcdef', tokenHash: 'HASH', signingSecretEnc: 'ENC', defaultActorUserId: null,
   expiresAt: null, revokedAt: null, lastUsedAt: null, lastUsedIp: null, createdById: 'admin-1', createdAt: new Date(), rateLimitPerMin: 120,
-  allUsers: true, allowPrivileged: true, allowedUserIds: [], maxTier: null, allowedToolsets: [], tokenKind: null,
+  allUsers: true, allowPrivileged: true, allowedUserIds: [], confirmedUserIds: [], maxTier: null, allowedToolsets: [], tokenKind: null,
   ...over,
 });
 const send = (method: string, path: string, body?: unknown) =>

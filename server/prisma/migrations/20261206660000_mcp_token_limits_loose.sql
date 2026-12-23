@@ -12,6 +12,7 @@ BEGIN
       ADD COLUMN IF NOT EXISTS "all_users" BOOLEAN NOT NULL DEFAULT true,
       ADD COLUMN IF NOT EXISTS "allow_privileged" BOOLEAN NOT NULL DEFAULT true,
       ADD COLUMN IF NOT EXISTS "allowed_user_ids" TEXT[] NOT NULL DEFAULT '{}',
+      ADD COLUMN IF NOT EXISTS "confirmed_user_ids" TEXT[] NOT NULL DEFAULT '{}',
       ADD COLUMN IF NOT EXISTS "max_tier" TEXT,
       ADD COLUMN IF NOT EXISTS "allowed_toolsets" TEXT[] NOT NULL DEFAULT '{}';
     BEGIN
