@@ -131,7 +131,7 @@ export async function listLearnedMaps(limit = 300, db: Db = prisma) {
 
 /** Rules table returned to the engine so it classifies with the same vocabulary the server enforces. */
 export const TXN_TYPE_GUIDE: ReadonlyArray<{ txnType: (typeof TXN_TYPES)[number]; direction: string; journal: string; accountRule: string }> = [
-  { txnType: 'pengeluaran', direction: 'keluar', journal: 'DR akun lawan (beban) / CR kas', accountRule: 'pilih akun beban/aset yang tepat dari katalog' },
+  { txnType: 'pengeluaran', direction: 'keluar', journal: 'DR akun lawan (beban) / CR kas', accountRule: 'pilih akun beban yang tepat dari katalog; akun aset tetap ditolak, pembelian aset lewat modul Aset Tetap atau Pengajuan Dana' },
   { txnType: 'pemasukan', direction: 'masuk', journal: 'DR kas / CR akun lawan (sumber)', accountRule: 'pilih akun pendapatan/sumber dana dari katalog' },
   { txnType: 'uang_muka', direction: 'keluar', journal: 'DR Uang Muka Karyawan / CR kas', accountRule: 'akun ditetapkan server (role EMPLOYEE_ADVANCE); kasbon/uang muka untuk karyawan, employeeId wajib untuk posting' },
   { txnType: 'terima_kasbon', direction: 'masuk', journal: 'DR kas / CR Uang Muka Karyawan', accountRule: 'akun ditetapkan server (role EMPLOYEE_ADVANCE); karyawan mengembalikan kasbon, employeeId wajib untuk posting' },
