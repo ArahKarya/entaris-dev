@@ -152,7 +152,10 @@ function PaymentRequestFormBody({
   initialMeta: PaymentRequestMeta | undefined;
 }) {
   const { t } = useTranslation('finance');
-  const isEdit = !!id;
+  // The draft exists once its POST succeeds: a retry after a failed upload or submit updates it.
+  const [createdId, setCreatedId] = useState<string>();
+  const requestId = id ?? createdId;
+  const isEdit = !!requestId;
   const navigate = useNavigate();
   const qc = useQueryClient();
   const [form, setForm] = useState<FormState>(() => initialForm(initialDetail, initialMeta));
@@ -171,8 +174,7 @@ function PaymentRequestFormBody({
     queryKey: ['payment-request-types', 'active'],
     queryFn: async () => (await api.get<PaymentRequestType[]>('/payment-request-types')).data,
   });
-  const detailQuery = useQuery(detailQueryOptions(id));
-
+  const detailQuery = useQuery(detailQueryOptions(requestId));
 
   const types = typesQuery.data ?? [];
   const selectedType = types.find((type) => type.id === form.typeId) ?? (detailQuery.data?.type.id === form.typeId ? detailQuery.data?.type : undefined);
@@ -191,8 +193,8 @@ function PaymentRequestFormBody({
   });
 
   const removeAttachment = useMutation({
-    mutationFn: (attId: string) => api.delete(`${PR_ENDPOINT}/${id}/attachments/${attId}`),
-    onSuccess: () => qc.invalidateQueries({ queryKey: ['payment-requests', 'detail', id] }),
+    mutationFn: (attId: string) => api.delete(`${PR_ENDPOINT}/${requestId}/attachments/${attId}`),
+    onSuccess: () => qc.invalidateQueries({ queryKey: ['payment-requests', 'detail', requestId] }),
     onError: (e) => toast.error(apiError(e, t('paymentRequestForm.toast.deleteAttachmentFailed'))),
   });
 
@@ -257,22 +259,23 @@ function PaymentRequestFormBody({
               : {}),
           })),
       };
-      const res = isEdit ? await api.put(`${PR_ENDPOINT}/${id}`, payload) : await api.post(PR_ENDPOINT, payload);
-      const requestId: string = res.data.id;
+      const res = isEdit ? await api.put(`${PR_ENDPOINT}/${requestId}`, payload) : await api.post(PR_ENDPOINT, payload);
+      const savedId: string = res.data.id;
+      if (!isEdit) setCreatedId(savedId);
       if (pending.length) {
         const fd = new FormData();
         pending.forEach((f) => fd.append('files', f));
-        await api.post(`${PR_ENDPOINT}/${requestId}/attachments`, fd, { headers: { 'Content-Type': 'multipart/form-data' } });
+        await api.post(`${PR_ENDPOINT}/${savedId}/attachments`, fd, { headers: { 'Content-Type': 'multipart/form-data' } });
         setPending([]);
       }
-      const sent = submit ? await api.post<{ warnings?: string[] }>(`${PR_ENDPOINT}/${requestId}/submit`) : null;
-      return { requestId, submit, warnings: sent?.data?.warnings ?? [] };
+      const sent = submit ? await api.post<{ warnings?: string[] }>(`${PR_ENDPOINT}/${savedId}/submit`) : null;
+      return { savedId, submit, warnings: sent?.data?.warnings ?? [] };
     },
-    onSuccess: ({ requestId, submit, warnings }) => {
+    onSuccess: ({ savedId, submit, warnings }) => {
       toast.success(submit ? t('paymentRequestForm.toast.submitted') : t('paymentRequestForm.toast.draftSaved'));
       warnings.forEach((w) => toast.warning(w));
       qc.invalidateQueries({ queryKey: ['payment-requests'] });
-      navigate(`${PR_ENDPOINT}/${requestId}`);
+      navigate(`${PR_ENDPOINT}/${savedId}`);
     },
     onError: (e) => {
       setServerError(apiError(e, t('paymentRequestForm.toast.saveFailed')));
@@ -294,7 +297,7 @@ function PaymentRequestFormBody({
       <div className="space-y-4">
         <PageHeader title={t('paymentRequestForm.editTitle')} description={detailQuery.data.number} />
         <p className="text-sm text-muted-foreground">{t('paymentRequestForm.notEditable')}</p>
-        <Button variant="outline" onClick={() => navigate(`${PR_ENDPOINT}/${id}`)}>{t('paymentRequestForm.backToDetail')}</Button>
+        <Button variant="outline" onClick={() => navigate(`${PR_ENDPOINT}/${requestId}`)}>{t('paymentRequestForm.backToDetail')}</Button>
       </div>
     );
   }
@@ -536,7 +539,7 @@ function PaymentRequestFormBody({
         <p className="mr-auto text-sm text-muted-foreground">
           {t('paymentRequestForm.footer.total')} <span className="num ml-1 font-semibold text-foreground">{formatMoney(linesTotal(lines))}</span>
         </p>
-        <Button type="button" variant="outline" onClick={() => navigate(isEdit ? `${PR_ENDPOINT}/${id}` : PR_ENDPOINT)}>
+        <Button type="button" variant="outline" onClick={() => navigate(isEdit ? `${PR_ENDPOINT}/${requestId}` : PR_ENDPOINT)}>
           {t('paymentRequestForm.footer.cancel')}
         </Button>
         <Button type="button" variant="secondary" onClick={() => onSave(false)} loading={save.isPending && save.variables === false}>
