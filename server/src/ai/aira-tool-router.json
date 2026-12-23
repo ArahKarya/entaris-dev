@@ -3648,7 +3648,7 @@
       "group": "Akuntansi",
       "toolset": "akuntansi",
       "module": "fixed_assets",
-      "desc": "Daftar aset tetap. Tanpa parameter page → semua aset; dengan page/limit → paging (maks 500). Filter: status (Active/Disposed), category, startDate/endDate (tanggal perolehan), search, sort.",
+      "desc": "Daftar aset tetap. Tanpa parameter page → semua aset; dengan page/limit → paging (maks 500). Filter: status (Active/Disposed/Cancelled), category; dengan page juga acquisitionSource (LEGACY = aset lama yang belum dipastikan), startDate/endDate (tanggal perolehan), search, sort. Cancelled = pendaftaran yang dibatalkan: jangan dihitung dalam jumlah atau nilai aset.",
       "risk": "read",
       "roles": [
         "Admin",
@@ -3657,7 +3657,10 @@
       ],
       "input": {
         "status": "string",
-        "category": "string"
+        "category": "string",
+        "acquisitionSource": "enum",
+        "page": "number",
+        "limit": "number"
       },
       "params": [
         {
@@ -3665,7 +3668,7 @@
           "in": "query",
           "type": "string",
           "required": false,
-          "description": "Filter status dokumen."
+          "description": "Active, Disposed (dilepas), atau Cancelled (pendaftaran dibatalkan)."
         },
         {
           "name": "category",
@@ -3673,6 +3676,34 @@
           "type": "string",
           "required": false,
           "description": "Kategori aset tetap."
+        },
+        {
+          "name": "acquisitionSource",
+          "in": "query",
+          "type": "enum",
+          "required": false,
+          "enum": [
+            "NEW_JOURNAL",
+            "LINK_JOURNAL",
+            "LINK_PI",
+            "OPENING",
+            "LEGACY"
+          ],
+          "description": "Sumber perolehan; hanya berlaku bersama page. LEGACY = aset lama yang perolehannya belum dipastikan (fa_confirm_legacy)."
+        },
+        {
+          "name": "page",
+          "in": "query",
+          "type": "number",
+          "required": false,
+          "description": "Nomor halaman mulai 1; mengaktifkan paging."
+        },
+        {
+          "name": "limit",
+          "in": "query",
+          "type": "number",
+          "required": false,
+          "description": "Baris per halaman (default 25, maks 500)."
         }
       ],
       "output": {
@@ -3686,7 +3717,8 @@
       "phase": 1,
       "related": [
         "fa_get",
-        "fa_summary_by_category"
+        "fa_summary_by_category",
+        "fa_confirm_legacy"
       ]
     },
     {
@@ -15967,7 +15999,7 @@
         "400 ACCOUNT_CONTROL: jurnal memuat akun kontrol (Piutang, Hutang, Uang Muka, Persediaan, Hutang Belum Tagih) atau akun PPN, atau akun register (aset tetap, akumulasi penyusutan, uang jaminan proyek, hutang reimburse karyawan), dan user tidak memegang journal.control; minta Admin membatalkannya. Jurnal kasbon dari Buku Kas (CASH_BOOK) ke Uang Muka Karyawan cukup doc.cancel",
         "403: tanpa capability doc.cancel",
         "400: alasan pembatalan maksimal 500 karakter",
-        "400 JOURNAL_LINKED_FIXED_ASSET: jurnalnya adalah jurnal perolehan aset tetap yang masih terdaftar (pesan menyebut nomor FA)"
+        "400 JOURNAL_LINKED_FIXED_ASSET: jurnalnya adalah jurnal perolehan aset tetap yang masih terdaftar (pesan menyebut nomor FA); batalkan pendaftaran asetnya dulu (fa_cancel_registration)"
       ],
       "related": [
         "je_get",
@@ -18707,7 +18739,7 @@
       "level": 1,
       "phase": 1,
       "draftCapable": false,
-      "postingEffect": "NEW_JOURNAL: jurnal JV-… (sumber SYSTEM_DOC) Dr akun aset / Cr akun lawan sebesar harga perolehan. LINK_JOURNAL: tidak ada jurnal perolehan baru; dengan closedMonths=ARREARS diposting satu jurnal DEP-… per bulan: bulan di tahun tertutup Dr Laba Ditahan / Cr Akumulasi Penyusutan bertanggal hari pertama periode terbuka, bulan sebelum cut-over di tahun terbuka Dr Beban Penyusutan / Cr Akumulasi Penyusutan bertanggal bulan itu sendiri. OPENING: jurnal JV-… (sumber OPENING) di tanggal cut-over, Dr akun aset sebesar harga / Cr Akumulasi Penyusutan sebesar akumulasi awal / Cr Ekuitas Saldo Awal sebesar sisanya; alreadyInGl: tidak ada jurnal. Jurnal perolehan tidak bisa dibatalkan selama asetnya terdaftar. Tidak ada efek stok.",
+      "postingEffect": "NEW_JOURNAL: jurnal JV-… (sumber SYSTEM_DOC) Dr akun aset / Cr akun lawan sebesar harga perolehan. LINK_JOURNAL: tidak ada jurnal perolehan baru; dengan closedMonths=ARREARS diposting satu jurnal DEP-… per bulan: bulan di tahun tertutup Dr Laba Ditahan / Cr Akumulasi Penyusutan bertanggal hari pertama periode terbuka, bulan sebelum cut-over di tahun terbuka Dr Beban Penyusutan / Cr Akumulasi Penyusutan bertanggal bulan itu sendiri. OPENING: jurnal JV-… (sumber OPENING) di tanggal cut-over, Dr akun aset sebesar harga / Cr Akumulasi Penyusutan sebesar akumulasi awal / Cr Ekuitas Saldo Awal sebesar sisanya; alreadyInGl: tidak ada jurnal. Jurnal perolehan tidak bisa dibatalkan selama asetnya terdaftar; pendaftaran yang salah dibatalkan lewat fa_cancel_registration. Tidak ada efek stok.",
       "confirm_template": "Catat aset tetap {name} ({category}) senilai {acquisitionCost}, sumber perolehan {acquisitionSource}?",
       "errors": [
         "400: acquisitionSource kosong, atau counterAccountId / acquisitionJournalEntryId / openingAccumulated yang dibutuhkannya tidak diisi, atau akun penyusutan / umur kosong untuk aset yang disusutkan",
@@ -18975,6 +19007,180 @@
       ]
     },
     {
+      "name": "fa_confirm_legacy",
+      "group": "Akuntansi",
+      "toolset": "akuntansi",
+      "module": "fixed_assets",
+      "desc": "Memastikan perolehan satu aset lama (acquisitionSource LEGACY: aset hasil impor atau yang didaftarkan sebelum ada sumber perolehan). Selama belum dipastikan, harga dan akumulasinya belum terbukti ada di buku besar. Dua cara: OPENING untuk aset yang dimiliki sebelum tanggal cut-over dan saldo awalnya sudah ada di buku besar (isi openingAccumulated); LINK_JOURNAL untuk aset yang dibeli sesudahnya (tautkan jurnal pembeliannya). Harga aset tidak dijurnal. Bulan yang sudah diposting tidak disentuh; sisa nilai yang belum disusutkan dibagi ulang ke bulan yang belum diposting, bulan terakhirnya tetap. Akumulasi awal harus dari catatan akuntan: tanyakan ke pengguna, jangan menebak atau mengisi 0 sendiri. Butuh capability journal.control.",
+      "risk": "critical",
+      "roles": [
+        "Admin"
+      ],
+      "input": {
+        "id": "string",
+        "acquisitionSource": "enum",
+        "openingAccumulated": "number",
+        "remainingMonths": "number",
+        "acquisitionJournalEntryId": "uuid",
+        "closedMonths": "enum"
+      },
+      "params": [
+        {
+          "name": "id",
+          "in": "path",
+          "type": "string",
+          "required": true,
+          "description": "ID aset (dari fa_list acquisitionSource=LEGACY)."
+        },
+        {
+          "name": "acquisitionSource",
+          "in": "body",
+          "type": "enum",
+          "required": true,
+          "enum": [
+            "OPENING",
+            "LINK_JOURNAL"
+          ],
+          "description": "OPENING = saldo awal yang sudah ada di buku besar; LINK_JOURNAL = tautkan jurnal pembeliannya."
+        },
+        {
+          "name": "openingAccumulated",
+          "in": "body",
+          "type": "number",
+          "required": false,
+          "description": "OPENING: wajib; akumulasi penyusutan sampai sehari sebelum tanggal cut-over (atau sebelum tahun terbuka paling awal bila tahun cut-over sudah ditutup), TANPA bulan yang sudah diposting dari jadwal aset ini. 0 hanya bila memang belum pernah disusutkan. LINK_JOURNAL dengan closedMonths=IN_OPENING: isi hanya bila yang dibebankan di buku besar berbeda dari jadwal."
+        },
+        {
+          "name": "remainingMonths",
+          "in": "body",
+          "type": "number",
+          "required": false,
+          "description": "Sisa umur dalam bulan. Isi hanya bila masih ada nilai yang belum disusutkan tetapi jadwalnya tidak punya bulan lagi (jawaban atas OPENING_REMAINING_MONTHS_REQUIRED)."
+        },
+        {
+          "name": "acquisitionJournalEntryId",
+          "in": "body",
+          "type": "uuid",
+          "required": false,
+          "description": "Wajib untuk LINK_JOURNAL: ID jurnal Submitted yang mendebit akun aset itu; hanya jurnal manual, impor jurnal, Buku Kas, atau Pengajuan Dana."
+        },
+        {
+          "name": "closedMonths",
+          "in": "body",
+          "type": "enum",
+          "required": false,
+          "enum": [
+            "IN_OPENING",
+            "ARREARS"
+          ],
+          "description": "LINK_JOURNAL dengan bulan yang belum diposting di tahun buku tertutup atau sebelum cut-over: IN_OPENING = sudah dibebankan di buku besar; ARREARS = belum, langsung disusulkan. Isi hanya sebagai jawaban atas CLOSED_MONTHS_UNDECIDED, dari pengguna."
+        }
+      ],
+      "output": {
+        "status": "string"
+      },
+      "outputSummary": "{ message, id (aset), assetNumber, acquisitionSource, openingAccumulated, openingAsOf, accumulatedDepreciation, bookValue, unpostedMonths }.",
+      "handler": "POST /api/fixed-assets/:id/confirm-legacy",
+      "permAction": "edit",
+      "requiresCapability": "journal.control",
+      "enabled": true,
+      "level": 1,
+      "phase": 1,
+      "draftCapable": false,
+      "postingEffect": "Tidak ada jurnal, kecuali LINK_JOURNAL dengan closedMonths=ARREARS: satu jurnal DEP-… per bulan seperti fa_create. Mengubah sumber perolehan, akumulasi, nilai buku, dan nilai baris jadwal yang belum diposting; baris sebelum tanggal awal dihapus. Nilai lama disimpan di jejak audit.",
+      "confirm_template": "Pastikan perolehan aset lama {id} sebagai {acquisitionSource} (akumulasi awal {openingAccumulated}, jurnal {acquisitionJournalEntryId})?",
+      "errors": [
+        "400 ASSET_NOT_LEGACY: perolehan aset ini sudah pasti",
+        "400 FIXED_ASSET_NOT_ACTIVE: aset sudah dilepas atau pendaftarannya dibatalkan",
+        "400 OPENING_EXCEEDS_LEDGER: saldo akun aset atau akumulasi yang belum terdaftar kurang dari yang diisi, sekarang atau di tanggal cut-over; aset lama lain yang belum dipastikan tidak ikut mengurangi. Periksa angkanya atau saldo awalnya",
+        "400 OPENING_AFTER_CUTOVER: aset diperoleh pada atau sesudah tanggal cut-over; pakai LINK_JOURNAL",
+        "400 OPENING_ACCUMULATED_TOO_HIGH: akumulasi awal ditambah bulan yang sudah diposting melebihi harga dikurangi nilai sisa",
+        "400 OPENING_REMAINING_MONTHS_REQUIRED: masih ada nilai yang belum disusutkan tetapi tidak ada bulan jadwal lagi; tanyakan sisa umurnya",
+        "400 LEGACY_SCHEDULE_MISSING: LINK_JOURNAL untuk aset tanpa bulan jadwal yang tersisa; batalkan pendaftarannya (fa_cancel_registration) lalu daftarkan ulang",
+        "400 SALVAGE_EXCEEDS_COST: nilai sisa aset lama melebihi harganya; batalkan pendaftarannya lalu daftarkan ulang",
+        "409 CLOSED_MONTHS_UNDECIDED: sebagian bulan yang belum diposting ada di tahun tertutup atau sebelum cut-over; tanyakan ke pengguna, lalu ulangi dengan closedMonths",
+        "400 CLOSED_MONTHS_NOT_APPLICABLE: closedMonths, openingAccumulated, atau remainingMonths diisi padahal tidak dipakai",
+        "400 ACQUISITION_JOURNAL_NOT_FOUND / ACQUISITION_JOURNAL_INACTIVE / ACQUISITION_JOURNAL_SOURCE / ACQUISITION_JOURNAL_HAS_ACCUMULATED / ACQUISITION_EXCEEDS_JOURNAL: seperti fa_create",
+        "400 ACQUISITION_JOURNAL_TOO_LATE: jurnalnya bertanggal sesudah penyusutan pertama aset; batalkan posting penyusutan dan pendaftarannya, lalu daftarkan ulang",
+        "400 ACCOUNT_ROLE_REQUIRED: akun aset, akumulasi, atau beban tidak dipetakan ke perannya di Akun Sistem (sysacct_get)",
+        "400 FISCAL_YEAR_MISSING: tidak ada tahun buku untuk tanggal cut-over (OPENING) atau tanggal perolehan (LINK_JOURNAL)",
+        "400 PERIOD_LOCKED: susulan ARREARS tidak bisa diposting karena periodenya terkunci",
+        "403: tanpa capability journal.control"
+      ],
+      "prerequisites": [
+        "Aset berstatus Active dengan acquisitionSource LEGACY.",
+        "User memiliki capability journal.control."
+      ],
+      "related": [
+        "fa_list",
+        "fa_get",
+        "fa_cancel_registration",
+        "je_list"
+      ]
+    },
+    {
+      "name": "fa_cancel_registration",
+      "group": "Akuntansi",
+      "toolset": "akuntansi",
+      "module": "fixed_assets",
+      "desc": "Membatalkan pendaftaran aset tetap yang salah ketik (harga, akun, umur, sumber) sebelum penyusutan pertamanya diposting: status menjadi Cancelled, jurnal perolehan atau saldo awal yang dibuat pendaftarannya di-void, jadwalnya dihapus, dan tautan ke jurnal, Invoice Pembelian, serta aset EAM dilepas sehingga aset bisa didaftarkan ulang (fa_create). Jurnal yang hanya ditautkan (LINK_JOURNAL) tidak dibatalkan. Tidak bisa dikembalikan. Untuk aset yang benar-benar dijual atau dibuang pakai fa_dispose. Butuh capability doc.cancel.",
+      "risk": "critical",
+      "roles": [
+        "Admin",
+        "Accountant"
+      ],
+      "input": {
+        "id": "string",
+        "reason": "string"
+      },
+      "params": [
+        {
+          "name": "id",
+          "in": "path",
+          "type": "string",
+          "required": true,
+          "description": "ID aset."
+        },
+        {
+          "name": "reason",
+          "in": "body",
+          "type": "string",
+          "required": false,
+          "description": "Alasan pembatalan opsional (maks. 500 karakter); disimpan di jejak audit dan di jurnal yang di-void."
+        }
+      ],
+      "output": {
+        "status": "string"
+      },
+      "outputSummary": "{ message, id (aset), assetNumber, voidedJournal (nomor jurnal yang di-void; null bila pendaftarannya tidak membuat jurnal) }.",
+      "handler": "POST /api/fixed-assets/:id/cancel-registration",
+      "permAction": "edit",
+      "requiresCapability": "doc.cancel",
+      "enabled": true,
+      "level": 1,
+      "phase": 1,
+      "draftCapable": false,
+      "postingEffect": "NEW_JOURNAL dan OPENING berjurnal: jurnalnya di-void (Cancelled, ledger isCancelled, saldo akun dibalik). LINK_JOURNAL, OPENING alreadyInGl, dan aset lama LEGACY: tidak ada efek GL.",
+      "confirm_template": "Batalkan pendaftaran aset {id}? Jurnal perolehan yang dibuatnya di-void dan jadwal penyusutannya dihapus. Alasan: {reason}",
+      "errors": [
+        "400 FIXED_ASSET_HAS_DEPRECIATION: ada bulan penyusutan yang sudah diposting; batalkan dulu lewat fa_depreciation_cancel dari bulan terakhir",
+        "400 STALE_STATUS: pendaftarannya sudah dibatalkan (juga hasil klik ganda/retry)",
+        "400 FIXED_ASSET_NOT_ACTIVE: aset sudah dilepas",
+        "400 PERIOD_CLOSED / PERIOD_LOCKED: jurnal perolehannya ada di tahun buku tertutup atau periode terkunci",
+        "400: aset tidak ditemukan",
+        "403: tanpa capability doc.cancel"
+      ],
+      "prerequisites": [
+        "Aset berstatus Active dan belum punya bulan penyusutan terposting.",
+        "User memiliki capability doc.cancel."
+      ],
+      "related": [
+        "fa_get",
+        "fa_create",
+        "fa_depreciation_cancel"
+      ]
+    },
+    {
       "name": "fa_dispose",
       "group": "Akuntansi",
       "toolset": "akuntansi",
@@ -19094,7 +19300,7 @@
       "group": "Akuntansi",
       "toolset": "akuntansi",
       "module": "fixed_assets",
-      "desc": "Impor massal aset tetap dari JSON (assets[]: name, category, acquisitionDate, acquisitionCost, usefulLifeMonths, salvageValue, akun aset/penyusutan/akumulasi). Bukan unggah berkas: body JSON biasa. Membuat aset + jadwal penyusutan (aturan jadwal sama dengan fa_create, tanpa sumber perolehan dan tanpa jurnal) dalam satu transaksi: satu baris salah membatalkan semuanya; tahun buku di luar rentang jatuh ke tahun buku terbaru. Nomor FA-YYYYMM-NNNN berurutan menurut bulan pencatatan.",
+      "desc": "Impor massal aset tetap dari JSON (assets[]: name, category, acquisitionDate, acquisitionCost, usefulLifeMonths, salvageValue, akun aset/penyusutan/akumulasi). Bukan unggah berkas: body JSON biasa. Membuat aset + jadwal penyusutan (aturan jadwal sama dengan fa_create, tanpa sumber perolehan dan tanpa jurnal) dalam satu transaksi: satu baris salah membatalkan semuanya; tahun buku di luar rentang jatuh ke tahun buku terbaru. Nomor FA-YYYYMM-NNNN berurutan menurut bulan pencatatan. Asetnya berstatus LEGACY: perolehannya perlu dipastikan sesudahnya (fa_confirm_legacy).",
       "risk": "write",
       "roles": [
         "Admin",
@@ -24170,7 +24376,7 @@
         "400: pertanggungjawaban uang muka sudah berjalan",
         "400 PERIOD_CLOSED: tahun buku tertutup, koreksi lewat jurnal manual di periode berjalan",
         "400 PERIOD_LOCKED: tanggal dokumen pada atau sebelum tanggal kunci periode bulanan (period_lock_get); minta pemegang hak period.lock memundurkan kunci",
-        "400 JOURNAL_LINKED_FIXED_ASSET: jurnalnya adalah jurnal perolehan aset tetap yang masih terdaftar (pesan menyebut nomor FA)"
+        "400 JOURNAL_LINKED_FIXED_ASSET: jurnalnya adalah jurnal perolehan aset tetap yang masih terdaftar (pesan menyebut nomor FA); batalkan pendaftaran asetnya dulu (fa_cancel_registration)"
       ],
       "related": [
         "payreq_pay"
@@ -24494,7 +24700,7 @@
       "errors": [
         "400 PERIOD_CLOSED: tahun buku tertutup, koreksi lewat jurnal manual di periode berjalan",
         "400 PERIOD_LOCKED: tanggal dokumen pada atau sebelum tanggal kunci periode bulanan (period_lock_get); minta pemegang hak period.lock memundurkan kunci",
-        "400 JOURNAL_LINKED_FIXED_ASSET: jurnalnya adalah jurnal perolehan aset tetap yang masih terdaftar (pesan menyebut nomor FA)"
+        "400 JOURNAL_LINKED_FIXED_ASSET: jurnalnya adalah jurnal perolehan aset tetap yang masih terdaftar (pesan menyebut nomor FA); batalkan pendaftaran asetnya dulu (fa_cancel_registration)"
       ],
       "related": [
         "payreq_settlement_post"
@@ -30154,7 +30360,8 @@
       "postingEffect": "Tidak ada efek GL/stok (hanya label).",
       "confirm_template": "Ubah data aset {id} (nama/kategori/deskripsi)?",
       "errors": [
-        "404: aset tidak ditemukan"
+        "404: aset tidak ditemukan",
+        "400 FIXED_ASSET_NOT_ACTIVE: pendaftaran aset sudah dibatalkan"
       ],
       "related": [
         "fa_get"

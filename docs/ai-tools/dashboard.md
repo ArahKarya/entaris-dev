@@ -43,7 +43,7 @@ Toolset **dashboard** adalah ringkasan angka cepat yang sama dengan kartu dan gr
 - `rpt_dash_overdue` dan `rpt_dash_upcoming_due` mengecualikan Draft, Cancelled, Paid. Pemisahan: lewat jatuh tempo vs jatuh tempo dalam 14 hari ke depan.
 - `rpt_dash_stock_alerts`: item aktif dengan `minimumStock > 0` dan stok <= minimum. `rpt_dash_negative_stock`: stok item atau stok gudang < 0 (hasil bypass stok negatif oleh admin; lihat capability `inventory.negative_stock`).
 - `rpt_dash_pending_do`: DO Submitted tanpa invoice; `ageDays` = umur sejak tanggal DO. DO lama yang belum ditagih berarti pendapatan belum tercatat.
-- `rpt_fa_dashboard`: hanya aset berstatus Active; penyusutan bulan ini/YTD dari `DepreciationEntry`.
+- `rpt_fa_dashboard`: jumlah dan nilai hanya aset berstatus Active; penyusutan bulan ini/YTD juga memuat bulan yang sudah diposting dari aset yang kini dilepas.
 - `rpt_dash_maintenance`: tidak dipasang di belakang izin `reports`. Handler mengecek tiga izin view: `ga_maintenance` (jadwal PM & work order), `ga_vehicle` (pajak & asuransi kendaraan), `ga_documents` (dokumen legal). Hanya sumber yang diizinkan yang dimuat; ketiganya ditolak = HTTP 403. State jatuh tempo: `overdue`, `today`, `soon` (<= 7 hari), `scheduled`; daftar akan datang dipotong 8 baris.
 
 ### Hak akses
