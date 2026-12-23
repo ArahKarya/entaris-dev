@@ -64,8 +64,10 @@ export function isSimilarAmount(a: Decimal.Value, b: Decimal.Value): boolean {
 async function billDays(db: Tx, pr: VendorBillRequest): Promise<{ first: string; last: string }> {
   const lines = await db.paymentRequestLine.findMany({ where: { paymentRequestId: pr.id }, select: { expenseDate: true } });
   const days = lines.flatMap((l) => (l.expenseDate ? [businessDayOf(l.expenseDate)] : [])).sort();
-  const fallback = businessDayOf(pr.submittedAt ?? pr.createdAt);
-  return { first: days[0] ?? fallback, last: days.at(-1) ?? fallback };
+  const [first, last] = [days[0], days.at(-1)];
+  if (first && last) return { first, last };
+  const submitted = businessDayOf(pr.submittedAt ?? pr.createdAt);
+  return { first: submitted, last: submitted };
 }
 
 const confirmedInvoices = (pr: VendorBillRequest): string[] => pr.duplicateAckInvoices?.split(INVOICE_SEPARATOR) ?? [];
