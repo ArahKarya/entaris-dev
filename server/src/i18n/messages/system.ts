@@ -137,6 +137,18 @@ export const SYSTEM_MESSAGES: MessageDictionary = {
   // health check: ledger rows vs fiscal year (E2-R5)
   "{0} jurnal: entri Buku Besar tercatat di Tahun Buku yang berbeda dengan tanggal jurnalnya": "{0} journals: General Ledger entries are booked to a Fiscal Year other than the one holding the journal date",
   "Entri Buku Besar semua jurnal tercatat di Tahun Buku sesuai tanggalnya": "General Ledger entries of every journal are booked to the Fiscal Year holding their date",
+  // health check: fixed assets (E8-R1, E8-R4): routes/health/assetChecks.ts
+  "{0} selisih antara saldo aset tetap atau akumulasi penyusutan di Buku Besar dan register aset; {1}": "{0} differences between the fixed asset or accumulated depreciation balances in the General Ledger and the asset register; {1}",
+  "{0} selisih antara saldo aset tetap atau akumulasi penyusutan di Buku Besar dan register aset": "{0} differences between the fixed asset or accumulated depreciation balances in the General Ledger and the asset register",
+  "Saldo aset tetap dan akumulasi penyusutan di Buku Besar sama dengan register aset; {0}": "The fixed asset and accumulated depreciation balances in the General Ledger equal the asset register; {0}",
+  "Saldo aset tetap dan akumulasi penyusutan di Buku Besar sama dengan register aset": "The fixed asset and accumulated depreciation balances in the General Ledger equal the asset register",
+  "{0} aset lama belum dipastikan": "{0} old assets not confirmed yet",
+  "{0} aset lama belum dipastikan; {1}": "{0} old assets not confirmed yet; {1}",
+  "{0} aset lama dilepas tanpa jurnal (harga perolehan {1}, akumulasi {2}): {3}": "{0} old assets disposed of without a journal (cost {1}, accumulated depreciation {2}): {3}",
+  "{0} jurnal penyusutan tidak terhubung ke jadwal aset mana pun; bebannya bisa tercatat dobel": "{0} depreciation journals are not linked to any asset schedule; their expense may be recorded twice",
+  "Semua jurnal penyusutan terhubung ke jadwal asetnya": "Every depreciation journal is linked to its asset's schedule",
+  "{0} aset: akumulasi penyusutan tersimpan berbeda dengan saldo awal ditambah penyusutan yang diposting": "{0} assets: the stored accumulated depreciation differs from the opening figure plus the posted depreciation",
+  "Akumulasi penyusutan tersimpan semua aset sama dengan saldo awal ditambah penyusutan yang diposting": "The stored accumulated depreciation of every asset equals the opening figure plus the posted depreciation",
   // health check: former system account role accounts (E2-R8)
   "{0} akun bekas peran akun sistem masih bersaldo; pindahkan sisanya lewat Pengaturan > Akun Sistem": "{0} former system account role accounts still have a balance; move the rest from Settings > System Accounts",
   "Akun bekas peran akun sistem tidak bersaldo": "No former system account role account has a balance",
