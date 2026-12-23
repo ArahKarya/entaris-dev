@@ -31,25 +31,45 @@ export interface FixedAssetRegisterDiff {
 
 const ZERO = new Prisma.Decimal(0);
 
-/** What the assets disposed of without a journal may have left on an account, signed like its balance. */
-function legacyLeftOn(account: { id: string; rootType: string }, rows: readonly LegacyDisposedRow[]): Decimal {
-  const sum = (own: LegacyDisposedRow[], key: 'cost' | 'accumulated') => own.reduce((total, r) => total.add(r[key]), ZERO);
+/** Most distinct sums tried when matching a difference with old disposals; past it nothing is matched. */
+const MAX_SUMS = 5_000;
+
+/** What one asset disposed of without a journal may have left on an account, signed like its balance. */
+function legacyLeftOn(account: { id: string; rootType: string }, row: LegacyDisposedRow): Decimal {
   return computeImpactDecimal(
     account.rootType,
-    sum(rows.filter((r) => r.assetAccountId === account.id), 'cost'),
-    sum(rows.filter((r) => r.accumulatedDepAccountId === account.id), 'accumulated'),
+    row.assetAccountId === account.id ? row.cost : ZERO,
+    row.accumulatedDepAccountId === account.id ? row.accumulated : ZERO,
   );
 }
 
+/** Some of the positive `amounts` add up to exactly `target`. */
+function someAddUpTo(target: Decimal, amounts: readonly Decimal[]): boolean {
+  const cents = (d: Decimal): bigint => BigInt(d.mul(100).toFixed(0));
+  const goal = cents(target);
+  let sums: ReadonlySet<bigint> = new Set([0n]);
+  for (const amount of amounts.map(cents)) {
+    sums = new Set([...sums, ...[...sums].map((sum) => sum + amount).filter((sum) => sum <= goal)]);
+    if (sums.has(goal)) return true;
+    if (sums.size > MAX_SUMS) return false;
+  }
+  return false;
+}
+
 /**
- * The part of `difference` that `left` explains: never more than the difference itself, and nothing when
- * they point different ways. An old disposal the accountant already journalled by hand has no difference
- * left, so it must not become a finding. The cost: a smaller difference the other way on the same account
- * only lowers the explained part until the old disposal is journalled.
+ * The part of `difference` the old disposals explain, in whole assets only: all of them when the
+ * difference covers their total, else the whole difference when some of them add up to exactly it (the
+ * accountant journalled the others by hand), else nothing. An old disposal stays in `left` for good, also
+ * once it is journalled by hand, so a difference that fits no whole asset is not put down to one: posting
+ * that disposal would take its value off the account a second time.
  */
-function explainedBy(difference: Decimal, left: Decimal): Decimal {
-  if (difference.isZero() || left.isZero() || difference.isNegative() !== left.isNegative()) return ZERO;
-  return difference.abs().lt(left.abs()) ? difference : left;
+function explainedBy(difference: Decimal, left: readonly Decimal[]): Decimal {
+  const amounts = left.filter((l) => !l.isZero() && l.isNegative() === difference.isNegative()).map((l) => l.abs());
+  const total = amounts.reduce((sum, l) => sum.add(l), ZERO);
+  const size = difference.abs();
+  if (total.lte(size)) return difference.isNegative() ? total.neg() : total;
+  // Some add up to the difference exactly when the others add up to what is missing: try the smaller one.
+  return !size.isZero() && someAddUpTo(Prisma.Decimal.min(size, total.sub(size)), amounts) ? difference : ZERO;
 }
 
 /**
@@ -59,6 +79,8 @@ function explainedBy(difference: Decimal, left: Decimal): Decimal {
  *
  * An account has up to two rows, which add up to its balance and its difference: what the assets
  * disposed of without a journal explain (note legacyDisposed, register 0), and the rest without a note.
+ * An opposite difference on the same account can hide an old disposal here, so a caller that has to name
+ * them all reads legacyDisposed of assetRegisterAsOf as well.
  */
 export async function findFixedAssetRegisterDiffs(db: Db, { asOf }: { asOf: Day }): Promise<FixedAssetRegisterDiff[]> {
   const { accounts: registered, legacyDisposed } = await assetRegisterAsOf(db, asOf);
@@ -77,7 +99,7 @@ export async function findFixedAssetRegisterDiffs(db: Db, { asOf }: { asOf: Day 
     const { id: accountId, accountNumber, name } = account;
     const gl = balances.get(accountId)?.balance ?? ZERO;
     const own = register.get(accountId) ?? ZERO;
-    const explained = explainedBy(gl.sub(own), legacyLeftOn(account, legacyDisposed));
+    const explained = explainedBy(gl.sub(own), legacyDisposed.map((row) => legacyLeftOn(account, row)));
     const rest = gl.sub(explained);
     const rows: FixedAssetRegisterDiff[] = [
       { accountId, accountNumber, name, gl: explained, register: ZERO, difference: explained, note: 'legacyDisposed' },

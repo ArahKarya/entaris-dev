@@ -5,7 +5,9 @@
  * - No difference at either year end while the next year has already depreciated and sold an asset.
  * - A 5 jt journal to a fixed asset account by a journal.control holder is a 5 jt difference.
  * - An old asset of 100 / 60 jt disposed of without a journal gives two legacyDisposed rows; what they do
- *   not explain is a row of its own, and a disposal corrected by hand gives none.
+ *   not explain is a row of its own, and a disposal corrected by hand gives none and takes no other
+ *   difference on the account.
+ * - An opposite difference on the same account hides the old disposal from the rows, not from the message.
  * - Land without an accumulated account gives no difference, bought or sold.
  * - A depreciation journal no posted schedule row points at is found, until it is voided.
  * - GET /health-check: the three checks, with the number of unconfirmed old assets.
@@ -25,7 +27,8 @@ vi.mock('../../lib/prisma', () => ({ prisma: txPrismaProxy(state) }));
 import fixedAssetsRouter from '../../routes/fixedAssets';
 import healthCheckRouter from '../../routes/healthCheck';
 import journalsRouter from '../../routes/journals';
-import { DEPRECIATION_JOURNALS_CHECK, FIXED_ASSET_DRIFT_CHECK, FIXED_ASSETS_VS_GL_CHECK } from '../../routes/health/assetChecks';
+import { checkFixedAssetsVsGl, DEPRECIATION_JOURNALS_CHECK, FIXED_ASSET_DRIFT_CHECK, FIXED_ASSETS_VS_GL_CHECK } from '../../routes/health/assetChecks';
+import { assetRegisterAsOf } from '../../services/assets/assetRegisterAsOf';
 import { countUnconfirmedLegacyAssets, findFixedAssetRegisterDiffs, findOrphanDepreciationJournals } from '../../services/assets/fixedAssetRegisterCheck';
 import { invalidatePermissionCache } from '../../services/permissionService';
 import { systemAccounts } from '../../services/systemAccounts';
@@ -134,12 +137,12 @@ async function postMonths(tx: Tx, w: World, id: string, months: readonly string[
 const sell = async (w: World, id: string, disposalDate: string, disposalAmount: number) =>
   ok(await post(w, '/:id/dispose', id, { disposalDate, kind: 'SALE', disposalAmount, proceedsAccountId: w.accounts.cash.id }));
 
-/** An imported machine of 100 jt whose cost and 60 jt depreciation are in the opening balance, disposed of without a journal. */
-async function oldDisposedMachine(tx: Tx, w: World, disposed: string): Promise<FixedAsset> {
+/** An imported machine (100 jt unless given) whose cost and 60 jt depreciation are in the opening balance, disposed of without a journal. */
+async function oldDisposedMachine(tx: Tx, w: World, disposed: string, costJt = 100): Promise<FixedAsset> {
   await postReportJournal(tx, w, { at: `${Y}-01-01`, lines: [
-    { accountId: w.assets.asset.id, debit: 100 * JT }, { accountId: w.accounts.capital.id, credit: 100 * JT },
+    { accountId: w.assets.asset.id, debit: costJt * JT }, { accountId: w.accounts.capital.id, credit: costJt * JT },
   ] });
-  const asset = await createAsset(tx, w, w.assets, { acquired: `${Y - 3}-05-10`, cost: 100 * JT });
+  const asset = await createAsset(tx, w, w.assets, { acquired: `${Y - 3}-05-10`, cost: costJt * JT });
   for (const month of ['01', '02', '03']) await depreciate(tx, w, asset, { period: `${Y}-${month}`, amount: 20 * JT });
   return tx.fixedAsset.update({ where: { id: asset.id }, data: { status: 'Disposed', disposalDate: new Date(`${disposed}T00:00:00.000Z`) } });
 }
@@ -201,6 +204,49 @@ d('fixed asset register against the ledger', () => {
       // Corrected for more than the asset was worth: the excess is not the old disposal's.
       await postReportJournal(tx, w, { at: `${Y}-07-02`, lines: [{ accountId: w.registers.disposal.id, debit: 3 * JT }, { accountId: w.assets.asset.id, credit: 3 * JT }] });
       expect(await diffs(tx, w)).toEqual([['asset', -3, 0, -3, null]]);
+      // 5 jt nobody registered is not the old disposal's either, though the asset cost more than that.
+      await postReportJournal(tx, w, { at: `${Y}-07-03`, lines: [{ accountId: w.assets.asset.id, debit: 8 * JT }, { accountId: w.accounts.cash.id, credit: 8 * JT }] });
+      expect(await diffs(tx, w)).toEqual([['asset', 5, 0, 5, null]]);
+    });
+  });
+
+  it('labels the old disposals that are left when the accountant journalled another one by hand', async () => {
+    await inWorld(async (tx, w) => {
+      for (const costJt of [100, 80, 70]) await oldDisposedMachine(tx, w, `${Y}-06-15`, costJt);
+      await postReportJournal(tx, w, { at: `${Y}-07-01`, lines: [
+        { accountId: w.assets.accum.id, debit: 60 * JT }, { accountId: w.registers.disposal.id, debit: 40 * JT }, { accountId: w.assets.asset.id, credit: 100 * JT },
+      ] });
+      // 80 + 70, not the 100 that is corrected and 50 of nobody.
+      const accum = ['accum', -120, 0, -120, 'legacyDisposed'];
+      expect(await diffs(tx, w)).toEqual([['asset', 150, 0, 150, 'legacyDisposed'], accum]);
+      // 155 jt fits no whole number of them.
+      await postReportJournal(tx, w, { at: `${Y}-09-01`, lines: [{ accountId: w.assets.asset.id, debit: 5 * JT }, { accountId: w.accounts.cash.id, credit: 5 * JT }] });
+      expect(await diffs(tx, w)).toEqual([['asset', 155, 0, 155, null], accum]);
+    });
+  });
+
+  it('names an old disposal that an asset missing from the ledger hides on the same account', async () => {
+    await inWorld(async (tx, w) => {
+      const old = await oldDisposedMachine(tx, w, `${Y}-06-15`);
+      const { cost, accumulated } = (await assetRegisterAsOf(tx, TODAY)).legacyDisposed
+        .reduce((sum, r) => ({ cost: sum.cost + Number(r.cost), accumulated: sum.accumulated + Number(r.accumulated) }), { cost: 0, accumulated: 0 });
+      const others = (await assetRegisterAsOf(tx, TODAY)).legacyDisposed.filter((r) => r.assetId !== old.id).length;
+      const named = async () => {
+        const { message } = await checkFixedAssetsVsGl();
+        expect(message).toContain(
+          `${others + 1} aset lama dilepas tanpa jurnal (harga perolehan Rp ${cost.toLocaleString('id-ID')}, akumulasi Rp ${accumulated.toLocaleString('id-ID')})`,
+        );
+        if (others === 0) expect(message).toContain(old.assetNumber);
+      };
+      const accum = ['accum', -60, 0, -60, 'legacyDisposed'];
+
+      // Registered without a journal, its purchase was expensed: 30 jt, then 100 jt in all.
+      await createAsset(tx, w, w.assets, { acquired: `${Y}-02-01`, cost: 30 * JT });
+      expect(await diffs(tx, w)).toEqual([['asset', 100, 30, 70, null], accum]);
+      await named();
+      await createAsset(tx, w, w.assets, { acquired: `${Y}-02-01`, cost: 70 * JT });
+      expect(await diffs(tx, w)).toEqual([accum]);
+      await named();
     });
   });
 

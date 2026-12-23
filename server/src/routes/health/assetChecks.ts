@@ -3,9 +3,10 @@
 // no schedule row points at, and stored accumulated depreciation that differs from its rows. Detection
 // only: an asset disposed of without a journal, a doubled journal or an unregistered balance is
 // corrected by the accountant.
+import { Prisma } from '@prisma/client';
 import { prisma } from '../../lib/prisma';
 import { businessToday } from '../../utils/businessDate';
-import { assetRegisterAsOf } from '../../services/assets/assetRegisterAsOf';
+import { assetRegisterAsOf, type LegacyDisposedRow } from '../../services/assets/assetRegisterAsOf';
 import {
   countUnconfirmedLegacyAssets, findFixedAssetRegisterDiffs, findOrphanDepreciationJournals,
 } from '../../services/assets/fixedAssetRegisterCheck';
@@ -16,26 +17,40 @@ export const DEPRECIATION_JOURNALS_CHECK = 'Depreciation Journals';
 export const FIXED_ASSET_DRIFT_CHECK = 'Fixed Asset Accumulated Drift';
 
 const DETAIL_LIMIT = 20;
+/** Assets disposed of without a journal named by number in the message. */
+const NAMED_LIMIT = 5;
 
-/** Unconfirmed assets are named in the message, not counted as findings: the books may well be right. */
-function registerMessage(differences: number, unconfirmed: number): string {
-  if (differences > 0) {
-    return unconfirmed > 0
-      ? `${differences} selisih antara saldo aset tetap atau akumulasi penyusutan di Buku Besar dan register aset; ${unconfirmed} aset lama belum dipastikan`
-      : `${differences} selisih antara saldo aset tetap atau akumulasi penyusutan di Buku Besar dan register aset`;
-  }
-  return unconfirmed > 0
-    ? `Saldo aset tetap dan akumulasi penyusutan di Buku Besar sama dengan register aset; ${unconfirmed} aset lama belum dipastikan`
+const rupiah = (amounts: readonly Prisma.Decimal[]): string =>
+  `Rp ${amounts.reduce((sum, a) => sum.add(a), new Prisma.Decimal(0)).toNumber().toLocaleString('id-ID')}`;
+
+/**
+ * Named in the message, not counted as findings, because the books may well be right: old assets nobody
+ * confirmed, and every asset disposed of without a journal. The latter may be journalled by hand, or
+ * hidden from the rows by an opposite difference on the same account.
+ */
+function registerMessage(differences: number, unconfirmed: number, disposed: readonly LegacyDisposedRow[]): string {
+  const result = differences > 0
+    ? `${differences} selisih antara saldo aset tetap atau akumulasi penyusutan di Buku Besar dan register aset`
     : 'Saldo aset tetap dan akumulasi penyusutan di Buku Besar sama dengan register aset';
+  const numbers = [...disposed.slice(0, NAMED_LIMIT).map((r) => r.assetNumber), ...(disposed.length > NAMED_LIMIT ? ['...'] : [])];
+  return [
+    result,
+    ...(unconfirmed > 0 ? [`${unconfirmed} aset lama belum dipastikan`] : []),
+    ...(disposed.length > 0
+      ? [`${disposed.length} aset lama dilepas tanpa jurnal (harga perolehan ${rupiah(disposed.map((r) => r.cost))}, akumulasi ${rupiah(disposed.map((r) => r.accumulated))}): ${numbers.join(', ')}`]
+      : []),
+  ].join('; ');
 }
 
 export async function checkFixedAssetsVsGl(now: Date = new Date()): Promise<CheckResult> {
-  const rows = await findFixedAssetRegisterDiffs(prisma, { asOf: businessToday(now) });
+  const asOf = businessToday(now);
+  const rows = await findFixedAssetRegisterDiffs(prisma, { asOf });
+  const { legacyDisposed } = await assetRegisterAsOf(prisma, asOf);
   const unconfirmed = await countUnconfirmedLegacyAssets(prisma);
   return {
     name: FIXED_ASSETS_VS_GL_CHECK,
     status: rows.length > 0 ? 'warning' : 'ok',
-    message: registerMessage(rows.length, unconfirmed),
+    message: registerMessage(rows.length, unconfirmed, legacyDisposed),
     count: rows.length,
     details: rows.slice(0, DETAIL_LIMIT).map((r) => ({
       account_number: r.accountNumber,
