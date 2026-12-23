@@ -13,7 +13,8 @@ vi.mock('@/hooks/usePartyPicker', () => ({ usePartyPicker: () => ({ pickerProps:
 
 import { ProjectGuarantees } from './ProjectGuarantees';
 
-vi.setConfig({ testTimeout: 30_000 });
+// A page render took over 30 s on a loaded laptop.
+vi.setConfig({ testTimeout: 90_000 });
 
 const holding = { id: 'a18', accountNumber: '1.8', name: 'Uang Jaminan' };
 const row = {
