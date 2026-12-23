@@ -7,8 +7,6 @@ import { validateBody } from '../utils/validate';
 import { BusinessError, handleRouteError } from '../utils/errors';
 import { CancelReasonSchema } from '../utils/schemas';
 import { cancelTrail } from '../utils/cancelClaim';
-import { reserveDocumentNumbers } from '../utils/documentNumber';
-import { fiscalYearRange } from '../utils/periodGuard';
 import { sumMoney } from '../utils/moneySum';
 import { parseListPaging, parseSort } from '../utils/listQuery';
 import { businessMonthRange, businessToday } from '../utils/businessDate';
@@ -25,8 +23,9 @@ import {
   resolveGaAssetLink,
 } from '../services/fixedAssetGaLink';
 import { cancelDepreciationEntryInTx } from '../services/fixedAssetDepreciationCancel';
-import { acquisitionDayOf, createFixedAssetInTx, DEPRECIATION_METHODS } from '../services/assets/fixedAssetCreate';
+import { acquisitionDayOf, DEPRECIATION_METHODS } from '../services/assets/fixedAssetCreate';
 import { acquisitionInputOf, REGISTRATION_SOURCES, registerFixedAssetInTx } from '../services/assets/fixedAssetAcquisition';
+import { importFixedAssetsInTx, importIssueMessage } from '../services/assets/fixedAssetImport';
 import { CLOSED_MONTHS_DECISIONS } from '../services/assets/fixedAssetOpening';
 import {
   planDepreciation,
@@ -119,21 +118,13 @@ const UpdateFixedAssetSchema = z.object({
   gaAssetId: GaAssetIdField,
 });
 
-// Bulk-create for CSV import: creates the asset and its depreciation schedule.
-// Does NOT post an opening balance JE; that is recorded manually via a journal.
-const BulkCreateAssetSchema = z.object({
-  assets: z.array(z.object({
-    name: z.string().min(1).max(200),
-    category: z.string().min(1).max(100),
-    description: z.string().max(500).nullable().optional(),
-    acquisitionDate: z.string().min(1),
-    acquisitionCost: z.coerce.number().positive(),
-    usefulLifeMonths: z.coerce.number().int().positive().max(1200),
-    salvageValue: z.coerce.number().min(0).optional().default(0),
-    assetAccountId: z.string().uuid(),
-    depreciationAccountId: z.string().uuid(),
-    accumulatedDepAccountId: z.string().uuid(),
-  })).min(1).max(500),
+// Import of a file: the acquisition source and its accounts or journal for all rows, the rest per row.
+const ImportFixedAssetsSchema = CreateFixedAssetSchema.pick({
+  acquisitionSource: true, counterAccountId: true, acquisitionJournalEntryId: true, alreadyInGl: true, confirmNotInGl: true,
+}).extend({
+  assets: z.array(CreateFixedAssetSchema.omit({
+    acquisitionSource: true, counterAccountId: true, acquisitionJournalEntryId: true, alreadyInGl: true, confirmNotInGl: true, gaAssetId: true,
+  })).min(1, 'Berkas impor tidak berisi aset.').max(500, 'Paling banyak 500 aset per impor.'),
 });
 
 // GET / — fixed asset register.
@@ -463,57 +454,29 @@ router.put('/:id', async (req: AuthRequest, res) => {
   }
 });
 
-// POST /import — bulk create dari Import CSV. Validasi schema per-row,
-// generate schedule otomatis. Tidak post opening JE — itu manual.
-router.post('/import', async (req: AuthRequest, res) => {
-  const body = validateBody(BulkCreateAssetSchema, req.body, res);
+/** ARREARS on any row needs the right of POST /:id/depreciation/arrears. */
+const importArrearsGate = requirePermAndCapWhen(
+  (req) => Array.isArray(req.body?.assets) && req.body.assets.some((row: { closedMonths?: unknown } | null) => row?.closedMonths === 'ARREARS'),
+  'fixed_assets',
+  'journal.control',
+);
+
+// POST /import: register the assets of a file, all or none, each under the rules of POST /. The
+// acquisition source holds for the whole file; with alreadyInGl the ledger must hold the sum of the file per
+// account. Errors name the row. See services/assets/fixedAssetImport.ts.
+router.post('/import', importArrearsGate, async (req: AuthRequest, res) => {
+  const body = validateBody(ImportFixedAssetsSchema, req.body, res, (issue) => importIssueMessage(issue, req.body));
   if (!body) return;
   try {
-    const fiscalYears = await prisma.fiscalYear.findMany({
-      orderBy: { startDate: 'desc' },
-    });
-    if (fiscalYears.length === 0) {
-      return res.status(400).json({ error: 'Tidak ada Tahun Buku.' });
-    }
-    const fallbackFY = fiscalYears[0];
-
-    const result = await prisma.$transaction(async (tx) => {
-      const created: { assetNumber: string; name: string }[] = [];
-      let scheduleEntries = 0;
-      const [assetNumbers] = await reserveDocumentNumbers(tx, [{ prefix: 'FA', date: new Date(), count: body.assets.length }]);
-
-      for (const [index, row] of body.assets.entries()) {
-        try {
-          const acquisitionDay = acquisitionDayOf(row.acquisitionDate);
-          // Resolve FY untuk acquisitionDate, fallback ke FY paling baru
-          const fy = fiscalYears.find((f) => {
-            const { startDay, endDay } = fiscalYearRange(f);
-            return startDay <= acquisitionDay && acquisitionDay <= endDay;
-          }) ?? fallbackFY;
-
-          const assetNumber = assetNumbers[index];
-          const asset = await createFixedAssetInTx(tx, row, {
-            assetNumber, acquisitionDay, fiscalYearId: fy.id, createdBy: req.user!.userId,
-          });
-          scheduleEntries += asset.scheduleEntries;
-          created.push({ assetNumber, name: row.name });
-        } catch (error) {
-          if (!(error instanceof BusinessError)) throw error;
-          throw new BusinessError(`Aset ke-${index + 1} (${row.name}): ${error.message}`, error.code);
-        }
-      }
-      return { created, scheduleEntries };
-    }, { timeout: 120_000 });
-
-    logger.info(
-      { count: result.created.length, scheduleEntries: result.scheduleEntries, userId: req.user!.userId },
-      'Fixed assets imported',
-    );
+    const userId = req.user!.userId;
+    const registered = await prisma.$transaction((tx) => importFixedAssetsInTx(tx, body, userId), { timeout: 120_000 });
+    const scheduleEntries = registered.reduce((sum, a) => sum + a.scheduleEntries, 0);
+    logger.info({ count: registered.length, scheduleEntries, acquisitionSource: body.acquisitionSource, userId }, 'Fixed assets imported');
     return res.json({
       success: true,
-      count: result.created.length,
-      scheduleEntries: result.scheduleEntries,
-      created: result.created,
+      count: registered.length,
+      scheduleEntries,
+      created: registered.map(({ id, assetNumber, journalEntryId }, i) => ({ id, assetNumber, name: body.assets[i].name, journalEntryId })),
     });
   } catch (error) {
     return handleRouteError(res, error, 'POST /fixed-assets/import error', 'Gagal import aset.');

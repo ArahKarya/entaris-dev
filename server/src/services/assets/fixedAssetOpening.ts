@@ -118,6 +118,46 @@ function exceedsLedgerError(kind: 'COST' | 'ACCUM', amount: Decimal, unclaimed: 
   return new BusinessError(asOf === undefined ? now : onDay, OPENING_EXCEEDS_LEDGER);
 }
 
+/** What one asset (`row`) says the ledger holds for it already, from the opening day `asOf` on. */
+export interface LedgerClaim {
+  accountId: string;
+  kind: 'COST' | 'ACCUM';
+  amount: Decimal;
+  asOf: string;
+}
+
+/** Runs what concerns one of several inputs; a file wraps it to name the row in a refusal. */
+export type RowScope = <T>(row: number, run: () => Promise<T>) => Promise<T>;
+
+/** Runs a check on what `rows` need on one account together: a refusal names the only row, or the account and their number. */
+export async function checkTogether(tx: Tx, accountId: string, rows: readonly number[], inRow: RowScope, check: () => Promise<void>): Promise<void> {
+  if (rows.length === 1) return inRow(rows[0], check);
+  try {
+    await check();
+  } catch (error) {
+    if (!(error instanceof BusinessError)) throw error;
+    const { accountNumber, name } = await tx.account.findUniqueOrThrow({ where: { id: accountId }, select: { accountNumber: true, name: true } });
+    throw new BusinessError(`Jumlah ${rows.length} aset di akun ${accountNumber} ${name}: ${error.message}`, error.code, error.status);
+  }
+}
+
+/**
+ * assertInLedger for claims made together: on each opening day the claims from that day or before are one
+ * sum per account, so two assets never pass on the same balance.
+ */
+export async function assertClaimsInLedger(tx: Tx, claims: ReadonlyArray<LedgerClaim & { row: number }>, inRow: RowScope): Promise<void> {
+  const held = claims.filter((c) => !c.amount.isZero());
+  for (const key of new Set(held.map((c) => `${c.kind}:${c.accountId}`))) {
+    const group = held.filter((c) => `${c.kind}:${c.accountId}` === key);
+    const [{ accountId, kind }] = group;
+    for (const asOf of [...new Set(group.map((c) => c.asOf))].sort()) {
+      const due = group.filter((c) => c.asOf <= asOf);
+      const total = due.reduce((sum, c) => sum.plus(c.amount), new Decimal(0));
+      await checkTogether(tx, accountId, due.map((c) => c.row), inRow, () => assertInLedger(tx, accountId, kind, total, { asOf }));
+    }
+  }
+}
+
 /**
  * No asset registered as already in the ledger has taken the debit of the linked journal of `journalDay`:
  * the account holds `cost` unregistered now and on the last opening day from that journal on. LEGACY

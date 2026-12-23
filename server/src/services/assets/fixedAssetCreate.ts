@@ -1,5 +1,5 @@
-// Creating a fixed asset together with its depreciation schedule: registerFixedAssetInTx
-// (fixedAssetAcquisition.ts, POST /fixed-assets) and POST /fixed-assets/import. Both writes run in the
+// Creating a fixed asset together with its depreciation schedule, for registerFixedAssetsInTx
+// (fixedAssetAcquisition.ts: POST /fixed-assets and POST /fixed-assets/import). Both writes run in the
 // caller's transaction, so an asset without a schedule cannot be left behind.
 
 import Decimal from 'decimal.js';
@@ -55,7 +55,7 @@ export interface FixedAssetContext {
   acquisitionDay: string;
   fiscalYearId: string;
   createdBy: string;
-  /** Left out by the import: the asset is LEGACY, its cost not proven in the ledger. */
+  /** Left out: a LEGACY row, its cost not proven in the ledger. No route creates one any more. */
   acquisition?: { source: AcquisitionSource; journalEntryId: string | null };
   opening?: OpeningPosition;
 }
