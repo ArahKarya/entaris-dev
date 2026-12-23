@@ -21,7 +21,7 @@ const ALLOWLIST: Record<string, Counts> = {
   'routes/journals.ts': { 'accountingLedgerEntry.updateMany': 1 },
   'routes/settings/dummyData.ts': { 'accountingLedgerEntry.deleteMany': 1, 'journalItem.deleteMany': 1, 'journalEntry.deleteMany': 1 },
   'scripts/repair/e1-journal-source-backfill.ts': { 'journalEntry.updateMany': 2 },
-  'services/cogsBackfillReverse.ts': { 'journalEntry.update': 2, 'accountingLedgerEntry.updateMany': 2 },
+  'services/cogsBackfillReverse.ts': { 'journalEntry.update': 1, 'accountingLedgerEntry.updateMany': 1 },
   'services/cogsBackfillService.ts': { 'journalEntry.create': 1, 'accountingLedgerEntry.createMany': 1 },
   'services/gaFinance.ts': { 'journalEntry.create': 2, 'accountingLedgerEntry.createMany': 2 },
   'services/goodsReceiptSubmit.ts': { 'journalEntry.create': 1, 'accountingLedgerEntry.createMany': 1 },
