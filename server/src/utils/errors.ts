@@ -6,10 +6,10 @@ export class BusinessError extends Error {
   readonly code?: string;
   /**
    * HTTP status handleRouteError answers with: 400 by default, 403 for a right the acting user
-   * lacks that only the service can judge, 409 for a retryable conflict.
+   * lacks that only the service can judge, 404 for a thing that does not exist, 409 for a retryable conflict.
    */
-  readonly status: 400 | 403 | 409;
-  constructor(message: string, code?: string, status: 400 | 403 | 409 = 400) {
+  readonly status: 400 | 403 | 404 | 409;
+  constructor(message: string, code?: string, status: 400 | 403 | 404 | 409 = 400) {
     super(message);
     this.name = 'BusinessError';
     this.code = code;

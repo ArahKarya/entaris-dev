@@ -17,6 +17,13 @@ export const AIRA_MESSAGES: MessageDictionary = {
   "Hasil panggilan ini belum pasti; tidak dijalankan lagi.": "The outcome of this call is uncertain; it was not run again.",
   "Panggilan tidak ditemukan.": "Call not found.",
   "Gagal menutup panggilan.": "Failed to close the call.",
+  // guard options (13.C0)
+  "Hanya super-admin yang dapat mengubah pilihan ini, dari sesinya sendiri di Entaris.": "Only a super-admin can change this option, from their own Entaris session.",
+  "Pilihan AIRA tidak dikenal.": "Unknown AIRA option.",
+  "Alasan wajib diisi, minimal {0} karakter.": "A reason is required, at least {0} characters.",
+  "Pengajuan ini hanya bisa diputus orang di Entaris, bukan lewat AIRA.": "Only a person can decide this request, in Entaris and not through AIRA.",
+  "Gagal mengambil pilihan pengaman AIRA.": "Failed to load the AIRA guard options.",
+  "Gagal mengubah pilihan AIRA. Muat ulang untuk melihat keadaannya, lalu coba lagi.": "Failed to change the AIRA option. Reload to see its state, then try again.",
   "Eksekusi gagal: {0}": "Execution failed: {0}",
   "{0} telah disetujui dan dijalankan{1}.": "{0} was approved and executed{1}.",
   "Belum dijalankan. Permintaan menunggu persetujuan manusia di Entaris (menu Persetujuan). Beritahu pengguna bahwa permintaan sudah diajukan; hasilnya akan diproses setelah disetujui.": "Not executed yet. The request is waiting for human approval in Entaris (Approvals menu). Tell the user the request has been submitted; it will be processed once approved.",
