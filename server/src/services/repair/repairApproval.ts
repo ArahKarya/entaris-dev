@@ -140,6 +140,12 @@ export function approvalProblems(manifest: RepairManifest, run: {
   return checks.filter(([failed]) => failed).map(([, text]) => text);
 }
 
+/** The row under the fingerprint `entry` approves, its own or one of `approvedAs`; null when the approval is of another state. */
+function asApproved(row: RepairPlanRow, entry: string): RepairPlanRow | null {
+  const states = [row.fingerprint, ...(row.approvedAs ?? [])].map((fingerprint) => ({ ...row, fingerprint }));
+  return states.find((r) => approvalEntry(r) === entry) ?? null;
+}
+
 /**
  * Compares the plan of this moment with the approved one, row by row. Rows the approval never covered
  * (reported only, then and now) are not listed. A planned row that is gone counts as changed.
@@ -149,13 +155,14 @@ export function matchApproval(plan: RepairPlan, manifest: Pick<RepairManifest, '
   const current = new Map(plan.rows.map((r) => [r.key, r]));
   const statusOf = (row: RepairPlanRow | null, entry: string | null, decision: string): RowStatus => {
     if (entry === null) return 'not-in-plan';
-    if (row === null || approvalEntry(row) !== entry) return 'changed-since-plan';
+    if (row === null || asApproved(row, entry) === null) return 'changed-since-plan';
     return mayWrite({ row, decision }) ? 'apply' : 'skipped-by-decision';
   };
   const keys = new Set([...plan.rows.filter(needsApproval).map((r) => r.key), ...Object.keys(manifest.rows)]);
   return [...keys].sort().map((key) => {
-    const row = current.get(key) ?? null;
+    const found = current.get(key) ?? null;
     const entry = Object.hasOwn(manifest.rows, key) ? manifest.rows[key] : null;
+    const row = (found && entry !== null ? asApproved(found, entry) : null) ?? found;
     const byDefault = entry !== null ? approvedDefault(entry) : row ? defaultDecision(row) : '';
     const decision = given.get(key)?.decision || byDefault;
     return { key, status: statusOf(row, entry, decision), row, decision, counter: given.get(key)?.counter ?? '' };

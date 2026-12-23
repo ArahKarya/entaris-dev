@@ -13,10 +13,9 @@
 
 import { randomUUID } from 'node:crypto';
 import { Prisma } from '@prisma/client';
-import { applyAccountImpacts, computeImpactDecimal, recalcPartyOutstanding, type AccountImpactLine } from '../../utils/accountBalance';
+import { applyAccountImpacts, computeImpactDecimal, type AccountImpactLine } from '../../utils/accountBalance';
 import { businessDay, fiscalYearOn, holdFiscalYear, type PeriodRef } from '../../utils/periodGuard';
 import { lockAccounts } from '../coa/accountStructure';
-import { loadControlAccountMap } from '../ledger/accountGuard';
 import type { AleMismatchScope } from '../ledger/aleSyncCheck';
 import { MANUAL_ADJUSTMENT_SOURCES } from '../ledger/partyAdjustments';
 import { ledgerRowsForJournal } from '../ledger/postJournal';
@@ -24,10 +23,14 @@ import {
   changeOf, inventoryDifferences, lastReconciliations, loadMismatchedJournals, loadResyncJournals, netRows, takenOff,
   type LedgerRow, type MismatchedJournal, type ResyncJournal,
 } from './aleResyncFacts';
+import {
+  loadOutstandingPreview, outstandingAfter, outstandingText, recalcOutstanding, restoreOutstanding, type OutstandingPreview, type StoredOutstanding,
+} from './aleResyncOutstanding';
 import type { ApprovedRow } from './repairApproval';
 import { recordRepairItem, type RepairItemRecord } from './repairAudit';
 import type { RepairRunContext, RepairStep } from './repairBatch';
-import type { CorrectionLine } from './repairCorrections';
+import { loadMoneyAccountIds } from './repairCash';
+import type { CorrectionKind, CorrectionLine } from './repairCorrections';
 import {
   loadPartyBaseline, loadRegisterBaseline, partyImpactOf, registerImpactOf, worsens,
   type ImpactRow, type PartyBaseline, type PartyChange, type RegisterBaseline,
@@ -117,6 +120,8 @@ const periodRefs = (journal: PeriodRef, rows: readonly PeriodRef[]): PeriodRef[]
 /** The party subledgers follow the ledger rows of these journals (partyAdjustments.ts), and so does the stored outstanding. */
 const adjustsParties = ({ sourceType }: Pick<ResyncJournal, 'sourceType'>): boolean => MANUAL_ADJUSTMENT_SOURCES.some((s) => s === sourceType);
 
+const partyIdsOf = (rows: readonly { partyId?: string | null }[]): string[] => [...new Set(rows.flatMap((r) => r.partyId ?? []))].sort();
+
 const isResult = (row: LedgerRow): boolean => row.rootType === 'REVENUE' || row.rootType === 'EXPENSE';
 
 interface Origin {
@@ -143,8 +148,11 @@ function correctionOf(journal: MismatchedJournal, origin: Origin, roles: PartyBa
   const change = changeOf(journal).map((r) => (roles.has(r.accountId) ? r : { ...r, partyId: null }));
   const lines = netRows(change, (r) => `${r.accountId} ${r.partyId ?? ''}`);
   if (origin.split || !sumOf(lines, 'debit').eq(sumOf(lines, 'credit'))) return [];
+  // The impact of the row counts on a subledger that follows, which it does only for a journal posted as an adjustment.
+  const followed = adjustsParties(journal) && lines.some((r) => r.partyId !== null && ['AR', 'AP'].includes(roles.get(r.accountId) ?? ''));
+  const kind: CorrectionKind = followed ? 'party-adjust' : 'doc';
   return lines.map((r) => ({
-    kind: 'doc', accountNumber: r.accountNumber, debit: r.debit, credit: r.credit, partyCode: r.partyId,
+    kind, accountNumber: r.accountNumber, debit: r.debit, credit: r.credit, partyCode: r.partyId,
     // An income or expense line of a closed year moves to Retained Earnings, which is not the account it empties.
     from: (r.retired && !(origin.closed && isResult(r))) || (roles.has(r.accountId) && r.partyId === null),
     memo: `Selisih buku besar ${journal.entryNumber}`,
@@ -157,6 +165,8 @@ interface Differences {
   registers: RegisterBaseline;
   /** By account id; empty where nobody reads it. */
   inventory: ReadonlyMap<string, Prisma.Decimal>;
+  /** Stored outstanding of the parties manual journals adjust; empty where nobody reads it. */
+  outstanding: OutstandingPreview;
 }
 
 interface Candidate {
@@ -176,11 +186,16 @@ const inventoryAfter = (inventory: Differences['inventory'], accounts: readonly 
     return held ? [[r.accountId, held.plus(r.debit).minus(r.credit)] as const] : [];
   }));
 
+/** The parties of a manual journal after it, with their stored outstanding recalculated. */
+const partiesAfter = ({ outstanding, parties }: Differences, { journal }: Candidate): OutstandingPreview =>
+  (adjustsParties(journal) ? outstandingAfter(outstanding, changeOf(journal), parties.roles) : new Map());
+
 const rowsText = (rows: readonly LedgerRow[]): string | null => rows.map((r) =>
   `${r.accountNumber} ${r.debit.isZero() ? `C ${r.credit.toFixed(2)}` : `D ${r.debit.toFixed(2)}`}${r.partyName ? ` (${r.partyName})` : ''}`).join(', ') || null;
 
 /** The columns the accountant reads. */
-function detailOf(c: Candidate, cause: ResyncCause, { inventory, worse, noProposal }: { inventory: Differences['inventory']; worse: boolean; noProposal: boolean }): RepairPlanRow['detail'] {
+function detailOf(c: Candidate, cause: ResyncCause, at: Differences, { worse, noProposal }: { worse: boolean; noProposal: boolean }): RepairPlanRow['detail'] {
+  const { inventory } = at;
   const { journal, accounts, cash } = c;
   const { lines, ledger, target, document: source, documentLedger } = journal;
   const stock = [...inventoryAfter(inventory, accounts)].map(([id, after]) => ({ number: accounts.find((r) => r.accountId === id)?.accountNumber, before: inventory.get(id) ?? after, after }));
@@ -202,6 +217,8 @@ function detailOf(c: Candidate, cause: ResyncCause, { inventory, worse, noPropos
     ledger_years: [...new Set(ledger.map((r) => r.fiscalYearName))].sort().join(', ') || null,
     source: source ? [source.type, source.number, source.status].filter((v) => v !== null).join(' ') : 'none',
     balance_effect: accounts.map((r) => `${r.accountNumber} ${computeImpactDecimal(r.rootType, r.debit, r.credit).toFixed(2)}`).join(', ') || null,
+    // Older drift of the party goes with it, which `impact` does not show.
+    party_outstanding: outstandingText(at.outstanding, partiesAfter(at, c)),
     reconciled_until: [...cash.values()].map((day) => day ?? 'never').join(', ') || null,
     inventory_effect: stock.map((a) => `${a.number} ${a.before.toFixed(2)} -> ${a.after.toFixed(2)}`).join(', ') || null,
     document_ledger: documentLedger.map((g) => `${g.referenceType} ${g.fiscalYearName} ${g.rows} rows D ${g.debit.toFixed(2)} C ${g.credit.toFixed(2)}`).join(', ') || null,
@@ -215,8 +232,7 @@ const impactOn = ({ parties, registers }: Differences, { change }: Candidate): I
 const factsOf = (rows: readonly LedgerRow[]): unknown[] =>
   rows.map((r) => [r.id, r.accountId, r.partyId, r.debit.toFixed(2), r.credit.toFixed(2), r.fiscalYearId, r.date]);
 
-/** `wasWorse`: the approved plan showed the row as widening a difference, so it may still do so or no longer. */
-function planRow(c: Candidate, impact: ImpactRow[], at: Differences, wasWorse: boolean): RepairPlanRow {
+function planRow(c: Candidate, impact: ImpactRow[], at: Differences): RepairPlanRow {
   const { journal, period } = c;
   const { document: source, lines, ledger, target } = journal;
   const worse = worsens(impact);
@@ -230,32 +246,38 @@ function planRow(c: Candidate, impact: ImpactRow[], at: Differences, wasWorse: b
   const origin = originOf(journal, period);
   const proposes = cls === 'closed-year' && WRITABLE.includes(verdict.cause) && !worse;
   const correction = proposes ? correctionOf(journal, origin, at.parties.roles) : undefined;
+  const choices = period.cls ? undefined : verdict.choices;
+  // Not the amounts of the impact: a row written before this one moves them, and `cause` and `worse` tell when that matters.
+  const fingerprintIf = (widens: boolean): string => rowFingerprint(cls, RESYNC_ALE, {
+    cause: verdict.cause, worse: widens, status: journal.status, date: journal.date, fiscalYearId: journal.fiscalYearId, sourceType: journal.sourceType,
+    source: source && { type: source.type, id: source.id, active: source.active },
+    lines: factsOf(lines), ledger: factsOf(ledger), parties: target.map((r) => r.partyId),
+  });
   return {
-    key: keyOf(journal.id), cls, action: RESYNC_ALE, cause: verdict.cause, choices: period.cls ? undefined : verdict.choices,
-    // Not the amounts of the impact: a row written before this one moves them, and `cause` and `worse` tell when that matters.
-    fingerprint: rowFingerprint(cls, RESYNC_ALE, {
-      cause: verdict.cause, worse: worse || wasWorse, status: journal.status, date: journal.date, fiscalYearId: journal.fiscalYearId, sourceType: journal.sourceType,
-      source: source && { type: source.type, id: source.id, active: source.active },
-      lines: factsOf(lines), ledger: factsOf(ledger), parties: target.map((r) => r.partyId),
-    }),
+    key: keyOf(journal.id), cls, action: RESYNC_ALE, cause: verdict.cause, choices, fingerprint: fingerprintIf(worse),
+    // A decided row approved as widening a difference may widen it no longer, once the rows before it are written; never the other way.
+    approvedAs: choices && !worse ? [fingerprintIf(true)] : undefined,
     fiscalYear: period.fiscalYear, yearClosed: period.yearClosed, originFiscalYear: origin.fiscalYear, originClosed: origin.closed,
     amount: journal.difference, impact, correction,
-    detail: detailOf(c, verdict.cause, { inventory: at.inventory, worse, noProposal: correction?.length === 0 }),
+    detail: detailOf(c, verdict.cause, at, { worse, noProposal: correction?.length === 0 }),
   };
 }
 
 /** The differences as they stand once the row is written, or its correction posted. */
-function afterRow(at: Differences, impact: readonly ImpactRow[], { accounts }: Candidate): Differences {
+function afterRow(at: Differences, impact: readonly ImpactRow[], c: Candidate): Differences {
   const moved = <B extends PartyBaseline | RegisterBaseline>(baseline: B): B =>
     ({ ...baseline, differences: new Map([...baseline.differences, ...impact.map((i) => [`${i.role}|${i.key}`, i.after] as const)]) });
-  return { parties: moved(at.parties), registers: moved(at.registers), inventory: new Map([...at.inventory, ...inventoryAfter(at.inventory, accounts)]) };
+  return {
+    parties: moved(at.parties), registers: moved(at.registers), inventory: new Map([...at.inventory, ...inventoryAfter(at.inventory, c.accounts)]),
+    outstanding: new Map([...at.outstanding, ...partiesAfter(at, c)]),
+  };
 }
 
 /** The journals with all that is read about each, those of closed years last: a proposal counts after every row this script writes. */
 async function loadCandidates(tx: Tx, scope: AleMismatchScope): Promise<Candidate[]> {
   const journals = await loadMismatchedJournals(tx, scope);
   if (journals.length === 0) return [];
-  const cashIds = [...await loadControlAccountMap(tx, ['CASH'])].filter(([, kinds]) => kinds.includes('CASH')).map(([id]) => id);
+  const cashIds = [...await loadMoneyAccountIds(tx)];
   const reconciled = await lastReconciliations(tx, cashIds);
   const found: Candidate[] = [];
   for (const journal of journals) {
@@ -278,25 +300,24 @@ interface JudgeOptions {
   now: Date;
   /** Whether the row will be written: then it counts for those after it. */
   written: (row: RepairPlanRow) => boolean;
-  /** Keys of the approved rows whose impact was shown as worse. */
-  wasWorse?: ReadonlySet<string>;
-  /** Reads the value book for the CSV. */
-  inventory?: boolean;
+  /** Reads the value book and the stored outstanding for the CSV. */
+  forCsv?: boolean;
 }
 
 /** Judges the journals of `scope` in key order, each on the differences the rows before it leave. */
-async function judge(tx: Tx, scope: AleMismatchScope, { now, written, wasWorse, inventory }: JudgeOptions): Promise<RepairPlanRow[]> {
+async function judge(tx: Tx, scope: AleMismatchScope, { now, written, forCsv }: JudgeOptions): Promise<RepairPlanRow[]> {
   const candidates = await loadCandidates(tx, scope);
   if (candidates.length === 0) return [];
   const changes = candidates.map((c) => c.change);
   let at: Differences = {
     parties: await loadPartyBaseline(tx, changes), registers: await loadRegisterBaseline(tx, changes, { now }),
-    inventory: inventory ? await inventoryDifferences(tx, candidates.flatMap((c) => c.accounts.map((r) => r.accountId))) : new Map(),
+    inventory: forCsv ? await inventoryDifferences(tx, candidates.flatMap((c) => c.accounts.map((r) => r.accountId))) : new Map(),
+    outstanding: forCsv ? await loadOutstandingPreview(tx, candidates.filter((c) => adjustsParties(c.journal)).flatMap((c) => partyIdsOf(changeOf(c.journal)))) : new Map(),
   };
   const rows: RepairPlanRow[] = [];
   for (const candidate of candidates) {
     const impact = impactOn(at, candidate);
-    const row = planRow(candidate, impact, at, wasWorse?.has(keyOf(candidate.journal.id)) ?? false);
+    const row = planRow(candidate, impact, at);
     rows.push(row);
     if (written(row) || row.correction?.length) at = afterRow(at, impact, candidate);
   }
@@ -305,7 +326,7 @@ async function judge(tx: Tx, scope: AleMismatchScope, { now, written, wasWorse, 
 
 /** Every Submitted journal whose active ledger rows are missing or differ from its lines, classified. Reads only, without locks. */
 export function planAleResync(tx: Tx, now: Date, scope: AleMismatchScope = {}): Promise<RepairPlanRow[]> {
-  return judge(tx, scope, { now, written: (row) => row.cls === 'repair', inventory: true });
+  return judge(tx, scope, { now, written: (row) => row.cls === 'repair', forCsv: true });
 }
 
 const isWorse = (row: RepairPlanRow): boolean => worsens(row.impact ?? []);
@@ -363,12 +384,8 @@ async function setCancelled(tx: Tx, ids: readonly string[], cancelled: boolean):
   return rows;
 }
 
-/** Moves the stored balances from the rows taken off to those put on, and the outstanding of the parties a manual journal adjusts. */
-async function moveBalances(tx: Tx, journal: Pick<ResyncJournal, 'sourceType'>, off: readonly MovedRow[], on: readonly MovedRow[]): Promise<void> {
-  await applyAccountImpacts(tx, [...takenOff(off), ...on]);
-  if (!adjustsParties(journal)) return;
-  for (const partyId of [...new Set([...off, ...on].flatMap((r) => r.partyId ?? []))].sort()) await recalcPartyOutstanding(tx, partyId);
-}
+/** Moves the stored balances from the rows taken off to those put on. */
+const moveBalances = (tx: Tx, off: readonly MovedRow[], on: readonly MovedRow[]): Promise<void> => applyAccountImpacts(tx, [...takenOff(off), ...on]);
 
 /** The journal, its lines and all its ledger rows, as the audit row keeps them; an undo finds them unchanged or refuses. */
 async function stateOf(tx: Tx, journalId: string): Promise<Record<string, unknown> | null> {
@@ -396,9 +413,12 @@ async function applyResync(tx: Tx, { row }: ApprovedRow, ctx: RepairRunContext):
   // The parties are settled in `target`, so none is dropped here.
   const written = ledgerRowsForJournal({ ...journal, items: journal.target }, { ledgerPartyless: false }).map((r) => ({ ...r, id: randomUUID() }));
   await tx.accountingLedgerEntry.createMany({ data: written });
-  await moveBalances(tx, journal, off, [...journal.target]);
+  await moveBalances(tx, off, journal.target);
+  const parties = adjustsParties(journal) ? partyIdsOf([...off, ...journal.target]) : [];
+  const outstanding = parties.length > 0 ? await recalcOutstanding(tx, parties) : null;
   await recordRepairItem(tx, ctx, {
-    action: RESYNC_ALE, entityType: 'JournalEntry', entityId: id, before, after: await stateOf(tx, id),
+    action: RESYNC_ALE, entityType: 'JournalEntry', entityId: id,
+    before: { ...before, outstanding: outstanding?.before }, after: { ...await stateOf(tx, id), outstanding: outstanding?.after },
     undo: { kind: 'cancel-ale', ids: written.map((r) => r.id), reactivate: old },
   });
   return { journalIds: [id] };
@@ -412,9 +432,9 @@ export function aleResyncStep(clock: () => Date = () => new Date()): RepairStep 
     lock: (tx, items) => lockJournals(tx, idsOf(items)),
     current: async (tx, items) => {
       const planned = new Map(items.map((i) => [i.row.key, i.row.fingerprint]));
-      const wasWorse = new Set(items.filter((i) => isWorse(i.row)).map((i) => i.row.key));
-      const rows = await judge(tx, { journalIds: idsOf(items) }, { now: clock(), wasWorse, written: (row) => planned.get(row.key) === row.fingerprint });
-      return new Map(rows.map((r) => [r.key, r.fingerprint]));
+      const found = ({ key, fingerprint, approvedAs = [] }: RepairPlanRow): string => approvedAs.find((f) => f === planned.get(key)) ?? fingerprint;
+      const rows = await judge(tx, { journalIds: idsOf(items) }, { now: clock(), written: (row) => found(row) === planned.get(row.key) });
+      return new Map(rows.map((r) => [r.key, found(r)]));
     },
     apply: applyResync,
   };
@@ -427,6 +447,9 @@ function recordedIds(item: RepairItemRecord, name: 'ids' | 'reactivate'): string
   return ids;
 }
 
+/** The stored outstanding an audit row of this script kept; undefined for a journal that adjusts no party. */
+const keptOutstanding = (state: unknown): StoredOutstanding | undefined => (state as { outstanding?: StoredOutstanding } | null)?.outstanding;
+
 /** Undo kind `cancel-ale`: the written rows off and the old ones on, while the journal, its lines and all its ledger rows are as the resync left them. */
 export const cancelAle: UndoHandler = {
   periods: async (tx, item) => {
@@ -436,10 +459,15 @@ export const cancelAle: UndoHandler = {
     return journal ? periodRefs(journal, rows) : rows;
   },
   lock: (tx, items) => lockJournals(tx, items.map((i) => i.entityId)),
-  current: (tx, item) => stateOf(tx, item.entityId),
-  undo: async (tx, item) => {
-    const journal = await tx.journalEntry.findUniqueOrThrow({ where: { id: item.entityId }, select: { sourceType: true } });
+  current: async (tx, item) => {
+    const state = await stateOf(tx, item.entityId);
+    // Any new document moves the outstanding, which refuses no undo: restoreOutstanding compares it.
+    return state && { ...state, outstanding: keptOutstanding(item.after) };
+  },
+  undo: async (tx, item, ctx) => {
     const off = await setCancelled(tx, recordedIds(item, 'ids'), true);
-    await moveBalances(tx, journal, off, await setCancelled(tx, recordedIds(item, 'reactivate'), false));
+    await moveBalances(tx, off, await setCancelled(tx, recordedIds(item, 'reactivate'), false));
+    const [before, after] = [keptOutstanding(item.before), keptOutstanding(item.after)];
+    if (before && after) await restoreOutstanding(tx, { before, after }, { ...ctx, rowKey: item.rowKey ?? undefined }, `${item.action}-undo`);
   },
 };

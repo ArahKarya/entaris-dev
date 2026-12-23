@@ -15,8 +15,11 @@ vi.mock('../../lib/prisma', () => ({ prisma: txPrismaProxy(state) }));
 import { aleResyncScript } from '../../scripts/repair/e11-ale-resync';
 import { findInventoryGlDiffs } from '../../services/inventory/inventoryGlCheck';
 import { findAleJournalMismatches } from '../../services/ledger/aleSyncCheck';
+import { findArSubledgerDiffs } from '../../services/ledger/arSubledgerCheck';
 import { findUnbalancedAleGroups } from '../../services/ledger/ledgerAudit/sections/aleGroups';
+import { findApprovedRuns } from '../../services/repair/repairApproval';
 import { loadRun, loadRunItems } from '../../services/repair/repairAudit';
+import { postRepairJournal } from '../../services/repair/repairJournal';
 import type { RepairPlanRow } from '../../services/repair/repairPlan';
 import { mappedAccount, systemAccounts } from '../../services/systemAccounts';
 import { recalcPartyOutstanding } from '../../utils/accountBalance';
@@ -123,8 +126,8 @@ async function saleJournal(tx: Tx, w: World, over: Partial<LegacyJournalInput> &
 }
 
 /** A journal without a document. */
-async function manualJournal(tx: Tx, w: World, lines: ReportLine[], ledgerLines: ReportLine[] = []) {
-  const journal = await legacyJournal(tx, w.book, { day: day('03-12'), lines, ledgerLines });
+async function manualJournal(tx: Tx, w: World, lines: ReportLine[], ledgerLines: ReportLine[] = [], { on = day('03-12'), book = w.book } = {}) {
+  const journal = await legacyJournal(tx, book, { day: on, lines, ledgerLines });
   await tx.$executeRaw`UPDATE journal_entries SET source_type = 'MANUAL' WHERE id = ${journal.id}`;
   return journal;
 }
@@ -135,6 +138,10 @@ const snapshot = (tx: Tx, w: World, ids: string[]) => async () => ({
   balances: await tx.account.findMany({ where: { id: { in: Object.values(w.accounts).map((a) => a.id) } }, orderBy: { id: 'asc' }, select: { id: true, balance: true } }),
   parties: await tx.party.findMany({ where: { id: { in: [w.customer.id, w.supplier.id] } }, orderBy: { id: 'asc' }, select: { id: true, outstandingAmount: true, receivableOutstanding: true } }),
 });
+const owed = async (tx: Tx, partyId: string) => {
+  const p = await tx.party.findUniqueOrThrow({ where: { id: partyId } });
+  return [p.receivableOutstanding.toFixed(2), p.outstandingAmount.toFixed(2)];
+};
 const balanceOf = async (tx: Tx, accountId: string) => (await tx.account.findUniqueOrThrow({ where: { id: accountId } })).balance;
 const numberOf = async (tx: Tx, accountId: string) => (await tx.account.findUniqueOrThrow({ where: { id: accountId } })).accountNumber;
 
@@ -268,6 +275,32 @@ d('e11-ale-resync', () => {
     });
   });
 
+  it('(e) (i) a manual journal of a closed year proposes a party adjustment: posted as proposed, ledger and subledger move together', async () => {
+    await inWorld(async (tx, w) => {
+      await recalcPartyOutstanding(tx, w.customer.id);
+      const old = { on: `${OTHER}-02-01`, book: w.otherBook };
+      const { id } = await manualJournal(tx, w, sale(w, 100), [], old);
+      const partyless = await manualJournal(tx, w, expenseOf(w, 40, w.accounts.capital.id), [], old);
+      await closeFixtureYear(tx, w.other.id);
+      const { plan, corrections } = await dryRun(tx, [id, partyless.id]);
+      expect(impactText(plan.rows.find((r) => r.key === key(id))?.impact)).toEqual(['AR 0.00 -> 0.00']);
+      const kinds = (journalId: string) => corrections.filter((c) => c.key === key(journalId)).map((c) => `${c.kind} ${c.status}`);
+      expect([kinds(id), kinds(partyless.id)]).toEqual([['party-adjust proposed', 'party-adjust proposed'], ['doc proposed', 'doc proposed']]);
+
+      const accountId = async (accountNumber: string) => (await tx.account.findUniqueOrThrow({ where: { accountNumber } })).id;
+      const lines = await Promise.all(corrections.filter((c) => c.key === key(id)).map(async (c) => (
+        { accountId: await accountId(c.accountNumber), debit: c.debit, credit: c.credit, partyId: c.partyCode, from: c.from })));
+      await postRepairJournal(tx, { script: 'e11-correction-journals' }, {
+        kind: 'party-adjust', id: key(id), narration: 'uji', origin: { fiscalYearId: w.other.id, closed: true }, partyAdjust: true, lines, createdBy: w.userId, now: NOW,
+      });
+      expect(await findArSubledgerDiffs(tx, { partyIds: [w.customer.id] })).toEqual([]);
+      expect(await owed(tx, w.customer.id)).toEqual(['100.00', '100.00']);
+
+      const document = await saleJournal(tx, w, { day: old.on, book: old.book });
+      expect((await dryRun(tx, [document.id])).corrections.map((c) => c.kind)).toEqual(['doc', 'doc']);
+    });
+  });
+
   it('(e) a year closed after the dry run, or a date behind the lock, is not written', async () => {
     await inWorld(async (tx, w) => {
       const late = await saleJournal(tx, w, { day: `${OTHER}-02-01`, book: w.otherBook });
@@ -352,6 +385,62 @@ d('e11-ale-resync', () => {
     });
   });
 
+  /** Two cash journals of the customer that hide each other, both decided `apply`. */
+  const hiddenPair = async (tx: Tx, w: World) => {
+    const cashLine = (side: 'debit' | 'credit') => ({ accountId: w.accounts.cash.id, [side]: 100 });
+    const owes = (side: 'debit' | 'credit') => ({ accountId: w.accounts.receivable.id, [side]: 100, partyId: w.customer.id });
+    const made: string[] = [];
+    for (const lines of [[cashLine('debit'), owes('credit')], [owes('debit'), cashLine('credit')]]) {
+      const { id } = await legacyJournal(tx, w.book, { day: day('03-12'), lines, ledgerLines: [] });
+      await tx.$executeRaw`UPDATE journal_entries SET source_type = 'OPENING' WHERE id = ${id}`;
+      made.push(id);
+    }
+    return { ids: made, decisions: Object.fromEntries(made.map((id) => [key(id), 'apply'])) };
+  };
+
+  it('(d) (h) a run that stopped after its first batch resumes with a cash row that no longer widens the difference', async () => {
+    await inWorld(async (tx, w) => {
+      const { ids, decisions } = await hiddenPair(tx, w);
+      const approved = await dryRun(tx, ids, decisions);
+      expect(approved.effective.map((r) => impactText(r.impact ?? undefined)[0].split(' -> ')[1])).toEqual([expect.stringMatching(/^-?100\.00$/), '0.00']);
+      const whole = script(...ids);
+      let written = 0;
+      const dying = {
+        ...whole,
+        step: { ...whole.step, apply: async (...args: Parameters<typeof whole.step.apply>) => {
+          written += 1;
+          if (written === 2) throw new Error('proses mati');
+          return whole.step.apply(...args);
+        } },
+      };
+      await expect(runRepairInTx(dying, { mode: 'apply', now: NOW, approved, batchSize: 1 }, tx)).rejects.toThrow('proses mati');
+      const [{ runId }] = await findApprovedRuns(tx, approved.manifest.approvalHash!);
+      // A process that dies writes no end; the helper wrote one.
+      await tx.$executeRaw`SELECT set_config('entaris.audit_purge', 'on', true)`;
+      await tx.auditLog.deleteMany({ where: { entityId: runId, action: 'REPAIR_RUN_END' } });
+      await tx.$executeRaw`SELECT set_config('entaris.audit_purge', '', true)`;
+
+      const { outcomes } = await runRepairInTx(whole, { mode: 'apply', now: NOW, approved, resumeRunId: runId, batchSize: 1 }, tx);
+      expect(outcomes.map((o) => o.status)).toEqual(['applied']);
+      expect(await mismatches(tx, ...ids)).toBe(0);
+      await assertArApClean(tx, [w.customer.id]);
+    });
+  });
+
+  it('(d) (i) a decided cash row that widens the difference only since the dry run is skipped', async () => {
+    await inWorld(async (tx, w) => {
+      const { ids: [receipt] } = await hiddenPair(tx, w);
+      // A receivable without a document: the receipt takes it down.
+      const { id: extra } = await legacyJournal(tx, w.book, { day: day('03-10'), lines: sale(w, 100) });
+      const approved = await dryRun(tx, [receipt], { [key(receipt)]: 'apply' });
+      expect(impactText(approved.plan.rows[0].impact)).toEqual(['AR 100.00 -> 0.00']);
+      await tx.$executeRaw`UPDATE accounting_ledger_entries SET is_cancelled = true WHERE reference_id = ${extra}`;
+      const { matches } = await runRepairInTx(script(receipt), { mode: 'apply', now: NOW, approved }, tx);
+      expect(matches.map((m) => m.status)).toEqual(['changed-since-plan']);
+      expect(await active(tx, receipt)).toEqual([]);
+    });
+  });
+
   it('(h) (i) decisions that make a repair row overshoot are refused', async () => {
     await inWorld(async (tx, w) => {
       const { id } = await saleJournal(tx, w);
@@ -371,14 +460,70 @@ d('e11-ale-resync', () => {
     await inWorld(async (tx, w) => {
       await recalcPartyOutstanding(tx, w.customer.id);
       const { id } = await manualJournal(tx, w, sale(w, 100));
-      const owed = async () => (await tx.party.findUniqueOrThrow({ where: { id: w.customer.id } })).receivableOutstanding.toFixed(2);
       const [row] = (await dryRun(tx, [id])).plan.rows;
-      expect([verdict(row), impactText(row.impact), await owed()]).toEqual(['repair no-ledger', ['AR 0.00 -> 0.00'], '0.00']);
+      expect([verdict(row), impactText(row.impact), await owed(tx, w.customer.id)]).toEqual(['repair no-ledger', ['AR 0.00 -> 0.00'], ['0.00', '0.00']]);
       await assertUndoRestores(script(id), { now: NOW }, tx, snapshot(tx, w, [id]));
-      expect(await owed()).toBe('0.00');
+      expect(await owed(tx, w.customer.id)).toEqual(['0.00', '0.00']);
       await assertImpactNotWorse(tx, { partyIds: [w.customer.id] }, () => applyAll(tx, [id]));
-      expect(await owed()).toBe('100.00');
+      expect(await owed(tx, w.customer.id)).toEqual(['100.00', '100.00']);
       await assertArApClean(tx, [w.customer.id]);
+    });
+  });
+
+  it('(f) older drift of the stored outstanding goes with the resync: the plan and the audit row show it, and the undo brings it back', async () => {
+    await inWorld(async (tx, w) => {
+      const drift = () => tx.party.update({ where: { id: w.customer.id }, data: { receivableOutstanding: 500, outstandingAmount: 500 } });
+      const ids = [(await manualJournal(tx, w, sale(w, 100))).id, (await manualJournal(tx, w, sale(w, 100))).id].sort();
+      await drift();
+      const { name } = await tx.party.findUniqueOrThrow({ where: { id: w.customer.id } });
+      expect((await dryRun(tx, ids)).plan.rows.map((r) => r.detail.party_outstanding)).toEqual([
+        `${name} receivable 500.00 -> 100.00`, `${name} receivable 100.00 -> 200.00`,
+      ]);
+      const { runId } = await assertUndoRestores(script(...ids), { now: NOW }, tx, snapshot(tx, w, ids));
+      expect(await owed(tx, w.customer.id)).toEqual(['500.00', '500.00']);
+      const [first] = await loadRunItems(tx, (await loadRun(tx, runId))!);
+      const sides = (amount: string) => ({ [w.customer.id]: { receivable: amount, payable: '0.00', outstanding: amount } });
+      expect(first).toMatchObject({ before: { outstanding: sides('500.00') }, after: { outstanding: sides('100.00') } });
+
+      // An invoice since the run has recalculated the party: the undo recalculates as well instead of bringing the drift back.
+      const again = await applyAll(tx, ids);
+      await insertRow(tx, 'sales_invoices', {
+        status: 'Submitted', updated_at: 'now', invoice_number: `SI-LAMA-${tag()}`, date: day('04-01'), party_id: w.customer.id, grand_total: 50, outstanding: 50,
+        fiscal_year_id: w.fy.id, created_by: w.userId,
+      });
+      await recalcPartyOutstanding(tx, w.customer.id);
+      await runRepairInTx(script(...ids), { mode: 'undo', now: NOW, runId: again.runId }, tx);
+      expect(await owed(tx, w.customer.id)).toEqual(['50.00', '50.00']);
+      const undone = await tx.auditLog.findMany({ where: { entityType: 'Party', entityId: w.customer.id, action: 'resync-ale-undo' }, orderBy: { createdAt: 'asc' } });
+      expect(undone.map((r) => [r.oldValues, r.newValues])).toEqual([[sides('250.00'), sides('150.00')], [sides('150.00'), sides('50.00')]].map((pair) => pair.map((s) => s[w.customer.id])));
+    });
+  });
+
+  it('(i) an account that was a bank stays one after it leaves the CASH role; a deposit account named by a credit payment is none', async () => {
+    await inWorld(async (tx, w) => {
+      const [reconciled, paidFrom, deposit] = [
+        await leaf(tx, 'BANK A', 'ASSET', 'CURRENT_ASSET', 'OPERATING'), await leaf(tx, 'BANK B', 'ASSET', 'CURRENT_ASSET', 'OPERATING'),
+        await leaf(tx, 'UM', 'ASSET', 'CURRENT_ASSET', 'OPERATING'),
+      ];
+      await mapRegisterRole(tx, 'VENDOR_DEPOSIT', deposit.id);
+      await insertRow(tx, 'bank_reconciliations', {
+        account_id: reconciled.id, statement_date: day('02-28'), statement_balance: 0, status: 'Completed', created_by: w.userId, updated_at: 'now',
+      });
+      for (const account of [paidFrom, deposit]) {
+        await insertRow(tx, 'payments', {
+          status: 'Submitted', updated_at: 'now', payment_number: `PAY-LAMA-${tag()}`, date: day('02-10'), payment_type: 'VendorDeposit', party_id: w.supplier.id,
+          account_id: account.id, amount: 1, fiscal_year_id: w.fy.id, created_by: w.userId,
+        });
+      }
+      const [a, b] = [await manualJournal(tx, w, expenseOf(w, 25, reconciled.id)), await manualJournal(tx, w, expenseOf(w, 25, paidFrom.id))];
+      const c = await manualJournal(tx, w, [{ accountId: deposit.id, debit: 25, partyId: w.supplier.id }, { accountId: w.accounts.capital.id, credit: 25 }]);
+      const old = await manualJournal(tx, w, expenseOf(w, 25, reconciled.id), [], { on: `${OTHER}-02-01`, book: w.otherBook });
+      await closeFixtureYear(tx, w.other.id);
+      expect(await verdicts(tx, a.id, b.id, c.id, old.id)).toEqual(['review cash-lines', 'review cash-lines', 'review impact-worse', 'closed-year cash-lines']);
+      const { plan, corrections, matches } = await dryRun(tx, [a.id, b.id, old.id], {});
+      expect(plan.rows.find((r) => r.key === key(a.id))?.detail.reconciled_until).toBe(day('02-28'));
+      expect(matches.map((m) => m.status)).toEqual(['skipped-by-decision', 'skipped-by-decision']);
+      expect(corrections.map((l) => [l.key, l.status, l.finding.includes('cash account')])).toEqual([[key(old.id), 'review', true], [key(old.id), 'review', true]]);
     });
   });
 
