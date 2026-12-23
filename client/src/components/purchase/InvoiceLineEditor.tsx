@@ -39,8 +39,10 @@ interface InvoiceLineEditorProps {
   onRemove: (index: number) => void;
   onAddMaterial: () => void;
   onAddService: () => void;
-  /** Accounts a line without item may take (GET /coa/flat?rule=purchase_line); null while loading. */
+  /** Accounts a line without item may take (GET /coa/flat?rule=purchase_line, purchase_asset_line); null while loading. */
   accountOptions: PickerOption[] | null;
+  /** Those of them a line buys a fixed asset with (E8-R4). */
+  assetAccountIds?: ReadonlySet<string>;
   /** Kinds and landed-cost shares of the lines (planLandedCost). */
   landed: Pick<LandedPlan, 'hasReceipt' | 'kinds' | 'shares' | 'targetShares'>;
 }
@@ -80,6 +82,7 @@ export function InvoiceLineEditor({
   onAddMaterial,
   onAddService,
   accountOptions,
+  assetAccountIds,
   landed,
 }: InvoiceLineEditorProps) {
   const { t } = useTranslation('purchasing');
@@ -240,6 +243,7 @@ export function InvoiceLineEditor({
                   landedCost={kind === 'landed'}
                   hasReceipt={landed.hasReceipt}
                   accountOptions={accountOptions}
+                  buysAsset={!!assetAccountIds?.has(item.accountId)}
                   invalid={!!item.accountId && !accountAllowed(item.accountId, allowedIds)}
                   onAccount={(v) => onUpdate(idx, 'accountId', v)}
                   onPatch={(patch) => onPatch(idx, patch)}
@@ -390,7 +394,9 @@ interface LineAccountFieldProps {
   landedCost: boolean;
   hasReceipt: boolean;
   accountOptions: PickerOption[] | null;
-  /** The picked account is not one PURCHASE_LINE_RULE accepts (e.g. Persediaan on an old invoice). */
+  /** The picked account is a fixed asset account. */
+  buysAsset: boolean;
+  /** The picked account is not one the server accepts for a line (e.g. Persediaan on an old invoice). */
   invalid: boolean;
   onAccount: (accountId: string) => void;
   onPatch: (patch: Partial<InvoiceItem>) => void;
@@ -403,7 +409,7 @@ type LandedSpread = 'invoice' | 'targets';
  * spreads over this invoice's STT lines or over STT lines it picks from any Supplier (E5-R14); without
  * STT lines on the invoice only the picked ones are left.
  */
-function LineAccountField({ item, n, landedCost, hasReceipt, accountOptions, invalid, onAccount, onPatch }: LineAccountFieldProps) {
+function LineAccountField({ item, n, landedCost, hasReceipt, accountOptions, buysAsset, invalid, onAccount, onPatch }: LineAccountFieldProps) {
   const { t } = useTranslation('purchasing');
   const k = item.id;
   const hintId = `pi-landed-hint-${k}`;
@@ -440,10 +446,10 @@ function LineAccountField({ item, n, landedCost, hasReceipt, accountOptions, inv
             options={accountOptions ?? []}
             loading={accountOptions === null}
             searchable
-            placeholder={t('lineEditor.pickAccount')}
+            placeholder={t('lineEditor.pickLineAccount')}
           />
           <p className={cn('text-xs', invalid ? 'text-danger-text' : 'text-muted-foreground')}>
-            {invalid ? t('lineEditor.accountInvalid') : t('lineEditor.accountHint')}
+            {invalid ? t('lineEditor.accountInvalid') : buysAsset ? t('lineEditor.assetAccountHint') : t('lineEditor.accountHint')}
           </p>
         </Cell>
       )}

@@ -30,6 +30,7 @@ import {
   withBillingMode,
   type PendingReceipt,
 } from './purchase/receipt-billing';
+import { useAccountRuleOptions } from './purchase/useAccountRuleOptions';
 import { useIdempotencyKey } from '@/hooks/useIdempotencyKey';
 
 const MAX_ATTACHMENTS = 5;
@@ -51,9 +52,11 @@ interface PurchaseInvoiceModalProps {
   } | null;
   /** Resubmit mode: submit ke endpoint resubmit alih-alih create. */
   resubmitRequestId?: string | null;
+  /** The posted invoice has a fixed asset line, whose asset is still to be registered. */
+  onAssetsBought?: (invoiceId: string) => void;
 }
 
-const PurchaseInvoiceModal: React.FC<PurchaseInvoiceModalProps> = ({ isOpen, onClose, prefill, resubmitRequestId }) => {
+const PurchaseInvoiceModal: React.FC<PurchaseInvoiceModalProps> = ({ isOpen, onClose, prefill, resubmitRequestId, onAssetsBought }) => {
   const { t } = useTranslation('purchasing');
   const [invoiceDate, setInvoiceDate] = useState(() => prefill?.date ?? todayLocal());
   const [dueDate, setDueDate] = useState(() => prefill?.dueDate ?? todayLocal(30));
@@ -93,20 +96,14 @@ const PurchaseInvoiceModal: React.FC<PurchaseInvoiceModalProps> = ({ isOpen, onC
     },
   });
 
-  // Accounts a line without item, and biayaLain without STT, may take: the server's PURCHASE_LINE_RULE (E5-R10).
-  const { data: lineAccounts } = useQuery({
-    queryKey: ['coa-flat', 'purchase_line'],
-    queryFn: async () => {
-      const res = await api.get('/coa/flat', { params: { rule: 'purchase_line' } });
-      return res.data as Array<{ id: string; accountNumber: string; name: string }>;
-    },
-    enabled: isOpen,
-  });
-  const accountOptions = useMemo(
-    () => lineAccounts?.map((a) => ({ value: a.id, label: `${a.accountNumber} · ${a.name}` })) ?? null,
-    [lineAccounts],
-  );
+  // Accounts a line without item, and biayaLain without STT, may take: the server's PURCHASE_LINE_RULE
+  // (E5-R10). A line may also buy a fixed asset (PURCHASE_ASSET_LINE_RULE, E8-R4), biayaLain may not.
+  const accountOptions = useAccountRuleOptions('purchase_line', isOpen);
+  const assetOptions = useAccountRuleOptions('purchase_asset_line', isOpen);
+  const lineOptions = useMemo(() => (accountOptions && assetOptions ? [...accountOptions, ...assetOptions] : null), [accountOptions, assetOptions]);
   const allowedAccountIds = useMemo(() => (accountOptions ? new Set(accountOptions.map((o) => o.value)) : null), [accountOptions]);
+  const lineAccountIds = useMemo(() => (lineOptions ? new Set(lineOptions.map((o) => o.value)) : null), [lineOptions]);
+  const assetAccountIds = useMemo(() => new Set(assetOptions?.map((o) => o.value)), [assetOptions]);
 
   // Pending STTs (submitted, something left to bill, non-legacy) of the chosen supplier, each line
   // with its remainder (E5-R12). Used by the "Dari STT/BPB" toggle to prefill items.
@@ -218,6 +215,8 @@ const PurchaseInvoiceModal: React.FC<PurchaseInvoiceModalProps> = ({ isOpen, onC
       setStagedFiles([]);
       setError('');
       onClose();
+      const lines: { accountId?: string }[] = result?.items ?? [];
+      if (result?.id && lines.some((l) => l.accountId && assetAccountIds.has(l.accountId))) onAssetsBought?.(result.id);
     },
     onError: (err: any) => setError(err.response?.data?.error || t('invoiceForm.errorSave')),
   });
@@ -304,7 +303,7 @@ const PurchaseInvoiceModal: React.FC<PurchaseInvoiceModalProps> = ({ isOpen, onC
   const hasOrphanInventory = orphanInventoryLines.length > 0;
   // Line accounts and landed cost, as the server classifies them (E5-R10).
   const landed = useMemo(() => planLandedCost(items, biayaLain), [items, biayaLain]);
-  const missingAccountLines = linesMissingAccount(items, landed.kinds, allowedAccountIds);
+  const missingAccountLines = linesMissingAccount(items, landed.kinds, lineAccountIds);
   const biayaLainAccountMissing = landed.biayaLainNeedsAccount && !accountAllowed(biayaLainAccountId, allowedAccountIds);
   const accountsIncomplete = missingAccountLines.length > 0 || biayaLainAccountMissing || landed.unspreadable || landed.targetsIncomplete;
   // STT lines the server would refuse: above the remainder, or refaksi on a partial billing (E5-R12).
@@ -527,7 +526,8 @@ const PurchaseInvoiceModal: React.FC<PurchaseInvoiceModalProps> = ({ isOpen, onC
           onRemove={removeItem}
           onAddMaterial={addItem}
           onAddService={addServiceItem}
-          accountOptions={accountOptions}
+          accountOptions={lineOptions}
+          assetAccountIds={assetAccountIds}
           landed={landed}
         />
 

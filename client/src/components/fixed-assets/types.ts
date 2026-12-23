@@ -37,13 +37,15 @@ export interface FixedAssetRow {
   accumulatedDepreciation: Money;
   bookValue: Money;
   status: string;
-  /** NEW_JOURNAL, LINK_JOURNAL, OPENING or LEGACY (old asset, still to be confirmed). */
+  /** NEW_JOURNAL, LINK_JOURNAL, LINK_PI, OPENING or LEGACY (old asset, still to be confirmed). */
   acquisitionSource: string;
   /** Accumulated depreciation up to the day before openingAsOf, not charged by this asset's schedule. */
   openingAccumulated?: Money;
   openingAsOf?: string | null;
   /** Detail only; the journal that carries the cost, null for an old asset or an opening already in the ledger. */
   acquisitionJournalEntry?: JournalRef | null;
+  /** Detail only; the invoice that journal belongs to (LINK_PI). */
+  acquisitionPurchaseInvoice?: { id: string; invoiceNumber: string } | null;
   disposalDate?: string | null;
   /** Without VAT. */
   disposalAmount?: Money | null;

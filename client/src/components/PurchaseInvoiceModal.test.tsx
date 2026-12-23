@@ -14,6 +14,7 @@ const ACCOUNTS = [
   { id: 'acc-6', accountNumber: '6.1.4', name: 'Beban Pemeliharaan Mesin' },
   { id: 'acc-prepaid', accountNumber: '1.5.1', name: 'Biaya Dibayar Dimuka' },
 ];
+const ASSET_ACCOUNTS = [{ id: 'acc-mesin', accountNumber: '1.6.4', name: 'Mesin' }];
 
 beforeAll(() => {
   Element.prototype.scrollIntoView = vi.fn();
@@ -26,8 +27,8 @@ beforeEach(() => {
   post.mockImplementation(async (url: string) =>
     url === '/purchase/invoices/match-preview' ? { data: { status: 'ok', lines: [], summary: { qtyVariance: 0, priceVariance: 0 } } } : { data: { id: 'pi-1' } },
   );
-  get.mockImplementation(async (url: string) => {
-    if (url.startsWith('/coa/flat')) return { data: ACCOUNTS };
+  get.mockImplementation(async (url: string, config?: { params?: { rule?: string } }) => {
+    if (url.startsWith('/coa/flat')) return { data: config?.params?.rule === 'purchase_asset_line' ? ASSET_ACCOUNTS : ACCOUNTS };
     if (url.startsWith('/inventory/items')) return { data: { data: [{ id: 'gabah', name: 'Gabah', unit: 'Kg' }] } };
     if (url.startsWith('/goods-receipts/pending')) return { data: { data: [] } };
     if (url.startsWith('/warehouses')) return { data: [{ id: 'wh-1', name: 'Gudang Utama', isActive: true }] };
@@ -36,11 +37,11 @@ beforeEach(() => {
   });
 });
 
-function renderModal(items: InvoiceItem[], extra: { biayaLain?: number; biayaLainAccountId?: string } = {}) {
+function renderModal(items: InvoiceItem[], extra: { biayaLain?: number; biayaLainAccountId?: string } = {}, onAssetsBought?: (id: string) => void) {
   const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   return render(
     <QueryClientProvider client={qc}>
-      <PurchaseInvoiceModal isOpen onClose={vi.fn()} prefill={{ partyId: 'sup-1', items, ...extra }} />
+      <PurchaseInvoiceModal isOpen onClose={vi.fn()} prefill={{ partyId: 'sup-1', items, ...extra }} onAssetsBought={onAssetsBought} />
     </QueryClientProvider>,
   );
 }
@@ -68,6 +69,26 @@ describe('PurchaseInvoiceModal — akun baris jasa (E5-R10)', () => {
     expect(sentInvoice().items[0]).toMatchObject({ itemName: 'Servis mesin', accountId: 'acc-6', isLandedCost: false });
     expect(sentInvoice().biayaLainAccountId).toBeNull();
     expect(get).toHaveBeenCalledWith('/coa/flat', { params: { rule: 'purchase_line' } });
+  });
+
+  it('baris bisa membeli aset tetap, biaya lain tidak; sesudah tersimpan pemanggil diberi tahu (E8-R4)', async () => {
+    const onAssetsBought = vi.fn();
+    post.mockImplementation(async (url: string) => (url === '/purchase/invoices'
+      ? { data: { id: 'pi-1', items: [{ accountId: 'acc-mesin' }] } }
+      : { data: { status: 'ok', lines: [], summary: { qtyVariance: 0, priceVariance: 0 } } }));
+    renderModal([service({ itemName: 'Mesin giling' })], { biayaLain: 25_000, biayaLainAccountId: 'acc-6' }, onAssetsBought);
+    fireEvent.click(await screen.findByLabelText('Akun biaya lain *'));
+    await screen.findByRole('option', { name: /1\.5\.1/ });
+    expect(screen.queryByRole('option', { name: /1\.6\.4/ })).toBeNull();
+    fireEvent.click(screen.getByRole('option', { name: /6\.1\.4/ }));
+
+    fireEvent.click(screen.getByLabelText('Akun baris 1'));
+    fireEvent.click(await screen.findByRole('option', { name: /1\.6\.4 · Mesin/ }));
+    expect(await screen.findByText(/daftarkan asetnya dari detail Invoice/)).toBeInTheDocument();
+    await waitFor(() => expect(saveButton()).toBeEnabled());
+    fireEvent.click(saveButton());
+    await waitFor(() => expect(onAssetsBought).toHaveBeenCalledWith('pi-1'));
+    expect(sentInvoice().items[0]).toMatchObject({ accountId: 'acc-mesin' });
   });
 
   it('baris biaya perolehan bersama baris STT: dikirim isLandedCost tanpa akun; baris STT tanpa akun', async () => {

@@ -93,8 +93,10 @@
     "accountRequired": "Account *",
     "accountRow": "Account of row {{n}}",
     "pickAccount": "Select an expense or prepaid expense account...",
-    "accountHint": "An expense or prepaid expense account. A line without an item does not go to Inventory.",
-    "accountInvalid": "This account cannot be used on a purchase Invoice line. Choose an expense or prepaid expense account.",
+    "pickLineAccount": "Select an expense, prepaid expense or fixed asset account...",
+    "accountHint": "An expense, prepaid expense or fixed asset account. A line without an item does not go to Inventory.",
+    "assetAccountHint": "Buys a fixed asset: once the Invoice is posted, register the asset from the Invoice detail. The VAT of this line is part of the asset's cost.",
+    "accountInvalid": "This account cannot be used on a purchase Invoice line. Choose an expense, prepaid expense or fixed asset account.",
     "landedCost": "Landed cost",
     "landedCostHint": "Spread over the goods receipt lines by tax base (price x qty − deduction) and added to the cost of their goods.",
     "landedCostNeedsReceipt": "Without goods receipt lines on this Invoice, landed cost is spread over the goods receipts you choose (any Supplier). Otherwise, choose an account.",
@@ -756,6 +758,13 @@
     "unresolvedHint": "The details of a chosen goods receipt are not loaded yet; search for it so its share can be computed.",
     "noBasis": "Landed cost cannot be spread: the target goods receipts have no value or quantity.",
     "remove": "Remove target goods receipt {{number}}"
+  },
+  "invoiceFixedAssets": {
+    "title": "Fixed assets",
+    "left": "Not registered yet: {{left}} of {{booked}}",
+    "allRegistered": "{{booked}} registered",
+    "register": "Register as an asset",
+    "locked": "While its assets are registered, this Invoice cannot be cancelled and the price of its asset lines cannot be revised. Cancel the registration in Fixed Assets first."
   },
   "landedAllocations": {
     "title": "Landed cost allocations",

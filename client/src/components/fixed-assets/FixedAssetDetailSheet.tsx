@@ -187,6 +187,9 @@ export function FixedAssetDetailSheet({
                 </Detail>
                 <Detail label={t('fixedAssetDetailSheet.fields.createdBy')}>{asset.user?.fullName ?? '—'}</Detail>
                 <Detail label={t('assetAcquisition.source')}>{sourceLabel(t, asset.acquisitionSource)}</Detail>
+                {asset.acquisitionPurchaseInvoice && (
+                  <Detail label={t('assetAcquisition.purchaseInvoice')}><span className="font-mono">{asset.acquisitionPurchaseInvoice.invoiceNumber}</span></Detail>
+                )}
                 {asset.acquisitionJournalEntry && (
                   <Detail label={t('fixedAssetDetailSheet.fields.acquisitionJournal')}><JournalLink journal={asset.acquisitionJournalEntry} /></Detail>
                 )}

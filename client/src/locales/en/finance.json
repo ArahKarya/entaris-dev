@@ -2776,16 +2776,18 @@
   "assetAcquisition": {
     "source": "Acquisition source",
     "sourcePlaceholder": "Choose…",
-    "sourceHint": "How the cost of this asset gets into the ledger.",
+    "sourceHint": "How the cost of this asset gets into the ledger. An asset bought on a purchase Invoice is registered from the Invoice detail.",
     "sources": {
       "NEW_JOURNAL": "Post an acquisition journal",
       "LINK_JOURNAL": "Link an existing journal",
+      "LINK_PI": "Purchase Invoice",
       "OPENING": "Opening balance",
       "LEGACY": "Old asset"
     },
     "hints": {
       "NEW_JOURNAL": "Posts: DR asset account, CR counter account, on the acquisition date.",
       "LINK_JOURNAL": "The purchase is in the ledger already. No new acquisition journal is posted.",
+      "LINK_PI": "No new acquisition journal is posted. Several assets may be registered from the same Invoice.",
       "OPENING": "An asset owned before the cut-over date."
     },
     "confirmHints": {
@@ -2795,6 +2797,8 @@
     "counterAccount": "Counter account",
     "counterHint": "Cash, bank, or a lease or bank loan. Accounts payable cannot be used.",
     "costVatHint": "Enter the cost without VAT when the VAT is credited, with VAT when it cannot be credited.",
+    "invoiceCostHint": "At most {{amount}}, what the Invoice booked and is not registered yet.",
+    "purchaseInvoice": "Purchase Invoice",
     "journal": "Purchase journal",
     "journalPlaceholder": "Choose a journal…",
     "journalSearch": "Search by number or narration…",

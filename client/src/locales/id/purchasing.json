@@ -93,8 +93,10 @@
     "accountRequired": "Akun *",
     "accountRow": "Akun baris {{n}}",
     "pickAccount": "Pilih akun beban atau biaya dibayar dimuka...",
-    "accountHint": "Akun beban atau biaya dibayar dimuka. Baris tanpa barang tidak masuk Persediaan.",
-    "accountInvalid": "Akun ini tidak bisa dipakai baris Invoice pembelian. Pilih akun beban atau biaya dibayar dimuka.",
+    "pickLineAccount": "Pilih akun beban, biaya dibayar dimuka, atau aset tetap...",
+    "accountHint": "Akun beban, biaya dibayar dimuka, atau aset tetap. Baris tanpa barang tidak masuk Persediaan.",
+    "assetAccountHint": "Membeli aset tetap: sesudah Invoice diposting, daftarkan asetnya dari detail Invoice. PPN baris ini ikut menjadi harga aset.",
+    "accountInvalid": "Akun ini tidak bisa dipakai baris Invoice pembelian. Pilih akun beban, biaya dibayar dimuka, atau aset tetap.",
     "landedCost": "Biaya perolehan",
     "landedCostHint": "Dibagi ke baris dari STT menurut DPP (harga x qty − potongan) dan masuk ke harga barangnya.",
     "landedCostNeedsReceipt": "Tanpa baris dari STT di Invoice ini, biaya perolehan dibagi ke STT yang dipilih (Supplier mana pun). Selain itu, pilih akun.",
@@ -756,6 +758,13 @@
     "unresolvedHint": "Detail STT terpilih belum dimuat; cari STT itu agar pembagiannya bisa dihitung.",
     "noBasis": "Biaya perolehan tidak bisa dibagi: STT tujuan tidak punya nilai atau qty.",
     "remove": "Hapus STT tujuan {{number}}"
+  },
+  "invoiceFixedAssets": {
+    "title": "Aset tetap",
+    "left": "Belum didaftarkan: {{left}} dari {{booked}}",
+    "allRegistered": "{{booked}} sudah didaftarkan",
+    "register": "Daftarkan sebagai aset",
+    "locked": "Selama asetnya terdaftar, Invoice ini tidak bisa dibatalkan dan harga baris asetnya tidak bisa direvisi. Batalkan pendaftarannya dulu di Aset Tetap."
   },
   "landedAllocations": {
     "title": "Alokasi biaya perolehan",

@@ -432,6 +432,8 @@ export const PurchaseInvoices = () => {
         }}
         prefill={editPrefill}
         resubmitRequestId={resubmitId}
+        // The detail offers to register what a fixed asset line bought (E8-R4).
+        onAssetsBought={can('fixed_assets', 'edit') ? setSelectedId : undefined}
       />
 
       <InvoiceDetailDrawer

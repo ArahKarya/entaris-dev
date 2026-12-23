@@ -37,9 +37,11 @@ import { InvoicePaymentTimeline, type PaymentTimelineEntry } from './invoice-det
 import { InvoiceRevisePriceDialog } from './invoice-detail/InvoiceRevisePriceDialog';
 import { InvoiceRevisionHistory } from './invoice-detail/InvoiceRevisionHistory';
 import { InvoiceLandedAllocations } from './invoice-detail/InvoiceLandedAllocations';
+import { InvoiceFixedAssets } from './invoice-detail/InvoiceFixedAssets';
 import { InvoiceArAdjustments } from './invoice-detail/InvoiceArAdjustments';
 import { useArAdjustments } from './invoice-detail/useArAdjustments';
 import { useInvoiceRevise } from './invoice-detail/useInvoiceRevise';
+import { businessDay } from './fixed-assets/disposal';
 import { applyErrorHintKey } from '@/lib/depositApplyDate';
 
 interface Props {
@@ -419,6 +421,13 @@ const InvoiceDetailDrawer: React.FC<Props> = ({ type, invoiceId, onClose, onEdit
                   hasPerItemPph={hasPerItemPph}
                   onCreateDO={() => setCreateDOOpen(true)}
                 />
+
+                {/* Fixed asset lines and their assets (purchase only; `fixedAssets` on GET /:id, E8-R4) */}
+                {!isSales && (invoice?.fixedAssets?.accounts.length > 0 || invoice?.fixedAssets?.assets.length > 0) && (
+                  <div className="border-b border-border px-6 py-4">
+                    <InvoiceFixedAssets invoiceId={invoice.id} invoiceNumber={invoice.invoiceNumber} day={businessDay(invoice.date)} data={invoice.fixedAssets} />
+                  </div>
+                )}
 
                 {/* Three-way match (purchase only; additive `match` on GET /:id) */}
                 {!isSales && invoice?.match && (
