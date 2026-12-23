@@ -22,21 +22,21 @@ describe('isSimilarAmount', () => {
 });
 
 describe('unconfirmedVendorBills', () => {
-  it('looks 60 days either way from the first expense date, without the confirmed invoices', async () => {
-    const { tx, findMany } = db(['2026-10-05', '2026-10-01', null]);
+  it('looks from 60 days before the first expense date to 60 days after the last one, without the confirmed invoices', async () => {
+    const { tx, findMany } = db(['2026-12-05', '2026-10-01', null, '2026-11-03']);
     await unconfirmedVendorBills(tx, request({ duplicateAckInvoices: 'PI-1, PI-2' }));
     expect(findMany.mock.calls[0]![0].where).toMatchObject({
       partyId: 'p-1',
       invoiceNumber: { notIn: ['PI-1', 'PI-2'] },
-      date: { gte: new Date('2026-08-01T17:00:00Z'), lt: new Date('2026-11-30T17:00:00Z') },
+      date: { gte: new Date('2026-08-01T17:00:00Z'), lt: new Date('2027-02-03T17:00:00Z') },
     });
   });
 
   it('counts from the WIB day of the submission when no line has a date', async () => {
     const { tx, findMany } = db([null]);
     await unconfirmedVendorBills(tx, request());
-    // 11 October in WIB, minus 60 days.
-    expect(findMany.mock.calls[0]![0].where).toMatchObject({ date: { gte: new Date('2026-08-11T17:00:00Z') } });
+    // 11 October in WIB, 60 days either way.
+    expect(findMany.mock.calls[0]![0].where).toMatchObject({ date: { gte: new Date('2026-08-11T17:00:00Z'), lt: new Date('2026-12-10T17:00:00Z') } });
   });
 
   it.each([

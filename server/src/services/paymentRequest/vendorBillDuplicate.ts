@@ -57,11 +57,15 @@ export function isSimilarAmount(a: Decimal.Value, b: Decimal.Value): boolean {
   return x.minus(y).abs().lte(Decimal.max(x, y).times(AMOUNT_TOLERANCE));
 }
 
-/** The first expense day; an older request without one counts from the day it was submitted. */
-async function billDay(db: Tx, pr: VendorBillRequest): Promise<string> {
+/**
+ * First and last expense day: one bill may cover several months. An older request without dates counts
+ * from the day it was submitted.
+ */
+async function billDays(db: Tx, pr: VendorBillRequest): Promise<{ first: string; last: string }> {
   const lines = await db.paymentRequestLine.findMany({ where: { paymentRequestId: pr.id }, select: { expenseDate: true } });
   const days = lines.flatMap((l) => (l.expenseDate ? [businessDayOf(l.expenseDate)] : [])).sort();
-  return days[0] ?? businessDayOf(pr.submittedAt ?? pr.createdAt);
+  const fallback = businessDayOf(pr.submittedAt ?? pr.createdAt);
+  return { first: days[0] ?? fallback, last: days.at(-1) ?? fallback };
 }
 
 const confirmedInvoices = (pr: VendorBillRequest): string[] => pr.duplicateAckInvoices?.split(INVOICE_SEPARATOR) ?? [];
@@ -71,18 +75,19 @@ const isUnpaid = (status: string): boolean => !['PAID', 'REJECTED', 'CANCELLED']
 
 /**
  * Open purchase invoices of the same Supplier within 1% of the request, by their total or by what is
- * left to pay, and dated within 60 days of it, without the ones Finance confirmed already.
+ * left to pay, and dated from 60 days before its first expense day to 60 days after its last one,
+ * without the ones Finance confirmed already.
  */
 export async function unconfirmedVendorBills(db: Tx, pr: VendorBillRequest): Promise<VendorBillMatch[]> {
   if (!pr.partyId || !isVendorBill(pr.payeeKind, pr.type.kind) || !isUnpaid(pr.status)) return [];
-  const day = await billDay(db, pr);
+  const { first, last } = await billDays(db, pr);
   const invoices = await db.purchaseInvoice.findMany({
     where: {
       partyId: pr.partyId,
       status: { notIn: ['Draft', 'Cancelled'] },
       outstanding: { gt: 0 },
       invoiceNumber: { notIn: confirmedInvoices(pr) },
-      date: { gte: businessDayRange(addDays(day, -MAX_DAYS_APART)).gte, lt: businessDayRange(addDays(day, MAX_DAYS_APART)).lt },
+      date: { gte: businessDayRange(addDays(first, -MAX_DAYS_APART)).gte, lt: businessDayRange(addDays(last, MAX_DAYS_APART)).lt },
     },
     select: { id: true, invoiceNumber: true, date: true, grandTotal: true, outstanding: true },
     orderBy: [{ date: 'asc' }, { invoiceNumber: 'asc' }],

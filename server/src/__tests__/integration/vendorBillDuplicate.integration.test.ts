@@ -4,7 +4,7 @@
  * assertArApClean of both Suppliers.
  * - an open purchase invoice of 5 jt and a request of 5 jt to the same Supplier: the requester is
  *   warned, Finance is refused (409) until the invoice is confirmed with a reason, which is stored;
- * - 1% and 60 days are the limits; what is left of a partly paid invoice counts, a paid one does not;
+ * - 1% and 60 days are the limits, counted from the first and the last expense day; what is left of a partly paid invoice counts, a paid one does not;
  * - an invoice posted after the approval stops the payment; a resubmitted request is confirmed again;
  * - a number is used once per Supplier, ignoring case, until its request is rejected or cancelled, also
  *   when two requests take it at the same moment (committed, removed again).
@@ -156,6 +156,24 @@ d('a request that looks like an open purchase invoice', () => {
     await inWorld(async (tx, w) => {
       await billOf(tx, w, `${Y}-03-10`, 5 * JT);
       const id = await submitted(w, { amount: amount * JT, day });
+      expect((await approve(w, id)).status).toBe(duplicate ? 409 : 200);
+    });
+  });
+
+  it.each([
+    ['3 days after the last of three months is stopped', `${Y}-03-31`, true],
+    ['60 days after the last one is stopped', `${Y}-05-27`, true],
+    ['61 days after the last one passes', `${Y}-05-28`, false],
+  ])('a bill over several months: an invoice %s', async (_label, invoiceDay, duplicate) => {
+    await inWorld(async (tx, w) => {
+      await billOf(tx, w, invoiceDay, 5 * JT);
+      const expenseAccountId = w.accounts.expense.id;
+      const id = await draft(w, {
+        lines: [['01-10', 1.5], ['02-10', 1.5], ['03-28', 2]].map(([day, jt]) => ({
+          description: 'Jasa angkut', amount: Number(jt) * JT, expenseAccountId, expenseDate: `${Y}-${day}`,
+        })),
+      });
+      expect((await submit(w, id)).body.warnings).toHaveLength(duplicate ? 1 : 0);
       expect((await approve(w, id)).status).toBe(duplicate ? 409 : 200);
     });
   });
