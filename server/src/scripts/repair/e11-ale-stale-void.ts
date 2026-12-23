@@ -2,10 +2,14 @@
 // default. It cancels the ledger rows and posts nothing. One line per journal in the CSV:
 //   repair             the document is cancelled or gone, or there is none: --apply cancels the rows
 //   review             see `cause` and `note`; 'cash-lines' takes the decision `apply`, 'manual-draft' `void-ale`,
-//                      both `skip` unless the accountant writes it
-//   closed-year        a journal or ledger row in a closed year: the reversal of today is in <out>.corrections.csv
+//                      both `skip` unless the accountant writes it, also when `impact` shows a wider difference:
+//                      an invoice and its payment, both cancelled, hide each other, and one has to go first
+//   closed-year        a journal or ledger row in a closed year: the reversal of today is in <out>.corrections.csv.
+//                      The proposals assume that every 'repair' row is written and no decided one is: take the
+//                      file of a dry run made after the apply
 //   period-locked      on or before the period lock date: move the lock back first
 //   handled-elsewhere  legacy STT cancel: e1-stt-cancel-model
+// A dry run with decisions is refused while they make another approved row widen a difference: skip that row.
 // Runbook stage R2, after e1-stt-cancel-model and e2-orphan-ale-repair and before e11-ale-resync. Run
 // e1-journal-source-backfill first: a journal without a source type is 'source-unknown' here.
 //
@@ -18,7 +22,7 @@
 
 import type { AleMismatchScope } from '../../services/ledger/aleSyncCheck';
 import {
-  ALE_STALE_VOID_SCRIPT, aleStaleVoidStep, planAleStaleVoid, previewAleStaleVoid, reactivateAle,
+  ALE_STALE_VOID_SCRIPT, aleStaleVoidStep, impactAleStaleVoid, planAleStaleVoid, previewAleStaleVoid, reactivateAle,
 } from '../../services/repair/aleStaleVoid';
 import { repairMain, type RepairScript } from './lib/repairCli';
 
@@ -29,6 +33,7 @@ export function aleStaleVoidScript({ scope, clock }: { scope?: AleMismatchScope;
     version: 1,
     plan: (tx, { now }) => planAleStaleVoid(tx, now, scope),
     preview: previewAleStaleVoid,
+    impactTogether: (tx, items, { now }) => impactAleStaleVoid(tx, items, now),
     step: aleStaleVoidStep(clock),
     undo: { 'reactivate-ale': reactivateAle },
   };

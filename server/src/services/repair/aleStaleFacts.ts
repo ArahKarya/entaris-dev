@@ -5,7 +5,9 @@
 import { Prisma, type RootType } from '@prisma/client';
 import { businessDayOf } from '../../utils/businessDate';
 import { businessDay } from '../../utils/periodGuard';
+import { findInventoryGlDiffs, inventoryAccountSet } from '../inventory/inventoryGlCheck';
 import { findAleJournalMismatches, type AleMismatchCause, type AleMismatchScope } from '../ledger/aleSyncCheck';
+import { findNonJournalAle, type NonJournalAleGroup } from '../ledger/nonJournalAle';
 import { findJournalSourceDocuments, type JournalSourceDocument } from './journalSourceDocument';
 import type { Tx } from './repairPlan';
 
@@ -53,6 +55,8 @@ export interface StaleJournal {
   /** null = no document (a manual journal); type 'Unknown' = it cannot be told. */
   document: JournalSourceDocument | null;
   counterparts: readonly CounterJournal[];
+  /** Active ledger rows booked to the document itself instead of to a journal, per fiscal year. */
+  documentLedger: readonly NonJournalAleGroup[];
 }
 
 /** key -> items; Map.groupBy needs Node 21, production runs 20. */
@@ -105,15 +109,16 @@ function findCancelledWithLedger(tx: Tx): Promise<Omit<Counterpart, 'journalId'>
 
 const documentKey = (d: JournalSourceDocument | null | undefined): string | null => (d?.id ? `${d.type} ${d.id}` : null);
 
-/** The journals of `scope` with ledger rows that should not be active, ordered by id. */
+/** The journals of `scope` with ledger rows that should not be active, ordered by id as the plan orders its keys. */
 export async function loadStaleJournals(tx: Tx, scope: AleMismatchScope): Promise<StaleJournal[]> {
   const found = (await findAleJournalMismatches(tx, scope)).rows.filter((r) => STALE_CAUSES.includes(r.cause));
   const ids = found.map((r) => r.journalId).sort();
   if (ids.length === 0) return [];
   const causes = new Map(found.map((r) => [r.journalId, r.cause]));
-  const journals = await tx.journalEntry.findMany({
-    where: { id: { in: ids } }, orderBy: { id: 'asc' }, select: { id: true, entryNumber: true, status: true, date: true, fiscalYearId: true },
-  });
+  const headers = new Map((await tx.journalEntry.findMany({
+    where: { id: { in: ids } }, select: { id: true, entryNumber: true, status: true, date: true, fiscalYearId: true },
+  })).map((j) => [j.id, j]));
+  const journals = ids.flatMap((id) => headers.get(id) ?? []);
   const [reversals, cancelled] = [await findReversals(tx, ids), await findCancelledWithLedger(tx)];
   const documents = await findJournalSourceDocuments(tx, [...ids, ...cancelled.map((c) => c.id)]);
   const counterpartsOf = (id: string): Omit<CounterJournal, 'ledger'>[] => {
@@ -125,12 +130,15 @@ export async function loadStaleJournals(tx: Tx, scope: AleMismatchScope): Promis
   const drafts = journals.map((j) => ({ ...j, counterparts: counterpartsOf(j.id) }));
   const ledger = await activeLedgerRows(tx, [...new Set([...ids, ...drafts.flatMap((j) => j.counterparts.map((c) => c.id))])]);
   const rowsOf = groupBy(ledger, (r) => r.journalId);
+  const documentIds = [...new Set(ids.flatMap((id) => documents.get(id)?.id ?? []))];
+  const documentLedger = groupBy((await findNonJournalAle(tx, { referenceIds: documentIds })).rows, (g) => g.referenceId);
   return drafts.map((j): StaleJournal => ({
     ...j,
     cause: causes.get(j.id) ?? 'cancelled-active-ale',
     ledger: rowsOf.get(j.id) ?? [],
     document: documents.get(j.id) ?? null,
     counterparts: j.counterparts.flatMap((c) => (rowsOf.has(c.id) ? [{ ...c, ledger: rowsOf.get(c.id) ?? [] }] : [])),
+    documentLedger: documentLedger.get(documents.get(j.id)?.id ?? '') ?? [],
   }));
 }
 
@@ -176,4 +184,14 @@ export async function bankEffects(tx: Tx, rows: readonly StaleLedgerRow[], cashI
   };
   return new Map([...groupBy(cash, (r) => r.journalId)].map(([id, own]) =>
     [id, [...groupBy(own, (r) => r.accountId).values()].map(effect).join(', ')]));
+}
+
+/** Journal ledger minus value book of each inventory account the rows touch, by account id (findInventoryGlDiffs). */
+export async function inventoryDifferences(tx: Tx, rows: readonly StaleLedgerRow[]): Promise<Map<string, Prisma.Decimal>> {
+  const stock = new Set((await inventoryAccountSet(tx)).map((a) => a.id));
+  const accountIds = [...new Set(rows.map((r) => r.accountId))].filter((id) => stock.has(id));
+  // The finder refuses a book without an INVENTORY account; that must not stop a plan without stock.
+  if (accountIds.length === 0) return new Map();
+  const { accounts } = await findInventoryGlDiffs(tx, { accountIds });
+  return new Map(accounts.flatMap((a) => (a.accountId ? [[a.accountId, new Prisma.Decimal(a.difference.toString())] as const] : [])));
 }

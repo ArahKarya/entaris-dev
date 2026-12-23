@@ -129,6 +129,7 @@ const IGNORED = new Set<string>([
   // scripts/repair/e11-ale-stale-void.ts (services/repair/aleStaleVoid.ts), CLI only.
   'Ledger rows to void or reactivate changed under the lock: {0} of {1} left',
   'The audit row of {0} names no ledger rows to reactivate',
+  'Refused: with these decisions the void would widen the difference of a party or register, decide skip for: {0}',
   // Programming error of the repair key builder (services/ledger/journalSource.ts sourceKeys.repair), never reaches a client.
   'sourceKey repair part "{0}" must match {1}',
 ]);

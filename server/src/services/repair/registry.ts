@@ -30,7 +30,8 @@ export const INVENTORY_ALIGN_SCRIPT = 'e11-inventory-gl-align';
 export const REPAIR_REGISTRY: readonly RepairRegistryEntry[] = [
   {
     script: 'e11-ale-stale-void', runbook: [{ stage: 'R2', order: 3 }], lockSteps: [4],
-    detection: ['ALE vs JournalItem Sync', 'e2-ledger-audit --section aleGroups'], decisionKey: 'JE-<journalId>', undo: 'full', undoBlockedBy: [],
+    detection: ['ALE vs JournalItem Sync', 'e2-ledger-audit --section aleGroups'], decisionKey: 'JE-<journalId>', undo: 'full',
+    undoBlockedBy: [INVENTORY_ALIGN_SCRIPT],
   },
 ];
 

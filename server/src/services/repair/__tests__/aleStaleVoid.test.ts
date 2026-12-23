@@ -9,7 +9,8 @@ import { isNeutralized, type CounterJournal, type StaleLedgerRow } from '../aleS
 import { classifyStaleVoid, type StaleVoidFacts } from '../aleStaleVoid';
 
 const facts: StaleVoidFacts = {
-  status: 'Cancelled', legacyPair: false, documentType: 'SalesInvoice', documentActive: false, neutralized: false, reversed: false, worse: false, cash: false,
+  status: 'Cancelled', legacyPair: false, documentType: 'SalesInvoice', documentActive: false, neutralized: false, reversed: false,
+  documentTyped: false, worse: false, cash: false,
 };
 
 describe('classifyStaleVoid', () => {
@@ -24,8 +25,10 @@ describe('classifyStaleVoid', () => {
     ['reversal of other amounts', { reversed: true }, 'review reversal-differs'],
     ['document in force', { documentActive: true }, 'review source-active'],
     ['document unknown', { documentType: 'Unknown', documentActive: null }, 'review source-unknown'],
-    ['impact worse, no decision offered', { worse: true, cash: true }, 'review impact-worse'],
-    ['manual draft', { status: 'Draft', documentType: null, documentActive: null, cash: true }, 'review manual-draft', ['skip', 'void-ale']],
+    ['document with ledger rows of its own', { documentTyped: true, cash: true, worse: true }, 'review doc-typed-ale'],
+    ['impact worse, no decision offered', { worse: true }, 'review impact-worse'],
+    ['impact worse on a cash row', { worse: true, cash: true }, 'review cash-lines', ['skip', 'apply']],
+    ['manual draft', { status: 'Draft', documentType: null, documentActive: null, cash: true, worse: true }, 'review manual-draft', ['skip', 'void-ale']],
     ['cash book journal, cancelled from the Journal menu', { documentType: 'CashBookDraft', documentActive: null, cash: true }, 'review cash-lines', ['skip', 'apply']],
     ['cash book journal without a cash row', { documentType: 'CashBookDraft', documentActive: null }, 'review source-unknown'],
     ['cash row', { cash: true }, 'review cash-lines', ['skip', 'apply']],
