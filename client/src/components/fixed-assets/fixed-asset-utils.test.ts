@@ -1,5 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
+  checkImportSource,
+  csvAmount,
   EXPORT_COLUMNS,
   escapeCsv,
   groupPreviewByCategory,
@@ -11,13 +13,14 @@ import {
   toFixedAssetCsv,
   toImportPayload,
 } from './fixed-asset-utils';
-import type { CoaOption, FixedAssetRow } from './types';
+import type { FixedAssetRow } from './types';
+import type { RoleAccounts } from './useRoleAccounts';
 
-const coa: CoaOption[] = [
-  { id: 'a-16', accountNumber: '1.6.3', name: 'Kendaraan' },
-  { id: 'a-17', accountNumber: '1.7.2', name: 'Akm Kendaraan' },
-  { id: 'a-6', accountNumber: '6.22', name: 'Beban Penyusutan Kendaraan' },
-];
+const roles: RoleAccounts = {
+  asset: [{ id: 'a-16', accountNumber: '1.6.3', name: 'Kendaraan' }],
+  accumulated: [{ id: 'a-17', accountNumber: '1.7.2', name: 'Akm Kendaraan' }],
+  expense: [{ id: 'a-6', accountNumber: '6.22', name: 'Beban Penyusutan Kendaraan' }],
+};
 
 const asset = (patch: Partial<FixedAssetRow> = {}): FixedAssetRow => ({
   id: 'fa1',
@@ -33,6 +36,7 @@ const asset = (patch: Partial<FixedAssetRow> = {}): FixedAssetRow => ({
   accumulatedDepreciation: '4531250.5',
   bookValue: '480468749.5',
   status: 'Active',
+  acquisitionSource: 'NEW_JOURNAL',
   assetAccount: { accountNumber: '1.6.3', name: 'Kendaraan' },
   depreciationAccount: { accountNumber: '6.22', name: 'Beban Penyusutan Kendaraan' },
   accumulatedDepAccount: { accountNumber: '1.7.2', name: 'Akm Kendaraan' },
@@ -53,19 +57,19 @@ describe('CSV export', () => {
     const [header, row] = csv.slice(1).split('\n');
     expect(header).toBe(EXPORT_COLUMNS.join(','));
     expect(row).toBe(
-      'FA-0001,"Toyota ""Hilux"", B 1",Kendaraan,,2026-02-15,485000000,96,50000000,4531250.5,480468749.5,Active,1.6.3 Kendaraan,6.22 Beban Penyusutan Kendaraan,1.7.2 Akm Kendaraan',
+      'FA-0001,"Toyota ""Hilux"", B 1",Kendaraan,,2026-02-15,485000000,96,50000000,4531250.5,480468749.5,Active,1.6.3 Kendaraan,6.22 Beban Penyusutan Kendaraan,1.7.2 Akm Kendaraan,NEW_JOURNAL',
     );
   });
 
   it('leaves the depreciation accounts of land empty', () => {
     const csv = toFixedAssetCsv([asset({ depreciationMethod: 'none', depreciationAccount: null, accumulatedDepAccount: null })]);
-    expect(csv.split('\n')[1]).toMatch(/,Active,1\.6\.3 Kendaraan,,$/);
+    expect(csv.split('\n')[1]).toMatch(/,Active,1\.6\.3 Kendaraan,,,NEW_JOURNAL$/);
   });
 
   it('builds the import template from real account ids', () => {
-    const tpl = importTemplateCsv(coa);
-    expect(tpl).toContain(',a-16,a-6,a-17');
-    expect(importTemplateCsv([])).toContain('<uuid-akun-aset>');
+    const tpl = importTemplateCsv(roles);
+    expect(tpl).toContain(',a-16,a-6,a-17,straight_line,,,');
+    expect(importTemplateCsv({ asset: [], accumulated: [], expense: [] })).toContain('<uuid-akun-aset>');
   });
 });
 
@@ -78,7 +82,7 @@ describe('CSV import', () => {
   });
 
   it('parses valid rows and labels the accounts', () => {
-    const res = parseFixedAssetImport(`\uFEFF${header}\nHilux,Kendaraan,,2026-01-15,1000,12,0,a-16,a-6,a-17\n`, coa);
+    const res = parseFixedAssetImport(`\uFEFF${header}\nHilux,Kendaraan,,2026-01-15,1000,12,0,a-16,a-6,a-17\n`, roles);
     expect(res.ok).toBe(true);
     if (!res.ok) return;
     expect(res.rows).toHaveLength(1);
@@ -94,16 +98,45 @@ describe('CSV import', () => {
     expect(toImportPayload(res.rows).assets[0]).not.toHaveProperty('assetAccountLabel');
   });
 
+  it('a file from before the opening columns stays readable; only as an opening balance is the figure missing', () => {
+    const res = parseFixedAssetImport(`${header}\nHilux,Kendaraan,,2026-01-15,1000,12,0,a-16,a-6,a-17`, roles);
+    if (!res.ok) throw new Error(res.error);
+    expect(checkImportSource(res.rows, 'NEW_JOURNAL')[0].error).toBeUndefined();
+    expect(checkImportSource(res.rows, 'OPENING')[0].error).toBe('Baris 2: opening_accumulated kosong');
+    expect(Object.keys(toImportPayload(res.rows).assets[0])).not.toEqual(expect.arrayContaining(['openingAccumulated']));
+  });
+
+  it('reads the opening figures, closed months and land without depreciation', () => {
+    const res = parseFixedAssetImport(
+      `${header},depreciation_method,opening_accumulated,remaining_months,closed_months\n` +
+        'Hilux,Kendaraan,,2026-01-15,1000,12,0,a-16,a-6,a-17,,400,6,IN_OPENING\nKavling,Tanah,,2026-01-15,1000,,,a-16,,,none,,,\nTruk,Kendaraan,,2026-01-15,1000,12,0,a-16,a-6,a-17,,500.000,x,NANTI',
+      roles,
+    );
+    if (!res.ok) throw new Error(res.error);
+    const [hilux, land] = toImportPayload(res.rows).assets;
+    expect(hilux).toMatchObject({ openingAccumulated: 400, remainingMonths: 6, closedMonths: 'IN_OPENING' });
+    expect(checkImportSource(res.rows, 'OPENING')[1].error).toBeUndefined();
+    expect(land).toEqual({
+      name: 'Kavling', category: 'Tanah', description: null, acquisitionDate: '2026-01-15', acquisitionCost: 1000, depreciationMethod: 'none', assetAccountId: 'a-16',
+    });
+    expect(res.rows[2].error).toBe('Baris 4: opening_accumulated tidak valid; remaining_months tidak valid; closed_months tidak valid');
+  });
+
+  it('refuses an amount with thousands separators instead of reading 500.000 as 500', () => {
+    expect([csvAmount('500000'), csvAmount('500000.5'), csvAmount('')]).toEqual([500_000, 500_000.5, null]);
+    expect(['500.000', '1.500.000', '500,5', '-1'].map(csvAmount)).toEqual([NaN, NaN, NaN, NaN]);
+  });
+
   it('flags invalid rows with their line number', () => {
-    const res = parseFixedAssetImport(`${header}\n,Kendaraan,,2026-01-15,0,12,0,x,a-6,a-17`, coa);
+    const res = parseFixedAssetImport(`${header}\n,Kendaraan,,2026-01-15,0,12,0,x,a-6,a-17`, roles);
     expect(res.ok && res.rows[0].error).toBe(
-      'Baris 2: name kosong; acquisition_cost tidak valid; asset_account_id tidak dikenal',
+      'Baris 2: name kosong; acquisition_cost tidak valid; asset_account_id bukan akun yang dipetakan ke perannya di Akun Sistem',
     );
   });
 
   it('rejects empty files and missing columns', () => {
-    expect(parseFixedAssetImport(header, coa)).toEqual({ ok: false, error: 'CSV kosong atau hanya berisi header.' });
-    const res = parseFixedAssetImport('name,category\nA,B', coa);
+    expect(parseFixedAssetImport(header, roles)).toEqual({ ok: false, error: 'CSV kosong atau hanya berisi header.' });
+    const res = parseFixedAssetImport('name,category\nA,B', roles);
     expect(res.ok).toBe(false);
     expect(!res.ok && res.error).toMatch(/^Kolom wajib hilang: acquisition_date/);
   });

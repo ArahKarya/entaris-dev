@@ -5,7 +5,9 @@
  */
 import { LOCALE, toNumber } from '@/lib/format';
 import i18n from '@/i18n';
-import type { CoaOption, FixedAssetRow } from './types';
+import { CLOSED_MONTHS_DECISIONS, isOneOf, type ClosedMonthsDecision } from './acquisition';
+import type { FixedAssetRow } from './types';
+import type { RoleAccounts } from './useRoleAccounts';
 
 export const EXPORT_COLUMNS = [
   'asset_number',
@@ -22,6 +24,7 @@ export const EXPORT_COLUMNS = [
   'asset_account',
   'depreciation_account',
   'accumulated_dep_account',
+  'acquisition_source',
 ] as const;
 
 export const IMPORT_REQUIRED_COLUMNS = [
@@ -36,7 +39,7 @@ export const IMPORT_REQUIRED_COLUMNS = [
 ] as const;
 
 export const IMPORT_TEMPLATE_HEADER =
-  'name,category,description,acquisition_date,acquisition_cost,useful_life_months,salvage_value,asset_account_id,depreciation_account_id,accumulated_dep_account_id';
+  'name,category,description,acquisition_date,acquisition_cost,useful_life_months,salvage_value,asset_account_id,depreciation_account_id,accumulated_dep_account_id,depreciation_method,opening_accumulated,remaining_months,closed_months';
 
 const BOM = '\uFEFF';
 
@@ -69,6 +72,7 @@ export function toFixedAssetCsv(assets: readonly FixedAssetRow[]): string {
         accountText(a.assetAccount),
         accountText(a.depreciationAccount),
         accountText(a.accumulatedDepAccount),
+        a.acquisitionSource,
       ]
         .map(escapeCsv)
         .join(','),
@@ -77,17 +81,17 @@ export function toFixedAssetCsv(assets: readonly FixedAssetRow[]): string {
   return BOM + lines.join('\n');
 }
 
-/** Template with one sample row using real account ids when available. */
-export function importTemplateCsv(coa: readonly CoaOption[]): string {
-  const asset = coa.find((a) => a.accountNumber.startsWith('1.6'))?.id ?? i18n.t('finance:fixedAssetUtils.template.assetAccount');
-  const dep = coa.find((a) => a.accountNumber.startsWith('6.'))?.id ?? i18n.t('finance:fixedAssetUtils.template.expenseAccount');
-  const acc = coa.find((a) => a.accountNumber.startsWith('1.7'))?.id ?? i18n.t('finance:fixedAssetUtils.template.accumAccount');
+/** Template with one sample row using real account ids when their roles are mapped. */
+export function importTemplateCsv(roles: RoleAccounts): string {
+  const asset = roles.asset[0]?.id ?? i18n.t('finance:fixedAssetUtils.template.assetAccount');
+  const dep = roles.expense[0]?.id ?? i18n.t('finance:fixedAssetUtils.template.expenseAccount');
+  const acc = roles.accumulated[0]?.id ?? i18n.t('finance:fixedAssetUtils.template.accumAccount');
   const sampleText = [
     i18n.t('finance:fixedAssetUtils.template.name'),
     i18n.t('finance:fixedAssetUtils.template.category'),
     i18n.t('finance:fixedAssetUtils.template.description'),
   ].map(escapeCsv);
-  const sample = `${sampleText.join(',')},2026-01-15,50000000,96,0,${asset},${dep},${acc}`;
+  const sample = `${sampleText.join(',')},2026-01-15,50000000,96,0,${asset},${dep},${acc},straight_line,,,`;
   return `${BOM}${IMPORT_TEMPLATE_HEADER}\n${sample}`;
 }
 
@@ -112,6 +116,30 @@ export function splitCsvLine(line: string): string[] {
   return cells.map((s) => s.trim());
 }
 
+/** Rows of a CSV file with a header: lower-case column names, blank lines dropped; null without a data row. */
+export function readCsv(text: string): { columns: string[]; rows: Array<{ line: number; get: (column: string) => string }> } | null {
+  const lines = text.replace(/^\uFEFF/, '').trim().split(/\r?\n/).filter((l) => l.trim());
+  if (lines.length < 2) return null;
+  const columns = splitCsvLine(lines[0]).map((h) => h.toLowerCase());
+  const rows = lines.slice(1).map((line, i) => {
+    const cells = splitCsvLine(line);
+    return { line: i + 2, get: (column: string) => cells[columns.indexOf(column)] ?? '' };
+  });
+  return { columns, rows };
+}
+
+/**
+ * An amount of a CSV cell; null when empty, NaN when it is not a plain number. "500.000" is refused: read as a
+ * decimal point it would be 500.
+ */
+export function csvAmount(cell: string): number | null {
+  if (cell === '') return null;
+  return /^\d+(\.\d{1,2})?$/.test(cell) ? Number(cell) : NaN;
+}
+
+/** A whole number of months; null when empty, NaN when invalid. */
+export const csvMonths = (cell: string): number | null => (cell === '' ? null : /^\d+$/.test(cell) ? Number(cell) : NaN);
+
 export interface ParsedImportRow {
   name: string;
   category: string;
@@ -123,69 +151,84 @@ export interface ParsedImportRow {
   assetAccountId: string;
   depreciationAccountId: string;
   accumulatedDepAccountId: string;
+  depreciationMethod: 'straight_line' | 'none';
+  /** null = not in the file. */
+  openingAccumulated: number | null;
+  remainingMonths: number | null;
+  closedMonths: ClosedMonthsDecision | null;
   assetAccountLabel: string;
-  depAccountLabel: string;
-  accumAccountLabel: string;
   error?: string;
 }
 
 export type ParseImportResult = { ok: true; rows: ParsedImportRow[] } | { ok: false; error: string };
 
-/** Parses an import CSV and validates each row. */
-export function parseFixedAssetImport(text: string, coa: readonly CoaOption[]): ParseImportResult {
-  const clean = text.replace(/^\uFEFF/, '').trim();
-  const lines = clean.split(/\r?\n/).filter((l) => l.trim());
-  if (lines.length < 2) return { ok: false, error: i18n.t('finance:fixedAssetUtils.import.empty') };
-
-  const header = splitCsvLine(lines[0]).map((h) => h.toLowerCase());
-  const idx = (col: string) => header.indexOf(col);
-  const missing = IMPORT_REQUIRED_COLUMNS.filter((c) => idx(c) < 0);
+/**
+ * Parses an import CSV and validates each row. Files made before the opening and method columns existed stay
+ * readable. The accounts must be mapped to their role, as the server requires.
+ */
+export function parseFixedAssetImport(text: string, roles: RoleAccounts): ParseImportResult {
+  const csv = readCsv(text);
+  if (!csv) return { ok: false, error: i18n.t('finance:fixedAssetUtils.import.empty') };
+  const missing = IMPORT_REQUIRED_COLUMNS.filter((c) => !csv.columns.includes(c));
   if (missing.length > 0) return { ok: false, error: i18n.t('finance:fixedAssetUtils.import.missingColumns', { columns: missing.join(', ') }) };
 
-  const byId = new Map(coa.map((c) => [c.id, c]));
-  const label = (a: CoaOption | undefined) => (a ? `${a.accountNumber} ${a.name}` : '?');
-
-  const rows = lines.slice(1).map((line, lineNo): ParsedImportRow => {
-    const cells = splitCsvLine(line);
-    const get = (col: string) => cells[idx(col)] ?? '';
-    const aAcc = byId.get(get('asset_account_id'));
-    const dAcc = byId.get(get('depreciation_account_id'));
-    const accAcc = byId.get(get('accumulated_dep_account_id'));
+  const rows = csv.rows.map(({ line, get }): ParsedImportRow => {
+    const assetAccount = roles.asset.find((a) => a.id === get('asset_account_id'));
+    const method = get('depreciation_method') || 'straight_line';
+    const closedMonths = get('closed_months');
+    const hasDepreciation = method !== 'none';
     const row: ParsedImportRow = {
       name: get('name'),
       category: get('category'),
       description: get('description') || null,
       acquisitionDate: get('acquisition_date'),
-      acquisitionCost: Number(get('acquisition_cost')),
-      usefulLifeMonths: Number(get('useful_life_months')),
-      salvageValue: Number(get('salvage_value') || 0),
+      acquisitionCost: csvAmount(get('acquisition_cost')) ?? NaN,
+      usefulLifeMonths: hasDepreciation ? (csvMonths(get('useful_life_months')) ?? NaN) : 0,
+      salvageValue: hasDepreciation ? (csvAmount(get('salvage_value')) ?? 0) : 0,
       assetAccountId: get('asset_account_id'),
-      depreciationAccountId: get('depreciation_account_id'),
-      accumulatedDepAccountId: get('accumulated_dep_account_id'),
-      assetAccountLabel: label(aAcc),
-      depAccountLabel: label(dAcc),
-      accumAccountLabel: label(accAcc),
+      depreciationAccountId: hasDepreciation ? get('depreciation_account_id') : '',
+      accumulatedDepAccountId: hasDepreciation ? get('accumulated_dep_account_id') : '',
+      depreciationMethod: hasDepreciation ? 'straight_line' : 'none',
+      openingAccumulated: csvAmount(get('opening_accumulated')),
+      remainingMonths: csvMonths(get('remaining_months')),
+      closedMonths: isOneOf(CLOSED_MONTHS_DECISIONS, closedMonths) ? closedMonths : null,
+      assetAccountLabel: assetAccount ? `${assetAccount.accountNumber} ${assetAccount.name}` : '?',
     };
     const errs: string[] = [];
-    const empty = (column: string) => i18n.t('finance:fixedAssetUtils.import.emptyField', { column });
-    const invalid = (column: string) => i18n.t('finance:fixedAssetUtils.import.invalidField', { column });
-    const unknown = (column: string) => i18n.t('finance:fixedAssetUtils.import.unknownField', { column });
-    if (!row.name) errs.push(empty('name'));
-    if (!row.category) errs.push(empty('category'));
-    if (!row.acquisitionDate) errs.push(empty('acquisition_date'));
-    if (!(row.acquisitionCost > 0)) errs.push(invalid('acquisition_cost'));
-    if (!(row.usefulLifeMonths > 0)) errs.push(invalid('useful_life_months'));
-    if (!aAcc) errs.push(unknown('asset_account_id'));
-    if (!dAcc) errs.push(unknown('depreciation_account_id'));
-    if (!accAcc) errs.push(unknown('accumulated_dep_account_id'));
-    return errs.length > 0
-      ? { ...row, error: i18n.t('finance:fixedAssetUtils.import.rowError', { line: lineNo + 2, errors: errs.join('; ') }) }
-      : row;
+    const empty = (column: string) => errs.push(i18n.t('finance:fixedAssetUtils.import.emptyField', { column }));
+    const invalid = (column: string) => errs.push(i18n.t('finance:fixedAssetUtils.import.invalidField', { column }));
+    const unmapped = (column: string) => errs.push(i18n.t('finance:fixedAssetUtils.import.unmappedAccount', { column }));
+    if (!row.name) empty('name');
+    if (!row.category) empty('category');
+    if (!row.acquisitionDate) empty('acquisition_date');
+    if (!(row.acquisitionCost > 0)) invalid('acquisition_cost');
+    if (!['straight_line', 'none'].includes(method)) invalid('depreciation_method');
+    if (hasDepreciation && !(row.usefulLifeMonths > 0)) invalid('useful_life_months');
+    if (Number.isNaN(row.salvageValue)) invalid('salvage_value');
+    if (Number.isNaN(row.openingAccumulated)) invalid('opening_accumulated');
+    if (Number.isNaN(row.remainingMonths)) invalid('remaining_months');
+    if (closedMonths && !row.closedMonths) invalid('closed_months');
+    if (!assetAccount) unmapped('asset_account_id');
+    if (hasDepreciation && !roles.expense.some((a) => a.id === row.depreciationAccountId)) unmapped('depreciation_account_id');
+    if (hasDepreciation && !roles.accumulated.some((a) => a.id === row.accumulatedDepAccountId)) unmapped('accumulated_dep_account_id');
+    return errs.length > 0 ? { ...row, error: rowError(line, errs) } : row;
   });
   return { ok: true, rows };
 }
 
-/** Request body for POST /fixed-assets/import (preview-only fields dropped). */
+export const rowError = (line: number, errors: readonly string[]): string =>
+  i18n.t('finance:fixedAssetUtils.import.rowError', { line, errors: errors.join('; ') });
+
+/** The rows as registered from `source`: an opening balance without its accumulated depreciation is an error, never 0. */
+export function checkImportSource(rows: readonly ParsedImportRow[], source: string): ParsedImportRow[] {
+  return rows.map((r, i) =>
+    source === 'OPENING' && !r.error && r.depreciationMethod !== 'none' && r.openingAccumulated === null
+      ? { ...r, error: rowError(i + 2, [i18n.t('finance:fixedAssetUtils.import.emptyField', { column: 'opening_accumulated' })]) }
+      : r,
+  );
+}
+
+/** Rows of POST /fixed-assets/import (preview-only fields and empty cells dropped). */
 export function toImportPayload(rows: readonly ParsedImportRow[]) {
   return {
     assets: rows.map((r) => ({
@@ -194,11 +237,19 @@ export function toImportPayload(rows: readonly ParsedImportRow[]) {
       description: r.description,
       acquisitionDate: r.acquisitionDate,
       acquisitionCost: r.acquisitionCost,
-      usefulLifeMonths: r.usefulLifeMonths,
-      salvageValue: r.salvageValue,
+      depreciationMethod: r.depreciationMethod,
       assetAccountId: r.assetAccountId,
-      depreciationAccountId: r.depreciationAccountId,
-      accumulatedDepAccountId: r.accumulatedDepAccountId,
+      ...(r.depreciationMethod === 'none'
+        ? {}
+        : {
+            usefulLifeMonths: r.usefulLifeMonths,
+            salvageValue: r.salvageValue,
+            depreciationAccountId: r.depreciationAccountId,
+            accumulatedDepAccountId: r.accumulatedDepAccountId,
+          }),
+      ...(r.openingAccumulated === null ? {} : { openingAccumulated: r.openingAccumulated }),
+      ...(r.remainingMonths === null ? {} : { remainingMonths: r.remainingMonths }),
+      ...(r.closedMonths ? { closedMonths: r.closedMonths } : {}),
     })),
   };
 }

@@ -31,6 +31,7 @@ function asset(status = 'Active'): FixedAssetRow {
     accumulatedDepreciation: '2000000.00',
     bookValue: '10000000.00',
     status,
+    acquisitionSource: 'NEW_JOURNAL',
     assetAccount: { accountNumber: '1.6.1', name: 'Mesin' },
     depreciationAccount: { accountNumber: '6.9.1', name: 'Beban Penyusutan' },
     accumulatedDepAccount: { accountNumber: '1.6.9', name: 'Akumulasi Penyusutan' },

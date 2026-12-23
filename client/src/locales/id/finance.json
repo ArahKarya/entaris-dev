@@ -820,7 +820,8 @@
       "assetAccount": "Akun aset",
       "depreciationAccount": "Akun beban penyusutan",
       "accumulatedAccount": "Akun akumulasi penyusutan",
-      "description": "Keterangan"
+      "description": "Keterangan",
+      "acquisitionJournal": "Jurnal perolehan"
     },
     "months_one": "{{count, number}} bulan",
     "months_other": "{{count, number}} bulan",
@@ -861,7 +862,14 @@
       "action": "Susulkan ke Laba Ditahan",
       "failed": "Bulan yang belum dibebankan tidak bisa diperiksa. Muat ulang halaman."
     },
-    "cancelDisposal": "Batalkan pelepasan"
+    "cancelDisposal": "Batalkan pelepasan",
+    "openingFrom": "{{amount}}, posisi per {{date}}",
+    "legacy": {
+      "summary": "Aset lama ini belum dipastikan: harga dan akumulasi penyusutannya belum dicocokkan dengan buku besar. Pastikan dulu sebelum melepasnya.",
+      "action": "Pastikan aset lama",
+      "needsRight": "Minta pemegang hak Jurnal manual ke akun kontrol untuk memastikannya."
+    },
+    "cancelRegistration": "Batalkan pendaftaran"
   },
   "fixedAssetEditDialog": {
     "updated": "Aset diperbarui.",
@@ -874,7 +882,7 @@
     "name": "Nama",
     "category": "Kategori",
     "description": "Keterangan",
-    "lockedNote": "Hanya nama, kategori, keterangan, dan aset EAM terkait yang bisa diubah. Harga perolehan, masa manfaat, dan akun GL terkunci. Jangan melepas aset untuk mengoreksinya, karena pelepasan memposting laba/rugi.",
+    "lockedNote": "Hanya nama, kategori, keterangan, dan aset EAM terkait yang bisa diubah. Harga perolehan, masa manfaat, dan akun GL terkunci. Bila salah ketik, batalkan pendaftarannya dari detail aset selama belum ada penyusutan yang diposting, lalu daftarkan ulang. Jangan melepas aset untuk mengoreksinya, karena pelepasan memposting laba/rugi.",
     "cancel": "Batal",
     "save": "Simpan perubahan"
   },
@@ -888,12 +896,13 @@
       "salvageValue": "Nilai sisa tidak boleh negatif.",
       "assetAccount": "Pilih akun aset.",
       "depreciationAccount": "Pilih akun beban penyusutan.",
-      "accumulatedAccount": "Pilih akun akumulasi penyusutan."
+      "accumulatedAccount": "Pilih akun akumulasi penyusutan.",
+      "salvageTooHigh": "Nilai sisa tidak boleh melebihi harga perolehan."
     },
     "created": "Aset tetap dibuat.",
     "createFailed": "Gagal membuat aset tetap",
     "title": "Tambah Aset Tetap",
-    "description": "Jadwal penyusutan garis lurus dibuat otomatis per bulan setelah tanggal perolehan.",
+    "description": "Aset dicatat bersama sumber perolehannya. Jadwal penyusutan garis lurus dibuat otomatis per bulan.",
     "fields": {
       "name": "Nama aset",
       "category": "Kategori",
@@ -915,13 +924,14 @@
     "importFailed": "Gagal import.",
     "readFailed": "Gagal membaca berkas CSV: {{reason}}",
     "title": "Impor Aset Tetap (CSV)",
-    "description": "Buat banyak aset sekaligus; jadwal penyusutan dibuat otomatis.",
+    "description": "Daftarkan banyak aset sekaligus dengan satu sumber perolehan. Semua baris tersimpan atau tidak sama sekali.",
     "format": {
       "title": "Format CSV",
       "required": "Kolom wajib (header tidak peka huruf besar/kecil):",
       "accountUuid": "(UUID akun)",
-      "optional": "Opsional: <code>description</code>, <code>salvage_value</code>",
-      "download": "Unduh template"
+      "optional": "Opsional: <code>description</code>, <code>salvage_value</code>, <code>depreciation_method</code> (straight_line, atau none untuk tanah)",
+      "download": "Unduh template",
+      "opening": "Saldo awal: <code>opening_accumulated</code> wajib, <code>remaining_months</code> selama masih ada yang disusutkan. Bulan di tahun buku tertutup: <code>closed_months</code> diisi IN_OPENING (sudah dibebankan) atau ARREARS (susulkan). Angka tanpa pemisah ribuan."
     },
     "choose": "Pilih file CSV",
     "chooseAnother": "Pilih file lain",
@@ -985,7 +995,8 @@
       "dateRange": "Rentang tanggal perolehan",
       "category": "Kategori",
       "allCategories": "Semua kategori",
-      "categorySearch": "Cari kategori…"
+      "categorySearch": "Cari kategori…",
+      "allSources": "Semua sumber"
     },
     "table": {
       "label": "Daftar aset tetap",
@@ -995,6 +1006,14 @@
       "title": "Belum ada aset tetap",
       "description": "Aset yang Anda tambahkan atau impor akan muncul di sini beserta jadwal penyusutannya.",
       "action": "Tambah aset pertama"
+    },
+    "toConfirm": "Perlu dipastikan",
+    "legacy": {
+      "label": "Aset lama yang belum dipastikan",
+      "summary_one": "{{count, number}} aset lama belum dipastikan terhadap buku besar, jadi belum bisa dilepas.",
+      "summary_other": "{{count, number}} aset lama belum dipastikan terhadap buku besar, jadi belum bisa dilepas.",
+      "show": "Tampilkan",
+      "viaCsv": "Pastikan lewat CSV"
     }
   },
   "fixedAssetUtils": {
@@ -1011,8 +1030,11 @@
       "missingColumns": "Kolom wajib hilang: {{columns}}.",
       "emptyField": "{{column}} kosong",
       "invalidField": "{{column}} tidak valid",
-      "unknownField": "{{column}} tidak dikenal",
-      "rowError": "Baris {{line}}: {{errors}}"
+      "rowError": "Baris {{line}}: {{errors}}",
+      "unmappedAccount": "{{column}} bukan akun yang dipetakan ke perannya di Akun Sistem",
+      "notLegacy": "{{column}} bukan aset lama yang perlu dipastikan",
+      "duplicateAsset": "{{column}} muncul lebih dari sekali",
+      "unknownJournal": "jurnal {{number}} tidak ditemukan"
     }
   },
   "fixedAssetsPage": {
@@ -2750,5 +2772,113 @@
     "outstanding": "sisa {{amount}}",
     "amountAria": "Jumlah offset ke {{number}}",
     "full": "Penuh"
+  },
+  "assetAcquisition": {
+    "source": "Sumber perolehan",
+    "sourcePlaceholder": "Pilih…",
+    "sourceHint": "Dari mana harga aset ini masuk ke buku besar.",
+    "sources": {
+      "NEW_JOURNAL": "Buat jurnal perolehan",
+      "LINK_JOURNAL": "Tautkan jurnal yang sudah ada",
+      "OPENING": "Saldo awal",
+      "LEGACY": "Aset lama"
+    },
+    "hints": {
+      "NEW_JOURNAL": "Diposting: Dr akun aset, Cr akun lawan, bertanggal perolehan.",
+      "LINK_JOURNAL": "Pembeliannya sudah dijurnal. Tidak ada jurnal perolehan baru.",
+      "OPENING": "Aset yang sudah dimiliki sebelum tanggal cut-over."
+    },
+    "confirmHints": {
+      "LINK_JOURNAL": "Aset dibeli sesudah tanggal cut-over. Pilih jurnal yang mencatat pembeliannya.",
+      "OPENING": "Aset sudah dimiliki sebelum tanggal cut-over, dan harga serta akumulasinya sudah ada di buku besar. Tidak ada jurnal baru."
+    },
+    "counterAccount": "Akun lawan",
+    "counterHint": "Kas, bank, atau hutang leasing/bank. Hutang Usaha tidak bisa dipilih.",
+    "costVatHint": "Isi tanpa PPN bila PPN-nya dikreditkan, termasuk PPN bila tidak dapat dikreditkan.",
+    "journal": "Jurnal pembelian",
+    "journalPlaceholder": "Pilih jurnal…",
+    "journalSearch": "Cari nomor atau keterangan jurnal…",
+    "journalHint": "Jurnal yang mendebit akun aset ini. Beberapa aset boleh memakai jurnal yang sama.",
+    "journalPartial_one": "Hanya {{count, number}} jurnal terbaru yang ditampilkan. Cari nomornya bila belum terlihat.",
+    "journalPartial_other": "Hanya {{count, number}} jurnal terbaru yang ditampilkan. Cari nomornya bila belum terlihat.",
+    "journalNoAccess": "Memilih jurnal butuh hak lihat Jurnal.",
+    "journalFailed": "Daftar jurnal gagal dimuat. Coba lagi.",
+    "openingJournal": "Saldo awal di buku besar",
+    "openingJournalHint": "Periksa saldo awal akun aset di Daftar Akun dulu. Pilihan yang salah mencatat aset dua kali.",
+    "openingInGl": "Sudah ada, tanpa jurnal baru",
+    "openingPost": "Belum ada, posting jurnal saldo awal",
+    "openingAccumulated": "Akumulasi penyusutan awal",
+    "openingAccumulatedHint": "Sampai sehari sebelum cut-over. Bila tahun cut-over sudah ditutup, sampai sehari sebelum tahun buku terbuka paling awal. Isi 0 bila belum pernah disusutkan.",
+    "remainingMonths": "Sisa umur (bulan)",
+    "remainingMonthsHint": "Dihitung sejak tanggal cut-over.",
+    "method": "Metode penyusutan",
+    "methodNoneHint": "Untuk tanah: tanpa jadwal dan tanpa akun penyusutan.",
+    "roleEmpty": "Belum ada akun untuk peran ini. Petakan di Pengaturan, Akun Sistem.",
+    "confirmNotInGl": "Sudah saya periksa: belum ada di saldo awal buku besar.",
+    "closedMonths": {
+      "label": "Penyusutan bulan-bulan itu",
+      "IN_OPENING": "Sudah dibebankan di buku besar",
+      "ARREARS": "Belum dibebankan, susulkan sekarang",
+      "needsRight": "Menyusulkan bulan yang belum dibebankan butuh hak Jurnal manual ke akun kontrol.",
+      "accumulated": "Jumlah yang sudah dibebankan",
+      "accumulatedHint": "Kosongkan bila sama dengan jadwal penyusutannya.",
+      "monthsHint": "Kosongkan bila sisa umurnya sesuai jadwal."
+    },
+    "errors": {
+      "source": "Pilih sumber perolehan.",
+      "counterAccount": "Pilih akun lawan.",
+      "journal": "Pilih jurnal pembelian.",
+      "openingJournal": "Pilih apakah saldo awalnya sudah ada di buku besar.",
+      "openingAccumulated": "Isi akumulasi penyusutan awal, 0 bila belum ada.",
+      "openingTooHigh": "Melebihi harga perolehan dikurangi nilai sisa.",
+      "remainingMonths": "Isi sisa umur, minimal 1 bulan (bilangan bulat).",
+      "accountsFailed": "Daftar akun gagal dimuat. Tutup lalu buka lagi."
+    }
+  },
+  "confirmLegacyDialog": {
+    "title": "Pastikan aset lama",
+    "description": "{{number}} · {{name}}",
+    "posted": "Penyusutan yang sudah diposting",
+    "bookValue": "Nilai buku sesudah dipastikan",
+    "accumulatedHintPosted": "Sampai sehari sebelum cut-over, tanpa {{amount}} yang sudah diposting dari jadwal aset ini. Isi 0 bila belum ada.",
+    "confirmed": "Perolehan aset {{number}} dipastikan.",
+    "failed": "Gagal memastikan aset lama.",
+    "cancel": "Batal",
+    "submit": "Pastikan aset"
+  },
+  "confirmLegacyListDialog": {
+    "title": "Pastikan aset lama lewat CSV",
+    "description": "Unduh daftarnya, isi sumber dan angka awalnya, lalu unggah kembali. Semua baris tersimpan atau tidak sama sekali.",
+    "help": "Baris yang acquisition_source-nya kosong dilewati. Isi kolom itu dengan:",
+    "helpOpening": "OPENING dan opening_accumulated (tanpa posted_depreciation), untuk aset yang dimiliki sebelum cut-over. remaining_months hanya bila jadwalnya sudah habis.",
+    "helpLink": "LINK_JOURNAL dan journal_number, untuk aset yang dibeli sesudahnya. closed_months diisi IN_OPENING atau ARREARS bila sebagian bulannya ada di tahun buku tertutup.",
+    "download_one": "Unduh daftar ({{count, number}} aset)",
+    "download_other": "Unduh daftar ({{count, number}} aset)",
+    "truncated_one": "Daftar dibatasi {{count, number}} aset pertama. Sisanya muncul sesudah aset ini dipastikan.",
+    "truncated_other": "Daftar dibatasi {{count, number}} aset pertama. Sisanya muncul sesudah aset ini dipastikan.",
+    "file": "Berkas CSV yang sudah diisi",
+    "preview": "Aset yang akan dipastikan",
+    "skipped_one": "{{count, number}} baris dilewati karena acquisition_source kosong.",
+    "skipped_other": "{{count, number}} baris dilewati karena acquisition_source kosong.",
+    "nothingFilled": "Belum ada baris yang acquisition_source-nya diisi.",
+    "tooMany_one": "Paling banyak {{count, number}} aset sekaligus. Bagi menjadi beberapa berkas.",
+    "tooMany_other": "Paling banyak {{count, number}} aset sekaligus. Bagi menjadi beberapa berkas.",
+    "loadFailed": "Daftar aset lama gagal dimuat. Tutup lalu buka lagi.",
+    "confirmed_one": "{{count, number}} aset lama dipastikan.",
+    "confirmed_other": "{{count, number}} aset lama dipastikan.",
+    "submit_one": "Pastikan {{count, number}} aset",
+    "submit_other": "Pastikan {{count, number}} aset"
+  },
+  "cancelRegistrationDialog": {
+    "title": "Batalkan pendaftaran aset?",
+    "description": "{{number}} · {{name}}. Untuk salah ketik saja; aset yang dijual atau rusak dilepas. Tidak bisa dikembalikan, tetapi asetnya bisa didaftarkan ulang.",
+    "effectVoid": "Jurnal {{journal}} di-void dan jadwal penyusutannya dihapus.",
+    "effectKeep": "Jadwal penyusutannya dihapus. Jurnal di buku besar tidak berubah.",
+    "effectNone": "Jadwal penyusutannya dihapus. Aset lama ini tidak punya jurnal perolehan, jadi buku besar tidak berubah.",
+    "reason": "Alasan (opsional)",
+    "reasonPlaceholder": "Mis. salah harga atau salah akun",
+    "confirm": "Batalkan pendaftaran",
+    "cancelled": "Pendaftaran aset dibatalkan.",
+    "failed": "Gagal membatalkan pendaftaran aset."
   }
 }

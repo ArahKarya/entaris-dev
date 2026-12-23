@@ -5,9 +5,9 @@
  * un-posting the latest depreciation period and cancelling a disposal also need the `doc.cancel`
  * capability, catching up months never charged needs `journal.control`.
  */
-import { useCallback, useMemo, useState } from 'react';
+import { useCallback, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { Download, Plus, Upload } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { toast } from 'sonner';
@@ -35,7 +35,6 @@ import { MONTH_PATTERN, downloadCsv, previousMonth, toFixedAssetCsv } from '@/co
 import {
   FIXED_ASSET_ENDPOINT,
   FIXED_ASSET_FILTER_KEYS,
-  type CoaOption,
   type DepreciationPostTarget,
   type FixedAssetRow,
 } from '@/components/fixed-assets/types';
@@ -113,15 +112,6 @@ export default function FixedAssetsPage() {
   );
   const closeAsset = () => patchParams({ [ASSET_PARAM]: null });
 
-  const coaQuery = useQuery({
-    queryKey: ['coa-flat'],
-    queryFn: async () => {
-      const res = await api.get<CoaOption[] | { data: CoaOption[] }>('/coa/flat');
-      return Array.isArray(res.data) ? res.data : res.data.data;
-    },
-    enabled: canEdit && (createOpen || importOpen),
-  });
-
   // Row actions post journals: one key per target until a post succeeds, so a retried click replays.
   const { key: idempotencyKey, renew: renewIdempotencyKey } = useIdempotencyKey();
   const depreciateMut = useMutation({
@@ -173,8 +163,6 @@ export default function FixedAssetsPage() {
       setExporting(false);
     }
   };
-
-  const coa = useMemo(() => coaQuery.data ?? [], [coaQuery.data]);
 
   return (
     // Manual activation: avoids two history entries per click (see DeliveryOrders).
@@ -246,8 +234,8 @@ export default function FixedAssetsPage() {
 
       {canEdit && (
         <>
-          <FixedAssetFormDialog open={createOpen} onOpenChange={setCreateOpen} coa={coa} coaLoading={coaQuery.isLoading} />
-          <FixedAssetImportDialog open={importOpen} onOpenChange={setImportOpen} coa={coa} />
+          <FixedAssetFormDialog open={createOpen} onOpenChange={setCreateOpen} />
+          <FixedAssetImportDialog open={importOpen} onOpenChange={setImportOpen} />
           <FixedAssetEditDialog asset={editTarget} onClose={() => setEditTarget(null)} />
         </>
       )}

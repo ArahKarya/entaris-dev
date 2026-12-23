@@ -8,6 +8,13 @@ export interface AccountRef {
   name: string;
 }
 
+export interface JournalRef {
+  id: string;
+  entryNumber: string;
+  date: string;
+  status: string;
+}
+
 export interface DepreciationEntryRow {
   id: string;
   periodDate: string;
@@ -30,13 +37,20 @@ export interface FixedAssetRow {
   accumulatedDepreciation: Money;
   bookValue: Money;
   status: string;
+  /** NEW_JOURNAL, LINK_JOURNAL, OPENING or LEGACY (old asset, still to be confirmed). */
+  acquisitionSource: string;
+  /** Accumulated depreciation up to the day before openingAsOf, not charged by this asset's schedule. */
+  openingAccumulated?: Money;
+  openingAsOf?: string | null;
+  /** Detail only; the journal that carries the cost, null for an old asset or an opening already in the ledger. */
+  acquisitionJournalEntry?: JournalRef | null;
   disposalDate?: string | null;
   /** Without VAT. */
   disposalAmount?: Money | null;
   disposalKind?: string | null;
   disposalNotes?: string | null;
   /** Detail only (GET /:id); null for an asset disposed of before disposals were posted. */
-  disposalJournalEntry?: { id: string; entryNumber: string; date: string; status: string } | null;
+  disposalJournalEntry?: JournalRef | null;
   proceedsAccount?: AccountRef | null;
   buyerParty?: { id: string; name: string } | null;
   assetAccount: AccountRef;
@@ -101,5 +115,5 @@ export const ACTIVE_STATUS = 'Active';
 
 export const FIXED_ASSET_ENDPOINT = '/fixed-assets';
 /** Register filters kept in the URL (each is also an API param). */
-export const FIXED_ASSET_FILTER_KEYS = ['status', 'category', 'startDate', 'endDate'] as const;
+export const FIXED_ASSET_FILTER_KEYS = ['status', 'acquisitionSource', 'category', 'startDate', 'endDate'] as const;
 export type FixedAssetFilterKey = (typeof FIXED_ASSET_FILTER_KEYS)[number];
