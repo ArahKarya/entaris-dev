@@ -66,6 +66,7 @@ const ID_BY_RESOURCE: Record<string, Source> = {
   'crm/activities': { model: 'crmActivity', fields: ['summary'], ambiguous: true },
   'project-guarantees': { model: 'projectGuarantee', fields: ['guaranteeNumber'] },
   'cash-book-drafts': { model: 'cashBookDraft', fields: ['draftNumber'] },
+  'cash-book-drafts/rows': { model: 'cashBookDraftRow', fields: ['description'], ambiguous: true },
   'stock-opname': { model: 'stockOpname', fields: ['opnameNumber'] },
   'fixed-assets': { model: 'fixedAsset', fields: ['assetNumber', 'name'] },
   warehouses: WAREHOUSE,
@@ -143,6 +144,7 @@ const BY_NAME: Record<string, Source> = {
   toLocationId: GA_LOCATION,
   picUserId: USER,
   assignedToId: USER,
+  employeeId: USER,
   inspectorUserId: USER,
 };
 

@@ -137,6 +137,7 @@ async function draft(tx: Tx, b: Books, userId: string, rows: RowFixture[]) {
     data: rows.map((r, i) => ({
       draftId: created.id, idx: i + 1, rowDate: DAY, description: `IT-CBC ${Y} baris ${i + 1}`,
       amount: r.amount ?? '5000000', direction: r.direction, txnType: r.txnType, accountId: r.accountId,
+      employeeId: r.txnType === 'uang_muka' ? userId : null,
     })),
   });
   return created.id;

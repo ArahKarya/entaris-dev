@@ -3,6 +3,7 @@ import type { FixedAsset, Prisma } from '@prisma/client';
 import type { SystemAccountRole } from '../../types/systemAccounts';
 import { systemAccounts } from '../../services/systemAccounts';
 import { findGuaranteeRegisterDiffs } from '../../services/guarantees/guaranteeRegisterCheck';
+import { findEmployeeAdvanceDiffs } from '../../services/employeeAdvanceCheck';
 import { createPaymentRequestInTx, payPaymentRequestInTx } from '../../services/paymentRequestService';
 import type { AcquisitionSource } from '../../services/assets/assetRegisterAsOf';
 import { findFixedAssetRegisterDiffs } from '../../services/assets/fixedAssetRegisterCheck';
@@ -290,6 +291,7 @@ type RegisterFinder = (db: Tx, opts: { asOf: string }) => Promise<readonly Regis
 const REGISTER_FINDERS: Partial<Record<RegisterName, RegisterFinder>> = {
   assets: findFixedAssetRegisterDiffs,
   guarantees: findGuaranteeRegisterDiffs,
+  advances: findEmployeeAdvanceDiffs,
 };
 
 /** Difference per account of the named registers as of a day, zero differences left out. */

@@ -1,0 +1,90 @@
+// Pure rules of the employee advance sub-ledger (E8-R11): open cash book amounts, the account an advance
+// stands on per day, and the standing of each employee.
+import Decimal from 'decimal.js';
+import { describe, expect, it } from 'vitest';
+import { advancesPerAccount, advanceStandings, openAmounts, type AdvanceFacts, type RequestAdvance } from '../employeeAdvanceLedger';
+import type { PostedAdvanceRow } from '../cashBookEmployee';
+import type { RoleTrail } from '../ledger/roleAccountTrail';
+
+const at = (day: string) => new Date(`${day}T09:00:00+07:00`);
+const amounts = (...list: number[]) => list.map((a) => new Decimal(a));
+
+function request(over: Partial<RequestAdvance> & { cleared?: Array<{ day: string; amount: Decimal }> } = {}): RequestAdvance {
+  const day = over.day ?? '2472-12-20';
+  return {
+    id: 'r1', number: 'PP-1', employeeId: 'andi', description: 'Dinas', settlementStatus: 'OPEN', accountId: 'old', journalEntryId: 'j1',
+    postedAt: at(day), day, amount: new Decimal(5), cleared: [], ...over,
+  };
+}
+function row(amount: number, day: string, over: Partial<PostedAdvanceRow> = {}): PostedAdvanceRow {
+  return {
+    id: `row-${day}`, number: 'DKB-1 #1', employeeId: 'budi', description: 'Kasbon', accountId: 'old', journalEntryId: `j-${day}`,
+    postedAt: at(day), day, amount: new Decimal(amount), ...over,
+  };
+}
+const facts = (requests: RequestAdvance[], cashBook: PostedAdvanceRow[] = []): AdvanceFacts => ({ requests, cashBook });
+const moved = (day: string): RoleTrail => ({ role: 'EMPLOYEE_ADVANCE', steps: [{ fromAccountId: 'old', toAccountId: 'new', createdAt: at(day), day }] });
+const STAYS: RoleTrail = { role: 'EMPLOYEE_ADVANCE', steps: [] };
+const perAccount = (f: AdvanceFacts, trail: RoleTrail, asOf: string) =>
+  Object.fromEntries([...advancesPerAccount(f, trail, asOf)].map(([id, a]) => [id, a.toNumber()]));
+
+describe('openAmounts', () => {
+  it.each([
+    ['nothing returned', [2, 3], [2, 3]],
+    ['a return closes the oldest advance first', [2, 3, -2.5], [0, 2.5, 0]],
+    ['everything returned', [2, -2], [0, 0]],
+    ['returned more than advanced', [2, -1, -3], [0, 0, -2]],
+    ['no rows', [], []],
+  ])('%s', (_label, given, open) => {
+    expect(openAmounts(amounts(...given)).map((a) => a.toNumber())).toEqual(open);
+  });
+});
+
+describe('advancesPerAccount', () => {
+  it('moves an advance with its role from the day of the reclass', () => {
+    const f = facts([request()], [row(2, '2472-12-28')]);
+    expect(perAccount(f, moved('2473-01-05'), '2472-12-31')).toEqual({ old: 7 });
+    expect(perAccount(f, moved('2473-01-05'), '2473-01-05')).toEqual({ new: 7 });
+  });
+
+  it('counts a settlement where its advance stands that day, also one written after the move and dated before it', () => {
+    const f = facts([request({ cleared: [{ day: '2472-12-24', amount: new Decimal(5) }] })]);
+    expect(perAccount(f, moved('2473-01-05'), '2472-12-23')).toEqual({ old: 5 });
+    expect(perAccount(f, moved('2473-01-05'), '2472-12-31')).toEqual({ old: 0 });
+    expect(perAccount(f, moved('2473-01-05'), '2473-01-10')).toEqual({ new: 0 });
+  });
+
+  it('keeps a cash book row written after the move on the account it posted to', () => {
+    const f = facts([], [row(2, '2472-12-28', { accountId: 'new', postedAt: at('2473-01-06') })]);
+    expect(perAccount(f, moved('2473-01-05'), '2472-12-31')).toEqual({ new: 2 });
+  });
+
+  it('leaves out what is dated later', () => {
+    expect(perAccount(facts([request()], [row(2, '2472-12-28')]), STAYS, '2472-12-19')).toEqual({});
+  });
+});
+
+describe('advanceStandings', () => {
+  it('lists open documents per employee, the largest balance first', () => {
+    const f = facts(
+      [request({ cleared: [{ day: '2473-01-10', amount: new Decimal(5) }] })],
+      [row(2, '2472-12-01'), row(4, '2472-12-11'), row(-3, '2472-12-15')],
+    );
+    expect(advanceStandings(f, '2472-12-31')).toMatchObject([
+      { employeeId: 'andi', oldestDays: 11, documents: [{ source: 'REQUEST', number: 'PP-1' }] },
+      { employeeId: 'budi', oldestDays: 20, documents: [{ source: 'CASH_BOOK', day: '2472-12-11' }] },
+    ]);
+    const [budi, ...others] = advanceStandings(f, '2473-01-10');
+    expect(others).toEqual([]);
+    expect([budi.balance, budi.requestBalance, budi.cashBookBalance, budi.documents[0].remaining].map(Number)).toEqual([3, 0, 3, 3]);
+  });
+
+  it('puts rows without an employee first, each on its own', () => {
+    const nobody = { employeeId: null };
+    const f = facts([request()], [row(2, '2472-12-01', nobody), row(-2, '2472-12-05', nobody)]);
+    const [first] = advanceStandings(f, '2472-12-31');
+    expect(first.employeeId).toBeNull();
+    expect(Number(first.balance)).toBe(0);
+    expect(first.documents.map((d) => Number(d.remaining))).toEqual([2, -2]);
+  });
+});

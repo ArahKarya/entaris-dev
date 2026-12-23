@@ -58,8 +58,17 @@ const matches = (obj: any, where: any): boolean =>
     return obj[k] === v;
   });
 
+const USERS = [
+  { id: 'emp-budi', fullName: 'Budi Santoso' },
+  { id: 'emp-sari', fullName: 'Sari Dewi' },
+];
+const REQUESTS = [
+  { id: 'pd-sari', number: 'PD-1', requesterId: 'emp-sari', settlementStatus: 'OPEN', type: { kind: 'CASH_ADVANCE' } },
+  { id: 'pd-reimburse', number: 'PD-2', requesterId: 'emp-sari', settlementStatus: null, type: { kind: 'REIMBURSEMENT' } },
+];
+
 /** In-memory fake of the Prisma tx surface used by the cash book services. */
-function makeDb(opts: { existingRows?: any[]; learned?: any[]; ledger?: any[]; payments?: any[] } = {}) {
+function makeDb(opts: { existingRows?: any[]; learned?: any[]; ledger?: any[]; payments?: any[]; advances?: any[] } = {}) {
   const drafts = new Map<string, any>();
   const rows = new Map<string, any>();
   const maps: any[] = [...(opts.learned ?? [])];
@@ -119,7 +128,15 @@ function makeDb(opts: { existingRows?: any[]; learned?: any[]; ledger?: any[]; p
     // Ledger entries of the cash account (the where of loadLedgerMatches is not modelled: it filters again in code).
     accountingLedgerEntry: { findMany: vi.fn(async () => ledger) },
     payment: { findMany: vi.fn(async ({ where }: any) => (opts.payments ?? []).filter((p) => where.id.in.includes(p.id))) },
-    user: { findUnique: vi.fn(async () => ({ id: 'u1', fullName: 'Staf' })) },
+    user: {
+      findUnique: vi.fn(async () => ({ id: 'u1', fullName: 'Staf' })),
+      findMany: vi.fn(async ({ where }: any) => USERS.filter((u) => matches(u, where))),
+    },
+    // Lookup by id only; the open requests of a person are covered by cashBookEmployee.integration.test.ts.
+    paymentRequest: { findMany: vi.fn(async ({ where }: any) => (where.id ? REQUESTS.filter((r) => where.id.in.includes(r.id)) : [])) },
+    // The posted advance rows (loadAdvanceMovements) and the advisory locks.
+    $queryRaw: vi.fn(async () => opts.advances ?? []),
+    $executeRaw: vi.fn(async () => 0),
     // By id: the posted rows' journals. Otherwise the remap journals of loadFormerRoleMoves (none).
     systemAccountRoleMove: { findMany: vi.fn(async () => []) },
     fixedAsset: { findMany: vi.fn(async () => []) },
@@ -152,8 +169,8 @@ describe('createCashBookDraft', () => {
       rows: [
         { date: '2026-10-03', description: 'Beli ATK', keluar: 125000, txnType: 'pengeluaran', accountCode: '6.1', confidence: 0.92 },
         { date: '2026-10-04', description: 'Setoran penjualan tunai', masuk: '500.000', txnType: 'pemasukan', accountCode: '4.1', confidence: 0.8 },
-        { description: 'Kasbon Budi', keluar: 200000, txnType: 'uang_muka', confidence: 0.9 },
-        { description: 'Budi kembalikan kasbon', masuk: 50000, txnType: 'terima_kasbon', confidence: 0.9 },
+        { description: 'Kasbon Budi', keluar: 200000, txnType: 'uang_muka', confidence: 0.9, employeeId: 'emp-budi' },
+        { description: 'Budi kembalikan kasbon', masuk: 50000, txnType: 'terima_kasbon', confidence: 0.9, employeeId: 'emp-budi' },
         { description: 'Entah apa', keluar: 5000, txnType: 'lainnya', confidence: 0.2 },
       ],
     }, ACTOR);
@@ -435,6 +452,94 @@ describe('editing', () => {
   });
 });
 
+describe('employee of the advance rows (E8-R11)', () => {
+  const create = async (rows: any[]) => {
+    const made = makeDb();
+    const out = await createCashBookDraft(made.tx, { ...BASE, rows }, ACTOR);
+    return { ...made, id: out.draft.id };
+  };
+
+  it('saves a row without an employee for review, and drops a pick that cannot be used', async () => {
+    const { tx } = await create([
+      { description: 'Kasbon Budi', keluar: 10, txnType: 'uang_muka', confidence: 0.9 },
+      { description: 'Kasbon', keluar: 20, txnType: 'uang_muka', confidence: 0.9, employeeId: 'nobody' },
+      { description: 'Kasbon', keluar: 30, txnType: 'uang_muka', confidence: 0.9, employeeId: 'emp-budi', paymentRequestId: 'pd-sari' },
+      { description: 'Kasbon', keluar: 40, txnType: 'uang_muka', confidence: 0.9, paymentRequestId: 'pd-sari' },
+      { description: 'Beli ATK', keluar: 50, accountCode: '6.1', confidence: 0.9, employeeId: 'emp-budi' },
+    ]);
+    const rows = draftRows(tx);
+    expect(rows.map((r: any) => [r.employeeId, r.paymentRequestId, r.needsReview])).toEqual([
+      [null, null, true], [null, null, true], [null, null, true], ['emp-sari', 'pd-sari', false], [null, null, false],
+    ]);
+    expect(rows[0].reason).toBe('karyawan belum dipilih');
+    expect(rows[1].reason).toContain('Karyawan "nobody" tidak ditemukan.');
+    expect(rows[2].reason).toContain('Pengajuan PD-1 milik Sari Dewi, bukan karyawan baris ini.');
+    expect(rows[4].reason).toContain('hanya untuk baris kasbon');
+  });
+
+  it('suggests the employee named in the description without storing it', async () => {
+    const { db, id, tx } = await create([{ description: 'Kasbon Budi gudang', keluar: 10, txnType: 'uang_muka', confidence: 0.9 }]);
+    expect((await getCashBookDraftDetail(db, id))?.rows[0]).toMatchObject({ employeeId: null, employeeName: null, suggestedEmployee: { id: 'emp-budi', fullName: 'Budi Santoso' } });
+    expect(draftRows(tx)[0].employeeId).toBeNull();
+    await updateDraftRows(tx, id, [{ id: draftRows(tx)[0].id, employeeId: 'emp-budi' }]);
+    expect((await getCashBookDraftDetail(db, id))?.rows[0]).toMatchObject({ employeeId: 'emp-budi', employeeName: 'Budi Santoso', suggestedEmployee: null });
+  });
+
+  it('choosing the employee answers the review, unless the row may be a duplicate', async () => {
+    const { tx, id } = await create([
+      { description: 'Kasbon Budi', keluar: 10, txnType: 'uang_muka', confidence: 0.9 },
+      { description: 'Kasbon Budi', keluar: 10, txnType: 'uang_muka', confidence: 0.9 },
+    ]);
+    const [first, second] = draftRows(tx);
+    await updateDraftRows(tx, id, [{ id: first.id, employeeId: 'emp-budi' }, { id: second.id, employeeId: 'emp-budi' }]);
+    expect(draftRows(tx).map((r: any) => [r.employeeId, r.needsReview, r.reason])).toEqual([
+      ['emp-budi', false, null],
+      ['emp-budi', true, 'kemungkinan duplikat (sama dengan baris 1)'],
+    ]);
+    // Clearing it opens the review again.
+    await updateDraftRows(tx, id, [{ id: first.id, employeeId: null }]);
+    expect(draftRows(tx)[0]).toMatchObject({ employeeId: null, needsReview: true, reason: 'karyawan belum dipilih' });
+  });
+
+  it('choosing the employee does not confirm a type guessed with low confidence', async () => {
+    const { tx, id } = await create([{ description: 'Catatan buram', keluar: 10, txnType: 'uang_muka', confidence: 0.3 }]);
+    const rowId = draftRows(tx)[0].id;
+    await updateDraftRows(tx, id, [{ id: rowId, employeeId: 'emp-budi' }]);
+    expect(draftRows(tx)[0]).toMatchObject({ employeeId: 'emp-budi', needsReview: true, reason: null });
+    await updateDraftRows(tx, id, [{ id: rowId, reviewed: true }]);
+    expect(draftRows(tx)[0].needsReview).toBe(false);
+  });
+
+  it('clearing the request keeps the employee, also on a row without a request', async () => {
+    const { tx, id } = await create([
+      { description: 'Kasbon', keluar: 10, txnType: 'uang_muka', confidence: 0.9, employeeId: 'emp-budi' },
+      { description: 'Kasbon', keluar: 20, txnType: 'uang_muka', confidence: 0.9, paymentRequestId: 'pd-sari' },
+    ]);
+    const patches = draftRows(tx).map((r: any) => ({ id: r.id, paymentRequestId: null }));
+    for (let i = 0; i < 2; i += 1) {
+      await updateDraftRows(tx, id, patches);
+      expect(draftRows(tx).map((r: any) => [r.employeeId, r.paymentRequestId])).toEqual([['emp-budi', null], ['emp-sari', null]]);
+    }
+  });
+
+  it('follows the request, the row type and the confirmation', async () => {
+    const { tx, id } = await create([{ description: 'Kasbon', keluar: 10, txnType: 'uang_muka', confidence: 0.9 }]);
+    const rowId = draftRows(tx)[0].id;
+    const refused = await updateDraftRows(tx, id, [{ id: rowId, reviewed: true }]).catch((e) => e);
+    expect(refused).toMatchObject({ code: 'CASH_BOOK_EMPLOYEE_REQUIRED', rowErrors: [expect.stringContaining('Karyawan wajib dipilih')] });
+    await expect(updateDraftRows(tx, id, [{ id: rowId, paymentRequestId: 'pd-reimburse' }])).rejects.toThrow('PD-2 bukan pengajuan uang muka');
+
+    await updateDraftRows(tx, id, [{ id: rowId, paymentRequestId: 'pd-sari' }]);
+    expect(draftRows(tx)[0]).toMatchObject({ employeeId: 'emp-sari', paymentRequestId: 'pd-sari' });
+    // Another employee does not keep Sari's request; another type keeps neither.
+    await updateDraftRows(tx, id, [{ id: rowId, employeeId: 'emp-budi' }]);
+    expect(draftRows(tx)[0]).toMatchObject({ employeeId: 'emp-budi', paymentRequestId: null });
+    await updateDraftRows(tx, id, [{ id: rowId, txnType: 'pengeluaran', accountId: 'acc-atk' }]);
+    expect(draftRows(tx)[0]).toMatchObject({ txnType: 'pengeluaran', employeeId: null, needsReview: false });
+    await expect(updateDraftRows(tx, id, [{ id: rowId, employeeId: 'emp-budi' }])).rejects.toThrow(/hanya untuk baris kasbon/);
+  });
+});
+
 describe('postCashBookDraft', () => {
   async function seeded(rows?: any[], learned: any[] = []) {
     const made = makeDb({ learned });
@@ -443,7 +548,7 @@ describe('postCashBookDraft', () => {
       rows: rows ?? [
         { date: '2026-10-03', description: 'Beli ATK', keluar: 100, accountCode: '6.1', confidence: 0.9 },
         { date: '2026-10-04', description: 'Setoran penjualan', masuk: 300, accountCode: '4.1', confidence: 0.9 },
-        { description: 'Kasbon Budi', keluar: 50, txnType: 'uang_muka', confidence: 0.9 },
+        { description: 'Kasbon Budi', keluar: 50, txnType: 'uang_muka', confidence: 0.9, employeeId: 'emp-budi' },
       ],
     }, ACTOR);
     return { ...made, id: out.draft.id };
@@ -711,7 +816,7 @@ describe('postCashBookDraft', () => {
     it('does not learn untouched engine rows, advance types or blank patterns', async () => {
       const { db, tx, id } = await seeded([
         { description: 'Beli ATK', keluar: 10, accountCode: '6.1', confidence: 0.95 },
-        { description: 'Kasbon', keluar: 5, txnType: 'uang_muka', confidence: 0.9 },
+        { description: 'Kasbon', keluar: 5, txnType: 'uang_muka', confidence: 0.9, employeeId: 'emp-budi' },
         { description: '12345', keluar: 5, accountCode: '6.1', confidence: 0.9 },
       ]);
       await updateDraftRows(tx, id, [{ id: draftRows(tx)[1].id, accountId: 'acc-adv', reviewed: true }, { id: draftRows(tx)[2].id, reviewed: true }]);

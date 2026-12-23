@@ -43,6 +43,7 @@ import {
   PaymentRequestSettlementPreviewSchema,
   PaymentRequestVerifySchema,
 } from '../utils/schemas';
+import { ACTIVE_REQUEST_JOURNAL } from '../services/paymentRequestJournals';
 import { can, isSuperAdminRole } from '../services/permissionService';
 import eamRoutes from './paymentRequestEam';
 import {
@@ -80,6 +81,7 @@ import {
   type PrEvent,
 } from '../services/paymentRequestService';
 import { dispatchPaymentRequestEvents } from '../services/paymentRequestNotify';
+import { listEmployeeAdvances } from '../services/employeeAdvanceList';
 import {
   OUTSTANDING_SETTLEMENT_STATUSES,
   SETTLEMENT_OVERDUE_DAYS,
@@ -294,6 +296,18 @@ router.get('/advances/summary', async (req: AuthRequest, res) => {
   }
 });
 
+// GET /advances?asOf= — the advance sub-ledger on a day: requests and cash book advances per employee,
+// and its accounts against the general ledger. Same visibility as /advances/summary.
+router.get('/advances', async (req: AuthRequest, res) => {
+  try {
+    const ctx = await viewerOf(req);
+    const seesAll = ctx.isFinance || ctx.canViewAll || ctx.isSuperAdmin;
+    return res.json(await listEmployeeAdvances(prisma, req.query as Record<string, unknown>, seesAll ? {} : { employeeId: ctx.id }));
+  } catch (error) {
+    return fail(res, error, 'GET /payment-requests/advances', 'Gagal memuat uang muka karyawan.');
+  }
+});
+
 // GET /attachments/:attId — download / preview (same visibility as the request).
 router.get('/attachments/:attId', async (req: AuthRequest, res) => {
   try {
@@ -333,6 +347,15 @@ router.get('/:id', async (req: AuthRequest, res) => {
         settlementSupervisor: { select: { id: true, fullName: true } },
         settlementCashAccount: { select: { id: true, accountNumber: true, name: true } },
         settlementJournal: { select: { id: true, entryNumber: true, status: true } },
+        // Every active journal besides the payment; settlementJournal is the latest settlement only.
+        journals: {
+          where: ACTIVE_REQUEST_JOURNAL,
+          orderBy: [{ originDay: 'asc' }, { createdAt: 'asc' }],
+          select: {
+            id: true, kind: true, originDay: true, advanceAmount: true,
+            journalEntry: { select: { id: true, entryNumber: true, date: true, status: true } },
+          },
+        },
         settlementLines: {
           orderBy: { lineNo: 'asc' },
           include: { expenseAccount: { select: { id: true, accountNumber: true, name: true } } },

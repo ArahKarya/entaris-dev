@@ -163,13 +163,15 @@ function scheduleRecurring(ctx: DemoContext, acc: () => BackOfficeAccounts): voi
 }
 
 function scheduleCashBook(ctx: DemoContext, acc: () => BackOfficeAccounts): void {
+  // The demo creates no users: the staff user it acts as (or the admin) stands in for Andi.
+  const andi = (ctx.staff ?? ctx.admin).id;
   ctx.schedule(windowDate(ctx, 2, 17), 'Buku kas dari nota', async () => {
     const d = (day: number) => ymd(windowDate(ctx, 2, day));
     const a = acc();
     const rows = [
       { date: d(14), description: 'Bensin motor kurir', keluar: 85_000, txnType: 'pengeluaran', accountId: a.transport },
       { date: d(15), description: 'Konsumsi rapat dengan Supplier', keluar: 150_000, txnType: 'pengeluaran', accountId: a.meals },
-      { date: d(15), description: 'Kasbon Andi (operator gudang)', keluar: 500_000, txnType: 'uang_muka' },
+      { date: d(15), description: 'Kasbon Andi (operator gudang)', keluar: 500_000, txnType: 'uang_muka', employeeId: andi },
       { date: d(16), description: 'Parkir dan tol pengiriman', keluar: 64_000, txnType: 'pengeluaran', accountId: a.transport },
       ...(a.otherIncome ? [{ date: d(17), description: 'Penjualan karung bekas', masuk: 60_000, txnType: 'pemasukan', accountId: a.otherIncome }] : []),
     ];
@@ -189,7 +191,7 @@ function scheduleCashBook(ctx: DemoContext, acc: () => BackOfficeAccounts): void
       rows: [
         { description: 'Galon air minum kantor', keluar: 42_000, txnType: 'pengeluaran', accountId: acc().meals },
         { description: 'Perbaikan kunci gudang', keluar: 175_000, txnType: 'lainnya' },
-        { description: 'Pengembalian kasbon Andi', masuk: 200_000, txnType: 'terima_kasbon' },
+        { description: 'Pengembalian kasbon Andi', masuk: 200_000, txnType: 'terima_kasbon', employeeId: andi },
       ],
     });
   });

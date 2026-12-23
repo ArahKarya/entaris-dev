@@ -17,6 +17,7 @@ import {
   JOURNAL_NOT_MANUAL_MESSAGE,
   journalMenuCancelBlockReason,
 } from '../services/journalCancelGuard';
+import { assertCashBookAdvanceCancellable } from '../services/cashBookEmployee';
 import { isMenuCancellableSource } from '../services/ledger/journalSource';
 import {
   DEPOSIT_REFUND_MENU_MESSAGE,
@@ -187,6 +188,8 @@ router.patch('/:id/cancel', requireCap('doc.cancel'), async (req: AuthRequest, r
       // Second layer: a hand-made source type linked to a module document still goes to that module.
       const blockReason = await journalMenuCancelBlockReason(tx, entry.id);
       if (blockReason) throw new BusinessError(blockReason, JOURNAL_NOT_MANUAL);
+      // A cash book advance that was already returned: its return is cancelled first.
+      await assertCashBookAdvanceCancellable(tx, entry);
 
       // Reversing the lines moves the same balances as posting them, so control, tax and register
       // accounts need journal.control here too (owner decision #1); see manualCancelRule.

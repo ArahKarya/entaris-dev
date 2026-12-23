@@ -6786,7 +6786,7 @@
       "group": "Master & Sistem",
       "toolset": "sistem",
       "module": "audit",
-      "desc": "Jalankan diagnostik integritas data secara paralel: sinkron ledger per jurnal dengan sebab (ALE vs JournalItem Sync), selisih saldo akun, jurnal tak seimbang, ledger yatim, selisih stock movement, selisih stok gudang, Piutang di Buku Besar vs sisa tagihan invoice per Customer (AR vs Subledger), Uang Muka Customer di Buku Besar vs sisa uang muka per Customer (Customer Deposit vs Subledger), saldo uang muka tersimpan Customer vs sisa uang muka (Customer Deposit Counter), Hutang di Buku Besar vs sisa tagihan invoice pembelian + saldo awal hutang per Supplier (AP vs Subledger), Hutang Belum Ditagih di Buku Besar vs STT yang belum ditagih per Supplier (Accrued Payable vs Receipts), Uang Muka Pembelian di Buku Besar dan saldo uang muka tersimpan mitra vs sisa uang muka per Supplier (Vendor Deposit vs Subledger), entri Buku Besar jurnal yang tercatat di Tahun Buku berbeda dengan tanggalnya (ALE vs Fiscal Year), akun lama role neraca akun sistem yang masih bersaldo setelah pemindahan pemetaan (Former Role Accounts, pindahkan lewat sysacct_sweep), saldo akun aset tetap dan akumulasi penyusutan di Buku Besar vs register aset (Fixed Assets vs GL, warning; note legacyDisposed = aset lama yang dilepas tanpa jurnal, tanpa note = selisih lain; pesan juga menyebut jumlah aset lama yang belum dipastikan dan semua aset yang dilepas tanpa jurnal, keduanya bukan temuan), jurnal penyusutan aktif yang tidak ditunjuk jadwal aset mana pun, biasanya bulan yang diposting dobel (Depreciation Journals, warning), akumulasi penyusutan tersimpan aset vs saldo awal + penyusutan yang diposting (Fixed Asset Accumulated Drift, warning), saldo Buku Besar tiap akun uang jaminan vs daftar jaminan hari ini (Project Guarantees vs GL, warning; kolom note: remapResidue = sisa pemindahan peran, sapu lewat sysacct_sweep; sharedAccount = akun juga dipakai peran lain; accountUnknown = akun jaminan tidak tersimpan; tanpa note = biasanya jaminan lama yang belum didaftarkan, pg_create dengan registerOnly true), baris Buku Besar bertipe dokumen di luar jurnal per tipe dan berapa dokumen yang juga tercatat lewat jurnal (Non-Journal Ledger Entries), sisa saldo tersimpan mitra vs hitungannya (Party Outstanding Drift), laporan keuangan per hari ini saling cocok: Neraca seimbang, Laba Rugi tahun buku berjalan = Laba Tahun Berjalan di Neraca, kas awal + arus kas = kas akhir = kas di Neraca (Reports Agree, error bila beda; detail comparison balanceSheet/profitLoss/cashFlow/cashFlowClosing dengan value, counterpart, difference), mitra yang aging-nya (invoice + saldo awal + penyesuaian) berbeda dengan Piutang/Hutang di Buku Besar, termasuk baris tanpa mitra (Aging vs GL, warning), invoice penjualan/pembelian yang sisa tagihan tersimpannya berbeda dengan hitungan aging hari ini (Aging vs Stored Outstanding, warning), dan trigger database wajib (jejak audit hanya-tambah). Semua cek selain selisih saldo akun hanya deteksi (tanpa perbaikan otomatis). Sinkron ledger: warning bila semua temuan adalah STT yang dibatalkan dengan cara lama (jurnal -CXL) di tahun terbuka, error untuk sebab lain atau tahun tertutup; detail memuat sebab (no-ledger, ledger-without-journal, cancelled-active-ale, legacy-stt-pair, draft-with-ale, amount-differs). Cek Tahun Buku berstatus error bila melibatkan tahun buku tertutup; cek AR, Uang Muka Customer, AP, Hutang Belum Ditagih, dan Uang Muka Pembelian memakai saldo hari ini; dua cek pembelian hanya peringatan dan belum menahan tutup buku. count adalah jumlah temuan seluruhnya; details paling banyak 20 baris. Hanya membaca.",
+      "desc": "Jalankan diagnostik integritas data secara paralel: sinkron ledger per jurnal dengan sebab (ALE vs JournalItem Sync), selisih saldo akun, jurnal tak seimbang, ledger yatim, selisih stock movement, selisih stok gudang, Piutang di Buku Besar vs sisa tagihan invoice per Customer (AR vs Subledger), Uang Muka Customer di Buku Besar vs sisa uang muka per Customer (Customer Deposit vs Subledger), saldo uang muka tersimpan Customer vs sisa uang muka (Customer Deposit Counter), Hutang di Buku Besar vs sisa tagihan invoice pembelian + saldo awal hutang per Supplier (AP vs Subledger), Hutang Belum Ditagih di Buku Besar vs STT yang belum ditagih per Supplier (Accrued Payable vs Receipts), Uang Muka Pembelian di Buku Besar dan saldo uang muka tersimpan mitra vs sisa uang muka per Supplier (Vendor Deposit vs Subledger), entri Buku Besar jurnal yang tercatat di Tahun Buku berbeda dengan tanggalnya (ALE vs Fiscal Year), akun lama role neraca akun sistem yang masih bersaldo setelah pemindahan pemetaan (Former Role Accounts, pindahkan lewat sysacct_sweep), saldo akun aset tetap dan akumulasi penyusutan di Buku Besar vs register aset (Fixed Assets vs GL, warning; note legacyDisposed = aset lama yang dilepas tanpa jurnal, tanpa note = selisih lain; pesan juga menyebut jumlah aset lama yang belum dipastikan dan semua aset yang dilepas tanpa jurnal, keduanya bukan temuan), jurnal penyusutan aktif yang tidak ditunjuk jadwal aset mana pun, biasanya bulan yang diposting dobel (Depreciation Journals, warning), akumulasi penyusutan tersimpan aset vs saldo awal + penyusutan yang diposting (Fixed Asset Accumulated Drift, warning), saldo Buku Besar tiap akun uang jaminan vs daftar jaminan hari ini (Project Guarantees vs GL, warning; kolom note: remapResidue = sisa pemindahan peran, sapu lewat sysacct_sweep; sharedAccount = akun juga dipakai peran lain; accountUnknown = akun jaminan tidak tersimpan; tanpa note = biasanya jaminan lama yang belum didaftarkan, pg_create dengan registerOnly true), saldo Uang Muka Karyawan di Buku Besar vs uang muka per karyawan dari Pengajuan Dana dan kasbon Buku Kas (Employee Advances vs GL, warning; rinciannya payreq_advances_ledger; note remapResidue = sapu akun bekas peran, sharedAccount = akun juga dipakai peran lain), baris Buku Besar bertipe dokumen di luar jurnal per tipe dan berapa dokumen yang juga tercatat lewat jurnal (Non-Journal Ledger Entries), sisa saldo tersimpan mitra vs hitungannya (Party Outstanding Drift), laporan keuangan per hari ini saling cocok: Neraca seimbang, Laba Rugi tahun buku berjalan = Laba Tahun Berjalan di Neraca, kas awal + arus kas = kas akhir = kas di Neraca (Reports Agree, error bila beda; detail comparison balanceSheet/profitLoss/cashFlow/cashFlowClosing dengan value, counterpart, difference), mitra yang aging-nya (invoice + saldo awal + penyesuaian) berbeda dengan Piutang/Hutang di Buku Besar, termasuk baris tanpa mitra (Aging vs GL, warning), invoice penjualan/pembelian yang sisa tagihan tersimpannya berbeda dengan hitungan aging hari ini (Aging vs Stored Outstanding, warning), dan trigger database wajib (jejak audit hanya-tambah). Semua cek selain selisih saldo akun hanya deteksi (tanpa perbaikan otomatis). Sinkron ledger: warning bila semua temuan adalah STT yang dibatalkan dengan cara lama (jurnal -CXL) di tahun terbuka, error untuk sebab lain atau tahun tertutup; detail memuat sebab (no-ledger, ledger-without-journal, cancelled-active-ale, legacy-stt-pair, draft-with-ale, amount-differs). Cek Tahun Buku berstatus error bila melibatkan tahun buku tertutup; cek AR, Uang Muka Customer, AP, Hutang Belum Ditagih, dan Uang Muka Pembelian memakai saldo hari ini; dua cek pembelian hanya peringatan dan belum menahan tutup buku. count adalah jumlah temuan seluruhnya; details paling banyak 20 baris. Hanya membaca.",
       "risk": "read",
       "roles": [
         "Admin"
@@ -9341,7 +9341,7 @@
       "group": "Bank & Kas",
       "toolset": "pengajuan-pembayaran",
       "module": "payment_request",
-      "desc": "Detail satu pengajuan: header, rincian biaya, lampiran, riwayat tahap (history), jurnal pembayaran, data pertanggungjawaban uang muka, umur uang muka, dan daftar aksi yang boleh dilakukan user saat ini (edit, decide, verify, pay, cancel, cancelPayment, settlement.*).",
+      "desc": "Detail satu pengajuan: header, rincian biaya, lampiran, riwayat tahap (history), jurnal pembayaran, data pertanggungjawaban uang muka, daftar jurnal selain pembayaran yang masih aktif (journals: jenis, hari asal, jumlah uang muka yang ditutup), umur uang muka, dan daftar aksi yang boleh dilakukan user saat ini (edit, decide, verify, pay, cancel, cancelPayment, settlement.*).",
       "risk": "read",
       "roles": [
         "Admin",
@@ -9384,7 +9384,7 @@
       "group": "Bank & Kas",
       "toolset": "pengajuan-pembayaran",
       "module": "payment_request",
-      "desc": "Ringkasan uang muka/perjalanan dinas yang sudah dibayar tetapi belum dipertanggungjawabkan: jumlah, total nominal, yang lewat batas (14 hari sejak bayar), dan rincian per karyawan.",
+      "desc": "Ringkasan uang muka/perjalanan dinas yang sudah dibayar tetapi belum dipertanggungjawabkan, keadaan sekarang: jumlah, total nominal, yang lewat batas (14 hari sejak bayar), dan rincian per karyawan. Hanya Pengajuan Dana, tanpa kasbon Buku Kas dan tanpa pengajuan yang dibayar tanpa pertanggungjawaban; untuk saldo uang muka karyawan seluruhnya, per tanggal, atau yang dicocokkan dengan Buku Besar pakai payreq_advances_ledger.",
       "risk": "read",
       "roles": [
         "Admin",
@@ -9405,7 +9405,77 @@
       "phase": 1,
       "accessNote": "Keuangan/penampil semua melihat seluruh karyawan; user lain hanya uang muka sendiri.",
       "related": [
-        "payreq_settlement_save"
+        "payreq_settlement_save",
+        "payreq_advances_ledger"
+      ]
+    },
+    {
+      "name": "payreq_advances_ledger",
+      "group": "Bank & Kas",
+      "toolset": "pengajuan-pembayaran",
+      "module": "payment_request",
+      "desc": "Buku pembantu uang muka karyawan per tanggal: siapa memegang uang muka berapa pada akhir hari asOf, dari Pengajuan Dana (uang muka dan perjalanan dinas, dikurangi pertanggungjawaban) ditambah kasbon Buku Kas (uang_muka dikurangi terima_kasbon), dan perbandingannya dengan saldo akun Uang Muka Karyawan (1.5.6) di Buku Besar. Dihitung dari tanggal jurnal yang masih aktif. Pakai untuk pertanyaan sisa kasbon seseorang, umur uang muka, atau posisi per akhir bulan/tahun. Baris employeeId null = baris kasbon lama tanpa karyawan; tetapkan lewat kas_baris_tetapkan_karyawan.",
+      "risk": "read",
+      "roles": [
+        "Admin",
+        "Accountant",
+        "StaffProduksi",
+        "Viewer"
+      ],
+      "input": {
+        "asOf": "date",
+        "search": "string",
+        "page": "number",
+        "limit": "number"
+      },
+      "params": [
+        {
+          "name": "asOf",
+          "in": "query",
+          "type": "date",
+          "required": false,
+          "description": "Posisi per akhir hari ini (YYYY-MM-DD). Default hari ini."
+        },
+        {
+          "name": "search",
+          "in": "query",
+          "type": "string",
+          "required": false,
+          "description": "Cari sebagian nama karyawan."
+        },
+        {
+          "name": "page",
+          "in": "query",
+          "type": "number",
+          "required": false,
+          "description": "Halaman karyawan (mulai 1)."
+        },
+        {
+          "name": "limit",
+          "in": "query",
+          "type": "number",
+          "required": false,
+          "description": "Karyawan per halaman (default 50, maksimal 200)."
+        }
+      ],
+      "output": {
+        "data": "array<object>"
+      },
+      "outputSummary": "{ data[{employeeId, name, isActive, balance, requestBalance, cashBookBalance, oldestDays, documents[{source REQUEST|CASH_BOOK, id, number, journalEntryId, day, description, amount, remaining, ageDays, settlementStatus}]}], total, page, limit, asOf, totals{balance, requestBalance, cashBookBalance}, accounts[{accountId, accountNumber, name, gl, register, difference, note}] }. documents hanya yang masih bersisa pada asOf; jumlah remaining = balance. Pengembalian kasbon menutup kasbon tertua dulu. settlementStatus adalah status SEKARANG (bisa SETTLED walau pada asOf belum), null pada REQUEST = dibayar tanpa pertanggungjawaban. totals mencakup semua karyawan yang cocok, bukan hanya halaman ini. accounts: difference = gl - register, note remapResidue = sapu akun bekas peran (sysacct_sweep), sharedAccount = akun juga dipakai peran lain; accounts null bila pemanggil hanya boleh melihat miliknya.",
+      "handler": "GET /api/payment-requests/advances",
+      "permAction": "view",
+      "enabled": true,
+      "level": 1,
+      "phase": 1,
+      "accessNote": "Keuangan/penampil semua melihat seluruh karyawan; user lain hanya uang muka sendiri.",
+      "errors": [
+        "400: format asOf bukan YYYY-MM-DD"
+      ],
+      "related": [
+        "payreq_advances_summary",
+        "kas_daftar_karyawan",
+        "kas_baris_tetapkan_karyawan",
+        "hc_run"
       ]
     },
     {
@@ -15982,6 +16052,7 @@
         "400 JOURNAL_NOT_MANUAL: jurnal bukan buatan manusia (sumber modul/sistem, atau jurnal lama yang sumbernya tidak tercatat), atau terhubung ke dokumen modul (pembayaran, stok, aplikasi/offset uang muka, tutup buku, penyusutan, revisi harga, GA, pengajuan dana, uang jaminan); batalkan dari dokumen sumbernya atau buat jurnal balik manual",
         "400 STALE_STATUS: permintaan lain (klik ganda/retry) sudah membatalkan dokumen ini lebih dulu; tidak ada yang dibalik dua kali. Muat ulang lalu periksa statusnya.",
         "400 ACCOUNT_CONTROL: jurnal memuat akun kontrol (Piutang, Hutang, Uang Muka, Persediaan, Hutang Belum Tagih) atau akun PPN, atau akun register (aset tetap, akumulasi penyusutan, uang jaminan proyek, hutang reimburse karyawan), dan user tidak memegang journal.control; minta Admin membatalkannya. Jurnal kasbon dari Buku Kas (CASH_BOOK) ke Uang Muka Karyawan cukup doc.cancel",
+        "400 CASH_BOOK_ADVANCE_EXCEEDED: jurnal kasbon (uang_muka) Buku Kas yang sudah dikembalikan karyawannya; batalkan jurnal pengembaliannya dulu, atau pindahkan lewat kas_baris_tetapkan_karyawan",
         "403: tanpa capability doc.cancel",
         "400: alasan pembatalan maksimal 500 karakter",
         "400 JOURNAL_LINKED_FIXED_ASSET: jurnalnya adalah jurnal perolehan aset tetap yang masih terdaftar (pesan menyebut nomor FA)"
@@ -36978,6 +37049,73 @@
       ]
     },
     {
+      "name": "kas_daftar_karyawan",
+      "group": "Bank & Kas",
+      "toolset": "kas-bank",
+      "module": "journal",
+      "desc": "Daftar karyawan untuk baris kasbon Buku Kas (uang_muka/terima_kasbon): semua pengguna termasuk yang nonaktif, dengan sisa kasbon Buku Kas yang masih bisa dikembalikan dan pengajuan uang muka yang belum dipertanggungjawabkan. WAJIB dipakai untuk mengisi employeeId; bila ada beberapa nama yang mirip, tanyakan pengguna. Karyawan yang tidak ada di daftar dibuatkan pengguna (boleh nonaktif) oleh Admin.",
+      "risk": "read",
+      "roles": [
+        "Admin",
+        "Accountant",
+        "Viewer"
+      ],
+      "input": {
+        "search": "string",
+        "asOf": "date",
+        "page": "number",
+        "limit": "number"
+      },
+      "params": [
+        {
+          "name": "search",
+          "in": "query",
+          "type": "string",
+          "required": false,
+          "description": "Cari sebagian nama."
+        },
+        {
+          "name": "asOf",
+          "in": "query",
+          "type": "date",
+          "required": false,
+          "description": "Tanggal baris (YYYY-MM-DD) untuk menghitung sisa kasbon. Default hari ini."
+        },
+        {
+          "name": "page",
+          "in": "query",
+          "type": "number",
+          "required": false,
+          "description": "Halaman (mulai 1)."
+        },
+        {
+          "name": "limit",
+          "in": "query",
+          "type": "number",
+          "required": false,
+          "description": "Jumlah per halaman (default 50, maksimal 200)."
+        }
+      ],
+      "output": {
+        "data": "array<object>"
+      },
+      "outputSummary": "{ data[{id, fullName, isActive, cashBookRemaining, openRequests[{id, number, settlementStatus}]}], total, page, limit, asOf }. cashBookRemaining = pengembalian terbesar yang masih diterima terima_kasbon pada tanggal asOf; uang muka di openRequests tidak termasuk dan diselesaikan lewat pertanggungjawaban. settlementStatus null = dibayar tanpa pertanggungjawaban: wajibkan di jenis pengajuannya, lalu batalkan dan ulangi pembayarannya.",
+      "handler": "GET /api/cash-book-drafts/employees",
+      "permAction": "view",
+      "enabled": true,
+      "level": 1,
+      "phase": 2,
+      "errors": [
+        "400: format asOf bukan YYYY-MM-DD",
+        "403: tidak punya izin melihat modul Jurnal"
+      ],
+      "related": [
+        "kas_buat_draft_dari_baris",
+        "kas_draft_ubah_baris",
+        "kas_baris_tetapkan_karyawan"
+      ]
+    },
+    {
       "name": "kas_pola_terpelajari",
       "group": "Bank & Kas",
       "toolset": "kas-bank",
@@ -37117,7 +37255,7 @@
       "output": {
         "data": "object"
       },
-      "outputSummary": "Draft + rows[] (termasuk duplicateRef, duplicateAckAt, duplicateAckByName) + totals + needsReviewCount + duplicateCount + ledgerDuplicateCount (baris cocok buku besar yang belum dikonfirmasi) + balance{checked, ok, difference, warning}.",
+      "outputSummary": "Draft + rows[] (termasuk duplicateRef, duplicateAckAt, duplicateAckByName, employeeId, employeeName, suggestedEmployee{id, fullName} = usulan dari nama di keterangan untuk kasbon tanpa karyawan, paymentRequestId, paymentRequestNumber) + totals + needsReviewCount + duplicateCount + ledgerDuplicateCount (baris cocok buku besar yang belum dikonfirmasi) + balance{checked, ok, difference, warning}.",
       "handler": "GET /api/cash-book-drafts/:id",
       "permAction": "view",
       "enabled": true,
@@ -37129,7 +37267,8 @@
       "related": [
         "kas_draft_list",
         "kas_draft_ubah_baris",
-        "kas_draft_posting"
+        "kas_draft_posting",
+        "kas_daftar_karyawan"
       ]
     },
     {
@@ -37289,9 +37428,23 @@
               "type": "string",
               "required": false,
               "description": "Alasan singkat klasifikasi (tampil ke peninjau)."
+            },
+            {
+              "name": "employeeId",
+              "in": "body",
+              "type": "string",
+              "required": false,
+              "description": "Karyawan baris uang_muka/terima_kasbon: id dari kas_daftar_karyawan. Tanpa karyawan baris tersimpan tetapi perlu ditinjau dan tidak bisa diposting. Jangan menebak dari nama yang mirip; tanyakan pengguna bila ragu."
+            },
+            {
+              "name": "paymentRequestId",
+              "in": "body",
+              "type": "string",
+              "required": false,
+              "description": "Opsional, hanya baris uang_muka/terima_kasbon: id pengajuan uang muka milik karyawan itu. terima_kasbon yang menunjuk pengajuan yang belum dipertanggungjawabkan ditolak saat posting (CASH_BOOK_USE_SETTLEMENT)."
             }
           ],
-          "description": "Baris hasil baca: [{date?, description, masuk|keluar (atau amount+direction), txnType?, accountCode?, confidence?, reason?}], 1 sampai 300 baris."
+          "description": "Baris hasil baca: [{date?, description, masuk|keluar (atau amount+direction), txnType?, accountCode?, confidence?, reason?, employeeId?, paymentRequestId?}], 1 sampai 300 baris."
         }
       ],
       "output": {
@@ -37309,6 +37462,7 @@
       "accessNote": "Pemegang izin edit modul Jurnal (sama dengan jurnal manual). Admin diberi notifikasi bila draft berasal dari AIRA.",
       "prerequisites": [
         "Panggil kas_daftar_akun dulu; pakai hanya kode akun dari daftarnya.",
+        "Untuk baris uang_muka/terima_kasbon panggil kas_daftar_karyawan dan isi employeeId.",
         "Akun kas draft adalah akun yang dipetakan Kas & Bank (CASH) di Akun Sistem, per id."
       ],
       "errors": [
@@ -37319,6 +37473,7 @@
       ],
       "related": [
         "kas_daftar_akun",
+        "kas_daftar_karyawan",
         "kas_draft_get",
         "kas_draft_posting"
       ]
@@ -37420,7 +37575,7 @@
       "group": "Bank & Kas",
       "toolset": "kas-bank",
       "module": "journal",
-      "desc": "Mengubah banyak baris Draft Buku Kas sekaligus: akun lawan, jenis transaksi, keterangan, nominal, tanggal, arah, skip (lewati), reviewed (tegaskan sudah ditinjau). Mengubah akun/jenis menandai baris sebagai pilihan manusia sehingga dipelajari saat posting. Jenis uang_muka/terima_kasbon otomatis memakai akun Uang Muka Karyawan. Baris yang sudah punya jurnal tidak dapat diubah.",
+      "desc": "Mengubah banyak baris Draft Buku Kas sekaligus: akun lawan, jenis transaksi, keterangan, nominal, tanggal, arah, skip (lewati), reviewed (tegaskan sudah ditinjau). Mengubah akun/jenis menandai baris sebagai pilihan manusia sehingga dipelajari saat posting. Jenis uang_muka/terima_kasbon otomatis memakai akun Uang Muka Karyawan dan wajib punya karyawan (employeeId dari kas_daftar_karyawan) sebelum diposting; mengganti jenisnya mengosongkan karyawan. Baris yang sudah punya jurnal tidak dapat diubah.",
       "risk": "write",
       "roles": [
         "Admin",
@@ -37517,9 +37672,23 @@
               "type": "boolean",
               "required": false,
               "description": "true = baris ditegaskan sudah ditinjau (menghapus penanda perlu-ditinjau)."
+            },
+            {
+              "name": "employeeId",
+              "in": "body",
+              "type": "string",
+              "required": false,
+              "description": "Karyawan baris uang_muka/terima_kasbon: id dari kas_daftar_karyawan. null = kosongkan. Ditolak pada jenis lain."
+            },
+            {
+              "name": "paymentRequestId",
+              "in": "body",
+              "type": "string",
+              "required": false,
+              "description": "Opsional, hanya baris uang_muka/terima_kasbon: id pengajuan uang muka milik karyawan itu. terima_kasbon yang menunjuk pengajuan yang belum dipertanggungjawabkan ditolak saat posting (CASH_BOOK_USE_SETTLEMENT). null = lepaskan. Bila diisi tanpa employeeId, karyawannya = pengaju."
             }
           ],
-          "description": "Perubahan per baris: [{id, accountId?, txnType?, description?, amount?, date?, direction?, skip?, reviewed?}]."
+          "description": "Perubahan per baris: [{id, accountId?, txnType?, description?, amount?, date?, direction?, skip?, reviewed?, employeeId?, paymentRequestId?}]."
         }
       ],
       "output": {
@@ -37539,11 +37708,14 @@
         "400: baris sudah diposting",
         "400: akun lawan grup/nonaktif/sama dengan akun kas",
         "400 ACCOUNT_CONTROL: akun lawan adalah akun kontrol (Piutang, Hutang, Uang Muka Customer/Supplier, Hutang Belum Tagih, Persediaan) atau berada di kelompok akun Persediaan (mis. 1.4.1), apa pun hak pengguna; code diisi bila semua kesalahan karena ini. Sama untuk akun aset tetap, akumulasi penyusutan, uang jaminan proyek, dan hutang reimburse karyawan. Akun pajak baru dicek saat posting",
-        "400: jenis tidak cocok dengan arah kas"
+        "400: jenis tidak cocok dengan arah kas",
+        "400: karyawan atau pengajuan tidak ditemukan, pengajuan bukan uang muka atau milik karyawan lain, atau diisi pada baris yang bukan kasbon",
+        "400 CASH_BOOK_EMPLOYEE_REQUIRED: reviewed=true pada baris kasbon yang belum punya karyawan"
       ],
       "related": [
         "kas_draft_get",
-        "kas_daftar_akun"
+        "kas_daftar_akun",
+        "kas_daftar_karyawan"
       ]
     },
     {
@@ -37655,6 +37827,20 @@
               "type": "string",
               "required": false,
               "description": "Alasan singkat klasifikasi (tampil ke peninjau)."
+            },
+            {
+              "name": "employeeId",
+              "in": "body",
+              "type": "string",
+              "required": false,
+              "description": "Karyawan baris uang_muka/terima_kasbon: id dari kas_daftar_karyawan. Tanpa karyawan baris tersimpan tetapi perlu ditinjau dan tidak bisa diposting. Jangan menebak dari nama yang mirip; tanyakan pengguna bila ragu."
+            },
+            {
+              "name": "paymentRequestId",
+              "in": "body",
+              "type": "string",
+              "required": false,
+              "description": "Opsional, hanya baris uang_muka/terima_kasbon: id pengajuan uang muka milik karyawan itu. terima_kasbon yang menunjuk pengajuan yang belum dipertanggungjawabkan ditolak saat posting (CASH_BOOK_USE_SETTLEMENT)."
             }
           ],
           "description": "Baris baru, format sama dengan kas_buat_draft_dari_baris."
@@ -37873,7 +38059,7 @@
       "output": {
         "data": "object"
       },
-      "outputSummary": "{ status, postedCount, totalAmount, journals[{rowIdx, journalEntryId, entryNumber}], failed[{idx, error, code?, duplicateRef?}], learned }. code diisi untuk masalah akun (mis. ACCOUNT_CONTROL) dan CASH_BOOK_LEDGER_DUPLICATE.",
+      "outputSummary": "{ status, postedCount, totalAmount, journals[{rowIdx, journalEntryId, entryNumber}], failed[{idx, error, code?, duplicateRef?}], learned }. code diisi untuk masalah akun (mis. ACCOUNT_CONTROL), CASH_BOOK_LEDGER_DUPLICATE, dan masalah karyawan (CASH_BOOK_EMPLOYEE_REQUIRED, CASH_BOOK_USE_SETTLEMENT, CASH_BOOK_ADVANCE_EXCEEDED).",
       "handler": "POST /api/cash-book-drafts/:id/post",
       "permAction": "edit",
       "enabled": true,
@@ -37886,6 +38072,7 @@
       "prerequisites": [
         "Draft berstatus Draft atau Sebagian Diposting.",
         "Setiap baris non-skip punya akun lawan valid (detail, aktif, bukan akun kas).",
+        "Setiap baris uang_muka/terima_kasbon punya karyawan (employeeId), dan terima_kasbon tidak melebihi sisa kasbon Buku Kas karyawan itu pada tanggal barisnya.",
         "Tidak ada baris ke akun kontrol (piutang, hutang, uang muka Customer/Supplier, hutang belum ditagih, persediaan) atau ke kelompok akun Persediaan; baris ke akun PPN hanya untuk pemegang journal.control (Admin).",
         "Baris yang cocok dengan entri buku besar (duplicateRef: jurnal atau Payment di akun kas yang sama, tanggal, nominal, dan arah sama) sudah dikonfirmasi lewat kas_draft_konfirmasi_duplikat.",
         "Tahun buku terbuka untuk tanggal tiap baris."
@@ -37895,6 +38082,9 @@
         "400 ACCOUNT_CONTROL (per baris): akun lawan adalah akun kontrol, akun aset tetap, akumulasi penyusutan, uang jaminan proyek, dan hutang reimburse karyawan, atau berada di kelompok akun Persediaan (selalu ditolak), atau akun PPN dan pemosting tidak punya journal.control. Tanpa partial: tidak ada yang diposting, kode ada di failed[].code (dan di code bila semua baris gagal karena ini). Mode partial: baris itu gagal dengan failed[].code = ACCOUNT_CONTROL di respons 200, baris lain tetap diposting",
         "400 ACCOUNT_MAPPING_MISSING (per baris): baris uang_muka/terima_kasbon sementara peran Uang Muka Karyawan belum dipetakan di Akun Sistem; akunnya selalu akun peran itu saat posting, bukan yang tersimpan di draft",
         "400 ACCOUNT_NOT_FOUND / ACCOUNT_GROUP / ACCOUNT_INACTIVE (per baris): akun lawan tidak ada, akun grup, atau tidak aktif; kode di failed[].code seperti ACCOUNT_CONTROL",
+        "400 CASH_BOOK_EMPLOYEE_REQUIRED (per baris): baris uang_muka/terima_kasbon belum punya karyawan; isi lewat kas_draft_ubah_baris dengan id dari kas_daftar_karyawan",
+        "400 CASH_BOOK_USE_SETTLEMENT (per baris): terima_kasbon menunjuk pengajuan yang belum dipertanggungjawabkan; sisa uangnya dicatat lewat pertanggungjawaban pengajuan itu, bukan Buku Kas",
+        "400 CASH_BOOK_ADVANCE_EXCEEDED (per baris): terima_kasbon melebihi sisa kasbon Buku Kas karyawan pada tanggal baris (uang muka dari Pengajuan Dana tidak dihitung; pesannya menyebut pengajuan yang masih terbuka). Kasbon lama tanpa karyawan ditetapkan dulu lewat kas_baris_tetapkan_karyawan",
         "400 CASH_BOOK_LEDGER_DUPLICATE (per baris): baris mungkin sudah tercatat di buku besar (failed[].duplicateRef = nomor JV/Payment) dan belum dikonfirmasi untuk kecocokan itu; dicek ulang saat posting, jadi Payment yang dicatat sesudah draft dibuat juga tertangkap. Mode partial: baris itu gagal di respons 200, baris lain tetap diposting",
         "400: draft sudah diposting",
         "400: tahun buku ditutup untuk tanggal baris",
@@ -37905,7 +38095,68 @@
         "kas_draft_get",
         "kas_draft_ubah_baris",
         "je_cancel",
-        "kas_draft_konfirmasi_duplikat"
+        "kas_draft_konfirmasi_duplikat",
+        "kas_daftar_karyawan"
+      ]
+    },
+    {
+      "name": "kas_baris_tetapkan_karyawan",
+      "group": "Bank & Kas",
+      "toolset": "kas-bank",
+      "module": "journal",
+      "desc": "Menetapkan atau membetulkan karyawan pada satu baris kasbon Buku Kas (uang_muka/terima_kasbon) yang SUDAH diposting, mis. kasbon lama dari sebelum karyawan wajib. Tidak mengubah jurnal maupun saldo akun, hanya siapa yang menanggung kasbon itu; tercatat di jejak audit. Baris yang belum diposting diubah lewat kas_draft_ubah_baris.",
+      "risk": "critical",
+      "roles": [
+        "Admin"
+      ],
+      "input": {
+        "id": "string",
+        "employeeId": "string"
+      },
+      "params": [
+        {
+          "name": "id",
+          "in": "path",
+          "type": "string",
+          "required": true,
+          "description": "UUID baris (rows[].id dari kas_draft_get)."
+        },
+        {
+          "name": "employeeId",
+          "in": "body",
+          "type": "string",
+          "required": true,
+          "description": "ID karyawan (dari kas_daftar_karyawan)."
+        }
+      ],
+      "output": {
+        "data": "object"
+      },
+      "outputSummary": "{ id, draftId, idx, employeeId, employeeName, previousEmployeeId, changed }. changed=false bila karyawannya sudah sama.",
+      "handler": "PATCH /api/cash-book-drafts/rows/:id/employee",
+      "permAction": "edit",
+      "requiresCapability": "doc.cancel",
+      "enabled": true,
+      "level": 2,
+      "phase": 2,
+      "draftCapable": false,
+      "postingEffect": "Tidak ada efek GL/stok/saldo akun; sisa kasbon per karyawan berubah.",
+      "confirm_template": "Tetapkan karyawan {employeeId} pada baris kasbon {id} yang sudah diposting?",
+      "accessNote": "Pemegang izin edit modul Jurnal dengan capability doc.cancel (default hanya Admin).",
+      "prerequisites": [
+        "Baris berjenis uang_muka atau terima_kasbon, sudah diposting, dan jurnalnya tidak dibatalkan.",
+        "Tetapkan kasbonnya (uang_muka) dulu, baru pengembaliannya (terima_kasbon)."
+      ],
+      "errors": [
+        "400: baris atau karyawan tidak ditemukan",
+        "400: baris bukan kasbon, belum diposting, atau jurnalnya sudah dibatalkan",
+        "400 CASH_BOOK_ADVANCE_EXCEEDED: pengembalian melebihi sisa kasbon Buku Kas karyawan baru, atau kasbon yang dipindah sudah dikembalikan karyawan lama",
+        "403: tanpa capability doc.cancel"
+      ],
+      "related": [
+        "kas_draft_get",
+        "kas_daftar_karyawan",
+        "payreq_advances_ledger"
       ]
     },
     {

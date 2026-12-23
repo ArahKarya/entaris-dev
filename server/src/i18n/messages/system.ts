@@ -152,6 +152,9 @@ export const SYSTEM_MESSAGES: MessageDictionary = {
   // health check: project guarantees (E8-R8)
   "{0} akun: saldo uang jaminan di Buku Besar berbeda dengan daftar jaminan": "{0} accounts: the guarantee balance in the General Ledger differs from the guarantee register",
   "Saldo uang jaminan di Buku Besar sama dengan daftar jaminan": "The guarantee balance in the General Ledger equals the guarantee register",
+  // health check: employee advances (E8-R11)
+  "{0} akun: saldo uang muka karyawan di Buku Besar berbeda dengan rincian per karyawan": "{0} accounts: the employee advance balance in the General Ledger differs from the advances per employee",
+  "Saldo uang muka karyawan di Buku Besar sama dengan rincian per karyawan": "The employee advance balance in the General Ledger equals the advances per employee",
   // health check: former system account role accounts (E2-R8)
   "{0} akun bekas peran akun sistem masih bersaldo; pindahkan sisanya lewat Pengaturan > Akun Sistem": "{0} former system account role accounts still have a balance; move the rest from Settings > System Accounts",
   "Akun bekas peran akun sistem tidak bersaldo": "No former system account role account has a balance",

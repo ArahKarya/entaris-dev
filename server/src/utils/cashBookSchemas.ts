@@ -18,6 +18,8 @@ export const CashBookRowInputSchema = z.looseObject({
   accountId: z.unknown().optional(),
   confidence: z.unknown().optional(),
   reason: z.unknown().optional(),
+  employeeId: z.unknown().optional(),
+  paymentRequestId: z.unknown().optional(),
 });
 
 const money = z.union([z.number(), z.string()]);
@@ -52,6 +54,8 @@ export const CashBookRowPatchSchema = z.object({
   accountId: z.string().nullable().optional(),
   skip: z.boolean().optional(),
   reviewed: z.boolean().optional(),
+  employeeId: z.string().nullable().optional(),
+  paymentRequestId: z.string().nullable().optional(),
 });
 
 export const UpdateCashBookRowsSchema = z.object({
@@ -69,4 +73,9 @@ export const AckCashBookDuplicateSchema = z.object({
 
 export const PostCashBookDraftSchema = z.object({
   partial: z.boolean().optional(),
+});
+
+/** Employee of an advance row that is already posted. */
+export const AssignCashBookEmployeeSchema = z.object({
+  employeeId: z.string('Karyawan wajib dipilih.').trim().min(1, 'Karyawan wajib dipilih.'),
 });
