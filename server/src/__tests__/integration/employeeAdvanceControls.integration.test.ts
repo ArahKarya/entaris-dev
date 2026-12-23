@@ -3,8 +3,8 @@
  *
  * - an advance type saved without a settlement is refused; paying an advance always opens one;
  * - an opening balance per employee posts nothing and may not exceed what 1.5.6 holds beyond the registered
- *   advances, on its day and now: 3 jt over an unregistered 2.9 jt is refused, two at the same time cannot
- *   both take it;
+ *   advances on any day from its own on: 3 jt over an unregistered 2.9 jt is refused, two at the same time
+ *   cannot both take it; the money it names cannot be cancelled or lowered away afterwards;
  * - it is returned through the cash book to 0, and not cancelled once returned;
  * - it is followed over a role move, also when it is registered after the move or a residue is left;
  * - a manual journal to 1.5.6 is refused, also with journal.control, while every advance flow still posts.
@@ -27,6 +27,7 @@ vi.mock('../../services/telegramService', () => ({
 }));
 
 import cashBookDraftsRouter from '../../routes/cashBookDrafts';
+import coaRouter from '../../routes/coa';
 import journalsRouter from '../../routes/journals';
 import paymentRequestsRouter from '../../routes/paymentRequests';
 import paymentRequestTypesRouter from '../../routes/paymentRequestTypes';
@@ -110,13 +111,16 @@ async function inWorld(openingGl: number, fn: (tx: Tx, w: World) => Promise<void
   }
 }
 
-/** A journal to the advance account that no module explains, as from before the account was closed. */
-async function looseAdvance(tx: Tx, w: RegisterWorld, on: string, amount: number, accountId = w.registers.employeeAdvance.id) {
-  const lines = [{ accountId, debit: amount, credit: 0 }, { accountId: w.accounts.cash.id, debit: 0, credit: amount }];
-  await postJournal(tx, {
+/** A journal to the advance account that no module explains, as from before the account was closed; `amount` is negative for a credit. */
+async function looseAdvance(tx: Tx, w: RegisterWorld, on: string, amount: number): Promise<string> {
+  const [debit, credit] = [Math.max(amount, 0), Math.max(-amount, 0)];
+  const lines = [{ accountId: w.registers.employeeAdvance.id, debit, credit }, { accountId: w.accounts.cash.id, debit: credit, credit: debit }];
+  const { journal } = await postJournal(tx, {
     date: utc(on), narration: 'IT-E2B kasbon lama', sourceType: 'MANUAL', createdBy: w.userId, accountRule: DOCUMENT_RULE, partyRule: 'off', lines,
   });
+  return journal.id;
 }
+const cancelJournal = (u: User, id: string) => callRoute(journalsRouter, 'patch', '/:id/cancel', { ...u, params: { id }, body: { reason: 'Salah catat' } });
 
 async function employee(tx: Tx): Promise<string> {
   return (await createCapUser(tx, [])).userId;
@@ -234,6 +238,40 @@ d('POST /payment-requests/advances/openings', () => {
     });
   });
 
+  it('counts the lowest day from its own on, not only that day and now', async () => {
+    await inWorld(3 * JT, async (tx, w) => {
+      const [andi, budi] = [await employee(tx), await employee(tx)];
+      await looseAdvance(tx, w, day('02-10'), -3 * JT);
+      await looseAdvance(tx, w, day('03-10'), 3 * JT);
+      expect(await open(w.control, andi, 3 * JT)).toMatchObject({ status: 400, body: { code: 'ADVANCE_OPENING_EXCEEDED', error: expect.stringContaining('Rp 0.00') } });
+      await opened(w.control, budi, 3 * JT, { asOf: day('03-10') });
+      for (const asOf of [day('02-10'), day('03-10')]) await w.matches(asOf);
+    });
+  });
+
+  it('names a request paid without a settlement that a manual journal cleared; undone in that order, both fit', async () => {
+    await inWorld(3 * JT, async (tx, w) => {
+      const andi = await employee(tx);
+      const { request, finance } = await paidAdvance(tx, w, { day: day('03-01'), amount: 5 * JT });
+      // As paid while its type did not require a settlement.
+      await tx.paymentRequest.update({ where: { id: request.id }, data: { settlementStatus: null } });
+      const clearing = await looseAdvance(tx, w, day('04-10'), -5 * JT);
+
+      const refused = await open(w.control, andi, 3 * JT);
+      expect(refused).toMatchObject({ status: 400, body: { code: 'ADVANCE_OPENING_EXCEEDED' } });
+      expect(refused.body.error).toContain(`Pengajuan ${request.number} dibayar tanpa pertanggungjawaban`);
+
+      expect((await cancelJournal(w.control, clearing)).status).toBe(200);
+      await cancelPaymentRequestPaymentInTx(tx, request.id, finance, 'Dibayar ulang');
+      const paid = await callRoute(paymentRequestsRouter, 'post', '/:id/pay', {
+        ...w.control, params: { id: request.id }, body: { cashAccountId: w.accounts.cash.id, paymentDate: day('03-01') },
+      });
+      expect(paid, JSON.stringify(paid.body)).toMatchObject({ status: 200, body: { settlementStatus: 'OPEN' } });
+      await opened(w.control, andi, 3 * JT);
+      expect(await glOf(tx, w.registers.employeeAdvance.id)).toBe(8 * JT);
+    });
+  });
+
   it('starts in the next open year when the year of the cut-over date is closed', async () => {
     await inWorld(0, async (tx, w) => {
       const andi = await employee(tx);
@@ -304,7 +342,56 @@ d('returning and cancelling an opening balance', () => {
   });
 });
 
+d('the money an opening names', () => {
+  it('stays: its journal is cancelled only after the opening, also once the role moved', async () => {
+    await inWorld(0, async (tx, w) => {
+      const [andi, budi] = [await employee(tx), await employee(tx)];
+      const uncovered = { status: 400, body: { code: 'ADVANCE_OPENING_UNCOVERED', error: expect.stringContaining('Rp 2000000.00') } };
+      const first = await looseAdvance(tx, w, day('03-10'), 2 * JT);
+      const row = await opened(w.control, andi, 2 * JT, { asOf: day('03-10') });
+      expect(await cancelJournal(w.control, first)).toMatchObject(uncovered);
+      expect(await glOf(tx, w.registers.employeeAdvance.id)).toBe(2 * JT);
+      expect((await cancelOpening(w.control, row.id)).status).toBe(200);
+      expect((await cancelJournal(w.control, first)).status).toBe(200);
+
+      const second = await looseAdvance(tx, w, day('04-01'), 2 * JT);
+      await opened(w.control, budi, 2 * JT, { asOf: day('04-01') });
+      await moveRole(w, (await leaf(tx, 'KASBON-BARU', 'ASSET', 'CURRENT_ASSET', 'OPERATING')).id);
+      expect(await cancelJournal(w.control, second)).toMatchObject(uncovered);
+    });
+  });
+
+  it('stays in the opening balance of the account: lowered only down to what is registered', async () => {
+    await inWorld(0, async (tx, w) => {
+      const andi = await employee(tx);
+      const id = w.registers.employeeAdvance.id;
+      const setBalance = (balance: number) => callRoute(coaRouter, 'patch', '/:id/balance', { userId: w.userId, role: 'Admin', params: { id }, body: { balance } });
+      const set = await setBalance(4 * JT);
+      expect(set.status, JSON.stringify(set.body)).toBe(200);
+      await opened(w.control, andi, 3 * JT);
+      expect(await setBalance(JT)).toMatchObject({ status: 400, body: { code: 'ADVANCE_OPENING_UNCOVERED', error: expect.stringContaining('Rp 2000000.00') } });
+      expect(await glOf(tx, id)).toBe(4 * JT);
+      expect((await setBalance(3 * JT)).status).toBe(200);
+      expect(await glOf(tx, id)).toBe(3 * JT);
+    });
+  });
+});
+
 d('a role move', () => {
+  it('on the day of an opening takes it along when it comes after it', async () => {
+    await inWorld(3 * JT, async (tx, w) => {
+      const [andi, budi] = [await employee(tx), await employee(tx)];
+      const to = (await leaf(tx, 'KASBON-BARU', 'ASSET', 'CURRENT_ASSET', 'OPERATING')).id;
+      await opened(w.control, andi, 3 * JT, { asOf: TODAY });
+      vi.setSystemTime(new Date(`${TODAY}T14:00:00+07:00`));
+      await moveRole(w, to);
+      await w.matches(TODAY);
+      expect(await glOf(tx, to)).toBe(3 * JT);
+      expect(await open(w.control, budi, 3 * JT, { asOf: TODAY })).toMatchObject({ status: 400, body: { code: 'ADVANCE_OPENING_EXCEEDED' } });
+      expect((await cashBook(w, TODAY, -3 * JT, andi)).status).toBe(200);
+    });
+  });
+
   it('takes an opening along; one registered afterwards stands on the account of its day', async () => {
     await inWorld(5 * JT, async (tx, w) => {
       const [andi, budi] = [await employee(tx), await employee(tx)];

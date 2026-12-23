@@ -18,6 +18,7 @@ import {
   journalMenuCancelBlockReason,
 } from '../services/journalCancelGuard';
 import { assertCashBookAdvanceCancellable } from '../services/cashBookEmployee';
+import { assertOpeningsCovered, lockLoweredAdvances } from '../services/employeeAdvanceCover';
 import { isMenuCancellableSource } from '../services/ledger/journalSource';
 import {
   DEPOSIT_REFUND_MENU_MESSAGE,
@@ -195,6 +196,8 @@ router.patch('/:id/cancel', requireCap('doc.cancel'), async (req: AuthRequest, r
       // accounts need journal.control here too (owner decision #1); see manualCancelRule.
       await assertMayReverseLines(tx, entry.items, canControl, entry.sourceType);
 
+      const loweredAdvances = await lockLoweredAdvances(tx, entry);
+
       // Reverse account balances (swap debit↔credit to undo)
       await updateBalancesForItems(
         tx,
@@ -221,6 +224,8 @@ router.patch('/:id/cancel', requireCap('doc.cancel'), async (req: AuthRequest, r
         where: { referenceId: entry.id, isCancelled: false },
         data: { isCancelled: true },
       });
+      // Money an opening balance per employee names stays: the opening is cancelled first.
+      await assertOpeningsCovered(tx, loweredAdvances);
 
       // Outstanding of every party on the journal, recalculated from the documents and the manual
       // adjustments that remain (this journal's ledger rows are cancelled now), never decremented:

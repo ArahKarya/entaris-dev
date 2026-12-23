@@ -9,7 +9,9 @@ const mocks = vi.hoisted(() => ({
   mappedAccount: vi.fn(),
   fiscalYearOn: vi.fn(),
   setPartyOpeningInTx: vi.fn(),
+  assertOpeningsCovered: vi.fn(),
 }));
+vi.mock('../../employeeAdvanceCover', () => ({ assertOpeningsCovered: mocks.assertOpeningsCovered }));
 vi.mock('../openingBalanceParty', () => ({
   setPartyOpeningInTx: mocks.setPartyOpeningInTx,
   findActivePartyOpeningJournals: vi.fn(),
@@ -266,6 +268,16 @@ describe('setOpeningBalanceInTx', () => {
   it('ignores an unkeyed journal the legacy rules do not call an opening balance', async () => {
     const tx = makeTx({ journals: [journal({ sourceKey: null, sourceType: 'MANUAL', narration: 'Saldo awal kas kecil' })] });
     await expect(setOpeningBalanceInTx(tx as any, input())).resolves.toMatchObject({ action: 'posted' });
+  });
+
+  it('checks the openings per employee only when the new amount is lower, after it is posted', async () => {
+    const old = journal();
+    await setOpeningBalanceInTx(makeTx({ journals: [old] }) as any, input({ amount: '700' }));
+    expect(mocks.assertOpeningsCovered).not.toHaveBeenCalled();
+    const tx = makeTx({ journals: [old] });
+    mocks.assertOpeningsCovered.mockImplementationOnce(async () => { expect(mocks.postJournal).toHaveBeenCalledTimes(2); });
+    await setOpeningBalanceInTx(tx as any, input({ amount: '300' }));
+    expect(mocks.assertOpeningsCovered).toHaveBeenCalledWith(tx, [{ accountId: 'kas', day: DAY, createdAt: old.createdAt }]);
   });
 
   it('throughLock skips the lock date for cancel and post and writes an audit row with the reason', async () => {

@@ -133,7 +133,7 @@ export function advancesPerAccount(facts: AdvanceFacts, trail: RoleTrail, asOf: 
   };
   for (const r of facts.requests) if (r.day <= asOf) add(accountHolding(trail, r, asOf), requestRemaining(r, asOf));
   for (const r of facts.cashBook) if (r.day <= asOf) add(accountHolding(trail, { ...r, handMade: true }, asOf), r.amount);
-  for (const o of facts.openings) if (o.day <= asOf) add(openingHolding(trail, o.accountId, o.day, asOf), o.amount);
+  for (const o of facts.openings) if (o.day <= asOf) add(openingHolding(trail, o, asOf), o.amount);
   return out;
 }
 

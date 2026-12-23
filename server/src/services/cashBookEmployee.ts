@@ -179,8 +179,9 @@ export interface AdvanceOpening extends AdvanceMovement {
   id: string;
   employeeId: string;
   notes: string | null;
-  /** The account it stood on at the end of `day`. */
+  /** The account it stood on at the end of `day`, when it was registered. */
   accountId: string;
+  createdAt: Date;
 }
 
 /** The one reader of opening balances, by day; a cancelled one is left out. Default: every employee. */
@@ -188,7 +189,7 @@ export async function loadAdvanceOpenings(db: Db, employeeIds?: readonly string[
   if (employeeIds?.length === 0) return [];
   const rows = await db.employeeAdvanceOpening.findMany({
     where: { cancelledAt: null, ...(employeeIds ? { employeeId: { in: [...employeeIds] } } : {}) },
-    select: { id: true, employeeId: true, notes: true, accountId: true, asOf: true, amount: true },
+    select: { id: true, employeeId: true, notes: true, accountId: true, asOf: true, amount: true, createdAt: true },
     orderBy: [{ asOf: 'asc' }, { createdAt: 'asc' }, { id: 'asc' }],
   });
   return rows.map(({ asOf, amount, ...o }) => ({ ...o, day: businessDayOf(asOf), amount: new Decimal(amount.toString()) }));
@@ -262,10 +263,13 @@ function exceededMessage(name: string, row: AdvancePostRow, remaining: Decimal, 
   return `${base} Uang muka pengajuan ${named}${more} diselesaikan lewat Pertanggungjawaban di Pengajuan Dana.`;
 }
 
-/** Why a return may not point at a request that is not settled. One paid without a settlement cannot open one until it is paid again. */
+/**
+ * Why a return may not point at a request that is not settled. One paid without a settlement cannot open
+ * one until it is paid again; a manual journal that cleared it has to go first, or it is cleared twice.
+ */
 const unsettledMessage = (request: RequestRef): string =>
   request.status === 'PAID' && request.settlementStatus === null
-    ? `Pengajuan ${request.number} dibayar tanpa pertanggungjawaban, jadi pengembaliannya belum bisa dicatat. Batalkan lalu ulangi pembayarannya supaya pertanggungjawabannya terbuka.`
+    ? `Pengajuan ${request.number} dibayar tanpa pertanggungjawaban, jadi pengembaliannya belum bisa dicatat. Batalkan dulu jurnal manual yang pernah menutupnya (bila ada), lalu batalkan dan ulangi pembayarannya supaya pertanggungjawabannya terbuka.`
     : `Pengajuan ${request.number} belum dipertanggungjawabkan. Catat sisa uangnya lewat Pertanggungjawaban di Pengajuan Dana, bukan di Buku Kas.`;
 
 /**

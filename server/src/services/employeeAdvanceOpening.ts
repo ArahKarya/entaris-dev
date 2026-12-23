@@ -5,10 +5,10 @@
  * who owes part of it. The money is in the ledger already, so nothing is posted; from its day on it counts
  * in the sub-ledger (employeeAdvanceLedger.ts) and is returned through the cash book (cashBookEmployee.ts).
  *
- * The openings may not exceed what the account holds beyond the registered advances, on their day and
- * now. That is read under the account rows, which every posting to them locks as well: two openings, or an
- * opening and a posting, take turns. Lock order: role moves, fiscal year, accounts; for a cancel the
- * opening, fiscal year, employee.
+ * The openings may not exceed what the account holds beyond the registered advances on any day from their
+ * own on (employeeAdvanceCover.ts). That is read under the account rows, which every posting to them locks
+ * as well: two openings, or an opening and a posting, take turns. Lock order: role moves, fiscal year,
+ * accounts; for a cancel the opening, fiscal year, employee.
  */
 import type { Prisma } from '@prisma/client';
 import Decimal from 'decimal.js';
@@ -21,15 +21,14 @@ import { assertPeriodOpen, fiscalYearOn, fiscalYearRange } from '../utils/period
 import type { EmployeeAdvanceOpeningSchema } from '../utils/schemas';
 import { assertAdvanceNotReturned, lockEmployees } from './cashBookEmployee';
 import { lockAccounts } from './coa/accountStructure';
-import { compareAdvanceAccounts } from './employeeAdvanceCheck';
-import { loadAdvanceFacts } from './employeeAdvanceLedger';
+import { loadAdvanceCover, unregisteredByDay, type AdvanceCover } from './employeeAdvanceCover';
 import { rangeBounds, type Day } from './ledger/ledgerQueries';
 import { earliestOpenYearStart, peekCutoverDate } from './ledger/openingBalance';
 import { loadFormerRoleMoves } from './ledger/partyRules';
 import { loadRoleTrail, openingHolding } from './ledger/roleAccountTrail';
 import { STALE_STATUS_ERROR } from './paymentRequestRules';
 import { NotFoundError } from './paymentRequestService';
-import { findFormerResidues, lockRemaps } from './systemAccountRemap';
+import { lockRemaps } from './systemAccountRemap';
 import { mappedAccount, type MappedAccount } from './systemAccounts';
 
 type Tx = Prisma.TransactionClient;
@@ -41,9 +40,6 @@ export const ADVANCE_OPENING_EXCEEDED = 'ADVANCE_OPENING_EXCEEDED';
 export const ADVANCE_OPENING_DAY_INVALID = 'ADVANCE_OPENING_DAY_INVALID';
 /** Error code: another system account role uses the account, so its balance does not show whose money it is. */
 export const ADVANCE_ACCOUNT_SHARED = 'ADVANCE_ACCOUNT_SHARED';
-
-/** After every ledger row, future-dated ones included. */
-const END_OF_LEDGER: Day = '9998-12-31';
 
 /** The day the opening counts from: the cut-over date, or the start of the next open year when its year is closed. */
 async function defaultDay(tx: Tx, cutover: Day): Promise<Day> {
@@ -67,31 +63,43 @@ async function openingDay(tx: Tx, asOf: Day | undefined, now: Date): Promise<Day
 interface Unregistered {
   /** Where the money stood on the opening day. */
   accountId: string;
-  /** Beyond the registered advances, on that day and now. */
+  /** Beyond the registered advances, at the lowest from that day on. */
   available: Decimal;
 }
 
 /**
- * What the accounts of the role held at the end of `day` and still hold now, on the account mapped
+ * What the accounts of the role held at the end of `day` and hold ever since, now on the account mapped
  * today, beyond the registered advances; the current account first. An account left without its
- * balance is no source: a sweep moves the money first. What a sweep would move onto the current account
- * is not free either (a cancelled document from before a role move leaves a pair of opposite residues).
+ * balance is no source: a sweep moves the money first.
  */
-async function unregisteredBalances(tx: Tx, current: MappedAccount, day: Day): Promise<Unregistered[]> {
+async function unregisteredBalances(tx: Tx, current: MappedAccount, day: Day): Promise<{ cover: AdvanceCover; sources: Unregistered[] }> {
   const former = (await loadFormerRoleMoves(tx)).filter((m) => m.role === 'EMPLOYEE_ADVANCE').map((m) => m.accountId);
   const trail = await loadRoleTrail(tx, 'EMPLOYEE_ADVANCE');
-  const sources = [...new Set([current.id, ...former.reverse()])].filter((id) => openingHolding(trail, id, day) === current.id);
-  await lockAccounts(tx, [current.id, ...sources]);
+  const ids = [...new Set([current.id, ...former.reverse()])].filter((accountId) => openingHolding(trail, { accountId, day }) === current.id);
+  await lockAccounts(tx, [current.id, ...ids]);
 
-  const facts = await loadAdvanceFacts(tx);
-  const then = await compareAdvanceAccounts(tx, day, facts);
-  const now = await compareAdvanceAccounts(tx, END_OF_LEDGER, facts);
-  const residue = (await findFormerResidues(tx, 'EMPLOYEE_ADVANCE'))
-    .filter((r) => r.toAccountId === current.id)
-    .reduce((sum, r) => sum.plus(r.amount), new Decimal(0));
-  const beyond = (rows: typeof then, id: string) => new Decimal(rows.find((r) => r.accountId === id)?.difference.toString() ?? 0);
-  const freeNow = beyond(now, current.id).plus(residue);
-  return sources.map((accountId) => ({ accountId, available: Decimal.min(beyond(then, accountId), freeNow) }));
+  const cover = await loadAdvanceCover(tx);
+  const sources: Unregistered[] = [];
+  for (const accountId of ids) {
+    const days = await unregisteredByDay(tx, cover, { accountId, day });
+    sources.push({ accountId, available: Decimal.min(...days.map((d) => d.amount)) });
+  }
+  return { cover, sources };
+}
+
+const MAX_REQUESTS_NAMED = 3;
+
+/**
+ * Advances paid without a settlement stay registered in full, also when a manual journal cleared them:
+ * that journal then takes the unregistered balance down, so the message names them.
+ */
+function exceededMessage(account: MappedAccount, most: Decimal, amount: Decimal, day: Day, { facts }: AdvanceCover): string {
+  const base = `Saldo ${account.accountNumber} ${account.name} yang belum terdaftar per karyawan paling banyak Rp ${most.toFixed(2)} sejak ${day}, kurang dari Rp ${amount.toFixed(2)}. Betulkan jumlah atau tanggalnya; kasbon Buku Kas tanpa karyawan ditetapkan karyawannya, bukan didaftarkan di sini.`;
+  const unsettled = facts.requests.filter((r) => r.settlementStatus === null).map((r) => r.number);
+  if (unsettled.length === 0) return base;
+  const named = unsettled.slice(0, MAX_REQUESTS_NAMED).join(', ');
+  const more = unsettled.length > MAX_REQUESTS_NAMED ? ` (+${unsettled.length - MAX_REQUESTS_NAMED})` : '';
+  return `${base} Pengajuan ${named}${more} dibayar tanpa pertanggungjawaban dan masih tercatat penuh: bila sudah ditutup jurnal manual, batalkan dulu jurnal itu, lalu batalkan, ulangi, dan pertanggungjawabkan pembayarannya.`;
 }
 
 /** An account another role maps too also holds that role's money. */
@@ -111,17 +119,14 @@ async function assertNotShared(tx: Tx, accountIds: readonly string[]): Promise<v
 /** The account the opening stands on: one account that covers the whole amount, balances are never added up. */
 async function openingAccount(tx: Tx, amount: Decimal, day: Day): Promise<string> {
   const current = await mappedAccount(tx, 'EMPLOYEE_ADVANCE');
-  const sources = await unregisteredBalances(tx, current, day);
+  const { cover, sources } = await unregisteredBalances(tx, current, day);
   const source = sources.find((s) => s.available.gte(amount));
   if (source) {
     await assertNotShared(tx, [source.accountId, current.id]);
     return source.accountId;
   }
   const most = Decimal.max(0, ...sources.map((s) => s.available));
-  throw new BusinessError(
-    `Saldo ${current.accountNumber} ${current.name} yang belum terdaftar per karyawan Rp ${most.toFixed(2)} (per ${day} dan sekarang), kurang dari Rp ${amount.toFixed(2)}. Betulkan jumlah atau tanggalnya; kasbon Buku Kas tanpa karyawan ditetapkan karyawannya, bukan didaftarkan di sini.`,
-    ADVANCE_OPENING_EXCEEDED,
-  );
+  throw new BusinessError(exceededMessage(current, most, amount, day, cover), ADVANCE_OPENING_EXCEEDED);
 }
 
 /** Registers what an employee owes of the unexplained balance. The caller owns the transaction and has checked journal.control. */

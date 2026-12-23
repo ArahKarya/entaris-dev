@@ -22,8 +22,8 @@ function row(amount: number, day: string, over: Partial<PostedAdvanceRow> = {}):
     postedAt: at(day), day, amount: new Decimal(amount), ...over,
   };
 }
-const opening = (amount: number, day: string): AdvanceOpening =>
-  ({ id: `op-${day}`, employeeId: 'budi', notes: 'Kasbon lama', accountId: 'old', day, amount: new Decimal(amount) });
+const opening = (amount: number, day: string, createdAt = at('2473-02-01')): AdvanceOpening =>
+  ({ id: `op-${day}`, employeeId: 'budi', notes: 'Kasbon lama', accountId: 'old', day, createdAt, amount: new Decimal(amount) });
 const facts = (requests: RequestAdvance[], cashBook: PostedAdvanceRow[] = [], openings: AdvanceOpening[] = []): AdvanceFacts =>
   ({ requests, cashBook, openings });
 const moved = (day: string): RoleTrail => ({ role: 'EMPLOYEE_ADVANCE', steps: [{ fromAccountId: 'old', toAccountId: 'new', createdAt: at(day), day }] });
@@ -68,6 +68,11 @@ describe('advancesPerAccount', () => {
     expect(perAccount(f, moved('2473-01-10'), '2473-01-09')).toEqual({ old: 3 });
     expect(perAccount(f, moved('2473-01-10'), '2473-01-10')).toEqual({ new: 3 });
     expect(perAccount(f, moved('2473-01-05'), '2473-01-10')).toEqual({ old: 3 });
+  });
+
+  it('follows a move of its own day when the opening was registered before it', () => {
+    const f = facts([], [], [opening(3, '2473-01-05', new Date('2473-01-05T08:00:00+07:00'))]);
+    expect(perAccount(f, moved('2473-01-05'), '2473-01-05')).toEqual({ new: 3 });
   });
 
   it('leaves out what is dated later', () => {

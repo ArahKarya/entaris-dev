@@ -24,6 +24,7 @@ import { businessDayOf, startOfBusinessDay, addDays } from '../../utils/business
 import { FISCAL_YEAR_MISSING, fiscalYearOn, fiscalYearRange, type PeriodGuardOptions } from '../../utils/periodGuard';
 import { cancelTrail, type CancelTrail } from '../../utils/cancelClaim';
 import { mappedAccount } from '../systemAccounts';
+import { assertOpeningsCovered } from '../employeeAdvanceCover';
 import { lockAccounts } from '../coa/accountStructure';
 import { assertPostableAccount, DOCUMENT_RULE, loadControlAccountMap, OPENING_ACCOUNT_RULE, postableAccountProblem, type AccountLite } from './accountGuard';
 import { cancelJournalsInTx, type JournalWithItems } from './cancelJournals';
@@ -557,6 +558,13 @@ export async function setOpeningBalanceInTx(tx: Tx, input: SetOpeningInput): Pro
       expectFiscalYearId: fy.id,
       periodOptions,
     }));
+  }
+
+  // An employee advance opening may name the money a lower amount takes away (openings per employee).
+  const recorded = keyed.flatMap((j) => j.items.filter((i) => i.accountId === accountId))
+    .reduce((sum, i) => sum.add(signed(account.rootType, i.debit, i.credit)), ZERO);
+  if (account.rootType === 'ASSET' && delta.lt(recorded)) {
+    await assertOpeningsCovered(tx, [{ accountId, day, createdAt: keyed[0]?.createdAt }]);
   }
 
   if (input.throughLock) {

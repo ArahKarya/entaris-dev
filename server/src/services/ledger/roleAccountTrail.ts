@@ -108,12 +108,21 @@ export function accountHolding(trail: RoleTrail, posted: PostedOnAccount, asOf?:
     .reduce((held, s) => (s.fromAccountId === held ? s.toAccountId : held), posted.accountId);
 }
 
+/** Money on an account at the end of a business day. */
+export interface OpeningPosition {
+  accountId: string;
+  day: string;
+  /** When it was recorded there; left out: the balance of `day` as the ledger shows it now. */
+  createdAt?: Date;
+}
+
 /**
- * Where a balance that stood on `accountId` at the end of `day` is now, or at the end of `asOf`: every
- * reclass dated after `day` took it along, an earlier one is already in the balance of that day. For an
+ * Where a balance that stood on an account at the end of a day is now, or at the end of `asOf`: every
+ * reclass dated after that day took it along, an earlier one is already in the balance of the day. A
+ * reclass of the day itself did so only when it was written after the balance was recorded. For an
  * opening balance, which has no journal of its own to date it by.
  */
-export function openingHolding(trail: RoleTrail, accountId: string, day: string, asOf?: string): string {
-  const later: RoleTrail = { ...trail, steps: trail.steps.filter((s) => s.day > day) };
+export function openingHolding(trail: RoleTrail, { accountId, day, createdAt }: OpeningPosition, asOf?: string): string {
+  const later: RoleTrail = { ...trail, steps: trail.steps.filter((s) => s.day > day || (createdAt !== undefined && s.createdAt >= createdAt)) };
   return accountHolding(later, { accountId, postedAt: new Date(0) }, asOf);
 }
