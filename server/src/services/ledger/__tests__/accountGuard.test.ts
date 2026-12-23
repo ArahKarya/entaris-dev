@@ -267,8 +267,8 @@ describe('named rules', () => {
     const refused = (r: Parameters<typeof postableAccountProblem>[1]) =>
       REGISTER_ACCOUNT_ROLES.filter((kind) => postableAccountProblem(guarantee, r, [kind])?.code === ACCOUNT_CONTROL);
 
-    it('this step enforces three roles; 1.6 and 1.5.6 wait for the flow that replaces their journals', () => {
-      expect([...ENFORCED_REGISTER_ROLES]).toEqual(['ACCUM_DEPRECIATION', 'PROJECT_GUARANTEE', 'EMPLOYEE_REIMBURSE_PAYABLE']);
+    it('1.6 waits for the flow that replaces its journals', () => {
+      expect([...ENFORCED_REGISTER_ROLES]).toEqual(['ACCUM_DEPRECIATION', 'PROJECT_GUARANTEE', 'EMPLOYEE_ADVANCE', 'EMPLOYEE_REIMBURSE_PAYABLE']);
     });
 
     it('each rule refuses the register kinds of the plan table', () => {
@@ -700,15 +700,17 @@ describe('step 8 account rules (plan §2.9): SALES_LINE, PAYMENT_SPLIT, cash boo
         },
       }).tx;
 
-      it('refuses 1.4.1 with ACCOUNT_CONTROL whatever the rights; the expense and employee advance accounts pass', async () => {
+      it('refuses 1.4.1 with ACCOUNT_CONTROL whatever the rights; the expense account passes, the closed employee advance account does not', async () => {
         for (const canControl of [false, true]) {
           await expect(assertPostableAccount(groupTx(), 'raw', cashBookRule(canControl)))
             .rejects.toMatchObject({ code: ACCOUNT_CONTROL, message: 'Akun Buku Kas: akun 1.4.1 Persediaan Bahan Baku berada di kelompok akun Persediaan.' });
-          await expect(assertPostableAccounts(groupTx(), ['exp', 'emp'], cashBookRule(canControl))).resolves.toBeInstanceOf(Map);
+          await expect(assertPostableAccounts(groupTx(), ['exp'], cashBookRule(canControl))).resolves.toBeInstanceOf(Map);
+          await expect(assertPostableAccount(groupTx(), 'emp', cashBookRule(canControl)))
+            .rejects.toMatchObject({ code: ACCOUNT_CONTROL, message: expect.stringContaining('baris kasbon Buku Kas') });
         }
         expect(translateMessage('Akun Buku Kas: akun 1.4.1 Persediaan Bahan Baku berada di kelompok akun Persediaan.', 'en'))
           .toBe('Cash book account: account 1.4.1 Persediaan Bahan Baku sits in the Inventory account group.');
-        expect(await listPostableAccountIds(groupTx(), cashBookRule(true))).toEqual(new Set(['emp', 'exp']));
+        expect(await listPostableAccountIds(groupTx(), cashBookRule(true))).toEqual(new Set(['exp']));
       });
 
       it('findAccountProblems reports each refused account without throwing; accepted ones are absent', async () => {
@@ -716,6 +718,7 @@ describe('step 8 account rules (plan §2.9): SALES_LINE, PAYMENT_SPLIT, cash boo
         expect(Object.fromEntries([...problems].map(([id, p]) => [id, p.code]))).toEqual({
           raw: ACCOUNT_CONTROL,
           ar: ACCOUNT_CONTROL,
+          emp: ACCOUNT_CONTROL,
           expOff: ACCOUNT_INACTIVE,
           nope: ACCOUNT_NOT_FOUND,
         });

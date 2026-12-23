@@ -322,7 +322,8 @@ d('preparing and editing rows', () => {
 
       await expect(assertCounterAccount(tx, b.arId, b.cashId)).rejects.toMatchObject({ code: 'ACCOUNT_CONTROL' });
       await expect(assertCounterAccount(tx, b.rawId, b.cashId)).rejects.toMatchObject({ code: 'ACCOUNT_CONTROL' });
-      await expect(assertCounterAccount(tx, b.advanceId, b.cashId)).resolves.toMatchObject({ id: b.advanceId });
+      // Only the advance rows post there, on the account the server sets.
+      await expect(assertCounterAccount(tx, b.advanceId, b.cashId)).rejects.toMatchObject({ code: 'ACCOUNT_CONTROL' });
     });
   });
 });
