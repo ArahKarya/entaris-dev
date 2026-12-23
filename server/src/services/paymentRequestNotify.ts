@@ -67,6 +67,8 @@ async function planFor(e: PrEvent): Promise<Plan | null> {
       return { userIds: [e.requesterId], type: 'payment_request_revision', title: 'Pertanggungjawaban perlu revisi', message: `Pertanggungjawaban ${e.number} dikembalikan untuk direvisi.${note}` };
     case 'settlement_settled':
       return { userIds: [e.requesterId], type: 'payment_request_paid', title: 'Pertanggungjawaban uang muka selesai', message: `Pertanggungjawaban ${e.number} (realisasi ${amount}) sudah diposting.` };
+    case 'settlement_journals_moved':
+      return { userIds: await financeUserIds(), type: 'payment_request_paid', title: 'Jurnal pertanggungjawaban pindah periode', message: `Jurnal pertanggungjawaban ${e.number} dibukukan di periode terbuka karena periode asalnya sudah dikunci atau ditutup: ${e.note ?? ''}.` };
     case 'settlement_posting_cancelled':
       return { userIds: [e.requesterId], type: 'payment_request_revision', title: 'Posting pertanggungjawaban dibatalkan', message: `Posting pertanggungjawaban ${e.number} dibatalkan Keuangan dan kembali ke verifikasi.${note}` };
     case 'cancelled':

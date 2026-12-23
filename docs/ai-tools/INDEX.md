@@ -2,7 +2,7 @@
 
 > Dibangkitkan otomatis — jangan edit manual (`npm run ai-tools:docs`).
 
-Total **533** tool (read 247 · write 166 · critical 120); semuanya aktif secara default (override per tool di Settings → AIRA). Endpoint terlarang: [DENYLIST.md](DENYLIST.md). Istilah: [GLOSARIUM.md](GLOSARIUM.md).
+Total **536** tool (read 249 · write 166 · critical 121); semuanya aktif secara default (override per tool di Settings → AIRA). Endpoint terlarang: [DENYLIST.md](DENYLIST.md). Istilah: [GLOSARIUM.md](GLOSARIUM.md).
 
 ## Toolset
 
@@ -13,9 +13,9 @@ Total **533** tool (read 247 · write 166 · critical 120); semuanya aktif secar
 | [Persediaan](persediaan.md) | 36 | 21 | 6 | 9 | Barang, gudang, mutasi stok, transfer, stok opname. |
 | [Produksi](produksi.md) | 28 | 13 | 9 | 6 | Draft & posting produksi, standar biaya, proses, mesin. |
 | [Akuntansi](akuntansi.md) | 42 | 18 | 7 | 17 | COA, jurnal, tahun buku, pajak, akun sistem, aset tetap. |
-| [Kas & Bank](kas-bank.md) | 39 | 16 | 14 | 9 | Pembayaran/penerimaan, rekonsiliasi bank, transaksi berulang, uang jaminan proyek. |
+| [Kas & Bank](kas-bank.md) | 41 | 17 | 14 | 10 | Pembayaran/penerimaan, rekonsiliasi bank, transaksi berulang, uang jaminan proyek. |
 | [Aset & Umum (EAM)](aset-umum.md) | 141 | 49 | 68 | 24 | Aset, kendaraan, gedung, equipment, maintenance, dokumen legal, inventaris umum, MR. |
-| [Pengajuan Pembayaran](pengajuan-pembayaran.md) | 32 | 9 | 11 | 12 | Pengajuan pembayaran, verifikasi, pembayaran, pertanggungjawaban, antrian Tagihan EAM. |
+| [Pengajuan Pembayaran](pengajuan-pembayaran.md) | 33 | 10 | 11 | 12 | Pengajuan pembayaran, verifikasi, pembayaran, pertanggungjawaban, antrian Tagihan EAM. |
 | [Persetujuan](persetujuan.md) | 14 | 6 | 2 | 6 | Antrian approval, keputusan setuju/tolak/revisi, aturan approval. |
 | [Laporan](laporan.md) | 15 | 15 | 0 | 0 | Laporan keuangan, operasional dan pembelian. |
 | [Dashboard](dashboard.md) | 17 | 17 | 0 | 0 | Ringkasan dan indikator dashboard. |
@@ -306,8 +306,10 @@ Total **533** tool (read 247 · write 166 · critical 120); semuanya aktif secar
 | [`je_create`](akuntansi.md#je_create) | akuntansi | critical | tidak | Admin, Accountant | `POST /api/journals` |
 | [`je_get`](akuntansi.md#je_get) | akuntansi | read | - | Admin, Accountant, Viewer | `GET /api/journals/:id` |
 | [`je_list`](akuntansi.md#je_list) | akuntansi | read | - | Admin, Accountant, Viewer | `GET /api/journals` |
+| [`kas_baris_tetapkan_karyawan`](kas-bank.md#kas_baris_tetapkan_karyawan) | kas-bank | critical | tidak | Admin | `PATCH /api/cash-book-drafts/rows/:id/employee` |
 | [`kas_buat_draft_dari_baris`](kas-bank.md#kas_buat_draft_dari_baris) | kas-bank | write | ya | Admin, Accountant | `POST /api/cash-book-drafts` |
 | [`kas_daftar_akun`](kas-bank.md#kas_daftar_akun) | kas-bank | read | - | Admin, Accountant, Viewer | `GET /api/cash-book-drafts/accounts` |
+| [`kas_daftar_karyawan`](kas-bank.md#kas_daftar_karyawan) | kas-bank | read | - | Admin, Accountant, Viewer | `GET /api/cash-book-drafts/employees` |
 | [`kas_draft_buang`](kas-bank.md#kas_draft_buang) | kas-bank | write | ya | Admin, Accountant | `POST /api/cash-book-drafts/:id/discard` |
 | [`kas_draft_get`](kas-bank.md#kas_draft_get) | kas-bank | read | - | Admin, Accountant, Viewer | `GET /api/cash-book-drafts/:id` |
 | [`kas_draft_konfirmasi_duplikat`](kas-bank.md#kas_draft_konfirmasi_duplikat) | kas-bank | write | tidak | Admin, Accountant | `POST /api/cash-book-drafts/:id/rows/:rowId/ack-duplicate` |
@@ -348,6 +350,7 @@ Total **533** tool (read 247 · write 166 · critical 120); semuanya aktif secar
 | [`pay_ledger_summary`](kas-bank.md#pay_ledger_summary) | kas-bank | read | - | Admin, Accountant, Viewer | `GET /api/payments/ledger/summary` |
 | [`pay_list`](kas-bank.md#pay_list) | kas-bank | read | - | Admin, Accountant, Viewer | `GET /api/payments` |
 | [`pay_record`](kas-bank.md#pay_record) | kas-bank | critical | tidak | Admin, Accountant | `POST /api/payments` |
+| [`payreq_advances_ledger`](pengajuan-pembayaran.md#payreq_advances_ledger) | pengajuan-pembayaran | read | - | Admin, Accountant, StaffProduksi, Viewer | `GET /api/payment-requests/advances` |
 | [`payreq_advances_summary`](pengajuan-pembayaran.md#payreq_advances_summary) | pengajuan-pembayaran | read | - | Admin, Accountant, StaffProduksi, Viewer | `GET /api/payment-requests/advances/summary` |
 | [`payreq_approve`](pengajuan-pembayaran.md#payreq_approve) | pengajuan-pembayaran | critical | tidak | Admin, Accountant, StaffProduksi, Viewer | `POST /api/payment-requests/:id/approve` |
 | [`payreq_attachment_add`](pengajuan-pembayaran.md#payreq_attachment_add) | pengajuan-pembayaran | write | ya | Admin, Accountant, StaffProduksi, Viewer | `POST /api/payment-requests/:id/attachments/json` |

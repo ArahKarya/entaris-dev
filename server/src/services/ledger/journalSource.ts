@@ -106,6 +106,15 @@ export const sourceKeys = {
   guarantee: (guaranteeId: string): string => `GUARANTEE:${keyPart(guaranteeId)}`,
   /** One settlement of a project guarantee: returned, forfeited, rounded. */
   guaranteeSettlement: (settlementId: string): string => `GUARANTEE_SETTLEMENT:${keyPart(settlementId)}`,
+  /** One journal of an advance settlement (E8-R9, PR-10.P1b), by the business day it belongs to, also when a closed period moved it. */
+  paymentRequestSettlement: (requestId: string, originDay: Date | string): string =>
+    `PAYMENT_REQUEST_SETTLEMENT:${keyPart(requestId)}:${dayPart(originDay)}`,
+  /**
+   * Correction of an advance reclass for settlement journals dated before it, by the day of the
+   * reclass (services/paymentRequest/advanceHolding.ts). Not a REMAP key: the role trail must not follow it.
+   */
+  paymentRequestAdvanceMove: (requestId: string, reclassDay: Date | string): string =>
+    `PAYMENT_REQUEST_ADVANCE_MOVE:${keyPart(requestId)}:${dayPart(reclassDay)}`,
 } as const;
 
 /** Prefix of the sourceKeys of a purchase invoice's price revisions (for startsWith queries). */

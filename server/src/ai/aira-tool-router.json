@@ -9341,7 +9341,7 @@
       "group": "Bank & Kas",
       "toolset": "pengajuan-pembayaran",
       "module": "payment_request",
-      "desc": "Detail satu pengajuan: header, rincian biaya, lampiran, riwayat tahap (history), jurnal pembayaran, data pertanggungjawaban uang muka, daftar jurnal selain pembayaran yang masih aktif (journals: jenis, hari asal, jumlah uang muka yang ditutup), umur uang muka, dan daftar aksi yang boleh dilakukan user saat ini (edit, decide, verify, pay, cancel, cancelPayment, settlement.*).",
+      "desc": "Detail satu pengajuan: header, rincian biaya, lampiran, riwayat tahap (history), jurnal pembayaran, data pertanggungjawaban uang muka, daftar jurnal selain pembayaran yang masih aktif (journals: jenis, hari asal (originDay; tanggal jurnalnya lebih akhir bila periodenya sudah ditutup), jumlah uang muka yang ditutup), umur uang muka, dan daftar aksi yang boleh dilakukan user saat ini (edit, decide, verify, pay, cancel, cancelPayment, settlement.*).",
       "risk": "read",
       "roles": [
         "Admin",
@@ -24226,7 +24226,7 @@
               "required": false
             }
           ],
-          "description": "Rincian biaya: array {description*, amount*, expenseAccountId, costCenterId, expenseDate, category (TRANSPORT|LODGING|PER_DIEM|MEALS|OTHER hanya jenis TRAVEL), quantity, unitAmount}. Maks 100 baris. Tanpa expenseAccountId dipakai akun default jenis; bila akun itu tidak boleh dipakai, baris dibiarkan kosong dan Keuangan mengisinya."
+          "description": "Rincian biaya: array {description*, amount*, expenseAccountId, costCenterId, expenseDate, category (TRANSPORT|LODGING|PER_DIEM|MEALS|OTHER hanya jenis TRAVEL), quantity, unitAmount}. Maks 100 baris. expenseDate = tanggal belanja (YYYY-MM-DD): boleh kosong di draf, tetapi wajib di semua baris saat payreq_submit untuk jenis REIMBURSEMENT, VENDOR_PAYMENT, dan OTHER. Tanpa expenseAccountId dipakai akun default jenis; bila akun itu tidak boleh dipakai, baris dibiarkan kosong dan Keuangan mengisinya."
         },
         {
           "name": "currency",
@@ -24736,7 +24736,7 @@
       "group": "Bank & Kas",
       "toolset": "pengajuan-pembayaran",
       "module": "payment_request",
-      "desc": "Keuangan membatalkan posting pertanggungjawaban: jurnal di-void dan settlementStatus kembali PENDING_FINANCE. Ditolak bila tahun buku jurnal sudah ditutup. Alasan wajib.",
+      "desc": "Keuangan membatalkan posting pertanggungjawaban: semua jurnalnya di-void sekaligus dan settlementStatus kembali PENDING_FINANCE. Ditolak utuh bila salah satu jurnalnya berada di tahun buku tertutup atau bulan terkunci. Alasan wajib. Butuh capability doc.cancel.",
       "risk": "critical",
       "roles": [
         "Admin",
@@ -24774,8 +24774,9 @@
       "draftCapable": false,
       "postingEffect": "Membalik (void) jurnal pertanggungjawaban: akun biaya, Uang Muka Karyawan 1.5.6 dan kas/bank kembali ke kondisi sebelum posting.",
       "confirm_template": "BATALKAN posting pertanggungjawaban {id}? Alasan: {reason}",
-      "accessNote": "Keuangan.",
+      "accessNote": "Keuangan dengan capability doc.cancel.",
       "errors": [
+        "403: tanpa capability doc.cancel",
         "400 PERIOD_CLOSED: tahun buku tertutup, koreksi lewat jurnal manual di periode berjalan",
         "400 PERIOD_LOCKED: tanggal dokumen pada atau sebelum tanggal kunci periode bulanan (period_lock_get); minta pemegang hak period.lock memundurkan kunci",
         "400 JOURNAL_LINKED_FIXED_ASSET: jurnalnya adalah jurnal perolehan aset tetap yang masih terdaftar (pesan menyebut nomor FA)"
@@ -24792,7 +24793,7 @@
       "group": "Bank & Kas",
       "toolset": "pengajuan-pembayaran",
       "module": "payment_request",
-      "desc": "Keuangan memverifikasi akun dan memposting pertanggungjawaban uang muka pada settlementDate (tidak boleh sebelum tanggal bayar uang muka). settlementStatus → SETTLED. Bila realisasi ≠ uang muka wajib cashAccountId.",
+      "desc": "Keuangan memverifikasi akun dan memposting pertanggungjawaban uang muka pada settlementDate (tidak boleh sebelum tanggal bayar uang muka, sebelum tanggal belanja mana pun, atau sesudah hari ini). Beban dibukukan di bulan belanjanya, jadi bisa lebih dari satu jurnal (ditambah satu jurnal koreksi per pemindahan akun Uang Muka Karyawan yang terjadi sesudah tanggal jurnalnya); bulan yang sudah dikunci atau ditutup dibukukan di hari pertama periode terbuka dengan hari asal di narasi. settlementStatus → SETTLED. Bila realisasi ≠ uang muka wajib cashAccountId. Panggil payreq_settlement_preview dengan settlementDate yang sama dulu.",
       "risk": "critical",
       "roles": [
         "Admin",
@@ -24819,7 +24820,7 @@
           "in": "body",
           "type": "date",
           "required": true,
-          "description": "Tanggal posting (YYYY-MM-DD); ≥ tanggal bayar dan di tahun buku terbuka."
+          "description": "Tanggal pertanggungjawaban (YYYY-MM-DD): ≥ tanggal bayar dan semua tanggal belanja, ≤ hari ini. Sisa atau kekurangan uang dibukukan di tanggal ini."
         },
         {
           "name": "lineAccounts",
@@ -24867,7 +24868,7 @@
       "output": {
         "data": "object"
       },
-      "outputSummary": "Pengajuan SETTLED + jurnal + pratinjau.",
+      "outputSummary": "Pengajuan SETTLED (settlementJournalId = jurnal terakhir; semua jurnal: payreq_get, field journals).",
       "handler": "POST /api/payment-requests/:id/settlement/post",
       "permAction": "edit",
       "enabled": true,
@@ -24884,9 +24885,10 @@
       "errors": [
         "400: pertanggungjawaban belum disetujui atasan",
         "400 CASH_ACCOUNT_NOT_MAPPED: akun belum dipetakan sebagai Kas & Bank (peran CASH, dicocokkan per id; nomor 1.1.x saja tidak cukup) di Pengaturan > Akun Sistem (akun kas pengembalian sisa / kekurangan)",
+        "400: tanggal belanja sebuah baris sesudah settlementDate",
+        "400 FISCAL_YEAR_MISSING: belum ada tahun buku untuk bulan belanja atau settlementDate",
+        "400 PERIOD_LOCKED: settlementDate belum tiba, atau hari pertama periode terbuka belum tiba (period_lock_get)",
         "400: tanggal sebelum tanggal bayar",
-        "400: tahun buku ditutup",
-        "400 PERIOD_LOCKED: tanggal dokumen pada atau sebelum tanggal kunci periode bulanan (period_lock_get); minta pemegang hak period.lock memundurkan kunci",
         "400 ACCOUNT_CONTROL: akun biaya adalah akun kontrol (Piutang/Hutang Usaha, Persediaan, Hutang Belum Tagih, Uang Muka Customer/Supplier), akun PPN, atau akun akumulasi penyusutan, uang jaminan proyek, dan hutang reimburse karyawan; pengajuan dana tidak pernah boleh memakai akun itu, juga untuk Admin (akun aset tetap 1.6.x boleh). Pilih akun beban; bayar Supplier lewat pay_record, uang muka lewat modul Uang Muka"
       ],
       "related": [
@@ -24899,7 +24901,7 @@
       "group": "Bank & Kas",
       "toolset": "pengajuan-pembayaran",
       "module": "payment_request",
-      "desc": "Pratinjau (tanpa menyimpan) jurnal pertanggungjawaban: membandingkan realisasi R dengan uang muka A (mode EXACT / RETURN sisa / REIMBURSE kurang bayar) dan baris jurnal DR/CR yang akan terbentuk, dengan akun biaya/kas yang diusulkan Keuangan.",
+      "desc": "Pratinjau (tanpa menyimpan) jurnal pertanggungjawaban: membandingkan realisasi R dengan uang muka A (mode EXACT / RETURN sisa / REIMBURSE kurang bayar). `journals` = jurnal yang akan diposting, satu per bulan belanja: originDay (hari asal), day (tanggal posting; null bila belum bisa diposting), moved, crossesOpenYear, baris DR/CR. `lines` = gabungan semuanya. `problems` = penghalang posting; `warnings` = beban yang terlambat atau pindah periode, tidak menghalangi. Sampaikan warnings ke pengguna sebelum memposting.",
       "risk": "read",
       "roles": [
         "Admin",
@@ -24907,6 +24909,7 @@
       ],
       "input": {
         "id": "string",
+        "settlementDate": "date",
         "lineAccounts": "array<object>",
         "cashAccountId": "string"
       },
@@ -24917,6 +24920,13 @@
           "type": "string",
           "required": true,
           "description": "ID dokumen/rekaman (UUID)."
+        },
+        {
+          "name": "settlementDate",
+          "in": "body",
+          "type": "date",
+          "required": false,
+          "description": "Tanggal pertanggungjawaban (YYYY-MM-DD) yang akan dipakai saat posting; menentukan pembagian per bulan. Kosong = hari ini."
         },
         {
           "name": "lineAccounts",
@@ -24950,7 +24960,7 @@
       "output": {
         "data": "object"
       },
-      "outputSummary": "Pratinjau: realized, advance, selisih, mode, baris jurnal.",
+      "outputSummary": "Pratinjau: realized, advance, selisih, mode, journals per bulan belanja, lines gabungan, problems, warnings.",
       "handler": "POST /api/payment-requests/:id/settlement/preview",
       "permAction": "view",
       "safeNonGet": true,
@@ -25017,7 +25027,7 @@
       "group": "Bank & Kas",
       "toolset": "pengajuan-pembayaran",
       "module": "payment_request",
-      "desc": "Pengaju mengajukan pertanggungjawaban: settlementStatus → SUBMITTED (menunggu atasan) atau langsung PENDING_FINANCE bila tidak ada atasan aktif. Butuh minimal satu baris realisasi dengan total > 0. Jenis yang mewajibkan lampiran (requiresAttachment) ditolak sebelum ada lampiran: lampirkan dulu dengan payreq_attachment_add.",
+      "desc": "Pengaju mengajukan pertanggungjawaban: settlementStatus → SUBMITTED (menunggu atasan) atau langsung PENDING_FINANCE bila tidak ada atasan aktif. Butuh minimal satu baris realisasi dengan total > 0. Jenis yang mewajibkan lampiran (requiresAttachment) ditolak sebelum ada lampiran: lampirkan dulu dengan payreq_attachment_add. Semua baris wajib punya tanggal belanja (expenseDate).",
       "risk": "write",
       "roles": [
         "Admin",
@@ -25054,6 +25064,9 @@
         "payreq_attachment_add",
         "payreq_settlement_approve",
         "payreq_settlement_save"
+      ],
+      "errors": [
+        "400 PR_EXPENSE_DATE_REQUIRED: ada baris tanpa tanggal belanja (expenseDate); lengkapi semua baris lalu ajukan lagi"
       ]
     },
     {
@@ -25061,7 +25074,7 @@
       "group": "Bank & Kas",
       "toolset": "pengajuan-pembayaran",
       "module": "payment_request",
-      "desc": "Mengajukan draft/revisi ke persetujuan: status SUBMITTED (menunggu atasan langsung) atau langsung PENDING_FINANCE bila pengaju tidak punya atasan aktif. Memvalidasi minimal satu rincian, total > 0, lampiran bila jenis mewajibkan, dan data perjalanan dinas.",
+      "desc": "Mengajukan draft/revisi ke persetujuan: status SUBMITTED (menunggu atasan langsung) atau langsung PENDING_FINANCE bila pengaju tidak punya atasan aktif. Memvalidasi minimal satu rincian, total > 0, lampiran bila jenis mewajibkan, dan data perjalanan dinas. Jenis REIMBURSEMENT, VENDOR_PAYMENT, dan OTHER wajib punya tanggal belanja (expenseDate) di semua baris; rencana uang muka dan perjalanan tidak.",
       "risk": "write",
       "roles": [
         "Admin",
@@ -25101,7 +25114,8 @@
       "errors": [
         "400: tambahkan minimal satu rincian",
         "400: jenis wajib lampiran",
-        "409: status sudah berubah"
+        "409: status sudah berubah",
+        "400 PR_EXPENSE_DATE_REQUIRED: ada baris tanpa tanggal belanja (expenseDate); lengkapi semua baris lalu ajukan lagi"
       ],
       "related": [
         "payreq_update",
@@ -34021,7 +34035,7 @@
               "required": false
             }
           ],
-          "description": "Rincian biaya: array {description*, amount*, expenseAccountId, costCenterId, expenseDate, category (TRANSPORT|LODGING|PER_DIEM|MEALS|OTHER hanya jenis TRAVEL), quantity, unitAmount}. Maks 100 baris. Tanpa expenseAccountId dipakai akun default jenis; bila akun itu tidak boleh dipakai, baris dibiarkan kosong dan Keuangan mengisinya. Akun lama yang tersimpan di pengajuan dan kini tidak boleh dipakai diganti dengan cara yang sama, bukan ditolak."
+          "description": "Rincian biaya: array {description*, amount*, expenseAccountId, costCenterId, expenseDate, category (TRANSPORT|LODGING|PER_DIEM|MEALS|OTHER hanya jenis TRAVEL), quantity, unitAmount}. Maks 100 baris. expenseDate = tanggal belanja (YYYY-MM-DD): boleh kosong di draf, tetapi wajib di semua baris saat payreq_submit untuk jenis REIMBURSEMENT, VENDOR_PAYMENT, dan OTHER. Tanpa expenseAccountId dipakai akun default jenis; bila akun itu tidak boleh dipakai, baris dibiarkan kosong dan Keuangan mengisinya. Akun lama yang tersimpan di pengajuan dan kini tidak boleh dipakai diganti dengan cara yang sama, bukan ditolak."
         },
         {
           "name": "currency",
@@ -34219,7 +34233,7 @@
               "required": false
             }
           ],
-          "description": "Baris realisasi: {description*, amount*, expenseDate, category, plannedLineId, expenseAccountId}; maks 100. Tanpa expenseAccountId dipakai akun baris rencana, lalu akun default jenis, yang boleh dipakai; bila tidak ada, baris dibiarkan kosong dan Keuangan mengisinya saat posting. Akun lama yang tersimpan di rencana atau draf dan kini tidak boleh dipakai diganti dengan cara yang sama, bukan ditolak."
+          "description": "Baris realisasi: {description*, amount*, expenseDate, category, plannedLineId, expenseAccountId}; maks 100. expenseDate = tanggal belanja (YYYY-MM-DD), wajib di semua baris saat payreq_settlement_submit dan tidak boleh sesudah tanggal pertanggungjawaban; beban dibukukan di bulan tanggal ini. Tanpa expenseAccountId dipakai akun baris rencana, lalu akun default jenis, yang boleh dipakai; bila tidak ada, baris dibiarkan kosong dan Keuangan mengisinya saat posting. Akun lama yang tersimpan di rencana atau draf dan kini tidak boleh dipakai diganti dengan cara yang sama, bukan ditolak."
         }
       ],
       "output": {

@@ -15,11 +15,13 @@ import { PaymentRequestInputSchema } from '../utils/schemas';
 import { cancelJournalInTx } from './gaFinance';
 import { PAYMENT_REQUEST_RULE, assertPostableAccounts, employeeRegisterLineRules, findAccountProblems, loadControlAccountMap, type PostableRule } from './ledger/accountGuard';
 import { postJournal } from './ledger/postJournal';
+import type { SystemAccountRole } from '../types/systemAccounts';
 import { cashAccountNotMappedError, systemAccounts } from './systemAccounts';
 import { checkLineRate, validateTravel } from './paymentRequestTravel';
 import { initialSettlementStatus } from './paymentRequestSettlementRules';
 import {
   PR_APPROVAL_DOC_TYPE,
+  PR_EXPENSE_DATE_REQUIRED,
   STALE_STATUS_ERROR,
   buildPaymentJournalLines,
   checkCanDecide,
@@ -60,6 +62,7 @@ export type PrEventKind =
   | 'settlement_pending_finance'
   | 'settlement_revision'
   | 'settlement_settled'
+  | 'settlement_journals_moved'
   | 'settlement_posting_cancelled';
 
 export interface PrEvent {
@@ -178,6 +181,17 @@ export async function resolveLineAccounts(
   return candidates.map((ids) => ids.find((id) => !refused.has(id)) ?? null);
 }
 
+/**
+ * Refuses a submission with an undated line (PR_EXPENSE_DATE_REQUIRED): the expense is booked in the
+ * month it was made. Checked when submitting, not when saving a draft. `lines` in line order.
+ */
+export function assertExpenseDates(lines: ReadonlyArray<{ expenseDate: Date | null }>): void {
+  const undated = lines.findIndex((l) => !l.expenseDate);
+  if (undated >= 0) {
+    throw new BusinessError(`Tanggal belanja baris ${undated + 1} belum diisi. Isi tanggal belanja semua baris sebelum mengajukan.`, PR_EXPENSE_DATE_REQUIRED);
+  }
+}
+
 // Draft create / update
 
 async function normalizeInput(tx: Tx, input: PaymentRequestInput, storedAccountIds: ReadonlyArray<string | null> = []) {
@@ -260,14 +274,14 @@ export async function updatePaymentRequestInTx(tx: Tx, id: string, actor: Actor,
 
 export async function submitPaymentRequestInTx(tx: Tx, id: string, actor: Actor) {
   const pr = await loadRequest(tx, id);
-  const [lineCount, attachmentCount, requester] = await Promise.all([
-    tx.paymentRequestLine.count({ where: { paymentRequestId: id } }),
+  const [lines, attachmentCount, requester] = await Promise.all([
+    tx.paymentRequestLine.findMany({ where: { paymentRequestId: id }, orderBy: { lineNo: 'asc' }, select: { expenseDate: true } }),
     tx.paymentRequestAttachment.count({ where: { paymentRequestId: id, scope: 'REQUEST' } }),
     tx.user.findUnique({ where: { id: pr.requesterId }, select: { supervisor: { select: { id: true, isActive: true } } } }),
   ]);
   assertOk(
     checkSubmittable(pr, actor.id, {
-      lineCount,
+      lineCount: lines.length,
       totalAmount: Number(pr.totalAmount),
       attachmentCount,
       requiresAttachment: pr.type.requiresAttachment,
@@ -281,6 +295,8 @@ export async function submitPaymentRequestInTx(tx: Tx, id: string, actor: Actor)
       true,
     ),
   );
+  // An advance or a trip only plans its costs; their dates come with the settlement.
+  if (!isAdvanceKind(pr.type.kind)) assertExpenseDates(lines);
   const target = resolveSubmitStatus(pr.requesterId, requester?.supervisor ?? null);
   const now = new Date();
   await claimStatus(tx, id, [pr.status], {
@@ -396,14 +412,19 @@ export async function verifyPaymentRequestAccountsInTx(
 
 // Pay / cancel payment
 
-export async function resolveAdvanceAccountId(tx: Tx): Promise<string | null> {
+async function roleAccountId(tx: Tx, role: SystemAccountRole): Promise<string | null> {
   const mapping = await tx.systemAccountMapping.findFirst({
-    where: { role: 'EMPLOYEE_ADVANCE' },
+    where: { role },
     orderBy: { sortOrder: 'asc' },
     select: { accountId: true },
   });
   return mapping?.accountId ?? null;
 }
+
+export const resolveAdvanceAccountId = (tx: Tx) => roleAccountId(tx, 'EMPLOYEE_ADVANCE');
+
+/** Optional role without a default account: null means expenses paid by the employee are booked when the company pays. */
+export const resolveReimburseAccountId = (tx: Tx) => roleAccountId(tx, 'EMPLOYEE_REIMBURSE_PAYABLE');
 
 /**
  * The cash or bank account of a payment request, its settlement and the cash book: an active detail
@@ -435,6 +456,8 @@ export async function postJournalInTx(
     partyId?: string | null;
     /** Journal origin; document-backed postings (payment request, settlement) by default. */
     sourceType?: JournalSourceType;
+    /** Built with sourceKeys (services/ledger/journalSource.ts). */
+    sourceKey?: string;
     /**
      * Default PAYMENT_REQUEST_RULE: payment request and settlement lines carry expense accounts that
      * people pick, so no control, tax or register accounts except a fixed asset. The cash book passes
@@ -453,6 +476,7 @@ export async function postJournalInTx(
     narration: input.narration,
     lines: input.lines.map((l) => ({ ...l, partyId })),
     sourceType: input.sourceType ?? 'SYSTEM_DOC',
+    sourceKey: input.sourceKey,
     createdBy: input.actorId,
     now: input.now,
     accountRule: input.accountRule ?? PAYMENT_REQUEST_RULE,

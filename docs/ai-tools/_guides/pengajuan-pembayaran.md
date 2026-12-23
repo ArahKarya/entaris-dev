@@ -48,12 +48,24 @@ Langkah: `payreq_settlement_save` (draf realisasi) → `payreq_settlement_submit
 | R < A (sisa) | Kas/Bank (A−R) | Uang Muka Karyawan 1.5.6 (A−R); karyawan mengembalikan sisa |
 | R > A (kurang bayar) | (tidak ada tambahan debit) | Kas/Bank (R−A); perusahaan membayar kekurangan |
 | R = A | tanpa baris kas | — |
-| `payreq_settlement_cancel_posting` | (void jurnal pertanggungjawaban) | (void jurnal pertanggungjawaban) |
+| `payreq_settlement_cancel_posting` | (void semua jurnal pertanggungjawaban) | (void semua jurnal pertanggungjawaban) |
 | `eambill_pay` method JOURNAL | Akun beban | Kas/Bank (lunas) |
 | `eambill_pay` method PURCHASE_INVOICE | Akun beban | Hutang Usaha (akun AP terpetakan di Akun Sistem, bawaan 2.1.1; dilunasi lewat modul Pembayaran) |
 | `eambill_cancel` | void jurnal / batalkan faktur | — |
 
-Aturan penting: seluruh jurnal satu transaksi seimbang dan diposting satu jurnal; akun kas/bank tidak boleh sama dengan akun biaya; tahun buku harus terbuka. Posting uang muka mengikuti `kind` jenis (akun 1.5.6), tetapi wajib-tidaknya pertanggungjawaban hanya mengikuti `type.requiresSettlement`; jenis uang muka yang tidak mewajibkan pertanggungjawaban tidak dilacak (bersihkan 1.5.6 lewat jurnal manual). Persetujuan, pengajuan, dan pengembalian TIDAK membuat jurnal; hanya `pay`, `settlement/post`, dan `eambill_pay` yang membuat jurnal. `payreq_get` memuat `journals`: jurnal pertanggungjawaban yang masih aktif, dengan `advanceAmount` = seluruh uang muka yang ditutup termasuk sisa yang dikembalikan (bukan jumlah belanja); `settlementJournal` tetap jurnal pertanggungjawaban terakhir.
+**Pertanggungjawaban per bulan belanja.** Tabel di atas adalah gabungannya; `payreq_settlement_post` memposting satu jurnal per bulan belanja (`expenseDate`). Uang muka menutup bulan tertua lebih dulu:
+
+| Bulan belanja | Tanggal beban | Kredit |
+|---------------|---------------|--------|
+| Sama dengan bulan `settlementDate` | `settlementDate` | Uang Muka Karyawan, kelebihannya Kas/Bank |
+| Sebelumnya, berakhir pada atau sesudah tanggal bayar uang muka | Akhir bulan belanja | Uang Muka Karyawan; kelebihannya Hutang Reimburse Karyawan, dibayar di `settlementDate` |
+| Berakhir sebelum uang muka dibayar | Akhir bulan belanja | Hutang Reimburse Karyawan, ditutup uang muka di tanggal bayar |
+
+Tanpa pemetaan akun sistem Hutang Reimburse Karyawan (`EMPLOYEE_REIMBURSE_PAYABLE`), belanja sebelum uang muka dibayar dibebankan di tanggal bayar dan kelebihan belanja di `settlementDate`; pratinjau memberi `warnings` "terlambat n bulan". Bulan yang sudah dikunci atau ditutup dibukukan di hari pertama periode terbuka, dengan "(periode asal YYYY-MM-DD)" di narasi, dan Keuangan mendapat notifikasi. Pengajuan lama yang barisnya tanpa tanggal memakai `settlementDate`.
+
+Bila akun Uang Muka Karyawan dipindah beserta saldonya sesudah uang muka dibayar, setiap jurnal mengkredit akun yang memegang uang muka itu pada tanggal jurnalnya. Untuk jurnal yang bertanggal sebelum hari pemindahan, ada satu jurnal tambahan di hari pemindahan (Dr akun lama / Cr akun baru, "Koreksi pindah akun uang muka"). Jurnal itu ikut di pratinjau dan `journals` dengan `advanceAmount` 0, dan ikut batal.
+
+Aturan penting: setiap jurnal seimbang; hanya pertanggungjawaban yang bisa memposting lebih dari satu jurnal; akun kas/bank tidak boleh sama dengan akun biaya; tahun buku harus terbuka. Posting uang muka mengikuti `kind` jenis (akun 1.5.6), tetapi wajib-tidaknya pertanggungjawaban hanya mengikuti `type.requiresSettlement`; jenis uang muka yang tidak mewajibkan pertanggungjawaban tidak dilacak (bersihkan 1.5.6 lewat jurnal manual). Persetujuan, pengajuan, dan pengembalian TIDAK membuat jurnal; hanya `pay`, `settlement/post`, dan `eambill_pay` yang membuat jurnal. `payreq_get` memuat `journals`: jurnal pertanggungjawaban yang masih aktif, dengan `advanceAmount` = seluruh uang muka yang ditutup termasuk sisa yang dikembalikan (bukan jumlah belanja); `originDay` = hari asal jurnal. `settlementJournal` hanya jurnal pertanggungjawaban terakhir.
 
 ### Persetujuan
 
@@ -66,10 +78,12 @@ Aturan penting: seluruh jurnal satu transaksi seimbang dan diposting satu jurnal
 
 - **Lampiran** (nota/kuitansi) hanya bisa diunggah lewat antarmuka web; jenis yang mewajibkan lampiran gagal di `payreq_submit` bila belum ada.
 - **Akun biaya wajib** pada semua baris sebelum `payreq_pay` (kecuali jenis uang muka); "Akun biaya baris N belum diisi" berarti Keuangan harus memanggil `payreq_set_accounts` atau menyertakan `lineAccounts` saat approve. Akun harus akun detail aktif dan bukan akun kontrol (Piutang/Hutang Usaha, Persediaan, Hutang Belum Tagih, Uang Muka Customer/Supplier), akun PPN, akumulasi penyusutan (1.7.x), uang jaminan proyek (1.8), atau hutang reimburse karyawan; akun aset tetap (1.6.x) boleh untuk membeli aset. Akun yang tidak boleh ditolak `ACCOUNT_CONTROL` saat dipilih dan saat posting, juga untuk Admin. Akun default jenis yang tidak boleh dipakai ditolak saat jenisnya disimpan ("Akun biaya default jenis pengajuan"); jenis lama yang masih memakainya tidak menahan pengaju: baris pengajuan atau pertanggungjawaban dibiarkan kosong, Keuangan mengisinya, dan Admin mengganti akun default lewat `payreqtype_update`. Membayar Supplier atas Invoice pembelian lewat `pay_record`, bukan pengajuan dana.
+- **Tanggal belanja wajib saat diajukan** (`PR_EXPENSE_DATE_REQUIRED`): `payreq_submit` jenis REIMBURSEMENT, VENDOR_PAYMENT, OTHER, dan `payreq_settlement_submit` semua jenis menolak baris tanpa `expenseDate`. Draf boleh disimpan tanpa tanggal; rencana uang muka dan perjalanan tidak memerlukannya.
 - **Status stale**: perubahan status bersamaan menghasilkan "Status pengajuan sudah berubah, muat ulang"; ambil ulang `payreq_get` sebelum mencoba lagi.
 - **Self-approval**: pengaju yang juga atasan/Keuangan tetap tidak boleh memutuskan atau membayar pengajuannya sendiri.
 - **Alasan wajib** (min 3 karakter) untuk reject, return, cancel-payment, settlement return dan cancel-posting.
-- **`payreq_settlement_approve`** hanya untuk tahap atasan; tahap Keuangan diselesaikan dengan `payreq_settlement_post`. Tanggal posting tidak boleh sebelum tanggal bayar uang muka.
+- **`payreq_settlement_approve`** hanya untuk tahap atasan; tahap Keuangan diselesaikan dengan `payreq_settlement_post`. Tanggal pertanggungjawaban tidak boleh sebelum tanggal bayar uang muka atau tanggal belanja, dan tidak boleh sesudah hari ini. Jalankan pratinjau dengan `settlementDate` yang sama dan sampaikan `warnings`-nya.
+- **`payreq_settlement_cancel_posting`** butuh hak `doc.cancel` dan membatalkan semua jurnalnya atau tidak sama sekali: satu jurnal di periode tertutup atau terkunci menolak seluruhnya.
 - **`payreq_settlement_preview`** adalah POST yang murni baca (tanpa simpan); aman dipanggil otomatis.
 - **Akun sistem Uang Muka Karyawan (1.5.6)** harus terpetakan, jika tidak pembayaran/pertanggungjawaban jenis uang muka gagal ("belum dipetakan").
 - **Hak `permAction` tool**: tool aksi pengaju sebenarnya terbuka bagi semua user login; field modul `payment_request` pada katalog hanya acuan batas AIRA. Lihat `accessNote` tiap tool.

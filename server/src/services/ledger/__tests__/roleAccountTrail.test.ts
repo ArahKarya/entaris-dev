@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import { accountHolding, loadRoleTrail, type RoleTrail } from '../roleAccountTrail';
+import { accountHolding, loadRoleTrail, reclassesFollowed, type RoleTrail } from '../roleAccountTrail';
 import { ENFORCED_REGISTER_ROLES, REGISTER_ACCOUNT_ROLES } from '../accountGuard';
 import { sourceKeys } from '../journalSource';
 
@@ -55,6 +55,17 @@ describe('accountHolding', () => {
 
   it('ignores a reclass of an unrelated account', () => {
     expect(accountHolding(trail(step('X', 'Y', '2026-03-01')), { accountId: 'A', postedAt: at('2026-01-10') })).toBe('A');
+  });
+});
+
+describe('reclassesFollowed', () => {
+  it('keeps the reclasses that carried the document, and ends on the account accountHolding names', () => {
+    const steps = trail(step('A', 'Z', '2026-01-05'), step('A', 'B', '2026-03-01'), step('X', 'Y', '2026-03-02'), step('A', 'B', '2026-04-01'), step('B', 'C', '2026-05-01'));
+    const doc = { accountId: 'A', postedAt: at('2026-01-10') };
+    const followed = reclassesFollowed(steps, doc);
+    expect(followed.map((s) => [s.day, s.toAccountId])).toEqual([['2026-03-01', 'B'], ['2026-05-01', 'C']]);
+    expect(accountHolding(steps, doc)).toBe('C');
+    expect(reclassesFollowed(steps, { accountId: 'C', postedAt: at('2026-01-10') })).toEqual([]);
   });
 });
 

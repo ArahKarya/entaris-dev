@@ -67,6 +67,8 @@ const JT = 1_000_000;
 const day = (md: string) => `${Y}-${md}`;
 const DAY = day('03-10');
 const utc = (s: string) => new Date(`${s}T00:00:00.000Z`);
+/** Clock of a settlement on 20 March: its date may not be after today. */
+const SETTLED_AT = new Date(`${day('03-20')}T10:00:00+07:00`);
 const tag = () => `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 7)}`.toUpperCase();
 
 let prisma: PrismaClient;
@@ -299,7 +301,7 @@ d('the employee advance flows while EMPLOYEE_ADVANCE is enforced', () => {
       const line = await tx.paymentRequestSettlementLine.findFirstOrThrow({ where: { paymentRequestId: request.id } });
       const post = (expenseAccountId: string) => postSettlementInTx(tx, request.id, finance, {
         settlementDate: day('03-20'), cashAccountId: w.accounts.cash.id, lineAccounts: [{ id: line.id, expenseAccountId }],
-      });
+      }, { now: SETTLED_AT });
       // The advance account is open for the server's line only, never as an expense account.
       await expect(post(advanceId)).rejects.toMatchObject({ code: ACCOUNT_CONTROL });
       await post(w.accounts.expense.id);
@@ -519,7 +521,7 @@ d('the default account of a payment request type', () => {
 
       await tx.paymentRequest.update({ where: { id: request.id }, data: { settlementStatus: 'PENDING_FINANCE' } });
       const post = (lineAccounts?: { id: string; expenseAccountId: string }[]) =>
-        postSettlementInTx(tx, request.id, finance, { settlementDate: day('03-20'), cashAccountId: w.accounts.cash.id, lineAccounts });
+        postSettlementInTx(tx, request.id, finance, { settlementDate: day('03-20'), cashAccountId: w.accounts.cash.id, lineAccounts }, { now: SETTLED_AT });
       await expect(post()).rejects.toThrow(/belum diisi/);
       await post(rows.map((r) => ({ id: r.id, expenseAccountId: w.accounts.expense.id })));
       expect([await glOf(tx, w.accounts.expense.id), await glOf(tx, guaranteeId)]).toEqual([2 * JT, 0]);

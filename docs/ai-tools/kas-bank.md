@@ -31,7 +31,9 @@ Toolset **kas-bank** memungkinkan AIRA membaca dan mengoperasikan arus kas Entar
 
 **Uang Jaminan Proyek**
 - Setoran jaminan (jenis `Penawaran`, `Pelaksanaan`, `Pemeliharaan`, `Lainnya`) ke pemberi proyek. Status: `Disetor` -> `Selesai` (sisa habis) atau `Dibatalkan`.
-- Penyelesaian (`pg_settle`) boleh **parsial dan berulang**: bagian dikembalikan (kas masuk) dan/atau hangus (beban/penalti). Pembatalan setoran hanya bila belum ada settlement aktif; pembatalan settlement membuka kembali jaminan `Selesai` menjadi `Disetor` bila sisa > 0.
+- Penyelesaian (`pg_settle`) boleh **parsial dan berulang**: bagian dikembalikan (kas masuk) dan/atau hangus (beban/penalti). Tanggalnya tidak boleh sebelum tanggal setor atau settlement aktif terakhir. Jaminan `Selesai` hanya bila sisa tepat 0; sisa paling banyak Rp 1 bisa dibulatkan dengan `roundRemainder: true` (masuk akun Pembulatan, tersimpan di `forfeitAmount` settlement), juga menyusul dengan kedua jumlah 0. Selalu isi `returnAmount`, `forfeitAmount` (0 bila tidak ada) dan `roundRemainder` (true/false) supaya kalimat persetujuan lengkap. Tawarkan pembulatan, jangan mengirim `true` tanpa persetujuan. Pembatalan setoran hanya bila belum ada settlement aktif; pembatalan settlement membuka kembali jaminan `Selesai` menjadi `Disetor` bila sisa > 0.
+- **Jaminan lama** (disetor sebelum tanggal cut-over, sudah termasuk saldo awal akun 1.8): `pg_create` dengan `registerOnly: true` dan `accountId: ""`, butuh hak `journal.control`. Tidak ada jurnal dan tidak ada kas keluar; ditolak bila tidak ada satu akun jaminan yang saldo belum terdaftarnya cukup, atau bila akun itu juga dipakai peran Akun Sistem lain. Jurnal manual yang ditulis di akun bekas peran sesudah perannya pindah juga tidak dihitung; pesan penolakannya menyebut jurnal pemindahan yang diperlukan. Jaminan ini dihitung sejak `openingAsOf` dan bisa di-settle seperti biasa mulai tanggal itu. Untuk setoran baru selalu kirim `registerOnly: false`.
+- Posisi per tanggal: `pg_list` / `pg_summary` dengan `asOf`. `pg_summary` memuat sisa per akun pemegang saldo; `comparedToGl: false` berarti jaminan lama itu belum dihitung di buku besar pada hari itu. Bila peran akun Uang Jaminan dipindah di Akun Sistem, saldo ikut akun barunya dan settlement mengkredit akun yang memegang saldo.
 - `pg_list` punya mode tanpa `page` (semua + ringkasan) dan dengan `page` (paging, filter `due=overdue|dueSoon`, `dueState` per baris). Nomor `UJ-...`.
 
 **Rekonsiliasi Bank**
@@ -84,8 +86,9 @@ Yang dilakukan server (deterministik, bukan LLM):
 | `CustomerDeposit` | DR Kas-Bank / CR Uang Muka Pelanggan (2.1.2) (atau saldo awal) |
 | `VendorRefund` | DR Bank / CR Hutang Usaha; **wajib** menunjuk pembayaran asal `Pay` (`refundSourcePaymentId`, tanpa itu `REFUND_SOURCE_REQUIRED`): sisa tak teralokasi pembayaran asal dikembalikan dulu tanpa membuka Invoice, lalu Invoice-nya dibuka kembali lewat baris alokasi negatif milik refund, lalu saldo awal yang diambilnya; alokasi asal tetap utuh. Lebih dari batas: `REFUND_EXCEEDS_SOURCE` |
 | `CustomerRefund` | DR Piutang Usaha / CR Bank; wajib menunjuk pembayaran asal `Receive`, selebihnya sama seperti `VendorRefund` |
+| Daftarkan jaminan lama (`registerOnly`) | Tidak ada jurnal; nilainya sudah ada di saldo awal akun 1.8 |
 | Setor uang jaminan | DR Uang Jaminan Proyek (1.8) / CR Kas-Bank. Baris jurnal **tanpa** partyId (agar piutang pihak tidak terdistorsi) |
-| Settlement jaminan | DR Kas-Bank (dikembalikan) + DR Akun Beban (hangus; default Beban Lain-lain, harus EXPENSE non-grup) / CR Uang Jaminan (1.8) |
+| Settlement jaminan | DR Kas-Bank (dikembalikan) + DR Akun Beban (hangus; default Beban Lain-lain, harus EXPENSE non-grup) + DR Pembulatan (8.8; sisa paling banyak Rp 1, hanya dengan `roundRemainder`) / CR akun Uang Jaminan yang memegang saldonya (1.8, atau akun baru sesudah peran dipindah) |
 | Eksekusi template `journal` | Jurnal Umum `Submitted` sesuai baris template; saldo akun diperbarui |
 | Rekonsiliasi | Tidak ada jurnal |
 | Draft Buku Kas diposting (`kas_draft_posting`) | **Satu jurnal seimbang per baris** pada tanggal baris, atas nama pemosting. `pengeluaran` / `lainnya` keluar = DR akun lawan / CR kas; `pemasukan` / `lainnya` masuk = DR kas / CR akun lawan; `uang_muka` = DR Uang Muka Karyawan (1.5.6) / CR kas; `terima_kasbon` = DR kas / CR Uang Muka Karyawan. Semua baris dalam satu transaksi (atau `partial=true`: baris valid saja, sisanya `PartiallyPosted` dengan error per baris) |
@@ -109,7 +112,7 @@ Akun kas/bank yang valid = akun detail (non-grup) aktif yang dipetakan sebagai K
 - Pembayaran yang dibatalkan harus dilakukan **sebelum** membatalkan invoice yang dibayarnya (invoice dengan alokasi pembayaran tidak bisa dibatalkan).
 - `splits` harus berjumlah sama persis (toleransi 0,01) dengan `amount`. Akun split dipilih lewat `coa_flat` `rule=payment_split` (Receive: `payment_split_receive`) dan boleh akun beban (mis. komisi); `accountId` tetap harus akun Kas & Bank dan, bila memakai splits, harus salah satu split (`PAYMENT_ACCOUNT_NOT_SPLIT`).
 - `pay_list` hanya paging dasar; untuk laporan arus kas pakai `pay_ledger` + `pay_ledger_summary`. Perhatikan `pay_cash_journals` dibatasi 100 baris.
-- Uang jaminan: bagian hangus **harus** akun beban (EXPENSE); bagian dikembalikan **harus** akun kas/bank. Total return + hangus tidak boleh melebihi sisa jaminan.
+- Uang jaminan: bagian hangus **harus** akun beban (EXPENSE); bagian dikembalikan **harus** akun kas/bank. Total return + hangus tidak boleh melebihi sisa jaminan, tanpa toleransi (`GUARANTEE_OVER_SETTLED`); jumlah paling banyak 2 angka desimal; tanggal settlement mundur ditolak `GUARANTEE_DATE_BEFORE_DEPOSIT` / `GUARANTEE_DATE_BEFORE_LAST`.
 - `rec_create` / `rec_update` template jurnal: divalidasi saat disimpan (seimbang persis, minimal 2 baris, maksimal 2 desimal, tanpa pihak, tanpa akun kontrol/pajak, tanpa aset tetap, akumulasi penyusutan, uang jaminan, atau hutang reimburse karyawan (penyusutan bulanan lewat modul Aset Tetap, bukan template), `nextRunDate` tidak boleh sudah lewat atau sebelum eksekusi terakhir) dan lagi saat dieksekusi (manual maupun scheduler). Perubahan template lewat AIRA (`rec_create`, `rec_update`, `rec_delete`) menunggu persetujuan manusia, juga untuk aktor level Standar (aktor level direct dan alat yang dipin otomatis tetap dieksekusi langsung).
 - Rekonsiliasi `Completed` terkunci permanen; selesaikan hanya setelah semua item dicocokkan sesuai rekening koran.
 - **Draft Buku Kas**: jangan menebak kode akun, jangan mengisi `masuk` dan `keluar` sekaligus, jangan menganggap draft = sudah tercatat (belum ada jurnal sampai diposting), dan jangan menunggu `kas_draft_posting` langsung jalan (menunggu persetujuan). Jurnal dari draft yang salah dibatalkan lewat `je_cancel` (toolset akuntansi) pada nomor jurnal baris terkait. Kasbon yang pengembaliannya sudah diposting ditolak `CASH_BOOK_ADVANCE_EXCEEDED`: batalkan jurnal pengembaliannya dulu.
@@ -1474,15 +1477,15 @@ Akun kas/bank yang valid = akun detail (non-grup) aktif yang dipetakan sebagai K
   "kind": "action",
   "status": "pending_approval",
   "approvalId": "<id>",
-  "confirm": "Batalkan uang jaminan <id>? Jurnal setoran akan dibalik."
+  "confirm": "Batalkan uang jaminan <id>? Jurnal setoran (bila ada) akan dibalik."
 }
 ```
 
 **Isi hasil:** Uang jaminan berstatus Dibatalkan.
 
-**Efek pembukuan/stok:** Soft-cancel jurnal setoran (DR Uang Jaminan 1.8 / CR Kas-Bank): jurnal Cancelled, ledger isCancelled, saldo akun dibalik. Tidak membuat jurnal balikan baru.
+**Efek pembukuan/stok:** Soft-cancel jurnal setoran (DR Uang Jaminan 1.8 / CR Kas-Bank): jurnal Cancelled, ledger isCancelled, saldo akun dibalik. Tidak membuat jurnal balikan baru. Jaminan lama tanpa jurnal (isOpening): hanya statusnya yang berubah.
 
-**Teks konfirmasi:** Batalkan uang jaminan {id}? Jurnal setoran akan dibalik.
+**Teks konfirmasi:** Batalkan uang jaminan {id}? Jurnal setoran (bila ada) akan dibalik.
 
 **Prasyarat**
 
@@ -1500,11 +1503,12 @@ Akun kas/bank yang valid = akun detail (non-grup) aktif yang dipetakan sebagai K
 
 ### pg_create
 
-**Ringkasan:** Mencatat setoran uang jaminan proyek (penawaran/pelaksanaan/pemeliharaan) ke pemberi proyek dan langsung memposting jurnalnya.
+**Ringkasan:** Mencatat setoran uang jaminan proyek (penawaran/pelaksanaan/pemeliharaan) ke pemberi proyek dan langsung memposting jurnalnya. Dengan registerOnly: true mendaftarkan jaminan dari sebelum tanggal cut-over yang nilainya sudah ada di saldo awal akun 1.8, tanpa jurnal dan tanpa kas keluar.
 
 - **Risk / tier:** `critical` / Wajib-Approve
 - **Draft-capable:** tidak (efek langsung)
 - **Roles & izin:** Admin, Accountant (modul `project_guarantee` / `edit`)
+- **Catatan akses:** registerOnly: true butuh capability journal.control (default hanya Admin).
 - **Handler:** `POST /api/project-guarantees` (src/routes/projectGuarantees.ts)
 - **Status default:** aktif (dapat dinonaktifkan per tool di Settings → AIRA)
 
@@ -1512,15 +1516,16 @@ Akun kas/bank yang valid = akun detail (non-grup) aktif yang dipetakan sebagai K
 
 | Nama | Lokasi | Tipe | Wajib | Keterangan |
 |---|---|---|---|---|
-| `date` | body | `date` | ya | Tanggal setoran (YYYY-MM-DD). |
+| `date` | body | `date` | ya | Tanggal setoran (YYYY-MM-DD). Settlement tidak boleh bertanggal sebelum tanggal ini. Bila registerOnly true: tanggal setor asli, harus sebelum tanggal cut-over. |
 | `partyId` | body | `uuid` | ya | ID pemberi proyek (pelanggan). |
 | `guaranteeType` | body | `enum` | ya | Penawaran \| Pelaksanaan \| Pemeliharaan \| Lainnya. |
 | `projectName` | body | `string` | ya | Nama proyek. |
 | `referenceNo` | body | `string` | tidak | Nomor referensi (opsional). |
-| `amount` | body | `number` | ya | Nilai jaminan Rp > 0. |
-| `accountId` | body | `uuid` | ya | Akun kas/bank sumber dana (dipetakan Kas & Bank / CASH di Akun Sistem, per id). |
-| `expectedReturnDate` | body | `date` | tidak | Perkiraan tanggal pengembalian (opsional). |
+| `amount` | body | `number` | ya | Nilai jaminan Rp > 0, paling banyak 2 angka desimal. |
+| `accountId` | body | `uuid` | tidak | Akun kas/bank sumber dana (dipetakan Kas & Bank / CASH di Akun Sistem, per id). Wajib bila registerOnly false; kirim "" bila registerOnly true. |
+| `expectedReturnDate` | body | `date` | tidak | Perkiraan tanggal pengembalian (YYYY-MM-DD, opsional). |
 | `notes` | body | `string` | tidak | Catatan bebas. |
+| `registerOnly` | body | `boolean` | ya | false: setoran baru, jurnal diposting. true: jaminan lama yang sudah ada di buku besar, hanya didaftarkan. Selalu isi true atau false; jangan mengirim true tanpa persetujuan. |
 
 **Contoh pemanggilan**
 
@@ -1533,7 +1538,7 @@ Akun kas/bank yang valid = akun detail (non-grup) aktif yang dipetakan sebagai K
     "guaranteeType": "<guaranteeType>",
     "projectName": "<projectName>",
     "amount": 1,
-    "accountId": "00000000-0000-0000-0000-000000000000"
+    "registerOnly": true
   }
 }
 ```
@@ -1546,15 +1551,15 @@ Akun kas/bank yang valid = akun detail (non-grup) aktif yang dipetakan sebagai K
   "kind": "action",
   "status": "pending_approval",
   "approvalId": "<id>",
-  "confirm": "Catat setoran uang jaminan <guaranteeType> proyek <projectName> Rp 1 dari akun 00000000-0000-0000-0000-000000000000. Jurnal akan diposting. Setujui?"
+  "confirm": "Catat uang jaminan <guaranteeType> proyek <projectName> Rp 1, tanggal setor 2026-01-31 (akun kas/bank: {accountId}). Hanya didaftarkan karena sudah ada di buku besar, tanpa jurnal dan tanpa kas keluar: true. Bila false, jurnal akan diposting. Setujui?"
 }
 ```
 
-**Isi hasil:** Uang jaminan yang dibuat (guaranteeNumber, status Disetor).
+**Isi hasil:** Uang jaminan yang dibuat (guaranteeNumber, status Disetor); registerOnly: isOpening true, openingAsOf, journalEntryId dan accountId null.
 
-**Efek pembukuan/stok:** Jurnal: DR Uang Jaminan Proyek (akun PROJECT_GUARANTEE, 1.8) / CR Kas-Bank sumber dana. Baris jurnal sengaja tanpa partyId agar piutang pihak tidak terdistorsi.
+**Efek pembukuan/stok:** Jurnal: DR Uang Jaminan Proyek (akun PROJECT_GUARANTEE, 1.8) / CR Kas-Bank sumber dana. Baris jurnal sengaja tanpa partyId agar piutang pihak tidak terdistorsi. Dengan registerOnly: tidak ada jurnal; jaminan dihitung di register sejak openingAsOf (tanggal cut-over, atau awal tahun buku terbuka berikutnya bila tahun cut-over sudah ditutup).
 
-**Teks konfirmasi:** Catat setoran uang jaminan {guaranteeType} proyek {projectName} Rp {amount} dari akun {accountId}. Jurnal akan diposting. Setujui?
+**Teks konfirmasi:** Catat uang jaminan {guaranteeType} proyek {projectName} Rp {amount}, tanggal setor {date} (akun kas/bank: {accountId}). Hanya didaftarkan karena sudah ada di buku besar, tanpa jurnal dan tanpa kas keluar: {registerOnly}. Bila false, jurnal akan diposting. Setujui?
 
 **Prasyarat**
 
@@ -1565,14 +1570,20 @@ Akun kas/bank yang valid = akun detail (non-grup) aktif yang dipetakan sebagai K
 **Error umum**
 
 - 400 CASH_ACCOUNT_NOT_MAPPED: akun belum dipetakan sebagai Kas & Bank (peran CASH, dicocokkan per id; nomor 1.1.x saja tidak cukup) di Pengaturan > Akun Sistem
+- 400: jumlah lebih dari 2 angka desimal, atau tanggal bukan YYYY-MM-DD
 - 400: Pihak sudah tidak aktif
 - 400 PERIOD_LOCKED: tanggal dokumen pada atau sebelum tanggal kunci periode bulanan (period_lock_get); minta pemegang hak period.lock memundurkan kunci
+- 403: registerOnly tanpa capability journal.control
+- 400 GUARANTEE_NOT_BEFORE_CUTOVER: registerOnly dengan tanggal setor pada atau sesudah tanggal cut-over
+- 400 GUARANTEE_BALANCE_UNAVAILABLE: tidak ada satu akun uang jaminan (sekarang atau bekas peran) yang saldo belum terdaftarnya, pada openingAsOf dan sekarang, menutup jumlahnya; saldo beberapa akun tidak dijumlahkan
+- 400 GUARANTEE_ACCOUNT_SHARED: akun yang saldonya mencukupi juga dipakai peran Akun Sistem lain; petakan Uang Jaminan Proyek ke akun tersendiri dan pindahkan bagian jaminannya di saldo awal
+- 400: registerOnly dengan accountId terisi
 
 **Tool terkait:** [`pg_settle`](#pg_settle), [`pg_cancel`](#pg_cancel)
 
 ### pg_get
 
-**Ringkasan:** Detail satu uang jaminan proyek beserta riwayat settlement (pengembalian/hangus).
+**Ringkasan:** Detail satu uang jaminan proyek beserta riwayat settlement (pengembalian/hangus) dan akun yang memegang saldonya sekarang.
 
 - **Risk / tier:** `read` / Auto
 - **Roles & izin:** Admin, Accountant, Viewer (modul `project_guarantee` / `view`)
@@ -1602,11 +1613,11 @@ Akun kas/bank yang valid = akun detail (non-grup) aktif yang dipetakan sebagai K
 {
   "ok": true,
   "kind": "read",
-  "data": "<Jaminan + settlements[].>"
+  "data": "<Jaminan + settlements[], outstanding, guaranteeAccount (akun pemegang saldo sekarang, meng>"
 }
 ```
 
-**Isi hasil:** Jaminan + settlements[].
+**Isi hasil:** Jaminan + settlements[], outstanding, guaranteeAccount (akun pemegang saldo sekarang, mengikuti pemindahan akun sistem), isOpening dan openingAsOf (jaminan lama tanpa jurnal).
 
 **Error umum**
 
@@ -1616,7 +1627,7 @@ Akun kas/bank yang valid = akun detail (non-grup) aktif yang dipetakan sebagai K
 
 ### pg_list
 
-**Ringkasan:** Daftar uang jaminan proyek. Tanpa page: semua jaminan + ringkasan (filter partyId, status, guaranteeType). Dengan page: paging, status (Disetor/Selesai/Dibatalkan), filter jatuh tempo (overdue/dueSoon), tanggal, pencarian, sort; baris memuat dueState.
+**Ringkasan:** Daftar uang jaminan proyek. Tanpa page: semua jaminan + ringkasan (filter partyId, status, guaranteeType). Dengan page: paging, status (Disetor/Selesai/Dibatalkan), filter jatuh tempo (overdue/dueSoon), tanggal, pencarian, sort; baris memuat dueState. asOf (kedua mode): posisi register per akhir hari itu.
 
 - **Risk / tier:** `read` / Auto
 - **Roles & izin:** Admin, Accountant, Viewer (modul `project_guarantee` / `view`)
@@ -1637,6 +1648,7 @@ Akun kas/bank yang valid = akun detail (non-grup) aktif yang dipetakan sebagai K
 | `endDate` | query | `date` | tidak | Tanggal sampai. |
 | `search` | query | `string` | tidak | Pencarian nomor/proyek/pihak. |
 | `sort` | query | `string` | tidak | date, guaranteeNumber, party, projectName, expectedReturnDate, amount, outstanding; awalan - = menurun. |
+| `asOf` | query | `date` | tidak | Posisi per akhir hari itu (YYYY-MM-DD, menurut tanggal jurnal): sisa, hangus, dan status saat itu; status/due menyaring keadaan hari itu, jaminan yang sudah dibatalkan tidak ikut. |
 
 **Contoh pemanggilan**
 
@@ -1656,17 +1668,17 @@ Akun kas/bank yang valid = akun detail (non-grup) aktif yang dipetakan sebagai K
 {
   "ok": true,
   "kind": "read",
-  "data": "<{ data, summary } (tanpa page) atau { data, total, page, limit } (dengan page).>"
+  "data": "<{ data, summary } (tanpa page) atau { data, total, page, limit } (dengan page). Baris memu>"
 }
 ```
 
-**Isi hasil:** { data, summary } (tanpa page) atau { data, total, page, limit } (dengan page).
+**Isi hasil:** { data, summary } (tanpa page) atau { data, total, page, limit } (dengan page). Baris memuat isOpening, openingAsOf, guaranteeAccountId; dengan asOf juga statusAsOf, guaranteeAccount (akun pemegang sisa hari itu), dan comparedToGl (false: jaminan lama sebelum openingAsOf, tidak dibandingkan dengan buku besar).
 
 **Tool terkait:** [`pg_summary`](#pg_summary), [`pg_get`](#pg_get), [`pg_settle`](#pg_settle)
 
 ### pg_settle
 
-**Ringkasan:** Menyelesaikan uang jaminan: dikembalikan (kas masuk) dan/atau hangus (beban), parsial dan bisa berulang sampai sisa habis.
+**Ringkasan:** Menyelesaikan uang jaminan: dikembalikan (kas masuk) dan/atau hangus (beban), parsial dan bisa berulang sampai sisa tepat 0. Tanggalnya tidak boleh sebelum tanggal setor atau settlement aktif terakhir, dan totalnya tidak boleh melebihi sisa (tanpa toleransi). Sisa paling banyak Rp 1 bisa dibulatkan dengan roundRemainder.
 
 - **Risk / tier:** `critical` / Wajib-Approve
 - **Draft-capable:** tidak (efek langsung)
@@ -1679,11 +1691,12 @@ Akun kas/bank yang valid = akun detail (non-grup) aktif yang dipetakan sebagai K
 | Nama | Lokasi | Tipe | Wajib | Keterangan |
 |---|---|---|---|---|
 | `id` | path | `string` | ya | ID uang jaminan. |
-| `date` | body | `date` | ya | Tanggal settlement. |
-| `returnAmount` | body | `number` | tidak | Bagian yang dikembalikan (Rp). |
-| `forfeitAmount` | body | `number` | tidak | Bagian yang hangus/dipotong penalti (Rp). |
+| `date` | body | `date` | ya | Tanggal settlement (YYYY-MM-DD); tidak boleh sebelum tanggal setor atau settlement aktif terakhir. |
+| `returnAmount` | body | `number` | ya | Bagian yang dikembalikan (Rp), paling banyak 2 angka desimal. Kirim 0 bila tidak ada. |
+| `forfeitAmount` | body | `number` | ya | Bagian yang hangus/dipotong penalti (Rp), paling banyak 2 angka desimal. Kirim 0 bila tidak ada. |
 | `returnAccountId` | body | `uuid` | tidak | Akun kas/bank penerima pengembalian (wajib bila returnAmount > 0). |
 | `expenseAccountId` | body | `uuid` | tidak | Akun beban untuk bagian hangus (opsional; default Beban Lain-lain). |
+| `roundRemainder` | body | `boolean` | ya | true: sisa sesudah settlement ini (paling banyak Rp 1) dibukukan ke akun Pembulatan (ROUNDING_ACCOUNT, 8.8) di jurnal yang sama sehingga jaminan Selesai. Untuk sisa kecil yang tertinggal, kirim true dengan returnAmount 0 dan forfeitAmount 0. Selalu isi true atau false. |
 | `notes` | body | `string` | tidak | Catatan bebas. |
 
 **Contoh pemanggilan**
@@ -1693,7 +1706,10 @@ Akun kas/bank yang valid = akun detail (non-grup) aktif yang dipetakan sebagai K
   "tool": "pg_settle",
   "args": {
     "id": "<id>",
-    "date": "2026-01-31"
+    "date": "2026-01-31",
+    "returnAmount": 1,
+    "forfeitAmount": 1,
+    "roundRemainder": true
   }
 }
 ```
@@ -1706,22 +1722,29 @@ Akun kas/bank yang valid = akun detail (non-grup) aktif yang dipetakan sebagai K
   "kind": "action",
   "status": "pending_approval",
   "approvalId": "<id>",
-  "confirm": "Selesaikan uang jaminan <id>: dikembalikan Rp {returnAmount}, hangus Rp {forfeitAmount} tanggal 2026-01-31. Jurnal akan diposting. Setujui?"
+  "confirm": "Selesaikan uang jaminan <id>: dikembalikan Rp 1, hangus Rp 1 tanggal 2026-01-31, bulatkan sisa (paling banyak Rp 1) ke akun Pembulatan dan tutup jaminan: true. Jurnal akan diposting. Setujui?"
 }
 ```
 
-**Isi hasil:** Settlement yang dibuat dan sisa jaminan terbaru.
+**Isi hasil:** { settlement, outstanding (sisa jaminan), roundedAmount, status }. Bagian yang dibulatkan tersimpan di forfeitAmount settlement.
 
-**Efek pembukuan/stok:** Jurnal: DR Kas-Bank (returnAmount) + DR Akun Beban (forfeitAmount; default Beban Lain-lain, harus akun EXPENSE non-grup) / CR Uang Jaminan Proyek (total). Status menjadi Selesai bila sisa habis.
+**Efek pembukuan/stok:** Jurnal: DR Kas-Bank (returnAmount) + DR Akun Beban (forfeitAmount; default Beban Lain-lain, harus akun EXPENSE non-grup) + DR Pembulatan (sisa, hanya dengan roundRemainder) / CR akun Uang Jaminan yang memegang saldo jaminan ini sekarang (total; mengikuti reklas pemindahan akun sistem). Status menjadi Selesai hanya bila sisa tepat 0.
 
-**Teks konfirmasi:** Selesaikan uang jaminan {id}: dikembalikan Rp {returnAmount}, hangus Rp {forfeitAmount} tanggal {date}. Jurnal akan diposting. Setujui?
+**Teks konfirmasi:** Selesaikan uang jaminan {id}: dikembalikan Rp {returnAmount}, hangus Rp {forfeitAmount} tanggal {date}, bulatkan sisa (paling banyak Rp 1) ke akun Pembulatan dan tutup jaminan: {roundRemainder}. Jurnal akan diposting. Setujui?
 
 **Error umum**
 
 - 400: Uang jaminan berstatus {status}, tidak bisa di-settle
 - 400: Akun hangus harus akun beban (EXPENSE)
 - 400 CASH_ACCOUNT_NOT_MAPPED: akun belum dipetakan sebagai Kas & Bank (peran CASH, dicocokkan per id; nomor 1.1.x saja tidak cukup) di Pengaturan > Akun Sistem
-- 400: total melebihi sisa jaminan
+- 400 GUARANTEE_OVER_SETTLED: total melebihi sisa jaminan (tanpa toleransi)
+- 400 GUARANTEE_DATE_BEFORE_DEPOSIT: tanggal sebelum tanggal setor jaminan
+- 400 GUARANTEE_DATE_BEFORE_OPENING: jaminan lama (registerOnly) di-settle sebelum openingAsOf
+- 400 GUARANTEE_ACCOUNT_UNKNOWN: akun jaminan tidak tersimpan (jurnal setor tidak ditemukan)
+- 400 GUARANTEE_DATE_BEFORE_LAST: tanggal sebelum settlement aktif terakhir jaminan ini
+- 400 GUARANTEE_ROUNDING_TOO_LARGE: roundRemainder padahal sisanya lebih dari Rp 1; isi jumlah dikembalikan atau hangus
+- 400 AR_ADJUSTMENT_ROUNDING_SHARED: akun Pembulatan sama dengan akun Selisih Persediaan; petakan akun tersendiri di Akun Sistem
+- 400: jumlah lebih dari 2 angka desimal, atau tanggal bukan YYYY-MM-DD
 - 400 PERIOD_LOCKED: tanggal dokumen pada atau sebelum tanggal kunci periode bulanan (period_lock_get); minta pemegang hak period.lock memundurkan kunci
 
 **Tool terkait:** [`pg_get`](#pg_get), [`pg_settlement_cancel`](#pg_settlement_cancel)
@@ -1769,7 +1792,7 @@ Akun kas/bank yang valid = akun detail (non-grup) aktif yang dipetakan sebagai K
 
 **Isi hasil:** { message: 'Settlement dibatalkan.' }.
 
-**Efek pembukuan/stok:** Soft-cancel jurnal settlement (DR Kas-Bank/Beban / CR Uang Jaminan 1.8): saldo akun dibalik, sisa jaminan naik, status jaminan kembali Disetor bila sebelumnya Selesai.
+**Efek pembukuan/stok:** Soft-cancel jurnal settlement (DR Kas-Bank/Beban/Pembulatan / CR Uang Jaminan 1.8): saldo akun dibalik, sisa jaminan naik (bagian yang dibulatkan ikut kembali), status jaminan Disetor lagi begitu ada sisa.
 
 **Teks konfirmasi:** Batalkan settlement uang jaminan {id}? Jurnal akan dibalik.
 
@@ -1789,7 +1812,7 @@ Akun kas/bank yang valid = akun detail (non-grup) aktif yang dipetakan sebagai K
 
 ### pg_summary
 
-**Ringkasan:** Ringkasan KPI uang jaminan proyek (jumlah, total setoran, sisa outstanding, yang jatuh tempo) untuk filter yang sama dengan daftar ber-paging.
+**Ringkasan:** Ringkasan KPI uang jaminan proyek (jumlah, total setoran, sisa outstanding, yang jatuh tempo) untuk filter yang sama dengan daftar ber-paging. Dengan asOf: posisi per tanggal, termasuk sisa per akun pemegang saldo (bandingkan dengan saldo akun 1.8).
 
 - **Risk / tier:** `read` / Auto
 - **Roles & izin:** Admin, Accountant, Viewer (modul `project_guarantee` / `view`)
@@ -1807,6 +1830,7 @@ Akun kas/bank yang valid = akun detail (non-grup) aktif yang dipetakan sebagai K
 | `startDate` | query | `date` | tidak | Tanggal dari. |
 | `endDate` | query | `date` | tidak | Tanggal sampai. |
 | `search` | query | `string` | tidak | Pencarian. |
+| `asOf` | query | `date` | tidak | Posisi per akhir hari itu (YYYY-MM-DD, menurut tanggal jurnal): sisa, hangus, dan status saat itu; status/due menyaring keadaan hari itu, jaminan yang sudah dibatalkan tidak ikut. |
 
 **Contoh pemanggilan**
 
@@ -1826,11 +1850,11 @@ Akun kas/bank yang valid = akun detail (non-grup) aktif yang dipetakan sebagai K
 {
   "ok": true,
   "kind": "read",
-  "data": "<Total jumlah, setoran, sisa, dan hitungan jatuh tempo.>"
+  "data": "<Total jumlah, setoran, sisa, dan hitungan jatuh tempo; dengan asOf ditambah accounts[] (si>"
 }
 ```
 
-**Isi hasil:** Total jumlah, setoran, sisa, dan hitungan jatuh tempo.
+**Isi hasil:** Total jumlah, setoran, sisa, dan hitungan jatuh tempo; dengan asOf ditambah accounts[] (sisa per akun) serta notComparedCount/notComparedOutstanding (jaminan lama yang belum dihitung di buku besar pada hari itu).
 
 **Tool terkait:** [`pg_list`](#pg_list)
 
