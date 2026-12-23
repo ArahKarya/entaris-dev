@@ -8,6 +8,7 @@ import {
   meetsConfidence,
   parseRemapSourceKey,
   recurringNarrations,
+  isRepairSourceKey,
   sourceKeys,
   purchaseRevisionPrefix,
   type LegacyJournalFacts,
@@ -148,6 +149,19 @@ describe('isMenuCancellableSource', () => {
     expect(others).toEqual(['OPENING', 'FY_CLOSE', 'DEPRECIATION', 'DEPOSIT_REFUND', 'DEPOSIT_OFFSET', 'SYSTEM_DOC']);
     for (const t of others) expect(isMenuCancellableSource(t), t).toBe(false);
     expect(isMenuCancellableSource(null)).toBe(false);
+  });
+});
+
+describe('sourceKeys.repair', () => {
+  it('names the script, the kind of correction and the finding', () => {
+    const key = sourceKeys.repair('e11-correction-journals', 'party-adjust', 'JE-3f2a_1');
+    expect(key).toBe('REPAIR:e11-correction-journals:party-adjust:JE-3f2a_1');
+    expect(isRepairSourceKey(key)).toBe(true);
+    expect([null, undefined, '', 'REMAP:AR:a:b:21700331', 'REPAIRED:x'].map(isRepairSourceKey)).toEqual([false, false, false, false, false]);
+  });
+
+  it.each([['E11', 'k', 'i'], ['s', 'k_d', 'i'], ['s', 'k', 'a:b'], ['s', 'k', 'a b'], ['s', 'k', ''], ['s:t', 'k', 'i']])('refuses %s / %s / %s', (script, kind, id) => {
+    expect(() => sourceKeys.repair(script, kind, id)).toThrow();
   });
 });
 
