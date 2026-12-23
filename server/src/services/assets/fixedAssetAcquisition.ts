@@ -31,9 +31,9 @@ import {
   assetFigures, assetSchedule, createFixedAssetInTx, depreciationAccountsOf, type FixedAssetInput, type OpeningPosition,
 } from './fixedAssetCreate';
 import {
-  assertInLedger, assertLinkedCostUnclaimed, assertNotInLedger, CLOSED_MONTHS_NOT_APPLICABLE, closedMonthsOf, newJournalTooEarlyError,
-  openingOfClosedMonths, planArrears, resolveOpeningDay, rupiah, settleOpeningDay, undecidedMonthsError, type ArrearsMonth,
-  type ClosedMonthsDecision,
+  assertClaimsInLedger, assertLinkedCostUnclaimed, assertNotInLedger, checkTogether, CLOSED_MONTHS_NOT_APPLICABLE, closedMonthsOf,
+  newJournalTooEarlyError, openingOfClosedMonths, planArrears, resolveOpeningDay, rupiah, settleOpeningDay, undecidedMonthsError,
+  type ArrearsMonth, type ClosedMonthsDecision, type LedgerClaim, type RowScope,
 } from './fixedAssetOpening';
 import { postDepreciationArrearsInTx } from './fixedAssetPosting';
 
@@ -106,11 +106,8 @@ export type AcquisitionInput =
     confirmNotInGl?: boolean;
   };
 
-/**
- * The acquisition a request asks for; 400 when a field its source needs is missing, or when it says
- * something about past depreciation that its source would drop.
- */
-export function acquisitionInputOf(body: {
+/** The acquisition fields of a request body. */
+export interface AcquisitionRequest {
   acquisitionSource: (typeof REGISTRATION_SOURCES)[number];
   depreciationMethod?: FixedAssetInput['depreciationMethod'];
   counterAccountId?: string | null;
@@ -120,7 +117,13 @@ export function acquisitionInputOf(body: {
   remainingMonths?: number | null;
   alreadyInGl?: boolean;
   confirmNotInGl?: boolean;
-}): AcquisitionInput {
+}
+
+/**
+ * The acquisition a request asks for; 400 when a field its source needs is missing, or when it says
+ * something about past depreciation that its source would drop.
+ */
+export function acquisitionInputOf(body: AcquisitionRequest): AcquisitionInput {
   const remainingMonths = body.remainingMonths ?? undefined;
   const givesPosition = typeof body.openingAccumulated === 'number' || remainingMonths !== undefined;
   if ((body.closedMonths && body.acquisitionSource !== 'LINK_JOURNAL') || (givesPosition && body.acquisitionSource === 'NEW_JOURNAL')) {
@@ -182,8 +185,14 @@ interface RegistrationPlan {
   opening?: OpeningPosition;
   /** Closed months to catch up; retainedEarningsId is set when one of them is debited to it. */
   arrears?: { months: ArrearsMonth[]; retainedEarningsId: string | null };
-  /** What must hold in the ledger, checked once the accounts are locked. */
-  checkLedger?: () => Promise<void>;
+  /** Opening day the company's cut-over date must still give once the accounts are locked. */
+  openingDay?: string;
+  /** What the ledger must hold already, checked once the accounts are locked. */
+  claims?: LedgerClaim[];
+  /** Day of the linked journal, whose debit no alreadyInGl asset may have taken. */
+  linkedJournalDay?: string;
+  /** The ledger must not hold the cost yet. */
+  refuseDuplicate?: boolean;
 }
 
 const dateOf = (day: string): Date => new Date(`${day}T00:00:00.000Z`);
@@ -205,23 +214,21 @@ async function planNewJournal(
       sourceType: 'SYSTEM_DOC',
       creditRule: ACQUISITION_COUNTER_RULE,
     },
-    // Not left to postJournal: its lineRules replace the counter rule when the counter is the asset account.
-    checkLedger: async () => { await assertPostableAccount(tx, acquisition.counterAccountId, ACQUISITION_COUNTER_RULE); },
   };
 }
 
 async function planLinkedJournal(
-  tx: Tx, input: RegisterFixedAssetInput, acquisition: Extract<AcquisitionInput, { source: 'LINK_JOURNAL' }>, now: Date,
+  tx: Tx, input: RegisterFixedAssetInput, acquisition: Extract<AcquisitionInput, { source: 'LINK_JOURNAL' }>,
+  { now, earlier }: { now: Date; earlier: readonly RegisterFixedAssetInput[] },
 ): Promise<RegistrationPlan> {
   const schedule = assetSchedule(input, input.acquisitionDay);
   const { cost } = assetFigures(input);
   const { fiscalYear, journalDay } = await claimLinkedJournal(tx, {
     journalEntryId: acquisition.journalEntryId, assetAccountId: input.assetAccountId,
-    cost, date: dateOf(input.acquisitionDay),
+    cost, alsoClaimed: linkedCostOf(earlier, acquisition.journalEntryId, input.assetAccountId), date: dateOf(input.acquisitionDay),
     firstEntryDay: schedule.length > 0 ? businessDayOf(schedule[0].periodDate) : null,
   });
-  const checkCost = () => assertLinkedCostUnclaimed(tx, input.assetAccountId, cost, journalDay);
-  const plan: RegistrationPlan = { fiscalYear, journal: null, linkedJournalId: acquisition.journalEntryId, checkLedger: checkCost };
+  const plan: RegistrationPlan = { fiscalYear, journal: null, linkedJournalId: acquisition.journalEntryId, linkedJournalDay: journalDay };
   const closed = await closedMonthsOf(tx, schedule);
   assertClosedMonthsInput(acquisition, closed.length > 0);
   if (closed.length === 0) return plan;
@@ -240,11 +247,15 @@ async function planLinkedJournal(
   return {
     ...plan,
     opening,
-    checkLedger: async () => {
-      await checkCost();
-      if (accumulatedId) await assertInLedger(tx, accumulatedId, 'ACCUM', opening.accumulated, { asOf: opening.asOf });
-    },
+    claims: accumulatedId ? [{ accountId: accumulatedId, kind: 'ACCUM', amount: opening.accumulated, asOf: opening.asOf }] : [],
   };
+}
+
+/** What `inputs` link to one journal on one asset account. */
+function linkedCostOf(inputs: readonly RegisterFixedAssetInput[], journalEntryId: string, assetAccountId: string): Decimal {
+  return inputs
+    .filter((i) => i.assetAccountId === assetAccountId && i.acquisition.source === 'LINK_JOURNAL' && i.acquisition.journalEntryId === journalEntryId)
+    .reduce((sum, i) => sum.plus(assetFigures(i).cost), new Decimal(0));
 }
 
 /**
@@ -268,7 +279,7 @@ export function assertClosedMonthsInput(acquisition: Extract<AcquisitionInput, {
 }
 
 async function planOpening(
-  tx: Tx, input: RegisterFixedAssetInput, acquisition: Extract<AcquisitionInput, { source: 'OPENING' }>, actorId: string,
+  tx: Tx, input: RegisterFixedAssetInput, acquisition: Extract<AcquisitionInput, { source: 'OPENING' }>,
 ): Promise<RegistrationPlan> {
   const { day, fiscalYear } = await resolveOpeningDay(tx, input.acquisitionDay, acquisition.alreadyInGl);
   const accumulated = money(acquisition.openingAccumulated);
@@ -280,12 +291,11 @@ async function planOpening(
 
   if (acquisition.alreadyInGl) {
     return {
-      fiscalYear, journal: null, opening,
-      checkLedger: async () => {
-        await settleOpeningDay(tx, day, actorId);
-        await assertInLedger(tx, input.assetAccountId, 'COST', cost, { asOf: day });
-        if (accumulatedId) await assertInLedger(tx, accumulatedId, 'ACCUM', accumulated, { asOf: day });
-      },
+      fiscalYear, journal: null, opening, openingDay: day,
+      claims: [
+        { accountId: input.assetAccountId, kind: 'COST', amount: cost, asOf: day },
+        ...(accumulatedId ? [{ accountId: accumulatedId, kind: 'ACCUM' as const, amount: accumulated, asOf: day }] : []),
+      ],
     };
   }
   const equity = await mappedAccount(tx, 'OPENING_EQUITY');
@@ -302,26 +312,36 @@ async function planOpening(
       sourceType: 'OPENING',
       creditRule: DOCUMENT_RULE,
     },
-    checkLedger: async () => {
-      await settleOpeningDay(tx, day, actorId);
-      if (!acquisition.confirmNotInGl) await assertNotInLedger(tx, input.assetAccountId, cost);
-    },
+    openingDay: day,
+    refuseDuplicate: !acquisition.confirmNotInGl,
   };
 }
 
-function planRegistration(tx: Tx, input: RegisterFixedAssetInput, actorId: string, now: Date): Promise<RegistrationPlan> {
+/** `earlier` = the inputs registered before this one in the same call: what they link to a journal is taken. */
+function planRegistration(
+  tx: Tx, input: RegisterFixedAssetInput, ctx: { now: Date; earlier: readonly RegisterFixedAssetInput[] },
+): Promise<RegistrationPlan> {
   const { acquisition } = input;
   switch (acquisition.source) {
     case 'NEW_JOURNAL': return planNewJournal(tx, input, acquisition);
-    case 'LINK_JOURNAL': return planLinkedJournal(tx, input, acquisition, now);
-    case 'OPENING': return planOpening(tx, input, acquisition, actorId);
+    case 'LINK_JOURNAL': return planLinkedJournal(tx, input, acquisition, ctx);
+    case 'OPENING': return planOpening(tx, input, acquisition);
   }
 }
 
+export interface RegisteredAsset {
+  id: string;
+  assetNumber: string;
+  /** The journal that carries the cost; null for an opening the ledger held already. */
+  journalEntryId: string | null;
+  scheduleEntries: number;
+}
+
+const plainScope: RowScope = (_index, run) => run();
+
 /**
  * Creates the asset, its depreciation schedule and the journals its source asks for (acquisition, opening
- * balance, arrears of closed months), all in the caller's transaction. `journalEntryId` is the journal
- * that carries the cost, null for an opening the ledger held already. `now` picks the month of the FA
+ * balance, arrears of closed months), all in the caller's transaction. `now` picks the month of the FA
  * number, the journals' submittedAt and the day arrears are posted on. The caller checks the right
  * ARREARS needs (journal.control).
  */
@@ -329,25 +349,105 @@ export async function registerFixedAssetInTx(
   tx: Tx,
   input: RegisterFixedAssetInput,
   actorId: string,
-  { now = new Date() }: { now?: Date } = {},
-): Promise<{ id: string; assetNumber: string; journalEntryId: string | null; scheduleEntries: number }> {
-  const accounts = depreciationAccountsOf(input);
-  const plan = await planRegistration(tx, input, actorId, now);
-  const { journal, arrears } = plan;
+  { now }: { now?: Date } = {},
+): Promise<RegisteredAsset> {
+  const [asset] = await registerFixedAssetsInTx(tx, [input], actorId, { now });
+  return asset;
+}
+
+/**
+ * registerFixedAssetInTx for several assets, in order. Every input is planned before a number or an account
+ * is locked, so the lock order above holds for all of them together, and what they claim to be in the
+ * ledger already is checked as one sum per account.
+ */
+export async function registerFixedAssetsInTx(
+  tx: Tx,
+  inputs: readonly RegisterFixedAssetInput[],
+  actorId: string,
+  { now = new Date(), inRow = plainScope }: { now?: Date; inRow?: RowScope } = {},
+): Promise<RegisteredAsset[]> {
+  const plans: RegistrationPlan[] = [];
+  for (const [index, input] of inputs.entries()) {
+    plans.push(await inRow(index, () => planRegistration(tx, input, { now, earlier: inputs.slice(0, index) })));
+  }
 
   // The arrears take their DEP numbers again when they post; asking here takes those series before the accounts.
-  const [[assetNumber], [entryNumber]] = await reserveDocumentNumbers(tx, [
-    { prefix: 'FA', date: now, count: 1 },
-    { prefix: 'JV', date: journal?.date ?? now, count: journal ? 1 : 0 },
-    ...(arrears?.months ?? []).map(({ day }) => ({ prefix: 'DEP' as const, date: day, count: 1 })),
+  const [assetNumbers, ...entryNumbers] = await reserveDocumentNumbers(tx, [
+    { prefix: 'FA', date: now, count: inputs.length },
+    ...plans.map(({ journal }) => ({ prefix: 'JV' as const, date: journal?.date ?? now, count: journal ? 1 : 0 })),
+    ...plans.flatMap(({ arrears }) => (arrears?.months ?? []).map(({ day }) => ({ prefix: 'DEP' as const, date: day, count: 1 }))),
   ]);
-  // Before the asset row: its foreign keys take a share lock on these accounts, and two registrations
+  // Before the asset rows: their foreign keys take a share lock on these accounts, and two registrations
   // holding one each would then wait for the other's posting.
-  await lockAccounts(tx, [
-    input.assetAccountId, accounts?.expenseId, accounts?.accumulatedId, arrears?.retainedEarningsId, ...(journal?.credits ?? []).map((c) => c.accountId),
-  ]);
-  await assertAssetAccounts(tx, input.assetAccountId, accounts);
-  await plan.checkLedger?.();
+  await lockAccounts(tx, inputs.flatMap((input, index) => [
+    input.assetAccountId, input.depreciationAccountId, input.accumulatedDepAccountId, plans[index].arrears?.retainedEarningsId,
+    ...(plans[index].journal?.credits ?? []).map((c) => c.accountId),
+  ]));
+  await assertRegistrationAccounts(tx, inputs, inRow);
+  for (const day of new Set(plans.flatMap((p) => p.openingDay ?? []))) await settleOpeningDay(tx, day, actorId);
+  await assertClaimsInLedger(tx, plans.flatMap((p, row) => (p.claims ?? []).map((c) => ({ ...c, row }))), inRow);
+  await assertNotInLedger(tx, inputs.flatMap((input, row) => (plans[row].refuseDuplicate
+    ? [{ row, name: input.name, accountId: input.assetAccountId, cost: assetFigures(input).cost }]
+    : [])), inRow);
+
+  const registered: RegisteredAsset[] = [];
+  for (const [index, input] of inputs.entries()) {
+    await assertLinkedSum(tx, inputs, plans, index, inRow);
+    registered.push(await inRow(index, () => createRegistration(tx, input, plans[index], {
+      assetNumber: assetNumbers[index], entryNumber: entryNumbers[index][0], actorId, now,
+    })));
+  }
+  return registered;
+}
+
+/** Each account of `inputs` under the rule of its use, checked once however many assets share it. */
+async function assertRegistrationAccounts(tx: Tx, inputs: readonly RegisterFixedAssetInput[], inRow: RowScope): Promise<void> {
+  const checked = new Set<string>();
+  const check = async (accountId: string, rule: PostableRule): Promise<void> => {
+    const key = `${rule.label}:${accountId}`;
+    if (checked.has(key)) return;
+    await assertPostableAccount(tx, accountId, rule);
+    checked.add(key);
+  };
+  for (const [index, input] of inputs.entries()) {
+    await inRow(index, async () => {
+      const accounts = depreciationAccountsOf(input);
+      await check(input.assetAccountId, ASSET_ACCOUNT_RULE);
+      if (accounts) {
+        await check(accounts.accumulatedId, ACCUMULATED_ACCOUNT_RULE);
+        await check(accounts.expenseId, EXPENSE_ACCOUNT_RULE);
+      }
+      // Not left to postJournal: its lineRules replace the counter rule when the counter is the asset account.
+      if (input.acquisition.source === 'NEW_JOURNAL') await check(input.acquisition.counterAccountId, ACQUISITION_COUNTER_RULE);
+    });
+  }
+}
+
+/**
+ * assertLinkedCostUnclaimed for every input linked to the same journal on the same account as `index`, as
+ * one sum, before the first of them is stored; nothing for the rest.
+ */
+async function assertLinkedSum(
+  tx: Tx, inputs: readonly RegisterFixedAssetInput[], plans: readonly RegistrationPlan[], index: number, inRow: RowScope,
+): Promise<void> {
+  const { linkedJournalId, linkedJournalDay } = plans[index];
+  if (!linkedJournalId || !linkedJournalDay) return;
+  const { assetAccountId } = inputs[index];
+  const rows = [...inputs.keys()].filter((i) => plans[i].linkedJournalId === linkedJournalId && inputs[i].assetAccountId === assetAccountId);
+  if (rows[0] !== index) return;
+  const cost = linkedCostOf(inputs, linkedJournalId, assetAccountId);
+  await checkTogether(tx, assetAccountId, rows, inRow, () => assertLinkedCostUnclaimed(tx, assetAccountId, cost, linkedJournalDay));
+}
+
+/** Writes one planned registration; numbers reserved and accounts locked and checked by the caller. */
+async function createRegistration(
+  tx: Tx,
+  input: RegisterFixedAssetInput,
+  plan: RegistrationPlan,
+  { assetNumber, entryNumber, actorId, now }: { assetNumber: string; entryNumber: string | undefined; actorId: string; now: Date },
+): Promise<RegisteredAsset> {
+  const { cost } = assetFigures(input);
+  const { journal, arrears } = plan;
 
   const { id, scheduleEntries } = await createFixedAssetInTx(tx, input, {
     assetNumber,
@@ -360,7 +460,7 @@ export async function registerFixedAssetInTx(
   if (arrears) await postLateMonths(tx, id, arrears.months, actorId, now);
   if (!journal) return { id, assetNumber, journalEntryId: plan.linkedJournalId ?? null, scheduleEntries };
 
-  const { cost } = assetFigures(input);
+  const accounts = depreciationAccountsOf(input);
   const narration = `${journal.title} ${assetNumber}: ${input.name}`;
   const { journal: posted } = await postJournal(tx, {
     date: journal.date,

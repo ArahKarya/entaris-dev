@@ -48,10 +48,10 @@ vi.mock('../../lib/prisma', async () => {
   return { prisma };
 });
 
-// The loopback gives up after 4 s instead of 60 s; the held import answers later.
+// The loopback gives up after 15 s instead of 60 s, long enough for the 300 assets; the held import answers later.
 vi.mock('../../mcp/constants', async () => ({
   ...(await vi.importActual<typeof import('../../mcp/constants')>('../../mcp/constants')),
-  HANDLER_TIMEOUT_MS: 4_000,
+  HANDLER_TIMEOUT_MS: 15_000,
 }));
 
 import { auditTrailMiddleware } from '../../middleware/auditTrail';
@@ -65,11 +65,14 @@ import { queueToolCall } from '../../mcp/queue';
 import { AIRA_EXECUTION_IN_FLIGHT, AIRA_NEEDS_CHECK, RESOLVE_CHECK_AUDIT_ACTION, sweepStaleExecuting } from '../../mcp/needsCheck';
 import { invalidatePermissionCache } from '../../services/permissionService';
 import { createCapUser } from '../helpers/rbacFixture';
+import { createAssetAccounts } from '../helpers/registerFixture';
+import { createReportWorld, postReportJournal, setCutoverDay } from '../helpers/reportFixture';
 
 const hasDb = !!process.env.DATABASE_URL;
 const d = hasDb ? describe : describe.skip;
 
 const Y = 2327;
+const COST = 1_200_000;
 const tag = () => `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`;
 
 let server: http.Server;
@@ -157,20 +160,24 @@ async function waitFor(check: () => Promise<boolean>, what: string) {
 
 interface Fixture { requester: { userId: string; role: string }; decider: { userId: string; role: string }; prefix: string; args: Record<string, unknown> }
 
-/** A requester with AIRA, a decider with approvals edit + approval.decide, and 300 assets to import. */
+/** A requester with AIRA, a decider with approvals edit + approval.decide, and `count` assets to import that the ledger holds already. */
 async function fixture(tx: Tx, count: number): Promise<Fixture> {
   const requester = await createCapUser(tx, [], { perms: { fixed_assets: 'edit' } });
   await tx.user.update({ where: { id: requester.userId }, data: { airaEnabled: true } });
   const decider = await createCapUser(tx, ['approval.decide'], { perms: { approvals: 'edit' } });
-  const accounts = await tx.account.findMany({ where: { isGroup: false }, take: 3, orderBy: { accountNumber: 'asc' } });
-  expect(accounts).toHaveLength(3);
+  const w = await createReportWorld(tx, Y);
+  const accounts = await createAssetAccounts(tx);
+  await setCutoverDay(tx, `${Y}-01-01`);
+  await postReportJournal(tx, w, { at: `${Y}-01-01`, lines: [
+    { accountId: accounts.asset.id, debit: count * COST }, { accountId: w.accounts.capital.id, credit: count * COST },
+  ] });
   const prefix = `IT${Y} ${tag()}`;
   const assets = Array.from({ length: count }, (_v, i) => ({
-    name: `${prefix} #${i + 1}`, category: 'Peralatan', acquisitionDate: `${Y}-02-01`, acquisitionCost: 1_200_000,
-    usefulLifeMonths: 1, assetAccountId: accounts[0].id, depreciationAccountId: accounts[1].id, accumulatedDepAccountId: accounts[2].id,
+    name: `${prefix} #${i + 1}`, category: 'Peralatan', acquisitionDate: `${Y - 1}-12-01`, acquisitionCost: COST, openingAccumulated: 0, remainingMonths: 1,
+    usefulLifeMonths: 1, assetAccountId: accounts.asset.id, depreciationAccountId: accounts.expense.id, accumulatedDepAccountId: accounts.accum.id,
   }));
   who.loopback = requester;
-  return { requester, decider, prefix, args: { assets } };
+  return { requester, decider, prefix, args: { acquisitionSource: 'OPENING', alreadyInGl: true, assets } };
 }
 
 async function queue(f: Fixture): Promise<string> {
