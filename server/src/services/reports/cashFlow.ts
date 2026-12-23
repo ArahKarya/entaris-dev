@@ -22,6 +22,7 @@
 // Every figure comes from the active ledger rows through ledgerQueries (one SQL GROUP BY per call,
 // no take); Decimal until the response.
 import { Prisma, type RootType } from '@prisma/client';
+import { ASSET_CANCELLED } from '../assets/assetJournalLink';
 import { systemAccounts } from '../systemAccounts';
 import { accountBalancesAsOf, accountMovements, type Day, type LedgerFilter, type Movement } from '../ledger/ledgerQueries';
 import { resolveReportAttributes, type CashFlowCategory } from '../coa/reportAttributes';
@@ -155,9 +156,10 @@ async function fixedAssetAccountIds(db: Db): Promise<Set<string>> {
     where: { role: { in: ['FIXED_ASSET', 'ACCUM_DEPRECIATION'] } }, select: { accountId: true },
   });
   const registered = await db.fixedAsset.findMany({
+    where: { status: { not: ASSET_CANCELLED } },
     distinct: ['assetAccountId', 'accumulatedDepAccountId'], select: { assetAccountId: true, accumulatedDepAccountId: true },
   });
-  return new Set([...mapped.map((m) => m.accountId), ...registered.flatMap((a) => [a.assetAccountId, a.accumulatedDepAccountId])]);
+  return new Set([...mapped.map((m) => m.accountId), ...registered.flatMap((a) => (a.accumulatedDepAccountId ? [a.assetAccountId, a.accumulatedDepAccountId] : [a.assetAccountId]))]);
 }
 
 /** The cash flow report of the inclusive business days start..end. */

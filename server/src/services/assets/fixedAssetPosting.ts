@@ -61,6 +61,14 @@ type AssetRow = Prisma.FixedAssetGetPayload<{ select: typeof ASSET_SELECT }>;
 const ENTRY_SELECT = { id: true, fixedAssetId: true, seq: true, periodDate: true, amount: true, isPosted: true } as const satisfies Prisma.DepreciationEntrySelect;
 type EntryRow = Prisma.DepreciationEntryGetPayload<{ select: typeof ENTRY_SELECT }>;
 
+/** Both accounts of an asset with a schedule; only method none has neither, and it has no rows (CHECK in the migration). */
+function accountsOf(asset: AssetRow): { expenseId: string; accumulatedId: string } {
+  if (!asset.depreciationAccountId || !asset.accumulatedDepAccountId) {
+    throw new BusinessError('Akun beban dan akun akumulasi penyusutan wajib dipilih, kecuali untuk aset tanpa penyusutan.');
+  }
+  return { expenseId: asset.depreciationAccountId, accumulatedId: asset.accumulatedDepAccountId };
+}
+
 /** One schedule row with its asset, as every result below names it. */
 export interface DepreciationRow {
   entryId: string;
@@ -138,6 +146,12 @@ const beforeCutoverRefusal = (originDay: string, cutoverDay: string): Refusal =>
   message: `Bulan ${originDay.slice(0, 7)} sebelum tanggal cut-over saldo awal (${cutoverDay}), jadi penyusutannya biasanya sudah termasuk akumulasi di saldo awal dan tidak diposting seperti biasa. Bulan sejak cut-over tetap bisa diposting. Periksa saldo awal akun akumulasi; bila bulan itu memang belum pernah dibebankan, pemegang hak journal.control bisa menyusulkannya dengan konfirmasi.`,
 });
 
+/** The month's year is open but locked to its end: posting later would put the expense in another year. */
+export const lockedToYearEndRefusal = (yearName: string, period: string): Refusal => ({
+  code: PERIOD_LOCKED,
+  message: `Tahun buku ${yearName} masih terbuka tetapi sudah dikunci sampai akhir tahun, jadi penyusutan ${period} tidak bisa masuk tahun yang benar. Minta pemegang hak Kunci Periode memundurkan kunci.`,
+});
+
 async function rulingFor(tx: Tx, originDay: string, cutoverDay: string | null, now: Date): Promise<MonthRuling> {
   const period = originDay.slice(0, 7);
   const year = await fiscalYearOn(tx, startOfBusinessDay(originDay));
@@ -154,10 +168,7 @@ async function rulingFor(tx: Tx, originDay: string, cutoverDay: string | null, n
     } };
   }
   if (cutoverDay !== null && originDay < cutoverDay) return { kind: 'refused', refusal: beforeCutoverRefusal(originDay, cutoverDay) };
-  const lockedToYearEnd: Refusal = {
-    code: PERIOD_LOCKED,
-    message: `Tahun buku ${year.name} masih terbuka tetapi sudah dikunci sampai akhir tahun, jadi penyusutan ${period} tidak bisa masuk tahun yang benar. Minta pemegang hak Kunci Periode memundurkan kunci.`,
-  };
+  const lockedToYearEnd = lockedToYearEndRefusal(year.name, period);
   try {
     const posting = await postingDayFor(tx, originDay, { now });
     return posting.crossesOpenYear ? { kind: 'refused', refusal: lockedToYearEnd } : { kind: 'post', posting };
@@ -185,7 +196,11 @@ async function lockAssets(tx: Tx, assetIds: readonly string[]): Promise<void> {
   await tx.$queryRaw`SELECT id FROM fixed_assets WHERE id = ANY(${ids}::text[]) ORDER BY id FOR UPDATE`;
 }
 
-/** The requested rows; DEPRECIATION_ENTRY_NOT_FOUND when one is unknown or not `assetId`'s. */
+/**
+ * The requested rows. With `assetId`, DEPRECIATION_ENTRY_NOT_FOUND when one is unknown or not that asset's.
+ * Without it (the bulk run, which collects the ids before it locks), a row that is gone is left out: confirming
+ * an old asset or cancelling a registration deletes rows, and that must not stop the other assets.
+ */
 async function requestedEntries(tx: Tx, entryIds: readonly string[], assetId?: string): Promise<EntryRow[]> {
   const ids = [...new Set(entryIds)];
   const entries = await tx.depreciationEntry.findMany({
@@ -193,7 +208,7 @@ async function requestedEntries(tx: Tx, entryIds: readonly string[], assetId?: s
     select: ENTRY_SELECT,
     orderBy: { seq: 'asc' },
   });
-  if (entries.length !== ids.length) {
+  if (assetId !== undefined && entries.length !== ids.length) {
     throw new BusinessError('Jadwal penyusutan ini bukan milik aset tersebut.', DEPRECIATION_ENTRY_NOT_FOUND);
   }
   return entries;
@@ -214,6 +229,7 @@ export async function planDepreciation(
   }
   // Read again under the lock: a post or un-post that held it has moved the rows.
   const requested = await requestedEntries(tx, input.entryIds, input.assetId);
+  if (requested.length === 0) return { planned: [], skipped: [] };
   const assetIds = [...new Set(requested.map((e) => e.fixedAssetId))];
   const lastPeriod = new Date(Math.max(...requested.map((e) => e.periodDate.getTime())));
   const assets = await tx.fixedAsset.findMany({ where: { id: { in: assetIds } }, select: ASSET_SELECT, orderBy: { assetNumber: 'asc' } });
@@ -225,13 +241,14 @@ export async function planDepreciation(
   });
   const unpostedOf = groupBy(unposted, (e) => e.fixedAssetId);
   const requestedOf = groupBy(requested, (e) => e.fixedAssetId);
-  const accountProblems = await findAccountProblems(tx, assets.flatMap((a) => [a.depreciationAccountId, a.accumulatedDepAccountId]), DOCUMENT_RULE);
+  const accountProblems = await findAccountProblems(tx, assets.flatMap((a) => Object.values(accountsOf(a))), DOCUMENT_RULE);
   const rule = rulings(tx, await storedCutoverDay(tx), input.now);
 
   const plan: DepreciationPlan = { planned: [], skipped: [] };
   for (const asset of assets) {
+    const { expenseId, accumulatedId } = accountsOf(asset);
     const own = await planAsset(asset, requestedOf.get(asset.id) ?? [], unpostedOf.get(asset.id) ?? [], rule,
-      accountProblems.get(asset.depreciationAccountId) ?? accountProblems.get(asset.accumulatedDepAccountId));
+      accountProblems.get(expenseId) ?? accountProblems.get(accumulatedId));
     plan.planned.push(...own.planned);
     plan.skipped.push(...own.skipped);
   }
@@ -248,6 +265,7 @@ async function planAsset(
   const skip = (entry: EntryRow, r: Refusal): SkippedDepreciation => ({ ...rowOf(entry, asset), code: r.code, message: r.message });
   if (asset.status !== 'Active') return { planned: [], skipped: requested.map((e) => skip(e, notActiveRefusal())) };
 
+  const { expenseId, accumulatedId } = accountsOf(asset);
   const wanted = new Set(requested.map((e) => e.id));
   const planned: PlannedDepreciation[] = [];
   const skipped = requested.filter((e) => e.isPosted).map((e) => skip(e, { code: STALE_STATUS, message: ALREADY_POSTED_MESSAGE }));
@@ -268,8 +286,8 @@ async function planAsset(
       planned.push({
         ...rowOf(entry, asset),
         posting: ruling.posting,
-        debitAccountId: asset.depreciationAccountId,
-        creditAccountId: asset.accumulatedDepAccountId,
+        debitAccountId: expenseId,
+        creditAccountId: accumulatedId,
         narration: movedNarration(`Depresiasi ${asset.name} - ${periodOf(entry)}`, ruling.posting),
       });
       continue;
@@ -376,7 +394,7 @@ async function postRows(
 /**
  * Posts schedule rows by the month rule above. Rows it refuses come back in `skipped` with a code and
  * a message, and nothing is written for them; a caller that posts one row turns that into an error.
- * `assetId` additionally requires every row to be that asset's (DEPRECIATION_ENTRY_NOT_FOUND).
+ * `assetId` additionally requires every row to exist and be that asset's (DEPRECIATION_ENTRY_NOT_FOUND).
  */
 export async function postDepreciationEntriesInTx(
   tx: Tx,
@@ -422,7 +440,8 @@ export async function postDepreciationArrearsInTx(tx: Tx, input: DepreciationArr
     throw new BusinessError(refusal.message, refusal.code);
   }
   const entries = await requestedEntries(tx, input.entryIds, asset.id);
-  const debitAccountId = input.counter === 'EXPENSE' ? asset.depreciationAccountId : (await mappedAccount(tx, 'RETAINED_EARNINGS')).id;
+  const { expenseId, accumulatedId } = accountsOf(asset);
+  const debitAccountId = input.counter === 'EXPENSE' ? expenseId : (await mappedAccount(tx, 'RETAINED_EARNINGS')).id;
   const cutoverDay = await storedCutoverDay(tx);
 
   const rows: PlannedDepreciation[] = [];
@@ -458,7 +477,7 @@ export async function postDepreciationArrearsInTx(tx: Tx, input: DepreciationArr
       ...rowOf(entry, asset),
       posting,
       debitAccountId,
-      creditAccountId: asset.accumulatedDepAccountId,
+      creditAccountId: accumulatedId,
       narration: input.reason ? `${narration}: ${input.reason}` : narration,
     });
   }

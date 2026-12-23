@@ -128,10 +128,10 @@ export function neverChargedMessage(plan: Pick<DisposalPlan, 'neverCharged'>): s
     : text;
 }
 
-/** The disposal journal: zero lines left out, a loss on the debit side of the gain/loss account. */
+/** The disposal journal: zero lines left out (an asset without depreciation has no contra account), a loss on the debit side of the gain/loss account. */
 export function disposalLines(
   amounts: Pick<DisposalPlan, 'cost' | 'accumulated' | 'proceeds' | 'gainLoss'>,
-  accounts: { asset: string; accumulated: string; proceeds: string | null; gainLoss: string },
+  accounts: { asset: string; accumulated: string | null; proceeds: string | null; gainLoss: string },
 ): DisposalLine[] {
   const { cost, accumulated, proceeds, gainLoss } = amounts;
   return [

@@ -4,7 +4,9 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 
 const { get, post } = vi.hoisted(() => ({ get: vi.fn(), post: vi.fn() }));
 vi.mock('../lib/api', () => ({ default: { get, post } }));
+vi.mock('sonner', () => ({ toast: { warning: vi.fn() } }));
 
+import { toast } from 'sonner';
 import JournalEntryModal from './JournalEntryModal';
 
 const coa = [
@@ -76,5 +78,16 @@ describe('JournalEntryModal: pemilih akun dengan pencarian', () => {
       const trigger = screen.getAllByRole('combobox')[0];
       expect(within(trigger).getByText('6.20 - Beban Sewa Kendaraan')).toBeTruthy();
     });
+  });
+
+  it('menampilkan peringatan dari jurnal yang tersimpan', async () => {
+    const warning = 'Akun 1.7.3 Akumulasi Penyusutan Mesin harus sama dengan register Aset Tetap';
+    post.mockResolvedValue({ data: { id: 'j1', warnings: [warning] } });
+    renderModal();
+    fireEvent.change(await screen.findByPlaceholderText('Keterangan transaksi'), { target: { value: 'Koreksi susut' } });
+    fireEvent.change(screen.getByLabelText('Debit baris 1'), { target: { value: '1000' } });
+    fireEvent.change(screen.getByLabelText('Kredit baris 2'), { target: { value: '1000' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Posting ke Buku Besar' }));
+    await waitFor(() => expect(toast.warning).toHaveBeenCalledWith(warning, { id: warning }));
   });
 });

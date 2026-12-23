@@ -825,6 +825,7 @@
     "months_one": "{{count, number}} month",
     "months_other": "{{count, number}} months",
     "straightLine": "Straight line",
+    "noDepreciation": "No depreciation",
     "figures": {
       "cost": "Acquisition cost",
       "accumulated": "Accum. depreciation",

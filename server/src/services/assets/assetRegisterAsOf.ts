@@ -60,7 +60,8 @@ export interface LegacyDisposedRow extends AssetRef {
   /** disposal_date; null when the old row has none. */
   disposedOn: Day | null;
   assetAccountId: string;
-  accumulatedDepAccountId: string;
+  /** null for an asset without depreciation. */
+  accumulatedDepAccountId: string | null;
   cost: Decimal;
   accumulated: Decimal;
 }
@@ -171,7 +172,7 @@ type Totals = Map<string, Pick<RegisterRow, 'cost' | 'accumulated'>>;
 
 /** Totals per account of the assets in the register at `day`; every account in use has a row. */
 function registerRows(assets: readonly AssetFacts[], totals: Totals): RegisterRow[] {
-  const accounts = new Map(assets.flatMap((a) => [a.assetAccount, a.accumulatedDepAccount]).map((acc) => [acc.id, acc]));
+  const accounts = new Map(assets.flatMap((a) => (a.accumulatedDepAccount ? [a.assetAccount, a.accumulatedDepAccount] : [a.assetAccount])).map((acc) => [acc.id, acc]));
   return [...accounts.values()]
     .map((acc) => {
       const { cost, accumulated } = totals.get(acc.id) ?? { cost: ZERO, accumulated: ZERO };
@@ -208,13 +209,13 @@ export async function assetRegisterAsOf(db: Db, day: Day): Promise<AssetRegister
     const disposedOn = a.disposalDate ? businessDay(a.disposalDate) : null;
     if (a.status === STATUS_DISPOSED && !disposal && (disposedOn === null || disposedOn <= day)) {
       legacyDisposed.push({
-        ...refOf(a), disposedOn, assetAccountId: a.assetAccount.id, accumulatedDepAccountId: a.accumulatedDepAccount.id,
+        ...refOf(a), disposedOn, assetAccountId: a.assetAccount.id, accumulatedDepAccountId: a.accumulatedDepAccount?.id ?? null,
         cost: a.acquisitionCost, accumulated,
       });
       continue;
     }
     add(a.assetAccount.id, a.acquisitionCost, ZERO);
-    add(a.accumulatedDepAccount.id, ZERO, accumulated);
+    if (a.accumulatedDepAccount) add(a.accumulatedDepAccount.id, ZERO, accumulated);
   }
   const accumDrift = assets.flatMap((a) => driftRow(a, posted.get(a.id)?.total ?? ZERO) ?? []);
   return { accounts: registerRows(assets, totals), legacyDisposed, accumDrift };
@@ -254,6 +255,7 @@ export async function assetPosition(db: Db, assetId: string, day: Day): Promise<
  *   - confirming a LEGACY asset (ignoreUnconfirmedLegacy): only confirmed assets claim, otherwise two
  *     100 jt machines over a 100 jt balance would block each other, the rightful one too. Posted
  *     depreciation of any asset always claims: its journal is on the account.
+ * With `asOf` both sides are read at the end of that business day, by the dates of assetRegisterAsOf.
  *
  * The caller MUST hold the account row (lockAccounts, services/coa/accountStructure.ts) before calling:
  * a registration without a journal locks no account by itself, so two of them would both take the same
@@ -262,30 +264,37 @@ export async function assetPosition(db: Db, assetId: string, day: Day): Promise<
 export async function unclaimedBalance(
   tx: Tx,
   accountId: string,
-  opts: { kind: 'COST' | 'ACCUM'; ignoreUnconfirmedLegacy?: boolean },
+  opts: { kind: 'COST' | 'ACCUM'; ignoreUnconfirmedLegacy?: boolean; asOf?: Day },
 ): Promise<Decimal> {
-  const movement = (await accountMovements(tx, {}, { accountIds: [accountId] })).get(accountId);
+  const { asOf } = opts;
+  const range = asOf === undefined ? {} : { end: asOf };
+  const movement = (await accountMovements(tx, range, { accountIds: [accountId] })).get(accountId);
   const debitNet = (movement?.debit ?? ZERO).sub(movement?.credit ?? ZERO);
   const isCost = opts.kind === 'COST';
-  const assets = (await loadAssets(tx, isCost ? { assetAccountId: accountId } : { accumulatedDepAccountId: accountId }))
-    .filter((a) => disposalJournalOf(a) === null);
+  const loaded = await loadAssets(tx, isCost ? { assetAccountId: accountId } : { accumulatedDepAccountId: accountId });
+  const legacyStart = asOf !== undefined && loaded.some((a) => a.acquisitionSource === LEGACY) ? await legacyStartDay(tx) : null;
+  const assets = loaded.filter((a) => {
+    const disposal = disposalJournalOf(a);
+    if (asOf === undefined) return disposal === null;
+    return recognisedOn(a, legacyStart) <= asOf && (disposal === null || businessDayOf(disposal.date) > asOf);
+  });
   const proven = assets.filter((a) => !(opts.ignoreUnconfirmedLegacy && a.acquisitionSource === LEGACY));
   if (isCost) return proven.reduce((left, a) => left.sub(a.acquisitionCost), debitNet);
 
-  const posted = await loadPostedDepreciation(tx, null, { accumAccountId: accountId });
-  const afterOpening = proven.reduce((left, a) => left.sub(a.openingAccumulated), debitNet.neg());
-  return assets.reduce((left, a) => left.sub(posted.get(a.id)?.total ?? ZERO), afterOpening);
+  const posted = await loadPostedDepreciation(tx, rangeBounds(range).lt ?? null, { accumAccountId: accountId });
+  const openingOf = (a: AssetFacts): Decimal => (asOf === undefined ? a.openingAccumulated : openingAccumulatedOn(a, asOf));
+  const afterOpening = proven.reduce((left, a) => left.sub(openingOf(a)), debitNet.neg());
+  return assets.reduce((left, a) => left.sub(posted.get(a.id)?.asOf ?? ZERO), afterOpening);
 }
 
 /**
- * opening_as_of of an asset owned before the cut-over date: the cut-over date (stored on first use)
- * while its fiscal year is open. When that year is closed (cutoverYearClosed), the start of the earliest
- * open year after it; the caller then accepts only an opening already in the ledger, because no journal
- * can be posted at the cut-over. FISCAL_YEAR_MISSING when no year covers the cut-over date, or no year
- * after it is open. The fiscal year row is not locked: a posting still goes through assertPeriodOpen.
+ * opening_as_of of an asset owned before the cut-over date `day`: that date while its fiscal year is
+ * open. When that year is closed (cutoverYearClosed), the start of the earliest open year after it; the
+ * caller then accepts only an opening already in the ledger, because no journal can be posted at the
+ * cut-over. FISCAL_YEAR_MISSING when no year covers the cut-over date, or no year after it is open. The
+ * fiscal year row is not locked: a posting still goes through assertPeriodOpen.
  */
-export async function assetOpeningDay(tx: Tx, userId: string): Promise<{ day: Day; cutoverYearClosed: boolean }> {
-  const day = await resolveCutoverDate(tx, userId);
+export async function openingDayAfter(tx: Tx, day: Day): Promise<{ day: Day; cutoverYearClosed: boolean }> {
   const fy = await fiscalYearOn(tx, startOfBusinessDay(day));
   if (!fy) {
     throw new BusinessError(
@@ -295,4 +304,13 @@ export async function assetOpeningDay(tx: Tx, userId: string): Promise<{ day: Da
   }
   if (!fy.isClosed) return { day, cutoverYearClosed: false };
   return { day: await earliestOpenYearStart(tx, addDays(fiscalYearRange(fy).endDay, 1)), cutoverYearClosed: true };
+}
+
+/**
+ * openingDayAfter the company's cut-over date, which is stored on first use. That locks company_settings,
+ * a row the opening balance service takes after its account rows (openingBalance.ts), so call this after
+ * lockAccounts and read the day beforehand from peekCutoverDate.
+ */
+export async function assetOpeningDay(tx: Tx, userId: string): Promise<{ day: Day; cutoverYearClosed: boolean }> {
+  return openingDayAfter(tx, await resolveCutoverDate(tx, userId));
 }

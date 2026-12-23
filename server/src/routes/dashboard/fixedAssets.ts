@@ -3,15 +3,20 @@
 import { Router } from 'express';
 import { prisma } from '../../lib/prisma';
 import { logger } from '../../lib/logger';
+import { businessMonthRange, businessToday } from '../../utils/businessDate';
+import { ASSET_CANCELLED } from '../../services/assets/assetJournalLink';
 
 const router = Router();
 
 router.get('/', async (_req, res) => {
   try {
-    const now = new Date();
-    const monthStart = new Date(now.getFullYear(), now.getMonth(), 1);
-    const monthEnd = new Date(now.getFullYear(), now.getMonth() + 1, 0, 23, 59, 59);
-    const yearStart = new Date(now.getFullYear(), 0, 1);
+    const [year, month] = businessToday().split('-').map(Number);
+    const { gte: monthStart, lt: monthEnd } = businessMonthRange(year, month);
+    const yearStart = businessMonthRange(year, 1).gte;
+    // A month that was posted stays an expense after the asset is disposed of; one that was not will only
+    // be posted for an Active asset. A cancelled registration counts nowhere.
+    const posted = { isPosted: true, fixedAsset: { status: { not: ASSET_CANCELLED } } };
+    const toPost = { isPosted: false, fixedAsset: { status: 'Active' } };
 
     const assets = await prisma.fixedAsset.findMany({
       where: { status: 'Active' },
@@ -30,25 +35,17 @@ router.get('/', async (_req, res) => {
     // Depreciation entries (this month + YTD)
     const [thisMonthAgg, ytdAgg, upcomingEntries] = await Promise.all([
       prisma.depreciationEntry.aggregate({
-        where: {
-          periodDate: { gte: monthStart, lte: monthEnd },
-        },
+        where: { periodDate: { gte: monthStart, lt: monthEnd }, OR: [posted, toPost] },
         _sum: { amount: true },
         _count: { _all: true },
       }),
       prisma.depreciationEntry.aggregate({
-        where: {
-          periodDate: { gte: yearStart, lte: monthEnd },
-          isPosted: true,
-        },
+        where: { periodDate: { gte: yearStart, lt: monthEnd }, ...posted },
         _sum: { amount: true },
       }),
       // Next 5 upcoming unposted entries (after today)
       prisma.depreciationEntry.findMany({
-        where: {
-          periodDate: { gte: monthStart },
-          isPosted: false,
-        },
+        where: { periodDate: { gte: monthStart }, ...toPost },
         orderBy: { periodDate: 'asc' },
         take: 5,
         include: {

@@ -98,6 +98,7 @@ function makeTx(pr: ReturnType<typeof makeRequest>, opts: { fiscalYear?: object 
       return fy ? [{ is_closed: fy.isClosed }] : [];
     }),
     systemAccountRoleMove: { findMany: vi.fn(async () => []) },
+    fixedAsset: { findMany: vi.fn(async () => []) },
     journalEntry: {
       create: journalCreate,
       findUnique: vi.fn(async () => ({ fiscalYearId: 'fy-2026', date: new Date('2026-03-10T00:00:00Z') })),

@@ -8,6 +8,7 @@
 // with assertPeriodOpen, so the client gets the PERIOD_CLOSED code; the check below is for other callers).
 
 import type { Prisma } from '@prisma/client';
+import { assertJournalNotLinkedToAsset } from './assets/assetJournalLink';
 import { DEPOSIT_REFUND_MENU_MESSAGE, isDepositRefundJournal } from './depositRefundCancel';
 
 type Tx = Prisma.TransactionClient;
@@ -25,7 +26,11 @@ const MODULE_NARRATION = /^(Aplikasi Uang Muka|Offset UM (Vendor|Pelanggan):)/;
 // Purchase-invoice price revisions use a plain JV number and no link column.
 const PRICE_REVISION_NARRATION = /^Revisi harga /;
 
-/** Returns the reason the journal cannot be cancelled from the Journal menu, or null. */
+/**
+ * Returns the reason the journal cannot be cancelled from the Journal menu, or null. The acquisition
+ * journal of a registered fixed asset throws with its own code (JOURNAL_LINKED_FIXED_ASSET), as a void
+ * through voidJournalInTx does.
+ */
 export async function journalMenuCancelBlockReason(tx: Tx, journalId: string): Promise<string | null> {
   const entry = await tx.journalEntry.findUnique({
     where: { id: journalId },
@@ -51,6 +56,7 @@ export async function journalMenuCancelBlockReason(tx: Tx, journalId: string): P
   if (entry.fiscalYear.isClosed) {
     return `Tahun buku ${entry.fiscalYear.name} sudah ditutup. Jurnal di tahun tertutup tidak bisa dibatalkan; buat jurnal koreksi di periode berjalan.`;
   }
+  await assertJournalNotLinkedToAsset(tx, journalId);
   if (entry.payment) {
     return 'Jurnal ini terkait pembayaran. Batalkan dari modul Pembayaran.';
   }

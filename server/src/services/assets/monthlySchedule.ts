@@ -31,9 +31,19 @@ export function firstDepreciationPeriod(acquisitionDay: string): string {
   return month === 12 ? `${year + 1}-01` : `${year}-${pad2(month + 1)}`;
 }
 
+/** First month (`YYYY-MM`) whose 1st is on or after `day`: where the schedule of an opening position starts. */
+export function firstPeriodFrom(day: string): string {
+  return day.endsWith('-01') ? day.slice(0, 7) : firstDepreciationPeriod(day);
+}
+
+/** `total` over `months` rows: rounded down to 2 decimals, the last one takes the rest, so they add up exactly. */
+export function spreadAmounts(total: Decimal, months: number): Decimal[] {
+  const monthly = total.div(months).toDecimalPlaces(2, Decimal.ROUND_DOWN);
+  return Array.from({ length: months }, (_, i) => (i === months - 1 ? total.minus(monthly.times(months - 1)) : monthly));
+}
+
 /**
- * One row per month from `firstPeriod`. Amounts are rounded down to 2 decimals and the last row takes
- * the rest, so the rows add up to `total` exactly. Rows of 0 are left out (a journal cannot carry
+ * One row per month from `firstPeriod`, with the amounts of spreadAmounts. Rows of 0 are left out (a journal cannot carry
  * them) and keep their number free: `seq` always tells the month. A total of 0 has no schedule.
  */
 export function buildMonthlySchedule({ total, months, firstPeriod }: MonthlyScheduleInput): MonthlyScheduleRow[] {
@@ -44,12 +54,10 @@ export function buildMonthlySchedule({ total, months, firstPeriod }: MonthlySche
 
   const year = Number(period[1]);
   const monthIndex = Number(period[2]) - 1;
-  const monthly = total.div(months).toDecimalPlaces(2, Decimal.ROUND_DOWN);
-  const last = total.minus(monthly.times(months - 1));
 
-  return Array.from({ length: months }, (_, i) => ({
+  return spreadAmounts(total, months).map((amount, i) => ({
     seq: i + 1,
     periodDate: new Date(Date.UTC(year, monthIndex + i, 1)),
-    amount: i === months - 1 ? last : monthly,
+    amount,
   })).filter((row) => !row.amount.isZero());
 }

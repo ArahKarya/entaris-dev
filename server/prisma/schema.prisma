@@ -2211,6 +2211,7 @@ model FixedAsset {
   acquisitionCost         Decimal             @map("acquisition_cost") @db.Decimal(20, 2)
   usefulLifeMonths        Int                 @map("useful_life_months")
   salvageValue            Decimal             @default(0) @map("salvage_value") @db.Decimal(20, 2)
+  /// straight_line, or none: no schedule and no depreciation accounts (DEPRECIATION_METHODS, services/assets/fixedAssetCreate.ts).
   depreciationMethod      String              @default("straight_line") @map("depreciation_method")
   accumulatedDepreciation Decimal             @default(0) @map("accumulated_depreciation") @db.Decimal(20, 2)
   bookValue               Decimal             @map("book_value") @db.Decimal(20, 2)
@@ -2239,10 +2240,11 @@ model FixedAsset {
   disposalNotes                String?          @map("disposal_notes")
   assetAccountId          String              @map("asset_account_id")
   assetAccount            Account             @relation("AssetAccount", fields: [assetAccountId], references: [id])
-  depreciationAccountId   String              @map("depreciation_account_id")
-  depreciationAccount     Account             @relation("DepreciationAccount", fields: [depreciationAccountId], references: [id])
-  accumulatedDepAccountId String              @map("accumulated_dep_account_id")
-  accumulatedDepAccount   Account             @relation("AccumulatedDepAccount", fields: [accumulatedDepAccountId], references: [id])
+  /// NULL only with depreciationMethod 'none' (land), like accumulatedDepAccountId: CHECK in the migration.
+  depreciationAccountId   String?             @map("depreciation_account_id")
+  depreciationAccount     Account?            @relation("DepreciationAccount", fields: [depreciationAccountId], references: [id])
+  accumulatedDepAccountId String?             @map("accumulated_dep_account_id")
+  accumulatedDepAccount   Account?            @relation("AccumulatedDepAccount", fields: [accumulatedDepAccountId], references: [id])
   fiscalYearId            String              @map("fiscal_year_id")
   fiscalYear              FiscalYear          @relation(fields: [fiscalYearId], references: [id])
   createdBy               String              @map("created_by")

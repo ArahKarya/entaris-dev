@@ -1,14 +1,14 @@
 import { Router } from 'express';
 import { z } from 'zod';
 import { prisma } from '../lib/prisma';
-import { AuthRequest, requireCap } from '../middleware/auth';
+import { AuthRequest, requireCap, requirePermAndCapWhen } from '../middleware/auth';
 import { logger } from '../lib/logger';
 import { validateBody } from '../utils/validate';
 import { BusinessError, handleRouteError } from '../utils/errors';
 import { CancelReasonSchema } from '../utils/schemas';
 import { cancelTrail } from '../utils/cancelClaim';
-import { generateDocumentNumber, reserveDocumentNumbers } from '../utils/documentNumber';
-import { fiscalYearOn, fiscalYearRange } from '../utils/periodGuard';
+import { reserveDocumentNumbers } from '../utils/documentNumber';
+import { fiscalYearRange } from '../utils/periodGuard';
 import { sumMoney } from '../utils/moneySum';
 import { parseListPaging, parseSort } from '../utils/listQuery';
 import { businessMonthRange, businessToday } from '../utils/businessDate';
@@ -24,8 +24,18 @@ import {
   isGaAssetLinkConflict,
   resolveGaAssetLink,
 } from '../services/fixedAssetGaLink';
-import { cancelDepreciationEntryInTx } from '../services/fixedAssetDepreciationCancel';
-import { acquisitionDayOf, createFixedAssetInTx } from '../services/assets/fixedAssetCreate';
+import { cancelDepreciationEntryInTx, FIXED_ASSET_NOT_ACTIVE } from '../services/fixedAssetDepreciationCancel';
+import { acquisitionDayOf, createFixedAssetInTx, DEPRECIATION_METHODS } from '../services/assets/fixedAssetCreate';
+import { acquisitionInputOf, REGISTRATION_SOURCES, registerFixedAssetInTx } from '../services/assets/fixedAssetAcquisition';
+import { CLOSED_MONTHS_DECISIONS } from '../services/assets/fixedAssetOpening';
+import { ASSET_CANCELLED } from '../services/assets/assetJournalLink';
+import {
+  CONFIRMATION_SOURCES,
+  confirmLegacyAssetInTx,
+  confirmLegacyAssetsInTx,
+  confirmLegacyInputOf,
+} from '../services/assets/fixedAssetLegacy';
+import { cancelRegistrationInTx } from '../services/assets/fixedAssetRegistrationCancel';
 import {
   planDepreciation,
   postDepreciationArrearsInTx,
@@ -53,6 +63,11 @@ const FIXED_ASSET_LIST_INCLUDE = {
 // Optional EAM asset link (GaAsset id); '' or null = not linked.
 const GaAssetIdField = z.string().trim().max(100).nullable().optional();
 
+/** The journal that carries the asset's cost (E8-R4); null for an asset without one. */
+const ACQUISITION_JOURNAL_INCLUDE = {
+  acquisitionJournalEntry: { select: { id: true, entryNumber: true, date: true, status: true } },
+} as const;
+
 /** The disposal of an asset (E8-R3); all null while it is Active. */
 const DISPOSAL_INCLUDE = {
   disposalJournalEntry: { select: { id: true, entryNumber: true, date: true, status: true } },
@@ -70,13 +85,37 @@ const CreateFixedAssetSchema = z.object({
   description: z.string().max(500).nullable().optional(),
   acquisitionDate: z.string().min(1, 'Tanggal akuisisi wajib diisi.'),
   acquisitionCost: z.coerce.number().positive('Harga perolehan harus lebih dari 0.'),
-  usefulLifeMonths: z.coerce.number().int().positive('Umur ekonomis (bulan) harus lebih dari 0.').max(1200),
+  // Not needed for method none, like the two depreciation accounts; services/assets/fixedAssetCreate.ts
+  // refuses a depreciated asset without them.
+  usefulLifeMonths: z.coerce.number().int().positive('Umur ekonomis (bulan) harus lebih dari 0.').max(1200).optional(),
   salvageValue: z.coerce.number().min(0).optional().default(0),
-  depreciationMethod: z.enum(['straight_line']).optional().default('straight_line'),
+  depreciationMethod: z.enum(DEPRECIATION_METHODS).optional().default('straight_line'),
   assetAccountId: z.string().uuid('assetAccountId harus UUID valid.'),
-  depreciationAccountId: z.string().uuid('depreciationAccountId harus UUID valid.'),
-  accumulatedDepAccountId: z.string().uuid('accumulatedDepAccountId harus UUID valid.'),
+  depreciationAccountId: z.string().uuid('depreciationAccountId harus UUID valid.').nullable().optional(),
+  accumulatedDepAccountId: z.string().uuid('accumulatedDepAccountId harus UUID valid.').nullable().optional(),
+  acquisitionSource: z.enum(REGISTRATION_SOURCES, { error: 'Sumber perolehan wajib dipilih: NEW_JOURNAL (buat jurnal perolehan), LINK_JOURNAL (tautkan jurnal yang sudah ada), atau OPENING (saldo awal aset).' }),
+  counterAccountId: z.string().uuid('counterAccountId harus UUID valid.').nullable().optional(),
+  acquisitionJournalEntryId: z.string().uuid('acquisitionJournalEntryId harus UUID valid.').nullable().optional(),
+  // No coercion: null would become 0, and an opening of 0 is a statement about the ledger.
+  openingAccumulated: z.number().min(0, 'Akumulasi penyusutan awal tidak boleh negatif.').nullable().optional(),
+  remainingMonths: z.number().int().min(0).max(1200).nullable().optional(),
+  alreadyInGl: z.boolean().optional().default(false),
+  confirmNotInGl: z.boolean().optional().default(false),
+  closedMonths: z.enum(CLOSED_MONTHS_DECISIONS).nullable().optional(),
   gaAssetId: GaAssetIdField,
+});
+
+// Confirming an asset registered before acquisition sources existed; same fields as a registration.
+const ConfirmLegacySchema = z.object({
+  acquisitionSource: z.enum(CONFIRMATION_SOURCES, { error: 'Pilih cara memastikan aset: OPENING (saldo awal yang sudah ada di buku besar) atau LINK_JOURNAL (tautkan jurnal pembeliannya).' }),
+  ...CreateFixedAssetSchema.pick({
+    openingAccumulated: true, remainingMonths: true, acquisitionJournalEntryId: true, closedMonths: true,
+  }).shape,
+});
+
+const ConfirmLegacyListSchema = z.object({
+  assets: z.array(ConfirmLegacySchema.extend({ assetId: z.string().uuid('assetId harus UUID valid.') }))
+    .min(1, 'Pilih minimal satu aset.').max(500, 'Maksimal 500 aset sekaligus.'),
 });
 
 const DepreciateSchema = z.object({
@@ -159,8 +198,8 @@ const BulkCreateAssetSchema = z.object({
 // GET / — fixed asset register.
 // Legacy (no `page`): bare array of every matching asset (exact status /
 // category), newest first — unchanged for existing callers.
-// Paged (`page` sent): page, limit (≤500), search, status (Active | Disposed),
-// category, startDate/endDate (acquisition date), sort (see
+// Paged (`page` sent): page, limit (≤500), search, status (Active | Disposed |
+// Cancelled), acquisitionSource (LEGACY = still to be confirmed), category, startDate/endDate (acquisition date), sort (see
 // FIXED_ASSET_SORT_FIELDS, "-" = desc) → { data, total, page, limit }.
 router.get('/', async (req, res) => {
   try {
@@ -231,6 +270,7 @@ router.get('/:id', async (req, res) => {
         accumulatedDepAccount: { select: { id: true, accountNumber: true, name: true } },
         depreciationEntries: { orderBy: { seq: 'asc' } },
         user: { select: { fullName: true } },
+        ...ACQUISITION_JOURNAL_INCLUDE,
         ...DISPOSAL_INCLUDE,
         ...GA_ASSET_LINK_INCLUDE,
       },
@@ -242,8 +282,16 @@ router.get('/:id', async (req, res) => {
   }
 });
 
-// POST / — create new fixed asset
-router.post('/', async (req: AuthRequest, res) => {
+/** Arrears post against retained earnings: the right of POST /:id/depreciation/arrears. */
+const arrearsGate = requirePermAndCapWhen((req) => req.body?.closedMonths === 'ARREARS', 'fixed_assets', 'journal.control');
+
+// POST / — register a fixed asset with the journal that carries its cost: acquisitionSource
+// NEW_JOURNAL posts it (counterAccountId), LINK_JOURNAL points at one posted before
+// (acquisitionJournalEntryId), OPENING registers one owned before the cut-over date. 409 until the caller
+// decides: CLOSED_MONTHS_UNDECIDED (closedMonths; ARREARS requires journal.control, like
+// /:id/depreciation/arrears), OPENING_MAY_DUPLICATE (confirmNotInGl). See
+// services/assets/fixedAssetAcquisition.ts and fixedAssetOpening.ts.
+router.post('/', arrearsGate, async (req: AuthRequest, res) => {
   const body = validateBody(CreateFixedAssetSchema, req.body, res);
   if (!body) return;
   try {
@@ -251,26 +299,20 @@ router.post('/', async (req: AuthRequest, res) => {
     if (!link.ok) return res.status(link.status).json({ error: link.error });
 
     const acquisitionDay = acquisitionDayOf(body.acquisitionDate);
+    const acquisition = acquisitionInputOf(body);
     const asset = await prisma.$transaction(async (tx) => {
-      const fiscalYear = await fiscalYearOn(tx, new Date(acquisitionDay));
-      if (!fiscalYear) throw new BusinessError('Tahun buku tidak ditemukan untuk tanggal akuisisi.');
-
-      const { id } = await createFixedAssetInTx(tx, { ...body, gaAssetId: link.gaAssetId }, {
-        assetNumber: await generateDocumentNumber(tx, 'FA', new Date(), fiscalYear.id),
-        acquisitionDay,
-        fiscalYearId: fiscalYear.id,
-        createdBy: req.user!.userId,
-      });
+      const { id } = await registerFixedAssetInTx(tx, { ...body, acquisitionDay, acquisition, gaAssetId: link.gaAssetId }, req.user!.userId);
       return tx.fixedAsset.findUniqueOrThrow({
         where: { id },
         include: {
           assetAccount: { select: { id: true, accountNumber: true, name: true } },
           depreciationAccount: { select: { id: true, accountNumber: true, name: true } },
           accumulatedDepAccount: { select: { id: true, accountNumber: true, name: true } },
+          ...ACQUISITION_JOURNAL_INCLUDE,
           ...GA_ASSET_LINK_INCLUDE,
         },
       });
-    });
+    }, { timeout: 60_000 });
 
     res.status(201).json(asset);
   } catch (error) {
@@ -453,12 +495,16 @@ router.put('/:id', async (req: AuthRequest, res) => {
     const id = req.params.id as string;
     const existing = await prisma.fixedAsset.findUnique({ where: { id } });
     if (!existing) return res.status(404).json({ error: 'Aset tidak ditemukan.' });
+    // An EAM link on a cancelled registration would block registering that asset again.
+    if (existing.status === ASSET_CANCELLED) {
+      throw new BusinessError('Pendaftaran aset ini sudah dibatalkan, jadi tidak bisa diubah lagi.', FIXED_ASSET_NOT_ACTIVE);
+    }
 
     const link = await resolveGaAssetLink(prisma, body.gaAssetId, id);
     if (!link.ok) return res.status(link.status).json({ error: link.error });
 
     const updated = await prisma.fixedAsset.update({
-      where: { id },
+      where: { id, status: { not: ASSET_CANCELLED } },
       data: {
         ...(body.name !== undefined ? { name: body.name } : {}),
         ...(body.category !== undefined ? { category: body.category } : {}),
@@ -476,8 +522,7 @@ router.put('/:id', async (req: AuthRequest, res) => {
     return res.json(updated);
   } catch (error) {
     if (isGaAssetLinkConflict(error)) return res.status(409).json({ error: GA_ASSET_LINK_CONFLICT_MESSAGE });
-    logger.error(error, 'PUT /fixed-assets/:id error');
-    return res.status(500).json({ error: 'Gagal mengupdate aset.' });
+    return handleRouteError(res, error, 'PUT /fixed-assets/:id error', 'Gagal mengupdate aset.');
   }
 });
 
@@ -535,6 +580,56 @@ router.post('/import', async (req: AuthRequest, res) => {
     });
   } catch (error) {
     return handleRouteError(res, error, 'POST /fixed-assets/import error', 'Gagal import aset.');
+  }
+});
+
+// POST /confirm-legacy — confirm several LEGACY assets at once (requires journal.control), all or none; an
+// error names the row. Body { assets: [{ assetId, ...the fields of /:id/confirm-legacy }] }.
+// CONFIRM_LIST_TOO_LARGE when its closedMonths ARREARS add up to more than MAX_LIST_ARREARS months.
+router.post('/confirm-legacy', requireCap('journal.control'), async (req: AuthRequest, res) => {
+  const body = validateBody(ConfirmLegacyListSchema, req.body, res);
+  if (!body) return;
+  try {
+    const rows = body.assets.map(({ assetId, ...row }) => ({ assetId, input: confirmLegacyInputOf(row) }));
+    const items = await prisma.$transaction((tx) => confirmLegacyAssetsInTx(tx, rows, req.user!.userId), { timeout: 120_000 });
+    return res.json({ message: `${items.length} aset lama dipastikan.`, count: items.length, items });
+  } catch (error) {
+    return handleRouteError(res, error, 'POST /fixed-assets/confirm-legacy', 'Gagal memastikan aset lama.');
+  }
+});
+
+// POST /:id/confirm-legacy — confirm where the cost of a LEGACY asset came from (requires journal.control):
+// OPENING (openingAccumulated; remainingMonths only without an unposted month left) or LINK_JOURNAL
+// (acquisitionJournalEntryId; closedMonths like POST /). Posts nothing except the arrears asked for with
+// closedMonths ARREARS. See services/assets/fixedAssetLegacy.ts.
+router.post('/:id/confirm-legacy', requireCap('journal.control'), async (req: AuthRequest, res) => {
+  const body = validateBody(ConfirmLegacySchema, req.body, res);
+  if (!body) return;
+  try {
+    const input = confirmLegacyInputOf(body);
+    const asset = await prisma.$transaction(
+      (tx) => confirmLegacyAssetInTx(tx, req.params.id as string, input, req.user!.userId),
+      { timeout: 60_000 },
+    );
+    return res.json({ message: `Perolehan aset ${asset.assetNumber} dipastikan.`, ...asset });
+  } catch (error) {
+    return handleRouteError(res, error, 'POST /fixed-assets/:id/confirm-legacy', 'Gagal memastikan aset lama.');
+  }
+});
+
+// POST /:id/cancel-registration — take a registration back before its first depreciation (requires
+// doc.cancel): voids the journal it posted and frees its links. See fixedAssetRegistrationCancel.ts.
+router.post('/:id/cancel-registration', requireCap('doc.cancel'), async (req: AuthRequest, res) => {
+  const body = validateBody(CancelReasonSchema, req.body ?? {}, res);
+  if (!body) return;
+  try {
+    const result = await prisma.$transaction(
+      (tx) => cancelRegistrationInTx(tx, req.params.id as string, cancelTrail(req.user!.userId, body.reason)),
+      { timeout: 15_000 },
+    );
+    return res.json({ message: `Pendaftaran aset ${result.assetNumber} dibatalkan.`, ...result });
+  } catch (error) {
+    return handleRouteError(res, error, 'POST /fixed-assets/:id/cancel-registration', 'Gagal membatalkan pendaftaran aset.');
   }
 });
 

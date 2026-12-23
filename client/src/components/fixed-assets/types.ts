@@ -40,8 +40,9 @@ export interface FixedAssetRow {
   proceedsAccount?: AccountRef | null;
   buyerParty?: { id: string; name: string } | null;
   assetAccount: AccountRef;
-  depreciationAccount: AccountRef;
-  accumulatedDepAccount: AccountRef;
+  /** Both null when depreciationMethod is 'none' (land). */
+  depreciationAccount: AccountRef | null;
+  accumulatedDepAccount: AccountRef | null;
   user?: { fullName: string } | null;
   depreciationEntries?: DepreciationEntryRow[];
   /** Linked EAM asset (GaAsset), one fixed asset per EAM asset. */

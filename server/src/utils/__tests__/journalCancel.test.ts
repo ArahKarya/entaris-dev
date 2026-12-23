@@ -3,6 +3,7 @@ import { BusinessError } from '../errors';
 import { cancelDocumentJournals, voidJournalByIdInTx } from '../journalCancel';
 import { PERIOD_CLOSED } from '../periodGuard';
 import { cancelTrail } from '../cancelClaim';
+import { JOURNAL_LINKED_FIXED_ASSET } from '../../services/assets/assetJournalLink';
 
 type Line = { accountId: string; debit: number; credit: number };
 
@@ -35,6 +36,8 @@ const makeTx = (journals: ReturnType<typeof makeJournal>[]) => ({
     findMany: vi.fn(async ({ where }: { where: { id: { in: string[] } } }) => where.id.in.map((id) => ({ id, rootType: 'ASSET' }))),
     update: vi.fn().mockResolvedValue({}),
   },
+  // No fixed asset points at any of these journals.
+  fixedAsset: { findMany: vi.fn(async (): Promise<Array<{ assetNumber: string }>> => []) },
   fiscalYear: {
     findUnique: vi.fn(async ({ where }: { where: { id: string } }) => FISCAL_YEARS[where.id] ?? null),
   },
@@ -155,6 +158,20 @@ describe('voidJournalByIdInTx', () => {
     tx.journalEntry.updateMany.mockResolvedValueOnce({ count: 0 });
 
     expect(await voidJournalByIdInTx(tx, 'j1', 'uang muka')).toBe(false);
+    expect(tx.accountingLedgerEntry.updateMany).not.toHaveBeenCalled();
+    expect(tx.account.update).not.toHaveBeenCalled();
+  });
+
+  it('refuses the acquisition journal of a registered fixed asset and names the asset', async () => {
+    const tx = makeTx([makeJournal('j1', 'JV-1', [{ accountId: 'asset', debit: 4_000_000, credit: 0 }])]) as any;
+    tx.fixedAsset.findMany.mockResolvedValueOnce([{ assetNumber: 'FA-202603-0001' }]);
+
+    const e = await caught(voidJournalByIdInTx(tx, 'j1'));
+    expect(e.code).toBe(JOURNAL_LINKED_FIXED_ASSET);
+    expect(e.message).toContain('FA-202603-0001');
+    expect(tx.fixedAsset.findMany).toHaveBeenCalledWith(expect.objectContaining({
+      where: { acquisitionJournalEntryId: 'j1', status: { not: 'Cancelled' } },
+    }));
     expect(tx.accountingLedgerEntry.updateMany).not.toHaveBeenCalled();
     expect(tx.account.update).not.toHaveBeenCalled();
   });

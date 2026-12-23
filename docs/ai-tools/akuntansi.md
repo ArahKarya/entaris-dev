@@ -2,7 +2,7 @@
 
 > Dibangkitkan otomatis dari `server/src/ai/aira-tool-router.json` — jangan edit manual. Panduan alur: `docs/ai-tools/_guides/`.
 
-Endpoint MCP target: `/mcp/akuntansi` · 42 tool (read 18, write 8, critical 16)
+Endpoint MCP target: `/mcp/akuntansi` · 42 tool (read 17, write 7, critical 18)
 
 ## Tujuan
 
@@ -15,31 +15,32 @@ Toolset Akuntansi memungkinkan AIRA membaca dan (dengan persetujuan) memelihara 
 Entaris memakai pembukuan double-entry otomatis: setiap transaksi (faktur, pembayaran, stok, penyusutan) menghasilkan jurnal seimbang yang masuk ke buku besar tak-terhapus (`AccountingLedgerEntry`). Toolset ini adalah jalur manual/administratif di sekitar itu.
 
 1. **Bagan akun (COA)**: pohon akun bernomor bertitik (`1.1.1`, `2.1.1`, ...). Digit pertama menentukan golongan: 1 Aset, 2 Kewajiban, 3 Ekuitas, 4 dan 7 Pendapatan, 5, 6, dan 8 Beban. Tipe akun selalu diturunkan dari digit pertama; nilai `rootType`/`accountType` yang berbeda ditolak. Akun grup (`isGroup`) hanya pengelompok dan tidak boleh dijurnal; transaksi selalu ke akun detail aktif. Cari `accountId` lewat `coa_flat` sebelum membuat jurnal atau pengajuan.
-2. **Jurnal manual**: `je_create` memposting jurnal `JV-…` langsung berstatus Submitted (tidak ada draf). Dipakai untuk koreksi, transfer antar bank, dan penyesuaian. Aturannya sama dengan seluruh posting buku besar: minimal 2 baris bernilai, total debit tepat sama dengan total kredit (tanpa toleransi sen, `JOURNAL_UNBALANCED`), maksimal 2 desimal, akun detail yang aktif. Baris ke akun kontrol (Piutang Usaha, Hutang Usaha, Persediaan, PPN Masukan/Keluaran, Hutang Belum Tagih) butuh capability `journal.control` (default hanya Admin, `ACCOUNT_CONTROL`); akun Uang Muka Customer/Supplier selalu ditolak, koreksinya lewat modul Uang Muka. Pihak (`partyId`) wajib di baris Piutang Usaha (Customer) dan Hutang Usaha (Supplier) dan dilarang di baris lain (`PARTY_REQUIRED`, `PARTY_NOT_ALLOWED`, `PARTY_TYPE_MISMATCH`); untuk beban, tulis nama Supplier di keterangan. Saldo piutang/hutang pihak dihitung ulang dari dokumen ditambah penyesuaian manual, juga saat jurnal dibatalkan. `je_cancel` hanya membatalkan jurnal buatan manusia: sumber MANUAL (`je_create`), IMPORT, RECURRING, atau CASH_BOOK (Draft Buku Kas), dan butuh capability `doc.cancel`. Jurnal dari modul lain (pembayaran, faktur, STT, HPP, uang muka, tutup buku, penyusutan, saldo awal) dan jurnal lama yang sumbernya tidak tercatat ditolak dengan `JOURNAL_NOT_MANUAL`; batalkan dari dokumen asalnya, atau buat jurnal balik manual dengan `je_create`.
+2. **Jurnal manual**: `je_create` memposting jurnal `JV-…` langsung berstatus Submitted (tidak ada draf). Dipakai untuk koreksi, transfer antar bank, dan penyesuaian. Aturannya sama dengan seluruh posting buku besar: minimal 2 baris bernilai, total debit tepat sama dengan total kredit (tanpa toleransi sen, `JOURNAL_UNBALANCED`), maksimal 2 desimal, akun detail yang aktif. Baris ke akun kontrol (Piutang Usaha, Hutang Usaha, Persediaan, PPN Masukan/Keluaran, Hutang Belum Tagih) butuh capability `journal.control` (default hanya Admin, `ACCOUNT_CONTROL`); akun Uang Muka Customer/Supplier selalu ditolak, koreksinya lewat modul Uang Muka. **Akun register** harus sama dengan catatan modulnya: aset tetap (1.6.x) dan akumulasi penyusutan (1.7.x), serta setiap akun yang dipakai aset terdaftar walau tidak dipetakan di Akun Sistem, butuh `journal.control` dan jurnalnya dibalas dengan `warnings` untuk menautkannya ke aset (sampaikan ke pengguna); uang jaminan proyek (1.8) dan hutang reimburse karyawan selalu ditolak `ACCOUNT_CONTROL`, lewat modul Uang Jaminan Proyek (`pg_create`, `pg_settle`) atau Pengajuan Dana. Pihak (`partyId`) wajib di baris Piutang Usaha (Customer) dan Hutang Usaha (Supplier) dan dilarang di baris lain (`PARTY_REQUIRED`, `PARTY_NOT_ALLOWED`, `PARTY_TYPE_MISMATCH`); untuk beban, tulis nama Supplier di keterangan. Saldo piutang/hutang pihak dihitung ulang dari dokumen ditambah penyesuaian manual, juga saat jurnal dibatalkan. `je_cancel` hanya membatalkan jurnal buatan manusia: sumber MANUAL (`je_create`), IMPORT, RECURRING, atau CASH_BOOK (Draft Buku Kas), dan butuh capability `doc.cancel` (ditambah `journal.control` bila memuat akun kontrol, PPN, atau akun register). Jurnal dari modul lain (pembayaran, faktur, STT, HPP, uang muka, tutup buku, penyusutan, saldo awal) dan jurnal lama yang sumbernya tidak tercatat ditolak dengan `JOURNAL_NOT_MANUAL`; batalkan dari dokumen asalnya, atau buat jurnal balik manual dengan `je_create`.
 3. **Saldo awal**: `coa_set_balance` menetapkan saldo akun neraca (aset, kewajiban, ekuitas) **per tanggal cut-over** (awal tahun buku terbuka paling awal, tersimpan saat saldo awal pertama diposting; `asOfDate` lain ditolak `OPENING_DATE_MISMATCH`). Selisih terhadap buku besar sebelum tanggal itu diposting sebagai satu jurnal `JV-…` bersumber OPENING bertanggal cut-over melawan Ekuitas Saldo Awal (3.1); input ulang mengganti jurnal saldo awal berkunci akun itu, nilai yang sama tidak menulis apa pun. Pendapatan/beban, akun kontrol (piutang, hutang, uang muka, hutang belum ditagih), persediaan, 3.1 dan 3.4 ditolak. Akun yang masih punya jurnal saldo awal lama tanpa kunci ditolak `OPENING_LEGACY_REVIEW` sampai akuntan menjalankan audit saldo awal. Bulan cut-over yang terkunci hanya bisa ditembus pemegang `period.lock` dari layar COA, tidak lewat AIRA.
 4. **Tahun buku**: setiap posting wajib jatuh pada tahun buku yang terbuka (`getOpenFiscalYear`). `fy_create` membuat periode; `fy_close` menutup buku (jurnal `CLOSE-<nama>`); `fy_reopen` membukanya lagi. Periode yang ditutup menolak posting baru dengan kode `PERIOD_CLOSED`; tanggal yang tidak tercakup tahun buku mana pun ditolak dengan `FISCAL_YEAR_MISSING`. Di dalam tahun buku yang terbuka berlaku **kunci periode bulanan**: `period_lock_get` menampilkan tanggal kuncinya, dan posting, edit, atau pembatalan bertanggal pada atau sebelum tanggal itu ditolak dengan `PERIOD_LOCKED` (quotation, SO, PO, proforma, inquiry, dan surat jalan sementara dikecualikan karena tanpa efek GL/stok). `period_lock_set` memajukan, memundurkan, atau membuka kunci; butuh capability `period.lock` (default hanya Admin), dan memundurkan atau membuka kunci wajib alasan. Koreksi untuk bulan yang terkunci dibuat di periode terbuka, atau minta pemegang `period.lock` memundurkan kunci. Selama tutup atau buka buku tahun itu masih berjalan, posting ke tahun tersebut menunggu paling lama 3 detik lalu ditolak dengan `PERIOD_BUSY`; tidak ada yang tersimpan, jadi ulangi setelah proses itu selesai.
 5. **Akun sistem**: `sysacct_get`/`sysacct_update` memetakan peran akun (Piutang, Hutang, Persediaan, HPP, Uang Muka Karyawan, Laba Ditahan, dst.) ke akun COA konkret. Semua auto-posting membaca pemetaan ini. Peran `ASSET_DISPOSAL_GAIN_LOSS` (Laba/Rugi Pelepasan Aset, bawaan 8.6) dan `EMPLOYEE_REIMBURSE_PAYABLE` (Hutang Reimburse Karyawan, tanpa bawaan, wajib akun khusus) bersifat opsional: tidak menahan posting lain bila kosong.
 6. **Pajak**: `tax_get_config` dan tiga tool tulisnya mengelola tarif (PPN penjualan/pembelian, PPh potong). `tax_report` meringkas PPN keluaran, PPN masukan, dan PPh per bulan dari faktur berstatus Submitted/Paid/PartiallyPaid/Overdue.
-7. **Aset tetap**: aset dicatat (`fa_create`, nomor `FA-YYYYMM-NNNN` menurut bulan pencatatan) beserta jadwal penyusutan garis lurus: satu baris per bulan mulai bulan sesudah perolehan, sisa pembulatan di bulan terakhir. Nilai sisa tidak boleh melebihi harga perolehan; bila sama, aset tidak punya jadwal. Penyusutan diposting per baris (`fa_depreciate`) atau massal per bulan (`fa_depreciate_bulk`, selalu coba `dryRun=true` dulu), urut bulan; bulan yang terlewat di tahun buku tertutup disusulkan lewat `fa_depreciation_arrears`; bulan sebelum tahun buku pertama atau sebelum tanggal cut-over biasanya sudah ada di saldo awal dan tidak disusulkan. Pelepasan (`fa_dispose`, didahului `fa_dispose_preview`) memposting penyusutan sampai bulan pelepasan, lalu satu jurnal yang mengeluarkan aset dari buku; batalnya lewat `fa_dispose_cancel`.
+7. **Aset tetap**: aset dicatat (`fa_create`, nomor `FA-YYYYMM-NNNN` menurut bulan pencatatan) bersama jurnal perolehannya: `NEW_JOURNAL` memposting Dr akun aset / Cr kas, bank, atau hutang non-kontrol; `LINK_JOURNAL` menautkan jurnal pembelian yang sudah ada (manual, impor, Buku Kas, Pengajuan Dana), dan harga semua aset yang tertaut tidak boleh melebihi debit akun aset di jurnal itu. Jurnal yang ditautkan paling lambat bertanggal 1 bulan sesudah perolehan (`ACQUISITION_JOURNAL_TOO_LATE`) dan tidak boleh memuat akumulasi penyusutan (`ACQUISITION_JOURNAL_HAS_ACCUMULATED`). Bila pembeliannya sudah dijurnal, selalu `LINK_JOURNAL`; `NEW_JOURNAL` akan mencatatnya dua kali. Bila sebagian bulan penyusutannya ada di tahun buku tertutup atau sebelum cut-over, pendaftaran meminta keputusan (`CLOSED_MONTHS_UNDECIDED`): `IN_OPENING` = sudah dibebankan di buku besar, `ARREARS` = belum, langsung disusulkan ke Laba Ditahan (ke beban penyusutan untuk bulan sebelum cut-over yang tahunnya masih terbuka). Tanpa bulan seperti itu, `closedMonths` dan angka awal ditolak (`CLOSED_MONTHS_NOT_APPLICABLE`). `NEW_JOURNAL` ditolak bila ada bulan penyusutan sebelum cut-over (`ACQUISITION_BEFORE_CUTOVER`). `OPENING` untuk aset yang dimiliki sebelum tanggal cut-over: isi akumulasi sampai sehari sebelum cut-over dan sisa bulan, jadwalnya mulai bulan cut-over; `alreadyInGl=true` bila saldo awalnya sudah diimpor (tanpa jurnal, dibatasi saldo akun yang belum terdaftar, sekarang dan di tanggal cut-over). Tanah memakai `depreciationMethod=none`: tanpa jadwal dan tanpa akun penyusutan. Jurnal yang tertaut ke aset terdaftar tidak bisa dibatalkan (`JOURNAL_LINKED_FIXED_ASSET`). Akun aset, akumulasi, dan beban harus dipetakan ke perannya di Akun Sistem. Bersamanya dibuat jadwal penyusutan garis lurus: satu baris per bulan mulai bulan sesudah perolehan, sisa pembulatan di bulan terakhir. Nilai sisa tidak boleh melebihi harga perolehan; bila sama, aset tidak punya jadwal. Penyusutan diposting per baris (`fa_depreciate`) atau massal per bulan (`fa_depreciate_bulk`, selalu coba `dryRun=true` dulu), urut bulan; bulan yang terlewat di tahun buku tertutup disusulkan lewat `fa_depreciation_arrears`; bulan sebelum tahun buku pertama atau sebelum tanggal cut-over biasanya sudah ada di saldo awal dan tidak disusulkan. Aset lama (`acquisitionSource` LEGACY, cari dengan `fa_list`) perlu dipastikan lewat `fa_confirm_legacy`: `OPENING` dengan akumulasi awal bila saldo awalnya sudah ada di buku besar, atau `LINK_JOURNAL` ke jurnal pembeliannya. Pendaftaran yang salah ketik dibatalkan lewat `fa_cancel_registration` selama belum ada penyusutan terposting, lalu didaftarkan ulang. Pelepasan (`fa_dispose`) hanya mengubah status.
 8. **Backfill HPP (antrean lama)**: antrean HPP susulan dari mekanisme lama (`cogs_backfill_list`/`cogs_backfill_summary`) hanya dibaca; baris yang masih terbuka dituntaskan hanya oleh output produksi, tidak lagi oleh stok masuk manual, STT, atau retur. Stok minus yang baru diselesaikan saat barang masuk: bagian yang menutup minus dinilai ulang pada harga masuk, dengan baris Revaluation "Penyelesaian Stok Minus" dan jurnal HPP lawan Persediaan. Item yang masih punya antrean lama terbuka dilewati penyelesaian ini sampai antreannya tuntas.
 
 ### Aturan posting
 
 | Aksi | Debit | Kredit | Catatan |
 |------|-------|--------|---------|
-| `je_create` | sesuai baris | sesuai baris | Total debit tepat = total kredit; satu baris tidak boleh debit sekaligus kredit; akun kontrol butuh `journal.control`, akun uang muka ditolak |
+| `je_create` | sesuai baris | sesuai baris | Total debit tepat = total kredit; satu baris tidak boleh debit sekaligus kredit; akun kontrol, aset tetap, dan akumulasi penyusutan butuh `journal.control`; akun uang muka, uang jaminan, dan hutang reimburse ditolak |
 | `je_cancel` | (membalik) | (membalik) | Saldo akun dibalik, status Cancelled |
 | `coa_set_balance` aset naik (per cut-over) | akun | Ekuitas Saldo Awal 3.1 | Turun: kebalikannya |
 | `coa_set_balance` kewajiban/ekuitas naik (per cut-over) | Ekuitas Saldo Awal 3.1 | akun | Turun: kebalikannya |
 | `fy_close` (laba) | Laba Tahun Berjalan 3.4 | Laba Ditahan 3.2 | Rugi: kebalikannya; saldo tersimpan akun pendapatan & beban tidak berubah |
 | `fy_reopen` | (tanpa jurnal baru) | (tanpa jurnal baru) | Jurnal penutup `CLOSE-<nama>` yang aktif dibatalkan, bukan dibalik dan bukan dihapus (status Cancelled beserta alasannya); efeknya pada 3.2 dan 3.4 hilang; saldo tersimpan akun pendapatan/beban tidak berubah. Penutupan berikutnya bernomor `CLOSE-<nama>-R2`, `-R3`, ... |
+| `fa_create` NEW_JOURNAL | Akun aset tetap | Kas & Bank atau hutang non-kontrol | Bertanggal perolehan, tanpa PPN; LINK_JOURNAL tidak membuat jurnal perolehan |
+| `fa_create` OPENING | Akun aset tetap (harga) | Akumulasi Penyusutan (akumulasi awal) dan Ekuitas Saldo Awal 3.1 (sisanya) | Bertanggal cut-over; dengan `alreadyInGl` tidak ada jurnal |
 | `fa_depreciate` / bulk | Beban Penyusutan (akun aset) | Akumulasi Penyusutan | Jurnal `DEP-YYYYMM-NNNN` bertanggal 1 bulan itu; nilai buku aset berkurang |
 | `fa_depreciation_arrears` | Laba Ditahan 3.2 (atau Beban Penyusutan) | Akumulasi Penyusutan | Satu jurnal per bulan, bertanggal hari pertama periode terbuka |
-| `fa_dispose` | Akumulasi Penyusutan + akun hasil jual | Akun aset sebesar harga perolehan | Selisih ke Laba/Rugi Pelepasan Aset 8.6: rugi debit, laba kredit. Nilai jual tanpa PPN |
 
 Akun sistem utama (jangan dihapus/diubah; didefinisikan di `constants/accountNumbers.ts`): 1.1.x Kas/Bank (akun kas/bank = yang dipetakan peran CASH di Akun Sistem, per id, bukan awalan nomor), 1.2.1 Piutang Usaha, 1.3 Uang Muka Pembelian, 1.4.0 Persediaan, 1.5.6 Uang Muka Karyawan, 2.1.1 Hutang Usaha, 2.1.5 Hutang Belum Tagih, 3.1 Ekuitas Saldo Awal, 3.2 Laba Ditahan, 3.4 Laba Tahun Berjalan, 4.1 Penjualan, 4.2 Pendapatan Jasa, 5 HPP, 5.11 Selisih Harga Pembelian.
 
-Yang TIDAK menghasilkan jurnal (sering disangka sebaliknya): `fa_create` dan `fa_import`. Pembelian aset harus dijurnal terpisah.
+Yang TIDAK menghasilkan jurnal (sering disangka sebaliknya): `fa_create` dengan LINK_JOURNAL (kecuali susulan `ARREARS`) atau OPENING `alreadyInGl`, `fa_import`, `fa_confirm_legacy` (kecuali susulan `ARREARS`), dan `fa_dispose`. Pembelian aset yang diimpor harus dijurnal terpisah dan laba/rugi pelepasan dijurnal manual.
 
 ### Persetujuan
 
@@ -47,7 +48,7 @@ Toolset ini tidak memakai antrian `ApprovalRequest`. Pengamanannya berlapis:
 - Izin modul: `coa`, `journal`, `fixed_assets`, `settings` (edit). Default hanya Admin untuk `coa` dan `settings`; Accountant bisa `journal` dan `fixed_assets`.
 - Capability `doc.cancel` (default Admin dan Akuntan) untuk `coa_delete`, `fy_close_checklist`, `fy_close`, `fy_reopen`, `tax_delete_config`.
 - Capability `period.lock` (default hanya Admin) untuk `period_lock_set`.
-- Capability `journal.control` (default hanya Admin) untuk `fa_depreciation_arrears`.
+- Capability `journal.control` (default hanya Admin) untuk `fa_depreciation_arrears` dan `fa_confirm_legacy`; `doc.cancel` untuk `fa_cancel_registration`.
 - `sysacct_update` memeriksa role Admin secara eksplisit.
 - `sysacct_update` mengganti seluruh pemetaan setiap peran yang dikirim (peran Kas & Bank juga): ambil daftar CASH terbaru dari `sysacct_get` tepat sebelumnya dan kirim lengkap. Untuk akun bank baru, pakai `coa_create` dengan `mapAsCash: true` (Admin): pemetaan ditambahkan tanpa melepas akun kas lain.
 Pada AIRA, semua tool tulis di toolset ini tier critical: wajib persetujuan manusia (antrian approval) bila dipanggil agen.
@@ -62,8 +63,9 @@ Pada AIRA, semua tool tulis di toolset ini tier critical: wajib persetujuan manu
 - **Tutup buku** mengunci tahun itu dan memindahkan labanya ke Laba Ditahan; saldo tersimpan akun pendapatan/beban (jumlah ledger sepanjang masa) tidak berubah, kolom Saldo COA untuk akun itu menampilkan tahun buku berjalan. Jangan dipanggil sebelum jurnal penyesuaian selesai. Panggil `fy_close_checklist` dulu: `fy_close` ditolak dengan `CLOSE_CHECKLIST_FAILED` selama ada butir yang memblokir (tahun sebelumnya masih terbuka, jurnal/invoice/pembayaran Draft di tahun itu, penyusutan bulan-bulan tahun itu sejak cut-over belum diposting, ledger tidak seimbang atau tidak sinkron dengan jurnal, akun sistem penutup belum dipetakan). Peringatan (draft lain, surat jalan belum ditagih) tidak memblokir. Selisih ledger lama yang tercatat di baseline saat rilis tidak memblokir selama nominalnya sama; laporkan butir yang memblokir ke pengguna, jangan mencoba menutup ulang. `fy_reopen` membatalkan jurnal penutupnya (tidak memposting jurnal balik) dan wajib alasan 5-500 karakter. Ditolak dengan `FY_LATER_CLOSED` bila tahun buku sesudahnya masih ditutup (buka kembali tahun itu dulu), dan dengan `PERIOD_LOCKED` bila kunci periode mencakup tanggal akhir tahun buku (mundurkan kunci dulu).
 - **Aturan bulan penyusutan** (tunggal, bulk, dan dry-run sama): bulan di tahun terbuka diposting urut, bulan lebih awal yang bisa diposting tetapi belum diposting menahan berikutnya (`DEPRECIATION_NOT_NEXT` menyebut bulannya). Bulan yang terkunci di tahun terbuka dijurnal di hari pertama periode terbuka dengan narasi periode asal; bila tahun itu terkunci sampai akhir tahun, posting ditolak `PERIOD_LOCKED` sampai kunci dimundurkan, tanpa menahan bulan di tahun berikutnya (tutup buku tahun itu tetap menunggu). Bulan di tahun buku tertutup atau tanpa tahun buku dilewati (`DEPRECIATION_PERIOD_CLOSED`) dan tidak menahan bulan berikutnya. Bulan sebelum tanggal cut-over saldo awal di tahun yang masih terbuka juga dilewati (`DEPRECIATION_MAY_BE_IN_OPENING`), tanpa menahan bulan berikutnya maupun tutup buku tahunnya. Bulan yang belum tiba tidak bisa diposting. Bulk hanya untuk aset Active; baris yang tertahan ada di `skippedItems` beserta alasannya, sisanya tetap diposting.
 - **`fa_depreciation_arrears`** butuh capability `journal.control` dan alasan; hanya untuk bulan di tahun tertutup, tanpa tahun buku, atau sebelum tanggal cut-over saldo awal. Jangan dipakai untuk bulan yang masih bisa diposting biasa (`DEPRECIATION_NOT_ARREARS`). Bulan sebelum tahun buku pertama atau sebelum cut-over biasanya sudah termasuk akumulasi penyusutan di saldo awal, jadi menyusulkannya mencatat akumulasi dua kali: permintaan dijawab `DEPRECIATION_MAY_BE_IN_OPENING` sampai `confirmNotInOpening=true`. Minta pengguna memeriksa saldo awal akun akumulasi dulu; jangan mengisi konfirmasi itu sendiri. Baris susulan bisa dibatalkan (`fa_depreciation_cancel`) tanpa membatalkan bulan sesudahnya.
-- **`fa_dispose`**: tanyakan tanggal, jenis (`SALE`, `SCRAP`, `LOST`), nilai jual **tanpa PPN**, dan akun penerimanya; jangan mengisi 0 atau hari ini sendiri, karena nilai 0 memposting seluruh nilai buku sebagai rugi. Jual kredit masuk Piutang Lain-lain (1.2.4), bukan Piutang Usaha. PPN Keluaran (Pasal 16D) dan PPh final tanah/bangunan tidak dihitung; bila terutang, dijurnal terpisah. `SCRAP` dan `LOST` wajib keterangan. Ditolak bila penyusutan sesudah tanggal lepas sudah diposting (`DISPOSAL_BEFORE_POSTED_DEPRECIATION`) atau aset lama belum dipastikan (`ASSET_LEGACY_UNCONFIRMED`). `DISPOSAL_HAS_ARREARS` (409): ada bulan yang tidak pernah dibebankan; tunjukkan nilainya, tawarkan `fa_depreciation_arrears`, dan isi `acknowledgeUnposted=true` hanya bila pengguna setuju nilainya masuk laba/rugi.
-- **`fa_dispose_cancel`** mem-void jurnal pelepasan dan mengaktifkan aset lagi; penyusutan yang ikut diposting tetap. Pelepasan lama tanpa jurnal tidak bisa dibatalkan (`DISPOSAL_JOURNAL_MISSING`).
+- **`fa_confirm_legacy`** mengubah nilai buku tanpa jurnal, dan akumulasi awal yang salah membuat laba/rugi pelepasan salah sebesar itu. Angkanya dari akuntan atau pengguna, tanpa bulan yang sudah diposting dari jadwal aset itu; jangan mencoba-coba angka sampai `OPENING_EXCEEDS_LEDGER` hilang.
+- **`fa_cancel_registration`** tidak bisa dikembalikan; hanya untuk salah ketik, bukan untuk aset yang dijual atau rusak.
+- **`fa_dispose` tidak dapat dibatalkan lewat API** dan tidak menjurnal; sertakan jurnal manual untuk laba/rugi pelepasan dan penghapusan akumulasi penyusutan.
 - **`sysacct_update`** mengubah akun DR/CR semua posting otomatis berikutnya; salah petakan berarti pembukuan salah di seluruh modul.
 - **Hak akses GET**: beberapa GET (COA, tahun buku, konfigurasi pajak, akun sistem) terbuka bagi semua user login karena data referensi; tool tulisnya tetap dibatasi. Laporan pajak (`tax_report`) butuh izin lihat Laporan.
 
@@ -98,15 +100,15 @@ Pada AIRA, semua tool tulis di toolset ini tier critical: wajib persetujuan manu
 | [`coa_update`](#coa_update) | write | tidak | `PUT /api/coa/:id` |
 | [`cogs_backfill_list`](#cogs_backfill_list) | read | - | `GET /api/cogs-backfill` |
 | [`cogs_backfill_summary`](#cogs_backfill_summary) | read | - | `GET /api/cogs-backfill/summary` |
+| [`fa_cancel_registration`](#fa_cancel_registration) | critical | tidak | `POST /api/fixed-assets/:id/cancel-registration` |
 | [`fa_categories`](#fa_categories) | read | - | `GET /api/fixed-assets/categories` |
-| [`fa_create`](#fa_create) | write | tidak | `POST /api/fixed-assets` |
+| [`fa_confirm_legacy`](#fa_confirm_legacy) | critical | tidak | `POST /api/fixed-assets/:id/confirm-legacy` |
+| [`fa_create`](#fa_create) | critical | tidak | `POST /api/fixed-assets` |
 | [`fa_depreciate`](#fa_depreciate) | critical | tidak | `POST /api/fixed-assets/:id/depreciate` |
 | [`fa_depreciate_bulk`](#fa_depreciate_bulk) | critical | tidak | `POST /api/fixed-assets/depreciate-bulk` |
 | [`fa_depreciation_arrears`](#fa_depreciation_arrears) | critical | tidak | `POST /api/fixed-assets/:id/depreciation/arrears` |
 | [`fa_depreciation_cancel`](#fa_depreciation_cancel) | critical | tidak | `POST /api/fixed-assets/:id/depreciation/:entryId/cancel` |
 | [`fa_dispose`](#fa_dispose) | critical | tidak | `POST /api/fixed-assets/:id/dispose` |
-| [`fa_dispose_cancel`](#fa_dispose_cancel) | critical | tidak | `POST /api/fixed-assets/:id/dispose/cancel` |
-| [`fa_dispose_preview`](#fa_dispose_preview) | read | - | `GET /api/fixed-assets/:id/dispose/preview` |
 | [`fa_get`](#fa_get) | read | - | `GET /api/fixed-assets/:id` |
 | [`fa_import`](#fa_import) | write | tidak | `POST /api/fixed-assets/import` |
 | [`fa_list`](#fa_list) | read | - | `GET /api/fixed-assets` |
@@ -267,7 +269,7 @@ Pada AIRA, semua tool tulis di toolset ini tier critical: wajib persetujuan manu
 
 ### coa_flat
 
-**Ringkasan:** Daftar akun AKTIF datar (id, nomor, nama, tipe, isGroup) untuk dropdown/pencarian akun. Gunakan untuk mencari accountId sebelum membuat jurnal atau pengajuan. rule=purchase_line hanya mengembalikan akun yang boleh dipakai baris jasa/biaya Invoice pembelian (akun beban detail aktif atau akun Biaya Dibayar Dimuka; bukan akun kontrol, pajak, aset tetap, uang jaminan, uang muka karyawan, atau kelompok Persediaan). rule=sales_line: akun pendapatan detail aktif (baris Invoice penjualan dan item layanan); bukan akun kontrol atau pajak. rule=payment_split: akun Kas & Bank (yang dipetakan di Akun Sistem) atau akun beban/pendapatan detail aktif untuk split pembayaran; bukan akun kontrol atau pajak. rule=payment_split_receive: sama dengan payment_split ditambah akun PPh 23 dipotong Customer (1.5.4), untuk split penerimaan (Receive). rule=cash_book: akun lawan Buku Kas; akun kontrol dan akun di kelompok Persediaan tidak pernah muncul, akun pajak hanya bagi pemegang hak journal.control. rule=payment_account: hanya akun Kas & Bank detail aktif yang dipetakan di Akun Sistem, untuk accountId pay_record (semua jenis, termasuk uang muka dan refund). rule=disposal_proceeds: akun hasil pelepasan aset tetap; akun aset detail aktif seperti Kas & Bank atau Piutang Lain-lain, bukan akun kontrol, Cadangan Kerugian Piutang, pajak (termasuk PPh dibayar di muka 1.5.4/1.5.5), persediaan, atau register (aset tetap, akumulasi, uang jaminan, uang muka karyawan, dan akun lain yang dipakai aset tetap mana pun).
+**Ringkasan:** Daftar akun AKTIF datar (id, nomor, nama, tipe, isGroup) untuk dropdown/pencarian akun. Gunakan untuk mencari accountId sebelum membuat jurnal atau pengajuan. rule=purchase_line hanya mengembalikan akun yang boleh dipakai baris jasa/biaya Invoice pembelian (akun beban detail aktif atau akun Biaya Dibayar Dimuka; bukan akun kontrol, pajak, aset tetap, uang jaminan, uang muka karyawan, atau kelompok Persediaan). rule=sales_line: akun pendapatan detail aktif (baris Invoice penjualan dan item layanan); bukan akun kontrol atau pajak. rule=payment_split: akun Kas & Bank (yang dipetakan di Akun Sistem) atau akun beban/pendapatan detail aktif untuk split pembayaran; bukan akun kontrol atau pajak. rule=payment_split_receive: sama dengan payment_split ditambah akun PPh 23 dipotong Customer (1.5.4), untuk split penerimaan (Receive). rule=cash_book: akun lawan Buku Kas; akun kontrol dan akun di kelompok Persediaan tidak pernah muncul, akun pajak hanya bagi pemegang hak journal.control. rule=payment_account: hanya akun Kas & Bank detail aktif yang dipetakan di Akun Sistem, untuk accountId pay_record (semua jenis, termasuk uang muka dan refund). rule=asset_acquisition_counter: akun lawan jurnal perolehan aset tetap (fa_create NEW_JOURNAL): akun Kas & Bank atau akun hutang detail aktif; bukan akun kontrol, pajak, atau hutang reimburse karyawan.
 
 - **Risk / tier:** `read` / Auto
 - **Roles & izin:** Admin, Accountant, StaffProduksi, Viewer (modul `coa` / `view`)
@@ -279,7 +281,7 @@ Pada AIRA, semua tool tulis di toolset ini tier critical: wajib persetujuan manu
 
 | Nama | Lokasi | Tipe | Wajib | Keterangan |
 |---|---|---|---|---|
-| `rule` | query | enum: `purchase_line`, `sales_line`, `payment_split`, `payment_split_receive`, `cash_book`, `payment_account`, `disposal_proceeds` | tidak | Opsional: saring ke akun yang diterima aturan posting itu. purchase_line = akun baris jasa/biaya Invoice pembelian; sales_line = akun pendapatan baris Invoice penjualan; payment_split = akun split pembayaran; payment_split_receive = akun split penerimaan dari Customer (payment_split ditambah akun PPh 23 dipotong 1.5.4); cash_book = akun lawan Buku Kas (menurut hak pengguna); payment_account = akun Kas & Bank untuk accountId pembayaran; disposal_proceeds = akun penerima hasil pelepasan aset tetap. Nilai lain ditolak 400. |
+| `rule` | query | enum: `purchase_line`, `sales_line`, `payment_split`, `payment_split_receive`, `cash_book`, `payment_account`, `asset_acquisition_counter` | tidak | Opsional: saring ke akun yang diterima aturan posting itu. purchase_line = akun baris jasa/biaya Invoice pembelian; sales_line = akun pendapatan baris Invoice penjualan; payment_split = akun split pembayaran; payment_split_receive = akun split penerimaan dari Customer (payment_split ditambah akun PPh 23 dipotong 1.5.4); cash_book = akun lawan Buku Kas (menurut hak pengguna); payment_account = akun Kas & Bank untuk accountId pembayaran; asset_acquisition_counter = akun lawan perolehan aset tetap. Nilai lain ditolak 400. |
 
 **Contoh pemanggilan**
 
@@ -605,6 +607,68 @@ Pada AIRA, semua tool tulis di toolset ini tier critical: wajib persetujuan manu
 
 **Tool terkait:** [`cogs_backfill_list`](#cogs_backfill_list)
 
+### fa_cancel_registration
+
+**Ringkasan:** Membatalkan pendaftaran aset tetap yang salah ketik (harga, akun, umur, sumber) sebelum penyusutan pertamanya diposting: status menjadi Cancelled, jurnal perolehan atau saldo awal yang dibuat pendaftarannya di-void, jadwalnya dihapus, dan tautan ke jurnal, Invoice Pembelian, serta aset EAM dilepas sehingga aset bisa didaftarkan ulang (fa_create). Jurnal yang hanya ditautkan (LINK_JOURNAL) tidak dibatalkan. Tidak bisa dikembalikan. Untuk aset yang benar-benar dijual atau dibuang pakai fa_dispose. Butuh capability doc.cancel.
+
+- **Risk / tier:** `critical` / Wajib-Approve
+- **Draft-capable:** tidak (efek langsung)
+- **Roles & izin:** Admin, Accountant (modul `fixed_assets` / `edit`, capability `doc.cancel`)
+- **Handler:** `POST /api/fixed-assets/:id/cancel-registration` (src/routes/fixedAssets.ts)
+- **Status default:** aktif (dapat dinonaktifkan per tool di Settings → AIRA)
+
+**Parameter**
+
+| Nama | Lokasi | Tipe | Wajib | Keterangan |
+|---|---|---|---|---|
+| `id` | path | `string` | ya | ID aset. |
+| `reason` | body | `string` | tidak | Alasan pembatalan opsional (maks. 500 karakter); disimpan di jejak audit dan di jurnal yang di-void. |
+
+**Contoh pemanggilan**
+
+```json
+{
+  "tool": "fa_cancel_registration",
+  "args": {
+    "id": "<id>"
+  }
+}
+```
+
+**Contoh hasil (dipersingkat)**
+
+```json
+{
+  "ok": true,
+  "kind": "action",
+  "status": "pending_approval",
+  "approvalId": "<id>",
+  "confirm": "Batalkan pendaftaran aset <id>? Jurnal perolehan yang dibuatnya di-void dan jadwal penyusutannya dihapus. Alasan: {reason}"
+}
+```
+
+**Isi hasil:** { message, id (aset), assetNumber, voidedJournal (nomor jurnal yang di-void; null bila pendaftarannya tidak membuat jurnal) }.
+
+**Efek pembukuan/stok:** NEW_JOURNAL dan OPENING berjurnal: jurnalnya di-void (Cancelled, ledger isCancelled, saldo akun dibalik). LINK_JOURNAL, OPENING alreadyInGl, dan aset lama LEGACY: tidak ada efek GL.
+
+**Teks konfirmasi:** Batalkan pendaftaran aset {id}? Jurnal perolehan yang dibuatnya di-void dan jadwal penyusutannya dihapus. Alasan: {reason}
+
+**Prasyarat**
+
+- Aset berstatus Active dan belum punya bulan penyusutan terposting.
+- User memiliki capability doc.cancel.
+
+**Error umum**
+
+- 400 FIXED_ASSET_HAS_DEPRECIATION: ada bulan penyusutan yang sudah diposting; batalkan dulu lewat fa_depreciation_cancel dari bulan terakhir
+- 400 STALE_STATUS: pendaftarannya sudah dibatalkan (juga hasil klik ganda/retry)
+- 400 FIXED_ASSET_NOT_ACTIVE: aset sudah dilepas
+- 400 PERIOD_CLOSED / PERIOD_LOCKED: jurnal perolehannya ada di tahun buku tertutup atau periode terkunci
+- 400: aset tidak ditemukan
+- 403: tanpa capability doc.cancel
+
+**Tool terkait:** [`fa_get`](#fa_get), [`fa_create`](#fa_create), [`fa_depreciation_cancel`](#fa_depreciation_cancel)
+
 ### fa_categories
 
 **Ringkasan:** Daftar kategori aset tetap yang tersedia untuk filter/pengisian.
@@ -639,47 +703,35 @@ Pada AIRA, semua tool tulis di toolset ini tier critical: wajib persetujuan manu
 
 **Tool terkait:** [`fa_list`](#fa_list)
 
-### fa_create
+### fa_confirm_legacy
 
-**Ringkasan:** Mencatat aset tetap baru (nomor FA-YYYYMM-NNNN otomatis menurut bulan pencatatan) dan membuat jadwal penyusutan garis lurus: satu baris per bulan sepanjang masa manfaat, mulai bulan sesudah tanggal perolehan (juga untuk tanggal 29-31); sisa pembulatan di bulan terakhir. Nilai sisa sama dengan harga perolehan = tanpa jadwal. TIDAK membuat jurnal perolehan: pembelian aset harus dijurnal terpisah.
+**Ringkasan:** Memastikan perolehan satu aset lama (acquisitionSource LEGACY: aset hasil impor atau yang didaftarkan sebelum ada sumber perolehan). Selama belum dipastikan, harga dan akumulasinya belum terbukti ada di buku besar. Dua cara: OPENING untuk aset yang dimiliki sebelum tanggal cut-over dan saldo awalnya sudah ada di buku besar (isi openingAccumulated); LINK_JOURNAL untuk aset yang dibeli sesudahnya (tautkan jurnal pembeliannya). Harga aset tidak dijurnal. Bulan yang sudah diposting tidak disentuh; sisa nilai yang belum disusutkan dibagi ulang ke bulan yang belum diposting, bulan terakhirnya tetap. Akumulasi awal harus dari catatan akuntan: tanyakan ke pengguna, jangan menebak atau mengisi 0 sendiri. Butuh capability journal.control.
 
-- **Risk / tier:** `write` / Draft/Approve
+- **Risk / tier:** `critical` / Wajib-Approve
 - **Draft-capable:** tidak (efek langsung)
-- **Roles & izin:** Admin, Accountant (modul `fixed_assets` / `edit`)
-- **Handler:** `POST /api/fixed-assets` (src/routes/fixedAssets.ts)
+- **Roles & izin:** Admin (modul `fixed_assets` / `edit`, capability `journal.control`)
+- **Handler:** `POST /api/fixed-assets/:id/confirm-legacy` (src/routes/fixedAssets.ts)
 - **Status default:** aktif (dapat dinonaktifkan per tool di Settings → AIRA)
 
 **Parameter**
 
 | Nama | Lokasi | Tipe | Wajib | Keterangan |
 |---|---|---|---|---|
-| `name` | body | `string` | ya | Nama. |
-| `category` | body | `string` | ya | Kategori aset tetap. |
-| `description` | body | `string` | tidak | Keterangan. |
-| `acquisitionDate` | body | `date` | ya | Tanggal perolehan (YYYY-MM-DD); harus ada tahun buku yang mencakupnya. |
-| `acquisitionCost` | body | `number` | ya | Harga perolehan. |
-| `usefulLifeMonths` | body | `number` | ya | Masa manfaat dalam bulan. |
-| `salvageValue` | body | `number` | tidak | Nilai sisa (default 0); tidak boleh melebihi harga perolehan. |
-| `depreciationMethod` | body | enum: `straight_line` | tidak |  |
-| `assetAccountId` | body | `uuid` | ya | Akun aset tetap (neraca). |
-| `depreciationAccountId` | body | `uuid` | ya | Akun beban penyusutan. |
-| `accumulatedDepAccountId` | body | `uuid` | ya | Akun akumulasi penyusutan. |
-| `gaAssetId` | body | `string` | tidak | ID aset EAM (GaAsset) yang ditautkan; satu aset EAM hanya untuk satu aset tetap. Kosong/null = tidak ditautkan. |
+| `id` | path | `string` | ya | ID aset (dari fa_list acquisitionSource=LEGACY). |
+| `acquisitionSource` | body | enum: `OPENING`, `LINK_JOURNAL` | ya | OPENING = saldo awal yang sudah ada di buku besar; LINK_JOURNAL = tautkan jurnal pembeliannya. |
+| `openingAccumulated` | body | `number` | tidak | OPENING: wajib; akumulasi penyusutan sampai sehari sebelum tanggal cut-over (atau sebelum tahun terbuka paling awal bila tahun cut-over sudah ditutup), TANPA bulan yang sudah diposting dari jadwal aset ini. 0 hanya bila memang belum pernah disusutkan. LINK_JOURNAL dengan closedMonths=IN_OPENING: isi hanya bila yang dibebankan di buku besar berbeda dari jadwal. |
+| `remainingMonths` | body | `number` | tidak | Sisa umur dalam bulan. Isi hanya bila masih ada nilai yang belum disusutkan tetapi jadwalnya tidak punya bulan lagi (jawaban atas OPENING_REMAINING_MONTHS_REQUIRED). |
+| `acquisitionJournalEntryId` | body | `uuid` | tidak | Wajib untuk LINK_JOURNAL: ID jurnal Submitted yang mendebit akun aset itu; hanya jurnal manual, impor jurnal, Buku Kas, atau Pengajuan Dana. |
+| `closedMonths` | body | enum: `IN_OPENING`, `ARREARS` | tidak | LINK_JOURNAL dengan bulan yang belum diposting di tahun buku tertutup atau sebelum cut-over: IN_OPENING = sudah dibebankan di buku besar; ARREARS = belum, langsung disusulkan. Isi hanya sebagai jawaban atas CLOSED_MONTHS_UNDECIDED, dari pengguna. |
 
 **Contoh pemanggilan**
 
 ```json
 {
-  "tool": "fa_create",
+  "tool": "fa_confirm_legacy",
   "args": {
-    "name": "<name>",
-    "category": "<category>",
-    "acquisitionDate": "2026-01-31",
-    "acquisitionCost": 1,
-    "usefulLifeMonths": 1,
-    "assetAccountId": "00000000-0000-0000-0000-000000000000",
-    "depreciationAccountId": "00000000-0000-0000-0000-000000000000",
-    "accumulatedDepAccountId": "00000000-0000-0000-0000-000000000000"
+    "id": "<id>",
+    "acquisitionSource": "OPENING"
   }
 }
 ```
@@ -692,23 +744,138 @@ Pada AIRA, semua tool tulis di toolset ini tier critical: wajib persetujuan manu
   "kind": "action",
   "status": "pending_approval",
   "approvalId": "<id>",
-  "confirm": "Catat aset tetap <name> (<category>) senilai 1, umur 1 bulan?"
+  "confirm": "Pastikan perolehan aset lama <id> sebagai OPENING (akumulasi awal {openingAccumulated}, jurnal {acquisitionJournalEntryId})?"
 }
 ```
 
-**Isi hasil:** Aset yang dibuat + jumlah entri jadwal.
+**Isi hasil:** { message, id (aset), assetNumber, acquisitionSource, openingAccumulated, openingAsOf, accumulatedDepreciation, bookValue, unpostedMonths }.
 
-**Efek pembukuan/stok:** Tidak ada efek GL/stok saat dicatat; hanya master aset + jadwal penyusutan (belum diposting). Jurnal terjadi saat penyusutan diposting.
+**Efek pembukuan/stok:** Tidak ada jurnal, kecuali LINK_JOURNAL dengan closedMonths=ARREARS: satu jurnal DEP-… per bulan seperti fa_create. Mengubah sumber perolehan, akumulasi, nilai buku, dan nilai baris jadwal yang belum diposting; baris sebelum tanggal awal dihapus. Nilai lama disimpan di jejak audit.
 
-**Teks konfirmasi:** Catat aset tetap {name} ({category}) senilai {acquisitionCost}, umur {usefulLifeMonths} bulan?
+**Teks konfirmasi:** Pastikan perolehan aset lama {id} sebagai {acquisitionSource} (akumulasi awal {openingAccumulated}, jurnal {acquisitionJournalEntryId})?
+
+**Prasyarat**
+
+- Aset berstatus Active dengan acquisitionSource LEGACY.
+- User memiliki capability journal.control.
 
 **Error umum**
 
-- 400: tahun buku tidak ditemukan untuk tanggal akuisisi
+- 400 ASSET_NOT_LEGACY: perolehan aset ini sudah pasti
+- 400 FIXED_ASSET_NOT_ACTIVE: aset sudah dilepas atau pendaftarannya dibatalkan
+- 400 OPENING_EXCEEDS_LEDGER: saldo akun aset atau akumulasi yang belum terdaftar kurang dari yang diisi, sekarang atau di tanggal cut-over; aset lama lain yang belum dipastikan tidak ikut mengurangi. Periksa angkanya atau saldo awalnya
+- 400 OPENING_AFTER_CUTOVER: aset diperoleh pada atau sesudah tanggal cut-over; pakai LINK_JOURNAL
+- 400 OPENING_ACCUMULATED_TOO_HIGH: akumulasi awal ditambah bulan yang sudah diposting melebihi harga dikurangi nilai sisa
+- 400 OPENING_REMAINING_MONTHS_REQUIRED: masih ada nilai yang belum disusutkan tetapi tidak ada bulan jadwal lagi; tanyakan sisa umurnya
+- 400 LEGACY_SCHEDULE_MISSING: LINK_JOURNAL untuk aset tanpa bulan jadwal yang tersisa; batalkan pendaftarannya (fa_cancel_registration) lalu daftarkan ulang
+- 400 SALVAGE_EXCEEDS_COST: nilai sisa aset lama melebihi harganya; batalkan pendaftarannya lalu daftarkan ulang
+- 409 CLOSED_MONTHS_UNDECIDED: sebagian bulan yang belum diposting ada di tahun tertutup atau sebelum cut-over; tanyakan ke pengguna, lalu ulangi dengan closedMonths
+- 400 CLOSED_MONTHS_NOT_APPLICABLE: closedMonths, openingAccumulated, atau remainingMonths diisi padahal tidak dipakai
+- 400 ACQUISITION_JOURNAL_NOT_FOUND / ACQUISITION_JOURNAL_INACTIVE / ACQUISITION_JOURNAL_SOURCE / ACQUISITION_JOURNAL_HAS_ACCUMULATED / ACQUISITION_EXCEEDS_JOURNAL: seperti fa_create
+- 400 ACQUISITION_JOURNAL_TOO_LATE: jurnalnya bertanggal sesudah penyusutan pertama aset; batalkan posting penyusutan dan pendaftarannya, lalu daftarkan ulang. Bila sebagian penyusutannya terposting di tahun tertutup, jurnal yang lebih akhir diterima sampai akhir tahun terbuka pertama; sesudah itu pembeliannya perlu dijurnal ulang dengan tanggal yang disebut pesan galat
+- 400 ACCOUNT_ROLE_REQUIRED: akun aset, akumulasi, atau beban tidak dipetakan ke perannya di Akun Sistem (sysacct_get)
+- 400 FISCAL_YEAR_MISSING: tidak ada tahun buku untuk tanggal cut-over (OPENING) atau tanggal perolehan (LINK_JOURNAL)
+- 400 PERIOD_LOCKED: susulan ARREARS tidak bisa diposting karena periodenya terkunci
+- 403: tanpa capability journal.control
+
+**Tool terkait:** [`fa_list`](#fa_list), [`fa_get`](#fa_get), [`fa_cancel_registration`](#fa_cancel_registration), [`je_list`](#je_list)
+
+### fa_create
+
+**Ringkasan:** Mencatat aset tetap baru (nomor FA-YYYYMM-NNNN otomatis, menurut bulan pencatatan) dan membuat jadwal penyusutan garis lurus: satu baris per bulan sepanjang masa manfaat, mulai bulan sesudah tanggal perolehan (juga untuk tanggal 29-31); sisa pembulatan di bulan terakhir. Nilai sisa sama dengan harga perolehan = tanpa jadwal. Aset tanpa penyusutan (tanah): depreciationMethod none, tanpa umur dan tanpa akun penyusutan. acquisitionSource wajib: NEW_JOURNAL memposting jurnal perolehan (Dr akun aset / Cr counterAccountId) bertanggal perolehan; LINK_JOURNAL menautkan jurnal pembelian yang sudah diposting (acquisitionJournalEntryId) tanpa jurnal baru; OPENING untuk aset yang sudah dimiliki sebelum tanggal cut-over: jurnal saldo awal di tanggal cut-over, atau tanpa jurnal bila alreadyInGl=true (harga dan akumulasinya sudah ada di buku besar), dan jadwal mulai bulan cut-over. Jangan pakai NEW_JOURNAL bila pembeliannya sudah dijurnal, dan jangan pakai OPENING berjurnal bila saldo awalnya sudah diimpor: nilainya menjadi dobel. Bila LINK_JOURNAL menjawab CLOSED_MONTHS_UNDECIDED, atau OPENING menjawab OPENING_MAY_DUPLICATE, tanyakan ke pengguna; jangan menebak closedMonths atau mengisi confirmNotInGl sendiri. Tidak ada hitungan PPN: isi harga tanpa PPN bila PPN-nya dikreditkan, termasuk PPN bila tidak.
+
+- **Risk / tier:** `critical` / Wajib-Approve
+- **Draft-capable:** tidak (efek langsung)
+- **Roles & izin:** Admin, Accountant (modul `fixed_assets` / `edit`)
+- **Handler:** `POST /api/fixed-assets` (src/routes/fixedAssets.ts)
+- **Status default:** aktif (dapat dinonaktifkan per tool di Settings → AIRA)
+
+**Parameter**
+
+| Nama | Lokasi | Tipe | Wajib | Keterangan |
+|---|---|---|---|---|
+| `name` | body | `string` | ya | Nama. |
+| `category` | body | `string` | ya | Kategori aset tetap. |
+| `description` | body | `string` | tidak | Keterangan. |
+| `acquisitionDate` | body | `date` | ya | Tanggal perolehan (YYYY-MM-DD). NEW_JOURNAL: menjadi tanggal jurnalnya, jadi harus di tahun buku terbuka dan bulannya tidak terkunci. LINK_JOURNAL: harus ada tahun buku yang mencakupnya (boleh tertutup), dan jurnalnya paling lambat bertanggal 1 bulan sesudah tanggal ini, kecuali aset tanpa jadwal penyusutan. OPENING: tanggal perolehan asli, harus sebelum tanggal cut-over; tidak perlu ada tahun bukunya. |
+| `acquisitionCost` | body | `number` | ya | Harga perolehan. LINK_JOURNAL: jumlah harga semua aset yang tertaut ke jurnal itu tidak boleh melebihi debit bersih akun aset di jurnal tersebut. |
+| `usefulLifeMonths` | body | `number` | tidak | Masa manfaat dalam bulan, dihitung dari perolehan. Wajib kecuali depreciationMethod none. |
+| `salvageValue` | body | `number` | tidak | Nilai sisa (default 0); tidak boleh melebihi harga perolehan. |
+| `depreciationMethod` | body | enum: `straight_line`, `none` | tidak | straight_line (default), atau none untuk aset tanpa penyusutan seperti tanah. |
+| `assetAccountId` | body | `uuid` | ya | Akun aset tetap; harus dipetakan ke peran FIXED_ASSET di Akun Sistem. |
+| `depreciationAccountId` | body | `uuid` | tidak | Akun beban penyusutan; harus dipetakan ke peran DEPRECIATION_EXPENSE di Akun Sistem. Wajib kecuali depreciationMethod none. |
+| `accumulatedDepAccountId` | body | `uuid` | tidak | Akun akumulasi penyusutan; harus dipetakan ke peran ACCUM_DEPRECIATION di Akun Sistem. Wajib kecuali depreciationMethod none. |
+| `acquisitionSource` | body | enum: `NEW_JOURNAL`, `LINK_JOURNAL`, `OPENING` | ya | Sumber perolehan: NEW_JOURNAL = buat jurnal perolehan; LINK_JOURNAL = tautkan jurnal pembelian yang sudah ada; OPENING = saldo awal aset yang dimiliki sebelum cut-over. |
+| `counterAccountId` | body | `uuid` | tidak | Wajib untuk NEW_JOURNAL: akun Kas & Bank, atau akun hutang selain Hutang Usaha (leasing, bank). Ambil dari coa_flat rule=asset_acquisition_counter. |
+| `acquisitionJournalEntryId` | body | `uuid` | tidak | Wajib untuk LINK_JOURNAL: ID jurnal Submitted yang mendebit akun aset itu; hanya jurnal manual, impor jurnal, Buku Kas, atau Pengajuan Dana. |
+| `openingAccumulated` | body | `number` | tidak | OPENING: akumulasi penyusutan sampai sehari sebelum tanggal cut-over, wajib diisi (0 bila belum pernah disusutkan). LINK_JOURNAL dengan closedMonths=IN_OPENING: isi hanya bila yang dibebankan di buku besar berbeda dari jadwal. Selain itu jangan diisi (ditolak CLOSED_MONTHS_NOT_APPLICABLE). Paling banyak harga dikurangi nilai sisa. |
+| `remainingMonths` | body | `number` | tidak | OPENING: sisa umur dalam bulan sejak cut-over; wajib selama masih ada nilai yang belum disusutkan. LINK_JOURNAL dengan IN_OPENING: opsional, default sisa bulan jadwal. Selain itu jangan diisi. |
+| `alreadyInGl` | body | `boolean` | tidak | OPENING: true = harga dan akumulasinya sudah ada di buku besar (saldo awal diimpor), jadi tidak ada jurnal. Hanya bila saldo akun aset dan akumulasi yang belum terdaftar mencukupi, sekarang maupun di tanggal cut-over. Default false. |
+| `confirmNotInGl` | body | `boolean` | tidak | OPENING berjurnal: true hanya sesudah pengguna memastikan aset ini belum ada di buku besar (jawaban atas OPENING_MAY_DUPLICATE). |
+| `closedMonths` | body | enum: `IN_OPENING`, `ARREARS` | tidak | LINK_JOURNAL dengan bulan penyusutan di tahun buku tertutup atau sebelum cut-over: IN_OPENING = sudah dibebankan di buku besar, menjadi akumulasi awal; ARREARS = belum dibebankan, langsung disusulkan: ke beban penyusutan bila tahun bulan itu masih terbuka, selain itu ke Laba Ditahan (butuh journal.control). Isi hanya sebagai jawaban atas CLOSED_MONTHS_UNDECIDED. |
+| `gaAssetId` | body | `string` | tidak | ID aset EAM (GaAsset) yang ditautkan; satu aset EAM hanya untuk satu aset tetap. Kosong/null = tidak ditautkan. |
+
+**Contoh pemanggilan**
+
+```json
+{
+  "tool": "fa_create",
+  "args": {
+    "name": "<name>",
+    "category": "<category>",
+    "acquisitionDate": "2026-01-31",
+    "acquisitionCost": 1,
+    "assetAccountId": "00000000-0000-0000-0000-000000000000",
+    "acquisitionSource": "NEW_JOURNAL"
+  }
+}
+```
+
+**Contoh hasil (dipersingkat)**
+
+```json
+{
+  "ok": true,
+  "kind": "action",
+  "status": "pending_approval",
+  "approvalId": "<id>",
+  "confirm": "Catat aset tetap <name> (<category>) senilai 1, sumber perolehan NEW_JOURNAL?"
+}
+```
+
+**Isi hasil:** Aset yang dibuat, dengan jurnal perolehannya (acquisitionJournalEntry; null bila alreadyInGl), openingAccumulated, dan openingAsOf.
+
+**Efek pembukuan/stok:** NEW_JOURNAL: jurnal JV-… (sumber SYSTEM_DOC) Dr akun aset / Cr akun lawan sebesar harga perolehan. LINK_JOURNAL: tidak ada jurnal perolehan baru; dengan closedMonths=ARREARS diposting satu jurnal DEP-… per bulan: bulan di tahun tertutup Dr Laba Ditahan / Cr Akumulasi Penyusutan bertanggal hari pertama periode terbuka, bulan sebelum cut-over di tahun terbuka Dr Beban Penyusutan / Cr Akumulasi Penyusutan bertanggal bulan itu sendiri. OPENING: jurnal JV-… (sumber OPENING) di tanggal cut-over, Dr akun aset sebesar harga / Cr Akumulasi Penyusutan sebesar akumulasi awal / Cr Ekuitas Saldo Awal sebesar sisanya; alreadyInGl: tidak ada jurnal. Jurnal perolehan tidak bisa dibatalkan selama asetnya terdaftar; pendaftaran yang salah dibatalkan lewat fa_cancel_registration. Tidak ada efek stok.
+
+**Teks konfirmasi:** Catat aset tetap {name} ({category}) senilai {acquisitionCost}, sumber perolehan {acquisitionSource}?
+
+**Error umum**
+
+- 400: acquisitionSource kosong, atau counterAccountId / acquisitionJournalEntryId / openingAccumulated yang dibutuhkannya tidak diisi, atau akun penyusutan / umur kosong untuk aset yang disusutkan
+- 400 FISCAL_YEAR_MISSING: tidak ada tahun buku untuk tanggal perolehan (NEW_JOURNAL, LINK_JOURNAL) atau untuk tanggal cut-over (OPENING)
+- 400 PERIOD_CLOSED: NEW_JOURNAL di tahun buku tertutup
+- 400 PERIOD_LOCKED: NEW_JOURNAL bertanggal pada atau sebelum tanggal kunci periode bulanan (period_lock_get), atau tanggal cut-over terkunci untuk OPENING berjurnal; minta pemegang hak period.lock memundurkan kunci. Untuk ARREARS: hari pertama periode terbuka belum tiba, atau tahun bulan itu masih terbuka tetapi terkunci sampai akhir tahun
+- 400 ACCOUNT_ROLE_REQUIRED: akun aset, akumulasi, atau beban tidak dipetakan ke perannya di Akun Sistem (sysacct_get)
+- 400 ACCOUNT_CONTROL / ACCOUNT_ROOT_TYPE: akun lawan adalah akun kontrol (Hutang Usaha), pajak, atau register, atau bukan Kas & Bank maupun hutang
+- 400 ACQUISITION_JOURNAL_NOT_FOUND / ACQUISITION_JOURNAL_INACTIVE: jurnal yang ditautkan tidak ada, belum diposting, dibatalkan, atau sudah dibalik
+- 400 ACQUISITION_JOURNAL_SOURCE: jurnal berasal dari modul lain (saldo awal, tutup buku, penyusutan, pemindahan peran akun, jurnal perolehan aset lain)
+- 400 ACQUISITION_JOURNAL_TOO_LATE: jurnalnya bertanggal sesudah penyusutan pertama (tanggal 1 bulan sesudah perolehan); isi acquisitionDate di bulan jurnal itu atau sesudahnya
+- 400 ACQUISITION_EXCEEDS_JOURNAL: harga perolehan melebihi debit akun aset di jurnal itu yang belum tertaut ke aset lain
 - 400 SALVAGE_EXCEEDS_COST: nilai sisa melebihi harga perolehan
 - 400: tanggal akuisisi tidak valid
+- 400 ACQUISITION_JOURNAL_HAS_ACCUMULATED: jurnalnya juga mengkredit akumulasi penyusutan (saldo awal aset yang sudah pernah disusutkan); daftarkan dengan OPENING dan alreadyInGl=true
+- 409 CLOSED_MONTHS_UNDECIDED: sebagian bulan penyusutan ada di tahun tertutup atau sebelum cut-over (pesan menyebut bulan dan nilainya); tanyakan ke pengguna apakah sudah dibebankan, lalu ulangi dengan closedMonths
+- 400 OPENING_AFTER_CUTOVER: aset diperoleh pada atau sesudah tanggal cut-over; pakai NEW_JOURNAL atau LINK_JOURNAL
+- 400 OPENING_YEAR_CLOSED: tahun buku cut-over sudah ditutup; hanya alreadyInGl=true yang bisa, dan jadwal mulai di tahun terbuka paling awal
+- 400 OPENING_EXCEEDS_LEDGER: saldo akun aset atau akumulasi yang belum terdaftar kurang dari yang diisi, sekarang atau di tanggal awal aset itu (alreadyInGl, IN_OPENING), atau debit jurnal yang ditautkan sudah dipakai aset lain yang didaftarkan dengan alreadyInGl
+- 400 ACQUISITION_BEFORE_CUTOVER: NEW_JOURNAL untuk aset yang bulan penyusutannya ada sebelum tanggal cut-over; pakai OPENING, atau LINK_JOURNAL bila pembeliannya sudah dijurnal
+- 400 CLOSED_MONTHS_NOT_APPLICABLE: closedMonths, openingAccumulated, atau remainingMonths diisi padahal tidak dipakai (NEW_JOURNAL, OPENING dengan closedMonths, LINK_JOURNAL tanpa bulan tertutup, atau ARREARS dengan angka awal). Bila sebagian bulan sudah dijurnal manual, batalkan jurnal itu dulu
+- 409 OPENING_MAY_DUPLICATE: akun aset sudah memuat saldo belum terdaftar sebesar harga aset atau lebih; kemungkinan saldo awalnya sudah diimpor, jadi pakai alreadyInGl. confirmNotInGl=true hanya bila pengguna memastikan belum
+- 400 OPENING_ACCUMULATED_TOO_HIGH: akumulasi awal melebihi harga dikurangi nilai sisa, atau diisi untuk aset tanpa penyusutan
+- 400 OPENING_REMAINING_MONTHS_REQUIRED: masih ada nilai yang belum disusutkan tetapi remainingMonths kosong atau 0
+- 403: closedMonths=ARREARS tanpa capability journal.control
 
-**Tool terkait:** [`fa_depreciate`](#fa_depreciate), [`fa_import`](#fa_import)
+**Tool terkait:** [`fa_depreciate`](#fa_depreciate), [`fa_import`](#fa_import), [`coa_flat`](#coa_flat), [`je_list`](#je_list), [`fa_depreciation_arrears`](#fa_depreciation_arrears)
 
 ### fa_depreciate
 
@@ -955,7 +1122,7 @@ Pada AIRA, semua tool tulis di toolset ini tier critical: wajib persetujuan manu
 
 **Prasyarat**
 
-- Aset berstatus Active (untuk aset yang sudah dilepas, batalkan pelepasannya dulu lewat fa_dispose_cancel) dan baris jadwal yang dibatalkan adalah baris terposting dengan periode paling akhir, atau baris susulan.
+- Aset berstatus Active (aset yang sudah dilepas tidak bisa dibatalkan posting penyusutannya; koreksi lewat jurnal manual) dan baris jadwal yang dibatalkan adalah baris terposting dengan periode paling akhir, atau baris susulan.
 - Tahun buku jurnal penyusutan masih terbuka.
 - User memiliki capability doc.cancel.
 
@@ -965,18 +1132,18 @@ Pada AIRA, semua tool tulis di toolset ini tier critical: wajib persetujuan manu
 - 400 STALE_STATUS: baris belum diposting atau postingnya sudah dibatalkan (juga hasil klik ganda/retry; tidak ada yang dibalik dua kali)
 - 400 PERIOD_CLOSED: tahun buku jurnal penyusutan tertutup, koreksi lewat jurnal manual di periode berjalan
 - 400 PERIOD_LOCKED: tanggal dokumen pada atau sebelum tanggal kunci periode bulanan (period_lock_get); minta pemegang hak period.lock memundurkan kunci
-- 400 FIXED_ASSET_NOT_ACTIVE: aset sudah dilepas (Disposed); batalkan pelepasannya dulu (fa_dispose_cancel). Aset lama yang dilepas tanpa jurnal dikoreksi lewat jurnal manual
+- 400 FIXED_ASSET_NOT_ACTIVE: aset sudah dilepas (Disposed); pelepasan tidak bisa dibatalkan, jadi posting penyusutannya dikoreksi lewat jurnal manual
 - 400 DEPRECIATION_ENTRY_NOT_FOUND: baris jadwal tidak ditemukan atau bukan milik aset ini
 - 400 DEPRECIATION_JOURNAL_MISSING: jurnal penyusutan baris ini tidak ada atau sudah dibatalkan di luar modul Aset Tetap; koreksi lewat jurnal manual
 - 400: aset tidak ditemukan
 - 403: tanpa capability doc.cancel
 - 400: alasan pembatalan maksimal 500 karakter
 
-**Tool terkait:** [`fa_get`](#fa_get), [`fa_depreciate`](#fa_depreciate), [`fa_dispose_cancel`](#fa_dispose_cancel)
+**Tool terkait:** [`fa_get`](#fa_get), [`fa_depreciate`](#fa_depreciate)
 
 ### fa_dispose
 
-**Ringkasan:** Melepas aset tetap (dijual, dibuang, atau hilang) beserta jurnalnya. Penyusutan sampai bulan pelepasan yang belum diposting ikut diposting, lalu satu jurnal menghapus harga dan akumulasi aset; selisihnya dengan nilai jual menjadi laba/rugi pelepasan (8.6). Nilai jual selalu tanpa PPN: PPN Keluaran tidak dihitung. Selalu panggil fa_dispose_preview dulu dan tunjukkan laba/ruginya. Bisa dibatalkan lewat fa_dispose_cancel.
+**Ringkasan:** Melepas aset (status Disposed) dengan tanggal dan nilai pelepasan. Hanya mengubah status aset: TIDAK membuat jurnal laba/rugi pelepasan dan jadwal penyusutan sisa tidak lagi diposting.
 
 - **Risk / tier:** `critical` / Wajib-Approve
 - **Draft-capable:** tidak (efek langsung)
@@ -988,152 +1155,15 @@ Pada AIRA, semua tool tulis di toolset ini tier critical: wajib persetujuan manu
 
 | Nama | Lokasi | Tipe | Wajib | Keterangan |
 |---|---|---|---|---|
-| `id` | path | `string` | ya | ID aset. |
-| `disposalDate` | body | `date` | ya | Tanggal pelepasan (YYYY-MM-DD): sejak aset tercatat di pembukuan sampai hari ini, di periode yang terbuka. Tanyakan ke pengguna, jangan dianggap hari ini. |
-| `kind` | body | enum: `SALE`, `SCRAP`, `LOST` | ya | SALE = dijual, SCRAP = dibuang, LOST = hilang. |
-| `disposalAmount` | body | `number` | tidak | Nilai jual TANPA PPN. Wajib > 0 untuk SALE; default 0. |
-| `proceedsAccountId` | body | `uuid` | tidak | Akun penerima hasil jual (dari coa_flat rule=disposal_proceeds): Kas & Bank, atau Piutang Lain-lain (1.2.4) bila dijual kredit. Wajib bila disposalAmount > 0. Akun kontrol seperti Piutang Usaha ditolak. |
-| `buyerPartyId` | body | `uuid` | tidak | Pembeli (ID pihak); disimpan di aset, tidak di baris jurnal. |
-| `notes` | body | `string` | tidak | Keterangan, maks. 500 karakter. Wajib untuk SCRAP dan LOST. |
-| `acknowledgeUnposted` | body | `boolean` | tidak | true = pengguna setuju bulan penyusutan yang tidak pernah dibebankan masuk ke laba/rugi pelepasan. Jangan diisi tanpa konfirmasi pengguna. |
+| `id` | path | `string` | ya | ID dokumen/rekaman (UUID). |
+| `disposalDate` | body | `date` | ya | Tanggal pelepasan aset (YYYY-MM-DD). |
+| `disposalAmount` | body | `number` | tidak |  |
 
 **Contoh pemanggilan**
 
 ```json
 {
   "tool": "fa_dispose",
-  "args": {
-    "id": "<id>",
-    "disposalDate": "2026-01-31",
-    "kind": "SALE"
-  }
-}
-```
-
-**Contoh hasil (dipersingkat)**
-
-```json
-{
-  "ok": true,
-  "kind": "action",
-  "status": "pending_approval",
-  "approvalId": "<id>",
-  "confirm": "Lepas aset <id> pada 2026-01-31 (SALE) dengan nilai jual tanpa PPN {disposalAmount}? Jurnal pelepasan dan laba/ruginya langsung diposting."
-}
-```
-
-**Isi hasil:** { success, id, journalEntryId, entryNumber, acquisitionCost, accumulatedDepreciation, bookValue, disposalAmount, gainLoss (positif = laba, negatif = rugi), items[] (penyusutan yang ikut diposting), neverChargedAmount, skippedItems[], warnings[] }.
-
-**Efek pembukuan/stok:** Jurnal DEP-… per bulan penyusutan yang belum diposting s.d. bulan pelepasan, lalu satu jurnal JV-YYYYMM-NNNN bertanggal pelepasan: DR Akumulasi Penyusutan, DR akun hasil jual (bila > 0) / CR Akun Aset sebesar harga perolehan; selisih ke Laba/Rugi Pelepasan Aset 8.6 (rugi DR, laba CR). Aset berstatus Disposed.
-
-**Teks konfirmasi:** Lepas aset {id} pada {disposalDate} ({kind}) dengan nilai jual tanpa PPN {disposalAmount}? Jurnal pelepasan dan laba/ruginya langsung diposting.
-
-**Prasyarat**
-
-- Aset berstatus Active dan sudah dipastikan (bukan aset lama LEGACY).
-- Tanggal pelepasan di periode yang terbuka.
-
-**Error umum**
-
-- 409 DISPOSAL_HAS_ARREARS: ada bulan penyusutan yang tidak pernah dibebankan dan tidak bisa diposting; susulkan lewat fa_depreciation_arrears, atau ulangi dengan acknowledgeUnposted=true bila pengguna setuju
-- 400 DISPOSAL_INPUT_INVALID: SALE tanpa nilai jual, nilai jual tanpa akun, SCRAP/LOST tanpa keterangan, atau pembeli tidak ditemukan
-- 400 ASSET_LEGACY_UNCONFIRMED: aset lama yang harga dan akumulasinya belum dipastikan terhadap buku besar; harus dipastikan dulu
-- 400 FIXED_ASSET_NOT_ACTIVE: aset sudah dilepas
-- 400 DISPOSAL_DATE_INVALID: tanggal sebelum aset tercatat di pembukuan, atau sesudah hari ini
-- 400 DISPOSAL_BEFORE_POSTED_DEPRECIATION: penyusutan sesudah tanggal lepas sudah diposting (bulannya disebut); batalkan dulu lewat fa_depreciation_cancel, atau pilih tanggal yang lebih akhir
-- 400 PERIOD_CLOSED / PERIOD_LOCKED / FISCAL_YEAR_MISSING: tanggal lepas di tahun buku tertutup, periode terkunci, atau tanpa tahun buku; PERIOD_LOCKED juga bila bulan penyusutan sebelumnya ada di tahun terbuka yang terkunci sampai akhir tahun
-- 400 ACCOUNT_CONTROL / ACCOUNT_ROOT_TYPE / ACCOUNT_GROUP / ACCOUNT_INACTIVE: akun hasil jual tidak boleh dipakai; ACCOUNT_GROUP / ACCOUNT_INACTIVE juga untuk akun aset, akumulasi, atau Laba/Rugi Pelepasan Aset yang tidak bisa diposting
-- 400 ACCOUNT_MAPPING_MISSING: akun sistem Laba/Rugi Pelepasan Aset (ASSET_DISPOSAL_GAIN_LOSS) belum dipetakan
-- 404: aset tidak ditemukan
-
-**Tool terkait:** [`fa_dispose_preview`](#fa_dispose_preview), [`fa_dispose_cancel`](#fa_dispose_cancel), [`fa_depreciation_arrears`](#fa_depreciation_arrears), [`fa_get`](#fa_get)
-
-### fa_dispose_cancel
-
-**Ringkasan:** Membatalkan pelepasan aset: jurnal pelepasannya di-void dan aset kembali Active, sehingga bisa disusutkan dan dilepas lagi. Penyusutan yang ikut diposting saat pelepasan TETAP terposting. Butuh capability doc.cancel.
-
-- **Risk / tier:** `critical` / Wajib-Approve
-- **Draft-capable:** tidak (efek langsung)
-- **Roles & izin:** Admin, Accountant (modul `fixed_assets` / `edit`, capability `doc.cancel`)
-- **Handler:** `POST /api/fixed-assets/:id/dispose/cancel` (src/routes/fixedAssets.ts)
-- **Status default:** aktif (dapat dinonaktifkan per tool di Settings → AIRA)
-
-**Parameter**
-
-| Nama | Lokasi | Tipe | Wajib | Keterangan |
-|---|---|---|---|---|
-| `id` | path | `string` | ya | ID aset. |
-| `reason` | body | `string` | tidak | Alasan pembatalan opsional (maks. 500 karakter); disimpan bersama ID pembatal di jurnal pelepasan. |
-
-**Contoh pemanggilan**
-
-```json
-{
-  "tool": "fa_dispose_cancel",
-  "args": {
-    "id": "<id>"
-  }
-}
-```
-
-**Contoh hasil (dipersingkat)**
-
-```json
-{
-  "ok": true,
-  "kind": "action",
-  "status": "pending_approval",
-  "approvalId": "<id>",
-  "confirm": "Batalkan pelepasan aset <id>? Jurnal pelepasannya di-void dan aset kembali aktif."
-}
-```
-
-**Isi hasil:** { message, id (aset), journalEntryId, entryNumber }.
-
-**Efek pembukuan/stok:** Void jurnal pelepasan: jurnal Cancelled dengan ID pembatal dan alasan, ledger isCancelled, saldo akun dibalik. Aset kembali Active; tanggal, nilai, jenis, akun, pembeli, dan keterangan pelepasan dikosongkan.
-
-**Teks konfirmasi:** Batalkan pelepasan aset {id}? Jurnal pelepasannya di-void dan aset kembali aktif.
-
-**Prasyarat**
-
-- Aset berstatus Disposed dengan jurnal pelepasan.
-- Periode jurnal pelepasan masih terbuka.
-- User memiliki capability doc.cancel.
-
-**Error umum**
-
-- 400 STALE_STATUS: aset tidak sedang dilepas atau pelepasannya sudah dibatalkan (juga hasil klik ganda/retry)
-- 400 DISPOSAL_JOURNAL_MISSING: aset lama yang dilepas tanpa jurnal; tidak bisa dibatalkan di sini
-- 400 PERIOD_CLOSED / PERIOD_LOCKED: periode jurnal pelepasan tertutup atau terkunci
-- 400: alasan pembatalan maksimal 500 karakter
-- 403: tanpa capability doc.cancel
-- 404: aset tidak ditemukan
-
-**Tool terkait:** [`fa_dispose`](#fa_dispose), [`fa_get`](#fa_get)
-
-### fa_dispose_preview
-
-**Ringkasan:** Pratinjau pelepasan aset tanpa menulis apa pun: nilai buku, laba/rugi, baris jurnal, bulan penyusutan yang ikut diposting, bulan yang tidak pernah dibebankan, dan peringatan PPN. Menolak dengan kode yang sama seperti fa_dispose. Panggil sebelum fa_dispose.
-
-- **Risk / tier:** `read` / Auto
-- **Roles & izin:** Admin, Accountant, Viewer (modul `fixed_assets` / `view`)
-- **Handler:** `GET /api/fixed-assets/:id/dispose/preview` (src/routes/fixedAssets.ts)
-- **Status default:** aktif (dapat dinonaktifkan per tool di Settings → AIRA)
-
-**Parameter**
-
-| Nama | Lokasi | Tipe | Wajib | Keterangan |
-|---|---|---|---|---|
-| `id` | path | `string` | ya | ID aset. |
-| `disposalDate` | query | `date` | ya | Tanggal pelepasan (YYYY-MM-DD): sejak aset tercatat di pembukuan sampai hari ini, di periode yang terbuka. Tanyakan ke pengguna, jangan dianggap hari ini. |
-| `disposalAmount` | query | `number` | tidak | Nilai jual TANPA PPN; default 0. |
-| `proceedsAccountId` | query | `uuid` | tidak | Akun penerima hasil jual (coa_flat rule=disposal_proceeds). Boleh kosong: barisnya tampil tanpa akun. |
-
-**Contoh pemanggilan**
-
-```json
-{
-  "tool": "fa_dispose_preview",
   "args": {
     "id": "<id>",
     "disposalDate": "2026-01-31"
@@ -1146,29 +1176,29 @@ Pada AIRA, semua tool tulis di toolset ini tier critical: wajib persetujuan manu
 ```json
 {
   "ok": true,
-  "kind": "read",
-  "data": "<{ id, assetNumber, name, disposalDate, acquisitionCost, accumulatedDepreciation, bookValue>"
+  "kind": "action",
+  "status": "pending_approval",
+  "approvalId": "<id>",
+  "confirm": "Lepas aset <id> pada 2026-01-31 senilai {disposalAmount}? Tidak ada jurnal otomatis."
 }
 ```
 
-**Isi hasil:** { id, assetNumber, name, disposalDate, acquisitionCost, accumulatedDepreciation, bookValue, disposalAmount, gainLoss (positif = laba), lines[] (accountNumber, accountName, debit, credit), items[] (penyusutan yang ikut diposting), needsAcknowledge, neverChargedAmount, skippedItems[] (bulan yang tidak pernah dibebankan), warnings[] }.
+**Isi hasil:** { success: true }.
+
+**Efek pembukuan/stok:** Tidak ada jurnal (celah: laba/rugi pelepasan dan penghapusan akun aset/akumulasi harus dijurnal manual). Aset berstatus Disposed tidak dapat dikembalikan lewat API.
+
+**Teks konfirmasi:** Lepas aset {id} pada {disposalDate} senilai {disposalAmount}? Tidak ada jurnal otomatis.
 
 **Error umum**
 
-- 400 ASSET_LEGACY_UNCONFIRMED: aset lama yang harga dan akumulasinya belum dipastikan terhadap buku besar; harus dipastikan dulu
-- 400 FIXED_ASSET_NOT_ACTIVE: aset sudah dilepas
-- 400 DISPOSAL_DATE_INVALID: tanggal sebelum aset tercatat di pembukuan, atau sesudah hari ini
-- 400 DISPOSAL_BEFORE_POSTED_DEPRECIATION: penyusutan sesudah tanggal lepas sudah diposting (bulannya disebut); batalkan dulu lewat fa_depreciation_cancel, atau pilih tanggal yang lebih akhir
-- 400 PERIOD_CLOSED / PERIOD_LOCKED / FISCAL_YEAR_MISSING: tanggal lepas di tahun buku tertutup, periode terkunci, atau tanpa tahun buku; PERIOD_LOCKED juga bila bulan penyusutan sebelumnya ada di tahun terbuka yang terkunci sampai akhir tahun
-- 400 ACCOUNT_CONTROL / ACCOUNT_ROOT_TYPE / ACCOUNT_GROUP / ACCOUNT_INACTIVE: akun hasil jual tidak boleh dipakai; ACCOUNT_GROUP / ACCOUNT_INACTIVE juga untuk akun aset, akumulasi, atau Laba/Rugi Pelepasan Aset yang tidak bisa diposting
-- 400 ACCOUNT_MAPPING_MISSING: akun sistem Laba/Rugi Pelepasan Aset (ASSET_DISPOSAL_GAIN_LOSS) belum dipetakan
+- 400: aset sudah tidak aktif
 - 404: aset tidak ditemukan
 
-**Tool terkait:** [`fa_dispose`](#fa_dispose), [`fa_get`](#fa_get), [`coa_flat`](#coa_flat)
+**Tool terkait:** [`fa_get`](#fa_get), [`je_create`](#je_create)
 
 ### fa_get
 
-**Ringkasan:** Detail satu aset tetap beserta jadwal penyusutan bulanan (entry terposting/belum) dan akun aset/beban/akumulasi.
+**Ringkasan:** Detail satu aset tetap beserta jadwal penyusutan bulanan (entry terposting/belum), akun aset/beban/akumulasi, sumber perolehan (acquisitionSource), dan jurnal perolehannya (acquisitionJournalEntry).
 
 - **Risk / tier:** `read` / Auto
 - **Roles & izin:** Admin, Accountant, Viewer (modul `fixed_assets` / `view`)
@@ -1202,13 +1232,13 @@ Pada AIRA, semua tool tulis di toolset ini tier critical: wajib persetujuan manu
 }
 ```
 
-**Isi hasil:** Aset + depreciationEntries[] urut seq (nomor bulan dalam jadwal): { id, seq, periodDate (tanggal 1 bulan itu), amount, isPosted, journalEntryId }; aset yang dilepas juga memuat disposalJournalEntry, disposalKind, disposalAmount (tanpa PPN), proceedsAccount, buyerParty, disposalNotes.
+**Isi hasil:** Aset + depreciationEntries[] urut seq (nomor bulan dalam jadwal): { id, seq, periodDate (tanggal 1 bulan itu), amount, isPosted, journalEntryId }.
 
 **Tool terkait:** [`fa_depreciate`](#fa_depreciate), [`fa_list`](#fa_list)
 
 ### fa_import
 
-**Ringkasan:** Impor massal aset tetap dari JSON (assets[]: name, category, acquisitionDate, acquisitionCost, usefulLifeMonths, salvageValue, akun aset/penyusutan/akumulasi). Bukan unggah berkas: body JSON biasa. Membuat aset + jadwal penyusutan (aturan sama dengan fa_create) dalam satu transaksi: satu baris salah membatalkan semuanya; tahun buku di luar rentang jatuh ke tahun buku terbaru. Nomor FA-YYYYMM-NNNN berurutan menurut bulan pencatatan.
+**Ringkasan:** Impor massal aset tetap dari JSON (assets[]: name, category, acquisitionDate, acquisitionCost, usefulLifeMonths, salvageValue, akun aset/penyusutan/akumulasi). Bukan unggah berkas: body JSON biasa. Membuat aset + jadwal penyusutan (aturan jadwal sama dengan fa_create, tanpa sumber perolehan dan tanpa jurnal) dalam satu transaksi: satu baris salah membatalkan semuanya; tahun buku di luar rentang jatuh ke tahun buku terbaru. Nomor FA-YYYYMM-NNNN berurutan menurut bulan pencatatan. Asetnya berstatus LEGACY: perolehannya perlu dipastikan sesudahnya (fa_confirm_legacy).
 
 - **Risk / tier:** `write` / Draft/Approve
 - **Draft-capable:** tidak (efek langsung)
@@ -1280,7 +1310,7 @@ Pada AIRA, semua tool tulis di toolset ini tier critical: wajib persetujuan manu
 
 ### fa_list
 
-**Ringkasan:** Daftar aset tetap. Tanpa parameter page → semua aset; dengan page/limit → paging (maks 500). Filter: status (Active/Disposed), category, startDate/endDate (tanggal perolehan), search, sort.
+**Ringkasan:** Daftar aset tetap. Tanpa parameter page → semua aset; dengan page/limit → paging (maks 500). Filter: status (Active/Disposed/Cancelled), category; dengan page juga acquisitionSource (LEGACY = aset lama yang belum dipastikan), startDate/endDate (tanggal perolehan), search, sort. Cancelled = pendaftaran yang dibatalkan: jangan dihitung dalam jumlah atau nilai aset.
 
 - **Risk / tier:** `read` / Auto
 - **Roles & izin:** Admin, Accountant, Viewer (modul `fixed_assets` / `view`)
@@ -1291,8 +1321,11 @@ Pada AIRA, semua tool tulis di toolset ini tier critical: wajib persetujuan manu
 
 | Nama | Lokasi | Tipe | Wajib | Keterangan |
 |---|---|---|---|---|
-| `status` | query | `string` | tidak | Filter status dokumen. |
+| `status` | query | `string` | tidak | Active, Disposed (dilepas), atau Cancelled (pendaftaran dibatalkan). |
 | `category` | query | `string` | tidak | Kategori aset tetap. |
+| `acquisitionSource` | query | enum: `NEW_JOURNAL`, `LINK_JOURNAL`, `LINK_PI`, `OPENING`, `LEGACY` | tidak | Sumber perolehan; hanya berlaku bersama page. LEGACY = aset lama yang perolehannya belum dipastikan (fa_confirm_legacy). |
+| `page` | query | `number` | tidak | Nomor halaman mulai 1; mengaktifkan paging. |
+| `limit` | query | `number` | tidak | Baris per halaman (default 25, maks 500). |
 
 **Contoh pemanggilan**
 
@@ -1318,7 +1351,7 @@ Pada AIRA, semua tool tulis di toolset ini tier critical: wajib persetujuan manu
 
 **Isi hasil:** Array aset (atau {data,total,page,limit}) dengan nilai buku, akumulasi penyusutan, akun terkait.
 
-**Tool terkait:** [`fa_get`](#fa_get), [`fa_summary_by_category`](#fa_summary_by_category)
+**Tool terkait:** [`fa_get`](#fa_get), [`fa_summary_by_category`](#fa_summary_by_category), [`fa_confirm_legacy`](#fa_confirm_legacy)
 
 ### fa_summary_by_category
 
@@ -1406,6 +1439,7 @@ Pada AIRA, semua tool tulis di toolset ini tier critical: wajib persetujuan manu
 **Error umum**
 
 - 404: aset tidak ditemukan
+- 400 FIXED_ASSET_NOT_ACTIVE: pendaftaran aset sudah dibatalkan
 
 **Tool terkait:** [`fa_get`](#fa_get)
 
@@ -1729,7 +1763,7 @@ Pada AIRA, semua tool tulis di toolset ini tier critical: wajib persetujuan manu
 
 - Jurnal bersumber MANUAL, IMPORT, RECURRING, atau CASH_BOOK yang belum dibatalkan, tidak terhubung ke dokumen modul lain.
 - Tahun buku dokumen dan jurnalnya masih terbuka.
-- User memiliki capability doc.cancel; bila jurnal memuat akun kontrol atau PPN, juga journal.control.
+- User memiliki capability doc.cancel; bila jurnal memuat akun kontrol, PPN, atau akun register, juga journal.control (kecuali baris kasbon jurnal Buku Kas).
 
 **Error umum**
 
@@ -1740,15 +1774,16 @@ Pada AIRA, semua tool tulis di toolset ini tier critical: wajib persetujuan manu
 - 400 JOURNAL_USE_DEPOSIT_REFUND_CANCEL: jurnal refund uang muka; batalkan lewat cdep_refund_cancel/vdep_refund_cancel (tombol "Batalkan refund" di menu Uang Muka)
 - 400 JOURNAL_NOT_MANUAL: jurnal bukan buatan manusia (sumber modul/sistem, atau jurnal lama yang sumbernya tidak tercatat), atau terhubung ke dokumen modul (pembayaran, stok, aplikasi/offset uang muka, tutup buku, penyusutan, revisi harga, GA, pengajuan dana, uang jaminan); batalkan dari dokumen sumbernya atau buat jurnal balik manual
 - 400 STALE_STATUS: permintaan lain (klik ganda/retry) sudah membatalkan dokumen ini lebih dulu; tidak ada yang dibalik dua kali. Muat ulang lalu periksa statusnya.
-- 400 ACCOUNT_CONTROL: jurnal memuat akun kontrol (Piutang, Hutang, Uang Muka, Persediaan, Hutang Belum Tagih) atau akun PPN dan user tidak memegang journal.control; minta Admin membatalkannya
+- 400 ACCOUNT_CONTROL: jurnal memuat akun kontrol (Piutang, Hutang, Uang Muka, Persediaan, Hutang Belum Tagih) atau akun PPN, atau akun register (aset tetap, akumulasi penyusutan, uang jaminan proyek, hutang reimburse karyawan), dan user tidak memegang journal.control; minta Admin membatalkannya. Jurnal kasbon dari Buku Kas (CASH_BOOK) ke Uang Muka Karyawan cukup doc.cancel
 - 403: tanpa capability doc.cancel
 - 400: alasan pembatalan maksimal 500 karakter
+- 400 JOURNAL_LINKED_FIXED_ASSET: jurnalnya adalah jurnal perolehan aset tetap yang masih terdaftar (pesan menyebut nomor FA); batalkan pendaftaran asetnya dulu (fa_cancel_registration)
 
 **Tool terkait:** [`je_get`](#je_get), [`je_create`](#je_create)
 
 ### je_create
 
-**Ringkasan:** Membuat jurnal manual langsung berstatus Submitted (tidak ada draft) pada tahun buku terbuka sesuai tanggal. Minimal 2 baris bernilai, total debit harus tepat sama dengan total kredit (tanpa toleransi), maksimal 2 angka desimal, dan satu baris tidak boleh berisi debit sekaligus kredit. Akun harus akun detail aktif; akun kontrol (piutang, hutang, persediaan, PPN, hutang belum ditagih) butuh journal.control; akun uang muka tidak pernah bisa dijurnal manual.
+**Ringkasan:** Membuat jurnal manual langsung berstatus Submitted (tidak ada draft) pada tahun buku terbuka sesuai tanggal. Minimal 2 baris bernilai, total debit harus tepat sama dengan total kredit (tanpa toleransi), maksimal 2 angka desimal, dan satu baris tidak boleh berisi debit sekaligus kredit. Akun harus akun detail aktif; akun kontrol (piutang, hutang, persediaan, PPN, hutang belum ditagih) serta akun aset tetap dan akumulasi penyusutan butuh journal.control; akun uang muka Customer/Supplier, uang jaminan proyek, dan hutang reimburse karyawan tidak pernah bisa dijurnal manual (lewat modulnya). Respons berisi warnings bila jurnal menyentuh akun register Aset Tetap: tautkan jurnal itu ke asetnya; sampaikan peringatan ini ke pengguna.
 
 - **Risk / tier:** `critical` / Wajib-Approve
 - **Draft-capable:** tidak (efek langsung)
@@ -1799,7 +1834,7 @@ Pada AIRA, semua tool tulis di toolset ini tier critical: wajib persetujuan manu
 }
 ```
 
-**Isi hasil:** Jurnal yang dibuat (id, entryNumber, items).
+**Isi hasil:** Jurnal yang dibuat (id, entryNumber, items, warnings).
 
 **Efek pembukuan/stok:** Jurnal JV-… (sumber MANUAL) langsung diposting ke buku besar tak-terhapus; saldo akun diperbarui, saldo piutang/hutang pihak pada baris berpihak dihitung ulang dari dokumen ditambah penyesuaian manual. Tidak ada efek stok.
 
@@ -1809,7 +1844,7 @@ Pada AIRA, semua tool tulis di toolset ini tier critical: wajib persetujuan manu
 
 - Tahun buku untuk tanggal tersebut terbuka.
 - Akun pada baris adalah akun detail aktif.
-- Baris ke akun kontrol (piutang, hutang, persediaan, PPN, hutang belum ditagih) hanya untuk pemegang journal.control (Admin).
+- Baris ke akun kontrol (piutang, hutang, persediaan, PPN, hutang belum ditagih) atau ke akun aset tetap dan akumulasi penyusutan hanya untuk pemegang journal.control (Admin).
 
 **Error umum**
 
@@ -1819,7 +1854,7 @@ Pada AIRA, semua tool tulis di toolset ini tier critical: wajib persetujuan manu
 - 400 LINE_EMPTY: baris tanpa debit maupun kredit
 - 400 LINE_AMOUNT_INVALID / LINE_AMOUNT_NEGATIVE / LINE_AMOUNT_PRECISION / LINE_AMOUNT_TOO_LARGE: nilai bukan angka, negatif, lebih dari 2 desimal, atau melebihi 9999999999999.99
 - 400 ACCOUNT_NOT_FOUND / ACCOUNT_GROUP / ACCOUNT_INACTIVE: akun tidak ada, akun grup, atau tidak aktif
-- 400 ACCOUNT_CONTROL: akun kontrol tanpa journal.control, atau akun uang muka (selalu ditolak)
+- 400 ACCOUNT_CONTROL: akun kontrol, aset tetap, atau akumulasi penyusutan tanpa journal.control, atau akun uang muka, uang jaminan proyek, atau hutang reimburse karyawan (selalu ditolak); pesannya menyebut modul yang benar
 - 400 PARTY_REQUIRED: baris akun Piutang/Hutang Usaha tanpa pihak
 - 400 PARTY_NOT_ALLOWED: pihak diisi di baris akun selain Piutang/Hutang Usaha
 - 400 PARTY_TYPE_MISMATCH: Piutang hanya Customer, Hutang hanya Supplier; mitra bertipe Both boleh di keduanya (sisinya ditentukan akun)

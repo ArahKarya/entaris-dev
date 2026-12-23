@@ -22,6 +22,7 @@ import { hasCap } from '../services/permissionService';
 import { describeAccountOpening, OPENING_LOCK_RIGHT, setOpeningBalanceInTx } from '../services/ledger/openingBalance';
 import { lockRemaps } from '../services/systemAccountRemap';
 import { mapNewAccountAsCash } from '../services/coa/mapAsCash';
+import { ACQUISITION_COUNTER_RULE } from '../services/assets/fixedAssetAcquisition';
 
 const router = Router();
 
@@ -100,6 +101,8 @@ const LIST_RULES: Readonly<Record<string, PostableRule | ((canControl: boolean) 
   payment_split_receive: PAYMENT_SPLIT_RECEIVE_DEBIT_RULE,
   // Cash book counter accounts (E7-R7): tax accounts only for a journal.control holder.
   cash_book: cashBookRule,
+  // The counter account of a new fixed asset's acquisition journal (E8-R4).
+  asset_acquisition_counter: ACQUISITION_COUNTER_RULE,
   // The account that receives the proceeds of a fixed asset disposal (E8-R3).
   disposal_proceeds: DISPOSAL_PROCEEDS_RULE,
 };

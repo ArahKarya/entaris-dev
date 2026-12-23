@@ -3,10 +3,12 @@
  * (exact status/category, newest first); with `page` it returns `{ data, total, page, limit }`.
  */
 import { Prisma } from '@prisma/client';
+import { ASSET_CANCELLED } from './assets/assetJournalLink';
+import { ACQUISITION_SOURCES } from './assets/assetRegisterAsOf';
 import { firstString, localDayRange, parseDateParam, type SortSpec } from '../utils/listQuery';
 
-/** Stored statuses (plain strings, see prisma/schema.prisma + POST /:id/dispose). */
-export const FIXED_ASSET_STATUSES = ['Active', 'Disposed'] as const;
+/** Stored statuses (plain strings): Cancelled = registration taken back (services/assets/fixedAssetRegistrationCancel.ts). */
+export const FIXED_ASSET_STATUSES = ['Active', 'Disposed', ASSET_CANCELLED] as const;
 
 export const FIXED_ASSET_SORT_FIELDS = [
   'createdAt',
@@ -23,6 +25,7 @@ export type FixedAssetSortField = (typeof FIXED_ASSET_SORT_FIELDS)[number];
 export const DEFAULT_FIXED_ASSET_SORT: SortSpec<FixedAssetSortField> = { field: 'createdAt', dir: 'desc' };
 
 const STATUSES = new Set<string>(FIXED_ASSET_STATUSES);
+const SOURCES = new Set<string>(ACQUISITION_SOURCES);
 
 export type FixedAssetWhereResult =
   | { ok: true; where: Prisma.FixedAssetWhereInput }
@@ -30,7 +33,8 @@ export type FixedAssetWhereResult =
 
 /**
  * Filters for the paged register:
- *   status               Active | Disposed
+ *   status               Active | Disposed | Cancelled
+ *   acquisitionSource    ACQUISITION_SOURCES; LEGACY = still to be confirmed
  *   category             exact category name
  *   startDate/endDate    acquisition date (YYYY-MM-DD, business time zone)
  *   search               asset number, name or category (case-insensitive)
@@ -42,6 +46,12 @@ export function buildFixedAssetWhere(query: Record<string, unknown>): FixedAsset
   if (status) {
     if (!STATUSES.has(status)) return { ok: false, error: 'Status aset tidak dikenal.' };
     and.push({ status });
+  }
+
+  const acquisitionSource = firstString(query.acquisitionSource);
+  if (acquisitionSource) {
+    if (!SOURCES.has(acquisitionSource)) return { ok: false, error: 'Sumber perolehan aset tidak dikenal.' };
+    and.push({ acquisitionSource });
   }
 
   const category = firstString(query.category);

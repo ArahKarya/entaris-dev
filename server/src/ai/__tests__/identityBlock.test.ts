@@ -59,7 +59,11 @@ describe('renderIdentityBlock', () => {
   it('labels every catalogue capability, journal.control and the production rights included', async () => {
     const { CAPABILITY_KEYS } = await import('../../constants/modules');
     const t = renderIdentityBlock(facts({ capabilities: [...CAPABILITY_KEYS] }), NOW);
-    expect(t).toContain('boleh membuat jurnal manual ke akun kontrol');
+    // The same accounts as the right's label on the roles page.
+    const { CAPABILITIES } = await import('../../constants/modules');
+    const accounts = CAPABILITIES.find((c) => c.key === 'journal.control')!.label.match(/\(.+\)/)![0];
+    expect(accounts).toContain('akumulasi penyusutan');
+    expect(t).toContain(`boleh membuat jurnal manual ke akun kontrol ${accounts}`);
     expect(t).toContain('boleh menambah baris biaya produksi tanpa standar biaya');
     expect(t).toContain('boleh menetapkan HPP produksi manual');
     for (const key of CAPABILITY_KEYS) expect(t, key).not.toContain(`  - ${key}`);
