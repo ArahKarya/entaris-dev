@@ -149,6 +149,9 @@ export const SYSTEM_MESSAGES: MessageDictionary = {
   "Semua jurnal penyusutan terhubung ke jadwal asetnya": "Every depreciation journal is linked to its asset's schedule",
   "{0} aset: akumulasi penyusutan tersimpan berbeda dengan saldo awal ditambah penyusutan yang diposting": "{0} assets: the stored accumulated depreciation differs from the opening figure plus the posted depreciation",
   "Akumulasi penyusutan tersimpan semua aset sama dengan saldo awal ditambah penyusutan yang diposting": "The stored accumulated depreciation of every asset equals the opening figure plus the posted depreciation",
+  // health check: project guarantees (E8-R8)
+  "{0} akun: saldo uang jaminan di Buku Besar berbeda dengan daftar jaminan": "{0} accounts: the guarantee balance in the General Ledger differs from the guarantee register",
+  "Saldo uang jaminan di Buku Besar sama dengan daftar jaminan": "The guarantee balance in the General Ledger equals the guarantee register",
   // health check: former system account role accounts (E2-R8)
   "{0} akun bekas peran akun sistem masih bersaldo; pindahkan sisanya lewat Pengaturan > Akun Sistem": "{0} former system account role accounts still have a balance; move the rest from Settings > System Accounts",
   "Akun bekas peran akun sistem tidak bersaldo": "No former system account role account has a balance",

@@ -21,6 +21,7 @@ import { checkApSubledgerVsGl, checkArSubledgerVsGl, checkCustomerDepositCounter
 import { checkAleFiscalYear } from './health/fiscalYearChecks';
 import { checkFormerRoleAccounts } from './health/formerRoleAccountChecks';
 import { checkDepreciationJournals, checkFixedAssetDrift, checkFixedAssetsVsGl } from './health/assetChecks';
+import { checkProjectGuaranteesVsGl } from './health/guaranteeChecks';
 import { checkInventoryVarianceAccount, checkInventoryVsGl, checkStockValueInvariant } from './health/inventoryChecks';
 import { checkAccruedPayableVsReceipts, checkVendorDepositVsPayments } from './health/purchaseChecks';
 import { checkReports } from './health/reportChecks';
@@ -56,6 +57,7 @@ router.get('/', async (_req, res) => {
       checkFixedAssetsVsGl(),
       checkDepreciationJournals(),
       checkFixedAssetDrift(),
+      checkProjectGuaranteesVsGl(),
       checkNonJournalAle(),
       checkPartyOutstandingDrift(),
     ]);

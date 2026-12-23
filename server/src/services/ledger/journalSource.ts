@@ -101,6 +101,10 @@ export const sourceKeys = {
   depreciation: (entryId: string): string => `DEPRECIATION:${keyPart(entryId)}`,
   /** Disposal of a fixed asset (E8-R3): cost and accumulated depreciation out, the difference to gain/loss (services/assets/fixedAssetDisposal.ts). Repeats after a cancel. */
   assetDisposal: (assetId: string): string => `ASSET_DISPOSAL:${keyPart(assetId)}`,
+  /** Deposit of a project guarantee (E8-R7, services/guarantees/guaranteePosting.ts). */
+  guarantee: (guaranteeId: string): string => `GUARANTEE:${keyPart(guaranteeId)}`,
+  /** One settlement of a project guarantee: returned, forfeited, rounded. */
+  guaranteeSettlement: (settlementId: string): string => `GUARANTEE_SETTLEMENT:${keyPart(settlementId)}`,
 } as const;
 
 /** Prefix of the sourceKeys of a purchase invoice's price revisions (for startsWith queries). */
