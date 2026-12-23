@@ -26,7 +26,11 @@ export type SourceDocumentType =
   | 'FiscalYear';
 
 export interface JournalSourceDocument {
-  /** The Prisma model name; 'Unknown' when a module posted the journal but its document cannot be told. */
+  /**
+   * The Prisma model name. 'Unknown' when the document cannot be told: two documents share the number,
+   * or the journal has no clue, so it may even be a manual one without a source type. That is not
+   * "no document": the void (11.L1) and the resync (11.L2) both leave such a journal to review.
+   */
   type: SourceDocumentType | 'Unknown';
   /** null for 'Unknown'. */
   id: string | null;
@@ -35,10 +39,11 @@ export interface JournalSourceDocument {
   /** As stored (a flag is spelled out: 'Active' / 'Cancelled'); null when the document is gone or has none. */
   status: string | null;
   /**
-   * Whether the document still needs this journal: false when it is cancelled, gone, unknown, or
-   * names another journal now. null when its status says nothing about the journal: a cash book
-   * journal is cancelled from the Journal menu and its draft stays posted; a cost settlement is taken
-   * back with the document that triggered it or the invoice it settled.
+   * Whether the document still needs this journal: false when it is cancelled, gone, or names another
+   * journal now. Only false lets a void go ahead. null when that is not established: the document is
+   * 'Unknown', or its status says nothing about the journal (a cash book journal is cancelled from the
+   * Journal menu and its draft stays posted; a cost settlement is taken back with the document that
+   * triggered it or the invoice it settled).
    */
   active: boolean | null;
   /** The posting gave the ledger rows no party, whatever the journal lines say (postJournalInTx). */
@@ -49,7 +54,7 @@ export interface JournalSourceDocument {
 type Slot =
   | 'payment' | 'vendorApplication' | 'customerApplication' | 'revision' | 'arAdjustment'
   | 'requestPayment' | 'requestSettlement' | 'requestJournal' | 'guarantee' | 'guaranteeSettlement'
-  | 'cashBook' | 'depreciation' | 'disposal' | 'acquisition' | 'gaMaterial' | 'gaService' | 'gaTax'
+  | 'cashBook' | 'depreciation' | 'disposal' | 'acquisition' | 'gaInvoice' | 'gaMaterial' | 'gaService' | 'gaTax'
   | 'cogsSettlement' | 'movement'
   | 'salesInvoice' | 'purchaseInvoice' | 'goodsReceipt' | 'salesReturn' | 'purchaseReturn' | 'opname'
   | 'productionRun' | 'fiscalYear';
@@ -122,11 +127,22 @@ const SLOTS: Record<Slot, SlotDef> = {
   },
   disposal: { type: 'FixedAsset', sql: Prisma.sql`SELECT id, asset_number, status, status = 'Disposed', disposal_journal_entry_id FROM fixed_assets` },
   acquisition: { type: 'FixedAsset', sql: Prisma.sql`SELECT id, asset_number, status, status <> 'Cancelled', acquisition_journal_entry_id FROM fixed_assets` },
+  // A GA bill paid by purchase invoice names the invoice's own journal, so the invoice is the document:
+  // cancelled from the Purchase menu, it leaves the GA record PAID and linked.
+  gaInvoice: {
+    type: 'PurchaseInvoice',
+    sql: Prisma.sql`SELECT i.id, i.invoice_number, i.status::text, i.status::text NOT IN ('Draft', 'Cancelled'), g.journal_entry_id
+      FROM (SELECT purchase_invoice_id, journal_entry_id FROM ga_material_requests
+        UNION ALL SELECT purchase_invoice_id, journal_entry_id FROM ga_vehicle_service_logs
+        UNION ALL SELECT purchase_invoice_id, journal_entry_id FROM ga_vehicle_taxes) g
+      JOIN purchase_invoices i ON i.id = g.purchase_invoice_id`,
+  },
   gaMaterial: {
     type: 'GaMaterialRequest',
     sql: Prisma.sql`SELECT id, code, status::text, status::text NOT IN ('REJECTED', 'CANCELLED'), journal_entry_id FROM ga_material_requests`,
   },
-  // A cancelled GA payment drops its link, so a linked service or tax is in force.
+  // Paid without an invoice, the only cancel is the GA one, which drops the link: a linked service or
+  // tax is in force.
   gaService: {
     type: 'GaVehicleServiceLog',
     sql: Prisma.sql`SELECT l.id, a.code, NULL::text, true, l.journal_entry_id FROM ga_vehicle_service_logs l JOIN ga_assets a ON a.id = l.asset_id`,
@@ -227,7 +243,7 @@ async function loadDocuments(tx: Tx, by: { journalIds: string[]; ids: string[]; 
      ORDER BY id`;
 }
 
-const UNKNOWN: JournalSourceDocument = { type: 'Unknown', id: null, number: null, status: null, active: false, ledgerPartyless: false };
+const UNKNOWN: JournalSourceDocument = { type: 'Unknown', id: null, number: null, status: null, active: null, ledgerPartyless: false };
 
 function toDocument(row: DocumentRow, journalId: string, stateless = false): JournalSourceDocument {
   const namesAnother = row.journalId !== null && row.journalId !== journalId;

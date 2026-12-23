@@ -6,7 +6,8 @@
  * them, so every kind of document is covered without running its module; payment request, cash book
  * and revision rows also carry the states their cancel leaves.
  * - One journal per kind of document, found by link, key or number; manual journals map to null.
- * - `active` follows the document, and is false once the document names another journal.
+ * - `active` follows the document, is false once the document names another journal, and null when
+ *   the document cannot be told.
  * - Only payment request and cash book journals are ledgerPartyless.
  */
 import { describe, it, expect, beforeAll, afterAll } from 'vitest';
@@ -79,7 +80,7 @@ async function world(tx: Tx) {
       },
     }),
     salesInvoice: () => tx.salesInvoice.create({ data: { ...invoice, invoiceNumber: number('SI'), partyId: w.customer.id } }),
-    purchaseInvoice: () => tx.purchaseInvoice.create({ data: { ...invoice, invoiceNumber: number('PI'), partyId: w.supplier.id } }),
+    purchaseInvoice: (status: 'Submitted' | 'Cancelled' = 'Submitted') => tx.purchaseInvoice.create({ data: { ...invoice, status, invoiceNumber: number('PI'), partyId: w.supplier.id } }),
     request: async (over: { status: string; settlementStatus?: string; journalEntryId?: string; settlementJournalId?: string }) => {
       const type = await tx.paymentRequestType.create({ data: { code: number('T'), name: 'IT-JSD', kind: 'CASH_ADVANCE' } });
       return tx.paymentRequest.create({
@@ -95,7 +96,7 @@ const one = async (tx: Tx, journalId: string): Promise<JournalSourceDocument | n
 const doc = (type: string, row: { id: string }, number: string | null, status: string | null, active: boolean | null, ledgerPartyless = false) =>
   ({ type, id: row.id, number, status, active, ledgerPartyless });
 
-const UNKNOWN = { type: 'Unknown', id: null, number: null, status: null, active: false, ledgerPartyless: false };
+const UNKNOWN = { type: 'Unknown', id: null, number: null, status: null, active: null, ledgerPartyless: false };
 
 d('findJournalSourceDocuments (PR-11.L0)', () => {
   it('maps journals to the document that names them', async () => {
@@ -237,7 +238,7 @@ d('findJournalSourceDocuments (PR-11.L0)', () => {
     });
   });
 
-  it('maps GA journals to the GA record', async () => {
+  it('maps GA journals to the GA record, or to the purchase invoice that bills it', async () => {
     await inRollback(async (tx) => {
       const w = await world(tx);
       const category = await tx.gaAssetCategory.create({ data: { code: w.number('C'), name: 'IT-JSD' } });
@@ -252,6 +253,23 @@ d('findJournalSourceDocuments (PR-11.L0)', () => {
         [service, doc('GaVehicleServiceLog', log, vehicle.code, null, true)],
         [tax, doc('GaVehicleTax', bill, vehicle.code, 'PAID', true)],
       ]));
+
+      // Paid by purchase invoice: the journal is the invoice's. Cancelled from the Purchase menu, it
+      // leaves the GA record PAID and linked.
+      const cancelled = await w.purchaseInvoice('Cancelled');
+      const standing = await w.purchaseInvoice();
+      const billed = async (invoice: typeof standing, link: (paid: { journalEntryId: string; purchaseInvoiceId: string }) => Promise<unknown>) => {
+        // A plain number, so only the link can tell.
+        const journalEntryId = await w.journal();
+        await link({ journalEntryId, purchaseInvoiceId: invoice.id });
+        return one(tx, journalEntryId);
+      };
+      for (const [invoice, active] of [[cancelled, false], [standing, true]] as const) {
+        const expected = doc('PurchaseInvoice', invoice, invoice.invoiceNumber, invoice.status, active);
+        expect(await billed(invoice, (paid) => tx.gaMaterialRequest.update({ where: { id: mr.id }, data: paid }))).toEqual(expected);
+        expect(await billed(invoice, (paid) => tx.gaVehicleServiceLog.update({ where: { id: log.id }, data: paid }))).toEqual(expected);
+        expect(await billed(invoice, (paid) => tx.gaVehicleTax.update({ where: { id: bill.id }, data: paid }))).toEqual(expected);
+      }
     });
   });
 
