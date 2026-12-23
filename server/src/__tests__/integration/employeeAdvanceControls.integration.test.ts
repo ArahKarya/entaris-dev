@@ -229,7 +229,8 @@ d('POST /payment-requests/advances/openings', () => {
       for (const asOf of [`${Y - 1}-12-31`, day('07-01')]) {
         expect(await open(w.control, andi, JT, { asOf }), asOf).toMatchObject({ status: 400, body: { code: 'ADVANCE_OPENING_DAY_INVALID' } });
       }
-      expect(await open(w.control, andi, JT, { asOf: day('02-30') })).toMatchObject({ status: 400, body: { code: 'REPORT_DAY_INVALID' } });
+      // The body schema refuses a day that is not on the calendar before the service reads it.
+      expect(await open(w.control, andi, JT, { asOf: day('02-30') })).toMatchObject({ status: 400, body: { error: 'Tanggal tidak valid.' } });
 
       // On the cut-over date the account was still empty.
       expect(await open(w.control, andi, 2 * JT)).toMatchObject({ status: 400, body: { code: 'ADVANCE_OPENING_EXCEEDED' } });
