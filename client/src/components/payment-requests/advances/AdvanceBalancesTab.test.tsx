@@ -65,9 +65,11 @@ beforeEach(() => {
   patch.mockReset().mockResolvedValue({ data: { employeeName: 'Andi' } });
 });
 
+/** Longer than the 1 s default: role queries are slow on a busy machine. */
+const WAIT = { timeout: 10_000 };
 const openRow = async (name: string) => {
-  fireEvent.click(await screen.findByRole('button', { name }));
-  return screen.findByRole('dialog');
+  fireEvent.click(await screen.findByRole('button', { name }, WAIT));
+  return screen.findByRole('dialog', {}, WAIT);
 };
 
 describe('AdvanceBalancesTab', { timeout: 20_000 }, () => {
