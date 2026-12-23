@@ -2018,7 +2018,8 @@
       "returnDate": "Expected return date",
       "account": "Paid from account",
       "reference": "Reference no.",
-      "notes": "Notes"
+      "notes": "Notes",
+      "heldBy": "Account holding the balance"
     },
     "figures": {
       "deposited": "Amount deposited",
@@ -2032,7 +2033,9 @@
     "forfeited": "Forfeited <b>{{amount}}</b>",
     "cancelSettlement": "Cancel settlement {{date}}",
     "cancelDeposit": "Cancel deposit",
-    "settle": "Settle"
+    "settle": "Settle",
+    "openingSince": "No journal, counted since {{date}}",
+    "notInLedger": "Not in the General Ledger yet on this date."
   },
   "projectGuaranteeModal": {
     "saveFailed": "Could not save the guarantee deposit.",
@@ -2058,7 +2061,16 @@
     "journal": "Journal: <mono>DR Project Guarantee Deposit (1.8) / CR Cash-Bank</mono>",
     "cancel": "Cancel",
     "saving": "Saving…",
-    "submit": "Deposit guarantee"
+    "submit": "Deposit guarantee",
+    "registerOnly": {
+      "label": "Already in the General Ledger",
+      "hint": "For a guarantee deposited before the cut-over date whose amount is part of the opening balance.",
+      "dateHint": "Before the cut-over date {{date}}.",
+      "dateError": "The deposit date must be before the cut-over date {{date}}.",
+      "summary": "Register guarantee <b>{{amount}}</b>",
+      "noJournal": "No journal; cash does not change. Refused when the unregistered balance of the guarantee account is less than this amount.",
+      "submit": "Register guarantee"
+    }
   },
   "projectGuarantees": {
     "guaranteeType": {
@@ -2135,12 +2147,48 @@
     },
     "cancelDialog": {
       "title": "Cancel guarantee deposit",
-      "description": "Cancel deposit {{number}}? Account balances will be restored to how they were before the deposit."
+      "description": "Cancel deposit {{number}}? Account balances will be restored to how they were before the deposit.",
+      "openingDescription": "Cancel the registration of {{number}}? This guarantee was registered without a journal, so the General Ledger does not change."
     },
     "confirmCancel": "Yes, cancel",
     "cancelSettlementDialog": {
       "title": "Cancel settlement",
       "description": "Cancel settlement {{label}}? The settlement journal is reversed and the outstanding guarantee increases again."
+    },
+    "asOf": {
+      "label": "As of",
+      "title": "Position as of {{date}}",
+      "description": "Amounts and status follow journal dates up to the end of that day. Cancelled guarantees are left out. Settle and cancel only from the current view.",
+      "clear": "Show current position",
+      "accounts": "Outstanding guarantees per account",
+      "unknownAccount": "Guarantee account unknown",
+      "notCompared_one": "{{count, number}} guarantee ({{amount}}) was not in the General Ledger yet on this date.",
+      "notCompared_other": "{{count, number}} guarantees ({{amount}}) were not in the General Ledger yet on this date."
+    },
+    "export": {
+      "button": "Export Excel",
+      "number": "Number",
+      "date": "Deposit date",
+      "party": "Project owner",
+      "type": "Type",
+      "project": "Project name",
+      "reference": "Reference no.",
+      "due": "Expected return date",
+      "amount": "Amount deposited",
+      "returned": "Returned",
+      "forfeited": "Forfeited",
+      "outstanding": "Outstanding",
+      "status": "Status",
+      "account": "Account holding the balance",
+      "inLedger": "In the General Ledger",
+      "yes": "Yes",
+      "no": "Not yet",
+      "notes": "Notes",
+      "fileName": "project-guarantees-{{day}}",
+      "fileNameAsOf": "project-guarantees-as-of-{{day}}",
+      "failed": "Could not export the guarantees. Try again.",
+      "truncated_one": "Export limited to the first {{count, number}} guarantee. Narrow the filters.",
+      "truncated_other": "Export limited to the first {{count, number}} guarantees. Narrow the filters."
     }
   },
   "reconciliationErrors": {
@@ -2517,7 +2565,9 @@
     "saveFailed": "Could not process the settlement.",
     "errors": {
       "total": "Returned + forfeited must be greater than 0 and no more than the outstanding guarantee.",
-      "returnAccount": "Choose the cash/bank account receiving the return."
+      "returnAccount": "Choose the cash/bank account receiving the return.",
+      "date": "The earliest settlement date is {{date}}.",
+      "decimals": "Amounts can have at most 2 decimal places."
     },
     "title": "Guarantee settlement",
     "outstanding": "Outstanding guarantee",
@@ -2535,7 +2585,10 @@
     "after": "Remaining after this:",
     "cancel": "Cancel",
     "processing": "Processing…",
-    "submit": "Process"
+    "submit": "Process",
+    "dateHint": "Earliest {{date}}.",
+    "round": "Round off the remaining {{amount}}",
+    "roundHint": "The remainder goes to the Rounding account in the same journal, and the guarantee is settled."
   },
   "settlementCard": {
     "waiting": {

@@ -1,15 +1,17 @@
 /**
  * Project guarantee deposits (/project-guarantees). Status: Disetor → Selesai (settled as returned
  * or forfeited) | Dibatalkan. Individual settlements can be cancelled from the detail drawer.
+ * `?asOf=YYYY-MM-DD` shows the register at the end of that day, read-only.
  */
 import { useMemo, useState } from 'react';
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import type { ColumnDef } from '@tanstack/react-table';
-import { AlertTriangle, CheckCircle2, Eye, Flame, ShieldCheck, Undo2, XCircle } from 'lucide-react';
+import { AlertTriangle, CheckCircle2, Download, Eye, Flame, ShieldCheck, Undo2, XCircle } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { toast } from 'sonner';
-import i18n from '@/i18n';
 import api from '@/lib/api';
+import { exportToExcel } from '@/lib/exportExcel';
+import { todayLocal } from '@/lib/date';
 import { can, cap } from '@/lib/permissions';
 import { formatDate, formatNumber, formatRupiah, toNumber } from '@/lib/format';
 import { statusOptions } from '@/lib/status';
@@ -21,12 +23,14 @@ import {
   ComboboxFilter,
   ConfirmDialog,
   DataTable,
+  DateInput,
   DocumentLink,
   FilterBar,
   PageHeader,
   RowActions,
   StatCard,
   StatusBadge,
+  fetchAllPages,
   listTableProps,
   type Paginated,
 } from '@/components/shared';
@@ -38,8 +42,13 @@ import {
   type ProjectGuaranteeRow,
 } from '@/components/ProjectGuaranteeDetailSheet';
 import { DueDate } from '@/components/ProjectGuaranteeDueDate';
+import { ProjectGuaranteeAsOfPanel, type GuaranteeAsOfSummary } from '@/components/ProjectGuaranteeAsOfPanel';
+import {
+  GUARANTEE_TYPES, earliestSettlementDay, exactRupiah, guaranteeTypeLabel, toGuaranteeExportRows,
+} from '@/components/project-guarantee-utils';
 
-interface ProjectGuaranteeSummary {
+/** The as-of fields are there only when the summary was asked for a day. */
+interface ProjectGuaranteeSummary extends Partial<GuaranteeAsOfSummary> {
   count: number;
   cancelledCount: number;
   activeCount: number;
@@ -55,25 +64,11 @@ interface ProjectGuaranteeSummary {
 }
 
 const ENDPOINT = '/project-guarantees';
-const FILTER_KEYS = ['status', 'partyId', 'guaranteeType', 'due', 'startDate', 'endDate'] as const;
+const FILTER_KEYS = ['status', 'partyId', 'guaranteeType', 'due', 'startDate', 'endDate', 'asOf'] as const;
 const STATUS_FILTER = statusOptions(['Disetor', 'Selesai', 'Dibatalkan'], 'project_guarantee');
-/** Guarantee types are stored as these Indonesian values; only their labels are translated. */
-const GUARANTEE_TYPES = ['Penawaran', 'Pelaksanaan', 'Pemeliharaan', 'Lainnya'] as const;
-const GUARANTEE_TYPE_KEY = {
-  Penawaran: 'bid',
-  Pelaksanaan: 'performance',
-  Pemeliharaan: 'maintenance',
-  Lainnya: 'other',
-} as const satisfies Record<(typeof GUARANTEE_TYPES)[number], string>;
-
-function guaranteeTypeLabel(value: string): string {
-  const key = GUARANTEE_TYPE_KEY[value as keyof typeof GUARANTEE_TYPE_KEY];
-  return key ? i18n.t(`finance:projectGuarantees.guaranteeType.${key}`) : value;
-}
-
 const DUE_FILTER_VALUES = ['overdue', 'dueSoon'] as const;
-/** Same threshold as the server: an outstanding balance above this can still be settled. */
-const OUTSTANDING_EPSILON = 0.01;
+/** Largest page the list endpoint returns; a larger `limit` is cut to this, which would end the export early. */
+const EXPORT_PAGE_SIZE = 200;
 const FILTER_CLASS = 'w-[calc(50%-0.25rem)] sm:w-48';
 
 const withUnit = (label: string) => (
@@ -82,7 +77,7 @@ const withUnit = (label: string) => (
   </>
 );
 
-const money = (v: string | number | null | undefined) => formatRupiah(toNumber(v) ?? 0, { symbol: false });
+const money = (v: string | number | null | undefined) => exactRupiah(v, { symbol: false });
 
 function errorMessage(err: unknown, fallback: string): string {
   const data = (err as { response?: { data?: { error?: unknown } } })?.response?.data;
@@ -91,10 +86,12 @@ function errorMessage(err: unknown, fallback: string): string {
 
 const activeSettlements = (g: ProjectGuaranteeRow) => (g.settlements ?? []).filter((s) => !s.isCancelled);
 
-/** Settle: open guarantee with a remaining balance. */
-const isSettleable = (g: ProjectGuaranteeRow) => g.status === 'Disetor' && g.outstanding > OUTSTANDING_EPSILON;
+/** A row of an as-of list carries the figures of that day, so nothing may be posted from it. */
+const isAsOfRow = (g: ProjectGuaranteeRow) => g.statusAsOf !== undefined;
+/** Settle: open guarantee with a remaining balance, however small (server rule). */
+const isSettleable = (g: ProjectGuaranteeRow) => !isAsOfRow(g) && g.status === 'Disetor' && g.outstanding > 0;
 /** Cancel the deposit: not cancelled yet and no active settlement (server rule). */
-const isCancellable = (g: ProjectGuaranteeRow) => g.status !== 'Dibatalkan' && activeSettlements(g).length === 0;
+const isCancellable = (g: ProjectGuaranteeRow) => !isAsOfRow(g) && g.status !== 'Dibatalkan' && activeSettlements(g).length === 0;
 
 export const ProjectGuarantees = () => {
   const { t } = useTranslation('finance');
@@ -104,8 +101,11 @@ export const ProjectGuarantees = () => {
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [selected, setSelected] = useState<ProjectGuaranteeRow | null>(null);
   const [settleTarget, setSettleTarget] = useState<ProjectGuaranteeRow | null>(null);
-  const [cancelTarget, setCancelTarget] = useState<{ id: string; guaranteeNumber: string } | null>(null);
+  const [cancelTarget, setCancelTarget] = useState<ProjectGuaranteeRow | null>(null);
+  const [exporting, setExporting] = useState(false);
   const [cancelSettlementTarget, setCancelSettlementTarget] = useState<{ id: string; label: string } | null>(null);
+
+  const asOf = list.filters.asOf;
 
   const canEdit = can('project_guarantee', 'edit');
   // Cancelling also needs the doc.cancel capability (server: requireCap).
@@ -155,6 +155,23 @@ export const ProjectGuarantees = () => {
   // Keep the drawer in sync with refetched rows (e.g. after a settlement is cancelled).
   const selectedRow = selected ? rows?.find((r) => r.id === selected.id) ?? selected : null;
   const summary = summaryQuery.data;
+
+  const handleExport = async () => {
+    setExporting(true);
+    try {
+      const params = { ...list.filterParams, ...(list.params.sort ? { sort: list.params.sort } : {}) };
+      const all = await fetchAllPages<ProjectGuaranteeRow>(ENDPOINT, params, { pageSize: EXPORT_PAGE_SIZE });
+      const fileName = asOf
+        ? t('projectGuarantees.export.fileNameAsOf', { day: asOf })
+        : t('projectGuarantees.export.fileName', { day: todayLocal() });
+      await exportToExcel(toGuaranteeExportRows(all.rows, asOf), fileName);
+      if (all.truncated) toast.warning(t('projectGuarantees.export.truncated', { count: all.rows.length }));
+    } catch (err: unknown) {
+      toast.error(errorMessage(err, t('projectGuarantees.export.failed')));
+    } finally {
+      setExporting(false);
+    }
+  };
 
   const columns = useMemo<ColumnDef<ProjectGuaranteeRow>[]>(
     () => [
@@ -224,12 +241,12 @@ export const ProjectGuarantees = () => {
         meta: { align: 'right' },
         cell: ({ row }) => {
           const g = row.original;
-          const open = g.status !== 'Dibatalkan' && g.outstanding > OUTSTANDING_EPSILON;
+          const open = g.status !== 'Dibatalkan' && g.outstanding > 0;
           return (
             <div className="flex flex-col items-end gap-1">
               <span className={open ? 'font-semibold text-foreground' : 'text-muted-foreground'}>{money(g.outstanding)}</span>
               {/* Mobile: status + due marker stacked here because their columns are hidden. */}
-              <StatusBadge status={g.status} docType="project_guarantee" className="sm:hidden" />
+              <StatusBadge status={g.statusAsOf ?? g.status} docType="project_guarantee" className="sm:hidden" />
               <DueDate dueState={g.dueState} markerOnly className="items-end md:hidden" />
             </div>
           );
@@ -239,7 +256,7 @@ export const ProjectGuarantees = () => {
         id: 'status',
         header: t('projectGuarantees.columns.status'),
         meta: { hideBelow: 'sm' },
-        cell: ({ row }) => <StatusBadge status={row.original.status} docType="project_guarantee" />,
+        cell: ({ row }) => <StatusBadge status={row.original.statusAsOf ?? row.original.status} docType="project_guarantee" />,
       },
       {
         id: 'actions',
@@ -263,7 +280,7 @@ export const ProjectGuarantees = () => {
                   icon: XCircle,
                   tone: 'danger',
                   hidden: !canCancel || !isCancellable(g),
-                  onSelect: () => setCancelTarget({ id: g.id, guaranteeNumber: g.guaranteeNumber }),
+                  onSelect: () => setCancelTarget(g),
                 },
               ]}
             />
@@ -283,12 +300,18 @@ export const ProjectGuarantees = () => {
         title={t('projectGuarantees.title')}
         description={t('projectGuarantees.description')}
         actions={
-          canEdit && (
-            <Button onClick={() => setIsModalOpen(true)}>
-              <ShieldCheck aria-hidden />
-              {t('projectGuarantees.create')}
+          <>
+            <Button variant="outline" onClick={handleExport} loading={exporting} disabled={!guaranteesQuery.data?.total}>
+              <Download aria-hidden />
+              <span className="sr-only sm:not-sr-only">{t('projectGuarantees.export.button')}</span>
             </Button>
-          )
+            {canEdit && (
+              <Button onClick={() => setIsModalOpen(true)}>
+                <ShieldCheck aria-hidden />
+                {t('projectGuarantees.create')}
+              </Button>
+            )}
+          </>
         }
       />
 
@@ -367,7 +390,26 @@ export const ProjectGuarantees = () => {
             options={DUE_FILTER_VALUES.map((value) => ({ value, label: t(`projectGuarantees.filters.dueOption.${value}`) }))}
             className={FILTER_CLASS}
           />
+          <div className="flex w-full items-center gap-2 sm:w-auto">
+            <label htmlFor="pg-as-of" className="whitespace-nowrap text-sm text-muted-foreground">
+              {t('projectGuarantees.asOf.label')}
+            </label>
+            <DateInput
+              id="pg-as-of"
+              value={asOf}
+              onChange={(v) => list.setFilter('asOf', v)}
+              className="min-w-0 flex-1 sm:w-36 sm:flex-none"
+            />
+          </div>
         </FilterBar>
+
+        {asOf && (
+          <ProjectGuaranteeAsOfPanel
+            asOf={asOf}
+            summary={summary?.asOf === asOf ? (summary as GuaranteeAsOfSummary) : undefined}
+            onClear={() => list.setFilter('asOf', '')}
+          />
+        )}
 
         <DataTable
           {...listTableProps(list, guaranteesQuery.data?.total)}
@@ -410,15 +452,15 @@ export const ProjectGuarantees = () => {
         }
         onCancel={
           canCancel && selectedRow && isCancellable(selectedRow)
-            ? () => setCancelTarget({ id: selectedRow.id, guaranteeNumber: selectedRow.guaranteeNumber })
+            ? () => setCancelTarget(selectedRow)
             : undefined
         }
         onCancelSettlement={
-          canCancel && selectedRow?.status !== 'Dibatalkan'
+          canCancel && selectedRow && !isAsOfRow(selectedRow) && selectedRow.status !== 'Dibatalkan'
             ? (s: GuaranteeSettlementRow) =>
                 setCancelSettlementTarget({
                   id: s.id,
-                  label: `${formatDate(s.date)} · ${formatRupiah((toNumber(s.returnAmount) ?? 0) + (toNumber(s.forfeitAmount) ?? 0))}`,
+                  label: `${formatDate(s.date)} · ${exactRupiah((toNumber(s.returnAmount) ?? 0) + (toNumber(s.forfeitAmount) ?? 0))}`,
                 })
             : undefined
         }
@@ -439,6 +481,7 @@ export const ProjectGuarantees = () => {
             party: settleTarget.party ?? undefined,
             amount: toNumber(settleTarget.amount) ?? 0,
             outstanding: settleTarget.outstanding,
+            earliestDay: earliestSettlementDay(settleTarget),
           }}
         />
       )}
@@ -447,7 +490,9 @@ export const ProjectGuarantees = () => {
         open={cancelTarget !== null}
         onOpenChange={(open) => !open && setCancelTarget(null)}
         title={t('projectGuarantees.cancelDialog.title')}
-        description={t('projectGuarantees.cancelDialog.description', { number: cancelTarget?.guaranteeNumber ?? '' })}
+        description={cancelTarget?.isOpening
+          ? t('projectGuarantees.cancelDialog.openingDescription', { number: cancelTarget.guaranteeNumber })
+          : t('projectGuarantees.cancelDialog.description', { number: cancelTarget?.guaranteeNumber ?? '' })}
         confirmLabel={t('projectGuarantees.confirmCancel')}
         tone="danger"
         loading={cancelMutation.isPending}
