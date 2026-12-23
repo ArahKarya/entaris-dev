@@ -7,7 +7,7 @@ import { logger } from '../lib/logger';
 import type { CallToolResult } from '@modelcontextprotocol/sdk/types.js';
 import { emitCall } from './callBus';
 import { buildCard, type CardHint } from './cards';
-import { buildIdentityBlock, type IdentityChannel } from '../ai/identityBlock';
+import { buildIdentityBlock, neutralizeUserText, type IdentityChannel } from '../ai/identityBlock';
 import { claimIdempotency, finishClaimed, hashArgs, recordCall, releaseClaim, type CallDecision } from './callLog';
 import type { ActorContext } from './context';
 import { callHandler, ArgsError, missingRequired, validateArgs } from './execute';
@@ -18,6 +18,7 @@ import { effectiveUserTier } from './policy';
 import { buildPreview } from './preview';
 import { queueToolCall } from './queue';
 import { formatHandlerResult, type AgentResult } from './resultFormat';
+import { neutralizeDeep } from './resultSource';
 import { allowedToolsFor, decideCall, loadActiveTools, type CallVerdict, type ToolEntry } from './toolAccess';
 
 export interface CallContext {
@@ -45,6 +46,12 @@ function errorResult(message: string, extra: Record<string, unknown> = {}): Agen
 
 function toCallToolResult(r: AgentResult): CallToolResult {
   return { content: [{ type: 'text', text: r.text }], structuredContent: r.structured, isError: r.isError };
+}
+
+/** The result as the agent may read it: text from the data cannot pose as an identity block or turn marker. */
+function neutralized(r: AgentResult): AgentResult {
+  const structured = neutralizeDeep(r.structured) as Record<string, unknown>;
+  return { isError: r.isError, structured, text: r.isError ? neutralizeUserText(r.text) : JSON.stringify(structured) };
 }
 
 const fromMeta = (m: MetaResult): AgentResult => ({ isError: m.isError, structured: m.structured, text: JSON.stringify(m.structured) });
@@ -192,7 +199,7 @@ async function previewDomainTool(ctx: CallContext, rawArgs: Record<string, unkno
   if (!checked.ok) return checked.outcome;
   const { entry, verdict, args } = checked.call;
   const structured = (await buildPreview(entry.tool, verdict.decision, args)) as unknown as Record<string, unknown>;
-  return { result: { isError: false, structured, text: JSON.stringify(structured) }, decision: 'allowed' };
+  return { result: neutralized({ isError: false, structured, text: '' }), decision: 'allowed' };
 }
 
 async function runDomainTool(
@@ -225,7 +232,7 @@ async function runDomainTool(
       return {
         risk: tool.risk,
         idemKey: undefined,
-        outcome: { result: { isError: false, structured: body, text: JSON.stringify(body) }, decision: 'allowed', error: 'idempotent_replay' },
+        outcome: { result: neutralized({ isError: false, structured: body, text: '' }), decision: 'allowed', error: 'idempotent_replay' },
       };
     }
     if (claim.kind === 'inflight') {
@@ -235,6 +242,7 @@ async function runDomainTool(
   }
 
   const finish = async (o: Outcome): Promise<{ outcome: Outcome; risk: string; idemKey?: string }> => {
+    o.result = neutralized(o.result);
     if (!o.result.isError) {
       const card = buildCard(name, o.result.structured);
       if (card) {
@@ -283,7 +291,7 @@ async function runDomainTool(
       actor: { id: ctx.actor.id, role: ctx.actor.role },
       tokenName: ctx.token.name, channel: ctx.actor.channel, clientIp: ctx.clientIp, ref: ctx.actor.ref,
     });
-    const formatted = formatHandlerResult(res);
+    const formatted = formatHandlerResult(res, undefined, { tool, args });
     const decision: CallDecision = res.status === 401 || res.status === 403 ? 'denied' : res.status >= 500 ? 'error' : 'allowed';
     return finish({
       result: formatted,
