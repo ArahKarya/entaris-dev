@@ -523,7 +523,8 @@ d('guarantees registered without a journal (registerOnly)', () => {
       const refused = await registerOnly(w);
       expect(refused).toMatchObject({ status: 400, body: { code: GUARANTEE_BALANCE_UNAVAILABLE } });
       expect(refused.body.error).toContain(`Rp 200000000.00 di akun ${accA.accountNumber} `);
-      expect(refused.body.error).toContain(`ke ${accB.accountNumber} ${accB.name} dengan jurnal bertanggal ${y1('01-01')}`);
+      expect(refused.body.error).toContain(`Petakan Uang Jaminan Proyek kembali ke ${accA.accountNumber} ${accA.name}`);
+      expect(refused.body.error).toContain(`dipindah lagi ke ${accB.accountNumber} ${accB.name}`);
       expect(await registerOnly(w, { amount: 1 })).toMatchObject({ status: 400, body: { code: GUARANTEE_BALANCE_UNAVAILABLE } });
       expect(await tx.projectGuarantee.count({ where: { partyId: w.customer.id } })).toBe(0);
       // Unregistered money of B does not cover it either: A's balance never moved to B.
@@ -532,12 +533,14 @@ d('guarantees registered without a journal (registerOnly)', () => {
       await tx.accountingLedgerEntry.updateMany({ where: { referenceId: journal.id }, data: { isCancelled: true } });
       await tx.journalEntry.update({ where: { id: journal.id }, data: { status: 'Cancelled' } });
 
-      // Moved as the message says, it is registered on the current account and stays with it.
-      await postReportJournal(tx, w, { at: y1('01-01'), accountRule: DOCUMENT_RULE, lines: [{ accountId: b, debit: 200 * JT }, { accountId: a, credit: 200 * JT }] });
+      // The way the message gives: the role goes back, the guarantee is registered, the role moves on with the balance.
+      expect(await remap(w, a)).toEqual([]);
       const created = await registerOnly(w);
       expect(created.status, JSON.stringify(created.body)).toBe(201);
-      expect(created.body.guaranteeAccountId).toBe(b);
+      expect(created.body.guaranteeAccountId).toBe(a);
       expect(await registerOnly(w, { amount: 1 })).toMatchObject({ status: 400, body: { code: GUARANTEE_BALANCE_UNAVAILABLE } });
+      clockAt(y1('02-01'));
+      expect(await remap(w, b)).toHaveLength(1);
       clockAt(y1('03-01'));
       expect(await creditOf(tx, (await settle(w, created.body.id, y1('03-01'), 50 * JT)).body.settlement.id)).toEqual([b]);
       const swept = await callRoute(systemAccountsRouter, 'post', '/:role/sweep', {

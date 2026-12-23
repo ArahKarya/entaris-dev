@@ -135,8 +135,12 @@ async function sharedAccountOf(tx: Tx, c: OpeningCandidate): Promise<SharedAccou
   return row && { account: row.accountId === c.account.id ? c.account : c.heldBy, role: row.role as SystemAccountRole };
 }
 
-const handMadeBalanceError = ({ account, handMade }: OpeningCandidate, current: MappedAccount, openingDay: Day): BusinessError => new BusinessError(
-  `Rp ${handMade.toFixed(2)} di akun ${account.accountNumber} ${account.name} dijurnal manual sesudah peran Uang Jaminan Proyek meninggalkan akun itu, jadi tidak ikut pindah saat akun bekas peran disapu. Pindahkan jumlah itu ke ${current.accountNumber} ${current.name} dengan jurnal bertanggal ${openingDay}, lalu daftarkan lagi.`,
+/**
+ * The guarantee account takes no journal from a person, so the money cannot be moved to it. With the role
+ * back on the former account its whole balance is the role's again, and the next move takes it along.
+ */
+const handMadeBalanceError = ({ account, handMade }: OpeningCandidate, current: MappedAccount): BusinessError => new BusinessError(
+  `Rp ${handMade.toFixed(2)} di akun ${account.accountNumber} ${account.name} dijurnal manual sesudah peran Uang Jaminan Proyek meninggalkan akun itu, jadi tidak ikut pindah saat akun bekas peran disapu. Petakan Uang Jaminan Proyek kembali ke ${account.accountNumber} ${account.name} di Pengaturan > Akun Sistem (saldo ikut dipindah), lalu daftarkan lagi. Sesudah itu peran boleh dipindah lagi ke ${current.accountNumber} ${current.name}.`,
   GUARANTEE_BALANCE_UNAVAILABLE,
 );
 
@@ -160,7 +164,7 @@ async function openingAccount(tx: Tx, amount: Decimal, openingDay: Day): Promise
     );
   }
   const written = candidates.find((c) => c.handMade.gt(0) && c.withHandMade.gte(amount));
-  if (written) throw handMadeBalanceError(written, candidates[0].account, openingDay);
+  if (written) throw handMadeBalanceError(written, candidates[0].account);
   const best = candidates.reduce((top, c) => (
     c.available.gt(top.available) || (c.available.eq(top.available) && c.onOpening.gt(top.onOpening)) ? c : top));
   throw new BusinessError(
