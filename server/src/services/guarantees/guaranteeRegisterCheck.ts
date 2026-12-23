@@ -61,12 +61,11 @@ function noteOf(accountId: string, figures: GuaranteeAccountFigures | undefined,
 }
 
 /**
- * The accounts whose ledger balance at the end of `asOf` differs from the guarantees standing on them:
- * every account the register uses, plus the PROJECT_GUARANTEE account and the former ones that still
- * hold its money (a balance nobody registered).
- * [] = the register matches.
+ * Every account the register uses on `asOf`, plus the PROJECT_GUARANTEE account and the former ones that
+ * still hold its money (a balance nobody registered), with the ledger balance next to the guarantees
+ * standing on it.
  */
-export async function findGuaranteeRegisterDiffs(db: Db, { asOf }: { asOf: Day }): Promise<GuaranteeRegisterDiff[]> {
+export async function compareGuaranteeAccounts(db: Db, asOf: Day): Promise<GuaranteeRegisterDiff[]> {
   const trail = await loadRoleTrail(db, 'PROJECT_GUARANTEE');
   const perAccount = registerPerAccount(await loadGuaranteeFacts(db), trail, asOf);
   const mappings = await db.systemAccountMapping.findMany({ select: { role: true, accountId: true } });
@@ -79,12 +78,15 @@ export async function findGuaranteeRegisterDiffs(db: Db, { asOf }: { asOf: Day }
   });
   const gl = await accountBalancesAsOf(db, asOf, { accountIds: ids });
   const unknown = perAccount.has(UNKNOWN_ACCOUNT) ? [{ id: UNKNOWN_ACCOUNT, accountNumber: '-', name: '-' }] : [];
-  return [...accounts, ...unknown]
-    .map(({ id, accountNumber, name }): GuaranteeRegisterDiff => {
-      const held = gl.get(id)?.balance ?? ZERO;
-      const register = new Prisma.Decimal(perAccount.get(id)?.register.toString() ?? 0);
-      const note = noteOf(id, perAccount.get(id), shared);
-      return { accountId: id, accountNumber, name, gl: held, register, difference: held.sub(register), ...(note ? { note } : {}) };
-    })
-    .filter((row) => !row.difference.isZero());
+  return [...accounts, ...unknown].map(({ id, accountNumber, name }): GuaranteeRegisterDiff => {
+    const held = gl.get(id)?.balance ?? ZERO;
+    const register = new Prisma.Decimal(perAccount.get(id)?.register.toString() ?? 0);
+    const note = noteOf(id, perAccount.get(id), shared);
+    return { accountId: id, accountNumber, name, gl: held, register, difference: held.sub(register), ...(note ? { note } : {}) };
+  });
+}
+
+/** The accounts whose ledger balance at the end of `asOf` differs from the guarantees standing on them; [] = the register matches. */
+export async function findGuaranteeRegisterDiffs(db: Db, { asOf }: { asOf: Day }): Promise<GuaranteeRegisterDiff[]> {
+  return (await compareGuaranteeAccounts(db, asOf)).filter((row) => !row.difference.isZero());
 }
