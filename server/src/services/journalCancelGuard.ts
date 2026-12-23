@@ -10,11 +10,16 @@
 import type { Prisma } from '@prisma/client';
 import { assertJournalNotLinkedToAsset } from './assets/assetJournalLink';
 import { DEPOSIT_REFUND_MENU_MESSAGE, isDepositRefundJournal } from './depositRefundCancel';
+import { isRepairSourceKey } from './ledger/journalSource';
+import { BusinessError } from '../utils/errors';
 
 type Tx = Prisma.TransactionClient;
 
 /** Error code: the Journal menu cancels only hand-made journals. */
 export const JOURNAL_NOT_MANUAL = 'JOURNAL_NOT_MANUAL';
+
+/** Error code: a party correction of a repair script, MANUAL by source type, is undone with its run. */
+export const JOURNAL_REPAIR_USE_UNDO = 'JOURNAL_REPAIR_USE_UNDO';
 
 export const JOURNAL_NOT_MANUAL_MESSAGE =
   'Jurnal ini tidak dibuat manual (asalnya modul lain atau tidak tercatat), jadi tidak bisa dibatalkan dari menu Jurnal. Batalkan dari dokumen sumbernya, atau buat jurnal balik manual untuk mengoreksinya.';
@@ -29,7 +34,7 @@ const PRICE_REVISION_NARRATION = /^Revisi harga /;
 /**
  * Returns the reason the journal cannot be cancelled from the Journal menu, or null. The acquisition
  * journal of a registered fixed asset throws with its own code (JOURNAL_LINKED_FIXED_ASSET), as a void
- * through voidJournalInTx does.
+ * through voidJournalInTx does, and so does the journal of a repair script (JOURNAL_REPAIR_USE_UNDO).
  */
 export async function journalMenuCancelBlockReason(tx: Tx, journalId: string): Promise<string | null> {
   const entry = await tx.journalEntry.findUnique({
@@ -38,6 +43,7 @@ export async function journalMenuCancelBlockReason(tx: Tx, journalId: string): P
       entryNumber: true,
       narration: true,
       sourceType: true,
+      sourceKey: true,
       fiscalYear: { select: { name: true, isClosed: true } },
       payment: { select: { id: true } },
       stockMovement: { select: { id: true } },
@@ -59,6 +65,12 @@ export async function journalMenuCancelBlockReason(tx: Tx, journalId: string): P
     return `Tahun buku ${entry.fiscalYear.name} sudah ditutup. Jurnal di tahun tertutup tidak bisa dibatalkan; buat jurnal koreksi di periode berjalan.`;
   }
   await assertJournalNotLinkedToAsset(tx, journalId);
+  if (isRepairSourceKey(entry.sourceKey)) {
+    throw new BusinessError(
+      'Jurnal ini dibuat skrip perbaikan data lama. Membatalkannya hanya lewat undo run perbaikannya oleh operator, dengan persetujuan akuntan.',
+      JOURNAL_REPAIR_USE_UNDO,
+    );
+  }
   if (entry.payment) {
     return 'Jurnal ini terkait pembayaran. Batalkan dari modul Pembayaran.';
   }

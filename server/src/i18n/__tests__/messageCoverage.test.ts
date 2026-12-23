@@ -110,6 +110,9 @@ const IGNORED = new Set<string>([
   // scripts/repair/e3-value-baseline.ts), CLI and tests only.
   'Value-ledger data markers not found in {0}',
   'Value-ledger data part of {0} is not a single DO block',
+  // legacy repair (step 11)
+  // Programming error of the repair key builder (services/ledger/journalSource.ts sourceKeys.repair), never reaches a client.
+  'sourceKey repair part "{0}" must match {1}',
 ]);
 
 /** Machine-readable error codes (`engine_busy`, `turn_in_progress`) are mapped to text by the client. */
