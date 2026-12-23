@@ -36,6 +36,11 @@ export interface LedgerFilter {
   excludeDocumentsOnlyOn?: readonly string[];
   /** Journal sources left out, e.g. ['OPENING'] for cash flow. */
   excludeSourceTypes?: readonly JournalSourceType[];
+  /**
+   * Leaves out the rows booked to a closed year: what an income or expense account still holds, as in
+   * coa/accountStructure.ts, since the close moved the rest to retained earnings.
+   */
+  openYearsOnly?: boolean;
   /** Default every row, with or without a party; an empty list matches nothing. */
   partyIds?: readonly string[];
   /**
@@ -119,6 +124,7 @@ export function scopeSql(f: LedgerFilter = {}, extra: readonly Prisma.Sql[] = []
   if (f.accountIds) {
     parts.push(f.accountIds.length > 0 ? Prisma.sql`ale.account_id IN (${Prisma.join([...f.accountIds])})` : Prisma.sql`false`);
   }
+  if (f.openYearsOnly) parts.push(Prisma.sql`ale.fiscal_year_id IN (SELECT id FROM fiscal_years WHERE is_closed = false)`);
   if (f.excludeDocumentsOnlyOn && f.excludeDocumentsOnlyOn.length > 0) {
     parts.push(Prisma.sql`EXISTS (
       SELECT 1 FROM accounting_ledger_entries doc
