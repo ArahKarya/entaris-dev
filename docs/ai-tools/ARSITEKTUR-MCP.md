@@ -86,6 +86,12 @@ Manusia di Entaris > Persetujuan:
   - Restart: panggilan `inflight` dari proses sebelumnya menjadi `uncertain`.
   - Merapikan riwayat (opsional): `POST /api/ai/mcp/calls/:id/resolve {outcome: sudah_tercatat | belum_tercatat, notes?}` oleh pemegang hak memutus persetujuan, tidak lewat AIRA, dicatat di jejak audit.
   - Kembali ke versi sebelum ini: versi itu tidak mengenali kunci baru (berawalan orang), jadi panggilan lama yang dikirim ulang akan berjalan lagi. Matikan AIRA, periksa dan tutup dulu panggilan `uncertain`, dan minta agen tidak mengirim ulang panggilan dari sebelum pergantian. Kunci lama tanpa awalan yang berstatus `uncertain` akan dijawab sukses oleh versi itu; ubah dulu dengan `UPDATE mcp_call_logs SET decision = 'inflight' WHERE decision = 'uncertain' AND idempotency_key IS NOT NULL;` selagi server berhenti.
+- **Pilihan pengaman Admin** (`services/airaSwitches.ts`, tabel `aira_switches`): penjaga yang membatasi agen lebih dari levelnya. **Semua mati** sampai super-admin menyalakannya di Pengaturan > AIRA (MCP) > "Pengaman dan fitur lanjutan"; tidak ada baris = mati, dan migrasi, seed, atau variabel lingkungan tidak pernah menyalakannya. Selama mati, keputusan tier di atas tidak berubah. Dibaca pada tiap panggilan tulis tanpa cache.
+  - `wajib_kunci`: panggilan tulis tanpa `idempotencyKey` ditolak di semua level (`IDEMPOTENCY_KEY_REQUIRED`). `pratinjau_tool` dan bacaan tidak terpengaruh.
+  - `tahan_sesudah_tak_pasti`: selama orang itu punya panggilan `uncertain` di tool yang sama (juga sesudah `sudahDicek`), panggilan yang seharusnya langsung menjadi permintaan persetujuan (`pending_approval` + `ditahan_oleh`), kecuali draf. Panggilan yang persis sama tetap dijawab `needs_check` lebih dulu. Lepas sesudah kunci yang sama menemukan hasil aslinya atau orang menutup panggilan itu di riwayat.
+  - Permintaan yang lahir dari pilihan pengaman ditandai server di payload (`hanya_orang`) dan hanya bisa diputus dari sesi manusia; `appr_approve`, `appr_reject`, dan `appr_request_revision` dijawab 403 `APPROVAL_HUMAN_ONLY`. Permintaan lain tidak terpengaruh.
+  - Tabel belum ada = semua mati. Galat baca lain: bacaan jalan, panggilan tulis dan pratinjaunya dijawab "coba lagi" tanpa dijalankan.
+  - Mengubahnya: super-admin aktif (dibaca ulang dari `users`), sesi tanpa `via`, alasan minimal 10 karakter, satu transaksi dengan baris audit `AIRA_SWITCH_CHANGED`. Bila audit gagal ditulis, mengetatkan tetap jadi dan melonggarkan batal.
 - **Mode ringkas** (`X-Entaris-Tools: compact` atau `?mode=compact`): `tools/list` hanya memuat meta-tool + `panggil_tool({tool,args})` dan **tidak butuh aktor**. Wajib dipakai klien yang membatasi konteks: `tools/list` penuh untuk Admin ~445 KB (±465 definisi).
 
 ## Keputusan keamanan
@@ -105,7 +111,7 @@ Manusia di Entaris > Persetujuan:
 
 ## Admin REST (`requireCap('rbac.manage')`)
 
-`GET/PUT /api/ai/mcp/status` · `GET/POST /api/ai/mcp/tokens` · `PATCH/DELETE /api/ai/mcp/tokens/:id` (+ `POST .../revoke`) · `POST /api/ai/mcp/tokens/:id/rotate-secret` · `GET /api/ai/mcp/calls` (halaman `{data,total,page,limit}`; filter `decision,tool,tokenId,actor,startDate,endDate`) · `POST /api/ai/mcp/calls/:id/resolve`. Override per tool: `GET /api/ai/config/tools`, `PATCH /api/ai/config/tools/:name`.
+`GET/PUT /api/ai/mcp/status` · `GET/POST /api/ai/mcp/tokens` · `PATCH/DELETE /api/ai/mcp/tokens/:id` (+ `POST .../revoke`) · `POST /api/ai/mcp/tokens/:id/rotate-secret` · `GET /api/ai/mcp/calls` (halaman `{data,total,page,limit}`; filter `decision,tool,tokenId,actor,startDate,endDate`) · `POST /api/ai/mcp/calls/:id/resolve` · `GET /api/ai/mcp/switches` · `PUT /api/ai/mcp/switches/:key {enabled, reason}` (super-admin). Override per tool: `GET /api/ai/config/tools`, `PATCH /api/ai/config/tools/:name`.
 
 ## Konteks & fakta terverifikasi
 

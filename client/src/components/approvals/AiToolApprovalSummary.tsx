@@ -11,6 +11,8 @@ interface AiToolPayload {
   channel?: string | null;
   risk?: string;
   lastError?: string;
+  /** The AIRA guard option that made this request. */
+  hanya_orang?: string;
   result?: { status?: number; at?: string };
 }
 
@@ -41,6 +43,9 @@ export function AiToolApprovalSummary({ payload, status }: { payload: Record<str
           </p>
         </div>
       </div>
+      {p.hanya_orang === 'tahan_sesudah_tak_pasti' && status === 'Pending' && (
+        <p className="rounded-md border border-warning/30 bg-warning-subtle px-3 py-2 text-xs text-warning-text">{t('aiTool.heldAfterUncertain')}</p>
+      )}
       {p.lastError && status === 'Pending' && (
         <p role="alert" className="rounded-md border border-warning/30 bg-warning-subtle px-3 py-2 text-xs text-warning-text">
           <span className="font-medium">{t('aiTool.lastError')}</span> {p.lastError}
