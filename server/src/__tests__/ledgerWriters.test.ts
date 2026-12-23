@@ -35,6 +35,8 @@ const ALLOWLIST: Record<string, Counts> = {
   'services/openingStockImport.ts': { 'journalEntry.create': 1, 'accountingLedgerEntry.createMany': 1 },
   'services/paymentSubmit.ts': { 'journalEntry.create': 4, 'accountingLedgerEntry.createMany': 4 },
   'services/purchaseInvoiceSubmit.ts': { 'journalEntry.create': 1, 'accountingLedgerEntry.createMany': 1 },
+  // One-off repair (step 11): remove with scripts/repair/e11-ale-stale-void.ts. Cancels the ledger rows of cancelled and draft journals, and its undo.
+  'services/repair/aleStaleVoid.ts': { 'sql:UPDATE accounting_ledger_entries': 1 },
   'services/salesInvoiceSubmit.ts': { 'journalEntry.create': 2, 'accountingLedgerEntry.createMany': 2 },
   'services/salesReturnSubmit.ts': { 'journalEntry.create': 2, 'accountingLedgerEntry.createMany': 2 },
   'utils/journalCancel.ts': { 'accountingLedgerEntry.updateMany': 1 },

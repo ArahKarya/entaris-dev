@@ -126,6 +126,9 @@ const IGNORED = new Set<string>([
   'DATABASE_URL is not set.',
   'Repair plan keys repeat or hold ":" or a space: {0}',
   'periodStatusNoLock: no dates to check',
+  // scripts/repair/e11-ale-stale-void.ts (services/repair/aleStaleVoid.ts), CLI only.
+  'Ledger rows to void or reactivate changed under the lock: {0} of {1} left',
+  'The audit row of {0} names no ledger rows to reactivate',
   // Programming error of the repair key builder (services/ledger/journalSource.ts sourceKeys.repair), never reaches a client.
   'sourceKey repair part "{0}" must match {1}',
 ]);

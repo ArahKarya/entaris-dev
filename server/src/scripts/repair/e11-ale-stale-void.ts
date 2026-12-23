@@ -1,0 +1,37 @@
+// Active ledger rows of Cancelled and Draft journals (E2-R3, E2-R14; plan step 11, PR-11.L1). Dry run by
+// default. It cancels the ledger rows and posts nothing. One line per journal in the CSV:
+//   repair             the document is cancelled or gone, or there is none: --apply cancels the rows
+//   review             see `cause` and `note`; 'cash-lines' takes the decision `apply`, 'manual-draft' `void-ale`,
+//                      both `skip` unless the accountant writes it
+//   closed-year        a journal or ledger row in a closed year: the reversal of today is in <out>.corrections.csv
+//   period-locked      on or before the period lock date: move the lock back first
+//   handled-elsewhere  legacy STT cancel: e1-stt-cancel-model
+// Runbook stage R2, after e1-stt-cancel-model and e2-orphan-ale-repair and before e11-ale-resync. Run
+// e1-journal-source-backfill first: a journal without a source type is 'source-unknown' here.
+//
+// Usage (from server/, DATABASE_URL set):
+//   node dist/scripts/repair/e11-ale-stale-void.js --out <a>.csv
+//   node dist/scripts/repair/e11-ale-stale-void.js --decisions <decisions>.csv --out <b>.csv
+//   node dist/scripts/repair/e11-ale-stale-void.js --apply --approved-plan <b>.manifest.json --approved-hash <12 characters> \
+//     [--decisions <decisions>.csv] --approved-by "<accountant>" --approval-ref "<memo>" --operator-user <username> --out <result>.csv
+//   node dist/scripts/repair/e11-ale-stale-void.js --undo <runId> --approved-by "<accountant>" --approval-ref "<memo>" --operator-user <username>
+
+import type { AleMismatchScope } from '../../services/ledger/aleSyncCheck';
+import {
+  ALE_STALE_VOID_SCRIPT, aleStaleVoidStep, planAleStaleVoid, previewAleStaleVoid, reactivateAle,
+} from '../../services/repair/aleStaleVoid';
+import { repairMain, type RepairScript } from './lib/repairCli';
+
+/** The script over the whole book; tests limit it to their journals and set the clock. */
+export function aleStaleVoidScript({ scope, clock }: { scope?: AleMismatchScope; clock?: () => Date } = {}): RepairScript {
+  return {
+    name: ALE_STALE_VOID_SCRIPT,
+    version: 1,
+    plan: (tx, { now }) => planAleStaleVoid(tx, now, scope),
+    preview: previewAleStaleVoid,
+    step: aleStaleVoidStep(clock),
+    undo: { 'reactivate-ale': reactivateAle },
+  };
+}
+
+if (require.main === module) void repairMain(aleStaleVoidScript());
