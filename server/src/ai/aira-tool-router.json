@@ -9412,7 +9412,7 @@
       "group": "Bank & Kas",
       "toolset": "pengajuan-pembayaran",
       "module": "payment_request",
-      "desc": "Buku pembantu uang muka karyawan per tanggal: siapa memegang uang muka berapa pada akhir hari asOf, dari Pengajuan Dana (uang muka dan perjalanan dinas, dikurangi pertanggungjawaban) ditambah kasbon Buku Kas (uang_muka dikurangi terima_kasbon), dan perbandingannya dengan saldo akun Uang Muka Karyawan (1.5.6) di Buku Besar. Dihitung dari tanggal jurnal yang masih aktif. Pakai untuk pertanyaan sisa kasbon seseorang, umur uang muka, atau posisi per akhir bulan/tahun. Baris employeeId null = baris kasbon lama tanpa karyawan; tetapkan lewat kas_baris_tetapkan_karyawan.",
+      "desc": "Buku pembantu uang muka karyawan per tanggal: siapa memegang uang muka berapa pada akhir hari asOf, dari Pengajuan Dana (uang muka dan perjalanan dinas, dikurangi pertanggungjawaban) ditambah kasbon Buku Kas (uang_muka dikurangi terima_kasbon) dan saldo awal kasbon per karyawan, dan perbandingannya dengan saldo akun Uang Muka Karyawan (1.5.6) di Buku Besar. Dihitung dari tanggal jurnal yang masih aktif. Pakai untuk pertanyaan sisa kasbon seseorang, umur uang muka, atau posisi per akhir bulan/tahun. Baris employeeId null = baris kasbon lama tanpa karyawan; tetapkan lewat kas_baris_tetapkan_karyawan.",
       "risk": "read",
       "roles": [
         "Admin",
@@ -9459,7 +9459,7 @@
       "output": {
         "data": "array<object>"
       },
-      "outputSummary": "{ data[{employeeId, name, isActive, balance, requestBalance, cashBookBalance, oldestDays, documents[{source REQUEST|CASH_BOOK, id, number, journalEntryId, day, description, amount, remaining, ageDays, settlementStatus}]}], total, page, limit, asOf, totals{balance, requestBalance, cashBookBalance}, accounts[{accountId, accountNumber, name, gl, register, difference, note}] }. documents hanya yang masih bersisa pada asOf; jumlah remaining = balance. Pengembalian kasbon menutup kasbon tertua dulu. settlementStatus adalah status SEKARANG (bisa SETTLED walau pada asOf belum), null pada REQUEST = dibayar tanpa pertanggungjawaban. totals mencakup semua karyawan yang cocok, bukan hanya halaman ini. accounts: difference = gl - register, note remapResidue = sapu akun bekas peran (sysacct_sweep), sharedAccount = akun juga dipakai peran lain; accounts null bila pemanggil hanya boleh melihat miliknya.",
+      "outputSummary": "{ data[{employeeId, name, isActive, balance, requestBalance, cashBookBalance, oldestDays, documents[{source REQUEST|CASH_BOOK|OPENING, id, number, journalEntryId, day, description, amount, remaining, ageDays, settlementStatus}]}], total, page, limit, asOf, totals{balance, requestBalance, cashBookBalance}, accounts[{accountId, accountNumber, name, gl, register, difference, note}] }. documents hanya yang masih bersisa pada asOf; jumlah remaining = balance. Pengembalian kasbon menutup kasbon tertua dulu, saldo awal termasuk. OPENING = saldo awal kasbon (number dan journalEntryId null), termasuk dalam cashBookBalance. settlementStatus adalah status SEKARANG (bisa SETTLED walau pada asOf belum), null pada REQUEST = dibayar tanpa pertanggungjawaban. totals mencakup semua karyawan yang cocok, bukan hanya halaman ini. accounts: difference = gl - register, note remapResidue = sapu akun bekas peran (sysacct_sweep), sharedAccount = akun juga dipakai peran lain; accounts null bila pemanggil hanya boleh melihat miliknya.",
       "handler": "GET /api/payment-requests/advances",
       "permAction": "view",
       "enabled": true,
@@ -16033,7 +16033,7 @@
         "400 JOURNAL_USE_DEPOSIT_REFUND_CANCEL: jurnal refund uang muka; batalkan lewat cdep_refund_cancel/vdep_refund_cancel (tombol \"Batalkan refund\" di menu Uang Muka)",
         "400 JOURNAL_NOT_MANUAL: jurnal bukan buatan manusia (sumber modul/sistem, atau jurnal lama yang sumbernya tidak tercatat), atau terhubung ke dokumen modul (pembayaran, stok, aplikasi/offset uang muka, tutup buku, penyusutan, revisi harga, GA, pengajuan dana, uang jaminan); batalkan dari dokumen sumbernya atau buat jurnal balik manual",
         "400 STALE_STATUS: permintaan lain (klik ganda/retry) sudah membatalkan dokumen ini lebih dulu; tidak ada yang dibalik dua kali. Muat ulang lalu periksa statusnya.",
-        "400 ACCOUNT_CONTROL: jurnal memuat akun kontrol (Piutang, Hutang, Uang Muka, Persediaan, Hutang Belum Tagih) atau akun PPN, atau akun register (akumulasi penyusutan, uang jaminan proyek, hutang reimburse karyawan), dan user tidak memegang journal.control; minta Admin membatalkannya. Jurnal kasbon dari Buku Kas (CASH_BOOK) ke Uang Muka Karyawan cukup doc.cancel",
+        "400 ACCOUNT_CONTROL: jurnal memuat akun kontrol (Piutang, Hutang, Uang Muka, Persediaan, Hutang Belum Tagih) atau akun PPN, atau akun register (akumulasi penyusutan, uang jaminan proyek, uang muka karyawan, hutang reimburse karyawan), dan user tidak memegang journal.control; minta Admin membatalkannya. Jurnal kasbon dari Buku Kas (CASH_BOOK) ke Uang Muka Karyawan cukup doc.cancel",
         "400 CASH_BOOK_ADVANCE_EXCEEDED: jurnal kasbon (uang_muka) Buku Kas yang sudah dikembalikan karyawannya; batalkan jurnal pengembaliannya dulu, atau pindahkan lewat kas_baris_tetapkan_karyawan",
         "403: tanpa capability doc.cancel",
         "400: alasan pembatalan maksimal 500 karakter"
@@ -22635,7 +22635,7 @@
         "400 PERIOD_LOCKED: tanggal dokumen pada atau sebelum tanggal kunci periode bulanan (period_lock_get); minta pemegang hak period.lock memundurkan kunci",
         "400 MANUAL_IN_ZERO_COST: stok masuk / Penyesuaian Stok + tanpa unitCost > 0; isi harga satuan",
         "400 OFFSET_REQUIRED: stok masuk / Penyesuaian Stok + tanpa offsetAccountId; pilih akun lawan",
-        "400 ACCOUNT_CONTROL / ACCOUNT_GROUP / ACCOUNT_INACTIVE: akun lawan adalah Ekuitas Saldo Awal, akun kontrol (piutang, hutang, uang muka, persediaan, hutang belum ditagih), akun akumulasi penyusutan, uang jaminan proyek, dan hutang reimburse karyawan, akun pajak, akun grup, atau akun nonaktif",
+        "400 ACCOUNT_CONTROL / ACCOUNT_GROUP / ACCOUNT_INACTIVE: akun lawan adalah Ekuitas Saldo Awal, akun kontrol (piutang, hutang, uang muka, persediaan, hutang belum ditagih), akun akumulasi penyusutan, uang jaminan proyek, uang muka karyawan, dan hutang reimburse karyawan, akun pajak, akun grup, atau akun nonaktif",
         "400 STOCK_OFFSET_INVENTORY: akun lawan berada di kelompok akun persediaan",
         "400 INVENTORY_VARIANCE_UNSAFE: stok keluar tanpa akun lawan sementara akun Selisih Persediaan dipetakan ke akun grup atau sama dengan akun Pembulatan; isi offsetAccountId atau minta akuntan memetakan akun Selisih Persediaan tersendiri",
         "400 ACCOUNT_MAPPING_MISSING: stok keluar tanpa akun lawan sementara akun Selisih Persediaan belum dipetakan"
@@ -23292,7 +23292,7 @@
       "group": "Akuntansi",
       "toolset": "akuntansi",
       "module": "journal",
-      "desc": "Membuat jurnal manual langsung berstatus Submitted (tidak ada draft) pada tahun buku terbuka sesuai tanggal. Minimal 2 baris bernilai, total debit harus tepat sama dengan total kredit (tanpa toleransi), maksimal 2 angka desimal, dan satu baris tidak boleh berisi debit sekaligus kredit. Akun harus akun detail aktif; akun kontrol (piutang, hutang, persediaan, PPN, hutang belum ditagih) dan akun akumulasi penyusutan butuh journal.control; akun uang muka Customer/Supplier, uang jaminan proyek, dan hutang reimburse karyawan tidak pernah bisa dijurnal manual (lewat modulnya). Respons berisi warnings bila jurnal menyentuh akun register Aset Tetap: tautkan jurnal itu ke asetnya; sampaikan peringatan ini ke pengguna.",
+      "desc": "Membuat jurnal manual langsung berstatus Submitted (tidak ada draft) pada tahun buku terbuka sesuai tanggal. Minimal 2 baris bernilai, total debit harus tepat sama dengan total kredit (tanpa toleransi), maksimal 2 angka desimal, dan satu baris tidak boleh berisi debit sekaligus kredit. Akun harus akun detail aktif; akun kontrol (piutang, hutang, persediaan, PPN, hutang belum ditagih) dan akun akumulasi penyusutan butuh journal.control; akun uang muka Customer/Supplier, uang jaminan proyek, uang muka karyawan, dan hutang reimburse karyawan tidak pernah bisa dijurnal manual (lewat modulnya). Respons berisi warnings bila jurnal menyentuh akun register Aset Tetap: tautkan jurnal itu ke asetnya; sampaikan peringatan ini ke pengguna.",
       "risk": "critical",
       "roles": [
         "Admin",
@@ -23376,7 +23376,7 @@
         "Akun pada baris adalah akun detail aktif.",
         "Baris ke akun kontrol (piutang, hutang, persediaan, PPN, hutang belum ditagih) atau akumulasi penyusutan hanya untuk pemegang journal.control (Admin)."
       ],
-      "accessNote": "Baris ke akun kontrol (Piutang Usaha, Hutang Usaha, Persediaan, PPN Masukan/Keluaran, Hutang Belum Tagih) butuh capability journal.control (default hanya Admin). Akun Uang Muka Customer/Supplier ditolak walau punya journal.control; koreksi uang muka lewat modul Uang Muka.",
+      "accessNote": "Baris ke akun kontrol (Piutang Usaha, Hutang Usaha, Persediaan, PPN Masukan/Keluaran, Hutang Belum Tagih) butuh capability journal.control (default hanya Admin). Akun Uang Muka Customer/Supplier dan Uang Muka Karyawan ditolak walau punya journal.control; koreksinya lewat modul Uang Muka, dan untuk karyawan lewat Pengajuan Dana atau baris kasbon Buku Kas.",
       "errors": [
         "400 JOURNAL_UNBALANCED: total debit tidak tepat sama dengan total kredit (tanpa toleransi)",
         "400 LINES_TOO_FEW: kurang dari 2 baris bernilai",
@@ -23384,7 +23384,7 @@
         "400 LINE_EMPTY: baris tanpa debit maupun kredit",
         "400 LINE_AMOUNT_INVALID / LINE_AMOUNT_NEGATIVE / LINE_AMOUNT_PRECISION / LINE_AMOUNT_TOO_LARGE: nilai bukan angka, negatif, lebih dari 2 desimal, atau melebihi 9999999999999.99",
         "400 ACCOUNT_NOT_FOUND / ACCOUNT_GROUP / ACCOUNT_INACTIVE: akun tidak ada, akun grup, atau tidak aktif",
-        "400 ACCOUNT_CONTROL: akun kontrol atau akumulasi penyusutan tanpa journal.control, atau akun uang muka, uang jaminan proyek, atau hutang reimburse karyawan (selalu ditolak); pesannya menyebut modul yang benar",
+        "400 ACCOUNT_CONTROL: akun kontrol atau akumulasi penyusutan tanpa journal.control, atau akun uang muka Customer/Supplier, uang jaminan proyek, uang muka karyawan, atau hutang reimburse karyawan (selalu ditolak); pesannya menyebut modul yang benar",
         "400 PARTY_REQUIRED: baris akun Piutang/Hutang Usaha tanpa pihak",
         "400 PARTY_NOT_ALLOWED: pihak diisi di baris akun selain Piutang/Hutang Usaha",
         "400 PARTY_TYPE_MISMATCH: Piutang hanya Customer, Hutang hanya Supplier; mitra bertipe Both boleh di keduanya (sisinya ditentukan akun)",
@@ -23496,7 +23496,7 @@
       "group": "Bank & Kas",
       "toolset": "pengajuan-pembayaran",
       "module": "settings",
-      "desc": "Membuat jenis pengajuan baru. kind menentukan akun debit saat dibayar (CASH_ADVANCE/TRAVEL → Uang Muka Karyawan 1.5.6, lainnya → akun biaya); requiresSettlement menentukan wajib pertanggungjawaban.",
+      "desc": "Membuat jenis pengajuan baru. kind menentukan akun debit saat dibayar (CASH_ADVANCE/TRAVEL → Uang Muka Karyawan 1.5.6, lainnya → akun biaya); jenis CASH_ADVANCE/TRAVEL selalu wajib dipertanggungjawabkan (requiresSettlement boleh dikosongkan, false ditolak).",
       "risk": "write",
       "roles": [
         "Admin"
@@ -23567,7 +23567,7 @@
           "in": "body",
           "type": "boolean",
           "required": false,
-          "description": "Wajib pertanggungjawaban setelah dibayar."
+          "description": "Wajib pertanggungjawaban setelah dibayar. CASH_ADVANCE/TRAVEL: selalu true, kosongkan saja; false ditolak."
         },
         {
           "name": "isActive",
@@ -23598,7 +23598,8 @@
       "errors": [
         "400: Kode jenis pengajuan sudah dipakai",
         "400: akun biaya default harus akun detail aktif",
-        "400 ACCOUNT_CONTROL: akun biaya default adalah akun kontrol, akun PPN, akumulasi penyusutan (1.7.x), uang jaminan proyek (1.8), atau hutang reimburse karyawan (akun aset tetap 1.6.x boleh)"
+        "400 ACCOUNT_CONTROL: akun biaya default adalah akun kontrol, akun PPN, akumulasi penyusutan (1.7.x), uang jaminan proyek (1.8), uang muka karyawan (1.5.6), atau hutang reimburse karyawan (akun aset tetap 1.6.x boleh)",
+        "400 ADVANCE_TYPE_NEEDS_SETTLEMENT: requiresSettlement false pada jenis CASH_ADVANCE/TRAVEL"
       ],
       "related": [
         "payreqtype_list"
@@ -23845,7 +23846,7 @@
         "400: pilih vendor",
         "400: akun biaya tidak valid",
         "400: Pengajuan hanya rupiah (currency selain IDR)",
-        "400 ACCOUNT_CONTROL: akun biaya adalah akun kontrol (Piutang/Hutang Usaha, Persediaan, Hutang Belum Tagih, Uang Muka Customer/Supplier), akun PPN, atau akun akumulasi penyusutan, uang jaminan proyek, dan hutang reimburse karyawan; pengajuan dana tidak pernah boleh memakai akun itu, juga untuk Admin (akun aset tetap 1.6.x boleh). Pilih akun beban; bayar Supplier lewat pay_record, uang muka lewat modul Uang Muka"
+        "400 ACCOUNT_CONTROL: akun biaya adalah akun kontrol (Piutang/Hutang Usaha, Persediaan, Hutang Belum Tagih, Uang Muka Customer/Supplier), akun PPN, atau akun akumulasi penyusutan, uang jaminan proyek, uang muka karyawan, dan hutang reimburse karyawan; pengajuan dana tidak pernah boleh memakai akun itu, juga untuk Admin (akun aset tetap 1.6.x boleh). Pilih akun beban; bayar Supplier lewat pay_record, uang muka lewat modul Uang Muka"
       ],
       "related": [
         "payreqtype_list",
@@ -23925,7 +23926,7 @@
         "400: tidak sedang menunggu persetujuan",
         "400: tidak dapat memproses pengajuan sendiri",
         "400: bukan atasan/Keuangan/direktur yang berwenang",
-        "400 ACCOUNT_CONTROL: akun biaya adalah akun kontrol (Piutang/Hutang Usaha, Persediaan, Hutang Belum Tagih, Uang Muka Customer/Supplier), akun PPN, atau akun akumulasi penyusutan, uang jaminan proyek, dan hutang reimburse karyawan; pengajuan dana tidak pernah boleh memakai akun itu, juga untuk Admin (akun aset tetap 1.6.x boleh). Pilih akun beban; bayar Supplier lewat pay_record, uang muka lewat modul Uang Muka"
+        "400 ACCOUNT_CONTROL: akun biaya adalah akun kontrol (Piutang/Hutang Usaha, Persediaan, Hutang Belum Tagih, Uang Muka Customer/Supplier), akun PPN, atau akun akumulasi penyusutan, uang jaminan proyek, uang muka karyawan, dan hutang reimburse karyawan; pengajuan dana tidak pernah boleh memakai akun itu, juga untuk Admin (akun aset tetap 1.6.x boleh). Pilih akun beban; bayar Supplier lewat pay_record, uang muka lewat modul Uang Muka"
       ],
       "related": [
         "payreq_reject",
@@ -24050,7 +24051,7 @@
       "group": "Bank & Kas",
       "toolset": "pengajuan-pembayaran",
       "module": "payment_request",
-      "desc": "Keuangan membayar pengajuan berstatus APPROVED (Siap Dibayar): memposting satu jurnal seimbang dari akun kas/bank yang dipilih pada paymentDate dan mengubah status menjadi PAID. Jenis uang muka/perjalanan dinas memunculkan kewajiban pertanggungjawaban bila type.requiresSettlement.",
+      "desc": "Keuangan membayar pengajuan berstatus APPROVED (Siap Dibayar): memposting satu jurnal seimbang dari akun kas/bank yang dipilih pada paymentDate dan mengubah status menjadi PAID. Jenis uang muka/perjalanan dinas selalu membuka pertanggungjawaban (settlementStatus OPEN).",
       "risk": "critical",
       "roles": [
         "Admin",
@@ -24118,7 +24119,7 @@
         "400 CASH_ACCOUNT_NOT_MAPPED: akun belum dipetakan sebagai Kas & Bank (peran CASH, dicocokkan per id; nomor 1.1.x saja tidak cukup) di Pengaturan > Akun Sistem",
         "400: tahun buku ditutup",
         "400 PERIOD_LOCKED: tanggal dokumen pada atau sebelum tanggal kunci periode bulanan (period_lock_get); minta pemegang hak period.lock memundurkan kunci",
-        "400 ACCOUNT_CONTROL: akun biaya adalah akun kontrol (Piutang/Hutang Usaha, Persediaan, Hutang Belum Tagih, Uang Muka Customer/Supplier), akun PPN, atau akun akumulasi penyusutan, uang jaminan proyek, dan hutang reimburse karyawan; pengajuan dana tidak pernah boleh memakai akun itu, juga untuk Admin (akun aset tetap 1.6.x boleh). Pilih akun beban; bayar Supplier lewat pay_record, uang muka lewat modul Uang Muka"
+        "400 ACCOUNT_CONTROL: akun biaya adalah akun kontrol (Piutang/Hutang Usaha, Persediaan, Hutang Belum Tagih, Uang Muka Customer/Supplier), akun PPN, atau akun akumulasi penyusutan, uang jaminan proyek, uang muka karyawan, dan hutang reimburse karyawan; pengajuan dana tidak pernah boleh memakai akun itu, juga untuk Admin (akun aset tetap 1.6.x boleh). Pilih akun beban; bayar Supplier lewat pay_record, uang muka lewat modul Uang Muka"
       ],
       "related": [
         "payreq_set_accounts",
@@ -24468,7 +24469,7 @@
         "400: tanggal sebelum tanggal bayar",
         "400: tahun buku ditutup",
         "400 PERIOD_LOCKED: tanggal dokumen pada atau sebelum tanggal kunci periode bulanan (period_lock_get); minta pemegang hak period.lock memundurkan kunci",
-        "400 ACCOUNT_CONTROL: akun biaya adalah akun kontrol (Piutang/Hutang Usaha, Persediaan, Hutang Belum Tagih, Uang Muka Customer/Supplier), akun PPN, atau akun akumulasi penyusutan, uang jaminan proyek, dan hutang reimburse karyawan; pengajuan dana tidak pernah boleh memakai akun itu, juga untuk Admin (akun aset tetap 1.6.x boleh). Pilih akun beban; bayar Supplier lewat pay_record, uang muka lewat modul Uang Muka"
+        "400 ACCOUNT_CONTROL: akun biaya adalah akun kontrol (Piutang/Hutang Usaha, Persediaan, Hutang Belum Tagih, Uang Muka Customer/Supplier), akun PPN, atau akun akumulasi penyusutan, uang jaminan proyek, uang muka karyawan, dan hutang reimburse karyawan; pengajuan dana tidak pernah boleh memakai akun itu, juga untuk Admin (akun aset tetap 1.6.x boleh). Pilih akun beban; bayar Supplier lewat pay_record, uang muka lewat modul Uang Muka"
       ],
       "related": [
         "payreq_settlement_preview",
@@ -27152,7 +27153,7 @@
       "errors": [
         "400: validasi skema (tipe/frekuensi/bentuk data tidak cocok)",
         "400 JOURNAL_UNBALANCED / LINES_TOO_FEW / LINE_*: baris jurnal template tidak valid",
-        "400 ACCOUNT_CONTROL / ACCOUNT_*: akun kontrol/pajak/grup/nonaktif ditolak, begitu juga akun akumulasi penyusutan, uang jaminan proyek, dan hutang reimburse karyawan (penyusutan lewat modul Aset Tetap)",
+        "400 ACCOUNT_CONTROL / ACCOUNT_*: akun kontrol/pajak/grup/nonaktif ditolak, begitu juga akun akumulasi penyusutan, uang jaminan proyek, uang muka karyawan, dan hutang reimburse karyawan (penyusutan lewat modul Aset Tetap)",
         "400 PARTY_NOT_ALLOWED: template tidak boleh membawa pihak",
         "400 RECURRING_DATE_PAST / RECURRING_DATE_BEFORE_LAST_RUN: tanggal berikutnya tidak valid"
       ],
@@ -27204,7 +27205,7 @@
         "404: Template tidak ditemukan",
         "400 JOURNAL_UNBALANCED / LINE_AMOUNT_PRECISION / LINE_AMOUNT_INVALID / LINE_BOTH_SIDES / LINES_TOO_FEW: baris template melanggar aturan baris jurnal; perbaiki template (rec_update)",
         "400 PARTY_NOT_ALLOWED: template membawa pihak; kosongkan pihak di semua baris",
-        "400 ACCOUNT_CONTROL / ACCOUNT_INACTIVE / ACCOUNT_GROUP / ACCOUNT_NOT_FOUND: akun template tidak boleh diposting (akun kontrol/pajak, akun akumulasi penyusutan, uang jaminan proyek, dan hutang reimburse karyawan, nonaktif, grup, atau terhapus)",
+        "400 ACCOUNT_CONTROL / ACCOUNT_INACTIVE / ACCOUNT_GROUP / ACCOUNT_NOT_FOUND: akun template tidak boleh diposting (akun kontrol/pajak, akun akumulasi penyusutan, uang jaminan proyek, uang muka karyawan, dan hutang reimburse karyawan, nonaktif, grup, atau terhapus)",
         "400 RECURRING_TYPE_MISMATCH: data template tidak sesuai tipenya",
         "400 RECURRING_TYPE_UNSUPPORTED: tipe selain journal belum bisa dieksekusi",
         "400 FISCAL_YEAR_MISSING / PERIOD_CLOSED / PERIOD_LOCKED: belum ada tahun buku untuk hari ini, tahun bukunya tertutup, atau tanggal hari ini terkunci",
@@ -31919,7 +31920,7 @@
         "400 PERIOD_LOCKED: tanggal dokumen pada atau sebelum tanggal kunci periode bulanan (period_lock_get); minta pemegang hak period.lock memundurkan kunci",
         "400 MANUAL_IN_ZERO_COST: stok masuk / Penyesuaian Stok + tanpa unitCost > 0; isi harga satuan",
         "400 OFFSET_REQUIRED: stok masuk / Penyesuaian Stok + tanpa offsetAccountId; pilih akun lawan",
-        "400 ACCOUNT_CONTROL / ACCOUNT_GROUP / ACCOUNT_INACTIVE: akun lawan adalah Ekuitas Saldo Awal, akun kontrol (piutang, hutang, uang muka, persediaan, hutang belum ditagih), akun akumulasi penyusutan, uang jaminan proyek, dan hutang reimburse karyawan, akun pajak, akun grup, atau akun nonaktif",
+        "400 ACCOUNT_CONTROL / ACCOUNT_GROUP / ACCOUNT_INACTIVE: akun lawan adalah Ekuitas Saldo Awal, akun kontrol (piutang, hutang, uang muka, persediaan, hutang belum ditagih), akun akumulasi penyusutan, uang jaminan proyek, uang muka karyawan, dan hutang reimburse karyawan, akun pajak, akun grup, atau akun nonaktif",
         "400 STOCK_OFFSET_INVENTORY: akun lawan berada di kelompok akun persediaan",
         "400 INVENTORY_VARIANCE_UNSAFE: stok keluar tanpa akun lawan sementara akun Selisih Persediaan dipetakan ke akun grup atau sama dengan akun Pembulatan; isi offsetAccountId atau minta akuntan memetakan akun Selisih Persediaan tersendiri",
         "400 ACCOUNT_MAPPING_MISSING: stok keluar tanpa akun lawan sementara akun Selisih Persediaan belum dipetakan",
@@ -33332,7 +33333,8 @@
       "confirm_template": "Ubah jenis pengajuan {id} ({code})?",
       "errors": [
         "400: kode sudah dipakai",
-        "400 ACCOUNT_CONTROL: akun biaya default adalah akun kontrol, akun PPN, akumulasi penyusutan (1.7.x), uang jaminan proyek (1.8), atau hutang reimburse karyawan (akun aset tetap 1.6.x boleh); tidak diperiksa saat jenis dinonaktifkan (isActive=false)"
+        "400 ACCOUNT_CONTROL: akun biaya default adalah akun kontrol, akun PPN, akumulasi penyusutan (1.7.x), uang jaminan proyek (1.8), uang muka karyawan (1.5.6), atau hutang reimburse karyawan (akun aset tetap 1.6.x boleh); tidak diperiksa saat jenis dinonaktifkan (isActive=false)",
+        "400 ADVANCE_TYPE_NEEDS_SETTLEMENT: requiresSettlement false pada jenis CASH_ADVANCE/TRAVEL"
       ],
       "related": [
         "payreqtype_list"
@@ -33572,7 +33574,7 @@
         "400: hanya pengaju",
         "400: hanya bisa diubah saat Draf/Perlu Revisi",
         "400: Pengajuan hanya rupiah (currency selain IDR)",
-        "400 ACCOUNT_CONTROL: akun biaya adalah akun kontrol (Piutang/Hutang Usaha, Persediaan, Hutang Belum Tagih, Uang Muka Customer/Supplier), akun PPN, atau akun akumulasi penyusutan, uang jaminan proyek, dan hutang reimburse karyawan; pengajuan dana tidak pernah boleh memakai akun itu, juga untuk Admin (akun aset tetap 1.6.x boleh). Pilih akun beban; bayar Supplier lewat pay_record, uang muka lewat modul Uang Muka"
+        "400 ACCOUNT_CONTROL: akun biaya adalah akun kontrol (Piutang/Hutang Usaha, Persediaan, Hutang Belum Tagih, Uang Muka Customer/Supplier), akun PPN, atau akun akumulasi penyusutan, uang jaminan proyek, uang muka karyawan, dan hutang reimburse karyawan; pengajuan dana tidak pernah boleh memakai akun itu, juga untuk Admin (akun aset tetap 1.6.x boleh). Pilih akun beban; bayar Supplier lewat pay_record, uang muka lewat modul Uang Muka"
       ],
       "related": [
         "payreq_create",
@@ -33641,7 +33643,7 @@
         "400: hanya Keuangan",
         "400: tahap tidak sesuai",
         "400: akun bukan akun detail aktif",
-        "400 ACCOUNT_CONTROL: akun biaya adalah akun kontrol (Piutang/Hutang Usaha, Persediaan, Hutang Belum Tagih, Uang Muka Customer/Supplier), akun PPN, atau akun akumulasi penyusutan, uang jaminan proyek, dan hutang reimburse karyawan; pengajuan dana tidak pernah boleh memakai akun itu, juga untuk Admin (akun aset tetap 1.6.x boleh). Pilih akun beban; bayar Supplier lewat pay_record, uang muka lewat modul Uang Muka"
+        "400 ACCOUNT_CONTROL: akun biaya adalah akun kontrol (Piutang/Hutang Usaha, Persediaan, Hutang Belum Tagih, Uang Muka Customer/Supplier), akun PPN, atau akun akumulasi penyusutan, uang jaminan proyek, uang muka karyawan, dan hutang reimburse karyawan; pengajuan dana tidak pernah boleh memakai akun itu, juga untuk Admin (akun aset tetap 1.6.x boleh). Pilih akun beban; bayar Supplier lewat pay_record, uang muka lewat modul Uang Muka"
       ],
       "related": [
         "coa_flat",
@@ -33763,7 +33765,7 @@
         "400: hanya pengaju",
         "400: hanya untuk uang muka yang sudah dibayar",
         "400: hanya bisa diubah saat Belum Dipertanggungjawabkan/Perlu Revisi",
-        "400 ACCOUNT_CONTROL: akun biaya adalah akun kontrol (Piutang/Hutang Usaha, Persediaan, Hutang Belum Tagih, Uang Muka Customer/Supplier), akun PPN, atau akun akumulasi penyusutan, uang jaminan proyek, dan hutang reimburse karyawan; pengajuan dana tidak pernah boleh memakai akun itu, juga untuk Admin (akun aset tetap 1.6.x boleh). Pilih akun beban; bayar Supplier lewat pay_record, uang muka lewat modul Uang Muka"
+        "400 ACCOUNT_CONTROL: akun biaya adalah akun kontrol (Piutang/Hutang Usaha, Persediaan, Hutang Belum Tagih, Uang Muka Customer/Supplier), akun PPN, atau akun akumulasi penyusutan, uang jaminan proyek, uang muka karyawan, dan hutang reimburse karyawan; pengajuan dana tidak pernah boleh memakai akun itu, juga untuk Admin (akun aset tetap 1.6.x boleh). Pilih akun beban; bayar Supplier lewat pay_record, uang muka lewat modul Uang Muka"
       ],
       "related": [
         "payreq_settlement_submit",
@@ -35608,7 +35610,7 @@
       "errors": [
         "400: validasi skema (tipe/frekuensi/bentuk data tidak cocok)",
         "400 JOURNAL_UNBALANCED / LINES_TOO_FEW / LINE_*: baris jurnal template tidak valid",
-        "400 ACCOUNT_CONTROL / ACCOUNT_*: akun kontrol/pajak/grup/nonaktif ditolak, begitu juga akun akumulasi penyusutan, uang jaminan proyek, dan hutang reimburse karyawan (penyusutan lewat modul Aset Tetap)",
+        "400 ACCOUNT_CONTROL / ACCOUNT_*: akun kontrol/pajak/grup/nonaktif ditolak, begitu juga akun akumulasi penyusutan, uang jaminan proyek, uang muka karyawan, dan hutang reimburse karyawan (penyusutan lewat modul Aset Tetap)",
         "400 PARTY_NOT_ALLOWED: template tidak boleh membawa pihak",
         "400 RECURRING_DATE_PAST / RECURRING_DATE_BEFORE_LAST_RUN: tanggal berikutnya tidak valid",
         "404: template tidak ditemukan (rec_update)"
@@ -36650,7 +36652,7 @@
       "output": {
         "data": "array<object>"
       },
-      "outputSummary": "{ data[{id, fullName, isActive, cashBookRemaining, openRequests[{id, number, settlementStatus}]}], total, page, limit, asOf }. cashBookRemaining = pengembalian terbesar yang masih diterima terima_kasbon pada tanggal asOf; uang muka di openRequests tidak termasuk dan diselesaikan lewat pertanggungjawaban. settlementStatus null = dibayar tanpa pertanggungjawaban: wajibkan di jenis pengajuannya, lalu batalkan dan ulangi pembayarannya.",
+      "outputSummary": "{ data[{id, fullName, isActive, cashBookRemaining, openRequests[{id, number, settlementStatus}]}], total, page, limit, asOf }. cashBookRemaining = pengembalian terbesar yang masih diterima terima_kasbon pada tanggal asOf, termasuk saldo awal kasbon; uang muka di openRequests tidak termasuk dan diselesaikan lewat pertanggungjawaban. settlementStatus null = dibayar tanpa pertanggungjawaban (data lama): batalkan lalu ulangi pembayarannya supaya pertanggungjawabannya terbuka.",
       "handler": "GET /api/cash-book-drafts/employees",
       "permAction": "view",
       "enabled": true,
@@ -36827,7 +36829,7 @@
       "group": "Bank & Kas",
       "toolset": "kas-bank",
       "module": "journal",
-      "desc": "Membuat DRAFT Buku Kas dari baris yang dibaca engine dari foto/scan nota atau halaman buku kas (maks. 300 baris per draft, dalam satu panggilan). Server memvalidasi, menentukan arah DR/CR secara deterministik dari kolom masuk/keluar, mengoreksi jenis yang bertentangan, menerapkan pola terpelajari, dan menandai baris ragu/duplikat sebagai perlu ditinjau. Akun lawan usulan yang merupakan akun kontrol (Piutang, Hutang, Uang Muka Customer/Supplier, Hutang Belum Tagih, Persediaan termasuk seluruh kelompok akun Persediaan seperti 1.4.1) dibuang: baris perlu ditinjau dengan alasan \"akun kontrol, pakai modul Pembayaran\"; akun akumulasi penyusutan, uang jaminan proyek, dan hutang reimburse karyawan juga dibuang, dengan alasan yang menyebut modulnya; pola terpelajari ke akun seperti itu diabaikan. TIDAK membuat jurnal: manusia meninjau dan memposting di Entaris (Kas & Bank > Draft Buku Kas). Dicatat createdVia=mcp, sumber AIRA, dan sourceRef dari actor assertion.",
+      "desc": "Membuat DRAFT Buku Kas dari baris yang dibaca engine dari foto/scan nota atau halaman buku kas (maks. 300 baris per draft, dalam satu panggilan). Server memvalidasi, menentukan arah DR/CR secara deterministik dari kolom masuk/keluar, mengoreksi jenis yang bertentangan, menerapkan pola terpelajari, dan menandai baris ragu/duplikat sebagai perlu ditinjau. Akun lawan usulan yang merupakan akun kontrol (Piutang, Hutang, Uang Muka Customer/Supplier, Hutang Belum Tagih, Persediaan termasuk seluruh kelompok akun Persediaan seperti 1.4.1) dibuang: baris perlu ditinjau dengan alasan \"akun kontrol, pakai modul Pembayaran\"; akun akumulasi penyusutan, uang jaminan proyek, uang muka karyawan, dan hutang reimburse karyawan juga dibuang, dengan alasan yang menyebut modulnya; pola terpelajari ke akun seperti itu diabaikan. TIDAK membuat jurnal: manusia meninjau dan memposting di Entaris (Kas & Bank > Draft Buku Kas). Dicatat createdVia=mcp, sumber AIRA, dan sourceRef dari actor assertion.",
       "risk": "write",
       "roles": [
         "Admin",
@@ -37258,7 +37260,7 @@
         "400: draft sudah Posted/Discarded",
         "400: baris sudah diposting",
         "400: akun lawan grup/nonaktif/sama dengan akun kas",
-        "400 ACCOUNT_CONTROL: akun lawan adalah akun kontrol (Piutang, Hutang, Uang Muka Customer/Supplier, Hutang Belum Tagih, Persediaan) atau berada di kelompok akun Persediaan (mis. 1.4.1), apa pun hak pengguna; code diisi bila semua kesalahan karena ini. Sama untuk akun akumulasi penyusutan, uang jaminan proyek, dan hutang reimburse karyawan. Akun pajak baru dicek saat posting",
+        "400 ACCOUNT_CONTROL: akun lawan adalah akun kontrol (Piutang, Hutang, Uang Muka Customer/Supplier, Hutang Belum Tagih, Persediaan) atau berada di kelompok akun Persediaan (mis. 1.4.1), apa pun hak pengguna; code diisi bila semua kesalahan karena ini. Sama untuk akun akumulasi penyusutan, uang jaminan proyek, uang muka karyawan, dan hutang reimburse karyawan. Akun pajak baru dicek saat posting",
         "400: jenis tidak cocok dengan arah kas",
         "400: karyawan atau pengajuan tidak ditemukan, pengajuan bukan uang muka atau milik karyawan lain, atau diisi pada baris yang bukan kasbon",
         "400 CASH_BOOK_EMPLOYEE_REQUIRED: reviewed=true pada baris kasbon yang belum punya karyawan"
@@ -37619,7 +37621,7 @@
       "draftCapable": false,
       "postingEffect": "Jurnal JV-… (Submitted) per baris ke buku besar tak-terhapus; saldo akun kas dan akun lawan berubah. pengeluaran/lainnya keluar = DR akun lawan / CR kas; pemasukan/lainnya masuk = DR kas / CR akun lawan; uang_muka = DR Uang Muka Karyawan (1.5.6) / CR kas; terima_kasbon = DR kas / CR Uang Muka Karyawan. Tidak ada efek stok.",
       "confirm_template": "POSTING draft buku kas {id} menjadi jurnal (satu jurnal per baris)? Saldo kas dan akun lawan akan berubah.",
-      "accessNote": "Pemegang izin edit modul Jurnal (sama dengan membuat jurnal manual). Akun lawan tidak pernah boleh akun kontrol (Piutang Usaha, Hutang Usaha, Uang Muka Customer/Supplier, Hutang Belum Tagih, Persediaan) atau akun di kelompok Persediaan (mis. 1.4.1), walau punya journal.control; gunakan modul Pembayaran, Uang Muka, atau Pembelian. Akun PPN Masukan/Keluaran butuh capability journal.control (default hanya Admin). Akun beban dan Uang Muka Karyawan boleh. Untuk pengajuan yang disetujui, hak yang dipakai adalah hak pengaju. Aktor AIRA level Standar selalu lewat antrian persetujuan.",
+      "accessNote": "Pemegang izin edit modul Jurnal (sama dengan membuat jurnal manual). Akun lawan tidak pernah boleh akun kontrol (Piutang Usaha, Hutang Usaha, Uang Muka Customer/Supplier, Hutang Belum Tagih, Persediaan) atau akun di kelompok Persediaan (mis. 1.4.1), walau punya journal.control; gunakan modul Pembayaran, Uang Muka, atau Pembelian. Akun PPN Masukan/Keluaran butuh capability journal.control (default hanya Admin). Akun beban boleh; Uang Muka Karyawan hanya lewat baris uang_muka/terima_kasbon. Untuk pengajuan yang disetujui, hak yang dipakai adalah hak pengaju. Aktor AIRA level Standar selalu lewat antrian persetujuan.",
       "prerequisites": [
         "Draft berstatus Draft atau Sebagian Diposting.",
         "Setiap baris non-skip punya akun lawan valid (detail, aktif, bukan akun kas).",
@@ -37630,7 +37632,7 @@
       ],
       "errors": [
         "400: baris bermasalah - tidak ada yang diposting; body { error, rowErrors[], failed[{idx, error, code?}], code? }. code hanya diisi bila semua baris gagal dengan kode yang sama (mis. ACCOUNT_CONTROL)",
-        "400 ACCOUNT_CONTROL (per baris): akun lawan adalah akun kontrol, akun akumulasi penyusutan, uang jaminan proyek, dan hutang reimburse karyawan, atau berada di kelompok akun Persediaan (selalu ditolak), atau akun PPN dan pemosting tidak punya journal.control. Tanpa partial: tidak ada yang diposting, kode ada di failed[].code (dan di code bila semua baris gagal karena ini). Mode partial: baris itu gagal dengan failed[].code = ACCOUNT_CONTROL di respons 200, baris lain tetap diposting",
+        "400 ACCOUNT_CONTROL (per baris): akun lawan adalah akun kontrol, akun akumulasi penyusutan, uang jaminan proyek, uang muka karyawan, dan hutang reimburse karyawan, atau berada di kelompok akun Persediaan (selalu ditolak), atau akun PPN dan pemosting tidak punya journal.control. Tanpa partial: tidak ada yang diposting, kode ada di failed[].code (dan di code bila semua baris gagal karena ini). Mode partial: baris itu gagal dengan failed[].code = ACCOUNT_CONTROL di respons 200, baris lain tetap diposting",
         "400 ACCOUNT_MAPPING_MISSING (per baris): baris uang_muka/terima_kasbon sementara peran Uang Muka Karyawan belum dipetakan di Akun Sistem; akunnya selalu akun peran itu saat posting, bukan yang tersimpan di draft",
         "400 ACCOUNT_NOT_FOUND / ACCOUNT_GROUP / ACCOUNT_INACTIVE (per baris): akun lawan tidak ada, akun grup, atau tidak aktif; kode di failed[].code seperti ACCOUNT_CONTROL",
         "400 CASH_BOOK_EMPLOYEE_REQUIRED (per baris): baris uang_muka/terima_kasbon belum punya karyawan; isi lewat kas_draft_ubah_baris dengan id dari kas_daftar_karyawan",
