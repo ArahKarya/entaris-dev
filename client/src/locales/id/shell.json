@@ -97,6 +97,7 @@
     "askAira": "Tanya AIRA",
     "askAiraAbout": "Tanya AIRA tentang “{{query}}”",
     "openAira": "Buka Asisten AIRA",
+    "cancelled": "Dibatalkan",
     "groups": {
       "recent": "Terakhir dibuka",
       "pages": "Halaman",
@@ -116,6 +117,15 @@
       "payment": "Kas & Bank",
       "journal": "Jurnal",
       "account": "Akun",
+      "item": "Barang",
+      "salesOrder": "Sales Order",
+      "deliveryOrder": "Surat Jalan",
+      "quotation": "Penawaran",
+      "salesReturn": "Retur Penjualan",
+      "purchaseOrder": "Purchase Order",
+      "goodsReceipt": "Penerimaan Barang",
+      "purchaseReturn": "Retur Pembelian",
+      "paymentRequest": "Pengajuan Pembayaran",
       "other": "Data"
     },
     "theme": {
