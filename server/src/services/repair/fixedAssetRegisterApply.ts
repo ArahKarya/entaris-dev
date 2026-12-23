@@ -2,7 +2,7 @@
 // services, voidJournalInTx and postRepairJournal, and takes a run back.
 //
 // Every row is measured by findFixedAssetRegisterDiffs before and after it is written, and rolls its batch
-// back when an account would end further from the register, or when the services arrive at other figures than
+// back when an account it posts to would end further from the register, or when the services arrive at other figures than
 // the plan the accountant approved.
 import type { RootType } from '@prisma/client';
 import Decimal from 'decimal.js';
@@ -75,12 +75,19 @@ async function current(tx: Tx, items: readonly ApprovedRow[]): Promise<Map<strin
   return found;
 }
 
-/** Runs one row and refuses it when a register account ends further from the ledger than before. */
-async function measured<T>(tx: Tx, key: string, now: Date, run: () => Promise<T>): Promise<T> {
+/**
+ * Runs one row and refuses it when a register account it posts to ends further from the ledger than before.
+ * Only those are locked by the posting: another user may buy an asset on a different account meanwhile.
+ */
+async function measured<T>(tx: Tx, item: ApprovedRow, now: Date, run: () => Promise<T>): Promise<T> {
+  const { key, impact = [], detail } = item.row;
+  const touched = new Set(impact.map((i) => i.key));
+  const counter = key.startsWith(GL_KEY) ? chosenCounter(item) ?? String(detail.counter) : null;
   const day = businessToday(now);
   const before = await accountDiffs(tx, day);
   const result = await run();
   for (const { accountId, accountNumber, difference } of (await accountDiffs(tx, day)).values()) {
+    if (!touched.has(accountId) && accountNumber !== counter) continue;
     const was = before.get(accountId)?.difference ?? new Decimal(0);
     if (difference.abs().greaterThan(was.abs().plus('0.01'))) {
       throw new Error(`${key} would move account ${accountNumber} away from the register: ${was.toFixed(2)} -> ${difference.toFixed(2)}`);
@@ -164,6 +171,9 @@ function refuseCounter({ row, counter }: ApprovedRow): void {
   if (counter !== '' && !row.key.startsWith(GL_KEY)) throw new Error(`${row.key}: only the ${GL_KEY} rows take a counter account`);
 }
 
+/** A depreciation journal the accountant leaves as it is: the decision is all that is written (settledOrphans reads it). */
+const isAccepted = ({ row, decision }: ApprovedRow): boolean => row.key.startsWith(DEP_KEY) && decision === 'accept';
+
 /** The journal of a `GL-` row under its decision. */
 async function restJournal(tx: Tx, item: ApprovedRow, accountId: string, now: Date) {
   const { row } = item;
@@ -209,8 +219,9 @@ export const fixedAssetRegisterStep: RepairStep = {
   },
   current,
   journalIds: (item) => idOf(item, DEP_KEY),
-  apply: (tx, item, ctx) => measured(tx, item.row.key, ctx.now, () => {
+  apply: (tx, item, ctx) => measured(tx, item, ctx.now, async () => {
     refuseCounter(item);
+    if (isAccepted(item)) return {};
     const [assetId] = idOf(item, ASSET_KEY);
     if (assetId) return applyCatchUp(tx, item, assetId, ctx);
     const [journalId] = idOf(item, DEP_KEY);
@@ -221,6 +232,7 @@ export const fixedAssetRegisterStep: RepairStep = {
 /** The journal lines a row posts, for the effective CSV; a void shows its journal reversed. */
 export async function previewFixedAssetRow(tx: Tx, item: ApprovedRow, { now }: { now: Date }): Promise<EffectiveLine[]> {
   refuseCounter(item);
+  if (isAccepted(item)) return [];
   const today = (await fiscalYearOn(tx, repairDate({ now })))?.name ?? '';
   const [assetId] = idOf(item, ASSET_KEY);
   const [journalId] = idOf(item, DEP_KEY);
@@ -245,6 +257,7 @@ export async function previewFixedAssetRow(tx: Tx, item: ApprovedRow, { now }: {
 /** Impact of an approved row; the counter an accountant names for a `GL-` row may be a register account itself. */
 export async function fixedAssetImpact(tx: Tx, item: ApprovedRow, { now }: { now: Date }): Promise<ImpactRow[]> {
   const [accountId] = idOf(item, GL_KEY);
+  if (isAccepted(item)) return [];
   if (!accountId) return item.row.impact ?? [];
   const { lines } = (await restJournal(tx, item, accountId, now)).input;
   const impact = impactOf(await loadRegisterBaseline(tx, [{ lines }], { now }), lines);

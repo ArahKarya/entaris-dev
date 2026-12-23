@@ -12,10 +12,10 @@ import { addDays, businessDayOf, businessToday, startOfBusinessDay } from '../..
 import { BusinessError } from '../../utils/errors';
 import { businessDay, fiscalYearOn, fiscalYearRange, nextOpenYearDay } from '../../utils/periodGuard';
 import { openingDayAfter, unclaimedBalance } from '../assets/assetRegisterAsOf';
-import { assertAssetAccounts } from '../assets/fixedAssetAcquisition';
+import { assertAssetAccounts, assertLinkableJournal } from '../assets/fixedAssetAcquisition';
 import { disposalLines, type DisposalKind } from '../assets/fixedAssetDisposal';
 import { closedMonthsCharge, lastLinkDay, respreadSchedule, type ConfirmLegacyInput, type ScheduleEntry } from '../assets/fixedAssetLegacy';
-import { OPENING_EXCEEDS_LEDGER, assertInLedger, assertLinkedCostUnclaimed, openingOfClosedMonths } from '../assets/fixedAssetOpening';
+import { OPENING_EXCEEDS_LEDGER, assertInLedger, assertLinkedCostUnclaimed, openingOfClosedMonths, type LedgerClaim } from '../assets/fixedAssetOpening';
 import type { DepreciationArrearsInput } from '../assets/fixedAssetPosting';
 import { CATCH_UP_GAIN_LOSS_RULE, DISPOSAL_PROCEEDS_RULE, DOCUMENT_RULE, assertPostableAccount, assertPostableAccounts } from '../ledger/accountGuard';
 import { peekCutoverDate, storedCutoverDay } from '../ledger/openingBalance';
@@ -48,6 +48,8 @@ export interface CatchUpLine { accountId: string; debit: Decimal; credit: Decima
 export interface CatchUp {
   /** How a LEGACY asset is confirmed first; null for one with a source. */
   confirm: ConfirmLegacyInput | null;
+  /** What that confirmation takes of the balance of each account; the assets of one run take it one after the other (fixedAssetClaims.ts). */
+  claims: LedgerClaim[];
   /** Schedule rows of a confirmed asset that postDepreciationArrearsInTx posts before the disposal. */
   arrears: { counter: DepreciationArrearsInput['counter']; entryIds: string[] }[];
   kind: DisposalKind;
@@ -71,6 +73,11 @@ export interface CatchUp {
    * earnings; null without any. The catch-up does not move it: the accountant decides on that reclass.
    */
   misstated: { amount: Decimal; years: string[] } | null;
+  /**
+   * Proceeds booked to an income or expense account while the book value goes to retained earnings: the credits
+   * that lie in years still open, or none found at all (`journals` empty). Null when they are of closed years.
+   */
+  proceedsLeft: { accountNumber: string; years: string[]; journals: string[] } | null;
   /** Year of the disposal; null when none covers it. */
   originFiscalYear: string | null;
   originClosed: boolean;
@@ -106,6 +113,7 @@ async function rulingOf(tx: Tx, day: string, cutover: string | null, now: Date):
 /** The asset after its confirmation: what it opens with, and the months left to post. */
 interface Position {
   confirm: ConfirmLegacyInput | null;
+  claims: LedgerClaim[];
   opening: Decimal;
   unposted: Month[];
   /** Closed months the confirmation itself catches up. */
@@ -176,6 +184,14 @@ async function assertAccumulatedHeld(tx: Tx, asset: OldDisposal, { accumulated, 
   });
 }
 
+/** The cost from the day the register counts it, and the accumulated depreciation the asset opens with. */
+function claimsOf(asset: OldDisposal, costFrom: string, opening: Opening): LedgerClaim[] {
+  return [
+    { accountId: asset.assetAccountId, kind: 'COST', amount: dec(asset.acquisitionCost), asOf: costFrom },
+    ...(opening && asset.accumulatedDepAccountId ? [{ accountId: asset.accumulatedDepAccountId, kind: 'ACCUM' as const, amount: opening.accumulated, asOf: opening.asOf }] : []),
+  ];
+}
+
 /** Owned before the cut-over date: cost and accumulated depreciation are in the opening balance. */
 async function confirmedAsOpening(tx: Tx, asset: OldDisposal, a: AssetAnswers, disposedOn: string): Promise<Position> {
   const { day: cutover } = await peekCutoverDate(tx);
@@ -189,24 +205,19 @@ async function confirmedAsOpening(tx: Tx, asset: OldDisposal, a: AssetAnswers, d
   await assertAccumulatedHeld(tx, asset, opening);
   const remainingMonths = a.remaining_months ? Number(a.remaining_months) : undefined;
   return {
-    confirm: { source: 'OPENING', openingAccumulated: opening.accumulated.toNumber(), remainingMonths },
+    confirm: { source: 'OPENING', openingAccumulated: opening.accumulated.toNumber(), remainingMonths }, claims: claimsOf(asset, opening.asOf, opening),
     opening: opening.accumulated, unposted: respread(asset, opening, remainingMonths), caughtUp: [], cutover,
   };
 }
 
-/** The purchase journal the accountant named; the full list of refusals is claimLinkedJournal's, at the apply. */
+/** The purchase journal the accountant named, refused for every reason claimLinkedJournal has at the apply. */
 async function purchaseJournal(tx: Tx, asset: OldDisposal, entryNumber: string): Promise<{ id: string; day: string }> {
-  const journal = await tx.journalEntry.findUnique({
-    where: { entryNumber },
-    select: { id: true, date: true, status: true, reversedById: true, items: { where: { accountId: asset.assetAccountId }, select: { debit: true, credit: true } } },
-  });
-  if (journal?.status !== 'Submitted' || journal.reversedById) throw new NotReady('answers-invalid', `journal ${entryNumber} is not an active journal`);
-  const linked = await tx.fixedAsset.aggregate({
-    where: { acquisitionJournalEntryId: journal.id, assetAccountId: asset.assetAccountId, status: { not: 'Cancelled' } }, _sum: { acquisitionCost: true },
-  });
-  const left = journal.items.reduce((s, i) => s.plus(dec(i.debit)).minus(dec(i.credit)), new Decimal(0)).minus(dec(linked._sum.acquisitionCost ?? 0));
-  if (left.lessThan(dec(asset.acquisitionCost))) throw new NotReady('answers-invalid', `journal ${entryNumber} has only ${left.toFixed(2)} left on the asset account`);
-  const day = businessDayOf(journal.date);
+  const journal = await tx.journalEntry.findUnique({ where: { entryNumber }, select: { id: true } });
+  if (!journal) throw new NotReady('answers-invalid', `there is no journal ${entryNumber}`);
+  const { journalDay: day } = await assertLinkableJournal(tx, {
+    journalEntryId: journal.id, assetAccountId: asset.assetAccountId, cost: dec(asset.acquisitionCost), firstEntryDay: null,
+  }).catch((e: unknown) => { throw e instanceof BusinessError ? new NotReady('answers-invalid', e.message) : e; });
+  if (!(await fiscalYearOn(tx, asset.acquisitionDate))) throw new NotReady('refused', `no fiscal year covers the acquisition date ${businessDay(asset.acquisitionDate)}`);
   const [firstCharge] = asset.depreciationEntries.map((e) => (e.isPosted && e.journalEntry ? businessDayOf(e.journalEntry.date) : businessDay(e.periodDate))).sort();
   if (firstCharge !== undefined && day > firstCharge) {
     const isPostedInClosedYear = asset.depreciationEntries.some((e) => e.isPosted && e.journalEntry?.fiscalYear.isClosed);
@@ -250,6 +261,7 @@ async function confirmedByJournal(tx: Tx, asset: OldDisposal, a: AssetAnswers, d
       source: 'LINK_JOURNAL', journalEntryId, closedMonths: a.closed_months || undefined, remainingMonths,
       openingAccumulated: a.opening_accumulated !== '' ? Number(a.opening_accumulated) : undefined,
     },
+    claims: claimsOf(asset, journalDay, opening),
     opening: opening?.accumulated ?? new Decimal(0),
     unposted: all.filter((m) => m.id === null || !late.has(m.id)), caughtUp: all.filter((m) => m.id !== null && late.has(m.id)), cutover,
   };
@@ -262,7 +274,7 @@ async function confirmedBefore(tx: Tx, asset: OldDisposal, a: AssetAnswers): Pro
     throw new NotReady('answers-invalid', `the asset is confirmed as ${asset.acquisitionSource} with ${opening.toFixed(2)} accumulated; opening_accumulated or journal says otherwise`);
   }
   const unposted = entriesOf(asset).filter((e) => !e.isPosted && e.amount.greaterThan(0)).map((e) => ({ id: e.id, day: businessDay(e.periodDate), amount: e.amount }));
-  return { confirm: null, opening, unposted, caughtUp: [], cutover: await storedCutoverDay(tx) };
+  return { confirm: null, claims: [], opening, unposted, caughtUp: [], cutover: await storedCutoverDay(tx) };
 }
 
 async function positionOf(tx: Tx, asset: OldDisposal, a: AssetAnswers, disposedOn: string): Promise<Position> {
@@ -288,7 +300,8 @@ async function assertAnswered(tx: Tx, asset: OldDisposal, a: AssetAnswers, dispo
   if (missing.length > 0) throw new NotReady('answers-needed', `answer ${missing.join(', ')} in the answers file`);
 }
 
-type Proceeds = Pick<CatchUp, 'proceeds' | 'proceedsAccountId' | 'proceedsAlreadyBooked'> & { bookedAccountId?: string };
+interface BookedAccount { id: string; accountNumber: string; rootType: string }
+type Proceeds = Pick<CatchUp, 'proceeds' | 'proceedsAccountId' | 'proceedsAlreadyBooked'> & { booked?: BookedAccount };
 
 async function proceedsOf(tx: Tx, asset: OldDisposal, a: AssetAnswers): Promise<Proceeds> {
   const amount = dec(asset.disposalAmount ?? 0);
@@ -298,17 +311,29 @@ async function proceedsOf(tx: Tx, asset: OldDisposal, a: AssetAnswers): Promise<
     return { proceeds: new Decimal(0), proceedsAccountId: null, proceedsAlreadyBooked: false };
   }
   if (amount.isZero()) throw new NotReady('answers-invalid', 'the asset has no disposal amount, so proceeds is none');
-  const account = await tx.account.findUnique({ where: { accountNumber: number }, select: { id: true } });
+  const account = await tx.account.findUnique({ where: { accountNumber: number }, select: { id: true, accountNumber: true, rootType: true } });
   if (!account) throw new NotReady('answers-invalid', `there is no account ${number}`);
   if (how === 'booked') {
     await assertPostableAccount(tx, account.id, CATCH_UP_GAIN_LOSS_RULE);
-    return { proceeds: amount, proceedsAccountId: null, proceedsAlreadyBooked: true, bookedAccountId: account.id };
+    return { proceeds: amount, proceedsAccountId: null, proceedsAlreadyBooked: true, booked: account };
   }
   await assertPostableAccount(tx, account.id, DISPOSAL_PROCEEDS_RULE);
   if (!a.bank_proof && (await systemAccounts.isCashAccountId(account.id, tx))) {
     throw new NotReady('answers-needed', `account ${number} is a cash or bank account: name the bank statement in bank_proof`);
   }
   return { proceeds: amount, proceedsAccountId: account.id, proceedsAlreadyBooked: false };
+}
+
+/** The year of the credit decides whether proceeds booked then still have to follow the book value to retained earnings. */
+async function proceedsLeftBehind(tx: Tx, booked: BookedAccount, amount: Decimal, disposedOn: string): Promise<CatchUp['proceedsLeft']> {
+  if (booked.rootType === 'EQUITY') return null;
+  const credits = await tx.journalEntry.findMany({
+    where: { status: 'Submitted', reversedById: null, date: { gte: startOfBusinessDay(disposedOn) }, items: { some: { accountId: booked.id, credit: amount.toFixed(2) } } },
+    select: { entryNumber: true, fiscalYear: { select: { name: true, isClosed: true } } }, orderBy: { entryNumber: 'asc' },
+  });
+  const open = credits.filter((j) => !j.fiscalYear.isClosed);
+  if (credits.length > 0 && open.length === 0) return null;
+  return { accountNumber: booked.accountNumber, years: [...new Set(open.map((j) => j.fiscalYear.name))].sort(), journals: open.map((j) => j.entryNumber) };
 }
 
 interface Depreciation { due: Month[]; late: { month: Month; counter: Counter }[] }
@@ -369,13 +394,13 @@ async function workOut(tx: Tx, asset: OldDisposal, a: AssetAnswers, now: Date): 
   await assertAnswered(tx, asset, a, disposedOn);
   const at = await positionOf(tx, asset, a, disposedOn);
   const depreciation = await depreciationOf(tx, at, a, disposedOn, now);
-  const { bookedAccountId, ...sold } = await proceedsOf(tx, asset, a);
+  const { booked, ...sold } = await proceedsOf(tx, asset, a);
 
   const origin = await fiscalYearOn(tx, startOfBusinessDay(disposedOn));
   // Without a year the disposal lies before the books: its result belongs to no year still open either.
   const originClosed = origin === null || origin.isClosed;
   const retainedId = (await mappedAccount(tx, 'RETAINED_EARNINGS')).id;
-  const gainLossAccountId = originClosed ? retainedId : bookedAccountId;
+  const gainLossAccountId = originClosed ? retainedId : booked?.id;
   const posted = [...depreciation.due, ...depreciation.late.map((l) => l.month)];
   const cost = dec(asset.acquisitionCost);
   const accumulated = at.opening.plus(postedOf(asset)).plus(sum(posted));
@@ -396,8 +421,9 @@ async function workOut(tx: Tx, asset: OldDisposal, a: AssetAnswers, now: Date): 
     .map((counter) => ({ counter, entryIds: depreciation.late.filter((l) => l.counter === counter).map((l) => l.month.id!) }))
     .filter((g) => g.entryIds.length > 0);
   return {
-    ...sold, confirm: at.confirm, arrears, kind: a.kind as DisposalKind, disposedOn, gainLossAccountId, cost, accumulated, gainLoss,
+    ...sold, confirm: at.confirm, claims: at.claims, arrears, kind: a.kind as DisposalKind, disposedOn, gainLossAccountId, cost, accumulated, gainLoss,
     confirmedOpening: at.confirm ? at.opening : new Decimal(0), posted: months(posted).sort(), originFiscalYear: origin?.name ?? null, originClosed, lines,
+    proceedsLeft: originClosed && booked ? await proceedsLeftBehind(tx, booked, sold.proceeds, disposedOn) : null,
     postedAfter: months(after.map((e) => ({ day: businessDay(e.periodDate) }))),
     misstated: inOpenYear.length === 0 ? null : {
       amount: sum(inOpenYear.map((e) => ({ amount: dec(e.amount) }))), years: [...new Set(inOpenYear.map((e) => e.journalEntry!.fiscalYear.name))].sort(),

@@ -3,7 +3,7 @@
 //   ASSET-<asset id>    an asset disposed of without a journal gets it now (fixedAssetCatchUp.ts), from the
 //                       figures the accountant answered (fixedAssetAnswers.ts)
 //   DEP-<journal id>    a depreciation journal no schedule row points at is voided; of a closed year it is only
-//                       proposed as a correction
+//                       proposed as a correction, until its journal or a decision is on record
 //   GL-<account id>     what is left of the difference of an account once every row above is written; posted
 //                       only when the accountant says so
 import { Prisma } from '@prisma/client';
@@ -12,15 +12,18 @@ import { computeImpactDecimal } from '../../utils/accountBalance';
 import { addDays, businessDayOf, businessToday, startOfBusinessDay } from '../../utils/businessDate';
 import { businessDay, fiscalYearOn, fiscalYearRange, type PeriodRef } from '../../utils/periodGuard';
 import { findFixedAssetRegisterDiffs, findOrphanDepreciationJournals } from '../assets/fixedAssetRegisterCheck';
+import { sourceKeys } from '../ledger/journalSource';
 import { peekCutoverDate } from '../ledger/openingBalance';
 import { assetDisposalGainLossAccount } from '../ledger/systemRoleAccounts';
 import { mappedAccount } from '../systemAccounts';
 import { ANSWER_COLUMNS, ASSET_KEY, type AssetAnswers } from './fixedAssetAnswers';
 import { NotReady, OLD_DISPOSAL_INCLUDE, planCatchUp, type CatchUp, type OldDisposal } from './fixedAssetCatchUp';
+import { claimedTogether } from './fixedAssetClaims';
 import type { CorrectionLine } from './repairCorrections';
+import { loadRepairDecisions } from './repairDecisions';
 import { loadRegisterBaseline, registerImpactOf, worsens, type ImpactLine, type RegisterBaseline } from './repairImpact';
 import { repairDate, type RepairJournalLine } from './repairJournal';
-import { periodStatusNoLock, rowFingerprint, type ImpactRow, type PeriodStatus, type RepairPlanRow, type Tx } from './repairPlan';
+import { periodStatusNoLock, rowFingerprint, type ImpactRow, type PeriodStatus, type RepairClass, type RepairPlanRow, type Tx } from './repairPlan';
 
 export const FIXED_ASSET_SCRIPT = 'e11-fixed-asset-register';
 export const DEP_KEY = 'DEP-';
@@ -48,7 +51,11 @@ interface Planned {
   /** From this day on the finding is part of the difference with all of `effects`; before it with `early`. */
   since?: string;
   early?: Effects;
+  /** Waits for a decision, and so does what is left of the accounts of its impact. */
+  isStuck?: boolean;
 }
+
+const isWritable = ({ row }: Planned): boolean => row.cls === 'repair' || row.cls === 'irreversible';
 
 export interface PlanWorld { now: Date; today: PeriodStatus }
 
@@ -73,6 +80,13 @@ const reclassNote = (asset: OldDisposal, { amount, years }: NonNullable<CatchUp[
   `${amount.toFixed(2)} of depreciation after the disposal stays in the expense of ${years.join(' ')} while its reversal goes to retained earnings;`
   + ` reclass it with a correction journal (11.G1): DR retained earnings / CR ${asset.depreciationAccount?.accountNumber ?? 'depreciation expense'}`;
 
+const proceedsNote = (amount: Decimal, { accountNumber, years, journals }: NonNullable<CatchUp['proceedsLeft']>): string => {
+  const reclass = `reclass them with a correction journal (11.G1): DR ${accountNumber} / CR retained earnings`;
+  return journals.length > 0
+    ? `the proceeds of ${amount.toFixed(2)} credited to ${accountNumber} (${journals.join(' ')}) stay in the result of ${years.join(' ')} while the book value goes to retained earnings; ${reclass}`
+    : `no credit of ${amount.toFixed(2)} on ${accountNumber} since the disposal was found: if the proceeds were booked in a year still open, ${reclass}`;
+};
+
 function assetRow(asset: OldDisposal, answers: AssetAnswers, plan: CatchUp | NotReady, { now, today }: PlanWorld, at: RegisterBaseline): Planned {
   const base = {
     key: `${ASSET_KEY}${asset.id}`, action: 'catch-up', fiscalYear: today.fiscalYear, yearClosed: today.yearClosed, amount: money(asset.acquisitionCost),
@@ -91,6 +105,8 @@ function assetRow(asset: OldDisposal, answers: AssetAnswers, plan: CatchUp | Not
   // A day that takes no posting stops the row, and so does an account that would end further from the register.
   const cls = today.cls ?? (worse(impact) ? 'review' : plan.posted.length > 0 ? 'irreversible' : 'repair');
   const writable = cls === 'repair' || cls === 'irreversible';
+  const { misstated, proceedsLeft } = plan;
+  const notes = [...(misstated ? [reclassNote(asset, misstated)] : []), ...(proceedsLeft ? [proceedsNote(plan.proceeds, proceedsLeft)] : [])];
   return {
     effects: cls === 'review' ? undefined : effectsOf(impact), since: plan.disposedOn,
     // Until the disposal the register counted the asset, without what it opened with.
@@ -100,14 +116,16 @@ function assetRow(asset: OldDisposal, answers: AssetAnswers, plan: CatchUp | Not
       ...(writable ? { choices: ['skip', 'catch-up'] } : {}),
       fingerprint: rowFingerprint(cls, base.action, [
         assetFacts(asset), answers, plan.lines.map((l) => [l.accountId, l.debit.toFixed(2), l.credit.toFixed(2), l.fiscalYear]), plan.originClosed, today.fiscalYear,
-        plan.misstated,
+        misstated, proceedsLeft && [proceedsLeft.accountNumber, proceedsLeft.years],
       ]),
       detail: {
-        ...detail, posting_day: businessToday(now), accumulated: plan.accumulated.toFixed(2), gain_loss: plan.gainLoss.toFixed(2),
+        ...detail, posting_day: businessToday(now), accumulated: plan.accumulated.toFixed(2),
+        // What the journal puts on that account; proceeds booked before are in the books already.
+        gain_loss: (plan.proceedsAlreadyBooked ? plan.gainLoss.minus(plan.proceeds) : plan.gainLoss).toFixed(2), gain_loss_with_proceeds: plan.gainLoss.toFixed(2),
         gain_loss_goes_to: plan.gainLossAccountId === undefined ? 'disposal gain/loss' : plan.originClosed ? 'retained earnings' : answers.proceeds,
         months_posted_after_disposal: plan.postedAfter.join(' ') || null, months_posted_along: plan.posted.join(' ') || null,
-        expense_left_in_open_year: plan.misstated?.amount.toFixed(2) ?? null,
-        ...(plan.misstated && writable ? { reason: reclassNote(asset, plan.misstated) } : {}),
+        expense_left_in_open_year: misstated?.amount.toFixed(2) ?? null, proceeds_left_in_open_year: proceedsLeft?.journals.length ? plan.proceeds.toFixed(2) : null,
+        ...(notes.length > 0 && writable ? { reason: notes.join('; ') } : {}),
         ...(cls === 'review' ? { reason: 'the ledger does not hold this asset next to the assets of the register' } : {}),
       },
     },
@@ -119,7 +137,7 @@ function assetRow(asset: OldDisposal, answers: AssetAnswers, plan: CatchUp | Not
  * right one, so all of them on that account wait until the accountant takes the answers of the others out.
  */
 function holdBackOverlaps(planned: readonly Planned[], at: RegisterBaseline): Planned[] {
-  const writable = planned.filter((p) => p.row.cls === 'repair' || p.row.cls === 'irreversible');
+  const writable = planned.filter(isWritable);
   const total = new Map<string, Decimal>();
   const differenceOf = (accountId: string): Decimal => [...at.differences].filter(([key]) => key.endsWith(`|${accountId}`)).reduce((s, [, d]) => s.plus(d), new Decimal(0));
   const overdrawn = new Set<string>();
@@ -154,7 +172,12 @@ export async function assetRows(tx: Tx, assets: readonly OldDisposal[], answers:
   const plans: { asset: OldDisposal; plan: CatchUp | NotReady }[] = [];
   for (const asset of assets) plans.push({ asset, plan: await planCatchUp(tx, asset, answers(asset), world.now) });
   const at = await loadRegisterBaseline(tx, plans.flatMap(({ plan }) => (plan instanceof NotReady ? [] : [{ lines: plan.lines }])), { now: world.now });
-  return holdBackOverlaps(plans.map(({ asset, plan }) => assetRow(asset, answers(asset), plan, world, at)), at);
+  const planned = holdBackOverlaps(plans.map(({ asset, plan }) => assetRow(asset, answers(asset), plan, world, at)), at);
+  const contested = await claimedTogether(tx, plans.flatMap(({ asset, plan }, i) => (plan instanceof NotReady || !isWritable(planned[i]) ? [] : [{ asset, plan }])));
+  return planned.map((p, i) => {
+    const refusal = contested.get(plans[i].asset.id);
+    return refusal ? assetRow(plans[i].asset, answers(plans[i].asset), refusal, world, at) : p;
+  });
 }
 
 // ---- depreciation journals without a schedule row ----
@@ -222,33 +245,69 @@ const ORPHAN_REVIEW: Readonly<Record<string, string>> = {
   'no-twin': 'no other journal of this month was found: void it only if the month was charged twice or never belonged to an asset',
 };
 const IN_REST = 'of a closed year, so it cannot be voided, and no journal shows it was posted twice: its amount is in the GL- row of the account, decide it there';
+const NOTHING_LEFT = 'of a closed year, and the account agrees with the register: nothing is left of it';
+const STUCK = 'voiding it would move the account away from the register: another journal corrected it already, or something else is on the account as well;'
+  + ' accept leaves the journal as it is and what is left of the account to its GL- row';
 
-async function orphanRow(tx: Tx, journal: Orphan, at: RegisterBaseline, now: Date): Promise<Planned> {
+/** The script that posts corrections.csv and its kind segment (11.G1, services/repair/correctionJournals.ts). */
+const CORRECTIONS_SCRIPT = 'e11-correction-journals';
+const correctionKey = (journalId: string): string => sourceKeys.repair(CORRECTIONS_SCRIPT, 'correction', `${DEP_KEY}${journalId}`);
+
+interface Settled { cause: 'already-corrected' | 'accepted' | 'correction-skipped'; reason: string }
+
+/**
+ * What is on record for depreciation journals: the correction 11.G1 posted, or a decision to leave one alone.
+ * A closed year keeps its journal for good, and the balance cannot tell whether it was corrected while anything
+ * else is open on the account. A settled one is no part of the difference; what is left of it, if anything, is.
+ */
+async function settledOrphans(tx: Tx, journalIds: readonly string[]): Promise<ReadonlyMap<string, Settled>> {
+  if (journalIds.length === 0) return new Map();
+  const posted = new Map((await tx.journalEntry.findMany({
+    where: { sourceKey: { in: journalIds.map(correctionKey) }, status: 'Submitted', reversedById: null }, select: { sourceKey: true, entryNumber: true },
+  })).map((j) => [j.sourceKey, j.entryNumber]));
+  const own = await loadRepairDecisions(tx, FIXED_ASSET_SCRIPT, { unfinished: 'ignore' });
+  const corrections = await loadRepairDecisions(tx, CORRECTIONS_SCRIPT);
+  return new Map(journalIds.flatMap((id): [string, Settled][] => {
+    const [correction, key] = [posted.get(correctionKey(id)), `${DEP_KEY}${id}`];
+    if (correction) return [[id, { cause: 'already-corrected', reason: `corrected by ${correction}` }]];
+    if (own.get(key)?.decision === 'accept') return [[id, { cause: 'accepted', reason: 'left as it is by decision; what is left of the account is in its GL- row' }]];
+    if (corrections.get(key)?.decision === 'skip') return [[id, { cause: 'correction-skipped', reason: `decision skip in ${CORRECTIONS_SCRIPT}; what is left of the account is in its GL- row` }]];
+    return [];
+  }));
+}
+
+async function orphanRow(tx: Tx, journal: Orphan, at: RegisterBaseline, now: Date, settled: Settled | undefined): Promise<Planned> {
   const refs = await periodsOf(tx, journal);
   const period = await periodStatusNoLock(tx, refs);
   const { cause, twin } = await orphanCause(tx, journal);
   const reversed = journal.items.map(({ accountId, debit, credit }) => ({ accountId, debit: dec(credit), credit: dec(debit) }));
   const impact = impactOf(at, reversed);
-  const corrected = worse(impact);
   const known = cause === 'double' || cause === 'no-twin';
-  const cls = !known && cause !== 'ambiguous-twin' ? 'review'
-    : period.cls === 'closed-year' && corrected ? 'handled-elsewhere' : period.cls ?? (corrected || !known ? 'review' : 'irreversible');
-  const inRest = cls === 'closed-year' && cause !== 'double';
+  // One of a closed year that gets no proposal stays in the rest of the account, or nothing would offer its
+  // amount. A reversal and the journal it reverses take each other out.
+  const inRest = cause === 'reversal' || (period.cls === 'closed-year' && (cause === 'no-twin' || cause === 'ambiguous-twin'));
+  const isStuck = !settled && !inRest && worse(impact);
+  const isGone = !settled && inRest && cause !== 'reversal' && impact.length > 0 && impact.every((i) => i.before.isZero());
+  const isDone = settled !== undefined || isGone;
+  const cls: RepairClass = isDone ? 'handled-elsewhere'
+    : isStuck || !(known || cause === 'ambiguous-twin') ? 'review'
+      : period.cls ?? (known ? 'irreversible' : 'review');
   const correction = cls !== 'closed-year' || cause !== 'double' ? undefined : journal.items.map(({ account, debit, credit }): CorrectionLine => ({
     kind: 'doc', accountNumber: account.accountNumber, debit: credit, credit: debit, memo: `Koreksi penyusutan dobel ${journal.entryNumber}`,
   }));
+  const why = isGone ? NOTHING_LEFT : cls === 'closed-year' && inRest ? IN_REST : ORPHAN_REVIEW[cause];
   return {
-    // Corrected by hand or by 11.G1 already: it is no part of the difference any more. One of a closed year that
-    // gets no proposal stays in the rest of the account, or nothing would offer its amount.
-    effects: corrected || inRest ? undefined : effectsOf(impact), since: businessDayOf(journal.date),
+    effects: isDone || isStuck || inRest ? undefined : effectsOf(impact), since: businessDayOf(journal.date), isStuck,
     row: {
-      key: `${DEP_KEY}${journal.id}`, cls, action: 'void-depreciation', cause: corrected ? 'already-corrected' : cause, impact, correction,
+      key: `${DEP_KEY}${journal.id}`, cls, action: 'void-depreciation', impact, correction, ...(isStuck ? { choices: ['skip', 'accept'] } : {}),
+      cause: settled?.cause ?? (isGone ? 'already-corrected' : isStuck && known ? 'register-worsens' : cause),
       fiscalYear: period.fiscalYear, yearClosed: period.yearClosed, originFiscalYear: period.fiscalYear, originClosed: period.yearClosed,
       amount: money(journal.items.reduce((s, i) => s.plus(dec(i.debit)), new Decimal(0))),
       fingerprint: rowFingerprint(cls, 'void-depreciation', [journal, refs, cause]),
       detail: {
         document: journal.entryNumber, date: businessDayOf(journal.date), accounts: journal.items.map((i) => i.account.accountNumber).join(' '),
-        narration: journal.narration, twin, posting_day: businessToday(now), reason: corrected ? 'voiding it would move the account away from the register' : inRest ? IN_REST : ORPHAN_REVIEW[cause] ?? null,
+        narration: journal.narration, twin, posting_day: businessToday(now),
+        reason: settled?.reason ?? ([why, isStuck ? STUCK : null].filter(Boolean).join('; ') || null),
       },
     },
   };
@@ -260,8 +319,9 @@ export async function orphanRows(tx: Tx, scope: AssetRegisterScope, now: Date, o
     .map((j) => ({ ...j, items: [...j.items].sort((a, b) => (a.accountId < b.accountId ? -1 : 1)) }))
     .filter((j) => inScope(scope, ...j.items.map((i) => i.accountId)));
   const at = await loadRegisterBaseline(tx, journals.map((j) => ({ lines: j.items.map(({ accountId }) => ({ accountId })) })), { now });
+  const settled = await settledOrphans(tx, journals.map((j) => j.id));
   const rows: Planned[] = [];
-  for (const journal of journals) rows.push(await orphanRow(tx, journal, at, now));
+  for (const journal of journals) rows.push(await orphanRow(tx, journal, at, now, settled.get(journal.id)));
   return rows;
 }
 
@@ -365,7 +425,7 @@ async function restRow(tx: Tx, diff: AccountDiff, planned: readonly Planned[], o
   const impact = impactOf(at, [own]);
   // An answer or a confirmation still to come changes what is left, so nothing is offered before it.
   const [cause, reason] = today.cls ? [today.cls, null]
-    : open.length > 0 ? ['assets-open', `answer (disposed) or confirm (in use) first: ${named(open)}`]
+    : open.length > 0 ? ['assets-open', `answer (disposed), confirm (in use) or decide (depreciation) first: ${named(open)}`]
       : worse(impact) ? ['register-worsens', 'write the other rows of this account first, then plan again']
         : [counter ? `from-${counter.from}` : 'from-several-periods', counter ? null : 'the difference arose in several periods: name a counter account'];
   const offered = cause.startsWith('from-');
@@ -405,8 +465,11 @@ export async function planFixedAssetRegister(tx: Tx, answers: ReadonlyMap<string
     where: { status: 'Active', acquisitionSource: 'LEGACY' }, select: { id: true, assetNumber: true, assetAccountId: true, accumulatedDepAccountId: true }, orderBy: { assetNumber: 'asc' },
   });
   const waiting = new Set(assets.filter(({ row, effects }) => !effects && !OFF_LEDGER.has(row.cause ?? '')).map(({ row }) => row.key));
-  const openOn = (accountId: string): string[] => [...disposed.filter((a) => waiting.has(`${ASSET_KEY}${a.id}`)), ...unconfirmed]
-    .filter((a) => a.assetAccountId === accountId || a.accumulatedDepAccountId === accountId).map((a) => a.assetNumber);
+  const openOn = (accountId: string): string[] => [
+    ...[...disposed.filter((a) => waiting.has(`${ASSET_KEY}${a.id}`)), ...unconfirmed]
+      .filter((a) => a.assetAccountId === accountId || a.accumulatedDepAccountId === accountId).map((a) => a.assetNumber),
+    ...orphans.filter(({ row, isStuck }) => isStuck && row.impact?.some((i) => i.key === accountId)).map(({ row }) => String(row.detail.document)),
+  ];
   const rests: RepairPlanRow[] = [];
   for (const diff of (await accountDiffs(tx, businessToday(now))).values()) {
     if (!inScope(scope, diff.accountId)) continue;
