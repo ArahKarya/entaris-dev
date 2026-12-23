@@ -2,16 +2,16 @@
 //
 //   REPAIR_RUN       before the first batch, in its own transaction, with the rows the accountant skipped
 //   one row per change (recordRepairItem) and per decision (repairDecisions.ts), inside the batch
-//   REPAIR_RUN_END   `completed`, `failed` (earlier batches stay), or `interrupted` when the undo closes it
+//   REPAIR_RUN_END   `completed`, `failed` (earlier batches stay), or `interrupted` when --undo or --close ends it
 //   REPAIR_UNDO      the run was taken back (repairUndo.ts)
 //
 // The run rows are found by entity (indexed). Rows of the changes belong to their own entity and are
 // found by viaMeta.runId inside the time of the run, because only created_at is indexed for them.
 
-import type { AuditLog } from '@prisma/client';
+import type { AuditLog, Prisma } from '@prisma/client';
 import { REPAIR_RUN, REPAIR_RUN_END, REPAIR_RUN_ENTITY, REPAIR_UNDO, type RowMatch } from './repairApproval';
 import type { RepairRunContext, RowOutcome } from './repairBatch';
-import { writeRepairAudit, type AuditContext } from './repairAuditRow';
+import { writeRepairAudit, type AuditContext, type AuditPart } from './repairAuditRow';
 import { decisionOf, recordRepairDecision } from './repairDecisions';
 import type { RepairPlan, Tx } from './repairPlan';
 
@@ -88,15 +88,6 @@ export async function startRun(ctx: RepairRunContext, plan: RepairPlan, matches:
   });
 }
 
-/** Writes REPAIR_RUN_END; `outcomes` are the rows this process handled (a resume does not count the earlier ones). */
-export async function endRun(ctx: RepairRunContext, status: Exclude<RunStatus, 'interrupted'>, outcomes: readonly RowOutcome[]): Promise<void> {
-  await ctx.transaction((tx) => writeRunEnd(tx, ctx, status, countBy(outcomes.map((o) => o.status))));
-}
-
-export function writeRunEnd(tx: Tx, ctx: AuditContext, status: RunStatus, rows: Record<string, number> = {}): Promise<void> {
-  return writeRepairAudit(tx, ctx, { action: REPAIR_RUN_END, entityType: REPAIR_RUN_ENTITY, entityId: ctx.runId, after: { status, rows } });
-}
-
 const metaOf = (row: Pick<AuditLog, 'viaMeta'>): Record<string, unknown> => (row.viaMeta ?? {}) as Record<string, unknown>;
 
 /** The run with this id, or null. */
@@ -115,16 +106,18 @@ export async function loadRun(db: Tx, runId: string): Promise<RunRecord | null> 
 /** Room around the time of the run for a clock that was set back; viaMeta.runId decides, the window only serves the index. */
 const WINDOW_MARGIN_MS = 3_600_000;
 
-/** The changes of a run in the order they were made. */
-export async function loadRunItems(db: Tx, run: RunRecord): Promise<RepairItemRecord[]> {
+function rowsOf(run: RunRecord, part: AuditPart): Prisma.AuditLogWhereInput {
   const from = new Date(run.startedAt.getTime() - WINDOW_MARGIN_MS);
   const to = run.endedAt ? new Date(run.endedAt.getTime() + WINDOW_MARGIN_MS) : undefined;
-  const rows = await db.auditLog.findMany({
-    where: {
-      createdAt: { gte: from, lte: to }, via: 'repair',
-      AND: [{ viaMeta: { path: ['runId'], equals: run.runId } }, { viaMeta: { path: ['part'], equals: 'item' } }],
-    },
-  });
+  return {
+    createdAt: { gte: from, lte: to }, via: 'repair',
+    AND: [{ viaMeta: { path: ['runId'], equals: run.runId } }, { viaMeta: { path: ['part'], equals: part } }],
+  };
+}
+
+/** The changes of a run in the order they were made. */
+export async function loadRunItems(db: Tx, run: RunRecord): Promise<RepairItemRecord[]> {
+  const rows = await db.auditLog.findMany({ where: rowsOf(run, 'item') });
   const seq = (r: AuditLog): number => Number(metaOf(r).seq);
   return [...rows]
     .sort((a, b) => a.createdAt.getTime() - b.createdAt.getTime() || seq(a) - seq(b))
@@ -132,4 +125,31 @@ export async function loadRunItems(db: Tx, run: RunRecord): Promise<RepairItemRe
       action: r.action, entityType: r.entityType, entityId: r.entityId, before: r.oldValues, after: r.newValues,
       rowKey: (metaOf(r).rowKey as string | undefined) ?? null, undo: (metaOf(r).undo as UndoSpec | undefined) ?? null,
     }));
+}
+
+/** Plan rows the run has applied so far, by the changes and the decisions their batches committed. */
+async function appliedKeys(db: Tx, run: RunRecord): Promise<string[]> {
+  const items = await db.auditLog.findMany({ where: rowsOf(run, 'item'), select: { viaMeta: true } });
+  const decisions = await db.auditLog.findMany({ where: rowsOf(run, 'decision'), select: { viaMeta: true, newValues: true } });
+  // startRun records the skipped rows; no batch handled them.
+  const handled = decisions.filter((r) => (r.newValues as { decision?: string } | null)?.decision !== 'skip');
+  return [...items, ...handled].flatMap((r) => (metaOf(r).rowKey as string | undefined) ?? []);
+}
+
+/**
+ * Writes REPAIR_RUN_END. `applied` counts the whole run, the batches before an interruption included;
+ * `changed-since-plan` only the rows the last process found changed. Returns `applied`.
+ */
+export async function writeRunEnd(tx: Tx, ctx: AuditContext, status: RunStatus, outcomes: readonly RowOutcome[] = []): Promise<number> {
+  const run = await loadRun(tx, ctx.runId);
+  const now = outcomes.filter((o) => o.status === 'applied').map((o) => o.key);
+  const applied = new Set([...(run ? await appliedKeys(tx, run) : []), ...now]).size;
+  const rows = { ...countBy(outcomes.map((o) => o.status)), ...(applied > 0 ? { applied } : {}) };
+  await writeRepairAudit(tx, ctx, { action: REPAIR_RUN_END, entityType: REPAIR_RUN_ENTITY, entityId: ctx.runId, after: { status, rows } });
+  return applied;
+}
+
+/** Ends the run in its own transaction; `outcomes` are the rows this process handled. */
+export async function endRun(ctx: RepairRunContext, status: Exclude<RunStatus, 'interrupted'>, outcomes: readonly RowOutcome[]): Promise<void> {
+  await ctx.transaction((tx) => writeRunEnd(tx, ctx, status, outcomes));
 }

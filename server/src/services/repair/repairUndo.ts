@@ -48,15 +48,26 @@ export interface UndoResult {
 }
 
 const refuse = (reason: string): never => { throw new Error(`Undo refused: ${reason}`); };
+const refuseClose = (reason: string): never => { throw new Error(`Close refused: ${reason}`); };
 
 /** A plan row is undone whole or not at all; a change outside a plan row stands for itself. */
 const rowOf = (item: RepairItemRecord): string => item.rowKey ?? `${item.entityType} ${item.entityId}`;
 
 const labels = (items: readonly RepairItemRecord[]): string => [...new Set(items.map(rowOf))].join(', ');
 
-function assertUndoable(run: RunRecord | null, runId: string, request: UndoRequest): RunRecord {
-  if (!run) return refuse(`there is no run ${runId}`);
-  if (run.script !== request.script) return refuse(`run ${runId} is of ${run.script}, not ${request.script}`);
+async function loadOwnRun(tx: Tx, runId: string, script: string, no: (reason: string) => never): Promise<RunRecord> {
+  const run = await loadRun(tx, runId);
+  if (!run) return no(`there is no run ${runId}`);
+  return run.script === script ? run : no(`run ${runId} is of ${run.script}, not ${script}`);
+}
+
+/** The run with the approver and the operator of the request, for the audit rows that end it. */
+function endingContext(run: RunRecord, { script, approvedBy, approvalRef, operatorId, now }: Omit<UndoRequest, 'blockedBy'>): UndoContext {
+  return { script, runId: run.runId, planHash: run.planHash, approvalHash: run.approvalHash, approvedBy, approvalRef, operatorId, now };
+}
+
+function assertUndoable(run: RunRecord, request: UndoRequest): RunRecord {
+  const { runId } = run;
   if (run.undone) return refuse(`run ${runId} was already undone`);
   if (run.approvalRef === request.approvalRef) return refuse(`${request.approvalRef} approved the run itself; the undo needs an approval of its own`);
   return run;
@@ -125,18 +136,35 @@ async function undoItems(tx: Tx, items: readonly RepairItemRecord[], handlers: U
  */
 export async function undoRun(runId: string, handlers: UndoHandlers, request: UndoRequest): Promise<UndoResult> {
   return runLimitedTx(request, async (tx) => {
-    const run = assertUndoable(await loadRun(tx, runId), runId, request);
+    const run = assertUndoable(await loadOwnRun(tx, runId, request.script, refuse), request);
     await assertNotBuiltUpon(tx, run, request.blockedBy);
     const items = (await loadRunItems(tx, run)).reverse();
     const { undoable, left } = splitItems(items);
-    if (items.length > 0 && undoable.length === 0) refuse(`every change of run ${runId} is irreversible: ${left.join(', ')}`);
-    const { script, approvedBy, approvalRef, operatorId, now } = request;
-    const ctx: UndoContext = { script, runId, planHash: run.planHash, approvalHash: run.approvalHash, approvedBy, approvalRef, operatorId, now };
+    if (items.length > 0 && undoable.length === 0) {
+      refuse(`every change of run ${runId} is irreversible: ${left.join(', ')}${run.endedAt ? '' : '; the run has no end, end it with --close'}`);
+    }
+    // A change of RepairStep.finish may hold the share of a row that stays repaired.
+    const shared = undoable.filter((i) => i.rowKey === null);
+    if (left.length > 0 && shared.length > 0) refuse(`${labels(shared)} was changed for the whole batch, and ${left.join(', ')} cannot be taken back`);
+    const ctx = endingContext(run, request);
     if (!run.endedAt) await writeRunEnd(tx, ctx, 'interrupted');
     await undoItems(tx, undoable, handlers, ctx);
     await writeRepairAudit(tx, ctx, {
       action: REPAIR_UNDO, entityType: REPAIR_RUN_ENTITY, entityId: runId, after: { items: undoable.length, left },
     });
     return { undone: undoable, left };
+  });
+}
+
+/**
+ * Ends a run that stopped without an end and leaves its rows as they are: for a run that can be neither
+ * resumed (its manifest expired) nor undone. It writes REPAIR_RUN_END only; from then on the decisions of
+ * the committed rows count, and the run can still be undone. Returns the rows it had committed.
+ */
+export async function closeRun(runId: string, request: Omit<UndoRequest, 'blockedBy'>): Promise<number> {
+  return runLimitedTx(request, async (tx) => {
+    const run = await loadOwnRun(tx, runId, request.script, refuseClose);
+    if (run.endedAt) refuseClose(`run ${runId} has already ended`);
+    return writeRunEnd(tx, endingContext(run, request), 'interrupted');
   });
 }

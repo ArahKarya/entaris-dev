@@ -6,7 +6,7 @@
 // amount and detail. A step that has more to tell calls recordRepairDecision itself: the last one counts.
 
 import { Prisma } from '@prisma/client';
-import { REPAIR_RUN_END, REPAIR_RUN_ENTITY, REPAIR_UNDO, type ApprovedRow } from './repairApproval';
+import { REPAIR_RUN_END, REPAIR_RUN_ENTITY, REPAIR_UNDO, findUnfinishedRuns, type ApprovedRow } from './repairApproval';
 import { writeRepairAudit, type AuditContext } from './repairAuditRow';
 import type { Tx } from './repairPlan';
 
@@ -43,10 +43,18 @@ export function recordRepairDecision(tx: Tx, ctx: AuditContext, { key, decision,
 
 /**
  * The decision in force per key: the last one of a run that ended and was not undone. A failed run
- * counts, because its decisions were committed with their rows. One that has no end does not: its resume
- * or its undo settles it. Rows an undo had to leave in place (irreversible) keep their decision.
+ * counts, because its decisions were committed with their rows. Rows an undo had to leave in place
+ * (irreversible) keep their decision.
+ *
+ * Throws while a run of the script has no end: its rows are committed but their decisions would be
+ * missing here, so the caller would take them for undecided. `unfinished: 'ignore'` is for a script that
+ * reads its own decisions, whose current run has no end yet.
  */
-export async function loadRepairDecisions(db: Tx, script: string): Promise<Map<string, LoadedRepairDecision>> {
+export async function loadRepairDecisions(
+  db: Tx, script: string, { unfinished = 'refuse' }: { unfinished?: 'refuse' | 'ignore' } = {},
+): Promise<Map<string, LoadedRepairDecision>> {
+  const open = unfinished === 'refuse' ? await findUnfinishedRuns(db, script) : [];
+  if (open.length > 0) throw new Error(`${script} has a run without an end; resume, undo or close it first: ${open.join(', ')}`);
   const rows = await db.$queryRaw<{ key: string; decision: string; amount: string | null; detail: Record<string, unknown>; runId: string; decidedAt: Date }[]>`
     SELECT DISTINCT ON (d.entity_id) d.entity_id AS key, d.new_values->>'decision' AS decision, d.new_values->>'amount' AS amount,
            d.new_values->'detail' AS detail, d.via_meta->>'runId' AS "runId", d.created_at AS "decidedAt"

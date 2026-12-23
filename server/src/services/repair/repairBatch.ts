@@ -55,7 +55,11 @@ export interface RepairStep {
   journalIds?(item: ApprovedRow): readonly string[];
   /** Writes one row and records every change with recordRepairItem, passing on this `ctx` (it names the row). */
   apply(tx: Tx, item: ApprovedRow, ctx: RepairRunContext): Promise<StepResult | void>;
-  /** Once per batch after its rows, e.g. stored balances by delta. Throw to roll the batch back. */
+  /**
+   * Once per batch after its rows, e.g. stored balances by delta. Throw to roll the batch back. A change
+   * recorded here belongs to no plan row: with an undo, it makes the undo of a run with irreversible
+   * rows refused. A script that has such rows records what it can take back per row, in `apply`.
+   */
   finish?(tx: Tx, applied: readonly ApprovedRow[], ctx: RepairRunContext): Promise<StepResult | void>;
 }
 

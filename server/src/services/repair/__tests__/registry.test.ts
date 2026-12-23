@@ -58,7 +58,7 @@ describe('registry of the step-11 repair scripts', () => {
     const importing = appFiles(SRC).filter((file) => {
       const source = readFileSync(file, 'utf8');
       const own = file.startsWith(path.join(SRC, 'services/repair'));
-      return /(?:from|import|require)\s*\(?\s*['"][^'"]*scripts\/repair\//.test(source) || (!own && /\b(withRepairBatch|undoRun)\b/.test(source));
+      return /(?:from|import|require)\s*\(?\s*['"][^'"]*scripts\/repair\//.test(source) || (!own && /\b(withRepairBatch|undoRun|closeRun)\b/.test(source));
     });
     expect(importing.map((f) => path.relative(SRC, f))).toEqual([]);
   });

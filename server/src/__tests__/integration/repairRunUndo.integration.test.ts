@@ -10,7 +10,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
-import type { FiscalYear, Prisma } from '@prisma/client';
+import { Prisma, type FiscalYear } from '@prisma/client';
 import { prisma } from '../../lib/prisma';
 import { runRepairCli, type RepairRunAudit, type RepairScript } from '../../scripts/repair/lib/repairCli';
 import { runSalesPaymentAudit } from '../../services/audit/salesPaymentAudit';
@@ -163,9 +163,9 @@ d('run, resume and undo from the command line', () => {
   let operator: { userId: string; role: string };
 
   const file = (name: string) => path.join(dir, name);
-  const cli = async (script: RepairScript, argv: string[], deps: { audit?: RepairRunAudit; registry?: RepairRegistryEntry[] } = {}) => {
+  const cli = async (script: RepairScript, argv: string[], deps: { audit?: RepairRunAudit; registry?: RepairRegistryEntry[]; now?: Date } = {}) => {
     const lines: string[] = [];
-    const code = await runRepairCli(script, argv, { registry: REGISTRY, now: () => NOW, log: (l) => lines.push(l), ...deps });
+    const code = await runRepairCli(script, argv, { registry: REGISTRY, log: (l) => lines.push(l), ...deps, now: () => deps.now ?? NOW });
     return { code, text: lines.join('\n') };
   };
   const memo = (ref: string) => ['--approved-by', 'Akuntan Uji', '--approval-ref', ref, '--operator-user', operator.role];
@@ -255,13 +255,20 @@ d('run, resume and undo from the command line', () => {
     const runId = runIdIn(first.text);
     expect(await loadRun(prisma, runId)).toMatchObject({ endedAt: null, undone: false });
     expect(await prisma.auditLog.count({ where: { entityType: 'RepairDecision', entityId: skipped } })).toBe(1);
-    expect((await loadRepairDecisions(prisma, SCRIPT)).size).toBe(0);
+    await expect(loadRepairDecisions(prisma, SCRIPT)).rejects.toThrow(`has a run without an end; resume, undo or close it first: ${runId}`);
+    expect((await loadRepairDecisions(prisma, SCRIPT, { unfinished: 'ignore' })).size).toBe(0);
+    const reminder = await cli(dying, ['--out', file('c-lagi.csv')]);
+    expect(reminder.text).toContain(`without an end; finish with --resume, --undo or --close: ${runId}`);
 
     const toy = toyScript(prefix);
     const resumed = await cli(toy, [...args, '--resume', runId, '--out', file('c2.csv')]);
     expect(resumed.code, resumed.text).toBe(1);
+    expect(resumed.text).not.toContain('without an end');
     expect(await notesOf(prisma, prefix)).toEqual([FIXED, FIXED, 'pilihan', 'pilihan']);
-    const actions = (await auditOf(runId)).map((r) => r.action);
+    const trail = await auditOf(runId);
+    // The whole run, not the one row the resume had left: two corrected, one accepted, the skipped one not.
+    expect(trail.find((r) => r.action === 'REPAIR_RUN_END')).toMatchObject({ newValues: { status: 'completed', rows: { applied: 3 } } });
+    const actions = trail.map((r) => r.action);
     expect(actions.filter((a) => a === 'REPAIR_RUN' || a === 'REPAIR_RUN_END')).toEqual(['REPAIR_RUN', 'REPAIR_RUN_END']);
     expect(actions.filter((a) => a === 'fix-note')).toHaveLength(2);
     const decisions = await loadRepairDecisions(prisma, SCRIPT);
@@ -284,8 +291,36 @@ d('run, resume and undo from the command line', () => {
     const undone = await cli(toyScript(prefix), ['--undo', runId, ...memo('MEMO-UJI-2')]);
     expect(undone.code, undone.text).toBe(0);
     expect(await notesOf(prisma, prefix)).toEqual(['biasa', 'biasa']);
-    expect((await auditOf(runId)).find((r) => r.action === 'REPAIR_RUN_END')).toMatchObject({ newValues: { status: 'interrupted' } });
+    expect((await auditOf(runId)).find((r) => r.action === 'REPAIR_RUN_END')).toMatchObject({ newValues: { status: 'interrupted', rows: { applied: 1 } } });
     expect(await cli(toyScript(prefix), [...args, '--resume', runId, '--out', file('d2.csv')])).toMatchObject({ code: 2, text: expect.stringContaining('cannot be resumed') });
+  });
+
+  it('an irreversible run that never ended can still be closed after its approval expired, and its decisions then count', async () => {
+    const { prefix, ids } = await prisma.$transaction((tx) => journals(tx, book, `${Y}-04-13`, ['final', 'final']));
+    const toy = toyScript(prefix);
+    const args = [...(await approve(toy, 'e', `JE-${ids[0]},apply\nJE-${ids[1]},skip\n`)), '--allow-active-sessions'];
+    const runId = runIdIn((await cli(toy, [...args, '--out', file('e1.csv')], { audit: { startRun, endRun: async () => undefined } })).text);
+    expect(await notesOf(prisma, prefix)).toEqual([FIXED, 'final']);
+
+    const late = { now: new Date(NOW.getTime() + 73 * 3_600_000) };
+    const close = (id: string, script = toy) => cli(script, ['--close', id, ...memo('MEMO-UJI-2')], late);
+    expect(await cli(toy, [...args, '--resume', runId, '--out', file('e2.csv')], late)).toMatchObject({ code: 2, text: expect.stringContaining('expired') });
+    expect(await cli(toy, ['--undo', runId, ...memo('MEMO-UJI-2')], late)).toMatchObject({ code: 2, text: expect.stringContaining('end it with --close') });
+    expect(await close('tidak-ada')).toMatchObject({ code: 2, text: expect.stringContaining('Close refused: there is no run') });
+    const other = { ...toy, name: 'e11-skrip-lain' };
+    expect(await cli(other, ['--close', runId, ...memo('MEMO-UJI-2')], { registry: [{ ...REGISTRY[0], script: other.name }] }))
+      .toMatchObject({ code: 2, text: expect.stringContaining(`is of ${SCRIPT}`) });
+    expect(await loadRun(prisma, runId)).toMatchObject({ endedAt: null });
+
+    const closed = await close(runId);
+    expect(closed, closed.text).toMatchObject({ code: 0, text: expect.stringContaining('closed as interrupted: 1 row(s)') });
+    expect((await auditOf(runId)).at(-1)).toMatchObject({
+      action: 'REPAIR_RUN_END', userId: operator.userId, newValues: { status: 'interrupted', rows: { applied: 1 } }, viaMeta: { approvalRef: 'MEMO-UJI-2' },
+    });
+    expect(await notesOf(prisma, prefix)).toEqual([FIXED, 'final']);
+    const decisions = await loadRepairDecisions(prisma, SCRIPT);
+    expect(ids.map((id) => decisions.get(`JE-${id}`)?.decision)).toEqual(['apply', 'skip']);
+    expect(await close(runId)).toMatchObject({ code: 2, text: expect.stringContaining('has already ended') });
   });
 });
 
@@ -326,6 +361,14 @@ d('undo refusals and helpers', () => {
       const write = (t: Tx) => t.journalEntry.update({ where: { id: ids[0] }, data: { narration: 'biasa' } });
       const writing = { ...toy, plan: async (t: Tx) => { await write(t); return []; } };
       await expect(assertDryRunWritesNothing(writing, { now: NOW }, tx)).rejects.toThrow(/read-only/);
+      // The command line shows what a decision does; the helper must run that part too.
+      const locking = { ...toy, preview: async (t: Tx) => { await t.$queryRaw`SELECT id FROM journal_entries WHERE id = ${ids[0]} FOR SHARE`; return []; } };
+      await expect(assertDryRunWritesNothing(locking, { now: NOW }, tx)).rejects.toThrow(/read-only/);
+      const silent = { ...toy, plan: async (t: Tx) => (await toy.plan(t, { now: NOW, options: {} })).map((row) => ({
+        ...row, choices: ['apply', 'accept'],
+        impact: [{ scope: 'party' as const, role: 'AR', key: 'p', label: 'Uji', before: new Prisma.Decimal(1), after: new Prisma.Decimal(0) }],
+      })) };
+      await expect(assertDryRunWritesNothing(silent, { now: NOW, decisions: { [`JE-${ids[0]}`]: 'accept' } }, tx)).rejects.toThrow('does not say what "accept" does');
       const restless = { ...toy, step: { ...toy.step, apply: async (t: Tx) => { await write(t); } } };
       await expect(assertRepairIdempotent(restless, { now: NOW }, tx)).rejects.toThrow('second apply');
       await closeFixtureYear(tx, book.fyId);
@@ -385,6 +428,21 @@ d('undo refusals and helpers', () => {
       const approved = await runRepairInTx(last, { mode: 'dry-run', now: NOW, decisions: { [`JE-${only.ids[0]}`]: 'apply' } }, tx);
       const { runId } = await runRepairInTx(last, { mode: 'apply', now: NOW, approved }, tx);
       await expect(runRepairInTx(last, { mode: 'undo', now: NOW, runId }, tx)).rejects.toThrow('is irreversible');
+    });
+  });
+
+  it('is refused when a change of the whole batch holds the share of an irreversible row', async () => {
+    await inRollback(async (tx, book) => {
+      const { prefix, ids } = await journals(tx, book, day, ['final', 'biasa']);
+      const toy = toyScript(prefix);
+      const batchWide: RepairScript = { ...toy, step: { ...toy.step, finish: (t, _applied, ctx) => recordRepairItem(t, ctx, {
+        action: 'saldo', entityType: 'Uji', entityId: 'saldo', before: { n: 1000 }, after: { n: 850 }, undo: { kind: 'restore-columns' },
+      }) } };
+      const approved = await runRepairInTx(batchWide, { mode: 'dry-run', now: NOW, decisions: { [`JE-${ids[0]}`]: 'apply' } }, tx);
+      const { runId } = await runRepairInTx(batchWide, { mode: 'apply', now: NOW, approved }, tx);
+      await expect(runRepairInTx(batchWide, { mode: 'undo', now: NOW, runId }, tx))
+        .rejects.toThrow(`Uji saldo was changed for the whole batch, and JE-${ids[0]} cannot be taken back`);
+      expect(await notesOf(tx, prefix)).toEqual([FIXED, FIXED]);
     });
   });
 
@@ -526,6 +584,19 @@ d('old data of repairFixture', () => {
         legacyJournal(tx, book, { day, lines: [{ accountId: ar, partyId: w.customer.id, debit, credit }, { accountId: sales, debit: credit, credit: debit }] });
       await expect(assertImpactNotWorse(tx, scope, post(0, 1_000))).rejects.toThrow('differences that grew');
       await assertImpactNotWorse(tx, scope, post(1_000, 0));
+
+      // Moving the difference to the balance without a party makes that one grow.
+      const move = () => legacyJournal(tx, book, { day, lines: [{ accountId: ar, partyId: w.customer.id, debit: 1_000 }, { accountId: ar, credit: 1_000 }] });
+      await legacyJournal(tx, book, { day, lines: [{ accountId: ar, credit: 5_000_000 }, { accountId: sales, debit: 5_000_000 }] });
+      await expect(assertImpactNotWorse(tx, scope, move)).rejects.toThrow('AR without a party');
+
+      // Two parties of one name are two differences.
+      const { name } = await tx.party.findUniqueOrThrow({ where: { id: w.customer.id } });
+      const twin = await tx.party.create({ data: { name, partyType: 'Customer', isActive: true } });
+      const charge = (partyId: string, amount: number) => legacyJournal(tx, book, { day, lines: [{ accountId: ar, partyId, debit: amount }, { accountId: sales, credit: amount }] });
+      await charge(w.customer.id, 5_000_000);
+      const twins = { partyIds: [w.customer.id, twin.id] };
+      await expect(assertImpactNotWorse(tx, twins, () => charge(twin.id, 1_000))).rejects.toThrow(`AR ${name}: 0.00 -> 1000.00`);
     });
   });
 });

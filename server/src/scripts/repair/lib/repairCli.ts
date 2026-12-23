@@ -5,8 +5,8 @@ import { readFileSync, writeFileSync } from 'node:fs';
 import { prisma } from '../../../lib/prisma';
 import { can } from '../../../services/permissionService';
 import {
-  APPROVED_HASH_LENGTH, approvalHashOf, approvalProblems, decisionKeys, decisionProblems, findApprovedRuns, isWriteDecision, matchApproval,
-  needsDecisions, nextAttempt, parseDecisionsCsv, reuseProblem, takesDecision, type ApprovedRow, type RepairDecision, type RowMatch,
+  APPROVED_HASH_LENGTH, approvalHashOf, approvalProblems, decisionKeys, decisionProblems, findApprovedRuns, findUnfinishedRuns, isWriteDecision,
+  matchApproval, needsDecisions, nextAttempt, parseDecisionsCsv, reuseProblem, takesDecision, type ApprovedRow, type RepairDecision, type RowMatch,
 } from '../../../services/repair/repairApproval';
 import { registryEntry, type RepairRegistryEntry } from '../../../services/repair/registry';
 import { endRun, startRun } from '../../../services/repair/repairAudit';
@@ -14,17 +14,18 @@ import {
   RepairBatchError, acquireRunLock, assertWriteFreeze, runBatchTx, withRepairBatch,
   type RepairRunContext, type RepairStep, type RowOutcome,
 } from '../../../services/repair/repairBatch';
-import { correctionRows, writeCorrectionsCsv } from '../../../services/repair/repairCorrections';
+import { correctionRows, writeCorrectionsCsv, type CorrectionCsvRow } from '../../../services/repair/repairCorrections';
 import {
-  buildManifest, databaseTarget, parseManifest, readInstance, writeEffectiveCsv, writePlanCsv, type EffectiveLine, type EffectiveRow, type RowMark,
+  buildManifest, databaseTarget, parseManifest, readInstance, writeEffectiveCsv, writePlanCsv, type EffectiveLine, type EffectiveRow,
+  type InstanceIdentity, type RowMark,
 } from '../../../services/repair/repairManifest';
 import {
   approvalRows, buildRepairPlan, defaultDecision, needsApproval, readPlanTx, type ImpactRow, type RepairPlan, type RepairPlanRow, type Tx,
 } from '../../../services/repair/repairPlan';
-import { undoRun, type UndoHandlers } from '../../../services/repair/repairUndo';
+import { closeRun, undoRun, type UndoHandlers } from '../../../services/repair/repairUndo';
 
 export interface RepairArgs {
-  mode: 'dry-run' | 'apply' | 'undo';
+  mode: 'dry-run' | 'apply' | 'undo' | 'close';
   out: string | null;
   decisions: string | null;
   approvedPlan: string | null;
@@ -33,6 +34,8 @@ export interface RepairArgs {
   approvalRef: string | null;
   operatorUser: string | null;
   undoRunId: string | null;
+  /** Run without an end that is ended as it is. */
+  closeRunId: string | null;
   resumeRunId: string | null;
   batchSize: number;
   timeoutMs: number;
@@ -87,12 +90,14 @@ const DEFAULT_BATCH_SIZE = 25;
 const MAX_BATCH_SIZE = 500;
 const DEFAULT_TIMEOUT_S = 300;
 const VALUE_FLAGS = [
-  'out', 'decisions', 'approved-plan', 'approved-hash', 'approved-by', 'approval-ref', 'operator-user', 'undo', 'resume', 'batch-size', 'timeout',
+  'out', 'decisions', 'approved-plan', 'approved-hash', 'approved-by', 'approval-ref', 'operator-user', 'undo', 'close', 'resume', 'batch-size',
+  'timeout',
 ] as const;
 const SWITCHES = ['apply', 'allow-active-sessions'];
 /** What every write needs (question #1); there is no switch that skips it. */
 const APPLY_NEEDS = ['approved-plan', 'approved-hash', 'approved-by', 'approval-ref', 'operator-user'];
-const UNDO_NEEDS = ['approved-by', 'approval-ref', 'operator-user'];
+/** All that --undo and --close take: they act on the whole run. */
+const WHOLE_RUN_NEEDS = ['approved-by', 'approval-ref', 'operator-user'];
 const WRITE_ONLY = ['approved-plan', 'approved-hash', 'approved-by', 'approval-ref', 'resume'];
 
 function refuse(problems: readonly string[]): void {
@@ -126,14 +131,19 @@ export function parseRepairArgs(argv: readonly string[], own: Pick<RepairScript,
   const { flags = [], switches = [] } = own;
   const { given, problems } = readFlags(argv, [...VALUE_FLAGS, ...flags], [...SWITCHES, ...switches]);
   const get = (name: (typeof VALUE_FLAGS)[number]): string | null => given.get(name) ?? null;
-  const mode = given.has('undo') ? 'undo' : given.has('apply') ? 'apply' : 'dry-run';
+  const modes = (['undo', 'close', 'apply'] as const).filter((m) => given.has(m));
+  const mode = modes.at(0) ?? 'dry-run';
   const missing = (needs: readonly string[]) => needs.filter((n) => !given.has(n)).map((n) => `--${mode} needs --${n}`);
   const batchSize = wholeNumber(given.get('batch-size'), DEFAULT_BATCH_SIZE, MAX_BATCH_SIZE);
   const timeoutS = wholeNumber(given.get('timeout'), DEFAULT_TIMEOUT_S, 86_400);
   const approvedHash = get('approved-hash')?.toLowerCase() ?? null;
-  if (given.has('undo') && given.has('apply')) problems.push('use either --apply or --undo');
+  if (modes.length > 1) problems.push(`use either ${modes.map((m) => `--${m}`).join(' or ')}`);
   if (mode === 'apply') problems.push(...missing(APPLY_NEEDS));
-  if (mode === 'undo') problems.push(...missing(UNDO_NEEDS));
+  if (mode === 'undo' || mode === 'close') {
+    const known = [...VALUE_FLAGS, ...SWITCHES, ...flags, ...switches].filter((n) => given.has(n));
+    const ignored = known.filter((n) => !WHOLE_RUN_NEEDS.includes(n) && !modes.some((m) => m === n));
+    problems.push(...missing(WHOLE_RUN_NEEDS), ...ignored.map((n) => `--${n} does not go with --${mode}, which takes the whole run`));
+  }
   if (mode === 'dry-run') problems.push(...WRITE_ONLY.filter((n) => given.has(n)).map((n) => `--${n} only goes with --apply`));
   if (approvedHash !== null && !/^[0-9a-f]{12}$/.test(approvedHash)) problems.push('--approved-hash is the 12 characters of the memo');
   if (batchSize === null) problems.push(`--batch-size is a whole number up to ${MAX_BATCH_SIZE}`);
@@ -141,8 +151,8 @@ export function parseRepairArgs(argv: readonly string[], own: Pick<RepairScript,
   refuse(problems);
   return {
     mode, approvedHash, out: get('out'), decisions: get('decisions'), approvedPlan: get('approved-plan'), approvedBy: get('approved-by'),
-    approvalRef: get('approval-ref'), operatorUser: get('operator-user'), undoRunId: get('undo'), resumeRunId: get('resume'),
-    batchSize: batchSize ?? DEFAULT_BATCH_SIZE, timeoutMs: (timeoutS ?? DEFAULT_TIMEOUT_S) * 1000, allowActiveSessions: given.has('allow-active-sessions'),
+    approvalRef: get('approval-ref'), operatorUser: get('operator-user'), undoRunId: get('undo'), closeRunId: get('close'),
+    resumeRunId: get('resume'), batchSize: batchSize ?? DEFAULT_BATCH_SIZE, timeoutMs: (timeoutS ?? DEFAULT_TIMEOUT_S) * 1000, allowActiveSessions: given.has('allow-active-sessions'),
     options: Object.fromEntries([...given].filter(([name]) => flags.includes(name) || switches.includes(name))),
   };
 }
@@ -163,8 +173,10 @@ interface Session {
 const fileOf = (out: string, suffix: string): string => `${out.replace(/\.csv$/i, '')}.${suffix}`;
 const outOf = ({ script, args, now }: Session): string => args.out ?? `${script.name}-${now.toISOString().replace(/[:.]/g, '-')}.csv`;
 
-async function planNow(tx: Tx, s: Session): Promise<RepairPlan> {
-  return buildRepairPlan(s.script.name, s.script.version, await s.script.plan(tx, { now: s.now, options: s.args.options }));
+const inputOf = ({ now, args }: Session): PlanInput => ({ now, options: args.options });
+
+async function planNow(tx: Tx, script: RepairScript, input: PlanInput): Promise<RepairPlan> {
+  return buildRepairPlan(script.name, script.version, await script.plan(tx, input));
 }
 
 function logClasses(s: Session, plan: RepairPlan): void {
@@ -179,13 +191,46 @@ const approvedOf = (matches: readonly RowMatch[]): ApprovedRow[] =>
 const leavesRows = (plan: RepairPlan): boolean => plan.rows.some((r) => !needsApproval(r));
 
 /** What the approved row leads to under its decision, for the effective CSV. */
-async function effectOf(tx: Tx, { script, now, args }: Session, item: ApprovedRow): Promise<EffectiveRow> {
-  const input = { now, options: args.options };
+async function effectOf(tx: Tx, script: RepairScript, item: ApprovedRow, input: PlanInput): Promise<EffectiveRow> {
   const ambiguous = (item.row.choices ?? []).filter((c) => c !== 'skip').length > 1;
   if (item.row.impact?.length && ambiguous && !script.impact) {
     throw new Error(`${script.name} does not say what "${item.decision}" does to the differences of ${item.row.key}`);
   }
   return { item, lines: (await script.preview?.(tx, item, input)) ?? [], impact: await script.impact?.(tx, item, input) };
+}
+
+export interface DryRunReading {
+  plan: RepairPlan;
+  matches: RowMatch[];
+  /** The approved rows with their journal lines and impact, for the effective CSV. */
+  effective: EffectiveRow[];
+  corrections: CorrectionCsvRow[];
+  instance: InstanceIdentity;
+  attempt: number;
+  /** Runs of the script without an end. */
+  unfinished: string[];
+}
+
+/**
+ * Everything a dry run reads, in the caller's READ ONLY transaction: the plan, then what the script does
+ * under the given decisions. The test helper repairRun.ts calls it too, so a preview that locks a row
+ * fails in the tests of its script.
+ */
+export async function readDryRun(tx: Tx, script: RepairScript, input: PlanInput, decisions: readonly RepairDecision[]): Promise<DryRunReading> {
+  const plan = await planNow(tx, script, input);
+  // Only here: at the apply the hash binds the decisions, and a row whose choices differ counts as changed (approvalEntry).
+  refuse(decisionProblems(plan, decisions));
+  const matches = matchApproval(plan, { rows: approvalRows(plan) }, decisions);
+  const effective: EffectiveRow[] = [];
+  for (const item of approvedOf(matches)) effective.push(await effectOf(tx, script, item, input));
+  return {
+    plan, matches, effective, corrections: await correctionRows(tx, script.name, plan.rows), instance: await readInstance(tx),
+    attempt: await nextAttempt(tx, plan.planHash, decisions), unfinished: await findUnfinishedRuns(tx, script.name),
+  };
+}
+
+function logUnfinished(s: Session, runs: readonly string[]): void {
+  if (runs.length > 0) s.log(`Run(s) of ${s.script.name} without an end; finish with --resume, --undo or --close: ${runs.join(', ')}`);
 }
 
 /** Names the rows that wait for the accountant and got no decision of their own. */
@@ -201,19 +246,8 @@ function logDefaults(s: Session, plan: RepairPlan): void {
 
 async function dryRun(s: Session): Promise<number> {
   const out = outOf(s);
-  const found = await readPlanTx(async (tx) => {
-    const plan = await planNow(tx, s);
-    if (s.listed?.size === 0 && needsDecisions(plan)) refuse(['the decisions CSV has no line, and the plan has rows to decide']);
-    // Only here: at the apply the hash binds the decisions, and a row whose choices differ counts as changed (approvalEntry).
-    refuse(decisionProblems(plan, s.decisions));
-    const matches = matchApproval(plan, { rows: approvalRows(plan) }, s.decisions);
-    const effective: EffectiveRow[] = [];
-    for (const item of approvedOf(matches)) effective.push(await effectOf(tx, s, item));
-    return {
-      plan, matches, effective, instance: await readInstance(tx), attempt: await nextAttempt(tx, plan.planHash, s.decisions),
-      corrections: await correctionRows(tx, s.script.name, plan.rows),
-    };
-  }, { timeoutMs: s.args.timeoutMs });
+  const found = await readPlanTx((tx) => readDryRun(tx, s.script, inputOf(s), s.decisions), { timeoutMs: s.args.timeoutMs });
+  if (s.listed?.size === 0 && needsDecisions(found.plan)) refuse(['the decisions CSV has no line, and the plan has rows to decide']);
 
   const { plan, attempt, instance } = found;
   const decided = s.listed !== null || !needsDecisions(plan);
@@ -226,6 +260,7 @@ async function dryRun(s: Session): Promise<number> {
   writeFileSync(fileOf(out, 'manifest.json'), `${JSON.stringify(manifest, null, 2)}\n`, { flag: 'wx' });
 
   logClasses(s, plan);
+  logUnfinished(s, found.unfinished);
   const gone = s.decisions.filter((d) => !plan.rows.some((r) => r.key === d.key));
   if (gone.length > 0) s.log(`Decisions for rows no longer in the plan: ${gone.map((d) => d.key).join(', ')}`);
   if (s.listed !== null) logDefaults(s, plan);
@@ -337,7 +372,8 @@ async function apply(s: Session, audit: RepairRunAudit): Promise<number> {
     const approvalHash = approvalHashOf(manifest.planHash, s.decisions, manifest.attempt);
     const reuse = reuseProblem(await findApprovedRuns(prisma, approvalHash), args.resumeRunId);
     if (reuse) refuse([reuse]);
-    const plan = await readPlanTx((tx) => planNow(tx, s), { timeoutMs: args.timeoutMs });
+    logUnfinished(s, (await findUnfinishedRuns(prisma, script.name)).filter((id) => id !== args.resumeRunId));
+    const plan = await readPlanTx((tx) => planNow(tx, script, inputOf(s)), { timeoutMs: args.timeoutMs });
     const ctx: RepairRunContext = {
       script: script.name, version: script.version, runId: args.resumeRunId ?? randomUUID(), planHash: manifest.planHash, approvalHash,
       approvedBy, approvalRef, operatorId, applicationName: APPLICATION_NAME, allowActiveSessions: args.allowActiveSessions,
@@ -349,18 +385,23 @@ async function apply(s: Session, audit: RepairRunAudit): Promise<number> {
   }
 }
 
-/** Takes a run back. Exit 1 when irreversible rows stay repaired. */
-async function undo(s: Session, blockedBy: readonly string[]): Promise<number> {
+/** Takes a run back (exit 1 when irreversible rows stay repaired), or ends one that stopped, as it is. */
+async function undoOrClose(s: Session, blockedBy: readonly string[]): Promise<number> {
   const { args, script } = s;
-  if (!script.undo) throw new Error(`${script.name} has no undo`);
+  if (args.mode === 'undo' && !script.undo) throw new Error(`${script.name} has no undo`);
   const operatorId = await findOperator(args.operatorUser ?? '');
   const lock = await acquireRunLock(script.name);
   if (!lock) throw new Error(`Another run of ${script.name} is active`);
+  const request = {
+    script: script.name, approvedBy: args.approvedBy ?? '', approvalRef: args.approvalRef ?? '', operatorId, now: s.now, lock, transaction: runBatchTx,
+  };
   try {
-    const { undone, left } = await undoRun(args.undoRunId ?? '', script.undo, {
-      script: script.name, approvedBy: args.approvedBy ?? '', approvalRef: args.approvalRef ?? '', operatorId, now: s.now, blockedBy, lock,
-      transaction: runBatchTx,
-    });
+    if (args.mode === 'close') {
+      const applied = await closeRun(args.closeRunId ?? '', request);
+      s.log(`Run ${args.closeRunId} closed as interrupted: ${applied} row(s) stay as the run left them, and its decisions count from now on.`);
+      return 0;
+    }
+    const { undone, left } = await undoRun(args.undoRunId ?? '', script.undo ?? {}, { ...request, blockedBy });
     s.log(`Run ${args.undoRunId} undone: ${undone.length} change(s) taken back. Repairing its rows again needs a new dry run and a new memo.`);
     if (left.length > 0) s.log(`Irreversible, still repaired (${left.length}): ${left.join(', ')}`);
     return left.length > 0 ? 1 : 0;
@@ -385,7 +426,7 @@ export async function runRepairCli(script: RepairScript, argv: readonly string[]
     if (args.mode === 'dry-run') return await dryRun(session);
     const entry = registryEntry(script.name, deps.registry);
     if (!entry) throw new Error(`${script.name} is not in services/repair/registry.ts; --${args.mode} is refused`);
-    return args.mode === 'undo' ? await undo(session, entry.undoBlockedBy) : await apply(session, deps.audit ?? { startRun, endRun });
+    return args.mode === 'apply' ? await apply(session, deps.audit ?? { startRun, endRun }) : await undoOrClose(session, entry.undoBlockedBy);
   } catch (e) {
     log(`Error: ${e instanceof Error ? e.message : String(e)}`);
     return 2;

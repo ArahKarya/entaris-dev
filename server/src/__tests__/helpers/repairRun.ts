@@ -1,16 +1,15 @@
 import { randomUUID } from 'node:crypto';
 import { Prisma } from '@prisma/client';
 import { expect } from 'vitest';
-import type { RepairScript } from '../../scripts/repair/lib/repairCli';
+import { readDryRun, type DryRunReading, type RepairScript } from '../../scripts/repair/lib/repairCli';
 import { registryEntry } from '../../services/repair/registry';
 import {
-  approvalHashOf, approvalProblems, decisionProblems, findApprovedRuns, matchApproval, needsDecisions, nextAttempt, reuseProblem,
-  APPROVED_HASH_LENGTH, type ApprovedRow, type RepairDecision, type RowMatch,
+  approvalHashOf, approvalProblems, findApprovedRuns, matchApproval, needsDecisions, reuseProblem, APPROVED_HASH_LENGTH, type ApprovedRow, type RepairDecision, type RowMatch,
 } from '../../services/repair/repairApproval';
 import { endRun, startRun } from '../../services/repair/repairAudit';
 import { RepairBatchError, withRepairBatch, type RepairRunContext, type RowOutcome } from '../../services/repair/repairBatch';
 import { buildManifest, readInstance, type RepairManifest } from '../../services/repair/repairManifest';
-import { approvalRows, buildRepairPlan, type RepairPlan } from '../../services/repair/repairPlan';
+import { buildRepairPlan } from '../../services/repair/repairPlan';
 import { undoRun, type UndoResult } from '../../services/repair/repairUndo';
 import { findApSubledgerDiffs, findArSubledgerDiffs, findCustomerDepositDiffs } from '../../services/ledger/arSubledgerCheck';
 import { findVendorDepositDiffs } from '../../services/purchasing/purchaseSubledgerCheck';
@@ -28,10 +27,9 @@ export interface DryRunArgs {
   decisions?: Decisions;
 }
 
-export interface DryRunResult {
-  plan: RepairPlan;
+/** `effective` and `corrections` are what the command line writes to its files. */
+export interface DryRunResult extends Pick<DryRunReading, 'plan' | 'matches' | 'effective' | 'corrections'> {
   manifest: RepairManifest;
-  matches: RowMatch[];
   decisions: Decisions | undefined;
 }
 
@@ -73,25 +71,23 @@ const NO_LOCK = { assertHeld: async () => undefined, release: async () => undefi
 const operatorOf = async (tx: Tx): Promise<string> =>
   (await tx.user.findFirstOrThrow({ where: { role: 'Admin', isActive: true }, orderBy: { createdAt: 'asc' } })).id;
 
-/** Plans in a READ ONLY savepoint, so a dry run that writes or locks a row fails here as in readPlanTx. */
-async function planInTx(script: RepairScript, input: { now: Date; options: Record<string, string> }, tx: Tx): Promise<RepairPlan> {
+/** Runs `fn` in a READ ONLY savepoint, so a dry run that writes or locks a row fails here as in readPlanTx. */
+async function readOnly<T>(tx: Tx, fn: () => Promise<T>): Promise<T> {
   await tx.$executeRawUnsafe('SAVEPOINT repair_plan');
   try {
     await tx.$executeRawUnsafe('SET TRANSACTION READ ONLY');
-    return buildRepairPlan(script.name, script.version, await script.plan(tx, input));
+    return await fn();
   } finally {
     await tx.$executeRawUnsafe('ROLLBACK TO SAVEPOINT repair_plan');
   }
 }
 
 async function dryRun(script: RepairScript, { now, options = {}, decisions }: DryRunArgs, tx: Tx): Promise<DryRunResult> {
-  const plan = await planInTx(script, { now, options }, tx);
   const given = decisionList(decisions);
-  refuse(decisionProblems(plan, given));
-  const attempt = await nextAttempt(tx, plan.planHash, given);
+  const { plan, matches, effective, corrections, instance, attempt } = await readOnly(tx, () => readDryRun(tx, script, { now, options }, given));
   const approvalHash = decisions || !needsDecisions(plan) ? approvalHashOf(plan.planHash, given, attempt) : null;
-  const manifest = buildManifest(plan, { instance: await readInstance(tx), options, approvalHash, attempt, operator: null, now });
-  return { plan, manifest, matches: matchApproval(plan, { rows: approvalRows(plan) }, given), decisions };
+  const manifest = buildManifest(plan, { instance, options, approvalHash, attempt, operator: null, now });
+  return { plan, manifest, matches, effective, corrections, decisions };
 }
 
 async function apply(script: RepairScript, args: ApplyArgs, tx: Tx): Promise<ApplyResult> {
@@ -105,7 +101,7 @@ async function apply(script: RepairScript, args: ApplyArgs, tx: Tx): Promise<App
   }));
   const reuse = reuseProblem(await findApprovedRuns(tx, approvalHash), resumeRunId);
   if (reuse) refuse([reuse]);
-  const plan = await planInTx(script, { now, options: manifest.options }, tx);
+  const plan = await readOnly(tx, async () => buildRepairPlan(name, version, await script.plan(tx, { now, options: manifest.options })));
   const matches = matchApproval(plan, manifest, decisions);
   const rows = matches.flatMap((m): ApprovedRow[] => (m.status === 'apply' && m.row ? [{ row: m.row, decision: m.decision, counter: m.counter }] : []));
   const ctx: RepairRunContext = {
@@ -156,7 +152,7 @@ async function rowsWritten(tx: Tx): Promise<Record<string, number>> {
   return Object.fromEntries(rows.map((r) => [r.name, r.n]));
 }
 
-/** Rule 9 (a): the dry run, with or without decisions, writes no row of any table, audit_trail included. */
+/** Rule 9 (a): the dry run, with or without decisions, its previews included, takes no row lock and writes no row of any table, audit_trail included. */
 export async function assertDryRunWritesNothing(script: RepairScript, input: Input, tx: Tx): Promise<DryRunResult> {
   const before = await rowsWritten(tx);
   const result = await runRepairInTx(script, { mode: 'dry-run', ...input }, tx);
@@ -221,25 +217,37 @@ export interface ImpactScope {
   registers?: { names: readonly RegisterName[]; day: string };
 }
 
-async function differences(tx: Tx, { partyIds, registers }: ImpactScope): Promise<Map<string, Prisma.Decimal>> {
-  const scope = { partyIds };
+interface Difference {
+  label: string;
+  amount: Prisma.Decimal;
+}
+
+/** Differences of the scope's parties and of the ledger rows without a party, per side, and of the register accounts. */
+async function differences(tx: Tx, { partyIds, registers }: ImpactScope): Promise<Map<string, Difference>> {
+  // Unscoped: with partyIds the finders leave the rows without a party out.
   const sides = {
-    AR: await findArSubledgerDiffs(tx, scope), AP: await findApSubledgerDiffs(tx, scope),
-    CUSTOMER_DEPOSIT: await findCustomerDepositDiffs(tx, scope), VENDOR_DEPOSIT: await findVendorDepositDiffs(tx, scope),
+    AR: await findArSubledgerDiffs(tx), AP: await findApSubledgerDiffs(tx),
+    CUSTOMER_DEPOSIT: await findCustomerDepositDiffs(tx), VENDOR_DEPOSIT: await findVendorDepositDiffs(tx),
   };
   const register = registers ? await registerDifferences(tx, registers.day, registers.names) : new Map<string, { toString(): string }>();
   return new Map([
-    ...Object.entries(sides).flatMap(([role, rows]) => rows.map((r): [string, Prisma.Decimal] => [`${role} ${r.partyName ?? r.partyId}`, r.difference])),
-    ...[...register].map(([key, value]): [string, Prisma.Decimal] => [key, new Prisma.Decimal(value.toString())]),
+    ...Object.entries(sides).flatMap(([role, rows]) => rows
+      .filter((r) => r.partyId === null || partyIds.includes(r.partyId))
+      .map((r): [string, Difference] => [`${role} ${r.partyId}`, { label: `${role} ${r.partyName ?? r.partyId ?? 'without a party'}`, amount: r.difference }])),
+    ...[...register].map(([key, value]): [string, Difference] => [key, { label: key, amount: new Prisma.Decimal(value.toString()) }]),
   ]);
 }
 
-/** Rule 9 (i): after `run` no party (four sides) and no register account differs from the ledger by more than before (Rp 0,01 tolerance). */
+/**
+ * Rule 9 (i): after `run` no party (four sides), no balance without a party on those accounts and no
+ * register account differs from the ledger by more than before (Rp 0,01 tolerance).
+ */
 export async function assertImpactNotWorse<T>(tx: Tx, scope: ImpactScope, run: () => Promise<T>): Promise<T> {
   const before = await differences(tx, scope);
   const result = await run();
-  const zero = new Prisma.Decimal(0);
-  const worse = [...(await differences(tx, scope))].filter(([key, now]) => now.abs().gt((before.get(key) ?? zero).abs().plus('0.01')));
-  expect(worse.map(([key, now]) => `${key}: ${(before.get(key) ?? zero).toFixed(2)} -> ${now.toFixed(2)}`), 'differences that grew').toEqual([]);
+  const was = (key: string): Prisma.Decimal => before.get(key)?.amount ?? new Prisma.Decimal(0);
+  const worse = [...(await differences(tx, scope))].filter(([key, now]) => now.amount.abs().gt(was(key).abs().plus('0.01')));
+  const grown = worse.map(([key, now]) => `${now.label}: ${was(key).toFixed(2)} -> ${now.amount.toFixed(2)}`);
+  expect(grown, `differences that grew: ${grown.join('; ')}`).toEqual([]);
   return result;
 }
