@@ -77,6 +77,12 @@ describe.each(DECISIONS)('POST %s', (path, action) => {
     expect(res).toEqual({ status: 403, body: { error: 'Pengajuan Anda sendiri harus diputus orang lain.', code } });
   });
 
+  it('OUTCOME_UNCERTAIN (no answer to the COMMIT) → 503, never a 4xx', async () => {
+    decide.mockResolvedValue({ ok: false, error: 'Belum pasti.', code: 'OUTCOME_UNCERTAIN' });
+    const res = await callRoute(approvalsRouter, 'post', path, { params: { id: 'req-1' }, ...actor });
+    expect(res).toEqual({ status: 503, body: { error: 'Belum pasti.', code: 'OUTCOME_UNCERTAIN' } });
+  });
+
   it('a failure without a code stays 400', async () => {
     decide.mockResolvedValue({ ok: false, error: 'Alasan revisi wajib diisi.' });
     const res = await callRoute(approvalsRouter, 'post', path, { params: { id: 'req-1' }, ...actor });
