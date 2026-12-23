@@ -28,15 +28,23 @@ beforeAll(async () => {
 afterAll(() => new Promise<void>((r) => { server.close(() => r()); server.closeAllConnections(); }));
 
 const get = async (headers: Record<string, string>) => (await fetch(url, { headers })).status;
+/** The answers of `n` requests, in parallel batches: the limit counts them in any order. */
+const getMany = async (n: number, headers: Record<string, string>) => {
+  const seen = new Set<number>();
+  for (let left = n; left > 0; left -= 50) {
+    for (const status of await Promise.all(Array.from({ length: Math.min(50, left) }, () => get(headers)))) seen.add(status);
+  }
+  return [...seen];
+};
 const bearer = (token: string) => ({ authorization: `Bearer ${token}` });
 
 describe('apiRateLimit', () => {
   it('MCP loopback calls are neither limited nor counted; everything else is', async () => {
     const internal = bearer(generateShortLivedToken({ ...PERSON, via: 'mcp', mcpToken: 'aira', mcpTool: 'si_list' }, 120));
-    for (let i = 0; i < 310; i++) expect(await get(internal)).toBe(200);
+    expect(await getMany(310, internal)).toEqual([200]);
 
     const person = bearer(generateToken(PERSON));
-    for (let i = 0; i < 300; i++) expect(await get(person)).toBe(200);
+    expect(await getMany(300, person)).toEqual([200]);
     expect(await get(person)).toBe(429);
     expect(await get(internal)).toBe(200);
 
@@ -52,5 +60,5 @@ describe('apiRateLimit', () => {
       'a JWT of the demo generator': bearer(generateShortLivedToken({ ...PERSON, via: 'demo' }, 120)),
     };
     for (const [name, headers] of Object.entries(fakes)) expect(await get(headers), name).toBe(429);
-  });
+  }, 30_000);
 });

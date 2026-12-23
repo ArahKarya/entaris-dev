@@ -83,7 +83,7 @@ async function post(token: string | null, headers: Record<string, string> = {}, 
   return { status: res.status, headers: res.headers, code: json.error?.data?.code, json };
 }
 
-describe('unknown tokens', () => {
+describe('unknown tokens', { timeout: 30_000 }, () => { // dozens of requests one after another
   it('50 from one address are limited whatever X-Forwarded-For says; the valid token still works', async () => {
     const seen: number[] = [];
     let last: Awaited<ReturnType<typeof post>> | undefined;
