@@ -38,7 +38,8 @@ describe('query builders', () => {
   it('every query is a plain SELECT (WITH or SELECT), never a write or a lock', () => {
     const all = [
       selfApprovedSql({ paymentRequests: false }), selfApprovedSql({ paymentRequests: true }), approvalQueueSql({ snapshot: false }),
-      approvalQueueSql({ snapshot: true }), approvalRulesSql(), decidersSql(), airaExecutingSql(), gaVehicleSql(), controlPostingsSql(), cashDuplicatesSql(),
+      approvalQueueSql({ snapshot: true }), approvalRulesSql(), decidersSql(), airaExecutingSql(), gaVehicleSql(),
+      controlPostingsSql({ requestJournals: false }), controlPostingsSql({ requestJournals: true }), cashDuplicatesSql(),
     ];
     for (const q of all) {
       const text = sqlOf(q).trim();
@@ -67,9 +68,20 @@ describe('query builders', () => {
   });
 
   it('control-postings binds the control and tax roles; ga-vehicle and cash-duplicates bind CASH', () => {
-    expect(controlPostingsSql().values).toEqual(expect.arrayContaining(['AR', 'AP', 'VENDOR_DEPOSIT', 'CUSTOMER_DEPOSIT', 'ACCRUED_PAYABLE', 'INVENTORY', 'TAX_INPUT', 'TAX_OUTPUT']));
+    expect(controlPostingsSql({ requestJournals: true }).values).toEqual(expect.arrayContaining(['AR', 'AP', 'VENDOR_DEPOSIT', 'CUSTOMER_DEPOSIT', 'ACCRUED_PAYABLE', 'INVENTORY', 'TAX_INPUT', 'TAX_OUTPUT']));
     expect(gaVehicleSql().values).toContain('CASH');
     expect(sqlOf(cashDuplicatesSql())).toContain('o.reference_id <> r.journal_entry_id');
+  });
+});
+
+describe('control-postings settlements', () => {
+  it('come from payment_request_journals when the table is there, else from settlement_journal_id', () => {
+    const table = sqlOf(controlPostingsSql({ requestJournals: true }));
+    expect(table).toContain('FROM payment_request_journals');
+    expect(table).not.toContain('settlement_journal_id');
+    const older = sqlOf(controlPostingsSql({ requestJournals: false }));
+    expect(older).toContain('settlement_journal_id');
+    expect(older).not.toContain('payment_request_journals');
   });
 });
 

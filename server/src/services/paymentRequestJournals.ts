@@ -1,0 +1,34 @@
+// payment_request_journals: the one list of journals a payment request posted besides its payment
+// (plan step 10 §2.7). A cancelled journal keeps its row as history, so every reader goes through
+// ACTIVE_REQUEST_JOURNAL or joins journal_entries.status <> 'Cancelled' itself.
+
+import { Prisma } from '@prisma/client';
+import Decimal from 'decimal.js';
+import type { JournalLine } from './paymentRequestRules';
+
+type Tx = Prisma.TransactionClient;
+
+export type RequestJournalKind = 'SETTLEMENT' | 'ACCRUAL';
+
+/** Rows whose journal is not cancelled. */
+export const ACTIVE_REQUEST_JOURNAL = {
+  journalEntry: { status: { not: 'Cancelled' } },
+} satisfies Prisma.PaymentRequestJournalWhereInput;
+
+/**
+ * Total credited to the advance account. A settlement with a remainder credits it twice (the money
+ * spent and the remainder handed back), so this is the advance cleared, not the money spent.
+ */
+export function advanceCredited(lines: readonly JournalLine[], advanceAccountId: string | null): Decimal {
+  return lines
+    .filter((l) => advanceAccountId !== null && l.accountId === advanceAccountId)
+    .reduce((sum, l) => sum.plus(l.credit), new Decimal(0));
+}
+
+/** Records a journal just posted for the request. `originDay` is a UTC midnight business day. */
+export async function recordRequestJournalInTx(
+  tx: Tx,
+  input: { paymentRequestId: string; journalEntryId: string; kind: RequestJournalKind; originDay: Date; advanceAmount: Decimal },
+) {
+  return tx.paymentRequestJournal.create({ data: { ...input, advanceAmount: input.advanceAmount.toFixed(2) } });
+}

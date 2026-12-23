@@ -118,6 +118,7 @@ export const DATA_TABLES = [
   'payment_allocations',
   'payment_request_attachments',
   'payment_request_history',
+  'payment_request_journals',
   'payment_request_lines',
   'payment_request_settlement_lines',
   'payment_requests',
