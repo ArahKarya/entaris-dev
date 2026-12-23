@@ -291,19 +291,67 @@ d('e11-return-credit-excess', () => {
 
   it('(i) a return that a journal corrected already is not corrected twice, whatever the source of that journal', () => inWorld(async (tx, w) => {
     const ret = await oldCase(tx, w);
-    const correct = async (sourceType: 'MANUAL' | null) => {
+    const correct = async (sourceType: 'MANUAL' | null, creditAccountId = w.ar) => {
       const { id } = await legacyJournal(tx, w.book, { day: `${Y}-08-01`, lines: [
-        { accountId: w.accounts.customerDeposit.id, debit: 6 * JT, partyId: w.customerA.id }, { accountId: w.ar, credit: 6 * JT, partyId: w.customerA.id },
+        { accountId: w.accounts.customerDeposit.id, debit: 6 * JT, partyId: w.customerA.id }, { accountId: creditAccountId, credit: 6 * JT, partyId: w.customerA.id },
       ] });
       await tx.journalEntry.update({ where: { id }, data: { sourceType } });
     };
     await trial(tx, async () => { await correct('MANUAL'); expect(await verdict(tx, ret)).toBe('review receivable-adjusted'); });
     await trial(tx, async () => { await correct(null); expect(await verdict(tx, ret)).toBe('review deposit-balance-short'); });
-    // Another Uang Muka of the Customer covers the amount, but receivable and Uang Muka are both below the documents.
+    // Another Uang Muka of the Customer covers the amount, but Uang Muka is below the documents.
     await customerDeposit(tx, w, { day: `${Y}-08-02`, amount: 20 * JT });
     expect(await verdict(tx, ret)).toBe('repair credit-above-received');
     await trial(tx, async () => { await correct('MANUAL'); expect(await verdict(tx, ret)).toBe('review receivable-adjusted'); });
-    await trial(tx, async () => { await correct(null); expect(await verdict(tx, ret)).toBe('review ledger-lower'); });
+    await trial(tx, async () => { await correct(null); expect(await verdict(tx, ret)).toBe('review deposit-lower'); });
+    await trial(tx, async () => { await correct('MANUAL', w.sales); expect(await verdict(tx, ret)).toBe('review deposit-lower'); });
+  }), 180_000);
+
+  it('(i) a corrected return is not corrected twice while its invoice owes more than the excess', () => inWorld(async (tx, w) => {
+    // Rp 4 jt too much, Rp 10 jt owed, and another Uang Muka of Rp 20 jt.
+    const ret = await oldReturn(tx, w, await invoiceOf(tx, w, { paid: 0 }), { amount: 4 * JT });
+    await customerDeposit(tx, w, { day: `${Y}-08-02`, amount: 20 * JT });
+    expect(await verdict(tx, ret)).toBe('repair credit-above-received');
+    const manual = async (debit: string, credit: string, amount = 4 * JT) => {
+      const { id } = await legacyJournal(tx, w.book, { day: `${Y}-08-01`, lines: [
+        { accountId: debit, debit: amount, partyId: w.customerA.id }, { accountId: credit, credit: amount, partyId: w.customerA.id },
+      ] });
+      await tx.journalEntry.update({ where: { id }, data: { sourceType: 'MANUAL' } });
+    };
+    const deposit = w.accounts.customerDeposit.id;
+    await trial(tx, async () => {
+      const approved = await dryRun(tx, [ret]);
+      await manual(deposit, w.ar);
+      const before = await balances(tx, w);
+      expect(before).toMatchObject({ receivable: '6000000.00', deposit: '20000000.00' });
+      expect(await verdict(tx, ret)).toBe('review deposit-lower');
+      const run = await runRepairInTx(script(ret), { mode: 'apply', now: NOW, approved }, tx);
+      expect(run.matches.map((m) => m.status)).toEqual(['changed-since-plan']);
+      expect(await balances(tx, w)).toEqual(before);
+    });
+    await trial(tx, async () => { await manual(deposit, w.sales); expect(await verdict(tx, ret)).toBe('review deposit-lower'); });
+    // A larger manual receivable hides the correction in the net adjustment.
+    await trial(tx, async () => { await manual(deposit, w.ar); await manual(w.ar, w.sales, 9 * JT); expect(await verdict(tx, ret)).toBe('review deposit-lower'); });
+    // The cancelled credit of another return leaves the ledger above the documents by more than the correction.
+    await trial(tx, async () => {
+      const gone = await oldReturn(tx, w, await invoiceOf(tx, w, { paid: 0 }), { amount: 9 * JT });
+      await tx.payment.update({ where: { id: gone.creditId }, data: { status: 'Cancelled' } });
+      expect(await verdict(tx, ret)).toBe('repair credit-above-received');
+      await manual(deposit, w.ar);
+      expect(await verdict(tx, ret)).toBe('review deposit-lower');
+    });
+  }), 180_000);
+
+  it('an invoice marked Paid that still owes money is left to a person, also when its status changes after the dry run', () => inWorld(async (tx, w) => {
+    const ret = await oldCase(tx, w);
+    await trial(tx, async () => {
+      const approved = await dryRun(tx, [ret]);
+      await tx.salesInvoice.update({ where: { id: ret.invoiceId }, data: { status: 'Paid' } });
+      expect(await verdict(tx, ret)).toBe('review invoice-status-drift');
+      const run = await runRepairInTx(script(ret), { mode: 'apply', now: NOW, approved }, tx);
+      expect(run.matches.map((m) => m.status)).toEqual(['changed-since-plan']);
+      expect((await balances(tx, w)).applied).toBe(0);
+    });
   }), 180_000);
 
   it('a used credit, a settled or cancelled invoice and a missing journal are left to a person', () => inWorld(async (tx, w) => {
@@ -323,6 +371,22 @@ d('e11-return-credit-excess', () => {
       ['repair credit-above-received', () => refund(4 * JT)],
     ];
     for (const [expected, change] of variants) await trial(tx, async () => { await change(); expect(await verdict(tx, ret)).toBe(expected); });
+  }), 180_000);
+
+  it('the cancelled credit of one return takes no money from the live credit of another', () => inWorld(async (tx, w) => {
+    const rowsOf = async (amounts: [gone: number, live: number]) => {
+      const invoiceId = await invoiceOf(tx, w);
+      const [gone, live] = [await oldReturn(tx, w, invoiceId, { amount: amounts[0] }), await oldReturn(tx, w, invoiceId, { day: `${Y}-07-21`, amount: amounts[1] })];
+      await tx.payment.update({ where: { id: gone.creditId }, data: { status: 'Cancelled' } });
+      const { approved, outcomes } = await repair(tx, [gone]);
+      const names = new Map([[gone.key, 'gone'], [live.key, 'live']]);
+      return { rows: approved.plan.rows.map((r) => [names.get(r.key), r.cause, r.amount?.toFixed(2)]), outcomes: outcomes.map((o) => names.get(o.key)) };
+    };
+    // The Rp 4 jt received cover the live credit of Rp 3 jt.
+    await trial(tx, async () => expect(await rowsOf([5 * JT, 3 * JT])).toEqual({ rows: [['gone', 'credit-gone', '4000000.00']], outcomes: [] }));
+    await trial(tx, async () => expect(await rowsOf([3 * JT, 5 * JT])).toEqual({
+      rows: [['live', 'credit-above-received', '1000000.00'], ['gone', 'credit-gone', '3000000.00']], outcomes: ['live'],
+    }));
   }), 180_000);
 
   it('two returns of one invoice share the money received, also when each is a batch of its own', () => inWorld(async (tx, w) => {

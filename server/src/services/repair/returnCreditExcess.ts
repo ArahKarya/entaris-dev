@@ -8,8 +8,8 @@
 // same way: its own journal, ledger rows and year stay as they are.
 //
 // A return is left to a person when its journal did not credit Uang Muka (the application would push the
-// receivable below zero), when its credit or its invoice no longer has room, or when the Customer's ledger
-// balances show that somebody corrected it already.
+// receivable below zero), when its credit or its invoice no longer has room, or when the Customer's Uang Muka
+// in the ledger is below the documents, as after a journal that corrected the return already.
 
 import { Prisma } from '@prisma/client';
 import Decimal from 'decimal.js';
@@ -59,9 +59,10 @@ const NOTES = {
   'deposit-not-credited': 'the journal of the return did not credit Uang Muka for the whole credit: correct it with a journal (e11-correction-journals)',
   'credit-used': 'the credit was applied elsewhere or refunded: cancel that first, or collect the invoice',
   'invoice-settled': 'the invoice owes less than the excess: check its payments, adjustments and other returns',
+  'invoice-status-drift': 'the invoice is Paid but still owes money: correct its status first (e4-sales-invoice-audit), then make a new dry run',
   'receivable-adjusted': 'manual journals already lowered the receivable of this Customer: check whether they corrected this return',
   'deposit-balance-short': 'the ledger holds less Uang Muka for this Customer than the excess: check whether a journal corrected this return already',
-  'ledger-lower': 'the ledger holds less receivable and less Uang Muka for this Customer than the documents: check whether a journal corrected this return already',
+  'deposit-lower': 'the ledger holds less Uang Muka for this Customer than the documents: check whether a journal corrected this return already, and settle that difference first',
   'party-worse': 'the Customer would end further from its subledger',
   'after-today': 'the credit or the invoice is dated after the day of the run',
   'today-closed': 'the day of the run is in no open period (closed, locked or without a fiscal year): run it on an open day',
@@ -83,8 +84,11 @@ export interface ReturnCreditJudgement {
   adjustment: Decimal;
   /** Uang Muka of the Customer in the ledger, less what earlier rows of the plan take. */
   depositBalance: Decimal;
-  /** Receivable and Uang Muka are both below the documents, as after a correcting journal without an application. */
-  ledgerLower: boolean;
+  /**
+   * Uang Muka is below the documents, as after a correcting journal without an application. The receivable
+   * does not tell: its subledger follows manual journals, and the journal may have credited another account.
+   */
+  depositLower: boolean;
   worse: boolean;
 }
 
@@ -97,9 +101,10 @@ export function judgeReturnCredit(f: ReturnCreditJudgement): ReturnCreditCause {
     [f.depositCredited !== null && f.depositCredited.lt(f.creditCreated), 'deposit-not-credited'],
     [f.creditLeft.lt(f.excess), 'credit-used'],
     [f.invoiceOpen.lt(f.excess), 'invoice-settled'],
+    [f.invoiceStatus === 'Paid', 'invoice-status-drift'],
     [f.invoiceOpen.plus(Decimal.min(f.adjustment, 0)).lt(f.excess), 'receivable-adjusted'],
     [f.depositBalance.lt(f.excess), 'deposit-balance-short'],
-    [f.ledgerLower, 'ledger-lower'],
+    [f.depositLower, 'deposit-lower'],
     [f.worse, 'party-worse'],
   ];
   return reasons.find(([applies]) => applies)?.[1] ?? 'credit-above-received';
@@ -107,14 +112,17 @@ export function judgeReturnCredit(f: ReturnCreditJudgement): ReturnCreditCause {
 
 /**
  * Splits what the returns of one invoice credited above `received` over them, oldest first: the money
- * covers the older credits, so the excess sits on the latest. Credit already applied back to the invoice
- * no longer counts, which keeps the share of a return the same whichever of them was repaired before.
+ * covers the older credits, so the excess sits on the latest. A credit that is gone (not `live`) comes after
+ * every live one: the Customer no longer holds it, so it takes no money from the others. Credit already
+ * applied back to the invoice no longer counts, which keeps the share of a return the same whichever of
+ * them was repaired before.
  */
-export function splitExcess(returns: readonly { credit: Decimal; appliedBack: Decimal }[], received: Decimal): Decimal[] {
-  const nets = returns.map((r) => Decimal.max(r.credit.minus(r.appliedBack), 0));
-  return nets.map((net, i) => {
-    const above = nets.slice(0, i + 1).reduce((s, n) => s.plus(n), ZERO).minus(received);
-    return Decimal.max(Decimal.min(above, net), 0);
+export function splitExcess(returns: readonly { credit: Decimal; appliedBack: Decimal; live: boolean }[], received: Decimal): Decimal[] {
+  const net = (r: (typeof returns)[number]) => Decimal.max(r.credit.minus(r.appliedBack), 0);
+  return returns.map((ret, i) => {
+    const upTo = returns.filter((other, j) => (other.live === ret.live ? j <= i : other.live));
+    const above = upTo.reduce((s, r) => s.plus(net(r)), ZERO).minus(received);
+    return Decimal.max(Decimal.min(above, net(ret)), 0);
   });
 }
 
@@ -143,6 +151,9 @@ interface ReturnFacts {
 const appliedTo = (credit: Credit | null, invoiceId: string): Decimal => (credit?.customerDepositApplications ?? [])
   .filter((a) => a.salesInvoiceId === invoiceId).reduce((s, a) => s.plus(dec(a.appliedAmount)), ZERO);
 
+const isActiveCredit = (credit: Credit | null, ret: SalesReturn, invoice: Invoice): boolean =>
+  credit?.status === 'Submitted' && credit.paymentType === 'CustomerDeposit' && credit.partyId === ret.partyId && invoice.partyId === ret.partyId;
+
 const byId = <T extends { id: string }>(rows: readonly T[]): ReadonlyMap<string, T> => new Map(rows.map((r) => [r.id, r]));
 
 /** The returns behind section return-credit of the sales audit, with their share of the excess; latest first per invoice. */
@@ -159,16 +170,19 @@ async function loadFacts(tx: Tx, scope: ReturnCreditScope): Promise<ReturnFacts[
     where: { entryNumber: { in: returns.map((r) => `JV-${r.returnNumber}`) } }, include: journalInclude,
   })).map((j) => [j.entryNumber, j]));
   return found.flatMap((finding) => {
+    const invoice = invoices.get(finding.key)!;
     const own = returns.filter((ret) => ret.salesInvoiceId === finding.key)
       .map((ret) => ({ ret, credit: credits.get(ret.customerDepositId ?? '') ?? null }));
-    const amounts = own.map(({ ret, credit }) => ({ credit: dec(ret.creditCreatedAmount), appliedBack: appliedTo(credit, finding.key) }));
+    const amounts = own.map(({ ret, credit }) => ({
+      credit: dec(ret.creditCreatedAmount), appliedBack: appliedTo(credit, invoice.id), live: isActiveCredit(credit, ret, invoice),
+    }));
     const sum = (part: 'credit' | 'appliedBack') => amounts.reduce((s, a) => s.plus(a[part]), ZERO);
     const appliedBack = sum('appliedBack');
     // The finding is the credit less everything received, and it counts the credit applied back as received.
     const received = sum('credit').minus(appliedBack).minus(finding.amount ?? 0);
     const excess = splitExcess(amounts, received);
     return own.map((o, i): ReturnFacts => ({
-      ...o, appliedBack, received, excess: excess[i], invoice: invoices.get(finding.key)!, journal: journals.get(`JV-${o.ret.returnNumber}`) ?? null,
+      ...o, appliedBack, received, excess: excess[i], invoice, journal: journals.get(`JV-${o.ret.returnNumber}`) ?? null,
     })).filter((f) => f.excess.gt(0)).reverse();
   });
 }
@@ -193,13 +207,13 @@ function depositCreditedBy({ journal, ret }: ReturnFacts, depositAccountIds: Rea
     .reduce((s, l) => s.plus(dec(l.credit)).minus(dec(l.debit)), ZERO);
 }
 
-const isActiveCredit = ({ credit, ret, invoice }: ReturnFacts): boolean =>
-  credit?.status === 'Submitted' && credit.paymentType === 'CustomerDeposit' && credit.partyId === ret.partyId && invoice.partyId === ret.partyId;
-
 const leftOf = ({ credit }: ReturnFacts): Decimal =>
   (credit ? depositRemaining({ amount: credit.amount, refundedAmount: credit.refundedAmount, applications: credit.customerDepositApplications }) : ZERO);
 
 // ---- plan ----
+
+/** Statuses applyDepositInTx refuses, and Draft. The open ones are alike: repairing another return moves between them. */
+const REFUSED_STATUSES: readonly string[] = ['Cancelled', 'Draft', 'Paid'];
 
 /** Everything the application rests on; repairing another return of the same invoice leaves it as it is. */
 function fingerprintOf(facts: ReturnFacts, cause: ReturnCreditCause, { deposit, receivable }: Posting): string {
@@ -208,7 +222,7 @@ function fingerprintOf(facts: ReturnFacts, cause: ReturnCreditCause, { deposit, 
     cause, excess: excess.toFixed(2), received: received.toFixed(2), accounts: [deposit.id, receivable.id],
     return: [ret.status, ret.creditCreatedAmount.toFixed(2), ret.partyId],
     credit: credit && [credit.id, credit.status, credit.amount.toFixed(2), leftOf(facts).toFixed(2)],
-    invoice: [invoice.id, invoice.partyId, dec(invoice.outstanding).plus(appliedBack).toFixed(2)],
+    invoice: [invoice.id, REFUSED_STATUSES.includes(invoice.status) ? invoice.status : 'open', invoice.partyId, dec(invoice.outstanding).plus(appliedBack).toFixed(2)],
     journal: journal && [journal.id, journal.status, journal.items.map((l) => [l.accountId, l.partyId, l.debit.toFixed(2), l.credit.toFixed(2)])],
   });
 }
@@ -245,7 +259,9 @@ export async function planReturnCreditExcess(tx: Tx, now: Date | null, scope: Re
   const baseline = await loadPartyBaseline(tx, all.map((f) => changeOf(f, posting)));
   const depositAccountIds = await roleAccountIds(tx, 'CUSTOMER_DEPOSIT', { includeFormer: true });
   const balances = await partyBalancesAsOf(tx, ALL_DATES, depositAccountIds);
-  const adjustments = await manualPartyAdjustments(tx, 'AR', [...new Set(all.map((f) => f.ret.partyId))]);
+  const partyIds = [...new Set(all.map((f) => f.ret.partyId))];
+  const adjustments = await manualPartyAdjustments(tx, 'AR', partyIds);
+  const depositAdjustments = await manualPartyAdjustments(tx, 'CUSTOMER_DEPOSIT', partyIds);
   const today = now && { day: businessToday(now), closed: (await periodStatusNoLock(tx, [{ date: repairDate({ now }) }])).cls !== null };
 
   const rows: RepairPlanRow[] = [];
@@ -254,11 +270,13 @@ export async function planReturnCreditExcess(tx: Tx, now: Date | null, scope: Re
   for (const facts of all) {
     const { ret, invoice, excess } = facts;
     const impact = partyImpactOf(baseline, changeOf(facts, posting));
+    // A credit that is gone may leave the ledger above the documents and hide a manual journal in the difference.
+    const depositLower = depositAdjustments.get(ret.partyId)?.lt(0) || impact.some((i) => i.role === 'CUSTOMER_DEPOSIT' && i.before.lt(TOLERANCE.neg()));
     const cause = judgeReturnCredit({
-      invoiceStatus: invoice.status, creditActive: isActiveCredit(facts), depositCredited: depositCreditedBy(facts, new Set(depositAccountIds)),
+      invoiceStatus: invoice.status, creditActive: isActiveCredit(facts.credit, ret, invoice), depositCredited: depositCreditedBy(facts, new Set(depositAccountIds)),
       creditCreated: dec(ret.creditCreatedAmount), creditLeft: leftOf(facts), excess, invoiceOpen: dec(invoice.outstanding).minus(takenOf(invoice.id)),
       adjustment: dec(adjustments.get(ret.partyId) ?? 0), depositBalance: dec(balances.get(ret.partyId) ?? 0).minus(takenOf(ret.partyId)),
-      ledgerLower: impact.every((i) => i.before.lt(TOLERANCE.neg())), worse: worsens(impact),
+      depositLower, worse: worsens(impact),
     });
     if (cause === 'credit-above-received') for (const id of [invoice.id, ret.partyId]) taken.set(id, takenOf(id).plus(excess));
     const shown = onDay(cause, facts, today);
