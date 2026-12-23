@@ -3,8 +3,10 @@
 
 import { createHash } from 'node:crypto';
 import type { Prisma } from '@prisma/client';
-import { MANIFEST_TTL_MS, readCsv, sameInstance, type InstanceIdentity, type RepairManifest } from './repairManifest';
-import { needsApproval, planHashOf, type RepairPlan, type RepairPlanRow } from './repairPlan';
+import { MANIFEST_TTL_MS, csvColumns, readCsv, sameInstance, type InstanceIdentity, type RepairManifest } from './repairManifest';
+import {
+  approvalEntry, approvedDefault, defaultDecision, needsApproval, planHashOf, type RepairPlan, type RepairPlanRow,
+} from './repairPlan';
 
 type Db = Pick<Prisma.TransactionClient, '$queryRaw'>;
 
@@ -38,6 +40,7 @@ export interface RowMatch {
   status: RowStatus;
   /** Null when the planned row is gone. */
   row: RepairPlanRow | null;
+  /** The accountant's decision, or the default the row was approved with. */
   decision: string;
   counter: string;
 }
@@ -59,11 +62,9 @@ function normalizeDecision(raw: string): string {
 
 /** Decided lines of the dry-run CSV the accountant filled in; blank lines are left out. */
 export function parseDecisionsCsv(text: string): RepairDecision[] {
-  const records = readCsv(text);
-  if (records.some((r) => r.key === undefined || r.decision === undefined)) {
-    throw new Error('The decisions CSV needs the columns key and decision.');
-  }
-  const decided = records
+  const columns = csvColumns(text);
+  if (!columns.includes('key') || !columns.includes('decision')) throw new Error('The decisions CSV needs the columns key and decision.');
+  const decided = readCsv(text)
     .map((r) => ({ key: r.key.trim(), decision: normalizeDecision(r.decision), counter: (r.counter ?? '').trim() }))
     .filter((r) => r.decision !== '' || r.counter !== '');
   const keys = decided.map((r) => r.key);
@@ -71,6 +72,9 @@ export function parseDecisionsCsv(text: string): RepairDecision[] {
   if (repeated.length > 0) throw new Error(`The decisions CSV decides a row twice: ${repeated.join(', ')}`);
   return decided;
 }
+
+/** Keys of all lines of the decisions CSV, the blank ones included. */
+export const decisionKeys = (text: string): Set<string> => new Set(readCsv(text).map((r) => r.key.trim()));
 
 /**
  * Hash of the memo: the plan and every decision, whatever the order of the lines. A plan that was run
@@ -82,21 +86,28 @@ export function approvalHashOf(planHash: string, decisions: readonly RepairDecis
   return sha256(planHash + sha256(JSON.stringify(canonical)) + (attempt === 0 ? '' : `:${attempt}`));
 }
 
-/** Whether the plan waits for the accountant: a row with choices, or one that cannot be undone. */
-export function needsDecisions(plan: RepairPlan): boolean {
-  return plan.rows.some((r) => r.cls === 'irreversible' || (r.choices?.length ?? 0) > 0);
-}
+/** A row that waits for the accountant: it has choices, or it cannot be undone. */
+export const takesDecision = (row: RepairPlanRow): boolean => row.cls === 'irreversible' || (row.choices?.length ?? 0) > 0;
 
-/** An irreversible row has no default: it stays untouched until its own line says 'apply' (question #14). */
-export function defaultDecision(row: RepairPlanRow): string {
-  if (row.cls === 'irreversible') return '';
-  return row.choices?.[0] ?? (row.cls === 'repair' ? 'apply' : '');
+export function needsDecisions(plan: RepairPlan): boolean {
+  return plan.rows.some(takesDecision);
 }
 
 function allowed(row: RepairPlanRow, decision: string): boolean {
   if (decision === '' || decision === 'skip') return true;
-  if (decision === 'apply' && (row.cls === 'irreversible' || (row.cls === 'repair' && !row.choices?.length))) return true;
-  return (row.choices ?? []).some((c) => (c.endsWith(':') ? decision.startsWith(c) && decision.length > c.length : c === decision));
+  if (!row.choices?.length) return decision === 'apply' && (row.cls === 'irreversible' || row.cls === 'repair');
+  return row.choices.some((c) => (c.endsWith(':') ? decision.startsWith(c) && decision.length > c.length : c === decision));
+}
+
+/** Blank and 'skip' leave a row alone; every other decision goes to the script. */
+export const isWriteDecision = (decision: string): boolean => decision !== '' && decision !== 'skip';
+
+/**
+ * Whether the row goes to the script under this decision, one it offers. For an irreversible row the
+ * decision is always the accountant's own, because defaultDecision gives it none.
+ */
+export function mayWrite({ row, decision }: Pick<ApprovedRow, 'row' | 'decision'>): boolean {
+  return needsApproval(row) && isWriteDecision(decision) && allowed(row, decision);
 }
 
 /** Decisions the plan does not offer. A decision for a key that left the plan is no problem: nothing is written for it. */
@@ -136,17 +147,18 @@ export function approvalProblems(manifest: RepairManifest, run: {
 export function matchApproval(plan: RepairPlan, manifest: Pick<RepairManifest, 'rows'>, decisions: readonly RepairDecision[]): RowMatch[] {
   const given = new Map(decisions.map((d) => [d.key, d]));
   const current = new Map(plan.rows.map((r) => [r.key, r]));
-  const statusOf = (row: RepairPlanRow | null, key: string, decision: string): RowStatus => {
-    if (!Object.hasOwn(manifest.rows, key)) return 'not-in-plan';
-    if (row === null || row.fingerprint !== manifest.rows[key]) return 'changed-since-plan';
-    const write = row.cls === 'irreversible' ? decision === 'apply' : decision !== '' && decision !== 'skip';
-    return write ? 'apply' : 'skipped-by-decision';
+  const statusOf = (row: RepairPlanRow | null, entry: string | null, decision: string): RowStatus => {
+    if (entry === null) return 'not-in-plan';
+    if (row === null || approvalEntry(row) !== entry) return 'changed-since-plan';
+    return mayWrite({ row, decision }) ? 'apply' : 'skipped-by-decision';
   };
   const keys = new Set([...plan.rows.filter(needsApproval).map((r) => r.key), ...Object.keys(manifest.rows)]);
   return [...keys].sort().map((key) => {
     const row = current.get(key) ?? null;
-    const decision = given.get(key)?.decision || (row ? defaultDecision(row) : '');
-    return { key, status: statusOf(row, key, decision), row, decision, counter: given.get(key)?.counter ?? '' };
+    const entry = Object.hasOwn(manifest.rows, key) ? manifest.rows[key] : null;
+    const byDefault = entry !== null ? approvedDefault(entry) : row ? defaultDecision(row) : '';
+    const decision = given.get(key)?.decision || byDefault;
+    return { key, status: statusOf(row, entry, decision), row, decision, counter: given.get(key)?.counter ?? '' };
   });
 }
 

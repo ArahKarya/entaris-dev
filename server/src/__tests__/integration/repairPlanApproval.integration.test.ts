@@ -9,7 +9,7 @@
  * carry the application name of the run, as in a real process.
  */
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { Prisma, type FiscalYear } from '@prisma/client';
@@ -21,7 +21,7 @@ import {
   RepairBatchError, acquireRunLock, assertWriteFreeze, runBatchTx, withRepairBatch, type RepairRunContext, type RepairStep,
 } from '../../services/repair/repairBatch';
 import { correctionRows } from '../../services/repair/repairCorrections';
-import { readInstance } from '../../services/repair/repairManifest';
+import { readCsv, readInstance } from '../../services/repair/repairManifest';
 import {
   assertRepairPeriodsOpen, periodStatusNoLock, readPlanTx, rowFingerprint, type RepairClass, type RepairPlanRow, type Tx,
 } from '../../services/repair/repairPlan';
@@ -53,10 +53,13 @@ let seq = 0;
 /** Class and choices of the toy script's rows, by the letter that ends the account number. */
 const ROWS: Record<string, { cls: RepairClass; choices?: string[] }> = {
   A: { cls: 'repair' }, B: { cls: 'repair' }, C: { cls: 'review', choices: ['skip', 'apply'] }, X: { cls: 'irreversible' },
+  L: { cls: 'repair', choices: ['reclass', 'leave'] }, V: { cls: 'irreversible', choices: ['void-split', 'void-only', 'skip'] },
 };
+/** Difference a row L takes away unless it is decided 'leave'. */
+const DIFFERENCE = { scope: 'party' as const, role: 'AR', key: 'p1', label: 'PT Uji', before: new Prisma.Decimal(-2_000_000), after: new Prisma.Decimal(0) };
 
 /** Renames the accounts `<prefix>-<letter>`; `during` runs inside the batch, before the rename. */
-function toyScript(prefix: string, during?: () => Promise<void>): RepairScript {
+function toyScript(prefix: string, during?: (item: ApprovedRow) => Promise<void>): RepairScript {
   const read = async (db: Tx): Promise<RepairPlanRow[]> => {
     const found = await db.account.findMany({
       where: { accountNumber: { startsWith: `${prefix}-` }, name: { not: FIXED } }, select: { accountNumber: true, name: true },
@@ -66,11 +69,13 @@ function toyScript(prefix: string, during?: () => Promise<void>): RepairScript {
       return {
         key: a.accountNumber, cls, choices, action: 'rename', fingerprint: rowFingerprint(cls, 'rename', a), fiscalYear: null, yearClosed: false,
         originFiscalYear: null, originClosed: false, amount: null, detail: { document: a.accountNumber },
+        ...(a.accountNumber.endsWith('-L') ? { impact: [DIFFERENCE] } : {}),
       };
     });
   };
   return {
     name: SCRIPT, version: 1, plan: read,
+    impact: async (_tx, item) => (item.decision === 'leave' ? [] : item.row.impact ?? []),
     step: {
       ledger: false,
       lock: async (tx, items) => {
@@ -78,7 +83,7 @@ function toyScript(prefix: string, during?: () => Promise<void>): RepairScript {
       },
       current: async (tx) => new Map((await read(tx)).map((r) => [r.key, r.fingerprint])),
       apply: async (tx, item) => {
-        await during?.();
+        await during?.(item);
         await tx.account.update({ where: { accountNumber: item.row.key }, data: { name: FIXED } });
       },
     },
@@ -200,12 +205,18 @@ d('dry run reads', () => {
       key, cls: 'closed-year', action: 'void-ale', fingerprint: 'f', fiscalYear: '2501', yearClosed: true, originFiscalYear: '2501', originClosed: true,
       amount: null, detail: {}, correction: [line(sales, 100, 0), line(other, 0, 100)], ...extra,
     });
-    const impact = (after: number) => [{
-      scope: 'register' as const, role: 'PROJECT_GUARANTEE', key: guarantee, label: guarantee, before: new Prisma.Decimal(-100), after: new Prisma.Decimal(after),
-    }];
+    const { id: guaranteeId } = await prisma.account.findUniqueOrThrow({ where: { accountNumber: guarantee }, select: { id: true } });
+    const impact = (after: number, key = guaranteeId, before = -100) => ({
+      scope: 'register' as const, role: 'PROJECT_GUARANTEE', key, label: key, before: new Prisma.Decimal(before), after: new Prisma.Decimal(after),
+    });
     const rows = await readPlanTx((tx) => correctionRows(tx, SCRIPT, [
       row('K', cash), row('T', retained), row('O', retained, { originClosed: false }),
-      row('G', guarantee, { impact: impact(-150) }), row('H', guarantee, { impact: impact(0) }),
+      row('G', guarantee, { impact: [impact(-150)] }), row('H', guarantee, { impact: [impact(0)] }),
+      // Another account of the same role: its improvement clears nothing, its growth stops the journal.
+      row('I', guarantee, { impact: [impact(0, 'akun-lain')] }), row('J', guarantee, { impact: [impact(0), impact(100, 'akun-lain', 0)] }),
+      // Rows a script writes itself propose nothing; a row it may write by decision is not ready to post.
+      row('R', retained, { cls: 'repair' }), row('V', retained, { cls: 'irreversible' }), row('E', retained, { cls: 'handled-elsewhere' }),
+      row('P', retained, { choices: ['correct-today', 'skip'] }),
     ]));
     const of = (key: string) => rows.filter((r) => r.key === key);
     expect(of('T').map((r) => [r.accountNumber, r.counter, r.status])).toEqual([[retained, sales, 'proposed'], [retained, null, 'proposed']]);
@@ -213,6 +224,9 @@ d('dry run reads', () => {
     expect(of('K').map((r) => r.status)).toEqual(['review', 'review']);
     expect(of('G')[0]).toMatchObject({ status: 'review', finding: expect.stringContaining('e11-guarantee-register') });
     expect(of('H').map((r) => r.status)).toEqual(['proposed', 'proposed']);
+    expect([...of('I'), ...of('J')].map((r) => r.status)).toEqual(['review', 'review', 'review', 'review']);
+    expect([...of('R'), ...of('V'), ...of('E')]).toEqual([]);
+    expect(of('P')[0]).toMatchObject({ status: 'review', finding: expect.stringContaining(`decided in ${SCRIPT}: correct-today|skip`) });
   });
 });
 
@@ -306,6 +320,9 @@ d('batches', () => {
       expect(done).toEqual(['2']);
       await expect(withRepairBatch(ctx, [{ ...approved('9', 'irreversible'), decision: '' }], changing)).rejects.toThrow('without an approval');
       await expect(withRepairBatch(ctx, [approved('9', 'review')], changing)).rejects.toThrow('without an approval');
+      const choice = { ...approved('9', 'irreversible'), row: { ...approved('9', 'irreversible').row, choices: ['void-split', 'void-only'] } };
+      await expect(withRepairBatch(ctx, [{ ...choice, decision: 'apply' }], changing)).rejects.toThrow('without an approval');
+      expect(await withRepairBatch(ctx, [{ ...choice, decision: 'void-only' }], changing)).toEqual([{ key: '9', status: 'changed-since-plan' }]);
     } finally {
       await ctx.lock.release();
     }
@@ -499,5 +516,93 @@ d('command line', () => {
     expect(resumed.code, resumed.text).toBe(0);
     expect(await namesOf(prefix)).toEqual({ A: FIXED, B: FIXED });
     expect(await findApprovedRuns(prisma, approvalHash)).toEqual([{ runId, script: SCRIPT, ended: true }]);
+  });
+
+  it('a resumed run with nothing left to write is still ended', async () => {
+    const prefix = await accounts('A');
+    const toy = toyScript(prefix);
+    await cli(toy, ['--out', file('8.csv')]);
+    const approvalHash = manifestOf('8.manifest.json').approvalHash ?? '';
+    const runId = `${TAG}-tanpa-akhir`;
+    await auditRow(REPAIR_RUN, runId, approvalHash);
+    await prisma.account.update({ where: { accountNumber: `${prefix}-A` }, data: { name: FIXED } });
+    const resumed = await cli(toy, [...memo('8.manifest.json', approvalHash.slice(0, 12)), '--resume', runId, '--out', file('8a.csv')], { audit });
+    expect(resumed.code, resumed.text).toBe(0);
+    expect(resumed.text).toContain(`changed since (1): ${prefix}-A`);
+    expect(await findApprovedRuns(prisma, approvalHash)).toEqual([{ runId, script: SCRIPT, ended: true }]);
+    expect(readCsv(readFileSync(file('8a.csv'), 'utf8'))).toEqual([expect.objectContaining({ key: `${prefix}-A`, applied: 'left-the-plan', run_id: runId })]);
+  });
+
+  it('ends the run even when its result file cannot be written', async () => {
+    const prefix = await accounts('A');
+    const out = file('9a.csv');
+    // A directory in place of the file stands for a full or read-only disk.
+    const toy = toyScript(prefix, async () => { rmSync(out); mkdirSync(out); });
+    await cli(toy, ['--out', file('9.csv')]);
+    const approvalHash = manifestOf('9.manifest.json').approvalHash ?? '';
+    const run = await cli(toy, [...memo('9.manifest.json', approvalHash.slice(0, 12)), '--out', out], { audit });
+    expect(run).toMatchObject({ code: 2, text: expect.stringContaining('its result file could not be written') });
+    expect(await namesOf(prefix)).toEqual({ A: FIXED });
+    expect(await findApprovedRuns(prisma, approvalHash)).toEqual([expect.objectContaining({ ended: true })]);
+  });
+
+  it('exits 3 over the rows approved for writing: a skipped or new row does not hide that all of them changed', async () => {
+    const prefix = await accounts('AC');
+    const toy = toyScript(prefix);
+    writeFileSync(file('lewati.csv'), `key,decision\n${prefix}-C,skip\n`);
+    await cli(toy, ['--decisions', file('lewati.csv'), '--out', file('10.csv')]);
+    const approvalHash = manifestOf('10.manifest.json').approvalHash ?? '';
+    await prisma.account.update({ where: { accountNumber: `${prefix}-A` }, data: { name: 'diubah pengguna' } });
+    await prisma.account.create({ data: { name: 'nama lama', accountNumber: `${prefix}-B`, accountType: 'ASSET', rootType: 'ASSET' } });
+    const args = [...memo('10.manifest.json', approvalHash.slice(0, 12)), '--decisions', file('lewati.csv')];
+    const run = await cli(toy, [...args, '--out', file('10a.csv')], { audit });
+    expect(run.code, run.text).toBe(3);
+    expect(run.text).toContain(`Changed since the plan, not written (1): ${prefix}-A`);
+    expect(run.text).toContain(`Not in the approved plan, not written (1): ${prefix}-B`);
+    expect(await findApprovedRuns(prisma, approvalHash)).toEqual([]);
+  });
+
+  it('names an approved row that is gone, in the log and in the result file', async () => {
+    const prefix = await accounts('AB');
+    const toy = toyScript(prefix);
+    await cli(toy, ['--out', file('11.csv')]);
+    const hash = (manifestOf('11.manifest.json').approvalHash ?? '').slice(0, 12);
+    await prisma.account.delete({ where: { accountNumber: `${prefix}-B` } });
+    const run = await cli(toy, [...memo('11.manifest.json', hash), '--out', file('11a.csv')], { audit });
+    expect(run.code, run.text).toBe(1);
+    expect(run.text).toContain(`Changed since the plan, not written (1): ${prefix}-B`);
+    expect(readCsv(readFileSync(file('11a.csv'), 'utf8')).map((r) => [r.key, r.applied, r.decision])).toEqual([
+      [`${prefix}-A`, 'yes', 'apply'], [`${prefix}-B`, 'changed-since-plan', 'apply'],
+    ]);
+  });
+
+  it('a decision without effect keeps the difference in the effective file; the other irreversible choice reaches the script', async () => {
+    const prefix = await accounts('LV');
+    const decided: string[] = [];
+    const toy = toyScript(prefix, async (item) => { decided.push(item.decision); });
+    writeFileSync(file('pilihan.csv'), `key,decision\n${prefix}-L,leave\n${prefix}-V,void-only\n`);
+    const silent = await cli({ ...toy, impact: undefined }, ['--decisions', file('pilihan.csv'), '--out', file('12x.csv')]);
+    expect(silent).toMatchObject({ code: 2, text: expect.stringContaining('does not say what "leave" does') });
+    const dry = await cli(toy, ['--decisions', file('pilihan.csv'), '--out', file('12.csv')]);
+    expect(dry.code, dry.text).toBe(0);
+    const party = readCsv(readFileSync(file('12.effective.csv'), 'utf8')).find((r) => r.section === 'party');
+    expect(party).toMatchObject({ party: 'PT Uji', before: '-2000000.00', after: '-2000000.00' });
+    const hash = (manifestOf('12.manifest.json').approvalHash ?? '').slice(0, 12);
+    const run = await cli(toy, [...memo('12.manifest.json', hash), '--decisions', file('pilihan.csv'), '--out', file('12a.csv')], { audit });
+    expect(run.code, run.text).toBe(0);
+    expect(decided).toEqual(['leave', 'void-only']);
+  });
+
+  it('refuses a decisions file without lines, and names the rows that take their default', async () => {
+    const prefix = await accounts('CLX');
+    const toy = toyScript(prefix);
+    writeFileSync(file('kosong.csv'), 'key,decision\n');
+    const empty = await cli(toy, ['--decisions', file('kosong.csv'), '--out', file('13.csv')]);
+    expect(empty).toMatchObject({ code: 2, text: expect.stringContaining('has no line') });
+    expect(readdirSync(dir)).not.toContain('13.manifest.json');
+    writeFileSync(file('sebagian.csv'), `key,decision\n${prefix}-C,\n`);
+    const partial = await cli(toy, ['--decisions', file('sebagian.csv'), '--out', file('14.csv')]);
+    expect(partial.text).toContain(`without a line in the decisions file, default taken (2): ${prefix}-L=reclass, ${prefix}-X=not written`);
+    expect(partial.text).toContain(`left blank in the decisions file, default taken (1): ${prefix}-C=skip`);
   });
 });

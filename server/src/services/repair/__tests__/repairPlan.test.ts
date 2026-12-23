@@ -6,13 +6,13 @@ import { Prisma } from '@prisma/client';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { hasSqlState } from '../../../utils/errors';
 import {
-  approvalHashOf, approvalProblems, decisionProblems, matchApproval, parseDecisionsCsv, reuseProblem, type RepairDecision,
+  approvalHashOf, approvalProblems, decisionKeys, decisionProblems, matchApproval, parseDecisionsCsv, reuseProblem, type RepairDecision,
 } from '../repairApproval';
 import { parseCorrectionsCsv, writeCorrectionsCsv, type CorrectionCsvRow } from '../repairCorrections';
 import {
   buildManifest, databaseTarget, parseManifest, readCsv, sameInstance, writeCsv, writeEffectiveCsv, writePlanCsv, type InstanceIdentity,
 } from '../repairManifest';
-import { buildRepairPlan, rowFingerprint, type RepairClass, type RepairPlanRow } from '../repairPlan';
+import { approvalRows, buildRepairPlan, rowFingerprint, type RepairClass, type RepairPlanRow } from '../repairPlan';
 
 const dec = (v: string) => new Prisma.Decimal(v);
 const NOW = new Date('2502-03-01T02:00:00Z');
@@ -76,11 +76,23 @@ describe('decisions', () => {
     expect(() => parseDecisionsCsv('key,note\nB,skip\n')).toThrow('columns key and decision');
   });
 
+  it('refuses a decisions file without its columns even when it has no line; blank lines still count as listed', () => {
+    for (const text of ['', '\n', 'key;note\n', 'kunci,keputusan\n']) expect(() => parseDecisionsCsv(text)).toThrow('columns key and decision');
+    expect(parseDecisionsCsv('key;decision\n')).toEqual([]);
+    expect([...decisionKeys('key;decision\nA;\nB;skip\n')]).toEqual(['A', 'B']);
+  });
+
   it('accepts only the decisions a row offers', () => {
     const ok = [decided('A', 'skip'), decided('B', 'counter:6.38'), decided('C', 'apply'), decided('gone', 'apply')];
     expect(decisionProblems(plan, ok)).toEqual([]);
     const bad = [decided('A', 'split'), decided('B', 'counter:'), decided('C', 'accept'), decided('D', 'apply')];
     expect(decisionProblems(plan, bad)).toHaveLength(4);
+  });
+
+  it('an irreversible row with choices takes its own choices, not a bare "apply"', () => {
+    const own = planOf(row('V', 'irreversible', { choices: ['void-split', 'void-only', 'skip'] }));
+    expect(decisionProblems(own, [decided('V', 'void-only')])).toEqual([]);
+    expect(decisionProblems(own, [decided('V', 'apply')])).toHaveLength(1);
   });
 });
 
@@ -101,6 +113,24 @@ describe('matching the approved plan', () => {
     expect(statuses(planOf(changed, row('B', 'closed-year'), row('D'), row('N')), [decided('C', 'apply')])).toEqual({
       A: 'changed-since-plan', B: 'changed-since-plan', C: 'changed-since-plan', D: 'not-in-plan', N: 'not-in-plan',
     });
+  });
+
+  it('writes an irreversible row under any choice the accountant gave, never by default', () => {
+    const own = planOf(row('V', 'irreversible', { choices: ['void-split', 'void-only', 'skip'] }));
+    const status = (decision: string) => matchApproval(own, { rows: approvalRows(own) }, [decided('V', decision)])[0].status;
+    expect(['void-split', 'void-only', 'skip', ''].map(status)).toEqual(['apply', 'apply', 'skipped-by-decision', 'skipped-by-decision']);
+  });
+
+  it('binds the choices and the cause: equal facts with another default do not decide an approved row', () => {
+    const pair = row('S', 'repair', { choices: ['skip', 'apply'], cause: 'stt' });
+    const approved = planOf(pair);
+    const match = (now: RepairPlanRow) => matchApproval(planOf(now), { rows: approvalRows(approved) }, [])[0];
+    expect(match(pair)).toMatchObject({ status: 'skipped-by-decision', decision: 'skip' });
+    // The approved default stays visible, although the row would now be written without a decision.
+    expect(match(row('S', 'repair', { cause: 'stt' }))).toMatchObject({ status: 'changed-since-plan', decision: 'skip' });
+    expect(match({ ...pair, choices: ['apply', 'skip'] })).toMatchObject({ status: 'changed-since-plan', decision: 'skip' });
+    expect(match({ ...pair, cause: 'lain' })).toMatchObject({ status: 'changed-since-plan' });
+    expect(planOf({ ...pair, choices: ['apply', 'skip'] }).planHash).not.toBe(approved.planHash);
   });
 
   const run = {
@@ -170,6 +200,14 @@ describe('CSV files', () => {
     expect(() => writePlanCsv(file, plan, new Map())).toThrow('EEXIST');
   });
 
+  it('gives an approved row that left the plan a line of its own', () => {
+    const file = path.join(dir, 'gone.csv');
+    writePlanCsv(file, planOf(row('A')), new Map([['Z', { decision: 'apply', applied: 'changed-since-plan', runId: 'r1', approvedBy: 'Akuntan Uji' }]]));
+    const rows = readCsv(readFileSync(file, 'utf8'));
+    expect(rows.map((r) => [r.key, r.applied])).toEqual([['A', 'no'], ['Z', 'changed-since-plan']]);
+    expect(rows[1]).toMatchObject({ script: 'e11-uji', cls: '', decision: 'apply', run_id: 'r1', approved_by: 'Akuntan Uji' });
+  });
+
   it('writes a large file in chunks without losing a line', () => {
     const file = path.join(dir, 'large.csv');
     writeCsv(file, ['n'], Array.from({ length: 1201 }, (_, i) => [i]));
@@ -193,6 +231,17 @@ describe('CSV files', () => {
     expect(rows[5]).toMatchObject({ account_number: '6.1', debit: '7.00', credit: '0.00' });
     expect(rows[6]).toMatchObject({ fiscal_year: '2502', after: '-7.00' });
     expect(rows[7]).toMatchObject({ key: 'AP', party: 'PT Uji', before: '10.00', after: '3.00' });
+  });
+
+  it('effective CSV: a decision that writes nothing keeps the difference of its party', () => {
+    const file = path.join(dir, 'effective-leave.csv');
+    const impact = { scope: 'party' as const, role: 'AR', key: 'p1', label: 'PT Uji', before: dec('-10'), after: dec('0') };
+    const item = (key: string, decision: string) => ({ row: row(key, 'repair', { choices: ['reclass', 'leave'], impact: [impact] }), decision, counter: '' });
+    writeEffectiveCsv(file, [
+      { item: item('A', 'leave'), lines: [], impact: [] },
+      { item: item('B', 'reclass'), lines: [], impact: [{ ...impact, after: dec('-6') }] },
+    ]);
+    expect(readCsv(readFileSync(file, 'utf8')).at(-1)).toMatchObject({ section: 'party', before: '-10.00', after: '-6.00' });
   });
 
   const correction: CorrectionCsvRow = {

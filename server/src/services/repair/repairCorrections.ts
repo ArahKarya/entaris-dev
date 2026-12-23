@@ -7,7 +7,7 @@ import { INVENTORY_ITEM, loadControlAccountMap } from '../ledger/accountGuard';
 import { REGISTER_ACCOUNT_ROLES, type RegisterAccountRole } from '../ledger/registerRoles';
 import { mappedAccount } from '../systemAccounts';
 import { readCsv, writeCsv } from './repairManifest';
-import type { RepairPlanRow, Tx } from './repairPlan';
+import type { RepairClass, RepairPlanRow, Tx } from './repairPlan';
 
 /** 'party-adjust' is posted as a manual adjustment of the party (question #20), 'doc' is not. */
 export type CorrectionKind = 'doc' | 'party-adjust';
@@ -62,23 +62,33 @@ const REGISTER_SCRIPTS: Readonly<Record<RegisterAccountRole, string>> = {
 
 const isRegister = (kind: string): kind is RegisterAccountRole => Object.hasOwn(REGISTER_SCRIPTS, kind);
 
+/** Rows a repair script corrects itself; a proposal of theirs would correct the error a second time. */
+const WRITTEN_BY_SCRIPT: readonly RepairClass[] = ['repair', 'irreversible', 'handled-elsewhere'];
+
+/** Whether the row takes the difference of this register account down and lets no other register account grow. */
+function shrinksRegister(row: RepairPlanRow, accountId: string): boolean {
+  const impact = (row.impact ?? []).filter((i) => i.scope === 'register');
+  const own = impact.filter((i) => i.key === accountId);
+  return own.length > 0 && own.every((i) => i.after.abs().lt(i.before.abs())) && !impact.some((i) => i.after.abs().gt(i.before.abs()));
+}
+
 /** Why a line on this account may not be posted as proposed, or null. */
-function refusal(kinds: readonly string[], row: RepairPlanRow): string | null {
+function refusal(kinds: readonly string[], row: RepairPlanRow, accountId: string): string | null {
   if (kinds.includes('CASH')) return 'cash account: enter the real document';
   if (kinds.includes('INVENTORY') || kinds.includes(INVENTORY_ITEM)) return 'inventory account: aligned by e11-inventory-gl-align';
   const register = kinds.find(isRegister);
-  const shrinks = (row.impact ?? []).some((i) => i.scope === 'register' && i.role === register && i.after.abs().lt(i.before.abs()));
-  return register && !shrinks ? `register account: corrected by ${REGISTER_SCRIPTS[register]}` : null;
+  return register && !shrinksRegister(row, accountId) ? `register account: corrected by ${REGISTER_SCRIPTS[register]}` : null;
 }
 
 /**
- * The file's lines for the plan rows that propose a correction. Revenue and expense lines of a closed
- * year become Retained Earnings, with the account they stand for in `counter` (question #17). A journal
- * with a line on a cash or inventory account, or on a register account whose difference would not
- * shrink, gets status 'review' as a whole.
+ * The file's lines for the plan rows that propose a correction and that their script leaves alone.
+ * Revenue and expense lines of a closed year become Retained Earnings, with the account they stand for
+ * in `counter` (question #17). The whole journal gets status 'review' when the row has choices (its own
+ * script writes it if the accountant decides so), when a line is on a cash or inventory account, or when
+ * a line is on a register account whose difference would not shrink, or shrinks while another one grows.
  */
 export async function correctionRows(tx: Tx, script: string, rows: readonly RepairPlanRow[]): Promise<CorrectionCsvRow[]> {
-  const proposals = rows.flatMap((row) => (row.correction?.length ? [{ row, lines: row.correction }] : []));
+  const proposals = rows.flatMap((row) => (row.correction?.length && !WRITTEN_BY_SCRIPT.includes(row.cls) ? [{ row, lines: row.correction }] : []));
   if (proposals.length === 0) return [];
   const numbers = [...new Set(proposals.flatMap((p) => p.lines.map((l) => l.accountNumber)))];
   const found = await tx.account.findMany({ where: { accountNumber: { in: numbers } }, select: { id: true, accountNumber: true, rootType: true } });
@@ -89,9 +99,10 @@ export async function correctionRows(tx: Tx, script: string, rows: readonly Repa
   return proposals.flatMap(({ row, lines }) => {
     const problems = lines.map(({ accountNumber }) => {
       const account = accounts.get(accountNumber);
-      return account ? refusal(kinds.get(account.id) ?? [], row) : `unknown account ${accountNumber}`;
+      return account ? refusal(kinds.get(account.id) ?? [], row, account.id) : `unknown account ${accountNumber}`;
     });
-    const wayOut = [...new Set(problems.filter((p) => p !== null))].join('; ');
+    const decidable = row.choices?.length ? `decided in ${script}: ${row.choices.join('|')}` : null;
+    const wayOut = [...new Set([decidable, ...problems].filter((p) => p !== null))].join('; ');
     return lines.map((l): CorrectionCsvRow => {
       const rootType = accounts.get(l.accountNumber)?.rootType;
       const swap = row.originClosed && (rootType === 'REVENUE' || rootType === 'EXPENSE');

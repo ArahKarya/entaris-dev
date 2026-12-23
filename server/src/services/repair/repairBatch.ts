@@ -5,8 +5,8 @@ import { prisma } from '../../lib/prisma';
 import { hasSqlState } from '../../utils/errors';
 import { findAleJournalMismatches, type AleMismatchRow } from '../ledger/aleSyncCheck';
 import { findUnbalancedAleGroups } from '../ledger/ledgerAudit/sections/aleGroups';
-import type { ApprovedRow } from './repairApproval';
-import { needsApproval, type Tx } from './repairPlan';
+import { mayWrite, type ApprovedRow } from './repairApproval';
+import type { Tx } from './repairPlan';
 
 /** The session lock that keeps a second run of the same script out. */
 export interface RunLock {
@@ -46,7 +46,7 @@ export interface RepairStep {
   ledger: boolean;
   /** Takes the row locks of the batch in the order of stockLocks.ts; no writes. */
   lock(tx: Tx, items: readonly ApprovedRow[]): Promise<void>;
-  /** key -> fingerprint read again after the locks; a missing key is a row that is gone. */
+  /** key -> RepairPlanRow.fingerprint read again after the locks; a missing key is a row that is gone. */
   current(tx: Tx, items: readonly ApprovedRow[]): Promise<ReadonlyMap<string, string>>;
   /** Existing journals the row touches (their causes are compared before and after). */
   journalIds?(item: ApprovedRow): readonly string[];
@@ -205,7 +205,7 @@ async function withRetry<T>(run: () => Promise<T>): Promise<T> {
  * batch rolls back whole and stops the run with RepairBatchError; earlier batches stay committed.
  */
 export async function withRepairBatch(ctx: RepairRunContext, rows: readonly ApprovedRow[], step: RepairStep): Promise<RowOutcome[]> {
-  const unapproved = rows.filter((r) => !needsApproval(r.row) || (r.row.cls === 'irreversible' && r.decision !== 'apply'));
+  const unapproved = rows.filter((r) => !mayWrite(r));
   if (unapproved.length > 0) throw new Error(`Rows without an approval reached the batch: ${unapproved.map((r) => r.row.key).join(', ')}`);
   const frozen = rows.some((r) => r.row.cls === 'irreversible');
   let outcomes: readonly RowOutcome[] = [];

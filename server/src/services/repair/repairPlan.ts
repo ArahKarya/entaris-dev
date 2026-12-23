@@ -29,6 +29,7 @@ export type RepairClass =
 export interface ImpactRow {
   scope: 'party' | 'register';
   role: string;
+  /** Party id, or account id of a register account. */
   key: string;
   label: string;
   before: Prisma.Decimal;
@@ -51,6 +52,7 @@ export interface RepairPlanRow {
   originFiscalYear: string | null;
   originClosed: boolean;
   amount: Prisma.Decimal | null;
+  /** Effect of writing the row. With more than one writing choice the script adds RepairScript.impact. */
   impact?: ImpactRow[];
   /** `document`, `date`, `accounts` and `party` fill their own CSV columns, the rest goes to `detail`. */
   detail: Record<string, string | number | null>;
@@ -67,7 +69,7 @@ export interface RepairPlan {
   script: string;
   version: number;
   rows: RepairPlanRow[];
-  /** sha256 over key + fingerprint of the rows an approval covers (needsApproval), ordered by key. */
+  /** sha256 over key + approvalEntry of the rows an approval covers (needsApproval), ordered by key. */
   planHash: string;
 }
 
@@ -104,14 +106,32 @@ export function needsApproval(row: Pick<RepairPlanRow, 'cls' | 'choices'>): bool
   return row.cls === 'repair' || row.cls === 'irreversible' || (row.choices?.length ?? 0) > 0;
 }
 
-/** planHash of a key -> fingerprint map (the manifest's `rows`). */
+/** Decision of a row left blank. An irreversible row has none: it stays untouched until its own line decides it (question #14). */
+export function defaultDecision(row: Pick<RepairPlanRow, 'cls' | 'choices'>): string {
+  if (row.cls === 'irreversible') return '';
+  return row.choices?.[0] ?? (row.cls === 'repair' ? 'apply' : '');
+}
+
+/**
+ * What an approval binds a row to: a hash of its fingerprint, cause and choices, then ':' and the
+ * decision it gets when left blank. The facts can stay equal while the choices change, and a new
+ * default must not decide an approved row.
+ */
+export function approvalEntry(row: RepairPlanRow): string {
+  return `${sha256(canonicalJson([row.fingerprint, row.cause ?? null, row.choices ?? []]))}:${defaultDecision(row)}`;
+}
+
+/** The default decision inside an approvalEntry. */
+export const approvedDefault = (entry: string): string => entry.slice(entry.indexOf(':') + 1);
+
+/** planHash of a key -> approvalEntry map (the manifest's `rows`). */
 export function planHashOf(rows: Readonly<Record<string, string>>): string {
   return sha256(JSON.stringify(Object.entries(rows).sort(([a], [b]) => byCodeUnit(a, b))));
 }
 
-/** key -> fingerprint of the rows an approval covers. */
+/** key -> approvalEntry of the rows an approval covers. */
 export function approvalRows(plan: Pick<RepairPlan, 'rows'>): Record<string, string> {
-  return Object.fromEntries(plan.rows.filter(needsApproval).map((r) => [r.key, r.fingerprint]));
+  return Object.fromEntries(plan.rows.filter(needsApproval).map((r) => [r.key, approvalEntry(r)]));
 }
 
 /** Orders the rows by key and hashes them; refuses a key that repeats, is empty, or holds ':' or a space. */

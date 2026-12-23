@@ -28,7 +28,7 @@ export interface RepairManifest {
   /** Script-specific flags the plan was made with (e.g. phase); the apply must repeat them. */
   options: Record<string, string>;
   planHash: string;
-  /** key -> fingerprint of the rows an approval covers. */
+  /** key -> approvalEntry of the rows an approval covers. */
   rows: Record<string, string>;
   /** Null while the plan has rows to decide and the dry run had no --decisions. */
   approvalHash: string | null;
@@ -143,15 +143,20 @@ export function writeCsv(file: string, header: readonly string[], rows: Iterable
   }
 }
 
+function csvOptions(text: string) {
+  const header = text.replace(/^\uFEFF/, '').split(/\r?\n/, 1)[0] ?? '';
+  return { bom: true, skip_empty_lines: true, delimiter: header.includes(';') && !header.includes(',') ? ';' : ',' };
+}
+
+/** Column names of a CSV; empty for an empty file. */
+export function csvColumns(text: string): string[] {
+  const [header]: string[][] = parse(text, { ...csvOptions(text), to: 1 });
+  return (header ?? []).map((c) => c.trim());
+}
+
 /** Reads a CSV saved by a spreadsheet: BOM, ';' of an Indonesian locale, and the apostrophe csvCell puts before = + - @. */
 export function readCsv(text: string): Record<string, string>[] {
-  const header = text.replace(/^\uFEFF/, '').split(/\r?\n/, 1)[0] ?? '';
-  const records: Record<string, string>[] = parse(text, {
-    columns: true,
-    bom: true,
-    skip_empty_lines: true,
-    delimiter: header.includes(';') && !header.includes(',') ? ';' : ',',
-  });
+  const records: Record<string, string>[] = parse(text, { ...csvOptions(text), columns: true });
   return records.map((r) => Object.fromEntries(Object.entries(r).map(([k, v]) => [k.trim(), v.replace(/^'(?=[=+\-@\t\r])/, '')])));
 }
 
@@ -174,9 +179,24 @@ function planCells(script: string, r: RepairPlanRow, mark: RowMark): unknown[] {
   ];
 }
 
-/** The plan as the accountant reads it. `marks` fills decision, applied, run_id and approved_by per key. */
+/** Line of an approved row that has left the plan: its key and mark are all there is. */
+function goneCells(script: string, key: string, mark: RowMark): unknown[] {
+  const cells: Partial<Record<(typeof PLAN_CSV_COLUMNS)[number], string>> = {
+    script, key, decision: mark.decision, applied: mark.applied, run_id: mark.runId, approved_by: mark.approvedBy,
+  };
+  return PLAN_CSV_COLUMNS.map((column) => cells[column]);
+}
+
+/**
+ * The plan as the accountant reads it. `marks` fills decision, applied, run_id and approved_by per key;
+ * a mark whose row is not in the plan gets a line of its own at the end.
+ */
 export function writePlanCsv(file: string, plan: RepairPlan, marks: ReadonlyMap<string, RowMark>, overwrite = false): void {
-  writeCsv(file, PLAN_CSV_COLUMNS, plan.rows.map((r) => planCells(plan.script, r, marks.get(r.key) ?? {})), overwrite);
+  const planned = new Set(plan.rows.map((r) => r.key));
+  writeCsv(file, PLAN_CSV_COLUMNS, [
+    ...plan.rows.map((r) => planCells(plan.script, r, marks.get(r.key) ?? {})),
+    ...[...marks].filter(([key]) => !planned.has(key)).map(([key, mark]) => goneCells(plan.script, key, mark)),
+  ], overwrite);
 }
 
 const EFFECTIVE_COLUMNS = [
@@ -208,6 +228,23 @@ function journalCells(item: ApprovedRow, line: EffectiveLine | null): EffectiveC
   };
 }
 
+/** An approved row with what its decision posts, and its impact when that depends on the decision. */
+export interface EffectiveRow {
+  item: ApprovedRow;
+  lines: readonly EffectiveLine[];
+  impact?: readonly ImpactRow[];
+}
+
+const impactId = (i: ImpactRow): string => `${i.scope} ${i.role} ${i.key}`;
+
+/** Impact under the decision; a planned party or account the decision does not touch keeps its difference. */
+function impactOf({ item, impact }: EffectiveRow): ImpactRow[] {
+  const planned = item.row.impact ?? [];
+  if (!impact) return planned;
+  const touched = new Set(impact.map(impactId));
+  return [...impact, ...planned.filter((i) => !touched.has(impactId(i))).map((i) => ({ ...i, after: i.before }))];
+}
+
 function impactCells(group: readonly ImpactRow[]): EffectiveCells {
   const { scope, role, label, before } = group[0];
   const after = before.plus(sum(group.map((i) => i.after.minus(i.before))));
@@ -219,7 +256,7 @@ function impactCells(group: readonly ImpactRow[]): EffectiveCells {
  * per fiscal year (`after` = credit - debit of revenue and expense), and the difference per `party` and
  * `register` account before and after all rows together.
  */
-export function writeEffectiveCsv(file: string, rows: readonly { item: ApprovedRow; lines: readonly EffectiveLine[] }[]): void {
+export function writeEffectiveCsv(file: string, rows: readonly EffectiveRow[]): void {
   const lines = rows.flatMap((r) => r.lines);
   const result = lines.filter((l) => l.rootType === 'REVENUE' || l.rootType === 'EXPENSE');
   const cells: EffectiveCells[] = [
@@ -232,7 +269,7 @@ export function writeEffectiveCsv(file: string, rows: readonly { item: ApprovedR
       const { debit, credit, net } = totals(g);
       return { section: 'profit-loss', fiscal_year: g[0].fiscalYear, debit, credit, after: net };
     }),
-    ...groupBy(rows.flatMap((r) => r.item.row.impact ?? []), (i) => `${i.scope} ${i.role} ${i.key}`).map(impactCells),
+    ...groupBy(rows.flatMap(impactOf), impactId).map(impactCells),
   ];
   writeCsv(file, EFFECTIVE_COLUMNS, cells.map((c) => EFFECTIVE_COLUMNS.map((column) => c[column])));
 }

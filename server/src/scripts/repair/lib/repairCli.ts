@@ -5,8 +5,8 @@ import { readFileSync, writeFileSync } from 'node:fs';
 import { prisma } from '../../../lib/prisma';
 import { can } from '../../../services/permissionService';
 import {
-  APPROVED_HASH_LENGTH, approvalHashOf, approvalProblems, decisionProblems, findApprovedRuns, matchApproval, needsDecisions,
-  nextAttempt, parseDecisionsCsv, reuseProblem, type ApprovedRow, type RepairDecision, type RowMatch,
+  APPROVED_HASH_LENGTH, approvalHashOf, approvalProblems, decisionKeys, decisionProblems, findApprovedRuns, isWriteDecision, matchApproval,
+  needsDecisions, nextAttempt, parseDecisionsCsv, reuseProblem, takesDecision, type ApprovedRow, type RepairDecision, type RowMatch,
 } from '../../../services/repair/repairApproval';
 import {
   RepairBatchError, acquireRunLock, assertWriteFreeze, runBatchTx, withRepairBatch,
@@ -14,10 +14,10 @@ import {
 } from '../../../services/repair/repairBatch';
 import { correctionRows, writeCorrectionsCsv } from '../../../services/repair/repairCorrections';
 import {
-  buildManifest, databaseTarget, parseManifest, readInstance, writeEffectiveCsv, writePlanCsv, type EffectiveLine,
+  buildManifest, databaseTarget, parseManifest, readInstance, writeEffectiveCsv, writePlanCsv, type EffectiveLine, type EffectiveRow, type RowMark,
 } from '../../../services/repair/repairManifest';
 import {
-  approvalRows, buildRepairPlan, needsApproval, readPlanTx, type RepairPlan, type RepairPlanRow, type Tx,
+  approvalRows, buildRepairPlan, defaultDecision, needsApproval, readPlanTx, type ImpactRow, type RepairPlan, type RepairPlanRow, type Tx,
 } from '../../../services/repair/repairPlan';
 
 export interface RepairArgs {
@@ -55,12 +55,17 @@ export interface RepairScript {
   plan(tx: Tx, input: PlanInput): Promise<RepairPlanRow[]>;
   /** Journal lines the row would post under its decision, for the effective CSV. */
   preview?(tx: Tx, item: ApprovedRow, input: PlanInput): Promise<EffectiveLine[]>;
+  /**
+   * Impact of the row under its decision, for the effective CSV; [] when the decision writes nothing
+   * ('leave'). Needed when a row with `impact` offers more than one decision besides 'skip'.
+   */
+  impact?(tx: Tx, item: ApprovedRow, input: PlanInput): Promise<ImpactRow[]>;
   step: RepairStep;
 }
 
 /** Audit of a run (repairAudit.ts and repairUndo.ts, PR-11.F1b). Without it the CLI refuses --apply and --undo. */
 export interface RepairRunAudit {
-  /** Own transaction, before the first batch. */
+  /** Own transaction, before the first batch. A resume calls it again with the runId that already has its REPAIR_RUN row. */
   startRun(ctx: RepairRunContext, plan: RepairPlan, matches: readonly RowMatch[]): Promise<void>;
   endRun(ctx: RepairRunContext, status: 'completed' | 'failed', outcomes: readonly RowOutcome[]): Promise<void>;
 }
@@ -144,6 +149,8 @@ interface Session {
   now: Date;
   log: (line: string) => void;
   decisions: RepairDecision[];
+  /** Keys of every line of the decisions file, blank ones included; null without --decisions. */
+  listed: ReadonlySet<string> | null;
 }
 
 const fileOf = (out: string, suffix: string): string => `${out.replace(/\.csv$/i, '')}.${suffix}`;
@@ -164,17 +171,37 @@ const approvedOf = (matches: readonly RowMatch[]): ApprovedRow[] =>
 /** Rows this script leaves to someone: the classes it never writes, unless a choice covers them. */
 const leavesRows = (plan: RepairPlan): boolean => plan.rows.some((r) => !needsApproval(r));
 
+/** What the approved row leads to under its decision, for the effective CSV. */
+async function effectOf(tx: Tx, { script, now, args }: Session, item: ApprovedRow): Promise<EffectiveRow> {
+  const input = { now, options: args.options };
+  const ambiguous = (item.row.choices ?? []).filter((c) => c !== 'skip').length > 1;
+  if (item.row.impact?.length && ambiguous && !script.impact) {
+    throw new Error(`${script.name} does not say what "${item.decision}" does to the differences of ${item.row.key}`);
+  }
+  return { item, lines: (await script.preview?.(tx, item, input)) ?? [], impact: await script.impact?.(tx, item, input) };
+}
+
+/** Names the rows that wait for the accountant and got no decision of their own. */
+function logDefaults(s: Session, plan: RepairPlan): void {
+  const decided = new Set(s.decisions.filter((d) => d.decision !== '').map((d) => d.key));
+  const open = plan.rows.filter((r) => takesDecision(r) && !decided.has(r.key));
+  const report = (what: string, rows: readonly RepairPlanRow[]): void => {
+    if (rows.length > 0) s.log(`${what}, default taken (${rows.length}): ${rows.map((r) => `${r.key}=${defaultDecision(r) || 'not written'}`).join(', ')}`);
+  };
+  report('Rows without a line in the decisions file', open.filter((r) => !s.listed?.has(r.key)));
+  report('Rows left blank in the decisions file', open.filter((r) => s.listed?.has(r.key)));
+}
+
 async function dryRun(s: Session): Promise<number> {
   const out = outOf(s);
   const found = await readPlanTx(async (tx) => {
     const plan = await planNow(tx, s);
-    // Only here: at the apply the hash binds the decisions, and a row that no longer takes its own counts as changed.
+    if (s.listed?.size === 0 && needsDecisions(plan)) refuse(['the decisions CSV has no line, and the plan has rows to decide']);
+    // Only here: at the apply the hash binds the decisions, and a row whose choices differ counts as changed (approvalEntry).
     refuse(decisionProblems(plan, s.decisions));
     const matches = matchApproval(plan, { rows: approvalRows(plan) }, s.decisions);
-    const effective: { item: ApprovedRow; lines: EffectiveLine[] }[] = [];
-    for (const item of approvedOf(matches)) {
-      effective.push({ item, lines: (await s.script.preview?.(tx, item, { now: s.now, options: s.args.options })) ?? [] });
-    }
+    const effective: EffectiveRow[] = [];
+    for (const item of approvedOf(matches)) effective.push(await effectOf(tx, s, item));
     return {
       plan, matches, effective, instance: await readInstance(tx), attempt: await nextAttempt(tx, plan.planHash, s.decisions),
       corrections: await correctionRows(tx, s.script.name, plan.rows),
@@ -182,7 +209,7 @@ async function dryRun(s: Session): Promise<number> {
   }, { timeoutMs: s.args.timeoutMs });
 
   const { plan, attempt, instance } = found;
-  const decided = s.args.decisions !== null || !needsDecisions(plan);
+  const decided = s.listed !== null || !needsDecisions(plan);
   const approvalHash = decided ? approvalHashOf(plan.planHash, s.decisions, attempt) : null;
   writePlanCsv(out, plan, new Map(found.matches.map((m) => [m.key, { decision: m.decision }])));
   if (found.corrections.length > 0) writeCorrectionsCsv(fileOf(out, 'corrections.csv'), found.corrections);
@@ -194,6 +221,7 @@ async function dryRun(s: Session): Promise<number> {
   logClasses(s, plan);
   const gone = s.decisions.filter((d) => !plan.rows.some((r) => r.key === d.key));
   if (gone.length > 0) s.log(`Decisions for rows no longer in the plan: ${gone.map((d) => d.key).join(', ')}`);
+  if (s.listed !== null) logDefaults(s, plan);
   s.log(`Files: ${out}, ${fileOf(out, 'manifest.json')}${decided ? `, ${fileOf(out, 'effective.csv')}` : ''}${found.corrections.length > 0 ? `, ${fileOf(out, 'corrections.csv')}` : ''}`);
   s.log(approvalHash
     ? `approvalHash: ${approvalHash.slice(0, APPROVED_HASH_LENGTH)} (valid until ${manifest.expiresAt})`
@@ -211,29 +239,54 @@ async function findOperator(username: string): Promise<string> {
   return user.id;
 }
 
-function exitCodeOf(plan: RepairPlan, matches: readonly RowMatch[], outcomes: readonly RowOutcome[]): number {
-  const changedLater = new Set(outcomes.filter((o) => o.status === 'changed-since-plan').map((o) => o.key));
-  const changed = matches.filter((m) => m.status === 'changed-since-plan' || changedLater.has(m.key));
-  if (matches.length > 0 && changed.length === matches.length) return 3;
-  return leavesRows(plan) || changed.length > 0 || matches.some((m) => m.status !== 'apply') ? 1 : 0;
+/** Matches with what the batches found: a row that changed after the plan was read again counts as changed too. */
+function settled(matches: readonly RowMatch[], outcomes: readonly RowOutcome[]): RowMatch[] {
+  const changed = new Set(outcomes.filter((o) => o.status === 'changed-since-plan').map((o) => o.key));
+  return matches.map((m) => (changed.has(m.key) ? { ...m, status: 'changed-since-plan' } : m));
+}
+
+/** `gone`: rows that left the plan of a resumed run, most of them repaired before the interruption. */
+function exitCodeOf(plan: RepairPlan, matches: readonly RowMatch[], gone: readonly RowMatch[]): number {
+  const approved = matches.filter((m) => m.status === 'apply' || (m.status === 'changed-since-plan' && isWriteDecision(m.decision)));
+  if (gone.length === 0 && approved.length > 0 && approved.every((m) => m.status !== 'apply')) return 3;
+  return leavesRows(plan) || matches.some((m) => m.status !== 'apply') ? 1 : 0;
+}
+
+function logLeftAlone(s: Session, matches: readonly RowMatch[], gone: readonly RowMatch[]): void {
+  const report = (what: string, rows: readonly RowMatch[]): void => {
+    if (rows.length > 0) s.log(`${what} (${rows.length}): ${rows.map((m) => m.key).join(', ')}`);
+  };
+  report('Changed since the plan, not written', matches.filter((m) => m.status === 'changed-since-plan'));
+  report('Not in the approved plan, not written', matches.filter((m) => m.status === 'not-in-plan'));
+  report('No longer in the plan, repaired before the interruption or changed since', gone);
+}
+
+/** Last columns of the result CSV per approved, new or gone row. */
+function resultMarks(ctx: RepairRunContext, matches: readonly RowMatch[], gone: readonly RowMatch[], outcomes: readonly RowOutcome[]): Map<string, RowMark> {
+  const applied = new Set(outcomes.filter((o) => o.status === 'applied').map((o) => o.key));
+  const cell = (m: RowMatch): string => (applied.has(m.key) ? 'yes' : m.status === 'apply' ? 'no' : m.status);
+  const mark = (m: RowMatch, text: string): [string, RowMark] =>
+    [m.key, { decision: m.decision, applied: text, runId: ctx.runId, approvedBy: ctx.approvedBy }];
+  return new Map([...settled(matches, outcomes).map((m) => mark(m, cell(m))), ...gone.map((m) => mark(m, 'left-the-plan'))]);
 }
 
 /** Writes the result CSV (before and after), the run's audit rows and the approved rows. */
 async function runApproved(
-  s: Session, audit: RepairRunAudit, ctx: RepairRunContext, plan: RepairPlan, matches: readonly RowMatch[],
+  s: Session, audit: RepairRunAudit, ctx: RepairRunContext, plan: RepairPlan, all: readonly RowMatch[],
 ): Promise<number> {
+  const resumed = s.args.resumeRunId !== null;
+  const gone = resumed ? all.filter((m) => m.row === null) : [];
+  const matches = all.filter((m) => !gone.includes(m));
   const rows = approvedOf(matches);
   const out = outOf(s);
-  const writeResult = (outcomes: readonly RowOutcome[], overwrite: boolean): void => {
-    const status = new Map<string, string>([...matches, ...outcomes].map((m) => [m.key, m.status === 'applied' ? 'yes' : m.status === 'apply' ? 'no' : m.status]));
-    const mark = { runId: ctx.runId, approvedBy: ctx.approvedBy };
-    writePlanCsv(out, plan, new Map(matches.map((m) => [m.key, { ...mark, decision: m.decision, applied: status.get(m.key) }])), overwrite);
-  };
-  writeResult([], false);
+  writePlanCsv(out, plan, resultMarks(ctx, matches, gone, []));
   logClasses(s, plan);
-  if (rows.length === 0 && !matches.some((m) => m.status === 'skipped-by-decision')) {
+  const expected = exitCodeOf(plan, matches, gone);
+  // A resumed run goes on even with nothing left to write: only REPAIR_RUN_END makes it count as finished.
+  if (!resumed && rows.length === 0 && (expected === 3 || !matches.some((m) => m.status === 'skipped-by-decision'))) {
+    logLeftAlone(s, matches, gone);
     s.log('No approved row is left to write.');
-    return exitCodeOf(plan, matches, []);
+    return expected;
   }
   if (rows.some((r) => r.row.cls === 'irreversible')) await runBatchTx((tx) => assertWriteFreeze(tx, ctx));
   await audit.startRun(ctx, plan, matches);
@@ -246,11 +299,19 @@ async function runApproved(
     failure = e;
     if (e instanceof RepairBatchError) outcomes = e.outcomes;
   }
-  writeResult(outcomes, true);
+  const final = settled(matches, outcomes);
   s.log(`${failure ? 'Stopped' : 'Done'}: ${outcomes.filter((o) => o.status === 'applied').length} row(s) applied. Result: ${out}`);
+  logLeftAlone(s, final, gone);
+  let fileError: unknown = null;
+  try {
+    writePlanCsv(out, plan, resultMarks(ctx, matches, gone, outcomes), true);
+  } catch (e) {
+    fileError = e; // Thrown after endRun: the rows are committed, and a full disk must not leave the run without its end.
+  }
   await audit.endRun(ctx, failure ? 'failed' : 'completed', outcomes);
   if (failure) throw failure;
-  return exitCodeOf(plan, matches, outcomes);
+  if (fileError) throw new Error(`Run ${ctx.runId} ended, but its result file could not be written: ${String(fileError)}`, { cause: fileError });
+  return exitCodeOf(plan, final, gone);
 }
 
 async function apply(s: Session, audit: RepairRunAudit): Promise<number> {
@@ -270,20 +331,18 @@ async function apply(s: Session, audit: RepairRunAudit): Promise<number> {
     const reuse = reuseProblem(await findApprovedRuns(prisma, approvalHash), args.resumeRunId);
     if (reuse) refuse([reuse]);
     const plan = await readPlanTx((tx) => planNow(tx, s), { timeoutMs: args.timeoutMs });
-    // On a resume the rows the interrupted run repaired have left the plan.
-    const matches = matchApproval(plan, manifest, s.decisions).filter((m) => m.row !== null || args.resumeRunId === null);
     const ctx: RepairRunContext = {
       script: script.name, version: script.version, runId: args.resumeRunId ?? randomUUID(), planHash: manifest.planHash, approvalHash,
       approvedBy, approvalRef, operatorId, applicationName: APPLICATION_NAME, allowActiveSessions: args.allowActiveSessions,
       batchSize: args.batchSize, now: s.now, lock, transaction: runBatchTx,
     };
-    return await runApproved(s, audit, ctx, plan, matches);
+    return await runApproved(s, audit, ctx, plan, matchApproval(plan, manifest, s.decisions));
   } finally {
     await lock.release();
   }
 }
 
-/** Exit code: 0 done, 1 done with rows left for review or skipped, 2 error, 3 every approved row changed since the plan. */
+/** Exit code: 0 done, 1 done with rows left for review or skipped, 2 error, 3 every row approved for writing changed since the plan. */
 export async function runRepairCli(script: RepairScript, argv: readonly string[], deps: RepairCliDeps = {}): Promise<number> {
   const log = deps.log ?? console.log;
   try {
@@ -291,8 +350,11 @@ export async function runRepairCli(script: RepairScript, argv: readonly string[]
     process.env.PGAPPNAME = APPLICATION_NAME;
     const target = databaseTarget();
     log(`${script.name} ${args.mode} on database ${target.database} at ${target.host}:${target.port}`);
-    const decisions = args.decisions ? parseDecisionsCsv(readFileSync(args.decisions, 'utf8')) : [];
-    const session: Session = { script, args, now: (deps.now ?? (() => new Date()))(), log, decisions };
+    const file = args.decisions === null ? null : readFileSync(args.decisions, 'utf8');
+    const session: Session = {
+      script, args, now: (deps.now ?? (() => new Date()))(), log,
+      decisions: file === null ? [] : parseDecisionsCsv(file), listed: file === null ? null : decisionKeys(file),
+    };
     if (args.mode === 'dry-run') return await dryRun(session);
     // Every write is audited: without the run audit (PR-11.F1b) nothing may be applied or undone.
     if (args.mode === 'undo' || !deps.audit) throw new Error(`--${args.mode} needs the run audit, which is not connected`);
