@@ -3,8 +3,8 @@
 
 import express, { Router, type NextFunction, type Request, type Response } from 'express';
 import { StreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/streamableHttp.js';
-import { prisma } from '../lib/prisma';
 import { logger } from '../lib/logger';
+import { isAiraOn } from '../services/airaKillSwitch';
 import { MCP_BODY_LIMIT } from './constants';
 import { claimedUid } from './assertion';
 import { recordCall } from './callLog';
@@ -125,8 +125,7 @@ router.post('/', async (req: Request, res: Response) => {
     }
     const { token } = auth;
 
-    const setting = await prisma.aiSetting.findFirst({ select: { agenticEnabled: true } });
-    if (!setting?.agenticEnabled) {
+    if (!(await isAiraOn())) {
       await recordCall({ tokenId: token.id, tool: '(gate)', risk: 'read', argsHash: '', decision: 'denied', httpStatus: 503, durationMs: Date.now() - started, error: 'agentic_disabled' });
       return rpcError(res, 503, -32002, 'Layanan AIRA sedang dinonaktifkan oleh admin (kill switch). Coba lagi nanti.', { code: 'agentic_disabled' });
     }

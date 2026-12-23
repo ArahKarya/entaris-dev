@@ -2,6 +2,8 @@
 // agent more than its level does; a feature (`fitur`) opens something. All of them are off until a
 // super-admin switches one on: no row in aira_switches = off, and nothing else may write one (no
 // migration, seed, boot code, environment variable or other settings route; airaSwitches.test.ts scans).
+// What a feature needs and leaves behind is in airaFeatures.ts. A data reset and a restore switch every
+// feature off and keep the guards; a start only finishes a restore that was cut off (airaRestore.ts).
 //
 // Readers fail to the safe side: a feature that cannot be read is off, and while the guards cannot be
 // read a write call of an agent answers "try again" without running (mcp/toolAccess.decideCall).
@@ -10,6 +12,10 @@ import type { Prisma } from '@prisma/client';
 import { prisma } from '../lib/prisma';
 import { logger } from '../lib/logger';
 import { BusinessError } from '../utils/errors';
+import { AIRA_FEATURES, FEATURE_GAPS, featureGaps, type AiraFeatureKey, type FeatureGap } from './airaFeatures';
+import { currentHold, heldGuard, keepGuard, type KeptGuard } from './airaRestoreHold';
+import { notifyUsers } from './notificationService';
+import { isSuperAdminInPerson, type SessionActor } from './superAdminGuard';
 
 export type AiraSwitchKind = 'pengaman' | 'fitur';
 
@@ -20,6 +26,9 @@ export const AIRA_SWITCHES = {
   putusan_oleh_orang: { kind: 'pengaman', name: 'Persetujuan hanya diputus orang di Entaris' },
   kendali_oleh_orang: { kind: 'pengaman', name: 'Tutup buku, kunci periode, dan kendali pembukuan hanya di layar' },
   kunci_auto: { kind: 'pengaman', name: 'Tool pembukuan tidak bisa disetel otomatis' },
+  direct_limits: { kind: 'fitur', name: 'Posting langsung di bawah batas nominal' },
+  cloud_oauth: { kind: 'fitur', name: 'Klien AI di cloud' },
+  opening_tools: { kind: 'fitur', name: 'Tool saldo awal' },
 } as const satisfies Record<string, { kind: AiraSwitchKind; name: string }>;
 
 export type AiraSwitchKey = keyof typeof AIRA_SWITCHES;
@@ -27,11 +36,16 @@ export type AiraSwitchKey = keyof typeof AIRA_SWITCHES;
 const SWITCH_KEYS = Object.keys(AIRA_SWITCHES) as AiraSwitchKey[];
 const isSwitchKey = (key: string): key is AiraSwitchKey => Object.hasOwn(AIRA_SWITCHES, key);
 const kindOf = (key: AiraSwitchKey): AiraSwitchKind => AIRA_SWITCHES[key].kind;
+const isFeature = (key: string): key is AiraFeatureKey => Object.hasOwn(AIRA_FEATURES, key);
 
 /** The setter is not an active super-admin in a session of their own (403). */
 export const AIRA_SWITCH_ADMIN_ONLY = 'AIRA_SWITCH_ADMIN_ONLY';
 export const AIRA_SWITCH_REASON_REQUIRED = 'AIRA_SWITCH_REASON_REQUIRED';
 export const AIRA_SWITCH_UNKNOWN = 'AIRA_SWITCH_UNKNOWN';
+/** The feature is not built in yet, or something it needs is missing (409, with the list). */
+export const AIRA_FEATURE_UNAVAILABLE = 'AIRA_FEATURE_UNAVAILABLE';
+/** A route that fills, prepares or uses a feature that is off (403). */
+export const AIRA_FEATURE_DISABLED = 'AIRA_FEATURE_DISABLED';
 /** audit_trail.action of a change, next to the general row of the HTTP request. */
 export const AIRA_SWITCH_AUDIT_ACTION = 'AIRA_SWITCH_CHANGED';
 export const SWITCH_REASON_MIN = 10;
@@ -47,16 +61,33 @@ export interface AiraSwitches {
 /** Code before its migration: the table does not exist yet, so nothing was ever switched on. */
 const isTableMissing = (err: unknown): boolean => (err as { code?: unknown } | null)?.code === 'P2021';
 
+/** Whether a switch is on, given its row. Until a restore has cleaned up, the guards from before it count and every feature is off. */
+const isOn = (key: AiraSwitchKey, row: { enabled: boolean } | null | undefined): boolean =>
+  isFeature(key) ? !!row?.enabled && !currentHold() : !!row?.enabled || !!heldGuard(key);
+
 /** The switches that are on: one query, no cache, so a change counts from the next call. Never throws. */
 export async function readAiraSwitches(db: Db): Promise<AiraSwitches> {
+  let rows: { key: string; enabled: boolean }[] = [];
+  let readable = true;
   try {
-    const rows = await db.airaSwitch.findMany({ where: { enabled: true }, select: { key: true } });
-    return { on: new Set(rows.map((r) => r.key).filter(isSwitchKey)), readable: true };
+    rows = await db.airaSwitch.findMany({ where: { enabled: true }, select: { key: true, enabled: true } });
   } catch (err) {
-    if (isTableMissing(err)) return { on: new Set(), readable: true };
-    logger.error({ err }, 'AIRA: pilihan pengaman tidak terbaca');
-    return { on: new Set(), readable: false };
+    readable = isTableMissing(err);
+    if (!readable) logger.error({ err }, 'AIRA: pilihan pengaman tidak terbaca');
   }
+  const counts = (key: AiraSwitchKey) => isOn(key, rows.find((r) => r.key === key)) && (!isFeature(key) || AIRA_FEATURES[key].installed);
+  return { on: new Set(SWITCH_KEYS.filter(counts)), readable };
+}
+
+/** Whether a feature is on. Unreadable, not installed or a restore running = off. The kill switch is checked before this. */
+export async function isAiraFeatureOn(key: AiraFeatureKey, db: Db = prisma): Promise<boolean> {
+  return (await readAiraSwitches(db)).on.has(key);
+}
+
+/** For every route that fills, prepares or uses a feature: the settings screen is not what stops a request. */
+export async function assertAiraFeatureOn(key: AiraFeatureKey, db: Db = prisma): Promise<void> {
+  if (await isAiraFeatureOn(key, db)) return;
+  throw new BusinessError(`Fitur "${AIRA_SWITCHES[key].name}" sedang mati. Super-admin menyalakannya di Pengaturan > AIRA (MCP).`, AIRA_FEATURE_DISABLED, 403);
 }
 
 export interface AiraSwitchView {
@@ -66,6 +97,8 @@ export interface AiraSwitchView {
   reason: string | null;
   changedAt: Date | null;
   changedByName: string | null;
+  /** Features only: what is missing before it can be switched on. */
+  missing?: FeatureGap[];
 }
 
 /** Every known switch for the settings screen, with who changed it last. Throws when the table cannot be read. */
@@ -74,52 +107,50 @@ export async function listAiraSwitches(): Promise<AiraSwitchView[]> {
     if (isTableMissing(err)) return [];
     throw err;
   });
-  const ids = rows.map((r) => r.changedBy).filter((id): id is string => !!id);
+  const rowOf = (key: AiraSwitchKey) => heldGuard(key) ?? rows.find((r) => r.key === key);
+  const ids = SWITCH_KEYS.map((key) => rowOf(key)?.changedBy).filter((id): id is string => !!id);
   const users = await prisma.user.findMany({ where: { id: { in: ids } }, select: { id: true, fullName: true } });
-  return SWITCH_KEYS.map((key) => {
-    const row = rows.find((r) => r.key === key);
+  return Promise.all(SWITCH_KEYS.map(async (key) => {
+    const row = rowOf(key);
     return {
-      key, kind: kindOf(key), enabled: row?.enabled ?? false, reason: row?.reason ?? null, changedAt: row?.changedAt ?? null,
+      key, kind: kindOf(key), enabled: isOn(key, row), reason: row?.reason ?? null, changedAt: row?.changedAt ?? null,
       changedByName: users.find((u) => u.id === row?.changedBy)?.fullName ?? null,
+      ...(isFeature(key) && { missing: await featureGaps(prisma, key) }),
     };
-  });
+  }));
 }
 
-export interface SwitchActor {
-  userId: string;
-  /** `via` of the session: set for an agent (mcp) and the demo generator, empty for a person. */
-  via?: string;
-}
-
-/** An active super-admin in their own session. Read from the tables, not from the JWT, which outlives a demotion. */
-export async function maySetAiraSwitch(actor: SwitchActor, db: Pick<Prisma.TransactionClient, 'user' | 'role'> = prisma): Promise<boolean> {
-  if (actor.via) return false;
-  const user = await db.user.findUnique({ where: { id: actor.userId }, select: { role: true, isActive: true } });
-  if (!user?.isActive) return false;
-  const role = await db.role.findUnique({ where: { key: user.role }, select: { isSuperAdmin: true, isActive: true } });
-  return !!role?.isActive && role.isSuperAdmin;
-}
+export { isSuperAdminInPerson as maySetAiraSwitch };
 
 export interface SetSwitchInput {
   key: string;
   enabled: boolean;
   reason: string;
-  actor: SwitchActor;
+  actor: SessionActor;
   ip?: string;
 }
 
-class SwitchAuditError extends Error {
-  readonly name = 'SwitchAuditError';
+/** A step after the change itself that failed; switching to the strict side goes on without it. */
+class SwitchStepError extends Error {
+  readonly name = 'SwitchStepError';
+  constructor(readonly step: SwitchStep, cause: unknown) { super(undefined, { cause }); }
 }
+type SwitchStep = 'audit' | 'clear';
 
 /** Whether the change takes a restriction away: a guard goes off, or a feature on. */
 const loosens = (key: AiraSwitchKey, enabled: boolean): boolean => (kindOf(key) === 'pengaman') !== enabled;
 
-/** Returns whether anything changed. */
-async function writeSwitch(input: SetSwitchInput, withAudit: boolean): Promise<boolean> {
+async function assertFeatureReady(tx: Prisma.TransactionClient, key: AiraFeatureKey): Promise<void> {
+  const gaps = await featureGaps(tx, key);
+  if (gaps.length === 0) return;
+  throw new BusinessError(`Fitur ini belum bisa dinyalakan. Yang kurang: ${gaps.map((gap) => FEATURE_GAPS[gap]).join('; ')}.`, AIRA_FEATURE_UNAVAILABLE, 409);
+}
+
+/** Returns the new row, or null when nothing changed. */
+async function writeSwitch(input: SetSwitchInput, skipped: ReadonlySet<SwitchStep>): Promise<KeptGuard | null> {
   return prisma.$transaction(async (tx) => {
     // First of all, so an answer about the key or the reason goes to a super-admin only.
-    if (!(await maySetAiraSwitch(input.actor, tx))) {
+    if (!(await isSuperAdminInPerson(input.actor, tx))) {
       throw new BusinessError('Hanya super-admin yang dapat mengubah pilihan ini, dari sesinya sendiri di Entaris.', AIRA_SWITCH_ADMIN_ONLY, 403);
     }
     const { key, enabled } = input;
@@ -130,38 +161,83 @@ async function writeSwitch(input: SetSwitchInput, withAudit: boolean): Promise<b
     }
     // There may be no row to lock yet: two changes of one key take turns here.
     await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext('aira_switches'), hashtext(${key}))`;
-    const before = (await tx.airaSwitch.findUnique({ where: { key }, select: { enabled: true } }))?.enabled ?? false;
-    if (before === enabled) return false;
+    const before = isOn(key, await tx.airaSwitch.findUnique({ where: { key }, select: { enabled: true } }));
+    if (before === enabled) return null;
+    if (enabled && isFeature(key)) await assertFeatureReady(tx, key);
     const data = { kind: kindOf(key), enabled, reason, changedBy: input.actor.userId, changedAt: new Date() };
-    await tx.airaSwitch.upsert({ where: { key }, create: { key, ...data }, update: data });
-    if (!withAudit) return true;
-    try {
-      await tx.auditLog.create({
-        data: {
-          userId: input.actor.userId, action: AIRA_SWITCH_AUDIT_ACTION, entityType: 'aira_switches', entityId: key,
-          oldValues: { enabled: before }, newValues: { enabled, reason }, ipAddress: input.ip ?? null,
-        },
-      });
-    } catch (cause) {
-      throw new SwitchAuditError(undefined, { cause });
-    }
-    return true;
+    const row = await tx.airaSwitch.upsert({ where: { key }, create: { key, ...data }, update: data });
+
+    const step = async (name: SwitchStep, work: () => Promise<unknown> | undefined) => {
+      if (skipped.has(name)) return;
+      try {
+        await work();
+      } catch (cause) {
+        throw new SwitchStepError(name, cause);
+      }
+    };
+    if (isFeature(key)) await step('clear', () => AIRA_FEATURES[key].clear?.(tx));
+    await step('audit', () => tx.auditLog.create({
+      data: {
+        userId: input.actor.userId, action: AIRA_SWITCH_AUDIT_ACTION, entityType: 'aira_switches', entityId: key,
+        oldValues: { enabled: before }, newValues: { enabled, reason }, ipAddress: input.ip ?? null,
+      },
+    }));
+    return row;
   });
 }
 
+/** Every active super-admin reads that a feature went on or a guard off: it may not have been one of them. */
+async function tellSuperAdmins({ key, enabled, reason, actor }: SetSwitchInput & { key: AiraSwitchKey }): Promise<void> {
+  try {
+    const roles = await prisma.role.findMany({ where: { isSuperAdmin: true, isActive: true }, select: { key: true } });
+    const users = await prisma.user.findMany({ where: { isActive: true, role: { in: roles.map((r) => r.key) } }, select: { id: true } });
+    const by = (await prisma.user.findUnique({ where: { id: actor.userId }, select: { fullName: true } }))?.fullName ?? '-';
+    const { name } = AIRA_SWITCHES[key];
+    await notifyUsers(prisma, {
+      userIds: users.map((u) => u.id), type: 'system', metadata: { link: '/settings?tab=agentic', switchKey: key },
+      title: enabled ? 'Fitur AIRA dinyalakan' : 'Pengaman AIRA dimatikan',
+      message: enabled ? `${by} menyalakan "${name}". Alasan: ${reason.trim()}` : `${by} mematikan "${name}". Alasan: ${reason.trim()}`,
+    });
+  } catch (err) {
+    logger.error({ err, key }, 'AIRA: pemberitahuan perubahan pilihan gagal');
+  }
+}
+
 /**
- * The only writer of aira_switches: change and audit row commit together. When the audit row cannot be
- * written, a change that loosens is refused and one that tightens goes through and is logged. Setting a
- * switch to what it already is changes nothing.
+ * The only way a person changes a switch: change and audit row commit together. When the audit row
+ * (or emptying what a feature granted) fails, a change that loosens is refused and one that tightens
+ * goes through and is logged. Setting a switch to what it already is changes nothing.
  */
 export async function setAiraSwitch(input: SetSwitchInput): Promise<void> {
-  let changed: boolean;
-  try {
-    changed = await writeSwitch(input, true);
-  } catch (err) {
-    if (!(err instanceof SwitchAuditError) || !isSwitchKey(input.key) || loosens(input.key, input.enabled)) throw err;
-    logger.error({ err, key: input.key, enabled: input.enabled, userId: input.actor.userId }, 'AIRA: jejak audit pilihan gagal ditulis; pilihan tetap diubah karena mengetatkan');
-    changed = await writeSwitch(input, false);
+  const skipped = new Set<SwitchStep>();
+  const { key, enabled, actor } = input;
+  for (;;) {
+    try {
+      const row = await writeSwitch(input, skipped);
+      if (!row || !isSwitchKey(key)) return;
+      if (!isFeature(key)) keepGuard(key, enabled ? row : null);
+      break;
+    } catch (err) {
+      if (!(err instanceof SwitchStepError)) throw err;
+      if (!isSwitchKey(key) || loosens(key, enabled)) throw err.cause;
+      logger.error({ err: err.cause, step: err.step, key, enabled, userId: actor.userId }, 'AIRA: pilihan tetap diubah karena mengetatkan, tetapi satu langkahnya gagal');
+      skipped.add(err.step);
+    }
   }
-  if (changed) logger.warn({ key: input.key, enabled: input.enabled, userId: input.actor.userId }, 'AIRA: pilihan diubah');
+  logger.warn({ key, enabled, userId: actor.userId }, 'AIRA: pilihan diubah');
+  if (loosens(key, enabled)) await tellSuperAdmins({ ...input, key });
+}
+
+/** For the data reset, in its transaction: guards stay, features go off with everything they granted. */
+export async function resetAiraFeaturesInTx(tx: Prisma.TransactionClient): Promise<void> {
+  await tx.airaSwitch.deleteMany({ where: { kind: 'fitur' } });
+  for (const feature of Object.values(AIRA_FEATURES)) await feature.clear?.(tx);
+}
+
+/** After a restore: every feature off, and the guards that were on before it on again, next to those of the backup. */
+export async function restoreAiraSwitchesInTx(tx: Prisma.TransactionClient, guards: readonly KeptGuard[]): Promise<void> {
+  await tx.airaSwitch.deleteMany({ where: { kind: 'fitur' } });
+  for (const { key, ...data } of guards) {
+    await tx.airaSwitch.upsert({ where: { key }, create: { key, ...data }, update: data });
+  }
 }

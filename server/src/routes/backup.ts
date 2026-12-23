@@ -5,11 +5,12 @@ import { Router, type NextFunction, type Request, type Response } from 'express'
 import fs from 'fs';
 import path from 'path';
 import multer from 'multer';
-import { requireCap } from '../middleware/auth';
 import { logger } from '../lib/logger';
+import { requireSuperAdmin } from '../services/superAdminGuard';
 import {
   BACKUP_FILE_INVALID,
   BackupOperationError,
+  RESTORE_CLEANUP_FAILED,
   RESTORE_UNCERTAIN,
   SAFETY_BACKUP_FAILED,
   createBackup,
@@ -22,6 +23,9 @@ import {
 } from '../services/backupService';
 
 const router = Router();
+
+/** The file can hold any account, token or setting. */
+const requireSuperAdminForRestore = requireSuperAdmin('Hanya super-admin yang dapat mengunggah atau memulihkan backup.');
 
 const MAX_UPLOAD_BYTES = 500 * 1024 * 1024;
 
@@ -101,8 +105,8 @@ function receiveUpload(req: Request, res: Response, next: NextFunction) {
   });
 }
 
-// The capability gate runs before multer, so a refused upload is never written to disk.
-router.post('/upload', requireCap('doc.cancel'), receiveUpload, async (req, res) => {
+// The super-admin gate runs before multer, so a refused upload is never written to disk.
+router.post('/upload', requireSuperAdminForRestore, receiveUpload, async (req, res) => {
   try {
     if (!req.file) {
       return res.status(400).json({ error: 'File backup tidak ditemukan dalam request.' });
@@ -126,7 +130,7 @@ router.post('/upload', requireCap('doc.cancel'), receiveUpload, async (req, res)
 
 // POST /api/backup/restore — restore from backup: safety backup first, then one all-or-nothing
 // psql transaction.
-router.post('/restore', requireCap('doc.cancel'), async (req, res) => {
+router.post('/restore', requireSuperAdminForRestore, async (req, res) => {
   const { filename } = req.body ?? {};
   if (!filename || typeof filename !== 'string') {
     return res.status(400).json({ error: 'Parameter filename wajib diisi.' });
@@ -141,10 +145,12 @@ router.post('/restore', requireCap('doc.cancel'), async (req, res) => {
   const sanitized = path.basename(filepath);
 
   try {
-    const { safetyBackup } = await restoreBackup(filepath);
+    const { safetyBackup, airaOff } = await restoreBackup(filepath);
     logger.info({ restored: sanitized, safetyBackup }, 'Backup restored');
     return res.json({
-      message: `Backup dipulihkan dari ${sanitized}. Data sebelumnya disimpan sebagai ${safetyBackup}. Mulai ulang aplikasi agar pembaruan database diterapkan ulang, lalu masuk kembali.`,
+      message: airaOff
+        ? `Backup dipulihkan dari ${sanitized}. Data sebelumnya disimpan sebagai ${safetyBackup}. AIRA tetap mati seperti sebelum pemulihan; nyalakan di Pengaturan bila sudah siap. Mulai ulang aplikasi agar pembaruan database diterapkan ulang, lalu masuk kembali.`
+        : `Backup dipulihkan dari ${sanitized}. Data sebelumnya disimpan sebagai ${safetyBackup}. Mulai ulang aplikasi agar pembaruan database diterapkan ulang, lalu masuk kembali.`,
       safetyBackup,
     });
   } catch (error: unknown) {
@@ -158,7 +164,17 @@ router.post('/restore', requireCap('doc.cancel'), async (req, res) => {
     if (error instanceof BackupOperationError && error.code === RESTORE_UNCERTAIN) {
       logger.error({ error: error.message, restore: sanitized, safetyBackup: error.safetyBackup }, 'POST /backup/restore may have been applied');
       return res.status(500).json({
-        error: `Restore tidak selesai dengan bersih dan database mungkin sudah berubah. Pulihkan cadangan pengaman ${error.safetyBackup} untuk kembali ke data sebelum restore.`,
+        error: error.cleanupFailed
+          ? `Restore tidak selesai dengan bersih dan database mungkin sudah berubah. Pengamanan AIRA juga belum tersimpan: token yang sudah dicabut tetap ditolak, pengaman dan status mati AIRA dari sebelum pemulihan tetap berlaku, dan fitur lanjutan tetap mati sampai tersimpan. Mulai ulang aplikasi untuk mencobanya lagi, lalu pulihkan cadangan pengaman ${error.safetyBackup} untuk kembali ke data sebelum restore.`
+          : `Restore tidak selesai dengan bersih dan database mungkin sudah berubah. Pulihkan cadangan pengaman ${error.safetyBackup} untuk kembali ke data sebelum restore.`,
+        code: error.code,
+        safetyBackup: error.safetyBackup,
+      });
+    }
+    if (error instanceof BackupOperationError && error.code === RESTORE_CLEANUP_FAILED) {
+      logger.error({ error: error.message, restore: sanitized, safetyBackup: error.safetyBackup }, 'POST /backup/restore applied, AIRA clean-up failed');
+      return res.status(500).json({
+        error: `Backup sudah dipulihkan, tetapi pengamanan AIRA belum tersimpan: token yang sudah dicabut tetap ditolak, pengaman dan status mati AIRA dari sebelum pemulihan tetap berlaku, dan fitur lanjutan tetap mati sampai tersimpan. Mulai ulang aplikasi untuk mencobanya lagi, atau pulihkan cadangan pengaman ${error.safetyBackup}.`,
         code: error.code,
         safetyBackup: error.safetyBackup,
       });

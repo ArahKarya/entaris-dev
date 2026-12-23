@@ -32,6 +32,8 @@ const REASON = 'Uji pilihan pengaman';
 const AUDIT = 'AIRA_SWITCH_CHANGED';
 const OPTIONS = ['wajib_kunci', 'tahan_sesudah_tak_pasti', 'putusan_oleh_orang', 'kendali_oleh_orang', 'kunci_auto'];
 const mcp = new McpHarness();
+/** The features of 13.W0 in the same list (airaFeatureOff.integration.test.ts). */
+const FEATURES_OFF = ['direct_limits', 'cloud_oauth', 'opening_tools'].map((key) => expect.objectContaining({ key, kind: 'fitur', enabled: false }));
 
 beforeAll(async () => { if (hasDb) await mcp.start(); });
 afterAll(async () => { if (hasDb) await mcp.stop(); });
@@ -65,7 +67,7 @@ d('AIRA guard options: who switches them', () => {
     await tx.airaSwitch.create({ data: { key: 'tidak_dikenal', kind: 'pengaman', enabled: true } });
     expect((await readAiraSwitches(tx)).on.size).toBe(0);
     const off = { kind: 'pengaman', enabled: false, reason: null, changedAt: null, changedByName: null };
-    expect((await mcp.api(admin, 'GET', '/ai/mcp/switches')).body).toEqual({ data: OPTIONS.map((key) => ({ key, ...off })), canChange: true });
+    expect((await mcp.api(admin, 'GET', '/ai/mcp/switches')).body).toEqual({ data: [...OPTIONS.map((key) => ({ key, ...off })), ...FEATURES_OFF], canChange: true });
     const manager = await createCapUser(tx, ['rbac.manage'], { perms: { settings: 'edit' } });
     expect((await mcp.api(manager, 'GET', '/ai/mcp/switches')).body).toMatchObject({ canChange: false });
     expect((await mcp.api(await createCapUser(tx, [], { perms: { settings: 'edit' } }), 'GET', '/ai/mcp/switches')).status).toBe(403);
@@ -295,7 +297,7 @@ d('AIRA guard options: the table cannot be read', () => {
       state.blockError = missing as Error;
       state.block = 'airaSwitch';
       expect((await mcp.call(token, 'je_create', entry(3_000))).body).toMatchObject({ ok: true, status: 201 });
-      expect((await mcp.api(admin, 'GET', '/ai/mcp/switches')).body.data).toMatchObject(OPTIONS.map(() => ({ enabled: false })));
+      expect((await mcp.api(admin, 'GET', '/ai/mcp/switches')).body.data).toMatchObject([...OPTIONS.map(() => ({ enabled: false })), ...FEATURES_OFF]);
       state.block = null;
       expect(await posted(3_000)).toBe(1);
     })();

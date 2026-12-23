@@ -1,7 +1,7 @@
 /**
  * Integration test: POST /api/settings/reset-data gates and its safety backup (E7-R12).
  *
- * The reset needs settings edit + rbac.manage + doc.cancel (Admin by default) and always takes a
+ * The reset needs settings edit + rbac.manage + doc.cancel and a super-admin (13.W0) and always takes a
  * pre-reset safety backup first; when that backup fails the reset stops with 500 before any
  * TRUNCATE. backupService is mocked: the success path (TRUNCATE + seed through a child process)
  * is never run here, because it would wipe the test database and deadlock with the rollback
@@ -113,7 +113,7 @@ d('POST /settings/reset-data gates', () => {
 
   it('asks for the RESET confirmation before taking a backup', async () => {
     await inRollback(async (tx) => {
-      const actor = await createCapUser(tx, ['rbac.manage', 'doc.cancel'], { perms: { settings: 'edit' } });
+      const actor = await createCapUser(tx, [], { superAdmin: true });
       const r = await callRoute(dummyDataRouter, 'post', '/reset-data', { body: { confirmation: 'reset' }, ...actor });
       expect(r.status).toBe(400);
       expect(backup.createBackup).not.toHaveBeenCalled();
@@ -124,7 +124,7 @@ d('POST /settings/reset-data gates', () => {
     await inRollback(async (tx) => {
       const party = await probeParty(tx);
       backup.createBackup.mockRejectedValue(new Error('pg_dump exited 1: disk full'));
-      const actor = await createCapUser(tx, ['rbac.manage', 'doc.cancel'], { perms: { settings: 'edit' } });
+      const actor = await createCapUser(tx, [], { superAdmin: true });
       const journalsBefore = await tx.journalEntry.count();
       const usersBefore = await tx.user.count();
 

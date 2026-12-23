@@ -14,6 +14,7 @@ const h = vi.hoisted(() => ({
   invalidateSystemAccounts: vi.fn(),
   invalidatePermissions: vi.fn(),
   invalidateTelegram: vi.fn(),
+  safeguards: { apply: vi.fn(async () => ({ airaOff: false })), release: vi.fn() },
 }));
 
 /**
@@ -53,6 +54,7 @@ vi.mock('child_process', () => ({
   spawn: vi.fn((cmd: string, args: string[]) => fakeProcess(cmd, args)),
   execFileSync: vi.fn(() => Buffer.from('pg_dump (PostgreSQL) 16')),
 }));
+vi.mock('../airaRestore', () => ({ holdAiraSafeguards: vi.fn(async () => h.safeguards) }));
 vi.mock('../systemAccounts', () => ({ systemAccounts: { invalidateCache: h.invalidateSystemAccounts } }));
 vi.mock('../permissionService', () => ({ invalidatePermissionCache: h.invalidatePermissions }));
 vi.mock('../telegramService', () => ({ invalidateTelegramConfigCache: h.invalidateTelegram }));
@@ -62,6 +64,7 @@ import {
   BACKUP_FILE_INVALID,
   BACKUP_RETENTION,
   BackupOperationError,
+  RESTORE_CLEANUP_FAILED,
   RESTORE_FAILED,
   RESTORE_UNCERTAIN,
   SAFETY_BACKUP_FAILED,
@@ -235,6 +238,48 @@ describe('restoreBackup', () => {
     expect(h.invalidateSystemAccounts).toHaveBeenCalledOnce();
     expect(h.invalidatePermissions).toHaveBeenCalledOnce();
     expect(h.invalidateTelegram).toHaveBeenCalledOnce();
+  });
+});
+
+describe('restoreBackup: AIRA features, guards and revoked tokens (13.W0)', () => {
+  const run = () => {
+    const p = path.join(dir, 'backup-20261001000000.sql.gz');
+    fs.writeFileSync(p, 'x');
+    return restoreBackup(p).then(() => 'ok', (e: BackupOperationError) => (e.cleanupFailed ? `${e.code}, not cleaned up` : e.code));
+  };
+
+  it('are put back after a restore, also one that may have been applied, and left alone when nothing changed', async () => {
+    expect(await run()).toBe('ok');
+    expect(h.safeguards.apply).toHaveBeenCalledTimes(1);
+    h.behaviours.set('gunzip -c', { exitCode: 1, stderr: 'broken' });
+    expect(await run()).toBe(RESTORE_UNCERTAIN);
+    expect(h.safeguards.apply).toHaveBeenCalledTimes(2);
+    expect(h.safeguards.release).not.toHaveBeenCalled();
+    h.behaviours.set('psql', { exitCode: 3, stderr: 'ERROR' });
+    expect(await run()).toBe(RESTORE_FAILED);
+    expect(h.safeguards.apply).toHaveBeenCalledTimes(2);
+    expect(h.safeguards.release).toHaveBeenCalledTimes(1);
+  });
+
+  it('a clean-up that fails is reported, and does not hide an uncertain restore', async () => {
+    h.safeguards.apply.mockRejectedValueOnce(new Error('connection refused'));
+    expect(await run()).toBe(`${RESTORE_CLEANUP_FAILED}, not cleaned up`);
+    h.safeguards.apply.mockRejectedValueOnce(new Error('connection refused'));
+    h.behaviours.set('gunzip -c', { exitCode: 1, stderr: 'broken' });
+    expect(await run()).toBe(`${RESTORE_UNCERTAIN}, not cleaned up`);
+    expect(h.safeguards.release).not.toHaveBeenCalled();
+  });
+
+  it('a second restore waits for the first, also when that one fails', async () => {
+    const order: string[] = [];
+    h.safeguards.apply.mockImplementationOnce(async () => {
+      order.push('first starts');
+      await new Promise((resolve) => { setTimeout(resolve, 50); });
+      order.push('first ends');
+      throw new Error('connection refused');
+    }).mockImplementationOnce(async () => { order.push('second'); return { airaOff: false }; });
+    expect(await Promise.all([run(), run()])).toEqual([`${RESTORE_CLEANUP_FAILED}, not cleaned up`, 'ok']);
+    expect(order).toEqual(['first starts', 'first ends', 'second']);
   });
 });
 

@@ -151,6 +151,8 @@
       "title": "Guards and advanced features",
       "description": "All of these options are off until a super-admin turns one on. While they are off, agents work by their user's AIRA level and role permissions.",
       "guards": "Guards (stricter)",
+      "features": "Advanced features (opening)",
+      "featuresHint": "These features open a new way in for agents. Each time one is turned on, it starts empty.",
       "on": "On",
       "off": "Off",
       "turnOn": "Turn on",
@@ -158,6 +160,16 @@
       "changed": "Changed by {{name}}, {{time}}. Reason: {{reason}}",
       "someone": "a deleted user",
       "adminOnly": "Only a super-admin can change these options.",
+      "missing": "Cannot be turned on yet: {{list}}.",
+      "gaps": {
+        "belum_terpasang": "not included in this version yet",
+        "restore_belum_selesai": "the safeguards after a backup restore are not saved yet; restart the application",
+        "alamat_https": "the public https address is not set (PUBLIC_BASE_URL)",
+        "kunci_rahasia": "MCP_SECRET_KEY is not set",
+        "tanggal_cut_over": "there is no opening balance cut-over date",
+        "tahun_buku": "the fiscal year of the cut-over date is not open",
+        "bulan_terkunci": "the month of the cut-over date is locked"
+      },
       "loading": "Loading guard options…",
       "loadFailed": "Failed to load the guard options.",
       "retry": "Try again",
@@ -174,7 +186,8 @@
         "off": {
           "title": "Turn off \"{{name}}\"?",
           "description": "Agents work again as before this option was turned on, from the next call.",
-          "keyword": "TURN OFF"
+          "keyword": "TURN OFF",
+          "featureDescription": "This feature closes from the next call, and the limits or connections it granted are removed. Turning it on again starts empty."
         }
       },
       "items": {
@@ -197,6 +210,18 @@
         "kunci_auto": {
           "name": "Accounting tools cannot be set to automatic",
           "effect": "The automatic setting cannot be chosen for tools that change or control the books, including those that decide approvals, and existing ones are ignored: on the Standard level and in group chats those tools wait for approval again. The Direct level in a private chat is not affected."
+        },
+        "direct_limits": {
+          "name": "Direct posting below an amount limit",
+          "effect": "Small transactions by agents on the Standard level post without a button, up to the limits you set per role, token and company. All limits start at 0."
+        },
+        "cloud_oauth": {
+          "name": "AI clients in the cloud",
+          "effect": "AI applications on the internet can ask permission to work as a user. Every write to the books still waits for one press in Entaris."
+        },
+        "opening_tools": {
+          "name": "Opening balance tools",
+          "effect": "Agents can request opening balances of parties and opening stock while a company is being set up. Every request waits for a person, also on the Direct level."
         }
       }
     },

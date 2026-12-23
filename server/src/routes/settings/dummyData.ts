@@ -7,11 +7,13 @@ import { logger } from '../../lib/logger';
 import { recalculateAccountBalances } from '../../utils/accountBalance';
 import { BusinessError, handleRouteError } from '../../utils/errors';
 import { FISCAL_YEAR_MISSING, PERIOD_CLOSED, assertPeriodOpen, fiscalYearRange } from '../../utils/periodGuard';
+import { resetAiraFeaturesInTx } from '../../services/airaSwitches';
 import { SAFETY_BACKUP_FAILED, createBackup, invalidateRuntimeCaches } from '../../services/backupService';
 import { canManageDemoData } from '../../services/demoData/guard';
 import { resetTables } from '../../services/demoData/tables';
 import { DOCUMENT_REVISION_TYPES } from '../../services/documentRevisions';
 import { DUMMY_GROUP_SHARED, assertNoSharedLedgerGroups } from '../../services/dummyLedgerGroups';
+import { requireSuperAdmin } from '../../services/superAdminGuard';
 import { releaseDeletedInvoicesInTx } from '../../services/paymentRequest/invoicePayment';
 import { DUMMY_LEDGER_MARKERS, matchGenericDummyJournals, specificDummyNarrations } from '../../services/dummyJournalMatch';
 
@@ -228,10 +230,11 @@ router.post('/delete-dummy', requirePerm('settings'), async (req: AuthRequest, r
   }
 });
 
-// POST /api/settings/reset-data: wipes all data and re-seeds. Admin only by default (settings edit
-// + rbac.manage + doc.cancel); stays available in production (owner decision), but never runs
-// without a pre-reset safety backup.
-router.post('/reset-data', requirePerm('settings'), requireCap('rbac.manage'), requireCap('doc.cancel'), async (req, res) => {
+// POST /api/settings/reset-data: wipes all data and re-seeds. For a super-admin only, besides settings
+// edit + rbac.manage + doc.cancel: the seed makes an Admin account with a known password. Stays available
+// in production (owner decision), but never runs without a pre-reset safety backup.
+const requireSuperAdminForReset = requireSuperAdmin('Hanya super-admin yang dapat mereset data.');
+router.post('/reset-data', requirePerm('settings'), requireCap('rbac.manage'), requireCap('doc.cancel'), requireSuperAdminForReset, async (req, res) => {
   const body = req.body;
   if (body?.confirmation !== 'RESET') {
     return res.status(400).json({ error: 'Ketik RESET untuk mengonfirmasi.' });
@@ -258,6 +261,7 @@ router.post('/reset-data', requirePerm('settings'), requireCap('rbac.manage'), r
       await tx.$executeRawUnsafe(`TRUNCATE TABLE ${tables} CASCADE`);
       // The single period_lock row (no lock) that postings share-lock.
       await tx.$executeRawUnsafe(`INSERT INTO period_lock (id) VALUES (1) ON CONFLICT (id) DO NOTHING`);
+      await resetAiraFeaturesInTx(tx);
     }, { timeout: 60000 });
 
     // Re-seed by running the seed script
