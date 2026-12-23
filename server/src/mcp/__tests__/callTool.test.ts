@@ -237,6 +237,12 @@ describe('handleToolCall: idempotency', () => {
     m.claimIdempotency.mockResolvedValue({ kind: 'inflight' });
     await handleToolCall(ctx(), 'panggil_tool', { tool: 'party_create', args: { name: 'A', partyType: 'Customer' }, idempotencyKey: 'k-4' });
     expect(m.claimIdempotency).toHaveBeenCalledWith(expect.objectContaining({ idempotencyKey: 'k-4' }));
+    // An unusable key there is ignored; inside `args` it is refused, as before.
+    m.claimIdempotency.mockClear();
+    await handleToolCall(ctx(), 'panggil_tool', { tool: 'party_create', args: { name: 'A', partyType: 'Customer' }, idempotencyKey: null });
+    expect(m.claimIdempotency).not.toHaveBeenCalled();
+    expect(m.queueToolCall).toHaveBeenCalledTimes(1);
+    expect((await handleToolCall(ctx(), 'panggil_tool', { tool: 'party_create', args: { name: 'A', partyType: 'Customer', idempotencyKey: null } })).isError).toBe(true);
   });
 
   it('idempotencyKey is ignored for read tools and validated for writes', async () => {

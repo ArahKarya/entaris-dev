@@ -21,7 +21,7 @@ import { effectiveUserTier } from './policy';
 import { buildPreview } from './preview';
 import { isUncertainFailure, pendingApproval, queueToolCall } from './queue';
 import { formatHandlerResult, type AgentResult } from './resultFormat';
-import { fateOf, heldResult, needsCheckResult, readToolFor, settleRecorded, warningFor } from './retry';
+import { APPROVAL_LIST_TOOL, checkedWarning, fateOf, heldResult, MAY_STILL_RUN, needsCheckResult, readToolFor, settleRecorded, warningFor } from './retry';
 import { allowedToolsFor, decideCall, loadActiveTools, type CallVerdict, type ToolEntry } from './toolAccess';
 
 export interface CallContext {
@@ -51,10 +51,15 @@ function toCallToolResult(r: AgentResult): CallToolResult {
   return { content: [{ type: 'text', text: r.text }], structuredContent: r.structured, isError: r.isError };
 }
 
-/** Arguments of a tool in panggil_tool; the two retry arguments also count beside `args`. */
+const isUsableKey = (v: unknown): v is string => typeof v === 'string' && v.length >= 1 && v.length <= 100;
+
+/**
+ * Arguments of a tool in panggil_tool; the two retry arguments also count beside `args`. A key there
+ * that cannot be used is ignored, as before it counted: some engines fill unused fields with null.
+ */
 function innerArgs(outer: Record<string, unknown>): Record<string, unknown> {
   const { idempotencyKey, sudahDicek } = outer;
-  return { ...(idempotencyKey === undefined ? {} : { idempotencyKey }), ...(sudahDicek === undefined ? {} : { sudahDicek }), ...(isPlainObject(outer.args) ? outer.args : {}) };
+  return { ...(isUsableKey(idempotencyKey) ? { idempotencyKey } : {}), ...(sudahDicek === undefined ? {} : { sudahDicek }), ...(isPlainObject(outer.args) ? outer.args : {}) };
 }
 
 const fromMeta = (m: MetaResult): AgentResult => ({ isError: m.isError, structured: m.structured, text: JSON.stringify(m.structured) });
@@ -167,7 +172,7 @@ async function checkDomainCall(
   }
 
   const { idempotencyKey, sudahDicek, ...args } = rawArgs;
-  if (idempotencyKey !== undefined && (typeof idempotencyKey !== 'string' || idempotencyKey.length < 1 || idempotencyKey.length > 100)) {
+  if (idempotencyKey !== undefined && !isUsableKey(idempotencyKey)) {
     return { ok: false, risk: tool.risk, outcome: { result: errorResult('idempotencyKey harus teks 1-100 karakter.'), decision: 'error', httpStatus: 400, error: 'bad_idempotency_key' } };
   }
   const missing = missingRequired(tool, args);
@@ -242,6 +247,29 @@ async function answerSeenKey(claim: Exclude<IdempotencyClaim, { kind: 'claimed' 
   return { result: { isError: false, structured: body, text: JSON.stringify(body) }, decision: 'allowed', error: 'idempotent_replay' };
 }
 
+interface LookBack {
+  earlier: EarlierCalls;
+  /** Warning about the calls the agent says it checked. */
+  afterCheck?: string;
+}
+
+/** Earlier calls that matter to this one. With `sudahDicek` they are marked checked and hold nothing any more. */
+async function lookBack(q: Parameters<typeof findEarlierCalls>[0], checked: boolean, readTool: string): Promise<LookBack> {
+  let past: LookBack = { earlier: { unknown: [] } };
+  try {
+    past = { earlier: await findEarlierCalls(q) };
+    if (checked) {
+      past = { ...past, afterCheck: await checkedWarning(past.earlier.unknown, readTool) };
+      await markChecked(past.earlier.unknown);
+    }
+  } catch (err) {
+    if (q.keyed) throw err;
+    // As before this lookup existed: a call without a key does not depend on the call log.
+    logger.error({ err, tool: q.tool }, 'MCP: riwayat panggilan tidak terbaca; panggilan tanpa kunci tetap dijalankan');
+  }
+  return past;
+}
+
 type DomainRun = { outcome: Outcome; risk: string };
 
 async function runDomainTool(ctx: CallContext, name: string, rawArgs: Record<string, unknown>): Promise<DomainRun> {
@@ -289,12 +317,11 @@ async function runDomainTool(ctx: CallContext, name: string, rawArgs: Record<str
     return { outcome: { ...o, logId: rowId }, risk: tool.risk };
   };
 
-  let earlier: EarlierCalls;
+  let past: LookBack;
   try {
-    earlier = await findEarlierCalls({ actorUserId: ctx.actor.id, tool: name, argsHash: log.argsHash, keyed: !!idempotencyKey, excludeId: rowId });
-    if (checked.call.checked) await markChecked(earlier.unknown);
-    else if (earlier.unknown.length) {
-      return await finish({ result: await heldResult(earlier.unknown[0], readTool, !!idempotencyKey), decision: 'error', httpStatus: 409, error: 'needs_check' });
+    past = await lookBack({ actorUserId: ctx.actor.id, tool: name, argsHash: log.argsHash, keyed: !!idempotencyKey, excludeId: rowId }, checked.call.checked, readTool);
+    if (!checked.call.checked && past.earlier.unknown.length) {
+      return await finish({ result: await heldResult(past.earlier.unknown[0], readTool, !!idempotencyKey), decision: 'error', httpStatus: 409, error: 'needs_check' });
     }
     const missing = await missingIdOutcome(entry, args);
     if (missing) return await finish(missing);
@@ -306,7 +333,7 @@ async function runDomainTool(ctx: CallContext, name: string, rawArgs: Record<str
   if (!rowId && checked.call.verdict.decision === 'execute') rowId = await openCall({ ...log, decision: 'inflight' });
   const routeKey = rowId && routeKeyOf({ id: rowId, actorUserId: ctx.actor.id, idempotencyKey: idempotencyKey ?? null });
   const outcome = await execute(ctx, checked.call, routeKey);
-  const peringatan = outcome.result.isError ? undefined : warningFor(earlier, readTool);
+  const peringatan = outcome.result.isError ? undefined : [past.afterCheck, warningFor(past.earlier, readTool)].filter(Boolean).join(' ');
   return finish(peringatan ? { ...outcome, result: withFields(outcome.result, { peringatan }) } : outcome);
 }
 
@@ -319,7 +346,10 @@ function withCard(name: string, o: Outcome): Outcome {
 async function execute(ctx: CallContext, { entry: { tool }, verdict, args, idempotencyKey }: CheckedCall, routeKey?: string): Promise<Outcome> {
   const queued = verdict.decision === 'queue';
   const uncertain = (error: string, res?: { status: number; structured: Record<string, unknown> }): Outcome => ({
-    result: needsCheckResult({ error, readTool: queued ? 'appr_requests_list' : readToolFor(tool), keyed: !!idempotencyKey, extra: res?.structured }),
+    result: needsCheckResult({
+      error, readTool: queued ? APPROVAL_LIST_TOOL : readToolFor(tool), keyed: !!idempotencyKey, extra: res?.structured,
+      ...(queued || res ? {} : { lead: MAY_STILL_RUN }),
+    }),
     decision: 'uncertain', httpStatus: res?.status, error,
   });
   try {

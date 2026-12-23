@@ -19,6 +19,7 @@ import { hashArgs, sweepStaleCalls } from '../../mcp/callLog';
 import { queueToolCall } from '../../mcp/queue';
 import { McpHarness, airaAccountant, airaAdmin, inRollback, mcpToken, type McpAnswer, type McpToken, type Person } from '../helpers/mcpHarness';
 import { createPaymentFlowWorld, salesInvoice } from '../helpers/paymentFlowFixture';
+import { piServiceLine } from '../helpers/purchaseFlowFixture';
 import { assertReportsAgree } from '../helpers/reportFixture';
 import { purgeAuditRows } from '../helpers/auditPurge';
 import { createCapUser } from '../helpers/rbacFixture';
@@ -176,11 +177,78 @@ d('Safe retries of agent calls', () => {
     await tx.mcpCallLog.create({ data: { tokenId: token.id, actorUserId: admin.userId, tool: 'party_create', risk: 'write', argsHash: hashArgs(twin), decision: 'inflight' } });
     expect((await create(twin)).body).toMatchObject({ ok: true, status: 201, peringatan: expect.stringContaining('belum selesai') });
 
+    // `mcpCallLog` alone blocks every method of the table: reading the history fails as well.
     const p = party('tanpa riwayat');
-    state.block = 'mcpCallLog.create';
-    expect((await create(p)).body).toMatchObject({ ok: true, status: 201 });
+    for (const [i, block] of ['mcpCallLog.create', 'mcpCallLog', 'mcpCallLog.findFirst'].entries()) {
+      state.block = block;
+      expect((await create({ ...p, ...(i ? { sudahDicek: true } : {}) })).body, block).toMatchObject({ ok: true, status: 201 });
+      expect(await made(p)).toBe(i + 1);
+    }
+    expect((await create({ ...p, idempotencyKey: 'riwayat' })).isError).toBe(true);
     state.block = null;
+    expect(await made(p)).toBe(3);
+  }), 60_000);
+
+  it('the first call still runs: the retry is told to wait; sudahDicek runs with a warning, as does a new key', asAdmin(async ({ tx, admin, token, create, made }) => {
+    const p = party('masih jalan');
+    const fault = breakNext('cut');
+    expect((await create({ ...p, idempotencyKey: 'j-1' })).body).toMatchObject({ ...NEEDS_CHECK, petunjuk: expect.stringContaining('masih berjalan') });
+    const first = await lastRow(tx);
+    const held = await create({ ...p, idempotencyKey: 'j-2' });
+    expect(held.body).toMatchObject({ ...NEEDS_CHECK, sebelumnya: { status: 'masih_berjalan' }, petunjuk: expect.stringContaining('Tunggu') });
+    expect(held.text).not.toContain('sudahDicek');
+    // A route that never settled its key does not keep the way out hidden.
+    await tx.mcpCallLog.update({ where: { id: first.id }, data: { createdAt: new Date(first.createdAt.getTime() - 6 * 60_000) } });
+    expect((await create(p)).body).toMatchObject({ sebelumnya: { status: 'masih_berjalan' }, petunjuk: expect.stringContaining('sudahDicek: true') });
     expect(await made(p)).toBe(1);
+
+    // Level Langsung is never blocked beyond the hold: it runs, and the answer says what may be double.
+    expect((await create({ ...p, idempotencyKey: 'j-2', sudahDicek: true })).body).toMatchObject({ ok: true, status: 201, peringatan: expect.stringContaining('masih berjalan') });
+    expect(await made(p)).toBe(2);
+    fault.release!();
+
+    // Recorded between the check and the repeat.
+    const q = party('baru tercatat');
+    breakNext('lost');
+    await create({ ...q, idempotencyKey: 'j-3' });
+    expect((await create({ ...q, idempotencyKey: 'j-4', sudahDicek: true })).body).toMatchObject({ ok: true, status: 201, peringatan: expect.stringContaining('sudah tercatat') });
+
+    // The client gave up before the server did, and sends a fresh key.
+    const r = party('kunci segar');
+    const inflight = await tx.mcpCallLog.create({ data: { tokenId: token.id, actorUserId: admin.userId, tool: 'party_create', risk: 'write', argsHash: hashArgs(r), decision: 'inflight', idempotencyKey: `${admin.userId}:s-1` } });
+    expect((await create({ ...r, idempotencyKey: 's-2' })).body).toMatchObject({ ok: true, status: 201, peringatan: expect.stringContaining('belum selesai') });
+    await tx.mcpCallLog.delete({ where: { id: inflight.id } });
+    expect((await create({ ...r, idempotencyKey: 's-3' })).body).not.toHaveProperty('peringatan');
+  }), 60_000);
+
+  it('a lost answer that only asked for approval is not reported as recorded', () => inRollback(state, async (tx) => {
+    const w = await createPaymentFlowWorld(tx, Y);
+    const accountant = await airaAccountant(tx, 'direct');
+    const token = await mcpToken(accountant);
+    const bill = { date: DAY, partyId: w.supplierA.id, items: [piServiceLine(w.accounts.expense.id, { itemName: 'IT-13K1 jasa', rate: 9_000_000, timbanganDiterima: 1 })] };
+    const submitted = (approvalId: string) => ({ ok: false, needs_check: true, periksa_dengan: 'appr_requests_list', sebelumnya: { waktu: expect.any(String), status: 'diajukan', approvalId } });
+    breakNext('lost', '/purchase/invoices');
+    await mcp.call(token, 'pi_create', bill);
+    const [request, ...more] = await tx.approvalRequest.findMany({ where: { requestedBy: accountant.userId } });
+    expect(more).toEqual([]);
+    // Twice: the first answer looks the outcome up, the second reads the closed row.
+    for (let i = 0; i < 2; i++) {
+      const held = await mcp.call(token, 'pi_create', bill);
+      expect(held.body).toMatchObject(submitted(request.id));
+      expect(held.body.sebelumnya).toEqual(submitted(request.id).sebelumnya);
+      expect(held.text).not.toContain('sudah tercatat');
+    }
+    expect((await mcp.call(token, 'pi_create', { ...bill, sudahDicek: true })).body).toMatchObject({ ok: true, status: 202 });
+
+    // Level Standar: cut off between storing the AIRA request and finishing the log row.
+    const clerk = await airaAccountant(tx, 'standard');
+    const clerkToken = await mcpToken(clerk);
+    const p = party('antre');
+    await tx.mcpCallLog.create({ data: { tokenId: clerkToken.id, actorUserId: clerk.userId, tool: 'party_create', risk: 'write', argsHash: hashArgs(p), decision: 'uncertain', idempotencyKey: `${clerk.userId}:q-1` } });
+    const { approvalId } = await queueToolCall({
+      tool: getTool('party_create')!, args: p, actor: { id: clerk.userId, fullName: 'Uji', role: clerk.role, airaJabatan: null }, tokenName: 'it', channel: null, idempotencyKey: 'q-1',
+    });
+    expect((await mcp.call(clerkToken, 'party_create', { ...p, idempotencyKey: 'q-2' })).body).toMatchObject(submitted(approvalId));
   }), 60_000);
 
   it('a person closes an uncertain call: recorded = replayed, not recorded = the key runs; not while it runs, not by an agent', asAdmin(async ({ tx, admin, create, made }) => {

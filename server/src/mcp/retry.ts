@@ -75,6 +75,13 @@ const clock = (at: Date): string => {
   return `${String(Math.floor(minutes / 60)).padStart(2, '0')}.${String(minutes % 60).padStart(2, '0')} WIB`;
 };
 
+export const APPROVAL_LIST_TOOL = 'appr_requests_list';
+/** A route may outlive the MCP call by a minute (transactions of up to 120 s) and then wait for its locks. */
+const RUNNING_MAX_MS = 5 * 60_000;
+/** Lead of the advice when the connection ended before the route did. */
+export const MAY_STILL_RUN = 'Data mungkin sudah tercatat, atau panggilannya masih berjalan: tunggu sebentar, karena data yang belum selesai diproses belum terlihat.';
+const WAIT = 'Tunggu sebentar: datanya baru terlihat setelah panggilan itu selesai. Lalu kirim lagi panggilan ini persis sama untuk mengetahui hasilnya.';
+
 interface NeedsCheckInput {
   error: string;
   readTool: string;
@@ -82,11 +89,15 @@ interface NeedsCheckInput {
   keyed: boolean;
   /** More fields of the answer; `status` and `details` of a failed route stay as they were. */
   extra?: Record<string, unknown>;
+  /** First sentence of the advice. */
+  lead?: string;
+  /** Replaces the whole advice. */
+  advice?: string;
 }
 
 /** isError answer of a call that may have been recorded. */
-export function needsCheckResult({ error, readTool, keyed, extra }: NeedsCheckInput): AgentResult {
-  const petunjuk = `Data mungkin sudah tercatat. Periksa dulu dengan ${readTool}. `
+export function needsCheckResult({ error, readTool, keyed, extra, lead = 'Data mungkin sudah tercatat.', advice }: NeedsCheckInput): AgentResult {
+  const petunjuk = advice ?? `${lead} Periksa dulu dengan ${readTool}. `
     + (keyed ? 'Mengirim ulang dengan idempotencyKey yang sama aman: tidak dijalankan lagi, dan hasil aslinya diberikan bila sudah ada. ' : '')
     + `Bila sudah diperiksa dan memang perlu dijalankan, kirim lagi dengan sudahDicek: true${keyed ? ' dan idempotencyKey baru' : ''}.`;
   return {
@@ -96,28 +107,56 @@ export function needsCheckResult({ error, readTool, keyed, extra }: NeedsCheckIn
   };
 }
 
-function documentOf(result: Record<string, unknown> | null): { id?: string; nomor?: string } {
-  const data = result?.data;
-  if (!data || typeof data !== 'object') return {};
+interface Left { status: 'tercatat' | 'diajukan'; id?: string; nomor?: string; approvalId?: string }
+
+/** What a finished call left behind: a document, or only a request for approval (202 of the route, or an AIRA request), which posted nothing. */
+function leftBy(result: Record<string, unknown> | null): Left {
+  if (result?.status === 'pending_approval') return { status: 'diajukan', approvalId: String(result.approvalId) };
+  const data = result?.data && typeof result.data === 'object' ? result.data as Record<string, unknown> : {};
   const { id, number } = pickRef(data);
+  if (result?.status === 202 || data.pendingApproval === true) return { status: 'diajukan', ...(id ? { approvalId: id } : {}) };
   const nomor = number ?? Object.entries(data).find(([k, v]) => k.endsWith('Number') && typeof v === 'string')?.[1];
-  return { ...(id ? { id } : {}), ...(nomor ? { nomor: String(nomor) } : {}) };
+  return { status: 'tercatat', ...(id ? { id } : {}), ...(nomor ? { nomor: String(nomor) } : {}) };
 }
 
+const describeLeft = ({ status, nomor }: Left): string => (status === 'diajukan' ? 'sudah diajukan untuk persetujuan' : `sudah tercatat${nomor ? ` (${nomor})` : ''}`);
+
 /** An identical call came after `row`, whose outcome the agent does not know: it is not run until `sudahDicek`. */
-export async function heldResult(row: McpCallLog, readTool: string, keyed: boolean): Promise<AgentResult> {
+export async function heldResult(row: McpCallLog, readTool: string, keyed: boolean, now: Date = new Date()): Promise<AgentResult> {
   const waktu = row.createdAt.toISOString();
   const closed = row.error === CLOSED_AS_RECORDED;
   const fate: CallFate = closed ? { kind: 'unknown' } : await fateOf(row);
   if (fate.kind === 'recorded') await settleRecorded(row, fate, CLOSED_AS_RECORDED);
   if (closed || fate.kind === 'recorded') {
-    const doc = documentOf(fate.kind === 'recorded' ? fate.result.structured : (row.resultJson as Record<string, unknown> | null));
-    const error = `Tidak dijalankan: panggilan yang sama persis pukul ${clock(row.createdAt)} sudah tercatat${doc.nomor ? ` (${doc.nomor})` : ''}.`;
-    return needsCheckResult({ error, readTool, keyed, extra: { sebelumnya: { waktu, status: 'tercatat', ...doc } } });
+    const left = leftBy(fate.kind === 'recorded' ? fate.result.structured : (row.resultJson as Record<string, unknown> | null));
+    const error = `Tidak dijalankan: panggilan yang sama persis pukul ${clock(row.createdAt)} ${describeLeft(left)}.`;
+    return needsCheckResult({
+      error, keyed, extra: { sebelumnya: { waktu, ...left } },
+      ...(left.status === 'diajukan' ? { readTool: APPROVAL_LIST_TOOL, lead: 'Datanya baru tercatat setelah pengajuan itu disetujui.' } : { readTool }),
+    });
   }
   const [status, what] = fate.kind === 'running' ? ['masih_berjalan', 'masih berjalan'] : ['belum_pasti', 'hasilnya belum pasti'];
   const error = `Tidak dijalankan: panggilan yang sama persis pukul ${clock(row.createdAt)} ${what}.`;
-  return needsCheckResult({ error, readTool, keyed, extra: { sebelumnya: { waktu, status } } });
+  // Reading the data proves nothing while the call runs, so `sudahDicek` is only named once a claim looks stuck.
+  const wait = fate.kind === 'running' && now.getTime() - row.createdAt.getTime() < RUNNING_MAX_MS;
+  return needsCheckResult({ error, readTool, keyed, extra: { sebelumnya: { waktu, status } }, ...(wait ? { advice: WAIT } : {}) });
+}
+
+/**
+ * Warning on a call that runs with `sudahDicek` although the server knows better than the agent could:
+ * the earlier call still runs, or it was recorded without the agent being told. It is not held again;
+ * on level Langsung `sudahDicek` always runs (plan §2.11).
+ */
+export async function checkedWarning(rows: readonly McpCallLog[], readTool: string): Promise<string | undefined> {
+  const parts: string[] = [];
+  for (const row of rows) {
+    if (row.error === CLOSED_AS_RECORDED) continue; // the agent was told, or a person closed it
+    const fate = await fateOf(row);
+    if (fate.kind === 'unknown') continue;
+    const what = fate.kind === 'running' ? 'masih berjalan saat ini dikirim' : describeLeft(leftBy(fate.result.structured));
+    parts.push(`Panggilan yang sama persis pukul ${clock(row.createdAt)} ${what}, jadi datanya bisa dobel.`);
+  }
+  return parts.length ? `${parts.join(' ')} Periksa dengan ${readTool} dan beri tahu pengguna.` : undefined;
 }
 
 /** Warning on a call that runs although an earlier one deserves a look. */

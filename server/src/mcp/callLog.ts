@@ -160,7 +160,7 @@ export interface EarlierCalls {
   unknown: McpCallLog[];
   /** The latest call of this tool with other arguments in the same state. */
   otherUnknown?: McpCallLog;
-  /** Identical call of the last minutes that went through or still runs, when this call has no key. */
+  /** Identical call of the last minutes that still runs or, when this call has no key, went through. */
   twin?: McpCallLog;
 }
 
@@ -179,8 +179,10 @@ export async function findEarlierCalls(
   ];
   const same = await prisma.mcpCallLog.findMany({ where: { ...recent, argsHash: q.argsHash, OR: [...unknown, { error: CLOSED_AS_RECORDED }] }, orderBy });
   const otherUnknown = await prisma.mcpCallLog.findFirst({ where: { ...recent, argsHash: { not: q.argsHash }, OR: unknown }, orderBy });
-  const twin = q.keyed ? null : await prisma.mcpCallLog.findFirst({
-    where: { ...base, argsHash: q.argsHash, OR: [{ decision: 'allowed', httpStatus: { lt: 300 } }, { decision: 'inflight' }], createdAt: { gte: ago(TWIN_WINDOW_MS) } },
+  // A new key tells a finished call apart from this one, but not a retry sent while the first still runs.
+  const twins: Prisma.McpCallLogWhereInput[] = [{ decision: 'inflight' }, ...(q.keyed ? [] : [{ decision: 'allowed', httpStatus: { lt: 300 } }])];
+  const twin = await prisma.mcpCallLog.findFirst({
+    where: { ...base, argsHash: q.argsHash, OR: twins, createdAt: { gte: ago(TWIN_WINDOW_MS) } },
     orderBy,
   });
   return { unknown: same, ...(otherUnknown ? { otherUnknown } : {}), ...(twin ? { twin } : {}) };

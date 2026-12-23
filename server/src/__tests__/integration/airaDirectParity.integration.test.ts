@@ -196,6 +196,18 @@ d('Level Langsung works as before step 13', () => {
     });
   }, 120_000);
 
+  it('P6: compact mode: a key beside `args` that cannot be used is ignored, as before', async () => {
+    await inRollback(state, async (tx) => {
+      const w = await createPaymentFlowWorld(tx, Y);
+      const token = await mcpToken(await airaAdmin(tx, 'direct'));
+      for (const [i, idempotencyKey] of [null, '', 17, 'k'.repeat(120)].entries()) {
+        ran(await mcp.call(token, 'panggil_tool', { tool: 'je_create', args: journal(w, 2_000 + i), idempotencyKey }));
+        ran(await mcp.call(token, 'panggil_tool', { tool: 'je_list', args: {}, idempotencyKey }), 200);
+      }
+      expect(await journals(tx)).toBe(4);
+    });
+  }, 120_000);
+
   it('P10, P11: answers keep their shape and no tool is missing from the list', async () => {
     await inRollback(state, async (tx) => {
       const w = await createPaymentFlowWorld(tx, Y);
