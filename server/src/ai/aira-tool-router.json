@@ -12795,7 +12795,7 @@
       "group": "Universal",
       "toolset": "sistem",
       "module": "parties",
-      "desc": "Pencarian universal (min. 2 karakter) lintas mitra, akun COA, faktur penjualan/pembelian, pembayaran, dan jurnal; maks. 20 hasil per jenis (default 10). Jenis dokumen hanya dikembalikan bila pemanggil punya izin view modulnya.",
+      "desc": "Pencarian universal (min. 2 karakter) lintas mitra, barang, akun COA, Invoice Penjualan/Pembelian, pembayaran, jurnal, SO, Surat Jalan, penawaran, PO, STT, retur penjualan/pembelian, dan pengajuan dana. `limit` = jumlah seluruh hasil (default 10, maks. 20), dibagi rata antarjenis yang cocok; nomor yang persis sama selalu di urutan pertama. `cancelled: true` = dokumen batal. Jenis dokumen hanya dikembalikan bila pemanggil boleh membuka daftarnya.",
       "risk": "read",
       "roles": [
         "Admin",
@@ -12820,19 +12820,19 @@
           "in": "query",
           "type": "number",
           "required": false,
-          "description": "Maks. hasil per jenis (default 10, maks. 20)"
+          "description": "Maks. seluruh hasil, dibagi antarjenis yang cocok (default 10, maks. 20)"
         }
       ],
       "output": {
         "results": "array"
       },
-      "outputSummary": "Array hasil {type, id, label/nomor, info} lintas entitas.",
+      "outputSummary": "Array hasil {type, id, title (nomor/nama), subtitle, url, cancelled}. type: party, item, account, sales, purchase, payment, journal, sales_order, delivery_order, quotation, sales_return, purchase_order, goods_receipt, purchase_return, payment_request.",
       "handler": "GET /api/search",
       "permAction": "view",
       "enabled": true,
       "level": 1,
       "phase": 1,
-      "accessNote": "Semua user login. Mitra & akun COA selalu dicari; faktur/pembayaran/jurnal difilter izin sales_invoice/purchase_invoice/payment/journal (view) per jenis (gagal-tertutup).",
+      "accessNote": "Semua user login. Mitra, barang & akun COA selalu dicari; dokumen difilter per jenis dengan izin view modul daftarnya (gagal-tertutup). Pengajuan dana hanya yang tampil di daftar pemanggil sendiri: miliknya, yang menunggu keputusannya, atau semua bila ia punya izin payment_request.",
       "related": [
         "party_search"
       ]

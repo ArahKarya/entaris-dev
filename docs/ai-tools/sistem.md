@@ -17,7 +17,7 @@ Toolset **sistem** memuat fungsi pendukung yang aman diakses agen: Jejak Audit, 
 | Siapa mengubah apa dan kapan | `audit_list`, `audit_get`, `audit_summary`, `audit_facets` | read | modul `audit` (view; default Admin) |
 | Notifikasi saya | `notif_list`, `notif_types`, `notif_unread_count` | read | semua user login (milik sendiri) |
 | Tandai notifikasi dibaca | `notif_read`, `notif_read_all` | write | semua user login (milik sendiri) |
-| Cari dokumen/mitra/akun | `search_global` | read | semua user login, hasil difilter izin |
+| Cari dokumen/mitra/barang/akun | `search_global` | read | semua user login, hasil difilter izin |
 | Profil perusahaan | `set_company_get` | read | semua user login |
 | Ubah profil perusahaan | `set_company_update` | critical | modul `settings` (edit; default Admin) |
 | Cek integritas data | `hc_run`, `hc_preview` | read | modul `audit` (view; default Admin) |
@@ -40,8 +40,13 @@ Toolset **sistem** memuat fungsi pendukung yang aman diakses agen: Jejak Audit, 
 
 ### Pencarian universal (`search_global`)
 
-- Minimal 2 karakter (kurang dari itu = hasil kosong). `limit` default 10, maks. 20 per jenis.
-- Selalu mencari mitra dan akun COA; faktur penjualan (no. faktur/catatan), faktur pembelian, pembayaran, dan jurnal hanya jika pemanggil punya izin view modulnya (`sales_invoice`, `purchase_invoice`, `payment`, `journal`). Pengecekan gagal = jenis itu dikosongkan (fail-closed).
+- Minimal 2 karakter (kurang dari itu = hasil kosong). `limit` adalah jumlah seluruh hasil: default 10, maks. 20.
+- Hasil dibagi rata antarjenis yang cocok, dan jatah yang tidak terpakai diberikan ke jenis lain, jadi banyak mitra yang cocok tidak menutupi satu Invoice. Bila sebuah jenis mungkin punya lebih banyak hasil, pakai tool daftarnya (`si_list`, `po_list`, dan seterusnya) dengan `search`.
+- Record yang nomornya persis sama dengan `q` (nomor dokumen, kode barang, nomor akun; huruf besar/kecil diabaikan) selalu di urutan pertama.
+- Mitra (nama, email), barang (kode, nama), dan akun COA selalu dicari. Dokumen dicari lewat nomor dan catatannya (SO juga lewat nomor PO pelanggan, jurnal lewat narasi), dan hanya jika pemanggil punya izin view modulnya: `sales_invoice`, `purchase_invoice`, `payment`, `journal`, `sales_order`, `delivery_order`, `quotation`, `sales_return`, `purchase_order`, `goods_receipt`, `purchase_return`. Pengecekan gagal = jenis itu dikosongkan (fail-closed).
+- Nama mitra tidak mencari dokumennya. Untuk dokumen sebuah mitra, ambil ID mitra dari sini lalu pakai tool daftar dengan `partyId`.
+- Pengajuan dana dicari lewat nomor, keperluan, dan penerima, dan mengikuti daftar pengajuan: pengaju biasa hanya menemukan miliknya dan yang menunggu keputusannya; pemegang izin `payment_request` menemukan semuanya.
+- `cancelled: true` berarti dokumennya sudah batal. Jangan memakainya sebagai rujukan transaksi baru.
 - Gunakan sebagai langkah pertama untuk menerjemahkan nama/nomor yang disebut user menjadi ID, lalu panggil tool detail.
 
 ### Profil perusahaan
@@ -819,11 +824,11 @@ Autentikasi (`/api/auth/*`), administrasi user dan role (`/api/users`, `/api/rol
 
 ### search_global
 
-**Ringkasan:** Pencarian universal (min. 2 karakter) lintas mitra, akun COA, faktur penjualan/pembelian, pembayaran, dan jurnal; maks. 20 hasil per jenis (default 10). Jenis dokumen hanya dikembalikan bila pemanggil punya izin view modulnya.
+**Ringkasan:** Pencarian universal (min. 2 karakter) lintas mitra, barang, akun COA, Invoice Penjualan/Pembelian, pembayaran, jurnal, SO, Surat Jalan, penawaran, PO, STT, retur penjualan/pembelian, dan pengajuan dana. `limit` = jumlah seluruh hasil (default 10, maks. 20), dibagi rata antarjenis yang cocok; nomor yang persis sama selalu di urutan pertama. `cancelled: true` = dokumen batal. Jenis dokumen hanya dikembalikan bila pemanggil boleh membuka daftarnya.
 
 - **Risk / tier:** `read` / Auto
 - **Roles & izin:** Admin, Accountant, StaffProduksi, Viewer (modul `parties` / `view`)
-- **Catatan akses:** Semua user login. Mitra & akun COA selalu dicari; faktur/pembayaran/jurnal difilter izin sales_invoice/purchase_invoice/payment/journal (view) per jenis (gagal-tertutup).
+- **Catatan akses:** Semua user login. Mitra, barang & akun COA selalu dicari; dokumen difilter per jenis dengan izin view modul daftarnya (gagal-tertutup). Pengajuan dana hanya yang tampil di daftar pemanggil sendiri: miliknya, yang menunggu keputusannya, atau semua bila ia punya izin payment_request.
 - **Handler:** `GET /api/search` (src/routes/search.ts)
 - **Status default:** aktif (dapat dinonaktifkan per tool di Settings → AIRA)
 
@@ -832,7 +837,7 @@ Autentikasi (`/api/auth/*`), administrasi user dan role (`/api/users`, `/api/rol
 | Nama | Lokasi | Tipe | Wajib | Keterangan |
 |---|---|---|---|---|
 | `q` | query | `string` | ya | Kata kunci (min. 2 karakter; kosong/terlalu pendek = hasil kosong) |
-| `limit` | query | `number` | tidak | Maks. hasil per jenis (default 10, maks. 20) |
+| `limit` | query | `number` | tidak | Maks. seluruh hasil, dibagi antarjenis yang cocok (default 10, maks. 20) |
 
 **Contoh pemanggilan**
 
@@ -851,11 +856,11 @@ Autentikasi (`/api/auth/*`), administrasi user dan role (`/api/users`, `/api/rol
 {
   "ok": true,
   "kind": "read",
-  "data": "<Array hasil {type, id, label/nomor, info} lintas entitas.>"
+  "data": "<Array hasil {type, id, title (nomor/nama), subtitle, url, cancelled}. type: party, item, a>"
 }
 ```
 
-**Isi hasil:** Array hasil {type, id, label/nomor, info} lintas entitas.
+**Isi hasil:** Array hasil {type, id, title (nomor/nama), subtitle, url, cancelled}. type: party, item, account, sales, purchase, payment, journal, sales_order, delivery_order, quotation, sales_return, purchase_order, goods_receipt, purchase_return, payment_request.
 
 **Tool terkait:** [`party_search`](master-data.md#party_search)
 
