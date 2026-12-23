@@ -49,7 +49,8 @@ export interface PostJournalInput {
    * balance (OPENING_ACCOUNT_RULE on the target, services/ledger/openingBalance.ts), the manual stock
    * movement (STOCK_OFFSET_RULE on the offset, services/inventory/manualMovement.ts) and the asset
    * acquisition (the asset account, services/assets/fixedAssetAcquisition.ts) pass it;
-   * postJournalInTx (services/paymentRequestService.ts) forwards its caller's.
+   * postJournalInTx (services/paymentRequestService.ts) forwards its caller's: the employee advance
+   * account of a payment, settlement or cash book row (EMPLOYEE_REGISTER_RULE).
    */
   lineRules?: ReadonlyMap<string, PostableRule>;
   partyRule: PartyRule;

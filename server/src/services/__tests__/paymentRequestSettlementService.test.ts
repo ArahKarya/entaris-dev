@@ -87,7 +87,7 @@ function makeTx(pr: ReturnType<typeof makeRequest>, opts: { lines?: Row[]; fisca
         accountType: where.id === 'acc-cash' ? 'ASSET' : 'EXPENSE',
         name: 'x',
       })),
-      findMany: vi.fn(async (): Promise<Array<{ id: string; accountNumber: string; name: string }>> => []),
+      findMany: vi.fn(async (): Promise<Array<{ id: string; accountNumber: string; name: string; isGroup?: boolean; isActive?: boolean }>> => []),
     },
     systemAccountMapping: {
       count: vi.fn(async () => 1),
@@ -103,6 +103,7 @@ function makeTx(pr: ReturnType<typeof makeRequest>, opts: { lines?: Row[]; fisca
       return fy ? [{ is_closed: fy.isClosed }] : [];
     }),
     systemAccountRoleMove: { findMany: vi.fn(async () => []) },
+    fixedAsset: { findMany: vi.fn(async () => []) },
     journalEntry: {
       create: journalCreate,
       findUnique: vi.fn(async () => ({ fiscalYearId: 'fy-2026', date: new Date('2026-03-10T00:00:00Z') })),
@@ -120,6 +121,7 @@ beforeEach(() => vi.clearAllMocks());
 describe('settlement state machine', () => {
   it('save draft keeps the status, fills the default account from the planned line and replaces the lines', async () => {
     const tx = makeTx(makeRequest());
+    tx.account.findMany.mockResolvedValue([{ id: 'acc-6.20', accountNumber: '6.20', name: 'x', isGroup: false, isActive: true }]);
     await saveSettlementDraftInTx(asTx(tx), 'pr-1', requester, {
       note: 'Selesai',
       deadline: '2026-10-25',
@@ -128,6 +130,14 @@ describe('settlement state machine', () => {
     expect(claimed(tx).where).toEqual({ id: 'pr-1', status: 'PAID', settlementStatus: { in: ['OPEN'] } });
     expect(claimed(tx).data).not.toHaveProperty('settlementStatus');
     expect(tx.paymentRequestSettlementLine.createMany.mock.calls[0]![0].data[0]).toMatchObject({ expenseAccountId: 'acc-6.20', category: 'TRANSPORT' });
+  });
+
+  it('save draft leaves the account empty when the default of the planned line is a closed register account', async () => {
+    const tx = makeTx(makeRequest());
+    tx.account.findMany.mockResolvedValue([{ id: 'acc-6.20', accountNumber: '1.8', name: 'x', isGroup: false, isActive: true }]);
+    tx.systemAccountMapping.findMany.mockResolvedValue([{ role: 'PROJECT_GUARANTEE', accountId: 'acc-6.20' }]);
+    await saveSettlementDraftInTx(asTx(tx), 'pr-1', requester, { lines: [{ description: 'Jaminan', amount: 700000, plannedLineId: 'p1' }] });
+    expect(tx.paymentRequestSettlementLine.createMany.mock.calls[0]![0].data[0]).toMatchObject({ expenseAccountId: null });
   });
 
   it('only the requester can save the draft, and not while it waits for approval', async () => {

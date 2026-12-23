@@ -17,6 +17,8 @@ import {
   collapseSpaces,
   computeTotals,
   duplicateKey,
+  isAdvanceType,
+  isTxnType,
   matchLearned,
   mergeReasons,
   normalizeDateInput,
@@ -30,7 +32,8 @@ import {
   type TxnType,
 } from '../utils/cashBookRules';
 import { assertCashAccount, resolveAdvanceAccountId } from './paymentRequestService';
-import { ACCOUNT_CONTROL, cashBookRule, findAccountProblems, type AccountProblem } from './ledger/accountGuard';
+import { ACCOUNT_CONTROL, cashBookRule, EMPLOYEE_REGISTER_RULE, findAccountProblems, type AccountProblem, type PostableRule } from './ledger/accountGuard';
+import { REGISTER_HINTS } from './ledger/registerRoles';
 import { CASH_BOOK_NO_LEDGER_MATCH, LedgerRefChangedError, ledgerDuplicateReason, loadLedgerMatches, refreshDraftLedgerDuplicates } from './cashBookLedgerMatch';
 
 type Tx = Prisma.TransactionClient;
@@ -108,17 +111,28 @@ function counterAccountProblem(a: AccountLite | null | undefined, ref: string): 
 }
 
 /**
- * Counter accounts a draft row may never take (E7-R7, owner decision #28): control accounts and the
- * inventory account group, whatever the rights of whoever posts later. Tax accounts depend on the
- * poster's journal.control, so only posting checks them (cashBookDraftPost.ts). Account id -> problem.
+ * Counter accounts a draft row may never take (E7-R7, owner decision #28): control and register
+ * accounts and the inventory account group, whatever the rights of whoever posts later. Tax accounts
+ * depend on the poster's journal.control, so only posting checks them (cashBookDraftPost.ts).
+ * Account id -> problem. The account of an advance row is checked by loadAdvanceProblem instead.
  */
-async function loadControlProblems(tx: Tx, ids: Iterable<string>): Promise<Map<string, AccountProblem>> {
-  const problems = await findAccountProblems(tx, [...ids], cashBookRule(true));
+async function loadControlProblems(tx: Tx, ids: Iterable<string>, rule: PostableRule = cashBookRule(true)): Promise<Map<string, AccountProblem>> {
+  const problems = await findAccountProblems(tx, [...ids], rule);
   return new Map([...problems].filter(([, p]) => p.code === ACCOUNT_CONTROL));
+}
+
+/** Why the server-set account of the advance rows cannot be posted (mapped onto a control or tax account), else undefined. */
+async function loadAdvanceProblem(tx: Tx, advanceAccountId: string | null): Promise<AccountProblem | undefined> {
+  if (!advanceAccountId) return undefined;
+  return (await loadControlProblems(tx, [advanceAccountId], EMPLOYEE_REGISTER_RULE)).get(advanceAccountId);
 }
 
 /** Row reason when a proposed counter account is a control account (the row then needs review). */
 export const CONTROL_ACCOUNT_REASON = 'akun kontrol, pakai modul Pembayaran';
+
+/** The same reason, or for a register account the module it belongs to. */
+const refusedReason = (problem: AccountProblem | undefined): string =>
+  (problem?.kind && (REGISTER_HINTS as Partial<Record<string, string>>)[problem.kind]) ?? CONTROL_ACCOUNT_REASON;
 
 export async function assertCounterAccount(tx: Tx, accountId: string, cashAccountId: string): Promise<AccountLite> {
   const a = await tx.account.findUnique({ where: { id: accountId }, select: ACCOUNT_SELECT });
@@ -218,7 +232,8 @@ async function prepareRows(tx: Tx, raw: readonly EngineRowInput[], ctx: PrepareC
   const learnedOf = normalized.map(({ n }) => matchLearned(n.description, n.direction, learnedMaps));
   const candidates = [...accounts.map((a) => a.id), ...learnedOf.flatMap((m) => (m ? [m.accountId] : [])), ...ruleAccountIds];
   const control = await loadControlProblems(tx, candidates);
-  const controlReason = (id: string): string => `akun ${labelOf(id) ?? id}: ${CONTROL_ACCOUNT_REASON}`;
+  const advanceProblem = await loadAdvanceProblem(tx, rules.advanceAccountId);
+  const controlReason = (id: string, problem = control.get(id)): string => `akun ${labelOf(id) ?? id}: ${refusedReason(problem)}`;
 
   const existingKeys = await loadExistingDuplicateKeys(tx, normalized.map((x) => x.n.date), ctx.cashAccountId, ctx.draftId);
   const ledgerMatches = await loadLedgerMatches(
@@ -242,7 +257,9 @@ async function prepareRows(tx: Tx, raw: readonly EngineRowInput[], ctx: PrepareC
       accountProblem = counterAccountProblem(engineAccount, codeRef);
     }
     // An engine (or pasted) account that is a control account is dropped like an unknown one, and the row needs review.
-    const engineControl = !accountProblem && !!engineAccount && control.has(engineAccount.id);
+    // The advance account named on an advance row is the one the server sets anyway.
+    const namesAdvance = engineAccount?.id === rules.advanceAccountId && isTxnType(src.txnType) && isAdvanceType(src.txnType);
+    const engineControl = !accountProblem && !!engineAccount && !namesAdvance && control.has(engineAccount.id);
     if (engineControl && engineAccount) accountProblem = controlReason(engineAccount.id);
     if (accountProblem) engineAccount = null;
 
@@ -268,8 +285,9 @@ async function prepareRows(tx: Tx, raw: readonly EngineRowInput[], ctx: PrepareC
     let reason = result.reason;
     let accountId = result.accountId;
     // A default or advance account mapped onto a control account: never carry it over.
-    if (accountId && control.has(accountId)) {
-      reason = mergeReasons([reason, controlReason(accountId)]);
+    const refused = accountId ? (isAdvanceType(result.txnType) ? advanceProblem : control.get(accountId)) : undefined;
+    if (accountId && refused) {
+      reason = mergeReasons([reason, controlReason(accountId, refused)]);
       accountId = null;
       needsReview = true;
     }
@@ -478,6 +496,7 @@ export async function updateDraftRows(tx: Tx, id: string, patches: RowPatch[]) {
     tx,
     patches.flatMap((p) => [p.accountId, byId.get(p.id)?.accountId]).filter((a): a is string => !!a),
   );
+  const advanceProblem = await loadAdvanceProblem(tx, advanceAccountId);
 
   for (const p of patches) {
     const row = byId.get(p.id);
@@ -541,7 +560,7 @@ export async function updateDraftRows(tx: Tx, id: string, patches: RowPatch[]) {
           errors.push(`${at}: akun lawan tidak boleh sama dengan akun kas.`);
           continue;
         }
-        const controlProblem = control.get(found.id);
+        const controlProblem = isAdvanceType(next.txnType) ? advanceProblem : control.get(found.id);
         if (controlProblem) {
           errors.push(`${at}: ${controlProblem.message}`);
           controlErrors += 1;
@@ -559,7 +578,8 @@ export async function updateDraftRows(tx: Tx, id: string, patches: RowPatch[]) {
       if (acc) data.confidence = 1;
     }
     if (p.reviewed) {
-      const kept = !accountTouched && row.accountId ? control.get(row.accountId) : undefined;
+      const keptProblem = isTxnType(row.txnType) && isAdvanceType(row.txnType) ? advanceProblem : control.get(row.accountId ?? '');
+      const kept = accountTouched ? undefined : keptProblem;
       if (kept) {
         errors.push(`${at}: ${kept.message}`);
         controlErrors += 1;

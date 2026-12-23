@@ -33,8 +33,9 @@ export interface FixedAssetRow {
   disposalDate?: string | null;
   disposalAmount?: Money | null;
   assetAccount: AccountRef;
-  depreciationAccount: AccountRef;
-  accumulatedDepAccount: AccountRef;
+  /** Both null when depreciationMethod is 'none' (land). */
+  depreciationAccount: AccountRef | null;
+  accumulatedDepAccount: AccountRef | null;
   user?: { fullName: string } | null;
   depreciationEntries?: DepreciationEntryRow[];
   /** Linked EAM asset (GaAsset), one fixed asset per EAM asset. */

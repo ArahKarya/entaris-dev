@@ -157,7 +157,7 @@ async function fixedAssetAccountIds(db: Db): Promise<Set<string>> {
   const registered = await db.fixedAsset.findMany({
     distinct: ['assetAccountId', 'accumulatedDepAccountId'], select: { assetAccountId: true, accumulatedDepAccountId: true },
   });
-  return new Set([...mapped.map((m) => m.accountId), ...registered.flatMap((a) => [a.assetAccountId, a.accumulatedDepAccountId])]);
+  return new Set([...mapped.map((m) => m.accountId), ...registered.flatMap((a) => (a.accumulatedDepAccountId ? [a.assetAccountId, a.accumulatedDepAccountId] : [a.assetAccountId]))]);
 }
 
 /** The cash flow report of the inclusive business days start..end. */

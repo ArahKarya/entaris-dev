@@ -2,9 +2,9 @@
 // import (IMPORT) post through here. The input is checked for shape only (CreateJournalSchema);
 // every amount, balance, account and party rule lives in postJournal and the modules it calls, so
 // there is no second validator. Lines a person enters use manualJournalRule: control and tax
-// accounts need journal.control, deposit accounts are refused even then, and the party is required
-// on a receivable/payable line and refused anywhere else ('strict'). The touched parties'
-// outstanding is recalculated afterwards, never incremented.
+// accounts need journal.control, deposit, guarantee and employee register accounts are refused even
+// then, and the party is required on a receivable/payable line and refused anywhere else ('strict').
+// The touched parties' outstanding is recalculated afterwards, never incremented.
 
 import type { Prisma } from '@prisma/client';
 import { BusinessError } from '../utils/errors';

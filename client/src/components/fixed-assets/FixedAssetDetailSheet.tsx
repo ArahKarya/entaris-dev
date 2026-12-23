@@ -16,6 +16,7 @@ import { Button } from '@/components/ui/button';
 import { Skeleton } from '@/components/ui/skeleton';
 import { Sheet, SheetBody, SheetContent, SheetDescription, SheetFooter, SheetHeader, SheetTitle } from '@/components/ui/sheet';
 import { EmptyState, StatusBadge } from '@/components/shared';
+import { accountText } from './fixed-asset-utils';
 import { ACTIVE_STATUS, type DepreciationEntryRow, type DepreciationPostTarget, type FixedAssetRow } from './types';
 
 interface FixedAssetDetailSheetProps {
@@ -83,6 +84,11 @@ export function FixedAssetDetailSheet({
   const lastPostedId = entries.findLast((e) => e.isPosted)?.id ?? null;
   const busy = !!postingEntryId || !!cancellingEntryId;
 
+  const methodText = (method: string) => {
+    if (method === 'none') return t('fixedAssetDetailSheet.noDepreciation');
+    return method === 'straight_line' ? t('fixedAssetDetailSheet.straightLine') : method;
+  };
+
   const toTarget = (a: FixedAssetRow, e: DepreciationEntryRow): DepreciationPostTarget => ({
     assetId: a.id,
     assetName: a.name,
@@ -90,8 +96,8 @@ export function FixedAssetDetailSheet({
     entryId: e.id,
     periodDate: e.periodDate,
     amount: num(e.amount),
-    depAccount: `${a.depreciationAccount.accountNumber} ${a.depreciationAccount.name}`,
-    accumAccount: `${a.accumulatedDepAccount.accountNumber} ${a.accumulatedDepAccount.name}`,
+    depAccount: accountText(a.depreciationAccount),
+    accumAccount: accountText(a.accumulatedDepAccount),
   });
 
   return (
@@ -136,10 +142,10 @@ export function FixedAssetDetailSheet({
               <dl className="grid grid-cols-2 gap-x-4 gap-y-3">
                 <Detail label={t('fixedAssetDetailSheet.fields.category')}>{asset.category}</Detail>
                 <Detail label={t('fixedAssetDetailSheet.fields.acquisitionDate')}>{formatDate(asset.acquisitionDate)}</Detail>
-                <Detail label={t('fixedAssetDetailSheet.fields.usefulLife')}>{t('fixedAssetDetailSheet.months', { count: asset.usefulLifeMonths })}</Detail>
+                <Detail label={t('fixedAssetDetailSheet.fields.usefulLife')}>{asset.depreciationMethod === 'none' ? '—' : t('fixedAssetDetailSheet.months', { count: asset.usefulLifeMonths })}</Detail>
                 <Detail label={t('fixedAssetDetailSheet.fields.salvageValue')}>{formatRupiah(asset.salvageValue)}</Detail>
                 <Detail label={t('fixedAssetDetailSheet.fields.method')}>
-                  {asset.depreciationMethod === 'straight_line' ? t('fixedAssetDetailSheet.straightLine') : asset.depreciationMethod}
+                  {methodText(asset.depreciationMethod)}
                 </Detail>
                 <Detail label={t('fixedAssetDetailSheet.fields.createdBy')}>{asset.user?.fullName ?? '—'}</Detail>
                 {asset.gaAsset && (

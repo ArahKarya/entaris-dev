@@ -45,7 +45,8 @@ export function escapeCsv(value: unknown): string {
   return v.includes(',') || v.includes('"') || v.includes('\n') ? `"${v.replace(/"/g, '""')}"` : v;
 }
 
-const account = (a: { accountNumber: string; name: string }) => `${a.accountNumber} ${a.name}`;
+/** Number and name; empty for an asset without depreciation, which has no depreciation accounts. */
+export const accountText = (a: { accountNumber: string; name: string } | null) => (a ? `${a.accountNumber} ${a.name}` : '');
 const num = (v: unknown) => toNumber(v as string | number | null) ?? 0;
 
 /** CSV text (with BOM, for Excel) — same columns as the legacy export. */
@@ -65,9 +66,9 @@ export function toFixedAssetCsv(assets: readonly FixedAssetRow[]): string {
         num(a.accumulatedDepreciation),
         num(a.bookValue),
         a.status,
-        account(a.assetAccount),
-        account(a.depreciationAccount),
-        account(a.accumulatedDepAccount),
+        accountText(a.assetAccount),
+        accountText(a.depreciationAccount),
+        accountText(a.accumulatedDepAccount),
       ]
         .map(escapeCsv)
         .join(','),

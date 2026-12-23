@@ -3,13 +3,14 @@
  * - NEW_JOURNAL 120 jt: the asset account moves by 120 jt, as much as the register; an expense account
  *   as the asset account, and a payable or expense account as the counter account, are refused.
  * - LINK_JOURNAL: the linked assets never cost more than the journal debits; journals of other modules
- *   are refused; a closed year is refused, a locked month is not (nothing is posted). A journal dated
- *   after the first depreciation entry, or one that carries accumulated depreciation, is refused.
+ *   are refused; a locked month is not (nothing is posted), a closed year has its months decided first
+ *   (fixedAssetOpening.integration.test.ts). A journal dated after the first depreciation entry, or one
+ *   that carries accumulated depreciation, is refused.
  * - A linked journal cannot be cancelled, from the Journal menu or from its payment request.
  * - Committed races: two links to one journal, a link against a cancel, two new acquisition journals.
  * Fixture year 2444: rollback transactions, and committed rows deleted afterwards for the races.
  */
-import { describe, it, expect, beforeAll, afterAll, vi } from 'vitest';
+import { describe, it, expect, beforeAll, afterAll, afterEach, vi } from 'vitest';
 import type { JournalSourceType } from '@prisma/client';
 import { PrismaClient } from '@prisma/client';
 import { PrismaPg } from '@prisma/adapter-pg';
@@ -43,8 +44,9 @@ import { JOURNAL_NOT_MANUAL } from '../../services/journalCancelGuard';
 import { JOURNAL_LINKED_FIXED_ASSET } from '../../services/assets/assetJournalLink';
 import {
   ACQUISITION_EXCEEDS_JOURNAL, ACQUISITION_JOURNAL_HAS_ACCUMULATED, ACQUISITION_JOURNAL_INACTIVE, ACQUISITION_JOURNAL_NOT_FOUND,
-  ACQUISITION_JOURNAL_SOURCE, ACQUISITION_JOURNAL_TOO_LATE, ACQUISITION_YEAR_CLOSED, registerFixedAssetInTx,
+  ACQUISITION_JOURNAL_SOURCE, ACQUISITION_JOURNAL_TOO_LATE, registerFixedAssetInTx,
 } from '../../services/assets/fixedAssetAcquisition';
+import { CLOSED_MONTHS_UNDECIDED } from '../../services/assets/fixedAssetOpening';
 import { createPaymentRequestInTx, payPaymentRequestInTx } from '../../services/paymentRequestService';
 import { PERIOD_CLOSED, PERIOD_LOCKED } from '../../utils/periodGuard';
 import { createCapUser } from '../helpers/rbacFixture';
@@ -75,6 +77,8 @@ afterAll(async () => {
   if (prisma) await prisma.$disconnect();
   if (pool) await pool.end();
 });
+
+afterEach(() => { vi.useRealTimers(); });
 
 class RollbackSentinel extends Error {
   constructor() { super('rollback'); this.name = 'RollbackSentinel'; }
@@ -273,6 +277,8 @@ d('LINK_JOURNAL (E8-R4)', () => {
       const asset = await linked(w, onTime.id, 60 * JT);
       expect(asset.status, JSON.stringify(asset.body)).toBe(201);
       const first = await tx.depreciationEntry.findFirstOrThrow({ where: { fixedAssetId: asset.body.id }, orderBy: { seq: 'asc' } });
+      // April can be posted once it has begun.
+      vi.useFakeTimers({ toFake: ['Date'], now: new Date(`${day('04-15')}T03:00:00Z`) });
       const posted = await callRoute(fixedAssetsRouter, 'post', '/:id/depreciate', {
         ...w.actor, params: { id: asset.body.id }, body: { entryId: first.id },
       });
@@ -302,7 +308,7 @@ d('LINK_JOURNAL (E8-R4)', () => {
     });
   });
 
-  it('a locked month takes a link but no new journal; a closed year takes neither', async () => {
+  it('a locked month takes a link but no new journal; a closed year takes no new journal and asks about its months', async () => {
     await inWorld(async (tx, w) => {
       const journal = await purchase(tx, w, 100 * JT, 'CASH_BOOK');
       const lockDate = new Date(`${day('03-31')}T00:00:00.000Z`);
@@ -312,7 +318,7 @@ d('LINK_JOURNAL (E8-R4)', () => {
 
       await tx.fiscalYear.update({ where: { id: w.fy.id }, data: { isClosed: true } });
       expect(await bought(w)).toMatchObject(refused(PERIOD_CLOSED));
-      expect(await linked(w, journal.id, 40 * JT)).toMatchObject(refused(ACQUISITION_YEAR_CLOSED));
+      expect(await linked(w, journal.id, 40 * JT)).toMatchObject({ status: 409, body: { code: CLOSED_MONTHS_UNDECIDED } });
 
       await tx.fiscalYear.update({ where: { id: w.fy.id }, data: { isClosed: false } });
       expect((await linked(w, journal.id, 40 * JT)).status).toBe(201);

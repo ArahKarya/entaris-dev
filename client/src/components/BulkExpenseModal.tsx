@@ -16,6 +16,7 @@ import { RupiahField } from './purchase-cash/RupiahField';
 import { uploadAttachments, validateAttachmentFiles } from '../lib/attachments';
 import type { PickerOption as SelectOption } from './purchase-cash/OptionPicker';
 import { todayLocal } from '@/lib/date';
+import { toastJournalWarnings } from '@/lib/journalWarnings';
 import { useIdempotencyKey } from '@/hooks/useIdempotencyKey';
 import { NO_CASH_ACCOUNTS, useCashAccounts } from '@/hooks/useCashAccounts';
 import { subKey } from '@/lib/idempotency';
@@ -223,6 +224,7 @@ const BulkExpenseModal = ({ isOpen, onClose }: Props) => {
         if (!savedJournalId) {
           return { ...row, status: 'error', error: t('bulkExpenseModal.errors.noJournalId') };
         }
+        toastJournalWarnings(res.data);
       }
 
       if (row.files.length > 0) {

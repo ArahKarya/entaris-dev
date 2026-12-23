@@ -13,15 +13,20 @@ import {
   CONTROL_ACCOUNT_ROLES,
   DISPOSAL_PROCEEDS_RULE,
   DOCUMENT_RULE,
+  EMPLOYEE_REGISTER_RULE,
+  ENFORCED_REGISTER_ROLES,
   GA_VEHICLE_RULE,
   INVENTORY_ITEM,
   MANUAL_CONTROL_KINDS,
   OPENING_ACCOUNT_RULE,
+  PAYMENT_REQUEST_RULE,
   PAYMENT_SPLIT_RECEIVE_DEBIT_RULE,
   PAYMENT_SPLIT_RULE,
   PURCHASE_LINE_INVENTORY,
   PURCHASE_LINE_RULE,
+  REGISTER_ACCOUNT_ROLES,
   SALES_LINE_RULE,
+  STOCK_OFFSET_RULE,
   TEMPLATE_RULE,
   TAX_ACCOUNT_ROLES,
   WITHHELD_TAX_ACCOUNT_NUMBER,
@@ -31,6 +36,7 @@ import {
   findAccountProblems,
   isControlAccount,
   listPostableAccountIds,
+  loadControlAccountMap,
   manualCancelRule,
   manualJournalRule,
   postableAccountProblem,
@@ -215,16 +221,16 @@ describe('named rules', () => {
   const kindsOk = (r: Parameters<typeof postableAccountProblem>[1], kind: Parameters<typeof postableAccountProblem>[2]) =>
     postableAccountProblem(ar, r, kind) === null;
 
-  it('manual journal kinds = every control role except the deposits, plus item inventory and tax', () => {
+  it('manual journal kinds = every control role except the deposits, plus item inventory, tax and the asset registers', () => {
     const deposits = ['CUSTOMER_DEPOSIT', 'VENDOR_DEPOSIT'];
     expect([...MANUAL_CONTROL_KINDS].sort()).toEqual(
-      [...CONTROL_ACCOUNT_ROLES.filter((r) => !deposits.includes(r)), INVENTORY_ITEM, ...TAX_ACCOUNT_ROLES].sort(),
+      [...CONTROL_ACCOUNT_ROLES.filter((r) => !deposits.includes(r)), INVENTORY_ITEM, ...TAX_ACCOUNT_ROLES, 'FIXED_ASSET', 'ACCUM_DEPRECIATION'].sort(),
     );
   });
 
   it('manualJournalRule(false) refuses control and tax accounts, naming the journal.control right', () => {
     const r = manualJournalRule(false);
-    expect(r.alsoRestrict).toEqual(TAX_ACCOUNT_ROLES);
+    expect(r.alsoRestrict).toEqual([...TAX_ACCOUNT_ROLES, ...ENFORCED_REGISTER_ROLES]);
     for (const kind of [...MANUAL_CONTROL_KINDS, 'CUSTOMER_DEPOSIT', 'VENDOR_DEPOSIT'] as const) expect(kindsOk(r, [kind]), kind).toBe(false);
     expect(postableAccountProblem(ar, r, ['AR'])?.message).toBe(
       'Akun jurnal: akun 1.2.1 Piutang Usaha (Dagang) adalah akun kontrol Piutang Usaha dan tidak boleh diposting langsung. Butuh hak Jurnal ke akun kontrol (journal.control); akun uang muka hanya lewat modul Uang Muka.',
@@ -241,20 +247,82 @@ describe('named rules', () => {
 
   it('manualCancelRule: without journal.control every control, deposit and tax kind is refused; with it all may be reversed', () => {
     const all = [...MANUAL_CONTROL_KINDS, 'CUSTOMER_DEPOSIT', 'VENDOR_DEPOSIT'] as const;
-    for (const kind of all) expect(restrictedKindProblem(ar, manualCancelRule(false), [kind])?.code, kind).toBe(ACCOUNT_CONTROL);
-    for (const kind of all) expect(restrictedKindProblem(ar, manualCancelRule(true), [kind]), kind).toBeNull();
-    expect(manualCancelRule(false).alsoRestrict).toEqual(TAX_ACCOUNT_ROLES);
-    expect(restrictedKindProblem(ar, manualCancelRule(false), null)).toBeNull();
+    for (const kind of all) expect(restrictedKindProblem(ar, manualCancelRule(false, 'MANUAL'), [kind])?.code, kind).toBe(ACCOUNT_CONTROL);
+    for (const kind of all) expect(restrictedKindProblem(ar, manualCancelRule(true, 'MANUAL'), [kind]), kind).toBeNull();
+    expect(manualCancelRule(false, 'MANUAL').alsoRestrict).toEqual([...TAX_ACCOUNT_ROLES, ...ENFORCED_REGISTER_ROLES]);
+    expect(restrictedKindProblem(ar, manualCancelRule(false, 'MANUAL'), null)).toBeNull();
     // Only the control part: an inactive or group account does not stop a reversal.
-    expect(restrictedKindProblem(acc({ isActive: false, isGroup: true }), manualCancelRule(false), null)).toBeNull();
-    expect(translateMessage(restrictedKindProblem(ar, manualCancelRule(false), ['INVENTORY'])!.message, 'en')).toBe(
+    expect(restrictedKindProblem(acc({ isActive: false, isGroup: true }), manualCancelRule(false, 'MANUAL'), null)).toBeNull();
+    expect(translateMessage(restrictedKindProblem(ar, manualCancelRule(false, 'MANUAL'), ['INVENTORY'])!.message, 'en')).toBe(
       'Journal cancel: account 1.2.1 Piutang Usaha (Dagang) is a control account (Inventory) and cannot be posted to directly. Cancelling a journal that holds a control account requires the Journal to control accounts right (journal.control).',
     );
   });
 
   it('TEMPLATE_RULE refuses every control and tax account', () => {
     for (const kind of [...MANUAL_CONTROL_KINDS, 'CUSTOMER_DEPOSIT', 'VENDOR_DEPOSIT'] as const) expect(kindsOk(TEMPLATE_RULE, [kind]), kind).toBe(false);
-    expect(TEMPLATE_RULE.alsoRestrict).toEqual(TAX_ACCOUNT_ROLES);
+    expect(TEMPLATE_RULE.alsoRestrict).toEqual([...TAX_ACCOUNT_ROLES, ...ENFORCED_REGISTER_ROLES]);
+  });
+
+  describe('register accounts (plan step 10 §2.9)', () => {
+    const guarantee = acc({ accountNumber: '1.8', name: 'Jaminan Tender', rootType: 'ASSET' });
+    const refused = (r: Parameters<typeof postableAccountProblem>[1]) =>
+      REGISTER_ACCOUNT_ROLES.filter((kind) => postableAccountProblem(guarantee, r, [kind])?.code === ACCOUNT_CONTROL);
+
+    it('enforces every role but 1.5.6, which waits for the flow that replaces its journals', () => {
+      expect([...ENFORCED_REGISTER_ROLES]).toEqual(['FIXED_ASSET', 'ACCUM_DEPRECIATION', 'PROJECT_GUARANTEE', 'EMPLOYEE_REIMBURSE_PAYABLE']);
+    });
+
+    it('each rule refuses the register kinds of the plan table', () => {
+      const employeeAndGuarantee = ['PROJECT_GUARANTEE', 'EMPLOYEE_ADVANCE', 'EMPLOYEE_REIMBURSE_PAYABLE'];
+      expect(refused(manualJournalRule(true))).toEqual(employeeAndGuarantee);
+      expect(refused(PAYMENT_REQUEST_RULE)).toEqual(REGISTER_ACCOUNT_ROLES.filter((r) => r !== 'FIXED_ASSET'));
+      for (const r of [manualJournalRule(false), TEMPLATE_RULE, cashBookRule(true), cashBookRule(false), STOCK_OFFSET_RULE]) {
+        expect(refused(r), r.label).toEqual([...REGISTER_ACCOUNT_ROLES]);
+      }
+      expect(refused(EMPLOYEE_REGISTER_RULE)).toEqual([]);
+      // A shared account still needs every one of its kinds allowed.
+      expect(kindsOk(PAYMENT_REQUEST_RULE, ['FIXED_ASSET', INVENTORY_ITEM])).toBe(false);
+      expect(kindsOk(EMPLOYEE_REGISTER_RULE, ['ACCRUED_PAYABLE', 'EMPLOYEE_ADVANCE'])).toBe(false);
+    });
+
+    it('a journal menu cancel without the right takes only the advance line of a cash book journal', () => {
+      const cancel = (source: Parameters<typeof manualCancelRule>[1]) =>
+        REGISTER_ACCOUNT_ROLES.filter((kind) => !restrictedKindProblem(guarantee, manualCancelRule(false, source), [kind]));
+      expect(cancel('CASH_BOOK')).toEqual(['EMPLOYEE_ADVANCE']);
+      for (const source of ['MANUAL', 'IMPORT', 'RECURRING', null] as const) expect(cancel(source), String(source)).toEqual([]);
+    });
+
+    it('the message names the module of the register, or the right that opens an asset account', () => {
+      const text = (r: Parameters<typeof postableAccountProblem>[1], kind: 'PROJECT_GUARANTEE' | 'ACCUM_DEPRECIATION' | 'EMPLOYEE_REIMBURSE_PAYABLE') =>
+        postableAccountProblem(guarantee, r, [kind])!.message;
+      expect(text(manualJournalRule(true), 'PROJECT_GUARANTEE')).toBe(
+        'Akun jurnal: akun 1.8 Jaminan Tender adalah akun kontrol Uang Jaminan Proyek dan tidak boleh diposting langsung. Setoran dan settlement jaminan hanya lewat modul Uang Jaminan Proyek.',
+      );
+      expect(text(manualJournalRule(false), 'ACCUM_DEPRECIATION')).toContain('Butuh hak Jurnal ke akun kontrol (journal.control), atau gunakan modul Aset Tetap.');
+      expect(translateMessage(text(TEMPLATE_RULE, 'EMPLOYEE_REIMBURSE_PAYABLE'), 'en')).toBe(
+        'Template account: account 1.8 Jaminan Tender is a control account (Employee reimbursement payable) and cannot be posted to directly. The employee reimbursement payable is posted only through Payment Requests.',
+      );
+    });
+
+    it('an account a fixed asset uses is a register account without a mapping, only for the roles asked for', async () => {
+      const { tx: t, fn } = makeAutoTx({
+        'fixedAsset.findMany': (args: any) => (args.distinct[0] === 'accumulatedDepAccountId' ? [{ accumulatedDepAccountId: '1.7.4' }] : [{ assetAccountId: '1.6.4' }]),
+      });
+      expect([...(await loadControlAccountMap(t, ['ACCUM_DEPRECIATION']))]).toEqual([['1.7.4', ['ACCUM_DEPRECIATION']]]);
+      expect([...(await loadControlAccountMap(t, REGISTER_ACCOUNT_ROLES))]).toEqual([['1.6.4', ['FIXED_ASSET']], ['1.7.4', ['ACCUM_DEPRECIATION']]]);
+      fn('fixedAsset.findMany').mockClear();
+      expect((await loadControlAccountMap(t, TAX_ACCOUNT_ROLES)).size).toBe(0);
+      expect(fn('fixedAsset.findMany')).not.toHaveBeenCalled();
+    });
+
+    it('a register role does not hide that the account also holds item stock', async () => {
+      const { tx: t } = makeAutoTx({
+        'account.findMany': () => [acc({ id: 'item', accountNumber: '1.6.4', name: 'Mesin', rootType: 'ASSET' })],
+        'inventoryItem.findMany': () => [{ accountId: 'item' }],
+        'systemAccountMapping.findMany': () => [{ role: 'FIXED_ASSET', accountId: 'item' }],
+      });
+      expect((await loadControlAccountMap(t, ['FIXED_ASSET'])).get('item')).toEqual([INVENTORY_ITEM, 'FIXED_ASSET']);
+    });
   });
 
   it('DOCUMENT_RULE allows every control account but still needs an active detail account', () => {
@@ -793,9 +861,11 @@ describe('DISPOSAL_PROCEEDS_RULE (E8-R3, plan step 10 §2.4)', () => {
     expect(en('heavy')).toContain('(Fixed asset)');
   });
 
-  it('other rules keep taking the income tax accounts, and do not read the asset register', async () => {
+  it('other rules keep taking the income tax accounts, and one without register roles does not read the asset register', async () => {
     const { tx: t, fn } = makeAutoTx({ 'account.findMany': () => CHART.filter((a) => a.id === 'pph42') });
     await expect(assertPostableAccount(t, 'pph42', manualJournalRule(false))).resolves.toMatchObject({ id: 'pph42' });
+    fn('fixedAsset.findMany').mockClear();
+    await expect(assertPostableAccount(t, 'pph42', OPENING_ACCOUNT_RULE)).resolves.toMatchObject({ id: 'pph42' });
     expect(fn('fixedAsset.findMany')).not.toHaveBeenCalled();
   });
 });

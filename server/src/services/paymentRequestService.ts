@@ -13,7 +13,7 @@ import { assertPeriodOpen } from '../utils/periodGuard';
 import { BusinessError } from '../utils/errors';
 import { PaymentRequestInputSchema } from '../utils/schemas';
 import { cancelJournalInTx } from './gaFinance';
-import { PAYMENT_REQUEST_RULE, assertPostableAccounts, loadControlAccountMap, type PostableRule } from './ledger/accountGuard';
+import { PAYMENT_REQUEST_RULE, assertPostableAccounts, employeeRegisterLineRules, findAccountProblems, loadControlAccountMap, type PostableRule } from './ledger/accountGuard';
 import { postJournal } from './ledger/postJournal';
 import { cashAccountNotMappedError, systemAccounts } from './systemAccounts';
 import { checkLineRate, validateTravel } from './paymentRequestTravel';
@@ -141,18 +141,46 @@ export async function assertDetailAccount(tx: Tx, accountId: string, label: stri
 
 /**
  * Expense line account picked by the requester or finance: an active detail account that is not a
- * control or tax account (PAYMENT_REQUEST_RULE), checked when chosen so the error does not wait
+ * control, tax or register account except a fixed asset (PAYMENT_REQUEST_RULE), checked when chosen so the error does not wait
  * for Bayar / settlement posting, where postJournal applies the same rule again.
  */
-export async function assertExpenseAccount(tx: Tx, accountId: string, label: string) {
+export async function assertExpenseAccount(tx: Tx, accountId: string, label: string, rule: PostableRule = PAYMENT_REQUEST_RULE) {
   await assertDetailAccount(tx, accountId, label);
-  const control = await loadControlAccountMap(tx, PAYMENT_REQUEST_RULE.alsoRestrict);
-  if (control.has(accountId)) await assertPostableAccounts(tx, [accountId], PAYMENT_REQUEST_RULE);
+  const control = await loadControlAccountMap(tx, rule.alsoRestrict);
+  if (control.has(accountId)) await assertPostableAccounts(tx, [accountId], rule);
+}
+
+/** Label of a request type's default account: its refusal names the type setting, where it is corrected, not a line. */
+export const TYPE_DEFAULT_ACCOUNT_LABEL = 'Akun biaya default jenis pengajuan';
+
+/** The default expense account of a request type, when the type is saved: the rule of the lines that take it over. */
+export const assertTypeDefaultAccount = (tx: Tx, accountId: string) =>
+  assertExpenseAccount(tx, accountId, TYPE_DEFAULT_ACCOUNT_LABEL, { ...PAYMENT_REQUEST_RULE, label: TYPE_DEFAULT_ACCOUNT_LABEL });
+
+/**
+ * The expense account each request or settlement line is saved with: the one sent, else its first
+ * default. Only an account new to the document is the requester's own choice and is refused when it
+ * may not be posted. One that is a default or is `stored` on the document already comes back from a
+ * form without an account picker, so a refused one gives way to the next default, or to an empty
+ * account that finance fills before posting.
+ */
+export async function resolveLineAccounts(
+  tx: Tx,
+  lines: ReadonlyArray<{ sent: string | null | undefined; defaults: ReadonlyArray<string | null | undefined> }>,
+  stored: ReadonlyArray<string | null>,
+): Promise<Array<string | null>> {
+  const carried = new Set([...stored, ...lines.flatMap((l) => l.defaults)]);
+  for (const [i, l] of lines.entries()) {
+    if (l.sent && !carried.has(l.sent)) await assertExpenseAccount(tx, l.sent, `Akun biaya baris ${i + 1}`);
+  }
+  const candidates = lines.map((l) => [l.sent, ...l.defaults].filter((id): id is string => !!id));
+  const refused = await findAccountProblems(tx, candidates.flat(), PAYMENT_REQUEST_RULE);
+  return candidates.map((ids) => ids.find((id) => !refused.has(id)) ?? null);
 }
 
 // Draft create / update
 
-async function normalizeInput(tx: Tx, input: PaymentRequestInput) {
+async function normalizeInput(tx: Tx, input: PaymentRequestInput, storedAccountIds: ReadonlyArray<string | null> = []) {
   const type = await tx.paymentRequestType.findUnique({ where: { id: input.typeId } });
   if (!type || !type.isActive) throw new BusinessError('Jenis pengajuan tidak ditemukan atau tidak aktif.');
   let partyId: string | null = null;
@@ -166,10 +194,10 @@ async function normalizeInput(tx: Tx, input: PaymentRequestInput) {
     const cc = await tx.gaCostCenter.findUnique({ where: { id: input.costCenterId }, select: { id: true } });
     if (!cc) throw new BusinessError('Cost center tidak ditemukan.');
   }
-  for (const [i, l] of input.lines.entries()) {
-    if (l.expenseAccountId) await assertExpenseAccount(tx, l.expenseAccountId, `Akun biaya baris ${i + 1}`);
-    assertCheck(checkLineRate(l, `Baris ${i + 1}`));
-  }
+  const accountIds = await resolveLineAccounts(
+    tx, input.lines.map((l) => ({ sent: l.expenseAccountId, defaults: [type.defaultExpenseAccountId] })), storedAccountIds,
+  );
+  for (const [i, l] of input.lines.entries()) assertCheck(checkLineRate(l, `Baris ${i + 1}`));
   assertCheck(validateTravel(type.kind, input, false));
   const isTravel = type.kind === 'TRAVEL';
   const header = {
@@ -195,7 +223,7 @@ async function normalizeInput(tx: Tx, input: PaymentRequestInput) {
     lineNo: i + 1,
     description: l.description.trim(),
     amount: new Decimal(l.amount).toFixed(2),
-    expenseAccountId: l.expenseAccountId ?? type.defaultExpenseAccountId ?? null,
+    expenseAccountId: accountIds[i],
     costCenterId: l.costCenterId ?? null,
     expenseDate: toDay(l.expenseDate),
     category: isTravel ? l.category ?? null : null,
@@ -219,7 +247,8 @@ export async function createPaymentRequestInTx(tx: Tx, actor: Actor, input: Paym
 export async function updatePaymentRequestInTx(tx: Tx, id: string, actor: Actor, input: PaymentRequestInput) {
   const pr = await loadRequest(tx, id);
   assertOk(checkEditable(pr, actor.id));
-  const { header, lines } = await normalizeInput(tx, input);
+  const stored = await tx.paymentRequestLine.findMany({ where: { paymentRequestId: id }, select: { expenseAccountId: true } });
+  const { header, lines } = await normalizeInput(tx, input, stored.map((l) => l.expenseAccountId));
   await claimStatus(tx, id, [pr.status], header);
   await tx.paymentRequestLine.deleteMany({ where: { paymentRequestId: id } });
   await tx.paymentRequestLine.createMany({ data: lines.map((l) => ({ ...l, paymentRequestId: id })) });
@@ -408,7 +437,8 @@ export async function postJournalInTx(
     sourceType?: JournalSourceType;
     /**
      * Default PAYMENT_REQUEST_RULE: payment request and settlement lines carry expense accounts that
-     * people pick, so no control or tax accounts. The cash book passes cashBookJournalRule.
+     * people pick, so no control, tax or register accounts except a fixed asset. The cash book passes
+     * cashBookJournalRule.
      */
     accountRule?: PostableRule;
     /** Rule per account id replacing accountRule there, for an account the server sets (postJournal lineRules). */
@@ -446,11 +476,12 @@ export async function payPaymentRequestInTx(
   await assertCashAccount(tx, input.cashAccountId);
   const lines = await tx.paymentRequestLine.findMany({ where: { paymentRequestId: id }, orderBy: { lineNo: 'asc' } });
   const narration = `Pembayaran ${pr.number}: ${pr.purpose}`.slice(0, 250);
+  const advanceAccountId = isAdvanceKind(pr.type.kind) ? await resolveAdvanceAccountId(tx) : null;
   const built = buildPaymentJournalLines({
     kind: pr.type.kind,
     lines: lines.map((l) => ({ description: l.description, amount: l.amount.toString(), expenseAccountId: l.expenseAccountId })),
     cashAccountId: input.cashAccountId,
-    advanceAccountId: isAdvanceKind(pr.type.kind) ? await resolveAdvanceAccountId(tx) : null,
+    advanceAccountId,
     narration,
   });
   if (!built.ok) throw new BusinessError(built.error);
@@ -479,7 +510,10 @@ export async function payPaymentRequestInTx(
 
   // Vendor payees carry their party onto the journal so Kas & Bank shows the vendor name.
   const partyId = pr.payeeKind === 'VENDOR' ? pr.partyId : null;
-  const journal = await postJournalInTx(tx, { date, narration, fiscalYearId: fiscalYear.id, actorId: actor.id, now, lines: built.lines, partyId });
+  const journal = await postJournalInTx(tx, {
+    date, narration, fiscalYearId: fiscalYear.id, actorId: actor.id, now, lines: built.lines, partyId,
+    lineRules: employeeRegisterLineRules(advanceAccountId),
+  });
   await tx.paymentRequest.update({ where: { id }, data: { journalEntryId: journal.id } });
   await addHistory(tx, {
     requestId: id,

@@ -157,6 +157,8 @@ d('month rule', () => {
       const { id } = await registerAsset(w, { day: `${Y}-01-31`, cost: 3.6 * JT, months: 3 });
       const other = await registerAsset(w, { day: `${Y}-02-10`, cost: 1.2 * JT, months: 1 });
       const e = await schedule(tx, id);
+      const journals = () => tx.journalEntry.count({ where: { fiscalYearId: w.fy.id } });
+      const acquisitions = await journals();
 
       const march = await postOne(w, id, e[`${Y}-03`]);
       expect(march).toMatchObject({ status: 400, body: { code: DEPRECIATION_NOT_NEXT } });
@@ -167,7 +169,7 @@ d('month rule', () => {
         posted: 0, dryRun: true, totalAmount: 1.2 * JT, items: [{ assetId: other.id, journalDate: `${Y}-03-01` }],
         skipped: 1, skippedItems: [{ assetId: id, code: DEPRECIATION_NOT_NEXT }],
       });
-      expect(await tx.journalEntry.count({ where: { fiscalYearId: w.fy.id } })).toBe(0);
+      expect(await journals()).toBe(acquisitions);
 
       const run = await bulk(w, `${Y}-03`);
       expect(run.body).toMatchObject({
@@ -395,7 +397,7 @@ d('refusals and numbers', () => {
       await tx.journalEntry.delete({ where: { id: stray.id } }); // count() + 1 would repeat a number now
       const march = await postOne(w, created.id, e[`${Y}-03`]);
       expect(march, JSON.stringify(march.body)).toMatchObject({ status: 200, body: { entryNumber: `DEP-${Y}03-0001` } });
-      const numbers = (await tx.journalEntry.findMany({ where: { fiscalYearId: w.fy.id }, orderBy: { entryNumber: 'asc' } })).map((j) => j.entryNumber);
+      const numbers = (await tx.journalEntry.findMany({ where: { fiscalYearId: w.fy.id, sourceType: 'DEPRECIATION' }, orderBy: { entryNumber: 'asc' } })).map((j) => j.entryNumber);
       expect(numbers).toEqual([1, 2, 3].map((n) => `DEP-${Y}02-000${n}`).concat(`DEP-${Y}03-0001`));
       await assertReportsAgree(tx, { day: w.fy.endDay, fyStart: w.fy.startDay });
     });

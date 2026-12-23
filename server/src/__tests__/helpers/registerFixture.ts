@@ -254,7 +254,7 @@ export async function depreciate(
   const amount = new Decimal(input.amount).toFixed(2);
   const { journal } = await postReportJournal(tx, w, {
     at: input.journalDay ?? `${input.period}-01`,
-    lines: [{ accountId: asset.depreciationAccountId, debit: amount }, { accountId: asset.accumulatedDepAccountId, credit: amount }],
+    lines: [{ accountId: asset.depreciationAccountId!, debit: amount }, { accountId: asset.accumulatedDepAccountId!, credit: amount }],
     sourceType: 'DEPRECIATION',
     narration: `IT-REG susut ${input.period}`,
   });

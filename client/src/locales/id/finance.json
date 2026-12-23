@@ -741,6 +741,7 @@
     "months_one": "{{count, number}} bulan",
     "months_other": "{{count, number}} bulan",
     "straightLine": "Garis lurus",
+    "noDepreciation": "Tanpa penyusutan",
     "figures": {
       "cost": "Harga perolehan",
       "accumulated": "Akm. penyusutan",

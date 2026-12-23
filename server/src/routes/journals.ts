@@ -1,5 +1,5 @@
 import { Router } from 'express';
-import { Prisma } from '@prisma/client';
+import { Prisma, type JournalSourceType } from '@prisma/client';
 import { prisma } from '../lib/prisma';
 import { AuthRequest, requireCap } from '../middleware/auth';
 import { recalcPartyOutstanding, updateBalancesForItems } from '../utils/accountBalance';
@@ -7,6 +7,7 @@ import { reverseManualDepositLines } from '../utils/partyBalance';
 import { hasCap } from '../services/permissionService';
 import { createManualJournalInTx } from '../services/manualJournal';
 import { loadControlAccountMap, manualCancelRule, restrictedKindProblem } from '../services/ledger/accountGuard';
+import { assetRegisterWarnings } from '../services/ledger/registerWarnings';
 import { validateBody } from '../utils/validate';
 import { CancelReasonSchema, CreateJournalSchema } from '../utils/schemas';
 import { cancelTrail, claimCancel } from '../utils/cancelClaim';
@@ -75,7 +76,8 @@ router.get('/', async (req, res) => {
 
 // POST /api/journals — create a manual journal (MANUAL) through postJournal: one line validator
 // (Decimal, exact balance), detail active accounts, control/tax accounts only with journal.control,
-// never a deposit account, a party exactly on receivable/payable lines; outstanding recalculated.
+// never a deposit, guarantee or employee register account, a party exactly on receivable/payable
+// lines; outstanding recalculated. `warnings` names the fixed asset register accounts it touched.
 router.post('/', async (req: AuthRequest, res) => {
   const body = validateBody(CreateJournalSchema, req.body, res);
   if (!body) return;
@@ -88,7 +90,7 @@ router.post('/', async (req: AuthRequest, res) => {
         sourceType: 'MANUAL',
         canControl,
       });
-      return tx.journalEntry.findUniqueOrThrow({
+      const saved = await tx.journalEntry.findUniqueOrThrow({
         where: { id: journal.id },
         include: {
           items: {
@@ -96,6 +98,7 @@ router.post('/', async (req: AuthRequest, res) => {
           },
         },
       });
+      return { ...saved, warnings: await assetRegisterWarnings(tx, saved.items.map((i) => i.accountId)) };
     }, { timeout: 15000 });
 
     return res.status(201).json(result);
@@ -129,8 +132,9 @@ async function assertMayReverseLines(
   tx: Prisma.TransactionClient,
   items: { accountId: string; account: { accountNumber: string; name: string } }[],
   canControl: boolean,
+  sourceType: JournalSourceType | null,
 ): Promise<void> {
-  const rule = manualCancelRule(canControl);
+  const rule = manualCancelRule(canControl, sourceType);
   if (rule.allowControl === true) return;
   const control = await loadControlAccountMap(tx, rule.alsoRestrict);
   for (const item of items) {
@@ -184,9 +188,9 @@ router.patch('/:id/cancel', requireCap('doc.cancel'), async (req: AuthRequest, r
       const blockReason = await journalMenuCancelBlockReason(tx, entry.id);
       if (blockReason) throw new BusinessError(blockReason, JOURNAL_NOT_MANUAL);
 
-      // Reversing the lines moves the same balances as posting them, so control and tax accounts
-      // need journal.control here too (owner decision #1); see manualCancelRule.
-      await assertMayReverseLines(tx, entry.items, canControl);
+      // Reversing the lines moves the same balances as posting them, so control, tax and register
+      // accounts need journal.control here too (owner decision #1); see manualCancelRule.
+      await assertMayReverseLines(tx, entry.items, canControl, entry.sourceType);
 
       // Reverse account balances (swap debit↔credit to undo)
       await updateBalancesForItems(

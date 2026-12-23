@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it } from 'vitest';
 import Decimal from 'decimal.js';
-import { buildMonthlySchedule, firstDepreciationPeriod } from '../monthlySchedule';
+import { buildMonthlySchedule, firstDepreciationPeriod, firstPeriodFrom } from '../monthlySchedule';
 
 const D = (v: Decimal.Value) => new Decimal(v);
 
@@ -53,6 +53,10 @@ describe('monthly depreciation schedule', () => {
       expect(rows.reduce((sum, r) => sum.add(r.amount), D(0)).toFixed(2)).toBe(D(total).toFixed(2));
       expect(rows.map((r) => r.seq)).toEqual(Array.from({ length: months }, (_, i) => i + 1));
     }
+  });
+
+  it('an opening position starts in the first month whose 1st is on or after its day', () => {
+    expect(['2026-01-01', '2026-01-02', '2026-01-31', '2026-12-15'].map(firstPeriodFrom)).toEqual(['2026-01', '2026-02', '2026-02', '2027-01']);
   });
 
   it('salvage equal to the cost (total 0): no rows', () => {

@@ -280,12 +280,14 @@ describe('architecture: the remap escapes stay in the remap (plan §2.3)', () =>
     expect(users(/\blineRules\b/)).toEqual([
       'services/assets/fixedAssetAcquisition.ts',
       'services/assets/fixedAssetDisposal.ts',
+      'services/cashBookDraftPost.ts',
       'services/gaVehicleServiceJournal.ts',
       'services/inventory/manualMovement.ts',
       'services/ledger/accountGuard.ts',
       'services/ledger/openingBalance.ts',
       'services/ledger/postJournal.ts',
       'services/paymentRequestService.ts',
+      'services/paymentRequestSettlementService.ts',
       'services/systemAccountRemap.ts',
     ]);
   });

@@ -42,6 +42,9 @@ function dayPart(day: Date | string): string {
 /** Opening-balance subledger of a party: receivable, payable, supplier or customer deposit. */
 export type OpeningPartyKind = 'AR' | 'AP' | 'VDEP' | 'CDEP';
 
+/** Start of sourceKeys.assetAcquisition; the opening balance service counts those of source OPENING. */
+export const ASSET_ACQUISITION_PREFIX = 'ASSET_ACQUISITION:';
+
 /**
  * The sourceKey of each journal kind that has one (plan step 4 §2.5). Keys are not unique in the
  * database: FY_CLOSE:<id> repeats after a reopen, and the guards that use a key check it themselves.
@@ -92,14 +95,14 @@ export const sourceKeys = {
   inventoryNegativeSettle: (movementId: string): string => `INVENTORY_NEGATIVE_SETTLE:${keyPart(movementId)}`,
   /** Receivable adjustment of a sales invoice (E4-R15, PR-8.P8): DR ROUNDING_ACCOUNT / CR AR (services/arAdjustment.ts). */
   arAdjustment: (adjustmentId: string): string => `AR_ADJUSTMENT:${keyPart(adjustmentId)}`,
+  /** Acquisition of a fixed asset with its own journal (E8-R4): DR asset / CR cash or liability (services/assets/fixedAssetAcquisition.ts). */
+  assetAcquisition: (assetId: string): string => `${ASSET_ACQUISITION_PREFIX}${keyPart(assetId)}`,
   /** Depreciation of one schedule row, arrears included (services/assets/fixedAssetPosting.ts). Repeats after an un-post. */
   depreciation: (entryId: string): string => `DEPRECIATION:${keyPart(entryId)}`,
   /** Disposal of a fixed asset (E8-R3): cost and accumulated depreciation out, the difference to gain/loss (services/assets/fixedAssetDisposal.ts). Repeats after a cancel. */
   assetDisposal: (assetId: string): string => `ASSET_DISPOSAL:${keyPart(assetId)}`,
   /** The disposal journal of an asset disposed of before disposals were posted; its own key, because the ordinary cancel must not take it back. */
   assetDisposalCatchUp: (assetId: string): string => `ASSET_DISPOSAL_CATCHUP:${keyPart(assetId)}`,
-  /** Acquisition of a fixed asset with its own journal (E8-R4): DR asset / CR cash or liability (services/assets/fixedAssetAcquisition.ts). */
-  assetAcquisition: (assetId: string): string => `ASSET_ACQUISITION:${keyPart(assetId)}`,
 } as const;
 
 /** Prefix of the sourceKeys of a purchase invoice's price revisions (for startsWith queries). */
