@@ -738,7 +738,8 @@
       "sortOrder": "Sort order",
       "active": "Active",
       "cancel": "Cancel",
-      "save": "Save"
+      "save": "Save",
+      "settlementLocked": "Cash advances and business travel always require a settlement."
     },
     "deleteConfirm": {
       "title": "Delete {{name}}?",

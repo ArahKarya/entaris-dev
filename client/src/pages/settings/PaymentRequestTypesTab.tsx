@@ -21,7 +21,7 @@ import { ConfirmDialog, EmptyState, Field, LoadingState, StatusBadge } from '@/c
 import { SettingsCard } from '@/components/settings/SettingsCard';
 import { AccountPicker, type AccountOption } from '@/components/fixed-assets/AccountPicker';
 import { apiError } from '@/components/fixed-assets/errors';
-import type { PaymentRequestType, PrKind } from '@/components/payment-requests/payment-request';
+import { isAdvanceKind, type PaymentRequestType, type PrKind } from '@/components/payment-requests/payment-request';
 
 interface TypeForm {
   code: string;
@@ -49,6 +49,9 @@ const EMPTY: TypeForm = {
 
 const QK = ['payment-request-types'];
 const KINDS: PrKind[] = ['REIMBURSEMENT', 'VENDOR_PAYMENT', 'CASH_ADVANCE', 'TRAVEL', 'OTHER'];
+
+/** A cash advance or business trip is always settled; the server refuses such a type without it (ADVANCE_TYPE_NEEDS_SETTLEMENT). */
+const needsSettlement = (type: Pick<TypeForm, 'kind' | 'requiresSettlement'>): boolean => isAdvanceKind(type.kind) || type.requiresSettlement;
 
 export function PaymentRequestTypesTab() {
   const { t } = useTranslation('settings');
@@ -82,6 +85,7 @@ export function PaymentRequestTypesTab() {
     mutationFn: () => {
       const body = {
         ...form,
+        requiresSettlement: needsSettlement(form),
         code: form.code.trim().toUpperCase(),
         name: form.name.trim(),
         description: form.description.trim() || null,
@@ -106,7 +110,7 @@ export function PaymentRequestTypesTab() {
         description: row.description,
         defaultExpenseAccountId: row.defaultExpenseAccountId,
         requiresAttachment: row.requiresAttachment,
-        requiresSettlement: row.requiresSettlement,
+        requiresSettlement: needsSettlement(row),
         isActive: !row.isActive,
         sortOrder: row.sortOrder,
       }),
@@ -266,9 +270,20 @@ export function PaymentRequestTypesTab() {
               <Switch id="prt-requiresAttachment" checked={form.requiresAttachment} onCheckedChange={(v) => set('requiresAttachment', v)} />
               <label htmlFor="prt-requiresAttachment">{t('paymentRequestTypes.requiresAttachment')}</label>
             </div>
-            <div className="flex items-center gap-2 text-sm text-foreground">
-              <Switch id="prt-requiresSettlement" checked={form.requiresSettlement} onCheckedChange={(v) => set('requiresSettlement', v)} />
-              <label htmlFor="prt-requiresSettlement">{t('paymentRequestTypes.requiresSettlement')}</label>
+            <div className="space-y-1">
+              <div className="flex items-center gap-2 text-sm text-foreground">
+                <Switch
+                  id="prt-requiresSettlement"
+                  checked={needsSettlement(form)}
+                  disabled={isAdvanceKind(form.kind)}
+                  aria-describedby={isAdvanceKind(form.kind) ? 'prt-settlement-hint' : undefined}
+                  onCheckedChange={(v) => set('requiresSettlement', v)}
+                />
+                <label htmlFor="prt-requiresSettlement">{t('paymentRequestTypes.requiresSettlement')}</label>
+              </div>
+              {isAdvanceKind(form.kind) && (
+                <p id="prt-settlement-hint" className="text-xs text-muted-foreground">{t('paymentRequestTypes.form.settlementLocked')}</p>
+              )}
             </div>
             <Field label={t('paymentRequestTypes.form.sortOrder')}>
               <Input type="number" min={0} max={9999} value={form.sortOrder} onChange={(e) => set('sortOrder', Number(e.target.value) || 0)} />
