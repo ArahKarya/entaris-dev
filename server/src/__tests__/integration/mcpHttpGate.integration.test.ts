@@ -4,7 +4,8 @@
  * every accepted call runs at once.
  *
  * - P6: several calls of the same person in one request, unknown arguments and nulls all run;
- * - calls of two different people in one request: refused, nothing runs, no nonce is spent;
+ * - calls of two different people in one request: refused, nothing runs, no nonce is spent; on a
+ *   token with a default actor, a call without an identity is a call of that actor;
  * - an address over the 300/min limit of /api does not stop the agent's own loopback calls.
  *
  * Calls of one request run side by side, so the fixtures are committed (own role, users, token and
@@ -51,24 +52,25 @@ const PREFIX = `G1-${Date.now().toString(36)}`.toUpperCase();
 let server: Server;
 let base: string;
 let savedPort: string | undefined;
-let mcp: { token: string; signingSecret: string; tokenId: string };
+interface TestToken { token: string; signingSecret: string; tokenId: string }
+let mcp: TestToken;
 const people: Array<{ userId: string; role: string }> = [];
 
 interface RpcAnswer { id: number | null; result?: { isError?: boolean; structuredContent?: Record<string, unknown> }; error?: { data?: { code?: string } } }
 
 /** The assertion of `uid` the way a client with static headers sends it: inside the arguments. */
-function identity(uid: string): Record<string, string> {
-  const h = signActor(mcp.signingSecret, { uid, ch: 'whatsapp' });
+function identity(uid: string, by: TestToken = mcp): Record<string, string> {
+  const h = signActor(by.signingSecret, { uid, ch: 'whatsapp' });
   return { _entaris_actor: h['X-Entaris-Actor'], _entaris_actor_sig: h['X-Entaris-Actor-Sig'] };
 }
 
 const createWarehouse = (id: number, code: string, args: Record<string, unknown> = {}) =>
   ({ jsonrpc: '2.0', id, method: 'tools/call', params: { name: 'wh_create', arguments: { code: `${PREFIX}-${code}`, name: `Gudang ${code}`, ...args } } });
 
-async function send(body: unknown, headers: Record<string, string> = {}): Promise<{ status: number; body: RpcAnswer | RpcAnswer[] }> {
+async function send(body: unknown, headers: Record<string, string> = {}, by: TestToken = mcp): Promise<{ status: number; body: RpcAnswer | RpcAnswer[] }> {
   const res = await fetch(`${base}/mcp`, {
     method: 'POST',
-    headers: { authorization: `Bearer ${mcp.token}`, 'content-type': 'application/json', accept: 'application/json, text/event-stream', ...headers },
+    headers: { authorization: `Bearer ${by.token}`, 'content-type': 'application/json', accept: 'application/json, text/event-stream', ...headers },
     body: JSON.stringify(body),
   });
   return { status: res.status, body: (await res.json()) as RpcAnswer | RpcAnswer[] };
@@ -165,6 +167,33 @@ d('POST /mcp: whose calls are in one request', () => {
     expect(res.status).toBe(400);
     expect((res.body as RpcAnswer).error?.data?.code).toBe('actor_mixed');
     expect(await codes('MIX')).toEqual([]);
+  });
+
+  it('token with a default actor: a call without an identity is that actor\'s, so not next to another person\'s', async () => {
+    const [a, b] = people;
+    const created = await createMcpToken({ name: `it-${PREFIX}-def`, createdById: a.userId, defaultActorUserId: a.userId, rateLimitPerMin: 1000 });
+    const own: TestToken = { token: created.token, signingSecret: created.signingSecret, tokenId: created.record.id };
+    try {
+      const plain = createWarehouse(1, 'DEF-A');
+      const callB = createWarehouse(2, 'DEF-B', identity(b.userId, own));
+      const res = await send([plain, callB], {}, own);
+      expect(res.status).toBe(400);
+      expect((res.body as RpcAnswer).error?.data?.code).toBe('actor_mixed');
+      expect(await codes('DEF')).toEqual([]);
+      expect(await prisma.mcpNonce.count({ where: { tokenId: own.tokenId } })).toBe(0);
+
+      expect((await send(plain, {}, own)).status).toBe(200);
+      expect((await send(callB, {}, own)).status).toBe(200);
+      const rows = await prisma.mcpCallLog.findMany({ where: { tokenId: own.tokenId, tool: 'wh_create' }, orderBy: { createdAt: 'asc' } });
+      expect(rows.map((x) => x.actorUserId)).toEqual([a.userId, b.userId]);
+
+      expect((await send([createWarehouse(1, 'DEF-C'), createWarehouse(2, 'DEF-D', identity(a.userId, own))], {}, own)).status).toBe(200);
+      expect((await send([createWarehouse(1, 'DEF-E'), createWarehouse(2, 'DEF-F')], {}, own)).status).toBe(200);
+      expect((await send([createWarehouse(1, 'DEF-G'), createWarehouse(2, 'DEF-H')], signActor(own.signingSecret, { uid: b.userId, ch: 'whatsapp' }), own)).status).toBe(200);
+      expect(await codes('DEF')).toEqual(['A', 'B', 'C', 'D', 'E', 'F', 'G', 'H'].map((x) => `DEF-${x}`));
+    } finally {
+      await prisma.mcpToken.delete({ where: { id: own.tokenId } }); // cascades to its calls and nonces
+    }
   });
 
   it('screens of the same address that used up the /api limit do not stop the agent', async () => {

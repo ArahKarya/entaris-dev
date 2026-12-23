@@ -46,17 +46,23 @@ export function extractEmbeddedAssertion(body: unknown): EmbeddedAssertion | nul
  * True when one request carries calls of two different people. All of its calls run as ONE actor, so
  * the second person's transactions would be recorded under the first one's name. Reads what the
  * assertions name without trusting it: the answer is only ever a refusal. A call without an identity
- * of its own follows the request's; for a single call the header wins over the arguments.
+ * of its own is the default actor's (`defaultUid`: the token's, when no identity header is sent), and
+ * without one it follows the request's; for a single call the header wins over the arguments.
  */
-export function namesTwoPeople(body: unknown, headerPayload: string | undefined): boolean {
+export function namesTwoPeople(body: unknown, headerPayload: string | undefined, defaultUid: string | null = null): boolean {
   const items = Array.isArray(body) ? body : [body];
   const people = new Set<string>();
-  const add = (payload: unknown) => {
-    const uid = typeof payload === 'string' ? claimedUid(payload) : null;
+  const add = (payload: string | undefined) => {
+    const uid = payload === undefined ? null : claimedUid(payload);
     if (uid !== null) people.add(uid);
   };
-  for (const m of items) add((m as { params?: { arguments?: Record<string, unknown> } } | null)?.params?.arguments?.[ARG_ACTOR_KEY]);
-  if (methodsOf(body).filter((x) => x === 'tools/call').length > 1) add(headerPayload);
+  const methods = methodsOf(body);
+  items.forEach((m, i) => {
+    const payload = (m as { params?: { arguments?: Record<string, unknown> } } | null)?.params?.arguments?.[ARG_ACTOR_KEY];
+    if (typeof payload === 'string') add(payload);
+    else if (defaultUid !== null && methods[i] === 'tools/call') people.add(defaultUid);
+  });
+  if (methods.filter((x) => x === 'tools/call').length > 1) add(headerPayload);
   return people.size > 1;
 }
 
@@ -131,14 +137,14 @@ router.post('/', async (req: Request, res: Response) => {
     // (klien dengan header statis dapat menemukan tool tanpa assertion).
     const needsActor = methods.some((m) => m === 'tools/call' || (m === 'tools/list' && !compact));
     const headerActor = req.headers['x-entaris-actor'];
-    if (namesTwoPeople(req.body, Array.isArray(headerActor) ? headerActor[0] : headerActor)) {
+    const hasHeaderAssertion = headerActor !== undefined || req.headers['x-entaris-actor-sig'] !== undefined;
+    if (namesTwoPeople(req.body, Array.isArray(headerActor) ? headerActor[0] : headerActor, hasHeaderAssertion ? null : token.defaultActorUserId)) {
       // Before any nonce is spent: the same signed calls can be sent again, one person per request.
       await recordCall({ tokenId: token.id, tool: '(auth)', risk: 'read', argsHash: '', decision: 'denied', httpStatus: 400, durationMs: Date.now() - started, error: 'actor_mixed' });
       logger.warn({ token: token.name, code: 'actor_mixed', ip: req.ip }, 'MCP: aktor ditolak');
       return rpcError(res, 400, -32600, 'Kiriman ini memuat panggilan dari lebih dari satu orang, jadi tidak ada yang dijalankan. Kirim panggilan tiap orang dalam permintaan terpisah.', { code: 'actor_mixed' });
     }
     const embedded = extractEmbeddedAssertion(req.body);
-    const hasHeaderAssertion = req.headers['x-entaris-actor'] !== undefined || req.headers['x-entaris-actor-sig'] !== undefined;
     const headers = embedded && !hasHeaderAssertion
       ? { ...req.headers, 'x-entaris-actor': embedded.payload, 'x-entaris-actor-sig': embedded.sig }
       : req.headers;

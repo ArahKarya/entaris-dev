@@ -160,6 +160,19 @@ describe('whose calls are in one request', () => {
     expect(namesTwoPeople(body, header ? payload(header) : undefined)).toBe(expected);
   });
 
+  it.each([
+    ['only calls of the default actor', [call(), call()], false],
+    ['one call signed for someone else', call('a'), false],
+    ['signed for the default actor itself', [call(), call('def')], false],
+    ['a call without an identity next to one of someone else', [call(), call('a')], true],
+    ['the same in the other order', [call('a'), call()], true],
+    ['an empty identity is no identity', [call('a'), { method: 'tools/call', params: { arguments: { [ARG_ACTOR_KEY]: null } } }], true],
+    ['a call without arguments at all', [call('a'), { method: 'tools/call', params: { name: 'whoami' } }], true],
+    ['other methods are nobody\'s call', [call('a'), LIST], false],
+  ])('token with a default actor: %s', (_name, body, expected) => {
+    expect(namesTwoPeople(body, undefined, 'def')).toBe(expected);
+  });
+
   it('an identity that cannot be read names nobody', () => {
     const odd = (v: unknown) => ({ method: 'tools/call', params: { arguments: { [ARG_ACTOR_KEY]: v } } });
     expect(namesTwoPeople([call('a'), odd('%%%'), odd(5), odd('x'.repeat(3000)), odd(Buffer.from('null').toString('base64url')), null], undefined)).toBe(false);
