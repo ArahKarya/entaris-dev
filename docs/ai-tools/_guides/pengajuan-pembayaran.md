@@ -9,6 +9,7 @@ DRAFT --submit--> SUBMITTED (atasan) --> PENDING_FINANCE --> [PENDING_DIRECTOR] 
           (pengaju tanpa atasan aktif: langsung PENDING_FINANCE)
 Tiap tahap persetujuan bisa REJECT (REJECTED, final) atau RETURN (REVISION: pengaju edit lalu submit ulang)
 Pengaju bisa CANCEL sebelum PAID (CANCELLED). Keuangan bisa cancel-payment (PAID -> APPROVED).
+Reimbursement yang sudah dibukukan saat disetujui: CANCEL butuh hak doc.cancel (pengaju atau Keuangan).
 ```
 
 Siapa yang memutuskan per tahap:
@@ -39,7 +40,9 @@ Langkah: `payreq_settlement_save` (draf realisasi) → `payreq_settlement_submit
 
 | Peristiwa | Debit | Kredit |
 |-----------|-------|--------|
-| `payreq_pay` jenis biasa (REIMBURSEMENT, VENDOR_PAYMENT, OTHER) | Akun biaya per baris (dikelompokkan per akun) | Kas/Bank (akun CASH) yang dipilih |
+| `payreq_approve` persetujuan terakhir REIMBURSEMENT (akrual, lihat di bawah) | Akun biaya per baris (dikelompokkan per akun) | Hutang Reimburse Karyawan |
+| `payreq_pay` REIMBURSEMENT yang sudah diakrualkan | Hutang Reimburse Karyawan | Kas/Bank (akun CASH) yang dipilih |
+| `payreq_pay` jenis biasa (REIMBURSEMENT tanpa akrual, VENDOR_PAYMENT, OTHER) | Akun biaya per baris (dikelompokkan per akun) | Kas/Bank (akun CASH) yang dipilih |
 | `payreq_pay` CASH_ADVANCE / TRAVEL | Uang Muka Karyawan 1.5.6 | Kas/Bank (akun CASH) |
 | `payreq_cancel_payment` | (void jurnal pembayaran) | (void jurnal pembayaran) |
 | `payreq_settlement_post`, realisasi R vs uang muka A | Akun biaya per baris (R) | Uang Muka Karyawan 1.5.6 sebesar min(R, A) |
@@ -50,6 +53,13 @@ Langkah: `payreq_settlement_save` (draf realisasi) → `payreq_settlement_submit
 | `eambill_pay` method JOURNAL | Akun beban | Kas/Bank (lunas) |
 | `eambill_pay` method PURCHASE_INVOICE | Akun beban | Hutang Usaha (akun AP terpetakan di Akun Sistem, bawaan 2.1.1; dilunasi lewat modul Pembayaran) |
 | `eambill_cancel` | void jurnal / batalkan faktur | — |
+
+**Akrual reimbursement.** Bila akun sistem Hutang Reimburse Karyawan (`EMPLOYEE_REIMBURSE_PAYABLE`) dipetakan, persetujuan terakhir jenis REIMBURSEMENT membukukan satu jurnal per bulan belanja (`expenseDate`): bertanggal akhir bulan itu, dan bulan persetujuan bertanggal hari persetujuan. Bulan yang dikunci atau ditutup dibukukan di hari pertama periode terbuka, dengan hari asal di narasi, dan Keuangan mendapat notifikasi. Contoh: belanja 25 Sep, disetujui 2 Okt, dibayar 5 Okt: beban 30 Sep, kas keluar 5 Okt, hutang 0. `payreq_get` lalu memuat `accrual` (`account`, `payFrom`) dan jurnal `ACCRUAL` di `journals`. Akibatnya:
+- Semua baris wajib punya akun biaya sejak tahap Keuangan, dan akunnya tidak bisa diganti sesudah dibukukan (`PR_ACCRUED`).
+- `payreq_pay` sebelum `accrual.payFrom` ditolak `PAYMENT_BEFORE_ACCRUAL`.
+- `payreq_cancel_payment` hanya membatalkan jurnal pembayaran; akrualnya tetap. `payreq_cancel` membatalkan semua jurnal akrual, atau ditolak bila periodenya tertutup atau terkunci.
+
+Tanpa akrual (akun belum dipetakan, ada baris tanpa tanggal, atau disetujui sebelum fitur ini ada) beban dibukukan pada tanggal bayar; `payreq_get` memberi `warnings` kepada Keuangan.
 
 **Pertanggungjawaban per bulan belanja.** Tabel di atas adalah gabungannya; `payreq_settlement_post` memposting satu jurnal per bulan belanja (`expenseDate`). Uang muka menutup bulan tertua lebih dulu:
 
@@ -63,7 +73,7 @@ Tanpa pemetaan akun sistem Hutang Reimburse Karyawan (`EMPLOYEE_REIMBURSE_PAYABL
 
 Bila akun Uang Muka Karyawan dipindah beserta saldonya sesudah uang muka dibayar, setiap jurnal mengkredit akun yang memegang uang muka itu pada tanggal jurnalnya. Untuk jurnal yang bertanggal sebelum hari pemindahan, ada satu jurnal tambahan di hari pemindahan (Dr akun lama / Cr akun baru, "Koreksi pindah akun uang muka"). Jurnal itu ikut di pratinjau dan `journals` dengan `advanceAmount` 0, dan ikut batal.
 
-Aturan penting: setiap jurnal seimbang; hanya pertanggungjawaban yang bisa memposting lebih dari satu jurnal; akun kas/bank tidak boleh sama dengan akun biaya; tahun buku harus terbuka. Posting uang muka mengikuti `kind` jenis (akun 1.5.6), tetapi wajib-tidaknya pertanggungjawaban hanya mengikuti `type.requiresSettlement`; jenis uang muka yang tidak mewajibkan pertanggungjawaban tidak dilacak (bersihkan 1.5.6 lewat jurnal manual). Persetujuan, pengajuan, dan pengembalian TIDAK membuat jurnal; hanya `pay`, `settlement/post`, dan `eambill_pay` yang membuat jurnal. `payreq_get` memuat `journals`: jurnal pertanggungjawaban yang masih aktif, dengan `advanceAmount` = seluruh uang muka yang ditutup termasuk sisa yang dikembalikan (bukan jumlah belanja); `originDay` = hari asal jurnal. `settlementJournal` hanya jurnal pertanggungjawaban terakhir.
+Aturan penting: setiap jurnal seimbang; hanya pertanggungjawaban dan akrual reimbursement yang bisa memposting lebih dari satu jurnal; akun kas/bank tidak boleh sama dengan akun biaya; tahun buku harus terbuka. Posting uang muka mengikuti `kind` jenis (akun 1.5.6), tetapi wajib-tidaknya pertanggungjawaban hanya mengikuti `type.requiresSettlement`; jenis uang muka yang tidak mewajibkan pertanggungjawaban tidak dilacak (bersihkan 1.5.6 lewat jurnal manual). Pengajuan dan pengembalian TIDAK membuat jurnal, begitu juga persetujuan selain akrual reimbursement; jurnal lain hanya dari `pay`, `settlement/post`, dan `eambill_pay`. `payreq_get` memuat `journals`: jurnal akrual dan pertanggungjawaban yang masih aktif, dengan `advanceAmount` = seluruh uang muka yang ditutup termasuk sisa yang dikembalikan (bukan jumlah belanja); `originDay` = hari asal jurnal. `settlementJournal` hanya jurnal pertanggungjawaban terakhir.
 
 ### Persetujuan
 
@@ -101,6 +111,7 @@ Aturan penting: setiap jurnal seimbang; hanya pertanggungjawaban yang bisa mempo
 | Rincian biaya | `PaymentRequestLine` (`expenseAccountId`, `category`) |
 | Verifikasi Keuangan | `payreq_set_accounts`, izin `payment_request` edit |
 | Uang Muka Karyawan | akun sistem 1.5.6 (`EMPLOYEE_ADVANCE`) |
+| Hutang Reimburse Karyawan | akun sistem `EMPLOYEE_REIMBURSE_PAYABLE` (tanpa bawaan) |
 | Pertanggungjawaban uang muka | `settlementStatus` `OPEN` / `SUBMITTED` / `PENDING_FINANCE` / `REVISION` / `SETTLED` |
 | Sisa / kurang bayar | mode `RETURN` / `REIMBURSE` (R < A / R > A); `EXACT` bila sama |
 | Tagihan EAM | antrean `GaBill` (`VEHICLE_TAX`, `SERVICE_LOG`, `MATERIAL_REQUEST`) |

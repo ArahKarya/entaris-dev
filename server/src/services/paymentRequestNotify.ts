@@ -28,6 +28,8 @@ interface Plan {
   type: string;
   title: string;
   message: string;
+  /** Also tells whoever caused the event: something they did not see happen while acting. */
+  includeActor?: boolean;
 }
 
 async function planFor(e: PrEvent): Promise<Plan | null> {
@@ -49,6 +51,10 @@ async function planFor(e: PrEvent): Promise<Plan | null> {
       };
     case 'approved':
       return { userIds: [e.requesterId, ...(await financeUserIds())], type: 'payment_request_approved', title: 'Pengajuan pembayaran disetujui', message: `${e.number} (${amount}) disetujui dan siap dibayar.${note}` };
+    case 'accrual_journals_moved':
+      return { includeActor: true, userIds: await financeUserIds(), type: 'payment_request_approved', title: 'Jurnal reimbursement pindah periode', message: `Beban reimbursement ${e.number} dibukukan di periode terbuka karena periode asalnya sudah dikunci atau ditutup: ${e.note ?? ''}.` };
+    case 'accrual_moved_to_next_year':
+      return { includeActor: true, userIds: await financeUserIds(), type: 'payment_request_approved', title: 'Jurnal reimbursement pindah tahun buku', message: `Beban reimbursement ${e.number} dibukukan di tahun buku berikutnya karena periode asalnya dikunci: ${e.note ?? ''}. Mundurkan kunci periode bila bebannya harus masuk tahun asal.` };
     case 'rejected':
       return { userIds: [e.requesterId], type: 'payment_request_rejected', title: 'Pengajuan pembayaran ditolak', message: `${e.number} ditolak.${note}` };
     case 'revision':
@@ -73,10 +79,11 @@ async function planFor(e: PrEvent): Promise<Plan | null> {
       return { userIds: [e.requesterId], type: 'payment_request_revision', title: 'Posting pertanggungjawaban dibatalkan', message: `Posting pertanggungjawaban ${e.number} dibatalkan Keuangan dan kembali ke verifikasi.${note}` };
     case 'cancelled':
       return {
-        userIds: [...(e.supervisorId ? [e.supervisorId] : []), ...(await financeUserIds())],
+        userIds: [e.requesterId, ...(e.supervisorId ? [e.supervisorId] : []), ...(await financeUserIds())],
         type: 'payment_request_cancelled',
-        title: 'Pengajuan pembayaran dibatalkan pengaju',
-        message: `${e.number} (${amount}) dibatalkan oleh pengaju.${note}`,
+        ...(e.actorId === e.requesterId
+          ? { title: 'Pengajuan pembayaran dibatalkan pengaju', message: `${e.number} (${amount}) dibatalkan oleh pengaju.${note}` }
+          : { title: 'Pengajuan pembayaran dibatalkan Keuangan', message: `${e.number} (${amount}) dibatalkan oleh Keuangan.${note}` }),
       };
     default:
       return null;
@@ -88,8 +95,8 @@ export async function dispatchPaymentRequestEvents(events: readonly PrEvent[]): 
     try {
       const plan = await planFor(e);
       if (!plan) continue;
-      // Never notify the actor about their own action, and never twice.
-      const userIds = [...new Set(plan.userIds)].filter((id) => id !== e.actorId);
+      // Never twice, and not the actor about their own action unless the plan says so.
+      const userIds = [...new Set(plan.userIds)].filter((id) => plan.includeActor || id !== e.actorId);
       await notifyUsers(prisma, {
         userIds,
         type: plan.type,

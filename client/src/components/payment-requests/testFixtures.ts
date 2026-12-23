@@ -46,3 +46,12 @@ export const settledInTwoMonths: Partial<PaymentRequestDetail> = {
     { id: 'j-2', kind: 'SETTLEMENT', originDay: '2027-01-10T00:00:00.000Z', journalEntry: { entryNumber: 'JV-202701-0009', date: '2027-01-10T00:00:00.000Z', status: 'Posted' } },
   ],
 };
+
+/** 3 jt spent in September, booked on approval and ready to pay. */
+export const accruedReimbursement: Partial<PaymentRequestDetail> = {
+  status: 'APPROVED', paidAt: null, paymentDate: null, settlementStatus: null, journalEntry: null, totalAmount: '3000000.00',
+  type: { ...advanceDetail().type, id: 't-rb', code: 'RB', name: 'Penggantian Biaya', kind: 'REIMBURSEMENT', requiresSettlement: false },
+  lines: [{ ...advanceDetail().lines[0]!, amount: '3000000.00', expenseAccountId: 'a-61', expenseAccount: line.expenseAccount, expenseDate: '2026-09-25T00:00:00.000Z' }],
+  accrual: { payFrom: '2026-09-30', account: { id: 'a-228', accountNumber: '2.2.8', name: 'Hutang Reimburse Karyawan' } },
+  journals: [{ id: 'j-1', kind: 'ACCRUAL', originDay: '2026-09-30T00:00:00.000Z', journalEntry: { entryNumber: 'JV-202609-0004', date: '2026-09-30T00:00:00.000Z', status: 'Posted' } }],
+};

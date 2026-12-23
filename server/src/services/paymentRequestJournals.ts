@@ -40,6 +40,15 @@ export function activeSettlementJournals(tx: Tx, request: { id: string; settleme
   });
 }
 
+/** The accrual journals of a reimbursement still in effect, oldest first. */
+export function activeAccrualJournals(tx: Tx, requestId: string) {
+  return tx.journalEntry.findMany({
+    where: { status: { not: 'Cancelled' }, paymentRequestJournal: { paymentRequestId: requestId, kind: 'ACCRUAL' satisfies RequestJournalKind } },
+    include: { items: true },
+    orderBy: [{ date: 'asc' }, { entryNumber: 'asc' }],
+  });
+}
+
 /**
  * Records a journal just posted for the request. `originDay` is a UTC midnight business day. An
  * advance move (paymentRequest/advanceHolding.ts) clears nothing, so it is recorded with 0.

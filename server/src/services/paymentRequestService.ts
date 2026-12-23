@@ -3,18 +3,31 @@
  * claims the status via `updateMany where status IN (...)` (count 0 on a concurrent decision =
  * STALE_STATUS_ERROR), writes a history row and returns notification events dispatched after commit.
  * Payment posts one balanced journal under the open-fiscal-year guard; cancelling voids it like gaFinance.
+ * The last approval of a reimbursement books its expense (paymentRequest/reimbursementAccrual.ts); the
+ * payment then clears the payable, and cancelling the payment leaves the accrual in place.
  */
 import type { JournalSourceType, Prisma } from '@prisma/client';
 import Decimal from 'decimal.js';
 import { z } from 'zod';
-import { generateDocumentNumber } from '../utils/documentNumber';
+import { cancelTrail } from '../utils/cancelClaim';
+import { generateDocumentNumber, reserveDocumentNumbers } from '../utils/documentNumber';
 import { getOpenFiscalYear } from '../utils/fiscalYear';
-import { assertPeriodOpen } from '../utils/periodGuard';
+import { assertPeriodOpen, assertPeriodsOpen } from '../utils/periodGuard';
 import { BusinessError } from '../utils/errors';
 import { PaymentRequestInputSchema } from '../utils/schemas';
+import { lockAccounts } from './coa/accountStructure';
 import { cancelJournalInTx } from './gaFinance';
 import { PAYMENT_REQUEST_RULE, assertPostableAccounts, employeeRegisterLineRules, findAccountProblems, loadControlAccountMap, type PostableRule } from './ledger/accountGuard';
+import { cancelJournalsInTx } from './ledger/cancelJournals';
 import { postJournal } from './ledger/postJournal';
+import {
+  PR_ACCRUED,
+  assertPayableOn,
+  heldPayable,
+  postAccrualInTx,
+  prepareAccrualInTx,
+} from './paymentRequest/reimbursementAccrual';
+import { activeAccrualJournals } from './paymentRequestJournals';
 import type { SystemAccountRole } from '../types/systemAccounts';
 import { cashAccountNotMappedError, systemAccounts } from './systemAccounts';
 import { checkLineRate, validateTravel } from './paymentRequestTravel';
@@ -25,6 +38,7 @@ import {
   STALE_STATUS_ERROR,
   buildPaymentJournalLines,
   checkCanDecide,
+  checkCancelAccrued,
   checkCancelPayment,
   checkEditable,
   checkFinanceVerify,
@@ -53,6 +67,8 @@ export type PrEventKind =
   | 'pending_finance'
   | 'pending_director'
   | 'approved'
+  | 'accrual_journals_moved'
+  | 'accrual_moved_to_next_year'
   | 'rejected'
   | 'revision'
   | 'paid'
@@ -88,6 +104,12 @@ export async function loadRequest(tx: Tx, id: string) {
   const pr = await tx.paymentRequest.findUnique({ where: { id }, include: { type: true } });
   if (!pr) throw new NotFoundError('Pengajuan tidak ditemukan.');
   return pr;
+}
+
+/** Locks the request until the transaction ends: its lines and status stay as read here. */
+export async function lockRequest(tx: Tx, id: string) {
+  await tx.$queryRaw`SELECT id FROM payment_requests WHERE id = ${id} FOR UPDATE`;
+  return loadRequest(tx, id);
 }
 
 export async function claimStatus(tx: Tx, id: string, from: readonly string[], data: Prisma.PaymentRequestUncheckedUpdateManyInput) {
@@ -316,13 +338,14 @@ export async function submitPaymentRequestInTx(tx: Tx, id: string, actor: Actor)
   return { request: updated, events: [eventOf(updated, target.status === 'SUBMITTED' ? 'pending_supervisor' : 'pending_finance', actor.id)] };
 }
 
-async function applyLineAccounts(
-  tx: Tx,
-  requestId: string,
-  lineAccounts: ReadonlyArray<{ id: string; expenseAccountId: string | null }>,
-) {
+type LineAccounts = ReadonlyArray<{ id: string; expenseAccountId: string | null }>;
+
+async function assertLineAccounts(tx: Tx, lineAccounts: LineAccounts) {
+  for (const la of lineAccounts) if (la.expenseAccountId) await assertExpenseAccount(tx, la.expenseAccountId, 'Akun biaya');
+}
+
+async function writeLineAccounts(tx: Tx, requestId: string, lineAccounts: LineAccounts) {
   for (const la of lineAccounts) {
-    if (la.expenseAccountId) await assertExpenseAccount(tx, la.expenseAccountId, 'Akun biaya');
     const res = await tx.paymentRequestLine.updateMany({
       where: { id: la.id, paymentRequestId: requestId },
       data: { expenseAccountId: la.expenseAccountId },
@@ -335,19 +358,21 @@ export async function approvePaymentRequestInTx(
   tx: Tx,
   id: string,
   actor: Actor,
-  input: { note?: string | null; lineAccounts?: ReadonlyArray<{ id: string; expenseAccountId: string | null }> },
+  input: { note?: string | null; lineAccounts?: LineAccounts },
+  opts: { now?: Date } = {},
 ) {
-  const pr = await loadRequest(tx, id);
+  const pr = await lockRequest(tx, id);
   const decide = checkCanDecide(pr, actor);
   if (!decide.ok) throw new BusinessError(decide.error);
-  const now = new Date();
+  const now = opts.now ?? new Date();
+  const lineAccounts = decide.step === 'FINANCE' ? input.lineAccounts ?? [] : [];
 
   let directorRole: string | null = pr.directorRole;
   const data: Prisma.PaymentRequestUncheckedUpdateManyInput = { lastNote: input.note || null };
   if (decide.step === 'SUPERVISOR') {
     data.supervisorApprovedAt = now;
   } else if (decide.step === 'FINANCE') {
-    if (input.lineAccounts?.length) await applyLineAccounts(tx, id, input.lineAccounts);
+    await assertLineAccounts(tx, lineAccounts);
     const rules = await tx.approvalRule.findMany({
       where: { documentType: PR_APPROVAL_DOC_TYPE, isActive: true },
       select: { minAmount: true, requiredRole: true, isActive: true },
@@ -359,12 +384,25 @@ export async function approvePaymentRequestInTx(
   }
   const next = nextStatusAfterApprove(decide.step, directorRole);
   if (next === 'APPROVED') data.approvedAt = now;
+  // Finance completes the accounts even when a director still decides; the last approval books. Before
+  // the line accounts are written: their foreign key check share-locks the accounts it has to lock.
+  const accrual = decide.step === 'SUPERVISOR' ? null : await prepareAccrualInTx(tx, pr, { lineAccounts, post: next === 'APPROVED', now });
+  await writeLineAccounts(tx, id, lineAccounts);
   await claimStatus(tx, id, [pr.status], { ...data, status: next });
+  if (accrual) await postAccrualInTx(tx, pr, accrual, { actorId: actor.id, now });
   await addHistory(tx, { requestId: id, action: 'APPROVE', actorId: actor.id, fromStatus: pr.status, toStatus: next, note: input.note });
 
   const updated = await tx.paymentRequest.findUniqueOrThrow({ where: { id } });
   const nextEvent: PrEventKind = next === 'PENDING_FINANCE' ? 'pending_finance' : next === 'PENDING_DIRECTOR' ? 'pending_director' : 'approved';
-  return { request: updated, events: [eventOf(updated, nextEvent, actor.id, input.note)] };
+  const moved = accrual?.journals.map((j) => j.posting).filter((p) => p.moved) ?? [];
+  const movedKind: PrEventKind = moved.some((p) => p.crossesOpenYear) ? 'accrual_moved_to_next_year' : 'accrual_journals_moved';
+  return {
+    request: updated,
+    events: [
+      eventOf(updated, nextEvent, actor.id, input.note),
+      ...(moved.length > 0 ? [eventOf(updated, movedKind, actor.id, moved.map((p) => `${p.originDay} → ${p.day}`).join(', '))] : []),
+    ],
+  };
 }
 
 /** Reject (final) or return for revision — same eligibility as approving. */
@@ -385,13 +423,28 @@ export async function declinePaymentRequestInTx(tx: Tx, id: string, actor: Actor
   return { request: updated, events: [eventOf(updated, mode === 'REJECT' ? 'rejected' : 'revision', actor.id, reason.trim())] };
 }
 
-export async function cancelPaymentRequestInTx(tx: Tx, id: string, actor: Actor, reason?: string | null) {
-  const pr = await loadRequest(tx, id);
-  assertOk(checkRequesterCancel(pr, actor.id));
+/**
+ * Cancels a request before payment. A reimbursement booked on approval gives its accrual journals back
+ * too, all or none: that needs `mayVoid` (doc.cancel), a reason and open periods.
+ */
+export async function cancelPaymentRequestInTx(tx: Tx, id: string, actor: Actor, reason?: string | null, opts: { mayVoid?: boolean } = {}) {
+  const pr = await lockRequest(tx, id);
+  const accrued = await activeAccrualJournals(tx, id);
+  if (accrued.length > 0) {
+    assertOk(checkCancelAccrued(pr, actor, opts.mayVoid ?? false));
+    assertOk(checkReason(reason));
+    await assertPeriodsOpen(tx, accrued.map((j) => ({ fiscalYearId: j.fiscalYearId, date: j.date })), 'jurnal');
+  } else {
+    assertOk(checkRequesterCancel(pr, actor.id));
+  }
   await claimStatus(tx, id, [pr.status], { status: 'CANCELLED', cancelledAt: new Date(), lastNote: reason || null });
+  if (accrued.length > 0) {
+    await lockAccounts(tx, accrued.flatMap((j) => j.items.map((i) => i.accountId)));
+    await cancelJournalsInTx(tx, accrued, { label: 'jurnal', trail: cancelTrail(actor.id, reason) });
+  }
   await addHistory(tx, { requestId: id, action: 'CANCEL', actorId: actor.id, fromStatus: pr.status, toStatus: 'CANCELLED', note: reason });
   const updated = await tx.paymentRequest.findUniqueOrThrow({ where: { id } });
-  // Only approvers who already saw it need to know (not for drafts).
+  // Only people who already saw it need to know (not for drafts).
   const events = pr.status === 'DRAFT' || pr.status === 'REVISION' ? [] : [eventOf(updated, 'cancelled', actor.id, reason)];
   return { request: updated, events };
 }
@@ -400,11 +453,19 @@ export async function verifyPaymentRequestAccountsInTx(
   tx: Tx,
   id: string,
   actor: Actor,
-  lineAccounts: ReadonlyArray<{ id: string; expenseAccountId: string | null }>,
+  lineAccounts: LineAccounts,
+  opts: { now?: Date } = {},
 ) {
-  const pr = await loadRequest(tx, id);
+  // Before the line accounts are written: an approval or payment locks the request, then the accounts.
+  const pr = await lockRequest(tx, id);
   assertOk(checkFinanceVerify(pr, actor));
-  await applyLineAccounts(tx, id, lineAccounts);
+  if ((await activeAccrualJournals(tx, id)).length > 0) {
+    throw new BusinessError('Akun biaya tidak bisa diganti: beban pengajuan ini sudah dibukukan saat disetujui. Batalkan pengajuannya lalu ajukan ulang.', PR_ACCRUED);
+  }
+  await assertLineAccounts(tx, lineAccounts);
+  // Past the Finance step the accounts of a reimbursement stay complete, the director's approval books them.
+  if (pr.status === 'PENDING_DIRECTOR') await prepareAccrualInTx(tx, pr, { lineAccounts, post: false, now: opts.now ?? new Date() });
+  await writeLineAccounts(tx, id, lineAccounts);
   await claimStatus(tx, id, [pr.status], { updatedAt: new Date() });
   await addHistory(tx, { requestId: id, action: 'VERIFY', actorId: actor.id, fromStatus: pr.status, toStatus: pr.status, note: 'Akun biaya diperbarui' });
   return tx.paymentRequest.findUniqueOrThrow({ where: { id } });
@@ -495,17 +556,19 @@ export async function payPaymentRequestInTx(
   actor: Actor,
   input: { cashAccountId: string; paymentDate: string; reference?: string | null },
 ) {
-  const pr = await loadRequest(tx, id);
+  const pr = await lockRequest(tx, id);
   assertOk(checkPayable(pr, actor));
   await assertCashAccount(tx, input.cashAccountId);
+  const payable = await heldPayable(tx, id);
   const lines = await tx.paymentRequestLine.findMany({ where: { paymentRequestId: id }, orderBy: { lineNo: 'asc' } });
   const narration = `Pembayaran ${pr.number}: ${pr.purpose}`.slice(0, 250);
-  const advanceAccountId = isAdvanceKind(pr.type.kind) ? await resolveAdvanceAccountId(tx) : null;
+  const advanceAccountId = !payable && isAdvanceKind(pr.type.kind) ? await resolveAdvanceAccountId(tx) : null;
   const built = buildPaymentJournalLines({
     kind: pr.type.kind,
     lines: lines.map((l) => ({ description: l.description, amount: l.amount.toString(), expenseAccountId: l.expenseAccountId })),
     cashAccountId: input.cashAccountId,
     advanceAccountId,
+    payableAccountId: payable?.accountId,
     narration,
   });
   if (!built.ok) throw new BusinessError(built.error);
@@ -515,9 +578,16 @@ export async function payPaymentRequestInTx(
 
   const date = new Date(`${input.paymentDate}T00:00:00.000Z`);
   if (Number.isNaN(date.getTime())) throw new BusinessError('Tanggal bayar tidak valid.');
+  if (payable) assertPayableOn(payable, input.paymentDate);
   const fiscalYear = await getOpenFiscalYear(tx, date); // closed period → BusinessError
+  // Number and accounts before the claim writes cash_account_id: its foreign key check share-locks the
+  // account, and two payments holding that on one cash account could not both lock it to post.
+  const [[entryNumber]] = await reserveDocumentNumbers(tx, [{ prefix: 'JV', date, count: 1 }]);
+  await lockAccounts(tx, built.lines.map((l) => l.accountId));
+  // A role move that committed before the lock took the payable to another account.
+  if (payable && (await heldPayable(tx, id))?.accountId !== payable.accountId) throw new BusinessError(STALE_STATUS_ERROR);
 
-  // Claim first: a concurrent second "Bayar" waits on the row lock, then sees PAID.
+  // A concurrent second "Bayar" waited on the row lock above and sees PAID.
   const now = new Date();
   await claimStatus(tx, id, ['APPROVED'], {
     status: 'PAID',
@@ -535,8 +605,8 @@ export async function payPaymentRequestInTx(
   // Vendor payees carry their party onto the journal so Kas & Bank shows the vendor name.
   const partyId = pr.payeeKind === 'VENDOR' ? pr.partyId : null;
   const journal = await postJournalInTx(tx, {
-    date, narration, fiscalYearId: fiscalYear.id, actorId: actor.id, now, lines: built.lines, partyId,
-    lineRules: employeeRegisterLineRules(advanceAccountId),
+    date, narration, fiscalYearId: fiscalYear.id, actorId: actor.id, now, lines: built.lines, partyId, entryNumber,
+    lineRules: employeeRegisterLineRules(payable?.accountId ?? advanceAccountId),
   });
   await tx.paymentRequest.update({ where: { id }, data: { journalEntryId: journal.id } });
   await addHistory(tx, {
@@ -574,7 +644,7 @@ export async function cancelPaymentRequestPaymentInTx(tx: Tx, id: string, actor:
   });
   await tx.paymentRequestSettlementLine.deleteMany({ where: { paymentRequestId: id } });
   if (pr.journalEntryId) {
-    await cancelJournalInTx(tx, pr.journalEntryId);
+    await cancelJournalInTx(tx, pr.journalEntryId, cancelTrail(actor.id, reason));
     await tx.paymentRequest.update({ where: { id }, data: { journalEntryId: null } });
   }
   await addHistory(tx, { requestId: id, action: 'CANCEL_PAYMENT', actorId: actor.id, fromStatus: 'PAID', toStatus: 'APPROVED', note: reason.trim() });

@@ -1,5 +1,5 @@
 // Groups the lines of an advance settlement by the month the money was spent and works out which
-// journal takes each part (plan step 10 §2.7). Pure: amounts and origin days only. The accounts are
+// journal takes each part (plan step 10 §2.7); planAccrualPeriods does it for an approved reimbursement. Pure: amounts and origin days only. The accounts are
 // filled in by paymentRequestSettlementRules.ts; a locked or closed period moves the journal later,
 // in services/ledger/postingDay.ts.
 //
@@ -181,6 +181,20 @@ const addAmounts = (a: PeriodAmounts, b: Partial<PeriodAmounts>): PeriodAmounts 
 
 const hasAmount = (p: PeriodAmounts): boolean =>
   p.expenses.length > 0 || [p.advanceSpent, p.advanceReturned, p.payableRaised, p.payableCleared, p.cashPaid].some((a) => a.gt(0));
+
+/**
+ * The journals of a reimbursement approved on `approvalDay`: the expenses of each month on its last day,
+ * those of the approval's own month on the approval day. All of it is owed to the requester until paid.
+ */
+export function planAccrualPeriods(lines: readonly PeriodExpenseLine[], approvalDay: string): PeriodPosting[] {
+  const { groups } = monthGroups({ lines, advance: ZERO, paymentDay: approvalDay, settlementDay: approvalDay, payableMapped: true });
+  return groups.map((g) => ({
+    ...EMPTY,
+    originDay: g.month === monthOf(approvalDay) ? approvalDay : lastDayOf(g.month),
+    expenses: g.lines,
+    payableRaised: g.over,
+  }));
+}
 
 /** The journals of a settlement. Every posting balances, and together they credit the advance in full. */
 export function planExpensePeriods(input: PeriodPlanInput): PeriodPlan {

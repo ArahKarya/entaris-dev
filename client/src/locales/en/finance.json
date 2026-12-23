@@ -1258,6 +1258,7 @@
     "reference": "Transfer reference",
     "referenceHint": "Optional, e.g. transfer receipt number.",
     "closedYearNote": "Dates in a closed fiscal year will be rejected.",
+    "payFrom": "From {{date}}, the day the reimbursement payable was booked.",
     "cancel": "Cancel",
     "submit": "Pay & post"
   },
@@ -1626,6 +1627,7 @@
       "cancel": {
         "title": "Cancel {{number}}?",
         "description": "A cancelled request cannot be processed any further.",
+        "accruedDescription": "The expense of this request was booked on approval. Its journals are voided too, and the request cannot be processed any further.",
         "confirm": "Yes, cancel"
       },
       "cancelPayment": {

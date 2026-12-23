@@ -7,7 +7,7 @@
 import { useMemo, useState } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { Ban, Check, ClipboardCheck, FileDown, Pencil, RotateCcw, Save, Send, Undo2, X, Banknote } from 'lucide-react';
+import { AlertTriangle, Ban, Check, ClipboardCheck, FileDown, Pencil, RotateCcw, Save, Send, Undo2, X, Banknote } from 'lucide-react';
 import { Trans, useTranslation } from 'react-i18next';
 import { toast } from 'sonner';
 import api from '@/lib/api';
@@ -306,6 +306,13 @@ export const PaymentRequestDetailPage = () => {
         </p>
       )}
 
+      {(pr.warnings ?? []).map((warning) => (
+        <p key={warning} role="status" className="flex items-start gap-2 rounded-lg border border-border bg-muted/60 p-3 text-sm text-foreground">
+          <AlertTriangle className="mt-0.5 size-4 shrink-0 text-warning-text" aria-hidden />
+          {warning}
+        </p>
+      ))}
+
       <div className="grid gap-5 lg:grid-cols-[minmax(0,1fr)_22rem]">
         <div className="min-w-0 space-y-5">
           <section aria-label={t('paymentRequestDetail.summary.label')} className="grid grid-cols-2 gap-3 sm:grid-cols-3">
@@ -573,11 +580,12 @@ export const PaymentRequestDetailPage = () => {
         open={dialog === 'cancel'}
         onOpenChange={(o) => !o && setDialog(null)}
         title={t('paymentRequestDetail.dialogs.cancel.title', { number: pr.number })}
-        description={t('paymentRequestDetail.dialogs.cancel.description')}
+        description={t(pr.accrual ? 'paymentRequestDetail.dialogs.cancel.accruedDescription' : 'paymentRequestDetail.dialogs.cancel.description')}
         tone="danger"
         confirmLabel={t('paymentRequestDetail.dialogs.cancel.confirm')}
+        requireReason={pr.accrual ? { label: t('paymentRequestDetail.dialogs.cancelReason'), minLength: 3 } : undefined}
         loading={busy}
-        onConfirm={() => act.mutateAsync({ kind: 'cancel' })}
+        onConfirm={(reason) => act.mutateAsync({ kind: 'cancel', reason: reason || undefined })}
       />
       <ConfirmDialog
         open={dialog === 'cancelPayment'}

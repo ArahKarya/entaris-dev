@@ -175,7 +175,7 @@ interface SettlementAccounts {
 }
 
 /** Journal lines of one posting: expenses grouped per account, then the other side. */
-function settlementLines(p: PeriodAmounts, accounts: SettlementAccounts, narration: string): SettlementPreviewLine[] {
+export function settlementLines(p: PeriodAmounts, accounts: SettlementAccounts, narration: string): SettlementPreviewLine[] {
   const byAccount = new Map<string | null, { amount: Decimal; descriptions: string[] }>();
   for (const l of p.expenses) {
     const cur = byAccount.get(l.expenseAccountId) ?? { amount: new Decimal(0), descriptions: [] };

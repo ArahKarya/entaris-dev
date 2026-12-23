@@ -22,7 +22,7 @@
 import { Prisma, type RootType } from '@prisma/client';
 import type { prisma as prismaClient } from '../lib/prisma';
 import { BusinessError } from '../utils/errors';
-import { businessDayRange, businessToday, startOfBusinessDay } from '../utils/businessDate';
+import { businessDayOf, businessDayRange, businessToday, startOfBusinessDay } from '../utils/businessDate';
 import type { JournalLineInput } from '../utils/journalLineRules';
 import { DOCUMENT_RULE, type PostableRule } from './ledger/accountGuard';
 import { postJournal } from './ledger/postJournal';
@@ -117,23 +117,26 @@ const handMadeAfter = (movedAt: Date): Prisma.Sql => Prisma.sql`(ale.created_at 
     SELECT 1 FROM journal_entries je
      WHERE je.id = ale.reference_id AND je.source_type::text IN (${Prisma.join(HAND_MADE_SOURCES)})))`;
 
-/** With `movedAt`: leaves out ledger rows of hand-made journals posted after the move. */
-function roleRowsFilter(movedAt: Date | undefined): Prisma.Sql {
-  return movedAt ? Prisma.sql`AND NOT ${handMadeAfter(movedAt)}` : Prisma.empty;
+/** With `movedAt`: leaves out ledger rows of hand-made journals posted after the move. With `asOf`: rows dated later. */
+function roleRowsFilter(movedAt: Date | undefined, asOf: string | undefined): Prisma.Sql {
+  const upTo = asOf ? Prisma.sql`AND ale.date < ${businessDayRange(asOf).lt}` : Prisma.empty;
+  return movedAt ? Prisma.sql`${upTo} AND NOT ${handMadeAfter(movedAt)}` : upTo;
 }
 
 /**
  * What is left on an account for a role: per party for the party roles, one line without a party
  * otherwise. Zero lines are dropped, so [] = nothing to move. The whole history counts, except,
- * for a former account (`movedAt`), journals a person made there after the role left it.
+ * for a former account (`movedAt`), journals a person made there after the role left it. `asOf`
+ * (YYYY-MM-DD) gives the residue at the end of that day.
  */
 export async function accountResidue(
   db: Db,
   role: SystemAccountRole,
   accountId: string,
   movedAt?: Date,
+  asOf?: string,
 ): Promise<RemapLine[]> {
-  const filter = roleRowsFilter(movedAt);
+  const filter = roleRowsFilter(movedAt, asOf);
   if (PARTY_ROLE_SET.has(role)) {
     const rows = await db.$queryRaw<{ party_id: string | null; amount: string }[]>`
       SELECT ale.party_id, SUM(ale.debit - ale.credit)::text AS amount
@@ -163,12 +166,12 @@ const refOf = (refs: Map<string, AccountRef>, id: string): AccountRef => refs.ge
  * The plan of one move: profit and loss roles never reclass; balance-sheet roles carry their
  * residue. `movedAt` = the old account is a former account the role left then (sweep).
  */
-export async function planRemap(db: Db, candidate: RemapCandidate, movedAt?: Date): Promise<RemapPlan> {
+export async function planRemap(db: Db, candidate: RemapCandidate, movedAt?: Date, asOf?: string): Promise<RemapPlan> {
   const refs = await accountRefs(db, [candidate.fromAccountId, candidate.toAccountId]);
   const from = refOf(refs, candidate.fromAccountId);
   const to = refOf(refs, candidate.toAccountId);
   if (!isReclassRole(candidate.role)) return { kind: 'pnl', role: candidate.role, from, to };
-  const lines = await accountResidue(db, candidate.role, candidate.fromAccountId, movedAt);
+  const lines = await accountResidue(db, candidate.role, candidate.fromAccountId, movedAt, asOf);
   const net = lines.reduce((sum, l) => sum.plus(l.amount), ZERO);
   return { kind: 'balance', role: candidate.role, from, to, lines, net, ...(movedAt ? { movedAt } : {}) };
 }
@@ -328,11 +331,12 @@ interface FormerAccount {
 /**
  * (role, old account) of every balance-sheet role move, oldest first, without repeats. The move
  * time is the last history row (a sweep journal is no move: it would hide what a person posted
- * there before it); a pair known only from remap journals takes the first one.
+ * there before it); a pair known only from remap journals takes the first one. With `asOf` only the
+ * moves up to the end of that day count.
  */
-async function formerAccounts(db: Db): Promise<FormerAccount[]> {
+async function formerAccounts(db: Db, asOf?: string): Promise<FormerAccount[]> {
   const byKey = new Map<string, FormerAccount>();
-  const moves = await loadFormerRoleMoves(db);
+  const moves = (await loadFormerRoleMoves(db)).filter((m) => asOf === undefined || businessDayOf(m.movedAt) <= asOf);
   for (const m of [...moves.filter((x) => x.source === 'history'), ...moves.filter((x) => x.source === 'journal')]) {
     if (!(m.role in SYSTEM_ACCOUNT_ROLES)) continue;
     const role = m.role as SystemAccountRole;
@@ -383,11 +387,12 @@ export interface FormerResidue extends RemapBalance {
 /**
  * Former accounts of balance-sheet roles that still hold something for the role, typically after
  * a document dated before the remap was voided. An account the role (or another role) maps now,
- * and a former inventory account an item still uses, are skipped. `role` narrows the list.
+ * and a former inventory account an item still uses, are skipped. `role` narrows the list; `asOf`
+ * (YYYY-MM-DD) gives the residues at the end of that day, still judged by the mapping of today.
  */
-export async function findFormerResidues(db: Db, role?: SystemAccountRole): Promise<FormerResidue[]> {
+export async function findFormerResidues(db: Db, role?: SystemAccountRole, asOf?: string): Promise<FormerResidue[]> {
   const [former, mappings] = await Promise.all([
-    formerAccounts(db),
+    formerAccounts(db, asOf),
     db.systemAccountMapping.findMany({ select: { role: true, accountId: true } }),
   ]);
   const out: FormerResidue[] = [];
@@ -396,7 +401,7 @@ export async function findFormerResidues(db: Db, role?: SystemAccountRole): Prom
     if (await formerAccountInUse(db, f, mappings)) continue;
     const current = mappings.filter((m) => m.role === f.role).map((m) => m.accountId);
     const toAccountId = current.length === 1 ? current[0] : (f.toAccountId ?? f.fromAccountId);
-    const plan = await planRemap(db, { role: f.role, fromAccountId: f.fromAccountId, toAccountId }, f.movedAt);
+    const plan = await planRemap(db, { role: f.role, fromAccountId: f.fromAccountId, toAccountId }, f.movedAt, asOf);
     if (hasResidue(plan)) out.push({ ...balanceOf(plan), sweepable: current.length === 1 });
   }
   return out;

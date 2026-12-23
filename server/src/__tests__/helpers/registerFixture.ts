@@ -6,6 +6,7 @@ import { findGuaranteeRegisterDiffs } from '../../services/guarantees/guaranteeR
 import { createPaymentRequestInTx, payPaymentRequestInTx } from '../../services/paymentRequestService';
 import type { AcquisitionSource } from '../../services/assets/assetRegisterAsOf';
 import { findFixedAssetRegisterDiffs } from '../../services/assets/fixedAssetRegisterCheck';
+import { findReimbursePayableDiffs } from '../../services/paymentRequest/reimbursePayableCheck';
 import fixedAssetsRouter from '../../routes/fixedAssets';
 import projectGuaranteesRouter from '../../routes/projectGuarantees';
 import recurringRouter from '../../routes/recurring';
@@ -283,13 +284,14 @@ export interface RegisterDiff {
   note?: string;
 }
 
-export type RegisterName = 'assets' | 'guarantees' | 'advances';
+export type RegisterName = 'assets' | 'guarantees' | 'advances' | 'reimbursements';
 type RegisterFinder = (db: Tx, opts: { asOf: string }) => Promise<readonly RegisterDiff[]>;
 
-/** The finder of each register, added by the change that builds it (assets, guarantees, advances). */
+/** The finder of each register, added by the change that builds it (assets, guarantees, advances, reimbursements). */
 const REGISTER_FINDERS: Partial<Record<RegisterName, RegisterFinder>> = {
   assets: findFixedAssetRegisterDiffs,
   guarantees: findGuaranteeRegisterDiffs,
+  reimbursements: findReimbursePayableDiffs,
 };
 
 /** Difference per account of the named registers as of a day, zero differences left out. */

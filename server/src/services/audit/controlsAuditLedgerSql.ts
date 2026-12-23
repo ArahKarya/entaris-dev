@@ -59,9 +59,9 @@ export function gaVehicleSql(): Prisma.Sql {
 }
 
 /**
- * control-postings (decision #28, 8.C7): lines of live cash book and payment request journals (paid
- * and settlement) on a control account, or on a tax account (allowed today for journal.control holders
- * in the cash book; listed for the accountant). `requestJournals`: settlements from
+ * control-postings (decision #28, 8.C7): lines of live cash book and payment request journals (paid,
+ * settlement and reimbursement accrual) on a control account, or on a tax account (allowed today for
+ * journal.control holders in the cash book; listed for the accountant). `requestJournals`: the last two from
  * payment_request_journals (10.P1a), else from settlement_journal_id on an older database.
  */
 export function controlPostingsSql({ requestJournals }: { requestJournals: boolean }): Prisma.Sql {

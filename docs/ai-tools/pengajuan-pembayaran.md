@@ -19,6 +19,7 @@ DRAFT --submit--> SUBMITTED (atasan) --> PENDING_FINANCE --> [PENDING_DIRECTOR] 
           (pengaju tanpa atasan aktif: langsung PENDING_FINANCE)
 Tiap tahap persetujuan bisa REJECT (REJECTED, final) atau RETURN (REVISION: pengaju edit lalu submit ulang)
 Pengaju bisa CANCEL sebelum PAID (CANCELLED). Keuangan bisa cancel-payment (PAID -> APPROVED).
+Reimbursement yang sudah dibukukan saat disetujui: CANCEL butuh hak doc.cancel (pengaju atau Keuangan).
 ```
 
 Siapa yang memutuskan per tahap:
@@ -49,7 +50,9 @@ Langkah: `payreq_settlement_save` (draf realisasi) → `payreq_settlement_submit
 
 | Peristiwa | Debit | Kredit |
 |-----------|-------|--------|
-| `payreq_pay` jenis biasa (REIMBURSEMENT, VENDOR_PAYMENT, OTHER) | Akun biaya per baris (dikelompokkan per akun) | Kas/Bank (akun CASH) yang dipilih |
+| `payreq_approve` persetujuan terakhir REIMBURSEMENT (akrual, lihat di bawah) | Akun biaya per baris (dikelompokkan per akun) | Hutang Reimburse Karyawan |
+| `payreq_pay` REIMBURSEMENT yang sudah diakrualkan | Hutang Reimburse Karyawan | Kas/Bank (akun CASH) yang dipilih |
+| `payreq_pay` jenis biasa (REIMBURSEMENT tanpa akrual, VENDOR_PAYMENT, OTHER) | Akun biaya per baris (dikelompokkan per akun) | Kas/Bank (akun CASH) yang dipilih |
 | `payreq_pay` CASH_ADVANCE / TRAVEL | Uang Muka Karyawan 1.5.6 | Kas/Bank (akun CASH) |
 | `payreq_cancel_payment` | (void jurnal pembayaran) | (void jurnal pembayaran) |
 | `payreq_settlement_post`, realisasi R vs uang muka A | Akun biaya per baris (R) | Uang Muka Karyawan 1.5.6 sebesar min(R, A) |
@@ -60,6 +63,13 @@ Langkah: `payreq_settlement_save` (draf realisasi) → `payreq_settlement_submit
 | `eambill_pay` method JOURNAL | Akun beban | Kas/Bank (lunas) |
 | `eambill_pay` method PURCHASE_INVOICE | Akun beban | Hutang Usaha (akun AP terpetakan di Akun Sistem, bawaan 2.1.1; dilunasi lewat modul Pembayaran) |
 | `eambill_cancel` | void jurnal / batalkan faktur | — |
+
+**Akrual reimbursement.** Bila akun sistem Hutang Reimburse Karyawan (`EMPLOYEE_REIMBURSE_PAYABLE`) dipetakan, persetujuan terakhir jenis REIMBURSEMENT membukukan satu jurnal per bulan belanja (`expenseDate`): bertanggal akhir bulan itu, dan bulan persetujuan bertanggal hari persetujuan. Bulan yang dikunci atau ditutup dibukukan di hari pertama periode terbuka, dengan hari asal di narasi, dan Keuangan mendapat notifikasi. Contoh: belanja 25 Sep, disetujui 2 Okt, dibayar 5 Okt: beban 30 Sep, kas keluar 5 Okt, hutang 0. `payreq_get` lalu memuat `accrual` (`account`, `payFrom`) dan jurnal `ACCRUAL` di `journals`. Akibatnya:
+- Semua baris wajib punya akun biaya sejak tahap Keuangan, dan akunnya tidak bisa diganti sesudah dibukukan (`PR_ACCRUED`).
+- `payreq_pay` sebelum `accrual.payFrom` ditolak `PAYMENT_BEFORE_ACCRUAL`.
+- `payreq_cancel_payment` hanya membatalkan jurnal pembayaran; akrualnya tetap. `payreq_cancel` membatalkan semua jurnal akrual, atau ditolak bila periodenya tertutup atau terkunci.
+
+Tanpa akrual (akun belum dipetakan, ada baris tanpa tanggal, atau disetujui sebelum fitur ini ada) beban dibukukan pada tanggal bayar; `payreq_get` memberi `warnings` kepada Keuangan.
 
 **Pertanggungjawaban per bulan belanja.** Tabel di atas adalah gabungannya; `payreq_settlement_post` memposting satu jurnal per bulan belanja (`expenseDate`). Uang muka menutup bulan tertua lebih dulu:
 
@@ -73,7 +83,7 @@ Tanpa pemetaan akun sistem Hutang Reimburse Karyawan (`EMPLOYEE_REIMBURSE_PAYABL
 
 Bila akun Uang Muka Karyawan dipindah beserta saldonya sesudah uang muka dibayar, setiap jurnal mengkredit akun yang memegang uang muka itu pada tanggal jurnalnya. Untuk jurnal yang bertanggal sebelum hari pemindahan, ada satu jurnal tambahan di hari pemindahan (Dr akun lama / Cr akun baru, "Koreksi pindah akun uang muka"). Jurnal itu ikut di pratinjau dan `journals` dengan `advanceAmount` 0, dan ikut batal.
 
-Aturan penting: setiap jurnal seimbang; hanya pertanggungjawaban yang bisa memposting lebih dari satu jurnal; akun kas/bank tidak boleh sama dengan akun biaya; tahun buku harus terbuka. Posting uang muka mengikuti `kind` jenis (akun 1.5.6), tetapi wajib-tidaknya pertanggungjawaban hanya mengikuti `type.requiresSettlement`; jenis uang muka yang tidak mewajibkan pertanggungjawaban tidak dilacak (bersihkan 1.5.6 lewat jurnal manual). Persetujuan, pengajuan, dan pengembalian TIDAK membuat jurnal; hanya `pay`, `settlement/post`, dan `eambill_pay` yang membuat jurnal. `payreq_get` memuat `journals`: jurnal pertanggungjawaban yang masih aktif, dengan `advanceAmount` = seluruh uang muka yang ditutup termasuk sisa yang dikembalikan (bukan jumlah belanja); `originDay` = hari asal jurnal. `settlementJournal` hanya jurnal pertanggungjawaban terakhir.
+Aturan penting: setiap jurnal seimbang; hanya pertanggungjawaban dan akrual reimbursement yang bisa memposting lebih dari satu jurnal; akun kas/bank tidak boleh sama dengan akun biaya; tahun buku harus terbuka. Posting uang muka mengikuti `kind` jenis (akun 1.5.6), tetapi wajib-tidaknya pertanggungjawaban hanya mengikuti `type.requiresSettlement`; jenis uang muka yang tidak mewajibkan pertanggungjawaban tidak dilacak (bersihkan 1.5.6 lewat jurnal manual). Pengajuan dan pengembalian TIDAK membuat jurnal, begitu juga persetujuan selain akrual reimbursement; jurnal lain hanya dari `pay`, `settlement/post`, dan `eambill_pay`. `payreq_get` memuat `journals`: jurnal akrual dan pertanggungjawaban yang masih aktif, dengan `advanceAmount` = seluruh uang muka yang ditutup termasuk sisa yang dikembalikan (bukan jumlah belanja); `originDay` = hari asal jurnal. `settlementJournal` hanya jurnal pertanggungjawaban terakhir.
 
 ### Persetujuan
 
@@ -111,6 +121,7 @@ Aturan penting: setiap jurnal seimbang; hanya pertanggungjawaban yang bisa mempo
 | Rincian biaya | `PaymentRequestLine` (`expenseAccountId`, `category`) |
 | Verifikasi Keuangan | `payreq_set_accounts`, izin `payment_request` edit |
 | Uang Muka Karyawan | akun sistem 1.5.6 (`EMPLOYEE_ADVANCE`) |
+| Hutang Reimburse Karyawan | akun sistem `EMPLOYEE_REIMBURSE_PAYABLE` (tanpa bawaan) |
 | Pertanggungjawaban uang muka | `settlementStatus` `OPEN` / `SUBMITTED` / `PENDING_FINANCE` / `REVISION` / `SETTLED` |
 | Sisa / kurang bayar | mode `RETURN` / `REIMBURSE` (R < A / R > A); `EXACT` bila sama |
 | Tagihan EAM | antrean `GaBill` (`VEHICLE_TAX`, `SERVICE_LOG`, `MATERIAL_REQUEST`) |
@@ -431,7 +442,7 @@ Aturan penting: setiap jurnal seimbang; hanya pertanggungjawaban yang bisa mempo
 
 ### payreq_approve
 
-**Ringkasan:** Menyetujui pengajuan pada tahap sekarang: SUBMITTED → PENDING_FINANCE; PENDING_FINANCE → PENDING_DIRECTOR bila ada aturan PaymentRequest yang cocok ambang nominalnya, selain itu APPROVED (Siap Dibayar); PENDING_DIRECTOR → APPROVED. Pada tahap Keuangan boleh menyertakan lineAccounts (akun biaya per baris).
+**Ringkasan:** Menyetujui pengajuan pada tahap sekarang: SUBMITTED → PENDING_FINANCE; PENDING_FINANCE → PENDING_DIRECTOR bila ada aturan PaymentRequest yang cocok ambang nominalnya, selain itu APPROVED (Siap Dibayar); PENDING_DIRECTOR → APPROVED. Pada tahap Keuangan boleh menyertakan lineAccounts (akun biaya per baris). Persetujuan terakhir REIMBURSEMENT langsung membukukan bebannya di bulan belanja (lihat postingEffect); untuk itu semua baris wajib punya akun biaya sejak tahap Keuangan.
 
 - **Risk / tier:** `critical` / Wajib-Approve
 - **Draft-capable:** tidak (efek langsung)
@@ -475,7 +486,7 @@ Aturan penting: setiap jurnal seimbang; hanya pertanggungjawaban yang bisa mempo
 
 **Isi hasil:** Pengajuan dengan status tahap berikutnya.
 
-**Efek pembukuan/stok:** Tidak ada efek GL/stok (pembayaran terjadi di langkah pay). Menentukan direktur penyetuju dan membuat pengajuan siap dibayar.
+**Efek pembukuan/stok:** Tidak ada efek stok. Persetujuan terakhir jenis REIMBURSEMENT, bila akun sistem Hutang Reimburse Karyawan (EMPLOYEE_REIMBURSE_PAYABLE) dipetakan dan semua baris bertanggal: satu jurnal JV-… per bulan belanja, DR akun biaya / CR Hutang Reimburse Karyawan, bertanggal akhir bulan belanja (bulan berjalan: tanggal persetujuan); periode terkunci/tertutup pindah ke hari pertama periode terbuka. Selain itu tidak ada jurnal: beban dibukukan saat payreq_pay. Menentukan direktur penyetuju dan membuat pengajuan siap dibayar.
 
 **Teks konfirmasi:** SETUJUI Pengajuan Pembayaran {id}? Catatan: {note}
 
@@ -485,6 +496,10 @@ Aturan penting: setiap jurnal seimbang; hanya pertanggungjawaban yang bisa mempo
 - 400: tidak dapat memproses pengajuan sendiri
 - 400: bukan atasan/Keuangan/direktur yang berwenang
 - 400 ACCOUNT_CONTROL: akun biaya adalah akun kontrol (Piutang/Hutang Usaha, Persediaan, Hutang Belum Tagih, Uang Muka Customer/Supplier), akun PPN, atau akun akumulasi penyusutan, uang jaminan proyek, dan hutang reimburse karyawan; pengajuan dana tidak pernah boleh memakai akun itu, juga untuk Admin (akun aset tetap 1.6.x boleh). Pilih akun beban; bayar Supplier lewat pay_record, uang muka lewat modul Uang Muka
+- 400: akun biaya baris N belum diisi (reimbursement yang akan dibukukan); sertakan lineAccounts
+- 400: tanggal belanja baris N sesudah hari ini; kembalikan untuk direvisi (payreq_return)
+- 400 FISCAL_YEAR_MISSING: belum ada tahun buku untuk bulan belanjanya
+- 400 PERIOD_LOCKED: hari pertama periode terbuka belum tiba
 
 **Tool terkait:** [`payreq_reject`](#payreq_reject), [`payreq_return`](#payreq_return), [`payreq_set_accounts`](#payreq_set_accounts), [`payreq_pay`](#payreq_pay)
 
@@ -602,12 +617,12 @@ Aturan penting: setiap jurnal seimbang; hanya pertanggungjawaban yang bisa mempo
 
 ### payreq_cancel
 
-**Ringkasan:** Pengaju membatalkan pengajuannya selama belum PAID/ditolak/dibatalkan (DRAFT, REVISION, SUBMITTED, PENDING_FINANCE, PENDING_DIRECTOR, APPROVED). Status CANCELLED, final. Alasan opsional (reason).
+**Ringkasan:** Pengaju membatalkan pengajuannya selama belum PAID/ditolak/dibatalkan (DRAFT, REVISION, SUBMITTED, PENDING_FINANCE, PENDING_DIRECTOR, APPROVED). Status CANCELLED, final. Alasan (reason) opsional, tetapi wajib untuk reimbursement APPROVED yang bebannya sudah dibukukan (payreq_get accrual terisi): itu hanya bisa dibatalkan pemegang hak doc.cancel, yaitu pengajunya sendiri atau Keuangan, dan jurnal akrualnya ikut di-void.
 
 - **Risk / tier:** `critical` / Wajib-Approve
 - **Draft-capable:** tidak (efek langsung)
 - **Roles & izin:** Admin, Accountant, StaffProduksi, Viewer (modul `payment_request` / `edit`)
-- **Catatan akses:** Hanya pengaju.
+- **Catatan akses:** Hanya pengaju; reimbursement yang sudah dibukukan: pemegang hak doc.cancel (pengaju atau Keuangan).
 - **Handler:** `POST /api/payment-requests/:id/cancel` (src/routes/paymentRequests.ts)
 - **Status default:** aktif (dapat dinonaktifkan per tool di Settings → AIRA)
 
@@ -616,7 +631,7 @@ Aturan penting: setiap jurnal seimbang; hanya pertanggungjawaban yang bisa mempo
 | Nama | Lokasi | Tipe | Wajib | Keterangan |
 |---|---|---|---|---|
 | `id` | path | `string` | ya | ID dokumen/rekaman (UUID). |
-| `reason` | body | `string` | tidak | Alasan pembatalan (maks 1000 karakter). |
+| `reason` | body | `string` | tidak | Alasan pembatalan (maks 1000 karakter); wajib min 3 karakter bila accrual terisi. |
 
 **Contoh pemanggilan**
 
@@ -643,7 +658,7 @@ Aturan penting: setiap jurnal seimbang; hanya pertanggungjawaban yang bisa mempo
 
 **Isi hasil:** Pengajuan berstatus CANCELLED.
 
-**Efek pembukuan/stok:** Tidak ada efek GL/stok (pengajuan belum dibayar). Pengajuan yang sudah PAID tidak bisa dibatalkan di sini: Keuangan harus membatalkan pembayaran dulu.
+**Efek pembukuan/stok:** Tidak ada efek GL/stok, kecuali reimbursement yang bebannya sudah dibukukan saat disetujui: semua jurnal akrualnya di-void, atau ditolak utuh bila salah satu periodenya tertutup atau terkunci. Pengajuan yang sudah PAID tidak bisa dibatalkan di sini: Keuangan harus membatalkan pembayaran dulu.
 
 **Teks konfirmasi:** BATALKAN Pengajuan Pembayaran {id}?
 
@@ -651,12 +666,15 @@ Aturan penting: setiap jurnal seimbang; hanya pertanggungjawaban yang bisa mempo
 
 - 400: hanya pengaju
 - 400: sudah dibayar/ditolak/dibatalkan
+- 400: beban sudah dibukukan sebagai hutang reimburse, butuh hak doc.cancel
+- 400 PERIOD_CLOSED: tahun buku jurnal akrualnya tertutup
+- 400 PERIOD_LOCKED: periode jurnal akrualnya dikunci (period_lock_get)
 
 **Tool terkait:** [`payreq_cancel_payment`](#payreq_cancel_payment)
 
 ### payreq_cancel_payment
 
-**Ringkasan:** Keuangan membatalkan pembayaran: jurnal pembayaran di-void dan pengajuan kembali ke APPROVED (Siap Dibayar). Ditolak bila pertanggungjawaban uang muka sudah berjalan/selesai atau tahun buku jurnal sudah ditutup. Alasan wajib.
+**Ringkasan:** Keuangan membatalkan pembayaran: jurnal pembayaran di-void dan pengajuan kembali ke APPROVED (Siap Dibayar). Jurnal akrual reimbursement tetap ada, jadi hutangnya terbuka lagi. Ditolak bila pertanggungjawaban uang muka sudah berjalan/selesai atau tahun buku jurnal sudah ditutup. Alasan wajib.
 
 - **Risk / tier:** `critical` / Wajib-Approve
 - **Draft-capable:** tidak (efek langsung)
@@ -698,7 +716,7 @@ Aturan penting: setiap jurnal seimbang; hanya pertanggungjawaban yang bisa mempo
 
 **Isi hasil:** Pengajuan berstatus APPROVED.
 
-**Efek pembukuan/stok:** Membalik jurnal pembayaran (void): akun biaya/Uang Muka Karyawan dan Kas/Bank kembali ke saldo sebelum bayar.
+**Efek pembukuan/stok:** Membalik jurnal pembayaran (void): akun biaya/Uang Muka Karyawan/Hutang Reimburse Karyawan dan Kas/Bank kembali ke saldo sebelum bayar.
 
 **Teks konfirmasi:** BATALKAN pembayaran Pengajuan {id}? Jurnal akan di-void. Alasan: {reason}
 
@@ -813,7 +831,7 @@ Aturan penting: setiap jurnal seimbang; hanya pertanggungjawaban yang bisa mempo
 
 ### payreq_get
 
-**Ringkasan:** Detail satu pengajuan: header, rincian biaya, lampiran, riwayat tahap (history), jurnal pembayaran, data pertanggungjawaban uang muka, daftar jurnal selain pembayaran yang masih aktif (journals: jenis, hari asal (originDay; tanggal jurnalnya lebih akhir bila periodenya sudah ditutup), jumlah uang muka yang ditutup), umur uang muka, dan daftar aksi yang boleh dilakukan user saat ini (edit, decide, verify, pay, cancel, cancelPayment, settlement.*).
+**Ringkasan:** Detail satu pengajuan: header, rincian biaya, lampiran, riwayat tahap (history), jurnal pembayaran, data pertanggungjawaban uang muka, daftar jurnal selain pembayaran yang masih aktif (journals: jenis SETTLEMENT/ACCRUAL, hari asal (originDay; tanggal jurnalnya lebih akhir bila periodenya sudah ditutup), jumlah uang muka yang ditutup), hutang reimburse yang sudah dibukukan (accrual: akun dan payFrom = tanggal bayar paling awal), peringatan untuk Keuangan (warnings: mengapa beban reimbursement baru dibukukan saat dibayar), umur uang muka, dan daftar aksi yang boleh dilakukan user saat ini (edit, decide, verify, pay, cancel, cancelPayment, settlement.*).
 
 - **Risk / tier:** `read` / Auto
 - **Roles & izin:** Admin, Accountant, StaffProduksi, Viewer (modul `payment_request` / `view`)
@@ -948,7 +966,7 @@ Aturan penting: setiap jurnal seimbang; hanya pertanggungjawaban yang bisa mempo
 
 ### payreq_pay
 
-**Ringkasan:** Keuangan membayar pengajuan berstatus APPROVED (Siap Dibayar): memposting satu jurnal seimbang dari akun kas/bank yang dipilih pada paymentDate dan mengubah status menjadi PAID. Jenis uang muka/perjalanan dinas memunculkan kewajiban pertanggungjawaban bila type.requiresSettlement.
+**Ringkasan:** Keuangan membayar pengajuan berstatus APPROVED (Siap Dibayar): memposting satu jurnal seimbang dari akun kas/bank yang dipilih pada paymentDate dan mengubah status menjadi PAID. Reimbursement yang bebannya sudah dibukukan saat disetujui (payreq_get accrual terisi) melunasi hutangnya; paymentDate paling awal = accrual.payFrom. Jenis uang muka/perjalanan dinas memunculkan kewajiban pertanggungjawaban bila type.requiresSettlement.
 
 - **Risk / tier:** `critical` / Wajib-Approve
 - **Draft-capable:** tidak (efek langsung)
@@ -993,7 +1011,7 @@ Aturan penting: setiap jurnal seimbang; hanya pertanggungjawaban yang bisa mempo
 
 **Isi hasil:** Pengajuan berstatus PAID + nomor jurnal pembayaran.
 
-**Efek pembukuan/stok:** Jurnal JV-… (status Submitted): jenis biasa → DR akun biaya per baris (dikelompokkan per akun) / CR Kas/Bank (akun CASH); CASH_ADVANCE & TRAVEL → DR Uang Muka Karyawan (1.5.6) / CR Kas/Bank. Tahun buku harus terbuka. Tidak ada efek stok.
+**Efek pembukuan/stok:** Jurnal JV-… (status Submitted): jenis biasa → DR akun biaya per baris (dikelompokkan per akun) / CR Kas/Bank (akun CASH); reimbursement ber-accrual → DR Hutang Reimburse Karyawan (akun yang memegang saldonya) / CR Kas/Bank; CASH_ADVANCE & TRAVEL → DR Uang Muka Karyawan (1.5.6) / CR Kas/Bank. Tahun buku harus terbuka. Tidak ada efek stok.
 
 **Teks konfirmasi:** BAYAR Pengajuan Pembayaran {id} dari akun {cashAccountId} tanggal {paymentDate}? Jurnal kas/bank akan diposting.
 
@@ -1013,6 +1031,7 @@ Aturan penting: setiap jurnal seimbang; hanya pertanggungjawaban yang bisa mempo
 - 400: tahun buku ditutup
 - 400 PERIOD_LOCKED: tanggal dokumen pada atau sebelum tanggal kunci periode bulanan (period_lock_get); minta pemegang hak period.lock memundurkan kunci
 - 400 ACCOUNT_CONTROL: akun biaya adalah akun kontrol (Piutang/Hutang Usaha, Persediaan, Hutang Belum Tagih, Uang Muka Customer/Supplier), akun PPN, atau akun akumulasi penyusutan, uang jaminan proyek, dan hutang reimburse karyawan; pengajuan dana tidak pernah boleh memakai akun itu, juga untuk Admin (akun aset tetap 1.6.x boleh). Pilih akun beban; bayar Supplier lewat pay_record, uang muka lewat modul Uang Muka
+- 400 PAYMENT_BEFORE_ACCRUAL: tanggal bayar sebelum hutang reimburse dibukukan; pakai accrual.payFrom atau sesudahnya
 
 **Tool terkait:** [`payreq_set_accounts`](#payreq_set_accounts), [`payreq_cancel_payment`](#payreq_cancel_payment), [`coa_flat`](akuntansi.md#coa_flat)
 
@@ -1128,7 +1147,7 @@ Aturan penting: setiap jurnal seimbang; hanya pertanggungjawaban yang bisa mempo
 
 ### payreq_set_accounts
 
-**Ringkasan:** Keuangan menetapkan/mengubah akun biaya per baris rincian pada tahap PENDING_FINANCE, PENDING_DIRECTOR atau APPROVED (sebelum dibayar). Akun harus akun detail aktif.
+**Ringkasan:** Keuangan menetapkan/mengubah akun biaya per baris rincian pada tahap PENDING_FINANCE, PENDING_DIRECTOR atau APPROVED (sebelum dibayar). Akun harus akun detail aktif. Reimbursement yang bebannya sudah dibukukan saat disetujui tidak bisa diganti akunnya.
 
 - **Risk / tier:** `write` / Draft/Approve
 - **Draft-capable:** tidak (efek langsung)
@@ -1177,7 +1196,7 @@ Aturan penting: setiap jurnal seimbang; hanya pertanggungjawaban yang bisa mempo
 
 **Isi hasil:** Pengajuan dengan akun biaya terbaru.
 
-**Efek pembukuan/stok:** Tidak ada efek GL/stok; menentukan akun DR jurnal saat dibayar.
+**Efek pembukuan/stok:** Tidak ada efek GL/stok; menentukan akun DR jurnal saat dibayar, atau saat disetujui untuk reimbursement.
 
 **Teks konfirmasi:** Atur akun biaya {lineAccounts} baris pada pengajuan {id}?
 
@@ -1187,6 +1206,7 @@ Aturan penting: setiap jurnal seimbang; hanya pertanggungjawaban yang bisa mempo
 - 400: tahap tidak sesuai
 - 400: akun bukan akun detail aktif
 - 400 ACCOUNT_CONTROL: akun biaya adalah akun kontrol (Piutang/Hutang Usaha, Persediaan, Hutang Belum Tagih, Uang Muka Customer/Supplier), akun PPN, atau akun akumulasi penyusutan, uang jaminan proyek, dan hutang reimburse karyawan; pengajuan dana tidak pernah boleh memakai akun itu, juga untuk Admin (akun aset tetap 1.6.x boleh). Pilih akun beban; bayar Supplier lewat pay_record, uang muka lewat modul Uang Muka
+- 400 PR_ACCRUED: beban sudah dibukukan; batalkan pengajuannya lalu ajukan ulang
 
 **Tool terkait:** [`coa_flat`](akuntansi.md#coa_flat), [`payreq_approve`](#payreq_approve), [`payreq_pay`](#payreq_pay)
 
