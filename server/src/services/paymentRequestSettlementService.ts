@@ -200,14 +200,19 @@ async function journalInputOf(tx: Tx, pr: RequestRow, settlementDay: string, inp
     if (la.expenseAccountId) await assertExpenseAccount(tx, la.expenseAccountId, 'Akun biaya');
   }
   const holding = await loadAdvanceHolding(tx, pr.journalEntryId);
+  const accountOf = (r: (typeof rows)[number]) => (overrides.has(r.id) ? (overrides.get(r.id) as string | null) : r.expenseAccountId);
+  const assetAccounts = await tx.systemAccountMapping.findMany({
+    where: { role: 'FIXED_ASSET', accountId: { in: rows.flatMap((r) => accountOf(r) ?? []) } }, select: { accountId: true },
+  });
   return {
     holding,
     lines: rows.map((r) => ({
       id: r.id,
       description: r.description,
       amount: r.amount.toString(),
-      expenseAccountId: overrides.has(r.id) ? (overrides.get(r.id) as string | null) : r.expenseAccountId,
+      expenseAccountId: accountOf(r),
       expenseDay: r.expenseDate ? businessDay(r.expenseDate) : null,
+      isFixedAsset: assetAccounts.some((a) => a.accountId === accountOf(r)),
     })),
     advanceAmount: pr.totalAmount.toString(),
     advanceAccountId: holding && advanceHeldOn(holding),

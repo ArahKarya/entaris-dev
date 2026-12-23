@@ -7,6 +7,7 @@
  * the end of both years:
  * - spent after the payment, before it (with and without the payable role), more than the advance;
  * - December locked or closed: 1 January, with the origin day in the narration and the sourceKey;
+ * - a fixed asset dearer than the advance stays in one journal, so the asset register can link it;
  * - the advance role moved to another account, once or twice, between payment and settlement;
  * - a settlement date after today is refused, also when no journal falls on it;
  * - cancel posting voids every journal or none, also a settlement of a release with one journal;
@@ -37,7 +38,7 @@ import { voidJournalByIdInTx } from '../../utils/journalCancel';
 import { createFiscalYear } from '../helpers/periodFixture';
 import { createCapUser } from '../helpers/rbacFixture';
 import { assertReportsAgree, leaf } from '../helpers/reportFixture';
-import { createRegisterWorld, paidAdvance, type RegisterWorld } from '../helpers/registerFixture';
+import { assertRegistersMatchGl, createRegisterWorld, paidAdvance, registerAsset, registerDifferences, type RegisterWorld } from '../helpers/registerFixture';
 
 const hasDb = !!process.env.DATABASE_URL;
 const d = hasDb ? describe : describe.skip;
@@ -103,11 +104,11 @@ const settlementRows = (expenseAccountId: string, spent: Spent) => spent.map(([d
 }));
 
 /** 5 jt paid on `paidDay`, the realization waiting for Finance. */
-async function pendingSettlement(tx: Tx, w: RegisterWorld, paidDay: string, spent: Spent) {
+async function pendingSettlement(tx: Tx, w: RegisterWorld, paidDay: string, spent: Spent, accountId = w.accounts.expense.id) {
   const advance = await paidAdvance(tx, w, { day: paidDay, amount: 5 * JT });
   await tx.paymentRequest.update({
     where: { id: advance.request.id },
-    data: { settlementStatus: 'PENDING_FINANCE', settlementLines: { create: settlementRows(w.accounts.expense.id, spent) } },
+    data: { settlementStatus: 'PENDING_FINANCE', settlementLines: { create: settlementRows(accountId, spent) } },
   });
   return { id: advance.request.id, finance: advance.finance };
 }
@@ -200,6 +201,23 @@ d('settlement journals per expense month (E8-R9)', () => {
       expect(await gl(tx, w.registers.reimbursePayable.id, `${Y}-12-31`)).toBe(december === 6 ? -1 : 0);
       expect(await gl(tx, w.accounts.cash.id, `${NEXT}-01-09`)).toBe(cashBefore);
       expect(await gl(tx, w.accounts.cash.id, JAN10)).toBe(cashBefore - 1);
+      await expectSettled(tx, w, [`${Y}-12-31`, JAN10]);
+    });
+  });
+
+  it('a machine of 6 jt from 5 jt last month, without the payable role: one journal, linked to the asset at full cost', async () => {
+    await inWorld(async (tx, w) => {
+      await unmapPayable(tx);
+      const yearEnds = [`${Y}-12-31`, `${NEXT}-12-31`];
+      const before = await Promise.all(yearEnds.map((day) => registerDifferences(tx, day, ['assets'])));
+      const s = await pendingSettlement(tx, w, `${Y}-12-20`, [[`${Y}-12-22`, 6]], w.registers.fixedAsset.id);
+      const preview = await previewSettlementInTx(tx, s.id, { settlementDate: JAN10, cashAccountId: w.accounts.cash.id }, { now: at(JAN10) });
+      expect(preview.warnings).toEqual([expect.stringContaining(`Belanja bulan ${Y}-12 dibebankan pada ${JAN10}, terlambat 1 bulan`)]);
+      const { journal, journals } = await post(tx, w, s);
+      expect(journals).toHaveLength(1);
+      expect(await gl(tx, w.registers.fixedAsset.id, `${Y}-12-31`)).toBe(0);
+      await registerAsset(w, { day: JAN10, cost: 6 * JT, months: 60, journalId: journal.id });
+      for (const [i, day] of yearEnds.entries()) await assertRegistersMatchGl(tx, day, { registers: ['assets'], before: before[i] });
       await expectSettled(tx, w, [`${Y}-12-31`, JAN10]);
     });
   });

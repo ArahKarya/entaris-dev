@@ -131,6 +131,8 @@ export interface SettlementLineInput {
   expenseAccountId: string | null;
   /** Business day (YYYY-MM-DD) spent; null = the settlement date. */
   expenseDay?: string | null;
+  /** The expense account is mapped to FIXED_ASSET: the line is never split over two journals. */
+  isFixedAsset?: boolean;
 }
 
 export type SettlementMode = 'EXACT' | 'RETURN' | 'REIMBURSE';

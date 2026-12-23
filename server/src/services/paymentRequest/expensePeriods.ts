@@ -13,6 +13,9 @@
 // The advance covers the oldest month first. What an earlier month spent beyond it is owed to the
 // employee (payable, paid out on the settlement date), or, without that account, expensed on the
 // settlement date (late). The advance account is therefore never credited before it was debited.
+// That split never cuts a fixed asset line: an asset is linked to the one journal that carries its cost
+// (services/assets/fixedAssetAcquisition.ts). One the advance does not cover whole waits for the
+// settlement date, and the part of the advance it left unused is credited there.
 
 import Decimal from 'decimal.js';
 import { businessMonthRange } from '../../utils/businessDate';
@@ -23,6 +26,8 @@ export interface PeriodExpenseLine {
   expenseAccountId: string | null;
   /** Business day (YYYY-MM-DD) the money was spent; null (requests older than the rule) = the settlement date. */
   expenseDay?: string | null;
+  /** The account is mapped to FIXED_ASSET: the line stays in one journal. */
+  isFixedAsset?: boolean;
 }
 
 export interface PeriodPlanInput {
@@ -92,13 +97,17 @@ function monthsBetween(from: string, to: string): number {
 
 const totalOf = (lines: readonly PeriodExpenseLine[]): Decimal => lines.reduce((sum, l) => sum.plus(l.amount), ZERO);
 
-/** The first `amount` of the lines, in their order, and the rest; the line on the boundary is split. */
+/**
+ * What `amount` covers of the lines, and the rest. Fixed asset lines come first and only whole; then the
+ * others in their order, the one on the boundary split. `covered` adds up to less than `amount` when an
+ * asset line does not fit and the other lines do not use it up.
+ */
 function splitLines(lines: readonly PeriodExpenseLine[], amount: Decimal): { covered: PeriodExpenseLine[]; rest: PeriodExpenseLine[] } {
   let left = amount;
   const covered: PeriodExpenseLine[] = [];
   const rest: PeriodExpenseLine[] = [];
-  for (const line of lines) {
-    const take = Decimal.min(left, line.amount);
+  for (const line of [...lines.filter((l) => l.isFixedAsset), ...lines.filter((l) => !l.isFixedAsset)]) {
+    const take = line.isFixedAsset && left.lt(line.amount) ? ZERO : Decimal.min(left, line.amount);
     const over = new Decimal(line.amount).minus(take);
     if (take.gt(0)) covered.push({ ...line, amount: take });
     if (over.gt(0)) rest.push({ ...line, amount: over });
@@ -156,6 +165,8 @@ function partsOf(group: MonthGroup, input: PeriodPlanInput): { parts: Part[]; la
     return { parts, late: [] };
   }
   const split = splitLines(lines, covered);
+  const early = totalOf(split.covered);
+  const held = covered.minus(early);
   const coveredDay = advancePaid ? monthEnd : paymentDay;
   const late = (bookedDay: string, amount: Decimal): LateExpense[] => {
     const months = monthsBetween(month, monthOf(bookedDay));
@@ -163,10 +174,10 @@ function partsOf(group: MonthGroup, input: PeriodPlanInput): { parts: Part[]; la
   };
   return {
     parts: [
-      { originDay: coveredDay, expenses: split.covered, advanceSpent: covered },
-      { originDay: settlementDay, expenses: split.rest, cashPaid: over },
+      { originDay: coveredDay, expenses: split.covered, advanceSpent: early },
+      { originDay: settlementDay, expenses: split.rest, advanceSpent: held, cashPaid: over },
     ],
-    late: [...late(coveredDay, covered), ...late(settlementDay, over)],
+    late: [...late(coveredDay, early), ...late(settlementDay, held.plus(over))],
   };
 }
 

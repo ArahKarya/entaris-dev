@@ -140,6 +140,36 @@ describe('planExpensePeriods', () => {
   });
 });
 
+describe('a fixed asset line without the payable role (10.P1b x 10.A4a)', () => {
+  /** Advance 100 jt paid 5 January, settled 10 February; [amount in millions, account, fixed asset]. */
+  const spend = (lines: Array<[number, string, boolean]>, paid = '2026-01-05') => planExpensePeriods({
+    lines: lines.map(([amount, expenseAccountId, isFixedAsset]) => ({ description: 'L', amount: amount * JT, expenseAccountId, isFixedAsset, expenseDay: '2026-01-20' })),
+    advance: new Decimal(100 * JT), paymentDay: paid, settlementDay: '2026-02-10', payableMapped: false,
+  });
+  const perAccount = (p: PeriodPlan) => p.postings.map((x) => [x.originDay, ...x.expenses.map((l) => [l.expenseAccountId, jt(new Decimal(l.amount))])]);
+
+  it('dearer than the advance: whole on the settlement date, with all of the advance', () => {
+    const p = spend([[120, 'machine', true]]);
+    expect(p.postings.map(brief)).toEqual([{ day: '2026-02-10', expense: 120, spent: 100, cash: 20 }]);
+    expect(p.late).toEqual([{ month: '2026-01', bookedDay: '2026-02-10', months: 1 }]);
+    assertSound(p, '2026-01-05', 100);
+  });
+
+  it('within the advance: whole at the end of its month, another expense is split instead', () => {
+    const p = spend([[50, 'cost', false], [70, 'machine', true]]);
+    expect(perAccount(p)).toEqual([['2026-01-31', ['machine', 70], ['cost', 30]], ['2026-02-10', ['cost', 20]]]);
+    expect(p.postings.map(brief)).toEqual([{ day: '2026-01-31', expense: 100, spent: 100 }, { day: '2026-02-10', expense: 20, cash: 20 }]);
+    assertSound(p, '2026-01-05', 100);
+  });
+
+  it('two assets of which one fits: the other waits, and what is left of the advance is credited with it', () => {
+    const p = spend([[60, 'a', true], [60, 'b', true]]);
+    expect(perAccount(p)).toEqual([['2026-01-31', ['a', 60]], ['2026-02-10', ['b', 60]]]);
+    expect(p.postings.map(brief)).toEqual([{ day: '2026-01-31', expense: 60, spent: 60 }, { day: '2026-02-10', expense: 60, spent: 40, cash: 20 }]);
+    assertSound(p, '2026-01-05', 100);
+  });
+});
+
 describe('planAccrualPeriods', () => {
   const accrual = (spent: Array<[string, number]>, approved: string) =>
     planAccrualPeriods(spent.map(([expenseDay, amount]) => ({ description: 'L', amount: amount * JT, expenseAccountId: 'x', expenseDay })), approved).map(brief);
