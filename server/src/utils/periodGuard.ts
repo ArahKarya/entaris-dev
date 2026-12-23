@@ -254,6 +254,16 @@ export async function assertPeriodOpen(
 }
 
 /**
+ * Share-locks a fiscal year as assertPeriodOpen does, whether it is open or closed: for a posting that
+ * depends on the state of a year it is not dated in (the origin of a repair journal). The caller reads
+ * the state after it. A missing year is skipped.
+ */
+export async function holdFiscalYear(tx: Tx, fiscalYearId: string, label: PeriodLabel): Promise<void> {
+  const fy = await tx.fiscalYear.findUnique({ where: { id: fiscalYearId } });
+  if (fy) await lockFiscalYearRow(tx, fy, label);
+}
+
+/**
  * assertPeriodOpen for every reference given: the fiscal-year check once per distinct date or
  * fiscal year, the lock date once per distinct business day. Edit and cancel paths pass the
  * document's date and its stored fiscal year: an older edit that moved the date can leave the
