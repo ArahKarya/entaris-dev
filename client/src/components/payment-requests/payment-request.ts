@@ -5,6 +5,7 @@
 import api from '@/lib/api';
 import i18n from '@/i18n';
 import { formatRupiah, toNumber, type NumericInput } from '@/lib/format';
+import type { RequestJournal } from './journals';
 
 export const PR_ENDPOINT = '/payment-requests';
 
@@ -230,6 +231,8 @@ export interface PaymentRequestDetail {
   settlementSupervisor: { id: string; fullName: string } | null;
   settlementCashAccount: AccountRef | null;
   settlementJournal: { id: string; entryNumber: string; status: string } | null;
+  /** Active journals besides the payment: one per expense month of the settlement. */
+  journals: RequestJournal[];
   settlementLines: SettlementLine[];
   /** Set while the advance is paid but not fully settled. */
   advanceAge: { days: number; overdue: boolean; overdueDays: number } | null;
@@ -271,14 +274,29 @@ export interface SettlementPreviewLine {
   description: string;
 }
 
+export interface SettlementPreviewJournal {
+  /** Day the entry belongs to. */
+  originDay: string;
+  /** The journal's own date; null while it cannot be posted (see `problems`). */
+  day: string | null;
+  /** Dated in the open period because its own period is locked or closed. */
+  moved: boolean;
+  lines: SettlementPreviewLine[];
+}
+
 export interface SettlementPreview {
   realized: number;
   advance: number;
   difference: number;
   mode: 'EXACT' | 'RETURN' | 'REIMBURSE';
   cashRequired: boolean;
+  /** All journals taken together. */
   lines: SettlementPreviewLine[];
+  /** What will be posted, oldest first. */
+  journals: SettlementPreviewJournal[];
+  /** Blocks posting. */
   problems: string[];
+  warnings: string[];
 }
 
 export interface PaymentRequestSummary {

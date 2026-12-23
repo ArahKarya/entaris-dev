@@ -1,0 +1,109 @@
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { MemoryRouter, Route, Routes } from 'react-router-dom';
+
+const { get, post, put } = vi.hoisted(() => ({ get: vi.fn(), post: vi.fn(), put: vi.fn() }));
+vi.mock('@/lib/api', () => ({ default: { get, post, put, delete: vi.fn(), defaults: {} } }));
+vi.mock('sonner', () => ({ toast: { success: vi.fn(), error: vi.fn() } }));
+
+import { PaymentRequestForm } from './PaymentRequestForm';
+import { PaymentRequestSettlementPage } from './PaymentRequestSettlement';
+import type { PaymentRequestDetail, PrKind } from '@/components/payment-requests/payment-request';
+import { advanceDetail } from '@/components/payment-requests/testFixtures';
+
+const META = { me: null, lastPayee: null, openAdvances: { count: 0, amount: 0, overdueCount: 0, overdueAmount: 0, oldestDays: 0 }, overdueDays: 14 };
+
+function open(path: string, detail: PaymentRequestDetail) {
+  get.mockImplementation(async (url: string) => {
+    if (url.endsWith('/meta')) return { data: META };
+    return { data: url === '/payment-requests/pr-1' ? detail : [] };
+  });
+  render(
+    <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
+      <MemoryRouter initialEntries={[path]}>
+        <Routes>
+          <Route path="/payment-requests/:id/edit" element={<PaymentRequestForm />} />
+          <Route path="/payment-requests/:id/settlement" element={<PaymentRequestSettlementPage />} />
+          <Route path="/payment-requests/:id" element={<p>Detail</p>} />
+        </Routes>
+      </MemoryRouter>
+    </QueryClientProvider>,
+  );
+}
+
+const base = advanceDetail();
+const draftOf = (kind: PrKind) => advanceDetail({
+  status: 'DRAFT', settlementStatus: null, journalEntry: null, type: { ...base.type, kind }, actions: { ...base.actions, edit: true, submit: true },
+});
+const dateField = (n: number) => screen.getByRole('textbox', { name: `Tanggal belanja baris ${n}` });
+const typeDate = (n: number, value: string) => fireEvent.change(dateField(n), { target: { value } });
+const click = async (name: string) => fireEvent.click(await screen.findByRole('button', { name }));
+const MISSING = 'Isi tanggal belanja baris 1 sebelum mengajukan.';
+
+beforeEach(() => {
+  [get, post, put].forEach((m) => m.mockReset());
+  put.mockResolvedValue({ data: { id: 'pr-1' } });
+  post.mockResolvedValue({ data: {} });
+});
+
+describe('expense date in the request form', () => {
+  it.each(['REIMBURSEMENT', 'VENDOR_PAYMENT', 'OTHER'] as const)('%s without a date is refused in the form', async (kind) => {
+    open('/payment-requests/pr-1/edit', draftOf(kind));
+    await click('Ajukan');
+    expect(screen.getByText(MISSING)).toBeInTheDocument();
+    expect(dateField(1)).toBeInvalid();
+    expect(put).not.toHaveBeenCalled();
+
+    typeDate(1, '25/09/2026');
+    await click('Ajukan');
+    await waitFor(() => expect(post).toHaveBeenCalledWith('/payment-requests/pr-1/submit'));
+    expect(put.mock.calls[0]![1].lines[0].expenseDate).toBe('2026-09-25');
+  });
+
+  it('saves a draft without a date', async () => {
+    open('/payment-requests/pr-1/edit', draftOf('REIMBURSEMENT'));
+    await click('Simpan Draf');
+    await waitFor(() => expect(put).toHaveBeenCalled());
+    expect(post).not.toHaveBeenCalled();
+  });
+
+  it('submits an advance without dates: it only plans the costs', async () => {
+    open('/payment-requests/pr-1/edit', draftOf('CASH_ADVANCE'));
+    await click('Ajukan');
+    await waitFor(() => expect(post).toHaveBeenCalledWith('/payment-requests/pr-1/submit'));
+  });
+});
+
+describe('expense date in the settlement', () => {
+  const fill = (n: number, description: string, amount: string) => {
+    fireEvent.change(screen.getByRole('textbox', { name: `Uraian baris ${n}` }), { target: { value: description } });
+    fireEvent.change(screen.getByLabelText(`Nominal baris ${n}`), { target: { value: amount } });
+  };
+
+  it('is required to submit, and an added line starts with the date of the line before it', async () => {
+    open('/payment-requests/pr-1/settlement', base);
+    await screen.findByRole('button', { name: 'Ajukan' });
+    fill(1, 'Hotel', '3000000');
+    await click('Ajukan');
+    expect(screen.getByText(MISSING)).toBeInTheDocument();
+    expect(put).not.toHaveBeenCalled();
+
+    typeDate(1, '22/12/2026');
+    await click('Tambah baris');
+    expect(dateField(2)).toHaveValue('22/12/2026');
+    fill(2, 'Bensin', '2000000');
+    await click('Ajukan');
+    await waitFor(() => expect(post).toHaveBeenCalledWith('/payment-requests/pr-1/settlement/submit'));
+    expect(put.mock.calls[0]![1].lines.map((l: { expenseDate: string }) => l.expenseDate)).toEqual(['2026-12-22', '2026-12-22']);
+  });
+
+  it('a trip starts from its plan and still needs the dates', async () => {
+    open('/payment-requests/pr-1/settlement', advanceDetail({ type: { ...base.type, kind: 'TRAVEL' } }));
+    await click('Ajukan');
+    expect(screen.getByText(MISSING)).toBeInTheDocument();
+    typeDate(1, '23/12/2026');
+    await click('Transportasi');
+    expect(dateField(2)).toHaveValue('23/12/2026');
+  });
+});

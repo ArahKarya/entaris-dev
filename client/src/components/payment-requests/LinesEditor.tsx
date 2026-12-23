@@ -5,16 +5,20 @@ import { Input } from '@/components/ui/input';
 import { DateInput } from '@/components/shared';
 import { formatMoney } from './payment-request';
 import { MoneyInput } from './MoneyInput';
-import { linesTotal, newLine, type DraftLine } from './lines';
+import { isBlankLine, linesTotal, newLine, type DraftLine } from './lines';
 
 interface LinesEditorProps {
   lines: DraftLine[];
   onChange: (lines: DraftLine[]) => void;
   error?: string;
+  /** Every line needs an expense date to be submitted; an added line starts with the date of the line before it. */
+  dateRequired?: boolean;
+  /** Mark filled lines without a date (after a refused submission). */
+  showMissingDates?: boolean;
 }
 
 /** Editable expense lines with a running total (stacked cards on mobile, a grid on desktop). */
-export function LinesEditor({ lines, onChange, error }: LinesEditorProps) {
+export function LinesEditor({ lines, onChange, error, dateRequired = false, showMissingDates = false }: LinesEditorProps) {
   const { t } = useTranslation('finance');
   const update = (key: string, patch: Partial<DraftLine>) =>
     onChange(lines.map((l) => (l.key === key ? { ...l, ...patch } : l)));
@@ -24,7 +28,10 @@ export function LinesEditor({ lines, onChange, error }: LinesEditorProps) {
     <div className="space-y-3">
       <div className="hidden grid-cols-[minmax(0,1fr)_10rem_11rem_2.25rem] gap-2 px-1 text-xs font-medium uppercase tracking-wide text-muted-foreground md:grid">
         <span>{t('linesEditor.description')}</span>
-        <span>{t('linesEditor.expenseDate')}</span>
+        <span>
+          {t('linesEditor.expenseDate')}
+          {dateRequired && <span className="text-danger-text" aria-hidden> *</span>}
+        </span>
         <span className="text-right">{t('linesEditor.amount')}</span>
         <span className="sr-only">{t('linesEditor.remove')}</span>
       </div>
@@ -46,7 +53,13 @@ export function LinesEditor({ lines, onChange, error }: LinesEditorProps) {
               <label htmlFor={`${l.key}-date`} className="sr-only">
                 {t('linesEditor.rowDate', { n: i + 1 })}
               </label>
-              <DateInput id={`${l.key}-date`} value={l.expenseDate} onChange={(v) => update(l.key, { expenseDate: v })} />
+              <DateInput
+                id={`${l.key}-date`}
+                value={l.expenseDate}
+                onChange={(v) => update(l.key, { expenseDate: v })}
+                required={dateRequired}
+                aria-invalid={(showMissingDates && !isBlankLine(l) && !l.expenseDate) || undefined}
+              />
             </div>
             <MoneyInput aria-label={t('linesEditor.rowAmount', { n: i + 1 })} value={l.amount} onChange={(v) => update(l.key, { amount: v })} />
             <Button
@@ -64,7 +77,7 @@ export function LinesEditor({ lines, onChange, error }: LinesEditorProps) {
         ))}
       </ol>
       <div className="flex flex-wrap items-center justify-between gap-3 border-t border-border pt-3">
-        <Button type="button" variant="outline" size="sm" onClick={() => onChange([...lines, newLine()])} disabled={lines.length >= 100}>
+        <Button type="button" variant="outline" size="sm" onClick={() => onChange([...lines, newLine(dateRequired ? { expenseDate: lines.at(-1)?.expenseDate ?? '' } : {})])} disabled={lines.length >= 100}>
           <Plus aria-hidden />
           {t('linesEditor.addRow')}
         </Button>

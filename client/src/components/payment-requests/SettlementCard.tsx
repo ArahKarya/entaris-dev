@@ -1,11 +1,12 @@
-import { Link } from 'react-router-dom';
 import { Trans, useTranslation } from 'react-i18next';
-import { AlertTriangle, BookOpen, ClipboardCheck } from 'lucide-react';
+import { AlertTriangle, ClipboardCheck } from 'lucide-react';
 import { formatDate, formatDateTime, toNumber } from '@/lib/format';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { StatusBadge } from '@/components/shared';
 import { AttachmentPicker } from './AttachmentPicker';
+import { JournalList } from './JournalList';
+import { settlementJournals } from './journals';
 import { PlanVsActual } from './PlanVsActual';
 import { TRAVEL_CATEGORY_LABEL, formatMoney, type PaymentRequestDetail } from './payment-request';
 
@@ -19,6 +20,7 @@ export function SettlementCard({ pr, onFill }: { pr: PaymentRequestDetail; onFil
   const lines = pr.settlementLines;
   const realized = lines.reduce((s, l) => s + (toNumber(l.amount) ?? 0), 0);
   const diff = Math.round((realized - advance) * 100) / 100;
+  const journals = settlementJournals(pr);
   const attachments = pr.attachments.filter((a) => a.scope === 'SETTLEMENT');
   const age = pr.advanceAge;
   const canFill = pr.actions.settlement.edit;
@@ -130,19 +132,10 @@ export function SettlementCard({ pr, onFill }: { pr: PaymentRequestDetail; onFil
               <div className="flex justify-between gap-3"><dt className="text-muted-foreground">{t('settlementCard.cash')}</dt><dd className="text-right">{pr.settlementCashAccount.accountNumber} · {pr.settlementCashAccount.name}</dd></div>
             )}
             {pr.settlementReference && <div className="flex justify-between gap-3"><dt className="text-muted-foreground">{t('settlementCard.reference')}</dt><dd>{pr.settlementReference}</dd></div>}
-            {pr.settlementJournal && (
+            {journals.length > 0 && (
               <div className="flex justify-between gap-3">
                 <dt className="text-muted-foreground">{t('settlementCard.journal')}</dt>
-                <dd>
-                  {pr.actions.viewJournal ? (
-                    <Link to={`/gl?q=${encodeURIComponent(pr.settlementJournal.entryNumber)}`} className="inline-flex items-center gap-1 text-primary hover:underline">
-                      <BookOpen className="size-3.5" aria-hidden />
-                      {pr.settlementJournal.entryNumber}
-                    </Link>
-                  ) : (
-                    pr.settlementJournal.entryNumber
-                  )}
-                </dd>
+                <dd><JournalList journals={journals} canView={pr.actions.viewJournal} className="text-right" /></dd>
               </div>
             )}
           </dl>

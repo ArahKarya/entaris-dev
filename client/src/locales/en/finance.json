@@ -1578,8 +1578,7 @@
       "date": "Payment date",
       "source": "Paid from",
       "reference": "Reference",
-      "paidBy": "Paid by",
-      "journal": "Journal"
+      "paidBy": "Paid by"
     },
     "history": "History",
     "dialogs": {
@@ -1606,7 +1605,7 @@
       "cancelReason": "Reason for cancelling",
       "settleCancelPosting": {
         "title": "Cancel the settlement posting for {{number}}?",
-        "description": "The settlement journal is voided; the status returns to Finance verification and the advance is open again.",
+        "description": "Every journal of the settlement is voided; the status returns to Finance verification and the advance is open again.",
         "confirm": "Cancel posting"
       },
       "submit": {
@@ -1636,6 +1635,15 @@
       }
     }
   },
+  "paymentRequestJournals": {
+    "title": "Related journals",
+    "movedFrom": "original date {{date}}",
+    "kind": {
+      "PAYMENT": "Payment",
+      "ACCRUAL": "Expense accrual",
+      "SETTLEMENT": "Settlement"
+    }
+  },
   "paymentRequestForm": {
     "loading": "Loading form…",
     "toast": {
@@ -1651,7 +1659,8 @@
       "supplier": "Choose a supplier.",
       "lineIncomplete": "Every line needs a description and an amount greater than 0.",
       "noLines": "Add at least one cost line.",
-      "attachmentRequired": "This request type requires a supporting attachment."
+      "attachmentRequired": "This request type requires a supporting attachment.",
+      "expenseDate": "Fill in the expense date on row {{n}} before submitting."
     },
     "editTitle": "Edit request",
     "editTitleNumber": "Edit {{number}}",
@@ -1684,7 +1693,8 @@
       "travelTitle": "Planned travel costs",
       "title": "Cost details",
       "travelHint": "Estimated cost per category, used for comparison at settlement. All amounts are in Rupiah (IDR). Finance chooses the expense accounts.",
-      "hint": "All amounts are in Rupiah (IDR). Finance chooses the expense accounts during verification."
+      "hint": "All amounts are in Rupiah (IDR). Finance chooses the expense accounts during verification.",
+      "dateRequired": "An expense date is required to submit."
     },
     "attachments": {
       "title": "Attachments",
@@ -1721,7 +1731,8 @@
     },
     "errors": {
       "lineIncomplete": "Every line needs a description and an amount greater than 0.",
-      "noLines": "Add at least one actual expense line."
+      "noLines": "Add at least one actual expense line.",
+      "expenseDate": "Fill in the expense date on row {{n}} before submitting."
     },
     "title": "Settlement",
     "titleWithNumber": "Settlement {{number}}",
@@ -1746,7 +1757,8 @@
       "title": "Actual expenses",
       "travelHint": "Starts from the travel plan. Change amounts to what was actually spent, and add or remove lines.",
       "hint": "Record the expenses that actually happened.",
-      "actual": "Actual"
+      "actual": "Actual",
+      "dateRequired": "An expense date is required to submit, because each expense is booked in the month it was made."
     },
     "planVsActual": "Planned vs actual",
     "receipts": {
@@ -2639,7 +2651,7 @@
     "linesLegend": "Expense account per actual line",
     "lineAccount": "Expense account, row {{n}}",
     "date": "Settlement date",
-    "dateHint": "Dates in a closed fiscal year are rejected.",
+    "dateHint": "No later than today. Expenses of earlier months are booked in their own month.",
     "reference": "Reference",
     "referenceHint": "Optional, e.g. deposit/transfer receipt number.",
     "note": "Finance note",
@@ -2651,7 +2663,16 @@
     },
     "problems": "Still needed",
     "cancel": "Cancel",
-    "submit": "Post"
+    "submit": "Post",
+    "journals": {
+      "label": "Journals to be created",
+      "title": "Journal {{n}} of {{total}} · {{date}}",
+      "blocked": "Journal {{n}} of {{total}} · {{date}} · cannot be posted yet",
+      "moved": "Moved to the open period",
+      "movedFrom": "Original date {{date}}."
+    },
+    "warnings": "Warnings",
+    "previewFailed": "Could not calculate the journal preview."
   },
   "systemAccountsTab": {
     "errors": {

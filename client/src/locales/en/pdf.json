@@ -815,7 +815,8 @@
       "exact": "Difference",
       "empty": "No actual expenses yet.",
       "postedTitle": "POSTED BY FINANCE",
-      "cash": "Cash/Bank"
+      "cash": "Cash/Bank",
+      "movedFrom": "original date {{date}}"
     },
     "signatures": {
       "requester": "Requester",

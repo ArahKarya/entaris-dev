@@ -815,7 +815,8 @@
       "exact": "Selisih",
       "empty": "Belum ada rincian realisasi.",
       "postedTitle": "DIPOSTING KEUANGAN",
-      "cash": "Kas/Bank"
+      "cash": "Kas/Bank",
+      "movedFrom": "tanggal asal {{date}}"
     },
     "signatures": {
       "requester": "Pengaju",
