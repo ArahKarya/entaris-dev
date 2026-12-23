@@ -2,8 +2,9 @@
  * Accounts of purchase invoice lines that bring no goods (E5-R10, plan §2.7, owner decisions #9-#11).
  * A line without inventory item and without STT line (a service, or goods by name only) either is
  * landed cost (`isLandedCost`, spread over the STT lines of the same invoice by DPP) or is booked to
- * its own `accountId`, which must pass PURCHASE_LINE_RULE. biayaLain follows the same rule: with
- * `biayaLainAccountId` it goes to that account, else it is landed cost, which needs STT lines.
+ * its own `accountId`, which must pass PURCHASE_LINE_RULE, or PURCHASE_ASSET_LINE_RULE when the account
+ * is mapped to FIXED_ASSET (a fixed asset bought through the invoice, E8-R4; assertAssetLines). biayaLain follows
+ * PURCHASE_LINE_RULE only: with `biayaLainAccountId` it goes to that account, else it is landed cost, which needs STT lines.
  * Nothing falls back to Persediaan any more. A landed-cost line that names `landedTargets` is spread
  * over those STT lines instead, from any Supplier (E5-R14, services/purchaseLandedTargets.ts); it
  * needs no STT line of its own invoice. The same check runs when a purchase invoice is posted,
@@ -17,10 +18,13 @@ import {
   ACCOUNT_GROUP,
   ACCOUNT_INACTIVE,
   ACCOUNT_NOT_FOUND,
+  ACCOUNT_ROLE_REQUIRED,
   ACCOUNT_ROOT_TYPE,
+  PURCHASE_ASSET_LINE_RULE,
   PURCHASE_LINE_INVENTORY,
   PURCHASE_LINE_RULE,
   assertPostableAccounts,
+  loadAllowedRoleAccounts,
 } from './ledger/accountGuard';
 import { PI_LANDED_COST_NO_BASIS, computePurchaseItem, type RawPurchaseItemInput } from './purchaseInvoiceCalc';
 import { allocateLanded, type LandedAllocation } from './purchaseLandedCost';
@@ -43,6 +47,10 @@ export const PI_LINE_ACCOUNT_REQUIRED = 'PI_LINE_ACCOUNT_REQUIRED';
 export const PI_LANDED_COST_NO_RECEIPT = 'PI_LANDED_COST_NO_RECEIPT';
 /** Error code (400): a line with an inventory item or an STT line is marked as landed cost. */
 export const PI_LANDED_COST_LINE_INVALID = 'PI_LANDED_COST_LINE_INVALID';
+/** Error code (400): the lines on a fixed asset account together credit it. */
+export const PI_ASSET_LINE_NEGATIVE = 'PI_ASSET_LINE_NEGATIVE';
+/** Error code (400): a line on a fixed asset account has PPN or PPh. */
+export const PI_ASSET_LINE_TAX = 'PI_ASSET_LINE_TAX';
 
 /** Codes this module refuses a payload with (the resubmit route answers them as 400). */
 export const PI_LINE_ACCOUNT_REFUSALS: readonly string[] = [
@@ -52,11 +60,14 @@ export const PI_LINE_ACCOUNT_REFUSALS: readonly string[] = [
   PI_LANDED_COST_NO_BASIS,
   PI_LANDED_TARGET_INVALID,
   PI_LANDED_TARGET_AFTER_INVOICE,
+  PI_ASSET_LINE_NEGATIVE,
+  PI_ASSET_LINE_TAX,
   ACCOUNT_NOT_FOUND,
   ACCOUNT_GROUP,
   ACCOUNT_INACTIVE,
   ACCOUNT_ROOT_TYPE,
   ACCOUNT_CONTROL,
+  ACCOUNT_ROLE_REQUIRED,
   PURCHASE_LINE_INVENTORY,
 ];
 
@@ -107,8 +118,51 @@ export function purchaseLineKind(line: AccountableLine): PurchaseLineKind {
   return line.isLandedCost ? 'landed' : 'account';
 }
 
+type OwnAccountLine = AccountableLine & { accountId: string };
+
 /**
- * Classifies the lines, checks their accounts against PURCHASE_LINE_RULE and spreads the landed
+ * What the lines on fixed asset accounts may book (PR-10.A5). The purchase journal debits a line's
+ * hargaAkhir, so PPN would be capitalised while the tax report counts it as input VAT, and withheld PPh
+ * would lower the cost without a payable: both are refused until owner decision step 10 #22 is
+ * answered. A deduction line is fine next to a larger line on the same account; a net credit is not,
+ * because no asset can be registered for it and the register would stay above the ledger.
+ */
+function assertAssetLines(lines: readonly OwnAccountLine[]): void {
+  const taxed = lines.find((l) => (l.taxPct ?? 0) > 0 || (l.pphPct ?? 0) > 0);
+  if (taxed) {
+    throw new BusinessError(
+      `Baris aset tetap "${taxed.itemName}" tidak bisa memakai PPN atau PPh. PPN yang tidak dikreditkan: masukkan ke harga dan isi PPN 0. PPN yang dikreditkan atau PPh yang dipotong: minta akuntan mencatat pembeliannya dengan jurnal, lalu tautkan jurnal itu saat mendaftarkan asetnya.`,
+      PI_ASSET_LINE_TAX,
+    );
+  }
+  for (const accountId of new Set(lines.map((l) => l.accountId))) {
+    const onAccount = lines.filter((l) => l.accountId === accountId);
+    const net = onAccount.reduce((sum, l) => sum.plus(computePurchaseItem(l).hargaAkhir), new Decimal(0));
+    if (net.gte(0)) continue;
+    throw new BusinessError(
+      `Baris aset tetap "${onAccount.map((l) => l.itemName).join(', ')}" mengurangi akun asetnya sebesar Rp ${net.neg().toFixed(2)}, padahal tidak ada aset yang bisa didaftarkan dari situ. Potongan harga aset dicatat di Invoice pembelian asetnya, atau di akun beban.`,
+      PI_ASSET_LINE_NEGATIVE,
+    );
+  }
+}
+
+/**
+ * Checks the line accounts and the account of biayaLain. Only a line may take a fixed asset account:
+ * the asset is registered from the invoice's lines (services/assets/assetPurchaseInvoice.ts).
+ */
+async function assertLineAccounts(db: Db, lines: readonly OwnAccountLine[], biayaLainAccountId: string | null): Promise<void> {
+  const lineAccountIds = lines.map((l) => l.accountId);
+  const assetAccounts = lineAccountIds.length > 0 ? await loadAllowedRoleAccounts(db, [PURCHASE_ASSET_LINE_RULE]) : new Map();
+  const assetLineIds = lineAccountIds.filter((id) => assetAccounts.has(id));
+  const otherIds = [...lineAccountIds.filter((id) => !assetAccounts.has(id)), ...(biayaLainAccountId ? [biayaLainAccountId] : [])];
+  if (otherIds.length > 0) await assertPostableAccounts(db, otherIds, PURCHASE_LINE_RULE);
+  if (assetLineIds.length === 0) return;
+  await assertPostableAccounts(db, assetLineIds, PURCHASE_ASSET_LINE_RULE);
+  assertAssetLines(lines.filter((l) => assetAccounts.has(l.accountId)));
+}
+
+/**
+ * Classifies the lines, checks their accounts (assertLineAccounts) and spreads the landed
  * cost over the receipt lines (allocateLandedCost). Reads only (no lock): the accounts are locked
  * by the journal writer later, in the lock order of services/inventory/stockLocks.ts.
  */
@@ -118,7 +172,7 @@ export async function planPurchaseInvoiceLines<L extends AccountableLine>(
 ): Promise<PurchaseLinePlan> {
   const kinds = body.items.map(purchaseLineKind);
   const hasReceipt = kinds.includes('receipt');
-  const accountIds: string[] = [];
+  const accountLines: OwnAccountLine[] = [];
 
   body.items.forEach((line, i) => {
     if (line.isLandedCost && (kinds[i] === 'receipt' || kinds[i] === 'inventory')) {
@@ -136,11 +190,11 @@ export async function planPurchaseInvoiceLines<L extends AccountableLine>(
     if (kinds[i] !== 'account') return;
     if (!line.accountId) {
       throw new BusinessError(
-        `Baris "${line.itemName}" tanpa barang persediaan wajib memilih akun beban atau biaya dibayar dimuka.`,
+        `Baris "${line.itemName}" tanpa barang persediaan wajib memilih akun beban, biaya dibayar dimuka, atau aset tetap.`,
         PI_LINE_ACCOUNT_REQUIRED,
       );
     }
-    accountIds.push(line.accountId);
+    accountLines.push({ ...line, accountId: line.accountId });
   });
 
   const biayaLain = new Decimal(body.biayaLain ?? 0);
@@ -151,8 +205,7 @@ export async function planPurchaseInvoiceLines<L extends AccountableLine>(
       PI_LANDED_COST_NO_RECEIPT,
     );
   }
-  if (biayaLainAccountId) accountIds.push(biayaLainAccountId);
-  if (accountIds.length > 0) await assertPostableAccounts(db, accountIds, PURCHASE_LINE_RULE);
+  await assertLineAccounts(db, accountLines, biayaLainAccountId);
 
   // Read after the accounts, under the STT header locks of the submit (lock step 1b).
   const landedTargets = await loadLandedTargets(db, body);

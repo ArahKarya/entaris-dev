@@ -2936,16 +2936,18 @@
   "assetAcquisition": {
     "source": "Sumber perolehan",
     "sourcePlaceholder": "Pilih…",
-    "sourceHint": "Dari mana harga aset ini masuk ke buku besar.",
+    "sourceHint": "Dari mana harga aset ini masuk ke buku besar. Aset yang dibeli lewat Invoice Pembelian didaftarkan dari detail Invoice-nya.",
     "sources": {
       "NEW_JOURNAL": "Buat jurnal perolehan",
       "LINK_JOURNAL": "Tautkan jurnal yang sudah ada",
+      "LINK_PI": "Invoice Pembelian",
       "OPENING": "Saldo awal",
       "LEGACY": "Aset lama"
     },
     "hints": {
       "NEW_JOURNAL": "Diposting: Dr akun aset, Cr akun lawan, bertanggal perolehan.",
       "LINK_JOURNAL": "Pembeliannya sudah dijurnal. Tidak ada jurnal perolehan baru.",
+      "LINK_PI": "Tidak ada jurnal perolehan baru. Beberapa aset boleh didaftarkan dari Invoice yang sama.",
       "OPENING": "Aset yang sudah dimiliki sebelum tanggal cut-over."
     },
     "confirmHints": {
@@ -2955,6 +2957,8 @@
     "counterAccount": "Akun lawan",
     "counterHint": "Kas, bank, atau hutang leasing/bank. Hutang Usaha tidak bisa dipilih.",
     "costVatHint": "Isi tanpa PPN bila PPN-nya dikreditkan, termasuk PPN bila tidak dapat dikreditkan.",
+    "invoiceCostHint": "Paling banyak {{amount}}, yang dibukukan Invoice dan belum didaftarkan.",
+    "purchaseInvoice": "Invoice Pembelian",
     "journal": "Jurnal pembelian",
     "journalPlaceholder": "Pilih jurnal…",
     "journalSearch": "Cari nomor atau keterangan jurnal…",

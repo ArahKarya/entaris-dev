@@ -13,8 +13,14 @@ export const JOURNAL_LINKED_FIXED_ASSET = 'JOURNAL_LINKED_FIXED_ASSET';
 /** fixed_assets.status of a registration that was taken back: it no longer claims a journal. */
 export const ASSET_CANCELLED = 'Cancelled';
 
-/** Asset numbers named in the message; more are counted. */
+/** Asset numbers named in a message; more are counted. */
 const MAX_NAMED = 5;
+
+/** The numbers of `assets` for a message, the first few by name. */
+export function assetNumbersText(assets: ReadonlyArray<{ assetNumber: string }>): string {
+  const named = assets.slice(0, MAX_NAMED).map((a) => a.assetNumber).join(', ');
+  return assets.length > MAX_NAMED ? `${named} (+${assets.length - MAX_NAMED})` : named;
+}
 
 /**
  * Refuses (JOURNAL_LINKED_FIXED_ASSET, naming the assets) while an asset that is not Cancelled points
@@ -31,10 +37,8 @@ export async function assertJournalNotLinkedToAsset(tx: Tx, journalId: string): 
     orderBy: { assetNumber: 'asc' },
   });
   if (assets.length === 0) return;
-  const named = assets.slice(0, MAX_NAMED).map((a) => a.assetNumber).join(', ');
-  const numbers = assets.length > MAX_NAMED ? `${named} (+${assets.length - MAX_NAMED})` : named;
   throw new BusinessError(
-    `Jurnal ini adalah jurnal perolehan aset tetap ${numbers}, jadi tidak bisa dibatalkan selama asetnya masih terdaftar.`,
+    `Jurnal ini adalah jurnal perolehan aset tetap ${assetNumbersText(assets)}, jadi tidak bisa dibatalkan selama asetnya masih terdaftar.`,
     JOURNAL_LINKED_FIXED_ASSET,
   );
 }

@@ -118,9 +118,13 @@ export const PURCHASING_MESSAGES: MessageDictionary = {
   // PI line accounts (E5-R10): PURCHASE_LINE_RULE in services/ledger/accountGuard.ts, routes/coa.ts
   "Akun baris Invoice pembelian": "Purchase Invoice line account",
   " Pilih akun beban atau biaya dibayar dimuka.": " Choose an expense or prepaid expense account.",
+  "Akun aset baris Invoice pembelian": "Fixed asset account of a purchase invoice line",
+  " Pilih akun aset tetap yang tidak dipakai untuk peran lain.": " Choose a fixed asset account that no other role uses.",
   "Aturan daftar akun tidak dikenal.": "Unknown account list rule.",
   // PI line accounts (E5-R10): services/purchaseInvoiceLineAccounts.ts, purchaseInvoiceCalc.ts, purchaseInvoiceRevise.ts
-  "Baris \"{0}\" tanpa barang persediaan wajib memilih akun beban atau biaya dibayar dimuka.": "Line \"{0}\" has no inventory item and needs an expense or prepaid expense account.",
+  "Baris \"{0}\" tanpa barang persediaan wajib memilih akun beban, biaya dibayar dimuka, atau aset tetap.": "Line \"{0}\" has no inventory item and needs an expense, prepaid expense or fixed asset account.",
+  "Baris aset tetap \"{0}\" tidak bisa memakai PPN atau PPh. PPN yang tidak dikreditkan: masukkan ke harga dan isi PPN 0. PPN yang dikreditkan atau PPh yang dipotong: minta akuntan mencatat pembeliannya dengan jurnal, lalu tautkan jurnal itu saat mendaftarkan asetnya.": "Fixed asset line \"{0}\" cannot carry VAT or withholding tax. VAT that is not creditable: include it in the price and enter VAT 0. Creditable VAT or withheld tax: ask the accountant to record the purchase with a journal, then link that journal when registering the asset.",
+  "Baris aset tetap \"{0}\" mengurangi akun asetnya sebesar Rp {1}, padahal tidak ada aset yang bisa didaftarkan dari situ. Potongan harga aset dicatat di Invoice pembelian asetnya, atau di akun beban.": "Fixed asset line \"{0}\" reduces its asset account by Rp {1}, and no asset can be registered from it. Record a price reduction of an asset on the Invoice that bought it, or on an expense account.",
   "Baris \"{0}\" berbarang atau dari STT, jadi tidak bisa ditandai biaya perolehan.": "Line \"{0}\" has an item or comes from a goods receipt, so it cannot be marked as landed cost.",
   "Baris biaya perolehan \"{0}\" butuh baris dari STT di Invoice yang sama; tanpa STT pilih akun beban.": "Landed-cost line \"{0}\" needs goods receipt lines on the same Invoice; without a goods receipt choose an expense account.",
   "Biaya lain pada Invoice tanpa baris STT wajib memilih akun beban atau biaya dibayar dimuka.": "Other costs on an Invoice without goods receipt lines need an expense or prepaid expense account.",

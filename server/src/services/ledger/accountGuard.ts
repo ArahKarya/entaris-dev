@@ -266,8 +266,8 @@ export const PURCHASE_LINE_INVENTORY = 'PURCHASE_LINE_INVENTORY';
  * service, or goods by name only), and of biayaLain that is not landed cost (E5-R10, owner decision
  * #9): an active detail expense account, or an account mapped to PREPAID_EXPENSE. Never a control
  * or tax account, a fixed asset, project guarantee or employee advance account, nor anything in the
- * inventory account group. The single rule for these lines; GET /api/coa/flat?rule=purchase_line
- * lists the accounts it accepts.
+ * inventory account group. GET /api/coa/flat?rule=purchase_line lists the accounts it accepts. A line
+ * that buys a fixed asset has PURCHASE_ASSET_LINE_RULE instead.
  */
 export const PURCHASE_LINE_RULE: PostableRule = {
   label: 'Akun baris Invoice pembelian',
@@ -276,6 +276,23 @@ export const PURCHASE_LINE_RULE: PostableRule = {
   allowControl: false,
   alsoRestrict: [...TAX_ACCOUNT_ROLES, 'FIXED_ASSET', 'PROJECT_GUARANTEE', 'EMPLOYEE_ADVANCE'],
   controlHint: 'Pilih akun beban atau biaya dibayar dimuka.',
+  outsideGroupOf: { role: 'INVENTORY', code: PURCHASE_LINE_INVENTORY },
+};
+
+/**
+ * The account of such a line when it buys a fixed asset (E8-R4, plan step 10 PR-10.A5): an active
+ * detail account mapped to FIXED_ASSET, never one that is a control, tax or other register account
+ * too. For the line only: biayaLain keeps PURCHASE_LINE_RULE. The asset is registered from the
+ * invoice afterwards (acquisition source LINK_PI). GET /api/coa/flat?rule=purchase_asset_line lists
+ * the accounts it accepts.
+ */
+export const PURCHASE_ASSET_LINE_RULE: PostableRule = {
+  label: 'Akun aset baris Invoice pembelian',
+  rootTypes: ['ASSET'],
+  requireRoles: ['FIXED_ASSET'],
+  allowControl: ['FIXED_ASSET'],
+  alsoRestrict: [...TAX_ACCOUNT_ROLES, ...REGISTER_ACCOUNT_ROLES],
+  controlHint: 'Pilih akun aset tetap yang tidak dipakai untuk peran lain.',
   outsideGroupOf: { role: 'INVENTORY', code: PURCHASE_LINE_INVENTORY },
 };
 

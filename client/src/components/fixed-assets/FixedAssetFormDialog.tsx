@@ -1,6 +1,6 @@
 /**
  * Registers a fixed asset together with the source of its cost (E8-R4): a new journal, a journal posted
- * before, or the opening balance. The server generates the number, the schedule and the journal, and asks
+ * before, or the opening balance; or from a Purchase Invoice, which is then the source. The server generates the number, the schedule and the journal, and asks
  * back (409) about closed months or an opening that may be in the ledger already.
  */
 import { useState, type FormEvent } from 'react';
@@ -20,8 +20,8 @@ import { DateInput, Field } from '@/components/shared';
 import { useIdempotencyKey } from '@/hooks/useIdempotencyKey';
 import { AccountPicker } from './AccountPicker';
 import {
-  answerPayload, CLOSED_MONTHS_UNDECIDED, EMPTY_SOURCE, OPENING_MAY_DUPLICATE, REGISTRATION_SOURCES, sourceErrors, sourcePayload,
-  type SourceErrors, type SourceValue,
+  answerPayload, CLOSED_MONTHS_UNDECIDED, EMPTY_SOURCE, OPENING_MAY_DUPLICATE, PURCHASE_INVOICE_SOURCE, REGISTRATION_SOURCES, sourceErrors, sourcePayload,
+  type PurchaseInvoiceSource, type SourceErrors, type SourceValue,
 } from './acquisition';
 import { AcquisitionSourceFields } from './AcquisitionSourceFields';
 import { invalidateAssetPostings } from './disposal';
@@ -34,6 +34,8 @@ import { FIXED_ASSET_ENDPOINT } from './types';
 interface FixedAssetFormDialogProps {
   open: boolean;
   onOpenChange: (open: boolean) => void;
+  /** Registers an asset this invoice bought: it is the source, and its account, date and amount are filled in. */
+  purchase?: PurchaseInvoiceSource;
 }
 
 interface FormState {
@@ -70,6 +72,11 @@ const EMPTY: FormState = {
   gaAssetId: '',
 };
 
+const initialForm = (purchase?: PurchaseInvoiceSource): FormState =>
+  purchase
+    ? { ...EMPTY, name: purchase.itemName, acquisitionDate: purchase.day, acquisitionCost: String(purchase.left), assetAccountId: purchase.assetAccountId }
+    : EMPTY;
+
 type Errors = Partial<Record<keyof FormState, string>>;
 
 const numberClass = `${controlBase} h-10 px-3 md:h-9`;
@@ -102,7 +109,7 @@ function validate(t: TFunction<'finance'>, f: FormState, isOpening: boolean): Er
 }
 
 /** Request body without the answers to the server's questions; a field the method or source does not use is left out. */
-function registrationBody(f: FormState, source: SourceValue) {
+function registrationBody(f: FormState, source: SourceValue, purchase?: PurchaseInvoiceSource) {
   const isOpening = source.source === 'OPENING';
   return {
     name: f.name.trim(),
@@ -113,7 +120,7 @@ function registrationBody(f: FormState, source: SourceValue) {
     depreciationMethod: f.depreciationMethod,
     assetAccountId: f.assetAccountId,
     gaAssetId: f.gaAssetId || null,
-    ...sourcePayload(source),
+    ...(purchase ? { acquisitionSource: PURCHASE_INVOICE_SOURCE, acquisitionPurchaseInvoiceId: purchase.invoiceId } : sourcePayload(source)),
     ...(f.depreciationMethod === 'none'
       ? {}
       : {
@@ -128,10 +135,10 @@ function registrationBody(f: FormState, source: SourceValue) {
   };
 }
 
-export function FixedAssetFormDialog({ open, onOpenChange }: FixedAssetFormDialogProps) {
+export function FixedAssetFormDialog({ open, onOpenChange, purchase }: FixedAssetFormDialogProps) {
   const { t } = useTranslation('finance');
   const qc = useQueryClient();
-  const [form, setForm] = useState<FormState>(EMPTY);
+  const [form, setForm] = useState<FormState>(() => initialForm(purchase));
   const [errors, setErrors] = useState<Errors>({});
   const [source, setSource] = useState<SourceValue>(EMPTY_SOURCE);
   const [sourceIssues, setSourceIssues] = useState<SourceErrors>({});
@@ -139,7 +146,7 @@ export function FixedAssetFormDialog({ open, onOpenChange }: FixedAssetFormDialo
 
   const isOpening = source.source === 'OPENING';
   const isDepreciated = form.depreciationMethod !== 'none';
-  const body = registrationBody(form, source);
+  const body = registrationBody(form, source, purchase);
   const question = useServerQuestion(JSON.stringify(body), [CLOSED_MONTHS_UNDECIDED, OPENING_MAY_DUPLICATE]);
 
   // Reset on every open (adjust state during render, no effect needed).
@@ -147,7 +154,7 @@ export function FixedAssetFormDialog({ open, onOpenChange }: FixedAssetFormDialo
   if (open !== wasOpen) {
     setWasOpen(open);
     if (open) {
-      setForm(EMPTY);
+      setForm(initialForm(purchase));
       setErrors({});
       setSource(EMPTY_SOURCE);
       setSourceIssues({});
@@ -167,6 +174,7 @@ export function FixedAssetFormDialog({ open, onOpenChange }: FixedAssetFormDialo
     onSuccess: () => {
       toast.success(t('fixedAssetFormDialog.created'));
       invalidateAssetPostings(qc);
+      if (purchase) qc.invalidateQueries({ queryKey: ['purchase-invoice-detail', purchase.invoiceId] });
       qc.invalidateQueries({ queryKey: ['ga-assets'] });
       qc.invalidateQueries({ queryKey: ['ga-asset-detail'] });
       onOpenChange(false);
@@ -177,7 +185,7 @@ export function FixedAssetFormDialog({ open, onOpenChange }: FixedAssetFormDialo
   const submit = (e: FormEvent) => {
     e.preventDefault();
     const found = validate(t, form, isOpening);
-    const issues = sourceErrors(t, source);
+    const issues = purchase ? {} : sourceErrors(t, source);
     setErrors(found);
     setSourceIssues(issues);
     question.clearError();
@@ -190,6 +198,10 @@ export function FixedAssetFormDialog({ open, onOpenChange }: FixedAssetFormDialo
   const monthlyHint = monthly !== null ? t('fixedAssetFormDialog.fields.monthlyHint', { amount: formatRupiah(monthly) }) : undefined;
   const accountHint = (list: readonly unknown[]) => (!roles.isLoading && !roles.isError && list.length === 0 ? t('assetAcquisition.roleEmpty') : undefined);
   const accountError = roles.isError ? t('assetAcquisition.errors.accountsFailed') : undefined;
+
+  const costHint = purchase
+    ? t('assetAcquisition.invoiceCostHint', { amount: formatRupiah(purchase.left) })
+    : source.source === 'NEW_JOURNAL' ? t('assetAcquisition.costVatHint') : undefined;
 
   return (
     <Dialog open={open} onOpenChange={(next) => !createMut.isPending && onOpenChange(next)}>
@@ -228,7 +240,7 @@ export function FixedAssetFormDialog({ open, onOpenChange }: FixedAssetFormDialo
               label={t('fixedAssetFormDialog.fields.acquisitionCost')}
               required
               error={errors.acquisitionCost}
-              hint={source.source === 'NEW_JOURNAL' ? t('assetAcquisition.costVatHint') : undefined}
+              hint={costHint}
             >
               <NumberInput
                 className={numberClass}
@@ -311,16 +323,22 @@ export function FixedAssetFormDialog({ open, onOpenChange }: FixedAssetFormDialo
                 />
               </>
             )}
-            <AcquisitionSourceFields
-              sources={REGISTRATION_SOURCES}
-              value={source}
-              onChange={(next) => {
-                setSource(next);
-                setSourceIssues({});
-              }}
-              errors={sourceIssues}
-              assetAccountId={form.assetAccountId || undefined}
-            />
+            {purchase ? (
+              <Field label={t('assetAcquisition.purchaseInvoice')} hint={t(`assetAcquisition.hints.${PURCHASE_INVOICE_SOURCE}`)}>
+                <Input value={purchase.invoiceNumber} readOnly />
+              </Field>
+            ) : (
+              <AcquisitionSourceFields
+                sources={REGISTRATION_SOURCES}
+                value={source}
+                onChange={(next) => {
+                  setSource(next);
+                  setSourceIssues({});
+                }}
+                errors={sourceIssues}
+                assetAccountId={form.assetAccountId || undefined}
+              />
+            )}
             {isOpening && isDepreciated && (
               <>
                 <Field

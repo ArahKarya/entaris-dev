@@ -6,14 +6,30 @@
 import type { TFunction } from 'i18next';
 import { ACTIVE_STATUS, type FixedAssetRow } from './types';
 
-/** Sources a new asset can be registered with. Purchase Invoice lines cannot be linked yet. */
+/** Sources offered in the form and the import; an asset from a Purchase Invoice is registered from that invoice. */
 export const REGISTRATION_SOURCES = ['NEW_JOURNAL', 'LINK_JOURNAL', 'OPENING'] as const;
 export type RegistrationSource = (typeof REGISTRATION_SOURCES)[number];
 /** Sources an old asset can be confirmed as. */
 export const CONFIRMATION_SOURCES = ['OPENING', 'LINK_JOURNAL'] as const satisfies readonly RegistrationSource[];
 /** An asset registered before sources existed: its cost is not proven in the ledger yet. */
 export const LEGACY_SOURCE = 'LEGACY';
-const KNOWN_SOURCES = [...REGISTRATION_SOURCES, LEGACY_SOURCE] as const;
+/** The cost is in a Purchase Invoice with a line on the asset account. */
+export const PURCHASE_INVOICE_SOURCE = 'LINK_PI';
+/** Every source an asset can have. */
+export const KNOWN_SOURCES = ['NEW_JOURNAL', 'LINK_JOURNAL', PURCHASE_INVOICE_SOURCE, 'OPENING', LEGACY_SOURCE] as const;
+
+/** What a Purchase Invoice booked to one fixed asset account, to register an asset from. */
+export interface PurchaseInvoiceSource {
+  invoiceId: string;
+  invoiceNumber: string;
+  /** Business day of the invoice, 'YYYY-MM-DD'. */
+  day: string;
+  assetAccountId: string;
+  /** What no asset has been registered for yet. */
+  left: number;
+  /** The line's name; empty when several lines share the account. */
+  itemName: string;
+}
 
 export const CLOSED_MONTHS_DECISIONS = ['IN_OPENING', 'ARREARS'] as const;
 export type ClosedMonthsDecision = (typeof CLOSED_MONTHS_DECISIONS)[number];

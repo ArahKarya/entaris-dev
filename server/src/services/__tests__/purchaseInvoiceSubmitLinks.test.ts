@@ -9,6 +9,7 @@ vi.mock('../inventory/stockLocks', () => ({ lockInventoryRows: vi.fn(async () =>
 vi.mock('../ledger/accountGuard', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../ledger/accountGuard')>()),
   assertPostableAccounts: vi.fn(async () => new Map()),
+  loadAllowedRoleAccounts: vi.fn(async () => new Map()),
 }));
 vi.mock('../systemAccounts', () => ({
   systemAccounts: { getAccount: vi.fn(async (role: string) => ({ id: `acc-${role}`, name: role })) },

@@ -7,6 +7,7 @@ vi.mock('@/lib/api', () => ({ default: { get, post } }));
 vi.mock('@/lib/permissions', () => ({ can: () => true, cap: (name: string) => user.caps.includes(name) }));
 vi.mock('sonner', () => ({ toast: { success: vi.fn(), error: vi.fn() } }));
 
+import type { PurchaseInvoiceSource } from './acquisition';
 import { FixedAssetFormDialog } from './FixedAssetFormDialog';
 import { chooseOption, pick, stubRadixDom, type } from './testing';
 
@@ -22,11 +23,11 @@ const journal = (id: string, over: object = {}) => ({
 });
 const question = (code: string, error: string) => ({ response: { status: 409, data: { code, error } } });
 
-function open() {
+function open(purchase?: PurchaseInvoiceSource) {
   const onOpenChange = vi.fn();
   render(
     <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
-      <FixedAssetFormDialog open onOpenChange={onOpenChange} />
+      <FixedAssetFormDialog open onOpenChange={onOpenChange} purchase={purchase} />
     </QueryClientProvider>,
   );
   return onOpenChange;
@@ -141,6 +142,22 @@ describe('FixedAssetFormDialog', () => {
     fireEvent.click(save());
     await waitFor(() => expect(onOpenChange).toHaveBeenCalledWith(false));
     expect(sent(1)).toMatchObject({ acquisitionSource: 'OPENING', openingAccumulated: 48_000_000, remainingMonths: 36, alreadyInGl: false, confirmNotInGl: true });
+  });
+
+  it('from a Purchase Invoice: the invoice is the source, its account, date and amount are filled in', async () => {
+    const onOpenChange = open({ invoiceId: 'pi-1', invoiceNumber: 'PI-209703-0001', day: '2097-03-05', assetAccountId: 'a-asset', left: 60_000_000, itemName: 'Mesin giling' });
+    expect(screen.getByLabelText('Invoice Pembelian')).toHaveValue('PI-209703-0001');
+    expect(screen.queryByRole('combobox', { name: /Sumber perolehan/ })).toBeNull();
+    type(/^Kategori/, 'Mesin');
+    type(/Masa manfaat/, '60');
+    await pick(/^Akun beban/, /6\.22/);
+    await pick(/^Akun akumulasi/, /1\.7\.3/);
+    fireEvent.click(save());
+    await waitFor(() => expect(onOpenChange).toHaveBeenCalledWith(false));
+    expect(sent()).toMatchObject({
+      name: 'Mesin giling', acquisitionSource: 'LINK_PI', acquisitionPurchaseInvoiceId: 'pi-1', acquisitionDate: '2097-03-05', acquisitionCost: 60_000_000, assetAccountId: 'a-asset',
+    });
+    expect(sent()).not.toHaveProperty('acquisitionJournalEntryId');
   });
 
   it('land: no useful life, depreciation accounts or opening accumulated depreciation', async () => {

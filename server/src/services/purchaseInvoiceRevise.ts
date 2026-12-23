@@ -7,7 +7,8 @@
 // the invoice at once on the item's global stock: the part for goods still in stock is a Revaluation
 // (reference 'PurchaseRevision', adjusting the STT movement, or for an old invoice without STT the
 // stock-in movement it wrote; the movement is never rewritten), the rest goes to 5.11, never to
-// COGS. A line without item goes to its own account when that passes PURCHASE_LINE_RULE, else 5.11.
+// COGS. A line without item goes to its own account when that passes PURCHASE_LINE_RULE, else 5.11; a
+// fixed asset line is not revised (assertNoAssetLineRevised, services/assets/assetPurchaseInvoice.ts).
 // A landed-cost line's change is spread over the STT lines by their DPP (E5-R14) and posts through
 // their deltas; the revision records it per source and STT line in purchase_landed_cost_allocations
 // under its revision id. An invoice with landed cost on another Supplier's STT lines (PR-7.11b) is
@@ -38,6 +39,7 @@ import { postPurchaseVarianceInTx, purchaseVarianceAccount, type PurchaseVarianc
 import { sourceKeys } from './ledger/journalSource';
 import { DOCUMENT_RULE, PURCHASE_LINE_RULE, assertPostableAccount } from './ledger/accountGuard';
 import { postJournal } from './ledger/postJournal';
+import { assertNoAssetLineRevised } from './assets/assetPurchaseInvoice';
 import { assertPartySideLocked } from './ledger/partySides';
 import { setPurchaseInvoiceOutstandingInTx } from './purchaseInvoiceStatus';
 import { createDepositCreditInTx } from './depositCredit';
@@ -229,6 +231,8 @@ export async function revisePurchaseInvoiceInTx(
   const invoice = await lockAndLoadInvoice(tx, input.invoiceId);
   await assertNoExternalLanded(tx, invoice);
   const plan = planPurchaseInvoiceRevision(invoice.items, input.lines);
+  const revisedAccountLines = new Set(plan.lines.flatMap((p) => (p.revised && p.kind === 'account' ? [p.line.id] : [])));
+  await assertNoAssetLineRevised(tx, invoice, invoice.items.flatMap((it) => (revisedAccountLines.has(it.id) ? [it.accountId] : [])));
   const totalDelta = plan.totalDelta;
   if (input.expectedTotalDelta != null && totalDelta.minus(input.expectedTotalDelta).abs().gt(PREVIEW_TOLERANCE)) {
     throw new BusinessError(

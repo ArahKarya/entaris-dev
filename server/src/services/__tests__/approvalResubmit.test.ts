@@ -8,6 +8,7 @@ vi.mock('../permissionService', () => ({
 vi.mock('../ledger/accountGuard', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../ledger/accountGuard')>()),
   assertPostableAccounts: async () => new Map(),
+  loadAllowedRoleAccounts: async () => new Map(),
 }));
 
 import {

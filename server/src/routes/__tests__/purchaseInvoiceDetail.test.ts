@@ -25,6 +25,11 @@ vi.mock('../../services/purchaseInvoiceLineAccounts', async (importOriginal) => 
   ...(await importOriginal<typeof import('../../services/purchaseInvoiceLineAccounts')>()),
   planPurchaseInvoiceLines: vi.fn(async () => ({})),
 }));
+// Reads the fixed asset lines (E8-R4) from the database; purchaseInvoiceAssetLine.integration.test.ts covers it.
+vi.mock('../../services/assets/assetPurchaseInvoice', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../../services/assets/assetPurchaseInvoice')>()),
+  purchaseInvoiceFixedAssets: vi.fn(async () => ({ accounts: [], assets: [] })),
+}));
 
 import purchaseRouter from '../purchase';
 import { needsApproval, queueApproval } from '../../services/approvalGate';

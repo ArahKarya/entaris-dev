@@ -2446,7 +2446,7 @@
       "group": "Akuntansi",
       "toolset": "akuntansi",
       "module": "coa",
-      "desc": "Daftar akun AKTIF datar (id, nomor, nama, tipe, isGroup) untuk dropdown/pencarian akun. Gunakan untuk mencari accountId sebelum membuat jurnal atau pengajuan. rule=purchase_line hanya mengembalikan akun yang boleh dipakai baris jasa/biaya Invoice pembelian (akun beban detail aktif atau akun Biaya Dibayar Dimuka; bukan akun kontrol, pajak, aset tetap, uang jaminan, uang muka karyawan, atau kelompok Persediaan). rule=sales_line: akun pendapatan detail aktif (baris Invoice penjualan dan item layanan); bukan akun kontrol atau pajak. rule=payment_split: akun Kas & Bank (yang dipetakan di Akun Sistem) atau akun beban/pendapatan detail aktif untuk split pembayaran; bukan akun kontrol atau pajak. rule=payment_split_receive: sama dengan payment_split ditambah akun PPh 23 dipotong Customer (1.5.4), untuk split penerimaan (Receive). rule=cash_book: akun lawan Buku Kas; akun kontrol dan akun di kelompok Persediaan tidak pernah muncul, akun pajak hanya bagi pemegang hak journal.control. rule=payment_account: hanya akun Kas & Bank detail aktif yang dipetakan di Akun Sistem, untuk accountId pay_record (semua jenis, termasuk uang muka dan refund). rule=disposal_proceeds: akun hasil pelepasan aset tetap; akun aset detail aktif seperti Kas & Bank atau Piutang Lain-lain, bukan akun kontrol, Cadangan Kerugian Piutang, pajak (termasuk PPh dibayar di muka 1.5.4/1.5.5), persediaan, atau register (aset tetap, akumulasi, uang jaminan, uang muka karyawan, dan akun lain yang dipakai aset tetap mana pun).  rule=asset_acquisition_counter: akun lawan jurnal perolehan aset tetap (fa_create NEW_JOURNAL): akun Kas & Bank atau akun hutang detail aktif; bukan akun kontrol, pajak, atau hutang reimburse karyawan. rule=disposal_proceeds: akun hasil pelepasan aset tetap; akun aset detail aktif seperti Kas & Bank atau Piutang Lain-lain, bukan akun kontrol, Cadangan Kerugian Piutang, pajak (termasuk PPh dibayar di muka 1.5.4/1.5.5), persediaan, atau register (aset tetap, akumulasi, uang jaminan, uang muka karyawan, dan akun lain yang dipakai aset tetap mana pun).",
+      "desc": "Daftar akun AKTIF datar (id, nomor, nama, tipe, isGroup) untuk dropdown/pencarian akun. Gunakan untuk mencari accountId sebelum membuat jurnal atau pengajuan. rule=purchase_line hanya mengembalikan akun yang boleh dipakai baris jasa/biaya Invoice pembelian (akun beban detail aktif atau akun Biaya Dibayar Dimuka; bukan akun kontrol, pajak, aset tetap, uang jaminan, uang muka karyawan, atau kelompok Persediaan). rule=purchase_asset_line: akun aset tetap detail aktif (dipetakan ke peran Aset Tetap di Akun Sistem) untuk baris Invoice pembelian yang membeli aset; tidak untuk biayaLain. rule=sales_line: akun pendapatan detail aktif (baris Invoice penjualan dan item layanan); bukan akun kontrol atau pajak. rule=payment_split: akun Kas & Bank (yang dipetakan di Akun Sistem) atau akun beban/pendapatan detail aktif untuk split pembayaran; bukan akun kontrol atau pajak. rule=payment_split_receive: sama dengan payment_split ditambah akun PPh 23 dipotong Customer (1.5.4), untuk split penerimaan (Receive). rule=cash_book: akun lawan Buku Kas; akun kontrol dan akun di kelompok Persediaan tidak pernah muncul, akun pajak hanya bagi pemegang hak journal.control. rule=payment_account: hanya akun Kas & Bank detail aktif yang dipetakan di Akun Sistem, untuk accountId pay_record (semua jenis, termasuk uang muka dan refund). rule=disposal_proceeds: akun hasil pelepasan aset tetap; akun aset detail aktif seperti Kas & Bank atau Piutang Lain-lain, bukan akun kontrol, Cadangan Kerugian Piutang, pajak (termasuk PPh dibayar di muka 1.5.4/1.5.5), persediaan, atau register (aset tetap, akumulasi, uang jaminan, uang muka karyawan, dan akun lain yang dipakai aset tetap mana pun).  rule=asset_acquisition_counter: akun lawan jurnal perolehan aset tetap (fa_create NEW_JOURNAL): akun Kas & Bank atau akun hutang detail aktif; bukan akun kontrol, pajak, atau hutang reimburse karyawan. rule=disposal_proceeds: akun hasil pelepasan aset tetap; akun aset detail aktif seperti Kas & Bank atau Piutang Lain-lain, bukan akun kontrol, Cadangan Kerugian Piutang, pajak (termasuk PPh dibayar di muka 1.5.4/1.5.5), persediaan, atau register (aset tetap, akumulasi, uang jaminan, uang muka karyawan, dan akun lain yang dipakai aset tetap mana pun).",
       "risk": "read",
       "roles": [
         "Admin",
@@ -2471,9 +2471,10 @@
             "cash_book",
             "payment_account",
             "disposal_proceeds",
-            "asset_acquisition_counter"
+            "asset_acquisition_counter",
+            "purchase_asset_line"
           ],
-          "description": "Opsional: saring ke akun yang diterima aturan posting itu. purchase_line = akun baris jasa/biaya Invoice pembelian; sales_line = akun pendapatan baris Invoice penjualan; payment_split = akun split pembayaran; payment_split_receive = akun split penerimaan dari Customer (payment_split ditambah akun PPh 23 dipotong 1.5.4); cash_book = akun lawan Buku Kas (menurut hak pengguna); payment_account = akun Kas & Bank untuk accountId pembayaran; disposal_proceeds = akun penerima hasil pelepasan aset tetap; asset_acquisition_counter = akun lawan perolehan aset tetap; disposal_proceeds = akun penerima hasil pelepasan aset tetap. Nilai lain ditolak 400."
+          "description": "Opsional: saring ke akun yang diterima aturan posting itu. purchase_line = akun baris jasa/biaya Invoice pembelian; purchase_asset_line = akun baris Invoice pembelian yang membeli aset tetap; sales_line = akun pendapatan baris Invoice penjualan; payment_split = akun split pembayaran; payment_split_receive = akun split penerimaan dari Customer (payment_split ditambah akun PPh 23 dipotong 1.5.4); cash_book = akun lawan Buku Kas (menurut hak pengguna); payment_account = akun Kas & Bank untuk accountId pembayaran; disposal_proceeds = akun penerima hasil pelepasan aset tetap; asset_acquisition_counter = akun lawan perolehan aset tetap; disposal_proceeds = akun penerima hasil pelepasan aset tetap. Nilai lain ditolak 400."
         }
       ],
       "output": {
@@ -3727,7 +3728,7 @@
       "group": "Akuntansi",
       "toolset": "akuntansi",
       "module": "fixed_assets",
-      "desc": "Detail satu aset tetap beserta jadwal penyusutan bulanan (entry terposting/belum), akun aset/beban/akumulasi, sumber perolehan (acquisitionSource), dan jurnal perolehannya (acquisitionJournalEntry).",
+      "desc": "Detail satu aset tetap beserta jadwal penyusutan bulanan (entry terposting/belum), akun aset/beban/akumulasi, sumber perolehan (acquisitionSource), jurnal perolehannya (acquisitionJournalEntry), dan Invoice Pembeliannya bila dari sana (acquisitionPurchaseInvoice).",
       "risk": "read",
       "roles": [
         "Admin",
@@ -10699,7 +10700,7 @@
       "group": "Pembelian",
       "toolset": "pembelian",
       "module": "purchase_invoice",
-      "desc": "Detail satu Invoice Pembelian: pemasok, baris (dengan STT asal per baris), alokasi pembayaran, aplikasi uang muka vendor, ringkasan three-way match PO-STT-faktur, riwayat revisi harga, dan alokasi biaya perolehan ke baris STT (termasuk STT Supplier lain).",
+      "desc": "Detail satu Invoice Pembelian: pemasok, baris (dengan STT asal per baris), alokasi pembayaran, aplikasi uang muka vendor, ringkasan three-way match PO-STT-faktur, riwayat revisi harga, alokasi biaya perolehan ke baris STT (termasuk STT Supplier lain), dan baris aset tetap beserta aset yang sudah didaftarkan darinya.",
       "risk": "read",
       "roles": [
         "Admin",
@@ -10721,7 +10722,7 @@
       "output": {
         "invoice": "object"
       },
-      "outputSummary": "PI + items(goodsReceiptItem), depositApplications, paymentAllocations, match (ringkasan three-way match, bisa null), revisions (riwayat revisi harga urut seq: reason, totalDelta, lines, status Active/Cancelled, isLegacy, journalEntry.entryNumber, user.fullName), landedAllocations (alokasi biaya perolehan per baris Invoice dan baris STT tujuan, termasuk yang dibatalkan: basis DPP/QTY, basisValue, amount, isCancelled, revision.seq bila dari revisi, goodsReceiptItem{itemName,quantity,unit,goodsReceipt{sttNumber,date,supplier}}).",
+      "outputSummary": "PI + items(goodsReceiptItem), depositApplications, paymentAllocations, match (ringkasan three-way match, bisa null), revisions (riwayat revisi harga urut seq: reason, totalDelta, lines, status Active/Cancelled, isLegacy, journalEntry.entryNumber, user.fullName), landedAllocations (alokasi biaya perolehan per baris Invoice dan baris STT tujuan, termasuk yang dibatalkan: basis DPP/QTY, basisValue, amount, isCancelled, revision.seq bila dari revisi, goodsReceiptItem{itemName,quantity,unit,goodsReceipt{sttNumber,date,supplier}}), fixedAssets{accounts[{accountId,accountNumber,name,itemNames,booked,registered,left (yang masih bisa didaftarkan lewat fa_create LINK_PI)}],assets[{id,assetNumber,name,acquisitionCost,status}]}.",
       "handler": "GET /api/purchase/invoices/:id",
       "permAction": "view",
       "enabled": true,
@@ -18638,7 +18639,7 @@
       "group": "Akuntansi",
       "toolset": "akuntansi",
       "module": "fixed_assets",
-      "desc": "Mencatat aset tetap baru (nomor FA-YYYYMM-NNNN otomatis, menurut bulan pencatatan) dan membuat jadwal penyusutan garis lurus: satu baris per bulan sepanjang masa manfaat, mulai bulan sesudah tanggal perolehan (juga untuk tanggal 29-31); sisa pembulatan di bulan terakhir. Nilai sisa sama dengan harga perolehan = tanpa jadwal. Aset tanpa penyusutan (tanah): depreciationMethod none, tanpa umur dan tanpa akun penyusutan. acquisitionSource wajib: NEW_JOURNAL memposting jurnal perolehan (Dr akun aset / Cr counterAccountId) bertanggal perolehan; LINK_JOURNAL menautkan jurnal pembelian yang sudah diposting (acquisitionJournalEntryId) tanpa jurnal baru; OPENING untuk aset yang sudah dimiliki sebelum tanggal cut-over: jurnal saldo awal di tanggal cut-over, atau tanpa jurnal bila alreadyInGl=true (harga dan akumulasinya sudah ada di buku besar), dan jadwal mulai bulan cut-over. Jangan pakai NEW_JOURNAL bila pembeliannya sudah dijurnal, dan jangan pakai OPENING berjurnal bila saldo awalnya sudah diimpor: nilainya menjadi dobel. Bila LINK_JOURNAL menjawab CLOSED_MONTHS_UNDECIDED, atau OPENING menjawab OPENING_MAY_DUPLICATE, tanyakan ke pengguna; jangan menebak closedMonths atau mengisi confirmNotInGl sendiri. Tidak ada hitungan PPN: isi harga tanpa PPN bila PPN-nya dikreditkan, termasuk PPN bila tidak.",
+      "desc": "Mencatat aset tetap baru (nomor FA-YYYYMM-NNNN otomatis, menurut bulan pencatatan) dan membuat jadwal penyusutan garis lurus: satu baris per bulan sepanjang masa manfaat, mulai bulan sesudah tanggal perolehan (juga untuk tanggal 29-31); sisa pembulatan di bulan terakhir. Nilai sisa sama dengan harga perolehan = tanpa jadwal. Aset tanpa penyusutan (tanah): depreciationMethod none, tanpa umur dan tanpa akun penyusutan. acquisitionSource wajib: NEW_JOURNAL memposting jurnal perolehan (Dr akun aset / Cr counterAccountId) bertanggal perolehan; LINK_JOURNAL menautkan jurnal pembelian yang sudah diposting (acquisitionJournalEntryId) tanpa jurnal baru; LINK_PI menautkan Invoice Pembelian yang barisnya memakai akun aset itu (acquisitionPurchaseInvoiceId), juga tanpa jurnal baru; OPENING untuk aset yang sudah dimiliki sebelum tanggal cut-over: jurnal saldo awal di tanggal cut-over, atau tanpa jurnal bila alreadyInGl=true (harga dan akumulasinya sudah ada di buku besar), dan jadwal mulai bulan cut-over. Jangan pakai NEW_JOURNAL bila pembeliannya sudah dijurnal atau ada di Invoice Pembelian, dan jangan pakai OPENING berjurnal bila saldo awalnya sudah diimpor: nilainya menjadi dobel. Bila LINK_JOURNAL atau LINK_PI menjawab CLOSED_MONTHS_UNDECIDED, atau OPENING menjawab OPENING_MAY_DUPLICATE, tanyakan ke pengguna; jangan menebak closedMonths atau mengisi confirmNotInGl sendiri. Tidak ada hitungan PPN: isi harga tanpa PPN bila PPN-nya dikreditkan, termasuk PPN bila tidak; untuk LINK_PI ikuti nilai yang dibukukan Invoice (pi_get fixedAssets.accounts.left).",
       "risk": "critical",
       "roles": [
         "Admin",
@@ -18659,6 +18660,7 @@
         "acquisitionSource": "enum",
         "counterAccountId": "uuid",
         "acquisitionJournalEntryId": "uuid",
+        "acquisitionPurchaseInvoiceId": "uuid",
         "openingAccumulated": "number",
         "remainingMonths": "number",
         "alreadyInGl": "boolean",
@@ -18700,7 +18702,7 @@
           "in": "body",
           "type": "number",
           "required": true,
-          "description": "Harga perolehan. LINK_JOURNAL: jumlah harga semua aset yang tertaut ke jurnal itu tidak boleh melebihi debit bersih akun aset di jurnal tersebut."
+          "description": "Harga perolehan. LINK_JOURNAL: jumlah harga semua aset yang tertaut ke jurnal itu tidak boleh melebihi debit bersih akun aset di jurnal tersebut. LINK_PI: sama, terhadap nilai yang dibukukan Invoice di akun aset itu."
         },
         {
           "name": "usefulLifeMonths",
@@ -18756,9 +18758,10 @@
           "enum": [
             "NEW_JOURNAL",
             "LINK_JOURNAL",
+            "LINK_PI",
             "OPENING"
           ],
-          "description": "Sumber perolehan: NEW_JOURNAL = buat jurnal perolehan; LINK_JOURNAL = tautkan jurnal pembelian yang sudah ada; OPENING = saldo awal aset yang dimiliki sebelum cut-over."
+          "description": "Sumber perolehan: NEW_JOURNAL = buat jurnal perolehan; LINK_JOURNAL = tautkan jurnal pembelian yang sudah ada; LINK_PI = tautkan Invoice Pembelian dengan baris akun aset; OPENING = saldo awal aset yang dimiliki sebelum cut-over."
         },
         {
           "name": "counterAccountId",
@@ -18775,18 +18778,25 @@
           "description": "Wajib untuk LINK_JOURNAL: ID jurnal Submitted yang mendebit akun aset itu; hanya jurnal manual, impor jurnal, Buku Kas, atau Pengajuan Dana."
         },
         {
+          "name": "acquisitionPurchaseInvoiceId",
+          "in": "body",
+          "type": "uuid",
+          "required": false,
+          "description": "Wajib untuk LINK_PI: ID Invoice Pembelian yang sudah diposting dengan baris di akun aset itu (pi_list, pi_get)."
+        },
+        {
           "name": "openingAccumulated",
           "in": "body",
           "type": "number",
           "required": false,
-          "description": "OPENING: akumulasi penyusutan sampai sehari sebelum tanggal cut-over, wajib diisi (0 bila belum pernah disusutkan). LINK_JOURNAL dengan closedMonths=IN_OPENING: isi hanya bila yang dibebankan di buku besar berbeda dari jadwal. Selain itu jangan diisi (ditolak CLOSED_MONTHS_NOT_APPLICABLE). Paling banyak harga dikurangi nilai sisa."
+          "description": "OPENING: akumulasi penyusutan sampai sehari sebelum tanggal cut-over, wajib diisi (0 bila belum pernah disusutkan). LINK_JOURNAL atau LINK_PI dengan closedMonths=IN_OPENING: isi hanya bila yang dibebankan di buku besar berbeda dari jadwal. Selain itu jangan diisi (ditolak CLOSED_MONTHS_NOT_APPLICABLE). Paling banyak harga dikurangi nilai sisa."
         },
         {
           "name": "remainingMonths",
           "in": "body",
           "type": "number",
           "required": false,
-          "description": "OPENING: sisa umur dalam bulan sejak cut-over; wajib selama masih ada nilai yang belum disusutkan. LINK_JOURNAL dengan IN_OPENING: opsional, default sisa bulan jadwal. Selain itu jangan diisi."
+          "description": "OPENING: sisa umur dalam bulan sejak cut-over; wajib selama masih ada nilai yang belum disusutkan. LINK_JOURNAL atau LINK_PI dengan IN_OPENING: opsional, default sisa bulan jadwal. Selain itu jangan diisi."
         },
         {
           "name": "alreadyInGl",
@@ -18811,7 +18821,7 @@
             "IN_OPENING",
             "ARREARS"
           ],
-          "description": "LINK_JOURNAL dengan bulan penyusutan di tahun buku tertutup atau sebelum cut-over: IN_OPENING = sudah dibebankan di buku besar, menjadi akumulasi awal; ARREARS = belum dibebankan, langsung disusulkan: ke beban penyusutan bila tahun bulan itu masih terbuka, selain itu ke Laba Ditahan (butuh journal.control). Isi hanya sebagai jawaban atas CLOSED_MONTHS_UNDECIDED."
+          "description": "LINK_JOURNAL atau LINK_PI dengan bulan penyusutan di tahun buku tertutup atau sebelum cut-over: IN_OPENING = sudah dibebankan di buku besar, menjadi akumulasi awal; ARREARS = belum dibebankan, langsung disusulkan: ke beban penyusutan bila tahun bulan itu masih terbuka, selain itu ke Laba Ditahan (butuh journal.control). Isi hanya sebagai jawaban atas CLOSED_MONTHS_UNDECIDED."
         },
         {
           "name": "gaAssetId",
@@ -18831,10 +18841,10 @@
       "level": 1,
       "phase": 1,
       "draftCapable": false,
-      "postingEffect": "NEW_JOURNAL: jurnal JV-… (sumber SYSTEM_DOC) Dr akun aset / Cr akun lawan sebesar harga perolehan. LINK_JOURNAL: tidak ada jurnal perolehan baru; dengan closedMonths=ARREARS diposting satu jurnal DEP-… per bulan: bulan di tahun tertutup Dr Laba Ditahan / Cr Akumulasi Penyusutan bertanggal hari pertama periode terbuka, bulan sebelum cut-over di tahun terbuka Dr Beban Penyusutan / Cr Akumulasi Penyusutan bertanggal bulan itu sendiri. OPENING: jurnal JV-… (sumber OPENING) di tanggal cut-over, Dr akun aset sebesar harga / Cr Akumulasi Penyusutan sebesar akumulasi awal / Cr Ekuitas Saldo Awal sebesar sisanya; alreadyInGl: tidak ada jurnal. Jurnal perolehan tidak bisa dibatalkan selama asetnya terdaftar; pendaftaran yang salah dibatalkan lewat fa_cancel_registration. Tidak ada efek stok.",
+      "postingEffect": "NEW_JOURNAL: jurnal JV-… (sumber SYSTEM_DOC) Dr akun aset / Cr akun lawan sebesar harga perolehan. LINK_JOURNAL dan LINK_PI: tidak ada jurnal perolehan baru; dengan closedMonths=ARREARS diposting satu jurnal DEP-… per bulan: bulan di tahun tertutup Dr Laba Ditahan / Cr Akumulasi Penyusutan bertanggal hari pertama periode terbuka, bulan sebelum cut-over di tahun terbuka Dr Beban Penyusutan / Cr Akumulasi Penyusutan bertanggal bulan itu sendiri. OPENING: jurnal JV-… (sumber OPENING) di tanggal cut-over, Dr akun aset sebesar harga / Cr Akumulasi Penyusutan sebesar akumulasi awal / Cr Ekuitas Saldo Awal sebesar sisanya; alreadyInGl: tidak ada jurnal. Jurnal perolehan, dan Invoice Pembelian yang ditautkan, tidak bisa dibatalkan selama asetnya terdaftar; pendaftaran yang salah dibatalkan lewat fa_cancel_registration. Tidak ada efek stok.",
       "confirm_template": "Catat aset tetap {name} ({category}) senilai {acquisitionCost}, sumber perolehan {acquisitionSource}?",
       "errors": [
-        "400: acquisitionSource kosong, atau counterAccountId / acquisitionJournalEntryId / openingAccumulated yang dibutuhkannya tidak diisi, atau akun penyusutan / umur kosong untuk aset yang disusutkan",
+        "400: acquisitionSource kosong, atau counterAccountId / acquisitionJournalEntryId / acquisitionPurchaseInvoiceId / openingAccumulated yang dibutuhkannya tidak diisi, atau akun penyusutan / umur kosong untuk aset yang disusutkan",
         "400 FISCAL_YEAR_MISSING: tidak ada tahun buku untuk tanggal perolehan (NEW_JOURNAL, LINK_JOURNAL) atau untuk tanggal cut-over (OPENING)",
         "400 PERIOD_CLOSED: NEW_JOURNAL di tahun buku tertutup",
         "400 PERIOD_LOCKED: NEW_JOURNAL bertanggal pada atau sebelum tanggal kunci periode bulanan (period_lock_get), atau tanggal cut-over terkunci untuk OPENING berjurnal; minta pemegang hak period.lock memundurkan kunci. Untuk ARREARS: hari pertama periode terbuka belum tiba, atau tahun bulan itu masih terbuka tetapi terkunci sampai akhir tahun",
@@ -18844,6 +18854,10 @@
         "400 ACQUISITION_JOURNAL_SOURCE: jurnal berasal dari modul lain (saldo awal, tutup buku, penyusutan, pemindahan peran akun, jurnal perolehan aset lain)",
         "400 ACQUISITION_JOURNAL_TOO_LATE: jurnalnya bertanggal sesudah penyusutan pertama (tanggal 1 bulan sesudah perolehan); isi acquisitionDate di bulan jurnal itu atau sesudahnya",
         "400 ACQUISITION_EXCEEDS_JOURNAL: harga perolehan melebihi debit akun aset di jurnal itu yang belum tertaut ke aset lain",
+        "400 ACQUISITION_INVOICE_NOT_FOUND / ACQUISITION_INVOICE_INACTIVE: Invoice Pembelian (LINK_PI) tidak ada, masih Draft, sudah dibatalkan, atau tidak punya jurnal aktif",
+        "400 ACQUISITION_INVOICE_NO_ASSET_LINE: Invoice itu tidak punya baris di assetAccountId; pakai akun aset baris Invoice-nya (pi_get fixedAssets.accounts)",
+        "400 ACQUISITION_INVOICE_TOO_LATE: Invoice bertanggal sesudah penyusutan pertama; isi acquisitionDate di bulan Invoice itu atau sesudahnya",
+        "400 ACQUISITION_EXCEEDS_INVOICE: harga perolehan melebihi nilai yang dibukukan Invoice di akun aset itu dan belum didaftarkan",
         "400 SALVAGE_EXCEEDS_COST: nilai sisa melebihi harga perolehan",
         "400: tanggal akuisisi tidak valid",
         "400 ACQUISITION_JOURNAL_HAS_ACCUMULATED: jurnalnya juga mengkredit akumulasi penyusutan (saldo awal aset yang sudah pernah disusutkan); daftarkan dengan OPENING dan alreadyInGl=true",
@@ -18863,7 +18877,8 @@
         "fa_import",
         "coa_flat",
         "je_list",
-        "fa_depreciation_arrears"
+        "fa_depreciation_arrears",
+        "pi_get"
       ]
     },
     {
@@ -19289,7 +19304,7 @@
       "group": "Akuntansi",
       "toolset": "akuntansi",
       "module": "fixed_assets",
-      "desc": "Membatalkan pendaftaran aset tetap yang salah ketik (harga, akun, umur, sumber) sebelum penyusutan pertamanya diposting: status menjadi Cancelled, jurnal perolehan atau saldo awal yang dibuat pendaftarannya di-void, jadwalnya dihapus, dan tautan ke jurnal, Invoice Pembelian, serta aset EAM dilepas sehingga aset bisa didaftarkan ulang (fa_create). Jurnal yang hanya ditautkan (LINK_JOURNAL) tidak dibatalkan. Tidak bisa dikembalikan. Untuk aset yang benar-benar dijual atau dibuang pakai fa_dispose. Butuh capability doc.cancel.",
+      "desc": "Membatalkan pendaftaran aset tetap yang salah ketik (harga, akun, umur, sumber) sebelum penyusutan pertamanya diposting: status menjadi Cancelled, jurnal perolehan atau saldo awal yang dibuat pendaftarannya di-void, jadwalnya dihapus, dan tautan ke jurnal, Invoice Pembelian, serta aset EAM dilepas sehingga aset bisa didaftarkan ulang (fa_create). Jurnal yang hanya ditautkan (LINK_JOURNAL) dan Invoice Pembelian (LINK_PI) tidak dibatalkan. Tidak bisa dikembalikan. Untuk aset yang benar-benar dijual atau dibuang pakai fa_dispose. Butuh capability doc.cancel.",
       "risk": "critical",
       "roles": [
         "Admin",
@@ -19326,7 +19341,7 @@
       "level": 1,
       "phase": 1,
       "draftCapable": false,
-      "postingEffect": "NEW_JOURNAL dan OPENING berjurnal: jurnalnya di-void (Cancelled, ledger isCancelled, saldo akun dibalik). LINK_JOURNAL, OPENING alreadyInGl, dan aset lama LEGACY: tidak ada efek GL.",
+      "postingEffect": "NEW_JOURNAL dan OPENING berjurnal: jurnalnya di-void (Cancelled, ledger isCancelled, saldo akun dibalik). LINK_JOURNAL, LINK_PI, OPENING alreadyInGl, dan aset lama LEGACY: tidak ada efek GL.",
       "confirm_template": "Batalkan pendaftaran aset {id}? Jurnal perolehan yang dibuatnya di-void dan jadwal penyusutannya dihapus. Alasan: {reason}",
       "errors": [
         "400 FIXED_ASSET_HAS_DEPRECIATION: ada bulan penyusutan yang sudah diposting; batalkan dulu lewat fa_depreciation_cancel dari bulan terakhir",
@@ -19589,7 +19604,7 @@
       "group": "Akuntansi",
       "toolset": "akuntansi",
       "module": "fixed_assets",
-      "desc": "Mendaftarkan banyak aset tetap sekaligus dari JSON (body JSON biasa, bukan unggah berkas), paling banyak 500 aset, dengan aturan yang sama dengan fa_create: nomor FA-YYYYMM-NNNN berurutan, jadwal penyusutan, pemeriksaan peran akun, dan jurnal menurut acquisitionSource. acquisitionSource berlaku untuk seluruh daftar, begitu juga akun lawan (NEW_JOURNAL), satu jurnal pembelian (LINK_JOURNAL), dan alreadyInGl (OPENING); akumulasi awal, sisa umur, dan closedMonths diisi per aset. Satu transaksi: satu aset salah membatalkan semuanya, dan galat menyebut urutan serta nama asetnya. Aset yang sudah dimiliki sebelum cut-over memakai OPENING, dengan alreadyInGl=true bila saldo awalnya sudah ada di buku besar: jumlah harga dan jumlah akumulasi seluruh aset per akun harus tercakup saldo yang belum terdaftar. Jangan menebak acquisitionSource, closedMonths, atau confirmNotInGl; tanyakan ke pengguna.",
+      "desc": "Mendaftarkan banyak aset tetap sekaligus dari JSON (body JSON biasa, bukan unggah berkas), paling banyak 500 aset, dengan aturan yang sama dengan fa_create: nomor FA-YYYYMM-NNNN berurutan, jadwal penyusutan, pemeriksaan peran akun, dan jurnal menurut acquisitionSource. acquisitionSource berlaku untuk seluruh daftar, begitu juga akun lawan (NEW_JOURNAL), satu jurnal pembelian (LINK_JOURNAL), satu Invoice Pembelian (LINK_PI), dan alreadyInGl (OPENING); akumulasi awal, sisa umur, dan closedMonths diisi per aset. Satu transaksi: satu aset salah membatalkan semuanya, dan galat menyebut urutan serta nama asetnya. Aset yang sudah dimiliki sebelum cut-over memakai OPENING, dengan alreadyInGl=true bila saldo awalnya sudah ada di buku besar: jumlah harga dan jumlah akumulasi seluruh aset per akun harus tercakup saldo yang belum terdaftar. Jangan menebak acquisitionSource, closedMonths, atau confirmNotInGl; tanyakan ke pengguna.",
       "risk": "critical",
       "roles": [
         "Admin",
@@ -19599,6 +19614,7 @@
         "acquisitionSource": "enum",
         "counterAccountId": "uuid",
         "acquisitionJournalEntryId": "uuid",
+        "acquisitionPurchaseInvoiceId": "uuid",
         "alreadyInGl": "boolean",
         "confirmNotInGl": "boolean",
         "assets": "array<object>"
@@ -19612,9 +19628,10 @@
           "enum": [
             "NEW_JOURNAL",
             "LINK_JOURNAL",
+            "LINK_PI",
             "OPENING"
           ],
-          "description": "Sumber perolehan untuk semua aset di daftar: NEW_JOURNAL = buat jurnal perolehan per aset; LINK_JOURNAL = tautkan semuanya ke satu jurnal pembelian yang sudah ada; OPENING = saldo awal aset yang dimiliki sebelum cut-over."
+          "description": "Sumber perolehan untuk semua aset di daftar: NEW_JOURNAL = buat jurnal perolehan per aset; LINK_JOURNAL = tautkan semuanya ke satu jurnal pembelian yang sudah ada; LINK_PI = tautkan semuanya ke satu Invoice Pembelian; OPENING = saldo awal aset yang dimiliki sebelum cut-over."
         },
         {
           "name": "counterAccountId",
@@ -19629,6 +19646,13 @@
           "type": "uuid",
           "required": false,
           "description": "Wajib untuk LINK_JOURNAL: ID satu jurnal Submitted yang mendebit akun aset itu; jumlah harga aset di daftar per akun tidak boleh melebihi debit yang belum tertaut."
+        },
+        {
+          "name": "acquisitionPurchaseInvoiceId",
+          "in": "body",
+          "type": "uuid",
+          "required": false,
+          "description": "Wajib untuk LINK_PI: ID satu Invoice Pembelian yang sudah diposting dengan baris di akun aset itu; jumlah harga aset di daftar per akun tidak boleh melebihi nilai yang belum didaftarkan."
         },
         {
           "name": "alreadyInGl",
@@ -19768,7 +19792,7 @@
       "level": 1,
       "phase": 6,
       "draftCapable": false,
-      "postingEffect": "Per aset, sama dengan fa_create. NEW_JOURNAL: jurnal JV-… (sumber SYSTEM_DOC) Dr akun aset / Cr akun lawan bertanggal perolehan. OPENING: jurnal JV-… (sumber OPENING) di tanggal cut-over, Dr akun aset / Cr Akumulasi Penyusutan sebesar akumulasi awal / Cr Ekuitas Saldo Awal sebesar sisanya; alreadyInGl: tidak ada jurnal. LINK_JOURNAL: tidak ada jurnal perolehan baru; aset dengan closedMonths=ARREARS diposting satu jurnal DEP-… per bulan. Tidak ada efek stok.",
+      "postingEffect": "Per aset, sama dengan fa_create. NEW_JOURNAL: jurnal JV-… (sumber SYSTEM_DOC) Dr akun aset / Cr akun lawan bertanggal perolehan. OPENING: jurnal JV-… (sumber OPENING) di tanggal cut-over, Dr akun aset / Cr Akumulasi Penyusutan sebesar akumulasi awal / Cr Ekuitas Saldo Awal sebesar sisanya; alreadyInGl: tidak ada jurnal. LINK_JOURNAL dan LINK_PI: tidak ada jurnal perolehan baru; aset dengan closedMonths=ARREARS diposting satu jurnal DEP-… per bulan. Tidak ada efek stok.",
       "confirm_template": "Daftarkan {assets} aset tetap sekaligus, sumber perolehan {acquisitionSource}?",
       "errors": [
         "400: acquisitionSource kosong, daftar kosong, atau lebih dari 500 aset. Isian aset yang salah disebut dengan urutan, nama aset, dan kolomnya",
@@ -19783,6 +19807,10 @@
         "400 ACQUISITION_JOURNAL_TOO_LATE: jurnalnya bertanggal sesudah penyusutan pertama (tanggal 1 bulan sesudah perolehan); isi acquisitionDate di bulan jurnal itu atau sesudahnya",
         "400 ACQUISITION_JOURNAL_HAS_ACCUMULATED: jurnalnya juga mengkredit akumulasi penyusutan (saldo awal aset yang sudah pernah disusutkan); daftarkan dengan OPENING dan alreadyInGl=true",
         "400 ACQUISITION_EXCEEDS_JOURNAL: jumlah harga sampai aset itu melebihi debit akun aset di jurnal yang ditautkan",
+        "400 ACQUISITION_INVOICE_NOT_FOUND / ACQUISITION_INVOICE_INACTIVE: Invoice Pembelian (LINK_PI) tidak ada, masih Draft, sudah dibatalkan, atau tidak punya jurnal aktif",
+        "400 ACQUISITION_INVOICE_NO_ASSET_LINE: Invoice itu tidak punya baris di assetAccountId; pakai akun aset baris Invoice-nya (pi_get fixedAssets.accounts)",
+        "400 ACQUISITION_INVOICE_TOO_LATE: Invoice bertanggal sesudah penyusutan pertama; isi acquisitionDate di bulan Invoice itu atau sesudahnya",
+        "400 ACQUISITION_EXCEEDS_INVOICE: jumlah harga sampai aset itu melebihi nilai yang dibukukan Invoice di akun asetnya dan belum didaftarkan",
         "400 OPENING_EXCEEDS_LEDGER: jumlah harga atau akumulasi per akun melebihi saldo yang belum terdaftar, sekarang atau di tanggal awal asetnya (alreadyInGl, IN_OPENING), atau debit jurnal yang ditautkan sudah dipakai aset lain yang didaftarkan dengan alreadyInGl",
         "400 OPENING_AFTER_CUTOVER: aset diperoleh pada atau sesudah tanggal cut-over; pakai NEW_JOURNAL atau LINK_JOURNAL",
         "400 OPENING_YEAR_CLOSED: tahun buku cut-over sudah ditutup; hanya alreadyInGl=true yang bisa, dan jadwal mulai di tahun terbuka paling awal",
@@ -26682,7 +26710,7 @@
       "group": "Pembelian",
       "toolset": "pembelian",
       "module": "purchase_invoice",
-      "desc": "Membuat Invoice Pembelian dengan harga aktual. Untuk role tanpa capability approval.bypass (non-Admin) dokumen tidak dibuat: payload diantrekan sebagai ApprovalRequest PurchaseInvoice (HTTP 202) dan baru dibuat saat disetujui. Untuk role bypass, langsung diposting.",
+      "desc": "Membuat Invoice Pembelian dengan harga aktual. Untuk role tanpa capability approval.bypass (non-Admin) dokumen tidak dibuat: payload diantrekan sebagai ApprovalRequest PurchaseInvoice (HTTP 202) dan baru dibuat saat disetujui. Untuk role bypass, langsung diposting. Mesin, kendaraan, atau aset tetap lain dibeli lewat baris tanpa barang dengan accountId akun aset tetap (coa_flat rule=purchase_asset_line), tanpa taxPct dan pphPct (PPN yang tidak dikreditkan masuk ke rate); sesudah Invoice diposting, daftarkan asetnya dengan fa_create acquisitionSource=LINK_PI.",
       "risk": "critical",
       "roles": [
         "Admin",
@@ -26763,7 +26791,7 @@
               "in": "body",
               "type": "uuid",
               "required": false,
-              "description": "Wajib untuk baris tanpa inventoryItemId dan tanpa goodsReceiptItemId (jasa, atau barang bernama bebas) kecuali isLandedCost: akun beban atau biaya dibayar dimuka (coa_flat rule=purchase_line). Diabaikan untuk baris berbarang/STT."
+              "description": "Wajib untuk baris tanpa inventoryItemId dan tanpa goodsReceiptItemId (jasa, atau barang bernama bebas) kecuali isLandedCost: akun beban atau biaya dibayar dimuka (coa_flat rule=purchase_line), atau akun aset tetap bila barisnya membeli aset (rule=purchase_asset_line). Diabaikan untuk baris berbarang/STT."
             },
             {
               "name": "quantity",
@@ -26975,7 +27003,7 @@
       "level": 1,
       "phase": 1,
       "draftCapable": true,
-      "postingEffect": "Cabang non-bypass: tidak ada efek GL/stok sampai disetujui (ApprovalRequest Pending, notifikasi ke Admin). Cabang bypass: CR Hutang Usaha (2.1.1) @ grand total. Baris jasa/biaya tanpa barang dan tanpa STT: DR akun barisnya (akun beban atau biaya dibayar dimuka; negatif = CR), tidak pernah ke Persediaan; biayaLain dengan biayaLainAccountId: DR/CR akun itu. Baris isLandedCost dan biayaLain tanpa akun = biaya perolehan, disebar ke baris STT menurut DPP (harga x qty setelah diskon − potongan, tanpa PPN/PPh), sisa pembulatan ke baris STT terakhir; porsinya tersimpan per baris (landedShare). Baris isLandedCost dengan landedTargets (voucher biaya perolehan lintas Supplier) disebar ke baris STT tujuan dari Supplier mana pun menurut landedBasis (DPP = qty x biaya STT, atau QTY): per item tujuan, porsi barang yang masih di stok menjadi baris Revaluation PurchaseLandedCost atas mutasi STT tujuan (DR Persediaan item; biaya batch = nilai buku), porsi barang yang sudah keluar DR Selisih Harga Pembelian (5.11), tidak pernah ke HPP; Hutang Belum Tagih Supplier STT tujuan tidak tersentuh, hutang ke Supplier Invoice ini; tercatat di alokasi biaya perolehan Invoice (basis DPP/QTY). STT tujuan tidak bisa dibatalkan selama voucher aktif, dan Invoice voucher tidak bisa direvisi harganya. Baris tertaut STT (goodsReceiptItemId): stok tidak dibuat ulang; DR Hutang Belum Tagih (akun terpetakan ACCRUED_PAYABLE) sebesar akrual yang dibalik baris itu: billingMode partial = round(qty tagih x biaya STT, 2) dan baris STT tetap punya sisa; final (atau kosong) = sisa akrual baris STT (akrual penuh − yang sudah dibalik Invoice aktif lain − yang dibalik retur STT), sehingga Hutang Belum Tagih baris itu habis tanpa sisa sen, refaksi termasuk. Selisih harga (nilai baris + porsi biaya perolehan − akrual yang dibalik) dibagi per item atas semua baris STT item itu sekaligus, dasar qty yang ditutup, batas stok item saat itu: porsi barang yang masih di stok menjadi baris Revaluation di buku nilai persediaan (mutasi STT tidak ditimpa) DR/CR Persediaan; porsi barang yang sudah keluar, penurunan melebihi nilai stok, atau stok minus DR/CR Selisih Harga Pembelian (akun terpetakan PURCHASE_PRICE_VARIANCE, bawaan 5.11), tidak pernah ke HPP. Qty yang ditutup (receiptQtyCovered) menambah qtyInvoiced baris STT; status tagihan STT menjadi Partial atau Billed; STT.invoiceId = Invoice aktif pertama (tampilan saja). Baris item inventori tanpa STT ditolak (stok masuk lewat STT). Tidak ada efek posting dari aturan lunak pencocokan: harga di atas harga PO bersih + 2% atau baris PO tertagih melebihi qty PO (termasuk Invoice aktif lain) hanya butuh matchOverrideReason (bypass) atau catatan penyetuju (non-bypass); hasil pencocokan dan alasannya disimpan di Invoice (matchStatus, matchOverrideReason, matchOverrideBy). Harga di bawah PO hanya ditandai",
+      "postingEffect": "Cabang non-bypass: tidak ada efek GL/stok sampai disetujui (ApprovalRequest Pending, notifikasi ke Admin). Cabang bypass: CR Hutang Usaha (2.1.1) @ grand total. Baris jasa/biaya tanpa barang dan tanpa STT: DR akun barisnya (akun beban, biaya dibayar dimuka, atau aset tetap; negatif = CR, kecuali jumlah baris per akun aset tetap), tidak pernah ke Persediaan; biayaLain dengan biayaLainAccountId: DR/CR akun itu. Baris isLandedCost dan biayaLain tanpa akun = biaya perolehan, disebar ke baris STT menurut DPP (harga x qty setelah diskon − potongan, tanpa PPN/PPh), sisa pembulatan ke baris STT terakhir; porsinya tersimpan per baris (landedShare). Baris isLandedCost dengan landedTargets (voucher biaya perolehan lintas Supplier) disebar ke baris STT tujuan dari Supplier mana pun menurut landedBasis (DPP = qty x biaya STT, atau QTY): per item tujuan, porsi barang yang masih di stok menjadi baris Revaluation PurchaseLandedCost atas mutasi STT tujuan (DR Persediaan item; biaya batch = nilai buku), porsi barang yang sudah keluar DR Selisih Harga Pembelian (5.11), tidak pernah ke HPP; Hutang Belum Tagih Supplier STT tujuan tidak tersentuh, hutang ke Supplier Invoice ini; tercatat di alokasi biaya perolehan Invoice (basis DPP/QTY). STT tujuan tidak bisa dibatalkan selama voucher aktif, dan Invoice voucher tidak bisa direvisi harganya. Baris tertaut STT (goodsReceiptItemId): stok tidak dibuat ulang; DR Hutang Belum Tagih (akun terpetakan ACCRUED_PAYABLE) sebesar akrual yang dibalik baris itu: billingMode partial = round(qty tagih x biaya STT, 2) dan baris STT tetap punya sisa; final (atau kosong) = sisa akrual baris STT (akrual penuh − yang sudah dibalik Invoice aktif lain − yang dibalik retur STT), sehingga Hutang Belum Tagih baris itu habis tanpa sisa sen, refaksi termasuk. Selisih harga (nilai baris + porsi biaya perolehan − akrual yang dibalik) dibagi per item atas semua baris STT item itu sekaligus, dasar qty yang ditutup, batas stok item saat itu: porsi barang yang masih di stok menjadi baris Revaluation di buku nilai persediaan (mutasi STT tidak ditimpa) DR/CR Persediaan; porsi barang yang sudah keluar, penurunan melebihi nilai stok, atau stok minus DR/CR Selisih Harga Pembelian (akun terpetakan PURCHASE_PRICE_VARIANCE, bawaan 5.11), tidak pernah ke HPP. Qty yang ditutup (receiptQtyCovered) menambah qtyInvoiced baris STT; status tagihan STT menjadi Partial atau Billed; STT.invoiceId = Invoice aktif pertama (tampilan saja). Baris item inventori tanpa STT ditolak (stok masuk lewat STT). Tidak ada efek posting dari aturan lunak pencocokan: harga di atas harga PO bersih + 2% atau baris PO tertagih melebihi qty PO (termasuk Invoice aktif lain) hanya butuh matchOverrideReason (bypass) atau catatan penyetuju (non-bypass); hasil pencocokan dan alasannya disimpan di Invoice (matchStatus, matchOverrideReason, matchOverrideBy). Harga di bawah PO hanya ditandai",
       "confirm_template": "Buat Invoice Pembelian dari pemasok {partyId} tanggal {date}, {items} baris. Role non-Admin akan masuk antrian persetujuan. Setujui?",
       "prerequisites": [
         "Pemasok aktif",
@@ -27002,7 +27030,9 @@
         "400 PI_LANDED_COST_LINE_INVALID: isLandedCost pada baris berbarang atau bertaut STT",
         "400 PI_LANDED_COST_NO_BASIS: ada biaya perolehan tetapi baris STT tidak punya DPP sebagai dasar pembagian",
         "400 ACCOUNT_MAPPING_MISSING / ACCOUNT_GROUP / ACCOUNT_INACTIVE: ada selisih harga untuk barang yang sudah keluar, tetapi akun sistem Selisih Harga Pembelian (PURCHASE_PRICE_VARIANCE) belum dipetakan, berupa akun grup, atau nonaktif",
-        "400 ACCOUNT_ROOT_TYPE / ACCOUNT_CONTROL / ACCOUNT_GROUP / ACCOUNT_INACTIVE / ACCOUNT_NOT_FOUND / PURCHASE_LINE_INVENTORY: accountId atau biayaLainAccountId bukan akun beban/biaya dibayar dimuka yang aktif dan rinci (aset tetap, pajak, akun kontrol, kelompok Persediaan ditolak); pilih dari coa_flat rule=purchase_line",
+        "400 ACCOUNT_ROOT_TYPE / ACCOUNT_CONTROL / ACCOUNT_GROUP / ACCOUNT_INACTIVE / ACCOUNT_NOT_FOUND / PURCHASE_LINE_INVENTORY: accountId bukan akun beban/biaya dibayar dimuka/aset tetap yang aktif dan rinci, atau biayaLainAccountId bukan akun beban/biaya dibayar dimuka (untuk biayaLain aset tetap ditolak); pajak, akun kontrol, kelompok Persediaan, dan akun aset yang belum dipetakan di Akun Sistem ditolak. Pilih dari coa_flat rule=purchase_line, atau rule=purchase_asset_line untuk baris aset",
+        "400 PI_ASSET_LINE_TAX: baris di akun aset tetap memakai taxPct atau pphPct. PPN yang tidak dikreditkan dimasukkan ke rate; bila PPN dikreditkan atau PPh dipotong, akuntan mencatat pembeliannya dengan jurnal (je_create), lalu fa_create LINK_JOURNAL",
+        "400 PI_ASSET_LINE_NEGATIVE: jumlah baris di satu akun aset tetap negatif; potongan harga aset dicatat di Invoice pembelian asetnya atau di akun beban",
         "400: potongan header tidak sama dengan jumlah potonganItem per baris (isi potongan di baris item)",
         "202: menunggu persetujuan (bukan error); amount pengajuan = grand total invoice (Σ harga akhir baris + biayaLain)",
         "400 PERIOD_LOCKED: tanggal dokumen pada atau sebelum tanggal kunci periode bulanan (period_lock_get); minta pemegang hak period.lock memundurkan kunci",
@@ -27014,7 +27044,8 @@
         "pi_match_preview",
         "pay_record",
         "pi_cancel",
-        "gr_landed_targets"
+        "gr_landed_targets",
+        "fa_create"
       ]
     },
     {
@@ -27022,7 +27053,7 @@
       "group": "Pembelian",
       "toolset": "pembelian",
       "module": "purchase_invoice",
-      "desc": "Membatalkan Invoice Pembelian: jurnal faktur dibalik, stok yang dibuat PI dikembalikan, qty STT yang ditutupnya dikembalikan ke sisa belum ditagih (qtyInvoiced dan status tagihan STT dihitung ulang, STT.invoiceId pindah ke Invoice aktif lain atau dikosongkan; tautan baris Invoice ke STT tetap sebagai riwayat; stok milik STT tidak terganggu). Ditolak bila faktur sudah lunas (kecuali Invoice Rp 0, mis. sesudah direvisi ke 0), punya pembayaran teralokasi, atau punya alokasi uang muka aktif, atau punya Retur Pembelian aktif (batalkan returnya dulu).",
+      "desc": "Membatalkan Invoice Pembelian: jurnal faktur dibalik, stok yang dibuat PI dikembalikan, qty STT yang ditutupnya dikembalikan ke sisa belum ditagih (qtyInvoiced dan status tagihan STT dihitung ulang, STT.invoiceId pindah ke Invoice aktif lain atau dikosongkan; tautan baris Invoice ke STT tetap sebagai riwayat; stok milik STT tidak terganggu). Ditolak bila faktur sudah lunas (kecuali Invoice Rp 0, mis. sesudah direvisi ke 0), punya pembayaran teralokasi, atau punya alokasi uang muka aktif, atau punya Retur Pembelian aktif (batalkan returnya dulu), atau asetnya masih terdaftar sebagai aset tetap (batalkan pendaftarannya dulu).",
       "risk": "critical",
       "roles": [
         "Admin",
@@ -27098,12 +27129,14 @@
         "409 TRUE_UP_UNEXPLAINED: riwayat gerakan stok item tidak menjelaskan stok dan nilainya saat ini, atau tanpa gerakan dokumen ini barang yang keluar sesudahnya melebihi stok (stok minus); koreksi nilai tidak bisa dihitung otomatis, hubungi akuntan",
         "400 PERIOD_LOCKED / PERIOD_CLOSED: hari pembatalan (tanggal jurnal koreksi nilai) di periode terkunci atau tahun buku tertutup, bila pembatalan butuh koreksi nilai",
         "400 PI_HAS_ACTIVE_RETURNS: Invoice punya Retur Pembelian aktif (pesan menyebut nomor RB); batalkan returnya dulu (pret_cancel)",
-        "400 PI_REVISION_CREDIT_ACTIVE: Invoice punya kredit Supplier aktif dari revisi harga turun; batalkan pembayaran dan alokasi uang muka Invoice ini dulu (kredit yang belum dipakai ikut dilepas)"
+        "400 PI_REVISION_CREDIT_ACTIVE: Invoice punya kredit Supplier aktif dari revisi harga turun; batalkan pembayaran dan alokasi uang muka Invoice ini dulu (kredit yang belum dipakai ikut dilepas)",
+        "400 PI_LINE_HAS_FIXED_ASSET: aset tetap masih terdaftar dari Invoice ini (pesan menyebut nomor FA); batalkan dulu pendaftarannya (fa_cancel_registration)"
       ],
       "related": [
         "pay_cancel",
         "vdep_apply_cancel",
-        "gr_cancel"
+        "gr_cancel",
+        "fa_cancel_registration"
       ],
       "prerequisites": [
         "Tahun buku dokumen dan jurnalnya masih terbuka."
@@ -27114,7 +27147,7 @@
       "group": "Pembelian",
       "toolset": "pembelian",
       "module": "purchase_invoice",
-      "desc": "Merevisi harga baris Invoice Pembelian yang sudah diposting (Supplier mengoreksi harga): harga, dan opsional diskon, PPN %, PPh % dan potongan per baris; qty tidak bisa direvisi. Nilai baris dihitung ulang penuh dengan rumus Invoice. Selisih dipecah: porsi barang masih di stok masuk ke Persediaan, porsi yang sudah keluar masuk ke akun Selisih Harga Pembelian (terpetakan di Akun Sistem, bawaan 5.11). Untuk role non-bypass hanya mengantrekan ApprovalRequest PurchaseInvoiceRevisePrice (HTTP 202) dengan pratinjau selisih; persetujuan memposting hanya bila hasilnya sama.",
+      "desc": "Merevisi harga baris Invoice Pembelian yang sudah diposting (Supplier mengoreksi harga): harga, dan opsional diskon, PPN %, PPh % dan potongan per baris; qty tidak bisa direvisi, begitu juga harga baris aset tetap. Nilai baris dihitung ulang penuh dengan rumus Invoice. Selisih dipecah: porsi barang masih di stok masuk ke Persediaan, porsi yang sudah keluar masuk ke akun Selisih Harga Pembelian (terpetakan di Akun Sistem, bawaan 5.11). Untuk role non-bypass hanya mengantrekan ApprovalRequest PurchaseInvoiceRevisePrice (HTTP 202) dengan pratinjau selisih; persetujuan memposting hanya bila hasilnya sama.",
       "risk": "critical",
       "roles": [
         "Admin",
@@ -27234,7 +27267,9 @@
         "400 REVISION_PREVIEW_CHANGED: hasil revisi berbeda dari pratinjau (previewTotalDelta, atau porsi kredit Supplier previewToCredit karena sisa hutang berubah) yang dikirim atau yang dilihat penyetuju; ajukan ulang",
         "400 REVISION_PREVIEW_MISSING: saat disetujui, pengajuan revisi lama tanpa pratinjau tersimpan; tolak lalu ajukan ulang",
         "400 PARTY_TYPE_MISMATCH: pihak Invoice bukan Supplier untuk baris Hutang Usaha",
-        "400 PI_HAS_ACTIVE_RETURNS: Invoice punya Retur Pembelian aktif; harganya tidak bisa direvisi sebelum returnya dibatalkan (pret_cancel)"
+        "400 PI_HAS_ACTIVE_RETURNS: Invoice punya Retur Pembelian aktif; harganya tidak bisa direvisi sebelum returnya dibatalkan (pret_cancel)",
+        "400 PI_LINE_HAS_FIXED_ASSET: harga baris aset yang direvisi sudah terdaftar sebagai aset tetap (pesan menyebut nomor FA); batalkan pendaftarannya (fa_cancel_registration), lalu batalkan Invoice (pi_cancel) dan buat ulang",
+        "400 PI_ASSET_LINE_NOT_REVISABLE: baris di akun aset tetap tidak bisa direvisi harganya walau asetnya belum didaftarkan; batalkan Invoice lalu buat ulang. Bila periodenya sudah ditutup: kenaikan di Invoice baru pada akun aset (aset tambahan), penurunan di Invoice baru pada akun beban"
       ],
       "related": [
         "pi_get",

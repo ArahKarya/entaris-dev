@@ -20,6 +20,7 @@ import { activePurchaseReturnNumbers, assertNoActivePurchaseReturns } from './pu
 import { unlinkTemporaryNotesFromDoInTx } from './temporaryDeliveryNote';
 import { recomputeDeliveredQtyInTx } from './salesOrderDelivery';
 import { assertNoRevisionCreditInTx } from './purchaseRevisionCredit';
+import { assertNoRegisteredAssets } from './assets/assetPurchaseInvoice';
 
 type Tx = Prisma.TransactionClient;
 
@@ -284,7 +285,8 @@ async function settleBilledDeliveryOrdersInTx(tx: Tx, invoiceId: string): Promis
  * true-up against COGS, and value left at zero stock is swept to COGS (E3-R8). An invoice with an
  * active price revision journal from before the value ledger (no source key) is refused with
  * PI_LEGACY_REVISION_ACTIVE (409): the accountant corrects it by a journal; one with a purchase
- * return that is not cancelled with PI_HAS_ACTIVE_RETURNS (services/purchaseReturnGuard.ts). The STTs it bills
+ * return that is not cancelled with PI_HAS_ACTIVE_RETURNS (services/purchaseReturnGuard.ts), and one a
+ * fixed asset is registered from with PI_LINE_HAS_FIXED_ASSET (services/assets/assetPurchaseInvoice.ts). The STTs it bills
  * keep their link on the invoice lines (history); their qty_invoiced, billing status and display
  * link are recounted without this invoice (E5-R12), so what it covered can be billed again. Its
  * price revision records (purchase_invoice_revisions) are marked Cancelled, and so are its landed-cost
@@ -318,6 +320,7 @@ export async function cancelPurchaseInvoiceInTx(
   // Also covers the legacy branch below that reverses balances without a journal.
   await assertPeriodOpen(tx, { fiscalYearId: invoice.fiscalYearId, date: invoice.date }, 'invoice');
   assertNoActivePurchaseReturns(invoice, activeReturns, 'cancel');
+  await assertNoRegisteredAssets(tx, invoice);
 
   if ((await netSettledByPayments(tx, 'PurchaseInvoice', invoice.id)).gt(0)) {
     throw new BusinessError('Invoice memiliki pembayaran teralokasi. Batalkan pembayaran terlebih dahulu.');

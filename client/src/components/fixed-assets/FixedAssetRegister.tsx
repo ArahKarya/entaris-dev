@@ -24,7 +24,7 @@ import {
   listTableProps,
   type Paginated,
 } from '@/components/shared';
-import { LEGACY_SOURCE, needsConfirmation, REGISTRATION_SOURCES, sourceLabel } from './acquisition';
+import { KNOWN_SOURCES, LEGACY_SOURCE, needsConfirmation, sourceLabel } from './acquisition';
 import {
   ACTIVE_STATUS,
   FIXED_ASSET_ENDPOINT,
@@ -81,7 +81,7 @@ export function FixedAssetRegister({
       (await api.get<Paginated<FixedAssetRow>>(FIXED_ASSET_ENDPOINT, { params: { page: 1, limit: 1, status: ACTIVE_STATUS, acquisitionSource: LEGACY_SOURCE } })).data.total,
   });
   const legacyCount = legacyQuery.data ?? 0;
-  const sourceOptions = useMemo(() => [...REGISTRATION_SOURCES, LEGACY_SOURCE].map((s) => ({ value: s, label: sourceLabel(t, s) })), [t]);
+  const sourceOptions = useMemo(() => KNOWN_SOURCES.map((s) => ({ value: s, label: sourceLabel(t, s) })), [t]);
 
   const categoriesQuery = useQuery({
     queryKey: ['fixed-assets', 'categories'],

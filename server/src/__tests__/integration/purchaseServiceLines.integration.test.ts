@@ -262,7 +262,8 @@ d('purchase invoice service lines (E5-R10)', () => {
         [inGroup.id, PURCHASE_LINE_INVENTORY],
         // The Persediaan account itself (an ASSET, refused before its control role is looked at).
         [invRole.id, ACCOUNT_ROOT_TYPE],
-        [fixedAsset.id, ACCOUNT_CONTROL],
+        // An expense account mapped to FIXED_ASSET: checked under PURCHASE_ASSET_LINE_RULE (E8-R4), which wants an ASSET.
+        [fixedAsset.id, ACCOUNT_ROOT_TYPE],
         [tax.id, ACCOUNT_CONTROL],
         [group.id, ACCOUNT_GROUP],
         [inactive.id, ACCOUNT_INACTIVE],
