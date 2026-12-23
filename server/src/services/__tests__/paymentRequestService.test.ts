@@ -164,11 +164,11 @@ describe('payPaymentRequestInTx', () => {
     expect(tx.paymentRequest.updateMany.mock.calls[0][0].data.settlementStatus).toBe('OPEN');
   });
 
-  it('an advance type that does not require settlement is posted to 1.5.6 but opens no settlement', async () => {
+  it('an advance opens a settlement even when its type was saved without one', async () => {
     const tx = makeTx(makeRequest({ type: { kind: 'TRAVEL', requiresAttachment: false, requiresSettlement: false, isActive: true } }));
     await payPaymentRequestInTx(asTx(tx), 'pr-1', finance, { cashAccountId: 'acc-cash', paymentDate: '2026-10-05' });
     expect(tx.journalEntry.create.mock.calls[0][0].data.items.create[0]).toEqual(expect.objectContaining({ accountId: 'acc-adv' }));
-    expect(tx.paymentRequest.updateMany.mock.calls[0][0].data.settlementStatus).toBeNull();
+    expect(tx.paymentRequest.updateMany.mock.calls[0][0].data.settlementStatus).toBe('OPEN');
   });
 
   it('tags every journal item with the vendor party for VENDOR payees', async () => {

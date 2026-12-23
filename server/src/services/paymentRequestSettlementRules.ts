@@ -22,6 +22,7 @@ import Decimal from 'decimal.js';
 import {
   SELF_APPROVAL_ERROR,
   computeTotal,
+  isAdvanceKind,
   type Actor,
   type Check,
   type JournalLine,
@@ -111,12 +112,12 @@ export function checkAdvanceFreeOfSettlement(settlementStatus: string | null | u
 }
 
 /**
- * Whether paying this request opens a settlement. Posting account follows the
- * type KIND (CASH_ADVANCE/TRAVEL → DR 1.5.6); whether a settlement is
- * REQUIRED follows ONLY type.requiresSettlement.
+ * Whether paying this request opens a settlement: always for an advance kind
+ * (CASH_ADVANCE/TRAVEL → DR 1.5.6), never for another. The settlement is the
+ * only way to clear that account, which is closed to free journals.
  */
-export function initialSettlementStatus(kind: string, requiresSettlement: boolean): 'OPEN' | null {
-  return (kind === 'CASH_ADVANCE' || kind === 'TRAVEL') && requiresSettlement ? 'OPEN' : null;
+export function initialSettlementStatus(kind: string): 'OPEN' | null {
+  return isAdvanceKind(kind) ? 'OPEN' : null;
 }
 
 // Journal
