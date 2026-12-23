@@ -1,19 +1,19 @@
 /**
  * Integration test: recurring templates post through the one execution path,
  * services/recurringExecute.ts, and with it through postJournal (E2-R3, PR-4.5a).
- * - A balanced template posts one Submitted RECURRING journal dated on the run's business day with
- *   sourceKey RECURRING:<template id>:<day>, its ledger rows and balances; the schedule moves one
- *   period and lastError stays empty.
+ * - A balanced template posts one Submitted RECURRING journal dated on its due day with
+ *   sourceKey RECURRING:<template id>:<due day>, its ledger rows and balances; the schedule moves one
+ *   period on from the due day and lastError stays empty. (Schedule: recurringDueDay.integration.test.ts.)
  * - A stored template that breaks the rules (written straight to the table, as legacy rows are):
  *   out of balance, three decimals, a party on a line, a control account. Nothing posts, the schedule
  *   does not move, lastError carries the reason, and Admin/Accountant get one notification per
  *   template per business day (a second failure the same day adds none).
  * - The next successful run clears lastError.
  * - The due run posts only due journal templates and reports other types as skipped.
- * - Once per business day (owner decision #8, PR-5.6): a second manual run the same day answers
- *   already_ran (route: 200 RECURRING_ALREADY_RAN) and posts nothing, records nothing, moves nothing;
- *   the due run on that day posts nothing either and moves a still-due schedule one period on, so the
- *   next day's due run posts nothing; after the day's journal is cancelled it runs again.
+ * - Once per due day (E8-R6): a second manual run is refused as not due (route: 400
+ *   RECURRING_NOT_DUE) and posts, records and moves nothing; with the schedule put back on the posted
+ *   due day it answers already_ran (200 RECURRING_ALREADY_RAN), and the due run posts nothing and steps
+ *   over that day; after the due day's journal is cancelled it posts again.
  *
  * Fixture year 2187 (unique to this file). Everything runs in one rollback transaction; lib/prisma
  * is the route harness proxy, so each run's own `$transaction` is a savepoint that a failure rolls
@@ -35,7 +35,8 @@ vi.mock('../../services/telegramService', () => ({
   pushTelegramToUser: vi.fn(async () => undefined),
 }));
 
-import { calculateNextRunDate, runDueTemplates, runRecurringTemplate, RECURRING_FAILED_NOTIFICATION } from '../../services/recurringExecute';
+import { runDueTemplates, runRecurringTemplate } from '../../services/recurringExecute';
+import { RECURRING_FAILED_NOTIFICATION } from '../../services/recurringNotices';
 import { voidJournalInTx } from '../../utils/journalCancel';
 import recurringRouter from '../../routes/recurring';
 
@@ -81,6 +82,8 @@ const DAY = `${Y}-03-10`;
 /** 10:00 WIB on DAY. */
 const NOW = new Date(`${DAY}T03:00:00.000Z`);
 const NEXT = new Date(`${DAY}T00:00:00.000Z`);
+/** The due day after DAY for a monthly template. */
+const FOLLOWING = new Date(`${Y}-04-10T00:00:00.000Z`);
 const tag = () => `${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
 
 interface Books { fy: FiscalYear; userId: string; accountantId: string; expenseId: string; cashId: string }
@@ -129,6 +132,14 @@ const recurringJournals = (tx: Tx, templateId: string) =>
 const failureNotices = (tx: Tx, templateId: string) =>
   tx.notification.findMany({ where: { type: RECURRING_FAILED_NOTIFICATION, metadata: { path: ['templateId'], equals: templateId } } });
 
+/** POST /:id/execute at `at`: only Date is faked, so the database driver keeps its timers. */
+const executeAt = (b: Books, id: string, at: Date) => {
+  vi.useFakeTimers({ toFake: ['Date'] });
+  vi.setSystemTime(at);
+  return callRoute(recurringRouter, 'post', '/:id/execute', { userId: b.userId, params: { id } })
+    .finally(() => vi.useRealTimers());
+};
+
 d('recurring template execution (E2-R3)', () => {
   it('posts a balanced template as RECURRING with its sourceKey, ledger rows and balances, and moves the schedule', async () => {
     await inRollback(async (tx) => {
@@ -162,7 +173,7 @@ d('recurring template execution (E2-R3)', () => {
 
       const after = await tx.recurringTemplate.findUniqueOrThrow({ where: { id: t.id } });
       expect(after.lastRunDate).toEqual(NOW);
-      expect(after.nextRunDate.getTime()).toBeGreaterThan(NOW.getTime());
+      expect(after.nextRunDate).toEqual(FOLLOWING);
       expect(after.lastError).toBeNull();
       expect(await failureNotices(tx, t.id)).toHaveLength(0);
     });
@@ -214,7 +225,7 @@ d('recurring template execution (E2-R3)', () => {
       const b = await books(tx);
       const t = await template(tx, b, rent(b, '100.005'));
 
-      const run = await callRoute(recurringRouter, 'post', '/:id/execute', { userId: b.userId, params: { id: t.id } });
+      const run = await executeAt(b, t.id, NOW);
       expect(run.status).toBe(400);
       expect(run.body).toMatchObject({ code: 'LINE_AMOUNT_PRECISION' });
 
@@ -274,38 +285,41 @@ d('recurring template execution (E2-R3)', () => {
     });
   });
 
-  it('a second manual run the same day answers already_ran and posts, records and moves nothing', async () => {
+  it('a second manual run is not due, or already_ran on a posted due day, and posts, records and moves nothing', async () => {
     await inRollback(async (tx) => {
       const b = await books(tx);
       const t = await template(tx, b, rent(b));
 
       const first = await runRecurringTemplate(t.id, { userId: b.userId, now: NOW });
-      expect(first.outcome).toBe('posted');
-      const afterFirst = await tx.recurringTemplate.findUniqueOrThrow({ where: { id: t.id } });
-
+      if (first.outcome !== 'posted') throw new Error(`first run ${first.outcome}`);
       const later = new Date(NOW.getTime() + 3 * 60 * 60 * 1000);
+      const unchanged = async (nextRunDate: Date) => {
+        expect(await recurringJournals(tx, t.id)).toHaveLength(1);
+        expect(await balance(tx, b.expenseId)).toBe(7_500_000);
+        const after = await tx.recurringTemplate.findUniqueOrThrow({ where: { id: t.id } });
+        expect(after).toMatchObject({ lastRunDate: NOW, nextRunDate, lastError: null });
+        expect(await failureNotices(tx, t.id)).toHaveLength(0);
+      };
+
+      expect(await runRecurringTemplate(t.id, { userId: b.userId, now: later })).toEqual({ outcome: 'not_due', dueDay: `${Y}-04-10` });
+      const early = await executeAt(b, t.id, later);
+      expect(early.status).toBe(400);
+      expect(early.body).toMatchObject({ code: 'RECURRING_NOT_DUE' });
+      expect(early.body.error).toContain(`${Y}-04-10`);
+      await unchanged(FOLLOWING);
+
+      // The schedule is put back on the due day that is already posted.
+      await tx.recurringTemplate.update({ where: { id: t.id }, data: { nextRunDate: NEXT } });
       const second = await runRecurringTemplate(t.id, { userId: b.userId, now: later });
-      expect(second.outcome).toBe('already_ran');
-      expect(second.outcome === 'already_ran' && second.journal.id).toBe(first.outcome === 'posted' && first.journal.id);
-
-      // The route runs at the clock's now: only Date is faked, so the database driver keeps its timers.
-      vi.useFakeTimers({ toFake: ['Date'] });
-      vi.setSystemTime(later);
-      const route = await callRoute(recurringRouter, 'post', '/:id/execute', { userId: b.userId, params: { id: t.id } })
-        .finally(() => vi.useRealTimers());
+      expect(second).toMatchObject({ outcome: 'already_ran', dueDay: DAY, journal: { id: first.journal.id } });
+      const route = await executeAt(b, t.id, later);
       expect(route.status).toBe(200);
-      expect(route.body).toMatchObject({ success: false, code: 'RECURRING_ALREADY_RAN' });
-      expect(route.body.result.id).toBe(first.outcome === 'posted' && first.journal.id);
-
-      expect(await recurringJournals(tx, t.id)).toHaveLength(1);
-      expect(await balance(tx, b.expenseId)).toBe(7_500_000);
-      const after = await tx.recurringTemplate.findUniqueOrThrow({ where: { id: t.id } });
-      expect(after).toMatchObject({ lastRunDate: afterFirst.lastRunDate, nextRunDate: afterFirst.nextRunDate, lastError: null });
-      expect(await failureNotices(tx, t.id)).toHaveLength(0);
+      expect(route.body).toMatchObject({ success: false, code: 'RECURRING_ALREADY_RAN', result: { id: first.journal.id } });
+      await unchanged(NEXT);
     });
   });
 
-  it('runs again the same day once that day\'s journal is cancelled', async () => {
+  it('posts a due day again once its journal is cancelled', async () => {
     await inRollback(async (tx) => {
       const b = await books(tx);
       const t = await template(tx, b, rent(b));
@@ -315,6 +329,7 @@ d('recurring template execution (E2-R3)', () => {
       expect(await voidJournalInTx(tx, first.journal)).toBe(true);
       expect(await balance(tx, b.expenseId)).toBe(0);
 
+      await tx.recurringTemplate.update({ where: { id: t.id }, data: { nextRunDate: NEXT } });
       const again = await runRecurringTemplate(t.id, { userId: b.userId, now: new Date(NOW.getTime() + 60 * 60 * 1000) });
       expect(again.outcome).toBe('posted');
       const journals = await recurringJournals(tx, t.id);
@@ -324,24 +339,21 @@ d('recurring template execution (E2-R3)', () => {
     });
   });
 
-  it('the due run does not post a template a second time on a day it already ran', async () => {
+  it('the due run steps over a due day that is already posted', async () => {
     await inRollback(async (tx) => {
       const b = await books(tx);
       await tx.recurringTemplate.updateMany({ where: { isActive: true }, data: { isActive: false } });
       const t = await template(tx, b, rent(b));
 
       expect((await runRecurringTemplate(t.id, { userId: b.userId, now: NOW })).outcome).toBe('posted');
-      // The schedule is put back to due today (an edit, or a run that moved it before the cron).
       await tx.recurringTemplate.update({ where: { id: t.id }, data: { nextRunDate: NEXT } });
 
-      const cronAt = new Date(NOW.getTime() + 60 * 60 * 1000);
-      const results = await runDueTemplates(b.userId, cronAt);
+      const results = await runDueTemplates(b.userId, new Date(NOW.getTime() + 60 * 60 * 1000));
       expect(results.find((r) => r.templateId === t.id)).toBeUndefined();
       expect(await recurringJournals(tx, t.id)).toHaveLength(1);
-      // The schedule moves one period on, as the run of that day did, without a failure.
+      // The schedule moves one period on from the due day, without a failure.
       const after = await tx.recurringTemplate.findUniqueOrThrow({ where: { id: t.id } });
-      expect(after).toMatchObject({ nextRunDate: calculateNextRunDate(t.frequency, cronAt, t.dayOfMonth), lastError: null });
-      expect(after.nextRunDate.getTime()).toBeGreaterThan(cronAt.getTime() + 24 * 60 * 60 * 1000);
+      expect(after).toMatchObject({ nextRunDate: FOLLOWING, lastError: null });
       expect(await failureNotices(tx, t.id)).toHaveLength(0);
 
       // The next day's cron finds nothing due, so the period is not posted twice.

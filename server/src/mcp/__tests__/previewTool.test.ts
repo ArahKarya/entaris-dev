@@ -54,6 +54,11 @@ describe('pratinjau_tool', () => {
     expect(m.recordCall.mock.calls[0][0]).toMatchObject({ tool: 'pratinjau_tool', risk: 'read', decision: 'allowed' });
   });
 
+  it('shows that a null clears a nullable field', async () => {
+    const r = await handleToolCall(ctx(), 'pratinjau_tool', { tool: 'rec_update', args: { id: '11111111-1111-4111-8111-111111111111', name: null, endDate: null } });
+    expect(sc(r).rincian).toEqual([{ label: 'id', value: '11111111-1111-4111-8111-111111111111' }, { label: 'endDate', value: '(dikosongkan)' }]);
+  });
+
   it('direct level executes at once: still needs confirmation', async () => {
     const r = await handleToolCall(ctx('direct'), 'pratinjau_tool', { tool: 'kas_draft_posting', args: { id: '11111111-1111-4111-8111-111111111111' } });
     expect(sc(r)).toMatchObject({ tindakan: 'langsung', perlu_konfirmasi: true });

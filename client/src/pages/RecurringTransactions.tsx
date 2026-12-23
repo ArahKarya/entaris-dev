@@ -2,17 +2,18 @@
 import { useMemo, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import type { ColumnDef } from '@tanstack/react-table';
-import { AlertTriangle, Pause, Pencil, Play, Plus, Zap } from 'lucide-react';
+import { AlertTriangle, ListChecks, Pause, Pencil, Play, Plus, Zap } from 'lucide-react';
 import { Trans, useTranslation } from 'react-i18next';
 import { toast } from 'sonner';
 import i18n from '@/i18n';
 import api from '@/lib/api';
 import { formatDate } from '@/lib/format';
-import { can } from '@/lib/permissions';
+import { can, cap } from '@/lib/permissions';
 import { useListState } from '@/hooks/useListState';
 import { useTableDensity } from '@/hooks/useTableDensity';
 import { Button } from '@/components/ui/button';
 import { ComboboxFilter, ConfirmDialog, DataTable, FilterBar, PageHeader, RowActions, StatusBadge } from '@/components/shared';
+import RecurringCatchUpDialog from '@/components/RecurringCatchUpDialog';
 import RecurringTemplateModal from '@/components/RecurringTemplateModal';
 import { useIdempotencyKey } from '@/hooks/useIdempotencyKey';
 import { subKey } from '@/lib/idempotency';
@@ -29,6 +30,8 @@ interface RecurringTemplate {
   /** Why the last run did not post; cleared by the next successful run. */
   lastError?: string | null;
   lastErrorAt?: string | null;
+  /** Due days up to today that are not posted yet; 0 for an inactive or non-journal template. */
+  overdueCount: number;
   templateData: unknown;
   createdBy: string;
   user?: { fullName: string };
@@ -67,7 +70,9 @@ export const RecurringTransactions = () => {
   const [editTemplate, setEditTemplate] = useState<RecurringTemplate | null>(null);
   // "Jalankan sekarang" posts a real journal, so it asks for confirmation first.
   const [runTarget, setRunTarget] = useState<RecurringTemplate | null>(null);
+  const [catchUpTarget, setCatchUpTarget] = useState<RecurringTemplate | null>(null);
   const canEdit = can('recurring', 'edit');
+  const canCatchUp = canEdit && cap('doc.cancel');
 
   const templatesQuery = useQuery({
     queryKey: ['recurring-templates'],
@@ -78,7 +83,7 @@ export const RecurringTransactions = () => {
   const { key: idempotencyKey, renew: renewIdempotencyKey } = useIdempotencyKey();
   const executeMutation = useMutation({
     mutationFn: (id: string) => api.post(`/recurring/${id}/execute`, undefined, { idempotencyKey: subKey(idempotencyKey, id) }),
-    // A template already run today answers 200 RECURRING_ALREADY_RAN and posts nothing.
+    // A due day that already has a journal answers 200 RECURRING_ALREADY_RAN and posts nothing.
     onSuccess: (res) => {
       renewIdempotencyKey();
       if (res.data?.code === 'RECURRING_ALREADY_RAN') toast.info(t('recurringTransactions.toast.alreadyRan'));
@@ -220,6 +225,12 @@ export const RecurringTransactions = () => {
                   onSelect: () => setRunTarget(tpl),
                 },
                 {
+                  label: t('recurringTransactions.actions.catchUp'),
+                  icon: ListChecks,
+                  hidden: !canCatchUp || !(tpl.overdueCount > 0),
+                  onSelect: () => setCatchUpTarget(tpl),
+                },
+                {
                   label: tpl.isActive ? t('recurringTransactions.actions.deactivate') : t('recurringTransactions.actions.activate'),
                   icon: tpl.isActive ? Pause : Play,
                   hidden: !canEdit,
@@ -234,7 +245,7 @@ export const RecurringTransactions = () => {
     ],
     // Mutations/openEdit are stable enough; re-create when pending flags flip.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [canEdit, executeMutation.isPending, toggleMutation.isPending, t],
+    [canEdit, canCatchUp, executeMutation.isPending, toggleMutation.isPending, t],
   );
 
   return (
@@ -304,6 +315,8 @@ export const RecurringTransactions = () => {
       </div>
 
       <RecurringTemplateModal isOpen={isModalOpen} onClose={closeModal} editTemplate={editTemplate} />
+
+      <RecurringCatchUpDialog template={catchUpTarget} onClose={() => setCatchUpTarget(null)} />
 
       <ConfirmDialog
         open={runTarget !== null}

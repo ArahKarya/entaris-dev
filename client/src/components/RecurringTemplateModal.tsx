@@ -38,6 +38,16 @@ interface Props {
   editTemplate?: RecurringTemplate | null;
 }
 
+/**
+ * Day of month to keep when only the next date is edited: the stored day while the new date is a due
+ * day of it (the 31st on 30 June), else the day of the new date, so the schedule follows the date.
+ */
+const dayForNextDate = (storedDay: number, nextDate: string): number => {
+  const [year, month, day] = nextDate.split('-').map(Number);
+  const lastDay = new Date(Date.UTC(year, month, 0)).getUTCDate();
+  return day === Math.min(storedDay, lastDay) ? storedDay : day;
+};
+
 const defaultLine = (): JournalLine => ({ accountId: '', debit: 0, credit: 0, description: '' });
 
 const RecurringTemplateModal = ({ isOpen, onClose, editTemplate }: Props) => {
@@ -48,6 +58,7 @@ const RecurringTemplateModal = ({ isOpen, onClose, editTemplate }: Props) => {
   const [templateType, setTemplateType] = useState('journal');
   const [frequency, setFrequency] = useState('monthly');
   const [dayOfMonth, setDayOfMonth] = useState<number | ''>('');
+  const [dayTouched, setDayTouched] = useState(false);
   const [nextRunDate, setNextRunDate] = useState('');
   const [narration, setNarration] = useState('');
   const [lines, setLines] = useState<JournalLine[]>([defaultLine(), defaultLine()]);
@@ -67,7 +78,10 @@ const RecurringTemplateModal = ({ isOpen, onClose, editTemplate }: Props) => {
 
   // Reset form when modal opens/closes
   useEffect(() => {
-    if (isOpen) setShowErrors(false);
+    if (isOpen) {
+      setShowErrors(false);
+      setDayTouched(false);
+    }
     if (isOpen && editTemplate) {
       setName(editTemplate.name);
       setTemplateType(editTemplate.templateType);
@@ -143,6 +157,13 @@ const RecurringTemplateModal = ({ isOpen, onClose, editTemplate }: Props) => {
     });
   };
 
+  const changeNextRunDate = (value: string) => {
+    setNextRunDate(value);
+    const storedDay = editTemplate?.dayOfMonth;
+    if (!value || !storedDay || dayTouched) return;
+    setDayOfMonth(value === editTemplate.nextRunDate?.substring(0, 10) ? storedDay : dayForNextDate(storedDay, value));
+  };
+
   const updateLine = (index: number, field: keyof JournalLine, value: any) => {
     setLines((prev) => {
       const next = [...prev];
@@ -212,7 +233,10 @@ const RecurringTemplateModal = ({ isOpen, onClose, editTemplate }: Props) => {
                     min={1}
                     max={31}
                     value={dayOfMonth}
-                    onChange={(e) => setDayOfMonth(e.target.value ? Number(e.target.value) : '')}
+                    onChange={(e) => {
+                      setDayTouched(true);
+                      setDayOfMonth(e.target.value ? Number(e.target.value) : '');
+                    }}
                     placeholder="1-31"
                     className="h-10"
                   />
@@ -224,7 +248,7 @@ const RecurringTemplateModal = ({ isOpen, onClose, editTemplate }: Props) => {
                 error={req(!!nextRunDate)}
                 className={monthly ? undefined : 'sm:col-span-2'}
               >
-                <DateInput value={nextRunDate} onChange={setNextRunDate} min={editTemplate ? undefined : todayLocal()} />
+                <DateInput value={nextRunDate} onChange={changeNextRunDate} min={editTemplate ? undefined : todayLocal()} />
               </Field>
             </div>
 

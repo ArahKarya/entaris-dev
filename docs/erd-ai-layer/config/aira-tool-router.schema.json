@@ -304,6 +304,10 @@
         "required": {
           "type": "boolean"
         },
+        "nullable": {
+          "type": "boolean",
+          "description": "Param body yang dikosongkan oleh null eksplisit; tanpa ini null dianggap tidak dikirim."
+        },
         "enum": {
           "type": "array",
           "items": {

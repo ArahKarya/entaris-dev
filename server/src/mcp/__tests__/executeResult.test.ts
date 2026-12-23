@@ -27,6 +27,17 @@ describe('buildRequest', () => {
     expect(buildRequest(tool, args).body).toEqual(args);
   });
 
+  it('forwards an explicit null only for a nullable body param (rec_update endDate clears the end date)', () => {
+    const tool = getTool('rec_update')!;
+    expect(validateArgs(tool, { id: 't1', endDate: null })).toEqual([]);
+    expect(buildRequest(tool, { id: 't1', endDate: null }).body).toEqual({ endDate: null });
+    const reactivate = { isActive: true, nextRunDate: '2027-01-31', endDate: null };
+    expect(buildRequest(tool, { id: 't1', ...reactivate }).body).toEqual(reactivate);
+    // Left out, empty, or null on any other param: not sent, so nothing is cleared by accident.
+    expect(buildRequest(tool, { id: 't1', name: null, endDate: '' }).body).toEqual({});
+    expect(buildRequest(tool, { id: 't1', name: 'Sewa' }).body).toEqual({ name: 'Sewa' });
+  });
+
   it('GET: non-path args become the query string (arrays repeated, empties dropped)', () => {
     const tool = { ...getTool('coa_list')!, params: [] };
     const r = buildRequest(tool, { search: 'kas', ids: ['a', 'b'], empty: '', nil: null });
