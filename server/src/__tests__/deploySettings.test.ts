@@ -115,25 +115,59 @@ describe('network section of the MCP client guide', () => {
   const nginx = /location ~\* (\S+) \{ return 404; \}/.exec(guide)?.[1];
   const tunnel = /path: \(\?i\)(\S+)/.exec(guide)?.[1];
 
-  it('its proxy rules cover every spelling Express routes to /mcp, and nothing else', async () => {
+  // [request target as sent, path the proxy matches]: Nginx decodes %xx, merges slashes and cuts at ? or #, but keeps
+  // a backslash; Express turns a backslash before # into a slash. fetch would normalize these, so they are sent raw.
+  const TARGETS: [string, string][] = [
+    ['/mcp', '/mcp'],
+    ['/mcp/', '/mcp/'],
+    ['/MCP', '/MCP'],
+    ['/Mcp/Health', '/Mcp/Health'],
+    ['/mcp//', '/mcp/'],
+    ['/mcp?mode=compact', '/mcp'],
+    ['/mcp\\#', '/mcp\\'],
+    ['/MCP\\?mode=compact#', '/MCP\\'],
+    ['/mcp\u00a0', '/mcp\u00a0'],
+    ['//a@b/mcp#', '/a@b/mcp'],
+    ['/api/ai/mcp/status', '/api/ai/mcp/status'],
+    ['/api/files/dl/T', '/api/files/dl/T'],
+  ];
+  const send = (port: number, method: string, target: string): Promise<number> =>
+    new Promise((resolve, reject) => {
+      const req = http.request({ host: '127.0.0.1', port, method, path: target, agent: false }, (res) => {
+        res.resume();
+        res.on('end', () => resolve(res.statusCode ?? 0));
+      });
+      req.on('error', reject);
+      req.end();
+    });
+
+  it('its proxy rules close every spelling Express routes to /mcp, and leave the application open', async () => {
     expect(nginx).toBeTruthy();
     expect(tunnel).toBe(nginx);
     const rule = new RegExp(nginx as string, 'i');
 
     const app = express();
-    app.use('/mcp', (_req, res) => { res.send('mcp'); });
+    const mcp = express.Router(); // the routes of mcp/router.ts
+    mcp.get('/health', (_req, res) => { res.send('mcp'); });
+    mcp.post('/', (_req, res) => { res.send('mcp'); });
+    app.use('/mcp', mcp);
     app.use((_req, res) => { res.status(404).end(); });
     const server = http.createServer(app).listen(0, '127.0.0.1');
     await new Promise((resolve) => server.once('listening', resolve));
-    const base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
+    const { port } = server.address() as AddressInfo;
     try {
-      for (const p of ['/mcp', '/mcp/', '/MCP', '/Mcp/Health', '/mcp//', '/mcp-x', '/mcpx', '/api/ai/mcp/status', '/api/files/dl/T']) {
-        const reachesMcp = (await fetch(`${base}${p}`)).status === 200;
-        expect(rule.test(p), p).toBe(reachesMcp);
+      const reached: string[] = [];
+      for (const [target, proxyPath] of TARGETS) {
+        const answers = [await send(port, 'POST', target), await send(port, 'GET', target)];
+        if (!answers.includes(200)) continue;
+        reached.push(target);
+        expect(rule.test(proxyPath), target).toBe(true);
       }
+      expect(reached).toEqual(expect.arrayContaining(['/mcp', '/MCP', '/Mcp/Health', '/mcp\\#', '/MCP\\?mode=compact#']));
     } finally {
       await new Promise((resolve) => server.close(resolve));
     }
+    for (const open of ['/', '/api/ai/mcp/status', '/api/files/dl/T', '/settings/mcp']) expect(rule.test(open), open).toBe(false);
   });
 
   it('MCP_SECRET_KEY filled with the current JWT_SECRET keeps stored signing secrets readable', () => {

@@ -92,6 +92,17 @@ describe('fileTicket', () => {
     expect(buildDownloadUrl('T', { PUBLIC_BASE_URL: '', APP_BASE_URL: '' } as NodeJS.ProcessEnv)).toEqual({ url: '/api/files/dl/T', absolute: false });
   });
 
+  it('buildDownloadUrl menganggap alamat contoh bawaan sebagai kosong: tiket tidak boleh terkirim ke domain orang lain', () => {
+    const relative = { url: '/api/files/dl/T', absolute: false };
+    for (const APP_BASE_URL of ['https://entaris.yourdomain.com', 'https://keuangan.yourdomain.com/', 'http://YourDomain.com:3001', 'entaris.yourdomain.com']) {
+      expect(buildDownloadUrl('T', { APP_BASE_URL } as NodeJS.ProcessEnv), APP_BASE_URL).toEqual(relative);
+      expect(buildDownloadUrl('T', { PUBLIC_BASE_URL: 'http://10.0.0.5:3001', APP_BASE_URL } as NodeJS.ProcessEnv).absolute).toBe(true);
+    }
+    for (const APP_BASE_URL of ['https://notyourdomain.com', 'https://yourdomain.com.contoh.id', 'https://erp.contoh.id/yourdomain.com']) {
+      expect(buildDownloadUrl('T', { APP_BASE_URL } as NodeJS.ProcessEnv)).toEqual({ url: `${APP_BASE_URL}/api/files/dl/T`, absolute: true });
+    }
+  });
+
   it('fileTicketSecret butuh rahasia dan berbeda dari rahasia mentah', () => {
     expect(() => fileTicketSecret({} as NodeJS.ProcessEnv)).toThrow();
     const s = fileTicketSecret({ JWT_SECRET: 'abc' } as NodeJS.ProcessEnv);

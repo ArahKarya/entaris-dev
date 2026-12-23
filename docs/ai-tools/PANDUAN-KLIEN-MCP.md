@@ -259,6 +259,8 @@ Setelan panel chat (`AIRA_ENGINE_*`, `AIRA_CHAT_*`, `AIRA_CONSOLE_URL`) ada di [
 
 Tautan unduh berlaku 5 menit dan sekali pakai. Isi `PUBLIC_BASE_URL` hanya bila engine menjangkau Entaris lewat alamat yang berbeda dari `APP_BASE_URL`. Keduanya ditulis lengkap dengan `https://` atau `http://`.
 
+Instalasi lama: `.env.docker.example` dulu berisi `APP_BASE_URL=https://entaris.yourdomain.com`. Bila alamat contoh itu masih ada di `.env`, ganti dengan alamat aplikasi yang sebenarnya. Selama belum diganti, tautan unduh diperlakukan seperti belum diatur (path relatif disertai `warning`) dan tautan di notifikasi mengarah ke alamat yang salah.
+
 ### Menutup `/mcp` di nama publik
 
 `/mcp` satu port dengan aplikasi. Proxy atau terowongan yang menerbitkan aplikasi ke internet **ikut menerbitkan `/mcp`**, dan pemegang token bisa memakainya dari mana saja. Tutup alamat itu di nama publik; engine memakai alamat jaringan privat.
@@ -268,7 +270,7 @@ Tautan unduh berlaku 5 menit dan sekali pakai. Isi `PUBLIC_BASE_URL` hanya bila 
 Nginx, di `server { ... }` nama publik:
 
 ```nginx
-location ~* ^/mcp(/|$) { return 404; }
+location ~* ^/mcp { return 404; }
 ```
 
 Cloudflare Tunnel, di `config.yml`, **di atas** aturan umum untuk nama yang sama:
@@ -276,7 +278,7 @@ Cloudflare Tunnel, di `config.yml`, **di atas** aturan umum untuk nama yang sama
 ```yaml
 ingress:
   - hostname: erp.perusahaan-anda.com
-    path: (?i)^/mcp(/|$)
+    path: (?i)^/mcp
     service: http_status:404
   - hostname: erp.perusahaan-anda.com
     service: http://localhost:3001
@@ -284,16 +286,18 @@ ingress:
 ```
 
 - Aturannya harus mengabaikan huruf besar-kecil (`~*`, `(?i)`): Entaris juga menjawab `/MCP`.
+- Jangan menambah `(/|$)` atau `$` di belakang `^/mcp`: Entaris juga menjawab tulisan seperti `/mcp\#`, yang lolos dari aturan yang lebih sempit. Tidak ada halaman Entaris yang alamatnya berawalan `/mcp`.
 - `cloudflared tunnel --url ...` tidak bisa menutup satu alamat; pakai `config.yml` atau aturan yang sama di dasbor terowongan.
 - Yang ditutup hanya `/mcp`. `/api/files/dl/...` tetap harus terjangkau dari engine lewat alamat di tautan unduh.
 - `docker-compose.yml` hanya membuka port di `127.0.0.1`. Engine di mesin lain butuh nama privat sendiri di proxy (jaringan kantor atau VPN), tanpa aturan penutup ini.
 - Layar Entaris, termasuk Persetujuan, tidak memanggil `/mcp`, jadi tidak terpengaruh.
 
-Periksa dari luar jaringan kantor. Keduanya harus `404`; `200` atau `401` berarti Entaris masih menjawab:
+Periksa dari luar jaringan kantor. Ketiganya harus `404`; `200` atau `401` berarti Entaris masih menjawab:
 
 ```bash
 curl -s -o /dev/null -w '%{http_code}\n' https://erp.perusahaan-anda.com/mcp/health
 curl -s -o /dev/null -w '%{http_code}\n' -X POST https://erp.perusahaan-anda.com/MCP
+curl -s -o /dev/null -w '%{http_code}\n' -X POST --request-target '/mcp\#' https://erp.perusahaan-anda.com/
 ```
 
 ### Batas waktu

@@ -100,12 +100,21 @@ export function resetUsedJtiForTests(): void {
   usedJti.clear();
 }
 
+/** Alamat contoh yang dulu terisi di .env.docker.example dan bisa ikut tersalin ke `.env`; domainnya bukan milik perusahaan. */
+const EXAMPLE_BASE_URL = /^(https?:\/\/)?([^/]+\.)?yourdomain\.com(?=[:/]|$)/i;
+
+/** Alamat dasar yang terisi, tanpa garis miring akhir; kosong bila belum diisi atau masih alamat contoh. */
+function configuredBaseUrl(value: string | undefined): string {
+  const base = value?.trim() ?? '';
+  return EXAMPLE_BASE_URL.test(base) ? '' : base.replace(/\/+$/, '');
+}
+
 /**
  * URL unduh absolut dari `PUBLIC_BASE_URL`, atau `APP_BASE_URL` bila kosong (compose mengirim string
  * kosong untuk nama yang tidak diisi). Tanpa keduanya: path relatif dan tool menyertakan peringatan.
  */
 export function buildDownloadUrl(ticket: string, env: NodeJS.ProcessEnv = process.env): { url: string; absolute: boolean } {
-  const base = (env.PUBLIC_BASE_URL?.trim() || env.APP_BASE_URL?.trim() || '').replace(/\/+$/, '');
+  const base = configuredBaseUrl(env.PUBLIC_BASE_URL) || configuredBaseUrl(env.APP_BASE_URL);
   const path = `/api/files/dl/${ticket}`;
   return base ? { url: `${base}${path}`, absolute: true } : { url: path, absolute: false };
 }
