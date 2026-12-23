@@ -34,6 +34,12 @@ export const REPAIR_REGISTRY: readonly RepairRegistryEntry[] = [
     decisionKey: 'ITEM-<inventoryItemId>,JV-<journalId>', undo: 'partial', undoBlockedBy: [INVENTORY_ALIGN_SCRIPT],
   },
   {
+    script: 'e11-cancelled-pi-revisions', runbook: [{ stage: 'R5', order: 5 }], lockSteps: [1, 2, 3, 4],
+    detection: ['e5-purchase-audit --section legacy-revisions', 'AP vs Subledger', 'Inventory vs GL'],
+    // 11.I2 reads 'skip' and 'void-only', with the amounts per account in detail.inventory_delta. Only correct-today can be undone.
+    decisionKey: 'JV-<journalId>', undo: 'partial', undoBlockedBy: [INVENTORY_ALIGN_SCRIPT],
+  },
+  {
     script: 'e11-delivery-order-split', runbook: [{ stage: 'R5', order: 6 }], lockSteps: [1, 3],
     detection: ['e8-sales-payment-audit --section delivery-billing', 'Inventory vs GL'],
     // 11.I2 reads 'accept': its detail.lines are AcceptedLine[] (deliveryOrderSplit.ts).

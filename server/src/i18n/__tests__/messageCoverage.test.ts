@@ -131,6 +131,12 @@ const IGNORED = new Set<string>([
   // Split of partly billed Surat Jalan (services/repair/deliveryOrderSplit.ts), CLI only.
   'Lines of {0} changed under the lock: {1} of {2} left',
   'relinkDeliveryMovements: {0} of {1} movements are not active Out rows of note {2}',
+  // Revisions on cancelled purchase invoices (services/repair/cancelledPiRevisions.ts), CLI only.
+  'The stock value of {0} no longer holds its part of {1}',
+  '{0} is not of a closed year',
+  '"{0}" names no account of the chart',
+  '"{0}" of {1} would be refused: {2}',
+  'These decisions do not fit together, skip one or more of them: {0}',
 ]);
 
 /** Machine-readable error codes (`engine_busy`, `turn_in_progress`) are mapped to text by the client. */

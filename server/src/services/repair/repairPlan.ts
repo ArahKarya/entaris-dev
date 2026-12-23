@@ -58,7 +58,8 @@ export interface RepairPlanRow {
   detail: Record<string, string | number | null>;
   /**
    * Decisions the accountant may give; the first is the default. An entry ending in ':' takes a value
-   * after it ('counter:' accepts 'counter:6.38'). 'skip' is always accepted.
+   * after it ('counter:' accepts 'counter:6.38'). 'skip' is always accepted. A first entry '' is no
+   * default: a row left blank stays undecided and gets no decision on record.
    */
   choices?: readonly string[];
   /** Proposed correction journal for corrections.csv (repairCorrections.ts). */
