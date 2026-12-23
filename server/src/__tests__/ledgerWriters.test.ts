@@ -35,6 +35,8 @@ const ALLOWLIST: Record<string, Counts> = {
   'services/openingStockImport.ts': { 'journalEntry.create': 1, 'accountingLedgerEntry.createMany': 1 },
   'services/paymentSubmit.ts': { 'journalEntry.create': 4, 'accountingLedgerEntry.createMany': 4 },
   'services/purchaseInvoiceSubmit.ts': { 'journalEntry.create': 1, 'accountingLedgerEntry.createMany': 1 },
+  // One-off repair (step 11): remove with scripts/repair/e11-fiscal-year-retag.ts. Moves a journal and its ledger rows to the year of its date, and its undo.
+  'services/repair/fiscalYearRetag.ts': { 'journalEntry.updateMany': 1, 'accountingLedgerEntry.updateMany': 1 },
   'services/salesInvoiceSubmit.ts': { 'journalEntry.create': 2, 'accountingLedgerEntry.createMany': 2 },
   'services/salesReturnSubmit.ts': { 'journalEntry.create': 2, 'accountingLedgerEntry.createMany': 2 },
   'utils/journalCancel.ts': { 'accountingLedgerEntry.updateMany': 1 },

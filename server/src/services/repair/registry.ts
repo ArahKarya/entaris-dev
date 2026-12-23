@@ -27,7 +27,13 @@ export interface RepairRegistryEntry {
 export const INVENTORY_ALIGN_SCRIPT = 'e11-inventory-gl-align';
 
 /** One line per script, in runbook order. */
-export const REPAIR_REGISTRY: readonly RepairRegistryEntry[] = [];
+export const REPAIR_REGISTRY: readonly RepairRegistryEntry[] = [
+  {
+    // No step of stockLocks.ts: it locks fiscal years, journals and ledger rows, and no balance moves.
+    script: 'e11-fiscal-year-retag', runbook: [{ stage: 'R3', order: 1 }], lockSteps: [],
+    detection: ['ALE vs Fiscal Year', 'e2-ledger-audit --section aleGroups'], decisionKey: 'JE-<journalId>', undo: 'full', undoBlockedBy: [],
+  },
+];
 
 export function registryEntry(script: string, registry: readonly RepairRegistryEntry[] = REPAIR_REGISTRY): RepairRegistryEntry | null {
   return registry.find((e) => e.script === script) ?? null;

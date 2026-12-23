@@ -126,6 +126,10 @@ const IGNORED = new Set<string>([
   'DATABASE_URL is not set.',
   'Repair plan keys repeat or hold ":" or a space: {0}',
   'periodStatusNoLock: no dates to check',
+  // scripts/repair/e11-fiscal-year-retag.ts (services/repair/fiscalYearRetag.ts), CLI only.
+  'Journal {0} changed under the lock: {1} journal and {2} of {3} ledger rows left to move',
+  'No fiscal year holds the date of journal {0}',
+  'The audit row of {0} names no fiscal year to restore',
 ]);
 
 /** Machine-readable error codes (`engine_busy`, `turn_in_progress`) are mapped to text by the client. */
