@@ -53,7 +53,8 @@ export type PersonRefusal = 'actor_not_allowed' | 'actor_not_confirmed' | 'actor
 /**
  * Why the token does not act for this person; null when it does. Judged by the role of today: someone
  * named by a person who is not a super-admin, and promoted to super-admin since, waits until a
- * super-admin confirms the token (`confirmedUserIds`). Otherwise whoever made it would hold an Admin token.
+ * super-admin confirms the token (`confirmedUserIds`), also when somebody else widened it after the last
+ * confirmation. Otherwise whoever made or widened it would hold an Admin token.
  */
 export async function personRefusal(token: Pick<McpToken, 'allUsers' | 'allowPrivileged' | 'allowedUserIds' | 'confirmedUserIds'>, user: { id: string; role: string }, db: Db = prisma): Promise<PersonRefusal | null> {
   if (token.allowedUserIds.includes(user.id)) {
@@ -201,11 +202,24 @@ export async function assertMayGrant(actor: SwitchActor, before: TokenLimits | n
 }
 
 /**
- * A new signing secret is a new credential: for a token that acts as a super-admin only they get one.
- * An old token is rotated as before, so an engine that lost its secret does not wait for a super-admin.
+ * A super-admin confirms people for the token as it is then. When someone else gives it more reach, the
+ * confirmation ends: the token still acts for them, but not for one who becomes a super-admin later.
+ * Runs after assertMayGrant, which needs the confirmations to see who is a super-admin already.
  */
-export async function assertMayRotate(actor: SwitchActor, token: TokenLimits): Promise<void> {
-  if (token.tokenKind !== null && (await actsAsSuperAdmin(token, prisma)) && !(await isSuperAdminInPerson(actor))) throw superAdminOnly();
+export async function withoutOutgrownConfirmation(actor: SwitchActor, before: TokenLimits, after: TokenLimits, db: Db): Promise<TokenLimits> {
+  return after.confirmedUserIds.length > 0 && reachesFurther(before, after) && !(await isSuperAdminInPerson(actor, db)) ? { ...after, confirmedUserIds: [] } : after;
+}
+
+/**
+ * A new signing secret is a new credential: for a token that acts as a super-admin only they get one,
+ * and one that somebody else gets ends the confirmation, as widening does. Returns what the rotation
+ * changes in the limits. An old token is rotated as before, so an engine that lost its secret does not
+ * wait for a super-admin.
+ */
+export async function assertMayRotate(actor: SwitchActor, token: TokenLimits): Promise<Partial<TokenLimits>> {
+  if (token.tokenKind === null || (await isSuperAdminInPerson(actor))) return {};
+  if (await actsAsSuperAdmin(token, prisma)) throw superAdminOnly();
+  return { confirmedUserIds: [] };
 }
 
 export interface TokenPerson { id: string; fullName: string; role: string; airaTier: string; superAdmin: boolean; privileged: boolean }

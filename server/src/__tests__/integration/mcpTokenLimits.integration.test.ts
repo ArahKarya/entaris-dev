@@ -306,6 +306,40 @@ d('Who manages tokens', () => {
     expect((await patch(boss, token.id, { name: 'IT-13T1 nama lain' })).status).toBe(200);
     expect((await mcp.call(token, 'whoami')).body.actor.id).toBe(clerk.userId);
   }), 120_000);
+
+  it('a confirmation does not outlive what it was given for: widened or given a new secret by the manager, the token waits again after the promotion', run(async (tx) => {
+    const [admin, boss, clerk] = [await airaAdmin(tx, 'direct'), await manager(tx), await agentUser(tx, [])];
+    const narrow = { allowedUserIds: [clerk.userId], maxTier: 'read', allowedToolsets: ['laporan'] };
+    const changed = async (by: Person, body: Record<string, unknown>) => {
+      const token = await issue(admin, narrow);
+      expect((await patch(by, token.id, body)).status, JSON.stringify(body)).toBe(200);
+      return token;
+    };
+    const waiting: McpToken[] = [];
+    for (const body of [{ maxTier: null }, { allowedToolsets: [] }, { expiresAt: null }]) waiting.push(await changed(boss, body));
+    const rotated = await issue(admin, narrow);
+    const secret = await rotate(boss, rotated.id);
+    expect(secret.status).toBe(200);
+    waiting.push({ ...rotated, signingSecret: secret.body.signingSecret });
+    // An old token a super-admin limited for everybody: narrowed to the clerk and widened in one request.
+    const old = await mcpToken(admin);
+    expect((await patch(admin, old.id, { maxTier: 'read' })).status).toBe(200);
+    expect((await patch(boss, old.id, { allowedUserIds: [clerk.userId], defaultActorUserId: null, maxTier: null })).status).toBe(200);
+    waiting.push(old);
+
+    // Narrowed by the manager, or widened and rotated by a super-admin: still confirmed.
+    const kept: McpToken[] = [await changed(boss, { name: 'IT-13T1 pendek', expiresAt: inDays(30) }), await changed(admin, { maxTier: null })];
+    kept.push({ ...kept[1], signingSecret: (await rotate(admin, kept[1].id)).body.signingSecret });
+    for (const token of [...waiting, kept[0], kept[2]]) await actsFor(token, clerk);
+
+    await tx.user.update({ where: { id: clerk.userId }, data: { role: admin.role } });
+    for (const token of [kept[0], kept[2]]) await actsFor(token, clerk);
+    for (const token of waiting) {
+      expect(await refused(token, clerk)).toMatchObject({ status: 403, code: 'actor_not_confirmed' });
+      expect((await patch(admin, token.id, { allowedUserIds: [clerk.userId] })).status).toBe(200);
+      await actsFor(token, clerk);
+    }
+  }), 120_000);
 });
 
 d('Tokens from before the limits', () => {

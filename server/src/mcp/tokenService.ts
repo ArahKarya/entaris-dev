@@ -15,7 +15,7 @@ import {
 } from './crypto';
 import {
   assertDefaultActorCovered, assertManagesTokens, assertMayGrant, assertMayRotate, changedTokenLimits, isUnlimited, limitsOf, newTokenLimits,
-  withConfirmedPeople, type TokenKind, type TokenLimits, type TokenLimitsInput,
+  withConfirmedPeople, withoutOutgrownConfirmation, type TokenKind, type TokenLimits, type TokenLimitsInput,
 } from './tokenLimits';
 import type { SwitchActor } from '../services/airaSwitches';
 
@@ -96,6 +96,7 @@ export async function updateMcpToken(id: string, { name, rateLimitPerMin, ...inp
       const choosesPeople = input.allowedUserIds !== undefined || input.defaultActorUserId !== undefined;
       if (choosesPeople) limits = await withConfirmedPeople(actor, limits, tx);
       await assertMayGrant(actor, before, limits, tx);
+      limits = await withoutOutgrownConfirmation(actor, before, limits, tx);
       const known = new Set([...before.allowedUserIds, before.defaultActorUserId]);
       const named = new Set([...limits.allowedUserIds, ...(limits.defaultActorUserId ? [limits.defaultActorUserId] : [])]);
       for (const person of named) if (!known.has(person)) await assertRegisteredActor(person);
@@ -145,9 +146,9 @@ export async function rotateSigningSecret(id: string, actor: SwitchActor): Promi
   const existing = await prisma.mcpToken.findUnique({ where: { id } });
   if (!existing) throw new BusinessError('Token MCP tidak ditemukan.');
   if (existing.revokedAt) throw new BusinessError('Token sudah dicabut; buat token baru.');
-  await assertMayRotate(actor, existing);
+  const limits = await assertMayRotate(actor, existing);
   const signingSecret = generateSigningSecret();
-  const row = await prisma.mcpToken.update({ where: { id }, data: { signingSecretEnc: encryptSecret(signingSecret) } });
+  const row = await prisma.mcpToken.update({ where: { id }, data: { signingSecretEnc: encryptSecret(signingSecret), ...limits } });
   return { record: toPublicToken(row), signingSecret };
 }
 
