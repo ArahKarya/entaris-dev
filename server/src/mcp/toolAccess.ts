@@ -1,13 +1,14 @@
-// Akses tool per aktor: registry + override DB → tool efektif; lalu saring dengan
-// RBAC (modul + capability role aktor) ∩ level AIRA user. Handler asli tetap
-// menegakkan RBAC sebenarnya — penyaringan ini hanya agar tools/list jujur.
+// Akses tool per aktor: registry + override DB → tool efektif; lalu saring dengan keputusan
+// mcp/toolPolicy.ts (level AIRA, kelas, setelan, pilihan pengaman) ∩ RBAC role aktor. Handler asli
+// tetap menegakkan RBAC sebenarnya — penyaringan ini hanya agar tools/list jujur.
 
 import { prisma } from '../lib/prisma';
 import { effectiveTools } from '../ai/registry';
 import type { EffectiveTool } from '../ai/types';
+import { readAiraSwitches, type AiraSwitchKey } from '../services/airaSwitches';
 import { can, hasCap } from '../services/permissionService';
-import { decideForTool, effectiveUserTier, type ToolDecision } from './policy';
-import type { AiraTier } from './constants';
+import { hasUncertainCall } from './callLog';
+import { decideTool, touchesBooks, type PolicyVerdict } from './toolPolicy';
 
 /** Modul registry yang tidak ada di taksonomi RBAC (terbuka bagi user login; handler yang menjaga). */
 const OPEN_MODULES = new Set(['notifications', 'attachments', 'payment_request', 'chat_history']);
@@ -40,32 +41,43 @@ export async function roleMayCall(role: string, tool: EffectiveTool): Promise<bo
 }
 
 export interface AllowedTool extends ToolEntry {
-  decision: Exclude<ToolDecision, 'deny'>;
+  decision: 'execute' | 'queue';
 }
 
 export type CallVerdict =
-  | { decision: 'execute' | 'queue' }
-  | { decision: 'deny'; reason: 'tier' | 'rbac' };
+  | Extract<PolicyVerdict, { decision: 'deny' }>
+  | { decision: 'deny'; reason: 'rbac' }
+  /** The options cannot be read: nothing runs, so a guard that is on is never skipped. */
+  | { decision: 'retry' }
+  /** `heldBy`: the option that holds the call, also one that would wait anyway; only a person decides that request. */
+  | { decision: 'execute' | 'queue'; heldBy?: AiraSwitchKey; keyRequired: boolean };
 
-/** Keputusan untuk SATU panggilan: level AIRA (tier) dulu, lalu RBAC role aktor. */
-export async function decideCall(entry: ToolEntry, actor: ActorForAccess): Promise<CallVerdict> {
-  const userTier: AiraTier = effectiveUserTier(actor.airaTier, actor.groupFloor);
-  const decision = decideForTool(entry.tool, entry.tool.tier, entry.pinned, userTier);
-  if (decision === 'deny') return { decision: 'deny', reason: 'tier' };
-  if (!(await roleMayCall(actor.role, entry.tool))) return { decision: 'deny', reason: 'rbac' };
-  return { decision };
+/** What ONE call comes to: the policy (mcp/toolPolicy.ts), the actor's rights, then the options that hold any level's calls. */
+export async function decideCall(entry: ToolEntry, actor: ActorForAccess & { id: string }, args: Record<string, unknown>): Promise<CallVerdict> {
+  const { tool, pinned } = entry;
+  if (tool.risk === 'read') return (await roleMayCall(actor.role, tool)) ? { decision: 'execute', keyRequired: false } : { decision: 'deny', reason: 'rbac' };
+  const { on, readable } = await readAiraSwitches(prisma);
+  const own = decideTool({ tool, pinned, airaTier: actor.airaTier, groupFloor: actor.groupFloor, guards: on, args });
+  if (own.decision === 'deny') return own;
+  if (!(await roleMayCall(actor.role, tool))) return { decision: 'deny', reason: 'rbac' };
+  if (!readable) return { decision: 'retry' };
+  const keyRequired = on.has('wajib_kunci');
+  // Whatever the level or tool setting makes of it: an unmarked request could be approved by an agent.
+  const held = on.has('tahan_sesudah_tak_pasti') && touchesBooks(tool) && (await hasUncertainCall(actor.id, tool.name));
+  return held ? { decision: 'queue', heldBy: 'tahan_sesudah_tak_pasti', keyRequired } : { ...own, keyRequired };
 }
 
 /** Tool yang boleh dipanggil aktor (dengan keputusan eksekusi: langsung / antrian). */
 export async function allowedToolsFor(actor: ActorForAccess, entries?: ToolEntry[]): Promise<AllowedTool[]> {
-  const userTier: AiraTier = effectiveUserTier(actor.airaTier, actor.groupFloor);
   const all = entries ?? (await loadActiveTools());
+  // A listing with unreadable options shows the tools; the call itself then answers "try again".
+  const { on } = await readAiraSwitches(prisma);
   const out: AllowedTool[] = [];
   for (const e of all) {
-    const decision = decideForTool(e.tool, e.tool.tier, e.pinned, userTier);
-    if (decision === 'deny') continue;
+    const own = decideTool({ ...e, airaTier: actor.airaTier, groupFloor: actor.groupFloor, guards: on });
+    if (own.decision === 'deny') continue;
     if (!(await roleMayCall(actor.role, e.tool))) continue;
-    out.push({ ...e, decision });
+    out.push({ ...e, decision: own.decision });
   }
   return out;
 }

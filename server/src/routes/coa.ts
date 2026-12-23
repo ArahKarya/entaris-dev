@@ -2,6 +2,7 @@ import { Router } from 'express';
 import { Prisma } from '@prisma/client';
 import { prisma } from '../lib/prisma';
 import { AuthRequest, requireCap } from '../middleware/auth';
+import { humanOnlyWhen } from '../middleware/humanOnly';
 import { validateBody } from '../utils/validate';
 import { CreateAccountSchema, UpdateAccountSchema, SetBalanceSchema } from '../utils/schemas';
 import { handleRouteError } from '../utils/errors';
@@ -151,7 +152,7 @@ router.get('/flat', async (req: AuthRequest, res) => {
 const PARENT_SELECT = { id: true, accountNumber: true, rootType: true, isGroup: true } as const;
 
 // POST /api/coa: create account (requires coa edit permission)
-router.post('/', async (req: AuthRequest, res) => {
+router.post('/', humanOnlyWhen('kendali_oleh_orang', (req) => !!req.body?.mapAsCash), async (req: AuthRequest, res) => {
   const body = validateBody(CreateAccountSchema, req.body, res);
   if (!body) return;
   // Mapping to CASH is a system account change: Admin only, as PUT /system-accounts.
@@ -246,7 +247,7 @@ router.get('/:id/opening', async (req, res) => {
 // PATCH /api/coa/:id/balance: the account's opening balance at the cut-over date (E2-R11), through
 // the one opening balance service; requires coa edit permission. throughLock (post into a locked
 // month) needs period.lock and is never open to AIRA (owner decision #10).
-router.patch('/:id/balance', async (req: AuthRequest, res) => {
+router.patch('/:id/balance', humanOnlyWhen('kendali_oleh_orang'), async (req: AuthRequest, res) => {
   const id = req.params.id as string;
   const body = validateBody(SetBalanceSchema, req.body, res);
   if (!body) return;

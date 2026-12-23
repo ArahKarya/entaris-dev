@@ -2,6 +2,7 @@ import { Router, Response } from 'express';
 import { z } from 'zod';
 import { prisma } from '../lib/prisma';
 import { AuthRequest } from '../middleware/auth';
+import { humanOnlyWhen } from '../middleware/humanOnly';
 import { BusinessError, handleRouteError } from '../utils/errors';
 import { systemAccounts } from '../services/systemAccounts';
 import { postableAccountProblem } from '../services/ledger/accountGuard';
@@ -123,7 +124,7 @@ const updateSchema = z.object({
   path: ['reason'],
 });
 
-router.put('/', async (req: AuthRequest, res: Response) => {
+router.put('/', humanOnlyWhen('kendali_oleh_orang'), async (req: AuthRequest, res: Response) => {
   if (req.user?.role !== 'Admin') {
     return res.status(403).json({ error: 'Hanya Admin yang dapat mengubah konfigurasi akun sistem.' });
   }
@@ -299,7 +300,7 @@ const sweepSchema = z.object({
   reason: z.string().trim().min(5, 'Alasan minimal 5 karakter.').max(500),
 });
 
-router.post('/:role/sweep', async (req: AuthRequest, res: Response) => {
+router.post('/:role/sweep', humanOnlyWhen('kendali_oleh_orang'), async (req: AuthRequest, res: Response) => {
   if (req.user?.role !== 'Admin') {
     return res.status(403).json({ error: 'Hanya Admin yang dapat mengubah konfigurasi akun sistem.' });
   }

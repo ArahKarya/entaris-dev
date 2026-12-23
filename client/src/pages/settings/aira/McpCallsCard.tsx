@@ -1,10 +1,13 @@
 import { useMemo } from 'react';
 import { Link } from 'react-router-dom';
-import { keepPreviousData, useQuery } from '@tanstack/react-query';
+import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { toast } from 'sonner';
 import { useTranslation } from 'react-i18next';
 import type { ColumnDef } from '@tanstack/react-table';
 import api from '@/lib/api';
 import { formatDateTime } from '@/lib/format';
+import { decisionViewer } from '@/components/approvals/decision-access';
+import { Button } from '@/components/ui/button';
 import { CALL_DECISIONS, DECISION_TONE, decisionLabel, type CallDecision } from '@/lib/mcpEndpoint';
 import { useListState } from '@/hooks/useListState';
 import { useTableDensity } from '@/hooks/useTableDensity';
@@ -36,6 +39,8 @@ const FILTERS = ['decision', 'tokenId', 'actor', 'startDate', 'endDate'] as cons
 const RISK_VARIANT: Record<CallRow['risk'], BadgeProps['variant']> = { read: 'success', write: 'warning', critical: 'danger' };
 const FILTER_DECISIONS = CALL_DECISIONS.filter((d) => d !== 'inflight');
 
+type CloseOutcome = 'sudah_tercatat' | 'belum_tercatat';
+
 /** Riwayat panggilan MCP (server-paged, filter di URL). */
 export function McpCallsCard() {
   const { t } = useTranslation('aira');
@@ -56,6 +61,16 @@ export function McpCallsCard() {
   const tokens = useQuery<McpTokenRow[]>({
     queryKey: MCP_TOKENS_KEY,
     queryFn: async () => (await api.get('/ai/mcp/tokens')).data,
+  });
+
+  const qc = useQueryClient();
+  const mayClose = useMemo(() => decisionViewer().mayDecide, []);
+  // A call without a certain answer: a person who may decide approvals says whether it was recorded.
+  const { mutate: closeCall, isPending: closing } = useMutation({
+    mutationFn: async ({ id, outcome }: { id: string; outcome: CloseOutcome }) => (await api.post(`/ai/mcp/calls/${id}/resolve`, { outcome })).data,
+    onSuccess: () => toast.success(t('mcp.calls.closed')),
+    onError: (e: { response?: { data?: { error?: string } } }) => toast.error(e.response?.data?.error ?? t('mcp.calls.closeFailed')),
+    onSettled: () => qc.invalidateQueries({ queryKey: ['ai-mcp-calls'] }),
   });
 
   const columns = useMemo<ColumnDef<CallRow>[]>(
@@ -104,7 +119,14 @@ export function McpCallsCard() {
         id: 'decision',
         header: t('mcp.calls.columns.decision'),
         cell: ({ row }) => (
-          <StatusBadge label={decisionLabel(row.original.decision)} tone={DECISION_TONE[row.original.decision] ?? 'neutral'} />
+          <div className="flex flex-col items-start gap-1">
+            <StatusBadge label={decisionLabel(row.original.decision)} tone={DECISION_TONE[row.original.decision] ?? 'neutral'} />
+            {mayClose && row.original.decision === 'uncertain' && (['sudah_tercatat', 'belum_tercatat'] as const).map((outcome) => (
+              <Button key={outcome} size="sm" variant="outline" disabled={closing} onClick={() => closeCall({ id: row.original.id, outcome })}>
+                {t(`mcp.calls.close.${outcome}`)}
+              </Button>
+            ))}
+          </div>
         ),
       },
       {
@@ -127,7 +149,7 @@ export function McpCallsCard() {
           ),
       },
     ],
-    [t],
+    [t, mayClose, closing, closeCall],
   );
 
   const decisionOptions = FILTER_DECISIONS.map((d: CallDecision) => ({ value: d, label: decisionLabel(d) }));

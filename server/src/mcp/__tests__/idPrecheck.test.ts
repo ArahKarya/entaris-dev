@@ -27,7 +27,8 @@ const m = vi.hoisted(() => {
 
 vi.mock('../../lib/prisma', () => ({
   prisma: {
-    aiToolConfig: { findMany: async () => m.overrides },
+    aiToolConfig: { findMany: async () => m.overrides }, airaSwitch: { findMany: async () => [] },
+    mcpCallLog: { findMany: async () => [], findFirst: async () => null },
     party: m.finder('party'),
     account: m.finder('account'),
     salesInvoice: m.finder('salesInvoice'),
@@ -37,7 +38,7 @@ vi.mock('../../lib/prisma', () => ({
 }));
 vi.mock('../../services/permissionService', () => ({ can: m.can, hasCap: m.hasCap }));
 vi.mock('../execute', async () => ({ ...(await vi.importActual<typeof import('../execute')>('../execute')), callHandler: m.callHandler }));
-vi.mock('../queue', () => ({ queueToolCall: m.queueToolCall }));
+vi.mock('../queue', async () => ({ ...(await vi.importActual<typeof import('../queue')>('../queue')), queueToolCall: m.queueToolCall }));
 vi.mock('../callLog', async () => ({
   ...(await vi.importActual<typeof import('../callLog')>('../callLog')),
   recordCall: m.recordCall,

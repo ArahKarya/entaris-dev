@@ -47,10 +47,12 @@ Kode galat (HTTP + JSON-RPC `error.data.code`): `token_missing|token_invalid|tok
 | Level | Perilaku |
 |---|---|
 | `read` (Baca saja) | hanya tool `risk=read`; tool tulis tidak tampil di `tools/list` dan ditolak bila dipanggil |
-| `standard` (Standar) | read langsung; write langsung **hanya bila `draftCapable`**; write non-draft dan **semua critical** masuk antrian persetujuan |
+| `standard` (Standar) | read dan kelas `bebas` langsung (draf, pengajuan, dan langkah ringan seperti `so_submit`, `quot_send`, `party_create`); write lain dan **semua critical** masuk antrian persetujuan |
 | `direct` (Langsung) | write/critical dijalankan langsung sebagai aktor (tetap RBAC + gate normal handler; UI memberi peringatan) |
 
-Override per tool (`AiToolConfig`): `enabled=false` menyembunyikan tool; tier `must_approve` memaksa antrian untuk semua level; tier `auto` membuat tool langsung dijalankan (kecuali level `read`).
+**Kelas tool** (`server/src/mcp/toolPolicy.ts`, satu-satunya tempat keputusan per panggilan): `kendali` (24 tool yang memutus persetujuan atau mengendalikan pembukuan), `bebas` (langsung di level Standar), `biasa` (write lain tanpa pengaruh ke angka), `uang` (critical lain dan write yang mengubah posting berikutnya). Tool yang tidak terdaftar = `uang`. Kelas ditulis sebagai daftar nama, tidak pernah diturunkan dari teks dokumentasi, dan tidak mengubah apa pun untuk level Langsung selama pilihan pengaman mati. Di chat grup, sembilan langkah ringan (`so_submit`, `quot_send`, `quot_accept`, `quot_reject`, `proforma_send`, `notif_read`, `notif_read_all`, `party_create`, `inv_item_create`) tetap menunggu persetujuan.
+
+Override per tool (`AiToolConfig`): `enabled=false` menyembunyikan tool; tier `must_approve` memaksa antrian untuk semua level; tier `auto` membuat tool langsung dijalankan (kecuali level `read`). `PATCH` hanya mengubah kolom yang dikirim; `null` mengembalikan kolom itu ke bawaan registry.
 
 **Izin efektif satu panggilan = RBAC role user (modul + capability, dijalankan oleh handler asli) ∩ matriks tier di atas.** `tools/list` hanya memuat tool yang lolos modul/capability role + level AIRA; handler asli tetap penentu akhir.
 
@@ -77,7 +79,26 @@ Manusia di Entaris > Persetujuan:
 - Gate yang sudah ada tetap bekerja karena eksekusi lewat handler normal: `needsApproval` (produksi/PI/DO/retur), edit-approval, `requireCap`, RBAC modul, audit trail. Contoh: aktor non-bypass level `direct` memanggil `prod_draft_post` tetap menghasilkan pengajuan `ProductionRun` (202) milik sistem.
 - Validasi cepat (enum, wajib, tipe dasar) dilakukan **sebelum** antrian agar kesalahan argumen tak baru ketahuan saat approver menyetujui.
 - Hasil dibatasi 60.000 karakter (daftar dipotong dengan keterangan + petunjuk `page`/`limit`), rahasia disamarkan (`utils/redact.ts`), galat handler (Bahasa Indonesia) diteruskan apa adanya sebagai `isError`, tidak pernah HTTP 500 ke klien MCP.
-- **Idempotensi**: argumen opsional `idempotencyKey` (tool write/critical). Pasangan `(token, key)` unik; panggilan ulang mengembalikan hasil pertama (`replayed:true`) tanpa menjalankan ulang. Kegagalan melepas kunci sehingga bisa dicoba lagi.
+- **Pengulangan aman** (`mcp/callLog.ts`, `mcp/retry.ts`), untuk semua level dan tanpa tombol:
+  - `idempotencyKey` (opsional, tool write/critical) milik satu orang + tool + argumen, berlaku lintas token. Panggilan ulang yang persis sama mengembalikan hasil pertama (`replayed:true`). Tool atau argumen lain dengan kunci itu ditolak (`IDEMPOTENCY_KEY_REUSED`); orang lain dengan kunci yang sama mendapat transaksinya sendiri. Di mode ringkas kunci boleh ditaruh di sebelah `args`; nilai yang tidak bisa dipakai di sana (null, kosong, bukan teks, lebih dari 100 karakter) diabaikan.
+  - Penolakan pasti (4xx) melepas kunci. Timeout, koneksi putus, dan 5xx = hasil belum pasti: keputusan `uncertain`, jawaban `needs_check: true` + `code: OUTCOME_UNCERTAIN` + `periksa_dengan` (tool baca) + `petunjuk`.
+  - Kunci yang sama sesudah itu **tidak pernah** menjalankan ulang. Hasil aslinya dicari lewat `idempotency_keys` (rute menerima `Idempotency-Key: mcp:<sha256(orang, kunci)>`, atau `mcp-auto:<id baris>` untuk panggilan tanpa kunci).
+  - Panggilan yang persis sama dengan kunci baru atau tanpa kunci, dalam 24 jam sesudah hasil belum pasti, ditahan sampai membawa `sudahDicek: true` (argumen ini tidak sampai ke rute). `sebelumnya.status`: `tercatat` (dengan `id`/`nomor`), `diajukan` (baru permintaan persetujuan, dengan `approvalId`), `masih_berjalan` (petunjuknya menunggu dulu; `sudahDicek` baru disebut sesudah 5 menit), atau `belum_pasti`. Agen melanjutkan sendiri; tidak ada permintaan persetujuan.
+  - `sudahDicek: true` selalu dijalankan. Bila server tahu panggilan pertama masih berjalan atau sudah tercatat, jawabannya membawa `peringatan`.
+  - Argumen lain sesudah hasil belum pasti, panggilan kembar tanpa kunci dalam 10 menit, dan panggilan kembar berkunci baru selagi yang pertama belum selesai, tetap dijalankan dengan `peringatan`. Panggilan tanpa kunci tetap jalan walau riwayatnya tidak bisa dibaca atau ditulis.
+  - Restart: panggilan `inflight` dari proses sebelumnya menjadi `uncertain`.
+  - Merapikan riwayat (opsional): `POST /api/ai/mcp/calls/:id/resolve {outcome: sudah_tercatat | belum_tercatat, notes?}` oleh pemegang hak memutus persetujuan, tidak lewat AIRA, dicatat di jejak audit.
+  - Kembali ke versi sebelum ini: versi itu tidak mengenali kunci baru (berawalan orang), jadi panggilan lama yang dikirim ulang akan berjalan lagi. Matikan AIRA, periksa dan tutup dulu panggilan `uncertain`, dan minta agen tidak mengirim ulang panggilan dari sebelum pergantian. Kunci lama tanpa awalan yang berstatus `uncertain` akan dijawab sukses oleh versi itu; ubah dulu dengan `UPDATE mcp_call_logs SET decision = 'inflight' WHERE decision = 'uncertain' AND idempotency_key IS NOT NULL;` selagi server berhenti.
+- **Pilihan pengaman Admin** (`services/airaSwitches.ts`, tabel `aira_switches`): penjaga yang membatasi agen lebih dari levelnya. **Semua mati** sampai super-admin menyalakannya di Pengaturan > AIRA (MCP) > "Pengaman dan fitur lanjutan"; tidak ada baris = mati, dan migrasi, seed, atau variabel lingkungan tidak pernah menyalakannya. Selama mati, keputusan tier di atas tidak berubah. Dibaca pada tiap panggilan tulis tanpa cache.
+  - `wajib_kunci`: panggilan tulis tanpa `idempotencyKey` ditolak di semua level (`IDEMPOTENCY_KEY_REQUIRED`). `pratinjau_tool` dan bacaan tidak terpengaruh.
+  - `tahan_sesudah_tak_pasti`: selama orang itu punya panggilan `uncertain` di tool yang sama (juga sesudah `sudahDicek`), setiap panggilan berikutnya ke tool kelas `uang` atau `kendali` menjadi permintaan persetujuan yang hanya diputus orang (`pending_approval` + `ditahan_oleh`), juga yang memang akan antre (level Standar, grup, `must_approve`). Pemberitahuannya meminta pemutus mengecek dulu apakah transaksinya sudah tercatat. Panggilan yang persis sama tetap dijawab `needs_check` lebih dulu. Lepas sesudah kunci yang sama menemukan hasil aslinya atau orang menutup panggilan itu di riwayat.
+  - `putusan_oleh_orang`: 14 tool yang memutus (`appr_approve`, `payreq_approve`, `gmr_approve`, dan sejenisnya) ditolak untuk agen di semua level dan hilang dari `tools/list`. Jawabannya `HUMAN_ONLY` + `layar` (tautan ke layarnya).
+  - `kendali_oleh_orang`: sama untuk 10 tool kendali pembukuan (tahun buku, kunci periode, akun sistem, saldo awal, aturan persetujuan, data perusahaan), `pay_record` dengan `isOpeningBalance`, dan `coa_create` dengan `mapAsCash`.
+  - Kedua pilihan itu juga ditegakkan di rutenya (`middleware/humanOnly.ts`): sesi `via=mcp` dijawab 403 `HUMAN_ONLY`. Permintaan AIRA yang sudah antre untuk tool itu kembali ke Pending bila disetujui selama pilihannya menyala. Pilihan tidak terbaca = 409 `AIRA_GUARDS_UNREADABLE`, tidak ada yang dijalankan.
+  - `kunci_auto`: setelan `auto` pada kelas `uang` dan `kendali` ditolak (409 `AIRA_AUTO_LOCKED`) dan yang sudah ada diabaikan. Level Langsung tidak terpengaruh.
+  - Permintaan yang lahir dari pilihan pengaman ditandai server di payload (`hanya_orang`) dan hanya bisa diputus dari sesi manusia; `appr_approve`, `appr_reject`, dan `appr_request_revision` dijawab 403 `APPROVAL_HUMAN_ONLY`. Permintaan lain tidak terpengaruh.
+  - Tabel belum ada = semua mati. Galat baca lain: bacaan jalan, panggilan tulis dan pratinjaunya dijawab "coba lagi" tanpa dijalankan.
+  - Mengubahnya: super-admin aktif (dibaca ulang dari `users`), sesi tanpa `via`, alasan minimal 10 karakter, satu transaksi dengan baris audit `AIRA_SWITCH_CHANGED`. Bila audit gagal ditulis, mengetatkan tetap jadi dan melonggarkan batal.
 - **Mode ringkas** (`X-Entaris-Tools: compact` atau `?mode=compact`): `tools/list` hanya memuat meta-tool + `panggil_tool({tool,args})` dan **tidak butuh aktor**. Wajib dipakai klien yang membatasi konteks: `tools/list` penuh untuk Admin ~445 KB (±465 definisi).
 
 ## Keputusan keamanan
@@ -93,12 +114,12 @@ Manusia di Entaris > Persetujuan:
 | Kill switch | `AiSetting.agenticEnabled=false` -> semua panggilan `503` seketika (dicek tiap request, dicatat) |
 | Denylist | endpoint di `catalog/denylist.ts` (auth, user/role admin, backup, import, `/api/ai/*`, ...) tidak ada di registry sehingga tak dapat dipanggil |
 | Identitas internal | JWT 120 detik bertanda `via:'mcp'` (+ nama token, channel, tool, approvalId) -> kolom `audit_trail.via` / `via_meta`; IP klien diteruskan lewat `X-Forwarded-For` ke loopback |
-| Riwayat | `mcp_call_logs`: token, aktor, channel, **ref** (assertion `ref`, korelasi per giliran chat), tool, risk, **hash** argumen, keputusan (`allowed/queued/denied/error`), HTTP status, durasi, approvalId, **card** (petunjuk kartu hasil). Argumen mentah tak disimpan |
+| Riwayat | `mcp_call_logs`: token, aktor, channel, **ref** (assertion `ref`, korelasi per giliran chat), tool, risk, **hash** argumen, keputusan (`allowed/queued/denied/error/inflight/uncertain`), HTTP status, durasi, approvalId, **card** (petunjuk kartu hasil). Argumen mentah tak disimpan |
 | Jalur lama | `/api/ai/router`, A3 HMAC (`airaApproval`), `x-aira-service-token` (Admin), `AiSetting.serviceToken`, whitelist channel/modul **dihapus**; tabel `ai_whitelist`, `ai_executed_runs` dan kolom lama `ai_settings` ikut dibuang oleh migrasi `2026101500000_aira_legacy_cleanup.sql` |
 
 ## Admin REST (`requireCap('rbac.manage')`)
 
-`GET/PUT /api/ai/mcp/status` · `GET/POST /api/ai/mcp/tokens` · `PATCH/DELETE /api/ai/mcp/tokens/:id` (+ `POST .../revoke`) · `POST /api/ai/mcp/tokens/:id/rotate-secret` · `GET /api/ai/mcp/calls` (halaman `{data,total,page,limit}`; filter `decision,tool,tokenId,actor,startDate,endDate`). Override per tool: `GET /api/ai/config/tools`, `PATCH /api/ai/config/tools/:name`.
+`GET/PUT /api/ai/mcp/status` · `GET/POST /api/ai/mcp/tokens` · `PATCH/DELETE /api/ai/mcp/tokens/:id` (+ `POST .../revoke`) · `POST /api/ai/mcp/tokens/:id/rotate-secret` · `GET /api/ai/mcp/calls` (halaman `{data,total,page,limit}`; filter `decision,tool,tokenId,actor,startDate,endDate`) · `POST /api/ai/mcp/calls/:id/resolve` · `GET /api/ai/mcp/switches` · `PUT /api/ai/mcp/switches/:key {enabled, reason}` (super-admin). Override per tool: `GET /api/ai/config/tools`, `PATCH /api/ai/config/tools/:name`.
 
 ## Konteks & fakta terverifikasi
 
@@ -110,7 +131,7 @@ Manusia di Entaris > Persetujuan:
 | Risk | Tier | Perilaku (level `standard`) |
 |---|---|---|
 | `read` | Auto | langsung (tetap dibatasi izin pemanggil) |
-| `write` | Draft/Approve | langsung bila `draftCapable` (membuat draft/pengajuan pending), selain itu antrian persetujuan |
+| `write` | Draft/Approve | langsung bila kelasnya `bebas`, selain itu antrian persetujuan |
 | `critical` | Wajib-Approve | selalu antrian persetujuan manusia |
 
 `draftCapable`, `postingEffect`, `confirm_template` menjadi bahan UI persetujuan (teks konfirmasi dirender dari template + argumen).

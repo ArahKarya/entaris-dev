@@ -21,6 +21,9 @@ import {
   rotateSigningSecret,
   toPublicToken,
 } from '../../mcp/tokenService';
+import { RESOLVE_CHECK_OUTCOMES } from '../../mcp/needsCheck';
+import { resolveUncertainCall } from '../../mcp/retry';
+import { listAiraSwitches, maySetAiraSwitch, setAiraSwitch } from '../../services/airaSwitches';
 
 const router = Router();
 router.use(requireCap('rbac.manage'));
@@ -71,6 +74,31 @@ router.put('/status', async (req, res) => {
     return res.json({ enabled: saved.agenticEnabled });
   } catch (error) {
     return handleRouteError(res, error, 'PUT /ai/mcp/status', 'Gagal menyimpan status MCP.');
+  }
+});
+
+// Guard options and features: off until a super-admin switches one on (services/airaSwitches.ts)
+
+const switchesView = async (req: AuthRequest) => ({ data: await listAiraSwitches(), canChange: await maySetAiraSwitch(req.user!) });
+
+router.get('/switches', async (req: AuthRequest, res) => {
+  try {
+    return res.json(await switchesView(req));
+  } catch (error) {
+    return handleRouteError(res, error, 'GET /ai/mcp/switches', 'Gagal mengambil pilihan pengaman AIRA.');
+  }
+});
+
+const SwitchSchema = z.object({ enabled: z.boolean(), reason: z.string().max(500).nullish() });
+
+router.put('/switches/:key', async (req: AuthRequest, res) => {
+  const body = validateBody(SwitchSchema, req.body, res);
+  if (!body) return;
+  try {
+    await setAiraSwitch({ key: req.params.key as string, enabled: body.enabled, reason: body.reason ?? '', actor: req.user!, ip: req.ip });
+    return res.json(await switchesView(req));
+  } catch (error) {
+    return handleRouteError(res, error, 'PUT /ai/mcp/switches/:key', 'Gagal mengubah pilihan AIRA. Muat ulang untuk melihat keadaannya, lalu coba lagi.');
   }
 });
 
@@ -200,7 +228,7 @@ router.post('/console', async (req: AuthRequest, res) => {
 const CallsQuery = z.object({
   page: z.coerce.number().int().min(1).default(1),
   limit: z.coerce.number().int().min(1).max(100).default(25),
-  decision: z.enum(['allowed', 'queued', 'denied', 'error', 'inflight']).optional(),
+  decision: z.enum(['allowed', 'queued', 'denied', 'error', 'inflight', 'uncertain']).optional(),
   tool: z.string().max(100).optional(),
   tokenId: z.string().max(64).optional(),
   actor: z.string().max(100).optional(),
@@ -252,6 +280,22 @@ router.get('/calls', async (req, res) => {
     return res.json({ data, total, page: q.page, limit: q.limit });
   } catch (error) {
     return handleRouteError(res, error, 'GET /ai/mcp/calls', 'Gagal mengambil riwayat panggilan.');
+  }
+});
+
+const ResolveCallSchema = z.object({ outcome: z.enum(RESOLVE_CHECK_OUTCOMES), notes: z.string().max(2000).optional() });
+
+// A person closes an uncertain call: recorded, or not recorded (its key may run again).
+router.post('/calls/:id/resolve', async (req: AuthRequest, res) => {
+  if (req.user!.via) return res.status(403).json({ error: 'Panggilan yang belum pasti hanya ditutup orang di Entaris.' });
+  const body = validateBody(ResolveCallSchema, req.body, res);
+  if (!body) return;
+  try {
+    const result = await resolveUncertainCall({ callId: req.params.id as string, outcome: body.outcome, userId: req.user!.userId, note: body.notes });
+    if (!result) return res.status(404).json({ error: 'Panggilan tidak ditemukan.' });
+    return res.json({ ok: true, ...result });
+  } catch (error) {
+    return handleRouteError(res, error, 'POST /ai/mcp/calls/:id/resolve', 'Gagal menutup panggilan.');
   }
 });
 

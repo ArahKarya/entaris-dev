@@ -43,3 +43,9 @@ export const AI_TOOL_EXECUTING = 'Executing';
 export const AI_TOOL_NEEDS_CHECK = 'NeedsCheck';
 /** Idempotency-Key the execution of approval request `id` sends, so a second approve replays the first. */
 export const approvalIdempotencyKey = (id: string): string => `approval:${id}`;
+
+/** Code of an answer that cannot say whether the data was recorded: the caller checks before repeating. */
+export const OUTCOME_UNCERTAIN = 'OUTCOME_UNCERTAIN';
+
+/** Code of a refusal because an option of the Admin leaves this to people in their own Entaris session. */
+export const HUMAN_ONLY = 'HUMAN_ONLY';

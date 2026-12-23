@@ -16,6 +16,8 @@ export interface TypedConfirmDialogProps {
   /** Word the user must type to enable the confirm button (e.g. RESTORE). */
   keyword: string;
   confirmLabel: string;
+  /** Keeps the confirm button off for another reason than the keyword (e.g. a field in `children`). */
+  confirmDisabled?: boolean;
   loading?: boolean;
   onConfirm: () => void;
   children?: React.ReactNode;
@@ -23,12 +25,12 @@ export interface TypedConfirmDialogProps {
 
 /** Destructive confirmation that requires typing a keyword (restore, reset). */
 export function TypedConfirmDialog({
-  open, onOpenChange, title, description, keyword, confirmLabel, loading = false, onConfirm, children,
+  open, onOpenChange, title, description, keyword, confirmLabel, confirmDisabled = false, loading = false, onConfirm, children,
 }: TypedConfirmDialogProps) {
   const { t } = useTranslation('settings');
   const [value, setValue] = React.useState('');
   React.useEffect(() => { if (!open) setValue(''); }, [open]);
-  const matches = value === keyword;
+  const ready = value === keyword && !confirmDisabled;
 
   return (
     <Dialog open={open} onOpenChange={(next) => !loading && onOpenChange(next)}>
@@ -43,7 +45,7 @@ export function TypedConfirmDialog({
         {children}
         <form
           id="typed-confirm-form"
-          onSubmit={(e) => { e.preventDefault(); if (matches && !loading) onConfirm(); }}
+          onSubmit={(e) => { e.preventDefault(); if (ready && !loading) onConfirm(); }}
         >
           <Field label={<Trans t={t} i18nKey="typedConfirm.prompt" values={{ keyword }} components={{ strong: <strong /> }} />}>
             {/* eslint-disable-next-line jsx-a11y/no-autofocus -- focus moves to the first field when the dialog/inline editor opens */}
@@ -52,7 +54,7 @@ export function TypedConfirmDialog({
         </form>
         <DialogFooter>
           <Button variant="outline" onClick={() => onOpenChange(false)} disabled={loading}>{t('typedConfirm.cancel')}</Button>
-          <Button type="submit" form="typed-confirm-form" variant="danger" disabled={!matches} loading={loading}>
+          <Button type="submit" form="typed-confirm-form" variant="danger" disabled={!ready} loading={loading}>
             {confirmLabel}
           </Button>
         </DialogFooter>

@@ -1,6 +1,7 @@
 import { Router } from 'express';
 import { prisma } from '../lib/prisma';
 import { requireCap, AuthRequest } from '../middleware/auth';
+import { humanOnlyWhen } from '../middleware/humanOnly';
 import { hasCap } from '../services/permissionService';
 import { logger } from '../lib/logger';
 import { decideApproval } from '../services/approvalDecision';
@@ -17,9 +18,10 @@ import { STALE_STATUS } from '../utils/cancelClaim';
 import { BusinessError } from '../utils/errors';
 import { approvalMatchView } from '../services/purchaseInvoiceMatch';
 import { receiptLineBillingView } from '../services/purchaseBilling';
-import { APPROVAL_NOT_PERMITTED, APPROVAL_ROLE_REQUIRED, APPROVAL_SELF_DECISION, snapshotRequiredRoleInTx } from '../services/approvalAuthority';
+import { APPROVAL_HUMAN_ONLY, APPROVAL_NOT_PERMITTED, APPROVAL_ROLE_REQUIRED, APPROVAL_SELF_DECISION, snapshotRequiredRoleInTx } from '../services/approvalAuthority';
 import { CreateApprovalRuleSchema, UpdateApprovalRuleSchema } from '../utils/approvalRuleSchemas';
 import { z } from 'zod';
+import { OUTCOME_UNCERTAIN } from '../mcp/constants';
 import { AIRA_EXECUTION_IN_FLIGHT, AIRA_NEEDS_CHECK, RESOLVE_CHECK_OUTCOMES, resolveNeedsCheck } from '../mcp/needsCheck';
 
 const router = Router();
@@ -48,7 +50,7 @@ router.get('/rules', requireCap('approval.manage_rules'), async (_req, res) => {
 });
 
 // POST /rules — create approval rule
-router.post('/rules', requireCap('approval.manage_rules'), async (req, res) => {
+router.post('/rules', humanOnlyWhen('kendali_oleh_orang'), requireCap('approval.manage_rules'), async (req, res) => {
   try {
     const parsed = CreateApprovalRuleSchema.safeParse(req.body);
     if (!parsed.success) return res.status(400).json({ error: parsed.error.issues[0]?.message ?? 'Input tidak valid.' });
@@ -63,7 +65,7 @@ router.post('/rules', requireCap('approval.manage_rules'), async (req, res) => {
 });
 
 // PUT /rules/:id — update rule (only the fields sent)
-router.put('/rules/:id', requireCap('approval.manage_rules'), async (req, res) => {
+router.put('/rules/:id', humanOnlyWhen('kendali_oleh_orang'), requireCap('approval.manage_rules'), async (req, res) => {
   try {
     const parsed = UpdateApprovalRuleSchema.safeParse(req.body);
     if (!parsed.success) return res.status(400).json({ error: parsed.error.issues[0]?.message ?? 'Input tidak valid.' });
@@ -80,7 +82,7 @@ router.put('/rules/:id', requireCap('approval.manage_rules'), async (req, res) =
 });
 
 // DELETE /rules/:id
-router.delete('/rules/:id', requireCap('approval.manage_rules'), async (req, res) => {
+router.delete('/rules/:id', humanOnlyWhen('kendali_oleh_orang'), requireCap('approval.manage_rules'), async (req, res) => {
   try {
     await prisma.approvalRule.delete({ where: { id: req.params.id as string } });
     res.json({ success: true });
@@ -326,15 +328,18 @@ router.post('/requests', async (req: AuthRequest, res) => {
 // still holds the request (APPROVAL_BUSY) or an AIRA execution ended uncertain and the request now
 // waits as NeedsCheck (AIRA_NEEDS_CHECK), or a resolve-check meets a run still in flight
 // (AIRA_EXECUTION_IN_FLIGHT); 403 when the approver may not decide this request
-// (services/approvalAuthority.ts: own request, other required role, no approvals right) or lacks a
+// (services/approvalAuthority.ts: own request, other required role, no approvals right, an agent on a
+// request that needs a person) or lacks a
 // right the document needs (an ad-hoc production cost line, PRODUCTION_COST_ADHOC_FORBIDDEN; a manual
-// production HPP or typed output price, PRODUCTION_HPP_OVERRIDE_FORBIDDEN); every other failure,
+// production HPP or typed output price, PRODUCTION_HPP_OVERRIDE_FORBIDDEN); 503 when the COMMIT got no
+// answer (OUTCOME_UNCERTAIN: a 4xx would say that nothing happened); every other failure,
 // PERIOD_LOCKED included, stays 400.
 const FORBIDDEN_DECISION_CODES: ReadonlySet<string> = new Set([
-  APPROVAL_NOT_PERMITTED, APPROVAL_SELF_DECISION, APPROVAL_ROLE_REQUIRED,
+  APPROVAL_NOT_PERMITTED, APPROVAL_SELF_DECISION, APPROVAL_ROLE_REQUIRED, APPROVAL_HUMAN_ONLY,
   PRODUCTION_COST_ADHOC_FORBIDDEN, PRODUCTION_HPP_OVERRIDE_FORBIDDEN,
 ]);
-function decisionStatus(code: string | undefined): 400 | 403 | 409 {
+function decisionStatus(code: string | undefined): 400 | 403 | 409 | 503 {
+  if (code === OUTCOME_UNCERTAIN) return 503;
   if (code && FORBIDDEN_DECISION_CODES.has(code)) return 403;
   return code === STALE_STATUS || code === APPROVAL_BUSY || code === AIRA_NEEDS_CHECK || code === AIRA_EXECUTION_IN_FLIGHT ? 409 : 400;
 }
@@ -342,24 +347,26 @@ function decisionStatus(code: string | undefined): 400 | 403 | 409 {
 // POST /requests/:id/approve — eksekusi dokumen dari payload, lalu tandai Approved.
 // Dokumen baru DIBUAT di sini (gate "approve-before-effect"). Submit asli
 // dijalankan dgn requester sbg pembuat dokumen (audit menunjuk si penginput).
-router.post('/requests/:id/approve', requireCap('approval.decide'), async (req: AuthRequest, res) => {
+router.post('/requests/:id/approve', humanOnlyWhen('putusan_oleh_orang'), requireCap('approval.decide'), async (req: AuthRequest, res) => {
   const result = await decideApproval({
     requestId: req.params.id as string,
     action: 'approve',
     actorUserId: req.user!.userId,
     note: req.body?.notes,
+    via: req.user!.via,
   });
   if (!result.ok) return res.status(decisionStatus(result.code)).json({ error: result.error, ...(result.code ? { code: result.code } : {}) });
   res.json(result);
 });
 
 // POST /requests/:id/reject
-router.post('/requests/:id/reject', requireCap('approval.decide'), async (req: AuthRequest, res) => {
+router.post('/requests/:id/reject', humanOnlyWhen('putusan_oleh_orang'), requireCap('approval.decide'), async (req: AuthRequest, res) => {
   const result = await decideApproval({
     requestId: req.params.id as string,
     action: 'reject',
     actorUserId: req.user!.userId,
     note: req.body?.notes,
+    via: req.user!.via,
   });
   if (!result.ok) return res.status(decisionStatus(result.code)).json({ error: result.error, ...(result.code ? { code: result.code } : {}) });
   res.json(result);
@@ -367,12 +374,13 @@ router.post('/requests/:id/reject', requireCap('approval.decide'), async (req: A
 
 // POST /requests/:id/request-revision: approver asks the requester to fix the request.
 // Status → NeedsRevision (reversible), wajib alasan. Dokumen TIDAK dibuat.
-router.post('/requests/:id/request-revision', requireCap('approval.decide'), async (req: AuthRequest, res) => {
+router.post('/requests/:id/request-revision', humanOnlyWhen('putusan_oleh_orang'), requireCap('approval.decide'), async (req: AuthRequest, res) => {
   const result = await decideApproval({
     requestId: req.params.id as string,
     action: 'revise',
     actorUserId: req.user!.userId,
     note: req.body?.notes,
+    via: req.user!.via,
   });
   if (!result.ok) return res.status(decisionStatus(result.code)).json({ error: result.error, ...(result.code ? { code: result.code } : {}) });
   res.json(result);

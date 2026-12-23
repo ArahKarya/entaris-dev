@@ -230,6 +230,7 @@
     "position": " ({{position}})",
     "token": " · token {{name}}",
     "lastError": "Previous attempt failed:",
+    "heldAfterUncertain": "The outcome of the previous AIRA call to this tool is uncertain, so this request waits for you. Before approving, check whether the transaction is already recorded.",
     "arguments": "Arguments",
     "requesterFallback": "the requester",
     "runNote": "When approved, the request runs as {{actor}} (their role's permissions + normal approval rules). Rejected = nothing runs."
