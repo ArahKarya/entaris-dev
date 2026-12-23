@@ -18,6 +18,7 @@ import { randomBytes } from 'crypto';
 import fs from 'fs';
 import path from 'path';
 import { logger } from '../lib/logger';
+import { holdAiraSafeguards } from './airaRestore';
 import { systemAccounts } from './systemAccounts';
 import { invalidatePermissionCache } from './permissionService';
 import { invalidateTelegramConfigCache } from './telegramService';
@@ -369,7 +370,10 @@ export const BACKUP_FILE_INVALID = 'BACKUP_FILE_INVALID';
 /** Error code: the restore failed after psql may have committed; the safety backup undoes it. */
 export const RESTORE_UNCERTAIN = 'RESTORE_UNCERTAIN';
 
-type BackupErrorCode = typeof SAFETY_BACKUP_FAILED | typeof RESTORE_FAILED | typeof BACKUP_FILE_INVALID | typeof RESTORE_UNCERTAIN;
+/** Error code: the backup is in, but revoked AIRA tokens and features could not be switched off again. */
+export const RESTORE_CLEANUP_FAILED = 'RESTORE_CLEANUP_FAILED';
+
+type BackupErrorCode = typeof RESTORE_CLEANUP_FAILED | typeof SAFETY_BACKUP_FAILED | typeof RESTORE_FAILED | typeof BACKUP_FILE_INVALID | typeof RESTORE_UNCERTAIN;
 
 /** A restore or safety-backup failure, with the safety backup name when one was made. */
 export class BackupOperationError extends Error {
@@ -414,7 +418,8 @@ export function verifyArchive(filepath: string, timeoutMs: number): Promise<void
  * Restores `filepath` (an existing file in BACKUP_DIR) into the database: the archive is checked
  * whole first, then a `pre-restore` safety backup (no restore when either fails; its rotation
  * spares `filepath`), then one all-or-nothing psql transaction. Runtime caches are dropped
- * afterwards either way.
+ * afterwards either way. A restore that was, or may have been, applied leaves every AIRA feature off,
+ * and the guards and token revocations from before it in force (services/airaRestore.ts).
  */
 export async function restoreBackup(filepath: string, target: DbTarget = {}): Promise<{ safetyBackup: string }> {
   try {
@@ -432,13 +437,27 @@ export async function restoreBackup(filepath: string, target: DbTarget = {}): Pr
 
   const conn = parseDatabaseUrl(target.databaseUrl);
   const { cmd, args } = buildRestoreCommand(conn);
+  const safeguards = await holdAiraSafeguards(target.databaseUrl).catch((err: unknown) => {
+    throw new BackupOperationError(RESTORE_FAILED, err, safety.filename);
+  });
+  let failure: BackupOperationError | null = null;
   try {
     await spawnRestorePipeline('gunzip', ['-c', filepath], cmd, args, { ...process.env, PGPASSWORD: conn.password }, restoreTimeoutMs());
   } catch (err) {
-    const code = err instanceof RestoreMayHaveAppliedError ? RESTORE_UNCERTAIN : RESTORE_FAILED;
-    throw new BackupOperationError(code, err, safety.filename);
+    failure = new BackupOperationError(err instanceof RestoreMayHaveAppliedError ? RESTORE_UNCERTAIN : RESTORE_FAILED, err, safety.filename);
   } finally {
     invalidateRuntimeCaches();
   }
+  if (failure?.code === RESTORE_FAILED) {
+    safeguards.release();
+    throw failure;
+  }
+  try {
+    await safeguards.apply();
+  } catch (err) {
+    logger.error({ err }, 'Restore: AIRA features and revoked tokens could not be switched off again');
+    throw failure ?? new BackupOperationError(RESTORE_CLEANUP_FAILED, err, safety.filename);
+  }
+  if (failure) throw failure;
   return { safetyBackup: safety.filename };
 }

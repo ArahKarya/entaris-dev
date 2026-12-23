@@ -7,6 +7,7 @@ import { logger } from '../../lib/logger';
 import { recalculateAccountBalances } from '../../utils/accountBalance';
 import { BusinessError, handleRouteError } from '../../utils/errors';
 import { FISCAL_YEAR_MISSING, PERIOD_CLOSED, assertPeriodOpen, fiscalYearRange } from '../../utils/periodGuard';
+import { resetAiraFeaturesInTx } from '../../services/airaSwitches';
 import { SAFETY_BACKUP_FAILED, createBackup, invalidateRuntimeCaches } from '../../services/backupService';
 import { canManageDemoData } from '../../services/demoData/guard';
 import { resetTables } from '../../services/demoData/tables';
@@ -258,6 +259,7 @@ router.post('/reset-data', requirePerm('settings'), requireCap('rbac.manage'), r
       await tx.$executeRawUnsafe(`TRUNCATE TABLE ${tables} CASCADE`);
       // The single period_lock row (no lock) that postings share-lock.
       await tx.$executeRawUnsafe(`INSERT INTO period_lock (id) VALUES (1) ON CONFLICT (id) DO NOTHING`);
+      await resetAiraFeaturesInTx(tx);
     }, { timeout: 60000 });
 
     // Re-seed by running the seed script
