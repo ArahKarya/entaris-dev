@@ -30,6 +30,8 @@ export interface AleGroupFinding {
 export interface AleGroupQuery extends Pick<AuditOptions, 'since' | 'fiscalYearId'> {
   /** Also report balanced slices of groups split over several years (default true). */
   includeFySplit?: boolean;
+  /** Only the groups of these journals (reference type JournalEntry); an empty list matches nothing. */
+  journalIds?: readonly string[];
 }
 
 interface Row {
@@ -60,7 +62,8 @@ function causeOf(r: Row): AleGroupCause {
  * only that year's slices are returned; the split test still looks at the group's other years.
  */
 export async function findUnbalancedAleGroups(tx: Tx, query: AleGroupQuery = {}): Promise<AleGroupFinding[]> {
-  const { fiscalYearId, since, includeFySplit = true } = query;
+  const { fiscalYearId, since, includeFySplit = true, journalIds } = query;
+  if (journalIds?.length === 0) return [];
   const splitScope =
     fiscalYearId && includeFySplit
       ? Prisma.sql`AND (reference_type, reference_id) IN (
@@ -68,6 +71,9 @@ export async function findUnbalancedAleGroups(tx: Tx, query: AleGroupQuery = {})
            WHERE fiscal_year_id = ${fiscalYearId} AND is_cancelled = false)`
       : Prisma.empty;
   const yearScope = fiscalYearId && !includeFySplit ? Prisma.sql`AND fiscal_year_id = ${fiscalYearId}` : Prisma.empty;
+  const journalScope = journalIds
+    ? Prisma.sql`AND reference_type = 'JournalEntry' AND reference_id IN (${Prisma.join([...journalIds])})`
+    : Prisma.empty;
   const slicePredicate = includeFySplit
     ? Prisma.sql`(s.diff <> 0 OR g.fy_count > 1)`
     : Prisma.sql`s.diff <> 0`;
@@ -81,7 +87,7 @@ export async function findUnbalancedAleGroups(tx: Tx, query: AleGroupQuery = {})
       SELECT reference_type, reference_id, fiscal_year_id, MIN(date) AS date,
              SUM(debit) - SUM(credit) AS diff, MAX(created_at) AS last_created
         FROM accounting_ledger_entries
-       WHERE is_cancelled = false ${splitScope} ${yearScope}
+       WHERE is_cancelled = false ${splitScope} ${yearScope} ${journalScope}
        GROUP BY reference_type, reference_id, fiscal_year_id
     ),
     grp AS (

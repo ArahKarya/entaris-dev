@@ -7,8 +7,10 @@
 // periodStatusNoLock answers the same question without a lock; the apply asks it again with locks
 // (assertRepairPeriodsOpen).
 
-import type { Prisma } from '@prisma/client';
-import type { PeriodRef } from '../../utils/periodGuard';
+import { createHash } from 'node:crypto';
+import { Prisma, type FiscalYear } from '@prisma/client';
+import { prisma } from '../../lib/prisma';
+import { assertPeriodsOpen, businessDay, fiscalYearOn, type PeriodRef } from '../../utils/periodGuard';
 import type { CorrectionLine } from './repairCorrections';
 
 export type Tx = Prisma.TransactionClient;
@@ -77,10 +79,95 @@ export interface PeriodStatus {
   yearClosed: boolean;
 }
 
-export declare function rowFingerprint(cls: RepairClass, action: string, facts: unknown): string;
-export declare function needsApproval(row: Pick<RepairPlanRow, 'cls' | 'choices'>): boolean;
-export declare function planHashOf(rows: Readonly<Record<string, string>>): string;
-export declare function buildRepairPlan(script: string, version: number, rows: readonly RepairPlanRow[]): RepairPlan;
-export declare function readPlanTx<T>(fn: (tx: Tx) => Promise<T>, opts?: { timeoutMs?: number }): Promise<T>;
-export declare function periodStatusNoLock(tx: Tx, refs: readonly PeriodRef[]): Promise<PeriodStatus>;
-export declare function assertRepairPeriodsOpen(tx: Tx, refs: readonly PeriodRef[]): Promise<void>;
+const sha256 = (text: string): string => createHash('sha256').update(text).digest('hex');
+const byCodeUnit = (a: string, b: string): number => (a < b ? -1 : a > b ? 1 : 0);
+
+/** JSON with sorted object keys; Decimals and dates in their JSON form. Array order counts: sort lists first. */
+function canonicalJson(value: unknown): string {
+  return JSON.stringify(value, (_key, v: unknown) => {
+    if (typeof v === 'bigint') return v.toString();
+    if (v === null || typeof v !== 'object' || Array.isArray(v)) return v;
+    return Object.fromEntries(Object.entries(v).sort(([a], [b]) => byCodeUnit(a, b)));
+  });
+}
+
+/**
+ * Fingerprint of a row. Class and action are part of it, so a row that was only reported in the
+ * approved dry run (say `closed-year`) and is writable at the apply counts as changed.
+ */
+export function rowFingerprint(cls: RepairClass, action: string, facts: unknown): string {
+  return sha256(canonicalJson([cls, action, facts]));
+}
+
+/** Rows an approval covers: the writable classes, and every row with choices. */
+export function needsApproval(row: Pick<RepairPlanRow, 'cls' | 'choices'>): boolean {
+  return row.cls === 'repair' || row.cls === 'irreversible' || (row.choices?.length ?? 0) > 0;
+}
+
+/** planHash of a key -> fingerprint map (the manifest's `rows`). */
+export function planHashOf(rows: Readonly<Record<string, string>>): string {
+  return sha256(JSON.stringify(Object.entries(rows).sort(([a], [b]) => byCodeUnit(a, b))));
+}
+
+/** key -> fingerprint of the rows an approval covers. */
+export function approvalRows(plan: Pick<RepairPlan, 'rows'>): Record<string, string> {
+  return Object.fromEntries(plan.rows.filter(needsApproval).map((r) => [r.key, r.fingerprint]));
+}
+
+/** Orders the rows by key and hashes them; refuses a key that repeats, is empty, or holds ':' or a space. */
+export function buildRepairPlan(script: string, version: number, rows: readonly RepairPlanRow[]): RepairPlan {
+  const sorted = [...rows].sort((a, b) => byCodeUnit(a.key, b.key));
+  const bad = sorted.filter((r, i) => !/^[^:\s]+$/.test(r.key) || r.key === sorted[i - 1]?.key);
+  if (bad.length > 0) throw new Error(`Repair plan keys repeat or hold ":" or a space: ${bad.map((r) => r.key).join(', ')}`);
+  return { script, version, rows: sorted, planHash: planHashOf(approvalRows({ rows: sorted })) };
+}
+
+const DEFAULT_PLAN_TIMEOUT_MS = 300_000;
+
+/** Runs a dry-run read: one snapshot (repeatable read) in a READ ONLY transaction, so nothing can be written. */
+export function readPlanTx<T>(fn: (tx: Tx) => Promise<T>, opts: { timeoutMs?: number } = {}): Promise<T> {
+  const timeout = opts.timeoutMs ?? DEFAULT_PLAN_TIMEOUT_MS;
+  return prisma.$transaction(
+    async (tx) => {
+      await tx.$executeRaw`SET TRANSACTION READ ONLY`;
+      await tx.$queryRaw`SELECT set_config('statement_timeout', ${String(timeout)}, true)`;
+      return fn(tx);
+    },
+    { timeout, isolationLevel: Prisma.TransactionIsolationLevel.RepeatableRead },
+  );
+}
+
+/** Each reference twice: the year holding its date, and its stored year (a row can carry another one). */
+function bothYears(refs: readonly PeriodRef[]): PeriodRef[] {
+  return refs.flatMap((r) => (r.fiscalYearId === undefined ? [r] : [{ date: r.date }, r]));
+}
+
+/**
+ * Class a row falls in because of its period (plan §2.4), read without locks: closed when ANY year of
+ * the references is closed, the stored one or the one holding the date. Pass the journal and every
+ * ledger row the repair touches, those an undo would reactivate included.
+ */
+export async function periodStatusNoLock(tx: Tx, refs: readonly PeriodRef[]): Promise<PeriodStatus> {
+  if (refs.length === 0) throw new Error('periodStatusNoLock: no dates to check');
+  const storedIds = [...new Set(refs.flatMap((r) => (r.fiscalYearId === undefined ? [] : [r.fiscalYearId])))];
+  const stored = new Map((await tx.fiscalYear.findMany({ where: { id: { in: storedIds } } })).map((fy) => [fy.id, fy]));
+  const byDay = new Map<string, FiscalYear | null>();
+  for (const { date } of refs) {
+    const day = businessDay(date);
+    if (!byDay.has(day)) byDay.set(day, await fiscalYearOn(tx, date));
+  }
+  const [lock] = await tx.$queryRaw<{ day: string | null }[]>`SELECT lock_date::text AS day FROM period_lock WHERE id = 1`;
+  const lockDay = lock?.day ?? null;
+  const years = [...byDay.values(), ...storedIds.map((id) => stored.get(id) ?? null)];
+  const first = refs[0].fiscalYearId === undefined ? byDay.get(businessDay(refs[0].date)) : stored.get(refs[0].fiscalYearId);
+  const yearClosed = years.some((fy) => fy?.isClosed);
+  const cls = yearClosed ? 'closed-year'
+    : years.includes(null) ? 'no-fiscal-year'
+      : lockDay !== null && [...byDay.keys()].some((day) => day <= lockDay) ? 'period-locked' : null;
+  return { cls, fiscalYear: first?.name ?? null, yearClosed };
+}
+
+/** The same question inside the apply, holding the share locks of assertPeriodsOpen; throws its coded errors. */
+export function assertRepairPeriodsOpen(tx: Tx, refs: readonly PeriodRef[]): Promise<void> {
+  return assertPeriodsOpen(tx, bothYears(refs), 'jurnal');
+}

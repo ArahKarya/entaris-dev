@@ -1,0 +1,51 @@
+import { describe, expect, it } from 'vitest';
+import { parseRepairArgs } from '../lib/repairCli';
+
+const APPLY = [
+  '--apply', '--approved-plan', 'p.manifest.json', '--approved-hash', '0123456789AB', '--approved-by', 'Akuntan Uji',
+  '--approval-ref', 'MEMO-UJI-1', '--operator-user', 'operator-uji',
+];
+const without = (flag: string) => APPLY.filter((a, i) => a !== flag && APPLY[i - 1] !== flag);
+
+describe('parseRepairArgs', () => {
+  it('is a dry run by default', () => {
+    expect(parseRepairArgs([])).toMatchObject({ mode: 'dry-run', batchSize: 25, timeoutMs: 300_000, allowActiveSessions: false, options: {} });
+    expect(parseRepairArgs(['--out', 'a.csv', '--decisions', 'd.csv', '--timeout', '900'])).toMatchObject({ out: 'a.csv', decisions: 'd.csv', timeoutMs: 900_000 });
+  });
+
+  it('reads a complete --apply', () => {
+    expect(parseRepairArgs([...APPLY, '--resume', 'run-1', '--batch-size', '5', '--allow-active-sessions'])).toMatchObject({
+      mode: 'apply', approvedPlan: 'p.manifest.json', approvedHash: '0123456789ab', approvedBy: 'Akuntan Uji', approvalRef: 'MEMO-UJI-1',
+      operatorUser: 'operator-uji', resumeRunId: 'run-1', batchSize: 5, allowActiveSessions: true,
+    });
+  });
+
+  it.each(['--approved-plan', '--approved-hash', '--approved-by', '--approval-ref', '--operator-user'])('refuses --apply without %s', (flag) => {
+    expect(() => parseRepairArgs(without(flag))).toThrow(`--apply needs ${flag}`);
+  });
+
+  it('names every missing option at once', () => {
+    expect(() => parseRepairArgs(['--apply'])).toThrow(/approved-plan.*approved-hash.*approved-by.*approval-ref.*operator-user/);
+    expect(() => parseRepairArgs(['--undo', 'run-1'])).toThrow(/--undo needs --approved-by.*approval-ref.*operator-user/);
+  });
+
+  it.each([
+    [['--include-closed-years'], 'unknown argument --include-closed-years'],
+    [['file.csv'], 'unknown argument file.csv'],
+    [['--out'], '--out needs a value'],
+    [['--out', '--decisions', 'd.csv'], '--out needs a value'],
+    [['--out', 'a', '--out', 'b'], '--out is given twice'],
+    [['--approved-by', 'Akuntan Uji'], '--approved-by only goes with --apply'],
+    [['--batch-size', '0'], '--batch-size is a whole number'],
+    [[...APPLY, '--undo', 'run-1'], 'use either --apply or --undo'],
+    [[...without('--approved-hash'), '--approved-hash', 'abc'], '12 characters'],
+  ])('refuses %j', (argv, text) => {
+    expect(() => parseRepairArgs(argv)).toThrow(text);
+  });
+
+  it('takes the own flags of a script, and only of that script', () => {
+    const own = { flags: ['phase'], switches: ['prune'] };
+    expect(parseRepairArgs(['--phase', 'party', '--prune'], own).options).toEqual({ phase: 'party', prune: 'yes' });
+    expect(() => parseRepairArgs(['--phase', 'party'])).toThrow('unknown argument --phase');
+  });
+});

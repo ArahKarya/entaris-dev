@@ -1,9 +1,10 @@
 // Approval of a repair (plan step 11 §2.2, question #1): the accountant's memo names the first 12
 // characters of approvalHash, which covers the plan and every decision. The apply recomputes it.
 
+import { createHash } from 'node:crypto';
 import type { Prisma } from '@prisma/client';
-import type { InstanceIdentity, RepairManifest } from './repairManifest';
-import type { RepairPlan, RepairPlanRow } from './repairPlan';
+import { MANIFEST_TTL_MS, readCsv, sameInstance, type InstanceIdentity, type RepairManifest } from './repairManifest';
+import { needsApproval, planHashOf, type RepairPlan, type RepairPlanRow } from './repairPlan';
 
 type Db = Pick<Prisma.TransactionClient, '$queryRaw'>;
 
@@ -48,13 +49,132 @@ export interface ApprovedRun {
   ended: boolean;
 }
 
-export declare function parseDecisionsCsv(text: string): RepairDecision[];
-export declare function approvalHashOf(planHash: string, decisions: readonly RepairDecision[]): string;
-export declare function decisionProblems(plan: RepairPlan, decisions: readonly RepairDecision[]): string[];
-export declare function approvalProblems(manifest: RepairManifest, run: {
+const sha256 = (text: string): string => createHash('sha256').update(text).digest('hex');
+
+/** 'Counter: 6.38 ' -> 'counter:6.38'. Only the verb is lower-cased: the value may be a journal number. */
+function normalizeDecision(raw: string): string {
+  const [verb, ...value] = raw.trim().split(':');
+  return [verb.trim().toLowerCase(), ...(value.length > 0 ? [value.join(':').trim()] : [])].join(':');
+}
+
+/** Decided lines of the dry-run CSV the accountant filled in; blank lines are left out. */
+export function parseDecisionsCsv(text: string): RepairDecision[] {
+  const records = readCsv(text);
+  if (records.some((r) => r.key === undefined || r.decision === undefined)) {
+    throw new Error('The decisions CSV needs the columns key and decision.');
+  }
+  const decided = records
+    .map((r) => ({ key: r.key.trim(), decision: normalizeDecision(r.decision), counter: (r.counter ?? '').trim() }))
+    .filter((r) => r.decision !== '' || r.counter !== '');
+  const keys = decided.map((r) => r.key);
+  const repeated = keys.filter((k, i) => keys.indexOf(k) !== i);
+  if (repeated.length > 0) throw new Error(`The decisions CSV decides a row twice: ${repeated.join(', ')}`);
+  return decided;
+}
+
+/**
+ * Hash of the memo: the plan and every decision, whatever the order of the lines. A plan that was run
+ * before under the same decisions (it failed, or was undone and its rows are back) has the same rows
+ * again: `attempt` counts those runs, so the new dry run gets a hash of its own to approve.
+ */
+export function approvalHashOf(planHash: string, decisions: readonly RepairDecision[], attempt = 0): string {
+  const canonical = decisions.map((d) => [d.key, d.decision, d.counter]).sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0));
+  return sha256(planHash + sha256(JSON.stringify(canonical)) + (attempt === 0 ? '' : `:${attempt}`));
+}
+
+/** Whether the plan waits for the accountant: a row with choices, or one that cannot be undone. */
+export function needsDecisions(plan: RepairPlan): boolean {
+  return plan.rows.some((r) => r.cls === 'irreversible' || (r.choices?.length ?? 0) > 0);
+}
+
+/** An irreversible row has no default: it stays untouched until its own line says 'apply' (question #14). */
+export function defaultDecision(row: RepairPlanRow): string {
+  if (row.cls === 'irreversible') return '';
+  return row.choices?.[0] ?? (row.cls === 'repair' ? 'apply' : '');
+}
+
+function allowed(row: RepairPlanRow, decision: string): boolean {
+  if (decision === '' || decision === 'skip') return true;
+  if (decision === 'apply' && (row.cls === 'irreversible' || (row.cls === 'repair' && !row.choices?.length))) return true;
+  return (row.choices ?? []).some((c) => (c.endsWith(':') ? decision.startsWith(c) && decision.length > c.length : c === decision));
+}
+
+/** Decisions the plan does not offer. A decision for a key that left the plan is no problem: nothing is written for it. */
+export function decisionProblems(plan: RepairPlan, decisions: readonly RepairDecision[]): string[] {
+  const rows = new Map(plan.rows.map((r) => [r.key, r]));
+  return decisions.flatMap((d) => {
+    const row = rows.get(d.key);
+    return !row || allowed(row, d.decision) ? [] : [`${d.key} (${row.cls}) does not take the decision "${d.decision}"`];
+  });
+}
+
+/** Everything that stops an apply before any row is looked at; empty when the approval holds. */
+export function approvalProblems(manifest: RepairManifest, run: {
   script: string; version: number; instance: InstanceIdentity; options: Record<string, string>;
   decisions: readonly RepairDecision[]; approvedHash: string; now: Date;
-}): string[];
-export declare function matchApproval(plan: RepairPlan, manifest: Pick<RepairManifest, 'rows'>, decisions: readonly RepairDecision[]): RowMatch[];
-export declare function findApprovedRuns(db: Db, approvalHash: string): Promise<ApprovedRun[]>;
-export declare function reuseProblem(runs: readonly ApprovedRun[], resumeRunId: string | null): string | null;
+}): string[] {
+  const hash = approvalHashOf(manifest.planHash, run.decisions, manifest.attempt);
+  const sortedOptions = (o: Record<string, string>) => JSON.stringify(Object.entries(o).sort());
+  const checks: [boolean, string][] = [
+    [manifest.script !== run.script || manifest.version !== run.version,
+      `the manifest is of ${manifest.script} version ${manifest.version}, this is ${run.script} version ${run.version}`],
+    [sortedOptions(manifest.options) !== sortedOptions(run.options), 'the script options differ from those of the dry run'],
+    [!sameInstance(manifest.instance, run.instance), 'the manifest was made on another database'],
+    [run.now.getTime() >= Date.parse(manifest.createdAt) + MANIFEST_TTL_MS, `the manifest expired at ${manifest.expiresAt}`],
+    [planHashOf(manifest.rows) !== manifest.planHash, 'the rows of the manifest do not match its planHash'],
+    [manifest.approvalHash === null, 'the plan has rows to decide: run the dry run again with --decisions'],
+    [manifest.approvalHash !== null && manifest.approvalHash !== hash, 'the decisions differ from those of the dry run'],
+    [run.approvedHash !== hash.slice(0, APPROVED_HASH_LENGTH), '--approved-hash is not the hash of this plan and these decisions'],
+  ];
+  return checks.filter(([failed]) => failed).map(([, text]) => text);
+}
+
+/**
+ * Compares the plan of this moment with the approved one, row by row. Rows the approval never covered
+ * (reported only, then and now) are not listed. A planned row that is gone counts as changed.
+ */
+export function matchApproval(plan: RepairPlan, manifest: Pick<RepairManifest, 'rows'>, decisions: readonly RepairDecision[]): RowMatch[] {
+  const given = new Map(decisions.map((d) => [d.key, d]));
+  const current = new Map(plan.rows.map((r) => [r.key, r]));
+  const statusOf = (row: RepairPlanRow | null, key: string, decision: string): RowStatus => {
+    if (!Object.hasOwn(manifest.rows, key)) return 'not-in-plan';
+    if (row === null || row.fingerprint !== manifest.rows[key]) return 'changed-since-plan';
+    const write = row.cls === 'irreversible' ? decision === 'apply' : decision !== '' && decision !== 'skip';
+    return write ? 'apply' : 'skipped-by-decision';
+  };
+  const keys = new Set([...plan.rows.filter(needsApproval).map((r) => r.key), ...Object.keys(manifest.rows)]);
+  return [...keys].sort().map((key) => {
+    const row = current.get(key) ?? null;
+    const decision = given.get(key)?.decision || (row ? defaultDecision(row) : '');
+    return { key, status: statusOf(row, key, decision), row, decision, counter: given.get(key)?.counter ?? '' };
+  });
+}
+
+/** Runs already started under this hash, read from their REPAIR_RUN rows. */
+export async function findApprovedRuns(db: Db, approvalHash: string): Promise<ApprovedRun[]> {
+  return db.$queryRaw<ApprovedRun[]>`
+    SELECT run.entity_id AS "runId", MIN(run.via_meta->>'script') AS script,
+           EXISTS (SELECT 1 FROM audit_trail fin
+                    WHERE fin.entity_type = ${REPAIR_RUN_ENTITY} AND fin.entity_id = run.entity_id
+                      AND fin.action IN (${REPAIR_RUN_END}, ${REPAIR_UNDO})) AS ended
+      FROM audit_trail run
+     WHERE run.entity_type = ${REPAIR_RUN_ENTITY} AND run.action = ${REPAIR_RUN} AND run.via_meta->>'approvalHash' = ${approvalHash}
+     GROUP BY run.entity_id
+     ORDER BY MIN(run.created_at)`;
+}
+
+/** The first attempt whose hash no run has used, for the manifest of a dry run. */
+export async function nextAttempt(db: Db, planHash: string, decisions: readonly RepairDecision[]): Promise<number> {
+  let attempt = 0;
+  while ((await findApprovedRuns(db, approvalHashOf(planHash, decisions, attempt))).length > 0) attempt += 1;
+  return attempt;
+}
+
+/** One approval, one run: refuses a used hash, unless `resumeRunId` is that run and it never ended. */
+export function reuseProblem(runs: readonly ApprovedRun[], resumeRunId: string | null): string | null {
+  if (resumeRunId === null) {
+    return runs.length === 0 ? null : `this approval was already used by run ${runs[0].runId}; make a new dry run and a new memo`;
+  }
+  if (runs.length !== 1 || runs[0].runId !== resumeRunId) return `run ${resumeRunId} was not started with this approval`;
+  return runs[0].ended ? `run ${resumeRunId} has ended or was undone; it cannot be resumed` : null;
+}
