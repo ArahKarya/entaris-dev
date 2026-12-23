@@ -5,12 +5,13 @@
  */
 import { Router, type Response } from 'express';
 import { prisma } from '../lib/prisma';
-import { AuthRequest } from '../middleware/auth';
+import { AuthRequest, requireCap } from '../middleware/auth';
 import { validateBody } from '../utils/validate';
 import { BusinessError, handleRouteError } from '../utils/errors';
 import {
   AckCashBookDuplicateSchema,
   AppendCashBookRowsSchema,
+  AssignCashBookEmployeeSchema,
   CreateCashBookDraftSchema,
   PostCashBookDraftSchema,
   UpdateCashBookDraftSchema,
@@ -32,6 +33,7 @@ import {
   type DraftActor,
 } from '../services/cashBookDraft';
 import { postCashBookDraft } from '../services/cashBookDraftPost';
+import { assignCashBookRowEmployeeInTx, listCashBookEmployees } from '../services/cashBookEmployee';
 import { LedgerRefChangedError } from '../services/cashBookLedgerMatch';
 import {
   TXN_TYPE_GUIDE,
@@ -100,6 +102,27 @@ router.get('/learned-maps', async (_req, res) => {
     return res.json({ data: await listLearnedMaps(500) });
   } catch (error) {
     return fail(res, error, 'GET /cash-book-drafts/learned-maps', 'Gagal mengambil pola terpelajari.');
+  }
+});
+
+// GET /employees — karyawan untuk baris kasbon (termasuk pengguna nonaktif), dengan sisa kasbon Buku Kas dan
+// pengajuan uang muka yang belum dipertanggungjawabkan. Query: search, asOf (YYYY-MM-DD), page, limit.
+router.get('/employees', async (req, res) => {
+  try {
+    return res.json(await listCashBookEmployees(prisma, req.query as Record<string, unknown>));
+  } catch (error) {
+    return fail(res, error, 'GET /cash-book-drafts/employees', 'Gagal mengambil daftar karyawan.');
+  }
+});
+
+// PATCH /rows/:id/employee — tetapkan karyawan pada baris kasbon yang sudah diposting. Tidak mengubah jurnal.
+router.patch('/rows/:id/employee', requireCap('doc.cancel'), async (req, res) => {
+  const body = validateBody(AssignCashBookEmployeeSchema, req.body, res);
+  if (!body) return;
+  try {
+    return res.json(await prisma.$transaction((tx) => assignCashBookRowEmployeeInTx(tx, req.params.id as string, body.employeeId), TX_OPTS));
+  } catch (error) {
+    return fail(res, error, 'PATCH /cash-book-drafts/rows/:id/employee', 'Gagal menetapkan karyawan baris Buku Kas.');
   }
 });
 

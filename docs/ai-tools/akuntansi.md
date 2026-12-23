@@ -1950,6 +1950,7 @@ Pada AIRA, semua tool tulis di toolset ini tier critical: wajib persetujuan manu
 - 403: tanpa capability doc.cancel
 - 400: alasan pembatalan maksimal 500 karakter
 - 400 JOURNAL_LINKED_FIXED_ASSET: jurnalnya adalah jurnal perolehan aset tetap yang masih terdaftar (pesan menyebut nomor FA); batalkan pendaftaran asetnya dulu (fa_cancel_registration)
+- 400 CASH_BOOK_ADVANCE_EXCEEDED: jurnal kasbon (uang_muka) Buku Kas yang sudah dikembalikan karyawannya; batalkan jurnal pengembaliannya dulu, atau pindahkan lewat kas_baris_tetapkan_karyawan
 
 **Tool terkait:** [`je_get`](#je_get), [`je_create`](#je_create)
 

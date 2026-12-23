@@ -1680,9 +1680,15 @@ model CashBookDraftRow {
   duplicateAckBy String?       @map("duplicate_ack_by")
   duplicateAckAt DateTime?     @map("duplicate_ack_at") @db.Timestamptz(6)
 
+  // E8-R11: employee of an uang_muka / terima_kasbon row (posting requires it) and the advance request
+  // it belongs to, if any. Both have their FK (users, payment_requests) in SQL only.
+  employeeId       String? @map("employee_id")
+  paymentRequestId String? @map("payment_request_id")
+
   @@unique([draftId, idx])
   @@index([journalEntryId])
   @@index([rowDate, amount])
+  @@index([employeeId])
   @@map("cash_book_draft_rows")
 }
 
