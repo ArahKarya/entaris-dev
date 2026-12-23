@@ -14,8 +14,8 @@ import { toKg } from '../utils/massUnits';
 export const PRODUCTION_RUN_SORT_FIELDS = ['date', 'runNumber', 'yieldPct'] as const;
 export type ProductionRunSortField = (typeof PRODUCTION_RUN_SORT_FIELDS)[number];
 export const DEFAULT_PRODUCTION_RUN_SORT: SortSpec<ProductionRunSortField> = { field: 'date', dir: 'desc' };
-/** Historic order of the endpoint (kept when no `sort` is sent). */
-export const LEGACY_PRODUCTION_RUN_ORDER: Prisma.ProductionRunOrderByWithRelationInput = { date: 'desc' };
+/** Historic order of the endpoint (kept when no `sort` is sent); the number keeps pages stable within a day. */
+export const LEGACY_PRODUCTION_RUN_ORDER: Prisma.ProductionRunOrderByWithRelationInput[] = [{ date: 'desc' }, { runNumber: 'desc' }];
 
 export const PRODUCTION_RUN_STATUS_FILTERS = ['active', 'cancelled'] as const;
 
