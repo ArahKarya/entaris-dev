@@ -21,16 +21,24 @@ import { invalidatePermissionCache } from '../../services/permissionService';
 import { systemAccounts } from '../../services/systemAccounts';
 import approvalsRouter from '../../routes/approvals';
 import coaRouter from '../../routes/coa';
+import fiscalYearsRouter from '../../routes/fiscalYears';
+import materialRequestRouter from '../../routes/ga/materialRequest';
+import vehicleRouter from '../../routes/ga/vehicle';
 import goodsReceiptsRouter from '../../routes/goodsReceipts';
 import journalsRouter from '../../routes/journals';
+import aiConfigRouter from '../../routes/ai/config';
 import mcpAdminRouter from '../../routes/ai/mcp';
 import partiesRouter from '../../routes/parties';
+import paymentRequestsRouter from '../../routes/paymentRequests';
 import paymentsRouter from '../../routes/payments';
 import periodLockRouter from '../../routes/periodLock';
 import purchaseRouter from '../../routes/purchase';
 import recurringRouter from '../../routes/recurring';
 import salesRouter from '../../routes/sales';
+import salesOrdersRouter from '../../routes/salesOrders';
 import salesReturnsRouter from '../../routes/salesReturns';
+import settingsRouter from '../../routes/settings';
+import systemAccountsRouter from '../../routes/systemAccounts';
 import { signActor, type ActorClaims } from './actorSigner';
 import { createCapUser } from './rbacFixture';
 import type { Tx } from './routeHarness';
@@ -47,6 +55,8 @@ export interface McpAnswer { isError: boolean; body: any; text: string } // stru
  */
 export interface Fault { kind: 'lost' | 'cut' | 'error'; path: string; release?: () => void }
 
+const open: RequestHandler = (_req, _res, next) => next();
+
 const ROUTES: readonly [path: string, gate: RequestHandler, router: Router][] = [
   ['/coa', requireWrite('coa'), coaRouter],
   ['/parties', requireWrite('parties'), partiesRouter],
@@ -59,6 +69,14 @@ const ROUTES: readonly [path: string, gate: RequestHandler, router: Router][] = 
   ['/sales-returns', requirePerm('sales_return'), salesReturnsRouter],
   ['/goods-receipts', requirePerm('goods_receipt'), goodsReceiptsRouter],
   ['/approvals', requirePerm('approvals'), approvalsRouter],
+  ['/fiscal-years', requireWrite('settings'), fiscalYearsRouter],
+  ['/system-accounts', requireWrite('settings'), systemAccountsRouter],
+  ['/settings', open, settingsRouter],
+  ['/payment-requests', open, paymentRequestsRouter],
+  ['/sales-orders', requirePerm('sales_order'), salesOrdersRouter],
+  ['/ga/material-requests', requirePerm('ga_material_request'), materialRequestRouter],
+  ['/ga/vehicle', requirePerm('ga_vehicle'), vehicleRouter],
+  ['/ai/config', requirePerm('settings'), aiConfigRouter],
   ['/ai/mcp', requirePerm('settings'), mcpAdminRouter],
 ];
 
@@ -146,7 +164,7 @@ export class McpHarness {
   }
 
   /** A person's own request to /api (a session without `via`). */
-  async api(person: Person, method: 'GET' | 'POST' | 'PUT', path: string, body?: unknown, extra: { via?: 'mcp' } = {}): Promise<{ status: number; body: any }> {
+  async api(person: Person, method: string, path: string, body?: unknown, extra: { via?: 'mcp' } = {}): Promise<{ status: number; body: any }> {
     const res = await fetch(`${this.base}/api${path}`, {
       method,
       headers: { authorization: `Bearer ${generateToken({ ...person, ...extra })}`, 'content-type': 'application/json' },
