@@ -76,8 +76,20 @@ describe('fileTicket', () => {
     });
   });
 
-  it('buildDownloadUrl tanpa PUBLIC_BASE_URL → path relatif', () => {
+  it('buildDownloadUrl tanpa PUBLIC_BASE_URL memakai APP_BASE_URL', () => {
+    const url = 'https://app.contoh.id/api/files/dl/T';
+    // docker-compose passes an unset name as an empty string, not as undefined.
+    for (const PUBLIC_BASE_URL of [undefined, '', '  ']) {
+      expect(buildDownloadUrl('T', { PUBLIC_BASE_URL, APP_BASE_URL: 'https://app.contoh.id/' } as NodeJS.ProcessEnv)).toEqual({ url, absolute: true });
+    }
+    expect(buildDownloadUrl('T', { PUBLIC_BASE_URL: 'https://erp.contoh.id', APP_BASE_URL: 'https://app.contoh.id' } as NodeJS.ProcessEnv).url).toBe(
+      'https://erp.contoh.id/api/files/dl/T',
+    );
+  });
+
+  it('buildDownloadUrl tanpa PUBLIC_BASE_URL dan APP_BASE_URL → path relatif', () => {
     expect(buildDownloadUrl('T', {} as NodeJS.ProcessEnv)).toEqual({ url: '/api/files/dl/T', absolute: false });
+    expect(buildDownloadUrl('T', { PUBLIC_BASE_URL: '', APP_BASE_URL: '' } as NodeJS.ProcessEnv)).toEqual({ url: '/api/files/dl/T', absolute: false });
   });
 
   it('fileTicketSecret butuh rahasia dan berbeda dari rahasia mentah', () => {

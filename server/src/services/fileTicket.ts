@@ -101,11 +101,11 @@ export function resetUsedJtiForTests(): void {
 }
 
 /**
- * URL unduh absolut. `PUBLIC_BASE_URL` (mis. https://erp.panganmasadepan.com) wajib agar agen di luar
- * jaringan bisa mengunduh; tanpa itu dikembalikan path relatif dan tool menyertakan peringatan.
+ * URL unduh absolut dari `PUBLIC_BASE_URL`, atau `APP_BASE_URL` bila kosong (compose mengirim string
+ * kosong untuk nama yang tidak diisi). Tanpa keduanya: path relatif dan tool menyertakan peringatan.
  */
 export function buildDownloadUrl(ticket: string, env: NodeJS.ProcessEnv = process.env): { url: string; absolute: boolean } {
-  const base = (env.PUBLIC_BASE_URL ?? '').trim().replace(/\/+$/, '');
+  const base = (env.PUBLIC_BASE_URL?.trim() || env.APP_BASE_URL?.trim() || '').replace(/\/+$/, '');
   const path = `/api/files/dl/${ticket}`;
   return base ? { url: `${base}${path}`, absolute: true } : { url: path, absolute: false };
 }
