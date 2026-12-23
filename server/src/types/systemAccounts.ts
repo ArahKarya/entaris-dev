@@ -2,7 +2,7 @@
  * How the code uses a role, so the settings screen does not promise what nothing does.
  * posting: posting code reads the mapping and writes to it.
  * default: only suggests or pre-fills an account in a picker.
- * manual:  usable through manual journals only; no code reads the mapping.
+ * manual:  posted to through manual journals; code may read the mapping (account rules) but posts nothing to it.
  * belum:   nothing reads it yet (registered for later; hidden behind a toggle in the UI).
  */
 export type RoleUsage = 'posting' | 'default' | 'manual' | 'belum';
@@ -299,7 +299,7 @@ export const SYSTEM_ACCOUNT_ROLES = {
     description: 'Contra asset: penyisihan piutang ragu-ragu',
     multiAccount: false,
     required: false,
-    usage: 'belum' as RoleUsage,
+    usage: 'manual' as RoleUsage,
     expectedRootType: 'ASSET' as const,
   },
 
