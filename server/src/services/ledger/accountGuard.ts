@@ -7,6 +7,7 @@
 import { Prisma, type JournalSourceType, type RootType } from '@prisma/client';
 import type { SystemAccountRole } from '../../types/systemAccounts';
 import { BusinessError } from '../../utils/errors';
+import { ASSET_CANCELLED } from '../assets/assetJournalLink';
 import { loadFormerRoleMoves } from './partyRules';
 import { ASSET_REGISTER_ROLES, ENFORCED_REGISTER_ROLES, REGISTER_ACCOUNT_ROLES, REGISTER_HINTS } from './registerRoles';
 
@@ -405,15 +406,17 @@ const ACCOUNT_LITE_SELECT = {
 /**
  * The accounts fixed assets are kept on, as claims of the asset register roles among `roles`. An
  * asset posts to the accounts on its own row whether or not they are mapped, and a multi-account
- * role leaves no move behind when an account is dropped from it.
+ * role leaves no move behind when an account is dropped from it. A cancelled registration claims
+ * nothing: its accounts may have been the mistake.
  */
 async function loadFixedAssetAccounts(tx: Tx, roles: readonly string[]): Promise<Array<{ role: string; accountId: string }>> {
+  const registered = { not: ASSET_CANCELLED };
   const [cost, accumulated] = await Promise.all([
     roles.includes('FIXED_ASSET')
-      ? tx.fixedAsset.findMany({ where: { assetAccount: { rootType: 'ASSET' } }, select: { assetAccountId: true }, distinct: ['assetAccountId'] })
+      ? tx.fixedAsset.findMany({ where: { status: registered, assetAccount: { rootType: 'ASSET' } }, select: { assetAccountId: true }, distinct: ['assetAccountId'] })
       : [],
     roles.includes('ACCUM_DEPRECIATION')
-      ? tx.fixedAsset.findMany({ where: { accumulatedDepAccount: { rootType: 'ASSET' } }, select: { accumulatedDepAccountId: true }, distinct: ['accumulatedDepAccountId'] })
+      ? tx.fixedAsset.findMany({ where: { status: registered, accumulatedDepAccount: { rootType: 'ASSET' } }, select: { accumulatedDepAccountId: true }, distinct: ['accumulatedDepAccountId'] })
       : [],
   ]);
   return [

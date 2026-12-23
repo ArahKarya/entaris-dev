@@ -90,20 +90,24 @@ export async function settleOpeningDay(tx: Tx, day: string, actorId: string): Pr
 /**
  * The ledger holds at least `amount` on the account that no registered asset accounts for, now and, with
  * `asOf`, on the day the register starts to count it: a balance that arose later belongs to another asset.
- * Accounts locked by the caller.
+ * Accounts locked by the caller. `balances` keeps what was read, less the claims that passed, so a list of
+ * assets reads each account once; every claim that shares it must name the same `asOf`.
  */
 export async function assertInLedger(
   tx: Tx,
   accountId: string,
   kind: 'COST' | 'ACCUM',
   amount: Decimal,
-  opts: { asOf?: string; ignoreUnconfirmedLegacy?: boolean } = {},
+  opts: { asOf?: string; ignoreUnconfirmedLegacy?: boolean; balances?: Map<string, Decimal> } = {},
 ): Promise<void> {
   if (amount.isZero()) return;
-  const { ignoreUnconfirmedLegacy } = opts;
+  const { ignoreUnconfirmedLegacy, balances } = opts;
   for (const asOf of opts.asOf === undefined ? [undefined] : [undefined, opts.asOf]) {
-    const unclaimed = new Decimal((await unclaimedBalance(tx, accountId, { kind, ignoreUnconfirmedLegacy, asOf })).toString());
+    const key = `${kind}:${accountId}:${asOf ?? ''}`;
+    const unclaimed = balances?.get(key)
+      ?? new Decimal((await unclaimedBalance(tx, accountId, { kind, ignoreUnconfirmedLegacy, asOf })).toString());
     if (amount.greaterThan(unclaimed)) throw exceedsLedgerError(kind, amount, Decimal.max(unclaimed, 0), asOf);
+    balances?.set(key, unclaimed.minus(amount));
   }
 }
 

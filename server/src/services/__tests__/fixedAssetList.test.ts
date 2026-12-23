@@ -29,6 +29,12 @@ describe('buildFixedAssetWhere', () => {
     });
   });
 
+  it('filters cancelled registrations and the acquisition source, and refuses unknown values', () => {
+    expect(buildFixedAssetWhere({ status: 'Cancelled', acquisitionSource: 'LEGACY' }))
+      .toEqual({ ok: true, where: { AND: [{ status: 'Cancelled' }, { acquisitionSource: 'LEGACY' }] } });
+    expect(buildFixedAssetWhere({ acquisitionSource: 'BOUGHT' }).ok).toBe(false);
+  });
+
   it('filters the acquisition date by business-day range (WIB by default)', () => {
     const r = buildFixedAssetWhere({ startDate: '2026-01-01', endDate: '2026-01-31' });
     expect(r.ok && r.where).toEqual({
