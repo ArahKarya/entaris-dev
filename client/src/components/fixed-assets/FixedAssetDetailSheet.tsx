@@ -3,12 +3,13 @@
  * and the depreciation schedule. Each unposted period can be posted on its own,
  * and the latest posted period can be un-posted (the page owns the confirmation
  * dialogs and the mutations). Write actions are passed in only when the user has
- * the `fixed_assets` edit permission; un-posting also needs `doc.cancel`.
+ * the `fixed_assets` edit permission; un-posting and cancelling a disposal also need
+ * `doc.cancel`, catching up months never charged needs `journal.control`.
  */
 import type { ReactNode } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
-import { Pencil, Play, Trash2, Undo2 } from 'lucide-react';
+import { History, Pencil, Play, Trash2, Undo2 } from 'lucide-react';
 import api from '@/lib/api';
 import { formatDate, formatNumber, formatRupiah, toNumber } from '@/lib/format';
 import { cn } from '@/lib/utils';
@@ -16,7 +17,10 @@ import { Button } from '@/components/ui/button';
 import { Skeleton } from '@/components/ui/skeleton';
 import { Sheet, SheetBody, SheetContent, SheetDescription, SheetFooter, SheetHeader, SheetTitle } from '@/components/ui/sheet';
 import { EmptyState, StatusBadge } from '@/components/shared';
+import { DisposalSection } from './DisposalSection';
+import type { DepreciationMonth } from './disposal';
 import { accountText } from './fixed-asset-utils';
+import { useArrearsMonths } from './useArrearsMonths';
 import { ACTIVE_STATUS, type DepreciationEntryRow, type DepreciationPostTarget, type FixedAssetRow } from './types';
 
 interface FixedAssetDetailSheetProps {
@@ -33,6 +37,10 @@ interface FixedAssetDetailSheetProps {
   /** Present only with edit permission and doc.cancel; offered on the latest posted period. */
   onCancelEntry?: (target: DepreciationPostTarget) => void;
   cancellingEntryId?: string | null;
+  /** Present only with edit permission and journal.control. */
+  onArrears?: (asset: FixedAssetRow, months: DepreciationMonth[]) => void;
+  /** Present only with edit permission and doc.cancel; offered when the disposal has a journal. */
+  onCancelDisposal?: (asset: FixedAssetRow) => void;
 }
 
 const num = (v: unknown) => toNumber(v as string | number | null) ?? 0;
@@ -68,6 +76,8 @@ export function FixedAssetDetailSheet({
   postingEntryId,
   onCancelEntry,
   cancellingEntryId,
+  onArrears,
+  onCancelDisposal,
 }: FixedAssetDetailSheetProps) {
   const { t } = useTranslation('finance');
   const detailQuery = useQuery({
@@ -83,6 +93,8 @@ export function FixedAssetDetailSheet({
   // Entries come in period order; the server un-posts only the latest posted period.
   const lastPostedId = entries.findLast((e) => e.isPosted)?.id ?? null;
   const busy = !!postingEntryId || !!cancellingEntryId;
+  const arrears = useArrearsMonths(detailQuery.data?.depreciationEntries, isActive && !!onArrears);
+  const canCancelDisposal = !!onCancelDisposal && !!asset?.disposalJournalEntry && asset.disposalJournalEntry.status !== 'Cancelled';
 
   const methodText = (method: string) => {
     if (method === 'none') return t('fixedAssetDetailSheet.noDepreciation');
@@ -153,7 +165,6 @@ export function FixedAssetDetailSheet({
                     <span className="font-mono">{asset.gaAsset.code}</span> · {asset.gaAsset.name}
                   </Detail>
                 )}
-                {asset.disposalDate && <Detail label={t('fixedAssetDetailSheet.fields.disposalDate')}>{formatDate(asset.disposalDate)}</Detail>}
                 <Detail wide label={t('fixedAssetDetailSheet.fields.assetAccount')}>{account(asset.assetAccount)}</Detail>
                 <Detail wide label={t('fixedAssetDetailSheet.fields.depreciationAccount')}>{account(asset.depreciationAccount)}</Detail>
                 <Detail wide label={t('fixedAssetDetailSheet.fields.accumulatedAccount')}>{account(asset.accumulatedDepAccount)}</Detail>
@@ -170,6 +181,8 @@ export function FixedAssetDetailSheet({
                 <Figure label={t('fixedAssetDetailSheet.figures.bookValue')} value={num(asset.bookValue)} emphasis className="col-span-2 sm:col-span-1" />
               </dl>
 
+              {detailQuery.data?.disposalDate && <DisposalSection asset={detailQuery.data} />}
+
               <section aria-labelledby="fa-schedule">
                 <div className="flex items-baseline justify-between gap-2">
                   <h3 id="fa-schedule" className="text-sm font-semibold text-foreground">
@@ -181,6 +194,16 @@ export function FixedAssetDetailSheet({
                     </p>
                   )}
                 </div>
+                {onArrears && arrears.months.length > 0 && (
+                  <div className="mt-2 space-y-2 rounded-md border border-warning/30 bg-warning-subtle p-3 text-sm text-warning-text">
+                    <p>{t('fixedAssetDetailSheet.arrears.summary', { count: arrears.months.length })}</p>
+                    <Button variant="outline" size="sm" disabled={busy} onClick={() => onArrears(asset, arrears.months)}>
+                      <History aria-hidden />
+                      {t('fixedAssetDetailSheet.arrears.action')}
+                    </Button>
+                  </div>
+                )}
+                {arrears.failed && <p className="mt-2 text-sm text-muted-foreground">{t('fixedAssetDetailSheet.arrears.failed')}</p>}
                 {!detailQuery.data ? (
                   <Skeleton className="mt-2 h-32 w-full" />
                 ) : entries.length === 0 ? (
@@ -275,6 +298,14 @@ export function FixedAssetDetailSheet({
                     {t('fixedAssetDetailSheet.edit')}
                   </Button>
                 )}
+              </SheetFooter>
+            )}
+            {canCancelDisposal && (
+              <SheetFooter>
+                <Button variant="outline" className="text-danger-text" onClick={() => onCancelDisposal(asset)}>
+                  <Undo2 aria-hidden />
+                  {t('fixedAssetDetailSheet.cancelDisposal')}
+                </Button>
               </SheetFooter>
             )}
           </>

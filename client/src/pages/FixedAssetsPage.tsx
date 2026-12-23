@@ -2,7 +2,8 @@
  * Fixed assets (/fixed-assets): register (no ?tab) and monthly depreciation posting
  * (?tab=depreciation&month=YYYY-MM, always confirmed); ?asset=<id> opens the detail sheet.
  * Write actions need `fixed_assets` edit permission (the server enforces the same rule);
- * un-posting the latest depreciation period also needs the `doc.cancel` capability.
+ * un-posting the latest depreciation period and cancelling a disposal also need the `doc.cancel`
+ * capability, catching up months never charged needs `journal.control`.
  */
 import { useCallback, useMemo, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
@@ -24,6 +25,10 @@ import { FixedAssetFormDialog } from '@/components/fixed-assets/FixedAssetFormDi
 import { FixedAssetEditDialog } from '@/components/fixed-assets/FixedAssetEditDialog';
 import { FixedAssetImportDialog } from '@/components/fixed-assets/FixedAssetImportDialog';
 import { DepreciationRunPanel } from '@/components/fixed-assets/DepreciationRunPanel';
+import { DisposeAssetDialog } from '@/components/fixed-assets/DisposeAssetDialog';
+import { CancelDisposalDialog } from '@/components/fixed-assets/CancelDisposalDialog';
+import { DepreciationArrearsDialog } from '@/components/fixed-assets/DepreciationArrearsDialog';
+import type { DepreciationMonth } from '@/components/fixed-assets/disposal';
 import { JournalPreview } from '@/components/fixed-assets/JournalPreview';
 import { apiError } from '@/components/fixed-assets/errors';
 import { MONTH_PATTERN, downloadCsv, previousMonth, toFixedAssetCsv } from '@/components/fixed-assets/fixed-asset-utils';
@@ -34,7 +39,6 @@ import {
   type DepreciationPostTarget,
   type FixedAssetRow,
 } from '@/components/fixed-assets/types';
-import { todayLocal } from '@/lib/date';
 import { useIdempotencyKey } from '@/hooks/useIdempotencyKey';
 import { subKey } from '@/lib/idempotency';
 
@@ -54,6 +58,7 @@ export default function FixedAssetsPage() {
   const [searchParams, setSearchParams] = useSearchParams();
   const canEdit = can('fixed_assets', 'edit');
   const canCancelPosting = canEdit && cap('doc.cancel');
+  const canCatchUp = canEdit && cap('journal.control');
   const tab: Tab = canEdit && searchParams.get(TAB_PARAM) === 'depreciation' ? 'depreciation' : 'list';
   const monthParam = searchParams.get(MONTH_PARAM);
   const month = monthParam && MONTH_PATTERN.test(monthParam) ? monthParam : previousMonth();
@@ -65,6 +70,8 @@ export default function FixedAssetsPage() {
   const [importOpen, setImportOpen] = useState(false);
   const [editTarget, setEditTarget] = useState<FixedAssetRow | null>(null);
   const [disposeTarget, setDisposeTarget] = useState<FixedAssetRow | null>(null);
+  const [cancelDisposalTarget, setCancelDisposalTarget] = useState<FixedAssetRow | null>(null);
+  const [arrearsTarget, setArrearsTarget] = useState<{ asset: FixedAssetRow; months: DepreciationMonth[] } | null>(null);
   const [postTarget, setPostTarget] = useState<DepreciationPostTarget | null>(null);
   const [cancelTarget, setCancelTarget] = useState<DepreciationPostTarget | null>(null);
   const [cancelReason, setCancelReason] = useState('');
@@ -147,19 +154,6 @@ export default function FixedAssetsPage() {
     setCancelReason('');
     setCancelTarget(target);
   };
-
-  const disposeMut = useMutation({
-    mutationFn: async ({ id, disposalDate }: { id: string; disposalDate: string }) =>
-      (await api.post(`${FIXED_ASSET_ENDPOINT}/${id}/dispose`, { disposalDate, disposalAmount: 0 }, { idempotencyKey: subKey(idempotencyKey, `dispose:${id}`) })).data,
-    onSuccess: () => {
-      renewIdempotencyKey();
-      toast.success(t('fixedAssetsPage.toast.disposed'));
-      qc.invalidateQueries({ queryKey: ['fixed-assets'] });
-      qc.invalidateQueries({ queryKey: ['fixed-asset'] });
-      qc.invalidateQueries({ queryKey: ['dashboard-fixed-assets'] });
-    },
-    onError: (err) => toast.error(apiError(err, t('fixedAssetsPage.toast.disposeFailed'))),
-  });
 
   const handleExport = async () => {
     setExporting(true);
@@ -246,6 +240,8 @@ export default function FixedAssetsPage() {
         postingEntryId={depreciateMut.isPending ? (depreciateMut.variables?.entryId ?? null) : null}
         onCancelEntry={canCancelPosting ? openCancelPosting : undefined}
         cancellingEntryId={cancelPostingMut.isPending ? (cancelPostingMut.variables?.entryId ?? null) : null}
+        onArrears={canCatchUp ? (asset, months) => setArrearsTarget({ asset, months }) : undefined}
+        onCancelDisposal={canCancelPosting ? setCancelDisposalTarget : undefined}
       />
 
       {canEdit && (
@@ -256,19 +252,9 @@ export default function FixedAssetsPage() {
         </>
       )}
 
-      <ConfirmDialog
-        open={disposeTarget !== null}
-        onOpenChange={(open) => !open && setDisposeTarget(null)}
-        tone="danger"
-        title={t('fixedAssetsPage.dispose.title')}
-        description={t('fixedAssetsPage.dispose.description', { name: disposeTarget?.name ?? disposeTarget?.assetNumber ?? '' })}
-        confirmLabel={t('fixedAssetsPage.dispose.confirm')}
-        loading={disposeMut.isPending}
-        onConfirm={async () => {
-          if (!disposeTarget) return;
-          await disposeMut.mutateAsync({ id: disposeTarget.id, disposalDate: todayLocal() });
-        }}
-      />
+      {disposeTarget && <DisposeAssetDialog key={disposeTarget.id} asset={disposeTarget} onClose={() => setDisposeTarget(null)} />}
+      {cancelDisposalTarget && <CancelDisposalDialog asset={cancelDisposalTarget} onClose={() => setCancelDisposalTarget(null)} />}
+      {arrearsTarget && <DepreciationArrearsDialog {...arrearsTarget} onClose={() => setArrearsTarget(null)} />}
 
       <ConfirmDialog
         open={postTarget !== null}

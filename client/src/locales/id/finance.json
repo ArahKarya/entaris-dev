@@ -229,6 +229,15 @@
     },
     "addRow": "Tambah Baris"
   },
+  "cancelDisposalDialog": {
+    "title": "Batalkan pelepasan aset?",
+    "description": "Jurnal pelepasan {{journal}} di-void dan aset \"{{name}}\" kembali aktif. Penyusutan yang ikut diposting saat pelepasan tetap ada.",
+    "confirm": "Batalkan pelepasan",
+    "reason": "Alasan (opsional)",
+    "reasonPlaceholder": "Mis. salah nilai jual atau salah tanggal",
+    "cancelled": "Pelepasan dibatalkan. Aset kembali aktif.",
+    "failed": "Gagal membatalkan pelepasan aset."
+  },
   "cashBook": {
     "txnType": {
       "pengeluaran": "Pengeluaran",
@@ -621,6 +630,23 @@
     },
     "journal": "Jurnal {{number}}"
   },
+  "depreciationArrearsDialog": {
+    "title": "Susulkan penyusutan ke Laba Ditahan",
+    "description": "{{number}} · {{name}}",
+    "months": "Bulan yang disusulkan",
+    "retainedEarnings": "Laba Ditahan",
+    "note_one": "{{count, number}} jurnal, bertanggal di periode yang masih terbuka.",
+    "note_other": "{{count, number}} jurnal, satu per bulan, bertanggal di periode yang masih terbuka.",
+    "reason": "Alasan",
+    "reasonPlaceholder": "Mis. aset terlambat didaftarkan, belum pernah disusutkan",
+    "reasonError": "Isi alasan, minimal {{min}} karakter.",
+    "confirmNotInOpening": "Sudah saya periksa: bulan yang dipilih belum termasuk akumulasi penyusutan di saldo awal.",
+    "posted_one": "{{count, number}} bulan penyusutan disusulkan.",
+    "posted_other": "{{count, number}} bulan penyusutan disusulkan.",
+    "failed": "Gagal menyusulkan penyusutan.",
+    "cancel": "Batal",
+    "submit": "Posting susulan"
+  },
   "depreciationRunPanel": {
     "columns": {
       "assetNumber": "No. Aset",
@@ -679,6 +705,64 @@
     "postCount_other": "Posting {{count, number}} penyusutan",
     "assetCount_one": "{{count, number}} aset",
     "assetCount_other": "{{count, number}} aset"
+  },
+  "disposeAssetDialog": {
+    "title": "Lepas aset tetap",
+    "kind": "Jenis pelepasan",
+    "kindPlaceholder": "Pilih jenis",
+    "kinds": {
+      "SALE": "Dijual",
+      "SCRAP": "Dibuang",
+      "LOST": "Hilang"
+    },
+    "date": "Tanggal pelepasan",
+    "dateHint": "Paling akhir hari ini, di periode yang masih terbuka.",
+    "amount": "Nilai jual tanpa PPN",
+    "amountHint": "Kosongkan bila aset dilepas tanpa hasil.",
+    "account": "Akun penerima hasil",
+    "accountHint": "Kas atau bank. Untuk penjualan kredit, pilih Piutang Lain-lain.",
+    "buyer": "Pembeli",
+    "buyerPlaceholder": "Tidak dicatat",
+    "buyerHint": "Disimpan di data aset, tidak di jurnal.",
+    "notes": "Keterangan",
+    "notesHint": "Wajib untuk aset yang dibuang atau hilang.",
+    "preview": "Pratinjau pelepasan",
+    "journal": "Jurnal pelepasan yang akan dibuat",
+    "accountMissing": "Pilih akun penerima hasil",
+    "warnings": "Peringatan",
+    "figures": {
+      "cost": "Harga perolehan",
+      "accumulated": "Akm. penyusutan",
+      "bookValue": "Nilai buku",
+      "gain": "Laba pelepasan",
+      "loss": "Rugi pelepasan",
+      "even": "Laba/rugi pelepasan"
+    },
+    "depreciation_one": "{{count, number}} bulan penyusutan ikut diposting",
+    "depreciation_other": "{{count, number}} bulan penyusutan ikut diposting",
+    "depreciationList": "Penyusutan yang ikut diposting",
+    "journalDated": "Dijurnal {{date}}",
+    "arrears": {
+      "title": "Bulan yang tidak pernah dibebankan",
+      "summary_one": "{{count, number}} bulan tidak pernah dibebankan, {{amount}}",
+      "summary_other": "{{count, number}} bulan tidak pernah dibebankan, {{amount}}",
+      "needsRight": "Untuk menyusulkannya ke Laba Ditahan, minta pemegang hak Jurnal manual ke akun kontrol.",
+      "acknowledge": "Tetap lepas aset. {{amount}} masuk ke laba/rugi pelepasan."
+    },
+    "errors": {
+      "date": "Isi tanggal pelepasan.",
+      "kind": "Pilih jenis pelepasan.",
+      "amount": "Isi nilai jual, atau pilih jenis Dibuang bila tanpa hasil.",
+      "account": "Pilih akun penerima hasil.",
+      "accountsFailed": "Daftar akun gagal dimuat. Tutup lalu buka lagi.",
+      "notes": "Isi keterangan.",
+      "acknowledge": "Susulkan bulan ini dulu, atau centang untuk tetap melepas aset."
+    },
+    "previewFailed": "Pratinjau pelepasan gagal dimuat.",
+    "disposed": "Aset dilepas. Jurnal {{journal}} diposting.",
+    "failed": "Gagal melepas aset.",
+    "cancel": "Batal",
+    "submit": "Lepas aset"
   },
   "expenseModal": {
     "accountType": {
@@ -765,7 +849,19 @@
       "cancelPostingLabel": "Batalkan posting penyusutan {{date}}"
     },
     "dispose": "Lepas aset",
-    "edit": "Edit data"
+    "edit": "Edit data",
+    "disposal": {
+      "title": "Pelepasan",
+      "journal": "Jurnal pelepasan",
+      "noJournal": "Aset ini dilepas tanpa jurnal, jadi pelepasannya tidak bisa dibatalkan di sini."
+    },
+    "arrears": {
+      "summary_one": "{{count, number}} bulan tidak pernah dibebankan: tahun bukunya sudah ditutup atau belum ada, atau bulannya sebelum cut-over.",
+      "summary_other": "{{count, number}} bulan tidak pernah dibebankan: tahun bukunya sudah ditutup atau belum ada, atau bulannya sebelum cut-over.",
+      "action": "Susulkan ke Laba Ditahan",
+      "failed": "Bulan yang belum dibebankan tidak bisa diperiksa. Muat ulang halaman."
+    },
+    "cancelDisposal": "Batalkan pelepasan"
   },
   "fixedAssetEditDialog": {
     "updated": "Aset diperbarui.",
@@ -778,7 +874,7 @@
     "name": "Nama",
     "category": "Kategori",
     "description": "Keterangan",
-    "lockedNote": "Hanya nama, kategori, keterangan, dan aset EAM terkait yang bisa diubah. Untuk koreksi nominal (harga perolehan, masa manfaat, akun GL), lepas aset lama lalu buat aset baru supaya jurnal terkait tetap konsisten.",
+    "lockedNote": "Hanya nama, kategori, keterangan, dan aset EAM terkait yang bisa diubah. Harga perolehan, masa manfaat, dan akun GL terkunci. Jangan melepas aset untuk mengoreksinya, karena pelepasan memposting laba/rugi.",
     "cancel": "Batal",
     "save": "Simpan perubahan"
   },
@@ -923,8 +1019,6 @@
     "toast": {
       "depreciationPosted": "Depresiasi diposting.",
       "depreciationFailed": "Gagal posting depresiasi",
-      "disposed": "Aset dilepas.",
-      "disposeFailed": "Gagal disposisi aset",
       "nothingToExport": "Tidak ada aset untuk di-export",
       "exportFailed": "Gagal mengekspor aset. Coba lagi.",
       "exportTruncated_one": "Ekspor dibatasi {{count, number}} aset pertama. Persempit filter.",
@@ -943,11 +1037,6 @@
       "label": "Tampilan aset tetap",
       "list": "Daftar Aset",
       "depreciation": "Posting Penyusutan"
-    },
-    "dispose": {
-      "title": "Lepas aset tetap?",
-      "description": "Aset \"{{name}}\" akan ditandai dilepas per hari ini dan tidak lagi dihitung penyusutannya.",
-      "confirm": "Ya, lepas aset"
     },
     "post": {
       "title": "Posting penyusutan?",

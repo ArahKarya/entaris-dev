@@ -1,7 +1,7 @@
 /**
  * Edit asset metadata (name, category, description, linked EAM asset). Amounts, useful life and
- * GL accounts stay locked — correcting those means disposing the asset and
- * creating a new one, so related journals stay consistent (server rule).
+ * GL accounts stay locked (server rule). Disposing of the asset is not a way to correct them: it posts a
+ * gain or loss.
  */
 import { useState, type FormEvent } from 'react';
 import { useMutation, useQueryClient } from '@tanstack/react-query';

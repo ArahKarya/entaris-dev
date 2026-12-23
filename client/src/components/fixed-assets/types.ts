@@ -31,7 +31,14 @@ export interface FixedAssetRow {
   bookValue: Money;
   status: string;
   disposalDate?: string | null;
+  /** Without VAT. */
   disposalAmount?: Money | null;
+  disposalKind?: string | null;
+  disposalNotes?: string | null;
+  /** Detail only (GET /:id); null for an asset disposed of before disposals were posted. */
+  disposalJournalEntry?: { id: string; entryNumber: string; date: string; status: string } | null;
+  proceedsAccount?: AccountRef | null;
+  buyerParty?: { id: string; name: string } | null;
   assetAccount: AccountRef;
   /** Both null when depreciationMethod is 'none' (land). */
   depreciationAccount: AccountRef | null;

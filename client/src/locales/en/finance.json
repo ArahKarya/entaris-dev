@@ -229,6 +229,15 @@
     },
     "addRow": "Add row"
   },
+  "cancelDisposalDialog": {
+    "title": "Cancel the asset disposal?",
+    "description": "Disposal journal {{journal}} is voided and asset \"{{name}}\" becomes active again. The depreciation posted with the disposal stays.",
+    "confirm": "Cancel disposal",
+    "reason": "Reason (optional)",
+    "reasonPlaceholder": "E.g. wrong proceeds or wrong date",
+    "cancelled": "Disposal cancelled. The asset is active again.",
+    "failed": "Could not cancel the disposal."
+  },
   "cashBook": {
     "txnType": {
       "pengeluaran": "Expense",
@@ -621,6 +630,23 @@
     },
     "journal": "Journal {{number}}"
   },
+  "depreciationArrearsDialog": {
+    "title": "Catch up depreciation against retained earnings",
+    "description": "{{number}} · {{name}}",
+    "months": "Months to catch up",
+    "retainedEarnings": "Retained earnings",
+    "note_one": "{{count, number}} journal, dated in the period that is still open.",
+    "note_other": "{{count, number}} journals, one per month, dated in the period that is still open.",
+    "reason": "Reason",
+    "reasonPlaceholder": "E.g. asset registered late, never depreciated",
+    "reasonError": "Enter a reason of at least {{min}} characters.",
+    "confirmNotInOpening": "I have checked: the selected months are not part of the accumulated depreciation in the opening balance.",
+    "posted_one": "{{count, number}} month of depreciation caught up.",
+    "posted_other": "{{count, number}} months of depreciation caught up.",
+    "failed": "Could not catch up the depreciation.",
+    "cancel": "Cancel",
+    "submit": "Post catch-up"
+  },
   "depreciationRunPanel": {
     "columns": {
       "assetNumber": "Asset no.",
@@ -679,6 +705,64 @@
     "postCount_other": "Post {{count, number}} depreciation entries",
     "assetCount_one": "{{count, number}} asset",
     "assetCount_other": "{{count, number}} assets"
+  },
+  "disposeAssetDialog": {
+    "title": "Dispose of fixed asset",
+    "kind": "Type of disposal",
+    "kindPlaceholder": "Choose a type",
+    "kinds": {
+      "SALE": "Sold",
+      "SCRAP": "Scrapped",
+      "LOST": "Lost"
+    },
+    "date": "Disposal date",
+    "dateHint": "Today at the latest, in a period that is still open.",
+    "amount": "Sale proceeds without VAT",
+    "amountHint": "Leave empty when there are no proceeds.",
+    "account": "Account that receives the proceeds",
+    "accountHint": "Cash or bank. For a credit sale, choose Other receivables.",
+    "buyer": "Buyer",
+    "buyerPlaceholder": "Not recorded",
+    "buyerHint": "Kept on the asset, not on the journal.",
+    "notes": "Notes",
+    "notesHint": "Required for a scrapped or lost asset.",
+    "preview": "Disposal preview",
+    "journal": "Disposal journal to be created",
+    "accountMissing": "Choose the proceeds account",
+    "warnings": "Warnings",
+    "figures": {
+      "cost": "Acquisition cost",
+      "accumulated": "Accum. depreciation",
+      "bookValue": "Book value",
+      "gain": "Gain on disposal",
+      "loss": "Loss on disposal",
+      "even": "Gain/loss on disposal"
+    },
+    "depreciation_one": "{{count, number}} month of depreciation is posted with it",
+    "depreciation_other": "{{count, number}} months of depreciation are posted with it",
+    "depreciationList": "Depreciation posted with the disposal",
+    "journalDated": "Journal dated {{date}}",
+    "arrears": {
+      "title": "Months never charged",
+      "summary_one": "{{count, number}} month was never charged, {{amount}}",
+      "summary_other": "{{count, number}} months were never charged, {{amount}}",
+      "needsRight": "To catch them up against retained earnings, ask a holder of the right to post manual journals to control accounts.",
+      "acknowledge": "Dispose of the asset anyway. {{amount}} goes into the gain or loss."
+    },
+    "errors": {
+      "date": "Enter the disposal date.",
+      "kind": "Choose the type of disposal.",
+      "amount": "Enter the proceeds, or choose Scrapped if there are none.",
+      "account": "Choose the account that receives the proceeds.",
+      "accountsFailed": "The account list could not be loaded. Close this and open it again.",
+      "notes": "Enter the notes.",
+      "acknowledge": "Catch these months up first, or tick the box to dispose of the asset anyway."
+    },
+    "previewFailed": "The disposal preview could not be loaded.",
+    "disposed": "Asset disposed. Journal {{journal}} posted.",
+    "failed": "Could not dispose of the asset.",
+    "cancel": "Cancel",
+    "submit": "Dispose asset"
   },
   "expenseModal": {
     "accountType": {
@@ -765,7 +849,19 @@
       "cancelPostingLabel": "Cancel the depreciation posting for {{date}}"
     },
     "dispose": "Dispose asset",
-    "edit": "Edit details"
+    "edit": "Edit details",
+    "disposal": {
+      "title": "Disposal",
+      "journal": "Disposal journal",
+      "noJournal": "This asset was disposed of without a journal, so the disposal cannot be cancelled here."
+    },
+    "arrears": {
+      "summary_one": "{{count, number}} month was never charged: its fiscal year is closed or missing, or it lies before the cut-over date.",
+      "summary_other": "{{count, number}} months were never charged: their fiscal year is closed or missing, or they lie before the cut-over date.",
+      "action": "Catch up against retained earnings",
+      "failed": "Months never charged could not be checked. Reload the page."
+    },
+    "cancelDisposal": "Cancel disposal"
   },
   "fixedAssetEditDialog": {
     "updated": "Asset updated.",
@@ -778,7 +874,7 @@
     "name": "Name",
     "category": "Category",
     "description": "Description",
-    "lockedNote": "Only the name, category, description, and linked EAM asset can be changed. To correct amounts (acquisition cost, useful life, GL accounts), dispose of the old asset and create a new one so the related journals stay consistent.",
+    "lockedNote": "Only the name, category, description, and linked EAM asset can be changed. The acquisition cost, useful life, and GL accounts are locked. Do not dispose of the asset to correct them, because a disposal posts a gain or loss.",
     "cancel": "Cancel",
     "save": "Save changes"
   },
@@ -923,8 +1019,6 @@
     "toast": {
       "depreciationPosted": "Depreciation posted.",
       "depreciationFailed": "Could not post the depreciation.",
-      "disposed": "Asset disposed.",
-      "disposeFailed": "Could not dispose of the asset.",
       "nothingToExport": "There are no assets to export.",
       "exportFailed": "Could not export assets. Try again.",
       "exportTruncated_one": "Export limited to the first {{count, number}} asset. Narrow the filter.",
@@ -943,11 +1037,6 @@
       "label": "Fixed asset views",
       "list": "Asset register",
       "depreciation": "Depreciation posting"
-    },
-    "dispose": {
-      "title": "Dispose of fixed asset?",
-      "description": "Asset \"{{name}}\" will be marked as disposed as of today and will no longer be depreciated.",
-      "confirm": "Yes, dispose asset"
     },
     "post": {
       "title": "Post depreciation?",
