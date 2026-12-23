@@ -77,7 +77,7 @@ describe('loadRoleTrail', () => {
       { sourceKey: sourceKeys.remap('AP', 'c', 'd', '2026-03-03'), createdAt: at('2026-03-03'), date: at('2026-03-03') },
     ];
     const findMany = vi.fn().mockResolvedValue(rows);
-    expect(await loadRoleTrail({ journalEntry: { findMany } } as never, 'AR')).toEqual({
+    expect(await loadRoleTrail({ journalEntry: { findMany }, systemAccountRoleMove: { findMany: async () => [] } } as never, 'AR')).toEqual({
       role: 'AR',
       steps: [
         { fromAccountId: 'a', toAccountId: 'b', createdAt: at('2026-03-01'), day: '2026-03-01' },
@@ -93,13 +93,31 @@ describe('loadRoleTrail', () => {
   it('follows the reclass of the role that left a shared account last, for documents of both roles', async () => {
     // PROJECT_GUARANTEE left the shared account without its balance: no journal names it.
     const rows = [{ sourceKey: sourceKeys.remap('EMPLOYEE_ADVANCE', 'shared', 'f', '2026-05-01'), createdAt: at('2026-05-01'), date: at('2026-05-01') }];
-    const db = { journalEntry: { findMany: vi.fn().mockResolvedValue(rows) } } as never;
+    const departures = [{ role: 'PROJECT_GUARANTEE', fromAccountId: 'shared', movedAt: at('2026-03-01') }, { role: 'EMPLOYEE_ADVANCE', fromAccountId: 'shared', movedAt: at('2026-05-01') }];
+    const db = { journalEntry: { findMany: vi.fn().mockResolvedValue(rows) }, systemAccountRoleMove: { findMany: async () => departures } } as never;
     for (const role of ['PROJECT_GUARANTEE', 'EMPLOYEE_ADVANCE'] as const) {
       const loaded = await loadRoleTrail(db, role);
       expect(accountHolding(loaded, { accountId: 'shared', postedAt: at('2026-01-10') }), role).toBe('f');
       expect(accountHolding(loaded, { accountId: 'shared', postedAt: at('2026-01-10') }, '2026-04-30'), role).toBe('shared');
       expect(accountHolding(loaded, { accountId: 'e', postedAt: at('2026-04-01') }), role).toBe('e');
+      // Hand-made after PROJECT_GUARANTEE left: the move of the other role takes the whole balance.
+      expect(accountHolding(loaded, { accountId: 'shared', postedAt: at('2026-04-01'), handMade: true }), role).toBe('f');
     }
+  });
+
+  it('leaves a hand-made journal written after the role left where it is at a sweep, but not at a later move', async () => {
+    const remap = (from: string, to: string, day: string) => ({ sourceKey: sourceKeys.remap('EMPLOYEE_ADVANCE', from, to, day), createdAt: at(day), date: at(day) });
+    const left = (fromAccountId: string, day: string) => ({ role: 'EMPLOYEE_ADVANCE', fromAccountId, movedAt: new Date(at(day).getTime() + 5) });
+    // a -> b, sweep of a, back to a, then a -> c.
+    const journals = [remap('a', 'b', '2026-03-01'), remap('a', 'b', '2026-05-01'), remap('b', 'a', '2026-07-01'), remap('a', 'c', '2026-09-01')];
+    const departures = [left('a', '2026-03-01'), left('b', '2026-07-01'), left('a', '2026-09-01')];
+    const loaded = await loadRoleTrail({ journalEntry: { findMany: async () => journals }, systemAccountRoleMove: { findMany: async () => departures } } as never, 'EMPLOYEE_ADVANCE');
+    expect(loaded.steps.map((s) => s.leftAt)).toEqual([undefined, departures[0].movedAt, undefined, undefined]);
+
+    const held = (day: string, handMade: boolean, asOf: string) => accountHolding(loaded, { accountId: 'a', postedAt: at(day), handMade }, asOf);
+    expect([held('2026-04-01', true, '2026-06-30'), held('2026-04-01', false, '2026-06-30')]).toEqual(['a', 'b']);
+    expect(held('2026-01-10', true, '2026-06-30')).toBe('b');
+    expect(held('2026-04-01', true, '2026-12-31')).toBe('c');
   });
 });
 

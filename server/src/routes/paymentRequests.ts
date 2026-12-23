@@ -90,6 +90,7 @@ import {
   type PrEvent,
 } from '../services/paymentRequestService';
 import { dispatchPaymentRequestEvents } from '../services/paymentRequestNotify';
+import { listEmployeeAdvances } from '../services/employeeAdvanceList';
 import {
   OUTSTANDING_SETTLEMENT_STATUSES,
   SETTLEMENT_OVERDUE_DAYS,
@@ -308,6 +309,18 @@ router.get('/advances/summary', async (req: AuthRequest, res) => {
     return res.json(summarizeAdvances(rows.map((r) => ({ ...r, requesterName: r.requester.fullName }))));
   } catch (error) {
     return fail(res, error, 'GET /payment-requests/advances/summary', 'Gagal menghitung uang muka karyawan.');
+  }
+});
+
+// GET /advances?asOf= — the advance sub-ledger on a day: requests and cash book advances per employee,
+// and its accounts against the general ledger. Same visibility as /advances/summary.
+router.get('/advances', async (req: AuthRequest, res) => {
+  try {
+    const ctx = await viewerOf(req);
+    const seesAll = ctx.isFinance || ctx.canViewAll || ctx.isSuperAdmin;
+    return res.json(await listEmployeeAdvances(prisma, req.query as Record<string, unknown>, seesAll ? {} : { employeeId: ctx.id }));
+  } catch (error) {
+    return fail(res, error, 'GET /payment-requests/advances', 'Gagal memuat uang muka karyawan.');
   }
 });
 

@@ -136,20 +136,50 @@ async function lockEmployees(tx: Tx, employeeIds: Iterable<string | null>): Prom
   }
 }
 
-/** The posted advance rows of each employee whose journal is active, as signed amounts on the journal's business day; without the row `exceptRowId`. */
+/** A posted uang_muka or terima_kasbon row whose journal is active. */
+export interface PostedAdvanceRow extends AdvanceMovement {
+  id: string;
+  /** Draft number and row, e.g. "BK-202601-0001 #3". */
+  number: string;
+  employeeId: string | null;
+  description: string;
+  /** The account the row posted to. */
+  accountId: string;
+  journalEntryId: string;
+  /** When its journal was written, not its date. */
+  postedAt: Date;
+}
+
+/** The one reader of posted advance rows, by journal day; a cancelled journal takes its row out. Default: every employee, and rows without one. */
+export async function loadPostedAdvanceRows(db: Db, only: { employeeIds?: readonly string[]; exceptRowId?: string } = {}): Promise<PostedAdvanceRow[]> {
+  if (only.employeeIds?.length === 0) return [];
+  const scope = only.employeeIds ? Prisma.sql`AND r.employee_id IN (${Prisma.join([...only.employeeIds])})` : Prisma.empty;
+  const rows = await db.$queryRaw<Array<{
+    id: string; draft_number: string; idx: number; employee_id: string | null; txn_type: string; description: string;
+    account_id: string; amount: string; journal_entry_id: string; date: Date; created_at: Date;
+  }>>`
+    SELECT r.id, d.draft_number, r.idx, r.employee_id, r.txn_type, r.description, r.account_id, r.amount::text AS amount,
+           r.journal_entry_id, j.date, j.created_at
+      FROM cash_book_draft_rows r
+      JOIN cash_book_drafts d ON d.id = r.draft_id
+      JOIN journal_entries j ON j.id = r.journal_entry_id
+     WHERE r.txn_type IN ('uang_muka', 'terima_kasbon')
+       AND r.id <> ${only.exceptRowId ?? ''}
+       AND j.status <> 'Cancelled' ${scope}
+     ORDER BY j.date, d.draft_number, r.idx`;
+  return rows.map((r) => ({
+    id: r.id, number: `${r.draft_number} #${r.idx}`, employeeId: r.employee_id, description: r.description, accountId: r.account_id,
+    journalEntryId: r.journal_entry_id, postedAt: r.created_at, day: businessDayOf(r.date), amount: signedAdvance(r.txn_type, r.amount),
+  }));
+}
+
+/** The advances and returns of each employee as signed amounts on their journal day; without the row `exceptRowId`. */
 export async function loadAdvanceMovements(db: Db, employeeIds: Iterable<string | null>, exceptRowId = ''): Promise<Map<string, AdvanceMovement[]>> {
   const ids = uniqueIds(employeeIds);
   const movements = new Map<string, AdvanceMovement[]>(ids.map((id) => [id, []]));
-  if (ids.length === 0) return movements;
-  const rows = await db.$queryRaw<Array<{ employee_id: string; txn_type: string; amount: string; date: Date }>>`
-    SELECT r.employee_id, r.txn_type, r.amount::text AS amount, j.date
-      FROM cash_book_draft_rows r
-      JOIN journal_entries j ON j.id = r.journal_entry_id
-     WHERE r.employee_id IN (${Prisma.join(ids)})
-       AND r.id <> ${exceptRowId}
-       AND r.txn_type IN ('uang_muka', 'terima_kasbon')
-       AND j.status <> 'Cancelled'`;
-  for (const r of rows) movements.get(r.employee_id)?.push({ day: businessDayOf(r.date), amount: signedAdvance(r.txn_type, r.amount) });
+  for (const { employeeId, day, amount } of await loadPostedAdvanceRows(db, { employeeIds: ids, exceptRowId })) {
+    if (employeeId) movements.get(employeeId)?.push({ day, amount });
+  }
   return movements;
 }
 

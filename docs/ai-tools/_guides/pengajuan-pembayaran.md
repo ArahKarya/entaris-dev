@@ -34,6 +34,8 @@ Atasan atau Keuangan bisa RETURN (REVISION). Keuangan bisa cancel-posting (SETTL
 
 Langkah: `payreq_settlement_save` (draf realisasi) → `payreq_settlement_submit` → atasan `payreq_settlement_approve` → Keuangan `payreq_settlement_preview` lalu `payreq_settlement_post`. Uang muka yang lebih dari 14 hari sejak dibayar dianggap terlambat (`payreq_advances_summary`).
 
+**Saldo uang muka karyawan:** `payreq_advances_ledger` (`asOf`, `search`) menunjukkan siapa memegang uang muka berapa pada akhir suatu hari: uang muka Pengajuan Dana ditambah kasbon Buku Kas, dihitung dari tanggal jurnal, dengan `accounts` yang membandingkannya dengan saldo 1.5.6 di Buku Besar. `payreq_advances_summary` hanya memuat pengajuan yang pertanggungjawabannya masih terbuka sekarang. Contoh: uang muka pengajuan 5 jt dan 3 jt ditambah kasbon Buku Kas 2 jt = `totals.balance` 10 jt. Bila `difference` tidak 0, sebutkan akun, selisih, dan `note`-nya; jangan menyarankan jurnal koreksi sendiri. Pemeriksaan Sistem memuat cek yang sama (`Employee Advances vs GL`).
+
 **Tagihan EAM** (`/payment-requests/eam`, hanya Keuangan): antrean biaya dari modul EAM (jenis `VEHICLE_TAX`, `SERVICE_LOG`, `MATERIAL_REQUEST`). `eambill_list`/`eambill_summary` untuk melihat, `eambill_pay` untuk memposting, `eambill_cancel` untuk membatalkan posting. Servis berasal dari impor (`source='IMPORT'`) tidak masuk antrean karena sudah ada di GL. Satu-satunya jalur posting adalah `services/gaFinance.ts` via `gaBillQueue`; alias lama `/api/ga/finance` dan modul `ga_finance` sudah dihapus.
 
 ### Aturan posting

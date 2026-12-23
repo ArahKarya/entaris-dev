@@ -6818,7 +6818,7 @@
       "group": "Master & Sistem",
       "toolset": "sistem",
       "module": "audit",
-      "desc": "Jalankan diagnostik integritas data secara paralel: sinkron ledger per jurnal dengan sebab (ALE vs JournalItem Sync), selisih saldo akun, jurnal tak seimbang, ledger yatim, selisih stock movement, selisih stok gudang, Piutang di Buku Besar vs sisa tagihan invoice per Customer (AR vs Subledger), Uang Muka Customer di Buku Besar vs sisa uang muka per Customer (Customer Deposit vs Subledger), saldo uang muka tersimpan Customer vs sisa uang muka (Customer Deposit Counter), Hutang di Buku Besar vs sisa tagihan invoice pembelian + saldo awal hutang per Supplier (AP vs Subledger), Hutang Belum Ditagih di Buku Besar vs STT yang belum ditagih per Supplier (Accrued Payable vs Receipts), Uang Muka Pembelian di Buku Besar dan saldo uang muka tersimpan mitra vs sisa uang muka per Supplier (Vendor Deposit vs Subledger), entri Buku Besar jurnal yang tercatat di Tahun Buku berbeda dengan tanggalnya (ALE vs Fiscal Year), akun lama role neraca akun sistem yang masih bersaldo setelah pemindahan pemetaan (Former Role Accounts, pindahkan lewat sysacct_sweep), saldo akun aset tetap dan akumulasi penyusutan di Buku Besar vs register aset (Fixed Assets vs GL, warning; note legacyDisposed = aset lama yang dilepas tanpa jurnal, tanpa note = selisih lain; pesan juga menyebut jumlah aset lama yang belum dipastikan dan semua aset yang dilepas tanpa jurnal, keduanya bukan temuan), jurnal penyusutan aktif yang tidak ditunjuk jadwal aset mana pun, biasanya bulan yang diposting dobel (Depreciation Journals, warning), akumulasi penyusutan tersimpan aset vs saldo awal + penyusutan yang diposting (Fixed Asset Accumulated Drift, warning), saldo Buku Besar tiap akun uang jaminan vs daftar jaminan hari ini (Project Guarantees vs GL, warning; kolom note: remapResidue = sisa pemindahan peran, sapu lewat sysacct_sweep; sharedAccount = akun juga dipakai peran lain; accountUnknown = akun jaminan tidak tersimpan; tanpa note = biasanya jaminan lama yang belum didaftarkan, pg_create dengan registerOnly true), Hutang Reimburse Karyawan di Buku Besar vs reimbursement disetujui yang belum dibayar dan kelebihan belanja pertanggungjawaban yang belum dilunasi (Reimbursement Payable vs GL, warning; note remapResidue = sapu lewat sysacct_sweep), baris Buku Besar bertipe dokumen di luar jurnal per tipe dan berapa dokumen yang juga tercatat lewat jurnal (Non-Journal Ledger Entries), sisa saldo tersimpan mitra vs hitungannya (Party Outstanding Drift), laporan keuangan per hari ini saling cocok: Neraca seimbang, Laba Rugi tahun buku berjalan = Laba Tahun Berjalan di Neraca, kas awal + arus kas = kas akhir = kas di Neraca (Reports Agree, error bila beda; detail comparison balanceSheet/profitLoss/cashFlow/cashFlowClosing dengan value, counterpart, difference), mitra yang aging-nya (invoice + saldo awal + penyesuaian) berbeda dengan Piutang/Hutang di Buku Besar, termasuk baris tanpa mitra (Aging vs GL, warning), invoice penjualan/pembelian yang sisa tagihan tersimpannya berbeda dengan hitungan aging hari ini (Aging vs Stored Outstanding, warning), dan trigger database wajib (jejak audit hanya-tambah). Semua cek selain selisih saldo akun hanya deteksi (tanpa perbaikan otomatis). Sinkron ledger: warning bila semua temuan adalah STT yang dibatalkan dengan cara lama (jurnal -CXL) di tahun terbuka, error untuk sebab lain atau tahun tertutup; detail memuat sebab (no-ledger, ledger-without-journal, cancelled-active-ale, legacy-stt-pair, draft-with-ale, amount-differs). Cek Tahun Buku berstatus error bila melibatkan tahun buku tertutup; cek AR, Uang Muka Customer, AP, Hutang Belum Ditagih, dan Uang Muka Pembelian memakai saldo hari ini; dua cek pembelian hanya peringatan dan belum menahan tutup buku. count adalah jumlah temuan seluruhnya; details paling banyak 20 baris. Hanya membaca.",
+      "desc": "Jalankan diagnostik integritas data secara paralel: sinkron ledger per jurnal dengan sebab (ALE vs JournalItem Sync), selisih saldo akun, jurnal tak seimbang, ledger yatim, selisih stock movement, selisih stok gudang, Piutang di Buku Besar vs sisa tagihan invoice per Customer (AR vs Subledger), Uang Muka Customer di Buku Besar vs sisa uang muka per Customer (Customer Deposit vs Subledger), saldo uang muka tersimpan Customer vs sisa uang muka (Customer Deposit Counter), Hutang di Buku Besar vs sisa tagihan invoice pembelian + saldo awal hutang per Supplier (AP vs Subledger), Hutang Belum Ditagih di Buku Besar vs STT yang belum ditagih per Supplier (Accrued Payable vs Receipts), Uang Muka Pembelian di Buku Besar dan saldo uang muka tersimpan mitra vs sisa uang muka per Supplier (Vendor Deposit vs Subledger), entri Buku Besar jurnal yang tercatat di Tahun Buku berbeda dengan tanggalnya (ALE vs Fiscal Year), akun lama role neraca akun sistem yang masih bersaldo setelah pemindahan pemetaan (Former Role Accounts, pindahkan lewat sysacct_sweep), saldo akun aset tetap dan akumulasi penyusutan di Buku Besar vs register aset (Fixed Assets vs GL, warning; note legacyDisposed = aset lama yang dilepas tanpa jurnal, tanpa note = selisih lain; pesan juga menyebut jumlah aset lama yang belum dipastikan dan semua aset yang dilepas tanpa jurnal, keduanya bukan temuan), jurnal penyusutan aktif yang tidak ditunjuk jadwal aset mana pun, biasanya bulan yang diposting dobel (Depreciation Journals, warning), akumulasi penyusutan tersimpan aset vs saldo awal + penyusutan yang diposting (Fixed Asset Accumulated Drift, warning), saldo Buku Besar tiap akun uang jaminan vs daftar jaminan hari ini (Project Guarantees vs GL, warning; kolom note: remapResidue = sisa pemindahan peran, sapu lewat sysacct_sweep; sharedAccount = akun juga dipakai peran lain; accountUnknown = akun jaminan tidak tersimpan; tanpa note = biasanya jaminan lama yang belum didaftarkan, pg_create dengan registerOnly true), Hutang Reimburse Karyawan di Buku Besar vs reimbursement disetujui yang belum dibayar dan kelebihan belanja pertanggungjawaban yang belum dilunasi (Reimbursement Payable vs GL, warning; note remapResidue = sapu lewat sysacct_sweep), saldo Uang Muka Karyawan di Buku Besar vs uang muka per karyawan dari Pengajuan Dana dan kasbon Buku Kas (Employee Advances vs GL, warning; rinciannya payreq_advances_ledger; note remapResidue = sapu akun bekas peran, sharedAccount = akun juga dipakai peran lain), baris Buku Besar bertipe dokumen di luar jurnal per tipe dan berapa dokumen yang juga tercatat lewat jurnal (Non-Journal Ledger Entries), sisa saldo tersimpan mitra vs hitungannya (Party Outstanding Drift), laporan keuangan per hari ini saling cocok: Neraca seimbang, Laba Rugi tahun buku berjalan = Laba Tahun Berjalan di Neraca, kas awal + arus kas = kas akhir = kas di Neraca (Reports Agree, error bila beda; detail comparison balanceSheet/profitLoss/cashFlow/cashFlowClosing dengan value, counterpart, difference), mitra yang aging-nya (invoice + saldo awal + penyesuaian) berbeda dengan Piutang/Hutang di Buku Besar, termasuk baris tanpa mitra (Aging vs GL, warning), invoice penjualan/pembelian yang sisa tagihan tersimpannya berbeda dengan hitungan aging hari ini (Aging vs Stored Outstanding, warning), dan trigger database wajib (jejak audit hanya-tambah). Semua cek selain selisih saldo akun hanya deteksi (tanpa perbaikan otomatis). Sinkron ledger: warning bila semua temuan adalah STT yang dibatalkan dengan cara lama (jurnal -CXL) di tahun terbuka, error untuk sebab lain atau tahun tertutup; detail memuat sebab (no-ledger, ledger-without-journal, cancelled-active-ale, legacy-stt-pair, draft-with-ale, amount-differs). Cek Tahun Buku berstatus error bila melibatkan tahun buku tertutup; cek AR, Uang Muka Customer, AP, Hutang Belum Ditagih, dan Uang Muka Pembelian memakai saldo hari ini; dua cek pembelian hanya peringatan dan belum menahan tutup buku. count adalah jumlah temuan seluruhnya; details paling banyak 20 baris. Hanya membaca.",
       "risk": "read",
       "roles": [
         "Admin"
@@ -9416,7 +9416,7 @@
       "group": "Bank & Kas",
       "toolset": "pengajuan-pembayaran",
       "module": "payment_request",
-      "desc": "Ringkasan uang muka/perjalanan dinas yang sudah dibayar tetapi belum dipertanggungjawabkan: jumlah, total nominal, yang lewat batas (14 hari sejak bayar), dan rincian per karyawan.",
+      "desc": "Ringkasan uang muka/perjalanan dinas yang sudah dibayar tetapi belum dipertanggungjawabkan, keadaan sekarang: jumlah, total nominal, yang lewat batas (14 hari sejak bayar), dan rincian per karyawan. Hanya Pengajuan Dana, tanpa kasbon Buku Kas dan tanpa pengajuan yang dibayar tanpa pertanggungjawaban; untuk saldo uang muka karyawan seluruhnya, per tanggal, atau yang dicocokkan dengan Buku Besar pakai payreq_advances_ledger.",
       "risk": "read",
       "roles": [
         "Admin",
@@ -9437,7 +9437,77 @@
       "phase": 1,
       "accessNote": "Keuangan/penampil semua melihat seluruh karyawan; user lain hanya uang muka sendiri.",
       "related": [
-        "payreq_settlement_save"
+        "payreq_settlement_save",
+        "payreq_advances_ledger"
+      ]
+    },
+    {
+      "name": "payreq_advances_ledger",
+      "group": "Bank & Kas",
+      "toolset": "pengajuan-pembayaran",
+      "module": "payment_request",
+      "desc": "Buku pembantu uang muka karyawan per tanggal: siapa memegang uang muka berapa pada akhir hari asOf, dari Pengajuan Dana (uang muka dan perjalanan dinas, dikurangi pertanggungjawaban) ditambah kasbon Buku Kas (uang_muka dikurangi terima_kasbon), dan perbandingannya dengan saldo akun Uang Muka Karyawan (1.5.6) di Buku Besar. Dihitung dari tanggal jurnal yang masih aktif. Pakai untuk pertanyaan sisa kasbon seseorang, umur uang muka, atau posisi per akhir bulan/tahun. Baris employeeId null = baris kasbon lama tanpa karyawan; tetapkan lewat kas_baris_tetapkan_karyawan.",
+      "risk": "read",
+      "roles": [
+        "Admin",
+        "Accountant",
+        "StaffProduksi",
+        "Viewer"
+      ],
+      "input": {
+        "asOf": "date",
+        "search": "string",
+        "page": "number",
+        "limit": "number"
+      },
+      "params": [
+        {
+          "name": "asOf",
+          "in": "query",
+          "type": "date",
+          "required": false,
+          "description": "Posisi per akhir hari ini (YYYY-MM-DD). Default hari ini."
+        },
+        {
+          "name": "search",
+          "in": "query",
+          "type": "string",
+          "required": false,
+          "description": "Cari sebagian nama karyawan."
+        },
+        {
+          "name": "page",
+          "in": "query",
+          "type": "number",
+          "required": false,
+          "description": "Halaman karyawan (mulai 1)."
+        },
+        {
+          "name": "limit",
+          "in": "query",
+          "type": "number",
+          "required": false,
+          "description": "Karyawan per halaman (default 50, maksimal 200)."
+        }
+      ],
+      "output": {
+        "data": "array<object>"
+      },
+      "outputSummary": "{ data[{employeeId, name, isActive, balance, requestBalance, cashBookBalance, oldestDays, documents[{source REQUEST|CASH_BOOK, id, number, journalEntryId, day, description, amount, remaining, ageDays, settlementStatus}]}], total, page, limit, asOf, totals{balance, requestBalance, cashBookBalance}, accounts[{accountId, accountNumber, name, gl, register, difference, note}] }. documents hanya yang masih bersisa pada asOf; jumlah remaining = balance. Pengembalian kasbon menutup kasbon tertua dulu. settlementStatus adalah status SEKARANG (bisa SETTLED walau pada asOf belum), null pada REQUEST = dibayar tanpa pertanggungjawaban. totals mencakup semua karyawan yang cocok, bukan hanya halaman ini. accounts: difference = gl - register, note remapResidue = sapu akun bekas peran (sysacct_sweep), sharedAccount = akun juga dipakai peran lain; accounts null bila pemanggil hanya boleh melihat miliknya.",
+      "handler": "GET /api/payment-requests/advances",
+      "permAction": "view",
+      "enabled": true,
+      "level": 1,
+      "phase": 1,
+      "accessNote": "Keuangan/penampil semua melihat seluruh karyawan; user lain hanya uang muka sendiri.",
+      "errors": [
+        "400: format asOf bukan YYYY-MM-DD"
+      ],
+      "related": [
+        "payreq_advances_summary",
+        "kas_daftar_karyawan",
+        "kas_baris_tetapkan_karyawan",
+        "hc_run"
       ]
     },
     {
@@ -38582,7 +38652,8 @@
       ],
       "related": [
         "kas_draft_get",
-        "kas_daftar_karyawan"
+        "kas_daftar_karyawan",
+        "payreq_advances_ledger"
       ]
     },
     {
