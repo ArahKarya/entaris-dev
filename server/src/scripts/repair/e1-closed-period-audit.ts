@@ -11,11 +11,9 @@
 //   (or `npx tsx src/scripts/repair/e1-closed-period-audit.ts …` from a source checkout)
 
 import { writeFileSync } from 'node:fs';
-import Decimal from 'decimal.js';
 import { prisma } from '../../lib/prisma';
+import { findCancelsAfterClose } from '../../services/audit/legacyClosedYearCancels';
 import { csvCell } from '../../utils/csv';
-
-const PAGE = 500;
 
 interface Options {
   out: string | null;
@@ -31,60 +29,11 @@ function parseArgs(argv: readonly string[]): Options {
   return opts;
 }
 
-interface AuditRow {
-  id: string;
-  entryNumber: string;
-  date: Date;
-  fiscalYear: string;
-  closedAt: Date;
-  cancelledAt: Date;
-  sourceType: string | null;
-  narration: string | null;
-  totalDebit: string;
-}
-
 async function main() {
   const opts = parseArgs(process.argv.slice(2));
-  const closedYears = await prisma.fiscalYear.findMany({
-    where: { isClosed: true, closedAt: { not: null } },
-    select: { id: true, name: true, closedAt: true },
-    orderBy: { startDate: 'asc' },
-  });
-
-  const rows: AuditRow[] = [];
+  const { closedYears, rows } = await findCancelsAfterClose(prisma);
   const perYear = new Map<string, number>();
-  for (const fy of closedYears) {
-    const closedAt = fy.closedAt!;
-    let cursor: string | undefined;
-    for (;;) {
-      const page = await prisma.journalEntry.findMany({
-        where: { fiscalYearId: fy.id, status: 'Cancelled', cancelledAt: { gt: closedAt }, ...(cursor ? { id: { gt: cursor } } : {}) },
-        select: {
-          id: true, entryNumber: true, date: true, cancelledAt: true, sourceType: true, narration: true,
-          items: { select: { debit: true } },
-        },
-        orderBy: { id: 'asc' },
-        take: PAGE,
-      });
-      if (page.length === 0) break;
-      cursor = page[page.length - 1]!.id;
-      for (const j of page) {
-        const totalDebit = j.items.reduce((s, i) => s.plus(i.debit.toString()), new Decimal(0));
-        rows.push({
-          id: j.id,
-          entryNumber: j.entryNumber,
-          date: j.date,
-          fiscalYear: fy.name,
-          closedAt,
-          cancelledAt: j.cancelledAt!,
-          sourceType: j.sourceType,
-          narration: j.narration,
-          totalDebit: totalDebit.toFixed(2),
-        });
-        perYear.set(fy.name, (perYear.get(fy.name) ?? 0) + 1);
-      }
-    }
-  }
+  for (const r of rows) perYear.set(r.fiscalYear, (perYear.get(r.fiscalYear) ?? 0) + 1);
 
   if (opts.out) {
     const header = 'id,entry_number,date,fiscal_year,fy_closed_at,cancelled_at,source_type,narration,total_debit';
@@ -96,7 +45,7 @@ async function main() {
     writeFileSync(opts.out, `${[header, ...lines].join('\n')}\n`, 'utf8');
     console.log(`CSV: ${opts.out}`);
   }
-  console.log(`READ ONLY: ${rows.length} journal(s) cancelled after their fiscal year was closed (${closedYears.length} closed year(s) checked)`);
+  console.log(`READ ONLY: ${rows.length} journal(s) cancelled after their fiscal year was closed (${closedYears} closed year(s) checked)`);
   for (const [name, n] of perYear) console.log(`  ${name}: ${n}`);
 }
 
