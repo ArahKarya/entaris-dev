@@ -24,8 +24,8 @@ type Tx = Prisma.TransactionClient;
 export const DEPRECIATION_ENTRY_NOT_FOUND = 'DEPRECIATION_ENTRY_NOT_FOUND';
 /** Error code: a later row of the same asset is still posted; un-post that one first. */
 export const DEPRECIATION_NOT_LAST = 'DEPRECIATION_NOT_LAST';
-/** Error code: the asset is no longer Active (disposed). Disposal cannot be undone, so the posting is
- * corrected with a manual journal instead. */
+/** Error code: the asset is no longer Active (disposed). Cancel its disposal first
+ * (services/assets/fixedAssetDisposal.ts); one disposed of without a journal is corrected by hand. */
 export const FIXED_ASSET_NOT_ACTIVE = 'FIXED_ASSET_NOT_ACTIVE';
 /** Error code: the posted row has no live journal (missing, or voided outside this module). */
 export const DEPRECIATION_JOURNAL_MISSING = 'DEPRECIATION_JOURNAL_MISSING';
@@ -70,7 +70,7 @@ export async function cancelDepreciationEntryInTx(
   trail: CancelTrail,
 ): Promise<CancelDepreciationEntryResult> {
   await tx.$queryRaw`SELECT id FROM fixed_assets WHERE id = ${assetId} FOR UPDATE`;
-  const asset = await tx.fixedAsset.findUnique({ where: { id: assetId }, select: { id: true, status: true } });
+  const asset = await tx.fixedAsset.findUnique({ where: { id: assetId }, select: { id: true, status: true, disposalJournalEntryId: true } });
   if (!asset) throw new BusinessError('Aset tidak ditemukan.');
 
   const entry = await tx.depreciationEntry.findUnique({ where: { id: entryId } });
@@ -80,7 +80,9 @@ export async function cancelDepreciationEntryInTx(
   if (!entry.isPosted) throw new BusinessError(NOT_POSTED_MESSAGE, STALE_STATUS);
   if (asset.status !== 'Active') {
     throw new BusinessError(
-      'Aset ini sudah dilepas, jadi posting penyusutannya tidak bisa dibatalkan di sini. Koreksi dengan jurnal manual.',
+      asset.disposalJournalEntryId
+        ? 'Aset ini sudah dilepas, jadi posting penyusutannya tidak bisa dibatalkan. Batalkan pelepasannya dulu.'
+        : 'Aset ini sudah dilepas, jadi posting penyusutannya tidak bisa dibatalkan di sini. Koreksi dengan jurnal manual.',
       FIXED_ASSET_NOT_ACTIVE,
     );
   }

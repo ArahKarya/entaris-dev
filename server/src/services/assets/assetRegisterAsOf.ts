@@ -20,7 +20,7 @@ import { addDays, businessDayOf, startOfBusinessDay } from '../../utils/business
 import { BusinessError } from '../../utils/errors';
 import { FISCAL_YEAR_MISSING, businessDay, fiscalYearOn, fiscalYearRange } from '../../utils/periodGuard';
 import { accountMovements, rangeBounds, type Day } from '../ledger/ledgerQueries';
-import { earliestOpenYearStart, resolveCutoverDate, storedCutoverDate } from '../ledger/openingBalance';
+import { earliestOpenYearStart, resolveCutoverDate, storedCutoverDay } from '../ledger/openingBalance';
 
 type Tx = Prisma.TransactionClient;
 type Db = Tx | PrismaClient;
@@ -106,10 +106,13 @@ interface PostedDepreciation {
   total: Decimal;
 }
 
-/** Posted entries with an active journal, summed per asset (one pass, no take). */
-async function loadPostedDepreciation(db: Db, lt: Date | null, accumAccountId?: string): Promise<Map<string, PostedDepreciation>> {
+/** Posted entries with an active journal, summed per asset (one pass, no take); of one contra account or one asset when given. */
+async function loadPostedDepreciation(
+  db: Db, lt: Date | null, only: { accumAccountId?: string; assetId?: string } = {},
+): Promise<Map<string, PostedDepreciation>> {
   const inRange = lt ? Prisma.sql`je.date < ${lt}` : Prisma.sql`true`;
-  const onAccount = accumAccountId ? Prisma.sql`AND fa.accumulated_dep_account_id = ${accumAccountId}` : Prisma.empty;
+  const onAccount = only.accumAccountId ? Prisma.sql`AND fa.accumulated_dep_account_id = ${only.accumAccountId}` : Prisma.empty;
+  const ofAsset = only.assetId ? Prisma.sql`AND fa.id = ${only.assetId}` : Prisma.empty;
   const rows = await db.$queryRaw<Array<{ assetId: string; asOf: Decimal; total: Decimal }>>(Prisma.sql`
     SELECT de.fixed_asset_id AS "assetId",
       COALESCE(SUM(de.amount) FILTER (WHERE ${inRange}), 0) AS "asOf",
@@ -117,7 +120,7 @@ async function loadPostedDepreciation(db: Db, lt: Date | null, accumAccountId?: 
     FROM depreciation_entries de
     JOIN fixed_assets fa ON fa.id = de.fixed_asset_id
     JOIN journal_entries je ON je.id = de.journal_entry_id
-    WHERE de.is_posted AND je.status <> 'Cancelled' AND fa.status <> ${STATUS_CANCELLED} ${onAccount}
+    WHERE de.is_posted AND je.status <> 'Cancelled' AND fa.status <> ${STATUS_CANCELLED} ${onAccount} ${ofAsset}
     GROUP BY de.fixed_asset_id`);
   return new Map(rows.map((r) => [r.assetId, { asOf: new Prisma.Decimal(r.asOf), total: new Prisma.Decimal(r.total) }]));
 }
@@ -128,7 +131,7 @@ async function loadPostedDepreciation(db: Db, lt: Date | null, accumAccountId?: 
  * earliest OPEN year: that moves when a year is closed, and the figures of past days would move with it.
  */
 async function legacyStartDay(db: Db): Promise<Day | null> {
-  const stored = await storedCutoverDate(db);
+  const stored = await storedCutoverDay(db);
   if (stored !== null) return stored;
   const first = await db.fiscalYear.findFirst({ orderBy: { startDate: 'asc' } });
   return first ? fiscalYearRange(first).startDay : null;
@@ -217,6 +220,29 @@ export async function assetRegisterAsOf(db: Db, day: Day): Promise<AssetRegister
   return { accounts: registerRows(assets, totals), legacyDisposed, accumDrift };
 }
 
+export interface AssetPosition {
+  /** First day the register counts the asset. */
+  recognisedOn: Day;
+  cost: Decimal;
+  accumulated: Decimal;
+}
+
+/**
+ * One asset's own figures as the register counts them at the end of `day`, whether or not it is
+ * recognised or disposed of by then; null for a missing or Cancelled asset. The disposal journal takes
+ * its amounts from here, so it empties exactly what the register holds.
+ */
+export async function assetPosition(db: Db, assetId: string, day: Day): Promise<AssetPosition | null> {
+  const [asset] = await loadAssets(db, { id: assetId });
+  if (!asset) return null;
+  const posted = await loadPostedDepreciation(db, rangeBounds({ end: day }).lt ?? null, { assetId });
+  return {
+    recognisedOn: recognisedOn(asset, asset.acquisitionSource === LEGACY ? await legacyStartDay(db) : null),
+    cost: asset.acquisitionCost,
+    accumulated: openingAccumulatedOn(asset, day).add(posted.get(assetId)?.asOf ?? ZERO),
+  };
+}
+
 /**
  * What the ledger holds on an asset account (COST) or a contra account (ACCUM, positive) that no
  * registered asset accounts for: the account's whole active ledger, future-dated rows included, less the
@@ -246,7 +272,7 @@ export async function unclaimedBalance(
   const proven = assets.filter((a) => !(opts.ignoreUnconfirmedLegacy && a.acquisitionSource === LEGACY));
   if (isCost) return proven.reduce((left, a) => left.sub(a.acquisitionCost), debitNet);
 
-  const posted = await loadPostedDepreciation(tx, null, accountId);
+  const posted = await loadPostedDepreciation(tx, null, { accumAccountId: accountId });
   const afterOpening = proven.reduce((left, a) => left.sub(a.openingAccumulated), debitNet.neg());
   return assets.reduce((left, a) => left.sub(posted.get(a.id)?.total ?? ZERO), afterOpening);
 }

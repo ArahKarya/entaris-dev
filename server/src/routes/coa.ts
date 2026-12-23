@@ -14,7 +14,7 @@ import { resolveReportAttributes, type AttributeAccount } from '../services/coa/
 import { accountIdsWithLedger, loadStructureFacts, lockAccounts } from '../services/coa/accountStructure';
 import { loadPartyRoleMap } from '../services/ledger/partyRules';
 import {
-  cashBookRule, listPostableAccountIds, PAYMENT_ACCOUNT_RULE, PAYMENT_SPLIT_RECEIVE_DEBIT_RULE, PAYMENT_SPLIT_RULE, PURCHASE_LINE_RULE, SALES_LINE_RULE, type PostableRule,
+  cashBookRule, DISPOSAL_PROCEEDS_RULE, listPostableAccountIds, PAYMENT_ACCOUNT_RULE, PAYMENT_SPLIT_RECEIVE_DEBIT_RULE, PAYMENT_SPLIT_RULE, PURCHASE_LINE_RULE, SALES_LINE_RULE, type PostableRule,
 } from '../services/ledger/accountGuard';
 import { currentPnlYear, currentProfit, pnlPeriodBalances } from '../services/coa/pnlPeriodBalances';
 import { businessToday } from '../utils/businessDate';
@@ -100,6 +100,8 @@ const LIST_RULES: Readonly<Record<string, PostableRule | ((canControl: boolean) 
   payment_split_receive: PAYMENT_SPLIT_RECEIVE_DEBIT_RULE,
   // Cash book counter accounts (E7-R7): tax accounts only for a journal.control holder.
   cash_book: cashBookRule,
+  // The account that receives the proceeds of a fixed asset disposal (E8-R3).
+  disposal_proceeds: DISPOSAL_PROCEEDS_RULE,
 };
 
 async function resolveListRule(req: AuthRequest, name: string): Promise<PostableRule> {

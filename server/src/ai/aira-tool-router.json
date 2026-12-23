@@ -2446,7 +2446,7 @@
       "group": "Akuntansi",
       "toolset": "akuntansi",
       "module": "coa",
-      "desc": "Daftar akun AKTIF datar (id, nomor, nama, tipe, isGroup) untuk dropdown/pencarian akun. Gunakan untuk mencari accountId sebelum membuat jurnal atau pengajuan. rule=purchase_line hanya mengembalikan akun yang boleh dipakai baris jasa/biaya Invoice pembelian (akun beban detail aktif atau akun Biaya Dibayar Dimuka; bukan akun kontrol, pajak, aset tetap, uang jaminan, uang muka karyawan, atau kelompok Persediaan). rule=sales_line: akun pendapatan detail aktif (baris Invoice penjualan dan item layanan); bukan akun kontrol atau pajak. rule=payment_split: akun Kas & Bank (yang dipetakan di Akun Sistem) atau akun beban/pendapatan detail aktif untuk split pembayaran; bukan akun kontrol atau pajak. rule=payment_split_receive: sama dengan payment_split ditambah akun PPh 23 dipotong Customer (1.5.4), untuk split penerimaan (Receive). rule=cash_book: akun lawan Buku Kas; akun kontrol dan akun di kelompok Persediaan tidak pernah muncul, akun pajak hanya bagi pemegang hak journal.control. rule=payment_account: hanya akun Kas & Bank detail aktif yang dipetakan di Akun Sistem, untuk accountId pay_record (semua jenis, termasuk uang muka dan refund).",
+      "desc": "Daftar akun AKTIF datar (id, nomor, nama, tipe, isGroup) untuk dropdown/pencarian akun. Gunakan untuk mencari accountId sebelum membuat jurnal atau pengajuan. rule=purchase_line hanya mengembalikan akun yang boleh dipakai baris jasa/biaya Invoice pembelian (akun beban detail aktif atau akun Biaya Dibayar Dimuka; bukan akun kontrol, pajak, aset tetap, uang jaminan, uang muka karyawan, atau kelompok Persediaan). rule=sales_line: akun pendapatan detail aktif (baris Invoice penjualan dan item layanan); bukan akun kontrol atau pajak. rule=payment_split: akun Kas & Bank (yang dipetakan di Akun Sistem) atau akun beban/pendapatan detail aktif untuk split pembayaran; bukan akun kontrol atau pajak. rule=payment_split_receive: sama dengan payment_split ditambah akun PPh 23 dipotong Customer (1.5.4), untuk split penerimaan (Receive). rule=cash_book: akun lawan Buku Kas; akun kontrol dan akun di kelompok Persediaan tidak pernah muncul, akun pajak hanya bagi pemegang hak journal.control. rule=payment_account: hanya akun Kas & Bank detail aktif yang dipetakan di Akun Sistem, untuk accountId pay_record (semua jenis, termasuk uang muka dan refund). rule=disposal_proceeds: akun hasil pelepasan aset tetap; akun aset detail aktif seperti Kas & Bank atau Piutang Lain-lain, bukan akun kontrol, Cadangan Kerugian Piutang, pajak (termasuk PPh dibayar di muka 1.5.4/1.5.5), persediaan, atau register (aset tetap, akumulasi, uang jaminan, uang muka karyawan, dan akun lain yang dipakai aset tetap mana pun).",
       "risk": "read",
       "roles": [
         "Admin",
@@ -2469,9 +2469,10 @@
             "payment_split",
             "payment_split_receive",
             "cash_book",
-            "payment_account"
+            "payment_account",
+            "disposal_proceeds"
           ],
-          "description": "Opsional: saring ke akun yang diterima aturan posting itu. purchase_line = akun baris jasa/biaya Invoice pembelian; sales_line = akun pendapatan baris Invoice penjualan; payment_split = akun split pembayaran; payment_split_receive = akun split penerimaan dari Customer (payment_split ditambah akun PPh 23 dipotong 1.5.4); cash_book = akun lawan Buku Kas (menurut hak pengguna); payment_account = akun Kas & Bank untuk accountId pembayaran. Nilai lain ditolak 400."
+          "description": "Opsional: saring ke akun yang diterima aturan posting itu. purchase_line = akun baris jasa/biaya Invoice pembelian; sales_line = akun pendapatan baris Invoice penjualan; payment_split = akun split pembayaran; payment_split_receive = akun split penerimaan dari Customer (payment_split ditambah akun PPh 23 dipotong 1.5.4); cash_book = akun lawan Buku Kas (menurut hak pengguna); payment_account = akun Kas & Bank untuk accountId pembayaran; disposal_proceeds = akun penerima hasil pelepasan aset tetap. Nilai lain ditolak 400."
         }
       ],
       "output": {
@@ -3715,7 +3716,7 @@
       "output": {
         "asset": "object"
       },
-      "outputSummary": "Aset + depreciationEntries[] urut seq (nomor bulan dalam jadwal): { id, seq, periodDate (tanggal 1 bulan itu), amount, isPosted, journalEntryId }.",
+      "outputSummary": "Aset + depreciationEntries[] urut seq (nomor bulan dalam jadwal): { id, seq, periodDate (tanggal 1 bulan itu), amount, isPosted, journalEntryId }; aset yang dilepas juga memuat disposalJournalEntry, disposalKind, disposalAmount (tanpa PPN), proceedsAccount, buyerParty, disposalNotes.",
       "handler": "GET /api/fixed-assets/:id",
       "permAction": "view",
       "enabled": true,
@@ -18857,7 +18858,7 @@
         "400 STALE_STATUS: baris belum diposting atau postingnya sudah dibatalkan (juga hasil klik ganda/retry; tidak ada yang dibalik dua kali)",
         "400 PERIOD_CLOSED: tahun buku jurnal penyusutan tertutup, koreksi lewat jurnal manual di periode berjalan",
         "400 PERIOD_LOCKED: tanggal dokumen pada atau sebelum tanggal kunci periode bulanan (period_lock_get); minta pemegang hak period.lock memundurkan kunci",
-        "400 FIXED_ASSET_NOT_ACTIVE: aset sudah dilepas (Disposed); pelepasan tidak bisa dibatalkan, jadi posting penyusutannya dikoreksi lewat jurnal manual",
+        "400 FIXED_ASSET_NOT_ACTIVE: aset sudah dilepas (Disposed); batalkan pelepasannya dulu (fa_dispose_cancel). Aset lama yang dilepas tanpa jurnal dikoreksi lewat jurnal manual",
         "400 DEPRECIATION_ENTRY_NOT_FOUND: baris jadwal tidak ditemukan atau bukan milik aset ini",
         "400 DEPRECIATION_JOURNAL_MISSING: jurnal penyusutan baris ini tidak ada atau sudah dibatalkan di luar modul Aset Tetap; koreksi lewat jurnal manual",
         "400: aset tidak ditemukan",
@@ -18865,13 +18866,87 @@
         "400: alasan pembatalan maksimal 500 karakter"
       ],
       "prerequisites": [
-        "Aset berstatus Active (aset yang sudah dilepas tidak bisa dibatalkan posting penyusutannya; koreksi lewat jurnal manual) dan baris jadwal yang dibatalkan adalah baris terposting dengan periode paling akhir, atau baris susulan.",
+        "Aset berstatus Active (untuk aset yang sudah dilepas, batalkan pelepasannya dulu lewat fa_dispose_cancel) dan baris jadwal yang dibatalkan adalah baris terposting dengan periode paling akhir, atau baris susulan.",
         "Tahun buku jurnal penyusutan masih terbuka.",
         "User memiliki capability doc.cancel."
       ],
       "related": [
         "fa_get",
-        "fa_depreciate"
+        "fa_depreciate",
+        "fa_dispose_cancel"
+      ]
+    },
+    {
+      "name": "fa_dispose_preview",
+      "group": "Akuntansi",
+      "toolset": "akuntansi",
+      "module": "fixed_assets",
+      "desc": "Pratinjau pelepasan aset tanpa menulis apa pun: nilai buku, laba/rugi, baris jurnal, bulan penyusutan yang ikut diposting, bulan yang tidak pernah dibebankan, dan peringatan PPN. Menolak dengan kode yang sama seperti fa_dispose. Panggil sebelum fa_dispose.",
+      "risk": "read",
+      "roles": [
+        "Admin",
+        "Accountant",
+        "Viewer"
+      ],
+      "input": {
+        "id": "string",
+        "disposalDate": "date",
+        "disposalAmount": "number",
+        "proceedsAccountId": "uuid"
+      },
+      "params": [
+        {
+          "name": "id",
+          "in": "path",
+          "type": "string",
+          "required": true,
+          "description": "ID aset."
+        },
+        {
+          "name": "disposalDate",
+          "in": "query",
+          "type": "date",
+          "required": true,
+          "description": "Tanggal pelepasan (YYYY-MM-DD): sejak aset tercatat di pembukuan sampai hari ini, di periode yang terbuka. Tanyakan ke pengguna, jangan dianggap hari ini."
+        },
+        {
+          "name": "disposalAmount",
+          "in": "query",
+          "type": "number",
+          "required": false,
+          "description": "Nilai jual TANPA PPN; default 0."
+        },
+        {
+          "name": "proceedsAccountId",
+          "in": "query",
+          "type": "uuid",
+          "required": false,
+          "description": "Akun penerima hasil jual (coa_flat rule=disposal_proceeds). Boleh kosong: barisnya tampil tanpa akun."
+        }
+      ],
+      "output": {
+        "lines": "array"
+      },
+      "outputSummary": "{ id, assetNumber, name, disposalDate, acquisitionCost, accumulatedDepreciation, bookValue, disposalAmount, gainLoss (positif = laba), lines[] (accountNumber, accountName, debit, credit), items[] (penyusutan yang ikut diposting), needsAcknowledge, neverChargedAmount, skippedItems[] (bulan yang tidak pernah dibebankan), warnings[] }.",
+      "handler": "GET /api/fixed-assets/:id/dispose/preview",
+      "permAction": "view",
+      "enabled": true,
+      "level": 1,
+      "phase": 1,
+      "errors": [
+        "400 ASSET_LEGACY_UNCONFIRMED: aset lama yang harga dan akumulasinya belum dipastikan terhadap buku besar; harus dipastikan dulu",
+        "400 FIXED_ASSET_NOT_ACTIVE: aset sudah dilepas",
+        "400 DISPOSAL_DATE_INVALID: tanggal sebelum aset tercatat di pembukuan, atau sesudah hari ini",
+        "400 DISPOSAL_BEFORE_POSTED_DEPRECIATION: penyusutan sesudah tanggal lepas sudah diposting (bulannya disebut); batalkan dulu lewat fa_depreciation_cancel, atau pilih tanggal yang lebih akhir",
+        "400 PERIOD_CLOSED / PERIOD_LOCKED / FISCAL_YEAR_MISSING: tanggal lepas di tahun buku tertutup, periode terkunci, atau tanpa tahun buku; PERIOD_LOCKED juga bila bulan penyusutan sebelumnya ada di tahun terbuka yang terkunci sampai akhir tahun",
+        "400 ACCOUNT_CONTROL / ACCOUNT_ROOT_TYPE / ACCOUNT_GROUP / ACCOUNT_INACTIVE: akun hasil jual tidak boleh dipakai; ACCOUNT_GROUP / ACCOUNT_INACTIVE juga untuk akun aset, akumulasi, atau Laba/Rugi Pelepasan Aset yang tidak bisa diposting",
+        "400 ACCOUNT_MAPPING_MISSING: akun sistem Laba/Rugi Pelepasan Aset (ASSET_DISPOSAL_GAIN_LOSS) belum dipetakan",
+        "404: aset tidak ditemukan"
+      ],
+      "related": [
+        "fa_dispose",
+        "fa_get",
+        "coa_flat"
       ]
     },
     {
@@ -18879,7 +18954,7 @@
       "group": "Akuntansi",
       "toolset": "akuntansi",
       "module": "fixed_assets",
-      "desc": "Melepas aset (status Disposed) dengan tanggal dan nilai pelepasan. Hanya mengubah status aset: TIDAK membuat jurnal laba/rugi pelepasan dan jadwal penyusutan sisa tidak lagi diposting.",
+      "desc": "Melepas aset tetap (dijual, dibuang, atau hilang) beserta jurnalnya. Penyusutan sampai bulan pelepasan yang belum diposting ikut diposting, lalu satu jurnal menghapus harga dan akumulasi aset; selisihnya dengan nilai jual menjadi laba/rugi pelepasan (8.6). Nilai jual selalu tanpa PPN: PPN Keluaran tidak dihitung. Selalu panggil fa_dispose_preview dulu dan tunjukkan laba/ruginya. Bisa dibatalkan lewat fa_dispose_cancel.",
       "risk": "critical",
       "roles": [
         "Admin",
@@ -18888,7 +18963,12 @@
       "input": {
         "id": "string",
         "disposalDate": "date",
-        "disposalAmount": "number"
+        "kind": "string",
+        "disposalAmount": "number",
+        "proceedsAccountId": "uuid",
+        "buyerPartyId": "uuid",
+        "notes": "string",
+        "acknowledgeUnposted": "boolean"
       },
       "params": [
         {
@@ -18896,41 +18976,158 @@
           "in": "path",
           "type": "string",
           "required": true,
-          "description": "ID dokumen/rekaman (UUID)."
+          "description": "ID aset."
         },
         {
           "name": "disposalDate",
           "in": "body",
           "type": "date",
           "required": true,
-          "description": "Tanggal pelepasan aset (YYYY-MM-DD)."
+          "description": "Tanggal pelepasan (YYYY-MM-DD): sejak aset tercatat di pembukuan sampai hari ini, di periode yang terbuka. Tanyakan ke pengguna, jangan dianggap hari ini."
+        },
+        {
+          "name": "kind",
+          "in": "body",
+          "type": "enum",
+          "required": true,
+          "enum": [
+            "SALE",
+            "SCRAP",
+            "LOST"
+          ],
+          "description": "SALE = dijual, SCRAP = dibuang, LOST = hilang."
         },
         {
           "name": "disposalAmount",
           "in": "body",
           "type": "number",
-          "required": false
+          "required": false,
+          "description": "Nilai jual TANPA PPN. Wajib > 0 untuk SALE; default 0."
+        },
+        {
+          "name": "proceedsAccountId",
+          "in": "body",
+          "type": "uuid",
+          "required": false,
+          "description": "Akun penerima hasil jual (dari coa_flat rule=disposal_proceeds): Kas & Bank, atau Piutang Lain-lain (1.2.4) bila dijual kredit. Wajib bila disposalAmount > 0. Akun kontrol seperti Piutang Usaha ditolak."
+        },
+        {
+          "name": "buyerPartyId",
+          "in": "body",
+          "type": "uuid",
+          "required": false,
+          "description": "Pembeli (ID pihak); disimpan di aset, tidak di baris jurnal."
+        },
+        {
+          "name": "notes",
+          "in": "body",
+          "type": "string",
+          "required": false,
+          "description": "Keterangan, maks. 500 karakter. Wajib untuk SCRAP dan LOST."
+        },
+        {
+          "name": "acknowledgeUnposted",
+          "in": "body",
+          "type": "boolean",
+          "required": false,
+          "description": "true = pengguna setuju bulan penyusutan yang tidak pernah dibebankan masuk ke laba/rugi pelepasan. Jangan diisi tanpa konfirmasi pengguna."
         }
       ],
       "output": {
         "status": "string"
       },
-      "outputSummary": "{ success: true }.",
+      "outputSummary": "{ success, id, journalEntryId, entryNumber, acquisitionCost, accumulatedDepreciation, bookValue, disposalAmount, gainLoss (positif = laba, negatif = rugi), items[] (penyusutan yang ikut diposting), neverChargedAmount, skippedItems[], warnings[] }.",
       "handler": "POST /api/fixed-assets/:id/dispose",
       "permAction": "edit",
       "enabled": true,
       "level": 1,
       "phase": 1,
       "draftCapable": false,
-      "postingEffect": "Tidak ada jurnal (celah: laba/rugi pelepasan dan penghapusan akun aset/akumulasi harus dijurnal manual). Aset berstatus Disposed tidak dapat dikembalikan lewat API.",
-      "confirm_template": "Lepas aset {id} pada {disposalDate} senilai {disposalAmount}? Tidak ada jurnal otomatis.",
+      "postingEffect": "Jurnal DEP-… per bulan penyusutan yang belum diposting s.d. bulan pelepasan, lalu satu jurnal JV-YYYYMM-NNNN bertanggal pelepasan: DR Akumulasi Penyusutan, DR akun hasil jual (bila > 0) / CR Akun Aset sebesar harga perolehan; selisih ke Laba/Rugi Pelepasan Aset 8.6 (rugi DR, laba CR). Aset berstatus Disposed.",
+      "confirm_template": "Lepas aset {id} pada {disposalDate} ({kind}) dengan nilai jual tanpa PPN {disposalAmount}? Jurnal pelepasan dan laba/ruginya langsung diposting.",
       "errors": [
-        "400: aset sudah tidak aktif",
+        "409 DISPOSAL_HAS_ARREARS: ada bulan penyusutan yang tidak pernah dibebankan dan tidak bisa diposting; susulkan lewat fa_depreciation_arrears, atau ulangi dengan acknowledgeUnposted=true bila pengguna setuju",
+        "400 DISPOSAL_INPUT_INVALID: SALE tanpa nilai jual, nilai jual tanpa akun, SCRAP/LOST tanpa keterangan, atau pembeli tidak ditemukan",
+        "400 ASSET_LEGACY_UNCONFIRMED: aset lama yang harga dan akumulasinya belum dipastikan terhadap buku besar; harus dipastikan dulu",
+        "400 FIXED_ASSET_NOT_ACTIVE: aset sudah dilepas",
+        "400 DISPOSAL_DATE_INVALID: tanggal sebelum aset tercatat di pembukuan, atau sesudah hari ini",
+        "400 DISPOSAL_BEFORE_POSTED_DEPRECIATION: penyusutan sesudah tanggal lepas sudah diposting (bulannya disebut); batalkan dulu lewat fa_depreciation_cancel, atau pilih tanggal yang lebih akhir",
+        "400 PERIOD_CLOSED / PERIOD_LOCKED / FISCAL_YEAR_MISSING: tanggal lepas di tahun buku tertutup, periode terkunci, atau tanpa tahun buku; PERIOD_LOCKED juga bila bulan penyusutan sebelumnya ada di tahun terbuka yang terkunci sampai akhir tahun",
+        "400 ACCOUNT_CONTROL / ACCOUNT_ROOT_TYPE / ACCOUNT_GROUP / ACCOUNT_INACTIVE: akun hasil jual tidak boleh dipakai; ACCOUNT_GROUP / ACCOUNT_INACTIVE juga untuk akun aset, akumulasi, atau Laba/Rugi Pelepasan Aset yang tidak bisa diposting",
+        "400 ACCOUNT_MAPPING_MISSING: akun sistem Laba/Rugi Pelepasan Aset (ASSET_DISPOSAL_GAIN_LOSS) belum dipetakan",
         "404: aset tidak ditemukan"
       ],
       "related": [
-        "fa_get",
-        "je_create"
+        "fa_dispose_preview",
+        "fa_dispose_cancel",
+        "fa_depreciation_arrears",
+        "fa_get"
+      ],
+      "prerequisites": [
+        "Aset berstatus Active dan sudah dipastikan (bukan aset lama LEGACY).",
+        "Tanggal pelepasan di periode yang terbuka."
+      ]
+    },
+    {
+      "name": "fa_dispose_cancel",
+      "group": "Akuntansi",
+      "toolset": "akuntansi",
+      "module": "fixed_assets",
+      "desc": "Membatalkan pelepasan aset: jurnal pelepasannya di-void dan aset kembali Active, sehingga bisa disusutkan dan dilepas lagi. Penyusutan yang ikut diposting saat pelepasan TETAP terposting. Butuh capability doc.cancel.",
+      "risk": "critical",
+      "roles": [
+        "Admin",
+        "Accountant"
+      ],
+      "input": {
+        "id": "string",
+        "reason": "string"
+      },
+      "params": [
+        {
+          "name": "id",
+          "in": "path",
+          "type": "string",
+          "required": true,
+          "description": "ID aset."
+        },
+        {
+          "name": "reason",
+          "in": "body",
+          "type": "string",
+          "required": false,
+          "description": "Alasan pembatalan opsional (maks. 500 karakter); disimpan bersama ID pembatal di jurnal pelepasan."
+        }
+      ],
+      "output": {
+        "status": "string"
+      },
+      "outputSummary": "{ message, id (aset), journalEntryId, entryNumber }.",
+      "handler": "POST /api/fixed-assets/:id/dispose/cancel",
+      "permAction": "edit",
+      "requiresCapability": "doc.cancel",
+      "enabled": true,
+      "level": 1,
+      "phase": 1,
+      "draftCapable": false,
+      "postingEffect": "Void jurnal pelepasan: jurnal Cancelled dengan ID pembatal dan alasan, ledger isCancelled, saldo akun dibalik. Aset kembali Active; tanggal, nilai, jenis, akun, pembeli, dan keterangan pelepasan dikosongkan.",
+      "confirm_template": "Batalkan pelepasan aset {id}? Jurnal pelepasannya di-void dan aset kembali aktif.",
+      "errors": [
+        "400 STALE_STATUS: aset tidak sedang dilepas atau pelepasannya sudah dibatalkan (juga hasil klik ganda/retry)",
+        "400 DISPOSAL_JOURNAL_MISSING: aset lama yang dilepas tanpa jurnal; tidak bisa dibatalkan di sini",
+        "400 PERIOD_CLOSED / PERIOD_LOCKED: periode jurnal pelepasan tertutup atau terkunci",
+        "400: alasan pembatalan maksimal 500 karakter",
+        "403: tanpa capability doc.cancel",
+        "404: aset tidak ditemukan"
+      ],
+      "prerequisites": [
+        "Aset berstatus Disposed dengan jurnal pelepasan.",
+        "Periode jurnal pelepasan masih terbuka.",
+        "User memiliki capability doc.cancel."
+      ],
+      "related": [
+        "fa_dispose",
+        "fa_get"
       ]
     },
     {

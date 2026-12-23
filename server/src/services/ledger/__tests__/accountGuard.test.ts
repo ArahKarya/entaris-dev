@@ -11,6 +11,7 @@ import {
   ACCOUNT_ROLE_REQUIRED,
   ACCOUNT_ROOT_TYPE,
   CONTROL_ACCOUNT_ROLES,
+  DISPOSAL_PROCEEDS_RULE,
   DOCUMENT_RULE,
   GA_VEHICLE_RULE,
   INVENTORY_ITEM,
@@ -752,5 +753,49 @@ describe('step 8 account rules (plan §2.9): SALES_LINE, PAYMENT_SPLIT, cash boo
     expect(en(postableAccountProblem(ar, GA_VEHICLE_RULE.debit, null))).toBe(
       'Vehicle expense account: account 1.2.1 Piutang Dagang is of type ASSET; expected EXPENSE.',
     );
+  });
+});
+
+describe('DISPOSAL_PROCEEDS_RULE (E8-R3, plan step 10 §2.4)', () => {
+  const asset = (id: string, accountNumber: string, name: string) => ({ ...acc({ id, accountNumber, name, rootType: 'ASSET' }), parentId: null });
+  // 1.6.6 and 1.7.9 have no role: only the asset register uses them.
+  const CHART = [
+    asset('cash', '1.1.1', 'Petty Cash'), asset('ar', '1.2.1', 'Piutang Usaha'), asset('other', '1.2.4', 'Piutang Lain-lain'),
+    asset('allowance', '1.2.5', 'Penyisihan'), asset('ppnIn', '1.5.3', 'PPN Masukan'), asset('pph23', '1.5.4', 'PPh 23 Penjualan'),
+    asset('pph42', '1.5.5', 'PPh Ps.4(2) Penjualan'), asset('machine', '1.6.4', 'Mesin'), asset('heavy', '1.6.6', 'Alat Berat'),
+    asset('heavyDep', '1.7.9', 'Akumulasi Alat Berat'),
+  ];
+  const MAPPINGS = [
+    { role: 'CASH', accountId: 'cash' }, { role: 'AR', accountId: 'ar' }, { role: 'ALLOWANCE_DOUBTFUL', accountId: 'allowance' },
+    { role: 'TAX_INPUT', accountId: 'ppnIn' }, { role: 'FIXED_ASSET', accountId: 'machine' },
+  ];
+  const chartTx = () => makeAutoTx({
+    'account.findMany': (args: any) => (args?.where?.id?.in ? CHART.filter((a) => args.where.id.in.includes(a.id)) : CHART),
+    'systemAccountMapping.findMany': (args: any) => MAPPINGS.filter((m) => args.where.role.in.includes(m.role)),
+    'fixedAsset.findMany': (args: any) =>
+      (args.distinct[0] === 'accumulatedDepAccountId' ? [{ accumulatedDepAccountId: 'heavyDep' }] : [{ assetAccountId: 'machine' }, { assetAccountId: 'heavy' }]),
+  }).tx;
+
+  it('takes cash and other receivables only: no allowance, income tax account or account an asset uses', async () => {
+    expect([...(await listPostableAccountIds(chartTx(), DISPOSAL_PROCEEDS_RULE))].sort()).toEqual(['cash', 'other']);
+    for (const { id } of CHART) {
+      expect(await codeOf(assertPostableAccount(chartTx(), id, DISPOSAL_PROCEEDS_RULE)), id).toBe(['cash', 'other'].includes(id) ? undefined : ACCOUNT_CONTROL);
+    }
+  });
+
+  it('the refusal names why, also in English', async () => {
+    const problems = await findAccountProblems(chartTx(), ['pph42', 'allowance', 'heavy'], DISPOSAL_PROCEEDS_RULE);
+    const en = (id: string) => translateMessage(problems.get(id)!.message, 'en');
+    expect(en('pph42')).toBe(
+      'Asset disposal proceeds account: account 1.5.5 PPh Ps.4(2) Penjualan is a control account (Income tax) and cannot be posted to directly. Choose a cash or bank account, or Other receivables for a sale on credit.',
+    );
+    expect(en('allowance')).toContain('(Allowance for doubtful accounts)');
+    expect(en('heavy')).toContain('(Fixed asset)');
+  });
+
+  it('other rules keep taking the income tax accounts, and do not read the asset register', async () => {
+    const { tx: t, fn } = makeAutoTx({ 'account.findMany': () => CHART.filter((a) => a.id === 'pph42') });
+    await expect(assertPostableAccount(t, 'pph42', manualJournalRule(false))).resolves.toMatchObject({ id: 'pph42' });
+    expect(fn('fixedAsset.findMany')).not.toHaveBeenCalled();
   });
 });

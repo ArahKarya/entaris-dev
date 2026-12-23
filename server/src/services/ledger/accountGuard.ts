@@ -48,9 +48,12 @@ export const ENFORCED_REGISTER_ROLES: readonly RegisterAccountRole[] = [];
 /** Item inventory accounts (InventoryItem.accountId with rootType ASSET) that no role maps. */
 export const INVENTORY_ITEM = 'INVENTORY_ITEM';
 
+/** Prepaid income tax accounts, which no role maps: only the ones a rule names in denyTaxAccountNumbers. */
+export const INCOME_TAX = 'INCOME_TAX';
+
 export type ControlRole = (typeof CONTROL_ACCOUNT_ROLES)[number];
 export type ControlKind = ControlRole | typeof INVENTORY_ITEM;
-export type RestrictedKind = ControlKind | SystemAccountRole;
+export type RestrictedKind = ControlKind | typeof INCOME_TAX | SystemAccountRole;
 
 export const ACCOUNT_NOT_FOUND = 'ACCOUNT_NOT_FOUND';
 export const ACCOUNT_GROUP = 'ACCOUNT_GROUP';
@@ -73,8 +76,12 @@ const KIND_LABELS: Partial<Record<RestrictedKind, string>> = {
   TAX_OUTPUT: 'PPN Keluaran',
   OPENING_EQUITY: 'Ekuitas Saldo Awal',
   FIXED_ASSET: 'Aset Tetap',
+  ACCUM_DEPRECIATION: 'Akumulasi Penyusutan',
   PROJECT_GUARANTEE: 'Uang Jaminan Proyek',
   EMPLOYEE_ADVANCE: 'Uang Muka Karyawan',
+  EMPLOYEE_REIMBURSE_PAYABLE: 'Hutang Reimburse Karyawan',
+  ALLOWANCE_DOUBTFUL: 'Cadangan Kerugian Piutang',
+  INCOME_TAX: 'Pajak Penghasilan (PPh)',
 };
 
 export interface PostableRule {
@@ -92,6 +99,11 @@ export interface PostableRule {
    * numbers passes even when its root type is not in rootTypes (WITHHELD_TAX_ACCOUNT_NUMBER).
    */
   allowAccountNumbers?: readonly string[];
+  /**
+   * The opposite, for tax accounts the chart names but no role maps: an account with one of these
+   * numbers is refused with ACCOUNT_CONTROL, like the roles in TAX_ACCOUNT_ROLES (INCOME_TAX_ACCOUNT_NUMBERS).
+   */
+  denyTaxAccountNumbers?: readonly string[];
   /**
    * The account must be mapped to one of these roles now (CASH for a cash or bank account), matched
    * by account id, never by number prefix. Refused with ACCOUNT_ROLE_REQUIRED. Every other check
@@ -251,6 +263,9 @@ export const PURCHASE_LINE_RULE: PostableRule = {
  */
 export const WITHHELD_TAX_ACCOUNT_NUMBER = '1.5.4';
 
+/** The prepaid income tax accounts without a role: withheld PPh 23 and PPh Pasal 4(2) on sales (1.5.5). */
+export const INCOME_TAX_ACCOUNT_NUMBERS: readonly string[] = [WITHHELD_TAX_ACCOUNT_NUMBER, '1.5.5'];
+
 /**
  * The revenue account of a sales invoice line and of a service item (E4-R11, plan step 8 §2.9): an
  * active detail revenue account, never a control or tax account. Like SERVICE_REVENUE_RULE today, it
@@ -354,6 +369,24 @@ export const GA_VEHICLE_RULE = {
   },
 } as const satisfies Record<'debit' | 'credit', PostableRule>;
 
+/**
+ * The account that receives the proceeds of a fixed asset disposal (E8-R3): an active detail asset
+ * account, usually cash or bank, or 1.2.4 Other receivables for a sale on credit. Never a control
+ * account (owner decision #6: a receivable without its Invoice would differ from the subledger), the
+ * allowance for doubtful receivables, a tax account (prepaid income tax included, #24), a register
+ * account, one any fixed asset uses without a mapping included (loadFixedAssetAccounts), nor anything
+ * in the inventory account group. GET /api/coa/flat?rule=disposal_proceeds lists the accounts it accepts.
+ */
+export const DISPOSAL_PROCEEDS_RULE: PostableRule = {
+  label: 'Akun hasil pelepasan aset',
+  rootTypes: ['ASSET'],
+  allowControl: false,
+  alsoRestrict: [...TAX_ACCOUNT_ROLES, ...REGISTER_ACCOUNT_ROLES, 'ALLOWANCE_DOUBTFUL'],
+  denyTaxAccountNumbers: INCOME_TAX_ACCOUNT_NUMBERS,
+  controlHint: 'Pilih akun Kas & Bank, atau Piutang Lain-lain untuk penjualan kredit.',
+  outsideGroupOf: { role: 'INVENTORY', code: ACCOUNT_CONTROL, unlessHolds: ['CASH', 'EMPLOYEE_ADVANCE'] },
+};
+
 /** System journals whose accounts are all chosen by code (year-end close, reclass target side). Not the cash book or payment requests. */
 export const DOCUMENT_RULE: PostableRule = { label: 'Akun posting', allowControl: true };
 
@@ -376,20 +409,42 @@ const ACCOUNT_LITE_SELECT = {
 } as const;
 
 /**
+ * The accounts fixed assets are kept on, as claims of the asset register roles among `roles`. An
+ * asset posts to the accounts on its own row whether or not they are mapped, and a multi-account
+ * role leaves no move behind when an account is dropped from it.
+ */
+async function loadFixedAssetAccounts(tx: Tx, roles: readonly string[]): Promise<Array<{ role: string; accountId: string }>> {
+  const [cost, accumulated] = await Promise.all([
+    roles.includes('FIXED_ASSET')
+      ? tx.fixedAsset.findMany({ where: { assetAccount: { rootType: 'ASSET' } }, select: { assetAccountId: true }, distinct: ['assetAccountId'] })
+      : [],
+    roles.includes('ACCUM_DEPRECIATION')
+      ? tx.fixedAsset.findMany({ where: { accumulatedDepAccount: { rootType: 'ASSET' } }, select: { accumulatedDepAccountId: true }, distinct: ['accumulatedDepAccountId'] })
+      : [],
+  ]);
+  return [
+    ...cost.map((a) => ({ role: 'FIXED_ASSET', accountId: a.assetAccountId })),
+    ...accumulated.map((a) => ({ role: 'ACCUM_DEPRECIATION', accountId: a.accumulatedDepAccountId })),
+  ];
+}
+
+/**
  * Account id -> restricted kinds for the control roles (plus extraRoles) and item inventory
  * accounts. One account can be mapped under several roles; it keeps all of them, in `roles`
- * order. Role mappings replace the item-account kind for the same account. An account that held
+ * order. Role mappings replace the item-account kind for the same account, except a register role: a
+ * rule that allows FIXED_ASSET must not open an item's stock account with it. An account that held
  * one of these roles before a remap keeps that role as a kind too: a former party account still
  * counts in the party subledger (roleAccountIds includeFormer), so a former deposit account stays
  * closed to manual journals and a former AR/AP, inventory or GRNI account still needs
- * journal.control; what a voided document leaves there is the role's, and the sweep moves it.
+ * journal.control; what a voided document leaves there is the role's, and the sweep moves it. An
+ * account a fixed asset uses counts as mapped to its asset role (loadFixedAssetAccounts).
  */
 export async function loadControlAccountMap(
   tx: Tx,
   extraRoles: readonly SystemAccountRole[] = [],
 ): Promise<Map<string, readonly RestrictedKind[]>> {
   const roles = [...new Set<string>([...CONTROL_ACCOUNT_ROLES, ...extraRoles])];
-  const [mappings, items, former] = await Promise.all([
+  const [mappings, items, former, assetAccounts] = await Promise.all([
     tx.systemAccountMapping.findMany({ where: { role: { in: roles } }, select: { role: true, accountId: true } }),
     tx.inventoryItem.findMany({
       where: { accountId: { not: null }, account: { rootType: 'ASSET' } },
@@ -397,8 +452,9 @@ export async function loadControlAccountMap(
       distinct: ['accountId'],
     }),
     loadFormerRoleMoves(tx),
+    loadFixedAssetAccounts(tx, roles),
   ]);
-  const claims = [...mappings, ...former];
+  const claims = [...mappings, ...former, ...assetAccounts];
   const byRole = new Map<string, RestrictedKind[]>();
   for (const role of roles) {
     const ids = claims.filter((m) => m.role === role).map((m) => m.accountId);
@@ -406,7 +462,10 @@ export async function loadControlAccountMap(
   }
   const map = new Map<string, readonly RestrictedKind[]>();
   for (const item of items) if (item.accountId) map.set(item.accountId, [INVENTORY_ITEM]);
-  for (const [id, kinds] of byRole) map.set(id, kinds);
+  for (const [id, kinds] of byRole) {
+    const registerOnly = kinds.every((kind) => (REGISTER_ACCOUNT_ROLES as readonly string[]).includes(kind));
+    map.set(id, registerOnly ? [...(map.get(id) ?? []), ...kinds] : kinds);
+  }
   return map;
 }
 
@@ -456,7 +515,8 @@ export function postableAccountProblem(
       message: `${rule.label}: akun ${acc.accountNumber} ${acc.name} tidak dipetakan sebagai akun ${roleLabels} di Akun Sistem.`,
     };
   }
-  return restrictedKindProblem(acc, rule, restricted);
+  const incomeTax = rule.denyTaxAccountNumbers?.includes(acc.accountNumber) ?? false;
+  return restrictedKindProblem(acc, rule, incomeTax ? [INCOME_TAX, ...(restricted ?? [])] : restricted);
 }
 
 /**

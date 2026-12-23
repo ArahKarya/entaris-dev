@@ -16,6 +16,8 @@ export interface SnapshotEntry {
   load: SnapshotLoader;
   /** Singleton resource (no id segment), e.g. `settings/company`. */
   singleton?: boolean;
+  /** Actions of more than one segment after the id that also need the before-state, e.g. `dispose/cancel`. */
+  nestedActions?: readonly string[];
 }
 
 export interface SnapshotTarget {
@@ -68,7 +70,8 @@ export const DEFAULT_SNAPSHOT_REGISTRY: SnapshotEntry[] = [
   },
   { prefix: 'tax/config', load: byId(prisma.taxConfig) },
   { prefix: 'fiscal-years', load: byId(prisma.fiscalYear) },
-  { prefix: 'fixed-assets', load: byId(prisma.fixedAsset) },
+  // Cancelling a disposal empties its columns (kind, buyer, notes), so the audit trail must keep them.
+  { prefix: 'fixed-assets', load: byId(prisma.fixedAsset), nestedActions: ['dispose/cancel'] },
   { prefix: 'inventory/production-runs/drafts', load: byId(prisma.productionRunDraft) },
   // Header only: an edit archives the run's old lines to document_revisions (E7-R14).
   { prefix: 'inventory/production-runs', load: byId(prisma.productionRun) },
@@ -91,6 +94,7 @@ function apiSegments(originalUrl: string): string[] {
  * Decide whether a request needs a before-snapshot and with which id.
  * - PUT/PATCH/DELETE on `<prefix>/<id>` or `<prefix>/<id>/<action>`
  * - POST only on `<prefix>/<id>/<action>` (cancel, submit, close, approve…)
+ * - Deeper paths only for the entry's nestedActions.
  * - Singletons: PUT/PATCH on exactly `<prefix>`.
  * The longest matching prefix wins.
  */
@@ -117,7 +121,8 @@ export function matchSnapshotTarget(
     return rest.length === 0 && (m === 'PUT' || m === 'PATCH') ? { entry, id: null } : null;
   }
   const [id, action, ...more] = rest;
-  if (!id || !UUID_RE.test(id) || more.length > 0) return null;
+  if (!id || !UUID_RE.test(id)) return null;
+  if (more.length > 0 && !entry.nestedActions?.includes([action, ...more].join('/'))) return null;
   if (m === 'POST' && !action) return null;
   return { entry, id };
 }

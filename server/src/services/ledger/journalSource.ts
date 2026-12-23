@@ -94,6 +94,8 @@ export const sourceKeys = {
   arAdjustment: (adjustmentId: string): string => `AR_ADJUSTMENT:${keyPart(adjustmentId)}`,
   /** Depreciation of one schedule row, arrears included (services/assets/fixedAssetPosting.ts). Repeats after an un-post. */
   depreciation: (entryId: string): string => `DEPRECIATION:${keyPart(entryId)}`,
+  /** Disposal of a fixed asset (E8-R3): cost and accumulated depreciation out, the difference to gain/loss (services/assets/fixedAssetDisposal.ts). Repeats after a cancel. */
+  assetDisposal: (assetId: string): string => `ASSET_DISPOSAL:${keyPart(assetId)}`,
 } as const;
 
 /** Prefix of the sourceKeys of a purchase invoice's price revisions (for startsWith queries). */
