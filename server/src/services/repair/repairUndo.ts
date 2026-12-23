@@ -20,8 +20,11 @@ export interface UndoHandler {
    * touches no dated document. A closed or locked one refuses the undo.
    */
   periods(tx: Tx, item: RepairItemRecord): Promise<readonly PeriodRef[]>;
-  /** Row locks of all items of this kind. Handlers lock in the order they are listed: follow stockLocks.ts. */
-  lock?(tx: Tx, items: readonly RepairItemRecord[]): Promise<void>;
+  /**
+   * Row locks of all items of this kind. Handlers lock in the order they are listed: follow stockLocks.ts.
+   * `all` are the items of every kind, for kinds that share a lock step.
+   */
+  lock?(tx: Tx, items: readonly RepairItemRecord[], all: readonly RepairItemRecord[]): Promise<void>;
   /** The facts of `item.after` as they are now, in the same shape; null when the row is gone. */
   current(tx: Tx, item: RepairItemRecord): Promise<unknown>;
   undo(tx: Tx, item: RepairItemRecord, ctx: UndoContext): Promise<void>;
@@ -109,7 +112,7 @@ async function undoItems(tx: Tx, items: readonly RepairItemRecord[], handlers: U
   if (periods.length > 0) await assertRepairPeriodsOpen(tx, periods);
   for (const [kind, handler] of Object.entries(handlers)) {
     const own = items.filter((i) => i.undo?.kind === kind);
-    if (own.length > 0) await handler.lock?.(tx, own);
+    if (own.length > 0) await handler.lock?.(tx, own, items);
   }
   const changed: RepairItemRecord[] = [];
   const seen = new Set<string>();
