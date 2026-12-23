@@ -387,6 +387,17 @@ export const DISPOSAL_PROCEEDS_RULE: PostableRule = {
   outsideGroupOf: { role: 'INVENTORY', code: ACCOUNT_CONTROL, unlessHolds: ['CASH', 'EMPLOYEE_ADVANCE'] },
 };
 
+/**
+ * The account that takes the gain or loss of a disposal journalled after the fact (catchUp of
+ * services/assets/fixedAssetDisposal.ts) when it is not ASSET_DISPOSAL_GAIN_LOSS: retained earnings for
+ * a year that is closed, or another result account the accountant approved.
+ */
+export const CATCH_UP_GAIN_LOSS_RULE: PostableRule = {
+  label: 'Akun laba/rugi pelepasan susulan',
+  rootTypes: ['EQUITY', 'EXPENSE', 'REVENUE'],
+  allowControl: false,
+};
+
 /** System journals whose accounts are all chosen by code (year-end close, reclass target side). Not the cash book or payment requests. */
 export const DOCUMENT_RULE: PostableRule = { label: 'Akun posting', allowControl: true };
 

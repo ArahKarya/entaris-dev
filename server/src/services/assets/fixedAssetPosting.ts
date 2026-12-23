@@ -206,7 +206,11 @@ async function requestedEntries(tx: Tx, entryIds: readonly string[], assetId?: s
  */
 export async function planDepreciation(
   tx: Tx,
-  input: { entryIds: readonly string[]; assetId?: string; now: Date; lock: boolean },
+  input: {
+    entryIds: readonly string[]; assetId?: string; now: Date; lock: boolean;
+    /** Accept a disposed asset: the catch-up of a disposal without a journal, which posts the months it still owes. */
+    allowDisposed?: boolean;
+  },
 ): Promise<DepreciationPlan> {
   if (input.entryIds.length === 0) return { planned: [], skipped: [] };
   if (input.lock) {
@@ -230,7 +234,8 @@ export async function planDepreciation(
 
   const plan: DepreciationPlan = { planned: [], skipped: [] };
   for (const asset of assets) {
-    const own = await planAsset(asset, requestedOf.get(asset.id) ?? [], unpostedOf.get(asset.id) ?? [], rule,
+    const isPostable = asset.status === 'Active' || (input.allowDisposed === true && asset.status === 'Disposed');
+    const own = await planAsset({ ...asset, isPostable }, requestedOf.get(asset.id) ?? [], unpostedOf.get(asset.id) ?? [], rule,
       accountProblems.get(asset.depreciationAccountId) ?? accountProblems.get(asset.accumulatedDepAccountId));
     plan.planned.push(...own.planned);
     plan.skipped.push(...own.skipped);
@@ -239,14 +244,14 @@ export async function planDepreciation(
 }
 
 async function planAsset(
-  asset: AssetRow,
+  asset: AssetRow & { isPostable: boolean },
   requested: readonly EntryRow[],
   unposted: readonly EntryRow[],
   rule: (originDay: string) => Promise<MonthRuling>,
   accountProblem: Refusal | undefined,
 ): Promise<DepreciationPlan> {
   const skip = (entry: EntryRow, r: Refusal): SkippedDepreciation => ({ ...rowOf(entry, asset), code: r.code, message: r.message });
-  if (asset.status !== 'Active') return { planned: [], skipped: requested.map((e) => skip(e, notActiveRefusal())) };
+  if (!asset.isPostable) return { planned: [], skipped: requested.map((e) => skip(e, notActiveRefusal())) };
 
   const wanted = new Set(requested.map((e) => e.id));
   const planned: PlannedDepreciation[] = [];

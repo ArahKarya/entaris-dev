@@ -14086,7 +14086,7 @@
       "group": "EAM",
       "toolset": "aset-umum",
       "module": "ga_assets",
-      "desc": "Mengubah massal maksimal 200 aset sekaligus pada field yang diizinkan saja: status, condition, branchId, costCenterId, picUserId, location. Nilai null/kosong akan mengosongkan field.",
+      "desc": "Mengubah massal maksimal 200 aset sekaligus pada field yang diizinkan saja: status, condition, branchId, costCenterId, picUserId, location. Nilai null mengosongkan costCenterId, picUserId, dan location. Status RETIRED atau LOST ditolak untuk seluruh batch selama salah satu asetnya masih tertaut ke aset tetap Active: lepas aset tetapnya dulu (fa_dispose).",
       "risk": "write",
       "roles": [
         "Admin"
@@ -14108,7 +14108,7 @@
           "in": "body",
           "type": "object",
           "required": true,
-          "description": "Field yang diubah; hanya status, condition, branchId, costCenterId, picUserId, location."
+          "description": "Field yang diubah; hanya status (ACTIVE, IN_REPAIR, RETIRED, LOST), condition (GOOD, FAIR, POOR, BROKEN), branchId, costCenterId, picUserId, location."
         }
       ],
       "output": {
@@ -14124,10 +14124,12 @@
       "postingEffect": "Tidak ada efek GL/stok akuntansi; hanya mengubah data master EAM.",
       "confirm_template": "Ubah massal {ids} aset dengan data {data}. Setujui?",
       "errors": [
-        "400: ids kosong / >200 / field tidak diizinkan."
+        "400: ids kosong / >200 / field tidak diizinkan / status atau kondisi tidak valid.",
+        "400 GA_ASSET_HAS_ACTIVE_FIXED_ASSET: status diubah ke RETIRED/LOST padahal aset tetap tertautnya masih Active (kode aset dan nomor FA disebut); lepas dulu lewat fa_dispose; tidak ada aset yang diubah"
       ],
       "related": [
-        "ga_asset_list"
+        "ga_asset_list",
+        "fa_dispose"
       ]
     },
     {
@@ -19115,6 +19117,7 @@
       "errors": [
         "400 STALE_STATUS: aset tidak sedang dilepas atau pelepasannya sudah dibatalkan (juga hasil klik ganda/retry)",
         "400 DISPOSAL_JOURNAL_MISSING: aset lama yang dilepas tanpa jurnal; tidak bisa dibatalkan di sini",
+        "400 DISPOSAL_IS_CATCH_UP: aset lama yang pelepasannya dijurnal susulan; tidak bisa dibatalkan di sini, koreksi nilainya dengan jurnal manual",
         "400 PERIOD_CLOSED / PERIOD_LOCKED: periode jurnal pelepasan tertutup atau terkunci",
         "400: alasan pembatalan maksimal 500 karakter",
         "403: tanpa capability doc.cancel",
@@ -30259,7 +30262,7 @@
       "group": "EAM",
       "toolset": "aset-umum",
       "module": "ga_assets",
-      "desc": "Mengubah data aset. PERHATIAN: field opsional yang tidak dikirim (cost center, PIC, nomor seri, tanggal & nilai perolehan, lokasi, catatan) akan di-NULL-kan oleh server; kirim ulang nilai yang ingin dipertahankan.",
+      "desc": "Mengubah data aset. Hanya field yang dikirim yang berubah; string kosong atau null mengosongkan field opsional (cost center, PIC, nomor seri, tanggal & nilai perolehan, lokasi, catatan). Status RETIRED atau LOST ditolak selama aset tetap yang tertaut masih Active: lepas aset tetapnya dulu (fa_dispose).",
       "risk": "write",
       "roles": [
         "Admin"
@@ -30294,7 +30297,7 @@
           "in": "body",
           "type": "string",
           "required": false,
-          "description": "Kode aset; kosongkan agar dibuat otomatis (awalan dari kategori+cabang, urut 4 digit)."
+          "description": "Kode aset; kosong = tidak diubah."
         },
         {
           "name": "name",
@@ -30357,7 +30360,7 @@
           "in": "body",
           "type": "enum",
           "required": false,
-          "description": "Status aset: ACTIVE (aktif), IN_REPAIR (sedang diperbaiki), RETIRED (dipensiunkan), LOST (hilang).",
+          "description": "Status aset: ACTIVE (aktif), IN_REPAIR (sedang diperbaiki), RETIRED (dipensiunkan), LOST (hilang). RETIRED/LOST hanya bila aset tetap tertautnya sudah dilepas.",
           "enum": [
             "ACTIVE",
             "IN_REPAIR",
@@ -30413,10 +30416,12 @@
       "postingEffect": "Tidak ada efek GL/stok akuntansi; hanya mengubah data master EAM.",
       "confirm_template": "Ubah data aset {id}. Setujui?",
       "errors": [
-        "404/500: aset tidak ditemukan."
+        "400 GA_ASSET_HAS_ACTIVE_FIXED_ASSET: status diubah ke RETIRED/LOST padahal aset tetap tertautnya masih Active (kode aset dan nomor FA disebut); lepas dulu lewat fa_dispose",
+        "400: status atau kondisi tidak valid; aset tidak ditemukan."
       ],
       "related": [
-        "ga_asset_get"
+        "ga_asset_get",
+        "fa_dispose"
       ]
     },
     {
