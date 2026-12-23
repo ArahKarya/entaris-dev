@@ -563,15 +563,24 @@ interface LinkedJournalClaim {
 }
 
 /**
- * Locks the journal, checks that it can carry `cost` more on the asset account next to the assets
- * already linked to it, and returns its number and day with the fiscal year of the acquisition day. The lock makes
- * two links to one journal, and a link and a cancel (assertJournalNotLinkedToAsset), run one after the other.
+ * Locks the journal, checks it (assertLinkableJournal), and returns its number and day with the fiscal year of
+ * the acquisition day. The lock makes two links to one journal, and a link and a cancel
+ * (assertJournalNotLinkedToAsset), run one after the other.
  */
-export async function claimLinkedJournal(
+export async function claimLinkedJournal(tx: Tx, claim: LinkedJournalClaim): Promise<{ fiscalYear: FiscalYear; entryNumber: string; journalDay: string }> {
+  await tx.$queryRaw`SELECT id FROM journal_entries WHERE id = ${claim.journalEntryId} FOR UPDATE`;
+  const journal = await assertLinkableJournal(tx, claim);
+  return { fiscalYear: await registrationYear(tx, claim.date), ...journal };
+}
+
+/**
+ * Refuses a journal that cannot carry `cost` more on the asset account next to the assets already linked to
+ * it. Takes no lock, so the dry run of a repair (services/repair/fixedAssetCatchUp.ts) refuses the same journals.
+ */
+export async function assertLinkableJournal(
   tx: Tx,
-  { journalEntryId, assetAccountId, cost, date, firstEntryDay, alsoClaimed }: LinkedJournalClaim,
-): Promise<{ fiscalYear: FiscalYear; entryNumber: string; journalDay: string }> {
-  await tx.$queryRaw`SELECT id FROM journal_entries WHERE id = ${journalEntryId} FOR UPDATE`;
+  { journalEntryId, assetAccountId, cost, firstEntryDay, alsoClaimed }: Omit<LinkedJournalClaim, 'date'>,
+): Promise<{ entryNumber: string; journalDay: string }> {
   const journal = await tx.journalEntry.findUnique({
     where: { id: journalEntryId },
     select: {
@@ -629,7 +638,7 @@ export async function claimLinkedJournal(
     );
   }
 
-  return { fiscalYear: await registrationYear(tx, date), entryNumber: journal.entryNumber, journalDay };
+  return { entryNumber: journal.entryNumber, journalDay };
 }
 
 const netDebit = (items: ReadonlyArray<{ debit: Prisma.Decimal; credit: Prisma.Decimal }>): Decimal =>
