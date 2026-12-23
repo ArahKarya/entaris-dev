@@ -22,7 +22,8 @@ import { buildPreview } from './preview';
 import { isUncertainFailure, pendingApproval, queueToolCall } from './queue';
 import { formatHandlerResult, type AgentResult } from './resultFormat';
 import { APPROVAL_LIST_TOOL, checkedWarning, fateOf, heldResult, MAY_STILL_RUN, needsCheckResult, readToolFor, settleRecorded, warningFor } from './retry';
-import { allowedToolsFor, decideCall, loadActiveTools, type CallVerdict, type ToolEntry } from './toolAccess';
+import { allowedToolsFor, applyGuards, decideCall, loadActiveTools, type GuardedVerdict, type ToolEntry } from './toolAccess';
+import { AIRA_SWITCHES } from '../services/airaSwitches';
 
 export interface CallContext {
   token: McpToken;
@@ -141,7 +142,7 @@ async function runMeta(ctx: CallContext, name: string, args: Record<string, unkn
 
 interface CheckedCall {
   entry: ToolEntry;
-  verdict: Exclude<CallVerdict, { decision: 'deny' }>;
+  verdict: Exclude<GuardedVerdict, { decision: 'retry' }>;
   args: Record<string, unknown>;
   idempotencyKey?: string;
   /** The agent says it checked the data of an earlier uncertain call. */
@@ -163,12 +164,16 @@ async function checkDomainCall(
     };
   }
   const { tool } = entry;
-  const verdict = await decideCall(entry, ctx.actor);
-  if (verdict.decision === 'deny') {
-    const msg = verdict.reason === 'tier'
+  const own = await decideCall(entry, ctx.actor);
+  if (own.decision === 'deny') {
+    const msg = own.reason === 'tier'
       ? `Level akses AIRA Anda (${effectiveUserTier(ctx.actor.airaTier, ctx.actor.groupFloor)}) hanya mengizinkan tool baca. Tool '${name}' bersifat ${tool.risk}.`
       : `Akses ditolak: peran ${ctx.actor.role} tidak memiliki izin untuk '${name}' (modul ${tool.module}).`;
-    return { ok: false, risk: tool.risk, outcome: { result: errorResult(msg), decision: 'denied', error: verdict.reason } };
+    return { ok: false, risk: tool.risk, outcome: { result: errorResult(msg), decision: 'denied', error: own.reason } };
+  }
+  const verdict: GuardedVerdict = tool.risk === 'read' ? { ...own, keyRequired: false } : await applyGuards(tool, ctx.actor.id, own.decision);
+  if (verdict.decision === 'retry') {
+    return { ok: false, risk: tool.risk, outcome: { result: errorResult('Tidak dijalankan: pilihan pengaman AIRA sedang tidak terbaca. Coba lagi sebentar; bila berulang hubungi admin.'), decision: 'error', httpStatus: 503, error: 'guards_unreadable' } };
   }
 
   const { idempotencyKey, sudahDicek, ...args } = rawArgs;
@@ -282,6 +287,11 @@ async function runDomainTool(ctx: CallContext, name: string, rawArgs: Record<str
     return { risk: tool.risk, outcome: withCard(name, (await missingIdOutcome(entry, args)) ?? (await execute(ctx, checked.call))) };
   }
 
+  if (checked.call.verdict.keyRequired && !idempotencyKey) {
+    const message = `Tidak dijalankan: Admin menyalakan pengaman "${AIRA_SWITCHES.wajib_kunci.name}". Kirim lagi dengan idempotencyKey: teks 1-100 karakter, baru untuk tiap transaksi, dan sama persis saat mengulang panggilan yang sama.`;
+    return { risk: tool.risk, outcome: { result: errorResult(message, { code: 'IDEMPOTENCY_KEY_REQUIRED' }), decision: 'denied', httpStatus: 400, error: 'idempotency_key_required' } };
+  }
+
   const log = {
     tokenId: ctx.token.id,
     actorUserId: ctx.actor.id,
@@ -359,8 +369,9 @@ async function execute(ctx: CallContext, { entry: { tool }, verdict, args, idemp
         actor: { id: ctx.actor.id, fullName: ctx.actor.fullName, role: ctx.actor.role, airaJabatan: ctx.actor.airaJabatan },
         tokenName: ctx.token.name, channel: ctx.actor.channel, ref: ctx.actor.ref,
         ...(idempotencyKey ? { idempotencyKey } : {}),
+        ...(verdict.heldBy ? { heldBy: verdict.heldBy } : {}),
       });
-      return { result: pendingApproval(q.approvalId, q.confirm), decision: 'queued', approvalId: q.approvalId };
+      return { result: pendingApproval(q.approvalId, q.confirm, verdict.heldBy), decision: 'queued', approvalId: q.approvalId };
     }
 
     const res = await callHandler({

@@ -188,6 +188,16 @@ export async function findEarlierCalls(
   return { unknown: same, ...(otherUnknown ? { otherUnknown } : {}), ...(twin ? { twin } : {}) };
 }
 
+/**
+ * Whether an outcome of this person's calls to `tool` is still unknown, however old, also after the
+ * agent said it checked: until the same key found the answer or a person closed the call.
+ */
+export async function hasUncertainCall(actorUserId: string, tool: string, now: Date = new Date()): Promise<boolean> {
+  const lost = { decision: 'inflight', createdAt: { lt: new Date(now.getTime() - INFLIGHT_MAX_MS) } };
+  const row = await prisma.mcpCallLog.findFirst({ where: { actorUserId, tool, OR: [{ decision: 'uncertain' }, lost] }, select: { id: true } });
+  return !!row;
+}
+
 /** The agent looked at the data (`sudahDicek`): these rows no longer hold its next call. */
 export async function markChecked(rows: readonly McpCallLog[]): Promise<void> {
   for (const row of rows) {

@@ -146,7 +146,7 @@ export class McpHarness {
   }
 
   /** A person's own request to /api (a session without `via`). */
-  async api(person: Person, method: 'GET' | 'POST', path: string, body?: unknown, extra: { via?: 'mcp' } = {}): Promise<{ status: number; body: any }> {
+  async api(person: Person, method: 'GET' | 'POST' | 'PUT', path: string, body?: unknown, extra: { via?: 'mcp' } = {}): Promise<{ status: number; body: any }> {
     const res = await fetch(`${this.base}/api${path}`, {
       method,
       headers: { authorization: `Bearer ${generateToken({ ...person, ...extra })}`, 'content-type': 'application/json' },
@@ -160,9 +160,10 @@ export const answerOf = (result: any): McpAnswer => ({ isError: !!result.isError
 
 const tag = () => `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`;
 
-/** AIRA switched on, no tool settings and no approval rules, whatever the database holds. */
+/** AIRA switched on, no guard options, tool settings or approval rules, whatever the database holds. */
 export async function resetAira(tx: Tx): Promise<void> {
   await tx.aiToolConfig.deleteMany();
+  await tx.airaSwitch.deleteMany();
   await tx.approvalRule.updateMany({ where: { isActive: true }, data: { isActive: false } });
   const { count } = await tx.aiSetting.updateMany({ data: { agenticEnabled: true } });
   if (count === 0) await tx.aiSetting.create({ data: { agenticEnabled: true } });

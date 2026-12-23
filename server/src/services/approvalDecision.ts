@@ -20,7 +20,7 @@ import { isEditDocumentType, splitStoredPayload } from './approvalEditRequests';
 import { closeInvoiceRemainderInTx } from './arAdjustment';
 import { isAiToolDocumentType, OUTCOME_UNCERTAIN } from '../mcp/constants';
 import { STALE_STATUS } from '../utils/cancelClaim';
-import { assertCanDecide, SELF_DECISION_AUDIT_ACTION } from './approvalAuthority';
+import { assertCanDecide, assertPersonDecides, SELF_DECISION_AUDIT_ACTION } from './approvalAuthority';
 import {
   APPROVAL_ALREADY_DECIDED, APPROVAL_BUSY, APPROVAL_BUSY_MESSAGE, claimApprovalDecision, isDatabaseAnswer, isTransactionBusyError,
 } from './approvalClaim';
@@ -32,6 +32,8 @@ export interface DecideApprovalInput {
   action: ApprovalAction;
   actorUserId: string;
   note?: string;
+  /** `via` of the deciding session: 'mcp' for an agent (appr_approve and its kin), empty for a person. */
+  via?: string;
 }
 
 export interface DecideApprovalResult {
@@ -68,6 +70,7 @@ export async function decideApproval(input: DecideApprovalInput): Promise<Decide
     if (!request) return { ok: false, error: 'Pengajuan tidak ditemukan.' };
     if (request.status !== 'Pending') return { ok: false, error: APPROVAL_ALREADY_DECIDED, code: STALE_STATUS };
     if (action === 'revise' && !note) return { ok: false, error: 'Alasan revisi wajib diisi.' };
+    assertPersonDecides(request, input.via);
     // E7-R2: who may decide, before the AIRA branch, the claim and any document lock. The note is the
     // reason a super-admin gives to decide their own request.
     const { selfDecisionReason } = await assertCanDecide(prisma, request, actorUserId, { reason: note });
