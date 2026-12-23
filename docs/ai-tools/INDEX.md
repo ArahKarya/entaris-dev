@@ -2,7 +2,7 @@
 
 > Dibangkitkan otomatis — jangan edit manual (`npm run ai-tools:docs`).
 
-Total **535** tool (read 247 · write 166 · critical 122); semuanya aktif secara default (override per tool di Settings → AIRA). Endpoint terlarang: [DENYLIST.md](DENYLIST.md). Istilah: [GLOSARIUM.md](GLOSARIUM.md).
+Total **535** tool (read 247 · write 165 · critical 123); semuanya aktif secara default (override per tool di Settings → AIRA). Endpoint terlarang: [DENYLIST.md](DENYLIST.md). Istilah: [GLOSARIUM.md](GLOSARIUM.md).
 
 ## Toolset
 
@@ -12,7 +12,7 @@ Total **535** tool (read 247 · write 166 · critical 122); semuanya aktif secar
 | [Pembelian](pembelian.md) | 38 | 18 | 5 | 15 | PO, Penerimaan Barang (STT/BPB), Invoice Pembelian, Uang Muka Vendor. |
 | [Persediaan](persediaan.md) | 36 | 21 | 6 | 9 | Barang, gudang, mutasi stok, transfer, stok opname. |
 | [Produksi](produksi.md) | 28 | 13 | 9 | 6 | Draft & posting produksi, standar biaya, proses, mesin. |
-| [Akuntansi](akuntansi.md) | 44 | 18 | 7 | 19 | COA, jurnal, tahun buku, pajak, akun sistem, aset tetap. |
+| [Akuntansi](akuntansi.md) | 44 | 18 | 6 | 20 | COA, jurnal, tahun buku, pajak, akun sistem, aset tetap. |
 | [Kas & Bank](kas-bank.md) | 39 | 16 | 14 | 9 | Pembayaran/penerimaan, rekonsiliasi bank, transaksi berulang, uang jaminan proyek. |
 | [Aset & Umum (EAM)](aset-umum.md) | 141 | 49 | 68 | 24 | Aset, kendaraan, gedung, equipment, maintenance, dokumen legal, inventaris umum, MR. |
 | [Pengajuan Pembayaran](pengajuan-pembayaran.md) | 32 | 9 | 11 | 12 | Pengajuan pembayaran, verifikasi, pembayaran, pertanggungjawaban, antrian Tagihan EAM. |
@@ -113,7 +113,7 @@ Total **535** tool (read 247 · write 166 · critical 122); semuanya aktif secar
 | [`fa_dispose_cancel`](akuntansi.md#fa_dispose_cancel) | akuntansi | critical | tidak | Admin, Accountant | `POST /api/fixed-assets/:id/dispose/cancel` |
 | [`fa_dispose_preview`](akuntansi.md#fa_dispose_preview) | akuntansi | read | - | Admin, Accountant, Viewer | `GET /api/fixed-assets/:id/dispose/preview` |
 | [`fa_get`](akuntansi.md#fa_get) | akuntansi | read | - | Admin, Accountant, Viewer | `GET /api/fixed-assets/:id` |
-| [`fa_import`](akuntansi.md#fa_import) | akuntansi | write | tidak | Admin, Accountant | `POST /api/fixed-assets/import` |
+| [`fa_import`](akuntansi.md#fa_import) | akuntansi | critical | tidak | Admin, Accountant | `POST /api/fixed-assets/import` |
 | [`fa_list`](akuntansi.md#fa_list) | akuntansi | read | - | Admin, Accountant, Viewer | `GET /api/fixed-assets` |
 | [`fa_summary_by_category`](akuntansi.md#fa_summary_by_category) | akuntansi | read | - | Admin, Accountant, Viewer | `GET /api/fixed-assets/summary/by-category` |
 | [`fa_update`](akuntansi.md#fa_update) | akuntansi | write | tidak | Admin, Accountant | `PUT /api/fixed-assets/:id` |

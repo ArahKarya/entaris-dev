@@ -19500,16 +19500,61 @@
       "group": "Akuntansi",
       "toolset": "akuntansi",
       "module": "fixed_assets",
-      "desc": "Impor massal aset tetap dari JSON (assets[]: name, category, acquisitionDate, acquisitionCost, usefulLifeMonths, salvageValue, akun aset/penyusutan/akumulasi). Bukan unggah berkas: body JSON biasa. Membuat aset + jadwal penyusutan (aturan jadwal sama dengan fa_create, tanpa sumber perolehan dan tanpa jurnal) dalam satu transaksi: satu baris salah membatalkan semuanya; tahun buku di luar rentang jatuh ke tahun buku terbaru. Nomor FA-YYYYMM-NNNN berurutan menurut bulan pencatatan. Asetnya berstatus LEGACY: perolehannya perlu dipastikan sesudahnya (fa_confirm_legacy).",
-      "risk": "write",
+      "desc": "Mendaftarkan banyak aset tetap sekaligus dari JSON (body JSON biasa, bukan unggah berkas), paling banyak 500 aset, dengan aturan yang sama dengan fa_create: nomor FA-YYYYMM-NNNN berurutan, jadwal penyusutan, pemeriksaan peran akun, dan jurnal menurut acquisitionSource. acquisitionSource berlaku untuk seluruh daftar, begitu juga akun lawan (NEW_JOURNAL), satu jurnal pembelian (LINK_JOURNAL), dan alreadyInGl (OPENING); akumulasi awal, sisa umur, dan closedMonths diisi per aset. Satu transaksi: satu aset salah membatalkan semuanya, dan galat menyebut urutan serta nama asetnya. Aset yang sudah dimiliki sebelum cut-over memakai OPENING, dengan alreadyInGl=true bila saldo awalnya sudah ada di buku besar: jumlah harga dan jumlah akumulasi seluruh aset per akun harus tercakup saldo yang belum terdaftar. Jangan menebak acquisitionSource, closedMonths, atau confirmNotInGl; tanyakan ke pengguna.",
+      "risk": "critical",
       "roles": [
         "Admin",
         "Accountant"
       ],
       "input": {
+        "acquisitionSource": "enum",
+        "counterAccountId": "uuid",
+        "acquisitionJournalEntryId": "uuid",
+        "alreadyInGl": "boolean",
+        "confirmNotInGl": "boolean",
         "assets": "array<object>"
       },
       "params": [
+        {
+          "name": "acquisitionSource",
+          "in": "body",
+          "type": "enum",
+          "required": true,
+          "enum": [
+            "NEW_JOURNAL",
+            "LINK_JOURNAL",
+            "OPENING"
+          ],
+          "description": "Sumber perolehan untuk semua aset di daftar: NEW_JOURNAL = buat jurnal perolehan per aset; LINK_JOURNAL = tautkan semuanya ke satu jurnal pembelian yang sudah ada; OPENING = saldo awal aset yang dimiliki sebelum cut-over."
+        },
+        {
+          "name": "counterAccountId",
+          "in": "body",
+          "type": "uuid",
+          "required": false,
+          "description": "Wajib untuk NEW_JOURNAL, dipakai semua aset: akun Kas & Bank, atau akun hutang selain Hutang Usaha (leasing, bank). Ambil dari coa_flat rule=asset_acquisition_counter."
+        },
+        {
+          "name": "acquisitionJournalEntryId",
+          "in": "body",
+          "type": "uuid",
+          "required": false,
+          "description": "Wajib untuk LINK_JOURNAL: ID satu jurnal Submitted yang mendebit akun aset itu; jumlah harga aset di daftar per akun tidak boleh melebihi debit yang belum tertaut."
+        },
+        {
+          "name": "alreadyInGl",
+          "in": "body",
+          "type": "boolean",
+          "required": false,
+          "description": "OPENING: true = harga dan akumulasi semua aset sudah ada di buku besar (saldo awal diimpor), jadi tidak ada jurnal. Jumlah per akun dibatasi saldo yang belum terdaftar, sekarang maupun di tanggal cut-over. Default false."
+        },
+        {
+          "name": "confirmNotInGl",
+          "in": "body",
+          "type": "boolean",
+          "required": false,
+          "description": "OPENING berjurnal: true hanya sesudah pengguna memastikan tidak satu pun aset di daftar sudah ada di buku besar (jawaban atas OPENING_MAY_DUPLICATE); berlaku untuk seluruh daftar, bukan hanya aset yang disebut pesannya."
+        },
         {
           "name": "assets",
           "in": "body",
@@ -19520,84 +19565,153 @@
               "name": "name",
               "in": "body",
               "type": "string",
-              "required": true
+              "required": true,
+              "description": "Nama."
             },
             {
               "name": "category",
               "in": "body",
               "type": "string",
-              "required": true
+              "required": true,
+              "description": "Kategori aset tetap."
             },
             {
               "name": "description",
               "in": "body",
               "type": "string",
-              "required": false
+              "required": false,
+              "description": "Keterangan."
             },
             {
               "name": "acquisitionDate",
               "in": "body",
-              "type": "string",
+              "type": "date",
               "required": true,
-              "description": "Tanggal perolehan (YYYY-MM-DD)."
+              "description": "Tanggal perolehan (YYYY-MM-DD). NEW_JOURNAL: menjadi tanggal jurnal aset itu; OPENING: tanggal perolehan asli, sebelum tanggal cut-over."
             },
             {
               "name": "acquisitionCost",
               "in": "body",
               "type": "number",
-              "required": true
+              "required": true,
+              "description": "Harga perolehan."
             },
             {
               "name": "usefulLifeMonths",
               "in": "body",
               "type": "number",
-              "required": true
+              "required": false,
+              "description": "Masa manfaat dalam bulan, dihitung dari perolehan. Wajib kecuali depreciationMethod none."
             },
             {
               "name": "salvageValue",
               "in": "body",
               "type": "number",
-              "required": false
+              "required": false,
+              "description": "Nilai sisa (default 0); tidak boleh melebihi harga perolehan."
+            },
+            {
+              "name": "depreciationMethod",
+              "in": "body",
+              "type": "enum",
+              "required": false,
+              "enum": [
+                "straight_line",
+                "none"
+              ],
+              "description": "straight_line (default), atau none untuk aset tanpa penyusutan seperti tanah."
             },
             {
               "name": "assetAccountId",
               "in": "body",
               "type": "uuid",
-              "required": true
+              "required": true,
+              "description": "Akun aset tetap; harus dipetakan ke peran FIXED_ASSET di Akun Sistem."
             },
             {
               "name": "depreciationAccountId",
               "in": "body",
               "type": "uuid",
-              "required": true
+              "required": false,
+              "description": "Akun beban penyusutan; harus dipetakan ke peran DEPRECIATION_EXPENSE di Akun Sistem. Wajib kecuali depreciationMethod none."
             },
             {
               "name": "accumulatedDepAccountId",
               "in": "body",
               "type": "uuid",
-              "required": true
+              "required": false,
+              "description": "Akun akumulasi penyusutan; harus dipetakan ke peran ACCUM_DEPRECIATION di Akun Sistem. Wajib kecuali depreciationMethod none."
+            },
+            {
+              "name": "openingAccumulated",
+              "in": "body",
+              "type": "number",
+              "required": false,
+              "description": "OPENING: akumulasi penyusutan sampai sehari sebelum tanggal cut-over, wajib diisi (0 bila belum pernah disusutkan). LINK_JOURNAL dengan closedMonths=IN_OPENING: isi hanya bila yang dibebankan di buku besar berbeda dari jadwal. Selain itu jangan diisi (ditolak CLOSED_MONTHS_NOT_APPLICABLE). Paling banyak harga dikurangi nilai sisa."
+            },
+            {
+              "name": "remainingMonths",
+              "in": "body",
+              "type": "number",
+              "required": false,
+              "description": "OPENING: sisa umur dalam bulan sejak cut-over; wajib selama masih ada nilai yang belum disusutkan. LINK_JOURNAL dengan IN_OPENING: opsional, default sisa bulan jadwal. Selain itu jangan diisi."
+            },
+            {
+              "name": "closedMonths",
+              "in": "body",
+              "type": "enum",
+              "required": false,
+              "enum": [
+                "IN_OPENING",
+                "ARREARS"
+              ],
+              "description": "LINK_JOURNAL dengan bulan penyusutan di tahun buku tertutup atau sebelum cut-over: IN_OPENING = sudah dibebankan di buku besar, menjadi akumulasi awal; ARREARS = belum dibebankan, langsung disusulkan: ke beban penyusutan bila tahun bulan itu masih terbuka, selain itu ke Laba Ditahan (butuh journal.control). Isi hanya sebagai jawaban atas CLOSED_MONTHS_UNDECIDED."
             }
           ],
-          "description": "Daftar aset yang diimpor (array objek)."
+          "description": "Daftar aset yang didaftarkan, 1 sampai 500."
         }
       ],
       "output": {},
-      "outputSummary": "{ success, count, scheduleEntries, created[] }.",
+      "outputSummary": "{ success, count, scheduleEntries, created[]: { id, assetNumber, name, journalEntryId } } menurut urutan masukan; journalEntryId null bila alreadyInGl.",
       "handler": "POST /api/fixed-assets/import",
       "permAction": "edit",
       "enabled": true,
       "level": 1,
       "phase": 6,
       "draftCapable": false,
-      "postingEffect": "Tidak ada efek GL/stok; hanya master aset + jadwal penyusutan (belum diposting).",
-      "confirm_template": "Impor {assets} aset tetap sekaligus?",
+      "postingEffect": "Per aset, sama dengan fa_create. NEW_JOURNAL: jurnal JV-… (sumber SYSTEM_DOC) Dr akun aset / Cr akun lawan bertanggal perolehan. OPENING: jurnal JV-… (sumber OPENING) di tanggal cut-over, Dr akun aset / Cr Akumulasi Penyusutan sebesar akumulasi awal / Cr Ekuitas Saldo Awal sebesar sisanya; alreadyInGl: tidak ada jurnal. LINK_JOURNAL: tidak ada jurnal perolehan baru; aset dengan closedMonths=ARREARS diposting satu jurnal DEP-… per bulan. Tidak ada efek stok.",
+      "confirm_template": "Daftarkan {assets} aset tetap sekaligus, sumber perolehan {acquisitionSource}?",
       "errors": [
-        "400: tidak ada tahun buku",
-        "400 SALVAGE_EXCEEDS_COST: nilai sisa melebihi harga perolehan (pesan menyebut urutan dan nama asetnya)",
-        "400: tanggal akuisisi tidak valid (pesan menyebut urutan dan nama asetnya)"
+        "400: acquisitionSource kosong, daftar kosong, atau lebih dari 500 aset. Isian aset yang salah disebut dengan urutan, nama aset, dan kolomnya",
+        "Galat di bawah diawali 'Aset ke-n (nama):', atau 'Jumlah n aset di akun …:' bila yang melebihi buku besar adalah jumlah beberapa aset. Tidak ada aset yang tersimpan",
+        "400 FISCAL_YEAR_MISSING: tidak ada tahun buku untuk tanggal perolehan (NEW_JOURNAL, LINK_JOURNAL) atau untuk tanggal cut-over (OPENING)",
+        "400 PERIOD_CLOSED: NEW_JOURNAL di tahun buku tertutup",
+        "400 PERIOD_LOCKED: NEW_JOURNAL bertanggal pada atau sebelum tanggal kunci periode bulanan (period_lock_get), atau tanggal cut-over terkunci untuk OPENING berjurnal; minta pemegang hak period.lock memundurkan kunci. Untuk ARREARS: hari pertama periode terbuka belum tiba, atau tahun bulan itu masih terbuka tetapi terkunci sampai akhir tahun",
+        "400 ACCOUNT_ROLE_REQUIRED: akun aset, akumulasi, atau beban tidak dipetakan ke perannya di Akun Sistem (sysacct_get)",
+        "400 ACCOUNT_CONTROL / ACCOUNT_ROOT_TYPE: akun lawan adalah akun kontrol (Hutang Usaha), pajak, atau register, atau bukan Kas & Bank maupun hutang",
+        "400 ACQUISITION_JOURNAL_NOT_FOUND / ACQUISITION_JOURNAL_INACTIVE: jurnal yang ditautkan tidak ada, belum diposting, dibatalkan, atau sudah dibalik",
+        "400 ACQUISITION_JOURNAL_SOURCE: jurnal berasal dari modul lain (saldo awal, tutup buku, penyusutan, pemindahan peran akun, jurnal perolehan aset lain)",
+        "400 ACQUISITION_JOURNAL_TOO_LATE: jurnalnya bertanggal sesudah penyusutan pertama (tanggal 1 bulan sesudah perolehan); isi acquisitionDate di bulan jurnal itu atau sesudahnya",
+        "400 ACQUISITION_JOURNAL_HAS_ACCUMULATED: jurnalnya juga mengkredit akumulasi penyusutan (saldo awal aset yang sudah pernah disusutkan); daftarkan dengan OPENING dan alreadyInGl=true",
+        "400 ACQUISITION_EXCEEDS_JOURNAL: jumlah harga sampai aset itu melebihi debit akun aset di jurnal yang ditautkan",
+        "400 OPENING_EXCEEDS_LEDGER: jumlah harga atau akumulasi per akun melebihi saldo yang belum terdaftar, sekarang atau di tanggal awal asetnya (alreadyInGl, IN_OPENING), atau debit jurnal yang ditautkan sudah dipakai aset lain yang didaftarkan dengan alreadyInGl",
+        "400 OPENING_AFTER_CUTOVER: aset diperoleh pada atau sesudah tanggal cut-over; pakai NEW_JOURNAL atau LINK_JOURNAL",
+        "400 OPENING_YEAR_CLOSED: tahun buku cut-over sudah ditutup; hanya alreadyInGl=true yang bisa, dan jadwal mulai di tahun terbuka paling awal",
+        "400 ACQUISITION_BEFORE_CUTOVER: NEW_JOURNAL untuk aset yang bulan penyusutannya ada sebelum tanggal cut-over; pakai OPENING, atau LINK_JOURNAL bila pembeliannya sudah dijurnal",
+        "400 CLOSED_MONTHS_NOT_APPLICABLE: closedMonths, openingAccumulated, atau remainingMonths diisi padahal tidak dipakai (NEW_JOURNAL, OPENING dengan closedMonths, LINK_JOURNAL tanpa bulan tertutup, atau ARREARS dengan angka awal). Bila sebagian bulan sudah dijurnal manual, batalkan jurnal itu dulu",
+        "400 OPENING_ACCUMULATED_TOO_HIGH: akumulasi awal melebihi harga dikurangi nilai sisa, atau diisi untuk aset tanpa penyusutan",
+        "400 OPENING_REMAINING_MONTHS_REQUIRED: masih ada nilai yang belum disusutkan tetapi remainingMonths kosong atau 0",
+        "400 SALVAGE_EXCEEDS_COST: nilai sisa melebihi harga perolehan",
+        "400: tanggal akuisisi tidak valid",
+        "409 CLOSED_MONTHS_UNDECIDED: sebagian bulan penyusutan ada di tahun tertutup atau sebelum cut-over (pesan menyebut bulan dan nilainya); tanyakan ke pengguna apakah sudah dibebankan, lalu ulangi dengan closedMonths",
+        "409 OPENING_MAY_DUPLICATE: akun aset sudah memuat saldo belum terdaftar sebesar harga satu aset atau lebih; kemungkinan saldo awalnya sudah diimpor. Pesan menyebut semua asetnya per akun (paling banyak 20 nama, sisanya jumlah). Tunjukkan semuanya ke pengguna; aset yang sudah ada di buku besar diimpor terpisah dengan alreadyInGl=true, dan confirmNotInGl=true hanya bila tidak satu pun sudah ada",
+        "403: ada aset dengan closedMonths=ARREARS tanpa capability journal.control"
       ],
       "related": [
-        "fa_create"
+        "fa_create",
+        "coa_flat",
+        "je_list",
+        "fa_list"
       ]
     },
     {

@@ -187,20 +187,21 @@ d('depreciation schedule of a new asset (E8-R2)', () => {
   it('import: same schedule; one row with salvage above the cost or a bad date names the asset and imports nothing', async () => {
     await inWorld(async (tx, w) => {
       const good = assetBody(w, { name: 'IT-A2 Impor' });
-      const bad = await call(w, '/import', { assets: [good, assetBody(w, { name: 'IT-A2 Salah', salvageValue: 99 * JT })] });
+      const file = (...assets: unknown[]) => ({ acquisitionSource: 'NEW_JOURNAL', counterAccountId: w.accounts.cash.id, assets });
+      const bad = await call(w, '/import', file(good, assetBody(w, { name: 'IT-A2 Salah', salvageValue: 99 * JT })));
       expect(bad.status).toBe(400);
       expect(bad.body).toEqual({
         error: 'Aset ke-2 (IT-A2 Salah): Nilai sisa tidak boleh melebihi harga perolehan.', code: SALVAGE_EXCEEDS_COST,
       });
       for (const acquisitionDate of [`05/03/${Y}`, `${Y}-2-30`, `${Y}-02-31T00:00:00.000Z`, '0206-01-15', '20260-01-15']) {
-        const badDate = await call(w, '/import', { assets: [good, assetBody(w, { name: 'IT-A2 Salah', acquisitionDate })] });
+        const badDate = await call(w, '/import', file(good, assetBody(w, { name: 'IT-A2 Salah', acquisitionDate })));
         expect(badDate, acquisitionDate).toMatchObject({
           status: 400, body: { error: 'Aset ke-2 (IT-A2 Salah): Tanggal akuisisi tidak valid.' },
         });
       }
       expect(await assetsOf(tx, w)).toBe(0);
 
-      const ok = await call(w, '/import', { assets: [good, assetBody(w, { name: 'IT-A2 Tanpa susut', salvageValue: 12 * 1.2 * JT })] });
+      const ok = await call(w, '/import', file(good, assetBody(w, { name: 'IT-A2 Tanpa susut', salvageValue: 12 * 1.2 * JT })));
       expect(ok.status, JSON.stringify(ok.body)).toBe(200);
       expect(ok.body).toMatchObject({ success: true, count: 2, scheduleEntries: 12 });
       const { id } = await tx.fixedAsset.findFirstOrThrow({ where: { name: 'IT-A2 Impor', category: good.category } });

@@ -122,6 +122,8 @@ const accountsOf = (w: RegisterWorld) => ({
 const call = (w: World, path: string, body: unknown, id?: string): Promise<RouteResult> =>
   callRoute(fixedAssetsRouter, 'post', path, { body, params: id ? { id } : {}, ...w.actor });
 const postOne = (w: World, id: string, entryId: string) => call(w, '/:id/depreciate', { entryId }, id);
+const importAssets = (w: World, assets: unknown[]) =>
+  call(w, '/import', { acquisitionSource: 'NEW_JOURNAL', counterAccountId: w.accounts.cash.id, assets });
 const bulk = (w: World, month: string, dryRun = false) => call(w, '/depreciate-bulk', { month, dryRun });
 const lock = (tx: Tx, w: World, lockDate: string | null) => setPeriodLockInTx(tx, { lockDate, reason: 'Uji penyusutan', userId: w.userId });
 
@@ -386,7 +388,7 @@ d('refusals and numbers', () => {
       const created = await registerAsset(w, { day: `${Y}-01-10`, cost: 2.4 * JT, months: 2 });
       expect(created.assetNumber).toBe(`FA-${Y}06-0001`);
       const row = { name: 'IT-A1 Impor', category: 'IT-A1', acquisitionDate: `${Y}-01-05`, acquisitionCost: JT, usefulLifeMonths: 1, ...accountsOf(w) };
-      const imported = await call(w, '/import', { assets: [row, row] });
+      const imported = await importAssets(w, [row, row]);
       expect(imported.body.created.map((a: { assetNumber: string }) => a.assetNumber)).toEqual([`FA-${Y}06-0002`, `FA-${Y}06-0003`]);
 
       const e = await schedule(tx, created.id);
@@ -406,7 +408,7 @@ d('refusals and numbers', () => {
   it('posts 300 assets in one run within 30 seconds', async () => {
     await inWorld(`${Y}-12-20`, async (tx, w) => {
       const row = { name: 'IT-A1 Massal', category: 'IT-A1', acquisitionDate: `${Y}-01-05`, acquisitionCost: 12 * JT, usefulLifeMonths: 12, ...accountsOf(w) };
-      expect((await call(w, '/import', { assets: Array.from({ length: 300 }, () => row) })).body.count).toBe(300);
+      expect((await importAssets(w, Array.from({ length: 300 }, () => row))).body.count).toBe(300);
       const started = performance.now();
       const run = await bulk(w, `${Y}-02`);
       const seconds = (performance.now() - started) / 1000;
