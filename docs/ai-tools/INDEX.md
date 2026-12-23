@@ -2,7 +2,7 @@
 
 > Dibangkitkan otomatis — jangan edit manual (`npm run ai-tools:docs`).
 
-Total **538** tool (read 249 · write 165 · critical 124); semuanya aktif secara default (override per tool di Settings → AIRA). Endpoint terlarang: [DENYLIST.md](DENYLIST.md). Istilah: [GLOSARIUM.md](GLOSARIUM.md).
+Total **541** tool (read 250 · write 167 · critical 124); semuanya aktif secara default (override per tool di Settings → AIRA). Endpoint terlarang: [DENYLIST.md](DENYLIST.md). Istilah: [GLOSARIUM.md](GLOSARIUM.md).
 
 ## Toolset
 
@@ -13,7 +13,7 @@ Total **538** tool (read 249 · write 165 · critical 124); semuanya aktif secar
 | [Persediaan](persediaan.md) | 36 | 21 | 6 | 9 | Barang, gudang, mutasi stok, transfer, stok opname. |
 | [Produksi](produksi.md) | 28 | 13 | 9 | 6 | Draft & posting produksi, standar biaya, proses, mesin. |
 | [Akuntansi](akuntansi.md) | 44 | 18 | 6 | 20 | COA, jurnal, tahun buku, pajak, akun sistem, aset tetap. |
-| [Kas & Bank](kas-bank.md) | 41 | 17 | 14 | 10 | Pembayaran/penerimaan, rekonsiliasi bank, transaksi berulang, uang jaminan proyek. |
+| [Kas & Bank](kas-bank.md) | 44 | 18 | 16 | 10 | Pembayaran/penerimaan, rekonsiliasi bank, transaksi berulang, uang jaminan proyek. |
 | [Aset & Umum (EAM)](aset-umum.md) | 141 | 49 | 68 | 24 | Aset, kendaraan, gedung, equipment, maintenance, dokumen legal, inventaris umum, MR. |
 | [Pengajuan Pembayaran](pengajuan-pembayaran.md) | 33 | 10 | 11 | 12 | Pengajuan pembayaran, verifikasi, pembayaran, pertanggungjawaban, antrian Tagihan EAM. |
 | [Persetujuan](persetujuan.md) | 14 | 6 | 2 | 6 | Antrian approval, keputusan setuju/tolak/revisi, aturan approval. |
@@ -467,8 +467,11 @@ Total **538** tool (read 249 · write 165 · critical 124); semuanya aktif secar
 | [`recon_create`](kas-bank.md#recon_create) | kas-bank | write | ya | Admin, Accountant | `POST /api/reconciliation` |
 | [`recon_delete`](kas-bank.md#recon_delete) | kas-bank | write | ya | Admin, Accountant | `DELETE /api/reconciliation/:id` |
 | [`recon_get`](kas-bank.md#recon_get) | kas-bank | read | - | Admin, Accountant | `GET /api/reconciliation/:id` |
+| [`recon_item_delete`](kas-bank.md#recon_item_delete) | kas-bank | write | ya | Admin, Accountant | `DELETE /api/reconciliation/:id/items/:itemId` |
+| [`recon_item_update`](kas-bank.md#recon_item_update) | kas-bank | write | ya | Admin, Accountant | `PATCH /api/reconciliation/:id/items/:itemId` |
 | [`recon_list`](kas-bank.md#recon_list) | kas-bank | read | - | Admin, Accountant | `GET /api/reconciliation` |
 | [`recon_match`](kas-bank.md#recon_match) | kas-bank | write | ya | Admin, Accountant | `PATCH /api/reconciliation/:id/match` |
+| [`recon_suggest`](kas-bank.md#recon_suggest) | kas-bank | read | - | Admin, Accountant | `GET /api/reconciliation/:id/suggestions` |
 | [`recon_unmatch`](kas-bank.md#recon_unmatch) | kas-bank | write | ya | Admin, Accountant | `PATCH /api/reconciliation/:id/unmatch` |
 | [`rpt_aging`](laporan.md#rpt_aging) | laporan | read | - | Admin, Accountant, Viewer | `GET /api/reports/aging` |
 | [`rpt_balance_sheet`](laporan.md#rpt_balance_sheet) | laporan | read | - | Admin, Accountant, Viewer | `GET /api/reports/balance-sheet` |

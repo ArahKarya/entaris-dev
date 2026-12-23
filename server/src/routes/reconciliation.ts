@@ -10,6 +10,7 @@ import {
   AddStatementItemsSchema,
   MatchItemSchema,
   UnmatchItemSchema,
+  UpdateStatementItemSchema,
 } from '../utils/schemas';
 import { BusinessError, handleRouteError } from '../utils/errors';
 import { parseListPaging, parseSort, type SortSpec } from '../utils/listQuery';
@@ -26,6 +27,7 @@ import {
   bookBalanceAsOf,
   completeReconciliationInTx,
   deleteDraftInTx,
+  deleteStatementItemInTx,
   draftBookBalances,
   draftFigures,
   entryPageLimit,
@@ -35,8 +37,10 @@ import {
   statementDayOf,
   unmatchedEntries,
   unmatchStatementItemInTx,
+  updateStatementItemInTx,
   voidedMatchItemIds,
 } from '../services/bankReconciliation';
+import { RECON_SUGGEST_PAGE_DEFAULT, RECON_SUGGEST_PAGE_MAX, suggestForReconciliation } from '../services/reconciliationSuggest';
 
 const router = Router();
 
@@ -243,6 +247,47 @@ router.post('/:id/items', async (req, res) => {
     return res.status(201).json(items);
   } catch (error) {
     return handleRouteError(res, error, 'POST /reconciliation/:id/items', 'Gagal menambah item statement.');
+  }
+});
+
+// PATCH /api/reconciliation/:id/items/:itemId — correct a statement line of a Draft (any of amount,
+// description, date) while it is not matched: 404 RECON_ITEM_NOT_FOUND, 409 RECON_ITEM_MATCHED.
+router.patch('/:id/items/:itemId', async (req, res) => {
+  const body = validateBody(UpdateStatementItemSchema, req.body, res);
+  if (!body) return;
+
+  try {
+    const { id, itemId } = req.params as { id: string; itemId: string };
+    return res.json(await prisma.$transaction((tx) => updateStatementItemInTx(tx, id, itemId, body)));
+  } catch (error) {
+    return handleRouteError(res, error, 'PATCH /reconciliation/:id/items/:itemId', 'Gagal mengubah item statement.');
+  }
+});
+
+// DELETE /api/reconciliation/:id/items/:itemId — same conditions as the correction above. Answers
+// with the deleted line, which is what the audit trail keeps of it.
+router.delete('/:id/items/:itemId', async (req, res) => {
+  try {
+    const { id, itemId } = req.params as { id: string; itemId: string };
+    const deleted = await prisma.$transaction((tx) => deleteStatementItemInTx(tx, id, itemId));
+    return res.json({ ...deleted, message: 'Item statement dihapus.' });
+  } catch (error) {
+    return handleRouteError(res, error, 'DELETE /reconciliation/:id/items/:itemId', 'Gagal menghapus item statement.');
+  }
+});
+
+// GET /api/reconciliation/:id/suggestions — book entries each unmatched statement line of a Draft may
+// belong to (at most 3 per line, of exactly its amount). Writes nothing; match through /:id/match.
+// Query: cursor (nextCursor of the previous page), limit (statement lines, default 30, max 500).
+router.get('/:id/suggestions', async (req, res) => {
+  try {
+    const query = req.query as Record<string, unknown>;
+    return res.json(await suggestForReconciliation(prisma, req.params.id as string, {
+      cursor: typeof query.cursor === 'string' && query.cursor !== '' ? query.cursor : null,
+      limit: entryPageLimit(query.limit, RECON_SUGGEST_PAGE_DEFAULT, RECON_SUGGEST_PAGE_MAX),
+    }));
+  } catch (error) {
+    return handleRouteError(res, error, 'GET /reconciliation/:id/suggestions', 'Gagal mengambil saran pencocokan.');
   }
 });
 

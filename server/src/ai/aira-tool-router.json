@@ -16516,6 +16516,196 @@
       ]
     },
     {
+      "name": "recon_suggest",
+      "group": "Bank & Kas",
+      "toolset": "kas-bank",
+      "module": "reconciliation",
+      "desc": "Saran entri buku untuk tiap item statement sesi Draft yang belum dicocokkan: paling banyak 3 calon per item, nominal sama persis, bertanggal s.d. tanggal rekening koran, dan belum cocok di rekonsiliasi mana pun; urut jarak hari lalu kemiripan uraian. keyakinan `tinggi` hanya bila satu-satunya calon di kedua arah (item itu hanya punya satu entri, dan tidak ada item koran lain di akun itu yang masih terbuka dengan nominal sama). Tidak mengubah apa pun: cocokkan lewat recon_match. Setoran gabungan (satu item untuk beberapa entri) tidak disarankan.",
+      "risk": "read",
+      "roles": [
+        "Admin",
+        "Accountant"
+      ],
+      "input": {
+        "id": "string",
+        "cursor": "string",
+        "limit": "number"
+      },
+      "params": [
+        {
+          "name": "id",
+          "in": "path",
+          "type": "string",
+          "required": true,
+          "description": "ID sesi rekonsiliasi (Draft)."
+        },
+        {
+          "name": "cursor",
+          "in": "query",
+          "type": "string",
+          "required": false,
+          "description": "nextCursor dari halaman sebelumnya."
+        },
+        {
+          "name": "limit",
+          "in": "query",
+          "type": "number",
+          "required": false,
+          "description": "Item statement per halaman (default 30, maksimum 500). Bila jawabannya terpotong, ulangi halaman yang sama dengan limit lebih kecil."
+        }
+      ],
+      "output": {
+        "recon": "object"
+      },
+      "outputSummary": "{ reconciliationId, statementDay, summary { unmatched, tinggi, tanpaPasangan } (seluruh item belum cocok), items [{ itemId, statementAmount, statementDesc, statementDate, hasil (ada_calon | tidak_ada_pasangan), candidateCount (semua entri bernominal sama), candidates [{ ledgerEntryId, date, amount, description, referenceNumber, daysApart (null bila item tanpa tanggal), similarity 0-1, keyakinan (tinggi | rendah) }] }], truncated, nextCursor }.",
+      "handler": "GET /api/reconciliation/:id/suggestions",
+      "permAction": "view",
+      "enabled": true,
+      "level": 1,
+      "phase": 1,
+      "errors": [
+        "400: Rekonsiliasi sudah selesai",
+        "404: Rekonsiliasi tidak ditemukan"
+      ],
+      "related": [
+        "recon_match",
+        "recon_item_update"
+      ]
+    },
+    {
+      "name": "recon_item_update",
+      "group": "Bank & Kas",
+      "toolset": "kas-bank",
+      "module": "reconciliation",
+      "desc": "Memperbaiki satu item statement (nominal, keterangan, atau tanggal yang salah ketik) pada sesi Draft selama item itu belum dicocokkan. Kirim hanya kolom yang diubah.",
+      "risk": "write",
+      "roles": [
+        "Admin",
+        "Accountant"
+      ],
+      "input": {
+        "id": "string",
+        "itemId": "string",
+        "statementAmount": "number",
+        "statementDesc": "string",
+        "statementDate": "string"
+      },
+      "params": [
+        {
+          "name": "id",
+          "in": "path",
+          "type": "string",
+          "required": true,
+          "description": "ID sesi rekonsiliasi (Draft)."
+        },
+        {
+          "name": "itemId",
+          "in": "path",
+          "type": "string",
+          "required": true,
+          "description": "ID item statement (items[].id di recon_get, atau itemId di recon_suggest)."
+        },
+        {
+          "name": "statementAmount",
+          "in": "body",
+          "type": "number",
+          "required": false,
+          "description": "Nominal yang benar (Rp, + masuk / - keluar)."
+        },
+        {
+          "name": "statementDesc",
+          "in": "body",
+          "type": "string",
+          "required": false,
+          "description": "Keterangan yang benar."
+        },
+        {
+          "name": "statementDate",
+          "in": "body",
+          "type": "string",
+          "required": false,
+          "description": "Tanggal mutasi yang benar (YYYY-MM-DD)."
+        }
+      ],
+      "output": {
+        "status": "string"
+      },
+      "outputSummary": "Item statement sesudah diubah + previous { statementAmount, statementDesc, statementDate } (nilai lama).",
+      "handler": "PATCH /api/reconciliation/:id/items/:itemId",
+      "permAction": "edit",
+      "enabled": true,
+      "level": 1,
+      "phase": 1,
+      "draftCapable": true,
+      "postingEffect": "Tidak ada efek GL/stok (hanya mengubah item statement pada sesi Draft).",
+      "confirm_template": "Ubah item statement {itemId} pada rekonsiliasi {id}. Setujui?",
+      "errors": [
+        "400: tidak ada kolom yang diubah",
+        "400: Rekonsiliasi sudah selesai",
+        "404 RECON_ITEM_NOT_FOUND: item tidak ada di sesi ini",
+        "409 RECON_ITEM_MATCHED: item sudah dicocokkan (juga ke entri yang sudah dibatalkan); lepas dulu lewat recon_unmatch",
+        "400 RECON_STATEMENT_DATE_INVALID: tanggal item tidak valid (YYYY-MM-DD)"
+      ],
+      "related": [
+        "recon_item_delete",
+        "recon_suggest",
+        "recon_get"
+      ]
+    },
+    {
+      "name": "recon_item_delete",
+      "group": "Bank & Kas",
+      "toolset": "kas-bank",
+      "module": "reconciliation",
+      "desc": "Menghapus satu item statement yang belum dicocokkan dari sesi Draft (mis. terketik dua kali). Sesi dan item lain tetap.",
+      "risk": "write",
+      "roles": [
+        "Admin",
+        "Accountant"
+      ],
+      "input": {
+        "id": "string",
+        "itemId": "string"
+      },
+      "params": [
+        {
+          "name": "id",
+          "in": "path",
+          "type": "string",
+          "required": true,
+          "description": "ID sesi rekonsiliasi (Draft)."
+        },
+        {
+          "name": "itemId",
+          "in": "path",
+          "type": "string",
+          "required": true,
+          "description": "ID item statement (items[].id di recon_get, atau itemId di recon_suggest)."
+        }
+      ],
+      "output": {
+        "status": "string"
+      },
+      "outputSummary": "Item statement yang dihapus + message.",
+      "handler": "DELETE /api/reconciliation/:id/items/:itemId",
+      "permAction": "edit",
+      "enabled": true,
+      "level": 1,
+      "phase": 1,
+      "draftCapable": true,
+      "postingEffect": "Tidak ada efek GL/stok (hanya menghapus satu item statement pada sesi Draft).",
+      "confirm_template": "Hapus item statement {itemId} dari rekonsiliasi {id}? Tidak bisa dibatalkan.",
+      "errors": [
+        "400: Rekonsiliasi sudah selesai",
+        "404 RECON_ITEM_NOT_FOUND: item tidak ada di sesi ini",
+        "409 RECON_ITEM_MATCHED: item sudah dicocokkan (juga ke entri yang sudah dibatalkan); lepas dulu lewat recon_unmatch"
+      ],
+      "related": [
+        "recon_item_update",
+        "recon_unmatch"
+      ]
+    },
+    {
       "name": "svc_update",
       "group": "Master & Sistem",
       "toolset": "master-data",

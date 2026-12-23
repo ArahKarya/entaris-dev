@@ -25,7 +25,7 @@ const WRITES = {
     gm_wo_create gmr_create gmr_create_from_wo gmr_submit gmr_update inq_create inq_update inv_item_create kas_buat_draft_dari_baris kas_draft_buang kas_draft_tambah_baris kas_draft_ubah_baris
     kas_draft_ubah_header notif_read notif_read_all party_create payreq_attachment_add payreq_create payreq_settlement_save payreq_settlement_submit payreq_submit payreq_update po_create po_delete po_submit
     po_update prod_draft_create prod_draft_delete prod_draft_update proforma_create proforma_send proforma_update quot_accept quot_create quot_reject quot_send quot_update recon_add_items recon_create
-    recon_delete recon_match recon_unmatch so_create so_submit so_update tdn_create tdn_update
+    recon_delete recon_item_delete recon_item_update recon_match recon_unmatch so_create so_submit so_update tdn_create tdn_update
   `),
   biasa: names(`
     crm_activity_delete crm_contact_delete crm_party_bulk_owner do_patch fa_update ga_asset_bulk_update ga_asset_create ga_asset_delete_photo ga_asset_set_condition ga_asset_update ga_bld_add_rental
@@ -52,7 +52,7 @@ describe('tool classes', () => {
     for (const t of writes) got[toolClass(t)].push(t.name);
     for (const cls of ['bebas', 'biasa', 'uang'] as const) expect(got[cls].sort(), cls).toEqual(WRITES[cls]);
     expect(got.kendali).toEqual([]);
-    expect(writes).toHaveLength(165);
+    expect(writes).toHaveLength(167);
   });
 
   it('has 24 control tools, all critical; every other critical tool is uang', () => {
