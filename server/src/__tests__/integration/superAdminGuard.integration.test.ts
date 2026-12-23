@@ -1,6 +1,6 @@
 /**
  * What only a super-admin may do (plan step 13 §2.9, PR-13.W0): make or change a super-admin account,
- * and upload or restore a backup. Without it "only a super-admin switches a feature on" would not hold
+ * upload or restore a backup, and reset the data. Without it "only a super-admin switches a feature on" would not hold
  * for a company that gave the users or audit right to another role. No fiscal year is created.
  */
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
@@ -20,6 +20,7 @@ const service = vi.hoisted(() => ({ restoreBackup: vi.fn(async () => ({ safetyBa
 vi.mock('../../services/backupService', async (original) => ({ ...(await original<object>()), ...service }));
 
 import backupRouter from '../../routes/backup';
+import dummyDataRouter from '../../routes/settings/dummyData';
 import usersRouter from '../../routes/users';
 import { assertMayChangeAccount } from '../../services/superAdminGuard';
 import { airaAdmin, inRollback, type Person } from '../helpers/mcpHarness';
@@ -95,5 +96,17 @@ d('backup', () => {
     expect(await callRoute(backupRouter, 'get', '/list', auditor)).toMatchObject({ status: 200, body: [{ filename: 'uji.sql.gz' }] });
     expect(await callRoute(backupRouter, 'get', '/download/:filename', { ...auditor, params: { filename: 'tidak-ada.sql.gz' } })).toMatchObject({ status: 404 });
     expect(await restore(await airaAdmin(tx, 'read'))).toMatchObject({ status: 200, body: { safetyBackup: 'pre-restore-uji.sql.gz' } });
+  }), 60_000);
+
+  it('the data reset too: the seed makes an Admin account with a known password', () => inRollback(state, async (tx) => {
+    const reset = (as: Person) => callRoute(dummyDataRouter, 'post', '/reset-data', { ...as, body: { confirmation: 'RESET' } });
+    const manager = await createCapUser(tx, ['rbac.manage', 'doc.cancel'], { perms: { settings: 'edit', audit: 'edit' } });
+    const users = await tx.user.count();
+    service.createBackup.mockClear();
+    service.createBackup.mockRejectedValue(new Error('berhenti sebelum TRUNCATE'));
+    expect(await reset(manager)).toMatchObject(REFUSED);
+    expect(service.createBackup).not.toHaveBeenCalled();
+    expect(await reset(await airaAdmin(tx, 'read'))).toMatchObject({ status: 500, body: { code: 'SAFETY_BACKUP_FAILED' } });
+    expect(await tx.user.count()).toBe(users + 1);
   }), 60_000);
 });

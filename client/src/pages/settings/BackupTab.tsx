@@ -5,7 +5,7 @@ import { Trans, useTranslation } from 'react-i18next';
 import { LOCALE } from '@/lib/format';
 import { Upload, HardDrive, Download, RotateCcw, AlertTriangle, ShieldCheck, Database } from 'lucide-react';
 import api from '../../lib/api';
-import { can, cap, isSuperAdmin } from '../../lib/permissions';
+import { can, isSuperAdmin } from '../../lib/permissions';
 import { EmptyState, LoadingState } from '@/components/shared';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
@@ -36,10 +36,10 @@ export const BackupTab: React.FC = () => {
   const { t } = useTranslation('settings');
   const queryClient = useQueryClient();
   const canWriteBackup = can('audit', 'edit');
-  // Upload and restore are for a super-admin; reset needs rbac.manage and doc.cancel (Admin by default).
+  // Upload, restore and reset are for a super-admin (the server checks it too).
   const canRestore = canWriteBackup && isSuperAdmin();
   const canDevTools = can('settings', 'edit');
-  const canReset = canDevTools && cap('rbac.manage') && cap('doc.cancel');
+  const canReset = canDevTools && isSuperAdmin();
   const [confirmRestore, setConfirmRestore] = useState<string | null>(null);
   const [showResetConfirm, setShowResetConfirm] = useState(false);
   const fileInputRef = useRef<HTMLInputElement>(null);
