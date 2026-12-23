@@ -34,7 +34,7 @@ export function matchPartyCode(code: string, candidates: readonly PartyLite[]): 
 }
 
 /** The parties any of the codes could name, in one query. */
-async function loadCandidates(tx: Tx, codes: readonly string[]): Promise<PartyLite[]> {
+export async function loadPartyCandidates(tx: Tx, codes: readonly string[]): Promise<PartyLite[]> {
   if (codes.length === 0) return [];
   return tx.party.findMany({
     where: {
@@ -57,7 +57,7 @@ export async function resolveImportParties(
   accountIds: ReadonlyMap<string, string>,
 ): Promise<{ groups: CheckedGroup[]; errors: ImportRowError[] }> {
   const codes = [...new Set(groups.flatMap((g) => g.lines.map((l) => l.partyId)).filter((c): c is string => !!c))];
-  const candidates = await loadCandidates(tx, codes);
+  const candidates = await loadPartyCandidates(tx, codes);
   const matches = new Map(codes.map((code) => [code, matchPartyCode(code, candidates)]));
 
   const knownAccountIds = [...new Set(groups.flatMap((g) => g.lines.map((l) => accountIds.get(l.accountId))).filter((id): id is string => !!id))];

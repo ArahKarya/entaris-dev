@@ -27,7 +27,14 @@ export interface RepairRegistryEntry {
 export const INVENTORY_ALIGN_SCRIPT = 'e11-inventory-gl-align';
 
 /** One line per script, in runbook order. */
-export const REPAIR_REGISTRY: readonly RepairRegistryEntry[] = [];
+export const REPAIR_REGISTRY: readonly RepairRegistryEntry[] = [
+  {
+    // --phase party in R6a, --phase rest in R7 and R8.
+    script: 'e11-correction-journals', runbook: [{ stage: 'R6a', order: 2 }, { stage: 'R7', order: 1 }, { stage: 'R8', order: 5 }], lockSteps: [1, 3, 4],
+    detection: ['AR vs Subledger', 'AP vs Subledger', 'Customer Deposit vs Subledger', 'the source named in the finding column'],
+    decisionKey: '<key-of-corrections.csv>', undo: 'full', undoBlockedBy: [],
+  },
+];
 
 export function registryEntry(script: string, registry: readonly RepairRegistryEntry[] = REPAIR_REGISTRY): RepairRegistryEntry | null {
   return registry.find((e) => e.script === script) ?? null;

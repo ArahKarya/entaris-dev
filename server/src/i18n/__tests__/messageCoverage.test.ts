@@ -126,6 +126,12 @@ const IGNORED = new Set<string>([
   'DATABASE_URL is not set.',
   'Repair plan keys repeat or hold ":" or a space: {0}',
   'periodStatusNoLock: no dates to check',
+  // scripts/repair/e11-correction-journals.ts (services/repair/correctionJournals.ts, correctionGroups.ts), CLI only.
+  'Refused: the corrections CSV has no line',
+  'Refused: the corrections CSV cannot be posted, nothing was: {0}',
+  'Not a row of {0}: {1}',
+  '{0} has no journal to post',
+  '{0} was posted by another run meanwhile',
   // Programming error of the repair key builder (services/ledger/journalSource.ts sourceKeys.repair), never reaches a client.
   'sourceKey repair part "{0}" must match {1}',
 ]);
