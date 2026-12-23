@@ -246,19 +246,47 @@ export async function excessReturnCredit(tx: Tx, book: LegacyBook, input: {
   return { returnId, creditId, journalId };
 }
 
-/** A cancelled purchase invoice whose price revision journal is still active (DR inventory / CR payable). */
+/**
+ * A cancelled purchase invoice whose price revision journal is still active (DR inventory / CR payable, turned
+ * around for a negative `delta`).
+ * Each of `items` had its part of the amount (`delta` less `variance`) written over its receipt and into its
+ * average, which the valuation baseline then took over; the rows are created now, so sell the goods after it.
+ */
 export async function activeRevisionOfCancelledInvoice(tx: Tx, book: LegacyBook, input: {
   partyId: string; day: string; total: number; delta: number; inventoryAccountId: string; payableAccountId: string;
+  items?: readonly { itemId: string; receiptMovementId: string; delta: number }[];
+  /** The part for goods already consumed at the revision, sent to 5.11. */
+  variance?: { accountId: string; amount: number };
 }): Promise<{ invoiceId: string; revisionId: string; journalId: string }> {
   const number = `PI-LAMA-${tag()}`;
   const invoiceId = await insertRow(tx, 'purchase_invoices', {
     ...DOCUMENT, status: 'Cancelled', invoice_number: number, date: input.day, party_id: input.partyId, grand_total: money(input.total + input.delta),
     outstanding: 0, fiscal_year_id: book.fyId, created_by: book.userId,
   });
+  const created_at = new Date().toISOString();
+  for (const { itemId, receiptMovementId, delta } of input.items ?? []) {
+    await tx.$executeRaw`UPDATE stock_movements SET total_value = value_delta + ${delta}::numeric, unit_cost = (value_delta + ${delta}::numeric) / quantity WHERE id = ${receiptMovementId}`;
+    const receipt = await tx.stockMovement.findUniqueOrThrow({ where: { id: receiptMovementId } });
+    await insertRow(tx, 'purchase_invoice_items', {
+      purchase_invoice_id: invoiceId, inventory_item_id: itemId, item_name: 'Barang uji', quantity: receipt.quantity.toFixed(3), unit: 'kg', rate: receipt.unitCost.toFixed(2),
+      amount: receipt.totalValue.toFixed(2), account_id: input.inventoryAccountId,
+    });
+    await insertRow(tx, 'stock_movements', {
+      movement_number: `SM-VB-${tag()}`, date: input.day, item_id: itemId, movement_type: 'Revaluation', quantity: 0, total_value: money(Math.abs(delta)), value_delta: money(delta),
+      reference_type: 'ValuationBaseline', fiscal_year_id: book.fyId, created_by_id: book.userId, created_at, updated_at: 'now',
+    });
+    await tx.$executeRaw`UPDATE inventory_items SET stock_value = stock_value + ${delta}::numeric, average_cost = (stock_value + ${delta}::numeric) / current_stock WHERE id = ${itemId}`;
+  }
+  const { variance } = input;
+  const line = (accountId: string, amount: number, partyId?: string) => ({ accountId, partyId, debit: Math.max(amount, 0), credit: Math.max(-amount, 0) });
   const { id: journalId } = await legacyJournal(tx, book, {
     day: input.day, narration: `Revisi harga ${number} (uji): harga lama`,
-    lines: [{ accountId: input.inventoryAccountId, debit: input.delta }, { accountId: input.payableAccountId, credit: input.delta, partyId: input.partyId }],
+    lines: [
+      line(input.inventoryAccountId, input.delta - (variance?.amount ?? 0)), ...(variance ? [line(variance.accountId, variance.amount)] : []),
+      line(input.payableAccountId, -input.delta, input.partyId),
+    ],
   });
+  await tx.journalEntry.update({ where: { id: journalId }, data: { createdAt: new Date(created_at) } });
   const revisionId = await insertRow(tx, 'purchase_invoice_revisions', {
     purchase_invoice_id: invoiceId, seq: 1, journal_entry_id: journalId, reason: 'harga lama', total_delta: money(input.delta), is_legacy: true, created_by: book.userId,
   });
