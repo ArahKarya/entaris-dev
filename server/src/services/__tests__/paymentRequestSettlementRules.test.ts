@@ -227,11 +227,9 @@ describe('settlement permissions', () => {
     expect(checkAdvanceFreeOfSettlement('SETTLED')).toMatchObject({ ok: false, error: expect.stringMatching(/batalkan posting/) });
   });
 
-  it('settlement is required ONLY by type.requiresSettlement; kind decides the posting account', () => {
-    expect(initialSettlementStatus('TRAVEL', true)).toBe('OPEN');
-    expect(initialSettlementStatus('CASH_ADVANCE', true)).toBe('OPEN');
-    expect(initialSettlementStatus('TRAVEL', false)).toBeNull();
-    expect(initialSettlementStatus('REIMBURSEMENT', true)).toBeNull();
+  it('every advance kind opens a settlement, no other kind does', () => {
+    expect(['CASH_ADVANCE', 'TRAVEL'].map(initialSettlementStatus)).toEqual(['OPEN', 'OPEN']);
+    expect(['REIMBURSEMENT', 'VENDOR_PAYMENT', 'OTHER'].map(initialSettlementStatus)).toEqual([null, null, null]);
   });
 });
 

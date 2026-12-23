@@ -59,7 +59,7 @@ Akun-akun berikut digunakan untuk auto GL posting. Defined in `server/src/consta
 | 1.2.1 | Piutang Usaha (Dagang) | Auto-debit on sales invoice |
 | 1.3 | Uang Muka Pembelian | Vendor deposit account |
 | 1.4.0 | Persediaan (Umum) | Inventory account |
-| 1.5.6 | Uang Muka Karyawan | Role EMPLOYEE_ADVANCE — debit saat Pengajuan Pembayaran uang muka/perjalanan dinas dibayar |
+| 1.5.6 | Uang Muka Karyawan | Role EMPLOYEE_ADVANCE — debit saat Pengajuan Pembayaran uang muka/perjalanan dinas dibayar; tertutup untuk jurnal manual (hanya Pengajuan, baris kasbon Buku Kas, dan saldo awal per karyawan tanpa jurnal) |
 | 2.1.1 | Hutang Usaha (Dagang) | Auto-credit on purchase invoice |
 | 2.2.3 | Hutang Pembelian Belum Ditagih | Role `ACCRUED_PAYABLE`: accrual saat STT/BPB submit, reversed saat PI submit (nomor ikut pemetaan Akun Sistem) |
 | 4.1 | Penjualan | Auto-credit on sales revenue |
@@ -82,7 +82,7 @@ Every transaction MUST produce balanced debit/credit GL entries:
 - **Journal Entry**: Manual balanced entries
 - **Tagihan EAM diposting** (Pengajuan Pembayaran > tab Tagihan EAM, finance `payment_request` edit; pajak kendaraan / servis EAM / MR sparepart): JOURNAL = DR akun beban / CR Kas/Bank (lunas); PURCHASE_INVOICE = DR akun beban / CR Hutang Usaha (2.1.1), dilunasi lewat modul Pembayaran; batal posting = void jurnal/faktur. Service log `source='IMPORT'` TIDAK masuk antrian (sudah di GL). Satu-satunya jalur posting: `services/gaFinance.ts` via `services/gaBillQueue.ts`; alias `/api/ga/finance` dan modul RBAC `ga_finance` sudah dihapus (klien hanya mengalihkan bookmark `/ga/finance`)
 - **Pengajuan Pembayaran dibayar**: DR akun beban per baris (atau DR Uang Muka Karyawan 1.5.6 utk CASH_ADVANCE/TRAVEL) / CR Kas/Bank (1.1.x); batal bayar = void jurnal
-- **Pertanggungjawaban uang muka diposting** (realisasi R vs uang muka A): DR akun beban per baris (R) / CR Uang Muka Karyawan 1.5.6 (min(R,A)); R<A: + DR Kas/Bank (A−R) / CR 1.5.6 (A−R) (pengaju mengembalikan sisa); R>A: + CR Kas/Bank (R−A) (kurang bayar dibayar perusahaan); R=A tanpa baris kas. Satu jurnal seimbang; batal posting = void jurnal. Posting uang muka mengikuti `kind` jenis, tetapi wajib-tidaknya pertanggungjawaban hanya mengikuti `type.requiresSettlement`.
+- **Pertanggungjawaban uang muka diposting** (realisasi R vs uang muka A): DR akun beban per baris (R) / CR Uang Muka Karyawan 1.5.6 (min(R,A)); R<A: + DR Kas/Bank (A−R) / CR 1.5.6 (A−R) (pengaju mengembalikan sisa); R>A: + CR Kas/Bank (R−A) (kurang bayar dibayar perusahaan); R=A tanpa baris kas. Satu jurnal seimbang; batal posting = void jurnal. Setiap uang muka yang dibayar (`kind` CASH_ADVANCE/TRAVEL) membuka pertanggungjawaban; jenis uang muka tanpa `requiresSettlement` ditolak saat disimpan.
 
 Never create unbalanced GL entries. Always verify total debit === total credit.
 

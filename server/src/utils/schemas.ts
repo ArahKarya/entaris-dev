@@ -1449,9 +1449,19 @@ export const PaymentRequestTypeSchema = z.object({
   description: optText(500),
   defaultExpenseAccountId: z.string().min(1).nullable().optional(),
   requiresAttachment: z.boolean().default(false),
-  requiresSettlement: z.boolean().default(false),
+  // Always on for the advance kinds: the route fills it, and refuses false there.
+  requiresSettlement: z.boolean().optional(),
   isActive: z.boolean().default(true),
   sortOrder: z.number().int().min(0).max(9999).default(0),
+});
+
+/** Opening balance of an employee advance: names money the ledger already holds, no journal. */
+export const EmployeeAdvanceOpeningSchema = z.object({
+  employeeId: z.string({ error: 'Karyawan wajib dipilih.' }).min(1, 'Karyawan wajib dipilih.'),
+  amount: z.number().min(0.01, 'Nominal harus lebih dari 0.').max(1e13, 'Nominal terlalu besar.'),
+  /** Default: the cut-over date. */
+  asOf: IsoDay.optional(),
+  notes: optText(500),
 });
 
 // Tagihan EAM (Pengajuan Pembayaran > Tagihan EAM)

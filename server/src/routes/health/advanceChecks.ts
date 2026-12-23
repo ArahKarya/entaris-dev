@@ -1,7 +1,7 @@
 // Employee advance check for /api/health-check (E8-R11, plan step 10 PR-10.E2a): the ledger balance of the
 // employee advance account against the advances per employee today. Detection only: a balance nobody
-// is named for is corrected by the accountant, what a role move left behind is swept
-// (POST /api/system-accounts/:role/sweep).
+// is named for is registered as an opening balance (POST /api/payment-requests/advances/openings), what
+// a role move left behind is swept (POST /api/system-accounts/:role/sweep).
 import { prisma } from '../../lib/prisma';
 import { businessToday } from '../../utils/businessDate';
 import { findEmployeeAdvanceDiffs } from '../../services/employeeAdvanceCheck';

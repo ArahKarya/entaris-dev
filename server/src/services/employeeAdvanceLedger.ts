@@ -1,8 +1,9 @@
 /**
  * Employee advance sub-ledger (E8-R11, plan step 10 PR-10.E2a): who holds advance money at the end of a
- * business day, per document, and on which account it stands. Two sources:
+ * business day, per document, and on which account it stands. Three sources:
  *   - payment requests: the payment, less the advance_amount of its payment_request_journals;
- *   - the cash book: uang_muka rows less terima_kasbon rows.
+ *   - the cash book: uang_muka rows less terima_kasbon rows;
+ *   - opening balances (employeeAdvanceOpening.ts), returned through the cash book like its own rows.
  *
  * Days are JOURNAL days and only active journals count, so a cancelled payment, settlement or cash book
  * journal is on no date, like its ledger rows. Rows without an employee are a group of their own.
@@ -14,9 +15,9 @@
 import type { Prisma, PrismaClient } from '@prisma/client';
 import Decimal from 'decimal.js';
 import { businessDayOf, daysBetween } from '../utils/businessDate';
-import { loadPostedAdvanceRows, type PostedAdvanceRow } from './cashBookEmployee';
+import { loadAdvanceOpenings, loadPostedAdvanceRows, type AdvanceOpening, type PostedAdvanceRow } from './cashBookEmployee';
 import { loadFormerRoleMoves } from './ledger/partyRules';
-import { accountHolding, type PostedOnAccount, type RoleTrail } from './ledger/roleAccountTrail';
+import { accountHolding, openingHolding, type RoleTrail } from './ledger/roleAccountTrail';
 import { ACTIVE_REQUEST_JOURNAL } from './paymentRequestJournals';
 
 type Db = Prisma.TransactionClient | PrismaClient;
@@ -43,6 +44,7 @@ export interface RequestAdvance {
 export interface AdvanceFacts {
   requests: readonly RequestAdvance[];
   cashBook: readonly PostedAdvanceRow[];
+  openings: readonly AdvanceOpening[];
 }
 
 const requestSelect = {
@@ -109,11 +111,13 @@ async function loadRequestAdvances(db: Db, employeeId?: string): Promise<Request
 
 /** Every advance document with an active journal, or those of one employee. */
 export async function loadAdvanceFacts(db: Db, employeeId?: string): Promise<AdvanceFacts> {
-  const [requests, cashBook] = await Promise.all([
+  const employeeIds = employeeId ? [employeeId] : undefined;
+  const [requests, cashBook, openings] = await Promise.all([
     loadRequestAdvances(db, employeeId),
-    loadPostedAdvanceRows(db, employeeId ? { employeeIds: [employeeId] } : {}),
+    loadPostedAdvanceRows(db, { employeeIds }),
+    loadAdvanceOpenings(db, employeeIds),
   ]);
-  return { requests, cashBook };
+  return { requests, cashBook, openings };
 }
 
 /** What is left of a paid advance at the end of `asOf`; 0 before it was paid. */
@@ -124,12 +128,12 @@ function requestRemaining(r: RequestAdvance, asOf: string): Decimal {
 /** The advances per holding account at the end of `asOf`. An account whose advances are all cleared stays, with 0. */
 export function advancesPerAccount(facts: AdvanceFacts, trail: RoleTrail, asOf: string): Map<string, Decimal> {
   const out = new Map<string, Decimal>();
-  const add = (posted: PostedOnAccount, amount: Decimal): void => {
-    const accountId = accountHolding(trail, posted, asOf);
+  const add = (accountId: string, amount: Decimal): void => {
     out.set(accountId, (out.get(accountId) ?? ZERO).plus(amount));
   };
-  for (const r of facts.requests) if (r.day <= asOf) add(r, requestRemaining(r, asOf));
-  for (const r of facts.cashBook) if (r.day <= asOf) add({ ...r, handMade: true }, r.amount);
+  for (const r of facts.requests) if (r.day <= asOf) add(accountHolding(trail, r, asOf), requestRemaining(r, asOf));
+  for (const r of facts.cashBook) if (r.day <= asOf) add(accountHolding(trail, { ...r, handMade: true }, asOf), r.amount);
+  for (const o of facts.openings) if (o.day <= asOf) add(openingHolding(trail, o, asOf), o.amount);
   return out;
 }
 
@@ -152,11 +156,12 @@ export function openAmounts(amounts: readonly Decimal[]): Decimal[] {
 }
 
 export interface OpenAdvance {
-  source: 'REQUEST' | 'CASH_BOOK';
-  /** Payment request id, or cash book row id. */
+  source: 'REQUEST' | 'CASH_BOOK' | 'OPENING';
+  /** Payment request id, cash book row id, or opening balance id. */
   id: string;
-  number: string;
-  journalEntryId: string;
+  /** null for an opening balance, which has neither a number nor a journal. */
+  number: string | null;
+  journalEntryId: string | null;
   day: string;
   description: string;
   /** As posted: negative for a return. */
@@ -171,6 +176,7 @@ export interface EmployeeStanding {
   employeeId: string | null;
   balance: Decimal;
   requestBalance: Decimal;
+  /** What the cash book closes: its own advances and the opening balances. */
   cashBookBalance: Decimal;
   /** Age of the oldest advance still open. */
   oldestDays: number;
@@ -183,13 +189,14 @@ function standingOf(employeeId: string | null, facts: AdvanceFacts, asOf: string
     source: 'REQUEST', id: r.id, number: r.number, journalEntryId: r.journalEntryId, day: r.day, description: r.description,
     amount: r.amount, remaining: requestRemaining(r, asOf), ageDays: daysBetween(r.day, asOf), settlementStatus: r.settlementStatus,
   }));
-  const amounts = facts.cashBook.map((r) => r.amount);
+  const rows = [
+    ...facts.openings.map((o) => ({ source: 'OPENING' as const, id: o.id, number: null, journalEntryId: null, day: o.day, description: o.notes ?? '', amount: o.amount })),
+    ...facts.cashBook.map((r) => ({ source: 'CASH_BOOK' as const, id: r.id, number: r.number, journalEntryId: r.journalEntryId, day: r.day, description: r.description, amount: r.amount })),
+  ].sort((a, b) => a.day.localeCompare(b.day));
+  const amounts = rows.map((r) => r.amount);
   // Rows without an employee may belong to different people: none of them closes another.
   const open = employeeId === null ? amounts : openAmounts(amounts);
-  const cashBook = facts.cashBook.map((r, i): OpenAdvance => ({
-    source: 'CASH_BOOK', id: r.id, number: r.number, journalEntryId: r.journalEntryId, day: r.day, description: r.description,
-    amount: r.amount, remaining: open[i], ageDays: daysBetween(r.day, asOf), settlementStatus: null,
-  }));
+  const cashBook = rows.map((r, i): OpenAdvance => ({ ...r, remaining: open[i], ageDays: daysBetween(r.day, asOf), settlementStatus: null }));
   const requestBalance = sum(requests.map((d) => d.remaining));
   const cashBookBalance = sum(cashBook.map((d) => d.remaining));
   const documents = [...requests, ...cashBook].filter((d) => !d.remaining.isZero()).sort((a, b) => a.day.localeCompare(b.day));
@@ -209,8 +216,9 @@ function groupByEmployee<T extends { employeeId: string | null }>(docs: readonly
 export function advanceStandings(facts: AdvanceFacts, asOf: string): EmployeeStanding[] {
   const requests = groupByEmployee(facts.requests.filter((r) => r.day <= asOf));
   const cashBook = groupByEmployee(facts.cashBook.filter((r) => r.day <= asOf));
-  return [...new Set([...requests.keys(), ...cashBook.keys()])]
-    .map((id) => standingOf(id, { requests: requests.get(id) ?? [], cashBook: cashBook.get(id) ?? [] }, asOf))
+  const openings = groupByEmployee(facts.openings.filter((o) => o.day <= asOf));
+  return [...new Set([...requests.keys(), ...cashBook.keys(), ...openings.keys()])]
+    .map((id) => standingOf(id, { requests: requests.get(id) ?? [], cashBook: cashBook.get(id) ?? [], openings: openings.get(id) ?? [] }, asOf))
     .filter((s) => s.documents.length > 0)
     .sort((a, b) => Number(b.employeeId === null) - Number(a.employeeId === null) || b.balance.cmp(a.balance)
       || String(a.employeeId).localeCompare(String(b.employeeId)));

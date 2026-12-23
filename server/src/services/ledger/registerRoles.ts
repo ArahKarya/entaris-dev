@@ -20,13 +20,14 @@ export type RegisterAccountRole = (typeof REGISTER_ACCOUNT_ROLES)[number];
 
 /**
  * Register roles closed to free journals. A role is added in the change that brings the module flow
- * replacing those journals, never earlier: EMPLOYEE_ADVANCE with the opening balance per employee
- * (10.E2b).
+ * replacing those journals, never earlier: FIXED_ASSET came with the acquisition sources and opening
+ * balance (10.A4b), EMPLOYEE_ADVANCE with the opening balance per employee (10.E2b).
  */
 export const ENFORCED_REGISTER_ROLES: readonly RegisterAccountRole[] = [
   'FIXED_ASSET',
   'ACCUM_DEPRECIATION',
   'PROJECT_GUARANTEE',
+  'EMPLOYEE_ADVANCE',
   'EMPLOYEE_REIMBURSE_PAYABLE',
 ];
 
@@ -38,6 +39,6 @@ export const REGISTER_HINTS: Readonly<Record<RegisterAccountRole, string>> = {
   FIXED_ASSET: 'Akun aset tetap hanya lewat modul Aset Tetap.',
   ACCUM_DEPRECIATION: 'Penyusutan hanya lewat modul Aset Tetap.',
   PROJECT_GUARANTEE: 'Setoran dan settlement jaminan hanya lewat modul Uang Jaminan Proyek.',
-  EMPLOYEE_ADVANCE: 'Uang muka karyawan hanya lewat Pengajuan Dana atau baris kasbon Buku Kas.',
+  EMPLOYEE_ADVANCE: 'Uang muka karyawan hanya lewat Pengajuan Dana, baris kasbon Buku Kas, atau saldo awal per karyawan.',
   EMPLOYEE_REIMBURSE_PAYABLE: 'Hutang reimburse karyawan hanya lewat Pengajuan Dana.',
 };

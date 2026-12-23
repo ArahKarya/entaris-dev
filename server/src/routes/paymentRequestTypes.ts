@@ -5,8 +5,9 @@ import { Router } from 'express';
 import { prisma } from '../lib/prisma';
 import type { AuthRequest } from '../middleware/auth';
 import { validateBody } from '../utils/validate';
-import { handleRouteError } from '../utils/errors';
+import { BusinessError, handleRouteError } from '../utils/errors';
 import { PaymentRequestTypeSchema } from '../utils/schemas';
+import { isAdvanceKind } from '../services/paymentRequestRules';
 import { TYPE_DEFAULT_ACCOUNT_LABEL, assertDetailAccount, assertTypeDefaultAccount } from '../services/paymentRequestService';
 
 const router = Router();
@@ -21,6 +22,18 @@ async function assertDefaultAccount(type: { defaultExpenseAccountId?: string | n
   if (!type.defaultExpenseAccountId) return;
   if (type.isActive) await assertTypeDefaultAccount(prisma, type.defaultExpenseAccountId);
   else await assertDetailAccount(prisma, type.defaultExpenseAccountId, TYPE_DEFAULT_ACCOUNT_LABEL);
+}
+
+/** Error code: an advance type saved without a settlement. */
+export const ADVANCE_TYPE_NEEDS_SETTLEMENT = 'ADVANCE_TYPE_NEEDS_SETTLEMENT';
+
+/** An advance type always requires a settlement, the only way its advances are cleared; other kinds as sent, default off. */
+function settlementFlag(type: { kind: string; requiresSettlement?: boolean }): boolean {
+  if (!isAdvanceKind(type.kind)) return type.requiresSettlement ?? false;
+  if (type.requiresSettlement === false) {
+    throw new BusinessError('Jenis uang muka dan perjalanan dinas selalu wajib dipertanggungjawabkan.', ADVANCE_TYPE_NEEDS_SETTLEMENT);
+  }
+  return true;
 }
 
 // GET / — active types (form); ?all=1 also returns inactive ones (settings).
@@ -42,11 +55,12 @@ router.post('/', async (req: AuthRequest, res) => {
   const body = validateBody(PaymentRequestTypeSchema, req.body, res);
   if (!body) return;
   try {
+    const requiresSettlement = settlementFlag(body);
     await assertDefaultAccount(body);
     const exists = await prisma.paymentRequestType.findUnique({ where: { code: body.code } });
     if (exists) return res.status(400).json({ error: 'Kode jenis pengajuan sudah dipakai.' });
     const type = await prisma.paymentRequestType.create({
-      data: { ...body, description: body.description || null, defaultExpenseAccountId: body.defaultExpenseAccountId ?? null },
+      data: { ...body, requiresSettlement, description: body.description || null, defaultExpenseAccountId: body.defaultExpenseAccountId ?? null },
       include: INCLUDE,
     });
     return res.status(201).json(type);
@@ -60,12 +74,13 @@ router.put('/:id', async (req: AuthRequest, res) => {
   if (!body) return;
   try {
     const id = req.params.id as string;
+    const requiresSettlement = settlementFlag(body);
     await assertDefaultAccount(body);
     const dup = await prisma.paymentRequestType.findFirst({ where: { code: body.code, NOT: { id } } });
     if (dup) return res.status(400).json({ error: 'Kode jenis pengajuan sudah dipakai.' });
     const type = await prisma.paymentRequestType.update({
       where: { id },
-      data: { ...body, description: body.description || null, defaultExpenseAccountId: body.defaultExpenseAccountId ?? null },
+      data: { ...body, requiresSettlement, description: body.description || null, defaultExpenseAccountId: body.defaultExpenseAccountId ?? null },
       include: INCLUDE,
     });
     return res.json(type);

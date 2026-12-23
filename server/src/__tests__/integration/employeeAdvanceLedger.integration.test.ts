@@ -268,7 +268,11 @@ d('GET /payment-requests/advances', () => {
 
   it('counts the line on the advance account of a payment with more lines', async () => {
     await inWorld(async (tx, w) => {
-      const paid = await paidOrdinary(tx, w, '2472-06-03', [[w.registers.employeeAdvance.id, 2 * JT], [w.accounts.expense.id, 10_000]]);
+      const advanceId = w.registers.employeeAdvance.id;
+      // Paid while the account was still open to request lines.
+      await mapRegisterRole(tx, 'EMPLOYEE_ADVANCE', (await leaf(tx, 'KASBON-LAIN', 'ASSET', 'CURRENT_ASSET', 'OPERATING')).id);
+      const paid = await paidOrdinary(tx, w, '2472-06-03', [[advanceId, 2 * JT], [w.accounts.expense.id, 10_000]]);
+      await mapRegisterRole(tx, 'EMPLOYEE_ADVANCE', advanceId);
       expect(await balanceOf(w, DEC31, paid.employeeId)).toBe(2 * JT);
       expect(await accountOf(w, DEC31)).toMatchObject({ gl: 2 * JT, register: 2 * JT });
     });

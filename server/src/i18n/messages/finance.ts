@@ -874,7 +874,7 @@ export const FINANCE_MESSAGES: MessageDictionary = {
   " Akun aset tetap hanya lewat modul Aset Tetap.": " Fixed asset accounts are posted only through the Fixed Assets module.",
   " Penyusutan hanya lewat modul Aset Tetap.": " Depreciation is posted only through the Fixed Assets module.",
   " Setoran dan settlement jaminan hanya lewat modul Uang Jaminan Proyek.": " Guarantee deposits and settlements are posted only through the Project Guarantees module.",
-  " Uang muka karyawan hanya lewat Pengajuan Dana atau baris kasbon Buku Kas.": " Employee advances are posted only through Payment Requests or the cash book's advance lines.",
+  " Uang muka karyawan hanya lewat Pengajuan Dana, baris kasbon Buku Kas, atau saldo awal per karyawan.": " Employee advances go only through Payment Requests, the cash book's advance lines, or an opening balance per employee.",
   " Hutang reimburse karyawan hanya lewat Pengajuan Dana.": " The employee reimbursement payable is posted only through Payment Requests.",
   " Butuh hak Jurnal ke akun kontrol (journal.control), atau gunakan modul Aset Tetap.": " Requires the Journal to control accounts right (journal.control), or use the Fixed Assets module.",
   " Perbaiki pemetaannya di Akun Sistem.": " Correct its mapping in System Accounts.",
@@ -890,7 +890,7 @@ export const FINANCE_MESSAGES: MessageDictionary = {
   "Pengajuan {0} milik {1}, bukan karyawan baris ini.": "Payment request {0} belongs to {1}, not to the employee on this line.",
   "karyawan lain": "another employee",
   "Pengajuan {0} belum dipertanggungjawabkan. Catat sisa uangnya lewat Pertanggungjawaban di Pengajuan Dana, bukan di Buku Kas.": "Payment request {0} is not settled yet. Record the remaining money through its settlement in Payment Requests, not in the cash book.",
-  "Pengajuan {0} dibayar tanpa pertanggungjawaban, jadi pengembaliannya belum bisa dicatat. Wajibkan pertanggungjawaban di jenis pengajuannya, lalu batalkan dan ulangi pembayarannya.": "Payment request {0} was paid without a settlement, so its return cannot be recorded yet. Require a settlement on its request type, then cancel the payment and pay it again.",
+  "Pengajuan {0} dibayar tanpa pertanggungjawaban, jadi pengembaliannya belum bisa dicatat. Batalkan dulu jurnal manual yang pernah menutupnya (bila ada), lalu batalkan dan ulangi pembayarannya supaya pertanggungjawabannya terbuka.": "Payment request {0} was paid without a settlement, so its return cannot be recorded yet. First cancel the manual journal that cleared it, if there is one, then cancel the payment and pay it again to open its settlement.",
   "Pengembalian {0} melebihi sisa kasbon Buku Kas {1} per {2} ({3}).": "A return of {0} is more than the remaining cash book advance of {1} as of {2} ({3}).",
   "Pengembalian {0} melebihi sisa kasbon Buku Kas {1} per {2} ({3}). Uang muka pengajuan {4} diselesaikan lewat Pertanggungjawaban di Pengajuan Dana.": "A return of {0} is more than the remaining cash book advance of {1} as of {2} ({3}). The advance of payment request {4} is closed through its settlement in Payment Requests.",
   "Kasbon ini sudah dikembalikan oleh {0}. Pindahkan atau batalkan pengembaliannya dulu.": "This advance was already returned by {0}. Move or cancel the return first.",
@@ -898,4 +898,15 @@ export const FINANCE_MESSAGES: MessageDictionary = {
   "Jurnal baris ini sudah dibatalkan, jadi karyawannya tidak bisa ditetapkan.": "The journal of this line is cancelled, so its employee cannot be set.",
   "Gagal mengambil daftar karyawan.": "Failed to load the employees.",
   "Gagal menetapkan karyawan baris Buku Kas.": "Failed to set the employee of the cash book line.",
+  // employee advances (E8-R11): services/employeeAdvanceOpening.ts, routes/paymentRequests.ts, routes/paymentRequestTypes.ts
+  "Tanggal saldo awal kasbon harus antara tanggal cut-over {0} dan hari ini {1}.": "The day of an employee advance opening balance must be between the cut-over date {0} and today {1}.",
+  "Akun {0} {1} juga dipakai peran {2}, jadi saldonya belum tentu uang muka karyawan. Petakan Uang Muka Karyawan ke akun tersendiri dulu.": "Account {0} {1} is also used by the role {2}, so its balance may not be employee advances. Map Employee advances to an account of its own first.",
+  "Saldo {0} {1} yang belum terdaftar per karyawan paling banyak Rp {2} sejak {3}, kurang dari Rp {4}. Betulkan jumlah atau tanggalnya; kasbon Buku Kas tanpa karyawan ditetapkan karyawannya, bukan didaftarkan di sini.": "The balance of {0} {1} not yet registered per employee is at most Rp {2} from {3} on, less than Rp {4}. Correct the amount or the day; a cash book advance without an employee gets its employee set, it is not registered here.",
+  "Saldo {0} {1} yang belum terdaftar per karyawan paling banyak Rp {2} sejak {3}, kurang dari Rp {4}. Betulkan jumlah atau tanggalnya; kasbon Buku Kas tanpa karyawan ditetapkan karyawannya, bukan didaftarkan di sini. Pengajuan {5} dibayar tanpa pertanggungjawaban dan masih tercatat penuh: bila sudah ditutup jurnal manual, batalkan dulu jurnal itu, lalu batalkan, ulangi, dan pertanggungjawabkan pembayarannya.": "The balance of {0} {1} not yet registered per employee is at most Rp {2} from {3} on, less than Rp {4}. Correct the amount or the day; a cash book advance without an employee gets its employee set, it is not registered here. Payment request {5} was paid without a settlement and is still registered in full: if a manual journal already cleared it, cancel that journal first, then cancel the payment, pay it again and settle it.",
+  // services/employeeAdvanceCover.ts
+  "Tanpa jumlah ini saldo {0} {1} kurang Rp {2} dari kasbon yang terdaftar per karyawan. Batalkan dulu saldo awal kasbon karyawan yang memakainya.": "Without this amount the balance of {0} {1} is Rp {2} short of the advances registered per employee. Cancel the opening balance of the employee it was registered for first.",
+  "Saldo awal kasbon tidak ditemukan.": "Employee advance opening balance not found.",
+  "Gagal menyimpan saldo awal kasbon.": "Failed to save the employee advance opening balance.",
+  "Gagal membatalkan saldo awal kasbon.": "Failed to cancel the employee advance opening balance.",
+  "Jenis uang muka dan perjalanan dinas selalu wajib dipertanggungjawabkan.": "Advance and business trip types always require a settlement.",
 };

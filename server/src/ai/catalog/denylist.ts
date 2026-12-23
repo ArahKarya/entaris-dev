@@ -194,6 +194,13 @@ export const DENY_RULES: DenyRule[] = [
       'Memutus pengajuan AIRA berstatus Perlu Cek (eksekusi terputus, mungkin sudah tercatat). Hanya manusia yang memeriksa data dan memutuskan; agen tidak boleh menilai hasil eksekusinya sendiri lalu menjalankannya ulang.',
   },
   {
+    id: 'employee-advance-opening',
+    category: 'destruktif-sistem',
+    exact: ['POST /api/payment-requests/advances/openings', 'POST /api/payment-requests/advances/openings/:id/cancel'],
+    reason:
+      'Menetapkan siapa yang menanggung saldo Uang Muka Karyawan (1.5.6) dari sebelum go-live, atau membatalkannya. Penetapan utang seseorang hanya oleh manusia pemegang journal.control di Entaris; agen cukup membaca payreq_advances_ledger.',
+  },
+  {
     id: 'notification-job',
     category: 'infra',
     exact: ['POST /api/notifications/check'],

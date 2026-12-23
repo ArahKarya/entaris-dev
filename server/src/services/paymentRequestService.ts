@@ -672,10 +672,8 @@ export async function payPaymentRequestInTx(tx: Tx, id: string, actor: Actor, in
   await claimStatus(tx, id, ['APPROVED'], {
     ...paidColumns(input, actor.id, date, now),
     ...billAck?.data,
-    // Posting account follows the type KIND (advance kinds → DR 1.5.6); whether a
-    // settlement is REQUIRED follows ONLY type.requiresSettlement. An advance type
-    // that does not require settlement stays untracked here (clear 1.5.6 by journal).
-    settlementStatus: initialSettlementStatus(pr.type.kind, pr.type.requiresSettlement),
+    // An advance (DR 1.5.6) always opens a settlement, whatever its type says today.
+    settlementStatus: initialSettlementStatus(pr.type.kind),
   });
 
   // Vendor payees carry their party onto the journal so Kas & Bank shows the vendor name.
