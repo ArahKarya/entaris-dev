@@ -10,12 +10,12 @@
 // TRAVEL) / CR kas-bank. Cancel payment voids that journal.
 // Settlement (/:id/settlement/*): requester submits
 // realization lines, supervisor approves, Finance verifies accounts and posts
-// DR beban / CR Uang Muka Karyawan (+ kas-bank for sisa / kurang bayar).
+// DR beban / CR Uang Muka Karyawan (+ kas-bank for sisa / kurang bayar), one journal per expense month.
 import { Router, type Response } from 'express';
 import multer from 'multer';
 import { prisma } from '../lib/prisma';
 import { logger } from '../lib/logger';
-import type { AuthRequest } from '../middleware/auth';
+import { requireCap, type AuthRequest } from '../middleware/auth';
 import { validateBody } from '../utils/validate';
 import { BusinessError, handleRouteError } from '../utils/errors';
 import { firstString, parseListPaging, parseSort } from '../utils/listQuery';
@@ -44,7 +44,7 @@ import {
   PaymentRequestVerifySchema,
 } from '../utils/schemas';
 import { ACTIVE_REQUEST_JOURNAL } from '../services/paymentRequestJournals';
-import { can, isSuperAdminRole } from '../services/permissionService';
+import { can, hasCap, isSuperAdminRole } from '../services/permissionService';
 import eamRoutes from './paymentRequestEam';
 import {
   PR_MODULE,
@@ -369,7 +369,7 @@ router.get('/:id', async (req: AuthRequest, res) => {
         decide: settleDecide.ok,
         step: settleDecide.ok ? settleDecide.step : null,
         post: settleDecide.ok && settleDecide.step === 'FINANCE',
-        cancelPosting: checkCancelSettlementPosting(pr, ctx).ok,
+        cancelPosting: checkCancelSettlementPosting(pr, ctx).ok && (await hasCap(ctx.role, 'doc.cancel')),
       },
     };
     const outstanding = pr.status === 'PAID' && (OUTSTANDING_SETTLEMENT_STATUSES as readonly string[]).includes(pr.settlementStatus ?? '');
@@ -546,7 +546,7 @@ router.post('/:id/settlement/return', async (req: AuthRequest, res) => {
   });
 });
 
-// POST /:id/settlement/preview — DR/CR journal preview for the finance step (nothing saved).
+// POST /:id/settlement/preview — dated journals, problems and warnings for the finance step (nothing saved).
 router.post('/:id/settlement/preview', async (req: AuthRequest, res) => {
   const body = validateBody(PaymentRequestSettlementPreviewSchema, req.body ?? {}, res);
   if (!body) return;
@@ -567,12 +567,13 @@ router.post('/:id/settlement/post', async (req: AuthRequest, res) => {
   return runTransition(res, 'POST /payment-requests/:id/settlement/post', 'Gagal memposting pertanggungjawaban.', async (tx) => {
     await visibleRequest(req.params.id as string, ctx);
     const out = await postSettlementInTx(tx, req.params.id as string, ctx, body);
-    logger.info({ id: out.request.id, journal: out.journal.entryNumber, mode: out.preview.mode, by: ctx.id }, 'Payment request settlement posted');
+    logger.info({ id: out.request.id, journals: out.journals.map((j) => j.entryNumber), mode: out.preview.mode, by: ctx.id }, 'Payment request settlement posted');
     return out;
   });
 });
 
-router.post('/:id/settlement/cancel-posting', async (req: AuthRequest, res) => {
+// Voids every settlement journal, so it needs doc.cancel on top of the Finance permission.
+router.post('/:id/settlement/cancel-posting', requireCap('doc.cancel'), async (req: AuthRequest, res) => {
   const body = validateBody(PaymentRequestReasonSchema, req.body, res);
   if (!body) return;
   const ctx = await viewerOf(req);

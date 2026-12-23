@@ -97,7 +97,7 @@ async function paidAdvance(tx: Tx, spent: number): Promise<World> {
 }
 
 const settle = (tx: Tx, x: World, day: string) =>
-  postSettlementInTx(tx, x.requestId, x.finance, { settlementDate: `${Y}-${day}`, cashAccountId: x.w.accounts.cash.id });
+  postSettlementInTx(tx, x.requestId, x.finance, { settlementDate: `${Y}-${day}`, cashAccountId: x.w.accounts.cash.id }, { now: new Date(`${Y}-06-01T03:00:00Z`) });
 
 const rowsOf = async (tx: Tx, paymentRequestId: string) => {
   const rows = await tx.paymentRequestJournal.findMany({ where: { paymentRequestId }, orderBy: { originDay: 'asc' } });

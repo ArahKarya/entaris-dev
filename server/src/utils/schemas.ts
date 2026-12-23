@@ -1303,7 +1303,11 @@ export const TestTelegramSchema = z.object({
 });
 
 // Pengajuan Pembayaran (Payment Request)
-const IsoDay = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'Format tanggal harus YYYY-MM-DD.');
+/** A calendar day that exists: 2026-02-31 would otherwise roll over to March and be booked in the wrong month. */
+const IsoDay = z
+  .string()
+  .regex(/^\d{4}-\d{2}-\d{2}$/, 'Format tanggal harus YYYY-MM-DD.')
+  .refine((d) => !Number.isNaN(Date.parse(`${d}T00:00:00.000Z`)) && new Date(`${d}T00:00:00.000Z`).toISOString().startsWith(d), 'Tanggal tidak valid.');
 const optText = (max: number) => z.string().trim().max(max).nullable().optional();
 
 const TravelCategorySchema = z.enum(['TRANSPORT', 'LODGING', 'PER_DIEM', 'MEALS', 'OTHER']);
@@ -1390,6 +1394,8 @@ const LineAccountsSchema = z.array(z.object({ id: z.string().min(1), expenseAcco
 
 /** Finance preview of the settlement journal (nothing is saved). */
 export const PaymentRequestSettlementPreviewSchema = z.object({
+  /** Default today: decides the month each expense is booked in. */
+  settlementDate: IsoDay.nullable().optional(),
   lineAccounts: LineAccountsSchema.optional(),
   cashAccountId: z.string().min(1).nullable().optional(),
 });
