@@ -40,8 +40,9 @@ describe('section registry and queries', () => {
   it('every query is a plain SELECT, never a write or a lock', () => {
     const [before, after] = [{ disposalJournal: false, openingAccumulated: false }, { disposalJournal: true, openingAccumulated: true }];
     const all = [
-      assetScheduleSql(TODAY), assetGlSql(before), assetGlSql(after), assetRegisterSql('COST', TODAY, before), assetRegisterSql('ACCUM', TODAY, after),
-      depreciationOrphansSql(), guaranteesSql(), guaranteeRegisterSql(TODAY), advancesSql(), advanceRegisterSql(TODAY, false), advanceRegisterSql(TODAY, true),
+      assetScheduleSql(TODAY), assetScheduleSql(TODAY, after), assetGlSql(before), assetGlSql(after), assetRegisterSql('COST', TODAY, before), assetRegisterSql('ACCUM', TODAY, after),
+      depreciationOrphansSql(), guaranteesSql(), guaranteesSql(true), guaranteeRegisterSql(TODAY), guaranteeRegisterSql(TODAY, true), advancesSql(),
+      advanceRegisterSql(TODAY, false), advanceRegisterSql(TODAY, true, true),
       paymentRequestsSql(), registerAccountsUseSql(TODAY),
     ];
     for (const q of all) {
@@ -58,6 +59,17 @@ describe('section registry and queries', () => {
     expect(after).toContain('fa.opening_accumulated = 0');
     expect(sqlOf(advanceRegisterSql(TODAY, false))).not.toContain('payment_request_journals');
     expect(sqlOf(advanceRegisterSql(TODAY, true))).toContain('payment_request_journals');
+  });
+
+  it('counts opening positions only when the database has them', () => {
+    const without = [assetScheduleSql(TODAY), assetRegisterSql('ACCUM', TODAY, { disposalJournal: false, openingAccumulated: false }), guaranteesSql(),
+      guaranteeRegisterSql(TODAY), advanceRegisterSql(TODAY, true)].map(sqlOf);
+    for (const q of without) expect(q).not.toMatch(/opening_as_of|opening_accumulated|acquisition_source|is_opening|employee_advance_openings/);
+    const o = { disposalJournal: true, openingAccumulated: true };
+    expect(sqlOf(assetScheduleSql(TODAY, o))).toContain('fa.opening_as_of AS opening_day');
+    expect(sqlOf(assetRegisterSql('COST', TODAY, o))).toContain("WHEN 'OPENING' THEN COALESCE(fa.opening_as_of");
+    expect(sqlOf(guaranteeRegisterSql(TODAY, true))).toMatch(/g\.guarantee_account_id .*g\.opening_as_of/);
+    expect(sqlOf(advanceRegisterSql(TODAY, true, true))).toContain('eo.cancelled_at IS NULL');
   });
 });
 

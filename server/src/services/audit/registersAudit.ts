@@ -29,7 +29,8 @@ import {
 } from './registersAuditMoneySql';
 import { runRecurring } from './registersAuditRecurring';
 import {
-  DISPOSAL_JOURNAL, OPENING_ACCUMULATED, REGISTERS_AUDIT_CSV_COLUMNS, REGISTERS_AUDIT_SECTION_IDS, REQUEST_JOURNALS, liveJournal, roleAccountsSql,
+  ADVANCE_OPENINGS, DISPOSAL_JOURNAL, GUARANTEE_OPENING, OPENING_ACCUMULATED, REGISTERS_AUDIT_CSV_COLUMNS, REGISTERS_AUDIT_SECTION_IDS,
+  REQUEST_JOURNALS, liveJournal, roleAccountsSql,
   type AuditContext, type AuditFinding, type ColumnRef, type RawAuditRow, type RegistersAuditRow, type RegistersAuditSection,
   type RegistersAuditSectionId, type RegistersAuditSectionResult, type Tx,
 } from './registersAuditTypes';
@@ -89,8 +90,11 @@ async function registerVsGl(tx: Tx, ctx: AuditContext, c: RegisterComparison): P
   });
 }
 
+const assetOptions = (ctx: AuditContext): AssetSqlOptions =>
+  ({ disposalJournal: ctx.has(DISPOSAL_JOURNAL), openingAccumulated: ctx.has(OPENING_ACCUMULATED) });
+
 async function runAssetGl(tx: Tx, ctx: AuditContext): Promise<AuditFinding[]> {
-  const o: AssetSqlOptions = { disposalJournal: ctx.has(DISPOSAL_JOURNAL), openingAccumulated: ctx.has(OPENING_ACCUMULATED) };
+  const o = assetOptions(ctx);
   return [
     ...(await registerVsGl(tx, ctx, {
       cause: 'cost-differs-from-gl', roles: ['FIXED_ASSET'], register: assetRegisterSql('COST', ctx.today, o), what: 'cost of Active assets',
@@ -114,7 +118,7 @@ const EXPENSE_DATES = [...cols('payment_request_lines', 'expense_date'), ...cols
 
 export const REGISTERS_AUDIT_SECTIONS: readonly RegistersAuditSection[] = [
   { id: 'asset-schedule', title: 'Depreciation schedules: months doubled or missing, totals, entries of 0, unposted entries in closed periods (open question #18)',
-    requires: PERIOD_LOCK, run: (tx, ctx) => findingsOf(tx, assetScheduleSql(ctx.today)) },
+    requires: PERIOD_LOCK, optional: [OPENING_ACCUMULATED], run: (tx, ctx) => findingsOf(tx, assetScheduleSql(ctx.today, assetOptions(ctx))) },
   { id: 'asset-gl', title: 'Fixed asset register against the ledger; Disposed without a journal; assets older than the books (open questions #3, #4)',
     requires: [...ROLE_MOVES, ...SOURCE], optional: [DISPOSAL_JOURNAL, OPENING_ACCUMULATED], run: runAssetGl },
   { id: 'depreciation-orphans', title: 'Depreciation journals no schedule entry points at; posted entries without a journal',
@@ -122,19 +126,20 @@ export const REGISTERS_AUDIT_SECTIONS: readonly RegistersAuditSection[] = [
   { id: 'recurring', title: 'Recurring journals: backlog, due days without a journal, schedule and key problems (open questions #8, #14)',
     requires: [...SOURCE, ...ROLE_MOVES, ...cols('recurring_templates', 'last_error')], run: runRecurring },
   { id: 'guarantees', title: 'Guarantees: remainders, settlement dates and amounts, former accounts, register against the ledger (open question #13)',
-    requires: [...GUARANTEES, ...SOURCE, ...ROLE_MOVES],
+    requires: [...GUARANTEES, ...SOURCE, ...ROLE_MOVES], optional: [GUARANTEE_OPENING],
     run: async (tx, ctx) => [
       ...(await registerVsGl(tx, ctx, {
-        cause: 'account-differs-from-gl', roles: ['PROJECT_GUARANTEE'], register: guaranteeRegisterSql(ctx.today), what: 'remainder of the guarantees deposited there',
+        cause: 'account-differs-from-gl', roles: ['PROJECT_GUARANTEE'], register: guaranteeRegisterSql(ctx.today, ctx.has(GUARANTEE_OPENING)),
+        what: 'remainder of the guarantees deposited there',
       })),
-      ...(await findingsOf(tx, guaranteesSql())),
+      ...(await findingsOf(tx, guaranteesSql(ctx.has(GUARANTEE_OPENING)))),
     ] },
   { id: 'advances', title: 'Employee advances: requests, settlements and cash book rows against the ledger (open questions #15, #25)',
-    requires: [...REQUESTS, ...CASH_BOOK, ...SOURCE, ...ROLE_MOVES], optional: [REQUEST_JOURNALS],
+    requires: [...REQUESTS, ...CASH_BOOK, ...SOURCE, ...ROLE_MOVES], optional: [REQUEST_JOURNALS, ADVANCE_OPENINGS],
     run: async (tx, ctx) => [
       ...(await registerVsGl(tx, ctx, {
-        cause: 'account-differs-from-gl', roles: ['EMPLOYEE_ADVANCE'], register: advanceRegisterSql(ctx.today, ctx.has(REQUEST_JOURNALS)),
-        what: 'advance requests and cash book advances',
+        cause: 'account-differs-from-gl', roles: ['EMPLOYEE_ADVANCE'], register: advanceRegisterSql(ctx.today, ctx.has(REQUEST_JOURNALS), ctx.has(ADVANCE_OPENINGS)),
+        what: 'advance requests, cash book advances and opening balances per employee',
       })),
       ...(await findingsOf(tx, advancesSql())),
     ] },
