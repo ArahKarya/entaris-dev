@@ -4,12 +4,14 @@
  * and the latest posted period can be un-posted (the page owns the confirmation
  * dialogs and the mutations). Write actions are passed in only when the user has
  * the `fixed_assets` edit permission; un-posting and cancelling a disposal also need
- * `doc.cancel`, catching up months never charged needs `journal.control`.
+ * `doc.cancel`, catching up months never charged needs `journal.control`. An old asset (LEGACY) is confirmed
+ * first (`journal.control`) instead of disposed of; a registration without a posted month can be cancelled
+ * (`doc.cancel`).
  */
 import type { ReactNode } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
-import { History, Pencil, Play, Trash2, Undo2 } from 'lucide-react';
+import { BadgeCheck, History, Pencil, Play, Trash2, Undo2 } from 'lucide-react';
 import api from '@/lib/api';
 import { formatDate, formatNumber, formatRupiah, toNumber } from '@/lib/format';
 import { cn } from '@/lib/utils';
@@ -17,9 +19,11 @@ import { Button } from '@/components/ui/button';
 import { Skeleton } from '@/components/ui/skeleton';
 import { Sheet, SheetBody, SheetContent, SheetDescription, SheetFooter, SheetHeader, SheetTitle } from '@/components/ui/sheet';
 import { EmptyState, StatusBadge } from '@/components/shared';
+import { needsConfirmation, sourceLabel } from './acquisition';
 import { DisposalSection } from './DisposalSection';
 import type { DepreciationMonth } from './disposal';
 import { accountText } from './fixed-asset-utils';
+import { JournalLink } from './JournalLink';
 import { useArrearsMonths } from './useArrearsMonths';
 import { ACTIVE_STATUS, type DepreciationEntryRow, type DepreciationPostTarget, type FixedAssetRow } from './types';
 
@@ -41,6 +45,10 @@ interface FixedAssetDetailSheetProps {
   onArrears?: (asset: FixedAssetRow, months: DepreciationMonth[]) => void;
   /** Present only with edit permission and doc.cancel; offered when the disposal has a journal. */
   onCancelDisposal?: (asset: FixedAssetRow) => void;
+  /** Present only with edit permission and journal.control; offered on an old asset. */
+  onConfirmLegacy?: (asset: FixedAssetRow) => void;
+  /** Present only with edit permission and doc.cancel; offered while no month is posted. */
+  onCancelRegistration?: (asset: FixedAssetRow) => void;
 }
 
 const num = (v: unknown) => toNumber(v as string | number | null) ?? 0;
@@ -78,6 +86,8 @@ export function FixedAssetDetailSheet({
   cancellingEntryId,
   onArrears,
   onCancelDisposal,
+  onConfirmLegacy,
+  onCancelRegistration,
 }: FixedAssetDetailSheetProps) {
   const { t } = useTranslation('finance');
   const detailQuery = useQuery({
@@ -95,6 +105,9 @@ export function FixedAssetDetailSheet({
   const busy = !!postingEntryId || !!cancellingEntryId;
   const arrears = useArrearsMonths(detailQuery.data?.depreciationEntries, isActive && !!onArrears);
   const canCancelDisposal = !!onCancelDisposal && !!asset?.disposalJournalEntry && asset.disposalJournalEntry.status !== 'Cancelled';
+
+  const isUnconfirmed = !!asset && needsConfirmation(asset);
+  const canCancelRegistration = !!onCancelRegistration && isActive && !!detailQuery.data && postedCount === 0;
 
   const methodText = (method: string) => {
     if (method === 'none') return t('fixedAssetDetailSheet.noDepreciation');
@@ -151,6 +164,19 @@ export function FixedAssetDetailSheet({
             </SheetHeader>
 
             <SheetBody className="space-y-6">
+              {isUnconfirmed && (
+                <div className="space-y-2 rounded-md border border-warning/30 bg-warning-subtle p-3 text-sm text-warning-text">
+                  <p>{t('fixedAssetDetailSheet.legacy.summary')}</p>
+                  {onConfirmLegacy ? (
+                    <Button variant="outline" size="sm" onClick={() => onConfirmLegacy(asset)}>
+                      <BadgeCheck aria-hidden />
+                      {t('fixedAssetDetailSheet.legacy.action')}
+                    </Button>
+                  ) : (
+                    <p>{t('fixedAssetDetailSheet.legacy.needsRight')}</p>
+                  )}
+                </div>
+              )}
               <dl className="grid grid-cols-2 gap-x-4 gap-y-3">
                 <Detail label={t('fixedAssetDetailSheet.fields.category')}>{asset.category}</Detail>
                 <Detail label={t('fixedAssetDetailSheet.fields.acquisitionDate')}>{formatDate(asset.acquisitionDate)}</Detail>
@@ -160,6 +186,15 @@ export function FixedAssetDetailSheet({
                   {methodText(asset.depreciationMethod)}
                 </Detail>
                 <Detail label={t('fixedAssetDetailSheet.fields.createdBy')}>{asset.user?.fullName ?? '—'}</Detail>
+                <Detail label={t('assetAcquisition.source')}>{sourceLabel(t, asset.acquisitionSource)}</Detail>
+                {asset.acquisitionJournalEntry && (
+                  <Detail label={t('fixedAssetDetailSheet.fields.acquisitionJournal')}><JournalLink journal={asset.acquisitionJournalEntry} /></Detail>
+                )}
+                {asset.openingAsOf && (
+                  <Detail label={t('assetAcquisition.openingAccumulated')}>
+                    {t('fixedAssetDetailSheet.openingFrom', { amount: formatRupiah(asset.openingAccumulated), date: formatDate(asset.openingAsOf) })}
+                  </Detail>
+                )}
                 {asset.gaAsset && (
                   <Detail label={t('fixedAssetDetailSheet.fields.eamAsset')}>
                     <span className="font-mono">{asset.gaAsset.code}</span> · {asset.gaAsset.name}
@@ -284,9 +319,15 @@ export function FixedAssetDetailSheet({
               </section>
             </SheetBody>
 
-            {isActive && (onEdit || onDispose) && (
+            {isActive && (onEdit || onDispose || canCancelRegistration) && (
               <SheetFooter>
-                {onDispose && (
+                {canCancelRegistration && (
+                  <Button variant="outline" className="text-danger-text" onClick={() => onCancelRegistration(asset)}>
+                    <Undo2 aria-hidden />
+                    {t('fixedAssetDetailSheet.cancelRegistration')}
+                  </Button>
+                )}
+                {onDispose && !isUnconfirmed && (
                   <Button variant="outline" className="text-danger-text" onClick={() => onDispose(asset)}>
                     <Trash2 aria-hidden />
                     {t('fixedAssetDetailSheet.dispose')}

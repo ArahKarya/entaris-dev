@@ -1,8 +1,9 @@
 /**
- * Import fixed assets from CSV (bulk create plus schedules, no opening-balance
- * journal). Import is blocked while any row has an error.
+ * Import fixed assets from CSV (E8-R4). One acquisition source holds for the whole file; the opening figures
+ * and the decision about closed months are columns of each row. Blocked while any row has an error, and the
+ * server registers all rows or none, naming the row it refuses.
  */
-import { useRef, useState } from 'react';
+import { useMemo, useRef, useState } from 'react';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { AlertCircle, CheckCircle2, Download, FileText, Upload } from 'lucide-react';
 import { Trans, useTranslation } from 'react-i18next';
@@ -12,67 +13,93 @@ import { formatRupiah } from '@/lib/format';
 import { cn } from '@/lib/utils';
 import { Button } from '@/components/ui/button';
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
-import { apiError } from './errors';
 import {
+  answerPayload, EMPTY_SOURCE, OPENING_MAY_DUPLICATE, REGISTRATION_SOURCES, sourceErrors, sourcePayload, type SourceErrors, type SourceValue,
+} from './acquisition';
+import { AcquisitionSourceFields } from './AcquisitionSourceFields';
+import { invalidateAssetPostings } from './disposal';
+import {
+  checkImportSource,
   downloadCsv,
   importTemplateCsv,
   parseFixedAssetImport,
   toImportPayload,
   type ParsedImportRow,
 } from './fixed-asset-utils';
-import type { CoaOption } from './types';
+import { ErrorNote, ServerQuestionBox } from './ServerQuestionBox';
+import { useRoleAccounts } from './useRoleAccounts';
+import { useServerQuestion } from './useServerQuestion';
 import { useIdempotencyKey } from '@/hooks/useIdempotencyKey';
 
 interface FixedAssetImportDialogProps {
   open: boolean;
   onOpenChange: (open: boolean) => void;
-  coa: readonly CoaOption[];
 }
 
 const MAX_ROWS = 500;
 
-export function FixedAssetImportDialog({ open, onOpenChange, coa }: FixedAssetImportDialogProps) {
+export function FixedAssetImportDialog({ open, onOpenChange }: FixedAssetImportDialogProps) {
   const { t } = useTranslation('finance');
   const qc = useQueryClient();
   const fileRef = useRef<HTMLInputElement | null>(null);
-  const [rows, setRows] = useState<ParsedImportRow[] | null>(null);
+  const [parsed, setParsed] = useState<ParsedImportRow[] | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [source, setSource] = useState<SourceValue>(EMPTY_SOURCE);
+  const [sourceIssues, setSourceIssues] = useState<SourceErrors>({});
+  const roles = useRoleAccounts(open);
+
+  const rows = useMemo(() => parsed && checkImportSource(parsed, source.source), [parsed, source.source]);
+  const body = { ...sourcePayload(source), ...toImportPayload(rows ?? []) };
+  // Closed months are decided per row, in the file.
+  const question = useServerQuestion(JSON.stringify(body), [OPENING_MAY_DUPLICATE]);
 
   // Reset on every open (adjust state during render, no effect needed).
   const [wasOpen, setWasOpen] = useState(open);
   if (open !== wasOpen) {
     setWasOpen(open);
     if (open) {
-      setRows(null);
+      setParsed(null);
       setError(null);
+      setSource(EMPTY_SOURCE);
+      setSourceIssues({});
+      question.reset();
     }
   }
 
   const { key: idempotencyKey } = useIdempotencyKey(open);
   const importMut = useMutation({
-    mutationFn: async (data: ParsedImportRow[]) =>
-      (await api.post<{ count: number; scheduleEntries: number }>('/fixed-assets/import', toImportPayload(data), { idempotencyKey })).data,
+    mutationFn: async () =>
+      (await api.post<{ count: number; scheduleEntries: number }>(
+        '/fixed-assets/import', { ...body, ...answerPayload(question.codes, question.answer) }, { idempotencyKey },
+      )).data,
     onSuccess: (d) => {
       toast.success(t('fixedAssetImportDialog.imported', { count: d.count, schedules: d.scheduleEntries }));
-      qc.invalidateQueries({ queryKey: ['fixed-assets'] });
-      qc.invalidateQueries({ queryKey: ['dashboard-fixed-assets'] });
+      invalidateAssetPostings(qc);
       onOpenChange(false);
     },
-    onError: (err) => setError(apiError(err, t('fixedAssetImportDialog.importFailed'))),
+    onError: (err) => question.onError(err, t('fixedAssetImportDialog.importFailed')),
   });
 
   const onFile = async (file: File) => {
     setError(null);
-    setRows(null);
+    setParsed(null);
     try {
-      const result = parseFixedAssetImport(await file.text(), coa);
-      if (result.ok) setRows(result.rows);
+      const result = parseFixedAssetImport(await file.text(), roles.accounts);
+      if (result.ok) setParsed(result.rows);
       else setError(result.error);
     } catch (err) {
       setError(t('fixedAssetImportDialog.readFailed', { reason: err instanceof Error ? err.message : String(err) }));
     }
   };
 
+  const submit = () => {
+    const issues = sourceErrors(t, source);
+    setSourceIssues(issues);
+    question.clearError();
+    if (Object.keys(issues).length === 0) importMut.mutate();
+  };
+
+  const assetAccounts = new Set(rows?.map((r) => r.assetAccountId));
   const errorRows = rows?.filter((r) => r.error) ?? [];
   const canImport = !!rows && rows.length > 0 && rows.length <= MAX_ROWS && errorRows.length === 0;
 
@@ -85,6 +112,18 @@ export function FixedAssetImportDialog({ open, onOpenChange, coa }: FixedAssetIm
         </DialogHeader>
 
         <div className="min-w-0 space-y-4">
+          <fieldset disabled={importMut.isPending} className="grid min-w-0 grid-cols-1 gap-4 sm:grid-cols-2">
+            <AcquisitionSourceFields
+              sources={REGISTRATION_SOURCES}
+              value={source}
+              onChange={(next) => {
+                setSource(next);
+                setSourceIssues({});
+              }}
+              errors={sourceIssues}
+              assetAccountId={assetAccounts.size === 1 ? [...assetAccounts][0] : undefined}
+            />
+          </fieldset>
           {!rows && (
             <>
               <div className="rounded-md border border-border bg-muted/50 p-3 text-xs text-muted-foreground">
@@ -112,11 +151,14 @@ export function FixedAssetImportDialog({ open, onOpenChange, coa }: FixedAssetIm
                     components={{ code: <code className="font-mono" /> }}
                   />
                 </p>
+                <p className="mt-1">
+                  <Trans t={t} i18nKey="fixedAssetImportDialog.format.opening" components={{ code: <code className="font-mono" /> }} />
+                </p>
                 <Button
                   variant="link"
                   size="sm"
                   className="mt-2 text-xs"
-                  onClick={() => downloadCsv(importTemplateCsv(coa), 'fixed-assets-import-template.csv')}
+                  onClick={() => downloadCsv(importTemplateCsv(roles.accounts), 'fixed-assets-import-template.csv')}
                 >
                   <Download aria-hidden /> {t('fixedAssetImportDialog.format.download')}
                 </Button>
@@ -136,6 +178,7 @@ export function FixedAssetImportDialog({ open, onOpenChange, coa }: FixedAssetIm
                   type="file"
                   accept=".csv,text/csv"
                   className="sr-only"
+                  disabled={roles.isLoading || roles.isError}
                   onChange={(e) => {
                     const f = e.target.files?.[0];
                     if (f) void onFile(f);
@@ -146,12 +189,7 @@ export function FixedAssetImportDialog({ open, onOpenChange, coa }: FixedAssetIm
             </>
           )}
 
-          {error && (
-            <div role="alert" className="flex items-start gap-2 rounded-md bg-danger-subtle px-3 py-2.5 text-sm text-danger-text">
-              <AlertCircle className="mt-0.5 size-4 shrink-0" aria-hidden />
-              <span>{error}</span>
-            </div>
-          )}
+          {(error || roles.isError) && <ErrorNote>{error ?? t('assetAcquisition.errors.accountsFailed')}</ErrorNote>}
 
           {rows && rows.length > 0 && (
             <>
@@ -165,7 +203,7 @@ export function FixedAssetImportDialog({ open, onOpenChange, coa }: FixedAssetIm
                     <span className="ml-2 text-danger-text">{t('fixedAssetImportDialog.overLimit', { count: MAX_ROWS })}</span>
                   )}
                 </p>
-                <Button variant="link" size="sm" onClick={() => { setRows(null); setError(null); }}>
+                <Button variant="link" size="sm" disabled={importMut.isPending} onClick={() => { setParsed(null); setError(null); }}>
                   {t('fixedAssetImportDialog.chooseAnother')}
                 </Button>
               </div>
@@ -198,7 +236,7 @@ export function FixedAssetImportDialog({ open, onOpenChange, coa }: FixedAssetIm
                         <td className="px-2 py-1.5">{r.category}</td>
                         <td className="num px-2 py-1.5">{r.acquisitionDate}</td>
                         <td className="num px-2 py-1.5 text-right">{formatRupiah(r.acquisitionCost, { symbol: false })}</td>
-                        <td className="num px-2 py-1.5 text-right">{t('fixedAssetImportDialog.monthsShort', { count: r.usefulLifeMonths })}</td>
+                        <td className="num px-2 py-1.5 text-right">{r.depreciationMethod === 'none' ? '—' : t('fixedAssetImportDialog.monthsShort', { count: r.usefulLifeMonths })}</td>
                         <td className="max-w-32 truncate px-2 py-1.5" title={r.assetAccountLabel}>
                           {r.assetAccountLabel}
                         </td>
@@ -231,6 +269,7 @@ export function FixedAssetImportDialog({ open, onOpenChange, coa }: FixedAssetIm
               )}
             </>
           )}
+          <ServerQuestionBox question={question} />
         </div>
 
         <DialogFooter>
@@ -238,7 +277,7 @@ export function FixedAssetImportDialog({ open, onOpenChange, coa }: FixedAssetIm
             {t('fixedAssetImportDialog.cancel')}
           </Button>
           {canImport && (
-            <Button onClick={() => importMut.mutate(rows)} loading={importMut.isPending}>
+            <Button onClick={submit} loading={importMut.isPending} disabled={!question.answered}>
               <Upload aria-hidden />
               {t('fixedAssetImportDialog.submit', { count: rows.length })}
             </Button>

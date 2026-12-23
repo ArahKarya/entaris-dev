@@ -789,7 +789,6 @@ export const FINANCE_MESSAGES: MessageDictionary = {
   "Laba/Rugi Pelepasan Aset": "Asset disposal gain/loss",
   "Hutang Reimburse Karyawan": "Employee reimbursement payable",
   // register accounts (step 10): services/ledger/accountGuard.ts, registerRoles.ts (hints keep their leading space), registerWarnings.ts
-  "Akumulasi Penyusutan": "Accumulated depreciation",
   "Akun uang muka atau reimburse karyawan": "Employee advance or reimbursement account",
   " Akun aset tetap hanya lewat modul Aset Tetap.": " Fixed asset accounts are posted only through the Fixed Assets module.",
   " Penyusutan hanya lewat modul Aset Tetap.": " Depreciation is posted only through the Fixed Assets module.",

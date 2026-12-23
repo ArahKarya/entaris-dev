@@ -820,7 +820,8 @@
       "assetAccount": "Asset account",
       "depreciationAccount": "Depreciation expense account",
       "accumulatedAccount": "Accumulated depreciation account",
-      "description": "Description"
+      "description": "Description",
+      "acquisitionJournal": "Acquisition journal"
     },
     "months_one": "{{count, number}} month",
     "months_other": "{{count, number}} months",
@@ -861,7 +862,14 @@
       "action": "Catch up against retained earnings",
       "failed": "Months never charged could not be checked. Reload the page."
     },
-    "cancelDisposal": "Cancel disposal"
+    "cancelDisposal": "Cancel disposal",
+    "openingFrom": "{{amount}}, as of {{date}}",
+    "legacy": {
+      "summary": "This old asset is not confirmed: its cost and accumulated depreciation have not been matched with the ledger. Confirm it before disposing of it.",
+      "action": "Confirm old asset",
+      "needsRight": "Ask a user with the right for manual journals to control accounts to confirm it."
+    },
+    "cancelRegistration": "Cancel registration"
   },
   "fixedAssetEditDialog": {
     "updated": "Asset updated.",
@@ -874,7 +882,7 @@
     "name": "Name",
     "category": "Category",
     "description": "Description",
-    "lockedNote": "Only the name, category, description, and linked EAM asset can be changed. The acquisition cost, useful life, and GL accounts are locked. Do not dispose of the asset to correct them, because a disposal posts a gain or loss.",
+    "lockedNote": "Only the name, category, description and linked EAM asset can be changed. Acquisition cost, useful life and GL accounts are locked. To correct a typing error, cancel the registration from the asset details while no depreciation is posted, then register the asset again. Do not dispose of an asset to correct it, because a disposal posts a gain or loss.",
     "cancel": "Cancel",
     "save": "Save changes"
   },
@@ -888,12 +896,13 @@
       "salvageValue": "Salvage value cannot be negative.",
       "assetAccount": "Choose the asset account.",
       "depreciationAccount": "Choose the depreciation expense account.",
-      "accumulatedAccount": "Choose the accumulated depreciation account."
+      "accumulatedAccount": "Choose the accumulated depreciation account.",
+      "salvageTooHigh": "The salvage value cannot be higher than the cost."
     },
     "created": "Fixed asset created.",
     "createFailed": "Could not create the fixed asset.",
     "title": "Add fixed asset",
-    "description": "A monthly straight-line depreciation schedule is created automatically after the acquisition date.",
+    "description": "The asset is recorded with its acquisition source. A monthly straight-line depreciation schedule is created automatically.",
     "fields": {
       "name": "Asset name",
       "category": "Category",
@@ -915,13 +924,14 @@
     "importFailed": "Import failed.",
     "readFailed": "Could not read the CSV file: {{reason}}",
     "title": "Import fixed assets (CSV)",
-    "description": "Create many assets at once; depreciation schedules are created automatically.",
+    "description": "Register many assets at once from one acquisition source. All rows are saved or none.",
     "format": {
       "title": "CSV format",
       "required": "Required columns (headers are case-insensitive):",
       "accountUuid": "(account UUID)",
-      "optional": "Optional: <code>description</code>, <code>salvage_value</code>",
-      "download": "Download template"
+      "optional": "Optional: <code>description</code>, <code>salvage_value</code>, <code>depreciation_method</code> (straight_line, or none for land)",
+      "download": "Download template",
+      "opening": "Opening balance: <code>opening_accumulated</code> is required, <code>remaining_months</code> while something is left to depreciate. Months in a closed fiscal year: <code>closed_months</code> is IN_OPENING (already charged) or ARREARS (catch up). Amounts without thousands separators."
     },
     "choose": "Choose CSV file",
     "chooseAnother": "Choose another file",
@@ -985,7 +995,8 @@
       "dateRange": "Acquisition date range",
       "category": "Category",
       "allCategories": "All categories",
-      "categorySearch": "Search categories…"
+      "categorySearch": "Search categories…",
+      "allSources": "All sources"
     },
     "table": {
       "label": "Fixed assets",
@@ -995,6 +1006,14 @@
       "title": "No fixed assets yet",
       "description": "Assets you add or import will appear here with their depreciation schedules.",
       "action": "Add your first asset"
+    },
+    "toConfirm": "To be confirmed",
+    "legacy": {
+      "label": "Old assets to be confirmed",
+      "summary_one": "{{count, number}} old asset is not confirmed against the ledger, so it cannot be disposed of yet.",
+      "summary_other": "{{count, number}} old assets are not confirmed against the ledger, so they cannot be disposed of yet.",
+      "show": "Show",
+      "viaCsv": "Confirm by CSV"
     }
   },
   "fixedAssetUtils": {
@@ -1011,8 +1030,11 @@
       "missingColumns": "Missing required columns: {{columns}}.",
       "emptyField": "{{column}} is empty",
       "invalidField": "{{column}} is not valid",
-      "unknownField": "{{column}} is not recognised",
-      "rowError": "Row {{line}}: {{errors}}"
+      "rowError": "Row {{line}}: {{errors}}",
+      "unmappedAccount": "{{column}} is not an account mapped to its role in System Accounts",
+      "notLegacy": "{{column}} is not an old asset to be confirmed",
+      "duplicateAsset": "{{column}} appears more than once",
+      "unknownJournal": "journal {{number}} was not found"
     }
   },
   "fixedAssetsPage": {
@@ -2750,5 +2772,113 @@
     "outstanding": "{{amount}} outstanding",
     "amountAria": "Offset amount for {{number}}",
     "full": "Full"
+  },
+  "assetAcquisition": {
+    "source": "Acquisition source",
+    "sourcePlaceholder": "Choose…",
+    "sourceHint": "How the cost of this asset gets into the ledger.",
+    "sources": {
+      "NEW_JOURNAL": "Post an acquisition journal",
+      "LINK_JOURNAL": "Link an existing journal",
+      "OPENING": "Opening balance",
+      "LEGACY": "Old asset"
+    },
+    "hints": {
+      "NEW_JOURNAL": "Posts: DR asset account, CR counter account, on the acquisition date.",
+      "LINK_JOURNAL": "The purchase is in the ledger already. No new acquisition journal is posted.",
+      "OPENING": "An asset owned before the cut-over date."
+    },
+    "confirmHints": {
+      "LINK_JOURNAL": "Bought after the cut-over date. Choose the journal that recorded the purchase.",
+      "OPENING": "Owned before the cut-over date, with its cost and accumulated depreciation in the ledger already. No new journal is posted."
+    },
+    "counterAccount": "Counter account",
+    "counterHint": "Cash, bank, or a lease or bank loan. Accounts payable cannot be used.",
+    "costVatHint": "Enter the cost without VAT when the VAT is credited, with VAT when it cannot be credited.",
+    "journal": "Purchase journal",
+    "journalPlaceholder": "Choose a journal…",
+    "journalSearch": "Search by number or narration…",
+    "journalHint": "A journal that debits this asset account. Several assets may share one.",
+    "journalPartial_one": "Only the latest {{count, number}} journal is shown. Search by number to find others.",
+    "journalPartial_other": "Only the latest {{count, number}} journals are shown. Search by number to find others.",
+    "journalNoAccess": "Choosing a journal needs the right to view Journals.",
+    "journalFailed": "Could not load the journals. Try again.",
+    "openingJournal": "Opening balance in the ledger",
+    "openingJournalHint": "Check the opening balance of the asset account in the Chart of Accounts first. The wrong choice records the asset twice.",
+    "openingInGl": "Already there, post nothing",
+    "openingPost": "Not yet, post an opening journal",
+    "openingAccumulated": "Opening accumulated depreciation",
+    "openingAccumulatedHint": "Up to the day before the cut-over date. If that year is closed, up to the day before the earliest open fiscal year. Enter 0 if never depreciated.",
+    "remainingMonths": "Months left",
+    "remainingMonthsHint": "Counted from the cut-over date.",
+    "method": "Depreciation method",
+    "methodNoneHint": "For land: no schedule and no depreciation accounts.",
+    "roleEmpty": "No account has this role yet. Map one in Settings, System Accounts.",
+    "confirmNotInGl": "I have checked: this is not in the opening balance of the ledger yet.",
+    "closedMonths": {
+      "label": "Depreciation of those months",
+      "IN_OPENING": "Already charged in the ledger",
+      "ARREARS": "Not charged yet, catch up now",
+      "needsRight": "Catching up months never charged needs the right for manual journals to control accounts.",
+      "accumulated": "Amount already charged",
+      "accumulatedHint": "Leave empty when it equals the depreciation schedule.",
+      "monthsHint": "Leave empty when the months left follow the schedule."
+    },
+    "errors": {
+      "source": "Choose the acquisition source.",
+      "counterAccount": "Choose the counter account.",
+      "journal": "Choose the purchase journal.",
+      "openingJournal": "Choose whether the ledger holds the opening balance already.",
+      "openingAccumulated": "Enter the opening accumulated depreciation, 0 if there is none.",
+      "openingTooHigh": "Higher than the cost less the salvage value.",
+      "remainingMonths": "Enter the months left, at least 1 (whole number).",
+      "accountsFailed": "Could not load the accounts. Close and open this again."
+    }
+  },
+  "confirmLegacyDialog": {
+    "title": "Confirm old asset",
+    "description": "{{number}} · {{name}}",
+    "posted": "Depreciation posted so far",
+    "bookValue": "Book value once confirmed",
+    "accumulatedHintPosted": "Up to the day before the cut-over date, without the {{amount}} posted from this asset's own schedule. Enter 0 if there is none.",
+    "confirmed": "Acquisition of {{number}} confirmed.",
+    "failed": "Could not confirm the old asset.",
+    "cancel": "Cancel",
+    "submit": "Confirm asset"
+  },
+  "confirmLegacyListDialog": {
+    "title": "Confirm old assets by CSV",
+    "description": "Download the list, fill in the source and the opening figures, then upload it. All rows are saved or none.",
+    "help": "Rows with an empty acquisition_source are skipped. Fill that column with:",
+    "helpOpening": "OPENING and opening_accumulated (without posted_depreciation) for assets owned before the cut-over date. remaining_months only when the schedule has run out.",
+    "helpLink": "LINK_JOURNAL and journal_number for assets bought after it. closed_months is IN_OPENING or ARREARS when some months are in a closed fiscal year.",
+    "download_one": "Download list ({{count, number}} asset)",
+    "download_other": "Download list ({{count, number}} assets)",
+    "truncated_one": "The list is limited to the first {{count, number}} asset. The rest appear once it is confirmed.",
+    "truncated_other": "The list is limited to the first {{count, number}} assets. The rest appear once these are confirmed.",
+    "file": "Completed CSV file",
+    "preview": "Assets to be confirmed",
+    "skipped_one": "{{count, number}} row skipped because acquisition_source is empty.",
+    "skipped_other": "{{count, number}} rows skipped because acquisition_source is empty.",
+    "nothingFilled": "No row has an acquisition_source yet.",
+    "tooMany_one": "At most {{count, number}} asset at once. Split the file.",
+    "tooMany_other": "At most {{count, number}} assets at once. Split the file.",
+    "loadFailed": "Could not load the old assets. Close and open this again.",
+    "confirmed_one": "{{count, number}} old asset confirmed.",
+    "confirmed_other": "{{count, number}} old assets confirmed.",
+    "submit_one": "Confirm {{count, number}} asset",
+    "submit_other": "Confirm {{count, number}} assets"
+  },
+  "cancelRegistrationDialog": {
+    "title": "Cancel this registration?",
+    "description": "{{number}} · {{name}}. Only for typing errors; dispose of an asset that was sold or broken. This cannot be undone, but the asset can be registered again.",
+    "effectVoid": "Journal {{journal}} is voided and the depreciation schedule removed.",
+    "effectKeep": "The depreciation schedule is removed. The journals in the ledger do not change.",
+    "effectNone": "The depreciation schedule is removed. This old asset has no acquisition journal, so the ledger does not change.",
+    "reason": "Reason (optional)",
+    "reasonPlaceholder": "E.g. wrong cost or wrong account",
+    "confirm": "Cancel registration",
+    "cancelled": "Registration cancelled.",
+    "failed": "Could not cancel the registration."
   }
 }

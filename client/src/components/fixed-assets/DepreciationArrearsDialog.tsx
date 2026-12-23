@@ -19,7 +19,7 @@ import { useIdempotencyKey } from '@/hooks/useIdempotencyKey';
 import { JournalPreview } from './JournalPreview';
 import { DEPRECIATION_MAY_BE_IN_OPENING, invalidateAssetPostings, periodMonth, type DepreciationMonth } from './disposal';
 import { apiError, apiErrorCode } from './errors';
-import { monthLabel } from './fixed-asset-utils';
+import { accountText, monthLabel } from './fixed-asset-utils';
 import { FIXED_ASSET_ENDPOINT, type FixedAssetRow } from './types';
 
 /** Same limits as the server's DepreciationArrearsSchema. */
@@ -110,7 +110,7 @@ export function DepreciationArrearsDialog({ asset, months, onClose, onPosted }: 
         <JournalPreview
           lines={[
             { side: 'DR', account: t('depreciationArrearsDialog.retainedEarnings'), amount: formatRupiah(total) },
-            { side: 'CR', account: `${asset.accumulatedDepAccount.accountNumber} ${asset.accumulatedDepAccount.name}`, amount: formatRupiah(total) },
+            { side: 'CR', account: accountText(asset.accumulatedDepAccount), amount: formatRupiah(total) },
           ]}
           note={t('depreciationArrearsDialog.note', { count: chosen.length })}
         />

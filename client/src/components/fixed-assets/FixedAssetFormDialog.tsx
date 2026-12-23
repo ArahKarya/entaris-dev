@@ -1,27 +1,39 @@
-/** New fixed asset dialog; the server generates the asset number and straight-line depreciation schedule. */
-import { useMemo, useState, type FormEvent } from 'react';
+/**
+ * Registers a fixed asset together with the source of its cost (E8-R4): a new journal, a journal posted
+ * before, or the opening balance. The server generates the number, the schedule and the journal, and asks
+ * back (409) about closed months or an opening that may be in the ledger already.
+ */
+import { useState, type FormEvent } from 'react';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
+import type { TFunction } from 'i18next';
 import { useTranslation } from 'react-i18next';
 import { toast } from 'sonner';
-import i18n from '@/i18n';
 import api from '@/lib/api';
 import { formatRupiah } from '@/lib/format';
 import { Button } from '@/components/ui/button';
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { Input } from '@/components/ui/input';
 import { NumberInput } from '@/components/ui/number-input';
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { controlBase } from '@/components/ui/styles';
 import { DateInput, Field } from '@/components/shared';
+import { useIdempotencyKey } from '@/hooks/useIdempotencyKey';
 import { AccountPicker } from './AccountPicker';
+import {
+  answerPayload, CLOSED_MONTHS_UNDECIDED, EMPTY_SOURCE, OPENING_MAY_DUPLICATE, REGISTRATION_SOURCES, sourceErrors, sourcePayload,
+  type SourceErrors, type SourceValue,
+} from './acquisition';
+import { AcquisitionSourceFields } from './AcquisitionSourceFields';
+import { invalidateAssetPostings } from './disposal';
 import { EamAssetPicker } from './EamAssetPicker';
-import { apiError } from './errors';
-import type { CoaOption } from './types';
+import { ServerQuestionBox } from './ServerQuestionBox';
+import { useRoleAccounts } from './useRoleAccounts';
+import { useServerQuestion } from './useServerQuestion';
+import { FIXED_ASSET_ENDPOINT } from './types';
 
 interface FixedAssetFormDialogProps {
   open: boolean;
   onOpenChange: (open: boolean) => void;
-  coa: readonly CoaOption[];
-  coaLoading?: boolean;
 }
 
 interface FormState {
@@ -29,11 +41,14 @@ interface FormState {
   category: string;
   acquisitionDate: string;
   acquisitionCost: string;
+  depreciationMethod: 'straight_line' | 'none';
   usefulLifeMonths: string;
   salvageValue: string;
   assetAccountId: string;
   depreciationAccountId: string;
   accumulatedDepAccountId: string;
+  openingAccumulated: string;
+  remainingMonths: string;
   description: string;
   gaAssetId: string;
 }
@@ -43,11 +58,14 @@ const EMPTY: FormState = {
   category: '',
   acquisitionDate: '',
   acquisitionCost: '',
+  depreciationMethod: 'straight_line',
   usefulLifeMonths: '',
   salvageValue: '0',
   assetAccountId: '',
   depreciationAccountId: '',
   accumulatedDepAccountId: '',
+  openingAccumulated: '',
+  remainingMonths: '',
   description: '',
   gaAssetId: '',
 };
@@ -55,27 +73,74 @@ const EMPTY: FormState = {
 type Errors = Partial<Record<keyof FormState, string>>;
 
 const numberClass = `${controlBase} h-10 px-3 md:h-9`;
+const isWholeMonths = (v: string) => Number(v) >= 1 && Number.isInteger(Number(v));
+/** What the schedule still has to charge. */
+const leftToDepreciate = (f: FormState, isOpening: boolean) =>
+  Number(f.acquisitionCost) - Number(f.salvageValue || 0) - (isOpening ? Number(f.openingAccumulated || 0) : 0);
 
-function validate(f: FormState): Errors {
+function validate(t: TFunction<'finance'>, f: FormState, isOpening: boolean): Errors {
   const e: Errors = {};
-  if (!f.name.trim()) e.name = i18n.t('finance:fixedAssetFormDialog.errors.name');
-  if (!f.category.trim()) e.category = i18n.t('finance:fixedAssetFormDialog.errors.category');
-  if (!f.acquisitionDate) e.acquisitionDate = i18n.t('finance:fixedAssetFormDialog.errors.acquisitionDate');
-  if (!(Number(f.acquisitionCost) > 0)) e.acquisitionCost = i18n.t('finance:fixedAssetFormDialog.errors.acquisitionCost');
-  if (!(Number(f.usefulLifeMonths) >= 1) || !Number.isInteger(Number(f.usefulLifeMonths)))
-    e.usefulLifeMonths = i18n.t('finance:fixedAssetFormDialog.errors.usefulLife');
-  if (Number(f.salvageValue || 0) < 0) e.salvageValue = i18n.t('finance:fixedAssetFormDialog.errors.salvageValue');
-  if (!f.assetAccountId) e.assetAccountId = i18n.t('finance:fixedAssetFormDialog.errors.assetAccount');
-  if (!f.depreciationAccountId) e.depreciationAccountId = i18n.t('finance:fixedAssetFormDialog.errors.depreciationAccount');
-  if (!f.accumulatedDepAccountId) e.accumulatedDepAccountId = i18n.t('finance:fixedAssetFormDialog.errors.accumulatedAccount');
+  if (!f.name.trim()) e.name = t('fixedAssetFormDialog.errors.name');
+  if (!f.category.trim()) e.category = t('fixedAssetFormDialog.errors.category');
+  if (!f.acquisitionDate) e.acquisitionDate = t('fixedAssetFormDialog.errors.acquisitionDate');
+  if (!(Number(f.acquisitionCost) > 0)) e.acquisitionCost = t('fixedAssetFormDialog.errors.acquisitionCost');
+  if (!f.assetAccountId) e.assetAccountId = t('fixedAssetFormDialog.errors.assetAccount');
+  if (f.depreciationMethod === 'none') return e;
+
+  if (!isWholeMonths(f.usefulLifeMonths)) e.usefulLifeMonths = t('fixedAssetFormDialog.errors.usefulLife');
+  if (Number(f.salvageValue || 0) < 0) e.salvageValue = t('fixedAssetFormDialog.errors.salvageValue');
+  else if (Number(f.salvageValue || 0) > Number(f.acquisitionCost)) e.salvageValue = t('fixedAssetFormDialog.errors.salvageTooHigh');
+  if (!f.depreciationAccountId) e.depreciationAccountId = t('fixedAssetFormDialog.errors.depreciationAccount');
+  if (!f.accumulatedDepAccountId) e.accumulatedDepAccountId = t('fixedAssetFormDialog.errors.accumulatedAccount');
+  if (!isOpening) return e;
+
+  const left = leftToDepreciate(f, true);
+  if (f.openingAccumulated === '' || Number(f.openingAccumulated) < 0) e.openingAccumulated = t('assetAcquisition.errors.openingAccumulated');
+  else if (left < 0 && !e.salvageValue) e.openingAccumulated = t('assetAcquisition.errors.openingTooHigh');
+  if (left > 0 && !isWholeMonths(f.remainingMonths)) e.remainingMonths = t('assetAcquisition.errors.remainingMonths');
   return e;
 }
 
-export function FixedAssetFormDialog({ open, onOpenChange, coa, coaLoading }: FixedAssetFormDialogProps) {
+/** Request body without the answers to the server's questions; a field the method or source does not use is left out. */
+function registrationBody(f: FormState, source: SourceValue) {
+  const isOpening = source.source === 'OPENING';
+  return {
+    name: f.name.trim(),
+    category: f.category.trim(),
+    description: f.description.trim() || undefined,
+    acquisitionDate: f.acquisitionDate,
+    acquisitionCost: Number(f.acquisitionCost),
+    depreciationMethod: f.depreciationMethod,
+    assetAccountId: f.assetAccountId,
+    gaAssetId: f.gaAssetId || null,
+    ...sourcePayload(source),
+    ...(f.depreciationMethod === 'none'
+      ? {}
+      : {
+          usefulLifeMonths: Number(f.usefulLifeMonths),
+          salvageValue: Number(f.salvageValue || 0),
+          depreciationAccountId: f.depreciationAccountId,
+          accumulatedDepAccountId: f.accumulatedDepAccountId,
+          ...(isOpening
+            ? { openingAccumulated: Number(f.openingAccumulated), ...(leftToDepreciate(f, true) > 0 ? { remainingMonths: Number(f.remainingMonths) } : {}) }
+            : {}),
+        }),
+  };
+}
+
+export function FixedAssetFormDialog({ open, onOpenChange }: FixedAssetFormDialogProps) {
   const { t } = useTranslation('finance');
   const qc = useQueryClient();
   const [form, setForm] = useState<FormState>(EMPTY);
   const [errors, setErrors] = useState<Errors>({});
+  const [source, setSource] = useState<SourceValue>(EMPTY_SOURCE);
+  const [sourceIssues, setSourceIssues] = useState<SourceErrors>({});
+  const roles = useRoleAccounts(open);
+
+  const isOpening = source.source === 'OPENING';
+  const isDepreciated = form.depreciationMethod !== 'none';
+  const body = registrationBody(form, source);
+  const question = useServerQuestion(JSON.stringify(body), [CLOSED_MONTHS_UNDECIDED, OPENING_MAY_DUPLICATE]);
 
   // Reset on every open (adjust state during render, no effect needed).
   const [wasOpen, setWasOpen] = useState(open);
@@ -84,57 +149,47 @@ export function FixedAssetFormDialog({ open, onOpenChange, coa, coaLoading }: Fi
     if (open) {
       setForm(EMPTY);
       setErrors({});
+      setSource(EMPTY_SOURCE);
+      setSourceIssues({});
+      question.reset();
     }
   }
-
-  // Asset and accumulated depreciation accounts under 1., expenses under 6.
-  const assetAccounts = useMemo(() => coa.filter((a) => a.accountNumber.startsWith('1.')), [coa]);
-  const expenseAccounts = useMemo(() => coa.filter((a) => a.accountNumber.startsWith('6.')), [coa]);
 
   const set = <K extends keyof FormState>(key: K, value: FormState[K]) => {
     setForm((f) => ({ ...f, [key]: value }));
     setErrors((e) => (e[key] ? { ...e, [key]: undefined } : e));
   };
 
+  const { key: idempotencyKey } = useIdempotencyKey(open);
   const createMut = useMutation({
-    mutationFn: async (f: FormState) =>
-      (
-        await api.post('/fixed-assets', {
-          name: f.name.trim(),
-          category: f.category.trim(),
-          description: f.description.trim() || undefined,
-          acquisitionDate: f.acquisitionDate,
-          acquisitionCost: Number(f.acquisitionCost),
-          usefulLifeMonths: Number(f.usefulLifeMonths),
-          salvageValue: Number(f.salvageValue || 0),
-          assetAccountId: f.assetAccountId,
-          depreciationAccountId: f.depreciationAccountId,
-          accumulatedDepAccountId: f.accumulatedDepAccountId,
-          gaAssetId: f.gaAssetId || null,
-        })
-      ).data,
+    mutationFn: async () =>
+      (await api.post(FIXED_ASSET_ENDPOINT, { ...body, ...answerPayload(question.codes, question.answer) }, { idempotencyKey })).data,
     onSuccess: () => {
       toast.success(t('fixedAssetFormDialog.created'));
-      qc.invalidateQueries({ queryKey: ['fixed-assets'] });
-      qc.invalidateQueries({ queryKey: ['dashboard-fixed-assets'] });
+      invalidateAssetPostings(qc);
       qc.invalidateQueries({ queryKey: ['ga-assets'] });
       qc.invalidateQueries({ queryKey: ['ga-asset-detail'] });
       onOpenChange(false);
     },
-    onError: (err) => toast.error(apiError(err, t('fixedAssetFormDialog.createFailed'))),
+    onError: (err) => question.onError(err, t('fixedAssetFormDialog.createFailed')),
   });
 
   const submit = (e: FormEvent) => {
     e.preventDefault();
-    const found = validate(form);
+    const found = validate(t, form, isOpening);
+    const issues = sourceErrors(t, source);
     setErrors(found);
-    if (Object.keys(found).length === 0) createMut.mutate(form);
+    setSourceIssues(issues);
+    question.clearError();
+    if (Object.keys(found).length === 0 && Object.keys(issues).length === 0) createMut.mutate();
   };
 
-  const monthly =
-    Number(form.acquisitionCost) > 0 && Number(form.usefulLifeMonths) > 0
-      ? (Number(form.acquisitionCost) - Number(form.salvageValue || 0)) / Number(form.usefulLifeMonths)
-      : null;
+  const months = Number(isOpening ? form.remainingMonths : form.usefulLifeMonths);
+  const left = leftToDepreciate(form, isOpening);
+  const monthly = left > 0 && months > 0 ? left / months : null;
+  const monthlyHint = monthly !== null ? t('fixedAssetFormDialog.fields.monthlyHint', { amount: formatRupiah(monthly) }) : undefined;
+  const accountHint = (list: readonly unknown[]) => (!roles.isLoading && !roles.isError && list.length === 0 ? t('assetAcquisition.roleEmpty') : undefined);
+  const accountError = roles.isError ? t('assetAcquisition.errors.accountsFailed') : undefined;
 
   return (
     <Dialog open={open} onOpenChange={(next) => !createMut.isPending && onOpenChange(next)}>
@@ -147,7 +202,7 @@ export function FixedAssetFormDialog({ open, onOpenChange, coa, coaLoading }: Fi
             </DialogDescription>
           </DialogHeader>
 
-          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+          <fieldset disabled={createMut.isPending} className="grid min-w-0 grid-cols-1 gap-4 sm:grid-cols-2">
             <Field label={t('fixedAssetFormDialog.fields.name')} required error={errors.name}>
               <Input value={form.name} onChange={(e) => set('name', e.target.value)} maxLength={200} />
             </Field>
@@ -169,7 +224,12 @@ export function FixedAssetFormDialog({ open, onOpenChange, coa, coaLoading }: Fi
                 />
               )}
             </Field>
-            <Field label={t('fixedAssetFormDialog.fields.acquisitionCost')} required error={errors.acquisitionCost}>
+            <Field
+              label={t('fixedAssetFormDialog.fields.acquisitionCost')}
+              required
+              error={errors.acquisitionCost}
+              hint={source.source === 'NEW_JOURNAL' ? t('assetAcquisition.costVatHint') : undefined}
+            >
               <NumberInput
                 className={numberClass}
                 min={0}
@@ -178,69 +238,137 @@ export function FixedAssetFormDialog({ open, onOpenChange, coa, coaLoading }: Fi
                 onChange={(e) => set('acquisitionCost', e.target.value)}
               />
             </Field>
-            <Field label={t('fixedAssetFormDialog.fields.usefulLife')} required error={errors.usefulLifeMonths}>
-              <NumberInput
-                className={numberClass}
-                min={1}
-                step={1}
-                inputMode="numeric"
-                value={form.usefulLifeMonths}
-                onChange={(e) => set('usefulLifeMonths', e.target.value)}
-              />
-            </Field>
-            <Field
-              label={t('fixedAssetFormDialog.fields.salvageValue')}
-              error={errors.salvageValue}
-              hint={monthly !== null ? t('fixedAssetFormDialog.fields.monthlyHint', { amount: formatRupiah(monthly) }) : undefined}
-            >
-              <NumberInput
-                className={numberClass}
-                min={0}
-                inputMode="decimal"
-                value={form.salvageValue}
-                onChange={(e) => set('salvageValue', e.target.value)}
-              />
-            </Field>
             <AccountPicker
               label={t('fixedAssetFormDialog.fields.assetAccount')}
               required
               value={form.assetAccountId}
               onChange={(v) => set('assetAccountId', v)}
-              accounts={assetAccounts}
-              loading={coaLoading}
-              error={errors.assetAccountId}
+              accounts={roles.accounts.asset}
+              loading={roles.isLoading}
+              hint={accountHint(roles.accounts.asset)}
+              error={accountError ?? errors.assetAccountId}
             />
-            <AccountPicker
-              label={t('fixedAssetFormDialog.fields.depreciationAccount')}
-              required
-              value={form.depreciationAccountId}
-              onChange={(v) => set('depreciationAccountId', v)}
-              accounts={expenseAccounts}
-              loading={coaLoading}
-              error={errors.depreciationAccountId}
+            <Field
+              label={t('assetAcquisition.method')}
+              hint={isDepreciated ? undefined : t('assetAcquisition.methodNoneHint')}
+            >
+              {(control) => (
+                <Select value={form.depreciationMethod} onValueChange={(v) => set('depreciationMethod', v === 'none' ? 'none' : 'straight_line')}>
+                  <SelectTrigger {...control}>
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="straight_line">{t('fixedAssetDetailSheet.straightLine')}</SelectItem>
+                    <SelectItem value="none">{t('fixedAssetDetailSheet.noDepreciation')}</SelectItem>
+                  </SelectContent>
+                </Select>
+              )}
+            </Field>
+            {isDepreciated && (
+              <>
+                <Field label={t('fixedAssetFormDialog.fields.usefulLife')} required error={errors.usefulLifeMonths}>
+                  <NumberInput
+                    className={numberClass}
+                    min={1}
+                    step={1}
+                    inputMode="numeric"
+                    value={form.usefulLifeMonths}
+                    onChange={(e) => set('usefulLifeMonths', e.target.value)}
+                  />
+                </Field>
+                <Field
+                  label={t('fixedAssetFormDialog.fields.salvageValue')}
+                  error={errors.salvageValue}
+                  hint={isOpening ? undefined : monthlyHint}
+                >
+                  <NumberInput
+                    className={numberClass}
+                    min={0}
+                    inputMode="decimal"
+                    value={form.salvageValue}
+                    onChange={(e) => set('salvageValue', e.target.value)}
+                  />
+                </Field>
+                <AccountPicker
+                  label={t('fixedAssetFormDialog.fields.depreciationAccount')}
+                  required
+                  value={form.depreciationAccountId}
+                  onChange={(v) => set('depreciationAccountId', v)}
+                  accounts={roles.accounts.expense}
+                  loading={roles.isLoading}
+                  hint={accountHint(roles.accounts.expense)}
+                  error={accountError ?? errors.depreciationAccountId}
+                />
+                <AccountPicker
+                  label={t('fixedAssetFormDialog.fields.accumulatedAccount')}
+                  required
+                  value={form.accumulatedDepAccountId}
+                  onChange={(v) => set('accumulatedDepAccountId', v)}
+                  accounts={roles.accounts.accumulated}
+                  loading={roles.isLoading}
+                  hint={accountHint(roles.accounts.accumulated)}
+                  error={accountError ?? errors.accumulatedDepAccountId}
+                />
+              </>
+            )}
+            <AcquisitionSourceFields
+              sources={REGISTRATION_SOURCES}
+              value={source}
+              onChange={(next) => {
+                setSource(next);
+                setSourceIssues({});
+              }}
+              errors={sourceIssues}
+              assetAccountId={form.assetAccountId || undefined}
             />
-            <AccountPicker
-              label={t('fixedAssetFormDialog.fields.accumulatedAccount')}
-              required
-              value={form.accumulatedDepAccountId}
-              onChange={(v) => set('accumulatedDepAccountId', v)}
-              accounts={assetAccounts}
-              loading={coaLoading}
-              error={errors.accumulatedDepAccountId}
-            />
-            <Field label={t('fixedAssetFormDialog.fields.description')}>
+            {isOpening && isDepreciated && (
+              <>
+                <Field
+                  label={t('assetAcquisition.openingAccumulated')}
+                  required
+                  error={errors.openingAccumulated}
+                  hint={t('assetAcquisition.openingAccumulatedHint')}
+                >
+                  <NumberInput
+                    className={numberClass}
+                    min={0}
+                    inputMode="decimal"
+                    value={form.openingAccumulated}
+                    onChange={(e) => set('openingAccumulated', e.target.value)}
+                  />
+                </Field>
+                <Field
+                  label={t('assetAcquisition.remainingMonths')}
+                  required={left > 0}
+                  error={errors.remainingMonths}
+                  hint={monthlyHint ?? t('assetAcquisition.remainingMonthsHint')}
+                >
+                  <NumberInput
+                    className={numberClass}
+                    min={1}
+                    step={1}
+                    inputMode="numeric"
+                    value={form.remainingMonths}
+                    onChange={(e) => set('remainingMonths', e.target.value)}
+                  />
+                </Field>
+              </>
+            )}
+            <Field label={t('fixedAssetFormDialog.fields.description')} className="sm:col-span-2">
               <Input value={form.description} onChange={(e) => set('description', e.target.value)} maxLength={500} />
             </Field>
             <div className="sm:col-span-2">
               <EamAssetPicker value={form.gaAssetId} onChange={(v) => set('gaAssetId', v)} enabled={open} />
             </div>
-          </div>
+          </fieldset>
+
+          <ServerQuestionBox question={question} />
 
           <DialogFooter>
             <Button type="button" variant="outline" onClick={() => onOpenChange(false)} disabled={createMut.isPending}>
               {t('fixedAssetFormDialog.cancel')}
             </Button>
-            <Button type="submit" loading={createMut.isPending}>
+            <Button type="submit" loading={createMut.isPending} disabled={!question.answered}>
               {t('fixedAssetFormDialog.save')}
             </Button>
           </DialogFooter>

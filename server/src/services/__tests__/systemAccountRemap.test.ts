@@ -280,13 +280,16 @@ describe('architecture: the remap escapes stay in the remap (plan §2.3)', () =>
     expect(users(/\blineRules\b/)).toEqual([
       'services/assets/fixedAssetAcquisition.ts',
       'services/assets/fixedAssetDisposal.ts',
+      // The advance line of a cash book row, an account the server sets (plan step 10 §2.9).
       'services/cashBookDraftPost.ts',
       'services/gaVehicleServiceJournal.ts',
       'services/inventory/manualMovement.ts',
       'services/ledger/accountGuard.ts',
       'services/ledger/openingBalance.ts',
       'services/ledger/postJournal.ts',
+      // Forwards the lineRules of its caller (postJournalInTx).
       'services/paymentRequestService.ts',
+      // Advance and reimbursement payable lines of a settlement, accounts the server sets (plan §2.7).
       'services/paymentRequestSettlementService.ts',
       'services/systemAccountRemap.ts',
     ]);

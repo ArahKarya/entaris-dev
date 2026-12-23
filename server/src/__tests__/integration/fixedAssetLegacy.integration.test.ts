@@ -3,6 +3,7 @@
  * fixture years 2447-2448.
  * - OPENING: a 100 jt machine with 60 jt accumulated in the opening balance becomes book value 40 jt and
  *   its schedule spreads the 40 jt; the ledger limits what is confirmed; posted months stay as they are.
+ *   Disposed of afterwards, it leaves both accounts at 0 with the real gain.
  * - LINK_JOURNAL: the purchase journal carries the cost; months of a closed year are decided at once. A
  *   journal after the first depreciation is accepted only when the asset cannot be registered again.
  * - A list is all or nothing. A disposed asset is accepted from code only (step 11).
@@ -23,7 +24,10 @@ import { systemAccounts } from '../../services/systemAccounts';
 import { invalidatePermissionCache } from '../../services/permissionService';
 import { assetRegisterAsOf } from '../../services/assets/assetRegisterAsOf';
 import { ACQUISITION_EXCEEDS_JOURNAL, ACQUISITION_JOURNAL_TOO_LATE } from '../../services/assets/fixedAssetAcquisition';
-import { OPENING_ACCUMULATED_TOO_HIGH, OPENING_REMAINING_MONTHS_REQUIRED } from '../../services/assets/fixedAssetCreate';
+import {
+  OPENING_ACCUMULATED_TOO_HIGH, OPENING_REMAINING_MONTHS_REQUIRED, createFixedAssetInTx, type FixedAssetInput,
+} from '../../services/assets/fixedAssetCreate';
+import { ASSET_LEGACY_UNCONFIRMED } from '../../services/assets/fixedAssetDisposal';
 import {
   ASSET_NOT_LEGACY, CONFIRM_LEGACY_ASSET_ACTION, CONFIRM_LIST_TOO_LARGE, MAX_LIST_ARREARS, confirmLegacyAssetInTx,
 } from '../../services/assets/fixedAssetLegacy';
@@ -34,6 +38,7 @@ import { FIXED_ASSET_NOT_ACTIVE } from '../../services/fixedAssetDepreciationCan
 import { loadControlAccountMap } from '../../services/ledger/accountGuard';
 import { accountBalancesAsOf } from '../../services/ledger/ledgerQueries';
 import { STALE_STATUS } from '../../utils/cancelClaim';
+import { reserveDocumentNumbers } from '../../utils/documentNumber';
 import { PERIOD_CLOSED } from '../../utils/periodGuard';
 import { createCapUser } from '../helpers/rbacFixture';
 import { createFiscalYear } from '../helpers/periodFixture';
@@ -119,15 +124,18 @@ async function inWorld(fn: (tx: Tx, w: World) => Promise<void>, matchOn: readonl
 const accountsOf = (w: World) => ({
   assetAccountId: w.registers.fixedAsset.id, depreciationAccountId: w.registers.depreciationExpense.id, accumulatedDepAccountId: w.registers.accumulated.id,
 });
-/** An asset through POST /import, which registers LEGACY assets. By default 100 jt, February 2444 to January 2449: 25 months from the cut-over. */
-async function legacy(tx: Tx, w: World, over: Record<string, unknown> = {}): Promise<string> {
-  const r = await callRoute(fixedAssetsRouter, 'post', '/import', { ...w.actor, body: { assets: [{
-    name: 'IT-A4C Mesin', category: 'IT-A4C', acquisitionDate: `${Y - 3}-01-10`, acquisitionCost: 100 * JT, usefulLifeMonths: 60, ...accountsOf(w), ...over,
-  }] } });
-  expect(r.status, JSON.stringify(r.body)).toBe(200);
-  const asset = await tx.fixedAsset.findUniqueOrThrow({ where: { assetNumber: r.body.created[0].assetNumber } });
-  expect(asset.acquisitionSource).toBe('LEGACY');
-  return asset.id;
+type LegacyInput = Partial<FixedAssetInput> & { acquisitionDate?: string };
+/**
+ * An asset as the import stored it before acquisition sources existed: LEGACY, its cost not in any journal
+ * of its own. By default 100 jt, February 2444 to January 2449: 25 months from the cut-over.
+ */
+async function legacy(tx: Tx, w: World, { acquisitionDate = `${Y - 3}-01-10`, ...over }: LegacyInput = {}): Promise<string> {
+  const [[assetNumber]] = await reserveDocumentNumbers(tx, [{ prefix: 'FA', date: new Date(), count: 1 }]);
+  const { id } = await createFixedAssetInTx(tx, {
+    name: 'IT-A4C Mesin', category: 'IT-A4C', acquisitionCost: 100 * JT, usefulLifeMonths: 60, salvageValue: 0, ...accountsOf(w), ...over,
+  }, { assetNumber, acquisitionDay: acquisitionDate, fiscalYearId: w.fy.id, createdBy: w.userId });
+  expect((await tx.fixedAsset.findUniqueOrThrow({ where: { id } })).acquisitionSource).toBe('LEGACY');
+  return id;
 }
 const post = (w: World, path: string, id: string, body: Record<string, unknown>, actor: Actor = w.actor): Promise<RouteResult> =>
   callRoute(fixedAssetsRouter, 'post', path, { ...actor, params: { id }, body });
@@ -156,7 +164,7 @@ const purchase = async (tx: Tx, w: World, cost = 120 * JT, at = `${Y}-03-10`) =>
   { accountId: w.registers.fixedAsset.id, debit: cost }, { accountId: w.accounts.cash.id, credit: cost },
 ] })).journal;
 /** A LEGACY asset of that purchase: 120 jt over 60 months, 2 jt a month from April 2447. */
-const bought = (tx: Tx, w: World, over: Record<string, unknown> = {}) => legacy(tx, w, { acquisitionDate: `${Y}-03-10`, acquisitionCost: 120 * JT, ...over });
+const bought = (tx: Tx, w: World, over: LegacyInput = {}) => legacy(tx, w, { acquisitionDate: `${Y}-03-10`, acquisitionCost: 120 * JT, ...over });
 
 /** Depreciation charged with a journal outside the register; negative takes it back. */
 const chargedByHand = (tx: Tx, w: World, at: string, amount: number) => postReportJournal(tx, w, { at, lines: [
@@ -202,7 +210,7 @@ d('confirming an old asset as an opening balance', () => {
       const rows = await scheduleOf(tx, id);
       expect([rows[0].month, rows.at(-1)!.month, rows.length, rows[0].amount]).toEqual([`${Y}-01`, lastMonth, 25, 1_600_000]);
       expect(total(rows)).toBe(40 * JT);
-      // Nothing was posted. Selling it for 50 then gains 10: the disposal half of this scenario comes with 10.A7.
+      // Nothing was posted.
       expect([await glOf(tx, w.registers.fixedAsset.id), await glOf(tx, w.registers.accumulated.id)]).toEqual([100 * JT, -60 * JT]);
 
       const audit = await tx.auditLog.findFirstOrThrow({ where: { entityId: id, action: CONFIRM_LEGACY_ASSET_ACTION } });
@@ -210,6 +218,31 @@ d('confirming an old asset as an opening balance', () => {
       expect((audit.oldValues as { unpostedMonths: unknown[] }).unpostedMonths).toHaveLength(60);
       expect(await confirm(w, id)).toMatchObject(refused(ASSET_NOT_LEGACY));
       await depreciate(tx, w, id, `${Y}-01`);
+    });
+  });
+
+  it('sold for 50 jt once confirmed: the gain is 10 jt, not a loss of 50, and 1.6 and 1.7 end at 0', async () => {
+    await inWorld(async (tx, w) => {
+      await openingBalance(tx, w, 200 * JT, 120 * JT);
+      // 60 of 60 depreciated, so nothing but the sale itself moves the figures; the other one has 25 months left.
+      const [worn, running] = [await legacy(tx, w, { salvageValue: 40 * JT }), await legacy(tx, w)];
+      const sell = (id: string, disposalDate: string) =>
+        post(w, '/:id/dispose', id, { disposalDate, kind: 'SALE', disposalAmount: 50 * JT, proceedsAccountId: w.accounts.cash.id });
+      const balances = async () => Promise.all([w.registers.fixedAsset, w.registers.accumulated, w.registers.disposal].map((a) => glOf(tx, a.id)));
+      const D = `${Y}-07-10`;
+      expect(await sell(worn, D)).toMatchObject(refused(ASSET_LEGACY_UNCONFIRMED));
+      for (const id of [worn, running]) ok(await confirm(w, id));
+
+      expect(ok(await sell(worn, D)).body).toMatchObject({ gainLoss: 10 * JT, items: [], neverChargedAmount: 0 });
+      expect(await balances()).toEqual([100 * JT, -60 * JT, -10 * JT]);
+      ok(await post(w, '/:id/dispose/cancel', worn, { reason: 'Salah harga jual' }));
+      expect(await assetOf(tx, worn)).toMatchObject({ status: 'Active', source: 'OPENING', bookValue: 40 * JT });
+      expect(await balances()).toEqual([200 * JT, -120 * JT, 0]);
+      ok(await sell(worn, D));
+
+      // January is charged with the sale: 38.4 jt left on the books.
+      expect(ok(await sell(running, `${Y}-01-20`)).body).toMatchObject({ gainLoss: 11.6 * JT, items: [{ amount: 1.6 * JT }] });
+      expect(await balances()).toEqual([0, 0, -21.6 * JT]);
     });
   });
 
@@ -405,14 +438,12 @@ d('confirming an old asset by its purchase journal', () => {
     await inWorld(async (tx, w) => {
       const count = Math.floor(MAX_LIST_ARREARS / 11) + 1;
       const journal = await purchase(tx, w, count * 11 * JT, `${Y}-01-10`);
-      const imported = ok(await callRoute(fixedAssetsRouter, 'post', '/import', { ...w.actor, body: { assets: Array.from({ length: count }, () => ({
-        name: 'IT-A4C Mesin', category: 'IT-A4C', acquisitionDate: `${Y}-01-10`, acquisitionCost: 11 * JT, usefulLifeMonths: 11, ...accountsOf(w),
-      })) } }));
-      const assets = await tx.fixedAsset.findMany({ where: { assetNumber: { in: imported.body.created.map((a: { assetNumber: string }) => a.assetNumber) } } });
+      const assetIds: string[] = [];
+      while (assetIds.length < count) assetIds.push(await bought(tx, w, { acquisitionDate: `${Y}-01-10`, acquisitionCost: 11 * JT, usefulLifeMonths: 11 }));
       await closeYear(tx, w);
-      const rows = assets.map((a) => ({ assetId: a.id, acquisitionSource: 'LINK_JOURNAL', acquisitionJournalEntryId: journal.id, closedMonths: 'ARREARS' }));
+      const rows = assetIds.map((assetId) => ({ assetId, acquisitionSource: 'LINK_JOURNAL', acquisitionJournalEntryId: journal.id, closedMonths: 'ARREARS' }));
       expect(await confirmList(w, rows)).toMatchObject(refused(CONFIRM_LIST_TOO_LARGE));
-      expect(await tx.fixedAsset.count({ where: { id: { in: assets.map((a) => a.id) }, acquisitionSource: 'LEGACY' } })).toBe(count);
+      expect(await tx.fixedAsset.count({ where: { id: { in: assetIds }, acquisitionSource: 'LEGACY' } })).toBe(count);
       expect(await glOf(tx, w.registers.accumulated.id)).toBe(0);
     }, []);
   });
