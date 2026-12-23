@@ -7,6 +7,9 @@
 // may belong to one of them (last month's fee, booked late).
 //
 // One line to several entries (a batched deposit) is not suggested: a match is one to one.
+//
+// A line whose matched entry was voided since is listed too, as `entri_dibatalkan` and without
+// candidates: the figures count it as unmatched, but a match is refused until it is unmatched.
 import { Prisma } from '@prisma/client';
 import { BusinessError } from '../utils/errors';
 import { businessDayOf, daysBetween } from '../utils/businessDate';
@@ -19,6 +22,7 @@ type Db = Pick<Prisma.TransactionClient, '$queryRaw' | 'bankReconciliation'>;
 export const RECON_SUGGEST_PAGE_DEFAULT = 30;
 export const RECON_SUGGEST_PAGE_MAX = 500;
 const MAX_CANDIDATES = 3;
+/** Statement descriptions have no length limit; nothing longer than this is loaded, compared or returned. */
 const MAX_TEXT = 200;
 
 export interface OpenLine {
@@ -28,6 +32,8 @@ export interface OpenLine {
   day: Day | null;
   /** Open statement lines of the account with this amount, this one included. */
   sameAmount: number;
+  /** Still matched, to an entry voided since. */
+  matchVoided: boolean;
 }
 
 export interface OpenEntry {
@@ -56,7 +62,7 @@ export interface LineSuggestion {
   statementAmount: string | null;
   statementDesc: string | null;
   statementDate: Day | null;
-  hasil: 'ada_calon' | 'tidak_ada_pasangan';
+  hasil: 'ada_calon' | 'tidak_ada_pasangan' | 'entri_dibatalkan';
   /** Every entry of this amount; `candidates` holds the best three. */
   candidateCount: number;
   candidates: MatchCandidate[];
@@ -69,8 +75,10 @@ interface PooledEntry extends OpenEntry {
 
 const dayNumber = (day: Day): number => daysBetween('1970-01-01', day);
 const wordsOf = (...texts: Array<string | null>): ReadonlySet<string> =>
-  new Set(texts.join(' ').toLowerCase().split(/[^\p{L}\p{N}]+/u).filter((w) => w.length > 1));
+  new Set(texts.map((text) => text?.slice(0, MAX_TEXT)).join(' ').toLowerCase().split(/[^\p{L}\p{N}]+/u).filter((w) => w.length > 1));
 const short = (text: string | null) => (text && text.length > MAX_TEXT ? `${text.slice(0, MAX_TEXT)}…` : text);
+/** One character more than `short` keeps, so it still sees that the text was cut. */
+const leftSql = (text: Prisma.Sql) => Prisma.sql`LEFT(${text}, ${MAX_TEXT + 1}::int)`;
 
 function similarity(a: ReadonlySet<string>, b: ReadonlySet<string>): number {
   if (a.size === 0 || b.size === 0) return 0;
@@ -88,6 +96,11 @@ export function poolByAmount(entries: readonly OpenEntry[]): Map<string, PooledE
     else pools.set(e.amount, [pooled]);
   }
   return pools;
+}
+
+function outcomeOf(line: OpenLine, pool: readonly PooledEntry[]): LineSuggestion['hasil'] {
+  if (line.matchVoided) return 'entri_dibatalkan';
+  return pool.length > 0 ? 'ada_calon' : 'tidak_ada_pasangan';
 }
 
 const isCertain = (line: OpenLine, pool: readonly PooledEntry[]) => pool.length === 1 && line.sameAmount === 1;
@@ -109,7 +122,7 @@ export function suggestLine(line: OpenLine, pool: readonly PooledEntry[]): LineS
     statementAmount: line.amount,
     statementDesc: short(line.description),
     statementDate: line.day,
-    hasil: pool.length > 0 ? 'ada_calon' : 'tidak_ada_pasangan',
+    hasil: outcomeOf(line, pool),
     candidateCount: pool.length,
     candidates: best.map(({ entry, apart, similarity: score }) => ({
       ledgerEntryId: entry.id,
@@ -126,15 +139,16 @@ export function suggestLine(line: OpenLine, pool: readonly PooledEntry[]): LineS
 
 const money = (v: unknown): string => new Prisma.Decimal(String(v)).toFixed(2);
 
-/** This Draft's unmatched lines, each with the number of open lines of its amount on the account. */
+/** This Draft's lines without a live match, each with the number of open lines of its amount on the account. */
 async function openLines(db: Db, rec: { id: string; accountId: string }): Promise<Array<OpenLine & { createdAt: Date }>> {
-  const rows = await db.$queryRaw<Array<{ id: string; amount: unknown; description: string | null; date: Date | null; createdAt: Date; sameAmount: unknown }>>(Prisma.sql`
-    SELECT line.id, line.amount, line.description, line.date, line."createdAt", line."sameAmount" FROM (
+  const rows = await db.$queryRaw<Array<{ id: string; amount: unknown; description: string | null; date: Date | null; createdAt: Date; sameAmount: unknown; matchVoided: boolean }>>(Prisma.sql`
+    SELECT line.id, line.amount, ${leftSql(Prisma.sql`line.description`)} AS description, line.date, line."createdAt",
+           line."sameAmount", line.is_matched AS "matchVoided" FROM (
       SELECT bri.id, bri.reconciliation_id, bri.is_matched, bri.statement_amount AS amount, bri.statement_desc AS description,
              bri.statement_date AS date, bri.created_at AS "createdAt", COUNT(*) OVER (PARTITION BY bri.statement_amount) AS "sameAmount"
       FROM bank_reconciliation_items bri JOIN bank_reconciliations br ON br.id = bri.reconciliation_id
       WHERE br.account_id = ${rec.accountId} AND NOT ${liveMatchSql}) line
-    WHERE line.reconciliation_id = ${rec.id} AND NOT line.is_matched
+    WHERE line.reconciliation_id = ${rec.id}
     ORDER BY line."createdAt", line.id COLLATE "C"`);
   return rows.map((r) => ({
     id: r.id,
@@ -143,6 +157,7 @@ async function openLines(db: Db, rec: { id: string; accountId: string }): Promis
     day: r.date && businessDayOf(r.date),
     createdAt: r.createdAt,
     sameAmount: Number(r.sameAmount),
+    matchVoided: r.matchVoided,
   }));
 }
 
@@ -155,7 +170,7 @@ async function openEntries(db: Db, rec: { id: string; accountId: string }, state
   ];
   const rows = await db.$queryRaw<Array<Omit<OpenEntry, 'amount' | 'day'> & { amount: unknown; date: Date }>>(Prisma.sql`
     SELECT ale.id, ale.date, ale.debit - ale.credit AS amount,
-           COALESCE(NULLIF(ale.description, ''), je.narration) AS description, je.entry_number AS "referenceNumber"
+           ${leftSql(Prisma.sql`COALESCE(NULLIF(ale.description, ''), je.narration)`)} AS description, je.entry_number AS "referenceNumber"
     FROM accounting_ledger_entries ale
     LEFT JOIN journal_entries je ON ale.reference_type = 'JournalEntry' AND je.id = ale.reference_id
     WHERE ${outstandingScope(rec.accountId, statementDay, matchable)}
@@ -172,7 +187,8 @@ export async function suggestForReconciliation(db: Db, id: string, page: { curso
   const statementDay = statementDayOf(rec.statementDate);
   const [lines, entries] = await Promise.all([openLines(db, rec), openEntries(db, rec, statementDay)]);
   const pools = poolByAmount(entries);
-  const poolOf = (line: OpenLine) => (line.amount === null ? [] : pools.get(line.amount) ?? []);
+  const poolOf = (line: OpenLine) => (line.amount === null || line.matchVoided ? [] : pools.get(line.amount) ?? []);
+  const outcomes = lines.map((l) => outcomeOf(l, poolOf(l)));
 
   // The cursor is a line's position, so lines matched or deleted since the previous page do not shift it.
   const rest = after
@@ -187,7 +203,8 @@ export async function suggestForReconciliation(db: Db, id: string, page: { curso
     summary: {
       unmatched: lines.length,
       tinggi: lines.filter((l) => isCertain(l, poolOf(l))).length,
-      tanpaPasangan: lines.filter((l) => poolOf(l).length === 0).length,
+      tanpaPasangan: outcomes.filter((o) => o === 'tidak_ada_pasangan').length,
+      entriDibatalkan: outcomes.filter((o) => o === 'entri_dibatalkan').length,
     },
     items: shown.map((l) => suggestLine(l, poolOf(l))),
     truncated,

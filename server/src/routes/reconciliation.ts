@@ -278,6 +278,7 @@ router.delete('/:id/items/:itemId', async (req, res) => {
 
 // GET /api/reconciliation/:id/suggestions — book entries each unmatched statement line of a Draft may
 // belong to (at most 3 per line, of exactly its amount). Writes nothing; match through /:id/match.
+// A line matched to an entry voided since is listed as `entri_dibatalkan`: unmatch it first.
 // Query: cursor (nextCursor of the previous page), limit (statement lines, default 30, max 500).
 router.get('/:id/suggestions', async (req, res) => {
   try {

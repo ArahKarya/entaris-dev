@@ -87,7 +87,7 @@ d('match suggestions', () => {
       expect(new Set(answers.map((a) => JSON.stringify(a))).size).toBe(1);
 
       const { status, body } = answers[0];
-      expect([status, body.summary, body.statementDay]).toEqual([200, { unmatched: 5, tinggi: 1, tanpaPasangan: 1 }, day('01-31')]);
+      expect([status, body.summary, body.statementDay]).toEqual([200, { unmatched: 5, tinggi: 1, tanpaPasangan: 1, entriDibatalkan: 0 }, day('01-31')]);
       const items = byItem(body);
       expect(candidates(items.get(out))).toEqual([[rent.id, 'tinggi']]);
       expect(candidates(items.get(twoEntries))).toEqual([[near.id, 'rendah'], [far.id, 'rendah']]);
@@ -96,7 +96,7 @@ d('match suggestions', () => {
       expect(items.get(twoEntries)!.candidates[0]).toMatchObject({ amount: '3000000.00', date: day('01-30'), daysApart: 1, description: 'Terima CV Lumbung' });
 
       expect((await match(rec.id, out, rent.id)).status).toBe(200);
-      expect((await suggest(rec.id)).body.summary).toEqual({ unmatched: 4, tinggi: 0, tanpaPasangan: 1 });
+      expect((await suggest(rec.id)).body.summary).toEqual({ unmatched: 4, tinggi: 0, tanpaPasangan: 1, entriDibatalkan: 0 });
       expect((await suggest('tidak-ada')).status).toBe(404);
     });
   }, TIMEOUT);
@@ -113,6 +113,50 @@ d('match suggestions', () => {
       const january = await statement(w, '01-31', [{ amount: 2 * JT }, { amount: 3 * JT }, { amount: 5 * JT }]);
       const { body } = await suggest(january.id);
       expect(body.items.map((i: LineSuggestion) => [i.hasil, i.candidateCount])).toEqual(Array(3).fill(['tidak_ada_pasangan', 0]));
+    });
+  }, TIMEOUT);
+
+  it('report a line whose matched entry was voided since, and suggest the replacement once it is unmatched', async () => {
+    await inWorld(async (tx, w) => {
+      const wrong = await cashEntry(tx, w, '01-10', 5 * JT);
+      const rec = await statement(w, '01-31', [{ amount: 5 * JT }, { amount: 9 * JT }]);
+      const [line] = rec.itemIds;
+      expect((await match(rec.id, line, wrong.id)).status).toBe(200);
+      expect((await suggest(rec.id)).body.summary).toEqual({ unmatched: 1, tinggi: 0, tanpaPasangan: 1, entriDibatalkan: 0 });
+
+      expect(await voidJournalByIdInTx(tx, wrong.journalId)).toBe(true);
+      const replacement = await cashEntry(tx, w, '01-10', 5 * JT);
+      const { body } = await suggest(rec.id);
+      expect(body.summary).toEqual({ unmatched: 2, tinggi: 0, tanpaPasangan: 1, entriDibatalkan: 1 });
+      const { unmatchedStatement } = await draftFigures(tx, await tx.bankReconciliation.findUniqueOrThrow({ where: { id: rec.id } }));
+      expect(body.summary.unmatched).toBe(unmatchedStatement.count);
+      // No candidate yet: recon_match refuses a line that is still matched.
+      expect(byItem(body).get(line)).toMatchObject({ hasil: 'entri_dibatalkan', candidateCount: 0, candidates: [] });
+      expect((await match(rec.id, line, replacement.id)).status).toBe(400);
+
+      expect((await callRoute(reconciliationRouter, 'patch', '/:id/unmatch', { params: { id: rec.id }, body: { itemId: line } })).status).toBe(200);
+      const after = (await suggest(rec.id)).body;
+      expect(after.summary).toEqual({ unmatched: 2, tinggi: 1, tanpaPasangan: 1, entriDibatalkan: 0 });
+      expect(candidates(byItem(after).get(line))).toEqual([[replacement.id, 'tinggi']]);
+    });
+  }, TIMEOUT);
+
+  it('never load the whole of a very long description', async () => {
+    await inWorld(async (tx, w) => {
+      const long = 'Terima PT Maju '.repeat(20_000);
+      const rec = await statement(w, '01-31', [{ amount: 3 * JT, desc: long }]);
+      const loaded: number[] = [];
+      const db = {
+        $queryRaw: async (...a: Parameters<Tx['$queryRaw']>) => {
+          const rows = await tx.$queryRaw<Array<{ description: string | null }>>(...a);
+          loaded.push(...rows.map((r) => r.description?.length ?? 0));
+          return rows;
+        },
+        bankReconciliation: tx.bankReconciliation,
+      } as unknown as Tx;
+      const { items } = await suggestForReconciliation(db, rec.id, { cursor: null, limit: 30 });
+      expect(items[0].statementDesc).toBe(`${long.slice(0, 200)}…`);
+      expect(loaded).toEqual([201]);
     });
   }, TIMEOUT);
 
@@ -144,7 +188,7 @@ d('match suggestions', () => {
       const one = await queries(small.id, 500);
       const all = await queries(large.id, 500);
       expect([one.n, all.n]).toEqual([3, 3]);
-      expect(all.got.summary).toEqual({ unmatched: 300, tinggi: 300, tanpaPasangan: 0 });
+      expect(all.got.summary).toEqual({ unmatched: 300, tinggi: 300, tanpaPasangan: 0, entriDibatalkan: 0 });
       expect([all.got.items.length, all.got.truncated, all.got.nextCursor]).toEqual([300, false, null]);
 
       // A line deleted between two pages does not shift the next one.

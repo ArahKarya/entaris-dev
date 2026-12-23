@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { poolByAmount, suggestLine, type OpenEntry, type OpenLine } from '../reconciliationSuggest';
 
-const line = (over: Partial<OpenLine> = {}): OpenLine => ({ id: 'l1', amount: '1000.00', description: 'TRSF PT Maju Jaya', day: '2629-01-10', sameAmount: 1, ...over });
+const line = (over: Partial<OpenLine> = {}): OpenLine => ({ id: 'l1', amount: '1000.00', description: 'TRSF PT Maju Jaya', day: '2629-01-10', sameAmount: 1, matchVoided: false, ...over });
 const entry = (id: string, day: string, description: string | null = null): OpenEntry => ({ id, amount: '1000.00', description, referenceNumber: null, day });
 const suggest = (l: OpenLine, entries: OpenEntry[]) => suggestLine(l, poolByAmount(entries).get(l.amount ?? '') ?? []);
 const ids = (l: OpenLine, entries: OpenEntry[]) => suggest(l, entries).candidates.map((c) => c.ledgerEntryId);
@@ -21,6 +21,17 @@ describe('suggestLine', () => {
   it('compares descriptions only when the line has no date', () => {
     const got = suggest(line({ day: null }), [entry('a', '2629-01-10', 'Bunga'), entry('b', '2629-01-31', 'PT Maju Jaya')]);
     expect(got.candidates.map((c) => [c.ledgerEntryId, c.daysApart])).toEqual([['b', null], ['a', null]]);
+  });
+
+  it('compares only the start of a description of several megabytes', () => {
+    const words = Array.from({ length: 900_000 }, (_, i) => i.toString(36).padStart(4, '0')).join(' ');
+    const description = `TRSF PT Maju Jaya ${words}`;
+    const entries = Array.from({ length: 999 }, (_, i) => entry(`e${i}`, '2629-01-10', 'Biaya transfer'));
+    const got = suggest(line({ day: null, description }), [...entries, entry('alike', '2629-01-10', 'TRSF PT Maju Jaya')]);
+    expect([got.candidates[0].ledgerEntryId, got.candidateCount, got.statementDesc?.length]).toEqual(['alike', 1000, 201]);
+    // Over all 900,000 words it would round to 0.
+    expect(got.candidates[0].similarity).toBeGreaterThan(0.1);
+    expect(suggest(line(), [entry('long', '2629-01-10', description)]).candidates[0].similarity).toBeGreaterThan(0.1);
   });
 
   it('keeps ledger order for entries that are equally good', () => {

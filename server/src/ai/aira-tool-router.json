@@ -16520,7 +16520,7 @@
       "group": "Bank & Kas",
       "toolset": "kas-bank",
       "module": "reconciliation",
-      "desc": "Saran entri buku untuk tiap item statement sesi Draft yang belum dicocokkan: paling banyak 3 calon per item, nominal sama persis, bertanggal s.d. tanggal rekening koran, dan belum cocok di rekonsiliasi mana pun; urut jarak hari lalu kemiripan uraian. keyakinan `tinggi` hanya bila satu-satunya calon di kedua arah (item itu hanya punya satu entri, dan tidak ada item koran lain di akun itu yang masih terbuka dengan nominal sama). Tidak mengubah apa pun: cocokkan lewat recon_match. Setoran gabungan (satu item untuk beberapa entri) tidak disarankan.",
+      "desc": "Saran entri buku untuk tiap item statement sesi Draft yang belum dicocokkan: paling banyak 3 calon per item, nominal sama persis, bertanggal s.d. tanggal rekening koran, dan belum cocok di rekonsiliasi mana pun; urut jarak hari lalu kemiripan uraian. keyakinan `tinggi` hanya bila satu-satunya calon di kedua arah (item itu hanya punya satu entri, dan tidak ada item koran lain di akun itu yang masih terbuka dengan nominal sama). Tidak mengubah apa pun: cocokkan lewat recon_match. Setoran gabungan (satu item untuk beberapa entri) tidak disarankan. Item yang entrinya sudah dibatalkan ikut dilaporkan (hasil `entri_dibatalkan`, tanpa calon): recon_unmatch dulu, lalu panggil lagi.",
       "risk": "read",
       "roles": [
         "Admin",
@@ -16557,7 +16557,7 @@
       "output": {
         "recon": "object"
       },
-      "outputSummary": "{ reconciliationId, statementDay, summary { unmatched, tinggi, tanpaPasangan } (seluruh item belum cocok), items [{ itemId, statementAmount, statementDesc, statementDate, hasil (ada_calon | tidak_ada_pasangan), candidateCount (semua entri bernominal sama), candidates [{ ledgerEntryId, date, amount, description, referenceNumber, daysApart (null bila item tanpa tanggal), similarity 0-1, keyakinan (tinggi | rendah) }] }], truncated, nextCursor }.",
+      "outputSummary": "{ reconciliationId, statementDay, summary { unmatched, tinggi, tanpaPasangan, entriDibatalkan } (seluruh item belum cocok, sama dengan hitungan recon_get), items [{ itemId, statementAmount, statementDesc, statementDate, hasil (ada_calon | tidak_ada_pasangan | entri_dibatalkan), candidateCount (semua entri bernominal sama), candidates [{ ledgerEntryId, date, amount, description, referenceNumber, daysApart (null bila item tanpa tanggal), similarity 0-1, keyakinan (tinggi | rendah) }] }], truncated, nextCursor }.",
       "handler": "GET /api/reconciliation/:id/suggestions",
       "permAction": "view",
       "enabled": true,
@@ -16569,6 +16569,7 @@
       ],
       "related": [
         "recon_match",
+        "recon_unmatch",
         "recon_item_update"
       ]
     },
