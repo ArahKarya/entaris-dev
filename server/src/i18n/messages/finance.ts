@@ -451,6 +451,13 @@ export const FINANCE_MESSAGES: MessageDictionary = {
   "Saldo hutang reimburse di Buku Besar sama dengan pengajuan yang belum dibayar": "The reimbursement payable balance in the General Ledger matches the unpaid requests",
   "Jurnal pertanggungjawaban pindah periode": "Settlement journals moved to another period",
   "Jurnal pertanggungjawaban {0} dibukukan di periode terbuka karena periode asalnya sudah dikunci atau ditutup: {1}.": "Journals of settlement {0} were posted in the open period because their own period is locked or closed: {1}.",
+  // vendor bills (E8-R10)
+  "Pembayaran supplier harus dibayarkan ke Supplier. Pilih Supplier penerimanya sebelum mengajukan.": "A supplier payment must be paid to a Supplier. Choose the Supplier as payee before submitting.",
+  "Nomor tagihan Supplier belum diisi. Isi nomor yang tertulis di tagihannya sebelum mengajukan.": "The Supplier's invoice number is empty. Enter the number printed on the bill before submitting.",
+  "Nomor tagihan {0} dari Supplier ini sudah dipakai di pengajuan {1}.": "Invoice number {0} of this Supplier is already used in payment request {1}.",
+  "Nomor tagihan ini baru saja dipakai pengajuan lain untuk Supplier yang sama.": "Another payment request for the same Supplier has just used this invoice number.",
+  "Mungkin tagihan ganda: Supplier ini punya Invoice Pembelian terbuka dengan nominal dan tanggal yang mirip ({0}). Keuangan harus mengonfirmasi dengan alasan sebelum menyetujui atau membayar.": "Possible duplicate bill: this Supplier has open purchase Invoices with a similar amount and date ({0}). Finance must confirm with a reason before approving or paying.",
+  "Pengajuan {0} mungkin tagihan ganda dari Invoice Pembelian yang masih terbuka: {1}. Periksa, lalu konfirmasi dengan alasan bila tagihannya memang berbeda.": "Payment request {0} may duplicate a purchase Invoice that is still open: {1}. Check it, then confirm with a reason if it is a different bill.",
   // Period guard (utils/periodGuard.ts); the {label} nouns below translate inside the patterns.
   "Tahun buku untuk {0} tidak ditemukan. Buat tahun buku untuk tanggal ini terlebih dahulu.": "No fiscal year found for this {0}. Create a fiscal year covering this date first.",
   "Tahun buku {0} sudah ditutup; {1} di periode ini tidak bisa diposting, diubah, atau dibatalkan. Buat koreksi di periode berjalan.": "Fiscal year {0} is closed; this {1} cannot be posted, changed or cancelled in that period. Make the correction in the current period.",

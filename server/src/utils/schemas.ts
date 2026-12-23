@@ -1287,6 +1287,8 @@ export const PaymentRequestInputSchema = z.object({
   payeeKind: z.enum(['EMPLOYEE', 'VENDOR']),
   partyId: z.string().min(1).nullable().optional(),
   payeeName: z.string().trim().min(1, 'Nama penerima wajib diisi.').max(200),
+  /** Number on the Supplier's bill; dropped for employee payees, advances and trips. */
+  vendorInvoiceNo: optText(100),
   bankName: optText(100),
   bankAccountNo: optText(50),
   bankAccountHolder: optText(200),
@@ -1365,10 +1367,17 @@ export const PaymentRequestSettlementPostSchema = z.object({
   note: optText(1000),
 });
 
+/** Finance confirms the request is another bill than the open purchase invoices it looked at (numbers). */
+const duplicateBillAckFields = {
+  duplicateReason: z.string().trim().min(3, 'Alasan minimal 3 karakter.').max(1000).nullable().optional(),
+  duplicateInvoices: z.array(z.string().min(1).max(100)).max(100).optional(),
+};
+
 export const PaymentRequestDecisionSchema = z.object({
   note: optText(1000),
   /** Finance step only: expense account per line (by line id). */
   lineAccounts: z.array(z.object({ id: z.string().min(1), expenseAccountId: z.string().min(1).nullable() })).max(100).optional(),
+  ...duplicateBillAckFields,
 });
 
 export const PaymentRequestReasonSchema = z.object({
@@ -1383,6 +1392,7 @@ export const PaymentRequestPaySchema = z.object({
   cashAccountId: z.string().min(1, 'Akun kas/bank wajib dipilih.'),
   paymentDate: IsoDay,
   reference: optText(100),
+  ...duplicateBillAckFields,
 });
 
 export const PaymentRequestTypeSchema = z.object({

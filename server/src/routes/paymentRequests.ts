@@ -8,6 +8,8 @@
 //
 // GL (on pay): DR beban per baris (or DR Uang Muka Karyawan for CASH_ADVANCE /
 // TRAVEL) / CR kas-bank. Cancel payment voids that journal.
+// A request paid to a Supplier that looks like an open purchase invoice of that Supplier is
+// approved by Finance and paid only with a confirmation (409 VENDOR_BILL_DUPLICATE).
 // The last approval of a REIMBURSEMENT books DR beban / CR hutang reimburse per expense
 // month; its payment then debits that payable.
 // Settlement (/:id/settlement/*): requester submits
@@ -46,6 +48,7 @@ import {
   PaymentRequestVerifySchema,
 } from '../utils/schemas';
 import { heldPayable, unaccruedWarnings } from '../services/paymentRequest/reimbursementAccrual';
+import { unconfirmedVendorBills, vendorBillWarnings } from '../services/paymentRequest/vendorBillDuplicate';
 import { ACTIVE_REQUEST_JOURNAL } from '../services/paymentRequestJournals';
 import { can, hasCap, isSuperAdminRole } from '../services/permissionService';
 import eamRoutes from './paymentRequestEam';
@@ -387,8 +390,10 @@ router.get('/:id', async (req: AuthRequest, res) => {
       payFrom: payable.payFrom,
       account: await prisma.account.findUniqueOrThrow({ where: { id: payable.accountId }, select: { id: true, accountNumber: true, name: true } }),
     };
-    const warnings = ctx.isFinance ? await unaccruedWarnings(prisma, pr, !!payable) : [];
-    return res.json({ ...pr, advanceAge, accrual, warnings, actions });
+    // Everyone who sees the request reads the warning; only Finance, who confirms, gets the invoices.
+    const bills = await unconfirmedVendorBills(prisma, pr);
+    const warnings = [...(ctx.isFinance ? await unaccruedWarnings(prisma, pr, !!payable) : []), ...vendorBillWarnings(bills)];
+    return res.json({ ...pr, advanceAge, accrual, warnings, duplicateBills: ctx.isFinance ? bills : [], actions });
   } catch (error) {
     return fail(res, error, 'GET /payment-requests/:id', 'Gagal mengambil detail pengajuan.');
   }
@@ -399,12 +404,12 @@ async function runTransition(
   res: Response,
   context: string,
   fallback: string,
-  fn: (tx: Parameters<Parameters<typeof prisma.$transaction>[0]>[0]) => Promise<{ request: unknown; events: PrEvent[] }>,
+  fn: (tx: Parameters<Parameters<typeof prisma.$transaction>[0]>[0]) => Promise<{ request: object; events: PrEvent[]; warnings?: string[] }>,
 ) {
   try {
     const out = await prisma.$transaction(fn, { timeout: 20_000 });
     void dispatchPaymentRequestEvents(out.events);
-    return res.json(out.request);
+    return res.json(out.warnings ? { ...out.request, warnings: out.warnings } : out.request);
   } catch (error) {
     return fail(res, error, context, fallback);
   }
