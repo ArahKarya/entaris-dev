@@ -45,11 +45,27 @@ describe('follow-up arguments of a cut answer', () => {
     const sc = answer('rpt_ledger_detail', { accountId: 'a', cursor: 'here' }, { entries: rows(100), truncated: true, nextCursor: 'far' });
     expect(sc).toMatchObject({ complete: false, ulangi_dengan: { cursor: 'here', limit: 12 }, data: { nextCursor: 'far' } });
     expect(answer('rpt_ledger_book', {}, { accounts: rows(100), nextAccountCursor: 'far' }).ulangi_dengan).toEqual({ accountLimit: 12 });
-    // The statement lines of a reconciliation are not what its cursor pages through.
-    const recon = answer('recon_get', { id: 'r' }, { items: rows(100), unmatchedLedgerEntries: [] });
-    expect(recon.complete).toBe(false);
-    expect(recon).not.toHaveProperty('ulangi_dengan');
+    expect(sc.truncated.notice).toContain('muncul lagi');
     expect(tools.filter((t) => t.params?.some((p) => /cursor/i.test(p.name))).map((t) => t.name).sort()).toEqual(Object.keys(CURSOR_LISTS).sort());
+  });
+
+  it('a full page of a cursor list names the next cursor and keeps the size; the last page names nothing', () => {
+    const page = (name: string, args: Record<string, unknown>, data: unknown) => answer(name, args, data).ulangi_dengan;
+    expect(page('rpt_ledger_detail', { accountId: 'a', cursor: 'here', limit: 3 }, { entries: rows(3), truncated: true, nextCursor: 'far' })).toEqual({ cursor: 'far', limit: 3 });
+    expect(page('rpt_ledger_book', {}, { accounts: rows(3), truncated: true, nextAccountCursor: 'far' })).toEqual({ accountCursor: 'far' });
+    expect(page('recon_get', { id: 'r', limit: 3 }, { items: [], unmatchedLedgerEntries: rows(3), unmatchedNextCursor: 'far' })).toEqual({ cursor: 'far', limit: 3 });
+    expect(page('rpt_ledger_detail', { accountId: 'a', limit: 3 }, { entries: rows(3), truncated: false, nextCursor: null })).toBeUndefined();
+  });
+
+  it('a reconciliation is cut in its book entries, which its cursor pages; statement lines only when they alone are too long', () => {
+    const entries = answer('recon_get', { id: 'r' }, { items: rows(5), unmatchedLedgerEntries: rows(100), unmatchedNextCursor: 'far' });
+    expect(entries).toMatchObject({ complete: false, truncated: { field: 'unmatchedLedgerEntries', shown: 12, total: 100 }, ulangi_dengan: { limit: 12 } });
+    expect(entries.data.items).toHaveLength(5);
+    // The statement lines have no pages: the notice says so, and the entries still read on.
+    const lines = answer('recon_get', { id: 'r', limit: 2 }, { items: rows(100), unmatchedLedgerEntries: rows(2), unmatchedNextCursor: 'far' });
+    expect(lines).toMatchObject({ complete: false, truncated: { field: 'items' }, ulangi_dengan: { cursor: 'far', limit: 2 } });
+    expect(lines.truncated.notice).toContain('tidak bisa dibaca lewat tool ini');
+    expect(answer('recon_get', { id: 'r' }, { items: rows(100), unmatchedLedgerEntries: [], unmatchedNextCursor: null })).not.toHaveProperty('ulangi_dengan');
   });
 
   it('a tool without pages gets no page advice, only filters it has', () => {
@@ -83,10 +99,11 @@ describe('follow-up arguments of a cut answer', () => {
 });
 
 describe('source marker', () => {
-  it('outside text: inquiries and what is built on them; everything else is business data', () => {
+  it('outside text: inquiries, what is built on them, and where they are copied to', () => {
     const outside = tools.filter((t) => t.risk === 'read' && sourceOf(t) === 'luar').map((t) => t.name);
-    expect(outside).toEqual(expect.arrayContaining(['inq_list', 'inq_get', 'crm_followup_list', 'crm_party_overview', 'crm_activity_list', 'notif_list']));
-    for (const name of ['po_list', 'party_get', 'crm_settings_get', 'chat_ambil_sesi']) expect(outside).not.toContain(name);
+    expect(outside).toEqual(expect.arrayContaining(['inq_list', 'inq_get', 'crm_followup_list', 'crm_party_overview', 'crm_activity_list', 'notif_list',
+      'audit_list', 'audit_get', 'party_search', 'party_get', 'search_global']));
+    for (const name of ['po_list', 'coa_list', 'crm_settings_get', 'chat_ambil_sesi']) expect(outside).not.toContain(name);
   });
 
   it('is left out when the answer holds no text', () => {

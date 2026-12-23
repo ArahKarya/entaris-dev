@@ -22,20 +22,24 @@ export interface CutPlan {
   rows: number;
   /** Arguments that read on; absent when the tool cannot read further. */
   next?: FollowUpArgs;
+  /** The follow-up call starts again at rows shown here. */
+  repeats?: boolean;
 }
 
 interface CursorList {
   /** Response field the cursor pages through. */
   rows: string;
+  /** Response field with the cursor of the next page; null on the last one. */
+  next: string;
   cursor: string;
   limit: string;
 }
 
 /** Lists paged by a cursor instead of page numbers. */
 export const CURSOR_LISTS: Readonly<Record<string, CursorList>> = {
-  recon_get: { rows: 'unmatchedLedgerEntries', cursor: 'cursor', limit: 'limit' },
-  rpt_ledger_detail: { rows: 'entries', cursor: 'cursor', limit: 'limit' },
-  rpt_ledger_book: { rows: 'accounts', cursor: 'accountCursor', limit: 'accountLimit' },
+  recon_get: { rows: 'unmatchedLedgerEntries', next: 'unmatchedNextCursor', cursor: 'cursor', limit: 'limit' },
+  rpt_ledger_detail: { rows: 'entries', next: 'nextCursor', cursor: 'cursor', limit: 'limit' },
+  rpt_ledger_book: { rows: 'accounts', next: 'nextAccountCursor', cursor: 'accountCursor', limit: 'accountLimit' },
 };
 
 /** Parameters that page, order or shape an answer rather than narrow it. */
@@ -50,6 +54,15 @@ function numberArg(tool: ResultCall['tool'], name: string, value: number): strin
 
 export function pageArgs(tool: ResultCall['tool'], page: number, limit: number): FollowUpArgs {
   return { page: numberArg(tool, 'page', page), limit: numberArg(tool, 'limit', limit) };
+}
+
+/** Arguments for the page after a whole page of a cursor list; undefined on its last page. */
+export function cursorArgs({ tool, args }: ResultCall, data: unknown): FollowUpArgs | undefined {
+  const list = CURSOR_LISTS[tool.name];
+  const next = list && data && typeof data === 'object' ? (data as Record<string, unknown>)[list.next] : undefined;
+  if (typeof next !== 'string' || next === '') return undefined;
+  const limit = args[list.limit];
+  return { [list.cursor]: next, ...(limit ? { [list.limit]: limit } : {}) };
 }
 
 /**
@@ -79,22 +92,25 @@ export function planCut(call: ResultCall, key: string | null, fit: number, meta:
   if (list) {
     if (list.rows !== key) return { rows: fit };
     const cursor = args[list.cursor];
-    return { rows: fit, next: { ...(cursor ? { [list.cursor]: cursor } : {}), [list.limit]: numberArg(tool, list.limit, fit) } };
+    return { rows: fit, repeats: true, next: { ...(cursor ? { [list.cursor]: cursor } : {}), [list.limit]: numberArg(tool, list.limit, fit) } };
   }
   if (paramOf(tool, 'page') && paramOf(tool, 'limit')) {
     // Without page and limit these lists answer in another order, so counting on from the rows shown
     // could skip some: start again at page 1 with a size that fits.
-    return { rows: fit, next: { ...pageArgs(tool, 1, fit), ...(paramOf(tool, 'paginated') ? { paginated: '1' } : {}) } };
+    return { rows: fit, repeats: true, next: { ...pageArgs(tool, 1, fit), ...(paramOf(tool, 'paginated') ? { paginated: '1' } : {}) } };
   }
   return { rows: fit };
 }
 
 /** One sentence on how to read the rest of a cut answer, naming only what the tool really offers. */
-export function cutAdvice(call: ResultCall, next: FollowUpArgs | undefined): string {
+export function cutAdvice(call: ResultCall, plan?: CutPlan): string {
   if (call.tool.risk !== 'read') return 'Jangan ulangi panggilan ini; baca sisanya lewat tool baca.';
-  if (next) return 'Belum lengkap: ulangi dengan argumen yang sama ditambah isi ulangi_dengan, bukan halaman atau cursor lain dari jawaban ini.';
+  if (plan?.next) {
+    const readOn = 'Belum lengkap: ulangi dengan argumen yang sama ditambah isi ulangi_dengan, bukan halaman atau cursor lain dari jawaban ini.';
+    return plan.repeats ? `${readOn} Baris di jawaban ini akan muncul lagi; jangan dihitung dua kali.` : readOn;
+  }
   const filters = [...new Set((call.tool.params ?? []).filter((p) => p.in !== 'path' && !p.required && !NOT_A_FILTER.has(p.name)).map((p) => p.name))];
   return filters.length
     ? `Tool ini tidak berhalaman; persempit dengan filter: ${filters.join(', ')}.`
-    : 'Tool ini tidak punya halaman maupun filter; sisanya tidak bisa dibaca lewat tool ini.';
+    : 'Bagian ini tidak punya halaman maupun filter; sisanya tidak bisa dibaca lewat tool ini.';
 }

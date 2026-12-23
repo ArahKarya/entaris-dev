@@ -4,7 +4,7 @@
 import { redactSecrets } from '../utils/redact';
 import { MAX_RESULT_CHARS } from './constants';
 import type { HandlerResult } from './execute';
-import { cutAdvice, pageArgs, planCut, type CutPlan, type FollowUpArgs, type PageMeta, type ResultCall } from './resultPaging';
+import { CURSOR_LISTS, cursorArgs, cutAdvice, pageArgs, planCut, type CutPlan, type FollowUpArgs, type PageMeta, type ResultCall } from './resultPaging';
 import { containsText, sourceOf } from './resultSource';
 
 export interface AgentResult {
@@ -25,6 +25,17 @@ function findArrayHolder(data: unknown): { holder: Record<string, unknown>; key:
     if (best) return { holder: obj, key: best };
   }
   return { holder: null, key: null };
+}
+
+/** The list to cut: the one the tool's cursor pages through when cutting it is enough, else as findArrayHolder. */
+function cutTarget(data: unknown, maxChars: number, call: ResultCall | undefined): ReturnType<typeof findArrayHolder> {
+  const key = call && CURSOR_LISTS[call.tool.name]?.rows;
+  if (key && data && typeof data === 'object') {
+    const holder = data as Record<string, unknown>;
+    const rows = holder[key];
+    if (Array.isArray(rows) && size({ ...holder, [key]: rows.slice(0, 1) }) <= maxChars) return { holder, key };
+  }
+  return findArrayHolder(data);
 }
 
 function pageMeta(data: unknown): PageMeta | undefined {
@@ -71,7 +82,7 @@ function largestFit(count: number, sizeOf: (n: number) => number, maxChars: numb
  */
 export function truncateData(data: unknown, maxChars: number, call?: ResultCall): Cut {
   if (size(data) <= maxChars) return { data };
-  const { holder, key } = findArrayHolder(data);
+  const { holder, key } = cutTarget(data, maxChars, call);
   const list = Array.isArray(data) ? data : holder ? (holder[key] as unknown[]) : null;
   if (list) {
     const build = (n: number): unknown => (holder ? { ...holder, [key]: list.slice(0, n) } : list.slice(0, n));
@@ -79,7 +90,7 @@ export function truncateData(data: unknown, maxChars: number, call?: ResultCall)
     if (fit === list.length) return { data }; // one oversized row: nothing was left out
     const plan: CutPlan = call ? planCut(call, key, fit, pageMeta(data)) : { rows: fit };
     const where = holder ? ` pada '${key}'` : '';
-    const advice = call ? cutAdvice(call, plan.next) : DEFAULT_ADVICE;
+    const advice = call ? cutAdvice(call, plan) : DEFAULT_ADVICE;
     return {
       data: build(plan.rows),
       truncated: {
@@ -92,7 +103,7 @@ export function truncateData(data: unknown, maxChars: number, call?: ResultCall)
     };
   }
   const text = typeof data === 'string' ? data : JSON.stringify(data);
-  const advice = call ? ` ${cutAdvice(call, undefined)}` : '';
+  const advice = call ? ` ${cutAdvice(call)}` : '';
   return { data: text.slice(0, maxChars), truncated: { shown: maxChars, total: text.length, notice: `Hasil dipotong pada ${maxChars} dari ${text.length} karakter.${advice}` } };
 }
 
@@ -131,7 +142,8 @@ export function formatHandlerResult(res: HandlerResult, maxChars: number = MAX_R
   const meta = pageMeta(cut.data);
   const page = meta && paginationView(meta);
   const pagination = page && cut.truncated && call ? { ...page, hint: String(cut.truncated.notice) } : page;
-  const next = cut.next ?? (call?.tool.risk === 'read' && meta && page?.hasMore && !cut.truncated ? pageArgs(call.tool, meta.page + 1, meta.limit) : undefined);
+  const nextPage = (c: ResultCall) => cursorArgs(c, cut.data) ?? (meta && page?.hasMore && !cut.truncated ? pageArgs(c.tool, meta.page + 1, meta.limit) : undefined);
+  const next = cut.next ?? (call?.tool.risk === 'read' ? nextPage(call) : undefined);
   const hasText = (b.kind === 'json' || b.kind === 'text') && containsText(cut.data);
   const structured: Record<string, unknown> = {
     ok: true,
