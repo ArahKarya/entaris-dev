@@ -26,7 +26,8 @@ import {
   captureCloseBaseline,
   type BaselineCapture,
 } from '../../services/fiscalYearClose';
-// The checks other modules register (ar-subledger, customer-deposit-subledger, ap-subledger, inventory-vs-gl), so --check knows them.
+// The checks other modules register (ar-subledger, customer-deposit-subledger, ap-subledger, inventory-vs-gl,
+// fixed-asset-register, guarantee-register, employee-advance-register), so --check knows them.
 import '../../services/closeCheckPlugins';
 
 interface Options {

@@ -1,5 +1,5 @@
 // The plug-in entry point registers the receivable, customer deposit (E4-R3) and payable (PR-5.10) close checks after
-// the built-in ones, as blocking and baseline-aware, then inventory vs GL (PR-6.13b) and its warning-only notes, and the
+// the built-in ones, as blocking and baseline-aware, then inventory vs GL (PR-6.13b) and its warning-only notes, then the step-10 checks (PR-10.X1), and the
 // baseline script can name the baseline-aware ones.
 import { describe, expect, it } from 'vitest';
 import '../closeCheckPlugins';
@@ -8,10 +8,21 @@ import { baselineCaptureChecks, closeChecks } from '../fiscalYearClose';
 import { subledgerBaselineCovers } from '../ledger/arSubledgerCloseChecks';
 
 describe('close check plug-ins', () => {
-  it('registers the subledger checks, then inventory-vs-gl and its notes, after the built-in checks', () => {
+  it('registers the subledger checks, then inventory-vs-gl and its notes, then the step-10 registers, after the built-in checks', () => {
     const ids = closeChecks().map((c) => c.id);
     expect(ids.slice(0, 10)).toContain('do-uninvoiced');
-    expect(ids.slice(10)).toEqual(['ar-subledger', 'customer-deposit-subledger', 'ap-subledger', 'inventory-vs-gl', 'inventory-vs-gl-notes']);
+    expect(ids.slice(10)).toEqual([
+      'ar-subledger', 'customer-deposit-subledger', 'ap-subledger', 'inventory-vs-gl', 'inventory-vs-gl-notes',
+      'fixed-asset-register', 'guarantee-register', 'employee-advance-register', 'recurring-backlog', 'expense-cutoff',
+    ]);
+  });
+
+  it('makes the three registers blocking and baseline-aware with the subledger rule, the backlog and the cut-off warnings', () => {
+    const registers = ['fixed-asset-register', 'guarantee-register', 'employee-advance-register'];
+    expect(closeChecks().slice(15).map((c) => [c.id, c.severity, !!c.baselineAware])).toEqual([
+      ...registers.map((id) => [id, 'block', true]), ['recurring-backlog', 'warn', false], ['expense-cutoff', 'warn', false],
+    ]);
+    expect(baselineCaptureChecks(registers).map((c) => [c.id, c.baselineCovers])).toEqual(registers.map((id) => [id, subledgerBaselineCovers]));
   });
 
   it('makes inventory-vs-gl blocking and baseline-aware with the subledger rule, its notes a plain warning', () => {
