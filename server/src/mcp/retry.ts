@@ -22,16 +22,16 @@ export type CallFate =
   | { kind: 'running' }
   | { kind: 'unknown' };
 
-const recorded = (tool: string, status: number, data: unknown): CallFate => ({
+const recorded = (tool: string, args: Record<string, unknown> | null, status: number, data: unknown): CallFate => ({
   kind: 'recorded', decision: 'allowed', httpStatus: status, result: formatHandlerResult({ status, ok: true, body: { kind: 'json', data } }),
-  facts: postedFacts(tool, {}, status, data),
+  facts: postedFacts(tool, args, status, data),
 });
 
-/** What became of a call: its route's Idempotency-Key, the request it queued, or the audit row of a hotfix version (4.2.6). */
-export async function fateOf(row: McpCallLog): Promise<CallFate> {
+/** What became of a call: its route's Idempotency-Key, the request it queued, or the audit row of a hotfix version (4.2.6). `args` = its arguments, when the caller has them: the history keeps only their hash. */
+export async function fateOf(row: McpCallLog, args: Record<string, unknown> | null = null): Promise<CallFate> {
   if (!row.actorUserId) return { kind: 'unknown' };
   const run = await prisma.idempotencyKey.findUnique({ where: { userId_key: { userId: row.actorUserId, key: routeKeyOf(row) } } });
-  if (run?.status === 'done') return recorded(row.tool, run.responseStatus ?? 200, run.responseBody);
+  if (run?.status === 'done') return recorded(row.tool, args, run.responseStatus ?? 200, run.responseBody);
   if (run?.status === 'inflight') return { kind: 'running' };
   if (!row.idempotencyKey) return { kind: 'unknown' };
   const agentKey = row.idempotencyKey.replace(`${row.actorUserId}:`, '');
@@ -47,7 +47,7 @@ export async function fateOf(row: McpCallLog): Promise<CallFate> {
     return { kind: 'recorded', decision: 'queued', approvalId: queued.id, result };
   }
   const audited = await findAuditedAnswer(row.actorUserId, 'callId', row.id);
-  return audited ? recorded(row.tool, 200, audited.newValues) : { kind: 'unknown' };
+  return audited ? recorded(row.tool, args, 200, audited.newValues) : { kind: 'unknown' };
 }
 
 /** Stores the answer that was lost, so the row says what happened. */
@@ -124,11 +124,11 @@ function leftBy(result: Record<string, unknown> | null): Left {
 
 const describeLeft = ({ status, nomor }: Left): string => (status === 'diajukan' ? 'sudah diajukan untuk persetujuan' : `sudah tercatat${nomor ? ` (${nomor})` : ''}`);
 
-/** An identical call came after `row`, whose outcome the agent does not know: it is not run until `sudahDicek`. */
-export async function heldResult(row: McpCallLog, readTool: string, keyed: boolean, now: Date = new Date()): Promise<AgentResult> {
+/** An identical call (`args`) came after `row`, whose outcome the agent does not know: it is not run until `sudahDicek`. */
+export async function heldResult(row: McpCallLog, args: Record<string, unknown>, readTool: string, keyed: boolean, now: Date = new Date()): Promise<AgentResult> {
   const waktu = row.createdAt.toISOString();
   const closed = row.error === CLOSED_AS_RECORDED;
-  const fate: CallFate = closed ? { kind: 'unknown' } : await fateOf(row);
+  const fate: CallFate = closed ? { kind: 'unknown' } : await fateOf(row, args);
   if (fate.kind === 'recorded') await settleRecorded(row, fate, CLOSED_AS_RECORDED);
   if (closed || fate.kind === 'recorded') {
     const left = leftBy(fate.kind === 'recorded' ? fate.result.structured : (row.resultJson as Record<string, unknown> | null));

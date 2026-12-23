@@ -9,6 +9,20 @@ import { AIRA_SUMMARY_TYPE } from '../services/airaDailySummary';
 
 const router = Router();
 
+/**
+ * Rows as an agent gets them. A daily summary may fill a whole tool answer (60,000 characters) and push
+ * the other notifications out, so among them it is only its first paragraph; `type` asks for the full text.
+ */
+function rowsFor<T extends { type: string; message: string; metadata: Prisma.JsonValue }>(req: AuthRequest, rows: T[], type?: string): T[] {
+  if (!req.user!.via) return rows;
+  return rows.map((n) => {
+    if (n.type !== AIRA_SUMMARY_TYPE) return n;
+    const { from, until, link } = (n.metadata ?? {}) as Prisma.JsonObject;
+    const message = type === AIRA_SUMMARY_TYPE ? n.message : `${n.message.split('\n\n')[0]} (dipersingkat; teks lengkapnya dengan type=${AIRA_SUMMARY_TYPE})`;
+    return { ...n, message, metadata: { from, until, link } as Prisma.JsonObject };
+  });
+}
+
 /** Params that switch GET /api/notifications into the paged list mode. */
 const NOTIFICATION_LIST_PARAMS = ['page', 'limit', 'isRead', 'type', 'search'] as const;
 
@@ -51,7 +65,7 @@ router.get('/', async (req: AuthRequest, res) => {
         prisma.notification.count({ where }),
         prisma.notification.count({ where: { userId, isRead: false } }),
       ]);
-      return res.json({ data: notifications, total, page, limit, unreadCount });
+      return res.json({ data: rowsFor(req, notifications, type), total, page, limit, unreadCount });
     } catch (error) {
       logger.error({ error }, 'GET /notifications (list) error');
       return res.status(500).json({ error: 'Gagal mengambil notifikasi.' });
@@ -70,7 +84,7 @@ router.get('/', async (req: AuthRequest, res) => {
         where: { userId, isRead: false },
       }),
     ]);
-    return res.json({ data: notifications, unreadCount });
+    return res.json({ data: rowsFor(req, notifications), unreadCount });
   } catch (error) {
     logger.error({ error }, 'GET /notifications error');
     return res.status(500).json({ error: 'Gagal mengambil notifikasi.' });

@@ -8,7 +8,7 @@ vi.mock('../../lib/prisma', () => ({ prisma: { mcpCallLog: { updateMany: m.updat
 
 import { listTools } from '../../ai/registry';
 import { recordFacts } from '../callLog';
-import { nothingPosted, postedFacts, POSTING_TOOLS } from '../postedFacts';
+import { nothingPosted, postedFacts, POSTING_TOOLS, postingUnknown } from '../postedFacts';
 
 const ID = '11111111-1111-4111-8111-111111111111';
 
@@ -44,6 +44,17 @@ describe('postedFacts', () => {
     expect(postedFacts('payreq_cancel', {}, 200, { id: ID, number: 'PR-1', totalAmount: '9', accrualVoided: '2000000.00' })).toEqual({ docId: ID, docNumber: 'PR-1', amount: '2000000.00' });
     // Recorded, but its answer is gone: unknown, not nothing.
     expect(postedFacts('payreq_cancel', { id: ID }, 200, null)).toEqual({ docId: ID });
+  });
+
+  it('arguments that decide are never guessed, and an unread answer is no posting for certain', () => {
+    const asset = { id: ID, assetNumber: 'FA-1' };
+    expect(postedFacts('fa_confirm_legacy', { id: ID, closedMonths: 'ARREARS' }, 200, asset)).toEqual({ docId: ID, docNumber: 'FA-1' });
+    expect(nothingPosted(postedFacts('fa_confirm_legacy', { id: ID }, 200, asset))).toBe(true);
+    expect(postedFacts('fa_confirm_legacy', null, 200, asset)).toEqual({ docId: ID, docNumber: 'FA-1' });
+    // Without an answer the argument is the source (here the order), not what was made of it.
+    expect(postedFacts('so_generate_do', { id: ID }, 200, null)).toEqual({});
+    expect(postedFacts('fa_import', {}, 200, { created: [{ ...asset, journalEntryId: 'j' }] })).toEqual({ docId: ID, docNumber: 'FA-1' });
+    expect([postingUnknown('payreq_cancel', {}), postingUnknown('fa_depreciate_bulk', {}), postingUnknown('pay_record', {}), postingUnknown('payreq_cancel', { docId: ID })]).toEqual([true, true, false, false]);
   });
 
   it('every posting tool is a write of the registry, and every critical cancel and journal tool is listed', () => {

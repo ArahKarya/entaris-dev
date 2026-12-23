@@ -149,7 +149,7 @@
     },
     "calls": {
       "title": "Call history",
-      "description": "Every tool call from the AIRA engine: who, through which channel, the decision, the document and its value, and a link to the approval. Arguments are not stored.",
+      "description": "Every tool call from the AIRA engine: who, through which channel, the decision, the document and its value, and a link to the approval. Calls without a certain outcome come first. Arguments are not stored.",
       "columns": {
         "time": "Time",
         "token": "Token",

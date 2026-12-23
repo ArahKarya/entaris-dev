@@ -43,7 +43,7 @@ export interface PostingTool {
   /** Kind of posting, as the daily summary groups it. */
   label: string;
   table?: DocumentTable;
-  /** Field of the answer that holds the document, when it is not the answer itself. */
+  /** Field of the answer that holds the document (or a list: its first one), when it is not the answer itself. */
   at?: string;
   /** Field with the document id, when it is not `id`. */
   id?: string;
@@ -52,7 +52,9 @@ export interface PostingTool {
   /** Values that add up to the amount; without this the document total (grandTotal, totalAmount). */
   amount?: (doc: Rec, answer: Rec) => unknown[];
   /** False = the answer says that nothing was posted (dry run, nothing due, a registration without a journal). */
-  posts?: (answer: Rec, args: Rec) => boolean;
+  posts?: (answer: Rec) => boolean;
+  /** The same, told by the arguments instead of the answer. */
+  postsWith?: (args: Rec) => boolean;
   cancels?: true;
   /** Shown under "Kendali yang diubah agen" instead of among the postings. */
   control?: true;
@@ -116,13 +118,13 @@ export const POSTING_TOOLS: Readonly<Record<string, PostingTool>> = {
   pg_settle: { label: 'Pengembalian uang jaminan', at: 'settlement', amount: fields('returnAmount', 'forfeitAmount') },
   pg_settlement_cancel: cancel('Pengembalian uang jaminan'),
   fa_create: { label: 'Aset tetap', amount: fields('acquisitionCost'), posts: (a) => isRec(a.acquisitionJournalEntry) },
-  fa_import: { label: 'Impor aset tetap', posts: (a) => Array.isArray(a.created) && a.created.some((c) => isRec(c) && !!c.journalEntryId) },
+  fa_import: { label: 'Impor aset tetap', at: 'created', posts: (a) => Array.isArray(a.created) && a.created.some((c) => isRec(c) && !!c.journalEntryId) },
   fa_cancel_registration: cancel('Aset tetap', { posts: (a) => !!a.voidedJournal }),
   fa_depreciate: { label: 'Penyusutan', ...BY_JOURNAL },
   fa_depreciation_arrears: { label: 'Penyusutan susulan' },
   fa_depreciate_bulk: { label: 'Penyusutan', posts: (a) => a.dryRun !== true && Number(a.posted) > 0 },
   fa_depreciation_cancel: cancel('Penyusutan', { ...BY_JOURNAL, amount: fields('amount') }),
-  fa_confirm_legacy: { label: 'Penyusutan susulan aset lama', posts: (_a, args) => args.closedMonths === 'ARREARS' },
+  fa_confirm_legacy: { label: 'Penyusutan susulan aset lama', postsWith: (args) => args.closedMonths === 'ARREARS' },
   fa_dispose: { label: 'Pelepasan aset (harga jual)', id: 'journalEntryId', amount: fields('disposalAmount') },
   fa_dispose_cancel: cancel('Pelepasan aset', { id: 'journalEntryId' }),
   inv_mov_create: { label: 'Gerakan stok', table: 'stockMovement', amount: fields('totalValue') },
@@ -160,21 +162,26 @@ function money(values: readonly unknown[]): string | undefined {
   return sum.abs().lt(MAX_AMOUNT) ? sum.toFixed(2) : undefined;
 }
 
-function readFacts(name: string, args: Rec, answer: Rec): PostedFacts {
+function readFacts(name: string, args: Rec | null, answer: Rec): PostedFacts {
   const tool = POSTING_TOOLS[name];
-  // An answer without a body says nothing either way.
-  if (tool?.posts && Object.keys(answer).length && !tool.posts(answer, args)) return { amount: '0.00' };
-  const inner = tool?.at ? answer[tool.at] : answer;
+  // An answer without a body, or a call whose arguments are gone, says nothing either way.
+  const silent = !Object.keys(answer).length;
+  if (tool?.posts && !silent && !tool.posts(answer)) return { amount: '0.00' };
+  if (tool?.postsWith && args && !tool.postsWith(args)) return { amount: '0.00' };
+  const at = tool?.at ? answer[tool.at] : answer;
+  const inner: unknown = Array.isArray(at) ? at[0] : at;
   const doc = isRec(inner) ? inner : {};
   const ref = pickRef(doc);
-  const docId = text(tool?.id ? doc[tool.id] : ref.id) ?? text(args[tool?.arg ?? 'id']);
+  // The argument may name the source of what was made: without an answer only a cancel is sure of its document.
+  const named = !silent || !tool || tool.cancels ? args?.[tool?.arg ?? 'id'] : undefined;
+  const docId = text(tool?.id ? doc[tool.id] : ref.id) ?? text(named);
   const docNumber = text(ref.number) ?? NUMBER_FIELDS.map((k) => text(doc[k])).find(Boolean);
   const amount = money(tool?.amount ? tool.amount(doc, answer) : [doc.grandTotal ?? doc.totalAmount]);
   return { ...(docId ? { docId } : {}), ...(docNumber ? { docNumber } : {}), ...(amount ? { amount } : {}) };
 }
 
-/** Facts of a write its route carried out. Empty for a 202: that only queued a request for approval. Never throws. */
-export function postedFacts(name: string, args: Record<string, unknown>, status: number, answer: unknown): PostedFacts {
+/** Facts of a write its route carried out; `args` null = not known any more. Empty for a 202: that only queued a request for approval. Never throws. */
+export function postedFacts(name: string, args: Record<string, unknown> | null, status: number, answer: unknown): PostedFacts {
   if (status < 200 || status >= 300 || status === 202) return {};
   try {
     return readFacts(name, args, isRec(answer) ? answer : {});
@@ -199,10 +206,16 @@ export function wentThrough(r: { decision: string; httpStatus: number | null; er
   return r.decision === 'allowed' && !!r.error?.endsWith(CLOSED_AS_RECORDED);
 }
 
-/** Calls that posted something (filter "hanya posting" of the call history). */
+/** Tools that may go through without posting anything. */
+const MAY_POST_NOTHING = Object.keys(POSTING_TOOLS).filter((name) => POSTING_TOOLS[name].posts || POSTING_TOOLS[name].postsWith);
+
+/** Whether a call that went through posted anything is not known: its answer was not read (a call from before the history kept documents). */
+export const postingUnknown = (tool: string, f: PostedFacts): boolean => MAY_POST_NOTHING.includes(tool) && !f.docId && !f.docNumber && !f.amount;
+
+/** Calls that posted something for certain (filter "hanya posting" of the call history). */
 export const POSTED: Prisma.McpCallLogWhereInput = {
   tool: { in: Object.keys(POSTING_TOOLS) },
-  AND: [WENT_THROUGH, { OR: [{ amount: null }, { amount: { not: 0 } }, { docId: { not: null } }, { docNumber: { not: null } }] }],
+  AND: [WENT_THROUGH, { OR: [{ amount: null }, { amount: { not: 0 } }, { docId: { not: null } }, { docNumber: { not: null } }] }, { NOT: { tool: { in: MAY_POST_NOTHING }, docId: null, docNumber: null, amount: null } }],
 };
 
 export const nothingPosted = (f: PostedFacts): boolean => !f.docId && !f.docNumber && f.amount !== undefined && Number(f.amount) === 0;

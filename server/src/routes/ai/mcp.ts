@@ -24,8 +24,9 @@ import {
   rotateSigningSecret,
   toPublicToken,
 } from '../../mcp/tokenService';
+import { openCallsWhere } from '../../mcp/callLog';
 import { RESOLVE_CHECK_OUTCOMES } from '../../mcp/needsCheck';
-import { completeFacts, nothingPosted, POSTED, POSTING_TOOLS, wentThrough } from '../../mcp/postedFacts';
+import { completeFacts, nothingPosted, POSTED, POSTING_TOOLS, postingUnknown, wentThrough } from '../../mcp/postedFacts';
 import { clock, resolveUncertainCall } from '../../mcp/retry';
 import { SUMMARY_CALLS } from '../../services/airaDailySummary';
 
@@ -243,7 +244,7 @@ async function callsWhere(q: CallsFilter): Promise<Prisma.McpCallLogWhereInput> 
   };
 }
 
-/** One page of the call history, newest first, with the document each write recorded. */
+/** Rows of the call history, newest first, with the document each write recorded. */
 async function callRows(where: Prisma.McpCallLogWhereInput, page: { skip?: number; take: number; cursor?: { id: string } }) {
   const rows = await prisma.mcpCallLog.findMany({
     where,
@@ -270,10 +271,21 @@ async function callRows(where: Prisma.McpCallLogWhereInput, page: { skip?: numbe
       ...r, tokenName: token.name, actorName: r.actorUserId ? (names.get(r.actorUserId) ?? null) : null,
       docNumber: facts[i].docNumber ?? null, amount: none ? null : facts[i].amount ?? null,
       /** A posting whose value nobody told. */
-      amountUnknown: went && !none && !facts[i].amount && r.tool in POSTING_TOOLS,
+      amountUnknown: went && !none && !facts[i].amount && r.tool in POSTING_TOOLS && !postingUnknown(r.tool, facts[i]),
       mode: byApproval ? 'persetujuan' : went ? 'langsung' : null,
     };
   });
+}
+
+/** One page of the call history: the calls whose outcome nobody knows come first, whatever their date. */
+async function callPage(where: Prisma.McpCallLogWhereInput, { page, limit }: CallsFilter) {
+  const open = openCallsWhere(new Date());
+  const among = (part: Prisma.McpCallLogWhereInput): Prisma.McpCallLogWhereInput => ({ ...where, AND: [...(where.AND as Prisma.McpCallLogWhereInput[]), part] });
+  const [total, pinned] = [await prisma.mcpCallLog.count({ where }), await prisma.mcpCallLog.count({ where: among(open) })];
+  const skip = (page - 1) * limit;
+  const first = skip < pinned ? await callRows(among(open), { skip, take: limit }) : [];
+  const rest = first.length < limit ? await callRows(among({ NOT: open }), { skip: Math.max(0, skip - pinned), take: limit - first.length }) : [];
+  return { data: [...first, ...rest], total, page, limit };
 }
 
 const CSV_HEADER = ['Waktu', 'Orang', 'Channel', 'Token', 'Tool', 'Risiko', 'Keputusan', 'Cara', 'Status HTTP', 'Nomor dokumen', 'ID dokumen', 'Nilai', 'ID persetujuan', 'Galat'];
@@ -303,11 +315,7 @@ router.get('/calls', async (req, res) => {
   try {
     const where = await callsWhere(q);
     if (q.format === 'csv') return await sendCallsCsv(res, where);
-    const [total, data] = await Promise.all([
-      prisma.mcpCallLog.count({ where }),
-      callRows(where, { skip: (q.page - 1) * q.limit, take: q.limit }),
-    ]);
-    return res.json({ data, total, page: q.page, limit: q.limit });
+    return res.json(await callPage(where, q));
   } catch (error) {
     if (res.headersSent) { // a CSV cut off halfway must not look complete
       logger.error({ error }, 'GET /ai/mcp/calls (csv) error');

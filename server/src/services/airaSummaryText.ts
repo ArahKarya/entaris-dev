@@ -6,7 +6,7 @@
 
 /** Longest line; a control line holds an old and a new value. */
 const MAX_LINE = 260;
-const MAX_CONTROL_LINE = 320;
+const MAX_CONTROL_LINE = 420;
 /** Telegram takes 4096 characters; the title and the link come on top of this. */
 const TELEGRAM_BODY = 3_700;
 /** More lines than this never fit one Telegram message. */

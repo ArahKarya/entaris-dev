@@ -68,6 +68,7 @@ export function buildAuditData(input: AuditInput): Prisma.AuditLogUncheckedCreat
             channel: user.mcpChannel ?? null,
             tool: user.mcpTool ?? null,
             approvalId: user.mcpApprovalId ?? null,
+            ...(user.mcpCallId ? { callId: user.mcpCallId } : {}),
           },
         }
       : user.via === 'demo'

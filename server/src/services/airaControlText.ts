@@ -6,7 +6,14 @@
 import { Prisma } from '@prisma/client';
 import type { PostedFacts } from '../mcp/postedFacts';
 
-export interface AuditValues { oldValues: Prisma.JsonValue; newValues: Prisma.JsonValue }
+/** What the audit trail kept of a call, as services/airaControlAudit.ts reads it. */
+export interface AuditValues { oldValues: unknown; newValues: unknown }
+
+/**
+ * Longest text read from the audit trail. A longer one arrives cut, with letters of its hash behind it,
+ * so a change past the cut still shows as a change.
+ */
+export const AUDIT_TEXT_MAX = 2_000;
 
 /** The 10 bookkeeping controls of §2.2, and the edit of a payment request (its destination account, §0.5 D4). */
 export const CONTROL_AUDIT_TOOLS: ReadonlySet<string> = new Set([
@@ -32,8 +39,11 @@ export function rupiah(v: Prisma.Decimal.Value): string {
   return `Rp ${Number(new Prisma.Decimal(v).toFixed(2)).toLocaleString('id-ID')}`;
 }
 
-/** A code or document number, without anything that could read as a sentence or a link. */
-export const code = (v: unknown): string => String(v ?? '').replace(/[^\w./-]/g, '').slice(0, 40) || '-';
+/** A code (account number, role, document type), without anything that could read as a sentence or a link: a dot stays only between digits. */
+export const code = (v: unknown): string => String(v ?? '').replace(/[^\w./-]/g, '').replace(/(?<!\d)\.|\.(?!\d)/g, '').slice(0, 40) || '-';
+
+/** A document number as the server writes them; anything else may be a text someone typed and is not repeated. */
+export const docCode = (v: unknown): string => (typeof v === 'string' && /^(?=.*\d)[A-Za-z0-9/-]{1,40}$/.test(v) ? v : '-');
 
 const amountText = (v: unknown): string => (v !== null && v !== undefined && Number.isFinite(Number(v)) ? rupiah(v as string | number) : '-');
 
@@ -58,14 +68,25 @@ function numbersText(v: unknown, other?: unknown): string {
   return `${shown.map((n) => (n.length > MAX_DIGITS ? `${n.slice(0, MAX_DIGITS)}...` : n)).join(', ')}${all.length > MAX_NUMBERS ? ` dan ${all.length - MAX_NUMBERS} lainnya` : ''}`;
 }
 
+const isLong = (v: unknown): boolean => typeof v === 'string' && v.length > AUDIT_TEXT_MAX;
+/** What looks like a web address, an email address or an @name. */
+const LINK = /:\/\/|www\.|@|[\p{L}\p{N}-]{3,}\.\p{L}{2,}|[\p{L}\p{N}-]+\.\p{L}{2,}\//iu;
+const hasLink = (v: unknown): boolean => LINK.test(plain(v));
+
 /** Old and new account number of a text; null when the text did not change. "Tetap" is said only when every digit is the same. */
-function accountChange(before: unknown, now: unknown, where: string): string | null {
+function accountChange(before: unknown, now: unknown): string | null {
   if ((before ?? '') === (now ?? '')) return null;
   const same = digitsOf(before) === digitsOf(now) && accountNumbers(before).join() === accountNumbers(now).join();
-  if (same && accountNumbers(now).length) return `keterangannya diubah, nomornya tetap (${numbersText(now)})`;
+  if (same && accountNumbers(now).length && !isLong(before) && !isLong(now)) return `keterangannya diubah, nomornya tetap (${numbersText(now)})`;
   const [from, to] = [numbersText(before, now), numbersText(now, before)];
-  if (from === to) return `teks rekening diubah, periksa di ${where}`;
-  return `${from} menjadi ${to}${looseDigits(before) === looseDigits(now) ? '' : `, ada angka lain yang berubah, periksa di ${where}`}`;
+  if (from === to) return 'teks rekening diubah';
+  return `${from} menjadi ${to}${looseDigits(before) === looseDigits(now) ? '' : ', ada angka lain yang berubah'}`;
+}
+
+/** End of a line about a changed text: what the digits do not tell, and where to read it. Nothing for an emptied text. */
+function checkNote(now: unknown, where: string, more: readonly string[] = []): string {
+  const notes = [...more, ...(isLong(now) ? ['teksnya sangat panjang'] : []), ...(hasLink(now) ? ['memuat alamat atau tautan'] : [])];
+  return [...notes, ...(notes.length || plain(now).trim() ? [`periksa teksnya di ${where}`] : [])].map((t) => `, ${t}`).join('');
 }
 
 const SETTING_NAMES: Readonly<Record<string, string>> = {
@@ -73,15 +94,15 @@ const SETTING_NAMES: Readonly<Record<string, string>> = {
   defaultLanguage: 'bahasa', smallBalanceLimit: 'batas tutup sisa', logoUrl: 'logo', logoUrlDark: 'logo gelap',
 };
 const invoiceOf = (row: Rec, side: 'sales' | 'purchase'): Rec => rec(rec(row.invoiceSettings)[side]);
-const labelsOf = (row: Rec, side: 'sales' | 'purchase'): string => { const v = invoiceOf(row, side).signatureLabels; return Array.isArray(v) ? v.join('\n') : ''; };
-/** Free text printed on documents: an account number in it reaches Customers as the bank account does. */
-const PRINTED_TEXTS: readonly [label: string, read: (row: Rec) => unknown][] = [
-  ['nama', (r) => r.companyName],
-  ['alamat', (r) => r.address],
-  ['catatan kaki Invoice penjualan', (r) => invoiceOf(r, 'sales').footerNote],
-  ['kolom tanda tangan Invoice penjualan', (r) => labelsOf(r, 'sales')],
-  ['catatan kaki Invoice pembelian', (r) => invoiceOf(r, 'purchase').footerNote],
-  ['kolom tanda tangan Invoice pembelian', (r) => labelsOf(r, 'purchase')],
+const labelsOf = (row: Rec, side: 'sales' | 'purchase'): unknown => { const v = invoiceOf(row, side).signatureLabels; return Array.isArray(v) ? v.join('\n') : v; };
+/** Free text printed on documents: a payment instruction in it reaches Customers as the bank account does. */
+const PRINTED_TEXTS: readonly { label: string; read: (row: Rec) => unknown; ofInvoice?: true }[] = [
+  { label: 'nama', read: (r) => r.companyName },
+  { label: 'alamat', read: (r) => r.address },
+  { label: 'catatan kaki Invoice penjualan', read: (r) => invoiceOf(r, 'sales').footerNote, ofInvoice: true },
+  { label: 'kolom tanda tangan Invoice penjualan', read: (r) => labelsOf(r, 'sales'), ofInvoice: true },
+  { label: 'catatan kaki Invoice pembelian', read: (r) => invoiceOf(r, 'purchase').footerNote, ofInvoice: true },
+  { label: 'kolom tanda tangan Invoice pembelian', read: (r) => labelsOf(r, 'purchase'), ofInvoice: true },
 ];
 /** This many digits outside a recognised number may still be one, written in pieces. */
 const LOOSE_DIGITS = 8;
@@ -98,7 +119,18 @@ const UNKNOWN = 'nilainya tidak tercatat di jejak audit';
 /** The account number a changed printed text carries, or null. */
 function printedNumber(now: unknown): string | null {
   if (accountNumbers(now).length) return `memuat nomor ${numbersText(now)}`;
-  return digitsOf(now).length >= LOOSE_DIGITS ? 'memuat angka, periksa di Pengaturan' : null;
+  return digitsOf(now).length >= LOOSE_DIGITS ? 'memuat angka' : null;
+}
+
+/** A changed printed text. One with a number or a link stands beside the bank account, another text of the Invoice before the general settings. */
+function printedLine(label: string, now: unknown, hasOld: boolean): ControlLine {
+  const number = printedNumber(now);
+  const change = !hasOld ? '' : plain(now).trim() ? ' diubah' : ' dikosongkan';
+  const content = number ? `${hasOld ? ',' : ''} ${number}` : '';
+  return {
+    rank: number || hasLink(now) || isLong(now) ? 0 : 6, target: label,
+    text: `${label} di pengaturan perusahaan${change}${content}${hasOld ? '' : ` (${NO_OLD})`}${checkNote(now, 'Pengaturan')}`,
+  };
 }
 
 function companyLines(audit: AuditValues | undefined): ControlLine[] {
@@ -107,17 +139,20 @@ function companyLines(audit: AuditValues | undefined): ControlLine[] {
   const hasOld = !!audit.oldValues;
   const [before, now] = [rec(audit.oldValues), rec(audit.newValues)];
   const [oldBank, newBank] = [invoiceOf(before, 'sales').bankAccounts, invoiceOf(now, 'sales').bankAccounts];
-  const bank = hasOld ? accountChange(oldBank, newBank, 'Pengaturan') : `${numbersText(newBank)} (${NO_OLD})`;
-  const printed = PRINTED_TEXTS.filter(([, read]) => String(read(before) ?? '') !== String(read(now) ?? '')).map(([label, read]) => ({ label, number: printedNumber(read(now)) }));
+  const bank = hasOld ? accountChange(oldBank, newBank) : `${numbersText(newBank)} (${NO_OLD})`;
+  const printed = PRINTED_TEXTS.filter(({ read }) => String(read(before) ?? '') !== String(read(now) ?? ''))
+    .map(({ label, read, ofInvoice }) => ({ label, ofInvoice, line: printedLine(label, read(now), hasOld) }));
+  // A name or address without a number or a link is only named.
+  const onlyNamed = printed.filter((p) => !p.ofInvoice && p.line.rank > 0);
   const shown = (side: 'sales' | 'purchase') => (invoiceOf(before, side).showSignature !== false) === (invoiceOf(now, side).showSignature !== false);
   const changed = hasOld ? [
-    ...printed.filter((p) => !p.number).map((p) => p.label),
+    ...onlyNamed.map((p) => p.label),
     ...Object.keys(SETTING_NAMES).filter((k) => String(before[k] ?? '') !== String(now[k] ?? '')).map((k) => SETTING_NAMES[k]),
     ...(shown('sales') && shown('purchase') ? [] : ['tampilan tanda tangan Invoice']),
   ] : [];
   const lines: ControlLine[] = [
-    ...(bank ? [bankLine(bank)] : []),
-    ...printed.filter((p) => p.number).map((p) => ({ rank: 0, target: p.label, text: `${p.label} di pengaturan perusahaan ${hasOld ? `diubah, ${p.number}` : `${p.number} (${NO_OLD})`}` })),
+    ...(bank ? [bankLine(`${bank}${checkNote(newBank, 'Pengaturan')}`)] : []),
+    ...printed.filter((p) => !onlyNamed.includes(p)).map((p) => p.line),
     ...(changed.length ? [{ rank: 7, target: 'company', text: `pengaturan perusahaan diubah: ${changed.join(', ')}` }] : []),
   ];
   return lines.length ? lines : [{ rank: 7, target: 'company', text: 'pengaturan perusahaan disimpan, rekening bank di Invoice tetap' }];
@@ -125,16 +160,19 @@ function companyLines(audit: AuditValues | undefined): ControlLine[] {
 
 /** Destination account of a payment request; empty when the edit kept it. */
 function requestAccountLines(audit: AuditValues | undefined, facts: PostedFacts): ControlLine[] {
-  const line = (text: string): ControlLine[] => [{ rank: 1, target: facts.docId ?? '', text: `rekening tujuan pengajuan dana ${code(facts.docNumber)}: ${text}` }];
+  const line = (text: string): ControlLine[] => [{ rank: 1, target: facts.docId ?? '', text: `rekening tujuan pengajuan dana ${docCode(facts.docNumber)}: ${text}` }];
   if (!audit) return line(UNKNOWN);
   const [before, now] = [rec(audit.oldValues), rec(audit.newValues)];
   const names = `${now.bankName ?? ''}\n${now.bankAccountHolder ?? ''}`;
-  const hint = digitsOf(names).length >= LOOSE_DIGITS || accountNumbers(names).length ? ', ada angka di nama bank atau pemilik, periksa di pengajuannya' : '';
-  if (!audit.oldValues) return line(`${numbersText(now.bankAccountNo)} (${NO_OLD})${hint}`);
-  const number = accountChange(before.bankAccountNo, now.bankAccountNo, 'pengajuannya');
-  if (number) return line(`${number}${hint}`);
+  const note = checkNote(now.bankAccountNo, 'pengajuannya', [
+    ...(digitsOf(names).length >= LOOSE_DIGITS || accountNumbers(names).length ? ['ada angka di nama bank atau pemilik'] : []),
+    ...(hasLink(names) ? ['ada alamat atau tautan di nama bank atau pemilik'] : []),
+  ]);
+  if (!audit.oldValues) return line(`${numbersText(now.bankAccountNo)} (${NO_OLD})${note}`);
+  const number = accountChange(before.bankAccountNo, now.bankAccountNo);
+  if (number) return line(`${number}${note}`);
   const renamed = ['bankName', 'bankAccountHolder'].some((k) => (before[k] ?? '') !== (now[k] ?? ''));
-  return renamed ? line(`nama bank atau pemilik diubah, nomornya tetap (${numbersText(now.bankAccountNo)})${hint}`) : [];
+  return renamed ? line(`nama bank atau pemilik diubah, nomornya tetap (${numbersText(now.bankAccountNo)})${note}`) : [];
 }
 
 const ruleText = (rule: Rec): string => `${code(rule.documentType)} mulai ${amountText(rule.minAmount)} diputus ${code(rule.requiredRole)}${rule.isActive === false ? ', tidak aktif' : ''}`;
@@ -175,7 +213,7 @@ function bookControl(tool: string, audit: AuditValues | undefined, facts: Posted
     case 'appr_rule_delete': return { rank: 5, target: facts.docId ?? '', text: `aturan persetujuan dihapus (${NO_OLD})` };
     case 'coa_set_balance': {
       const account = rec(now.account);
-      const opening = facts.docNumber ? `, jurnal ${code(facts.docNumber)}` : '';
+      const opening = facts.docNumber ? `, jurnal ${docCode(facts.docNumber)}` : '';
       const saldo = `${audit?.oldValues ? `${amountText(before.balance)} ` : ''}menjadi ${amountText(account.balance)}${audit?.oldValues ? '' : ` (${NO_OLD})`}`;
       return { rank: 6, target: String(account.id ?? ''), text: audit ? `saldo awal akun ${code(account.accountNumber)}: saldo ${saldo}${opening}` : `saldo awal, ${UNKNOWN}` };
     }

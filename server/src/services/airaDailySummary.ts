@@ -12,11 +12,12 @@ import { Prisma } from '@prisma/client';
 import { prisma } from '../lib/prisma';
 import { AI_TOOL_DOC_PREFIX, AI_TOOL_NEEDS_CHECK } from '../mcp/constants';
 import { openCallsWhere } from '../mcp/callLog';
-import { completeFacts, nothingPosted, POSTING_TOOLS, WENT_THROUGH, type NamedFacts, type PostedFacts } from '../mcp/postedFacts';
+import { completeFacts, nothingPosted, POSTING_TOOLS, postingUnknown, WENT_THROUGH, type NamedFacts, type PostedFacts } from '../mcp/postedFacts';
 import type { QueuedToolPayload } from '../mcp/queue';
 import { clock } from '../mcp/retry';
 import { addDays, businessDayOf, startOfBusinessDay } from '../utils/businessDate';
-import { BANK_TARGET, code, controlLines, CONTROL_AUDIT_TOOLS, dayText, rupiah, type AuditValues, type ControlLine } from './airaControlText';
+import { withAuditValues, type AuditedCall } from './airaControlAudit';
+import { BANK_TARGET, code, controlLines, CONTROL_AUDIT_TOOLS, dayText, docCode, rupiah, type ControlLine } from './airaControlText';
 import { appText, controlSection, section, telegramText, totalsSection, type SummaryLine } from './airaSummaryText';
 import { GATED_LABELS } from './approvalGate';
 import { notifyUsers } from './notificationService';
@@ -40,10 +41,14 @@ const DECISIONS: Readonly<Record<string, string>> = {
 };
 const RECURRING: Readonly<Record<string, string>> = { rec_create: 'membuat', rec_update: 'mengubah', rec_delete: 'mematikan' };
 const FREQUENCY: Readonly<Record<string, string>> = { daily: 'harian', weekly: 'mingguan', monthly: 'bulanan', quarterly: 'triwulanan', yearly: 'tahunan' };
-/** Calls the summary tells about: the call history filters on them (`summary=true`). */
+const SUMMARY_TOOLS: Prisma.McpCallLogWhereInput = { tool: { in: [...new Set([...Object.keys(POSTING_TOOLS), ...CONTROL_AUDIT_TOOLS, ...Object.keys(DECISIONS), ...Object.keys(RECURRING)])] } };
+/** Calls the summary tells about, for the filter of the call history (`summary=true`): they went through, wait for an approval, or nobody knows their outcome. */
 export const SUMMARY_CALLS: Prisma.McpCallLogWhereInput = {
-  tool: { in: [...new Set([...Object.keys(POSTING_TOOLS), ...CONTROL_AUDIT_TOOLS, ...Object.keys(DECISIONS), ...Object.keys(RECURRING)])] },
-  decision: { notIn: ['denied', 'error'] },
+  risk: { not: 'read' },
+  OR: [
+    { ...SUMMARY_TOOLS, AND: [{ OR: [WENT_THROUGH, { httpStatus: 202 }, { decision: 'queued' }] }] },
+    { decision: { in: ['uncertain', 'inflight'] } },
+  ],
 };
 const PAYMENT_KIND: Readonly<Record<string, string>> = {
   Receive: 'Penerimaan dari Customer', Pay: 'Pembayaran ke Supplier', CustomerDeposit: 'Uang muka dari Customer', VendorDeposit: 'Uang muka ke Supplier',
@@ -51,16 +56,11 @@ const PAYMENT_KIND: Readonly<Record<string, string>> = {
 };
 
 /** One successful write of an agent, direct or after an approval. */
-interface Done {
-  userId: string;
-  tool: string;
-  /** When the route was called and when it had answered. */
-  start: Date;
-  at: Date;
+interface Done extends AuditedCall {
   facts: PostedFacts;
+  /** Whether it posted anything is not known. */
+  unsure: boolean;
   argsHash?: string;
-  /** The AIRA request a person approved. */
-  approvalId?: string;
   /** Its route only queued the document's own approval (202). */
   submitted: boolean;
 }
@@ -87,7 +87,7 @@ const factsOf = (r: { docId: string | null; docNumber: string | null; amount: Pr
 async function directCalls(w: SummaryWindow, openBefore: string[]): Promise<Done[]> {
   const rows = await prisma.mcpCallLog.findMany({
     where: {
-      risk: { not: 'read' }, decision: 'allowed',
+      ...SUMMARY_TOOLS, risk: { not: 'read' }, decision: 'allowed',
       AND: [{ OR: [WENT_THROUGH, { httpStatus: 202 }] }, { OR: [{ id: { in: openBefore } }, { createdAt: { gt: new Date(w.from.getTime() - HOUR_MS), lte: w.until } }] }],
     },
     select: { id: true, actorUserId: true, tool: true, createdAt: true, durationMs: true, httpStatus: true, argsHash: true, docId: true, docNumber: true, amount: true },
@@ -96,7 +96,8 @@ async function directCalls(w: SummaryWindow, openBefore: string[]): Promise<Done
   return rows.flatMap((r) => {
     const at = new Date(r.createdAt.getTime() + r.durationMs);
     if (!inWindow(at, w) && !openBefore.includes(r.id)) return [];
-    return [{ userId: r.actorUserId ?? '', tool: r.tool, start: r.createdAt, at, facts: factsOf(r), argsHash: r.argsHash, submitted: r.httpStatus === 202 }];
+    const facts = factsOf(r);
+    return [{ callId: r.id, userId: r.actorUserId ?? '', tool: r.tool, start: r.createdAt, at, since: r.createdAt, facts, unsure: postingUnknown(r.tool, facts), argsHash: r.argsHash, submitted: r.httpStatus === 202 }];
   });
 }
 
@@ -104,43 +105,18 @@ async function directCalls(w: SummaryWindow, openBefore: string[]): Promise<Done
 async function approvedRequests(w: SummaryWindow): Promise<Done[]> {
   const rows = await prisma.approvalRequest.findMany({
     where: { documentType: { startsWith: AI_TOOL_DOC_PREFIX }, status: 'Approved', decidedAt: { gt: w.from, lte: w.until } },
-    select: { id: true, requestedBy: true, documentType: true, documentId: true, documentNumber: true, decidedAt: true, payload: true },
+    select: { id: true, requestedBy: true, documentType: true, documentId: true, documentNumber: true, createdAt: true, decidedAt: true, payload: true },
     orderBy: { decidedAt: 'asc' },
   });
   return rows.map((r) => {
     const result = (r.payload as Partial<QueuedToolPayload> | null)?.result;
     const facts = result?.facts ?? factsOf({ docId: r.documentId, docNumber: r.documentNumber, amount: null });
-    return { userId: r.requestedBy, tool: r.documentType.slice(AI_TOOL_DOC_PREFIX.length), start: r.decidedAt!, at: r.decidedAt!, facts, approvalId: r.id, submitted: result?.status === 202 };
+    const tool = r.documentType.slice(AI_TOOL_DOC_PREFIX.length);
+    return {
+      userId: r.requestedBy, tool, start: r.decidedAt!, at: r.decidedAt!, since: r.createdAt, approvalId: r.id, submitted: result?.status === 202,
+      facts, unsure: postingUnknown(tool, result?.facts ?? {}),
+    };
   });
-}
-
-interface AuditRow extends AuditValues { userId: string; createdAt: Date; viaMeta: Prisma.JsonValue }
-
-/** The audit row of each control call: by its request, else the person's row for that tool while the call ran. */
-async function auditOf(calls: readonly Done[]): Promise<Map<Done, AuditValues>> {
-  if (!calls.length) return new Map();
-  const times = calls.map((c) => c.start.getTime());
-  const rows: AuditRow[] = await prisma.auditLog.findMany({
-    // An approved request stores its decision after its route ran.
-    where: { via: 'mcp', userId: { in: [...new Set(calls.map((c) => c.userId))] }, createdAt: { gte: new Date(Math.min(...times) - HOUR_MS), lte: new Date(Math.max(...calls.map((c) => c.at.getTime())) + HOUR_MS) } },
-    select: { userId: true, createdAt: true, viaMeta: true, oldValues: true, newValues: true },
-    orderBy: { createdAt: 'asc' },
-  });
-  const meta = (r: AuditRow) => (r.viaMeta ?? {}) as { tool?: string; approvalId?: string };
-  const free = new Set(rows);
-  const found = new Map<Done, AuditValues>();
-  // Second pass: a call whose answer was lost, whose route went on after it.
-  for (const slack of [1_000, 5 * 60_000]) {
-    for (const c of calls.filter((x) => !found.has(x))) {
-      const row = [...free].find((r) => r.userId === c.userId && meta(r).tool === c.tool && (c.approvalId
-        ? meta(r).approvalId === c.approvalId
-        : !meta(r).approvalId && r.createdAt.getTime() >= c.start.getTime() - 1_000 && r.createdAt.getTime() <= c.at.getTime() + slack));
-      if (!row) continue;
-      free.delete(row);
-      found.set(c, row);
-    }
-  }
-  return found;
 }
 
 const viaApproval = (d: Done | Posting): string => (d.approvalId ? ' (lewat persetujuan)' : '');
@@ -168,8 +144,7 @@ function keepOrder(changes: readonly ControlChange[]): Map<ControlChange, number
 /** One line per change; the same change made again by the same person is counted on its line. */
 async function changeLines(done: readonly Done[], nameOf: NameOf): Promise<SummaryLine[]> {
   const calls = done.filter((d) => CONTROL_AUDIT_TOOLS.has(d.tool) && !d.submitted).sort((a, b) => a.at.getTime() - b.at.getTime());
-  const audits = await auditOf(calls);
-  const said = calls.flatMap((d) => controlLines(d.tool, audits.get(d), d.facts).map((c) => ({ ...c, userId: d.userId, who: `${nameOf(d.userId)}${viaApproval(d)}`, at: d.at })));
+  const said = await withAuditValues(calls, (d, audit) => controlLines(d.tool, audit, d.facts).map((c) => ({ ...c, userId: d.userId, who: `${nameOf(d.userId)}${viaApproval(d)}`, at: d.at })));
   const changes = grouped(said, (c) => JSON.stringify([c.userId, c.who, c.target, c.text]))
     .map((same): ControlChange => ({ ...same[same.length - 1], first: same[0].at, times: same.length }))
     .sort((a, b) => a.rank - b.rank || a.at.getTime() - b.at.getTime());
@@ -180,19 +155,28 @@ async function changeLines(done: readonly Done[], nameOf: NameOf): Promise<Summa
   }));
 }
 
+/** Requests whose number and amount someone typed (POST /approvals/requests): they carry no payload, and no purchase order has their number. */
+async function typedRequests(ids: string[]): Promise<Set<string>> {
+  const bare = await prisma.approvalRequest.findMany({ where: { id: { in: ids }, payload: { equals: Prisma.AnyNull } }, select: { id: true, documentId: true, documentNumber: true } });
+  const orders = new Map((await prisma.purchaseOrder.findMany({ where: { id: { in: bare.flatMap((r) => r.documentId ?? []) } }, select: { id: true, poNumber: true } })).map((o) => [o.id, o.poNumber]));
+  return new Set(bare.filter((r) => !r.documentNumber || orders.get(r.documentId ?? '') !== r.documentNumber).map((r) => r.id));
+}
+
 async function decisionLines(done: readonly Done[], nameOf: NameOf): Promise<string[]> {
   const calls = done.filter((d) => d.tool in DECISIONS);
   const ids = calls.flatMap((d) => (d.tool.startsWith('appr_') && d.facts.docId ? [d.facts.docId] : []));
   const requests = new Map((await prisma.approvalRequest.findMany({
     where: { id: { in: ids } }, select: { id: true, documentType: true, documentNumber: true, amount: true, requester: { select: { fullName: true } } },
   })).map((r) => [r.id, r]));
+  const typed = await typedRequests(ids);
   return calls.map((d) => {
     const request = requests.get(d.facts.docId ?? '');
     const tool = request?.documentType.startsWith(AI_TOOL_DOC_PREFIX) ? request.documentType.slice(AI_TOOL_DOC_PREFIX.length) : undefined;
     const type = request && ((GATED_LABELS as Record<string, string>)[request.documentType] ?? code(request.documentType));
     const kind = tool ? (POSTING_TOOLS[tool]?.label ?? tool) : type;
     const number = d.facts.docNumber ?? request?.documentNumber;
-    const parts = [kind, number ? code(number) : null, request?.amount ? rupiah(request.amount) : null, request ? `diajukan ${request.requester.fullName}` : null].filter(Boolean);
+    const figures = [number ? docCode(number) : null, request?.amount ? rupiah(request.amount) : null].filter(Boolean).join(', ');
+    const parts = [kind, figures && typed.has(request?.id ?? '') ? `${figures} (ditulis pengaju)` : figures, request ? `diajukan ${request.requester.fullName.slice(0, MAX_NAME)}` : null].filter(Boolean);
     return `${stamp(d.at)} ${nameOf(d.userId)}${viaApproval(d)} ${DECISIONS[d.tool]}${parts.length ? `: ${parts.join(', ')}` : ''}`;
   });
 }
@@ -201,7 +185,12 @@ const labelOf = (p: Posting): string => (['pay_record', 'pay_cancel'].includes(p
 
 function grouped<T>(rows: readonly T[], key: (row: T) => string): T[][] {
   const groups = new Map<string, T[]>();
-  for (const row of rows) groups.set(key(row), [...(groups.get(key(row)) ?? []), row]);
+  for (const row of rows) {
+    const k = key(row);
+    const group = groups.get(k);
+    if (group) group.push(row);
+    else groups.set(k, [row]);
+  }
   return [...groups.values()];
 }
 
@@ -216,7 +205,7 @@ function totalLines(postings: readonly Posting[], nameOf: NameOf, withNumbers: b
     const total = down.isZero() ? rupiah(up) : `${up.isZero() ? '' : `naik ${rupiah(up)}, `}turun ${rupiah(down)}`;
     const unknown = rows.length - known.length;
     const approved = rows.filter((p) => p.approvalId).length;
-    const numbers = withNumbers ? rows.flatMap((p) => (p.facts.docNumber ? [code(p.facts.docNumber)] : [])) : [];
+    const numbers = withNumbers ? rows.flatMap((p) => (p.facts.docNumber ? [docCode(p.facts.docNumber)] : [])) : [];
     const parts = [
       known.length ? total : null,
       unknown ? `${known.length ? `${unknown} ` : ''}nilai tidak diketahui` : null,
@@ -232,7 +221,7 @@ function twinLines(postings: readonly Posting[], nameOf: NameOf): string[] {
   return grouped(postings.filter((p) => p.argsHash), (p) => `${p.userId}|${p.tool}|${p.argsHash}`).flatMap((rows) => {
     const twins = rows.filter((p, i) => [rows[i - 1], rows[i + 1]].some((o) => o && Math.abs(o.start.getTime() - p.start.getTime()) <= TWIN_MS));
     if (!twins.length) return [];
-    return [`${stamp(twins[0].start)} ${nameOf(twins[0].userId)}: ${labelOf(twins[0])} ${twins.length} kali dengan isi sama persis (${twins.map((p) => (p.facts.docNumber ? code(p.facts.docNumber) : 'tanpa nomor')).slice(0, 5).join(', ')})`];
+    return [`${stamp(twins[0].start)} ${nameOf(twins[0].userId)}: ${labelOf(twins[0])} ${twins.length} kali dengan isi sama persis (${twins.map((p) => (p.facts.docNumber ? docCode(p.facts.docNumber) : 'tanpa nomor')).slice(0, 5).join(', ')})`];
   });
 }
 
@@ -247,7 +236,7 @@ async function recurringLines(done: readonly Done[], nameOf: NameOf): Promise<st
   });
 }
 
-interface OpenOutcome { id: string; userId: string; at: Date; what: string }
+interface OpenOutcome { id: string; userId: string; at: Date; what: string; approvalId?: string }
 
 /** Outcomes nobody knows yet: direct calls, and approved requests that wait for a check (NeedsCheck). */
 async function openOutcomes(w: SummaryWindow, now: Date): Promise<OpenOutcome[]> {
@@ -267,12 +256,23 @@ async function openOutcomes(w: SummaryWindow, now: Date): Promise<OpenOutcome[]>
       const at = Number.isNaN(cutOff.getTime()) ? r.createdAt : cutOff;
       const kind = label(r.documentType.slice(AI_TOOL_DOC_PREFIX.length));
       return {
-        id: `${r.id}@${at.toISOString()}`, userId: r.requestedBy, at, // approved and cut off again = new
+        id: `${r.id}@${at.toISOString()}`, approvalId: r.id, userId: r.requestedBy, at, // approved and cut off again = new
         what: `${kind}${r.amount ? `, ${rupiah(r.amount)}` : ''} (sudah disetujui; tutup di menu Persetujuan)`,
       };
     }),
   ].filter((o) => o.at <= w.until).sort((a, b) => a.at.getTime() - b.at.getTime());
 }
+
+/** When the oldest call of the summary was made: an approved request keeps the day it was queued. */
+async function oldestCall(done: readonly Done[], open: readonly OpenOutcome[], from: Date): Promise<Date> {
+  const requests = [...done, ...open].flatMap((d) => d.approvalId ?? []);
+  const queued = requests.length ? await prisma.mcpCallLog.aggregate({ where: { approvalId: { in: requests } }, _min: { createdAt: true } }) : null;
+  return [...done.map((d) => d.start), ...open.map((o) => o.at), queued?._min.createdAt ?? from].reduce((min, at) => (at < min ? at : min), from);
+}
+
+/** Lines of one kind of call, counted per person. */
+const countLines = (calls: readonly Done[], nameOf: NameOf): string[] =>
+  grouped(calls, (d) => `${d.userId}|${d.tool}`).map((rows) => `${nameOf(rows[0].userId)}: ${POSTING_TOOLS[rows[0].tool].label} ${rows.length}`);
 
 export interface AiraSummary {
   title: string;
@@ -280,6 +280,8 @@ export interface AiraSummary {
   message: string;
   /** The same, short enough for one Telegram message. */
   telegram: string;
+  /** When its oldest call was made. */
+  oldest: Date;
   openCalls: string[];
   toldOpen: string[];
 }
@@ -291,12 +293,13 @@ export async function buildAiraSummary(w: SummaryWindow, last: Pick<LastSummary,
     where: { risk: { not: 'read' }, decision: { in: ['uncertain', 'inflight'] } }, select: { id: true }, orderBy: { createdAt: 'asc' },
   });
   const open = await openOutcomes(w, now);
-  const users = await prisma.user.findMany({ where: { id: { in: [...done, ...open].map((d) => d.userId) } }, select: { id: true, fullName: true } });
+  const users = await prisma.user.findMany({ where: { id: { in: [...new Set([...done, ...open].map((d) => d.userId))] } }, select: { id: true, fullName: true } });
   const names = new Map(users.map((u) => [u.id, u.fullName.slice(0, MAX_NAME)]));
   const nameOf: NameOf = (id) => names.get(id) ?? 'Pengguna tidak dikenal';
 
   const posting = done.filter((d) => d.tool in POSTING_TOOLS && !POSTING_TOOLS[d.tool].control && !nothingPosted(d.facts));
-  const posted = posting.filter((d) => !d.submitted);
+  const posted = posting.filter((d) => !d.submitted && !d.unsure);
+  const unsure = posting.filter((d) => !d.submitted && d.unsure);
   const facts = await completeFacts(posted);
   const postings: Posting[] = posted.map((d, i) => ({ ...d, facts: facts[i] }));
   const made = postings.filter((p) => !POSTING_TOOLS[p.tool].cancels);
@@ -307,7 +310,7 @@ export async function buildAiraSummary(w: SummaryWindow, last: Pick<LastSummary,
   const decisions = await decisionLines(done.filter((d) => !d.submitted), nameOf);
   const recurring = await recurringLines(done, nameOf);
   const told = new Set(last.toldOpen ?? []);
-  const activity = [controls, decisions, recurring, postings, waiting, open.filter((o) => !told.has(o.id))].some((list) => list.length > 0);
+  const activity = [controls, decisions, recurring, postings, unsure, waiting, open.filter((o) => !told.has(o.id))].some((list) => list.length > 0);
   if (!activity) return null;
 
   const head = `${stamp(w.from)} s.d. ${stamp(w.until)} WIB. ${made.length} diposting, ${cancelled.length} dibatalkan.`;
@@ -319,12 +322,14 @@ export async function buildAiraSummary(w: SummaryWindow, last: Pick<LastSummary,
     totalsSection('DIPOSTING', totalLines(made, nameOf, false)),
     totalsSection('DIBATALKAN', totalLines(cancelled, nameOf, true)),
     section('TRANSAKSI BERULANG', recurring),
-    section('DIAJUKAN, MENUNGGU PERSETUJUAN DOKUMEN', grouped(waiting, (d) => `${d.userId}|${d.tool}`).map((rows) => `${nameOf(rows[0].userId)}: ${POSTING_TOOLS[rows[0].tool].label} ${rows.length}`)),
+    section('TIDAK DIKETAHUI APAKAH MEMPOSTING', countLines(unsure, nameOf)),
+    section('DIAJUKAN, MENUNGGU PERSETUJUAN DOKUMEN', countLines(waiting, nameOf)),
   ];
   return {
     title: `Ringkasan AIRA ${dayText(businessDayOf(w.until), true)}`,
     message: appText(head, sections),
     telegram: telegramText(head, sections),
+    oldest: await oldestCall(done, open, w.from),
     openCalls: undecided.map((o) => o.id),
     toldOpen: open.map((o) => o.id),
   };
@@ -345,7 +350,7 @@ export async function runAiraDailySummary(now: Date = new Date()): Promise<numbe
   const summary = await buildAiraSummary({ from, until }, last, now);
   if (!summary) return 0;
 
-  const link = `/settings?tab=agentic&summary=true&startDate=${businessDayOf(from)}&endDate=${businessDayOf(until)}`;
+  const link = `/settings?tab=agentic&summary=true&startDate=${businessDayOf(summary.oldest)}&endDate=${businessDayOf(until)}`;
   const base = (process.env.APP_BASE_URL ?? '').replace(/\/+$/, '');
   const details = `\n\nRincian: Pengaturan > AIRA (MCP) > Riwayat panggilan${base ? `\n${base}${link}` : ''}`;
   return notifyUsers(prisma, {
