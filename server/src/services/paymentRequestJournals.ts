@@ -50,6 +50,15 @@ export function activeAccrualJournals(tx: Tx, requestId: string) {
 }
 
 /**
+ * Locks the journals a cancel is about to void, in id order; call it before lockAccounts. Linking a fixed
+ * asset to one of them takes its row first and the accounts after (plan step 10 §2.4).
+ */
+export async function lockRequestJournals(tx: Tx, journals: ReadonlyArray<{ id: string }>): Promise<void> {
+  if (journals.length === 0) return;
+  await tx.$queryRaw`SELECT id FROM journal_entries WHERE id = ANY(${journals.map((j) => j.id)}::text[]) ORDER BY id FOR UPDATE`;
+}
+
+/**
  * Records a journal just posted for the request. `originDay` is a UTC midnight business day. An
  * advance move (paymentRequest/advanceHolding.ts) clears nothing, so it is recorded with 0.
  */

@@ -7,10 +7,12 @@
  *   (fixedAssetOpening.integration.test.ts). A journal dated after the first depreciation entry, or one
  *   that carries accumulated depreciation, is refused.
  * - A linked journal cannot be cancelled, from the Journal menu or from its payment request.
- * - Committed races: two links to one journal, a link against a cancel, two new acquisition journals.
+ * - Committed races: two links to one journal, a link against a cancel (Journal menu, settlement, accrued
+ *   reimbursement), two new acquisition journals.
  * Fixture year 2444: rollback transactions, and committed rows deleted afterwards for the races.
  */
 import { describe, it, expect, beforeAll, afterAll, afterEach, vi } from 'vitest';
+import Decimal from 'decimal.js';
 import type { JournalSourceType } from '@prisma/client';
 import { PrismaClient } from '@prisma/client';
 import { PrismaPg } from '@prisma/adapter-pg';
@@ -44,10 +46,11 @@ import { JOURNAL_NOT_MANUAL } from '../../services/journalCancelGuard';
 import { JOURNAL_LINKED_FIXED_ASSET } from '../../services/assets/assetJournalLink';
 import {
   ACQUISITION_EXCEEDS_JOURNAL, ACQUISITION_JOURNAL_HAS_ACCUMULATED, ACQUISITION_JOURNAL_INACTIVE, ACQUISITION_JOURNAL_NOT_FOUND,
-  ACQUISITION_JOURNAL_SOURCE, ACQUISITION_JOURNAL_TOO_LATE, registerFixedAssetInTx,
+  ACQUISITION_JOURNAL_SOURCE, ACQUISITION_JOURNAL_TOO_LATE, claimLinkedJournal, registerFixedAssetInTx,
 } from '../../services/assets/fixedAssetAcquisition';
 import { CLOSED_MONTHS_UNDECIDED } from '../../services/assets/fixedAssetOpening';
-import { createPaymentRequestInTx, payPaymentRequestInTx } from '../../services/paymentRequestService';
+import { cancelPaymentRequestInTx, createPaymentRequestInTx, payPaymentRequestInTx } from '../../services/paymentRequestService';
+import { cancelSettlementPostingInTx } from '../../services/paymentRequestSettlementService';
 import { PERIOD_CLOSED, PERIOD_LOCKED } from '../../utils/periodGuard';
 import { createCapUser } from '../helpers/rbacFixture';
 import { assertReportsAgree, createReportWorld, leaf, mapCashAccount, postReportJournal } from '../helpers/reportFixture';
@@ -424,6 +427,45 @@ d('committed races on one acquisition journal', () => {
       expect(await cancel).toMatchObject(refused(JOURNAL_LINKED_FIXED_ASSET));
       expect((await prisma.journalEntry.findUniqueOrThrow({ where: { id: f.journal.id } })).status).toBe('Submitted');
     } finally {
+      await f.cleanup();
+    }
+  });
+
+  it.each(['SETTLEMENT', 'ACCRUAL'] as const)('a cancel of the %s journal waits for a link under way, no 40P01, and is then refused', async (kind) => {
+    const f = await committed();
+    const isSettlement = kind === 'SETTLEMENT';
+    const type = await prisma.paymentRequestType.create({
+      data: { code: `ITA4A-${f.base.fy.id.slice(0, 8)}`, name: 'IT-A4A', kind: isSettlement ? 'CASH_ADVANCE' : 'REIMBURSEMENT', requiresSettlement: isSettlement },
+    });
+    const request = await prisma.paymentRequest.create({ data: {
+      number: `PP-ITA4A-${f.base.fy.id.slice(0, 8)}`, requesterId: f.canceller.userId, typeId: type.id, payeeName: 'IT-A4A', purpose: 'IT-A4A mesin', totalAmount: 100 * JT,
+      ...(isSettlement ? { status: 'PAID', settlementStatus: 'SETTLED' } : { status: 'APPROVED' }),
+      journals: { create: [{ journalEntryId: f.journal.id, kind, originDay: new Date(`${day('03-05')}T00:00:00.000Z`) }] },
+    } });
+    const finance = { id: f.base.userId, role: 'Admin', isSuperAdmin: false, isFinance: true };
+    try {
+      let cancel!: Promise<unknown>;
+      const body = assetBody(f.ids, { acquisitionCost: 100 * JT });
+      const link = prisma.$transaction(async (tx) => {
+        // Where a registration stands once it has the journal and before it asks for the accounts.
+        await claimLinkedJournal(tx, {
+          journalEntryId: f.journal.id, assetAccountId: f.ids.asset, cost: new Decimal(100 * JT), date: new Date(`${day('03-10')}T00:00:00.000Z`), firstEntryDay: null,
+        });
+        cancel = prisma.$transaction((t2) => (isSettlement
+          ? cancelSettlementPostingInTx(t2, request.id, finance, 'Salah posting')
+          : cancelPaymentRequestInTx(t2, request.id, finance, 'Salah posting', { mayVoid: true })), { timeout: 15_000 }).then(() => 'cancelled', (e: unknown) => e);
+        await new Promise((r) => setTimeout(r, 600));
+        await registerFixedAssetInTx(tx, {
+          ...body, salvageValue: 0, acquisitionDay: body.acquisitionDate, acquisition: { source: 'LINK_JOURNAL', journalEntryId: f.journal.id },
+        }, f.base.userId);
+        return 'linked';
+      }, { timeout: 15_000 }).catch((e: unknown) => e);
+      expect(await link).toBe('linked');
+      expect(await cancel).toMatchObject({ code: JOURNAL_LINKED_FIXED_ASSET });
+      expect((await prisma.journalEntry.findUniqueOrThrow({ where: { id: f.journal.id } })).status).toBe('Submitted');
+    } finally {
+      await prisma.paymentRequest.delete({ where: { id: request.id } });
+      await prisma.paymentRequestType.delete({ where: { id: type.id } });
       await f.cleanup();
     }
   });

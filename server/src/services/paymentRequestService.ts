@@ -44,7 +44,7 @@ import {
   submitInvoicePaymentInTx,
 } from './paymentRequest/invoicePayment';
 import { cancelPaymentInTx } from './paymentCancel';
-import { activeAccrualJournals } from './paymentRequestJournals';
+import { activeAccrualJournals, lockRequestJournals } from './paymentRequestJournals';
 import type { SystemAccountRole } from '../types/systemAccounts';
 import { cashAccountNotMappedError, systemAccounts } from './systemAccounts';
 import { checkLineRate, validateTravel } from './paymentRequestTravel';
@@ -479,6 +479,7 @@ export async function cancelPaymentRequestInTx(tx: Tx, id: string, actor: Actor,
   if (accrued.length > 0) {
     assertOk(checkCancelAccrued(pr, actor, opts.mayVoid ?? false));
     assertOk(checkReason(reason));
+    await lockRequestJournals(tx, accrued);
     await assertPeriodsOpen(tx, accrued.map((j) => ({ fiscalYearId: j.fiscalYearId, date: j.date })), 'jurnal');
   } else {
     assertOk(checkRequesterCancel(pr, actor.id));

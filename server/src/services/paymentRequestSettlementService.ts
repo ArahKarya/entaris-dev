@@ -41,7 +41,7 @@ import {
   resolveReimburseAccountId,
   type PrEvent,
 } from './paymentRequestService';
-import { activeSettlementJournals, advanceCredited, recordRequestJournalInTx } from './paymentRequestJournals';
+import { activeSettlementJournals, advanceCredited, lockRequestJournals, recordRequestJournalInTx } from './paymentRequestJournals';
 import {
   advanceMoveLines,
   buildSettlementJournals,
@@ -470,6 +470,7 @@ export async function cancelSettlementPostingInTx(tx: Tx, id: string, actor: Act
   const pr = await lockRequest(tx, id);
   assertOk(checkCancelSettlementPosting(pr, actor));
   const journals = await activeSettlementJournals(tx, pr);
+  await lockRequestJournals(tx, journals);
   // All or none: checked before anything is written, so one closed period leaves the settlement as it was.
   await assertPeriodsOpen(tx, journals.map((j) => ({ fiscalYearId: j.fiscalYearId, date: j.date })), 'jurnal');
   await claimSettlement(tx, id, ['SETTLED'], {
