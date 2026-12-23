@@ -14,7 +14,7 @@
  * Route handlers run through the route harness, whose `$transaction` is a savepoint; everything
  * runs in a rollback transaction in a far-future year with fixtures made here.
  */
-import { describe, it, expect, beforeAll, afterAll, vi } from 'vitest';
+import { describe, it, expect, beforeAll, afterAll, beforeEach, afterEach, vi } from 'vitest';
 import { PrismaClient } from '@prisma/client';
 import { PrismaPg } from '@prisma/adapter-pg';
 import { Pool } from 'pg';
@@ -80,6 +80,13 @@ async function inRollback(fn: (tx: Tx) => Promise<void>) {
 }
 
 const Y = 2097;
+
+// Depreciation is not posted before its month: only the Date clock moves, past the fixture year.
+beforeEach(() => {
+  vi.useFakeTimers({ toFake: ['Date'] });
+  vi.setSystemTime(new Date(`${Y + 1}-01-05T03:00:00Z`));
+});
+afterEach(() => { vi.useRealTimers(); });
 const MONTHLY = 1_000_000;
 const tag = () => `${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
 

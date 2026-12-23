@@ -319,7 +319,7 @@ d('Idempotency-Key middleware (committed, stub routes)', () => {
     expect(stub.runs).toBe(runsBefore + 1);
   });
 
-  it('stores secrets redacted and a response over 64 KB as its id only', async () => {
+  it('stores secrets redacted and a response over 64 KB without its large field', async () => {
     const key = newKey();
     const first = await post('/it2326/echo', { note: 'secret' }, key);
     expect(first.body.password).toBe('hunter2');

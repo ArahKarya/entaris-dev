@@ -4,7 +4,7 @@
  * Lock date 31 Mar, today 25 Apr: a 15 Mar invoice is rejected PERIOD_LOCKED, cancelling a March
  * invoice is rejected, a March quotation or purchase order is still accepted. PUT /period-lock
  * needs period.lock, a reason to move the lock back, and a past date; every change is logged.
- * Bulk depreciation checks a mid-month lock against the 1st-of-month dates it posts;
+ * Bulk depreciation of a month whose 1st is locked is dated the first open day, never in the lock;
  * firstOpenBusinessDay skips a closed year.
  *
  * The lock row is global. Every case changes it only inside a rollback transaction (the route
@@ -193,7 +193,7 @@ d('period lock: postings and cancels', () => {
     });
   });
 
-  it('bulk depreciation checks a mid-month lock against the posted 1st-of-month date, like a single post', async () => {
+  it('bulk depreciation of a month whose 1st is locked posts on the first open day; a lock past today refuses it', async () => {
     await inRollback(async (tx) => {
       const year = await createFiscalYear(tx, { year: Y });
       const account = (rootType: 'ASSET' | 'EXPENSE') =>
@@ -219,21 +219,25 @@ d('period lock: postings and cancels', () => {
         data: { fixedAssetId: asset.id, seq: 1, periodDate: new Date(`${Y}-04-01`), amount: 1_000_000 },
       });
       clockAt(`${Y}-04-25T03:00:00Z`);
-      expect((await lockAt(tx, `${Y}-04-09`)).status).toBe(200);
+      expect((await lockAt(tx, `${Y}-04-24`)).status).toBe(200);
 
+      clockAt(`${Y}-04-24T03:00:00Z`);
       const bulk = () => callRoute(fixedAssetsRouter, 'post', '/depreciate-bulk', { body: { month: `${Y}-04` }, userId: adminId, role: 'Admin' });
       const locked = await bulk();
-      expect(locked.status, JSON.stringify(locked.body)).toBe(400);
-      expect(locked.body.code).toBe(PERIOD_LOCKED);
+      expect(locked.status, JSON.stringify(locked.body)).toBe(200);
+      expect(locked.body).toMatchObject({ posted: 0, skipped: 1, skippedItems: [{ entryId: entry.id, code: PERIOD_LOCKED }] });
       expect(await tx.depreciationEntry.findUniqueOrThrow({ where: { id: entry.id } })).toMatchObject({ isPosted: false, journalEntryId: null });
       expect(await tx.journalEntry.count({ where: { sourceType: 'DEPRECIATION', fiscalYearId: year.id } })).toBe(0);
       expect(Number((await tx.account.findUniqueOrThrow({ where: { id: expense.id } })).balance)).toBe(0);
 
-      expect((await lockAt(tx, `${Y}-03-31`, 'Buka April untuk penyusutan')).status).toBe(200);
+      clockAt(`${Y}-04-25T03:00:00Z`);
+      expect((await lockAt(tx, `${Y}-04-09`, 'Mundurkan kunci untuk penyusutan')).status).toBe(200);
       const posted = await bulk();
       expect(posted.status, JSON.stringify(posted.body)).toBe(200);
       expect(posted.body.posted).toBe(1);
-      expect(await tx.depreciationEntry.findUniqueOrThrow({ where: { id: entry.id } })).toMatchObject({ isPosted: true });
+      const row = await tx.depreciationEntry.findUniqueOrThrow({ where: { id: entry.id }, include: { journalEntry: true } });
+      expect(row).toMatchObject({ isPosted: true, journalEntry: { date: new Date(`${Y}-04-10`) } });
+      expect(row.journalEntry!.narration).toContain(`${Y}-04 (periode asal ${Y}-04-01)`);
     });
   });
 });

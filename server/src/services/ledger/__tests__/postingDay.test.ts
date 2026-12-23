@@ -61,6 +61,14 @@ describe('postingDayFor', () => {
     expect(translateMessage(early.message, 'en')).toMatch(/^The period of 2026-12-24 is locked or closed, and the first day of the open period \(2027-01-01\) has not come yet\./);
   });
 
+  it('moveFromMissingYear: a day before the first fiscal year moves like one in a closed year; one after the last does not', async () => {
+    const opts = { now, moveFromMissingYear: true };
+    expect(await postingDayFor(booksTx('2027-02-28', year(2027)), '2026-03-10', opts)).toEqual({
+      day: '2027-03-01', moved: true, originDay: '2026-03-10', reason: 'PERIOD_CLOSED', crossesOpenYear: false,
+    });
+    expect((await caught(postingDayFor(booksTx(null, year(2027)), '2028-03-10', opts))).code).toBe(FISCAL_YEAR_MISSING);
+  });
+
   it('refuses an open origin day that is still to come, with a message of its own', async () => {
     const ahead = await caught(postingDayFor(booksTx(null, year(2028)), '2028-06-16', { now }));
     expect(ahead.code).toBe(PERIOD_LOCKED);

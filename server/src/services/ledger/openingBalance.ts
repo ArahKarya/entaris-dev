@@ -125,16 +125,16 @@ export async function earliestOpenYearStart(db: Db, from?: string): Promise<stri
   return fiscalYearRange(fy).startDay;
 }
 
-/** The cut-over date company_settings holds, or null while none is stored. */
-export async function storedCutoverDate(db: Db): Promise<string | null> {
+/** The stored cut-over date, or null while no opening balance has been posted. */
+export async function storedCutoverDay(db: Db): Promise<string | null> {
   const settings = await db.companySettings.findUnique({ where: { slug: SETTINGS_SLUG }, select: { cutoverDate: true } });
   return settings?.cutoverDate ? dateDay(settings.cutoverDate) : null;
 }
 
 /** The cut-over date without writing anything (dialogs, previews, GET routes). */
 export async function peekCutoverDate(db: Db): Promise<CutoverPeek> {
-  const stored = await storedCutoverDate(db);
-  if (stored !== null) return { day: stored, stored: true };
+  const stored = await storedCutoverDay(db);
+  if (stored) return { day: stored, stored: true };
   return { day: await earliestOpenYearStart(db), stored: false };
 }
 

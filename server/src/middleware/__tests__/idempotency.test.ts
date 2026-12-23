@@ -102,6 +102,18 @@ describe('helpers', () => {
     expect(storedBody(big)).toEqual({ id: 'p2', truncated: true });
     expect(storedBody(['x'.repeat(MAX_STORED_BODY_BYTES)])).toEqual({ id: null, truncated: true });
   });
+
+  it('above the cap drops the largest fields and keeps the figures of a run', () => {
+    const summary = { posted: 300, totalAmount: 360_000_000, jeNumbers: Array.from({ length: 300 }, (_, i) => `DEP-243602-${i}`), skipped: 1, message: '300 entry' };
+    const items = Array.from({ length: 300 }, (_, i) => ({ entryId: `e${i}`, name: 'Mesin '.repeat(40) }));
+    const kept = storedBody({ ...summary, items, token: 'abc' });
+    expect(kept).toEqual({ ...summary, token: '[REDACTED]', id: null, truncated: true });
+    // Many middling fields: still within the cap.
+    const wide = Object.fromEntries(Array.from({ length: 40 }, (_, i) => [`f${i}`, 'x'.repeat(4000)]));
+    const cut = storedBody({ id: 7, ...wide });
+    expect(cut).toMatchObject({ id: '7', truncated: true, f0: wide.f0 });
+    expect(Buffer.byteLength(JSON.stringify(cut), 'utf8')).toBeLessThanOrEqual(MAX_STORED_BODY_BYTES);
+  });
 });
 
 describe('idempotencyMiddleware', () => {

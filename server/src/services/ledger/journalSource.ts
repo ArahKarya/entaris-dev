@@ -92,6 +92,8 @@ export const sourceKeys = {
   inventoryNegativeSettle: (movementId: string): string => `INVENTORY_NEGATIVE_SETTLE:${keyPart(movementId)}`,
   /** Receivable adjustment of a sales invoice (E4-R15, PR-8.P8): DR ROUNDING_ACCOUNT / CR AR (services/arAdjustment.ts). */
   arAdjustment: (adjustmentId: string): string => `AR_ADJUSTMENT:${keyPart(adjustmentId)}`,
+  /** Depreciation of one schedule row, arrears included (services/assets/fixedAssetPosting.ts). Repeats after an un-post. */
+  depreciation: (entryId: string): string => `DEPRECIATION:${keyPart(entryId)}`,
 } as const;
 
 /** Prefix of the sourceKeys of a purchase invoice's price revisions (for startsWith queries). */
