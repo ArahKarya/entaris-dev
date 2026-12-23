@@ -4,14 +4,18 @@
 import { neutralizeUserText } from '../ai/identityBlock';
 import type { ToolDef } from '../ai/types';
 
-/** `luar`: may hold text written on the public form, without a login. */
+/**
+ * `luar`: may hold text written on the public form, without a login. `data_bisnis` is no promise that it
+ * does not: a prospect's name lives on in every document of the Customer made from it.
+ */
 export type ResultSource = 'data_bisnis' | 'luar';
 
 /**
  * Routes that answer with inquiry text (routes/public.ts stores it): inquiries, the CRM views built on
- * them, and the notifications of the follow-up reminder.
+ * them, the notifications of the follow-up reminder, the audit trail (it stores the whole inquiry on every
+ * change), and Customers with the search over them (a converted inquiry makes its prospect a Customer).
  */
-const OUTSIDE_TEXT = /^\/api\/(inquiries|crm\/(followups|activities|parties)|notifications)(\/|$)/;
+const OUTSIDE_TEXT = /^\/api\/(audit-logs|inquiries|parties|search|crm\/(followups|activities|parties)|notifications)(\/|$)/;
 
 export function sourceOf(tool: Pick<ToolDef, 'handler'>): ResultSource {
   return OUTSIDE_TEXT.test(tool.handler.split(' ')[1] ?? '') ? 'luar' : 'data_bisnis';

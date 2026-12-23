@@ -61,7 +61,7 @@ describe('P10: old answer fields are unchanged for level Langsung', () => {
     const r = await call('party_create', PARTY, 201, { id: 'p1', name: 'PT Sekam', note: 'nilai < 5 juta', amount: 12.5, on: true, none: null });
     const before = { ok: true, status: 201, data: { id: 'p1', name: 'PT Sekam', note: 'nilai < 5 juta', amount: 12.5, on: true, none: null } };
     expect(r.isError).toBe(false);
-    expect(r.structuredContent).toEqual({ ...before, sumber: 'data_bisnis' });
+    expect(r.structuredContent).toEqual({ ...before, sumber: 'luar' });
     expect(JSON.parse(r.content[0].text)).toEqual(r.structuredContent);
   });
 
@@ -73,7 +73,7 @@ describe('P10: old answer fields are unchanged for level Langsung', () => {
       card: { kind: 'approval', title: 'Menunggu persetujuan', summary: 'Menunggu persetujuan.', href: '/approvals', status: 'Pending', entityId: 'apr-1' },
     };
     expect(r.isError).toBe(false);
-    expect(r.structuredContent).toEqual({ ...before, sumber: 'data_bisnis' });
+    expect(r.structuredContent).toEqual({ ...before, sumber: 'luar' });
   });
 
   it('4xx', async () => {
