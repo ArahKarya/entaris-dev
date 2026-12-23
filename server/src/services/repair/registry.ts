@@ -33,6 +33,12 @@ export const REPAIR_REGISTRY: readonly RepairRegistryEntry[] = [
     // 11.I2 reads JV-: 'accept' on cause cancelled-jv-unbacked, and on cancelled-jv-shared with value_row 'no'.
     decisionKey: 'ITEM-<inventoryItemId>,JV-<journalId>', undo: 'partial', undoBlockedBy: [INVENTORY_ALIGN_SCRIPT],
   },
+  {
+    script: 'e11-delivery-order-split', runbook: [{ stage: 'R5', order: 6 }], lockSteps: [1, 3],
+    detection: ['e8-sales-payment-audit --section delivery-billing', 'Inventory vs GL'],
+    // 11.I2 reads 'accept': its detail.lines are AcceptedLine[] (deliveryOrderSplit.ts).
+    decisionKey: 'DO-<deliveryOrderId>', undo: 'full', undoBlockedBy: [INVENTORY_ALIGN_SCRIPT],
+  },
 ];
 
 export function registryEntry(script: string, registry: readonly RepairRegistryEntry[] = REPAIR_REGISTRY): RepairRegistryEntry | null {

@@ -18,8 +18,8 @@
  * Rows it writes: value_delta (signed, 2 dp), total_value = |value_delta|, unit_cost =
  * |value_delta| / quantity (6 dp). A transfer leg carries value_delta 0 (value is per item, I-43);
  * its unit_cost / total_value are for display only. A row is never rewritten after it is posted,
- * except is_cancelled when it is reversed and an empty journal_entry_id filled once by
- * linkMovementJournal.
+ * except is_cancelled when it is reversed, an empty journal_entry_id filled once by
+ * linkMovementJournal, and the note reference of a delivery (relinkDeliveryMovements, one-off).
  *
  * Journal link: an inbound caller knows its journal first and passes journalEntryId. An outbound
  * caller only learns the amount from postOutbound, so it posts the journal of −valueDelta after it
@@ -470,6 +470,22 @@ export async function linkMovementJournal(tx: Tx, movementId: string, journalEnt
     data: { journalEntryId },
   });
   if (count !== 1) throw new Error(`linkMovementJournal: movement ${movementId} is missing, cancelled or already linked`);
+}
+
+/**
+ * One-off repair (step 11): remove with scripts/repair/e11-delivery-order-split.
+ * Moves the active Out rows of delivery note lines from one note to another together with their lines:
+ * only the reference changes; quantity, value, date and fiscal year stay. The caller locks both notes,
+ * which every other writer of a note's rows locks first. Refused unless each row is an active Out of `from`.
+ */
+export async function relinkDeliveryMovements(
+  tx: Tx, movementIds: readonly string[], from: { id: string }, to: { id: string; doNumber: string | null },
+): Promise<void> {
+  const { count } = await tx.stockMovement.updateMany({
+    where: { id: { in: [...movementIds] }, movementType: 'Out', referenceType: 'DeliveryOrder', referenceId: from.id, isCancelled: false },
+    data: { referenceId: to.id, referenceNumber: to.doNumber },
+  });
+  if (count !== movementIds.length) throw new Error(`relinkDeliveryMovements: ${movementIds.length - count} of ${movementIds.length} movements are not active Out rows of note ${from.id}`);
 }
 
 /**

@@ -128,6 +128,9 @@ const IGNORED = new Set<string>([
   'periodStatusNoLock: no dates to check',
   // Programming error of the repair key builder (services/ledger/journalSource.ts sourceKeys.repair), never reaches a client.
   'sourceKey repair part "{0}" must match {1}',
+  // Split of partly billed Surat Jalan (services/repair/deliveryOrderSplit.ts), CLI only.
+  'Lines of {0} changed under the lock: {1} of {2} left',
+  'relinkDeliveryMovements: {0} of {1} movements are not active Out rows of note {2}',
 ]);
 
 /** Machine-readable error codes (`engine_busy`, `turn_in_progress`) are mapped to text by the client. */
