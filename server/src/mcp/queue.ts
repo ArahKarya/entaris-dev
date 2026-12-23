@@ -9,6 +9,7 @@ import { getTool } from '../ai/registry';
 import { approvalsLink } from '../services/approvalGate';
 import { AIRA_SWITCHES, type AiraSwitchKey } from '../services/airaSwitches';
 import { HUMAN_ONLY_FIELD, snapshotRequiredRoleInTx } from '../services/approvalAuthority';
+import { requestOriginInTx, type RequestSession } from '../services/approvalOrigin';
 import { notifyAdmins } from '../services/notificationService';
 import { redactSecrets } from '../utils/redact';
 import { ArgsError, callHandler, type HandlerResult } from './execute';
@@ -58,6 +59,7 @@ export interface QueueInput {
   args: Record<string, unknown>;
   actor: { id: string; fullName: string; role: string; airaJabatan: string | null };
   tokenName: string;
+  tokenId?: string;
   channel: string | null;
   ref?: string;
   idempotencyKey?: string;
@@ -86,17 +88,22 @@ export async function queueToolCall(input: QueueInput): Promise<{ approvalId: st
   };
   const amount = numericAmount(input.args);
   const documentType = `${AI_TOOL_DOC_PREFIX}${input.tool.name}`;
-  const req = await prisma.approvalRequest.create({
+  const session: RequestSession = {
+    userId: input.actor.id, role: input.actor.role, via: 'mcp', mcpTokenId: input.tokenId, mcpTool: input.tool.name,
+    mcpChannel: input.channel ?? undefined, mcpRef: input.ref?.slice(0, 200),
+  };
+  const req = await prisma.$transaction(async (tx) => tx.approvalRequest.create({
     data: {
       documentType,
       amount,
       payload: payload as unknown as Prisma.InputJsonValue,
       status: 'Pending',
       requestedBy: input.actor.id,
-      requiredRole: await snapshotRequiredRoleInTx(prisma, documentType, amount),
+      requiredRole: await snapshotRequiredRoleInTx(tx, documentType, amount),
       notes: confirm || null,
+      ...(await requestOriginInTx(tx, session, input.actor.id)),
     },
-  });
+  }));
   const link = approvalsLink(req.id);
   await notifyAdmins({
     type: 'approval_pending',
@@ -197,6 +204,7 @@ export async function executeApprovedToolCall(request: ApprovalRequest, deps: { 
       args: payload.args ?? {},
       actor: { id: actor.id, role: actor.role },
       tokenName: payload.tokenName,
+      tokenId: request.mcpTokenId ?? undefined,
       channel: payload.channel,
       approvalId: request.id,
       ref: payload.ref,

@@ -103,7 +103,7 @@ interface GuardCall { tool: string; args: Record<string, unknown>; /** Sent from
 export const GUARD_PROBES: Readonly<Record<string, {
   arrange?: (w: GuardWorld) => Promise<unknown>;
   call: (w: GuardWorld) => GuardCall | Promise<GuardCall>;
-  status?: number;
+  status?: number | 'pending_approval';
   on: Record<string, unknown>;
 }>> = {
   wajib_kunci: {
@@ -134,5 +134,27 @@ export const GUARD_PROBES: Readonly<Record<string, {
     arrange: ({ tx }) => tx.aiToolConfig.create({ data: { toolName: 'je_create', tier: 'auto' } }),
     call: (w) => ({ tool: 'je_create', args: w.journal(), group: true }),
     on: { ok: true, status: 'pending_approval' },
+  },
+  // An agent approves a colleague's request that came through a token revoked since.
+  tahan_antrean_dicabut: {
+    call: async ({ tx, admin }) => {
+      const requester = await tx.user.create({ data: { username: `it-13c1b-${Date.now()}`, fullName: 'IT-13C1b', email: `it-13c1b-${Date.now()}@test.invalid`, passwordHash: '-', role: admin.role, airaEnabled: true } });
+      const { id } = await queueApproval(tx, {
+        documentType: 'PurchaseInvoice', payload: null, amount: 1, requestedBy: requester.id,
+        session: { userId: requester.id, role: admin.role, via: 'mcp', mcpTokenId: 'sudah-dicabut', mcpTool: 'pi_create' },
+      });
+      return { tool: 'appr_approve', args: { id } };
+    },
+    status: 200,
+    on: { ok: false, status: 409, details: { code: 'AIRA_REQUEST_HELD' } },
+  },
+  // Never holds a call that runs at once; in a group chat level Langsung counts as Standar and waits.
+  batas_pending: {
+    arrange: async ({ tx, admin }) => {
+      for (let i = 0; i < 20; i++) await tx.approvalRequest.create({ data: { documentType: 'PurchaseInvoice', requestedBy: admin.userId, via: 'mcp' } });
+    },
+    call: () => ({ tool: 'wh_create', args: { code: 'IT-13C1b', name: 'IT-13C1b gudang' }, group: true }),
+    status: 'pending_approval',
+    on: { ok: false, code: 'AIRA_PENDING_LIMIT' },
   },
 };

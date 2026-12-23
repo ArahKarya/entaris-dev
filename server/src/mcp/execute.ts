@@ -108,6 +108,8 @@ export interface HandlerCallInput {
   args: Record<string, unknown>;
   actor: { id: string; role: string };
   tokenName: string;
+  /** Recorded as the origin of an approval request the route makes. */
+  tokenId?: string;
   channel?: string | null;
   approvalId?: string;
   /** Idempotency-Key of a direct write (callLog.routeKeyOf); an approved request has its own. */
@@ -133,6 +135,7 @@ export async function callHandler(input: HandlerCallInput): Promise<HandlerResul
       role: input.actor.role,
       via: 'mcp',
       mcpToken: input.tokenName,
+      mcpTokenId: input.tokenId,
       mcpChannel: input.channel ?? undefined,
       mcpTool: input.tool.name,
       mcpApprovalId: input.approvalId,

@@ -46,7 +46,7 @@ const purchase = (w: PaymentFlowWorld, rate: number) => ({
   date: DAY, partyId: w.supplierA.id, items: [piServiceLine(w.accounts.expense.id, { itemName: 'IT-13K1 jasa', rate, timbanganDiterima: 1 })],
 });
 
-function ran(answer: McpAnswer, status = 201) {
+function ran(answer: McpAnswer, status: number | string = 201) {
   expect(answer.isError, answer.text).toBe(false);
   expect(answer.body, answer.text).toMatchObject({ ok: true, status });
   return answer.body.data;
@@ -172,9 +172,12 @@ d.each([['guard options never set', false], ['P12: every guard option on, then o
 
       const approver = await airaAdmin(tx, 'read');
       const approve = (id: string) => mcp.api(approver, 'POST', `/approvals/requests/${id}/approve`, {});
+      const warnedOf = async (id: string) => (await mcp.api(approver, 'GET', `/approvals/requests/${id}`)).body.originWarnings.map((o: { code: string }) => o.code);
       await tx.mcpToken.update({ where: { id: token.id }, data: { revokedAt: new Date() } });
+      expect(await warnedOf(ids[0])).toEqual(['token_dicabut']);
       expect((await approve(ids[0])).body).toMatchObject({ ok: true, status: 'Approved' });
       await tx.aiSetting.updateMany({ data: { agenticEnabled: false } });
+      expect(await warnedOf(ids[1])).toEqual(['aira_mati', 'token_dicabut']);
       expect((await approve(ids[1])).body).toMatchObject({ ok: true, status: 'Approved' });
       expect(await tx.purchaseInvoice.count({ where: { partyId: w.supplierA.id } })).toBe(2);
     });

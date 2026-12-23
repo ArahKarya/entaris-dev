@@ -301,9 +301,10 @@ export async function handleApprovalCallback(botToken: string, cb: any): Promise
       result.status === 'Approved'
         ? `✅ <b>Disetujui</b> oleh ${escapeHtml(user.fullName)}${result.docNumber ? `, dokumen ${escapeHtml(result.docNumber)} dibuat` : ''}`
         : `❌ <b>Ditolak</b> oleh ${escapeHtml(user.fullName)}`;
+    const warnings = (result.originWarnings ?? []).map((o) => `\n⚠️ ${escapeHtml(o.message)}`).join('');
     void answerCallbackQuery(botToken, cbId, result.status === 'Approved' ? 'Disetujui.' : 'Ditolak.');
     if (chatId != null && messageId != null) {
-      void editMessageText(botToken, chatId, messageId, `${escapeHtml(baseText)}\n\n${statusLine}`);
+      void editMessageText(botToken, chatId, messageId, `${escapeHtml(baseText)}\n\n${statusLine}${warnings}`);
     }
   } catch (err) {
     logger.warn({ err }, 'handleApprovalCallback error (diabaikan)');
