@@ -8,8 +8,9 @@
  * - Proceeds booked before: no proceeds line, the two journals together leave the gain of 10 jt.
  * - Closed disposal year: retained earnings, nothing of that year moves.
  * - Unanswered, not in the ledger, claimed twice, or away from the register: review, nothing is written.
+ * - Cost short of the ledger, or booked after the opening day: the asset stays open and holds the rest back.
  * - Months owed (closed ones too) are posted along, and the row is irreversible then.
- * - Double depreciation: voided in an open year, only proposed for a closed one.
+ * - Double depreciation: voided in an open year, only proposed for a closed one; an asset of the same name is no twin.
  * - What is left of an account: proposed counter by the period it arose in, posted on decision only.
  */
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
@@ -31,6 +32,8 @@ import { invalidatePermissionCache } from '../../services/permissionService';
 import { ANSWER_COLUMNS, type AssetAnswers } from '../../services/repair/fixedAssetAnswers';
 import type { RepairScript } from '../../scripts/repair/lib/repairCli';
 import { mappedAccount, systemAccounts } from '../../services/systemAccounts';
+import { cancelTrail } from '../../utils/cancelClaim';
+import { voidJournalInTx } from '../../utils/journalCancel';
 import { createFiscalYear } from '../helpers/periodFixture';
 import { createAsset, buyAsset, createRegisterWorld, depreciate, mapRegisterRole, registerDifferences, assertRegistersMatchGl, type RegisterSnapshot, type RegisterWorld } from '../helpers/registerFixture';
 import { closeFixtureYear } from '../helpers/repairFixture';
@@ -327,6 +330,63 @@ d('old disposals get their journal', () => {
     });
   }, T);
 
+  it('a balance that holds the first asset but not all of the second is claimed twice as well (i)', async () => {
+    await inWorld(Y, async (tx, w) => {
+      await book(tx, w, `${Y}-01-01`, [{ accountId: w.registers.fixedAsset.id, debit: 150 * JT }, { accountId: w.accounts.capital.id, credit: 150 * JT }]);
+      const a = await oldMachine(tx, w, `${Y}-02-20`, 0);
+      const b = await dispose(tx, (await createAsset(tx, w, accountsOf(w), { acquired: `${Y - 1}-01-15`, cost: 80 * JT })).id, `${Y}-02-20`, 0);
+      await addMonths(tx, b.id, [`${Y}-07`]);
+      const scrapped = { kind: 'SCRAP', opening_accumulated: '0' } as const;
+      const both = answersFile({ [a.id]: scrapped, [b.id]: scrapped });
+      const contested = async () => {
+        const { plan: { rows } } = await plan(tx, w, both);
+        expect(rows.filter((r) => r.key.startsWith('ASSET-')).map((r) => [r.cls, r.cause])).toEqual([['review', 'register-worsens'], ['review', 'register-worsens']]);
+        expect(rows.filter((r) => r.choices)).toEqual([]);
+      };
+      await contested();
+      // Confirmed before, by a run that was undone: 150 -> 50 -> -30 is still too much.
+      await tx.fixedAsset.updateMany({ where: { id: { in: [a.id, b.id] } }, data: { acquisitionSource: 'OPENING', openingAsOf: new Date(`${Y}-01-01`) } });
+      await contested();
+      await tx.fixedAsset.updateMany({ where: { id: { in: [a.id, b.id] } }, data: { acquisitionSource: 'LEGACY', openingAsOf: null } });
+      await tx.fixedAsset.update({ where: { id: b.id }, data: { acquisitionCost: 100 * JT } });
+      await contested();
+      expect(rowOf(await plan(tx, w, answersFile({ [a.id]: scrapped })), `ASSET-${a.id}`)).toMatchObject({ cls: 'repair' });
+    });
+  }, T);
+
+  it.each([
+    ['cost-not-in-ledger', 90, '01-01', 'lacks 10000000.00'], ['not-in-opening', 100, '01-05', 'booked later'],
+  ])('sold after the cut-over date, %s: asked about the proceeds first, and the rest of the accounts waits', async (cause, cost, day, reason) => {
+    await inWorld(Y, async (tx, w) => {
+      const { journal } = await book(tx, w, `${Y}-${day}`, [
+        { accountId: w.registers.fixedAsset.id, debit: cost * JT }, { accountId: w.registers.accumulated.id, credit: 60 * JT }, { accountId: w.accounts.capital.id, credit: (cost - 60) * JT },
+      ]);
+      const asset = await oldMachine(tx, w, `${Y}-02-20`, 50 * JT);
+      expect(causes(await plan(tx, w, null))).toEqual([['review', 'proceeds-unknown'], ['review', 'assets-open'], ['review', 'assets-open']]);
+      const answered = await plan(tx, w, answersFile({ [asset.id]: SOLD(w) }));
+      expect(causes(answered)).toEqual([['review', cause], ['review', 'assets-open'], ['review', 'assets-open']]);
+      expect(answered.plan.rows.filter((r) => r.choices)).toEqual([]);
+      const text = rowOf(answered, `ASSET-${asset.id}`)!.detail.reason;
+      expect(text).toContain(asset.assetNumber);
+      expect(text).toContain(reason);
+      if (cause === 'not-in-opening') expect(text).toContain(journal.entryNumber);
+    });
+  }, T);
+
+  it('disposed of in a closed year with depreciation of the open year after it: the row names the expense left there', async () => {
+    await inWorld(CLOSED, async (tx, w) => {
+      await inOpening(tx, w);
+      const asset = await oldMachine(tx, w, `${CLOSED}-11-10`, 50 * JT);
+      await depreciate(tx, w, asset, { period: `${CLOSED}-12`, amount: 1 * JT });
+      for (const month of ['01', '02', '03']) await depreciate(tx, w, asset, { period: `${CLOSED + 1}-${month}`, amount: 2 * JT });
+      await closeFixtureYear(tx, w.fy.id);
+      const row = rowOf(await plan(tx, w, answersFile({ [asset.id]: SOLD(w) })), `ASSET-${asset.id}`)!;
+      const expense = await tx.account.findUniqueOrThrow({ where: { id: w.registers.depreciationExpense.id } });
+      expect(row).toMatchObject({ cls: 'repair', detail: { gain_loss: '17000000.00', expense_left_in_open_year: '6000000.00' } });
+      expect(row.detail.reason).toContain(`CR ${expense.accountNumber}`);
+    }, { nextYear: true });
+  }, T);
+
   it('a row or an answer changed after the dry run is not written; another decision is refused (d, h)', async () => {
     await inWorld(Y, async (tx, w) => {
       await inOpening(tx, w);
@@ -397,6 +457,47 @@ d('depreciation posted twice', () => {
     });
   }, T);
 
+  it('two assets of one name: the charge of the other one is no twin, and a lost link comes first', async () => {
+    await inWorld(Y, async (tx, w) => {
+      const [a, b] = [await buyAsset(tx, w, accountsOf(w), { acquired: `${Y}-01-15`, cost: 100 * JT }), await buyAsset(tx, w, accountsOf(w), { acquired: `${Y}-01-15`, cost: 100 * JT })];
+      await tx.fixedAsset.updateMany({ where: { id: { in: [a.id, b.id] } }, data: { name: 'IT-A1 Laptop' } });
+      await depreciate(tx, w, a, { period: `${Y}-03`, amount: 5 * JT });
+      const orphan = await twice(tx, w, b, `${Y}-03`);
+      const found = async () => { const { cls, cause, choices } = rowOf(await plan(tx, w, null), `DEP-${orphan}`)!; return [cls, cause, choices]; };
+      expect(await found()).toEqual(['irreversible', 'double', undefined]);
+
+      // The journal the row points at was voided in the Journal menu: the orphan is the only charge of b.
+      const entry = await tx.depreciationEntry.findFirstOrThrow({ where: { fixedAssetId: b.id }, include: { journalEntry: { include: { items: true } } } });
+      await voidJournalInTx(tx, entry.journalEntry!, 'jurnal', cancelTrail(w.userId, 'uji'));
+      expect(await found()).toEqual(['review', 'link-lost', undefined]);
+      await tx.depreciationEntry.update({ where: { id: entry.id }, data: { journalEntryId: null } });
+      expect(await found()).toEqual(['review', 'link-lost', undefined]);
+      await tx.depreciationEntry.update({ where: { id: entry.id }, data: { isPosted: false } });
+      expect(await found()).toEqual(['review', 'ambiguous-twin', undefined]);
+      // Bought after that month, b cannot have been charged for it.
+      await tx.fixedAsset.update({ where: { id: b.id }, data: { acquisitionDate: new Date(`${Y}-04-02`) } });
+      expect(await found()).toEqual(['irreversible', 'double', undefined]);
+    });
+  }, T);
+
+  it('of a closed year without a twin: its amount is decided in the GL- row of the account (e)', async () => {
+    await inWorld(CLOSED, async (tx, w) => {
+      const asset = await buyAsset(tx, w, accountsOf(w), { acquired: `${CLOSED}-01-15`, cost: 100 * JT });
+      const { entryId, journalId } = await depreciate(tx, w, asset, { period: `${CLOSED}-03`, amount: 5 * JT });
+      await tx.depreciationEntry.delete({ where: { id: entryId } });
+      await closeFixtureYear(tx, w.fy.id);
+      const key = `GL-${w.registers.accumulated.id}`;
+      const approved = await plan(tx, w, null, { [key]: 'apply' });
+      expect(rowOf(approved, `DEP-${journalId}`)).toMatchObject({ cls: 'closed-year', cause: 'no-twin', detail: { reason: expect.stringContaining('GL- row') } });
+      expect(approved.corrections).toEqual([]);
+      expect(rowOf(approved, key)).toMatchObject({ cause: 'from-closed-year', originClosed: true, detail: { counter: w.other.retained.accountNumber, in_other_rows: null } });
+      await assertClosedYearUntouched(tx, [w.fy.id], () => apply(tx, w, approved));
+      expect(await gl(tx, w)).toEqual([100, 0, 0, 5, 5]);
+      await registersMatch(tx, w);
+      expect(causes(await plan(tx, w, null))).toEqual([['handled-elsewhere', 'already-corrected']]);
+    }, { nextYear: true });
+  }, T);
+
   it('of a closed year, or with one ledger row stamped with it: a correction is proposed, nothing is voided (e)', async () => {
     await inWorld(CLOSED, async (tx, w) => {
       const next = await tx.fiscalYear.findFirstOrThrow({ where: { startDate: new Date(`${CLOSED + 1}-01-01`) } });
@@ -451,6 +552,89 @@ d('what is left of an account', () => {
       expect(await diffs(tx, w)).toEqual([]);
       await registersMatch(tx, w);
       await assertRepairIdempotent(w.script, input(w, file), tx);
+    });
+  }, T);
+
+  /** `amount` jt that no asset accounts for, booked on `accountId` (negative: on the credit side). */
+  const stray = (tx: Tx, w: World, at: string, accountId: string, amount: number) => {
+    const [debit, credit] = amount > 0 ? [accountId, w.accounts.capital.id] : [w.accounts.capital.id, accountId];
+    return book(tx, w, at, [{ accountId: debit, debit: Math.abs(amount) * JT }, { accountId: credit, credit: Math.abs(amount) * JT }]);
+  };
+
+  it('that arose on the cut-over date and again later: the accountant names the account, in either column (h)', async () => {
+    await inWorld(Y, async (tx, w) => {
+      const [{ id }, key] = [w.registers.fixedAsset, `GL-${w.registers.fixedAsset.id}`];
+      await stray(tx, w, `${Y}-01-01`, id, 50);
+      await stray(tx, w, `${Y}-03-10`, id, 30);
+      expect(rowOf(await plan(tx, w, null), key)).toMatchObject({ cause: 'from-several-periods', choices: ['skip', 'counter:'] });
+      await expect(plan(tx, w, null, { [key]: 'apply' })).rejects.toThrow('does not take the decision');
+
+      const { income, receivable } = w.other;
+      await expect(plan(tx, w, null, { [key]: { decision: `counter:${income.accountNumber}`, counter: receivable.accountNumber } })).rejects.toThrow('the column counter');
+      await stray(tx, w, `${Y}-01-01`, id, -50);
+      const approved = await plan(tx, w, null, { [key]: { decision: 'apply', counter: income.accountNumber } });
+      expect(rowOf(approved, key)).toMatchObject({ cause: 'from-open-year' });
+      expect(approved.effective[0].lines.map((l) => l.accountNumber)).toContain(income.accountNumber);
+      await apply(tx, w, approved);
+      expect([await balanceOf(tx, w, income.id), (await gl(tx, w))[2]]).toEqual([-30, 0]);
+      await registersMatch(tx, w);
+
+      await inOpening(tx, w);
+      const asset = await oldMachine(tx, w, `${Y}-02-20`, 0);
+      const file = answersFile({ [asset.id]: { kind: 'SCRAP', opening_accumulated: '60000000' } });
+      await expect(plan(tx, w, file, { [`ASSET-${asset.id}`]: { decision: 'catch-up', counter: income.accountNumber } })).rejects.toThrow('take a counter account');
+    });
+  }, T);
+
+  it('in a closed cut-over year, with an asset in use confirmed after the close: the period is still found', async () => {
+    await inWorld(CLOSED, async (tx, w) => {
+      await inOpening(tx, w);
+      const { fixedAsset, accumulated } = w.registers;
+      // 10 jt charged by hand during the closed year is part of what the accountant confirmed.
+      await book(tx, w, `${CLOSED}-12-31`, [{ accountId: w.accounts.expense.id, debit: 10 * JT }, { accountId: accumulated.id, credit: 10 * JT }]);
+      await createAsset(tx, w, accountsOf(w), { acquired: `${CLOSED - 1}-01-15`, cost: 100 * JT, source: 'OPENING', opening: { asOf: `${CLOSED + 1}-01-01`, accumulated: 70 * JT } });
+      await stray(tx, w, `${CLOSED}-05-10`, fixedAsset.id, 3);
+      await stray(tx, w, `${CLOSED}-05-10`, accumulated.id, -2);
+      await closeFixtureYear(tx, w.fy.id);
+      const [asset, accum] = [`GL-${fixedAsset.id}`, `GL-${accumulated.id}`];
+      const approved = await plan(tx, w, null, { [asset]: 'apply', [accum]: 'apply' });
+      const fromClosed = { cause: 'from-closed-year', originClosed: true, choices: ['skip', 'apply', 'counter:'], detail: { counter: w.other.retained.accountNumber } };
+      expect([rowOf(approved, asset), rowOf(approved, accum)]).toMatchObject([fromClosed, fromClosed]);
+      await assertClosedYearUntouched(tx, [w.fy.id], () => apply(tx, w, approved));
+      expect(await gl(tx, w)).toEqual([100, -70, 0, 0, -1]);
+      await registersMatch(tx, w);
+    }, { nextYear: true });
+  }, T);
+
+  it('from the opening balance of a closed cut-over year is proposed against the opening equity', async () => {
+    await inWorld(CLOSED, async (tx, w) => {
+      await inOpening(tx, w);
+      const { fixedAsset } = w.registers;
+      await createAsset(tx, w, accountsOf(w), { acquired: `${CLOSED - 1}-01-15`, cost: 100 * JT, source: 'OPENING', opening: { asOf: `${CLOSED + 1}-01-01`, accumulated: 60 * JT } });
+      await stray(tx, w, `${CLOSED}-01-01`, fixedAsset.id, 3);
+      await closeFixtureYear(tx, w.fy.id);
+      const equity = (await mappedAccount(tx, 'OPENING_EQUITY')).accountNumber;
+      expect(rowOf(await plan(tx, w, null), `GL-${fixedAsset.id}`)).toMatchObject({ cause: 'from-opening', detail: { counter: equity } });
+      // More of it in the open year after: neither the opening nor this year alone.
+      await stray(tx, w, `${CLOSED + 1}-02-10`, fixedAsset.id, 4);
+      expect(rowOf(await plan(tx, w, null), `GL-${fixedAsset.id}`)).toMatchObject({ cause: 'from-several-periods' });
+    }, { nextYear: true });
+  }, T);
+
+  it('that changes between the check of the batch and the posting rolls the batch back (d)', async () => {
+    await inWorld(Y, async (tx, w) => {
+      const { id } = w.registers.fixedAsset;
+      await stray(tx, w, `${Y}-03-10`, id, 80);
+      const approved = await plan(tx, w, null, { [`GL-${id}`]: 'apply' });
+      const { step } = w.script;
+      // Another user registers 30 jt as already in the ledger right after the fingerprints were compared.
+      const raced: RepairScript = { ...w.script, step: { ...step, current: async (t, items) => {
+        const seen = await step.current(t, items);
+        await createAsset(t, w, accountsOf(w), { acquired: `${Y - 1}-01-15`, cost: 30 * JT, source: 'OPENING', opening: { asOf: `${Y}-01-01`, accumulated: 0 } });
+        return seen;
+      } } };
+      await expect(runRepairInTx(raced, { mode: 'apply', now: w.now, approved }, tx)).rejects.toThrow('the difference changed while the run was writing');
+      expect(await gl(tx, w)).toEqual([80, 0, 0, 0, 0]);
     });
   }, T);
 });
