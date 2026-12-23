@@ -71,6 +71,9 @@ const at = (day: string) => new Date(`${day.length === 5 ? `${Y}-${day}` : day}T
 type Line = [accountId: string, debit: number, credit: number];
 
 async function buildWorld(tx: Tx) {
+  // The audit runs before the step 10 migrations, whose constraints refuse these states; dropped until the rollback.
+  await tx.$executeRaw`ALTER TABLE fixed_assets DROP CONSTRAINT IF EXISTS fixed_assets_salvage_within_cost_check`;
+  await tx.$executeRaw`DROP INDEX IF EXISTS journal_entries_recurring_source_key_key`;
   const w = await createReportWorld(tx, Y);
   await mapWorldCash(tx, w);
   const { cash, capital, expense } = w.accounts;
@@ -103,8 +106,8 @@ async function buildWorld(tx: Tx) {
     usefulLifeMonths: data.life, salvageValue: data.salvage ?? 0, accumulatedDepreciation: data.accumulated ?? 0, bookValue: data.cost - (data.accumulated ?? 0),
     status: data.disposed ? 'Disposed' : 'Active', disposalDate: data.disposed ? at(data.disposed) : null, disposalAmount: data.disposed ? 0 : null,
     assetAccountId: data.accountId ?? cost, depreciationAccountId: expense.id, accumulatedDepAccountId: accum,
-    depreciationEntries: { create: entries.map((e) => ({
-      periodDate: at(`${e.month}-01`), amount: e.amount, journalEntryId: e.journalEntryId, isPosted: e.posted ?? e.journalEntryId !== undefined,
+    depreciationEntries: { create: entries.map((e, i) => ({
+      seq: i + 1, periodDate: at(`${e.month}-01`), amount: e.amount, journalEntryId: e.journalEntryId, isPosted: e.posted ?? e.journalEntryId !== undefined,
     })) },
   }, include: { depreciationEntries: true } });
   await journal('FA', '01-31', [[cost, 6_000_000, 0], [cash.id, 0, 6_000_000]]);
@@ -310,7 +313,7 @@ d('registers audit (read-only)', () => {
       const asset = await tx.fixedAsset.create({ data: {
         assetNumber: `FA-RG-${tag}-CLOSED`, name: 'IT-RG', category: 'IT', acquisitionDate: at('01-05'), acquisitionCost: 100, usefulLifeMonths: 1, bookValue: 100,
         assetAccountId: cost.id, depreciationAccountId: w.accounts.expense.id, accumulatedDepAccountId: cost.id, fiscalYearId: w.fy.id, createdBy: w.userId,
-        depreciationEntries: { create: [{ periodDate: at('02-01'), amount: 100 }] },
+        depreciationEntries: { create: [{ seq: 1, periodDate: at('02-01'), amount: 100 }] },
       } });
       await tx.fiscalYear.update({ where: { id: w.fy.id }, data: { isClosed: true } });
       await tx.$executeRaw`ALTER TABLE payment_request_lines DROP COLUMN expense_date`;
