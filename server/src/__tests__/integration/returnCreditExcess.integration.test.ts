@@ -380,12 +380,14 @@ d('e11-return-credit-excess', () => {
       await tx.payment.update({ where: { id: gone.creditId }, data: { status: 'Cancelled' } });
       const { approved, outcomes } = await repair(tx, [gone]);
       const names = new Map([[gone.key, 'gone'], [live.key, 'live']]);
-      return { rows: approved.plan.rows.map((r) => [names.get(r.key), r.cause, r.amount?.toFixed(2)]), outcomes: outcomes.map((o) => names.get(o.key)) };
+      // The plan lists rows by key, and the ids are random: compare them by name.
+      const rows = approved.plan.rows.map((r) => [names.get(r.key), r.cause, r.amount?.toFixed(2)]).sort();
+      return { rows, outcomes: outcomes.map((o) => names.get(o.key)) };
     };
     // The Rp 4 jt received cover the live credit of Rp 3 jt.
     await trial(tx, async () => expect(await rowsOf([5 * JT, 3 * JT])).toEqual({ rows: [['gone', 'credit-gone', '4000000.00']], outcomes: [] }));
     await trial(tx, async () => expect(await rowsOf([3 * JT, 5 * JT])).toEqual({
-      rows: [['live', 'credit-above-received', '1000000.00'], ['gone', 'credit-gone', '3000000.00']], outcomes: ['live'],
+      rows: [['gone', 'credit-gone', '3000000.00'], ['live', 'credit-above-received', '1000000.00']], outcomes: ['live'],
     }));
   }), 180_000);
 
