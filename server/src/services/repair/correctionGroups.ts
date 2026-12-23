@@ -42,7 +42,9 @@ const isDay = (text: string): boolean => {
 };
 const counterOf = (decision: string): string | null => DECISION.exec(decision)?.[1]?.trim() ?? null;
 const isSkip = (r: CorrectionCsvRow): boolean => r.decision.toLowerCase() === 'skip';
-const lineText = (r: CorrectionCsvRow): string => JSON.stringify([r.accountNumber, r.partyCode, r.debit.toFixed(2), r.credit.toFixed(2), r.from, r.memo]);
+/** What tells two lines apart. Retained Earnings stands in for several accounts of a closed year (correctionRows): `counter` names each. */
+const lineText = (r: CorrectionCsvRow): string =>
+  JSON.stringify([r.accountNumber, r.partyCode, r.debit.toFixed(2), r.credit.toFixed(2), r.from, r.memo, r.counter ?? counterOf(r.decision)]);
 
 function groupProblems(key: string, rows: readonly CorrectionCsvRow[]): string[] {
   const [first] = rows;

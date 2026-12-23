@@ -9,11 +9,15 @@
 //   date      blank for the day of the apply
 // A file with an unbalanced or unclear journal is refused whole. One line per key in the CSV:
 //   repair              --apply posts it
-//   review              see `cause` and `note`; not posted
+//   review              see `cause` and `note`; not posted, unless the row offers the choices skip|apply: the finding
+//                       is corrected under another key (finding-corrected), kind doc would close a difference of the
+//                       party (kind-doc), or the account may have lost its last zero (account-unclear). Such a key is
+//                       posted only with `apply` in --decisions
 //   handled-elsewhere   posted before, or of the other --phase
 //   closed-year, period-locked, no-fiscal-year   the date of the journal is in no open period
-// A key left out with skip makes a second dry run necessary: give the CSV of the first one as --decisions, so
-// that the run records it. The same --plan and --phase go with every command but --undo and --close.
+// A key left out with skip, or one with choices, makes a second dry run necessary: give the CSV of the first one
+// as --decisions, so that the run records it. That dry run is refused when a key it leaves out changes what
+// becomes of a later one. The same --plan and --phase go with every command but --undo and --close.
 // Runbook stages R6a (--phase party, before e11-return-credit-excess and e11-overpayment-to-deposit), R7 and
 // R8 (--phase rest).
 //
@@ -27,7 +31,7 @@
 import { readFileSync } from 'node:fs';
 import { readCorrectionGroups } from '../../services/repair/correctionGroups';
 import {
-  CORRECTION_JOURNALS_SCRIPT, CORRECTION_PHASES, correctionJournalsStep, correctionJournalsUndo, planCorrectionJournals, previewCorrectionJournal,
+  CORRECTION_JOURNALS_SCRIPT, CORRECTION_PHASES, correctionJournalsStep, correctionJournalsUndo, impactCorrectionJournals, planCorrectionJournals, previewCorrectionJournal,
 } from '../../services/repair/correctionJournals';
 import { repairMain, type PlanInput, type RepairScript } from './lib/repairCli';
 
@@ -44,6 +48,7 @@ export function correctionJournalsScript(read: (file: string) => string = (file)
       return planCorrectionJournals(tx, readCorrectionGroups(read(options.plan)), { now, phase });
     },
     preview: previewCorrectionJournal,
+    impactTogether: impactCorrectionJournals,
     step: correctionJournalsStep,
     undo: correctionJournalsUndo,
   };

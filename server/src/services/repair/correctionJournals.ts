@@ -8,20 +8,21 @@ import { reserveDocumentNumbers } from '../../utils/documentNumber';
 import { businessDay, fiscalYearOn, holdFiscalYear } from '../../utils/periodGuard';
 import { lockAccounts } from '../coa/accountStructure';
 import { matchPartyCode, loadPartyCandidates, type PartyMatch } from '../journalImportParties';
-import { sourceKeys } from '../ledger/journalSource';
+import { REPAIR_KEY_PREFIX, sourceKeys } from '../ledger/journalSource';
 import { loadPartyTypes } from '../ledger/partyRules';
 import { lockArAccounts } from '../ledger/postJournal';
 import { mappedAccount } from '../systemAccounts';
-import { findingStates, type FindingState } from './correctionFindings';
+import { findingId, findingStates, type FindingState } from './correctionFindings';
 import type { CorrectionGroup, CorrectionGroupLine } from './correctionGroups';
 import type { ApprovedRow } from './repairApproval';
 import { recordRepairItem, type RepairItemRecord } from './repairAudit';
 import type { RepairRunContext, RepairStep, StepResult } from './repairBatch';
+import { loadMoneyAccountIds } from './repairCash';
 import {
-  loadPartyBaseline, loadRegisterBaseline, partyImpactOf, registerImpactOf, worsens, type ImpactRow, type PartyBaseline, type RegisterBaseline,
+  NO_PARTY_KEY, loadPartyBaseline, loadRegisterBaseline, partyImpactOf, registerImpactOf, worsens, type ImpactRow, type PartyBaseline, type RegisterBaseline,
 } from './repairImpact';
 import {
-  checkRepairJournal, postRepairJournal, repairDate, voidRepairJournal, type RepairJournalLine, type RepairOrigin,
+  REPAIR_CASH_ACCOUNT, checkRepairJournal, postRepairJournal, repairDate, voidRepairJournal, type RepairJournalLine, type RepairOrigin,
 } from './repairJournal';
 import type { EffectiveLine } from './repairManifest';
 import { periodStatusNoLock, rowFingerprint, type PeriodStatus, type RepairClass, type RepairPlanRow, type Tx } from './repairPlan';
@@ -39,7 +40,11 @@ export type CorrectionPhase = (typeof CORRECTION_PHASES)[number];
 export type CorrectionCause =
   | 'doc' | 'party-adjust' // written, by kind
   | 'already-posted' | 'posted-differently' | 'other-phase' | 'skipped-in-file' | 'held-by-script' | 'unresolved' | 'date-closed' | 'date-ahead'
-  | 'origin-missing' | 'finding-gone' | 'register-worse' | 'refused' | 'impact-worse';
+  | 'origin-missing' | 'finding-gone' | 'register-worse' | 'refused' | 'impact-worse'
+  | DoubtCause;
+
+/** A journal that could be posted, but looks wrong: only a decision `apply` on its key does. */
+type DoubtCause = 'finding-corrected' | 'kind-doc' | 'account-unclear';
 
 /** What the reader of the CSV can do about a journal that is not posted. */
 const WAY_OUT: Partial<Record<CorrectionCause, string>> = {
@@ -53,8 +58,11 @@ const WAY_OUT: Partial<Record<CorrectionCause, string>> = {
   'origin-missing': 'name the fiscal year the error comes from in origin_fy: income and expense of a closed year go to Retained Earnings',
   'finding-gone': 'its source no longer reports the finding: a journal would correct it a second time',
   'register-worse': 'a register account whose difference would not shrink: corrected by the script of that register',
-  'impact-worse': 'the difference of a party or register would grow, see impact; an imported journal without a party needs kind party-adjust',
+  'impact-worse': 'the difference of a party or register would grow, see impact. For a journal imported without a party: kind doc closes a difference the party has, party-adjust is for an amount its subledger lacks as well',
 };
+
+/** Default first: left alone unless the accountant decides otherwise. */
+const DOUBT_CHOICES = ['skip', 'apply'] as const;
 
 interface Posting {
   lines: readonly RepairJournalLine[];
@@ -86,15 +94,45 @@ interface FileFacts {
   years: ReadonlyMap<string, { id: string; name: string; isClosed: boolean }>;
   posted: ReadonlyMap<string, PostedJournal>;
   findings: ReadonlyMap<string, FindingState>;
+  corrected: Corrected;
+  /** Accounts that hold or held real money (repairCash.ts). */
+  money: ReadonlySet<string>;
   retainedId: string | null;
 }
 
+/** findingId -> the keys that correct it already, with how the note names each. */
+type Corrected = ReadonlyMap<string, readonly { key: string; by: string }[]>;
+
 const sourceKeyOf = (group: Pick<CorrectionGroup, 'key'>): string => sourceKeys.repair(CORRECTION_JOURNALS_SCRIPT, KEY_KIND, group.key);
+/** Text of the journal up to its finding; loadCorrected reads the finding back from there. */
+const upToFinding = (key: string): string => `koreksi ${key}, temuan `;
 /** The day the journal of a group is dated: its own, or the business day of `now`. */
 const postingDate = ({ date }: Pick<CorrectionGroup, 'date'>, now: Date): Date => repairDate({ date: date ? new Date(date) : undefined, now });
 const unique = (values: readonly (string | null)[]): string[] => [...new Set(values.filter((v): v is string => !!v))];
 /** A spreadsheet reads 1.10 as a number and saves 1.1. */
 const withZero = (number: string): string | null => (/^\d+\.\d+$/.test(number) ? `${number}0` : null);
+
+function withCorrection(corrected: Corrected, finding: string, key: string, by: string): Corrected {
+  const id = findingId(finding);
+  return id === null ? corrected : new Map([...corrected, [id, [...(corrected.get(id) ?? []), { key, by }]]]);
+}
+
+/** The findings of the correction journals in force. Many sources go on reporting one that is corrected, e.g. all of a closed year. */
+async function loadCorrected(tx: Tx): Promise<Corrected> {
+  const prefix = `${REPAIR_KEY_PREFIX}${CORRECTION_JOURNALS_SCRIPT}:${KEY_KIND}:`;
+  const journals = await tx.journalEntry.findMany({
+    where: { sourceKey: { startsWith: prefix }, status: 'Submitted' }, select: { sourceKey: true, entryNumber: true, narration: true }, orderBy: { entryNumber: 'asc' },
+  });
+  return journals.reduce<Corrected>((found, { sourceKey, entryNumber, narration }) => {
+    const key = (sourceKey ?? '').slice(prefix.length);
+    const [, ...finding] = (narration ?? '').split(upToFinding(key));
+    return withCorrection(found, finding.join(upToFinding(key)), key, `${entryNumber} (key ${key})`);
+  }, new Map());
+}
+
+/** Whoever corrects the finding of the group under another key. */
+const correctedBy = (corrected: Corrected, { key, finding }: CorrectionGroup): string[] =>
+  (corrected.get(findingId(finding) ?? '') ?? []).filter((c) => c.key !== key).map((c) => c.by);
 
 async function loadFileFacts(tx: Tx, groups: readonly CorrectionGroup[]): Promise<FileFacts> {
   const lines = groups.flatMap((g) => g.lines);
@@ -112,6 +150,8 @@ async function loadFileFacts(tx: Tx, groups: readonly CorrectionGroup[]): Promis
     years: new Map(years.map((y) => [y.name, y])),
     posted: new Map(posted.flatMap((j) => (j.sourceKey ? [[j.sourceKey, j] as const] : []))),
     findings: await findingStates(tx, unique(groups.map((g) => g.finding))),
+    corrected: await loadCorrected(tx),
+    money: await loadMoneyAccountIds(tx),
     retainedId: lines.some((l) => l.counter) ? (await mappedAccount(tx, 'RETAINED_EARNINGS')).id : null,
   };
 }
@@ -173,10 +213,11 @@ function samePosting(journal: PostedJournal, { group, posting }: Resolved): bool
   return posting !== null && text(booked) === text(posting.lines) && (journal.sourceType === 'MANUAL') === (group.kind === 'party-adjust');
 }
 
-/** Ledger minus subledger and register, and the lines posted before, as they stand when a group is judged. */
-interface Standing { parties: PartyBaseline; registers: RegisterBaseline; pending: readonly RepairJournalLine[] }
+/** Ledger minus subledger and register, the lines posted before and the findings they correct, as they stand when a group is judged. */
+interface Standing { parties: PartyBaseline; registers: RegisterBaseline; pending: readonly RepairJournalLine[]; corrected: Corrected }
 
-interface Verdict { cls: RepairClass; cause: CorrectionCause; note?: string; posting: Posting | null }
+interface Doubt { cause: DoubtCause; note: string }
+interface Verdict { cls: RepairClass; cause: CorrectionCause; note?: string; posting: Posting | null; doubts?: readonly Doubt[] }
 
 interface JudgeOptions {
   now: Date;
@@ -187,6 +228,34 @@ interface JudgeOptions {
 
 const isParty = ({ posting }: Resolved, { parties }: Standing): boolean =>
   posting !== null && posting.lines.some((l) => l.from || parties.roles.has(l.accountId));
+
+/**
+ * Whether a party-adjust journal passes by a difference its own lines would take down as kind doc. With
+ * party-adjust the subledger follows the ledger: the difference stays, and what the party owes counts twice.
+ */
+const closesAsDoc = (parties: PartyBaseline, kind: CorrectionGroup['kind'], { lines }: Posting): boolean =>
+  kind === 'party-adjust' && partyImpactOf(parties, { lines }).some(({ role, key, before, after }) =>
+    (role === 'AR' || role === 'AP') && key !== NO_PARTY_KEY && before.abs().gt('0.01') && after.minus(before).times(before).lt(0));
+
+/** Numbers a spreadsheet may have shortened: 6.10 is saved as 6.1, and both exist. A `counter:` is text and keeps its zero. */
+function unclearAccounts({ lines }: CorrectionGroup, { accounts }: FileFacts): string[] {
+  const label = (number: string): string => `${number} ${accounts.get(number)?.name ?? ''}`;
+  return unique(lines.map(({ accountNumber, counter }) => {
+    const other = counter ? null : withZero(accountNumber);
+    return other && accounts.has(accountNumber) && accounts.has(other) ? `${label(accountNumber)} or ${label(other)}` : null;
+  }));
+}
+
+function doubtsAbout(group: CorrectionGroup, posting: Posting, facts: FileFacts, at: Standing): Doubt[] {
+  const twins = correctedBy(at.corrected, group);
+  const unclear = unclearAccounts(group, facts);
+  return [
+    ...(twins.length > 0 ? [{ cause: 'finding-corrected' as const, note: `the finding is corrected already by ${twins.join(', ')}: this would correct it a second time` }] : []),
+    ...(closesAsDoc(at.parties, group.kind, posting)
+      ? [{ cause: 'kind-doc' as const, note: 'the party has a difference these lines take down as kind doc; as party-adjust it stays and the subledger counts the amount twice' }] : []),
+    ...(unclear.length > 0 ? [{ cause: 'account-unclear' as const, note: `${unclear.join(', ')}: a spreadsheet drops the last zero, check the account` }] : []),
+  ];
+}
 
 /** Class of one group; the first rule that holds wins. */
 async function classify(tx: Tx, r: Resolved, facts: FileFacts, at: Standing, impact: readonly ImpactRow[], period: PeriodStatus, opts: JudgeOptions): Promise<Verdict> {
@@ -208,26 +277,26 @@ async function classify(tx: Tx, r: Resolved, facts: FileFacts, at: Standing, imp
   const allowed = { ...posting, allowRegister: registers.length > 0 };
   const refusal = await checkRepairJournal(tx, { ...allowed, date, now: opts.now, pending: at.pending });
   if (refusal) return left('refused', `${refusal.code}: ${refusal.message}`);
-  return worsens(impact) ? left('impact-worse') : { cls: 'repair', cause: group.kind, posting: allowed };
+  // checkRepairJournal knows the CASH role of today only.
+  const money = accounts.find((a) => facts.money.has(a.id));
+  if (money) return left('refused', `${REPAIR_CASH_ACCOUNT}: ${money.accountNumber} ${money.name} is or was a cash or bank account; enter the real document`);
+  if (worsens(impact)) return left('impact-worse');
+  const doubts = doubtsAbout(group, allowed, facts, at);
+  return doubts.length > 0 ? { cls: 'review', cause: doubts[0].cause, posting: allowed, doubts } : { cls: 'repair', cause: group.kind, posting: allowed };
 }
 
 const amounts = ({ debit, credit }: { debit: Prisma.Decimal; credit: Prisma.Decimal }): string => (debit.isZero() ? `C ${credit.toFixed(2)}` : `D ${debit.toFixed(2)}`);
 
 function detailOf(r: Resolved, facts: FileFacts, verdict: Verdict, now: Date): RepairPlanRow['detail'] {
   const { group } = r;
-  const notes = [
-    verdict.note, WAY_OUT[verdict.cause],
-    ...group.lines.flatMap(({ accountNumber }) => {
-      const other = facts.accounts.has(accountNumber) ? withZero(accountNumber) : null;
-      return other && facts.accounts.has(other) ? [`${accountNumber} and ${other} both exist and a spreadsheet drops the last zero: check the name`] : [];
-    }),
-  ];
+  const doubts = verdict.doubts ?? [];
+  const notes = [verdict.note, WAY_OUT[verdict.cause], ...doubts.map((d) => d.note), doubts.length > 0 ? 'posted only with the decision apply for this key in --decisions' : null];
   return {
     document: facts.posted.get(sourceKeyOf(group))?.entryNumber ?? null,
     date: businessDay(postingDate(group, now)),
     accounts: group.lines.map((l) => `${l.counter ?? l.accountNumber} ${facts.accounts.get(l.counter ?? l.accountNumber)?.name ?? '?'} ${amounts(l)}${l.from ? ' from' : ''}`).join(', '),
     party: r.parties.join(', ') || null,
-    kind: group.kind, finding: group.finding, finding_state: facts.findings.get(group.finding) ?? 'unchecked',
+    kind: group.kind, finding: group.finding, finding_state: correctedBy(facts.corrected, group).length > 0 ? 'corrected' : facts.findings.get(group.finding) ?? 'unchecked',
     note: unique(notes.map((n) => n ?? null)).join('; ') || null,
   };
 }
@@ -239,42 +308,67 @@ async function judge(tx: Tx, groups: readonly CorrectionGroup[], opts: JudgeOpti
   const resolved = groups.map((g) => resolve(g, facts));
   const changeOf = ({ group, posting }: Resolved) => ({ lines: posting?.lines ?? [], partyAdjust: group.kind === 'party-adjust' });
   const changes = resolved.map(changeOf);
-  let at: Standing = { parties: await loadPartyBaseline(tx, changes), registers: await loadRegisterBaseline(tx, changes, { now: opts.now }), pending: [] };
+  let at: Standing = {
+    parties: await loadPartyBaseline(tx, changes), registers: await loadRegisterBaseline(tx, changes, { now: opts.now }), pending: [], corrected: facts.corrected,
+  };
   const rows: CorrectionPlanRow[] = [];
   for (const r of resolved) {
     const { group } = r;
     const impact = [...partyImpactOf(at.parties, changeOf(r)), ...registerImpactOf(at.registers, changeOf(r))];
     const period = await periodStatusNoLock(tx, [{ date: postingDate(group, opts.now) }]);
     const verdict = await classify(tx, r, facts, at, impact, period, opts);
-    const { cls, cause, posting } = verdict;
+    const { cls, cause, posting, doubts = [] } = verdict;
     const row: CorrectionPlanRow = {
       key: group.key, cls, action: POST, cause, group, posting, now: opts.now,
       // The year of the posting is part of it: over a year end a blank date would book the result to another year.
-      fingerprint: rowFingerprint(cls, POST, { cause, group, posting: posting ?? r.posting, fiscalYear: period.fiscalYear }),
+      fingerprint: rowFingerprint(cls, POST, { cause, doubts: doubts.map((d) => d.cause), group, posting: posting ?? r.posting, fiscalYear: period.fiscalYear }),
       fiscalYear: period.fiscalYear, yearClosed: period.yearClosed,
       originFiscalYear: group.originFiscalYear, originClosed: r.posting?.origin?.closed ?? group.originClosed,
       amount: group.lines.reduce((sum, l) => sum.plus(l.debit), new Prisma.Decimal(0)),
       impact: cause === 'already-posted' ? undefined : impact.map((i) => ({ ...i, before: new Prisma.Decimal(i.before.toString()), after: new Prisma.Decimal(i.after.toString()) })),
-      // A choice, so the run records that the accountant left this one out.
-      choices: cause === 'skipped-in-file' ? ['skip'] : undefined,
+      // A choice, so the run records what the accountant decided, also to leave the key out.
+      choices: cause === 'skipped-in-file' ? ['skip'] : doubts.length > 0 ? DOUBT_CHOICES : undefined,
       detail: detailOf(r, facts, verdict, opts.now),
     };
     rows.push(row);
-    if (posting && opts.written(row)) at = afterRow(at, impact, posting);
+    if (posting && opts.written(row)) at = afterRow(at, impact, group, posting);
   }
   return rows;
 }
 
-/** The differences and balances once the journal is posted. */
-function afterRow(at: Standing, impact: readonly ImpactRow[], posting: Posting): Standing {
+/** The differences, balances and corrected findings once the journal is posted. */
+function afterRow(at: Standing, impact: readonly ImpactRow[], { key, finding }: CorrectionGroup, posting: Posting): Standing {
   const moved = <B extends PartyBaseline | RegisterBaseline>(baseline: B): B =>
     ({ ...baseline, differences: new Map([...baseline.differences, ...impact.map((i) => [`${i.role}|${i.key}`, i.after] as const)]) });
-  return { parties: moved(at.parties), registers: moved(at.registers), pending: [...at.pending, ...posting.lines] };
+  return {
+    parties: moved(at.parties), registers: moved(at.registers), pending: [...at.pending, ...posting.lines],
+    corrected: withCorrection(at.corrected, finding, key, `key ${key} of this file`),
+  };
 }
 
 /** One row per key of the file. Reads only, without locks. */
 export function planCorrectionJournals(tx: Tx, groups: readonly CorrectionGroup[], opts: { now: Date; phase: CorrectionPhase | null }): Promise<RepairPlanRow[]> {
   return judge(tx, groups, { ...opts, written: (row) => row.cls === 'repair' });
+}
+
+/** The approved rows judged again on the ledger as it is and on each other; one that comes out as planned counts for those after it. */
+async function rejudge(tx: Tx, items: readonly ApprovedRow[]): Promise<{ rows: CorrectionPlanRow[]; changed: string[] }> {
+  const planned = new Map(items.map((i) => [i.row.key, i.row.fingerprint]));
+  const same = (row: RepairPlanRow): boolean => planned.get(row.key) === row.fingerprint;
+  const rows = await judge(tx, items.map((i) => plannedOf(i.row).group), { now: plannedOf(items[0].row).now, phase: null, written: same });
+  return { rows, changed: rows.filter((r) => !same(r)).map((r) => r.key) };
+}
+
+/**
+ * The differences the approved keys leave, without those the decisions leave out: the plan counts them in.
+ * Refuses decisions under which the apply would leave an approved key alone.
+ */
+export async function impactCorrectionJournals(tx: Tx, items: readonly ApprovedRow[]): Promise<Map<string, readonly ImpactRow[]>> {
+  const { rows, changed } = await rejudge(tx, items);
+  if (changed.length > 0) {
+    throw new Error(`Refused: with these decisions other keys are judged differently and would not be posted: ${changed.join(', ')}. Decide skip for them, or write skip for the keys left out into the corrections CSV and start again`);
+  }
+  return new Map(rows.map((r) => [r.key, r.impact ?? []]));
 }
 
 /** The journal lines as they would be posted, for the effective CSV. */
@@ -315,7 +409,7 @@ async function post(tx: Tx, { row }: ApprovedRow, ctx: RepairRunContext): Promis
   const { group, posting } = plannedOf(row);
   if (!posting) throw new Error(`${row.key} has no journal to post`);
   const { journalId, created } = await postRepairJournal(tx, ctx, {
-    kind: KEY_KIND, id: group.key, narration: `koreksi ${group.key}${group.finding ? `, temuan ${group.finding}` : ''}`,
+    kind: KEY_KIND, id: group.key, narration: group.finding ? `${upToFinding(group.key)}${group.finding}` : `koreksi ${group.key}`,
     date: postingDate(group, ctx.now), ...posting, partyAdjust: group.kind === 'party-adjust', createdBy: ctx.operatorId, now: ctx.now,
   });
   // The fingerprint was read under the locks, so another journal of the key can only come from outside the run.
@@ -329,12 +423,7 @@ async function post(tx: Tx, { row }: ApprovedRow, ctx: RepairRunContext): Promis
 export const correctionJournalsStep: RepairStep = {
   ledger: true,
   lock: lockPostings,
-  current: async (tx, items) => {
-    const planned = new Map(items.map((i) => [i.row.key, i.row.fingerprint]));
-    const rows = items.map((i) => plannedOf(i.row));
-    const fresh = await judge(tx, rows.map((r) => r.group), { now: rows[0].now, phase: null, written: (row) => planned.get(row.key) === row.fingerprint });
-    return new Map(fresh.map((r) => [r.key, r.fingerprint]));
-  },
+  current: async (tx, items) => new Map((await rejudge(tx, items)).rows.map((r) => [r.key, r.fingerprint])),
   apply: post,
 };
 
@@ -349,6 +438,8 @@ export const correctionJournalsUndo: UndoHandlers = {
     ],
     lock: async (tx, items) => {
       const lines = await tx.journalItem.findMany({ where: { journalEntryId: { in: journalIdsOf(items) } }, select: { accountId: true, partyId: true } });
+      // AR before the other accounts, as lockPostings and every document that moves a receivable (stockLocks.ts).
+      await lockArAccounts(tx, lines.map((l) => l.accountId));
       await lockAccounts(tx, lines.map((l) => l.accountId));
       await loadPartyTypes(tx, lines.map((l) => l.partyId), { lock: true });
     },

@@ -40,9 +40,18 @@ const FINDERS: ReadonlyMap<string, Finder> = new Map<string, Finder>([
   ['e2-party-opening-audit', async (tx, keys) => (await planPartyOpeningAudit(tx, keys)).filter((r) => r.verdict.cls !== 'match').map((r) => r.figures.partyId)],
 ]);
 
-/** Source and key of a finding, without the way out a script adds in brackets; null when no finder knows the source. */
+/** The finding without the way out a script adds in brackets. */
+const bare = (finding: string): string => finding.replace(/ \(.*\)$/s, '').trim().replace(/\s*:\s*/g, ':');
+
+/** What two corrections of the same finding share; null for free text ('memo of the accountant'), which names none. */
+export function findingId(finding: string): string | null {
+  const text = bare(finding);
+  return /^[^\s:]+:[^:]/.test(text) ? text : null;
+}
+
+/** Source and key of a finding; null when no finder knows the source. */
 function parseFinding(finding: string): { source: string; key: string } | null {
-  const text = finding.replace(/ \(.*\)$/s, '').trim();
+  const text = bare(finding);
   const source = [...FINDERS.keys()].find((s) => text.startsWith(`${s}:`));
   return source === undefined ? null : { source, key: text.slice(source.length + 1).trim() };
 }

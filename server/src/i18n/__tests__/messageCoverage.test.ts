@@ -132,6 +132,7 @@ const IGNORED = new Set<string>([
   'Not a row of {0}: {1}',
   '{0} has no journal to post',
   '{0} was posted by another run meanwhile',
+  'Refused: with these decisions other keys are judged differently and would not be posted: {0}. Decide skip for them, or write skip for the keys left out into the corrections CSV and start again',
   // Programming error of the repair key builder (services/ledger/journalSource.ts sourceKeys.repair), never reaches a client.
   'sourceKey repair part "{0}" must match {1}',
 ]);

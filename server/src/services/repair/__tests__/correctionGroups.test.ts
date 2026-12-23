@@ -36,6 +36,19 @@ describe('readCorrectionGroups', () => {
     expect(() => readCorrectionGroups(csv(...pair('Z'), ...rows).replace(rows.length ? '' : /\n[^]*/, ''))).toThrow(message);
   });
 
+  it('keeps the lines apart that Retained Earnings stands in for, and still refuses the file pasted together twice', () => {
+    const retained = (over: Cells): Cells => ({ key: 'A', account_number: '3.2', debit: '50', ...over });
+    const cash: Cells = { key: 'A', account_number: '1.3', credit: '100' };
+    const proposed = [retained({ counter: '4.1' }), retained({ counter: '4.2' }), cash];
+    const byHand = [retained({ decision: 'counter:4.1' }), retained({ decision: 'counter:4.2' }), cash];
+    expect(readCorrectionGroups(csv(...proposed))[0].lines.map((l) => [l.accountNumber, l.counter])).toEqual([['3.2', null], ['3.2', null], ['1.3', null]]);
+    expect(readCorrectionGroups(csv(...byHand))[0].lines.map((l) => l.counter)).toEqual(['4.1', '4.2', null]);
+    // Deciding one of the two copies does not make them two lines.
+    for (const twice of [[...proposed, ...proposed], [retained({ counter: '4.1' }), retained({ counter: '4.1', decision: 'counter:4.1' }), cash]]) {
+      expect(() => readCorrectionGroups(csv(...twice))).toThrow('A: a line is there twice');
+    }
+  });
+
   it('names every problem at once', () => {
     expect(() => readCorrectionGroups(csv(pair('A')[0], pair('A', {}, '1')[1], ...pair('B', { decision: 'post' })))).toThrow(/A: Jurnal tidak seimbang.*B: the decision "post"/);
   });
