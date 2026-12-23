@@ -9373,7 +9373,7 @@
       "group": "Bank & Kas",
       "toolset": "pengajuan-pembayaran",
       "module": "payment_request",
-      "desc": "Detail satu pengajuan: header, rincian biaya, lampiran, riwayat tahap (history), jurnal pembayaran, data pertanggungjawaban uang muka, daftar jurnal selain pembayaran yang masih aktif (journals: jenis SETTLEMENT/ACCRUAL, hari asal (originDay; tanggal jurnalnya lebih akhir bila periodenya sudah ditutup), jumlah uang muka yang ditutup), hutang reimburse yang sudah dibukukan (accrual: akun dan payFrom = tanggal bayar paling awal), peringatan (warnings: kemungkinan tagihan ganda; untuk Keuangan juga mengapa beban reimbursement baru dibukukan saat dibayar), Invoice Pembelian terbuka yang mirip dan belum dikonfirmasi (duplicateBills, khusus Keuangan: invoiceNumber, date, grandTotal, outstanding), nomor tagihan Supplier (vendorInvoiceNo), umur uang muka, dan daftar aksi yang boleh dilakukan user saat ini (edit, decide, verify, pay, cancel, cancelPayment, settlement.*).",
+      "desc": "Detail satu pengajuan: header, rincian biaya, lampiran, riwayat tahap (history), jurnal pembayaran, data pertanggungjawaban uang muka, daftar jurnal selain pembayaran yang masih aktif (journals: jenis SETTLEMENT/ACCRUAL, hari asal (originDay; tanggal jurnalnya lebih akhir bila periodenya sudah ditutup), jumlah uang muka yang ditutup), hutang reimburse yang sudah dibukukan (accrual: akun dan payFrom = tanggal bayar paling awal), peringatan (warnings: kemungkinan tagihan ganda, atau Invoice Pembelian yang sama juga diajukan di pengajuan lain; untuk Keuangan juga mengapa beban reimbursement baru dibukukan saat dibayar), Invoice Pembelian terbuka yang mirip dan belum dikonfirmasi (duplicateBills, khusus Keuangan: invoiceNumber, date, grandTotal, outstanding), nomor tagihan Supplier (vendorInvoiceNo), Invoice Pembelian yang dibayar pengajuan ini (purchaseInvoice: invoiceNumber, status, grandTotal, outstanding) dan Payment-nya sesudah dibayar (payment.paymentNumber), umur uang muka, dan daftar aksi yang boleh dilakukan user saat ini (edit, decide, verify, pay, cancel, cancelPayment, settlement.*).",
       "risk": "read",
       "roles": [
         "Admin",
@@ -24278,7 +24278,7 @@
       "group": "Bank & Kas",
       "toolset": "pengajuan-pembayaran",
       "module": "payment_request",
-      "desc": "Membuat Pengajuan Pembayaran berstatus DRAFT (nomor PP-… otomatis) oleh user login sebagai pengaju. Belum masuk antrean persetujuan sampai di-submit. Jenis TRAVEL memakai tujuan/tanggal/peserta dan rincian per kategori. Pembayaran Supplier: tanyakan nomor tagihannya (vendorInvoiceNo); satu nomor hanya untuk satu pengajuan aktif per Supplier.",
+      "desc": "Membuat Pengajuan Pembayaran berstatus DRAFT (nomor PP-… otomatis) oleh user login sebagai pengaju. Belum masuk antrean persetujuan sampai di-submit. Jenis TRAVEL memakai tujuan/tanggal/peserta dan rincian per kategori. Pembayaran Supplier: tanyakan nomor tagihannya (vendorInvoiceNo); satu nomor hanya untuk satu pengajuan aktif per Supplier. Membayar Invoice Pembelian yang sudah dicatat: isi purchaseInvoiceId (dari pi_list) dan invoiceAmount, lines [] kosong; jenisnya harus VENDOR_PAYMENT dan partyId = Supplier Invoice itu.",
       "risk": "write",
       "roles": [
         "Admin",
@@ -24294,6 +24294,8 @@
         "partyId": "string",
         "payeeName": "string",
         "vendorInvoiceNo": "string",
+        "purchaseInvoiceId": "string",
+        "invoiceAmount": "number",
         "bankName": "string",
         "bankAccountNo": "string",
         "bankAccountHolder": "string",
@@ -24358,7 +24360,21 @@
           "in": "body",
           "type": "string",
           "required": false,
-          "description": "Nomor tagihan/invoice yang tertulis di tagihan Supplier (payeeKind=VENDOR; diabaikan untuk karyawan, uang muka, dan perjalanan). Wajib saat submit jenis VENDOR_PAYMENT."
+          "description": "Nomor tagihan/invoice yang tertulis di tagihan Supplier (payeeKind=VENDOR; diabaikan untuk karyawan, uang muka, dan perjalanan). Wajib saat submit jenis VENDOR_PAYMENT tanpa purchaseInvoiceId."
+        },
+        {
+          "name": "purchaseInvoiceId",
+          "in": "body",
+          "type": "string",
+          "required": false,
+          "description": "ID Invoice Pembelian terbuka yang dibayar pengajuan ini (pi_list). Beban sudah dibukukan di Invoice, jadi lines harus [] dan vendorInvoiceNo diabaikan."
+        },
+        {
+          "name": "invoiceAmount",
+          "in": "body",
+          "type": "number",
+          "required": false,
+          "description": "Nominal yang dibayar, maksimal sisa Invoice (outstanding). Wajib bila purchaseInvoiceId diisi, selain itu diabaikan."
         },
         {
           "name": "bankName",
@@ -24523,12 +24539,17 @@
         "400: akun biaya tidak valid",
         "400: Pengajuan hanya rupiah (currency selain IDR)",
         "400 ACCOUNT_CONTROL: akun biaya adalah akun kontrol (Piutang/Hutang Usaha, Persediaan, Hutang Belum Tagih, Uang Muka Customer/Supplier), akun PPN, atau akun akumulasi penyusutan, uang jaminan proyek, dan hutang reimburse karyawan; pengajuan dana tidak pernah boleh memakai akun itu, juga untuk Admin (akun aset tetap 1.6.x boleh). Pilih akun beban; bayar Supplier lewat pay_record, uang muka lewat modul Uang Muka",
-        "400 VENDOR_INVOICE_NO_USED: nomor tagihan Supplier ini sudah dipakai pengajuan lain yang masih aktif (pesan menyebut nomornya); periksa pengajuan itu, jangan mengubah nomor tagihan supaya lolos"
+        "400 VENDOR_INVOICE_NO_USED: nomor tagihan Supplier ini sudah dipakai pengajuan lain yang masih aktif (pesan menyebut nomornya); periksa pengajuan itu, jangan mengubah nomor tagihan supaya lolos",
+        "400 PR_INVOICE_REQUEST_INVALID: purchaseInvoiceId hanya untuk jenis VENDOR_PAYMENT, Supplier Invoice yang sama, invoiceAmount > 0, dan lines kosong",
+        "400 PR_INVOICE_NOT_OPEN: Invoice Pembelian tidak ditemukan, sudah lunas, draf, atau dibatalkan",
+        "400 PR_INVOICE_OVER_OUTSTANDING: nominal melebihi sisa Invoice Pembelian (pesan menyebut sisanya)",
+        "403 PR_INVOICE_FORBIDDEN: purchaseInvoiceId butuh izin melihat Invoice Pembelian (purchase_invoice view)"
       ],
       "related": [
         "payreqtype_list",
         "payreq_submit",
-        "coa_flat"
+        "coa_flat",
+        "pi_list"
       ]
     },
     {
@@ -24536,7 +24557,7 @@
       "group": "Bank & Kas",
       "toolset": "pengajuan-pembayaran",
       "module": "payment_request",
-      "desc": "Menyetujui pengajuan pada tahap sekarang: SUBMITTED → PENDING_FINANCE; PENDING_FINANCE → PENDING_DIRECTOR bila ada aturan PaymentRequest yang cocok ambang nominalnya, selain itu APPROVED (Siap Dibayar); PENDING_DIRECTOR → APPROVED. Pada tahap Keuangan boleh menyertakan lineAccounts (akun biaya per baris). Persetujuan terakhir REIMBURSEMENT langsung membukukan bebannya di bulan belanja (lihat postingEffect); untuk itu semua baris wajib punya akun biaya sejak tahap Keuangan. Tahap Keuangan ditolak bila pengajuan mirip Invoice Pembelian terbuka Supplier yang sama, sampai dikonfirmasi dengan duplicateReason + duplicateInvoices.",
+      "desc": "Menyetujui pengajuan pada tahap sekarang: SUBMITTED → PENDING_FINANCE; PENDING_FINANCE → PENDING_DIRECTOR bila ada aturan PaymentRequest yang cocok ambang nominalnya, selain itu APPROVED (Siap Dibayar); PENDING_DIRECTOR → APPROVED. Pada tahap Keuangan boleh menyertakan lineAccounts (akun biaya per baris). Persetujuan terakhir REIMBURSEMENT langsung membukukan bebannya di bulan belanja (lihat postingEffect); untuk itu semua baris wajib punya akun biaya sejak tahap Keuangan. Tahap Keuangan ditolak bila pengajuan mirip Invoice Pembelian terbuka Supplier yang sama, sampai dikonfirmasi dengan duplicateReason + duplicateInvoices. Pengajuan yang membayar Invoice Pembelian ditolak di tahap Keuangan bila Invoice-nya sudah lunas atau sisanya kurang dari nominal.",
       "risk": "critical",
       "roles": [
         "Admin",
@@ -24624,7 +24645,9 @@
         "400: tanggal belanja baris N sesudah hari ini; kembalikan untuk direvisi (payreq_return)",
         "400 FISCAL_YEAR_MISSING: belum ada tahun buku untuk bulan belanjanya",
         "400 PERIOD_LOCKED: hari pertama periode terbuka belum tiba",
-        "409 VENDOR_BILL_DUPLICATE: ada Invoice Pembelian terbuka dari Supplier yang sama dengan nominal ±1% dan tanggal ±60 hari. Tampilkan payreq_get duplicateBills kepada pengguna; ulangi dengan duplicateReason dan duplicateInvoices hanya bila pengguna menyatakan tagihannya berbeda dan memberi alasannya"
+        "409 VENDOR_BILL_DUPLICATE: ada Invoice Pembelian terbuka dari Supplier yang sama dengan nominal ±1% dan tanggal ±60 hari. Tampilkan payreq_get duplicateBills kepada pengguna; ulangi dengan duplicateReason dan duplicateInvoices hanya bila pengguna menyatakan tagihannya berbeda dan memberi alasannya",
+        "400 PR_INVOICE_NOT_OPEN: Invoice Pembelian tidak ditemukan, sudah lunas, draf, atau dibatalkan; kembalikan atau tolak pengajuannya",
+        "400 PR_INVOICE_OVER_OUTSTANDING: nominal melebihi sisa Invoice Pembelian (pesan menyebut sisanya); kembalikan untuk direvisi (payreq_return)"
       ],
       "related": [
         "payreq_reject",
@@ -24695,7 +24718,7 @@
       "group": "Bank & Kas",
       "toolset": "pengajuan-pembayaran",
       "module": "payment_request",
-      "desc": "Keuangan membatalkan pembayaran: jurnal pembayaran di-void dan pengajuan kembali ke APPROVED (Siap Dibayar). Jurnal akrual reimbursement tetap ada, jadi hutangnya terbuka lagi. Ditolak bila pertanggungjawaban uang muka sudah berjalan/selesai atau tahun buku jurnal sudah ditutup. Alasan wajib.",
+      "desc": "Keuangan membatalkan pembayaran: jurnal pembayaran di-void dan pengajuan kembali ke APPROVED (Siap Dibayar). Jurnal akrual reimbursement tetap ada, jadi hutangnya terbuka lagi. Ditolak bila pertanggungjawaban uang muka sudah berjalan/selesai atau tahun buku jurnal sudah ditutup. Alasan wajib. Pengajuan yang membayar Invoice Pembelian: Payment-nya ikut dibatalkan dan sisa Invoice kembali; butuh hak doc.cancel.",
       "risk": "critical",
       "roles": [
         "Admin",
@@ -24731,15 +24754,17 @@
       "level": 2,
       "phase": 1,
       "draftCapable": false,
-      "postingEffect": "Membalik jurnal pembayaran (void): akun biaya/Uang Muka Karyawan/Hutang Reimburse Karyawan dan Kas/Bank kembali ke saldo sebelum bayar.",
+      "postingEffect": "Membalik jurnal pembayaran (void): akun biaya/Uang Muka Karyawan/Hutang Reimburse Karyawan dan Kas/Bank kembali ke saldo sebelum bayar. Pengajuan untuk Invoice Pembelian: sama dengan pay_cancel (Hutang Usaha dan sisa Invoice naik kembali).",
       "confirm_template": "BATALKAN pembayaran Pengajuan {id}? Jurnal akan di-void. Alasan: {reason}",
-      "accessNote": "Keuangan (payment_request edit).",
+      "accessNote": "Keuangan (payment_request edit); ditambah doc.cancel bila pengajuannya membayar Invoice Pembelian.",
       "errors": [
         "400: belum dibayar",
         "400: pertanggungjawaban uang muka sudah berjalan",
         "400 PERIOD_CLOSED: tahun buku tertutup, koreksi lewat jurnal manual di periode berjalan",
         "400 PERIOD_LOCKED: tanggal dokumen pada atau sebelum tanggal kunci periode bulanan (period_lock_get); minta pemegang hak period.lock memundurkan kunci",
-        "400 JOURNAL_LINKED_FIXED_ASSET: jurnalnya adalah jurnal perolehan aset tetap yang masih terdaftar (pesan menyebut nomor FA); batalkan pendaftaran asetnya dulu (fa_cancel_registration)"
+        "400 JOURNAL_LINKED_FIXED_ASSET: jurnalnya adalah jurnal perolehan aset tetap yang masih terdaftar (pesan menyebut nomor FA); batalkan pendaftaran asetnya dulu (fa_cancel_registration)",
+        "400: butuh hak doc.cancel (pengajuan yang membayar Invoice Pembelian)",
+        "400 PAYMENT_HAS_ACTIVE_REFUND: Payment-nya punya refund aktif; batalkan refund itu dulu lewat pay_cancel"
       ],
       "related": [
         "payreq_pay"
@@ -24753,7 +24778,7 @@
       "group": "Bank & Kas",
       "toolset": "pengajuan-pembayaran",
       "module": "payment_request",
-      "desc": "Keuangan membayar pengajuan berstatus APPROVED (Siap Dibayar): memposting satu jurnal seimbang dari akun kas/bank yang dipilih pada paymentDate dan mengubah status menjadi PAID. Reimbursement yang bebannya sudah dibukukan saat disetujui (payreq_get accrual terisi) melunasi hutangnya; paymentDate paling awal = accrual.payFrom. Jenis uang muka/perjalanan dinas memunculkan kewajiban pertanggungjawaban bila type.requiresSettlement. Kemungkinan tagihan ganda diperiksa lagi: Invoice Pembelian mirip yang belum dikonfirmasi saat persetujuan menahan pembayaran.",
+      "desc": "Keuangan membayar pengajuan berstatus APPROVED (Siap Dibayar): memposting satu jurnal seimbang dari akun kas/bank yang dipilih pada paymentDate dan mengubah status menjadi PAID. Reimbursement yang bebannya sudah dibukukan saat disetujui (payreq_get accrual terisi) melunasi hutangnya; paymentDate paling awal = accrual.payFrom. Jenis uang muka/perjalanan dinas memunculkan kewajiban pertanggungjawaban bila type.requiresSettlement. Kemungkinan tagihan ganda diperiksa lagi: Invoice Pembelian mirip yang belum dikonfirmasi saat persetujuan menahan pembayaran. Pengajuan yang membayar Invoice Pembelian (payreq_get purchaseInvoice terisi) dibayar sebagai Pembayaran Supplier (PAY-…) yang dialokasikan ke Invoice itu, bukan beban baru; jangan mencatatnya lagi dengan pay_record.",
       "risk": "critical",
       "roles": [
         "Admin",
@@ -24814,19 +24839,19 @@
       "output": {
         "data": "object"
       },
-      "outputSummary": "Pengajuan berstatus PAID + nomor jurnal pembayaran.",
+      "outputSummary": "Pengajuan berstatus PAID + nomor jurnal pembayaran (paymentId bila membayar Invoice Pembelian).",
       "handler": "POST /api/payment-requests/:id/pay",
       "permAction": "edit",
       "enabled": true,
       "level": 2,
       "phase": 1,
       "draftCapable": false,
-      "postingEffect": "Jurnal JV-… (status Submitted): jenis biasa → DR akun biaya per baris (dikelompokkan per akun) / CR Kas/Bank (akun CASH); reimbursement ber-accrual → DR Hutang Reimburse Karyawan (akun yang memegang saldonya) / CR Kas/Bank; CASH_ADVANCE & TRAVEL → DR Uang Muka Karyawan (1.5.6) / CR Kas/Bank. Tahun buku harus terbuka. Tidak ada efek stok.",
+      "postingEffect": "Jurnal JV-… (status Submitted): jenis biasa → DR akun biaya per baris (dikelompokkan per akun) / CR Kas/Bank (akun CASH); reimbursement ber-accrual → DR Hutang Reimburse Karyawan (akun yang memegang saldonya) / CR Kas/Bank; CASH_ADVANCE & TRAVEL → DR Uang Muka Karyawan (1.5.6) / CR Kas/Bank. Pengajuan untuk Invoice Pembelian → Payment tipe Pay dengan jurnal JV-PAY-…: DR Hutang Usaha / CR Kas/Bank, sisa Invoice turun, beban tidak berubah. Tahun buku harus terbuka. Tidak ada efek stok.",
       "confirm_template": "BAYAR Pengajuan Pembayaran {id} dari akun {cashAccountId} tanggal {paymentDate}? Jurnal kas/bank akan diposting.",
       "accessNote": "Keuangan (payment_request edit); bukan pengaju.",
       "prerequisites": [
         "Status APPROVED.",
-        "Semua baris sudah punya akun biaya (kecuali jenis uang muka).",
+        "Semua baris sudah punya akun biaya (kecuali jenis uang muka dan pengajuan untuk Invoice Pembelian).",
         "Akun sistem Uang Muka Karyawan terpetakan untuk jenis uang muka."
       ],
       "errors": [
@@ -24839,7 +24864,10 @@
         "400 PERIOD_LOCKED: tanggal dokumen pada atau sebelum tanggal kunci periode bulanan (period_lock_get); minta pemegang hak period.lock memundurkan kunci",
         "400 ACCOUNT_CONTROL: akun biaya adalah akun kontrol (Piutang/Hutang Usaha, Persediaan, Hutang Belum Tagih, Uang Muka Customer/Supplier), akun PPN, atau akun akumulasi penyusutan, uang jaminan proyek, dan hutang reimburse karyawan; pengajuan dana tidak pernah boleh memakai akun itu, juga untuk Admin (akun aset tetap 1.6.x boleh). Pilih akun beban; bayar Supplier lewat pay_record, uang muka lewat modul Uang Muka",
         "400 PAYMENT_BEFORE_ACCRUAL: tanggal bayar sebelum hutang reimburse dibukukan; pakai accrual.payFrom atau sesudahnya",
-        "409 VENDOR_BILL_DUPLICATE: ada Invoice Pembelian terbuka dari Supplier yang sama dengan nominal ±1% dan tanggal ±60 hari. Tampilkan payreq_get duplicateBills kepada pengguna; ulangi dengan duplicateReason dan duplicateInvoices hanya bila pengguna menyatakan tagihannya berbeda dan memberi alasannya"
+        "409 VENDOR_BILL_DUPLICATE: ada Invoice Pembelian terbuka dari Supplier yang sama dengan nominal ±1% dan tanggal ±60 hari. Tampilkan payreq_get duplicateBills kepada pengguna; ulangi dengan duplicateReason dan duplicateInvoices hanya bila pengguna menyatakan tagihannya berbeda dan memberi alasannya",
+        "400 PR_INVOICE_NOT_OPEN: Invoice Pembelian tidak ditemukan, sudah lunas, draf, atau dibatalkan (misalnya dibayar lebih dulu lewat modul Pembayaran); pengajuannya dibatalkan pengaju",
+        "400 PR_INVOICE_OVER_OUTSTANDING: nominal melebihi sisa Invoice Pembelian (pesan menyebut sisanya); ajukan ulang sebesar sisanya",
+        "400 PAYMENT_ALLOCATION_AFTER_PAYMENT: paymentDate sebelum tanggal Invoice Pembelian"
       ],
       "related": [
         "payreq_set_accounts",
@@ -25377,7 +25405,7 @@
       "group": "Bank & Kas",
       "toolset": "pengajuan-pembayaran",
       "module": "payment_request",
-      "desc": "Mengajukan draft/revisi ke persetujuan: status SUBMITTED (menunggu atasan langsung) atau langsung PENDING_FINANCE bila pengaju tidak punya atasan aktif. Memvalidasi minimal satu rincian, total > 0, lampiran bila jenis mewajibkan, dan data perjalanan dinas. Jenis REIMBURSEMENT, VENDOR_PAYMENT, dan OTHER wajib punya tanggal belanja (expenseDate) di semua baris; rencana uang muka dan perjalanan tidak. Jenis VENDOR_PAYMENT juga wajib punya Supplier penerima dan nomor tagihannya (vendorInvoiceNo). Respons memuat warnings bila Supplier itu punya Invoice Pembelian terbuka yang mirip (kemungkinan tagihan ganda); sampaikan kepada pengaju.",
+      "desc": "Mengajukan draft/revisi ke persetujuan: status SUBMITTED (menunggu atasan langsung) atau langsung PENDING_FINANCE bila pengaju tidak punya atasan aktif. Memvalidasi minimal satu rincian, total > 0, lampiran bila jenis mewajibkan, dan data perjalanan dinas. Jenis REIMBURSEMENT, VENDOR_PAYMENT, dan OTHER wajib punya tanggal belanja (expenseDate) di semua baris; rencana uang muka dan perjalanan tidak. Jenis VENDOR_PAYMENT juga wajib punya Supplier penerima dan nomor tagihannya (vendorInvoiceNo). Pengajuan yang membayar Invoice Pembelian (purchaseInvoiceId) tidak memerlukan rincian, tanggal belanja, maupun nomor tagihan; nominalnya diperiksa lagi terhadap sisa Invoice. Respons memuat warnings bila Supplier itu punya Invoice Pembelian terbuka yang mirip (kemungkinan tagihan ganda); sampaikan kepada pengaju.",
       "risk": "write",
       "roles": [
         "Admin",
@@ -25420,7 +25448,9 @@
         "409: status sudah berubah",
         "400 PR_EXPENSE_DATE_REQUIRED: ada baris tanpa tanggal belanja (expenseDate); lengkapi semua baris lalu ajukan lagi",
         "400 VENDOR_PAYEE_REQUIRED: VENDOR_PAYMENT harus dibayarkan ke Supplier (payeeKind=VENDOR + partyId)",
-        "400 VENDOR_INVOICE_NO_REQUIRED: nomor tagihan Supplier (vendorInvoiceNo) belum diisi"
+        "400 VENDOR_INVOICE_NO_REQUIRED: nomor tagihan Supplier (vendorInvoiceNo) belum diisi",
+        "400 PR_INVOICE_NOT_OPEN: Invoice Pembelian tidak ditemukan, sudah lunas, draf, atau dibatalkan",
+        "400 PR_INVOICE_OVER_OUTSTANDING: nominal melebihi sisa Invoice Pembelian (pesan menyebut sisanya)"
       ],
       "related": [
         "payreq_update",
@@ -25909,6 +25939,7 @@
         "400: Pembayaran sudah dibatalkan",
         "400: Gunakan endpoint Uang Muka untuk membatalkan deposit",
         "400 DEPOSIT_REFUND_USE_DEPOSIT_MODULE: pembayaran ini refund uang muka (VendorDepositRefund/CustomerDepositRefund); batalkan dari menu Uang Muka Supplier/Customer",
+        "400 PAYMENT_OF_REQUEST: pembayaran ini dibuat dari Pengajuan Pembayaran (pesan menyebut nomornya); batalkan lewat payreq_cancel_payment supaya status pengajuannya ikut kembali",
         "400 PAYMENT_HAS_ACTIVE_REFUND: Receive/Pay ini punya refund aktif (pesan menyebut nomornya); batalkan refund itu dulu lewat pay_cancel",
         "400 REFUND_INVOICE_RESETTLED: batal refund ditolak karena Invoice yang dibukanya sudah dilunasi lagi atau dibatalkan; batalkan pelunasan lain itu dulu",
         "400 REFUND_OPENING_CONSUMED: batal refund ditolak karena saldo awal yang dikembalikannya sudah dipakai pembayaran lain; batalkan pembayaran itu dulu",
@@ -34144,7 +34175,7 @@
       "group": "Bank & Kas",
       "toolset": "pengajuan-pembayaran",
       "module": "payment_request",
-      "desc": "Mengubah isi pengajuan (header + seluruh rincian diganti) saat masih DRAFT atau Perlu Revisi. Body sama dengan pembuatan.",
+      "desc": "Mengubah isi pengajuan (header + seluruh rincian diganti) saat masih DRAFT atau Perlu Revisi. Body sama dengan pembuatan. Membayar Invoice Pembelian yang sudah dicatat: isi purchaseInvoiceId (dari pi_list) dan invoiceAmount, lines [] kosong; jenisnya harus VENDOR_PAYMENT dan partyId = Supplier Invoice itu. Untuk kembali ke rincian biaya, kirim purchaseInvoiceId null.",
       "risk": "write",
       "roles": [
         "Admin",
@@ -34161,6 +34192,8 @@
         "partyId": "string",
         "payeeName": "string",
         "vendorInvoiceNo": "string",
+        "purchaseInvoiceId": "string",
+        "invoiceAmount": "number",
         "bankName": "string",
         "bankAccountNo": "string",
         "bankAccountHolder": "string",
@@ -34230,7 +34263,21 @@
           "in": "body",
           "type": "string",
           "required": false,
-          "description": "Nomor tagihan/invoice yang tertulis di tagihan Supplier (payeeKind=VENDOR; diabaikan untuk karyawan, uang muka, dan perjalanan). Wajib saat submit jenis VENDOR_PAYMENT."
+          "description": "Nomor tagihan/invoice yang tertulis di tagihan Supplier (payeeKind=VENDOR; diabaikan untuk karyawan, uang muka, dan perjalanan). Wajib saat submit jenis VENDOR_PAYMENT tanpa purchaseInvoiceId."
+        },
+        {
+          "name": "purchaseInvoiceId",
+          "in": "body",
+          "type": "string",
+          "required": false,
+          "description": "ID Invoice Pembelian terbuka yang dibayar pengajuan ini (pi_list). Beban sudah dibukukan di Invoice, jadi lines harus [] dan vendorInvoiceNo diabaikan."
+        },
+        {
+          "name": "invoiceAmount",
+          "in": "body",
+          "type": "number",
+          "required": false,
+          "description": "Nominal yang dibayar, maksimal sisa Invoice (outstanding). Wajib bila purchaseInvoiceId diisi, selain itu diabaikan."
         },
         {
           "name": "bankName",
@@ -34382,7 +34429,11 @@
         "400: hanya bisa diubah saat Draf/Perlu Revisi",
         "400: Pengajuan hanya rupiah (currency selain IDR)",
         "400 ACCOUNT_CONTROL: akun biaya adalah akun kontrol (Piutang/Hutang Usaha, Persediaan, Hutang Belum Tagih, Uang Muka Customer/Supplier), akun PPN, atau akun akumulasi penyusutan, uang jaminan proyek, dan hutang reimburse karyawan; pengajuan dana tidak pernah boleh memakai akun itu, juga untuk Admin (akun aset tetap 1.6.x boleh). Pilih akun beban; bayar Supplier lewat pay_record, uang muka lewat modul Uang Muka",
-        "400 VENDOR_INVOICE_NO_USED: nomor tagihan Supplier ini sudah dipakai pengajuan lain yang masih aktif (pesan menyebut nomornya); periksa pengajuan itu, jangan mengubah nomor tagihan supaya lolos"
+        "400 VENDOR_INVOICE_NO_USED: nomor tagihan Supplier ini sudah dipakai pengajuan lain yang masih aktif (pesan menyebut nomornya); periksa pengajuan itu, jangan mengubah nomor tagihan supaya lolos",
+        "400 PR_INVOICE_REQUEST_INVALID: purchaseInvoiceId hanya untuk jenis VENDOR_PAYMENT, Supplier Invoice yang sama, invoiceAmount > 0, dan lines kosong",
+        "400 PR_INVOICE_NOT_OPEN: Invoice Pembelian tidak ditemukan, sudah lunas, draf, atau dibatalkan",
+        "400 PR_INVOICE_OVER_OUTSTANDING: nominal melebihi sisa Invoice Pembelian (pesan menyebut sisanya)",
+        "403 PR_INVOICE_FORBIDDEN: purchaseInvoiceId butuh izin melihat Invoice Pembelian (purchase_invoice view)"
       ],
       "related": [
         "payreq_create",

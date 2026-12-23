@@ -773,6 +773,7 @@
     "neededBy": "Needed By",
     "total": "Requested Total",
     "purpose": "Purpose",
+    "purchaseInvoice": "Payment of purchase Invoice {{number}}",
     "inWords": "In words: {{words}}",
     "advanceNote": "Cash advance: must be settled after use.",
     "attachments_one": "Attachment ({{count}})",

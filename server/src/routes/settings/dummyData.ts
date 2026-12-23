@@ -12,6 +12,7 @@ import { canManageDemoData } from '../../services/demoData/guard';
 import { resetTables } from '../../services/demoData/tables';
 import { DOCUMENT_REVISION_TYPES } from '../../services/documentRevisions';
 import { DUMMY_GROUP_SHARED, assertNoSharedLedgerGroups } from '../../services/dummyLedgerGroups';
+import { releaseDeletedInvoicesInTx } from '../../services/paymentRequest/invoicePayment';
 import { DUMMY_LEDGER_MARKERS, matchGenericDummyJournals, specificDummyNarrations } from '../../services/dummyJournalMatch';
 
 const router = Router();
@@ -166,6 +167,7 @@ router.post('/delete-dummy', requirePerm('settings'), async (req: AuthRequest, r
       await assertDummyPeriodsOpen(tx, [...dummySI, ...dummyPI, ...dummyPayments, ...dummyJournals, ...ledgerRows, ...prodRuns, ...movements]);
 
       // Deletion order follows FK constraints: allocations, payments, ledger, journals, invoices, runs, parties last.
+      await releaseDeletedInvoicesInTx(tx, { invoiceIds: piIds, paymentIds }, req.user!.userId);
       if (paymentIds.length > 0) {
         // payment_allocations is append-only (trigger, E7-R14); deleting dummy payments is one of its
         // exceptions and sets entaris.audit_purge for this transaction only.

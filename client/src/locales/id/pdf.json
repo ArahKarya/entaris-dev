@@ -773,6 +773,7 @@
     "neededBy": "Dibutuhkan Tanggal",
     "total": "Total Pengajuan",
     "purpose": "Keperluan",
+    "purchaseInvoice": "Pembayaran Invoice Pembelian {{number}}",
     "inWords": "Terbilang: {{words}}",
     "advanceNote": "Uang muka: wajib dipertanggungjawabkan setelah digunakan.",
     "attachments_one": "Lampiran ({{count}})",

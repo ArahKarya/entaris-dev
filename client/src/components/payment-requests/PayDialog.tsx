@@ -3,7 +3,7 @@
  * payment date and transfer reference; the journal preview shows exactly what
  * will be posted (DR expense per account — or DR Uang Muka Karyawan for cash
  * advance / travel, DR the payable for a reimbursement booked on approval — /
- * CR cash-bank) before confirming. A request that looks like an open purchase
+ * CR cash-bank; DR hutang usaha when it pays a purchase invoice) before confirming. A request that looks like an open purchase
  * invoice also needs a reason why it is another bill.
  */
 import { useMemo, useState } from 'react';
@@ -53,7 +53,9 @@ export function PayDialog({ request, cashAccounts, advanceAccountLabel, onClose,
   const preview = useMemo<JournalPreviewLine[]>(() => {
     if (!request) return [];
     const debits: JournalPreviewLine[] = [];
-    if (request.accrual) {
+    if (request.purchaseInvoice) {
+      debits.push({ side: 'DR', account: t('payDialog.payable', { number: request.purchaseInvoice.invoiceNumber }), amount: formatMoney(total) });
+    } else if (request.accrual) {
       const { accountNumber, name } = request.accrual.account;
       debits.push({ side: 'DR', account: `${accountNumber} · ${name}`, amount: formatMoney(total) });
     } else if (isAdvanceKind(request.type.kind)) {

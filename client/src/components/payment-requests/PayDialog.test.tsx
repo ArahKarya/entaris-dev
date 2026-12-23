@@ -9,7 +9,7 @@ vi.mock('@/components/fixed-assets/AccountPicker', () => ({
 }));
 
 import { PayDialog } from './PayDialog';
-import { accruedReimbursement, advanceDetail, duplicateVendorBill } from './testFixtures';
+import { accruedReimbursement, advanceDetail, duplicateVendorBill, invoicePayment } from './testFixtures';
 
 const open = (request: ReturnType<typeof advanceDetail>) =>
   render(
@@ -31,6 +31,12 @@ describe('PayDialog of a reimbursement', () => {
     expect(screen.getByText('6.1 · Perjalanan Dinas')).toBeInTheDocument();
     expect(screen.queryByText(/hutang reimburse dibukukan/)).not.toBeInTheDocument();
   });
+});
+
+it('PayDialog of a purchase invoice debits the payable, not an expense', () => {
+  open(advanceDetail(invoicePayment));
+  expect(screen.getByText('Hutang Usaha · PI-202609-0003')).toBeInTheDocument();
+  expect(screen.queryByText('Akun biaya belum diisi')).not.toBeInTheDocument();
 });
 
 describe('PayDialog of a possible duplicate bill', () => {

@@ -762,6 +762,7 @@ model PurchaseInvoice {
   gaVehicleTaxes      GaVehicleTax[]             @relation("GaVehicleTaxInvoice")
   gaServiceLogs       GaVehicleServiceLog[]      @relation("GaServiceLogInvoice")
   gaMaterialRequests  GaMaterialRequest[]        @relation("GaMaterialRequestInvoice")
+  paymentRequests     PaymentRequest[]
   // Marks PIs migrated to the new "stock-from-STT" flow as legacy/backfilled
   // (their JV still posts DR Persediaan / CR Hutang Usaha for historical truth).
   isLegacyStockFlow   Boolean                    @default(false) @map("is_legacy_stock_flow")
@@ -945,6 +946,8 @@ model Payment {
   sourcePaymentId             String?                      @map("source_payment_id")
   sourcePayment               Payment?                     @relation("PaymentSource", fields: [sourcePaymentId], references: [id], onDelete: NoAction)
   derivedPayments             Payment[]                    @relation("PaymentSource")
+  // The payment request this Pay was made for; it is cancelled from there (services/paymentCancel.ts).
+  paymentRequest              PaymentRequest?
   journalEntryId              String?                      @unique @map("journal_entry_id")
   journalEntry                JournalEntry?                @relation(fields: [journalEntryId], references: [id])
   // Optional: kalau pembayaran ini uang muka (CustomerDeposit) untuk SO tertentu.
@@ -4004,6 +4007,13 @@ model PaymentRequest {
   duplicateAckReason             String?                        @map("duplicate_ack_reason")
   duplicateAckBy                 String?                        @map("duplicate_ack_by")
   duplicateAckAt                 DateTime?                      @map("duplicate_ack_at") @db.Timestamptz(6)
+  // The purchase invoice this request pays instead of an expense: no lines, and Finance's payment is a
+  // Payment allocated to it (paymentId, null until paid and after a cancel). journalEntryId stays null:
+  // the journal belongs to the Payment (CHECK in SQL only).
+  purchaseInvoiceId              String?                        @map("purchase_invoice_id")
+  purchaseInvoice                PurchaseInvoice?               @relation(fields: [purchaseInvoiceId], references: [id], onDelete: Restrict)
+  paymentId                      String?                        @unique @map("payment_id")
+  payment                        Payment?                       @relation(fields: [paymentId], references: [id], onDelete: Restrict)
   bankName                       String?                        @map("bank_name")
   bankAccountNo                  String?                        @map("bank_account_no")
   bankAccountHolder              String?                        @map("bank_account_holder")

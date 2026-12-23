@@ -40,6 +40,8 @@ export interface VendorBillRequest {
   submittedAt: Date | null;
   createdAt: Date;
   duplicateAckInvoices: string | null;
+  /** The request pays this purchase invoice itself. */
+  purchaseInvoiceId: string | null;
   type: { kind: string };
 }
 
@@ -78,10 +80,11 @@ const isUnpaid = (status: string): boolean => !['PAID', 'REJECTED', 'CANCELLED']
 /**
  * Open purchase invoices of the same Supplier within 1% of the request, by their total or by what is
  * left to pay, and dated from 60 days before its first expense day to 60 days after its last one,
- * without the ones Finance confirmed already.
+ * without the ones Finance confirmed already. None for a request that pays an invoice: it books no
+ * second expense.
  */
 export async function unconfirmedVendorBills(db: Tx, pr: VendorBillRequest): Promise<VendorBillMatch[]> {
-  if (!pr.partyId || !isVendorBill(pr.payeeKind, pr.type.kind) || !isUnpaid(pr.status)) return [];
+  if (!pr.partyId || pr.purchaseInvoiceId || !isVendorBill(pr.payeeKind, pr.type.kind) || !isUnpaid(pr.status)) return [];
   const { first, last } = await billDays(db, pr);
   const invoices = await db.purchaseInvoice.findMany({
     where: {
@@ -152,13 +155,13 @@ export async function confirmVendorBills(
   };
 }
 
-/** A submitted vendor payment names its Supplier and the Supplier's invoice number; drafts may lack both. */
-export function assertVendorBill(pr: { payeeKind: string; partyId: string | null; vendorInvoiceNo: string | null; type: { kind: string } }): void {
+/** A submitted vendor payment names its Supplier and the Supplier's invoice number or the purchase invoice; drafts may lack both. */
+export function assertVendorBill(pr: { payeeKind: string; partyId: string | null; vendorInvoiceNo: string | null; purchaseInvoiceId: string | null; type: { kind: string } }): void {
   if (pr.type.kind !== 'VENDOR_PAYMENT') return;
   if (pr.payeeKind !== 'VENDOR' || !pr.partyId) {
     throw new BusinessError('Pembayaran supplier harus dibayarkan ke Supplier. Pilih Supplier penerimanya sebelum mengajukan.', VENDOR_PAYEE_REQUIRED);
   }
-  if (!pr.vendorInvoiceNo) {
+  if (!pr.vendorInvoiceNo && !pr.purchaseInvoiceId) {
     throw new BusinessError('Nomor tagihan Supplier belum diisi. Isi nomor yang tertulis di tagihannya sebelum mengajukan.', VENDOR_INVOICE_NO_REQUIRED);
   }
 }

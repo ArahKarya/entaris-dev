@@ -152,6 +152,9 @@ describe('cancel & pay guards', () => {
     expect(checkPayable(pr('PENDING_DIRECTOR'), finance).ok).toBe(false);
     expect(checkCancelPayment(pr('PAID'), finance).ok).toBe(true);
     expect(checkCancelPayment(pr('APPROVED'), finance).ok).toBe(false);
+    // A Payment (request for a purchase invoice) needs doc.cancel, as in the Payments module.
+    expect(checkCancelPayment({ ...pr('PAID'), paymentId: 'pay-1' }, finance).ok).toBe(false);
+    expect(checkCancelPayment({ ...pr('PAID'), paymentId: 'pay-1' }, finance, true).ok).toBe(true);
   });
 });
 

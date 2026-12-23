@@ -85,6 +85,8 @@ export interface PaymentRequestPDFData {
   journals?: Array<Omit<RequestJournal, 'id'>>;
   settlementLines?: PaymentRequestPDFLine[];
   lines: PaymentRequestPDFLine[];
+  /** Paid instead of expense lines. */
+  purchaseInvoice?: { invoiceNumber: string; date: string } | null;
   history: PaymentRequestPDFHistory[];
   attachments?: Array<{ fileName: string; scope: 'REQUEST' | 'SETTLEMENT' }>;
 }
@@ -158,6 +160,12 @@ function lineRows(t: PdfT, lines: PaymentRequestPDFLine[]) {
     };
   });
 }
+
+/** The expense lines, or one row for the purchase invoice the request pays. */
+const requestLines = (t: PdfT, pr: PaymentRequestPDFData): PaymentRequestPDFLine[] =>
+  pr.purchaseInvoice
+    ? [{ lineNo: 1, description: t('paymentRequest.purchaseInvoice', { number: pr.purchaseInvoice.invoiceNumber }), amount: pr.totalAmount, expenseDate: pr.purchaseInvoice.date }]
+    : pr.lines;
 
 const isAdvance = (kind: string) => kind === 'CASH_ADVANCE' || kind === 'TRAVEL';
 
@@ -248,7 +256,7 @@ export const PaymentRequestPDF: React.FC<PaymentRequestPDFProps> = ({ pr, compan
           <TravelBlock t={t} pr={pr} />
         </View>
 
-        <PdfTable columns={lineColumns(t, t('paymentRequest.columns.amount'))} rows={lineRows(t, pr.lines)} />
+        <PdfTable columns={lineColumns(t, t('paymentRequest.columns.amount'))} rows={lineRows(t, requestLines(t, pr))} />
         <PdfTotals grand={{ label: t('common.total'), value: pdfRpAuto(total) }} />
         <Text style={S.words}>{t('paymentRequest.inWords', { words: amountInWords(total, lang()) })}</Text>
 

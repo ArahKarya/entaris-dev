@@ -1333,6 +1333,9 @@ export const PaymentRequestInputSchema = z.object({
   payeeName: z.string().trim().min(1, 'Nama penerima wajib diisi.').max(200),
   /** Number on the Supplier's bill; dropped for employee payees, advances and trips. */
   vendorInvoiceNo: optText(100),
+  /** VENDOR_PAYMENT only: pays `invoiceAmount` of this purchase invoice; `lines` stays empty. */
+  purchaseInvoiceId: z.string().min(1).nullable().optional(),
+  invoiceAmount: z.number().positive('Nominal harus lebih dari 0.').max(1e13, 'Nominal terlalu besar.').nullable().optional(),
   bankName: optText(100),
   bankAccountNo: optText(50),
   bankAccountHolder: optText(200),
