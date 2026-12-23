@@ -5,7 +5,7 @@ import { cariTool, dokumenTool, whoami, metaToolDefs } from '../meta';
 import { inputSchemaFor, toMcpTool } from '../schema';
 import { getTool, listTools } from '../../ai/registry';
 import type { AllowedTool } from '../toolAccess';
-import type { EffectiveTool } from '../../ai/types';
+import type { EffectiveTool, ToolParam } from '../../ai/types';
 
 const T = (risk: 'read' | 'write' | 'critical', draftCapable = false) => ({ risk, draftCapable });
 
@@ -109,6 +109,36 @@ describe('inputSchemaFor / toMcpTool (real registry)', () => {
       return s.type !== 'object' || (s.required && !s.required.every((r: string) => r in s.properties));
     });
     expect(bad.map((b) => b.name)).toEqual([]);
+  });
+
+  it('every description in the registry reaches the schema, with the format of dates and IDs', () => {
+    const lost: string[] = [];
+    let dates = 0;
+    const walk = (params: ToolParam[] | undefined, schema: any, at: string) => {
+      for (const p of params ?? []) {
+        const s = schema.properties[p.name];
+        if (p.description && !String(s.description ?? '').includes(p.description)) lost.push(`${at}.${p.name}`);
+        if (p.type === 'date' && !p.enum) {
+          dates += 1;
+          if (!/YYYY-MM-DD/.test(s.description)) lost.push(`${at}.${p.name} (format)`);
+        }
+        if (p.type === 'uuid' && !/uuid/i.test(s.description)) lost.push(`${at}.${p.name} (format)`);
+        if (p.fields?.length) walk(p.fields, s.items ?? s, `${at}.${p.name}`);
+      }
+    };
+    for (const t of listTools()) walk(t.params, inputSchemaFor(t), t.name);
+    expect(lost).toEqual([]);
+    expect(dates).toBeGreaterThan(100);
+  });
+
+  it('destructiveHint covers every delete and cancel, whatever the risk level says', () => {
+    const hint = (name: string) => toMcpTool(getTool(name)!, 'execute').annotations.destructiveHint;
+    for (const name of ['po_delete', 'crm_contact_delete', 'kas_draft_buang', 'recon_unmatch', 'je_cancel', 'pay_record']) expect(hint(name), name).toBe(true);
+    for (const name of ['po_create', 'party_update', 'coa_list', 'so_submit']) expect(hint(name), name).toBe(getTool(name)!.risk === 'critical');
+    const missed = listTools()
+      .filter((t) => t.risk !== 'read' && (t.handler.startsWith('DELETE ') || /(^|_)(delete|cancel)(_|$)/.test(t.name)))
+      .filter((t) => !toMcpTool(t, 'execute').annotations.destructiveHint);
+    expect(missed.map((t) => t.name)).toEqual([]);
   });
 
   it('meta tool list: compact adds panggil_tool', () => {
