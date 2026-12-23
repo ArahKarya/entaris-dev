@@ -4,8 +4,8 @@
  * every accepted call runs at once.
  *
  * - P6: several calls of the same person in one request, unknown arguments and nulls all run;
- * - calls of two different people in one request: refused, nothing runs, no nonce is spent; on a
- *   token with a default actor, a call without an identity is a call of that actor;
+ * - calls of two different people in one request: refused, nothing runs, no nonce is spent;
+ * - a call without an identity names nobody, also on a token with a default actor;
  * - an address over the 300/min limit of /api does not stop the agent's own loopback calls.
  *
  * Calls of one request run side by side, so the fixtures are committed (own role, users, token and
@@ -169,28 +169,32 @@ d('POST /mcp: whose calls are in one request', () => {
     expect(await codes('MIX')).toEqual([]);
   });
 
-  it('token with a default actor: a call without an identity is that actor\'s, so not next to another person\'s', async () => {
+  it('token with a default actor: calls without an identity follow the request, as before', async () => {
     const [a, b] = people;
     const created = await createMcpToken({ name: `it-${PREFIX}-def`, createdById: a.userId, defaultActorUserId: a.userId, rateLimitPerMin: 1000 });
     const own: TestToken = { token: created.token, signingSecret: created.signingSecret, tokenId: created.record.id };
+    const actors = async () => {
+      const rows = await prisma.mcpCallLog.findMany({ where: { tokenId: own.tokenId }, select: { tool: true, actorUserId: true } });
+      await prisma.mcpCallLog.deleteMany({ where: { tokenId: own.tokenId } });
+      return rows.map((r) => [r.tool, r.actorUserId]);
+    };
     try {
-      const plain = createWarehouse(1, 'DEF-A');
-      const callB = createWarehouse(2, 'DEF-B', identity(b.userId, own));
-      const res = await send([plain, callB], {}, own);
-      expect(res.status).toBe(400);
-      expect((res.body as RpcAnswer).error?.data?.code).toBe('actor_mixed');
-      expect(await codes('DEF')).toEqual([]);
-      expect(await prisma.mcpNonce.count({ where: { tokenId: own.tokenId } })).toBe(0);
+      // Nobody is named: the default actor.
+      expect((await send([createWarehouse(1, 'DEF-A'), createWarehouse(2, 'DEF-B')], {}, own)).status).toBe(200);
+      expect(await actors()).toEqual([['wh_create', a.userId], ['wh_create', a.userId]]);
 
-      expect((await send(plain, {}, own)).status).toBe(200);
-      expect((await send(callB, {}, own)).status).toBe(200);
-      const rows = await prisma.mcpCallLog.findMany({ where: { tokenId: own.tokenId, tool: 'wh_create' }, orderBy: { createdAt: 'asc' } });
-      expect(rows.map((x) => x.actorUserId)).toEqual([a.userId, b.userId]);
+      // One person is named: the whole request is that person's, whichever call carries the identity.
+      for (const [x, y] of [[{}, identity(b.userId, own)], [identity(b.userId, own), {}]]) {
+        const suffix = Object.keys(x).length ? 'D' : 'C';
+        expect((await send([createWarehouse(1, `DEF-${suffix}1`, x), createWarehouse(2, `DEF-${suffix}2`, y)], {}, own)).status).toBe(200);
+        expect(await actors()).toEqual([['wh_create', b.userId], ['wh_create', b.userId]]);
+      }
 
-      expect((await send([createWarehouse(1, 'DEF-C'), createWarehouse(2, 'DEF-D', identity(a.userId, own))], {}, own)).status).toBe(200);
-      expect((await send([createWarehouse(1, 'DEF-E'), createWarehouse(2, 'DEF-F')], {}, own)).status).toBe(200);
-      expect((await send([createWarehouse(1, 'DEF-G'), createWarehouse(2, 'DEF-H')], signActor(own.signingSecret, { uid: b.userId, ch: 'whatsapp' }), own)).status).toBe(200);
-      expect(await codes('DEF')).toEqual(['A', 'B', 'C', 'D', 'E', 'F', 'G', 'H'].map((x) => `DEF-${x}`));
+      // Two people are named, one of them the default actor: refused.
+      const mixed = await send([createWarehouse(1, 'DEF-X', identity(a.userId, own)), createWarehouse(2, 'DEF-Y', identity(b.userId, own))], {}, own);
+      expect(mixed.status).toBe(400);
+      expect((mixed.body as RpcAnswer).error?.data?.code).toBe('actor_mixed');
+      expect(await codes('DEF')).toEqual(['A', 'B', 'C1', 'C2', 'D1', 'D2'].map((x) => `DEF-${x}`));
     } finally {
       await prisma.mcpToken.delete({ where: { id: own.tokenId } }); // cascades to its calls and nonces
     }

@@ -46,24 +46,32 @@ export function extractEmbeddedAssertion(body: unknown): EmbeddedAssertion | nul
  * True when one request carries calls of two different people. All of its calls run as ONE actor, so
  * the second person's transactions would be recorded under the first one's name. Reads what the
  * assertions name without trusting it: the answer is only ever a refusal. A call without an identity
- * of its own is the default actor's (`defaultUid`: the token's, when no identity header is sent), and
- * without one it follows the request's; for a single call the header wins over the arguments.
+ * of its own names nobody and follows the request's; for a single call the header wins over the
+ * arguments.
  */
-export function namesTwoPeople(body: unknown, headerPayload: string | undefined, defaultUid: string | null = null): boolean {
+export function namesTwoPeople(body: unknown, headerPayload: string | undefined): boolean {
   const items = Array.isArray(body) ? body : [body];
   const people = new Set<string>();
   const add = (payload: string | undefined) => {
     const uid = payload === undefined ? null : claimedUid(payload);
     if (uid !== null) people.add(uid);
   };
-  const methods = methodsOf(body);
-  items.forEach((m, i) => {
+  for (const m of items) {
     const payload = (m as { params?: { arguments?: Record<string, unknown> } } | null)?.params?.arguments?.[ARG_ACTOR_KEY];
     if (typeof payload === 'string') add(payload);
-    else if (defaultUid !== null && methods[i] === 'tools/call') people.add(defaultUid);
-  });
-  if (methods.filter((x) => x === 'tools/call').length > 1) add(headerPayload);
+  }
+  if (methodsOf(body).filter((x) => x === 'tools/call').length > 1) add(headerPayload);
   return people.size > 1;
+}
+
+/** True when a call carries identity keys that extractEmbeddedAssertion cannot use as a pair. */
+function hasIncompleteIdentity(body: unknown): boolean {
+  const items = Array.isArray(body) ? body : [body];
+  return items.some((m) => {
+    const args = (m as { params?: { arguments?: Record<string, unknown> } } | null)?.params?.arguments;
+    const values = [args?.[ARG_ACTOR_KEY], args?.[ARG_ACTOR_SIG_KEY]];
+    return values.some((v) => v !== undefined && v !== null) && values.some((v) => typeof v !== 'string');
+  });
 }
 
 const DEAD_TOKEN_CODES = new Set<unknown>(['token_invalid', 'token_revoked', 'token_expired']);
@@ -138,12 +146,13 @@ router.post('/', async (req: Request, res: Response) => {
     const needsActor = methods.some((m) => m === 'tools/call' || (m === 'tools/list' && !compact));
     const headerActor = req.headers['x-entaris-actor'];
     const hasHeaderAssertion = headerActor !== undefined || req.headers['x-entaris-actor-sig'] !== undefined;
-    if (namesTwoPeople(req.body, Array.isArray(headerActor) ? headerActor[0] : headerActor, hasHeaderAssertion ? null : token.defaultActorUserId)) {
+    if (namesTwoPeople(req.body, Array.isArray(headerActor) ? headerActor[0] : headerActor)) {
       // Before any nonce is spent: the same signed calls can be sent again, one person per request.
       await recordCall({ tokenId: token.id, tool: '(auth)', risk: 'read', argsHash: '', decision: 'denied', httpStatus: 400, durationMs: Date.now() - started, error: 'actor_mixed' });
       logger.warn({ token: token.name, code: 'actor_mixed', ip: req.ip }, 'MCP: aktor ditolak');
       return rpcError(res, 400, -32600, 'Kiriman ini memuat panggilan dari lebih dari satu orang, jadi tidak ada yang dijalankan. Kirim panggilan tiap orang dalam permintaan terpisah.', { code: 'actor_mixed' });
     }
+    const incomplete = hasIncompleteIdentity(req.body);
     const embedded = extractEmbeddedAssertion(req.body);
     const headers = embedded && !hasHeaderAssertion
       ? { ...req.headers, 'x-entaris-actor': embedded.payload, 'x-entaris-actor-sig': embedded.sig }
@@ -156,6 +165,10 @@ router.post('/', async (req: Request, res: Response) => {
     }
 
     const actor: ActorContext | null = who.actor;
+    if (incomplete && actor && !actor.viaAssertion) {
+      // Accepted as before, but the client meant to name someone: its signing step probably failed.
+      logger.warn({ token: token.name, code: 'actor_incomplete', ip: req.ip }, 'MCP: identitas di argumen tidak lengkap, panggilan dijalankan sebagai aktor default');
+    }
     const server = actor
       ? buildActorServer({ ctx: { token, actor, clientIp: req.ip }, compact })
       : buildAnonymousServer(compact);

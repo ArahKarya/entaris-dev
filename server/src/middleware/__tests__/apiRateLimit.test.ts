@@ -1,4 +1,4 @@
-/** The 300/min limit on /api and its one exemption: the MCP loopback, proven by its JWT (PR-13.G1). */
+/** The 300/min limit on /api, and the wider one of the MCP loopback, proven by its JWT (PR-13.G1). */
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import http from 'node:http';
 import type { AddressInfo } from 'node:net';
@@ -8,7 +8,7 @@ import jwt from 'jsonwebtoken';
 
 vi.hoisted(() => { process.env.JWT_SECRET = 'unit-test-jwt-secret-value-0123456789'; });
 
-import { apiRateLimit } from '../apiRateLimit';
+import { API_LIMIT_PER_MIN, apiRateLimit, MCP_LOOPBACK_LIMIT_PER_MIN } from '../apiRateLimit';
 import { generateShortLivedToken, generateToken } from '../../utils/auth';
 
 const PERSON = { userId: 'u1', role: 'Admin' };
@@ -39,7 +39,7 @@ const getMany = async (n: number, headers: Record<string, string>) => {
 const bearer = (token: string) => ({ authorization: `Bearer ${token}` });
 
 describe('apiRateLimit', () => {
-  it('MCP loopback calls are neither limited nor counted; everything else is', async () => {
+  it('MCP loopback calls do not share the limit of the screens; everything else does', async () => {
     const internal = bearer(generateShortLivedToken({ ...PERSON, via: 'mcp', mcpToken: 'aira', mcpTool: 'si_list' }, 120));
     expect(await getMany(310, internal)).toEqual([200]);
 
@@ -61,4 +61,16 @@ describe('apiRateLimit', () => {
     };
     for (const [name, headers] of Object.entries(fakes)) expect(await get(headers), name).toBe(429);
   }, 30_000);
+
+  it('MCP loopback calls have their own limit per token and client address', async () => {
+    expect(MCP_LOOPBACK_LIMIT_PER_MIN).toBeGreaterThan(API_LIMIT_PER_MIN);
+    const agent = (mcpToken: string, address: string) =>
+      ({ ...bearer(generateShortLivedToken({ ...PERSON, via: 'mcp', mcpToken, mcpTool: 'je_create' }, 120)), 'x-forwarded-for': address });
+    expect(await getMany(MCP_LOOPBACK_LIMIT_PER_MIN, agent('busy', '203.0.113.5'))).toEqual([200]);
+    expect(await get(agent('busy', '203.0.113.5'))).toBe(429);
+
+    expect(await get(agent('other', '203.0.113.5'))).toBe(200);
+    expect(await get(agent('busy', '203.0.113.6'))).toBe(200);
+    expect(await get({ ...bearer(generateToken(PERSON)), 'x-forwarded-for': '203.0.113.5' })).toBe(200);
+  }, 60_000);
 });

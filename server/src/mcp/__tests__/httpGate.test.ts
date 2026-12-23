@@ -156,21 +156,29 @@ describe('whose calls are in one request', () => {
     ['two people', [call('a'), call('b')], undefined, true],
     ['two people, not next to each other', [call('a'), call(), call('b')], undefined, true],
     ['header of one, call of another', [call(), call('b')], 'a', true],
+    ['a call without an identity names nobody', [call(), call('a')], undefined, false],
   ])('%s', (_name, body, header, expected) => {
     expect(namesTwoPeople(body, header ? payload(header) : undefined)).toBe(expected);
   });
 
-  it.each([
-    ['only calls of the default actor', [call(), call()], false],
-    ['one call signed for someone else', call('a'), false],
-    ['signed for the default actor itself', [call(), call('def')], false],
-    ['a call without an identity next to one of someone else', [call(), call('a')], true],
-    ['the same in the other order', [call('a'), call()], true],
-    ['an empty identity is no identity', [call('a'), { method: 'tools/call', params: { arguments: { [ARG_ACTOR_KEY]: null } } }], true],
-    ['a call without arguments at all', [call('a'), { method: 'tools/call', params: { name: 'whoami' } }], true],
-    ['other methods are nobody\'s call', [call('a'), LIST], false],
-  ])('token with a default actor: %s', (_name, body, expected) => {
-    expect(namesTwoPeople(body, undefined, 'def')).toBe(expected);
+  it('token with a default actor: half an identity in the arguments still runs, with a warning in the log', async () => {
+    row = { ...ROW, defaultActorUserId: 'def' };
+    const h = signActor(SECRET, { uid: 'u1', ch: 'whatsapp' });
+    const whoami = (args: Record<string, unknown>) => ({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: 'whoami', arguments: args } });
+    const warned = () => m.logger.warn.mock.calls.filter((c) => (c[0] as { code?: string }).code === 'actor_incomplete');
+
+    for (const args of [{ [ARG_ACTOR_KEY]: h['X-Entaris-Actor'] }, { [ARG_ACTOR_KEY]: h['X-Entaris-Actor'], [ARG_ACTOR_SIG_KEY]: null }, { [ARG_ACTOR_SIG_KEY]: h['X-Entaris-Actor-Sig'] }]) {
+      m.logger.warn.mockClear();
+      m.prisma.user.findUnique.mockClear();
+      expect((await post(TOKEN, {}, whoami(args))).status).toBe(200);
+      expect(m.prisma.user.findUnique.mock.calls[0][0]).toMatchObject({ where: { id: 'def' } });
+      expect(warned()).toEqual([[{ token: 'aira-dev', code: 'actor_incomplete', ip: '127.0.0.1' }, expect.any(String)]]);
+    }
+
+    m.logger.warn.mockClear();
+    const full = { [ARG_ACTOR_KEY]: h['X-Entaris-Actor'], [ARG_ACTOR_SIG_KEY]: h['X-Entaris-Actor-Sig'] };
+    for (const args of [{}, { [ARG_ACTOR_KEY]: null, [ARG_ACTOR_SIG_KEY]: null }, full]) expect((await post(TOKEN, {}, whoami(args))).status).toBe(200);
+    expect(warned()).toEqual([]);
   });
 
   it('an identity that cannot be read names nobody', () => {

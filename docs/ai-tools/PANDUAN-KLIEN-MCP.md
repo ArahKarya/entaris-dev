@@ -84,7 +84,7 @@ Urutan verifikasi server: bentuk base64url -> tanda tangan constant-time -> skem
 ### Dua cara membawa assertion
 
 1. **Header** (utama): `X-Entaris-Actor` + `X-Entaris-Actor-Sig` pada request HTTP. Untuk klien yang bisa menyetel header per panggilan.
-2. **Di dalam argumen** (untuk klien yang hanya punya header statis per koneksi): kirim nilai yang sama di `params.arguments._entaris_actor` dan `params.arguments._entaris_actor_sig` pada `tools/call`. Kunci itu dibuang server sebelum tool dijalankan. Keamanan identik (HMAC + TTL + nonce): model AI tidak memegang secret sehingga tidak dapat memalsukannya, jadi suntikan harus dilakukan oleh kode klien (mis. hook/middleware sebelum pemanggilan tool), bukan oleh model. Bila keduanya ada, **header menang**. Satu kiriman hanya boleh memuat panggilan dari satu orang. Pada token yang punya aktor default, sertakan assertion di **setiap** `tools/call` dalam kiriman itu: panggilan tanpa assertion dihitung milik aktor default.
+2. **Di dalam argumen** (untuk klien yang hanya punya header statis per koneksi): kirim nilai yang sama di `params.arguments._entaris_actor` dan `params.arguments._entaris_actor_sig` pada `tools/call`. Kunci itu dibuang server sebelum tool dijalankan. Keamanan identik (HMAC + TTL + nonce): model AI tidak memegang secret sehingga tidak dapat memalsukannya, jadi suntikan harus dilakukan oleh kode klien (mis. hook/middleware sebelum pemanggilan tool), bukan oleh model. Bila keduanya ada, **header menang**. Satu kiriman hanya boleh memuat panggilan dari satu orang. Panggilan tanpa assertion di dalam kiriman itu ikut berjalan atas nama orang yang assertion-nya ada, jadi sebaiknya sertakan assertion di **setiap** `tools/call`.
 
 Contoh `tools/call` dengan assertion di argumen:
 
@@ -92,7 +92,7 @@ Contoh `tools/call` dengan assertion di argumen:
 {"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"coa_list","arguments":{"_entaris_actor":"<b64>","_entaris_actor_sig":"<hex>"}}}
 ```
 
-Perilaku tanpa assertion: bertindak sebagai `defaultActorUserId` token (channel `cli`); tanpa aktor default -> `401 actor_required`. Assertion yang *dikirim tetapi salah* tidak pernah jatuh ke aktor default.
+Perilaku tanpa assertion: bertindak sebagai `defaultActorUserId` token (channel `cli`); tanpa aktor default -> `401 actor_required`. Assertion lengkap yang *dikirim tetapi salah* tidak pernah jatuh ke aktor default. Di dalam argumen, selalu kirim **kedua** kunci: bila salah satunya hilang atau bukan teks, assertion dianggap tidak dikirim dan token yang punya aktor default menjalankannya atas nama aktor default. Bila penandatanganan gagal, jangan kirim panggilannya.
 
 ### Menyuntikkan identitas ke model (`identity_prompt`)
 
