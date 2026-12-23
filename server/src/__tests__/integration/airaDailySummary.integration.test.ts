@@ -1,0 +1,273 @@
+/**
+ * Daily summary of what agents did, and the documents in the call history (plan step 13 PR-13.O4,
+ * fixture year 2633), over HTTP to /mcp and through the real /api chain. The clock is a fixture: every
+ * call moves it one minute. The two-instances test uses committed rows on separate connections; every
+ * other test runs in one transaction that is rolled back.
+ */
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
+import type { PrismaClient } from '@prisma/client';
+import { txOrRealPrisma, type Tx } from '../helpers/routeHarness';
+
+const state = vi.hoisted(() => ({ tx: null as Tx | null, real: null as PrismaClient | null, block: null as string | null }));
+vi.mock('../../lib/prisma', async () => {
+  state.real = (await vi.importActual<typeof import('../../lib/prisma')>('../../lib/prisma')).prisma;
+  return { prisma: txOrRealPrisma(state) };
+});
+
+import { runAiraSummaryJob } from '../../jobs/scheduler';
+import { AIRA_SUMMARY_TYPE, runAiraDailySummary, summaryCutoff } from '../../services/airaDailySummary';
+import { invalidatePermissionCache } from '../../services/permissionService';
+import { McpHarness, airaAccountant, airaAdmin, inRollback, mcpToken, type McpAnswer, type McpToken, type Person } from '../helpers/mcpHarness';
+import { createPaymentFlowWorld, type PaymentFlowWorld } from '../helpers/paymentFlowFixture';
+import { piServiceLine } from '../helpers/purchaseFlowFixture';
+import { assertReportsAgree, setCutoverDay } from '../helpers/reportFixture';
+
+const hasDb = !!process.env.DATABASE_URL;
+const d = hasDb ? describe : describe.skip;
+const Y = 2633;
+const DAY = `${Y}-03-10`;
+const mcp = new McpHarness();
+/** WIB clock of March 2633: `10 17:00:30`. */
+const wib = (dayAndTime: string) => new Date(`${Y}-03-${dayAndTime.replace(' ', 'T')}+07:00`);
+const setClock = (dayAndTime: string) => vi.setSystemTime(wib(dayAndTime));
+
+beforeAll(async () => { if (hasDb) await mcp.start(); });
+afterAll(async () => { if (hasDb) await mcp.stop(); });
+beforeEach(() => { vi.useFakeTimers({ toFake: ['Date'] }); setClock('10 09:00'); mcp.fault = null; });
+afterEach(() => { vi.useRealTimers(); });
+
+interface World { tx: Tx; w: PaymentFlowWorld; a: Person; b: Person; tokenA: McpToken; tokenB: McpToken }
+
+/** Two super-admins on level Langsung, an empty call history and no summary so far. */
+const world = (fn: (s: World) => Promise<void>) => () => inRollback(state, async (tx) => {
+  await tx.mcpCallLog.deleteMany();
+  await tx.notification.deleteMany({ where: { type: AIRA_SUMMARY_TYPE } });
+  const w = await createPaymentFlowWorld(tx, Y);
+  const [a, b] = [await airaAdmin(tx, 'direct'), await airaAdmin(tx, 'direct')];
+  await tx.user.update({ where: { id: a.userId }, data: { fullName: 'Ani' } });
+  await tx.user.update({ where: { id: b.userId }, data: { fullName: 'Budi' } });
+  await fn({ tx, w, a, b, tokenA: await mcpToken(a), tokenB: await mcpToken(b) });
+});
+
+/** One call, a minute after the last one. */
+async function call(token: McpToken, name: string, args: Record<string, unknown>): Promise<McpAnswer> {
+  vi.setSystemTime(Date.now() + 60_000);
+  return mcp.call(token, name, args);
+}
+async function ran(token: McpToken, name: string, args: Record<string, unknown>): Promise<any> {
+  const answer = await call(token, name, args);
+  expect(answer.isError, answer.text).toBe(false);
+  return answer.body.data;
+}
+const journal = (w: PaymentFlowWorld, amount: number) => ({
+  date: DAY, narration: 'IT-13O4 buka https://contoh.invalid', items: [{ accountId: w.accounts.expense.id, debit: amount, credit: 0 }, { accountId: w.accounts.rounding.id, debit: 0, credit: amount }],
+});
+const invoice = (w: PaymentFlowWorld, rate: number) => ({ date: DAY, partyId: w.customerA.id, items: [{ itemName: 'IT-13O4 jasa', itemType: 'service', quantity: 1, rate }] });
+const receipt = (w: PaymentFlowWorld, amount: number) => ({ date: DAY, partyId: w.customerA.id, paymentType: 'Receive', accountId: w.accounts.cash.id, amount });
+const rp = (n: number) => `Rp ${n.toLocaleString('id-ID')}`;
+
+const summaries = (tx: Tx, p: Person) => tx.notification.findMany({ where: { userId: p.userId, type: AIRA_SUMMARY_TYPE }, orderBy: { createdAt: 'asc' } });
+/** Runs the job at `dayAndTime`; the text `p` got, or null when nothing was sent. */
+async function summaryAt(tx: Tx, p: Person, dayAndTime: string): Promise<string | null> {
+  setClock(dayAndTime);
+  const before = (await summaries(tx, p)).length;
+  const sent = await runAiraDailySummary(new Date());
+  const all = await summaries(tx, p);
+  expect(all.length - before).toBe(sent > 0 ? 1 : 0);
+  return sent > 0 ? all[all.length - 1].message : null;
+}
+
+d('Daily summary of what agents did', () => {
+  it('a day of two people: counts and totals equal the documents, drafts do not count, nothing an agent wrote is repeated', world(async ({ tx, w, a, b, tokenA, tokenB }) => {
+    const outsider = await airaAccountant(tx, 'direct');
+    await ran(tokenA, 'si_create', invoice(w, 50_000));
+    await ran(tokenA, 'si_create', invoice(w, 70_000));
+    const paid = await ran(tokenA, 'pay_record', receipt(w, 50_000));
+    const wrong = await ran(tokenB, 'pay_record', receipt(w, 8_000));
+    await ran(tokenB, 'pay_cancel', { id: wrong.id, reason: 'IT-13O4 salah catat' });
+    const entry = await ran(tokenB, 'je_create', journal(w, 2_000));
+    await ran(tokenB, 'je_create', journal(w, 2_000));
+    const warehouse = await tx.warehouse.create({ data: { code: `O4-${Date.now()}`, name: 'IT-13O4 gudang' } });
+    const stock = await tx.account.create({ data: { name: 'IT-13O4 stok', accountNumber: `IT-13O4-${Date.now()}`, accountType: 'ASSET', rootType: 'ASSET' } });
+    const item = await tx.inventoryItem.create({ data: { code: `O4-${Date.now()}`, name: 'IT-13O4 barang', unit: 'Kg', isActive: true, accountId: stock.id } });
+    await ran(tokenB, 'gr_create', { date: DAY, partyId: w.supplierA.id, items: [{ inventoryItemId: item.id, warehouseId: warehouse.id, itemName: item.name, quantity: 10, unit: 'Kg', lockedUnitCost: 1_000 }] });
+    await ran(tokenA, 'quot_create', { ...invoice(w, 999_000), validUntil: `${Y}-04-10` });
+    await ran(tokenA, 'rec_create', { name: 'IT-13O4 berulang', templateType: 'journal', frequency: 'monthly', nextRunDate: `${Y}-04-10`, templateData: { narration: 'x', items: journal(w, 1).items } });
+
+    const text = (await summaryAt(tx, a, '10 17:00:30'))!;
+    const invoices = await tx.salesInvoice.aggregate({ where: { partyId: w.customerA.id, status: { not: 'Cancelled' } }, _sum: { grandTotal: true }, _count: true });
+    const payments = await tx.payment.aggregate({ where: { partyId: w.customerA.id, amount: { gt: 0 } }, _sum: { amount: true }, _count: true });
+    expect([invoices._count, payments._count]).toEqual([2, 2]);
+    expect(text).toContain('3 Mar 17.00 s.d. 10 Mar 17.00 WIB. 7 diposting, 1 dibatalkan.');
+    expect(text).toContain(`Ani: Invoice penjualan 2, ${rp(Number(invoices._sum.grandTotal))}\n`);
+    expect(text).toContain(`Ani: Penerimaan dari Customer 1, ${rp(Number(payments._sum.amount) - 8_000)}\n`);
+    expect(text).toContain(`Budi: Penerimaan dari Customer 1, ${rp(8_000)}\n`);
+    expect(text).toContain(`Budi: Jurnal 2, ${rp(4_000)}\n`);
+    expect(text).toContain('Budi: Penerimaan barang (STT) 1, nilai tidak diketahui');
+    expect(text).toContain(`DIBATALKAN (1)\n- Budi: Penerimaan dari Customer 1, ${rp(8_000)}; ${wrong.paymentNumber}`);
+    expect(text).toMatch(new RegExp(`MUNGKIN TERCATAT DOBEL \\(1\\)\n- 10 Mar 09\\.06 Budi: Jurnal 2 kali dengan isi sama persis \\(${entry.entryNumber}, `));
+    expect(text).toMatch(/TRANSAKSI BERULANG \(1\)\n- 10 Mar \d\d\.\d\d Ani membuat template \(bulanan, berikutnya 10 Apr 2633\)/);
+    expect(text).not.toMatch(/999|IT-13O4 (buka|salah|berulang|jasa)|https/);
+    expect((await summaries(tx, b))[0]).toMatchObject({ message: text, isRead: false, metadata: { until: wib('10 17:00:00').toISOString(), link: expect.stringContaining('/settings?tab=agentic&posted=true') } });
+    expect(await summaries(tx, outsider)).toEqual([]);
+
+    expect(await summaryAt(tx, a, '10 17:05:00')).toBeNull(); // a second instance, a moment later
+    expect(await summaryAt(tx, a, '11 17:00:30')).toBeNull(); // a day without activity
+
+    // The call history has the same documents.
+    const { body } = await mcp.api(a, 'GET', '/ai/mcp/calls?posted=true&limit=50');
+    expect(body.total).toBe(8);
+    const rowOf = (docId: string, tool: string) => body.data.find((r: any) => r.docId === docId && r.tool === tool);
+    expect(rowOf(paid.id, 'pay_record')).toMatchObject({ docNumber: paid.paymentNumber, amount: '50000.00', mode: 'langsung', amountUnknown: false });
+    expect(rowOf(wrong.id, 'pay_cancel')).toMatchObject({ docNumber: wrong.paymentNumber, amount: '8000.00' });
+    expect(body.data.find((r: any) => r.tool === 'gr_create')).toMatchObject({ docNumber: expect.any(String), amount: null, amountUnknown: true });
+    const csv = (await mcp.api(a, 'GET', '/ai/mcp/calls?posted=true&format=csv')).body as string;
+    expect(csv.trimEnd().split('\r\n')).toHaveLength(9);
+    expect(csv).toContain(`,langsung,201,${paid.paymentNumber},${paid.id},50000,`);
+    await assertReportsAgree(tx, { day: `${Y}-12-31`, fyStart: `${Y}-01-01`, agingParties: [w.customerA.id, w.supplierA.id] });
+  }), 170_000);
+
+  it('a request a person approved counts on the day it ran; what an agent decided is listed; a 202 is not posted', world(async ({ tx, w, a, tokenA }) => {
+    const clerk = await airaAccountant(tx, 'standard');
+    await tx.user.update({ where: { id: clerk.userId }, data: { fullName: 'Citra' } });
+    const token = await mcpToken(clerk);
+    const waiting = (await call(token, 'je_create', journal(w, 3_000))).body.approvalId;
+    const refused = (await call(token, 'je_create', journal(w, 4_000))).body.approvalId;
+    await ran(tokenA, 'appr_reject', { id: refused, notes: 'IT-13O4 tidak perlu' });
+    const direct = await airaAccountant(tx, 'direct');
+    await tx.user.update({ where: { id: direct.userId }, data: { fullName: 'Dedi' } });
+    expect((await call(await mcpToken(direct), 'pi_create', { date: DAY, partyId: w.supplierA.id, items: [piServiceLine(w.accounts.expense.id, { itemName: 'IT-13O4 jasa', rate: 5_000, timbanganDiterima: 1 })] })).body.status).toBe(202);
+
+    const first = (await summaryAt(tx, a, '10 17:00:30'))!;
+    expect(first).toContain('0 diposting, 0 dibatalkan');
+    expect(first).toContain(`PERSETUJUAN YANG DIPUTUS AGEN (1)\n- 10 Mar 09.03 Ani menolak: Jurnal, diajukan Citra`);
+    expect(first).toContain('DIAJUKAN, MENUNGGU PERSETUJUAN DOKUMEN (1)\n- Dedi: Invoice pembelian 1');
+
+    setClock('11 08:00');
+    expect((await mcp.api(a, 'POST', `/approvals/requests/${waiting}/approve`, {})).body).toMatchObject({ ok: true });
+    const entry = await tx.journalEntry.findFirstOrThrow({ where: { items: { some: { debit: 3_000 } }, date: { gte: new Date(`${Y}-01-01`) } } });
+    expect(await summaryAt(tx, a, '11 17:00:30')).toContain(`DIPOSTING (1)\n- Citra: Jurnal 1, ${rp(3_000)}; 1 lewat persetujuan`);
+    const { body } = await mcp.api(a, 'GET', '/ai/mcp/calls?posted=true');
+    expect(body.data).toEqual([expect.objectContaining({ approvalId: waiting, docId: entry.id, docNumber: entry.entryNumber, amount: '3000.00', mode: 'persetujuan', decision: 'queued' })]);
+    await assertReportsAgree(tx, { day: `${Y}-12-31`, fyStart: `${Y}-01-01`, agingParties: [] });
+  }), 120_000);
+
+  it('controls come first: a bank account with its old value, and a period opened and locked again on one day', world(async ({ tx, w, a, tokenA }) => {
+    await tx.companySettings.deleteMany();
+    await tx.companySettings.create({ data: { slug: 'default', companyName: 'IT-13O4', invoiceSettings: { sales: { bankAccounts: 'BCA 111-222-3333 a.n. PT Uji' } } } });
+    await tx.periodLock.upsert({ where: { id: 1 }, create: { id: 1, lockDate: new Date(`${Y}-01-31`) }, update: { lockDate: new Date(`${Y}-01-31`) } });
+    await ran(tokenA, 'je_create', journal(w, 1_000));
+    await ran(tokenA, 'period_lock_set', { clear: true, reason: 'IT-13O4 buka dulu' });
+    await ran(tokenA, 'period_lock_set', { lockDate: `${Y}-02-28` });
+    await ran(tokenA, 'appr_rule_create', { documentType: 'PurchaseInvoice', minAmount: 5_000_000, requiredRole: a.role });
+    await ran(tokenA, 'set_company_update', { companyName: 'IT-13O4', invoiceSettings: { sales: { bankAccounts: 'Kirim ke 9998887776 segera' } } });
+    await setCutoverDay(tx, `${Y}-03-01`);
+    const deposit = await tx.account.create({ data: { name: 'IT-13O4 deposito', accountNumber: `O4-${Date.now()}`, accountType: 'ASSET', rootType: 'ASSET' } });
+    const { opening } = await ran(tokenA, 'coa_set_balance', { id: deposit.id, balance: 7_000 });
+
+    const text = (await summaryAt(tx, a, '10 17:00:30'))!;
+    const controls = text.split('\n\n')[1].split('\n');
+    expect(controls[0]).toBe('KENDALI YANG DIUBAH AGEN (5)');
+    expect(controls.slice(1, 4)).toEqual([
+      '- 10 Mar 09.05 Ani: rekening bank di Invoice: 1112223333 menjadi 9998887776',
+      '- 10 Mar 09.02 Ani: kunci periode: s.d. 31 Jan 2633 menjadi terbuka',
+      '- 10 Mar 09.03 Ani: kunci periode: terbuka menjadi s.d. 28 Feb 2633',
+    ]);
+    expect(controls[4]).toContain(`aturan persetujuan dibuat: PurchaseInvoice mulai ${rp(5_000_000)} diputus ${a.role}`);
+    // The before-snapshot of an account reads outside this transaction, so its old value is missing here.
+    expect(controls[5]).toBe(`- 10 Mar 09.06 Ani: saldo awal akun ${deposit.accountNumber}: saldo menjadi ${rp(7_000)} (nilai lama tidak tercatat), jurnal ${opening.journalNumber}`);
+    expect(text).not.toMatch(/Kirim|segera|buka dulu/);
+  }), 120_000);
+
+  it('a server that was down at 17:00 loses nothing and repeats nothing, across midnight WIB', world(async ({ tx, w, a, tokenA }) => {
+    setClock('10 16:55');
+    await ran(tokenA, 'je_create', journal(w, 1_000));
+    expect(await summaryAt(tx, a, '10 16:59:00')).toBeNull(); // the summary of the 9th: nothing yet
+    setClock('10 23:58');
+    await ran(tokenA, 'je_create', journal(w, 2_000));
+    setClock('11 00:01');
+    await ran(tokenA, 'je_create', journal(w, 4_000));
+    setClock('11 17:10');
+    await ran(tokenA, 'je_create', journal(w, 8_000));
+    // Nothing ran on the 10th at 17:00. The one of the 11th runs late and covers the 10th too.
+    expect(await summaryAt(tx, a, '11 17:20:00')).toContain(`Ani: Jurnal 3, ${rp(7_000)}\n`);
+    expect(await summaryAt(tx, a, '12 17:00:30')).toContain(`Ani: Jurnal 1, ${rp(8_000)}\n`);
+    expect(await summaryAt(tx, a, '13 17:00:30')).toBeNull();
+    expect(summaryCutoff(wib('12 16:59:59'))).toEqual(wib('11 17:00:00'));
+  }), 120_000);
+
+  it('an uncertain call is listed until a person closes it, and then counts as posted once', world(async ({ tx, w, a, tokenA }) => {
+    mcp.fault = { kind: 'lost', path: '/journals' };
+    expect((await call(tokenA, 'je_create', journal(w, 6_000))).body.needs_check).toBe(true);
+    const open = 'HASIL BELUM PASTI, BELUM DITUTUP (1)\n- 10 Mar 09.01 Ani: Jurnal';
+    expect(await summaryAt(tx, a, '10 17:00:30')).toContain(open);
+    expect(await summaryAt(tx, a, '11 17:00:30')).toBeNull(); // an old one alone is no activity
+    setClock('12 09:00');
+    await ran(tokenA, 'je_create', journal(w, 1_000));
+    expect(await summaryAt(tx, a, '12 17:00:30')).toContain(open);
+
+    setClock('13 09:00');
+    const row = await tx.mcpCallLog.findFirstOrThrow({ where: { decision: 'uncertain' } });
+    expect((await mcp.api(a, 'POST', `/ai/mcp/calls/${row.id}/resolve`, { outcome: 'sudah_tercatat' })).status).toBe(200);
+    const text = (await summaryAt(tx, a, '13 17:00:30'))!;
+    expect(text).toContain(`Ani: Jurnal 1, ${rp(6_000)}\n`);
+    expect(text).not.toContain('HASIL BELUM PASTI');
+    expect(await summaryAt(tx, a, '14 17:00:30')).toBeNull();
+  }), 120_000);
+
+  it('a document that cannot be stored never fails the call; the posting counts without a value', world(async ({ tx, w, a, tokenA }) => {
+    state.block = 'mcpCallLog.updateMany';
+    await ran(tokenA, 'je_create', journal(w, 1_000));
+    state.block = null;
+    expect(await tx.mcpCallLog.findFirstOrThrow({ where: { tool: 'je_create' } })).toMatchObject({ decision: 'allowed', httpStatus: 201, docId: null, amount: null });
+    expect(await summaryAt(tx, a, '10 17:00:30')).toContain('Ani: Jurnal 1, nilai tidak diketahui');
+  }), 60_000);
+
+  it('notif_read and notif_read_all through AIRA keep working and leave the summary unread; a person marks it', world(async ({ tx, w, a, tokenA }) => {
+    await ran(tokenA, 'je_create', journal(w, 1_000));
+    await summaryAt(tx, a, '10 17:00:30');
+    const [summary] = await summaries(tx, a);
+    const other = () => tx.notification.create({ data: { userId: a.userId, type: 'system', title: 'IT-13O4', message: 'lain' } });
+    const isRead = async (id: string) => (await tx.notification.findUniqueOrThrow({ where: { id } })).isRead;
+    const [one, two] = [await other(), await other()];
+    await ran(tokenA, 'notif_read', { id: one.id });
+    expect((await ran(tokenA, 'notif_read', { id: summary.id })).message).toContain('tetap belum dibaca');
+    await ran(tokenA, 'notif_read_all', {});
+    expect([await isRead(one.id), await isRead(two.id), await isRead(summary.id)]).toEqual([true, true, false]);
+    expect((await mcp.api(a, 'PATCH', `/notifications/${summary.id}/read`)).status).toBe(200);
+    expect(await isRead(summary.id)).toBe(true);
+  }), 120_000);
+
+  it('two instances at the same moment send one summary (separate connections)', async () => {
+    const db = state.real!;
+    const admin = await airaAdmin(db as unknown as Tx, 'direct');
+    const token = await mcpToken(admin);
+    try {
+      await db.mcpCallLog.create({ data: {
+        tokenId: token.id, actorUserId: admin.userId, tool: 'je_create', risk: 'critical', argsHash: 'x', decision: 'allowed', httpStatus: 201, docNumber: 'IT-13O4-JV', amount: 5_000, createdAt: wib('10 10:00'),
+      } });
+      const now = wib('10 17:00:30');
+      await Promise.all([runAiraSummaryJob(now), runAiraSummaryJob(now), runAiraSummaryJob(now)]);
+      const sent = await db.notification.findMany({ where: { type: AIRA_SUMMARY_TYPE, userId: admin.userId, message: { contains: rp(5_000) } } });
+      expect(sent).toHaveLength(1);
+    } finally {
+      await db.notification.deleteMany({ where: { type: AIRA_SUMMARY_TYPE, metadata: { path: ['until'], equals: wib('10 17:00:00').toISOString() } } });
+      await db.mcpToken.delete({ where: { id: token.id } }); // its call log rows go with it
+      await db.user.delete({ where: { id: admin.userId } });
+      await db.role.delete({ where: { key: admin.role } });
+      invalidatePermissionCache();
+    }
+  }, 60_000);
+});
+
+describe('Migration mcp_call_log_document', () => {
+  it('the folder and its loose pair hold the same block', () => {
+    const dir = join(__dirname, '../../../prisma/migrations');
+    const block = (file: string) => readFileSync(join(dir, file), 'utf8').match(/DO \$mcp_call_log_document\$[\s\S]*\$mcp_call_log_document\$;/)?.[0];
+    const name = '20261206640000_mcp_call_log_document';
+    expect(block(`${name}/migration.sql`)).toBeTruthy();
+    expect(block(`${name}/migration.sql`)).toBe(block(`${name}_loose.sql`));
+  });
+});

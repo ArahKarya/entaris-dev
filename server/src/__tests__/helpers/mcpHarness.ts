@@ -25,12 +25,15 @@ import goodsReceiptsRouter from '../../routes/goodsReceipts';
 import journalsRouter from '../../routes/journals';
 import mcpAdminRouter from '../../routes/ai/mcp';
 import partiesRouter from '../../routes/parties';
+import notificationsRouter from '../../routes/notifications';
 import paymentsRouter from '../../routes/payments';
 import periodLockRouter from '../../routes/periodLock';
 import purchaseRouter from '../../routes/purchase';
+import quotationsRouter from '../../routes/quotations';
 import recurringRouter from '../../routes/recurring';
 import salesRouter from '../../routes/sales';
 import salesReturnsRouter from '../../routes/salesReturns';
+import settingsRouter from '../../routes/settings';
 import { signActor, type ActorClaims } from './actorSigner';
 import { createCapUser } from './rbacFixture';
 import type { Tx } from './routeHarness';
@@ -47,6 +50,7 @@ export interface McpAnswer { isError: boolean; body: any; text: string } // stru
  */
 export interface Fault { kind: 'lost' | 'cut' | 'error'; path: string; release?: () => void }
 
+const anyone: RequestHandler = (_req, _res, next) => next();
 const ROUTES: readonly [path: string, gate: RequestHandler, router: Router][] = [
   ['/coa', requireWrite('coa'), coaRouter],
   ['/parties', requireWrite('parties'), partiesRouter],
@@ -60,6 +64,9 @@ const ROUTES: readonly [path: string, gate: RequestHandler, router: Router][] = 
   ['/goods-receipts', requirePerm('goods_receipt'), goodsReceiptsRouter],
   ['/approvals', requirePerm('approvals'), approvalsRouter],
   ['/ai/mcp', requirePerm('settings'), mcpAdminRouter],
+  ['/notifications', anyone, notificationsRouter],
+  ['/quotations', requirePerm('quotation'), quotationsRouter],
+  ['/settings', anyone, settingsRouter],
 ];
 
 export class McpHarness {
@@ -146,13 +153,14 @@ export class McpHarness {
   }
 
   /** A person's own request to /api (a session without `via`). */
-  async api(person: Person, method: 'GET' | 'POST', path: string, body?: unknown, extra: { via?: 'mcp' } = {}): Promise<{ status: number; body: any }> {
+  async api(person: Person, method: 'GET' | 'POST' | 'PATCH', path: string, body?: unknown, extra: { via?: 'mcp' } = {}): Promise<{ status: number; body: any }> {
     const res = await fetch(`${this.base}/api${path}`, {
       method,
       headers: { authorization: `Bearer ${generateToken({ ...person, ...extra })}`, 'content-type': 'application/json' },
       ...(body === undefined ? {} : { body: JSON.stringify(body) }),
     });
-    return { status: res.status, body: await res.json().catch(() => null) };
+    const text = await res.text();
+    return { status: res.status, body: /json/.test(res.headers.get('content-type') ?? '') ? JSON.parse(text) : text };
   }
 }
 

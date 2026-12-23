@@ -5,6 +5,7 @@ import { AuthRequest, requirePerm } from '../middleware/auth';
 import { logger } from '../lib/logger';
 import { runNotificationChecks } from '../services/notificationService';
 import { firstString, parseListPaging } from '../utils/listQuery';
+import { AIRA_SUMMARY_TYPE } from '../services/airaDailySummary';
 
 const router = Router();
 
@@ -108,15 +109,19 @@ router.get('/unread-count', async (req: AuthRequest, res) => {
   }
 });
 
+/** The daily summary of what agents did stays unread until a person reads it: a call through AIRA skips it. */
+const readableBy = (req: AuthRequest): Prisma.NotificationWhereInput => (req.user!.via ? { type: { not: AIRA_SUMMARY_TYPE } } : {});
+
 // PATCH /api/notifications/:id/read — mark single as read
 router.patch('/:id/read', async (req: AuthRequest, res) => {
   try {
     const userId = req.user!.userId;
-    const notification = await prisma.notification.updateMany({
-      where: { id: req.params.id as string, userId },
-      data: { isRead: true },
-    });
+    const own = { id: req.params.id as string, userId };
+    const notification = await prisma.notification.updateMany({ where: { ...own, ...readableBy(req) }, data: { isRead: true } });
     if (notification.count === 0) {
+      if (await prisma.notification.count({ where: own })) {
+        return res.json({ message: 'Ringkasan harian AIRA tetap belum dibaca; hanya orang di Entaris yang menandainya dibaca.' });
+      }
       return res.status(404).json({ error: 'Notifikasi tidak ditemukan.' });
     }
     return res.json({ message: 'Notifikasi ditandai sudah dibaca.' });
@@ -131,7 +136,7 @@ router.patch('/read-all', async (req: AuthRequest, res) => {
   try {
     const userId = req.user!.userId;
     await prisma.notification.updateMany({
-      where: { userId, isRead: false },
+      where: { userId, isRead: false, ...readableBy(req) },
       data: { isRead: true },
     });
     return res.json({ message: 'Semua notifikasi ditandai sudah dibaca.' });
