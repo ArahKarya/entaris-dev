@@ -1694,7 +1694,8 @@
       "all": "Semua",
       "waiting": "menunggu",
       "waitingPosting": "menunggu posting",
-      "overdue": "lewat batas waktu"
+      "overdue": "lewat batas waktu",
+      "balances": "Saldo Uang Muka"
     },
     "columns": {
       "number": "Nomor",
@@ -2660,5 +2661,125 @@
     "outstanding": "sisa {{amount}}",
     "amountAria": "Jumlah offset ke {{number}}",
     "full": "Penuh"
+  },
+  "advanceEmployee": {
+    "pick": "Karyawan baris {{n}}",
+    "placeholder": "Pilih karyawan…",
+    "search": "Cari nama karyawan…",
+    "inactive": "nonaktif",
+    "none": "Karyawan belum dipilih",
+    "loadFailed": "Gagal memuat daftar karyawan.",
+    "useSuggested": "Pakai {{name}}",
+    "forRequest": "Untuk pengajuan",
+    "dropRequest": "Lepas baris {{n}} dari pengajuan",
+    "remaining": "Sisa kasbon Buku Kas {{amount}}",
+    "remainingWithDraft": "Sisa kasbon Buku Kas {{amount}}, termasuk baris lain di draft ini",
+    "exceeded": "Di atas sisa kasbon Buku Kas karyawan ini.",
+    "openRequests": "Uang muka yang diselesaikan lewat pertanggungjawaban:",
+    "moreRequests_one": "dan {{count, number}} lainnya",
+    "moreRequests_other": "dan {{count, number}} lainnya",
+    "assign": "Tetapkan karyawan",
+    "change": "Ganti karyawan",
+    "assignLabel": "Tetapkan karyawan baris {{n}}",
+    "assigned": "{{number}} ditetapkan ke {{name}}.",
+    "assignFailed": "Gagal menetapkan karyawan.",
+    "dialog": {
+      "title": "Karyawan baris kasbon",
+      "description": "Menetapkan siapa yang memegang atau mengembalikan kasbon ini. Jurnalnya tidak berubah.",
+      "employee": "Karyawan",
+      "cancel": "Batal",
+      "save": "Simpan"
+    }
+  },
+  "advanceSpent": {
+    "open": "Kasbon dibelanjakan",
+    "title": "Kasbon dibelanjakan",
+    "description": "Karyawan menyerahkan nota belanja dari kasbonnya. Draft mendapat dua baris: kasbon diterima kembali dan belanja sesuai nota.",
+    "employee": "Karyawan",
+    "date": "Tanggal",
+    "advance": "Kasbon yang diselesaikan",
+    "remaining": "Sisa kasbon Buku Kas {{amount}}",
+    "spent": "Total nota",
+    "what": "Keterangan belanja",
+    "whatPlaceholder": "Mis. beli solar genset",
+    "account": "Akun beban",
+    "accountHint": "Boleh kosong: akun diusulkan otomatis dan barisnya ditandai perlu ditinjau.",
+    "net": {
+      "none": "Kas tidak berubah: kasbon habis dibelanjakan.",
+      "in": "Kas masuk {{amount}}: sisa uang yang dikembalikan karyawan.",
+      "out": "Kas keluar {{amount}}: kekurangan yang dibayar ke karyawan."
+    },
+    "returnDescription": "Kasbon dibelanjakan {{name}}",
+    "added": "Dua baris kasbon ditambahkan ke draft.",
+    "failed": "Gagal menambah baris kasbon.",
+    "cancel": "Batal",
+    "submit": "Tambah dua baris"
+  },
+  "advanceBalances": {
+    "summary": "Ringkasan saldo uang muka",
+    "total": "Total Uang Muka",
+    "asOf": "per {{date}}",
+    "fromRequests": "Dari Pengajuan",
+    "fromRequestsHint": "belum dipertanggungjawabkan",
+    "fromCashBook": "Dari Buku Kas",
+    "fromCashBookHint": "kasbon dan saldo awal",
+    "asOfLabel": "Per tanggal",
+    "searchLabel": "Cari karyawan",
+    "searchPlaceholder": "Cari nama karyawan",
+    "table": "Saldo uang muka per karyawan",
+    "itemLabel": "karyawan",
+    "noEmployee": "Tanpa karyawan",
+    "noEmployeeHint": "Tetapkan karyawan pada baris Buku Kas ini",
+    "columns": {
+      "employee": "Karyawan",
+      "requests": "Pengajuan (Rp)",
+      "cashBook": "Buku Kas (Rp)",
+      "balance": "Saldo (Rp)",
+      "oldest": "Terlama"
+    },
+    "empty": {
+      "title": "Tidak ada uang muka terbuka",
+      "description": "Uang muka dari Pengajuan, kasbon Buku Kas, dan saldo awal per karyawan muncul di sini."
+    },
+    "ledger": {
+      "label": "Uang muka karyawan di buku besar per {{date}}",
+      "match": "{{account}}: buku besar {{gl}} sama dengan saldo semua karyawan.",
+      "differs": "{{account}}: buku besar {{gl}}, saldo semua karyawan {{register}}, selisih {{difference}}."
+    },
+    "source": {
+      "REQUEST": "Pengajuan",
+      "CASH_BOOK": "Buku Kas",
+      "OPENING": "Saldo awal"
+    },
+    "documents": {
+      "description": "Uang muka terbuka per {{date}}: {{balance}}.",
+      "table": "Dokumen uang muka yang masih terbuka",
+      "date": "Tanggal",
+      "document": "Dokumen",
+      "amount": "Nilai (Rp)",
+      "remaining": "Sisa (Rp)",
+      "age": "Umur",
+      "actions": "Aksi",
+      "assignLabel": "Tetapkan karyawan {{number}}"
+    },
+    "opening": {
+      "open": "Saldo awal karyawan",
+      "title": "Saldo awal uang muka karyawan",
+      "description": "Untuk kasbon yang sudah ada di buku besar sebelum dicatat per karyawan. Tidak membuat jurnal; paling banyak sebesar saldo akun uang muka yang belum terdaftar.",
+      "employee": "Karyawan",
+      "amount": "Jumlah (Rp)",
+      "day": "Per tanggal",
+      "dayHint": "Kosong: tanggal cut-over.",
+      "notes": "Catatan",
+      "close": "Batal",
+      "save": "Simpan",
+      "saved": "Saldo awal uang muka disimpan.",
+      "failed": "Gagal menyimpan saldo awal uang muka.",
+      "cancel": "Batalkan saldo awal",
+      "cancelTitle": "Batalkan saldo awal ini?",
+      "cancelDescription": "Saldo awal {{name}} sebesar {{amount}} tidak dihitung lagi pada tanggal mana pun. Tidak ada jurnal yang berubah.",
+      "cancelled": "Saldo awal uang muka dibatalkan.",
+      "cancelFailed": "Gagal membatalkan saldo awal."
+    }
   }
 }

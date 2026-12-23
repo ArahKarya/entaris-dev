@@ -9,6 +9,7 @@ const row = (over: Partial<DraftRow> = {}): DraftRow => ({
   id: 'r1', idx: 1, rowDate: '2026-10-10', description: 'Terima transfer', amount: 15_000_000, direction: 'masuk', txnType: 'pemasukan',
   accountId: 'a-inc', accountCode: '7.4', accountLabel: '7.4 Pendapatan Lain', confidence: 1, needsReview: true, reason: null, isDuplicate: false,
   duplicateRef: 'JV-PAY-2610-0001', duplicateAckAt: null, duplicateAckByName: null, skip: false, userEdited: false,
+  employeeId: null, employeeName: null, suggestedEmployee: null, paymentRequestId: null, paymentRequestNumber: null,
   journalEntryId: null, journalNumber: null, postedAt: null, error: null, ...over,
 });
 
@@ -26,6 +27,7 @@ function renderTable(rows: DraftRow[], ledgerAck: LedgerAckProps, editable = tru
         onSelectAll={vi.fn()}
         onEdit={vi.fn()}
         ledgerAck={ledgerAck}
+        advances={{ inDraft: new Map(), onAssign: null }}
       />
     </MemoryRouter>,
   );

@@ -96,6 +96,13 @@ export interface DraftRow {
   duplicateRef: string | null;
   duplicateAckAt: string | null;
   duplicateAckByName: string | null;
+  /** Advance rows only (uang_muka, terima_kasbon); posting needs an employee (E8-R11). */
+  employeeId: string | null;
+  employeeName: string | null;
+  /** The employee the description seems to name; never applied by itself. */
+  suggestedEmployee: { id: string; fullName: string } | null;
+  paymentRequestId: string | null;
+  paymentRequestNumber: string | null;
   skip: boolean;
   userEdited: boolean;
   journalEntryId: string | null;
@@ -163,6 +170,9 @@ export interface RowEdit {
   date?: string;
   txnType?: TxnType;
   accountId?: string | null;
+  employeeId?: string | null;
+  /** The UI only takes a row off its request. */
+  paymentRequestId?: null;
   skip?: boolean;
   reviewed?: boolean;
 }
@@ -185,6 +195,25 @@ export const isAdvanceType = (t: TxnType): boolean => t === 'uang_muka' || t ===
 /** Types selectable for a row's direction. */
 export const typesFor = (direction: Direction): TxnType[] => TXN_TYPES.filter((t) => typeFitsDirection(t, direction));
 
+const NO_REQUEST = { paymentRequestId: null, paymentRequestNumber: null } as const;
+const NO_EMPLOYEE = { employeeId: null, employeeName: null, suggestedEmployee: null, ...NO_REQUEST } as const;
+
+/** Employee and request of a row after the edit: leaving the advance types clears both, another employee drops the request. */
+function editedEmployee(row: DraftRow, edit: RowEdit, txnType: TxnType): Partial<DraftRow> {
+  if (!isAdvanceType(txnType)) return NO_EMPLOYEE;
+  const request = edit.paymentRequestId === null ? NO_REQUEST : {};
+  if (edit.employeeId === undefined || edit.employeeId === row.employeeId) return request;
+  return { employeeId: edit.employeeId, employeeName: null, ...NO_REQUEST };
+}
+
+/** needsReview after an edit of the account, type or employee: an advance row without an employee always needs one. */
+function editedNeedsReview(row: DraftRow, next: DraftRow, edit: RowEdit): boolean {
+  if (isAdvanceType(next.txnType) && !next.employeeId) return true;
+  if (edit.accountId !== undefined || edit.txnType !== undefined) return !next.accountId;
+  if (!isAdvanceType(next.txnType) || row.employeeId) return next.needsReview;
+  return !next.accountId || next.isDuplicate || awaitsLedgerAck(next) || next.confidence < CB_REVIEW_THRESHOLD;
+}
+
 /** Row as the user will see it after the pending edit (mirrors the server rules, for display only). */
 export function withEdit(
   row: DraftRow,
@@ -204,8 +233,11 @@ export function withEdit(
     else if (isAdvanceType(row.txnType) && edit.accountId === undefined) next.accountId = null;
   }
   if (edit.accountId !== undefined && !isAdvanceType(next.txnType)) next.accountId = edit.accountId;
+  Object.assign(next, editedEmployee(row, edit, next.txnType));
+  if (edit.accountId !== undefined || edit.txnType !== undefined || edit.employeeId !== undefined) {
+    next.needsReview = editedNeedsReview(row, next, edit);
+  }
   if (edit.accountId !== undefined || edit.txnType !== undefined) {
-    next.needsReview = !next.accountId;
     next.accountLabel = next.accountId ? labelOf(next.accountId) : null;
     next.userEdited = true;
   }
@@ -223,9 +255,15 @@ export function toPatches(edits: RowEdits): Array<Record<string, unknown>> {
     .map(([id, e]) => ({ id, ...e }));
 }
 
-/** Merge one more change into the pending edits (immutable). */
+/**
+ * Merge one more change into the pending edits (immutable). A row changed to another type than an advance
+ * drops the employee picked before it, which the server refuses there.
+ */
 export function mergeEdit(edits: RowEdits, rowId: string, change: RowEdit): RowEdits {
-  return { ...edits, [rowId]: { ...(edits[rowId] ?? {}), ...change } };
+  const { employeeId, paymentRequestId, ...rest } = edits[rowId] ?? {};
+  const leavesAdvance = change.txnType !== undefined && !isAdvanceType(change.txnType);
+  const pick = leavesAdvance ? {} : { ...(employeeId !== undefined && { employeeId }), ...(paymentRequestId !== undefined && { paymentRequestId }) };
+  return { ...edits, [rowId]: { ...rest, ...pick, ...change } };
 }
 
 export interface LiveTotals {

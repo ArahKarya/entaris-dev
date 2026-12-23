@@ -1694,7 +1694,8 @@
       "all": "All",
       "waiting": "waiting",
       "waitingPosting": "waiting to be posted",
-      "overdue": "past the deadline"
+      "overdue": "past the deadline",
+      "balances": "Advance balances"
     },
     "columns": {
       "number": "Number",
@@ -2660,5 +2661,125 @@
     "outstanding": "{{amount}} outstanding",
     "amountAria": "Offset amount for {{number}}",
     "full": "Full"
+  },
+  "advanceEmployee": {
+    "pick": "Employee, row {{n}}",
+    "placeholder": "Choose employee…",
+    "search": "Search employee name…",
+    "inactive": "inactive",
+    "none": "No employee chosen",
+    "loadFailed": "Could not load the employee list.",
+    "useSuggested": "Use {{name}}",
+    "forRequest": "For request",
+    "dropRequest": "Detach row {{n}} from the request",
+    "remaining": "Cash book advance left {{amount}}",
+    "remainingWithDraft": "Cash book advance left {{amount}}, including other rows of this draft",
+    "exceeded": "More than this employee's remaining cash book advance.",
+    "openRequests": "Advances closed by their settlement:",
+    "moreRequests_one": "and {{count, number}} more",
+    "moreRequests_other": "and {{count, number}} more",
+    "assign": "Set employee",
+    "change": "Change employee",
+    "assignLabel": "Set the employee of row {{n}}",
+    "assigned": "{{number}} set to {{name}}.",
+    "assignFailed": "Could not set the employee.",
+    "dialog": {
+      "title": "Employee of the advance row",
+      "description": "Sets who holds or returned this advance. The journal does not change.",
+      "employee": "Employee",
+      "cancel": "Cancel",
+      "save": "Save"
+    }
+  },
+  "advanceSpent": {
+    "open": "Advance spent",
+    "title": "Advance spent",
+    "description": "The employee hands in receipts paid from the advance. The draft gets two rows: the advance returned and the expense on the receipts.",
+    "employee": "Employee",
+    "date": "Date",
+    "advance": "Advance being closed",
+    "remaining": "Cash book advance left {{amount}}",
+    "spent": "Receipts total",
+    "what": "What was bought",
+    "whatPlaceholder": "E.g. diesel for the generator",
+    "account": "Expense account",
+    "accountHint": "Can stay empty: an account is proposed and the row is marked for review.",
+    "net": {
+      "none": "Cash does not change: the whole advance was spent.",
+      "in": "Cash in {{amount}}: money the employee returns.",
+      "out": "Cash out {{amount}}: the shortfall paid to the employee."
+    },
+    "returnDescription": "Advance spent by {{name}}",
+    "added": "Two advance rows added to the draft.",
+    "failed": "Could not add the advance rows.",
+    "cancel": "Cancel",
+    "submit": "Add two rows"
+  },
+  "advanceBalances": {
+    "summary": "Advance balance summary",
+    "total": "Total advances",
+    "asOf": "as of {{date}}",
+    "fromRequests": "From requests",
+    "fromRequestsHint": "not settled yet",
+    "fromCashBook": "From the cash book",
+    "fromCashBookHint": "advances and opening balances",
+    "asOfLabel": "As of",
+    "searchLabel": "Search employee",
+    "searchPlaceholder": "Search employee name",
+    "table": "Advance balances by employee",
+    "itemLabel": "employees",
+    "noEmployee": "No employee",
+    "noEmployeeHint": "Set the employee of these cash book rows",
+    "columns": {
+      "employee": "Employee",
+      "requests": "Requests (Rp)",
+      "cashBook": "Cash book (Rp)",
+      "balance": "Balance (Rp)",
+      "oldest": "Oldest"
+    },
+    "empty": {
+      "title": "No open advances",
+      "description": "Advances from payment requests, the cash book and opening balances per employee appear here."
+    },
+    "ledger": {
+      "label": "Employee advances in the general ledger as of {{date}}",
+      "match": "{{account}}: the general ledger balance {{gl}} equals the balances of all employees.",
+      "differs": "{{account}}: general ledger {{gl}}, balances of all employees {{register}}, difference {{difference}}."
+    },
+    "source": {
+      "REQUEST": "Payment request",
+      "CASH_BOOK": "Cash book",
+      "OPENING": "Opening balance"
+    },
+    "documents": {
+      "description": "Open advances as of {{date}}: {{balance}}.",
+      "table": "Advance documents still open",
+      "date": "Date",
+      "document": "Document",
+      "amount": "Amount (Rp)",
+      "remaining": "Remaining (Rp)",
+      "age": "Age",
+      "actions": "Actions",
+      "assignLabel": "Set the employee of {{number}}"
+    },
+    "opening": {
+      "open": "Employee opening balance",
+      "title": "Employee advance opening balance",
+      "description": "For advances that were in the general ledger before they were recorded per employee. Posts no journal; at most the unregistered balance of the advance account.",
+      "employee": "Employee",
+      "amount": "Amount (Rp)",
+      "day": "As of",
+      "dayHint": "Empty: the cut-over date.",
+      "notes": "Notes",
+      "close": "Cancel",
+      "save": "Save",
+      "saved": "Advance opening balance saved.",
+      "failed": "Could not save the advance opening balance.",
+      "cancel": "Cancel opening balance",
+      "cancelTitle": "Cancel this opening balance?",
+      "cancelDescription": "The opening balance of {{name}}, {{amount}}, no longer counts on any date. No journal changes.",
+      "cancelled": "Advance opening balance cancelled.",
+      "cancelFailed": "Could not cancel the opening balance."
+    }
   }
 }

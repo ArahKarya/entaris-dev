@@ -17,6 +17,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@
 import { formatNumber } from '@/lib/format';
 import { cn } from '@/lib/utils';
 import { MoneyInput } from '@/components/payment-requests/MoneyInput';
+import { AdvanceEmployeeCell } from './AdvanceEmployeeCell';
 import { TXN_LABEL, awaitsLedgerAck, confidencePercent, isAdvanceType, rowAccountOptions, typesFor, type DraftRow, type RowEdit, type TxnType } from './cash-book';
 
 /** The row being confirmed and the ledger ref shown on it; the server refuses the confirmation if the match changed. */
@@ -31,6 +32,14 @@ export interface LedgerAckProps {
   busyId: string | null;
 }
 
+/** Employee of the advance rows (E8-R11). */
+export interface AdvanceProps {
+  /** Per terima_kasbon row, what the other rows of the draft add to the remaining advance (advancesInDraft). */
+  inDraft: ReadonlyMap<string, number>;
+  /** Changes the employee of a posted row; null without doc.cancel. */
+  onAssign: ((row: DraftRow) => void) | null;
+}
+
 interface TableProps {
   rows: readonly DraftRow[];
   editable: boolean;
@@ -43,6 +52,7 @@ interface TableProps {
   onSelectAll: (checked: boolean) => void;
   onEdit: (id: string, change: RowEdit) => void;
   ledgerAck: LedgerAckProps;
+  advances: AdvanceProps;
 }
 
 interface RowProps {
@@ -56,6 +66,8 @@ interface RowProps {
   onToggle: (id: string) => void;
   onEdit: (id: string, change: RowEdit) => void;
   ledgerAck: LedgerAckProps;
+  inDraft: number;
+  onAssign: AdvanceProps['onAssign'];
 }
 
 const TH = 'px-2 py-2 text-left font-medium whitespace-nowrap';
@@ -96,7 +108,7 @@ function LedgerDuplicate({ row, canEdit, ledgerAck }: { row: DraftRow; canEdit: 
   );
 }
 
-const ReviewRow = memo(function ReviewRow({ row, editable, options, optionsReady, selected, expanded, onSelect, onToggle, onEdit, ledgerAck }: RowProps) {
+const ReviewRow = memo(function ReviewRow({ row, editable, options, optionsReady, selected, expanded, onSelect, onToggle, onEdit, ledgerAck, inDraft, onAssign }: RowProps) {
   const { t } = useTranslation('finance');
   const locked = !!row.journalEntryId;
   const canEdit = editable && !locked;
@@ -194,6 +206,7 @@ const ReviewRow = memo(function ReviewRow({ row, editable, options, optionsReady
           ) : (
             <span className={cn(!row.accountLabel && 'text-danger-text font-medium')}>{row.accountLabel ?? t('reviewTable.notChosen')}</span>
           )}
+          {advance && <AdvanceEmployeeCell row={row} canEdit={canEdit} inDraft={inDraft} onEdit={onEdit} onAssign={onAssign} />}
         </td>
         <td className="px-2 py-2">
           <div className="flex flex-col items-start gap-1">
@@ -237,7 +250,7 @@ const ReviewRow = memo(function ReviewRow({ row, editable, options, optionsReady
   );
 });
 
-export function ReviewTable({ rows, editable, options, optionsReady, selected, allSelected, onSelect, onSelectAll, onEdit, ledgerAck }: TableProps) {
+export function ReviewTable({ rows, editable, options, optionsReady, selected, allSelected, onSelect, onSelectAll, onEdit, ledgerAck, advances }: TableProps) {
   const { t } = useTranslation('finance');
   const [expanded, setExpanded] = useState<ReadonlySet<string>>(new Set());
   const toggle = useCallback((id: string) => {
@@ -285,6 +298,8 @@ export function ReviewTable({ rows, editable, options, optionsReady, selected, a
               onToggle={toggle}
               onEdit={onEdit}
               ledgerAck={ledgerAck}
+              inDraft={advances.inDraft.get(row.id) ?? 0}
+              onAssign={advances.onAssign}
             />
           ))}
           {rows.length === 0 && (

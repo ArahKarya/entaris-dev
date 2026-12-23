@@ -7,19 +7,22 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { AlertTriangle, ArrowDownToLine, ArrowUpFromLine, CheckCircle2, ListChecks, Save, SendHorizontal, Trash2 } from 'lucide-react';
+import { AlertTriangle, ArrowDownToLine, ArrowUpFromLine, CheckCircle2, HandCoins, ListChecks, Save, SendHorizontal, Trash2 } from 'lucide-react';
 import { Trans, useTranslation } from 'react-i18next';
 import { toast } from 'sonner';
 import api from '@/lib/api';
 import { formatDate, formatNumber, formatRupiah } from '@/lib/format';
-import { can } from '@/lib/permissions';
+import { can, cap } from '@/lib/permissions';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Switch } from '@/components/ui/switch';
 import { ComboboxFilter, ConfirmDialog, DateInput, EmptyState, Field, LoadingState, PageHeader, StatCard, StatusBadge, type ComboboxOption } from '@/components/shared';
 import { ComboField } from '@/components/fixed-assets/ComboField';
 import { MoneyInput } from '@/components/payment-requests/MoneyInput';
-import { ReviewTable, type LedgerAckProps, type LedgerAckRequest } from '@/components/cash-book/ReviewTable';
+import { AdvanceSpentDialog } from '@/components/cash-book/AdvanceSpentDialog';
+import { AssignEmployeeDialog } from '@/components/cash-book/AssignEmployeeDialog';
+import { advancesInDraft } from '@/components/cash-book/cash-book-advance';
+import { ReviewTable, type AdvanceProps, type LedgerAckProps, type LedgerAckRequest } from '@/components/cash-book/ReviewTable';
 import { SourceChip } from '@/components/cash-book/SourceChip';
 import {
   CB_ACCOUNT_RULE,
@@ -37,6 +40,7 @@ import {
   withEdit,
   type AccountsResponse,
   type DraftDetail,
+  type DraftRow,
   type RowEdit,
   type RowEdits,
 } from '@/components/cash-book/cash-book';
@@ -73,7 +77,8 @@ export const CashBookDraftReview = () => {
   const [selected, setSelected] = useState<ReadonlySet<string>>(new Set());
   const [onlyReview, setOnlyReview] = useState(false);
   const [bulkAccount, setBulkAccount] = useState('');
-  const [dialog, setDialog] = useState<'post' | 'discard' | null>(null);
+  const [dialog, setDialog] = useState<'post' | 'discard' | 'spent' | null>(null);
+  const [assigning, setAssigning] = useState<DraftRow | null>(null);
   const [problems, setProblems] = useState<string[]>([]);
   const [offerPartial, setOfferPartial] = useState(false);
 
@@ -126,6 +131,8 @@ export const CashBookDraftReview = () => {
   const reviewCount = useMemo(() => pendingRows(rows).filter((r) => r.needsReview).length, [rows]);
   const duplicateCount = useMemo(() => pendingRows(rows).filter((r) => r.isDuplicate).length, [rows]);
   const ledgerCount = useMemo(() => rows.filter(awaitsLedgerAck).length, [rows]);
+  const canAssign = canEdit && cap('doc.cancel');
+  const advances = useMemo<AdvanceProps>(() => ({ inDraft: advancesInDraft(rows), onAssign: canAssign ? setAssigning : null }), [rows, canAssign]);
   const toPost = useMemo(() => pendingRows(rows), [rows]);
   const postTotals = useMemo(() => liveTotals(toPost), [toPost]);
 
@@ -180,6 +187,7 @@ export const CashBookDraftReview = () => {
       void qc.invalidateQueries({ queryKey: ['journals'] });
       void qc.invalidateQueries({ queryKey: ['coa'] });
       void qc.invalidateQueries({ queryKey: ['payments'] });
+      void qc.invalidateQueries({ queryKey: ['payment-requests'] });
       setProblems(res.failed.map((f) => t('cashBookDraftReview.rowProblem', { n: f.idx, error: f.error })));
       setOfferPartial(false);
       if (res.status === 'Posted') toast.success(t('cashBookDraftReview.toast.posted', { count: res.postedCount, total: rupiah(res.totalAmount) }));
@@ -385,6 +393,12 @@ export const CashBookDraftReview = () => {
           <Switch id="cb-only-review" checked={onlyReview} onCheckedChange={setOnlyReview} />
           <label htmlFor="cb-only-review">{t('cashBookDraftReview.onlyReview')}</label>
         </div>
+        {editable && (
+          <Button size="sm" variant="outline" onClick={() => setDialog('spent')}>
+            <HandCoins aria-hidden />
+            {t('advanceSpent.open')}
+          </Button>
+        )}
         {editable && selected.size > 0 && (
           <div className="flex flex-wrap items-center gap-2" role="group" aria-label={t('cashBookDraftReview.bulk.label')}>
             <span className="text-sm text-muted-foreground" role="status">{t('cashBookDraftReview.bulk.selected', { count: selected.size })}</span>
@@ -429,6 +443,7 @@ export const CashBookDraftReview = () => {
         onSelectAll={onSelectAll}
         onEdit={onEdit}
         ledgerAck={ledgerAck}
+        advances={advances}
       />
 
       {editable && (
@@ -455,6 +470,19 @@ export const CashBookDraftReview = () => {
         </div>
       )}
 
+      <AdvanceSpentDialog
+        open={dialog === 'spent'}
+        draftId={draft.id}
+        entryDate={header.entryDate ?? draft.entryDate}
+        rows={rows}
+        accountOptions={accountOptions}
+        onClose={() => setDialog(null)}
+        onAdded={refresh}
+      />
+      <AssignEmployeeDialog
+        row={assigning && { ...assigning, number: `${draft.draftNumber} #${assigning.idx}`, day: assigning.rowDate }}
+        onClose={() => setAssigning(null)}
+      />
       <ConfirmDialog
         open={dialog === 'post'}
         onOpenChange={(o) => !o && setDialog(null)}

@@ -20,7 +20,8 @@ import { hasBlockingProblems, isBlankAmount, parseCashBookText, toCreateRows, to
 const row = (over: Partial<DraftRow> = {}): DraftRow => ({
   id: 'r1', idx: 1, rowDate: '2026-10-05', description: 'Beli ATK', amount: 100, direction: 'keluar', txnType: 'pengeluaran',
   accountId: 'a-atk', accountCode: '6.1', accountLabel: '6.1 ATK', confidence: 0.5, needsReview: true, reason: null, isDuplicate: false,
-  duplicateRef: null, duplicateAckAt: null, duplicateAckByName: null, skip: false, userEdited: false, journalEntryId: null, journalNumber: null, postedAt: null, error: null, ...over,
+  duplicateRef: null, duplicateAckAt: null, duplicateAckByName: null, employeeId: null, employeeName: null, suggestedEmployee: null, paymentRequestId: null, paymentRequestNumber: null,
+  skip: false, userEdited: false, journalEntryId: null, journalNumber: null, postedAt: null, error: null, ...over,
 });
 const label = (id: string) => (id === 'a-bbm' ? '6.2 BBM' : null);
 
