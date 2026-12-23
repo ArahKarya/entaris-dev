@@ -1,14 +1,17 @@
 // Price revision journals still active on a cancelled purchase invoice (E5-R13; plan step 11, PR-11.S4).
-// Dry run by default. One line per journal in the CSV, with what is still in stock of its amount and what was
-// sold; the first decision listed is the default:
+// Dry run by default. One line per journal in the CSV, with what is still in stock of its amount, what was
+// sold, and what was used without a sale; the first decision listed is the default:
 //   irreversible   void-split | void-only, and no default: a blank line leaves the journal alone. void-split voids
 //                  it, takes the part in stock off the item value and puts the part sold back against COGS.
 //                  void-only voids it and nothing else: choose it when the item average never held the amount.
-//                  Alone where the parts cannot be told (causes items-unclear, not-in-average, goods-cancelled)
+//                  Alone where the parts cannot be told (items-unclear, not-in-average, goods-cancelled, goods-returned).
+//                  Cause used-elsewhere: void-split:<account number>, the account for the part used without a sale
 //   closed-year    correct-today: the journal stays, journals of today take the amount off the payable, against
-//                  stock (with its value) and Retained Earnings
-//   review, period-locked, no-fiscal-year, and closed-year causes with a way out in `note`: skip
-// 'skip' is always accepted; it and void-only are recorded for e11-inventory-gl-align.
+//                  stock (with its value) and Retained Earnings. No default (the list starts with '|') for
+//                  used-elsewhere and for journals that are too much together
+//   review, period-locked, no-fiscal-year, and closed-year causes with a way out in `note`: skip, without a default
+// Every journal is judged on its own; decisions that are too much together stop the dry run with --decisions.
+// 'skip' is always accepted; it and void-only are recorded for e11-inventory-gl-align, a blank line is not.
 // A void cannot be undone, so a run with one needs the application stopped. correct-today can be undone.
 // Runbook stage R5, after e11-inventory-value-correction, before e11-delivery-order-split.
 //

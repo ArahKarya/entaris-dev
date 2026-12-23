@@ -6,6 +6,7 @@ import { z } from 'zod';
 import { INVENTORY_ITEM, loadControlAccountMap } from '../ledger/accountGuard';
 import { REGISTER_ACCOUNT_ROLES, type RegisterAccountRole } from '../ledger/registerRoles';
 import { mappedAccount } from '../systemAccounts';
+import { isWriteDecision } from './repairApproval';
 import { readCsv, writeCsv } from './repairManifest';
 import type { RepairClass, RepairPlanRow, Tx } from './repairPlan';
 
@@ -83,9 +84,10 @@ function refusal(kinds: readonly string[], row: RepairPlanRow, accountId: string
 /**
  * The file's lines for the plan rows that propose a correction and that their script leaves alone.
  * Revenue and expense lines of a closed year become Retained Earnings, with the account they stand for
- * in `counter` (question #17). The whole journal gets status 'review' when the row has choices (its own
- * script writes it if the accountant decides so), when a line is on a cash or inventory account, or when
- * a line is on a register account whose difference would not shrink, or shrinks while another one grows.
+ * in `counter` (question #17). The whole journal gets status 'review' when the row has a choice besides
+ * 'skip' (its own script writes it if the accountant decides so), when a line is on a cash or inventory
+ * account, or when a line is on a register account whose difference would not shrink, or shrinks while
+ * another one grows.
  */
 export async function correctionRows(tx: Tx, script: string, rows: readonly RepairPlanRow[]): Promise<CorrectionCsvRow[]> {
   const proposals = rows.flatMap((row) => (row.correction?.length && !WRITTEN_BY_SCRIPT.includes(row.cls) ? [{ row, lines: row.correction }] : []));
@@ -101,7 +103,7 @@ export async function correctionRows(tx: Tx, script: string, rows: readonly Repa
       const account = accounts.get(accountNumber);
       return account ? refusal(kinds.get(account.id) ?? [], row, account.id) : `unknown account ${accountNumber}`;
     });
-    const decidable = row.choices?.length ? `decided in ${script}: ${row.choices.join('|')}` : null;
+    const decidable = row.choices?.some(isWriteDecision) ? `decided in ${script}: ${row.choices.join('|')}` : null;
     const wayOut = [...new Set([decidable, ...problems].filter((p) => p !== null))].join('; ');
     return lines.map((l): CorrectionCsvRow => {
       const rootType = accounts.get(l.accountNumber)?.rootType;

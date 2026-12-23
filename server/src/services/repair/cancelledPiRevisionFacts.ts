@@ -4,7 +4,8 @@
 // Before the value ledger a revision debited the part for goods in stock to inventory and raised the item's
 // average by it, sent the rest to 5.11 and credited the payable. The later cancel left all of that in place,
 // and the valuation baseline took the average over. What is left of the amount in the stock value follows
-// from the movements since: every stock-out took its share at the average, a stock-in took none.
+// from the movements since: every stock-out took its share at the average, a sales return brought back the
+// share its delivery took, any other stock-in holds none.
 
 import { Prisma } from '@prisma/client';
 import Decimal from 'decimal.js';
@@ -13,7 +14,7 @@ import { inventoryAccountSet } from '../inventory/inventoryGlCheck';
 import { inventoryAccountFor } from '../inventory/itemMasterGuard';
 import { signedQuantity } from '../inventory/stockAsOf';
 import { findAleJournalMismatches } from '../ledger/aleSyncCheck';
-import { MANUAL_ADJUSTMENT_SOURCES } from '../ledger/partyAdjustments';
+import { MANUAL_ADJUSTMENT_SOURCES, manualAdjustmentJournals, type ManualAdjustmentJournal } from '../ledger/partyAdjustments';
 import { loadPartyRoleMap, type PartyRole } from '../ledger/partyRules';
 import { legacyRevisionsSql } from '../purchasing/purchaseAuditSql';
 import type { Tx } from './repairPlan';
@@ -54,7 +55,7 @@ const journalSelect = {
 export type RevisionJournal = Prisma.JournalEntryGetPayload<{ select: typeof journalSelect }>;
 type StockItem = NonNullable<NonNullable<RevisionJournal['purchaseInvoiceRevision']>['purchaseInvoice']['items'][number]['inventoryItem']>;
 
-/** What one item took of the revision, and where it is now: inStock + sold = delta. */
+/** What one item took of the revision, and where it is now: inStock + sold + used = delta. */
 export interface ItemShare {
   item: StockItem;
   accountId: string;
@@ -65,7 +66,12 @@ export interface ItemShare {
   /** Of that quantity, what is still there. */
   qtyLeft: Decimal;
   inStock: Decimal;
+  /** Went out with deliveries and direct sales, so it is in COGS (or will be, once the delivery is billed). */
   sold: Decimal;
+  /** Went out for anything else: production, a purchase return, a count, a manual stock-out. No sale stands behind it. */
+  used: Decimal;
+  /** The quantities behind `used`, per reference type of the stock-outs. */
+  usedBy: ReadonlyMap<string, Decimal>;
 }
 
 /** Why a journal is not this script's to correct. */
@@ -73,7 +79,7 @@ export type RevisionDoubt =
   | 'draft-journal' | 'already-reversed' | 'no-revision-record' | 'value-ledger-revision' | 'supplier-credit' | 'manual-journal'
   | 'ledger-differs' | 'unexpected-line';
 /** Why the stock share is not known, so only the whole journal can go. */
-export type UnknownShare = 'items-unclear' | 'not-in-average' | 'goods-cancelled';
+export type UnknownShare = 'items-unclear' | 'not-in-average' | 'goods-cancelled' | 'goods-returned';
 
 export interface RevisionFacts {
   journal: RevisionJournal;
@@ -86,6 +92,8 @@ export interface RevisionFacts {
   stock: { accountId: string; accountNumber: string; amount: Decimal }[];
   shares: ItemShare[];
   unknown: UnknownShare | null;
+  /** Manual journals that moved the Supplier's payable the other way since the revision: one may have corrected it already. */
+  manual: ManualAdjustmentJournal[];
 }
 
 const dec = (v: { toString(): string }): Decimal => new Decimal(v.toString());
@@ -108,19 +116,46 @@ export async function findCancelledPiRevisions(tx: Tx, { journalIds }: RevisionS
   return tx.journalEntry.findMany({ where: { id: { in: ids } }, orderBy: [{ date: 'asc' }, { entryNumber: 'asc' }], select: journalSelect });
 }
 
+/** `use` of the stock-outs whose cost became COGS. */
+export const SOLD = 'sold';
+
+export interface LaterMovement {
+  id: string;
+  movementType: Parameters<typeof signedQuantity>[0];
+  quantity: Decimal.Value;
+  /** What a stock-out was for: SOLD, or the reference type of the document that used the goods. */
+  use?: string;
+  /** The stock-out whose goods a stock-in brought back at the value they left with. */
+  returns?: string;
+}
+
 /**
- * How much of what the item held at the revision is still there, given the stock-ins and stock-outs since,
- * in the order they were posted. Without a stock-in in between it is simply the stock now.
+ * Where the goods are that the item held at the revision, given the stock-ins and stock-outs since, in the
+ * order they were posted: `left` in stock, the rest per `use`. Without a stock-in in between, `left` is
+ * simply the stock now.
  */
-export function quantityLeft(stockNow: Decimal.Value, since: readonly { movementType: Parameters<typeof signedQuantity>[0]; quantity: Decimal.Value }[]): { atRevision: Decimal; left: Decimal } {
-  const changes = since.map((m) => signedQuantity(m.movementType, m.quantity));
-  const atRevision = new Decimal(stockNow).minus(sum(changes));
-  const end = changes.reduce(({ stock, left }, change) => {
+export function quantityLeft(stockNow: Decimal.Value, since: readonly LaterMovement[]): { atRevision: Decimal; left: Decimal; out: ReadonlyMap<string, Decimal> } {
+  interface Taken { use: string; moved: Decimal; carried: Decimal; still: Decimal }
+  interface State { stock: Decimal; left: Decimal; taken: ReadonlyMap<string, Taken> }
+  const atRevision = new Decimal(stockNow).minus(sum(since.map((m) => signedQuantity(m.movementType, m.quantity))));
+  const start: State = { stock: atRevision, left: Decimal.max(atRevision, 0), taken: new Map() };
+  const end = since.reduce(({ stock, left, taken }: State, m): State => {
+    const change = signedQuantity(m.movementType, m.quantity);
     const next = stock.plus(change);
-    if (change.gte(0)) return { stock: next, left };
-    return { stock: next, left: next.lte(0) ? new Decimal(0) : left.times(next).div(stock) };
-  }, { stock: atRevision, left: Decimal.max(atRevision, 0) });
-  return { atRevision, left: end.left };
+    if (change.gte(0)) {
+      const from = m.returns === undefined ? undefined : taken.get(m.returns);
+      if (!from || from.moved.isZero()) return { stock: next, left, taken };
+      const back = Decimal.min(from.still, from.carried.times(change).div(from.moved));
+      return { stock: next, left: left.plus(back), taken: new Map([...taken, [m.returns!, { ...from, still: from.still.minus(back) }]]) };
+    }
+    const kept = next.lte(0) ? new Decimal(0) : left.times(next).div(stock);
+    const carried = left.minus(kept);
+    return { stock: next, left: kept, taken: new Map([...taken, [m.id, { use: m.use ?? SOLD, moved: change.negated(), carried, still: carried }]]) };
+  }, start);
+  const out = [...end.taken.values()].reduce((all, t) => new Map([...all, [t.use, (all.get(t.use) ?? new Decimal(0)).plus(t.still)]]), new Map<string, Decimal>());
+  // The divisions leave a residue far below the 3 decimals of a quantity.
+  const qty = (v: Decimal): Decimal => v.toDecimalPlaces(6);
+  return { atRevision, left: qty(end.left), out: new Map([...out].map(([use, v]) => [use, qty(v)] as const).filter(([, v]) => !v.isZero())) };
 }
 
 /**
@@ -145,6 +180,49 @@ async function amountPerItem(tx: Tx, invoiceId: string, items: readonly StockIte
 }
 
 const MOVES_STOCK = ['In', 'Out', 'AdjustmentIn', 'AdjustmentOut'] as const;
+const SALE_REFERENCES: readonly (string | null)[] = ['DeliveryOrder', 'SalesInvoice'];
+/** Reference types are free text and null for a manual movement. */
+const MANUAL_USE = 'manual';
+
+const laterSelect = { id: true, movementType: true, quantity: true, valueDelta: true, referenceType: true, referenceId: true } satisfies Prisma.StockMovementSelect;
+type LaterRow = Prisma.StockMovementGetPayload<{ select: typeof laterSelect }>;
+
+/** Largest gap between two unit costs that old rounding of unit costs explains. */
+const UNIT_COST_TOLERANCE = new Decimal('0.01');
+const unitValue = (m: { quantity: Prisma.Decimal; valueDelta: Prisma.Decimal }): Decimal => dec(m.valueDelta).abs().div(m.quantity.toString());
+
+/** Sales return stock-in -> the delivery's stock-out it returns goods of, when it came back at the value it left with. */
+async function returnedDeliveries(tx: Tx, returns: readonly LaterRow[]): Promise<ReadonlyMap<string, string>> {
+  const lines = await tx.salesReturnItem.findMany({
+    where: { stockMovementId: { in: returns.map((m) => m.id) } },
+    select: { stockMovementId: true, salesInvoiceItem: { select: { deliveryOrderItem: { select: {
+      stockMovement: { select: { id: true, quantity: true, valueDelta: true, isCancelled: true } },
+    } } } } },
+  });
+  return new Map(lines.flatMap(({ stockMovementId, salesInvoiceItem }) => {
+    const back = returns.find((m) => m.id === stockMovementId);
+    const out = salesInvoiceItem.deliveryOrderItem?.stockMovement;
+    if (!back || !out || out.isCancelled || out.quantity.isZero() || back.quantity.isZero()) return [];
+    return unitValue(back).minus(unitValue(out)).abs().lte(UNIT_COST_TOLERANCE) ? [[back.id, out.id] as const] : [];
+  }));
+}
+
+/** The movements since the revision for quantityLeft; null when goods came back and it is not certain which stock-out they left with. */
+async function laterMovements(tx: Tx, rows: readonly LaterRow[]): Promise<LaterMovement[] | null> {
+  const isOut = (m: LaterRow): boolean => signedQuantity(m.movementType, 1).isNegative();
+  const matched = await returnedDeliveries(tx, rows.filter((m) => !isOut(m) && m.referenceType === 'SalesReturn'));
+  const unclear = rows.some((m, i) => {
+    const before = rows.slice(0, i).filter(isOut);
+    // Nothing went out since the revision, so nothing of it can come back.
+    if (isOut(m) || matched.has(m.id) || before.length === 0) return false;
+    return m.referenceType === 'SalesReturn' || (m.referenceId !== null && before.some((o) => o.referenceId === m.referenceId));
+  });
+  if (unclear) return null;
+  return rows.map((m) => ({
+    id: m.id, movementType: m.movementType, quantity: m.quantity.toString(), returns: matched.get(m.id),
+    ...(isOut(m) ? { use: SALE_REFERENCES.includes(m.referenceType) ? SOLD : m.referenceType ?? MANUAL_USE } : {}),
+  }));
+}
 
 async function shareOf(tx: Tx, journal: RevisionJournal, item: StockItem, account: RevisionFacts['stock'][number], delta: Decimal): Promise<ItemShare | UnknownShare> {
   const moved = { itemId: item.id, movementType: { in: [...MOVES_STOCK] } };
@@ -153,14 +231,17 @@ async function shareOf(tx: Tx, journal: RevisionJournal, item: StockItem, accoun
     where: { ...moved, isCancelled: true, createdAt: { lte: journal.createdAt }, updatedAt: { gt: journal.createdAt } },
   });
   if (cancelled > 0) return 'goods-cancelled';
-  const since = await tx.stockMovement.findMany({
-    where: { ...moved, isCancelled: false, createdAt: { gt: journal.createdAt } }, orderBy: [{ createdAt: 'asc' }, { movementNumber: 'asc' }],
-    select: { movementType: true, quantity: true },
-  });
-  const { atRevision, left } = quantityLeft(item.currentStock.toString(), since.map((m) => ({ ...m, quantity: m.quantity.toString() })));
+  const since = await laterMovements(tx, await tx.stockMovement.findMany({
+    where: { ...moved, isCancelled: false, createdAt: { gt: journal.createdAt } }, orderBy: [{ createdAt: 'asc' }, { movementNumber: 'asc' }], select: laterSelect,
+  }));
+  if (!since) return 'goods-returned';
+  const { atRevision, left, out } = quantityLeft(item.currentStock.toString(), since);
   if (atRevision.lte(0)) return 'not-in-average';
+  const usedBy = new Map([...out].filter(([use]) => use !== SOLD));
   const inStock = delta.times(left).div(atRevision).toDecimalPlaces(2);
-  return { item, ...account, delta, qtyAtRevision: atRevision, qtyLeft: left, inStock, sold: delta.minus(inStock) };
+  // The part sold takes the rounding; without one the part used does.
+  const used = out.has(SOLD) ? delta.times(sum([...usedBy.values()])).div(atRevision).toDecimalPlaces(2) : usedBy.size > 0 ? delta.minus(inStock) : new Decimal(0);
+  return { item, ...account, delta, qtyAtRevision: atRevision, qtyLeft: left, inStock, sold: delta.minus(inStock).minus(used), used, usedBy };
 }
 
 /** The share of every item on the journal's inventory lines, or why it cannot be told. */
@@ -187,6 +268,8 @@ interface Readings {
   roleAccountId: string | null;
   /** Journals whose ledger rows differ from their lines. */
   mismatched: ReadonlySet<string>;
+  /** Manual journals on the payables of the Suppliers, other price revisions left out. */
+  manual: readonly ManualAdjustmentJournal[];
 }
 
 type Lines = Pick<RevisionFacts, 'payable' | 'stock'>;
@@ -222,6 +305,17 @@ async function doubtOf(tx: Tx, journal: RevisionJournal, { mismatched }: Reading
   return mismatched.has(journal.id) ? 'ledger-differs' : null;
 }
 
+/** A correction can carry an older date than its entry, so either being later counts. */
+const correctionsOf = ({ date, createdAt }: RevisionJournal, { partyId, delta }: NonNullable<RevisionFacts['payable']>, manual: Readings['manual']): ManualAdjustmentJournal[] =>
+  manual.filter((m) => m.partyId === partyId && dec(m.amount).times(delta).isNegative() && (m.date >= date || m.createdAt > createdAt));
+
+async function manualJournalsOf(tx: Tx, journals: readonly RevisionJournal[]): Promise<ManualAdjustmentJournal[]> {
+  const partyIds = [...new Set(journals.flatMap((j) => j.purchaseInvoiceRevision?.purchaseInvoice.partyId ?? []))];
+  const found = await manualAdjustmentJournals(tx, 'AP', partyIds);
+  const revisions = await tx.purchaseInvoiceRevision.findMany({ where: { journalEntryId: { in: found.map((m) => m.journalId) } }, select: { journalEntryId: true } });
+  return found.filter((m) => !revisions.some((r) => r.journalEntryId === m.journalId));
+}
+
 async function factsOf(tx: Tx, journal: RevisionJournal, readings: Readings): Promise<RevisionFacts> {
   const ledger = await tx.accountingLedgerEntry.findMany({
     where: { referenceType: 'JournalEntry', referenceId: journal.id, isCancelled: false }, orderBy: { id: 'asc' }, select: { date: true, fiscalYearId: true },
@@ -229,9 +323,10 @@ async function factsOf(tx: Tx, journal: RevisionJournal, readings: Readings): Pr
   const periods = [journal, ...ledger].map(({ date, fiscalYearId }) => ({ date, fiscalYearId }));
   const doubt = await doubtOf(tx, journal, readings);
   const lines = doubt ? null : readLines(journal, readings);
-  if (!lines) return { journal, periods, doubt: doubt ?? 'unexpected-line', payable: null, stock: [], shares: [], unknown: null };
+  if (!lines) return { journal, periods, doubt: doubt ?? 'unexpected-line', payable: null, stock: [], shares: [], unknown: null, manual: [] };
   const shares = await sharesOf(tx, journal, lines.stock, readings.roleAccountId);
-  return { journal, periods, doubt, ...lines, ...(typeof shares === 'string' ? { shares: [], unknown: shares } : { shares, unknown: null }) };
+  const manual = lines.payable ? correctionsOf(journal, lines.payable, readings.manual) : [];
+  return { journal, periods, doubt, ...lines, manual, ...(typeof shares === 'string' ? { shares: [], unknown: shares } : { shares, unknown: null }) };
 }
 
 export async function loadRevisionFacts(tx: Tx, scope: RevisionScope = {}): Promise<RevisionFacts[]> {
@@ -243,6 +338,7 @@ export async function loadRevisionFacts(tx: Tx, scope: RevisionScope = {}): Prom
     roles: await loadPartyRoleMap(tx, journals.flatMap((j) => j.items.map((l) => l.accountId))),
     roleAccountId: await inventoryAccountFor(tx, { accountId: null }),
     mismatched: new Set(rows.map((r) => r.journalId)),
+    manual: await manualJournalsOf(tx, journals),
   };
   const facts: RevisionFacts[] = [];
   for (const journal of journals) facts.push(await factsOf(tx, journal, readings));
