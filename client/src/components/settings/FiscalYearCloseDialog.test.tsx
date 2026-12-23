@@ -117,6 +117,27 @@ describe('FiscalYearCloseDialog', () => {
     expect(closeButton()).toBeDisabled();
   });
 
+  it('labels the register checks and the year-end warnings in the user language', async () => {
+    const ids = ['fixed-asset-register', 'guarantee-register', 'employee-advance-register', 'recurring-backlog', 'expense-cutoff'] as const;
+    get.mockResolvedValue({
+      data: list({
+        canClose: false,
+        blocking: 3,
+        warnings: 2,
+        checks: ids.map((id) => ({
+          id, severity: id.endsWith('-register') ? 'block' : 'warn', status: 'fail', count: 1, baselinedCount: 0,
+          items: [{ key: `k-${id}`, kind: 'Account', label: `item ${id}`, amount: '5000000.00' }],
+        })),
+      }),
+    });
+    renderDialog();
+    for (const id of ids) {
+      const row = await screen.findByTestId(`close-check-${id}`);
+      expect(i18n.exists(`settings:fiscal.checklist.checks.${id}.hint`)).toBe(true);
+      expect(within(row).getByText(i18n.t(`settings:fiscal.checklist.checks.${id}.title`), { exact: false })).toBeInTheDocument();
+    }
+  });
+
   it('labels a check it does not know by its id', async () => {
     get.mockResolvedValue({
       data: list({

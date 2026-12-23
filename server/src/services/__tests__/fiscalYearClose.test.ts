@@ -206,6 +206,18 @@ describe('runCloseChecklist', () => {
       plugged.block = [];
     });
 
+    it('leaves a closed year out for a check whose amounts are as of the year end', async () => {
+      plugged.block = [{ key: 'n1', amount: '3.00' }];
+      const closed = { ...YEAR, isClosed: true };
+      const keysFor = async (fy: typeof YEAR) => (await captureCloseBaseline(baselineTx({}).tx, fy, true, [blockCheck.id])).map((c) => c.item.key);
+      expect(await keysFor(closed)).toEqual(['n1']);
+      blockCheck.yearEndAmounts = true;
+      expect(await keysFor(closed)).toEqual([]);
+      expect(await keysFor(YEAR)).toEqual(['n1']);
+      delete blockCheck.yearEndAmounts;
+      plugged.block = [];
+    });
+
     it('refuses an id that is unknown or not baseline-aware', () => {
       expect(() => baselineCaptureChecks(['no-such-check'])).toThrow(/not a baseline-aware close check/);
       expect(() => baselineCaptureChecks(['system-accounts'])).toThrow(/not a baseline-aware close check/);

@@ -27,6 +27,8 @@ export interface CloseCheckYear {
 export interface CloseCheckItem {
   /** Stable key, unique within the check; baseline rows match on it. */
   key: string;
+  /** The keys whose baseline amounts together cover the item, when it stands for several; only `key` otherwise. */
+  baselineKeys?: readonly string[];
   /** Record type, e.g. 'SalesInvoice', 'JournalEntry', 'FiscalYear'. */
   kind: string;
   /** Document number, asset, account role or year name. */
@@ -59,5 +61,11 @@ export interface CloseCheck {
    * amount is covered; a check whose amounts can shrink as the accountant fixes them may accept less.
    */
   baselineCovers?(current: Prisma.Decimal, baseline: Prisma.Decimal): boolean;
+  /**
+   * The amounts are as of the year end while the keys have no year, so one baseline row serves every
+   * year. A capture then leaves closed years out: the first amount stored under a key stays, and it
+   * has to come from a year still to be closed.
+   */
+  yearEndAmounts?: boolean;
   run(tx: Tx, fy: CloseCheckYear): Promise<CloseCheckOutcome>;
 }

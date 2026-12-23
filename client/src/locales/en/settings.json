@@ -587,6 +587,26 @@
         "inventory-vs-gl-notes": {
           "title": "Inventory vs General Ledger: notes",
           "hint": "These per-account figures are not exact at year end because an inventory account was moved afterwards (only the total blocks), or the inventory value is not available before the date shown (start of the value book)."
+        },
+        "fixed-asset-register": {
+          "title": "Fixed assets match the General Ledger",
+          "hint": "The balance of this fixed asset or accumulated depreciation account in the General Ledger at year end differs from the asset register. Correct it in Fixed Assets, or link the journal to its asset; the System Check shows the details. Old differences are in the baseline."
+        },
+        "guarantee-register": {
+          "title": "Project guarantees match the General Ledger",
+          "hint": "The guarantee balance in the General Ledger at year end differs from the guarantees still out. Correct it in Project Guarantees; the System Check shows the details. Old differences are in the baseline."
+        },
+        "employee-advance-register": {
+          "title": "Employee advances match the General Ledger",
+          "hint": "The employee advance balance in the General Ledger at year end differs from the advances per employee (payment requests and cash book). Correct it with a settlement or in the Cash Book; the System Check shows the details. Old differences are in the baseline."
+        },
+        "recurring-backlog": {
+          "title": "Recurring transactions not posted",
+          "hint": "These due dates in this year have no journal yet. Post them with Catch up in Recurring Transactions, or switch the template off."
+        },
+        "expense-cutoff": {
+          "title": "Employee expenses booked outside this year",
+          "hint": "The expense date of these reimbursements or settlements is in this year, but this amount is booked in another year or not booked yet. Settle or pay them before closing, or accrue them with a journal."
         }
       },
       "roles": {

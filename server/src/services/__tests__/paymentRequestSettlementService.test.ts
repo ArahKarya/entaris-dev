@@ -16,7 +16,7 @@ vi.mock('../ledger/postJournal', () => ({
 vi.mock('../ledger/cancelJournals', () => ({ cancelJournalsInTx: vi.fn(async () => []) }));
 
 import { cancelJournalsInTx } from '../ledger/cancelJournals';
-import { DOCUMENT_RULE, PAYMENT_REQUEST_RULE } from '../ledger/accountGuard';
+import { EMPLOYEE_REGISTER_RULE, PAYMENT_REQUEST_RULE } from '../ledger/accountGuard';
 import { postJournal } from '../ledger/postJournal';
 import {
   approveSettlementInTx,
@@ -339,7 +339,7 @@ describe('postSettlementInTx', () => {
       ['2026-09-30', 'JV-202609-0001', 'PAYMENT_REQUEST_SETTLEMENT:pr-1:2026-09-30'],
       ['2026-10-10', 'JV-202610-0002', 'PAYMENT_REQUEST_SETTLEMENT:pr-1:2026-10-10'],
     ]);
-    expect(posted[0]).toMatchObject({ accountRule: PAYMENT_REQUEST_RULE, lineRules: new Map([['acc-adv', DOCUMENT_RULE]]) });
+    expect(posted[0]).toMatchObject({ accountRule: PAYMENT_REQUEST_RULE, lineRules: new Map([['acc-adv', EMPLOYEE_REGISTER_RULE]]) });
     expect(tx.paymentRequestJournal.create.mock.calls.map(([a]) => [a.data.journalEntryId, a.data.advanceAmount])).toEqual([['je-1', '600000.00'], ['je-2', '400000.00']]);
     expect(tx.paymentRequest.update).toHaveBeenCalledWith({ where: { id: 'pr-1' }, data: { settlementJournalId: 'je-2' } });
     expect(tx.paymentRequestHistory.create.mock.calls[0]![0].data.note).toBe('JV-1, JV-2');

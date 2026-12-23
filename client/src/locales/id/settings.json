@@ -587,6 +587,26 @@
         "inventory-vs-gl-notes": {
           "title": "Persediaan vs buku besar: catatan",
           "hint": "Angka per akun ini tidak tepat per akhir tahun karena akun persediaan dipindah sesudahnya (hanya totalnya yang memblokir), atau nilai persediaan tidak tersedia sebelum tanggal yang tertera (nilai awal buku nilai)."
+        },
+        "fixed-asset-register": {
+          "title": "Aset tetap sesuai Buku Besar",
+          "hint": "Saldo akun aset tetap atau akumulasi penyusutan ini di Buku Besar per akhir tahun berbeda dengan register aset. Koreksi lewat Aset Tetap, atau tautkan jurnalnya ke aset; rinciannya ada di Pemeriksaan Sistem. Selisih lama tercatat di baseline."
+        },
+        "guarantee-register": {
+          "title": "Uang jaminan sesuai Buku Besar",
+          "hint": "Saldo uang jaminan di Buku Besar per akhir tahun berbeda dengan jaminan yang belum kembali. Koreksi lewat Uang Jaminan Proyek; rinciannya ada di Pemeriksaan Sistem. Selisih lama tercatat di baseline."
+        },
+        "employee-advance-register": {
+          "title": "Uang muka karyawan sesuai Buku Besar",
+          "hint": "Saldo uang muka karyawan di Buku Besar per akhir tahun berbeda dengan uang muka per karyawan (Pengajuan Dana dan Buku Kas). Koreksi lewat pertanggungjawaban atau Buku Kas; rinciannya ada di Pemeriksaan Sistem. Selisih lama tercatat di baseline."
+        },
+        "recurring-backlog": {
+          "title": "Transaksi berulang belum diposting",
+          "hint": "Jatuh tempo di tahun ini belum punya jurnal. Posting lewat Susulkan di Transaksi Berulang, atau nonaktifkan templatenya."
+        },
+        "expense-cutoff": {
+          "title": "Belanja karyawan dibebankan di luar tahun ini",
+          "hint": "Tanggal belanja reimbursement atau pertanggungjawaban ini ada di tahun ini, tetapi jumlah ini dibebankan di tahun lain atau belum dibebankan. Selesaikan atau bayar sebelum tutup buku, atau catat dengan jurnal akrual."
         }
       },
       "roles": {
