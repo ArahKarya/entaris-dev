@@ -2,7 +2,7 @@ import Decimal from 'decimal.js';
 import type { JournalSourceType, Prisma, RootType } from '@prisma/client';
 import type { CashFlowCategory, ReportGroup } from '../../services/coa/reportAttributes';
 import { postJournal, type PostedJournal } from '../../services/ledger/postJournal';
-import { manualJournalRule } from '../../services/ledger/accountGuard';
+import { manualJournalRule, type PostableRule } from '../../services/ledger/accountGuard';
 import { accountBalancesAsOf } from '../../services/ledger/ledgerQueries';
 import { setOpeningBalanceInTx } from '../../services/ledger/openingBalance';
 import { roleAccountIds } from '../../services/ledger/partyRules';
@@ -93,14 +93,15 @@ export interface ReportLine {
 }
 
 /**
- * A balanced journal through the real poster (postJournal, manual account rule). `at` is a business
+ * A balanced journal through the real poster (postJournal, manual account rule unless `accountRule` says
+ * otherwise, e.g. DOCUMENT_RULE for a register account closed to manual journals). `at` is a business
  * day ('YYYY-MM-DD', posted at 10:00 WIB) or an exact instant. The party rule is off: the fixture
  * leaves carry parties without an AR/AP role mapping.
  */
 export function postReportJournal(
   tx: Tx,
   w: ReportWorld,
-  input: { at: string | Date; lines: readonly ReportLine[]; sourceType?: JournalSourceType; narration?: string },
+  input: { at: string | Date; lines: readonly ReportLine[]; sourceType?: JournalSourceType; narration?: string; accountRule?: PostableRule },
 ): Promise<PostedJournal> {
   const date = typeof input.at === 'string' ? new Date(`${input.at}T10:00:00.000+07:00`) : input.at;
   return postJournal(tx, {
@@ -114,7 +115,7 @@ export function postReportJournal(
     })),
     sourceType: input.sourceType ?? 'MANUAL',
     createdBy: w.userId,
-    accountRule: manualJournalRule(true),
+    accountRule: input.accountRule ?? manualJournalRule(true),
     partyRule: 'off',
   });
 }

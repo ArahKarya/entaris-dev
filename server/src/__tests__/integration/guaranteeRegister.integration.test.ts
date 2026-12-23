@@ -134,9 +134,9 @@ const registerOnly = (w: World, over: Record<string, unknown> = {}, actor = w.co
     },
   });
 
-/** Debit on the guarantee account against capital: what an opening balance or a manual journal leaves. */
+/** Debit on the guarantee account against capital: what an opening balance, or a manual journal from before the account was closed to them, leaves. */
 const fund = (tx: Tx, w: World, day: string, amount: number, accountId = w.registers.guarantee.id) =>
-  postReportJournal(tx, w, { at: day, lines: [{ accountId, debit: amount }, { accountId: w.accounts.capital.id, credit: amount }] });
+  postReportJournal(tx, w, { at: day, accountRule: DOCUMENT_RULE, lines: [{ accountId, debit: amount }, { accountId: w.accounts.capital.id, credit: amount }] });
 
 async function remap(w: World, accountId: string, transferBalance = true) {
   const res = await callRoute(systemAccountsRouter, 'put', '/', {
@@ -533,7 +533,7 @@ d('guarantees registered without a journal (registerOnly)', () => {
       await tx.journalEntry.update({ where: { id: journal.id }, data: { status: 'Cancelled' } });
 
       // Moved as the message says, it is registered on the current account and stays with it.
-      await postReportJournal(tx, w, { at: y1('01-01'), lines: [{ accountId: b, debit: 200 * JT }, { accountId: a, credit: 200 * JT }] });
+      await postReportJournal(tx, w, { at: y1('01-01'), accountRule: DOCUMENT_RULE, lines: [{ accountId: b, debit: 200 * JT }, { accountId: a, credit: 200 * JT }] });
       const created = await registerOnly(w);
       expect(created.status, JSON.stringify(created.body)).toBe(201);
       expect(created.body.guaranteeAccountId).toBe(b);

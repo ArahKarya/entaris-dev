@@ -32,7 +32,6 @@ import { findEmployeeAdvanceDiffs } from '../../services/employeeAdvanceCheck';
 import { CLOSE_CHECKLIST_FAILED, captureCloseBaseline, type CloseChecklist } from '../../services/fiscalYearClose';
 import { findGuaranteeRegisterDiffs } from '../../services/guarantees/guaranteeRegisterCheck';
 import { DOCUMENT_RULE } from '../../services/ledger/accountGuard';
-import { postJournal } from '../../services/ledger/postJournal';
 import { cancelPaymentRequestPaymentInTx, createPaymentRequestInTx, payPaymentRequestInTx } from '../../services/paymentRequestService';
 import { postSettlementInTx } from '../../services/paymentRequestSettlementService';
 import { setPeriodLockInTx } from '../../services/periodLock';
@@ -80,7 +79,6 @@ class RollbackSentinel extends Error {
 }
 
 interface World extends RegisterWorld {
-  year: number;
   first: FiscalYear;
   second: FiscalYear;
   actor: { userId: string; role: string };
@@ -151,10 +149,9 @@ async function monthEnd(w: World, month: string) {
   expect(ok(await callRoute(fixedAssetsRouter, 'post', '/depreciate-bulk', { ...w.actor, body: { month } })).body).toMatchObject({ skipped: 0 });
 }
 
-/** An amount no module knows of: 1 jt or more on a register account against capital. */
-const stray = (tx: Tx, w: World, accountId: string, amount: number, day = y('06-01')) => postJournal(tx, {
-  date: utc(day), narration: 'IT-X1 di luar modul', sourceType: 'MANUAL', createdBy: w.userId, partyRule: 'off', accountRule: DOCUMENT_RULE,
-  lines: [{ accountId, debit: amount, credit: 0 }, { accountId: w.accounts.capital.id, debit: 0, credit: amount }],
+/** An amount on a register account that its module does not know of. */
+const stray = (tx: Tx, w: World, accountId: string, amount: number, day = y('06-01')) => postReportJournal(tx, w, {
+  at: day, accountRule: DOCUMENT_RULE, lines: [{ accountId, debit: amount }, { accountId: w.accounts.capital.id, credit: amount }],
 });
 
 /** Moves a role to a new leaf together with its balance, through the System Accounts route. */
