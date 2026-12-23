@@ -317,7 +317,8 @@ async function runApproved(
   s: Session, audit: RepairRunAudit, ctx: RepairRunContext, plan: RepairPlan, all: readonly RowMatch[],
 ): Promise<number> {
   const resumed = s.args.resumeRunId !== null;
-  const gone = resumed ? all.filter((m) => m.row === null) : [];
+  // A script may go on listing a row it settled, as `handled-elsewhere` ('already-posted').
+  const gone = resumed ? all.filter((m) => m.row === null || m.row.cls === 'handled-elsewhere') : [];
   const matches = all.filter((m) => !gone.includes(m));
   const rows = approvedOf(matches);
   const out = outOf(s);
