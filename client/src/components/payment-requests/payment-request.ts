@@ -199,6 +199,16 @@ export interface DuplicateBill {
   outstanding: string;
 }
 
+/** The purchase invoice a request pays. */
+export interface RequestInvoice {
+  id: string;
+  invoiceNumber: string;
+  date: string;
+  status: string;
+  grandTotal: string | number;
+  outstanding: string | number;
+}
+
 /** Fields of approve and pay that confirm the request is another bill than the invoices shown. */
 export const duplicateBillAck = (bills: readonly DuplicateBill[], reason: string | undefined) =>
   bills.length > 0 ? { duplicateReason: reason, duplicateInvoices: bills.map((b) => b.invoiceNumber) } : {};
@@ -217,6 +227,9 @@ export interface PaymentRequestDetail {
   payeeName: string;
   /** Number on the Supplier's bill (requests paid to a Supplier). */
   vendorInvoiceNo: string | null;
+  /** Paid instead of expense lines, by a Payment allocated to it (`payment`, once paid). */
+  purchaseInvoice?: RequestInvoice | null;
+  payment?: { id: string; paymentNumber: string } | null;
   bankName: string | null;
   bankAccountNo: string | null;
   bankAccountHolder: string | null;

@@ -252,6 +252,10 @@ const cases: Array<[string, () => ReactElement]> = [
     <PaymentRequestPDF company={company} pr={{ ...prBase, status: 'DRAFT', payeeKind: 'VENDOR', type: { name: 'Dinas', kind: 'TRAVEL' }, paymentDate: null,
       travelDestination: 'Indramayu', travelStartDate: day, travelEndDate: day, travelParticipants: 'Budi, Sari', history: [], attachments: [] }} />
   )],
+  ['PaymentRequestPDF (bayar Invoice Pembelian)', () => (
+    <PaymentRequestPDF company={company} pr={{ ...prBase, payeeKind: 'VENDOR', type: { name: 'Pembayaran Supplier', kind: 'VENDOR_PAYMENT' }, lines: [],
+      purchaseInvoice: { invoiceNumber: 'PI-202609-0003', date: day }, settlementStatus: null, settlementLines: [] }} />
+  )],
   ['PaymentRequestSettlementPDF', () => <PaymentRequestSettlementPDF pr={prBase} company={company} />],
   ['PaymentRequestSettlementPDF (dua jurnal)', () => <PaymentRequestSettlementPDF pr={prTwoMonths} company={company} />],
   ['PaymentRequestSettlementPDF (kosong)', () => <PaymentRequestSettlementPDF pr={{ ...prBase, settlementStatus: 'OPEN', settlementLines: [], settlementRealized: null }} company={company} />],

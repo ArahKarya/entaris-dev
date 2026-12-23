@@ -1148,7 +1148,8 @@
     "closedYearNote": "Dates in a closed fiscal year will be rejected.",
     "payFrom": "From {{date}}, the day the reimbursement payable was booked.",
     "cancel": "Cancel",
-    "submit": "Pay & post"
+    "submit": "Pay & post",
+    "payable": "Accounts payable · {{number}}"
   },
   "duplicateBills": {
     "title": "Possible duplicate bill",
@@ -1156,6 +1157,29 @@
     "hint": "These purchase Invoices are still open, from the same Supplier with a similar amount and date. If it is the same bill, do not pay it through this request.",
     "reason": "Why this is a different bill",
     "reasonRequired": "Enter why this is a different bill (at least 3 characters)."
+  },
+  "requestInvoice": {
+    "modeLabel": "What is paid",
+    "mode": {
+      "expense": "New expense",
+      "invoice": "Purchase Invoice"
+    },
+    "title": "Purchase Invoice",
+    "hint": "The Invoice already recorded the expense, so this request only settles the payable.",
+    "invoice": "Invoice to pay",
+    "option": "{{date}} · {{outstanding}} left",
+    "placeholder": "Choose an Invoice…",
+    "supplierFirst": "Choose a Supplier first",
+    "amount": "Amount to pay",
+    "outstandingHint": "{{outstanding}} left on the Invoice.",
+    "date": "Invoice date",
+    "grandTotal": "Invoice total",
+    "outstanding": "Left now",
+    "errors": {
+      "invoice": "Choose the Invoice to pay.",
+      "amount": "Enter an amount greater than 0.",
+      "over": "The amount is more than what is left on the Invoice."
+    }
   },
   "paymentDetailDrawer": {
     "type": {
@@ -1476,7 +1500,8 @@
       "date": "Payment date",
       "source": "Paid from",
       "reference": "Reference",
-      "paidBy": "Paid by"
+      "paidBy": "Paid by",
+      "number": "Payment number"
     },
     "history": "History",
     "dialogs": {
@@ -1530,7 +1555,8 @@
       "cancelPayment": {
         "title": "Cancel the payment for {{number}}?",
         "description": "The payment journal is voided and the request goes back to Ready to pay.",
-        "confirm": "Cancel payment"
+        "confirm": "Cancel payment",
+        "invoiceDescription": "The payment and its journal are cancelled, the purchase Invoice is open again, and the request goes back to Ready to pay."
       }
     }
   },

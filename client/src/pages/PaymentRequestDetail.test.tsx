@@ -8,7 +8,7 @@ vi.mock('@/lib/api', () => ({ default: { get, post, defaults: {} } }));
 
 import { PaymentRequestDetailPage } from './PaymentRequestDetail';
 import type { PaymentRequestDetail } from '@/components/payment-requests/payment-request';
-import { accruedReimbursement, advanceDetail, duplicateVendorBill, settledInTwoMonths } from '@/components/payment-requests/testFixtures';
+import { accruedReimbursement, advanceDetail, duplicateVendorBill, invoicePayment, settledInTwoMonths } from '@/components/payment-requests/testFixtures';
 
 function open(over: Partial<PaymentRequestDetail>) {
   get.mockImplementation(async (url: string) => ({ data: url === '/payment-requests/pr-1' ? advanceDetail(over) : {} }));
@@ -59,4 +59,17 @@ it('Finance approves a possible duplicate bill only with a reason, sent with the
   await waitFor(() => expect(post).toHaveBeenCalledWith('/payment-requests/pr-1/approve', {
     lineAccounts: [], note: null, duplicateReason: 'Rit kedua', duplicateInvoices: ['PI-202609-0003'],
   }));
+});
+
+it('shows the purchase invoice instead of expense lines, and its Payment once paid', async () => {
+  open({
+    ...invoicePayment, status: 'PAID', paymentDate: '2026-10-05T00:00:00.000Z', payment: { id: 'pay-1', paymentNumber: 'PAY-202610-0007' },
+    journalEntry: { id: 'je-9', entryNumber: 'JV-PAY-202610-0007', status: 'Submitted' }, actions: { ...advanceDetail().actions, cancelPayment: true },
+  });
+  expect(await screen.findByText('PI-202609-0003')).toBeInTheDocument();
+  expect(screen.queryByText('Rincian biaya')).not.toBeInTheDocument();
+  expect(screen.getByText('PAY-202610-0007')).toBeInTheDocument();
+  expect(screen.getByText('Pembayaran · 05 Okt 2026')).toBeInTheDocument();
+  fireEvent.click(screen.getByRole('button', { name: 'Batalkan Pembayaran' }));
+  expect(screen.getByText(/sisa Invoice Pembelian kembali/)).toBeInTheDocument();
 });

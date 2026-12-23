@@ -1148,7 +1148,8 @@
     "closedYearNote": "Tanggal di tahun buku yang sudah ditutup akan ditolak.",
     "payFrom": "Mulai {{date}}, tanggal hutang reimburse dibukukan.",
     "cancel": "Batal",
-    "submit": "Bayar & Posting"
+    "submit": "Bayar & Posting",
+    "payable": "Hutang Usaha · {{number}}"
   },
   "duplicateBills": {
     "title": "Mungkin tagihan ganda",
@@ -1156,6 +1157,29 @@
     "hint": "Invoice Pembelian ini masih terbuka, dari Supplier yang sama dengan nominal dan tanggal yang mirip. Bila tagihannya sama, jangan dibayar lewat pengajuan ini.",
     "reason": "Alasan ini tagihan yang berbeda",
     "reasonRequired": "Isi alasan ini tagihan yang berbeda (minimal 3 karakter)."
+  },
+  "requestInvoice": {
+    "modeLabel": "Yang dibayar",
+    "mode": {
+      "expense": "Biaya baru",
+      "invoice": "Invoice Pembelian"
+    },
+    "title": "Invoice Pembelian",
+    "hint": "Bebannya sudah dicatat di Invoice, jadi pengajuan ini hanya melunasi hutang.",
+    "invoice": "Invoice yang dibayar",
+    "option": "{{date}} · sisa {{outstanding}}",
+    "placeholder": "Pilih Invoice…",
+    "supplierFirst": "Pilih Supplier dulu",
+    "amount": "Nominal dibayar",
+    "outstandingHint": "Sisa Invoice {{outstanding}}.",
+    "date": "Tanggal Invoice",
+    "grandTotal": "Total Invoice",
+    "outstanding": "Sisa saat ini",
+    "errors": {
+      "invoice": "Pilih Invoice yang dibayar.",
+      "amount": "Isi nominal lebih dari 0.",
+      "over": "Nominal melebihi sisa Invoice."
+    }
   },
   "paymentDetailDrawer": {
     "type": {
@@ -1476,7 +1500,8 @@
       "date": "Tanggal bayar",
       "source": "Sumber dana",
       "reference": "Referensi",
-      "paidBy": "Dibayar oleh"
+      "paidBy": "Dibayar oleh",
+      "number": "Nomor pembayaran"
     },
     "history": "Riwayat",
     "dialogs": {
@@ -1530,7 +1555,8 @@
       "cancelPayment": {
         "title": "Batalkan pembayaran {{number}}?",
         "description": "Jurnal pembayaran di-void dan pengajuan kembali ke Siap Dibayar.",
-        "confirm": "Batalkan Pembayaran"
+        "confirm": "Batalkan Pembayaran",
+        "invoiceDescription": "Pembayaran dan jurnalnya dibatalkan, sisa Invoice Pembelian kembali, dan pengajuan kembali ke Siap Dibayar."
       }
     }
   },

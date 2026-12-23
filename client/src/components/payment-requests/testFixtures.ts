@@ -56,6 +56,14 @@ export const accruedReimbursement: Partial<PaymentRequestDetail> = {
   journals: [{ id: 'j-1', kind: 'ACCRUAL', originDay: '2026-09-30T00:00:00.000Z', journalEntry: { entryNumber: 'JV-202609-0004', date: '2026-09-30T00:00:00.000Z', status: 'Posted' } }],
 };
 
+/** 2 jt of a purchase invoice of 5 jt, ready to pay. */
+export const invoicePayment: Partial<PaymentRequestDetail> = {
+  status: 'APPROVED', paidAt: null, paymentDate: null, settlementStatus: null, journalEntry: null, totalAmount: '2000000.00', lines: [],
+  type: { ...advanceDetail().type, id: 't-vp', code: 'VP', name: 'Pembayaran Supplier', kind: 'VENDOR_PAYMENT', requiresSettlement: false },
+  payeeKind: 'VENDOR', party: { id: 'p-1', name: 'CV Angkut Jaya' }, payeeName: 'CV Angkut Jaya', payment: null,
+  purchaseInvoice: { id: 'pi-1', invoiceNumber: 'PI-202609-0003', date: '2026-09-20T00:00:00.000Z', status: 'Submitted', grandTotal: '5000000.00', outstanding: '5000000.00' },
+};
+
 /** A vendor bill of 5 jt ready to pay that looks like an open purchase invoice. */
 export const duplicateVendorBill: Partial<PaymentRequestDetail> = {
   status: 'APPROVED', paidAt: null, paymentDate: null, settlementStatus: null, journalEntry: null,

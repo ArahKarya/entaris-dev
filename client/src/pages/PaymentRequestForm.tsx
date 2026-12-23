@@ -19,12 +19,14 @@ import { DateInput, Field, LoadingState, PageHeader } from '@/components/shared'
 import { ComboField } from '@/components/fixed-assets/ComboField';
 import { apiError } from '@/components/fixed-assets/errors';
 import { AttachmentPicker } from '@/components/payment-requests/AttachmentPicker';
+import { InvoicePaymentFields, PaysSwitch, type InvoiceTarget, type InvoiceTargetErrors } from '@/components/payment-requests/InvoicePayment';
 import { LinesEditor } from '@/components/payment-requests/LinesEditor';
 import { TravelLinesEditor } from '@/components/payment-requests/TravelLinesEditor';
 import { TravelSection } from '@/components/payment-requests/TravelSection';
 import { EMPTY_TRAVEL, validateTravelValue, type TravelErrors, type TravelValue } from '@/components/payment-requests/travel';
 import { linesTotal, missingDateRow, newLine, type DraftLine } from '@/components/payment-requests/lines';
 import { usePartyPicker } from '@/hooks/usePartyPicker';
+import { can } from '@/lib/permissions';
 import {
   KIND_LABEL,
   PR_ENDPOINT,
@@ -68,7 +70,7 @@ const EMPTY: FormState = {
 
 const isoDay = (d: string | null | undefined) => (d ? String(d).slice(0, 10) : '');
 
-type Errors = Partial<Record<keyof FormState | 'lines' | 'expenseDates' | 'attachments', string>>;
+type Errors = Partial<Record<keyof FormState | 'lines' | 'expenseDates' | 'attachments', string>> & InvoiceTargetErrors;
 
 function initialForm(detail: PaymentRequestDetail | undefined, meta: PaymentRequestMeta | undefined): FormState {
   if (detail) {
@@ -111,6 +113,11 @@ function initialLines(detail: PaymentRequestDetail | undefined): DraftLine[] {
     }),
   );
 }
+
+const NO_INVOICE: InvoiceTarget = { enabled: false, invoiceId: '', amount: null };
+
+const initialInvoice = (detail: PaymentRequestDetail | undefined): InvoiceTarget =>
+  detail?.purchaseInvoice ? { enabled: true, invoiceId: detail.purchaseInvoice.id, amount: Number(detail.totalAmount) } : NO_INVOICE;
 
 function initialTravel(detail: PaymentRequestDetail | undefined): TravelValue {
   if (!detail) return EMPTY_TRAVEL;
@@ -161,6 +168,7 @@ function PaymentRequestFormBody({
   const [form, setForm] = useState<FormState>(() => initialForm(initialDetail, initialMeta));
   const [lines, setLines] = useState<DraftLine[]>(() => initialLines(initialDetail));
   const [travel, setTravel] = useState<TravelValue>(() => initialTravel(initialDetail));
+  const [invoice, setInvoice] = useState<InvoiceTarget>(() => initialInvoice(initialDetail));
   const [travelErrors, setTravelErrors] = useState<TravelErrors>({});
   const [pending, setPending] = useState<File[]>([]);
   const [errors, setErrors] = useState<Errors>({});
@@ -168,8 +176,10 @@ function PaymentRequestFormBody({
   const set = <K extends keyof FormState>(key: K, value: FormState[K]) => setForm((f) => ({ ...f, [key]: value }));
 
   const metaQuery = useQuery(metaQueryOptions);
-  const setPayeeKind = (payeeKind: PayeeKind) =>
+  const setPayeeKind = (payeeKind: PayeeKind) => {
     setForm((f) => ({ ...f, payeeKind, partyId: '', payeeName: payeeKind === 'EMPLOYEE' ? metaQuery.data?.me?.fullName ?? f.payeeName : '' }));
+    setInvoice((i) => ({ ...NO_INVOICE, enabled: i.enabled }));
+  };
   const typesQuery = useQuery({
     queryKey: ['payment-request-types', 'active'],
     queryFn: async () => (await api.get<PaymentRequestType[]>('/payment-request-types')).data,
@@ -179,11 +189,15 @@ function PaymentRequestFormBody({
   const types = typesQuery.data ?? [];
   const selectedType = types.find((type) => type.id === form.typeId) ?? (detailQuery.data?.type.id === form.typeId ? detailQuery.data?.type : undefined);
   const isTravel = selectedType?.kind === 'TRAVEL';
+  const isVendorPayment = selectedType?.kind === 'VENDOR_PAYMENT';
+  // Offered to users who may see purchase invoices, as the server requires.
+  const mayPayInvoice = isVendorPayment && form.payeeKind === 'VENDOR' && (invoice.enabled || can('purchase_invoice'));
+  const paysInvoice = mayPayInvoice && invoice.enabled;
   // An advance or a trip only plans its costs; their dates come with the settlement.
   const dateRequired = !!selectedType && !isAdvanceKind(selectedType.kind);
-  const isVendorPayment = selectedType?.kind === 'VENDOR_PAYMENT';
-  // The Supplier's bill number: required on a vendor payment; an advance or a trip has no bill yet.
-  const hasVendorBill = form.payeeKind === 'VENDOR' && !isAdvanceKind(selectedType?.kind);
+  // The Supplier's bill number: required on a vendor payment; an advance or a trip has no bill yet, and a
+  // purchase invoice already names its bill.
+  const hasVendorBill = !paysInvoice && form.payeeKind === 'VENDOR' && !isAdvanceKind(selectedType?.kind);
   const days = tripDays(travel.startDate, travel.endDate);
   const savedAttachments = (detailQuery.data?.attachments ?? []).filter((a) => a.scope !== 'SETTLEMENT');
   const vendorPicker = usePartyPicker({
@@ -206,12 +220,15 @@ function PaymentRequestFormBody({
     if (form.payeeKind === 'VENDOR' && !form.partyId) e.partyId = t('paymentRequestForm.errors.supplier');
     if (forSubmit && isVendorPayment) {
       if (form.payeeKind !== 'VENDOR') e.payeeKind = t('paymentRequestForm.errors.vendorPayee');
-      else if (!form.vendorInvoiceNo.trim()) e.vendorInvoiceNo = t('paymentRequestForm.errors.vendorInvoiceNo');
+      else if (!paysInvoice && !form.vendorInvoiceNo.trim()) e.vendorInvoiceNo = t('paymentRequestForm.errors.vendorInvoiceNo');
     }
     const filled = lines.filter((l) => l.description.trim() || l.amount);
-    if (filled.some((l) => !l.description.trim() || !l.amount || l.amount <= 0)) e.lines = t('paymentRequestForm.errors.lineIncomplete');
+    if (paysInvoice) {
+      if (!invoice.invoiceId) e.invoiceId = t('requestInvoice.errors.invoice');
+      if (!invoice.amount) e.invoiceAmount = t('requestInvoice.errors.amount');
+    } else if (filled.some((l) => !l.description.trim() || !l.amount || l.amount <= 0)) e.lines = t('paymentRequestForm.errors.lineIncomplete');
     else if (forSubmit && filled.length === 0) e.lines = t('paymentRequestForm.errors.noLines');
-    const undated = forSubmit && dateRequired ? missingDateRow(lines) : null;
+    const undated = forSubmit && dateRequired && !paysInvoice ? missingDateRow(lines) : null;
     if (undated !== null) e.expenseDates = t('paymentRequestForm.errors.expenseDate', { n: undated });
     if (isTravel) setTravelErrors(validateTravelValue(travel, forSubmit));
     if (forSubmit && selectedType?.requiresAttachment && savedAttachments.length + pending.length === 0) {
@@ -243,7 +260,9 @@ function PaymentRequestFormBody({
               travelParticipants: travel.participants.trim() || null,
             }
           : {}),
-        lines: lines
+        purchaseInvoiceId: paysInvoice ? invoice.invoiceId : null,
+        invoiceAmount: paysInvoice ? invoice.amount : null,
+        lines: (paysInvoice ? [] : lines)
           .filter((l) => l.description.trim() && l.amount)
           .map((l) => ({
             description: l.description.trim(),
@@ -402,6 +421,7 @@ function PaymentRequestFormBody({
                   </ul>
                 </div>
               )}
+              {mayPayInvoice && <PaysSwitch value={invoice.enabled} onChange={(enabled) => setInvoice((i) => ({ ...i, enabled }))} />}
               <Field label={isTravel ? t('paymentRequestForm.info.travelPurpose') : t('paymentRequestForm.info.purpose')} required error={errors.purpose} className="sm:col-span-2">
                 <Textarea
                   rows={3}
@@ -422,6 +442,7 @@ function PaymentRequestFormBody({
 
           {isTravel && <TravelSection value={travel} onChange={setTravel} errors={travelErrors} />}
 
+          {paysInvoice ? <InvoicePaymentFields partyId={form.partyId} value={invoice} onChange={setInvoice} errors={errors} /> : (
           <Card>
             <CardHeader>
               <CardTitle>{isTravel ? t('paymentRequestForm.lines.travelTitle') : t('paymentRequestForm.lines.title')}</CardTitle>
@@ -446,6 +467,7 @@ function PaymentRequestFormBody({
               )}
             </CardContent>
           </Card>
+          )}
 
           <Card>
             <CardHeader>
@@ -495,6 +517,7 @@ function PaymentRequestFormBody({
                 onChange={(v) => {
                   const name = vendorPicker.options.find((o) => o.value === v)?.label ?? '';
                   setForm((f) => ({ ...f, partyId: v, payeeName: name || f.payeeName }));
+                  setInvoice((i) => ({ ...NO_INVOICE, enabled: i.enabled }));
                 }}
                 {...vendorPicker.pickerProps}
                 placeholder={t('paymentRequestForm.payee.supplierPlaceholder')}
@@ -537,7 +560,7 @@ function PaymentRequestFormBody({
 
       <div className="sticky bottom-0 z-10 -mx-3 flex flex-wrap items-center justify-end gap-2 border-t border-border bg-background/95 px-3 py-3 backdrop-blur sm:mx-0 sm:rounded-lg sm:border">
         <p className="mr-auto text-sm text-muted-foreground">
-          {t('paymentRequestForm.footer.total')} <span className="num ml-1 font-semibold text-foreground">{formatMoney(linesTotal(lines))}</span>
+          {t('paymentRequestForm.footer.total')} <span className="num ml-1 font-semibold text-foreground">{formatMoney(paysInvoice ? invoice.amount ?? 0 : linesTotal(lines))}</span>
         </p>
         <Button type="button" variant="outline" onClick={() => navigate(isEdit ? `${PR_ENDPOINT}/${requestId}` : PR_ENDPOINT)}>
           {t('paymentRequestForm.footer.cancel')}

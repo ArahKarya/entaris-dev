@@ -22,6 +22,7 @@ import { AccountPicker, type AccountOption } from '@/components/fixed-assets/Acc
 import { apiError } from '@/components/fixed-assets/errors';
 import { AttachmentPicker } from '@/components/payment-requests/AttachmentPicker';
 import { DuplicateBillNotice } from '@/components/payment-requests/DuplicateBillNotice';
+import { InvoicePaymentCard } from '@/components/payment-requests/InvoicePayment';
 import { PayDialog } from '@/components/payment-requests/PayDialog';
 import { JournalList } from '@/components/payment-requests/JournalList';
 import { requestJournals } from '@/components/payment-requests/journals';
@@ -342,6 +343,7 @@ export const PaymentRequestDetailPage = () => {
 
           <TravelSummary pr={pr} />
 
+          {pr.purchaseInvoice ? <InvoicePaymentCard invoice={pr.purchaseInvoice} amount={total} /> : (
           <Card>
             <CardHeader className="flex-row flex-wrap items-center justify-between gap-2">
               <CardTitle>{pr.type.kind === 'TRAVEL' ? t('paymentRequestDetail.lines.travelTitle') : t('paymentRequestDetail.lines.title')}</CardTitle>
@@ -414,6 +416,7 @@ export const PaymentRequestDetailPage = () => {
               </div>
             </CardContent>
           </Card>
+          )}
 
           <Card>
             <CardHeader>
@@ -468,6 +471,7 @@ export const PaymentRequestDetailPage = () => {
               </CardHeader>
               <CardContent>
                 <dl className="space-y-2.5">
+                  {pr.payment && <InfoRow label={t('paymentRequestDetail.payment.number')}>{pr.payment.paymentNumber}</InfoRow>}
                   <InfoRow label={t('paymentRequestDetail.payment.date')}>{pr.paymentDate ? formatDate(pr.paymentDate) : '—'}</InfoRow>
                   <InfoRow label={t('paymentRequestDetail.payment.source')}>{pr.cashAccount ? `${pr.cashAccount.accountNumber} · ${pr.cashAccount.name}` : '—'}</InfoRow>
                   <InfoRow label={t('paymentRequestDetail.payment.reference')}>{pr.paymentReference ?? '—'}</InfoRow>
@@ -603,7 +607,7 @@ export const PaymentRequestDetailPage = () => {
         open={dialog === 'cancelPayment'}
         onOpenChange={(o) => !o && setDialog(null)}
         title={t('paymentRequestDetail.dialogs.cancelPayment.title', { number: pr.number })}
-        description={t('paymentRequestDetail.dialogs.cancelPayment.description')}
+        description={t(pr.purchaseInvoice ? 'paymentRequestDetail.dialogs.cancelPayment.invoiceDescription' : 'paymentRequestDetail.dialogs.cancelPayment.description')}
         tone="danger"
         confirmLabel={t('paymentRequestDetail.dialogs.cancelPayment.confirm')}
         requireReason={{ label: t('paymentRequestDetail.dialogs.cancelReason'), minLength: 3 }}
