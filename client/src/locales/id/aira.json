@@ -149,12 +149,13 @@
     },
     "calls": {
       "title": "Riwayat panggilan",
-      "description": "Setiap panggilan tool dari engine AIRA: siapa, lewat channel apa, keputusan, dan tautan ke persetujuan. Argumen tidak disimpan.",
+      "description": "Setiap panggilan tool dari engine AIRA: siapa, lewat channel apa, keputusan, dokumen beserta nilainya, dan tautan ke persetujuan. Argumen tidak disimpan.",
       "columns": {
         "time": "Waktu",
         "token": "Token",
         "actor": "Aktor",
         "tool": "Tool",
+        "document": "Dokumen",
         "risk": "Risiko",
         "decision": "Keputusan",
         "duration": "Durasi",
@@ -168,6 +169,14 @@
       "closeFailed": "Gagal menutup panggilan.",
       "via": "via {{channel}}",
       "open": "Buka",
+      "mode": {
+        "langsung": "langsung",
+        "persetujuan": "lewat persetujuan"
+      },
+      "amountUnknown": "nilai tidak diketahui",
+      "postedOnly": "Hanya posting",
+      "download": "Unduh CSV",
+      "downloadFailed": "Gagal mengunduh riwayat panggilan.",
       "searchLabel": "Cari tool",
       "searchPlaceholder": "Cari nama tool",
       "decisionFilter": "Keputusan",
