@@ -1,0 +1,65 @@
+// What the accountant tells about old disposals (plan step 11 PR-11.A1, questions #13 and #21), in a CSV given
+// with --answers. The script guesses none of it: an asset whose line lacks an answer stays `review`.
+//
+// The columns are added to the CSV of the first dry run, so one file answers and decides
+// (--answers a.csv --decisions a.csv). Read by `key` (ASSET-<asset id>):
+//   kind                 SALE | SCRAP | LOST; JOURNALLED = a manual journal took the asset off the ledger
+//                        already, so nothing is posted for it
+//   opening_accumulated  accumulated depreciation up to the day before the opening day, without the months this
+//                        asset posted itself (asset owned before the cut-over date)
+//   remaining_months     months left from the opening day, only when the asset has no unposted month left
+//   journal              number of the purchase journal, for an asset bought after the cut-over date
+//   closed_months        IN_OPENING | ARREARS: months of closed years that were never posted
+//   proceeds             booked:<account> (credited to that account at the time) | account:<account> (never
+//                        booked: received there now) | none
+//   bank_proof           reference of the bank statement; needed when the proceeds go to a cash or bank account
+//   acknowledge_unposted yes: months that were never charged end up in the gain or loss
+//
+// The answers become part of the plan row and of its fingerprint, so a file edited after the approval
+// changes the row and it is not written.
+import { z } from 'zod';
+import { csvColumns, readCsv } from './repairManifest';
+import type { RepairPlanRow } from './repairPlan';
+
+export const ASSET_KEY = 'ASSET-';
+export const JOURNALLED = 'JOURNALLED';
+
+// A spreadsheet with an Indonesian locale writes ',' for '.'; thousand separators are refused.
+const amount = z.string().regex(/^(\d+([.,]\d{1,2})?)?$/).transform((v) => v.replace(',', '.'));
+const shape = {
+  kind: z.enum(['', 'SALE', 'SCRAP', 'LOST', JOURNALLED]),
+  opening_accumulated: amount,
+  remaining_months: z.string().regex(/^([1-9]\d{0,3})?$/),
+  journal: z.string(),
+  closed_months: z.enum(['', 'IN_OPENING', 'ARREARS']),
+  proceeds: z.string().regex(/^(none|(booked|account):\S+)?$/),
+  bank_proof: z.string(),
+  acknowledge_unposted: z.enum(['', 'yes']),
+};
+const schema = z.object(shape);
+export type AssetAnswers = z.infer<typeof schema>;
+export const ANSWER_COLUMNS = Object.keys(shape) as (keyof AssetAnswers)[];
+
+/** Key -> answers of the lines about an asset that hold at least one; any line it cannot read stops the file. */
+export function parseAssetAnswers(text: string): Map<string, AssetAnswers> {
+  const present = csvColumns(text);
+  const missing = ['key', ...ANSWER_COLUMNS].filter((c) => !present.includes(c));
+  if (missing.length > 0) throw new Error(`The answers file lacks the columns: ${missing.join(', ')}`);
+  const answers = new Map<string, AssetAnswers>();
+  for (const [i, record] of readCsv(text).entries()) {
+    const key = record.key.trim();
+    const given = Object.fromEntries(ANSWER_COLUMNS.map((c) => [c, record[c].trim()]));
+    if (Object.values(given).every((v) => v === '')) continue;
+    const parsed = schema.safeParse(given);
+    const problem = !key.startsWith(ASSET_KEY) ? 'only the ASSET- rows take answers'
+      : answers.has(key) ? `${key} is answered twice`
+        : parsed.success ? null : parsed.error.issues.map((e) => `${e.path.join('.')}: ${e.message}`).join('; ');
+    if (problem || !parsed.success) throw new Error(`The answers file cannot be used: line ${i + 2}: ${problem}`);
+    answers.set(key, parsed.data);
+  }
+  return answers;
+}
+
+/** The answers a plan row was made with; they are written into its detail. */
+export const answersOf = ({ detail }: Pick<RepairPlanRow, 'detail'>): AssetAnswers =>
+  schema.parse(Object.fromEntries(ANSWER_COLUMNS.map((c) => [c, String(detail[c] ?? '')])));

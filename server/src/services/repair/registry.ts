@@ -27,7 +27,14 @@ export interface RepairRegistryEntry {
 export const INVENTORY_ALIGN_SCRIPT = 'e11-inventory-gl-align';
 
 /** One line per script, in runbook order. */
-export const REPAIR_REGISTRY: readonly RepairRegistryEntry[] = [];
+export const REPAIR_REGISTRY: readonly RepairRegistryEntry[] = [
+  {
+    script: 'e11-fixed-asset-register', runbook: [{ stage: 'R8', order: 2 }], lockSteps: [3, 4],
+    detection: ['Fixed Assets vs GL', 'Depreciation Journals', 'asset-gl', 'depreciation-orphans'],
+    // A voided depreciation, and a catch-up that posts depreciation along, cannot be taken back.
+    decisionKey: 'ASSET-<assetId>|DEP-<journalId>|GL-<accountId>', undo: 'partial', undoBlockedBy: [],
+  },
+];
 
 export function registryEntry(script: string, registry: readonly RepairRegistryEntry[] = REPAIR_REGISTRY): RepairRegistryEntry | null {
   return registry.find((e) => e.script === script) ?? null;

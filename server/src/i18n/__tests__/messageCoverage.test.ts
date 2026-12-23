@@ -128,6 +128,15 @@ const IGNORED = new Set<string>([
   'periodStatusNoLock: no dates to check',
   // Programming error of the repair key builder (services/ledger/journalSource.ts sourceKeys.repair), never reaches a client.
   'sourceKey repair part "{0}" must match {1}',
+  // Answers file and safety stops of e11-fixed-asset-register (services/repair/fixedAsset*.ts), CLI only.
+  'The answers file lacks the columns: {0}',
+  'The answers file cannot be used: line {0}: {1}',
+  'The answers file names assets that do not exist: {0}',
+  '{0} would move account {1} away from the register: {2} -> {3}',
+  '{0}: the services arrived at cost / accumulated / gain {1}, the approved plan at {2}',
+  '{0}: there is no account {1}',
+  '{0}: {1} adjusted this account today already',
+  '{0}: this counter account would move away from its own register',
 ]);
 
 /** Machine-readable error codes (`engine_busy`, `turn_in_progress`) are mapped to text by the client. */
