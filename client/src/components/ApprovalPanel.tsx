@@ -8,6 +8,7 @@ import { cn } from '../lib/utils';
 import { ApprovalDetailDialog } from './approvals/ApprovalDetailDialog';
 import { fmtDate, fmtNum, approvalTypeLabel, approvalLabels, isAiToolApproval, isEditApprovalType } from './approvals/approval-utils';
 import { decisionAccess, decisionViewer, SELF_DECISION_REASON_MIN, type DecisionAccess } from './approvals/decision-access';
+import { OriginWarnings, ViaAira, type OriginWarningCode } from './approvals/OriginNotice';
 import { Button } from '@/components/ui/button';
 import { ConfirmDialog, LoadingState, StatusBadge } from '@/components/shared';
 
@@ -26,6 +27,11 @@ export interface ApprovalRequest {
   requester: { fullName: string; role: string };
   approver?: { fullName: string } | null;
   rejecter?: { fullName: string } | null;
+  /** 'mcp': an agent submitted it through AIRA. */
+  via?: string | null;
+  /** On a waiting request of an agent: what changed since, and whether an Admin option holds it. */
+  originWarnings?: { code: OriginWarningCode }[];
+  originHeld?: boolean;
   decidedAt: string | null;
   createdAt: string;
 }
@@ -238,6 +244,7 @@ export default function ApprovalPanel({ documentType, onResubmit, resubmitTypes,
                   <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
                     <span className="font-medium text-foreground">{docLabel}</span>
                     <StatusBadge status={req.status} docType="approval" />
+                    <ViaAira request={req} />
                     {req.documentNumber && (req.status === 'Approved' || isEditApprovalType(req.documentType)) && (
                       <span className="num text-xs text-muted-foreground">{req.documentNumber}</span>
                     )}
@@ -263,6 +270,7 @@ export default function ApprovalPanel({ documentType, onResubmit, resubmitTypes,
                   {access?.kind === 'otherRole' && (
                     <p className="text-xs text-muted-foreground">{t('panel.decision.otherRole', { role: access.requiredRole })}</p>
                   )}
+                  <OriginWarnings request={req} />
                   {/* Reason (reject / revision) */}
                   {(req.status === 'Rejected' || req.status === 'NeedsRevision') && req.notes && (
                     <p className="mt-1.5 rounded-md border border-warning/30 bg-warning-subtle px-2.5 py-1.5 text-xs text-warning-text">
@@ -285,7 +293,7 @@ export default function ApprovalPanel({ documentType, onResubmit, resubmitTypes,
                       <Button
                         size="sm"
                         onClick={() => (self ? setReasonModal({ mode: 'approve', id: req.id, self }) : approveMut.mutate(req.id))}
-                        disabled={busy}
+                        disabled={busy || req.originHeld}
                         loading={approveMut.isPending && approveMut.variables === req.id}
                       >
                         {!(approveMut.isPending && approveMut.variables === req.id) && <Check aria-hidden />} {t('actions.approve')}
