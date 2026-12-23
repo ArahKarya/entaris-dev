@@ -18,7 +18,7 @@ Tanpa assertion, panggilan bertindak sebagai **aktor default** token (cocok untu
 1. Aktifkan layanan: *Pengaturan > AIRA (MCP)* -> saklar **Layanan AIRA aktif** menyala.
 2. *Manajemen Pengguna*: untuk tiap orang yang boleh memakai AIRA nyalakan **Akses AIRA**, pilih level (**Baca saja / Standar / Langsung**) dan isi **Jabatan AIRA**. Mulailah dengan **Standar**; **Langsung** hanya untuk orang tepercaya (tindakan tulis/kritis jalan tanpa persetujuan terpisah).
 3. *Pengaturan > AIRA (MCP) > Token MCP > Buat token*: beri nama (mis. `aira-dev`); **Aktor default** boleh dikosongkan (assertion wajib) atau diisi satu pengguna untuk uji CLI. Salin **token** dan **signing secret** (tampil sekali!) ke pengelola rahasia.
-4. Env server (opsional tapi disarankan): `MCP_SECRET_KEY` (>= 32 karakter acak). Lihat bagian Deploy di CHANGELOG.
+4. Env server (opsional tapi disarankan): `MCP_SECRET_KEY` (>= 32 karakter acak), diisi **sebelum** token pertama dibuat. Bila token sudah ada, baca dulu bagian 8.
 5. Catat `uid` (id user Entaris) tiap orang: *Jejak Audit*/DB, atau `GET /api/users`. Sisi klien/engine bertugas memetakan identitas channel -> `uid` (Entaris tidak menyimpan nomor WhatsApp/Telegram).
 
 ## 2. Menyambungkan klien
@@ -143,7 +143,7 @@ def mcp_request(base_url, token, signing_secret, uid, channel, method, params=No
     body = json.dumps({"jsonrpc": "2.0", "id": 1, "method": method, **({"params": params} if params else {})}).encode()
     req = urllib.request.Request(f"{base_url.rstrip('/')}/mcp", data=body, headers=headers, method="POST")
     try:
-        with urllib.request.urlopen(req, timeout=60) as resp:
+        with urllib.request.urlopen(req, timeout=90) as resp:
             return json.loads(resp.read())
     except urllib.error.HTTPError as e:      # 401/403/429/503 membawa galat JSON-RPC
         return json.loads(e.read() or b"{}")
@@ -237,8 +237,87 @@ curl -s $URL -H "Authorization: Bearer $TOKEN" $H -d '{"jsonrpc":"2.0","id":5,"m
 | `503 agentic_disabled` | kill switch mati; nyalakan di Pengaturan > AIRA (MCP) |
 | `429 rate_limited` | lebih dari batas per menit (lihat `Retry-After`); naikkan batas token bila perlu |
 | `413 payload_too_large` | body > 256 KB; kecilkan argumen |
+| `500 internal_error` pada setiap panggilan ber-assertion, padahal tokennya aktif | signing secret tersimpan tidak terbaca karena `MCP_SECRET_KEY` (atau `JWT_SECRET`) berubah; kembalikan kunci lama atau **Putar secret** (bagian 8) |
+| `504` atau halaman galat proxy | batas waktu proxy lebih pendek dari 60 detik server (bagian 8); transaksinya mungkin tetap tercatat, periksa datanya sebelum mengulang |
 | Tool tidak muncul di `tools/list` | level AIRA `Baca saja`, role tak punya izin modul/capability, tool dinonaktifkan di override, atau mode ringkas aktif (pakai `cari_tool`) |
 | Hasil `isError` "Argumen tidak valid" | enum/wajib salah; baca `dokumen_tool` |
 | Hasil `pending_approval` padahal ingin langsung | level `Standar` (tulis non-draft/kritis selalu antri) atau chat grup (`gf=true`); level `Langsung` hanya bila perlu |
 | Persetujuan gagal "Eksekusi gagal: ..." | handler menolak (stok/validasi/izin); pengajuan kembali Pending dengan `lastError`; perbaiki lalu setujui lagi atau tolak |
 | `tools/list` penuh terlalu besar untuk model | pakai `X-Entaris-Tools: compact` + `cari_tool`/`panggil_tool` |
+
+## 8. Setelan server dan jaringan
+
+### Setelan
+
+| Variabel | Arti | Bila kosong |
+|---|---|---|
+| `MCP_SECRET_KEY` | kunci enkripsi signing secret token MCP, sekaligus penanda tangan tautan unduh | memakai `JWT_SECRET` |
+| `PUBLIC_BASE_URL` | alamat di depan tautan unduh berkas untuk agen (`att_download_link`, `doc_pdf_get`); harus terjangkau dari engine | memakai `APP_BASE_URL` |
+| `APP_BASE_URL` | alamat aplikasi di tautan notifikasi | notifikasi tanpa tautan; tautan unduh menjadi path relatif disertai `warning` |
+
+Setelan panel chat (`AIRA_ENGINE_*`, `AIRA_CHAT_*`, `AIRA_CONSOLE_URL`) ada di [PANEL-CHAT.md](PANEL-CHAT.md). Daftar nama lengkap: `.env.docker.example` (Docker) dan `server/.env.example` (tanpa Docker).
+
+Tautan unduh berlaku 5 menit dan sekali pakai. Isi `PUBLIC_BASE_URL` hanya bila engine menjangkau Entaris lewat alamat yang berbeda dari `APP_BASE_URL`. Keduanya ditulis lengkap dengan `https://` atau `http://`.
+
+### Menutup `/mcp` di nama publik
+
+`/mcp` satu port dengan aplikasi. Proxy atau terowongan yang menerbitkan aplikasi ke internet **ikut menerbitkan `/mcp`**, dan pemegang token bisa memakainya dari mana saja. Tutup alamat itu di nama publik; engine memakai alamat jaringan privat.
+
+**Sebelum menutup**, pastikan URL MCP di konfigurasi engine sudah alamat privat dan `whoami` lewat alamat itu berhasil. Engine yang masih memakai nama publik langsung terputus begitu aturan ini dipasang.
+
+Nginx, di `server { ... }` nama publik:
+
+```nginx
+location ~* ^/mcp(/|$) { return 404; }
+```
+
+Cloudflare Tunnel, di `config.yml`, **di atas** aturan umum untuk nama yang sama:
+
+```yaml
+ingress:
+  - hostname: erp.perusahaan-anda.com
+    path: (?i)^/mcp(/|$)
+    service: http_status:404
+  - hostname: erp.perusahaan-anda.com
+    service: http://localhost:3001
+  - service: http_status:404
+```
+
+- Aturannya harus mengabaikan huruf besar-kecil (`~*`, `(?i)`): Entaris juga menjawab `/MCP`.
+- `cloudflared tunnel --url ...` tidak bisa menutup satu alamat; pakai `config.yml` atau aturan yang sama di dasbor terowongan.
+- Yang ditutup hanya `/mcp`. `/api/files/dl/...` tetap harus terjangkau dari engine lewat alamat di tautan unduh.
+- `docker-compose.yml` hanya membuka port di `127.0.0.1`. Engine di mesin lain butuh nama privat sendiri di proxy (jaringan kantor atau VPN), tanpa aturan penutup ini.
+- Layar Entaris, termasuk Persetujuan, tidak memanggil `/mcp`, jadi tidak terpengaruh.
+
+Periksa dari luar jaringan kantor. Keduanya harus `404`; `200` atau `401` berarti Entaris masih menjawab:
+
+```bash
+curl -s -o /dev/null -w '%{http_code}\n' https://erp.perusahaan-anda.com/mcp/health
+curl -s -o /dev/null -w '%{http_code}\n' -X POST https://erp.perusahaan-anda.com/MCP
+```
+
+### Batas waktu
+
+Server memberi satu tool paling lama 60 detik. Urutan yang benar: server (60) < klien (>= 90) < proxy (120). Batas bawaan Nginx juga 60 detik, jadi naikkan di setiap `location` yang meneruskan ke Entaris, termasuk nama yang dipakai orang karena tombol **Setuju** menjalankan tool yang sama:
+
+```nginx
+proxy_read_timeout 120s;
+proxy_send_timeout 120s;
+```
+
+Bila sambungan putus sebelum server menjawab, transaksinya mungkin tetap tercatat. Periksa datanya sebelum mengulang.
+
+### Mencadangkan `MCP_SECRET_KEY`
+
+- Backup database tidak memuat kunci ini. Simpan salinannya di pengelola rahasia, terpisah dari berkas backup.
+- Bila kuncinya hilang atau backup dipulihkan di server dengan kunci lain, signing secret yang tersimpan tidak terbaca dan setiap panggilan ber-assertion dijawab `500 internal_error`. Kembalikan kunci lama, atau tekan **Putar secret** pada setiap token dan pasang secret barunya di engine.
+- Mengisi kunci ini untuk pertama kali **ketika token sudah ada** sama dengan mengganti kunci. Pilih salah satu:
+  1. isi dengan nilai `JWT_SECRET` yang sekarang: semua token tetap jalan, dan sesudahnya `JWT_SECRET` boleh diganti sendiri;
+  2. isi dengan nilai acak baru, lalu **Putar secret** pada setiap token.
+
+### Mengganti token
+
+- **Terjadwal, tanpa jeda:** buat token baru dengan aktor default, batas panggilan, dan masa berlaku yang sama; pasang token **dan** signing secret barunya di engine; uji dengan `whoami`; lalu **Cabut** token lama.
+- **Bocor:** **Cabut** dulu, baru buat penggantinya. Buka *Persetujuan*: permintaan yang sudah antre dari token itu tetap bisa disetujui, jadi tolak yang tidak dikenal. Periksa juga *Riwayat panggilan* token itu.
+- **Hanya signing secret:** **Putar secret**. Secret lama berhenti seketika, jadi siapkan engine untuk langsung diganti.
+- Lakukan saat agen tidak sedang mengerjakan transaksi. Jangan mengulang transaksi lama lewat token baru sebelum memeriksa datanya.

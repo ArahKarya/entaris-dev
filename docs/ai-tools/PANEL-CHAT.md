@@ -24,7 +24,10 @@ Status: **tahap 3 diimplementasikan**. Panel chat (`/aira`) tidak lagi memakai l
 | `AIRA_CHAT_HARD_WINDOW_TOKENS` | batas keras bila peringkasan gagal | 3x anggaran |
 | `AIRA_CHAT_MAX_INPUT_CHARS` | panjang maksimum satu pesan | 8000 |
 | `AIRA_CHAT_TURNS_PER_MIN` | batas giliran per pengguna per menit | 20 |
+| `AIRA_CHAT_FLUSH_MS` | selang simpan teks jawaban ke DB selama mengalir (ms) | 1500 |
 | `AIRA_CHAT_RETENTION_DAYS` | hapus sesi **arsip** yang lebih tua (hari); kosong = tidak pernah | kosong |
+
+Semua nama ini diteruskan `docker-compose.yml` dari `.env`; nilai kosong atau di luar batas berarti bawaan. Setelan `/mcp`, tautan berkas, dan jaringan: [PANDUAN-KLIEN-MCP.md](PANDUAN-KLIEN-MCP.md) bagian 8.
 
 Pengaturan > AIRA (MCP) hanya menampilkan baris status baca-saja "Engine terhubung / offline" (cek ringan `GET /v1/models`) di samping kill switch, token MCP, dan riwayat panggilan.
 
