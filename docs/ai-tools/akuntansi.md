@@ -440,6 +440,7 @@ Pada AIRA, semua tool tulis di toolset ini tier critical: wajib persetujuan manu
 - 400: akun Ekuitas Saldo Awal atau Laba Tahun Berjalan (OPENING_ACCOUNT_KIND)
 - 400: asOfDate bukan tanggal cut-over (OPENING_DATE_MISMATCH)
 - 400: masih ada jurnal saldo awal lama tanpa kunci (OPENING_LEGACY_REVIEW)
+- 400: saldo Uang Muka Karyawan diturunkan sampai kurang dari kasbon yang terdaftar per karyawan (ADVANCE_OPENING_UNCOVERED); saldo awal kasbon karyawannya dibatalkan dulu oleh manusia
 - 400: tahun buku tanggal cut-over tertutup (PERIOD_CLOSED) atau bulannya terkunci (PERIOD_LOCKED); AIRA tidak dapat menembus kunci periode
 - 400: tidak ada tahun buku terbuka (FISCAL_YEAR_MISSING)
 - 400: balance bukan angka dengan paling banyak 2 desimal
@@ -1518,6 +1519,7 @@ Pada AIRA, semua tool tulis di toolset ini tier critical: wajib persetujuan manu
 - 400 STALE_STATUS: permintaan lain (klik ganda/retry) sudah membatalkan dokumen ini lebih dulu; tidak ada yang dibalik dua kali. Muat ulang lalu periksa statusnya.
 - 400 ACCOUNT_CONTROL: jurnal memuat akun kontrol (Piutang, Hutang, Uang Muka, Persediaan, Hutang Belum Tagih) atau akun PPN, atau akun register (akumulasi penyusutan, uang jaminan proyek, uang muka karyawan, hutang reimburse karyawan), dan user tidak memegang journal.control; minta Admin membatalkannya. Jurnal kasbon dari Buku Kas (CASH_BOOK) ke Uang Muka Karyawan cukup doc.cancel
 - 400 CASH_BOOK_ADVANCE_EXCEEDED: jurnal kasbon (uang_muka) Buku Kas yang sudah dikembalikan karyawannya; batalkan jurnal pengembaliannya dulu, atau pindahkan lewat kas_baris_tetapkan_karyawan
+- 400 ADVANCE_OPENING_UNCOVERED: jurnal ini memuat saldo Uang Muka Karyawan yang sudah didaftarkan sebagai saldo awal kasbon seorang karyawan; saldo awal itu dibatalkan dulu oleh manusia pemegang journal.control
 - 403: tanpa capability doc.cancel
 - 400: alasan pembatalan maksimal 500 karakter
 
