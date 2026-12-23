@@ -8,6 +8,7 @@
  *   without a description takes the narration, two lines on one account stay two rows.
  * - The fiscal year of the rows is that of the date, at the WIB year boundary too.
  * - ledgerPartyless (payment requests, cash book): the journal lines keep the party, the rows have none.
+ * - ledgerRowsForJournal on each of these journals read back from the database gives the stored rows.
  */
 import { describe, it, expect, beforeAll, afterAll } from 'vitest';
 import { PrismaClient } from '@prisma/client';
@@ -16,7 +17,7 @@ import { Pool } from 'pg';
 import type { Tx } from '../helpers/routeHarness';
 import { createFiscalYear } from '../helpers/periodFixture';
 import { createCapUser } from '../helpers/rbacFixture';
-import { postJournal, type PostJournalInput } from '../../services/ledger/postJournal';
+import { ledgerRowsForJournal, postJournal, type PostJournalInput } from '../../services/ledger/postJournal';
 import { DOCUMENT_RULE } from '../../services/ledger/accountGuard';
 import { postJournalInTx } from '../../services/paymentRequestService';
 
@@ -86,6 +87,15 @@ async function storedRows(tx: Tx, journalId: string) {
   }));
 }
 
+/** The stored rows are those ledgerRowsForJournal builds from the stored journal. */
+async function expectRebuilt(tx: Tx, journalId: string, ledgerPartyless: boolean) {
+  const journal = await tx.journalEntry.findUniqueOrThrow({ where: { id: journalId }, include: { items: true } });
+  const columns = { date: true, accountId: true, partyId: true, debit: true, credit: true, referenceType: true, referenceId: true, description: true, fiscalYearId: true };
+  const stored = await tx.accountingLedgerEntry.findMany({ where: { referenceId: journalId }, select: columns });
+  const comparable = (rows: readonly object[]) => rows.map((r) => JSON.stringify(r, Object.keys(columns))).sort();
+  expect(comparable(ledgerRowsForJournal(journal, { ledgerPartyless }))).toEqual(comparable(stored));
+}
+
 d('ledger rows of a posted journal (PR-11.L0)', () => {
   it('writes one row per line with its party, amount and description', async () => {
     await inRollback(async (tx) => {
@@ -105,6 +115,7 @@ d('ledger rows of a posted journal (PR-11.L0)', () => {
         { ...common, accountId: b.expense, partyId: null, debit: '0.49', credit: '0.00', description: 'IT-LRJ' },
         { ...common, accountId: b.revenue, partyId: null, debit: '0.00', credit: '1250001.00', description: 'Pendapatan uji' },
       ]);
+      await expectRebuilt(tx, journal.id, false);
     });
   });
 
@@ -118,6 +129,7 @@ d('ledger rows of a posted journal (PR-11.L0)', () => {
       }));
       const rows = await storedRows(tx, journal.id);
       expect(rows.map((r) => [r.date, r.fiscalYearId])).toEqual([[newYear.toISOString(), b.fyId], [newYear.toISOString(), b.fyId]]);
+      await expectRebuilt(tx, journal.id, false);
     });
   });
 
@@ -138,6 +150,7 @@ d('ledger rows of a posted journal (PR-11.L0)', () => {
         [b.expense, null, '75000.00', '0.00', 'Biaya uji', b.fyId],
         [b.asset, null, '0.00', '75000.00', 'Kas uji', b.fyId],
       ]);
+      await expectRebuilt(tx, journal.id, true);
     });
   });
 });

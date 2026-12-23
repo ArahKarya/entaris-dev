@@ -99,6 +99,37 @@ export async function lockArAccounts(tx: Tx, accountIds: Iterable<string>): Prom
   await lockAccounts(tx, mappings.map((m) => m.accountId).filter((id) => ids.has(id)));
 }
 
+/** The parts of a journal its ledger rows are made of; a stored journal read with its items has them. */
+export interface LedgerRowsSource {
+  id: string;
+  date: Date;
+  narration: string | null;
+  fiscalYearId: string;
+  items: ReadonlyArray<Pick<JournalItem, 'accountId' | 'partyId' | 'debit' | 'credit' | 'description'>>;
+}
+
+/**
+ * The ledger rows of a journal, one per line. `ledgerPartyless` has no default: the lines of a payment
+ * request journal carry the party while its rows never did, so whoever builds rows for a stored journal
+ * must know how it was posted (services/repair/journalSourceDocument.ts).
+ */
+export function ledgerRowsForJournal(
+  journal: LedgerRowsSource,
+  { ledgerPartyless }: { ledgerPartyless: boolean },
+): Prisma.AccountingLedgerEntryCreateManyInput[] {
+  return journal.items.map((item) => ({
+    date: journal.date,
+    accountId: item.accountId,
+    partyId: ledgerPartyless ? null : item.partyId,
+    debit: item.debit,
+    credit: item.credit,
+    referenceType: 'JournalEntry',
+    referenceId: journal.id,
+    description: item.description || journal.narration,
+    fiscalYearId: journal.fiscalYearId,
+  }));
+}
+
 export async function postJournal(tx: Tx, input: PostJournalInput): Promise<PostedJournal> {
   const lines = assertJournalLines(input.lines, { dropEmptyLines: input.dropEmptyLines });
 
@@ -148,17 +179,7 @@ export async function postJournal(tx: Tx, input: PostJournalInput): Promise<Post
   });
 
   await tx.accountingLedgerEntry.createMany({
-    data: journal.items.map((item) => ({
-      date: input.date,
-      accountId: item.accountId,
-      partyId: input.ledgerPartyless ? null : item.partyId,
-      debit: item.debit,
-      credit: item.credit,
-      referenceType: 'JournalEntry',
-      referenceId: journal.id,
-      description: item.description || input.narration,
-      fiscalYearId: fiscalYear.id,
-    })),
+    data: ledgerRowsForJournal(journal, { ledgerPartyless: input.ledgerPartyless ?? false }),
   });
 
   await applyAccountImpacts(tx, lines, new Map([...accounts].map(([id, a]) => [id, a.rootType])));
