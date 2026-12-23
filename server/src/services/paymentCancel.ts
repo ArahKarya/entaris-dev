@@ -30,6 +30,9 @@ type Tx = Prisma.TransactionClient;
 /** A deposit refund Payment is cancelled from its deposit module, not here (plan step 8 §2.6). */
 export const DEPOSIT_REFUND_USE_DEPOSIT_MODULE = 'DEPOSIT_REFUND_USE_DEPOSIT_MODULE';
 
+/** The Payment was made by a payment request, which has to go back to APPROVED with it. */
+export const PAYMENT_OF_REQUEST = 'PAYMENT_OF_REQUEST';
+
 export interface CancelledPayment {
   id: string;
   status: 'Cancelled';
@@ -38,15 +41,22 @@ export interface CancelledPayment {
 /**
  * Cancels a Receive, a Pay or a refund of one: voids its journal, gives back what it settled or took
  * and recalculates the party's outstanding. Deposits and deposit refunds are refused (their own
- * modules cancel them).
+ * modules cancel them), and so is a Payment a payment request holds: the request releases it first
+ * (cancelPaymentRequestPaymentInTx).
  */
 export async function cancelPaymentInTx(tx: Tx, paymentId: string, trail: CancelTrail): Promise<CancelledPayment> {
   const payment = await tx.payment.findUnique({
     where: { id: paymentId },
-    include: { party: true },
+    include: { party: true, paymentRequest: { select: { number: true } } },
   });
   if (!payment) throw new BusinessError('Pembayaran tidak ditemukan.');
   if (payment.status === 'Cancelled') throw new BusinessError('Pembayaran sudah dibatalkan.');
+  if (payment.paymentRequest) {
+    throw new BusinessError(
+      `Pembayaran ini berasal dari pengajuan ${payment.paymentRequest.number}. Batalkan pembayarannya dari pengajuan itu supaya statusnya ikut kembali.`,
+      PAYMENT_OF_REQUEST,
+    );
+  }
   // A refund's source is its parent (lock order step 0): locked before the refund's claim, as a
   // refund against it locks it first.
   const isRefund = refundSideOfPayment(payment.paymentType) !== null;

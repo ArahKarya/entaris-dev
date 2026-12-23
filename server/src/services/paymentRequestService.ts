@@ -5,6 +5,7 @@
  * Payment posts one balanced journal under the open-fiscal-year guard; cancelling voids it like gaFinance.
  * The last approval of a reimbursement books its expense (paymentRequest/reimbursementAccrual.ts); the
  * payment then clears the payable, and cancelling the payment leaves the accrual in place.
+ * A request for a purchase invoice is paid by a Payment instead (paymentRequest/invoicePayment.ts).
  */
 import type { JournalSourceType, Prisma } from '@prisma/client';
 import Decimal from 'decimal.js';
@@ -36,6 +37,13 @@ import {
   unconfirmedVendorBills,
   vendorBillWarnings,
 } from './paymentRequest/vendorBillDuplicate';
+import {
+  assertInvoiceStillOwed,
+  invoiceRequestHeader,
+  invoiceRequestWarnings,
+  submitInvoicePaymentInTx,
+} from './paymentRequest/invoicePayment';
+import { cancelPaymentInTx } from './paymentCancel';
 import { activeAccrualJournals } from './paymentRequestJournals';
 import type { SystemAccountRole } from '../types/systemAccounts';
 import { cashAccountNotMappedError, systemAccounts } from './systemAccounts';
@@ -217,6 +225,10 @@ async function normalizeInput(tx: Tx, input: PaymentRequestInput) {
   }
   assertCheck(validateTravel(type.kind, input, false));
   const isTravel = type.kind === 'TRAVEL';
+  const { purchaseInvoiceId } = input;
+  const target = purchaseInvoiceId
+    ? await invoiceRequestHeader(tx, { ...input, purchaseInvoiceId }, type.kind)
+    : { purchaseInvoiceId: null, totalAmount: computeTotal(input.lines).toFixed(2) };
   const header = {
     typeId: type.id,
     costCenterId: input.costCenterId ?? null,
@@ -224,7 +236,8 @@ async function normalizeInput(tx: Tx, input: PaymentRequestInput) {
     payeeKind: input.payeeKind,
     partyId,
     payeeName: input.payeeName.trim(),
-    vendorInvoiceNo: isVendorBill(input.payeeKind, type.kind) ? input.vendorInvoiceNo?.trim() || null : null,
+    // The invoice itself names the bill, and it may be paid in parts by several requests.
+    vendorInvoiceNo: !purchaseInvoiceId && isVendorBill(input.payeeKind, type.kind) ? input.vendorInvoiceNo?.trim() || null : null,
     bankName: input.bankName || null,
     bankAccountNo: input.bankAccountNo || null,
     bankAccountHolder: input.bankAccountHolder || null,
@@ -235,7 +248,7 @@ async function normalizeInput(tx: Tx, input: PaymentRequestInput) {
     travelStartDate: isTravel ? toDay(input.travelStartDate) : null,
     travelEndDate: isTravel ? toDay(input.travelEndDate) : null,
     travelParticipants: isTravel ? input.travelParticipants?.trim() || null : null,
-    totalAmount: computeTotal(input.lines).toFixed(2),
+    ...target,
   };
   const lines = input.lines.map((l, i) => ({
     lineNo: i + 1,
@@ -287,6 +300,7 @@ export async function submitPaymentRequestInTx(tx: Tx, id: string, actor: Actor)
   assertOk(
     checkSubmittable(pr, actor.id, {
       lineCount: lines.length,
+      paysInvoice: !!pr.purchaseInvoiceId,
       totalAmount: Number(pr.totalAmount),
       attachmentCount,
       requiresAttachment: pr.type.requiresAttachment,
@@ -303,6 +317,7 @@ export async function submitPaymentRequestInTx(tx: Tx, id: string, actor: Actor)
   // An advance or a trip only plans its costs; their dates come with the settlement.
   if (!isAdvanceKind(pr.type.kind)) assertExpenseDates(lines);
   assertVendorBill(pr);
+  await assertInvoiceStillOwed(tx, pr);
   const target = resolveSubmitStatus(pr.requesterId, requester?.supervisor ?? null);
   const now = new Date();
   await claimStatus(tx, id, [pr.status], {
@@ -326,7 +341,10 @@ export async function submitPaymentRequestInTx(tx: Tx, id: string, actor: Actor)
   const updated = await tx.paymentRequest.findUniqueOrThrow({ where: { id } });
   return {
     request: updated,
-    warnings: vendorBillWarnings(await unconfirmedVendorBills(tx, { ...updated, type: pr.type })),
+    warnings: [
+      ...vendorBillWarnings(await unconfirmedVendorBills(tx, { ...updated, type: pr.type })),
+      ...(await invoiceRequestWarnings(tx, updated)),
+    ],
     events: [eventOf(updated, target.status === 'SUBMITTED' ? 'pending_supervisor' : 'pending_finance', actor.id)],
   };
 }
@@ -369,6 +387,7 @@ export async function approvePaymentRequestInTx(
   if (decide.step === 'SUPERVISOR') {
     data.supervisorApprovedAt = now;
   } else if (decide.step === 'FINANCE') {
+    await assertInvoiceStillOwed(tx, pr);
     await assertLineAccounts(tx, lineAccounts);
     const rules = await tx.approvalRule.findMany({
       where: { documentType: PR_APPROVAL_DOC_TYPE, isActive: true },
@@ -547,15 +566,47 @@ export async function postJournalInTx(
   return journal;
 }
 
-export async function payPaymentRequestInTx(
-  tx: Tx,
-  id: string,
-  actor: Actor,
-  input: { cashAccountId: string; paymentDate: string; reference?: string | null } & VendorBillAckInput,
-) {
+interface PayInput {
+  cashAccountId: string;
+  paymentDate: string;
+  reference?: string | null;
+}
+
+const paidColumns = (input: PayInput, actorId: string, date: Date, now: Date) => ({
+  status: 'PAID',
+  paidAt: now,
+  paidById: actorId,
+  paymentDate: date,
+  cashAccountId: input.cashAccountId,
+  paymentReference: input.reference || null,
+});
+
+/** History, the paid request and its notification, once the payment is posted. `documents`: its numbers. */
+async function finishPaid<J>(tx: Tx, id: string, actorId: string, documents: string, input: PayInput, journal: J) {
+  await addHistory(tx, {
+    requestId: id,
+    action: 'PAY',
+    actorId,
+    fromStatus: 'APPROVED',
+    toStatus: 'PAID',
+    note: `${documents}${input.reference ? ` · Ref ${input.reference}` : ''}`,
+  });
+  const updated = await tx.paymentRequest.findUniqueOrThrow({ where: { id } });
+  return { request: updated, journal, events: [eventOf(updated, 'paid', actorId)] };
+}
+
+export async function payPaymentRequestInTx(tx: Tx, id: string, actor: Actor, input: PayInput & VendorBillAckInput) {
   const pr = await lockRequest(tx, id);
   assertOk(checkPayable(pr, actor));
   const now = new Date();
+  const { purchaseInvoiceId } = pr;
+  if (purchaseInvoiceId) {
+    await assertCashAccount(tx, input.cashAccountId);
+    const { payment, journal } = await submitInvoicePaymentInTx(tx, { ...pr, purchaseInvoiceId }, input, actor.id);
+    // The Payment owns the journal, so journalEntryId stays empty.
+    await claimStatus(tx, id, ['APPROVED'], { ...paidColumns(input, actor.id, payment.date, now), paymentId: payment.id });
+    return finishPaid(tx, id, actor.id, `${payment.paymentNumber} · ${journal.entryNumber}`, input, journal);
+  }
   // Again after the approval: a purchase invoice may have been posted since.
   const billAck = await confirmVendorBills(tx, pr, input, { actorId: actor.id, now });
   await assertCashAccount(tx, input.cashAccountId);
@@ -588,12 +639,7 @@ export async function payPaymentRequestInTx(
 
   // A concurrent second "Bayar" waited on the row lock above and sees PAID.
   await claimStatus(tx, id, ['APPROVED'], {
-    status: 'PAID',
-    paidAt: now,
-    paidById: actor.id,
-    paymentDate: date,
-    cashAccountId: input.cashAccountId,
-    paymentReference: input.reference || null,
+    ...paidColumns(input, actor.id, date, now),
     ...billAck?.data,
     // Posting account follows the type KIND (advance kinds → DR 1.5.6); whether a
     // settlement is REQUIRED follows ONLY type.requiresSettlement. An advance type
@@ -609,22 +655,14 @@ export async function payPaymentRequestInTx(
   });
   await tx.paymentRequest.update({ where: { id }, data: { journalEntryId: journal.id } });
   if (billAck) await addHistory(tx, { requestId: id, action: 'DUPLICATE_ACK', actorId: actor.id, fromStatus: 'APPROVED', toStatus: 'APPROVED', note: billAck.note });
-  await addHistory(tx, {
-    requestId: id,
-    action: 'PAY',
-    actorId: actor.id,
-    fromStatus: 'APPROVED',
-    toStatus: 'PAID',
-    note: `${journal.entryNumber}${input.reference ? ` · Ref ${input.reference}` : ''}`,
-  });
-  const updated = await tx.paymentRequest.findUniqueOrThrow({ where: { id } });
-  return { request: updated, journal, events: [eventOf(updated, 'paid', actor.id)] };
+  return finishPaid(tx, id, actor.id, journal.entryNumber, input, journal);
 }
 
-export async function cancelPaymentRequestPaymentInTx(tx: Tx, id: string, actor: Actor, reason: string) {
+/** `mayVoid` (doc.cancel) is needed when the payment is a Payment, as in the Payments module. */
+export async function cancelPaymentRequestPaymentInTx(tx: Tx, id: string, actor: Actor, reason: string, opts: { mayVoid?: boolean } = {}) {
   assertOk(checkReason(reason));
-  const pr = await loadRequest(tx, id);
-  assertOk(checkCancelPayment(pr, actor));
+  const pr = await lockRequest(tx, id);
+  assertOk(checkCancelPayment(pr, actor, opts.mayVoid ?? false));
   if (pr.journalEntryId) {
     // Checked before the claim so a closed year leaves the request untouched (cancelJournalInTx checks again).
     const je = await tx.journalEntry.findUnique({ where: { id: pr.journalEntryId }, select: { fiscalYearId: true, date: true } });
@@ -637,12 +675,15 @@ export async function cancelPaymentRequestPaymentInTx(tx: Tx, id: string, actor:
     paymentDate: null,
     cashAccountId: null,
     paymentReference: null,
+    paymentId: null,
     settlementStatus: null,
     settlementNote: null,
     settlementDeadline: null,
     lastNote: reason.trim(),
   });
   await tx.paymentRequestSettlementLine.deleteMany({ where: { paymentRequestId: id } });
+  // After the claim took it off the request: cancelPaymentInTx refuses a Payment a request still holds.
+  if (pr.paymentId) await cancelPaymentInTx(tx, pr.paymentId, cancelTrail(actor.id, reason));
   if (pr.journalEntryId) {
     await cancelJournalInTx(tx, pr.journalEntryId, cancelTrail(actor.id, reason));
     await tx.paymentRequest.update({ where: { id }, data: { journalEntryId: null } });

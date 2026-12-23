@@ -8,6 +8,7 @@
 //
 // GL (on pay): DR beban per baris (or DR Uang Muka Karyawan for CASH_ADVANCE /
 // TRAVEL) / CR kas-bank. Cancel payment voids that journal.
+// A request for a purchase invoice is paid by a Payment (DR hutang usaha / CR kas-bank) allocated to it.
 // A request paid to a Supplier that looks like an open purchase invoice of that Supplier is
 // approved by Finance and paid only with a confirmation (409 VENDOR_BILL_DUPLICATE).
 // The last approval of a REIMBURSEMENT books DR beban / CR hutang reimburse per expense
@@ -49,6 +50,7 @@ import {
 } from '../utils/schemas';
 import { heldPayable, unaccruedWarnings } from '../services/paymentRequest/reimbursementAccrual';
 import { unconfirmedVendorBills, vendorBillWarnings } from '../services/paymentRequest/vendorBillDuplicate';
+import { PR_INVOICE_FORBIDDEN, invoiceRequestWarnings } from '../services/paymentRequest/invoicePayment';
 import { ACTIVE_REQUEST_JOURNAL } from '../services/paymentRequestJournals';
 import { can, hasCap, isSuperAdminRole } from '../services/permissionService';
 import eamRoutes from './paymentRequestEam';
@@ -155,6 +157,13 @@ const parseScope = (v: unknown): PrScope => {
   const s = firstString(v);
   return (PR_SCOPES as readonly string[]).includes(s ?? '') ? (s as PrScope) : 'mine';
 };
+
+/** Naming a purchase invoice needs the right to see purchase invoices, as choosing one in the form does. */
+async function assertMayNameInvoice(ctx: ViewerCtx, body: { purchaseInvoiceId?: string | null }): Promise<void> {
+  if (body.purchaseInvoiceId && !(await can(ctx.role, 'purchase_invoice', 'view'))) {
+    throw new BusinessError('Anda tidak punya akses ke Invoice Pembelian, jadi tidak bisa mengajukan pembayarannya.', PR_INVOICE_FORBIDDEN, 403);
+  }
+}
 
 /** Load a request the viewer may see, or throw NotFound (no existence leak). */
 async function visibleRequest(id: string, ctx: ViewerCtx) {
@@ -334,6 +343,8 @@ router.get('/:id', async (req: AuthRequest, res) => {
         cashAccount: { select: { id: true, accountNumber: true, name: true } },
         paidBy: { select: { id: true, fullName: true } },
         journalEntry: { select: { id: true, entryNumber: true, status: true } },
+        purchaseInvoice: { select: { id: true, invoiceNumber: true, date: true, status: true, grandTotal: true, outstanding: true } },
+        payment: { select: { id: true, paymentNumber: true, journalEntry: { select: { id: true, entryNumber: true, status: true } } } },
         lines: {
           orderBy: { lineNo: 'asc' },
           include: { expenseAccount: { select: { id: true, accountNumber: true, name: true } } },
@@ -368,10 +379,10 @@ router.get('/:id', async (req: AuthRequest, res) => {
       submit: checkEditable(pr, ctx.id).ok,
       decide: decide.ok,
       step: decide.ok ? decide.step : null,
-      verify: !payable && checkFinanceVerify(pr, ctx).ok,
+      verify: !payable && !pr.purchaseInvoiceId && checkFinanceVerify(pr, ctx).ok,
       pay: checkPayable(pr, ctx).ok,
       cancel: payable ? checkCancelAccrued(pr, ctx, mayVoid).ok : isRequester && checkRequesterCancel(pr, ctx.id).ok,
-      cancelPayment: checkCancelPayment(pr, ctx).ok,
+      cancelPayment: checkCancelPayment(pr, ctx, mayVoid).ok,
       viewJournal: await can(ctx.role, 'journal', 'view'),
       settlement: {
         edit: checkSettlementEditable(pr, ctx.id).ok,
@@ -392,8 +403,10 @@ router.get('/:id', async (req: AuthRequest, res) => {
     };
     // Everyone who sees the request reads the warning; only Finance, who confirms, gets the invoices.
     const bills = await unconfirmedVendorBills(prisma, pr);
-    const warnings = [...(ctx.isFinance ? await unaccruedWarnings(prisma, pr, !!payable) : []), ...vendorBillWarnings(bills)];
-    return res.json({ ...pr, advanceAge, accrual, warnings, duplicateBills: ctx.isFinance ? bills : [], actions });
+    const warnings = [...(ctx.isFinance ? await unaccruedWarnings(prisma, pr, !!payable) : []), ...vendorBillWarnings(bills), ...(await invoiceRequestWarnings(prisma, pr))];
+    // The payment journal of a request that pays an invoice belongs to its Payment.
+    const journalEntry = pr.journalEntry ?? pr.payment?.journalEntry ?? null;
+    return res.json({ ...pr, journalEntry, advanceAge, accrual, warnings, duplicateBills: ctx.isFinance ? bills : [], actions });
   } catch (error) {
     return fail(res, error, 'GET /payment-requests/:id', 'Gagal mengambil detail pengajuan.');
   }
@@ -421,6 +434,7 @@ router.post('/', async (req: AuthRequest, res) => {
   if (!body) return;
   try {
     const ctx = await viewerOf(req);
+    await assertMayNameInvoice(ctx, body);
     const pr = await prisma.$transaction((tx) => createPaymentRequestInTx(tx, ctx, body));
     logger.info({ id: pr.id, number: pr.number, by: ctx.id }, 'Payment request created');
     return res.status(201).json(pr);
@@ -436,6 +450,7 @@ router.put('/:id', async (req: AuthRequest, res) => {
   try {
     const ctx = await viewerOf(req);
     await visibleRequest(req.params.id as string, ctx);
+    await assertMayNameInvoice(ctx, body);
     const pr = await prisma.$transaction((tx) => updatePaymentRequestInTx(tx, req.params.id as string, ctx, body));
     return res.json(pr);
   } catch (error) {
@@ -513,9 +528,10 @@ router.post('/:id/cancel-payment', async (req: AuthRequest, res) => {
   const body = validateBody(PaymentRequestReasonSchema, req.body, res);
   if (!body) return;
   const ctx = await viewerOf(req);
+  const mayVoid = await hasCap(ctx.role, 'doc.cancel');
   return runTransition(res, 'POST /payment-requests/:id/cancel-payment', 'Gagal membatalkan pembayaran.', async (tx) => {
     await visibleRequest(req.params.id as string, ctx);
-    return cancelPaymentRequestPaymentInTx(tx, req.params.id as string, ctx, body.reason);
+    return cancelPaymentRequestPaymentInTx(tx, req.params.id as string, ctx, body.reason, { mayVoid });
   });
 });
 

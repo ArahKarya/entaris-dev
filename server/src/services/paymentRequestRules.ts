@@ -11,6 +11,7 @@
  *   Any approval step can REJECT (final) or RETURN (→ REVISION, requester edits & resubmits).
  *   Requester can cancel anything before PAID. Finance can cancel a payment (PAID → APPROVED).
  *   A reimbursement booked on approval (paymentRequest/reimbursementAccrual.ts) is cancelled with doc.cancel.
+ *   A payment made as a Payment (request for a purchase invoice) is cancelled with doc.cancel too.
  *   Nobody — not even a super admin — decides on their own request.
  */
 import Decimal from 'decimal.js';
@@ -77,6 +78,8 @@ export interface PrRef {
   /** Stage 2: set once the advance is paid; settlement supervisor snapshot. */
   settlementStatus?: string | null;
   settlementSupervisorId?: string | null;
+  /** The Payment that paid the request's purchase invoice. */
+  paymentId?: string | null;
 }
 
 export const SELF_APPROVAL_ERROR = 'Anda tidak dapat memproses pengajuan Anda sendiri.';
@@ -113,12 +116,12 @@ export function checkEditable(pr: Pick<PrRef, 'status' | 'requesterId'>, actorId
 export function checkSubmittable(
   pr: Pick<PrRef, 'status' | 'requesterId'>,
   actorId: string,
-  facts: { lineCount: number; totalAmount: number; attachmentCount: number; requiresAttachment: boolean; typeActive: boolean },
+  facts: { lineCount: number; /** Pays a purchase invoice: no expense lines. */ paysInvoice?: boolean; totalAmount: number; attachmentCount: number; requiresAttachment: boolean; typeActive: boolean },
 ): Check {
   const editable = checkEditable(pr, actorId);
   if (!editable.ok) return editable;
   if (!facts.typeActive) return fail('Jenis pengajuan sudah tidak aktif. Pilih jenis lain.');
-  if (facts.lineCount < 1) return fail('Tambahkan minimal satu rincian biaya.');
+  if (!facts.paysInvoice && facts.lineCount < 1) return fail('Tambahkan minimal satu rincian biaya.');
   if (!(facts.totalAmount > 0)) return fail('Total pengajuan harus lebih dari 0.');
   if (facts.requiresAttachment && facts.attachmentCount < 1) {
     return fail('Jenis pengajuan ini wajib melampirkan bukti (nota/kuitansi/tagihan).');
@@ -227,9 +230,11 @@ export function checkPayable(pr: Pick<PrRef, 'status' | 'requesterId'>, actor: A
   return ok;
 }
 
-export function checkCancelPayment(pr: Pick<PrRef, 'status' | 'settlementStatus'>, actor: Actor): Check {
+/** `mayVoid` (doc.cancel) counts only for a payment that is a Payment, whose own cancel needs it. */
+export function checkCancelPayment(pr: Pick<PrRef, 'status' | 'settlementStatus' | 'paymentId'>, actor: Actor, mayVoid = false): Check {
   if (!actor.isFinance) return fail('Hanya Keuangan yang dapat membatalkan pembayaran.');
   if (pr.status !== 'PAID') return fail('Pengajuan ini belum dibayar.');
+  if (pr.paymentId && !mayVoid) return fail('Membatalkan pembayaran Invoice Pembelian butuh hak batal dokumen (doc.cancel).');
   return checkAdvanceFreeOfSettlement(pr.settlementStatus);
 }
 
