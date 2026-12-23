@@ -1,7 +1,7 @@
 // The one finder of what the old deferred-COGS queue left behind (E3-R17, plan step 11 PR-11.I1): queue
 // rows never closed, and active settlement journals of cancelled invoices. Read by the health check
 // (routes/health/inventoryChecks.ts) and by the repair (services/repair/cogsQueueLegacy.ts). Reads only.
-import type { Prisma, PrismaClient } from '@prisma/client';
+import { Prisma, type PrismaClient } from '@prisma/client';
 import Decimal from 'decimal.js';
 import { LEGACY_COGS_SETTLE } from '../cogsBackfillService';
 import { sourceKeys } from '../ledger/journalSource';
@@ -63,9 +63,31 @@ export interface LegacySettleJournal {
   value: { id: string; valueDelta: Decimal; createdAt: Date } | null;
   /** An invoice that is still valid was settled by it as well. */
   shared: boolean;
-  /** The part of the cancelled invoices: + when it moved cost from stock to COGS. */
+  /** The part of the cancelled invoices, what the valid ones do not account for: + when it moved cost from stock to COGS. */
   cancelledAmount: Decimal;
 }
+
+/** A journal and its settlements differ by more than this: the settlement of an invoice cancelled since is gone. */
+const SETTLED_TOLERANCE = new Prisma.Decimal('0.01');
+
+/**
+ * Active settlement journals that moved another amount out of stock than the settlements they still
+ * have. closeCogsBackfillForSalesInvoice leaves a journal shared with a valid invoice active and
+ * deletes the settlements of the cancelled one, so nothing else shows its part.
+ */
+async function findPartlyCancelledJournals(db: Db): Promise<string[]> {
+  const rows = await db.$queryRaw<{ id: string }[]>`
+    SELECT s.journal_entry_id AS id
+      FROM cogs_backfill_settlements s JOIN journal_entries j ON j.id = s.journal_entry_id AND j.status = 'Submitted'
+     GROUP BY s.journal_entry_id
+    HAVING ABS(SUM(s.differential) - (
+      SELECT SUM(l.credit - l.debit) FROM journal_entry_accounts l JOIN accounts a ON a.id = l.account_id AND a."rootType" = 'ASSET'
+       WHERE l.journal_entry_id = s.journal_entry_id)) > ${SETTLED_TOLERANCE}::numeric`;
+  return rows.map((r) => r.id);
+}
+
+const sumOf = <T>(rows: readonly T[], amount: (row: T) => { toString(): string }) =>
+  rows.reduce((sum, r) => sum.plus(amount(r).toString()), new Decimal(0));
 
 /**
  * Active settlement journals that settled a cancelled invoice, oldest first. One that a journal of the
@@ -76,7 +98,11 @@ export async function findCancelledSettleJournals(db: Db, { itemIds, journalIds 
     where: {
       id: journalIds && { in: [...journalIds] },
       status: 'Submitted',
-      cogsBackfillSettlements: { some: { queue: { inventoryItemId: itemIds && { in: [...itemIds] }, salesInvoice: { status: 'Cancelled' } } } },
+      cogsBackfillSettlements: { some: { queue: { inventoryItemId: itemIds && { in: [...itemIds] } } } },
+      OR: [
+        { cogsBackfillSettlements: { some: { queue: { salesInvoice: { status: 'Cancelled' } } } } },
+        { id: { in: await findPartlyCancelledJournals(db) } },
+      ],
     },
     include: JOURNAL_INCLUDE,
     orderBy: [{ date: 'asc' }, { entryNumber: 'asc' }],
@@ -87,13 +113,16 @@ export async function findCancelledSettleJournals(db: Db, { itemIds, journalIds 
   });
   const corrected = new Set(corrections.map((c) => c.sourceKey));
   return journals.filter((j) => !corrected.has(keyOf(j.id))).map((journal) => {
-    const cancelled = journal.cogsBackfillSettlements.filter((s) => isInvoiceCancelled(s.queue));
+    const settlements = journal.cogsBackfillSettlements;
+    const valid = settlements.filter((s) => !isInvoiceCancelled(s.queue));
+    const stock = journal.items.filter((i) => i.account.rootType === 'ASSET');
+    const moved = stock.length > 0 ? sumOf(stock, (i) => i.credit.minus(i.debit)) : sumOf(settlements, (s) => s.differential);
     const row = journal.stockMovement;
     const backed = row !== null && row.referenceType === LEGACY_COGS_SETTLE && row.movementType === 'Revaluation' && !row.isCancelled;
     return {
-      journal, itemId: cancelled[0].queue.inventoryItemId, shared: cancelled.length < journal.cogsBackfillSettlements.length,
+      journal, itemId: settlements[0].queue.inventoryItemId, shared: valid.length > 0,
       value: backed ? { id: row.id, valueDelta: dec(row.valueDelta), createdAt: row.createdAt } : null,
-      cancelledAmount: cancelled.reduce((sum, s) => sum.plus(s.differential.toString()), new Decimal(0)),
+      cancelledAmount: moved.minus(sumOf(valid, (s) => s.differential)),
     };
   });
 }

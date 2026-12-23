@@ -15,10 +15,12 @@ export const REPAIR_MESSAGES: MessageDictionary = {
   // value of stock (services/repair/repairRevaluation.ts)
   "Stok {0} sudah habis, jadi tidak ada nilai persediaan yang bisa dikoreksi.": "There is no stock of {0} left, so there is no inventory value to correct.",
   "Koreksi nilai ini sudah diposting lewat jurnal {0} dengan item, jumlah, atau lawan yang berbeda. Undo run itu dulu, lalu jalankan koreksi yang baru.": "This value correction was already posted by journal {0} with another item, amount or counter account. Undo that run first, then run the new correction.",
+  // undo of the old COGS queue (services/repair/cogsQueueLegacyApply.ts)
+  "Undo ditolak: stok minus item ini sudah diselesaikan barang masuk sesudah antrean HPP-nya ditutup, jadi antrean itu tidak bisa dibuka lagi.": "Undo refused: a stock-in settled the negative stock of this item after its COGS queue was closed, so that queue cannot be opened again.",
   // health check (routes/health/inventoryChecks.ts)
   "Tidak ada sisa antrean HPP lama": "Nothing is left of the old COGS queue",
   "{0} antrean HPP lama atau jurnal penyelesaiannya milik Invoice batal masih aktif": "{0} old COGS queue rows or settlement journals of cancelled Invoices are still active",
-  "{0} sisa antrean HPP lama menunggu keputusan akuntan": "{0} old COGS queue items wait for the accountant's decision",
+  "{0} sisa antrean HPP lama menunggu keputusan akuntan atau sengaja dibiarkan": "{0} old COGS queue items wait for the accountant's decision or were left on purpose",
   // Journal menu (services/journalCancelGuard.ts)
   "Jurnal ini dibuat skrip perbaikan data lama. Membatalkannya hanya lewat undo run perbaikannya oleh operator, dengan persetujuan akuntan.": "This journal was made by a repair script for old data. Only the operator can take it back, by undoing its repair run with the accountant's approval.",
 };

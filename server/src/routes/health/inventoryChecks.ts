@@ -15,10 +15,12 @@ import {
   type InventoryGlDiff,
 } from '../../services/inventory/inventoryGlCheck';
 import {
-  OPEN_QUEUE_STATUSES, findCancelledSettleJournals, findLegacyCogsQueues, isInvoiceCancelled, type LegacyCogsScope,
+  OPEN_QUEUE_STATUSES, findCancelledSettleJournals, findLegacyCogsQueues, isInvoiceCancelled, type LegacyCogsScope, type LegacySettleJournal,
 } from '../../services/inventory/legacyCogsQueue';
 import { inspectVarianceAccount } from '../../services/inventory/varianceAccount';
+import { journalRows, skippedBefore } from '../../services/repair/cogsQueueLegacy';
 import { ACCOUNT_MAPPING_MISSING } from '../../types/systemAccounts';
+import { BusinessError } from '../../utils/errors';
 import { rowsOrAmbiguous } from './arChecks';
 import type { CheckResult } from './checks';
 
@@ -115,25 +117,38 @@ export async function checkStockValueInvariant(): Promise<CheckResult> {
   };
 }
 
+/** Keys of the journals the repair can still take back; all of them when an account mapping it needs is missing. */
+async function correctableJournals(journals: readonly LegacySettleJournal[]): Promise<ReadonlySet<string>> {
+  try {
+    return new Set((await journalRows(prisma, journals)).filter((r) => r.cls === 'repair' || r.cls === 'irreversible').map((r) => r.key));
+  } catch (error) {
+    if (!(error instanceof BusinessError)) throw error;
+    return new Set(journals.map((j) => `JV-${j.journal.id}`));
+  }
+}
+
 /**
  * What the old deferred-COGS queue left (E3-R17), corrected by scripts/repair/e11-cogs-queue-legacy.ts
  * with the accountant's approval. Error: an open row of a cancelled invoice, or an active settlement
- * journal with a value row that settled cancelled invoices only. Warning: open rows of valid invoices,
- * and journals that are not voided on purpose (from before the value book, or shared with a valid
- * invoice). A journal corrected by a journal of the current period is in neither.
+ * journal with a value row that the script can still take back. Warning: what stays on purpose, or
+ * until someone else decides: open rows of valid invoices, rows and journals the accountant skipped,
+ * and journals from before the value book, shared with a valid invoice, in a locked period, or whose
+ * goods went out since. A journal corrected by a journal of the current period is in neither.
  */
 export async function checkLegacyCogsQueue(scope: LegacyCogsScope = {}): Promise<CheckResult> {
   const name = 'Legacy COGS Queue';
   const open = (await findLegacyCogsQueues(prisma, scope)).filter((q) => OPEN_QUEUE_STATUSES.includes(q.status));
   const journals = await findCancelledSettleJournals(prisma, scope);
+  const skipped = open.some(isInvoiceCancelled) ? await skippedBefore(prisma) : new Map<string, string>();
+  const correctable = await correctableJournals(journals.filter((j) => j.value && !j.shared));
   const queueFinding = (q: (typeof open)[number]) => ({
-    problem: isInvoiceCancelled(q) ? 'cancelled-open' : 'open', document: q.salesInvoice.invoiceNumber,
+    problem: !isInvoiceCancelled(q) ? 'open' : skipped.has(`Q-${q.id}`) ? 'cancelled-skipped' : 'cancelled-open', document: q.salesInvoice.invoiceNumber,
     item: `${q.inventoryItem.code} ${q.inventoryItem.name}`, amount: q.qtyPending.mul(q.costAtSale).toNumber(),
   });
   const findings = [
     ...open.map(queueFinding),
     ...journals.map((j) => ({
-      problem: j.shared ? 'journal-shared' : j.value ? 'journal-active' : 'journal-without-value', document: j.journal.entryNumber,
+      problem: j.shared ? 'journal-shared' : !j.value ? 'journal-without-value' : correctable.has(`JV-${j.journal.id}`) ? 'journal-active' : 'journal-kept', document: j.journal.entryNumber,
       item: null, amount: j.cancelledAmount.toNumber(),
     })),
   ];
@@ -146,6 +161,6 @@ export async function checkLegacyCogsQueue(scope: LegacyCogsScope = {}): Promise
     details: [...errors, ...findings.filter((f) => !errors.includes(f))].slice(0, DETAIL_LIMIT),
     message: errors.length > 0
       ? `${errors.length} antrean HPP lama atau jurnal penyelesaiannya milik Invoice batal masih aktif`
-      : `${findings.length} sisa antrean HPP lama menunggu keputusan akuntan`,
+      : `${findings.length} sisa antrean HPP lama menunggu keputusan akuntan atau sengaja dibiarkan`,
   };
 }

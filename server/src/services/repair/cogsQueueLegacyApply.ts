@@ -7,11 +7,13 @@
 // measured with (2); numbers (3) and accounts (4) inside the postings.
 import { Prisma } from '@prisma/client';
 import { cancelTrail } from '../../utils/cancelClaim';
+import { BusinessError } from '../../utils/errors';
 import { fiscalYearOn } from '../../utils/periodGuard';
 import { reverseCogsSettlementsByTrigger, voidCogsSettlementJournals } from '../cogsBackfillReverse';
 import { settleCogsBackfillForItem } from '../cogsBackfillService';
 import { inventoryAccountSet } from '../inventory/inventoryGlCheck';
-import { reverseMovement } from '../inventory/inventoryLedger';
+import { REVERSAL_NEEDS_TRUE_UP, reverseMovement } from '../inventory/inventoryLedger';
+import { NEGATIVE_STOCK_SETTLE_REFERENCE } from '../inventory/inventoryValueMath';
 import { inventoryAccountFor } from '../inventory/itemMasterGuard';
 import {
   COGS_CLOSED_KIND, COGS_QUEUE_SCRIPT, findCancelledSettleJournals, findLegacyCogsQueues, type LegacyCogsScope, type LegacyQueueRow, type LegacySettleJournal,
@@ -22,15 +24,15 @@ import { sourceKeys } from '../ledger/journalSource';
 import { cogsAccountFor, postableMappedAccount } from '../ledger/systemRoleAccounts';
 import { missingMappingError } from '../systemAccounts';
 import {
-  byItem, closedYearLines, inventorySideOf, periodRefsOf, planCogsQueueLegacy, queueFacts, settlementOf, splitAtBaseline,
+  byItem, correctionLines, inventorySideOf, periodRefsOf, planCogsQueueLegacy, queueFacts, revaluationOf, settlementOf, splitAtBaseline,
 } from './cogsQueueLegacy';
 import type { ApprovedRow } from './repairApproval';
-import { recordRepairItem } from './repairAudit';
+import { recordRepairItem, type RepairItemRecord } from './repairAudit';
 import type { RepairRunContext, RepairStep, StepResult } from './repairBatch';
 import { postRepairJournal, repairDate, voidRepairJournal, type RepairJournalLine } from './repairJournal';
 import type { EffectiveLine } from './repairManifest';
 import { assertRepairPeriodsOpen, type Tx } from './repairPlan';
-import { planRepairRevaluation, repairRevaluation } from './repairRevaluation';
+import { repairRevaluation } from './repairRevaluation';
 import type { UndoContext, UndoHandlers } from './repairUndo';
 
 const idOf = (key: string): string => key.slice(key.indexOf('-') + 1);
@@ -69,16 +71,6 @@ async function effectiveLines(tx: Tx, lines: readonly RepairJournalLine[], fisca
   });
 }
 
-async function correctionLines(tx: Tx, je: LegacySettleJournal): Promise<readonly RepairJournalLine[]> {
-  if (!je.value) return closedYearLines(tx, (await inventorySide(tx, je))!);
-  return (await planRepairRevaluation(tx, revaluationOf(je, (await postableMappedAccount(tx, 'RETAINED_EARNINGS')).id))).lines;
-}
-
-/** The value row taken back against Retained Earnings. */
-const revaluationOf = (je: LegacySettleJournal, retainedId: string) => ({
-  itemId: je.itemId, delta: je.value!.valueDelta.neg(), counter: { accountId: retainedId }, origin: { fiscalYearId: je.journal.fiscalYearId, closed: true },
-});
-
 async function settleLines(tx: Tx, item: ApprovedRow): Promise<RepairJournalLine[]> {
   const { item: stock, differential } = settlementOf((await rowsOfItem(tx, item)).since);
   if (differential.isZero()) return [];
@@ -91,13 +83,19 @@ async function settleLines(tx: Tx, item: ApprovedRow): Promise<RepairJournalLine
 async function preview(tx: Tx, item: ApprovedRow, { now }: { now: Date }): Promise<EffectiveLine[]> {
   const today = async () => (await fiscalYearOn(tx, repairDate({ now })))?.name ?? '';
   if (item.decision === 'settle') return effectiveLines(tx, await settleLines(tx, item), await today());
-  if (item.row.action === 'correct-journal') return effectiveLines(tx, await correctionLines(tx, await journalOf(tx, item.row.key)), await today());
+  if (item.row.action === 'correct-journal') {
+    const je = await journalOf(tx, item.row.key);
+    return effectiveLines(tx, await correctionLines(tx, je, await inventorySide(tx, je)), await today());
+  }
   if (item.row.action !== 'void-journal') return [];
   const { journal } = await journalOf(tx, item.row.key);
   return effectiveLines(tx, journal.items.map((i) => ({ accountId: i.accountId, debit: String(i.credit), credit: String(i.debit) })), journal.fiscalYear.name);
 }
 
 // ---- apply ----
+
+const lockInvoices = (tx: Tx, ids: readonly string[]) =>
+  tx.$queryRaw`SELECT id FROM sales_invoices WHERE id = ANY(${[...new Set(ids)]}::text[]) ORDER BY id FOR SHARE`;
 
 async function lock(tx: Tx, items: readonly ApprovedRow[], scope: LegacyCogsScope): Promise<void> {
   const [queueIds, itemIds, journalIds] = [idsOf(items, 'Q-'), idsOf(items, 'ITEM-'), idsOf(items, 'JV-')];
@@ -106,7 +104,7 @@ async function lock(tx: Tx, items: readonly ApprovedRow[], scope: LegacyCogsScop
   const invoiceIds = [
     ...queues.map((q) => q.salesInvoiceId), ...journals.flatMap((j) => j.journal.cogsBackfillSettlements.map((s) => s.queue.salesInvoice.id)),
   ];
-  await tx.$queryRaw`SELECT id FROM sales_invoices WHERE id = ANY(${[...new Set(invoiceIds)]}::text[]) ORDER BY id FOR SHARE`;
+  await lockInvoices(tx, invoiceIds);
 
   const role = await inventoryAccountFor(tx, { accountId: null });
   const inventoryIds = new Set((await inventoryAccountSet(tx)).map((a) => a.id));
@@ -117,20 +115,31 @@ async function lock(tx: Tx, items: readonly ApprovedRow[], scope: LegacyCogsScop
   await lockInventoryRows(tx, { itemIds: [...queues.map((q) => q.inventoryItemId), ...journals.map((j) => j.itemId), ...measured.map((i) => i.id)] });
 }
 
-type QueueState = Parameters<typeof queueFacts>[0];
+type QueueState = Parameters<typeof queueFacts>[0] & { inventoryItemId: string };
+
+/** What the undo needs to see that a stock-in settled the item's negative stock since: while its queue is open none does. */
+interface ReopenGuard { itemId: string; settledBefore: string[] }
+
+const windowsSettled = (tx: Tx, itemId: string, except: readonly string[] = []) => tx.stockMovement.findMany({
+  where: { itemId, movementType: 'Revaluation', referenceType: NEGATIVE_STOCK_SETTLE_REFERENCE, isCancelled: false, id: { notIn: [...except] } }, select: { id: true },
+});
+const reopenGuard = async (tx: Tx, itemId: string): Promise<ReopenGuard> =>
+  ({ itemId, settledBefore: (await windowsSettled(tx, itemId)).map((m) => m.id) });
 
 /** Closes one queue row; no journal, so its undo only puts the columns back. */
 async function writeQueue(
-  tx: Tx, ctx: RepairRunContext, action: string, row: QueueState, data: { status: string; settledAt: Date | null; qtyPending?: number },
+  tx: Tx, ctx: RepairRunContext, action: string, row: QueueState, data: { status: string; settledAt: Date | null; qtyPending?: number }, guard?: ReopenGuard,
 ): Promise<void> {
   const after = await tx.cogsBackfillQueue.update({ where: { id: row.id }, data });
   await recordRepairItem(tx, ctx, {
-    action, entityType: 'CogsBackfillQueue', entityId: row.id, before: queueFacts(row), after: queueFacts(after), undo: { kind: 'restore-columns' },
+    action, entityType: 'CogsBackfillQueue', entityId: row.id, before: queueFacts(row), after: queueFacts(after), undo: { kind: 'restore-columns', ...guard },
   });
 }
 
+/** Closes rows of valid invoices. */
 async function closeQueues(tx: Tx, ctx: RepairRunContext, rows: readonly QueueState[]): Promise<void> {
-  for (const r of rows) await writeQueue(tx, ctx, 'close-queue', r, { status: 'Settled', qtyPending: 0, settledAt: repairDate({ now: ctx.now }) });
+  const data = { status: 'Settled', qtyPending: 0, settledAt: repairDate({ now: ctx.now }) };
+  for (const r of rows) await writeQueue(tx, ctx, 'close-queue', r, data, await reopenGuard(tx, r.inventoryItemId));
 }
 
 /** The queue rows of a settlement and the status of its journal, as the undo compares them. */
@@ -158,14 +167,14 @@ async function applyItem(tx: Tx, item: ApprovedRow, ctx: RepairRunContext): Prom
   const journalId = settled?.journalEntryId ?? null;
   await recordRepairItem(tx, ctx, {
     action: 'settle-item', entityType: 'InventoryItem', entityId: stock.id, before: facts, after: await settlementState(tx, queueIds, journalId),
-    undo: { kind: 'reverse-cogs-settle', triggerRefId: refId, queueIds, journalId },
+    undo: { kind: 'reverse-cogs-settle', triggerRefId: refId, queueIds, journalId, ...await reopenGuard(tx, stock.id) },
   });
   return { journalIds: journalId ? [journalId] : [] };
 }
 
 async function voidJournal(tx: Tx, je: LegacySettleJournal, ctx: RepairRunContext): Promise<void> {
   const { id, entryNumber, cogsBackfillSettlements: settlements } = je.journal;
-  await assertRepairPeriodsOpen(tx, await periodRefsOf(tx, je));
+  await assertRepairPeriodsOpen(tx, (await periodRefsOf(tx, je)).all);
   await voidCogsSettlementJournals(tx, [id], trailOf(ctx, 'Penyelesaian HPP milik Invoice batal'));
   await tx.cogsBackfillSettlement.deleteMany({ where: { journalEntryId: id } });
   await recordRepairItem(tx, ctx, {
@@ -188,7 +197,7 @@ async function correctJournal(tx: Tx, je: LegacySettleJournal, ctx: RepairRunCon
     await recordRepairItem(tx, ctx, { ...change, entityId: journalId, undo: { kind: 'reverse-movement', corrects: id, movementId, itemId: je.itemId } });
     return { journalIds: [journalId] };
   }
-  const { journalId } = await postRepairJournal(tx, ctx, { ...common, lines: await closedYearLines(tx, (await inventorySide(tx, je))!), allowInventory: 'align' });
+  const { journalId } = await postRepairJournal(tx, ctx, { ...common, lines: await correctionLines(tx, je, await inventorySide(tx, je)), allowInventory: 'align' });
   await recordRepairItem(tx, ctx, { ...change, entityId: journalId, undo: { kind: 'void-journal', corrects: id } });
   return { journalIds: [journalId] };
 }
@@ -211,27 +220,48 @@ const journalPeriod = async (tx: Tx, id: string | null) => {
 };
 const journalStatus = (tx: Tx, id: string) => tx.journalEntry.findUnique({ where: { id }, select: { status: true } });
 
-interface SettleUndo { triggerRefId: string; queueIds: string[]; journalId: string | null }
+interface SettleUndo extends ReopenGuard { triggerRefId: string; queueIds: string[]; journalId: string | null }
 interface RevaluationUndo { movementId: string; itemId: string }
 
 const UNDO_REASON = 'Undo perbaikan data lama';
 
-/** Refused with REVERSAL_NEEDS_TRUE_UP when goods of the item went out since the repair. */
+/**
+ * Invoices, then items of all changes at once (stockLocks.ts 1 and 2), whatever their kind: an invoice
+ * cancel or a stock-in meanwhile would change the queue under the undo.
+ */
+async function lockUndo(tx: Tx, _own: readonly RepairItemRecord[], all: readonly RepairItemRecord[]): Promise<void> {
+  const specs = all.map((i) => i.undo as Partial<SettleUndo> | null);
+  const queueIds = [...all.filter((i) => i.entityType === 'CogsBackfillQueue').map((i) => i.entityId), ...specs.flatMap((s) => s?.queueIds ?? [])];
+  const queues = await tx.cogsBackfillQueue.findMany({ where: { id: { in: queueIds } }, select: { salesInvoiceId: true, inventoryItemId: true } });
+  await lockInvoices(tx, queues.map((q) => q.salesInvoiceId));
+  await lockInventoryRows(tx, { itemIds: [...queues.map((q) => q.inventoryItemId), ...specs.flatMap((s) => s?.itemId ?? [])] });
+}
+
+/** Refuses to reopen a queue whose oversold units a stock-in has settled since: they would be settled a second time. */
+async function assertNotSettledSince(tx: Tx, { itemId, settledBefore }: Partial<ReopenGuard>): Promise<void> {
+  if (!itemId || (await windowsSettled(tx, itemId, settledBefore)).length === 0) return;
+  throw new BusinessError(
+    'Undo ditolak: stok minus item ini sudah diselesaikan barang masuk sesudah antrean HPP-nya ditutup, jadi antrean itu tidak bisa dibuka lagi.', REVERSAL_NEEDS_TRUE_UP, 409,
+  );
+}
+
+/** Refused with REVERSAL_NEEDS_TRUE_UP when goods of the item went out, or its negative stock was settled, since the repair. */
 const undo: UndoHandlers = {
   'reverse-cogs-settle': {
     periods: (tx, { undo: spec }) => journalPeriod(tx, (spec as unknown as SettleUndo).journalId),
-    lock: async (tx, items) => { await lockInventoryRows(tx, { itemIds: items.map((i) => i.entityId) }); },
+    lock: lockUndo,
     current: (tx, { undo: spec }) => {
       const { queueIds, journalId } = spec as unknown as SettleUndo;
       return settlementState(tx, queueIds, journalId);
     },
     undo: async (tx, { undo: spec }, ctx) => {
+      await assertNotSettledSince(tx, spec as unknown as SettleUndo);
       await reverseCogsSettlementsByTrigger(tx, 'Repair', (spec as unknown as SettleUndo).triggerRefId, trailOf(ctx, UNDO_REASON));
     },
   },
   'reverse-movement': {
     periods: (tx, item) => journalPeriod(tx, item.entityId),
-    lock: async (tx, items) => { await lockInventoryRows(tx, { itemIds: items.map((i) => (i.undo as unknown as RevaluationUndo).itemId) }); },
+    lock: lockUndo,
     current: (tx, item) => journalStatus(tx, item.entityId),
     undo: async (tx, item, ctx) => {
       await reverseMovement(tx, (item.undo as unknown as RevaluationUndo).movementId, { userId: ctx.operatorId });
@@ -245,11 +275,13 @@ const undo: UndoHandlers = {
   },
   'restore-columns': {
     periods: async () => [],
+    lock: lockUndo,
     current: async (tx, item) => {
       const row = await tx.cogsBackfillQueue.findUnique({ where: { id: item.entityId } });
       return row && queueFacts(row);
     },
     undo: async (tx, item) => {
+      await assertNotSettledSince(tx, item.undo as Partial<ReopenGuard>);
       const { status, qtyPending, settledAt } = item.before as { status: string; qtyPending: string; settledAt: string | null };
       await tx.cogsBackfillQueue.update({ where: { id: item.entityId }, data: { status, qtyPending, settledAt: settledAt && new Date(settledAt) } });
     },
