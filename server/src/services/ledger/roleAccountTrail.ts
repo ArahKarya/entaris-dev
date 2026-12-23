@@ -30,6 +30,8 @@ export interface RoleTrailStep {
   createdAt: Date;
   /** Business day of the reclass journal, YYYY-MM-DD. */
   day: string;
+  /** Only on a sweep: when its role had left the account. Hand-made journals written there since stayed behind. */
+  leftAt?: Date;
 }
 
 export interface RoleTrail {
@@ -39,18 +41,42 @@ export interface RoleTrail {
   steps: readonly RoleTrailStep[];
 }
 
+interface RoleDeparture {
+  role: string;
+  fromAccountId: string;
+  movedAt: Date;
+}
+
+/**
+ * When the role of a reclass had left the account it empties; undefined when the reclass is the move
+ * itself, which takes the whole balance. A move is recorded right after its reclass, so the next
+ * departure of the role is then from this same account; at a sweep the role is on another one.
+ * `departures`: oldest first.
+ */
+function leftBefore(departures: readonly RoleDeparture[], reclass: { role: string; fromAccountId: string; createdAt: Date }): Date | undefined {
+  const ofRole = departures.filter((d) => d.role === reclass.role);
+  if (ofRole.find((d) => d.movedAt >= reclass.createdAt)?.fromAccountId === reclass.fromAccountId) return undefined;
+  return ofRole.filter((d) => d.fromAccountId === reclass.fromAccountId && d.movedAt < reclass.createdAt).pop()?.movedAt;
+}
+
 /** The trail for documents of `role`: the active reclass journals (remaps and sweeps) of all roles, in the order they were written. */
 export async function loadRoleTrail(db: Db, role: SystemAccountRole): Promise<RoleTrail> {
-  const journals = await db.journalEntry.findMany({
-    where: { sourceType: 'SYSTEM_DOC', sourceKey: { startsWith: REMAP_KEY_PREFIX }, status: { not: 'Cancelled' } },
-    select: { sourceKey: true, createdAt: true, date: true },
-    orderBy: [{ createdAt: 'asc' }, { entryNumber: 'asc' }],
-  });
+  const [journals, departures] = await Promise.all([
+    db.journalEntry.findMany({
+      where: { sourceType: 'SYSTEM_DOC', sourceKey: { startsWith: REMAP_KEY_PREFIX }, status: { not: 'Cancelled' } },
+      select: { sourceKey: true, createdAt: true, date: true },
+      orderBy: [{ createdAt: 'asc' }, { entryNumber: 'asc' }],
+    }),
+    db.systemAccountRoleMove.findMany({ select: { role: true, fromAccountId: true, movedAt: true }, orderBy: { movedAt: 'asc' } }),
+  ]);
   const steps = journals.flatMap((j): RoleTrailStep[] => {
     const key = parseRemapSourceKey(j.sourceKey);
-    return key
-      ? [{ fromAccountId: key.fromAccountId, toAccountId: key.toAccountId, createdAt: j.createdAt, day: businessDayOf(j.date) }]
-      : [];
+    if (!key) return [];
+    const leftAt = leftBefore(departures, { ...key, createdAt: j.createdAt });
+    return [{
+      fromAccountId: key.fromAccountId, toAccountId: key.toAccountId, createdAt: j.createdAt, day: businessDayOf(j.date),
+      ...(leftAt ? { leftAt } : {}),
+    }];
   });
   return { role, steps };
 }
@@ -58,6 +84,8 @@ export async function loadRoleTrail(db: Db, role: SystemAccountRole): Promise<Ro
 export interface PostedOnAccount {
   /** The role account stored on the document, or the one its journal posted to. */
   accountId: string;
+  /** The journal is hand-made (MENU_CANCELLABLE_SOURCES: Journal menu, import, template, cash book). */
+  handMade?: boolean;
   /** `createdAt` of the document's journal; not its date, and not submittedAt, which a caller may set. */
   postedAt: Date;
 }
@@ -69,12 +97,13 @@ export interface PostedOnAccount {
  * the ledger shows it at the end of that day. A reclass written in the same millisecond as the document
  * counts as later: it can only have found the document on the account it empties.
  *
- * Hand-made journals (Journal menu, import, template, cash book) written to an account after the role
- * left it are the exception: a sweep leaves them there (accountResidue in systemAccountRemap.ts), so
- * do not resolve such a journal through the trail.
+ * A sweep leaves hand-made journals written to the account after the role left it where they are
+ * (accountResidue in systemAccountRemap.ts), so a `handMade` one does not follow it. Pass the flag for
+ * every journal that may be hand-made.
  */
 export function accountHolding(trail: RoleTrail, posted: PostedOnAccount, asOf?: string): string {
   return trail.steps
     .filter((s) => s.createdAt >= posted.postedAt && (asOf === undefined || s.day <= asOf))
+    .filter((s) => !(posted.handMade && s.leftAt && posted.postedAt > s.leftAt))
     .reduce((held, s) => (s.fromAccountId === held ? s.toAccountId : held), posted.accountId);
 }

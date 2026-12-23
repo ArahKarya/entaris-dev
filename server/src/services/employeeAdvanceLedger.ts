@@ -16,9 +16,8 @@ import Decimal from 'decimal.js';
 import { businessDayOf, daysBetween } from '../utils/businessDate';
 import { loadPostedAdvanceRows, type PostedAdvanceRow } from './cashBookEmployee';
 import { loadFormerRoleMoves } from './ledger/partyRules';
-import { accountHolding, type RoleTrail } from './ledger/roleAccountTrail';
+import { accountHolding, type PostedOnAccount, type RoleTrail } from './ledger/roleAccountTrail';
 import { ACTIVE_REQUEST_JOURNAL } from './paymentRequestJournals';
-import { isAdvanceKind } from './paymentRequestRules';
 
 type Db = Prisma.TransactionClient | PrismaClient;
 
@@ -48,7 +47,7 @@ export interface AdvanceFacts {
 
 const requestSelect = {
   id: true, number: true, requesterId: true, purpose: true, settlementStatus: true,
-  type: { select: { kind: true } },
+  lines: { select: { expenseAccountId: true } },
   journalEntry: {
     select: {
       id: true, date: true, createdAt: true,
@@ -58,12 +57,24 @@ const requestSelect = {
   journals: { where: ACTIVE_REQUEST_JOURNAL, select: { advanceAmount: true, journalEntry: { select: { date: true } } } },
 } satisfies Prisma.PaymentRequestSelect;
 
+type PaidRequest = Prisma.PaymentRequestGetPayload<{ select: typeof requestSelect }>;
+type DebitItem = NonNullable<PaidRequest['journalEntry']>['items'][number];
+
 /**
- * Paid requests whose payment put the money on an advance account. The payment journal decides, because
- * the kind of a request type can be edited after the payment: one debit line, on an account that has or
- * had the role, or on any asset account for an advance request (a role move from before the move
- * history is not known).
+ * The debit lines of a payment that are an advance. The payment decides, not the kind of its type, which
+ * can be edited later: every line on an account that has or had the role, or, as a role move from
+ * before the move history is not known, the one asset line of a request paid as an advance. Such a
+ * payment has a settlement status, or debits an account that none of the request's lines names.
  */
+function advanceItems(r: PaidRequest, roleAccounts: ReadonlySet<string>): DebitItem[] {
+  const items = r.journalEntry?.items ?? [];
+  const onRole = items.filter((i) => roleAccounts.has(i.accountId));
+  if (onRole.length > 0 || items.length !== 1 || items[0].account.rootType !== 'ASSET') return onRole;
+  const paidAsAdvance = r.settlementStatus !== null || r.lines.every((l) => l.expenseAccountId !== items[0].accountId);
+  return paidAsAdvance ? items : [];
+}
+
+/** Paid requests whose payment put money on an advance account. */
 async function loadRequestAdvances(db: Db, employeeId?: string): Promise<RequestAdvance[]> {
   const [mapped, moves] = await Promise.all([
     db.systemAccountMapping.findMany({ where: { role: 'EMPLOYEE_ADVANCE' }, select: { accountId: true } }),
@@ -84,16 +95,15 @@ async function loadRequestAdvances(db: Db, employeeId?: string): Promise<Request
     orderBy: { number: 'asc' },
   });
   return requests.flatMap((r): RequestAdvance[] => {
-    const [item, ...others] = r.journalEntry?.items ?? [];
-    if (!r.journalEntry || !item || others.length > 0) return [];
-    const isAdvance = isAdvanceKind(r.type.kind) || r.settlementStatus !== null;
-    if (!roleAccounts.has(item.accountId) && !(isAdvance && item.account.rootType === 'ASSET')) return [];
-    return [{
+    const { journalEntry } = r;
+    if (!journalEntry) return [];
+    // Only an advance payment is settled, and it has one debit line: `cleared` never counts twice.
+    return advanceItems(r, roleAccounts).map((item) => ({
       id: r.id, number: r.number, employeeId: r.requesterId, description: r.purpose, settlementStatus: r.settlementStatus,
-      accountId: item.accountId, journalEntryId: r.journalEntry.id, postedAt: r.journalEntry.createdAt,
-      day: businessDayOf(r.journalEntry.date), amount: new Decimal(item.debit.toString()),
+      accountId: item.accountId, journalEntryId: journalEntry.id, postedAt: journalEntry.createdAt,
+      day: businessDayOf(journalEntry.date), amount: new Decimal(item.debit.toString()),
       cleared: r.journals.map((j) => ({ day: businessDayOf(j.journalEntry.date), amount: new Decimal(j.advanceAmount.toString()) })),
-    }];
+    }));
   });
 }
 
@@ -114,12 +124,12 @@ function requestRemaining(r: RequestAdvance, asOf: string): Decimal {
 /** The advances per holding account at the end of `asOf`. An account whose advances are all cleared stays, with 0. */
 export function advancesPerAccount(facts: AdvanceFacts, trail: RoleTrail, asOf: string): Map<string, Decimal> {
   const out = new Map<string, Decimal>();
-  const add = (posted: { accountId: string; postedAt: Date }, amount: Decimal): void => {
+  const add = (posted: PostedOnAccount, amount: Decimal): void => {
     const accountId = accountHolding(trail, posted, asOf);
     out.set(accountId, (out.get(accountId) ?? ZERO).plus(amount));
   };
   for (const r of facts.requests) if (r.day <= asOf) add(r, requestRemaining(r, asOf));
-  for (const r of facts.cashBook) if (r.day <= asOf) add(r, r.amount);
+  for (const r of facts.cashBook) if (r.day <= asOf) add({ ...r, handMade: true }, r.amount);
   return out;
 }
 

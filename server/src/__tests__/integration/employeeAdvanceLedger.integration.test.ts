@@ -7,8 +7,10 @@
  * - a cash book advance cancelled from the Journal menu, a cancelled payment and a cancelled settlement
  *   leave the sub-ledger on every date;
  * - a request paid without a settlement and cash book rows without an employee stay listed;
+ * - an ordinary payment to an asset account is no advance once its type becomes one; of a payment with
+ *   more lines only the one on the advance account is;
  * - a role move that carries the balance keeps every date equal; what a later cancel leaves behind is
- *   named, and gone after the sweep;
+ *   named, and gone after the sweep; a cash book row written to the former account stays there;
  * - a journal of another origin on the account shows as the difference, also in the health check;
  * - an employee without finance rights sees only their own.
  *
@@ -37,12 +39,12 @@ import { checkEmployeeAdvancesVsGl } from '../../routes/health/advanceChecks';
 import { findEmployeeAdvanceDiffs } from '../../services/employeeAdvanceCheck';
 import { employeeRegisterLineRules, DOCUMENT_RULE } from '../../services/ledger/accountGuard';
 import { postJournal } from '../../services/ledger/postJournal';
-import { cancelPaymentRequestPaymentInTx } from '../../services/paymentRequestService';
+import { cancelPaymentRequestPaymentInTx, createPaymentRequestInTx, payPaymentRequestInTx } from '../../services/paymentRequestService';
 import { cancelSettlementPostingInTx, postSettlementInTx } from '../../services/paymentRequestSettlementService';
 import { systemAccounts } from '../../services/systemAccounts';
 import { createFiscalYear } from '../helpers/periodFixture';
 import { createCapUser } from '../helpers/rbacFixture';
-import { assertRegistersMatchGl, createRegisterWorld, paidAdvance, registerDifferences, type RegisterWorld } from '../helpers/registerFixture';
+import { assertRegistersMatchGl, createRegisterWorld, mapRegisterRole, paidAdvance, registerDifferences, type RegisterWorld } from '../helpers/registerFixture';
 import { assertReportsAgree, leaf } from '../helpers/reportFixture';
 
 const hasDb = !!process.env.DATABASE_URL;
@@ -127,6 +129,19 @@ async function cashBook(w: World, day: string, amount: number, employeeId: strin
   const res = await callRoute(cashBookDraftsRouter, 'post', '/:id/post', { ...w.finance, params: { id: draft.body.id }, body: {} });
   expect(res, JSON.stringify(res.body)).toMatchObject({ status: 200, body: { status: 'Posted' } });
   return { rowId: draft.body.rows[0].id as string, journalId: res.body.journals[0].journalEntryId as string };
+}
+
+/** A paid request of an ordinary type, one line per account. */
+async function paidOrdinary(tx: Tx, w: World, day: string, amounts: ReadonlyArray<readonly [accountId: string, amount: number]>) {
+  const type = await tx.paymentRequestType.create({ data: { code: `ITE2A-${tag()}`, name: 'IT-E2A Lain', kind: 'OTHER' } });
+  const employeeId = await employee(tx, tag());
+  const { id } = await createPaymentRequestInTx(tx, { id: employeeId, role: 'User', isSuperAdmin: false, isFinance: false }, {
+    typeId: type.id, payeeKind: 'EMPLOYEE', payeeName: 'IT-E2A', purpose: 'IT-E2A lain',
+    lines: amounts.map(([expenseAccountId, amount], i) => ({ description: `Baris ${i + 1}`, amount, expenseAccountId })),
+  });
+  await tx.paymentRequest.update({ where: { id }, data: { status: 'APPROVED' } });
+  await payPaymentRequestInTx(tx, id, { id: w.finance.userId, role: w.finance.role, isSuperAdmin: false, isFinance: true }, { cashAccountId: w.accounts.cash.id, paymentDate: day });
+  return { id, typeId: type.id, employeeId };
 }
 
 type Paid = Awaited<ReturnType<typeof paidAdvance>>;
@@ -235,12 +250,38 @@ d('GET /payment-requests/advances', () => {
     });
   });
 
+  it('an ordinary payment to an asset account is no advance once its type becomes one', async () => {
+    await inWorld(async (tx, w) => {
+      const machine = await paidOrdinary(tx, w, '2472-06-01', [[w.registers.fixedAsset.id, 50 * JT]]);
+      await tx.paymentRequestType.update({ where: { id: machine.typeId }, data: { kind: 'CASH_ADVANCE' } });
+      expect(await balanceOf(w, DEC31, machine.employeeId)).toBe(0);
+      expect(await accountOf(w, DEC31, w.registers.fixedAsset.id)).toBeUndefined();
+
+      // An advance without a settlement, on an account the role left without a trace, is still one.
+      const paid = await paidAdvance(tx, w, { day: '2472-06-02', amount: 3 * JT });
+      await tx.paymentRequest.update({ where: { id: paid.request.id }, data: { settlementStatus: null } });
+      await mapRegisterRole(tx, 'EMPLOYEE_ADVANCE', (await leaf(tx, 'KASBON-LAIN', 'ASSET', 'CURRENT_ASSET', 'OPERATING')).id);
+      expect(await balanceOf(w, DEC31, paid.employeeId)).toBe(3 * JT);
+      expect(await accountOf(w, DEC31)).toMatchObject({ gl: 3 * JT, register: 3 * JT });
+    });
+  });
+
+  it('counts the line on the advance account of a payment with more lines', async () => {
+    await inWorld(async (tx, w) => {
+      const paid = await paidOrdinary(tx, w, '2472-06-03', [[w.registers.employeeAdvance.id, 2 * JT], [w.accounts.expense.id, 10_000]]);
+      expect(await balanceOf(w, DEC31, paid.employeeId)).toBe(2 * JT);
+      expect(await accountOf(w, DEC31)).toMatchObject({ gl: 2 * JT, register: 2 * JT });
+    });
+  });
+
   it('shows an employee without finance rights only their own, without the accounts', async () => {
     await inWorld(async (tx, w) => {
       await paidAdvance(tx, w, { day: '2472-04-01', amount: 5 * JT });
       const own = await createCapUser(tx, []);
       await cashBook(w, '2472-04-02', 2 * JT, own.userId);
       expect(await advances(own, { asOf: DEC31 })).toMatchObject({ total: 1, totals: { balance: 2 * JT }, data: [{ employeeId: own.userId }], accounts: null });
+      const noSuchDay = await callRoute(paymentRequestsRouter, 'get', '/advances', { ...own, query: { asOf: '2472-02-30' } });
+      expect(noSuchDay).toMatchObject({ status: 400, body: { code: 'REPORT_DAY_INVALID' } });
     });
   });
 });
@@ -275,6 +316,46 @@ d('Employee Advances vs GL', () => {
       const sweep = await callRoute(systemAccountsRouter, 'post', '/:role/sweep', { userId: w.userId, role: 'Admin', params: { role: 'EMPLOYEE_ADVANCE' }, body: { reason: 'Sapu sisa kasbon' } });
       expect(sweep.status, JSON.stringify(sweep.body)).toBe(200);
       await w.matches(NOW);
+    });
+  });
+
+  it('a sweep leaves a cash book row written to the former account there; a later move takes it along', async () => {
+    await inWorld(async (tx, w) => {
+      const clockAt = (day: string) => vi.setSystemTime(new Date(`${day}T10:00:00+07:00`));
+      const move = async (accountId: string) => {
+        const res = await callRoute(systemAccountsRouter, 'put', '/', {
+          userId: w.userId, role: 'Admin', body: { mappings: [{ role: 'EMPLOYEE_ADVANCE', accountId }], transferBalance: true, reason: 'Pindah akun kasbon' },
+        });
+        expect(res.status, JSON.stringify(res.body)).toBe(200);
+      };
+      const from = w.registers.employeeAdvance.id;
+      const [to, last] = [await leaf(tx, 'KASBON-B', 'ASSET', 'CURRENT_ASSET', 'OPERATING'), await leaf(tx, 'KASBON-C', 'ASSET', 'CURRENT_ASSET', 'OPERATING')];
+      clockAt('2473-01-02');
+      await paidAdvance(tx, w, { day: '2473-01-02', amount: 5 * JT });
+      const wrong = await paidAdvance(tx, w, { day: '2473-01-02', amount: 3 * JT });
+      clockAt('2473-01-05');
+      await move(to.id);
+      // As drafts from before the move were posted until 10.G1: to the account stored on the row.
+      clockAt('2473-01-06');
+      await mapRegisterRole(tx, 'EMPLOYEE_ADVANCE', from);
+      await cashBook(w, '2473-01-06', 2 * JT, await employee(tx, tag()));
+      await mapRegisterRole(tx, 'EMPLOYEE_ADVANCE', to.id);
+      clockAt('2473-01-10');
+      await cancelPaymentRequestPaymentInTx(tx, wrong.request.id, wrong.finance, 'Salah bayar');
+
+      clockAt('2473-01-12');
+      const sweep = await callRoute(systemAccountsRouter, 'post', '/:role/sweep', { userId: w.userId, role: 'Admin', params: { role: 'EMPLOYEE_ADVANCE' }, body: { reason: 'Sapu sisa kasbon' } });
+      expect(sweep.body.transfers, JSON.stringify(sweep.body)).toEqual([expect.objectContaining({ fromAccountId: from, amount: '-3000000.00' })]);
+      expect(await accountOf(w, '2473-01-12', from)).toMatchObject({ gl: 2 * JT, register: 2 * JT });
+      expect(await accountOf(w, '2473-01-12', to.id)).toMatchObject({ gl: 5 * JT, register: 5 * JT });
+      await w.matches('2473-01-12');
+
+      clockAt('2473-01-20');
+      await move(from);
+      clockAt('2473-01-25');
+      await move(last.id);
+      expect(await accountOf(w, '2473-01-25', last.id)).toMatchObject({ gl: 7 * JT, register: 7 * JT });
+      for (const day of ['2473-01-20', '2473-01-25']) await w.matches(day);
     });
   });
 

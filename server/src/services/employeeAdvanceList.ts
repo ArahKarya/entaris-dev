@@ -7,6 +7,7 @@ import { BusinessError } from '../utils/errors';
 import { firstString, parseDateParam, parseListPaging } from '../utils/listQuery';
 import { compareAdvanceAccounts } from './employeeAdvanceCheck';
 import { advanceStandings, loadAdvanceFacts, type EmployeeStanding } from './employeeAdvanceLedger';
+import { rangeBounds } from './ledger/ledgerQueries';
 
 type Db = Prisma.TransactionClient | PrismaClient;
 
@@ -24,6 +25,7 @@ export async function listEmployeeAdvances(
   const parsed = parseDateParam(query.asOf);
   if (parsed === null) throw new BusinessError('Format tanggal harus YYYY-MM-DD.');
   const asOf = parsed ?? businessToday(now);
+  rangeBounds({ end: asOf }); // refuses a day that does not exist (2026-02-30), also without the comparison below
   const { page, limit, skip } = parseListPaging(query, { defaultLimit: 50, maxLimit: 200 });
 
   const facts = await loadAdvanceFacts(db, only.employeeId);
