@@ -25,7 +25,8 @@ type Tx = Prisma.TransactionClient;
  * utils/weightedAverageReplay.ts, with the blend rule of the live code at the time,
  * legacyLiveBlend). `difference` = quantity x (unit cost − replayed average): what the input
  * over- (> 0) or under-credited (< 0) the item's inventory account. Runs posted on the value ledger
- * go out at the book value, so their difference is about rounding.
+ * go out at the book value: a difference there is rounding, or a Revaluation row this replay does not
+ * read. `postedAt` tells them apart from the old ones (before the item's ValuationBaseline row).
  */
 
 /** Below this per-unit gap the input counts as valued at the average (rows before PR-6.4a were stored at 2 dp). */
@@ -101,6 +102,8 @@ export interface BatchCostRunReport extends BatchCostFinding {
   accountId: string | null;
   /** The batch cost as the picker shows it today (batchUnitCosts), 6 dp. */
   batchUnitCost: string;
+  /** When the input was posted (created_at), which can be on another day than its date. */
+  postedAt: Date;
 }
 
 /** Every active production input that picked a batch, oldest first. */
@@ -134,6 +137,7 @@ export async function findBatchCostRuns(db: Tx): Promise<BatchCostRunReport[]> {
     }]);
   }
   const findings = [...byItem.values()].flatMap(batchCostFindings);
+  const postedAt = new Map(rows.map((r) => [r.id, r.createdAt]));
 
   const items = await db.inventoryItem.findMany({ where: { id: { in: itemIds } }, select: { id: true, code: true, accountId: true } });
   const itemById = new Map(items.map((i) => [i.id, i]));
@@ -151,6 +155,7 @@ export async function findBatchCostRuns(db: Tx): Promise<BatchCostRunReport[]> {
       itemCode: itemById.get(f.itemId)?.code ?? '',
       accountId: accountByItem.get(f.itemId) ?? null,
       batchUnitCost: (batchCosts.get(f.sourceMovementId) ?? new Decimal(0)).toFixed(UNIT_COST_DP),
+      postedAt: postedAt.get(f.movementId)!,
     }))
     .sort((x, y) => x.date.getTime() - y.date.getTime() || x.movementNumber.localeCompare(y.movementNumber));
 }

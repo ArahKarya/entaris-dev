@@ -21,16 +21,18 @@ const year = (d: Prisma.Sql) => Prisma.sql`date_trunc('year', ${d})`;
 /** Settlements of guarantee g that are not cancelled, summed (up to `until` when given). */
 const settledSum = (until?: string) => Prisma.sql`(SELECT COALESCE(SUM(s.return_amount + s.forfeit_amount), 0) FROM project_guarantee_settlements s
   WHERE s.guarantee_id = g.id AND NOT s.is_cancelled ${until ? Prisma.sql`AND ${day('s.date')} <= ${until}::date` : Prisma.empty})`;
-/** The account the deposit journal of guarantee g debited. */
-const depositAccount = Prisma.sql`(SELECT ji.account_id FROM journal_entry_accounts ji WHERE ji.journal_entry_id = g.journal_entry_id AND ji.debit > 0
+const debitedAccount = Prisma.sql`(SELECT ji.account_id FROM journal_entry_accounts ji WHERE ji.journal_entry_id = g.journal_entry_id AND ji.debit > 0
   ORDER BY ji.debit DESC, ji.id LIMIT 1)`;
+/** The account the deposit journal of guarantee g debited; an opening guarantee has no journal, its account is stored. */
+const depositAccount = (opening: boolean) =>
+  (opening ? Prisma.sql`(CASE WHEN g.is_opening THEN g.guarantee_account_id ELSE ${debitedAccount} END)` : debitedAccount);
 
 /**
  * guarantees (E8-R7, E8-R8): completed ones with a remainder, settlements above the amount,
  * settlements dated before the deposit, and deposits on an account that is not PROJECT_GUARANTEE
  * now, with the reclass journals that moved that account's balance.
  */
-export function guaranteesSql(): Prisma.Sql {
+export function guaranteesSql(opening = false): Prisma.Sql {
   const amounts = Prisma.sql`
     SELECT g.id AS key, g.guarantee_number AS document, g.date AS "date", p.name AS who, ${money(Prisma.sql`g.amount - st.amount`)} AS amount,
            CASE WHEN st.amount > g.amount THEN 'settled-above-amount' ELSE 'completed-with-remainder' END AS cause,
@@ -48,18 +50,23 @@ export function guaranteesSql(): Prisma.Sql {
            format('%s: deposited on %s %s; reclass journals from that account: %s', g.status, a."accountNumber", a.name,
              COALESCE((SELECT string_agg(rj.entry_number || ' (' || ${day('rj.date')} || ')', ', ' ORDER BY rj.created_at, rj.id)
                          FROM journal_entries rj WHERE ${reclassFrom('rj', 'PROJECT_GUARANTEE', Prisma.sql`a.id`)}), 'none')) AS detail
-      FROM project_guarantees g JOIN parties p ON p.id = g.party_id JOIN accounts a ON a.id = ${depositAccount}
+      FROM project_guarantees g JOIN parties p ON p.id = g.party_id JOIN accounts a ON a.id = ${depositAccount(opening)}
      WHERE g.status <> 'Dibatalkan'
        AND NOT EXISTS (SELECT 1 FROM system_account_mappings m WHERE m.role = 'PROJECT_GUARANTEE' AND m.account_id = a.id)`;
   return ordered([amounts, early, moved]);
 }
 
-/** Remainder of the guarantees as of `today` per deposit account (the account mapped now when the deposit has no journal). */
-export function guaranteeRegisterSql(today: string): Prisma.Sql {
+/**
+ * Remainder of the guarantees as of `today` per deposit account (the account mapped now when the deposit
+ * has no journal). With `opening` (the columns of 10.J2), one registered without a journal counts from
+ * opening_as_of, the day the ledger carries it from.
+ */
+export function guaranteeRegisterSql(today: string, opening = false): Prisma.Sql {
+  const from = opening ? Prisma.sql`COALESCE(CASE WHEN g.is_opening THEN g.opening_as_of END, ${day('g.date')})` : day('g.date');
   return Prisma.sql`
-    SELECT COALESCE(${depositAccount}, (SELECT MIN(m.account_id) FROM system_account_mappings m WHERE m.role = 'PROJECT_GUARANTEE')) AS "accountId",
+    SELECT COALESCE(${depositAccount(opening)}, (SELECT MIN(m.account_id) FROM system_account_mappings m WHERE m.role = 'PROJECT_GUARANTEE')) AS "accountId",
            SUM(g.amount - ${settledSum(today)})::text AS amount, '0' AS disposed
-      FROM project_guarantees g WHERE g.status <> 'Dibatalkan' AND ${day('g.date')} <= ${today}::date GROUP BY 1`;
+      FROM project_guarantees g WHERE g.status <> 'Dibatalkan' AND ${from} <= ${today}::date GROUP BY 1`;
 }
 
 /** Journals of the advance module: payment and settlement of advance requests, cash book advance rows. */
@@ -69,15 +76,22 @@ const advanceJournals = (requestJournals: boolean) => Prisma.sql`
   ${requestJournals ? Prisma.sql`UNION SELECT rj.journal_entry_id FROM payment_request_journals rj` : Prisma.empty}
   UNION SELECT r.journal_entry_id FROM cash_book_draft_rows r WHERE ${roleIn('r.txn_type', ADVANCE_TYPES)}`;
 
-/** Net debit of the advance journals per account that holds or held EMPLOYEE_ADVANCE, as of `today`. */
-export function advanceRegisterSql(today: string, requestJournals: boolean): Prisma.Sql {
+/**
+ * Net debit of the advance journals per account that holds or held EMPLOYEE_ADVANCE, as of `today`, and,
+ * with `openings` (the table of 10.E2b), the opening balances per employee: in the ledger without a journal.
+ */
+export function advanceRegisterSql(today: string, requestJournals: boolean, openings = false): Prisma.Sql {
+  const roleAccounts = Prisma.sql`(SELECT ra.account_id FROM (${roleAccountsSql(['EMPLOYEE_ADVANCE'])}) ra)`;
+  const opening = Prisma.sql`UNION ALL
+    SELECT eo.account_id, eo.amount FROM employee_advance_openings eo WHERE eo.cancelled_at IS NULL AND eo.as_of <= ${today}::date`;
   return Prisma.sql`
-    SELECT ji.account_id AS "accountId", SUM(ji.debit - ji.credit)::text AS amount, '0' AS disposed
+    SELECT x.account_id AS "accountId", SUM(x.amount)::text AS amount, '0' AS disposed FROM (
+    SELECT ji.account_id, ji.debit - ji.credit AS amount
       FROM (${advanceJournals(requestJournals)}) j
       JOIN journal_entries je ON je.id = j.id AND ${liveJournal('je')} AND ${day('je.date')} <= ${today}::date
       JOIN journal_entry_accounts ji ON ji.journal_entry_id = je.id
-     WHERE ji.account_id IN (SELECT ra.account_id FROM (${roleAccountsSql(['EMPLOYEE_ADVANCE'])}) ra)
-     GROUP BY 1`;
+     ${openings ? opening : Prisma.empty}
+    ) x WHERE x.account_id IN ${roleAccounts} GROUP BY 1`;
 }
 
 /**

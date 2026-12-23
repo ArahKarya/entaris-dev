@@ -231,9 +231,10 @@ export async function findInventoryGlAuditRows(db: Db): Promise<InventoryGlAudit
     stockRows(db, ids, role),
     findStockValueInvariantBreaks(db),
   ]);
+  // stock x average is in neither the ledger nor the book value (Σ stock_value): an `average` break has no effect on the difference.
   const invariantRows: RawRow[] = invariant.rows.map((r) => ({
     kind: 'invariant-break', reference: r.code, date: null, account_number: null, item_code: r.code,
-    amount: r.difference.negated().toString(), is_dummy: false, note: `${r.kind}: stock_value ${r.actual.toString()}, expected ${r.expected.toString()}`,
+    amount: r.kind === 'average' ? '0' : r.difference.negated().toString(), is_dummy: false, note: `${r.kind}: stock_value ${r.actual.toString()}, expected ${r.expected.toString()}`,
   }));
   return [...nonJournal, ...documents, ...stock, ...invariantRows]
     .map((r) => ({

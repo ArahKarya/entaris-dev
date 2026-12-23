@@ -83,10 +83,14 @@ export const REGISTER_ROLES = [
 
 /** Set by the disposal journal of 10.A3a; without the column every Disposed asset is without a journal. */
 export const DISPOSAL_JOURNAL: ColumnRef = { table: 'fixed_assets', column: 'disposal_journal_entry_id' };
-/** Accumulated depreciation an asset was registered with (10.A0). */
+/** Accumulated depreciation an asset was registered with (10.A0); opening_as_of and acquisition_source came with it. */
 export const OPENING_ACCUMULATED: ColumnRef = { table: 'fixed_assets', column: 'opening_accumulated' };
 /** Settlement and accrual journals of a payment request (10.P1a); before it only settlement_journal_id. */
 export const REQUEST_JOURNALS: ColumnRef = { table: 'payment_request_journals', column: 'journal_entry_id' };
+/** Guarantees registered without a journal (10.J2); opening_as_of and guarantee_account_id came with it. */
+export const GUARANTEE_OPENING: ColumnRef = { table: 'project_guarantees', column: 'is_opening' };
+/** Opening balances per employee (10.E2b). */
+export const ADVANCE_OPENINGS: ColumnRef = { table: 'employee_advance_openings', column: 'as_of' };
 
 /** Most runs a template catches up on by itself (open question #8 default); other frequencies: DEFAULT_CATCH_UP_LIMIT. */
 export const CATCH_UP_LIMITS: Readonly<Record<string, number>> = { daily: 7, weekly: 4 };
