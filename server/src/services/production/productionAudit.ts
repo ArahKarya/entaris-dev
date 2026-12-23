@@ -276,6 +276,11 @@ function toValueRow(r: LoadedValueRow): ValueReplayRow {
   };
 }
 
+/** The item's active rows as the value replay reads them. */
+export async function activeValueRows(db: Tx, itemId: string): Promise<ValueReplayRow[]> {
+  return (await db.stockMovement.findMany({ where: { itemId, isCancelled: false }, select: valueRowSelect })).map(toValueRow);
+}
+
 /** Every cancelled production output whose item went out before the cancel, oldest first, and the orphan production movements. */
 export async function findProductionOutputUsed(db: Tx): Promise<ProductionOutputUsedResult> {
   const production = await db.stockMovement.findMany({
@@ -310,7 +315,7 @@ export async function findProductionOutputUsed(db: Tx): Promise<ProductionOutput
   const itemById = new Map(items.map((i) => [i.id, i]));
   const findings: OutputUsedReport[] = [];
   for (const itemId of itemIds) {
-    const active = (await db.stockMovement.findMany({ where: { itemId, isCancelled: false }, select: valueRowSelect })).map(toValueRow);
+    const active = await activeValueRows(db, itemId);
     const item = itemById.get(itemId);
     for (const m of outputs.filter((o) => o.itemId === itemId)) {
       const estimate = estimateOutputUsed(active, {
@@ -436,4 +441,47 @@ export async function findOutputAboveCost(db: Tx): Promise<OutputAboveCostFindin
     };
   });
   return outputAboveCostFindings(rows).sort((x, y) => x.date.getTime() - y.date.getTime() || x.runNumber.localeCompare(y.runNumber));
+}
+
+/** An active inbound row of a run, with what it carries above the run's cost. */
+export interface OutputExcess {
+  runId: string;
+  movementId: string;
+  itemId: string;
+  value: Decimal;
+  excess: Decimal;
+}
+
+/**
+ * Splits a run's excess over its output rows (pure), by the caps of today: by-products may carry up to the
+ * whole cost, the main output what they leave of it. Rows of one kind share by value.
+ */
+export function splitOutputExcess(
+  run: Pick<OutputAboveCostFinding, 'runId' | 'totalCost' | 'byproductValue'>,
+  rows: readonly { movementId: string; itemId: string; isByproduct: boolean; value: Decimal.Value }[],
+): OutputExcess[] {
+  const leftForMain = Decimal.max(new Decimal(run.totalCost).minus(run.byproductValue), 0);
+  return [true, false].flatMap((isByproduct) => {
+    const own = rows.filter((r) => r.isByproduct === isByproduct && new Decimal(r.value).gt(0));
+    const total = own.reduce((sum, r) => sum.plus(r.value), new Decimal(0));
+    const excess = total.minus(isByproduct ? run.totalCost : leftForMain);
+    if (excess.lt('0.01')) return [];
+    return own.map(({ movementId, itemId, value }) => ({
+      runId: run.runId, movementId, itemId, value: new Decimal(value), excess: excess.times(value).div(total),
+    }));
+  });
+}
+
+/** splitOutputExcess for the runs of findOutputAboveCost. */
+export async function findOutputExcess(db: Tx, runs: readonly OutputAboveCostFinding[]): Promise<OutputExcess[]> {
+  const runIds = runs.map((r) => r.runId);
+  const byproducts = await db.productionRunItem.findMany({ where: { productionRunId: { in: runIds }, isByProduct: true }, select: { productionRunId: true, itemId: true } });
+  const isByproduct = new Set(byproducts.map((b) => `${b.productionRunId}|${b.itemId}`));
+  const rows = await db.stockMovement.findMany({
+    where: { referenceType: 'ProductionRun', referenceId: { in: runIds }, isCancelled: false, movementType: { in: ['In', 'AdjustmentIn'] } },
+    select: { id: true, itemId: true, referenceId: true, valueDelta: true }, orderBy: { id: 'asc' },
+  });
+  return runs.flatMap((run) => splitOutputExcess(run, rows.filter((r) => r.referenceId === run.runId).map((r) => ({
+    movementId: r.id, itemId: r.itemId, isByproduct: isByproduct.has(`${run.runId}|${r.itemId}`), value: r.valueDelta.toString(),
+  }))));
 }

@@ -128,6 +128,10 @@ const IGNORED = new Set<string>([
   'periodStatusNoLock: no dates to check',
   // Programming error of the repair key builder (services/ledger/journalSource.ts sourceKeys.repair), never reaches a client.
   'sourceKey repair part "{0}" must match {1}',
+  // Input files of e11-inventory-value-correction (services/repair/inventoryValue*.ts), CLI only.
+  'The plan file lacks the columns: {0}',
+  'The plan file cannot be used: {0}',
+  'The audit CSV lacks the columns: {0}',
 ]);
 
 /** Machine-readable error codes (`engine_busy`, `turn_in_progress`) are mapped to text by the client. */

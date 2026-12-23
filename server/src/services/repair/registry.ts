@@ -27,7 +27,14 @@ export interface RepairRegistryEntry {
 export const INVENTORY_ALIGN_SCRIPT = 'e11-inventory-gl-align';
 
 /** One line per script, in runbook order. */
-export const REPAIR_REGISTRY: readonly RepairRegistryEntry[] = [];
+export const REPAIR_REGISTRY: readonly RepairRegistryEntry[] = [
+  {
+    script: 'e11-inventory-value-correction', runbook: [{ stage: 'R5', order: 4 }], lockSteps: [2, 3, 4],
+    detection: ['e6-output-above-cost', 'opening-stock-dupes', 'opname-revaluation', 'Inventory vs GL', 'Stock Value Invariant'],
+    // Decided in its plan file; the value book and the ledger move together, so 11.I2 does not build on it.
+    decisionKey: null, undo: 'full', undoBlockedBy: [],
+  },
+];
 
 export function registryEntry(script: string, registry: readonly RepairRegistryEntry[] = REPAIR_REGISTRY): RepairRegistryEntry | null {
   return registry.find((e) => e.script === script) ?? null;
