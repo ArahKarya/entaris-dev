@@ -15,7 +15,8 @@ import { Router, type Response } from 'express';
 import multer from 'multer';
 import { prisma } from '../lib/prisma';
 import { logger } from '../lib/logger';
-import type { AuthRequest } from '../middleware/auth';
+import { requireCap, type AuthRequest } from '../middleware/auth';
+import { cancelTrail } from '../utils/cancelClaim';
 import { validateBody } from '../utils/validate';
 import { BusinessError, handleRouteError } from '../utils/errors';
 import { firstString, parseListPaging, parseSort } from '../utils/listQuery';
@@ -33,6 +34,7 @@ import {
   type AttachmentScope,
 } from '../services/paymentRequestAttachments';
 import {
+  EmployeeAdvanceOpeningSchema,
   PaymentRequestAttachmentJsonSchema,
   PaymentRequestDecisionSchema,
   PaymentRequestInputSchema,
@@ -82,6 +84,7 @@ import {
 } from '../services/paymentRequestService';
 import { dispatchPaymentRequestEvents } from '../services/paymentRequestNotify';
 import { listEmployeeAdvances } from '../services/employeeAdvanceList';
+import { cancelAdvanceOpeningInTx, registerAdvanceOpeningInTx } from '../services/employeeAdvanceOpening';
 import {
   OUTSTANDING_SETTLEMENT_STATUSES,
   SETTLEMENT_OVERDUE_DAYS,
@@ -305,6 +308,30 @@ router.get('/advances', async (req: AuthRequest, res) => {
     return res.json(await listEmployeeAdvances(prisma, req.query as Record<string, unknown>, seesAll ? {} : { employeeId: ctx.id }));
   } catch (error) {
     return fail(res, error, 'GET /payment-requests/advances', 'Gagal memuat uang muka karyawan.');
+  }
+});
+
+// POST /advances/openings — who owes part of the advance account balance that no request or cash book
+// row explains (from before go-live). Posts no journal; journal.control only.
+router.post('/advances/openings', requireCap('journal.control'), async (req: AuthRequest, res) => {
+  const body = validateBody(EmployeeAdvanceOpeningSchema, req.body, res);
+  if (!body) return;
+  try {
+    const row = await prisma.$transaction((tx) => registerAdvanceOpeningInTx(tx, body, req.user!.userId), { timeout: 20_000 });
+    return res.status(201).json(row);
+  } catch (error) {
+    return fail(res, error, 'POST /payment-requests/advances/openings', 'Gagal menyimpan saldo awal kasbon.');
+  }
+});
+
+router.post('/advances/openings/:id/cancel', requireCap('journal.control'), async (req: AuthRequest, res) => {
+  const body = validateBody(PaymentRequestReasonSchema, req.body, res);
+  if (!body) return;
+  try {
+    const trail = cancelTrail(req.user!.userId, body.reason);
+    return res.json(await prisma.$transaction((tx) => cancelAdvanceOpeningInTx(tx, req.params.id as string, trail), { timeout: 20_000 }));
+  } catch (error) {
+    return fail(res, error, 'POST /payment-requests/advances/openings/:id/cancel', 'Gagal membatalkan saldo awal kasbon.');
   }
 });
 

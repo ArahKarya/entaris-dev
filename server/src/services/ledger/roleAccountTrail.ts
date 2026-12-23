@@ -107,3 +107,13 @@ export function accountHolding(trail: RoleTrail, posted: PostedOnAccount, asOf?:
     .filter((s) => !(posted.handMade && s.leftAt && posted.postedAt > s.leftAt))
     .reduce((held, s) => (s.fromAccountId === held ? s.toAccountId : held), posted.accountId);
 }
+
+/**
+ * Where a balance that stood on `accountId` at the end of `day` is now, or at the end of `asOf`: every
+ * reclass dated after `day` took it along, an earlier one is already in the balance of that day. For an
+ * opening balance, which has no journal of its own to date it by.
+ */
+export function openingHolding(trail: RoleTrail, accountId: string, day: string, asOf?: string): string {
+  const later: RoleTrail = { ...trail, steps: trail.steps.filter((s) => s.day > day) };
+  return accountHolding(later, { accountId, postedAt: new Date(0) }, asOf);
+}

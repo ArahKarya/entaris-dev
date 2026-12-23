@@ -4090,6 +4090,27 @@ model PaymentRequestJournal {
   @@map("payment_request_journals")
 }
 
+/// Employee advance already in the ledger that no payment request or Buku Kas row explains. Names who owes
+/// it, posts nothing; a cancelled row counts on no date. Read through services/cashBookEmployee.ts
+/// loadAdvanceOpenings. Both FKs (users, accounts) and CHECK (amount > 0) are in SQL only.
+model EmployeeAdvanceOpening {
+  id            String    @id @default(uuid())
+  employeeId    String    @map("employee_id")
+  /// Where the money stood at the end of asOf; followed over later role moves.
+  accountId     String    @map("account_id")
+  amount        Decimal   @db.Decimal(15, 2)
+  asOf          DateTime  @map("as_of") @db.Date
+  notes         String?
+  createdBy     String    @map("created_by")
+  cancelledAt   DateTime? @map("cancelled_at")
+  cancelledById String?   @map("cancelled_by_id")
+  cancelReason  String?   @map("cancel_reason")
+  createdAt     DateTime  @default(now()) @map("created_at")
+
+  @@index([employeeId])
+  @@map("employee_advance_openings")
+}
+
 model PaymentRequestAttachment {
   id               String         @id @default(uuid())
   paymentRequestId String         @map("payment_request_id")

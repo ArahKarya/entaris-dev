@@ -76,6 +76,7 @@ export const DEFAULT_SNAPSHOT_REGISTRY: SnapshotEntry[] = [
   // PATCH <prefix>/<row id>/employee: the row keeps the previous employee here.
   { prefix: 'cash-book-drafts/rows', load: byId(prisma.cashBookDraftRow) },
   { prefix: 'payment-requests', load: byId(prisma.paymentRequest, { include: { lines: true, settlementLines: true } }) },
+  { prefix: 'payment-requests/advances/openings', load: byId(prisma.employeeAdvanceOpening) },
   // Tagihan EAM: <prefix>/<id>/pay|cancel (kind in the path, upper-case as the client sends it).
   { prefix: 'payment-requests/eam/VEHICLE_TAX', load: byId(prisma.gaVehicleTax) },
   { prefix: 'payment-requests/eam/SERVICE_LOG', load: byId(prisma.gaVehicleServiceLog) },

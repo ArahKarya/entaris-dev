@@ -76,6 +76,7 @@ export const DATA_TABLES = [
   'delivery_orders',
   'depreciation_entries',
   'document_revisions',
+  'employee_advance_openings',
   'fiscal_year_events',
   'fixed_assets',
   'ga_asset_photos',

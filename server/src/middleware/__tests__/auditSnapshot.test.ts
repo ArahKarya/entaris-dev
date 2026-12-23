@@ -46,6 +46,8 @@ describe('matchSnapshotTarget (default registry)', () => {
     expect(matchSnapshotTarget('POST', `/api/inventory/production-runs/drafts/${ID}/post`)?.entry.prefix).toBe('inventory/production-runs/drafts');
     // The employee of a posted cash book row (E8-R11): the row itself, not a draft with that id.
     expect(matchSnapshotTarget('PATCH', `/api/cash-book-drafts/rows/${ID}/employee`)?.entry.prefix).toBe('cash-book-drafts/rows');
+    // An opening balance of an employee advance, not a payment request called "advances".
+    expect(matchSnapshotTarget('POST', `/api/payment-requests/advances/openings/${ID}/cancel`)?.entry.prefix).toBe('payment-requests/advances/openings');
   });
 
   it('skips non-uuid ids, unknown routes, reads and deep paths', () => {

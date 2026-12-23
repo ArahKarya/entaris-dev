@@ -1,14 +1,15 @@
 /**
  * The employee of the Buku Kas advance rows (E8-R11, plan step 10 PR-10.E1). An uang_muka or
  * terima_kasbon row posts only with an employee (users.id; someone without an account gets an inactive
- * user), and a return may not exceed what that employee still owes from the cash book itself: advances
- * paid through a Payment Request are closed by their settlement, not here. An advance that was already
- * returned can be neither cancelled nor given to someone else.
+ * user), and a return may not exceed what that employee still owes from the cash book itself, opening
+ * balances included (employeeAdvanceOpening.ts): advances paid through a Payment Request are closed by
+ * their settlement, not here. An advance that was already returned can be neither cancelled nor given
+ * to someone else.
  *
- * The remaining advance is read from the rows whose journal is still active, by journal date. Posting,
- * assigning and cancelling take one advisory lock per employee before reading it, so two drafts posted at the same
- * time cannot both use it. Lock order: draft or row, fiscal year, employees by id, journal numbers and
- * accounts (postJournal).
+ * The remaining advance is read from the active openings and the rows whose journal is still active, by
+ * journal date. Posting, assigning and cancelling take one advisory lock per employee before reading
+ * it, so two drafts posted at the same time cannot both use it. Lock order: draft or row, fiscal year,
+ * employees by id, journal numbers and accounts (postJournal).
  */
 import { Prisma } from '@prisma/client';
 import Decimal from 'decimal.js';
@@ -130,7 +131,7 @@ export const withoutEmployeeReason = (reason: string | null): string | null =>
 // Remaining advance
 
 /** Serialises everything that spends an employee's remaining cash book advance, until the transaction ends. */
-async function lockEmployees(tx: Tx, employeeIds: Iterable<string | null>): Promise<void> {
+export async function lockEmployees(tx: Tx, employeeIds: Iterable<string | null>): Promise<void> {
   for (const id of uniqueIds(employeeIds)) {
     await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${`CASH_BOOK_ADVANCE:${id}`}))`;
   }
@@ -173,11 +174,35 @@ export async function loadPostedAdvanceRows(db: Db, only: { employeeIds?: readon
   }));
 }
 
-/** The advances and returns of each employee as signed amounts on their journal day; without the row `exceptRowId`. */
+/** An advance already in the ledger before the modules named its employee; counts from its `day` on. */
+export interface AdvanceOpening extends AdvanceMovement {
+  id: string;
+  employeeId: string;
+  notes: string | null;
+  /** The account it stood on at the end of `day`. */
+  accountId: string;
+}
+
+/** The one reader of opening balances, by day; a cancelled one is left out. Default: every employee. */
+export async function loadAdvanceOpenings(db: Db, employeeIds?: readonly string[]): Promise<AdvanceOpening[]> {
+  if (employeeIds?.length === 0) return [];
+  const rows = await db.employeeAdvanceOpening.findMany({
+    where: { cancelledAt: null, ...(employeeIds ? { employeeId: { in: [...employeeIds] } } : {}) },
+    select: { id: true, employeeId: true, notes: true, accountId: true, asOf: true, amount: true },
+    orderBy: [{ asOf: 'asc' }, { createdAt: 'asc' }, { id: 'asc' }],
+  });
+  return rows.map(({ asOf, amount, ...o }) => ({ ...o, day: businessDayOf(asOf), amount: new Decimal(amount.toString()) }));
+}
+
+/**
+ * What each employee owes through the cash book as signed amounts: openings on their day, advances and
+ * returns on their journal day; without the row `exceptRowId`.
+ */
 export async function loadAdvanceMovements(db: Db, employeeIds: Iterable<string | null>, exceptRowId = ''): Promise<Map<string, AdvanceMovement[]>> {
   const ids = uniqueIds(employeeIds);
   const movements = new Map<string, AdvanceMovement[]>(ids.map((id) => [id, []]));
-  for (const { employeeId, day, amount } of await loadPostedAdvanceRows(db, { employeeIds: ids, exceptRowId })) {
+  const [openings, rows] = await Promise.all([loadAdvanceOpenings(db, ids), loadPostedAdvanceRows(db, { employeeIds: ids, exceptRowId })]);
+  for (const { employeeId, day, amount } of [...openings, ...rows]) {
     if (employeeId) movements.get(employeeId)?.push({ day, amount });
   }
   return movements;
@@ -240,7 +265,7 @@ function exceededMessage(name: string, row: AdvancePostRow, remaining: Decimal, 
 /** Why a return may not point at a request that is not settled. One paid without a settlement cannot open one until it is paid again. */
 const unsettledMessage = (request: RequestRef): string =>
   request.status === 'PAID' && request.settlementStatus === null
-    ? `Pengajuan ${request.number} dibayar tanpa pertanggungjawaban, jadi pengembaliannya belum bisa dicatat. Wajibkan pertanggungjawaban di jenis pengajuannya, lalu batalkan dan ulangi pembayarannya.`
+    ? `Pengajuan ${request.number} dibayar tanpa pertanggungjawaban, jadi pengembaliannya belum bisa dicatat. Batalkan lalu ulangi pembayarannya supaya pertanggungjawabannya terbuka.`
     : `Pengajuan ${request.number} belum dipertanggungjawabkan. Catat sisa uangnya lewat Pertanggungjawaban di Pengajuan Dana, bukan di Buku Kas.`;
 
 /**
@@ -291,10 +316,11 @@ export async function checkAdvanceRows(tx: Tx, rows: readonly AdvancePostRow[]):
 // Employee of a posted row
 
 /**
- * Refuses to take a posted advance away from its employee once it was returned: without the row, what
- * they owe would drop below zero on the journal's day or later. The caller holds the employee lock.
+ * Refuses to take a posted advance or an opening balance away from its employee once it was returned:
+ * without it, what they owe would drop below zero on its day or later. An opening is left out by
+ * cancelling it first. The caller holds the employee lock.
  */
-async function assertAdvanceNotReturned(tx: Tx, row: { id: string; employeeId: string }, day: string, employeeName: string): Promise<void> {
+export async function assertAdvanceNotReturned(tx: Tx, row: { id: string; employeeId: string }, day: string, employeeName: string): Promise<void> {
   const others = (await loadAdvanceMovements(tx, [row.employeeId], row.id)).get(row.employeeId) ?? [];
   if (!advanceRemainingOn(others, day).lt(0)) return;
   throw new BusinessError(
