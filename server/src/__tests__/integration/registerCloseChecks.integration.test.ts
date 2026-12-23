@@ -7,7 +7,8 @@
  *   end. The checklist is green although January is depreciated and February's disposal is posted; the
  *   year closes, and the registers and the reports agree on both sides of the year end.
  * - 5 jt no register knows blocks, passes once it is in the baseline, blocks again at 6 jt. The baseline
- *   follows a role move.
+ *   follows a role move, also onto an account another role left before, and a capture over several years
+ *   skips the closed ones.
  * - What a cancel leaves behind after a role move does not block, before or after the sweep.
  * - Warnings: a reimbursement spent on 28 December and paid on 5 January; due days without a journal.
  *
@@ -154,11 +155,11 @@ const stray = (tx: Tx, w: World, accountId: string, amount: number, day = y('06-
   at: day, accountRule: DOCUMENT_RULE, lines: [{ accountId, debit: amount }, { accountId: w.accounts.capital.id, credit: amount }],
 });
 
-/** Moves a role to a new leaf together with its balance, through the System Accounts route. */
-async function moveRole(tx: Tx, w: World, role: 'PROJECT_GUARANTEE' | 'EMPLOYEE_ADVANCE') {
-  const to = await leaf(tx, `BARU-${role}`, 'ASSET', 'CURRENT_ASSET', 'OPERATING');
+/** Moves a role together with its balance, through the System Accounts route; to a new leaf by default. */
+async function moveRole(tx: Tx, w: World, role: 'PROJECT_GUARANTEE' | 'EMPLOYEE_ADVANCE', toAccountId?: string) {
+  const accountId = toAccountId ?? (await leaf(tx, `BARU-${role}`, 'ASSET', 'CURRENT_ASSET', 'OPERATING')).id;
   ok(await callRoute(systemAccountsRouter, 'put', '/', {
-    userId: w.userId, role: 'Admin', body: { mappings: [{ role, accountId: to.id }], transferBalance: true, reason: 'Pindah akun register' },
+    userId: w.userId, role: 'Admin', body: { mappings: [{ role, accountId }], transferBalance: true, reason: 'Pindah akun register' },
   }));
 }
 
@@ -271,6 +272,43 @@ d('a difference no register explains', () => {
       expect(await failing(w)).toEqual([['fixed-asset-register', null, 1]]);
       await setCutoverDay(tx, next('01-01'));
       expect(await failing(w)).toEqual([]);
+      await assertReports();
+    });
+  }, 300_000);
+
+  it('stays in the baseline when the role moves to an account another role left with its balance', async () => {
+    await inWorld(async (tx, w) => {
+      await stray(tx, w, w.registers.guarantee.id, 5 * JT);
+      await stray(tx, w, w.registers.employeeAdvance.id, 3 * JT);
+      await captureCloseBaseline(tx, w.first, true, REGISTER_CHECKS);
+      clockAt(y('07-01'));
+      await moveRole(tx, w, 'EMPLOYEE_ADVANCE');
+      clockAt(y('07-02'));
+      await moveRole(tx, w, 'PROJECT_GUARANTEE', w.registers.employeeAdvance.id);
+      expect(await failing(w)).toEqual([]);
+
+      await stray(tx, w, w.registers.employeeAdvance.id, JT, y('08-01'));
+      expect(await failing(w)).toEqual([['guarantee-register', null, 6]]);
+      await assertReports();
+    });
+  }, 300_000);
+
+  it('is captured from the open years only: a closed year does not fix a smaller amount', async () => {
+    await inWorld(async (tx, w) => {
+      const accounts = [w.registers.fixedAsset.id, w.registers.guarantee.id, w.registers.employeeAdvance.id];
+      for (const id of accounts) await stray(tx, w, id, 2 * JT);
+      await tx.fiscalYear.update({ where: { id: w.first.id }, data: { isClosed: true } });
+      for (const id of accounts) await stray(tx, w, id, 3 * JT, next('06-01'));
+
+      // The deploy step runs the capture year by year, oldest first.
+      const captured = [];
+      for (const { id } of [w.first, w.second]) {
+        const fy = await tx.fiscalYear.findUniqueOrThrow({ where: { id } });
+        const own = (await captureCloseBaseline(tx, fy, true, REGISTER_CHECKS)).filter((c) => accounts.some((a) => c.item.key === `Account:${a}`));
+        captured.push(own.map((c) => [c.checkId, Number(c.item.amount) / JT, c.added]));
+      }
+      expect(captured).toEqual([[], REGISTER_CHECKS.map((id) => [id, 5, true])]);
+      expect(await failing(w, w.second)).toEqual([]);
       await assertReports();
     });
   }, 300_000);

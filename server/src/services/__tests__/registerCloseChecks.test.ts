@@ -19,7 +19,7 @@ describe('registerItems', () => {
     ]);
   });
 
-  it('keeps the key of the first account when the role moves on, and when it comes back', () => {
+  it('uses the key of the first account when the role moves on, and when it comes back', () => {
     expect(short([diff('b', 5)], [step('a', 'b')])).toEqual([['Account:a', '5.00']]);
     expect(short([diff('c', 5)], [step('a', 'b'), step('b', 'c')])).toEqual([['Account:a', '5.00']]);
     expect(short([diff('a', 5)], [step('a', 'b'), step('b', 'a')])).toEqual([['Account:a', '5.00']]);
@@ -29,9 +29,18 @@ describe('registerItems', () => {
   it('adds up what a cancel left on both ends of a move; only the rest is an item', () => {
     expect(short([diff('a', -7), diff('b', 7)], [step('a', 'b')])).toEqual([]);
     expect(registerItems([diff('a', -7), diff('b', 12)], [step('a', 'b')])).toEqual([
-      { key: 'Account:a', kind: 'Account', label: '1.8.a Jaminan + 1.8.b Jaminan', amount: '5.00' },
+      { key: 'Account:a', kind: 'Account', label: '1.8.a Jaminan + 1.8.b Jaminan', amount: '5.00', baselineKeys: ['Account:a', 'Account:b'] },
     ]);
     expect(short([diff('a', -7), diff('b', 7)])).toEqual([['Account:a', '-7.00'], ['Account:b', '7.00']]);
+  });
+
+  it('takes the baseline of every account its reclasses link: a role can join an account another role left', () => {
+    const keys = (rows: Parameters<typeof registerItems>[0], steps: Parameters<typeof registerItems>[1]) => registerItems(rows, steps).map((i) => i.baselineKeys);
+    // Captured on a; then another role left b for c, and this role moved from a to b.
+    expect(keys([diff('b', 5)], [step('b', 'c'), step('a', 'b')])).toEqual([['Account:b', 'Account:c', 'Account:a']]);
+    expect(keys([diff('b', 5)], [step('a', 'b'), step('x', 'a')])).toEqual([['Account:a', 'Account:b', 'Account:x']]);
+    expect(keys([diff('d', 5)], [step('a', 'b'), step('c', 'd'), step('b', 'c')])).toEqual([['Account:a', 'Account:b', 'Account:c', 'Account:d']]);
+    expect(keys([diff('z', 5)], [step('a', 'b')])).toEqual([undefined]);
   });
 
   it('names guarantees without a stored account', () => {

@@ -12,6 +12,10 @@
 // the named checks, which must have no rows yet, and --allow-existing (only with --check)
 // acknowledges the rows of the other checks, which stay as they are.
 //
+// A key without a year keeps the first amount stored, oldest year first. The checks that compare balances
+// as of the year end under such a key (yearEndAmounts: the three register checks) are not captured for a
+// closed year. With several open years and different amounts in the CSV, name the year with --fy.
+//
 // Usage (from server/, DATABASE_URL set):
 //   node dist/scripts/repair/e1-close-baseline.js [--fy <name>] [--check <id> ...] [--apply [--allow-existing]] [--out file.csv]
 //   (or `npx tsx src/scripts/repair/e1-close-baseline.ts …` from a source checkout)
@@ -24,6 +28,7 @@ import {
   assertBaselineCaptureAllowed,
   baselineCaptureChecks,
   captureCloseBaseline,
+  skippedInCapture,
   type BaselineCapture,
 } from '../../services/fiscalYearClose';
 // The checks other modules register (ar-subledger, customer-deposit-subledger, ap-subledger, inventory-vs-gl,
@@ -70,7 +75,8 @@ async function main() {
   });
   if (opts.fy && years.length === 0) throw new Error(`No fiscal year named ${opts.fy}`);
 
-  const checkIds = baselineCaptureChecks(opts.checks).map((c) => c.id);
+  const checks = baselineCaptureChecks(opts.checks);
+  const checkIds = checks.map((c) => c.id);
   const existing = await prisma.closeCheckBaseline.count();
   if (opts.apply) await assertBaselineCaptureAllowed(prisma, { checkIds: opts.checks, allowExisting: opts.allowExisting });
 
@@ -96,12 +102,14 @@ async function main() {
   console.log(`${mode}: ${added.length} new baseline item(s), ${rows.length - added.length} already in the baseline (${years.length} fiscal year(s), checks ${checkIds.join(', ')}, ${existing} row(s) before)`);
   for (const y of years) {
     const own = rows.filter((r) => r.fiscalYear === y.name);
+    const skipped = checks.filter((c) => skippedInCapture(c, y)).map((c) => c.id);
+    if (skipped.length > 0) console.log(`  ${y.name}: closed, not captured for ${skipped.join(', ')}`);
+    if (skipped.length === checks.length) continue;
     if (own.length === 0) {
       console.log(`  ${y.name}: no mismatches`);
       continue;
     }
-    const checks = [...new Set(own.map((r) => r.checkId))];
-    for (const checkId of checks) {
+    for (const checkId of new Set(own.map((r) => r.checkId))) {
       const items = own.filter((r) => r.checkId === checkId);
       const total = items.reduce((s, r) => s.plus(r.item.amount ?? 0), new Prisma.Decimal(0));
       console.log(`  ${y.name} ${checkId}: ${items.length} item(s), total difference ${total.toFixed(2)}`);

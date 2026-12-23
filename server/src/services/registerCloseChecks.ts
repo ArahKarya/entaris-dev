@@ -34,34 +34,43 @@ export interface RegisterDifference {
 
 type StepAccounts = Pick<RoleTrailStep, 'fromAccountId' | 'toAccountId'>;
 
-/** Account -> the account its chain of reclasses started from. An account no reclass touched is not in it. */
-function chainStarts(steps: readonly StepAccounts[]): ReadonlyMap<string, string> {
-  return steps.reduce<ReadonlyMap<string, string>>((starts, { fromAccountId: from, toAccountId: to }) => {
-    const kept = starts.get(from) ?? starts.get(to) ?? from;
-    const joined = starts.get(to) ?? to;
-    const moved = [...starts].map(([id, start]) => [id, start === joined ? kept : start] as const);
-    return new Map([...moved, [from, kept], [to, kept]]);
+/**
+ * Account -> every account the reclasses link it to, itself included, in the order they joined. An
+ * account no reclass touched is not in it. The steps are of all roles, so a role can join accounts that
+ * only another role's balance went through.
+ */
+function linkedAccounts(steps: readonly StepAccounts[]): ReadonlyMap<string, readonly string[]> {
+  return steps.reduce<ReadonlyMap<string, readonly string[]>>((links, { fromAccountId: from, toAccountId: to }) => {
+    const joined = [...new Set([...(links.get(from) ?? []), ...(links.get(to) ?? []), from, to])];
+    return new Map([...links, ...joined.map((id) => [id, joined] as const)]);
   }, new Map());
 }
+
+const accountKey = (accountId: string): string => `Account:${accountId || 'unknown'}`;
 
 const accountLabel = (r: RegisterDifference): string =>
   (r.accountId === UNKNOWN_ACCOUNT ? '(akun tidak tersimpan)' : `${r.accountNumber} ${r.name}`);
 
 /**
- * One item per account, or per chain of accounts a role moved along with its balance, keyed by the
- * account the chain started from: a later move keeps the key, and so the baseline. Within a chain the
- * differences add up. What a cancel leaves on the former account (note remapResidue) is on the current
- * one with the opposite sign; a sweep is dated today and cannot clear it in the year being closed, and
- * the register as a whole agrees, so it does not block. The System Check keeps showing it.
+ * One item per account, or per group of accounts that reclasses link. A reclass moves a difference
+ * within its group, so the differences add up, and so do the baseline amounts captured on any of the
+ * accounts (baselineKeys): the baseline holds wherever the role moves later. What a cancel leaves on the
+ * former account (note remapResidue) is on the current one with the opposite sign; a sweep is dated today
+ * and cannot clear it in the year being closed, and the register as a whole agrees, so it does not block.
+ * The System Check keeps showing it.
  */
 export function registerItems(rows: readonly RegisterDifference[], steps: readonly StepAccounts[] = []): CloseCheckItem[] {
-  const starts = chainStarts(steps);
-  const startOf = (r: RegisterDifference) => starts.get(r.accountId) ?? r.accountId;
-  return [...new Set(rows.map(startOf))].flatMap((start): CloseCheckItem[] => {
-    const own = rows.filter((r) => startOf(r) === start);
+  const links = linkedAccounts(steps);
+  const groupOf = (r: RegisterDifference) => links.get(r.accountId) ?? [r.accountId];
+  const firstOf = (r: RegisterDifference) => groupOf(r)[0]!;
+  return [...new Map(rows.map((r) => [firstOf(r), groupOf(r)]))].flatMap(([first, group]): CloseCheckItem[] => {
+    const own = rows.filter((r) => firstOf(r) === first);
     const amount = own.reduce((sum, r) => sum.add(r.difference), new Prisma.Decimal(0));
     if (amount.isZero()) return [];
-    return [{ key: `Account:${start || 'unknown'}`, kind: 'Account', label: [...new Set(own.map(accountLabel))].join(' + '), amount: amount.toFixed(2) }];
+    return [{
+      key: accountKey(first), kind: 'Account', label: [...new Set(own.map(accountLabel))].join(' + '), amount: amount.toFixed(2),
+      ...(group.length > 1 ? { baselineKeys: group.map(accountKey) } : {}),
+    }];
   });
 }
 
@@ -77,6 +86,7 @@ function registerCheck(id: string, itemsOn: (tx: Tx, asOf: string) => Promise<Cl
     severity: 'block',
     baselineAware: true,
     baselineCovers: subledgerBaselineCovers,
+    yearEndAmounts: true,
     async run(tx, fy) {
       const items = (await endedBeforeCutover(tx, fy)) ? [] : await itemsOn(tx, fy.endDay);
       return { count: items.length, items };

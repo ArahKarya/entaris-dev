@@ -82,13 +82,21 @@ async function baselineAmounts(tx: Tx, checkId: string, keys: string[]): Promise
   return new Map(rows.map((r) => [r.itemKey, new Prisma.Decimal(r.amount)]));
 }
 
+const baselineKeysOf = (item: CloseCheckItem): readonly string[] => item.baselineKeys ?? [item.key];
+
+/** What the baseline holds for an item, over all its baseline keys; undefined without a row. */
+function baselineOf(item: CloseCheckItem, known: ReadonlyMap<string, Prisma.Decimal>): Prisma.Decimal | undefined {
+  const amounts = baselineKeysOf(item).flatMap((key) => known.get(key) ?? []);
+  return amounts.length === 0 ? undefined : amounts.reduce((sum, a) => sum.add(a));
+}
+
 /** Marks items the baseline covers: the same amount, or what the check's baselineCovers accepts. */
-async function applyBaseline(tx: Tx, check: CloseCheck, items: CloseCheckItem[]): Promise<CloseCheckItem[]> {
-  if (!check.baselineAware) return items;
-  const known = await baselineAmounts(tx, check.id, items.map((i) => i.key));
+async function applyBaseline(tx: Tx, check: CloseCheck, found: CloseCheckItem[]): Promise<CloseCheckItem[]> {
+  if (!check.baselineAware) return found;
+  const known = await baselineAmounts(tx, check.id, found.flatMap(baselineKeysOf));
   const covers = check.baselineCovers ?? ((current: Prisma.Decimal, baseline: Prisma.Decimal) => current.equals(baseline));
-  return items.map((item) => {
-    const amount = known.get(item.key);
+  return found.map(({ baselineKeys, ...item }) => {
+    const amount = baselineOf({ ...item, baselineKeys }, known);
     const covered = amount !== undefined && item.amount !== undefined && covers(new Prisma.Decimal(item.amount), amount);
     return covered ? { ...item, baselined: true } : item;
   });
@@ -200,23 +208,28 @@ export async function assertBaselineCaptureAllowed(
   }
 }
 
+/** Whether a capture leaves the check out for this year (CloseCheck.yearEndAmounts). */
+export function skippedInCapture(check: CloseCheck, fy: { isClosed: boolean }): boolean {
+  return fy.isClosed && !!check.yearEndAmounts;
+}
+
 /**
- * The current items of the baseline-aware checks for `fy` (all, or only `checkIds`), written to
- * close_check_baselines when `apply` (existing keys keep their first captured amount). Call
- * assertBaselineCaptureAllowed first; a dry run writes nothing.
+ * The current items of the baseline-aware checks for `fy` (all, or only `checkIds`; see
+ * skippedInCapture for a closed year), written to close_check_baselines when `apply` (existing keys
+ * keep their first captured amount). Call assertBaselineCaptureAllowed first; a dry run writes nothing.
  */
 export async function captureCloseBaseline(
   tx: Tx,
-  fy: { id: string; name: string; startDate: Date; endDate: Date },
+  fy: { id: string; name: string; startDate: Date; endDate: Date; isClosed: boolean },
   apply: boolean,
   checkIds?: readonly string[],
 ): Promise<BaselineCapture[]> {
   const year = closeCheckYear(fy);
   const captured: BaselineCapture[] = [];
-  for (const check of baselineCaptureChecks(checkIds)) {
+  for (const check of baselineCaptureChecks(checkIds).filter((c) => !skippedInCapture(c, fy))) {
     const { items } = await check.run(tx, year);
-    const known = await baselineAmounts(tx, check.id, items.map((i) => i.key));
-    for (const item of items) captured.push({ checkId: check.id, item, added: !known.has(item.key) });
+    const known = await baselineAmounts(tx, check.id, items.flatMap(baselineKeysOf));
+    for (const item of items) captured.push({ checkId: check.id, item, added: baselineOf(item, known) === undefined });
   }
   const rows = captured
     .filter((c) => c.added)
