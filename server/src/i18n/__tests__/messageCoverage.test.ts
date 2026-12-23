@@ -110,6 +110,13 @@ const IGNORED = new Set<string>([
   // scripts/repair/e3-value-baseline.ts), CLI and tests only.
   'Value-ledger data markers not found in {0}',
   'Value-ledger data part of {0} is not a single DO block',
+  // legacy repair (step 11)
+  // Refusals of the closed-year comparison (scripts/repair/e11-closed-year-compare.ts,
+  // services/audit/legacyClosedYearCompare.ts), CLI only.
+  'Usage: e11-closed-year-compare --before <out>.closed-years.csv',
+  'Not a closed-year snapshot (expected the <out>.closed-years.csv of e11-legacy-audit)',
+  'The closed-year snapshot does not match its own hash: it was edited or is incomplete',
+  'None of the fiscal years in the snapshot exist here: it was taken from another database',
 ]);
 
 /** Machine-readable error codes (`engine_busy`, `turn_in_progress`) are mapped to text by the client. */
