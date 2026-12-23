@@ -1,9 +1,14 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
-const { assertPostableAccounts } = vi.hoisted(() => ({ assertPostableAccounts: vi.fn(async (..._args: unknown[]) => new Map()) }));
+const { assertPostableAccounts, loadAllowedRoleAccounts } = vi.hoisted(() => ({
+  assertPostableAccounts: vi.fn(async (..._args: unknown[]) => new Map()),
+  /** The accounts mapped to FIXED_ASSET. */
+  loadAllowedRoleAccounts: vi.fn(async (..._args: unknown[]) => new Map([['acc-fa', ['FIXED_ASSET']]])),
+}));
 vi.mock('../ledger/accountGuard', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../ledger/accountGuard')>()),
   assertPostableAccounts,
+  loadAllowedRoleAccounts,
 }));
 
 import {
@@ -13,7 +18,7 @@ import {
   planPurchaseInvoiceLines,
   purchaseLineKind,
 } from '../purchaseInvoiceLineAccounts';
-import { PURCHASE_LINE_RULE } from '../ledger/accountGuard';
+import { PURCHASE_ASSET_LINE_RULE, PURCHASE_LINE_RULE } from '../ledger/accountGuard';
 
 const db = {} as Parameters<typeof planPurchaseInvoiceLines>[0];
 const gabah = { itemName: 'Gabah', inventoryItemId: 'inv-1', goodsReceiptItemId: 'gri-1', quantity: 10_000, rate: 5000 };
@@ -63,6 +68,16 @@ describe('planPurchaseInvoiceLines', () => {
     expect(booked.landedShares[0]!.toNumber()).toBe(0);
     expect(booked.biayaLainAccountId).toBe('acc-bl');
     expect(assertPostableAccounts).toHaveBeenLastCalledWith(db, ['acc-bl'], PURCHASE_LINE_RULE);
+  });
+
+  it('checks a line on a fixed asset account under the asset rule, and biayaLain on it under the ordinary one', async () => {
+    const mesin = { itemName: 'Mesin giling', quantity: 1, rate: 120_000_000, accountId: 'acc-fa' };
+    const plan = await planPurchaseInvoiceLines(db, { items: [servis, mesin], biayaLain: 100_000, biayaLainAccountId: 'acc-fa' });
+    expect(plan.kinds).toEqual(['account', 'account']);
+    expect(assertPostableAccounts.mock.calls).toEqual([
+      [db, ['acc-exp', 'acc-fa'], PURCHASE_LINE_RULE],
+      [db, ['acc-fa'], PURCHASE_ASSET_LINE_RULE],
+    ]);
   });
 
   it('ignores the biayaLain account when biayaLain is 0', async () => {

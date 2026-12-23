@@ -14,7 +14,7 @@ import { resolveReportAttributes, type AttributeAccount } from '../services/coa/
 import { accountIdsWithLedger, loadStructureFacts, lockAccounts } from '../services/coa/accountStructure';
 import { loadPartyRoleMap } from '../services/ledger/partyRules';
 import {
-  cashBookRule, DISPOSAL_PROCEEDS_RULE, listPostableAccountIds, PAYMENT_ACCOUNT_RULE, PAYMENT_SPLIT_RECEIVE_DEBIT_RULE, PAYMENT_SPLIT_RULE, PURCHASE_LINE_RULE, SALES_LINE_RULE, type PostableRule,
+  cashBookRule, DISPOSAL_PROCEEDS_RULE, listPostableAccountIds, PAYMENT_ACCOUNT_RULE, PAYMENT_SPLIT_RECEIVE_DEBIT_RULE, PAYMENT_SPLIT_RULE, PURCHASE_ASSET_LINE_RULE, PURCHASE_LINE_RULE, SALES_LINE_RULE, type PostableRule,
 } from '../services/ledger/accountGuard';
 import { currentPnlYear, currentProfit, pnlPeriodBalances } from '../services/coa/pnlPeriodBalances';
 import { businessToday } from '../utils/businessDate';
@@ -90,6 +90,8 @@ router.get('/', async (req, res) => {
 const LIST_RULES: Readonly<Record<string, PostableRule | ((canControl: boolean) => PostableRule)>> = {
   // Service / manual-name purchase invoice lines and biayaLain (E5-R10).
   purchase_line: PURCHASE_LINE_RULE,
+  // The same lines when they buy a fixed asset (E8-R4); never biayaLain.
+  purchase_asset_line: PURCHASE_ASSET_LINE_RULE,
   // Sales invoice lines and service items (E4-R11).
   sales_line: SALES_LINE_RULE,
   // The cash or bank account of a payment or deposit (POST /api/payments accountId): CASH-mapped only.

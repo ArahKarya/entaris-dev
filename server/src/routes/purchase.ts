@@ -23,6 +23,7 @@ import { z } from 'zod';
 import { matchPurchaseInvoiceLines } from '../services/threeWayMatchLoad';
 import { assertLinkedLinesMatch } from '../services/purchaseInvoiceMatch';
 import { planPurchaseInvoiceLines } from '../services/purchaseInvoiceLineAccounts';
+import { purchaseInvoiceFixedAssets } from '../services/assets/assetPurchaseInvoice';
 import { foldRefundRowsIntoSources, foldRevisionCreditRows, PAYMENT_ALLOCATION_PAYMENT_SELECT, withCashAccountFlags } from '../services/paymentAllocationDetail';
 import { systemAccounts } from '../services/systemAccounts';
 import { parseListPaging, parseSort } from '../utils/listQuery';
@@ -207,7 +208,10 @@ router.get('/:id', async (req, res) => {
       logger.warn({ err, invoiceId: invoice.id }, 'three-way match failed (ignored)');
     }
 
-    return res.json({ ...invoice, paymentAllocations: allocations, match });
+    // Fixed asset lines and the assets registered from them (E8-R4), for "register as an asset".
+    const fixedAssets = await purchaseInvoiceFixedAssets(prisma, invoice);
+
+    return res.json({ ...invoice, paymentAllocations: allocations, match, fixedAssets });
   } catch (error) {
     logger.error({ error }, 'GET /purchase/invoices/:id error');
     return res.status(500).json({ error: 'Gagal mengambil detail invoice.' });

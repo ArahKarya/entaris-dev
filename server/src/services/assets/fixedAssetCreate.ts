@@ -56,7 +56,7 @@ export interface FixedAssetContext {
   fiscalYearId: string;
   createdBy: string;
   /** Left out: a LEGACY row, its cost not proven in the ledger. No route creates one any more. */
-  acquisition?: { source: AcquisitionSource; journalEntryId: string | null };
+  acquisition?: { source: AcquisitionSource; journalEntryId: string | null; purchaseInvoiceId?: string | null };
   opening?: OpeningPosition;
 }
 
@@ -162,6 +162,7 @@ export async function createFixedAssetInTx(
       gaAssetId: input.gaAssetId ?? null,
       acquisitionSource: ctx.acquisition?.source,
       acquisitionJournalEntryId: ctx.acquisition?.journalEntryId,
+      acquisitionPurchaseInvoiceId: ctx.acquisition?.purchaseInvoiceId,
       fiscalYearId: ctx.fiscalYearId,
       createdBy: ctx.createdBy,
     },

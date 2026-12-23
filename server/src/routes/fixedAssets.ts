@@ -62,9 +62,10 @@ const FIXED_ASSET_LIST_INCLUDE = {
 // Optional EAM asset link (GaAsset id); '' or null = not linked.
 const GaAssetIdField = z.string().trim().max(100).nullable().optional();
 
-/** The journal that carries the asset's cost (E8-R4); null for an asset without one. */
-const ACQUISITION_JOURNAL_INCLUDE = {
+/** The journal that carries the asset's cost (E8-R4), and the Purchase Invoice it belongs to; null for an asset without one. */
+const ACQUISITION_INCLUDE = {
   acquisitionJournalEntry: { select: { id: true, entryNumber: true, date: true, status: true } },
+  acquisitionPurchaseInvoice: { select: { id: true, invoiceNumber: true, date: true, status: true } },
 } as const;
 
 /** The disposal of an asset (E8-R3); all null while it is Active. */
@@ -92,9 +93,10 @@ const CreateFixedAssetSchema = z.object({
   assetAccountId: z.string().uuid('assetAccountId harus UUID valid.'),
   depreciationAccountId: z.string().uuid('depreciationAccountId harus UUID valid.').nullable().optional(),
   accumulatedDepAccountId: z.string().uuid('accumulatedDepAccountId harus UUID valid.').nullable().optional(),
-  acquisitionSource: z.enum(REGISTRATION_SOURCES, { error: 'Sumber perolehan wajib dipilih: NEW_JOURNAL (buat jurnal perolehan), LINK_JOURNAL (tautkan jurnal yang sudah ada), atau OPENING (saldo awal aset).' }),
+  acquisitionSource: z.enum(REGISTRATION_SOURCES, { error: 'Sumber perolehan wajib dipilih: NEW_JOURNAL (buat jurnal perolehan), LINK_JOURNAL (tautkan jurnal yang sudah ada), LINK_PI (tautkan Invoice Pembelian), atau OPENING (saldo awal aset).' }),
   counterAccountId: z.string().uuid('counterAccountId harus UUID valid.').nullable().optional(),
   acquisitionJournalEntryId: z.string().uuid('acquisitionJournalEntryId harus UUID valid.').nullable().optional(),
+  acquisitionPurchaseInvoiceId: z.string().uuid('acquisitionPurchaseInvoiceId harus UUID valid.').nullable().optional(),
   // No coercion: null would become 0, and an opening of 0 is a statement about the ledger.
   openingAccumulated: z.number().min(0, 'Akumulasi penyusutan awal tidak boleh negatif.').nullable().optional(),
   remainingMonths: z.number().int().min(0).max(1200).nullable().optional(),
@@ -179,10 +181,10 @@ const UpdateFixedAssetSchema = z.object({
 
 // Import of a file: the acquisition source and its accounts or journal for all rows, the rest per row.
 const ImportFixedAssetsSchema = CreateFixedAssetSchema.pick({
-  acquisitionSource: true, counterAccountId: true, acquisitionJournalEntryId: true, alreadyInGl: true, confirmNotInGl: true,
+  acquisitionSource: true, counterAccountId: true, acquisitionJournalEntryId: true, acquisitionPurchaseInvoiceId: true, alreadyInGl: true, confirmNotInGl: true,
 }).extend({
   assets: z.array(CreateFixedAssetSchema.omit({
-    acquisitionSource: true, counterAccountId: true, acquisitionJournalEntryId: true, alreadyInGl: true, confirmNotInGl: true, gaAssetId: true,
+    acquisitionSource: true, counterAccountId: true, acquisitionJournalEntryId: true, acquisitionPurchaseInvoiceId: true, alreadyInGl: true, confirmNotInGl: true, gaAssetId: true,
   })).min(1, 'Berkas impor tidak berisi aset.').max(500, 'Paling banyak 500 aset per impor.'),
 });
 
@@ -261,7 +263,7 @@ router.get('/:id', async (req, res) => {
         accumulatedDepAccount: { select: { id: true, accountNumber: true, name: true } },
         depreciationEntries: { orderBy: { seq: 'asc' } },
         user: { select: { fullName: true } },
-        ...ACQUISITION_JOURNAL_INCLUDE,
+        ...ACQUISITION_INCLUDE,
         ...DISPOSAL_INCLUDE,
         ...GA_ASSET_LINK_INCLUDE,
       },
@@ -278,7 +280,8 @@ const arrearsGate = requirePermAndCapWhen((req) => req.body?.closedMonths === 'A
 
 // POST / — register a fixed asset with the journal that carries its cost: acquisitionSource
 // NEW_JOURNAL posts it (counterAccountId), LINK_JOURNAL points at one posted before
-// (acquisitionJournalEntryId), OPENING registers one owned before the cut-over date. 409 until the caller
+// (acquisitionJournalEntryId), LINK_PI at a Purchase Invoice with a line on the asset account
+// (acquisitionPurchaseInvoiceId), OPENING registers one owned before the cut-over date. 409 until the caller
 // decides: CLOSED_MONTHS_UNDECIDED (closedMonths; ARREARS requires journal.control, like
 // /:id/depreciation/arrears), OPENING_MAY_DUPLICATE (confirmNotInGl). See
 // services/assets/fixedAssetAcquisition.ts and fixedAssetOpening.ts.
@@ -299,7 +302,7 @@ router.post('/', arrearsGate, async (req: AuthRequest, res) => {
           assetAccount: { select: { id: true, accountNumber: true, name: true } },
           depreciationAccount: { select: { id: true, accountNumber: true, name: true } },
           accumulatedDepAccount: { select: { id: true, accountNumber: true, name: true } },
-          ...ACQUISITION_JOURNAL_INCLUDE,
+          ...ACQUISITION_INCLUDE,
           ...GA_ASSET_LINK_INCLUDE,
         },
       });

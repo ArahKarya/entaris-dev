@@ -23,6 +23,7 @@ import {
   PAYMENT_SPLIT_RECEIVE_DEBIT_RULE,
   PAYMENT_SPLIT_RULE,
   PURCHASE_LINE_INVENTORY,
+  PURCHASE_ASSET_LINE_RULE,
   PURCHASE_LINE_RULE,
   REGISTER_ACCOUNT_ROLES,
   SALES_LINE_RULE,
@@ -468,6 +469,23 @@ describe('PURCHASE_LINE_RULE (E5-R10, decision #9)', () => {
   it('lists exactly the accounts the rule accepts (the picker of GET /coa/flat?rule=purchase_line)', async () => {
     const { tx: t } = chartTx();
     expect([...(await listPostableAccountIds(t, PURCHASE_LINE_RULE))].sort()).toEqual(['exp', 'pre1', 'pre2']);
+  });
+
+  it('PURCHASE_ASSET_LINE_RULE takes an ASSET account mapped to FIXED_ASSET only (E8-R4)', async () => {
+    const { tx: t } = chartTx();
+    expect([...(await listPostableAccountIds(t, PURCHASE_ASSET_LINE_RULE))]).toEqual(['fa']);
+    for (const [id, code] of [
+      ['exp', ACCOUNT_ROOT_TYPE], ['exp-pf', ACCOUNT_ROOT_TYPE], ['pre1', ACCOUNT_ROLE_REQUIRED], ['inv1', ACCOUNT_ROLE_REQUIRED], ['ppn', ACCOUNT_ROLE_REQUIRED],
+    ] as const) expect(await codeOf(assertPostableAccount(t, id, PURCHASE_ASSET_LINE_RULE)), id).toBe(code);
+    // Mapped to another register, tax or control role as well: the asset line must not move that balance.
+    const mesin = acc({ accountNumber: '1.6.4', name: 'Mesin', rootType: 'ASSET' });
+    expect(postableAccountProblem(mesin, PURCHASE_ASSET_LINE_RULE, ['FIXED_ASSET'], ['FIXED_ASSET'])).toBeNull();
+    for (const kind of ['ACCUM_DEPRECIATION', 'TAX_INPUT', 'INVENTORY'] as const) {
+      expect(postableAccountProblem(mesin, PURCHASE_ASSET_LINE_RULE, [kind, 'FIXED_ASSET'], ['FIXED_ASSET'])?.code, kind).toBe(ACCOUNT_CONTROL);
+    }
+    expect(translateMessage(postableAccountProblem(mesin, PURCHASE_ASSET_LINE_RULE, ['TAX_INPUT'], ['FIXED_ASSET'])!.message, 'en')).toBe(
+      'Fixed asset account of a purchase invoice line: account 1.6.4 Mesin is a control account (Input VAT) and cannot be posted to directly. Choose a fixed asset account that no other role uses.',
+    );
   });
 
   it('messages translate to English', () => {

@@ -2,8 +2,9 @@
  * Accounts of purchase invoice lines that bring no goods (E5-R10, plan §2.7, owner decisions #9-#11).
  * A line without inventory item and without STT line (a service, or goods by name only) either is
  * landed cost (`isLandedCost`, spread over the STT lines of the same invoice by DPP) or is booked to
- * its own `accountId`, which must pass PURCHASE_LINE_RULE. biayaLain follows the same rule: with
- * `biayaLainAccountId` it goes to that account, else it is landed cost, which needs STT lines.
+ * its own `accountId`, which must pass PURCHASE_LINE_RULE, or PURCHASE_ASSET_LINE_RULE when the account
+ * is mapped to FIXED_ASSET (a fixed asset bought through the invoice, E8-R4). biayaLain follows
+ * PURCHASE_LINE_RULE only: with `biayaLainAccountId` it goes to that account, else it is landed cost, which needs STT lines.
  * Nothing falls back to Persediaan any more. A landed-cost line that names `landedTargets` is spread
  * over those STT lines instead, from any Supplier (E5-R14, services/purchaseLandedTargets.ts); it
  * needs no STT line of its own invoice. The same check runs when a purchase invoice is posted,
@@ -17,10 +18,13 @@ import {
   ACCOUNT_GROUP,
   ACCOUNT_INACTIVE,
   ACCOUNT_NOT_FOUND,
+  ACCOUNT_ROLE_REQUIRED,
   ACCOUNT_ROOT_TYPE,
+  PURCHASE_ASSET_LINE_RULE,
   PURCHASE_LINE_INVENTORY,
   PURCHASE_LINE_RULE,
   assertPostableAccounts,
+  loadAllowedRoleAccounts,
 } from './ledger/accountGuard';
 import { PI_LANDED_COST_NO_BASIS, computePurchaseItem, type RawPurchaseItemInput } from './purchaseInvoiceCalc';
 import { allocateLanded, type LandedAllocation } from './purchaseLandedCost';
@@ -57,6 +61,7 @@ export const PI_LINE_ACCOUNT_REFUSALS: readonly string[] = [
   ACCOUNT_INACTIVE,
   ACCOUNT_ROOT_TYPE,
   ACCOUNT_CONTROL,
+  ACCOUNT_ROLE_REQUIRED,
   PURCHASE_LINE_INVENTORY,
 ];
 
@@ -108,7 +113,19 @@ export function purchaseLineKind(line: AccountableLine): PurchaseLineKind {
 }
 
 /**
- * Classifies the lines, checks their accounts against PURCHASE_LINE_RULE and spreads the landed
+ * Checks the line accounts and the account of biayaLain. Only a line may take a fixed asset account:
+ * the asset is registered from the invoice's lines (services/assets/assetPurchaseInvoice.ts).
+ */
+async function assertLineAccounts(db: Db, lineAccountIds: readonly string[], biayaLainAccountId: string | null): Promise<void> {
+  const assetAccounts = lineAccountIds.length > 0 ? await loadAllowedRoleAccounts(db, [PURCHASE_ASSET_LINE_RULE]) : new Map();
+  const assetLineIds = lineAccountIds.filter((id) => assetAccounts.has(id));
+  const otherIds = [...lineAccountIds.filter((id) => !assetAccounts.has(id)), ...(biayaLainAccountId ? [biayaLainAccountId] : [])];
+  if (otherIds.length > 0) await assertPostableAccounts(db, otherIds, PURCHASE_LINE_RULE);
+  if (assetLineIds.length > 0) await assertPostableAccounts(db, assetLineIds, PURCHASE_ASSET_LINE_RULE);
+}
+
+/**
+ * Classifies the lines, checks their accounts (assertLineAccounts) and spreads the landed
  * cost over the receipt lines (allocateLandedCost). Reads only (no lock): the accounts are locked
  * by the journal writer later, in the lock order of services/inventory/stockLocks.ts.
  */
@@ -136,7 +153,7 @@ export async function planPurchaseInvoiceLines<L extends AccountableLine>(
     if (kinds[i] !== 'account') return;
     if (!line.accountId) {
       throw new BusinessError(
-        `Baris "${line.itemName}" tanpa barang persediaan wajib memilih akun beban atau biaya dibayar dimuka.`,
+        `Baris "${line.itemName}" tanpa barang persediaan wajib memilih akun beban, biaya dibayar dimuka, atau aset tetap.`,
         PI_LINE_ACCOUNT_REQUIRED,
       );
     }
@@ -151,8 +168,7 @@ export async function planPurchaseInvoiceLines<L extends AccountableLine>(
       PI_LANDED_COST_NO_RECEIPT,
     );
   }
-  if (biayaLainAccountId) accountIds.push(biayaLainAccountId);
-  if (accountIds.length > 0) await assertPostableAccounts(db, accountIds, PURCHASE_LINE_RULE);
+  await assertLineAccounts(db, accountIds, biayaLainAccountId);
 
   // Read after the accounts, under the STT header locks of the submit (lock step 1b).
   const landedTargets = await loadLandedTargets(db, body);
