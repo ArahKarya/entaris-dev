@@ -18,8 +18,9 @@ async function resolveSchedulerUserId(): Promise<string | null> {
 
 /**
  * Daily scheduler entry: run every due template through the one execution path
- * (services/recurringExecute.ts). Each template runs in its own transaction, a failing one is
- * recorded on the template and notified, and the batch continues. Returns counters for logging.
+ * (services/recurringExecute.ts). Each due day runs in its own transaction, a failing template is
+ * recorded and notified, and the batch continues. Returns counters for logging: `executed` journals,
+ * `failed` and `skipped` templates.
  */
 export async function runDueRecurringTemplates(now: Date = new Date()): Promise<{
   executed: number;
@@ -34,5 +35,5 @@ export async function runDueRecurringTemplates(now: Date = new Date()): Promise<
 
   const results = await runDueTemplates(userId, now);
   const count = (outcome: string) => results.filter((r) => r.outcome === outcome).length;
-  return { executed: count('posted'), failed: count('failed'), skipped: count('skipped') };
+  return { executed: results.reduce((sum, r) => sum + r.posted, 0), failed: count('failed'), skipped: count('skipped') };
 }

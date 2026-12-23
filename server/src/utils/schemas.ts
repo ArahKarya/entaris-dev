@@ -838,6 +838,7 @@ export function parseTemplateData(templateType: RecurringTemplateType, data: unk
 }
 
 const NextRunDateSchema = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'Tanggal berikutnya harus berformat YYYY-MM-DD.');
+const RecurringDaySchema = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'Tanggal harus berformat YYYY-MM-DD.');
 
 export const CreateRecurringSchema = z.object({
   name: z.string().min(1, 'Nama template wajib diisi.'),
@@ -845,6 +846,8 @@ export const CreateRecurringSchema = z.object({
   frequency: z.enum(['daily', 'weekly', 'monthly', 'quarterly', 'yearly']),
   dayOfMonth: z.coerce.number().min(1).max(31).nullable().optional(),
   nextRunDate: NextRunDateSchema,
+  /** Last day a due day may fall on; null or left out = no end. */
+  endDate: RecurringDaySchema.nullable().optional(),
   templateData: z.record(z.string(), z.unknown()),
 }).superRefine((data, ctx) => {
   const parsed = parseTemplateData(data.templateType, data.templateData);
@@ -859,9 +862,23 @@ export const UpdateRecurringSchema = z.object({
   frequency: z.enum(['daily', 'weekly', 'monthly', 'quarterly', 'yearly']).optional(),
   dayOfMonth: z.coerce.number().min(1).max(31).nullable().optional(),
   nextRunDate: NextRunDateSchema.optional(),
+  endDate: RecurringDaySchema.nullable().optional(),
   templateData: z.record(z.string(), z.unknown()).optional(),
   isActive: z.boolean().optional(),
 });
+
+export const ExecuteRecurringSchema = z.object({
+  /** A past due day without a journal, instead of the current one (services/recurringExecute.ts runOccurrence). */
+  occurrenceDate: RecurringDaySchema.optional(),
+  /** With occurrenceDate: post although a nearby journal may have covered it (RECURRING_OCCURRENCE_DOUBTFUL). */
+  confirmDoubtful: z.boolean().optional(),
+});
+
+export const CatchUpRecurringSchema = z.object({
+  /** Last due day to post; required unless dryRun, so a run posts what its preview listed. */
+  until: RecurringDaySchema.optional(),
+  dryRun: z.boolean().optional().default(false),
+}).refine((v) => v.dryRun || v.until !== undefined, { message: 'Tanggal batas susulan (until) wajib diisi.', path: ['until'] });
 
 // Production Run
 // Cost component line used at production submit time. With standardId the server takes rate,

@@ -19,6 +19,18 @@ export const RECURRING_PARTY_NOT_ALLOWED = 'PARTY_NOT_ALLOWED';
 export const RECURRING_ALREADY_RAN = 'RECURRING_ALREADY_RAN';
 /** Manual run before the template's next due day (400, nothing posted or recorded). */
 export const RECURRING_NOT_DUE = 'RECURRING_NOT_DUE';
+/** Due run: more due days waiting than a template catches up on by itself; Finance confirms them (catch-up). */
+export const RECURRING_BACKLOG = 'RECURRING_BACKLOG';
+/** occurrenceDate that is no past due day of the template. */
+export const RECURRING_OCCURRENCE_INVALID = 'RECURRING_OCCURRENCE_INVALID';
+/** occurrenceDate less than one period away from an active journal that may have covered it (409 until confirmDoubtful). */
+export const RECURRING_OCCURRENCE_DOUBTFUL = 'RECURRING_OCCURRENCE_DOUBTFUL';
+/** Manual run of a template whose next due day is after its end date. */
+export const RECURRING_ENDED = 'RECURRING_ENDED';
+/** An active template must have a due day on or before its end date. */
+export const RECURRING_END_BEFORE_NEXT = 'RECURRING_END_BEFORE_NEXT';
+/** Catch-up of a template that is switched off. */
+export const RECURRING_INACTIVE = 'RECURRING_INACTIVE';
 
 export interface NextRunDateInput {
   /** YYYY-MM-DD as sent by the client. */
@@ -37,10 +49,29 @@ export type NextRunDateResult =
   | { ok: true; date: Date }
   | { ok: false; code: string; message: string };
 
-export function checkNextRunDate(input: NextRunDateInput): NextRunDateResult {
-  const parsed = parseDateParam(input.nextRunDate);
+/** YYYY-MM-DD of a day that exists, else null. */
+export function calendarDay(value: string): string | null {
+  const parsed = parseDateParam(value);
   // parseDateParam lets a day that does not exist roll over (2026-02-30 -> 2 March); compare the round trip.
-  const day = parsed && new Date(`${parsed}T00:00:00.000Z`).toISOString().slice(0, 10) === parsed ? parsed : null;
+  return parsed && new Date(`${parsed}T00:00:00.000Z`).toISOString().slice(0, 10) === parsed ? parsed : null;
+}
+
+/** calendarDay of an input field; throws RECURRING_DATE_INVALID when the day does not exist. */
+export function requireCalendarDay(value: string): string {
+  const day = calendarDay(value);
+  if (!day) throw new BusinessError(`Tanggal ${value} bukan tanggal kalender yang valid (YYYY-MM-DD).`, RECURRING_DATE_INVALID);
+  return day;
+}
+
+/** Throws RECURRING_END_BEFORE_NEXT when an active template would have no due day left. */
+export function assertEndCoversNextRun(endDay: string | null, nextRunDay: string): void {
+  if (endDay !== null && endDay < nextRunDay) {
+    throw new BusinessError(`Tanggal akhir ${endDay} sebelum jatuh tempo berikutnya ${nextRunDay}. Isi tanggal akhir yang lebih lambat atau kosongkan.`, RECURRING_END_BEFORE_NEXT);
+  }
+}
+
+export function checkNextRunDate(input: NextRunDateInput): NextRunDateResult {
+  const day = calendarDay(input.nextRunDate);
   if (!day) {
     return { ok: false, code: RECURRING_DATE_INVALID, message: 'Tanggal berikutnya harus berupa tanggal kalender yang valid (YYYY-MM-DD).' };
   }

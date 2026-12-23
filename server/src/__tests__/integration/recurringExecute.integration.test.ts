@@ -35,7 +35,8 @@ vi.mock('../../services/telegramService', () => ({
   pushTelegramToUser: vi.fn(async () => undefined),
 }));
 
-import { runDueTemplates, runRecurringTemplate, RECURRING_FAILED_NOTIFICATION } from '../../services/recurringExecute';
+import { runDueTemplates, runRecurringTemplate } from '../../services/recurringExecute';
+import { RECURRING_FAILED_NOTIFICATION } from '../../services/recurringNotices';
 import { voidJournalInTx } from '../../utils/journalCancel';
 import recurringRouter from '../../routes/recurring';
 

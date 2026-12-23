@@ -168,6 +168,12 @@ export const DENY_RULES: DenyRule[] = [
     reason: 'Memastikan banyak aset lama sekaligus dari CSV yang disiapkan akuntan (akumulasi awal dan jurnal per aset, semua atau tidak sama sekali). Agen memakai fa_confirm_legacy per aset supaya tiap angkanya dikonfirmasi.',
   },
   {
+    id: 'recurring-catch-up',
+    category: 'destruktif-sistem',
+    exact: ['POST /api/recurring/:id/catch-up'],
+    reason: 'Konfirmasi susulan banyak jatuh tempo sekaligus (posting jurnal di atas batas otomatis). Keuangan harus meninjau daftar tanggalnya, jadi hanya lewat tombol Susulkan di halaman Transaksi Berulang.',
+  },
+  {
     id: 'settings-infra',
     category: 'infra',
     exact: ['GET /api/settings/runtime', 'GET /api/settings/check-update', 'POST /api/settings/company/onboarding'],

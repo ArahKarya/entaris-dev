@@ -27,6 +27,8 @@ function typeToSchema(type: string, enumVals?: string[], fields?: ToolParam[]): 
 
 function paramSchema(p: ToolParam): JsonSchema {
   const s = typeToSchema(p.type, p.enum, p.fields);
+  // The param's own description says what null does, so it replaces the generic one of the type.
+  if (p.nullable && typeof s.type === 'string') return { ...s, type: [s.type, 'null'], ...(p.description && { description: p.description }) };
   return p.description && !s.description ? { ...s, description: p.description } : s;
 }
 

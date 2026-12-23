@@ -62,10 +62,12 @@ export function validateArgs(tool: ToolDef, args: Record<string, unknown>): stri
  * Susun request HTTP dari tool + args:
  *  - `:param` di path disubstitusi dari args (wajib; bukan '.'/'..' agar tak keluar rute)
  *  - sisanya → query (GET/DELETE atau param ber-`in: query`) atau body JSON
+ *  - nilai kosong dibuang, kecuali null untuk param body `nullable` (= kosongkan field)
  */
 export function buildRequest(tool: ToolDef, args: Record<string, unknown>): BuiltRequest {
   const [method, rawPath] = tool.handler.split(' ');
   const inByName = new Map((tool.params ?? []).map((p) => [p.name, p.in]));
+  const clearable = new Set((tool.params ?? []).filter((p) => p.nullable && p.in === 'body').map((p) => p.name));
   const usedInPath = new Set<string>();
   const missing: string[] = [];
 
@@ -87,7 +89,7 @@ export function buildRequest(tool: ToolDef, args: Record<string, unknown>): Buil
   const qs = new URLSearchParams();
   const body: Record<string, unknown> = {};
   for (const [k, v] of Object.entries(args)) {
-    if (usedInPath.has(k) || isEmpty(v)) continue;
+    if (usedInPath.has(k) || (isEmpty(v) && !(v === null && clearable.has(k)))) continue;
     const where = inByName.get(k) ?? (readsInQuery ? 'query' : 'body');
     if (where === 'path') continue; // param path yang tak muncul di handler: abaikan
     if (where === 'query') {

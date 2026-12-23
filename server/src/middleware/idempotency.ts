@@ -67,7 +67,7 @@ const POSTING_ROUTES: readonly RegExp[] = [
   /^\/payment-requests\/eam\/[^/]+\/[^/]+\/pay$/,
   /^\/project-guarantees$/,
   /^\/project-guarantees\/[^/]+\/settle$/,
-  /^\/recurring\/[^/]+\/execute$/,
+  /^\/recurring\/[^/]+\/(execute|catch-up)$/,
   /^\/ga\/vehicle\/assets\/[^/]+\/services$/,
   /^\/ga\/vehicle\/assets\/[^/]+\/services\/[^/]+\/journal$/,
 ];

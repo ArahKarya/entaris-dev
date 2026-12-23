@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { anchorDayToStore, nextOccurrence } from '../recurringSchedule';
+import { anchorDayToStore, catchUpLimit, dueDaysThrough, isOccurrence, nextOccurrence, onePeriodBefore, type DueSchedule } from '../recurringSchedule';
 
 /** The due day itself and the `n` that follow it. */
 function run(frequency: string, start: string, anchor: number | null, n: number): string[] {
@@ -77,5 +77,52 @@ describe('anchorDayToStore', () => {
   it('a daily template switched to monthly takes the day of its next run', () => {
     const previous = { frequency: 'daily', nextRunDay: '2026-05-12', dayOfMonth: null };
     expect(anchorDayToStore({ frequency: 'monthly', nextRunDay: '2026-05-12', previous })).toBe(12);
+  });
+});
+
+const schedule = (over: Partial<DueSchedule> = {}): DueSchedule =>
+  ({ frequency: 'monthly', nextDay: '2026-01-31', anchorDay: 31, endDay: null, ...over });
+
+describe('dueDaysThrough', () => {
+  it('lists the due days up to and including the day, and none before the next one', () => {
+    expect(dueDaysThrough(schedule(), '2026-03-31')).toEqual(['2026-01-31', '2026-02-28', '2026-03-31']);
+    expect(dueDaysThrough(schedule(), '2026-01-30')).toEqual([]);
+  });
+
+  it('stops at the end date, the end date included', () => {
+    expect(dueDaysThrough(schedule({ endDay: '2026-02-28' }), '2026-12-31')).toEqual(['2026-01-31', '2026-02-28']);
+    expect(dueDaysThrough(schedule({ endDay: '2026-02-27' }), '2026-12-31')).toEqual(['2026-01-31']);
+  });
+
+  it('automatic limits: 7 daily, 4 weekly, 3 monthly or longer', () => {
+    expect(['daily', 'weekly', 'monthly', 'quarterly', 'yearly'].map(catchUpLimit)).toEqual([7, 4, 3, 3, 3]);
+  });
+});
+
+describe('onePeriodBefore', () => {
+  it('goes one period back; the last day of a month goes back to a last day', () => {
+    const cases: [string, string, string][] = [
+      ['daily', '2026-03-01', '2026-02-28'], ['weekly', '2026-03-02', '2026-02-23'],
+      ['monthly', '2026-04-15', '2026-03-15'], ['monthly', '2026-04-30', '2026-03-31'], ['monthly', '2026-03-31', '2026-02-28'],
+      ['monthly', '2026-03-30', '2026-02-28'], ['quarterly', '2026-01-31', '2025-10-31'], ['yearly', '2028-02-29', '2027-02-28'],
+    ];
+    for (const [frequency, day, before] of cases) expect(onePeriodBefore(frequency, day), `${frequency} ${day}`).toBe(before);
+  });
+});
+
+describe('isOccurrence', () => {
+  it('monthly: the anchor day, capped in short months', () => {
+    const s = schedule({ nextDay: '2026-05-31' });
+    expect(['2026-02-28', '2026-04-30', '2024-02-29'].every((day) => isOccurrence(s, day))).toBe(true);
+    expect(['2026-02-27', '2026-03-28', '2026-03-30'].some((day) => isOccurrence(s, day))).toBe(false);
+  });
+
+  it('quarterly and yearly: only their own months; weekly: only its weekday', () => {
+    const quarterly = schedule({ frequency: 'quarterly', nextDay: '2026-04-30' });
+    expect([isOccurrence(quarterly, '2026-01-31'), isOccurrence(quarterly, '2025-10-31'), isOccurrence(quarterly, '2026-03-31')]).toEqual([true, true, false]);
+    const yearly = schedule({ frequency: 'yearly', nextDay: '2028-02-29', anchorDay: 29 });
+    expect([isOccurrence(yearly, '2027-02-28'), isOccurrence(yearly, '2027-03-29')]).toEqual([true, false]);
+    const weekly = schedule({ frequency: 'weekly', nextDay: '2026-01-15', anchorDay: null });
+    expect([isOccurrence(weekly, '2026-01-08'), isOccurrence(weekly, '2026-01-09')]).toEqual([true, false]);
   });
 });
