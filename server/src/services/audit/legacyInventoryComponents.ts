@@ -96,9 +96,26 @@ async function classParts(tx: Tx, idByNumber: ReadonlyMap<string, string>): Prom
   }));
 }
 
+/**
+ * Runs costed at the batch before the value ledger: posted before the item's ValuationBaseline row, which took
+ * their difference in. A later input went out at the book average, whatever the replay says. An item without
+ * that row needs no other cut: the release wrote one wherever the movements did not explain the value.
+ */
+async function oldBatchCostRuns(tx: Tx) {
+  const runs = (await findBatchCostRuns(tx)).filter((r) => !new Decimal(r.difference).isZero());
+  const baselines = await tx.stockMovement.groupBy({
+    by: ['itemId'], where: { ...baselineWhere, itemId: { in: [...new Set(runs.map((r) => r.itemId))] } }, _max: { createdAt: true },
+  });
+  const baselineAt = new Map(baselines.map((b) => [b.itemId, b._max.createdAt]));
+  return runs.filter((r) => {
+    const at = baselineAt.get(r.itemId);
+    return at ? r.postedAt < at : false;
+  });
+}
+
 /** Production runs costed at the batch (E6-R3), and those cancelled or edited after their output went out (E6-R10). */
 async function productionParts(tx: Tx): Promise<Part[]> {
-  const batch = (await findBatchCostRuns(tx)).filter((r) => !new Decimal(r.difference).isZero());
+  const batch = await oldBatchCostRuns(tx);
   const used = (await findProductionOutputUsed(tx)).findings.filter((f) => f.estimatedTrueUp === null || !new Decimal(f.estimatedTrueUp).isZero());
   const items = await tx.inventoryItem.findMany({ where: { id: { in: used.map((f) => f.itemId) } }, select: { id: true, accountId: true } });
   const role = await inventoryAccountFor(tx, { accountId: null });

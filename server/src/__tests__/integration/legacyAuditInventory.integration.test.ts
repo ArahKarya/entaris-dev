@@ -32,9 +32,10 @@ import { findEmployeeAdvanceDiffs } from '../../services/employeeAdvanceCheck';
 import { registerAdvanceOpeningInTx } from '../../services/employeeAdvanceOpening';
 import { registerExistingGuaranteeInTx } from '../../services/guarantees/guaranteeOpening';
 import { findGuaranteeRegisterDiffs } from '../../services/guarantees/guaranteeRegisterCheck';
-import { postOutbound } from '../../services/inventory/inventoryLedger';
+import { postOutbound, postRevaluation } from '../../services/inventory/inventoryLedger';
 import { DOCUMENT_RULE } from '../../services/ledger/accountGuard';
 import { invalidatePermissionCache } from '../../services/permissionService';
+import { findBatchCostRuns } from '../../services/production/productionAudit';
 import { systemAccounts } from '../../services/systemAccounts';
 import { createTemporaryNoteInTx, linkTemporaryNotesToDoInTx } from '../../services/temporaryDeliveryNote';
 import { seedStock } from '../helpers/inventoryFixture';
@@ -148,7 +149,10 @@ async function partiallyBilledNote(tx: Tx, w: InventoryWorld) {
   return { bran, note, invoice, line };
 }
 
-/** On the production account: an input that left at its batch cost, and a run cancelled after half its output was sold. */
+/**
+ * On the production account: an input that left at its batch cost before the baseline, two that left at the
+ * book average of the value ledger, and a run cancelled after half its output was sold.
+ */
 async function oldProductionRuns(tx: Tx, w: InventoryWorld) {
   const [paddy, rice] = [await addItem(tx, 'GKP', w.others.production), await addItem(tx, 'HASIL', w.others.production)];
   const runOf = (isCancelled: boolean) => tx.productionRun.create({ data: { runNumber: `PR-LI-${tag()}`, date: at('03-02'), isCancelled, fiscalYearId: w.fyId, createdById: w.userId } });
@@ -157,13 +161,29 @@ async function oldProductionRuns(tx: Tx, w: InventoryWorld) {
   const batch = await movement(tx, w, { itemId: paddy.id, day: '03-01', createdAt: at('03-01'), quantity: 100, unitCost: 6_000, totalValue: 600_000, valueDelta: 600_000 });
   await movement(tx, w, { itemId: paddy.id, day: '03-02', createdAt: at('03-02'), movementType: 'Out', quantity: 50, unitCost: 7_000, totalValue: 350_000, valueDelta: -350_000,
     sourceMovementId: batch.id, ...of(batchRun) });
+  // The baseline takes the 50.000 in. A price revision raises the average to 6.500, and the next run picks the same batch at it.
+  await movement(tx, w, { itemId: paddy.id, day: '06-01', createdAt: at('06-01'), warehouseId: null, movementType: 'Revaluation', totalValue: 50_000, valueDelta: 50_000,
+    referenceType: 'ValuationBaseline' });
+  await movement(tx, w, { itemId: paddy.id, day: '07-01', createdAt: at('07-01'), warehouseId: null, movementType: 'Revaluation', totalValue: 25_000, valueDelta: 25_000,
+    referenceType: 'PurchaseRevision', referenceId: `IT-LI-${tag()}` });
+  const revisedRun = await runOf(false);
+  await movement(tx, w, { itemId: paddy.id, day: '07-02', createdAt: at('07-02'), movementType: 'Out', quantity: 10, unitCost: 6_500, totalValue: 65_000, valueDelta: -65_000,
+    sourceMovementId: batch.id, ...of(revisedRun) });
+  await tx.inventoryItem.update({ where: { id: paddy.id }, data: { currentStock: 40, stockValue: 260_000, averageCost: 6_500 } });
+  // The same on an item first stocked on the value ledger: no baseline, posted by the ledger itself.
+  const fresh = await addItem(tx, 'GKPBARU', w.others.production);
+  const freshRun = await runOf(false);
+  const [on, by] = [{ date: at('07-03'), fiscalYearId: w.fyId, createdById: w.userId }, { itemId: fresh.id, warehouseId: w.warehouseA.id }];
+  const picked = await seedStock(tx, { ...by, qty: 100, avg: 10_000, date: `${Y}-07-03`, fiscalYearId: w.fyId, userId: w.userId });
+  await postRevaluation(tx, { ...on, itemId: fresh.id, delta: 50_000, referenceType: 'PurchaseRevision', referenceId: `IT-LI-${tag()}` });
+  await postOutbound(tx, { ...on, ...by, movementType: 'Out', quantity: 50, sourceMovementId: picked.movementId, offsetAccountId: w.offset, ...of(freshRun) });
   // Beras 1.000 kg @10.000, output 1.000 kg @12.000, 500 kg sold at 11.000, then the run is cancelled (E6-R10).
   await movement(tx, w, { itemId: rice.id, day: '03-01', createdAt: at('03-01'), quantity: 1_000, unitCost: 10_000, totalValue: 10 * JT, valueDelta: 10 * JT });
   await movement(tx, w, { itemId: rice.id, day: '03-02', createdAt: at('03-02'), updatedAt: at('03-04'), isCancelled: true, quantity: 1_000, unitCost: 12_000,
     totalValue: 12 * JT, valueDelta: 12 * JT, ...of(cancelledRun) });
   await movement(tx, w, { itemId: rice.id, day: '03-03', createdAt: at('03-03'), movementType: 'Out', quantity: 500, unitCost: 11_000, totalValue: 5.5 * JT, valueDelta: -5.5 * JT });
   await tx.inventoryItem.update({ where: { id: rice.id }, data: { currentStock: 500 } });
-  return { batchRun, cancelledRun };
+  return { batchRun, cancelledRun, ledgerRuns: [revisedRun, freshRun] };
 }
 
 /** On the purchase account: a service line of 5 jt, and a price revision of 2 jt left active on a cancelled invoice. */
@@ -195,12 +215,13 @@ d('legacy inventory audit (read-only)', () => {
       const year = await tx.fiscalYear.findUniqueOrThrow({ where: { id: w.fyId } });
       const { bran, note, invoice, line } = await partiallyBilledNote(tx, w);
 
-      // The same opening stock imported twice, and once for another item.
+      // The same opening stock imported twice, then 10 kg in another warehouse and 5 kg more in the first; and once for another item.
       const [twice, once] = [await addItem(tx, 'AWAL2', w.others.loose), await addItem(tx, 'AWAL1', w.others.loose)];
-      const opening = (itemId: string, minute: number) => movement(tx, w, {
-        itemId, day: '01-01', createdAt: new Date(at('01-01').getTime() + minute * 60_000), quantity: 10, valueDelta: 120_000, totalValue: 120_000, referenceType: 'OpeningBalance',
+      const opening = (itemId: string, minute: number, over: { quantity?: number; warehouseId?: string } = {}) => movement(tx, w, {
+        itemId, day: '01-01', createdAt: new Date(at('01-01').getTime() + minute * 60_000), quantity: 10, valueDelta: 120_000, totalValue: 120_000, referenceType: 'OpeningBalance', ...over,
       });
       const [first, repeated, single] = [await opening(twice.id, 1), await opening(twice.id, 2), await opening(once.id, 3)];
+      const [elsewhere, more] = [await opening(twice.id, 4, { warehouseId: w.warehouseB.id }), await opening(twice.id, 5, { quantity: 5 })];
 
       // An old count that revalued stock in its journal only, and one without a revaluation.
       const variance = (await tx.account.create({ data: { name: 'IT-LI SELISIH', accountNumber: `IT-LI-SLS-${tag()}`, accountType: 'EXPENSE', rootType: 'EXPENSE' } })).id;
@@ -221,7 +242,11 @@ d('legacy inventory audit (read-only)', () => {
       const linked = [await temporary(6, short), await temporary(4, short)];
       await temporary(5, full);
 
-      const { batchRun, cancelledRun } = await oldProductionRuns(tx, w);
+      const { batchRun, cancelledRun, ledgerRuns } = await oldProductionRuns(tx, w);
+      // An average that is not value / stock: neither the ledger nor the value book is off by it.
+      const averaged = await addItem(tx, 'RATA', w.others.production);
+      await movement(tx, w, { itemId: averaged.id, day: '03-01', createdAt: at('03-01'), quantity: 10, unitCost: 100, totalValue: 1_000, valueDelta: 1_000 });
+      await tx.inventoryItem.update({ where: { id: averaged.id }, data: { currentStock: 10, stockValue: 1_000, averageCost: 90 } });
       const { service, revision } = await oldPurchaseInvoices(tx, w);
 
       // The world's account: baseline of 300.000 on 1 June, 70.000 by journal in August, document-typed rows, stock no warehouse holds.
@@ -243,9 +268,10 @@ d('legacy inventory audit (read-only)', () => {
       const numberOf = async (id: string) => (await tx.account.findUniqueOrThrow({ where: { id } })).accountNumber;
       const [inventory, production, purchase] = [await numberOf(w.accounts.inventory.id), await numberOf(w.others.production), await numberOf(w.others.purchase)];
 
-      const openings = rows('opening-stock-dupes').filter((r) => [first.id, repeated.id, single.id].includes(r.key));
+      const openings = rows('opening-stock-dupes').filter((r) => [first, repeated, single, elsewhere, more].some((m) => m.id === r.key));
       expect(openings.map((r) => [r.cause, r.key, r.quantity, r.amount, r.fiscalYear, r.yearClosed])).toEqual([
         ['first-opening', first.id, '10', '120000.00', year.name, false], ['repeated-opening', repeated.id, '10', '120000.00', year.name, false],
+        ['opening-other-warehouse', elsewhere.id, '10', '120000.00', year.name, false], ['opening-differs', more.id, '5', '120000.00', year.name, false],
       ]);
 
       expect(rows('opname-revaluation').filter((r) => [revalued.id, counted.id].includes(r.key)).map((r) => [r.cause, r.document, r.amount]))
@@ -278,9 +304,13 @@ d('legacy inventory audit (read-only)', () => {
       expect(part(inventory, 'class-a-doc-typed-duplicate')).toEqual([['11000.00', ...before]]);
       expect(part(inventory, 'class-r-do-uninvoiced')).toEqual([['130000.00', ...before]]);
       // Classes B and C add up to the gap; the causes below are inside them.
-      const additive = partsOf(inventory).filter((r) => /^class-[bc]-/.test(r.cause)).reduce((s, r) => s.plus(r.amount ?? 0), new Decimal(0));
-      expect(additive.toFixed(2)).toBe('-130000.00');
+      const additive = (account: string) => partsOf(account).filter((r) => /^class-[bc]-/.test(r.cause)).reduce((s, r) => s.plus(r.amount ?? 0), new Decimal(0)).toFixed(2);
+      expect(additive(inventory)).toBe('-130000.00');
+      expect(additive(production)).toBe(components.find((r) => r.key === w.others.production && r.cause === 'gap-today')?.amount);
 
+      // The replay shows a difference on the runs of the value ledger too, but they went out at the book average.
+      const replayed = (await findBatchCostRuns(tx)).filter((r) => ledgerRuns.some((run) => run.id === r.runId)).map((r) => r.difference);
+      expect(replayed.sort()).toEqual(['25000.00', '5000.00']);
       expect(part(production, 'cause-batch-cost-run')).toEqual([['-50000.00', ...before]]);
       expect(part(production, 'cause-run-cancelled-or-edited')).toEqual([['-500000.00', ...before]]);
       expect(part(purchase, 'cause-pi-service-line')).toEqual([['5000000.00', ...before]]);

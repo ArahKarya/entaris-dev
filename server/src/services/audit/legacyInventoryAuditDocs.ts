@@ -20,10 +20,25 @@ async function accountNumbers(tx: Tx): Promise<(item: { account: { accountNumber
   return (item) => item.account?.accountNumber ?? account?.accountNumber ?? null;
 }
 
+interface Opening {
+  warehouseId: string | null;
+  quantity: Prisma.Decimal;
+  valueDelta: Prisma.Decimal;
+}
+
+/** Why an opening is listed, given the older ones of its item. An import may hold one row per warehouse, so only an exact repeat is called one. */
+function openingCause(row: Opening, older: readonly Opening[]): string {
+  if (older.length === 0) return 'first-opening';
+  if (older.some((o) => o.warehouseId === row.warehouseId && o.quantity.equals(row.quantity) && o.valueDelta.equals(row.valueDelta))) return 'repeated-opening';
+  const elsewhere = row.warehouseId !== null && older.every((o) => o.warehouseId !== null && o.warehouseId !== row.warehouseId);
+  return elsewhere ? 'opening-other-warehouse' : 'opening-differs';
+}
+
 /**
  * E3-R18: the opening balance movements of every item that has more than one active (the old import could
- * run twice). The oldest one is `first-opening`, the others `repeated-opening`; which one is wrong is the
- * accountant's call.
+ * run twice). The oldest one is `first-opening`; a later one is `repeated-opening` when an older one has the
+ * same warehouse, quantity and value, `opening-other-warehouse` when it is the first in its warehouse (it can
+ * be legitimate stock), else `opening-differs`. Which one is wrong is the accountant's call.
  */
 export async function openingStockDupes(tx: Tx): Promise<LegacyInventoryFinding[]> {
   const active = { referenceType: 'OpeningBalance', isCancelled: false };
@@ -31,7 +46,7 @@ export async function openingStockDupes(tx: Tx): Promise<LegacyInventoryFinding[
   const rows = await tx.stockMovement.findMany({
     where: { ...active, itemId: { in: items.map((i) => i.itemId) } },
     select: {
-      id: true, movementNumber: true, date: true, itemId: true, quantity: true, valueDelta: true, item: itemSelect,
+      id: true, movementNumber: true, date: true, itemId: true, warehouseId: true, quantity: true, valueDelta: true, item: itemSelect,
       warehouse: { select: { name: true } }, journalEntry: { select: { entryNumber: true, status: true } },
     },
     orderBy: [{ item: { code: 'asc' } }, { createdAt: 'asc' }, { movementNumber: 'asc' }],
@@ -39,11 +54,11 @@ export async function openingStockDupes(tx: Tx): Promise<LegacyInventoryFinding[
   const [origin, accountOf] = [await originYears(tx), await accountNumbers(tx)];
   return rows.map((r) => {
     const own = rows.filter((o) => o.itemId === r.itemId);
-    const position = own.indexOf(r) + 1;
+    const index = own.indexOf(r);
     return finding({
-      cause: position === 1 ? 'first-opening' : 'repeated-opening', key: r.id, document: r.movementNumber, date: businessDay(r.date), ...origin(r.date),
+      cause: openingCause(r, own.slice(0, index)), key: r.id, document: r.movementNumber, date: businessDay(r.date), ...origin(r.date),
       account: accountOf(r.item), item: r.item.code, quantity: r.quantity.toString(), amount: money(r.valueDelta),
-      detail: `${r.item.name}: opening ${position} of ${own.length}, ${r.warehouse?.name ?? 'no warehouse'}, `
+      detail: `${r.item.name}: opening ${index + 1} of ${own.length}, ${r.warehouse?.name ?? 'no warehouse'}, `
         + `journal ${r.journalEntry ? `${r.journalEntry.entryNumber} ${r.journalEntry.status}` : 'none'}`,
     });
   });
