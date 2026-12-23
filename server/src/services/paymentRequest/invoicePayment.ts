@@ -118,3 +118,33 @@ export async function submitInvoicePaymentInTx(
   });
   return { payment, journal: journalEntry! };
 }
+
+/**
+ * Takes deleted invoices and payments (old dummy data only) off the requests that name them; both keys
+ * are RESTRICT. The request keeps its number and history. An open or paid one is cancelled: it has no
+ * expense lines, so without its invoice there is nothing left to pay.
+ */
+export async function releaseDeletedInvoicesInTx(
+  tx: Tx,
+  deleted: { invoiceIds: readonly string[]; paymentIds: readonly string[] },
+  actorId: string,
+): Promise<void> {
+  const released = await tx.paymentRequest.updateManyAndReturn({
+    where: { OR: [{ purchaseInvoiceId: { in: [...deleted.invoiceIds] } }, { paymentId: { in: [...deleted.paymentIds] } }] },
+    data: { purchaseInvoiceId: null, paymentId: null },
+    select: { id: true, status: true },
+  });
+  const live = released.filter((r) => r.status !== 'REJECTED' && r.status !== 'CANCELLED');
+  if (live.length === 0) return;
+  const note = 'Invoice Pembelian dummy di pengajuan ini dihapus lewat Hapus data dummy.';
+  await tx.paymentRequest.updateMany({
+    where: { id: { in: live.map((r) => r.id) } },
+    data: {
+      status: 'CANCELLED', cancelledAt: new Date(), lastNote: note,
+      paidAt: null, paidById: null, paymentDate: null, cashAccountId: null, paymentReference: null,
+    },
+  });
+  await tx.paymentRequestHistory.createMany({
+    data: live.map((r) => ({ paymentRequestId: r.id, action: 'CANCEL', actorId, fromStatus: r.status, toStatus: 'CANCELLED', note })),
+  });
+}

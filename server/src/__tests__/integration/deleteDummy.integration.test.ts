@@ -5,8 +5,9 @@
  * the delete; the dummy party, invoice, journal and every ledger row of them go, including a row
  * referencing the dummy journal (no orphan). Only the accounts that lost ledger rows are
  * recalculated. Dummy rows in a closed fiscal year are refused with 409 and nothing is deleted;
- * a dummy journal dated outside every fiscal year is still deleted. The route needs
- * approval.bypass on top of settings edit. POST /generate-dummy no longer exists.
+ * a dummy journal dated outside every fiscal year is still deleted. Payment requests that name a
+ * dummy purchase invoice are kept without it, cancelled when still open or paid (PR-10.P5b). The route
+ * needs approval.bypass on top of settings edit. POST /generate-dummy no longer exists.
  *
  * Fixture year 2181 (plan §5.2). Everything runs in a rollback transaction; the route's own
  * transaction is a savepoint (route harness).
@@ -19,6 +20,7 @@ import { Pool } from 'pg';
 import { callRoute, txPrismaProxy, type Tx } from '../helpers/routeHarness';
 import { createFiscalYear } from '../helpers/periodFixture';
 import { createCapUser } from '../helpers/rbacFixture';
+import { createPaymentFlowWorld, purchaseInvoice } from '../helpers/paymentFlowFixture';
 import { systemAccountNumber } from '../helpers/systemAccountNumbers';
 import { PERIOD_CLOSED } from '../../utils/periodGuard';
 import { DUMMY_LEDGER_MARKERS } from '../../services/dummyJournalMatch';
@@ -27,6 +29,8 @@ const state = vi.hoisted(() => ({ tx: null as Tx | null }));
 vi.mock('../../lib/prisma', () => ({ prisma: txPrismaProxy(state) }));
 
 import { invalidatePermissionCache } from '../../services/permissionService';
+import { payPaymentRequestInTx } from '../../services/paymentRequestService';
+import { systemAccounts } from '../../services/systemAccounts';
 import dummyDataRouter from '../../routes/settings/dummyData';
 import demoDataRouter from '../../routes/settings/demoData';
 import settingsRouter from '../../routes/settings';
@@ -82,6 +86,7 @@ async function inRollback(fn: (tx: Tx) => Promise<void>) {
       } finally {
         state.tx = null;
         invalidatePermissionCache();
+        systemAccounts.invalidateCache();
       }
       throw new RollbackSentinel();
     }, { timeout: 30000 });
@@ -256,6 +261,50 @@ d('delete-dummy: legacy dummy data cleanup (E7-R13)', () => {
       expect(await tx.journalEntry.findUnique({ where: { id: dummy.journal.id } })).not.toBeNull();
       expect(await tx.accountingLedgerEntry.count({ where: { referenceId: real.id } })).toBe(2);
       expect(await tx.accountingLedgerEntry.count({ where: { referenceId: { in: [dummy.invoice.id, dummy.journal.id] } } })).toBe(3);
+    });
+  }, 60000);
+
+  it('releases the payment requests that name a dummy purchase invoice, paid or not, and leaves the others alone', async () => {
+    await inRollback(async (tx) => {
+      const w = await createPaymentFlowWorld(tx, Y);
+      const actor = await manager(tx);
+      const invoice = await purchaseInvoice(tx, w, { day: `${Y}-03-10`, amount: DUMMY_AMOUNT });
+      const real = await purchaseInvoice(tx, w, { day: `${Y}-03-10`, amount: DUMMY_AMOUNT, partyId: w.supplierB.id });
+      await tx.party.update({ where: { id: w.supplierA.id }, data: { isDummy: true } });
+      await tx.purchaseInvoice.update({ where: { id: invoice.id }, data: { isDummy: true } });
+      const posted = await tx.accountingLedgerEntry.findFirstOrThrow({ where: { partyId: w.supplierA.id, referenceType: 'JournalEntry' } });
+      await tx.journalEntry.update({ where: { id: posted.referenceId }, data: { isDummy: true } });
+      const type = await tx.paymentRequestType.create({ data: { code: `ITDD-${tag()}`, name: 'IT-DD', kind: 'VENDOR_PAYMENT' } });
+      const request = async (status: string, purchaseInvoiceId: string, partyId: string) =>
+        (await tx.paymentRequest.create({
+          data: {
+            number: `IT-DD-${tag()}`, requesterId: w.userId, typeId: type.id, payeeKind: 'VENDOR', partyId, payeeName: 'IT-DD Supplier',
+            purpose: 'Bayar tagihan', totalAmount: DUMMY_AMOUNT / 2, purchaseInvoiceId, status,
+          },
+        })).id;
+      const paid = await request('APPROVED', invoice.id, w.supplierA.id);
+      await payPaymentRequestInTx(tx, paid, { id: actor.userId, role: actor.role, isSuperAdmin: false, isFinance: true }, { cashAccountId: w.accounts.cash.id, paymentDate: `${Y}-05-20` });
+      const { paymentId } = await tx.paymentRequest.findUniqueOrThrow({ where: { id: paid } });
+      expect(paymentId).not.toBeNull();
+      const draft = await request('DRAFT', invoice.id, w.supplierA.id);
+      const rejected = await request('REJECTED', invoice.id, w.supplierA.id);
+      const other = await request('APPROVED', real.id, w.supplierB.id);
+
+      const r = await callRoute(dummyDataRouter, 'post', '/delete-dummy', actor);
+      expect(r.status, JSON.stringify(r.body)).toBe(200);
+      expect(r.body.results).toMatchObject({ parties: 1, purchaseInvoices: 1, payments: 1 });
+      expect(await tx.payment.findUnique({ where: { id: paymentId! } })).toBeNull();
+      expect(await tx.purchaseInvoice.findUnique({ where: { id: invoice.id } })).toBeNull();
+
+      const requestOf = (id: string) => tx.paymentRequest.findUniqueOrThrow({ where: { id }, include: { history: true } });
+      const released = { purchaseInvoiceId: null, paymentId: null };
+      expect(await requestOf(paid)).toMatchObject({ ...released, status: 'CANCELLED', cancelledAt: expect.any(Date), paidAt: null, paymentDate: null, cashAccountId: null });
+      expect((await requestOf(paid)).history).toContainEqual(
+        expect.objectContaining({ action: 'CANCEL', actorId: actor.userId, fromStatus: 'PAID', toStatus: 'CANCELLED', note: expect.stringContaining('dummy') }),
+      );
+      expect(await requestOf(draft)).toMatchObject({ ...released, status: 'CANCELLED', history: [{ action: 'CANCEL', fromStatus: 'DRAFT' }] });
+      expect(await requestOf(rejected)).toMatchObject({ ...released, status: 'REJECTED', cancelledAt: null, history: [] });
+      expect(await requestOf(other)).toMatchObject({ purchaseInvoiceId: real.id, status: 'APPROVED', history: [] });
     });
   }, 60000);
 
