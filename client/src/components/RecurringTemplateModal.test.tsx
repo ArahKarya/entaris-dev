@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 
 const { put, get, post } = vi.hoisted(() => ({ put: vi.fn(), get: vi.fn(), post: vi.fn() }));
@@ -7,9 +7,9 @@ vi.mock('../lib/api', () => ({ default: { put, get, post } }));
 
 import RecurringTemplateModal from './RecurringTemplateModal';
 
-const template = (dayOfMonth: number, nextRunDate: string) => ({
+const template = (dayOfMonth: number, nextRunDate: string, endDate: string | null = null) => ({
   id: 'tpl-1', name: 'Sewa gudang', templateType: 'journal', frequency: 'monthly', dayOfMonth, isActive: true,
-  nextRunDate: `${nextRunDate}T00:00:00.000Z`,
+  nextRunDate: `${nextRunDate}T00:00:00.000Z`, endDate: endDate && `${endDate}T00:00:00.000Z`,
   templateData: {
     narration: 'Sewa gudang',
     items: [
@@ -21,17 +21,21 @@ const template = (dayOfMonth: number, nextRunDate: string) => ({
 
 beforeEach(() => {
   put.mockReset().mockResolvedValue({ data: {} });
-  get.mockReset().mockResolvedValue({ data: { data: [] } });
+  get.mockReset().mockImplementation(async (url: string) =>
+    ({ data: url === '/recurring/schedule-preview' ? { dueDays: [], ends: false } : { data: [] } }));
 });
 
-function renderEdit(dayOfMonth: number, nextRunDate: string) {
+function renderModal(editTemplate: ReturnType<typeof template> | null) {
   const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   render(
     <QueryClientProvider client={qc}>
-      <RecurringTemplateModal isOpen onClose={vi.fn()} editTemplate={template(dayOfMonth, nextRunDate)} />
+      <RecurringTemplateModal isOpen onClose={vi.fn()} editTemplate={editTemplate} />
     </QueryClientProvider>,
   );
 }
+
+const renderEdit = (dayOfMonth: number, nextRunDate: string, endDate: string | null = null) =>
+  renderModal(template(dayOfMonth, nextRunDate, endDate));
 
 const typeDate = (from: string, to: string) => fireEvent.change(screen.getByDisplayValue(from), { target: { value: to } });
 
@@ -68,5 +72,59 @@ describe('RecurringTemplateModal (edit): day of month', () => {
     const body = await saved();
     expect(body.dayOfMonth).toBe(10);
     expect(body).not.toHaveProperty('nextRunDate');
+  });
+});
+
+describe('RecurringTemplateModal: end date and preview', () => {
+  const endField = () => screen.getByLabelText('Tanggal Akhir');
+
+  it('sends the end date only when it changed, and null when it is cleared', async () => {
+    renderEdit(10, '2455-01-10', '2455-06-30');
+    expect(endField()).toHaveValue('30/06/2455');
+    expect(await saved()).not.toHaveProperty('endDate');
+    put.mockClear();
+    fireEvent.change(endField(), { target: { value: '' } });
+    expect(await saved()).toMatchObject({ endDate: null });
+    put.mockClear();
+    fireEvent.change(endField(), { target: { value: '31/12/2455' } });
+    expect(await saved()).toMatchObject({ endDate: '2455-12-31' });
+  });
+
+  it.each(['31/06/2455', '30/06/245'])('does not save %s as a cleared end date', async (typed) => {
+    renderEdit(10, '2455-01-10', '2455-06-30');
+    fireEvent.change(endField(), { target: { value: typed } });
+    fireEvent.click(screen.getByRole('button', { name: 'Simpan Perubahan' }));
+    expect(await screen.findByText('Tanggal akhir belum lengkap atau tidak ada di kalender.')).toBeInTheDocument();
+    expect(endField()).toHaveValue(typed);
+    expect(endField()).toBeInvalid();
+    expect(put).not.toHaveBeenCalled();
+    fireEvent.change(endField(), { target: { value: '30/09/2455' } });
+    expect(await saved()).toMatchObject({ endDate: '2455-09-30' });
+  });
+
+  it('does not create a template without an end when the typed end date is incomplete', async () => {
+    renderModal(null);
+    fireEvent.change(screen.getByLabelText(/^Nama/), { target: { value: 'Sewa gudang' } });
+    fireEvent.change(screen.getByLabelText(/^Jadwal Berikutnya/), { target: { value: '10/01/2455' } });
+    fireEvent.change(endField(), { target: { value: '30/06' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Buat Template' }));
+    expect(await screen.findByText('Tanggal akhir belum lengkap atau tidak ada di kalender.')).toBeInTheDocument();
+    expect(post).not.toHaveBeenCalled();
+  });
+
+  it('previews the due days the server computes for the form as it stands', async () => {
+    get.mockImplementation(async (url: string, config?: { params?: { endDate?: string } }) => {
+      if (url !== '/recurring/schedule-preview') return { data: { data: [] } };
+      return { data: config?.params?.endDate ? { dueDays: ['2455-01-31'], ends: true } : { dueDays: ['2455-01-31', '2455-02-28'], ends: false } };
+    });
+    renderEdit(31, '2455-01-31');
+    const preview = within(screen.getByRole('region', { name: 'Jatuh tempo berikutnya' }));
+    await waitFor(() => expect(preview.getAllByRole('listitem').map((li) => li.textContent)).toEqual(['31 Jan 2455', '28 Feb 2455']));
+    expect(get).toHaveBeenCalledWith('/recurring/schedule-preview', {
+      params: { templateId: 'tpl-1', frequency: 'monthly', dayOfMonth: 31, nextRunDate: '2455-01-31', endDate: undefined },
+    });
+    fireEvent.change(endField(), { target: { value: '15/02/2455' } });
+    expect(await preview.findByText('Sesudah itu template nonaktif otomatis.')).toBeInTheDocument();
+    expect(preview.getAllByRole('listitem')).toHaveLength(1);
   });
 });

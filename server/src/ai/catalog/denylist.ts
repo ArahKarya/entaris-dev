@@ -174,6 +174,12 @@ export const DENY_RULES: DenyRule[] = [
     reason: 'Konfirmasi susulan banyak jatuh tempo sekaligus (posting jurnal di atas batas otomatis). Keuangan harus meninjau daftar tanggalnya, jadi hanya lewat tombol Susulkan di halaman Transaksi Berulang.',
   },
   {
+    id: 'recurring-schedule-preview',
+    category: 'infra',
+    exact: ['GET /api/recurring/schedule-preview'],
+    reason: 'Pratinjau 6 jatuh tempo untuk form template di layar, dari isian yang belum disimpan. Aturan jadwalnya ada di deskripsi rec_create; jatuh tempo template tersimpan ada di rec_list.',
+  },
+  {
     id: 'settings-infra',
     category: 'infra',
     exact: ['GET /api/settings/runtime', 'GET /api/settings/check-update', 'POST /api/settings/company/onboarding'],

@@ -97,6 +97,17 @@ export function dueDaysThrough(s: DueSchedule, until: string): string[] {
   return days;
 }
 
+/** The next `count` due days of the schedule; `ends` = no due day follows them (the end date is reached). */
+export function upcomingDueDays(s: DueSchedule, count: number): { dueDays: string[]; ends: boolean } {
+  const dueDays: string[] = [];
+  let day = s.nextDay;
+  while (dueDays.length < count && (s.endDay === null || day <= s.endDay)) {
+    dueDays.push(day);
+    day = nextOccurrence(s.frequency, day, s.anchorDay);
+  }
+  return { dueDays, ends: s.endDay !== null && day > s.endDay };
+}
+
 /** Whether `day` is a due day of the schedule, counted back or forward from its next one. */
 export function isOccurrence(s: DueSchedule, day: string): boolean {
   if (s.frequency in DAY_STEP) return daysBetween(day, s.nextDay) % DAY_STEP[s.frequency] === 0;

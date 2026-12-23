@@ -4,7 +4,7 @@ import { prisma } from '../lib/prisma';
 import { AuthRequest, requireCap } from '../middleware/auth';
 import { validateBody } from '../utils/validate';
 import {
-  CatchUpRecurringSchema, CreateRecurringSchema, ExecuteRecurringSchema, UpdateRecurringSchema, parseTemplateData, type RecurringTemplateType,
+  CatchUpRecurringSchema, CreateRecurringSchema, ExecuteRecurringSchema, SchedulePreviewSchema, UpdateRecurringSchema, parseTemplateData, type RecurringTemplateType,
 } from '../utils/schemas';
 import {
   assertEndCoversNextRun, checkNextRunDate, requireCalendarDay, validateJournalTemplateData,
@@ -13,8 +13,8 @@ import {
 import { businessDayOf, businessToday } from '../utils/businessDate';
 import { assertPostableAccounts, TEMPLATE_RULE } from '../services/ledger/accountGuard';
 import { catchUpTemplate, previewCatchUp } from '../services/recurringCatchUp';
-import { lastPostedDueDay, runDueTemplates, runOccurrence, runRecurringTemplate } from '../services/recurringExecute';
-import { anchorDayToStore, dueDaysThrough, hasSchedule, scheduleOf } from '../services/recurringSchedule';
+import { cancelledDueDays, lastPostedDueDay, runDueTemplates, runOccurrence, runRecurringTemplate } from '../services/recurringExecute';
+import { anchorDayToStore, dueDaysThrough, hasSchedule, scheduleOf, upcomingDueDays } from '../services/recurringSchedule';
 import { BusinessError, handleRouteError } from '../utils/errors';
 import { logger } from '../lib/logger';
 import { translateFields } from '../i18n/translateFields';
@@ -54,8 +54,9 @@ function endDateValue(endDate: string | null | undefined): Date | null | undefin
 const dayOrNull = (endDate: Date | null | undefined): string | null => (endDate ? endDate.toISOString().slice(0, 10) : null);
 
 // GET /api/recurring — list all templates. overdueCount = due days up to today that the schedule has
-// not passed yet (active journal templates; others 0). lastError holds the server's message from the failed run,
-// so it is translated like a top-level error.
+// not passed yet (active journal templates; others 0). cancelledDueDays = past due days whose journal
+// was cancelled, newest first; execute { occurrenceDate } posts one again. lastError holds the server's
+// message from the failed run, so it is translated like a top-level error.
 router.get('/', async (req, res) => {
   try {
     const templates = await prisma.recurringTemplate.findMany({
@@ -63,14 +64,43 @@ router.get('/', async (req, res) => {
       include: { user: { select: { fullName: true } } },
     });
     const today = businessToday();
+    const cancelled = await cancelledDueDays(prisma, templates);
     const data = templates.map((t) => ({
       ...t,
+      cancelledDueDays: cancelled.get(t.id) ?? [],
       overdueCount: t.isActive && t.templateType === 'journal' && hasSchedule(t.frequency) ? dueDaysThrough(scheduleOf(t), today).length : 0,
     }));
     return res.json({ data: translateFields(data, requestLanguage(req), ['lastError']) });
   } catch (error) {
     logger.error({ error }, 'GET /recurring error');
     return res.status(500).json({ error: 'Gagal mengambil data template berulang.' });
+  }
+});
+
+/** Due days the template form previews. */
+const PREVIEW_DUE_DAYS = 6;
+
+// GET /api/recurring/schedule-preview: the next due days a template would have if the form were saved as
+// it stands, by the same schedule functions as saving and running it. Writes nothing.
+router.get('/schedule-preview', async (req, res) => {
+  const query = validateBody(SchedulePreviewSchema, req.query, res);
+  if (!query) return;
+
+  try {
+    const existing = query.templateId === undefined ? undefined : await prisma.recurringTemplate.findUnique({ where: { id: query.templateId } });
+    if (existing === null) return res.status(404).json({ error: 'Template tidak ditemukan.' });
+    const { frequency } = query;
+    const nextDay = requireCalendarDay(query.nextRunDate);
+    const anchorDay = anchorDayToStore({
+      frequency,
+      nextRunDay: nextDay,
+      dayOfMonth: query.dayOfMonth ?? null,
+      previous: existing && { frequency: existing.frequency, nextRunDay: businessDayOf(existing.nextRunDate), dayOfMonth: existing.dayOfMonth },
+    });
+    const endDay = query.endDate === undefined ? null : requireCalendarDay(query.endDate);
+    return res.json(upcomingDueDays({ frequency, nextDay, anchorDay, endDay }, PREVIEW_DUE_DAYS));
+  } catch (error) {
+    return handleRouteError(res, error, 'GET /recurring/schedule-preview', 'Gagal memuat pratinjau jatuh tempo.');
   }
 });
 

@@ -10,6 +10,7 @@ import { NumberInput } from '@/components/ui/number-input';
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from '@/components/ui/dialog';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { DateInput, Field } from '@/components/shared';
+import RecurringSchedulePreview from '@/components/RecurringSchedulePreview';
 import { todayLocal } from '@/lib/date';
 import { PinnedBody, PinnedFooter, PinnedHeader, pinnedDialogClass } from '@/components/overlays/dialog-parts';
 
@@ -28,6 +29,7 @@ interface RecurringTemplate {
   dayOfMonth?: number | null;
   nextRunDate: string;
   lastRunDate?: string | null;
+  endDate?: string | null;
   isActive: boolean;
   templateData: any;
 }
@@ -60,6 +62,8 @@ const RecurringTemplateModal = ({ isOpen, onClose, editTemplate }: Props) => {
   const [dayOfMonth, setDayOfMonth] = useState<number | ''>('');
   const [dayTouched, setDayTouched] = useState(false);
   const [nextRunDate, setNextRunDate] = useState('');
+  const [endDate, setEndDate] = useState('');
+  const [endDateIncomplete, setEndDateIncomplete] = useState(false);
   const [narration, setNarration] = useState('');
   const [lines, setLines] = useState<JournalLine[]>([defaultLine(), defaultLine()]);
   const [showErrors, setShowErrors] = useState(false);
@@ -88,6 +92,7 @@ const RecurringTemplateModal = ({ isOpen, onClose, editTemplate }: Props) => {
       setFrequency(editTemplate.frequency);
       setDayOfMonth(editTemplate.dayOfMonth || '');
       setNextRunDate(editTemplate.nextRunDate ? editTemplate.nextRunDate.substring(0, 10) : '');
+      setEndDate(editTemplate.endDate?.substring(0, 10) ?? '');
       const td = editTemplate.templateData as any;
       setNarration(td?.narration || '');
       setLines(td?.items?.length > 0
@@ -100,6 +105,7 @@ const RecurringTemplateModal = ({ isOpen, onClose, editTemplate }: Props) => {
       setFrequency('monthly');
       setDayOfMonth('');
       setNextRunDate('');
+      setEndDate('');
       setNarration('');
       setLines([defaultLine(), defaultLine()]);
     }
@@ -124,6 +130,8 @@ const RecurringTemplateModal = ({ isOpen, onClose, editTemplate }: Props) => {
 
     if (!name.trim()) { toast.error(t('recurringTemplateModal.errors.name')); return; }
     if (!nextRunDate) { toast.error(t('recurringTemplateModal.errors.nextRun')); return; }
+    // Saving now would send the half-typed date as "no end date".
+    if (endDateIncomplete) { toast.error(t('recurringTemplateModal.errors.endDate')); return; }
 
     let templateData: any = {};
 
@@ -153,6 +161,7 @@ const RecurringTemplateModal = ({ isOpen, onClose, editTemplate }: Props) => {
       dayOfMonth: dayOfMonth || null,
       // An untouched date is not sent back: it may be stale after a run elsewhere.
       ...(!editTemplate || nextRunDate !== editTemplate.nextRunDate?.substring(0, 10) ? { nextRunDate } : {}),
+      ...(endDate !== (editTemplate?.endDate?.substring(0, 10) ?? '') && { endDate: endDate || null }),
       templateData,
     });
   };
@@ -251,6 +260,29 @@ const RecurringTemplateModal = ({ isOpen, onClose, editTemplate }: Props) => {
                 <DateInput value={nextRunDate} onChange={changeNextRunDate} min={editTemplate ? undefined : todayLocal()} />
               </Field>
             </div>
+
+            <Field
+              label={t('recurringTemplateModal.endDate')}
+              hint={t('recurringTemplateModal.endDateHint')}
+              error={showErrors && endDateIncomplete ? t('recurringTemplateModal.errors.endDate') : undefined}
+            >
+              <DateInput
+                value={endDate}
+                onChange={setEndDate}
+                onIncompleteChange={setEndDateIncomplete}
+                min={nextRunDate || undefined}
+              />
+            </Field>
+
+            {templateType === 'journal' && (
+              <RecurringSchedulePreview
+                templateId={editTemplate?.id}
+                frequency={frequency}
+                dayOfMonth={monthly ? dayOfMonth : ''}
+                nextRunDate={nextRunDate}
+                endDate={endDate}
+              />
+            )}
 
             {templateType === 'journal' && (
               <section aria-labelledby="rt-journal" className="space-y-3 border-t border-border pt-4">

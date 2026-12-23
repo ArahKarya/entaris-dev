@@ -1,4 +1,4 @@
-import { useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { CalendarDays } from 'lucide-react';
 import { Input } from '@/components/ui/input';
 import { cn } from '@/lib/utils';
@@ -8,6 +8,11 @@ type DateInputProps = {
   id?: string;
   value: string;
   onChange: (isoDate: string) => void;
+  /**
+   * True while the typed text is not a date. onChange reports '' then, the same as for an emptied
+   * field; an optional date needs this to tell them apart. Pass a stable function.
+   */
+  onIncompleteChange?: (incomplete: boolean) => void;
   placeholder?: string;
   disabled?: boolean;
   className?: string;
@@ -54,6 +59,7 @@ export function DateInput({
   id,
   value,
   onChange,
+  onIncompleteChange,
   placeholder,
   disabled,
   className,
@@ -74,6 +80,11 @@ export function DateInput({
       setDisplay(isoToDisplay(value));
     }
   }
+
+  const incomplete = display !== '' && displayToIso(display) === '';
+  useEffect(() => {
+    onIncompleteChange?.(incomplete);
+  }, [incomplete, onIncompleteChange]);
 
   function handleChange(raw: string) {
     const formatted = autoFormat(raw);

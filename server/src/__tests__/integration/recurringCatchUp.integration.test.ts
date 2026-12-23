@@ -286,13 +286,22 @@ d('occurrenceDate', () => {
       const feb = `${Y}-02-28`;
       expect((await execute(f, t.id, today, feb)).body).toMatchObject({ success: false, code: 'RECURRING_ALREADY_RAN' });
 
+      const listed = async () => (await routeAt(today, 'get', '/', { userId: f.w.userId })).body.data
+        .find((r: { id: string }) => r.id === t.id).cancelledDueDays;
+      expect(await listed()).toEqual([]);
       const journal = (await journals(f.tx, t.id))[1];
       expect(await voidJournalInTx(f.tx, journal)).toBe(true);
+      expect(await listed()).toEqual([feb]);
+      // Past the end date the day is refused, so it is not offered either.
+      await f.tx.recurringTemplate.update({ where: { id: t.id }, data: { endDate: utc(`${Y}-02-15`) } });
+      expect(await listed()).toEqual([]);
+      await f.tx.recurringTemplate.update({ where: { id: t.id }, data: { endDate: null } });
       const again = await execute(f, t.id, today, feb);
       expect(again.status, JSON.stringify(again.body)).toBe(200);
       expect(again.body).toMatchObject({ success: true, result: { sourceKey: `RECURRING:${t.id}:${feb}` } });
       expect(await posted(f.tx, t.id)).toEqual(onOwnDay(`${Y}-01-31`, feb, `${Y}-03-31`));
       expect((await reload(f.tx, t.id)).nextRunDate).toEqual(utc(`${Y}-04-30`));
+      expect(await listed()).toEqual([]);
 
       // Not a due day, not passed yet, not a date at all, before the template existed.
       for (const day of [`${Y}-02-27`, `${Y}-04-30`]) expect((await execute(f, t.id, today, day)).body.code, day).toBe('RECURRING_OCCURRENCE_INVALID');

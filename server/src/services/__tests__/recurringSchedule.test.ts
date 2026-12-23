@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { anchorDayToStore, catchUpLimit, dueDaysThrough, isOccurrence, nextOccurrence, onePeriodBefore, type DueSchedule } from '../recurringSchedule';
+import { anchorDayToStore, catchUpLimit, dueDaysThrough, isOccurrence, nextOccurrence, onePeriodBefore, upcomingDueDays, type DueSchedule } from '../recurringSchedule';
 
 /** The due day itself and the `n` that follow it. */
 function run(frequency: string, start: string, anchor: number | null, n: number): string[] {
@@ -96,6 +96,21 @@ describe('dueDaysThrough', () => {
 
   it('automatic limits: 7 daily, 4 weekly, 3 monthly or longer', () => {
     expect(['daily', 'weekly', 'monthly', 'quarterly', 'yearly'].map(catchUpLimit)).toEqual([7, 4, 3, 3, 3]);
+  });
+});
+
+describe('upcomingDueDays', () => {
+  const schedule = (over: Partial<DueSchedule> = {}): DueSchedule => ({ frequency: 'monthly', nextDay: '2457-01-31', anchorDay: 31, endDay: null, ...over });
+
+  it('lists the next due days from the anchor day, without an end', () => {
+    expect(upcomingDueDays(schedule(), 3)).toEqual({ dueDays: ['2457-01-31', '2457-02-28', '2457-03-31'], ends: false });
+  });
+
+  it('says when no due day follows, the end date included', () => {
+    expect(upcomingDueDays(schedule({ endDay: '2457-02-28' }), 3)).toEqual({ dueDays: ['2457-01-31', '2457-02-28'], ends: true });
+    expect(upcomingDueDays(schedule({ endDay: '2457-03-31' }), 3).ends).toBe(true);
+    expect(upcomingDueDays(schedule({ endDay: '2457-04-30' }), 3).ends).toBe(false);
+    expect(upcomingDueDays(schedule({ endDay: '2457-01-30' }), 3)).toEqual({ dueDays: [], ends: true });
   });
 });
 

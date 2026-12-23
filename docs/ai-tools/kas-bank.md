@@ -46,7 +46,7 @@ Toolset **kas-bank** memungkinkan AIRA membaca dan mengoperasikan arus kas Entar
 - Template (`rec_create`) dengan frekuensi `daily/weekly/monthly/quarterly/yearly`. Hanya tipe **`journal`** yang bisa dieksekusi; tipe `sales_invoice`/`purchase_invoice` tersimpan tetapi eksekusi mengembalikan `success=false`.
 - Jatuh tempo = tanggal WIB `nextRunDate`; jurnal **bertanggal jatuh tempo**, bukan tanggal dijalankan, dan jadwal maju satu periode dari jatuh tempo itu. Bulanan/triwulan/tahunan memegang tanggal jangkar (`dayOfMonth`): 31 Jan, 28 Feb, 31 Mar.
 - Periode jatuh tempo dikunci atau tahun bukunya ditutup: jurnal bertanggal hari pertama periode terbuka, narasinya menyebut periode asal, dan Admin/Akuntan diberi tahu. `endDate` = tanggal akhir; sesudah jatuh tempo terakhirnya template nonaktif otomatis; `rec_update` dengan `endDate` null menghapusnya.
-- Eksekusi otomatis dilakukan scheduler harian 02:00. Jatuh tempo yang terlewat disusulkan dari yang paling lama, paling banyak 7 (harian), 4 (mingguan), atau 3 (bulanan ke atas); lebih dari itu tidak ada yang diposting (`RECURRING_BACKLOG` di `lastError`) sampai Keuangan mengonfirmasi lewat tombol **Susulkan** di halaman Transaksi Berulang (bukan tool). Kegagalan menghentikan template itu di jatuh tempo yang gagal. `rec_execute` memposting jatuh tempo berjalan **satu** template sekarang: sebelum jatuh tempo ditolak (`RECURRING_NOT_DUE`), dan jatuh tempo yang sudah punya jurnal aktif tidak diposting lagi (`RECURRING_ALREADY_RAN`). `occurrenceDate` memposting satu jatuh tempo lampau yang jurnalnya dibatalkan atau dulu terlompat; bila ada jurnal lain kurang dari satu periode darinya (termasuk jurnal lama tanpa kunci sumber yang narasi atau akunnya sama), ditolak (`RECURRING_OCCURRENCE_DOUBTFUL`) sampai pengguna memeriksa jurnal yang disebut dan menegaskannya (`confirmDoubtful`). Endpoint massal `POST /api/recurring/run-due` sengaja **tidak** menjadi tool (lihat DENYLIST).
+- Eksekusi otomatis dilakukan scheduler harian 02:00. Jatuh tempo yang terlewat disusulkan dari yang paling lama, paling banyak 7 (harian), 4 (mingguan), atau 3 (bulanan ke atas); lebih dari itu tidak ada yang diposting (`RECURRING_BACKLOG` di `lastError`) sampai Keuangan mengonfirmasi lewat tombol **Susulkan** di halaman Transaksi Berulang (bukan tool). Kegagalan menghentikan template itu di jatuh tempo yang gagal. `rec_execute` memposting jatuh tempo berjalan **satu** template sekarang: sebelum jatuh tempo ditolak (`RECURRING_NOT_DUE`), dan jatuh tempo yang sudah punya jurnal aktif tidak diposting lagi (`RECURRING_ALREADY_RAN`). `occurrenceDate` memposting satu jatuh tempo lampau yang jurnalnya dibatalkan (daftarnya `cancelledDueDays` di `rec_list`) atau dulu terlompat; bila ada jurnal lain kurang dari satu periode darinya (termasuk jurnal lama tanpa kunci sumber yang narasi atau akunnya sama), ditolak (`RECURRING_OCCURRENCE_DOUBTFUL`) sampai pengguna memeriksa jurnal yang disebut dan menegaskannya (`confirmDoubtful`). Endpoint massal `POST /api/recurring/run-due` sengaja **tidak** menjadi tool (lihat DENYLIST).
 - `rec_create`, `rec_update` dan `rec_delete` tidak draft-capable: selalu masuk antrean persetujuan.
 - `rec_delete` hanyalah soft delete (`isActive=false`); aktifkan lagi lewat `rec_update`, dengan `nextRunDate` baru bila jatuh temponya sudah lewat.
 
@@ -1895,7 +1895,7 @@ Akun kas/bank yang valid = akun detail (non-grup) aktif yang dipetakan sebagai K
 
 ### rec_list
 
-**Ringkasan:** Daftar semua template transaksi berulang (nama, tipe, frekuensi, jatuh tempo berikutnya nextRunDate, tanggal jangkar dayOfMonth, tanggal akhir endDate, status aktif, overdueCount, lastError). Template sudah jatuh tempo bila tanggal nextRunDate (WIB) hari ini atau sebelumnya; jurnalnya nanti bertanggal nextRunDate itu, atau hari pertama periode terbuka bila periodenya dikunci atau ditutup. overdueCount = jumlah jatuh tempo s.d. hari ini yang belum dilewati jadwal (template journal aktif). lastError RECURRING_BACKLOG (jatuh tempo menunggu melebihi batas otomatis 7 harian / 4 mingguan / 3 bulanan ke atas) hanya bisa dikonfirmasi Keuangan lewat tombol Susulkan di halaman Transaksi Berulang.
+**Ringkasan:** Daftar semua template transaksi berulang (nama, tipe, frekuensi, jatuh tempo berikutnya nextRunDate, tanggal jangkar dayOfMonth, tanggal akhir endDate, status aktif, overdueCount, lastError). Template sudah jatuh tempo bila tanggal nextRunDate (WIB) hari ini atau sebelumnya; jurnalnya nanti bertanggal nextRunDate itu, atau hari pertama periode terbuka bila periodenya dikunci atau ditutup. overdueCount = jumlah jatuh tempo s.d. hari ini yang belum dilewati jadwal (template journal aktif). cancelledDueDays = jatuh tempo lampau yang jurnalnya dibatalkan dan belum diposting lagi (bisa diposting ulang lewat rec_execute dengan occurrenceDate, bila pengguna memintanya). lastError RECURRING_BACKLOG (jatuh tempo menunggu melebihi batas otomatis 7 harian / 4 mingguan / 3 bulanan ke atas) hanya bisa dikonfirmasi Keuangan lewat tombol Susulkan di halaman Transaksi Berulang.
 
 - **Risk / tier:** `read` / Auto
 - **Roles & izin:** Admin, Accountant (modul `recurring` / `view`)
@@ -1919,11 +1919,11 @@ Akun kas/bank yang valid = akun detail (non-grup) aktif yang dipetakan sebagai K
 {
   "ok": true,
   "kind": "read",
-  "data": "<{ data: template[] (+ nama pembuat, overdueCount) } urut terbaru.>"
+  "data": "<{ data: template[] (+ nama pembuat, overdueCount, cancelledDueDays) } urut terbaru.>"
 }
 ```
 
-**Isi hasil:** { data: template[] (+ nama pembuat, overdueCount) } urut terbaru.
+**Isi hasil:** { data: template[] (+ nama pembuat, overdueCount, cancelledDueDays) } urut terbaru.
 
 **Tool terkait:** [`rec_create`](#rec_create), [`rec_execute`](#rec_execute)
 

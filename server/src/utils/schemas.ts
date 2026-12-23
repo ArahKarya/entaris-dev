@@ -867,6 +867,17 @@ export const UpdateRecurringSchema = z.object({
   isActive: z.boolean().optional(),
 });
 
+/** Query of GET /recurring/schedule-preview: the schedule fields of the template form as they stand. */
+export const SchedulePreviewSchema = z.object({
+  /** The template being edited; left out for a new one. */
+  templateId: z.string().optional(),
+  frequency: z.enum(['daily', 'weekly', 'monthly', 'quarterly', 'yearly']),
+  /** Left out = empty on the form (follows nextRunDate). */
+  dayOfMonth: z.coerce.number().int().min(1).max(31).optional(),
+  nextRunDate: NextRunDateSchema,
+  endDate: RecurringDaySchema.optional(),
+});
+
 export const ExecuteRecurringSchema = z.object({
   /** A past due day without a journal, instead of the current one (services/recurringExecute.ts runOccurrence). */
   occurrenceDate: RecurringDaySchema.optional(),

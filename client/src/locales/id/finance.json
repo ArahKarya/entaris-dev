@@ -2297,6 +2297,7 @@
     "errors": {
       "name": "Nama template wajib diisi.",
       "nextRun": "Tanggal berikutnya wajib diisi.",
+      "endDate": "Tanggal akhir belum lengkap atau tidak ada di kalender.",
       "narration": "Keterangan jurnal wajib diisi.",
       "minLines": "Minimal 2 baris jurnal.",
       "unbalanced": "Debit dan Kredit harus seimbang.",
@@ -2325,6 +2326,15 @@
     },
     "dayOfMonth": "Tanggal dalam Bulan",
     "nextRun": "Jadwal Berikutnya",
+    "endDate": "Tanggal Akhir",
+    "endDateHint": "Opsional. Sesudah jatuh tempo terakhir sampai tanggal ini, template nonaktif otomatis.",
+    "preview": {
+      "title": "Jatuh tempo berikutnya",
+      "loading": "Menghitung jadwal…",
+      "failed": "Pratinjau jadwal tidak tersedia. Periksa tanggal dan frekuensinya.",
+      "none": "Tidak ada jatuh tempo sampai tanggal akhir.",
+      "ends": "Sesudah itu template nonaktif otomatis."
+    },
     "journal": {
       "title": "Data Jurnal",
       "narration": "Keterangan",
@@ -2370,6 +2380,7 @@
       "executed": "Template dijalankan.",
       "alreadyRan": "Jatuh tempo ini sudah punya jurnal; batalkan jurnalnya dulu bila ingin menjalankan ulang.",
       "executeFailed": "Gagal mengeksekusi template.",
+      "notDueHint": "Untuk menjalankannya lebih awal, ubah Jadwal Berikutnya lewat Edit.",
       "statusUpdated": "Status template diperbarui.",
       "statusFailed": "Gagal mengubah status template."
     },
@@ -2384,11 +2395,15 @@
       "actions": "Aksi"
     },
     "lastError": "Gagal dijalankan {{date}}: {{error}}",
+    "endsOn": "s.d. {{date}}",
+    "overdue_one": "{{count}} periode tertinggal",
+    "overdue_other": "{{count}} periode tertinggal",
     "rowActions": "Aksi untuk {{name}}",
     "actions": {
       "edit": "Edit",
       "run": "Jalankan sekarang",
       "catchUp": "Susulkan",
+      "rerun": "Jalankan ulang jatuh tempo",
       "deactivate": "Nonaktifkan",
       "activate": "Aktifkan"
     },
@@ -2434,6 +2449,17 @@
       "stopped_other": "{{count}} jurnal diposting, lalu berhenti di jatuh tempo {{date}}: {{error}}",
       "failed": "Gagal menyusulkan jatuh tempo.",
       "previewFailed": "Gagal memuat daftar jatuh tempo."
+    },
+    "rerun": {
+      "title": "Jalankan ulang jatuh tempo?",
+      "description": "Memposting lagi satu jatuh tempo lampau template {{name}} yang tidak punya jurnal aktif. Jurnalnya bertanggal jatuh tempo itu, atau hari pertama periode terbuka bila periodenya dikunci atau ditutup. Jadwal berikutnya tidak berubah.",
+      "cancelledLabel": "Jatuh tempo yang jurnalnya dibatalkan",
+      "day": "Tanggal jatuh tempo",
+      "dayHint": "Pilih dari daftar di atas bila ada, atau isi jatuh tempo lampau yang dulu terlewat.",
+      "dayRequired": "Isi tanggal jatuh tempo.",
+      "confirm": "Posting jurnal",
+      "confirmDoubtful": "Belum tercatat, tetap posting",
+      "done": "Jurnal {{number}} diposting untuk jatuh tempo {{date}}."
     }
   },
   "reviewTable": {

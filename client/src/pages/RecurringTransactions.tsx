@@ -2,7 +2,7 @@
 import { useMemo, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import type { ColumnDef } from '@tanstack/react-table';
-import { AlertTriangle, ListChecks, Pause, Pencil, Play, Plus, Zap } from 'lucide-react';
+import { AlertTriangle, ListChecks, Pause, Pencil, Play, Plus, RotateCcw, Zap } from 'lucide-react';
 import { Trans, useTranslation } from 'react-i18next';
 import { toast } from 'sonner';
 import i18n from '@/i18n';
@@ -14,6 +14,7 @@ import { useTableDensity } from '@/hooks/useTableDensity';
 import { Button } from '@/components/ui/button';
 import { ComboboxFilter, ConfirmDialog, DataTable, FilterBar, PageHeader, RowActions, StatusBadge } from '@/components/shared';
 import RecurringCatchUpDialog from '@/components/RecurringCatchUpDialog';
+import RecurringRerunDialog from '@/components/RecurringRerunDialog';
 import RecurringTemplateModal from '@/components/RecurringTemplateModal';
 import { useIdempotencyKey } from '@/hooks/useIdempotencyKey';
 import { subKey } from '@/lib/idempotency';
@@ -26,12 +27,16 @@ interface RecurringTemplate {
   dayOfMonth?: number | null;
   nextRunDate: string;
   lastRunDate?: string | null;
+  /** Last day a due day may fall on; null = no end. */
+  endDate?: string | null;
   isActive: boolean;
   /** Why the last run did not post; cleared by the next successful run. */
   lastError?: string | null;
   lastErrorAt?: string | null;
   /** Due days up to today that are not posted yet; 0 for an inactive or non-journal template. */
   overdueCount: number;
+  /** Past due days whose journal was cancelled and not posted again, newest first. */
+  cancelledDueDays: string[];
   templateData: unknown;
   createdBy: string;
   user?: { fullName: string };
@@ -71,6 +76,7 @@ export const RecurringTransactions = () => {
   // "Jalankan sekarang" posts a real journal, so it asks for confirmation first.
   const [runTarget, setRunTarget] = useState<RecurringTemplate | null>(null);
   const [catchUpTarget, setCatchUpTarget] = useState<RecurringTemplate | null>(null);
+  const [rerunTarget, setRerunTarget] = useState<RecurringTemplate | null>(null);
   const canEdit = can('recurring', 'edit');
   const canCatchUp = canEdit && cap('doc.cancel');
 
@@ -89,7 +95,16 @@ export const RecurringTransactions = () => {
       if (res.data?.code === 'RECURRING_ALREADY_RAN') toast.info(t('recurringTransactions.toast.alreadyRan'));
       else toast.success(t('recurringTransactions.toast.executed'));
     },
-    onError: (e) => toast.error(errorMessage(e, t('recurringTransactions.toast.executeFailed'))),
+    onError: (e) => {
+      const message = errorMessage(e, t('recurringTransactions.toast.executeFailed'));
+      if ((e as { response?: { data?: { code?: string } } }).response?.data?.code !== 'RECURRING_NOT_DUE') {
+        toast.error(message);
+        return;
+      }
+      // Nothing failed: the message names the due date, the hint says how to run it earlier.
+      toast.info(message, { description: t('recurringTransactions.toast.notDueHint') });
+      setRunTarget(null);
+    },
     // A failed run is a 400 but still stores lastError on the template, so the list refetches either way.
     onSettled: () => queryClient.invalidateQueries({ queryKey: ['recurring-templates'] }),
   });
@@ -185,6 +200,14 @@ export const RecurringTransactions = () => {
         cell: ({ row }) => (
           <div className="flex flex-col items-start gap-1">
             <span className="text-foreground">{formatDate(row.original.nextRunDate)}</span>
+            {row.original.endDate && (
+              <span className="text-xs text-muted-foreground">
+                {t('recurringTransactions.endsOn', { date: formatDate(row.original.endDate) })}
+              </span>
+            )}
+            {row.original.overdueCount > 0 && (
+              <StatusBadge tone="warning" label={t('recurringTransactions.overdue', { count: row.original.overdueCount })} />
+            )}
             {/* Mobile: status stacked here because its column is hidden. */}
             <StatusBadge status={row.original.isActive ? 'Active' : 'Inactive'} className="sm:hidden" />
           </div>
@@ -229,6 +252,12 @@ export const RecurringTransactions = () => {
                   icon: ListChecks,
                   hidden: !canCatchUp || !(tpl.overdueCount > 0),
                   onSelect: () => setCatchUpTarget(tpl),
+                },
+                {
+                  label: t('recurringTransactions.actions.rerun'),
+                  icon: RotateCcw,
+                  hidden: !canEdit || tpl.templateType !== 'journal',
+                  onSelect: () => setRerunTarget(tpl),
                 },
                 {
                   label: tpl.isActive ? t('recurringTransactions.actions.deactivate') : t('recurringTransactions.actions.activate'),
@@ -317,6 +346,8 @@ export const RecurringTransactions = () => {
       <RecurringTemplateModal isOpen={isModalOpen} onClose={closeModal} editTemplate={editTemplate} />
 
       <RecurringCatchUpDialog template={catchUpTarget} onClose={() => setCatchUpTarget(null)} />
+
+      <RecurringRerunDialog template={rerunTarget} onClose={() => setRerunTarget(null)} />
 
       <ConfirmDialog
         open={runTarget !== null}
