@@ -3715,7 +3715,7 @@
       "output": {
         "asset": "object"
       },
-      "outputSummary": "Aset + depreciationEntries[].",
+      "outputSummary": "Aset + depreciationEntries[] urut seq (nomor bulan dalam jadwal): { id, seq, periodDate (tanggal 1 bulan itu), amount, isPosted, journalEntryId }.",
       "handler": "GET /api/fixed-assets/:id",
       "permAction": "view",
       "enabled": true,
@@ -18512,7 +18512,7 @@
       "group": "Akuntansi",
       "toolset": "akuntansi",
       "module": "fixed_assets",
-      "desc": "Mencatat aset tetap baru (nomor FA-NNNN otomatis) dan membuat jadwal penyusutan garis lurus bulanan sepanjang masa manfaat. TIDAK membuat jurnal perolehan: pembelian aset harus dijurnal terpisah.",
+      "desc": "Mencatat aset tetap baru (nomor FA-NNNN otomatis) dan membuat jadwal penyusutan garis lurus: satu baris per bulan sepanjang masa manfaat, mulai bulan sesudah tanggal perolehan (juga untuk tanggal 29-31); sisa pembulatan di bulan terakhir. Nilai sisa sama dengan harga perolehan = tanpa jadwal. TIDAK membuat jurnal perolehan: pembelian aset harus dijurnal terpisah.",
       "risk": "write",
       "roles": [
         "Admin",
@@ -18580,7 +18580,7 @@
           "in": "body",
           "type": "number",
           "required": false,
-          "description": "Nilai sisa (default 0)."
+          "description": "Nilai sisa (default 0); tidak boleh melebihi harga perolehan."
         },
         {
           "name": "depreciationMethod",
@@ -18633,7 +18633,9 @@
       "postingEffect": "Tidak ada efek GL/stok saat dicatat; hanya master aset + jadwal penyusutan (belum diposting). Jurnal terjadi saat penyusutan diposting.",
       "confirm_template": "Catat aset tetap {name} ({category}) senilai {acquisitionCost}, umur {usefulLifeMonths} bulan?",
       "errors": [
-        "400: tahun buku tidak ditemukan untuk tanggal akuisisi"
+        "400: tahun buku tidak ditemukan untuk tanggal akuisisi",
+        "400 SALVAGE_EXCEEDS_COST: nilai sisa melebihi harga perolehan",
+        "400: tanggal akuisisi tidak valid"
       ],
       "related": [
         "fa_depreciate",
@@ -18704,7 +18706,7 @@
       "group": "Akuntansi",
       "toolset": "akuntansi",
       "module": "fixed_assets",
-      "desc": "Membatalkan posting satu baris jadwal penyusutan aset: jurnal DEP-… di-void, baris kembali belum diposting, akumulasi penyusutan turun dan nilai buku naik sebesar nilai baris. Hanya baris terposting terakhir (periode paling akhir) per aset; batalkan mundur satu per satu. Setelah dibatalkan baris bisa diposting ulang (fa_depreciate) dengan nomor DEP baru. Butuh capability doc.cancel.",
+      "desc": "Membatalkan posting satu baris jadwal penyusutan aset: jurnal DEP-… di-void, baris kembali belum diposting, akumulasi penyusutan turun dan nilai buku naik sebesar nilai baris. Hanya baris terposting terakhir (seq terbesar) per aset; batalkan mundur satu per satu. Setelah dibatalkan baris bisa diposting ulang (fa_depreciate) dengan nomor DEP baru. Butuh capability doc.cancel.",
       "risk": "critical",
       "roles": [
         "Admin",
@@ -18893,7 +18895,7 @@
       "group": "Akuntansi",
       "toolset": "akuntansi",
       "module": "fixed_assets",
-      "desc": "Impor massal aset tetap dari JSON (assets[]: name, category, acquisitionDate, acquisitionCost, usefulLifeMonths, salvageValue, akun aset/penyusutan/akumulasi). Bukan unggah berkas: body JSON biasa. Membuat aset + jadwal penyusutan dalam satu transaksi; tahun buku di luar rentang jatuh ke tahun buku terbaru.",
+      "desc": "Impor massal aset tetap dari JSON (assets[]: name, category, acquisitionDate, acquisitionCost, usefulLifeMonths, salvageValue, akun aset/penyusutan/akumulasi). Bukan unggah berkas: body JSON biasa. Membuat aset + jadwal penyusutan (aturan sama dengan fa_create) dalam satu transaksi: satu baris salah membatalkan semuanya; tahun buku di luar rentang jatuh ke tahun buku terbaru.",
       "risk": "write",
       "roles": [
         "Admin",
@@ -18931,7 +18933,8 @@
               "name": "acquisitionDate",
               "in": "body",
               "type": "string",
-              "required": true
+              "required": true,
+              "description": "Tanggal perolehan (YYYY-MM-DD)."
             },
             {
               "name": "acquisitionCost",
@@ -18984,7 +18987,9 @@
       "postingEffect": "Tidak ada efek GL/stok; hanya master aset + jadwal penyusutan (belum diposting).",
       "confirm_template": "Impor {assets} aset tetap sekaligus?",
       "errors": [
-        "400: tidak ada tahun buku"
+        "400: tidak ada tahun buku",
+        "400 SALVAGE_EXCEEDS_COST: nilai sisa melebihi harga perolehan (pesan menyebut urutan dan nama asetnya)",
+        "400: tanggal akuisisi tidak valid (pesan menyebut urutan dan nama asetnya)"
       ],
       "related": [
         "fa_create"

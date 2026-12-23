@@ -10,7 +10,7 @@ type FlatAccount = { id: string; accountNumber: string; name: string; rootType: 
 
 export class DemoSetupError extends Error {}
 
-/** First day the demo posts on: fixed assets are acquired up to three days before the span (see backOffice.ts). */
+/** A few days before the first posting of the demo (fixed assets, the day before the span; see backOffice.ts). */
 const firstDemoDay = (today: Date): Date => addDays(today, -DEMO_SPAN_DAYS - 4);
 
 /**

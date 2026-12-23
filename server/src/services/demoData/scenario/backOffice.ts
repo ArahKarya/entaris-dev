@@ -48,10 +48,7 @@ const ASSETS = [
 
 function scheduleFixedAssets(ctx: DemoContext, acc: () => BackOfficeAccounts): void {
   const created: string[] = [];
-  // The depreciation schedule adds months to the acquisition date; days 29-31 overflow into
-  // duplicate or skipped periods, so acquire on day 28 at the latest.
-  const opening = addDays(ctx.today, -DEMO_SPAN_DAYS - 1);
-  const date = new Date(opening.getFullYear(), opening.getMonth(), Math.min(opening.getDate(), 28));
+  const date = addDays(ctx.today, -DEMO_SPAN_DAYS - 1);
   ctx.schedule(date, 'Aset tetap', async () => {
     for (const a of ASSETS) {
       const accounts = acc().assets[a.key];
@@ -219,7 +216,7 @@ export function scheduleBackOffice(ctx: DemoContext): () => BackOfficeAccounts {
     if (!accounts) throw new Error('Akun back office belum dimuat.');
     return accounts;
   };
-  // Before every back-office event, including assets acquired up to three days before the span.
+  // Before every back-office event, including the assets acquired the day before the span.
   ctx.schedule(addDays(ctx.today, -DEMO_SPAN_DAYS - 4), 'Akun back office', async () => {
     accounts = await resolveBackOfficeAccounts(ctx);
   });

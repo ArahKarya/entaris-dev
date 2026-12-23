@@ -2262,6 +2262,8 @@ model DepreciationEntry {
   id             String        @id @default(uuid())
   fixedAssetId   String        @map("fixed_asset_id")
   fixedAsset     FixedAsset    @relation(fields: [fixedAssetId], references: [id], onDelete: Cascade)
+  // Month number within the asset's schedule, from 1; the order of posting and un-posting.
+  seq            Int
   periodDate     DateTime      @map("period_date")
   amount         Decimal       @db.Decimal(20, 2)
   journalEntryId String?       @map("journal_entry_id")
@@ -2269,6 +2271,7 @@ model DepreciationEntry {
   isPosted       Boolean       @default(false) @map("is_posted")
   createdAt      DateTime      @default(now()) @map("created_at")
 
+  @@unique([fixedAssetId, seq])
   @@index([fixedAssetId])
   @@index([periodDate])
   @@map("depreciation_entries")

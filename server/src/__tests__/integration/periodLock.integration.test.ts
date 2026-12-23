@@ -216,7 +216,7 @@ d('period lock: postings and cancels', () => {
         },
       });
       const entry = await tx.depreciationEntry.create({
-        data: { fixedAssetId: asset.id, periodDate: new Date(`${Y}-04-01`), amount: 1_000_000 },
+        data: { fixedAssetId: asset.id, seq: 1, periodDate: new Date(`${Y}-04-01`), amount: 1_000_000 },
       });
       clockAt(`${Y}-04-25T03:00:00Z`);
       expect((await lockAt(tx, `${Y}-04-09`)).status).toBe(200);
