@@ -3,8 +3,8 @@ import type { FixedAsset, Prisma } from '@prisma/client';
 import type { SystemAccountRole } from '../../types/systemAccounts';
 import { systemAccounts } from '../../services/systemAccounts';
 import { createPaymentRequestInTx, payPaymentRequestInTx } from '../../services/paymentRequestService';
-import { accountBalancesAsOf } from '../../services/ledger/ledgerQueries';
-import { assetRegisterAsOf, type AcquisitionSource } from '../../services/assets/assetRegisterAsOf';
+import type { AcquisitionSource } from '../../services/assets/assetRegisterAsOf';
+import { findFixedAssetRegisterDiffs } from '../../services/assets/fixedAssetRegisterCheck';
 import fixedAssetsRouter from '../../routes/fixedAssets';
 import projectGuaranteesRouter from '../../routes/projectGuarantees';
 import recurringRouter from '../../routes/recurring';
@@ -269,28 +269,6 @@ export async function depreciate(
   return { entryId: entry.id, journalId: journal.id };
 }
 
-/**
- * Ledger against register on every account the asset register uses or a role maps to it.
- * findFixedAssetRegisterDiffs (10.A9) takes its place.
- */
-async function assetRegisterDiffs(db: Tx, { asOf }: { asOf: string }): Promise<RegisterDiff[]> {
-  const register = new Map((await assetRegisterAsOf(db, asOf)).accounts.map((r) => [r.accountId, r.register]));
-  const accounts = await db.account.findMany({
-    where: { OR: [
-      { id: { in: [...register.keys()] } },
-      { systemAccountMappings: { some: { role: { in: ['FIXED_ASSET', 'ACCUM_DEPRECIATION'] } } } },
-    ] },
-    select: { id: true, accountNumber: true, name: true },
-    orderBy: { accountNumber: 'asc' },
-  });
-  const gl = await accountBalancesAsOf(db, asOf, { accountIds: accounts.map((a) => a.id) });
-  return accounts.map(({ id, accountNumber, name }) => {
-    const held = new Decimal(gl.get(id)?.balance.toString() ?? 0);
-    const registered = new Decimal(register.get(id)?.toString() ?? 0);
-    return { accountId: id, accountNumber, name, gl: held, register: registered, difference: held.sub(registered) };
-  });
-}
-
 // ---- register vs GL ----
 
 /** One account of a register check, the shape every finder returns (plan step 10 §2.8). */
@@ -309,7 +287,7 @@ type RegisterFinder = (db: Tx, opts: { asOf: string }) => Promise<readonly Regis
 
 /** The finder of each register, added by the change that builds it (assets, guarantees, advances). */
 const REGISTER_FINDERS: Partial<Record<RegisterName, RegisterFinder>> = {
-  assets: assetRegisterDiffs,
+  assets: findFixedAssetRegisterDiffs,
 };
 
 /** Difference per account of the named registers as of a day, zero differences left out. */
@@ -322,11 +300,12 @@ export async function registerDifferences(db: Tx, asOf: string, registers: reado
     const finder = REGISTER_FINDERS[name];
     if (!finder) throw new Error(`register fixture: no finder for "${name}" on this branch`);
     for (const row of await finder(db, { asOf })) {
-      const difference = new Decimal(row.difference.toString());
-      if (!difference.isZero()) out.set(`${name}:${row.accountId}`, difference);
+      // A finder may split one account into several rows, by note.
+      const key = `${name}:${row.accountId}`;
+      out.set(key, (out.get(key) ?? new Decimal(0)).add(row.difference.toString()));
     }
   }
-  return out;
+  return new Map([...out].filter(([, difference]) => !difference.isZero()));
 }
 
 /**
