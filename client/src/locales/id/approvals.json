@@ -240,6 +240,7 @@
     "aira_mati": "AIRA sedang dimatikan.",
     "token_dicabut": "Token AIRA yang mengajukan ini sudah dicabut.",
     "tool_mati": "Tool AIRA yang dipakai untuk mengajukan ini sudah dimatikan.",
+    "pengaju_nonaktif": "Akun pengaju sudah dinonaktifkan.",
     "akses_dicabut": "Akses AIRA pengaju sudah dicabut.",
     "baca_saja": "Level AIRA pengaju sekarang Baca saja.",
     "note": "Periksa apakah permintaan ini masih diinginkan sebelum menyetujuinya.",

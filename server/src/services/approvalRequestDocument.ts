@@ -1,16 +1,21 @@
 // The document behind a generic approval request (POST /approvals/requests): its number and amount are
-// read here, never taken from the caller, so an approver is not shown figures someone typed.
+// read here, so an approver is not shown figures someone typed. A caller who may not open the document
+// can still make the request, as before, but is not told its figures: the row then keeps none
+// (amount NULL) and withDocumentFigures reads them for everyone else.
 
-import type { Prisma } from '@prisma/client';
+import { Prisma, type ApprovalRequest } from '@prisma/client';
 import type { prisma } from '../lib/prisma';
 import type { APPROVAL_RULE_DOCUMENT_TYPES } from '../utils/approvalRuleSchemas';
 import { sumKg } from '../utils/massUnits';
+import { canViewRequest } from './paymentRequestRules';
+import { paymentRequestViewer } from './paymentRequestViewer';
 import { can } from './permissionService';
 
 type Db = Prisma.TransactionClient | typeof prisma;
 type DocumentType = (typeof APPROVAL_RULE_DOCUMENT_TYPES)[number];
 
 export interface RequestDocument { number: string; amount: number }
+export interface DocumentReader { userId: string; role: string }
 type Reader = (db: Db, id: string) => Promise<RequestDocument | null>;
 
 const purchaseInvoice: Reader = async (db, id) => {
@@ -26,7 +31,7 @@ const productionRun: Reader = async (db, id) => {
   return d && { number: d.runNumber, amount: sumKg(d.items.map((l) => ({ unit: l.item.unit, quantity: l.quantity }))).toNumber() };
 };
 
-/** Reader and the module whose view right the caller needs, per type an approval rule can target. */
+/** Reader and the module whose view right opens the document, per type an approval rule can target. */
 const DOCUMENTS: Readonly<Record<DocumentType, readonly [module: string, read: Reader]>> = {
   PurchaseOrder: ['purchase_order', async (db, id) => {
     const d = await db.purchaseOrder.findUnique({ where: { id }, select: { poNumber: true, grandTotal: true, totalEstimated: true } });
@@ -58,9 +63,31 @@ const DOCUMENTS: Readonly<Record<DocumentType, readonly [module: string, read: R
   }],
 };
 
-/** null: no such document, an unknown type, or `role` may not view it. */
-export async function readRequestDocument(db: Db, documentType: string, id: string, role: string): Promise<RequestDocument | null> {
-  if (!Object.hasOwn(DOCUMENTS, documentType)) return null;
-  const [module, read] = DOCUMENTS[documentType as DocumentType];
-  return (await can(role, module, 'view')) ? read(db, id) : null;
+const isKnownType = (documentType: string): documentType is DocumentType => Object.hasOwn(DOCUMENTS, documentType);
+
+/** null: no such document, or an unknown type. */
+export async function readRequestDocument(db: Db, documentType: string, id: string): Promise<RequestDocument | null> {
+  return isKnownType(documentType) ? DOCUMENTS[documentType][1](db, id) : null;
+}
+
+/** May `user` open this document? The rule of its own route: a payment request is also open to its requester and approvers. */
+export async function mayViewRequestDocument(db: Db, documentType: string, id: string, user: DocumentReader): Promise<boolean> {
+  if (!isKnownType(documentType)) return false;
+  if (documentType !== 'PaymentRequest') return can(user.role, DOCUMENTS[documentType][0], 'view');
+  const pr = await db.paymentRequest.findUnique({
+    where: { id }, select: { status: true, requesterId: true, supervisorId: true, directorRole: true, settlementSupervisorId: true },
+  });
+  return !!pr && canViewRequest(pr, await paymentRequestViewer(user));
+}
+
+type Row = Pick<ApprovalRequest, 'documentType' | 'documentId' | 'documentNumber' | 'amount' | 'payload' | 'requestedBy'>;
+
+/** Adds number and amount to requests stored without them, except for a requester who may not open the document. */
+export async function withDocumentFigures<T extends Row>(db: Db, rows: readonly T[], user: DocumentReader): Promise<T[]> {
+  return Promise.all(rows.map(async (r) => {
+    if (r.amount !== null || r.payload !== null || !r.documentId) return r;
+    if (r.requestedBy === user.userId && !(await mayViewRequestDocument(db, r.documentType, r.documentId, user))) return r;
+    const document = await readRequestDocument(db, r.documentType, r.documentId);
+    return document ? { ...r, documentNumber: document.number, amount: new Prisma.Decimal(document.amount) } : r;
+  }));
 }

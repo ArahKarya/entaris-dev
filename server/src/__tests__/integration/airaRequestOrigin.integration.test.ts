@@ -21,6 +21,7 @@ import { handleApprovalCallback } from '../../services/telegramService';
 import { McpHarness, airaAccountant, airaAdmin, inRollback, mcpToken, type McpToken, type Person } from '../helpers/mcpHarness';
 import { createPaymentFlowWorld, type PaymentFlowWorld } from '../helpers/paymentFlowFixture';
 import { piServiceLine } from '../helpers/purchaseFlowFixture';
+import { createCapUser } from '../helpers/rbacFixture';
 import { assertReportsAgree, setCutoverDay } from '../helpers/reportFixture';
 
 const hasDb = !!process.env.DATABASE_URL;
@@ -173,10 +174,8 @@ d('Origin of an approval request', () => {
 
     expect(await post({ ...asPo, amount: 1 })).toMatchObject({ status: 200, body: { required: false } });
     await tx.approvalRule.create({ data: { documentType: 'PurchaseOrder', minAmount: 1_500_000, requiredRole: approver.role } });
-    // Without a document nothing is asked for below the rule, as before; at the rule there is nothing to show the approver.
+    // Without a document that exists the figures sent are kept, as before.
     expect(await post({ documentType: 'PurchaseOrder', documentNumber: 'PALSU-3', amount: 1 })).toMatchObject({ status: 200, body: { required: false } });
-    expect(await post({ documentType: 'PurchaseOrder', documentNumber: 'PALSU-3', amount: 9_000_000 })).toMatchObject({ status: 404, body: { code: 'APPROVAL_DOCUMENT_NOT_FOUND' } });
-    expect(await post({ documentType: 'PurchaseOrder', documentId: 'tidak-ada', amount: 9_000_000 })).toMatchObject({ status: 404 });
     expect(await post({ documentType: { startsWith: 'Purchase' }, amount: 9_000_000 })).toMatchObject({ status: 400 });
     expect(await post({ documentType: 'ai_tool:je_create', documentId: 'x', amount: 1 })).toMatchObject({ status: 400, body: { code: 'APPROVAL_TYPE_NOT_ALLOWED' } });
     expect((await c.agent('appr_request_create', { documentType: 'ai_tool:je_create', amount: 1 })).body).toMatchObject({ ok: false, status: 400 });
@@ -186,7 +185,55 @@ d('Origin of an approval request', () => {
     expect(made).toMatchObject({ status: 201, body: { required: true, request: { documentNumber: po.poNumber, requiredRole: approver.role } } });
     expect(Number(made.body.request.amount)).toBe(2_000_000);
     expect((await post({ ...asPo, amount: 1 })).status).toBe(400);
-    expect(await count()).toBe(1);
+    const typed = { documentNumber: 'KETIK-1', amount: 9_000_000 };
+    const unknown = await post({ documentType: 'PurchaseOrder', documentId: 'tidak-ada', ...typed });
+    expect(unknown).toMatchObject({ status: 201, body: { request: { documentNumber: 'KETIK-1' } } });
+    expect(Number(unknown.body.request.amount)).toBe(9_000_000);
+    expect(await count()).toBe(2);
+  }), 60_000);
+
+  it('a requester who may not open the document makes the request without learning its figures; the approver sees them', withWorld(async (c) => {
+    const { tx, accountant, approver } = c;
+    const staff = await createCapUser(tx, [], { perms: { approvals: 'edit' } });
+    const po = await submitPurchaseOrderInTx(tx, { date: DAY, saveAs: 'draft', items: [{ itemName: 'IT-13C1b', quantity: 3, unit: 'pcs', estimatedRate: 1_000_000 }] }, accountant.userId);
+    const type = await tx.paymentRequestType.create({ data: { code: `C1b-${Date.now()}`, name: 'IT-13C1b', kind: 'OTHER' } });
+    const payment = (n: number, over: { requesterId: string; supervisorId?: string }) => tx.paymentRequest.create({
+      data: { number: `C1b-${n}-${Date.now()}`, typeId: type.id, payeeName: 'IT', purpose: 'IT-13C1b', totalAmount: 5_000_000, ...over },
+    });
+    for (const documentType of ['PurchaseOrder', 'PaymentRequest']) {
+      await tx.approvalRule.create({ data: { documentType, minAmount: 1, requiredRole: 'peran-lain' } });
+      await tx.approvalRule.create({ data: { documentType, minAmount: 2_000_000, requiredRole: approver.role } });
+    }
+    const read = async (as: Person, id: string) => {
+      const row = (await mcp.api(as, 'GET', `/approvals/requests/${id}`)).body;
+      const listed = ((await mcp.api(as, 'GET', '/approvals/requests?status=Pending')).body as { id: string; amount: unknown }[]).find((r) => r.id === id);
+      expect(listed).toMatchObject({ documentNumber: row.documentNumber, amount: row.amount });
+      return [row.documentNumber, row.amount === null ? null : Number(row.amount)];
+    };
+    const requestFor = async (documentType: string, documentId: string) => {
+      const { status, body } = await mcp.api(staff, 'POST', '/approvals/requests', { documentType, documentId, documentNumber: 'PALSU', amount: 1 });
+      expect(status, JSON.stringify(body)).toBe(201);
+      expect(body.request.requiredRole).toBe(approver.role); // from the real amount, not the 1 sent
+      return body.request;
+    };
+
+    const hidden = await requestFor('PurchaseOrder', po.id);
+    expect(hidden).toMatchObject({ documentNumber: null, amount: null });
+    expect(await read(staff, hidden.id)).toEqual([null, null]);
+    expect(await read(approver, hidden.id)).toEqual([po.poNumber, 3_000_000]);
+
+    // A payment request is open to its requester and its supervisor without the module right, and to no other colleague.
+    const mine = await payment(1, { requesterId: staff.userId });
+    const supervised = await payment(2, { requesterId: accountant.userId, supervisorId: staff.userId });
+    const theirs = await payment(3, { requesterId: accountant.userId });
+    for (const pr of [mine, supervised]) {
+      const { id, documentNumber } = await requestFor('PaymentRequest', pr.id);
+      expect(documentNumber).toBe(pr.number);
+      expect(await read(staff, id)).toEqual([pr.number, 5_000_000]);
+    }
+    const colleague = await requestFor('PaymentRequest', theirs.id);
+    expect(colleague).toMatchObject({ documentNumber: null, amount: null });
+    expect((await c.approve(colleague.id)).body).toMatchObject({ ok: true, status: 'Approved' });
   }), 60_000);
 });
 
@@ -221,6 +268,40 @@ d('Warnings to the approver', () => {
     expect(codes(body)).toEqual(['akses_dicabut']);
   }), 60_000);
 
+  it('requester deactivated: a document can still be approved, with a warning; the option holds it', withWorld(async (c) => {
+    const [first, second] = [(await c.agent('pi_create', c.purchase(5_000))).body.data.request.id, (await c.agent('pi_create', c.purchase(5_001))).body.data.request.id];
+    await c.tx.user.update({ where: { id: c.accountant.userId }, data: { isActive: false } });
+    const { body } = await c.approve(first);
+    expect(body).toMatchObject({ ok: true, status: 'Approved' });
+    expect(codes(body)).toEqual(['pengaju_nonaktif']);
+
+    await c.set('tahan_antrean_dicabut', true);
+    expect((await mcp.api(c.approver, 'GET', `/approvals/requests/${second}`)).body).toMatchObject({ originHeld: true, originWarnings: [{ code: 'pengaju_nonaktif' }] });
+    expect(await c.approve(second)).toMatchObject({ status: 409, body: { code: 'AIRA_REQUEST_HELD', error: expect.stringContaining('Akun pengaju sudah dinonaktifkan') } });
+    expect(await statusOf(c.tx, second)).toBe('Pending');
+  }), 60_000);
+
+  it('Telegram: the first press shows the warnings and decides nothing; the second approves', withWorld(async (c) => {
+    const make = async (rate: number): Promise<string> => (await c.agent('pi_create', c.purchase(rate))).body.data.request.id;
+    const [warned, refused, clear] = [await make(5_000), await make(5_001), await make(5_002)];
+    expect(await pressTelegram(c.tx, c.approver, 'approve', clear)).toContain('Disetujui');
+    expect(await statusOf(c.tx, clear)).toBe('Approved');
+
+    await CHANGES.token_dicabut(c);
+    for (const id of [warned, refused]) {
+      const shown = await pressTelegram(c.tx, c.approver, 'approve', id);
+      expect(shown).toContain('Token AIRA yang mengajukan ini sudah dicabut.');
+      for (const action of ['approve2', 'reject', 'revise']) expect(shown).toContain(`apv:${action}:${id}`);
+      expect(shown).not.toContain(`apv:approve:${id}`);
+      expect(await statusOf(c.tx, id)).toBe('Pending');
+    }
+    expect(await c.tx.purchaseInvoice.count({ where: { partyId: c.w.supplierA.id } })).toBe(1);
+    expect(await pressTelegram(c.tx, c.approver, 'approve2', warned)).toMatch(/Disetujui.*⚠️/s);
+    expect(await statusOf(c.tx, warned)).toBe('Approved');
+    expect(await pressTelegram(c.tx, c.approver, 'reject', refused)).toContain('Ditolak');
+    expect(await statusOf(c.tx, refused)).toBe('Rejected');
+  }), 60_000);
+
   it('an ai_tool request from before the update (no origin columns) is still approved, with the warnings that can be known', withWorld(async (c) => {
     const [, id] = await twoRequests(c, 10_000);
     await c.tx.approvalRequest.update({ where: { id }, data: { via: null, mcpTokenId: null, mcpTool: null, channel: null, ref: null } });
@@ -234,7 +315,7 @@ d('Warnings to the approver', () => {
 });
 
 /** Presses a decision button in Telegram as `person`; returns every text the bot sent. */
-async function pressTelegram(tx: Tx, person: Person, action: 'approve' | 'reject', id: string): Promise<string> {
+async function pressTelegram(tx: Tx, person: Person, action: 'approve' | 'approve2' | 'reject', id: string): Promise<string> {
   const chat = Date.now() % 1_000_000_000;
   await tx.user.update({ where: { id: person.userId }, data: { telegramChatId: String(chat) } });
   const real = globalThis.fetch;
@@ -269,7 +350,7 @@ d('Option tahan_antrean_dicabut', () => {
       expect((await mcp.api(c.approver, 'POST', `/approvals/requests/${refused}/reject`, { notes: 'Tidak jadi' })).body).toMatchObject({ ok: true, status: 'Rejected' });
 
       await c.set('tahan_antrean_dicabut', false);
-      expect(await pressTelegram(c.tx, c.approver, 'approve', ids[0])).toMatch(/Disetujui.*⚠️/s);
+      expect(await pressTelegram(c.tx, c.approver, 'approve2', ids[0])).toMatch(/Disetujui.*⚠️/s);
       expect((await c.approve(ids[1])).body).toMatchObject({ ok: true, status: 'Approved' });
       await reportsAgree(c);
     })();
@@ -338,6 +419,14 @@ d('Option batas_pending', () => {
     await c.set('batas_pending', false);
     expect((await c.agent('je_create', c.journal(1_024))).body).toMatchObject({ ok: true, status: 'pending_approval' });
   }), 120_000);
+
+  it('counts calls that waited before the origin was recorded', withWorld(async (c) => {
+    await c.tx.approvalRequest.createMany({ data: Array.from({ length: 20 }, () => ({ documentType: 'ai_tool:je_create', requestedBy: c.accountant.userId })) });
+    await c.level('standard');
+    expect((await c.agent('je_create', c.journal(1_000))).body).toMatchObject({ ok: true, status: 'pending_approval' });
+    await c.set('batas_pending', true);
+    expect((await c.agent('je_create', c.journal(1_001))).body).toMatchObject({ ok: false, code: 'AIRA_PENDING_LIMIT', error: expect.stringContaining('21 permintaan lewat AIRA') });
+  }), 60_000);
 
   it('two requests at once at 19 waiting: one is accepted (separate connections)', async () => {
     const db = state.real!;

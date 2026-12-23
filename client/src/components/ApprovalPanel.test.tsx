@@ -98,6 +98,13 @@ describe('ApprovalPanel decision buttons', () => {
     expect(screen.queryByRole('button', { name: /Setuju/ })).not.toBeInTheDocument();
   });
 
+  it('shows no amount, not Rp 0, on a request whose document its requester may not open', async () => {
+    stubUser(decider);
+    renderPanel([{ ...pending('hidden', 'u-acc'), documentId: 'po-1', payload: null, amount: null }]);
+    expect(await screen.findByText('-')).toBeInTheDocument();
+    expect(screen.queryByText('Rp 0')).not.toBeInTheDocument();
+  });
+
   // PR-13.C1b: the approver reads that an agent submitted it, and what changed since.
   it('tells where a request of an agent comes from, and approves it unless an option holds it', async () => {
     stubUser(decider);

@@ -200,7 +200,7 @@
         },
         "tahan_antrean_dicabut": {
           "name": "Tahan permintaan bila AIRA mati atau tokennya dicabut",
-          "effect": "Permintaan yang diajukan lewat AIRA tidak bisa disetujui selama AIRA dimatikan, tokennya dicabut, tool-nya dimatikan, atau pengajunya kehilangan akses AIRA atau turun ke level Baca saja. Permintaan tetap menunggu dan masih bisa ditolak. Token yang hanya habis masa berlakunya tidak menahan apa pun. Mengganti token berarti mencabut yang lama, jadi pengajuan dari token lama ikut tertahan."
+          "effect": "Permintaan yang diajukan lewat AIRA tidak bisa disetujui selama AIRA dimatikan, tokennya dicabut, tool-nya dimatikan, atau pengajunya dinonaktifkan, kehilangan akses AIRA, atau turun ke level Baca saja. Permintaan tetap menunggu dan masih bisa ditolak. Token yang hanya habis masa berlakunya tidak menahan apa pun. Mengganti token berarti mencabut yang lama, jadi pengajuan dari token lama ikut tertahan."
         },
         "batas_pending": {
           "name": "Paling banyak 20 permintaan menunggu per orang",

@@ -22,7 +22,7 @@ import { APPROVAL_HUMAN_ONLY, APPROVAL_NOT_PERMITTED, APPROVAL_ROLE_REQUIRED, AP
 import { CreateApprovalRuleSchema, UpdateApprovalRuleSchema } from '../utils/approvalRuleSchemas';
 import { z } from 'zod';
 import { requestOriginInTx } from '../services/approvalOrigin';
-import { readRequestDocument } from '../services/approvalRequestDocument';
+import { mayViewRequestDocument, readRequestDocument, withDocumentFigures } from '../services/approvalRequestDocument';
 import { AIRA_GUARDS_UNREADABLE } from '../services/airaSwitches';
 import { isAiToolDocumentType, OUTCOME_UNCERTAIN } from '../mcp/constants';
 import { AIRA_REQUEST_HELD, readOriginStates } from '../mcp/originState';
@@ -106,7 +106,7 @@ router.get('/requests', async (req: AuthRequest, res) => {
     // Without approval.view_all, users only see their own requests.
     if (!(await hasCap(req.user!.role, 'approval.view_all'))) where.requestedBy = req.user!.userId;
 
-    const requests = await prisma.approvalRequest.findMany({
+    const found = await prisma.approvalRequest.findMany({
       where,
       include: {
         requester: { select: { fullName: true, role: true } },
@@ -116,7 +116,7 @@ router.get('/requests', async (req: AuthRequest, res) => {
       orderBy: [{ status: 'asc' }, { createdAt: 'desc' }],
       take: 100,
     });
-    const stateOf = await readOriginStates(requests);
+    const [requests, stateOf] = await Promise.all([withDocumentFigures(prisma, found, req.user!), readOriginStates(found)]);
     res.json(requests.map((r) => ({ ...r, ...stateOf(r.id) })));
   } catch (error) {
     logger.error(error, 'GET /approvals/requests error');
@@ -140,8 +140,8 @@ router.get('/requests/:id', async (req: AuthRequest, res) => {
     if (!(await hasCap(req.user!.role, 'approval.view_all')) && request.requestedBy !== req.user!.userId) {
       return res.status(404).json({ error: 'Pengajuan tidak ditemukan.' });
     }
-    const stateOf = await readOriginStates([request]);
-    res.json({ ...request, ...stateOf(request.id), comparison: buildApprovalComparison(request) });
+    const [[shown], stateOf] = await Promise.all([withDocumentFigures(prisma, [request], req.user!), readOriginStates([request])]);
+    res.json({ ...shown, ...stateOf(request.id), comparison: buildApprovalComparison(request) });
   } catch (error) {
     logger.error(error, 'GET /approvals/requests/:id error');
     res.status(500).json({ error: 'Gagal mengambil pengajuan.' });
@@ -285,20 +285,22 @@ router.get('/pending', async (req, res) => {
   }
 });
 
-const CreateRequestSchema = z.object({ documentType: z.string().min(1), documentId: z.string().min(1).nullish(), amount: z.coerce.number().finite().optional() });
+const CreateRequestSchema = z.object({
+  documentType: z.string().min(1), documentId: z.string().nullish(), documentNumber: z.string().nullish(), amount: z.coerce.number().finite().optional(),
+});
 
 // POST /requests: approval request for an existing document. Number and amount come from the document
-// (services/approvalRequestDocument.ts); the amount sent only answers "is approval needed" for a caller
-// without one. ai_tool:* requests are made by mcp/queue.ts alone.
+// (services/approvalRequestDocument.ts). Without a document that exists, those sent are kept as before:
+// approving such a request has no effect on anything. ai_tool:* requests are made by mcp/queue.ts alone.
 router.post('/requests', async (req: AuthRequest, res) => {
   try {
     const parsed = CreateRequestSchema.safeParse(req.body);
     if (!parsed.success) return res.status(400).json({ error: 'Parameter documentType dan amount (angka) wajib diisi.' });
-    const { documentType, documentId } = parsed.data;
+    const { documentType, documentId, documentNumber } = parsed.data;
     if (isAiToolDocumentType(documentType)) {
       return res.status(400).json({ error: 'Pengajuan AIRA tidak bisa dibuat lewat sini.', code: 'APPROVAL_TYPE_NOT_ALLOWED' });
     }
-    const document = documentId ? await readRequestDocument(prisma, documentType, documentId, req.user!.role) : null;
+    const document = documentId ? await readRequestDocument(prisma, documentType, documentId) : null;
     const amount = document?.amount ?? parsed.data.amount;
     if (amount === undefined) return res.status(400).json({ error: 'Parameter documentType dan amount (angka) wajib diisi.' });
 
@@ -315,9 +317,6 @@ router.post('/requests', async (req: AuthRequest, res) => {
     if (!rule) {
       return res.json({ required: false, message: 'Tidak perlu approval.' });
     }
-    if (!document) {
-      return res.status(404).json({ error: 'Dokumen untuk pengajuan ini tidak ditemukan. Kirim documentId dokumen yang sudah ada.', code: 'APPROVAL_DOCUMENT_NOT_FOUND' });
-    }
 
     // Check existing pending request
     const existing = await prisma.approvalRequest.findFirst({
@@ -327,12 +326,13 @@ router.post('/requests', async (req: AuthRequest, res) => {
       return res.status(400).json({ error: 'Sudah ada request approval yang pending.' });
     }
 
+    const hidden = !!document && !(await mayViewRequestDocument(prisma, documentType, documentId!, req.user!));
     const request = await prisma.$transaction(async (tx) => tx.approvalRequest.create({
       data: {
         documentType,
         documentId,
-        documentNumber: document.number,
-        amount,
+        documentNumber: hidden ? null : document?.number ?? documentNumber,
+        amount: hidden ? null : amount,
         requestedBy: req.user!.userId,
         requiredRole: await snapshotRequiredRoleInTx(tx, documentType, amount),
         ...(await requestOriginInTx(tx, req.user, req.user!.userId)),

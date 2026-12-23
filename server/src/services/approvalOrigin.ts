@@ -4,7 +4,7 @@
 // requestOriginInTx, which is also where the option batas_pending is enforced, so no creator skips either.
 
 import type { ApprovalRequest, Prisma } from '@prisma/client';
-import { isAiToolDocumentType } from '../mcp/constants';
+import { AI_TOOL_DOC_PREFIX, isAiToolDocumentType } from '../mcp/constants';
 import { AIRA_GUARDS_UNREADABLE, AIRA_GUARDS_UNREADABLE_MESSAGE, AIRA_SWITCHES, readAiraSwitches } from './airaSwitches';
 import type { TokenPayload } from '../utils/auth';
 import { BusinessError } from '../utils/errors';
@@ -22,6 +22,8 @@ export const AIRA_PENDING_LIMIT = 'AIRA_PENDING_LIMIT';
 
 /** An ai_tool request always comes from an agent, also one made before the origin was recorded. */
 export const isFromAgent = (r: Pick<ApprovalRequest, 'via' | 'documentType'>): boolean => r.via === 'mcp' || isAiToolDocumentType(r.documentType);
+/** The same, as a filter. */
+const FROM_AGENT = [{ via: 'mcp' }, { documentType: { startsWith: AI_TOOL_DOC_PREFIX } }] satisfies Prisma.ApprovalRequestWhereInput[];
 
 /** Added after the requester's name in the notification of a document. */
 export const viaAiraNote = (session: Pick<RequestSession, 'via'> | undefined): string => (session?.via === 'mcp' ? ' (diajukan lewat AIRA)' : '');
@@ -32,7 +34,7 @@ async function assertRoomForRequest(tx: Tx, requestedBy: string): Promise<void> 
   if (!on.has('batas_pending')) return;
   // Two requests at once take turns; the count is a statement of its own, so it sees the first one.
   await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext('aira_batas_pending'), hashtext(${requestedBy}))`;
-  const waiting = await tx.approvalRequest.count({ where: { requestedBy, status: 'Pending', via: 'mcp' } });
+  const waiting = await tx.approvalRequest.count({ where: { requestedBy, status: 'Pending', OR: FROM_AGENT } });
   if (waiting < PENDING_LIMIT) return;
   throw new BusinessError(
     `Tidak diajukan: Admin menyalakan pengaman "${AIRA_SWITCHES.batas_pending.name}", dan ${waiting} permintaan lewat AIRA masih menunggu keputusan. Ajukan lagi sesudah ada yang diputus di menu Persetujuan.`,

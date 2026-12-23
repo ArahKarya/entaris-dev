@@ -240,6 +240,7 @@
     "aira_mati": "AIRA is switched off.",
     "token_dicabut": "The AIRA token that submitted this has been revoked.",
     "tool_mati": "The AIRA tool used to submit this has been turned off.",
+    "pengaju_nonaktif": "The requester's account has been deactivated.",
     "akses_dicabut": "The requester no longer has AIRA access.",
     "baca_saja": "The requester's AIRA level is now Read only.",
     "note": "Check that this request is still wanted before approving it.",

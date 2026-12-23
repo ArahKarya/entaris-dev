@@ -1,5 +1,5 @@
 // What an approver should know before approving a request of an agent: AIRA was switched off, its token
-// revoked, its tool disabled or its person lost the right to write since it was made. A warning only,
+// revoked, its tool disabled, or its person was deactivated or lost the right to write since it was made. A warning only,
 // unless the option tahan_antrean_dicabut is on: then the request waits. Rejecting always works, and a
 // token that merely expired is no reason at all.
 
@@ -19,6 +19,7 @@ const WARNINGS = {
   aira_mati: 'AIRA sedang dimatikan.',
   token_dicabut: 'Token AIRA yang mengajukan ini sudah dicabut.',
   tool_mati: 'Tool AIRA yang dipakai untuk mengajukan ini sudah dimatikan.',
+  pengaju_nonaktif: 'Akun pengaju sudah dinonaktifkan.',
   akses_dicabut: 'Akses AIRA pengaju sudah dicabut.',
   baca_saja: 'Level AIRA pengaju sekarang Baca saja.',
 } as const;
@@ -42,7 +43,7 @@ async function warningsOf(rows: readonly Row[]): Promise<Map<string, OriginWarni
     prisma.aiSetting.findFirst({ select: { agenticEnabled: true } }),
     tokenIds.length ? prisma.mcpToken.findMany({ where: { id: { in: tokenIds }, revokedAt: null }, select: { id: true } }) : [],
     loadActiveTools(),
-    prisma.user.findMany({ where: { id: { in: [...new Set(rows.map((r) => r.requestedBy))] } }, select: { id: true, airaEnabled: true, airaTier: true } }),
+    prisma.user.findMany({ where: { id: { in: [...new Set(rows.map((r) => r.requestedBy))] } }, select: { id: true, isActive: true, airaEnabled: true, airaTier: true } }),
   ]);
   const usable = new Set(tokens.map((t) => t.id));
   const active = new Set(tools.map((t) => t.tool.name));
@@ -54,8 +55,10 @@ async function warningsOf(rows: readonly Row[]): Promise<Map<string, OriginWarni
       aira_mati: !setting?.agenticEnabled,
       token_dicabut: !!r.mcpTokenId && !usable.has(r.mcpTokenId),
       tool_mati: !!tool && !active.has(tool),
-      akses_dicabut: !person?.airaEnabled,
-      baca_saja: !!person?.airaEnabled && person.airaTier === 'read',
+      // Deactivating leaves the AIRA settings of the account as they were.
+      pengaju_nonaktif: !person?.isActive,
+      akses_dicabut: !!person?.isActive && !person.airaEnabled,
+      baca_saja: !!person?.isActive && person.airaEnabled && person.airaTier === 'read',
     };
     const codes = (Object.keys(holds) as OriginWarning['code'][]).filter((code) => holds[code]);
     return [r.id, codes.map((code) => ({ code, message: WARNINGS[code] }))];

@@ -120,24 +120,28 @@ async function answerCallbackQuery(botToken: string, callbackQueryId: string, te
   } catch { /* never throw */ }
 }
 
-/** Edit teks pesan (mis. hapus tombol setelah diputuskan). Best-effort. */
-async function editMessageText(botToken: string, chatId: string | number, messageId: number, text: string): Promise<void> {
+/** Edit teks pesan (mis. hapus tombol setelah diputuskan; `replyMarkup` = tombol baru). Best-effort. */
+async function editMessageText(botToken: string, chatId: string | number, messageId: number, text: string, replyMarkup?: unknown): Promise<void> {
   try {
     await fetch(`${TELEGRAM_API}/bot${botToken}/editMessageText`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ chat_id: chatId, message_id: messageId, text, parse_mode: 'HTML', disable_web_page_preview: true }),
+      body: JSON.stringify({ chat_id: chatId, message_id: messageId, text, parse_mode: 'HTML', disable_web_page_preview: true, ...(replyMarkup ? { reply_markup: replyMarkup } : {}) }),
       signal: AbortSignal.timeout(SEND_TIMEOUT_MS),
     });
   } catch { /* never throw */ }
 }
 
+/** Approves although the message shows warnings; the first press of 'approve' only shows them. */
+const APPROVE_ANYWAY = 'approve2';
+
 /** Inline keyboard for approval_pending DMs to users with capability approval.decide. */
-function approvalKeyboard(requestId: string): unknown {
+function approvalKeyboard(requestId: string, warned = false): unknown {
+  const approve = warned ? { text: '✅ Tetap setujui', action: APPROVE_ANYWAY } : { text: '✅ Setuju', action: 'approve' };
   return {
     inline_keyboard: [
       [
-        { text: '✅ Setuju', callback_data: `apv:approve:${requestId}` },
+        { text: approve.text, callback_data: `apv:${approve.action}:${requestId}` },
         { text: '❌ Tolak', callback_data: `apv:reject:${requestId}` },
       ],
       [{ text: '✍️ Minta Revisi', callback_data: `apv:revise:${requestId}` }],
@@ -230,6 +234,17 @@ export async function getBotUsername(): Promise<string | null> {
   }
 }
 
+/** What changed since an agent submitted this request (mcp/originState.ts); empty when an option holds it: the decision then says so. */
+async function warningsToShowFirst(requestId: string): Promise<string[]> {
+  const request = await prisma.approvalRequest.findUnique({ where: { id: requestId } });
+  if (!request) return [];
+  const { readOriginStates } = await import('../mcp/originState');
+  const { originWarnings, originHeld } = (await readOriginStates([request]))(requestId);
+  return originHeld ? [] : originWarnings.map((o) => o.message);
+}
+
+const warningLines = (messages: readonly string[]): string => messages.map((m) => `\n⚠️ ${escapeHtml(m)}`).join('');
+
 /**
  * Tangani penekanan tombol approval (apv:<action>:<reqId>).
  * Security: the presser must be an active linked user (telegramChatId = from.id) with the
@@ -250,7 +265,8 @@ export async function handleApprovalCallback(botToken: string, cb: any): Promise
       void answerCallbackQuery(botToken, cbId);
       return;
     }
-    const action = parts[1] as 'approve' | 'reject' | 'revise';
+    const approveAnyway = parts[1] === APPROVE_ANYWAY;
+    const action = (approveAnyway ? 'approve' : parts[1]) as 'approve' | 'reject' | 'revise';
     const requestId = parts.slice(2).join(':');
 
     // The presser is identified by the linked telegramChatId.
@@ -284,6 +300,18 @@ export async function handleApprovalCallback(botToken: string, cb: any): Promise
       return;
     }
 
+    // The message was sent when the request was made, so the approver reads what changed since before deciding.
+    const unseen = action === 'approve' && !approveAnyway && chatId != null && messageId != null ? await warningsToShowFirst(requestId) : [];
+    if (unseen.length > 0) {
+      void answerCallbackQuery(botToken, cbId, 'Belum disetujui. Baca peringatannya dulu.');
+      void editMessageText(
+        botToken, chatId, messageId,
+        `${escapeHtml(baseText)}\n${warningLines(unseen)}\nPeriksa apakah permintaan ini masih diinginkan sebelum menyetujuinya.`,
+        approvalKeyboard(requestId, true),
+      );
+      return;
+    }
+
     // approve / reject → eksekusi keputusan (sumber kebenaran tunggal).
     const { decideApproval } = await import('./approvalDecision');
     const result = await decideApproval({ requestId, action, actorUserId: user.id });
@@ -301,7 +329,7 @@ export async function handleApprovalCallback(botToken: string, cb: any): Promise
       result.status === 'Approved'
         ? `✅ <b>Disetujui</b> oleh ${escapeHtml(user.fullName)}${result.docNumber ? `, dokumen ${escapeHtml(result.docNumber)} dibuat` : ''}`
         : `❌ <b>Ditolak</b> oleh ${escapeHtml(user.fullName)}`;
-    const warnings = (result.originWarnings ?? []).map((o) => `\n⚠️ ${escapeHtml(o.message)}`).join('');
+    const warnings = warningLines((result.originWarnings ?? []).map((o) => o.message).filter((m) => !baseText.includes(m)));
     void answerCallbackQuery(botToken, cbId, result.status === 'Approved' ? 'Disetujui.' : 'Ditolak.');
     if (chatId != null && messageId != null) {
       void editMessageText(botToken, chatId, messageId, `${escapeHtml(baseText)}\n\n${statusLine}${warnings}`);

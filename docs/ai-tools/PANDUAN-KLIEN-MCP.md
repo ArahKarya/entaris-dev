@@ -244,6 +244,6 @@ curl -s $URL -H "Authorization: Bearer $TOKEN" $H -d '{"jsonrpc":"2.0","id":5,"m
 | `pending_approval` dengan `ditahan_oleh` | pengaman Admin menahan panggilan itu; `message` menyebut pengamannya dan cara melepasnya. Hanya orang yang bisa memutusnya |
 | `HUMAN_ONLY` | pengaman Admin menyerahkan hal itu kepada orang di layar Entaris; sampaikan tautan di `layar` kepada pengguna, jangan mencoba tool lain |
 | `AIRA_PENDING_LIMIT` | pengaman Admin: orang ini sudah punya 20 permintaan lewat AIRA yang menunggu. Tidak ada yang diajukan; sampaikan kepada pengguna dan ulangi sesudah ada yang diputus |
-| `AIRA_REQUEST_HELD` | pengaman Admin menahan permintaan karena AIRA mati, token atau tool-nya dicabut, atau pengajunya tidak lagi boleh menulis lewat AIRA; masih bisa ditolak |
+| `AIRA_REQUEST_HELD` | pengaman Admin menahan permintaan karena AIRA mati, token atau tool-nya dicabut, atau pengajunya dinonaktifkan atau tidak lagi boleh menulis lewat AIRA; masih bisa ditolak |
 | Persetujuan gagal "Eksekusi gagal: ..." | handler menolak (stok/validasi/izin); pengajuan kembali Pending dengan `lastError`; perbaiki lalu setujui lagi atau tolak |
 | `tools/list` penuh terlalu besar untuk model | pakai `X-Entaris-Tools: compact` + `cari_tool`/`panggil_tool` |

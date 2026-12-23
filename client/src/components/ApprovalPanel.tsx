@@ -253,7 +253,7 @@ export default function ApprovalPanel({ documentType, onResubmit, resubmitTypes,
                     <span className="num font-semibold text-foreground">
                       {isAi
                         ? req.payload?.confirm || req.payload?.tool || req.documentType
-                        : req.documentType === 'ProductionRun' || req.documentType === 'ProductionRunEdit'
+                        : req.amount == null ? '-' : req.documentType === 'ProductionRun' || req.documentType === 'ProductionRunEdit'
                           ? t('panel.amountKgInput', { value: fmtNum(Number(req.amount ?? 0)) })
                           : `Rp ${fmtNum(Number(req.amount ?? 0))}`}
                     </span>

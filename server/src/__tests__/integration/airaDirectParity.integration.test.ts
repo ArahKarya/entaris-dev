@@ -21,11 +21,13 @@ import { effectiveTools } from '../../ai/registry';
 import { decideCall } from '../../mcp/toolAccess';
 import { AIRA_TIERS } from '../../mcp/constants';
 import { queueApproval } from '../../services/approvalGate';
+import { submitPurchaseOrderInTx } from '../../services/purchaseOrderSubmit';
 import { AIRA_SWITCHES } from '../../services/airaSwitches';
 import { GUARD_PROBES, NOW_DIRECT_ON_STANDARD, PARITY_TOOLS, decisionBefore, type GuardWorld, type ParityKind, type ParitySetting } from '../helpers/airaParityMatrix';
 import { McpHarness, airaAccountant, airaAdmin, answerOf, inRollback, mcpToken, type McpAnswer, type Person } from '../helpers/mcpHarness';
 import { createPaymentFlowWorld, salesInvoice, type PaymentFlowWorld } from '../helpers/paymentFlowFixture';
 import { piServiceLine } from '../helpers/purchaseFlowFixture';
+import { createCapUser } from '../helpers/rbacFixture';
 import { assertReportsAgree, setCutoverDay } from '../helpers/reportFixture';
 
 const hasDb = !!process.env.DATABASE_URL;
@@ -153,6 +155,26 @@ d.each([['guard options never set', false], ['P12: every guard option on, then o
       await assertReportsAgree(tx, { day: `${Y}-12-31`, fyStart: `${Y}-01-01`, agingParties: [w.customerA.id, w.supplierA.id] });
     });
   }, 170_000);
+
+  it('P2: appr_request_create makes the request without a document id, and for a document the role has no right to', async () => {
+    await run(toggled, async (tx) => {
+      await createPaymentFlowWorld(tx, Y);
+      const { userId, role } = await createCapUser(tx, [], { perms: { approvals: 'edit' } });
+      await tx.user.update({ where: { id: userId }, data: { airaEnabled: true, airaTier: 'direct' } });
+      const token = await mcpToken({ userId, role });
+      const type = await tx.paymentRequestType.create({ data: { code: `P2-${Date.now()}`, name: 'IT-13C1b', kind: 'OTHER' } });
+      const own = await tx.paymentRequest.create({ data: { number: `P2-${Date.now()}`, requesterId: userId, typeId: type.id, payeeName: 'IT', purpose: 'IT-13C1b', totalAmount: 5_000_000 } });
+      const po = await submitPurchaseOrderInTx(tx, { date: DAY, saveAs: 'draft', items: [{ itemName: 'IT-13C1b', quantity: 9, unit: 'pcs', estimatedRate: 1_000_000 }] }, userId);
+      await tx.approvalRequest.updateMany({ where: { status: 'Pending' }, data: { status: 'Rejected' } });
+      for (const documentType of ['PaymentRequest', 'PurchaseOrder']) await tx.approvalRule.create({ data: { documentType, minAmount: 1_000_000, requiredRole: role } });
+
+      for (const args of [
+        { documentType: 'PurchaseOrder', documentNumber: 'IT-13C1b', amount: 9_000_000 },
+        { documentType: 'PurchaseOrder', documentId: po.id, amount: 9_000_000 },
+        { documentType: 'PaymentRequest', documentId: own.id, amount: 5_000_000 },
+      ]) expect(ran(await mcp.call(token, 'appr_request_create', args))).toMatchObject({ required: true, request: { status: 'Pending', requestedBy: userId } });
+    });
+  }, 60_000);
 
   it('P3, P8, P9: an Accountant gets the document request of the route (202), 25 in a row, approvable without the token or AIRA', async () => {
     await run(toggled, async (tx) => {
