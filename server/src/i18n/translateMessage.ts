@@ -13,6 +13,7 @@ import { EAM_MESSAGES } from './messages/eam';
 import { FINANCE_MESSAGES } from './messages/finance';
 import { INVENTORY_MESSAGES } from './messages/inventory';
 import { PURCHASING_MESSAGES } from './messages/purchasing';
+import { REPAIR_MESSAGES } from './messages/repair';
 import { SALES_MESSAGES } from './messages/sales';
 import { SYSTEM_MESSAGES } from './messages/system';
 
@@ -26,6 +27,7 @@ export const MESSAGE_DICTIONARIES: readonly MessageDictionary[] = [
   AIRA_MESSAGES,
   DATA_MESSAGES,
   CRM_MESSAGES,
+  REPAIR_MESSAGES,
 ];
 
 const PLACEHOLDER = /\{(\d+)\}/g;

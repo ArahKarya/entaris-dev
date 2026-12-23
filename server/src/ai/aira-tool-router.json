@@ -16092,7 +16092,8 @@
         "400: alasan pembatalan maksimal 500 karakter",
         "400 JOURNAL_LINKED_FIXED_ASSET: jurnalnya adalah jurnal perolehan aset tetap yang masih terdaftar (pesan menyebut nomor FA); batalkan pendaftaran asetnya dulu (fa_cancel_registration)",
         "400 CASH_BOOK_ADVANCE_EXCEEDED: jurnal kasbon (uang_muka) Buku Kas yang sudah dikembalikan karyawannya; batalkan jurnal pengembaliannya dulu, atau pindahkan lewat kas_baris_tetapkan_karyawan",
-        "400 ADVANCE_OPENING_UNCOVERED: jurnal ini memuat saldo Uang Muka Karyawan yang sudah didaftarkan sebagai saldo awal kasbon seorang karyawan; saldo awal itu dibatalkan dulu oleh manusia pemegang journal.control"
+        "400 ADVANCE_OPENING_UNCOVERED: jurnal ini memuat saldo Uang Muka Karyawan yang sudah didaftarkan sebagai saldo awal kasbon seorang karyawan; saldo awal itu dibatalkan dulu oleh manusia pemegang journal.control",
+        "400 JOURNAL_REPAIR_USE_UNDO: jurnal koreksi dari skrip perbaikan data lama (sourceKey REPAIR:...); hanya operator yang bisa membaliknya lewat undo run perbaikannya, dengan persetujuan akuntan"
       ],
       "related": [
         "je_get",
