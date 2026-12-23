@@ -340,13 +340,14 @@ router.delete('/:id', requireCap('doc.cancel'), async (req, res) => {
   const id = req.params.id as string;
 
   try {
-    const [salesCount, purchaseCount, paymentCount] = await Promise.all([
+    const [salesCount, purchaseCount, paymentCount, boughtAssetCount] = await Promise.all([
       prisma.salesInvoice.count({ where: { partyId: id } }),
       prisma.purchaseInvoice.count({ where: { partyId: id } }),
       prisma.payment.count({ where: { partyId: id } }),
+      prisma.fixedAsset.count({ where: { buyerPartyId: id } }),
     ]);
 
-    const totalLinked = salesCount + purchaseCount + paymentCount;
+    const totalLinked = salesCount + purchaseCount + paymentCount + boughtAssetCount;
 
     if (totalLinked > 0) {
       await prisma.party.update({

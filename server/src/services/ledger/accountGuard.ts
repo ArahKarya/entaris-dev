@@ -33,9 +33,12 @@ const PICKED_ACCOUNT_RESTRICTED: readonly SystemAccountRole[] = [...TAX_ACCOUNT_
 /** Item inventory accounts (InventoryItem.accountId with rootType ASSET) that no role maps. */
 export const INVENTORY_ITEM = 'INVENTORY_ITEM';
 
+/** Prepaid income tax accounts, which no role maps: only the ones a rule names in denyTaxAccountNumbers. */
+export const INCOME_TAX = 'INCOME_TAX';
+
 export type ControlRole = (typeof CONTROL_ACCOUNT_ROLES)[number];
 export type ControlKind = ControlRole | typeof INVENTORY_ITEM;
-export type RestrictedKind = ControlKind | SystemAccountRole;
+export type RestrictedKind = ControlKind | typeof INCOME_TAX | SystemAccountRole;
 
 export const ACCOUNT_NOT_FOUND = 'ACCOUNT_NOT_FOUND';
 export const ACCOUNT_GROUP = 'ACCOUNT_GROUP';
@@ -63,6 +66,8 @@ const KIND_LABELS: Partial<Record<RestrictedKind, string>> = {
   PROJECT_GUARANTEE: 'Uang Jaminan Proyek',
   EMPLOYEE_ADVANCE: 'Uang Muka Karyawan',
   EMPLOYEE_REIMBURSE_PAYABLE: 'Hutang Reimburse Karyawan',
+  ALLOWANCE_DOUBTFUL: 'Cadangan Kerugian Piutang',
+  INCOME_TAX: 'Pajak Penghasilan (PPh)',
 };
 
 export interface PostableRule {
@@ -80,6 +85,11 @@ export interface PostableRule {
    * numbers passes even when its root type is not in rootTypes (WITHHELD_TAX_ACCOUNT_NUMBER).
    */
   allowAccountNumbers?: readonly string[];
+  /**
+   * The opposite, for tax accounts the chart names but no role maps: an account with one of these
+   * numbers is refused with ACCOUNT_CONTROL, like the roles in TAX_ACCOUNT_ROLES (INCOME_TAX_ACCOUNT_NUMBERS).
+   */
+  denyTaxAccountNumbers?: readonly string[];
   /**
    * The account must be mapped to one of these roles now (CASH for a cash or bank account), matched
    * by account id, never by number prefix. Refused with ACCOUNT_ROLE_REQUIRED. Every other check
@@ -274,6 +284,9 @@ export const PURCHASE_LINE_RULE: PostableRule = {
  */
 export const WITHHELD_TAX_ACCOUNT_NUMBER = '1.5.4';
 
+/** The prepaid income tax accounts without a role: withheld PPh 23 and PPh Pasal 4(2) on sales (1.5.5). */
+export const INCOME_TAX_ACCOUNT_NUMBERS: readonly string[] = [WITHHELD_TAX_ACCOUNT_NUMBER, '1.5.5'];
+
 /**
  * The revenue account of a sales invoice line and of a service item (E4-R11, plan step 8 §2.9): an
  * active detail revenue account, never a control or tax account. Like SERVICE_REVENUE_RULE today, it
@@ -378,6 +391,24 @@ export const GA_VEHICLE_RULE = {
     alsoRestrict: TAX_ACCOUNT_ROLES,
   },
 } as const satisfies Record<'debit' | 'credit', PostableRule>;
+
+/**
+ * The account that receives the proceeds of a fixed asset disposal (E8-R3): an active detail asset
+ * account, usually cash or bank, or 1.2.4 Other receivables for a sale on credit. Never a control
+ * account (owner decision #6: a receivable without its Invoice would differ from the subledger), the
+ * allowance for doubtful receivables, a tax account (prepaid income tax included, #24), a register
+ * account, one any fixed asset uses without a mapping included (loadFixedAssetAccounts), nor anything
+ * in the inventory account group. GET /api/coa/flat?rule=disposal_proceeds lists the accounts it accepts.
+ */
+export const DISPOSAL_PROCEEDS_RULE: PostableRule = {
+  label: 'Akun hasil pelepasan aset',
+  rootTypes: ['ASSET'],
+  allowControl: false,
+  alsoRestrict: [...TAX_ACCOUNT_ROLES, ...REGISTER_ACCOUNT_ROLES, 'ALLOWANCE_DOUBTFUL'],
+  denyTaxAccountNumbers: INCOME_TAX_ACCOUNT_NUMBERS,
+  controlHint: 'Pilih akun Kas & Bank, atau Piutang Lain-lain untuk penjualan kredit.',
+  outsideGroupOf: { role: 'INVENTORY', code: ACCOUNT_CONTROL, unlessHolds: ['CASH', 'EMPLOYEE_ADVANCE'] },
+};
 
 /** System journals whose accounts are all chosen by code (year-end close, reclass target side). Not the cash book or payment requests. */
 export const DOCUMENT_RULE: PostableRule = { label: 'Akun posting', allowControl: true };
@@ -509,7 +540,8 @@ export function postableAccountProblem(
       message: `${rule.label}: akun ${acc.accountNumber} ${acc.name} tidak dipetakan sebagai akun ${roleLabels} di Akun Sistem.`,
     };
   }
-  return restrictedKindProblem(acc, rule, restricted);
+  const incomeTax = rule.denyTaxAccountNumbers?.includes(acc.accountNumber) ?? false;
+  return restrictedKindProblem(acc, rule, incomeTax ? [INCOME_TAX, ...(restricted ?? [])] : restricted);
 }
 
 /**
