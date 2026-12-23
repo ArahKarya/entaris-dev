@@ -112,6 +112,8 @@ function TokenItem({ t, canEdit, onEdit, onLimit, onRotate, onRevoke }: {
           <span className="break-all font-medium text-foreground">{t.name}</span>
           <Badge variant={st.variant}>{tr(st.labelKey)}</Badge>
           {live && t.unlimited && <Badge variant="warning">{tr('mcp.tokens.unlimited')}</Badge>}
+          {live && !t.unlimited && t.actsAsSuperAdmin && <Badge variant="warning">{tr('mcp.tokens.actsAsSuperAdmin')}</Badge>}
+          {live && t.unconfirmedSuperAdmins.length > 0 && <Badge variant="warning">{tr('mcp.tokens.needsConfirm')}</Badge>}
         </div>
         <p className="font-mono text-xs text-muted-foreground">{t.prefix}…</p>
         <dl className="grid grid-cols-[auto_minmax(0,1fr)] gap-x-3 gap-y-0.5 text-xs text-muted-foreground">
@@ -133,6 +135,12 @@ function TokenItem({ t, canEdit, onEdit, onLimit, onRotate, onRevoke }: {
           )}
           <dt>{tr('mcp.tokens.expires')}</dt>
           <dd className="text-foreground">{t.expiresAt ? formatDate(t.expiresAt) : tr('mcp.tokens.none')}</dd>
+          {t.createdByName && (
+            <>
+              <dt>{tr('mcp.tokens.createdBy')}</dt>
+              <dd className="break-words text-foreground">{t.createdByName}</dd>
+            </>
+          )}
           <dt>{tr('mcp.tokens.lastUsed')}</dt>
           <dd className="text-foreground">
             {t.lastUsedAt ? (
@@ -145,12 +153,12 @@ function TokenItem({ t, canEdit, onEdit, onLimit, onRotate, onRevoke }: {
           <dd className="text-foreground">{tr('mcp.tokens.perMinute', { rate: t.rateLimitPerMin })}</dd>
         </dl>
       </div>
-      {canEdit && live && (
+      {canEdit && t.status !== 'revoked' && (
         <div className="flex flex-wrap gap-2">
-          {t.unlimited && <Button type="button" variant="outline" size="sm" onClick={onLimit}>{tr('mcp.tokens.limitToken')}</Button>}
+          {live && t.unlimited && <Button type="button" variant="outline" size="sm" onClick={onLimit}>{tr('mcp.tokens.limitToken')}</Button>}
           <Button type="button" variant="outline" size="sm" onClick={onEdit}><Pencil aria-hidden />{tr('mcp.tokens.edit')}</Button>
-          <Button type="button" variant="outline" size="sm" onClick={onRotate}><RefreshCw aria-hidden />{tr('mcp.tokens.rotate')}</Button>
-          <Button type="button" variant="outline" size="sm" onClick={onRevoke} className="text-danger-text"><ShieldOff aria-hidden />{tr('mcp.tokens.revoke')}</Button>
+          {live && <Button type="button" variant="outline" size="sm" onClick={onRotate}><RefreshCw aria-hidden />{tr('mcp.tokens.rotate')}</Button>}
+          {live && <Button type="button" variant="outline" size="sm" onClick={onRevoke} className="text-danger-text"><ShieldOff aria-hidden />{tr('mcp.tokens.revoke')}</Button>}
         </div>
       )}
     </li>

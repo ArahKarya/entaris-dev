@@ -26,6 +26,10 @@ export interface McpTokenRow {
   allowedToolsets: string[];
   /** Old token nobody has limited yet. */
   unlimited: boolean;
+  actsAsSuperAdmin: boolean;
+  /** Names of people promoted to super-admin after they were chosen; not served until a super-admin saves the token. */
+  unconfirmedSuperAdmins: string[];
+  createdByName: string | null;
 }
 
 export interface TokenPerson { id: string; fullName: string; role: string; airaTier: 'read' | 'standard' | 'direct' | null; superAdmin: boolean; privileged: boolean }
@@ -83,10 +87,10 @@ export function tokenBody(f: TokenForm): Record<string, unknown> {
   };
 }
 
-/** Only what the person changed, so renaming a token never touches its limits. */
-export function changedBody(row: McpTokenRow, f: TokenForm): Record<string, unknown> {
+/** Only what the person changed, so renaming a token never touches its limits. `confirm`: a super-admin confirms the people on it, who are sent for that. */
+export function changedBody(row: McpTokenRow, f: TokenForm, confirm = false): Record<string, unknown> {
   const before = tokenBody(formOf(row));
-  return Object.fromEntries(Object.entries(tokenBody(f)).filter(([key, value]) => JSON.stringify(value) !== JSON.stringify(before[key])));
+  return Object.fromEntries(Object.entries(tokenBody(f)).filter(([key, value]) => (confirm && key === 'allowedUserIds') || JSON.stringify(value) !== JSON.stringify(before[key])));
 }
 
 /** Whether "all AIRA users" of this form includes the person. */

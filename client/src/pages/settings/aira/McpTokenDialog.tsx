@@ -59,15 +59,19 @@ export function McpTokenDialog({ row, limit, onClose, onCreated }: McpTokenDialo
     queryKey: ['ai-mcp-token-people'], queryFn: async () => (await api.get('/ai/mcp/token-people')).data,
   });
   const active = people.data?.data ?? [];
-  // Named on the token but without AIRA access now: shown so they can be taken off.
-  const gone = people.data ? (row?.allowedUsers ?? []).filter((u) => !active.some((p) => p.id === u.id)) : [];
+  // On the token but without AIRA access now, the default actor too: shown so they can be taken off.
+  const named = [...(row?.allowedUsers ?? [])];
+  if (row?.defaultActorUserId && !named.some((u) => u.id === row.defaultActorUserId)) named.push({ id: row.defaultActorUserId, fullName: row.defaultActorName });
+  const gone = people.data ? named.filter((u) => !active.some((p) => p.id === u.id)) : [];
   const list: TokenPerson[] = [...active, ...gone.map((u) => ({ id: u.id, fullName: u.fullName ?? u.id, role: t('mcp.tokens.noAccess'), airaTier: null, superAdmin: false, privileged: false }))];
+  const waiting = row?.unconfirmedSuperAdmins ?? [];
+  const confirms = waiting.length > 0 && !!people.data?.canChooseSuperAdmin;
   const locked = (p: TokenPerson) => p.superAdmin && !people.data?.canChooseSuperAdmin;
 
   const save = useMutation({
     mutationFn: async () => {
       if (!row) return (await api.post('/ai/mcp/tokens', { tokenKind: form.kind, ...tokenBody(form) })).data as CreatedToken;
-      const body = changedBody(row, form);
+      const body = changedBody(row, form, confirms);
       if (Object.keys(body).length > 0) await api.patch(`/ai/mcp/tokens/${row.id}`, body);
       return null;
     },
@@ -141,6 +145,9 @@ export function McpTokenDialog({ row, limit, onClose, onCreated }: McpTokenDialo
                   </li>
                 ))}
               </ul>
+            )}
+            {people.data && waiting.length > 0 && (
+              <p className="rounded-md bg-warning-subtle px-3 py-2 text-xs text-warning-text">{t(confirms ? 'mcp.tokens.confirmBySaving' : 'mcp.tokens.askConfirm', { names: waiting.join(', ') })}</p>
             )}
             <p className="text-xs text-muted-foreground">{t('mcp.tokens.peopleHint')}</p>
             {people.data && !people.data.canChooseSuperAdmin && <p className="text-xs text-muted-foreground">{t('mcp.tokens.superAdminOnly')}</p>}

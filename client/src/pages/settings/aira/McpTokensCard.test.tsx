@@ -12,6 +12,7 @@ import type { McpTokenRow } from './mcpTokenForm';
 const OLD: McpTokenRow = {
   id: 't1', name: 'aira-lama', prefix: 'entmcp_abc', status: 'active', defaultActorUserId: 'u1', defaultActorName: 'Adi Admin', expiresAt: null, lastUsedAt: null, lastUsedIp: null,
   createdAt: '2026-01-05T00:00:00Z', rateLimitPerMin: 120, tokenKind: null, allUsers: true, allowPrivileged: true, allowedUserIds: [], allowedUsers: [], maxTier: null, allowedToolsets: [], unlimited: true,
+  actsAsSuperAdmin: true, unconfirmedSuperAdmins: [], createdByName: 'Adi Admin',
 };
 const PEOPLE = [
   { id: 'u1', fullName: 'Adi Admin', role: 'Admin', airaTier: 'direct', superAdmin: true, privileged: true },
@@ -21,7 +22,7 @@ const WAIT = { timeout: 10_000 };
 
 function show(rows: McpTokenRow[] = [OLD], canChooseSuperAdmin = true) {
   get.mockImplementation(async (url: string) => ({ data: url === '/ai/mcp/tokens' ? rows : { data: PEOPLE, canChooseSuperAdmin } }));
-  render(<QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}><McpTokensCard /></QueryClientProvider>);
+  return render(<QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}><McpTokensCard /></QueryClientProvider>);
 }
 const press = (name: string | RegExp) => fireEvent.click(screen.getByRole('button', { name }));
 const tick = (name: string | RegExp) => screen.findByRole('checkbox', { name }, WAIT);
@@ -68,6 +69,64 @@ describe('McpTokensCard', { timeout: 30_000 }, () => {
     fireEvent.click(await tick('Budi Kasir'));
     press('Simpan');
     await waitFor(() => expect(patch).toHaveBeenCalledWith('/ai/mcp/tokens/t1', { allUsers: false, allowPrivileged: false, allowedUserIds: ['u1', 'u2'] }), WAIT);
+  });
+
+  it('limiting shows a default actor who lost AIRA access, so they can be taken off', async () => {
+    show([{ ...OLD, defaultActorUserId: 'u9', defaultActorName: 'Tono Lama' }]);
+    patch.mockResolvedValue({ data: {} });
+    await screen.findByText('Belum dibatasi', {}, WAIT);
+    press('Batasi token ini');
+    const tono = await tick('Tono Lama');
+    expect(tono).toBeChecked();
+    expect(screen.getByText('Tanpa Akses AIRA')).toBeInTheDocument();
+    fireEvent.click(tono);
+    press('Simpan');
+    expect(await screen.findByText(/Pilih minimal satu orang/)).toBeInTheDocument();
+    expect(patch).not.toHaveBeenCalled();
+    fireEvent.click(await tick('Budi Kasir'));
+    press('Simpan');
+    await waitFor(() => expect(patch).toHaveBeenCalledWith('/ai/mcp/tokens/t1', { allUsers: false, allowPrivileged: false, allowedUserIds: ['u2'] }), WAIT);
+  });
+
+  it('an expired token can be given a new date; a revoked one cannot be changed', async () => {
+    const expired: McpTokenRow = { ...OLD, name: 'aira-habis', status: 'expired', expiresAt: '2026-01-31T16:59:59Z', tokenKind: 'banyak_orang', defaultActorUserId: null, defaultActorName: null, allUsers: false, allowPrivileged: false, allowedUserIds: ['u2'], allowedUsers: [{ id: 'u2', fullName: 'Budi Kasir' }], unlimited: false, actsAsSuperAdmin: false };
+    show([expired, { ...expired, id: 't2', name: 'aira-cabut', status: 'revoked' }]);
+    patch.mockResolvedValue({ data: {} });
+    await screen.findByText('Kedaluwarsa', { selector: 'span,div' }, WAIT);
+    expect(screen.getAllByRole('button', { name: 'Ubah' })).toHaveLength(1);
+    expect(screen.queryByRole('button', { name: 'Putar secret' })).toBeNull();
+    press('Ubah');
+    const day = await screen.findByLabelText(/Kedaluwarsa/, {}, WAIT);
+    fireEvent.change(day, { target: { value: '31/12/2099' } });
+    fireEvent.blur(day);
+    press('Simpan');
+    await waitFor(() => expect(patch).toHaveBeenCalledWith('/ai/mcp/tokens/t1', { expiresAt: new Date('2099-12-31T23:59:59').toISOString() }), WAIT);
+  });
+
+  it('shows who made a token and marks one that acts as a super-admin', async () => {
+    show([{ ...OLD, unlimited: false, maxTier: 'standard', createdByName: 'Siti Kelola' }]);
+    expect(await screen.findByText('Bertindak sebagai super-admin', {}, WAIT)).toBeInTheDocument();
+    expect(screen.getByText('Siti Kelola')).toBeInTheDocument();
+  });
+
+  it('a super-admin confirms someone promoted after they were chosen by saving; others are told whom to ask', async () => {
+    const row: McpTokenRow = { ...OLD, tokenKind: 'banyak_orang', defaultActorUserId: null, defaultActorName: null, allUsers: false, allowPrivileged: false, allowedUserIds: ['u1'], allowedUsers: [{ id: 'u1', fullName: 'Adi Admin' }], unlimited: false, actsAsSuperAdmin: false, unconfirmedSuperAdmins: ['Adi Admin'] };
+    patch.mockResolvedValue({ data: {} });
+    const { unmount } = show([row], false);
+    expect(await screen.findByText('Perlu konfirmasi super-admin', {}, WAIT)).toBeInTheDocument();
+    press('Ubah');
+    expect(await screen.findByText(/Minta super-admin membuka token ini/, {}, WAIT)).toBeInTheDocument();
+    press('Simpan');
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull(), WAIT);
+    expect(patch).not.toHaveBeenCalled();
+    unmount();
+
+    show([row]);
+    await screen.findByText('Perlu konfirmasi super-admin', {}, WAIT);
+    press('Ubah');
+    expect(await screen.findByText(/Dengan menyimpan, Anda mengizinkan/, {}, WAIT)).toBeInTheDocument();
+    press('Simpan');
+    await waitFor(() => expect(patch).toHaveBeenCalledWith('/ai/mcp/tokens/t1', { allowedUserIds: ['u1'] }), WAIT);
   });
 
   it('renaming sends the name only', async () => {
