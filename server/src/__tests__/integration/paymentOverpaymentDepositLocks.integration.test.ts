@@ -124,7 +124,8 @@ async function gateOnAccount(accountId: string) {
  * Committed fixture, year 2368: Customer and deposit accounts whose ids sort `edge` of every other
  * account (mapped to CUSTOMER_DEPOSIT / VENDOR_DEPOSIT for the test), a leaf COGS and a purchase line
  * account, a Customer with two Invoices of 10 jt (1 and 2 Mar), Supplier A with a purchase invoice of
- * 10 jt (1 Mar), Supplier B, and a user holding doc.cancel. The previous mappings and the balances of
+ * 10 jt (1 Mar), Supplier B, a user holding doc.cancel and one who may refund (a new database has no
+ * rights for the built-in roles until the app has started once). The previous mappings and the balances of
  * the shared accounts (AR, AP, cash) are restored at cleanup.
  */
 async function committedSetup(edge: Edge) {
@@ -156,6 +157,8 @@ async function committedSetup(edge: Edge) {
   const supplierB = await party('Supplier B', 'Supplier');
   const partyIds = [customer.id, supplierA.id, supplierB.id];
   const canceller = await createCapUser(db, ['doc.cancel']);
+  const refunder = await createCapUser(db, ['deposit.refund'], { perms: { payment: 'edit' } });
+  const capUsers = [canceller, refunder];
 
   /** Deletes by the parties, the fiscal year and the fixture accounts; runs as well when the setup fails halfway. */
   const cleanup = async () => {
@@ -184,10 +187,10 @@ async function committedSetup(edge: Edge) {
     await prisma.fiscalYear.delete({ where: { id: fy.id } });
     await prisma.$transaction(async (t2) => {
       await t2.$executeRaw`SELECT set_config('entaris.audit_purge', 'on', true)`;
-      await t2.auditLog.deleteMany({ where: { userId: canceller.userId } });
+      await t2.auditLog.deleteMany({ where: { userId: { in: capUsers.map((u) => u.userId) } } });
     });
-    await prisma.user.delete({ where: { id: canceller.userId } });
-    await prisma.role.delete({ where: { key: canceller.role } });
+    await prisma.user.deleteMany({ where: { id: { in: capUsers.map((u) => u.userId) } } });
+    await prisma.role.deleteMany({ where: { key: { in: capUsers.map((u) => u.role) } } });
     invalidatePermissionCache();
     systemAccounts.invalidateCache();
   };
@@ -214,7 +217,7 @@ async function committedSetup(edge: Edge) {
     }, user.id));
     const payment = (body: Omit<SubmitPaymentInput, 'accountId'>) => committed((tx) => submitPaymentInTx(tx, { accountId: cash.id, ...body }, user.id));
     return {
-      db, ar, cash, user, canceller, customer, supplierA, supplierB, first, second, purchase, payment, partyIds, cleanup,
+      db, ar, cash, user, canceller, refunder, customer, supplierA, supplierB, first, second, purchase, payment, partyIds, cleanup,
       admin: { userId: user.id, role: 'Admin' },
     };
   } catch (e) {
@@ -266,7 +269,7 @@ d.each(['low', 'high'] as const)('deposit-mode Receive / Pay lock order, deposit
     try {
       const deposit = await f.payment({ date: day('03-03'), partyId: f.customer.id, paymentType: 'CustomerDeposit', amount: 5 * JT });
       const refund = await raceAfterGate(f.cash.id, () => receiveInDepositMode(f), () => callRoute(customerDepositsRouter, 'post', '/:id/refund', {
-        params: { id: deposit.payment.id }, body: { date: day('03-06'), offsetAmount: 0, cashAmount: 1 * JT, cashAccountId: f.cash.id }, ...f.admin,
+        params: { id: deposit.payment.id }, body: { date: day('03-06'), offsetAmount: 0, cashAmount: 1 * JT, cashAccountId: f.cash.id }, ...f.refunder,
       }));
       expect(refund.status, JSON.stringify(refund.body)).toBe(200);
       await assertArApClean(f.db, f.partyIds);
