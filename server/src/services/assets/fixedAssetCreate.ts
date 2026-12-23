@@ -1,10 +1,12 @@
-// Creating a fixed asset together with its depreciation schedule (POST /fixed-assets and /import).
-// Both writes run in the caller's transaction, so an asset without a schedule cannot be left behind.
+// Creating a fixed asset together with its depreciation schedule: registerFixedAssetInTx
+// (fixedAssetAcquisition.ts, POST /fixed-assets) and POST /fixed-assets/import. Both writes run in the
+// caller's transaction, so an asset without a schedule cannot be left behind.
 
 import Decimal from 'decimal.js';
 import type { Prisma } from '@prisma/client';
 import { BusinessError } from '../../utils/errors';
 import { businessDay } from '../../utils/periodGuard';
+import type { AcquisitionSource } from './assetRegisterAsOf';
 import { buildMonthlySchedule, firstDepreciationPeriod } from './monthlySchedule';
 
 type Tx = Prisma.TransactionClient;
@@ -32,6 +34,8 @@ export interface FixedAssetContext {
   acquisitionDay: string;
   fiscalYearId: string;
   createdBy: string;
+  /** Left out by the import: the asset is LEGACY, its cost not proven in the ledger. */
+  acquisition?: { source: AcquisitionSource; journalEntryId: string | null };
 }
 
 /** Years an acquisition may fall in; anything else is a typing error (0206, 9999). */
@@ -88,6 +92,8 @@ export async function createFixedAssetInTx(
       depreciationAccountId: input.depreciationAccountId,
       accumulatedDepAccountId: input.accumulatedDepAccountId,
       gaAssetId: input.gaAssetId ?? null,
+      acquisitionSource: ctx.acquisition?.source,
+      acquisitionJournalEntryId: ctx.acquisition?.journalEntryId,
       fiscalYearId: ctx.fiscalYearId,
       createdBy: ctx.createdBy,
     },

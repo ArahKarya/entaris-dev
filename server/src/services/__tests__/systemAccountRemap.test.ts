@@ -276,15 +276,15 @@ describe('architecture: the remap escapes stay in the remap (plan §2.3)', () =>
     expect(users(/allowGroupOrInactive/)).toEqual(['services/ledger/accountGuard.ts', 'services/systemAccountRemap.ts']);
   });
 
-  it('only accountGuard, postJournal (definitions), systemAccountRemap, the opening balance service, the manual stock movement, the GA vehicle journal, the payment request journal and the asset disposal pass lineRules', () => {
+  it('only accountGuard, postJournal (definitions) and the services that post to a role account the rules close pass lineRules', () => {
     expect(users(/\blineRules\b/)).toEqual([
+      'services/assets/fixedAssetAcquisition.ts',
       'services/assets/fixedAssetDisposal.ts',
       'services/gaVehicleServiceJournal.ts',
       'services/inventory/manualMovement.ts',
       'services/ledger/accountGuard.ts',
       'services/ledger/openingBalance.ts',
       'services/ledger/postJournal.ts',
-      // Forwards the lineRules of its caller (postJournalInTx).
       'services/paymentRequestService.ts',
       'services/systemAccountRemap.ts',
     ]);

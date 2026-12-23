@@ -321,7 +321,9 @@ d('register fixture', () => {
       const advance = await paidAdvance(tx, w, { day: day('01-20'), amount: 2 * JT });
       expect(advance.request).toMatchObject({ status: 'PAID', settlementStatus: 'OPEN', requesterId: advance.employeeId });
       expect(await glOf(tx, w.registers.employeeAdvance.id, day('01-31'))).toBe(2 * JT);
-      expect(await glOf(tx, w.accounts.cash.id, day('01-31'))).toBe(-2 * JT);
+      // 12 jt for the asset (NEW_JOURNAL) and 2 jt for the advance.
+      expect(await glOf(tx, w.registers.fixedAsset.id, day('01-31'))).toBe(12 * JT);
+      expect(await glOf(tx, w.accounts.cash.id, day('01-31'))).toBe(-14 * JT);
       await assertReportsAgree(tx, { day: day('12-31'), fyStart: day('01-01') });
     });
   });

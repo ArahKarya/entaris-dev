@@ -98,6 +98,8 @@ export const sourceKeys = {
   assetDisposal: (assetId: string): string => `ASSET_DISPOSAL:${keyPart(assetId)}`,
   /** The disposal journal of an asset disposed of before disposals were posted; its own key, because the ordinary cancel must not take it back. */
   assetDisposalCatchUp: (assetId: string): string => `ASSET_DISPOSAL_CATCHUP:${keyPart(assetId)}`,
+  /** Acquisition of a fixed asset with its own journal (E8-R4): DR asset / CR cash or liability (services/assets/fixedAssetAcquisition.ts). */
+  assetAcquisition: (assetId: string): string => `ASSET_ACQUISITION:${keyPart(assetId)}`,
 } as const;
 
 /** Prefix of the sourceKeys of a purchase invoice's price revisions (for startsWith queries). */

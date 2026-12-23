@@ -46,8 +46,9 @@ export interface PostJournalInput {
   /**
    * Rule per account id replacing accountRule for that account. Only the system account remap
    * reclass (REMAP_SOURCE_RULE on the old account, services/systemAccountRemap.ts), the opening
-   * balance (OPENING_ACCOUNT_RULE on the target, services/ledger/openingBalance.ts) and the manual
-   * stock movement (STOCK_OFFSET_RULE on the offset, services/inventory/manualMovement.ts) pass it;
+   * balance (OPENING_ACCOUNT_RULE on the target, services/ledger/openingBalance.ts), the manual stock
+   * movement (STOCK_OFFSET_RULE on the offset, services/inventory/manualMovement.ts) and the asset
+   * acquisition (the asset account, services/assets/fixedAssetAcquisition.ts) pass it;
    * postJournalInTx (services/paymentRequestService.ts) forwards its caller's.
    */
   lineRules?: ReadonlyMap<string, PostableRule>;

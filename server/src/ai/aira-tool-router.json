@@ -2446,7 +2446,7 @@
       "group": "Akuntansi",
       "toolset": "akuntansi",
       "module": "coa",
-      "desc": "Daftar akun AKTIF datar (id, nomor, nama, tipe, isGroup) untuk dropdown/pencarian akun. Gunakan untuk mencari accountId sebelum membuat jurnal atau pengajuan. rule=purchase_line hanya mengembalikan akun yang boleh dipakai baris jasa/biaya Invoice pembelian (akun beban detail aktif atau akun Biaya Dibayar Dimuka; bukan akun kontrol, pajak, aset tetap, uang jaminan, uang muka karyawan, atau kelompok Persediaan). rule=sales_line: akun pendapatan detail aktif (baris Invoice penjualan dan item layanan); bukan akun kontrol atau pajak. rule=payment_split: akun Kas & Bank (yang dipetakan di Akun Sistem) atau akun beban/pendapatan detail aktif untuk split pembayaran; bukan akun kontrol atau pajak. rule=payment_split_receive: sama dengan payment_split ditambah akun PPh 23 dipotong Customer (1.5.4), untuk split penerimaan (Receive). rule=cash_book: akun lawan Buku Kas; akun kontrol dan akun di kelompok Persediaan tidak pernah muncul, akun pajak hanya bagi pemegang hak journal.control. rule=payment_account: hanya akun Kas & Bank detail aktif yang dipetakan di Akun Sistem, untuk accountId pay_record (semua jenis, termasuk uang muka dan refund). rule=disposal_proceeds: akun hasil pelepasan aset tetap; akun aset detail aktif seperti Kas & Bank atau Piutang Lain-lain, bukan akun kontrol, Cadangan Kerugian Piutang, pajak (termasuk PPh dibayar di muka 1.5.4/1.5.5), persediaan, atau register (aset tetap, akumulasi, uang jaminan, uang muka karyawan, dan akun lain yang dipakai aset tetap mana pun).",
+      "desc": "Daftar akun AKTIF datar (id, nomor, nama, tipe, isGroup) untuk dropdown/pencarian akun. Gunakan untuk mencari accountId sebelum membuat jurnal atau pengajuan. rule=purchase_line hanya mengembalikan akun yang boleh dipakai baris jasa/biaya Invoice pembelian (akun beban detail aktif atau akun Biaya Dibayar Dimuka; bukan akun kontrol, pajak, aset tetap, uang jaminan, uang muka karyawan, atau kelompok Persediaan). rule=sales_line: akun pendapatan detail aktif (baris Invoice penjualan dan item layanan); bukan akun kontrol atau pajak. rule=payment_split: akun Kas & Bank (yang dipetakan di Akun Sistem) atau akun beban/pendapatan detail aktif untuk split pembayaran; bukan akun kontrol atau pajak. rule=payment_split_receive: sama dengan payment_split ditambah akun PPh 23 dipotong Customer (1.5.4), untuk split penerimaan (Receive). rule=cash_book: akun lawan Buku Kas; akun kontrol dan akun di kelompok Persediaan tidak pernah muncul, akun pajak hanya bagi pemegang hak journal.control. rule=payment_account: hanya akun Kas & Bank detail aktif yang dipetakan di Akun Sistem, untuk accountId pay_record (semua jenis, termasuk uang muka dan refund). rule=disposal_proceeds: akun hasil pelepasan aset tetap; akun aset detail aktif seperti Kas & Bank atau Piutang Lain-lain, bukan akun kontrol, Cadangan Kerugian Piutang, pajak (termasuk PPh dibayar di muka 1.5.4/1.5.5), persediaan, atau register (aset tetap, akumulasi, uang jaminan, uang muka karyawan, dan akun lain yang dipakai aset tetap mana pun).  rule=asset_acquisition_counter: akun lawan jurnal perolehan aset tetap (fa_create NEW_JOURNAL): akun Kas & Bank atau akun hutang detail aktif; bukan akun kontrol, pajak, atau hutang reimburse karyawan.",
       "risk": "read",
       "roles": [
         "Admin",
@@ -2470,9 +2470,10 @@
             "payment_split_receive",
             "cash_book",
             "payment_account",
-            "disposal_proceeds"
+            "disposal_proceeds",
+            "asset_acquisition_counter"
           ],
-          "description": "Opsional: saring ke akun yang diterima aturan posting itu. purchase_line = akun baris jasa/biaya Invoice pembelian; sales_line = akun pendapatan baris Invoice penjualan; payment_split = akun split pembayaran; payment_split_receive = akun split penerimaan dari Customer (payment_split ditambah akun PPh 23 dipotong 1.5.4); cash_book = akun lawan Buku Kas (menurut hak pengguna); payment_account = akun Kas & Bank untuk accountId pembayaran; disposal_proceeds = akun penerima hasil pelepasan aset tetap. Nilai lain ditolak 400."
+          "description": "Opsional: saring ke akun yang diterima aturan posting itu. purchase_line = akun baris jasa/biaya Invoice pembelian; sales_line = akun pendapatan baris Invoice penjualan; payment_split = akun split pembayaran; payment_split_receive = akun split penerimaan dari Customer (payment_split ditambah akun PPh 23 dipotong 1.5.4); cash_book = akun lawan Buku Kas (menurut hak pengguna); payment_account = akun Kas & Bank untuk accountId pembayaran; disposal_proceeds = akun penerima hasil pelepasan aset tetap; asset_acquisition_counter = akun lawan perolehan aset tetap. Nilai lain ditolak 400."
         }
       ],
       "output": {
@@ -3694,7 +3695,7 @@
       "group": "Akuntansi",
       "toolset": "akuntansi",
       "module": "fixed_assets",
-      "desc": "Detail satu aset tetap beserta jadwal penyusutan bulanan (entry terposting/belum) dan akun aset/beban/akumulasi.",
+      "desc": "Detail satu aset tetap beserta jadwal penyusutan bulanan (entry terposting/belum), akun aset/beban/akumulasi, sumber perolehan (acquisitionSource), dan jurnal perolehannya (acquisitionJournalEntry).",
       "risk": "read",
       "roles": [
         "Admin",
@@ -15968,7 +15969,8 @@
         "400 STALE_STATUS: permintaan lain (klik ganda/retry) sudah membatalkan dokumen ini lebih dulu; tidak ada yang dibalik dua kali. Muat ulang lalu periksa statusnya.",
         "400 ACCOUNT_CONTROL: jurnal memuat akun kontrol (Piutang, Hutang, Uang Muka, Persediaan, Hutang Belum Tagih) atau akun PPN dan user tidak memegang journal.control; minta Admin membatalkannya",
         "403: tanpa capability doc.cancel",
-        "400: alasan pembatalan maksimal 500 karakter"
+        "400: alasan pembatalan maksimal 500 karakter",
+        "400 JOURNAL_LINKED_FIXED_ASSET: jurnalnya adalah jurnal perolehan aset tetap yang masih terdaftar (pesan menyebut nomor FA)"
       ],
       "related": [
         "je_get",
@@ -18515,8 +18517,8 @@
       "group": "Akuntansi",
       "toolset": "akuntansi",
       "module": "fixed_assets",
-      "desc": "Mencatat aset tetap baru (nomor FA-YYYYMM-NNNN otomatis menurut bulan pencatatan) dan membuat jadwal penyusutan garis lurus: satu baris per bulan sepanjang masa manfaat, mulai bulan sesudah tanggal perolehan (juga untuk tanggal 29-31); sisa pembulatan di bulan terakhir. Nilai sisa sama dengan harga perolehan = tanpa jadwal. TIDAK membuat jurnal perolehan: pembelian aset harus dijurnal terpisah.",
-      "risk": "write",
+      "desc": "Mencatat aset tetap baru (nomor FA-YYYYMM-NNNN otomatis, menurut bulan pencatatan) dan membuat jadwal penyusutan garis lurus: satu baris per bulan sepanjang masa manfaat, mulai bulan sesudah tanggal perolehan (juga untuk tanggal 29-31); sisa pembulatan di bulan terakhir. Nilai sisa sama dengan harga perolehan = tanpa jadwal. acquisitionSource wajib: NEW_JOURNAL memposting jurnal perolehan (Dr akun aset / Cr counterAccountId) bertanggal perolehan; LINK_JOURNAL menautkan jurnal pembelian yang sudah diposting (acquisitionJournalEntryId) tanpa jurnal baru. Jangan pakai NEW_JOURNAL bila pembeliannya sudah dijurnal: nilainya menjadi dobel, pakai LINK_JOURNAL. Tidak ada hitungan PPN: isi harga tanpa PPN bila PPN-nya dikreditkan, termasuk PPN bila tidak.",
+      "risk": "critical",
       "roles": [
         "Admin",
         "Accountant"
@@ -18533,6 +18535,9 @@
         "assetAccountId": "uuid",
         "depreciationAccountId": "uuid",
         "accumulatedDepAccountId": "uuid",
+        "acquisitionSource": "enum",
+        "counterAccountId": "uuid",
+        "acquisitionJournalEntryId": "uuid",
         "gaAssetId": "string"
       },
       "params": [
@@ -18562,14 +18567,14 @@
           "in": "body",
           "type": "date",
           "required": true,
-          "description": "Tanggal perolehan (YYYY-MM-DD); harus ada tahun buku yang mencakupnya."
+          "description": "Tanggal perolehan (YYYY-MM-DD); harus ada tahun buku terbuka yang mencakupnya. Untuk NEW_JOURNAL menjadi tanggal jurnalnya, jadi bulannya tidak boleh terkunci. Untuk LINK_JOURNAL jurnalnya paling lambat bertanggal 1 bulan sesudah tanggal ini, kecuali aset tanpa jadwal penyusutan."
         },
         {
           "name": "acquisitionCost",
           "in": "body",
           "type": "number",
           "required": true,
-          "description": "Harga perolehan."
+          "description": "Harga perolehan. LINK_JOURNAL: jumlah harga semua aset yang tertaut ke jurnal itu tidak boleh melebihi debit bersih akun aset di jurnal tersebut."
         },
         {
           "name": "usefulLifeMonths",
@@ -18599,21 +18604,46 @@
           "in": "body",
           "type": "uuid",
           "required": true,
-          "description": "Akun aset tetap (neraca)."
+          "description": "Akun aset tetap; harus dipetakan ke peran FIXED_ASSET di Akun Sistem."
         },
         {
           "name": "depreciationAccountId",
           "in": "body",
           "type": "uuid",
           "required": true,
-          "description": "Akun beban penyusutan."
+          "description": "Akun beban penyusutan; harus dipetakan ke peran DEPRECIATION_EXPENSE di Akun Sistem."
         },
         {
           "name": "accumulatedDepAccountId",
           "in": "body",
           "type": "uuid",
           "required": true,
-          "description": "Akun akumulasi penyusutan."
+          "description": "Akun akumulasi penyusutan; harus dipetakan ke peran ACCUM_DEPRECIATION di Akun Sistem."
+        },
+        {
+          "name": "acquisitionSource",
+          "in": "body",
+          "type": "enum",
+          "required": true,
+          "enum": [
+            "NEW_JOURNAL",
+            "LINK_JOURNAL"
+          ],
+          "description": "Sumber perolehan: NEW_JOURNAL = buat jurnal perolehan; LINK_JOURNAL = tautkan jurnal pembelian yang sudah ada."
+        },
+        {
+          "name": "counterAccountId",
+          "in": "body",
+          "type": "uuid",
+          "required": false,
+          "description": "Wajib untuk NEW_JOURNAL: akun Kas & Bank, atau akun hutang selain Hutang Usaha (leasing, bank). Ambil dari coa_flat rule=asset_acquisition_counter."
+        },
+        {
+          "name": "acquisitionJournalEntryId",
+          "in": "body",
+          "type": "uuid",
+          "required": false,
+          "description": "Wajib untuk LINK_JOURNAL: ID jurnal Submitted yang mendebit akun aset itu; hanya jurnal manual, impor jurnal, Buku Kas, atau Pengajuan Dana."
         },
         {
           "name": "gaAssetId",
@@ -18626,23 +18656,36 @@
       "output": {
         "id": "string"
       },
-      "outputSummary": "Aset yang dibuat + jumlah entri jadwal.",
+      "outputSummary": "Aset yang dibuat, dengan jurnal perolehannya (acquisitionJournalEntry).",
       "handler": "POST /api/fixed-assets",
       "permAction": "edit",
       "enabled": true,
       "level": 1,
       "phase": 1,
       "draftCapable": false,
-      "postingEffect": "Tidak ada efek GL/stok saat dicatat; hanya master aset + jadwal penyusutan (belum diposting). Jurnal terjadi saat penyusutan diposting.",
-      "confirm_template": "Catat aset tetap {name} ({category}) senilai {acquisitionCost}, umur {usefulLifeMonths} bulan?",
+      "postingEffect": "NEW_JOURNAL: jurnal JV-… (sumber SYSTEM_DOC) Dr akun aset / Cr akun lawan sebesar harga perolehan. LINK_JOURNAL: tidak ada jurnal baru; jurnal yang ditautkan tidak bisa dibatalkan selama asetnya terdaftar. Tidak ada efek stok; penyusutan belum diposting.",
+      "confirm_template": "Catat aset tetap {name} ({category}) senilai {acquisitionCost}, umur {usefulLifeMonths} bulan, sumber perolehan {acquisitionSource}?",
       "errors": [
-        "400: tahun buku tidak ditemukan untuk tanggal akuisisi",
+        "400: acquisitionSource kosong, atau counterAccountId / acquisitionJournalEntryId yang dibutuhkannya tidak diisi",
+        "400 FISCAL_YEAR_MISSING: tahun buku tidak ditemukan untuk tanggal perolehan",
+        "400 PERIOD_CLOSED: NEW_JOURNAL di tahun buku tertutup",
+        "400 PERIOD_LOCKED: NEW_JOURNAL bertanggal pada atau sebelum tanggal kunci periode bulanan (period_lock_get); minta pemegang hak period.lock memundurkan kunci",
+        "400 ACCOUNT_ROLE_REQUIRED: akun aset, akumulasi, atau beban tidak dipetakan ke perannya di Akun Sistem (sysacct_get)",
+        "400 ACCOUNT_CONTROL / ACCOUNT_ROOT_TYPE: akun lawan adalah akun kontrol (Hutang Usaha), pajak, atau register, atau bukan Kas & Bank maupun hutang",
+        "400 ACQUISITION_JOURNAL_NOT_FOUND / ACQUISITION_JOURNAL_INACTIVE: jurnal yang ditautkan tidak ada, belum diposting, dibatalkan, atau sudah dibalik",
+        "400 ACQUISITION_JOURNAL_SOURCE: jurnal berasal dari modul lain (saldo awal, tutup buku, penyusutan, pemindahan peran akun, jurnal perolehan aset lain)",
+        "400 ACQUISITION_JOURNAL_HAS_ACCUMULATED: jurnalnya juga mengkredit akumulasi penyusutan (saldo awal aset yang sudah pernah disusutkan); aset seperti ini tidak bisa didaftarkan dengan tool ini",
+        "400 ACQUISITION_JOURNAL_TOO_LATE: jurnalnya bertanggal sesudah penyusutan pertama (tanggal 1 bulan sesudah perolehan); isi acquisitionDate di bulan jurnal itu atau sesudahnya",
+        "400 ACQUISITION_EXCEEDS_JOURNAL: harga perolehan melebihi debit akun aset di jurnal itu yang belum tertaut ke aset lain",
+        "400 ACQUISITION_YEAR_CLOSED: tanggal perolehan atau jurnal yang ditautkan ada di tahun buku tertutup",
         "400 SALVAGE_EXCEEDS_COST: nilai sisa melebihi harga perolehan",
         "400: tanggal akuisisi tidak valid"
       ],
       "related": [
         "fa_depreciate",
-        "fa_import"
+        "fa_import",
+        "coa_flat",
+        "je_list"
       ]
     },
     {
@@ -19194,7 +19237,7 @@
       "group": "Akuntansi",
       "toolset": "akuntansi",
       "module": "fixed_assets",
-      "desc": "Impor massal aset tetap dari JSON (assets[]: name, category, acquisitionDate, acquisitionCost, usefulLifeMonths, salvageValue, akun aset/penyusutan/akumulasi). Bukan unggah berkas: body JSON biasa. Membuat aset + jadwal penyusutan (aturan sama dengan fa_create) dalam satu transaksi: satu baris salah membatalkan semuanya; tahun buku di luar rentang jatuh ke tahun buku terbaru. Nomor FA-YYYYMM-NNNN berurutan menurut bulan pencatatan.",
+      "desc": "Impor massal aset tetap dari JSON (assets[]: name, category, acquisitionDate, acquisitionCost, usefulLifeMonths, salvageValue, akun aset/penyusutan/akumulasi). Bukan unggah berkas: body JSON biasa. Membuat aset + jadwal penyusutan (aturan jadwal sama dengan fa_create, tanpa sumber perolehan dan tanpa jurnal) dalam satu transaksi: satu baris salah membatalkan semuanya; tahun buku di luar rentang jatuh ke tahun buku terbaru. Nomor FA-YYYYMM-NNNN berurutan menurut bulan pencatatan.",
       "risk": "write",
       "roles": [
         "Admin",
@@ -24268,7 +24311,8 @@
         "400: belum dibayar",
         "400: pertanggungjawaban uang muka sudah berjalan",
         "400 PERIOD_CLOSED: tahun buku tertutup, koreksi lewat jurnal manual di periode berjalan",
-        "400 PERIOD_LOCKED: tanggal dokumen pada atau sebelum tanggal kunci periode bulanan (period_lock_get); minta pemegang hak period.lock memundurkan kunci"
+        "400 PERIOD_LOCKED: tanggal dokumen pada atau sebelum tanggal kunci periode bulanan (period_lock_get); minta pemegang hak period.lock memundurkan kunci",
+        "400 JOURNAL_LINKED_FIXED_ASSET: jurnalnya adalah jurnal perolehan aset tetap yang masih terdaftar (pesan menyebut nomor FA)"
       ],
       "related": [
         "payreq_pay"
@@ -24591,7 +24635,8 @@
       "accessNote": "Keuangan.",
       "errors": [
         "400 PERIOD_CLOSED: tahun buku tertutup, koreksi lewat jurnal manual di periode berjalan",
-        "400 PERIOD_LOCKED: tanggal dokumen pada atau sebelum tanggal kunci periode bulanan (period_lock_get); minta pemegang hak period.lock memundurkan kunci"
+        "400 PERIOD_LOCKED: tanggal dokumen pada atau sebelum tanggal kunci periode bulanan (period_lock_get); minta pemegang hak period.lock memundurkan kunci",
+        "400 JOURNAL_LINKED_FIXED_ASSET: jurnalnya adalah jurnal perolehan aset tetap yang masih terdaftar (pesan menyebut nomor FA)"
       ],
       "related": [
         "payreq_settlement_post"

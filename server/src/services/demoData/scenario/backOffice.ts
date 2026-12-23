@@ -56,6 +56,15 @@ function scheduleFixedAssets(ctx: DemoContext, acc: () => BackOfficeAccounts): v
         ctx.skip(`Aset ${a.name}`, 'Akun Sistem aset/penyusutan belum dipetakan');
         continue;
       }
+      // The opening book value is journaled against opening equity; the asset is linked to that journal.
+      const { data: journal } = await ctx.api.post<{ id: string }>(ctx.admin, '/journals', {
+        date: ymd(date),
+        narration: `Saldo awal aset tetap: ${a.name}`,
+        items: [
+          { accountId: accounts.asset, debit: a.cost, credit: 0 },
+          { accountId: ctx.accounts.openingEquity, debit: 0, credit: a.cost },
+        ],
+      });
       const { data } = await ctx.api.post<{ id: string }>(ctx.admin, '/fixed-assets', {
         name: a.name,
         category: a.category,
@@ -67,17 +76,10 @@ function scheduleFixedAssets(ctx: DemoContext, acc: () => BackOfficeAccounts): v
         assetAccountId: accounts.asset,
         depreciationAccountId: accounts.expense,
         accumulatedDepAccountId: accounts.accum,
+        acquisitionSource: 'LINK_JOURNAL',
+        acquisitionJournalEntryId: journal.id,
       });
       created.push(data.id);
-      // Creating an asset posts nothing; the opening book value is journaled against opening equity.
-      await ctx.api.post(ctx.admin, '/journals', {
-        date: ymd(date),
-        narration: `Saldo awal aset tetap: ${a.name}`,
-        items: [
-          { accountId: accounts.asset, debit: a.cost, credit: 0 },
-          { accountId: ctx.accounts.openingEquity, debit: 0, credit: a.cost },
-        ],
-      });
     }
   });
   ctx.schedule(windowDate(ctx, 2, 29), 'Penyusutan bulanan', async () => {

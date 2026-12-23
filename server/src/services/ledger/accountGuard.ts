@@ -77,6 +77,7 @@ const KIND_LABELS: Partial<Record<RestrictedKind, string>> = {
   OPENING_EQUITY: 'Ekuitas Saldo Awal',
   FIXED_ASSET: 'Aset Tetap',
   ACCUM_DEPRECIATION: 'Akumulasi Penyusutan',
+  DEPRECIATION_EXPENSE: 'Beban Penyusutan',
   PROJECT_GUARANTEE: 'Uang Jaminan Proyek',
   EMPLOYEE_ADVANCE: 'Uang Muka Karyawan',
   EMPLOYEE_REIMBURSE_PAYABLE: 'Hutang Reimburse Karyawan',

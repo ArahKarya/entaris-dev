@@ -127,6 +127,8 @@ const BY_NAME: Record<string, Source> = {
   accumulatedDepAccountId: ACCOUNT,
   proceedsAccountId: ACCOUNT,
   buyerPartyId: PARTY,
+  counterAccountId: ACCOUNT,
+  acquisitionJournalEntryId: { model: 'journalEntry', fields: ['entryNumber'] },
   defaultExpenseAccountId: ACCOUNT,
   returnAccountId: ACCOUNT,
   expenseAccountId: ACCOUNT,

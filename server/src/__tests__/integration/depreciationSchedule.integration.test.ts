@@ -16,7 +16,8 @@ import { PrismaPg } from '@prisma/adapter-pg';
 import { Pool } from 'pg';
 import { callRoute, txPrismaProxy, type RouteResult, type Tx } from '../helpers/routeHarness';
 import { createCapUser } from '../helpers/rbacFixture';
-import { assertReportsAgree, createReportWorld, leaf, type ReportWorld } from '../helpers/reportFixture';
+import { assertReportsAgree, createReportWorld, mapCashAccount, type ReportWorld } from '../helpers/reportFixture';
+import { createAssetAccounts } from '../helpers/registerFixture';
 
 const state = vi.hoisted(() => ({ tx: null as Tx | null }));
 vi.mock('../../lib/prisma', () => ({ prisma: txPrismaProxy(state) }));
@@ -61,6 +62,7 @@ interface World extends ReportWorld {
   actor: { userId: string; role: string };
   assetAccountId: string;
   accumAccountId: string;
+  expenseAccountId: string;
 }
 
 async function inWorld(fn: (tx: Tx, w: World) => Promise<void>) {
@@ -71,11 +73,14 @@ async function inWorld(fn: (tx: Tx, w: World) => Promise<void>) {
       systemAccounts.invalidateCache();
       try {
         const base = await createReportWorld(tx, Y);
+        await mapCashAccount(tx, base.accounts.cash.id);
+        const { asset, accum, expense } = await createAssetAccounts(tx);
         await fn(tx, {
           ...base,
           actor: await createCapUser(tx, ['doc.cancel']),
-          assetAccountId: (await leaf(tx, 'ASET', 'ASSET', 'NON_CURRENT_ASSET', 'INVESTING')).id,
-          accumAccountId: (await leaf(tx, 'AKUM', 'ASSET', 'NON_CURRENT_ASSET', 'OPERATING')).id,
+          assetAccountId: asset.id,
+          accumAccountId: accum.id,
+          expenseAccountId: expense.id,
         });
       } finally {
         state.tx = null;
@@ -97,8 +102,10 @@ const assetBody = (w: World, over: Record<string, unknown> = {}) => ({
   usefulLifeMonths: 12,
   salvageValue: 0,
   assetAccountId: w.assetAccountId,
-  depreciationAccountId: w.accounts.expense.id,
+  depreciationAccountId: w.expenseAccountId,
   accumulatedDepAccountId: w.accumAccountId,
+  acquisitionSource: 'NEW_JOURNAL',
+  counterAccountId: w.accounts.cash.id,
   ...over,
 });
 
