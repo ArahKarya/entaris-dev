@@ -1,38 +1,25 @@
-import { useState, type FormEvent } from 'react';
+import { useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { KeyRound, Plus, RefreshCw, ShieldOff, TriangleAlert } from 'lucide-react';
+import { KeyRound, Pencil, Plus, RefreshCw, ShieldOff, TriangleAlert } from 'lucide-react';
 import { Trans, useTranslation } from 'react-i18next';
 import { toast } from 'sonner';
 import api from '@/lib/api';
 import { can } from '@/lib/permissions';
+import { savedBaseUrl } from '@/lib/mcpEndpoint';
 import { formatDate, formatDateTime } from '@/lib/format';
 import { formatRelativeTime } from '@/lib/auditDiff';
-import { ConfirmDialog, DateInput, EmptyState, Field, LoadingState } from '@/components/shared';
+import { ConfirmDialog, EmptyState, Field, LoadingState } from '@/components/shared';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Checkbox } from '@/components/ui/checkbox';
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { SettingsCard } from '@/components/settings/SettingsCard';
-import { CopyButton } from './CopyButton';
+import { CodeLine, CopyButton } from './CopyButton';
 import { MCP_STATUS_KEY, MCP_TOKENS_KEY } from './keys';
-import { todayLocal } from '@/lib/date';
-
-export interface McpTokenRow {
-  id: string;
-  name: string;
-  prefix: string;
-  status: 'active' | 'revoked' | 'expired';
-  defaultActorUserId: string | null;
-  defaultActorName: string | null;
-  expiresAt: string | null;
-  lastUsedAt: string | null;
-  lastUsedIp: string | null;
-  createdAt: string;
-  rateLimitPerMin: number;
-}
+import { McpTokenDialog } from './McpTokenDialog';
+import { clientConfig, type McpTokenRow } from './mcpTokenForm';
 
 interface Revealed {
   title: string;
@@ -40,15 +27,6 @@ interface Revealed {
   token?: string;
   signingSecret: string;
 }
-
-interface UserOption {
-  id: string;
-  fullName: string;
-  isActive: boolean;
-  airaEnabled?: boolean;
-}
-
-const NO_ACTOR = '__none';
 
 const STATUS_BADGE = {
   active: { labelKey: 'mcp.tokens.statusActive', variant: 'success' },
@@ -80,6 +58,7 @@ function RevealDialog({ revealed, onClose }: { revealed: Revealed | null; onClos
               <SecretField label={t('mcp.tokens.tokenField')} value={revealed.token} what={t('mcp.tokens.tokenWhat')} />
             )}
             <SecretField label={t('mcp.tokens.secretField')} value={revealed.signingSecret} what={t('mcp.tokens.secretWhat')} />
+            {revealed.token && <CodeLine label={t('mcp.tokens.config')} value={clientConfig(savedBaseUrl(), revealed.token)} what={t('mcp.tokens.config')} />}
 
             <p className="flex items-start gap-2 rounded-md bg-warning-subtle px-3 py-2 text-xs text-warning-text">
               <TriangleAlert className="mt-0.5 size-4 shrink-0" aria-hidden />
@@ -116,93 +95,15 @@ function SecretField({ label, value, what }: { label: string; value: string; wha
   );
 }
 
-function CreateDialog({ open, onClose, onCreated }: { open: boolean; onClose: () => void; onCreated: (r: Revealed) => void }) {
-  const { t } = useTranslation('aira');
-  const qc = useQueryClient();
-  const [name, setName] = useState('');
-  const [actor, setActor] = useState(NO_ACTOR);
-  const [expires, setExpires] = useState('');
-  const [rate, setRate] = useState('120');
-  const [error, setError] = useState('');
-
-  const { data: users = [] } = useQuery<UserOption[]>({
-    queryKey: ['users', 'aira-actor-options'],
-    queryFn: async () => (await api.get('/users', { params: { limit: 200, sort: 'fullName' } })).data.data,
-    enabled: open,
-  });
-  const actorOptions = users.filter((u) => u.isActive && u.airaEnabled);
-
-  const create = useMutation({
-    mutationFn: async () =>
-      (
-        await api.post('/ai/mcp/tokens', {
-          name: name.trim(),
-          defaultActorUserId: actor === NO_ACTOR ? null : actor,
-          expiresAt: expires ? new Date(`${expires}T23:59:59`).toISOString() : null,
-          rateLimitPerMin: Number(rate) || 120,
-        })
-      ).data as { name: string; token: string; signingSecret: string },
-    onSuccess: (d) => {
-      qc.invalidateQueries({ queryKey: MCP_TOKENS_KEY });
-      qc.invalidateQueries({ queryKey: MCP_STATUS_KEY });
-      setName(''); setActor(NO_ACTOR); setExpires(''); setRate('120'); setError('');
-      onCreated({ title: t('mcp.tokens.createdTitle'), name: d.name, token: d.token, signingSecret: d.signingSecret });
-    },
-    onError: (e) => setError(apiError(e, t('mcp.tokens.createFailed'))),
-  });
-
-  const submit = (e: FormEvent) => {
-    e.preventDefault();
-    if (!name.trim()) return setError(t('mcp.tokens.nameRequired'));
-    setError('');
-    create.mutate();
-  };
-
-  return (
-    <Dialog open={open} onOpenChange={(o) => !o && !create.isPending && onClose()}>
-      <DialogContent size="md">
-        <form onSubmit={submit} noValidate className="grid gap-4">
-          <DialogHeader>
-            <DialogTitle>{t('mcp.tokens.createTitle')}</DialogTitle>
-            <DialogDescription>{t('mcp.tokens.createDescription')}</DialogDescription>
-          </DialogHeader>
-          <Field label={t('mcp.tokens.nameLabel')} required hint={t('mcp.tokens.nameHint')}>
-            <Input value={name} onChange={(e) => setName(e.target.value)} maxLength={80} autoComplete="off" />
-          </Field>
-          <Field label={t('mcp.tokens.defaultActorOptional')} hint={t('mcp.tokens.defaultActorHint')}>
-            {(control) => (
-              <Select value={actor} onValueChange={setActor}>
-                <SelectTrigger {...control}><SelectValue /></SelectTrigger>
-                <SelectContent>
-                  <SelectItem value={NO_ACTOR}>{t('mcp.tokens.noActor')}</SelectItem>
-                  {actorOptions.map((u) => <SelectItem key={u.id} value={u.id}>{u.fullName}</SelectItem>)}
-                </SelectContent>
-              </Select>
-            )}
-          </Field>
-          <div className="grid gap-4 sm:grid-cols-2">
-            <Field label={t('mcp.tokens.expiresOptional')} hint={t('mcp.tokens.expiresHint')}>
-              {(control) => <DateInput id={control.id} value={expires} onChange={setExpires} min={todayLocal()} />}
-            </Field>
-            <Field label={t('mcp.tokens.rateLimit')}>
-              <Input type="number" inputMode="numeric" min={1} max={6000} value={rate} onChange={(e) => setRate(e.target.value)} />
-            </Field>
-          </div>
-          {error && <p role="alert" className="rounded-md bg-danger-subtle px-3 py-2 text-sm text-danger-text">{error}</p>}
-          <DialogFooter>
-            <Button type="button" variant="outline" onClick={onClose} disabled={create.isPending}>{t('mcp.tokens.cancel')}</Button>
-            <Button type="submit" loading={create.isPending}>{t('mcp.tokens.create')}</Button>
-          </DialogFooter>
-        </form>
-      </DialogContent>
-    </Dialog>
-  );
-}
-
-function TokenItem({ t, canEdit, onRotate, onRevoke }: { t: McpTokenRow; canEdit: boolean; onRotate: () => void; onRevoke: () => void }) {
-  const { t: tr } = useTranslation('aira');
+function TokenItem({ t, canEdit, onEdit, onLimit, onRotate, onRevoke }: {
+  t: McpTokenRow; canEdit: boolean; onEdit: () => void; onLimit: () => void; onRotate: () => void; onRevoke: () => void;
+}) {
+  const { t: tr } = useTranslation(['aira', 'settings']);
   const st = STATUS_BADGE[t.status];
   const live = t.status === 'active';
+  const people = t.allUsers
+    ? tr(t.allowPrivileged ? 'mcp.tokens.everybody' : 'mcp.tokens.everybodyButHigh')
+    : t.allowedUsers.map((u) => u.fullName ?? u.id).join(', ');
   return (
     <li className="flex flex-wrap items-start justify-between gap-3 rounded-lg border border-border p-3">
       <div className="min-w-0 flex-1 basis-64 space-y-1">
@@ -210,11 +111,26 @@ function TokenItem({ t, canEdit, onRotate, onRevoke }: { t: McpTokenRow; canEdit
           <KeyRound className="size-4 shrink-0 text-muted-foreground" aria-hidden />
           <span className="break-all font-medium text-foreground">{t.name}</span>
           <Badge variant={st.variant}>{tr(st.labelKey)}</Badge>
+          {live && t.unlimited && <Badge variant="warning">{tr('mcp.tokens.unlimited')}</Badge>}
         </div>
         <p className="font-mono text-xs text-muted-foreground">{t.prefix}…</p>
         <dl className="grid grid-cols-[auto_minmax(0,1fr)] gap-x-3 gap-y-0.5 text-xs text-muted-foreground">
-          <dt>{tr('mcp.tokens.defaultActor')}</dt>
-          <dd className="truncate text-foreground">{t.defaultActorName ?? tr('mcp.tokens.noActor')}</dd>
+          <dt>{tr('mcp.tokens.actsFor')}</dt>
+          <dd className="break-words text-foreground">{people}</dd>
+          {t.tokenKind !== 'banyak_orang' && (
+            <>
+              <dt>{tr('mcp.tokens.defaultActor')}</dt>
+              <dd className="truncate text-foreground">{t.defaultActorName ?? tr('mcp.tokens.noActor')}</dd>
+            </>
+          )}
+          <dt>{tr('mcp.tokens.maxTier')}</dt>
+          <dd className="text-foreground">{t.maxTier === 'read' || t.maxTier === 'standard' ? tr(`settings:users.airaTier.${t.maxTier}`) : t.maxTier ?? tr('mcp.tokens.maxTierNone')}</dd>
+          {t.allowedToolsets.length > 0 && (
+            <>
+              <dt>{tr('mcp.tokens.toolsets')}</dt>
+              <dd className="break-words text-foreground">{t.allowedToolsets.join(', ')}</dd>
+            </>
+          )}
           <dt>{tr('mcp.tokens.expires')}</dt>
           <dd className="text-foreground">{t.expiresAt ? formatDate(t.expiresAt) : tr('mcp.tokens.none')}</dd>
           <dt>{tr('mcp.tokens.lastUsed')}</dt>
@@ -231,6 +147,8 @@ function TokenItem({ t, canEdit, onRotate, onRevoke }: { t: McpTokenRow; canEdit
       </div>
       {canEdit && live && (
         <div className="flex flex-wrap gap-2">
+          {t.unlimited && <Button type="button" variant="outline" size="sm" onClick={onLimit}>{tr('mcp.tokens.limitToken')}</Button>}
+          <Button type="button" variant="outline" size="sm" onClick={onEdit}><Pencil aria-hidden />{tr('mcp.tokens.edit')}</Button>
           <Button type="button" variant="outline" size="sm" onClick={onRotate}><RefreshCw aria-hidden />{tr('mcp.tokens.rotate')}</Button>
           <Button type="button" variant="outline" size="sm" onClick={onRevoke} className="text-danger-text"><ShieldOff aria-hidden />{tr('mcp.tokens.revoke')}</Button>
         </div>
@@ -239,12 +157,13 @@ function TokenItem({ t, canEdit, onRotate, onRevoke }: { t: McpTokenRow; canEdit
   );
 }
 
-/** Manajemen token MCP: buat (tampil sekali), cabut, putar signing secret. */
+/** Manajemen token MCP: buat (tampil sekali), ubah dan batasi, cabut, putar signing secret. */
 export function McpTokensCard() {
   const { t } = useTranslation('aira');
   const qc = useQueryClient();
   const canEdit = can('settings', 'edit');
-  const [creating, setCreating] = useState(false);
+  /** The open form: a new token, or the token it changes. */
+  const [form, setForm] = useState<{ row?: McpTokenRow; limit?: boolean } | null>(null);
   const [revealed, setRevealed] = useState<Revealed | null>(null);
   const [rotating, setRotating] = useState<McpTokenRow | null>(null);
   const [revoking, setRevoking] = useState<McpTokenRow | null>(null);
@@ -277,7 +196,7 @@ export function McpTokensCard() {
     <SettingsCard
       title={t('mcp.tokens.title')}
       description={t('mcp.tokens.description')}
-      actions={canEdit && <Button type="button" size="sm" onClick={() => setCreating(true)}><Plus aria-hidden />{t('mcp.tokens.create')}</Button>}
+      actions={canEdit && <Button type="button" size="sm" onClick={() => setForm({})}><Plus aria-hidden />{t('mcp.tokens.create')}</Button>}
     >
       {isLoading ? (
         <LoadingState label={t('mcp.tokens.loading')} />
@@ -288,12 +207,17 @@ export function McpTokensCard() {
       ) : (
         <ul className="space-y-3" aria-label={t('mcp.tokens.listLabel')}>
           {tokens.map((t) => (
-            <TokenItem key={t.id} t={t} canEdit={canEdit} onRotate={() => setRotating(t)} onRevoke={() => setRevoking(t)} />
+            <TokenItem key={t.id} t={t} canEdit={canEdit} onEdit={() => setForm({ row: t })} onLimit={() => setForm({ row: t, limit: true })} onRotate={() => setRotating(t)} onRevoke={() => setRevoking(t)} />
           ))}
         </ul>
       )}
 
-      <CreateDialog open={creating} onClose={() => setCreating(false)} onCreated={(r) => { setCreating(false); setRevealed(r); }} />
+      {form && (
+        <McpTokenDialog
+          {...form} onClose={() => setForm(null)}
+          onCreated={(d) => { setForm(null); setRevealed({ title: t('mcp.tokens.createdTitle'), name: d.name, token: d.token, signingSecret: d.signingSecret }); }}
+        />
+      )}
       <RevealDialog revealed={revealed} onClose={() => setRevealed(null)} />
 
       <ConfirmDialog
