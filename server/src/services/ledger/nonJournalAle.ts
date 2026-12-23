@@ -94,6 +94,18 @@ interface Row {
   by_type: Array<{ referenceType: string; documents: number; rows: number; debit: string; duplicates: number; possibleDuplicates: number }> | null;
 }
 
+/** Number and payment journal of the document behind `g` (reference_type, reference_id). */
+const documentColumnsSql = Prisma.sql`COALESCE(si.invoice_number, pi.invoice_number, p.payment_number) AS label, p.journal_entry_id AS payment_journal_id`;
+const documentJoinsSql = Prisma.sql`
+        LEFT JOIN sales_invoices si ON g.reference_type = 'SalesInvoice' AND si.id = g.reference_id
+        LEFT JOIN purchase_invoices pi ON g.reference_type = 'PurchaseInvoice' AND pi.id = g.reference_id
+        LEFT JOIN payments p ON g.reference_type = 'Payment' AND p.id = g.reference_id`;
+
+/** Journal `je` books document `d`: "JV-<number>", a "-..." satellite of it, or the payment's journal. */
+const booksDocumentSql = Prisma.sql`(je.id = d.payment_journal_id
+               OR (d.label IS NOT NULL
+                   AND (je.entry_number = 'JV-' || d.label OR starts_with(je.entry_number, 'JV-' || d.label || '-'))))`;
+
 /** Groups of active non-journal ledger rows, largest debit first. */
 export async function findNonJournalAle(tx: Tx, scope: NonJournalAleScope = {}): Promise<NonJournalAleResult> {
   if (scope.referenceIds && scope.referenceIds.length === 0) {
@@ -129,13 +141,10 @@ export async function findNonJournalAle(tx: Tx, scope: NonJournalAleScope = {}):
     ),
     documents AS (
       SELECT g.*, fy.name AS fiscal_year_name, fy.is_closed,
-             COALESCE(si.invoice_number, pi.invoice_number, p.payment_number) AS label,
-             p.journal_entry_id AS payment_journal_id
+             ${documentColumnsSql}
         FROM groups g
         JOIN fiscal_years fy ON fy.id = g.fiscal_year_id
-        LEFT JOIN sales_invoices si ON g.reference_type = 'SalesInvoice' AND si.id = g.reference_id
-        LEFT JOIN purchase_invoices pi ON g.reference_type = 'PurchaseInvoice' AND pi.id = g.reference_id
-        LEFT JOIN payments p ON g.reference_type = 'Payment' AND p.id = g.reference_id
+        ${documentJoinsSql}
     ),
     found AS (
       SELECT d.*, lj.entry_number AS linked_journal,
@@ -145,9 +154,7 @@ export async function findNonJournalAle(tx: Tx, scope: NonJournalAleScope = {}):
         LEFT JOIN LATERAL (
           SELECT je.entry_number FROM journal_entries je
            WHERE je.status = 'Submitted' AND je.fiscal_year_id = d.fiscal_year_id
-             AND (je.id = d.payment_journal_id
-               OR (d.label IS NOT NULL
-                   AND (je.entry_number = 'JV-' || d.label OR starts_with(je.entry_number, 'JV-' || d.label || '-'))))
+             AND ${booksDocumentSql}
            ORDER BY je.entry_number
            LIMIT 1
         ) lj ON true
@@ -193,4 +200,26 @@ export async function findNonJournalAle(tx: Tx, scope: NonJournalAleScope = {}):
       possibleDuplicate: r.possible_duplicate,
     })),
   };
+}
+
+/**
+ * The groups of the documents these journals book, by journal id, in whatever fiscal year either is
+ * booked: `duplicate` sees a double only while both are in the same one.
+ */
+export async function findDocumentLedgerOfJournals(tx: Tx, journalIds: readonly string[]): Promise<Map<string, NonJournalAleGroup[]>> {
+  const links = await tx.$queryRaw<{ journalId: string; referenceType: string; referenceId: string }[]>`
+    WITH booked AS (
+      SELECT DISTINCT reference_type, reference_id FROM accounting_ledger_entries
+       WHERE is_cancelled = false AND reference_type <> 'JournalEntry'
+    ),
+    documents AS (
+      SELECT g.reference_type, g.reference_id, ${documentColumnsSql}
+        FROM booked g ${documentJoinsSql}
+    )
+    SELECT je.id AS "journalId", d.reference_type AS "referenceType", d.reference_id AS "referenceId"
+      FROM journal_entries je JOIN documents d ON ${booksDocumentSql}
+     WHERE je.id = ANY(${[...journalIds]}::text[])`;
+  const { rows } = await findNonJournalAle(tx, { referenceIds: [...new Set(links.map((l) => l.referenceId))] });
+  return new Map(journalIds.map((id) => [id, rows.filter((g) =>
+    links.some((l) => l.journalId === id && l.referenceType === g.referenceType && l.referenceId === g.referenceId))]));
 }

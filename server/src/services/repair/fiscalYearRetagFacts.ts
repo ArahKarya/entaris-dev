@@ -5,6 +5,8 @@
 import type { FiscalYear, Prisma, RootType } from '@prisma/client';
 import { businessDay, fiscalYearOn } from '../../utils/periodGuard';
 import { findAleFiscalYearMismatches, findMisdatedJournalIds } from '../ledger/aleFiscalYearCheck';
+import { findAleJournalMismatches, type AleMismatchRow } from '../ledger/aleSyncCheck';
+import { findDocumentLedgerOfJournals, type NonJournalAleGroup } from '../ledger/nonJournalAle';
 import { planSttCancelLegacy } from '../ledger/sttCancelLegacy';
 import type { Tx } from './repairPlan';
 
@@ -47,6 +49,10 @@ export interface RetagJournal {
   sttPair: boolean;
   /** All its ledger rows by id, the cancelled ones included. */
   ledger: readonly RetagLedgerRow[];
+  /** Active ledger rows booked to its document itself instead of to a journal, per fiscal year. */
+  documentLedger: readonly NonJournalAleGroup[];
+  /** How its active ledger rows differ from its lines; null when they agree. */
+  mismatch: Pick<AleMismatchRow, 'cause' | 'difference'> | null;
 }
 
 /** Journals with a wrong year, and ids that only ledger rows still carry: their journal is gone. */
@@ -95,7 +101,10 @@ export async function loadRetagJournals(tx: Tx, scope: RetagScope): Promise<Reta
     where: { id: { in: ids } }, orderBy: { id: 'asc' },
     select: { id: true, entryNumber: true, date: true, status: true, createdAt: true, fiscalYear: true },
   });
-  const ledger = await ledgerRowsOf(tx, headers.map((j) => j.id));
+  const headerIds = headers.map((j) => j.id);
+  const ledger = await ledgerRowsOf(tx, headerIds);
+  const documentLedger = await findDocumentLedgerOfJournals(tx, headerIds);
+  const mismatches = new Map((await findAleJournalMismatches(tx, { journalIds: headerIds })).rows.map((r) => [r.journalId, r]));
   const yearOf = await yearsOf(tx, [...headers, ...ledger].map((r) => r.date));
   const pairs = await sttPairIds(tx, headers.map((j) => j.entryNumber));
   const byJournal = new Map<string, RetagLedgerRow[]>();
@@ -104,10 +113,11 @@ export async function loadRetagJournals(tx: Tx, scope: RetagScope): Promise<Reta
     own.push({ ...row, ownYearId: yearOf(row.date)?.id ?? null });
     byJournal.set(row.journalId, own);
   }
-  const known = new Set(headers.map((j) => j.id));
+  const known = new Set(headerIds);
   return {
     journals: headers.map(({ fiscalYear, ...j }) => ({
       ...j, stored: fiscalYear, target: yearOf(j.date), sttPair: pairs.has(j.id), ledger: byJournal.get(j.id) ?? [],
+      documentLedger: documentLedger.get(j.id) ?? [], mismatch: mismatches.get(j.id) ?? null,
     })),
     gone: ids.filter((id) => !known.has(id)),
   };

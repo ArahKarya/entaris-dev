@@ -5,7 +5,7 @@ vi.mock('../../../lib/prisma', () => ({ prisma: {} }));
 
 import { classifyRetag, type RetagFacts } from '../fiscalYearRetag';
 
-const facts: RetagFacts = { strayRows: false, otherDates: false, balanced: true, sttPair: false };
+const facts: RetagFacts = { strayRows: false, otherDates: false, balanced: true, documentTyped: false, sttPair: false };
 
 describe('classifyRetag', () => {
   const cases: [string, Partial<RetagFacts>, string, string[]?][] = [
@@ -14,6 +14,7 @@ describe('classifyRetag', () => {
     ['a ledger row in a third year', { strayRows: true, sttPair: true }, 'review ledger-year-differs'],
     ['a ledger row dated in another year', { otherDates: true, sttPair: true }, 'review ledger-date-differs'],
     ['rows that do not balance', { balanced: false, sttPair: true }, 'review ledger-unbalanced'],
+    ['a document with ledger rows of its own', { documentTyped: true, sttPair: true }, 'review doc-typed-ale'],
     ['a stray row counts before its date', { strayRows: true, otherDates: true, balanced: false }, 'review ledger-year-differs'],
   ];
   it.each(cases)('%s', (_name, over, expected, choices) => {

@@ -217,7 +217,7 @@ d('dry run reads', () => {
       row('I', guarantee, { impact: [impact(0, 'akun-lain')] }), row('J', guarantee, { impact: [impact(0), impact(100, 'akun-lain', 0)] }),
       // Rows a script writes itself propose nothing; a row it may write by decision is not ready to post.
       row('R', retained, { cls: 'repair' }), row('V', retained, { cls: 'irreversible' }), row('E', retained, { cls: 'handled-elsewhere' }),
-      row('P', retained, { choices: ['correct-today', 'skip'] }),
+      row('P', retained, { choices: ['correct-today', 'skip'] }), row('W', retained, { correctionHold: 'menunggu akuntan' }),
     ]));
     const of = (key: string) => rows.filter((r) => r.key === key);
     expect(of('T').map((r) => [r.accountNumber, r.counter, r.status])).toEqual([[retained, sales, 'proposed'], [retained, null, 'proposed']]);
@@ -228,6 +228,7 @@ d('dry run reads', () => {
     expect([...of('I'), ...of('J')].map((r) => r.status)).toEqual(['review', 'review', 'review', 'review']);
     expect([...of('R'), ...of('V'), ...of('E')]).toEqual([]);
     expect(of('P')[0]).toMatchObject({ status: 'review', finding: expect.stringContaining(`decided in ${SCRIPT}: correct-today|skip`) });
+    expect(of('W').map((r) => [r.status, r.finding])).toEqual([1, 2].map(() => ['review', `${SCRIPT}:W (menunggu akuntan)`]));
   });
 });
 

@@ -16,12 +16,15 @@ vi.mock('../../lib/prisma', () => ({ prisma: txPrismaProxy(state) }));
 import { fiscalYearRetagScript } from '../../scripts/repair/e11-fiscal-year-retag';
 import { currentProfit, pnlPeriodBalances } from '../../services/coa/pnlPeriodBalances';
 import { findAleFiscalYearMismatches, findMisdatedJournalIds } from '../../services/ledger/aleFiscalYearCheck';
+import { findAleJournalMismatches } from '../../services/ledger/aleSyncCheck';
 import { findUnbalancedAleGroups } from '../../services/ledger/ledgerAudit/sections/aleGroups';
 import { accountMovements } from '../../services/ledger/ledgerQueries';
+import { findNonJournalAle } from '../../services/ledger/nonJournalAle';
 import { planSttCancelLegacy } from '../../services/ledger/sttCancelLegacy';
 import { loadRun, loadRunItems } from '../../services/repair/repairAudit';
 import type { RepairPlanRow } from '../../services/repair/repairPlan';
 import { mappedAccount, systemAccounts } from '../../services/systemAccounts';
+import { voidJournalByIdInTx } from '../../utils/journalCancel';
 import { createFiscalYear } from '../helpers/periodFixture';
 import { assertRegistersMatchGl, createRegisterWorld, mapRegisterRole, registerDifferences, type RegisterWorld } from '../helpers/registerFixture';
 import { closeFixtureYear, insertRow, legacyJournal, legacyLedger, type LegacyBook, type LegacyJournalInput } from '../helpers/repairFixture';
@@ -231,6 +234,9 @@ d('e11-fiscal-year-retag', () => {
         'closed-year ledger-year-differs', 'closed-year ledger-year-differs', 'closed-year journal-year-differs', 'closed-year journal-year-differs', 'repair journal-year-differs',
       ]);
       expect(rowOf(approved.plan.rows, stray.id).detail.accounts).toContain(`C 100.00 @ ${w.wrong.name} (closed)`);
+      // Nothing moves, so no effect is announced: only the amount that stays in the wrong year.
+      expect(rowOf(approved.plan.rows, fromClosed.id).detail).toMatchObject({ profit_effect: null, profit_in_wrong_year: `${w.wrong.name} -100.00` });
+      expect(rowOf(approved.plan.rows, open.id).detail).toMatchObject({ profit_effect: expect.stringContaining(w.third.name), profit_in_wrong_year: null });
       expect(approved.corrections).toEqual([]);
       await assertClosedYearUntouched(tx, [w.wrong.id], () => runRepairInTx(script(...ids), { mode: 'apply', now: NOW, approved }, tx));
       expect(await yearsOf(tx, open)).toEqual([w.fy.id, w.fy.id, w.fy.id]);
@@ -253,7 +259,7 @@ d('e11-fiscal-year-retag', () => {
     });
   });
 
-  it('(e) post-close-misbooked: reported only, with its profit and loss proposed in the running year against Retained Earnings', async () => {
+  it('(e) post-close-misbooked: reported only, its profit and loss proposed against Retained Earnings but held for the accountant', async () => {
     await inWorld(async (tx, w) => {
       const on = `${THIRD}-02-10`;
       const lines: ReportLine[] = [
@@ -273,13 +279,14 @@ d('e11-fiscal-year-retag', () => {
       const numberOf = (id: string) => numbers.find((a) => a.id === id)!.accountNumber;
       const retained = (await mappedAccount(tx, 'RETAINED_EARNINGS')).accountNumber;
       expect(approved.corrections.map((c) => [c.key, c.accountNumber, c.debit.toFixed(2), c.credit.toFixed(2), c.counter, c.originFiscalYear, c.originClosed, c.status]).sort()).toEqual([
-        [key(misbooked.id), numberOf(w.accounts.revenue.id), '0.00', '130.00', null, w.third.name, false, 'proposed'],
-        [key(misbooked.id), numberOf(w.accounts.expense.id), '30.00', '0.00', null, w.third.name, false, 'proposed'],
-        [key(misbooked.id), retained, '100.00', '0.00', null, w.third.name, false, 'proposed'],
+        [key(misbooked.id), numberOf(w.accounts.revenue.id), '0.00', '130.00', null, w.third.name, false, 'review'],
+        [key(misbooked.id), numberOf(w.accounts.expense.id), '30.00', '0.00', null, w.third.name, false, 'review'],
+        [key(misbooked.id), retained, '100.00', '0.00', null, w.third.name, false, 'review'],
       ].sort());
 
-      // What the note says: the report by date has the journal already, the close by stored year does not.
-      expect(rowOf(approved.plan.rows, misbooked.id).detail.note).toContain('a second time in the profit and loss by date');
+      // Why it is held: the report by date has the journal already, the close by stored year does not.
+      for (const { finding } of approved.corrections) expect(finding).toContain('would count it twice');
+      expect(rowOf(approved.plan.rows, misbooked.id).detail).toMatchObject({ profit_effect: null, note: expect.stringContaining('would count it twice') });
       const byDate = await accountMovements(tx, { start: `${THIRD}-01-01`, end: `${THIRD}-12-31` }, { accountIds: [w.accounts.revenue.id] });
       expect(byDate.get(w.accounts.revenue.id)?.credit.toFixed(2)).toBe('260.00');
       expect((await profitOf(tx, w.third.id)).toFixed(2)).toBe('0.00');
@@ -354,6 +361,63 @@ d('e11-fiscal-year-retag', () => {
     });
   });
 
+  it('leaves a journal whose document has ledger rows of its own, so the close check keeps seeing the double', async () => {
+    await inWorld(async (tx, w) => {
+      const number = `INV-LAMA-${tag()}`;
+      const document = { status: 'Submitted', updated_at: 'now', date: day('02-10'), party_id: w.customer.id, fiscal_year_id: w.wrong.id, created_by: w.userId };
+      const invoiceId = await insertRow(tx, 'sales_invoices', { ...document, invoice_number: number, grand_total: '100.00', outstanding: '100.00' });
+      const sale: ReportLine[] = [{ accountId: w.accounts.receivable.id, debit: 100, partyId: w.customer.id }, { accountId: w.accounts.revenue.id, credit: 100 }];
+      const receipt: ReportLine[] = [{ accountId: w.accounts.cash.id, debit: 40 }, { accountId: w.accounts.receivable.id, credit: 40, partyId: w.customer.id }];
+      const own = await legacyJournal(tx, w.wrongBook, { day: day('02-10'), entryNumber: `JV-${number}`, lines: sale });
+      const satellite = await revisionJournal(tx, w, { entryNumber: `JV-${number}-CORR` });
+      const paid = await legacyJournal(tx, w.wrongBook, { day: day('02-10'), lines: receipt });
+      const paymentId = await insertRow(tx, 'payments', {
+        ...document, payment_number: `PAY-LAMA-${tag()}`, payment_type: 'Receive', account_id: w.accounts.cash.id, amount: '40.00', journal_entry_id: paid.id,
+      });
+      const plain = await revisionJournal(tx, w, { entryNumber: `JV-${number}0` });
+      const ids = [own.id, satellite.id, paid.id, plain.id];
+      const early = await dryRun(tx, ids);
+      expect(early.matches.map((m) => m.status)).toEqual(ids.map(() => 'apply'));
+
+      await legacyLedger(tx, w.wrongBook, { day: day('02-10'), lines: sale, referenceType: 'SalesInvoice', referenceId: invoiceId });
+      // Already in the right year: the move would join the two there.
+      await legacyLedger(tx, w.book, { day: day('02-10'), lines: receipt, referenceType: 'Payment', referenceId: paymentId });
+      const doubles = async () => (await findNonJournalAle(tx, { fiscalYearId: w.wrong.id, referenceIds: [invoiceId], duplicatesOnly: true })).rows.map((g) => g.linkedJournal);
+      expect(await doubles()).toEqual([`JV-${number}`]);
+      const approved = await dryRun(tx, ids);
+      expect(await verdicts(tx, ...ids)).toEqual([...[1, 2, 3].map(() => 'review doc-typed-ale'), 'repair journal-year-differs']);
+      expect(rowOf(approved.plan.rows, own.id).detail).toMatchObject({
+        document_ledger: `SalesInvoice ${number} ${w.wrong.name} D 100.00 C 100.00`, profit_effect: null, profit_in_wrong_year: `${w.wrong.name} 100.00`,
+      });
+
+      // An approval from before those rows does not move them either.
+      const { matches } = await runRepairInTx(script(...ids), { mode: 'apply', now: NOW, approved: early }, tx);
+      expect(Object.fromEntries(matches.map((m) => [m.key, m.status]))).toEqual({
+        [key(own.id)]: 'changed-since-plan', [key(satellite.id)]: 'changed-since-plan', [key(paid.id)]: 'changed-since-plan', [key(plain.id)]: 'apply',
+      });
+      expect((await yearsOf(tx, own))[0]).toBe(w.wrong.id);
+      expect((await yearsOf(tx, plain))[0]).toBe(w.fy.id);
+      expect(await doubles()).toEqual([`JV-${number}`]);
+    });
+  });
+
+  it('says that a difference with the lines moves along and blocks the close of the other year', async () => {
+    await inWorld(async (tx, w) => {
+      const [differs, bare, same] = [await revisionJournal(tx, w, { ledgerLines: revision(w, 60) }), await revisionJournal(tx, w, { ledgerLines: [] }), await revisionJournal(tx, w)];
+      const ids = [differs.id, bare.id, same.id];
+      const { plan } = await dryRun(tx, ids);
+      expect(await verdicts(tx, ...ids)).toEqual(ids.map(() => 'repair journal-year-differs'));
+      const { name } = await tx.fiscalYear.findUniqueOrThrow({ where: { id: w.fy.id } });
+      expect(rowOf(plan.rows, differs.id).detail).toMatchObject({ ledger_difference: 'amount-differs 80.00', note: expect.stringContaining(`blocks the close of ${name}`) });
+      expect(rowOf(plan.rows, bare.id).detail).toMatchObject({ ledger_difference: 'no-ledger 200.00', note: expect.stringContaining('until e11-ale-resync settles it') });
+      expect(rowOf(plan.rows, same.id).detail).toMatchObject({ ledger_difference: null, note: null });
+      const blocking = async (fyId: string) => (await findAleJournalMismatches(tx, fyId)).map((m) => m.journalId).filter((id) => ids.includes(id)).sort();
+      expect([await blocking(w.wrong.id), await blocking(w.fy.id)]).toEqual([[differs.id, bare.id].sort(), []]);
+      await applyRun(tx, ids);
+      expect([await blocking(w.wrong.id), await blocking(w.fy.id)]).toEqual([[], [differs.id, bare.id].sort()]);
+    });
+  });
+
   it('leaves to a person: rows in a third year, rows dated in another year, rows that do not balance', async () => {
     await inWorld(async (tx, w) => {
       const third = await revisionJournal(tx, w, { ledgerFyIds: [undefined, w.third.id] });
@@ -366,6 +430,12 @@ d('e11-fiscal-year-retag', () => {
       const before = await snapshot(tx, w, ids)();
       expect((await applyRun(tx, ids)).matches).toEqual([]);
       expect(await snapshot(tx, w, ids)()).toEqual(before);
+
+      // The way out the CSV names: cancelled, they are clean for this script and for the sync check.
+      for (const row of (await dryRun(tx, ids)).plan.rows) expect(row.detail.note).toContain('cancel the journal or its document in the menu');
+      for (const id of ids) expect(await voidJournalByIdInTx(tx, id)).toBe(true);
+      expect((await dryRun(tx, ids)).plan.rows).toEqual([]);
+      expect((await findAleJournalMismatches(tx, { journalIds: ids })).total).toBe(0);
     });
   });
 

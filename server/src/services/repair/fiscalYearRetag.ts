@@ -5,10 +5,12 @@
 //
 // Every year involved has to be open (question #5): the stored one, the one of the date, and that of
 // every ledger row. A ledger row in a third year is never moved, and the whole journal then waits for a
-// person, because moving the rest would leave its rows split over two years.
+// person, because moving the rest would leave its rows split over two years. So does a journal whose
+// document has ledger rows of its own: the year close finds that double only while both share a year.
 
 import { Prisma } from '@prisma/client';
 import { businessDay, fiscalYearOn, type PeriodRef } from '../../utils/periodGuard';
+import type { AleMismatchCause } from '../ledger/aleSyncCheck';
 import { mappedAccount } from '../systemAccounts';
 import { ledgerRowsOf, loadRetagJournals, type RetagJournal, type RetagLedgerRow, type RetagScope } from './fiscalYearRetagFacts';
 import type { ApprovedRow } from './repairApproval';
@@ -25,7 +27,7 @@ const ZERO = new Prisma.Decimal(0);
 
 export type RetagCause =
   | 'journal-year-differs' // nothing speaks against the move
-  | 'legacy-stt-pair' | 'ledger-year-differs' | 'ledger-date-differs' | 'ledger-unbalanced'
+  | 'legacy-stt-pair' | 'ledger-year-differs' | 'ledger-date-differs' | 'ledger-unbalanced' | 'doc-typed-ale'
   | 'post-close-misbooked' // written into a closed year after its close, dated in an open one
   | 'journal-gone';
 
@@ -37,6 +39,8 @@ export interface RetagFacts {
   otherDates: boolean;
   /** The active ledger rows add up to zero. */
   balanced: boolean;
+  /** Its document has active ledger rows of its own type, in any year. */
+  documentTyped: boolean;
   sttPair: boolean;
 }
 
@@ -45,6 +49,7 @@ export function classifyRetag(f: RetagFacts): { cls: 'repair' | 'review'; cause:
   if (f.strayRows) return { cls: 'review', cause: 'ledger-year-differs' };
   if (f.otherDates) return { cls: 'review', cause: 'ledger-date-differs' };
   if (!f.balanced) return { cls: 'review', cause: 'ledger-unbalanced' };
+  if (f.documentTyped) return { cls: 'review', cause: 'doc-typed-ale' };
   return f.sttPair ? { cls: 'repair', cause: 'legacy-stt-pair', choices: ['skip', 'apply'] } : { cls: 'repair', cause: 'journal-year-differs' };
 }
 
@@ -52,10 +57,26 @@ export function classifyRetag(f: RetagFacts): { cls: 'repair' | 'review'; cause:
 const NOTES: Partial<Record<RetagCause, string>> = {
   'legacy-stt-pair': 'half of an old goods receipt cancel: moving it shows the receipt in one year and its cancel in the other; skip unless apply is written',
   'ledger-year-differs': 'a ledger row in a year that is neither that of the journal nor that of its date is not moved, and the rest would be split from it',
-  'ledger-date-differs': 'a ledger row is dated in another year than its journal, settle the date first',
+  'ledger-date-differs': 'a ledger row is dated in another year than its journal',
   'ledger-unbalanced': 'the ledger rows do not balance, a move would take the difference into the other year',
-  'post-close-misbooked': 'the profit and loss by date already counts it, only the close of the open year (by stored year) misses it: '
-    + 'once posted, the proposal is in that close and a second time in the profit and loss by date',
+  'doc-typed-ale': 'its document has ledger rows of its own type (document_ledger), so it may be booked twice, and the year close would no longer '
+    + 'see that once the journal is in another year; the accountant settles which booking stays, no script does',
+  'post-close-misbooked': 'do not post the proposal before the accountant decided: the profit and loss by date already counts the journal in the open year '
+    + 'and would count it twice, only the close of that year (by stored year) misses it',
+};
+
+/** For journals whose rows are inconsistent: e11-ale-resync does not take one in the wrong year, and sees no wrong year of a row. */
+const REENTER = 'unless e11-ale-resync or e11-ale-stale-void lists it as repair, cancel the journal or its document in the menu and enter it again';
+const REENTER_CAUSES: readonly RetagCause[] = ['ledger-year-differs', 'ledger-date-differs', 'ledger-unbalanced'];
+
+/** The script that settles a difference between the ledger rows and the lines. */
+const SETTLED_BY: Readonly<Record<AleMismatchCause, string>> = {
+  'no-ledger': 'e11-ale-resync',
+  'amount-differs': 'e11-ale-resync',
+  'cancelled-active-ale': 'e11-ale-stale-void',
+  'draft-with-ale': 'e11-ale-stale-void',
+  'legacy-stt-pair': 'e1-stt-cancel-model',
+  'ledger-without-journal': 'e2-orphan-ale-repair',
 };
 
 const keyOf = (journalId: string): string => `JE-${journalId}`;
@@ -75,13 +96,14 @@ const periodRefs = (journal: { date: Date; fiscalYearId: string }, rows: readonl
   [journal, ...rows].map(({ date, fiscalYearId }) => ({ date, fiscalYearId }));
 
 function factsOf(journal: RetagJournal): RetagFacts {
-  const { target, ledger, sttPair } = journal;
+  const { target, ledger, sttPair, documentLedger } = journal;
   const moves = new Set(movingRows(journal).map((r) => r.id));
   const rows = active(journal);
   return {
     strayRows: rows.some((r) => !moves.has(r.id) && r.fiscalYearId !== target?.id),
     otherDates: ledger.some((r) => r.ownYearId !== (target?.id ?? null)),
     balanced: sum(rows.map((r) => r.debit.minus(r.credit))).isZero(),
+    documentTyped: documentLedger.length > 0,
     sttPair,
   };
 }
@@ -106,9 +128,20 @@ async function correctionOf(tx: Tx, journal: RetagJournal): Promise<CorrectionLi
 
 const yearText = (year: { name: string; isClosed: boolean } | null): string => (year ? `${year.name}${year.isClosed ? ' (closed)' : ''}` : 'none');
 
+/** What the row means for the reader, and how a row that is not written gets settled. */
+function noteOf({ stored, target, sttPair, mismatch }: RetagJournal, cls: RepairClass, cause: RetagCause): string | null {
+  return [
+    NOTES[cause],
+    cls === 'review' && !sttPair && REENTER_CAUSES.includes(cause) ? REENTER : null,
+    // The close check ale-vs-journal and its baseline are keyed by journal and year.
+    cls === 'repair' && mismatch ? `its ledger rows differ from its lines (ledger_difference): after the move this blocks the close of ${target?.name}, also when `
+      + `the baseline of ${stored.name} covers it, until ${SETTLED_BY[mismatch.cause]} settles it` : null,
+  ].filter((n) => n).join('; ') || null;
+}
+
 /** The columns the accountant reads. */
-function detailOf(journal: RetagJournal, cause: RetagCause): RepairPlanRow['detail'] {
-  const { stored, target } = journal;
+function detailOf(journal: RetagJournal, cls: RepairClass, cause: RetagCause): RepairPlanRow['detail'] {
+  const { stored, target, documentLedger, mismatch } = journal;
   const rows = active(journal);
   const moving = movingRows(journal);
   const profit = profitOf(moving.filter((r) => !r.isCancelled));
@@ -121,10 +154,13 @@ function detailOf(journal: RetagJournal, cause: RetagCause): RepairPlanRow['deta
     status: journal.status,
     stored_year: yearText(stored),
     expected_year: yearText(target),
-    // Credit minus debit of income and expense that leaves the one year for the other.
-    profit_effect: target && !profit.isZero() ? `${stored.name} ${profit.neg().toFixed(2)}, ${target.name} ${profit.toFixed(2)}` : null,
+    // Credit minus debit of income and expense: what the move takes from the one year to the other, or what stays in the wrong one.
+    profit_effect: cls === 'repair' && target && !profit.isZero() ? `${stored.name} ${profit.neg().toFixed(2)}, ${target.name} ${profit.toFixed(2)}` : null,
+    profit_in_wrong_year: cls !== 'repair' && !profit.isZero() ? `${stored.name} ${profit.toFixed(2)}` : null,
     cancelled_rows: cancelled > 0 ? cancelled : null,
-    note: NOTES[cause] ?? null,
+    document_ledger: documentLedger.map((g) => `${g.referenceType} ${g.label} ${g.fiscalYearName} D ${g.debit.toFixed(2)} C ${g.credit.toFixed(2)}`).join(', ') || null,
+    ledger_difference: mismatch ? `${mismatch.cause} ${mismatch.difference.toFixed(2)}` : null,
+    note: noteOf(journal, cls, cause),
   };
 }
 
@@ -141,13 +177,16 @@ async function planRow(tx: Tx, journal: RetagJournal): Promise<RepairPlanRow> {
     fingerprint: rowFingerprint(cls, RETAG, {
       cause, status: journal.status, date: journal.date, stored: stored.id, target: target?.id ?? null,
       ledger: journal.ledger.map((r) => [r.id, r.accountId, r.debit.toFixed(2), r.credit.toFixed(2), r.fiscalYearId, r.date, r.isCancelled]),
+      documentLedger: journal.documentLedger.map((g) => [g.referenceType, g.referenceId, g.fiscalYearId, g.rows, g.debit.toFixed(2), g.credit.toFixed(2)]),
+      mismatch: journal.mismatch && [journal.mismatch.cause, journal.mismatch.difference.toFixed(2)],
     }),
     fiscalYear: stored.name, yearClosed: period.yearClosed,
     // The profit and loss of a misbooked journal belongs to the open year of its date, so its accounts stay in the proposal (question #17).
     originFiscalYear: misbooked ? target?.name ?? null : stored.name, originClosed: misbooked ? false : period.yearClosed,
     amount: sum(active(journal).filter((r) => r.fiscalYearId !== target?.id).map((r) => r.debit)),
-    detail: detailOf(journal, cause),
+    detail: detailOf(journal, cls, cause),
     correction: misbooked ? await correctionOf(tx, journal) : undefined,
+    correctionHold: misbooked ? NOTES['post-close-misbooked'] : undefined,
   };
 }
 

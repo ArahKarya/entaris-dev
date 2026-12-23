@@ -5,10 +5,12 @@
 //                      (`profit_effect`: what leaves the one year for the other). Half of an old goods
 //                      receipt cancel (cause legacy-stt-pair, class C of e1-stt-cancel-model) takes the
 //                      decision `apply`, `skip` unless the accountant writes it
-//   review             a ledger row in a third year or dated in another one, or rows that do not balance: see `note`
+//   review             a ledger row in a third year or dated in another one, rows that do not balance, or a
+//                      document that is also booked by ledger rows of its own: see `note` for the way out
 //   closed-year        one of the years is closed, never written. Cause post-close-misbooked: dated in an open
 //                      year but written into a closed one after its close; <out>.corrections.csv proposes its income
-//                      and expense in the running year against Retained Earnings. Read `note` before posting one
+//                      and expense in the running year against Retained Earnings, with status `review`: the profit
+//                      and loss by date has the journal already, so the accountant decides first
 //   period-locked      on or before the period lock date: move the lock back first
 //   no-fiscal-year     no fiscal year covers the date: create it first
 //   handled-elsewhere  ledger rows whose journal is gone: e2-orphan-ale-repair

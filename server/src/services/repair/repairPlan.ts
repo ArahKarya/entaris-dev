@@ -63,6 +63,8 @@ export interface RepairPlanRow {
   choices?: readonly string[];
   /** Proposed correction journal for corrections.csv (repairCorrections.ts). */
   correction?: CorrectionLine[];
+  /** Why the proposal may not be posted as it stands: its group gets status 'review' with this in `finding`. */
+  correctionHold?: string;
 }
 
 export interface RepairPlan {
