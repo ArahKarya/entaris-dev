@@ -54,10 +54,9 @@ import { heldPayable, unaccruedWarnings } from '../services/paymentRequest/reimb
 import { unconfirmedVendorBills, vendorBillWarnings } from '../services/paymentRequest/vendorBillDuplicate';
 import { PR_INVOICE_FORBIDDEN, invoiceRequestWarnings } from '../services/paymentRequest/invoicePayment';
 import { ACTIVE_REQUEST_JOURNAL } from '../services/paymentRequestJournals';
-import { can, hasCap, isSuperAdminRole } from '../services/permissionService';
+import { can, hasCap } from '../services/permissionService';
 import eamRoutes from './paymentRequestEam';
 import {
-  PR_MODULE,
   PR_SCOPES,
   canViewRequest,
   checkCanDecide,
@@ -92,6 +91,7 @@ import {
   type PrEvent,
 } from '../services/paymentRequestService';
 import { dispatchPaymentRequestEvents } from '../services/paymentRequestNotify';
+import { loadViewerCtx } from '../services/paymentRequestViewer';
 import { listEmployeeAdvances } from '../services/employeeAdvanceList';
 import { cancelAdvanceOpeningInTx, registerAdvanceOpeningInTx } from '../services/employeeAdvanceOpening';
 import {
@@ -142,15 +142,7 @@ const uploadFiles = (req: AuthRequest, res: Response, next: () => void) =>
     return res.status(400).json({ error: message });
   });
 
-async function viewerOf(req: AuthRequest): Promise<ViewerCtx> {
-  const { userId, role } = req.user!;
-  const [isSuperAdmin, isFinance, canViewAll] = await Promise.all([
-    isSuperAdminRole(role),
-    can(role, PR_MODULE, 'edit'),
-    can(role, PR_MODULE, 'view'),
-  ]);
-  return { id: userId, role, isSuperAdmin, isFinance, canViewAll };
-}
+const viewerOf = (req: AuthRequest): Promise<ViewerCtx> => loadViewerCtx(req.user!);
 
 function fail(res: Response, error: unknown, context: string, fallback: string) {
   if (error instanceof NotFoundError) return res.status(404).json({ error: error.message });

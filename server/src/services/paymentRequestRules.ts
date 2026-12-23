@@ -359,3 +359,10 @@ export function scopeWhere(scope: PrScope, ctx: ViewerCtx): Record<string, unkno
   else or.push({ status: 'PENDING_DIRECTOR', directorRole: ctx.role });
   return { AND: [{ requesterId: { not: ctx.id } }, { OR: or }] };
 }
+
+/** Every request on any tab this user may open: the union of their scopes (global search). */
+export function listedWhere(ctx: ViewerCtx): Record<string, unknown> {
+  const all = scopeWhere('all', ctx);
+  if (all) return all;
+  return { OR: PR_SCOPES.map((scope) => scopeWhere(scope, ctx)).filter((where) => where !== null) };
+}
