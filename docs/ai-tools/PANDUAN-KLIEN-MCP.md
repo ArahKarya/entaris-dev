@@ -84,7 +84,7 @@ Urutan verifikasi server: bentuk base64url -> tanda tangan constant-time -> skem
 ### Dua cara membawa assertion
 
 1. **Header** (utama): `X-Entaris-Actor` + `X-Entaris-Actor-Sig` pada request HTTP. Untuk klien yang bisa menyetel header per panggilan.
-2. **Di dalam argumen** (untuk klien yang hanya punya header statis per koneksi): kirim nilai yang sama di `params.arguments._entaris_actor` dan `params.arguments._entaris_actor_sig` pada `tools/call`. Kunci itu dibuang server sebelum tool dijalankan. Keamanan identik (HMAC + TTL + nonce): model AI tidak memegang secret sehingga tidak dapat memalsukannya, jadi suntikan harus dilakukan oleh kode klien (mis. hook/middleware sebelum pemanggilan tool), bukan oleh model. Bila keduanya ada, **header menang**.
+2. **Di dalam argumen** (untuk klien yang hanya punya header statis per koneksi): kirim nilai yang sama di `params.arguments._entaris_actor` dan `params.arguments._entaris_actor_sig` pada `tools/call`. Kunci itu dibuang server sebelum tool dijalankan. Keamanan identik (HMAC + TTL + nonce): model AI tidak memegang secret sehingga tidak dapat memalsukannya, jadi suntikan harus dilakukan oleh kode klien (mis. hook/middleware sebelum pemanggilan tool), bukan oleh model. Bila keduanya ada, **header menang**. Satu kiriman hanya boleh memuat panggilan dari satu orang.
 
 Contoh `tools/call` dengan assertion di argumen:
 
@@ -235,6 +235,8 @@ curl -s $URL -H "Authorization: Bearer $TOKEN" $H -d '{"jsonrpc":"2.0","id":5,"m
 | `401 actor_required` | tanpa assertion dan token tak punya aktor default |
 | `403 actor_unknown / actor_inactive / actor_not_registered` | `uid` salah, user nonaktif, atau **Akses AIRA** belum dinyalakan di Manajemen Pengguna |
 | `503 agentic_disabled` | kill switch mati; nyalakan di Pengaturan > AIRA (MCP) |
+| `400 actor_mixed` | satu kiriman memuat panggilan dari lebih dari satu orang; tidak ada yang dijalankan. Kirim panggilan tiap orang dalam permintaan terpisah |
+| `429 token_attempts_limited` | terlalu banyak token tak dikenal dari alamat ini; periksa token di konfigurasi klien. Token yang benar tetap diterima |
 | `429 rate_limited` | lebih dari batas per menit (lihat `Retry-After`); naikkan batas token bila perlu |
 | `413 payload_too_large` | body > 256 KB; kecilkan argumen |
 | Tool tidak muncul di `tools/list` | level AIRA `Baca saja`, role tak punya izin modul/capability, tool dinonaktifkan di override, atau mode ringkas aktif (pakai `cari_tool`) |

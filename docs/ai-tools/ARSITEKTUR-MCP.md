@@ -36,8 +36,9 @@ Payload JSON:
 - Verifikasi (urutan): bentuk base64url -> **tanda tangan constant-time** (`timingSafeEqual`) sebelum payload dipercaya -> skema payload -> TTL -> nonce -> user ada/aktif/**terdaftar AIRA** (`airaEnabled`).
 - Tanpa assertion: panggilan bertindak sebagai `defaultActorUserId` token (untuk CLI/dev/Claude Desktop), channel `cli`. Tanpa aktor default -> `401 actor_required`. Assertion yang *dikirim tetapi salah* tidak pernah jatuh ke aktor default.
 - **Alternatif pembawa** untuk klien yang hanya punya header statis (lihat [PANDUAN-KLIEN-MCP.md](PANDUAN-KLIEN-MCP.md)): assertion yang sama boleh dikirim di `params.arguments._entaris_actor` + `_entaris_actor_sig` pada `tools/call`. Kunci itu dibuang sebelum tool dijalankan; keamanan identik (HMAC + TTL + nonce, model AI tidak memegang secret sehingga tak bisa memalsukan). Header menang bila keduanya ada.
+- **Satu permintaan, satu orang.** Satu kiriman JSON-RPC boleh berisi beberapa `tools/call` milik orang yang sama. Bila identitas di dalamnya (argumen, atau header + argumen pada kiriman berisi beberapa panggilan) menyebut dua orang berbeda, seluruh kiriman ditolak `400 actor_mixed`: tidak ada yang dijalankan dan nonce belum terpakai, jadi panggilan yang sama bisa dikirim ulang terpisah per orang. Panggilan tanpa identitas sendiri mengikuti identitas kirimannya.
 
-Kode galat (HTTP + JSON-RPC `error.data.code`): `token_missing|token_invalid|token_revoked|token_expired` (401), `actor_assertion_malformed|actor_signature_invalid|actor_assertion_expired|actor_assertion_future|actor_nonce_replayed|actor_required` (401), `actor_unknown|actor_inactive|actor_not_registered` (403), `agentic_disabled` (503), `rate_limited` (429, `Retry-After`), `payload_too_large` (413), `method_not_allowed` (405).
+Kode galat (HTTP + JSON-RPC `error.data.code`): `token_missing|token_invalid|token_revoked|token_expired` (401), `actor_assertion_malformed|actor_signature_invalid|actor_assertion_expired|actor_assertion_future|actor_nonce_replayed|actor_required` (401), `actor_unknown|actor_inactive|actor_not_registered` (403), `agentic_disabled` (503), `actor_mixed` (400), `rate_limited` dan `token_attempts_limited` (429, `Retry-After`), `payload_too_large` (413), `method_not_allowed` (405). Setiap 401 membawa `WWW-Authenticate: Bearer realm="entaris-mcp"`, ditambah `error="invalid_token"` bila tokennya yang salah, dicabut, atau kedaluwarsa. `/.well-known/*` dijawab 404 JSON: Entaris tidak menerbitkan metadata login.
 
 ### Registrasi pengguna AIRA
 
@@ -56,7 +57,7 @@ Override per tool (`AiToolConfig`): `enabled=false` menyembunyikan tool; tier `m
 ## Alur eksekusi
 
 ```
-Engine AIRA --POST /mcp (Bearer + assertion)--> gerbang: token -> kill switch -> rate limit -> aktor
+Engine AIRA --POST /mcp (Bearer + assertion)--> gerbang: token -> kill switch -> rate limit -> satu orang -> aktor
    tools/call:
      meta-tool            -> hasil langsung
      tool domain:
@@ -86,7 +87,8 @@ Manusia di Entaris > Persetujuan:
 | Token | `sha256` saja di DB; tampil sekali; dapat dicabut; opsional kedaluwarsa; `lastUsedAt/IP` (ditulis maks. sekali/menit) |
 | Signing secret | AES-256-GCM at-rest, kunci HKDF-SHA256 dari env `MCP_SECRET_KEY` (fallback `JWT_SECRET`). Tampil sekali; **rotate-secret** menggantikan seketika. Memutar `JWT_SECRET` tanpa `MCP_SECRET_KEY` membuat secret lama tak terbaca (wajib rotate semua token) |
 | Nonce | tabel DB `mcp_nonces`, insert unik (lihat di atas) |
-| Rate limit | jendela geser in-memory per token (`rateLimitPerMin`, default 120). Per proses: multi-replika = batas x jumlah replika |
+| Rate limit | jendela geser in-memory per token (`rateLimitPerMin`, default 120). Per proses: multi-replika = batas x jumlah replika. Batas 300/menit per alamat di `/api` tidak berlaku untuk panggilan loopback MCP, yang dikenali dari JWT internalnya, bukan dari header |
+| Token tak dikenal | 20 per menit per alamat soket dijawab `401`, selebihnya `429 token_attempts_limited`. Token yang benar dari alamat yang sama selalu diterima. Hanya tercatat di log server (alamat klien + alamat soket, tanpa tokennya) |
 | Ukuran | body JSON-RPC maks. 256 KB (413); hasil dipotong 60.000 karakter |
 | Kill switch | `AiSetting.agenticEnabled=false` -> semua panggilan `503` seketika (dicek tiap request, dicatat) |
 | Denylist | endpoint di `catalog/denylist.ts` (auth, user/role admin, backup, import, `/api/ai/*`, ...) tidak ada di registry sehingga tak dapat dipanggil |
