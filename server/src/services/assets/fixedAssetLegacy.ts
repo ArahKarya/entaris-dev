@@ -11,19 +11,20 @@
 //
 // Several assets are confirmed all or nothing. Lock order (§2.4): fixed_assets rows by id, linked journals
 // by id, fiscal years, DEP numbers of the arrears, all accounts, company settings. The openings are checked
-// and written first, against balances read once; every linked asset then sees what all of them took.
+// and written first; every linked asset then sees what all of them took. The balances they are checked against
+// are read once per account, and the arrears of a list are limited, so 500 assets fit in one transaction.
 
 import Decimal from 'decimal.js';
 import type { Prisma } from '@prisma/client';
 import { businessDayOf } from '../../utils/businessDate';
 import { reserveDocumentNumbers } from '../../utils/documentNumber';
 import { BusinessError } from '../../utils/errors';
-import { businessDay } from '../../utils/periodGuard';
+import { businessDay, fiscalYearRange } from '../../utils/periodGuard';
 import { lockAccounts } from '../coa/accountStructure';
 import { FIXED_ASSET_NOT_ACTIVE } from '../fixedAssetDepreciationCancel';
 import { mappedAccount } from '../systemAccounts';
 import {
-  acquisitionInputOf, assertAssetAccounts, assertClosedMonthsInput, claimLinkedJournal, postLateMonths, type AcquisitionInput,
+  ACQUISITION_JOURNAL_TOO_LATE, acquisitionInputOf, assertAssetAccounts, assertClosedMonthsInput, claimLinkedJournal, postLateMonths, type AcquisitionInput,
 } from './fixedAssetAcquisition';
 import { OPENING_ACCUMULATED_TOO_HIGH, OPENING_REMAINING_MONTHS_REQUIRED, SALVAGE_EXCEEDS_COST } from './fixedAssetCreate';
 import {
@@ -38,6 +39,10 @@ type Tx = Prisma.TransactionClient;
 export const ASSET_NOT_LEGACY = 'ASSET_NOT_LEGACY';
 /** Error code: an amount is left to depreciate, but the asset has no unposted month to take it. */
 export const LEGACY_SCHEDULE_MISSING = 'LEGACY_SCHEDULE_MISSING';
+/** Error code: the closed months to catch up in one list are more than MAX_LIST_ARREARS. */
+export const CONFIRM_LIST_TOO_LARGE = 'CONFIRM_LIST_TOO_LARGE';
+/** Closed months one list may catch up; each is a journal of its own, and the accounts stay locked meanwhile. */
+export const MAX_LIST_ARREARS = 600;
 /** Audit action of a confirmation; the old source, figures and unposted months are in its old values. */
 export const CONFIRM_LEGACY_ASSET_ACTION = 'CONFIRM_LEGACY_ASSET';
 
@@ -79,6 +84,8 @@ export interface ConfirmedAsset {
 
 const money = (value: { toString(): string }): Decimal => new Decimal(value.toString());
 const sumOf = (rows: ReadonlyArray<{ amount: Decimal }>): Decimal => rows.reduce((sum, r) => sum.plus(r.amount), new Decimal(0));
+/** The most that rounding each of `months` can add up to. */
+const roundingOf = (months: number): Decimal => new Decimal('0.01').times(months);
 
 // ---- the schedule after a confirmation ----
 
@@ -98,8 +105,9 @@ export interface ScheduleChange {
 
 /**
  * Spreads `total` less the opening and the posted months over the unposted entries from the opening day
- * on (pure). Schedules made before E8-R2 rounded every month, so the posted ones may add up to a cent
- * each more or less than they should; that much is not treated as an amount left over or missing.
+ * on (pure). Schedules made before E8-R2 rounded every month, so the months behind the posted and the opening
+ * figure may add up to a cent each less than they should, and the posted ones to a cent each more; that
+ * much is not treated as an amount left over or missing.
  */
 export function respreadSchedule(input: {
   /** Cost less salvage value. */
@@ -115,8 +123,9 @@ export function respreadSchedule(input: {
   const open = unposted.filter((e) => opening === null || businessDay(e.periodDate) >= opening.asOf);
   const accumulated = opening?.accumulated ?? new Decimal(0);
   const exact = total.minus(accumulated).minus(posted);
-  const isRounding = exact.abs().lessThanOrEqualTo(new Decimal('0.01').times(entries.length - unposted.length))
-    && (exact.isNegative() || open.length === 0);
+  const isRounding = exact.isNegative()
+    ? exact.negated().lessThanOrEqualTo(roundingOf(entries.length - unposted.length))
+    : open.length === 0 && exact.lessThanOrEqualTo(roundingOf(entries.length));
   const left = isRounding ? new Decimal(0) : exact;
   if (left.isNegative()) {
     throw new BusinessError(
@@ -152,10 +161,33 @@ export function respreadSchedule(input: {
   return { dropped: unposted.map((e) => e.id), kept: [], added: added.map((row) => ({ ...row, seq: row.seq + (last?.seq ?? 0) })) };
 }
 
+/**
+ * What the closed months of an old schedule charged when the caller does not say (pure): their total, without
+ * the cents that rounding each of the `months` behind it put above `left`, the amount still to be depreciated.
+ */
+export function closedMonthsCharge(closed: ReadonlyArray<{ amount: Decimal }>, left: Decimal, months: number): Decimal {
+  const charged = sumOf(closed);
+  const isRounding = charged.greaterThan(left) && charged.minus(left).lessThanOrEqualTo(roundingOf(months));
+  return isRounding ? Decimal.max(left, 0) : charged;
+}
+
+/**
+ * The last day the purchase journal of a registered asset may carry; null without a limit (pure). The
+ * register counts the asset from that day, so depreciation charged earlier is in the ledger only. Normally
+ * the first charge is therefore the limit: the asset can be registered again with a later acquisition date.
+ * With a month posted in a closed year it cannot, because that posting can no longer be cancelled. Its journal
+ * may be later then, up to the end of the first year still open (`openYearEnds`) from that charge on, so that
+ * register and ledger agree on every year end that is still to be checked.
+ */
+export function lastLinkDay(firstCharge: string, isPostedInClosedYear: boolean, openYearEnds: readonly string[]): string | null {
+  if (!isPostedInClosedYear) return firstCharge;
+  return openYearEnds.filter((end) => end >= firstCharge).sort()[0] ?? null;
+}
+
 // ---- planning one asset ----
 
 const LEGACY_INCLUDE = {
-  depreciationEntries: { orderBy: { seq: 'asc' }, include: { journalEntry: { select: { date: true, status: true } } } },
+  depreciationEntries: { orderBy: { seq: 'asc' }, include: { journalEntry: { select: { date: true, status: true, fiscalYear: { select: { isClosed: true } } } } } },
 } as const satisfies Prisma.FixedAssetInclude;
 type LegacyAsset = Prisma.FixedAssetGetPayload<{ include: typeof LEGACY_INCLUDE }>;
 
@@ -172,7 +204,7 @@ interface ConfirmationPlan {
   arrears: ArrearsMonth[];
   /**
    * What must hold in the ledger, checked once the accounts are locked. `balances` is shared by the
-   * openings of one call, which all have the same opening day (assertInLedger).
+   * assets of one call (assertInLedger).
    */
   checkLedger: (balances: Map<string, Decimal>) => Promise<void>;
 }
@@ -217,21 +249,37 @@ async function decideOpening(
   };
 }
 
+/** Refuses a purchase journal dated after lastLinkDay, with the way out that is left. */
+async function assertJournalInTime(tx: Tx, asset: LegacyAsset, { entryNumber, journalDay }: { entryNumber: string; journalDay: string }): Promise<void> {
+  const [firstCharge] = asset.depreciationEntries
+    .map((e) => (e.isPosted && e.journalEntry ? businessDayOf(e.journalEntry.date) : businessDay(e.periodDate)))
+    .sort();
+  if (firstCharge === undefined || journalDay <= firstCharge) return;
+  const isPostedInClosedYear = asset.depreciationEntries.some((e) => e.isPosted && e.journalEntry?.fiscalYear.isClosed === true);
+  const openYearEnds = (await tx.fiscalYear.findMany({ where: { isClosed: false } })).map((y) => fiscalYearRange(y).endDay);
+  const lastDay = lastLinkDay(firstCharge, isPostedInClosedYear, openYearEnds);
+  if (lastDay === null || journalDay <= lastDay) return;
+  throw new BusinessError(
+    isPostedInClosedYear
+      ? `Jurnal ${entryNumber} bertanggal ${journalDay}, padahal aset ini sudah disusutkan sejak ${firstCharge}. Penyusutan di tahun tertutup tidak bisa dibatalkan lagi, jadi catat ulang pembeliannya dengan jurnal bertanggal paling lambat ${lastDay}, lalu tautkan jurnal itu.`
+      : `Jurnal ${entryNumber} bertanggal ${journalDay}, sesudah penyusutan pertama aset ini (${firstCharge}). Batalkan posting penyusutannya dan pendaftaran aset ini, lalu daftarkan ulang dengan tanggal perolehan di bulan jurnal itu.`,
+    ACQUISITION_JOURNAL_TOO_LATE,
+  );
+}
+
 async function decideLink(
   tx: Tx,
   asset: LegacyAsset,
   entries: readonly ScheduleEntry[],
   input: Extract<ConfirmLegacyInput, { source: 'LINK_JOURNAL' }>,
-  ctx: { now: Date; alsoClaimed: Decimal },
+  ctx: { now: Date; alsoClaimed: Decimal; left: Decimal },
 ): Promise<Decided> {
   const cost = money(asset.acquisitionCost);
-  const [firstCharge = null] = asset.depreciationEntries
-    .map((e) => (e.isPosted && e.journalEntry ? businessDayOf(e.journalEntry.date) : businessDay(e.periodDate)))
-    .sort();
-  const { fiscalYear, journalDay } = await claimLinkedJournal(tx, {
+  const { fiscalYear, ...journal } = await claimLinkedJournal(tx, {
     journalEntryId: input.journalEntryId, assetAccountId: asset.assetAccountId, cost, date: asset.acquisitionDate,
-    firstEntryDay: firstCharge, alsoClaimed: ctx.alsoClaimed, registered: true,
+    firstEntryDay: null, alsoClaimed: ctx.alsoClaimed,
   });
+  await assertJournalInTime(tx, asset, journal);
   // Months after an old disposal are never charged, so they are not decided either.
   const disposedOn = asset.disposalDate ? businessDay(asset.disposalDate) : null;
   const closed = await closedMonthsOf(tx, entries.filter((e) => !e.isPosted && (disposedOn === null || businessDay(e.periodDate) <= disposedOn)));
@@ -240,17 +288,19 @@ async function decideLink(
 
   const opening = input.closedMonths === 'IN_OPENING'
     ? openingOfClosedMonths(closed, asset.usefulLifeMonths, {
-      accumulated: input.openingAccumulated === undefined ? undefined : new Decimal(input.openingAccumulated).toDecimalPlaces(2),
+      accumulated: input.openingAccumulated === undefined
+        ? closedMonthsCharge(closed, ctx.left, closed.length + entries.filter((e) => e.isPosted).length)
+        : new Decimal(input.openingAccumulated).toDecimalPlaces(2),
     })
     : null;
   return {
     fiscalYearId: fiscalYear.id,
     opening,
     arrears: input.closedMonths === 'ARREARS' ? await planArrears(tx, closed, ctx.now) : [],
-    checkLedger: async () => {
-      await assertLinkedCostUnclaimed(tx, asset.assetAccountId, cost, journalDay);
+    checkLedger: async (balances) => {
+      await assertLinkedCostUnclaimed(tx, asset.assetAccountId, cost, journal.journalDay, balances);
       if (opening && asset.accumulatedDepAccountId) {
-        await assertInLedger(tx, asset.accumulatedDepAccountId, 'ACCUM', opening.accumulated, { asOf: opening.asOf, ignoreUnconfirmedLegacy: true });
+        await assertInLedger(tx, asset.accumulatedDepAccountId, 'ACCUM', opening.accumulated, { asOf: opening.asOf, ignoreUnconfirmedLegacy: true, balances });
       }
     },
   };
@@ -263,19 +313,17 @@ async function planConfirmation(
   const entries = asset.depreciationEntries.map((e) => ({ id: e.id, seq: e.seq, periodDate: e.periodDate, amount: money(e.amount), isPosted: e.isPosted }));
   const active = new Set(asset.depreciationEntries.filter((e) => e.isPosted && e.journalEntry && e.journalEntry.status !== 'Cancelled').map((e) => e.id));
   const posted = sumOf(entries.filter((e) => active.has(e.id)));
+  const total = asset.depreciationMethod === 'none' ? new Decimal(0) : money(asset.acquisitionCost).minus(money(asset.salvageValue));
   const decided = input.source === 'OPENING'
     ? await decideOpening(tx, asset, input, ctx.actorId)
-    : await decideLink(tx, asset, entries, input, ctx);
+    : await decideLink(tx, asset, entries, input, { ...ctx, left: total.minus(posted) });
   return {
     ...decided,
     asset,
     source: input.source,
     journalId: input.source === 'LINK_JOURNAL' ? input.journalEntryId : null,
     posted,
-    schedule: respreadSchedule({
-      total: asset.depreciationMethod === 'none' ? new Decimal(0) : money(asset.acquisitionCost).minus(money(asset.salvageValue)),
-      opening: decided.opening, entries, posted, remainingMonths: input.remainingMonths,
-    }),
+    schedule: respreadSchedule({ total, opening: decided.opening, entries, posted, remainingMonths: input.remainingMonths }),
   };
 }
 
@@ -406,6 +454,12 @@ export async function confirmLegacyAssetsInTx(
         .reduce((sum, p) => sum.plus(money(p.asset.acquisitionCost)), new Decimal(0));
       return planConfirmation(tx, asset, input, { actorId, now, allowDisposed, alsoClaimed });
     }));
+    if (rows.length > 1 && plans.reduce((months, p) => months + p.arrears.length, 0) > MAX_LIST_ARREARS) {
+      throw new BusinessError(
+        `Daftar ini menyusulkan lebih dari ${MAX_LIST_ARREARS} bulan penyusutan sekaligus. Bagi menjadi beberapa daftar yang lebih kecil.`,
+        CONFIRM_LIST_TOO_LARGE,
+      );
+    }
   }
 
   // postDepreciationArrearsInTx takes these numbers again when it posts; asking here takes the series before the accounts.

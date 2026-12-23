@@ -3,7 +3,8 @@
  * fixture years 2447-2448.
  * - OPENING: a 100 jt machine with 60 jt accumulated in the opening balance becomes book value 40 jt and
  *   its schedule spreads the 40 jt; the ledger limits what is confirmed; posted months stay as they are.
- * - LINK_JOURNAL: the purchase journal carries the cost; months of a closed year are decided at once.
+ * - LINK_JOURNAL: the purchase journal carries the cost; months of a closed year are decided at once. A
+ *   journal after the first depreciation is accepted only when the asset cannot be registered again.
  * - A list is all or nothing. A disposed asset is accepted from code only (step 11).
  * - Cancelling a registration voids its own journal only, frees the EAM link, and leaves the readers.
  */
@@ -21,12 +22,13 @@ import dashboardRouter from '../../routes/dashboard/fixedAssets';
 import { systemAccounts } from '../../services/systemAccounts';
 import { invalidatePermissionCache } from '../../services/permissionService';
 import { assetRegisterAsOf } from '../../services/assets/assetRegisterAsOf';
-import { ACQUISITION_EXCEEDS_JOURNAL } from '../../services/assets/fixedAssetAcquisition';
+import { ACQUISITION_EXCEEDS_JOURNAL, ACQUISITION_JOURNAL_TOO_LATE } from '../../services/assets/fixedAssetAcquisition';
 import { OPENING_ACCUMULATED_TOO_HIGH, OPENING_REMAINING_MONTHS_REQUIRED } from '../../services/assets/fixedAssetCreate';
 import {
-  ASSET_NOT_LEGACY, CONFIRM_LEGACY_ASSET_ACTION, confirmLegacyAssetInTx,
+  ASSET_NOT_LEGACY, CONFIRM_LEGACY_ASSET_ACTION, CONFIRM_LIST_TOO_LARGE, MAX_LIST_ARREARS, confirmLegacyAssetInTx,
 } from '../../services/assets/fixedAssetLegacy';
 import { CLOSED_MONTHS_NOT_APPLICABLE, CLOSED_MONTHS_UNDECIDED, OPENING_AFTER_CUTOVER, OPENING_EXCEEDS_LEDGER } from '../../services/assets/fixedAssetOpening';
+import { postDepreciationEntriesInTx } from '../../services/assets/fixedAssetPosting';
 import { CANCEL_ASSET_REGISTRATION_ACTION, FIXED_ASSET_HAS_DEPRECIATION } from '../../services/assets/fixedAssetRegistrationCancel';
 import { FIXED_ASSET_NOT_ACTIVE } from '../../services/fixedAssetDepreciationCancel';
 import { loadControlAccountMap } from '../../services/ledger/accountGuard';
@@ -149,12 +151,18 @@ const openingBalance = (tx: Tx, w: World, cost: number, accumulated: number) => 
   ...(accumulated > 0 ? [{ accountId: w.registers.accumulated.id, credit: accumulated }] : []),
   { accountId: w.accounts.capital.id, credit: cost - accumulated },
 ] });
-/** A purchase journalled by hand on 10 March 2447. */
-const purchase = async (tx: Tx, w: World, cost = 120 * JT) => (await postReportJournal(tx, w, { at: `${Y}-03-10`, sourceType: 'MANUAL', lines: [
+/** A purchase journalled by hand, on 10 March 2447 unless `at` says otherwise. */
+const purchase = async (tx: Tx, w: World, cost = 120 * JT, at = `${Y}-03-10`) => (await postReportJournal(tx, w, { at, sourceType: 'MANUAL', lines: [
   { accountId: w.registers.fixedAsset.id, debit: cost }, { accountId: w.accounts.cash.id, credit: cost },
 ] })).journal;
 /** A LEGACY asset of that purchase: 120 jt over 60 months, 2 jt a month from April 2447. */
 const bought = (tx: Tx, w: World, over: Record<string, unknown> = {}) => legacy(tx, w, { acquisitionDate: `${Y}-03-10`, acquisitionCost: 120 * JT, ...over });
+
+/** Depreciation charged with a journal outside the register; negative takes it back. */
+const chargedByHand = (tx: Tx, w: World, at: string, amount: number) => postReportJournal(tx, w, { at, lines: [
+  { accountId: w.registers.depreciationExpense.id, [amount > 0 ? 'debit' : 'credit']: Math.abs(amount) },
+  { accountId: w.registers.accumulated.id, [amount > 0 ? 'credit' : 'debit']: Math.abs(amount) },
+] });
 
 const closeYear = (tx: Tx, w: World) => tx.fiscalYear.update({ where: { id: w.fy.id }, data: { isClosed: true } });
 const scheduleOf = async (tx: Tx, id: string) => (await tx.depreciationEntry.findMany({ where: { fixedAssetId: id }, orderBy: { seq: 'asc' } }))
@@ -322,9 +330,7 @@ d('confirming an old asset by its purchase journal', () => {
     await inWorld(async (tx, w) => {
       const journal = await purchase(tx, w, 240 * JT);
       const [charged, late] = [await bought(tx, w), await bought(tx, w)];
-      await postReportJournal(tx, w, { at: `${Y}-12-31`, lines: [
-        { accountId: w.registers.depreciationExpense.id, debit: 18 * JT }, { accountId: w.registers.accumulated.id, credit: 18 * JT },
-      ] });
+      await chargedByHand(tx, w, `${Y}-12-31`, 18 * JT);
       await closeYear(tx, w);
       expect(await link(w, charged, journal.id)).toMatchObject(refused(CLOSED_MONTHS_UNDECIDED, 409));
       ok(await link(w, charged, journal.id, { closedMonths: 'IN_OPENING' }));
@@ -337,6 +343,78 @@ d('confirming an old asset by its purchase journal', () => {
       expect((await scheduleOf(tx, late)).filter((r) => r.isPosted)).toHaveLength(9);
       expect(await glOf(tx, w.retained)).toBe(-18 * JT);
     }, [`${NEXT}-12-31`]);
+  });
+
+  it('bought on 28 January, paid on 3 February, 2447 posted and closed: linked, because nothing else is left', async () => {
+    await inWorld(async (tx, w) => {
+      const id = await bought(tx, w, { acquisitionDate: `${Y}-01-28` });
+      const journal = await purchase(tx, w, 120 * JT, `${Y}-02-03`);
+      const entryIds: string[] = [];
+      for (let month = 2; month <= 12; month++) entryIds.push(await depreciate(tx, w, id, `${Y}-${String(month).padStart(2, '0')}`));
+      // The year is open: un-post, cancel the registration and register it in February.
+      expect(await link(w, id, journal.id)).toMatchObject(refused(ACQUISITION_JOURNAL_TOO_LATE));
+
+      await closeYear(tx, w);
+      expect(await confirm(w, id, { openingAccumulated: 0 })).toMatchObject(refused(OPENING_AFTER_CUTOVER));
+      expect(await callRoute(fixedAssetsRouter, 'post', '/:id/depreciation/:entryId/cancel', { ...w.actor, params: { id, entryId: entryIds.at(-1)! }, body: {} }))
+        .toMatchObject(refused(PERIOD_CLOSED));
+      expect(await cancel(w, id)).toMatchObject(refused(FIXED_ASSET_HAS_DEPRECIATION));
+      const before = await scheduleOf(tx, id);
+      ok(await link(w, id, journal.id));
+      expect(await scheduleOf(tx, id)).toEqual(before);
+      expect(await assetOf(tx, id)).toMatchObject({ source: 'LINK_JOURNAL', journalId: journal.id, opening: 0, accumulated: 22 * JT, bookValue: 98 * JT });
+    }, [...YEAR_ENDS, `${NEXT}-03-15`]);
+  });
+
+  it('charged already, every month closed: the cents an old schedule was rounded up by are not claimed', async () => {
+    await inWorld(async (tx, w) => {
+      const id = await bought(tx, w, { acquisitionDate: `${Y}-01-10`, acquisitionCost: 10 * JT, usefulLifeMonths: 11 });
+      await tx.depreciationEntry.updateMany({ where: { fixedAssetId: id }, data: { amount: 909_090.91 } });
+      const journal = await purchase(tx, w, 10 * JT, `${Y}-01-10`);
+      await chargedByHand(tx, w, `${Y}-12-31`, 10 * JT);
+      await closeYear(tx, w);
+      ok(await link(w, id, journal.id, { closedMonths: 'IN_OPENING' }));
+      expect(await assetOf(tx, id)).toMatchObject({ opening: 10 * JT, accumulated: 10 * JT, bookValue: 0 });
+      expect(await scheduleOf(tx, id)).toEqual([]);
+    }, [`${NEXT}-12-31`]);
+  });
+
+  it('one list with openings on different days: a balance counts once, also on the day another asset did not check', async () => {
+    await inWorld(async (tx, w) => {
+      const journal = await purchase(tx, w, 246 * JT);
+      const [a, b, c] = [await bought(tx, w), await bought(tx, w, { acquisitionCost: 6 * JT, usefulLifeMonths: 3 }), await bought(tx, w)];
+      // 18, 6 (by July) and 18 are needed; 1 of the 42 arises after 1 January 2448.
+      await chargedByHand(tx, w, `${Y}-06-30`, 6 * JT);
+      await chargedByHand(tx, w, `${Y}-12-31`, 35 * JT);
+      await chargedByHand(tx, w, `${NEXT}-02-01`, JT);
+      await closeYear(tx, w);
+      const rows = [a, b, c].map((assetId) => ({ assetId, acquisitionSource: 'LINK_JOURNAL', acquisitionJournalEntryId: journal.id, closedMonths: 'IN_OPENING' }));
+      const short = await confirmList(w, rows);
+      expect(short).toMatchObject(refused(OPENING_EXCEEDS_LEDGER));
+      expect(short.body.error).toMatch(new RegExp(`^Aset ke-3 .*Pada ${NEXT}-01-01`));
+
+      await tx.fiscalYear.update({ where: { id: w.fy.id }, data: { isClosed: false } });
+      await chargedByHand(tx, w, `${Y}-12-31`, JT);
+      await chargedByHand(tx, w, `${NEXT}-02-01`, -JT);
+      await closeYear(tx, w);
+      expect(ok(await confirmList(w, rows)).body.items.map((i: { openingAsOf: string }) => i.openingAsOf)).toEqual([`${NEXT}-01-01`, `${Y}-07-01`, `${NEXT}-01-01`]);
+    }, [`${NEXT}-12-31`]);
+  });
+
+  it('a list that catches up too many months is refused before anything is posted', async () => {
+    await inWorld(async (tx, w) => {
+      const count = Math.floor(MAX_LIST_ARREARS / 11) + 1;
+      const journal = await purchase(tx, w, count * 11 * JT, `${Y}-01-10`);
+      const imported = ok(await callRoute(fixedAssetsRouter, 'post', '/import', { ...w.actor, body: { assets: Array.from({ length: count }, () => ({
+        name: 'IT-A4C Mesin', category: 'IT-A4C', acquisitionDate: `${Y}-01-10`, acquisitionCost: 11 * JT, usefulLifeMonths: 11, ...accountsOf(w),
+      })) } }));
+      const assets = await tx.fixedAsset.findMany({ where: { assetNumber: { in: imported.body.created.map((a: { assetNumber: string }) => a.assetNumber) } } });
+      await closeYear(tx, w);
+      const rows = assets.map((a) => ({ assetId: a.id, acquisitionSource: 'LINK_JOURNAL', acquisitionJournalEntryId: journal.id, closedMonths: 'ARREARS' }));
+      expect(await confirmList(w, rows)).toMatchObject(refused(CONFIRM_LIST_TOO_LARGE));
+      expect(await tx.fixedAsset.count({ where: { id: { in: assets.map((a) => a.id) }, acquisitionSource: 'LEGACY' } })).toBe(count);
+      expect(await glOf(tx, w.registers.accumulated.id)).toBe(0);
+    }, []);
   });
 });
 
@@ -391,6 +469,20 @@ d('cancelling a registration', () => {
       await closeYear(tx, w);
       expect(await cancel(w, old.id)).toMatchObject(refused(PERIOD_CLOSED));
       expect((await assetOf(tx, old.id)).status).toBe('Active');
+    });
+  });
+
+  it('a bulk run that collected the rows before the registration was cancelled still posts the other assets', async () => {
+    await inWorld(async (tx, w) => {
+      await openingBalance(tx, w, 100 * JT, 0);
+      const [stays, goes] = [await legacy(tx, w), await legacy(tx, w)];
+      const due = await tx.depreciationEntry.findMany({ where: { fixedAssetId: { in: [stays, goes] }, periodDate: new Date(`${Y}-01-01T00:00:00.000Z`) } });
+      expect(due).toHaveLength(2);
+      ok(await cancel(w, goes));
+      const run = (entryIds: string[]) => postDepreciationEntriesInTx(tx, { entryIds, actorId: w.userId, now: new Date() });
+      const { posted, skipped } = await run(due.map((e) => e.id));
+      expect([posted.map((p) => p.assetId), skipped]).toEqual([[stays], []]);
+      expect(await run(due.filter((e) => e.fixedAssetId === goes).map((e) => e.id))).toEqual({ posted: [], skipped: [] });
     });
   });
 

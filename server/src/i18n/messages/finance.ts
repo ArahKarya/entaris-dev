@@ -90,6 +90,8 @@ export const FINANCE_MESSAGES: MessageDictionary = {
   "Akun lawan perolehan aset": "Asset acquisition counter account",
   "Beban Penyusutan": "Depreciation expense",
   "Jurnal {0} bertanggal {1}, sesudah penyusutan pertama aset ini ({2}). Batalkan posting penyusutannya dan pendaftaran aset ini, lalu daftarkan ulang dengan tanggal perolehan di bulan jurnal itu.": "Journal {0} is dated {1}, after this asset's first depreciation ({2}). Cancel its depreciation postings and the registration of this asset, then register it again with an acquisition date in the month of that journal.",
+  "Jurnal {0} bertanggal {1}, padahal aset ini sudah disusutkan sejak {2}. Penyusutan di tahun tertutup tidak bisa dibatalkan lagi, jadi catat ulang pembeliannya dengan jurnal bertanggal paling lambat {3}, lalu tautkan jurnal itu.": "Journal {0} is dated {1}, but this asset has been depreciated since {2}. Depreciation in a closed year can no longer be cancelled, so record the purchase again in a journal dated {3} at the latest, then link that journal.",
+  "Daftar ini menyusulkan lebih dari {0} bulan penyusutan sekaligus. Bagi menjadi beberapa daftar yang lebih kecil.": "This list catches up more than {0} months of depreciation at once. Split it into smaller lists.",
   "Pilih cara memastikan aset: OPENING (saldo awal yang sudah ada di buku besar) atau LINK_JOURNAL (tautkan jurnal pembeliannya).": "Choose how to confirm the asset: OPENING (an opening balance the ledger already holds) or LINK_JOURNAL (link its purchase journal).",
   "assetId harus UUID valid.": "assetId must be a valid UUID.",
   "Pilih minimal satu aset.": "Select at least one asset.",

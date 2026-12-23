@@ -19101,7 +19101,7 @@
         "409 CLOSED_MONTHS_UNDECIDED: sebagian bulan yang belum diposting ada di tahun tertutup atau sebelum cut-over; tanyakan ke pengguna, lalu ulangi dengan closedMonths",
         "400 CLOSED_MONTHS_NOT_APPLICABLE: closedMonths, openingAccumulated, atau remainingMonths diisi padahal tidak dipakai",
         "400 ACQUISITION_JOURNAL_NOT_FOUND / ACQUISITION_JOURNAL_INACTIVE / ACQUISITION_JOURNAL_SOURCE / ACQUISITION_JOURNAL_HAS_ACCUMULATED / ACQUISITION_EXCEEDS_JOURNAL: seperti fa_create",
-        "400 ACQUISITION_JOURNAL_TOO_LATE: jurnalnya bertanggal sesudah penyusutan pertama aset; batalkan posting penyusutan dan pendaftarannya, lalu daftarkan ulang",
+        "400 ACQUISITION_JOURNAL_TOO_LATE: jurnalnya bertanggal sesudah penyusutan pertama aset; batalkan posting penyusutan dan pendaftarannya, lalu daftarkan ulang. Bila sebagian penyusutannya terposting di tahun tertutup, jurnal yang lebih akhir diterima sampai akhir tahun terbuka pertama; sesudah itu pembeliannya perlu dijurnal ulang dengan tanggal yang disebut pesan galat",
         "400 ACCOUNT_ROLE_REQUIRED: akun aset, akumulasi, atau beban tidak dipetakan ke perannya di Akun Sistem (sysacct_get)",
         "400 FISCAL_YEAR_MISSING: tidak ada tahun buku untuk tanggal cut-over (OPENING) atau tanggal perolehan (LINK_JOURNAL)",
         "400 PERIOD_LOCKED: susulan ARREARS tidak bisa diposting karena periodenya terkunci",

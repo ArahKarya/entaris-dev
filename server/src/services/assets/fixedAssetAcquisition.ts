@@ -431,19 +431,17 @@ interface LinkedJournalClaim {
   firstEntryDay: string | null;
   /** Cost that assets handled in the same transaction, but not stored yet, take from this journal and account. */
   alsoClaimed?: Decimal;
-  /** The asset exists already (fixedAssetLegacy.ts), so its acquisition day cannot be entered differently. */
-  registered?: boolean;
 }
 
 /**
  * Locks the journal, checks that it can carry `cost` more on the asset account next to the assets
- * already linked to it, and returns its day and the fiscal year of the acquisition day. The lock makes
+ * already linked to it, and returns its number and day with the fiscal year of the acquisition day. The lock makes
  * two links to one journal, and a link and a cancel (assertJournalNotLinkedToAsset), run one after the other.
  */
 export async function claimLinkedJournal(
   tx: Tx,
-  { journalEntryId, assetAccountId, cost, date, firstEntryDay, alsoClaimed, registered }: LinkedJournalClaim,
-): Promise<{ fiscalYear: FiscalYear; journalDay: string }> {
+  { journalEntryId, assetAccountId, cost, date, firstEntryDay, alsoClaimed }: LinkedJournalClaim,
+): Promise<{ fiscalYear: FiscalYear; entryNumber: string; journalDay: string }> {
   await tx.$queryRaw`SELECT id FROM journal_entries WHERE id = ${journalEntryId} FOR UPDATE`;
   const journal = await tx.journalEntry.findUnique({
     where: { id: journalEntryId },
@@ -482,9 +480,7 @@ export async function claimLinkedJournal(
   const journalDay = businessDayOf(journal.date);
   if (firstEntryDay !== null && journalDay > firstEntryDay) {
     throw new BusinessError(
-      registered
-        ? `Jurnal ${journal.entryNumber} bertanggal ${journalDay}, sesudah penyusutan pertama aset ini (${firstEntryDay}). Batalkan posting penyusutannya dan pendaftaran aset ini, lalu daftarkan ulang dengan tanggal perolehan di bulan jurnal itu.`
-        : `Jurnal ${journal.entryNumber} bertanggal ${journalDay}, sesudah penyusutan pertama aset ini (${firstEntryDay}). Isi tanggal perolehan di bulan jurnal itu atau sesudahnya.`,
+      `Jurnal ${journal.entryNumber} bertanggal ${journalDay}, sesudah penyusutan pertama aset ini (${firstEntryDay}). Isi tanggal perolehan di bulan jurnal itu atau sesudahnya.`,
       ACQUISITION_JOURNAL_TOO_LATE,
     );
   }
@@ -502,7 +498,7 @@ export async function claimLinkedJournal(
     );
   }
 
-  return { fiscalYear: await registrationYear(tx, date), journalDay };
+  return { fiscalYear: await registrationYear(tx, date), entryNumber: journal.entryNumber, journalDay };
 }
 
 const netDebit = (items: ReadonlyArray<{ debit: Prisma.Decimal; credit: Prisma.Decimal }>): Decimal =>

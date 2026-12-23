@@ -546,6 +546,7 @@ router.post('/import', async (req: AuthRequest, res) => {
 
 // POST /confirm-legacy — confirm several LEGACY assets at once (requires journal.control), all or none; an
 // error names the row. Body { assets: [{ assetId, ...the fields of /:id/confirm-legacy }] }.
+// CONFIRM_LIST_TOO_LARGE when its closedMonths ARREARS add up to more than MAX_LIST_ARREARS months.
 router.post('/confirm-legacy', requireCap('journal.control'), async (req: AuthRequest, res) => {
   const body = validateBody(ConfirmLegacyListSchema, req.body, res);
   if (!body) return;
