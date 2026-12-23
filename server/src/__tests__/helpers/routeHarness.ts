@@ -9,7 +9,7 @@ let savepointSeq = 0;
  * Runs `fn` on `tx` inside a savepoint: a throw rolls back only what `fn` wrote, the way a
  * route's own `$transaction` would, and the outer rollback transaction stays usable.
  */
-async function inSavepoint<T>(tx: Tx, fn: (t: Tx) => Promise<T>): Promise<T> {
+export async function inSavepoint<T>(tx: Tx, fn: (t: Tx) => Promise<T>): Promise<T> {
   const name = `route_harness_${++savepointSeq}`;
   await tx.$executeRawUnsafe(`SAVEPOINT ${name}`);
   try {

@@ -5,6 +5,10 @@ import { handleRouteError } from '../utils/errors';
 
 const router = Router();
 
+const VALID_INVOICE = { status: { not: 'Cancelled' } } satisfies Prisma.SalesInvoiceWhereInput;
+/** What still waits: open rows of valid invoices. */
+const PENDING = { status: { in: ['Pending', 'PartiallySettled'] }, salesInvoice: VALID_INVOICE } satisfies Prisma.CogsBackfillQueueWhereInput;
+
 // GET /api/cogs-backfill — list pending/settled queue entries
 router.get('/', async (req, res) => {
   try {
@@ -15,6 +19,8 @@ router.get('/', async (req, res) => {
     if (status) where.status = String(status);
     else where.status = { in: ['Pending', 'PartiallySettled'] };
     if (itemId) where.inventoryItemId = String(itemId);
+    // A cancelled invoice has no COGS left to settle; its rows show only when closed ones are asked for.
+    if (status !== 'Cancelled') where.salesInvoice = VALID_INVOICE;
 
     const entries = await prisma.cogsBackfillQueue.findMany({
       where,
@@ -40,10 +46,10 @@ router.get('/', async (req, res) => {
 router.get('/summary', async (_req, res) => {
   try {
     const [pendingCount, byItem] = await Promise.all([
-      prisma.cogsBackfillQueue.count({ where: { status: { in: ['Pending', 'PartiallySettled'] } } }),
+      prisma.cogsBackfillQueue.count({ where: PENDING }),
       prisma.cogsBackfillQueue.groupBy({
         by: ['inventoryItemId'],
-        where: { status: { in: ['Pending', 'PartiallySettled'] } },
+        where: PENDING,
         _sum: { qtyPending: true },
       }),
     ]);

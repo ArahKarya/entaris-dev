@@ -111,6 +111,21 @@ const IGNORED = new Set<string>([
   'Value-ledger data markers not found in {0}',
   'Value-ledger data part of {0} is not a single DO block',
   // legacy repair (step 11)
+  // Run framework of the step-11 repair scripts (services/repair/), CLI only.
+  'The decisions CSV needs the columns key and decision.',
+  'The decisions CSV decides a row twice: {0}',
+  'The connection holding the run lock is gone; another run may have started.',
+  'This run cannot recognize its own connections: remove application_name from DATABASE_URL.',
+  'Other sessions are connected; stop the application first: {0}',
+  'Ledger postcondition failed, the batch was rolled back: {0}',
+  'Rows without an approval reached the batch: {0}',
+  'Undo refused: {0}',
+  'Close refused: {0}',
+  '{0} has a run without an end; resume, undo or close it first: {1}',
+  'corrections CSV line {0}: {1}',
+  'DATABASE_URL is not set.',
+  'Repair plan keys repeat or hold ":" or a space: {0}',
+  'periodStatusNoLock: no dates to check',
   // Programming error of the repair key builder (services/ledger/journalSource.ts sourceKeys.repair), never reaches a client.
   'sourceKey repair part "{0}" must match {1}',
 ]);

@@ -58,6 +58,35 @@ async function assertSettlementsBacked(tx: Tx, jeIds: readonly string[]): Promis
 }
 
 /**
+ * Voids settlement journals: takes back the value rows `rows` selects, then cancels the journals with
+ * their ledger rows. Refused as a whole by assertSettlementsBacked and by a closed period. Returns how
+ * many it voided; the settlement and queue rows are the caller's.
+ */
+export async function voidCogsSettlementJournals(
+  tx: Tx,
+  jeIds: readonly string[],
+  trail?: CancelTrail,
+  rows: Prisma.StockMovementWhereInput = { journalEntryId: { in: [...jeIds] } },
+): Promise<number> {
+  await assertSettlementsBacked(tx, jeIds);
+  await reverseSettleRows(tx, rows, trail);
+  const affectedAccountIds = new Set<string>();
+  let journalsCancelled = 0;
+  for (const jeId of jeIds) {
+    const je = await tx.journalEntry.findUnique({ where: { id: jeId }, include: { items: true } });
+    if (!je || je.status === 'Cancelled') continue;
+    // The auto-settle JV is dated at settle time and may sit in another (closed) fiscal year.
+    await assertPeriodOpen(tx, { fiscalYearId: je.fiscalYearId, date: je.date }, 'jurnal');
+    await tx.journalEntry.update({ where: { id: jeId }, data: { status: 'Cancelled', cancelledAt: new Date(), ...cancelTrailData(trail) } });
+    await tx.accountingLedgerEntry.updateMany({ where: { referenceId: jeId }, data: { isCancelled: true } });
+    for (const ji of je.items) affectedAccountIds.add(ji.accountId);
+    journalsCancelled++;
+  }
+  if (affectedAccountIds.size > 0) await recalculateAccountBalances(tx, [...affectedAccountIds]);
+  return journalsCancelled;
+}
+
+/**
  * Close the COGS backfill queue of a sales invoice being cancelled: the invoice's own COGS JV is
  * voided, so every auto-settle differential booked against its queue is void too. Cancels those
  * auto-settle JVs + ALE, deletes the settlement rows and marks the queue entries 'Cancelled' so
@@ -87,20 +116,7 @@ export async function closeCogsBackfillForSalesInvoice(
     if (foreign > 0) logger.warn({ salesInvoiceId, jeId }, 'COGS backfill JV shared with another invoice; left active');
     else ownJeIds.push(jeId);
   }
-  await assertSettlementsBacked(tx, ownJeIds);
-  await reverseSettleRows(tx, { journalEntryId: { in: ownJeIds } }, trail);
-  const affectedAccountIds = new Set<string>();
-  let journalsCancelled = 0;
-  for (const jeId of ownJeIds) {
-    const je = await tx.journalEntry.findUnique({ where: { id: jeId }, include: { items: true } });
-    if (!je || je.status === 'Cancelled') continue;
-    // The auto-settle JV is dated at settle time and may sit in another (closed) fiscal year.
-    await assertPeriodOpen(tx, { fiscalYearId: je.fiscalYearId, date: je.date }, 'jurnal');
-    await tx.journalEntry.update({ where: { id: jeId }, data: { status: 'Cancelled', cancelledAt: new Date(), ...cancelTrailData(trail) } });
-    await tx.accountingLedgerEntry.updateMany({ where: { referenceId: jeId }, data: { isCancelled: true } });
-    for (const ji of je.items) affectedAccountIds.add(ji.accountId);
-    journalsCancelled++;
-  }
+  const journalsCancelled = await voidCogsSettlementJournals(tx, ownJeIds, trail);
 
   if (settlements.length > 0) {
     await tx.cogsBackfillSettlement.deleteMany({ where: { id: { in: settlements.map((s) => s.id) } } });
@@ -109,8 +125,6 @@ export async function closeCogsBackfillForSalesInvoice(
     where: { id: { in: queues.map((q) => q.id) } },
     data: { status: 'Cancelled', settledAt: null },
   });
-
-  if (affectedAccountIds.size > 0) await recalculateAccountBalances(tx, [...affectedAccountIds]);
 
   logger.info(
     { salesInvoiceId, queuesClosed: queues.length, settlements: settlements.length, journalsCancelled },
@@ -127,7 +141,7 @@ export async function closeCogsBackfillForSalesInvoice(
  */
 export async function reverseCogsSettlementsByTrigger(
   tx: Tx,
-  triggerSource: 'ProductionRun' | 'PurchaseInvoice' | 'StockMovement',
+  triggerSource: 'ProductionRun' | 'PurchaseInvoice' | 'StockMovement' | 'Repair',
   triggerRefId: string,
   trail?: CancelTrail,
 ): Promise<{ reversed: number; journalsCancelled: number }> {
@@ -140,23 +154,9 @@ export async function reverseCogsSettlementsByTrigger(
 
   // One auto-settle JV can cover many settlements in a batch.
   const jeIds = [...new Set(settlements.map((s) => s.journalEntryId).filter((x): x is string => !!x))];
-  await assertSettlementsBacked(tx, jeIds);
-  // The settlement rows of the trigger (one per settled item, those of an invoice cancelled since
-  // already reversed), before their journals are voided.
-  await reverseSettleRows(tx, { referenceId: triggerRefId }, trail);
-
-  const affectedAccountIds = new Set<string>();
-  let journalsCancelled = 0;
-  for (const jeId of jeIds) {
-    const je = await tx.journalEntry.findUnique({ where: { id: jeId }, include: { items: true } });
-    if (!je || je.status === 'Cancelled') continue;
-    // The auto-settle JV is dated at settle time and may sit in another (closed) fiscal year.
-    await assertPeriodOpen(tx, { fiscalYearId: je.fiscalYearId, date: je.date }, 'jurnal');
-    await tx.journalEntry.update({ where: { id: jeId }, data: { status: 'Cancelled', cancelledAt: new Date(), ...cancelTrailData(trail) } });
-    await tx.accountingLedgerEntry.updateMany({ where: { referenceId: jeId }, data: { isCancelled: true } });
-    for (const ji of je.items) affectedAccountIds.add(ji.accountId);
-    journalsCancelled++;
-  }
+  // The settlement rows of the trigger: one per settled item, those of an invoice cancelled since
+  // already reversed.
+  const journalsCancelled = await voidCogsSettlementJournals(tx, jeIds, trail, { referenceId: triggerRefId });
 
   for (const s of settlements) {
     const q = s.queue;
@@ -181,8 +181,6 @@ export async function reverseCogsSettlementsByTrigger(
 
   // averageCost is not reversed arithmetically (inventory value moved since settle and could clip to 0);
   // callers that change stock recompute it from active inbound movements.
-
-  if (affectedAccountIds.size > 0) await recalculateAccountBalances(tx, [...affectedAccountIds]);
 
   logger.info(
     { triggerSource, triggerRefId, reversed: settlements.length, journalsCancelled },
