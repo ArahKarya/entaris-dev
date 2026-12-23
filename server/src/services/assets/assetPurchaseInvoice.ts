@@ -1,16 +1,17 @@
 // Fixed assets bought through a Purchase Invoice (E8-R4, plan step 10 §2.4, PR-10.A5). A line booked to a
 // fixed asset account (PURCHASE_ASSET_LINE_RULE) debits it in JV-<invoice>; the assets are registered from
 // the invoice afterwards (acquisition source LINK_PI), several per line when one line buys several. The
-// assets of one invoice never cost more than its journals debit to their account, and while one is
-// registered the invoice can be neither cancelled nor revised on those lines. Such a line has no
-// inventory item, so a purchase return never takes it (PURCHASE_RETURN_SERVICE_LINE).
+// assets of one invoice never cost more than that journal debits to their account, and while one is
+// registered the invoice cannot be cancelled. The price of such a line is never revised: a revision
+// posts on its own day, while the register counts the whole cost from the invoice journal's day, so the
+// two would differ on every date in between. The line has no inventory item, so a purchase return never
+// takes it (PURCHASE_RETURN_SERVICE_LINE).
 
 import Decimal from 'decimal.js';
 import { Prisma } from '@prisma/client';
 import { businessDayOf } from '../../utils/businessDate';
 import { BusinessError } from '../../utils/errors';
 import { loadAllowedRoleAccounts, PURCHASE_ASSET_LINE_RULE } from '../ledger/accountGuard';
-import { purchaseRevisionPrefix } from '../ledger/journalSource';
 import { ASSET_CANCELLED, assetNumbersText } from './assetJournalLink';
 import { rupiah } from './fixedAssetOpening';
 
@@ -18,6 +19,8 @@ type Tx = Prisma.TransactionClient;
 
 /** Error code: a registered fixed asset has its cost from this Purchase Invoice. */
 export const PI_LINE_HAS_FIXED_ASSET = 'PI_LINE_HAS_FIXED_ASSET';
+/** Error code: a price revision names a line on a fixed asset account. */
+export const PI_ASSET_LINE_NOT_REVISABLE = 'PI_ASSET_LINE_NOT_REVISABLE';
 export const ACQUISITION_INVOICE_NOT_FOUND = 'ACQUISITION_INVOICE_NOT_FOUND';
 /** Error code: the invoice is a draft or cancelled, or has no active purchase journal. */
 export const ACQUISITION_INVOICE_INACTIVE = 'ACQUISITION_INVOICE_INACTIVE';
@@ -36,17 +39,13 @@ interface InvoiceRef {
   invoiceNumber: string;
 }
 
-/** What the active journals of the invoice, price revisions included, debit net to each of `accountIds`. */
+/** What the active purchase journal of the invoice debits net to each of `accountIds`. */
 async function bookedByAccount(db: Tx, invoice: InvoiceRef, accountIds: readonly string[]): Promise<Map<string, Decimal>> {
   const rows = await db.journalItem.groupBy({
     by: ['accountId'],
     where: {
       accountId: { in: [...accountIds] },
-      journalEntry: {
-        status: 'Submitted',
-        reversedById: null,
-        OR: [{ entryNumber: purchaseJournalNumber(invoice.invoiceNumber) }, { sourceKey: { startsWith: purchaseRevisionPrefix(invoice.id) } }],
-      },
+      journalEntry: { entryNumber: purchaseJournalNumber(invoice.invoiceNumber), status: 'Submitted', reversedById: null },
     },
     _sum: { debit: true, credit: true },
   });
@@ -72,8 +71,8 @@ interface PurchaseInvoiceClaim {
 
 /**
  * Locks the invoice and its journal, checks that the invoice booked `cost` more to the asset account
- * than the assets registered from it already cost, and returns that journal with its day. A cancel and a
- * price revision lock the invoice row first too, so whichever comes second sees the other committed.
+ * than the assets registered from it already cost, and returns that journal with its day. A cancel locks
+ * the invoice row first too, so whichever comes second sees the other committed.
  */
 export async function claimPurchaseInvoice(
   tx: Tx, { purchaseInvoiceId, assetAccountId, cost, firstEntryDay, alsoClaimed }: PurchaseInvoiceClaim,
@@ -117,27 +116,49 @@ export async function claimPurchaseInvoice(
   return { journalEntryId: journal.id, journalDay };
 }
 
-/**
- * Refuses (PI_LINE_HAS_FIXED_ASSET, naming the assets) to cancel the invoice, or to revise its lines on
- * `accountIds`, while an asset registered from it is not Cancelled. The caller holds the invoice row.
- */
-export async function assertNoRegisteredAssets(
-  tx: Tx, invoice: InvoiceRef, action: { cancel: true } | { reviseAccountIds: readonly string[] },
-): Promise<void> {
-  const accountIds = 'cancel' in action ? null : action.reviseAccountIds;
-  if (accountIds?.length === 0) return;
+/** Numbers of the assets registered from the invoice, on `accountIds` when given; null without any. */
+async function registeredNumbers(tx: Tx, invoiceId: string, accountIds?: readonly string[]): Promise<string | null> {
   const assets = await tx.fixedAsset.findMany({
-    where: { ...registeredFrom(invoice.id), ...(accountIds ? { assetAccountId: { in: [...accountIds] } } : {}) },
+    where: { ...registeredFrom(invoiceId), ...(accountIds ? { assetAccountId: { in: [...accountIds] } } : {}) },
     select: { assetNumber: true },
     orderBy: { assetNumber: 'asc' },
   });
-  if (assets.length === 0) return;
-  const numbers = assetNumbersText(assets);
+  return assets.length > 0 ? assetNumbersText(assets) : null;
+}
+
+/**
+ * Refuses (PI_LINE_HAS_FIXED_ASSET, naming the assets) to cancel the invoice while an asset registered
+ * from it is not Cancelled. The caller holds the invoice row.
+ */
+export async function assertNoRegisteredAssets(tx: Tx, invoice: InvoiceRef): Promise<void> {
+  const numbers = await registeredNumbers(tx, invoice.id);
+  if (numbers === null) return;
   throw new BusinessError(
-    accountIds
-      ? `Baris aset di Invoice ${invoice.invoiceNumber} sudah terdaftar sebagai aset tetap ${numbers}, jadi harganya tidak bisa direvisi. Batalkan dulu pendaftaran asetnya.`
-      : `Invoice ${invoice.invoiceNumber} mencatat perolehan aset tetap ${numbers}, jadi tidak bisa dibatalkan. Batalkan dulu pendaftaran asetnya.`,
+    `Invoice ${invoice.invoiceNumber} mencatat perolehan aset tetap ${numbers}, jadi tidak bisa dibatalkan. Batalkan dulu pendaftaran asetnya.`,
     PI_LINE_HAS_FIXED_ASSET,
+  );
+}
+
+/**
+ * Refuses a price revision that names a fixed asset line (see the header); `accountIds` are the accounts
+ * of the revised lines without item. A registered asset is named first (PI_LINE_HAS_FIXED_ASSET), also when
+ * its account has lost the role since; the others are refused with PI_ASSET_LINE_NOT_REVISABLE. The
+ * caller holds the invoice row.
+ */
+export async function assertNoAssetLineRevised(tx: Tx, invoice: InvoiceRef, accountIds: readonly string[]): Promise<void> {
+  if (accountIds.length === 0) return;
+  const numbers = await registeredNumbers(tx, invoice.id, accountIds);
+  if (numbers !== null) {
+    throw new BusinessError(
+      `Baris aset di Invoice ${invoice.invoiceNumber} sudah terdaftar sebagai aset tetap ${numbers}, jadi harganya tidak bisa direvisi. Batalkan pendaftaran asetnya, lalu batalkan Invoice dan buat ulang dengan harga yang benar.`,
+      PI_LINE_HAS_FIXED_ASSET,
+    );
+  }
+  const assetAccounts = await loadAllowedRoleAccounts(tx, [PURCHASE_ASSET_LINE_RULE]);
+  if (!accountIds.some((id) => assetAccounts.has(id))) return;
+  throw new BusinessError(
+    `Harga baris aset tetap di Invoice ${invoice.invoiceNumber} tidak bisa direvisi: register aset mencatat harganya sejak tanggal Invoice. Batalkan Invoice lalu buat ulang dengan harga yang benar. Bila periodenya sudah ditutup, catat selisihnya di Invoice baru: kenaikan di akun aset sebagai aset tambahan, penurunan di akun beban.`,
+    PI_ASSET_LINE_NOT_REVISABLE,
   );
 }
 

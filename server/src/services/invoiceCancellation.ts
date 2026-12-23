@@ -320,7 +320,7 @@ export async function cancelPurchaseInvoiceInTx(
   // Also covers the legacy branch below that reverses balances without a journal.
   await assertPeriodOpen(tx, { fiscalYearId: invoice.fiscalYearId, date: invoice.date }, 'invoice');
   assertNoActivePurchaseReturns(invoice, activeReturns, 'cancel');
-  await assertNoRegisteredAssets(tx, invoice, { cancel: true });
+  await assertNoRegisteredAssets(tx, invoice);
 
   if ((await netSettledByPayments(tx, 'PurchaseInvoice', invoice.id)).gt(0)) {
     throw new BusinessError('Invoice memiliki pembayaran teralokasi. Batalkan pembayaran terlebih dahulu.');

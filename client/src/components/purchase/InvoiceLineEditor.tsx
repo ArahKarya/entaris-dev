@@ -117,6 +117,8 @@ export function InvoiceLineEditor({
           // A service, or goods by name only: booked to its own account or spread as landed cost (E5-R10).
           const needsAccount = (kind === 'account' || kind === 'landed') && (isService || item.itemName.trim().length > 0);
           const share = landed.shares[idx];
+          // The server refuses PPN and PPh on such a line; a value entered before the account was picked can still be cleared.
+          const buysAsset = kind === 'account' && !!assetAccountIds?.has(item.accountId);
           return (
             <li
               key={k}
@@ -243,7 +245,7 @@ export function InvoiceLineEditor({
                   landedCost={kind === 'landed'}
                   hasReceipt={landed.hasReceipt}
                   accountOptions={accountOptions}
-                  buysAsset={!!assetAccountIds?.has(item.accountId)}
+                  buysAsset={buysAsset}
                   invalid={!!item.accountId && !accountAllowed(item.accountId, allowedIds)}
                   onAccount={(v) => onUpdate(idx, 'accountId', v)}
                   onPatch={(patch) => onPatch(idx, patch)}
@@ -317,6 +319,7 @@ export function InvoiceLineEditor({
                     inputMode="decimal"
                     value={item.taxPct || ''}
                     onChange={(e) => onUpdate(idx, 'taxPct', clampPct(e.target.value))}
+                    disabled={buysAsset && !item.taxPct}
                     placeholder="0"
                     className={numCls}
                   />
@@ -327,6 +330,7 @@ export function InvoiceLineEditor({
                     inputMode="decimal"
                     value={item.pphPct || ''}
                     onChange={(e) => onUpdate(idx, 'pphPct', clampPct(e.target.value))}
+                    disabled={buysAsset && !item.pphPct}
                     placeholder="0"
                     className={numCls}
                   />
@@ -413,6 +417,7 @@ function LineAccountField({ item, n, landedCost, hasReceipt, accountOptions, buy
   const { t } = useTranslation('purchasing');
   const k = item.id;
   const hintId = `pi-landed-hint-${k}`;
+  const accountError = invalid ? t('lineEditor.accountInvalid') : buysAsset && (item.taxPct || item.pphPct) ? t('lineEditor.assetTaxInvalid') : null;
   const spread: LandedSpread = usesLandedTargets(item) ? 'targets' : 'invoice';
   const onLanded = (on: boolean) =>
     onPatch(on
@@ -448,8 +453,8 @@ function LineAccountField({ item, n, landedCost, hasReceipt, accountOptions, buy
             searchable
             placeholder={t('lineEditor.pickLineAccount')}
           />
-          <p className={cn('text-xs', invalid ? 'text-danger-text' : 'text-muted-foreground')}>
-            {invalid ? t('lineEditor.accountInvalid') : buysAsset ? t('lineEditor.assetAccountHint') : t('lineEditor.accountHint')}
+          <p className={cn('text-xs', accountError ? 'text-danger-text' : 'text-muted-foreground')}>
+            {accountError ?? (buysAsset ? t('lineEditor.assetAccountHint') : t('lineEditor.accountHint'))}
           </p>
         </Cell>
       )}

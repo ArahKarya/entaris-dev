@@ -85,6 +85,8 @@ describe('PurchaseInvoiceModal — akun baris jasa (E5-R10)', () => {
     fireEvent.click(screen.getByLabelText('Akun baris 1'));
     fireEvent.click(await screen.findByRole('option', { name: /1\.6\.4 · Mesin/ }));
     expect(await screen.findByText(/daftarkan asetnya dari detail Invoice/)).toBeInTheDocument();
+    expect(screen.getByLabelText('PPN %')).toBeDisabled();
+    expect(screen.getByLabelText('PPh %')).toBeDisabled();
     await waitFor(() => expect(saveButton()).toBeEnabled());
     fireEvent.click(saveButton());
     await waitFor(() => expect(onAssetsBought).toHaveBeenCalledWith('pi-1'));

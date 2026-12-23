@@ -7,9 +7,8 @@
 // the invoice at once on the item's global stock: the part for goods still in stock is a Revaluation
 // (reference 'PurchaseRevision', adjusting the STT movement, or for an old invoice without STT the
 // stock-in movement it wrote; the movement is never rewritten), the rest goes to 5.11, never to
-// COGS. A line without item goes to its own account when that passes PURCHASE_LINE_RULE or
-// PURCHASE_ASSET_LINE_RULE, else 5.11; a fixed asset registered from such a line holds its price
-// (PI_LINE_HAS_FIXED_ASSET).
+// COGS. A line without item goes to its own account when that passes PURCHASE_LINE_RULE, else 5.11; a
+// fixed asset line is not revised (assertNoAssetLineRevised, services/assets/assetPurchaseInvoice.ts).
 // A landed-cost line's change is spread over the STT lines by their DPP (E5-R14) and posts through
 // their deltas; the revision records it per source and STT line in purchase_landed_cost_allocations
 // under its revision id. An invoice with landed cost on another Supplier's STT lines (PR-7.11b) is
@@ -38,9 +37,9 @@ import { inventoryAccountFor } from './inventory/itemAccount';
 import { batchUnitCosts } from './inventory/inventoryLedger';
 import { postPurchaseVarianceInTx, purchaseVarianceAccount, type PurchaseVarianceLine } from './purchasePriceVariance';
 import { sourceKeys } from './ledger/journalSource';
-import { DOCUMENT_RULE, PURCHASE_ASSET_LINE_RULE, PURCHASE_LINE_RULE, findAccountProblems } from './ledger/accountGuard';
+import { DOCUMENT_RULE, PURCHASE_LINE_RULE, assertPostableAccount } from './ledger/accountGuard';
 import { postJournal } from './ledger/postJournal';
-import { assertNoRegisteredAssets } from './assets/assetPurchaseInvoice';
+import { assertNoAssetLineRevised } from './assets/assetPurchaseInvoice';
 import { assertPartySideLocked } from './ledger/partySides';
 import { setPurchaseInvoiceOutstandingInTx } from './purchaseInvoiceStatus';
 import { createDepositCreditInTx } from './depositCredit';
@@ -130,12 +129,15 @@ const termsView = (t: PlannedRevisionLine['old']): RevisionLineTermsView => ({
 export const reviseJournalNarration = (invoiceNumber: string, supplierName: string, reason: string): string =>
   `Revisi harga ${invoiceNumber} (${supplierName}): ${reason}`;
 
-/** True when the account is one the submit accepts for a line without item: an expense, prepaid or fixed asset account. */
+/** True when the line account passes PURCHASE_LINE_RULE (the one rule for service-line accounts). */
 async function passesPurchaseLineRule(tx: Tx, accountId: string): Promise<boolean> {
-  for (const rule of [PURCHASE_LINE_RULE, PURCHASE_ASSET_LINE_RULE]) {
-    if ((await findAccountProblems(tx, [accountId], rule)).size === 0) return true;
+  try {
+    await assertPostableAccount(tx, accountId, PURCHASE_LINE_RULE);
+    return true;
+  } catch (e) {
+    if (e instanceof BusinessError) return false;
+    throw e;
   }
-  return false;
 }
 
 /** Purchase lock order 1a -> 1b -> 1c -> 2 (services/inventory/stockLocks.ts), then the invoice read under it. */
@@ -209,9 +211,9 @@ async function adjustedMovements(tx: Tx, invoice: LoadedInvoice, planned: readon
 
 interface LinePosting {
   toStock: Decimal;
-  /** To 5.11: the goods part beyond stock, or a line whose own account fails passesPurchaseLineRule. */
+  /** To 5.11: the goods part beyond stock, or a line whose own account fails PURCHASE_LINE_RULE. */
   toVariance: Decimal;
-  /** To the line's own account (a line passing passesPurchaseLineRule). */
+  /** To the line's own account (a service line passing PURCHASE_LINE_RULE). */
   toLineAccount: Decimal;
   lineAccountId: string | null;
   revaluationId: string | null;
@@ -229,10 +231,8 @@ export async function revisePurchaseInvoiceInTx(
   const invoice = await lockAndLoadInvoice(tx, input.invoiceId);
   await assertNoExternalLanded(tx, invoice);
   const plan = planPurchaseInvoiceRevision(invoice.items, input.lines);
-  const accountOf = new Map(invoice.items.map((it) => [it.id, it.accountId]));
-  await assertNoRegisteredAssets(tx, invoice, {
-    reviseAccountIds: plan.lines.flatMap((p) => (p.kind === 'account' && !p.delta.isZero() ? [accountOf.get(p.line.id)!] : [])),
-  });
+  const revisedAccountLines = new Set(plan.lines.flatMap((p) => (p.revised && p.kind === 'account' ? [p.line.id] : [])));
+  await assertNoAssetLineRevised(tx, invoice, invoice.items.flatMap((it) => (revisedAccountLines.has(it.id) ? [it.accountId] : [])));
   const totalDelta = plan.totalDelta;
   if (input.expectedTotalDelta != null && totalDelta.minus(input.expectedTotalDelta).abs().gt(PREVIEW_TOLERANCE)) {
     throw new BusinessError(
@@ -270,7 +270,7 @@ export async function revisePurchaseInvoiceInTx(
     toStock: new Decimal(0), toVariance: new Decimal(0), toLineAccount: new Decimal(0), lineAccountId: null, revaluationId: null, qtyBasis: null,
   });
 
-  // A line without item: its own account when that passes a purchase line rule, else 5.11 (an old line
+  // A line without item: its own account when that passes PURCHASE_LINE_RULE, else 5.11 (an old line
   // stored on Persediaan must not move 1.4.x without stock_value; plan §2.6, owner decision #9).
   for (const p of plan.lines) {
     if (p.kind !== 'account' || p.delta.isZero()) continue;

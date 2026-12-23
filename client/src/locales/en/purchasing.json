@@ -95,7 +95,8 @@
     "pickAccount": "Select an expense or prepaid expense account...",
     "pickLineAccount": "Select an expense, prepaid expense or fixed asset account...",
     "accountHint": "An expense, prepaid expense or fixed asset account. A line without an item does not go to Inventory.",
-    "assetAccountHint": "Buys a fixed asset: once the Invoice is posted, register the asset from the Invoice detail. The VAT of this line is part of the asset's cost.",
+    "assetAccountHint": "Buys a fixed asset: once the Invoice is posted, register the asset from the Invoice detail. Include VAT that is not creditable in the price.",
+    "assetTaxInvalid": "A fixed asset line cannot carry VAT or withholding tax: enter 0. Include VAT that is not creditable in the price; if the VAT is creditable or tax is withheld, record the purchase with a journal and link it to the asset.",
     "accountInvalid": "This account cannot be used on a purchase Invoice line. Choose an expense, prepaid expense or fixed asset account.",
     "landedCost": "Landed cost",
     "landedCostHint": "Spread over the goods receipt lines by tax base (price x qty − deduction) and added to the cost of their goods.",
@@ -764,7 +765,8 @@
     "left": "Not registered yet: {{left}} of {{booked}}",
     "allRegistered": "{{booked}} registered",
     "register": "Register as an asset",
-    "locked": "While its assets are registered, this Invoice cannot be cancelled and the price of its asset lines cannot be revised. Cancel the registration in Fixed Assets first."
+    "priceFixed": "The price of asset lines cannot be revised. If it is wrong, cancel the Invoice and create it again.",
+    "locked": "While its assets are registered, this Invoice cannot be cancelled. Cancel the registration in Fixed Assets first."
   },
   "landedAllocations": {
     "title": "Landed cost allocations",

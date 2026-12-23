@@ -3,7 +3,7 @@
  * A line without inventory item and without STT line (a service, or goods by name only) either is
  * landed cost (`isLandedCost`, spread over the STT lines of the same invoice by DPP) or is booked to
  * its own `accountId`, which must pass PURCHASE_LINE_RULE, or PURCHASE_ASSET_LINE_RULE when the account
- * is mapped to FIXED_ASSET (a fixed asset bought through the invoice, E8-R4). biayaLain follows
+ * is mapped to FIXED_ASSET (a fixed asset bought through the invoice, E8-R4; assertAssetLines). biayaLain follows
  * PURCHASE_LINE_RULE only: with `biayaLainAccountId` it goes to that account, else it is landed cost, which needs STT lines.
  * Nothing falls back to Persediaan any more. A landed-cost line that names `landedTargets` is spread
  * over those STT lines instead, from any Supplier (E5-R14, services/purchaseLandedTargets.ts); it
@@ -47,6 +47,10 @@ export const PI_LINE_ACCOUNT_REQUIRED = 'PI_LINE_ACCOUNT_REQUIRED';
 export const PI_LANDED_COST_NO_RECEIPT = 'PI_LANDED_COST_NO_RECEIPT';
 /** Error code (400): a line with an inventory item or an STT line is marked as landed cost. */
 export const PI_LANDED_COST_LINE_INVALID = 'PI_LANDED_COST_LINE_INVALID';
+/** Error code (400): the lines on a fixed asset account together credit it. */
+export const PI_ASSET_LINE_NEGATIVE = 'PI_ASSET_LINE_NEGATIVE';
+/** Error code (400): a line on a fixed asset account has PPN or PPh. */
+export const PI_ASSET_LINE_TAX = 'PI_ASSET_LINE_TAX';
 
 /** Codes this module refuses a payload with (the resubmit route answers them as 400). */
 export const PI_LINE_ACCOUNT_REFUSALS: readonly string[] = [
@@ -56,6 +60,8 @@ export const PI_LINE_ACCOUNT_REFUSALS: readonly string[] = [
   PI_LANDED_COST_NO_BASIS,
   PI_LANDED_TARGET_INVALID,
   PI_LANDED_TARGET_AFTER_INVOICE,
+  PI_ASSET_LINE_NEGATIVE,
+  PI_ASSET_LINE_TAX,
   ACCOUNT_NOT_FOUND,
   ACCOUNT_GROUP,
   ACCOUNT_INACTIVE,
@@ -112,16 +118,47 @@ export function purchaseLineKind(line: AccountableLine): PurchaseLineKind {
   return line.isLandedCost ? 'landed' : 'account';
 }
 
+type OwnAccountLine = AccountableLine & { accountId: string };
+
+/**
+ * What the lines on fixed asset accounts may book (PR-10.A5). The purchase journal debits a line's
+ * hargaAkhir, so PPN would be capitalised while the tax report counts it as input VAT, and withheld PPh
+ * would lower the cost without a payable: both are refused until owner decision step 10 #22 is
+ * answered. A deduction line is fine next to a larger line on the same account; a net credit is not,
+ * because no asset can be registered for it and the register would stay above the ledger.
+ */
+function assertAssetLines(lines: readonly OwnAccountLine[]): void {
+  const taxed = lines.find((l) => (l.taxPct ?? 0) > 0 || (l.pphPct ?? 0) > 0);
+  if (taxed) {
+    throw new BusinessError(
+      `Baris aset tetap "${taxed.itemName}" tidak bisa memakai PPN atau PPh. PPN yang tidak dikreditkan: masukkan ke harga dan isi PPN 0. PPN yang dikreditkan atau PPh yang dipotong: minta akuntan mencatat pembeliannya dengan jurnal, lalu tautkan jurnal itu saat mendaftarkan asetnya.`,
+      PI_ASSET_LINE_TAX,
+    );
+  }
+  for (const accountId of new Set(lines.map((l) => l.accountId))) {
+    const onAccount = lines.filter((l) => l.accountId === accountId);
+    const net = onAccount.reduce((sum, l) => sum.plus(computePurchaseItem(l).hargaAkhir), new Decimal(0));
+    if (net.gte(0)) continue;
+    throw new BusinessError(
+      `Baris aset tetap "${onAccount.map((l) => l.itemName).join(', ')}" mengurangi akun asetnya sebesar Rp ${net.neg().toFixed(2)}, padahal tidak ada aset yang bisa didaftarkan dari situ. Potongan harga aset dicatat di Invoice pembelian asetnya, atau di akun beban.`,
+      PI_ASSET_LINE_NEGATIVE,
+    );
+  }
+}
+
 /**
  * Checks the line accounts and the account of biayaLain. Only a line may take a fixed asset account:
  * the asset is registered from the invoice's lines (services/assets/assetPurchaseInvoice.ts).
  */
-async function assertLineAccounts(db: Db, lineAccountIds: readonly string[], biayaLainAccountId: string | null): Promise<void> {
+async function assertLineAccounts(db: Db, lines: readonly OwnAccountLine[], biayaLainAccountId: string | null): Promise<void> {
+  const lineAccountIds = lines.map((l) => l.accountId);
   const assetAccounts = lineAccountIds.length > 0 ? await loadAllowedRoleAccounts(db, [PURCHASE_ASSET_LINE_RULE]) : new Map();
   const assetLineIds = lineAccountIds.filter((id) => assetAccounts.has(id));
   const otherIds = [...lineAccountIds.filter((id) => !assetAccounts.has(id)), ...(biayaLainAccountId ? [biayaLainAccountId] : [])];
   if (otherIds.length > 0) await assertPostableAccounts(db, otherIds, PURCHASE_LINE_RULE);
-  if (assetLineIds.length > 0) await assertPostableAccounts(db, assetLineIds, PURCHASE_ASSET_LINE_RULE);
+  if (assetLineIds.length === 0) return;
+  await assertPostableAccounts(db, assetLineIds, PURCHASE_ASSET_LINE_RULE);
+  assertAssetLines(lines.filter((l) => assetAccounts.has(l.accountId)));
 }
 
 /**
@@ -135,7 +172,7 @@ export async function planPurchaseInvoiceLines<L extends AccountableLine>(
 ): Promise<PurchaseLinePlan> {
   const kinds = body.items.map(purchaseLineKind);
   const hasReceipt = kinds.includes('receipt');
-  const accountIds: string[] = [];
+  const accountLines: OwnAccountLine[] = [];
 
   body.items.forEach((line, i) => {
     if (line.isLandedCost && (kinds[i] === 'receipt' || kinds[i] === 'inventory')) {
@@ -157,7 +194,7 @@ export async function planPurchaseInvoiceLines<L extends AccountableLine>(
         PI_LINE_ACCOUNT_REQUIRED,
       );
     }
-    accountIds.push(line.accountId);
+    accountLines.push({ ...line, accountId: line.accountId });
   });
 
   const biayaLain = new Decimal(body.biayaLain ?? 0);
@@ -168,7 +205,7 @@ export async function planPurchaseInvoiceLines<L extends AccountableLine>(
       PI_LANDED_COST_NO_RECEIPT,
     );
   }
-  await assertLineAccounts(db, accountIds, biayaLainAccountId);
+  await assertLineAccounts(db, accountLines, biayaLainAccountId);
 
   // Read after the accounts, under the STT header locks of the submit (lock step 1b).
   const landedTargets = await loadLandedTargets(db, body);

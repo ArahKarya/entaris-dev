@@ -55,6 +55,7 @@ export function InvoiceFixedAssets({ invoiceId, invoiceNumber, day, data }: Invo
           )}
         </div>
       ))}
+      {data.accounts.length > 0 && <p className="text-xs text-muted-foreground">{t('invoiceFixedAssets.priceFixed')}</p>}
       {data.assets.length > 0 && (
         <>
           <ul className="space-y-1 text-xs">

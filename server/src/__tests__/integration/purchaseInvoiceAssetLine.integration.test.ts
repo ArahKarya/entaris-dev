@@ -3,9 +3,10 @@
  * - A 120 jt machine line on a fixed asset account: Dr asset / Cr payable 120 jt, no stock; two assets
  *   of 60 jt are registered from it (LINK_PI), a third is refused; the invoice detail shows what is left.
  * - biayaLain never takes a fixed asset account, nor does a line on an account without the role.
- * - While an asset is registered the invoice can be neither cancelled nor revised on that line; a line on
- *   another account still can, and everything can once the registration is taken back.
- * - A price revised before the registration counts in what the assets may cost.
+ * - A fixed asset line never credits its account and has no PPN or PPh.
+ * - While an asset is registered the invoice cannot be cancelled; it can once the registration is taken back.
+ * - The price of a fixed asset line is never revised, registered or not, so the register equals the GL on
+ *   every date; a line on another account still can.
  * - Months before the cut-over date, and an invoice dated after the first depreciation, as for a linked journal.
  * - Committed race: a cancel that starts during an uncommitted registration is refused.
  * Fixture year 2450: rollback transactions, and committed rows deleted afterwards for the race.
@@ -42,11 +43,12 @@ import { ACCOUNT_ROOT_TYPE } from '../../services/ledger/accountGuard';
 import { accountBalancesAsOf } from '../../services/ledger/ledgerQueries';
 import {
   ACQUISITION_EXCEEDS_INVOICE, ACQUISITION_INVOICE_INACTIVE, ACQUISITION_INVOICE_NO_ASSET_LINE, ACQUISITION_INVOICE_TOO_LATE,
-  PI_LINE_HAS_FIXED_ASSET,
+  PI_ASSET_LINE_NOT_REVISABLE, PI_LINE_HAS_FIXED_ASSET,
 } from '../../services/assets/assetPurchaseInvoice';
 import { registerFixedAssetInTx } from '../../services/assets/fixedAssetAcquisition';
 import { CLOSED_MONTHS_UNDECIDED } from '../../services/assets/fixedAssetOpening';
 import { findInventoryGlDiffs } from '../../services/inventory/inventoryGlCheck';
+import { PI_ASSET_LINE_NEGATIVE, PI_ASSET_LINE_TAX } from '../../services/purchaseInvoiceLineAccounts';
 import { PURCHASE_RETURN_SERVICE_LINE } from '../../services/purchaseReturnSources';
 import { assertApClean, piServiceLine } from '../helpers/purchaseFlowFixture';
 import { createCapUser } from '../helpers/rbacFixture';
@@ -125,7 +127,7 @@ async function inWorld(fn: (tx: Tx, w: World) => Promise<void>, { registered = t
   }
 }
 
-const submitInvoice = (w: World, lines: ReadonlyArray<{ accountId: string; itemName: string; rate: number }>, over: Record<string, unknown> = {}) =>
+const submitInvoice = (w: World, lines: ReadonlyArray<{ accountId: string; itemName: string; rate: number; taxPct?: number; pphPct?: number }>, over: Record<string, unknown> = {}) =>
   callRoute(purchaseRouter, 'post', '/', {
     ...w.actor, body: { date: day('03-05'), partyId: w.supplier.id, items: lines.map(({ accountId, ...l }) => piServiceLine(accountId, l)), ...over },
   });
@@ -259,14 +261,42 @@ d('a fixed asset line on a Purchase Invoice (E8-R4)', () => {
     });
   });
 
-  it('a price revised before the registration moves the asset account, and the assets may cost the new price', async () => {
+  it('the price of an asset line is not revised before the registration either; cancel and re-enter keeps register = GL on every date', async () => {
     await inWorld(async (tx, w) => {
-      const invoice = await invoiced(w, [machine(w)]);
-      const revised = await revise(w, invoice.id, invoice.items[0].id, 130 * JT);
-      expect(revised.status, JSON.stringify(revised.body)).toBe(200);
-      expect(await glOf(tx, w.registers.fixedAsset.id)).toBe(130 * JT);
-      expect(await register(w, invoice.id, 131 * JT)).toMatchObject(refused(ACQUISITION_EXCEEDS_INVOICE));
-      expect((await register(w, invoice.id, 130 * JT)).status).toBe(201);
+      const days = ['03-04', '03-05', '03-31', '05-19', '05-20'].map(day);
+      const before = new Map<string, Awaited<ReturnType<typeof registerDifferences>>>();
+      for (const on of days) before.set(on, await registerDifferences(tx, on, ['assets']));
+      const invoice = await invoiced(w, [machine(w), { accountId: w.accounts.expense.id, itemName: 'Pasang mesin', rate: 5 * JT }]);
+      const lineOn = (accountId: string) => invoice.items.find((i) => i.accountId === accountId)!.id;
+      const assetLine = lineOn(w.registers.fixedAsset.id);
+      for (const rate of [130 * JT, 100 * JT]) {
+        expect(await revise(w, invoice.id, assetLine, rate)).toMatchObject(refused(PI_ASSET_LINE_NOT_REVISABLE));
+      }
+      expect((await revise(w, invoice.id, lineOn(w.accounts.expense.id), 6 * JT)).status).toBe(200);
+      expect(await glOf(tx, w.registers.fixedAsset.id)).toBe(120 * JT);
+
+      expect((await cancelInvoice(w, invoice.id)).status).toBe(200);
+      const corrected = await invoiced(w, [machine(w, 130 * JT)]);
+      expect(await register(w, corrected.id, 131 * JT)).toMatchObject(refused(ACQUISITION_EXCEEDS_INVOICE));
+      expect((await register(w, corrected.id, 130 * JT)).status).toBe(201);
+      for (const on of days) await assertRegistersMatchGl(tx, on, { registers: ['assets'], before: before.get(on) });
+    });
+  });
+
+  it('refuses a line that credits the asset account, and PPN or PPh on it; a deduction next to the machine lowers its cost', async () => {
+    await inWorld(async (tx, w) => {
+      const rebate = { accountId: w.registers.fixedAsset.id, itemName: 'Potongan harga mesin', rate: -5 * JT };
+      const service = { accountId: w.accounts.expense.id, itemName: 'Servis', rate: 20 * JT };
+      expect(await submitInvoice(w, [service, rebate])).toMatchObject(refused(PI_ASSET_LINE_NEGATIVE));
+      expect(await submitInvoice(w, [{ ...machine(w), taxPct: 11 }])).toMatchObject(refused(PI_ASSET_LINE_TAX));
+      expect(await submitInvoice(w, [{ ...machine(w), pphPct: 2 }])).toMatchObject(refused(PI_ASSET_LINE_TAX));
+      const staff = await createCapUser(tx, [], { perms: { purchase_invoice: 'edit' } });
+      expect(await submitInvoice({ ...w, actor: staff }, [service, rebate])).toMatchObject(refused(PI_ASSET_LINE_NEGATIVE));
+      expect(await glOf(tx, w.registers.fixedAsset.id)).toBe(0);
+
+      const invoice = await invoiced(w, [machine(w), rebate]);
+      expect(await register(w, invoice.id, 120 * JT)).toMatchObject(refused(ACQUISITION_EXCEEDS_INVOICE));
+      expect((await register(w, invoice.id, 115 * JT)).status).toBe(201);
     });
   });
 

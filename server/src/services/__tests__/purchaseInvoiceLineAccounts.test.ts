@@ -12,6 +12,8 @@ vi.mock('../ledger/accountGuard', async (importOriginal) => ({
 }));
 
 import {
+  PI_ASSET_LINE_NEGATIVE,
+  PI_ASSET_LINE_TAX,
   PI_LANDED_COST_LINE_INVALID,
   PI_LANDED_COST_NO_RECEIPT,
   PI_LINE_ACCOUNT_REQUIRED,
@@ -78,6 +80,22 @@ describe('planPurchaseInvoiceLines', () => {
       [db, ['acc-exp', 'acc-fa'], PURCHASE_LINE_RULE],
       [db, ['acc-fa'], PURCHASE_ASSET_LINE_RULE],
     ]);
+  });
+
+  it('refuses a net credit to a fixed asset account; a deduction next to a larger line on it passes', async () => {
+    const mesin = { itemName: 'Mesin giling', quantity: 1, rate: 120_000_000, accountId: 'acc-fa' };
+    const potongan = { itemName: 'Potongan harga mesin', quantity: 1, rate: -5_000_000, accountId: 'acc-fa' };
+    expect(await codeOf(planPurchaseInvoiceLines(db, { items: [servis, potongan] }))).toBe(PI_ASSET_LINE_NEGATIVE);
+    expect(await codeOf(planPurchaseInvoiceLines(db, { items: [mesin, potongan] }))).toBe('NO_ERROR');
+    loadAllowedRoleAccounts.mockResolvedValueOnce(new Map([['acc-fa', ['FIXED_ASSET']], ['acc-fa2', ['FIXED_ASSET']]]));
+    expect(await codeOf(planPurchaseInvoiceLines(db, { items: [mesin, { ...potongan, accountId: 'acc-fa2' }] }))).toBe(PI_ASSET_LINE_NEGATIVE);
+  });
+
+  it('refuses PPN and PPh on a fixed asset line only', async () => {
+    const mesin = { itemName: 'Mesin giling', quantity: 1, rate: 100_000_000, accountId: 'acc-fa' };
+    expect(await codeOf(planPurchaseInvoiceLines(db, { items: [{ ...mesin, taxPct: 11 }] }))).toBe(PI_ASSET_LINE_TAX);
+    expect(await codeOf(planPurchaseInvoiceLines(db, { items: [{ ...mesin, pphPct: 2 }] }))).toBe(PI_ASSET_LINE_TAX);
+    expect(await codeOf(planPurchaseInvoiceLines(db, { items: [mesin, { ...servis, taxPct: 11, pphPct: 2 }] }))).toBe('NO_ERROR');
   });
 
   it('ignores the biayaLain account when biayaLain is 0', async () => {

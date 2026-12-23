@@ -24,6 +24,7 @@ describe('InvoiceFixedAssets (E8-R4)', () => {
     expect(screen.getByText(/Belum didaftarkan: Rp\s?60\.000\.000 dari Rp\s?120\.000\.000/)).toBeInTheDocument();
     expect(screen.getByText('FA-209703-0001')).toBeInTheDocument();
     expect(screen.getByText(/tidak bisa dibatalkan/)).toBeInTheDocument();
+    expect(screen.getByText(/tidak bisa direvisi/)).toBeInTheDocument();
     fireEvent.click(button()!);
     expect(form).toHaveBeenLastCalledWith(expect.objectContaining({
       open: true,

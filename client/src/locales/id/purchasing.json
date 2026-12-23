@@ -95,7 +95,8 @@
     "pickAccount": "Pilih akun beban atau biaya dibayar dimuka...",
     "pickLineAccount": "Pilih akun beban, biaya dibayar dimuka, atau aset tetap...",
     "accountHint": "Akun beban, biaya dibayar dimuka, atau aset tetap. Baris tanpa barang tidak masuk Persediaan.",
-    "assetAccountHint": "Membeli aset tetap: sesudah Invoice diposting, daftarkan asetnya dari detail Invoice. PPN baris ini ikut menjadi harga aset.",
+    "assetAccountHint": "Membeli aset tetap: sesudah Invoice diposting, daftarkan asetnya dari detail Invoice. PPN yang tidak dikreditkan dimasukkan ke harga.",
+    "assetTaxInvalid": "Baris aset tetap tidak bisa memakai PPN atau PPh: isi 0. Masukkan PPN yang tidak dikreditkan ke harga; bila PPN dikreditkan atau PPh dipotong, pembeliannya dicatat dengan jurnal lalu ditautkan ke asetnya.",
     "accountInvalid": "Akun ini tidak bisa dipakai baris Invoice pembelian. Pilih akun beban, biaya dibayar dimuka, atau aset tetap.",
     "landedCost": "Biaya perolehan",
     "landedCostHint": "Dibagi ke baris dari STT menurut DPP (harga x qty − potongan) dan masuk ke harga barangnya.",
@@ -764,7 +765,8 @@
     "left": "Belum didaftarkan: {{left}} dari {{booked}}",
     "allRegistered": "{{booked}} sudah didaftarkan",
     "register": "Daftarkan sebagai aset",
-    "locked": "Selama asetnya terdaftar, Invoice ini tidak bisa dibatalkan dan harga baris asetnya tidak bisa direvisi. Batalkan pendaftarannya dulu di Aset Tetap."
+    "priceFixed": "Harga baris aset tidak bisa direvisi. Bila salah, batalkan Invoice lalu buat ulang.",
+    "locked": "Selama asetnya terdaftar, Invoice ini tidak bisa dibatalkan. Batalkan pendaftarannya dulu di Aset Tetap."
   },
   "landedAllocations": {
     "title": "Alokasi biaya perolehan",
