@@ -32,6 +32,12 @@ function keyPart(value: string): string {
   return value;
 }
 
+/** A segment of a repair key, which may hold only the characters of `pattern`. */
+function repairPart(value: string, pattern: RegExp): string {
+  if (!pattern.test(keyPart(value))) throw new Error(`sourceKey repair part "${value}" must match ${pattern.source}`);
+  return value;
+}
+
 /** Business day of a run date as YYYY-MM-DD; a string must already be that day. */
 function dayPart(day: Date | string): string {
   if (typeof day !== 'string') return businessDayOf(day);
@@ -41,6 +47,9 @@ function dayPart(day: Date | string): string {
 
 /** Opening-balance subledger of a party: receivable, payable, supplier or customer deposit. */
 export type OpeningPartyKind = 'AR' | 'AP' | 'VDEP' | 'CDEP';
+
+/** Start of every sourceKeys.repair. */
+export const REPAIR_KEY_PREFIX = 'REPAIR:';
 
 /** Start of sourceKeys.assetAcquisition; the opening balance service counts those of source OPENING. */
 export const ASSET_ACQUISITION_PREFIX = 'ASSET_ACQUISITION:';
@@ -120,7 +129,15 @@ export const sourceKeys = {
    */
   paymentRequestAdvanceMove: (requestId: string, reclassDay: Date | string): string =>
     `PAYMENT_REQUEST_ADVANCE_MOVE:${keyPart(requestId)}:${dayPart(reclassDay)}`,
+  /** Journal of a repair script for one finding (services/repair/repairJournal.ts); at most one is active per key. */
+  repair: (script: string, kind: string, id: string): string =>
+    `${REPAIR_KEY_PREFIX}${repairPart(script, /^[a-z0-9-]+$/)}:${repairPart(kind, /^[a-z0-9-]+$/)}:${repairPart(id, /^[A-Za-z0-9_-]+$/)}`,
 } as const;
+
+/** True for the journal of a repair script: only the run's --undo takes it back. */
+export function isRepairSourceKey(key: string | null | undefined): boolean {
+  return key?.startsWith(REPAIR_KEY_PREFIX) ?? false;
+}
 
 /** Prefix of the sourceKeys of a purchase invoice's price revisions (for startsWith queries). */
 export function purchaseRevisionPrefix(invoiceId: string): string {

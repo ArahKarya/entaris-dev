@@ -107,8 +107,9 @@ export interface PostableRule {
   kindHints?: Partial<Record<RestrictedKind, string>>;
   /**
    * Accept a group or inactive account. Only the source side of a system account remap reclass
-   * uses it (REMAP_SOURCE_RULE in services/systemAccountRemap.ts): the balance must leave an old
-   * mapping wherever it sits. Default false.
+   * (REMAP_SOURCE_RULE in services/systemAccountRemap.ts) and of a repair journal (FROM_RULE in
+   * services/repair/repairJournal.ts) uses it: the balance must leave the account wherever it sits.
+   * Default false.
    */
   allowGroupOrInactive?: boolean;
   /**
