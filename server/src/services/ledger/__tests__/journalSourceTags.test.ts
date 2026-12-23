@@ -114,7 +114,7 @@ describe('journal writers tag their source type', () => {
     }
     const args = callArgs(readFileSync(join(SRC, 'services/recurringExecute.ts'), 'utf8'), 'postJournal');
     expect(args).toHaveLength(1);
-    expect(args[0]).toContain('sourceKey: sourceKeys.recurring(template.id, opts.runDate)');
+    expect(args[0]).toContain('sourceKey: sourceKeys.recurring(template.id, opts.dueDay)');
     expect(args[0]).toContain('accountRule: TEMPLATE_RULE');
   });
 

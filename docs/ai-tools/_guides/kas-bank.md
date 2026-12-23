@@ -34,7 +34,8 @@ Toolset **kas-bank** memungkinkan AIRA membaca dan mengoperasikan arus kas Entar
 
 **Transaksi Berulang**
 - Template (`rec_create`) dengan frekuensi `daily/weekly/monthly/quarterly/yearly`. Hanya tipe **`journal`** yang bisa dieksekusi; tipe `sales_invoice`/`purchase_invoice` tersimpan tetapi eksekusi mengembalikan `success=false`.
-- Eksekusi otomatis dilakukan scheduler harian 02:00. `rec_execute` menjalankan **satu** template sekarang (bertanggal hari ini). Endpoint massal `POST /api/recurring/run-due` sengaja **tidak** menjadi tool (lihat DENYLIST).
+- Jatuh tempo = tanggal WIB `nextRunDate`; jurnal **bertanggal jatuh tempo**, bukan tanggal dijalankan, dan jadwal maju satu periode dari jatuh tempo itu. Bulanan/triwulan/tahunan memegang tanggal jangkar (`dayOfMonth`): 31 Jan, 28 Feb, 31 Mar.
+- Eksekusi otomatis dilakukan scheduler harian 02:00, satu jatuh tempo per template per kali jalan. `rec_execute` memposting jatuh tempo berjalan **satu** template sekarang: sebelum jatuh tempo ditolak (`RECURRING_NOT_DUE`), dan jatuh tempo yang sudah punya jurnal aktif tidak diposting lagi (`RECURRING_ALREADY_RAN`). Endpoint massal `POST /api/recurring/run-due` sengaja **tidak** menjadi tool (lihat DENYLIST).
 - `rec_create`, `rec_update` dan `rec_delete` tidak draft-capable: selalu masuk antrean persetujuan.
 - `rec_delete` hanyalah soft delete (`isActive=false`); aktifkan lagi lewat `rec_update`.
 

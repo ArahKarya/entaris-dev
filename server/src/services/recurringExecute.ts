@@ -1,26 +1,32 @@
 // Runs recurring templates (E2-R3, E7-R5, plan PR-4.5a). The one execution path: the manual run
 // (POST /recurring/:id/execute), the due run (POST /recurring/run-due) and the daily scheduler
 // (services/recurringRunner.ts) all come here, and a journal template posts through postJournal:
-// the one line validator, the fiscal year of the run day, TEMPLATE_RULE (no control or tax
+// the one line validator, the fiscal year of the due day, TEMPLATE_RULE (no control or tax
 // account) and the party rule 'strict' (a template carries no party, owner decision #3).
 // A run that fails posts nothing, keeps the schedule where it was, stores the reason on the
 // template (lastError) and notifies Admin and Accountant once per template per business day, so a
 // failing template is never a silent stop. The next successful run clears the reason.
-// A template runs at most once per business day (owner decision #8, plan step 5 PR-5.6): while an
-// active journal carries that day's sourceKey, a manual run answers already_ran and the due run
-// not_due, without recording a failure. Cancelling that journal allows the run again.
+// Schedule (E8-R6, plan step 10 §2.6): the due day is the WIB business day of nextRunDate, due when it
+// is today or earlier. The journal is dated on the due day, whatever day the run happens, and the
+// schedule moves one period on from the due day (services/recurringSchedule.ts), so a late run neither
+// skips nor shifts a period. One due day per template per run: a template that is behind catches up
+// one due day at a time.
+// A due day is posted at most once: its sourceKey is held by one active journal (checked under the
+// template lock, and by the partial unique index journal_entries_recurring_source_key_key).
+// Cancelling that journal frees its due day again.
 
-import type { Prisma, RecurringTemplate } from '@prisma/client';
+import { JournalSourceType, type Prisma, type RecurringTemplate } from '@prisma/client';
 import { prisma } from '../lib/prisma';
 import { logger } from '../lib/logger';
 import { BusinessError } from '../utils/errors';
-import { businessToday } from '../utils/businessDate';
+import { businessDayOf, businessDayRange, businessToday } from '../utils/businessDate';
 import { JournalTemplateDataSchema } from '../utils/schemas';
 import { RECURRING_TYPE_MISMATCH, RECURRING_TYPE_UNSUPPORTED } from '../utils/recurringRules';
 import { TEMPLATE_RULE } from './ledger/accountGuard';
-import { sourceKeys } from './ledger/journalSource';
+import { recurringKeyPrefix, sourceKeys } from './ledger/journalSource';
 import { postJournal, type PostedJournal } from './ledger/postJournal';
 import { notifyUsers } from './notificationService';
+import { nextOccurrence } from './recurringSchedule';
 
 type Tx = Prisma.TransactionClient;
 
@@ -29,47 +35,14 @@ export const RECURRING_FAILED_NOTIFICATION = 'recurring_failed';
 
 const FALLBACK_ERROR = 'Gagal mengeksekusi template.';
 
-/** Next run after `fromDate` by frequency; a monthly or quarterly day of month is capped at the month's last day. */
-export function calculateNextRunDate(frequency: string, fromDate: Date, dayOfMonth?: number | null): Date {
-  const next = new Date(fromDate);
-  switch (frequency) {
-    case 'daily':
-      next.setDate(next.getDate() + 1);
-      break;
-    case 'weekly':
-      next.setDate(next.getDate() + 7);
-      break;
-    case 'monthly':
-      next.setMonth(next.getMonth() + 1);
-      if (dayOfMonth) {
-        const maxDay = new Date(next.getFullYear(), next.getMonth() + 1, 0).getDate();
-        next.setDate(Math.min(dayOfMonth, maxDay));
-      }
-      break;
-    case 'quarterly':
-      next.setMonth(next.getMonth() + 3);
-      if (dayOfMonth) {
-        const maxDay = new Date(next.getFullYear(), next.getMonth() + 1, 0).getDate();
-        next.setDate(Math.min(dayOfMonth, maxDay));
-      }
-      break;
-    case 'yearly':
-      next.setFullYear(next.getFullYear() + 1);
-      break;
-    default:
-      next.setMonth(next.getMonth() + 1);
-  }
-  return next;
-}
-
 export interface ExecuteTemplateOptions {
   userId: string;
-  /** Business day of the run (YYYY-MM-DD): the journal's date and the day in its sourceKey. */
-  runDate: string;
+  /** The due day being posted (YYYY-MM-DD): the journal's date and the day in its sourceKey. */
+  dueDay: string;
 }
 
 /**
- * Posts one run of a journal template in the caller's transaction. The stored data is checked
+ * Posts one due day of a journal template in the caller's transaction. The stored data is checked
  * again (it may predate the save-time rules): its shape, then everything postJournal checks.
  * Throws BusinessError with the rule's code; nothing is written then.
  */
@@ -87,7 +60,7 @@ export async function executeJournalTemplateInTx(
   }
   const data = parsed.data;
   return postJournal(tx, {
-    date: new Date(`${opts.runDate}T00:00:00.000Z`),
+    date: new Date(`${opts.dueDay}T00:00:00.000Z`),
     narration: data.narration,
     lines: data.items.map((item) => ({
       accountId: item.accountId,
@@ -97,7 +70,7 @@ export async function executeJournalTemplateInTx(
       description: item.description || data.narration,
     })),
     sourceType: 'RECURRING',
-    sourceKey: sourceKeys.recurring(template.id, opts.runDate),
+    sourceKey: sourceKeys.recurring(template.id, opts.dueDay),
     createdBy: opts.userId,
     accountRule: TEMPLATE_RULE,
     partyRule: 'strict',
@@ -105,28 +78,43 @@ export async function executeJournalTemplateInTx(
   });
 }
 
+/**
+ * The latest due day (YYYY-MM-DD) of the template that has an active journal, or null. Cancelled
+ * journals do not count: their due day is free again. Journals from before E8-R6 carry their run day.
+ */
+export async function lastPostedDueDay(tx: Tx, templateId: string): Promise<string | null> {
+  const prefix = recurringKeyPrefix(templateId);
+  const last = await tx.journalEntry.findFirst({
+    where: { sourceType: JournalSourceType.RECURRING, sourceKey: { startsWith: prefix }, status: { not: 'Cancelled' } },
+    orderBy: { sourceKey: 'desc' },
+    select: { sourceKey: true },
+  });
+  return last?.sourceKey?.slice(prefix.length) ?? null;
+}
+
 export type TemplateRun =
   | { outcome: 'posted'; journal: PostedJournal['journal'] }
-  /** A manual run on a day that already has an active journal of this template: nothing posted. */
-  | { outcome: 'already_ran'; journal: PostedJournal['journal'] }
+  /** A manual run whose due day already has an active journal of this template: nothing posted. */
+  | { outcome: 'already_ran'; journal: PostedJournal['journal']; dueDay: string }
   | { outcome: 'failed'; code: string | null; message: string; error: unknown }
-  | { outcome: 'not_due' }
+  /** Nothing posted or recorded; `dueDay` is the template's next due day. */
+  | { outcome: 'not_due'; dueDay: string }
   | { outcome: 'not_found' };
 
 export interface RunTemplateOptions {
   userId: string;
   now?: Date;
-  /** Due run: post only while the template is still active and due once its row is locked. */
+  /** Due run: post only while the template is still active once its row is locked. */
   onlyIfDue?: boolean;
 }
 
 /**
- * Runs one template in its own transaction: the template row is locked first, so a manual run and
- * the due run never post from the same stale row, then the journal is posted and the schedule
- * moves one period from now. A day that already has an active journal of the template posts
+ * Runs the current due day of one template in its own transaction: the template row is locked first,
+ * so a manual run and the due run never post from the same stale row, then the journal is posted on
+ * the due day and the schedule moves one period on from it. A template that is not due yet posts
+ * nothing (not_due), also on a manual run. A due day that already has an active journal posts
  * nothing: a manual run returns already_ran and moves nothing; the due run returns not_due and moves
- * a schedule still due one period on from now. A failure is recorded
- * (recordTemplateFailure) and returned, never thrown.
+ * the schedule one period on. A failure is recorded (recordTemplateFailure) and returned, never thrown.
  */
 export async function runRecurringTemplate(templateId: string, opts: RunTemplateOptions): Promise<TemplateRun> {
   const now = opts.now ?? new Date();
@@ -135,32 +123,29 @@ export async function runRecurringTemplate(templateId: string, opts: RunTemplate
       await tx.$queryRaw`SELECT id FROM recurring_templates WHERE id = ${templateId} FOR UPDATE`;
       const template = await tx.recurringTemplate.findUnique({ where: { id: templateId } });
       if (!template) return { outcome: 'not_found' };
-      if (opts.onlyIfDue && (!template.isActive || template.nextRunDate > now)) return { outcome: 'not_due' };
+      const dueDay = businessDayOf(template.nextRunDate);
+      if (opts.onlyIfDue && !template.isActive) return { outcome: 'not_due', dueDay };
+      // A type without automatic execution fails on its type below, whatever its schedule.
+      if (dueDay > businessToday(now) && template.templateType === 'journal') return { outcome: 'not_due', dueDay };
 
-      const runDate = businessToday(now);
+      const nextDay = nextOccurrence(template.frequency, dueDay, template.dayOfMonth);
+      const nextRunDate = new Date(`${nextDay}T00:00:00.000Z`);
       // Read under the template lock, so two runs of the same template cannot both miss it.
       const ran = await tx.journalEntry.findFirst({
-        where: { sourceKey: sourceKeys.recurring(template.id, runDate), status: { not: 'Cancelled' } },
+        where: { sourceKey: sourceKeys.recurring(template.id, dueDay), status: { not: 'Cancelled' } },
         include: { items: true },
       });
-      if (ran && !opts.onlyIfDue) return { outcome: 'already_ran', journal: ran };
+      if (ran && !opts.onlyIfDue) return { outcome: 'already_ran', journal: ran, dueDay };
       if (ran) {
-        // The schedule says due although today already ran (it was edited back): move it one period on,
-        // as today's run did, so tomorrow's due run does not post the period again. No failure, no notice.
-        const next = calculateNextRunDate(template.frequency, now, template.dayOfMonth);
-        if (next > template.nextRunDate) await tx.recurringTemplate.update({ where: { id: template.id }, data: { nextRunDate: next } });
-        return { outcome: 'not_due' };
+        // The schedule was edited back to a due day that is posted: step over it. No failure, no notice.
+        await tx.recurringTemplate.update({ where: { id: template.id }, data: { nextRunDate } });
+        return { outcome: 'not_due', dueDay: nextDay };
       }
 
-      const { journal } = await executeJournalTemplateInTx(tx, template, { userId: opts.userId, runDate });
+      const { journal } = await executeJournalTemplateInTx(tx, template, { userId: opts.userId, dueDay });
       await tx.recurringTemplate.update({
         where: { id: template.id },
-        data: {
-          lastRunDate: now,
-          nextRunDate: calculateNextRunDate(template.frequency, now, template.dayOfMonth),
-          lastError: null,
-          lastErrorAt: null,
-        },
+        data: { lastRunDate: now, nextRunDate, lastError: null, lastErrorAt: null },
       });
       return { outcome: 'posted', journal };
     }, { timeout: 15000 });
@@ -225,13 +210,14 @@ export interface DueRunResult {
 }
 
 /**
- * Runs every active template that is due at `now`, each in its own transaction, so one failure
- * does not stop the others. Only journal templates run; other types are skipped (reported, not
- * recorded as a failure, since they have no automatic execution at all).
+ * Runs every active template whose due day is the business day of `now` or earlier, one due day each
+ * and each in its own transaction, so one failure does not stop the others. Only journal templates
+ * run; other types are skipped (reported, not recorded as a failure, since they have no automatic
+ * execution at all).
  */
 export async function runDueTemplates(userId: string, now: Date = new Date()): Promise<DueRunResult[]> {
   const due = await prisma.recurringTemplate.findMany({
-    where: { isActive: true, nextRunDate: { lte: now } },
+    where: { isActive: true, nextRunDate: { lt: businessDayRange(businessToday(now)).lt } },
     select: { id: true, name: true, templateType: true },
     orderBy: [{ nextRunDate: 'asc' }, { id: 'asc' }],
   });

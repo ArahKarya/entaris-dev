@@ -22,7 +22,7 @@ const db = vi.hoisted(() => {
 });
 vi.mock('../../lib/prisma', () => ({ prisma: db }));
 vi.mock('../../middleware/auth', () => ({ requireCap: () => (_q: any, _r: any, n: any) => n() }));
-const run = vi.hoisted(() => ({ runRecurringTemplate: vi.fn(), runDueTemplates: vi.fn() }));
+const run = vi.hoisted(() => ({ runRecurringTemplate: vi.fn(), runDueTemplates: vi.fn(), lastPostedDueDay: vi.fn() }));
 vi.mock('../../services/recurringExecute', () => run);
 
 import router from '../recurring';
@@ -56,7 +56,7 @@ const createBody = (templateData: unknown, extra: Record<string, unknown> = {}) 
 });
 
 const stored = (over: Record<string, unknown> = {}) => ({
-  id: TMPL, templateType: 'journal', isActive: true, lastRunDate: null,
+  id: TMPL, templateType: 'journal', frequency: 'monthly', dayOfMonth: 31, isActive: true, lastRunDate: null,
   nextRunDate: new Date('2020-01-31T00:00:00.000Z'), templateData: journal(100, 100), ...over,
 });
 
@@ -69,6 +69,7 @@ beforeEach(() => {
   db._tx.recurringTemplate.create.mockImplementation(async ({ data }: any) => ({ id: TMPL, ...data }));
   db._tx.recurringTemplate.update.mockImplementation(async ({ data }: any) => ({ id: TMPL, ...data }));
   db._tx.recurringTemplate.findUnique.mockResolvedValue(stored());
+  run.lastPostedDueDay.mockResolvedValue(null);
 });
 
 describe('POST /api/recurring', () => {
@@ -76,6 +77,14 @@ describe('POST /api/recurring', () => {
     const r = await call('POST', '/api/recurring', createBody(journal(10000000, 10000000)));
     expect(r.status).toBe(201);
     expect(db._tx.recurringTemplate.create.mock.calls[0][0].data.templateData.items[0]).toEqual({ accountId: A, debit: '10000000.00', credit: '0.00' });
+  });
+
+  it('stores the due day as UTC midnight and the day of the next run as the anchor when none is sent', async () => {
+    await call('POST', '/api/recurring', createBody(journal(5, 5)));
+    await call('POST', '/api/recurring', createBody(journal(5, 5), { nextRunDate: '2099-02-28', dayOfMonth: 31 }));
+    const data = db._tx.recurringTemplate.create.mock.calls.map((c: any) => c[0].data);
+    expect(data[0]).toMatchObject({ nextRunDate: new Date('2099-01-31T00:00:00.000Z'), dayOfMonth: 31 });
+    expect(data[1]).toMatchObject({ nextRunDate: new Date('2099-02-28T00:00:00.000Z'), dayOfMonth: 31 });
   });
 
   it('refuses Dr 10 jt / Cr 9 jt with JOURNAL_UNBALANCED', async () => {
@@ -123,18 +132,28 @@ describe('PUT /api/recurring/:id', () => {
     expect(db._tx.recurringTemplate.update.mock.calls[0][0].data.templateData.items[0].debit).toBe('200.00');
   });
 
-  it('accepts the unchanged date of a scheduler-written next run (stored 19:00Z)', async () => {
+  it('accepts the unchanged date of a next run stored at 19:00Z and normalizes it to its business day', async () => {
     db._tx.recurringTemplate.findUnique.mockResolvedValue(stored({ nextRunDate: new Date('2020-01-31T19:00:00.000Z') }));
     // the form sends the UTC day: 2020-01-31, while the WIB day is 2020-02-01
     const r = await call('PUT', `/api/recurring/${TMPL}`, { nextRunDate: '2020-01-31', templateData: journal(300, 300) });
     expect(r.status).toBe(200);
-    expect(db._tx.recurringTemplate.update.mock.calls[0][0].data.nextRunDate).toEqual(new Date('2020-01-31T19:00:00.000Z'));
+    expect(db._tx.recurringTemplate.update.mock.calls[0][0].data.nextRunDate).toEqual(new Date('2020-02-01T00:00:00.000Z'));
   });
 
-  it('refuses a stale date equal to the day of the last run', async () => {
-    db._tx.recurringTemplate.findUnique.mockResolvedValue(stored({
-      lastRunDate: new Date('2099-03-10T00:00:00.000Z'), nextRunDate: new Date('2099-04-10T00:00:00.000Z'),
-    }));
+  it('keeps the anchor day on an edit that sends no schedule, and takes the date when it is cleared', async () => {
+    db._tx.recurringTemplate.findUnique.mockResolvedValue(stored({ nextRunDate: new Date('2099-02-28T00:00:00.000Z') }));
+    await call('PUT', `/api/recurring/${TMPL}`, { name: 'Sewa baru' });
+    await call('PUT', `/api/recurring/${TMPL}`, { nextRunDate: '2099-03-15' });
+    await call('PUT', `/api/recurring/${TMPL}`, { nextRunDate: '2099-03-15', dayOfMonth: null });
+    const data = db._tx.recurringTemplate.update.mock.calls.map((c: any) => c[0].data);
+    expect(data[0]).toEqual({ name: 'Sewa baru' });
+    expect(data[1].dayOfMonth).toBe(31);
+    expect(data[2].dayOfMonth).toBe(15);
+  });
+
+  it('refuses a stale date equal to the last posted due day', async () => {
+    db._tx.recurringTemplate.findUnique.mockResolvedValue(stored({ nextRunDate: new Date('2099-04-10T00:00:00.000Z') }));
+    run.lastPostedDueDay.mockResolvedValue('2099-03-10');
     const r = await call('PUT', `/api/recurring/${TMPL}`, { nextRunDate: '2099-03-10' });
     expect(r.status).toBe(400);
     expect(r.body.code).toBe('RECURRING_DATE_BEFORE_LAST_RUN');
@@ -146,8 +165,8 @@ describe('PUT /api/recurring/:id', () => {
     expect(r.body.code).toBe('RECURRING_DATE_PAST');
   });
 
-  it('refuses a date before the last run', async () => {
-    db._tx.recurringTemplate.findUnique.mockResolvedValue(stored({ lastRunDate: new Date('2099-03-10T00:00:00.000Z') }));
+  it('refuses a date before the last posted due day', async () => {
+    run.lastPostedDueDay.mockResolvedValue('2099-03-10');
     const r = await call('PUT', `/api/recurring/${TMPL}`, { nextRunDate: '2099-03-01' });
     expect(r.status).toBe(400);
     expect(r.body.code).toBe('RECURRING_DATE_BEFORE_LAST_RUN');
@@ -201,6 +220,21 @@ describe('POST /api/recurring/:id/execute', () => {
     const r = await call('POST', `/api/recurring/${TMPL}/execute`);
     expect(r.status).toBe(400);
     expect(r.body).toMatchObject({ code: 'JOURNAL_UNBALANCED' });
+  });
+
+  it('refuses a template that is not due yet with RECURRING_NOT_DUE and its next due day', async () => {
+    run.runRecurringTemplate.mockResolvedValue({ outcome: 'not_due', dueDay: '2099-02-28' });
+    const r = await call('POST', `/api/recurring/${TMPL}/execute`);
+    expect(r.status).toBe(400);
+    expect(r.body).toMatchObject({ code: 'RECURRING_NOT_DUE', error: 'Template belum jatuh tempo; jatuh tempo berikutnya 2099-02-28.' });
+  });
+
+  it('answers 200 RECURRING_ALREADY_RAN with the journal when the due day is already posted', async () => {
+    run.runRecurringTemplate.mockResolvedValue({ outcome: 'already_ran', journal: { id: 'je-1' }, dueDay: '2099-01-31' });
+    const r = await call('POST', `/api/recurring/${TMPL}/execute`);
+    expect(r.status).toBe(200);
+    expect(r.body).toMatchObject({ success: false, code: 'RECURRING_ALREADY_RAN', result: { id: 'je-1' } });
+    expect(r.body.message).toContain('2099-01-31');
   });
 
   it('returns 404 for an unknown template', async () => {

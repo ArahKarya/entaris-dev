@@ -44,7 +44,8 @@ Toolset **kas-bank** memungkinkan AIRA membaca dan mengoperasikan arus kas Entar
 
 **Transaksi Berulang**
 - Template (`rec_create`) dengan frekuensi `daily/weekly/monthly/quarterly/yearly`. Hanya tipe **`journal`** yang bisa dieksekusi; tipe `sales_invoice`/`purchase_invoice` tersimpan tetapi eksekusi mengembalikan `success=false`.
-- Eksekusi otomatis dilakukan scheduler harian 02:00. `rec_execute` menjalankan **satu** template sekarang (bertanggal hari ini). Endpoint massal `POST /api/recurring/run-due` sengaja **tidak** menjadi tool (lihat DENYLIST).
+- Jatuh tempo = tanggal WIB `nextRunDate`; jurnal **bertanggal jatuh tempo**, bukan tanggal dijalankan, dan jadwal maju satu periode dari jatuh tempo itu. Bulanan/triwulan/tahunan memegang tanggal jangkar (`dayOfMonth`): 31 Jan, 28 Feb, 31 Mar.
+- Eksekusi otomatis dilakukan scheduler harian 02:00, satu jatuh tempo per template per kali jalan. `rec_execute` memposting jatuh tempo berjalan **satu** template sekarang: sebelum jatuh tempo ditolak (`RECURRING_NOT_DUE`), dan jatuh tempo yang sudah punya jurnal aktif tidak diposting lagi (`RECURRING_ALREADY_RAN`). Endpoint massal `POST /api/recurring/run-due` sengaja **tidak** menjadi tool (lihat DENYLIST).
 - `rec_create`, `rec_update` dan `rec_delete` tidak draft-capable: selalu masuk antrean persetujuan.
 - `rec_delete` hanyalah soft delete (`isActive=false`); aktifkan lagi lewat `rec_update`.
 
@@ -1704,7 +1705,7 @@ Akun kas/bank yang valid = akun detail (non-grup) aktif yang dipetakan sebagai K
 
 ### rec_create
 
-**Ringkasan:** Membuat template transaksi berulang. Hanya templateType journal yang dapat dieksekusi otomatis; tipe sales_invoice/purchase_invoice tersimpan tetapi eksekusinya belum didukung. templateData journal berisi narration dan items (accountId, debit, credit, partyId, description).
+**Ringkasan:** Membuat template transaksi berulang. Jurnalnya bertanggal jatuh tempo (nextRunDate), lalu jadwal maju satu periode dari jatuh tempo itu; tanggal 29-31 jatuh di hari terakhir pada bulan yang lebih pendek (31 Jan, 28 Feb, 31 Mar). Hanya templateType journal yang dapat dieksekusi otomatis; tipe sales_invoice/purchase_invoice tersimpan tetapi eksekusinya belum didukung. templateData journal berisi narration dan items (accountId, debit, credit, partyId, description).
 
 - **Risk / tier:** `write` / Draft/Approve
 - **Draft-capable:** tidak (efek langsung)
@@ -1719,8 +1720,8 @@ Akun kas/bank yang valid = akun detail (non-grup) aktif yang dipetakan sebagai K
 | `name` | body | `string` | ya | Nama template. |
 | `templateType` | body | enum: `journal`, `sales_invoice`, `purchase_invoice` | ya | journal \| sales_invoice \| purchase_invoice (hanya journal yang bisa dieksekusi). |
 | `frequency` | body | enum: `daily`, `weekly`, `monthly`, `quarterly`, `yearly` | ya | daily \| weekly \| monthly \| quarterly \| yearly. |
-| `dayOfMonth` | body | `number` | tidak | Tanggal jalan dalam bulan untuk monthly/quarterly (opsional). |
-| `nextRunDate` | body | `date` | ya | YYYY-MM-DD, tidak boleh sudah lewat. |
+| `dayOfMonth` | body | `number` | tidak | Tanggal jatuh tempo dalam bulan (1-31) untuk monthly/quarterly; bila kosong diisi dari tanggal nextRunDate. yearly selalu mengikuti nextRunDate. |
+| `nextRunDate` | body | `date` | ya | Jatuh tempo pertama (YYYY-MM-DD, WIB), tidak boleh sudah lewat; menjadi tanggal jurnal pertama. |
 | `templateData` | body | `object` | ya | Data template. Untuk journal: { narration, items: [{ accountId, debit, credit, description? }] } (minimal 2 baris, seimbang persis, angka 2 desimal; tanpa partyId; akun kontrol/pajak ditolak). Divalidasi saat disimpan. |
 | `templateData.narration` | body | `string` | ya |  |
 | `templateData.items` | body | `array<object>` | ya |  |
@@ -1758,7 +1759,7 @@ Akun kas/bank yang valid = akun detail (non-grup) aktif yang dipetakan sebagai K
 
 **Isi hasil:** Template yang dibuat. HTTP 201.
 
-**Efek pembukuan/stok:** Tidak ada efek GL/stok saat template disimpan. Perubahan template lewat AIRA menunggu persetujuan manusia untuk aktor level Standar (aktor level direct atau alat yang dipin otomatis mengeksekusinya segera). Jurnal baru dibuat nanti oleh eksekusi template (scheduler harian 02:00 atau rec_execute).
+**Efek pembukuan/stok:** Tidak ada efek GL/stok saat template disimpan. Perubahan template lewat AIRA menunggu persetujuan manusia untuk aktor level Standar (aktor level direct atau alat yang dipin otomatis mengeksekusinya segera). Jurnal baru dibuat nanti oleh eksekusi template (scheduler harian 02:00 atau rec_execute), bertanggal jatuh temponya.
 
 **Teks konfirmasi:** Buat template berulang {name} ({templateType}, {frequency}) mulai {nextRunDate}. Setujui?
 
@@ -1821,7 +1822,7 @@ Akun kas/bank yang valid = akun detail (non-grup) aktif yang dipetakan sebagai K
 
 ### rec_execute
 
-**Ringkasan:** Menjalankan satu template berulang sekarang. Tipe journal diposting lewat jalur posting bersama sebagai Jurnal Umum bertanggal hari ini (WIB), sumber RECURRING dengan kunci RECURRING:<id template>:<tanggal>. Setelah berhasil, lastRunDate dan nextRunDate maju satu periode dan lastError dikosongkan. Bila gagal, tidak ada jurnal, jadwal tidak maju, alasan disimpan di lastError template, dan Admin/Akuntan mendapat satu notifikasi per template per hari. Satu template hanya diposting sekali per hari bisnis: selama jurnal aktif hari itu ada, eksekusi kedua tidak memposting apa pun (RECURRING_ALREADY_RAN); batalkan jurnal itu dulu bila ingin menjalankan ulang.
+**Ringkasan:** Memposting jatuh tempo berjalan (nextRunDate) satu template berulang sekarang. Tipe journal diposting lewat jalur posting bersama sebagai Jurnal Umum bertanggal jatuh tempo itu (WIB), bukan tanggal dijalankan, sumber RECURRING dengan kunci RECURRING:<id template>:<tanggal jatuh tempo>. Setelah berhasil, nextRunDate maju satu periode dari jatuh tempo itu, lastRunDate diisi waktu jalan, dan lastError dikosongkan. Satu jatuh tempo per eksekusi: template yang tertinggal beberapa periode menyusul satu per satu. Sebelum jatuh tempo ditolak (RECURRING_NOT_DUE). Bila gagal, tidak ada jurnal, jadwal tidak maju, alasan disimpan di lastError template, dan Admin/Akuntan mendapat satu notifikasi per template per hari. Satu jatuh tempo hanya diposting sekali: selama jurnal aktifnya ada, eksekusi tidak memposting apa pun (RECURRING_ALREADY_RAN).
 
 - **Risk / tier:** `critical` / Wajib-Approve
 - **Draft-capable:** tidak (efek langsung)
@@ -1854,20 +1855,21 @@ Akun kas/bank yang valid = akun detail (non-grup) aktif yang dipetakan sebagai K
   "kind": "action",
   "status": "pending_approval",
   "approvalId": "<id>",
-  "confirm": "Jalankan template berulang <id> sekarang? Jurnal akan langsung diposting."
+  "confirm": "Jalankan template berulang <id> sekarang? Jurnal bertanggal jatuh tempo berjalan akan langsung diposting."
 }
 ```
 
-**Isi hasil:** { success: true, result (jurnal) }; sudah dijalankan hari ini = HTTP 200 { success: false, code: RECURRING_ALREADY_RAN, message, result (jurnal hari itu) } tanpa posting; gagal = HTTP 400 { error, code } (alasan juga tersimpan di lastError template).
+**Isi hasil:** { success: true, result (jurnal) }; jatuh tempo berjalan sudah punya jurnal = HTTP 200 { success: false, code: RECURRING_ALREADY_RAN, message, result (jurnal itu) } tanpa posting; belum jatuh tempo atau gagal = HTTP 400 { error, code } (alasan gagal juga tersimpan di lastError template; belum jatuh tempo tidak).
 
-**Efek pembukuan/stok:** Tipe journal: membuat Jurnal Umum berstatus Submitted dan memposting ke buku besar sesuai baris template (DR/CR menurut templateData); saldo akun diperbarui. Saat dieksekusi, template diperiksa ulang: seimbang tepat, maksimal 2 desimal, tanpa pihak, tanpa akun kontrol/pajak, tahun buku dan kunci periode hari ini. Tipe invoice: tidak ada efek (RECURRING_TYPE_UNSUPPORTED).
+**Efek pembukuan/stok:** Tipe journal: membuat Jurnal Umum berstatus Submitted dan memposting ke buku besar sesuai baris template (DR/CR menurut templateData); saldo akun diperbarui. Saat dieksekusi, template diperiksa ulang: seimbang tepat, maksimal 2 desimal, tanpa pihak, tanpa akun kontrol/pajak, tahun buku dan kunci periode tanggal jatuh tempo. Tipe invoice: tidak ada efek (RECURRING_TYPE_UNSUPPORTED).
 
-**Teks konfirmasi:** Jalankan template berulang {id} sekarang? Jurnal akan langsung diposting.
+**Teks konfirmasi:** Jalankan template berulang {id} sekarang? Jurnal bertanggal jatuh tempo berjalan akan langsung diposting.
 
 **Prasyarat**
 
 - Template bertipe journal dengan items valid
-- Periode fiskal terbuka
+- Sudah jatuh tempo: nextRunDate (WIB) hari ini atau sebelumnya
+- Periode fiskal tanggal jatuh tempo terbuka
 
 **Error umum**
 
@@ -1877,14 +1879,15 @@ Akun kas/bank yang valid = akun detail (non-grup) aktif yang dipetakan sebagai K
 - 400 ACCOUNT_CONTROL / ACCOUNT_INACTIVE / ACCOUNT_GROUP / ACCOUNT_NOT_FOUND: akun template tidak boleh diposting (akun kontrol/pajak, akun aset tetap, akumulasi penyusutan, uang jaminan proyek, dan hutang reimburse karyawan, nonaktif, grup, atau terhapus)
 - 400 RECURRING_TYPE_MISMATCH: data template tidak sesuai tipenya
 - 400 RECURRING_TYPE_UNSUPPORTED: tipe selain journal belum bisa dieksekusi
-- 400 FISCAL_YEAR_MISSING / PERIOD_CLOSED / PERIOD_LOCKED: belum ada tahun buku untuk hari ini, tahun bukunya tertutup, atau tanggal hari ini terkunci
-- 200 RECURRING_ALREADY_RAN: template sudah dijalankan hari ini (jurnal aktif ada); tidak ada posting, jadwal dan lastError tidak berubah. Batalkan jurnal itu dulu bila ingin menjalankan ulang
+- 400 FISCAL_YEAR_MISSING / PERIOD_CLOSED / PERIOD_LOCKED: belum ada tahun buku untuk tanggal jatuh tempo, tahun bukunya tertutup, atau tanggal itu terkunci
+- 400 RECURRING_NOT_DUE: belum jatuh tempo (pesan memuat tanggalnya); tidak ada posting, jadwal dan lastError tidak berubah
+- 200 RECURRING_ALREADY_RAN: jatuh tempo berjalan sudah punya jurnal aktif; tidak ada posting, jadwal dan lastError tidak berubah. Batalkan jurnal itu dulu bila ingin menjalankan ulang
 
 **Tool terkait:** [`rec_list`](#rec_list), [`rec_update`](#rec_update)
 
 ### rec_list
 
-**Ringkasan:** Daftar semua template transaksi berulang (nama, tipe, frekuensi, tanggal jalan berikutnya, status aktif).
+**Ringkasan:** Daftar semua template transaksi berulang (nama, tipe, frekuensi, jatuh tempo berikutnya nextRunDate, tanggal jangkar dayOfMonth, status aktif, lastError). Template sudah jatuh tempo bila tanggal nextRunDate (WIB) hari ini atau sebelumnya; jurnalnya nanti bertanggal nextRunDate itu.
 
 - **Risk / tier:** `read` / Auto
 - **Roles & izin:** Admin, Accountant (modul `recurring` / `view`)
@@ -1934,7 +1937,7 @@ Akun kas/bank yang valid = akun detail (non-grup) aktif yang dipetakan sebagai K
 | `name` | body | `string` | tidak | Nama. |
 | `templateType` | body | enum: `journal`, `sales_invoice`, `purchase_invoice` | tidak |  |
 | `frequency` | body | enum: `daily`, `weekly`, `monthly`, `quarterly`, `yearly` | tidak |  |
-| `dayOfMonth` | body | `number` | tidak |  |
+| `dayOfMonth` | body | `number` | tidak | Tanggal jatuh tempo dalam bulan (1-31) untuk monthly/quarterly. Mengubah nextRunDate saja tidak mengubahnya: kirim juga bila tanggal bulanannya berubah; null = ambil dari nextRunDate. yearly selalu mengikuti nextRunDate. |
 | `nextRunDate` | body | `date` | tidak |  |
 | `templateData` | body | `object` | tidak | Data template. Untuk journal: { narration, items: [{ accountId, debit, credit, description? }] } (minimal 2 baris, seimbang persis, angka 2 desimal; tanpa partyId; akun kontrol/pajak ditolak). Divalidasi saat disimpan. |
 | `templateData.narration` | body | `string` | ya |  |
@@ -1980,7 +1983,8 @@ Akun kas/bank yang valid = akun detail (non-grup) aktif yang dipetakan sebagai K
 - 400 JOURNAL_UNBALANCED / LINES_TOO_FEW / LINE_*: baris jurnal template tidak valid
 - 400 ACCOUNT_CONTROL / ACCOUNT_*: akun kontrol/pajak/grup/nonaktif ditolak, begitu juga akun aset tetap, akumulasi penyusutan, uang jaminan proyek, dan hutang reimburse karyawan (penyusutan lewat modul Aset Tetap)
 - 400 PARTY_NOT_ALLOWED: template tidak boleh membawa pihak
-- 400 RECURRING_DATE_PAST / RECURRING_DATE_BEFORE_LAST_RUN: tanggal berikutnya tidak valid
+- 400 RECURRING_DATE_PAST: tanggal berikutnya sudah lewat
+- 400 RECURRING_DATE_BEFORE_LAST_RUN: tanggal berikutnya belum melewati jatuh tempo terakhir yang sudah punya jurnal aktif
 - 404: template tidak ditemukan (rec_update)
 
 **Tool terkait:** [`rec_list`](#rec_list), [`rec_delete`](#rec_delete)

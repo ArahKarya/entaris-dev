@@ -3,7 +3,7 @@
 // failing silently on its due date. Journal lines go through the one line validator.
 
 import { BusinessError } from './errors';
-import { businessDayOf, businessToday, parseDateParam } from './businessDate';
+import { businessDateValue, businessDayOf, businessToday, parseDateParam } from './businessDate';
 import { journalLineIssueMessage, validateJournalLines } from './journalLineRules';
 
 export const RECURRING_DATE_INVALID = 'RECURRING_DATE_INVALID';
@@ -12,16 +12,23 @@ export const RECURRING_DATE_BEFORE_LAST_RUN = 'RECURRING_DATE_BEFORE_LAST_RUN';
 export const RECURRING_TYPE_MISMATCH = 'RECURRING_TYPE_MISMATCH';
 /** Run of a template whose type has no automatic execution (only 'journal' posts). */
 export const RECURRING_TYPE_UNSUPPORTED = 'RECURRING_TYPE_UNSUPPORTED';
+/** Stored frequency outside the save-time list (a row written outside the API). */
+export const RECURRING_FREQUENCY_INVALID = 'RECURRING_FREQUENCY_INVALID';
 export const RECURRING_PARTY_NOT_ALLOWED = 'PARTY_NOT_ALLOWED';
-/** Manual run on a business day that already has an active journal of the template (200, nothing posted). */
+/** Manual run of a due day that already has an active journal of the template (200, nothing posted). */
 export const RECURRING_ALREADY_RAN = 'RECURRING_ALREADY_RAN';
+/** Manual run before the template's next due day (400, nothing posted or recorded). */
+export const RECURRING_NOT_DUE = 'RECURRING_NOT_DUE';
 
 export interface NextRunDateInput {
   /** YYYY-MM-DD as sent by the client. */
   nextRunDate: string;
   now?: Date;
-  /** Stored last run; the next run must be after the day of the last run, so a posted period is never queued again. */
-  lastRunDate?: Date | null;
+  /**
+   * Latest due day that already has an active journal (lastPostedDueDay). The next run must be after it,
+   * so a posted period is never queued again. Not the day of the last run: a late run posts an older due day.
+   */
+  lastPostedDay?: string | null;
   /** Stored next run; sending it back unchanged (an edit that leaves the date alone) is always accepted. */
   previousNextRunDate?: Date | null;
 }
@@ -38,15 +45,16 @@ export function checkNextRunDate(input: NextRunDateInput): NextRunDateResult {
     return { ok: false, code: RECURRING_DATE_INVALID, message: 'Tanggal berikutnya harus berupa tanggal kalender yang valid (YYYY-MM-DD).' };
   }
   const date = new Date(`${day}T00:00:00.000Z`);
-  // The edit form sends back the UTC day of the stored instant, which is the day before the WIB day for
-  // runs the scheduler advanced at 02:00 WIB; either form of the stored value counts as unchanged.
+  // The schedule is stored as UTC midnight of its business day. An instant written before that rule
+  // (02:00 WIB, 19:00Z the day before) may come back as its UTC day: either form counts as unchanged,
+  // and the business day is what is kept.
   const prev = input.previousNextRunDate;
-  if (prev && (businessDayOf(prev) === day || prev.toISOString().slice(0, 10) === day)) return { ok: true, date: prev };
+  if (prev && (businessDayOf(prev) === day || prev.toISOString().slice(0, 10) === day)) return { ok: true, date: businessDateValue(prev) };
   if (day < businessToday(input.now)) {
     return { ok: false, code: RECURRING_DATE_PAST, message: 'Tanggal berikutnya tidak boleh sudah lewat.' };
   }
-  if (input.lastRunDate && day <= businessDayOf(input.lastRunDate)) {
-    return { ok: false, code: RECURRING_DATE_BEFORE_LAST_RUN, message: 'Tanggal berikutnya harus setelah tanggal eksekusi terakhir.' };
+  if (input.lastPostedDay && day <= input.lastPostedDay) {
+    return { ok: false, code: RECURRING_DATE_BEFORE_LAST_RUN, message: `Tanggal berikutnya harus setelah jatuh tempo terakhir yang sudah punya jurnal (${input.lastPostedDay}).` };
   }
   return { ok: true, date };
 }

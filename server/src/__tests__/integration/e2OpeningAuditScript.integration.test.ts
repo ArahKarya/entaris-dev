@@ -14,7 +14,8 @@
  * - The dry run writes nothing; --apply keys the single-two-line-opening rows only, with one audit
  *   row each naming the accountant; --key-journal keys a named patch-delta journal; a named journal
  *   with several targets, or two journals of one target, refuse the run and nothing is keyed.
- * - Duplicate active RECURRING keys are found (exit 1 of the script), and are gone once one is cancelled.
+ * - Duplicate active keys are found (exit 1 of the script), and are gone once one is cancelled. The
+ *   fixture uses an OPENING key: active RECURRING keys are unique in the database (10.R1a).
  * - A row entered before an old PATCH opening, though dated after it, makes the opening patch-delta.
  * - A deposit opening owned by a deposit Payment (SYSTEM_DOC) is never keyed nor retyped, even when named.
  */
@@ -321,21 +322,21 @@ d('legacy opening-balance audit (E2-R11 migration, PR-5.6)', () => {
     });
   });
 
-  it('finds duplicate active RECURRING keys (the script exits 1), and not once one is cancelled', async () => {
+  it('finds duplicate active keys (the script exits 1), and not once one is cancelled', async () => {
     await inRollback(async (tx) => {
       const b = await books(tx);
       const cash = await b.account();
       const expense = await b.account();
-      const key = `RECURRING:${tag()}:${Y}-03-10`;
+      const key = `OPENING:ACCOUNT:${tag()}`;
       const run = (status?: DocumentStatus) => b.journal({
-        day: `${Y}-03-10`, narration: 'Sewa', sourceType: 'RECURRING', sourceKey: key, status,
+        day: `${Y}-03-10`, narration: 'Saldo awal', sourceType: 'OPENING', sourceKey: key, status,
         lines: [{ accountId: expense, debit: 10 }, { accountId: cash, credit: 10 }],
       });
       const first = await run();
       const second = await run();
 
       const dup = (await findActiveDuplicateKeys(tx)).find((r) => r.sourceKey === key);
-      expect(dup).toMatchObject({ sourceType: 'RECURRING', entryNumbers: [first.entryNumber, second.entryNumber].sort() });
+      expect(dup).toMatchObject({ sourceType: 'OPENING', entryNumbers: [first.entryNumber, second.entryNumber].sort() });
       const report = await planOpeningBalanceAudit(tx, opts);
       expect(report.duplicates.some((r) => r.sourceKey === key)).toBe(true);
       expect(openingAuditExitCode(report.duplicates)).toBe(1);
