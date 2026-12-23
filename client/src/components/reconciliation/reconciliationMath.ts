@@ -66,11 +66,16 @@ const RECON_ERROR_KEYS = {
   RECON_ENTRY_AFTER_STATEMENT: 'finance:reconciliationErrors.entryAfterStatement',
   RECON_ENTRY_ALREADY_MATCHED: 'finance:reconciliationErrors.entryAlreadyMatched',
   RECON_NOT_BALANCED: 'finance:reconciliationErrors.notBalanced',
+  RECON_ITEM_MATCHED: 'finance:reconciliationErrors.itemMatched',
+  RECON_ITEM_NOT_FOUND: 'finance:reconciliationErrors.itemNotFound',
   RECON_STATEMENT_DATE_INVALID: 'finance:reconciliationErrors.statementDateInvalid',
   CASH_ACCOUNT_NOT_MAPPED: 'finance:reconciliationErrors.cashAccountNotMapped',
 } as const;
 
 type ReconErrorCode = keyof typeof RECON_ERROR_KEYS;
+const STALE_CODES: ReadonlySet<ReconErrorCode> = new Set([
+  'RECON_ENTRY_ALREADY_MATCHED', 'RECON_NOT_BALANCED', 'RECON_ITEM_MATCHED', 'RECON_ITEM_NOT_FOUND',
+]);
 type ApiError = { response?: { data?: { error?: unknown; code?: unknown } } };
 
 /** The refusal code of a reconciliation request, if the server sent a known one. */
@@ -82,7 +87,7 @@ export function reconciliationErrorCode(err: unknown): ReconErrorCode | null {
 /** Refusals that mean another user or a posting changed the figures: the workspace reloads them. */
 export const isStaleFigureRefusal = (err: unknown) => {
   const code = reconciliationErrorCode(err);
-  return code === 'RECON_ENTRY_ALREADY_MATCHED' || code === 'RECON_NOT_BALANCED';
+  return code !== null && STALE_CODES.has(code);
 };
 
 /** The server's message, else the translated text of its code, else `fallback`. */

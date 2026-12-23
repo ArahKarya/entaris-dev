@@ -2251,7 +2251,9 @@
     "entryAlreadyMatched": "This book transaction is already matched in another reconciliation. Remove that match first.",
     "notBalanced": "The reconciliation does not balance. It can be completed only at a 0.00 difference.",
     "statementDateInvalid": "Invalid statement date.",
-    "cashAccountNotMapped": "This account is not mapped as Cash & Bank. Map it in Settings > System Accounts."
+    "cashAccountNotMapped": "This account is not mapped as Cash & Bank. Map it in Settings > System Accounts.",
+    "itemMatched": "This statement item is already matched. Remove its match first.",
+    "itemNotFound": "Statement item not found; it may have been deleted."
   },
   "reconciliationModal": {
     "created": "Reconciliation created.",
@@ -2291,7 +2293,11 @@
       "itemsFailed": "Could not add the items.",
       "itemRequired": "Fill in at least one item.",
       "noUnmatched": "There are no unmatched statement items. Add statement items first.",
-      "noSameAmount": "No unmatched statement item has the amount {{amount}}. A match needs exactly the same amount."
+      "noSameAmount": "No unmatched statement item has the amount {{amount}}. A match needs exactly the same amount.",
+      "itemUpdated": "Statement item updated.",
+      "itemUpdateFailed": "Could not update the item.",
+      "itemDeleted": "Statement item deleted.",
+      "itemDeleteFailed": "Could not delete the item."
     },
     "back": "Back",
     "breadcrumb": "Bank Reconciliation",
@@ -2388,6 +2394,23 @@
       "outstandingBook_other": "− Unmatched book transactions ({{count, number}})",
       "statement": "Statement balance",
       "difference": "Difference"
+    },
+    "editItemLabel": "Edit {{item}}",
+    "deleteItemLabel": "Delete {{item}}",
+    "suggestion": {
+      "entry": "Suggested: {{entry}}",
+      "certain": "the only possible pair",
+      "check_one": "check first, {{count, number}} candidate",
+      "check_other": "check first, {{count, number}} candidates",
+      "use": "Use suggestion",
+      "useLabel": "Match {{item}} with {{entry}} {{date}}",
+      "none": "No book transaction has this amount",
+      "failed": "Match suggestions could not be loaded."
+    },
+    "deleteItemDialog": {
+      "title": "Delete statement item",
+      "description": "Delete {{item}} ({{amount}}) from this reconciliation? The other items stay as they are.",
+      "confirm": "Delete"
     }
   },
   "recurringTemplateModal": {
