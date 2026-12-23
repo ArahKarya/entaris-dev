@@ -324,6 +324,13 @@ d('Option batas_pending', () => {
     const colleague = await airaAccountant(c.tx, 'direct');
     expect((await mcp.call(c.token, 'pi_create', c.purchase(1_023), { uid: colleague.userId, ch: 'telegram' })).body).toMatchObject({ ok: true, status: 202 });
 
+    // Approving a call that waited, whose route asks for approval of its document, takes no extra place.
+    const session = { userId: c.accountant.userId, role: c.accountant.role, via: 'mcp' as const, mcpTool: 'do_create' };
+    const document = { documentType: 'DeliveryOrder' as const, payload: {}, amount: 0, requestedBy: c.accountant.userId };
+    await expect(queueApproval(c.tx, { ...document, session })).rejects.toMatchObject({ code: 'AIRA_PENDING_LIMIT' });
+    const { id: followUp } = await queueApproval(c.tx, { ...document, session: { ...session, mcpApprovalId: ids[0] } });
+    await c.tx.approvalRequest.delete({ where: { id: followUp } });
+
     // One is decided: the same call with the same key goes through.
     expect((await mcp.api(c.approver, 'POST', `/approvals/requests/${ids[0]}/reject`, { notes: 'Tidak jadi' })).status).toBe(200);
     await c.level('standard');

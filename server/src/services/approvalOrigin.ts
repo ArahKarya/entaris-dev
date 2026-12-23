@@ -42,7 +42,8 @@ async function assertRoomForRequest(tx: Tx, requestedBy: string): Promise<void> 
 
 /** Origin columns of a request made or resubmitted for `requestedBy` in `session`. Throws AIRA_PENDING_LIMIT (409). */
 export async function requestOriginInTx(tx: Tx, session: RequestSession | undefined, requestedBy: string): Promise<RequestOrigin> {
-  if (session?.via === 'mcp') await assertRoomForRequest(tx, requestedBy);
+  // A call approved by a person that asks for its document's own approval replaces the request it came from.
+  if (session?.via === 'mcp' && !session.mcpApprovalId) await assertRoomForRequest(tx, requestedBy);
   return {
     via: session?.via ?? null,
     mcpTokenId: session?.mcpTokenId ?? null,
