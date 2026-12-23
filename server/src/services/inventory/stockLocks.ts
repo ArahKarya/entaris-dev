@@ -58,7 +58,7 @@
  *   it settles (0, id order: lockRevisionCreditsInTx, PR-8.P9) -> AR -> the sales invoices it settles
  *   in id order, or the purchase invoices it settles in id order (1a) -> journal void and revision
  *   credit release journal (accounts, locked together in id order) -> allocation reversal and the
- *   party opening -> credit release (party) (routes/payments.ts, services/paymentAllocation.ts
+ *   party opening -> credit release (party) (services/paymentCancel.ts, services/paymentAllocation.ts
  *   lockPaymentReversalInTx, PR-8.P3b).
  * - Customer / Vendor refund: source payment (0) -> AR -> the sales invoices the source still
  *   settles, in id order, or the purchase invoices it still settles in id order (1a) -> PAY number ->
@@ -68,7 +68,7 @@
  * - Refund cancel: source payment (0, the parent) -> the refund's cancel claim (0, the child) -> AR ->
  *   the sales invoices it reopened in id order, or those purchase invoices in id order (1a) ->
  *   journal void (accounts) -> invoices settled again -> the party opening taken again
- *   (routes/payments.ts, services/paymentRefund.ts cancelPaymentRefundInTx, PR-8.P5).
+ *   (services/paymentCancel.ts, services/paymentRefund.ts cancelPaymentRefundInTx, PR-8.P5).
  * - Deposit apply: deposit (0) -> AR -> SI (Customer), or PI (1a) (Supplier) -> JV number -> accounts
  *   (services/depositSettlement.ts).
  * - Deposit offset: deposit (0) -> AR -> SI in id order (Customer), or PI in id order (1a)

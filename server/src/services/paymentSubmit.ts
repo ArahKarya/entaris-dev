@@ -551,7 +551,7 @@ export async function submitPaymentInTx(
 
   // The deposit credit of the overpaid rest: a deposit Payment without a journal of its own (the
   // deposit line above posts it), owned by this payment through source_payment_id. Cancelling this
-  // payment releases it (routes/payments.ts); the deposit menus refuse to cancel it.
+  // payment releases it (services/paymentCancel.ts); the deposit menus refuse to cancel it.
   const depositCredit = creditNumber
     ? await createDepositCreditInTx(tx, {
         side: body.paymentType === 'Receive' ? 'CUSTOMER' : 'VENDOR',
