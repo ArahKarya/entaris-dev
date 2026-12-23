@@ -43,6 +43,7 @@ Langkah: `payreq_settlement_save` (draf realisasi) → `payreq_settlement_submit
 | `payreq_approve` persetujuan terakhir REIMBURSEMENT (akrual, lihat di bawah) | Akun biaya per baris (dikelompokkan per akun) | Hutang Reimburse Karyawan |
 | `payreq_pay` REIMBURSEMENT yang sudah diakrualkan | Hutang Reimburse Karyawan | Kas/Bank (akun CASH) yang dipilih |
 | `payreq_pay` jenis biasa (REIMBURSEMENT tanpa akrual, VENDOR_PAYMENT, OTHER) | Akun biaya per baris (dikelompokkan per akun) | Kas/Bank (akun CASH) yang dipilih |
+| `payreq_pay` untuk Invoice Pembelian (`purchaseInvoiceId`) | Hutang Usaha | Kas/Bank (akun CASH); Payment `PAY-…` dialokasikan ke Invoice itu |
 | `payreq_pay` CASH_ADVANCE / TRAVEL | Uang Muka Karyawan 1.5.6 | Kas/Bank (akun CASH) |
 | `payreq_cancel_payment` | (void jurnal pembayaran) | (void jurnal pembayaran) |
 | `payreq_settlement_post`, realisasi R vs uang muka A | Akun biaya per baris (R) | Uang Muka Karyawan 1.5.6 sebesar min(R, A) |
@@ -86,12 +87,20 @@ Aturan penting: setiap jurnal seimbang; hanya pertanggungjawaban dan akrual reim
 
 - **Nomor tagihan** (`vendorInvoiceNo`) = nomor yang tertulis di tagihan Supplier. `payreq_submit` jenis VENDOR_PAYMENT menolak pengajuan tanpa Supplier (`VENDOR_PAYEE_REQUIRED`) atau tanpa nomor (`VENDOR_INVOICE_NO_REQUIRED`); draf boleh tanpa keduanya. Satu nomor hanya untuk satu pengajuan aktif per Supplier, termasuk draf, tanpa membedakan huruf besar dan kecil (`VENDOR_INVOICE_NO_USED`). Nomor bebas lagi sesudah pengajuannya ditolak atau dibatalkan.
 - **Kemungkinan tagihan ganda**: pengajuan ke Supplier yang masih punya Invoice Pembelian terbuka dengan nominal ±1% (terhadap total atau sisa Invoice) dan tanggal dari 60 hari sebelum tanggal belanja pertama sampai 60 hari sesudah tanggal belanja terakhir. Pengaju hanya mendapat `warnings`. Keuangan melihat Invoice-nya di `payreq_get` `duplicateBills`, dan `payreq_approve` tahap Keuangan serta `payreq_pay` ditolak 409 `VENDOR_BILL_DUPLICATE` sampai dikonfirmasi.
-- **Konfirmasi**: tampilkan `duplicateBills` kepada pengguna dan tanyakan apakah tagihannya sama. Bila sama, jangan dilanjutkan: tolak atau batalkan pengajuannya dan bayar Invoice lewat `pay_record`. Bila berbeda, kirim `duplicateReason` (alasan dari pengguna) dan `duplicateInvoices` (semua nomor di `duplicateBills`). Alasannya tersimpan di riwayat. Invoice yang sudah dikonfirmasi saat disetujui tidak ditanyakan lagi saat dibayar; Invoice baru yang mirip ditanyakan. Pengajuan yang dikembalikan lalu diajukan ulang dikonfirmasi dari awal.
+- **Konfirmasi**: tampilkan `duplicateBills` kepada pengguna dan tanyakan apakah tagihannya sama. Bila sama, jangan dilanjutkan: kembalikan (`payreq_return`) supaya pengaju mengubahnya menjadi pembayaran Invoice itu (di bawah), atau tolak pengajuannya dan bayar Invoice lewat `pay_record`. Bila berbeda, kirim `duplicateReason` (alasan dari pengguna) dan `duplicateInvoices` (semua nomor di `duplicateBills`). Alasannya tersimpan di riwayat. Invoice yang sudah dikonfirmasi saat disetujui tidak ditanyakan lagi saat dibayar; Invoice baru yang mirip ditanyakan. Pengajuan yang dikembalikan lalu diajukan ulang dikonfirmasi dari awal.
+
+### Membayar Invoice Pembelian lewat pengajuan
+
+- **Kapan**: tagihannya sudah dicatat sebagai Invoice Pembelian dan pembayarannya perlu persetujuan. Bebannya sudah dibukukan di Invoice, jadi pengajuan ini hanya melunasi hutang.
+- **Cara**: `payreq_create` jenis VENDOR_PAYMENT dengan `payeeKind` VENDOR, `partyId` Supplier Invoice itu, `purchaseInvoiceId` (dari `pi_list`), `invoiceAmount` maksimal sisa Invoice, dan `lines` []. Nomor tagihan, tanggal belanja, dan akun biaya tidak diperlukan. Pengaju butuh izin melihat Invoice Pembelian (`PR_INVOICE_FORBIDDEN`). Satu Invoice boleh dibayar bertahap lewat beberapa pengajuan; `warnings` menyebut pengajuan lain untuk Invoice yang sama.
+- **Pemeriksaan sisa**: saat disimpan, diajukan, disetujui Keuangan, dan dibayar. Invoice yang sudah lunas ditolak `PR_INVOICE_NOT_OPEN`; sisa yang lebih kecil dari nominal ditolak `PR_INVOICE_OVER_OUTSTANDING`. Pengajuan yang sudah APPROVED tidak bisa diubah: pengaju membatalkannya lalu mengajukan sebesar sisanya.
+- **Bayar**: `payreq_pay` membuat Payment `PAY-…` dan jurnalnya; `payreq_get` memuatnya di `payment` dan `journalEntry`. Jangan mencatatnya lagi lewat `pay_record`.
+- **Batal**: hanya `payreq_cancel_payment` (butuh `doc.cancel`); Payment batal, sisa Invoice kembali, dan pengajuan kembali ke APPROVED. `pay_cancel` menolak Payment ini (`PAYMENT_OF_REQUEST`).
 
 ### Jebakan umum
 
 - **Lampiran** (nota/kuitansi) hanya bisa diunggah lewat antarmuka web; jenis yang mewajibkan lampiran gagal di `payreq_submit` bila belum ada.
-- **Akun biaya wajib** pada semua baris sebelum `payreq_pay` (kecuali jenis uang muka); "Akun biaya baris N belum diisi" berarti Keuangan harus memanggil `payreq_set_accounts` atau menyertakan `lineAccounts` saat approve. Akun harus akun detail aktif dan bukan akun kontrol (Piutang/Hutang Usaha, Persediaan, Hutang Belum Tagih, Uang Muka Customer/Supplier) atau akun PPN; akun seperti itu ditolak `ACCOUNT_CONTROL` saat dipilih dan saat posting, juga untuk Admin. Membayar Supplier atas Invoice pembelian lewat `pay_record`, bukan pengajuan dana.
+- **Akun biaya wajib** pada semua baris sebelum `payreq_pay` (kecuali jenis uang muka dan pengajuan untuk Invoice Pembelian); "Akun biaya baris N belum diisi" berarti Keuangan harus memanggil `payreq_set_accounts` atau menyertakan `lineAccounts` saat approve. Akun harus akun detail aktif dan bukan akun kontrol (Piutang/Hutang Usaha, Persediaan, Hutang Belum Tagih, Uang Muka Customer/Supplier) atau akun PPN; akun seperti itu ditolak `ACCOUNT_CONTROL` saat dipilih dan saat posting, juga untuk Admin. Membayar Invoice Pembelian memakai `pay_record` atau pengajuan dengan `purchaseInvoiceId`, bukan baris biaya.
 - **Tanggal belanja wajib saat diajukan** (`PR_EXPENSE_DATE_REQUIRED`): `payreq_submit` jenis REIMBURSEMENT, VENDOR_PAYMENT, OTHER, dan `payreq_settlement_submit` semua jenis menolak baris tanpa `expenseDate`. Draf boleh disimpan tanpa tanggal; rencana uang muka dan perjalanan tidak memerlukannya.
 - **Status stale**: perubahan status bersamaan menghasilkan "Status pengajuan sudah berubah, muat ulang"; ambil ulang `payreq_get` sebelum mencoba lagi.
 - **Self-approval**: pengaju yang juga atasan/Keuangan tetap tidak boleh memutuskan atau membayar pengajuannya sendiri.
@@ -115,6 +124,7 @@ Aturan penting: setiap jurnal seimbang; hanya pertanggungjawaban dan akrual reim
 | Reimburse / Pembayaran vendor / Uang muka / Perjalanan dinas | `REIMBURSEMENT` / `VENDOR_PAYMENT` / `CASH_ADVANCE` / `TRAVEL` |
 | Penerima | `payeeKind` `EMPLOYEE` / `VENDOR`, `payeeName`, `partyId` |
 | Nomor tagihan Supplier | `vendorInvoiceNo` |
+| Bayar Invoice Pembelian | `purchaseInvoiceId`, `invoiceAmount`; sesudah dibayar `payment` |
 | Rincian biaya | `PaymentRequestLine` (`expenseAccountId`, `category`) |
 | Verifikasi Keuangan | `payreq_set_accounts`, izin `payment_request` edit |
 | Uang Muka Karyawan | akun sistem 1.5.6 (`EMPLOYEE_ADVANCE`) |

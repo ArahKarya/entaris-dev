@@ -99,7 +99,7 @@ Akun kas/bank yang valid = akun detail (non-grup) aktif yang dipetakan sebagai K
 ### Jebakan umum
 
 - **Salah jenis pembayaran = jurnal terbalik.** Pastikan `Receive` (pelanggan membayar kita) vs `Pay` (kita membayar pemasok). Uang muka dan refund punya jenis sendiri.
-- `pay_cancel` untuk `Receive`/`Pay` dan refund (`VendorRefund`/`CustomerRefund`). `Receive`/`Pay` yang punya refund aktif ditolak `PAYMENT_HAS_ACTIVE_REFUND`: batalkan refund-nya dulu. Batal refund ditolak `REFUND_INVOICE_RESETTLED` bila Invoice yang dibukanya sudah dilunasi lagi, atau `REFUND_OPENING_CONSUMED` bila saldo awal yang dikembalikannya sudah dipakai pembayaran lain. Refund lama tanpa pembayaran asal ditolak `REFUND_UNSOURCED_MANUAL`: buat jurnal koreksi manual (toolset akuntansi). Uang muka dibatalkan lewat tool uang muka (`vdep_cancel` di toolset pembelian atau pembatalan uang muka pelanggan di penjualan).
+- `pay_cancel` untuk `Receive`/`Pay` dan refund (`VendorRefund`/`CustomerRefund`). Pembayaran yang dibuat Pengajuan Pembayaran ditolak `PAYMENT_OF_REQUEST`: batalkan lewat `payreq_cancel_payment`. `Receive`/`Pay` yang punya refund aktif ditolak `PAYMENT_HAS_ACTIVE_REFUND`: batalkan refund-nya dulu. Batal refund ditolak `REFUND_INVOICE_RESETTLED` bila Invoice yang dibukanya sudah dilunasi lagi, atau `REFUND_OPENING_CONSUMED` bila saldo awal yang dikembalikannya sudah dipakai pembayaran lain. Refund lama tanpa pembayaran asal ditolak `REFUND_UNSOURCED_MANUAL`: buat jurnal koreksi manual (toolset akuntansi). Uang muka dibatalkan lewat tool uang muka (`vdep_cancel` di toolset pembelian atau pembatalan uang muka pelanggan di penjualan).
 - Pembayaran yang dibatalkan harus dilakukan **sebelum** membatalkan invoice yang dibayarnya (invoice dengan alokasi pembayaran tidak bisa dibatalkan).
 - `splits` harus berjumlah sama persis (toleransi 0,01) dengan `amount`. Akun split dipilih lewat `coa_flat` `rule=payment_split` (Receive: `payment_split_receive`) dan boleh akun beban (mis. komisi); `accountId` tetap harus akun Kas & Bank dan, bila memakai splits, harus salah satu split (`PAYMENT_ACCOUNT_NOT_SPLIT`).
 - `pay_list` hanya paging dasar; untuk laporan arus kas pakai `pay_ledger` + `pay_ledger_summary`. Perhatikan `pay_cash_journals` dibatasi 100 baris.
@@ -958,6 +958,7 @@ Akun kas/bank yang valid = akun detail (non-grup) aktif yang dipetakan sebagai K
 - 400: Pembayaran sudah dibatalkan
 - 400: Gunakan endpoint Uang Muka untuk membatalkan deposit
 - 400 DEPOSIT_REFUND_USE_DEPOSIT_MODULE: pembayaran ini refund uang muka (VendorDepositRefund/CustomerDepositRefund); batalkan dari menu Uang Muka Supplier/Customer
+- 400 PAYMENT_OF_REQUEST: pembayaran ini dibuat dari Pengajuan Pembayaran (pesan menyebut nomornya); batalkan lewat payreq_cancel_payment supaya status pengajuannya ikut kembali
 - 400 PAYMENT_HAS_ACTIVE_REFUND: Receive/Pay ini punya refund aktif (pesan menyebut nomornya); batalkan refund itu dulu lewat pay_cancel
 - 400 REFUND_INVOICE_RESETTLED: batal refund ditolak karena Invoice yang dibukanya sudah dilunasi lagi atau dibatalkan; batalkan pelunasan lain itu dulu
 - 400 REFUND_OPENING_CONSUMED: batal refund ditolak karena saldo awal yang dikembalikannya sudah dipakai pembayaran lain; batalkan pembayaran itu dulu
