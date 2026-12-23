@@ -20,7 +20,12 @@ vi.mock('../../lib/prisma', async () => {
     get: (_t, key: string) => {
       const tx = (state.tx ?? actual.prisma) as Tx;
       if (key === '$transaction' && state.tx) {
-        return async (fn: (t: Tx) => Promise<unknown>) => {
+        return async (fn: ((t: Tx) => Promise<unknown>) | Promise<unknown>[]) => {
+          if (Array.isArray(fn)) {
+            const results: unknown[] = [];
+            for (const query of fn) results.push(await query);
+            return results;
+          }
           const name = `it13r1_${++state.seq}`;
           await tx.$executeRawUnsafe(`SAVEPOINT ${name}`);
           try {
@@ -45,6 +50,7 @@ import { generateMcpToken, sha256Hex } from '../../mcp/crypto';
 import { authMiddleware, requirePerm } from '../../middleware/auth';
 import { auditTrailMiddleware } from '../../middleware/auditTrail';
 import auditRoutes from '../../routes/audit';
+import gaDocumentRoutes from '../../routes/ga/documents';
 import inquiryRoutes from '../../routes/inquiries';
 import productionRunRoutes from '../../routes/inventory/productionRuns';
 import partyRoutes from '../../routes/parties';
@@ -85,7 +91,7 @@ async function inRollback(fn: (tx: Tx) => Promise<void>) {
 /** An AIRA user at level Langsung and a token acting as them; returns a tools/call over HTTP. */
 async function agent(tx: Tx) {
   const user = await createCapUser(tx, [], {
-    perms: { quotation: 'edit', sales_order: 'view', parties: 'view', audit: 'view', production: 'view', reports: 'view', reconciliation: 'view' },
+    perms: { quotation: 'edit', sales_order: 'view', parties: 'view', audit: 'view', production: 'view', reports: 'view', reconciliation: 'view', ga_documents: 'view' },
   });
   await tx.user.update({ where: { id: user.userId }, data: { airaEnabled: true, airaTier: 'direct' } });
   const secret = generateMcpToken();
@@ -113,14 +119,18 @@ async function fiscalYear2001(tx: Tx, name: string): Promise<string> {
   return (await tx.fiscalYear.create({ data: { name: `FY IT13R1 ${name}`, ...range } })).id;
 }
 
-/** Reads a list the way an agent does: repeat the call with whatever `ulangi_dengan` says, until it is gone. */
+/**
+ * Reads a list the way an agent does: repeat the call with whatever `ulangi_dengan` says, until it is gone.
+ * Rows a notice says will come again are left out, as it tells the agent to.
+ */
 async function readAll(call: Awaited<ReturnType<typeof agent>>['call'], tool: string, args: Record<string, unknown>) {
   const rows: any[] = [];
   let next: Record<string, unknown> | undefined;
   let calls = 0;
   do {
     const { structuredContent } = await call(tool, { ...args, ...next });
-    rows.push(...structuredContent.data.data);
+    const { data, truncated } = structuredContent;
+    if (!truncated?.notice.includes('muncul lagi')) rows.push(...(Array.isArray(data) ? data : data.data));
     next = structuredContent.ulangi_dengan;
     calls += 1;
   } while (next && calls < 100);
@@ -155,6 +165,7 @@ d('honest tool results over /mcp', () => {
     app.use('/api', authMiddleware);
     app.use('/api', auditTrailMiddleware);
     app.use('/api/audit-logs', requirePerm('audit'), auditRoutes);
+    app.use('/api/ga/documents', requirePerm('ga_documents'), gaDocumentRoutes);
     app.use('/api/inventory/production-runs', requirePerm('production'), productionRunRoutes);
     app.use('/api/reconciliation', requirePerm('reconciliation'), reconciliationRoutes);
     app.use('/api/reports', requirePerm('reports'), reportRoutes);
@@ -301,6 +312,51 @@ d('honest tool results over /mcp', () => {
       expect(new Set(rows.map((r) => r.id)).size).toBe(150);
     });
   });
+
+  it('a filter only the unpaged list declares still holds when a cut answer is read on (gd_list)', async () => {
+    vi.useFakeTimers({ toFake: ['Date'], now: new Date('2634-03-31T12:00:00+07:00') });
+    try {
+      await inRollback(async (tx) => {
+        const { user, call } = await agent(tx);
+        const { id: typeId } = await tx.gaDocumentType.create({ data: { code: `R1-${user.role}`, name: 'IT-13R1' } });
+        const add = async (kind: string, count: number, over: { status?: 'REVOKED' | 'ARCHIVED'; expiryDate?: Date }) => {
+          await tx.gaDocument.createMany({
+            data: Array.from({ length: count }, (_, i) => ({
+              code: `R1-${user.role}-${kind}-${i}`, title: `${kind} ${i}`, typeId, customFields: { note: 'x'.repeat(1_500) }, ...over,
+            })),
+          });
+        };
+        const soon = new Date('2634-04-20T00:00:00Z');
+        await add('STNK', 50, { expiryDate: soon });
+        await add('KIR', 50, { expiryDate: new Date('2634-05-20T00:00:00Z') });
+        await add('LATER', 5, { expiryDate: new Date('2636-01-01T00:00:00Z') });
+        await add('PAST', 5, { expiryDate: new Date('2634-01-01T00:00:00Z') });
+        await add('NONE', 5, {});
+        await add('REVOKED', 5, { status: 'REVOKED', expiryDate: soon });
+        await add('ARCHIVED', 5, { status: 'ARCHIVED', expiryDate: soon });
+
+        const cases = [
+          [{ expiringDays: 365 }, { STNK: 50, KIR: 50 }],
+          [{ expiringSoon: 'true' }, { STNK: 50, KIR: 50 }], // 60 days
+          [{ expiringDays: 30 }, { STNK: 50 }],
+          [{ expiringDays: 365, status: 'REVOKED' }, { STNK: 50, KIR: 50 }], // the window means active documents
+          [{ q: 'stnk' }, { STNK: 50 }],
+          [{ q: 'kir', expiringDays: 365 }, { KIR: 50 }],
+        ] as const;
+        for (const [filter, expected] of cases) {
+          const { rows, calls } = await readAll(call, 'gd_list', { typeId, ...filter });
+          const label = JSON.stringify(filter);
+          expect(calls, label).toBeGreaterThan(1);
+          const perKind: Record<string, number> = {};
+          for (const row of rows) perKind[row.title.split(' ')[0]] = (perKind[row.title.split(' ')[0]] ?? 0) + 1;
+          expect(perKind, label).toEqual(expected);
+          expect(new Set(rows.map((r) => r.id)).size, label).toBe(rows.length);
+        }
+      });
+    } finally {
+      vi.useRealTimers();
+    }
+  }, 180_000);
 
   it('ledger and reconciliation lists read by following ulangi_dengan reach their last row', async () => {
     vi.useFakeTimers({ toFake: ['Date'], now: new Date('2634-03-31T12:00:00+07:00') });
