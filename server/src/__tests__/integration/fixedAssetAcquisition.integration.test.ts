@@ -52,8 +52,8 @@ import { PERIOD_CLOSED, PERIOD_LOCKED } from '../../utils/periodGuard';
 import { createCapUser } from '../helpers/rbacFixture';
 import { assertReportsAgree, createReportWorld, leaf, mapCashAccount, postReportJournal } from '../helpers/reportFixture';
 import {
-  assertRegistersMatchGl, createAssetAccounts, createRegisterWorld, mapRegisterRole, registerDifferences, type RegisterSnapshot,
-  type RegisterWorld,
+  assertRegistersMatchGl, createAssetAccounts, createRegisterWorld, mapRegisterRole, paidAdvance, registerDifferences,
+  type RegisterSnapshot, type RegisterWorld,
 } from '../helpers/registerFixture';
 
 const hasDb = !!process.env.DATABASE_URL;
@@ -257,6 +257,19 @@ d('LINK_JOURNAL (E8-R4)', () => {
       expect(await linked(w, own.body.acquisitionJournalEntryId, JT)).toMatchObject(refused(ACQUISITION_JOURNAL_SOURCE));
       expect(await linked(w, w.fy.id, JT)).toMatchObject(refused(ACQUISITION_JOURNAL_NOT_FOUND));
       expect(await assetsOf(tx)).toBe(1);
+    });
+  });
+
+  it('links any month of a settlement over several months, not only the journal the request points at', async () => {
+    await inWorld(async (tx, w) => {
+      const { request } = await paidAdvance(tx, w, { day: day('01-05'), amount: 5 * JT });
+      const journal = await purchase(tx, w, 100 * JT, 'SYSTEM_DOC');
+      expect(await linked(w, journal.id, 100 * JT)).toMatchObject(refused(ACQUISITION_JOURNAL_SOURCE));
+      await tx.paymentRequestJournal.create({
+        data: { paymentRequestId: request.id, journalEntryId: journal.id, kind: 'SETTLEMENT', originDay: new Date(`${day('03-05')}T00:00:00.000Z`) },
+      });
+      const r = await linked(w, journal.id, 100 * JT);
+      expect(r.status, JSON.stringify(r.body)).toBe(201);
     });
   });
 

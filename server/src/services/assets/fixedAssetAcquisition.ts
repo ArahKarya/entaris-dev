@@ -549,6 +549,8 @@ export async function claimLinkedJournal(
       entryNumber: true, status: true, reversedById: true, sourceType: true, date: true,
       paymentRequest: { select: { id: true } },
       paymentRequestSettlement: { select: { id: true } },
+      // Every month of a settlement and every accrual; the direct link above names the last settlement journal only.
+      paymentRequestJournal: { select: { id: true } },
       items: {
         where: { OR: [{ accountId: assetAccountId }, { account: { systemAccountMappings: { some: { role: 'ACCUM_DEPRECIATION' } } } }] },
         select: { accountId: true, debit: true, credit: true },
@@ -563,7 +565,7 @@ export async function claimLinkedJournal(
     );
   }
   const linkable = journal.sourceType !== null && LINKABLE_SOURCES.has(journal.sourceType);
-  if (!linkable && !journal.paymentRequest && !journal.paymentRequestSettlement) {
+  if (!linkable && !journal.paymentRequest && !journal.paymentRequestSettlement && !journal.paymentRequestJournal) {
     throw new BusinessError(
       `Jurnal ${journal.entryNumber} tidak bisa ditautkan ke aset. Pilih jurnal manual, impor jurnal, Buku Kas, atau Pengajuan Dana yang mencatat pembeliannya.`,
       ACQUISITION_JOURNAL_SOURCE,
