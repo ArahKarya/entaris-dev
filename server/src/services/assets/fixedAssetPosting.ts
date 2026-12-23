@@ -196,7 +196,11 @@ async function lockAssets(tx: Tx, assetIds: readonly string[]): Promise<void> {
   await tx.$queryRaw`SELECT id FROM fixed_assets WHERE id = ANY(${ids}::text[]) ORDER BY id FOR UPDATE`;
 }
 
-/** The requested rows; DEPRECIATION_ENTRY_NOT_FOUND when one is unknown or not `assetId`'s. */
+/**
+ * The requested rows. With `assetId`, DEPRECIATION_ENTRY_NOT_FOUND when one is unknown or not that asset's.
+ * Without it (the bulk run, which collects the ids before it locks), a row that is gone is left out: confirming
+ * an old asset or cancelling a registration deletes rows, and that must not stop the other assets.
+ */
 async function requestedEntries(tx: Tx, entryIds: readonly string[], assetId?: string): Promise<EntryRow[]> {
   const ids = [...new Set(entryIds)];
   const entries = await tx.depreciationEntry.findMany({
@@ -204,7 +208,7 @@ async function requestedEntries(tx: Tx, entryIds: readonly string[], assetId?: s
     select: ENTRY_SELECT,
     orderBy: { seq: 'asc' },
   });
-  if (entries.length !== ids.length) {
+  if (assetId !== undefined && entries.length !== ids.length) {
     throw new BusinessError('Jadwal penyusutan ini bukan milik aset tersebut.', DEPRECIATION_ENTRY_NOT_FOUND);
   }
   return entries;
@@ -229,6 +233,7 @@ export async function planDepreciation(
   }
   // Read again under the lock: a post or un-post that held it has moved the rows.
   const requested = await requestedEntries(tx, input.entryIds, input.assetId);
+  if (requested.length === 0) return { planned: [], skipped: [] };
   const assetIds = [...new Set(requested.map((e) => e.fixedAssetId))];
   const lastPeriod = new Date(Math.max(...requested.map((e) => e.periodDate.getTime())));
   const assets = await tx.fixedAsset.findMany({ where: { id: { in: assetIds } }, select: ASSET_SELECT, orderBy: { assetNumber: 'asc' } });
@@ -394,7 +399,7 @@ async function postRows(
 /**
  * Posts schedule rows by the month rule above. Rows it refuses come back in `skipped` with a code and
  * a message, and nothing is written for them; a caller that posts one row turns that into an error.
- * `assetId` additionally requires every row to be that asset's (DEPRECIATION_ENTRY_NOT_FOUND).
+ * `assetId` additionally requires every row to exist and be that asset's (DEPRECIATION_ENTRY_NOT_FOUND).
  */
 export async function postDepreciationEntriesInTx(
   tx: Tx,

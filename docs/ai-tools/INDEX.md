@@ -2,7 +2,7 @@
 
 > Dibangkitkan otomatis — jangan edit manual (`npm run ai-tools:docs`).
 
-Total **533** tool (read 247 · write 166 · critical 120); semuanya aktif secara default (override per tool di Settings → AIRA). Endpoint terlarang: [DENYLIST.md](DENYLIST.md). Istilah: [GLOSARIUM.md](GLOSARIUM.md).
+Total **535** tool (read 247 · write 166 · critical 122); semuanya aktif secara default (override per tool di Settings → AIRA). Endpoint terlarang: [DENYLIST.md](DENYLIST.md). Istilah: [GLOSARIUM.md](GLOSARIUM.md).
 
 ## Toolset
 
@@ -12,7 +12,7 @@ Total **533** tool (read 247 · write 166 · critical 120); semuanya aktif secar
 | [Pembelian](pembelian.md) | 38 | 18 | 5 | 15 | PO, Penerimaan Barang (STT/BPB), Invoice Pembelian, Uang Muka Vendor. |
 | [Persediaan](persediaan.md) | 36 | 21 | 6 | 9 | Barang, gudang, mutasi stok, transfer, stok opname. |
 | [Produksi](produksi.md) | 28 | 13 | 9 | 6 | Draft & posting produksi, standar biaya, proses, mesin. |
-| [Akuntansi](akuntansi.md) | 42 | 18 | 7 | 17 | COA, jurnal, tahun buku, pajak, akun sistem, aset tetap. |
+| [Akuntansi](akuntansi.md) | 44 | 18 | 7 | 19 | COA, jurnal, tahun buku, pajak, akun sistem, aset tetap. |
 | [Kas & Bank](kas-bank.md) | 39 | 16 | 14 | 9 | Pembayaran/penerimaan, rekonsiliasi bank, transaksi berulang, uang jaminan proyek. |
 | [Aset & Umum (EAM)](aset-umum.md) | 141 | 49 | 68 | 24 | Aset, kendaraan, gedung, equipment, maintenance, dokumen legal, inventaris umum, MR. |
 | [Pengajuan Pembayaran](pengajuan-pembayaran.md) | 32 | 9 | 11 | 12 | Pengajuan pembayaran, verifikasi, pembayaran, pertanggungjawaban, antrian Tagihan EAM. |
@@ -101,7 +101,9 @@ Total **533** tool (read 247 · write 166 · critical 120); semuanya aktif secar
 | [`eambill_list`](pengajuan-pembayaran.md#eambill_list) | pengajuan-pembayaran | read | - | Admin, Accountant | `GET /api/payment-requests/eam` |
 | [`eambill_pay`](pengajuan-pembayaran.md#eambill_pay) | pengajuan-pembayaran | critical | tidak | Admin, Accountant | `POST /api/payment-requests/eam/:kind/:id/pay` |
 | [`eambill_summary`](pengajuan-pembayaran.md#eambill_summary) | pengajuan-pembayaran | read | - | Admin, Accountant | `GET /api/payment-requests/eam/summary` |
+| [`fa_cancel_registration`](akuntansi.md#fa_cancel_registration) | akuntansi | critical | tidak | Admin, Accountant | `POST /api/fixed-assets/:id/cancel-registration` |
 | [`fa_categories`](akuntansi.md#fa_categories) | akuntansi | read | - | Admin, Accountant, Viewer | `GET /api/fixed-assets/categories` |
+| [`fa_confirm_legacy`](akuntansi.md#fa_confirm_legacy) | akuntansi | critical | tidak | Admin | `POST /api/fixed-assets/:id/confirm-legacy` |
 | [`fa_create`](akuntansi.md#fa_create) | akuntansi | critical | tidak | Admin, Accountant | `POST /api/fixed-assets` |
 | [`fa_depreciate`](akuntansi.md#fa_depreciate) | akuntansi | critical | tidak | Admin, Accountant | `POST /api/fixed-assets/:id/depreciate` |
 | [`fa_depreciate_bulk`](akuntansi.md#fa_depreciate_bulk) | akuntansi | critical | tidak | Admin, Accountant | `POST /api/fixed-assets/depreciate-bulk` |

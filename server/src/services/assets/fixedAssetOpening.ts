@@ -90,20 +90,29 @@ export async function settleOpeningDay(tx: Tx, day: string, actorId: string): Pr
 /**
  * The ledger holds at least `amount` on the account that no registered asset accounts for, now and, with
  * `asOf`, on the day the register starts to count it: a balance that arose later belongs to another asset.
- * Accounts locked by the caller.
+ * Accounts locked by the caller. `balances` keeps what was read, less the claims that passed, so a list of
+ * assets that name one `asOf` reads each account once. A claim on another day drops the days it did not
+ * check, so the caller stores each asset before it checks the next.
  */
 export async function assertInLedger(
   tx: Tx,
   accountId: string,
   kind: 'COST' | 'ACCUM',
   amount: Decimal,
-  opts: { asOf?: string; ignoreUnconfirmedLegacy?: boolean } = {},
+  opts: { asOf?: string; ignoreUnconfirmedLegacy?: boolean; balances?: Map<string, Decimal> } = {},
 ): Promise<void> {
   if (amount.isZero()) return;
-  const { ignoreUnconfirmedLegacy } = opts;
+  const { ignoreUnconfirmedLegacy, balances } = opts;
+  const account = `${kind}:${accountId}:`;
+  for (const key of balances?.keys() ?? []) {
+    if (key.startsWith(account) && key !== account && key !== `${account}${opts.asOf}`) balances?.delete(key);
+  }
   for (const asOf of opts.asOf === undefined ? [undefined] : [undefined, opts.asOf]) {
-    const unclaimed = new Decimal((await unclaimedBalance(tx, accountId, { kind, ignoreUnconfirmedLegacy, asOf })).toString());
+    const key = `${account}${asOf ?? ''}`;
+    const unclaimed = balances?.get(key)
+      ?? new Decimal((await unclaimedBalance(tx, accountId, { kind, ignoreUnconfirmedLegacy, asOf })).toString());
     if (amount.greaterThan(unclaimed)) throw exceedsLedgerError(kind, amount, Decimal.max(unclaimed, 0), asOf);
+    balances?.set(key, unclaimed.minus(amount));
   }
 }
 
@@ -121,15 +130,18 @@ function exceedsLedgerError(kind: 'COST' | 'ACCUM', amount: Decimal, unclaimed: 
 /**
  * No asset registered as already in the ledger has taken the debit of the linked journal of `journalDay`:
  * the account holds `cost` unregistered now and on the last opening day from that journal on. LEGACY
- * assets do not count, or an unconfirmed one would hold back the rightful link. Accounts locked by the caller.
+ * assets do not count, or an unconfirmed one would hold back the rightful link. Accounts locked by the caller;
+ * `balances` as in assertInLedger.
  */
-export async function assertLinkedCostUnclaimed(tx: Tx, accountId: string, cost: Decimal, journalDay: string): Promise<void> {
+export async function assertLinkedCostUnclaimed(
+  tx: Tx, accountId: string, cost: Decimal, journalDay: string, balances?: Map<string, Decimal>,
+): Promise<void> {
   const { _max: last } = await tx.fixedAsset.aggregate({
     where: { assetAccountId: accountId, acquisitionSource: 'OPENING', status: { not: ASSET_CANCELLED }, openingAsOf: { gte: dateOf(journalDay) } },
     _max: { openingAsOf: true },
   });
   const asOf = last.openingAsOf ? businessDay(last.openingAsOf) : undefined;
-  await assertInLedger(tx, accountId, 'COST', cost, { asOf, ignoreUnconfirmedLegacy: true });
+  await assertInLedger(tx, accountId, 'COST', cost, { asOf, ignoreUnconfirmedLegacy: true, balances });
 }
 
 /** 409 when the account already holds an unregistered balance of at least `cost`: its opening was probably imported. */

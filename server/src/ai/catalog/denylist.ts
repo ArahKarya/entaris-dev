@@ -162,6 +162,12 @@ export const DENY_RULES: DenyRule[] = [
     reason: 'Memicu massal eksekusi semua template berulang jatuh tempo (posting jurnal banyak sekaligus). Sudah dijalankan scheduler harian 02:00; gunakan rec_execute untuk satu template.',
   },
   {
+    id: 'fixed-asset-confirm-legacy-bulk',
+    category: 'destruktif-sistem',
+    exact: ['POST /api/fixed-assets/confirm-legacy'],
+    reason: 'Memastikan banyak aset lama sekaligus dari CSV yang disiapkan akuntan (akumulasi awal dan jurnal per aset, semua atau tidak sama sekali). Agen memakai fa_confirm_legacy per aset supaya tiap angkanya dikonfirmasi.',
+  },
+  {
     id: 'settings-infra',
     category: 'infra',
     exact: ['GET /api/settings/runtime', 'GET /api/settings/check-update', 'POST /api/settings/company/onboarding'],
