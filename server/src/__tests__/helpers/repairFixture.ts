@@ -126,6 +126,8 @@ export async function negativeDocument(
  */
 export async function partlyBilledNote(tx: Tx, book: LegacyBook, input: {
   partyId: string; day: string; itemId: string; warehouseId: string; billedQty: number; unbilledQty: number; unitCost: number; rate: number;
+  /** Item of the unbilled line, at the same unit cost; default the billed one. */
+  unbilledItemId?: string;
   accounts: Record<'receivable' | 'revenue' | 'cogs' | 'inventory', string>;
 }): Promise<{ deliveryOrderId: string; invoiceId: string; unbilledLineId: string; unbilledMovementId: string }> {
   const { partyId, day, itemId, warehouseId, accounts } = input;
@@ -135,21 +137,21 @@ export async function partlyBilledNote(tx: Tx, book: LegacyBook, input: {
   const deliveryOrderId = await insertRow(tx, 'delivery_orders', {
     ...DOCUMENT, do_number: number, date: day, party_id: partyId, invoice_id: invoiceId, invoiced_at: day, fiscal_year_id: book.fyId, created_by: book.userId,
   });
-  const line = async (quantity: number) => {
+  const line = async (quantity: number, lineItemId: string) => {
     const value = money(quantity * input.unitCost);
     const movementId = await insertRow(tx, 'stock_movements', {
-      movement_number: `SM-LAMA-${tag()}`, date: day, item_id: itemId, warehouse_id: warehouseId, movement_type: 'Out', quantity, unit_cost: input.unitCost,
+      movement_number: `SM-LAMA-${tag()}`, date: day, item_id: lineItemId, warehouse_id: warehouseId, movement_type: 'Out', quantity, unit_cost: input.unitCost,
       total_value: value, value_delta: `-${value}`, reference_type: 'DeliveryOrder', reference_id: deliveryOrderId, reference_number: number,
       fiscal_year_id: book.fyId, created_by_id: book.userId, updated_at: 'now',
     });
-    await tx.$executeRaw`UPDATE inventory_items SET current_stock = current_stock - ${quantity}, stock_value = stock_value - ${value}::numeric WHERE id = ${itemId}`;
-    await tx.$executeRaw`UPDATE inventory_stocks SET current_stock = current_stock - ${quantity} WHERE item_id = ${itemId} AND warehouse_id = ${warehouseId}`;
+    await tx.$executeRaw`UPDATE inventory_items SET current_stock = current_stock - ${quantity}, stock_value = stock_value - ${value}::numeric WHERE id = ${lineItemId}`;
+    await tx.$executeRaw`UPDATE inventory_stocks SET current_stock = current_stock - ${quantity} WHERE item_id = ${lineItemId} AND warehouse_id = ${warehouseId}`;
     const lineId = await insertRow(tx, 'delivery_order_items', {
-      delivery_order_id: deliveryOrderId, inventory_item_id: itemId, warehouse_id: warehouseId, item_name: 'Barang uji', quantity, unit: 'kg', stock_movement_id: movementId,
+      delivery_order_id: deliveryOrderId, inventory_item_id: lineItemId, warehouse_id: warehouseId, item_name: 'Barang uji', quantity, unit: 'kg', stock_movement_id: movementId,
     });
     return { lineId, movementId };
   };
-  const [billed, unbilled] = [await line(input.billedQty), await line(input.unbilledQty)];
+  const [billed, unbilled] = [await line(input.billedQty, itemId), await line(input.unbilledQty, input.unbilledItemId ?? itemId)];
   await insertRow(tx, 'sales_invoice_items', {
     sales_invoice_id: invoiceId, inventory_item_id: itemId, warehouse_id: warehouseId, delivery_order_item_id: billed.lineId, item_name: 'Barang uji',
     quantity: input.billedQty, unit: 'kg', rate: input.rate, amount: total, account_id: accounts.revenue,
