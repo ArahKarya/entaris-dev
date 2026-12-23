@@ -12,7 +12,7 @@ import { Textarea } from '@/components/ui/textarea';
 import { AIRA_SWITCHES_KEY } from './keys';
 
 /** Keys of the server (AIRA_SWITCHES in services/airaSwitches.ts); each has its texts in aira:mcp.switches.items. */
-type AiraSwitchKey = 'wajib_kunci' | 'tahan_sesudah_tak_pasti';
+type AiraSwitchKey = 'wajib_kunci' | 'tahan_sesudah_tak_pasti' | 'putusan_oleh_orang' | 'kendali_oleh_orang' | 'kunci_auto';
 
 interface AiraSwitchRow {
   key: AiraSwitchKey;

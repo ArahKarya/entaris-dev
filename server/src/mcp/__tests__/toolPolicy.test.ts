@@ -1,0 +1,155 @@
+/** Tool classes and the one decision (plan step 13 §2.2). A tool that is new or changes class fails here first. */
+import { describe, expect, it } from 'vitest';
+import { getTool, listTools, riskToTier } from '../../ai/registry';
+import type { ToolDef, ToolTier } from '../../ai/types';
+import type { AiraSwitchKey } from '../../services/airaSwitches';
+import { CONTROL_TOOLS, decideTool, humanOnlyLock, isAutoMoney, toolClass } from '../toolPolicy';
+
+const names = (text: string): string[] => text.trim().split(/\s+/);
+
+const CONTROLS = {
+  putusan_oleh_orang: names(`
+    appr_approve appr_reject appr_request_revision ga_veh_approve_service ga_veh_approve_tax_request ga_veh_reject_service ga_veh_reject_tax_request
+    gmr_approve gmr_reject payreq_approve payreq_reject payreq_return payreq_settlement_approve payreq_settlement_return
+  `),
+  kendali_oleh_orang: names(`
+    appr_rule_create appr_rule_delete appr_rule_update coa_set_balance fy_close fy_reopen period_lock_set set_company_update sysacct_sweep sysacct_update
+  `),
+};
+/** Direct on level Standar since these classes; every other `bebas` tool already was. */
+const LIGHT = names('inv_item_create notif_read notif_read_all party_create proforma_send quot_accept quot_reject quot_send so_submit');
+/** Every write tool that is not critical, by class; every critical tool that is no control is `uang`. */
+const WRITES = {
+  bebas: names(`
+    appr_request_create appr_resubmit att_upload crm_activity_create crm_contact_create crm_contact_update crm_followup_settle crm_party_profile_update ga_veh_create_service_request ga_veh_create_tax_request
+    gm_wo_create gmr_create gmr_create_from_wo gmr_submit gmr_update inq_create inq_update inv_item_create kas_buat_draft_dari_baris kas_draft_buang kas_draft_tambah_baris kas_draft_ubah_baris
+    kas_draft_ubah_header notif_read notif_read_all party_create payreq_attachment_add payreq_create payreq_settlement_save payreq_settlement_submit payreq_submit payreq_update po_create po_delete po_submit
+    po_update prod_draft_create prod_draft_delete prod_draft_update proforma_create proforma_send proforma_update quot_accept quot_create quot_reject quot_send quot_update recon_add_items recon_create
+    recon_delete recon_match recon_unmatch so_create so_submit so_update tdn_create tdn_update
+  `),
+  biasa: names(`
+    crm_activity_delete crm_contact_delete crm_party_bulk_owner do_patch fa_update ga_asset_bulk_update ga_asset_create ga_asset_delete_photo ga_asset_set_condition ga_asset_update ga_bld_add_rental
+    ga_bld_end_rental ga_bld_update ga_bld_update_rental ga_eqp_add_calibration ga_eqp_update ga_veh_add_fuel_log ga_veh_add_incident ga_veh_add_inspection ga_veh_add_insurance ga_veh_add_oil_log
+    ga_veh_add_tire ga_veh_assign_driver ga_veh_delete_fuel_log ga_veh_delete_incident ga_veh_delete_inspection ga_veh_delete_inspection_photo ga_veh_delete_oil_log ga_veh_delete_tire ga_veh_update
+    ga_veh_update_incident ga_veh_update_insurance ga_veh_update_tire gam_asset_cat_create gam_asset_cat_delete gam_asset_cat_update gam_branch_create gam_branch_delete gam_branch_update gam_cc_delete
+    gam_cc_update gam_cost_center_create gam_doctype_create gam_doctype_delete gam_doctype_update gam_invcat_create gam_invcat_delete gam_invcat_update gam_location_create gam_location_delete
+    gam_location_update gd_create gd_update gi_item_create gi_item_image_delete gi_item_update gm_schedule_create gm_schedule_update gm_wo_assign gm_wo_close gm_wo_complete gm_wo_start inq_convert_payload
+    inq_delete inq_link inq_set_status mach_create mach_update payreq_attachment_delete pi_update prod_proc_create prod_proc_update proforma_delete proforma_link quot_delete quot_link si_update
+    stf_mark_printed stf_update tdn_link wh_create wh_update
+  `),
+  uang: names(`
+    coa_create coa_update do_from_invoice fy_create ga_veh_add_tax ga_veh_update_service ga_veh_update_tax gmr_procurement_update inv_item_update kas_draft_konfirmasi_duplikat party_update payreq_set_accounts
+    payreqtype_create payreqtype_delete payreqtype_update prod_cost_create prod_cost_update rec_create rec_delete rec_update si_close_remainder svc_create svc_delete svc_update tax_create_config tax_update_config
+  `),
+};
+
+const tools = listTools();
+const writes = tools.filter((t) => t.risk === 'write');
+
+describe('tool classes', () => {
+  it('classifies every write tool of the registry as listed here', () => {
+    const got = { bebas: [] as string[], biasa: [] as string[], uang: [] as string[], kendali: [] as string[] };
+    for (const t of writes) got[toolClass(t)].push(t.name);
+    for (const cls of ['bebas', 'biasa', 'uang'] as const) expect(got[cls].sort(), cls).toEqual(WRITES[cls]);
+    expect(got.kendali).toEqual([]);
+    expect(writes).toHaveLength(165);
+  });
+
+  it('has 24 control tools, all critical; every other critical tool is uang', () => {
+    for (const option of ['putusan_oleh_orang', 'kendali_oleh_orang'] as const) {
+      expect([...CONTROL_TOOLS].filter(([, l]) => l.option === option).map(([n]) => n).sort()).toEqual(CONTROLS[option]);
+    }
+    const critical = tools.filter((t) => t.risk === 'critical');
+    expect(critical.filter((t) => toolClass(t) === 'kendali')).toHaveLength(24);
+    expect(critical.filter((t) => !CONTROL_TOOLS.has(t.name) && toolClass(t) !== 'uang')).toEqual([]);
+  });
+
+  it('counts a tool that is not listed, or that became critical, as uang', () => {
+    expect(toolClass({ name: 'tool_baru', risk: 'write' })).toBe('uang');
+    for (const name of ['party_create', 'po_create', 'wh_create']) expect(toolClass({ name, risk: 'critical' }), name).toBe('uang');
+  });
+});
+
+const LEVELS = ['read', 'standard', 'direct'] as const;
+interface Call { setting?: ToolTier; group?: boolean; on?: AiraSwitchKey[]; args?: Record<string, unknown> }
+const decide = (tool: ToolDef, airaTier: string, { setting, group = false, on = [], args }: Call = {}) =>
+  decideTool({ tool: { ...tool, tier: setting ?? riskToTier(tool.risk) }, pinned: setting !== undefined, airaTier, groupFloor: group, guards: new Set(on), args });
+const outcome = (name: string, level: string, call?: Call) => decide(getTool(name)!, level, call).decision;
+
+describe('decideTool', () => {
+  it('reads run on every level; level Baca saja runs nothing else', () => {
+    for (const level of LEVELS) expect(outcome('coa_list', level)).toBe('execute');
+    for (const name of ['so_create', 'je_create', 'appr_approve']) {
+      expect(decide(getTool(name)!, 'read')).toEqual({ decision: 'deny', reason: 'tier' });
+      expect(outcome(name, 'read', { setting: 'auto' })).toBe('deny');
+    }
+  });
+
+  it('level Langsung runs every write whatever its class; only must_approve holds it', () => {
+    for (const t of tools.filter((x) => x.risk !== 'read')) {
+      expect(decide(t, 'direct').decision, t.name).toBe('execute');
+      expect(decide(t, 'direct', { setting: 'must_approve' }).decision, t.name).toBe('queue');
+    }
+  });
+
+  it('level Standar runs class bebas and queues the rest; a group chat stays as it was', () => {
+    for (const t of tools.filter((x) => x.risk !== 'read')) {
+      const free = WRITES.bebas.includes(t.name);
+      expect(decide(t, 'standard').decision, t.name).toBe(free ? 'execute' : 'queue');
+      for (const level of ['standard', 'direct']) expect(decide(t, level, { group: true }).decision, `${t.name} group ${level}`).toBe(free && !LIGHT.includes(t.name) ? 'execute' : 'queue');
+    }
+    expect(outcome('party_create', 'standard', { setting: 'must_approve' })).toBe('queue');
+  });
+
+  it('a setting of the Admin works as before: auto runs, and so does draft on a tool that makes a request', () => {
+    for (const name of ['je_create', 'wh_create', 'appr_approve']) expect(outcome(name, 'standard', { setting: 'auto' }), name).toBe('execute');
+    expect(outcome('pi_create', 'standard', { setting: 'draft' })).toBe('execute');
+    expect(outcome('je_create', 'standard', { setting: 'draft' })).toBe('queue');
+  });
+
+  it('does not depend on what the documentation says', () => {
+    const texts: Partial<ToolDef>[] = [{ postingEffect: 'Tidak ada efek GL/stok.' }, { postingEffect: 'Memposting jurnal.', desc: 'x' }, { postingEffect: undefined, draftCapable: true }];
+    for (const t of writes) for (const text of texts) {
+      const changed = { ...t, ...text };
+      expect(toolClass(changed)).toBe(toolClass(t));
+      for (const level of LEVELS) expect(decide(changed, level), `${t.name} ${level}`).toEqual(decide(t, level));
+    }
+  });
+});
+
+describe('decideTool with the options on', () => {
+  it('each lock covers its own control tools on every level, before level and setting, and nothing else', () => {
+    for (const [option, locked] of Object.entries(CONTROLS) as [keyof typeof CONTROLS, string[]][]) {
+      for (const t of tools) for (const level of LEVELS) for (const setting of [undefined, 'auto', 'must_approve'] as const) {
+        const got = decide(t, level, { on: [option], setting });
+        if (locked.includes(t.name)) expect(got, t.name).toEqual({ decision: 'deny', reason: 'human_only', lock: { option, screen: expect.stringMatching(/^\//) } });
+        else expect(got, t.name).toEqual(decide(t, level, { setting }));
+      }
+    }
+  });
+
+  it('kendali_oleh_orang also covers an opening deposit and mapping a new account as cash', () => {
+    const on: AiraSwitchKey[] = ['kendali_oleh_orang'];
+    for (const [name, arg] of [['pay_record', 'isOpeningBalance'], ['coa_create', 'mapAsCash']]) {
+      for (const value of [true, 'true']) expect(decide(getTool(name)!, 'direct', { on, args: { [arg]: value } }), name).toMatchObject({ decision: 'deny', reason: 'human_only' });
+      for (const args of [{}, { [arg]: false }, { [arg]: 'false' }]) expect(outcome(name, 'direct', { on, args }), name).toBe('execute');
+      expect(outcome(name, 'direct', { on: ['putusan_oleh_orang'], args: { [arg]: true } }), name).toBe('execute');
+      expect(outcome(name, 'direct', { args: { [arg]: true } }), name).toBe('execute');
+    }
+    expect(humanOnlyLock('constructor')).toBeUndefined();
+  });
+
+  it('kunci_auto ignores auto on class uang only, and never holds level Langsung', () => {
+    const on: AiraSwitchKey[] = ['kunci_auto'];
+    for (const t of tools.filter((x) => x.risk !== 'read')) {
+      const money = toolClass(t) === 'uang';
+      expect(decide(t, 'standard', { on, setting: 'auto' }).decision, t.name).toBe(money ? 'queue' : 'execute');
+      expect(decide(t, 'direct', { on, setting: 'auto' }).decision, t.name).toBe('execute');
+      expect(isAutoMoney(t, 'auto'), t.name).toBe(money);
+      expect(isAutoMoney(t, 'must_approve'), t.name).toBe(false);
+    }
+    // `draft` on a critical tool that makes a request runs it too.
+    expect(outcome('pi_create', 'standard', { on, setting: 'draft' })).toBe('queue');
+    expect(outcome('je_create', 'direct', { on, group: true, setting: 'auto' })).toBe('queue');
+  });
+});

@@ -30,6 +30,7 @@ const Y = 2632;
 const DAY = `${Y}-05-10`;
 const REASON = 'Uji pilihan pengaman';
 const AUDIT = 'AIRA_SWITCH_CHANGED';
+const OPTIONS = ['wajib_kunci', 'tahan_sesudah_tak_pasti', 'putusan_oleh_orang', 'kendali_oleh_orang', 'kunci_auto'];
 const mcp = new McpHarness();
 
 beforeAll(async () => { if (hasDb) await mcp.start(); });
@@ -64,7 +65,7 @@ d('AIRA guard options: who switches them', () => {
     await tx.airaSwitch.create({ data: { key: 'tidak_dikenal', kind: 'pengaman', enabled: true } });
     expect((await readAiraSwitches(tx)).on.size).toBe(0);
     const off = { kind: 'pengaman', enabled: false, reason: null, changedAt: null, changedByName: null };
-    expect((await mcp.api(admin, 'GET', '/ai/mcp/switches')).body).toEqual({ data: [{ key: 'wajib_kunci', ...off }, { key: 'tahan_sesudah_tak_pasti', ...off }], canChange: true });
+    expect((await mcp.api(admin, 'GET', '/ai/mcp/switches')).body).toEqual({ data: OPTIONS.map((key) => ({ key, ...off })), canChange: true });
     const manager = await createCapUser(tx, ['rbac.manage'], { perms: { settings: 'edit' } });
     expect((await mcp.api(manager, 'GET', '/ai/mcp/switches')).body).toMatchObject({ canChange: false });
     expect((await mcp.api(await createCapUser(tx, [], { perms: { settings: 'edit' } }), 'GET', '/ai/mcp/switches')).status).toBe(403);
@@ -294,7 +295,7 @@ d('AIRA guard options: the table cannot be read', () => {
       state.blockError = missing as Error;
       state.block = 'airaSwitch';
       expect((await mcp.call(token, 'je_create', entry(3_000))).body).toMatchObject({ ok: true, status: 201 });
-      expect((await mcp.api(admin, 'GET', '/ai/mcp/switches')).body.data).toMatchObject([{ enabled: false }, { enabled: false }]);
+      expect((await mcp.api(admin, 'GET', '/ai/mcp/switches')).body.data).toMatchObject(OPTIONS.map(() => ({ enabled: false })));
       state.block = null;
       expect(await posted(3_000)).toBe(1);
     })();

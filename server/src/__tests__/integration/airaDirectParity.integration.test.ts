@@ -18,11 +18,11 @@ vi.mock('../../lib/prisma', async () => {
 });
 
 import { effectiveTools } from '../../ai/registry';
-import { applyGuards, decideCall, type ActorForAccess, type ToolEntry } from '../../mcp/toolAccess';
+import { decideCall } from '../../mcp/toolAccess';
 import { AIRA_TIERS } from '../../mcp/constants';
 import { queueApproval } from '../../services/approvalGate';
 import { AIRA_SWITCHES } from '../../services/airaSwitches';
-import { GUARD_PROBES, PARITY_TOOLS, decisionBefore, type GuardWorld, type ParityKind, type ParitySetting } from '../helpers/airaParityMatrix';
+import { GUARD_PROBES, NOW_DIRECT_ON_STANDARD, PARITY_TOOLS, decisionBefore, type GuardWorld, type ParityKind, type ParitySetting } from '../helpers/airaParityMatrix';
 import { McpHarness, airaAccountant, airaAdmin, answerOf, inRollback, mcpToken, type McpAnswer, type Person } from '../helpers/mcpHarness';
 import { createPaymentFlowWorld, salesInvoice, type PaymentFlowWorld } from '../helpers/paymentFlowFixture';
 import { piServiceLine } from '../helpers/purchaseFlowFixture';
@@ -61,13 +61,6 @@ async function journals(tx: Tx): Promise<number> {
   return rows.length;
 }
 
-/** What a call of `actor` comes to: the level and role, then the guard options, as in callTool.checkDomainCall. */
-async function finalDecision(entry: ToolEntry, actor: ActorForAccess & { userId: string }): Promise<{ decision: string; keyRequired?: boolean; heldBy?: string }> {
-  const own = await decideCall(entry, actor);
-  if (own.decision === 'deny' || entry.tool.risk === 'read') return own;
-  return applyGuards(entry.tool, actor.userId, own.decision);
-}
-
 const REASON = 'IT-13C0 uji kesetaraan';
 const setOption = async (admin: Person, key: string, enabled: boolean) => {
   const { status, body } = await mcp.api(admin, 'PUT', `/ai/mcp/switches/${key}`, { enabled, reason: REASON });
@@ -103,9 +96,10 @@ d.each([['guard options never set', false], ['P12: every guard option on, then o
           for (const name of PARITY_TOOLS[kind]) {
             const tool = byName.get(name);
             for (const airaTier of AIRA_TIERS) for (const groupFloor of [false, true]) for (const person of people) {
-              const got: Awaited<ReturnType<typeof finalDecision>> = tool
-                ? await finalDecision({ tool, pinned: setting !== null }, { ...person, airaTier, groupFloor }) : { decision: 'missing' };
-              const want = decisionBefore(kind, airaTier, groupFloor, setting);
+              const got: { decision: string; keyRequired?: boolean; heldBy?: string } = tool
+                ? await decideCall({ tool, pinned: setting !== null }, { id: person.userId, role: person.role, airaTier, groupFloor }, {}) : { decision: 'missing' };
+              const nowDirect = NOW_DIRECT_ON_STANDARD.has(name) && airaTier === 'standard' && !groupFloor && setting === null;
+              const want = nowDirect ? 'execute' : decisionBefore(kind, airaTier, groupFloor, setting);
               checked += 1;
               if (got.decision !== want || got.keyRequired || got.heldBy) wrong.push(`${name} ${airaTier} group=${groupFloor} setting=${setting} ${person.role}: ${JSON.stringify(got)}, was ${want}`);
             }
@@ -287,14 +281,17 @@ d('Guard options of the Admin (P12)', () => {
       for (const key of GUARDS) {
         const probe = GUARD_PROBES[key];
         await probe.arrange?.(world);
-        const send = () => { const { tool, args } = probe.call(world); return mcp.call(token, tool, args); };
-        ran(await send());
+        const send = async () => {
+          const { tool, args, group } = await probe.call(world);
+          return mcp.call(token, tool, args, group ? { uid: admin.userId, ch: 'telegram', gf: true } : undefined);
+        };
+        ran(await send(), probe.status);
         await setOption(admin, key, true);
         const posted = await journals(tx);
         expect((await send()).body, key).toMatchObject(probe.on);
         expect(await journals(tx), key).toBe(posted);
         await setOption(admin, key, false);
-        ran(await send());
+        ran(await send(), probe.status);
       }
     });
   }, 120_000);

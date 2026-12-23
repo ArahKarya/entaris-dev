@@ -9,7 +9,13 @@ import { requireCap, type AuthRequest } from '../../middleware/auth';
 import { validateBody } from '../../utils/validate';
 import { BusinessError, handleRouteError } from '../../utils/errors';
 import { effectiveTools, getTool, riskToTier } from '../../ai/registry';
-import type { ToolTier } from '../../ai/types';
+import type { ToolDef, ToolTier } from '../../ai/types';
+import { isAutoMoney } from '../../mcp/toolPolicy';
+import { AIRA_SWITCHES, readAiraSwitches } from '../../services/airaSwitches';
+import { AIRA_GUARDS_UNREADABLE } from '../../middleware/humanOnly';
+
+/** The kunci_auto option keeps money tools from being set to run without approval. */
+export const AIRA_AUTO_LOCKED = 'AIRA_AUTO_LOCKED';
 
 const router = Router();
 
@@ -42,6 +48,16 @@ const PatchToolSchema = z
     message: 'Minimal satu dari enabled/tier harus diisi.',
   });
 
+/** Refuses a setting that lets a money tool run without approval while the kunci_auto option is on. */
+async function assertAutoAllowed(tool: ToolDef, tier: ToolTier): Promise<void> {
+  if (!isAutoMoney(tool, tier)) return;
+  const { on, readable } = await readAiraSwitches(prisma);
+  if (!readable) throw new BusinessError('Pilihan pengaman AIRA sedang tidak terbaca. Coba lagi sebentar.', AIRA_GUARDS_UNREADABLE, 409);
+  if (on.has('kunci_auto')) {
+    throw new BusinessError(`Tool '${tool.name}' mengubah pembukuan dan tidak bisa disetel otomatis selama pengaman "${AIRA_SWITCHES.kunci_auto.name}" menyala.`, AIRA_AUTO_LOCKED, 409);
+  }
+}
+
 // PATCH /api/ai/config/tools/:name — ubah enabled/tier 1 tool (override DB)
 router.patch('/tools/:name', requireCap('rbac.manage'), async (req: AuthRequest, res) => {
   const body = validateBody(PatchToolSchema, req.body, res);
@@ -56,6 +72,8 @@ router.patch('/tools/:name', requireCap('rbac.manage'), async (req: AuthRequest,
     if (tool.risk === 'read' && body.tier && body.tier !== 'auto') {
       throw new BusinessError('Tool read terkunci ke tier auto.');
     }
+
+    if (body.tier) await assertAutoAllowed(tool, body.tier);
 
     const data = {
       ...(body.enabled !== undefined && { enabled: body.enabled }),

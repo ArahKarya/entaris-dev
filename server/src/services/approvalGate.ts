@@ -33,9 +33,14 @@ export async function needsApproval(roleKey: string): Promise<boolean> {
   return !(await hasCap(roleKey, 'approval.bypass'));
 }
 
+const appBaseUrl = (): string => (process.env.APP_BASE_URL ?? '').replace(/\/+$/, '');
+
+/** URL of an Entaris screen, from APP_BASE_URL; only its path when that is unset. */
+export const entarisLink = (screen: string): string => `${appBaseUrl()}${screen}`;
+
 /** Approvals page URL for notifications, from APP_BASE_URL; null when unset (notification goes out without a link). */
 export function approvalsLink(requestId?: string): string | null {
-  const base = (process.env.APP_BASE_URL ?? '').replace(/\/+$/, '');
+  const base = appBaseUrl();
   if (!base) return null;
   return requestId ? `${base}/approvals?request=${requestId}` : `${base}/approvals`;
 }

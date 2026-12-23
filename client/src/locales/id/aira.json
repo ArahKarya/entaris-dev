@@ -185,6 +185,18 @@
         "tahan_sesudah_tak_pasti": {
           "name": "Tahan transaksi berikutnya sesudah hasil tak pasti",
           "effect": "Selama seseorang masih punya panggilan berstatus Belum pasti, panggilan berikutnya ke tool yang sama menunggu persetujuan orang, juga di level Langsung. Draf dan bacaan tetap jalan. Tutup panggilan itu di Riwayat panggilan untuk melepasnya."
+        },
+        "putusan_oleh_orang": {
+          "name": "Persetujuan hanya diputus orang di Entaris",
+          "effect": "Agen tidak bisa menyetujui, menolak, atau mengembalikan pengajuan apa pun, di semua level: persetujuan dokumen, pengajuan dana, permintaan barang, dan servis atau pajak kendaraan. Orang tetap memutusnya di Entaris, dan tombol persetujuan di Telegram tetap berfungsi."
+        },
+        "kendali_oleh_orang": {
+          "name": "Tutup buku, kunci periode, dan kendali pembukuan hanya di layar",
+          "effect": "Agen tidak bisa menutup atau membuka tahun buku, mengubah kunci periode, akun sistem, saldo awal, aturan persetujuan, atau data perusahaan, di semua level. Permintaan agen untuk hal itu yang sudah menunggu persetujuan tidak bisa dijalankan selama pilihan ini menyala."
+        },
+        "kunci_auto": {
+          "name": "Tool pembukuan tidak bisa disetel otomatis",
+          "effect": "Setelan otomatis pada tool yang mengubah pembukuan tidak bisa dibuat, dan yang sudah ada diabaikan: di level Standar dan di chat grup tool itu menunggu persetujuan lagi. Level Langsung di chat pribadi tidak terpengaruh."
         }
       }
     },

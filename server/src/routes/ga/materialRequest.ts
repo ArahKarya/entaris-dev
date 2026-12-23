@@ -8,6 +8,7 @@ import { z } from 'zod';
 import Decimal from 'decimal.js';
 import { prisma } from '../../lib/prisma';
 import { AuthRequest } from '../../middleware/auth';
+import { humanOnlyWhen } from '../../middleware/humanOnly';
 import { validateBody } from '../../utils/validate';
 import { BusinessError, handleRouteError } from '../../utils/errors';
 import { logger } from '../../lib/logger';
@@ -389,7 +390,7 @@ router.patch('/:id/submit', async (req: AuthRequest, res) => {
 // PATCH /:id/approve — SUBMITTED → APPROVED
 // Approval memakai izin edit modul ga_material_request (router-level requirePerm),
 // bukan capability terpisah — konsisten dgn pola lifecycle di maintenance.ts.
-router.patch('/:id/approve', async (req: AuthRequest, res) => {
+router.patch('/:id/approve', humanOnlyWhen('putusan_oleh_orang'), async (req: AuthRequest, res) => {
   try {
     const out = await transitionStatus(
       String(req.params.id),
@@ -404,7 +405,7 @@ router.patch('/:id/approve', async (req: AuthRequest, res) => {
 });
 
 // PATCH /:id/reject — SUBMITTED → REJECTED
-router.patch('/:id/reject', async (req: AuthRequest, res) => {
+router.patch('/:id/reject', humanOnlyWhen('putusan_oleh_orang'), async (req: AuthRequest, res) => {
   const input = validateBody(RejectSchema, req.body, res);
   if (!input) return;
   try {

@@ -4,7 +4,7 @@
 // migration, seed, boot code, environment variable or other settings route; airaSwitches.test.ts scans).
 //
 // Readers fail to the safe side: a feature that cannot be read is off, and while the guards cannot be
-// read a write call of an agent answers "try again" without running (mcp/toolAccess.applyGuards).
+// read a write call of an agent answers "try again" without running (mcp/toolAccess.decideCall).
 
 import type { Prisma } from '@prisma/client';
 import { prisma } from '../lib/prisma';
@@ -17,6 +17,9 @@ export type AiraSwitchKind = 'pengaman' | 'fitur';
 export const AIRA_SWITCHES = {
   wajib_kunci: { kind: 'pengaman', name: 'Panggilan tulis wajib membawa kunci pengulangan' },
   tahan_sesudah_tak_pasti: { kind: 'pengaman', name: 'Tahan transaksi berikutnya sesudah hasil tak pasti' },
+  putusan_oleh_orang: { kind: 'pengaman', name: 'Persetujuan hanya diputus orang di Entaris' },
+  kendali_oleh_orang: { kind: 'pengaman', name: 'Tutup buku, kunci periode, dan kendali pembukuan hanya di layar' },
+  kunci_auto: { kind: 'pengaman', name: 'Tool pembukuan tidak bisa disetel otomatis' },
 } as const satisfies Record<string, { kind: AiraSwitchKind; name: string }>;
 
 export type AiraSwitchKey = keyof typeof AIRA_SWITCHES;

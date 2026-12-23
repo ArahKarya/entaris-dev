@@ -185,6 +185,18 @@
         "tahan_sesudah_tak_pasti": {
           "name": "Hold the next transaction after an uncertain outcome",
           "effect": "While someone still has a call marked Uncertain, their next calls to the same tool wait for a person's approval, also on the Direct level. Drafts and reads still run. Close that call in the call history to release it."
+        },
+        "putusan_oleh_orang": {
+          "name": "Only people decide approvals, in Entaris",
+          "effect": "Agents cannot approve, reject or return any request, on every level: document approvals, payment requests, material requests, and vehicle service or tax requests. People still decide them in Entaris, and the approval buttons in Telegram keep working."
+        },
+        "kendali_oleh_orang": {
+          "name": "Closing, period lock and controls of the books only on the screen",
+          "effect": "Agents cannot close or reopen a fiscal year or change the period lock, system accounts, opening balances, approval rules or company details, on every level. Agent requests for these that already wait for approval cannot run while this option is on."
+        },
+        "kunci_auto": {
+          "name": "Accounting tools cannot be set to automatic",
+          "effect": "The automatic setting cannot be chosen for tools that change the books, and existing ones are ignored: on the Standard level and in group chats those tools wait for approval again. The Direct level in a private chat is not affected."
         }
       }
     },

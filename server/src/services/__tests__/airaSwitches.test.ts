@@ -41,6 +41,13 @@ describe('AIRA options', () => {
     expect(read('prisma/schema.prisma')).toMatch(/model AiraSwitch \{[^}]*enabled\s+Boolean\s+@default\(false\)/);
   });
 
+  it('have their name and effect on the settings screen, in Indonesian and English', () => {
+    const items = (lang: string) => JSON.parse(readFileSync(join(SERVER, `../client/src/locales/${lang}/aira.json`), 'utf8')).mcp.switches.items as Record<string, { name: string; effect: string }>;
+    expect(Object.entries(items('id')).map(([key, { name }]) => [key, name])).toEqual(Object.entries(AIRA_SWITCHES).map(([key, { name }]) => [key, name]));
+    expect(Object.keys(items('en'))).toEqual(Object.keys(AIRA_SWITCHES));
+    for (const lang of ['id', 'en']) for (const [key, { effect }] of Object.entries(items(lang))) expect(effect, `${lang} ${key}`).toBeTruthy();
+  });
+
   it('have a row in the parity matrix (P12) for every guard', () => {
     const guards = Object.entries(AIRA_SWITCHES).filter(([, s]) => s.kind === 'pengaman').map(([key]) => key);
     expect(Object.keys(GUARD_PROBES).sort()).toEqual(guards.sort());
