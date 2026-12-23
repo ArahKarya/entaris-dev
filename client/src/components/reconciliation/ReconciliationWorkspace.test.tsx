@@ -218,6 +218,22 @@ describe('statement lines: suggestions, correction, deletion (PR-13.B5)', () => 
     await waitFor(() => expect(screen.queryByLabelText(tf('reconciliationWorkspace.bank.amountRp'))).toBeNull());
   });
 
+  it('does not send back an amount that someone else corrected while the form was open', async () => {
+    const [fee, dep] = draft().items;
+    get.mockResolvedValueOnce({ data: draft() }).mockResolvedValue({ data: draft({ items: [fee, { ...dep, statementAmount: '8000000' }] }) });
+    getSuggestions.mockResolvedValue(page([{ itemId: 'it-fee', candidateCount: 1, candidates: [candidate('e5', 'tinggi')] }]));
+    patch.mockResolvedValue({ data: {} });
+    renderWorkspace();
+    fireEvent.click(await button('editItemLabel', 'Setoran'));
+    fireEvent.click(await screen.findByText(tf('reconciliationWorkspace.suggestion.use')));
+    await waitFor(() => expect(get).toHaveBeenCalledTimes(2));
+    const save = screen.getByRole('button', { name: tf('reconciliationWorkspace.save') }) as HTMLButtonElement;
+    await waitFor(() => expect(save.disabled).toBe(false));
+    fireEvent.change(screen.getByDisplayValue('Setoran'), { target: { value: 'Setoran tunai' } });
+    fireEvent.click(save);
+    await waitFor(() => expect(patch).toHaveBeenLastCalledWith('/reconciliation/rec-1/items/it-dep', { statementDesc: 'Setoran tunai' }));
+  });
+
   it('deletes a line after a confirmation', async () => {
     get.mockResolvedValue({ data: draft() });
     remove.mockResolvedValue({ data: {} });

@@ -141,7 +141,8 @@ function Suggestion({ suggestion, label, busy, onUse }: { suggestion: LineSugges
 function LineForm({ item, busy, onSave, onClose }: { item: ReconciliationItem; busy: boolean; onSave: Props['onSave']; onClose: () => void }) {
   const { t } = useTranslation('finance');
   const formId = useId();
-  const saved = { amount: String(item.statementAmount ?? ''), desc: item.statementDesc ?? '', date: item.statementDate?.slice(0, 10) ?? '' };
+  // The line as it was when the form opened: a reload meanwhile must not make an untouched field look edited.
+  const [saved] = useState({ amount: String(item.statementAmount ?? ''), desc: item.statementDesc ?? '', date: item.statementDate?.slice(0, 10) ?? '' });
   const [form, setForm] = useState(saved);
   const [dateIncomplete, setDateIncomplete] = useState(false);
 

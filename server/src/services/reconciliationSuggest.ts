@@ -62,8 +62,9 @@ export interface LineSuggestion {
   statementAmount: string | null;
   statementDesc: string | null;
   statementDate: Day | null;
+  /** `tidak_ada_pasangan`: nothing matchable here; the entry may be dated after the statement or matched elsewhere. */
   hasil: 'ada_calon' | 'tidak_ada_pasangan' | 'entri_dibatalkan';
-  /** Every entry of this amount; `candidates` holds the best three. */
+  /** Every matchable entry of this amount; `candidates` holds the best three. */
   candidateCount: number;
   candidates: MatchCandidate[];
 }

@@ -2404,7 +2404,7 @@
       "check_other": "periksa dulu, {{count, number}} calon",
       "use": "Pakai saran",
       "useLabel": "Cocokkan {{item}} dengan {{entry}} {{date}}",
-      "none": "Tidak ada transaksi buku dengan nominal ini",
+      "none": "Tidak ada transaksi buku bernominal ini yang bisa dicocokkan di sesi ini",
       "failed": "Saran pencocokan tidak bisa dimuat."
     },
     "deleteItemDialog": {

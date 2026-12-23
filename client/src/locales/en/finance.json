@@ -2404,7 +2404,7 @@
       "check_other": "check first, {{count, number}} candidates",
       "use": "Use suggestion",
       "useLabel": "Match {{item}} with {{entry}} {{date}}",
-      "none": "No book transaction has this amount",
+      "none": "No book transaction of this amount can be matched in this session",
       "failed": "Match suggestions could not be loaded."
     },
     "deleteItemDialog": {
