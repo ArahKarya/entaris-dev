@@ -5,6 +5,7 @@ import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { logger } from '../lib/logger';
 import { CAPABILITY_KEYS } from '../constants/modules';
+import { matchDenylist } from './catalog/denylist';
 import { TOOLSETS } from './types';
 import type {
   ToolDef,
@@ -35,6 +36,7 @@ export function riskToTier(risk: ToolRisk): ToolTier {
  *  - risk ∈ read/write/critical; module/role/capability terdaftar
  *  - handler "METHOD /path"
  *  - read → handler GET (kecuali safeNonGet); write/critical → wajib confirm_template
+ *  - handler tidak masuk denylist (ai/catalog/denylist.ts)
  *  - toolset (opsional) ∈ TOOLSETS
  *  - level 1..3
  */
@@ -80,6 +82,8 @@ export function validateTool(
   if (t.handler && !HANDLER_RE.test(t.handler)) {
     errors.push(`${at}: handler harus 'METHOD /path'`);
   }
+  const denied = t.handler && matchDenylist(...(t.handler.split(' ', 2) as [string, string]));
+  if (denied) errors.push(`${at}: handler termasuk denylist (${denied.id})`);
   if (t.risk === 'read' && t.handler && !t.handler.startsWith('GET ') && !t.safeNonGet) {
     errors.push(`${at}: risk=read WAJIB handler GET (kecuali safeNonGet=true utk preview/search murni baca)`);
   }

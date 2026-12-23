@@ -32,10 +32,11 @@ router.get('/tools', async (_req, res) => {
   }
 });
 
+/** Only the fields sent change; null takes the override away, back to the registry default. */
 const PatchToolSchema = z
   .object({
-    enabled: z.boolean().optional(),
-    tier: z.enum(['auto', 'draft', 'must_approve']).optional(),
+    enabled: z.boolean().nullish(),
+    tier: z.enum(['auto', 'draft', 'must_approve']).nullish(),
   })
   .refine((b) => b.enabled !== undefined || b.tier !== undefined, {
     message: 'Minimal satu dari enabled/tier harus diisi.',
@@ -57,8 +58,8 @@ router.patch('/tools/:name', requireCap('rbac.manage'), async (req: AuthRequest,
     }
 
     const data = {
-      enabled: body.enabled ?? null,
-      tier: body.tier ?? null,
+      ...(body.enabled !== undefined && { enabled: body.enabled }),
+      ...(body.tier !== undefined && { tier: body.tier }),
       updatedBy: req.user?.userId ?? null,
     };
     const saved = await prisma.aiToolConfig.upsert({

@@ -8,7 +8,7 @@ import { describe, expect, it } from 'vitest';
 import { buildRouteInventory, normalizeHandlerPath } from '../catalog/inventoryRoutes';
 import { DENY_RULES, matchDenylist } from '../catalog/denylist';
 import { diffDocs, generateDocs, loadGeneratorInput } from '../catalog/docsGenerator';
-import { loadRegistry } from '../registry';
+import { loadRegistry, validateTool } from '../registry';
 import { TOOLSETS } from '../types';
 import { DEFAULT_MATRIX } from '../../constants/modules';
 
@@ -59,6 +59,13 @@ describe('(a) handler registry ↔ route nyata', () => {
       })
       .map((t) => t.name);
     expect(bad).toEqual([]);
+  });
+
+  it('entri yang menunjuk route denylist di-skip saat registry dimuat', () => {
+    const ctx = { validModules: new Set(registry.modules), validRoles: new Set(registry.roles), validCaps: new Set(registry.capabilities), seen: new Set<string>() };
+    const tool = tools.find((t) => t.name === 'period_lock_set')!;
+    expect(validateTool(tool, { ...ctx, seen: new Set() }).filter((e) => e.includes('denylist'))).toEqual([]);
+    expect(validateTool({ ...tool, handler: 'PUT /api/ai/mcp/switches/:key' }, ctx)).toEqual([expect.stringContaining('denylist')]);
   });
 
   it('inventori tidak memuat path template yang belum terselesaikan', () => {
