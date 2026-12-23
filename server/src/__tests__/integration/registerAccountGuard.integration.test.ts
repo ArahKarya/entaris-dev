@@ -53,7 +53,8 @@ import { ACCOUNT_CONTROL, DOCUMENT_RULE, ENFORCED_REGISTER_ROLES, REGISTER_ACCOU
 import { accountBalancesAsOf } from '../../services/ledger/ledgerQueries';
 import { postJournal } from '../../services/ledger/postJournal';
 import { postSettlementInTx, saveSettlementDraftInTx } from '../../services/paymentRequestSettlementService';
-import { RECURRING_FAILED_NOTIFICATION, runRecurringTemplate } from '../../services/recurringExecute';
+import { runRecurringTemplate } from '../../services/recurringExecute';
+import { RECURRING_FAILED_NOTIFICATION } from '../../services/recurringNotices';
 import { systemAccounts } from '../../services/systemAccounts';
 import { createCapUser } from '../helpers/rbacFixture';
 import { assertReportsAgree, leaf } from '../helpers/reportFixture';
