@@ -1,16 +1,18 @@
 // Stateless Streamable HTTP endpoint `/mcp`, mounted before the /api auth/CSRF/audit stack; it
-// authenticates itself. Gate order: token, kill switch, rate limit, actor, SDK.
+// authenticates itself. Gate order: token, kill switch, rate limit, one person per request, actor, SDK.
 
 import express, { Router, type NextFunction, type Request, type Response } from 'express';
 import { StreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/streamableHttp.js';
 import { prisma } from '../lib/prisma';
 import { logger } from '../lib/logger';
 import { MCP_BODY_LIMIT } from './constants';
+import { claimedUid } from './assertion';
 import { recordCall } from './callLog';
 import { resolveActor, type ActorContext } from './context';
-import { checkRate } from './rateLimit';
+import { checkRate, countWrongToken } from './rateLimit';
 import { buildActorServer, buildAnonymousServer, isCompactMode } from './server';
 import { authenticateBearer, touchToken } from './tokenService';
+import { wellKnownNotFound } from './wellKnown';
 
 /** Kunci argumen tools/call untuk membawa actor assertion bila klien tak bisa mengatur header per panggilan. */
 export const ARG_ACTOR_KEY = '_entaris_actor';
@@ -40,7 +42,28 @@ export function extractEmbeddedAssertion(body: unknown): EmbeddedAssertion | nul
   return found;
 }
 
+/**
+ * True when one request carries calls of two different people. All of its calls run as ONE actor, so
+ * the second person's transactions would be recorded under the first one's name. Reads what the
+ * assertions name without trusting it: the answer is only ever a refusal. A call without an identity
+ * of its own follows the request's; for a single call the header wins over the arguments.
+ */
+export function namesTwoPeople(body: unknown, headerPayload: string | undefined): boolean {
+  const items = Array.isArray(body) ? body : [body];
+  const people = new Set<string>();
+  const add = (payload: unknown) => {
+    const uid = typeof payload === 'string' ? claimedUid(payload) : null;
+    if (uid !== null) people.add(uid);
+  };
+  for (const m of items) add((m as { params?: { arguments?: Record<string, unknown> } } | null)?.params?.arguments?.[ARG_ACTOR_KEY]);
+  if (methodsOf(body).filter((x) => x === 'tools/call').length > 1) add(headerPayload);
+  return people.size > 1;
+}
+
+const DEAD_TOKEN_CODES = new Set<unknown>(['token_invalid', 'token_revoked', 'token_expired']);
+
 function rpcError(res: Response, status: number, code: number, message: string, data?: Record<string, unknown>) {
+  if (status === 401) res.setHeader('WWW-Authenticate', `Bearer realm="entaris-mcp"${DEAD_TOKEN_CODES.has(data?.code) ? ', error="invalid_token"' : ''}`);
   return res.status(status).json({ jsonrpc: '2.0', error: { code, message, ...(data ? { data } : {}) }, id: null });
 }
 
@@ -50,6 +73,9 @@ function methodsOf(body: unknown): string[] {
 }
 
 const router = Router();
+
+// OpenID discovery also looks below the endpoint itself.
+router.use('/.well-known', wellKnownNotFound);
 
 router.use(express.json({ limit: MCP_BODY_LIMIT }));
 
@@ -73,7 +99,14 @@ router.post('/', async (req: Request, res: Response) => {
   try {
     const auth = await authenticateBearer(req.headers.authorization);
     if (!auth.ok) {
-      logger.warn({ code: auth.code, ip: req.ip }, 'MCP: autentikasi token gagal');
+      // Counted after the lookup, so a valid token from the same address always gets through.
+      const wrong = auth.code === 'token_invalid' ? countWrongToken(req.socket.remoteAddress) : null;
+      if (wrong && !wrong.ok) {
+        res.setHeader('Retry-After', String(wrong.retryAfterSec));
+        return rpcError(res, 429, -32003, `Terlalu banyak percobaan token MCP yang salah dari alamat ini. Periksa tokennya, lalu coba lagi dalam ${wrong.retryAfterSec} detik.`, { code: 'token_attempts_limited', retryAfterSec: wrong.retryAfterSec });
+      }
+      // Server log only: mcp_call_logs needs a known token. Attempts over the limit are not logged one by one.
+      logger.warn({ code: auth.code, ip: req.ip, socketAddress: req.socket.remoteAddress, ...(wrong?.remaining === 0 ? { limitReached: true } : {}) }, 'MCP: autentikasi token gagal');
       return rpcError(res, 401, -32001, auth.message, { code: auth.code });
     }
     const { token } = auth;
@@ -97,6 +130,13 @@ router.post('/', async (req: Request, res: Response) => {
     // tools/list mode ringkas hanya memuat definisi meta-tool statis → tak perlu aktor
     // (klien dengan header statis dapat menemukan tool tanpa assertion).
     const needsActor = methods.some((m) => m === 'tools/call' || (m === 'tools/list' && !compact));
+    const headerActor = req.headers['x-entaris-actor'];
+    if (namesTwoPeople(req.body, Array.isArray(headerActor) ? headerActor[0] : headerActor)) {
+      // Before any nonce is spent: the same signed calls can be sent again, one person per request.
+      await recordCall({ tokenId: token.id, tool: '(auth)', risk: 'read', argsHash: '', decision: 'denied', httpStatus: 400, durationMs: Date.now() - started, error: 'actor_mixed' });
+      logger.warn({ token: token.name, code: 'actor_mixed', ip: req.ip }, 'MCP: aktor ditolak');
+      return rpcError(res, 400, -32600, 'Kiriman ini memuat panggilan dari lebih dari satu orang, jadi tidak ada yang dijalankan. Kirim panggilan tiap orang dalam permintaan terpisah.', { code: 'actor_mixed' });
+    }
     const embedded = extractEmbeddedAssertion(req.body);
     const hasHeaderAssertion = req.headers['x-entaris-actor'] !== undefined || req.headers['x-entaris-actor-sig'] !== undefined;
     const headers = embedded && !hasHeaderAssertion
