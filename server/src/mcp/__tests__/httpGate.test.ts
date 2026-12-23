@@ -41,6 +41,7 @@ const TOKEN = generateMcpToken();
 const ROW = {
   id: 't1', name: 'aira-dev', prefix: 'p', tokenHash: sha256Hex(TOKEN), signingSecretEnc: encryptSecret(SECRET), defaultActorUserId: null as string | null,
   expiresAt: null, revokedAt: null as Date | null, lastUsedAt: null, lastUsedIp: null, createdById: 'a', createdAt: new Date(), rateLimitPerMin: 120,
+  allUsers: true, allowPrivileged: true, allowedUserIds: [], maxTier: null, allowedToolsets: [], tokenKind: null,
 };
 const LIST = { jsonrpc: '2.0', id: 1, method: 'tools/list' };
 

@@ -27,7 +27,9 @@ const SECRET = 'entsig_unit-secret';
 const TOKEN = generateMcpToken();
 const tokenRow = (over: Record<string, unknown> = {}) => ({
   id: 't1', name: 'aira-dev', prefix: 'p', tokenHash: sha256Hex(TOKEN), signingSecretEnc: encryptSecret(SECRET), defaultActorUserId: null,
-  expiresAt: null, revokedAt: null, lastUsedAt: null, lastUsedIp: null, createdById: 'a', createdAt: new Date(), rateLimitPerMin: 120, ...over,
+  expiresAt: null, revokedAt: null, lastUsedAt: null, lastUsedIp: null, createdById: 'a', createdAt: new Date(), rateLimitPerMin: 120,
+  allUsers: true, allowPrivileged: true, allowedUserIds: [], maxTier: null, allowedToolsets: [], tokenKind: null,
+  ...over,
 });
 const USER = { id: 'u1', fullName: 'Budi', email: 'b@x', role: 'Accountant', isActive: true, airaEnabled: true, airaTier: 'standard', airaJabatan: 'Kasir' };
 
