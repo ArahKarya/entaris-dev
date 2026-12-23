@@ -104,6 +104,10 @@ export const sourceKeys = {
   assetDisposal: (assetId: string): string => `ASSET_DISPOSAL:${keyPart(assetId)}`,
   /** The disposal journal of an asset disposed of before disposals were posted; its own key, because the ordinary cancel must not take it back. */
   assetDisposalCatchUp: (assetId: string): string => `ASSET_DISPOSAL_CATCHUP:${keyPart(assetId)}`,
+  /** Deposit of a project guarantee (E8-R7, services/guarantees/guaranteePosting.ts). */
+  guarantee: (guaranteeId: string): string => `GUARANTEE:${keyPart(guaranteeId)}`,
+  /** One settlement of a project guarantee: returned, forfeited, rounded. */
+  guaranteeSettlement: (settlementId: string): string => `GUARANTEE_SETTLEMENT:${keyPart(settlementId)}`,
 } as const;
 
 /** Prefix of the sourceKeys of a purchase invoice's price revisions (for startsWith queries). */

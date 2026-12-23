@@ -273,6 +273,11 @@ export const FINANCE_MESSAGES: MessageDictionary = {
   "Gagal menyimpan uang jaminan.": "Failed to save the guarantee deposit.",
   "Uang jaminan berstatus {0}, tidak bisa di-settle.": "Guarantee deposit has status {0} and cannot be settled.",
   "Jumlah settlement ({0}) melebihi sisa jaminan ({1}).": "Settlement amount ({0}) exceeds the remaining guarantee ({1}).",
+  // project guarantees (E8-R7/R8)
+  "Tanggal settlement {0} sebelum tanggal setor jaminan ({1}).": "Settlement date {0} is before the guarantee deposit date ({1}).",
+  "Tanggal settlement {0} sebelum settlement terakhir jaminan ini ({1}).": "Settlement date {0} is before the last settlement of this guarantee ({1}).",
+  "Sisa jaminan Rp {0} melebihi batas pembulatan Rp {1}. Isi jumlah dikembalikan atau hangus.": "The remaining guarantee of Rp {0} exceeds the rounding limit of Rp {1}. Enter a returned or forfeited amount.",
+  "Jumlah uang jaminan paling banyak 2 angka desimal.": "A guarantee amount can have at most 2 decimal places.",
   "Akun kas/bank tujuan tidak ditemukan.": "Destination cash/bank account not found.",
   "Akun beban tidak ditemukan.": "Expense account not found.",
   "Akun hangus harus akun beban (EXPENSE).": "The forfeit account must be an expense account (EXPENSE).",

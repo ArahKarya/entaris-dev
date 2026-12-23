@@ -3,32 +3,24 @@
 // dikembalikan / dipotong penalti / hangus via settlements (bisa parsial,
 // berulang sampai sisa habis).
 //
-// GL:
-//   Setor      : DR Uang Jaminan (PROJECT_GUARANTEE, 1.8) / CR Kas-Bank
-//   Settlement : DR Kas-Bank (kembali) + DR Beban (hangus) / CR Uang Jaminan
-//   Cancel     : soft-cancel (JE Cancelled + ALE isCancelled + reverse saldo), voidJournalInTx;
-//                ditolak bila tahun buku sudah ditutup
-//
-// PENTING: semua baris JE/ALE modul ini TANPA partyId — pihak hanya boleh di
-// baris akun Piutang/Hutang/Uang Muka (services/ledger/partyRules.ts); baris
-// ber-party di akun lain mendistorsi saldo pihak dan ditolak jurnal manual.
-// Link pihak cukup di row ProjectGuarantee. Mount dgn requirePerm('project_guarantee').
+// Posting (jurnal setor dan settlement, aturan tanggal, jumlah, pembulatan, status):
+// services/guarantees/guaranteePosting.ts. Batal: soft-cancel lewat voidJournalByIdInTx, ditolak bila
+// tahun buku sudah ditutup. Mount dgn requirePerm('project_guarantee').
 
 import { Router, type Response } from 'express';
 import { Prisma } from '@prisma/client';
 import Decimal from 'decimal.js';
 import { prisma } from '../lib/prisma';
 import { AuthRequest, requireCap } from '../middleware/auth';
-import { updateAccountBalance } from '../utils/accountBalance';
-import { generateDocumentNumber } from '../utils/documentNumber';
-import { getOpenFiscalYear } from '../utils/fiscalYear';
 import { validateBody } from '../utils/validate';
 import { CancelReasonSchema, CreateProjectGuaranteeSchema, SettleProjectGuaranteeSchema } from '../utils/schemas';
 import { BusinessError, handleRouteError } from '../utils/errors';
 import { voidJournalByIdInTx } from '../utils/journalCancel';
 import { cancelTrail, claimCancel } from '../utils/cancelClaim';
 import { assertPeriodOpen } from '../utils/periodGuard';
-import { cashAccountNotMappedError, systemAccounts } from '../services/systemAccounts';
+import {
+  createGuaranteeInTx, recomputeGuaranteeStatusInTx, settleGuaranteeInTx, sumSettled,
+} from '../services/guarantees/guaranteePosting';
 import { logger } from '../lib/logger';
 import { parseListPaging, parseSort } from '../utils/listQuery';
 import {
@@ -43,16 +35,6 @@ import {
 } from '../services/projectGuaranteeList';
 
 const router = Router();
-
-type SettlementRow = { returnAmount: Prisma.Decimal; forfeitAmount: Prisma.Decimal };
-
-function sumSettled(settlements: SettlementRow[]): Decimal {
-  return settlements.reduce(
-    (sum, s) =>
-      sum.plus(new Decimal(s.returnAmount.toString())).plus(new Decimal(s.forfeitAmount.toString())),
-    new Decimal(0),
-  );
-}
 
 const GUARANTEE_LIST_INCLUDE = {
   party: { select: { id: true, name: true } },
@@ -241,80 +223,7 @@ router.post('/', async (req: AuthRequest, res) => {
   if (!body) return;
 
   try {
-    const result = await prisma.$transaction(async (tx: Prisma.TransactionClient) => {
-      const parsedDate = new Date(body.date);
-      if (isNaN(parsedDate.getTime())) throw new BusinessError('Format tanggal tidak valid.');
-      const fiscalYear = await getOpenFiscalYear(tx, parsedDate);
-
-      const bankAccount = await tx.account.findUnique({ where: { id: body.accountId } });
-      if (!bankAccount) throw new BusinessError('Akun kas/bank tidak ditemukan.');
-      if (!(await systemAccounts.isCashAccountId(bankAccount.id, tx))) throw cashAccountNotMappedError(bankAccount);
-
-      const party = await tx.party.findUnique({ where: { id: body.partyId } });
-      if (!party) throw new BusinessError('Data pihak tidak ditemukan.');
-      if (!party.isActive) throw new BusinessError('Pihak sudah tidak aktif.');
-
-      const guaranteeAccount = await systemAccounts.getAccount('PROJECT_GUARANTEE');
-      const guaranteeNumber = await generateDocumentNumber(tx, 'UJ', parsedDate, fiscalYear.id);
-      const numAmount = body.amount;
-
-      const jvNumber = `JV-${guaranteeNumber}`;
-      const existingJV = await tx.journalEntry.findUnique({ where: { entryNumber: jvNumber } });
-      if (existingJV) throw new BusinessError(`Nomor jurnal ${jvNumber} sudah ada. Silakan coba lagi.`);
-
-      const narration = `Setor Uang Jaminan: ${guaranteeNumber} - ${body.projectName} (${party.name})`;
-
-      // Baris JE/ALE tanpa partyId — lihat catatan header file.
-      const journalEntry = await tx.journalEntry.create({
-        data: {
-          entryNumber: jvNumber,
-          date: parsedDate,
-          narration,
-          status: 'Submitted',
-          fiscalYearId: fiscalYear.id,
-          createdBy: req.user!.userId,
-          submittedAt: new Date(),
-          items: {
-            create: [
-              { accountId: guaranteeAccount.id, debit: numAmount, credit: 0, description: narration },
-              { accountId: body.accountId, debit: 0, credit: numAmount, description: narration },
-            ],
-          },
-        },
-      });
-
-      await tx.accountingLedgerEntry.createMany({
-        data: [
-          { date: parsedDate, accountId: guaranteeAccount.id, debit: numAmount, credit: 0, referenceType: 'JournalEntry', referenceId: journalEntry.id, description: narration, fiscalYearId: fiscalYear.id },
-          { date: parsedDate, accountId: body.accountId, debit: 0, credit: numAmount, referenceType: 'JournalEntry', referenceId: journalEntry.id, description: narration, fiscalYearId: fiscalYear.id },
-        ],
-      });
-
-      await updateAccountBalance(tx, guaranteeAccount.id, numAmount, 0);
-      await updateAccountBalance(tx, body.accountId, 0, numAmount);
-
-      return tx.projectGuarantee.create({
-        data: {
-          guaranteeNumber,
-          date: parsedDate,
-          partyId: body.partyId,
-          guaranteeType: body.guaranteeType,
-          projectName: body.projectName,
-          referenceNo: body.referenceNo || null,
-          amount: numAmount,
-          accountId: body.accountId,
-          expectedReturnDate: body.expectedReturnDate ? new Date(body.expectedReturnDate) : null,
-          notes: body.notes || null,
-          status: 'Disetor',
-          journalEntryId: journalEntry.id,
-          fiscalYearId: fiscalYear.id,
-          createdBy: req.user!.userId,
-          submittedAt: new Date(),
-        },
-        include: { party: { select: { id: true, name: true } } },
-      });
-    });
-
+    const result = await prisma.$transaction((tx: Prisma.TransactionClient) => createGuaranteeInTx(tx, body, req.user!.userId));
     return res.status(201).json(result);
   } catch (error) {
     return handleRouteError(res, error, 'POST /project-guarantees', 'Gagal menyimpan uang jaminan.');
@@ -327,125 +236,8 @@ router.post('/:id/settle', async (req: AuthRequest, res) => {
   if (!body) return;
 
   try {
-    const result = await prisma.$transaction(async (tx: Prisma.TransactionClient) => {
-      const guaranteeId = req.params.id as string;
-      await tx.$queryRaw`SELECT id FROM project_guarantees WHERE id = ${guaranteeId} FOR UPDATE`;
-
-      const guarantee = await tx.projectGuarantee.findUnique({
-        where: { id: guaranteeId },
-        include: { party: { select: { name: true } }, settlements: { where: { isCancelled: false } } },
-      });
-      if (!guarantee) throw new BusinessError('Uang jaminan tidak ditemukan.');
-      if (guarantee.status !== 'Disetor') {
-        throw new BusinessError(`Uang jaminan berstatus ${guarantee.status}, tidak bisa di-settle.`);
-      }
-
-      const parsedDate = new Date(body.date);
-      if (isNaN(parsedDate.getTime())) throw new BusinessError('Format tanggal tidak valid.');
-      const fiscalYear = await getOpenFiscalYear(tx, parsedDate);
-
-      const returnAmount = new Decimal(body.returnAmount);
-      const forfeitAmount = new Decimal(body.forfeitAmount);
-      const total = returnAmount.plus(forfeitAmount);
-
-      const outstanding = new Decimal(guarantee.amount.toString()).minus(sumSettled(guarantee.settlements));
-      if (total.gt(outstanding.plus(0.01))) {
-        throw new BusinessError(
-          `Jumlah settlement (${total.toFixed(2)}) melebihi sisa jaminan (${outstanding.toFixed(2)}).`,
-        );
-      }
-
-      // Akun pengembalian: wajib kas/bank.
-      let returnAccountId: string | null = null;
-      if (returnAmount.gt(0)) {
-        const acc = await tx.account.findUnique({ where: { id: body.returnAccountId! } });
-        if (!acc) throw new BusinessError('Akun kas/bank tujuan tidak ditemukan.');
-        if (!(await systemAccounts.isCashAccountId(acc.id, tx))) throw cashAccountNotMappedError(acc);
-        returnAccountId = acc.id;
-      }
-
-      // Akun hangus: pilihan user (harus EXPENSE) atau default Beban Lain-lain.
-      let forfeitAccountId: string | null = null;
-      if (forfeitAmount.gt(0)) {
-        if (body.expenseAccountId) {
-          const acc = await tx.account.findUnique({ where: { id: body.expenseAccountId } });
-          if (!acc) throw new BusinessError('Akun beban tidak ditemukan.');
-          if (acc.rootType !== 'EXPENSE') throw new BusinessError('Akun hangus harus akun beban (EXPENSE).');
-          if (acc.isGroup) throw new BusinessError('Akun beban tidak boleh akun grup.');
-          forfeitAccountId = acc.id;
-        } else {
-          forfeitAccountId = (await systemAccounts.getAccount('OTHER_EXPENSE')).id;
-        }
-      }
-
-      const guaranteeAccount = await systemAccounts.getAccount('PROJECT_GUARANTEE');
-      // Multi-settlement per jaminan → nomor JV generated (bukan JV-<UJ-no>),
-      // pola yang sama dgn refund uang muka vendor.
-      const jvNumber = await generateDocumentNumber(tx, 'JV', parsedDate, fiscalYear.id);
-      const narration = `Settlement Uang Jaminan: ${guarantee.guaranteeNumber} - ${guarantee.projectName} (${guarantee.party.name})`;
-
-      const items: Prisma.JournalItemCreateWithoutJournalEntryInput[] = [];
-      if (returnAmount.gt(0) && returnAccountId) {
-        items.push({ account: { connect: { id: returnAccountId } }, debit: returnAmount.toNumber(), credit: 0, description: `${narration} (dikembalikan)` });
-      }
-      if (forfeitAmount.gt(0) && forfeitAccountId) {
-        items.push({ account: { connect: { id: forfeitAccountId } }, debit: forfeitAmount.toNumber(), credit: 0, description: `${narration} (hangus)` });
-      }
-      items.push({ account: { connect: { id: guaranteeAccount.id } }, debit: 0, credit: total.toNumber(), description: narration });
-
-      const journalEntry = await tx.journalEntry.create({
-        data: {
-          entryNumber: jvNumber,
-          date: parsedDate,
-          narration,
-          status: 'Submitted',
-          fiscalYearId: fiscalYear.id,
-          createdBy: req.user!.userId,
-          submittedAt: new Date(),
-          items: { create: items },
-        },
-        include: { items: true },
-      });
-
-      await tx.accountingLedgerEntry.createMany({
-        data: journalEntry.items.map((item) => ({
-          date: parsedDate,
-          accountId: item.accountId,
-          debit: item.debit,
-          credit: item.credit,
-          referenceType: 'JournalEntry',
-          referenceId: journalEntry.id,
-          description: item.description || narration,
-          fiscalYearId: fiscalYear.id,
-        })),
-      });
-
-      for (const item of journalEntry.items) {
-        await updateAccountBalance(tx, item.accountId, Number(item.debit), Number(item.credit));
-      }
-
-      const settlement = await tx.projectGuaranteeSettlement.create({
-        data: {
-          guaranteeId,
-          date: parsedDate,
-          returnAmount: returnAmount.toNumber(),
-          forfeitAmount: forfeitAmount.toNumber(),
-          returnAccountId,
-          forfeitAccountId,
-          journalEntryId: journalEntry.id,
-          notes: body.notes || null,
-          createdBy: req.user!.userId,
-        },
-      });
-
-      const newOutstanding = outstanding.minus(total);
-      if (newOutstanding.lte(0.01)) {
-        await tx.projectGuarantee.update({ where: { id: guaranteeId }, data: { status: 'Selesai' } });
-      }
-
-      return { settlement, outstanding: newOutstanding.toNumber() };
-    });
-
+    const result = await prisma.$transaction((tx: Prisma.TransactionClient) =>
+      settleGuaranteeInTx(tx, req.params.id as string, body, req.user!.userId));
     return res.status(201).json(result);
   } catch (error) {
     return handleRouteError(res, error, 'POST /project-guarantees/:id/settle', 'Gagal menyimpan settlement uang jaminan.');
@@ -505,7 +297,6 @@ router.post('/settlements/:id/cancel', requireCap('doc.cancel'), async (req: Aut
       await tx.$queryRaw`SELECT id FROM project_guarantees WHERE id = ${settlement.guaranteeId} FOR UPDATE`;
       const guarantee = await tx.projectGuarantee.findUnique({
         where: { id: settlement.guaranteeId },
-        include: { settlements: { where: { isCancelled: false } } },
       });
       if (!guarantee) throw new BusinessError('Uang jaminan tidak ditemukan.');
       if (guarantee.status === 'Dibatalkan') throw new BusinessError('Uang jaminan induk sudah dibatalkan.');
@@ -518,15 +309,7 @@ router.post('/settlements/:id/cancel', requireCap('doc.cancel'), async (req: Aut
         await assertPeriodOpen(tx, { date: settlement.date }, 'uang jaminan');
       }
 
-      // Bila jaminan sudah Selesai dan sisa kembali > 0 → buka lagi.
-      const remainingActive = guarantee.settlements.filter((s) => s.id !== settlementId);
-      const outstanding = new Decimal(guarantee.amount.toString()).minus(sumSettled(remainingActive));
-      if (guarantee.status === 'Selesai' && outstanding.gt(0.01)) {
-        await tx.projectGuarantee.update({
-          where: { id: guarantee.id },
-          data: { status: 'Disetor' },
-        });
-      }
+      await recomputeGuaranteeStatusInTx(tx, guarantee.id);
     });
 
     return res.json({ message: 'Settlement dibatalkan.' });

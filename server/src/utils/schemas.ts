@@ -1,3 +1,4 @@
+import Decimal from 'decimal.js';
 import { z } from 'zod';
 import { LanguageSchema } from './language';
 import { headerPotonganMismatch } from '../services/purchaseInvoiceCalc';
@@ -431,7 +432,7 @@ export const CreatePaymentSchema = z.object({
   proformaInvoiceId: z.string().uuid().nullable().optional(),
 });
 
-/** Accounting date of a deposit application (YYYY-MM-DD); the route defaults it to today's business day. */
+/** Accounting date (YYYY-MM-DD, a real calendar day) of a deposit application, deposit settlement or project guarantee. */
 const DepositApplyDateSchema = z
   .string()
   .regex(/^\d{4}-\d{2}-\d{2}$/, 'Format tanggal harus YYYY-MM-DD.')
@@ -505,30 +506,37 @@ export const RefundVendorDepositSchema = z
 // Uang Jaminan Proyek
 export const GUARANTEE_TYPES = ['Penawaran', 'Pelaksanaan', 'Pemeliharaan', 'Lainnya'] as const;
 
+/** Shortest decimal form of the number has at most 2 decimals (the columns are Decimal(15,2)). */
+const atMostTwoDecimals = (n: number) => new Decimal(n).decimalPlaces() <= 2;
+const GUARANTEE_DECIMALS_MESSAGE = 'Jumlah uang jaminan paling banyak 2 angka desimal.';
+
 export const CreateProjectGuaranteeSchema = z.object({
-  date: z.string().min(1, 'Tanggal wajib diisi.'),
+  date: DepositApplyDateSchema,
   partyId: z.string().uuid('Pihak pemberi proyek wajib dipilih.'),
   guaranteeType: z.enum(GUARANTEE_TYPES),
   projectName: z.string().min(1, 'Nama proyek wajib diisi.'),
   referenceNo: z.string().optional().nullable(),
-  amount: z.coerce.number().positive('Jumlah jaminan harus lebih dari 0.'),
+  amount: z.coerce.number().positive('Jumlah jaminan harus lebih dari 0.').refine(atMostTwoDecimals, GUARANTEE_DECIMALS_MESSAGE),
   accountId: z.string().uuid('Akun sumber dana wajib dipilih.'),
-  expectedReturnDate: z.string().optional().nullable(),
+  // An empty form field counts as not filled in.
+  expectedReturnDate: z.preprocess((v) => (v === '' ? null : v), DepositApplyDateSchema.nullish()).optional(),
   notes: z.string().optional().nullable(),
 });
 
 // Settlement: pengembalian (kas masuk) dan/atau hangus (beban), bisa parsial
-// dan berulang sampai sisa jaminan habis.
+// dan berulang sampai sisa jaminan habis. roundRemainder: sisa kecil sesudahnya ke akun Pembulatan
+// (GUARANTEE_ROUNDING_LIMIT, services/guarantees/guaranteePosting.ts).
 export const SettleProjectGuaranteeSchema = z
   .object({
-    date: z.string().min(1, 'Tanggal wajib diisi.'),
-    returnAmount: z.coerce.number().min(0).default(0),
-    forfeitAmount: z.coerce.number().min(0).default(0),
+    date: DepositApplyDateSchema,
+    returnAmount: z.coerce.number().min(0).refine(atMostTwoDecimals, GUARANTEE_DECIMALS_MESSAGE).default(0),
+    forfeitAmount: z.coerce.number().min(0).refine(atMostTwoDecimals, GUARANTEE_DECIMALS_MESSAGE).default(0),
     returnAccountId: z.string().uuid().optional().nullable(),
     expenseAccountId: z.string().uuid().optional().nullable(),
+    roundRemainder: z.boolean().optional(),
     notes: z.string().optional().nullable(),
   })
-  .refine((d) => d.returnAmount + d.forfeitAmount > 0, {
+  .refine((d) => d.returnAmount + d.forfeitAmount > 0 || d.roundRemainder === true, {
     message: 'Masukkan jumlah dikembalikan atau hangus minimal salah satu.',
   })
   .refine((d) => d.returnAmount === 0 || !!d.returnAccountId, {
