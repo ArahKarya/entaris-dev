@@ -237,16 +237,21 @@ d('old disposals get their journal', () => {
     });
   }, T);
 
-  it('disposed of in a closed year: the gain goes to retained earnings and that year keeps every row (e)', async () => {
+  // Booked then, the 50 jt are income of the closed year already: only the book value of 40 jt is left for retained earnings.
+  it.each([['received now', false, 10, 50], ['booked then', true, -40, 0]] as const)('disposed of in a closed year, proceeds %s: retained earnings take the result and that year keeps every row (e)', async (_name, booked, retained, receivable) => {
     await inWorld(CLOSED, async (tx, w) => {
       await inOpening(tx, w);
       const { id } = await oldMachine(tx, w, `${CLOSED}-03-10`, 50 * JT);
+      if (booked) await book(tx, w, `${CLOSED}-03-11`, [{ accountId: w.accounts.cash.id, debit: 50 * JT }, { accountId: w.other.income.id, credit: 50 * JT }]);
       await closeFixtureYear(tx, w.fy.id);
-      const approved = await plan(tx, w, answersFile({ [id]: SOLD(w) }), { [`ASSET-${id}`]: 'catch-up' });
-      expect(rowOf(approved, `ASSET-${id}`)).toMatchObject({ cls: 'repair', originClosed: true, detail: { gain_loss_goes_to: 'retained earnings' } });
+      const income = await balanceOf(tx, w, w.other.income.id);
+      const file = answersFile({ [id]: booked ? { ...SOLD(w), proceeds: `booked:${w.other.income.accountNumber}` } : SOLD(w) });
+      const approved = await plan(tx, w, file, { [`ASSET-${id}`]: 'catch-up' });
+      expect(rowOf(approved, `ASSET-${id}`)).toMatchObject({ cls: 'repair', originClosed: true, detail: { gain_loss: '10000000.00', gain_loss_goes_to: 'retained earnings' } });
       const run = await assertClosedYearUntouched(tx, [w.fy.id], () => apply(tx, w, approved));
       expect(run.outcomes.map((o) => o.status)).toEqual(['applied']);
-      expect(await gl(tx, w)).toEqual([0, 0, 0, 0, 10]);
+      expect(await gl(tx, w)).toEqual([0, 0, 0, 0, retained]);
+      expect([await balanceOf(tx, w, w.other.receivable.id), await balanceOf(tx, w, w.other.income.id)]).toEqual([receivable, income]);
       await registersMatch(tx, w);
     }, { nextYear: true });
   }, T);
