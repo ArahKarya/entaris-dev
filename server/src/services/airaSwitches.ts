@@ -3,16 +3,17 @@
 // super-admin switches one on: no row in aira_switches = off, and nothing else may write one (no
 // migration, seed, boot code, environment variable or other settings route; airaSwitches.test.ts scans).
 // What a feature needs and leaves behind is in airaFeatures.ts. A data reset and a restore switch every
-// feature off and keep the guards.
+// feature off and keep the guards; a start only finishes a restore that was cut off (airaRestore.ts).
 //
 // Readers fail to the safe side: a feature that cannot be read is off, and while the guards cannot be
 // read a write call of an agent answers "try again" without running (mcp/toolAccess.applyGuards).
 
-import type { AiraSwitch, Prisma } from '@prisma/client';
+import type { Prisma } from '@prisma/client';
 import { prisma } from '../lib/prisma';
 import { logger } from '../lib/logger';
 import { BusinessError } from '../utils/errors';
 import { AIRA_FEATURES, FEATURE_GAPS, featureGaps, type AiraFeatureKey, type FeatureGap } from './airaFeatures';
+import { currentHold, heldGuard, keepGuard, type KeptGuard } from './airaRestoreHold';
 import { notifyUsers } from './notificationService';
 import { isSuperAdminInPerson, type SessionActor } from './superAdminGuard';
 
@@ -57,28 +58,22 @@ export interface AiraSwitches {
 /** Code before its migration: the table does not exist yet, so nothing was ever switched on. */
 const isTableMissing = (err: unknown): boolean => (err as { code?: unknown } | null)?.code === 'P2021';
 
-/** The guards each running restore found on. Until it has cleaned up they count, and every feature is off. */
-const restores = new Set<readonly AiraSwitch[]>();
-
-/** Called by services/airaRestore.ts; the returned function ends it. */
-export function holdSwitchesDuringRestore(guards: readonly AiraSwitch[]): () => void {
-  const held = [...guards];
-  restores.add(held);
-  return () => { restores.delete(held); };
-}
+/** Whether a switch is on, given its row. Until a restore has cleaned up, the guards from before it count and every feature is off. */
+const isOn = (key: AiraSwitchKey, row: { enabled: boolean } | null | undefined): boolean =>
+  isFeature(key) ? !!row?.enabled && !currentHold() : !!row?.enabled || !!heldGuard(key);
 
 /** The switches that are on: one query, no cache, so a change counts from the next call. Never throws. */
 export async function readAiraSwitches(db: Db): Promise<AiraSwitches> {
-  const keys = [...restores].flat().map((r) => r.key);
+  let rows: { key: string; enabled: boolean }[] = [];
   let readable = true;
   try {
-    keys.push(...(await db.airaSwitch.findMany({ where: { enabled: true }, select: { key: true } })).map((r) => r.key));
+    rows = await db.airaSwitch.findMany({ where: { enabled: true }, select: { key: true, enabled: true } });
   } catch (err) {
     readable = isTableMissing(err);
     if (!readable) logger.error({ err }, 'AIRA: pilihan pengaman tidak terbaca');
   }
-  const counts = (key: AiraSwitchKey) => !isFeature(key) || (restores.size === 0 && AIRA_FEATURES[key].installed);
-  return { on: new Set(keys.filter(isSwitchKey).filter(counts)), readable };
+  const counts = (key: AiraSwitchKey) => isOn(key, rows.find((r) => r.key === key)) && (!isFeature(key) || AIRA_FEATURES[key].installed);
+  return { on: new Set(SWITCH_KEYS.filter(counts)), readable };
 }
 
 /** Whether a feature is on. Unreadable, not installed or a restore running = off. The kill switch is checked before this. */
@@ -109,12 +104,13 @@ export async function listAiraSwitches(): Promise<AiraSwitchView[]> {
     if (isTableMissing(err)) return [];
     throw err;
   });
-  const ids = rows.map((r) => r.changedBy).filter((id): id is string => !!id);
+  const rowOf = (key: AiraSwitchKey) => heldGuard(key) ?? rows.find((r) => r.key === key);
+  const ids = SWITCH_KEYS.map((key) => rowOf(key)?.changedBy).filter((id): id is string => !!id);
   const users = await prisma.user.findMany({ where: { id: { in: ids } }, select: { id: true, fullName: true } });
   return Promise.all(SWITCH_KEYS.map(async (key) => {
-    const row = rows.find((r) => r.key === key);
+    const row = rowOf(key);
     return {
-      key, kind: kindOf(key), enabled: row?.enabled ?? false, reason: row?.reason ?? null, changedAt: row?.changedAt ?? null,
+      key, kind: kindOf(key), enabled: isOn(key, row), reason: row?.reason ?? null, changedAt: row?.changedAt ?? null,
       changedByName: users.find((u) => u.id === row?.changedBy)?.fullName ?? null,
       ...(isFeature(key) && { missing: await featureGaps(prisma, key) }),
     };
@@ -147,8 +143,8 @@ async function assertFeatureReady(tx: Prisma.TransactionClient, key: AiraFeature
   throw new BusinessError(`Fitur ini belum bisa dinyalakan. Yang kurang: ${gaps.map((gap) => FEATURE_GAPS[gap]).join('; ')}.`, AIRA_FEATURE_UNAVAILABLE, 409);
 }
 
-/** Returns whether anything changed. */
-async function writeSwitch(input: SetSwitchInput, skipped: ReadonlySet<SwitchStep>): Promise<boolean> {
+/** Returns the new row, or null when nothing changed. */
+async function writeSwitch(input: SetSwitchInput, skipped: ReadonlySet<SwitchStep>): Promise<KeptGuard | null> {
   return prisma.$transaction(async (tx) => {
     // First of all, so an answer about the key or the reason goes to a super-admin only.
     if (!(await isSuperAdminInPerson(input.actor, tx))) {
@@ -162,11 +158,11 @@ async function writeSwitch(input: SetSwitchInput, skipped: ReadonlySet<SwitchSte
     }
     // There may be no row to lock yet: two changes of one key take turns here.
     await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext('aira_switches'), hashtext(${key}))`;
-    const before = (await tx.airaSwitch.findUnique({ where: { key }, select: { enabled: true } }))?.enabled ?? false;
-    if (before === enabled) return false;
+    const before = isOn(key, await tx.airaSwitch.findUnique({ where: { key }, select: { enabled: true } }));
+    if (before === enabled) return null;
     if (enabled && isFeature(key)) await assertFeatureReady(tx, key);
     const data = { kind: kindOf(key), enabled, reason, changedBy: input.actor.userId, changedAt: new Date() };
-    await tx.airaSwitch.upsert({ where: { key }, create: { key, ...data }, update: data });
+    const row = await tx.airaSwitch.upsert({ where: { key }, create: { key, ...data }, update: data });
 
     const step = async (name: SwitchStep, work: () => Promise<unknown> | undefined) => {
       if (skipped.has(name)) return;
@@ -183,7 +179,7 @@ async function writeSwitch(input: SetSwitchInput, skipped: ReadonlySet<SwitchSte
         oldValues: { enabled: before }, newValues: { enabled, reason }, ipAddress: input.ip ?? null,
       },
     }));
-    return true;
+    return row;
   });
 }
 
@@ -214,7 +210,9 @@ export async function setAiraSwitch(input: SetSwitchInput): Promise<void> {
   const { key, enabled, actor } = input;
   for (;;) {
     try {
-      if (!(await writeSwitch(input, skipped)) || !isSwitchKey(key)) return;
+      const row = await writeSwitch(input, skipped);
+      if (!row || !isSwitchKey(key)) return;
+      if (!isFeature(key)) keepGuard(key, enabled ? row : null);
       break;
     } catch (err) {
       if (!(err instanceof SwitchStepError)) throw err;
@@ -234,7 +232,7 @@ export async function resetAiraFeaturesInTx(tx: Prisma.TransactionClient): Promi
 }
 
 /** After a restore: every feature off, and the guards that were on before it on again, next to those of the backup. */
-export async function restoreAiraSwitchesInTx(tx: Prisma.TransactionClient, guards: readonly AiraSwitch[]): Promise<void> {
+export async function restoreAiraSwitchesInTx(tx: Prisma.TransactionClient, guards: readonly KeptGuard[]): Promise<void> {
   await tx.airaSwitch.deleteMany({ where: { kind: 'fitur' } });
   for (const { key, ...data } of guards) {
     await tx.airaSwitch.upsert({ where: { key }, create: { key, ...data }, update: data });

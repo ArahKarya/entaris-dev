@@ -89,6 +89,8 @@ import { systemAccounts } from './services/systemAccounts';
 import { ensureRbacSeed } from './services/rbacSeed';
 import { ensureProjectGuaranteeAccount } from './services/projectGuaranteeSeed';
 import { failOrphanedDemoBatches } from './services/demoData/runner';
+import { resumeAiraSafeguards } from './services/airaRestore';
+import { backupDir } from './services/backupService';
 // Year-close checks other modules plug into the E1 checklist (AR / customer deposit vs subledger).
 import './services/closeCheckPlugins';
 
@@ -346,6 +348,11 @@ app.use((err: any, req: express.Request, res: express.Response, _next: express.N
 
 // Process Handlers
 process.on('unhandledRejection', (reason) => logger.error({ reason }, 'Unhandled rejection'));
+
+// Before the server listens: a restore whose AIRA clean-up did not finish still counts for the first request.
+resumeAiraSafeguards(backupDir()).catch((err) => {
+  logger.error({ err }, 'resumeAiraSafeguards failed; what the restore must not undo stays in force in memory');
+});
 
 const httpServer = app.listen(port, () => {
   logger.info(`Server running at http://localhost:${port}`);

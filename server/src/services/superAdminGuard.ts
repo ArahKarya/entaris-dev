@@ -1,5 +1,5 @@
 // What only a super-admin may do in person (plan step 13 §2.9, default #19): change an AIRA switch,
-// change a super-admin account, upload or restore a backup. The person is read from the tables, not
+// change a super-admin account, upload or restore a backup, reset the data. The person is read from the tables, not
 // from the JWT, which outlives a demotion, and a session with `via` (an agent) never counts.
 
 import type { NextFunction, Response } from 'express';
@@ -37,12 +37,12 @@ export async function assertMayChangeAccount(actor: SessionActor, account: { use
   throw new BusinessError('Hanya super-admin yang dapat membuat atau mengubah akun super-admin.', USER_SUPER_ADMIN_ONLY, 403);
 }
 
-/** Route gate for uploading and restoring a backup: the file can hold any account, token or setting. */
-export async function requireSuperAdminForRestore(req: AuthRequest, res: Response, next: NextFunction) {
+/** Route gate for what replaces the accounts themselves; `message` is what everyone else reads. */
+export const requireSuperAdmin = (message: string) => async (req: AuthRequest, res: Response, next: NextFunction) => {
   try {
     if (req.user && (await isSuperAdminInPerson(req.user))) return next();
-    throw new BusinessError('Hanya super-admin yang dapat mengunggah atau memulihkan backup.', USER_SUPER_ADMIN_ONLY, 403);
+    throw new BusinessError(message, USER_SUPER_ADMIN_ONLY, 403);
   } catch (error) {
-    return handleRouteError(res, error, `${req.method} /backup${req.path}`, 'Gagal memeriksa hak pengguna. Coba lagi.');
+    return handleRouteError(res, error, `${req.method} ${req.originalUrl}`, 'Gagal memeriksa hak pengguna. Coba lagi.');
   }
-}
+};

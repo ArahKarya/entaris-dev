@@ -6,6 +6,7 @@
 import type { Prisma } from '@prisma/client';
 import { fiscalYearOn } from '../utils/periodGuard';
 import { BusinessError } from '../utils/errors';
+import { currentHold } from './airaRestoreHold';
 import { peekCutoverDate } from './ledger/openingBalance';
 import { getPeriodLock } from './periodLock';
 
@@ -14,6 +15,7 @@ export type AiraFeatureKey = 'direct_limits' | 'cloud_oauth' | 'opening_tools';
 /** Why a feature cannot be switched on yet; the settings screen has a text for each (aira:mcp.switches.gaps). */
 export const FEATURE_GAPS = {
   belum_terpasang: 'fiturnya belum terpasang di versi ini',
+  restore_belum_selesai: 'pengamanan sesudah pemulihan backup belum selesai; mulai ulang aplikasi',
   alamat_https: 'alamat publik https belum diisi (PUBLIC_BASE_URL)',
   kunci_rahasia: 'MCP_SECRET_KEY belum diisi',
   tanggal_cut_over: 'belum ada tanggal cut-over saldo awal',
@@ -60,5 +62,6 @@ export const AIRA_FEATURES: Record<AiraFeatureKey, AiraFeature> = {
 export async function featureGaps(db: Prisma.TransactionClient, key: AiraFeatureKey): Promise<FeatureGap[]> {
   const feature = AIRA_FEATURES[key];
   if (!feature.installed) return ['belum_terpasang'];
+  if (currentHold()) return ['restore_belum_selesai'];
   return feature.gaps ? feature.gaps(db) : [];
 }

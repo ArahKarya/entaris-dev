@@ -14,7 +14,7 @@ const h = vi.hoisted(() => ({
   invalidateSystemAccounts: vi.fn(),
   invalidatePermissions: vi.fn(),
   invalidateTelegram: vi.fn(),
-  safeguards: { apply: vi.fn(async () => undefined), release: vi.fn() },
+  safeguards: { apply: vi.fn(async () => ({ airaOff: false })), release: vi.fn() },
 }));
 
 /**
@@ -245,7 +245,7 @@ describe('restoreBackup: AIRA features, guards and revoked tokens (13.W0)', () =
   const run = () => {
     const p = path.join(dir, 'backup-20261001000000.sql.gz');
     fs.writeFileSync(p, 'x');
-    return restoreBackup(p).then(() => 'ok', (e: BackupOperationError) => e.code);
+    return restoreBackup(p).then(() => 'ok', (e: BackupOperationError) => (e.cleanupFailed ? `${e.code}, not cleaned up` : e.code));
   };
 
   it('are put back after a restore, also one that may have been applied, and left alone when nothing changed', async () => {
@@ -263,11 +263,23 @@ describe('restoreBackup: AIRA features, guards and revoked tokens (13.W0)', () =
 
   it('a clean-up that fails is reported, and does not hide an uncertain restore', async () => {
     h.safeguards.apply.mockRejectedValueOnce(new Error('connection refused'));
-    expect(await run()).toBe(RESTORE_CLEANUP_FAILED);
+    expect(await run()).toBe(`${RESTORE_CLEANUP_FAILED}, not cleaned up`);
     h.safeguards.apply.mockRejectedValueOnce(new Error('connection refused'));
     h.behaviours.set('gunzip -c', { exitCode: 1, stderr: 'broken' });
-    expect(await run()).toBe(RESTORE_UNCERTAIN);
+    expect(await run()).toBe(`${RESTORE_UNCERTAIN}, not cleaned up`);
     expect(h.safeguards.release).not.toHaveBeenCalled();
+  });
+
+  it('a second restore waits for the first, also when that one fails', async () => {
+    const order: string[] = [];
+    h.safeguards.apply.mockImplementationOnce(async () => {
+      order.push('first starts');
+      await new Promise((resolve) => { setTimeout(resolve, 50); });
+      order.push('first ends');
+      throw new Error('connection refused');
+    }).mockImplementationOnce(async () => { order.push('second'); return { airaOff: false }; });
+    expect(await Promise.all([run(), run()])).toEqual([`${RESTORE_CLEANUP_FAILED}, not cleaned up`, 'ok']);
+    expect(order).toEqual(['first starts', 'first ends', 'second']);
   });
 });
 

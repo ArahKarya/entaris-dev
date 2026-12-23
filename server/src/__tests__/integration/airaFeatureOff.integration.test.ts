@@ -24,7 +24,8 @@ import { translateMessage } from '../../i18n/translateMessage';
 import dummyDataRouter from '../../routes/settings/dummyData';
 import { AIRA_FEATURES, type AiraFeatureKey } from '../../services/airaFeatures';
 import { setAiraOn } from '../../services/airaKillSwitch';
-import { assertAiraFeatureOn, holdSwitchesDuringRestore, isAiraFeatureOn, readAiraSwitches } from '../../services/airaSwitches';
+import { endHold, startHold } from '../../services/airaRestoreHold';
+import { assertAiraFeatureOn, isAiraFeatureOn, readAiraSwitches } from '../../services/airaSwitches';
 import { createBackup, restoreBackup } from '../../services/backupService';
 import { invalidatePermissionCache } from '../../services/permissionService';
 import { FEATURE_MATRIX } from '../helpers/airaFeatureMatrix';
@@ -211,10 +212,16 @@ d('who switches a feature, and what is kept', () => {
     const admin = await airaAdmin(tx, 'direct');
     await turn(admin, 'direct_limits', true);
     await turn(admin, 'wajib_kunci', true);
-    const release = holdSwitchesDuringRestore(await tx.airaSwitch.findMany({ where: { kind: 'pengaman' } }));
-    await tx.airaSwitch.deleteMany({ where: { key: 'wajib_kunci' } });
-    expect([...(await readAiraSwitches(tx)).on]).toEqual(['wajib_kunci']);
-    release();
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'aira-hold-'));
+    startHold({ guards: await tx.airaSwitch.findMany({ where: { kind: 'pengaman' } }), tokens: [], airaOff: false }, path.join(dir, 'uji.json'));
+    try {
+      await tx.airaSwitch.deleteMany({ where: { key: 'wajib_kunci' } });
+      expect([...(await readAiraSwitches(tx)).on]).toEqual(['wajib_kunci']);
+      expect(await put(admin, 'opening_tools', { enabled: true, reason: REASON })).toMatchObject({ status: 409, body: { code: 'AIRA_FEATURE_UNAVAILABLE', error: expect.stringContaining('mulai ulang aplikasi') } });
+    } finally {
+      endHold();
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
     expect([...(await readAiraSwitches(tx)).on]).toEqual(['direct_limits']);
   }), 60_000);
 });
@@ -333,7 +340,7 @@ describe.skipIf(!support.createDb)('M9: restore and data reset, on a scratch dat
     vi.stubEnv('DATABASE_URL', scratch.url);
     invalidatePermissionCache();
     try {
-      const actor = await createCapUser(db as unknown as Tx, ['rbac.manage', 'doc.cancel'], { perms: { settings: 'edit' } });
+      const actor = await createCapUser(db as unknown as Tx, [], { superAdmin: true });
       expect(await callRoute(dummyDataRouter, 'post', '/reset-data', { body: { confirmation: 'RESET' }, ...actor })).toMatchObject({ status: 200 });
       expect(await rows()).toEqual([{ key: 'wajib_kunci', enabled: true, reason: 'sebelum reset' }]);
     } finally {

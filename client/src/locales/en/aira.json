@@ -163,6 +163,7 @@
       "missing": "Cannot be turned on yet: {{list}}.",
       "gaps": {
         "belum_terpasang": "not included in this version yet",
+        "restore_belum_selesai": "the safeguards after a backup restore are not saved yet; restart the application",
         "alamat_https": "the public https address is not set (PUBLIC_BASE_URL)",
         "kunci_rahasia": "MCP_SECRET_KEY is not set",
         "tanggal_cut_over": "there is no opening balance cut-over date",

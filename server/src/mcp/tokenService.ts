@@ -3,6 +3,7 @@
 
 import type { McpToken } from '@prisma/client';
 import { prisma } from '../lib/prisma';
+import { asHeld, keepToken } from '../services/airaRestoreHold';
 import { BusinessError } from '../utils/errors';
 import { DEFAULT_RATE_LIMIT_PER_MIN, TOKEN_PREFIX } from './constants';
 import {
@@ -24,8 +25,8 @@ export function tokenStatus(t: Pick<McpToken, 'revokedAt' | 'expiresAt'>, now: D
 }
 
 export function toPublicToken(t: McpToken): PublicMcpToken {
-  const { tokenHash, signingSecretEnc, ...rest } = t;
-  return { ...rest, status: tokenStatus(t) };
+  const { tokenHash, signingSecretEnc, ...rest } = asHeld(t);
+  return { ...rest, status: tokenStatus(rest) };
 }
 
 /** User yang boleh dijadikan aktor default: ada, aktif, terdaftar AIRA. */
@@ -75,8 +76,9 @@ export async function authenticateBearer(authHeader: string | undefined, now: Da
   if (!raw.startsWith(TOKEN_PREFIX) || raw.length > 200) {
     return { ok: false, status: 401, code: 'token_invalid', message: 'Token MCP tidak dikenal.' };
   }
-  const row = await prisma.mcpToken.findUnique({ where: { tokenHash: sha256Hex(raw) } });
-  if (!row) return { ok: false, status: 401, code: 'token_invalid', message: 'Token MCP tidak dikenal.' };
+  const found = await prisma.mcpToken.findUnique({ where: { tokenHash: sha256Hex(raw) } });
+  if (!found) return { ok: false, status: 401, code: 'token_invalid', message: 'Token MCP tidak dikenal.' };
+  const row = asHeld(found);
   const st = tokenStatus(row, now);
   if (st === 'revoked') return { ok: false, status: 401, code: 'token_revoked', message: 'Token MCP sudah dicabut.' };
   if (st === 'expired') return { ok: false, status: 401, code: 'token_expired', message: 'Token MCP sudah kedaluwarsa.' };
@@ -91,15 +93,18 @@ export async function revokeMcpToken(id: string): Promise<PublicMcpToken> {
   const existing = await prisma.mcpToken.findUnique({ where: { id } });
   if (!existing) throw new BusinessError('Token MCP tidak ditemukan.');
   if (existing.revokedAt) return toPublicToken(existing);
-  return toPublicToken(await prisma.mcpToken.update({ where: { id }, data: { revokedAt: new Date() } }));
+  const row = await prisma.mcpToken.update({ where: { id }, data: { revokedAt: new Date() } });
+  keepToken(id, { revokedAt: row.revokedAt });
+  return toPublicToken(row);
 }
 
 export async function rotateSigningSecret(id: string): Promise<{ record: PublicMcpToken; signingSecret: string }> {
   const existing = await prisma.mcpToken.findUnique({ where: { id } });
   if (!existing) throw new BusinessError('Token MCP tidak ditemukan.');
-  if (existing.revokedAt) throw new BusinessError('Token sudah dicabut; buat token baru.');
+  if (asHeld(existing).revokedAt) throw new BusinessError('Token sudah dicabut; buat token baru.');
   const signingSecret = generateSigningSecret();
   const row = await prisma.mcpToken.update({ where: { id }, data: { signingSecretEnc: encryptSecret(signingSecret) } });
+  keepToken(id, { signingSecretEnc: row.signingSecretEnc });
   return { record: toPublicToken(row), signingSecret };
 }
 

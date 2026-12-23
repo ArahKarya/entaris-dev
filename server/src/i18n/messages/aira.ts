@@ -28,6 +28,7 @@ export const AIRA_MESSAGES: MessageDictionary = {
   "Fitur \"{0}\" sedang mati. Super-admin menyalakannya di Pengaturan > AIRA (MCP).": "The feature \"{0}\" is off. A super-admin turns it on in Settings > AIRA (MCP).",
   "Fitur ini belum bisa dinyalakan. Yang kurang: {0}.": "This feature cannot be turned on yet. Missing: {0}.",
   "Fitur ini belum bisa dinyalakan. Yang kurang: {0}; {1}.": "This feature cannot be turned on yet. Missing: {0}; {1}.",
+  "pengamanan sesudah pemulihan backup belum selesai; mulai ulang aplikasi": "the safeguards after a backup restore are not saved yet; restart the application",
   "fiturnya belum terpasang di versi ini": "the feature is not included in this version yet",
   "alamat publik https belum diisi (PUBLIC_BASE_URL)": "the public https address is not set (PUBLIC_BASE_URL)",
   "MCP_SECRET_KEY belum diisi": "MCP_SECRET_KEY is not set",

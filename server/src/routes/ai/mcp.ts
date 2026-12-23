@@ -24,6 +24,7 @@ import {
 import { RESOLVE_CHECK_OUTCOMES } from '../../mcp/needsCheck';
 import { resolveUncertainCall } from '../../mcp/retry';
 import { airaSetting, setAiraOn } from '../../services/airaKillSwitch';
+import { asHeld, keepToken } from '../../services/airaRestoreHold';
 import { listAiraSwitches, maySetAiraSwitch, setAiraSwitch } from '../../services/airaSwitches';
 
 const router = Router();
@@ -40,7 +41,7 @@ router.get('/status', async (_req, res) => {
     const setting = await airaSetting();
     const since = new Date(Date.now() - 24 * 60 * 60 * 1000);
     const [tokens, calls, overrides] = await Promise.all([
-      prisma.mcpToken.findMany({ select: { revokedAt: true, expiresAt: true } }),
+      prisma.mcpToken.findMany({ select: { id: true, revokedAt: true, expiresAt: true } }).then((rows) => rows.map(asHeld)),
       prisma.mcpCallLog.groupBy({ by: ['decision'], where: { createdAt: { gte: since } }, _count: { _all: true } }),
       prisma.aiToolConfig.findMany({ where: { enabled: false } }),
     ]);
@@ -163,7 +164,7 @@ router.patch('/tokens/:id', async (req, res) => {
     const id = req.params.id as string;
     const existing = await prisma.mcpToken.findUnique({ where: { id } });
     if (!existing) throw new BusinessError('Token MCP tidak ditemukan.');
-    if (existing.revokedAt) throw new BusinessError('Token sudah dicabut dan tidak dapat diubah.');
+    if (asHeld(existing).revokedAt) throw new BusinessError('Token sudah dicabut dan tidak dapat diubah.');
     if (body.defaultActorUserId) await assertRegisteredActor(body.defaultActorUserId);
     const data: Prisma.McpTokenUncheckedUpdateInput = {
       ...(body.name !== undefined && { name: body.name }),
@@ -172,6 +173,10 @@ router.patch('/tokens/:id', async (req, res) => {
       ...(body.rateLimitPerMin !== undefined && { rateLimitPerMin: body.rateLimitPerMin }),
     };
     const saved = await prisma.mcpToken.update({ where: { id }, data });
+    keepToken(id, {
+      ...(body.defaultActorUserId !== undefined && { defaultActorUserId: saved.defaultActorUserId }),
+      ...(body.expiresAt !== undefined && { expiresAt: saved.expiresAt }),
+    });
     return res.json((await withActorName([toPublicToken(saved)]))[0]);
   } catch (error) {
     return handleRouteError(res, error, 'PATCH /ai/mcp/tokens/:id', 'Gagal mengubah token MCP.');
