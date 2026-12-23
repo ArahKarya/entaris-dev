@@ -738,7 +738,8 @@
       "sortOrder": "Urutan",
       "active": "Aktif",
       "cancel": "Batal",
-      "save": "Simpan"
+      "save": "Simpan",
+      "settlementLocked": "Uang muka dan perjalanan dinas selalu wajib dipertanggungjawabkan."
     },
     "deleteConfirm": {
       "title": "Hapus {{name}}?",
