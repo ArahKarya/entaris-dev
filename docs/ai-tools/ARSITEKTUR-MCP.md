@@ -95,9 +95,13 @@ Manusia di Entaris > Persetujuan:
   - `kendali_oleh_orang`: sama untuk 10 tool kendali pembukuan (tahun buku, kunci periode, akun sistem, saldo awal, aturan persetujuan, data perusahaan), `pay_record` dengan `isOpeningBalance`, dan `coa_create` dengan `mapAsCash`.
   - Kedua pilihan itu juga ditegakkan di rutenya (`middleware/humanOnly.ts`): sesi `via=mcp` dijawab 403 `HUMAN_ONLY`. Permintaan AIRA yang sudah antre untuk tool itu kembali ke Pending bila disetujui selama pilihannya menyala. Pilihan tidak terbaca = 409 `AIRA_GUARDS_UNREADABLE`, tidak ada yang dijalankan.
   - `kunci_auto`: setelan `auto` pada kelas `uang` dan `kendali` ditolak (409 `AIRA_AUTO_LOCKED`) dan yang sudah ada diabaikan. Level Langsung tidak terpengaruh.
+  - `tahan_antrean_dicabut`: permintaan dari AIRA yang membawa peringatan asal (lihat di bawah) tidak bisa disetujui (409 `AIRA_REQUEST_HELD`), dari layar, Telegram, maupun agen; tetap Pending dan masih bisa ditolak. Token yang hanya kedaluwarsa tidak menahan.
+  - `batas_pending`: permintaan ke-21 yang menunggu dari satu orang lewat AIRA ditolak (409 `AIRA_PENDING_LIMIT`), untuk `ai_tool:*` dan persetujuan dokumen, juga di level Langsung. Pengajuan dari layar tidak dihitung.
   - Permintaan yang lahir dari pilihan pengaman ditandai server di payload (`hanya_orang`) dan hanya bisa diputus dari sesi manusia; `appr_approve`, `appr_reject`, dan `appr_request_revision` dijawab 403 `APPROVAL_HUMAN_ONLY`. Permintaan lain tidak terpengaruh.
   - Tabel belum ada = semua mati. Galat baca lain: bacaan jalan, panggilan tulis dan pratinjaunya dijawab "coba lagi" tanpa dijalankan.
   - Mengubahnya: super-admin aktif (dibaca ulang dari `users`), sesi tanpa `via`, alasan minimal 10 karakter, satu transaksi dengan baris audit `AIRA_SWITCH_CHANGED`. Bila audit gagal ditulis, mengetatkan tetap jadi dan melonggarkan batal.
+- **Asal permintaan** (`services/approvalOrigin.ts`): `approval_requests.via`, `mcp_token_id`, `mcp_tool`, `channel`, `ref` diisi dari sesi (JWT internal membawa id token) di setiap pembuat dan saat diajukan ulang, tidak pernah dari badan permintaan. Layar dan pemberitahuan menulis "diajukan lewat AIRA".
+- **Peringatan saat menyetujui** (`mcp/originState.ts`): AIRA dimatikan, token dicabut, tool dimatikan, atau pengaju kehilangan akses AIRA / turun ke Baca saja sejak permintaan dibuat -> `originWarnings` di daftar, detail, dan jawaban persetujuan, juga di pesan Telegram sesudah disetujui. Bawaannya tetap bisa disetujui. Permintaan dari sebelum kolom ini ada tidak punya id token, jadi pencabutannya tidak terbaca.
 - **Mode ringkas** (`X-Entaris-Tools: compact` atau `?mode=compact`): `tools/list` hanya memuat meta-tool + `panggil_tool({tool,args})` dan **tidak butuh aktor**. Wajib dipakai klien yang membatasi konteks: `tools/list` penuh untuk Admin ~445 KB (±465 definisi).
 
 ## Keputusan keamanan
@@ -111,7 +115,7 @@ Manusia di Entaris > Persetujuan:
 | Ukuran | body JSON-RPC maks. 256 KB (413); hasil dipotong 60.000 karakter |
 | Kill switch | `AiSetting.agenticEnabled=false` -> semua panggilan `503` seketika (dicek tiap request, dicatat) |
 | Denylist | endpoint di `catalog/denylist.ts` (auth, user/role admin, backup, import, `/api/ai/*`, ...) tidak ada di registry sehingga tak dapat dipanggil |
-| Identitas internal | JWT 120 detik bertanda `via:'mcp'` (+ nama token, channel, tool, approvalId) -> kolom `audit_trail.via` / `via_meta`; IP klien diteruskan lewat `X-Forwarded-For` ke loopback |
+| Identitas internal | JWT 120 detik bertanda `via:'mcp'` (+ nama dan id token, channel, tool, approvalId) -> kolom `audit_trail.via` / `via_meta`; IP klien diteruskan lewat `X-Forwarded-For` ke loopback |
 | Riwayat | `mcp_call_logs`: token, aktor, channel, **ref** (assertion `ref`, korelasi per giliran chat), tool, risk, **hash** argumen, keputusan (`allowed/queued/denied/error/inflight/uncertain`), HTTP status, durasi, approvalId, **card** (petunjuk kartu hasil). Argumen mentah tak disimpan |
 | Jalur lama | `/api/ai/router`, A3 HMAC (`airaApproval`), `x-aira-service-token` (Admin), `AiSetting.serviceToken`, whitelist channel/modul **dihapus**; tabel `ai_whitelist`, `ai_executed_runs` dan kolom lama `ai_settings` ikut dibuang oleh migrasi `2026101500000_aira_legacy_cleanup.sql` |
 
