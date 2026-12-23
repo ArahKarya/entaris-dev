@@ -40,6 +40,36 @@ export function txPrismaProxy(state: { tx: Tx | null }): PrismaClient {
   });
 }
 
+/** Savepoints of requests served at once take turns: they share one connection. */
+let savepointQueue: Promise<unknown> = Promise.resolve();
+function inTurn<T>(work: () => Promise<T>): Promise<T> {
+  const turn = savepointQueue.then(work);
+  savepointQueue = turn.catch(() => undefined);
+  return turn;
+}
+
+/**
+ * Like txPrismaProxy, for tests that serve HTTP: work left over after the rollback (a late audit row,
+ * a token's lastUsedAt) and committed race fixtures use the `real` client. `block` makes one
+ * `model.method` throw before it reaches the database.
+ */
+export function txOrRealPrisma(state: { tx: Tx | null; real: PrismaClient | null; block?: string | null }): PrismaClient {
+  return new Proxy({} as PrismaClient, {
+    get: (_target, key: string) => {
+      if (key === '$transaction' && state.tx) return (fn: (t: Tx) => Promise<unknown>) => inTurn(() => inSavepoint(state.tx!, fn));
+      const db = state.tx ?? state.real;
+      const value = (db as unknown as Record<string, unknown>)[key];
+      const [model, method] = state.block?.split('.') ?? [];
+      if (model === key) {
+        return new Proxy(value as object, {
+          get: (m, name: string) => (name === method ? async () => { throw new Error(`blocked ${key}.${name}`); } : (m as Record<string, unknown>)[name]),
+        });
+      }
+      return typeof value === 'function' ? (value as (...a: unknown[]) => unknown).bind(db) : value;
+    },
+  });
+}
+
 export interface RouteResult {
   status: number;
   body: any; // JSON of any route
