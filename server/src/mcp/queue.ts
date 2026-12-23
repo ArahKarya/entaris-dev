@@ -13,7 +13,7 @@ import { redactSecrets } from '../utils/redact';
 import { ArgsError, callHandler, type HandlerResult } from './execute';
 import { IDEMPOTENCY_IN_FLIGHT, IDEMPOTENCY_NEEDS_CHECK } from '../middleware/idempotency';
 import { displayArgs } from './docLabels';
-import { formatHandlerResult } from './resultFormat';
+import { formatHandlerResult, type AgentResult } from './resultFormat';
 import { AI_TOOL_DOC_PREFIX, isAiToolDocumentType } from './constants';
 
 export { AI_TOOL_DOC_PREFIX, isAiToolDocumentType };
@@ -99,6 +99,18 @@ export async function queueToolCall(input: QueueInput): Promise<{ approvalId: st
   return { approvalId: req.id, confirm };
 }
 
+/** Answer to a call that waits for a person. */
+export function pendingApproval(approvalId: string, confirm: string): AgentResult {
+  const structured = {
+    ok: true,
+    status: 'pending_approval',
+    approvalId,
+    confirm,
+    message: 'Belum dijalankan. Permintaan menunggu persetujuan manusia di Entaris (menu Persetujuan). Beritahu pengguna bahwa permintaan sudah diajukan; hasilnya akan diproses setelah disetujui.',
+  };
+  return { isError: false, structured, text: JSON.stringify(structured) };
+}
+
 export interface ApprovedExecution {
   ok: boolean;
   status?: number;
@@ -135,6 +147,18 @@ export function pickRef(data: unknown): { id?: string; number?: string } {
 }
 
 /**
+ * The audit row of an agent call that versions 4.2.x carried out for this approval request or call log
+ * row. Those versions audit refused answers too, so only a stored 2xx status proves that it ran; rows
+ * without a status prove nothing.
+ */
+export function findAuditedAnswer(userId: string, by: 'approvalId' | 'callId', id: string): Promise<{ newValues: Prisma.JsonValue } | null> {
+  return prisma.auditLog.findFirst({
+    where: { userId, via: 'mcp', AND: [{ viaMeta: { path: [by], equals: id } }, { viaMeta: { path: ['status'], gte: 200, lt: 300 } }] },
+    select: { newValues: true },
+  });
+}
+
+/**
  * Jalankan panggilan tersimpan sebagai aktor asli. Dipanggil approvalDecision pada approve.
  * Gagal pasti (4xx / aktor tak valid / argumen) → {ok:false,error}; pemanggil mengembalikan
  * pengajuan ke Pending agar approver bisa menolak / mencoba lagi. Gagal tidak pasti (timeout,
@@ -152,7 +176,9 @@ export async function executeApprovedToolCall(request: ApprovalRequest, deps: { 
 
   let res: HandlerResult;
   try {
-    res = await (deps.call ?? callHandler)({
+    // Run by an earlier version that lost its answer and put the request back to Pending: never a second time.
+    const before = await findAuditedAnswer(actor.id, 'approvalId', request.id);
+    res = before ? { status: 200, ok: true, body: { kind: 'json', data: before.newValues } } : await (deps.call ?? callHandler)({
       tool,
       args: payload.args ?? {},
       actor: { id: actor.id, role: actor.role },

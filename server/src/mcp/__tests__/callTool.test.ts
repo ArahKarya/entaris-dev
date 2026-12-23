@@ -14,10 +14,10 @@ const m = vi.hoisted(() => {
     overrides: [] as Array<{ toolName: string; enabled: boolean | null; tier: string | null }>,
   };
 });
-vi.mock('../../lib/prisma', () => ({ prisma: { aiToolConfig: { findMany: async () => m.overrides } } }));
+vi.mock('../../lib/prisma', () => ({ prisma: { aiToolConfig: { findMany: async () => m.overrides }, mcpCallLog: { findMany: async () => [], findFirst: async () => null } } }));
 vi.mock('../../services/permissionService', () => ({ can: m.can, hasCap: m.hasCap }));
 vi.mock('../execute', async () => ({ ...(await vi.importActual<typeof import('../execute')>('../execute')), callHandler: m.callHandler }));
-vi.mock('../queue', () => ({ queueToolCall: m.queueToolCall }));
+vi.mock('../queue', async () => ({ ...(await vi.importActual<typeof import('../queue')>('../queue')), queueToolCall: m.queueToolCall }));
 vi.mock('../callLog', async () => ({
   ...(await vi.importActual<typeof import('../callLog')>('../callLog')),
   recordCall: m.recordCall,
@@ -210,6 +210,33 @@ describe('handleToolCall: idempotency', () => {
     expect(m.releaseClaim).toHaveBeenCalledWith('log-9');
     expect(m.finishClaimed).not.toHaveBeenCalled();
     expect(m.recordCall).toHaveBeenCalledTimes(1);
+  });
+
+  it.each([
+    ['a timeout', () => m.callHandler.mockRejectedValue(Object.assign(new Error('timed out'), { name: 'TimeoutError' })), undefined],
+    ['a 502', () => m.callHandler.mockResolvedValue(json({ error: 'Bad gateway' }, 502)), 502],
+  ])('%s keeps the claim as uncertain and names the tool to check with', async (_label, breakIt, httpStatus) => {
+    breakIt();
+    m.claimIdempotency.mockResolvedValue({ kind: 'claimed', logId: 'log-7' });
+    const r = await handleToolCall(ctx(), 'prod_draft_create', { ...DRAFT, idempotencyKey: 'k-3' });
+    expect(r.isError).toBe(true);
+    expect(sc(r)).toMatchObject({ ok: false, needs_check: true, code: 'OUTCOME_UNCERTAIN', periksa_dengan: 'prod_draft_list', petunjuk: expect.stringContaining('sudahDicek') });
+    expect(m.callHandler.mock.calls[0][0].idempotencyKey).toMatch(/^mcp:[0-9a-f]{64}$/);
+    expect(m.releaseClaim).not.toHaveBeenCalled();
+    expect(m.finishClaimed).toHaveBeenCalledWith('log-7', expect.objectContaining({ decision: 'uncertain', httpStatus }));
+  });
+
+  it('a failed attempt to queue is uncertain too: the request may be in the list', async () => {
+    m.queueToolCall.mockRejectedValue(new Error('Connection terminated'));
+    const r = await handleToolCall(ctx(), 'party_create', { name: 'A', partyType: 'Customer' });
+    expect(sc(r)).toMatchObject({ needs_check: true, periksa_dengan: 'appr_requests_list' });
+    expect(logged()[0]).toMatchObject({ decision: 'uncertain' });
+  });
+
+  it('panggil_tool: the key beside args counts', async () => {
+    m.claimIdempotency.mockResolvedValue({ kind: 'inflight' });
+    await handleToolCall(ctx(), 'panggil_tool', { tool: 'party_create', args: { name: 'A', partyType: 'Customer' }, idempotencyKey: 'k-4' });
+    expect(m.claimIdempotency).toHaveBeenCalledWith(expect.objectContaining({ idempotencyKey: 'k-4' }));
   });
 
   it('idempotencyKey is ignored for read tools and validated for writes', async () => {

@@ -7,7 +7,7 @@ const m = vi.hoisted(() => {
       approvalRequest: { updateMany: vi.fn(), update: vi.fn().mockResolvedValue({}), create: vi.fn(), findUnique: vi.fn() },
       user: { findUnique: vi.fn() },
       purchaseOrder: { findUnique: vi.fn() },
-      auditLog: { create: vi.fn().mockResolvedValue({}) },
+      auditLog: { create: vi.fn().mockResolvedValue({}), findFirst: vi.fn().mockResolvedValue(null) },
     },
     selfDecisionReason: null as string | null,
     callHandler: vi.fn(),

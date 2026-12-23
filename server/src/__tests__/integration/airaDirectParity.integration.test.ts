@@ -190,6 +190,8 @@ d('Level Langsung works as before step 13', () => {
 
       const [first, second] = [await mcp.call(token, 'je_create', journal(w, 5_000)), await mcp.call(token, 'je_create', journal(w, 5_000))];
       expect(ran(first).id).not.toBe(ran(second).id);
+      expect(first.body).not.toHaveProperty('peringatan');
+      expect(second.body.peringatan).toContain('Sama persis dengan panggilan pukul');
       expect(await journals(tx)).toBe(5);
     });
   }, 120_000);
