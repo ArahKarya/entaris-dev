@@ -43,6 +43,7 @@ interface FormState {
   payeeKind: PayeeKind;
   partyId: string;
   payeeName: string;
+  vendorInvoiceNo: string;
   bankName: string;
   bankAccountNo: string;
   bankAccountHolder: string;
@@ -56,6 +57,7 @@ const EMPTY: FormState = {
   payeeKind: 'EMPLOYEE',
   partyId: '',
   payeeName: '',
+  vendorInvoiceNo: '',
   bankName: '',
   bankAccountNo: '',
   bankAccountHolder: '',
@@ -75,6 +77,7 @@ function initialForm(detail: PaymentRequestDetail | undefined, meta: PaymentRequ
       payeeKind: detail.payeeKind,
       partyId: detail.party?.id ?? '',
       payeeName: detail.payeeName,
+      vendorInvoiceNo: detail.vendorInvoiceNo ?? '',
       bankName: detail.bankName ?? '',
       bankAccountNo: detail.bankAccountNo ?? '',
       bankAccountHolder: detail.bankAccountHolder ?? '',
@@ -149,7 +152,10 @@ function PaymentRequestFormBody({
   initialMeta: PaymentRequestMeta | undefined;
 }) {
   const { t } = useTranslation('finance');
-  const isEdit = !!id;
+  // The draft exists once its POST succeeds: a retry after a failed upload or submit updates it.
+  const [createdId, setCreatedId] = useState<string>();
+  const requestId = id ?? createdId;
+  const isEdit = !!requestId;
   const navigate = useNavigate();
   const qc = useQueryClient();
   const [form, setForm] = useState<FormState>(() => initialForm(initialDetail, initialMeta));
@@ -162,18 +168,22 @@ function PaymentRequestFormBody({
   const set = <K extends keyof FormState>(key: K, value: FormState[K]) => setForm((f) => ({ ...f, [key]: value }));
 
   const metaQuery = useQuery(metaQueryOptions);
+  const setPayeeKind = (payeeKind: PayeeKind) =>
+    setForm((f) => ({ ...f, payeeKind, partyId: '', payeeName: payeeKind === 'EMPLOYEE' ? metaQuery.data?.me?.fullName ?? f.payeeName : '' }));
   const typesQuery = useQuery({
     queryKey: ['payment-request-types', 'active'],
     queryFn: async () => (await api.get<PaymentRequestType[]>('/payment-request-types')).data,
   });
-  const detailQuery = useQuery(detailQueryOptions(id));
-
+  const detailQuery = useQuery(detailQueryOptions(requestId));
 
   const types = typesQuery.data ?? [];
   const selectedType = types.find((type) => type.id === form.typeId) ?? (detailQuery.data?.type.id === form.typeId ? detailQuery.data?.type : undefined);
   const isTravel = selectedType?.kind === 'TRAVEL';
   // An advance or a trip only plans its costs; their dates come with the settlement.
   const dateRequired = !!selectedType && !isAdvanceKind(selectedType.kind);
+  const isVendorPayment = selectedType?.kind === 'VENDOR_PAYMENT';
+  // The Supplier's bill number: required on a vendor payment; an advance or a trip has no bill yet.
+  const hasVendorBill = form.payeeKind === 'VENDOR' && !isAdvanceKind(selectedType?.kind);
   const days = tripDays(travel.startDate, travel.endDate);
   const savedAttachments = (detailQuery.data?.attachments ?? []).filter((a) => a.scope !== 'SETTLEMENT');
   const vendorPicker = usePartyPicker({
@@ -183,8 +193,8 @@ function PaymentRequestFormBody({
   });
 
   const removeAttachment = useMutation({
-    mutationFn: (attId: string) => api.delete(`${PR_ENDPOINT}/${id}/attachments/${attId}`),
-    onSuccess: () => qc.invalidateQueries({ queryKey: ['payment-requests', 'detail', id] }),
+    mutationFn: (attId: string) => api.delete(`${PR_ENDPOINT}/${requestId}/attachments/${attId}`),
+    onSuccess: () => qc.invalidateQueries({ queryKey: ['payment-requests', 'detail', requestId] }),
     onError: (e) => toast.error(apiError(e, t('paymentRequestForm.toast.deleteAttachmentFailed'))),
   });
 
@@ -194,6 +204,10 @@ function PaymentRequestFormBody({
     if (form.purpose.trim().length < 3) e.purpose = t('paymentRequestForm.errors.purpose');
     if (!form.payeeName.trim()) e.payeeName = t('paymentRequestForm.errors.payeeName');
     if (form.payeeKind === 'VENDOR' && !form.partyId) e.partyId = t('paymentRequestForm.errors.supplier');
+    if (forSubmit && isVendorPayment) {
+      if (form.payeeKind !== 'VENDOR') e.payeeKind = t('paymentRequestForm.errors.vendorPayee');
+      else if (!form.vendorInvoiceNo.trim()) e.vendorInvoiceNo = t('paymentRequestForm.errors.vendorInvoiceNo');
+    }
     const filled = lines.filter((l) => l.description.trim() || l.amount);
     if (filled.some((l) => !l.description.trim() || !l.amount || l.amount <= 0)) e.lines = t('paymentRequestForm.errors.lineIncomplete');
     else if (forSubmit && filled.length === 0) e.lines = t('paymentRequestForm.errors.noLines');
@@ -214,6 +228,7 @@ function PaymentRequestFormBody({
         payeeKind: form.payeeKind,
         partyId: form.payeeKind === 'VENDOR' ? form.partyId : null,
         payeeName: form.payeeName.trim(),
+        vendorInvoiceNo: hasVendorBill ? form.vendorInvoiceNo.trim() || null : null,
         bankName: form.bankName.trim() || null,
         bankAccountNo: form.bankAccountNo.trim() || null,
         bankAccountHolder: form.bankAccountHolder.trim() || null,
@@ -244,21 +259,23 @@ function PaymentRequestFormBody({
               : {}),
           })),
       };
-      const res = isEdit ? await api.put(`${PR_ENDPOINT}/${id}`, payload) : await api.post(PR_ENDPOINT, payload);
-      const requestId: string = res.data.id;
+      const res = isEdit ? await api.put(`${PR_ENDPOINT}/${requestId}`, payload) : await api.post(PR_ENDPOINT, payload);
+      const savedId: string = res.data.id;
+      if (!isEdit) setCreatedId(savedId);
       if (pending.length) {
         const fd = new FormData();
         pending.forEach((f) => fd.append('files', f));
-        await api.post(`${PR_ENDPOINT}/${requestId}/attachments`, fd, { headers: { 'Content-Type': 'multipart/form-data' } });
+        await api.post(`${PR_ENDPOINT}/${savedId}/attachments`, fd, { headers: { 'Content-Type': 'multipart/form-data' } });
         setPending([]);
       }
-      if (submit) await api.post(`${PR_ENDPOINT}/${requestId}/submit`);
-      return { requestId, submit };
+      const sent = submit ? await api.post<{ warnings?: string[] }>(`${PR_ENDPOINT}/${savedId}/submit`) : null;
+      return { savedId, submit, warnings: sent?.data?.warnings ?? [] };
     },
-    onSuccess: ({ requestId, submit }) => {
+    onSuccess: ({ savedId, submit, warnings }) => {
       toast.success(submit ? t('paymentRequestForm.toast.submitted') : t('paymentRequestForm.toast.draftSaved'));
+      warnings.forEach((w) => toast.warning(w));
       qc.invalidateQueries({ queryKey: ['payment-requests'] });
-      navigate(`${PR_ENDPOINT}/${requestId}`);
+      navigate(`${PR_ENDPOINT}/${savedId}`);
     },
     onError: (e) => {
       setServerError(apiError(e, t('paymentRequestForm.toast.saveFailed')));
@@ -280,7 +297,7 @@ function PaymentRequestFormBody({
       <div className="space-y-4">
         <PageHeader title={t('paymentRequestForm.editTitle')} description={detailQuery.data.number} />
         <p className="text-sm text-muted-foreground">{t('paymentRequestForm.notEditable')}</p>
-        <Button variant="outline" onClick={() => navigate(`${PR_ENDPOINT}/${id}`)}>{t('paymentRequestForm.backToDetail')}</Button>
+        <Button variant="outline" onClick={() => navigate(`${PR_ENDPOINT}/${requestId}`)}>{t('paymentRequestForm.backToDetail')}</Button>
       </div>
     );
   }
@@ -346,7 +363,14 @@ function PaymentRequestFormBody({
             <CardContent className="grid gap-4 sm:grid-cols-2">
               <Field label={t('paymentRequestForm.info.type')} required error={errors.typeId} className="sm:col-span-2">
                 {(control) => (
-                  <Select value={form.typeId} onValueChange={(v) => set('typeId', v)}>
+                  <Select
+                    value={form.typeId}
+                    onValueChange={(v) => {
+                      set('typeId', v);
+                      const kind = types.find((type) => type.id === v)?.kind;
+                      if (kind === 'VENDOR_PAYMENT' && form.payeeKind !== 'VENDOR') setPayeeKind('VENDOR');
+                    }}
+                  >
                     <SelectTrigger {...control}>
                       <SelectValue placeholder={t('paymentRequestForm.info.typePlaceholder')} />
                     </SelectTrigger>
@@ -447,19 +471,11 @@ function PaymentRequestFormBody({
             <CardTitle>{t('paymentRequestForm.payee.title')}</CardTitle>
           </CardHeader>
           <CardContent className="grid gap-4">
-            <Field label={t('paymentRequestForm.payee.kind')} required>
+            <Field label={t('paymentRequestForm.payee.kind')} required error={errors.payeeKind}>
               {(control) => (
                 <Select
                   value={form.payeeKind}
-                  onValueChange={(v) => {
-                    const kind = v as PayeeKind;
-                    setForm((f) => ({
-                      ...f,
-                      payeeKind: kind,
-                      partyId: '',
-                      payeeName: kind === 'EMPLOYEE' ? metaQuery.data?.me?.fullName ?? f.payeeName : '',
-                    }));
-                  }}
+                  onValueChange={(v) => setPayeeKind(v as PayeeKind)}
                 >
                   <SelectTrigger {...control}>
                     <SelectValue />
@@ -489,6 +505,16 @@ function PaymentRequestFormBody({
             <Field label={t('paymentRequestForm.payee.name')} required error={errors.payeeName}>
               <Input maxLength={200} value={form.payeeName} onChange={(e) => set('payeeName', e.target.value)} />
             </Field>
+            {hasVendorBill && (
+              <Field
+                label={t('paymentRequestForm.payee.vendorInvoiceNo')}
+                required={isVendorPayment}
+                hint={t('paymentRequestForm.payee.vendorInvoiceNoHint')}
+                error={errors.vendorInvoiceNo}
+              >
+                <Input maxLength={100} value={form.vendorInvoiceNo} onChange={(e) => set('vendorInvoiceNo', e.target.value)} />
+              </Field>
+            )}
             <Field label={t('paymentRequestForm.payee.bank')}>
               <Input maxLength={100} placeholder={t('paymentRequestForm.payee.bankPlaceholder')} value={form.bankName} onChange={(e) => set('bankName', e.target.value)} />
             </Field>
@@ -513,7 +539,7 @@ function PaymentRequestFormBody({
         <p className="mr-auto text-sm text-muted-foreground">
           {t('paymentRequestForm.footer.total')} <span className="num ml-1 font-semibold text-foreground">{formatMoney(linesTotal(lines))}</span>
         </p>
-        <Button type="button" variant="outline" onClick={() => navigate(isEdit ? `${PR_ENDPOINT}/${id}` : PR_ENDPOINT)}>
+        <Button type="button" variant="outline" onClick={() => navigate(isEdit ? `${PR_ENDPOINT}/${requestId}` : PR_ENDPOINT)}>
           {t('paymentRequestForm.footer.cancel')}
         </Button>
         <Button type="button" variant="secondary" onClick={() => onSave(false)} loading={save.isPending && save.variables === false}>

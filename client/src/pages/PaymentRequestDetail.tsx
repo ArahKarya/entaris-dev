@@ -21,6 +21,7 @@ import { ConfirmDialog, EmptyState, Field, LoadingState, PageHeader, StatusBadge
 import { AccountPicker, type AccountOption } from '@/components/fixed-assets/AccountPicker';
 import { apiError } from '@/components/fixed-assets/errors';
 import { AttachmentPicker } from '@/components/payment-requests/AttachmentPicker';
+import { DuplicateBillNotice } from '@/components/payment-requests/DuplicateBillNotice';
 import { PayDialog } from '@/components/payment-requests/PayDialog';
 import { JournalList } from '@/components/payment-requests/JournalList';
 import { requestJournals } from '@/components/payment-requests/journals';
@@ -34,6 +35,7 @@ import {
   formatMoney,
   STEP_LABEL,
   TRAVEL_CATEGORY_LABEL,
+  duplicateBillAck,
   isAdvanceKind,
   type PaymentRequestDetail,
 } from '@/components/payment-requests/payment-request';
@@ -84,6 +86,8 @@ export const PaymentRequestDetailPage = () => {
   });
   const pr = detailQuery.data;
   const actions = pr?.actions;
+  // The Finance step confirms them; the other steps only read the warning.
+  const billsToConfirm = actions?.step === 'FINANCE' ? (pr?.duplicateBills ?? []) : [];
   const financeMode = !!actions && (actions.verify || actions.pay || actions.settlement.post);
 
   const accountsQuery = useQuery({
@@ -122,7 +126,9 @@ export const PaymentRequestDetailPage = () => {
   const act = useMutation({
     mutationFn: async ({ kind, reason }: { kind: Exclude<Dialog, null>; reason?: string }) => {
       const base = `${PR_ENDPOINT}/${id}`;
-      if (kind === 'approve') return api.post(`${base}/approve`, { lineAccounts: lineAccounts(), note: approveNote.trim() || null });
+      if (kind === 'approve') return api.post(`${base}/approve`, {
+        lineAccounts: lineAccounts(), note: approveNote.trim() || null, ...duplicateBillAck(billsToConfirm, reason),
+      });
       if (kind === 'settleApprove') return api.post(`${base}/settlement/approve`, { note: approveNote.trim() || null });
       if (kind === 'settleReturn') return api.post(`${base}/settlement/return`, { reason });
       if (kind === 'settleCancelPosting') return api.post(`${base}/settlement/cancel-posting`, { reason });
@@ -132,14 +138,17 @@ export const PaymentRequestDetailPage = () => {
       if (kind === 'submit') return api.post(`${base}/submit`);
       return api.post(`${base}/cancel-payment`, { reason });
     },
-    onSuccess: (_res, { kind }) => {
+    onSuccess: (res, { kind }) => {
       toast.success(t(`paymentRequestDetail.toast.${kind}`));
+      if (kind === 'submit') (res.data?.warnings as string[] | undefined)?.forEach((w) => toast.warning(w));
       setApproveNote('');
       setDialog(null);
       refresh();
     },
     onError: (e) => {
       toast.error(apiError(e, t('paymentRequestDetail.toast.actionFailed')));
+      // An invoice posted since this page loaded shows up in the list to confirm.
+      qc.invalidateQueries({ queryKey: ['payment-requests', 'detail', id] });
     },
   });
 
@@ -437,6 +446,7 @@ export const PaymentRequestDetailPage = () => {
                   {pr.payeeName}
                   <span className="text-muted-foreground"> · {pr.payeeKind === 'VENDOR' ? t('paymentRequestDetail.people.supplier') : t('paymentRequestDetail.people.employee')}</span>
                 </InfoRow>
+                {pr.vendorInvoiceNo && <InfoRow label={t('paymentRequestDetail.people.vendorInvoiceNo')}>{pr.vendorInvoiceNo}</InfoRow>}
                 <InfoRow label={t('paymentRequestDetail.people.bankAccount')}>
                   {pr.bankAccountNo ? (
                     <>
@@ -505,9 +515,11 @@ export const PaymentRequestDetailPage = () => {
             : t('paymentRequestDetail.dialogs.approve.description', { total: formatMoney(total), payee: pr.payeeName })
         }
         confirmLabel={t('paymentRequestDetail.dialogs.approve.confirm')}
+        requireReason={billsToConfirm.length > 0 ? { label: t('duplicateBills.reason'), minLength: 3 } : undefined}
         loading={busy}
-        onConfirm={() => act.mutateAsync({ kind: 'approve' })}
+        onConfirm={(reason) => act.mutateAsync({ kind: 'approve', reason })}
       >
+        <DuplicateBillNotice bills={billsToConfirm} />
         <Field label={actions?.step === 'FINANCE' ? t('paymentRequestDetail.dialogs.financeNote') : t('paymentRequestDetail.dialogs.note')} hint={t('paymentRequestDetail.dialogs.noteHint')}>
           <Textarea rows={2} maxLength={1000} value={approveNote} onChange={(e) => setApproveNote(e.target.value)} />
         </Field>

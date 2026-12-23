@@ -27,6 +27,15 @@ import {
   postAccrualInTx,
   prepareAccrualInTx,
 } from './paymentRequest/reimbursementAccrual';
+import {
+  asInvoiceNoConflict,
+  assertVendorBill,
+  assertVendorInvoiceNoFree,
+  confirmVendorBills,
+  isVendorBill,
+  unconfirmedVendorBills,
+  vendorBillWarnings,
+} from './paymentRequest/vendorBillDuplicate';
 import { activeAccrualJournals } from './paymentRequestJournals';
 import type { SystemAccountRole } from '../types/systemAccounts';
 import { cashAccountNotMappedError, systemAccounts } from './systemAccounts';
@@ -243,6 +252,7 @@ async function normalizeInput(tx: Tx, input: PaymentRequestInput, storedAccountI
     payeeKind: input.payeeKind,
     partyId,
     payeeName: input.payeeName.trim(),
+    vendorInvoiceNo: isVendorBill(input.payeeKind, type.kind) ? input.vendorInvoiceNo?.trim() || null : null,
     bankName: input.bankName || null,
     bankAccountNo: input.bankAccountNo || null,
     bankAccountHolder: input.bankAccountHolder || null,
@@ -271,11 +281,12 @@ async function normalizeInput(tx: Tx, input: PaymentRequestInput, storedAccountI
 
 export async function createPaymentRequestInTx(tx: Tx, actor: Actor, input: PaymentRequestInput) {
   const { header, lines } = await normalizeInput(tx, input);
+  await assertVendorInvoiceNoFree(tx, header, null);
   const now = new Date();
   const number = await generateDocumentNumber(tx, 'PP', now, '');
-  const pr = await tx.paymentRequest.create({
-    data: { ...header, number, requesterId: actor.id, status: 'DRAFT', lines: { create: lines } },
-  });
+  const pr = await tx.paymentRequest
+    .create({ data: { ...header, number, requesterId: actor.id, status: 'DRAFT', lines: { create: lines } } })
+    .catch((e: unknown) => { throw asInvoiceNoConflict(e); });
   await addHistory(tx, { requestId: pr.id, action: 'CREATE', actorId: actor.id, toStatus: 'DRAFT' });
   return pr;
 }
@@ -285,7 +296,8 @@ export async function updatePaymentRequestInTx(tx: Tx, id: string, actor: Actor,
   assertOk(checkEditable(pr, actor.id));
   const stored = await tx.paymentRequestLine.findMany({ where: { paymentRequestId: id }, select: { expenseAccountId: true } });
   const { header, lines } = await normalizeInput(tx, input, stored.map((l) => l.expenseAccountId));
-  await claimStatus(tx, id, [pr.status], header);
+  await assertVendorInvoiceNoFree(tx, header, id);
+  await claimStatus(tx, id, [pr.status], header).catch((e: unknown) => { throw asInvoiceNoConflict(e); });
   await tx.paymentRequestLine.deleteMany({ where: { paymentRequestId: id } });
   await tx.paymentRequestLine.createMany({ data: lines.map((l) => ({ ...l, paymentRequestId: id })) });
   await addHistory(tx, { requestId: id, action: 'UPDATE', actorId: actor.id, fromStatus: pr.status, toStatus: pr.status });
@@ -319,6 +331,7 @@ export async function submitPaymentRequestInTx(tx: Tx, id: string, actor: Actor)
   );
   // An advance or a trip only plans its costs; their dates come with the settlement.
   if (!isAdvanceKind(pr.type.kind)) assertExpenseDates(lines);
+  assertVendorBill(pr);
   const target = resolveSubmitStatus(pr.requesterId, requester?.supervisor ?? null);
   const now = new Date();
   await claimStatus(tx, id, [pr.status], {
@@ -332,11 +345,23 @@ export async function submitPaymentRequestInTx(tx: Tx, id: string, actor: Actor)
     directorApprovedAt: null,
     directorApprovedBy: null,
     lastNote: null,
+    // The bill may have changed: Finance confirms again.
+    duplicateAckInvoices: null,
+    duplicateAckReason: null,
+    duplicateAckBy: null,
+    duplicateAckAt: null,
   });
   await addHistory(tx, { requestId: id, action: 'SUBMIT', actorId: actor.id, fromStatus: pr.status, toStatus: target.status });
   const updated = await tx.paymentRequest.findUniqueOrThrow({ where: { id } });
-  return { request: updated, events: [eventOf(updated, target.status === 'SUBMITTED' ? 'pending_supervisor' : 'pending_finance', actor.id)] };
+  return {
+    request: updated,
+    warnings: vendorBillWarnings(await unconfirmedVendorBills(tx, { ...updated, type: pr.type })),
+    events: [eventOf(updated, target.status === 'SUBMITTED' ? 'pending_supervisor' : 'pending_finance', actor.id)],
+  };
 }
+
+/** Finance's confirmation that the request is not one of the open purchase invoices it was shown (numbers). */
+type VendorBillAckInput = { duplicateReason?: string | null; duplicateInvoices?: readonly string[] };
 
 type LineAccounts = ReadonlyArray<{ id: string; expenseAccountId: string | null }>;
 
@@ -358,7 +383,7 @@ export async function approvePaymentRequestInTx(
   tx: Tx,
   id: string,
   actor: Actor,
-  input: { note?: string | null; lineAccounts?: LineAccounts },
+  input: { note?: string | null; lineAccounts?: LineAccounts } & VendorBillAckInput,
   opts: { now?: Date } = {},
 ) {
   const pr = await lockRequest(tx, id);
@@ -366,9 +391,10 @@ export async function approvePaymentRequestInTx(
   if (!decide.ok) throw new BusinessError(decide.error);
   const now = opts.now ?? new Date();
   const lineAccounts = decide.step === 'FINANCE' ? input.lineAccounts ?? [] : [];
+  const billAck = decide.step === 'FINANCE' ? await confirmVendorBills(tx, pr, input, { actorId: actor.id, now }) : null;
 
   let directorRole: string | null = pr.directorRole;
-  const data: Prisma.PaymentRequestUncheckedUpdateManyInput = { lastNote: input.note || null };
+  const data: Prisma.PaymentRequestUncheckedUpdateManyInput = { lastNote: input.note || null, ...billAck?.data };
   if (decide.step === 'SUPERVISOR') {
     data.supervisorApprovedAt = now;
   } else if (decide.step === 'FINANCE') {
@@ -390,6 +416,7 @@ export async function approvePaymentRequestInTx(
   await writeLineAccounts(tx, id, lineAccounts);
   await claimStatus(tx, id, [pr.status], { ...data, status: next });
   if (accrual) await postAccrualInTx(tx, pr, accrual, { actorId: actor.id, now });
+  if (billAck) await addHistory(tx, { requestId: id, action: 'DUPLICATE_ACK', actorId: actor.id, fromStatus: pr.status, toStatus: pr.status, note: billAck.note });
   await addHistory(tx, { requestId: id, action: 'APPROVE', actorId: actor.id, fromStatus: pr.status, toStatus: next, note: input.note });
 
   const updated = await tx.paymentRequest.findUniqueOrThrow({ where: { id } });
@@ -554,10 +581,13 @@ export async function payPaymentRequestInTx(
   tx: Tx,
   id: string,
   actor: Actor,
-  input: { cashAccountId: string; paymentDate: string; reference?: string | null },
+  input: { cashAccountId: string; paymentDate: string; reference?: string | null } & VendorBillAckInput,
 ) {
   const pr = await lockRequest(tx, id);
   assertOk(checkPayable(pr, actor));
+  const now = new Date();
+  // Again after the approval: a purchase invoice may have been posted since.
+  const billAck = await confirmVendorBills(tx, pr, input, { actorId: actor.id, now });
   await assertCashAccount(tx, input.cashAccountId);
   const payable = await heldPayable(tx, id);
   const lines = await tx.paymentRequestLine.findMany({ where: { paymentRequestId: id }, orderBy: { lineNo: 'asc' } });
@@ -588,7 +618,6 @@ export async function payPaymentRequestInTx(
   if (payable && (await heldPayable(tx, id))?.accountId !== payable.accountId) throw new BusinessError(STALE_STATUS_ERROR);
 
   // A concurrent second "Bayar" waited on the row lock above and sees PAID.
-  const now = new Date();
   await claimStatus(tx, id, ['APPROVED'], {
     status: 'PAID',
     paidAt: now,
@@ -596,6 +625,7 @@ export async function payPaymentRequestInTx(
     paymentDate: date,
     cashAccountId: input.cashAccountId,
     paymentReference: input.reference || null,
+    ...billAck?.data,
     // Posting account follows the type KIND (advance kinds → DR 1.5.6); whether a
     // settlement is REQUIRED follows ONLY type.requiresSettlement. An advance type
     // that does not require settlement stays untracked here (clear 1.5.6 by journal).
@@ -609,6 +639,7 @@ export async function payPaymentRequestInTx(
     lineRules: employeeRegisterLineRules(payable?.accountId ?? advanceAccountId),
   });
   await tx.paymentRequest.update({ where: { id }, data: { journalEntryId: journal.id } });
+  if (billAck) await addHistory(tx, { requestId: id, action: 'DUPLICATE_ACK', actorId: actor.id, fromStatus: 'APPROVED', toStatus: 'APPROVED', note: billAck.note });
   await addHistory(tx, {
     requestId: id,
     action: 'PAY',

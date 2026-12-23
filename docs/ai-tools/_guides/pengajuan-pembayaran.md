@@ -82,6 +82,12 @@ Aturan penting: setiap jurnal seimbang; hanya pertanggungjawaban dan akrual reim
 - Pengajuan yang sudah PAID tidak bisa dibatalkan pengaju; Keuangan harus membatalkan pembayaran dulu, dan itu ditolak bila pertanggungjawaban sudah SETTLED atau sedang berjalan.
 - Pada AIRA: aksi pengaju (create/update/submit/save settlement) tier draft; keputusan, bayar, batal, dan posting tier critical.
 
+### Tagihan Supplier dan tagihan ganda
+
+- **Nomor tagihan** (`vendorInvoiceNo`) = nomor yang tertulis di tagihan Supplier. `payreq_submit` jenis VENDOR_PAYMENT menolak pengajuan tanpa Supplier (`VENDOR_PAYEE_REQUIRED`) atau tanpa nomor (`VENDOR_INVOICE_NO_REQUIRED`); draf boleh tanpa keduanya. Satu nomor hanya untuk satu pengajuan aktif per Supplier, termasuk draf, tanpa membedakan huruf besar dan kecil (`VENDOR_INVOICE_NO_USED`). Nomor bebas lagi sesudah pengajuannya ditolak atau dibatalkan.
+- **Kemungkinan tagihan ganda**: pengajuan ke Supplier yang masih punya Invoice Pembelian terbuka dengan nominal ±1% (terhadap total atau sisa Invoice) dan tanggal dari 60 hari sebelum tanggal belanja pertama sampai 60 hari sesudah tanggal belanja terakhir. Pengaju hanya mendapat `warnings`. Keuangan melihat Invoice-nya di `payreq_get` `duplicateBills`, dan `payreq_approve` tahap Keuangan serta `payreq_pay` ditolak 409 `VENDOR_BILL_DUPLICATE` sampai dikonfirmasi.
+- **Konfirmasi**: tampilkan `duplicateBills` kepada pengguna dan tanyakan apakah tagihannya sama. Bila sama, jangan dilanjutkan: tolak atau batalkan pengajuannya dan bayar Invoice lewat `pay_record`. Bila berbeda, kirim `duplicateReason` (alasan dari pengguna) dan `duplicateInvoices` (semua nomor di `duplicateBills`). Alasannya tersimpan di riwayat. Invoice yang sudah dikonfirmasi saat disetujui tidak ditanyakan lagi saat dibayar; Invoice baru yang mirip ditanyakan. Pengajuan yang dikembalikan lalu diajukan ulang dikonfirmasi dari awal.
+
 ### Jebakan umum
 
 - **Lampiran** (nota/kuitansi) hanya bisa diunggah lewat antarmuka web; jenis yang mewajibkan lampiran gagal di `payreq_submit` bila belum ada.
@@ -108,6 +114,7 @@ Aturan penting: setiap jurnal seimbang; hanya pertanggungjawaban dan akrual reim
 | Jenis pengajuan | `PaymentRequestType` (`kind`, `requiresAttachment`, `requiresSettlement`) |
 | Reimburse / Pembayaran vendor / Uang muka / Perjalanan dinas | `REIMBURSEMENT` / `VENDOR_PAYMENT` / `CASH_ADVANCE` / `TRAVEL` |
 | Penerima | `payeeKind` `EMPLOYEE` / `VENDOR`, `payeeName`, `partyId` |
+| Nomor tagihan Supplier | `vendorInvoiceNo` |
 | Rincian biaya | `PaymentRequestLine` (`expenseAccountId`, `category`) |
 | Verifikasi Keuangan | `payreq_set_accounts`, izin `payment_request` edit |
 | Uang Muka Karyawan | akun sistem 1.5.6 (`EMPLOYEE_ADVANCE`) |

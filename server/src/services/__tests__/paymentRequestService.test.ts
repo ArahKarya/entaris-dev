@@ -92,6 +92,8 @@ function makeTx(pr: ReturnType<typeof makeRequest>, opts: { fiscalYear?: object 
       findMany: vi.fn(async (): Promise<Array<{ role: string; accountId: string }>> => []),
     },
     inventoryItem: { findMany: vi.fn(async () => []) },
+    // No open purchase invoice of the Supplier (vendorBillDuplicate.ts).
+    purchaseInvoice: { findMany: vi.fn(async () => []) },
     approvalRule: { findMany: vi.fn(async () => [{ minAmount: '100000', requiredRole: 'Direktur', isActive: true }]) },
     fiscalYear,
     // assertPeriodOpen's FOR SHARE row read: the committed isClosed of whatever findUnique returns.

@@ -9,7 +9,7 @@ export function advanceDetail(over: Partial<PaymentRequestDetail> = {}): Payment
       id: 't-um', code: 'UM', name: 'Uang Muka Operasional', kind: 'CASH_ADVANCE', description: null, defaultExpenseAccountId: null,
       requiresAttachment: false, requiresSettlement: true, isActive: true, sortOrder: 1,
     },
-    department: null, payeeKind: 'EMPLOYEE', party: null, payeeName: 'Budi', bankName: null, bankAccountNo: null, bankAccountHolder: null,
+    department: null, payeeKind: 'EMPLOYEE', party: null, payeeName: 'Budi', vendorInvoiceNo: null, bankName: null, bankAccountNo: null, bankAccountHolder: null,
     purpose: 'Kunjungan customer', neededBy: null, totalAmount: '5000000.00', directorRole: null, lastNote: null,
     createdAt: '2026-12-18T03:00:00.000Z', submittedAt: '2026-12-18T03:00:00.000Z', paidAt: '2026-12-20T03:00:00.000Z',
     paymentDate: '2026-12-20T00:00:00.000Z', paymentReference: null,
@@ -54,4 +54,13 @@ export const accruedReimbursement: Partial<PaymentRequestDetail> = {
   lines: [{ ...advanceDetail().lines[0]!, amount: '3000000.00', expenseAccountId: 'a-61', expenseAccount: line.expenseAccount, expenseDate: '2026-09-25T00:00:00.000Z' }],
   accrual: { payFrom: '2026-09-30', account: { id: 'a-228', accountNumber: '2.2.8', name: 'Hutang Reimburse Karyawan' } },
   journals: [{ id: 'j-1', kind: 'ACCRUAL', originDay: '2026-09-30T00:00:00.000Z', journalEntry: { entryNumber: 'JV-202609-0004', date: '2026-09-30T00:00:00.000Z', status: 'Posted' } }],
+};
+
+/** A vendor bill of 5 jt ready to pay that looks like an open purchase invoice. */
+export const duplicateVendorBill: Partial<PaymentRequestDetail> = {
+  status: 'APPROVED', paidAt: null, paymentDate: null, settlementStatus: null, journalEntry: null,
+  type: { ...advanceDetail().type, id: 't-vp', code: 'VP', name: 'Pembayaran Supplier', kind: 'VENDOR_PAYMENT', requiresSettlement: false },
+  payeeKind: 'VENDOR', party: { id: 'p-1', name: 'CV Angkut Jaya' }, payeeName: 'CV Angkut Jaya', vendorInvoiceNo: 'INV-77',
+  lines: [{ ...advanceDetail().lines[0]!, expenseAccountId: 'a-61', expenseAccount: line.expenseAccount, expenseDate: '2026-09-25T00:00:00.000Z' }],
+  duplicateBills: [{ id: 'pi-1', invoiceNumber: 'PI-202609-0003', date: '2026-09-20', grandTotal: '5000000.00', outstanding: '5000000.00' }],
 };

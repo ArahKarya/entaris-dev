@@ -3995,6 +3995,15 @@ model PaymentRequest {
   partyId                        String?                        @map("party_id")
   party                          Party?                         @relation("PaymentRequestParty", fields: [partyId], references: [id], onDelete: SetNull)
   payeeName                      String                         @map("payee_name")
+  // The Supplier's own invoice number. Unique per party among requests that are not CANCELLED or
+  // REJECTED, ignoring case (partial unique index in SQL only).
+  vendorInvoiceNo                String?                        @map("vendor_invoice_no")
+  // Finance confirmed the request is another bill than these open purchase invoices (numbers, ', '
+  // between). The four columns are set together (CHECK and the FK to users in SQL only).
+  duplicateAckInvoices           String?                        @map("duplicate_ack_invoices")
+  duplicateAckReason             String?                        @map("duplicate_ack_reason")
+  duplicateAckBy                 String?                        @map("duplicate_ack_by")
+  duplicateAckAt                 DateTime?                      @map("duplicate_ack_at") @db.Timestamptz(6)
   bankName                       String?                        @map("bank_name")
   bankAccountNo                  String?                        @map("bank_account_no")
   bankAccountHolder              String?                        @map("bank_account_holder")

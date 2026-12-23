@@ -5,8 +5,9 @@ import { MemoryRouter, Route, Routes } from 'react-router-dom';
 
 const { get, post, put } = vi.hoisted(() => ({ get: vi.fn(), post: vi.fn(), put: vi.fn() }));
 vi.mock('@/lib/api', () => ({ default: { get, post, put, delete: vi.fn(), defaults: {} } }));
-vi.mock('sonner', () => ({ toast: { success: vi.fn(), error: vi.fn() } }));
+vi.mock('sonner', () => ({ toast: { success: vi.fn(), error: vi.fn(), warning: vi.fn() } }));
 
+import { toast } from 'sonner';
 import { PaymentRequestForm } from './PaymentRequestForm';
 import { PaymentRequestSettlementPage } from './PaymentRequestSettlement';
 import type { PaymentRequestDetail, PrKind } from '@/components/payment-requests/payment-request';
@@ -34,6 +35,7 @@ function open(path: string, detail: PaymentRequestDetail) {
 
 const base = advanceDetail();
 const draftOf = (kind: PrKind) => advanceDetail({
+  ...(kind === 'VENDOR_PAYMENT' ? { payeeKind: 'VENDOR', party: { id: 'p-1', name: 'CV Angkut Jaya' }, payeeName: 'CV Angkut Jaya', vendorInvoiceNo: 'INV-77' } : {}),
   status: 'DRAFT', settlementStatus: null, journalEntry: null, type: { ...base.type, kind }, actions: { ...base.actions, edit: true, submit: true },
 });
 const dateField = (n: number) => screen.getByRole('textbox', { name: `Tanggal belanja baris ${n}` });
@@ -72,6 +74,30 @@ describe('expense date in the request form', () => {
     open('/payment-requests/pr-1/edit', draftOf('CASH_ADVANCE'));
     await click('Ajukan');
     await waitFor(() => expect(post).toHaveBeenCalledWith('/payment-requests/pr-1/submit'));
+  });
+});
+
+describe('supplier invoice number', () => {
+  it('is required to submit a vendor payment, and a possible duplicate is shown as a warning', async () => {
+    open('/payment-requests/pr-1/edit', advanceDetail({
+      ...draftOf('VENDOR_PAYMENT'), vendorInvoiceNo: null, lines: [{ ...base.lines[0]!, expenseDate: '2026-09-25T00:00:00.000Z' }],
+    }));
+    post.mockResolvedValue({ data: { warnings: ['Mungkin tagihan ganda'] } });
+    await click('Ajukan');
+    expect(screen.getByText('Isi nomor tagihan Supplier.')).toBeInTheDocument();
+    expect(put).not.toHaveBeenCalled();
+    fireEvent.change(screen.getByRole('textbox', { name: /Nomor tagihan Supplier/ }), { target: { value: ' INV-78 ' } });
+    await click('Ajukan');
+    await waitFor(() => expect(toast.warning).toHaveBeenCalledWith('Mungkin tagihan ganda'));
+    expect(put.mock.calls[0]![1]).toMatchObject({ payeeKind: 'VENDOR', partyId: 'p-1', vendorInvoiceNo: 'INV-78' });
+  });
+
+  it('a vendor payment to an employee is refused in the form', async () => {
+    open('/payment-requests/pr-1/edit', advanceDetail({ ...draftOf('VENDOR_PAYMENT'), payeeKind: 'EMPLOYEE', party: null }));
+    await click('Ajukan');
+    expect(screen.getByText('Pembayaran supplier harus dibayarkan ke Supplier.')).toBeInTheDocument();
+    expect(screen.queryByRole('textbox', { name: /Nomor tagihan Supplier/ })).not.toBeInTheDocument();
+    expect(put).not.toHaveBeenCalled();
   });
 });
 

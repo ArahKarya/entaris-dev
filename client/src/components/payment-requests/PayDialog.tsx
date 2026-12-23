@@ -3,10 +3,11 @@
  * payment date and transfer reference; the journal preview shows exactly what
  * will be posted (DR expense per account — or DR Uang Muka Karyawan for cash
  * advance / travel, DR the payable for a reimbursement booked on approval — /
- * CR cash-bank) before confirming.
+ * CR cash-bank) before confirming. A request that looks like an open purchase
+ * invoice also needs a reason why it is another bill.
  */
 import { useMemo, useState } from 'react';
-import { useMutation } from '@tanstack/react-query';
+import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { AlertCircle } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { toast } from 'sonner';
@@ -15,11 +16,13 @@ import { formatDate, toNumber } from '@/lib/format';
 import { Button } from '@/components/ui/button';
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { Input } from '@/components/ui/input';
+import { Textarea } from '@/components/ui/textarea';
 import { DateInput, Field } from '@/components/shared';
 import { AccountPicker, type AccountOption } from '@/components/fixed-assets/AccountPicker';
 import { JournalPreview, type JournalPreviewLine } from '@/components/fixed-assets/JournalPreview';
 import { apiError } from '@/components/fixed-assets/errors';
-import { PR_ENDPOINT, formatMoney, isAdvanceKind, type PaymentRequestDetail } from './payment-request';
+import { DuplicateBillNotice } from './DuplicateBillNotice';
+import { PR_ENDPOINT, duplicateBillAck, formatMoney, isAdvanceKind, type PaymentRequestDetail } from './payment-request';
 import { useIdempotencyKey } from '@/hooks/useIdempotencyKey';
 
 interface PayDialogProps {
@@ -39,7 +42,10 @@ export function PayDialog({ request, cashAccounts, advanceAccountLabel, onClose,
   const [cashAccountId, setCashAccountId] = useState('');
   const [paymentDate, setPaymentDate] = useState(today);
   const [reference, setReference] = useState('');
+  const [duplicateReason, setDuplicateReason] = useState('');
   const [error, setError] = useState('');
+  const qc = useQueryClient();
+  const duplicateBills = request?.duplicateBills ?? [];
 
   const cash = cashAccounts.find((a) => a.id === cashAccountId);
   const total = toNumber(request?.totalAmount) ?? 0;
@@ -70,18 +76,25 @@ export function PayDialog({ request, cashAccounts, advanceAccountLabel, onClose,
 
   const { key: idempotencyKey } = useIdempotencyKey(request?.id ?? null);
   const pay = useMutation({
-    mutationFn: () => api.post(`${PR_ENDPOINT}/${request!.id}/pay`, { cashAccountId, paymentDate, reference: reference.trim() || null }, { idempotencyKey }),
+    mutationFn: () => api.post(`${PR_ENDPOINT}/${request!.id}/pay`, {
+      cashAccountId, paymentDate, reference: reference.trim() || null, ...duplicateBillAck(duplicateBills, duplicateReason.trim()),
+    }, { idempotencyKey }),
     onSuccess: () => {
       toast.success(t('payDialog.paid'));
       onPaid();
     },
-    onError: (e) => setError(apiError(e, t('payDialog.payFailed'))),
+    onError: (e) => {
+      setError(apiError(e, t('payDialog.payFailed')));
+      // An invoice posted since this page loaded shows up in the list to confirm.
+      qc.invalidateQueries({ queryKey: ['payment-requests', 'detail', request?.id] });
+    },
   });
 
   const submit = () => {
     setError('');
     if (!cashAccountId) return setError(t('payDialog.errors.cashAccount'));
     if (!paymentDate) return setError(t('payDialog.errors.date'));
+    if (duplicateBills.length > 0 && duplicateReason.trim().length < 3) return setError(t('duplicateBills.reasonRequired'));
     pay.mutate();
   };
 
@@ -109,6 +122,14 @@ export function PayDialog({ request, cashAccounts, advanceAccountLabel, onClose,
               <Input maxLength={100} value={reference} onChange={(e) => setReference(e.target.value)} />
             </Field>
           </div>
+          {duplicateBills.length > 0 && (
+            <>
+              <DuplicateBillNotice bills={duplicateBills} />
+              <Field label={t('duplicateBills.reason')} required>
+                <Textarea rows={2} maxLength={1000} value={duplicateReason} onChange={(e) => setDuplicateReason(e.target.value)} />
+              </Field>
+            </>
+          )}
           <JournalPreview lines={preview} note={t('payDialog.closedYearNote')} />
           {error && (
             <p role="alert" className="flex items-start gap-2 text-sm text-danger">

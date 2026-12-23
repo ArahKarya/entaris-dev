@@ -1262,6 +1262,13 @@
     "cancel": "Cancel",
     "submit": "Pay & post"
   },
+  "duplicateBills": {
+    "title": "Possible duplicate bill",
+    "item": "{{number}} · {{date}} · total {{total}}, {{outstanding}} left",
+    "hint": "These purchase Invoices are still open, from the same Supplier with a similar amount and date. If it is the same bill, do not pay it through this request.",
+    "reason": "Why this is a different bill",
+    "reasonRequired": "Enter why this is a different bill (at least 3 characters)."
+  },
   "paymentDetailDrawer": {
     "type": {
       "Receive": "Receive payment",
@@ -1483,7 +1490,8 @@
       "SETTLE_APPROVE": "Settlement approved by supervisor",
       "SETTLE_RETURN": "Settlement returned for revision",
       "SETTLE_POST": "Settlement posted",
-      "SETTLE_CANCEL": "Settlement posting cancelled"
+      "SETTLE_CANCEL": "Settlement posting cancelled",
+      "DUPLICATE_ACK": "Confirmed as not a duplicate bill"
     },
     "step": {
       "SUPERVISOR": "direct supervisor",
@@ -1572,7 +1580,8 @@
       "supplier": "Supplier",
       "employee": "Employee",
       "bankAccount": "Bank account",
-      "accountHolder": "Account holder: {{name}}"
+      "accountHolder": "Account holder: {{name}}",
+      "vendorInvoiceNo": "Invoice number"
     },
     "payment": {
       "title": "Payment",
@@ -1662,7 +1671,9 @@
       "lineIncomplete": "Every line needs a description and an amount greater than 0.",
       "noLines": "Add at least one cost line.",
       "attachmentRequired": "This request type requires a supporting attachment.",
-      "expenseDate": "Fill in the expense date on row {{n}} before submitting."
+      "expenseDate": "Fill in the expense date on row {{n}} before submitting.",
+      "vendorPayee": "A supplier payment must be paid to a Supplier.",
+      "vendorInvoiceNo": "Enter the Supplier's invoice number."
     },
     "editTitle": "Edit request",
     "editTitleNumber": "Edit {{number}}",
@@ -1714,7 +1725,9 @@
       "bank": "Bank",
       "bankPlaceholder": "e.g. BCA",
       "accountNo": "Account number",
-      "accountHolder": "Account holder name"
+      "accountHolder": "Account holder name",
+      "vendorInvoiceNo": "Supplier invoice number",
+      "vendorInvoiceNoHint": "The number printed on the bill. Each number can be used on one request per Supplier."
     },
     "footer": {
       "total": "Total",
