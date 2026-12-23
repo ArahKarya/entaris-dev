@@ -28,7 +28,7 @@ export const AIRA_MESSAGES: MessageDictionary = {
   "Admin menyalakan pengaman \"{0}\": ini hanya dilakukan orang di layar Entaris, bukan lewat AIRA.": "An Admin turned on the guard \"{0}\": only a person does this, on the Entaris screen and not through AIRA.",
   "Tidak dijalankan: pilihan pengaman AIRA sedang tidak terbaca. Coba lagi sebentar.": "Not executed: the AIRA guard options cannot be read right now. Try again shortly.",
   "Pilihan pengaman AIRA sedang tidak terbaca. Coba lagi sebentar.": "The AIRA guard options cannot be read right now. Try again shortly.",
-  "Tool '{0}' mengubah pembukuan dan tidak bisa disetel otomatis selama pengaman \"{1}\" menyala.": "Tool '{0}' changes the books and cannot be set to automatic while the guard \"{1}\" is on.",
+  "Tool '{0}' mengubah atau mengendalikan pembukuan dan tidak bisa disetel otomatis selama pengaman \"{1}\" menyala.": "Tool '{0}' changes or controls the books and cannot be set to automatic while the guard \"{1}\" is on.",
   "Persetujuan hanya diputus orang di Entaris": "Only people decide approvals, in Entaris",
   "Tutup buku, kunci periode, dan kendali pembukuan hanya di layar": "Closing, period lock and controls of the books only on the screen",
   "Tool pembukuan tidak bisa disetel otomatis": "Accounting tools cannot be set to automatic",

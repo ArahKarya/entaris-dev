@@ -68,6 +68,14 @@ describe('(a) handler registry ↔ route nyata', () => {
     expect(validateTool({ ...tool, handler: 'PUT /api/ai/mcp/switches/:key' }, ctx)).toEqual([expect.stringContaining('denylist')]);
   });
 
+  it('handler dengan format salah hanya menjadi galat entri itu, tidak melempar', () => {
+    const ctx = { validModules: new Set(registry.modules), validRoles: new Set(registry.roles), validCaps: new Set(registry.capabilities), seen: new Set<string>() };
+    const tool = tools.find((t) => t.name === 'period_lock_set')!;
+    for (const handler of ['POST/api/foo', 'POST', 'POST ']) {
+      expect(validateTool({ ...tool, handler }, { ...ctx, seen: new Set() }), handler).toEqual([expect.stringContaining("handler harus 'METHOD /path'")]);
+    }
+  });
+
   it('inventori tidak memuat path template yang belum terselesaikan', () => {
     expect(inventory.filter((r) => r.path.includes('${')).map((r) => r.path)).toEqual([]);
   });

@@ -8,7 +8,7 @@ import type { EffectiveTool } from '../ai/types';
 import { readAiraSwitches, type AiraSwitchKey } from '../services/airaSwitches';
 import { can, hasCap } from '../services/permissionService';
 import { hasUncertainCall } from './callLog';
-import { decideTool, toolClass, type PolicyVerdict } from './toolPolicy';
+import { decideTool, touchesBooks, type PolicyVerdict } from './toolPolicy';
 
 /** Modul registry yang tidak ada di taksonomi RBAC (terbuka bagi user login; handler yang menjaga). */
 const OPEN_MODULES = new Set(['notifications', 'attachments', 'payment_request', 'chat_history']);
@@ -63,7 +63,7 @@ export async function decideCall(entry: ToolEntry, actor: ActorForAccess & { id:
   if (!readable) return { decision: 'retry' };
   const keyRequired = on.has('wajib_kunci');
   // Whatever the level or tool setting makes of it: an unmarked request could be approved by an agent.
-  const held = on.has('tahan_sesudah_tak_pasti') && toolClass(tool) === 'uang' && (await hasUncertainCall(actor.id, tool.name));
+  const held = on.has('tahan_sesudah_tak_pasti') && touchesBooks(tool) && (await hasUncertainCall(actor.id, tool.name));
   return held ? { decision: 'queue', heldBy: 'tahan_sesudah_tak_pasti', keyRequired } : { ...own, keyRequired };
 }
 

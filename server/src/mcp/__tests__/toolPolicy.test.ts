@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest';
 import { getTool, listTools, riskToTier } from '../../ai/registry';
 import type { ToolDef, ToolTier } from '../../ai/types';
 import type { AiraSwitchKey } from '../../services/airaSwitches';
-import { CONTROL_TOOLS, decideTool, humanOnlyLock, isAutoMoney, toolClass } from '../toolPolicy';
+import { CONTROL_TOOLS, decideTool, humanOnlyLock, isAutoOnBooks, toolClass } from '../toolPolicy';
 
 const names = (text: string): string[] => text.trim().split(/\s+/);
 
@@ -139,15 +139,16 @@ describe('decideTool with the options on', () => {
     expect(humanOnlyLock('constructor')).toBeUndefined();
   });
 
-  it('kunci_auto ignores auto on class uang only, and never holds level Langsung', () => {
+  it('kunci_auto ignores auto on classes uang and kendali, and never holds level Langsung', () => {
     const on: AiraSwitchKey[] = ['kunci_auto'];
     for (const t of tools.filter((x) => x.risk !== 'read')) {
-      const money = toolClass(t) === 'uang';
-      expect(decide(t, 'standard', { on, setting: 'auto' }).decision, t.name).toBe(money ? 'queue' : 'execute');
+      const books = ['uang', 'kendali'].includes(toolClass(t));
+      expect(decide(t, 'standard', { on, setting: 'auto' }).decision, t.name).toBe(books ? 'queue' : 'execute');
       expect(decide(t, 'direct', { on, setting: 'auto' }).decision, t.name).toBe('execute');
-      expect(isAutoMoney(t, 'auto'), t.name).toBe(money);
-      expect(isAutoMoney(t, 'must_approve'), t.name).toBe(false);
+      expect(isAutoOnBooks(t, 'auto'), t.name).toBe(books);
+      expect(isAutoOnBooks(t, 'must_approve'), t.name).toBe(false);
     }
+    for (const name of [...CONTROLS.putusan_oleh_orang, ...CONTROLS.kendali_oleh_orang]) expect(outcome(name, 'direct', { on, group: true, setting: 'auto' }), name).toBe('queue');
     // `draft` on a critical tool that makes a request runs it too.
     expect(outcome('pi_create', 'standard', { on, setting: 'draft' })).toBe('queue');
     expect(outcome('je_create', 'direct', { on, group: true, setting: 'auto' })).toBe('queue');

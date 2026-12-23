@@ -184,7 +184,7 @@
         },
         "tahan_sesudah_tak_pasti": {
           "name": "Hold the next transaction after an uncertain outcome",
-          "effect": "While someone still has a call marked Uncertain, their next calls to the same tool wait for a person's approval, also on the Direct level. Drafts and reads still run. Close that call in the call history to release it."
+          "effect": "While someone still has a call marked Uncertain, their next calls to the same tool wait for a person's approval, also on the Direct level. This covers tools that change or control the books, including those that decide approvals; reads, drafts, light steps and data without an effect on figures still run. Close that call in the call history to release it."
         },
         "putusan_oleh_orang": {
           "name": "Only people decide approvals, in Entaris",
@@ -196,7 +196,7 @@
         },
         "kunci_auto": {
           "name": "Accounting tools cannot be set to automatic",
-          "effect": "The automatic setting cannot be chosen for tools that change the books, and existing ones are ignored: on the Standard level and in group chats those tools wait for approval again. The Direct level in a private chat is not affected."
+          "effect": "The automatic setting cannot be chosen for tools that change or control the books, including those that decide approvals, and existing ones are ignored: on the Standard level and in group chats those tools wait for approval again. The Direct level in a private chat is not affected."
         }
       }
     },

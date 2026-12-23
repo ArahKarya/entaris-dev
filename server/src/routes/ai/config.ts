@@ -10,11 +10,11 @@ import { validateBody } from '../../utils/validate';
 import { BusinessError, handleRouteError } from '../../utils/errors';
 import { effectiveTools, getTool, riskToTier } from '../../ai/registry';
 import type { ToolDef, ToolTier } from '../../ai/types';
-import { isAutoMoney } from '../../mcp/toolPolicy';
+import { isAutoOnBooks } from '../../mcp/toolPolicy';
 import { AIRA_SWITCHES, readAiraSwitches } from '../../services/airaSwitches';
 import { AIRA_GUARDS_UNREADABLE } from '../../middleware/humanOnly';
 
-/** The kunci_auto option keeps money tools from being set to run without approval. */
+/** The kunci_auto option keeps tools that change or control the books from being set to run without approval. */
 export const AIRA_AUTO_LOCKED = 'AIRA_AUTO_LOCKED';
 
 const router = Router();
@@ -48,13 +48,13 @@ const PatchToolSchema = z
     message: 'Minimal satu dari enabled/tier harus diisi.',
   });
 
-/** Refuses a setting that lets a money tool run without approval while the kunci_auto option is on. */
+/** Refuses a setting that lets such a tool run without approval while the kunci_auto option is on. */
 async function assertAutoAllowed(tool: ToolDef, tier: ToolTier): Promise<void> {
-  if (!isAutoMoney(tool, tier)) return;
+  if (!isAutoOnBooks(tool, tier)) return;
   const { on, readable } = await readAiraSwitches(prisma);
   if (!readable) throw new BusinessError('Pilihan pengaman AIRA sedang tidak terbaca. Coba lagi sebentar.', AIRA_GUARDS_UNREADABLE, 409);
   if (on.has('kunci_auto')) {
-    throw new BusinessError(`Tool '${tool.name}' mengubah pembukuan dan tidak bisa disetel otomatis selama pengaman "${AIRA_SWITCHES.kunci_auto.name}" menyala.`, AIRA_AUTO_LOCKED, 409);
+    throw new BusinessError(`Tool '${tool.name}' mengubah atau mengendalikan pembukuan dan tidak bisa disetel otomatis selama pengaman "${AIRA_SWITCHES.kunci_auto.name}" menyala.`, AIRA_AUTO_LOCKED, 409);
   }
 }
 

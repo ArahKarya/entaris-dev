@@ -453,7 +453,7 @@
     },
     "tierHints": {
       "read": "Agen hanya boleh membaca data.",
-      "standard": "Membaca dan membuat draf langsung; tindakan lain (posting, pembayaran, pembatalan) menunggu persetujuan manusia.",
+      "standard": "Membaca, membuat draf, dan langkah ringan tanpa pengaruh ke angka (mis. mengajukan Sales Order atau membuat Customer) langsung; tindakan lain (posting, pembayaran, pembatalan) menunggu persetujuan manusia. Di chat grup, langkah ringan juga menunggu.",
       "direct": "Tindakan tulis/kritis dijalankan langsung atas nama pengguna ini, tanpa persetujuan terpisah. Tetap tunduk pada hak akses perannya."
     }
   },

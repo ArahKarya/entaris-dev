@@ -94,9 +94,12 @@ export function humanOnlyLock(tool: string, args: Record<string, unknown> = {}):
   return CONTROL_TOOLS.get(tool) ?? (byArg && String(args[byArg.arg]) === 'true' ? byArg : undefined);
 }
 
-/** Whether an Admin's setting `tier` makes a tool of class `uang` run without approval. */
-export const isAutoMoney = (tool: Pick<EffectiveTool, 'name' | 'risk' | 'draftCapable'>, tier: EffectiveTool['tier']): boolean =>
-  toolClass(tool) === 'uang' && (tier === 'auto' || (tier === 'draft' && !!tool.draftCapable));
+/** Whether a tool changes or controls the books: what kunci_auto and tahan_sesudah_tak_pasti cover. */
+export const touchesBooks = (tool: Pick<EffectiveTool, 'name' | 'risk'>): boolean => ['uang', 'kendali'].includes(toolClass(tool));
+
+/** Whether an Admin's setting `tier` makes such a tool run without approval. */
+export const isAutoOnBooks = (tool: Pick<EffectiveTool, 'name' | 'risk' | 'draftCapable'>, tier: EffectiveTool['tier']): boolean =>
+  touchesBooks(tool) && (tier === 'auto' || (tier === 'draft' && !!tool.draftCapable));
 
 export interface PolicyInput {
   /** `tier`: the registry default, or the Admin's setting when `pinned`. */
@@ -129,7 +132,7 @@ export function decideTool({ tool, pinned, airaTier, groupFloor, guards = NO_GUA
   if (pinned && tool.tier === 'must_approve') return { decision: 'queue' };
   // 6 ('draft' on a critical tool that is draftCapable has always meant: run it)
   const auto = pinned && (tool.tier === 'auto' || (tool.tier === 'draft' && !!tool.draftCapable));
-  if (level === 'direct' || (auto && !(guards.has('kunci_auto') && isAutoMoney(tool, tool.tier)))) return { decision: 'execute' };
+  if (level === 'direct' || (auto && !(guards.has('kunci_auto') && isAutoOnBooks(tool, tool.tier)))) return { decision: 'execute' };
   // 8
   if (toolClass(tool) === 'bebas' && !(groupFloor && LIGHT_STEPS.has(tool.name))) return { decision: 'execute' };
   // 10

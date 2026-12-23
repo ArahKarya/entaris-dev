@@ -81,9 +81,10 @@ export function validateTool(
   }
   if (t.handler && !HANDLER_RE.test(t.handler)) {
     errors.push(`${at}: handler harus 'METHOD /path'`);
+  } else if (t.handler) {
+    const denied = matchDenylist(...(t.handler.split(' ', 2) as [string, string]));
+    if (denied) errors.push(`${at}: handler termasuk denylist (${denied.id})`);
   }
-  const denied = t.handler && matchDenylist(...(t.handler.split(' ', 2) as [string, string]));
-  if (denied) errors.push(`${at}: handler termasuk denylist (${denied.id})`);
   if (t.risk === 'read' && t.handler && !t.handler.startsWith('GET ') && !t.safeNonGet) {
     errors.push(`${at}: risk=read WAJIB handler GET (kecuali safeNonGet=true utk preview/search murni baca)`);
   }

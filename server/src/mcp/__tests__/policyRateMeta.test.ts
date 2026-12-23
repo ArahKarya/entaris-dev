@@ -111,7 +111,7 @@ describe('meta tools', () => {
       allowed,
     ).structured as any;
     expect(r.actor).toMatchObject({ nama: 'Budi', jabatan: 'Kasir', role: 'Accountant' });
-    expect(r.aira).toMatchObject({ level: 'direct', level_efektif: 'standard', lantai_grup: true });
+    expect(r.aira).toMatchObject({ level: 'direct', level_efektif: 'standard', lantai_grup: true, arti: expect.stringContaining('di chat grup langkah ringan') });
     expect(r.total_tool).toBe(3);
   });
 });

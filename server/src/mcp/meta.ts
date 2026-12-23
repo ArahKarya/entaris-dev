@@ -148,7 +148,7 @@ export function whoami(actor: ActorContext, tokenName: string, allowed: AllowedT
         level: actor.airaTier,
         level_efektif: effective,
         lantai_grup: actor.groupFloor,
-        arti: tierMeaning(effective),
+        arti: tierMeaning(effective, actor.groupFloor),
       },
       channel: actor.channel,
       ref: actor.ref ?? null,

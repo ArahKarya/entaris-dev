@@ -3,7 +3,7 @@
  * year 2603), over HTTP to /mcp and through the real /api chain. The first block is what the 24 control
  * tools did before the options existed and still do while they are off; it ran against that code first.
  */
-import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
+import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import type { PrismaClient } from '@prisma/client';
 import { txOrRealPrisma, type Tx } from '../helpers/routeHarness';
 
@@ -15,9 +15,11 @@ vi.mock('../../lib/prisma', async () => {
 
 import { getTool } from '../../ai/registry';
 import { buildRequest } from '../../mcp/execute';
+import { describeAccountOpening } from '../../services/ledger/openingBalance';
 import { invalidatePermissionCache } from '../../services/permissionService';
 import { BOOKS_CONTROL_CASES, DECIDING_CASES, createControlWorld, openingPayment, type ControlWorld } from '../helpers/airaControlCases';
 import { McpHarness, airaAccountant, airaAdmin, inRollback, mcpToken, type McpToken, type Person } from '../helpers/mcpHarness';
+import type { ActorClaims } from '../helpers/actorSigner';
 import { createPaymentFlowWorld } from '../helpers/paymentFlowFixture';
 import { assertReportsAgree, setCutoverDay } from '../helpers/reportFixture';
 
@@ -28,6 +30,7 @@ const mcp = new McpHarness();
 
 beforeAll(async () => { if (hasDb) await mcp.start(); });
 afterAll(async () => { if (hasDb) await mcp.stop(); });
+afterEach(() => { mcp.fault = null; });
 
 type Args = Record<string, unknown>;
 interface World extends ControlWorld { token: McpToken; level: (tier: 'read' | 'standard' | 'direct') => Promise<void> }
@@ -167,29 +170,66 @@ d('putusan_oleh_orang and kendali_oleh_orang', () => {
   }), 90_000);
 });
 
+d('tahan_sesudah_tak_pasti on the control tools', () => {
+  it('switched on: after an uncertain outcome the next call of any of the 24 waits for a person, on level Langsung too; plain data and light steps go on', withWorld(async (c) => {
+    const { id } = await BOOKS_CONTROL_CASES.coa_set_balance(c);
+    const setBalance = async (balance: number) => (await mcp.call(c.token, 'coa_set_balance', { id, balance })).body;
+    const opening = async () => Number((await describeAccountOpening(c.tx, String(id))).amount);
+    const waits = { ok: true, status: 'pending_approval', ditahan_oleh: 'tahan_sesudah_tak_pasti' };
+    await turn(c, 'tahan_sesudah_tak_pasti', true);
+    mcp.fault = { kind: 'error', path: '/coa' };
+    expect(await setBalance(10_000)).toMatchObject({ needs_check: true });
+    expect(await setBalance(100_000)).toMatchObject(waits);
+    expect(await opening()).toBe(10_000);
+
+    const uncertain = (tool: string) => c.tx.mcpCallLog.create({ data: { tokenId: c.token.id, actorUserId: c.admin.userId, tool, risk: 'critical', argsHash: 'panggilan lain', decision: 'uncertain' } });
+    for (const [tool, args] of Object.entries(CONTROLS)) {
+      await uncertain(tool);
+      expect((await mcp.call(c.token, tool, await args(c))).body, tool).toMatchObject(waits);
+    }
+    await reopen(c); // the target of fy_reopen is a closed year
+    for (const [tool, args] of [['wh_create', { code: 'IT-13C1A', name: 'IT-13C1a gudang' }], ['party_create', { name: 'IT-13C1a pihak', partyType: 'Customer' }]] as const) {
+      await uncertain(tool);
+      expect((await mcp.call(c.token, 'pratinjau_tool', { tool, args })).body, tool).toMatchObject({ ok: true, tindakan: 'langsung' });
+    }
+    await turn(c, 'tahan_sesudah_tak_pasti', false);
+    const after = await setBalance(20_000);
+    expect(after, JSON.stringify(after)).toMatchObject({ ok: true, status: 200 });
+    expect(await opening()).toBe(20_000);
+    await assertReportsAgree(c.tx, { day: `${Y}-12-31`, fyStart: `${Y}-01-01`, agingParties: [c.w.customerB.id, c.w.supplierA.id] });
+  }), 170_000);
+});
+
 d('Tool settings of the Admin and level Standar', () => {
   const setting = (c: ControlWorld, tool: string, body: Args) => mcp.api(c.admin, 'PATCH', `/ai/config/tools/${tool}`, body);
 
-  it('kunci_auto: auto on a money tool counts until the option is on, cannot be set while it is, and counts again after', withWorld(async (c) => {
+  it('kunci_auto: auto on a money or control tool counts until the option is on, cannot be set while it is, and counts again after', withWorld(async (c) => {
     await c.level('standard');
     const post = async (amount: number) => (await mcp.call(c.token, 'je_create', journal(c, amount))).body;
     expect(await post(1_000)).toMatchObject({ status: 'pending_approval' });
     expect((await setting(c, 'je_create', { tier: 'auto' })).status).toBe(200);
     expect(await post(1_001)).toMatchObject({ ok: true, status: 201 });
+    const setBalance = async (as?: ActorClaims) => (await mcp.call(c.token, 'coa_set_balance', await BOOKS_CONTROL_CASES.coa_set_balance(c), as)).body;
+    expect((await setting(c, 'coa_set_balance', { tier: 'auto' })).status).toBe(200);
+    expect(await setBalance()).toMatchObject({ ok: true, status: 200 });
 
     await turn(c, 'kunci_auto', true);
     expect(await post(1_002)).toMatchObject({ status: 'pending_approval' });
-    for (const tool of ['je_create', 'rec_create', 'party_update']) {
+    expect(await setBalance()).toMatchObject({ status: 'pending_approval' });
+    for (const tool of ['je_create', 'rec_create', 'party_update', ...Object.keys(CONTROLS)]) {
       expect(await setting(c, tool, { tier: 'auto' }), tool).toMatchObject({ status: 409, body: { code: 'AIRA_AUTO_LOCKED' } });
     }
     expect((await setting(c, 'pay_record', { tier: 'must_approve' })).status).toBe(200);
     expect((await setting(c, 'wh_create', { tier: 'auto' })).status).toBe(200);
     await c.level('direct');
     expect(await post(1_003)).toMatchObject({ ok: true, status: 201 });
+    expect(await setBalance()).toMatchObject({ ok: true, status: 200 });
+    expect(await setBalance({ uid: c.admin.userId, ch: 'telegram', gf: true })).toMatchObject({ status: 'pending_approval' });
 
     await c.level('standard');
     await turn(c, 'kunci_auto', false);
     expect(await post(1_004)).toMatchObject({ ok: true, status: 201 });
+    expect(await setBalance()).toMatchObject({ ok: true, status: 200 });
     await assertReportsAgree(c.tx, { day: `${Y}-12-31`, fyStart: `${Y}-01-01`, agingParties: [c.w.customerB.id, c.w.supplierA.id] });
   }), 120_000);
 

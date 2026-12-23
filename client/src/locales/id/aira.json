@@ -184,7 +184,7 @@
         },
         "tahan_sesudah_tak_pasti": {
           "name": "Tahan transaksi berikutnya sesudah hasil tak pasti",
-          "effect": "Selama seseorang masih punya panggilan berstatus Belum pasti, panggilan berikutnya ke tool yang sama menunggu persetujuan orang, juga di level Langsung. Draf dan bacaan tetap jalan. Tutup panggilan itu di Riwayat panggilan untuk melepasnya."
+          "effect": "Selama seseorang masih punya panggilan berstatus Belum pasti, panggilan berikutnya ke tool yang sama menunggu persetujuan orang, juga di level Langsung. Ini berlaku untuk tool yang mengubah atau mengendalikan pembukuan, termasuk yang memutus persetujuan; bacaan, draf, langkah ringan, dan data yang tidak memengaruhi angka tetap jalan. Tutup panggilan itu di Riwayat panggilan untuk melepasnya."
         },
         "putusan_oleh_orang": {
           "name": "Persetujuan hanya diputus orang di Entaris",
@@ -196,7 +196,7 @@
         },
         "kunci_auto": {
           "name": "Tool pembukuan tidak bisa disetel otomatis",
-          "effect": "Setelan otomatis pada tool yang mengubah pembukuan tidak bisa dibuat, dan yang sudah ada diabaikan: di level Standar dan di chat grup tool itu menunggu persetujuan lagi. Level Langsung di chat pribadi tidak terpengaruh."
+          "effect": "Setelan otomatis pada tool yang mengubah atau mengendalikan pembukuan, termasuk yang memutus persetujuan, tidak bisa dibuat, dan yang sudah ada diabaikan: di level Standar dan di chat grup tool itu menunggu persetujuan lagi. Level Langsung di chat pribadi tidak terpengaruh."
         }
       }
     },
