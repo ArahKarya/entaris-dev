@@ -4,6 +4,9 @@
 // An item a close check does not list is not always a difference of 0: the check looks at the parties active
 // in its year, at nothing before the cut-over, and at no account outside its register. So each form of key is
 // measured on its own, and one that cannot be measured comes back with the reason, never as 0.
+//
+// An `Account:` key has no year: one row covers the account in every year that is still to be closed. It is
+// measured at the end of each open year, and the year that needs the most of it decides.
 
 import { Prisma, type FiscalYear } from '@prisma/client';
 import '../closeCheckPlugins';
@@ -33,18 +36,26 @@ export interface BaselineRow {
  *   year-gone         the key names a fiscal year that does not exist;
  *   unknown-check, unknown-key   nobody knows how to read the row;
  *   role-unmapped     the finder compares nothing while the system account is not mapped;
- *   no-open-year      the item is measured at the end of the earliest open year, and there is none;
- *   before-cutover    that year ended before the cut-over: the register check does not look at it;
- *   not-compared      the check does not look at the account now, so its difference is unknown;
- *   accounts-moved    an inventory account changed after that year end: the amounts per account are only
- *                     notes, and together they still cover the item `Total`;
- *   value-book-later  the value book of an item starts after that year end.
+ *   no-open-year      the item is measured at the end of each open year, and there is none;
+ *   before-cutover    an open year ended before the cut-over: the register check does not look at it;
+ *   not-compared      the check does not look at the account in an open year, so its difference is unknown;
+ *   accounts-moved    an inventory account changed after the end of an open year: the amounts per account are
+ *                     only notes, and together they still cover the item `Total`;
+ *   value-book-later  the value book of an item starts after the end of an open year.
  */
 export type NotMeasured =
   | 'closed-year' | 'year-gone' | 'unknown-check' | 'unknown-key' | 'role-unmapped' | 'no-open-year' | 'before-cutover' | 'not-compared'
   | 'accounts-moved' | 'value-book-later';
 
-export type Measured = { current: Prisma.Decimal; reason: null } | { current: null; reason: NotMeasured };
+export type Measured =
+  /** listedAtZero: the check still lists the item, with an amount of 0.00, so without a baseline row it blocks. */
+  | { current: Prisma.Decimal; reason: null; listedAtZero?: true }
+  | { current: null; reason: NotMeasured; listedAtZero?: undefined };
+
+export interface YearEndAmount {
+  year: FiscalYear;
+  amount: Prisma.Decimal;
+}
 
 export type CurrentBaselineAmount = Measured & {
   checkId: string;
@@ -52,6 +63,8 @@ export type CurrentBaselineAmount = Measured & {
   rows: readonly BaselineRow[];
   /** Year the difference is measured at; null for a party, whose balance is today's. */
   year: FiscalYear | null;
+  /** Of a measured `Account:` item: its difference at the end of every open year, the earliest first. `current` is one of them. */
+  yearEnds?: readonly YearEndAmount[];
 };
 
 export interface BaselineScope {
@@ -98,7 +111,7 @@ const REGISTER_CHECKS: Readonly<Record<string, RegisterCheck>> = {
 const measured = (current: Prisma.Decimal): Measured => ({ current, reason: null });
 const unmeasured = (reason: NotMeasured): Measured => ({ current: null, reason });
 
-const earliestOpen = (years: readonly FiscalYear[]): FiscalYear | null => years.find((y) => !y.isClosed) ?? null;
+export const sumOf = (rows: readonly BaselineRow[]): Prisma.Decimal => rows.reduce((sum, r) => sum.plus(r.amount), ZERO);
 
 /** Fiscal year id inside the key; null for a key without a year, or of another check. */
 export function yearIdOf(checkId: string, itemKey: string): string | null {
@@ -114,6 +127,11 @@ async function itemsOf(tx: Tx, checkId: string, year: FiscalYear): Promise<Close
 }
 
 const amountOf = (item: CloseCheckItem | undefined): Prisma.Decimal => new Prisma.Decimal(item?.amount ?? 0);
+
+function measuredItem(item: CloseCheckItem | undefined): Measured {
+  const current = amountOf(item);
+  return item && current.isZero() ? { current, reason: null, listedAtZero: true } : measured(current);
+}
 
 function inventoryDifference(row: Pick<InventoryGlDiff, 'difference'>): Prisma.Decimal {
   return row.difference.abs().gt(INVENTORY_GL_TOLERANCE) ? new Prisma.Decimal(row.difference.toFixed(2)) : ZERO;
@@ -131,7 +149,7 @@ async function ownYearReader(tx: Tx, checkId: string, year: FiscalYear): Promise
   }
   if (checkId in PARTY_CHECKS && !(await roleMapped(tx, checkId))) return () => unmeasured('role-unmapped');
   const items = await itemsOf(tx, checkId, year);
-  return (itemKey) => measured(amountOf(items.find((i) => i.key === itemKey)));
+  return (itemKey) => measuredItem(items.find((i) => i.key === itemKey));
 }
 
 async function measureOwnYear(tx: Tx, { checkId, rows, years }: CheckRows): Promise<CurrentBaselineAmount[]> {
@@ -163,32 +181,67 @@ function measureInventoryAccount(facts: InventoryCloseFacts, accountId: string):
   return account ? measured(inventoryDifference(account)) : unmeasured('not-compared');
 }
 
-async function measureInventoryAccounts(tx: Tx, { checkId, rows, years }: CheckRows): Promise<CurrentBaselineAmount[]> {
-  const year = earliestOpen(years);
-  const facts = year ? await inventoryCloseFacts(tx, closeCheckYear(year)) : null;
-  return rows.map((row) => ({
-    checkId, rows: [row], year, ...(facts ? measureInventoryAccount(facts, row.itemKey.slice(ACCOUNT.length)) : unmeasured('no-open-year')),
-  }));
+/** What a check finds at the end of one open year for the keys that make up one item. */
+interface YearReader {
+  year: FiscalYear;
+  read: (itemKeys: readonly string[]) => Measured;
 }
 
-/** Per group of accounts that reclasses link, as the check adds them up (registerItems). */
-async function measureRegisterAccounts(tx: Tx, { checkId, rows, years }: CheckRows): Promise<CurrentBaselineAmount[]> {
-  const year = earliestOpen(years);
-  const reason = !year ? 'no-open-year' : (await endedBeforeCutover(tx, closeCheckYear(year))) ? 'before-cutover' : null;
-  if (!year || reason) return rows.map((row) => ({ checkId, rows: [row], year, ...unmeasured(reason ?? 'no-open-year') }));
+/**
+ * The difference rows without a year have to cover: the largest one with the sign of the baseline over the
+ * open years, or the largest of all when none has that sign. The earliest year alone does not tell: a row
+ * captured for a later year would look repaired. Unknown as soon as one open year is.
+ */
+export function overOpenYears(
+  rows: readonly BaselineRow[], ends: readonly (Measured & Pick<YearReader, 'year'>)[],
+): Measured & Pick<CurrentBaselineAmount, 'year' | 'yearEnds'> {
+  if (ends.length === 0) return { year: null, ...unmeasured('no-open-year') };
+  const yearEnds: YearEndAmount[] = [];
+  for (const { year, current, reason } of ends) {
+    if (reason !== null) return { year, ...unmeasured(reason) };
+    yearEnds.push({ year, amount: current });
+  }
+  const negative = sumOf(rows).isNegative();
+  const covered = yearEnds.filter(({ amount }) => !amount.isZero() && amount.isNegative() === negative);
+  const { year, amount } = (covered.length > 0 ? covered : yearEnds).reduce((most, end) => (end.amount.abs().gt(most.amount.abs()) ? end : most));
+  return { year, ...measured(amount), yearEnds };
+}
 
+async function openYearReaders(years: readonly FiscalYear[], readerOf: (year: FiscalYear) => Promise<YearReader['read']>): Promise<YearReader[]> {
+  const out: YearReader[] = [];
+  for (const year of years.filter((y) => !y.isClosed)) out.push({ year, read: await readerOf(year) });
+  return out;
+}
+
+const readAll = (readers: readonly YearReader[], itemKeys: readonly string[]) => readers.map(({ year, read }) => ({ year, ...read(itemKeys) }));
+
+async function measureInventoryAccounts(tx: Tx, { checkId, rows, years }: CheckRows): Promise<CurrentBaselineAmount[]> {
+  const readers = await openYearReaders(years, async (year) => {
+    const facts = await inventoryCloseFacts(tx, closeCheckYear(year));
+    return ([itemKey]) => measureInventoryAccount(facts, itemKey.slice(ACCOUNT.length));
+  });
+  return rows.map((row) => ({ checkId, rows: [row], ...overOpenYears([row], readAll(readers, [row.itemKey])) }));
+}
+
+/** Per group of accounts that reclasses link, as the check adds them up (registerItems): the item has the key of the first. */
+async function registerReader(tx: Tx, checkId: string, year: FiscalYear): Promise<YearReader['read']> {
+  if (await endedBeforeCutover(tx, closeCheckYear(year))) return () => unmeasured('before-cutover');
   const items = await itemsOf(tx, checkId, year);
-  const { compare, linked } = REGISTER_CHECKS[checkId];
-  const compared = new Set((await compare(tx, closeCheckYear(year).endDay)).map((r) => `${ACCOUNT}${r.accountId}`));
+  const compared = new Set((await REGISTER_CHECKS[checkId].compare(tx, closeCheckYear(year).endDay)).map((r) => `${ACCOUNT}${r.accountId}`));
+  return (group) => (group.some((k) => compared.has(k)) ? measured(amountOf(items.find((i) => i.key === group[0]))) : unmeasured('not-compared'));
+}
+
+async function measureRegisterAccounts(tx: Tx, { checkId, rows, years }: CheckRows): Promise<CurrentBaselineAmount[]> {
+  const readers = await openYearReaders(years, (year) => registerReader(tx, checkId, year));
   // The trail holds the reclasses of every role, whichever role it is loaded for.
-  const links = linkedAccounts(linked ? (await loadRoleTrail(tx, 'PROJECT_GUARANTEE')).steps : []);
+  const links = linkedAccounts(REGISTER_CHECKS[checkId].linked ? (await loadRoleTrail(tx, 'PROJECT_GUARANTEE')).steps : []);
   const groupOf = (itemKey: string): string[] => links.get(itemKey.slice(ACCOUNT.length))?.map((id) => `${ACCOUNT}${id}`) ?? [itemKey];
 
   const groups = new Map(rows.map((r) => [groupOf(r.itemKey)[0], groupOf(r.itemKey)]));
-  return [...groups].map(([first, keys]) => ({
-    checkId, rows: rows.filter((r) => keys.includes(r.itemKey)), year,
-    ...(keys.some((k) => compared.has(k)) ? measured(amountOf(items.find((i) => i.key === first))) : unmeasured('not-compared')),
-  }));
+  return [...groups.values()].map((keys) => {
+    const own = rows.filter((r) => keys.includes(r.itemKey));
+    return { checkId, rows: own, ...overOpenYears(own, readAll(readers, keys)) };
+  });
 }
 
 type Form = 'own-year' | 'party' | 'inventory-account' | 'register-account' | 'unknown-check' | 'unknown-key';

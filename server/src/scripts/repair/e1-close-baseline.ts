@@ -17,15 +17,16 @@
 // closed year. With several open years and different amounts in the CSV, name the year with --fy.
 //
 // --prune is another mode (plan step 11, PR-11.X1): after the data repairs it lowers the rows to the differences
-// that are left and removes those of 0 (services/repair/baselinePrune.ts). It is a repair run on the framework
+// that are left and removes those of 0 (services/repair/baselinePrune.ts). A row that blocks today and would be
+// accepted once lowered needs 'apply' in the decision column and a second dry run. It is a repair run on the framework
 // of lib/repairCli.ts, with its dry run, approval and undo; a capture never uses it. --undo and --close take a
 // prune run back or end it, without --prune.
 //
 // Usage (from server/, DATABASE_URL set):
 //   node dist/scripts/repair/e1-close-baseline.js [--fy <name>] [--check <id> ...] [--apply [--allow-existing]] [--out file.csv]
-//   node dist/scripts/repair/e1-close-baseline.js --prune [--out file.csv]
+//   node dist/scripts/repair/e1-close-baseline.js --prune [--decisions <csv>] [--out file.csv]
 //   node dist/scripts/repair/e1-close-baseline.js --prune --apply --approved-plan <manifest> --approved-hash <12 characters>
-//     --approved-by "<accountant>" --approval-ref "<memo number>" --operator-user <username> [--out file.csv]
+//     [--decisions <csv>] --approved-by "<accountant>" --approval-ref "<memo number>" --operator-user <username> [--out file.csv]
 //   node dist/scripts/repair/e1-close-baseline.js --undo <runId> --approved-by ... --approval-ref ... --operator-user ...
 //   (or `npx tsx src/scripts/repair/e1-close-baseline.ts …` from a source checkout)
 

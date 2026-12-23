@@ -31,7 +31,7 @@ export const REPAIR_REGISTRY: readonly RepairRegistryEntry[] = [
   {
     // The prune mode (--prune); the capture of the same file is older and not a run.
     script: 'e1-close-baseline', runbook: [{ stage: 'R9', order: 1 }], lockSteps: [], detection: ['Year-close checklist: items covered by the baseline'],
-    decisionKey: null, undo: 'full', undoBlockedBy: [],
+    decisionKey: '<check-id>/<item-key-url-encoded>', undo: 'full', undoBlockedBy: [],
   },
 ];
 

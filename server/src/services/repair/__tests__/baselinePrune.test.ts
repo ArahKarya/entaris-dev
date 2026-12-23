@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
-import { Prisma } from '@prisma/client';
+import { Prisma, type FiscalYear } from '@prisma/client';
 import { isPrune } from '../../../scripts/repair/e1-close-baseline';
-import { yearIdOf, type NotMeasured } from '../baselineAmounts';
+import { overOpenYears, yearIdOf, type NotMeasured } from '../baselineAmounts';
 import { pruneOutcome, shareOut } from '../baselinePrune';
 
 const D = (v: number) => new Prisma.Decimal(v);
@@ -47,6 +47,46 @@ describe('pruneOutcome', () => {
     const of = (reason: NotMeasured) => pruneOutcome({ rows: rows(7), current: null, reason });
     expect(of('closed-year')).toEqual({ cls: 'closed-year', action: 'keep', cause: 'closed-year' });
     expect(of('not-compared')).toEqual({ cls: 'review', action: 'keep', cause: 'not-compared' });
+  });
+});
+
+describe('an item without a year, over several open years', () => {
+  const ends = (...amounts: number[]) =>
+    amounts.map((a, i) => ({ year: { id: `fy${i}`, name: `Y${i}` } as FiscalYear, current: D(a), reason: null }));
+  const over = (baseline: number[], ...amounts: number[]) => {
+    const found = overOpenYears(rows(...baseline), ends(...amounts));
+    const what = pruneOutcome({ ...found, rows: rows(...baseline) });
+    return [Number(found.current), found.year?.id, what && [what.action, what.cause ?? null, what.to?.map(Number) ?? null]];
+  };
+
+  it('is never lowered below what a later open year needs', () => {
+    expect(over([10], 0, 10)).toEqual([10, 'fy1', ['keep', 'later-year-larger', null]]);
+    expect(over([10], 4, 10)).toEqual([10, 'fy1', ['keep', 'later-year-larger', null]]);
+    expect(over([-10], -4, -12)).toEqual([-12, 'fy1', ['keep', 'later-year-larger', null]]);
+    expect(over([10], 0, 4)).toEqual([4, 'fy1', ['lower', null, [4]]]);
+    expect(over([10], 10, 0)).toEqual([10, 'fy0', null]);
+    expect(over([10], 11, 12)).toEqual([12, 'fy1', ['keep', 'grew', null]]);
+  });
+
+  it('looks at the sign of the baseline first, and goes only when every open year is at 0', () => {
+    expect(over([10], 5, -7)).toEqual([5, 'fy0', ['lower', null, [5]]]);
+    expect(over([10], 0, -3)).toEqual([-3, 'fy1', ['keep', 'sign-changed', null]]);
+    expect(over([10], 0, 0)).toEqual([0, 'fy0', ['remove', null, [0]]]);
+  });
+
+  it('is not known while one open year is not', () => {
+    const [first, second] = ends(0, 0);
+    expect(overOpenYears(rows(10), [first!, { year: second!.year, current: null, reason: 'not-compared' }]))
+      .toEqual({ year: second!.year, current: null, reason: 'not-compared' });
+    expect(overOpenYears(rows(10), [])).toEqual({ year: null, current: null, reason: 'no-open-year' });
+  });
+});
+
+describe('an item the check still lists with 0.00', () => {
+  const listed = (baseline: number) => pruneOutcome({ rows: rows(baseline), current: D(0), reason: null, listedAtZero: true });
+  it('keeps its row, which is what covers it', () => {
+    expect(listed(0)).toBeNull();
+    expect(listed(100)).toEqual({ cls: 'repair', action: 'lower', to: [D(0)] });
   });
 });
 
