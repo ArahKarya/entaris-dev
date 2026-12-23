@@ -29,7 +29,9 @@ import {
 import { GUARANTEE_ACCOUNT_UNKNOWN } from '../../services/guarantees/guaranteeAsOf';
 import { GUARANTEE_DATE_BEFORE_OPENING } from '../../services/guarantees/guaranteePosting';
 import { findGuaranteeRegisterDiffs } from '../../services/guarantees/guaranteeRegisterCheck';
+import { lockAccounts } from '../../services/coa/accountStructure';
 import { accountBalancesAsOf } from '../../services/ledger/ledgerQueries';
+import { resolveCutoverDate } from '../../services/ledger/openingBalance';
 import { postJournal } from '../../services/ledger/postJournal';
 import { DOCUMENT_RULE } from '../../services/ledger/accountGuard';
 import { systemAccounts } from '../../services/systemAccounts';
@@ -571,7 +573,8 @@ d('guarantees registered without a journal (registerOnly)', () => {
     });
   }, 300_000);
 
-  it('two parallel registrations over the same balance: one passes (committed)', async () => {
+  /** Committed: a guarantee account with an opening balance of 200 jt in year 2462, mapped for the test; `cleanup` takes all of it back. */
+  async function committedOpening() {
     const tag = randomUUID().slice(0, 8);
     const user = await prisma.user.findFirstOrThrow({ where: { role: 'Admin', isActive: true }, orderBy: { createdAt: 'asc' } });
     const oldMappings = await prisma.systemAccountMapping.findMany({ where: { role: 'PROJECT_GUARANTEE' } });
@@ -581,24 +584,7 @@ d('guarantees registered without a journal (registerOnly)', () => {
     const capital = await leaf(db, `MODAL-${tag}`, 'EQUITY', 'EQUITY', 'FINANCING');
     const party = await prisma.party.create({ data: { name: `IT-GR Customer ${tag}`, partyType: 'Customer', isActive: true } });
     const fy = await createFiscalYear(db, { year: Y1 });
-    try {
-      await prisma.$transaction(async (tx) => {
-        await mapRegisterRole(tx, 'PROJECT_GUARANTEE', account.id);
-        await setCutoverDay(tx, y1('01-01'));
-        await postJournal(tx, {
-          date: new Date(y1('01-01')), narration: 'IT-GR saldo awal',
-          lines: [{ accountId: account.id, debit: '200000000.00' }, { accountId: capital.id, credit: '200000000.00' }],
-          sourceType: 'MANUAL', createdBy: user.id, accountRule: DOCUMENT_RULE, partyRule: 'off',
-        });
-      });
-      const run = () => prisma.$transaction((tx) => registerExistingGuaranteeInTx(tx, {
-        date: `${Y1 - 1}-06-15`, partyId: party.id, guaranteeType: 'Pelaksanaan', projectName: `IT-GR Balapan ${tag}`, amount: 200 * JT,
-      }, user.id), { timeout: 30_000, maxWait: 20_000 });
-      const results = await Promise.allSettled([run(), run()]);
-      expect(results.map((r) => r.status).sort()).toEqual(['fulfilled', 'rejected']);
-      expect(results.find((r) => r.status === 'rejected')).toMatchObject({ reason: { code: GUARANTEE_BALANCE_UNAVAILABLE } });
-      expect(await prisma.projectGuarantee.count({ where: { partyId: party.id } })).toBe(1);
-    } finally {
+    const cleanup = async () => {
       await prisma.projectGuarantee.deleteMany({ where: { partyId: party.id } });
       await prisma.$transaction([
         prisma.accountingLedgerEntry.deleteMany({ where: { fiscalYearId: fy.id } }),
@@ -614,6 +600,54 @@ d('guarantees registered without a journal (registerOnly)', () => {
         prisma.fiscalYear.delete({ where: { id: fy.id } }),
       ]);
       systemAccounts.invalidateCache();
+    };
+    try {
+      await prisma.$transaction(async (tx) => {
+        await mapRegisterRole(tx, 'PROJECT_GUARANTEE', account.id);
+        await setCutoverDay(tx, y1('01-01'));
+        await postJournal(tx, {
+          date: new Date(y1('01-01')), narration: 'IT-GR saldo awal',
+          lines: [{ accountId: account.id, debit: '200000000.00' }, { accountId: capital.id, credit: '200000000.00' }],
+          sourceType: 'MANUAL', createdBy: user.id, accountRule: DOCUMENT_RULE, partyRule: 'off',
+        });
+      });
+    } catch (e) {
+      await cleanup();
+      throw e;
+    }
+    const register = () => prisma.$transaction((tx) => registerExistingGuaranteeInTx(tx, {
+      date: `${Y1 - 1}-06-15`, partyId: party.id, guaranteeType: 'Pelaksanaan', projectName: `IT-GR Balapan ${tag}`, amount: 200 * JT,
+    }, user.id), { timeout: 30_000, maxWait: 20_000 });
+    return { user, account, party, register, cleanup };
+  }
+
+  it('two parallel registrations over the same balance: one passes (committed)', async () => {
+    const f = await committedOpening();
+    try {
+      const results = await Promise.allSettled([f.register(), f.register()]);
+      expect(results.map((r) => r.status).sort()).toEqual(['fulfilled', 'rejected']);
+      expect(results.find((r) => r.status === 'rejected')).toMatchObject({ reason: { code: GUARANTEE_BALANCE_UNAVAILABLE } });
+      expect(await prisma.projectGuarantee.count({ where: { partyId: f.party.id } })).toBe(1);
+    } finally {
+      await f.cleanup();
+    }
+  }, 120_000);
+
+  it('a registration during a change of the opening balance waits for it, no 40P01 (committed)', async () => {
+    const f = await committedOpening();
+    try {
+      let registering!: Promise<unknown>;
+      // The lock order of setOpeningBalanceInTx: the accounts, then the cut-over date.
+      const opening = prisma.$transaction(async (tx) => {
+        await lockAccounts(tx, [f.account.id]);
+        registering = f.register().then((g) => g.status, (e: unknown) => e);
+        await new Promise((r) => setTimeout(r, 600));
+        return resolveCutoverDate(tx, f.user.id);
+      }, { timeout: 30_000 }).catch((e: unknown) => e);
+      expect(await opening).toBe(y1('01-01'));
+      expect(await registering).toBe('Disetor');
+    } finally {
+      await f.cleanup();
     }
   }, 120_000);
 });

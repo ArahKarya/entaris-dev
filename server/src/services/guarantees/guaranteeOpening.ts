@@ -4,9 +4,9 @@
 // or from the start of the next open fiscal year when the cut-over year is closed, and is settled like
 // any other.
 //
-// Lock order: role moves (holdRemaps) -> company settings (cut-over date) -> fiscal year -> document
-// number -> guarantee accounts (current and former). The account rows make two registrations take
-// turns: neither posts a journal.
+// Lock order: role moves (holdRemaps) -> fiscal year -> document number -> guarantee accounts (current
+// and former) -> company settings (cut-over date), the order of setOpeningBalanceInTx. The account rows
+// make two registrations take turns: neither posts a journal.
 import type { Prisma } from '@prisma/client';
 import Decimal from 'decimal.js';
 import { SYSTEM_ACCOUNT_ROLES, type SystemAccountRole } from '../../types/systemAccounts';
@@ -16,7 +16,7 @@ import { BusinessError } from '../../utils/errors';
 import { assertPeriodOpen, fiscalYearOn, fiscalYearRange } from '../../utils/periodGuard';
 import { lockAccounts } from '../coa/accountStructure';
 import { accountBalancesAsOf, accountMovements, type Day } from '../ledger/ledgerQueries';
-import { earliestOpenYearStart, resolveCutoverDate } from '../ledger/openingBalance';
+import { earliestOpenYearStart, OPENING_DATE_MISMATCH, peekCutoverDate, resolveCutoverDate } from '../ledger/openingBalance';
 import { loadFormerRoleMoves } from '../ledger/partyRules';
 import { loadRoleTrail, openingHolding, type RoleTrail } from '../ledger/roleAccountTrail';
 import type { GuaranteeStatus } from '../projectGuaranteeList';
@@ -182,7 +182,7 @@ export async function registerExistingGuaranteeInTx(
 ) {
   await holdRemaps(tx);
   const party = await activeParty(tx, input.partyId);
-  const cutover = await resolveCutoverDate(tx, userId);
+  const { day: cutover } = await peekCutoverDate(tx);
   if (input.date >= cutover) {
     throw new BusinessError(
       `Jaminan yang sudah ada di buku besar harus disetor sebelum tanggal cut-over ${cutover}. Setoran mulai tanggal itu dicatat dengan akun kas/bank.`,
@@ -194,6 +194,10 @@ export async function registerExistingGuaranteeInTx(
   const guaranteeNumber = await generateDocumentNumber(tx, 'UJ', date, opening.fiscalYearId);
   const amount = new Decimal(input.amount);
   const account = await openingAccount(tx, amount, opening.day);
+  const stored = await resolveCutoverDate(tx, userId);
+  if (stored !== cutover) {
+    throw new BusinessError(`Tanggal cut-over berubah menjadi ${stored} saat saldo awal diproses. Ulangi penyimpanan.`, OPENING_DATE_MISMATCH);
+  }
 
   return tx.projectGuarantee.create({
     data: {
