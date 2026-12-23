@@ -287,8 +287,13 @@ function sourceFiles(dir = SRC): string[] {
 describe('architecture: the remap escapes stay in the remap (plan §2.3)', () => {
   const users = (needle: RegExp) => sourceFiles().filter((f) => needle.test(readFileSync(join(SRC, f), 'utf8'))).sort();
 
-  it('only accountGuard (definition) and systemAccountRemap use allowGroupOrInactive', () => {
-    expect(users(/allowGroupOrInactive/)).toEqual(['services/ledger/accountGuard.ts', 'services/systemAccountRemap.ts']);
+  it('only accountGuard (definition), systemAccountRemap and the repair journal use allowGroupOrInactive', () => {
+    expect(users(/allowGroupOrInactive/)).toEqual([
+      'services/ledger/accountGuard.ts',
+      // `from` lines take an old balance off a group or inactive account (plan step 11 §2.3).
+      'services/repair/repairJournal.ts',
+      'services/systemAccountRemap.ts',
+    ]);
   });
 
   it('only accountGuard, postJournal (definitions) and the services that post to a role account the rules close pass lineRules', () => {
@@ -307,6 +312,8 @@ describe('architecture: the remap escapes stay in the remap (plan §2.3)', () =>
       'services/paymentRequestService.ts',
       // Advance and reimbursement payable lines of a settlement, accounts the server sets (plan §2.7).
       'services/paymentRequestSettlementService.ts',
+      // `from` lines of a repair journal on a group or inactive account.
+      'services/repair/repairJournal.ts',
       'services/systemAccountRemap.ts',
     ]);
   });
