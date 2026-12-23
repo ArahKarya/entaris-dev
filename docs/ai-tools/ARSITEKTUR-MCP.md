@@ -76,7 +76,15 @@ Manusia di Entaris > Persetujuan:
 - Gate yang sudah ada tetap bekerja karena eksekusi lewat handler normal: `needsApproval` (produksi/PI/DO/retur), edit-approval, `requireCap`, RBAC modul, audit trail. Contoh: aktor non-bypass level `direct` memanggil `prod_draft_post` tetap menghasilkan pengajuan `ProductionRun` (202) milik sistem.
 - Validasi cepat (enum, wajib, tipe dasar) dilakukan **sebelum** antrian agar kesalahan argumen tak baru ketahuan saat approver menyetujui.
 - Hasil dibatasi 60.000 karakter (daftar dipotong dengan keterangan + petunjuk `page`/`limit`), rahasia disamarkan (`utils/redact.ts`), galat handler (Bahasa Indonesia) diteruskan apa adanya sebagai `isError`, tidak pernah HTTP 500 ke klien MCP.
-- **Idempotensi**: argumen opsional `idempotencyKey` (tool write/critical). Pasangan `(token, key)` unik; panggilan ulang mengembalikan hasil pertama (`replayed:true`) tanpa menjalankan ulang. Kegagalan melepas kunci sehingga bisa dicoba lagi.
+- **Pengulangan aman** (`mcp/callLog.ts`, `mcp/retry.ts`), untuk semua level dan tanpa tombol:
+  - `idempotencyKey` (opsional, tool write/critical) milik satu orang + tool + argumen, berlaku lintas token. Panggilan ulang yang persis sama mengembalikan hasil pertama (`replayed:true`). Tool atau argumen lain dengan kunci itu ditolak (`IDEMPOTENCY_KEY_REUSED`); orang lain dengan kunci yang sama mendapat transaksinya sendiri.
+  - Penolakan pasti (4xx) melepas kunci. Timeout, koneksi putus, dan 5xx = hasil belum pasti: keputusan `uncertain`, jawaban `needs_check: true` + `code: OUTCOME_UNCERTAIN` + `periksa_dengan` (tool baca) + `petunjuk`.
+  - Kunci yang sama sesudah itu **tidak pernah** menjalankan ulang. Hasil aslinya dicari lewat `idempotency_keys` (rute menerima `Idempotency-Key: mcp:<sha256(orang, kunci)>`, atau `mcp-auto:<id baris>` untuk panggilan tanpa kunci).
+  - Panggilan yang persis sama dengan kunci baru atau tanpa kunci, dalam 24 jam sesudah hasil belum pasti, ditahan sampai membawa `sudahDicek: true` (argumen ini tidak sampai ke rute). `sebelumnya` menyebut dokumen yang ternyata sudah tercatat. Agen melanjutkan sendiri; tidak ada permintaan persetujuan.
+  - Argumen lain sesudah hasil belum pasti, dan panggilan kembar tanpa kunci dalam 10 menit, tetap dijalankan dengan `peringatan`.
+  - Restart: panggilan `inflight` dari proses sebelumnya menjadi `uncertain`.
+  - Merapikan riwayat (opsional): `POST /api/ai/mcp/calls/:id/resolve {outcome: sudah_tercatat | belum_tercatat, notes?}` oleh pemegang hak memutus persetujuan, tidak lewat AIRA, dicatat di jejak audit.
+  - Kembali ke versi sebelum ini: versi itu tidak mengenali kunci baru (berawalan orang), jadi panggilan lama yang dikirim ulang akan berjalan lagi. Matikan AIRA, periksa dan tutup dulu panggilan `uncertain`, dan minta agen tidak mengirim ulang panggilan dari sebelum pergantian. Kunci lama tanpa awalan yang berstatus `uncertain` akan dijawab sukses oleh versi itu; ubah dulu dengan `UPDATE mcp_call_logs SET decision = 'inflight' WHERE decision = 'uncertain' AND idempotency_key IS NOT NULL;` selagi server berhenti.
 - **Mode ringkas** (`X-Entaris-Tools: compact` atau `?mode=compact`): `tools/list` hanya memuat meta-tool + `panggil_tool({tool,args})` dan **tidak butuh aktor**. Wajib dipakai klien yang membatasi konteks: `tools/list` penuh untuk Admin ~445 KB (±465 definisi).
 
 ## Keputusan keamanan
@@ -91,12 +99,12 @@ Manusia di Entaris > Persetujuan:
 | Kill switch | `AiSetting.agenticEnabled=false` -> semua panggilan `503` seketika (dicek tiap request, dicatat) |
 | Denylist | endpoint di `catalog/denylist.ts` (auth, user/role admin, backup, import, `/api/ai/*`, ...) tidak ada di registry sehingga tak dapat dipanggil |
 | Identitas internal | JWT 120 detik bertanda `via:'mcp'` (+ nama token, channel, tool, approvalId) -> kolom `audit_trail.via` / `via_meta`; IP klien diteruskan lewat `X-Forwarded-For` ke loopback |
-| Riwayat | `mcp_call_logs`: token, aktor, channel, **ref** (assertion `ref`, korelasi per giliran chat), tool, risk, **hash** argumen, keputusan (`allowed/queued/denied/error`), HTTP status, durasi, approvalId, **card** (petunjuk kartu hasil). Argumen mentah tak disimpan |
+| Riwayat | `mcp_call_logs`: token, aktor, channel, **ref** (assertion `ref`, korelasi per giliran chat), tool, risk, **hash** argumen, keputusan (`allowed/queued/denied/error/inflight/uncertain`), HTTP status, durasi, approvalId, **card** (petunjuk kartu hasil). Argumen mentah tak disimpan |
 | Jalur lama | `/api/ai/router`, A3 HMAC (`airaApproval`), `x-aira-service-token` (Admin), `AiSetting.serviceToken`, whitelist channel/modul **dihapus**; tabel `ai_whitelist`, `ai_executed_runs` dan kolom lama `ai_settings` ikut dibuang oleh migrasi `2026101500000_aira_legacy_cleanup.sql` |
 
 ## Admin REST (`requireCap('rbac.manage')`)
 
-`GET/PUT /api/ai/mcp/status` · `GET/POST /api/ai/mcp/tokens` · `PATCH/DELETE /api/ai/mcp/tokens/:id` (+ `POST .../revoke`) · `POST /api/ai/mcp/tokens/:id/rotate-secret` · `GET /api/ai/mcp/calls` (halaman `{data,total,page,limit}`; filter `decision,tool,tokenId,actor,startDate,endDate`). Override per tool: `GET /api/ai/config/tools`, `PATCH /api/ai/config/tools/:name`.
+`GET/PUT /api/ai/mcp/status` · `GET/POST /api/ai/mcp/tokens` · `PATCH/DELETE /api/ai/mcp/tokens/:id` (+ `POST .../revoke`) · `POST /api/ai/mcp/tokens/:id/rotate-secret` · `GET /api/ai/mcp/calls` (halaman `{data,total,page,limit}`; filter `decision,tool,tokenId,actor,startDate,endDate`) · `POST /api/ai/mcp/calls/:id/resolve`. Override per tool: `GET /api/ai/config/tools`, `PATCH /api/ai/config/tools/:name`.
 
 ## Konteks & fakta terverifikasi
 
