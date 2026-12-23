@@ -23,6 +23,7 @@ import {
 } from '../../mcp/tokenService';
 import { RESOLVE_CHECK_OUTCOMES } from '../../mcp/needsCheck';
 import { resolveUncertainCall } from '../../mcp/retry';
+import { airaSetting, setAiraOn } from '../../services/airaKillSwitch';
 import { listAiraSwitches, maySetAiraSwitch, setAiraSwitch } from '../../services/airaSwitches';
 
 const router = Router();
@@ -36,7 +37,7 @@ router.use((_req, res, next) => {
 
 router.get('/status', async (_req, res) => {
   try {
-    const setting = (await prisma.aiSetting.findFirst()) ?? (await prisma.aiSetting.create({ data: {} }));
+    const setting = await airaSetting();
     const since = new Date(Date.now() - 24 * 60 * 60 * 1000);
     const [tokens, calls, overrides] = await Promise.all([
       prisma.mcpToken.findMany({ select: { revokedAt: true, expiresAt: true } }),
@@ -67,11 +68,7 @@ router.put('/status', async (req, res) => {
   const body = validateBody(z.object({ agenticEnabled: z.boolean() }), req.body, res);
   if (!body) return;
   try {
-    const existing = await prisma.aiSetting.findFirst();
-    const saved = existing
-      ? await prisma.aiSetting.update({ where: { id: existing.id }, data: { agenticEnabled: body.agenticEnabled } })
-      : await prisma.aiSetting.create({ data: { agenticEnabled: body.agenticEnabled } });
-    return res.json({ enabled: saved.agenticEnabled });
+    return res.json({ enabled: (await setAiraOn(body.agenticEnabled)).agenticEnabled });
   } catch (error) {
     return handleRouteError(res, error, 'PUT /ai/mcp/status', 'Gagal menyimpan status MCP.');
   }
