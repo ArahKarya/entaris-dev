@@ -1,19 +1,23 @@
 import { describe, expect, it } from 'vitest';
 import { splitOutputExcess } from '../../production/productionAudit';
-import type { ValueReplayRow } from '../../../utils/weightedAverageReplay';
+import type { ItemValueRow } from '../../../utils/weightedAverageReplay';
 import { parseValueCorrections } from '../inventoryValueCorrection';
-import { auditKeys, correctionInStock } from '../inventoryValueFindings';
+import { auditKeys } from '../inventoryValueFindings';
+import { correctionInStock, type ValueStep } from '../inventoryValuePortion';
 
 const HEADER = 'script,key,document,amount,accounts,origin_fy,decision';
 
 describe('plan file of the inventory value corrections', () => {
   it('reads the decided lines only, as a spreadsheet saves them', () => {
-    const lines = parseValueCorrections([
+    const { corrections, skipped } = parseValueCorrections([
       HEADER, "s,OUT-1-a,BRS,'-5000000.00,5.12,2027,apply", 's,b,BRS,"2500,50",3.2,2026, Counter: 6.38 ', 's,c,BRS,,,,', 's,d,BRS,-1,5.12,2027,SKIP',
+      's,e,BRS,-2,5.12,2027,apply instead-of:-1000000', 's,f,BRS,-2,5.12,2027,counter:6.38 instead-of:none',
     ].join('\n'));
-    expect(lines.map((l) => [l.key, l.amount.toFixed(2), l.accountNumber, l.counterChosen, l.originFiscalYear])).toEqual([
-      ['OUT-1-a', '-5000000.00', '5.12', false, '2027'], ['b', '2500.50', '6.38', true, '2026'],
+    expect(corrections.map((l) => [l.key, l.amount.toFixed(2), l.accountNumber, l.counterChosen, l.originFiscalYear, l.insteadOf])).toEqual([
+      ['OUT-1-a', '-5000000.00', '5.12', false, '2027', ''], ['b', '2500.50', '6.38', true, '2026', ''],
+      ['e', '-2.00', '5.12', false, '2027', '-1000000.00'], ['f', '-2.00', '6.38', true, '2027', 'none'],
     ]);
+    expect(skipped.map((l) => l.key)).toEqual(['d']);
   });
 
   it('refuses the file with every line it cannot read', () => {
@@ -30,18 +34,40 @@ describe('plan file of the inventory value corrections', () => {
 });
 
 describe('part of an error still in stock', () => {
-  const row = (id: string, movementType: ValueReplayRow['movementType'], quantity: number, valueDelta: number, s: number): ValueReplayRow =>
-    ({ id, movementNumber: `SM-${s}`, movementType, quantity, valueDelta, createdAt: new Date(1_000 * s) });
+  const row = (id: string, movementType: ItemValueRow['movementType'], quantity: number, valueDelta: number, s: number, more: Partial<ItemValueRow> = {}): ItemValueRow =>
+    ({ id, movementNumber: `SM-${s}`, movementType, quantity, valueDelta, createdAt: new Date(1_000 * s), referenceType: null, ...more });
+  const at = (id: string, valueDelta: number): ValueStep => (all) => all.map((r) => (r.id === id ? { ...r, valueDelta } : r));
+  const without = (id: string): ValueStep => (all) => all.filter((r) => r.id !== id);
+  const read = (rows: ItemValueRow[], step: ValueStep, stock: number, earlier: ValueStep[] = []) => {
+    const p = correctionInStock(rows, earlier, step, stock);
+    return p && [p.amount.toFixed(2), p.explained];
+  };
   const rows = [row('in', 'In', 1_000, 12_000_000, 1), row('out', 'Out', 400, -4_800_000, 2)];
-  const corrected = rows.map((r) => (r.id === 'in' ? { ...r, valueDelta: 10_000_000 } : r));
 
   it('is the stock on hand times the difference per unit, and says when the history does not explain the stock', () => {
-    const read = (stock: number) => { const p = correctionInStock(rows, corrected, stock); return p && [p.amount.toFixed(2), p.explained]; };
-    expect([read(600), read(900), read(0)]).toEqual([['-1200000.00', true], ['-1800000.00', false], ['0.00', true]]);
+    expect([600, 900, 0].map((stock) => read(rows, at('in', 10_000_000), stock))).toEqual([['-1200000.00', true], ['-1800000.00', false], ['0.00', true]]);
   });
 
-  it('is unknown when the replay ends without stock', () => {
-    expect(correctionInStock([rows[1]], [rows[1]], 600)).toBeNull();
+  it('is unknown when the replay ends without stock, or prices goods nothing gave a cost', () => {
+    expect(read([rows[1]], (all) => all, 600)).toBeNull();
+    expect(read([row('a', 'In', 100, 1_000, 1), row('b', 'Out', 50, -500, 2), row('c', 'In', 100, 1_500, 3)], without('a'), 150)).toBeNull();
+  });
+
+  // 1.000 at 9.500, 5.000 sold, then 10.000 at 10.000 that should have cost 9.500: 6.000 are left of them.
+  const short = [row('buy', 'In', 1_000, 9_500_000, 1), row('sell', 'Out', 5_000, -47_500_000, 2)];
+  it.each([
+    ['a settlement row', [row('run', 'In', 10_000, 100_000_000, 3, { settlesNegative: true }), row('settle', 'Revaluation', 0, -2_000_000, 4, { negativeSettle: true })]],
+    ['the valuation baseline, for rows older than the settlement', [row('run', 'In', 10_000, 100_000_000, 3), row('base', 'Revaluation', 0, -2_000_000, 4, { referenceType: 'ValuationBaseline' })]],
+  ])('does not count what covered goods sold before they came in: %s', (_name, after) => {
+    expect(read([...short, ...after], at('run', 95_000_000), 6_000)).toEqual(['-3000000.00', true]);
+    // Sold again after it: the rest keeps its share.
+    expect(read([...short, ...after, row('sell2', 'Out', 3_000, -30_000_000, 5)], at('run', 95_000_000), 3_000)).toEqual(['-1500000.00', true]);
+  });
+
+  it('is worked out on top of the errors before it, so the amounts add up', () => {
+    const openings = ['a', 'b', 'c'].map((id, i) => row(id, 'In', 1_000, 10_000_000, i + 1));
+    const all = [...openings, row('buy', 'In', 1_000, 20_000_000, 4)];
+    expect([read(all, without('b'), 4_000), read(all, without('c'), 4_000, [without('b')])]).toEqual([['3333333.33', true], ['6666666.67', true]]);
   });
 });
 

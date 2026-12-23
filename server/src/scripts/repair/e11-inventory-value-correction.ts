@@ -5,10 +5,11 @@
 // does not move. Dry run by default; --apply needs the approval of the accountant and the owner.
 //
 //   node dist/scripts/repair/e11-inventory-value-correction.js --suggest [--audit <e11-legacy-inventory-audit>.csv] --out <a>.csv
-//     the accountant writes `apply` or `counter:<account>` in the decision column of the lines to correct;
-//     the manifest of this step approves nothing
+//     the accountant writes `apply`, `counter:<account>` or `skip` in the decision column (all forms:
+//     services/repair/inventoryValueCorrection.ts); the manifest of this step approves nothing
 //   node dist/scripts/repair/e11-inventory-value-correction.js --plan <a>.csv --out <b>.csv
-//     the plan with its journals and the hash of the memo; --apply repeats --plan with the same file
+//     the plan with its journals and the hash of the memo; --apply repeats --plan with the same file. With
+//     skipped lines the hash comes from a second dry run: the same command with --decisions <b>.csv
 
 import { planValueCorrections, previewValueCorrection, valueCorrectionStep, valueCorrectionUndo, VALUE_CORRECTION_SCRIPT } from '../../services/repair/inventoryValueCorrection';
 import { suggestValueCorrections, type ValueFindingScope } from '../../services/repair/inventoryValueFindings';

@@ -22,6 +22,7 @@ import { findInventoryGlDiffs } from '../../services/inventory/inventoryGlCheck'
 import { REVERSAL_NEEDS_TRUE_UP, postInbound, postOutbound } from '../../services/inventory/inventoryLedger';
 import { VALUE_CORRECTION_SCRIPT } from '../../services/repair/inventoryValueCorrection';
 import { PLAN_CSV_COLUMNS, writePlanCsv } from '../../services/repair/repairManifest';
+import { loadRepairDecisions } from '../../services/repair/repairDecisions';
 import type { RepairPlan } from '../../services/repair/repairPlan';
 import { mappedAccount, systemAccounts } from '../../services/systemAccounts';
 import { assertLedgerInvariant } from '../helpers/ledgerInvariant';
@@ -120,25 +121,47 @@ async function sale(tx: Tx, w: World, day: string, quantity: number): Promise<vo
 
 let runs = 0;
 /**
- * A run from before the caps: gabah of 90 jt and 5 jt of conversion made 10.000 kg of beras, which a manual
- * HPP put into stock at `value`. `ledgerOutput` where the journal booked another output, `batch` when the
- * input went out at the cost of its batch.
+ * A run from before the caps: gabah and 5 jt of conversion, `cost` together, made beras, which a manual HPP
+ * put into stock at `value`. `ledgerOutput` where the journal booked another output (null: there is no
+ * journal); `batch` when the input went out at the cost of its batch, 5 jt more, in the journal only or in the
+ * value book too (`both`, with the valuation baseline that evens out the gabah).
  */
-async function oldRun(tx: Tx, w: World, day: string, value = 100 * JT, { ledgerOutput = value, batch = false } = {}): Promise<{ runId: string; number: string }> {
+async function oldRun(tx: Tx, w: World, day: string, value = 100 * JT, {
+  ledgerOutput = value, batch, quantity = 10_000, cost = 95 * JT,
+}: { ledgerOutput?: number | null; batch?: 'journal' | 'both'; quantity?: number; cost?: number } = {}): Promise<{ runId: string; number: string }> {
   const number = `PR-UJI-${Date.now()}-${++runs}`;
-  const received = await purchase(tx, w, day, w.gabah.id, 10_000, 90 * JT);
+  const received = await purchase(tx, w, day, w.gabah.id, 10_000, cost - 5 * JT);
   const runId = await insertRow(tx, 'production_runs', {
     run_number: number, date: day, total_cost_input_side: 5 * JT, hpp_manual_override: true, fiscal_year_id: bookOf(w, day).fyId, created_by_id: w.userId, updated_at: 'now',
   });
   const ref = { referenceType: 'ProductionRun', referenceId: runId, referenceNumber: number };
   const input = await goodsOut(tx, w, day, { itemId: w.gabah.id, quantity: 10_000, ...ref });
-  if (batch) await tx.$executeRaw`UPDATE stock_movements SET source_movement_id = ${received}, unit_cost = 9500, total_value = 95000000 WHERE id = ${input}`;
-  await goodsIn(tx, w, day, { quantity: 10_000, value, ...ref });
-  const material = batch ? 95 * JT : 90 * JT;
+  const material = batch ? cost : cost - 5 * JT;
+  if (batch) await tx.$executeRaw`UPDATE stock_movements SET source_movement_id = ${received}, unit_cost = ${material / 10_000}, total_value = ${material} WHERE id = ${input}`;
+  if (batch === 'both') {
+    await tx.$executeRaw`UPDATE stock_movements SET value_delta = ${-material} WHERE id = ${input}`;
+    await baseline(tx, w, day, w.gabah.id, 5 * JT);
+  }
+  await goodsIn(tx, w, day, { quantity, value, ...ref });
+  if (ledgerOutput === null) return { runId, number };
   await journal(tx, w, day, [
     { accountId: w.accounts.inventory.id, debit: ledgerOutput }, { accountId: w.accounts.inventory.id, credit: material }, { accountId: w.role.conversion.id, credit: ledgerOutput - material },
   ], `JV-${number}`);
   return { runId, number };
+}
+
+/** The value row the release wrote for an item; the caller sets the item's own value. */
+const baseline = (tx: Tx, w: World, day: string, itemId: string, value: number) => insertRow(tx, 'stock_movements', {
+  movement_number: `SM-VB-UJI-${Date.now()}-${++runs}`, date: day, item_id: itemId, movement_type: 'Revaluation', quantity: 0, value_delta: value, total_value: Math.abs(value),
+  reference_type: 'ValuationBaseline', fiscal_year_id: bookOf(w, day).fyId, created_by_id: w.userId, updated_at: 'now',
+});
+
+/** An opening balance of 1.000 at 10.000; `backed` when it reached the ledger. */
+async function opening(tx: Tx, w: World, backed = true): Promise<string> {
+  const day = `${Y}-01-02`;
+  const { id } = await journal(tx, w, day, [{ accountId: w.accounts.inventory.id, debit: 10 * JT }, { accountId: w.role.equity.id, credit: 10 * JT }]);
+  if (!backed) await tx.$executeRaw`DELETE FROM accounting_ledger_entries WHERE reference_id = ${id}`;
+  return goodsIn(tx, w, day, { quantity: 1_000, value: 10 * JT, referenceType: 'OpeningBalance', ...(backed ? { journalEntryId: id } : {}) });
 }
 
 const itemOf = async (tx: Tx, w: World) => {
@@ -174,6 +197,13 @@ async function repair(tx: Tx, w: World, plan: string) {
   const approved = await dryRun(tx, w, plan);
   return { approved, run: await runRepairInTx(scriptOf(w), { mode: 'apply', now: NOW, approved }, tx) };
 }
+
+const auditFile = (rows: string[][]) => {
+  const file = fileName();
+  writeFileSync(file, [['section', 'cause', 'key'], ...rows].map((r) => r.join(',')).join('\n'));
+  return file;
+};
+const openingsAudit = (ids: readonly string[]) => auditFile(ids.map((id) => ['opening-stock-dupes', 'repeated-opening', id]));
 
 /** The CSV of a suggestion as the accountant hands it back, with `decision` on every line that has an amount. */
 function decided(plan: RepairPlan, decision = 'apply'): string {
@@ -229,12 +259,44 @@ d('production output above its cost (E6-R7)', () => {
 
   it('does not propose a run costed at the batch (E6-R3), nor one whose journal and movements differ: they are in the ledger gap', async () => {
     await inWorld(async (tx, w) => {
-      const batch = await oldRun(tx, w, `${Y}-02-10`, 100 * JT, { batch: true });
+      const batch = await oldRun(tx, w, `${Y}-02-10`, 100 * JT, { batch: 'journal' });
       const differs = await oldRun(tx, w, `${Y}-02-11`, 100 * JT, { ledgerOutput: 95 * JT });
       expect(await gap(tx, w)).toBe(-10 * JT);
       const { rows } = await suggest(tx, w);
       expect(rows.map((r) => [r.key, r.cls, r.amount]).sort()).toEqual([batch, differs].map((r) => [`RUN-${r.runId}-${w.item.id}`, 'handled-elsewhere', null]).sort());
       expect(rows.map((r) => String(r.detail.note)).every((n) => n.endsWith('aligned by e11-inventory-gl-align'))).toBe(true);
+    });
+  });
+
+  it('leaves only what is in the ledger gap to the alignment: a run without a journal wholly, a part of the output in part, a rounding or a batch of the input not at all', async () => {
+    const proposed = async (tx: Tx, w: World) => (await suggest(tx, w)).rows.map((r) => [r.key.slice(0, 3), r.cls, r.amount?.toNumber() ?? null, r.detail.note]);
+    const whole = ['OUT', 'review', -5 * JT, null];
+    await inWorld(async (tx, w) => {
+      await oldRun(tx, w, `${Y}-02-10`, 100 * JT, { ledgerOutput: null });
+      expect(await proposed(tx, w)).toEqual([['RUN', 'handled-elsewhere', null, expect.stringMatching(/aligned by e11-inventory-gl-align$/)]]);
+    });
+    await inWorld(async (tx, w) => {
+      await oldRun(tx, w, `${Y}-02-10`, 100 * JT, { ledgerOutput: 97 * JT });
+      expect(await proposed(tx, w)).toEqual([['OUT', 'review', -2 * JT, expect.stringContaining('another 3000000.00 is in the difference')]]);
+    });
+    await inWorld(async (tx, w) => {
+      await oldRun(tx, w, `${Y}-02-10`, 100 * JT, { ledgerOutput: 100 * JT - 0.01 });
+      expect(await proposed(tx, w)).toEqual([whole]);
+    });
+    // The value book took the batch cost of the input too, so the output is 5 jt above it on its own.
+    await inWorld(async (tx, w) => {
+      await oldRun(tx, w, `${Y}-02-10`, 105 * JT, { batch: 'both' });
+      expect(await proposed(tx, w)).toEqual([whole]);
+    });
+  });
+
+  it('output that came into stock below 0 (E3-R9): what covered goods already sold is not taken from the stock', async () => {
+    await inWorld(async (tx, w) => {
+      await purchase(tx, w, `${Y}-02-01`, w.item.id, 1_000, 9.5 * JT);
+      await sale(tx, w, `${Y}-02-02`, 5_000);
+      await oldRun(tx, w, `${Y}-02-10`);
+      expect(await itemOf(tx, w)).toEqual([6_000, 10_000, 60 * JT]);
+      expect((await suggest(tx, w)).rows.map((r) => [r.amount?.toNumber(), r.detail.average_cost_after, r.detail.note])).toEqual([[-3 * JT, '9500', null]]);
     });
   });
 
@@ -249,7 +311,45 @@ d('production output above its cost (E6-R7)', () => {
   });
 });
 
+d('what may have changed since the suggestion', () => {
+  it('goods sold before --plan: the line is review with the present amount; that amount, or another one that names it, is posted', async () => {
+    await inWorld(async (tx, w) => {
+      await oldRun(tx, w, `${Y}-02-10`);
+      const key = `OUT-${w.item.id}-${w.fyId}`;
+      const stale = decided(await suggest(tx, w));
+      await sale(tx, w, `${Y}-03-01`, 8_000);
+      const { approved, run } = await repair(tx, w, stale);
+      expect([causes(approved.plan), approved.plan.rows[0].detail.present_amount, run.outcomes]).toEqual([[[key, 'review amount-changed', -5 * JT]], '-1000000.00', []]);
+      expect(await itemOf(tx, w)).toEqual([2_000, 10_000, 20 * JT]);
+
+      const other = async (decision: string) => causes((await dryRun(tx, w, planFile(w, [{ key, amount: -1.5 * JT, decision }]))).plan)[0][1];
+      expect([await other('apply'), await other('apply instead-of:-5000000'), await other('apply instead-of:-1000000')]).toEqual(['review amount-changed', 'review amount-changed', 'repair']);
+      await repair(tx, w, planFile(w, [{ key, amount: -JT }]));
+      expect([await itemOf(tx, w), await gap(tx, w)]).toEqual([[2_000, 9_500, 19 * JT], 0]);
+    });
+  });
+
+  it('one of two runs behind a key is cancelled before --plan: the line is review', async () => {
+    await inWorld(async (tx, w) => {
+      await oldRun(tx, w, `${Y}-02-10`);
+      const { runId } = await oldRun(tx, w, `${Y}-02-11`);
+      const plan = decided(await suggest(tx, w));
+      await tx.$executeRaw`UPDATE production_runs SET is_cancelled = true WHERE id = ${runId}`;
+      expect((await dryRun(tx, w, plan)).plan.rows.map((r) => [r.cause, r.amount?.toNumber(), r.detail.present_amount])).toEqual([['amount-changed', -10 * JT, '-5000000.00']]);
+    });
+  });
+});
+
 d('what may have changed since the dry run', () => {
+  it('a plan approved in one fiscal year is not posted in the next', async () => {
+    await inWorld(async (tx, w) => {
+      await oldRun(tx, w, `${LAST}-02-10`);
+      const approved = await runRepairInTx(scriptOf(w), { mode: 'dry-run', now: new Date(`${LAST}-12-31T03:00:00Z`), options: { plan: planFile(w, [{ key: 'uji-1', amount: -JT }]) } }, tx);
+      const run = await runRepairInTx(scriptOf(w), { mode: 'apply', now: new Date(`${Y}-01-02T03:00:00Z`), approved }, tx);
+      expect([approved.plan.rows[0].cls, run.matches.map((m) => m.status), await correctionOf(tx, 'uji-1')]).toEqual(['repair', ['changed-since-plan'], null]);
+    });
+  });
+
   it('goods moved, or the plan file was edited: the row is not written; another decision than the approved one is refused', async () => {
     await inWorld(async (tx, w) => {
       await oldRun(tx, w, `${Y}-02-10`);
@@ -335,6 +435,24 @@ d('undo', () => {
 });
 
 d('lines of the plan file', () => {
+  it('every decision is on record: the counter the accountant chose with the values before and after, and a skipped line', async () => {
+    await inWorld(async (tx, w) => {
+      await oldRun(tx, w, `${LAST}-02-10`);
+      await closeFixtureYear(tx, w.last.id);
+      const chosen = `counter:${w.role.conversion.accountNumber}`;
+      const plan = planFile(w, [{ key: 'uji-1', amount: -5 * JT, decision: chosen }, { key: 'uji-2', amount: -JT, decision: 'skip' }]);
+      expect((await dryRun(tx, w, plan)).manifest.approvalHash).toBeNull();
+      const approved = await dryRun(tx, w, plan, {});
+      await runRepairInTx(scriptOf(w), { mode: 'apply', now: NOW, approved }, tx);
+      const decisions = await loadRepairDecisions(tx, VALUE_CORRECTION_SCRIPT);
+      expect([...decisions.values()].map((x) => [x.key, x.decision, x.amount?.toNumber()])).toEqual([['uji-1', chosen, -5 * JT], ['uji-2', 'skip', -JT]]);
+      expect(decisions.get('uji-1')?.detail).toMatchObject({
+        originFiscalYear: w.last.name, originClosed: true, stock: '10000', stock_value: '100000000.00', stock_value_after: '95000000.00', average_cost: '10000', average_cost_after: '9500',
+      });
+      expect(await itemOf(tx, w)).toEqual([10_000, 9_500, 95 * JT]);
+    });
+  });
+
   it('a counter account with a party or a register behind it would open a difference there: review, as are cash, stock and unknown records', async () => {
     await inWorld(async (tx, w) => {
       await oldRun(tx, w, `${Y}-02-10`);
@@ -372,31 +490,69 @@ d('lines of the plan file', () => {
 });
 
 d('findings of the audit CSV', () => {
-  const auditFile = (rows: string[][]) => {
-    const file = fileName();
-    writeFileSync(file, [['section', 'cause', 'key'], ...rows].map((r) => r.join(',')).join('\n'));
-    return file;
-  };
-
-  it('an opening balance imported twice (E3-R18): the average the item has without it; one that never reached the ledger is not proposed', async () => {
+  it('an opening balance imported twice (E3-R18): the average the item has without it; one that was cancelled is no finding', async () => {
     await inWorld(async (tx, w) => {
-      const opening = async (backed: boolean) => {
-        const { id } = await journal(tx, w, `${Y}-01-02`, [{ accountId: w.accounts.inventory.id, debit: 10 * JT }, { accountId: w.role.equity.id, credit: 10 * JT }]);
-        if (!backed) await tx.$executeRaw`DELETE FROM accounting_ledger_entries WHERE reference_id = ${id}`;
-        return goodsIn(tx, w, `${Y}-01-02`, { quantity: 1_000, value: 10 * JT, referenceType: 'OpeningBalance', ...(backed ? { journalEntryId: id } : {}) });
-      };
-      await opening(true);
-      const [second, unbacked] = [await opening(true), await opening(false)];
+      await opening(tx, w);
+      const [second, cancelled] = [await opening(tx, w), await opening(tx, w)];
       await purchase(tx, w, `${Y}-01-10`, w.item.id, 1_000, 20 * JT);
-      await tx.$executeRaw`UPDATE stock_movements SET is_cancelled = true WHERE id = ${unbacked}`;
+      await tx.$executeRaw`UPDATE stock_movements SET is_cancelled = true WHERE id = ${cancelled}`;
       await tx.$executeRaw`UPDATE inventory_items SET current_stock = 3000, stock_value = 40000000, average_cost = 40000000.0 / 3000 WHERE id = ${w.item.id}`;
-      const audit = auditFile([second, unbacked].map((id) => ['opening-stock-dupes', 'repeated-opening', id]));
+      await tx.$executeRaw`UPDATE accounting_ledger_entries SET is_cancelled = true WHERE reference_id = (SELECT journal_entry_id FROM stock_movements WHERE id = ${cancelled})`;
+      const audit = openingsAudit([second, cancelled]);
       const suggested = await suggest(tx, w, audit);
       // 1.000 at 10.000 and 1.000 at 20.000 average 15.000, on the 3.000 the book shows.
       expect(causes(suggested)).toEqual([[`OPEN-${second}`, 'review repeated-opening', 5 * JT]]);
       expect(suggested.rows[0].detail.accounts).toBe(w.role.equity.accountNumber);
       await repair(tx, w, decided(suggested));
       expect([await itemOf(tx, w), await gap(tx, w), (await suggest(tx, w, audit)).rows]).toEqual([[3_000, 15_000, 45 * JT], 0, []]);
+    });
+  });
+
+  it('an opening balance that never reached the ledger is for the alignment of the ledger, not for this script', async () => {
+    await inWorld(async (tx, w) => {
+      await opening(tx, w);
+      const unbacked = await opening(tx, w, false);
+      await purchase(tx, w, `${Y}-01-10`, w.item.id, 1_000, 20 * JT);
+      expect(await gap(tx, w)).toBe(-10 * JT);
+      const { rows } = await suggest(tx, w, openingsAudit([unbacked]));
+      expect(rows.map((r) => [r.key, r.cls, r.amount, r.detail.accounts])).toEqual([[`OPEN-${unbacked}`, 'handled-elsewhere', null, null]]);
+      // Nor does a line written by hand for it get through.
+      expect(causes((await dryRun(tx, w, planFile(w, [{ key: `OPEN-${unbacked}`, amount: 5 * JT }]))).plan)).toEqual([[`OPEN-${unbacked}`, 'review handled-elsewhere', 5 * JT]]);
+    });
+  });
+
+  it('several errors of one item add up to one correction: two openings too many, and a repeated opening beside a run', async () => {
+    await inWorld(async (tx, w) => {
+      await opening(tx, w);
+      const extra = [await opening(tx, w), await opening(tx, w)].sort();
+      await purchase(tx, w, `${Y}-01-10`, w.item.id, 1_000, 20 * JT);
+      const audit = openingsAudit(extra);
+      // 50 jt on 4.000, which should average 15.000: 40/3.000 without one, 30/2.000 without both.
+      const { rows } = await suggest(tx, w, audit);
+      expect(rows.map((r) => r.amount?.toFixed(2))).toEqual(['3333333.33', '6666666.67']);
+      expect(rows.map((r) => r.detail.note)).toEqual([null, `counts on OPEN-${extra[0]} being corrected too`]);
+      // One after the other, in two runs: the second is still worth what was left.
+      await repair(tx, w, planFile(w, [{ key: `OPEN-${extra[0]}`, amount: 3_333_333.33, accounts: w.role.equity.accountNumber }]));
+      const rest = await suggest(tx, w, audit);
+      expect(causes(rest)).toEqual([[`OPEN-${extra[1]}`, 'review repeated-opening', 6_666_666.67]]);
+      await repair(tx, w, decided(rest));
+      expect([await itemOf(tx, w), await gap(tx, w), (await suggest(tx, w, audit)).rows]).toEqual([[4_000, 15_000, 60 * JT], 0, []]);
+    });
+
+    await inWorld(async (tx, w) => {
+      await opening(tx, w);
+      const second = await opening(tx, w);
+      await oldRun(tx, w, `${Y}-02-10`, 30 * JT, { quantity: 1_000, cost: 20 * JT });
+      const [open, out] = [`OPEN-${second}`, `OUT-${w.item.id}-${w.fyId}`];
+      const suggested = await suggest(tx, w, openingsAudit([second]));
+      expect(causes(suggested)).toEqual([[open, 'review repeated-opening', 10 * JT], [out, 'review output-above-cost', -15 * JT]]);
+      // The second amount is only right with the first line beside it.
+      const alone = await dryRun(tx, w, planFile(w, [{ key: out, amount: -15 * JT }]));
+      expect([causes(alone.plan), alone.plan.rows[0].detail.present_amount]).toEqual([[[out, 'review amount-changed', -15 * JT]], '-10000000.00']);
+      const refused = await dryRun(tx, w, planFile(w, [{ key: open, amount: 10 * JT, accounts: '0.0.0' }, { key: out, amount: -15 * JT }]));
+      expect(causes(refused.plan).map(([, cause]) => cause)).toEqual(['review counter-not-found', 'review amount-changed']);
+      await repair(tx, w, decided(suggested));
+      expect([await itemOf(tx, w), await gap(tx, w)]).toEqual([[3_000, 15_000, 45 * JT], 0]);
     });
   });
 
@@ -411,10 +567,7 @@ d('findings of the audit CSV', () => {
       const audit = auditFile([['opname-revaluation', 'revaluation-without-movement', countId]]);
       expect((await suggest(tx, w, audit)).rows.map((r) => r.cls)).toEqual(['handled-elsewhere']);
 
-      await insertRow(tx, 'stock_movements', {
-        movement_number: `SM-VB-${number}`, date: `${Y}-01-06`, item_id: w.item.id, movement_type: 'Revaluation', quantity: 0, value_delta: 2 * JT, total_value: 2 * JT,
-        reference_type: 'ValuationBaseline', fiscal_year_id: w.fyId, created_by_id: w.userId, updated_at: 'now',
-      });
+      await baseline(tx, w, `${Y}-01-06`, w.item.id, 2 * JT);
       await tx.$executeRaw`UPDATE inventory_items SET stock_value = 12000000, average_cost = 12000 WHERE id = ${w.item.id}`;
       const suggested = await suggest(tx, w, audit);
       expect(causes(suggested)).toEqual([[`COUNT-${countId}-${w.item.id}`, 'review opname-revaluation', -2 * JT]]);

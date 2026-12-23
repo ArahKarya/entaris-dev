@@ -276,11 +276,6 @@ function toValueRow(r: LoadedValueRow): ValueReplayRow {
   };
 }
 
-/** The item's active rows as the value replay reads them. */
-export async function activeValueRows(db: Tx, itemId: string): Promise<ValueReplayRow[]> {
-  return (await db.stockMovement.findMany({ where: { itemId, isCancelled: false }, select: valueRowSelect })).map(toValueRow);
-}
-
 /** Every cancelled production output whose item went out before the cancel, oldest first, and the orphan production movements. */
 export async function findProductionOutputUsed(db: Tx): Promise<ProductionOutputUsedResult> {
   const production = await db.stockMovement.findMany({
@@ -315,7 +310,7 @@ export async function findProductionOutputUsed(db: Tx): Promise<ProductionOutput
   const itemById = new Map(items.map((i) => [i.id, i]));
   const findings: OutputUsedReport[] = [];
   for (const itemId of itemIds) {
-    const active = await activeValueRows(db, itemId);
+    const active = (await db.stockMovement.findMany({ where: { itemId, isCancelled: false }, select: valueRowSelect })).map(toValueRow);
     const item = itemById.get(itemId);
     for (const m of outputs.filter((o) => o.itemId === itemId)) {
       const estimate = estimateOutputUsed(active, {

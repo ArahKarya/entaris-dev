@@ -1,6 +1,7 @@
 // Findings behind a stock value correction (plan step 11 PR-11.I3): what --suggest of
-// scripts/repair/e11-inventory-value-correction.ts proposes, one row per item. Reads only; the accountant
-// decides in the file it writes, and inventoryValueCorrection.ts posts what was decided.
+// scripts/repair/e11-inventory-value-correction.ts proposes, one row per item, and what --plan holds a line
+// against. Reads only; the accountant decides in the file it writes, and inventoryValueCorrection.ts posts
+// what was decided.
 //
 //   OUT-<item>-<year>       output of production runs valued above their cost (E6-R7), per year of the runs
 //   OPEN-<movement>         an opening balance imported a second time (E3-R18)
@@ -9,29 +10,27 @@
 // The last two come from the CSV of e11-legacy-inventory-audit (--audit), which detects them; the first from
 // services/production/productionAudit.ts.
 //
-// The amount is the part still in stock: the stock on hand times the difference between the average the
-// item's rows give as they are and the one they give without the error. What went out took its part along.
+// The amount is the part still in stock (inventoryValuePortion.ts). Errors of one item change each other's
+// amount, so they are worked out in the order of their keys, each on top of the ones before it.
 //
-// A finding whose effect sits in the difference between ledger and value book is not proposed: 11.I2 moves
-// the ledger there, and lowering both sides would leave the difference. Those are runs costed at the batch
-// (E6-R3), and documents whose journal and movements differ (classes B of inventoryGlAudit.ts). The same
-// components are in the inventory-components section of that audit, which names only the first few documents
-// of each, so they are read here from the finders it uses.
+// An effect that sits in the difference between ledger and value book is not proposed: 11.I2 moves the
+// ledger there, and lowering both sides would leave the difference. inventoryValueGap.ts says how much.
 import { readFileSync } from 'node:fs';
 import { Prisma } from '@prisma/client';
 import Decimal from 'decimal.js';
 import { fiscalYearOn } from '../../utils/periodGuard';
-import { replayValueRows, type ValueReplayRow } from '../../utils/weightedAverageReplay';
-import { findInventoryGlAuditRows } from '../inventory/inventoryGlAudit';
+import { loadItemValueRows, type ItemValueRow } from '../../utils/weightedAverageReplay';
 import { inventoryAccountFor } from '../inventory/itemMasterGuard';
 import { valuationBaselineDays } from '../inventory/stockAsOf';
 import { assertVarianceAccountUsable } from '../inventory/varianceAccount';
 import { findDocumentJournals } from '../ledger/cancelJournals';
 import { isRepairSourceKey } from '../ledger/journalSource';
 import { postableMappedAccount, productionConversionAccount } from '../ledger/systemRoleAccounts';
-import { activeValueRows, findBatchCostRuns, findOutputAboveCost, findOutputExcess } from '../production/productionAudit';
+import { findOutputAboveCost, findOutputExcess } from '../production/productionAudit';
 import { OPNAME_REVALUATION_LINE } from '../stockOpnameList';
 import type { MappedAccount } from '../systemAccounts';
+import { ROUNDING, loadLedgerGap, outputExcessInGap, type LedgerGap } from './inventoryValueGap';
+import { correctionInStock, type ValueStep } from './inventoryValuePortion';
 import { csvColumns, readCsv } from './repairManifest';
 import { rowFingerprint, type RepairPlanRow, type Tx } from './repairPlan';
 
@@ -53,48 +52,48 @@ interface Finding {
   /** The whole error, when it arose. */
   error: Decimal;
   /** The item's rows without the error. */
-  correct(rows: readonly ValueReplayRow[]): ValueReplayRow[];
+  correct: ValueStep;
   /** Set when 11.I2 corrects the effect. */
   elsewhere?: string;
+  /** Set when a part of it sits in the ledger gap; without `amountKnown` the rest cannot be told. */
+  inGap?: { note: string; amountKnown: boolean };
 }
 
 const money = (v: Decimal) => v.toDecimalPlaces(2).toFixed(2);
 const inScope = (scope: ValueFindingScope, itemId: string) => !scope.itemIds || scope.itemIds.includes(itemId);
 
-/** Numbers of the documents, journals and movements whose journal and value rows differ. */
-async function numbersInGap(tx: Tx): Promise<ReadonlySet<string>> {
-  const rows = (await findInventoryGlAuditRows(tx)).filter((r) => r.class === 'B');
-  return new Set(rows.flatMap((r) => `${r.reference} ${r.note.replace(/[(),]/g, ' ')}`.split(/\s+/)).flatMap((n) => [n, n.replace(/^JV-(COGS-)?/, '').replace(/(-(CXL|CORR|R\d+))+$/, '')]));
-}
+const ALIGNED = 'aligned by e11-inventory-gl-align';
+const IN_GAP = `its journal and its movements differ, so it is in the difference between ledger and value book: ${ALIGNED}`;
+const BATCH_COST = `an input was costed at its batch: ${ALIGNED}`;
+const partInGap = (amount: Decimal) => `another ${money(amount)} is in the difference between ledger and value book (${ALIGNED}); that script does not correct the rest`;
 
-const IN_GAP = 'its journal and its movements differ, so it is in the difference between ledger and value book: aligned by e11-inventory-gl-align';
-const BATCH_COST = 'an input was costed at its batch: aligned by e11-inventory-gl-align';
+type Gap = () => Promise<LedgerGap>;
 
-async function productionFindings(tx: Tx, scope: ValueFindingScope, inGap: () => Promise<ReadonlySet<string>>): Promise<Finding[]> {
+async function productionFindings(tx: Tx, scope: ValueFindingScope, gap: Gap): Promise<Finding[]> {
   const runs = await findOutputAboveCost(tx);
   const byId = new Map(runs.map((r) => [r.runId, r]));
-  const outputs = (await findOutputExcess(tx, runs)).filter((o) => inScope(scope, o.itemId));
-  if (outputs.length === 0) return [];
-  const batch = new Set((await findBatchCostRuns(tx)).filter((r) => !new Decimal(r.difference).isZero()).map((r) => r.runId));
-  const gap = await inGap();
+  const all = await findOutputExcess(tx, runs);
+  const scoped = new Set(all.filter((o) => inScope(scope, o.itemId)).map((o) => o.runId));
+  if (scoped.size === 0) return [];
+  const outputs = (await outputExcessInGap(tx, await gap(), runs, all.filter((o) => scoped.has(o.runId)))).filter((o) => inScope(scope, o.itemId));
   const years = new Map<string, string>();
   for (const id of new Set(outputs.map((o) => o.runId))) years.set(id, (await fiscalYearOn(tx, byId.get(id)!.date))?.id ?? 'no-year');
   const groups = new Map<string, typeof outputs>();
   for (const o of outputs) {
     // A run that is not proposed gets a row of its own.
-    const left = batch.has(o.runId) || gap.has(byId.get(o.runId)!.runNumber);
-    const key = left ? `RUN-${o.runId}-${o.itemId}` : `OUT-${o.itemId}-${years.get(o.runId)}`;
+    const key = o.excess.minus(o.inGap).lte(ROUNDING) ? `RUN-${o.runId}-${o.itemId}` : `OUT-${o.itemId}-${years.get(o.runId)}`;
     groups.set(key, [...(groups.get(key) ?? []), o]);
   }
   return [...groups].map(([key, own]): Finding => {
-    const excess = new Map(own.map((o) => [o.movementId, o.excess]));
-    const run = byId.get(own[0].runId)!;
+    const left = key.startsWith('RUN-');
+    const excess = new Map(own.map((o) => [o.movementId, o.excess.minus(left ? 0 : o.inGap)]));
+    const covered = own.reduce((sum, o) => sum.plus(o.inGap), new Decimal(0));
     return {
-      key, itemId: own[0].itemId, cause: 'output-above-cost', date: run.date,
+      key, itemId: own[0].itemId, cause: 'output-above-cost', date: byId.get(own[0].runId)!.date,
       source: [...new Set(own.map((o) => byId.get(o.runId)!.runNumber))].join(' '),
       error: own.reduce((sum, o) => sum.plus(o.excess), new Decimal(0)),
       correct: (rows) => rows.map((r) => (excess.has(r.id) ? { ...r, valueDelta: new Decimal(r.valueDelta).minus(excess.get(r.id)!) } : r)),
-      ...(key.startsWith('RUN-') ? { elsewhere: batch.has(run.runId) ? BATCH_COST : IN_GAP } : {}),
+      ...(left ? { elsewhere: own.some((o) => o.batch) ? BATCH_COST : IN_GAP } : covered.gt(ROUNDING) ? { inGap: { note: partInGap(covered), amountKnown: true } } : {}),
     };
   });
 }
@@ -108,24 +107,30 @@ export function auditKeys(text: string, section: string, cause: string): string[
   return readCsv(text).filter((r) => r.section === section && r.cause === cause).map((r) => r.key);
 }
 
-async function openingFindings(tx: Tx, audit: string, scope: ValueFindingScope, inGap: () => Promise<ReadonlySet<string>>): Promise<Finding[]> {
+async function openingFindings(tx: Tx, ids: readonly string[], scope: ValueFindingScope, gap: Gap): Promise<Finding[]> {
   const rows = await tx.stockMovement.findMany({
-    where: { id: { in: auditKeys(audit, 'opening-stock-dupes', 'repeated-opening') }, referenceType: 'OpeningBalance', isCancelled: false },
-    select: { id: true, itemId: true, movementNumber: true, date: true, valueDelta: true, journalEntry: { select: { entryNumber: true } } }, orderBy: { id: 'asc' },
+    where: { id: { in: [...ids] }, referenceType: 'OpeningBalance', isCancelled: false },
+    select: { id: true, itemId: true, movementNumber: true, date: true, valueDelta: true, item: { select: { accountId: true } }, journalEntry: { select: { entryNumber: true } } },
+    orderBy: { id: 'asc' },
   });
-  const own = rows.filter((r) => inScope(scope, r.itemId));
-  const gap = own.length > 0 ? await inGap() : new Set<string>();
-  return own.map((r): Finding => ({
-    key: `OPEN-${r.id}`, itemId: r.itemId, cause: 'repeated-opening', source: r.movementNumber, date: r.date, error: new Decimal(r.valueDelta.toString()),
-    correct: (all) => all.filter((m) => m.id !== r.id),
-    ...(gap.has(r.movementNumber) || (r.journalEntry && gap.has(r.journalEntry.entryNumber)) ? { elsewhere: IN_GAP } : {}),
-  }));
+  const findings: Finding[] = [];
+  for (const r of rows.filter(({ itemId }) => inScope(scope, itemId))) {
+    const error = new Decimal(r.valueDelta.toString());
+    const short = (await gap()).short([r.movementNumber, ...(r.journalEntry ? [r.journalEntry.entryNumber] : [])], await inventoryAccountFor(tx, r.item));
+    findings.push({
+      key: `OPEN-${r.id}`, itemId: r.itemId, cause: 'repeated-opening', source: r.movementNumber, date: r.date, error,
+      correct: (all) => all.filter((m) => m.id !== r.id),
+      ...(short.lte(ROUNDING) ? {} : short.gte(error.minus(ROUNDING)) ? { elsewhere: IN_GAP }
+        : { inGap: { note: `${money(short)} of it never reached the ledger (${ALIGNED}), so the amount to correct cannot be told`, amountKnown: false } }),
+    });
+  }
+  return findings;
 }
 
 /** The revaluation lines of old counts (`Revaluasi nilai <item> (<old> -> <new>): <count>`), per item on its inventory account. */
-async function countFindings(tx: Tx, audit: string, scope: ValueFindingScope): Promise<Finding[]> {
+async function countFindings(tx: Tx, ids: readonly string[], scope: ValueFindingScope): Promise<Finding[]> {
   const counts = await tx.stockOpname.findMany({
-    where: { id: { in: auditKeys(audit, 'opname-revaluation', 'revaluation-without-movement') } },
+    where: { id: { in: [...ids] } },
     select: { id: true, opnameNumber: true, date: true, items: { select: { item: { select: itemSelect } } } }, orderBy: { id: 'asc' },
   });
   const findings: Finding[] = [];
@@ -140,7 +145,7 @@ async function countFindings(tx: Tx, audit: string, scope: ValueFindingScope): P
       if (error.isZero()) continue;
       findings.push({
         key: `COUNT-${count.id}-${item.id}`, itemId: item.id, cause: 'opname-revaluation', source: count.opnameNumber, date: count.date, error,
-        correct: (rows) => [...rows, { id: `${count.id}:back`, movementNumber: '', movementType: 'Revaluation', quantity: 0, valueDelta: error.neg(), createdAt: lines[0].at }],
+        correct: (rows) => [...rows, { id: `${count.id}:back`, movementNumber: '', movementType: 'Revaluation', quantity: 0, valueDelta: error.neg(), createdAt: lines[0].at, referenceType: null }],
         // Only the valuation baseline brought the new average into the value book.
         ...(baselines.has(item.id) ? {} : { elsewhere: 'the value book never took the new average: aligned by e11-inventory-gl-align' }),
       });
@@ -149,38 +154,88 @@ async function countFindings(tx: Tx, audit: string, scope: ValueFindingScope): P
   return findings;
 }
 
-/** The part of the error the stock on hand still carries, to be posted with the opposite sign; null when the replay cannot value the item. */
-export function correctionInStock(rows: readonly ValueReplayRow[], corrected: readonly ValueReplayRow[], stockOnHand: Decimal.Value): { amount: Decimal; explained: boolean } | null {
-  const opening = { stock: new Decimal(0), value: new Decimal(0), average: new Decimal(0) };
-  const stock = new Decimal(stockOnHand);
-  if (stock.lte(0)) return { amount: new Decimal(0), explained: true };
-  try {
-    const [now, then] = [replayValueRows(rows, opening), replayValueRows(corrected, opening)];
-    if (now.stock.lte(0) || then.stock.lte(0)) return null;
-    const perUnit = then.value.div(then.stock).minus(now.value.div(now.stock));
-    return { amount: perUnit.times(stock).toDecimalPlaces(2), explained: now.stock.minus(stock).abs().lte('0.0005') };
-  } catch {
-    return null; // Stock on hand below 0 value (INVENTORY_VALUE_NEGATIVE).
-  }
-}
-
 const COUNTERS: Readonly<Record<Finding['cause'], (tx: Tx) => Promise<MappedAccount>>> = {
   'output-above-cost': productionConversionAccount,
   'repeated-opening': (tx) => postableMappedAccount(tx, 'OPENING_EQUITY'),
   'opname-revaluation': assertVarianceAccountUsable,
 };
 
-async function suggestionRow(tx: Tx, f: Finding): Promise<RepairPlanRow> {
+/** Corrections in force: key -> their value row. */
+async function correctionsInForce(tx: Tx, script: string): Promise<ReadonlyMap<string, string | null>> {
+  const journals = await tx.journalEntry.findMany({
+    where: { sourceKey: { startsWith: `REPAIR:${script}:` }, status: 'Submitted' }, select: { sourceKey: true, stockMovement: { select: { id: true } } },
+  });
+  return new Map(journals.flatMap(({ sourceKey, stockMovement }) => (
+    sourceKey && isRepairSourceKey(sourceKey) ? [[sourceKey.slice(sourceKey.lastIndexOf(':') + 1), stockMovement?.id ?? null] as const] : [])));
+}
+
+const UUID = '[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}';
+const idsIn = (keys: Iterable<string>, pattern: RegExp) => [...new Set([...keys].flatMap((k) => pattern.exec(k)?.[1] ?? []))];
+const openingIds = (keys: Iterable<string>) => idsIn(keys, new RegExp(`^OPEN-(${UUID})$`));
+const countIds = (keys: Iterable<string>) => idsIn(keys, new RegExp(`^COUNT-(${UUID})-${UUID}$`));
+const NAMES_FINDING = /^(OUT|RUN|OPEN|COUNT)-/;
+
+/** What a finding is worth on the stock as it is now. */
+export interface Proposal {
+  /** Null when nothing is to be posted, or it cannot be told how much; `note` says why. */
+  amount: Decimal | null;
+  note: string | null;
+}
+
+export interface StandingFindings {
+  findings: ReadonlyMap<string, Finding>;
+  corrected: ReadonlyMap<string, string | null>;
+  /** The proposal for `key` when the findings `earlier` of its item are posted before it. */
+  propose(key: string, earlier: readonly string[]): Promise<Proposal>;
+}
+
+/** The findings of the runs, and of the openings and counts named, with those of the corrections in force. */
+async function loadFindings(tx: Tx, script: string, openings: readonly string[], counts: readonly string[], scope: ValueFindingScope): Promise<StandingFindings> {
+  const corrected = await correctionsInForce(tx, script);
+  let loaded: Promise<LedgerGap> | null = null;
+  const gap = () => (loaded ??= loadLedgerGap(tx));
+  const found = [
+    ...(await productionFindings(tx, scope, gap)),
+    ...(await openingFindings(tx, [...openings, ...openingIds(corrected.keys())], scope, gap)),
+    ...(await countFindings(tx, [...counts, ...countIds(corrected.keys())], scope)),
+  ];
+  const findings = new Map([...found].sort((a, b) => (a.key < b.key ? -1 : 1)).map((f) => [f.key, f]));
+  const items = new Map<string, Promise<{ rows: ItemValueRow[]; stock: string }>>();
+  const historyOf = (itemId: string) => {
+    const load = async () => ({
+      rows: await loadItemValueRows(tx, itemId), stock: (await tx.inventoryItem.findUniqueOrThrow({ where: { id: itemId }, select: { currentStock: true } })).currentStock.toString(),
+    });
+    const history = items.get(itemId) ?? load();
+    items.set(itemId, history);
+    return history;
+  };
+  return {
+    findings, corrected,
+    propose: async (key, earlier) => {
+      const f = findings.get(key)!;
+      if (f.elsewhere) return { amount: null, note: f.elsewhere };
+      if (f.inGap && !f.inGap.amountKnown) return { amount: null, note: f.inGap.note };
+      const { rows, stock } = await historyOf(f.itemId);
+      // A corrected finding goes out of the history together with the value row that corrected it.
+      const done = [...findings.values()].filter((o) => o.itemId === f.itemId && corrected.has(o.key))
+        .map((o): ValueStep => (all) => o.correct(all.filter((r) => r.id !== corrected.get(o.key))));
+      const part = correctionInStock(rows, [...done, ...earlier.map((k) => findings.get(k)!.correct)], f.correct, stock);
+      if (part === null) return { amount: null, note: 'the value replay cannot value this item without the error' };
+      if (part.amount.isZero()) return { amount: null, note: 'nothing of it is left in the average of the stock on hand' };
+      const notes = [
+        ...(earlier.length > 0 ? [`counts on ${earlier.join(', ')} being corrected too`] : []), ...(f.inGap ? [f.inGap.note] : []),
+        ...(part.explained ? [] : ['the movement history does not explain the stock on hand, estimate only']),
+      ];
+      return { amount: part.amount, note: notes.length > 0 ? notes.join(', ') : null };
+    },
+  };
+}
+
+async function suggestionRow(tx: Tx, f: Finding, { amount, note }: Proposal): Promise<RepairPlanRow> {
   const item: Item = await tx.inventoryItem.findUniqueOrThrow({ where: { id: f.itemId }, select: itemSelect });
   const year = await fiscalYearOn(tx, f.date);
-  const rows = await activeValueRows(tx, item.id);
-  const part = f.elsewhere ? null : correctionInStock(rows, f.correct(rows), item.currentStock.toString());
-  const amount = part && !part.amount.isZero() ? part.amount : null;
   // An error of a closed year sits in its result, which is in Retained Earnings by now (question #17).
   const counter = amount && (year?.isClosed ? await postableMappedAccount(tx, 'RETAINED_EARNINGS') : await COUNTERS[f.cause](tx));
-  const note = f.elsewhere ?? (part === null ? 'the value replay cannot value this item'
-    : amount === null ? 'nothing of it is left in the average of the stock on hand'
-      : part.explained ? null : 'the movement history does not explain the stock on hand, estimate only');
   return {
     key: f.key, cls: f.elsewhere ? 'handled-elsewhere' : 'review', action: 'suggest', cause: f.cause, fingerprint: rowFingerprint('review', 'suggest', [f.key, amount]),
     fiscalYear: year?.name ?? null, yearClosed: year?.isClosed ?? false, originFiscalYear: year?.name ?? null, originClosed: year?.isClosed ?? false,
@@ -193,32 +248,30 @@ async function suggestionRow(tx: Tx, f: Finding): Promise<RepairPlanRow> {
   };
 }
 
-/** Keys of the corrections in force. */
-async function correctedKeys(tx: Tx, script: string): Promise<ReadonlySet<string>> {
-  const journals = await tx.journalEntry.findMany({ where: { sourceKey: { startsWith: `REPAIR:${script}:` }, status: 'Submitted' }, select: { sourceKey: true } });
-  return new Set(journals.flatMap(({ sourceKey }) => (sourceKey && isRepairSourceKey(sourceKey) ? [sourceKey.slice(sourceKey.lastIndexOf(':') + 1)] : [])));
-}
-
 /** The rows of --suggest: findings not corrected yet, never written by the script itself. */
 export async function suggestValueCorrections(tx: Tx, script: string, auditFile: string | null, scope: ValueFindingScope): Promise<RepairPlanRow[]> {
   const audit = auditFile === null ? null : readFileSync(auditFile, 'utf8');
-  let gap: Promise<ReadonlySet<string>> | null = null;
-  const inGap = () => (gap ??= numbersInGap(tx));
-  const findings = [
-    ...(await productionFindings(tx, scope, inGap)),
-    ...(audit === null ? [] : [...(await openingFindings(tx, audit, scope, inGap)), ...(await countFindings(tx, audit, scope))]),
-  ];
-  const corrected = await correctedKeys(tx, script);
+  const named = (section: string, cause: string) => (audit === null ? [] : auditKeys(audit, section, cause));
+  const standing = await loadFindings(tx, script, named('opening-stock-dupes', 'repeated-opening'), named('opname-revaluation', 'revaluation-without-movement'), scope);
   const rows: RepairPlanRow[] = [];
-  for (const f of findings.filter(({ key }) => !corrected.has(key))) rows.push(await suggestionRow(tx, f));
+  let offered: ReadonlyMap<string, readonly string[]> = new Map();
+  for (const f of standing.findings.values()) {
+    if (standing.corrected.has(f.key)) continue;
+    const earlier = offered.get(f.itemId) ?? [];
+    const proposal = await standing.propose(f.key, earlier);
+    rows.push(await suggestionRow(tx, f, proposal));
+    if (proposal.amount) offered = new Map([...offered, [f.itemId, [...earlier, f.key]]]);
+  }
   return rows;
 }
 
-/** The keys among `keys` whose finding was cancelled since it was suggested; a key of the accountant's own has none. */
-export async function findingsGone(tx: Tx, keys: readonly string[], scope: ValueFindingScope): Promise<ReadonlySet<string>> {
-  const outputs = keys.filter((k) => k.startsWith('OUT-'));
-  const found = outputs.length > 0 ? new Set((await productionFindings(tx, scope, async () => new Set())).map((f) => f.key)) : new Set<string>();
-  const openings = keys.filter((k) => k.startsWith('OPEN-')).map((k) => k.slice('OPEN-'.length));
-  const active = new Set((await tx.stockMovement.findMany({ where: { id: { in: openings }, isCancelled: false }, select: { id: true } })).map((m) => `OPEN-${m.id}`));
-  return new Set([...outputs.filter((k) => !found.has(k)), ...openings.map((id) => `OPEN-${id}`).filter((k) => !active.has(k))]);
+/** The findings the lines of a plan file name as they stand now, for the items of those lines; null when no line names one. */
+export async function findingsNamed(tx: Tx, script: string, lines: readonly { key: string; itemCode: string }[], scope: ValueFindingScope): Promise<StandingFindings | null> {
+  const keys = lines.map((l) => l.key).filter(namesFinding);
+  if (keys.length === 0) return null;
+  const items = await tx.inventoryItem.findMany({ where: { code: { in: lines.map((l) => l.itemCode) } }, select: { id: true } });
+  return loadFindings(tx, script, openingIds(keys), countIds(keys), { itemIds: items.map((i) => i.id).filter((id) => inScope(scope, id)) });
 }
+
+/** A key of --suggest; any other is the accountant's own and has no finding to be held against. */
+export const namesFinding = (key: string): boolean => NAMES_FINDING.test(key);
