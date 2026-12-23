@@ -126,6 +126,10 @@ const IGNORED = new Set<string>([
   'DATABASE_URL is not set.',
   'Repair plan keys repeat or hold ":" or a space: {0}',
   'periodStatusNoLock: no dates to check',
+  // scripts/repair/e11-ale-resync.ts (services/repair/aleResync.ts), CLI only.
+  'Ledger rows to resync changed under the lock: {0} of {1} left',
+  'The audit row of {0} names no ledger rows to take back',
+  'Refused: with these decisions the resync would widen the difference of a party or register, decide skip for: {0}',
   // Programming error of the repair key builder (services/ledger/journalSource.ts sourceKeys.repair), never reaches a client.
   'sourceKey repair part "{0}" must match {1}',
 ]);
