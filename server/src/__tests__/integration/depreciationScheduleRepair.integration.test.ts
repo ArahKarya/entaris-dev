@@ -46,9 +46,13 @@ beforeAll(async () => {
   if (!hasDb) return;
   pool = new Pool({ connectionString: process.env.DATABASE_URL });
   prisma = new PrismaClient({ adapter: new PrismaPg(pool as never) });
+  // The posting route refuses a month that has not begun (10.A1), so today is just after the fixture year.
+  vi.useFakeTimers({ toFake: ['Date'] });
+  vi.setSystemTime(new Date(`${Y + 1}-01-05T03:00:00Z`));
 });
 
 afterAll(async () => {
+  vi.useRealTimers();
   if (prisma) await prisma.$disconnect();
   if (pool) await pool.end();
 });
@@ -185,9 +189,14 @@ d('depreciation schedule repair (E8-R2)', () => {
   it.each([1, 2])('the March entry with seq %i is posted: the other one goes to February and all months post once', async (postedSeq) => {
     await inWorld(async (tx, w) => {
       const a = await oldAsset(tx, w, { acquired: `${Y}-01-31`, cost: 4 * JT, months: 4 });
-      const { id } = await tx.depreciationEntry.findFirstOrThrow({ where: { fixedAssetId: a.id, seq: postedSeq } });
+      const [first, second] = await tx.depreciationEntry.findMany({ where: { fixedAssetId: a.id, seq: { in: [1, 2] } }, orderBy: { seq: 'asc' } });
+      const { id } = first;
       const r = await callRoute(fixedAssetsRouter, 'post', '/:id/depreciate', { params: { id: a.id }, body: { entryId: id }, userId: w.userId, role: 'Admin' });
       expect(r.status, JSON.stringify(r.body)).toBe(200);
+      // The route posts in seq order; the seq backfill may have numbered the posted one of the two second.
+      if (postedSeq === 2) {
+        for (const [entryId, seq] of [[id, 0], [second.id, 1], [id, 2]] as const) await tx.depreciationEntry.update({ where: { id: entryId }, data: { seq } });
+      }
 
       const plan = await planOf(tx, a);
       expect((await applyDepreciationScheduleRepair(tx, plan, APPROVER)).applied).toEqual([a.id]);
@@ -281,7 +290,7 @@ d('depreciation schedule repair (E8-R2)', () => {
     await inWorld(async (tx, w) => {
       const posted = await oldAsset(tx, w, { acquired: `${Y}-01-31`, cost: 4 * JT, months: 4 });
       const plan = await planOf(tx, posted);
-      await postMonth(w, `${Y}-05`);
+      await postMonth(w, `${Y}-03`);
       const other = await oldAsset(tx, w, { acquired: `${Y}-01-31`, cost: 2 * JT, months: 2 });
       const before = await scheduleOf(tx, posted.id);
       const result = await applyDepreciationScheduleRepair(tx, [...plan, ...(await planOf(tx, other))], APPROVER);
