@@ -1,7 +1,7 @@
 /**
  * Payment requests (/payment-requests), filed by every logged-in user. Tabs: mine (everyone),
  * approvals (my pending decisions), payable and eam (finance only), advances (own; all for finance),
- * all (payment_request view only).
+ * balances (advance money per employee on a day, own only without finance or view-all), all (payment_request view only).
  */
 import { Suspense, lazy, useEffect, useMemo, useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
@@ -50,9 +50,10 @@ import {
 } from '@/components/payment-requests/payment-request';
 
 const EamBillsTab = lazy(() => import('@/components/payment-requests/eam/EamBillsTab'));
+const AdvanceBalancesTab = lazy(() => import('@/components/payment-requests/advances/AdvanceBalancesTab'));
 
 const TAB_PARAM = 'tab';
-type Tab = PrScope | 'eam';
+type Tab = PrScope | 'eam' | 'balances';
 const FILTER_KEYS = ['status', 'settlementStatus', 'typeId', 'startDate', 'endDate'] as const;
 const STATUS_FILTER = statusOptions(PR_STATUSES, 'payment_request');
 const SETTLEMENT_FILTER = statusOptions(SETTLEMENT_STATUSES, 'payment_request_settlement');
@@ -144,7 +145,7 @@ export const PaymentRequests = () => {
   const allowedTabs = useMemo<Tab[]>(() => {
     const tabs: Tab[] = ['mine', 'approvals'];
     if (meta?.isFinance) tabs.push('payable', 'eam');
-    tabs.push('advances');
+    tabs.push('advances', 'balances');
     if (meta?.canViewAll) tabs.push('all');
     return tabs;
   }, [meta?.isFinance, meta?.canViewAll]);
@@ -161,6 +162,7 @@ export const PaymentRequests = () => {
       params.delete('status');
       params.delete('settlementStatus');
       if (next !== 'eam') ['kind', 'posting'].forEach((k) => params.delete(k));
+      if (next !== 'balances') params.delete('asOf');
       return params;
     });
   };
@@ -172,8 +174,9 @@ export const PaymentRequests = () => {
     if (tab === 'advances' && !hasSort) setSort({ id: 'paymentDate', desc: false });
   }, [tab, hasSort, setSort]);
 
-  const isEam = tab === 'eam';
-  const scope: PrScope = isEam ? 'mine' : tab;
+  // Tabs with their own list, not a scope of the payment requests.
+  const isPanel = tab === 'eam' || tab === 'balances';
+  const scope: PrScope = isPanel ? 'mine' : tab;
   const params = { ...list.params, scope };
   const filterParams = { ...list.filterParams, scope };
 
@@ -181,14 +184,14 @@ export const PaymentRequests = () => {
     queryKey: ['payment-requests', 'list', params],
     queryFn: async () => (await api.get<Paginated<PaymentRequestRow>>(PR_ENDPOINT, { params })).data,
     placeholderData: keepPreviousData,
-    enabled: !isEam && (!!meta || rawTab === null || rawTab === 'mine'),
+    enabled: !isPanel && (!!meta || rawTab === null || rawTab === 'mine'),
   });
 
   const summaryQuery = useQuery({
     queryKey: ['payment-requests', 'summary', filterParams],
     queryFn: async () => (await api.get<PaymentRequestSummary>(`${PR_ENDPOINT}/summary`, { params: filterParams })).data,
     placeholderData: keepPreviousData,
-    enabled: !isEam && (!!meta || rawTab === null || rawTab === 'mine'),
+    enabled: !isPanel && (!!meta || rawTab === null || rawTab === 'mine'),
   });
 
   // Tab badge: unposted EAM bills (finance only; same endpoint/cache as the tab KPI).
@@ -463,7 +466,7 @@ export const PaymentRequests = () => {
         description={t('paymentRequests.description')}
         actions={
           <>
-            {!isEam && (
+            {!isPanel && (
               <Button variant="outline" onClick={handleExport} loading={exporting} disabled={!listQuery.data?.total}>
                 <Download aria-hidden />
                 <span className="sr-only sm:not-sr-only">{t('paymentRequests.exportExcel')}</span>
@@ -494,14 +497,15 @@ export const PaymentRequests = () => {
             <TabsTrigger value="advances">
               <TabLabel label={t('paymentRequests.tabs.advances')} count={advances?.overdueCount} suffix={t('paymentRequests.tabs.overdue')} />
             </TabsTrigger>
+            <TabsTrigger value="balances">{t('paymentRequests.tabs.balances')}</TabsTrigger>
             {meta?.canViewAll && <TabsTrigger value="all">{t('paymentRequests.tabs.all')}</TabsTrigger>}
         </TabsList>
       </PageHeader>
 
       <TabsContent value={tab} className="mt-0 space-y-5">
-      {isEam ? (
+      {isPanel ? (
         <Suspense fallback={<LoadingState label={t('paymentRequests.loadingList')} />}>
-          <EamBillsTab />
+          {tab === 'eam' ? <EamBillsTab /> : <AdvanceBalancesTab />}
         </Suspense>
       ) : (
       <>
