@@ -126,6 +126,9 @@ const IGNORED = new Set<string>([
   'DATABASE_URL is not set.',
   'Repair plan keys repeat or hold ":" or a space: {0}',
   'periodStatusNoLock: no dates to check',
+  // Split of partly billed Surat Jalan (services/repair/deliveryOrderSplit.ts), CLI only.
+  'Lines of {0} changed under the lock: {1} of {2} left',
+  'relinkDeliveryMovements: {0} of {1} movements are not active Out rows of note {2}',
 ]);
 
 /** Machine-readable error codes (`engine_busy`, `turn_in_progress`) are mapped to text by the client. */
