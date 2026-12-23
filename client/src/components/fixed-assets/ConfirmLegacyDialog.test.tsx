@@ -10,7 +10,7 @@ vi.mock('sonner', () => ({ toast: { success: vi.fn(), error: vi.fn() } }));
 import { ConfirmLegacyDialog } from './ConfirmLegacyDialog';
 import { ConfirmLegacyListDialog } from './ConfirmLegacyListDialog';
 import { legacyWorkListCsv, parseLegacyConfirmation } from './legacy-confirmation';
-import { chooseOption, stubRadixDom, type } from './testing';
+import { chooseOption, pick, stubRadixDom, type } from './testing';
 import type { FixedAssetRow } from './types';
 
 const legacy = (n: number, over: Partial<FixedAssetRow> = {}) => ({
@@ -60,6 +60,44 @@ describe('ConfirmLegacyDialog', () => {
       '/fixed-assets/fa-1/confirm-legacy', { acquisitionSource: 'OPENING', openingAccumulated: 60_000_000, remainingMonths: 12 }, expect.anything(),
     );
   });
+
+  it('a question that follows on an answer joins it: both are sent, and another answer withdraws it', async () => {
+    const onClose = vi.fn();
+    const ask = (code: string, error: string) => post.mockRejectedValueOnce({ response: { data: { code, error } } });
+    const linked = { acquisitionSource: 'LINK_JOURNAL', acquisitionJournalEntryId: 'je-9', closedMonths: 'IN_OPENING' };
+    get.mockResolvedValue({ data: { total: 1, data: [{ id: 'je-9', entryNumber: 'JV-9', date: '2094-01-10', narration: 'Beli mesin', sourceType: 'MANUAL', items: [{ accountId: 'a-asset', debit: '100000000', credit: '0' }] }] } });
+    show(<ConfirmLegacyDialog asset={legacy(1)} onClose={onClose} />);
+    await chooseOption(/Sumber perolehan/, 'Tautkan jurnal yang sudah ada');
+    await pick(/Jurnal pembelian/, /JV-9/);
+    const submit = screen.getByRole('button', { name: 'Pastikan aset' });
+    ask('CLOSED_MONTHS_UNDECIDED', 'Semua bulan ada di tahun tertutup.');
+    fireEvent.click(submit);
+    await screen.findByText('Semua bulan ada di tahun tertutup.');
+    await chooseOption(/Penyusutan bulan-bulan itu/, 'Sudah dibebankan di buku besar');
+    type(/Jumlah yang sudah dibebankan/, '60.000.000');
+    // An old asset keeps its own months until the server says none are left.
+    expect(screen.queryByLabelText(/Sisa umur/)).not.toBeInTheDocument();
+
+    ask('OPENING_REMAINING_MONTHS_REQUIRED', 'Sisa umur dalam bulan wajib diisi.');
+    fireEvent.click(submit);
+    await screen.findByText('Sisa umur dalam bulan wajib diisi.');
+    expect(post.mock.lastCall?.[1]).toEqual({ ...linked, openingAccumulated: 60_000_000 });
+    expect(submit).toBeDisabled();
+    type(/Sisa umur/, '12');
+
+    // The months were asked for because of the amount.
+    type(/Jumlah yang sudah dibebankan/, '50.000.000');
+    expect(screen.queryByLabelText(/Sisa umur/)).not.toBeInTheDocument();
+    ask('OPENING_REMAINING_MONTHS_REQUIRED', 'Sisa umur dalam bulan wajib diisi.');
+    fireEvent.click(submit);
+    await screen.findByText('Sisa umur dalam bulan wajib diisi.');
+    expect(post.mock.lastCall?.[1]).toEqual({ ...linked, openingAccumulated: 50_000_000 });
+    expect(submit).toBeDisabled();
+    type(/Sisa umur/, '10');
+    fireEvent.click(submit);
+    await waitFor(() => expect(onClose).toHaveBeenCalled());
+    expect(post.mock.lastCall?.[1]).toEqual({ ...linked, openingAccumulated: 50_000_000, remainingMonths: 10 });
+  });
 });
 
 describe('work list of old assets', () => {
@@ -88,7 +126,11 @@ describe('work list of old assets', () => {
     const upload = async (...rows: string[]) => {
       const file = new File([[HEADER, ...rows].join('\n')], 'aset-lama.csv');
       Object.defineProperty(file, 'text', { value: () => Promise.resolve([HEADER, ...rows].join('\n')) });
-      fireEvent.change(await screen.findByLabelText(/Berkas CSV/), { target: { files: [file] } });
+      const input = await screen.findByLabelText(/Berkas CSV/);
+      // jsdom does not derive the value from the files above. A browser fires no change event for the path it still holds.
+      Object.defineProperty(input, 'value', { configurable: true, writable: true, value: 'C:\\fakepath\\aset-lama.csv' });
+      fireEvent.change(input, { target: { files: [file] } });
+      expect(input).toHaveProperty('value', '');
       fireEvent.click(await screen.findByRole('button', { name: 'Pastikan 2 aset' }));
     };
     await upload('FA-1,OPENING,60000000,,,', 'FA-2,LINK_JOURNAL,,,JV-8,');

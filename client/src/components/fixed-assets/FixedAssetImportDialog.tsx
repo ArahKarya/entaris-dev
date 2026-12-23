@@ -70,7 +70,7 @@ export function FixedAssetImportDialog({ open, onOpenChange }: FixedAssetImportD
   const importMut = useMutation({
     mutationFn: async () =>
       (await api.post<{ count: number; scheduleEntries: number }>(
-        '/fixed-assets/import', { ...body, ...answerPayload(question.code, question.answer) }, { idempotencyKey },
+        '/fixed-assets/import', { ...body, ...answerPayload(question.codes, question.answer) }, { idempotencyKey },
       )).data,
     onSuccess: (d) => {
       toast.success(t('fixedAssetImportDialog.imported', { count: d.count, schedules: d.scheduleEntries }));

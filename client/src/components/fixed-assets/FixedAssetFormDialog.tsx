@@ -163,7 +163,7 @@ export function FixedAssetFormDialog({ open, onOpenChange }: FixedAssetFormDialo
   const { key: idempotencyKey } = useIdempotencyKey(open);
   const createMut = useMutation({
     mutationFn: async () =>
-      (await api.post(FIXED_ASSET_ENDPOINT, { ...body, ...answerPayload(question.code, question.answer) }, { idempotencyKey })).data,
+      (await api.post(FIXED_ASSET_ENDPOINT, { ...body, ...answerPayload(question.codes, question.answer) }, { idempotencyKey })).data,
     onSuccess: () => {
       toast.success(t('fixedAssetFormDialog.created'));
       invalidateAssetPostings(qc);

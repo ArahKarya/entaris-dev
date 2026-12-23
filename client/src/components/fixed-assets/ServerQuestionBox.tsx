@@ -21,18 +21,32 @@ export function ErrorNote({ children }: { children: ReactNode }) {
   );
 }
 
-/** `isConfirmation`: an old asset keeps the months of its own schedule, so the months left are not asked for. */
+/**
+ * `isConfirmation`: an old asset keeps the months of its own schedule, so the months left are only asked for
+ * when the server says that none are left.
+ */
 export function ServerQuestionBox({ question, isConfirmation }: { question: ServerQuestion; isConfirmation?: boolean }) {
   const { t } = useTranslation('finance');
-  const { code, message, answer, setAnswer, error } = question;
+  const { questions, answer, setAnswer, error } = question;
   // Catching up posts against retained earnings.
   const decisions = cap('journal.control') ? CLOSED_MONTHS_DECISIONS : (['IN_OPENING'] as const);
-  const askMonths = code === OPENING_REMAINING_MONTHS_REQUIRED || (answer.closedMonths === 'IN_OPENING' && !isConfirmation);
+  const monthsField = (isRequired: boolean) => (
+    <Field label={t('assetAcquisition.remainingMonths')} required={isRequired} hint={isRequired ? undefined : t('assetAcquisition.closedMonths.monthsHint')}>
+      <NumberInput
+        className={`${controlBase} h-10 px-3 md:h-9`}
+        min={1}
+        step={1}
+        inputMode="numeric"
+        value={answer.months}
+        onChange={(e) => setAnswer({ months: e.target.value })}
+      />
+    </Field>
+  );
 
   return (
     <>
-      {code && (
-        <div role="alert" className="space-y-3 rounded-md border border-warning/30 bg-warning-subtle p-3 text-sm text-warning-text">
+      {questions.map(({ code, message }) => (
+        <div key={code} role="alert" className="space-y-3 rounded-md border border-warning/30 bg-warning-subtle p-3 text-sm text-warning-text">
           <p>{message}</p>
           {code === OPENING_MAY_DUPLICATE && (
             <label className="flex cursor-pointer items-start gap-2 font-medium">
@@ -56,29 +70,17 @@ export function ServerQuestionBox({ question, isConfirmation }: { question: Serv
               )}
             </Field>
           )}
-          {answer.closedMonths === 'IN_OPENING' && (
-            <Field label={t('assetAcquisition.closedMonths.accumulated')} hint={t('assetAcquisition.closedMonths.accumulatedHint')}>
-              {(control) => <MoneyInput {...control} value={answer.accumulated} onChange={(accumulated) => setAnswer({ accumulated })} />}
-            </Field>
+          {code === CLOSED_MONTHS_UNDECIDED && answer.closedMonths === 'IN_OPENING' && (
+            <>
+              <Field label={t('assetAcquisition.closedMonths.accumulated')} hint={t('assetAcquisition.closedMonths.accumulatedHint')}>
+                {(control) => <MoneyInput {...control} value={answer.accumulated} onChange={(accumulated) => setAnswer({ accumulated })} />}
+              </Field>
+              {!isConfirmation && monthsField(false)}
+            </>
           )}
-          {askMonths && (
-            <Field
-              label={t('assetAcquisition.remainingMonths')}
-              required={code === OPENING_REMAINING_MONTHS_REQUIRED}
-              hint={code === CLOSED_MONTHS_UNDECIDED ? t('assetAcquisition.closedMonths.monthsHint') : undefined}
-            >
-              <NumberInput
-                className={`${controlBase} h-10 px-3 md:h-9`}
-                min={1}
-                step={1}
-                inputMode="numeric"
-                value={answer.months}
-                onChange={(e) => setAnswer({ months: e.target.value })}
-              />
-            </Field>
-          )}
+          {code === OPENING_REMAINING_MONTHS_REQUIRED && monthsField(true)}
         </div>
-      )}
+      ))}
       {error && <ErrorNote>{error}</ErrorNote>}
     </>
   );

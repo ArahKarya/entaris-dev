@@ -80,18 +80,20 @@ export interface Answer {
 
 export const NO_ANSWER: Answer = { closedMonths: '', accumulated: null, months: '', confirmed: false };
 
-/** Request fields that answer the question `code`; nothing without one. */
-export function answerPayload(code: QuestionCode | undefined, a: Answer) {
-  const remainingMonths = a.months ? { remainingMonths: Number(a.months) } : {};
-  if (code === OPENING_MAY_DUPLICATE) return { confirmNotInGl: a.confirmed };
-  if (code === OPENING_REMAINING_MONTHS_REQUIRED) return remainingMonths;
-  if (code !== CLOSED_MONTHS_UNDECIDED || !a.closedMonths) return {};
-  if (a.closedMonths === 'ARREARS') return { closedMonths: a.closedMonths };
-  return { closedMonths: a.closedMonths, ...(a.accumulated === null ? {} : { openingAccumulated: a.accumulated }), ...remainingMonths };
+/** Request fields that answer the questions `codes`, all of them together; nothing without one. */
+export function answerPayload(codes: readonly QuestionCode[], a: Answer) {
+  const isOpening = codes.includes(CLOSED_MONTHS_UNDECIDED) && a.closedMonths === 'IN_OPENING';
+  const takesMonths = isOpening || codes.includes(OPENING_REMAINING_MONTHS_REQUIRED);
+  return {
+    ...(codes.includes(OPENING_MAY_DUPLICATE) ? { confirmNotInGl: a.confirmed } : {}),
+    ...(codes.includes(CLOSED_MONTHS_UNDECIDED) && a.closedMonths ? { closedMonths: a.closedMonths } : {}),
+    ...(isOpening && a.accumulated !== null ? { openingAccumulated: a.accumulated } : {}),
+    ...(takesMonths && a.months ? { remainingMonths: Number(a.months) } : {}),
+  };
 }
 
-export function isAnswered(code: QuestionCode | undefined, a: Answer): boolean {
+export function isAnswered(code: QuestionCode, a: Answer): boolean {
   if (code === OPENING_MAY_DUPLICATE) return a.confirmed;
   if (code === OPENING_REMAINING_MONTHS_REQUIRED) return Number(a.months) >= 1;
-  return code !== CLOSED_MONTHS_UNDECIDED || a.closedMonths !== '';
+  return a.closedMonths !== '';
 }

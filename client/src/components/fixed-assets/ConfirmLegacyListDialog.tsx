@@ -33,6 +33,7 @@ export function ConfirmLegacyListDialog({ onClose }: { onClose: () => void }) {
   const { t } = useTranslation('finance');
   const qc = useQueryClient();
   const [file, setFile] = useState<{ rows: LegacyConfirmationRow[]; skipped: number } | null>(null);
+  const [fileName, setFileName] = useState('');
   const [error, setError] = useState('');
   const assetsQuery = useQuery({
     queryKey: ['fixed-assets', 'legacy-list'],
@@ -65,6 +66,7 @@ export function ConfirmLegacyListDialog({ onClose }: { onClose: () => void }) {
   const onFile = async (chosen: File) => {
     setError('');
     setFile(null);
+    setFileName(chosen.name);
     renew();
     try {
       const result = parseLegacyConfirmation(await chosen.text(), assets);
@@ -105,7 +107,7 @@ export function ConfirmLegacyListDialog({ onClose }: { onClose: () => void }) {
                 {t('confirmLegacyListDialog.download', { count: assets.length })}
               </Button>
             </div>
-            <Field label={t('confirmLegacyListDialog.file')}>
+            <Field label={t('confirmLegacyListDialog.file')} hint={fileName || undefined}>
               <Input
                 type="file"
                 accept=".csv,text/csv"
@@ -113,6 +115,8 @@ export function ConfirmLegacyListDialog({ onClose }: { onClose: () => void }) {
                 onChange={(e) => {
                   const chosen = e.target.files?.[0];
                   if (chosen) void onFile(chosen);
+                  // Else the corrected file, chosen again under the same name, would not be a change.
+                  e.target.value = '';
                 }}
               />
             </Field>

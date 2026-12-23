@@ -49,7 +49,7 @@ export function ConfirmLegacyDialog({ asset, onClose }: { asset: FixedAssetRow; 
   const { key: idempotencyKey } = useIdempotencyKey(asset.id);
   const confirm = useMutation({
     mutationFn: () =>
-      api.post(`${FIXED_ASSET_ENDPOINT}/${asset.id}/confirm-legacy`, { ...body, ...answerPayload(question.code, question.answer) }, { idempotencyKey }),
+      api.post(`${FIXED_ASSET_ENDPOINT}/${asset.id}/confirm-legacy`, { ...body, ...answerPayload(question.codes, question.answer) }, { idempotencyKey }),
     onSuccess: () => {
       toast.success(t('confirmLegacyDialog.confirmed', { number: asset.assetNumber }));
       invalidateAssetPostings(qc);
