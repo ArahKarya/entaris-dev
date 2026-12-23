@@ -27,7 +27,13 @@ export interface RepairRegistryEntry {
 export const INVENTORY_ALIGN_SCRIPT = 'e11-inventory-gl-align';
 
 /** One line per script, in runbook order. */
-export const REPAIR_REGISTRY: readonly RepairRegistryEntry[] = [];
+export const REPAIR_REGISTRY: readonly RepairRegistryEntry[] = [
+  {
+    // The prune mode (--prune); the capture of the same file is older and not a run.
+    script: 'e1-close-baseline', runbook: [{ stage: 'R9', order: 1 }], lockSteps: [], detection: ['Year-close checklist: items covered by the baseline'],
+    decisionKey: null, undo: 'full', undoBlockedBy: [],
+  },
+];
 
 export function registryEntry(script: string, registry: readonly RepairRegistryEntry[] = REPAIR_REGISTRY): RepairRegistryEntry | null {
   return registry.find((e) => e.script === script) ?? null;

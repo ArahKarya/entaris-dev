@@ -126,6 +126,11 @@ const IGNORED = new Set<string>([
   'DATABASE_URL is not set.',
   'Repair plan keys repeat or hold ":" or a space: {0}',
   'periodStatusNoLock: no dates to check',
+  // Prune of the year-close baseline (services/repair/baselinePrune.ts), CLI only.
+  'Close check {0} is not registered',
+  'The baseline row {0} {1} is not {2} any more',
+  'The baseline of {0} was captured before and pruned since; a check is captured once.',
+  'Undo refused: the baseline of a closed year is not changed: {0}',
 ]);
 
 /** Machine-readable error codes (`engine_busy`, `turn_in_progress`) are mapped to text by the client. */
