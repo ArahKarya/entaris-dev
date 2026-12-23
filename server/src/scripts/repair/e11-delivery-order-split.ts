@@ -3,7 +3,7 @@
 //   repair             split | accept: the unbilled lines move to a new note of the same day that waits to be billed
 //   closed-year,       accept | split-today: the new note has the day of the run, so revenue and COGS fall in
 //   period-locked      the current period
-//   review             skip | accept (and split on cause 'ledger-short'): see `cause` and `note`
+//   review             skip | accept (and split on causes 'ledger-short' and 'free-invoice-line'): see `cause` and `note`
 //   handled-elsewhere  a note made from its invoice, or one accepted by an earlier run
 //   no-fiscal-year     no year holds the date of the note: create it first
 // `accept` changes no data. It is recorded with the cost per line, and e11-inventory-gl-align posts it.
@@ -18,7 +18,7 @@
 //   node dist/scripts/repair/e11-delivery-order-split.js --undo <runId> --approved-by "<accountant>" --approval-ref "<memo>" --operator-user <username>
 
 import {
-  DELIVERY_ORDER_SPLIT_SCRIPT, deliveryOrderSplitStep, mergeDeliveryOrder, planDeliveryOrderSplit, type SplitScope,
+  DELIVERY_ORDER_SPLIT_SCRIPT, deliveryOrderSplitStep, mergeDeliveryOrder, planDeliveryOrderSplit, splitImpact, type SplitScope,
 } from '../../services/repair/deliveryOrderSplit';
 import { repairMain, type RepairScript } from './lib/repairCli';
 
@@ -28,6 +28,7 @@ export function deliveryOrderSplitScript(scope: SplitScope = {}): RepairScript {
     name: DELIVERY_ORDER_SPLIT_SCRIPT,
     version: 1,
     plan: (tx, { now }) => planDeliveryOrderSplit(tx, now, scope),
+    impact: splitImpact,
     step: deliveryOrderSplitStep(),
     undo: { 'merge-delivery-order': mergeDeliveryOrder },
   };

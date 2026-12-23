@@ -3,7 +3,7 @@ import { Prisma } from '@prisma/client';
 import { classifyNote, noteFacts, type BilledNote, type NoteFacts } from '../deliveryOrderFacts';
 
 const SPLITTABLE: NoteFacts = {
-  accepted: false, fromInvoice: false, active: true, anyBilled: true, unlinked: false, moved: true, journalled: false, ledgerShort: false, period: null, todayOpen: true,
+  accepted: false, fromInvoice: false, active: true, anyBilled: true, unlinked: false, freeLine: false, moved: true, journalled: false, ledgerShort: false, period: null, todayOpen: true,
 };
 const verdict = (over: Partial<NoteFacts>): string => {
   const { cls, cause, choices } = classifyNote({ ...SPLITTABLE, ...over });
@@ -26,7 +26,10 @@ describe('class of a partly billed Surat Jalan', () => {
     ['stock-out with a journal', { journalled: true }, 'review movement-journal skip|accept'],
     ['a doubt in a closed year is never accepted by default', { unlinked: true, period: 'closed-year' }, 'closed-year billed-without-link skip|accept'],
     ['cost not in the ledger', { ledgerShort: true }, 'review ledger-short skip|split|accept'],
-    ['cost not in the ledger, closed year', { ledgerShort: true, period: 'closed-year' }, 'closed-year partly-billed accept|split-today'],
+    ['cost not in the ledger, closed year', { ledgerShort: true, period: 'closed-year' }, 'closed-year ledger-short accept|split-today'],
+    ['invoice line typed by hand', { freeLine: true }, 'review free-invoice-line skip|split|accept'],
+    ['invoice line typed by hand, closed year', { freeLine: true, period: 'closed-year' }, 'closed-year free-invoice-line accept|split-today'],
+    ['typed by hand and cost not in the ledger', { freeLine: true, ledgerShort: true }, 'review ledger-short skip|split|accept'],
   ])('%s', (_label, over, expected) => {
     expect(verdict(over)).toBe(expected);
   });
@@ -45,7 +48,7 @@ describe('facts of a note', () => {
   }) as unknown as BilledNote;
 
   it('a plain partly billed note', () => {
-    expect(noteFacts(note({}))).toEqual({ fromInvoice: false, active: true, anyBilled: true, unlinked: false, moved: true, journalled: false });
+    expect(noteFacts(note({}))).toEqual({ fromInvoice: false, active: true, anyBilled: true, unlinked: false, freeLine: false, moved: true, journalled: false });
   });
 
   it.each([
@@ -60,5 +63,15 @@ describe('facts of a note', () => {
     expect(noteFacts(note(sack, [{ inventoryItemId: null, itemName: ' karung ' }])).unlinked).toBe(true);
     expect(noteFacts(note({}, [{ inventoryItemId: 'beras', itemName: 'Bekatul' }])).unlinked).toBe(false);
     expect(noteFacts(note({}, [{ inventoryItemId: 'bekatul', itemName: 'x' }])).unlinked).toBe(true);
+  });
+
+  it('an invoice line typed without an item bills the goods it names, on the note or in the item master', () => {
+    const free = (itemName: string, over: object = {}) => [{ inventoryItemId: null, serviceItemId: null, itemType: 'product', itemName, ...over }];
+    expect(noteFacts(note({}, free(' bekatul '))).unlinked).toBe(true);
+    expect(noteFacts(note({ itemName: 'Barang uji', inventoryItem: { name: 'Bekatul' } }, free('BEKATUL'))).unlinked).toBe(true);
+    // Another name may still mean the same goods; a service never does.
+    expect(noteFacts(note({}, free('Dedak halus')))).toMatchObject({ unlinked: false, freeLine: true });
+    expect(noteFacts(note({}, free('Ongkos kirim', { itemType: 'service' })))).toMatchObject({ unlinked: false, freeLine: false });
+    expect(noteFacts(note({}, free('Ongkos kirim', { serviceItemId: 'jasa' })))).toMatchObject({ unlinked: false, freeLine: false });
   });
 });

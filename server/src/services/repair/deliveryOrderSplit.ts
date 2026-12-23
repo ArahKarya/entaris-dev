@@ -13,6 +13,7 @@ import { resolveCogsAccountId } from '../cogsAccount';
 import { findInventoryGlDiffs, INVENTORY_GL_TOLERANCE } from '../inventory/inventoryGlCheck';
 import { relinkDeliveryMovements } from '../inventory/inventoryLedger';
 import { lockArThenSalesInvoiceInTx } from '../salesInvoiceStatus';
+import { unlinkTemporaryNotesFromDoInTx } from '../temporaryDeliveryNote';
 import {
   classifyNote, findPartlyBilledNotes, itemAccounts, loadNotes, noteFacts, ownMovement, periodRefs, unbilledLines, unpostedCost,
   type BilledNote, type InventoryAccountRef, type NoteFacts, type NoteLine, type NoteVerdict, type SplitCause,
@@ -22,7 +23,7 @@ import { recordRepairItem, type RepairItemRecord } from './repairAudit';
 import type { RepairRunContext, RepairStep } from './repairBatch';
 import type { CorrectionLine } from './repairCorrections';
 import { decisionOf, loadRepairDecisions, recordRepairDecision, type LoadedRepairDecision } from './repairDecisions';
-import { assertRepairPeriodsOpen, periodStatusNoLock, rowFingerprint, type PeriodStatus, type RepairPlanRow, type Tx } from './repairPlan';
+import { assertRepairPeriodsOpen, periodStatusNoLock, rowFingerprint, type ImpactRow, type PeriodStatus, type RepairPlanRow, type Tx } from './repairPlan';
 import type { UndoHandler } from './repairUndo';
 
 export const DELIVERY_ORDER_SPLIT_SCRIPT = 'e11-delivery-order-split';
@@ -54,10 +55,11 @@ const WAY_OUT: Record<SplitCause, string> = {
   accepted: 'already accepted; undo that run to decide again',
   'document-inactive': 'the note or its invoice is a draft or cancelled, check the documents; accept covers the unbilled lines only',
   'no-line-billed': 'no line is linked to the invoice, which may bill the goods all the same: compare the two first',
-  'billed-without-link': 'an invoice line without a link has the same item and may bill these goods: compare the two first',
+  'billed-without-link': 'an invoice line without a link (invoice_lines_without_note) has the same item or name and may bill these goods: compare the two first',
   'no-movement': 'an unbilled line has no active stock-out of the note, so a new note could not be billed',
   'movement-journal': 'the stock-out has a journal of its own: billing it would post the cost twice',
-  'ledger-short': 'the ledger does not hold the cost of all notes to split on this account (inventory_gap), some may be posted already: split only after checking',
+  'ledger-short': 'the ledger does not hold the cost of all partly billed notes on this account (inventory_gap), some may be posted already, and a split or an accept would post it twice: check first',
+  'free-invoice-line': 'an invoice line typed without an item (invoice_lines_without_note) may bill these goods under another name, and a split would bill them twice: check first',
 };
 
 const closedNote = (todayOpen: boolean): string => `accept: nothing changes here and e11-inventory-gl-align posts the cost today; ${todayOpen
@@ -113,14 +115,25 @@ async function inventoryGaps(tx: Tx, candidates: readonly Candidate[]): Promise<
 }
 
 /**
- * Accounts whose gap does not cover every split the plan would make on them. The cost of an unbilled line
- * is part of the gap, and a split takes it out: past zero, some of it was already posted another way (a
- * manual journal) and billing the new note would post it again. Which note it was cannot be told, so all of
- * them wait. A finished split lowers both sides alike, so a resumed run finds the same accounts.
+ * Accounts whose gap does not cover the unposted cost of every partly billed note on them, whatever its
+ * class. Past zero, some of that cost was already posted another way (a manual journal) and billing a new
+ * note would post it again. Which note it was cannot be told, so all of them wait. A finished split lowers
+ * both sides alike, so a resumed run finds the same accounts. An accepted note counts also after 11.I2 ran,
+ * because that run may have skipped it: at worst a note waits for a decision it did not need.
  */
-function shortAccounts(splits: readonly Candidate[], gaps: ReadonlyMap<string, Prisma.Decimal>): Set<string> {
-  const wanted = (id: string): Prisma.Decimal => sum(splits.flatMap((c) => c.costs.filter((a) => a.id === id).map((a) => a.cost)));
-  return new Set([...gaps].filter(([id, gap]) => gap.minus(wanted(id)).lt(INVENTORY_GL_TOLERANCE.negated())).map(([id]) => id));
+function shortAccounts(candidates: readonly Candidate[], gaps: ReadonlyMap<string, Prisma.Decimal>): Set<string> {
+  const unposted = (id: string): Prisma.Decimal => sum(candidates.flatMap((c) => c.costs.filter((a) => a.id === id).map((a) => a.cost)));
+  return new Set([...gaps].filter(([id, gap]) => gap.minus(unposted(id)).lt(INVENTORY_GL_TOLERANCE.negated())).map(([id]) => id));
+}
+
+/** Difference of Inventory vs GL per account of the note, before and after its decision, for the effective CSV; only a split changes it. */
+export async function splitImpact(tx: Tx, { row, decision }: ApprovedRow): Promise<ImpactRow[]> {
+  const candidates = await loadCandidates(tx, [noteIdOf(row.key)]);
+  const gaps = await inventoryGaps(tx, candidates);
+  return candidates.flatMap((c) => c.costs).map(({ id, accountNumber, cost }) => {
+    const before = gaps.get(id) ?? zero;
+    return { scope: 'register', role: 'Inventory vs GL', key: id, label: accountNumber, before, after: decision === ACCEPT ? before : before.minus(cost) };
+  });
 }
 
 const lineText = (note: BilledNote) => (l: NoteLine): string => {
@@ -130,17 +143,17 @@ const lineText = (note: BilledNote) => (l: NoteLine): string => {
 
 function noteText({ facts }: Candidate, { cause }: NoteVerdict, todayOpen: boolean): string {
   if (facts.period === 'no-fiscal-year') return 'no fiscal year holds the date of the note: create it first';
-  return cause === 'partly-billed' && facts.period !== null ? closedNote(todayOpen) : WAY_OUT[cause];
+  if (facts.period === null) return WAY_OUT[cause];
+  if (cause === 'partly-billed') return closedNote(todayOpen);
+  return cause === 'ledger-short' || cause === 'free-invoice-line' ? `${closedNote(todayOpen)}. But ${WAY_OUT[cause]}` : WAY_OUT[cause];
 }
 
 /** The columns the accountant reads. */
 function detailOf(c: Candidate, verdict: NoteVerdict, gaps: ReadonlyMap<string, Prisma.Decimal>, { todayOpen, accepted }: Judgement): RepairPlanRow['detail'] {
   const { note, costs } = c;
   const { invoice } = note;
-  const gap = ({ id, accountNumber, cost }: AccountCost): string => {
-    const now = gaps.get(id) ?? zero;
-    return `${accountNumber} ${now.toFixed(2)} -> ${now.minus(cost).toFixed(2)}`;
-  };
+  const gapLess = (taken: (a: AccountCost) => Prisma.Decimal): string | null =>
+    costs.map((a) => `${a.accountNumber} ${(gaps.get(a.id) ?? zero).minus(taken(a)).toFixed(2)}`).join(', ') || null;
   return {
     document: note.doNumber,
     date: businessDay(note.date),
@@ -149,7 +162,10 @@ function detailOf(c: Candidate, verdict: NoteVerdict, gaps: ReadonlyMap<string, 
     invoice: invoice && `${invoice.invoiceNumber} ${invoice.status} ${businessDay(invoice.date)}`,
     billed: note.items.filter((l) => l.invoiceItem).map(lineText(note)).join(', ') || null,
     unbilled: unbilledLines(note).map(lineText(note)).join(', '),
-    inventory_gap: costs.map(gap).join(', ') || null,
+    invoice_lines_without_note: invoice?.items.map((i) => `${i.itemName} ${i.quantity} ${i.unit} ${i.amount.toFixed(2)}`).join(', ') || null,
+    // Today's gap, which accept and skip leave as it is, and the gap after this split alone. The effective CSV has it after all decisions.
+    inventory_gap: gapLess(() => zero),
+    inventory_gap_if_split: gapLess((a) => a.cost),
     accepted_by_run: verdict.cause === 'accepted' ? accepted.get(deliveryOrderKey(note.id))?.runId ?? null : null,
     note: noteText(c, verdict, todayOpen),
   };
@@ -205,21 +221,24 @@ export async function planDeliveryOrderSplit(tx: Tx, now: Date, { deliveryOrderI
   const accepted = await loadRepairDecisions(tx, DELIVERY_ORDER_SPLIT_SCRIPT, { unfinished: 'ignore' });
   const todayOpen = (await periodStatusNoLock(tx, [{ date: todayOf(now) }])).cls === null;
   const gaps = await inventoryGaps(tx, candidates);
-  const splits = candidates.filter((c) => judge(c, { todayOpen, accepted, short: new Set() }).cls === 'repair');
-  const judgement: Judgement = { todayOpen, accepted, short: shortAccounts(splits, gaps) };
+  const judgement: Judgement = { todayOpen, accepted, short: shortAccounts(candidates, gaps) };
   const cogsId = await resolveCogsAccountId(tx);
   const cogs = cogsId ? await tx.account.findUnique({ where: { id: cogsId }, select: { accountNumber: true } }) : null;
-  return candidates.map((c) => {
+  const rows: RepairPlanRow[] = [];
+  for (const c of candidates) {
     const { note, period, costs } = c;
     const verdict = judge(c, judgement);
-    return {
+    // The cost belongs to the year of the delivery, also when a stale stored year closes the row.
+    const origin = await periodStatusNoLock(tx, [{ date: note.date }]);
+    rows.push({
       key: deliveryOrderKey(note.id), cls: verdict.cls, action: SPLIT_NOTE, cause: verdict.cause, choices: verdict.choices, fingerprint: fingerprintOf(note, verdict),
-      fiscalYear: period.fiscalYear, yearClosed: period.yearClosed, originFiscalYear: period.fiscalYear, originClosed: period.yearClosed,
+      fiscalYear: period.fiscalYear, yearClosed: period.yearClosed, originFiscalYear: origin.fiscalYear, originClosed: origin.yearClosed,
       amount: sum(costs.map((a) => a.cost)),
       detail: detailOf(c, verdict, gaps, judgement),
       correction: verdict.cls === 'closed-year' && verdict.cause === 'partly-billed' ? correctionOf(costs, cogs?.accountNumber ?? null, note.doNumber) : undefined,
-    };
-  });
+    });
+  }
+  return rows;
 }
 
 /** Fiscal years first, as a year close takes them, then step 1 of stockLocks.ts: AR, the invoices, the notes. */
@@ -326,7 +345,8 @@ type MergeSpec = z.infer<typeof mergeSpec>;
 
 /**
  * Undo kind `merge-delivery-order`: the lines go back to their note and the new one is cancelled, not
- * deleted, because its number may be on paper. Refused once either note, a line or a movement changed, so
+ * deleted, because its number may be on paper; as with any cancelled note, the temporary notes linked to it
+ * are open again. Refused once either note, a line or a movement changed, so
  * also when the new note is billed.
  */
 export const mergeDeliveryOrder: UndoHandler = {
@@ -341,6 +361,7 @@ export const mergeDeliveryOrder: UndoHandler = {
   undo: async (tx, item: RepairItemRecord, { now }) => {
     const { newId, lineIds, movementIds, referenceNumbers } = mergeSpec.parse(item.undo);
     await moveLines(tx, { lineIds, from: newId, to: item.entityId, movements: movementIds.map((id, i) => ({ id, number: referenceNumbers[i] })) });
+    await unlinkTemporaryNotesFromDoInTx(tx, newId);
     await tx.deliveryOrder.update({ where: { id: newId }, data: { status: 'Cancelled', cancelledAt: now } });
   },
 };

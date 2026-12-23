@@ -10,7 +10,7 @@ import type { PeriodStatus, RepairClass, Tx } from './repairPlan';
 const lineSelect = {
   id: true, inventoryItemId: true, warehouseId: true, itemName: true, quantity: true, unit: true,
   invoiceItem: { select: { id: true } },
-  inventoryItem: { select: { accountId: true } },
+  inventoryItem: { select: { accountId: true, name: true } },
   stockMovement: {
     select: {
       id: true, movementNumber: true, movementType: true, date: true, quantity: true, valueDelta: true, isCancelled: true,
@@ -27,7 +27,7 @@ const noteSelect = {
     select: {
       invoiceNumber: true, status: true, date: true,
       // The lines that name no note line: one of them may bill these goods all the same.
-      items: { where: { deliveryOrderItemId: null }, select: { inventoryItemId: true, itemName: true } },
+      items: { where: { deliveryOrderItemId: null }, select: { inventoryItemId: true, itemName: true, itemType: true, serviceItemId: true, quantity: true, unit: true, amount: true } },
     },
   },
   items: { orderBy: { id: 'asc' }, select: lineSelect },
@@ -90,7 +90,8 @@ export async function itemAccounts(tx: Tx, notes: readonly BilledNote[]): Promis
 export type SplitCause =
   | 'partly-billed' // nothing speaks against a split
   | 'from-invoice' | 'accepted' // not this script's, or decided before
-  | 'document-inactive' | 'no-line-billed' | 'billed-without-link' | 'no-movement' | 'movement-journal' | 'ledger-short';
+  | 'document-inactive' | 'no-line-billed' | 'billed-without-link' | 'no-movement' | 'movement-journal'
+  | 'ledger-short' | 'free-invoice-line'; // a split is possible, but not without a look
 
 /** What decides about one note. */
 export interface NoteFacts {
@@ -101,13 +102,15 @@ export interface NoteFacts {
   /** Note and invoice are both posted and not cancelled. */
   active: boolean;
   anyBilled: boolean;
-  /** An invoice line without a note line has the item of an unbilled line. */
+  /** An invoice line without a note line has the item or the name of an unbilled line. */
   unlinked: boolean;
+  /** The invoice has a line with neither a note line, an item nor a service: goods typed by hand, or freight. */
+  freeLine: boolean;
   /** Every unbilled inventory line has the active Out of the note. */
   moved: boolean;
   /** One of those movements has a journal of its own. */
   journalled: boolean;
-  /** The ledger does not hold the cost of all lines to be split on one of the note's accounts. */
+  /** The ledger does not hold the cost of all unbilled lines on one of the note's accounts. */
   ledgerShort: boolean;
   period: PeriodStatus['cls'];
   /** A document can be dated on the day of the run. */
@@ -136,24 +139,32 @@ export function classifyNote(f: NoteFacts): NoteVerdict {
   const cause = doubt(f);
   if (f.period === 'no-fiscal-year') return { cls: f.period, cause: cause ?? 'partly-billed' };
   if (cause) return { cls: f.period ?? 'review', cause, choices: ['skip', 'accept'] };
-  if (f.period) return { cls: f.period, cause: 'partly-billed', choices: f.todayOpen ? ['accept', 'split-today'] : ['accept'] };
-  if (f.ledgerShort) return { cls: 'review', cause: 'ledger-short', choices: ['skip', 'split', 'accept'] };
+  const check = f.ledgerShort ? 'ledger-short' : f.freeLine ? 'free-invoice-line' : null;
+  if (f.period) return { cls: f.period, cause: check ?? 'partly-billed', choices: f.todayOpen ? ['accept', 'split-today'] : ['accept'] };
+  if (check) return { cls: 'review', cause: check, choices: ['skip', 'split', 'accept'] };
   return { cls: 'repair', cause: 'partly-billed', choices: ['split', 'accept'] };
 }
 
-const sameName = (a: string, b: string): boolean => a.trim().toLowerCase() === b.trim().toLowerCase();
+const plainName = (name: string): string => name.trim().toLowerCase();
+
+type DirectLine = NonNullable<BilledNote['invoice']>['items'][number];
+
+/** The invoice line has the item of the note line or, typed without an item, its name on the note or in the item master. */
+function mayBill(direct: DirectLine, line: NoteLine): boolean {
+  if (direct.inventoryItemId !== null) return direct.inventoryItemId === line.inventoryItemId;
+  return [line.itemName, line.inventoryItem?.name ?? line.itemName].map(plainName).includes(plainName(direct.itemName));
+}
 
 /** The facts the note itself tells; the caller adds those about the run, the period and the ledger. */
-export function noteFacts(note: BilledNote): Pick<NoteFacts, 'fromInvoice' | 'active' | 'anyBilled' | 'unlinked' | 'moved' | 'journalled'> {
+export function noteFacts(note: BilledNote): Pick<NoteFacts, 'fromInvoice' | 'active' | 'anyBilled' | 'unlinked' | 'freeLine' | 'moved' | 'journalled'> {
   const open = unbilledLines(note);
   const direct = note.invoice?.items ?? [];
   return {
     fromInvoice: note.items.some((l) => l.stockMovement?.referenceType === 'SalesInvoice'),
     active: note.status === 'Submitted' && note.invoice !== null && !['Draft', 'Cancelled'].includes(note.invoice.status),
     anyBilled: open.length < note.items.length,
-    unlinked: open.some((l) => direct.some((i) => (l.inventoryItemId
-      ? i.inventoryItemId === l.inventoryItemId
-      : i.inventoryItemId === null && sameName(i.itemName, l.itemName)))),
+    unlinked: open.some((l) => direct.some((i) => mayBill(i, l))),
+    freeLine: direct.some((i) => i.inventoryItemId === null && i.serviceItemId === null && i.itemType !== 'service'),
     moved: open.every((l) => !l.inventoryItemId || ownMovement(note, l) !== null),
     journalled: open.some((l) => (ownMovement(note, l)?.journalEntryId ?? null) !== null),
   };

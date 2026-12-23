@@ -25,6 +25,7 @@ import { DELIVERY_ORDER_SPLIT_SCRIPT, deliveryOrderKey } from '../../services/re
 import { loadRepairDecisions } from '../../services/repair/repairDecisions';
 import { submitSalesInvoiceInTx } from '../../services/salesInvoiceSubmit';
 import { mappedAccount, systemAccounts } from '../../services/systemAccounts';
+import { createTemporaryNoteInTx, getTemporaryNote, linkTemporaryNoteToExistingDoInTx } from '../../services/temporaryDeliveryNote';
 import { assertLedgerInvariant } from '../helpers/ledgerInvariant';
 import { closeFixtureYear, insertRow, legacyJournal, partlyBilledNote, type LegacyBook } from '../helpers/repairFixture';
 import {
@@ -138,6 +139,13 @@ const documents = async (tx: Tx, w: World) => ({
   gap: await gap(tx, w),
 });
 
+/** Someone posted the COGS of one unbilled line by hand. */
+const postCogsByHand = (tx: Tx, w: World) => legacyJournal(tx, w.book, {
+  day: `${Y}-07-15`, lines: [{ accountId: w.accounts.cogs.id, debit: UNBILLED }, { accountId: w.accounts.inventory.id, credit: UNBILLED }],
+});
+const freeLine = (tx: Tx, n: OldNote, itemName: string, accountId: string) =>
+  tx.salesInvoiceItem.create({ data: { salesInvoiceId: n.invoiceId, itemName, quantity: 5, unit: 'kg', rate: 0, amount: 0, accountId } });
+
 async function bill(tx: Tx, w: World, note: Awaited<ReturnType<typeof splitOf>>, date: string) {
   return submitSalesInvoiceInTx(tx, { date, partyId: w.customer.id, items: billLinesOf(note, 3000) }, w.userId);
 }
@@ -248,6 +256,11 @@ d('e11-delivery-order-split', () => {
     await closeFixtureYear(tx, w.oldBook.fyId);
     await tx.stockMovement.update({ where: { id: note.unbilledMovementId }, data: { fiscalYearId: w.oldBook.fyId } });
     expect(await verdict(tx, note)).toBe('closed-year partly-billed accept|split-today');
+    // The goods left in the open year, so 11.I2 owes that year the COGS and not Laba Ditahan.
+    await repair(tx, note);
+    expect((await loadRepairDecisions(tx, DELIVERY_ORDER_SPLIT_SCRIPT)).get(note.key)).toMatchObject({
+      decision: 'accept', detail: { cls: 'closed-year', originClosed: false, originFiscalYear: (await tx.fiscalYear.findUniqueOrThrow({ where: { id: w.fyId } })).name },
+    });
   }), 180_000);
 
   it('split-today: the note of a closed year is billed in the current period', () => inWorld(async (tx, w) => {
@@ -285,6 +298,15 @@ d('e11-delivery-order-split', () => {
     expect(await verdict(tx, open)).toBe('repair partly-billed split|accept');
   }), 180_000);
 
+  it('(f) undo opens a temporary note again that was linked to the new note', () => inWorld(async (tx, w) => {
+    const note = await oldNote(tx, w);
+    const { runId } = await repair(tx, note);
+    const temporary = await createTemporaryNoteInTx(tx, { date: `${Y}-07-10`, partyId: w.customer.id, items: [{ inventoryItemId: w.bekatul.id, quantity: 5 }] }, w.userId);
+    await linkTemporaryNoteToExistingDoInTx(tx, temporary.id, (await splitOf(tx, note)).id);
+    await runRepairInTx(script(note), { mode: 'undo', now: NOW, runId }, tx);
+    expect(await getTemporaryNote(tx, temporary.id)).toMatchObject({ status: 'Open', deliveryOrderId: null, linkedAt: null });
+  }), 180_000);
+
   it('(f) undo of an accept takes the decision back', () => inWorld(async (tx, w) => {
     const note = await oldNote(tx, w);
     const { runId } = await repair(tx, note, { [note.key]: 'accept' });
@@ -320,17 +342,59 @@ d('e11-delivery-order-split', () => {
 
   it('(i) notes whose cost the ledger no longer holds wait for a decision', () => inWorld(async (tx, w) => {
     const [one, two] = [await oldNote(tx, w), await oldNote(tx, w, `${Y}-07-11`)];
-    // Someone posted the COGS of one of them by hand: splitting both would take the account below its value book.
-    await legacyJournal(tx, w.book, { day: `${Y}-07-15`, lines: [{ accountId: w.accounts.cogs.id, debit: UNBILLED }, { accountId: w.accounts.inventory.id, credit: UNBILLED }] });
+    // Splitting both would take the account below its value book.
+    await postCogsByHand(tx, w);
     const { plan } = await runRepairInTx(script(one, two), { mode: 'dry-run', now: NOW }, tx);
     expect(plan.rows.map((r) => [r.cls, r.cause, r.choices?.[0]])).toEqual([['review', 'ledger-short', 'skip'], ['review', 'ledger-short', 'skip']]);
-    expect(plan.rows[0].detail.inventory_gap).toMatch(/ 20000\.00 -> 0\.00$/);
+    expect(plan.rows[0].detail.inventory_gap).toMatch(/ 20000\.00$/);
+    expect(plan.rows[0].detail.inventory_gap_if_split).toMatch(/ 0\.00$/);
 
     const approved = await runRepairInTx(script(one, two), { mode: 'dry-run', now: NOW, decisions: { [two.key]: 'split' } }, tx);
     const run = await runRepairInTx(script(one, two), { mode: 'apply', now: NOW, approved }, tx);
     expect(run.outcomes).toEqual([{ key: two.key, status: 'applied' }]);
     expect((await loadRepairDecisions(tx, DELIVERY_ORDER_SPLIT_SCRIPT)).get(one.key)?.decision).toBe('skip');
     expect(await gap(tx, w)).toEqual({ difference: '0.00', doUninvoiced: UNBILLED });
+  }), 180_000);
+
+  it('(i) the cost of a closed-year note does not hide an open note whose COGS was posted by hand', () => inWorld(async (tx, w) => {
+    const [open, closed] = [await oldNote(tx, w), await oldNote(tx, w, `${Y}-03-10`)];
+    await postCogsByHand(tx, w);
+    await closeFixtureYear(tx, w.oldBook.fyId);
+    const { plan, corrections } = await runRepairInTx(script(open, closed), { mode: 'dry-run', now: NOW }, tx);
+    const rowFor = (n: OldNote) => plan.rows.find((r) => r.key === n.key);
+    expect(rowFor(open)).toMatchObject({ cls: 'review', cause: 'ledger-short', choices: ['skip', 'split', 'accept'] });
+    expect(rowFor(closed)).toMatchObject({ cls: 'closed-year', cause: 'ledger-short', choices: ['accept', 'split-today'] });
+    expect(rowFor(closed)?.detail.note).toContain('may be posted already');
+    expect(corrections).toEqual([]);
+  }), 180_000);
+
+  it('(i) nor does a note accepted by an earlier run', () => inWorld(async (tx, w) => {
+    const [one, two] = [await oldNote(tx, w), await oldNote(tx, w, `${Y}-07-11`)];
+    await postCogsByHand(tx, w);
+    const both = script(one, two);
+    const approved = await runRepairInTx(both, { mode: 'dry-run', now: NOW, decisions: { [one.key]: 'accept' } }, tx);
+    await runRepairInTx(both, { mode: 'apply', now: NOW, approved }, tx);
+    const { plan } = await runRepairInTx(both, { mode: 'dry-run', now: NOW }, tx);
+    expect(plan.rows.find((r) => r.key === one.key)?.cause).toBe('accepted');
+    expect(plan.rows.find((r) => r.key === two.key)).toMatchObject({ cls: 'review', cause: 'ledger-short', choices: ['skip', 'split', 'accept'] });
+  }), 180_000);
+
+  it('the effective CSV shows the gap each decision leaves, and only a split changes it', () => inWorld(async (tx, w) => {
+    const [split, accepted] = [await oldNote(tx, w), await oldNote(tx, w, `${Y}-07-11`)];
+    const both = script(split, accepted);
+    const approved = await runRepairInTx(both, { mode: 'dry-run', now: NOW, decisions: { [accepted.key]: 'accept' } }, tx);
+    const impactOf = (n: OldNote) => approved.effective.find((e) => e.item.row.key === n.key)?.impact?.map((i) => [i.role, i.key, i.before.toFixed(2), i.after.toFixed(2)]);
+    expect(impactOf(split)).toEqual([['Inventory vs GL', w.accounts.inventory.id, '40000.00', '20000.00']]);
+    expect(impactOf(accepted)).toEqual([['Inventory vs GL', w.accounts.inventory.id, '40000.00', '40000.00']]);
+    await runRepairInTx(both, { mode: 'apply', now: NOW, approved }, tx);
+    expect((await gap(tx, w)).difference).toBe('20000.00');
+  }), 180_000);
+
+  it('an invoice line typed by hand under another name is looked at before a split', () => inWorld(async (tx, w) => {
+    const note = await oldNote(tx, w);
+    await freeLine(tx, note, 'Dedak halus', w.accounts.cogs.id);
+    expect(await verdict(tx, note)).toBe('review free-invoice-line skip|split|accept');
+    expect((await rowOf(tx, note)).detail.invoice_lines_without_note).toBe('Dedak halus 5 kg 0.00');
   }), 180_000);
 
   it('a note made from its invoice is left alone', () => inWorld(async (tx, w) => {
@@ -345,6 +409,8 @@ d('e11-delivery-order-split', () => {
     ['billed-without-link', (tx, n, w) => tx.salesInvoiceItem.create({ data: {
       salesInvoiceId: n.invoiceId, inventoryItemId: w.bekatul.id, itemName: 'Bekatul', quantity: 5, unit: 'kg', rate: 0, amount: 0, accountId: w.accounts.cogs.id,
     } })],
+    // Typed without an item, under the name of the item master: the only unlinked goods line an invoice still takes.
+    ['billed-without-link', (tx, n, w) => freeLine(tx, n, w.bekatul.name, w.accounts.cogs.id)],
     ['no-movement', (tx, n) => tx.deliveryOrderItem.update({ where: { id: n.unbilledLineId }, data: { stockMovementId: null } })],
     ['movement-journal', async (tx, n, w) => {
       const { id } = await legacyJournal(tx, w.book, { day: `${Y}-07-10`, lines: [{ accountId: w.accounts.cogs.id, debit: UNBILLED }, { accountId: w.accounts.inventory.id, credit: UNBILLED }] });
