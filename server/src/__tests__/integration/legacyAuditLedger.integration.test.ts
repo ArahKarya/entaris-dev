@@ -159,13 +159,15 @@ async function oldCogsQueue(tx: Tx, w: World, partyId: string) {
       items: { create: [{ accountId: w.revenue, itemName: n, quantity: 10, unit: 'kg', rate: 10, amount: 100 }] },
     }, include: { items: true } });
     const queue = await tx.cogsBackfillQueue.create({ data: {
-      salesInvoiceId: si.id, salesInvoiceItemId: si.items[0]!.id, inventoryItemId: itemId, qtyPending: 4, qtyOriginal: 10, costAtSale: 10, status: queueStatus, fiscalYearId: w.open.id,
+      salesInvoiceId: si.id, salesInvoiceItemId: si.items[0]!.id, inventoryItemId: itemId, qtyPending: queueStatus === 'Settled' ? 0 : 4, qtyOriginal: 10, costAtSale: 10, status: queueStatus, fiscalYearId: w.open.id,
     } });
     return queue.id;
   };
   const queues = {
     post: await invoice('POST', plain.id, 'Submitted', 'Pending'), pre: await invoice('PRE', valued.id, 'Submitted', 'PartiallySettled'),
     settled: await invoice('SETTLED', plain.id, 'Submitted', 'Settled'), cancelled: await invoice('CXL', plain.id, 'Cancelled', 'Settled'),
+    cancelledPending: await invoice('CXL-PEND', plain.id, 'Cancelled', 'Pending'), cancelledPart: await invoice('CXL-PART', plain.id, 'Cancelled', 'PartiallySettled'),
+    cancelledClosed: await invoice('CXL-DONE', plain.id, 'Cancelled', 'Cancelled'),
   };
   const settle = async (fy: FiscalYear, day: string, queueIds: string[], backed = false) => {
     const je = await w.journal({ fy, day, debit: w.asset, credit: w.revenue, amount: 6 * queueIds.length });
@@ -258,7 +260,10 @@ d('audit of old ledger data (read-only)', () => {
 
       // cogs-queue.
       const cogs = (id: string) => causes(r, 'cogs-queue', id);
-      expect([cogs(queues.post), cogs(queues.pre), cogs(queues.cancelled), cogs(queues.settled)]).toEqual([['open-post-baseline'], ['open-pre-baseline'], ['cancelled-open'], []]);
+      expect([cogs(queues.post), cogs(queues.pre), cogs(queues.settled)]).toEqual([['open-post-baseline'], ['open-pre-baseline'], []]);
+      // Of a cancelled invoice only Pending and PartiallySettled are open, as 11.I1 counts them.
+      expect([cogs(queues.cancelledPending), cogs(queues.cancelledPart), cogs(queues.cancelled), cogs(queues.cancelledClosed)])
+        .toEqual([['cancelled-open'], ['cancelled-open'], ['cancelled-settled'], []]);
       expect(find(r, 'cogs-queue', queues.post)[0]!.amount).toBe('8.00');
       expect([cogs(journals.unbacked), cogs(journals.backed), cogs(journals.closedYear), cogs(journals.shared), cogs(journals.valid)])
         .toEqual([['cancelled-jv-unbacked'], ['cancelled-jv-backed'], ['cancelled-jv-closed-year'], ['cancelled-jv-shared'], []]);
@@ -271,6 +276,17 @@ d('audit of old ledger data (read-only)', () => {
 
       // The audit really ran read-only: the same transaction refuses a write.
       await expect(tx.$executeRaw`UPDATE accounts SET name = name WHERE id = ${w.asset}`).rejects.toThrow(/read-only/);
+    });
+  }, 120_000);
+
+  it('forecasts a journal stamped with two wrong years as one journal with its whole amount', async () => {
+    await inRollback(async (tx) => {
+      const w = await createWorld(tx);
+      // No fiscal year covers 2510; the debit row is stamped 2501, the credit row 2524.
+      await w.journal({ fy: w.closed, day: '2510-03-01', debit: w.asset, credit: w.revenue, amount: 500, creditYear: w.open.id });
+      const r = await runLegacyAudit(tx, { only: ['class-forecast'], now: NOW });
+      const own = rowsOf(r, 'class-forecast').filter((x) => x.document === 'e11-fiscal-year-retag' && [w.closed.name, w.open.name].some((n) => x.fiscalYear?.includes(n)));
+      expect(own.map((x) => [x.cause, x.fiscalYear, x.count, x.amount])).toEqual([['closed-year', [w.closed.name, w.open.name].sort().join(' + '), 1, '500.00']]);
     });
   }, 120_000);
 });

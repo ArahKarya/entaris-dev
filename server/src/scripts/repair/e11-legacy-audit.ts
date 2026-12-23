@@ -9,7 +9,9 @@
 // available"; one that fails prints the database's message; the run goes on in both cases.
 //
 // With --out it writes one CSV and, when closed-year-snapshot ran, <out>.closed-years.csv: keep that file of
-// the first run (R0) for e11-closed-year-compare. Without --out it prints the first rows of each section.
+// the first run (R0) for e11-closed-year-compare. An existing <out>.closed-years.csv is never overwritten: the
+// run stops with exit 2 before it writes anything, so give each run its own --out. Without --out it prints the
+// first rows of each section.
 //
 // Options: --out file.csv   --section <id> (repeatable; all sections without it)
 // Exit code: 0 done (findings are not failures), 1 done but a section or a readiness check failed, 2 error.
@@ -22,7 +24,7 @@ import { writeFileSync } from 'node:fs';
 import { Prisma } from '@prisma/client';
 import { prisma } from '../../lib/prisma';
 import { legacyAuditCsv, parseLegacyAuditArgs, runLegacyAudit } from '../../services/audit/legacyAudit';
-import { closedYearSnapshotCsv } from '../../services/audit/legacyClosedYearCompare';
+import { writeClosedYearSnapshot } from '../../services/audit/legacyClosedYearCompare';
 
 const SHOWN = 10;
 
@@ -36,12 +38,10 @@ async function main(): Promise<number> {
     { timeout: 600_000, isolationLevel: Prisma.TransactionIsolationLevel.RepeatableRead },
   );
   if (opts.out) {
+    // The snapshot first: when it refuses, the CSV of the earlier run stays as it is too.
+    if (snapshot) console.log(`Closed years (keep for e11-closed-year-compare): ${writeClosedYearSnapshot(opts.out, snapshot)}`);
     writeFileSync(opts.out, legacyAuditCsv(sections), 'utf8');
     console.log(`CSV: ${opts.out}`);
-    if (snapshot) {
-      writeFileSync(`${opts.out}.closed-years.csv`, closedYearSnapshotCsv(snapshot), 'utf8');
-      console.log(`Closed years (keep for e11-closed-year-compare): ${opts.out}.closed-years.csv`);
-    }
   }
   for (const s of sections) {
     if (s.unavailable) {

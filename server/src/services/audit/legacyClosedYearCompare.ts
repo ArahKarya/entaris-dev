@@ -7,6 +7,7 @@
 // closed_at is no longer the one in the file was reopened in between (a reopen clears it, a new close
 // sets another): it is reported apart and never fails the comparison, because its figures may move.
 
+import { writeFileSync } from 'node:fs';
 import { parse } from 'csv-parse/sync';
 import { Prisma } from '@prisma/client';
 import { csvCell } from '../../utils/csv';
@@ -38,6 +39,21 @@ export function closedYearSnapshotCsv(s: ClosedYearSnapshot): string {
   ];
   const rows = s.years.flatMap((y) => [...side(y, 'now', y.now), ...(y.atClose ? side(y, 'at-close', y.atClose) : [])]);
   return `${[COLUMNS.join(','), line({ row: 'run', at: s.takenAt, sha256: snapshotHash(s) }), ...rows].join('\n')}\n`;
+}
+
+/**
+ * Writes the snapshot next to the audit's CSV and returns its path. Never over an existing file: that one may be
+ * the R0 snapshot, and a comparison with a later state would call a changed year identical.
+ */
+export function writeClosedYearSnapshot(out: string, s: ClosedYearSnapshot): string {
+  const file = `${out}.closed-years.csv`;
+  try {
+    writeFileSync(file, closedYearSnapshotCsv(s), { encoding: 'utf8', flag: 'wx' });
+  } catch (e) {
+    if ((e as NodeJS.ErrnoException).code !== 'EEXIST') throw e;
+    throw new Error(`${file} already exists and is not overwritten, it may be the snapshot of the first run (R0): use another --out`);
+  }
+  return file;
 }
 
 /** Reads the file back; refuses one that is not a snapshot, or whose rows no longer match its hash. */

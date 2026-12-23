@@ -1,10 +1,15 @@
+import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { describe, expect, it, vi } from 'vitest';
 import { Prisma } from '@prisma/client';
 import { LEGACY_AUDIT_SECTIONS, legacyAuditCsv, parseLegacyAuditArgs, runLegacyAudit } from '../legacyAudit';
 import { mismatchClass, periodClass, type JournalFacts } from '../legacyAuditLedger';
 import { cancelledSettlementsSql, cogsQueueSql } from '../legacyAuditSales';
 import { LEGACY_AUDIT_SECTION_IDS, finding, type AuditYear, type Tx } from '../legacyAuditTypes';
-import { closedYearSnapshotCsv, compareClosedYears, comparisonExitCode, parseClosedYearCompareArgs, parseClosedYearSnapshot } from '../legacyClosedYearCompare';
+import {
+  closedYearSnapshotCsv, compareClosedYears, comparisonExitCode, parseClosedYearCompareArgs, parseClosedYearSnapshot, writeClosedYearSnapshot,
+} from '../legacyClosedYearCompare';
 import { lateJournalsSql, lateLedgerSql, yearSnapshotSql, type ClosedYearSnapshot, type SnapshotYear } from '../legacyClosedYears';
 
 const year = (n: number, isClosed: boolean): AuditYear => ({
@@ -98,6 +103,22 @@ describe('closed-year snapshot file and comparison', () => {
     expect(() => parseClosedYearSnapshot(csv.replace(',90.00,0.00,\n', ',91.00,0.00,\n'))).toThrow(/does not match its own hash/);
     expect(() => parseClosedYearSnapshot(csv.split('\n').slice(0, -2).join('\n'))).toThrow(/does not match its own hash/);
     expect(() => parseClosedYearSnapshot(legacyAuditCsv([]))).toThrow(/Not a closed-year snapshot/);
+  });
+
+  it('never writes over a snapshot that is already there', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'legacy-audit-'));
+    try {
+      const out = join(dir, 'legacy-audit.csv');
+      const first = snapshot(closed());
+      const file = writeClosedYearSnapshot(out, first);
+      expect(file).toBe(`${out}.closed-years.csv`);
+      expect(() => writeClosedYearSnapshot(out, snapshot(closed({ now: [account('1', 7, 0)] })))).toThrow(/already exists.*another --out/);
+      expect(readFileSync(file, 'utf8')).toBe(closedYearSnapshotCsv(first));
+      // Any other failure to write keeps its own message.
+      expect(() => writeClosedYearSnapshot(join(dir, 'missing', 'a.csv'), first)).toThrow(/ENOENT/);
+    } finally {
+      rmSync(dir, { recursive: true });
+    }
   });
 
   it('fails only for a year that stayed closed and changed', () => {

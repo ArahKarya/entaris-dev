@@ -1,7 +1,8 @@
 // The cogs-queue and sales-totals sections of the audit of old ledger data (plan step 11, PR-11.0a).
-//   cogs-queue    the old COGS queue: rows of cancelled invoices that are still there, open rows of active
-//                 invoices before or after the item's ValuationBaseline, and the active settlement
-//                 journals of cancelled invoices (open questions #7 and #18; E3-R17)
+//   cogs-queue    the old COGS queue: rows of cancelled invoices that are still open or were settled and
+//                 never closed, open rows of active invoices before or after the item's
+//                 ValuationBaseline, and the active settlement journals of cancelled invoices (open
+//                 questions #7 and #18; E3-R17)
 //   sales-totals  per sales document table, active documents with a negative total and whether the CHECK
 //                 on it is validated (open question #12); the documents themselves are listed by
 //                 e8-sales-payment-audit, whose query is used here
@@ -19,6 +20,8 @@ interface QueueRow {
   itemId: string; item: string; average: string; stock: string; year: string;
 }
 
+const OPEN_QUEUE_STATUSES: readonly string[] = ['Pending', 'PartiallySettled'];
+
 /** Queue rows still open, and those of a cancelled invoice that were not closed with it. */
 export const cogsQueueSql = (): Prisma.Sql => Prisma.sql`
   SELECT q.id, si.invoice_number AS invoice, si.date, si.status::text AS "invoiceStatus", q.status, q.qty_pending::text AS pending,
@@ -28,7 +31,7 @@ export const cogsQueueSql = (): Prisma.Sql => Prisma.sql`
     JOIN sales_invoices si ON si.id = q.sales_invoice_id
     JOIN inventory_items i ON i.id = q.inventory_item_id
     JOIN fiscal_years fy ON fy.id = q.fiscal_year_id
-   WHERE q.status IN ('Pending', 'PartiallySettled') OR (si.status = 'Cancelled' AND q.status <> 'Cancelled')
+   WHERE q.status IN (${Prisma.join([...OPEN_QUEUE_STATUSES])}) OR (si.status = 'Cancelled' AND q.status <> 'Cancelled')
    ORDER BY i.code, si.date, q.id`;
 
 interface SettleJournalRow {
@@ -53,7 +56,7 @@ export const cancelledSettlementsSql = (): Prisma.Sql => Prisma.sql`
    ORDER BY je.date, je.entry_number`;
 
 function queueCause(r: QueueRow, baselineDay: string | undefined): string {
-  if (r.invoiceStatus === 'Cancelled') return 'cancelled-open';
+  if (r.invoiceStatus === 'Cancelled') return OPEN_QUEUE_STATUSES.includes(r.status) ? 'cancelled-open' : 'cancelled-settled';
   return baselineDay !== undefined && businessDay(r.date) < baselineDay ? 'open-pre-baseline' : 'open-post-baseline';
 }
 

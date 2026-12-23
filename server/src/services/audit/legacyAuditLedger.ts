@@ -12,7 +12,7 @@ import { findFixedAssetRegisterDiffs } from '../assets/fixedAssetRegisterCheck';
 import { findEmployeeAdvanceDiffs } from '../employeeAdvanceCheck';
 import { findGuaranteeRegisterDiffs } from '../guarantees/guaranteeRegisterCheck';
 import { findInventoryGlDiffs } from '../inventory/inventoryGlCheck';
-import { findAleFiscalYearMismatches } from '../ledger/aleFiscalYearCheck';
+import { findAleFiscalYearMismatches, type AleFiscalYearMismatch } from '../ledger/aleFiscalYearCheck';
 import { findAleJournalMismatches, type AleMismatchCause } from '../ledger/aleSyncCheck';
 import { findApSubledgerDiffs, findArSubledgerDiffs, findCustomerDepositDiffs, type PartySubledgerDiff } from '../ledger/arSubledgerCheck';
 import { findAccountBalanceDrift } from '../ledger/storedBalances';
@@ -210,6 +210,15 @@ const FORECAST_NOTE: Record<ForecastClass, string> = {
   'handled-elsewhere': 'belongs to another repair, or waits for the fiscal year repair',
 };
 
+/** One journal can miss in several years at once; it is one candidate of the repair, with the debit of all its groups. */
+function retagCandidates(misdated: readonly AleFiscalYearMismatch[]): { journalId: string; storedYears: string; debit: Money }[] {
+  const byJournal = new Map<string, AleFiscalYearMismatch[]>();
+  for (const m of misdated) byJournal.set(m.journalId, [...(byJournal.get(m.journalId) ?? []), m]);
+  return [...byJournal].map(([journalId, own]) => ({
+    journalId, storedYears: [...new Set(own.map((m) => m.storedYear))].sort().join(' + '), debit: own.reduce((s, m) => s.add(m.debit), ZERO),
+  }));
+}
+
 /** class-forecast: per repair, cause, class and year of the journal, how many journals and how much. */
 export async function classForecast(tx: Tx): Promise<LegacyFinding[]> {
   const years = await loadAuditYears(tx);
@@ -228,10 +237,9 @@ export async function classForecast(tx: Tx): Promise<LegacyFinding[]> {
       cls: mismatchClass(cause, factsOf(m.journalId), years, lockDay), year: m.fiscalYearName, amount: m.difference,
     };
   });
-  // One journal can miss in several years at once; it is one candidate of the repair.
-  const retag = [...new Map(misdated.map((m) => [m.journalId, m])).values()].map((m) => ({
+  const retag = retagCandidates(misdated).map((m) => ({
     script: 'e11-fiscal-year-retag', cause: 'fiscal-year-differs', cls: periodClass(factsOf(m.journalId), years, lockDay) ?? 'repair' as const,
-    year: m.storedYear as string | null, amount: m.debit,
+    year: m.storedYears as string | null, amount: m.debit,
   }));
   const rows = [...ledger, ...retag];
   return [...new Set(rows.map((r) => r.cls))].sort().flatMap((cls) => grouped(cls, rows.filter((r) => r.cls === cls),
