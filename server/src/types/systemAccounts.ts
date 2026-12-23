@@ -223,6 +223,16 @@ export const SYSTEM_ACCOUNT_ROLES = {
     usage: 'manual' as RoleUsage,
     expectedRootType: 'EXPENSE' as const,
   },
+  // Optional like PRODUCTION_VARIANCE: only a disposal needs it (E8-R3), nothing else is blocked.
+  ASSET_DISPOSAL_GAIN_LOSS: {
+    key: 'ASSET_DISPOSAL_GAIN_LOSS',
+    label: 'Laba/Rugi Pelepasan Aset',
+    description: 'Selisih hasil jual dan nilai buku aset yang dilepas: rugi di debit, laba di kredit',
+    multiAccount: false,
+    required: false,
+    usage: 'posting' as RoleUsage,
+    expectedRootType: 'EXPENSE' as const,
+  },
 
   // Biaya Bank & Bunga
   BANK_CHARGE: {
@@ -310,6 +320,17 @@ export const SYSTEM_ACCOUNT_ROLES = {
     multiAccount: false,
     required: false,
     usage: 'manual' as RoleUsage,
+    expectedRootType: 'LIABILITY' as const,
+  },
+  // No default account: the accountant creates a dedicated one and maps it (step 10 #11). While it is
+  // unmapped a reimbursement stays an expense on its payment day.
+  EMPLOYEE_REIMBURSE_PAYABLE: {
+    key: 'EMPLOYEE_REIMBURSE_PAYABLE',
+    label: 'Hutang Reimburse Karyawan',
+    description: 'Belanja karyawan yang belum diganti perusahaan; pakai akun khusus, tidak dibagi dengan peran lain',
+    multiAccount: false,
+    required: false,
+    usage: 'posting' as RoleUsage,
     expectedRootType: 'LIABILITY' as const,
   },
 
@@ -433,6 +454,7 @@ export const POSTING_SYSTEM_ROLES = [
   'COGS', 'OPENING_EQUITY', 'RETAINED_EARNINGS', 'CURRENT_PROFIT', 'TAX_OUTPUT', 'ACCRUED_PAYABLE',
   'PROJECT_GUARANTEE', 'INVENTORY_VARIANCE', 'OTHER_EXPENSE', 'EMPLOYEE_ADVANCE',
   'SALES_RETURN', 'PRODUCTION_CONVERSION', 'PRODUCTION_VARIANCE', 'PURCHASE_PRICE_VARIANCE', 'ROUNDING_ACCOUNT',
+  'ASSET_DISPOSAL_GAIN_LOSS', 'EMPLOYEE_REIMBURSE_PAYABLE',
 ] as const satisfies readonly SystemAccountRole[];
 
 /**
@@ -444,6 +466,7 @@ export const POSTING_SYSTEM_ROLES = [
 export const EXCLUSIVE_MAPPING_ROLES = [
   'AR', 'AP', 'INVENTORY', 'VENDOR_DEPOSIT', 'CUSTOMER_DEPOSIT', 'ACCRUED_PAYABLE',
   'SALES', 'COGS', 'TAX_INPUT', 'TAX_OUTPUT', 'RETAINED_EARNINGS', 'CURRENT_PROFIT',
+  'EMPLOYEE_REIMBURSE_PAYABLE',
 ] as const satisfies readonly SystemAccountRole[];
 
 export const ALL_SYSTEM_ROLES = Object.keys(SYSTEM_ACCOUNT_ROLES) as SystemAccountRole[];

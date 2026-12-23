@@ -55,6 +55,8 @@ const IGNORED = new Set<string>([
   'releaseDepositCreditInTx: part {0} of credit {1} is not within (0, {2})',
   // Programming error at module load (duplicate year-close check id), never reaches a client.
   'Close check {0} is already registered',
+  // Programming error of the reserveDocumentNumbers callers (utils/documentNumber.ts), never reaches a client.
+  'reserveDocumentNumbers: count "{0}" must be a whole number >= 0',
   // Programming errors of the sourceKey builders (services/ledger/journalSource.ts sourceKeys), never reach a client.
   'sourceKey part "{0}" must be non-empty and contain no ":"',
   'sourceKey day "{0}" must be YYYY-MM-DD',

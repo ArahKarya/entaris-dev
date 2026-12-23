@@ -12,17 +12,76 @@ import { businessYearMonth } from './businessDate';
  */
 export async function generateDocumentNumber(
   tx: Prisma.TransactionClient,
-  prefix: 'JV' | 'SI' | 'PI' | 'PAY' | 'SM' | 'PR' | 'OB' | 'SO' | 'QO' | 'INQ' | 'ST' | 'DO' | 'STT' | 'PO' | 'PSN' | 'RN' | 'RB' | 'UJ' | 'PP' | 'DPR' | 'DKB' | 'PRO' | 'ARJ',
+  prefix: 'JV' | 'SI' | 'PI' | 'PAY' | 'SM' | 'PR' | 'OB' | 'SO' | 'QO' | 'INQ' | 'ST' | 'DO' | 'STT' | 'PO' | 'PSN' | 'RN' | 'RB' | 'UJ' | 'PP' | 'DPR' | 'DKB' | 'PRO' | 'ARJ' | 'DEP' | 'FA',
   date: Date,
   fiscalYearId: string
 ): Promise<string> {
-  // Series month = business-day month (WIB), independent of the host TZ.
-  const { year, month } = businessYearMonth(date);
-  const monthStr = String(month).padStart(2, '0');
-  const yearMonth = `${year}${monthStr}`;
+  const yearMonth = seriesMonth(date);
+  await lockSeries(tx, prefix, yearMonth);
+  return documentNumber(prefix, yearMonth, (await lastSeriesNumber(tx, prefix, yearMonth)) + 1);
+}
 
-  // Use a deterministic advisory lock key per (prefix, yearMonth)
-  // FNV-1a-like hash to avoid collisions between different prefix+month combos
+type DocumentPrefix = Parameters<typeof generateDocumentNumber>[1];
+
+export interface NumberReservation {
+  prefix: DocumentPrefix;
+  /** Its business month (WIB) picks the series. */
+  date: Date;
+  /** How many numbers to take; 0 takes none. */
+  count: number;
+}
+
+/**
+ * Takes several numbers at once, one array per request in input order. The series locks are taken
+ * sorted by prefix then month whatever the input order, and each series is scanned once; requests
+ * for the same series share it without overlap.
+ *
+ * For a transaction that posts journals of several months (plan step 10 §2.2). postJournal takes a
+ * number and then the account rows, so a second journal would ask for another month's lock while
+ * holding the first one's accounts. Order instead: document rows, fiscal year, all numbers here,
+ * lockAccounts over all accounts once, then postJournal with entryNumber. When a journal touches a
+ * receivable account, call lockArAccounts before this (step 8 §2.2).
+ *
+ * The numbers are not written anywhere: until the documents that use them exist, a second call for
+ * the same series in this transaction returns the same numbers. Reserve all of them in one call.
+ */
+export async function reserveDocumentNumbers(
+  tx: Prisma.TransactionClient,
+  requests: readonly NumberReservation[],
+): Promise<string[][]> {
+  const wanted = requests.map((r) => {
+    if (!Number.isInteger(r.count) || r.count < 0) throw new Error(`reserveDocumentNumbers: count "${r.count}" must be a whole number >= 0`);
+    const yearMonth = seriesMonth(r.date);
+    return { prefix: r.prefix, yearMonth, count: r.count, key: `${r.prefix}-${yearMonth}` };
+  });
+  const series = [...new Map(wanted.filter((w) => w.count > 0).map((w) => [w.key, w])).values()].sort(
+    (a, b) => compareText(a.prefix, b.prefix) || compareText(a.yearMonth, b.yearMonth),
+  );
+  for (const s of series) await lockSeries(tx, s.prefix, s.yearMonth);
+  const last = new Map<string, number>();
+  for (const s of series) last.set(s.key, await lastSeriesNumber(tx, s.prefix, s.yearMonth));
+
+  return wanted.map((w) => {
+    const from = last.get(w.key) ?? 0;
+    last.set(w.key, from + w.count);
+    return Array.from({ length: w.count }, (_, i) => documentNumber(w.prefix, w.yearMonth, from + i + 1));
+  });
+}
+
+const compareText = (a: string, b: string): number => (a < b ? -1 : a > b ? 1 : 0);
+
+/** YYYYMM of the business day (WIB), independent of the host TZ. */
+function seriesMonth(date: Date): string {
+  const { year, month } = businessYearMonth(date);
+  return `${year}${String(month).padStart(2, '0')}`;
+}
+
+const documentNumber = (prefix: DocumentPrefix, yearMonth: string, n: number): string =>
+  `${prefix}-${yearMonth}-${String(n).padStart(4, '0')}`;
+
+/** Takes the advisory lock of one (prefix, yearMonth) series, held until the transaction ends. */
+async function lockSeries(tx: Prisma.TransactionClient, prefix: DocumentPrefix, yearMonth: string): Promise<void> {
+  // Deterministic key per (prefix, yearMonth), FNV-1a-like to avoid collisions between combos.
   const key = `${prefix}-${yearMonth}`;
   let hash = 2166136261;
   for (let i = 0; i < key.length; i++) {
@@ -31,7 +90,10 @@ export async function generateDocumentNumber(
   }
   const lockKey = hash % 2147483647; // ensure fits in PostgreSQL int4
   await tx.$executeRaw`SELECT pg_advisory_xact_lock(${lockKey})`;
+}
 
+/** Highest number used in the series, 0 when it is empty. Call under lockSeries. */
+async function lastSeriesNumber(tx: Prisma.TransactionClient, prefix: DocumentPrefix, yearMonth: string): Promise<number> {
   // Find the highest number already used in this (prefix, yearMonth) series.
   // The series prefix embeds year+month, so no date/fiscalYear filter is needed
   // (and deleted/backdated rows can never cause collisions).
@@ -49,13 +111,11 @@ export async function generateDocumentNumber(
         await maxNumericSuffix(tx, journals.table, journals.column, `JV-COGS-${seriesPrefix}`),
       );
 
-  return `${prefix}-${yearMonth}-${String(Math.max(documentMax, journalMax) + 1).padStart(4, '0')}`;
+  return Math.max(documentMax, journalMax);
 }
 
-type DocumentPrefix = Parameters<typeof generateDocumentNumber>[1];
-
 /** Prefixes whose journals are not named after the document number. */
-const OWN_JOURNAL_NAME = new Set<DocumentPrefix>(['JV', 'OB', 'DPR', 'DKB', 'PRO']);
+const OWN_JOURNAL_NAME = new Set<DocumentPrefix>(['JV', 'OB', 'DPR', 'DKB', 'PRO', 'DEP', 'FA']);
 
 const source = (table: string, column: string) => ({
   table: Prisma.raw(`"${table}"`),
@@ -87,6 +147,10 @@ const SERIES_SOURCE: Record<DocumentPrefix, { table: Prisma.Sql; column: Prisma.
   DKB: source('cash_book_drafts', 'draft_number'),
   JV: source('journal_entries', 'entry_number'),
   OB: source('journal_entries', 'entry_number'),
+  // DEP: month of the journal date. FA: month the asset is registered. Numbers from before these
+  // series (DEP-000123, FA-0009) have no month part, so they never match and stay as they are.
+  DEP: source('journal_entries', 'entry_number'),
+  FA: source('fixed_assets', 'asset_number'),
 };
 
 /**
