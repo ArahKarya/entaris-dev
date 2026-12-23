@@ -25,7 +25,7 @@ vi.mock('../../services/paymentRequestNotify', () => ({ dispatchPaymentRequestEv
 
 import paymentRequestsRouter from '../../routes/paymentRequests';
 import systemAccountsRouter from '../../routes/systemAccounts';
-import { manualJournalRule } from '../../services/ledger/accountGuard';
+import { DOCUMENT_RULE } from '../../services/ledger/accountGuard';
 import { accountBalancesAsOf } from '../../services/ledger/ledgerQueries';
 import { postJournal } from '../../services/ledger/postJournal';
 import { findReimbursePayableDiffs } from '../../services/paymentRequest/reimbursePayableCheck';
@@ -175,7 +175,8 @@ d('reimbursement booked on approval (E8-R9)', () => {
         journals: [{ kind: 'ACCRUAL' }],
       });
       const { journal } = await pay(tx, w, r, `${Y}-10-05`);
-      expect(journal.items.map((i) => [i.accountId, Number(i.debit), Number(i.credit)])).toEqual([
+      const items = await tx.journalItem.findMany({ where: { journalEntryId: journal.id }, orderBy: { debit: 'desc' } });
+      expect(items.map((i) => [i.accountId, Number(i.debit), Number(i.credit)])).toEqual([
         [w.registers.reimbursePayable.id, 3 * JT, 0], [w.accounts.cash.id, 0, 3 * JT],
       ]);
       const [accrual] = await tx.journalEntry.findMany({ where: { paymentRequestJournal: { paymentRequestId: r.id } } });
@@ -463,8 +464,9 @@ d('findReimbursePayableDiffs', () => {
       expect(await findReimbursePayableDiffs(tx, { asOf: `${Y}-12-31` })).toEqual([]);
       expect(await findReimbursePayableDiffs(tx, { asOf: day })).toEqual([]);
 
+      // Posted with DOCUMENT_RULE: the register account guard closes the payable to manual journals (10.G1).
       const { journal } = await postJournal(tx, {
-        date: utc(`${NEXT}-01-11`), narration: 'IT-RA manual', sourceType: 'MANUAL', createdBy: w.userId, accountRule: manualJournalRule(true), partyRule: 'off',
+        date: utc(`${NEXT}-01-11`), narration: 'IT-RA manual', sourceType: 'MANUAL', createdBy: w.userId, accountRule: DOCUMENT_RULE, partyRule: 'off',
         lines: [{ accountId: w.accounts.expense.id, debit: 2 * JT, credit: 0 }, { accountId: w.registers.reimbursePayable.id, debit: 0, credit: 2 * JT }],
       });
       const [row] = await findReimbursePayableDiffs(tx, { asOf: `${NEXT}-01-11` });
