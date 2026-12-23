@@ -8,6 +8,8 @@ import {
   APPROVED_HASH_LENGTH, approvalHashOf, approvalProblems, decisionKeys, decisionProblems, findApprovedRuns, isWriteDecision, matchApproval,
   needsDecisions, nextAttempt, parseDecisionsCsv, reuseProblem, takesDecision, type ApprovedRow, type RepairDecision, type RowMatch,
 } from '../../../services/repair/repairApproval';
+import { registryEntry, type RepairRegistryEntry } from '../../../services/repair/registry';
+import { endRun, startRun } from '../../../services/repair/repairAudit';
 import {
   RepairBatchError, acquireRunLock, assertWriteFreeze, runBatchTx, withRepairBatch,
   type RepairRunContext, type RepairStep, type RowOutcome,
@@ -19,6 +21,7 @@ import {
 import {
   approvalRows, buildRepairPlan, defaultDecision, needsApproval, readPlanTx, type ImpactRow, type RepairPlan, type RepairPlanRow, type Tx,
 } from '../../../services/repair/repairPlan';
+import { undoRun, type UndoHandlers } from '../../../services/repair/repairUndo';
 
 export interface RepairArgs {
   mode: 'dry-run' | 'apply' | 'undo';
@@ -61,9 +64,11 @@ export interface RepairScript {
    */
   impact?(tx: Tx, item: ApprovedRow, input: PlanInput): Promise<ImpactRow[]>;
   step: RepairStep;
+  /** How each undo kind the step records is taken back (repairUndo.ts); without it --undo is refused. */
+  undo?: UndoHandlers;
 }
 
-/** Audit of a run (repairAudit.ts and repairUndo.ts, PR-11.F1b). Without it the CLI refuses --apply and --undo. */
+/** Audit of a run: startRun and endRun of repairAudit.ts, or the stand-in of a test. */
 export interface RepairRunAudit {
   /** Own transaction, before the first batch. A resume calls it again with the runId that already has its REPAIR_RUN row. */
   startRun(ctx: RepairRunContext, plan: RepairPlan, matches: readonly RowMatch[]): Promise<void>;
@@ -72,6 +77,8 @@ export interface RepairRunAudit {
 
 export interface RepairCliDeps {
   audit?: RepairRunAudit;
+  /** Entry of a script outside REPAIR_REGISTRY (a test's own). */
+  registry?: readonly RepairRegistryEntry[];
   now?: () => Date;
   log?: (line: string) => void;
 }
@@ -342,6 +349,26 @@ async function apply(s: Session, audit: RepairRunAudit): Promise<number> {
   }
 }
 
+/** Takes a run back. Exit 1 when irreversible rows stay repaired. */
+async function undo(s: Session, blockedBy: readonly string[]): Promise<number> {
+  const { args, script } = s;
+  if (!script.undo) throw new Error(`${script.name} has no undo`);
+  const operatorId = await findOperator(args.operatorUser ?? '');
+  const lock = await acquireRunLock(script.name);
+  if (!lock) throw new Error(`Another run of ${script.name} is active`);
+  try {
+    const { undone, left } = await undoRun(args.undoRunId ?? '', script.undo, {
+      script: script.name, approvedBy: args.approvedBy ?? '', approvalRef: args.approvalRef ?? '', operatorId, now: s.now, blockedBy, lock,
+      transaction: runBatchTx,
+    });
+    s.log(`Run ${args.undoRunId} undone: ${undone.length} change(s) taken back. Repairing its rows again needs a new dry run and a new memo.`);
+    if (left.length > 0) s.log(`Irreversible, still repaired (${left.length}): ${left.join(', ')}`);
+    return left.length > 0 ? 1 : 0;
+  } finally {
+    await lock.release();
+  }
+}
+
 /** Exit code: 0 done, 1 done with rows left for review or skipped, 2 error, 3 every row approved for writing changed since the plan. */
 export async function runRepairCli(script: RepairScript, argv: readonly string[], deps: RepairCliDeps = {}): Promise<number> {
   const log = deps.log ?? console.log;
@@ -356,9 +383,9 @@ export async function runRepairCli(script: RepairScript, argv: readonly string[]
       decisions: file === null ? [] : parseDecisionsCsv(file), listed: file === null ? null : decisionKeys(file),
     };
     if (args.mode === 'dry-run') return await dryRun(session);
-    // Every write is audited: without the run audit (PR-11.F1b) nothing may be applied or undone.
-    if (args.mode === 'undo' || !deps.audit) throw new Error(`--${args.mode} needs the run audit, which is not connected`);
-    return await apply(session, deps.audit);
+    const entry = registryEntry(script.name, deps.registry);
+    if (!entry) throw new Error(`${script.name} is not in services/repair/registry.ts; --${args.mode} is refused`);
+    return args.mode === 'undo' ? await undo(session, entry.undoBlockedBy) : await apply(session, deps.audit ?? { startRun, endRun });
   } catch (e) {
     log(`Error: ${e instanceof Error ? e.message : String(e)}`);
     return 2;

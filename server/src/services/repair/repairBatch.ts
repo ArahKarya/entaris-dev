@@ -5,7 +5,8 @@ import { prisma } from '../../lib/prisma';
 import { hasSqlState } from '../../utils/errors';
 import { findAleJournalMismatches, type AleMismatchRow } from '../ledger/aleSyncCheck';
 import { findUnbalancedAleGroups } from '../ledger/ledgerAudit/sections/aleGroups';
-import { mayWrite, type ApprovedRow } from './repairApproval';
+import { mayWrite, takesDecision, type ApprovedRow } from './repairApproval';
+import { decisionOf, recordRepairDecision } from './repairDecisions';
 import type { Tx } from './repairPlan';
 
 /** The session lock that keeps a second run of the same script out. */
@@ -34,6 +35,8 @@ export interface RepairRunContext {
   lock: RunLock;
   /** One batch transaction: runBatchTx, or the rolled-back transaction of a test. */
   transaction: <T>(fn: (tx: Tx) => Promise<T>) => Promise<T>;
+  /** Key of the plan row being applied, set by withRepairBatch: the audit rows of its changes carry it. */
+  rowKey?: string;
 }
 
 /** Journals a step touched or created, for the ledger postcondition. */
@@ -50,6 +53,7 @@ export interface RepairStep {
   current(tx: Tx, items: readonly ApprovedRow[]): Promise<ReadonlyMap<string, string>>;
   /** Existing journals the row touches (their causes are compared before and after). */
   journalIds?(item: ApprovedRow): readonly string[];
+  /** Writes one row and records every change with recordRepairItem, passing on this `ctx` (it names the row). */
   apply(tx: Tx, item: ApprovedRow, ctx: RepairRunContext): Promise<StepResult | void>;
   /** Once per batch after its rows, e.g. stored balances by delta. Throw to roll the batch back. */
   finish?(tx: Tx, applied: readonly ApprovedRow[], ctx: RepairRunContext): Promise<StepResult | void>;
@@ -166,10 +170,25 @@ async function assertLedgerSound(tx: Tx, journalIds: readonly string[], before: 
   if (problems.length > 0) throw new Error(`Ledger postcondition failed, the batch was rolled back: ${problems.join('; ')}`);
 }
 
-async function runBatch(ctx: RepairRunContext, items: readonly ApprovedRow[], step: RepairStep, frozen: boolean): Promise<RowOutcome[]> {
-  await ctx.lock.assertHeld();
-  return ctx.transaction(async (tx) => {
-    await tx.$queryRaw`SELECT set_config('lock_timeout', ${LOCK_TIMEOUT}, true), set_config('statement_timeout', ${STATEMENT_TIMEOUT}, true)`;
+/** One transaction of a run: the run lock is still held, the limits above, and a retry after a conflict. */
+export function runLimitedTx<T>(ctx: Pick<RepairRunContext, 'lock' | 'transaction'>, fn: (tx: Tx) => Promise<T>): Promise<T> {
+  return withRetry(async () => {
+    await ctx.lock.assertHeld();
+    return ctx.transaction(async (tx) => {
+      await tx.$queryRaw`SELECT set_config('lock_timeout', ${LOCK_TIMEOUT}, true), set_config('statement_timeout', ${STATEMENT_TIMEOUT}, true)`;
+      return fn(tx);
+    });
+  });
+}
+
+/** Applies one row; a row that waited for the accountant leaves its decision, also one that changes no data ('accept'). */
+async function applyRow(tx: Tx, ctx: RepairRunContext, item: ApprovedRow, step: RepairStep): Promise<StepResult | void> {
+  if (takesDecision(item.row)) await recordRepairDecision(tx, ctx, decisionOf(item));
+  return step.apply(tx, item, { ...ctx, rowKey: item.row.key });
+}
+
+function runBatch(ctx: RepairRunContext, items: readonly ApprovedRow[], step: RepairStep, frozen: boolean): Promise<RowOutcome[]> {
+  return runLimitedTx(ctx, async (tx) => {
     if (frozen) await assertWriteFreeze(tx, ctx);
     await step.lock(tx, items);
     const current = await step.current(tx, items);
@@ -177,7 +196,7 @@ async function runBatch(ctx: RepairRunContext, items: readonly ApprovedRow[], st
     const known = same.flatMap((i) => step.journalIds?.(i) ?? []);
     const before = step.ledger && known.length > 0 ? await mismatchesOf(tx, known) : new Map<string, AleMismatchRow>();
     const results: (StepResult | void)[] = [];
-    for (const item of same) results.push(await step.apply(tx, item, ctx));
+    for (const item of same) results.push(await applyRow(tx, ctx, item, step));
     if (same.length > 0) results.push(await step.finish?.(tx, same, ctx));
     if (step.ledger) {
       const touched = [...new Set([...known, ...results.flatMap((r) => r?.journalIds ?? [])])];
@@ -212,7 +231,7 @@ export async function withRepairBatch(ctx: RepairRunContext, rows: readonly Appr
   for (let at = 0; at < rows.length; at += ctx.batchSize) {
     const items = rows.slice(at, at + ctx.batchSize);
     try {
-      outcomes = [...outcomes, ...(await withRetry(() => runBatch(ctx, items, step, frozen)))];
+      outcomes = [...outcomes, ...(await runBatch(ctx, items, step, frozen))];
     } catch (e) {
       throw new RepairBatchError(e instanceof Error ? e.message : String(e), outcomes, e);
     }

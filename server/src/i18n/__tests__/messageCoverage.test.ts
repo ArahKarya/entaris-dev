@@ -119,6 +119,7 @@ const IGNORED = new Set<string>([
   'Other sessions are connected; stop the application first: {0}',
   'Ledger postcondition failed, the batch was rolled back: {0}',
   'Rows without an approval reached the batch: {0}',
+  'Undo refused: {0}',
   'corrections CSV line {0}: {1}',
   'DATABASE_URL is not set.',
   'Repair plan keys repeat or hold ":" or a space: {0}',
