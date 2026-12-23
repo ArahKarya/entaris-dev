@@ -386,7 +386,9 @@ export async function registerFixedAssetsInTx(
   await assertRegistrationAccounts(tx, inputs, inRow);
   for (const day of new Set(plans.flatMap((p) => p.openingDay ?? []))) await settleOpeningDay(tx, day, actorId);
   await assertClaimsInLedger(tx, plans.flatMap((p, row) => (p.claims ?? []).map((c) => ({ ...c, row }))), inRow);
-  await assertNoDuplicates(tx, inputs, plans, inRow);
+  await assertNotInLedger(tx, inputs.flatMap((input, row) => (plans[row].refuseDuplicate
+    ? [{ row, name: input.name, accountId: input.assetAccountId, cost: assetFigures(input).cost }]
+    : [])), inRow);
 
   const registered: RegisteredAsset[] = [];
   for (const [index, input] of inputs.entries()) {
@@ -419,22 +421,6 @@ async function assertRegistrationAccounts(tx: Tx, inputs: readonly RegisterFixed
       if (input.acquisition.source === 'NEW_JOURNAL') await check(input.acquisition.counterAccountId, ACQUISITION_COUNTER_RULE);
     });
   }
-}
-
-/**
- * assertNotInLedger for the cheapest asset per account, which stands for the others: an opening journal
- * and its asset leave the unregistered balance as it was.
- */
-async function assertNoDuplicates(
-  tx: Tx, inputs: readonly RegisterFixedAssetInput[], plans: readonly RegistrationPlan[], inRow: RowScope,
-): Promise<void> {
-  const cheapest = new Map<string, { row: number; cost: Decimal }>();
-  for (const [row, input] of inputs.entries()) {
-    const { cost } = assetFigures(input);
-    const known = cheapest.get(input.assetAccountId);
-    if (plans[row].refuseDuplicate && (!known || cost.lessThan(known.cost))) cheapest.set(input.assetAccountId, { row, cost });
-  }
-  for (const [accountId, { row, cost }] of cheapest) await inRow(row, () => assertNotInLedger(tx, accountId, cost));
 }
 
 /**

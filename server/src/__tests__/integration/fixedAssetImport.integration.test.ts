@@ -192,6 +192,7 @@ d('a file of opening balances', () => {
   it('a balance the ledger may hold already waits for one confirmation of the file (409)', async () => {
     await inWorld(async (tx, w) => {
       await imported(tx, w, 100 * JT, 48 * JT);
+      // 'Besar' costs more than the balance, so only 'Kecil' can be part of it.
       const rows = [machine(w, 'Besar', { acquisitionCost: 101 * JT }), machine(w, 'Kecil')];
       const asked = await importFile(w, OPENING, rows);
       expect(asked).toMatchObject(refused(OPENING_MAY_DUPLICATE, 409));
@@ -200,6 +201,44 @@ d('a file of opening balances', () => {
       expectImported(await importFile(w, { ...OPENING, confirmNotInGl: true }, rows), 2);
       // The imported balance is still there for its own assets.
       expectImported(await importFile(w, IN_GL, [machine(w, 'Lama', { acquisitionCost: 100 * JT, openingAccumulated: 48 * JT })]), 1);
+    });
+  });
+
+  it('the confirmation of the file is asked for every asset it covers, on every account', async () => {
+    await inWorld(async (tx, w) => {
+      const vehicles = await leaf(tx, 'KENDARAAN', 'ASSET', 'NON_CURRENT_ASSET', 'INVESTING');
+      await tx.systemAccountMapping.create({ data: { role: 'FIXED_ASSET', accountId: vehicles.id, sortOrder: 901 } });
+      systemAccounts.invalidateCache();
+      await imported(tx, w, 100 * JT, 48 * JT);
+      await postReportJournal(tx, w, { at: CUTOVER, lines: [{ accountId: vehicles.id, debit: 60 * JT }, { accountId: w.accounts.capital.id, credit: 60 * JT }] });
+      const titleOf = async (id: string) => {
+        const a = await tx.account.findUniqueOrThrow({ where: { id } });
+        return `${a.accountNumber} ${a.name}`;
+      };
+      const [machines, cars] = [await titleOf(w.registers.fixedAsset.id), await titleOf(vehicles.id)];
+      const laptop = machine(w, 'Laptop', { acquisitionCost: 10 * JT, openingAccumulated: 0 });
+      const press = machine(w, 'Mesin', { acquisitionCost: 100 * JT, openingAccumulated: 48 * JT });
+      const car = machine(w, 'Mobil', { assetAccountId: vehicles.id, openingAccumulated: 0 });
+
+      const asked = await importFile(w, OPENING, [laptop, machine(w, 'Besar', { acquisitionCost: 101 * JT }), press, car]);
+      expect(asked).toMatchObject(refused(OPENING_MAY_DUPLICATE, 409));
+      const listed = `${machines} (Rp 100.000.000): #3 Mesin, #1 Laptop; ${cars} (Rp 60.000.000): #4 Mobil.`;
+      expect(asked.body.error).toMatch(/^3 aset mungkin sudah ada di buku besar/);
+      expect(asked.body.error).toContain(listed);
+      expect(asked.body.error).toContain('Konfirmasi berlaku untuk semua aset di berkas ini');
+      const english = translateMessage(asked.body.error, 'en');
+      expect(english).toMatch(/^3 assets may be in the ledger already/);
+      expect(english).toContain(listed);
+
+      // Past 20 names the rest is counted; the most expensive asset is named wherever it stands in the file.
+      const many = await importFile(w, OPENING, [...Array.from({ length: 24 }, () => laptop), press]);
+      expect(many.body.error).toMatch(/^25 aset .*: #25 Mesin, #1 Laptop, .*#19 Laptop, \+5\. Aset yang/);
+      expect(await stored(tx)).toEqual([]);
+
+      // The way out: the assets the ledger holds in a file of their own, then the rest without a question.
+      expectImported(await importFile(w, IN_GL, [press, car]), 2);
+      expectImported(await importFile(w, OPENING, [laptop]), 1);
+      expect(await glOf(tx, w.registers.fixedAsset.id)).toBe(110 * JT);
     });
   });
 });

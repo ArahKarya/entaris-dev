@@ -136,9 +136,13 @@ export async function checkTogether(tx: Tx, accountId: string, rows: readonly nu
     await check();
   } catch (error) {
     if (!(error instanceof BusinessError)) throw error;
-    const { accountNumber, name } = await tx.account.findUniqueOrThrow({ where: { id: accountId }, select: { accountNumber: true, name: true } });
-    throw new BusinessError(`Jumlah ${rows.length} aset di akun ${accountNumber} ${name}: ${error.message}`, error.code, error.status);
+    throw new BusinessError(`Jumlah ${rows.length} aset di akun ${await accountTitle(tx, accountId)}: ${error.message}`, error.code, error.status);
   }
+}
+
+async function accountTitle(tx: Tx, accountId: string): Promise<string> {
+  const { accountNumber, name } = await tx.account.findUniqueOrThrow({ where: { id: accountId }, select: { accountNumber: true, name: true } });
+  return `${accountNumber} ${name}`;
 }
 
 /**
@@ -172,11 +176,51 @@ export async function assertLinkedCostUnclaimed(tx: Tx, accountId: string, cost:
   await assertInLedger(tx, accountId, 'COST', cost, { asOf, ignoreUnconfirmedLegacy: true });
 }
 
-/** 409 when the account already holds an unregistered balance of at least `cost`: its opening was probably imported. */
-export async function assertNotInLedger(tx: Tx, accountId: string, cost: Decimal): Promise<void> {
-  const unclaimed = new Decimal((await unclaimedBalance(tx, accountId, { kind: 'COST' })).toString());
-  if (unclaimed.lessThan(cost)) return;
+/** One asset (`row`) whose opening journal is about to be posted. */
+export interface NewOpening {
+  row: number;
+  name: string;
+  accountId: string;
+  cost: Decimal;
+}
+
+/** Assets named per account in a refusal; the others are counted. */
+const MAX_NAMED_ASSETS = 20;
+
+/**
+ * 409 when an account already holds an unregistered balance of at least the cost of an opening: it was
+ * probably imported. One confirmation waives this for all `openings`, so the refusal covers every one it
+ * concerns, on every account, the most expensive first. Checked before any of them is posted, which holds
+ * for all: an opening journal and its asset leave the unregistered balance as it was.
+ */
+export async function assertNotInLedger(tx: Tx, openings: readonly NewOpening[], inRow: RowScope): Promise<void> {
+  const held: Array<{ accountId: string; unclaimed: Decimal; assets: NewOpening[] }> = [];
+  for (const accountId of new Set(openings.map((o) => o.accountId))) {
+    const unclaimed = new Decimal((await unclaimedBalance(tx, accountId, { kind: 'COST' })).toString());
+    const assets = openings
+      .filter((o) => o.accountId === accountId && o.cost.lessThanOrEqualTo(unclaimed))
+      .sort((a, b) => b.cost.comparedTo(a.cost));
+    if (assets.length > 0) held.push({ accountId, unclaimed, assets });
+  }
+  const suspects = held.flatMap(({ assets }) => assets);
+  if (suspects.length === 0) return;
+  if (suspects.length === 1) return inRow(suspects[0].row, async () => { throw mayDuplicateError(held[0].unclaimed); });
+
+  const perAccount: string[] = [];
+  for (const { accountId, unclaimed, assets } of held) {
+    const names = assets.slice(0, MAX_NAMED_ASSETS).map(({ row, name }) => `#${row + 1} ${name}`);
+    const others = assets.length - names.length;
+    perAccount.push(`${await accountTitle(tx, accountId)} (Rp ${rupiah(unclaimed)}): ${[...names, ...(others > 0 ? [`+${others}`] : [])].join(', ')}`);
+  }
   throw new BusinessError(
+    `${suspects.length} aset mungkin sudah ada di buku besar, karena harga perolehannya tidak melebihi saldo akun aset yang belum terdaftar: ${perAccount.join('; ')}. Aset yang termasuk di saldo itu harus diimpor terpisah sebagai saldo awal yang sudah ada di buku besar; jurnal baru akan mencatatnya dua kali. Konfirmasi berlaku untuk semua aset di berkas ini, jadi konfirmasi hanya bila tidak satu pun sudah ada di buku besar.`,
+    OPENING_MAY_DUPLICATE,
+    409,
+  );
+}
+
+function mayDuplicateError(unclaimed: Decimal): BusinessError {
+  return new BusinessError(
     `Akun aset ini sudah memuat Rp ${rupiah(unclaimed)} di buku besar yang belum terdaftar. Bila aset ini termasuk di sana, daftarkan sebagai saldo awal yang sudah ada di buku besar; jurnal baru akan mencatatnya dua kali. Konfirmasi bila aset ini memang belum ada di buku besar.`,
     OPENING_MAY_DUPLICATE,
     409,
