@@ -15,10 +15,10 @@ import { REGISTER_ACCOUNT_ROLES, loadControlAccountMap, type RegisterAccountRole
 import { findApSubledgerDiffs, findArSubledgerDiffs, findCustomerDepositDiffs, type PartySubledgerDiff } from '../ledger/arSubledgerCheck';
 import type { Day } from '../ledger/ledgerQueries';
 import { ADJUSTMENT_SIGN } from '../ledger/partyAdjustments';
-import { loadPartyRoleMap, type PartyRole } from '../ledger/partyRules';
 import { ASSET_REGISTER_ROLES } from '../ledger/registerRoles';
 import { findReimbursePayableDiffs } from '../paymentRequest/reimbursePayableCheck';
-import { findVendorDepositDiffs } from '../purchasing/purchaseSubledgerCheck';
+import { findAccruedPayableDiffs, findVendorDepositDiffs } from '../purchasing/purchaseSubledgerCheck';
+import { loadRepairPartyRoles, type RepairPartyRole } from './repairParties';
 
 type Tx = Prisma.TransactionClient;
 
@@ -48,26 +48,30 @@ export interface PartyChange {
   lines: readonly ImpactLine[];
   /** The journal counts as a manual party adjustment (RepairJournalInput.partyAdjust): the subledger follows it. */
   partyAdjust?: boolean;
-  /** What the plan changes on the documents: the receivable, payable or deposit left goes up by `delta`. */
-  documents?: readonly { role: PartyRole; partyId: string; delta: Decimal.Value }[];
+  /** What the plan changes on the documents: the receivable, payable, deposit or accrual left goes up by `delta`. */
+  documents?: readonly { role: RepairPartyRole; partyId: string; delta: Decimal.Value }[];
 }
 
 export interface PartyBaseline {
   /** Account id -> party role, former accounts included. */
-  roles: ReadonlyMap<string, PartyRole>;
+  roles: ReadonlyMap<string, RepairPartyRole>;
   /** `role|party` -> GL minus subledger; absent = they agree. */
   differences: ReadonlyMap<string, Decimal>;
   names: ReadonlyMap<string, string>;
 }
 
-const PARTY_FINDERS: Readonly<Record<PartyRole, (tx: Tx, scope: { partyIds?: readonly string[] }) => Promise<PartySubledgerDiff[]>>> = {
+const PARTY_FINDERS: Readonly<Record<RepairPartyRole, (tx: Tx, scope: { partyIds?: readonly string[] }) => Promise<PartySubledgerDiff[]>>> = {
   AR: findArSubledgerDiffs,
   AP: findApSubledgerDiffs,
   CUSTOMER_DEPOSIT: findCustomerDepositDiffs,
   VENDOR_DEPOSIT: findVendorDepositDiffs,
+  ACCRUED_PAYABLE: findAccruedPayableDiffs,
 };
 
-const partyKey = (role: PartyRole, partyId: string | null | undefined) => `${role}|${partyId ?? NO_PARTY_KEY}`;
+/** The side that raises GL minus subledger, as each finder signs it. */
+const PARTY_SIGN = { ...ADJUSTMENT_SIGN, ACCRUED_PAYABLE: 'credit' } as const satisfies Record<RepairPartyRole, string>;
+
+const partyKey = (role: RepairPartyRole, partyId: string | null | undefined) => `${role}|${partyId ?? NO_PARTY_KEY}`;
 
 /** Adds `amount` under `key`, in a map this module built itself. */
 function add(sums: Map<string, Decimal>, key: string, amount: Decimal): void {
@@ -77,7 +81,7 @@ function add(sums: Map<string, Decimal>, key: string, amount: Decimal): void {
 /** Today's subledger differences of every party the changes touch. */
 export async function loadPartyBaseline(tx: Tx, changes: readonly PartyChange[]): Promise<PartyBaseline> {
   const lines = changes.flatMap((c) => c.lines);
-  const roles = await loadPartyRoleMap(tx, lines.map((l) => l.accountId));
+  const roles = await loadRepairPartyRoles(tx, lines.map((l) => l.accountId));
   const touched = [
     ...lines.flatMap((l) => { const role = roles.get(l.accountId); return role ? [{ role, partyId: l.partyId ?? null }] : []; }),
     ...changes.flatMap((c) => c.documents ?? []),
@@ -99,8 +103,8 @@ export async function loadPartyBaseline(tx: Tx, changes: readonly PartyChange[])
 /** One row per party and role the change touches, whether or not its difference moves. */
 export function partyImpactOf(baseline: PartyBaseline, change: PartyChange): ImpactRow[] {
   const deltas = new Map<string, Decimal>();
-  const parts = new Map<string, { role: PartyRole; partyId: string | null }>();
-  const note = (role: PartyRole, partyId: string | null, delta: Decimal) => {
+  const parts = new Map<string, { role: RepairPartyRole; partyId: string | null }>();
+  const note = (role: RepairPartyRole, partyId: string | null, delta: Decimal) => {
     parts.set(partyKey(role, partyId), { role, partyId });
     add(deltas, partyKey(role, partyId), delta);
   };
@@ -108,9 +112,9 @@ export function partyImpactOf(baseline: PartyBaseline, change: PartyChange): Imp
     const role = baseline.roles.get(l.accountId);
     if (!role) continue;
     const debit = new Decimal(l.debit ?? 0).minus(l.credit ?? 0);
-    // The deposit subledgers have no manual adjustment (findCustomerDepositDiffs, findVendorDepositDiffs).
+    // The deposit and accrual subledgers have no manual adjustment (findCustomerDepositDiffs, findVendorDepositDiffs, findAccruedPayableDiffs).
     const followed = change.partyAdjust === true && !!l.partyId && (role === 'AR' || role === 'AP');
-    note(role, l.partyId ?? null, followed ? ZERO : ADJUSTMENT_SIGN[role] === 'debit' ? debit : debit.neg());
+    note(role, l.partyId ?? null, followed ? ZERO : PARTY_SIGN[role] === 'debit' ? debit : debit.neg());
   }
   for (const d of change.documents ?? []) note(d.role, d.partyId, new Decimal(d.delta).neg());
   return [...parts].map(([key, { role, partyId }]): ImpactRow => {

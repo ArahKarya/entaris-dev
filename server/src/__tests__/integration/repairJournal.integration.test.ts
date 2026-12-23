@@ -7,7 +7,8 @@
  * - the Journal menu cancels none of them;
  * - party-adjust moves the subledger too, and voidRepairJournal puts the party back;
  * - partyImpact / registerImpact foretell what the finders say after the posting;
- * - repairRevaluation keeps the value book equal to the ledger, also at stock 0.
+ * - repairRevaluation keeps the value book equal to the ledger, also at stock 0;
+ * - checkRepairJournal (the dry-run) gives the refusal code of every posting made here.
  */
 import { describe, it, expect, beforeAll, afterAll, vi } from 'vitest';
 import { PrismaClient } from '@prisma/client';
@@ -26,20 +27,24 @@ import { ACCOUNT_GROUP, DOCUMENT_RULE } from '../../services/ledger/accountGuard
 import { findArSubledgerDiffs } from '../../services/ledger/arSubledgerCheck';
 import { isRepairSourceKey } from '../../services/ledger/journalSource';
 import { manualPartyAdjustments } from '../../services/ledger/partyAdjustments';
-import { PARTY_NOT_ALLOWED } from '../../services/ledger/partyRules';
+import { PARTY_NOT_ALLOWED, PARTY_TYPE_MISMATCH } from '../../services/ledger/partyRules';
+import { findAccruedPayableDiffs } from '../../services/purchasing/purchaseSubledgerCheck';
 import { findFixedAssetRegisterDiffs } from '../../services/assets/fixedAssetRegisterCheck';
 import { findGuaranteeRegisterDiffs } from '../../services/guarantees/guaranteeRegisterCheck';
 import { invalidatePermissionCache } from '../../services/permissionService';
 import { partyImpact, registerImpact, worsens, type ImpactRow } from '../../services/repair/repairImpact';
 import {
   REPAIR_CASH_ACCOUNT, REPAIR_CLOSED_YEAR_PL, REPAIR_FROM_EXCEEDS_BALANCE, REPAIR_INVENTORY_ACCOUNT, REPAIR_JOURNAL_NOT_FOUND,
-  REPAIR_PARTY_REQUIRED, REPAIR_REGISTER_ACCOUNT, REPAIR_UNDO_PERIOD_CLOSED,
-  claimRepairKey, postRepairJournal, voidRepairJournal, type RepairJournalInput, type RepairJournalLine,
+  REPAIR_ORIGIN_NOT_FOUND, REPAIR_PARTY_REQUIRED, REPAIR_REGISTER_ACCOUNT, REPAIR_UNDO_PERIOD_CLOSED,
+  checkRepairJournal, claimRepairKey, postRepairJournal, voidRepairJournal, type RepairJournalInput, type RepairJournalLine,
 } from '../../services/repair/repairJournal';
-import { REPAIR_REVALUATION_NO_EFFECT, REPAIR_REVALUATION_REFERENCE, repairRevaluation } from '../../services/repair/repairRevaluation';
+import {
+  REPAIR_REVALUATION_CHANGED, REPAIR_REVALUATION_NO_EFFECT, REPAIR_REVALUATION_REFERENCE, planRepairRevaluation, repairRevaluation,
+} from '../../services/repair/repairRevaluation';
 import { submitSalesInvoiceInTx } from '../../services/salesInvoiceSubmit';
 import { systemAccounts } from '../../services/systemAccounts';
 import { cancelTrail } from '../../utils/cancelClaim';
+import { BusinessError } from '../../utils/errors';
 import { PERIOD_CLOSED, PERIOD_LOCKED } from '../../utils/periodGuard';
 import { seedStock } from '../helpers/inventoryFixture';
 import { assertLedgerInvariant } from '../helpers/ledgerInvariant';
@@ -113,10 +118,19 @@ async function inWorld(fn: (tx: Tx, w: World) => Promise<void>) {
 }
 
 let seq = 0;
-/** A repair journal of the fixture, for a new finding unless `over` names one. */
-function repair(tx: Tx, w: World, lines: RepairJournalLine[], over: Partial<RepairJournalInput> = {}) {
+/** A repair journal of the fixture, for a new finding unless `over` names one. The dry-run check must foretell the outcome, the period aside. */
+async function repair(tx: Tx, w: World, lines: RepairJournalLine[], over: Partial<RepairJournalInput> = {}) {
   seq += 1;
-  return postRepairJournal(tx, CTX, { kind: 'reclass', id: `F-${seq}`, narration: 'uji', lines, createdBy: w.userId, ...over });
+  const input: RepairJournalInput = { kind: 'reclass', id: `F-${seq}`, narration: 'uji', lines, createdBy: w.userId, ...over };
+  const foretold = (await checkRepairJournal(tx, input))?.code ?? null;
+  try {
+    const posted = await postRepairJournal(tx, CTX, input);
+    if (posted.created) expect(foretold).toBeNull();
+    return posted;
+  } catch (err) {
+    if (err instanceof BusinessError && err.code !== PERIOD_CLOSED && err.code !== PERIOD_LOCKED) expect(foretold).toBe(err.code);
+    throw err;
+  }
 }
 
 const dr = (accountId: string, amount: number, over: Partial<RepairJournalLine> = {}): RepairJournalLine => ({ accountId, debit: amount, ...over });
@@ -124,6 +138,12 @@ const cr = (accountId: string, amount: number, over: Partial<RepairJournalLine> 
 
 const old = (tx: Tx, w: World, lines: ReportLine[]) =>
   postReportJournal(tx, w, { at: day('02-10'), lines, sourceType: 'SYSTEM_DOC', accountRule: DOCUMENT_RULE });
+
+/** The year before the fixture year, open until `close` ends it. */
+const priorYear = async (tx: Tx) => {
+  const { id } = await createFiscalYear(tx, { year: Y - 1 });
+  return { id, close: () => tx.fiscalYear.update({ where: { id }, data: { isClosed: true } }) };
+};
 
 const refused = (promise: Promise<unknown>, code: string) => expect(promise).rejects.toMatchObject({ code });
 const balance = async (tx: Tx, id: string) => (await tx.account.findUniqueOrThrow({ where: { id } })).balance.toString();
@@ -255,6 +275,47 @@ d('postRepairJournal', () => {
     });
   });
 
+  it('asks the origin year itself: one closed after the dry-run counts as closed (#17)', async () => {
+    await inWorld(async (tx, w) => {
+      const { expense, capital } = w.accounts;
+      const lines = [dr(expense.id, 5), cr(capital.id, 5)];
+      const prior = await priorYear(tx);
+      const origin = { fiscalYearId: prior.id, closed: false };
+      await repair(tx, w, lines, { origin });
+      await prior.close();
+      await refused(repair(tx, w, lines, { origin }), REPAIR_CLOSED_YEAR_PL);
+      await repair(tx, w, lines, { origin, plCounterApproved: true });
+      await refused(repair(tx, w, lines, { origin: { fiscalYearId: 'no-such-year', closed: false } }), REPAIR_ORIGIN_NOT_FOUND);
+
+      // A close of the origin year waits for the posting: it cannot take the row of a seeded year.
+      const seeded = await prisma.fiscalYear.findFirstOrThrow({ where: { isClosed: false } });
+      const take = () => prisma.$queryRaw`SELECT id FROM fiscal_years WHERE id = ${seeded.id} FOR UPDATE NOWAIT`;
+      await take();
+      await repair(tx, w, lines, { origin: { fiscalYearId: seeded.id, closed: false } });
+      await expect(take()).rejects.toThrow(/could not obtain lock/);
+    });
+  });
+
+  it('takes off an expense account only what its open years booked', async () => {
+    await inWorld(async (tx, w) => {
+      const { expense, capital } = w.accounts;
+      const [group, equity] = [await leaf(tx, 'GRUP', 'EXPENSE', 'OPERATING_EXPENSE'), await leaf(tx, 'MODAL-2', 'EQUITY', 'EQUITY', 'FINANCING')];
+      const prior = await priorYear(tx);
+      await postReportJournal(tx, w, { at: `${Y - 1}-03-01`, lines: [{ accountId: group.id, debit: 50 }, { accountId: equity.id, credit: 50 }] });
+      await old(tx, w, [{ accountId: group.id, debit: 5 }, { accountId: equity.id, credit: 5 }]);
+      await tx.account.update({ where: { id: group.id }, data: { isGroup: true } });
+      await prior.close();
+
+      const empty = (amount: number) => repair(tx, w, [cr(group.id, amount, { from: true }), dr(expense.id, amount)]);
+      await refused(empty(55), REPAIR_FROM_EXCEEDS_BALANCE);
+      await empty(5);
+      await refused(empty(1), REPAIR_FROM_EXCEEDS_BALANCE);
+      // A balance-sheet account carries every year.
+      await repair(tx, w, [dr(equity.id, 55, { from: true }), cr(capital.id, 55)]);
+      await tx.account.update({ where: { id: group.id }, data: { isGroup: false } });
+    });
+  });
+
   it('two runs cannot correct one finding at the same time', async () => {
     const key = `REPAIR:e11-it-repair:lock:${tag()}`;
     await prisma.$transaction(async (a) => {
@@ -369,6 +430,34 @@ d('impact on parties and registers', () => {
     });
   });
 
+  it('keeps Hutang Belum Ditagih per Supplier, although it is no party role', async () => {
+    await inWorld(async (tx, w) => {
+      const { payable, capital } = w.accounts;
+      const accrued = await leaf(tx, 'BELUM-TAGIH', 'LIABILITY', 'CURRENT_LIABILITY', 'OPERATING');
+      await mapRegisterRole(tx, 'ACCRUED_PAYABLE', accrued.id);
+      const partyId = w.supplier.id;
+      const accruedOf = async () => (await findAccruedPayableDiffs(tx, { partyIds: [partyId] })).map((r) => r.difference.toNumber());
+      // An old payment split debited the accrual instead of the payable; 40 more has no Supplier.
+      await old(tx, w, [{ accountId: accrued.id, debit: 5 * JT, partyId }, { accountId: accrued.id, credit: 40 }, { accountId: capital.id, credit: 5 * JT - 40 }]);
+      expect(await accruedOf()).toEqual([-5 * JT]);
+
+      const lines = [dr(payable.id, 5 * JT, { partyId }), cr(accrued.id, 5 * JT, { partyId })];
+      expect(figures(await partyImpact(tx, { lines }))).toEqual([['AP', partyId, '0.00', '-5000000.00'], ['ACCRUED_PAYABLE', partyId, '-5000000.00', '0.00']]);
+      const wrongWay = [dr(accrued.id, 5, { partyId }), cr(capital.id, 5)];
+      expect(worsens(await partyImpact(tx, { lines: wrongWay }))).toBe(true);
+      await refused(repair(tx, w, [lines[0], cr(accrued.id, 5 * JT)]), REPAIR_PARTY_REQUIRED);
+      await refused(repair(tx, w, [dr(capital.id, 5), cr(accrued.id, 5, { partyId: w.customer.id })]), PARTY_TYPE_MISMATCH);
+      await refused(repair(tx, w, [dr(capital.id, 5, { partyId }), cr(accrued.id, 5, { partyId })]), PARTY_NOT_ALLOWED);
+      await refused(repair(tx, w, [dr(accrued.id, 41, { from: true }), cr(accrued.id, 41, { partyId })]), REPAIR_FROM_EXCEEDS_BALANCE);
+
+      const { journalId } = await repair(tx, w, lines);
+      expect(await accruedOf()).toEqual([]);
+      expect(await tx.accountingLedgerEntry.count({ where: { referenceId: journalId, accountId: accrued.id, partyId } })).toBe(1);
+      await repair(tx, w, [dr(accrued.id, 40, { from: true }), cr(capital.id, 40)]);
+      expect(await balance(tx, accrued.id)).toBe('0');
+    });
+  });
+
   it('refuses every register account without allowRegister, also one only an asset uses', async () => {
     await inWorld(async (tx, w) => {
       const own = await createAssetAccounts(tx);
@@ -464,12 +553,44 @@ d('repairRevaluation', () => {
       const again = await revalue(tx, w, itemId, -5 * JT, { id: 'I-A', counter: { accountId: w.accounts.payable.id, partyId: w.supplier.id } });
       expect(again).toMatchObject({ journalId: posted.journalId, movementId: posted.movementId, created: false });
       expect([again.toInventory.toNumber(), again.toCogs.toNumber()]).toEqual([-5 * JT, 0]);
+      // The row says something else now: not the posting that is there.
+      const same = { id: 'I-A', counter: { accountId: w.accounts.payable.id, partyId: w.supplier.id } };
+      await refused(revalue(tx, w, itemId, -3 * JT, same), REPAIR_REVALUATION_CHANGED);
+      await refused(revalue(tx, w, itemId, -5 * JT, { id: 'I-A' }), REPAIR_REVALUATION_CHANGED);
+      await refused(revalue(tx, w, (await stockItem(tx, w, 0, 0)).itemId, -5 * JT, same), REPAIR_REVALUATION_CHANGED);
       expect(await book(tx, accountId)).toEqual({ gl: 95 * JT, book: 95 * JT, difference: 0 });
 
       await reverseMovement(tx, posted.movementId, { userId: w.userId });
       await voidRepairJournal(tx, posted.journalId);
       expect(await book(tx, accountId)).toEqual({ gl: 100 * JT, book: 100 * JT, difference: 0 });
       await assertLedgerInvariant(tx, [itemId]);
+    });
+  });
+
+  it('the dry-run shows the lines of the apply, and which part of an old error stock cannot take', async () => {
+    await inWorld(async (tx, w) => {
+      const { itemId, accountId } = await stockItem(tx, w, 10, 100);
+      const retained = (await tx.systemAccountMapping.findFirstOrThrow({ where: { role: 'RETAINED_EARNINGS' } })).accountId;
+      const prior = await priorYear(tx);
+      await prior.close();
+      // The row still says the origin is open; the year is not.
+      const input = { itemId, delta: -1_500, counter: { accountId: retained }, origin: { fiscalYearId: prior.id, closed: false } };
+      await tx.$executeRaw`SAVEPOINT dry_run`;
+      await tx.$executeRaw`SET TRANSACTION READ ONLY`;
+      const plan = await planRepairRevaluation(tx, input);
+      expect(await checkRepairJournal(tx, { lines: plan.lines, origin: input.origin, allowInventory: 'value-book' })).toBeNull();
+      expect(await checkRepairJournal(tx, { lines: plan.lines, origin: input.origin })).toMatchObject({ code: REPAIR_INVENTORY_ACCOUNT });
+      await tx.$executeRaw`ROLLBACK TO SAVEPOINT dry_run`;
+
+      const posted = await revalue(tx, w, itemId, input.delta, { ...input, id: 'I-B' });
+      const items = await tx.journalItem.findMany({ where: { journalEntryId: posted.journalId } });
+      const net = (rows: { accountId: string; debit?: unknown; credit?: unknown }[]) => rows.map((l) => `${l.accountId} ${Number(l.debit ?? 0) - Number(l.credit ?? 0)}`).sort();
+      expect(net(items)).toEqual(net(plan.lines));
+      // The counter keeps the whole delta, also on the account that takes the rest.
+      expect(net(items)).toEqual([`${accountId} -1000`, `${retained} -500`, `${retained} 1500`].sort());
+      expect(await revalue(tx, w, itemId, input.delta, { ...input, id: 'I-B' })).toEqual({ ...posted, created: false });
+      expect([posted.toInventory.toNumber(), posted.toCogs.toNumber()]).toEqual([-1_000, -500]);
+      expect(await book(tx, accountId)).toEqual({ gl: 0, book: 0, difference: 0 });
     });
   });
 

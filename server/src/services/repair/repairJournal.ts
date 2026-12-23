@@ -16,19 +16,19 @@ import { generateDocumentNumber } from '../../utils/documentNumber';
 import { BusinessError } from '../../utils/errors';
 import { assertJournalLines, type NormalizedJournalLine } from '../../utils/journalLineRules';
 import {
-  PERIOD_CLOSED, PERIOD_LOCKED, assertPeriodOpen, assertPeriodsOpen, businessDay,
+  PERIOD_CLOSED, PERIOD_LOCKED, assertPeriodOpen, assertPeriodsOpen, businessDay, holdFiscalYear,
 } from '../../utils/periodGuard';
 import { lockAccounts } from '../coa/accountStructure';
 import {
-  DOCUMENT_RULE, INVENTORY_ITEM, REGISTER_ACCOUNT_ROLES, findAccountProblems, loadControlAccountMap,
+  DOCUMENT_RULE, INVENTORY_ITEM, REGISTER_ACCOUNT_ROLES, assertPostableAccounts, findAccountProblems, loadControlAccountMap,
   type PostableRule, type RestrictedKind,
 } from '../ledger/accountGuard';
 import { cancelJournalsInTx, type JournalWithItems } from '../ledger/cancelJournals';
 import { isRepairSourceKey, sourceKeys } from '../ledger/journalSource';
 import { partyBalancesAsOf } from '../ledger/ledgerQueries';
-import { loadPartyRoleMap, type PartyRole } from '../ledger/partyRules';
 import { lockArAccounts, postJournal } from '../ledger/postJournal';
 import { systemAccounts } from '../systemAccounts';
+import { assertRepairParties, loadRepairPartyRoles, type RepairPartyRole } from './repairParties';
 
 type Tx = Prisma.TransactionClient;
 
@@ -38,6 +38,7 @@ export const REPAIR_REGISTER_ACCOUNT = 'REPAIR_REGISTER_ACCOUNT';
 export const REPAIR_PARTY_REQUIRED = 'REPAIR_PARTY_REQUIRED';
 export const REPAIR_FROM_EXCEEDS_BALANCE = 'REPAIR_FROM_EXCEEDS_BALANCE';
 export const REPAIR_CLOSED_YEAR_PL = 'REPAIR_CLOSED_YEAR_PL';
+export const REPAIR_ORIGIN_NOT_FOUND = 'REPAIR_ORIGIN_NOT_FOUND';
 export const REPAIR_UNDO_PERIOD_CLOSED = 'REPAIR_UNDO_PERIOD_CLOSED';
 export const REPAIR_JOURNAL_NOT_FOUND = 'REPAIR_JOURNAL_NOT_FOUND';
 
@@ -50,6 +51,7 @@ export interface RepairContext {
 /** The year an error comes from, which is not the year its correction is posted in. */
 export interface RepairOrigin {
   fiscalYearId: string;
+  /** As the plan row read it. The year may have been closed since, so originClosed asks the year as well. */
   closed: boolean;
 }
 
@@ -61,6 +63,7 @@ export interface RepairJournalLine {
   /**
    * The line only takes off what the account holds (REPAIR_FROM_EXCEEDS_BALANCE), which opens two
    * accounts closed to other lines: a subledger account without a party, and a group or inactive one.
+   * An income or expense account holds only what its open years booked (LedgerFilter.openYearsOnly).
    */
   from?: boolean;
   memo?: string;
@@ -159,13 +162,48 @@ export function inventoryRefusal(label: string): BusinessError {
   return new BusinessError(`Akun ${label} adalah akun persediaan; koreksinya harus bersama buku nilai stok.`, REPAIR_INVENTORY_ACCOUNT);
 }
 
+/** Whether the error comes from a closed year, by the plan row or by the year itself. */
+export async function originClosed(tx: Tx, origin: RepairOrigin | undefined): Promise<boolean> {
+  if (!origin) return false;
+  const year = await tx.fiscalYear.findUnique({ where: { id: origin.fiscalYearId }, select: { isClosed: true } });
+  if (!year) throw new BusinessError('Tahun buku asal kesalahan tidak ditemukan.', REPAIR_ORIGIN_NOT_FOUND);
+  return origin.closed || year.isClosed;
+}
+
+/** What decides whether a repair journal may be posted, apart from its period and its key. */
+export type RepairJournalShape = Pick<
+  RepairJournalInput, 'lines' | 'date' | 'now' | 'origin' | 'plCounterApproved' | 'allowInventory' | 'allowRegister'
+>;
+
+interface PreparedJournal {
+  lines: readonly Line[];
+  ids: readonly string[];
+  accounts: ReadonlyMap<string, AccountFacts>;
+  roles: ReadonlyMap<string, RepairPartyRole>;
+  lineRules: ReadonlyMap<string, PostableRule>;
+}
+
+/** Reads the accounts of the lines and refuses what assertRepairLines refuses. Takes no lock. */
+async function prepareJournal(tx: Tx, input: RepairJournalShape): Promise<PreparedJournal> {
+  const lines = normalizeLines(input.lines);
+  const ids = [...new Set(lines.map((l) => l.accountId))];
+  const rows = await tx.account.findMany({
+    where: { id: { in: ids } }, select: { id: true, accountNumber: true, name: true, rootType: true, isGroup: true, isActive: true },
+  });
+  const accounts = new Map<string, AccountFacts>(rows.map((a) => [a.id, { ...a, retired: a.isGroup || !a.isActive }]));
+  const roles = await loadRepairPartyRoles(tx, ids);
+  await assertRepairLines(tx, lines, { ...input, closedOrigin: await originClosed(tx, input.origin) }, accounts, roles);
+  const emptied = ids.filter((id) => accounts.get(id)?.retired && lines.every((l) => l.accountId !== id || l.from));
+  return { lines, ids, accounts, roles, lineRules: new Map(emptied.map((id) => [id, FROM_RULE])) };
+}
+
 /** Refuses the first line on an account a repair journal may not touch, or not in this way. */
 async function assertRepairLines(
   tx: Tx,
   lines: readonly Line[],
-  input: RepairJournalInput,
+  input: RepairJournalShape & { closedOrigin: boolean },
   accounts: ReadonlyMap<string, AccountFacts>,
-  roles: ReadonlyMap<string, PartyRole>,
+  roles: ReadonlyMap<string, RepairPartyRole>,
 ): Promise<void> {
   const ids = [...accounts.keys()];
   const cash = new Set(await systemAccounts.getCashAccountIds(tx));
@@ -186,15 +224,19 @@ async function assertRepairLines(
     if (roles.has(id) && !line.partyId && !line.from) {
       throw new BusinessError(`Baris ke akun ${label} wajib menyebut pihaknya.`, REPAIR_PARTY_REQUIRED);
     }
-    if (input.origin?.closed && !input.plCounterApproved && (acc.rootType === 'REVENUE' || acc.rootType === 'EXPENSE')) {
+    if (input.closedOrigin && !input.plCounterApproved && (acc.rootType === 'REVENUE' || acc.rootType === 'EXPENSE')) {
       throw new BusinessError(`Kesalahan ini berasal dari tahun buku tertutup, jadi akun ${label} (laba rugi) tidak dipakai. Lawannya Laba Ditahan, kecuali akuntan memilih akun ini per baris.`, REPAIR_CLOSED_YEAR_PL);
     }
   }
 }
 
-/** What an account holds as debit - credit: of one party (null = the rows without one) on a subledger account, of all rows elsewhere. */
+/**
+ * What an account holds as debit - credit: of one party (null = the rows without one) on a subledger
+ * account, of all rows elsewhere; on an income or expense account, of its open years only.
+ */
 async function heldOn(tx: Tx, day: string, accountId: string, facts: AccountFacts, party: string | null | undefined): Promise<Decimal> {
-  const balances = await partyBalancesAsOf(tx, day, [accountId]);
+  const openYearsOnly = facts.rootType === 'REVENUE' || facts.rootType === 'EXPENSE';
+  const balances = await partyBalancesAsOf(tx, day, [accountId], { openYearsOnly });
   const held = party === undefined
     ? [...balances.values()].reduce((sum, b) => sum.add(b.toString()), new Decimal(0))
     : new Decimal(balances.get(party)?.toString() ?? 0);
@@ -202,12 +244,13 @@ async function heldOn(tx: Tx, day: string, accountId: string, facts: AccountFact
 }
 
 /**
- * The `from` lines may only bring what the account holds closer to zero, on each of `days`. Lines on
- * the same balance count together. The caller holds the account rows.
+ * The `from` lines may only bring what the account holds closer to zero, on the day of the journal and
+ * today. Lines on the same balance count together. A posting holds the account rows.
  */
 async function assertFromBalances(
-  tx: Tx, lines: readonly Line[], days: ReadonlySet<string>, accounts: ReadonlyMap<string, AccountFacts>, roles: ReadonlyMap<string, PartyRole>,
+  tx: Tx, input: Pick<RepairJournalInput, 'date' | 'now'>, { lines, accounts, roles }: PreparedJournal,
 ): Promise<void> {
+  const days = new Set([businessDay(repairDate(input)), businessToday(input.now)]);
   const taken = new Map<string, { accountId: string; party: string | null | undefined; debit: Decimal; credit: Decimal }>();
   for (const l of lines.filter((line) => line.from)) {
     const party = roles.has(l.accountId) ? l.partyId : undefined;
@@ -239,6 +282,24 @@ async function numberUnderAccountLocks(tx: Tx, date: Date, accountIds: readonly 
 }
 
 /**
+ * Why postRepairJournal would refuse these lines now, or null: the dry-run's side of the same checks.
+ * It takes no lock, so it runs in a READ ONLY transaction, and leaves out the period, which a dry-run
+ * reads without locks as well.
+ */
+export async function checkRepairJournal(tx: Tx, input: RepairJournalShape): Promise<BusinessError | null> {
+  try {
+    const prepared = await prepareJournal(tx, input);
+    await assertPostableAccounts(tx, prepared.ids, DOCUMENT_RULE, { lineRules: prepared.lineRules });
+    await assertRepairParties(tx, prepared.lines, prepared.roles);
+    await assertFromBalances(tx, input, prepared);
+    return null;
+  } catch (err) {
+    if (err instanceof BusinessError) return err;
+    throw err;
+  }
+}
+
+/**
  * Posts the correction of one finding, or returns the journal that already corrects it. Refused with
  * the REPAIR_* codes above, PERIOD_CLOSED / PERIOD_LOCKED, the ACCOUNT_* and PARTY_* codes of
  * postJournal, and JOURNAL_UNBALANCED.
@@ -251,22 +312,20 @@ export async function postRepairJournal(tx: Tx, ctx: RepairContext, input: Repai
   const existing = await claimRepairKey(tx, sourceKey);
   if (existing) return existing;
 
-  const lines = normalizeLines(input.lines);
+  // A close of the origin year either waits for this journal or is seen by it.
+  if (input.origin) await holdFiscalYear(tx, input.origin.fiscalYearId, 'jurnal');
+  const prepared = await prepareJournal(tx, input);
+  const { lines, ids, roles } = prepared;
   const date = repairDate(input);
-  const ids = [...new Set(lines.map((l) => l.accountId))];
-  const rows = await tx.account.findMany({
-    where: { id: { in: ids } }, select: { id: true, accountNumber: true, name: true, rootType: true, isGroup: true, isActive: true },
-  });
-  const accounts = new Map<string, AccountFacts>(rows.map((a) => [a.id, { ...a, retired: a.isGroup || !a.isActive }]));
-  const roles = await loadPartyRoleMap(tx, ids);
-  await assertRepairLines(tx, lines, input, accounts, roles);
 
+  // postJournal knows no party on Hutang Belum Ditagih, so a journal with one has its parties checked here.
+  const accrued = lines.some((l) => l.partyId && roles.get(l.accountId) === 'ACCRUED_PAYABLE');
   let entryNumber: string | undefined;
-  if (lines.some((l) => l.from)) {
+  if (accrued || lines.some((l) => l.from)) {
     entryNumber = await numberUnderAccountLocks(tx, date, ids);
-    await assertFromBalances(tx, lines, new Set([businessDay(date), businessToday(input.now)]), accounts, roles);
+    await assertFromBalances(tx, input, prepared);
   }
-  const emptied = ids.filter((id) => accounts.get(id)?.retired && lines.every((l) => l.accountId !== id || l.from));
+  if (accrued) await assertRepairParties(tx, lines, roles, { lock: true });
   const prefix = `Perbaikan data lama (${ctx.script}): `;
 
   const { journal } = await postJournal(tx, {
@@ -278,9 +337,9 @@ export async function postRepairJournal(tx: Tx, ctx: RepairContext, input: Repai
     createdBy: input.createdBy,
     entryNumber,
     accountRule: DOCUMENT_RULE,
-    lineRules: new Map(emptied.map((id) => [id, FROM_RULE])),
+    lineRules: prepared.lineRules,
     // The only lines without a party on a subledger account left here are `from` lines.
-    partyRule: lines.some((l) => roles.has(l.accountId) && !l.partyId) ? 'allowedOnly' : 'strict',
+    partyRule: accrued ? 'off' : lines.some((l) => roles.has(l.accountId) && !l.partyId) ? 'allowedOnly' : 'strict',
     partyEffect: input.partyAdjust ? 'recalc' : 'none',
     now: input.now,
   });

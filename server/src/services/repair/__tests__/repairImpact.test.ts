@@ -5,15 +5,15 @@ import Decimal from 'decimal.js';
 
 vi.mock('../../../lib/prisma', () => ({ prisma: {} }));
 
-import type { PartyRole } from '../../ledger/partyRules';
 import type { RegisterAccountRole } from '../../ledger/registerRoles';
+import type { RepairPartyRole } from '../repairParties';
 import { partyImpactOf, registerImpactOf, worsens, type ImpactRow, type PartyBaseline, type RegisterBaseline } from '../repairImpact';
 
 const D = (v: Decimal.Value) => new Decimal(v);
 const shown = (rows: ImpactRow[]) => rows.map((r) => `${r.scope} ${r.role} ${r.label}: ${r.before} -> ${r.after}`);
 
 const parties: PartyBaseline = {
-  roles: new Map<string, PartyRole>([['ar', 'AR'], ['ap', 'AP'], ['cdep', 'CUSTOMER_DEPOSIT'], ['vdep', 'VENDOR_DEPOSIT']]),
+  roles: new Map<string, RepairPartyRole>([['ar', 'AR'], ['ap', 'AP'], ['cdep', 'CUSTOMER_DEPOSIT'], ['vdep', 'VENDOR_DEPOSIT'], ['accr', 'ACCRUED_PAYABLE']]),
   differences: new Map([['AR|p1', D(-20)], ['AR|none', D(5)]]),
   names: new Map([['p1', 'PT Satu']]),
 };
@@ -23,11 +23,11 @@ describe('partyImpactOf', () => {
     const lines = [
       { accountId: 'ar', partyId: 'p1', debit: 20 }, { accountId: 'ap', partyId: 'p1', debit: 3 },
       { accountId: 'cdep', partyId: 'p1', credit: 4 }, { accountId: 'vdep', partyId: 'p1', credit: 6 },
-      { accountId: 'ar', credit: 5 }, { accountId: 'cash', debit: 99 },
+      { accountId: 'accr', partyId: 'p1', credit: 2 }, { accountId: 'ar', credit: 5 }, { accountId: 'cash', debit: 99 },
     ];
     expect(shown(partyImpactOf(parties, { lines }))).toEqual([
       'party AR PT Satu: -20 -> 0', 'party AP PT Satu: 0 -> -3', 'party CUSTOMER_DEPOSIT PT Satu: 0 -> 4',
-      'party VENDOR_DEPOSIT PT Satu: 0 -> -6', 'party AR (tanpa pihak): 5 -> 0',
+      'party VENDOR_DEPOSIT PT Satu: 0 -> -6', 'party ACCRUED_PAYABLE PT Satu: 0 -> 2', 'party AR (tanpa pihak): 5 -> 0',
     ]);
   });
 
