@@ -33,6 +33,8 @@ export function AdvanceDocumentsDialog({ employee, asOf, onClose }: Props) {
   const [cancelling, setCancelling] = useState<AdvanceDocument | null>(null);
   const canAssign = cap('doc.cancel') && can('journal', 'edit');
   const canCancel = cap('journal.control');
+  // The tab is open to everyone, the journal page is not.
+  const canOpenJournal = can('journal');
 
   const cancel = useMutation({
     mutationFn: ({ id, reason }: { id: string; reason?: string }) => api.post(`${PR_ENDPOINT}/advances/openings/${id}/cancel`, { reason }),
@@ -85,13 +87,17 @@ export function AdvanceDocumentsDialog({ employee, asOf, onClose }: Props) {
               </thead>
               <tbody className="divide-y divide-border">
                 {employee?.documents.map((doc) => {
-                  const link = documentLink(doc);
+                  const link = doc.source === 'CASH_BOOK' && !canOpenJournal ? null : documentLink(doc);
                   return (
                     <tr key={`${doc.source}-${doc.id}`} className="align-top">
                       <td className="num whitespace-nowrap px-3 py-2 text-muted-foreground">{formatDate(doc.day)}</td>
                       <td className="px-3 py-2">
                         <p className="text-xs text-muted-foreground">{t(`advanceBalances.source.${doc.source}`)}</p>
-                        {link && <Link to={link} className="num font-medium text-primary underline-offset-2 hover:underline">{doc.number}</Link>}
+                        {link ? (
+                          <Link to={link} className="num font-medium text-primary underline-offset-2 hover:underline">{doc.number}</Link>
+                        ) : (
+                          doc.number && <p className="num font-medium text-foreground">{doc.number}</p>
+                        )}
                         {doc.description && <p className="break-words text-foreground">{doc.description}</p>}
                         {doc.settlementStatus && <StatusBadge status={doc.settlementStatus} docType="payment_request_settlement" />}
                       </td>

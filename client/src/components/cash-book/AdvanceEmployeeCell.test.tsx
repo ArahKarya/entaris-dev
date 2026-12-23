@@ -1,6 +1,6 @@
 // Employee of the advance rows in the review table, and the two dialogs around it (E8-R11, PR-10.E3).
 import { describe, it, expect, vi, beforeAll, beforeEach } from 'vitest';
-import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { MemoryRouter } from 'react-router-dom';
 
@@ -75,6 +75,26 @@ describe('employee picker of a draft row', { timeout: 20_000 }, () => {
     expect(await screen.findByText(/^Sisa kasbon Buku Kas Rp\s?500\.000$/)).toBeInTheDocument();
     expect(screen.getByText('Di atas sisa kasbon Buku Kas karyawan ini.')).toBeInTheDocument();
     expect(screen.getByRole('link', { name: 'PB-202612-0001' })).toHaveAttribute('href', '/payment-requests/pr-1');
+  });
+
+  it('lists a request paid without a settlement apart, with the way to open one', async () => {
+    const unsettled = { id: 'pr-old', number: 'PB-202501-0009', settlementStatus: null };
+    const withOpen = (openRequests: Array<{ id: string; number: string; settlementStatus: string | null }>) =>
+      get.mockResolvedValue({ data: { data: [{ ...employees[0], openRequests }], total: 1, page: 1, limit: 200 } });
+
+    withOpen([unsettled, ...employees[0].openRequests]);
+    renderRows([row({ employeeId: 'u-andi', employeeName: 'Andi' })]);
+    const settled = await screen.findByText(/^Uang muka yang diselesaikan lewat pertanggungjawaban:/);
+    expect(within(settled).getAllByRole('link').map((a) => a.textContent)).toEqual(['PB-202612-0001']);
+    const apart = screen.getByText(/^Dibayar tanpa pertanggungjawaban:/);
+    expect(within(apart).getAllByRole('link').map((a) => a.textContent)).toEqual(['PB-202501-0009']);
+    expect(apart).toHaveTextContent('batalkan dan ulangi pembayarannya');
+
+    cleanup();
+    withOpen([unsettled]);
+    renderRows([row({ employeeId: 'u-andi', employeeName: 'Andi' })]);
+    expect(await screen.findByRole('link', { name: 'PB-202501-0009' })).toBeInTheDocument();
+    expect(screen.queryByText(/diselesaikan lewat pertanggungjawaban/)).not.toBeInTheDocument();
   });
 
   it('counts an advance given in the same draft', async () => {

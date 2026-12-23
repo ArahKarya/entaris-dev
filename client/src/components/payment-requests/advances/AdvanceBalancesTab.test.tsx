@@ -5,10 +5,10 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { MemoryRouter } from 'react-router-dom';
 
 const { get, post, patch, perms } = vi.hoisted(() => ({
-  get: vi.fn(), post: vi.fn(), patch: vi.fn(), perms: { caps: [] as string[] },
+  get: vi.fn(), post: vi.fn(), patch: vi.fn(), perms: { caps: [] as string[], journal: true },
 }));
 vi.mock('@/lib/api', () => ({ default: { get, post, patch, defaults: {} } }));
-vi.mock('@/lib/permissions', () => ({ can: () => true, cap: (name: string) => perms.caps.includes(name) }));
+vi.mock('@/lib/permissions', () => ({ can: (module: string) => module !== 'journal' || perms.journal, cap: (name: string) => perms.caps.includes(name) }));
 vi.mock('sonner', () => ({ toast: { success: vi.fn(), error: vi.fn() } }));
 
 import { AdvanceBalancesTab } from './AdvanceBalancesTab';
@@ -58,6 +58,7 @@ beforeAll(() => {
 beforeEach(() => {
   served = balances();
   perms.caps = ['doc.cancel', 'journal.control'];
+  perms.journal = true;
   get.mockReset().mockImplementation(async (url: string) =>
     ({ data: url.endsWith('/employees') ? { data: employees, total: 1, page: 1, limit: 200 } : served }));
   post.mockReset().mockResolvedValue({ data: {} });
@@ -99,6 +100,15 @@ describe('AdvanceBalancesTab', { timeout: 20_000 }, () => {
     fireEvent.click(await screen.findByRole('option', { name: /Andi/ }));
     fireEvent.click(screen.getByRole('button', { name: 'Simpan' }));
     await waitFor(() => expect(patch).toHaveBeenCalledWith('/cash-book-drafts/rows/row-1/employee', { employeeId: 'u-andi' }));
+  });
+
+  it('shows a cash book number without a link to someone who may not open the journal', async () => {
+    perms.caps = [];
+    perms.journal = false;
+    renderTab();
+    const dialog = await openRow('Tanpa karyawan');
+    expect(within(dialog).getByText('DKB-202611-0001 #3')).toBeInTheDocument();
+    expect(within(dialog).queryByRole('link')).not.toBeInTheDocument();
   });
 
   it('cancels an opening balance with a reason', async () => {

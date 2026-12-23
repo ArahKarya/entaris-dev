@@ -25,7 +25,7 @@ export interface CashBookEmployee {
   isActive: boolean;
   /** What the employee can still return through the cash book on the day asked for. */
   cashBookRemaining: number;
-  /** Advances closed by their settlement, not by the cash book. */
+  /** Paid advance requests still open; the cash book does not close them. */
   openRequests: OpenAdvanceRequest[];
 }
 

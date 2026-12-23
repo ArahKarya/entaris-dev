@@ -2676,6 +2676,8 @@
     "remainingWithDraft": "Sisa kasbon Buku Kas {{amount}}, termasuk baris lain di draft ini",
     "exceeded": "Di atas sisa kasbon Buku Kas karyawan ini.",
     "openRequests": "Uang muka yang diselesaikan lewat pertanggungjawaban:",
+    "unsettledRequests": "Dibayar tanpa pertanggungjawaban:",
+    "unsettledHint": "Untuk membukanya, batalkan dulu jurnal manual yang pernah menutupnya (bila ada), lalu batalkan dan ulangi pembayarannya.",
     "moreRequests_one": "dan {{count, number}} lainnya",
     "moreRequests_other": "dan {{count, number}} lainnya",
     "assign": "Tetapkan karyawan",

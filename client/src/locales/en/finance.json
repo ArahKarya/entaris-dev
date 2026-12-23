@@ -2676,6 +2676,8 @@
     "remainingWithDraft": "Cash book advance left {{amount}}, including other rows of this draft",
     "exceeded": "More than this employee's remaining cash book advance.",
     "openRequests": "Advances closed by their settlement:",
+    "unsettledRequests": "Paid without a settlement:",
+    "unsettledHint": "To open one, first cancel the manual journal that cleared the advance (if any), then cancel and repeat the payment.",
     "moreRequests_one": "and {{count, number}} more",
     "moreRequests_other": "and {{count, number}} more",
     "assign": "Set employee",

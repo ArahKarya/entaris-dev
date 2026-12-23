@@ -1,7 +1,7 @@
 /**
  * Employee of an uang_muka / terima_kasbon row (E8-R11), under its account in the review table: the
- * picker with what the employee still owes on the row's date and the requests closed by their
- * settlement instead. On a posted row only the name, with "Tetapkan karyawan" for doc.cancel holders.
+ * picker with what the employee still owes on the row's date and the requests the cash book does not
+ * close: by their settlement, or paid without one. On a posted row only the name, with "Tetapkan karyawan" for doc.cancel holders.
  */
 import { useMemo } from 'react';
 import { Link } from 'react-router-dom';
@@ -26,13 +26,13 @@ export interface AdvanceEmployeeCellProps {
   onAssign: ((row: DraftRow) => void) | null;
 }
 
-function OpenRequests({ requests }: { requests: readonly OpenAdvanceRequest[] }) {
+function RequestList({ label, requests, hint }: { label: string; requests: readonly OpenAdvanceRequest[]; hint?: string }) {
   const { t } = useTranslation('finance');
   if (requests.length === 0) return null;
   const more = requests.length - MAX_REQUESTS_SHOWN;
   return (
     <p className="text-muted-foreground">
-      {t('advanceEmployee.openRequests')}{' '}
+      {label}{' '}
       {requests.slice(0, MAX_REQUESTS_SHOWN).map((r, i) => (
         <span key={r.id}>
           {i > 0 && ', '}
@@ -40,7 +40,22 @@ function OpenRequests({ requests }: { requests: readonly OpenAdvanceRequest[] })
         </span>
       ))}
       {more > 0 && ` ${t('advanceEmployee.moreRequests', { count: more })}`}
+      {hint && `. ${hint}`}
     </p>
+  );
+}
+
+function OpenRequests({ requests }: { requests: readonly OpenAdvanceRequest[] }) {
+  const { t } = useTranslation('finance');
+  return (
+    <>
+      <RequestList label={t('advanceEmployee.openRequests')} requests={requests.filter((r) => r.settlementStatus !== null)} />
+      <RequestList
+        label={t('advanceEmployee.unsettledRequests')}
+        requests={requests.filter((r) => r.settlementStatus === null)}
+        hint={t('advanceEmployee.unsettledHint')}
+      />
+    </>
   );
 }
 
