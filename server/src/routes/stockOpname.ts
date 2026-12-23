@@ -30,6 +30,7 @@ import {
 } from '../services/stockOpnameList';
 import { OpnameStockChangedError, submitOpnameInTx } from '../services/inventory/opnameSubmit';
 import { opnameRevaluations, opnameSummary } from '../services/inventory/opnameSummary';
+import stockOpnameDraftsRouter from './stockOpnameDrafts';
 
 export { OPNAME_LATER_COUNT_EXISTS, OPNAME_STOCK_CHANGED } from '../services/inventory/opnameSubmit';
 
@@ -65,6 +66,9 @@ async function assertNoLegacyRevaluation(tx: Tx, opname: { id: string; opnameNum
 }
 
 const router = Router();
+
+// Count drafts, before '/:id' so the path is not taken as an id.
+router.use('/drafts', stockOpnameDraftsRouter);
 
 // GET /api/stock-opname — List sessions
 // Query: page, limit (default 20, ≤100), status, warehouseId, startDate,

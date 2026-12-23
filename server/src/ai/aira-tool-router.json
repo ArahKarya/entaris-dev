@@ -13122,6 +13122,132 @@
       ]
     },
     {
+      "name": "opn_draft_list",
+      "group": "Stok & Produksi",
+      "toolset": "persediaan",
+      "module": "stock_opname",
+      "desc": "Daftar draf Stok Opname (nomor DSO-...): hitungan yang belum diposting, tanpa barisnya. Paling banyak satu draf terbuka per gudang. Draf yang dibuang hanya tampil dengan status=Discarded.",
+      "risk": "read",
+      "roles": [
+        "Admin",
+        "Accountant"
+      ],
+      "input": {
+        "status": "enum",
+        "warehouseId": "uuid",
+        "page": "number",
+        "limit": "number"
+      },
+      "params": [
+        {
+          "name": "status",
+          "in": "query",
+          "type": "enum",
+          "required": false,
+          "enum": [
+            "Draft",
+            "Posted",
+            "Discarded"
+          ],
+          "description": "Draft (terbuka), Posted, atau Discarded (dibuang). Kosong = semua kecuali yang dibuang."
+        },
+        {
+          "name": "warehouseId",
+          "in": "query",
+          "type": "uuid",
+          "required": false,
+          "description": "UUID gudang yang dihitung."
+        },
+        {
+          "name": "page",
+          "in": "query",
+          "type": "number",
+          "required": false,
+          "description": "Halaman."
+        },
+        {
+          "name": "limit",
+          "in": "query",
+          "type": "number",
+          "required": false,
+          "description": "Baris per halaman (default 50, maks 200)."
+        }
+      ],
+      "output": {
+        "data": "array"
+      },
+      "outputSummary": "{data:[{id, draftNumber, date, warehouse, status, versi, jumlahBaris, createdBy, updatedBy, updatedAt}], total, page, limit}, terbaru dulu.",
+      "handler": "GET /api/stock-opname/drafts",
+      "permAction": "view",
+      "enabled": true,
+      "level": 1,
+      "phase": 1,
+      "errors": [
+        "400: status draft tidak dikenal"
+      ],
+      "related": [
+        "opn_draft_get",
+        "opn_draft_create"
+      ]
+    },
+    {
+      "name": "opn_draft_get",
+      "group": "Stok & Produksi",
+      "toolset": "persediaan",
+      "module": "stock_opname",
+      "desc": "Isi satu draf Stok Opname. Stok sistem per tanggal opname dihitung ulang tiap kali dibaca: baris yang stoknya berubah sejak dihitung ditandai `berubah`, dengan nilai lama (expectedSystemStock) dan baru (systemStock). Hitungan fisiknya tidak diubah.",
+      "risk": "read",
+      "roles": [
+        "Admin",
+        "Accountant"
+      ],
+      "input": {
+        "id": "uuid",
+        "page": "number",
+        "limit": "number"
+      },
+      "params": [
+        {
+          "name": "id",
+          "in": "path",
+          "type": "uuid",
+          "required": true,
+          "description": "UUID draf opname."
+        },
+        {
+          "name": "page",
+          "in": "query",
+          "type": "number",
+          "required": false,
+          "description": "Halaman baris. Kosong = semua baris."
+        },
+        {
+          "name": "limit",
+          "in": "query",
+          "type": "number",
+          "required": false,
+          "description": "Baris per halaman bila page dikirim (default 100, maks 500)."
+        }
+      ],
+      "output": {
+        "items": "array"
+      },
+      "outputSummary": "{id, draftNumber, date, warehouse, status, versi, notes, createdBy, updatedBy, jumlahBaris, jumlahBerubah, items:[{itemId, code, name, unit, actualStock, expectedSystemStock, systemStock, berubah, notes}]}. Baris `berubah` tampil paling atas. Draf yang sudah diposting tidak dibandingkan (systemStock null).",
+      "handler": "GET /api/stock-opname/drafts/:id",
+      "permAction": "view",
+      "enabled": true,
+      "level": 1,
+      "phase": 1,
+      "errors": [
+        "404: draf opname tidak ditemukan"
+      ],
+      "related": [
+        "opn_draft_update",
+        "opn_draft_discard",
+        "opn_system_stock"
+      ]
+    },
+    {
       "name": "stf_list",
       "group": "Stok & Produksi",
       "toolset": "persediaan",
@@ -29323,7 +29449,7 @@
       "group": "Stok & Produksi",
       "toolset": "persediaan",
       "module": "stock_opname",
-      "desc": "Membuat dan langsung memfinalkan Stok Opname satu gudang dalam satu langkah (tidak ada tahap draft di API): hanya baris yang diubah yang dikirim, masing-masing dengan stok sistem per tanggal opname yang ditampilkan (ambil dulu lewat opn_system_stock). Selisih stok aktual vs stok sistem per tanggal opname menjadi pergerakan penyesuaian stok bertanggal opname + jurnal selisih persediaan. Revaluasi nilai satuan lewat opname tidak ada lagi.",
+      "desc": "Membuat dan langsung memfinalkan Stok Opname satu gudang dalam satu langkah (untuk hitungan yang belum selesai pakai opn_draft_create): hanya baris yang diubah yang dikirim, masing-masing dengan stok sistem per tanggal opname yang ditampilkan (ambil dulu lewat opn_system_stock). Selisih stok aktual vs stok sistem per tanggal opname menjadi pergerakan penyesuaian stok bertanggal opname + jurnal selisih persediaan. Revaluasi nilai satuan lewat opname tidak ada lagi.",
       "risk": "critical",
       "roles": [
         "Admin",
@@ -29432,7 +29558,282 @@
         "opn_system_stock",
         "opn_get",
         "opn_cancel",
-        "inv_items_list"
+        "inv_items_list",
+        "opn_draft_create"
+      ]
+    },
+    {
+      "name": "opn_draft_create",
+      "group": "Stok & Produksi",
+      "toolset": "persediaan",
+      "module": "stock_opname",
+      "desc": "Menyimpan hitungan Stok Opname satu gudang sebagai DRAF (nomor DSO-...) supaya bisa dilanjutkan bertahap. Tidak ada efek stok, jurnal, atau nomor SO. Satu gudang paling banyak punya satu draf terbuka.",
+      "risk": "write",
+      "roles": [
+        "Admin",
+        "Accountant"
+      ],
+      "input": {
+        "date": "date",
+        "warehouseId": "uuid",
+        "notes": "string",
+        "items": "array<object>"
+      },
+      "params": [
+        {
+          "name": "date",
+          "in": "body",
+          "type": "date",
+          "required": true,
+          "description": "Tanggal opname (YYYY-MM-DD)."
+        },
+        {
+          "name": "warehouseId",
+          "in": "body",
+          "type": "uuid",
+          "required": true,
+          "description": "UUID gudang yang dihitung. Tidak bisa diganti sesudah draf dibuat."
+        },
+        {
+          "name": "notes",
+          "in": "body",
+          "type": "string",
+          "required": false,
+          "description": "Catatan bebas."
+        },
+        {
+          "name": "items",
+          "in": "body",
+          "type": "array<object>",
+          "required": true,
+          "fields": [
+            {
+              "name": "itemId",
+              "in": "body",
+              "type": "uuid",
+              "required": true,
+              "description": "UUID item."
+            },
+            {
+              "name": "actualStock",
+              "in": "body",
+              "type": "number",
+              "required": true,
+              "description": "Stok fisik hasil hitung (>= 0). Kosong ditolak, tidak dibaca 0."
+            },
+            {
+              "name": "expectedSystemStock",
+              "in": "body",
+              "type": "number",
+              "required": true,
+              "description": "Stok sistem per tanggal opname saat baris dihitung (dari opn_system_stock)."
+            },
+            {
+              "name": "notes",
+              "in": "body",
+              "type": "string",
+              "required": false,
+              "description": "Catatan baris. Tidak dikirim = catatan lama tetap."
+            }
+          ],
+          "description": "Baris yang sudah dihitung, minimal satu; satu item sekali."
+        }
+      ],
+      "output": {
+        "id": "string",
+        "draftNumber": "string"
+      },
+      "outputSummary": "201 {id, draftNumber, date, warehouse, status, versi, notes, createdBy, updatedBy, jumlahBaris, jumlahBerubah, items:[{itemId, code, name, unit, actualStock, expectedSystemStock, systemStock, berubah, notes}]}. Baris `berubah` tampil paling atas.",
+      "handler": "POST /api/stock-opname/drafts",
+      "permAction": "edit",
+      "enabled": true,
+      "level": 1,
+      "phase": 1,
+      "draftCapable": true,
+      "postingEffect": "Tidak ada efek GL/stok/WAC (hanya baris stock_opname_drafts status Draft).",
+      "confirm_template": "Simpan draf stok opname tanggal {date} gudang {warehouseId}? Stok dan jurnal belum berubah.",
+      "errors": [
+        "409 OPNAME_DRAFT_EXISTS: gudang itu masih punya draf terbuka (nomornya ada di pesan); lanjutkan lewat opn_draft_update",
+        "400: gudang opname tidak ditemukan / tidak aktif",
+        "400: item tidak ditemukan / muncul dua kali",
+        "400: stok aktual kosong atau negatif"
+      ],
+      "related": [
+        "opn_system_stock",
+        "opn_draft_update",
+        "opn_draft_get"
+      ]
+    },
+    {
+      "name": "opn_draft_update",
+      "group": "Stok & Produksi",
+      "toolset": "persediaan",
+      "module": "stock_opname",
+      "desc": "Mengubah draf Stok Opname: menambah atau mengganti baris, menghapus baris, mengganti tanggal atau catatan, atau membuka lagi draf yang dibuang. Hanya baris yang dikirim yang berubah; baris lain tetap. Tiap perubahan menaikkan versi.",
+      "risk": "write",
+      "roles": [
+        "Admin",
+        "Accountant"
+      ],
+      "input": {
+        "id": "uuid",
+        "versi": "number",
+        "date": "date",
+        "notes": "string",
+        "items": "array<object>",
+        "hapusItemIds": "array<uuid>",
+        "bukaLagi": "boolean"
+      },
+      "params": [
+        {
+          "name": "id",
+          "in": "path",
+          "type": "uuid",
+          "required": true,
+          "description": "UUID draf opname."
+        },
+        {
+          "name": "versi",
+          "in": "body",
+          "type": "number",
+          "required": true,
+          "description": "Versi draf yang Anda baca terakhir (opn_draft_get). Bila draf sudah diubah orang lain, permintaan ditolak."
+        },
+        {
+          "name": "date",
+          "in": "body",
+          "type": "date",
+          "required": false,
+          "description": "Tanggal opname (YYYY-MM-DD). Mengubahnya membandingkan semua baris dengan stok per tanggal baru."
+        },
+        {
+          "name": "notes",
+          "in": "body",
+          "type": "string",
+          "required": false,
+          "description": "Catatan draf."
+        },
+        {
+          "name": "items",
+          "in": "body",
+          "type": "array<object>",
+          "required": false,
+          "fields": [
+            {
+              "name": "itemId",
+              "in": "body",
+              "type": "uuid",
+              "required": true,
+              "description": "UUID item."
+            },
+            {
+              "name": "actualStock",
+              "in": "body",
+              "type": "number",
+              "required": true,
+              "description": "Stok fisik hasil hitung (>= 0). Kosong ditolak, tidak dibaca 0."
+            },
+            {
+              "name": "expectedSystemStock",
+              "in": "body",
+              "type": "number",
+              "required": true,
+              "description": "Stok sistem per tanggal opname saat baris dihitung (dari opn_system_stock)."
+            },
+            {
+              "name": "notes",
+              "in": "body",
+              "type": "string",
+              "required": false,
+              "description": "Catatan baris. Tidak dikirim = catatan lama tetap."
+            }
+          ],
+          "description": "Baris yang ditambah atau diganti."
+        },
+        {
+          "name": "hapusItemIds",
+          "in": "body",
+          "type": "array<uuid>",
+          "required": false,
+          "description": "UUID item yang barisnya dihapus dari draf."
+        },
+        {
+          "name": "bukaLagi",
+          "in": "body",
+          "type": "boolean",
+          "required": false,
+          "description": "true = membuka lagi draf yang dibuang, dengan semua hitungannya."
+        }
+      ],
+      "output": {
+        "id": "string",
+        "versi": "number"
+      },
+      "outputSummary": "{id, draftNumber, date, warehouse, status, versi, notes, createdBy, updatedBy, jumlahBaris, jumlahBerubah, items:[{itemId, code, name, unit, actualStock, expectedSystemStock, systemStock, berubah, notes}]}. Baris `berubah` tampil paling atas.",
+      "handler": "PATCH /api/stock-opname/drafts/:id",
+      "permAction": "edit",
+      "enabled": true,
+      "level": 1,
+      "phase": 1,
+      "draftCapable": true,
+      "postingEffect": "Tidak ada efek GL/stok (hanya isi draf).",
+      "confirm_template": "Ubah draf stok opname {id}?",
+      "errors": [
+        "409 OPNAME_DRAFT_CHANGED: draf sudah diubah sejak versi itu; baca ulang lewat opn_draft_get, lalu ulangi hanya perubahan Anda",
+        "404: draf opname tidak ditemukan",
+        "409 OPNAME_DRAFT_NOT_EDITABLE: draf sudah diposting atau dibuang",
+        "409 OPNAME_DRAFT_EXISTS: saat bukaLagi, gudang itu sudah punya draf terbuka lain",
+        "400: tidak ada perubahan yang dikirim",
+        "400: item tidak ditemukan / muncul dua kali"
+      ],
+      "related": [
+        "opn_draft_get",
+        "opn_system_stock"
+      ]
+    },
+    {
+      "name": "opn_draft_discard",
+      "group": "Stok & Produksi",
+      "toolset": "persediaan",
+      "module": "stock_opname",
+      "desc": "Membuang draf Stok Opname yang tidak jadi dipakai (status Discarded). Hitungannya tetap tersimpan dan bisa dibuka lagi lewat opn_draft_update dengan bukaLagi=true. Tidak berefek ke stok/GL.",
+      "risk": "write",
+      "roles": [
+        "Admin",
+        "Accountant"
+      ],
+      "input": {
+        "id": "uuid"
+      },
+      "params": [
+        {
+          "name": "id",
+          "in": "path",
+          "type": "uuid",
+          "required": true,
+          "description": "UUID draf opname."
+        }
+      ],
+      "output": {
+        "id": "string",
+        "versi": "number"
+      },
+      "outputSummary": "{message, id, draftNumber, status: 'Discarded', versi}. Pakai versi itu untuk membukanya lagi.",
+      "handler": "DELETE /api/stock-opname/drafts/:id",
+      "permAction": "edit",
+      "enabled": true,
+      "level": 1,
+      "phase": 1,
+      "draftCapable": true,
+      "postingEffect": "Tidak ada efek GL/stok (draf ditandai Discarded).",
+      "confirm_template": "Buang draf stok opname {id}? Hitungannya tetap tersimpan dan bisa dibuka lagi.",
+      "errors": [
+        "404: draf opname tidak ditemukan",
+        "409 OPNAME_DRAFT_NOT_EDITABLE: draf sudah diposting atau dibuang"
+      ],
+      "related": [
+        "opn_draft_list",
+        "opn_draft_update"
       ]
     },
     {

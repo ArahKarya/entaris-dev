@@ -233,15 +233,16 @@ router.delete('/:id', requireCap('doc.cancel'), async (req, res) => {
     if (!wh) return res.status(404).json({ error: 'Gudang tidak ditemukan.' });
     if (wh.isDefault) return res.status(400).json({ error: 'Gudang default tidak bisa dihapus. Set gudang lain sebagai default dulu.' });
 
-    const [stockCount, movementCount, transferCount] = await Promise.all([
+    const [stockCount, movementCount, transferCount, opnameDraftCount] = await Promise.all([
       prisma.inventoryStock.count({ where: { warehouseId: id, currentStock: { not: 0 } } }),
       prisma.stockMovement.count({ where: { warehouseId: id } }),
       prisma.stockTransfer.count({ where: { OR: [{ fromWarehouseId: id }, { toWarehouseId: id }] } }),
+      prisma.stockOpnameDraft.count({ where: { warehouseId: id } }),
     ]);
     if (stockCount > 0) {
       return res.status(400).json({ error: `Gudang masih punya ${stockCount} item dengan saldo. Pindahkan stok ke gudang lain dulu.` });
     }
-    if (movementCount > 0 || transferCount > 0) {
+    if (movementCount > 0 || transferCount > 0 || opnameDraftCount > 0) {
       return res.status(400).json({
         error: 'Gudang punya riwayat transaksi. Nonaktifkan saja (jangan hapus) supaya riwayat tetap terbaca.',
       });

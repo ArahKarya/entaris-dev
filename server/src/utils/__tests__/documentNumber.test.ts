@@ -112,7 +112,7 @@ describe('generateDocumentNumber — journals named after the document', () => {
     ]);
   });
 
-  it.each(['JV', 'OB', 'DPR', 'DKB', 'PRO', 'DEP', 'FA'] as const)('queries only its own series for %s', async (prefix) => {
+  it.each(['JV', 'OB', 'DPR', 'DKB', 'PRO', 'DEP', 'FA', 'DSO'] as const)('queries only its own series for %s', async (prefix) => {
     const tx = makeTx();
     await generateDocumentNumber(tx, prefix, MARCH_2026, FISCAL_YEAR_ID);
     expect(queries(tx).map((q: { series: string }) => q.series)).toEqual([`${prefix}-202603-`]);
@@ -142,6 +142,7 @@ describe('generateDocumentNumber — table routing', () => {
     ['PP', '"payment_requests"', '"number"'],
     ['DPR', '"production_run_drafts"', '"draft_number"'],
     ['DKB', '"cash_book_drafts"', '"draft_number"'],
+    ['DSO', '"stock_opname_drafts"', '"draft_number"'],
     ['JV', '"journal_entries"', '"entry_number"'],
     ['OB', '"journal_entries"', '"entry_number"'],
     ['DEP', '"journal_entries"', '"entry_number"'],

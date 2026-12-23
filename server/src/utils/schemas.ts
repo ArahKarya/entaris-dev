@@ -1094,13 +1094,48 @@ const StockOpnameItemSchema = z.object({
   notes: z.string().nullable().optional(),
 });
 
+/** An item once per count (or per change of a count draft). */
+const oncePerItem = (items: readonly { itemId: string }[]) => new Set(items.map((i) => i.itemId)).size === items.length;
+const ONCE_PER_ITEM = 'Satu item hanya boleh muncul sekali dalam satu stok opname.';
+
 export const CreateStockOpnameSchema = z.object({
   date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'Tanggal wajib diisi (YYYY-MM-DD).'),
   warehouseId: z.string({ error: 'Gudang opname wajib dipilih.' }).uuid('Gudang opname wajib dipilih.'),
   notes: z.string().nullable().optional(),
   items: z.array(StockOpnameItemSchema).min(1, 'Minimal satu item stok opname.')
-    .refine((items) => new Set(items.map((i) => i.itemId)).size === items.length, 'Satu item hanya boleh muncul sekali dalam satu stok opname.'),
+    .refine(oncePerItem, ONCE_PER_ITEM),
 });
+
+// Count draft (PR-13.B3a). A blank quantity is refused: coercing it would store a count of 0.
+const draftQuantity = (required: string) => z.union([z.number(), z.string().trim().min(1)], { message: required })
+  .pipe(z.coerce.number<string | number>({ message: required }).min(-999_999_999_999, 'Jumlah stok terlalu besar.').max(999_999_999_999, 'Jumlah stok terlalu besar.'));
+
+const OpnameDraftItemSchema = StockOpnameItemSchema.extend({
+  actualStock: draftQuantity('Stok aktual tiap baris wajib diisi angka.').refine((n) => n >= 0, 'Stok aktual tidak boleh negatif.'),
+  expectedSystemStock: draftQuantity('Stok sistem yang ditampilkan form wajib dikirim.'),
+});
+// 2026-02-31 fits the pattern, but Date reads it as 3 March.
+const isCalendarDay = (day: string) => !Number.isNaN(Date.parse(day)) && new Date(day).toISOString().slice(0, 10) === day;
+const OpnameDraftDate = CreateStockOpnameSchema.shape.date.refine(isCalendarDay, 'Tanggal wajib diisi (YYYY-MM-DD).');
+
+export const CreateOpnameDraftSchema = CreateStockOpnameSchema.extend({
+  date: OpnameDraftDate,
+  items: z.array(OpnameDraftItemSchema).min(1, 'Minimal satu item stok opname.').refine(oncePerItem, ONCE_PER_ITEM),
+});
+
+// `versi` is the version the change was made on; `items` adds or replaces only the lines it names.
+export const UpdateOpnameDraftSchema = z.object({
+  versi: z.coerce.number({ message: 'Versi draf opname wajib dikirim.' }).int('Versi draf opname wajib dikirim.').positive('Versi draf opname wajib dikirim.')
+    .max(2_147_483_647, 'Versi draf opname wajib dikirim.'),
+  date: OpnameDraftDate.optional(),
+  notes: z.string().nullable().optional(),
+  items: z.array(OpnameDraftItemSchema).refine(oncePerItem, ONCE_PER_ITEM).optional(),
+  hapusItemIds: z.array(z.string().uuid('Item ID harus UUID yang valid.')).optional(),
+  bukaLagi: z.boolean().optional(),
+}).refine(
+  (b) => b.date !== undefined || b.notes !== undefined || !!b.items?.length || !!b.hapusItemIds?.length || b.bukaLagi === true,
+  { message: 'Isi minimal satu perubahan draf opname.' },
+);
 
 // Delivery Order (Surat Jalan)
 // Physical delivery document. Decrements stock without GL impact — multiple

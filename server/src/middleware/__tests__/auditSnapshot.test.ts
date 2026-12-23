@@ -94,6 +94,16 @@ describe('delivery note snapshot', () => {
   });
 });
 
+describe('stock count draft snapshot', () => {
+  it('keeps the old lines, since a change replaces the ones it names', async () => {
+    const before = { id: ID, draftNumber: 'DSO-1', version: 2, items: [{ actualStock: '7' }] };
+    models.stockOpnameDraft.findUnique.mockResolvedValue(before);
+    const res = await captureBeforeSnapshot('PATCH', `/api/stock-opname/drafts/${ID}`);
+    expect(models.stockOpnameDraft.findUnique).toHaveBeenCalledWith({ where: { id: ID }, include: { items: true } });
+    expect(res?.snapshot).toEqual(before);
+  });
+});
+
 describe('fixed asset disposal cancel snapshot', () => {
   it('keeps the disposal columns, since the cancel empties them', async () => {
     const before = { id: ID, status: 'Disposed', disposalKind: 'LOST', disposalNotes: 'Hilang di gudang', buyerPartyId: null, proceedsAccountId: null };

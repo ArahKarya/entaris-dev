@@ -155,6 +155,8 @@ export const DATA_TABLES = [
   'sales_return_items',
   'sales_returns',
   'stock_movements',
+  'stock_opname_draft_items',
+  'stock_opname_drafts',
   'stock_opname_items',
   'stock_opnames',
   'stock_transfer_items',
