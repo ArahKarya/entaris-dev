@@ -9,7 +9,7 @@ import { emitCall } from './callBus';
 import { buildCard, type CardHint } from './cards';
 import { buildIdentityBlock, type IdentityChannel } from '../ai/identityBlock';
 import {
-  claimIdempotency, findEarlierCalls, finishClaimed, hashArgs, markChecked, openCall, recordCall, releaseClaim, routeKeyOf,
+  claimIdempotency, findEarlierCalls, finishClaimed, hashArgs, markChecked, openCall, PROCESS_LOST, recordCall, releaseClaim, routeKeyOf,
   type CallDecision, type EarlierCalls, type IdempotencyClaim,
 } from './callLog';
 import type { ActorContext } from './context';
@@ -240,7 +240,7 @@ async function answerSeenKey(claim: Exclude<IdempotencyClaim, { kind: 'claimed' 
       return { result: errorResult('Panggilan dengan idempotencyKey ini masih berjalan. Tunggu sebentar, lalu kirim ulang persis sama untuk mendapat hasilnya.'), decision: 'error', httpStatus: 409, error: 'idempotency_inflight' };
     }
     if (fate.kind === 'unknown') {
-      if (claim.row.decision === 'inflight') await finishClaimed(claim.row.id, { decision: 'uncertain', durationMs: claim.row.durationMs, error: 'process_lost' });
+      if (claim.row.decision === 'inflight') await finishClaimed(claim.row.id, { decision: 'uncertain', durationMs: claim.row.durationMs, error: PROCESS_LOST });
       return { result: needsCheckResult({ error: 'Hasil panggilan ini belum pasti; tidak dijalankan lagi.', readTool, keyed: true }), decision: 'error', httpStatus: 409, error: 'needs_check' };
     }
     const card = buildCard(name, fate.result.structured);

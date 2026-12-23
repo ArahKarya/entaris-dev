@@ -14,6 +14,7 @@ vi.mock('../../lib/prisma', async () => {
   return { prisma: txOrRealPrisma(state) };
 });
 
+import { translateMessage } from '../../i18n/translateMessage';
 import { readAiraSwitches, setAiraSwitch } from '../../services/airaSwitches';
 import { queueApproval } from '../../services/approvalGate';
 import { invalidatePermissionCache } from '../../services/permissionService';
@@ -215,6 +216,66 @@ d('AIRA guard options: what they do', () => {
     await turn(admin, 'tahan_sesudah_tak_pasti', false);
     expect((await call(entry(2_009))).body).toMatchObject({ ok: true, status: 201, peringatan: expect.stringContaining('belum pasti') });
   }), 120_000);
+
+  it('tahan_sesudah_tak_pasti: a call that would wait anyway is held as well, and the approver reads why', withBooks(async ({ tx, admin, token, entry, posted }) => {
+    const approver = await airaAdmin(tx, 'direct');
+    const agent = await mcpToken(approver);
+    // notifyAdmins looks for the role key Admin.
+    const { userId: reader } = await createCapUser(tx, []);
+    await tx.user.update({ where: { id: reader }, data: { role: 'Admin' } });
+    const noticeOf = async (requestId: string) => (await tx.notification.findFirstOrThrow({ where: { userId: reader, metadata: { path: ['requestId'], equals: requestId } } })).message;
+    const group = { uid: admin.userId, ch: 'telegram' as const, gf: true };
+    const inGroup = async (amount: number) => (await mcp.call(token, 'je_create', { ...entry(amount), sudahDicek: true }, group)).body;
+    const decide = async (id: string) => (await mcp.call(agent, 'appr_approve', { id, notes: 'Sudah dicek, lanjutkan' })).body;
+    const uncertain = (tool: string) => tx.mcpCallLog.create({ data: { tokenId: token.id, actorUserId: admin.userId, tool, risk: 'critical', argsHash: 'x', decision: 'uncertain' } });
+    const WARNING = 'Sebelum menyetujui, cek apakah transaksinya sudah tercatat.';
+
+    // Option off, or on without an uncertain call: an ordinary request, which an agent may decide.
+    await uncertain('je_create');
+    const plain = [await inGroup(4_000)];
+    await tx.mcpCallLog.deleteMany({ where: { tool: 'je_create', decision: 'uncertain' } });
+    await turn(admin, 'tahan_sesudah_tak_pasti', true);
+    plain.push(await inGroup(4_001));
+    for (const answer of plain) {
+      expect(answer).toMatchObject({ ok: true, status: 'pending_approval' });
+      expect(answer).not.toHaveProperty('ditahan_oleh');
+      expect(await noticeOf(answer.approvalId)).toMatch(/^\S.* \(via AIRA\/telegram\) meminta: /);
+      expect(await decide(answer.approvalId)).toMatchObject({ ok: true, status: 200 });
+    }
+
+    await uncertain('je_create');
+    const held = [await inGroup(4_002)];
+    await tx.aiToolConfig.create({ data: { toolName: 'je_create', enabled: true, tier: 'must_approve' } });
+    held.push((await mcp.call(token, 'je_create', entry(4_003))).body);
+    for (const answer of held) {
+      expect(answer).toMatchObject({ ok: true, status: 'pending_approval', ditahan_oleh: 'tahan_sesudah_tak_pasti' });
+      expect(await decide(answer.approvalId)).toMatchObject({ ok: false, status: 403, details: { code: 'APPROVAL_HUMAN_ONLY' } });
+      const notice = await noticeOf(answer.approvalId);
+      expect(notice).toContain(WARNING);
+      expect(translateMessage(notice, 'en')).toMatch(/^The outcome of an earlier AIRA call .* requests: /s);
+    }
+    expect([await posted(4_000), await posted(4_001), await posted(4_002), await posted(4_003)]).toEqual([1, 1, 0, 0]);
+  }), 120_000);
+
+  it('tahan_sesudah_tak_pasti: a call whose log row was never finished shows as uncertain, so a person can close it', withBooks(async ({ tx, admin, token, entry, posted }) => {
+    await turn(admin, 'tahan_sesudah_tak_pasti', true);
+    const call = async (amount: number) => (await mcp.call(token, 'je_create', entry(amount))).body;
+    expect(await call(5_000)).toMatchObject({ ok: true, status: 201 });
+    const { id, createdAt } = await tx.mcpCallLog.findFirstOrThrow({ where: { tool: 'je_create' } });
+    const inflightSince = (ms: number) => tx.mcpCallLog.update({ where: { id }, data: { decision: 'inflight', createdAt: new Date(createdAt.getTime() - ms) } });
+    const inHistory = async () => (await mcp.api(admin, 'GET', '/ai/mcp/calls?decision=uncertain')).body.data.map((r: { id: string }) => r.id);
+
+    await inflightSince(30_000); // it may still run
+    expect(await call(5_001)).toMatchObject({ ok: true, status: 201 });
+    expect(await inHistory()).toEqual([]);
+
+    await inflightSince(10 * 60_000);
+    expect(await call(5_002)).toMatchObject({ status: 'pending_approval', ditahan_oleh: 'tahan_sesudah_tak_pasti' });
+    expect(await inHistory()).toEqual([id]);
+    expect(await mcp.api(admin, 'POST', `/ai/mcp/calls/${id}/resolve`, { outcome: 'sudah_tercatat' })).toMatchObject({ status: 200 });
+    expect(await call(5_003)).toMatchObject({ ok: true, status: 201 });
+    expect([await posted(5_000), await posted(5_002), await posted(5_003)]).toEqual([1, 0, 1]);
+  }), 90_000);
 });
 
 d('AIRA guard options: the table cannot be read', () => {

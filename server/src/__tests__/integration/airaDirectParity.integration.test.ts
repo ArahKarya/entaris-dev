@@ -18,7 +18,7 @@ vi.mock('../../lib/prisma', async () => {
 });
 
 import { effectiveTools } from '../../ai/registry';
-import { decideCall } from '../../mcp/toolAccess';
+import { applyGuards, decideCall, type ActorForAccess, type ToolEntry } from '../../mcp/toolAccess';
 import { AIRA_TIERS } from '../../mcp/constants';
 import { queueApproval } from '../../services/approvalGate';
 import { AIRA_SWITCHES } from '../../services/airaSwitches';
@@ -61,6 +61,13 @@ async function journals(tx: Tx): Promise<number> {
   return rows.length;
 }
 
+/** What a call of `actor` comes to: the level and role, then the guard options, as in callTool.checkDomainCall. */
+async function finalDecision(entry: ToolEntry, actor: ActorForAccess & { userId: string }): Promise<{ decision: string; keyRequired?: boolean; heldBy?: string }> {
+  const own = await decideCall(entry, actor);
+  if (own.decision === 'deny' || entry.tool.risk === 'read') return own;
+  return applyGuards(entry.tool, actor.userId, own.decision);
+}
+
 const REASON = 'IT-13C0 uji kesetaraan';
 const setOption = async (admin: Person, key: string, enabled: boolean) => {
   const { status, body } = await mcp.api(admin, 'PUT', `/ai/mcp/switches/${key}`, { enabled, reason: REASON });
@@ -81,7 +88,12 @@ const run = (toggled: boolean, fn: (tx: Tx) => Promise<void>) => inRollback(stat
 d.each([['guard options never set', false], ['P12: every guard option on, then off again', true]])('Level Langsung works as before step 13 (%s)', (_label, toggled) => {
   it('P1: every tool x level x group x tool setting x role with/without bypass decides as before', async () => {
     await run(toggled, async (tx) => {
-      const roles = [(await airaAdmin(tx, 'direct')).role, (await airaAccountant(tx, 'direct')).role];
+      const people = [await airaAdmin(tx, 'direct'), await airaAccountant(tx, 'direct')];
+      const token = await mcpToken(people[0]);
+      // Every tool has an uncertain call: only an option that is on may act on it.
+      await tx.mcpCallLog.createMany({ data: people.flatMap(({ userId }) => Object.values(PARITY_TOOLS).flat().map((tool) => ({
+        tokenId: token.id, actorUserId: userId, tool, risk: 'critical', argsHash: 'x', decision: 'uncertain',
+      }))) });
       const wrong: string[] = [];
       let checked = 0;
       for (const setting of [null, 'auto', 'must_approve'] as ParitySetting[]) {
@@ -90,11 +102,12 @@ d.each([['guard options never set', false], ['P12: every guard option on, then o
         for (const kind of Object.keys(PARITY_TOOLS) as ParityKind[]) {
           for (const name of PARITY_TOOLS[kind]) {
             const tool = byName.get(name);
-            for (const airaTier of AIRA_TIERS) for (const groupFloor of [false, true]) for (const role of roles) {
-              const got = tool ? (await decideCall({ tool, pinned: setting !== null }, { role, airaTier, groupFloor })) : { decision: 'missing' };
+            for (const airaTier of AIRA_TIERS) for (const groupFloor of [false, true]) for (const person of people) {
+              const got: Awaited<ReturnType<typeof finalDecision>> = tool
+                ? await finalDecision({ tool, pinned: setting !== null }, { ...person, airaTier, groupFloor }) : { decision: 'missing' };
               const want = decisionBefore(kind, airaTier, groupFloor, setting);
               checked += 1;
-              if (got.decision !== want) wrong.push(`${name} ${airaTier} group=${groupFloor} setting=${setting} ${role}: ${JSON.stringify(got)}, was ${want}`);
+              if (got.decision !== want || got.keyRequired || got.heldBy) wrong.push(`${name} ${airaTier} group=${groupFloor} setting=${setting} ${person.role}: ${JSON.stringify(got)}, was ${want}`);
             }
           }
         }

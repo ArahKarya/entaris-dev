@@ -64,7 +64,7 @@ const isMoneyTool = (tool: Pick<EffectiveTool, 'risk' | 'draftCapable'>): boolea
 export type GuardedVerdict =
   /** The options cannot be read: nothing runs, so a guard that is on is never skipped. */
   | { decision: 'retry' }
-  /** `heldBy`: the option that turned a direct call into a request; only a person decides it. */
+  /** `heldBy`: the option that holds the call, also one that would wait anyway; only a person decides that request. */
   | { decision: 'execute' | 'queue'; heldBy?: AiraSwitchKey; keyRequired: boolean };
 
 /** What the Admin's guard options make of a write this person may call. With all of them off it is `decision` unchanged. */
@@ -72,7 +72,8 @@ export async function applyGuards(tool: EffectiveTool, actorId: string, decision
   const { on, readable } = await readAiraSwitches(prisma);
   if (!readable) return { decision: 'retry' };
   const keyRequired = on.has('wajib_kunci');
-  const held = decision === 'execute' && on.has('tahan_sesudah_tak_pasti') && isMoneyTool(tool) && (await hasUncertainCall(actorId, tool.name));
+  // Whatever the level or tool setting makes of it: an unmarked request could be approved by an agent.
+  const held = on.has('tahan_sesudah_tak_pasti') && isMoneyTool(tool) && (await hasUncertainCall(actorId, tool.name));
   return held ? { decision: 'queue', heldBy: 'tahan_sesudah_tak_pasti', keyRequired } : { decision, keyRequired };
 }
 

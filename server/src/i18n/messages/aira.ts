@@ -35,6 +35,7 @@ export const AIRA_MESSAGES: MessageDictionary = {
   "Isi salah satu: name (tool) atau toolset.": "Fill in one of: name (tool) or toolset.",
   "Tool '{0}' tidak ditemukan. Gunakan cari_tool.": "Tool '{0}' not found. Use cari_tool.",
   "Toolset '{0}' tidak dikenal. Pilihan: {1}.": "Unknown toolset '{0}'. Options: {1}.",
+  "Hasil panggilan AIRA sebelumnya ke tool ini belum pasti. Sebelum menyetujui, cek apakah transaksinya sudah tercatat.\n\n{0} (via AIRA/{1}) meminta: {2}{3}": "The outcome of an earlier AIRA call to this tool is uncertain. Before approving, check whether the transaction is already recorded.\n\n{0} (via AIRA/{1}) requests: {2}{3}",
   "{0} (via AIRA/{1}) meminta: {2}{3}": "{0} (via AIRA/{1}) requests: {2}{3}",
   "Payload pengajuan AIRA tidak valid.": "Invalid AIRA request payload.",
   "Tool '{0}' sudah tidak terdaftar di registry.": "Tool '{0}' is no longer in the registry.",
