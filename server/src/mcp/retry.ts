@@ -10,26 +10,28 @@ import { APPROVAL_NOT_PERMITTED, canDecideApprovals } from '../services/approval
 import { businessMinuteOfDay } from '../utils/businessDate';
 import { STALE_STATUS } from '../utils/cancelClaim';
 import { BusinessError } from '../utils/errors';
-import { CLOSED_AS_RECORDED, finishClaimed, routeKeyOf, type EarlierCalls } from './callLog';
+import { CLOSED_AS_RECORDED, finishClaimed, recordFacts, routeKeyOf, type EarlierCalls } from './callLog';
 import { AI_TOOL_DOC_PREFIX, OUTCOME_UNCERTAIN } from './constants';
 import { AIRA_EXECUTION_IN_FLIGHT, type ResolveCheckOutcome } from './needsCheck';
+import { postedFacts, type PostedFacts } from './postedFacts';
 import { findAuditedAnswer, pendingApproval, pickRef, type QueuedToolPayload } from './queue';
 import { formatHandlerResult, type AgentResult } from './resultFormat';
 
 export type CallFate =
-  | { kind: 'recorded'; decision: 'allowed' | 'queued'; httpStatus?: number; approvalId?: string; result: AgentResult }
+  | { kind: 'recorded'; decision: 'allowed' | 'queued'; httpStatus?: number; approvalId?: string; result: AgentResult; facts?: PostedFacts }
   | { kind: 'running' }
   | { kind: 'unknown' };
 
-const recorded = (status: number, data: unknown): CallFate => ({
+const recorded = (tool: string, status: number, data: unknown): CallFate => ({
   kind: 'recorded', decision: 'allowed', httpStatus: status, result: formatHandlerResult({ status, ok: true, body: { kind: 'json', data } }),
+  facts: postedFacts(tool, {}, status, data),
 });
 
 /** What became of a call: its route's Idempotency-Key, the request it queued, or the audit row of a hotfix version (4.2.6). */
 export async function fateOf(row: McpCallLog): Promise<CallFate> {
   if (!row.actorUserId) return { kind: 'unknown' };
   const run = await prisma.idempotencyKey.findUnique({ where: { userId_key: { userId: row.actorUserId, key: routeKeyOf(row) } } });
-  if (run?.status === 'done') return recorded(run.responseStatus ?? 200, run.responseBody);
+  if (run?.status === 'done') return recorded(row.tool, run.responseStatus ?? 200, run.responseBody);
   if (run?.status === 'inflight') return { kind: 'running' };
   if (!row.idempotencyKey) return { kind: 'unknown' };
   const agentKey = row.idempotencyKey.replace(`${row.actorUserId}:`, '');
@@ -45,15 +47,16 @@ export async function fateOf(row: McpCallLog): Promise<CallFate> {
     return { kind: 'recorded', decision: 'queued', approvalId: queued.id, result };
   }
   const audited = await findAuditedAnswer(row.actorUserId, 'callId', row.id);
-  return audited ? recorded(200, audited.newValues) : { kind: 'unknown' };
+  return audited ? recorded(row.tool, 200, audited.newValues) : { kind: 'unknown' };
 }
 
 /** Stores the answer that was lost, so the row says what happened. */
-export function settleRecorded(row: McpCallLog, fate: Extract<CallFate, { kind: 'recorded' }>, note?: string): Promise<void> {
-  return finishClaimed(row.id, {
+export async function settleRecorded(row: McpCallLog, fate: Extract<CallFate, { kind: 'recorded' }>, note?: string): Promise<void> {
+  await finishClaimed(row.id, {
     decision: fate.decision, httpStatus: fate.httpStatus, approvalId: fate.approvalId, durationMs: row.durationMs, error: note,
     resultJson: fate.result.structured as Prisma.InputJsonValue,
   });
+  if (fate.facts) await recordFacts({ id: row.id }, fate.facts);
 }
 
 /** The read tool that lists what `tool` writes: its namesake (`je_create` -> `je_list`), else the nearest GET above its route. */
@@ -70,7 +73,7 @@ export function readToolFor(tool: Pick<ToolDef, 'name' | 'handler'>): string {
   return 'cari_tool';
 }
 
-const clock = (at: Date): string => {
+export const clock = (at: Date): string => {
   const minutes = businessMinuteOfDay(at);
   return `${String(Math.floor(minutes / 60)).padStart(2, '0')}.${String(minutes % 60).padStart(2, '0')} WIB`;
 };
@@ -199,7 +202,7 @@ export async function resolveUncertainCall(input: { callId: string; outcome: Res
     const { count } = await tx.mcpCallLog.updateMany({
       where: { id: row.id, decision: 'uncertain' },
       data: done
-        ? { decision: fate.kind === 'recorded' ? fate.decision : 'allowed', error: CLOSED_AS_RECORDED, resultJson: answer as Prisma.InputJsonValue }
+        ? { ...(fate.kind === 'recorded' ? { decision: fate.decision, httpStatus: fate.httpStatus } : { decision: 'allowed' }), error: CLOSED_AS_RECORDED, resultJson: answer as Prisma.InputJsonValue }
         : { decision: 'error', error: 'belum_tercatat', idempotencyKey: null },
     });
     if (count !== 1) throw stale();
@@ -209,5 +212,6 @@ export async function resolveUncertainCall(input: { callId: string; outcome: Res
       data: { userId: input.userId, action: CALL_RESOLVE_AUDIT_ACTION, entityType: 'mcp_calls', entityId: row.id, newValues: { outcome: input.outcome, tool: row.tool, note: input.note?.trim() || null } },
     });
   });
+  if (done && fate.kind === 'recorded' && fate.facts) await recordFacts({ id: row.id }, fate.facts);
   return { decision: done ? 'allowed' : 'error' };
 }

@@ -12,7 +12,9 @@ import { notifyAdmins, notifyUsers } from '../services/notificationService';
 import { approvalsLink } from '../services/approvalGate';
 import { assertCanDecide, SELF_DECISION_AUDIT_ACTION } from '../services/approvalAuthority';
 import { APPROVAL_ALREADY_DECIDED, approvalSnapshotWhere, claimApprovalDecision } from '../services/approvalClaim';
+import { recordFacts } from './callLog';
 import { AI_TOOL_DOC_PREFIX, AI_TOOL_EXECUTING, AI_TOOL_NEEDS_CHECK, approvalIdempotencyKey, isAiToolDocumentType } from './constants';
+import { postedFacts } from './postedFacts';
 import { pickRef, type QueuedToolPayload } from './queue';
 
 /** Approve answered with an uncertain execution: the request is now NeedsCheck. */
@@ -117,10 +119,10 @@ export async function resolveNeedsCheck(input: ResolveCheckInput): Promise<Resol
   const { selfDecisionReason } = await assertCanDecide(prisma, request, input.actorUserId, { reason: note });
 
   const status = input.outcome === 'sudah_tercatat' ? 'Approved' : 'Pending';
-  await prisma.$transaction(async (tx) => {
+  const recorded = await prisma.$transaction(async (tx) => {
     const run = await tx.idempotencyKey.findUnique({
       where: { userId_key: { userId: request.requestedBy, key: approvalIdempotencyKey(request.id) } },
-      select: { status: true, responseBody: true },
+      select: { status: true, responseStatus: true, responseBody: true },
     });
     if (run?.status === 'inflight') {
       throw new BusinessError('Eksekusi AIRA untuk pengajuan ini masih berjalan. Tunggu sampai selesai, lalu periksa lagi.', AIRA_EXECUTION_IN_FLIGHT, 409);
@@ -154,11 +156,14 @@ export async function resolveNeedsCheck(input: ResolveCheckInput): Promise<Resol
         },
       });
     }
+    return run?.status === 'done' ? run : null;
   });
   logger.info({ requestId: request.id, outcome: input.outcome, actorUserId: input.actorUserId }, 'MCP: Perlu Cek diputuskan');
 
   if (status === 'Approved') {
     const payload = request.payload as StoredPayload | null;
+    const httpStatus = recorded?.responseStatus ?? 200;
+    await recordFacts({ approvalId: request.id, httpStatus }, postedFacts(payload?.tool ?? '', {}, httpStatus, recorded?.responseBody));
     await notifyUsers(prisma, {
       userIds: [request.requestedBy],
       type: 'approval_approved',

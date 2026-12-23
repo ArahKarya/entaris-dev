@@ -9,7 +9,7 @@ import { emitCall } from './callBus';
 import { buildCard, type CardHint } from './cards';
 import { buildIdentityBlock, type IdentityChannel } from '../ai/identityBlock';
 import {
-  claimIdempotency, findEarlierCalls, finishClaimed, hashArgs, markChecked, openCall, recordCall, releaseClaim, routeKeyOf,
+  claimIdempotency, findEarlierCalls, finishClaimed, hashArgs, markChecked, openCall, recordCall, recordFacts, releaseClaim, routeKeyOf,
   type CallDecision, type EarlierCalls, type IdempotencyClaim,
 } from './callLog';
 import type { ActorContext } from './context';
@@ -18,6 +18,7 @@ import { findBadIds, formatBadIds } from './idShape';
 import { findMissingIds, formatMissingIds } from './idExists';
 import { cariTool, dokumenTool, isMetaTool, whoami, type MetaResult } from './meta';
 import { effectiveUserTier } from './policy';
+import { postedFacts, type PostedFacts } from './postedFacts';
 import { buildPreview } from './preview';
 import { isUncertainFailure, pendingApproval, queueToolCall } from './queue';
 import { formatHandlerResult, type AgentResult } from './resultFormat';
@@ -37,6 +38,8 @@ interface Outcome {
   approvalId?: string;
   error?: string;
   card?: CardHint;
+  /** Document a successful write recorded (call history, daily summary). */
+  facts?: PostedFacts;
   /** id baris mcp_call_logs bila sudah ditulis runDomainTool. */
   logId?: string;
 }
@@ -121,6 +124,7 @@ export async function handleToolCall(ctx: CallContext, name: string, rawArgs: un
       card: out.card as unknown as Prisma.InputJsonValue | undefined,
     });
   }
+  if (callId && out.facts) await recordFacts({ id: callId }, out.facts);
   if (ref) {
     emitCall({
       phase: 'end', ref, tool: toolName, risk, decision: out.decision, callId,
@@ -375,7 +379,8 @@ async function execute(ctx: CallContext, { entry: { tool }, verdict, args, idemp
       return uncertain(error ?? '', { status: res.status, structured: formatted.structured });
     }
     const decision: CallDecision = res.status === 401 || res.status === 403 ? 'denied' : res.status >= 500 ? 'error' : 'allowed';
-    return { result: formatted, decision, httpStatus: res.status, error };
+    const facts = tool.risk === 'read' ? {} : postedFacts(tool.name, args, res.status, res.body.kind === 'json' ? res.body.data : null);
+    return { result: formatted, decision, httpStatus: res.status, error, ...(Object.keys(facts).length ? { facts } : {}) };
   } catch (err) {
     if (err instanceof ArgsError) {
       return { result: errorResult(err.message), decision: 'error', httpStatus: 400, error: err.message };
