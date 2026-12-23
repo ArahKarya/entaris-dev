@@ -3,8 +3,8 @@ import { describe, expect, it, vi } from 'vitest';
 
 vi.mock('../../../lib/prisma', () => ({ prisma: {} }));
 
-import type { RoleTrail } from '../../ledger/roleAccountTrail';
-import { guaranteeStanding, openingHolding, registerPerAccount, UNKNOWN_ACCOUNT, type GuaranteeFacts } from '../guaranteeAsOf';
+import { openingHolding, type RoleTrail } from '../../ledger/roleAccountTrail';
+import { guaranteeStanding, registerPerAccount, UNKNOWN_ACCOUNT, type GuaranteeFacts } from '../guaranteeAsOf';
 
 const at = (day: string) => new Date(`${day}T03:00:00.000Z`);
 const trail: RoleTrail = {
@@ -55,8 +55,14 @@ describe('an opening guarantee', () => {
     expect(figures([opening('B')], '2026-03-31')).toEqual({ B: [50, 0] });
     expect(guaranteeStanding(opening('B'), trail, '2026-03-31')).toMatchObject({ holdingAccountId: 'B' });
     // The balance of the opening day already shows a move of that day.
-    expect(openingHolding(trail, 'A', '2026-04-01')).toBe('A');
-    expect(openingHolding(trail, 'A', '2026-03-31')).toBe('B');
+    expect(openingHolding(trail, { accountId: 'A', day: '2026-04-01' })).toBe('A');
+    expect(openingHolding(trail, { accountId: 'A', day: '2026-03-31' })).toBe('B');
+  });
+
+  it('follows a move of the opening day itself when the guarantee was registered before it', () => {
+    const registered = (writtenAt: string) => guarantee({ isOpening: true }, '2026-04-01', writtenAt);
+    expect(figures([registered('2026-03-31')])).toEqual({ B: [50, 0] });
+    expect(figures([registered('2026-04-02')])).toEqual({ A: [50, 0] });
   });
 
   it('a settlement credits the account the balance was on when it was written', () => {

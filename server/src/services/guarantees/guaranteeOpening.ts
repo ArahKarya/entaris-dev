@@ -18,11 +18,11 @@ import { lockAccounts } from '../coa/accountStructure';
 import { accountBalancesAsOf, accountMovements, type Day } from '../ledger/ledgerQueries';
 import { earliestOpenYearStart, resolveCutoverDate } from '../ledger/openingBalance';
 import { loadFormerRoleMoves } from '../ledger/partyRules';
-import { loadRoleTrail, type RoleTrail } from '../ledger/roleAccountTrail';
+import { loadRoleTrail, openingHolding, type RoleTrail } from '../ledger/roleAccountTrail';
 import type { GuaranteeStatus } from '../projectGuaranteeList';
 import { mappedAccount, type MappedAccount } from '../systemAccounts';
 import { handMadeOnFormerAccounts, holdRemaps } from '../systemAccountRemap';
-import { loadGuaranteeFacts, openingHolding, registerPerAccount, type GuaranteeFacts } from './guaranteeAsOf';
+import { loadGuaranteeFacts, registerPerAccount, type GuaranteeFacts } from './guaranteeAsOf';
 import { activeParty, dateOf, type CreateGuaranteeInput } from './guaranteePosting';
 
 type Tx = Prisma.TransactionClient;
@@ -100,7 +100,7 @@ async function openingCandidates(tx: Tx, openingDay: Day): Promise<OpeningCandid
   const mapped = await mappedAccount(tx, 'PROJECT_GUARANTEE');
   const former = (await loadFormerRoleMoves(tx)).filter((m) => m.role === 'PROJECT_GUARANTEE').map((m) => m.accountId);
   const trail = await loadRoleTrail(tx, 'PROJECT_GUARANTEE');
-  const heldBy = new Map([mapped.id, ...former.reverse()].map((id) => [id, openingHolding(trail, id, openingDay)]));
+  const heldBy = new Map([mapped.id, ...former.reverse()].map((id) => [id, openingHolding(trail, { accountId: id, day: openingDay })]));
   const ids = [...new Set([...heldBy.keys(), ...heldBy.values()])];
   await lockAccounts(tx, ids);
 

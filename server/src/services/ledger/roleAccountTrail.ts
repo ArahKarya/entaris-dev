@@ -126,13 +126,21 @@ export interface OpeningPosition {
   createdAt?: Date;
 }
 
+/** The reclasses that can have moved an opening balance; see openingHolding. */
+export const openingTrail = (trail: RoleTrail, { day, createdAt }: Omit<OpeningPosition, 'accountId'>): RoleTrail => ({
+  ...trail,
+  steps: trail.steps.filter((s) => s.day > day || (createdAt !== undefined && s.createdAt >= createdAt)),
+});
+
+/** An opening balance has no journal of its own to date it by: openingTrail decides what moved it. */
+export const fromStart = (accountId: string): PostedOnAccount => ({ accountId, postedAt: new Date(0) });
+
 /**
  * Where a balance that stood on an account at the end of a day is now, or at the end of `asOf`: every
  * reclass dated after that day took it along, an earlier one is already in the balance of the day. A
  * reclass of the day itself did so only when it was written after the balance was recorded. For an
  * opening balance, which has no journal of its own to date it by.
  */
-export function openingHolding(trail: RoleTrail, { accountId, day, createdAt }: OpeningPosition, asOf?: string): string {
-  const later: RoleTrail = { ...trail, steps: trail.steps.filter((s) => s.day > day || (createdAt !== undefined && s.createdAt >= createdAt)) };
-  return accountHolding(later, { accountId, postedAt: new Date(0) }, asOf);
+export function openingHolding(trail: RoleTrail, position: OpeningPosition, asOf?: string): string {
+  return accountHolding(openingTrail(trail, position), fromStart(position.accountId), asOf);
 }

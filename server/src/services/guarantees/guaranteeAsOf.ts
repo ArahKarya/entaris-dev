@@ -24,7 +24,9 @@ import Decimal from 'decimal.js';
 import { BusinessError } from '../../utils/errors';
 import { businessDay } from '../../utils/periodGuard';
 import type { Day } from '../ledger/ledgerQueries';
-import { accountHolding, loadRoleTrail, type PostedOnAccount, type RoleTrail } from '../ledger/roleAccountTrail';
+import {
+  accountHolding, fromStart, loadRoleTrail, openingHolding, openingTrail, type PostedOnAccount, type RoleTrail,
+} from '../ledger/roleAccountTrail';
 import type { GuaranteeStatus } from '../projectGuaranteeList';
 
 type Db = Prisma.TransactionClient | PrismaClient;
@@ -113,21 +115,10 @@ export async function loadGuaranteeFacts(db: Db, where: Prisma.ProjectGuaranteeW
   });
 }
 
-/**
- * Where a balance that stood on `accountId` at the end of `openingDay` is now, or on `asOf`. Every
- * reclass dated after that day took it along; an earlier one is already in the balance of that day.
- */
-export function openingHolding(trail: RoleTrail, accountId: string, openingDay: Day, asOf?: Day): string {
-  return accountHolding(openingTrail(trail, openingDay), fromStart(accountId), asOf);
-}
-
-const openingTrail = (trail: RoleTrail, openingDay: Day): RoleTrail => ({ ...trail, steps: trail.steps.filter((s) => s.day > openingDay) });
-const fromStart = (accountId: string): PostedOnAccount => ({ accountId, postedAt: new Date(0) });
-
 /** Where the guarantee's own balance started, with the reclasses that can have moved it. */
 function startOf(trail: RoleTrail, g: GuaranteeFacts, accountId: string): { trail: RoleTrail; deposit: PostedOnAccount } {
   return g.isOpening
-    ? { trail: openingTrail(trail, g.deposit.day), deposit: fromStart(accountId) }
+    ? { trail: openingTrail(trail, { day: g.deposit.day, createdAt: g.deposit.writtenAt }), deposit: fromStart(accountId) }
     : { trail, deposit: { accountId, postedAt: g.deposit.writtenAt } };
 }
 
@@ -229,7 +220,9 @@ export async function guaranteeHoldingAccount(
 ): Promise<string | null> {
   if (g.guaranteeAccountId === null) return null;
   const trail = await loadRoleTrail(db, 'PROJECT_GUARANTEE');
-  if (g.isOpening && g.openingAsOf) return openingHolding(trail, g.guaranteeAccountId, businessDay(g.openingAsOf));
+  if (g.isOpening && g.openingAsOf) {
+    return openingHolding(trail, { accountId: g.guaranteeAccountId, day: businessDay(g.openingAsOf), createdAt: g.createdAt });
+  }
   const journal = g.journalEntryId
     ? await db.journalEntry.findUnique({ where: { id: g.journalEntryId }, select: { createdAt: true } })
     : null;
