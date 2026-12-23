@@ -161,7 +161,7 @@
   },
   "src/routes/stockOpname.ts": {
     "@typescript-eslint/no-explicit-any": {
-      "count": 4
+      "count": 2
     }
   },
   "src/routes/telegram.ts": {
