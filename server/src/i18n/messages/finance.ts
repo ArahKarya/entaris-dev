@@ -240,7 +240,7 @@ export const FINANCE_MESSAGES: MessageDictionary = {
   "Pembayaran sudah dibatalkan.": "Payment is already cancelled.",
   "Gunakan endpoint Uang Muka Supplier untuk membatalkan deposit.": "Use the Supplier Deposit endpoint to cancel a deposit.",
   "Gunakan endpoint Uang Muka Customer untuk membatalkan deposit.": "Use the Customer Deposit endpoint to cancel a deposit.",
-  // deposit settlement (E5-R6/R7, E4-R7/R8): a deposit refund Payment is cancelled from its deposit (routes/payments.ts)
+  // deposit settlement (E5-R6/R7, E4-R7/R8): a deposit refund Payment is cancelled from its deposit (services/paymentCancel.ts)
   "Refund Uang Muka Supplier dibatalkan dari menu Uang Muka Supplier.": "A Supplier deposit refund is cancelled from the Supplier Deposits menu.",
   "Refund Uang Muka Customer dibatalkan dari menu Uang Muka Customer.": "A Customer deposit refund is cancelled from the Customer Deposits menu.",
   // deposit settlement (E5-R6/R7, E4-R7/R8): a deposit application is dated (services/depositSettlement.ts)

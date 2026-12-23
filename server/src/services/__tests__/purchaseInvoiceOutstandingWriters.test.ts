@@ -48,7 +48,7 @@ describe('purchase invoice outstanding / status writers', () => {
   });
 
   it('payment, its cancel and the vendor refund write through the helper', () => {
-    for (const rel of ['services/paymentSubmit.ts', 'routes/payments.ts', 'services/paymentAllocation.ts']) {
+    for (const rel of ['services/paymentSubmit.ts', 'services/paymentCancel.ts', 'services/paymentAllocation.ts']) {
       expect(findOutstandingWriters(rel, readFileSync(join(SRC, rel), 'utf8')), rel).toEqual([]);
     }
   });
