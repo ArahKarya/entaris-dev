@@ -27,3 +27,23 @@ describe('pg_settle arguments (AIRA)', () => {
     expect(confirm).not.toMatch(/\{\w+\}/);
   });
 });
+
+// registerOnly names a guarantee already in the ledger without a journal (PR-10.J2): the approval
+// sentence must say which of the two it is.
+describe('pg_create arguments (AIRA)', () => {
+  const tool = getTool('pg_create');
+  const args = {
+    date: '2462-02-20', partyId: 'P-1', guaranteeType: 'Penawaran', projectName: 'Gudang', amount: 200_000_000, accountId: '', registerOnly: true,
+  };
+
+  it('asks for registerOnly on every call and takes an empty accountId', () => {
+    expect(missingRequired(tool!, { ...args, registerOnly: undefined })).toEqual(['registerOnly']);
+    expect(missingRequired(tool!, args)).toEqual([]);
+  });
+
+  it('states registerOnly in the approval sentence and leaves no placeholder', () => {
+    const confirm = renderConfirm(tool!.confirm_template, args);
+    expect(confirm).toContain('tanpa jurnal dan tanpa kas keluar: true');
+    expect(confirm).not.toMatch(/\{\w+\}/);
+  });
+});

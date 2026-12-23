@@ -4,7 +4,8 @@
 // berulang sampai sisa habis).
 //
 // Posting (jurnal setor dan settlement, aturan tanggal, jumlah, pembulatan, status):
-// services/guarantees/guaranteePosting.ts. Batal: soft-cancel lewat voidJournalByIdInTx, ditolak bila
+// services/guarantees/guaranteePosting.ts. Jaminan lama tanpa jurnal: guaranteeOpening.ts; register per
+// tanggal: guaranteeAsOf.ts. Batal: soft-cancel lewat voidJournalByIdInTx, ditolak bila
 // tahun buku sudah ditutup. Mount dgn requirePerm('project_guarantee').
 
 import { Router, type Response } from 'express';
@@ -21,6 +22,11 @@ import { assertPeriodOpen } from '../utils/periodGuard';
 import {
   createGuaranteeInTx, recomputeGuaranteeStatusInTx, settleGuaranteeInTx, sumSettled,
 } from '../services/guarantees/guaranteePosting';
+import { registerExistingGuaranteeInTx } from '../services/guarantees/guaranteeOpening';
+import { guaranteeHoldingAccount, type GuaranteeStanding } from '../services/guarantees/guaranteeAsOf';
+import { loadGuaranteesAsOf, parseGuaranteeAsOf, summarizeGuaranteesAsOf } from '../services/guarantees/guaranteeListAsOf';
+import { hasCap } from '../services/permissionService';
+import { holdRemaps } from '../services/systemAccountRemap';
 import { logger } from '../lib/logger';
 import { parseListPaging, parseSort } from '../utils/listQuery';
 import {
@@ -43,14 +49,14 @@ const GUARANTEE_LIST_INCLUDE = {
 
 type GuaranteeWithSettlements = Prisma.ProjectGuaranteeGetPayload<{ include: typeof GUARANTEE_LIST_INCLUDE }>;
 
-/** Account names (plain-scalar FKs) for the guarantees and their settlements, in one query. */
-async function loadAccountMap(guarantees: GuaranteeWithSettlements[]) {
+/** Account names (plain-scalar FKs) for the guarantees and their settlements (and `more` ids), in one query. */
+async function loadAccountMap(guarantees: GuaranteeWithSettlements[], more: readonly (string | null)[] = []) {
   const accountIds = [
     ...new Set(
       guarantees.flatMap((g) => [
         g.accountId,
         ...g.settlements.flatMap((s) => [s.returnAccountId, s.forfeitAccountId]),
-      ]).filter((id): id is string => !!id),
+      ]).concat(more).filter((id): id is string => !!id),
     ),
   ];
   const accounts = await prisma.account.findMany({
@@ -66,13 +72,31 @@ type AccountMap = Awaited<ReturnType<typeof loadAccountMap>>;
 function enrichGuarantee(g: GuaranteeWithSettlements, accountMap: AccountMap) {
   return {
     ...g,
-    account: accountMap.get(g.accountId) ?? null,
+    account: g.accountId ? accountMap.get(g.accountId) ?? null : null,
     settlements: g.settlements.map((s) => ({
       ...s,
       returnAccount: s.returnAccountId ? accountMap.get(s.returnAccountId) ?? null : null,
       forfeitAccount: s.forfeitAccountId ? accountMap.get(s.forfeitAccountId) ?? null : null,
     })),
     ...guaranteeFigures(g.amount, g.status, g.settlements),
+  };
+}
+
+/**
+ * The row as it stood on the as-of day: figures and settlements of that day, `statusAsOf` beside the
+ * stored `status`, and the account that held the remainder.
+ */
+function enrichAsOf(g: GuaranteeWithSettlements, accountMap: AccountMap, standing: GuaranteeStanding) {
+  const row = enrichGuarantee(g, accountMap);
+  return {
+    ...row,
+    settlements: row.settlements.filter((s) => standing.settlementIds.has(s.id)),
+    totalReturned: standing.returned.toNumber(),
+    totalForfeited: standing.forfeited.toNumber(),
+    outstanding: standing.outstanding.toNumber(),
+    statusAsOf: standing.status,
+    guaranteeAccount: standing.holdingAccountId ? accountMap.get(standing.holdingAccountId) ?? null : null,
+    comparedToGl: standing.comparedToGl,
   };
 }
 
@@ -87,9 +111,17 @@ function enrichGuarantee(g: GuaranteeWithSettlements, accountMap: AccountMap) {
 //    `guaranteeType`, `startDate`/`endDate` (YYYY-MM-DD), `search`, `sort`
 //    (e.g. "-outstanding") → `{ data, total, page, limit }`; each row also
 //    carries `dueState`. Invalid filters → 400.
+//
+// `asOf` (YYYY-MM-DD), either mode: the guarantees as they stood at the end of that day, by journal
+// date. `status`/`due` then filter on that day, cancelled guarantees are left out, and rows carry
+// `statusAsOf`, `guaranteeAccount` (the account holding the remainder) and `comparedToGl` (false: a
+// guarantee registered without a journal, before the ledger carries it).
 router.get('/', async (req, res) => {
   try {
     const query = req.query as Record<string, unknown>;
+    const at = parseGuaranteeAsOf(query);
+    if (!at.ok) return res.status(400).json({ error: at.error });
+    if (at.asOf !== null) return await listGuaranteesAsOf(query, at.asOf, res);
     if (query.page !== undefined) return await listGuaranteesPaged(query, res);
 
     const { partyId, status, guaranteeType } = req.query;
@@ -182,12 +214,44 @@ async function listGuaranteesPaged(query: Record<string, unknown>, res: Response
   return res.json({ data, total, page, limit });
 }
 
+async function listGuaranteesAsOf(query: Record<string, unknown>, asOf: string, res: Response) {
+  const loaded = await loadGuaranteesAsOf(prisma, query, asOf);
+  if (!loaded.ok) return res.status(400).json({ error: loaded.error });
+  const { rows: light, standings } = loaded.view;
+  const paged = query.page !== undefined;
+  const { page, limit, skip } = parseListPaging(query, { defaultLimit: 25, maxLimit: 200 });
+  const sort = parseSort(query.sort, PROJECT_GUARANTEE_SORT_FIELDS, DEFAULT_PROJECT_GUARANTEE_SORT);
+  const { ids, total } = pageGuarantees(light, paged ? { sort, skip, limit } : { sort, skip: 0, limit: light.length });
+  const dueById = new Map(light.map((r) => [r.id, r.dueState]));
+
+  const rows = await prisma.projectGuarantee.findMany({ where: { id: { in: ids } }, include: GUARANTEE_LIST_INCLUDE });
+  const accountMap = await loadAccountMap(rows, ids.map((id) => standings.get(id)?.holdingAccountId ?? null));
+  const byId = new Map(rows.map((r) => [r.id, r]));
+  const data = ids.flatMap((id) => {
+    const row = byId.get(id);
+    const standing = standings.get(id);
+    return row && standing ? [{ ...enrichAsOf(row, accountMap, standing), dueState: dueById.get(id) ?? null }] : [];
+  });
+  return res.json(paged
+    ? { data, total, page, limit, asOf }
+    : { data, summary: await summarizeGuaranteesAsOf(prisma, loaded.view), asOf });
+}
+
 // GET /api/project-guarantees/summary — KPI totals for the same filters as the
-// paged list. Declared before '/:id'; same module gate (requirePerm at mount).
+// paged list; with `asOf` also the balance per account holding it. Declared before '/:id'; same module
+// gate (requirePerm at mount).
 router.get('/summary', async (req, res) => {
   try {
+    const query = req.query as Record<string, unknown>;
+    const at = parseGuaranteeAsOf(query);
+    if (!at.ok) return res.status(400).json({ error: at.error });
+    if (at.asOf !== null) {
+      const loaded = await loadGuaranteesAsOf(prisma, query, at.asOf);
+      if (!loaded.ok) return res.status(400).json({ error: loaded.error });
+      return res.json(await summarizeGuaranteesAsOf(prisma, loaded.view));
+    }
     const now = new Date();
-    const filter = buildProjectGuaranteeWhere(req.query as Record<string, unknown>, now);
+    const filter = buildProjectGuaranteeWhere(query, now);
     if (!filter.ok) return res.status(400).json({ error: filter.error });
     return res.json(summarizeProjectGuarantees(await loadGuaranteeLightRows(filter.where, now)));
   } catch (error) {
@@ -196,7 +260,7 @@ router.get('/summary', async (req, res) => {
   }
 });
 
-// GET /api/project-guarantees/:id — detail + settlements
+// GET /api/project-guarantees/:id — detail + settlements + the account holding the balance now
 router.get('/:id', async (req, res) => {
   try {
     const guarantee = await prisma.projectGuarantee.findUnique({
@@ -210,20 +274,31 @@ router.get('/:id', async (req, res) => {
 
     const active = guarantee.settlements.filter((s) => !s.isCancelled);
     const outstanding = new Decimal(guarantee.amount.toString()).minus(sumSettled(active));
-    return res.json({ ...guarantee, outstanding: outstanding.toNumber() });
+    const holdingAccountId = await guaranteeHoldingAccount(prisma, guarantee);
+    const guaranteeAccount = holdingAccountId
+      ? await prisma.account.findUnique({ where: { id: holdingAccountId }, select: { id: true, accountNumber: true, name: true } })
+      : null;
+    return res.json({ ...guarantee, outstanding: outstanding.toNumber(), guaranteeAccount });
   } catch (error) {
     logger.error({ error }, 'GET /project-guarantees/:id error');
     return res.status(500).json({ error: 'Gagal mengambil detail uang jaminan.' });
   }
 });
 
-// POST /api/project-guarantees — setor jaminan + JV
+// POST /api/project-guarantees — setor jaminan + JV. `registerOnly`: jaminan dari sebelum cut-over yang
+// sudah ada di buku besar, didaftarkan tanpa jurnal oleh pemegang journal.control.
 router.post('/', async (req: AuthRequest, res) => {
   const body = validateBody(CreateProjectGuaranteeSchema, req.body, res);
   if (!body) return;
 
   try {
-    const result = await prisma.$transaction((tx: Prisma.TransactionClient) => createGuaranteeInTx(tx, body, req.user!.userId));
+    const { registerOnly, ...input } = body;
+    if (registerOnly && !(await hasCap(req.user!.role, 'journal.control'))) {
+      throw new BusinessError('Mendaftarkan jaminan yang sudah ada di buku besar butuh hak Jurnal ke akun kontrol (journal.control).', undefined, 403);
+    }
+    const result = await prisma.$transaction((tx: Prisma.TransactionClient) => (registerOnly
+      ? registerExistingGuaranteeInTx(tx, input, req.user!.userId)
+      : createGuaranteeInTx(tx, input, req.user!.userId)));
     return res.status(201).json(result);
   } catch (error) {
     return handleRouteError(res, error, 'POST /project-guarantees', 'Gagal menyimpan uang jaminan.');
@@ -252,6 +327,8 @@ router.patch('/:id/cancel', requireCap('doc.cancel'), async (req: AuthRequest, r
   try {
     await prisma.$transaction(async (tx: Prisma.TransactionClient) => {
       const guaranteeId = req.params.id as string;
+      // cancelledAt has to order the void and a role move: the register reads what the move took along.
+      await holdRemaps(tx);
       await tx.$queryRaw`SELECT id FROM project_guarantees WHERE id = ${guaranteeId} FOR UPDATE`;
 
       const guarantee = await tx.projectGuarantee.findUnique({
@@ -264,7 +341,8 @@ router.patch('/:id/cancel', requireCap('doc.cancel'), async (req: AuthRequest, r
       if (guarantee.settlements.length > 0) {
         throw new BusinessError('Sudah ada settlement aktif. Batalkan settlement terlebih dahulu.');
       }
-      await assertPeriodOpen(tx, { fiscalYearId: guarantee.fiscalYearId, date: guarantee.date }, 'uang jaminan');
+      // Without a journal only the register changes: the year must be open, the monthly lock does not apply.
+      await assertPeriodOpen(tx, { fiscalYearId: guarantee.fiscalYearId, date: guarantee.date }, 'uang jaminan', { ignoreLock: guarantee.isOpening });
 
       if (guarantee.journalEntryId) {
         await voidJournalByIdInTx(tx, guarantee.journalEntryId, 'uang jaminan', trail);
@@ -285,6 +363,7 @@ router.post('/settlements/:id/cancel', requireCap('doc.cancel'), async (req: Aut
   try {
     await prisma.$transaction(async (tx: Prisma.TransactionClient) => {
       const settlementId = req.params.id as string;
+      await holdRemaps(tx);
       // Row lock: a second concurrent cancel waits here, then sees isCancelled.
       await tx.$queryRaw`SELECT id FROM project_guarantee_settlements WHERE id = ${settlementId} FOR UPDATE`;
       const settlement = await tx.projectGuaranteeSettlement.findUnique({

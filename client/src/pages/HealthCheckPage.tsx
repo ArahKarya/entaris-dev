@@ -67,6 +67,7 @@ type CheckKey =
   | 'fixedAssetsVsGl'
   | 'depreciationJournals'
   | 'fixedAssetDrift'
+  | 'projectGuaranteesVsGl'
   | 'nonJournalAle'
   | 'partyOutstandingDrift'
   | 'reportsAgree'
@@ -97,6 +98,7 @@ const CHECKS: Record<string, { key: CheckKey; fixKey?: string }> = {
   'Fixed Assets vs GL': { key: 'fixedAssetsVsGl' },
   'Depreciation Journals': { key: 'depreciationJournals' },
   'Fixed Asset Accumulated Drift': { key: 'fixedAssetDrift' },
+  'Project Guarantees vs GL': { key: 'projectGuaranteesVsGl' },
   'Non-Journal Ledger Entries': { key: 'nonJournalAle' },
   'Party Outstanding Drift': { key: 'partyOutstandingDrift' },
   'Reports Agree': { key: 'reportsAgree' },
@@ -153,8 +155,8 @@ const COMPARISONS = new Set(['balanceSheet', 'profitLoss', 'cashFlow', 'cashFlow
 /** Aging sides of the aging checks (server reportChecks.ts): `auth:healthCheck.side.<code>`. */
 const SIDES = new Set(['receivable', 'payable']);
 
-/** Known causes of a register difference (server fixedAssetRegisterCheck.ts): `auth:healthCheck.note.<code>`. */
-const NOTES = new Set(['legacyDisposed']);
+/** Known causes of a register difference (server fixedAssetRegisterCheck.ts, guaranteeRegisterCheck.ts): `auth:healthCheck.note.<code>`. */
+const NOTES = new Set(['legacyDisposed', 'accountUnknown', 'remapResidue', 'sharedAccount']);
 
 function formatCellValue(val: unknown, key?: string): string {
   if (val === null || val === undefined) return '—';
@@ -168,7 +170,7 @@ function formatCellValue(val: unknown, key?: string): string {
     return i18n.t(`healthCheck.side.${val as 'receivable'}`, { ns: 'auth' });
   }
   if (key === 'note' && typeof val === 'string' && NOTES.has(val)) {
-    return i18n.t(`healthCheck.note.${val as 'legacyDisposed'}`, { ns: 'auth' });
+    return i18n.t(`healthCheck.note.${val as 'remapResidue'}`, { ns: 'auth' });
   }
   if (typeof val === 'number') {
     return Number.isInteger(val) ? formatNumber(val) : formatNumber(val, { decimals: 2 });

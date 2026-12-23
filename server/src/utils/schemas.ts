@@ -510,6 +510,8 @@ export const GUARANTEE_TYPES = ['Penawaran', 'Pelaksanaan', 'Pemeliharaan', 'Lai
 const atMostTwoDecimals = (n: number) => new Decimal(n).decimalPlaces() <= 2;
 const GUARANTEE_DECIMALS_MESSAGE = 'Jumlah uang jaminan paling banyak 2 angka desimal.';
 
+// registerOnly: jaminan dari sebelum cut-over yang sudah ada di buku besar; tanpa jurnal dan tanpa akun
+// kas/bank (services/guarantees/guaranteeOpening.ts).
 export const CreateProjectGuaranteeSchema = z.object({
   date: DepositApplyDateSchema,
   partyId: z.string().uuid('Pihak pemberi proyek wajib dipilih.'),
@@ -517,11 +519,17 @@ export const CreateProjectGuaranteeSchema = z.object({
   projectName: z.string().min(1, 'Nama proyek wajib diisi.'),
   referenceNo: z.string().optional().nullable(),
   amount: z.coerce.number().positive('Jumlah jaminan harus lebih dari 0.').refine(atMostTwoDecimals, GUARANTEE_DECIMALS_MESSAGE),
-  accountId: z.string().uuid('Akun sumber dana wajib dipilih.'),
   // An empty form field counts as not filled in.
+  accountId: z.preprocess((v) => (v === '' ? null : v), z.string().uuid('Akun sumber dana wajib dipilih.').nullish()).optional(),
   expectedReturnDate: z.preprocess((v) => (v === '' ? null : v), DepositApplyDateSchema.nullish()).optional(),
   notes: z.string().optional().nullable(),
-});
+  registerOnly: z.boolean().optional(),
+})
+  .refine((d) => d.registerOnly === true || !!d.accountId, { message: 'Akun sumber dana wajib dipilih.', path: ['accountId'] })
+  .refine((d) => d.registerOnly !== true || !d.accountId, {
+    message: 'Jaminan yang sudah ada di buku besar dicatat tanpa akun kas/bank.',
+    path: ['accountId'],
+  });
 
 // Settlement: pengembalian (kas masuk) dan/atau hangus (beban), bisa parsial
 // dan berulang sampai sisa jaminan habis. roundRemainder: sisa kecil sesudahnya ke akun Pembulatan

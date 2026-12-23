@@ -2,14 +2,17 @@
 // SYSTEM_DOC:
 //   deposit    DR PROJECT_GUARANTEE (1.8) / CR cash or bank                         JV-UJ-YYYYMM-NNNN
 //   settlement DR cash or bank (returned) + DR expense (forfeited) [+ DR ROUNDING_ACCOUNT]
-//              / CR PROJECT_GUARANTEE                                               JV-YYYYMM-NNNN
+//              / CR the account holding the balance now                             JV-YYYYMM-NNNN
 // A settlement is dated no earlier than the deposit and the last active settlement, never takes more
 // than the remainder (no tolerance), and the guarantee is Selesai only when nothing remains.
+// The deposit account is stored on the guarantee; after a role move the settlement credits the account
+// the balance was reclassed to (guaranteeAsOf.ts), a void always reverses its own journal lines.
 //
 // No journal line carries a party: a party belongs only on receivable, payable and deposit accounts
 // (services/ledger/partyRules.ts); the guarantee row links the party.
 //
-// Lock order: guarantee row -> fiscal year -> document number -> accounts (postJournal).
+// Lock order: role moves (settlement and cancels, holdRemaps) -> guarantee row -> fiscal year ->
+// document number -> accounts (postJournal).
 
 import { randomUUID } from 'node:crypto';
 import Decimal from 'decimal.js';
@@ -26,6 +29,8 @@ import { sourceKeys } from '../ledger/journalSource';
 import { postJournal } from '../ledger/postJournal';
 import type { GuaranteeStatus } from '../projectGuaranteeList';
 import { cashAccountNotMappedError, mappedAccount, systemAccounts } from '../systemAccounts';
+import { holdRemaps } from '../systemAccountRemap';
+import { guaranteeHoldingAccount, unknownGuaranteeAccountError } from './guaranteeAsOf';
 
 type Tx = Prisma.TransactionClient;
 export type CreateGuaranteeInput = z.infer<typeof CreateProjectGuaranteeSchema>;
@@ -38,6 +43,8 @@ export const GUARANTEE_ROUNDING_LIMIT = new Decimal(1);
 export const GUARANTEE_DATE_BEFORE_DEPOSIT = 'GUARANTEE_DATE_BEFORE_DEPOSIT';
 /** Error code: the settlement is dated before the last active settlement. */
 export const GUARANTEE_DATE_BEFORE_LAST = 'GUARANTEE_DATE_BEFORE_LAST';
+/** Error code: the settlement of a guarantee registered without a journal is dated before it counts. */
+export const GUARANTEE_DATE_BEFORE_OPENING = 'GUARANTEE_DATE_BEFORE_OPENING';
 /** Error code: returned + forfeited is more than the remainder. */
 export const GUARANTEE_OVER_SETTLED = 'GUARANTEE_OVER_SETTLED';
 /** Error code: roundRemainder with more than GUARANTEE_ROUNDING_LIMIT left. */
@@ -45,7 +52,8 @@ export const GUARANTEE_ROUNDING_TOO_LARGE = 'GUARANTEE_ROUNDING_TOO_LARGE';
 
 const ZERO = new Decimal(0);
 const dec = (v: Prisma.Decimal | Decimal.Value) => new Decimal(v.toString());
-const dateOf = (day: string) => new Date(`${day}T00:00:00.000Z`);
+/** A document day as stored: UTC midnight. */
+export const dateOf = (day: string) => new Date(`${day}T00:00:00.000Z`);
 
 /** Returned + forfeited over settlements; pass the active ones. */
 export function sumSettled(settlements: ReadonlyArray<{ returnAmount: Prisma.Decimal; forfeitAmount: Prisma.Decimal }>): Decimal {
@@ -60,15 +68,21 @@ async function cashAccount(tx: Tx, accountId: string, notFound: string): Promise
   return account.id;
 }
 
+/** The active party the guarantee was paid to. */
+export async function activeParty(tx: Tx, partyId: string) {
+  const party = await tx.party.findUnique({ where: { id: partyId } });
+  if (!party) throw new BusinessError('Data pihak tidak ditemukan.');
+  if (!party.isActive) throw new BusinessError('Pihak sudah tidak aktif.');
+  return party;
+}
+
 /** Deposits a guarantee: the document and its journal. Caller owns the transaction. */
 export async function createGuaranteeInTx(tx: Tx, input: CreateGuaranteeInput, userId: string, now: Date = new Date()) {
   const date = dateOf(input.date);
   const fiscalYear = await assertPeriodOpen(tx, { date }, 'uang jaminan');
+  if (!input.accountId) throw new BusinessError('Akun sumber dana wajib dipilih.');
   const cashId = await cashAccount(tx, input.accountId, 'Akun kas/bank tidak ditemukan.');
-
-  const party = await tx.party.findUnique({ where: { id: input.partyId } });
-  if (!party) throw new BusinessError('Data pihak tidak ditemukan.');
-  if (!party.isActive) throw new BusinessError('Pihak sudah tidak aktif.');
+  const party = await activeParty(tx, input.partyId);
 
   const guaranteeAccount = await mappedAccount(tx, 'PROJECT_GUARANTEE');
   const id = randomUUID();
@@ -96,6 +110,7 @@ export async function createGuaranteeInTx(tx: Tx, input: CreateGuaranteeInput, u
       referenceNo: input.referenceNo || null,
       amount,
       accountId: cashId,
+      guaranteeAccountId: guaranteeAccount.id,
       expectedReturnDate: input.expectedReturnDate ? dateOf(input.expectedReturnDate) : null,
       notes: input.notes || null,
       status: 'Disetor' satisfies GuaranteeStatus,
@@ -108,9 +123,16 @@ export async function createGuaranteeInTx(tx: Tx, input: CreateGuaranteeInput, u
   });
 }
 
-/** Refuses a settlement day before the deposit or before the last active settlement. */
-function assertSettlementDay(day: string, depositDate: Date, settlements: ReadonlyArray<{ date: Date }>): void {
-  const depositDay = businessDay(depositDate);
+/**
+ * Refuses a settlement day before the deposit, before the last active settlement, or before the day a
+ * guarantee registered without a journal starts to count.
+ */
+function assertSettlementDay(day: string, guarantee: { date: Date; openingAsOf: Date | null }, settlements: ReadonlyArray<{ date: Date }>): void {
+  const openingDay = guarantee.openingAsOf ? businessDay(guarantee.openingAsOf) : null;
+  if (openingDay !== null && day < openingDay) {
+    throw new BusinessError(`Tanggal settlement ${day} sebelum jaminan ini mulai dihitung di buku besar (${openingDay}).`, GUARANTEE_DATE_BEFORE_OPENING);
+  }
+  const depositDay = businessDay(guarantee.date);
   if (day < depositDay) {
     throw new BusinessError(`Tanggal settlement ${day} sebelum tanggal setor jaminan (${depositDay}).`, GUARANTEE_DATE_BEFORE_DEPOSIT);
   }
@@ -147,10 +169,12 @@ async function forfeitAccount(tx: Tx, accountId: string | null | undefined): Pro
  * a remainder of at most GUARANTEE_ROUNDING_LIMIT to ROUNDING_ACCOUNT, all in one journal. The
  * rounded amount is stored in the settlement's forfeitAmount (there is no column of its own), so
  * amount - settlements stays the remainder; its account is forfeitAccountId when nothing was
- * forfeited. The credit goes to the account mapped to PROJECT_GUARANTEE now.
+ * forfeited. The credit goes to the account that holds the guarantee's balance now: the stored one,
+ * followed over the reclass journals of later role moves, not the mapping of today.
  * Caller owns the transaction.
  */
 export async function settleGuaranteeInTx(tx: Tx, guaranteeId: string, input: SettleGuaranteeInput, userId: string, now: Date = new Date()) {
+  await holdRemaps(tx);
   await tx.$queryRaw`SELECT id FROM project_guarantees WHERE id = ${guaranteeId} FOR UPDATE`;
   const guarantee = await tx.projectGuarantee.findUnique({
     where: { id: guaranteeId },
@@ -161,7 +185,7 @@ export async function settleGuaranteeInTx(tx: Tx, guaranteeId: string, input: Se
     throw new BusinessError(`Uang jaminan berstatus ${guarantee.status}, tidak bisa di-settle.`);
   }
 
-  assertSettlementDay(input.date, guarantee.date, guarantee.settlements);
+  assertSettlementDay(input.date, guarantee, guarantee.settlements);
   const date = dateOf(input.date);
   const fiscalYear = await assertPeriodOpen(tx, { date }, 'uang jaminan');
 
@@ -181,14 +205,15 @@ export async function settleGuaranteeInTx(tx: Tx, guaranteeId: string, input: Se
   const returnAccountId = returned.gt(0) ? await cashAccount(tx, input.returnAccountId!, 'Akun kas/bank tujuan tidak ditemukan.') : null;
   const forfeitAccountId = forfeited.gt(0) ? await forfeitAccount(tx, input.expenseAccountId) : null;
   const roundingAccountId = rounded.gt(0) ? (await roundingAccount(tx)).id : null;
-  const guaranteeAccount = await mappedAccount(tx, 'PROJECT_GUARANTEE');
+  const holdingAccountId = await guaranteeHoldingAccount(tx, guarantee);
+  if (holdingAccountId === null) throw unknownGuaranteeAccountError(guarantee.guaranteeNumber);
 
   const narration = `Settlement Uang Jaminan: ${guarantee.guaranteeNumber} - ${guarantee.projectName} (${guarantee.party.name})`;
   const lines: JournalLineInput[] = [
     ...(returnAccountId ? [{ accountId: returnAccountId, debit: returned.toFixed(2), description: `${narration} (dikembalikan)` }] : []),
     ...(forfeitAccountId ? [{ accountId: forfeitAccountId, debit: forfeited.toFixed(2), description: `${narration} (hangus)` }] : []),
     ...(roundingAccountId ? [{ accountId: roundingAccountId, debit: rounded.toFixed(2), description: `${narration} (pembulatan)` }] : []),
-    { accountId: guaranteeAccount.id, credit: total.toFixed(2), description: narration },
+    { accountId: holdingAccountId, credit: total.toFixed(2), description: narration },
   ];
 
   const id = randomUUID();

@@ -2766,8 +2766,15 @@ model ProjectGuarantee {
   projectName        String                       @map("project_name")
   referenceNo        String?                      @map("reference_no")
   amount             Decimal                      @db.Decimal(15, 2)
-  // Akun kas/bank sumber dana. Plain scalar.
-  accountId          String                       @map("account_id")
+  // Akun kas/bank sumber dana. Plain scalar. Null only for an opening guarantee (CHECK).
+  accountId          String?                      @map("account_id")
+  /// Account the deposit was posted to, or that held an opening guarantee at the end of openingAsOf. Never
+  /// rewritten: after a role move the balance sits elsewhere (services/guarantees/guaranteeAsOf.ts). Plain scalar.
+  guaranteeAccountId String?                      @map("guarantee_account_id")
+  /// Registered without a journal: already in the ledger before the cut-over date.
+  isOpening          Boolean                      @default(false) @map("is_opening")
+  /// First day an opening guarantee counts in the register; required when isOpening (CHECK).
+  openingAsOf        DateTime?                    @map("opening_as_of") @db.Date
   expectedReturnDate DateTime?                    @map("expected_return_date")
   notes              String?
   // Disetor | Selesai | Dibatalkan
