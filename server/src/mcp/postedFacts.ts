@@ -102,6 +102,7 @@ export const POSTING_TOOLS: Readonly<Record<string, PostingTool>> = {
   rec_execute: { label: 'Jurnal berulang', table: 'journal', at: 'result', amount: debits, posts: (a) => a.success !== false },
   kas_draft_posting: { label: 'Buku kas', id: 'draftId', posts: (a) => Number(a.postedCount) > 0 },
   payreq_pay: { label: 'Pembayaran pengajuan dana' },
+  payreq_cancel: cancel('Beban pengajuan dana', { amount: fields('accrualVoided'), posts: (a) => a.accrualVoided !== undefined }),
   payreq_cancel_payment: cancel('Pembayaran pengajuan dana'),
   payreq_settlement_post: { label: 'Pertanggungjawaban pengajuan dana', amount: fields('settlementRealized') },
   payreq_settlement_cancel_posting: cancel('Pertanggungjawaban pengajuan dana', { amount: () => [] }),
@@ -161,7 +162,8 @@ function money(values: readonly unknown[]): string | undefined {
 
 function readFacts(name: string, args: Rec, answer: Rec): PostedFacts {
   const tool = POSTING_TOOLS[name];
-  if (tool?.posts && !tool.posts(answer, args)) return { amount: '0.00' };
+  // An answer without a body says nothing either way.
+  if (tool?.posts && Object.keys(answer).length && !tool.posts(answer, args)) return { amount: '0.00' };
   const inner = tool?.at ? answer[tool.at] : answer;
   const doc = isRec(inner) ? inner : {};
   const ref = pickRef(doc);

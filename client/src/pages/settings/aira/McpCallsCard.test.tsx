@@ -63,6 +63,12 @@ describe('McpCallsCard', { timeout: 20_000 }, () => {
     expect(get).toHaveBeenCalledWith('/ai/mcp/calls', { params: { posted: 'true', format: 'csv' }, responseType: 'blob' });
   });
 
+  it('filters on what the daily summary tells about', async () => {
+    show();
+    fireEvent.click(await screen.findByRole('switch', { name: 'Isi ringkasan harian' }, WAIT));
+    await waitFor(() => expect(get).toHaveBeenCalledWith('/ai/mcp/calls', { params: expect.objectContaining({ summary: 'true', page: 1 }) }), WAIT);
+  });
+
   it('shows no buttons to someone who may not decide approvals', async () => {
     viewer.mayDecide = false;
     show();

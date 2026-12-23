@@ -26,6 +26,7 @@ import journalsRouter from '../../routes/journals';
 import mcpAdminRouter from '../../routes/ai/mcp';
 import partiesRouter from '../../routes/parties';
 import notificationsRouter from '../../routes/notifications';
+import paymentRequestsRouter from '../../routes/paymentRequests';
 import paymentsRouter from '../../routes/payments';
 import periodLockRouter from '../../routes/periodLock';
 import purchaseRouter from '../../routes/purchase';
@@ -59,6 +60,7 @@ const ROUTES: readonly [path: string, gate: RequestHandler, router: Router][] = 
   ['/sales/invoices', requirePerm('sales_invoice'), salesRouter],
   ['/purchase/invoices', requirePerm('purchase_invoice'), purchaseRouter],
   ['/payments', requirePerm('payment'), paymentsRouter],
+  ['/payment-requests', anyone, paymentRequestsRouter],
   ['/recurring', requirePerm('recurring'), recurringRouter],
   ['/sales-returns', requirePerm('sales_return'), salesReturnsRouter],
   ['/goods-receipts', requirePerm('goods_receipt'), goodsReceiptsRouter],

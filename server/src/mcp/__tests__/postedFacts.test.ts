@@ -38,15 +38,19 @@ describe('postedFacts', () => {
       ['fa_depreciate_bulk', { dryRun: true, posted: 0, totalAmount: 900 }], ['fa_depreciate_bulk', { posted: 0, totalAmount: 0 }],
       ['rec_execute', { success: false, result: { id: ID, entryNumber: 'JV-1' } }], ['fa_create', { id: ID, acquisitionJournalEntry: null, acquisitionCost: 5 }],
       ['kas_draft_posting', { draftId: ID, postedCount: 0 }], ['ga_veh_add_service', { id: ID, journalEntry: null }],
+      ['payreq_cancel', { id: ID, number: 'PR-1', totalAmount: '5', status: 'CANCELLED' }],
     ] as const) expect(nothingPosted(postedFacts(tool, {}, 200, answer)), tool).toBe(true);
     expect(nothingPosted(postedFacts('fa_depreciate_bulk', {}, 200, { posted: 2, totalAmount: 900 }))).toBe(false);
+    expect(postedFacts('payreq_cancel', {}, 200, { id: ID, number: 'PR-1', totalAmount: '9', accrualVoided: '2000000.00' })).toEqual({ docId: ID, docNumber: 'PR-1', amount: '2000000.00' });
+    // Recorded, but its answer is gone: unknown, not nothing.
+    expect(postedFacts('payreq_cancel', { id: ID }, 200, null)).toEqual({ docId: ID });
   });
 
   it('every posting tool is a write of the registry, and every critical cancel and journal tool is listed', () => {
     const writes = new Map(listTools().filter((t) => t.risk !== 'read').map((t) => [t.name, t]));
     expect(Object.keys(POSTING_TOOLS).filter((n) => !writes.has(n))).toEqual([]);
     // Reviewed: they write no journal, money document or stock of the books.
-    const elsewhere = new Set(['payreq_approve', 'payreq_cancel', 'appr_approve', 'gmr_cancel', 'gmr_receive_item', 'gi_movement_create', 'gi_stock_set', 'gm_wo_add_parts', 'inv_item_delete', 'gm_wo_cancel']);
+    const elsewhere = new Set(['payreq_approve', 'appr_approve', 'gmr_cancel', 'gmr_receive_item', 'gi_movement_create', 'gi_stock_set', 'gm_wo_add_parts', 'inv_item_delete', 'gm_wo_cancel']);
     const posts = [...writes.values()].filter((t) => t.risk === 'critical' && !elsewhere.has(t.name) && !/^Tidak ada|^Tidak membuat|^Menghapus/.test(t.postingEffect ?? ''));
     expect(posts.map((t) => t.name).filter((n) => !(n in POSTING_TOOLS))).toEqual([]);
   });

@@ -175,6 +175,7 @@
       },
       "amountUnknown": "nilai tidak diketahui",
       "postedOnly": "Hanya posting",
+      "summaryOnly": "Isi ringkasan harian",
       "download": "Unduh CSV",
       "downloadFailed": "Gagal mengunduh riwayat panggilan.",
       "searchLabel": "Cari tool",

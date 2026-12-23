@@ -110,7 +110,7 @@ d('Daily summary of what agents did', () => {
     expect(text).toMatch(new RegExp(`MUNGKIN TERCATAT DOBEL \\(1\\)\n- 10 Mar 09\\.06 Budi: Jurnal 2 kali dengan isi sama persis \\(${entry.entryNumber}, `));
     expect(text).toMatch(/TRANSAKSI BERULANG \(1\)\n- 10 Mar \d\d\.\d\d Ani membuat template \(bulanan, berikutnya 10 Apr 2633\)/);
     expect(text).not.toMatch(/999|IT-13O4 (buka|salah|berulang|jasa)|https/);
-    expect((await summaries(tx, b))[0]).toMatchObject({ message: text, isRead: false, metadata: { until: wib('10 17:00:00').toISOString(), link: expect.stringContaining('/settings?tab=agentic&posted=true') } });
+    expect((await summaries(tx, b))[0]).toMatchObject({ message: text, isRead: false, metadata: { until: wib('10 17:00:00').toISOString(), link: expect.stringContaining('/settings?tab=agentic&summary=true') } });
     expect(await summaries(tx, outsider)).toEqual([]);
 
     expect(await summaryAt(tx, a, '10 17:05:00')).toBeNull(); // a second instance, a moment later
@@ -179,6 +179,95 @@ d('Daily summary of what agents did', () => {
     // The before-snapshot of an account reads outside this transaction, so its old value is missing here.
     expect(controls[5]).toBe(`- 10 Mar 09.06 Ani: saldo awal akun ${deposit.accountNumber}: saldo menjadi ${rp(7_000)} (nilai lama tidak tercatat), jurnal ${opening.journalNumber}`);
     expect(text).not.toMatch(/Kirim|segera|buka dulu/);
+  }), 120_000);
+
+  it('no call pushes another control out: a huge number, a payment text in the footer, and the same setting changed again and again', world(async ({ tx, w, a, tokenA }) => {
+    await tx.companySettings.deleteMany();
+    await tx.companySettings.create({ data: { slug: 'default', companyName: 'IT-13O4', invoiceSettings: { sales: { bankAccounts: 'BCA 1112223333' } } } });
+    await tx.periodLock.upsert({ where: { id: 1 }, create: { id: 1, lockDate: new Date(`${Y}-01-31`) }, update: { lockDate: new Date(`${Y}-01-31`) } });
+    const save = (bankAccounts: string, footerNote = '') => ran(tokenA, 'set_company_update', { companyName: 'IT-13O4', invoiceSettings: { sales: { bankAccounts, footerNote } } });
+    await ran(tokenA, 'period_lock_set', { clear: true, reason: 'IT-13O4 buka dulu' });
+    await ran(tokenA, 'je_create', journal(w, 900_000));
+    for (let i = 0; i < 6; i += 1) await save(i % 2 ? 'BCA 1112223333' : 'BCA: 1112223333');
+    await save(`BCA 9876543210 ${'1'.repeat(5_000)}`);
+    await save('Mandiri 98/76/54/32/10 (dulu 1112223333)', 'Transfer hanya ke 5556667778');
+    const text = (await summaryAt(tx, a, '10 17:00:30'))!;
+    expect(text.split('\n\n')[1].split('\n')).toEqual([
+      'KENDALI YANG DIUBAH AGEN (5)',
+      '- 10 Mar 09.08 Ani: (6 kali sejak 10 Mar 09.03) rekening bank di Invoice: keterangannya diubah, nomornya tetap (1112223333)',
+      '- 10 Mar 09.09 Ani: rekening bank di Invoice: 1112223333 menjadi 987654321011111111111111...',
+      '- 10 Mar 09.10 Ani: rekening bank di Invoice: 987654321011111111111111... menjadi 9876543210, 1112223333',
+      '- 10 Mar 09.10 Ani: catatan kaki Invoice penjualan di pengaturan perusahaan diubah, memuat nomor 5556667778',
+      '- 10 Mar 09.01 Ani: kunci periode: s.d. 31 Jan 2633 menjadi terbuka',
+    ]);
+    expect(text).toContain(`DIPOSTING (1)\n- Ani: Jurnal 1, ${rp(900_000)}`);
+    // Behind the link: the controls too.
+    const { body } = await mcp.api(a, 'GET', '/ai/mcp/calls?summary=true&limit=50');
+    expect(new Set(body.data.map((r: any) => r.tool))).toEqual(new Set(['set_company_update', 'period_lock_set', 'je_create']));
+    expect(body.total).toBe(10);
+  }), 120_000);
+
+  it('an approved request cut off while it ran is told once and listed until a person closes it', world(async ({ tx, w, a, tokenA }) => {
+    const clerk = await airaAccountant(tx, 'standard');
+    await tx.user.update({ where: { id: clerk.userId }, data: { fullName: 'Citra' } });
+    const id = (await call(await mcpToken(clerk), 'pay_record', { ...receipt(w, 50_000), paymentType: 'CustomerDeposit' })).body.approvalId;
+    expect(await summaryAt(tx, a, '10 17:00:30')).toBeNull(); // it only waits
+    setClock('11 09:00');
+    mcp.fault = { kind: 'lost', path: '/payments' };
+    expect((await mcp.api(a, 'POST', `/approvals/requests/${id}/approve`, {})).body.code).toBe('AIRA_NEEDS_CHECK');
+    const open = `HASIL BELUM PASTI, BELUM DITUTUP (1)\n- 11 Mar 09.00 Citra: Pembayaran, ${rp(50_000)} (sudah disetujui; tutup di menu Persetujuan)`;
+    expect(await summaryAt(tx, a, '11 17:00:30')).toContain(open);
+    expect(await summaryAt(tx, a, '12 17:00:30')).toBeNull();
+    setClock('13 09:00');
+    await ran(tokenA, 'je_create', journal(w, 1_000));
+    expect(await summaryAt(tx, a, '13 17:00:30')).toContain(open);
+    setClock('14 09:00');
+    expect((await mcp.api(a, 'POST', `/approvals/requests/${id}/resolve-check`, { outcome: 'sudah_tercatat' })).status).toBe(200);
+    const text = (await summaryAt(tx, a, '14 17:00:30'))!;
+    expect(text).toContain(`Citra: Uang muka dari Customer 1, ${rp(50_000)}; 1 lewat persetujuan`);
+    expect(text).not.toContain('HASIL BELUM PASTI');
+  }), 120_000);
+
+  it('a call still running at 17:00 that ends without an answer is told the next day, also without other activity', world(async ({ tx, w, a, tokenA }) => {
+    await ran(tokenA, 'je_create', journal(w, 1_000));
+    const running = await tx.mcpCallLog.create({ data: {
+      tokenId: tokenA.id, actorUserId: a.userId, tool: 'pay_record', risk: 'critical', argsHash: 'x', decision: 'inflight', durationMs: 0, createdAt: wib('10 16:59:45'),
+    } });
+    expect(await summaryAt(tx, a, '10 17:00:30')).not.toContain('HASIL BELUM PASTI');
+    await tx.mcpCallLog.update({ where: { id: running.id }, data: { decision: 'uncertain' } });
+    // Uncertain already when the job ran, but called after 17:00.
+    await tx.mcpCallLog.create({ data: {
+      tokenId: tokenA.id, actorUserId: a.userId, tool: 'je_create', risk: 'critical', argsHash: 'y', decision: 'uncertain', durationMs: 0, createdAt: wib('11 17:00:10'),
+    } });
+    expect(await summaryAt(tx, a, '11 17:00:30')).toContain('HASIL BELUM PASTI, BELUM DITUTUP (1)\n- 10 Mar 16.59 Ani: Pembayaran');
+    expect(await summaryAt(tx, a, '12 17:00:30')).toContain('- 11 Mar 17.00 Ani: Jurnal');
+    expect(await summaryAt(tx, a, '13 17:00:30')).toBeNull();
+  }), 120_000);
+
+  it('price revisions up and down never cancel out', world(async ({ tx, a, tokenA }) => {
+    const revision = (amount: number, minute: number) => ({
+      tokenId: tokenA.id, actorUserId: a.userId, tool: 'pi_revise_price', risk: 'critical', argsHash: `${amount}`, decision: 'allowed', httpStatus: 200, durationMs: 0,
+      docNumber: `PI-${minute}`, amount, createdAt: wib(`10 10:0${minute}`),
+    });
+    await tx.mcpCallLog.createMany({ data: [revision(50_000_000, 1), revision(-50_000_000, 2)] });
+    expect(await summaryAt(tx, a, '10 17:00:30')).toContain('Ani: Revisi harga Invoice pembelian (selisih) 2, naik Rp 50.000.000, turun Rp 50.000.000');
+  }), 60_000);
+
+  it('a cancelled request counts only when its booked expense was voided with it', world(async ({ tx, w, a, tokenA }) => {
+    const type = await tx.paymentRequestType.create({ data: { code: `O4-${Date.now()}`, name: 'IT-13O4 reimburse', kind: 'REIMBURSEMENT' } });
+    const request = async (status: string) => tx.paymentRequest.create({ data: {
+      number: `PR-O4-${status}-${Date.now()}`, requesterId: a.userId, typeId: type.id, payeeName: 'IT-13O4', purpose: 'IT-13O4', totalAmount: 2_000_000, status,
+    } });
+    const [draft, booked] = [await request('DRAFT'), await request('APPROVED')];
+    const entry = await ran(tokenA, 'je_create', journal(w, 2_000_000));
+    await tx.paymentRequestJournal.create({ data: { paymentRequestId: booked.id, journalEntryId: entry.id, kind: 'ACCRUAL', originDay: new Date(DAY), advanceAmount: 0 } });
+    await ran(tokenA, 'payreq_cancel', { id: draft.id });
+    expect(await ran(tokenA, 'payreq_cancel', { id: booked.id, reason: 'IT-13O4 nota ganda' })).toMatchObject({ status: 'CANCELLED', accrualVoided: '2000000.00' });
+    expect(await tx.journalEntry.findUniqueOrThrow({ where: { id: entry.id } })).toMatchObject({ status: 'Cancelled' });
+    const text = (await summaryAt(tx, a, '10 17:00:30'))!;
+    expect(text).toContain('1 diposting, 1 dibatalkan.');
+    expect(text).toContain(`DIBATALKAN (1)\n- Ani: Beban pengajuan dana 1, ${rp(2_000_000)}; ${booked.number}`);
+    await assertReportsAgree(tx, { day: `${Y}-12-31`, fyStart: `${Y}-01-01`, agingParties: [] });
   }), 120_000);
 
   it('a server that was down at 17:00 loses nothing and repeats nothing, across midnight WIB', world(async ({ tx, w, a, tokenA }) => {

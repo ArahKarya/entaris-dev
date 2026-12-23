@@ -46,7 +46,7 @@ interface CallRow {
   mode: 'langsung' | 'persetujuan' | null;
 }
 
-const FILTERS = ['decision', 'tokenId', 'actor', 'startDate', 'endDate', 'posted'] as const;
+const FILTERS = ['decision', 'tokenId', 'actor', 'startDate', 'endDate', 'posted', 'summary'] as const;
 const RISK_VARIANT: Record<CallRow['risk'], BadgeProps['variant']> = { read: 'success', write: 'warning', critical: 'danger' };
 const FILTER_DECISIONS = CALL_DECISIONS.filter((d) => d !== 'inflight');
 
@@ -245,6 +245,10 @@ export function McpCallsCard() {
         <div className="flex min-h-9 items-center gap-2 text-sm">
           <Switch id="mcp-posted-filter" checked={list.filters.posted === 'true'} onCheckedChange={(on) => list.setFilter('posted', on ? 'true' : '')} />
           <label htmlFor="mcp-posted-filter">{t('mcp.calls.postedOnly')}</label>
+        </div>
+        <div className="flex min-h-9 items-center gap-2 text-sm">
+          <Switch id="mcp-summary-filter" checked={list.filters.summary === 'true'} onCheckedChange={(on) => list.setFilter('summary', on ? 'true' : '')} />
+          <label htmlFor="mcp-summary-filter">{t('mcp.calls.summaryOnly')}</label>
         </div>
       </FilterBar>
 

@@ -175,6 +175,7 @@
       },
       "amountUnknown": "value not known",
       "postedOnly": "Postings only",
+      "summaryOnly": "Daily summary contents",
       "download": "Download CSV",
       "downloadFailed": "Failed to download the call history.",
       "searchLabel": "Search tools",

@@ -27,6 +27,7 @@ import {
 import { RESOLVE_CHECK_OUTCOMES } from '../../mcp/needsCheck';
 import { completeFacts, nothingPosted, POSTED, POSTING_TOOLS, wentThrough } from '../../mcp/postedFacts';
 import { clock, resolveUncertainCall } from '../../mcp/retry';
+import { SUMMARY_CALLS } from '../../services/airaDailySummary';
 
 const router = Router();
 router.use(requireCap('rbac.manage'));
@@ -214,6 +215,8 @@ const CallsQuery = z.object({
   endDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),
   /** true = only calls that posted something. */
   posted: z.enum(['true', 'false']).optional(),
+  /** true = only calls of the kinds the daily summary tells about: controls and decisions too. */
+  summary: z.enum(['true', 'false']).optional(),
   /** csv = every call of the filter, without pages. */
   format: z.enum(['json', 'csv']).default('json'),
 });
@@ -236,7 +239,7 @@ async function callsWhere(q: CallsFilter): Promise<Prisma.McpCallLogWhereInput> 
     ...(q.tokenId && { tokenId: q.tokenId }),
     ...(actorIds && { actorUserId: { in: actorIds } }),
     ...((range.gte || range.lt) && { createdAt: range }),
-    AND: [q.tool ? { tool: { contains: q.tool, mode: 'insensitive' } } : {}, q.posted === 'true' ? POSTED : {}],
+    AND: [q.tool ? { tool: { contains: q.tool, mode: 'insensitive' } } : {}, q.posted === 'true' ? POSTED : {}, q.summary === 'true' ? SUMMARY_CALLS : {}],
   };
 }
 
