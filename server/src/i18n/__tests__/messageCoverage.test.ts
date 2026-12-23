@@ -137,6 +137,9 @@ const IGNORED = new Set<string>([
   '{0}: there is no account {1}',
   '{0}: {1} adjusted this account today already',
   '{0}: this counter account would move away from its own register',
+  '{0}: the decision names the counter account {1}, the column counter {2}',
+  '{0}: only the {1} rows take a counter account',
+  '{0}: the difference changed while the run was writing, {1} would be left; make a new dry run',
 ]);
 
 /** Machine-readable error codes (`engine_busy`, `turn_in_progress`) are mapped to text by the client. */

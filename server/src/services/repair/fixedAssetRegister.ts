@@ -8,7 +8,8 @@
 //                       only when the accountant says so
 import { Prisma } from '@prisma/client';
 import Decimal from 'decimal.js';
-import { businessDayOf, businessToday, startOfBusinessDay } from '../../utils/businessDate';
+import { computeImpactDecimal } from '../../utils/accountBalance';
+import { addDays, businessDayOf, businessToday, startOfBusinessDay } from '../../utils/businessDate';
 import { businessDay, fiscalYearOn, fiscalYearRange, type PeriodRef } from '../../utils/periodGuard';
 import { findFixedAssetRegisterDiffs, findOrphanDepreciationJournals } from '../assets/fixedAssetRegisterCheck';
 import { peekCutoverDate } from '../ledger/openingBalance';
@@ -65,8 +66,12 @@ function assetFacts(asset: OldDisposal): unknown {
   ];
 }
 
-/** Causes that leave nothing to journal, so the asset is no part of the difference either. */
+/** Causes that leave nothing to journal, so the asset is no part of the difference either: gone before the cut-over date, or journalled by hand. */
 const OFF_LEDGER: ReadonlySet<string> = new Set(['not-in-ledger', 'journalled-by-hand']);
+
+const reclassNote = (asset: OldDisposal, { amount, years }: NonNullable<CatchUp['misstated']>): string =>
+  `${amount.toFixed(2)} of depreciation after the disposal stays in the expense of ${years.join(' ')} while its reversal goes to retained earnings;`
+  + ` reclass it with a correction journal (11.G1): DR retained earnings / CR ${asset.depreciationAccount?.accountNumber ?? 'depreciation expense'}`;
 
 function assetRow(asset: OldDisposal, answers: AssetAnswers, plan: CatchUp | NotReady, { now, today }: PlanWorld, at: RegisterBaseline): Planned {
   const base = {
@@ -95,11 +100,14 @@ function assetRow(asset: OldDisposal, answers: AssetAnswers, plan: CatchUp | Not
       ...(writable ? { choices: ['skip', 'catch-up'] } : {}),
       fingerprint: rowFingerprint(cls, base.action, [
         assetFacts(asset), answers, plan.lines.map((l) => [l.accountId, l.debit.toFixed(2), l.credit.toFixed(2), l.fiscalYear]), plan.originClosed, today.fiscalYear,
+        plan.misstated,
       ]),
       detail: {
         ...detail, posting_day: businessToday(now), accumulated: plan.accumulated.toFixed(2), gain_loss: plan.gainLoss.toFixed(2),
         gain_loss_goes_to: plan.gainLossAccountId === undefined ? 'disposal gain/loss' : plan.originClosed ? 'retained earnings' : answers.proceeds,
         months_posted_after_disposal: plan.postedAfter.join(' ') || null, months_posted_along: plan.posted.join(' ') || null,
+        expense_left_in_open_year: plan.misstated?.amount.toFixed(2) ?? null,
+        ...(plan.misstated && writable ? { reason: reclassNote(asset, plan.misstated) } : {}),
         ...(cls === 'review' ? { reason: 'the ledger does not hold this asset next to the assets of the register' } : {}),
       },
     },
@@ -113,11 +121,16 @@ function assetRow(asset: OldDisposal, answers: AssetAnswers, plan: CatchUp | Not
 function holdBackOverlaps(planned: readonly Planned[], at: RegisterBaseline): Planned[] {
   const writable = planned.filter((p) => p.row.cls === 'repair' || p.row.cls === 'irreversible');
   const total = new Map<string, Decimal>();
+  const differenceOf = (accountId: string): Decimal => [...at.differences].filter(([key]) => key.endsWith(`|${accountId}`)).reduce((s, [, d]) => s.plus(d), new Decimal(0));
   const overdrawn = new Set<string>();
   for (const [accountId, effect] of writable.flatMap((p) => [...(p.effects ?? [])])) {
-    const before = total.get(accountId) ?? [...at.differences].filter(([key]) => key.endsWith(`|${accountId}`)).reduce((s, [, d]) => s.plus(d), new Decimal(0));
+    const [difference, taken] = [differenceOf(accountId), total.get(accountId)];
+    const before = taken ?? difference;
     const after = before.plus(effect);
-    if (after.abs().greaterThan(before.abs().plus('0.01'))) overdrawn.add(accountId);
+    // Past zero counts too, however little: the ledger does not hold the last of them. One asset alone may pass
+    // it, when an unconfirmed asset in use lowers the difference.
+    const isPastZero = taken !== undefined && after.abs().greaterThan('0.01') && after.isNegative() !== difference.isNegative();
+    if (isPastZero || after.abs().greaterThan(before.abs().plus('0.01'))) overdrawn.add(accountId);
     total.set(accountId, after);
   }
   return planned.map((p) => {
@@ -125,7 +138,7 @@ function holdBackOverlaps(planned: readonly Planned[], at: RegisterBaseline): Pl
     const { choices: _choices, ...row } = p.row;
     return { ...p, effects: undefined, row: {
       ...row, cls: 'review', cause: 'register-worsens', fingerprint: rowFingerprint('review', 'overlap', row.fingerprint),
-      detail: { ...row.detail, reason: 'the answered assets of this account take more off than its difference; clear the answers of those the ledger does not hold' },
+      detail: { ...row.detail, reason: 'the answered assets of this account take more off than its difference; clear the answers of those the ledger does not hold, or write them one run at a time once the assets in use are confirmed' },
     } };
   });
 }
@@ -163,7 +176,18 @@ export async function periodsOf(tx: Tx, journal: Pick<Orphan, 'id' | 'date' | 'f
 /** The narration without the note of a moved posting day: it names the asset and the month. */
 const titleOf = (narration: string | null): string => (narration ?? '').replace(/ \(periode asal .*$/, '');
 
-/** Whether the month is posted elsewhere (`double`), belongs to a row that lost its journal, or neither can be shown. */
+/** Whether `month` ('YYYY-MM') lies in the useful life of the asset. */
+const mayCharge = (asset: { acquisitionDate: Date; usefulLifeMonths: number }, month: string): boolean => {
+  const count = (m: string): number => Number(m.slice(0, 4)) * 12 + Number(m.slice(5, 7));
+  const age = count(month) - count(businessDay(asset.acquisitionDate));
+  return age >= 0 && age <= asset.usefulLifeMonths;
+};
+
+/**
+ * Whether the month is posted elsewhere (`double`), belongs to a row that lost its journal, or neither can be
+ * shown. The narration names the asset, not its number, so a journal with the same title may be the charge of
+ * another asset of that name: a lost row comes first, and a namesake without a charge for the month leaves it open.
+ */
 async function orphanCause(tx: Tx, journal: Orphan): Promise<{ cause: string; twin: string | null }> {
   if ((await tx.journalEntry.count({ where: { reversedById: journal.id } })) > 0) return { cause: 'reversal', twin: null };
   const debit = journal.items.find((i) => i.debit.greaterThan(0));
@@ -171,21 +195,33 @@ async function orphanCause(tx: Tx, journal: Orphan): Promise<{ cause: string; tw
   if (journal.items.length !== 2 || !debit || !credit) return { cause: 'not-a-depreciation', twin: null };
   const rows = await tx.depreciationEntry.findMany({
     where: { isPosted: true, amount: debit.debit, fixedAsset: { depreciationAccountId: debit.accountId, accumulatedDepAccountId: credit.accountId } },
-    select: { periodDate: true, journalEntry: { select: { entryNumber: true, status: true, narration: true } } },
+    select: { periodDate: true, fixedAsset: { select: { name: true } }, journalEntry: { select: { entryNumber: true, status: true, narration: true, reversedById: true } } },
+    orderBy: { id: 'asc' },
   });
   const title = titleOf(journal.narration);
-  const twin = rows.find((r) => r.journalEntry && r.journalEntry.status !== 'Cancelled' && titleOf(r.journalEntry.narration) === title);
-  if (twin?.journalEntry) return { cause: 'double', twin: twin.journalEntry.entryNumber };
   const month = /\d{4}-\d{2}$/.exec(title)?.[0] ?? businessDayOf(journal.date).slice(0, 7);
-  const lost = rows.some((r) => (!r.journalEntry || r.journalEntry.status === 'Cancelled') && businessDay(r.periodDate).startsWith(month));
-  return { cause: lost ? 'link-lost' : 'no-twin', twin: null };
+  const isCharged = (e: { journalEntry: { status: string; reversedById: string | null } | null }): boolean => e.journalEntry?.status === 'Submitted' && !e.journalEntry.reversedById;
+  if (rows.some((r) => businessDay(r.periodDate).startsWith(month) && !isCharged(r))) return { cause: 'link-lost', twin: null };
+  const twin = rows.find((r) => isCharged(r) && titleOf(r.journalEntry!.narration) === title);
+  if (!twin) return { cause: 'no-twin', twin: null };
+  const namesakes = await tx.fixedAsset.findMany({
+    where: { name: twin.fixedAsset.name, depreciationAccountId: debit.accountId, accumulatedDepAccountId: credit.accountId, status: { not: 'Cancelled' } },
+    select: {
+      acquisitionDate: true, usefulLifeMonths: true,
+      depreciationEntries: { where: { isPosted: true }, select: { periodDate: true, journalEntry: { select: { status: true, reversedById: true } } } },
+    },
+  });
+  const uncharged = namesakes.some((a) => mayCharge(a, month) && !a.depreciationEntries.some((e) => isCharged(e) && businessDay(e.periodDate).startsWith(month)));
+  return { cause: uncharged ? 'ambiguous-twin' : 'double', twin: twin.journalEntry!.entryNumber };
 }
 
 const ORPHAN_REVIEW: Readonly<Record<string, string>> = {
   reversal: 'the journal reverses another one', 'not-a-depreciation': 'the journal does not have one expense and one accumulated line',
   'link-lost': 'a posted schedule row of this month lost its journal; voiding this one would take the only charge away',
+  'ambiguous-twin': 'another asset of this name has no charge for the month, and this journal may be it',
   'no-twin': 'no other journal of this month was found: void it only if the month was charged twice or never belonged to an asset',
 };
+const IN_REST = 'of a closed year, so it cannot be voided, and no journal shows it was posted twice: its amount is in the GL- row of the account, decide it there';
 
 async function orphanRow(tx: Tx, journal: Orphan, at: RegisterBaseline, now: Date): Promise<Planned> {
   const refs = await periodsOf(tx, journal);
@@ -194,14 +230,17 @@ async function orphanRow(tx: Tx, journal: Orphan, at: RegisterBaseline, now: Dat
   const reversed = journal.items.map(({ accountId, debit, credit }) => ({ accountId, debit: dec(credit), credit: dec(debit) }));
   const impact = impactOf(at, reversed);
   const corrected = worse(impact);
-  const voidable = cause === 'double' || cause === 'no-twin';
-  const cls = !voidable ? 'review' : period.cls === 'closed-year' && corrected ? 'handled-elsewhere' : period.cls ?? (corrected ? 'review' : 'irreversible');
+  const known = cause === 'double' || cause === 'no-twin';
+  const cls = !known && cause !== 'ambiguous-twin' ? 'review'
+    : period.cls === 'closed-year' && corrected ? 'handled-elsewhere' : period.cls ?? (corrected || !known ? 'review' : 'irreversible');
+  const inRest = cls === 'closed-year' && cause !== 'double';
   const correction = cls !== 'closed-year' || cause !== 'double' ? undefined : journal.items.map(({ account, debit, credit }): CorrectionLine => ({
     kind: 'doc', accountNumber: account.accountNumber, debit: credit, credit: debit, memo: `Koreksi penyusutan dobel ${journal.entryNumber}`,
   }));
   return {
-    // Corrected by hand or by 11.G1 already: it is no part of the difference any more.
-    effects: corrected ? undefined : effectsOf(impact), since: businessDayOf(journal.date),
+    // Corrected by hand or by 11.G1 already: it is no part of the difference any more. One of a closed year that
+    // gets no proposal stays in the rest of the account, or nothing would offer its amount.
+    effects: corrected || inRest ? undefined : effectsOf(impact), since: businessDayOf(journal.date),
     row: {
       key: `${DEP_KEY}${journal.id}`, cls, action: 'void-depreciation', cause: corrected ? 'already-corrected' : cause, impact, correction,
       fiscalYear: period.fiscalYear, yearClosed: period.yearClosed, originFiscalYear: period.fiscalYear, originClosed: period.yearClosed,
@@ -209,7 +248,7 @@ async function orphanRow(tx: Tx, journal: Orphan, at: RegisterBaseline, now: Dat
       fingerprint: rowFingerprint(cls, 'void-depreciation', [journal, refs, cause]),
       detail: {
         document: journal.entryNumber, date: businessDayOf(journal.date), accounts: journal.items.map((i) => i.account.accountNumber).join(' '),
-        narration: journal.narration, twin, posting_day: businessToday(now), reason: corrected ? 'voiding it would move the account away from the register' : ORPHAN_REVIEW[cause] ?? null,
+        narration: journal.narration, twin, posting_day: businessToday(now), reason: corrected ? 'voiding it would move the account away from the register' : inRest ? IN_REST : ORPHAN_REVIEW[cause] ?? null,
       },
     },
   };
@@ -254,25 +293,56 @@ const partsText = (parts: readonly Part[]): string => parts.map((p) => `${p.key}
 interface Counter { accountNumber: string; year: string | null; closed: boolean; from: string }
 
 /**
+ * What the ledger held at the end of `day` and the register counts only from opening_as_of on, signed like the
+ * account: a position confirmed after its year was closed opens on the first day of the open year. An old
+ * disposal still without a journal is left to its own row from the disposal on.
+ */
+async function openedLater(tx: Tx, accountId: string, rootType: string, day: string): Promise<Decimal> {
+  const dayStart = new Date(`${day}T00:00:00.000Z`);
+  const assets = await tx.fixedAsset.findMany({
+    where: { status: { not: 'Cancelled' }, acquisitionDate: { lte: dayStart }, openingAsOf: { gt: dayStart }, OR: [{ assetAccountId: accountId }, { accumulatedDepAccountId: accountId }] },
+    select: {
+      status: true, acquisitionSource: true, assetAccountId: true, accumulatedDepAccountId: true, acquisitionCost: true, openingAccumulated: true, disposalDate: true,
+      disposalJournalEntry: { select: { status: true } },
+      depreciationEntries: { where: { isPosted: true, journalEntry: { status: { not: 'Cancelled' }, date: { lt: startOfBusinessDay(addDays(day, 1)) } } }, select: { amount: true } },
+    },
+  });
+  return assets
+    .filter((a) => a.status !== 'Disposed' || a.disposalJournalEntry?.status === 'Submitted' || (a.disposalDate !== null && businessDay(a.disposalDate) > day))
+    .reduce((total, a) => {
+      // An asset with another source is counted from its journal on, only its opening accumulated depreciation is not.
+      const isOpening = a.acquisitionSource === 'OPENING';
+      const posted = isOpening ? a.depreciationEntries.reduce((s, e) => s.plus(dec(e.amount)), new Decimal(0)) : new Decimal(0);
+      const cost = isOpening && a.assetAccountId === accountId ? dec(a.acquisitionCost) : new Decimal(0);
+      const accumulated = a.accumulatedDepAccountId === accountId ? dec(a.openingAccumulated).plus(posted) : new Decimal(0);
+      return total.plus(dec(computeImpactDecimal(rootType, cost.toFixed(2), accumulated.toFixed(2))));
+    }, new Decimal(0));
+}
+
+/**
  * Proposed counter by when the difference arose: on the cut-over date already (opening equity), by the last
  * closed year end (retained earnings, question #17), or in the open years (disposal gain/loss). Null when it
  * arose in parts: the accountant names an account then.
  */
-async function counterOf(tx: Tx, accountId: string, rest: Decimal, parts: readonly Part[], today: string): Promise<Counter | null> {
+async function counterOf(tx: Tx, { accountId, rootType }: { accountId: string; rootType: string }, rest: Decimal, parts: readonly Part[], today: string): Promise<Counter | null> {
   const restOn = async (day: string): Promise<Decimal> =>
-    ((await accountDiffs(tx, day)).get(accountId)?.difference ?? new Decimal(0)).minus(totalOf(parts, day));
+    ((await accountDiffs(tx, day)).get(accountId)?.difference ?? new Decimal(0)).minus(totalOf(parts, day)).minus(await openedLater(tx, accountId, rootType, day));
   const yearOf = async (day: string) => fiscalYearOn(tx, startOfBusinessDay(day));
   const cutover = (await peekCutoverDate(tx)).day;
-  if ((await restOn(cutover)).equals(rest)) {
-    const year = await yearOf(cutover);
-    return { accountNumber: (await mappedAccount(tx, 'OPENING_EQUITY')).accountNumber, year: year?.name ?? null, closed: year?.isClosed ?? false, from: 'opening' };
+  const [opened, openingYear] = [await restOn(cutover), await yearOf(cutover)];
+  if (opened.equals(rest)) {
+    return { accountNumber: (await mappedAccount(tx, 'OPENING_EQUITY')).accountNumber, year: openingYear?.name ?? null, closed: openingYear?.isClosed ?? false, from: 'opening' };
   }
-  const lastClosed = (await tx.fiscalYear.findMany({ where: { isClosed: true } })).map((y) => fiscalYearRange(y).endDay).filter((d) => d < today).sort().at(-1);
-  const byClosed = lastClosed ? await restOn(lastClosed) : new Decimal(0);
-  if (lastClosed && byClosed.equals(rest)) {
+  const lastClosed = (await tx.fiscalYear.findMany({ where: { isClosed: true } })).map((y) => fiscalYearRange(y).endDay).filter((d) => d >= cutover && d < today).sort().at(-1);
+  const latest = lastClosed ? await restOn(lastClosed) : opened;
+  if (lastClosed && latest.equals(rest)) {
+    // With the cut-over year closed, accumulated depreciation is confirmed as of the year after it, months of the
+    // closed year included: how much of it was there on the cut-over date is not known.
+    const isUnknown = openingYear?.isClosed && (await tx.fixedAsset.count({ where: { accumulatedDepAccountId: accountId } })) > 0;
+    if (!opened.isZero() && !isUnknown) return null;
     return { accountNumber: (await mappedAccount(tx, 'RETAINED_EARNINGS')).accountNumber, year: (await yearOf(lastClosed))?.name ?? null, closed: true, from: 'closed-year' };
   }
-  if (!byClosed.isZero()) return null;
+  if (!latest.isZero()) return null;
   return { accountNumber: (await assetDisposalGainLossAccount(tx)).accountNumber, year: (await yearOf(today))?.name ?? null, closed: false, from: 'open-year' };
 }
 
@@ -288,9 +358,10 @@ async function restRow(tx: Tx, diff: AccountDiff, planned: readonly Planned[], o
   if (rest.isZero()) return null;
   const { accountId } = diff;
   const day = businessToday(now);
-  const counter = await counterOf(tx, accountId, rest, parts, day);
   const at = await loadRegisterBaseline(tx, [{ lines: [{ accountId }] }], { now });
-  const own = restLine(accountId, at.accounts.get(accountId)?.rootType ?? 'ASSET', rest);
+  const rootType = at.accounts.get(accountId)?.rootType ?? 'ASSET';
+  const counter = await counterOf(tx, { accountId, rootType }, rest, parts, day);
+  const own = restLine(accountId, rootType, rest);
   const impact = impactOf(at, [own]);
   // An answer or a confirmation still to come changes what is left, so nothing is offered before it.
   const [cause, reason] = today.cls ? [today.cls, null]

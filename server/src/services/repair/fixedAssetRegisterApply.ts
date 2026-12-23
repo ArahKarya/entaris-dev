@@ -42,6 +42,13 @@ async function restNow(tx: Tx, item: ApprovedRow, accountId: string, stillOpen: 
   return ((await accountDiffs(tx, day)).get(accountId)?.difference ?? new Decimal(0)).minus(open);
 }
 
+/** Keys of the asset and depreciation findings that are still open. */
+async function openKeys(tx: Tx): Promise<ReadonlySet<string>> {
+  return new Set([
+    ...(await loadOldDisposals(tx, {})).map((a) => `${ASSET_KEY}${a.id}`), ...(await findOrphanDepreciationJournals(tx)).map((o) => `${DEP_KEY}${o.journalId}`),
+  ]);
+}
+
 async function current(tx: Tx, items: readonly ApprovedRow[]): Promise<Map<string, string>> {
   const found = new Map<string, string>();
   const assetIds = idsOf(items, ASSET_KEY);
@@ -59,9 +66,7 @@ async function current(tx: Tx, items: readonly ApprovedRow[]): Promise<Map<strin
   }
   const rests = items.flatMap((item) => idOf(item, GL_KEY).map((accountId) => ({ item, accountId })));
   if (rests.length > 0) {
-    const open = new Set([
-      ...(await loadOldDisposals(tx, {})).map((a) => `${ASSET_KEY}${a.id}`), ...(await findOrphanDepreciationJournals(tx)).map((o) => `${DEP_KEY}${o.journalId}`),
-    ]);
+    const open = await openKeys(tx);
     for (const { item: i, accountId } of rests) {
       const counter = i.row.detail.counter === null ? null : String(i.row.detail.counter);
       found.set(i.row.key, restFingerprint(accountId, await restNow(tx, i, accountId, open), counter, i.row.originFiscalYear, i.row.fiscalYear));
@@ -147,9 +152,22 @@ async function applyVoid(tx: Tx, { row }: ApprovedRow, journalId: string, ctx: R
   return { journalIds: [journalId] };
 }
 
+/** The counter account the accountant named for a `GL-` row, in the decision or in the column `counter`; null = the proposed one. */
+function chosenCounter({ row, decision, counter }: ApprovedRow): string | null {
+  const named = decision.startsWith('counter:') ? decision.slice('counter:'.length) : null;
+  if (named !== null && counter !== '' && named !== counter) throw new Error(`${row.key}: the decision names the counter account ${named}, the column counter ${counter}`);
+  return named ?? (counter || null);
+}
+
+/** An asset or depreciation row has no counter account to choose; a filled column must not pass unnoticed. */
+function refuseCounter({ row, counter }: ApprovedRow): void {
+  if (counter !== '' && !row.key.startsWith(GL_KEY)) throw new Error(`${row.key}: only the ${GL_KEY} rows take a counter account`);
+}
+
 /** The journal of a `GL-` row under its decision. */
-async function restJournal(tx: Tx, { row, decision }: ApprovedRow, accountId: string, now: Date) {
-  const chosen = decision.startsWith('counter:') ? decision.slice('counter:'.length) : null;
+async function restJournal(tx: Tx, item: ApprovedRow, accountId: string, now: Date) {
+  const { row } = item;
+  const chosen = chosenCounter(item);
   const number = chosen ?? String(row.detail.counter);
   const [account, counter] = await Promise.all([
     tx.account.findUniqueOrThrow({ where: { id: accountId } }), tx.account.findUnique({ where: { accountNumber: number } }),
@@ -173,6 +191,9 @@ async function applyRest(tx: Tx, item: ApprovedRow, accountId: string, ctx: Repa
     narration: `penyesuaian akun ${account.accountNumber} ${account.name} ke register aset tetap (${ctx.approvalRef})`,
   });
   if (!created) throw new Error(`${item.row.key}: ${entryNumber} adjusted this account today already`);
+  // The posting holds the account row now, as a registration does: what came in since the plan was read shows here.
+  const left = await restNow(tx, item, accountId, await openKeys(tx));
+  if (!left.isZero()) throw new Error(`${item.row.key}: the difference changed while the run was writing, ${left.toFixed(2)} would be left; make a new dry run`);
   await recordRepairItem(tx, ctx, {
     action: item.row.action, entityType: 'JournalEntry', entityId: journalId, before: null, after: { status: 'Submitted' }, undo: { kind: 'void-journal' },
   });
@@ -189,6 +210,7 @@ export const fixedAssetRegisterStep: RepairStep = {
   current,
   journalIds: (item) => idOf(item, DEP_KEY),
   apply: (tx, item, ctx) => measured(tx, item.row.key, ctx.now, () => {
+    refuseCounter(item);
     const [assetId] = idOf(item, ASSET_KEY);
     if (assetId) return applyCatchUp(tx, item, assetId, ctx);
     const [journalId] = idOf(item, DEP_KEY);
@@ -198,6 +220,7 @@ export const fixedAssetRegisterStep: RepairStep = {
 
 /** The journal lines a row posts, for the effective CSV; a void shows its journal reversed. */
 export async function previewFixedAssetRow(tx: Tx, item: ApprovedRow, { now }: { now: Date }): Promise<EffectiveLine[]> {
+  refuseCounter(item);
   const today = (await fiscalYearOn(tx, repairDate({ now })))?.name ?? '';
   const [assetId] = idOf(item, ASSET_KEY);
   const [journalId] = idOf(item, DEP_KEY);

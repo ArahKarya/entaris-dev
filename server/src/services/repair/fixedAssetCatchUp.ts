@@ -11,7 +11,7 @@ import Decimal from 'decimal.js';
 import { addDays, businessDayOf, businessToday, startOfBusinessDay } from '../../utils/businessDate';
 import { BusinessError } from '../../utils/errors';
 import { businessDay, fiscalYearOn, fiscalYearRange, nextOpenYearDay } from '../../utils/periodGuard';
-import { openingDayAfter } from '../assets/assetRegisterAsOf';
+import { openingDayAfter, unclaimedBalance } from '../assets/assetRegisterAsOf';
 import { assertAssetAccounts } from '../assets/fixedAssetAcquisition';
 import { disposalLines, type DisposalKind } from '../assets/fixedAssetDisposal';
 import { closedMonthsCharge, lastLinkDay, respreadSchedule, type ConfirmLegacyInput, type ScheduleEntry } from '../assets/fixedAssetLegacy';
@@ -24,10 +24,10 @@ import { mappedAccount, systemAccounts } from '../systemAccounts';
 import { JOURNALLED, type AssetAnswers } from './fixedAssetAnswers';
 import type { Tx } from './repairPlan';
 
-const JOURNAL = { select: { entryNumber: true, date: true, status: true, fiscalYear: { select: { isClosed: true } } } } as const;
+const JOURNAL = { select: { entryNumber: true, date: true, status: true, fiscalYear: { select: { name: true, isClosed: true } } } } as const;
 const ACCOUNT = { select: { accountNumber: true } } as const;
 export const OLD_DISPOSAL_INCLUDE = {
-  assetAccount: ACCOUNT, accumulatedDepAccount: ACCOUNT, acquisitionJournalEntry: JOURNAL,
+  assetAccount: ACCOUNT, accumulatedDepAccount: ACCOUNT, depreciationAccount: ACCOUNT, acquisitionJournalEntry: JOURNAL,
   depreciationEntries: { orderBy: { seq: 'asc' }, include: { journalEntry: JOURNAL } },
 } as const satisfies Prisma.FixedAssetInclude;
 export type OldDisposal = Prisma.FixedAssetGetPayload<{ include: typeof OLD_DISPOSAL_INCLUDE }>;
@@ -66,6 +66,11 @@ export interface CatchUp {
   posted: string[];
   /** Months the old code posted after the disposal; they leave the ledger with the asset. */
   postedAfter: string[];
+  /**
+   * The part of them an open year still carries as expense although the result of the disposal goes to retained
+   * earnings; null without any. The catch-up does not move it: the accountant decides on that reclass.
+   */
+  misstated: { amount: Decimal; years: string[] } | null;
   /** Year of the disposal; null when none covers it. */
   originFiscalYear: string | null;
   originClosed: boolean;
@@ -126,9 +131,43 @@ function respread(asset: OldDisposal, opening: Opening, remainingMonths: number 
   ];
 }
 
+/** What the asset account lacks of the cost next to the confirmed assets, today or at the end of `asOf`. */
+async function missingCost(tx: Tx, asset: OldDisposal, asOf?: string): Promise<Decimal> {
+  const held = dec(await unclaimedBalance(tx, asset.assetAccountId, { kind: 'COST', ignoreUnconfirmedLegacy: true, asOf }));
+  return Decimal.max(dec(asset.acquisitionCost).minus(Decimal.max(held, 0)), 0);
+}
+
+/**
+ * The ledger holds the cost today. Only an asset disposed of before the cut-over date may be missing for good
+ * (`not-in-ledger`, nothing to journal); any other one stays open, or its shortfall would pass for the rest of
+ * the account and its proceeds would never be asked about.
+ */
+async function assertCostHeld(tx: Tx, asset: OldDisposal, disposedOn: string, cutover: string): Promise<void> {
+  const missing = await missingCost(tx, asset);
+  if (missing.isZero()) return;
+  const lacks = `${asset.assetNumber}: the asset account lacks ${missing.toFixed(2)} of its cost ${dec(asset.acquisitionCost).toFixed(2)}`;
+  if (disposedOn < cutover) throw new NotReady('not-in-ledger', `${lacks}; disposed of before the cut-over date ${cutover}, so there is nothing to journal`);
+  throw new NotReady('cost-not-in-ledger', `${lacks}; correct what took it off, or answer kind JOURNALLED when a manual journal did`);
+}
+
+/** The cost was there on the opening day `asOf` already; booked later, it is not part of the opening balance. */
+async function assertCostInOpening(tx: Tx, asset: OldDisposal, asOf: string): Promise<void> {
+  const missing = await missingCost(tx, asset, asOf);
+  if (missing.isZero()) return;
+  const later = await tx.journalEntry.findMany({
+    where: {
+      status: 'Submitted', reversedById: null, date: { gte: startOfBusinessDay(addDays(asOf, 1)) },
+      items: { some: { accountId: asset.assetAccountId, debit: { gte: asset.acquisitionCost } } },
+    },
+    select: { entryNumber: true }, orderBy: { entryNumber: 'asc' },
+  });
+  throw new NotReady('not-in-opening', `${asset.assetNumber}: on ${asOf} the asset account lacked ${missing.toFixed(2)} of its cost, booked later`
+    + `${later.length > 0 ? ` (${later.map((j) => j.entryNumber).join(', ')})` : ''}: name its journal in the column journal, or answer kind JOURNALLED when that balance is not of this asset`);
+}
+
 /**
  * The contra account holds the accumulated depreciation the accountant answered. Another cause than a missing
- * cost (`not-in-ledger`): the asset is in the ledger, so its row stays open.
+ * cost: the asset is in the ledger, so its row stays open.
  */
 async function assertAccumulatedHeld(tx: Tx, asset: OldDisposal, { accumulated, asOf }: NonNullable<Opening>): Promise<void> {
   if (!asset.accumulatedDepAccountId) return;
@@ -138,14 +177,15 @@ async function assertAccumulatedHeld(tx: Tx, asset: OldDisposal, { accumulated, 
 }
 
 /** Owned before the cut-over date: cost and accumulated depreciation are in the opening balance. */
-async function confirmedAsOpening(tx: Tx, asset: OldDisposal, a: AssetAnswers): Promise<Position> {
+async function confirmedAsOpening(tx: Tx, asset: OldDisposal, a: AssetAnswers, disposedOn: string): Promise<Position> {
   const { day: cutover } = await peekCutoverDate(tx);
   if (businessDay(asset.acquisitionDate) >= cutover) {
     throw new NotReady('answers-needed', `acquired on or after the cut-over date ${cutover}: name its purchase journal in the column journal`);
   }
   if (a.closed_months) throw new NotReady('answers-invalid', 'closed_months only goes with journal; opening_accumulated holds the months before the cut-over date');
   const opening = { accumulated: new Decimal(a.opening_accumulated), asOf: (await openingDayAfter(tx, cutover)).day };
-  await assertInLedger(tx, asset.assetAccountId, 'COST', dec(asset.acquisitionCost), { asOf: opening.asOf, ignoreUnconfirmedLegacy: true });
+  await assertCostHeld(tx, asset, disposedOn, cutover);
+  await assertCostInOpening(tx, asset, opening.asOf);
   await assertAccumulatedHeld(tx, asset, opening);
   const remainingMonths = a.remaining_months ? Number(a.remaining_months) : undefined;
   return {
@@ -230,17 +270,16 @@ async function positionOf(tx: Tx, asset: OldDisposal, a: AssetAnswers, disposedO
   const accounts = asset.depreciationAccountId && asset.accumulatedDepAccountId
     ? { expenseId: asset.depreciationAccountId, accumulatedId: asset.accumulatedDepAccountId } : null;
   await assertAssetAccounts(tx, asset.assetAccountId, accounts);
-  return a.journal ? confirmedByJournal(tx, asset, a, disposedOn) : confirmedAsOpening(tx, asset, a);
+  return a.journal ? confirmedByJournal(tx, asset, a, disposedOn) : confirmedAsOpening(tx, asset, a, disposedOn);
 }
 
 /** Refuses what has to be known before any figure can be worked out. */
 async function assertAnswered(tx: Tx, asset: OldDisposal, a: AssetAnswers, disposedOn: string): Promise<void> {
   const legacy = asset.acquisitionSource === 'LEGACY';
   if (legacy && a.opening_accumulated === '' && a.journal === '') {
-    // Off the ledger already, or never on it: there is nothing to journal, so nothing is asked either.
+    // Gone before the cut-over date and off the ledger: there is nothing to journal, so nothing is asked either.
     const cutover = (await peekCutoverDate(tx)).day;
-    const asOf = businessDay(asset.acquisitionDate) < cutover ? (await openingDayAfter(tx, cutover)).day : undefined;
-    await assertInLedger(tx, asset.assetAccountId, 'COST', dec(asset.acquisitionCost), { asOf, ignoreUnconfirmedLegacy: true });
+    if (disposedOn < cutover) await assertCostHeld(tx, asset, disposedOn, cutover);
   }
   if (dec(asset.disposalAmount ?? 0).greaterThan(0) && a.proceeds === '') {
     throw new NotReady('proceeds-unknown', `sold for ${dec(asset.disposalAmount ?? 0).toFixed(2)} on ${disposedOn}: was the money booked then? Answer proceeds`);
@@ -346,6 +385,8 @@ async function workOut(tx: Tx, asset: OldDisposal, a: AssetAnswers, now: Date): 
     gainLoss: gainLossAccountId ?? (await assetDisposalGainLossAccount(tx)).id,
   }, sold);
   const fiscalYear = await yearName(tx, today);
+  const after = asset.depreciationEntries.filter((e) => isLive(e) && businessDay(e.periodDate) > disposedOn);
+  const inOpenYear = originClosed ? after.filter((e) => !e.journalEntry!.fiscalYear.isClosed) : [];
   const lines = [
     ...(posted.length > 0 ? await depreciationLines(tx, asset, depreciation, retainedId, now) : []),
     ...disposal.map((l) => ({ ...l, accountId: l.accountId!, fiscalYear })),
@@ -357,7 +398,10 @@ async function workOut(tx: Tx, asset: OldDisposal, a: AssetAnswers, now: Date): 
   return {
     ...sold, confirm: at.confirm, arrears, kind: a.kind as DisposalKind, disposedOn, gainLossAccountId, cost, accumulated, gainLoss,
     confirmedOpening: at.confirm ? at.opening : new Decimal(0), posted: months(posted).sort(), originFiscalYear: origin?.name ?? null, originClosed, lines,
-    postedAfter: months(asset.depreciationEntries.filter((e) => isLive(e) && businessDay(e.periodDate) > disposedOn).map((e) => ({ day: businessDay(e.periodDate) }))),
+    postedAfter: months(after.map((e) => ({ day: businessDay(e.periodDate) }))),
+    misstated: inOpenYear.length === 0 ? null : {
+      amount: sum(inOpenYear.map((e) => ({ amount: dec(e.amount) }))), years: [...new Set(inOpenYear.map((e) => e.journalEntry!.fiscalYear.name))].sort(),
+    },
   };
 }
 
@@ -367,7 +411,7 @@ export async function planCatchUp(tx: Tx, asset: OldDisposal, answers: AssetAnsw
     return await workOut(tx, asset, answers, now);
   } catch (e) {
     if (e instanceof NotReady) return e;
-    if (e instanceof BusinessError) return new NotReady(e.code === OPENING_EXCEEDS_LEDGER ? 'not-in-ledger' : 'refused', e.message);
+    if (e instanceof BusinessError) return new NotReady(e.code === OPENING_EXCEEDS_LEDGER ? 'cost-not-in-ledger' : 'refused', `${asset.assetNumber}: ${e.message}`);
     throw e;
   }
 }
