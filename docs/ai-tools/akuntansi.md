@@ -1111,7 +1111,7 @@ Pada AIRA, semua tool tulis di toolset ini tier critical: wajib persetujuan manu
 | `counterAccountId` | body | `uuid` | tidak | Wajib untuk NEW_JOURNAL, dipakai semua aset: akun Kas & Bank, atau akun hutang selain Hutang Usaha (leasing, bank). Ambil dari coa_flat rule=asset_acquisition_counter. |
 | `acquisitionJournalEntryId` | body | `uuid` | tidak | Wajib untuk LINK_JOURNAL: ID satu jurnal Submitted yang mendebit akun aset itu; jumlah harga aset di daftar per akun tidak boleh melebihi debit yang belum tertaut. |
 | `alreadyInGl` | body | `boolean` | tidak | OPENING: true = harga dan akumulasi semua aset sudah ada di buku besar (saldo awal diimpor), jadi tidak ada jurnal. Jumlah per akun dibatasi saldo yang belum terdaftar, sekarang maupun di tanggal cut-over. Default false. |
-| `confirmNotInGl` | body | `boolean` | tidak | OPENING berjurnal: true hanya sesudah pengguna memastikan semua aset di daftar belum ada di buku besar (jawaban atas OPENING_MAY_DUPLICATE). |
+| `confirmNotInGl` | body | `boolean` | tidak | OPENING berjurnal: true hanya sesudah pengguna memastikan tidak satu pun aset di daftar sudah ada di buku besar (jawaban atas OPENING_MAY_DUPLICATE); berlaku untuk seluruh daftar, bukan hanya aset yang disebut pesannya. |
 | `assets` | body | `array<object>` | ya | Daftar aset yang didaftarkan, 1 sampai 500. |
 | `assets[].name` | body | `string` | ya | Nama. |
 | `assets[].category` | body | `string` | ya | Kategori aset tetap. |
@@ -1190,7 +1190,7 @@ Pada AIRA, semua tool tulis di toolset ini tier critical: wajib persetujuan manu
 - 400 SALVAGE_EXCEEDS_COST: nilai sisa melebihi harga perolehan
 - 400: tanggal akuisisi tidak valid
 - 409 CLOSED_MONTHS_UNDECIDED: sebagian bulan penyusutan ada di tahun tertutup atau sebelum cut-over (pesan menyebut bulan dan nilainya); tanyakan ke pengguna apakah sudah dibebankan, lalu ulangi dengan closedMonths
-- 409 OPENING_MAY_DUPLICATE: akun aset sudah memuat saldo belum terdaftar sebesar harga aset atau lebih; kemungkinan saldo awalnya sudah diimpor, jadi pakai alreadyInGl. confirmNotInGl=true hanya bila pengguna memastikan belum
+- 409 OPENING_MAY_DUPLICATE: akun aset sudah memuat saldo belum terdaftar sebesar harga satu aset atau lebih; kemungkinan saldo awalnya sudah diimpor. Pesan menyebut semua asetnya per akun (paling banyak 20 nama, sisanya jumlah). Tunjukkan semuanya ke pengguna; aset yang sudah ada di buku besar diimpor terpisah dengan alreadyInGl=true, dan confirmNotInGl=true hanya bila tidak satu pun sudah ada
 - 403: ada aset dengan closedMonths=ARREARS tanpa capability journal.control
 
 **Tool terkait:** [`fa_create`](#fa_create), [`coa_flat`](#coa_flat), [`je_list`](#je_list), [`fa_list`](#fa_list)
