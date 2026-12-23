@@ -190,6 +190,19 @@ export interface PaymentRequestActions {
   };
 }
 
+export interface DuplicateBill {
+  id: string;
+  invoiceNumber: string;
+  /** YYYY-MM-DD. */
+  date: string;
+  grandTotal: string;
+  outstanding: string;
+}
+
+/** Fields of approve and pay that confirm the request is another bill than the invoices shown. */
+export const duplicateBillAck = (bills: readonly DuplicateBill[], reason: string | undefined) =>
+  bills.length > 0 ? { duplicateReason: reason, duplicateInvoices: bills.map((b) => b.invoiceNumber) } : {};
+
 export interface PaymentRequestDetail {
   id: string;
   number: string;
@@ -202,6 +215,8 @@ export interface PaymentRequestDetail {
   payeeKind: 'EMPLOYEE' | 'VENDOR';
   party: { id: string; name: string } | null;
   payeeName: string;
+  /** Number on the Supplier's bill (requests paid to a Supplier). */
+  vendorInvoiceNo: string | null;
   bankName: string | null;
   bankAccountNo: string | null;
   bankAccountHolder: string | null;
@@ -235,8 +250,10 @@ export interface PaymentRequestDetail {
   journals: RequestJournal[];
   /** The reimbursement payable booked on approval: the account the payment debits, from `payFrom` (YYYY-MM-DD). */
   accrual?: { payFrom: string; account: AccountRef } | null;
-  /** For Finance: why the expense will be booked when it is paid. */
+  /** A possible duplicate vendor bill; for Finance also why the expense will be booked when it is paid. */
   warnings?: string[];
+  /** For Finance: open purchase invoices that look like this bill, to confirm before approving or paying. */
+  duplicateBills?: DuplicateBill[];
   settlementLines: SettlementLine[];
   /** Set while the advance is paid but not fully settled. */
   advanceAge: { days: number; overdue: boolean; overdueDays: number } | null;
@@ -319,6 +336,7 @@ const HISTORY_ACTIONS = [
   'RETURN',
   'CANCEL',
   'VERIFY',
+  'DUPLICATE_ACK',
   'PAY',
   'CANCEL_PAYMENT',
   'SETTLE_SUBMIT',

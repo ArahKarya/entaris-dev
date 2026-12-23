@@ -1,11 +1,15 @@
 import { describe, expect, it, vi } from 'vitest';
-import { render, screen } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 
-vi.mock('@/lib/api', () => ({ default: { post: vi.fn(), defaults: {} } }));
+const { post } = vi.hoisted(() => ({ post: vi.fn(async () => ({ data: {} })) }));
+vi.mock('@/lib/api', () => ({ default: { post, defaults: {} } }));
+vi.mock('@/components/fixed-assets/AccountPicker', () => ({
+  AccountPicker: ({ label, onChange }: { label: string; onChange: (v: string) => void }) => <button onClick={() => onChange('a-kas')}>{label}</button>,
+}));
 
 import { PayDialog } from './PayDialog';
-import { accruedReimbursement, advanceDetail } from './testFixtures';
+import { accruedReimbursement, advanceDetail, duplicateVendorBill } from './testFixtures';
 
 const open = (request: ReturnType<typeof advanceDetail>) =>
   render(
@@ -26,5 +30,23 @@ describe('PayDialog of a reimbursement', () => {
     open(advanceDetail({ ...accruedReimbursement, accrual: null }));
     expect(screen.getByText('6.1 · Perjalanan Dinas')).toBeInTheDocument();
     expect(screen.queryByText(/hutang reimburse dibukukan/)).not.toBeInTheDocument();
+  });
+});
+
+describe('PayDialog of a possible duplicate bill', () => {
+  it('lists the open invoice and pays only with a reason', async () => {
+    open(advanceDetail(duplicateVendorBill));
+    expect(screen.getByText(/PI-202609-0003 · 20 Sep 2026/)).toBeInTheDocument();
+    fireEvent.click(screen.getByText('Sumber dana (kas/bank)'));
+    fireEvent.click(screen.getByRole('button', { name: 'Bayar & Posting' }));
+    expect(screen.getByRole('alert')).toHaveTextContent('Isi alasan ini tagihan yang berbeda');
+    expect(post).not.toHaveBeenCalled();
+    fireEvent.change(screen.getByRole('textbox', { name: /Alasan ini tagihan yang berbeda/ }), { target: { value: 'Rit kedua' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Bayar & Posting' }));
+    await waitFor(() => expect(post).toHaveBeenCalledWith(
+      '/payment-requests/pr-1/pay',
+      expect.objectContaining({ cashAccountId: 'a-kas', duplicateReason: 'Rit kedua', duplicateInvoices: ['PI-202609-0003'] }),
+      expect.anything(),
+    ));
   });
 });

@@ -1150,6 +1150,13 @@
     "cancel": "Batal",
     "submit": "Bayar & Posting"
   },
+  "duplicateBills": {
+    "title": "Mungkin tagihan ganda",
+    "item": "{{number}} · {{date}} · total {{total}}, sisa {{outstanding}}",
+    "hint": "Invoice Pembelian ini masih terbuka, dari Supplier yang sama dengan nominal dan tanggal yang mirip. Bila tagihannya sama, jangan dibayar lewat pengajuan ini.",
+    "reason": "Alasan ini tagihan yang berbeda",
+    "reasonRequired": "Isi alasan ini tagihan yang berbeda (minimal 3 karakter)."
+  },
   "paymentDetailDrawer": {
     "type": {
       "Receive": "Terima Pembayaran",
@@ -1371,7 +1378,8 @@
       "SETTLE_APPROVE": "Pertanggungjawaban disetujui atasan",
       "SETTLE_RETURN": "Pertanggungjawaban dikembalikan untuk revisi",
       "SETTLE_POST": "Pertanggungjawaban diposting",
-      "SETTLE_CANCEL": "Posting pertanggungjawaban dibatalkan"
+      "SETTLE_CANCEL": "Posting pertanggungjawaban dibatalkan",
+      "DUPLICATE_ACK": "Bukan tagihan ganda (dikonfirmasi)"
     },
     "step": {
       "SUPERVISOR": "atasan langsung",
@@ -1460,7 +1468,8 @@
       "supplier": "Supplier",
       "employee": "Karyawan",
       "bankAccount": "Rekening",
-      "accountHolder": "a.n. {{name}}"
+      "accountHolder": "a.n. {{name}}",
+      "vendorInvoiceNo": "Nomor tagihan"
     },
     "payment": {
       "title": "Pembayaran",
@@ -1550,7 +1559,9 @@
       "lineIncomplete": "Setiap baris wajib berisi uraian dan nominal lebih dari 0.",
       "noLines": "Tambahkan minimal satu rincian biaya.",
       "attachmentRequired": "Jenis pengajuan ini wajib melampirkan bukti.",
-      "expenseDate": "Isi tanggal belanja baris {{n}} sebelum mengajukan."
+      "expenseDate": "Isi tanggal belanja baris {{n}} sebelum mengajukan.",
+      "vendorPayee": "Pembayaran supplier harus dibayarkan ke Supplier.",
+      "vendorInvoiceNo": "Isi nomor tagihan Supplier."
     },
     "editTitle": "Ubah Pengajuan",
     "editTitleNumber": "Ubah {{number}}",
@@ -1602,7 +1613,9 @@
       "bank": "Bank",
       "bankPlaceholder": "mis. BCA",
       "accountNo": "Nomor rekening",
-      "accountHolder": "Atas nama rekening"
+      "accountHolder": "Atas nama rekening",
+      "vendorInvoiceNo": "Nomor tagihan Supplier",
+      "vendorInvoiceNoHint": "Nomor yang tertulis di tagihan. Satu nomor hanya untuk satu pengajuan per Supplier."
     },
     "footer": {
       "total": "Total",
