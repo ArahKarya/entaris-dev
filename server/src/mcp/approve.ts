@@ -9,6 +9,7 @@ import { notifyRequester } from '../services/approvalNotice';
 import { executeApprovedToolCall, type QueuedToolPayload } from './queue';
 import { requestSubject } from './docLabels';
 import { explainExecutionError } from './idShape';
+import { recordRequestEvent } from '../services/aira/eventOutbox';
 import { APPROVAL_ALREADY_DECIDED, approvalSnapshotWhere } from '../services/approvalClaim';
 import { STALE_STATUS } from '../utils/cancelClaim';
 import { AI_TOOL_EXECUTING } from './constants';
@@ -70,9 +71,12 @@ export async function approveQueuedToolCall(
     // Tak ada efek (handler menolak / aktor tak valid) → kembali Pending; approver boleh menolak.
     const reason = explainExecutionError(exec.error ?? 'Eksekusi gagal.');
     const failed = { ...(original ?? {}), ...waitsAgain(original), lastError: reason, lastErrorAt: new Date().toISOString() };
-    await prisma.approvalRequest.update({
-      where: { id: request.id },
-      data: { status: 'Pending', payload: failed as unknown as Prisma.InputJsonValue },
+    await prisma.$transaction(async (tx) => {
+      await tx.approvalRequest.update({
+        where: { id: request.id },
+        data: { status: 'Pending', payload: failed as unknown as Prisma.InputJsonValue },
+      });
+      await recordRequestEvent(tx, request.id, 'permintaan.gagal');
     });
     logger.warn({ requestId: request.id, error: exec.error }, 'MCP: eksekusi pengajuan AIRA gagal; dikembalikan ke Pending');
     await notifyApprovalFailed(request, await requestSubject(original), reason);
@@ -82,17 +86,20 @@ export async function approveQueuedToolCall(
   // Read by the daily summary (the request) and the call history (the call that queued it).
   const facts = postedFacts(original?.tool ?? '', original?.args ?? {}, exec.status ?? 200, exec.answer);
   const executed = exec.payload?.result ? { ...exec.payload, result: { ...exec.payload.result, facts } } : exec.payload;
-  await prisma.approvalRequest.update({
-    where: { id: request.id },
-    data: {
-      status: 'Approved',
-      approvedBy: deciderUserId,
-      decidedAt: new Date(),
-      ...(note ? { notes: note } : {}),
-      ...(exec.documentId ? { documentId: exec.documentId } : {}),
-      ...(exec.docNumber ? { documentNumber: exec.docNumber } : {}),
-      payload: executed as unknown as Prisma.InputJsonValue,
-    },
+  await prisma.$transaction(async (tx) => {
+    await tx.approvalRequest.update({
+      where: { id: request.id },
+      data: {
+        status: 'Approved',
+        approvedBy: deciderUserId,
+        decidedAt: new Date(),
+        ...(note ? { notes: note } : {}),
+        ...(exec.documentId ? { documentId: exec.documentId } : {}),
+        ...(exec.docNumber ? { documentNumber: exec.docNumber } : {}),
+        payload: executed as unknown as Prisma.InputJsonValue,
+      },
+    });
+    await recordRequestEvent(tx, request.id, 'permintaan.disetujui');
   });
   await recordFacts({ approvalId: request.id, httpStatus: exec.status }, facts);
   const what = original?.confirm || original?.tool || 'Permintaan';

@@ -7,6 +7,7 @@ import type { ApprovalRequest, Prisma } from '@prisma/client';
 import { STALE_STATUS } from '../utils/cancelClaim';
 import { BusinessError } from '../utils/errors';
 import { APPROVAL_ALREADY_DECIDED, claimApprovalDecision, WITHDRAW_AUDIT_ACTION } from './approvalClaim';
+import { recordRequestEvent } from './aira/eventOutbox';
 import { assertSameScheduleMaker, type RequestSession } from './approvalOrigin';
 import { returnDraftToEditable } from './productionRunDraft';
 import { giveBackPurchaseOrderInTx } from './purchaseOrderSubmit';
@@ -80,6 +81,7 @@ export async function closeReplacedInTx(tx: Tx, session: RequestSession, id: str
   if (CLOSED.includes(request.status)) return false;
   if (!OPEN.includes(request.status)) throw notReplaceable();
   await closeInTx(tx, request, session, REPLACED_NOTE);
+  await recordRequestEvent(tx, id, 'permintaan.diganti');
   return true;
 }
 

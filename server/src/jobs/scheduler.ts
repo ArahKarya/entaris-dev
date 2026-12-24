@@ -14,6 +14,8 @@ import { purgeExpiredIdempotencyKeys } from '../middleware/idempotency';
 import { runAiraDailySummary } from '../services/airaDailySummary';
 import { runAiraMonitor } from '../services/airaMonitor';
 import { purgeCallHistory } from '../mcp/callRetention';
+import { purgeOldEvents } from '../services/aira/eventOutbox';
+import { sendWaitingEvents } from '../services/aira/eventSender';
 
 /**
  * Postgres advisory lock with a stable bigint key per job, so two instances never run
@@ -62,6 +64,25 @@ export async function runAiraMonitorJob(now: Date = new Date()): Promise<number 
       return 0;
     }
   });
+}
+
+let sendingEvents = false;
+
+/**
+ * Events for the AIRA engine. Without withAdvisoryLock, whose transaction would stay open while the
+ * engine answers: every row is claimed on its own (eventSender.ts), so a second instance is no problem.
+ */
+async function runEventSender(): Promise<void> {
+  if (sendingEvents) return;
+  sendingEvents = true;
+  try {
+    const sent = await sendWaitingEvents();
+    if (sent > 0) logger.info({ sent }, 'AIRA events sent');
+  } catch (err) {
+    logger.error({ err }, 'AIRA event sender failed');
+  } finally {
+    sendingEvents = false;
+  }
 }
 
 const tasks: ScheduledTask[] = [];
@@ -220,7 +241,12 @@ export function startScheduler(): void {
     cron.schedule('*/10 * * * *', () => { void runAiraMonitorJob(); }),
   );
 
-  // Daily 03:50 Asia/Jakarta: retention of the AIRA call history (plan step 13 #11).
+  // Every minute: events for the AIRA engine; nothing is read or sent while they are not set up.
+  tasks.push(
+    cron.schedule('* * * * *', () => { void runEventSender(); }),
+  );
+
+  // Daily 03:50 Asia/Jakarta: retention of the AIRA call history (plan step 13 #11) and of the events.
   tasks.push(
     cron.schedule('50 3 * * *', () => {
       void withAdvisoryLock(BigInt('123456789010'), async () => {
@@ -230,6 +256,7 @@ export function startScheduler(): void {
         } catch (err) {
           logger.error({ err }, 'AIRA call history retention failed');
         }
+        await purgeOldEvents(prisma).catch((err) => logger.error({ err }, 'AIRA event retention failed'));
       });
     }, { timezone: 'Asia/Jakarta' }),
   );

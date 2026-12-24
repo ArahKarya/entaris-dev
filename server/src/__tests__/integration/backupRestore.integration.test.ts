@@ -95,6 +95,7 @@ afterAll(async () => {
   if (DB_URL && toolsOk) {
     // Only reached when the all-or-nothing guarantee regressed and the probe survived.
     psql(DB_URL, `DROP TABLE IF EXISTS ${probe}`);
+    psql(DB_URL, `DELETE FROM aira_event_outbox WHERE request_id = '${tag}'`);
     if (scratchCreated) psql(DB_URL, `DROP DATABASE IF EXISTS ${scratchDb} WITH (FORCE)`);
   }
   if (dir) fs.rmSync(dir, { recursive: true, force: true });
@@ -168,6 +169,9 @@ d('backup restore against a real database', () => {
   }, 120_000);
 
   it.skipIf(!canCreateDb)('(b) restores a createBackup dump into a scratch database with the same rows', async () => {
+    const events = (url: string) => psql(url, `SELECT status FROM aira_event_outbox WHERE request_id = '${tag}' ORDER BY status`);
+    psql(DB_URL, `INSERT INTO aira_event_outbox (id, event_type, request_id, payload, status, next_attempt_at)
+      SELECT '${tag}-' || s, 'permintaan.ditolak', '${tag}', '{}', s, '2625-01-01' FROM unnest(ARRAY['menunggu', 'terkirim']) s`);
     const dump = await createBackup('backup');
     psql(DB_URL, `CREATE DATABASE ${scratchDb}`);
     scratchCreated = true;
@@ -179,5 +183,7 @@ d('backup restore against a real database', () => {
       const sql = `SELECT count(*) FROM ${table}`;
       expect(psql(scratchUrl, sql), table).toBe(psql(DB_URL, sql));
     }
+    // An event that waited in the backup is not sent again; the database it came from keeps it.
+    expect([events(DB_URL), events(scratchUrl)]).toEqual(['menunggu\nterkirim', 'terkirim']);
   }, 180_000);
 });

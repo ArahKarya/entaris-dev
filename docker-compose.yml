@@ -90,6 +90,8 @@ services:
       AIRA_ENGINE_TURN_IN_MESSAGE: "${AIRA_ENGINE_TURN_IN_MESSAGE:-}"  # "false" = tiket tidak disisipkan di pesan
       AIRA_ENGINE_ACCEPT_PDF: "${AIRA_ENGINE_ACCEPT_PDF:-}"            # "true" = PDF diteruskan ke engine
       AIRA_CONSOLE_URL: "${AIRA_CONSOLE_URL:-}"                        # konsol engine yang dibuka browser admin
+      # Alamat engine yang diberi tahu saat permintaan AIRA diputus (http/https, tanpa kredensial). Kosong = tidak mengirim apa pun.
+      AIRA_EVENTS_URL: "${AIRA_EVENTS_URL:-}"
       # Batas panel chat; kosong = bawaan di docs/ai-tools/PANEL-CHAT.md.
       AIRA_CHAT_WINDOW_TOKENS: "${AIRA_CHAT_WINDOW_TOKENS:-}"
       AIRA_CHAT_HARD_WINDOW_TOKENS: "${AIRA_CHAT_HARD_WINDOW_TOKENS:-}"

@@ -18,6 +18,7 @@ import { randomBytes } from 'crypto';
 import fs from 'fs';
 import path from 'path';
 import { logger } from '../lib/logger';
+import { discardRestoredEvents } from './aira/restoredEvents';
 import { systemAccounts } from './systemAccounts';
 import { invalidatePermissionCache } from './permissionService';
 import { invalidateTelegramConfigCache } from './telegramService';
@@ -436,9 +437,11 @@ export async function restoreBackup(filepath: string, target: DbTarget = {}): Pr
     await spawnRestorePipeline('gunzip', ['-c', filepath], cmd, args, { ...process.env, PGPASSWORD: conn.password }, restoreTimeoutMs());
   } catch (err) {
     const code = err instanceof RestoreMayHaveAppliedError ? RESTORE_UNCERTAIN : RESTORE_FAILED;
+    if (code === RESTORE_UNCERTAIN) await discardRestoredEvents(target.databaseUrl);
     throw new BackupOperationError(code, err, safety.filename);
   } finally {
     invalidateRuntimeCaches();
   }
+  await discardRestoredEvents(target.databaseUrl);
   return { safetyBackup: safety.filename };
 }

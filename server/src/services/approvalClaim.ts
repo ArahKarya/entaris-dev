@@ -12,6 +12,7 @@
 import { Prisma, type ApprovalRequest } from '@prisma/client';
 import { BusinessError } from '../utils/errors';
 import { STALE_STATUS } from '../utils/cancelClaim';
+import { recordRequestEvent, type RequestEvent } from './aira/eventOutbox';
 
 type Tx = Prisma.TransactionClient;
 
@@ -32,6 +33,11 @@ export interface ApprovalDecisionClaim {
   notes?: string;
   decidedAt: Date;
 }
+
+/** What the AIRA engine hears of its request; nothing of one its own person took back (a replaced one: approvalWithdraw.ts). */
+const EVENT_OF: Partial<Record<ApprovalDecisionClaim['status'], RequestEvent>> = {
+  Approved: 'permintaan.disetujui', Rejected: 'permintaan.ditolak', NeedsRevision: 'permintaan.ditolak', Expired: 'permintaan.kedaluwarsa',
+};
 
 /** The fields of a request a decision was checked against and will execute. */
 export type ApprovalDecisionSnapshot = Pick<ApprovalRequest, 'id' | 'amount' | 'requiredRole' | 'payload'>;
@@ -60,6 +66,8 @@ export async function claimApprovalDecision(
 ): Promise<void> {
   const res = await tx.approvalRequest.updateMany({ where: approvalSnapshotWhere(request, from), data });
   if (res.count !== 1) throw new BusinessError(APPROVAL_ALREADY_DECIDED, STALE_STATUS);
+  const event = EVENT_OF[data.status];
+  if (event) await recordRequestEvent(tx, request.id, event);
 }
 
 /**

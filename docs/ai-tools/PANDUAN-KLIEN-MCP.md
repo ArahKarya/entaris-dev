@@ -274,6 +274,7 @@ curl -s $URL -H "Authorization: Bearer $TOKEN" $H -d '{"jsonrpc":"2.0","id":5,"m
 | `MCP_SECRET_KEY` | kunci enkripsi signing secret token MCP, sekaligus penanda tangan tautan unduh | memakai `JWT_SECRET` |
 | `PUBLIC_BASE_URL` | alamat di depan tautan unduh berkas untuk agen (`att_download_link`, `doc_pdf_get`); harus terjangkau dari engine | memakai `APP_BASE_URL` |
 | `APP_BASE_URL` | alamat aplikasi di tautan notifikasi | notifikasi tanpa tautan; tautan unduh menjadi path relatif disertai `warning` |
+| `AIRA_EVENTS_URL` | alamat engine yang menerima kejadian permintaan (bagian 9); `http` atau `https`, tanpa kredensial, `?`, atau `#` | tidak ada kejadian yang dicatat atau dikirim |
 
 Setelan panel chat (`AIRA_ENGINE_*`, `AIRA_CHAT_*`, `AIRA_CONSOLE_URL`) ada di [PANEL-CHAT.md](PANEL-CHAT.md). Daftar nama lengkap: `.env.docker.example` (Docker) dan `server/.env.example` (tanpa Docker).
 
@@ -345,3 +346,50 @@ Bila sambungan putus sebelum server menjawab, transaksinya mungkin tetap tercata
 - **Bocor:** **Cabut** dulu, baru buat penggantinya. Buka *Persetujuan*: permintaan yang sudah antre dari token itu tetap bisa disetujui, jadi tolak yang tidak dikenal. Periksa juga *Riwayat panggilan* token itu.
 - **Hanya signing secret:** **Putar secret**. Secret lama berhenti seketika, jadi siapkan engine untuk langsung diganti.
 - Lakukan saat agen tidak sedang mengerjakan transaksi. Jangan mengulang transaksi lama lewat token baru sebelum memeriksa datanya.
+
+## 9. Kejadian permintaan (opsional)
+
+Tanpa bagian ini engine harus memanggil `appr_request_get` berulang kali untuk tahu nasib permintaan yang menunggu. Bila `AIRA_EVENTS_URL` dan `AIRA_ENGINE_TURN_SECRET` terisi, Entaris memberi tahu engine setiap kali permintaan yang diajukan lewat engine berubah. Salah satunya kosong: tidak ada yang dicatat atau dikirim. Keadaannya ada di *Pengaturan > AIRA (MCP) > Pemantauan AIRA*.
+
+### Bentuk
+
+`POST` ke `AIRA_EVENTS_URL`, `Content-Type: application/json`:
+
+```json
+{"v":1,"id":"<uuid kejadian>","jenis":"permintaan.disetujui","requestId":"<approvalId>","waktu":"2026-12-24T03:00:00.000Z"}
+```
+
+| `jenis` | Arti |
+|---|---|
+| `permintaan.disetujui` | disetujui. Permintaan AIRA bisa saja baru diteruskan ke persetujuan dokumennya |
+| `permintaan.ditolak` | ditolak, atau dikembalikan untuk direvisi |
+| `permintaan.gagal` | dijalankan tetapi ditolak, atau Perlu Cek dijawab "belum tercatat": tidak ada yang tercatat dan permintaannya menunggu lagi |
+| `permintaan.perlu_cek` | hasilnya belum pasti; orang memeriksanya di Entaris |
+| `permintaan.kedaluwarsa` | tidak diputus sampai `berlaku_sampai`, jadi ditutup |
+| `permintaan.diganti` | ditutup karena diganti pengajuan baru |
+
+Isinya tidak memuat nama, nominal, atau nama tool. Permintaan yang ditarik pengajunya sendiri tanpa pengganti tidak dikirim. Begitu juga permintaan yang dibuat dari layar Entaris dan dari token "Satu orang".
+
+### Kewajiban engine
+
+1. **Periksa tanda tangannya** sebelum membaca isinya. `X-Entaris-Event-Signature` = hex `HMAC-SHA256(K, "<X-Entaris-Event-Time>.<badan persis>")` dengan `K = HMAC-SHA256(AIRA_ENGINE_TURN_SECRET, "aira-events-v1")`.
+2. **Tolak kiriman yang waktunya berbeda lebih dari 5 menit** dari jam engine. `X-Entaris-Event-Time` (epoch detik) adalah waktu percobaan ini, bukan waktu kejadian, jadi kejadian yang lama tertunda tetap lolos.
+3. **Buang `id` yang sudah pernah diterima.** Kejadian yang sama bisa datang dua kali.
+4. **Kejadian hanya pemicu.** Panggil `appr_request_get` sebagai orang yang mengajukan, lalu bertindak atau menjawab menurut statusnya sekarang, bukan menurut `jenis`.
+5. **Jawab `2xx` dalam 10 detik**, sesudah kejadiannya tersimpan di engine. Kerjakan sisanya sesudah menjawab. Isi jawaban tidak dibaca dan pengalihan tidak diikuti.
+
+Jawaban lain, atau tidak ada jawaban, dicoba lagi sesudah 1, 5, 15, dan 60 menit, lalu tiap 6 jam sampai 3 hari; sesudah itu kejadiannya dinyatakan gagal. Kejadian satu permintaan selalu dikirim berurutan. Yang masih menunggu dibuang bila Admin memulihkan backup atau mereset data, jadi engine tetap perlu memeriksa sendiri permintaan yang lama tidak berkabar.
+
+```python
+import hashlib, hmac, time
+
+
+def valid_event(turn_secret: str, headers: dict, body: bytes) -> bool:
+    """body = badan mentah, sebelum di-parse."""
+    sent_at = headers.get("X-Entaris-Event-Time", "")
+    if not sent_at.isdigit() or abs(time.time() - int(sent_at)) > 300:
+        return False
+    key = hmac.new(turn_secret.encode(), b"aira-events-v1", hashlib.sha256).digest()
+    expected = hmac.new(key, sent_at.encode() + b"." + body, hashlib.sha256).hexdigest()
+    return hmac.compare_digest(expected, headers.get("X-Entaris-Event-Signature", ""))
+```

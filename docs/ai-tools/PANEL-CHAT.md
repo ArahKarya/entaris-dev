@@ -16,7 +16,7 @@ Status: **tahap 3 diimplementasikan**. Panel chat (`/aira`) tidak lagi memakai l
 | `AIRA_ENGINE_KEY` | Bearer key engine | kosong = offline |
 | `AIRA_ENGINE_MODEL` | nilai field `model` | `aira` |
 | `AIRA_ENGINE_TIMEOUT_MS` | batas diam (tanpa byte) sebelum giliran dianggap timeout | 120000 |
-| `AIRA_ENGINE_TURN_SECRET` | rahasia bersama (>= 32 karakter) untuk tiket giliran | kosong = tiket tidak dibuat |
+| `AIRA_ENGINE_TURN_SECRET` | rahasia bersama (>= 32 karakter) untuk tiket giliran dan kejadian permintaan ([PANDUAN-KLIEN-MCP.md](PANDUAN-KLIEN-MCP.md) bagian 9) | kosong = tiket tidak dibuat, kejadian tidak dikirim |
 | `AIRA_ENGINE_TURN_IN_MESSAGE` | `false` = tiket tidak disisipkan di pesan pengguna | `true` |
 | `AIRA_ENGINE_ACCEPT_PDF` | `true` = PDF diteruskan sebagai bagian `file` | `false` (PDF ditolak jelas) |
 | `AIRA_CONSOLE_URL` | alamat konsol pengaturan engine yang dibuka **browser** admin (mis. `https://aira.contoh.com/admin`) | `{AIRA_ENGINE_URL}/admin` |

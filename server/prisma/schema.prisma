@@ -4349,6 +4349,28 @@ model AiraSwitch {
   @@map("aira_switches")
 }
 
+/// Events for the AIRA engine about its requests (services/aira/eventOutbox.ts); empty unless set up.
+/// The partial index on the waiting rows exists in the database only.
+model AiraEventOutbox {
+  id            String    @id
+  /// Send order of the events of one request.
+  seq           BigInt    @default(autoincrement())
+  eventType     String    @map("event_type")
+  requestId     String    @map("request_id")
+  /// The exact body that is signed and sent.
+  payload       String
+  /// menunggu | terkirim | gagal (CHECK)
+  status        String    @default("menunggu")
+  attempts      Int       @default(0)
+  nextAttemptAt DateTime  @map("next_attempt_at")
+  sentAt        DateTime? @map("sent_at")
+  /// An HTTP status or `timeout`, never what the engine answered.
+  lastError     String?   @map("last_error")
+  createdAt     DateTime  @default(now()) @map("created_at")
+
+  @@map("aira_event_outbox")
+}
+
 /// Sesi panel chat AIRA milik satu user. Entaris adalah sumber kebenaran transkrip
 /// (engine AIRA tidak menyimpan state yang dibutuhkan untuk melanjutkan).
 model ChatSession {
