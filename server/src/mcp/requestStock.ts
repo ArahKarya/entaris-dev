@@ -1,9 +1,11 @@
-// Summaries of the stock families: count, transfer, manual movement, returns and posting or editing
+// Summaries of the stock families: count (also of a draft), transfer, manual movement, returns and posting or editing
 // production (requestFamilyTable.ts). What they value at the stock average uses the ledger's own rule.
 
 import Decimal from 'decimal.js';
 import { prisma } from '../lib/prisma';
+import { DRAFT_TO_POST, opnameBodyOf } from '../services/inventory/opnameDraftPost';
 import { isInbound, manualMovementValue } from '../services/inventory/manualMovement';
+import type { submitOpnameInTx } from '../services/inventory/opnameSubmit';
 import { qtyAsOf } from '../services/inventory/stockAsOf';
 import { estimateStockOut, type EstimatedStockValue } from '../services/inventory/stockOutEstimate';
 import type { ProductionCosting } from '../services/production/productionCosting';
@@ -14,7 +16,7 @@ import { previewPurchaseReturnInTx } from '../services/purchaseReturnSubmit';
 import { planSalesReturnInTx } from '../services/salesReturnPlan';
 import { CreateStockTransferSchema } from '../services/stockTransfer';
 import {
-  CreatePurchaseReturnSchema, CreateSalesReturnSchema, CreateStockMovementSchema, CreateStockOpnameSchema, UpdateProductionRunSchema, UpdateStockMovementSchema,
+  CreatePurchaseReturnSchema, CreateSalesReturnSchema, CreateStockMovementSchema, CreateStockOpnameSchema, PostOpnameDraftSchema, UpdateProductionRunSchema, UpdateStockMovementSchema,
 } from '../utils/schemas';
 import { resolveWarehouseId } from '../utils/warehouseStock';
 import { dated, goodsLine, ids, money, namesOf, parseBody, postingDay, qtyText, refused, sum, text, warehouseNames, type CallInput, type Names, type ReaderInput } from './requestFamilies';
@@ -34,8 +36,7 @@ async function itemNames(itemIds: string[]): Promise<Names['item']> {
 const COUNT_TOLERANCE = 0.0005;
 
 /** Only the lines that differ post something; a surplus comes in at the average. */
-async function stockCount(input: CallInput): Promise<BoundSummary> {
-  const body = parseBody(CreateStockOpnameSchema, input);
+async function countSummary(body: Parameters<typeof submitOpnameInTx>[1]): Promise<BoundSummary> {
   const itemIds = body.items.map((l) => l.itemId);
   const found = await prisma.inventoryItem.findMany({ where: { id: { in: itemIds } }, select: { id: true, averageCost: true } });
   const average = new Map(found.map((i) => [i.id, i.averageCost.toString()]));
@@ -59,6 +60,22 @@ async function stockCount(input: CallInput): Promise<BoundSummary> {
     slack: values.map((v) => v.slack),
     warnings: counted.length > 0 ? ['nilai_perkiraan'] : [],
     states: ['date', 'items', ...(counted.length > 0 ? ['warehouseId'] : [])],
+  };
+}
+
+const stockCount = async (input: CallInput): Promise<BoundSummary> => countSummary(parseBody(CreateStockOpnameSchema, input));
+
+/** The draft at the version in the arguments. Once it has another one the route refuses, and says what changed. */
+async function stockCountDraft(input: ReaderInput): Promise<BoundSummary> {
+  const { versi } = parseBody(PostOpnameDraftSchema, input);
+  const draft = await prisma.stockOpnameDraft.findFirst({ where: { id: String(input.args.id), version: versi, status: 'Draft' }, include: DRAFT_TO_POST });
+  if (!draft?.items.length) throw refused();
+  const count = await countSummary(opnameBodyOf(draft));
+  return {
+    ...count,
+    rujukan: [{ jenis: 'Draf opname', nomor: `${draft.draftNumber}, versi ${versi}, ${draft.items.length} baris` }],
+    warnings: [...(count.warnings ?? []), ...(draft.items.some((l) => l.changedById !== input.requesterId) ? ['baris_orang_lain' as const] : [])],
+    states: ['versi'],
   };
 }
 
@@ -181,6 +198,7 @@ async function productionEdit(input: CallInput): Promise<BoundSummary> {
 
 export const STOCK_FAMILIES: Readonly<Record<string, BoundFamily>> = {
   opn_create: { read: stockCount, rounded: true },
+  opn_draft_post: { read: stockCountDraft, rounded: true },
   stf_create: { read: dated(transfer) },
   inv_mov_create: { read: dated(movement), rounded: true },
   inv_mov_update: { read: dated(movementEdit) },

@@ -20,7 +20,7 @@ const MAX_VALUE_CHARS = 80;
  */
 export const DRAFT_ONLY_TOOLS: ReadonlySet<string> = new Set([
   'kas_buat_draft_dari_baris', 'kas_draft_tambah_baris', 'kas_draft_ubah_baris', 'kas_draft_ubah_header',
-  'prod_draft_create', 'prod_draft_update', 'opn_draft_create', 'opn_draft_update',
+  'prod_draft_create', 'prod_draft_update', 'opn_draft_create', 'opn_draft_update', 'opn_draft_recheck',
   'po_create', 'po_update', 'so_create', 'so_update', 'quot_create', 'quot_update', 'inq_create', 'inq_update',
   'gmr_create', 'gmr_create_from_wo', 'gmr_update',
   'payreq_create', 'payreq_update', 'payreq_settlement_save', 'payreq_attachment_add',

@@ -42,6 +42,7 @@ const WARNINGS = {
   tanpa_jurnal: 'Hanya dicatat di daftarnya: tidak ada jurnal yang dibuat.',
   posting_berkala: 'Nilai ini dicatat lagi pada setiap jatuh tempo, tanpa persetujuan baru.',
   templat_nonaktif: 'Templat ini sudah dinonaktifkan. Bila disetujui, jurnalnya tetap dicatat.',
+  baris_orang_lain: 'Sebagian baris draf diisi atau diubah orang lain, bukan pengaju. Namanya ada di tiap baris draf opname.',
   boleh_sebagian: 'Baris yang bermasalah dilewati, jadi yang tercatat bisa kurang dari total ini.',
 } as const;
 export type WarningCode = keyof typeof WARNINGS;

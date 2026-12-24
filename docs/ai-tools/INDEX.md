@@ -2,7 +2,7 @@
 
 > Dibangkitkan otomatis — jangan edit manual (`npm run ai-tools:docs`).
 
-Total **544** tool (read 251 · write 169 · critical 124); semuanya aktif secara default (override per tool di Settings → AIRA). Endpoint terlarang: [DENYLIST.md](DENYLIST.md). Istilah: [GLOSARIUM.md](GLOSARIUM.md).
+Total **546** tool (read 251 · write 170 · critical 125); semuanya aktif secara default (override per tool di Settings → AIRA). Endpoint terlarang: [DENYLIST.md](DENYLIST.md). Istilah: [GLOSARIUM.md](GLOSARIUM.md).
 
 ## Toolset
 
@@ -10,7 +10,7 @@ Total **544** tool (read 251 · write 169 · critical 124); semuanya aktif secar
 |---|---|---|---|---|---|
 | [Penjualan](penjualan.md) | 98 | 42 | 36 | 20 | Penawaran, Sales Order, Surat Jalan, Invoice Penjualan, Retur, Uang Muka Pelanggan. |
 | [Pembelian](pembelian.md) | 38 | 18 | 5 | 15 | PO, Penerimaan Barang (STT/BPB), Invoice Pembelian, Uang Muka Vendor. |
-| [Persediaan](persediaan.md) | 41 | 23 | 9 | 9 | Barang, gudang, mutasi stok, transfer, stok opname. |
+| [Persediaan](persediaan.md) | 43 | 23 | 10 | 10 | Barang, gudang, mutasi stok, transfer, stok opname. |
 | [Produksi](produksi.md) | 28 | 13 | 9 | 6 | Draft & posting produksi, standar biaya, proses, mesin. |
 | [Akuntansi](akuntansi.md) | 44 | 18 | 6 | 20 | COA, jurnal, tahun buku, pajak, akun sistem, aset tetap. |
 | [Kas & Bank](kas-bank.md) | 41 | 17 | 14 | 10 | Pembayaran/penerimaan, rekonsiliasi bank, transaksi berulang, uang jaminan proyek. |
@@ -338,6 +338,8 @@ Total **544** tool (read 251 · write 169 · critical 124); semuanya aktif secar
 | [`opn_draft_discard`](persediaan.md#opn_draft_discard) | persediaan | write | ya | Admin, Accountant | `DELETE /api/stock-opname/drafts/:id` |
 | [`opn_draft_get`](persediaan.md#opn_draft_get) | persediaan | read | - | Admin, Accountant | `GET /api/stock-opname/drafts/:id` |
 | [`opn_draft_list`](persediaan.md#opn_draft_list) | persediaan | read | - | Admin, Accountant | `GET /api/stock-opname/drafts` |
+| [`opn_draft_post`](persediaan.md#opn_draft_post) | persediaan | critical | tidak | Admin, Accountant | `POST /api/stock-opname/drafts/:id/post` |
+| [`opn_draft_recheck`](persediaan.md#opn_draft_recheck) | persediaan | write | ya | Admin, Accountant | `POST /api/stock-opname/drafts/:id/recheck` |
 | [`opn_draft_update`](persediaan.md#opn_draft_update) | persediaan | write | ya | Admin, Accountant | `PATCH /api/stock-opname/drafts/:id` |
 | [`opn_get`](persediaan.md#opn_get) | persediaan | read | - | Admin, Accountant | `GET /api/stock-opname/:id` |
 | [`opn_list`](persediaan.md#opn_list) | persediaan | read | - | Admin, Accountant | `GET /api/stock-opname` |

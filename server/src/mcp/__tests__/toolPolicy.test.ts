@@ -25,7 +25,7 @@ const WRITES = {
   bebas: names(`
     appr_request_create appr_resubmit appr_withdraw att_upload crm_activity_create crm_contact_create crm_contact_update crm_followup_settle crm_party_profile_update ga_veh_create_service_request ga_veh_create_tax_request
     gm_wo_create gmr_create gmr_create_from_wo gmr_submit gmr_update inq_create inq_update inv_item_create kas_buat_draft_dari_baris kas_draft_buang kas_draft_tambah_baris kas_draft_ubah_baris
-    kas_draft_ubah_header notif_read notif_read_all opn_draft_create opn_draft_discard opn_draft_update party_create payreq_attachment_add payreq_create payreq_settlement_save payreq_settlement_submit payreq_submit payreq_update po_create po_delete po_submit
+    kas_draft_ubah_header notif_read notif_read_all opn_draft_create opn_draft_discard opn_draft_recheck opn_draft_update party_create payreq_attachment_add payreq_create payreq_settlement_save payreq_settlement_submit payreq_submit payreq_update po_create po_delete po_submit
     po_update prod_draft_create prod_draft_delete prod_draft_update proforma_create proforma_send proforma_update quot_accept quot_create quot_reject quot_send quot_update recon_add_items recon_create
     recon_delete recon_match recon_unmatch so_create so_submit so_update tdn_create tdn_update
   `),
@@ -54,7 +54,7 @@ describe('tool classes', () => {
     for (const t of writes) got[toolClass(t)].push(t.name);
     for (const cls of ['bebas', 'biasa', 'uang'] as const) expect(got[cls].sort(), cls).toEqual(WRITES[cls]);
     expect(got.kendali).toEqual([]);
-    expect(writes).toHaveLength(169);
+    expect(writes).toHaveLength(170);
   });
 
   it('has 24 control tools, all critical; every other critical tool is uang', () => {
