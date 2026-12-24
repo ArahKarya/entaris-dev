@@ -260,11 +260,14 @@ Surat Jalan aktif tidak bisa membatalkan SJ-nya (status SO dihitung ulang), invo
 bisa dibatalkan (ikut membatalkan SJ), dan SO-nya sendiri tidak bisa dibatalkan selama SJ aktif.
 Penawaran negatif berstatus Sent dilewati sweeper kedaluwarsa dan tercatat di log
 (`Quotation sweeper skipped quotations with a negative total`). Akuntan membatalkan dokumen negatif
-yang bisa dibatalkan, dan memperbaiki total yang tidak bisa (contoh SO:
+yang bisa dibatalkan, dan memperbaiki total Penawaran, Sales Order, atau Proforma yang tidak bisa (contoh SO:
 `UPDATE sales_orders SET biaya_lain = 0, grand_total = subtotal WHERE id = '...'`, sesuaikan dengan
-koreksinya) sebelum migrasi dijalankan. Perbaikan status `e4-sales-invoice-audit --apply` melewati
+koreksinya) sebelum migrasi dijalankan. **Total Invoice jangan diubah dengan SQL:** Invoice sudah punya
+jurnal, dan jurnal itu tidak ikut berubah, sehingga Piutang di Buku Besar berbeda dengan sisa tagihan. Invoice
+yang ditolak menu menunggu keputusan akuntan tentang koreksi yang mengubah Invoice dan jurnalnya sekaligus.
+Perbaikan status `e4-sales-invoice-audit --apply` melewati
 invoice bertotal negatif (dicetak sebagai `left out (negative grand total)`), karena constraint ini
-menolak perubahan statusnya; batalkan atau perbaiki invoice itu dulu, lalu jalankan ulang audit.
+menolak perubahan statusnya; batalkan invoice itu dulu, lalu jalankan ulang audit.
 
 **Rumus total berubah (keputusan #32):** Invoice, Sales Order, Penawaran, dan Proforma kini memakai
 satu rumus (`services/salesDocTotals.ts`): PPN dihitung dari baris sebelum potongan header, seperti
@@ -283,9 +286,11 @@ SO/Penawaran/Proforma yang totalnya berbeda bila dihitung ulang, untuk diumumkan
 - **VALIDATE** hanya lewat skrip `e11-sales-total-validate`, setelah akuntan dan pemilik menyetujui run
   itu. Skrip memvalidasi per tabel, hanya tabel yang tidak punya dokumen negatif aktif, dan mendaftar
   dokumen yang masih menahan tabel lain (keputusan #10). Sampai semua tabel divalidasi, cek "Constraint
-  database wajib" kuning. Invoice negatif di tahun buku tertutup (`closed-year`) atau pada/sebelum tanggal
-  kunci periode (`period-locked`) sudah punya jurnal di periode itu: jangan ubah totalnya dengan SQL.
-  Tabelnya tetap belum divalidasi sampai akuntan memutuskan. Dry-run (tidak mengubah apa pun):
+  database wajib" kuning. Invoice negatif dibatalkan dari menu, sesudah retur, pembayaran, alokasi uang
+  muka, dan penyesuaian piutangnya. Bila menu menolak, atau Invoice, jurnal, atau baris Buku Besarnya ada di
+  tahun buku tertutup (`closed-year`) atau pada/sebelum tanggal kunci periode (`period-locked`), jangan ubah
+  totalnya dengan SQL: tabelnya tetap belum divalidasi sampai akuntan memutuskan.
+  Dry-run (tidak mengubah apa pun):
   ```bash
   node dist/scripts/repair/e11-sales-total-validate.js --out <berkas>.csv
   ```

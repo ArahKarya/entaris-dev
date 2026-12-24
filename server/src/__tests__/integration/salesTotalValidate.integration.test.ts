@@ -33,7 +33,8 @@ import { RepairBatchError } from '../../services/repair/repairBatch';
 import { SALES_DOC_TOTAL_CONSTRAINTS, type SalesDocTable } from '../../services/salesDocTotals';
 import { systemAccounts } from '../../services/systemAccounts';
 import { createCapUser } from '../helpers/rbacFixture';
-import { negativeDocument } from '../helpers/repairFixture';
+import { legacyCogsQueue, legacyJournal, negativeDocument, type LegacyJournalInput } from '../helpers/repairFixture';
+import { createFiscalYear } from '../helpers/periodFixture';
 import { assertDryRunWritesNothing, assertRepairIdempotent, runRepairInTx, type Decisions, type DryRunResult } from '../helpers/repairRun';
 import { createSalesFlowWorld, type SalesFlowWorld } from '../helpers/salesFlowFixture';
 
@@ -246,6 +247,109 @@ d('e11-sales-total-validate (E4-R12, PR-11.S5)', () => {
 
       await lockOn(`${Y}-05-19`);
       expect(classes(await dryRun(tx))[key]).toBe('review negative-total');
+    });
+  });
+
+  const cancelInvoice = async (tx: Tx, id: string) => callRoute(salesRouter, 'post', '/:id/cancel', {
+    ...await createCapUser(tx, ['doc.cancel']), params: { id }, body: { reason: 'total negatif' },
+  });
+
+  /** A negative Invoice in the open part of the fixture year; its first quarter is a closed year of its own. */
+  async function invoiceAfterClosedQuarter(tx: Tx, w: SalesFlowWorld) {
+    const closed = await createFiscalYear(tx, { year: Y, isClosed: true });
+    await tx.fiscalYear.update({ where: { id: closed.id }, data: { endDate: new Date(`${Y}-03-31`) } });
+    await tx.fiscalYear.update({ where: { id: w.fyId }, data: { startDate: new Date(`${Y}-04-01`) } });
+    const id = await negative(tx, w, 'sales_invoices');
+    const { invoiceNumber: no } = await tx.salesInvoice.findUniqueOrThrow({ where: { id } });
+    const lines = [{ accountId: w.accounts.receiptOffset.id, debit: 500_000 }, { accountId: w.accounts.cogs.id, credit: 500_000 }];
+    const journal = (entryNumber: string, inClosed: boolean, more: Partial<LegacyJournalInput> = {}) => legacyJournal(
+      tx, { fyId: inClosed ? closed.id : w.fyId, userId: w.userId }, { entryNumber, day: inClosed ? `${Y}-02-10` : DAY, lines, ...more },
+    );
+    /** A COGS queue settled by the journal, of the negative Invoice or of an Invoice of its own. */
+    const settledQueue = async (journalId: string, ofInvoice: boolean) => {
+      const { queueId } = await legacyCogsQueue(tx, w, {
+        partyId: w.customer.id, day: DAY, itemId: w.item.id, revenueAccountId: w.accounts.cogs.id, qty: 10, costAtSale: 0, settled: { journalId, costAtSettle: 50_000 },
+      });
+      if (ofInvoice) await tx.cogsBackfillQueue.update({ where: { id: queueId }, data: { salesInvoiceId: id } });
+    };
+    const row = async () => documentRows(await dryRun(tx)).get('sales_invoices');
+    return { id, no, closedId: closed.id, journal, settledQueue, row };
+  }
+  type ClosedQuarter = Awaited<ReturnType<typeof invoiceAfterClosedQuarter>>;
+
+  it.each<[string, (x: ClosedQuarter) => Promise<unknown>]>([
+    ['its journal', ({ no, journal }) => journal(`JV-${no}`, true)],
+    ['a satellite of its journal', async ({ no, journal }) => { await journal(`JV-${no}`, false); await journal(`JV-${no}-CORR`, true); }],
+    ['its COGS journal', async ({ no, journal }) => { await journal(`JV-${no}`, false); await journal(`JV-COGS-${no}`, true); }],
+    ['a settlement of its COGS queue', async ({ no, journal, settledQueue }) => settledQueue((await journal(`JV-LAMA-HPP-${no}`, true)).id, true)],
+  ])('an Invoice of an open year is `closed-year` when %s is in a closed one, where the menu refuses it too', async (_what, book) => {
+    await inWorld(async (tx, w) => {
+      const x = await invoiceAfterClosedQuarter(tx, w);
+      expect(await x.row()).toMatchObject({ cls: 'review', action: 'cancel-document', detail: { journals: null } });
+      await book(x);
+
+      const row = await x.row();
+      expect(row).toMatchObject({ cls: 'closed-year', action: 'leave', cause: 'negative-total', yearClosed: true });
+      expect(row?.detail.journals).toContain(`(${Y}-02-10)`);
+      expect(row?.detail.way_out).toMatch(/journals.*closed fiscal year.*stays NOT VALID/);
+      expect(row?.detail.way_out).not.toMatch(/menu|MIGRATION|SQL/);
+      await runRepairInTx(script, { mode: 'apply', now: NOW, approved: await dryRun(tx) }, tx);
+      expect(await validated(tx)).toEqual(OTHERS);
+
+      expect(await cancelInvoice(tx, x.id)).toMatchObject({ status: 400, body: { code: 'PERIOD_CLOSED' } });
+    });
+  });
+
+  it('one ledger row stamped with a closed year, or a journal on the lock date, holds the Invoice back as well', async () => {
+    await inWorld(async (tx, w) => {
+      const { no, closedId, journal, row } = await invoiceAfterClosedQuarter(tx, w);
+      const { ledgerIds } = await journal(`JV-${no}`, false, { ledgerFyIds: [undefined, closedId] });
+      expect(await row()).toMatchObject({ cls: 'closed-year', action: 'leave', yearClosed: true });
+
+      await tx.$executeRaw`UPDATE accounting_ledger_entries SET fiscal_year_id = ${w.fyId} WHERE id = ${ledgerIds[1]}`;
+      expect(await row()).toMatchObject({ cls: 'review', detail: { journals: `JV-${no} (${DAY})` } });
+
+      await journal(`JV-${no}-WAPU`, false, { day: `${Y}-04-10` });
+      await tx.$executeRaw`
+        INSERT INTO period_lock (id, lock_date) VALUES (1, ${`${Y}-04-30`}::date) ON CONFLICT (id) DO UPDATE SET lock_date = EXCLUDED.lock_date`;
+      expect(await row()).toMatchObject({ cls: 'period-locked', action: 'leave', yearClosed: false });
+    });
+  });
+
+  it('journals the cancel leaves alone do not hold an Invoice back: of another number, cancelled, or a settlement shared with another Invoice', async () => {
+    await inWorld(async (tx, w) => {
+      const { id, no, journal, settledQueue, row } = await invoiceAfterClosedQuarter(tx, w);
+      await journal(`JV-${no}`, false);
+      await journal(`JV-${no}0`, true);
+      await journal(`JV-${no}-CORR`, true, { status: 'Cancelled', ledgerLines: [] });
+      const shared = await journal(`JV-LAMA-HPP-${no}`, true);
+      await settledQueue(shared.id, true);
+      await settledQueue(shared.id, false);
+
+      expect(await row()).toMatchObject({ cls: 'review', action: 'cancel-document', yearClosed: false, detail: { journals: `JV-${no} (${DAY})` } });
+      const cancel = await cancelInvoice(tx, id);
+      expect(cancel.status, JSON.stringify(cancel.body)).toBe(200);
+      expect(classes(await dryRun(tx))).toEqual(allOf('repair not-validated'));
+      expect(await tx.journalEntry.findUniqueOrThrow({ where: { id: shared.id } })).toMatchObject({ status: 'Submitted' });
+    });
+  });
+
+  it('an Invoice the menu refuses in an open year is not sent to a correction of its total; documents without a journal are', async () => {
+    await inWorld(async (tx, w) => {
+      const { id, no, journal, row } = await invoiceAfterClosedQuarter(tx, w);
+      await journal(`JV-${no}`, false);
+      await negative(tx, w, 'sales_orders');
+      // A status change of a negative Invoice is refused by its constraint, so Paid is older than it.
+      await tx.$executeRawUnsafe('ALTER TABLE sales_invoices DROP CONSTRAINT sales_invoices_grand_total_nonneg_check');
+      await tx.salesInvoice.update({ where: { id }, data: { status: 'Paid' } });
+      await tx.$executeRawUnsafe(`ALTER TABLE sales_invoices ADD CONSTRAINT sales_invoices_grand_total_nonneg_check
+        CHECK (grand_total >= 0 OR status = 'Cancelled') NOT VALID`);
+
+      expect(await cancelInvoice(tx, id)).toMatchObject({ status: 400 });
+      const wayOut = (await row())?.detail.way_out;
+      expect(wayOut).toMatch(/cancel it from its menu, after its returns, payments.*do not change its total by SQL.*stays NOT VALID until the accountant decides/);
+      expect(wayOut).not.toMatch(/MIGRATION|corrects its total/);
+      expect(documentRows(await dryRun(tx)).get('sales_orders')?.detail.way_out).toContain('the accountant corrects its total');
     });
   });
 
