@@ -9,6 +9,7 @@ import type { EffectiveTool } from '../../ai/types';
 import {
   EVERY_TENTH_TOOL, FORMER_HELD_OUT, KNOWN_MISSES, MORE_REQUESTS, PASSIVE_AND_DELETE, THIRD_BATCH, TUNING_REQUESTS, type SearchRequest,
 } from './fixtures/toolSearchRequests';
+import { BLIND_FIRST_SCORE, BLIND_REQUESTS, RARE_FIRST_SCORE, RARE_TOOL_REQUESTS } from './fixtures/toolSearchBlind';
 import { SHORT_REQUESTS } from './fixtures/toolSearchShort';
 import { SPOKEN_REQUESTS } from './fixtures/toolSearchSpoken';
 import { STORY_REQUESTS } from './fixtures/toolSearchStories';
@@ -40,17 +41,29 @@ const missed = (requests: SearchRequest[]) =>
 describe('cari_tool: the right tool in the first five', () => {
   it('every request is there once and names real tools', () => {
     expect(FIRST_SIXTY.length).toBe(60);
-    const queries = TUNED.map((r) => r.query);
+    expect(BLIND_REQUESTS.length).toBe(40);
+    expect(RARE_TOOL_REQUESTS.length).toBe(30);
+    const every = [...TUNED, ...BLIND_REQUESTS, ...RARE_TOOL_REQUESTS];
+    const queries = every.map((r) => r.query);
     expect(queries.filter((q, i) => queries.indexOf(q) !== i)).toEqual([]);
-    expect(TUNED.flatMap((r) => r.tools).filter((n) => !getTool(n))).toEqual([]);
+    expect(every.flatMap((r) => r.tools).filter((n) => !getTool(n))).toEqual([]);
   });
 
   it.each(KNOWN_MISSES)('"$query"', ({ query, tools }) => {
     expect(names(query).filter((n) => tools.includes(n)).length).toBeGreaterThan(0);
   }, SLOW);
 
-  // All of these were used for tuning, so they guard against a step back and nothing more. How well the
-  // search does is measured with requests that are kept out of this repository (the plan asks for 90%).
+  // The only measures of how well the search does (the plan asks for 90%): nobody tuned on these. When one
+  // fails, repair the general rule and leave these sentences out of it.
+  it.each([
+    ['everyday', BLIND_REQUESTS, BLIND_FIRST_SCORE],
+    ['rarely used tools', RARE_TOOL_REQUESTS, RARE_FIRST_SCORE],
+  ] as const)('blind requests, %s: no fewer than at first sight', (_name, requests, firstScore) => {
+    const lost = missed([...requests]);
+    expect(requests.length - lost.length, lost.join('; ')).toBeGreaterThanOrEqual(firstScore);
+  }, SLOW);
+
+  // All that follow were used for tuning, so they guard against a step back and nothing more.
   it('at least 57 of the first 60 requests', () => {
     const lost = missed(FIRST_SIXTY);
     expect(lost.length, lost.join('; ')).toBeLessThanOrEqual(3);
