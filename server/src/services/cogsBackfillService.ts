@@ -1,4 +1,4 @@
-import { Prisma } from '@prisma/client';
+import { Prisma, type JournalSourceType } from '@prisma/client';
 import Decimal from 'decimal.js';
 import { generateDocumentNumber } from '../utils/documentNumber';
 import { updateAccountBalance } from '../utils/accountBalance';
@@ -12,9 +12,12 @@ import { linkMovementJournal, postRevaluation } from './inventory/inventoryLedge
 type Tx = Prisma.TransactionClient;
 
 interface SettleSource {
-  type: 'PurchaseInvoice' | 'ProductionRun' | 'StockMovement';
+  /** `Repair`: a run of scripts/repair/e11-cogs-queue-legacy.ts. */
+  type: 'PurchaseInvoice' | 'ProductionRun' | 'StockMovement' | 'Repair';
   refId: string;
   refNo?: string;
+  /** Source columns of the differential journal; left out, they stay NULL. */
+  journal?: { sourceType: JournalSourceType; sourceKey: string };
 }
 
 interface SettleResult {
@@ -24,8 +27,13 @@ interface SettleResult {
   journalEntryId?: string;
 }
 
-const NEAR_ZERO_QTY = 0.0005;
-const NEAR_ZERO_AMT = 0.005;
+export const NEAR_ZERO_QTY = 0.0005;
+export const NEAR_ZERO_AMT = 0.005;
+
+/** What `qty` sold at `costAtSale` costs more (+) or less (-) at `unitCostNow`, 2 decimals. */
+export function settleDifferential(qty: Decimal, unitCostNow: Decimal.Value, costAtSale: Decimal.Value): Decimal {
+  return qty.mul(new Decimal(unitCostNow).minus(costAtSale)).toDecimalPlaces(2);
+}
 
 /**
  * reference_type of the Revaluation row a settlement writes (owner decision #6): reference_id is
@@ -79,8 +87,7 @@ export async function settleCogsBackfillForItem(
     if (remaining.lte(NEAR_ZERO_QTY)) break;
     const qtyPending = new Decimal(p.qtyPending.toString());
     const qtyToSettle = Decimal.min(qtyPending, remaining);
-    const costAtSale = new Decimal(p.costAtSale.toString());
-    const diff = qtyToSettle.mul(new Decimal(unitCostNow).minus(costAtSale)).toDecimalPlaces(2);
+    const diff = settleDifferential(qtyToSettle, unitCostNow, p.costAtSale.toString());
     settlements.push({ pendingId: p.id, qtyToSettle, differential: diff });
     totalDifferential = totalDifferential.plus(diff);
     totalQtySettled = totalQtySettled.plus(qtyToSettle);
@@ -106,7 +113,7 @@ export async function settleCogsBackfillForItem(
     });
     // > 0: inventory down, DR HPP / CR Persediaan.
     journalEntryId = await postSettleJournal(tx, {
-      item, amount: reval.valueDelta.negated(), fiscalYearId, settleDate, userId,
+      item, amount: reval.valueDelta.negated(), fiscalYearId, settleDate, userId, journal: source.journal,
       narration: `Auto-settle COGS ${item.name}: ${settlements.length} entry, trigger ${source.type}${source.refNo ? ' ' + source.refNo : ''}`,
     });
     await linkMovementJournal(tx, reval.movement.id, journalEntryId);
@@ -164,7 +171,10 @@ export async function settleCogsBackfillForItem(
 /** The differential journal of a settlement: `amount` > 0 DR HPP / CR Persediaan, < 0 the reverse. */
 async function postSettleJournal(
   tx: Tx,
-  i: { item: { id: string; name: string; accountId: string | null }; amount: Decimal; fiscalYearId: string; settleDate: Date; userId: string; narration: string },
+  i: {
+    item: { id: string; name: string; accountId: string | null }; amount: Decimal; fiscalYearId: string; settleDate: Date; userId: string; narration: string;
+    journal?: SettleSource['journal'];
+  },
 ): Promise<string> {
   const invAccountId = i.item.accountId ?? (await systemAccounts.getAccount('INVENTORY')).id;
   const cogsAccount = await cogsAccountFor(tx);
@@ -184,6 +194,7 @@ async function postSettleJournal(
       narration,
       fiscalYearId,
       createdBy: i.userId,
+      ...i.journal,
       items: {
         create: [
           { accountId: debitAccountId, debit: amt, credit: 0, description: `${isPositive ? 'DR HPP' : 'DR Persediaan'} ${i.item.name}` },

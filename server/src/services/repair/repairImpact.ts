@@ -19,14 +19,11 @@ import { ASSET_REGISTER_ROLES } from '../ledger/registerRoles';
 import { findReimbursePayableDiffs } from '../paymentRequest/reimbursePayableCheck';
 import { findAccruedPayableDiffs, findVendorDepositDiffs } from '../purchasing/purchaseSubledgerCheck';
 import { loadRepairPartyRoles, type RepairPartyRole } from './repairParties';
+import type { ImpactRow } from './repairPlan';
 
 type Tx = Prisma.TransactionClient;
 
-/**
- * One side a repair touches, as GL minus subledger or register. Also declared in repairPlan.ts, which
- * is written at the same time; 11.I1 keeps that one.
- */
-export interface ImpactRow { scope: 'party' | 'register'; role: string; key: string; label: string; before: Decimal; after: Decimal }
+export type { ImpactRow };
 
 /** ImpactRow.key of the ledger rows without a party. */
 export const NO_PARTY_KEY = 'none';

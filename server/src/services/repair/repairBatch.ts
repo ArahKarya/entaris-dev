@@ -2,7 +2,8 @@
 
 import { Client } from 'pg';
 import { prisma } from '../../lib/prisma';
-import { hasSqlState } from '../../utils/errors';
+import { STOCK_BUSY, hasSqlState } from '../../utils/errors';
+import { PERIOD_BUSY } from '../../utils/periodGuard';
 import { findAleJournalMismatches, type AleMismatchRow } from '../ledger/aleSyncCheck';
 import { findUnbalancedAleGroups } from '../ledger/ledgerAudit/sections/aleGroups';
 import { mayWrite, takesDecision, type ApprovedRow } from './repairApproval';
@@ -75,10 +76,11 @@ const BATCH_TX_TIMEOUT_MS = 300_000;
 const MAX_RETRIES = 3;
 const RETRY_BASE_MS = 200;
 /**
- * Serialization failure (P2034 is Prisma's name for it), deadlock, and a lock wait past LOCK_TIMEOUT:
- * the batch rolled back whole, so it may run again.
+ * Serialization failure (P2034 is Prisma's name for it), deadlock, and a lock wait past LOCK_TIMEOUT,
+ * also as the BusinessError the stock and fiscal-year locks make of it: the batch rolled back whole, so
+ * it may run again.
  */
-const RETRYABLE = ['40001', 'P2034', '40P01', '55P03'];
+const RETRYABLE = ['40001', 'P2034', '40P01', '55P03', STOCK_BUSY, PERIOD_BUSY];
 
 /** A batch failed for good; `outcomes` are the rows of the batches committed before it. */
 export class RepairBatchError extends Error {
