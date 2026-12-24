@@ -61,6 +61,10 @@ npm run build
 cd ../client
 npm install
 npm run build
+# PDF templates the server renders (doc_pdf_get), in the same place as in the Docker image.
+npm run build:pdf
+rm -rf ../server/pdf-dist
+cp -R pdf-dist ../server/pdf-dist
 cd ../server
 
 # 5. Stop the app, then run the database migrations

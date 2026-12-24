@@ -41,7 +41,7 @@ COPY server/ ./server/
 # Katalog tool AIRA (dokumen_tool di MCP) — disalin ke dist/ai oleh `npm run build`.
 COPY docs/ai-tools/catalog.json ./docs/ai-tools/catalog.json
 
-RUN cd client && npm run build
+RUN cd client && npm run build && npm run build:pdf
 RUN cd server && npx prisma generate && npm run build
 
 # ── Stage 3: All-in-one runtime ─────────────────────────────────────────────
@@ -68,6 +68,8 @@ COPY --from=builder /app/server/node_modules/@prisma/client ./server/node_module
 COPY --from=builder /app/server/prisma ./server/prisma
 COPY --from=builder /app/server/prisma.config.ts ./server/prisma.config.ts
 COPY --from=builder /app/client/dist ./client/dist
+# Bundel SSR templat PDF (doc_pdf_get), di server/ seperti di Dockerfile.
+COPY --from=builder /app/client/pdf-dist ./server/pdf-dist
 
 # Copy entrypoint script
 COPY docker-entrypoint.sh /docker-entrypoint.sh

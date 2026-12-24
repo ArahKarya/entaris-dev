@@ -389,9 +389,12 @@ server {
         proxy_set_header X-Real-IP $remote_addr;
         proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
         proxy_set_header X-Forwarded-Proto $scheme;
+        proxy_read_timeout 120s;
     }
 }
 ```
+
+Opsi 2 dan 3 ikut menerbitkan endpoint AIRA (`/mcp`). Bila alamatnya terbuka ke internet, tutup `/mcp` di sana: [Panduan klien MCP, bagian 8](docs/ai-tools/PANDUAN-KLIEN-MCP.md#8-setelan-server-dan-jaringan).
 
 ## Akun Sistem (System Account Roles)
 

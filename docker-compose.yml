@@ -53,6 +53,8 @@ services:
       JWT_SECRET: "${JWT_SECRET:?JWT_SECRET wajib diisi di .env}"
       ALLOWED_ORIGINS: "${ALLOWED_ORIGINS:-http://localhost:3001,http://localhost:5173}"
       APP_BASE_URL: "${APP_BASE_URL:-}"
+      # Alamat tautan unduh berkas untuk agen AIRA (kosong = memakai APP_BASE_URL).
+      PUBLIC_BASE_URL: "${PUBLIC_BASE_URL:-}"
       # Opsional: parent domain cookie sesi, hanya perlu bila sesi dibagi
       # lintas subdomain (kosong = host-only, default).
       COOKIE_DOMAIN: "${COOKIE_DOMAIN:-}"
@@ -64,6 +66,7 @@ services:
       # Toleransi STT di atas qty PO dalam persen (default 0 = ditolak; Admin dengan alasan tetap bisa).
       RECEIPT_OVER_TOLERANCE_PCT: "${RECEIPT_OVER_TOLERANCE_PCT:-0}"
       NODE_ENV: "production"
+      LOG_LEVEL: "${LOG_LEVEL:-info}"
       UPLOADS_DIR: "/app/uploads"
       # Backup (Pengaturan > Backup). BACKUP_DIR harus tetap di dalam volume `backups` agar
       # cadangan pengaman sebelum restore/reset tidak hilang saat container dibuat ulang.
@@ -72,7 +75,8 @@ services:
       BACKUP_RESTORE_TIMEOUT_MS: "${BACKUP_RESTORE_TIMEOUT_MS:-300000}" # batas waktu restore (psql)
       # ── AIRA MCP (/mcp) — kunci enkripsi signing secret token MCP (AES-256-GCM, HKDF). ──
       # OPSIONAL: kosong = diturunkan dari JWT_SECRET (memutar JWT_SECRET lalu butuh rotate-secret
-      # semua token MCP). Disarankan diisi terpisah (>= 32 karakter acak).
+      # semua token MCP). Disarankan diisi terpisah (>= 32 karakter acak) SEBELUM token pertama dibuat;
+      # bila token sudah ada, baca dulu docs/ai-tools/PANDUAN-KLIEN-MCP.md bagian 8.
       MCP_SECRET_KEY: "${MCP_SECRET_KEY:-}"
       # ── AIRA panel chat — engine AIRA lewat API HTTP kompatibel-OpenAI (POST /v1/chat/completions). ──
       # Semua OPSIONAL: kosong = panel chat menampilkan "engine offline" (sesi & riwayat tetap tersimpan di Entaris).
@@ -83,6 +87,15 @@ services:
       AIRA_ENGINE_TIMEOUT_MS: "${AIRA_ENGINE_TIMEOUT_MS:-120000}"  # batas diam tanpa byte dari engine
       # Rahasia bersama (>= 32 karakter acak) untuk menandatangani tiket giliran yang diverifikasi hook sisi engine.
       AIRA_ENGINE_TURN_SECRET: "${AIRA_ENGINE_TURN_SECRET:-}"
+      AIRA_ENGINE_TURN_IN_MESSAGE: "${AIRA_ENGINE_TURN_IN_MESSAGE:-}"  # "false" = tiket tidak disisipkan di pesan
+      AIRA_ENGINE_ACCEPT_PDF: "${AIRA_ENGINE_ACCEPT_PDF:-}"            # "true" = PDF diteruskan ke engine
+      AIRA_CONSOLE_URL: "${AIRA_CONSOLE_URL:-}"                        # konsol engine yang dibuka browser admin
+      # Batas panel chat; kosong = bawaan di docs/ai-tools/PANEL-CHAT.md.
+      AIRA_CHAT_WINDOW_TOKENS: "${AIRA_CHAT_WINDOW_TOKENS:-}"
+      AIRA_CHAT_HARD_WINDOW_TOKENS: "${AIRA_CHAT_HARD_WINDOW_TOKENS:-}"
+      AIRA_CHAT_MAX_INPUT_CHARS: "${AIRA_CHAT_MAX_INPUT_CHARS:-}"
+      AIRA_CHAT_TURNS_PER_MIN: "${AIRA_CHAT_TURNS_PER_MIN:-}"
+      AIRA_CHAT_FLUSH_MS: "${AIRA_CHAT_FLUSH_MS:-}"
       # Retensi chat: kosong = sesi disimpan selamanya. Bila diisi (hari), HANYA sesi ARSIP yang lebih tua dihapus harian.
       AIRA_CHAT_RETENTION_DAYS: "${AIRA_CHAT_RETENTION_DAYS:-}"
     volumes:
